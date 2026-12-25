@@ -65,6 +65,9 @@ export {
 export {
   RING_KIND,
   type RingKind,
+  POLE_SIDE,
+  type PoleSide,
+  minRingVertexCount,
   type TerritoryRing,
   type HoleRing,
   type Ring,
@@ -234,6 +237,8 @@ export {
   executeIfChanged,
 } from './command/index';
 
+export { polygonAreaKm2, shapeAreaKm2 } from './world-ring/recorded-shape';
+
 // U04: geodesy (equirectangular / great-circle distance, length, area) — pure.
 export {
   type GeoParams,
@@ -249,8 +254,6 @@ export {
   greatCircleDistanceKm,
   lineLengthKm,
   ringAreaKm2,
-  polygonAreaKm2,
-  shapeAreaKm2,
   multiPolygonAreaKm2,
   // U05: periodic-seam ring continuation / inverse normalization / ±360°
   // world-wrap replication (tech policy R3, FR-07 / FR-12).

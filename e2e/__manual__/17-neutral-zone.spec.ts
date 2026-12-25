@@ -35,7 +35,7 @@ import { FEATURE_KIND, type Feature } from '../../src/domain/feature';
 import { asFeatureId } from '../../src/domain/ids';
 import type { DomainProject } from '../../src/domain/persistence/index';
 import { createGeoParams } from '../../src/domain/geo/geo-params';
-import { shapeAreaKm2 } from '../../src/domain/geo/geodesy';
+import { shapeAreaKm2 } from '../../src/domain/world-ring/recorded-shape';
 import { timePointYear } from '../../src/domain/time/time-point';
 import { REPARENT_STRINGS } from '../../src/ui/reparent/strings';
 import { COMMAND_LABEL_TEXT, RESULT_STRINGS } from '../../src/ui/shell/command-result-strings';

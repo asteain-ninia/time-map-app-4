@@ -34,6 +34,7 @@ export const SPLIT_REJECT_TEXT = {
   tooFewVertices: '分割結果が 3 頂点未満になります。分断線を描き直してください。',
   invalidShape: '分割結果が不正な形状になります。分断線を描き直してください。',
   unresolvable: '対象面の形状を取得できませんでした。',
+  worldCircling: '世界を一周する輪郭を持つ面情報は、まだ分割できません。',
   degenerateLine: '分断線の頂点が足りません。',
   selfIntersectingCut: '分断線が自己交差しています。交差しないように描き直してください。',
   chordOutsidePieces:

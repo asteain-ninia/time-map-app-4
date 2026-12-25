@@ -62,7 +62,7 @@ import {
 import { shareDirectDomainCrossings } from '../promotion/direct-domain-crossings';
 import { priorRingsOf } from '../promotion/ring-identity';
 import { commonPartsAcrossSeam, shapeKeepsArea, subtractAcrossSeam } from '../promotion/subtract-across-seam';
-import type { Shape } from '../ring';
+import type { Ring, Shape } from '../ring';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
@@ -124,6 +124,7 @@ function overlapsAcrossSeam(subject: GeoMultiPolygon, clip: GeoMultiPolygon): bo
 interface RingSignature {
   readonly kind: string;
   readonly parentRingId: string | undefined;
+  readonly circlingSide: Ring['circlingSide'] | undefined;
   readonly vertices: readonly Vertex[];
 }
 
@@ -150,6 +151,7 @@ function childShapeChangeTimes(root: DomainProject, childId: FeatureId, calendar
       out.push({
         kind: ring.kind,
         parentRingId: ring.parentRingId === undefined ? undefined : String(ring.parentRingId),
+        circlingSide: ring.circlingSide,
         vertices,
       });
     }
@@ -158,6 +160,7 @@ function childShapeChangeTimes(root: DomainProject, childId: FeatureId, calendar
   const sameRing = (a: RingSignature, b: RingSignature): boolean =>
     a.kind === b.kind &&
     a.parentRingId === b.parentRingId &&
+    a.circlingSide === b.circlingSide &&
     a.vertices.length === b.vertices.length &&
     a.vertices.every((v, i) => v.id === b.vertices[i]!.id && quantizedEqual(v.coordinate, b.vertices[i]!.coordinate));
   const sameShape = (a: readonly RingSignature[] | undefined, b: readonly RingSignature[] | undefined): boolean =>

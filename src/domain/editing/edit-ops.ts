@@ -244,6 +244,9 @@ export function deleteLeafVertex(
   // no-op 'surviving' result → a ghost history entry (Codex true-positive).
   const targetRing = feature.shape.rings.find((r) => r.id === ringId);
   if (targetRing === undefined || !targetRing.vertexIds.includes(vertexId)) return undefined;
+  // 世界を一周する輪は、最低の点の数も、残りの点のつなぎ方も普通の輪と違う。画面は理由を言って断る
+  // （`ui/vertex-delete.ts`）。
+  if (targetRing.circlingSide !== undefined) return undefined;
 
   const rings: Ring[] = [];
   let droppedBelow3 = false;

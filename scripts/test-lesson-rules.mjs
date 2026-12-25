@@ -111,17 +111,23 @@ export function ringRelationRestrictedSyntax() {
 
 /** 面積・線の長さ・距離を測る唯一の置き場。ここだけが同じ名前を定義できる。 */
 export const GEODESY_OWNER_FILE = 'src/domain/geo/geodesy.ts';
+/** 記録された輪（世界を一周する輪を含む）の面積の唯一の置き場。輪 1 本の測り方は {@link GEODESY_OWNER_FILE} を呼ぶ。 */
+export const RECORDED_AREA_OWNER_FILE = 'src/domain/world-ring/recorded-shape.ts';
+const GEODESY_NAMES = 'ringAreaKm2|multiPolygonAreaKm2|lineLengthKm|equirectangularDistanceKm|greatCircleDistanceKm';
+const RECORDED_AREA_NAMES = 'polygonAreaKm2|shapeAreaKm2';
 
 /**
  * ESLint の no-restricted-syntax に渡す条件。測り方の写しを、測地の関数の名前で止める
  * （刃物の片の面積に `multiPolygonAreaKm2` の写しが残っていて、面積を球の上で測る形に直すときに
- * 取り残されかけた。B325）。
+ * 取り残されかけた。B325）。置き場のファイルでは、自分が持たないほうの名前だけを止める。
  */
-export function geodesyRestrictedSyntax() {
+export function geodesyRestrictedSyntax(ownerFile) {
   const message =
-    '面積・長さ・距離は src/domain/geo/geodesy.ts の関数を使い、写しを作らない（開発ガイド §5.44）';
+    '面積・長さ・距離は src/domain/geo/geodesy.ts と src/domain/world-ring/recorded-shape.ts の関数を使い、写しを作らない（開発ガイド §5.44）';
   const names =
-    '/^(ringAreaKm2|polygonAreaKm2|shapeAreaKm2|multiPolygonAreaKm2|lineLengthKm|equirectangularDistanceKm|greatCircleDistanceKm)$/';
+    ownerFile === GEODESY_OWNER_FILE ? `/^(${RECORDED_AREA_NAMES})$/`
+    : ownerFile === RECORDED_AREA_OWNER_FILE ? `/^(${GEODESY_NAMES})$/`
+    : `/^(${GEODESY_NAMES}|${RECORDED_AREA_NAMES})$/`;
   return [
     { selector: `FunctionDeclaration[id.name=${names}]`, message },
     { selector: `VariableDeclarator[id.name=${names}]`, message },

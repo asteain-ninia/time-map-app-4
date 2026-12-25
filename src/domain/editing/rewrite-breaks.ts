@@ -222,7 +222,7 @@ export function sameOutline(
   const strict = mode === 'strictAddition';
   const unchanged = a.length === b.length && a.every((ring, i) => {
     const other = b[i]!;
-    if (ring.id !== other.id || ring.kind !== other.kind || ring.parentRingId !== other.parentRingId) return false;
+    if (ring.id !== other.id || ring.kind !== other.kind || ring.parentRingId !== other.parentRingId || ring.circlingSide !== other.circlingSide) return false;
     const reverse = !strict && ring.vertexIds.length > other.vertexIds.length;
     const short = reverse ? other : ring;
     const long = reverse ? ring : other;

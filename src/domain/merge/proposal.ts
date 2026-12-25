@@ -60,6 +60,7 @@ import {
   MSG_MERGE_INHERIT_SOURCE,
   MSG_MERGE_INTERNAL,
   MSG_MERGE_LONG_EDGE,
+  MSG_MERGE_WORLD_CIRCLING,
   MSG_MERGE_UNION_REJECTED,
   mergeRejectMessage,
 } from './messages';
@@ -149,6 +150,8 @@ export interface MergeRejected {
     | MergeRejectKind
     | 'union-rejected'
     | 'long-edge'
+    /** 世界を一周する輪を持つ面情報が対象に入っている（技術方針 §6.27）。 */
+    | 'world-circling'
     | 'parent'
     | 'inherit-source'
     | 'hierarchy'
@@ -405,6 +408,7 @@ function assembleLeafOnly(
   if (leaves.length !== targetIds.length) return reject('union-rejected', MSG_MERGE_UNION_REJECTED, { targetIds });
   const united = uniteLeafShapes(leaves, vertices, ids, reusable);
   if (united.kind !== 'ok') {
+    if (united.kind === 'world-circling') return reject('world-circling', MSG_MERGE_WORLD_CIRCLING, { targetIds });
     if (united.kind === 'long-edge') return reject('long-edge', MSG_MERGE_LONG_EDGE, { targetIds });
     if (united.kind === 'hierarchy') return reject('hierarchy', MSG_MERGE_INTERNAL, { resultFeatureId });
     return reject('union-rejected', MSG_MERGE_UNION_REJECTED, { targetIds });

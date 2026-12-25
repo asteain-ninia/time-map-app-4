@@ -59,6 +59,7 @@ import {
   MSG_AFFILIATION_INTERNAL,
   MSG_AFFILIATION_DIFF_FAILED,
   MSG_AFFILIATION_LONG_EDGE,
+  MSG_AFFILIATION_WORLD_CIRCLING,
   MSG_AFFILIATION_REMAINDER_MISMATCH,
   MSG_AFFILIATION_TARGET_KIND,
   MSG_AFFILIATION_TARGET_MISSING,
@@ -125,6 +126,8 @@ export interface AffiliationRejected {
     | 'hierarchy'
     | 'internal'
     | 'long-edge'
+    /** 上位領域にする面か下位領域が、世界を一周する輪を持つ（技術方針 §6.27）。 */
+    | 'world-circling'
     | 'remainder-mismatch'
     | 'diff-failed';
   readonly message: string;
@@ -625,6 +628,12 @@ function generateDirectDomains(
       ports,
       override !== undefined && override !== '' ? override : undefined,
     );
+    if (result.kind === 'unresolved' && result.stage === 'world-circling') {
+      return {
+        status: 'rejected',
+        rejection: reject('world-circling', MSG_AFFILIATION_WORLD_CIRCLING, { featureId: f.id }),
+      };
+    }
     if (result.kind === 'unresolved' && result.stage === 'long-edge') {
       // 分け残しを保存できる形に打ち直せなかった。確定すると面積が黙って変わる（B105）。
       return {

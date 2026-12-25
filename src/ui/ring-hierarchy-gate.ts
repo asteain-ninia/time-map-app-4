@@ -49,7 +49,7 @@ import { stringTupleKey, type FeatureId, type RingId, type VertexId } from '../d
 import { sliceVertexStore } from '../domain/hierarchy/existence';
 import type { DomainProject, FeatureHistory } from '../domain/persistence/index';
 import { isZeroLengthVertexEdge } from '../domain/shared-vertex';
-import { RING_KIND, type Shape } from '../domain/ring';
+import { RING_KIND, type Ring, type Shape } from '../domain/ring';
 import { validateCandidate } from '../domain/ring-edit/index';
 import { RING_VIOLATION, type RingViolation } from '../domain/ring-hierarchy';
 import { getCalendar, type Calendar } from '../domain/time/calendar';
@@ -57,6 +57,7 @@ import { sameSnapMark, type SnapMark } from '../domain/snap-mark';
 import { compare as compareTime } from '../domain/time/normalized';
 import type { TimePoint } from '../domain/time/time-point';
 import { getVertex, type VertexStore } from '../domain/vertex';
+import { circlingRingFlaws } from '../domain/world-ring/recorded-shape';
 
 import { createdAtOf, participantDisplayName } from './conflict/participant-name';
 import { featureByIdAt, featuresAt, sliceAt, verticesAt } from './live-lookup';
@@ -93,6 +94,12 @@ export const RING_BREAK = {
   LongEdge: 'long-edge',
   /** 1 本の輪が同じ頂点を 2 回参照する（FR-32。B665）。 */
   VertexRevisit: 'vertex-revisit',
+  /** 世界を一周すると記録された輪が、点をつないでも一周しない（技術方針 §6.27）。 */
+  NotCircling: 'not-circling',
+  /** 世界を一周する輪を持つ面との重なり（`world-circling-gate.ts`）。 */
+  CirclingOverlap: 'circling-overlap',
+  /** 世界を一周する輪を持つ面が関わり、直轄領を計算できない（`world-circling-gate.ts`）。 */
+  CirclingDirectDomain: 'circling-direct-domain',
 } as const;
 export type RingBreak = (typeof RING_BREAK)[keyof typeof RING_BREAK];
 
@@ -143,6 +150,9 @@ const BREAK_PHRASE: Readonly<Record<RingBreak, string>> = {
   [RING_BREAK.LineZeroLengthEdge]: RING_BREAK_PHRASE_TEXT.lineZeroLengthEdge,
   [RING_BREAK.LongEdge]: RING_BREAK_PHRASE_TEXT.longEdge,
   [RING_BREAK.VertexRevisit]: RING_BREAK_PHRASE_TEXT.vertexRevisit,
+  [RING_BREAK.NotCircling]: RING_BREAK_PHRASE_TEXT.notCircling,
+  [RING_BREAK.CirclingOverlap]: RING_BREAK_PHRASE_TEXT.circlingOverlap,
+  [RING_BREAK.CirclingDirectDomain]: RING_BREAK_PHRASE_TEXT.circlingDirectDomain,
 };
 
 /** 画面に出す文（何が起きたか → なぜか → 次に何をするか。設計書 §H.5）。 */
@@ -191,7 +201,7 @@ export function changedAnchorEntries(
 }
 
 /** 新しく壊れた面 1 つぶんの知らせ。呼び名は `named`（その年の姿）と、`histories` から引いた作成の年で作る。 */
-function gateViolation(
+export function gateViolation(
   named: Feature, at: TimePoint, violations: readonly RingViolation[], breaks: RingBreak,
   histories: readonly FeatureHistory[], calendar: Calendar,
 ): RingHierarchyGateViolation {
@@ -287,12 +297,15 @@ function introducedRingFlaw(
   store: VertexStore,
   prior: { readonly leaf: LeafFeature; readonly store: VertexStore } | undefined,
 ): RingBreak | undefined {
-  const priorRings = new Map<RingId, readonly VertexId[]>();
-  for (const ring of prior?.leaf.shape.rings ?? []) priorRings.set(ring.id, ring.vertexIds);
-  const flawsOfPrior = (vertexIds: readonly VertexId[]): RingFlaws => {
+  const priorRings = new Map<RingId, Ring>();
+  for (const ring of prior?.leaf.shape.rings ?? []) priorRings.set(ring.id, ring);
+  // 一周の輪は、記録どおりに一周しなければ undefined（傷の数では比べられない）。
+  const flawsOf = (ring: Ring, coordinates: readonly WorldCoordinate[]): RingFlaws | undefined =>
+    ring.circlingSide === undefined ? ringFlaws(coordinates) : circlingRingFlaws(ring, coordinates);
+  const flawsOfPrior = (ring: Ring): RingFlaws => {
     if (prior === undefined) return NO_FLAWS;
-    const coordinates = ringCoordinates(vertexIds, prior.store);
-    return coordinates === undefined ? NO_FLAWS : ringFlaws(coordinates);
+    const coordinates = ringCoordinates(ring.vertexIds, prior.store);
+    return coordinates === undefined ? NO_FLAWS : flawsOf(ring, coordinates) ?? NO_FLAWS;
   };
   const now = new Map<RingId, RingFlaws>();
   let grown: RingBreak | undefined;
@@ -302,17 +315,24 @@ function introducedRingFlaw(
     const coordinates = ringCoordinates(ring.vertexIds, store);
     if (coordinates === undefined) continue;
     here.add(ring.id);
-    const priorIds = priorRings.get(ring.id);
-    if (priorIds === undefined) born = true;
-    const priorCoordinates = prior === undefined || priorIds === undefined ? undefined : ringCoordinates(priorIds, prior.store);
-    if (priorCoordinates !== undefined && sameCoordinates(coordinates, priorCoordinates)) {
+    const priorRing = priorRings.get(ring.id);
+    if (priorRing === undefined) born = true;
+    const priorCoordinates = prior === undefined || priorRing === undefined ? undefined : ringCoordinates(priorRing.vertexIds, prior.store);
+    if (priorCoordinates !== undefined && ring.circlingSide === priorRing?.circlingSide && sameCoordinates(coordinates, priorCoordinates)) {
       priorRings.delete(ring.id);
       continue;
     }
-    const flaws = ringFlaws(coordinates);
+    const flaws = flawsOf(ring, coordinates);
+    if (flaws === undefined) {
+      // もとから一周していなかった輪は、関係のない編集を断らない。
+      const already = priorRing?.circlingSide !== undefined && priorCoordinates !== undefined &&
+        flawsOf(priorRing, priorCoordinates) === undefined;
+      if (already) continue;
+      return RING_BREAK.NotCircling;
+    }
     now.set(ring.id, flaws);
     if (flaws.zeroLength === 0 && flaws.collinear === 0 && flaws.crossings === 0) continue;
-    grown ??= grownFlaw(flaws, priorIds === undefined ? NO_FLAWS : flawsOfPrior(priorIds));
+    grown ??= grownFlaw(flaws, priorRing === undefined ? NO_FLAWS : flawsOfPrior(priorRing));
   }
   if (grown === undefined || (!born && [...priorRings.keys()].every((id) => here.has(id)))) return grown;
   const total = (all: Iterable<RingFlaws>): RingFlaws => {
@@ -576,11 +596,14 @@ function shapeViolationsIntroduced(
  * 面情報の輪（閉じる）と線情報の列（閉じない）の、頂点の並び（`vertexIdLists`）に、前後で同じ並びを引く鍵を付ける。
  * 輪は id で、線は 1 本だけなので固定の鍵で引く。
  */
-function vertexRunsOf(feature: Feature): { readonly key: string; readonly ids: readonly VertexId[]; readonly closed: boolean }[] {
+function vertexRunsOf(
+  feature: Feature,
+): { readonly key: string; readonly ids: readonly VertexId[]; readonly closed: boolean; readonly circling: boolean }[] {
   return vertexIdLists(feature).map((list, i) => ({
     key: isLeaf(feature) ? String(feature.shape.rings[i]!.id) : '',
     ids: list.ids,
     closed: list.closed,
+    circling: isLeaf(feature) && feature.shape.rings[i]!.circlingSide !== undefined,
   }));
 }
 
@@ -611,7 +634,9 @@ function bornRunUnstorable(
     if (coordinates === undefined) return false;
     return hasLongEdge(closed ? unwrapRingClosed(coordinates) : unwrapRing(coordinates), closed);
   };
-  return vertexRunsOf(feature).some(({ key, ids, closed }) => {
+  return vertexRunsOf(feature).some(({ key, ids, closed, circling }) => {
+    // 一周の輪は、閉じる辺が 1 周先へ渡るのが正しい形。一周しなくなった輪は {@link introducedRingFlaw} が見る。
+    if (circling) return false;
     if (onlyKeys !== undefined && !onlyKeys.has(key)) return false;
     if (!unstorable(ids, entry.anchor.snapshot.vertices, closed)) return false;
     const oldIds = oldRuns.get(key);

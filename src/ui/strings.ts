@@ -60,6 +60,9 @@ export const RING_BREAK_PHRASE_TEXT = {
   longEdge: '経度の差が 180 度以上の辺ができる',
   // 画面の操作でこの形になるのは、東の端と西の端が同じ位置で重なる面から直轄領を作るとき（B665）。
   vertexRevisit: '面の東の端と西の端が同じ位置で重なるなどして、輪郭が同じ頂点を 2 回通る',
+  notCircling: '世界を一周する輪郭が、世界を一周しなくなる',
+  circlingOverlap: '世界を一周する輪郭を持つ面情報と重なる',
+  circlingDirectDomain: '世界を一周する輪郭を持つ面情報が関わり、直轄領を計算できない',
 } as const;
 
 /** 名前のない地物を文の中で呼ぶ語（B142）。 */

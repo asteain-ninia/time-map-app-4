@@ -208,23 +208,20 @@ function serializeColor(c: ColorInfo): PersistedColorInfo {
 }
 
 function serializeRing(ring: Ring): PersistedRing {
+  // exactOptionalPropertyTypes: only attach the optional keys when present.
+  const circling = ring.circlingSide === undefined ? {} : { circlingSide: ring.circlingSide };
+  const id = idToString(ring.id);
+  const vertexIds = ring.vertexIds.map(idToString);
   if (ring.kind === 'territory') {
-    const base = {
-      kind: 'territory' as const,
-      id: idToString(ring.id),
-      vertexIds: ring.vertexIds.map(idToString),
+    return {
+      kind: 'territory',
+      id,
+      vertexIds,
+      ...(ring.parentRingId === undefined ? {} : { parentRingId: idToString(ring.parentRingId) }),
+      ...circling,
     };
-    // exactOptionalPropertyTypes: only attach parentRingId when present.
-    return ring.parentRingId === undefined
-      ? base
-      : { ...base, parentRingId: idToString(ring.parentRingId) };
   }
-  return {
-    kind: 'hole',
-    id: idToString(ring.id),
-    vertexIds: ring.vertexIds.map(idToString),
-    parentRingId: idToString(ring.parentRingId),
-  };
+  return { kind: 'hole', id, vertexIds, parentRingId: idToString(ring.parentRingId), ...circling };
 }
 
 function serializeShape(shape: Shape): PersistedShape {
@@ -485,12 +482,14 @@ function deserializeRing(ring: PersistedRing): Ring {
       asRingId(ring.id),
       ring.vertexIds.map(asVertexId),
       ring.parentRingId === undefined ? undefined : asRingId(ring.parentRingId),
+      ring.circlingSide,
     );
   }
   return createHoleRing(
     asRingId(ring.id),
     ring.vertexIds.map(asVertexId),
     asRingId(ring.parentRingId),
+    ring.circlingSide,
   );
 }
 
@@ -684,6 +683,7 @@ function endsEqual(a: TimePoint | null, b: TimePoint | null): boolean {
 function ringsEqualById(a: Ring, b: Ring): boolean {
   if (a.kind !== b.kind) return false;
   if (a.id !== b.id) return false;
+  if (a.circlingSide !== b.circlingSide) return false;
   if (!sameStringList(a.vertexIds, b.vertexIds)) return false;
   return a.parentRingId === b.parentRingId;
 }

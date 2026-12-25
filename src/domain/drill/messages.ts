@@ -30,6 +30,8 @@ export const DRILL_REJECT_MESSAGE: Readonly<Record<DrillRejectKind, string>> = {
     '穴あけ後の形状が不正になります。指定領域を変更してください。',
   [DRILL_REJECT.Unresolvable]:
     '対象面の形状を取得できませんでした。',
+  [DRILL_REJECT.WorldCircling]:
+    '世界を一周する輪郭を持つ面情報には、まだ穴をあけられません。',
   [DRILL_REJECT.Internal]:
     '内部エラーが発生しました。開発者へ報告してください。',
   // 長いのは穴あけ後の形の辺で、指定領域の途中に点を打っても直らない。取れる次の手は「別の場所に穴をあける」。

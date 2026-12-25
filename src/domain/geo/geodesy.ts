@@ -24,8 +24,6 @@
 
 import type { WorldCoordinate } from '../coordinate';
 import type { GeoMultiPolygon } from '../geometry/types';
-import type { Ring, Shape } from '../ring';
-import { RING_KIND } from '../ring';
 import { deriveBody, type GeoBody, type GeoParams } from './geo-params';
 import { shortestLonDeltaDeg, unwrapLonSequence } from './longitude';
 
@@ -559,59 +557,11 @@ export function ringAreaKm2(
 }
 
 /**
- * 形状に含まれる各リングの合計面積（km²）。符号は頂点の巻き順ではなくリングの種別で決まる（§4 項目
- * 4）。領土リングの絶対面積を加算し、穴リングの絶対面積を減算する。
- * 先頭リングだけで省略せず、すべてのリングを処理する（教訓 5.1）。
- * 結果は `Σ|territory| − Σ|hole|` とし、穴が領土を上回る場合もそのまま差を返す。
- * 妥当性の検証は別の部分の担当とする（§4.5）。
- *
- * `resolve` はリングの頂点 ID を座標に変換する。リングは座標を直接持たず ID を保持するためである
- * （U03 R6）。解決できない頂点は飛ばし、残った頂点だけで面積を計算する。
- * 残りが 3 点未満なら、つぶれたリングと同じ規則で 0 になる。
- */
-export function polygonAreaKm2(
-  rings: readonly Ring[],
-  resolve: (vertexId: Ring['vertexIds'][number]) => WorldCoordinate | undefined,
-  geoParams: GeoParams,
-): number {
-  let territory = 0;
-  let hole = 0;
-  for (const ring of rings) {
-    const coords: WorldCoordinate[] = [];
-    for (const vid of ring.vertexIds) {
-      const c = resolve(vid);
-      if (c !== undefined) {
-        coords.push(c);
-      }
-    }
-    const area = ringAreaKm2(coords, geoParams);
-    if (ring.kind === RING_KIND.Hole) {
-      hole += area;
-    } else {
-      territory += area;
-    }
-  }
-  return territory - hole;
-}
-
-/**
- * Shape 全体の合計面積（km²）を求める補助関数（§4 項目 4）。
- * 渡された参照関数で頂点 ID を座標に解決し、polygonAreaKm2 に委譲する。
- */
-export function shapeAreaKm2(
-  shape: Shape,
-  resolve: (vertexId: Ring['vertexIds'][number]) => WorldCoordinate | undefined,
-  geoParams: GeoParams,
-): number {
-  return polygonAreaKm2(shape.rings, resolve, geoParams);
-}
-
-/**
  * 解決済みの {@link GeoMultiPolygon} の合計面積（km²）。
  * U08 の派生形状解決（`resolveFeatureArea`）が返す形状、すなわち末端地物自身の解決済み形状や、
  * 集約地物の下位領域の和集合が対象となる（FR-20 / FR-35、単一真実源 教訓 5.29）。
  * 各ポリゴンのインデックス 0 の外周を加算し、インデックス 1 以降の穴を減算する。
- * {@link polygonAreaKm2} と同じ「領土を正、穴を負」の規則だが、解決済みの GeoPolygon は種別タグを
+ * 記録の形の面積（`world-ring/recorded-shape.ts` の `polygonAreaKm2`）と同じ「領土を正、穴を負」の規則だが、解決済みの GeoPolygon は種別タグを
  * 持たず「外周の後に穴が続く」規約（geometry/types の `GeoPolygon` を参照）であるため、
  * 保存済みの `RING_KIND` ではなくリングの位置で判定する。
  * 新しい面積アルゴリズムは導入せず、すべてのリングの絶対面積を単一の {@link ringAreaKm2} で

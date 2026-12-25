@@ -74,6 +74,7 @@ import { type SpatialDetectorFor, detectAllOverlaps, introducedOverlapsDetector 
 import { applyResolutionAt, type StopOf } from './consistency-resolution';
 import { isVertexDivergence, vertexDivergencesIntroduced } from './vertex-divergence-gate';
 import { rejectionOfThrow } from './rejection-of-throw';
+import { worldCirclingViolationsIntroduced } from './world-circling-gate';
 import { runProcessSteps, type ProgressRequest } from './shell/process-progress';
 
 export { rejectionOfThrow } from './rejection-of-throw';
@@ -446,6 +447,8 @@ function assembleLiveBinding<Snapshot>(
       checkBeforeCommit: (finalState, trialState) => {
         const shape = bound.checkBeforeCommit?.(finalState, trialState) ?? [];
         if (shape.length > 0) return shape;
+        const circling = worldCirclingViolationsIntroduced(access.getRoot(), finalState);
+        if (circling.length > 0) return circling;
         return vertexDivergencesIntroduced(access.getRoot(), finalState, proposal.anchorTime, proposal.featureId);
       },
     };
