@@ -174,10 +174,10 @@ describe('reparentCarryNotice', () => {
     ).toEqual([]);
   });
 
-  it('後の年にだけ消える上位領域と、切られて始まりがずれる引き継ぎの記録を言う（B242・B241）', () => {
+  it('後の年にだけ存在しなくなる上位領域と、その年の記録への引き継ぎを言う（B242・B241）', () => {
     // 最上位の P と、国 A のただ 1 つの州 R を 3200 年に D へ移す。P は 3400 年から A を下位領域に持つ
-    // 集約地物になり、3500 年に州 S が A に入る。A は 3200〜3500 年、P は 3400〜3500 年に居なくなる。
-    // P の 3400 年の記録は居ない区間で切られて 3500 年から始まるので、引き継ぐ年も 3500 年と言う。
+    // 集約地物になり、3500 年に州 S が A に入る。A は 3200〜3500 年、P は 3400〜3500 年に存在しない。
+    // P の 3400 年の記録は切らない（存在しないことは読む側が決める）ので、引き継ぐ年は記録の始まりの 3400 年。
     const r = leafTile('R', 0, 0, 10, 10, 'A');
     const sLeaf = leafTile('S', 20, 0, 10, 10, 'D');
     const sInA = leafTile('S', 20, 0, 10, 10, 'A');
@@ -202,7 +202,7 @@ describe('reparentCarryNotice', () => {
     expect(
       reparentCarryNotice(histories, existingAt(histories, 3200), [fid('P'), fid('R')], { kind: CARRY_DESTINATION.Existing, parentId: fid('D') }, y(3200), calendar),
     ).toEqual([
-      REPARENT_STRINGS.previewCarryLater(['3500年'], ['leaf-P']),
+      REPARENT_STRINGS.previewCarryLater(['3400年'], ['leaf-P']),
       '「leaf-P」は下位領域をすべて失うため、3400年から存在しなくなります。',
       REPARENT_STRINGS.previewEmptiedReturns('agg-A・leaf-P', '3500年'),
     ]);

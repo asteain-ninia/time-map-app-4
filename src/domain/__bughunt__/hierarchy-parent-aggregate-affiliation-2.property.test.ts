@@ -43,6 +43,9 @@ import {
   store,
   storeWithProposalVertices,
   validForestArb,
+  committedFeatures,
+  vacatedIds,
+  survivedIds,
 } from './hierarchy-parent-aggregate-affiliation.arbitraries';
 
 describe(`affiliation — picker ⇔ confirm single-source (seed=${SEED3})`, () => {
@@ -85,7 +88,7 @@ describe(`affiliation — picker ⇔ confirm single-source (seed=${SEED3})`, () 
               ).toBe(false);
             } else {
               assertFeatureSetInvariants(
-              result.proposal.nextFeatures,
+              committedFeatures(result.proposal),
               storeWithProposalVertices(st.store, result.proposal),
             );
             }
@@ -335,7 +338,7 @@ describe(`affiliation — committed parent was always a listed candidate (seed=$
             `committed existing-parent ${parent} was NOT a listed candidate (back-door)`,
           ).toBe(true);
           assertFeatureSetInvariants(
-              result.proposal.nextFeatures,
+              committedFeatures(result.proposal),
               storeWithProposalVertices(st.store, result.proposal),
             );
         }
@@ -381,13 +384,13 @@ describe(`affiliation — deep 3-level invariants + subtree integrity (seed=${SE
             assertFeatureSetInvariants(applied.next.features, applied.next.store);
 
             const present = new Set(applied.next.features.map((f) => f.id));
-            for (const id of applied.proposal.survivedTouchedIds) {
+            for (const id of survivedIds(applied.proposal)) {
               expect(present.has(id), `survivedTouched ${id} missing`).toBe(true);
             }
             for (const id of applied.proposal.createdIds) {
               expect(present.has(id), `created ${id} missing`).toBe(true);
             }
-            for (const id of applied.proposal.deletedIds) {
+            for (const id of vacatedIds(applied.proposal)) {
               expect(present.has(id), `deleted ${id} still present`).toBe(false);
             }
 
@@ -443,8 +446,8 @@ describe(`affiliation — full undo-stack rewind == identity (seed=${SEED4})`, (
             const exec = command.execute(preState);
             // execute must reproduce the proposal's nextFeatures exactly.
             expect(
-              featuresEqual(exec.state, applied.proposal.nextFeatures),
-              'execute != proposal.nextFeatures',
+              featuresEqual(exec.state, committedFeatures(applied.proposal)),
+              'execute != committedFeatures(proposal)',
             ).toBe(true);
             stack.push({ command, preState, postState: exec.state });
             st = { ...applied.next, features: exec.state };

@@ -16,7 +16,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { parentCreate, parentExisting, parentNone, type ParentDecision } from '../../domain/affiliation/decision';
-import { aggregatesEmptiedByMove } from '../../domain/affiliation/emptied-parents';
+import { aggregatesAbsentAfterMove } from '../../domain/affiliation/preview';
+import { existenceIndexOf, existenceIntervals } from '../../domain/hierarchy/existence';
 import { CARRY_DESTINATION } from '../../domain/affiliation/parent-carry';
 import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
 import { createAnchorEntry } from '../../domain/anchor-series';
@@ -276,10 +277,15 @@ describe('Q2-4: 下位領域の無い国の記録が残る連合', () => {
     ]);
   }
 
-  function expectCutAt1600(before: DomainProject, after: DomainProject): void {
+  /**
+   * U は 1600 年から存在しない。`cut` なら（合体。問 2 の段 Q2-9c まで）U の記録を 1600 年で切り、そうでなければ
+   * （所属変更・形を無くす確定）記録は続く。
+   */
+  function expectGoneFrom1600(before: DomainProject, after: DomainProject, cut: boolean): void {
     const entries = after.histories.find((h) => h.featureId === fid('U'))?.series.entries;
-    expect(entries?.at(-1)?.end).toEqual(Y(1600));
-    expect(entries?.every((e) => e.start.year < 1600)).toBe(true);
+    expect(entries?.at(-1)?.end).toEqual(cut ? Y(1600) : null);
+    if (cut) expect(entries?.every((e) => e.start.year < 1600)).toBe(true);
+    expect(existenceIntervals(existenceIndexOf(after.histories, calendar), fid('U'))).toEqual([{ start: Y(1000), end: Y(1600) }]);
     expect(seriesOf(after, 'C')).toBe(seriesOf(before, 'C'));
     expect(featureByIdAt(after, Y(1499), fid('U'))).toBeDefined();
     expect(featureByIdAt(after, Y(1599), fid('U'))).toBeDefined();
@@ -288,8 +294,8 @@ describe('Q2-4: 下位領域の無い国の記録が残る連合', () => {
 
   it('1600 年に X を最上位へ移すと、予告どおり U がその年から消える', () => {
     const root = union();
-    expect(aggregatesEmptiedByMove(featuresAt(root, Y(1600)), [fid('X')], undefined)).toEqual([fid('U')]);
-    expectCutAt1600(root, reparent(root, 1600, ['X'], parentNone));
+    expect(aggregatesAbsentAfterMove(featuresAt(root, Y(1600)), [fid('X')], undefined)).toEqual([fid('U')]);
+    expectGoneFrom1600(root, reparent(root, 1600, ['X'], parentNone), false);
   });
 
   it('1800 年に州 s が戻るなら、所属変更の予告と確定で U が戻る年も同じ', () => {
@@ -303,12 +309,12 @@ describe('Q2-4: 下位領域の無い国の記録が残る連合', () => {
 
   it('1600 年に X と Y を結合して最上位に置くと、U がその年から消える', () => {
     const root = union();
-    expectCutAt1600(root, merge(root, 1600, ['X', 'Y']));
+    expectGoneFrom1600(root, merge(root, 1600, ['X', 'Y']), true);
   });
 
   it('1600 年に X の形を無くすと、U がその年から消える', () => {
     const root = union();
-    expectCutAt1600(root, vanish(root, 'X', 1600));
+    expectGoneFrom1600(root, vanish(root, 'X', 1600), false);
   });
 
   it('X を全部の年から削除すると、U は州 s が存在した 1500 年より前だけ残る', () => {
@@ -367,12 +373,17 @@ describe('F8 全部の年から削除の後に歴史の錨を削除しても、�
     expectSaves(after);
   });
 
-  it('全部の年から削除で下位領域を全て失う年から消える上位領域は、形を無くすときと同じく前の歴史の錨に終わりを打つ', () => {
+  it('全部の年から削除で下位領域を全て失う年から消える上位領域は、前の歴史の錨に終わりを打つ（形を無くす確定は記録を切らない）', () => {
     const { root: merged, q } = qMergedAt2000();
-    // 対照: F を 2000 年に形を無くすと、Q の歴史は 1000〜2000 年の錨 1 本になる。
-    expect(seriesOf(vanish(merged, 'F', 2000), q)).toBe(`1000-2000{${q}}`);
-    // 全部の年から削除でも同じ形（2000 年に中身の無い歴史の錨を残さない）。
-    expect(seriesOf(del(merged, 'F'), q)).toBe(`1000-2000{${q}}`);
+    const existsIn = (root: DomainProject) => existenceIntervals(existenceIndexOf(root.histories, calendar), fid(q));
+    // 対照: F を 2000 年に形を無くすと、Q の記録は切れずに続き（2000 年から下位領域の一覧が空になる）、2000 年から存在しない。
+    const vanished = vanish(merged, 'F', 2000);
+    expect(seriesOf(vanished, q)).toBe(`1000{${q}} 2000{${q}}`);
+    expect(existsIn(vanished)).toEqual([{ start: Y(1000), end: Y(2000) }]);
+    // 全部の年から削除は、2000 年で記録を切る（2000 年に中身の無い歴史の錨を残さない）。存在する年は同じ。
+    const deleted = del(merged, 'F');
+    expect(seriesOf(deleted, q)).toBe(`1000-2000{${q}}`);
+    expect(existsIn(deleted)).toEqual([{ start: Y(1000), end: Y(2000) }]);
   });
 
   it('直轄領を形を無くした後に、上位領域をその直轄領ができた年に終わらせても、直轄領の歴史が中身の無い錨だけで残らない', () => {
@@ -458,10 +469,15 @@ function nested(opts: {
   return { root, p, u };
 }
 
-/** その年の集約地物 `id` の下位領域の一覧（並べ替え済み）。居なければ undefined。 */
+/**
+ * その年に存在する集約地物 `id` の、存在する下位領域（並べ替え済み）。その年に存在しなければ undefined。削除は下位領域の
+ * 居なくなった上位領域の記録を切り、形を無くす確定は切らない（一覧に載ったまま、その年に存在しないと読む）ので、
+ * 記録の一覧でなく存在する下位領域で比べる。
+ */
 function childrenAt(root: DomainProject, id: string, year: number): string[] | undefined {
-  const f = featureByIdAt(root, Y(year), fid(id));
-  return f?.kind === FEATURE_KIND.Aggregate ? f.childIds.map(String).sort() : undefined;
+  const features = featuresAt(root, Y(year));
+  if (features.find((f) => f.id === fid(id))?.kind !== FEATURE_KIND.Aggregate) return undefined;
+  return features.filter((f) => f.parentId === fid(id)).map((f) => String(f.id)).sort();
 }
 
 const F4_YEARS = [1000, 2998, 2999, 3199, 3200, 3499, 3500, 4000];

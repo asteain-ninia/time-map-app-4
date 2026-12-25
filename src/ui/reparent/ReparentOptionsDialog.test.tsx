@@ -609,7 +609,7 @@ describe('ReparentOptionsDialog — 自動で消える集約地物の予告（B2
     return [...world(), aggregate('hollow', [])];
   }
 
-  it('下位領域を全て失う集約地物と、もともと下位領域を持たない集約地物を、別の文で言う', () => {
+  it('下位領域を全て失う集約地物だけを表示し、もともと下位領域を持たない集約地物は表示しない（記録を変更しない）', () => {
     mount({
       features: worldWithHollow(),
       plan: { movedIds: [asFeatureId('a'), asFeatureId('b')], dropped: [] },
@@ -617,10 +617,7 @@ describe('ReparentOptionsDialog — 自動で消える集約地物の予告（B2
     });
     const preview = screen.getByTestId('reparent-preview').textContent ?? '';
     expect(preview).toContain(REPARENT_STRINGS.previewAutoRemoved('agg-agg', 'この年'));
-    expect(preview).toContain(REPARENT_STRINGS.previewAlreadyEmptyRemoved('agg-hollow', 'この年'));
-    expect(REPARENT_STRINGS.previewAlreadyEmptyRemoved('空の国', 'この年')).toBe(
-      '「空の国」は下位領域を持たないため、この年から存在しなくなります。',
-    );
+    expect(preview).not.toContain('agg-hollow');
   });
 
   it('もともと下位領域を持たない集約地物を行き先に選べば、消えるとは言わない', () => {

@@ -313,7 +313,7 @@ describe('所属変更: その年に存在しない集約地物を行き先に�
     expectNoNewComplaints(root, next);
   });
 
-  it('同じ連合 P の中で、国 N の最後の州を存在しない国の下へ移すと、N だけが消え、P は行き先を下位領域に持って残る', () => {
+  it('同じ連合 P の中で、国 N の最後の州を存在しない国の下へ移すと、N だけが存在しなくなり、P は行き先を下位領域に持って残る', () => {
     const l = leafTile('L', 0, 0, 10, 10, 'N');
     const root = project([
       own('P', [
@@ -335,9 +335,11 @@ describe('所属変更: その年に存在しない集約地物を行き先に�
     const next = tool.state();
     const destination = { kind: CARRY_DESTINATION.Existing, parentId: fid('A') } as const;
     const carry = planParentCarry(root.histories, [fid('L')], destination, Y(1950), calendar);
-    expect(planEmptiedParents(root.histories, [fid('N')], carry, destination, Y(1950), calendar).map((p) => p.featureId)).toEqual([fid('N')]);
-    // 連合 P の 1970 年の歴史の錨は、N が外れて 1950 年と同じ中身になったので消える（仮決定 64・B370）。P は 2000 年にも居る。
-    expect(next.histories.find((h) => h.featureId === fid('P'))?.series.entries.map((e) => e.start.year)).toEqual([1900, 1950]);
+    expect(planEmptiedParents(root.histories, carry, destination, Y(1950), calendar).map((p) => p.featureId)).toEqual([fid('N')]);
+    // N の記録は切らない（下位領域の一覧だけが空になり、1950 年から存在しないと読む）。連合 P の記録は、N を一覧に
+    // 載せたまま変わらない。P は 2000 年にも居る。
+    expect(next.histories.find((h) => h.featureId === fid('P'))).toBe(root.histories.find((h) => h.featureId === fid('P')));
+    expect(at(next, 1950, 'N')).toBeUndefined();
     expect(idsAt(next, 1940).sort()).toEqual(['L', 'N', 'P']);
     for (const year of [1950, 2000]) expect(idsAt(next, year).sort()).toEqual(['A', 'B', 'L', 'P']);
     expectNoNewComplaints(root, next);

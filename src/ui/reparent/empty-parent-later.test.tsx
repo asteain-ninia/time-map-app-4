@@ -4,6 +4,7 @@
 // なる。3200 年に郡 X1（連合 F の下のただ 1 つの末端地物）を B へ移すと、空になった X・A・F は 3200 年から消える。
 // X の 3400 年の記録（B を下位領域に持つ）は残るので、X が再び現れる 3400 年に A・F も戻る
 // （直す前は A・F が戻らず、X の記録は居ない A を指して、読み込みの検査が「上位領域が居ない」と言っていた）。
+// X・A・F の記録は切らない。下位領域が居ない間、その年に存在しないと読む（問 2 の段 Q2-8）。
 //
 // 確定は画面と同じ道（提案 `buildAffiliationProposalForTargets` →
 // 本物の束ね `createLiveAffiliationBinding`）を通す。細かい形は
@@ -20,6 +21,7 @@ import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import { toAffiliationEditProposal } from '../../domain/editing/apply-affiliation-proposal';
 import type { Feature } from '../../domain/feature';
+import { existingSliceAt } from '../../domain/hierarchy/existence';
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { asRingId, asVertexId } from '../../domain/ids';
 import { checkConsistency, type DomainProject, type FeatureHistory } from '../../domain/persistence/index';
@@ -109,13 +111,9 @@ function union(): DomainProject {
   };
 }
 
-function featuresAt(root: DomainProject, year: number): Feature[] {
-  const out: Feature[] = [];
-  for (const h of root.histories) {
-    const r = resolveAt(h.series, Y(year), calendar);
-    if (r.kind === 'present') out.push(...r.entry.anchor.snapshot.features);
-  }
-  return out;
+/** その年に存在する地物（下位領域の居ない集約地物は、記録があっても存在しない。問 2）。 */
+function featuresAt(root: DomainProject, year: number): readonly Feature[] {
+  return existingSliceAt(root.histories, Y(year), calendar).features;
 }
 
 function verticesAt(root: DomainProject, year: number): Vertex[] {

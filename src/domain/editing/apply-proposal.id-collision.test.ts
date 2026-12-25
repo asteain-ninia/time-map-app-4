@@ -13,6 +13,7 @@ import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry, resolveAt } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { parentCreate, parentExisting, parentNone } from '../affiliation/decision';
+import { aggregatesAbsentAfterMove } from '../affiliation/preview';
 import { buildAffiliationProposal } from '../affiliation/proposal';
 import { createAggregateFeature, createLeafFeature, type Feature, type LeafFeature } from '../feature';
 import { createIdGeneratorState, nextRawId } from '../id-generator';
@@ -247,7 +248,7 @@ describe('所属変更で後の年に新しく作る直轄領の id', () => {
       reservedIds: collectRawIds(root),
     });
     if (r.status !== 'proposal') throw new Error(`提案が組めない: ${r.status}`);
-    expect(r.proposal.deletedIds).toEqual([G]);
+    expect(aggregatesAbsentAfterMove(featuresAtYear(root, AT), [asFeatureId('A')], P)).toEqual([G]);
     return applyAffiliationProposal(root, toAffiliationEditProposal(r.proposal, timePointYear(AT)), calendar);
   }
 

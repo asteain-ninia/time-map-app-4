@@ -1499,14 +1499,19 @@ it('B518: 集約地物の先頭の歴史の錨の開始年を動かしても、�
     expect(relevant(next)).toEqual([]);
     return next;
   }
-  const before = move(move(move(initial, '5', null, 1050), '4', 'A', 1800), '1', 'C', 1200);
+  // 所属変更は、下位領域が離れた C の記録を切らない。利用者が C を 1900 年で終わらせた形にする。
+  const moved = move(move(move(initial, '5', null, 1050), '4', 'A', 1800), '1', 'C', 1200);
+  const ended = editFeatureInterval(moved, fid('C'), (s) => setEnd(s, anchorStartingAt(moved, 'C', 1800), y(1900), calendar), calendar);
+  if (!ended.ok) throw new Error('interval edit rejected');
+  const before = ended.histories;
   const anchor = anchorStartingAt(before, 'C', 1000);
   const changed = editFeatureInterval(before, fid('C'), (s) => changeStart(s, anchor, y(1040), calendar), calendar);
   if (!changed.ok) throw new Error('interval edit rejected');
-  expect(anchorSpansOf(before, 'C').at(-1)).toBe('1200..1800');
-  expect(anchorSpansOf(changed.histories, 'C').at(-1)).toBe('1200..1800');
+  expect(anchorSpansOf(before, 'C').at(-1)).toBe('1800..1900');
+  expect(anchorSpansOf(changed.histories, 'C').at(-1)).toBe('1800..1900');
   expect(childIdsAt(changed.histories, 'C', 1700)).toEqual(['1', '4']);
-  expect(childIdsAt(changed.histories, 'C', 1800)).toBeUndefined();
+  expect(childIdsAt(changed.histories, 'C', 1850)).toEqual(['1']);
+  expect(childIdsAt(changed.histories, 'C', 1900)).toBeUndefined();
   expect(relevant(changed.histories)).toEqual([]);
 });
 

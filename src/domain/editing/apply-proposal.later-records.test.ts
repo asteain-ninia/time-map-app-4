@@ -17,7 +17,8 @@ import { describe, expect, it } from 'vitest';
 import { effectiveParentId } from '../hierarchy/effective-parent';
 import { createAnchorEntry, resolveAt, setEnd, type AnchorSeries } from '../anchor-series';
 import { parentCreate, parentExisting, parentNone, type ParentDecision } from '../affiliation/decision';
-import { aggregatesEmptiedByMove, planEmptiedParents } from '../affiliation/emptied-parents';
+import { planEmptiedParents } from '../affiliation/emptied-parents';
+import { aggregatesAbsentAfterMove } from '../affiliation/preview';
 import { editFeatureInterval } from '../affiliation/interval-edit';
 import { endRunAt } from '../affiliation/series-intervals';
 import {
@@ -162,10 +163,15 @@ function verticesAt(root: DomainProject, year: number): Vertex[] {
   return out;
 }
 
-/** その年の親（最上位なら null、居なければ 'absent'）。 */
+/** その年に存在する地物（下位領域の居ない集約地物は、記録があっても存在しない。問 2）。 */
+function standingAt(root: DomainProject, year: number): readonly Feature[] {
+  return existingSliceAt(root.histories, y(year), calendar).features;
+}
+
+/** その年の親（最上位なら null、その年に存在しなければ 'absent'）。 */
 // その年の実効の上位領域で読む（上位領域がその年に存在しなければ最上位。B191。記録の所属は書き換えない）。
 function parentAt(root: DomainProject, id: string | FeatureId, year: number): string | null {
-  const slice = featuresAt(root, year);
+  const slice = standingAt(root, year);
   const f = slice.find((x) => x.id === (typeof id === 'string' ? fid(id) : id));
   if (f === undefined) return 'absent';
   const p = effectiveParentId(f, new Set(slice.map((x) => x.id)));
@@ -184,10 +190,28 @@ function kindAt(root: DomainProject, id: string, year: number): string | undefin
   return existingSliceAt(root.histories, y(year), calendar).features.find((x) => x.id === fid(id))?.kind;
 }
 
+/**
+ * その年に存在する上位領域の、存在する下位領域（その年に存在しなければ 'absent'）。記録に書かれた下位領域の一覧が所属と
+ * 合うことは、読み込みの検査（`issues`）で見る。
+ */
 function childIdsAt(root: DomainProject, id: string | FeatureId, year: number): string[] | 'absent' {
-  const f = featuresAt(root, year).find((x) => x.id === (typeof id === 'string' ? fid(id) : id));
+  const slice = standingAt(root, year);
+  const self = typeof id === 'string' ? fid(id) : id;
+  if (!slice.some((x) => x.id === self)) return 'absent';
+  return slice.filter((x) => x.parentId === self).map((x) => String(x.id)).sort();
+}
+
+/** その年の記録に書かれた下位領域の一覧（記録が無ければ 'absent'）。 */
+function listedChildIdsAt(root: DomainProject, id: string, year: number): string[] | 'absent' {
+  const f = featuresAt(root, year).find((x) => x.id === fid(id));
   if (f === undefined) return 'absent';
   return f.kind === 'aggregate' ? f.childIds.map(String).sort() : [];
+}
+
+/** 確定の前 `before` はその年に存在し、後 `after` は存在しない集約地物（並べ替え済み）。 */
+function goneAt(before: DomainProject, after: DomainProject, year: number): string[] {
+  const now = new Set(standingAt(after, year).map((f) => f.id));
+  return standingAt(before, year).flatMap((f) => (f.kind === 'aggregate' && !now.has(f.id) ? [String(f.id)] : [])).sort();
 }
 
 function reparent(root: DomainProject, ids: readonly string[], decision: ParentDecision, year: number) {
@@ -1488,7 +1512,7 @@ describe('所属変更で空になって消えた上位領域は、下位領域�
     expect(kindLabelAt(next, 'A', 3400)).toBe('王国');
   });
 
-  it('押す前の予告: 自動で消える地物は提案と同じで、計画はどれも 3400 年に戻ると言う', () => {
+  it('押す前の予告: その年から存在しなくなる集約地物は確定の後と同じで、計画はどれも 3400 年に戻ると言う', () => {
     const x1 = leafTile('X1', 0, 0, 10, 10, 'X');
     const a = aggregate('A', ['X'], 'F');
     const root = withHistories([
@@ -1509,16 +1533,16 @@ describe('所属変更で空になって消えた上位領域は、下位領域�
       ...nationB(),
     ]);
     expect(issues(root)).toEqual([]);
-    const { next, proposal } = reparent(root, ['X1'], parentExisting(fid('B')), 3200);
+    const { next } = reparent(root, ['X1'], parentExisting(fid('B')), 3200);
     expectChainBackAt3400(next);
 
-    // 押す前の予告: 自動で消える地物は提案と同じで、どれも 3400 年に戻る。
-    const emptied = aggregatesEmptiedByMove(featuresAt(root, 3200), [fid('X1')], fid('B'));
-    expect([...emptied].map(String).sort()).toEqual([...proposal.deletedIds].map(String).sort());
+    // 押す前の予告: その年から存在しなくなる集約地物は確定の後と同じで、どれも 3400 年に戻る。
+    const emptied = aggregatesAbsentAfterMove(featuresAt(root, 3200), [fid('X1')], fid('B'));
+    expect(emptied.map(String).sort()).toEqual(goneAt(root, next, 3200));
+    // 並びは下から順（確認の画面が、この順で名前を並べる）。
     expect(emptied.map(String)).toEqual(['X', 'A', 'F']);
     const plans = planEmptiedParents(
       root.histories,
-      emptied,
       planParentCarry(root.histories, [fid('X1')], toExisting('B'), y(3200), calendar),
       toExisting('B'),
       y(3200),
@@ -1643,7 +1667,7 @@ describe('所属変更で空になって消えた上位領域は、下位領域�
     expect(issuesAfterReopen(next)).toEqual([]);
   });
 
-  it('押す前の予告が数える「自動で消える地物」は、行き先がどれでも提案と同じ', () => {
+  it('押す前の予告が数える「その年から存在しなくなる集約地物」は、行き先がどれでも確定の後と同じ', () => {
     const root = union();
     const cases: ReadonlyArray<readonly [ParentDecision, FeatureId | undefined]> = [
       [parentNone, undefined],
@@ -1653,9 +1677,9 @@ describe('所属変更で空になって消えた上位領域は、下位領域�
       [parentCreate({ name: '新しい国' }, parentNone), undefined],
     ];
     for (const [decision, gaining] of cases) {
-      const { proposal } = reparent(root, ['X1'], decision, 3200);
-      const emptied = aggregatesEmptiedByMove(featuresAt(root, 3200), [fid('X1')], gaining);
-      expect([...emptied].map(String).sort()).toEqual([...proposal.deletedIds].map(String).sort());
+      const { next } = reparent(root, ['X1'], decision, 3200);
+      const emptied = aggregatesAbsentAfterMove(featuresAt(root, 3200), [fid('X1')], gaining);
+      expect(emptied.map(String).sort()).toEqual(goneAt(root, next, 3200));
     }
   });
 
@@ -1706,7 +1730,6 @@ describe('所属変更で空になって消えた上位領域は、下位領域�
     expect(parentAt(next, 'N', 5000)).toBe('absent');
     const plans = planEmptiedParents(
       root.histories,
-      [fid('N')],
       planParentCarry(root.histories, ['P', 'Q', 'E', 'G'].map(fid), toExisting('D'), y(3200), calendar),
       toExisting('D'),
       y(3200),
@@ -1747,10 +1770,8 @@ describe('B229 の審査の手直し: 子の並びを揃える相手と、自動
     return [ownSeries('K', [[0, aggregate('K', ['K1'], parent), []]]), ownSeries('K1', [[0, k1.feature, k1.vertices]])];
   }
   const plansFor = (root: DomainProject, ids: readonly string[], dest: string, year: number) => {
-    const emptied = aggregatesEmptiedByMove(featuresAt(root, year), ids.map(fid), fid(dest));
     return planEmptiedParents(
       root.histories,
-      emptied,
       planParentCarry(root.histories, ids.map(fid), toExisting(dest), y(year), calendar),
       toExisting(dest),
       y(year),
@@ -1803,10 +1824,13 @@ describe('B229 の審査の手直し: 子の並びを揃える相手と、自動
     expect(plans.map((plan) => [plan.carried, plan.window])).toEqual([[[y(3300), y(3500)], [{ start: y(3200), end: y(3500) }]]]);
     const { next } = reparent(root, ['A'], parentExisting(fid('D')), 3200);
     for (const year of [3200, 3300, 3500]) {
-      expect(parentAt(next, 'A', year)).toBe('D');
-      expect([...childIdsAt(next, 'D', year)].sort()).toEqual(['A', 'D1']);
+      expect(rawParentAt(next, 'A', year)).toBe('D');
+      expect(listedChildIdsAt(next, 'D', year)).toEqual(['A', 'D1']);
       expect(childIdsAt(next, 'F', year)).toBe('absent');
     }
+    // 3500 年からの A は下位領域が居ないので存在しない。その年の記録も D を指している。
+    expect(parentAt(next, 'A', 3499)).toBe('D');
+    expect(parentAt(next, 'A', 3500)).toBe('absent');
     expect(issues(next)).toEqual([]);
     expect(issuesAfterReopen(next)).toEqual([]);
   });
@@ -1829,7 +1853,7 @@ describe('B229 の審査の手直し: 子の並びを揃える相手と、自動
     expect(issuesAfterReopen(next)).toEqual([]);
   });
 
-  it('指摘 4: 記録の断面で作った提案は、もとから空の Z を確定の年の記録からだけ外す。後の空の年は再び現れると数えない', () => {
+  it('指摘 4: 記録の断面で作った提案も、もとから下位領域の無い Z の記録を触らない', () => {
     const p = leafTile('P', 0, 0, 10, 10, 'A');
     const q = leafTile('Q', 10, 0, 10, 10, 'A');
     const z = aggregate('Z', []);
@@ -1843,25 +1867,19 @@ describe('B229 の審査の手直し: 子の並びを揃える相手と、自動
       ]),
       ...nationD(),
     ]);
-    // 提案が Z を残す向きは採れない: 提案はその年の階層を検査に通してから確定するが、検査は下位領域の無い
-    // 集約地物を通さないので、Z がある間はどの所属変更も断ることになる。
+    // 記録の断面には、下位領域の無い集約地物 Z が居る。提案は、その年に存在する地物だけを階層の検査に通す（Z は
+    // その年に存在しない）ので、Z の記録があっても関係の無い所属変更を断らない。Z の記録は、前からどの年にも存在しない
+    // 記録なので、確定は触らない（読み込みの検査が言う記録のまま）。
     expect(validateHierarchy(featuresAt(root, 3200)).ok).toBe(false);
-    const { next, proposal } = reparent(root, ['P'], parentExisting(fid('D')), 3200);
-    const emptied = aggregatesEmptiedByMove(featuresAt(root, 3200), [fid('P')], fid('D'));
-    expect(emptied.map(String)).toEqual(['Z']);
-    expect(proposal.deletedIds.map(String)).toEqual(['Z']);
-    expect(plansFor(root, ['P'], 'D', 3200)).toEqual([
-      { featureId: fid('Z'), emptiedAtStart: true, lost: [{ start: y(3200), end: y(3500) }], returns: [] },
-    ]);
-    expect(parentAt(next, 'Z', 3199)).toBeNull();
-    expect(parentAt(next, 'Z', 3200)).toBe('absent');
-    expect(parentAt(next, 'Z', 3499)).toBe('absent');
-    // 後の記録（編集の前から下位領域の居ない年）には触らない。
-    expect(parentAt(next, 'Z', 3500)).toBeNull();
-    // 行き先に選んだ空の集約地物は、下位領域を得るので消えない。
+    const { next } = reparent(root, ['P'], parentExisting(fid('D')), 3200);
+    expect(aggregatesAbsentAfterMove(featuresAt(root, 3200), [fid('P')], fid('D'))).toEqual([]);
+    expect(plansFor(root, ['P'], 'D', 3200)).toEqual([]);
+    expect(next.histories.find((h) => h.featureId === fid('Z'))).toBe(root.histories.find((h) => h.featureId === fid('Z')));
+    expect(parentAt(next, 'P', 3200)).toBe('D');
+    // 行き先に選んだ下位領域の無い集約地物は、下位領域を得るので、その年から存在する。
     const into = reparent(root, ['P'], parentExisting(fid('Z')), 3200);
-    expect(into.proposal.deletedIds).toEqual([]);
-    expect(aggregatesEmptiedByMove(featuresAt(root, 3200), [fid('P')], fid('Z'))).toEqual([]);
+    expect(aggregatesAbsentAfterMove(featuresAt(root, 3200), [fid('P')], fid('Z'))).toEqual([]);
+    expect(parentAt(into.next, 'Z', 3199)).toBe('absent');
     expect(childIdsAt(into.next, 'Z', 3200)).toEqual(['P']);
   });
 
@@ -1969,7 +1987,8 @@ describe('B229 の審査の手直し: 子の並びを揃える相手と、自動
     expect(issues(root)).toEqual([]);
     const decision = parentCreate({ name: '新しい州' }, parentExisting(fid('A')));
     const { next, proposal } = reparent(root, ['X1'], decision, 3200);
-    expect(proposal.deletedIds.map(String)).toEqual(['X']);
+    expect(aggregatesAbsentAfterMove(featuresAt(root, 3200), [fid('X1')], fid('A')).map(String)).toEqual(['X']);
+    expect(goneAt(root, next, 3200)).toEqual(['X']);
     const created = proposal.createdIds[0]!;
     for (const year of [3200, 3399, 3400, 5000]) {
       expect(parentAt(next, 'F', year)).toBeNull();
@@ -2015,12 +2034,12 @@ describe('所属変更: 前から食い違いのある記録の一覧は、確�
       baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
     };
     expect(issues(root)).not.toEqual([]);
-    expect(childIdsAt(root, 'U', 3100)).toEqual([]);
+    expect(listedChildIdsAt(root, 'U', 3100)).toEqual([]);
     const { next } = reparent(root, ['X'], parentExisting(fid('U')), 3200);
     // 移した年より前は書かれたまま。確定の年以後は全部の子を揃える。
-    expect(childIdsAt(next, 'U', 3100)).toEqual([]);
-    expect(childIdsAt(next, 'U', 3199)).toEqual([]);
-    expect(childIdsAt(next, 'U', 3200)).toEqual(['C', 'X']);
+    expect(listedChildIdsAt(next, 'U', 3100)).toEqual([]);
+    expect(listedChildIdsAt(next, 'U', 3199)).toEqual([]);
+    expect(listedChildIdsAt(next, 'U', 3200)).toEqual(['C', 'X']);
     expect(parentAt(next, 'X', 3200)).toBe('U');
     // 前の年の食い違いは残る（直していない）。
     expect(issues(next)).not.toEqual([]);

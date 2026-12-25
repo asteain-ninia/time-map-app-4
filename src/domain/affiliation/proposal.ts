@@ -10,11 +10,11 @@
 //      しない＝教訓 5.20)。
 //   3. 確定前検証 (教訓 5.22/5.26): 循環・対象種別を {@link isLegalNewParent}
 //      と同一述語で検証し、違反すれば共有状態を一切変更せず拒否する。
-//   4. 親子張り替え＋自動消滅 (FR-35/41, 教訓 5.6/5.21): 張り替え後の結果状態で全下位
-//      領域を失った集約地物を U31 の sweep+prune で自動消滅させ、参照掃除・連鎖剪定まで
-//      同一操作内で行う。解体はこの仕組みで成立する。
-//   5. 確定後整合性 (FR-94, 教訓 5.22): 確定前に U08 の階層整合性検証を再実行し、違反
-//      すれば確定せず状態を破棄して拒否する。
+//   4. 親子張り替え (FR-35/41): 張り替えで下位領域を全て失った集約地物は、記録を消さず、
+//      下位領域の一覧だけを揃える。その年に存在しないことは読む側が決める (問 2 の段 Q2-8。
+//      `hierarchy/existence.ts`)。解体はこの読み方で成立する。
+//   5. 確定後整合性 (FR-94, 教訓 5.22): 確定前に U08 の階層整合性検証を、次の状態の
+//      **その年に存在する地物** に再実行し、違反すれば確定せず状態を破棄して拒否する。
 //
 // 飛び地化 (FR-49) は本 module で拒否しない: 陸続き判定を合否条件にしない。集約形状＝
 // 下位領域の和の算出 (複数独立リング) は U08→U06 に委譲され、本 module は「飛び地化
@@ -30,8 +30,7 @@ import {
   featureDisplayName,
   type Feature,
 } from '../feature';
-import { sweepAndPruneAnchor } from '../deletion/sweep';
-import { resyncChildLists } from '../hierarchy/child-lists';
+import { resyncChildLists, standingInSlice } from '../hierarchy/child-lists';
 import { buildForest, directChildIds, hasChildren } from '../hierarchy/forest';
 import { validateHierarchy } from '../hierarchy/validate';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
@@ -54,7 +53,6 @@ import {
   type NewAggregateSpec,
   type ParentDecision,
 } from './decision';
-import { aggregatesEmptiedByMove } from './emptied-parents';
 import type { CarryAcrossAbsence } from './parent-carry';
 import {
   MSG_AFFILIATION_HIERARCHY,
@@ -100,8 +98,6 @@ export interface AffiliationProposal {
   readonly newVertices: readonly Vertex[];
   /** 生成した新規上位領域 (集約地物) + 直轄領 末端地物 の ID 集合 (初回生成 ID, 教訓 5.20)。 */
   readonly createdIds: readonly FeatureId[];
-  /** 自動消滅で削除された集約地物の ID 集合 (連鎖剪定含む, 教訓 5.21)。 */
-  readonly deletedIds: readonly FeatureId[];
   /** 参照/親子が変更され存続する地物の ID 集合 (通知対象, 教訓 5.23)。 */
   readonly survivedTouchedIds: readonly FeatureId[];
   /** 次の id-generator 状態 (新規地物採番後)。呼び出し側が引き継ぐ。 */
@@ -442,17 +438,9 @@ export function buildAffiliationProposalForTargets(
     movedIds.includes(f.id) ? withChosenParentId(f, realized.parentId) : f,
   );
 
-  // 自動消滅判定 (結果状態, 教訓 5.6) + 参照掃除 + 連鎖剪定 (教訓 5.21)。
-  // 張り替えにより全下位領域を失った集約地物を検出して消滅させる。
-  // sweep は「明示削除対象」を起点にするが、ここでは明示削除はなく、張り替えで空に
-  // なった集約のみを剪定したい。空集約の検出 → 連鎖剪定を sweep に委譲する。
-  // 空になる集約地物は、押す前の板の予告と同じ 1 本（`aggregatesEmptiedByMove`）で数える。もともと下位領域を
-  // 持たない集約地物（壊れた記録）もここに入る: 下の階層の検査（`validateHierarchy`）は空の集約地物を
-  // 通さないので、残すと関係の無い所属変更まで断ることになる。
-  // 下位領域を得る既にある地物は、行き先そのものか、新しく作る上位領域（いちばん上のもの）の置き場。
-  const gainingId = realized.created.length === 0 ? realized.parentId : realized.created[0]?.parentId;
-  const emptied = new Set<FeatureId>(aggregatesEmptiedByMove(features, movedIds, gainingId));
-  const swept = sweepAndPruneAnchor(reparented, emptied);
+  // 張り替えで下位領域を全て失った集約地物は、ここでは消さない（問 2 の段 Q2-8）。記録は下位領域の一覧だけが変わり、
+  // その年に存在しないことは読む側が決める。どの年にも存在しなくなった記録は、確定が最後に落とす
+  // （`vacated-aggregates.ts` の `dropVacatedAggregates`）。
 
   // FR-37 直轄領自動生成 (教訓 5.7 デッドコード結線)。張り替えの結果、形状持ち末端 (leaf)
   // が下位領域を得たら (直轄化/自治化)、その「元形状 − 子の和」を新 leaf「直轄領」として
@@ -460,7 +448,7 @@ export function buildAffiliationProposalForTargets(
   // 無条件に toShapelessAggregate で形状を破棄していたため、元形状−子の和 が地図から
   // 沈黙裡に消えていた (実機データ損失級バグ; checkAggregateShapes は元形状を比較しないため
   // 無反応)。頂点ストアが無い経路 (位相のみ) では形状解決不能なので従来動作 (pre-FR-37)。
-  const dd = generateDirectDomains(swept.features, realized.idState, options);
+  const dd = generateDirectDomains(reparented, realized.idState, options);
   if (dd.status === 'rejected') return dd.rejection;
 
   // 末端→集約 transition + 集約地物 childIds の再同期 (FR-35, 報告 blocking 修正)。
@@ -489,8 +477,11 @@ export function buildAffiliationProposalForTargets(
   // 直轄領のために採番した頂点（上位領域の辺と下位領域の辺の交点）は、確定が下位領域の辺にも入れる。検査も入れた形で
   // 行う。入れないと、目盛りへ丸めた交点と下位領域のまっすぐな辺がわずかに重なり、和を作れないことがある（B641）。
   const crossings = dd.newVertices.filter((v) => options.vertexStore?.byId.has(v.id) !== true);
+  // 検査するのは、次の状態のその年に存在する地物。下位領域を全て失った集約地物（とその上）は、記録には残るが、
+  // その年に存在しないので検査に渡さない（渡すと、下位領域の無い集約地物として断る）。
+  const standing = standingInSlice(synced.inSlice);
   const inSlice =
-    validationStore === undefined ? synced.inSlice : withCrossingsOnEdges(synced.inSlice, crossings, validationStore);
+    validationStore === undefined ? standing : withCrossingsOnEdges(standing, crossings, validationStore);
   const validation = validateHierarchy(inSlice, {
     presentInSomeYear,
     ...(validationStore !== undefined ? { vertexStore: validationStore } : {}),
@@ -499,12 +490,9 @@ export function buildAffiliationProposalForTargets(
     return reject('hierarchy', MSG_AFFILIATION_HIERARCHY, validation.violations);
   }
 
-  // 通知対象 (存続側): 張り替えた対象 + sweep が編集した残存 + childIds が同期で
-  // 変化した集約 (旧親=子を失った側 / 新規・既存の新親=子を得た側)。新規生成 (直轄領・
-  // 集約) は createdIds 側で通知する。
-  const survivedTouched = new Set<FeatureId>();
-  for (const id of movedIds) if (!swept.removedIds.has(id)) survivedTouched.add(id);
-  for (const id of swept.editedIds) survivedTouched.add(id);
+  // 通知対象 (存続側): 張り替えた対象 + childIds が同期で変化した集約 (旧親=子を失った側 /
+  // 新規・既存の新親=子を得た側)。新規生成 (直轄領・集約) は createdIds 側で通知する。
+  const survivedTouched = new Set<FeatureId>(movedIds);
   for (const id of promoted.promotedIds) survivedTouched.add(id);
   for (const id of synced.changedIds) survivedTouched.add(id);
 
@@ -513,7 +501,6 @@ export function buildAffiliationProposalForTargets(
     nextFeatures: synced.features,
     newVertices: dd.newVertices,
     createdIds: [...realized.createdIds, ...dd.createdDomainIds],
-    deletedIds: [...swept.removedIds],
     survivedTouchedIds: [...survivedTouched],
     idState: dd.idState,
     ...(options.directDomainNameOverride !== undefined && options.directDomainNameOverride !== ''

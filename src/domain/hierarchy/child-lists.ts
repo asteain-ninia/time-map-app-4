@@ -11,6 +11,7 @@
 import { FEATURE_KIND, withAggregateChildIds, type Feature } from '../feature';
 import { sameStringList, type FeatureId } from '../ids';
 
+import { absentAggregates } from './existence';
 import { buildForest, directChildIds } from './forest';
 
 export interface ResyncedChildLists {
@@ -51,6 +52,19 @@ export function resyncChildLists(slice: readonly Feature[], next: readonly Featu
     inSlice.push(sameStringList(written.childIds, derived) ? written : withAggregateChildIds(written, derived));
   }
   return { features, inSlice, changedIds };
+}
+
+/**
+ * 断面だけを見る検査（`validateHierarchy`）へ渡す地物 `inSlice`（{@link resyncChildLists} の `inSlice`）のうち、その年に
+ * 存在するもの。下位領域の無い集約地物（とそれだけを下位領域に持つ上位領域）は、記録には在るがその年に存在しない
+ * （問 2。`existence.ts`）ので外し、残る集約地物の一覧からもその分を外す。無ければ `inSlice` のまま。直轄領は外さない
+ * （提案が受け取る地物は画面の断面で、存在しない直轄領は載っていない）。
+ */
+export function standingInSlice(inSlice: readonly Feature[]): readonly Feature[] {
+  const absent = new Set<Feature>(absentAggregates(inSlice));
+  if (absent.size === 0) return inSlice;
+  const standing = inSlice.filter((f) => !absent.has(f));
+  return resyncChildLists(standing, standing).inSlice;
 }
 
 /**

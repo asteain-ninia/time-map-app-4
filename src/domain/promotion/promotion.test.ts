@@ -30,6 +30,7 @@ import { createShape, createTerritoryRing, RING_KIND } from '../ring';
 import { createVertex, createVertexStore, type VertexStore } from '../vertex';
 import { asFeatureId, asRingId, asVertexId, type FeatureId, type VertexId } from '../ids';
 import { createIdGeneratorState } from '../id-generator';
+import { absentAggregates } from '../hierarchy/existence';
 import { buildForest, directChildIds } from '../hierarchy/forest';
 import { resolveLeafShape, resolveFeatureArea } from '../hierarchy/resolve-shape';
 import { areasEqualWithinTolerance } from '../hierarchy/fixtures-area-equality';
@@ -337,8 +338,8 @@ describe('基準6 全下位領域喪失による自動消滅 (FR-35/FR-41, 教�
   const aggregateOf = (id: string, childIds: readonly string[]): AggregateFeature =>
     createAggregateFeature(asFeatureId(id), createBasicAttributes(id, 0, 100), COLOR, childIds.map(asFeatureId));
 
-  it('ただ 1 つの下位領域を P に取られた集約地物は自動消滅し、消えた地物として列挙される', () => {
-    // 集約地物 G のただ 1 つの下位領域 C を、末端地物 P の下へ移す。P は集約地物になり、G は空になって消える。
+  it('ただ 1 つの下位領域を P に取られた集約地物は、記録に残り、その年に存在しない', () => {
+    // 集約地物 G のただ 1 つの下位領域 C を、末端地物 P の下へ移す。P は集約地物になり、G は下位領域が居なくなる。
     const parent = rectLeaf('P', { lon0: 0, lat0: 0, lon1: 10, lat1: 10 }, 'P', COLOR);
     const child = rectLeaf('C', { lon0: 0, lat0: 0, lon1: 5, lat1: 10 }, 'C', COLOR2, 'G');
     const a = affiliate(
@@ -346,8 +347,9 @@ describe('基準6 全下位領域喪失による自動消滅 (FR-35/FR-41, 教�
       storeOf(parent.vertices, child.vertices),
       ['C'],
     );
-    expect(a.proposal.deletedIds).toEqual([asFeatureId('G')]);
-    expect(a.proposal.nextFeatures.find((f) => f.id === asFeatureId('G'))).toBeUndefined();
+    expect(absentAggregates(a.proposal.nextFeatures).map((f) => f.id)).toEqual([asFeatureId('G')]);
+    const g = feat(a.proposal.nextFeatures, 'G');
+    expect(g.kind === FEATURE_KIND.Aggregate ? g.childIds : undefined).toEqual([]);
     expect(feat(a.proposal.nextFeatures, 'P').kind).toBe(FEATURE_KIND.Aggregate);
     expect(a.directDomain).toBeDefined();
   });
@@ -362,7 +364,7 @@ describe('基準6 全下位領域喪失による自動消滅 (FR-35/FR-41, 教�
       storeOf(parent.vertices, child.vertices, k.vertices),
       ['C'],
     );
-    expect(a.proposal.deletedIds).toEqual([]);
+    expect(absentAggregates(a.proposal.nextFeatures)).toEqual([]);
     const g2 = feat(a.proposal.nextFeatures, 'G2');
     expect(g2.kind === FEATURE_KIND.Aggregate ? g2.childIds : undefined).toEqual([asFeatureId('K')]);
   });
@@ -501,10 +503,9 @@ describe('基準10 純粋性・種別ラベル非関与', () => {
     };
     const a = run(undefined);
     const b = run('王国');
-    // 構造化結果 (作った ID・消えた ID・変わって残った ID) が一致する。
+    // 構造化結果 (作った ID・変わって残った ID) が一致する。
     expect(a.createdIds).toHaveLength(1);
     expect(a.createdIds).toEqual(b.createdIds);
-    expect(a.deletedIds).toEqual(b.deletedIds);
     expect(a.survivedTouchedIds).toEqual(b.survivedTouchedIds);
   });
 });
