@@ -22,6 +22,9 @@ function draft(partial: Partial<RingAddDraft>): RingAddDraft {
     preview: null,
     previewSnap: null,
     gridSnap: false,
+    circledByUser: false,
+    circlingSide: null,
+    containerSide: null,
     ...partial,
   };
 }
@@ -89,6 +92,28 @@ describe('buildRingEditPrimitives', () => {
     expect(holeStroke).toBe(DEFAULT_RING_EDIT_STYLE.holeStroke);
     expect(enclaveStroke).toBe(DEFAULT_RING_EDIT_STYLE.enclaveStroke);
     expect(holeStroke).not.toBe(enclaveStroke);
+  });
+
+  it('世界を一周する輪郭は 1 周の破線にし、土地になる側は飛び地だけ塗る（FR-07）', () => {
+    const point = { vertices: [createCoordinate(20, 60)], shares: [null] };
+    expect(buildRingEditPrimitives(draft(point)).map((p) => p.kind)).toEqual(['point']);
+    for (const [mode, kinds] of [
+      [RING_ADD_MODE.Hole, ['line', 'point']],
+      [RING_ADD_MODE.Enclave, ['shape', 'line', 'point']],
+    ] as const) {
+      const prims = buildRingEditPrimitives(draft({ ...point, mode, circledByUser: true }));
+      expect(prims.map((p) => p.kind)).toEqual(kinds);
+      const coast = prims.find((p) => p.kind === 'line');
+      expect(coast).toMatchObject({ points: [{ lon: 20, lat: 60 }, { lon: 380, lat: 60 }] });
+    }
+  });
+
+  it('一周した輪の最初の点へ戻ると、琥珀の輪を出す', () => {
+    const vertices = [-150, -30, 90].map((lon) => createCoordinate(lon, 60));
+    const at = (preview: ReturnType<typeof createCoordinate>) =>
+      buildRingEditPrimitives(draft({ vertices, shares: [null, null, null], preview })).filter((p) => p.kind === 'handle');
+    expect(at(createCoordinate(210, 60))).toHaveLength(1);
+    expect(at(createCoordinate(150, 60))).toEqual([]);
   });
 
   it('吸着の予告があれば、吸着先の座標に琥珀の輪を最前面に描く。無ければ描かない（B671）', () => {

@@ -35,6 +35,12 @@ export {
   type UndoResult,
   undoVertex,
   canConfirm,
+  type RingPlacement,
+  type RingCircling,
+  readRingCircling,
+  circleRing,
+  canFlipRingSide,
+  flipRingSide,
 } from './draft';
 
 export {
@@ -44,6 +50,7 @@ export {
   type RingRejectKind,
   type RingCommandResult,
   validateCandidate,
+  ringPlacementAt,
   addHole,
   addEnclave,
   addRing,

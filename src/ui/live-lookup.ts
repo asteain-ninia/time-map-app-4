@@ -39,6 +39,7 @@ import type { GeoMultiPolygon } from '../domain/geometry/types';
 import { multiPolygonBBox, type BBox } from '../domain/spatial/bbox';
 import { SpatialIndex, type IndexEntry } from '../domain/spatial/rtree';
 import { shapeCirclesWorld } from '../domain/ring';
+import { isPointInSolidFill } from '../domain/ring-edit/index';
 import { resolveWorldArea } from '../domain/world-ring/recorded-shape';
 import { isReadableRing, oneTurnRings } from '../domain/world-ring/world-ring';
 import type { TargetShape } from '../render/reaffiliation-batch';
@@ -470,6 +471,28 @@ export function leafAtPoint(
   let hit: FeatureId | null = null;
   for (const leaf of leavesNear(root, time, probes)) {
     if (leafBodyLocation(leaf.shape, probes) === 'inside') hit = leaf.featureId; // later leaf on top wins
+  }
+  return hit;
+}
+
+/**
+ * {@link leafAtPoint} と同じ答えに、世界を一周する輪郭を持つ面も加えたもの（穴・飛び地のツールの対象。FR-07）。
+ * 平らな多角形で書けない面は `leafAtPoint` の索引に載らないので、ここで輪の種類ごとに内外を見る。`leafAtPoint` を使う
+ * ほかのツール（分割・穴あけ）は、一周する輪郭をまだ扱えない（技術方針 §6.27）。
+ */
+export function leafOrCirclingLeafAtPoint(
+  root: DomainProject,
+  time: TimePoint,
+  point: WorldCoordinate,
+): FeatureId | null {
+  const plain = leafAtPoint(root, time, point);
+  let hit: FeatureId | null = null;
+  for (const f of featuresAt(root, time)) {
+    if (f.kind !== FEATURE_KIND.Leaf) continue;
+    // 後の面ほど上に描かれるので、後の当たりが勝つ。
+    if (f.id === plain || (shapeCirclesWorld(f.shape) && isPointInSolidFill(f.shape, verticesAt(root, time), point))) {
+      hit = f.id;
+    }
   }
   return hit;
 }
