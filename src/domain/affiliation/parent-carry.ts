@@ -71,6 +71,7 @@ import { compare, compareNormalized, normalize, type Normalized } from '../time/
 import type { TimePoint } from '../time/time-point';
 
 import { affiliationTimeline, gainingDuringOf } from './affiliation-timeline';
+import { dissolvedStayIn, releaseDissolvedAt } from './dissolved-direct-domain';
 import {
   insideAny,
   intersectIntervals,
@@ -173,11 +174,23 @@ export interface ParentCarryPlan {
     readonly reappearsAt: TimePoint;
   }[];
   /**
-   * 「止める」選択で、再び現れる年で引き継ぎを止める年。錨がその年をまたいで
-   * 効いている形では、確定の側がその年で錨を割って後ろ側を記録どおりに保つ。
-   * 越える選択・越える所が無いときは null。
+   * 引き継ぎを、歴史の錨の始まりとは限らない年で止めるときの、その年（{@link stopsAt} と同じ年）。錨がその年をまたいで
+   * 効いている形では、確定の側がその年で錨を割って後ろ側を記録どおりに保つ。止めるのは次の 2 つで、どちらでもなければ null。
+   * - 「止める」選択で、再び現れる年。
+   * - 行き先が解散の年の直轄領で、行き先がまた直轄領の記録で存在する年（{@link PlanParentCarryOptions}）。
    */
-  readonly stopAtReappearance: TimePoint | null;
+  readonly splitAt: TimePoint | null;
+}
+
+/** {@link planParentCarry} の切り替え。 */
+export interface PlanParentCarryOptions {
+  readonly carryAcrossAbsence?: CarryAcrossAbsence;
+  /**
+   * 行き先（新しく作る上位領域なら、その置き場）が上位領域が終わった後の年の直轄領（`dissolved-direct-domain.ts`）でも、
+   * 行き先がまた直轄領の記録で存在する年を越えて引き継ぐ。既定は、その年で止める（直轄領は上位領域になれない。その年から先は
+   * 記録どおりの所属のまま残す）。合体（結合）の後も続く結ぶ対象だけが渡す（結果地物は、その年から最上位で続く）。
+   */
+  readonly acrossDestinationReturn?: true;
 }
 
 /** 地物の自分の系列の記録（記録の置き場は 1 通り。B58）。 */
@@ -468,10 +481,14 @@ export function planParentCarry(
   at: TimePoint,
   calendar: Calendar,
   existence: ExistenceIndex = existenceIndexOf(histories, calendar),
-  options: { readonly carryAcrossAbsence?: CarryAcrossAbsence } = {},
+  options: PlanParentCarryOptions = {},
 ): readonly ParentCarryPlan[] {
   // 後の年に移す地物の下に居てはいけない、既にある上位領域（行き先そのもの、または新しく作る上位領域の置き場）。
   const destinationId = existingDestinationOf(destination);
+  const destinationReturnsAt =
+    destinationId === undefined || options.acrossDestinationReturn === true
+      ? null
+      : (dissolvedStayIn(existence, destinationId, at)?.stopsAt ?? null);
   /**
    * `entries[i]` が効いている間（`from` から後）に、行き先が `targetId` の下に居る最初の年。居なければ null。下位領域を
    * 持てるのは集約地物だけなので、その記録で移す地物が集約地物のときだけ調べる（普通の州の記録では何も走らない）。
@@ -495,7 +512,8 @@ export function planParentCarry(
   for (const targetId of targetIds) {
     if (seen.has(targetId)) continue;
     seen.add(targetId);
-    const entries = ownEntriesOf(histories, targetId);
+    // 解散の年の直轄領は、確定と同じく、上位領域が戻る年の手前までをふつうの最上位の地物と読む。
+    const entries = ownEntriesOf(releaseDissolvedAt(histories, [targetId], at, calendar), targetId);
     const resolved = resolveAt({ entries }, at, calendar);
     const index = resolved.kind === 'present' ? entries.indexOf(resolved.entry) : -1;
     const current = index >= 0 ? entries[index] : undefined;
@@ -510,7 +528,7 @@ export function planParentCarry(
         cycleAt: null,
         window: [],
         absenceCrossings: [],
-        stopAtReappearance: null,
+        splitAt: null,
       });
       continue;
     }
@@ -545,6 +563,13 @@ export function planParentCarry(
       // その年だけ元の上位領域の下に現れる。
       carried.push(entry.start);
     }
+    let splitAt: TimePoint | null = null;
+    let effectiveCarried: readonly TimePoint[] = carried;
+    if (destinationReturnsAt !== null && (stopsAt === null || compare(destinationReturnsAt, stopsAt, calendar) < 0)) {
+      splitAt = destinationReturnsAt;
+      stopsAt = destinationReturnsAt;
+      effectiveCarried = carried.filter((t) => compare(t, destinationReturnsAt, calendar) < 0);
+    }
     // 形だけ無い期間を越える所（B389）: 存在する区間の切れ目で、再び現れる年より
     // 先まで引き継ぎが届くもの。明示の終わりによる途切れは上の走査で止まっている
     // ので、ここに出るのは記録が連続したまま形だけ無い期間だけである。
@@ -556,16 +581,15 @@ export function planParentCarry(
       if (stopsAt !== null && compare(stopsAt, reappearsAt, calendar) <= 0) continue;
       absenceCrossings.push({ absentFrom, reappearsAt });
     }
-    let stopAtReappearance: TimePoint | null = null;
-    let effectiveCarried = carried;
     let effectiveStopsAt = stopsAt;
     if (
       options.carryAcrossAbsence === CARRY_ACROSS_ABSENCE.Stop &&
       absenceCrossings.length > 0
     ) {
-      stopAtReappearance = absenceCrossings[0]!.reappearsAt;
-      effectiveCarried = carried.filter((t) => compare(t, stopAtReappearance!, calendar) < 0);
-      effectiveStopsAt = stopAtReappearance;
+      const reappearsAt = absenceCrossings[0]!.reappearsAt;
+      splitAt = reappearsAt;
+      effectiveCarried = carried.filter((t) => compare(t, reappearsAt, calendar) < 0);
+      effectiveStopsAt = reappearsAt;
     }
     const window = intersectIntervals(
       [{ start: at, end: effectiveStopsAt }],
@@ -581,7 +605,7 @@ export function planParentCarry(
       cycleAt,
       window,
       absenceCrossings,
-      stopAtReappearance,
+      splitAt,
     });
   }
   return plans;
@@ -612,19 +636,18 @@ export function applyParentCarry(
 ): readonly FeatureHistory[] {
   let current = histories;
   for (const plan of plans) {
-    if (plan.carried.length === 0 && plan.stopAtReappearance === null) continue;
+    if (plan.carried.length === 0 && plan.splitAt === null) continue;
     const index = current.findIndex((h) => h.featureId === plan.targetId);
     const history = index >= 0 ? current[index] : undefined;
     if (history === undefined) continue;
     const newParentId = newParentOf(plan.targetId);
-    // 「止める」選択（B389）: 再び現れる年をまたいで効く錨はその年で割り、
-    // 後ろ側は記録どおりの所属のまま残す。割るのは書き換えの前で、後ろ側の
-    // 写しが元の所属を持つようにする。確定の年の記録の書き換え（確定の側の
-    // 手順 2）も、割った前側だけに効くようになる。
+    // 歴史の錨の途中の年で止める（{@link ParentCarryPlan.splitAt}。B389 の「止める」選択と、行き先がまた直轄領の記録で
+    // 存在する年）: その年をまたいで効く錨はその年で割り、後ろ側は記録どおりの所属のまま残す。割るのは書き換えの前で、
+    // 後ろ側の写しが元の所属を持つようにする。確定の年の記録の書き換え（確定の側の手順 2）も、割った前側だけに効くようになる。
     const baseSeries =
-      plan.stopAtReappearance === null
+      plan.splitAt === null
         ? history.series
-        : splitSeriesAt(history.series, plan.targetId, plan.stopAtReappearance, calendar);
+        : splitSeriesAt(history.series, plan.targetId, plan.splitAt, calendar);
     let changed = baseSeries !== history.series;
     const entries = baseSeries.entries.map((entry) => {
       if (!plan.carried.some((t) => compare(t, entry.start, calendar) === 0)) return entry;

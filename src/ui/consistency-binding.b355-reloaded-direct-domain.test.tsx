@@ -1,9 +1,9 @@
 // B355: 集約地物の開始年を往復させる、または形を無くした記録の開始年を後ろへ動かしてからその歴史の錨を削除すると、
-// 2 手目の後に下位領域の一覧が食い違っていた。形を無くした記録が延びて覆う年には直轄領を切る（B353）が、その記録が
-// 縮む・消えて集約地物が再び載る年に、切った直轄領を戻していなかった（`interval-edit.ts` の `coreEdit`）。
+// 2 手目の後に下位領域の一覧が食い違っていた。上位領域が居なくなる年にも直轄領の記録は切らないので、上位領域が再び載る
+// 年には直轄領もそのまま居る（`interval-edit.ts` の `coreEdit`）。
 //
 // ここでは画面と同じ道（存続期間の編集の束ね `createLiveIntervalBinding`）で、2 手目の後に保存の前の確認も、開き直した
-// 後の読み込みの検査も何も言わないことと、戻した直轄領がほかの面情報と重なるときは確定せずに競合解決を聞くことを固定する。
+// 後の読み込みの検査も何も言わないことと、戻った直轄領がほかの面情報と重なるときは確定せずに競合解決を聞くことを固定する。
 // 見本も画面と同じ道で作る: 所属変更は本物の束ね `createLiveAffiliationBinding`、形を無くすのは確定の関数
 // `applyEditProposal`（削除の写し）。
 //
@@ -26,7 +26,6 @@ import { checkConsistency } from '../domain/persistence/consistency';
 import { checkBeforeSave } from '../domain/persistence/pre-save';
 import { manifestToProject, projectsEqual, serialize, type FeatureHistory } from '../domain/persistence/serialize';
 import { collectRawIds } from '../domain/promotion/materialize-over-time';
-import { recordsLeftWithoutExistence } from '../domain/hierarchy/fixtures-existence';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import type { Vertex } from '../domain/vertex';
@@ -151,13 +150,10 @@ function expectQuiet(root: DomainRoot): void {
   expect(issuesOf(again)).toEqual([]);
 }
 
-/** 読み込みの検査は、下位領域の居ない年の集約地物と上位領域の居ない年の直轄領の記録を言わない（B372）。
- * 確定がその年の記録を切ったことは、記録を直接見て確かめる。 */
-function expectRecordsCut(root: DomainRoot, allowed: ReturnType<typeof recordsLeftWithoutExistence> = []): void {
-  expect(recordsLeftWithoutExistence(root.histories, calendar)).toEqual(allowed);
-}
+/** 地物の系列。 */
+const seriesOf = (root: DomainRoot, id: FeatureId) => root.histories.find((h) => h.featureId === id)?.series;
 
-describe('B355: 集約地物が再び載る年に、切った直轄領を戻す（画面と同じ道）', () => {
+describe('B355: 集約地物が再び載る年に、直轄領も戻る（画面と同じ道）', () => {
   it('見本は食い違いを持たず、B は 2500 年から集約地物で、下位領域は A と直轄領', () => {
     const root = material();
     expectQuiet(root);
@@ -172,11 +168,11 @@ describe('B355: 集約地物が再び載る年に、切った直轄領を戻す�
     const dd = directDomainIdOf(root, 2500);
     const moved = commitInterval(root, buildChangeStartIntent(fid('B'), anchorIdOf(root, 'B', 2500), Y(3000)));
     expectQuiet(moved);
-    expectRecordsCut(moved);
+    // 直轄領の記録は切らず、2600 年に存在しないだけ。
+    expect(seriesOf(moved, dd)).toEqual(seriesOf(root, dd));
     expect(featuresAt(moved, Y(2600)).some((f) => f.id === dd)).toBe(false);
     const back = commitInterval(moved, buildChangeStartIntent(fid('B'), anchorIdOf(moved, 'B', 3000), Y(2500)));
     expectQuiet(back);
-    expectRecordsCut(back);
     for (const year of [2500, 2600, 2999, 3000, 3500]) {
       expect([year, listAt(back, 'B', year)]).toEqual([year, ['A', String(dd)].sort()]);
       expect([year, actualAt(back, 'B', year)]).toEqual([year, ['A', String(dd)].sort()]);
@@ -190,20 +186,19 @@ describe('B355: 集約地物が再び載る年に、切った直轄領を戻す�
     expectQuiet(root);
     const moved = commitInterval(root, buildChangeStartIntent(fid('B'), anchorIdOf(root, 'B', 3000), Y(2700)));
     expectQuiet(moved);
-    // 3000 年の直轄領の記録は材料を作るときに残ったもので、この確定が切るのは 2700〜3000 年の分。
-    expectRecordsCut(moved, [{ detail: 'direct-domain-parent-absent', featureId: String(dd), year: 3000 }]);
+    expect(seriesOf(moved, dd)).toEqual(seriesOf(root, dd));
     expect(listAt(moved, 'B', 2700)).toBeNull();
-    expect(featuresAt(moved, Y(2700)).some((f) => f.id === dd)).toBe(false);
+    // B が居なくなる年からは、記録はそのままで、ふつうの最上位の地物として居る。
+    expect(featuresAt(moved, Y(2700)).filter((f) => f.id === dd).map((f) => [isDirectDomainLeaf(f), f.parentId])).toEqual([[false, undefined]]);
     const deleted = commitInterval(moved, buildDeleteAnchorIntent(fid('B'), anchorIdOf(moved, 'B', 2700)));
     expectQuiet(deleted);
-    expectRecordsCut(deleted);
     for (const year of [2500, 2699, 2700, 3000, 3500]) {
       expect([year, listAt(deleted, 'B', year)]).toEqual([year, ['A', String(dd)].sort()]);
       expect([year, actualAt(deleted, 'B', year)]).toEqual([year, ['A', String(dd)].sort()]);
     }
   });
 
-  it('戻した直轄領が、その年に居るほかの面情報と重なるなら、確定せずに競合解決を聞く', () => {
+  it('戻った直轄領が、その年に居るほかの面情報と重なるなら、確定せずに競合解決を聞く', () => {
     const root = material();
     const moved = commitInterval(root, buildChangeStartIntent(fid('B'), anchorIdOf(root, 'B', 2500), Y(3000)));
     // B と直轄領の居ない 2600〜2900 年に、直轄領の土地の中に居る面情報 X。

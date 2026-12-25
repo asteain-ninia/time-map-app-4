@@ -172,8 +172,11 @@ describe('歴史の錨はあるのに存在しない年は、理由を付けて�
     expect(existenceLabelOf(existenceIntervals(index, fid('E')))).toBeUndefined();
   });
 
-  it('直轄領は、上位領域が集約地物として存在しない年には存在しない（理由は上位領域）', () => {
-    // B は 1500 年から集約地物（下位領域は A と直轄領 D）。B だけを 2000 年で終わらせ、D の歴史の錨は切っていない。
+  it.each([
+    ['上位領域が 1 枚の面に戻った年には存在しない（理由は上位領域）', true],
+    ['上位領域が終わった年からも、最上位の地物として存在し続ける', false],
+  ])('直轄領は、%s', (_name, leafAgain) => {
+    // B は 1500〜2000 年に集約地物（下位領域は A と直轄領 D）。D の歴史の錨は切っていない。
     const tile = leafTile('D', 0, 0, 10, 10, 'B');
     if (tile.feature.kind !== FEATURE_KIND.Leaf) throw new Error('leaf');
     const d = createLeafFeature(tile.feature.id, tile.feature.attributes, tile.feature.color, tile.feature.shape, {
@@ -181,15 +184,26 @@ describe('歴史の錨はあるのに存在しない年は、理由を付けて�
       directDomain: true,
     });
     const other = leafTile('A', 20, 0, 10, 10, 'B');
+    const again = leafTile('B', 0, 0, 10, 10);
     const index = indexOf([
       {
         featureId: fid('B'),
-        series: { entries: [{ anchor: anchorOf('b-1500', [aggregate('B', ['A', 'D'])], []), start: timePointYear(1500), end: timePointYear(2000) }] },
+        series: {
+          entries: [
+            { anchor: anchorOf('b-1500', [aggregate('B', ['A', 'D'])], []), start: timePointYear(1500), end: timePointYear(2000) },
+            ...(leafAgain ? [{ anchor: anchorOf('b-2000', [again.feature], again.vertices), start: timePointYear(2000), end: null }] : []),
+          ],
+        },
       },
       { featureId: fid('A'), series: { entries: [{ anchor: anchorOf('a-1500', [other.feature], other.vertices), start: timePointYear(1500), end: null }] } },
       { featureId: fid('D'), series: { entries: [{ anchor: anchorOf('d-1500', [d], tile.vertices), start: timePointYear(1500), end: null }] } },
     ]);
     const status = existenceStatusAt(index, fid('D'), timePointYear(2200));
+    if (!leafAgain) {
+      expect(status).toEqual({ kind: 'present', endsAt: null, endCause: null });
+      expect(existenceLabelOf(existenceIntervals(index, fid('D')))).toBe('1500年 → 継続中');
+      return;
+    }
     expect(status).toEqual({ kind: 'ended', endedAt: timePointYear(2000), reappearsAt: null, cause: 'parent-not-aggregate' });
     expect(absentStateText(status)).toBe(
       PROPERTY_STRINGS.derivedEndedState(PROPERTY_STRINGS.derivedAbsenceCause('parent-not-aggregate', false), '2000年'),
@@ -331,14 +345,15 @@ describe('anchorDeleteOutcomeAcross は、削除の前後の存在する年を�
   };
 
   it('消した年に存在していて、1 つ前の記録の姿では存在しなくなるなら、歴史の錨の途切れではなく、その理由を言う', () => {
-    // 直轄領 D は、0 年の記録では B（0〜300 年だけ集約地物）の下、400 年の記録では B2（400 年から集約地物）の下。
-    // 400 年の錨を消すと、0 年の記録（B の下）が 400 年を覆うが、B は 300 年で終わっているので D は存在しない。
+    // 直轄領 D は、0 年の記録では B（0〜300 年だけ集約地物で、300 年から 1 枚の面）の下、400 年の記録では B2（400 年から
+    // 集約地物）の下。400 年の錨を消すと、0 年の記録（B の下）が 400 年を覆うが、B は 1 枚の面なので D は存在しない。
     const viaB = directDomain('B');
     const viaB2 = directDomain('B2');
     const c = leafTile('C', 20, 0, 10, 10, 'B');
     const c2 = leafTile('C2', 40, 0, 10, 10, 'B2');
+    const plainB = leafTile('B', 60, 0, 10, 10);
     const histories: readonly FeatureHistory[] = [
-      { featureId: fid('B'), series: { entries: [at('b', 0, [aggregate('B', ['C', 'D'])], [], 300)] } },
+      { featureId: fid('B'), series: { entries: [at('b', 0, [aggregate('B', ['C', 'D'])], [], 300), at('b', 300, [plainB.feature], plainB.vertices)] } },
       { featureId: fid('C'), series: { entries: [at('c', 0, [c.feature], c.vertices, 300)] } },
       { featureId: fid('B2'), series: { entries: [at('b2', 400, [aggregate('B2', ['C2', 'D'])], [])] } },
       { featureId: fid('C2'), series: { entries: [at('c2', 400, [c2.feature], c2.vertices)] } },

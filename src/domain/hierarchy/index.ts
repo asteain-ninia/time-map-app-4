@@ -57,6 +57,5 @@ export {
   checkAggregateShapes,
   checkAggregateChildCounts,
   aggregateChildVerdict,
-  areasEqualWithinTolerance,
   validateHierarchy,
 } from './validate';

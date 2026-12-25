@@ -75,12 +75,13 @@ describe('B245 ほかの系列に置かれた子も終了の予告に含める',
   });
 });
 
-it('B245 負の対照: ほかの系列に居る直轄領は最上位になる子に数えない',()=>{
+it('B245: ほかの系列に居る直轄領は最上位になるが、直轄領でない下位領域の数には入れず、別に数える',()=>{
   const p=legacy();const dd=leafTile('DD',60,0,10,10,'P');if(dd.feature.kind!==FEATURE_KIND.Leaf)throw Error('leaf');
   const direct=createLeafFeature(dd.feature.id,dd.feature.attributes,dd.feature.color,dd.feature.shape,{parentId:fid('P'),directDomain:true});
   const e=leafTile('E',0,0,10,10,'P'),c=leafTile('C',20,0,10,10,'P'),q=leafTile('Q',40,0,10,10,'F');
   const root={...p,histories:[history('F',[{year:1000,features:[aggregate('F',['P','Q']),e.feature,q.feature,direct],vertices:[...e.vertices,...q.vertices,...dd.vertices]}]),history('P',[{year:1000,features:[aggregate('P',['E','C','DD'],'F')],vertices:[]}]),history('C',[{year:1000,features:[c.feature],vertices:c.vertices}])]};
-  const r=end(root,3500);expect(ids(r.promoted)).toEqual(['C','E']);expect(parent(r.root,'DD',3500)).toBe('absent');expect(ids(planEnding(root.histories,fid('P'),Y(3500),CAL)!.promoted)).toEqual(['C','E']);
+  const r=end(root,3500);expect(ids(r.promoted)).toEqual(['C','E']);expect(parent(r.root,'DD',3500)).toBe('top');
+  const plan=planEnding(root.histories,fid('P'),Y(3500),CAL)!;expect(ids(plan.promoted)).toEqual(['C','E']);expect(plan.releasedDirectDomains).toEqual([{featureId:fid('DD'),returnsAt:null}]);
 });
 it('B245 負の対照: 終了の区間に重ならない後の別系列の子は数えない',()=>{
   const p=legacy(true),e=leafTile('E',0,0,10,10,'F'),q=leafTile('Q',40,0,10,10,'F'),c=leafTile('C',20,0,10,10,'P');

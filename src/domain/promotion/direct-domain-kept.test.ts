@@ -24,6 +24,7 @@ import { createShape, createTerritoryRing } from '../ring';
 import { createVertex, createVertexStore, type Vertex, type VertexStore } from '../vertex';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
 import { createIdGeneratorState } from '../id-generator';
+import { existingSliceAt } from '../hierarchy/existence';
 import { getCalendar } from '../time/calendar';
 import { timePointYear, type TimePoint } from '../time/time-point';
 import type { DomainProject } from '../persistence/serialize';
@@ -214,6 +215,6 @@ describe('B39 の手直しのうち残したもの', () => {
     expect([...ended.promoted].sort()).toEqual([asFeatureId('C1'), asFeatureId('C2')]);
     root = { ...root, histories: ended.histories };
     expect(effectiveAt(root, Y(400)).features.some(isDirectDomainLeaf)).toBe(true);
-    expect(effectiveAt(root, Y(600)).features.some(isDirectDomainLeaf)).toBe(false);
+    expect(existingSliceAt(root.histories, Y(600), calendar).features.some(isDirectDomainLeaf)).toBe(false);
   });
 });

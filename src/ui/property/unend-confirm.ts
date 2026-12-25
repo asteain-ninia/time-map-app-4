@@ -15,8 +15,8 @@ import {
   subtractIntervals,
   type TimeInterval,
 } from '../../domain/affiliation/interval-edit';
-import { FEATURE_KIND, isDirectDomainLeaf, isTopLevelByUser, type Feature } from '../../domain/feature';
-import { existenceIndexOf, existenceIntervals } from '../../domain/hierarchy/existence';
+import { FEATURE_KIND, isTopLevelByUser, type Feature } from '../../domain/feature';
+import { directDomainReading, existenceIndexOf, existenceIntervals } from '../../domain/hierarchy/existence';
 import type { FeatureId } from '../../domain/ids';
 import type { FeatureHistory } from '../../domain/persistence/serialize';
 import type { Calendar } from '../../domain/time/calendar';
@@ -199,30 +199,15 @@ export function buildUnendConfirmation(args: {
     }
   }
 
-  // c. 直轄領も戻る: 空打ちの前後で存在する区間が延びる直轄領。
-  const directDomainIds = new Set<FeatureId>();
-  for (const source of [histories, previewHistories]) {
-    for (const history of source) {
-      for (const e of history.series.entries) {
-        for (const f of e.anchor.snapshot.features) {
-          if (isDirectDomainLeaf(f) && f.parentId === intent.featureId) directDomainIds.add(f.id);
-        }
-      }
-    }
-  }
+  // c. 直轄領も戻る: 延ばした期間のうち、空打ちの前は直轄領でなく、後はこの地物の直轄領である区間。
   const beforeIndex = existenceIndexOf(histories, calendar);
   const directDomainLines: string[] = [];
-  for (const ddId of directDomainIds) {
-    const gained = intersectIntervals(
-      subtractIntervals(
-        existenceIntervals(previewIndex, ddId),
-        existenceIntervals(beforeIndex, ddId),
-        calendar,
-      ),
-      [extended],
-      calendar,
-    );
-    for (const interval of mergeIntervals(gained, calendar)) {
+  for (const ddId of previewIndex.spansOf.keys()) {
+    const { attached } = directDomainReading(previewIndex, ddId, intent.featureId);
+    if (attached.length === 0) continue;
+    const was = directDomainReading(beforeIndex, ddId, intent.featureId).attached;
+    const returning = intersectIntervals(subtractIntervals(attached, was, calendar), [extended], calendar);
+    for (const interval of mergeIntervals(returning, calendar)) {
       directDomainLines.push(
         PROPERTY_STRINGS.unendDirectDomainReturns(nameAt(ddId, interval.start), rangeText(interval)),
       );

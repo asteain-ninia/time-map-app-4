@@ -486,7 +486,7 @@ export function referenceLonForMultiPolygon(
 /**
  * 2 つの面を同じ周回へ揃えるときの基準経度を返す。`a` の基準（{@link referenceLonForMultiPolygon}）
  * を使い、`a` が空なら `b` の基準を使う。和集合を 1 回計算する処理（`hierarchy/resolve-shape.ts` の
- * `unionPairAcrossSeam`）と、2 つの面が等しいか比較する処理（`hierarchy/validate.ts` の
+ * `unionPairAcrossSeam`）と、2 つの面が等しいか比較する処理（`hierarchy/fixtures-area-equality.ts` の
  * `areasEqualWithinTolerance`）で使用する。
  */
 export function referenceLonForPair(

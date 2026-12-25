@@ -4130,6 +4130,8 @@ describe('B381: 所属変更で最後の州が去った国を開き直す', () =
       parentId: fid('p'),
       directDomain: true,
     });
+    // 国が始まる前の年の直轄領の記録は存在しない。国が終わった後の年の記録は、最上位の地物として居る。
+    const domainShown = support === 'later-domain';
     const hiddenYear = support === 'earlier-domain' ? 950 : support === 'later-domain' ? 1350 : null;
     const state: DomainProject = {
       ...buildEmptyProject(), histories: [
@@ -4180,7 +4182,7 @@ describe('B381: 所属変更で最後の州が去った国を開き直す', () =
       hiddenYear === null ? [] : featuresAt(value, timePointYear(hiddenYear)).map((f) => f.id);
     const previouslyVisible = idsAtHiddenTime(before);
     if (hiddenYear !== null) {
-      expect(previouslyVisible).not.toContain(fid('d'));
+      expect(previouslyVisible.includes(fid('d'))).toBe(domainShown);
       if (support === 'earlier-domain') expect(previouslyVisible).toEqual([fid('q')]);
       expect(directBefore?.series.entries).toHaveLength(2);
     }
@@ -4214,7 +4216,7 @@ describe('B381: 所属変更で最後の州が去った国を開き直す', () =
     expect(serialize(app.store.getState().domain)).toEqual(serialize(changed));
 
     if (hiddenYear !== null) {
-      expect.soft(idsAtHiddenTime(changed)).not.toContain(fid('d'));
+      expect.soft(idsAtHiddenTime(changed).includes(fid('d'))).toBe(domainShown);
       expect.soft(changed.histories.find((h) => h.featureId === fid('d'))).toEqual(directBefore);
       expect(featuresAt(changed, timePointYear(1200)).map((f) => f.id)).toContain(fid('d'));
     }
@@ -4263,7 +4265,7 @@ describe('B381: 所属変更で最後の州が去った国を開き直す', () =
     expect.soft(reopened.histories.some((h) => h.featureId === fid('p'))).toBe(support !== 'none');
     if (hiddenYear !== null) {
       expect(idsAtHiddenTime(reopened)).toEqual(idsAtHiddenTime(changed));
-      expect.soft(idsAtHiddenTime(reopened)).not.toContain(fid('d'));
+      expect.soft(idsAtHiddenTime(reopened).includes(fid('d'))).toBe(domainShown);
       expect(reopened.histories.find((h) => h.featureId === fid('d'))).toEqual(directBefore);
     }
   });
