@@ -406,7 +406,7 @@ describe('Q99 anchor edits',()=>{
   await roundTrip(app,before,times);
  });
 
- it('ordinary parent copy from newer preserves unrelated parent record and child ordering after boundary',async()=>{
+ it('B700: ordinary parent copy from newer preserves unrelated parent record and child ordering after boundary',async()=>{
   const a=leafTile('a',0,0,10,10),q0=leafTile('q0',50,20,10,10,'q');
   const hs=[
    history('a',[{year:1000,features:[a.feature],vertices:a.vertices},{year:1300,features:[a.feature],vertices:a.vertices},{year:1500,features:[{...a.feature,parentId:fid('q')}],vertices:a.vertices}]),

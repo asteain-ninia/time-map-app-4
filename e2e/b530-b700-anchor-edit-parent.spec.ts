@@ -45,7 +45,7 @@ async function select(page: Page, id: string): Promise<void> {
 }
 
 for (const released of [true, false]) {
-  test(released ? 'B530: 解散の年はふつうの地物として所属を写せる' : 'B531: 後の錨から所属を写しても行き先の後の錨を残す', async () => {
+  test(released ? 'B530: 解散の年はふつうの地物として所属を写せる' : 'B700: 後の錨から所属を写しても行き先の後の錨を残す', async () => {
     const project = world(released);
     const path = test.info().outputPath('anchor-edit.gimoza');
     mkdirSync(dirname(path), { recursive: true });

@@ -127,7 +127,7 @@ export function absorbRepeatedAnchors(
     const prev = out[out.length - 1];
     const own = was.get(entry.anchor.id);
     const untouchedRepeat = own !== undefined && own.repeated && own.key === key;
-    // B531: 錨編集では、選んだ錨の期間の外にある錨を前の錨に吸収しない。
+    // B700: 錨編集では、選んだ錨の期間の外にある錨を前の錨に吸収しない。
     const mayAbsorb = onlyWithin === undefined || isWithin(entry.start, onlyWithin.start, onlyWithin.end, calendar);
     if (mayAbsorb && prev !== undefined && key !== undefined && key === prevKey && follows(prev, entry, calendar) && !untouchedRepeat) {
       out[out.length - 1] = { anchor: prev.anchor, start: prev.start, end: entry.end };
