@@ -1,0 +1,330 @@
+// 世界を一周する輪郭（技術方針 §6.27）の頂点を、画面と同じ組み方（ドラッグの受け口・写し・確定の束ね）で動かす・足す・消す。
+//
+//   npx vitest run src/ui/map/world-circling-edit.test.ts
+
+import { describe, expect, it } from 'vitest';
+
+import { PROCESS_STATUS } from '../../domain/consistency';
+import { createCoordinate, type WorldCoordinate } from '../../domain/coordinate';
+import { RELEASE_OUTCOME } from '../../domain/editing';
+import { computeHandles } from '../../domain/editing/handles';
+import { withLeafShape, type LeafFeature } from '../../domain/feature';
+import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
+import type { DomainProject, FeatureHistory } from '../../domain/persistence/index';
+import { createHoleRing, createShape, createTerritoryRing, type PoleSide, type Ring } from '../../domain/ring';
+import { EMPTY_SELECTION, edgeHit, vertexHit } from '../../domain/selection';
+import { getVertex } from '../../domain/vertex';
+import { createLiveEditBinding } from '../consistency-binding';
+import { hist, issues, leafOf, preSave, project, reopen, VanishApp, verts, Y } from '../fixtures-vanish-shape';
+import { featureByIdAt, verticesAt } from '../live-lookup';
+import { editRejectionMessage } from '../ring-hierarchy-gate';
+import { UI_COMMAND_LABEL } from '../shell/command-result';
+import { DEFAULT_DISPLAY_CONTROL } from '../state/session';
+import { resolveDisplayFor } from './display-resolution-cache';
+import { edgeAddMidpoint } from './edge-click';
+import { createEditSessionPort } from './edit-session-adapter';
+import { buildEditSnapshot, buildMovingRings } from './edit-session-snapshot';
+import { NO_MODIFIERS } from './ports';
+import { createNeighboursQuery } from './slide-snap-neighbours';
+
+type Points = readonly (readonly [string, number, number])[];
+type XY = readonly [number, number];
+const COMMITTED = PROCESS_STATUS.Committed;
+const NOT_CIRCLING = '世界を一周する輪郭が、世界を一周しなくなる';
+
+const circling = (id: string, points: Points, side: PoleSide = 'north', inner: readonly Ring[] = []): LeafFeature =>
+  withLeafShape(leafOf(id, points.map(([v]) => v)),
+    createShape([createTerritoryRing(asRingId(`r-${id}`), points.map(([v]) => asVertexId(v)), undefined, side), ...inner]));
+const plain = (id: string, points: Points): LeafFeature => leafOf(id, points.map(([v]) => v));
+const one = (feature: LeafFeature, points: Points, year = 1000): FeatureHistory =>
+  hist(String(feature.id), [{ year, features: [feature], vertices: verts(points) }]);
+
+/** 画面の代わり。根を 1 つ持ち、引く・辺から足す・辺の印を押す・消すを、画面と同じ組み方で行う。 */
+class Screen {
+  readonly app: VanishApp;
+  private n = 0;
+  constructor(root: DomainProject) {
+    this.app = new VanishApp(root);
+  }
+
+  get root(): DomainProject {
+    return this.app.root as DomainProject;
+  }
+
+  leaf(id: string, year = 1000): LeafFeature {
+    return featureByIdAt(this.root, Y(year), asFeatureId(id)) as LeafFeature;
+  }
+
+  /** 輪の頂点の座標（輪の並びの順）。 */
+  points(id: string, year = 1000, ring = 0): XY[] {
+    const store = verticesAt(this.root, Y(year));
+    return this.leaf(id, year).shape.rings[ring]!.vertexIds.map((v) => {
+      const { lon, lat } = getVertex(store, v)!.coordinate;
+      return [lon, lat];
+    });
+  }
+
+  private release(hit: Parameters<ReturnType<typeof createEditSessionPort>['begin']>[0], from: XY, to: XY | undefined, year: number): string {
+    const at = Y(year);
+    const ctx = { getRoot: () => this.root, getTime: () => at };
+    let released = 'nothing';
+    const binding = createLiveEditBinding({ getRoot: () => this.root }, UI_COMMAND_LABEL.Edit);
+    const port = createEditSessionPort<DomainProject>({
+      screenToWorld: (p) => createCoordinate(p.x, p.y),
+      worldToScreen: (c: WorldCoordinate) => ({ x: c.lon, y: c.lat }),
+      neighboursAt: createNeighboursQuery({ ...ctx, snapWorldMargin: () => 0.5 }),
+      snapDistancePx: () => 0.5,
+      ringIdForVertex: (h) => this.leaf(String(h.featureId), year).shape.rings.find((r) => r.vertexIds.includes(h.vertexId))?.id,
+      nextVertexId: () => asVertexId(`new-${String((this.n += 1))}`),
+      vertexSelection: () => EMPTY_SELECTION,
+      anchorTime: () => at,
+      currentState: () => this.root,
+      runProcess: (proposal) => binding.startProcess(proposal),
+      buildSnapshot: (session) => buildEditSnapshot(ctx, session),
+      movingRings: (session) => buildMovingRings(ctx, session),
+      edgeClickPoint: (session) => edgeAddMidpoint(resolveDisplayFor(this.root, at, DEFAULT_DISPLAY_CONTROL), session),
+      onReleased: (outcome) => {
+        if (outcome.kind === RELEASE_OUTCOME.Refused) released = `refused: ${outcome.reason}`;
+        if (outcome.kind !== RELEASE_OUTCOME.Processed) return;
+        released = outcome.result.status === PROCESS_STATUS.Rejected ? editRejectionMessage(outcome.result) : outcome.result.status;
+        if (outcome.result.status === COMMITTED) this.app.root = outcome.result.state;
+      },
+    });
+    const xy = ([x, y]: XY) => ({ x, y });
+    port.begin(hit, xy(from), NO_MODIFIERS);
+    if (to !== undefined) port.update(xy(to));
+    port.release(xy(to ?? from), to !== undefined);
+    return released;
+  }
+
+  /** 輪の `index` 番目の頂点を `to` まで引く。`to` の経度は画面の連続の経度。 */
+  move(id: string, index: number, to: XY, year = 1000, ring = 0): string {
+    const vertex = this.leaf(id, year).shape.rings[ring]!.vertexIds[index]!;
+    return this.release(vertexHit(asFeatureId(id), vertex), this.points(id, year, ring)[index]!, to, year);
+  }
+
+  /** 輪の `index` 番目の辺の印から `by` だけ引いて足す。`by` が無ければ印を押すだけ。 */
+  addOnEdge(id: string, index: number, by?: XY, year = 1000): string {
+    const mark = computeHandles(this.leaf(id, year), verticesAt(this.root, Y(year))).edges[index]!;
+    const from: XY = [mark.midpoint.lon, mark.midpoint.lat];
+    return this.release(
+      edgeHit(asFeatureId(id), mark.startVertexId, mark.endVertexId, mark.ringId), from,
+      by === undefined ? undefined : [from[0] + by[0], from[1] + by[1]], year,
+    );
+  }
+
+  remove(id: string, indexes: readonly number[], year = 1000, ring = 0): string {
+    const ids = this.leaf(id, year).shape.rings[ring]!.vertexIds;
+    return this.app.deleteVertices(id, year, indexes.map((i) => String(ids[i]!))).status;
+  }
+
+  /** 保存の前の確認・開き直しで何も言われず、輪が一周と記録されたままであること。 */
+  expectSound(id: string, side: PoleSide = 'north', year = 1000): void {
+    expect(this.leaf(id, year).shape.rings[0]!.circlingSide).toBe(side);
+    expect(issues(this.root)).toEqual([]);
+    expect(preSave(this.root)).toEqual([]);
+    expect(preSave(reopen(this.root))).toEqual([]);
+  }
+}
+
+const POINT: Points = [['p0', 30, 60]];
+const PAIR: Points = [['p0', 0, 60], ['p1', 120, 70]];
+const CAP: Points = [['a0', 0, 60], ['a1', 120, 60], ['a2', -120, 60]];
+
+describe('一周の輪郭の頂点の移動', () => {
+  it.each([[100, 50], [-160, 40], [215, 70]] as const)('1 点の円は、どこへ引いても円のまま動く（%d, %d）', (lon, lat) => {
+    const s = new Screen(project([one(circling('P', POINT), POINT)]));
+    expect(s.move('P', 0, [lon, lat])).toBe(COMMITTED);
+    expect(s.points('P')).toEqual([[lon > 180 ? lon - 360 : lon, lat]]);
+    s.expectSound('P');
+  });
+
+  it('2 点の輪は、片方をもう一方の反対の経線を越えて動かせる', () => {
+    const s = new Screen(project([one(circling('P', PAIR), PAIR)]));
+    expect(s.move('P', 1, [200, 65])).toBe(COMMITTED);
+    expect(s.points('P')).toEqual([[0, 60], [-160, 65]]);
+    s.expectSound('P');
+  });
+
+  it('2 点の輪で、どちら回りか決まらない所（ちょうど半周）へは動かせない', () => {
+    const s = new Screen(project([one(circling('P', PAIR), PAIR)]));
+    expect(s.move('P', 1, [180, 65])).toContain(NOT_CIRCLING);
+  });
+
+  it('3 点の輪は、隣との経度の差が 180 度以上になる移動だけを断る', () => {
+    for (const [i, to] of [[0, [59, 40]], [1, [175, 75]], [2, [-61, 80]], [2, [-175, 30]]] as const) {
+      const s = new Screen(project([one(circling('A', CAP), CAP)]));
+      expect(s.move('A', i, to)).toBe(COMMITTED);
+      s.expectSound('A');
+    }
+    const s = new Screen(project([one(circling('A', CAP), CAP)]));
+    expect(s.move('A', 0, [-60, 60])).toBe('refused: long-drag');
+    expect(s.move('A', 1, [181, 60])).toBe('refused: long-drag');
+  });
+
+  it('極にいちばん近い点が変わっても、土地の側は変わらない', () => {
+    for (const side of ['north', 'south'] as const) {
+      const s = new Screen(project([one(circling('A', CAP, side), CAP)]));
+      expect(s.move('A', 0, [0, 80])).toBe(COMMITTED);
+      expect(s.move('A', 1, [120, 85])).toBe(COMMITTED);
+      expect(s.move('A', 0, [0, -80])).toBe(COMMITTED);
+      s.expectSound('A', side);
+    }
+  });
+});
+
+describe('一周の輪郭の辺への追加', () => {
+  it('1 点の円の印を東西へずらして引くと、2 点の輪になる', () => {
+    for (const by of [[10, 5], [-10, -5], [40, 0]] as const) {
+      const s = new Screen(project([one(circling('P', POINT), POINT)]));
+      expect(s.addOnEdge('P', 0, by)).toBe(COMMITTED);
+      expect(s.points('P')).toHaveLength(2);
+      s.expectSound('P');
+    }
+  });
+
+  it('1 点の円の印を押すと、反対側に点が増える', () => {
+    const s = new Screen(project([one(circling('P', POINT), POINT)]));
+    expect(s.addOnEdge('P', 0)).toBe(COMMITTED);
+    expect(s.points('P')).toEqual([[30, 60], [-150, 60]]);
+    s.expectSound('P');
+  });
+
+  it('2 点の輪の長いほうの辺に足すと、3 点の輪になる', () => {
+    for (const by of [undefined, [5, 4]] as const) {
+      const s = new Screen(project([one(circling('P', PAIR), PAIR)]));
+      expect(s.addOnEdge('P', 1, by)).toBe(COMMITTED);
+      expect(s.points('P')).toHaveLength(3);
+      s.expectSound('P');
+    }
+  });
+
+  it('2 点の輪の短いほうの辺に足すと、残りの辺が半周以上になるので断る', () => {
+    const s = new Screen(project([one(circling('P', PAIR), PAIR)]));
+    expect(s.addOnEdge('P', 0, [0, 5])).toContain(NOT_CIRCLING);
+  });
+
+  it('3 点以上の輪は、輪を閉じる辺にも、日付変更線をまたぐ辺にも足せる', () => {
+    for (const index of [0, 1, 2]) {
+      const s = new Screen(project([one(circling('A', CAP), CAP)]));
+      expect(s.addOnEdge('A', index, [3, 6])).toBe(COMMITTED);
+      expect(s.points('A')).toHaveLength(4);
+      s.expectSound('A');
+    }
+  });
+});
+
+describe('一周の輪郭の頂点の削除', () => {
+  it('1 点になるまで消せて、土地の側は変わらない', () => {
+    const points: Points = [['p0', 0, 60], ['p1', 120, 70], ['p2', -120, 65]];
+    const s = new Screen(project([one(circling('P', points), points)]));
+    expect(s.remove('P', [2])).toBe('committed');
+    s.expectSound('P');
+    expect(s.remove('P', [0])).toBe('committed');
+    expect(s.points('P')).toEqual([[120, 70]]);
+    s.expectSound('P');
+  });
+
+  it('最後の 1 点を消すと、普通の輪郭で 3 点を割るときと同じに、面ごと消える', () => {
+    const s = new Screen(project([one(circling('P', POINT), POINT)]));
+    const plan = s.app.deleteVertices('P', 1000, ['p0']);
+    expect(plan).toEqual({ status: 'committed', plan: 'delete-feature' });
+    s.app.undo();
+    expect(s.points('P')).toEqual([[30, 60]]);
+  });
+
+  it('穴のある面の外周の最後の 1 点を消すと、面ごと消える', () => {
+    const hole: Points = [['h0', 0, 80], ['h1', 10, 80], ['h2', 10, 85], ['h3', 0, 85]];
+    const ring = createHoleRing(asRingId('h'), hole.map(([v]) => asVertexId(v)), asRingId('r-P'));
+    const s = new Screen(project([one(circling('P', POINT, 'north', [ring]), [...POINT, ...hole])]));
+    expect(s.app.deleteVertices('P', 1000, ['p0'])).toEqual({ status: 'committed', plan: 'delete-feature' });
+  });
+
+  it('消した所の間が半周以上になるなら断る', () => {
+    const four: Points = [['a0', 0, 60], ['a1', 90, 60], ['a2', 180, 60], ['a3', -90, 60]];
+    const s = new Screen(project([one(circling('A', four), four)]));
+    expect(s.remove('A', [1])).toContain('rejected');
+    expect(s.points('A')).toHaveLength(4);
+  });
+});
+
+/** 一周の面 A の海岸線に南で接する普通の面 B。閉じる辺（a2→a0）か、日付変更線をまたぐ辺（a1→a2）を共有する。 */
+const SHARED = {
+  closing: { edge: 2, b: [['a2', -120, 60], ['b1', -120, 40], ['b2', 0, 40], ['a0', 0, 60]] },
+  seam: { edge: 1, b: [['a1', 120, 60], ['b1', 120, 40], ['b2', -120, 40], ['a2', -120, 60]] },
+} as const satisfies Record<string, { edge: number; b: Points }>;
+
+describe.each(['closing', 'seam'] as const)('隣の普通の面と共有する境（%s の辺）', (which) => {
+  const { edge, b } = SHARED[which];
+  const root = () => project([one(circling('A', CAP), CAP), one(plain('B', b), b)]);
+  const shared = (s: Screen, year = 1000): unknown[] => {
+    const ids = new Set(s.leaf('A', year).shape.rings[0]!.vertexIds);
+    return s.leaf('B', year).shape.rings[0]!.vertexIds.filter((v) => ids.has(v));
+  };
+
+  it('共有する頂点を引くと、両方が同じ頂点で動く', () => {
+    const s = new Screen(root());
+    expect(s.move('A', 2, [-125, 65])).toBe(COMMITTED);
+    expect(shared(s)).toHaveLength(2);
+    expect(s.points('B')).toContainEqual([-125, 65]);
+    s.expectSound('A');
+  });
+
+  it.each([undefined, [2, 5]] as const)('共有する辺に足すと、両方の輪に同じ頂点が入る（%s）', (by) => {
+    for (const from of ['A', 'B']) {
+      const s = new Screen(root());
+      expect(s.addOnEdge(from, from === 'A' ? edge : 3, by)).toBe(COMMITTED);
+      expect(shared(s)).toHaveLength(3);
+      s.expectSound('A');
+    }
+  });
+
+  it('共有する辺の途中の一直線上の頂点を消すと、両方から消える', () => {
+    for (const from of ['A', 'B']) {
+      const s = new Screen(root());
+      expect(s.addOnEdge('A', edge)).toBe(COMMITTED);
+      const at = s.leaf(from).shape.rings[0]!.vertexIds.findIndex((v) => String(v).startsWith('new'));
+      expect(s.remove(from, [at])).toBe('committed');
+      expect(shared(s)).toHaveLength(2);
+      expect(s.points('A')).toHaveLength(3);
+      expect(s.points('B')).toHaveLength(4);
+      s.expectSound('A');
+    }
+  });
+});
+
+describe('より新しい年の歴史の錨への引き継ぎ', () => {
+  const two = (later: Points = CAP) => project([hist('A', [
+    { year: 1000, end: 1500, features: [circling('A', CAP)], vertices: verts(CAP) },
+    { year: 1500, features: [circling('A', later)], vertices: verts(later) },
+  ])]);
+
+  it('移動・追加・削除が、普通の輪郭と同じに後の年へ効く', () => {
+    const s = new Screen(two());
+    expect(s.move('A', 0, [5, 75])).toBe(COMMITTED);
+    expect(s.points('A', 1500)[0]).toEqual([5, 75]);
+    for (const edge of [1, 3]) {
+      expect(s.addOnEdge('A', edge, [2, 3])).toBe(COMMITTED);
+      expect(s.points('A', 1500)).toEqual(s.points('A'));
+    }
+    expect(s.remove('A', [4])).toBe('committed');
+    expect(s.points('A', 1500)).toEqual(s.points('A'));
+    expect(s.points('A')).toHaveLength(4);
+    s.expectSound('A');
+    s.expectSound('A', 'north', 1500);
+  });
+
+  it('1 点の円に足した点と、2 点から消した点も後の年へ効く', () => {
+    const s = new Screen(project([hist('P', [
+      { year: 1000, end: 1500, features: [circling('P', POINT)], vertices: verts(POINT) },
+      { year: 1500, features: [circling('P', POINT)], vertices: verts(POINT) },
+    ])]));
+    expect(s.addOnEdge('P', 0, [20, 5])).toBe(COMMITTED);
+    expect(s.points('P', 1500)).toEqual(s.points('P'));
+    expect(s.addOnEdge('P', 1, [0, 3])).toBe(COMMITTED);
+    expect(s.points('P', 1500)).toEqual(s.points('P'));
+    expect(s.remove('P', [2])).toBe('committed');
+    expect(s.points('P', 1500)).toEqual(s.points('P'));
+    s.expectSound('P', 'north', 1500);
+  });
+});

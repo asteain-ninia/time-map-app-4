@@ -336,7 +336,7 @@ function longEdgeAfterMove(
       { ids: beforeIds, coordinates: ring.coordinates },
       { ids: afterIds, coordinates: after },
       ring.closed,
-      { previousIdOf, movedLonDeg: dLon },
+      { previousIdOf, movedLonDeg: dLon, circling: ring.circling === true },
     );
     if (introduced.length > 0) return true;
   }
@@ -368,6 +368,8 @@ export interface MovingRing {
   readonly vertexIds?: readonly VertexId[];
   /** 面のリングなら真（最後の頂点から先頭へ戻る「閉じる辺」も数える）。線は偽。 */
   readonly closed: boolean;
+  /** 世界を一周する輪なら真。1 点と 2 点の輪が持つ半周以上の辺を、長い辺と読まない。 */
+  readonly circling?: boolean;
   /** このドラッグで動く頂点の添字（空なら、このリングは移動の影響を受けない）。 */
   readonly movingIndexes: readonly number[];
 }

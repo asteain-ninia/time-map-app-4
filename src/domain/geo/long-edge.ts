@@ -199,6 +199,12 @@ export interface IntroducedLongEdgeHints<Id> {
    * 向きを読み違え、保存できる形を断る。吸着先を前から持っている並び（吸着先の地物の輪）にも使わない。
    */
   readonly snapped?: SnappedVertexHint<Id>;
+  /**
+   * 世界を一周する輪か。一周の輪は、1 点と 2 点のときに半周以上の辺を持つ（1 点は円、2 点は片方の辺が残りの全部。
+   * 技術方針 §6.27）。前か後が 2 点以下なら、短いほうでつなぐ読み方が当てはまらないので、辺の長さでは断らない。
+   * 正しく一周するかは、確定の関門が輪の形で見る。
+   */
+  readonly circling?: boolean;
 }
 
 /** 2 つの座標が、量子化の目盛りの上で同じ点か。経度は 1 周の違いを同じと読む（180 度と -180 度は同じ点）。 */
@@ -234,6 +240,7 @@ export function introducedLongEdgeStartIndexes<Id>(
   const n = before.ids.length;
   const m = after.ids.length;
   if (n === 0 || m < 2) return [];
+  if (hints.circling === true && Math.min(n, m) <= 2) return [];
 
   const beforeIndex = new Map<Id, number>();
   before.ids.forEach((id, i) => beforeIndex.set(id, i));
