@@ -11,7 +11,7 @@ import {
   conflictIdFor,
   conflictsFromOverlapPairs,
 } from '../domain/consistency/index';
-import { sameStringList, type FeatureId } from '../domain/ids';
+import type { FeatureId } from '../domain/ids';
 import { sameRecordedShape } from '../domain/shape-record';
 import { featuresEqual, type FeatureHistory } from '../domain/persistence/serialize';
 import { sameOutline } from '../domain/editing/rewrite-breaks';
@@ -135,7 +135,7 @@ export const detectAllOverlaps: SpatialDetectorFor = (_access, proposal, cache) 
  * 記録が同じ物で、引く頂点の体も違いえない地物（{@link featuresWithOtherVertices} に入らない地物）は、頂点を引かずに
  * 「変わっていない」と読む。頂点の表は、残りの地物が引く分だけを組む。
  */
-function changedFeatureIdsAt(
+export function changedFeatureIdsAt(
   before: DomainRoot,
   after: DomainRoot,
   time: TimePoint,
@@ -496,15 +496,14 @@ function leafBox(leaf: LeafFeature, store: VertexStore): BBox | undefined {
 
 /**
  * 2 つの錨の同じ地物が、**形と所属** で同じか。形は面の輪（輪の種類・入れ子・引く頂点の並び）と、その頂点の
- * 座標。所属は上位領域（`parentId`）と、集約地物なら下位領域の並び（`childIds`）。名前や色だけを変えた記録は真。
+ * 座標。所属は上位領域（`parentId`）。名前や色だけを変えた記録は真。集約地物の下位領域の出入りは見ない（出入りする
+ * 下位領域の側の記録も同じ切れ目で変わり、その所属の違いで偽になる）。
  * 重なり（末端の形と、どれが末端か）は、これが真の地物では変わらない。
  * 点と線は偽（呼ぶ側が種類ごとに扱う）。
  */
 function sameShapeAndAffiliation(a: Feature, b: Feature, aStore: VertexStore, bStore: VertexStore): boolean {
   if (a.parentId !== b.parentId) return false;
-  if (a.kind === FEATURE_KIND.Aggregate) {
-    return b.kind === FEATURE_KIND.Aggregate && sameStringList(a.childIds, b.childIds);
-  }
+  if (a.kind === FEATURE_KIND.Aggregate) return b.kind === FEATURE_KIND.Aggregate;
   return a.kind === FEATURE_KIND.Leaf && b.kind === FEATURE_KIND.Leaf && sameRecordedShape(a, aStore, b, bStore);
 }
 

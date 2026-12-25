@@ -31,7 +31,6 @@
 // contact (touching but not overlapping) is not misjudged as overlap.
 
 import { assertNever } from './assert-never';
-import type { WorldCoordinate } from './coordinate';
 import { anchorLonToRef, LONGITUDE_PERIOD, ringLonExtentCenter, unwrapRing } from './geo/index';
 import {
   cellBoxesTouch,
@@ -44,6 +43,8 @@ import {
   toCellRing,
   type CellRing,
 } from './geometry/index';
+import { ringCoordinates } from './geometry/ring-flaws';
+import type { RingContainment } from './geometry/ring-relation';
 import type { RingId } from './ids';
 import {
   createHoleRing,
@@ -56,7 +57,8 @@ import {
   type Shape,
   type TerritoryRing,
 } from './ring';
-import { getVertex, type VertexStore } from './vertex';
+import type { VertexStore } from './vertex';
+import { isReadableRing, worldRingContainment, worldRingOf, worldRingsOverlap, type WorldRing } from './world-ring/world-ring';
 
 // ---------------------------------------------------------------------------
 // Hierarchy navigation (derived values: NOT stored on rings)
@@ -293,12 +295,8 @@ function hasCycle(byId: ReadonlyMap<RingId, Ring>, ringId: RingId): boolean {
  * compare two independently-resolved rings directly (that was the latent R3 bug).
  */
 function resolveRing(store: VertexStore, ring: Ring): CellRing | undefined {
-  const representative: WorldCoordinate[] = [];
-  for (const vid of ring.vertexIds) {
-    const vertex = getVertex(store, vid);
-    if (vertex === undefined) return undefined;
-    representative.push(vertex.coordinate);
-  }
+  const representative = ringCoordinates(ring.vertexIds, store);
+  if (representative === undefined) return undefined;
   // Seam unwrap first (continuous longitude run), then quantize each vertex onto
   // U06's grid. Unwrap must precede quantization so the ±360° turn-counting sees
   // the original adjacency, not grid-snapped values.
@@ -367,6 +365,43 @@ function resolveAlignedPair(
   const otherCells = resolve(other);
   if (refCells === undefined || otherCells === undefined) return undefined;
   return [refCells, alignRingTo(refCells, otherCells)];
+}
+
+const isCircling = (ring: Ring): boolean => ring.circlingSide !== undefined;
+
+/** 記録の値のとおりに読めない輪がある組（一周と記録されているのに一周しない輪など）。 */
+const UNREADABLE = 'unreadable';
+
+/** 一周の輪を含む 2 つの輪を、球の上で比べる輪郭に直す。頂点の引けない輪があれば undefined。 */
+function worldRingPair(
+  a: Ring,
+  b: Ring,
+  store: VertexStore,
+): readonly [WorldRing, WorldRing] | typeof UNREADABLE | undefined {
+  const pointsA = ringCoordinates(a.vertexIds, store);
+  const pointsB = ringCoordinates(b.vertexIds, store);
+  if (pointsA === undefined || pointsB === undefined) return undefined;
+  const pair = [worldRingOf(a, pointsA), worldRingOf(b, pointsB)] as const;
+  return pair.every(isReadableRing) ? pair : UNREADABLE;
+}
+
+/**
+ * `child` の輪が `parent` の輪の中に収まるか。普通の輪どうしは平らな地図の上で、一周の輪を含む組は
+ * `world-ring/world-ring.ts` で比べる。読めない輪は収まらないと答え、頂点の引けない輪は undefined（比べない）。
+ */
+function containmentIn(
+  parent: Ring,
+  child: Ring,
+  store: VertexStore,
+  resolve: RingResolver,
+): RingContainment | undefined {
+  if (isCircling(parent) || isCircling(child)) {
+    const rings = worldRingPair(parent, child, store);
+    if (rings === undefined) return undefined;
+    return rings === UNREADABLE ? RING_CONTAINMENT.Outside : worldRingContainment(...rings);
+  }
+  const pair = resolveAlignedPair(resolve, parent, child);
+  return pair === undefined ? undefined : ringContainment(...pair);
 }
 
 /**
@@ -442,9 +477,8 @@ export function validateGeometry(
     // Resolve the pair in a SHARED world turn: the parent is the reference and the
     // child is aligned to it, so a child whose vertex list merely starts on the
     // opposite seam side from the parent is not judged ~360° away (R3 fix).
-    const pair = resolveAlignedPair(resolve, parent, ring);
-    if (pair === undefined) continue;
-    const [parentCells, childCells] = pair;
+    const containment = containmentIn(parent, ring, store, resolve);
+    if (containment === undefined || containment === RING_CONTAINMENT.Within) continue;
     const kinds =
       ring.kind === RING_KIND.Hole
         ? ([RING_VIOLATION.HoleCrossesParent, RING_VIOLATION.HoleNotContained] as const)
@@ -452,8 +486,6 @@ export function validateGeometry(
             RING_VIOLATION.NestedTerritoryCrossesParent,
             RING_VIOLATION.NestedTerritoryNotContained,
           ] as const);
-    const containment = ringContainment(parentCells, childCells);
-    if (containment === RING_CONTAINMENT.Within) continue;
     violations.push(violation(containment === RING_CONTAINMENT.Crosses ? kinds[0] : kinds[1], ring.id, parent.id));
   }
 
@@ -461,7 +493,7 @@ export function validateGeometry(
   //     and check each unordered pair within a group.
   const groups = groupBySharedParent(shape);
   for (const group of groups) {
-    checkGroupPairsNonOverlap(group, resolve, violations, applyBboxReject, options?.overlapKernelCounter);
+    checkGroupPairsNonOverlap(group, store, resolve, violations, applyBboxReject, options?.overlapKernelCounter);
   }
 
   return result(violations);
@@ -509,6 +541,7 @@ function groupBySharedParent(shape: Shape): readonly (readonly Ring[])[] {
  * 1 件で、どの位置で重なっても同じ 1 件にする。 */
 function checkGroupPairsNonOverlap(
   group: readonly Ring[],
+  store: VertexStore,
   resolve: RingResolver,
   out: RingViolation[],
   applyBboxReject: boolean,
@@ -521,6 +554,13 @@ function checkGroupPairsNonOverlap(
     for (let j = i + 1; j < group.length; j += 1) {
       const rj = group[j];
       if (rj === undefined) continue;
+      if (isCircling(ri) || isCircling(rj)) {
+        const rings = worldRingPair(ri, rj, store);
+        if (rings !== undefined && rings !== UNREADABLE && worldRingsOverlap(...rings)) {
+          out.push(violation(topLevelI ? RING_VIOLATION.EnclavesOverlap : RING_VIOLATION.SiblingsOverlap, ri.id, rj.id));
+        }
+        continue;
+      }
       // Align the pair into a shared world turn (ri is the reference, rj aligned
       // to it) so two seam-crossing siblings/enclaves ordered to start on opposite
       // seam sides are compared in one continuous frame, not ~360° apart (R3 fix).
@@ -654,7 +694,7 @@ function sanitizeForest(shape: Shape): Shape {
     parentInvalid(ring)
       ? // Re-root the ring: a parentless hole is impossible, so demote holes to
         // territories; territories simply become top-level.
-        createTerritoryRing(ring.id, ring.vertexIds)
+        createTerritoryRing(ring.id, ring.vertexIds, undefined, ring.circlingSide)
       : ring,
   );
   return createShape(out);
@@ -727,12 +767,12 @@ function liftChildOfAbsorbedEnclave(ring: Ring, liftTarget: RingId | undefined):
       return liftTarget === undefined
         ? // No parent territory to punch: a top-level hole is impossible, so the
           // hole now bounds area directly — demote to a top-level territory.
-          createTerritoryRing(ring.id, ring.vertexIds)
-        : createHoleRing(ring.id, ring.vertexIds, liftTarget);
+          createTerritoryRing(ring.id, ring.vertexIds, undefined, ring.circlingSide)
+        : createHoleRing(ring.id, ring.vertexIds, liftTarget, ring.circlingSide);
     case RING_KIND.Territory:
       // A malformed territory grand-child (territory directly under an enclave):
       // lift it under the same target to preserve referential integrity.
-      return createTerritoryRing(ring.id, ring.vertexIds, liftTarget);
+      return createTerritoryRing(ring.id, ring.vertexIds, liftTarget, ring.circlingSide);
     default:
       return assertNever(ring);
   }
@@ -807,13 +847,13 @@ function deleteTerritory(shape: Shape, territory: TerritoryRing): Shape {
 function liftGrandChild(ring: Ring, liftTarget: RingId | undefined): Ring {
   switch (ring.kind) {
     case RING_KIND.Territory:
-      return createTerritoryRing(ring.id, ring.vertexIds, liftTarget);
+      return createTerritoryRing(ring.id, ring.vertexIds, liftTarget, ring.circlingSide);
     case RING_KIND.Hole:
       // Lifting under a hole would make hole-under-hole; keep it valid by
       // re-parenting to the hole target only when target is a hole is wrong, so:
       // a hole must sit under a territory. Since liftTarget is a hole (or none),
       // demote this (malformed) hole to a territory to preserve integrity.
-      return createTerritoryRing(ring.id, ring.vertexIds, liftTarget);
+      return createTerritoryRing(ring.id, ring.vertexIds, liftTarget, ring.circlingSide);
     default:
       return assertNever(ring);
   }

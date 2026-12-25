@@ -2,7 +2,7 @@
 //
 // 所有者の裁定（2026-09-03）は **削除＝その地物の錨をすべて消し、子は最上位へ昇格させる**
 // で、条件は「**消す前に影響を見せる**」ことである。判定関数（{@link judgeDeletion} /
-// {@link isDeletable} / {@link hasReferencesInAnchor}）は 1 度も呼ばれておらず（G-16）、
+// {@link isDeletable} / {@link isReferencedInAnyYear}）は 1 度も呼ばれておらず（G-16）、
 // 画面には「よろしいですか？」しか出ていなかった。
 //
 // この module は **判定を説明へ翻訳する 1 か所**である。方針そのもの（掃除して消すか、
@@ -25,7 +25,7 @@ import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
 
-import { judgeDeletion, referencesInAnchor, type DeleteVerdict } from './eligibility';
+import { childRefsInAnchor, judgeDeletion, type DeleteVerdict } from './eligibility';
 
 /**
  * 削除の影響（§A.3 のダイアログに出す材料）。**件数と ID だけ**を持ち、文は持たない。
@@ -91,8 +91,8 @@ export function describeDeletionImpact(
       for (const v of referencedVertexIds(f)) otherVertexIds.add(v);
     }
     // 記録の所属から候補を集める。ここでの並びを保ち、実効の所属を下で絞る（B259）。
-    // 双方向の列挙を再実装せず、同じ関数を通す（教訓 5.21 / 単一の真実源）。
-    for (const id of referencesInAnchor(features, targetId).childRefs) promoted.add(id);
+    // 列挙を再実装せず、判定と同じ関数を通す（単一の真実源）。
+    for (const id of childRefsInAnchor(features, targetId)) promoted.add(id);
   }
 
   // 記録が指しているだけでは下位領域にならない。対象とその地物が、所属の記録の区間の中で一緒に存在する年が 1 つも

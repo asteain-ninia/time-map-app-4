@@ -53,9 +53,11 @@ describe('sameRecords', () => {
     expect(sameRecords(root(), after, false)).toBe(true);
   });
 
+  const [flat, hole] = rings(OUTER, HOLE) as [Ring, Ring];
   const moved = VERTICES.map((v) => (v.id === OUTER[0] ? createVertex(v.id, createCoordinate(-1, 0)) : v));
   const other = createVertex(asVertexId('v-other'), VERTICES[0]!.coordinate);
   it.each<[string, DomainRoot]>([
+    ['輪の種類（普通か、世界を一周するか）', root({ rings: [createTerritoryRing(flat.id, flat.vertexIds, undefined, 'north'), hole] })],
     ['名前', root({ feature: { ...(root().histories[0]!.series.entries[1]!.anchor.snapshot.features[0] as LeafFeature),
       attributes: { ...leaf.attributes, name: '改名' } } })],
     ['頂点の座標', root({ vertices: moved })],

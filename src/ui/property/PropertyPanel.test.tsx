@@ -19,7 +19,7 @@ import {
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { createCoordinate, type WorldCoordinate } from '../../domain/coordinate';
 import { createGeoParams } from '../../domain/geo/geo-params';
-import { shapeAreaKm2 } from '../../domain/geo/geodesy';
+import { shapeAreaKm2 } from '../../domain/world-ring/recorded-shape';
 import {
   createAggregateFeature,
   createLeafFeature,

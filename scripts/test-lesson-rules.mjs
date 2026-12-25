@@ -111,17 +111,23 @@ export function ringRelationRestrictedSyntax() {
 
 /** 面積・線の長さ・距離を測る唯一の置き場。ここだけが同じ名前を定義できる。 */
 export const GEODESY_OWNER_FILE = 'src/domain/geo/geodesy.ts';
+/** 記録された輪（世界を一周する輪を含む）の面積の唯一の置き場。輪 1 本の測り方は {@link GEODESY_OWNER_FILE} を呼ぶ。 */
+export const RECORDED_AREA_OWNER_FILE = 'src/domain/world-ring/recorded-shape.ts';
+const GEODESY_NAMES = 'ringAreaKm2|multiPolygonAreaKm2|lineLengthKm|equirectangularDistanceKm|greatCircleDistanceKm';
+const RECORDED_AREA_NAMES = 'polygonAreaKm2|shapeAreaKm2';
 
 /**
  * ESLint の no-restricted-syntax に渡す条件。測り方の写しを、測地の関数の名前で止める
  * （刃物の片の面積に `multiPolygonAreaKm2` の写しが残っていて、面積を球の上で測る形に直すときに
- * 取り残されかけた。B325）。
+ * 取り残されかけた。B325）。置き場のファイルでは、自分が持たないほうの名前だけを止める。
  */
-export function geodesyRestrictedSyntax() {
+export function geodesyRestrictedSyntax(ownerFile) {
   const message =
-    '面積・長さ・距離は src/domain/geo/geodesy.ts の関数を使い、写しを作らない（開発ガイド §5.44）';
+    '面積・長さ・距離は src/domain/geo/geodesy.ts と src/domain/world-ring/recorded-shape.ts の関数を使い、写しを作らない（開発ガイド §5.44）';
   const names =
-    '/^(ringAreaKm2|polygonAreaKm2|shapeAreaKm2|multiPolygonAreaKm2|lineLengthKm|equirectangularDistanceKm|greatCircleDistanceKm)$/';
+    ownerFile === GEODESY_OWNER_FILE ? `/^(${RECORDED_AREA_NAMES})$/`
+    : ownerFile === RECORDED_AREA_OWNER_FILE ? `/^(${GEODESY_NAMES})$/`
+    : `/^(${GEODESY_NAMES}|${RECORDED_AREA_NAMES})$/`;
   return [
     { selector: `FunctionDeclaration[id.name=${names}]`, message },
     { selector: `VariableDeclarator[id.name=${names}]`, message },
@@ -329,6 +335,81 @@ export const PAST_EDIT_WRITE_FILES = {
   'src/domain/editing/shared-vertex-delete.ts': {
     calls: 1,
     why: '利用者が自分でした、一直線上の共有頂点の削除（見ている年から効く。所有者の答え 2026-12-13）',
+  },
+};
+
+// ---- §5.44 下位領域は所属から導く（問 2 の段 Q2-13） ----
+
+/**
+ * 集約地物に書かれた下位領域の一覧（`childIds`）を読んでよいファイルと、その読みの数。一覧は下位領域の側の所属の写しで、
+ * 写しを記録から外す段（Q2-13b）で消える。下位領域が何かを決める所は `src/domain/hierarchy/existence.ts` の
+ * `recordedChildrenAt`・`recordedChildrenWithin` で所属から導く。走査は `src/test-support/test-lesson-rules.test.ts`。
+ * 名前で拾うので、同じ名前の欄を持つ別の型も当たる。読みが増えても減っても落ちるので、数と理由を実態に合わせる。
+ */
+export const CHILD_LIST_READ_FILES = {
+  'src/domain/affiliation/absorb-repeated-anchors.ts': {
+    reads: 1,
+    why: 'すぐ前と中身が同じ歴史の錨を消すかの比べ（記録どうしの比べ。一覧だけが違う錨を消すと、残る錨の一覧が所属と食い違う）',
+  },
+  'src/domain/affiliation/interval-edit.ts': {
+    reads: 9,
+    why: '一覧を所属に揃える `syncAggregateChildIds` と、揃える相手と年を探す所（一覧の入れ替わった年・編集した地物を載せている上位領域）。所属を戻した下位領域の知らせの並び順 1 か所。中身の比べ（`recordContentKey`）で一覧を外すための欄の名前 1 か所',
+  },
+  'src/domain/affiliation/vanished-references.ts': {
+    reads: 2,
+    why: '消えた地物を一覧から外す（書く側）',
+  },
+  'src/domain/editing/apply-merge-proposal.ts': {
+    reads: 1,
+    why: '別の型: 合体で移る下位領域（`MergeAdoption`。所属から導いたもの）',
+  },
+  'src/domain/hierarchy/child-lists.ts': {
+    reads: 3,
+    why: '一覧を所属に揃える（提案の書く側）',
+  },
+  'src/domain/hierarchy/resolve-shape.ts': {
+    reads: 2,
+    why: '別の型: 形をたどる途中の下位領域（森から引いたもの）',
+  },
+  'src/domain/hierarchy/validate.ts': {
+    reads: 1,
+    why: '一覧と所属の食い違いを見つける（データ整合性チェック）',
+  },
+  'src/domain/merge/moved-records.ts': {
+    reads: 1,
+    why: '別の型: 合体で移る下位領域（`MergeAdoption`。所属から導いたもの）',
+  },
+  'src/domain/persistence/consistency.ts': {
+    reads: 2,
+    why: '断面の形の鍵（幾何の検査の使い回しを決めるだけで、検査の答えは変えない。鍵から外すと、同じ年の指摘の並び順が変わることがある）',
+  },
+  'src/domain/persistence/repair.ts': {
+    reads: 3,
+    why: '一覧を所属から作り直す修復（書く側）',
+  },
+  'src/domain/persistence/serialize.ts': {
+    reads: 4,
+    why: '保存・読み込みと、保存する中身の比べ',
+  },
+  'src/domain/promotion/return-land.ts': {
+    reads: 1,
+    why: '土地を集めるときに下位領域をたどる順だけ（同じ座標の別の頂点のどちらの id が残るかが、順で決まる。どの下位領域をたどるかは所属から導く）',
+  },
+  'src/domain/promotion/materialize-over-time.ts': {
+    reads: 4,
+    why: '別の型: 年ごとの下位領域（`ChildrenAt`。森から引いたもの）',
+  },
+  'src/ui/property/anchor-diff.ts': {
+    reads: 2,
+    why: '右の欄の歴史の錨の一覧で、すぐ前の錨と下位領域が違うかを言う。一覧だけが違う錨の見せ方ごと、段 Q2-13b で決め直す',
+  },
+  'src/ui/property/unend-confirm.ts': {
+    reads: 1,
+    why: '終わりを延ばす前の確認の行の並び順だけ（どの下位領域を出すかは所属から導く）',
+  },
+  'src/ui/same-records.ts': {
+    reads: 1,
+    why: '編集の前後の記録が同じかの比べ（一覧の並びの違いを外す）',
   },
 };
 

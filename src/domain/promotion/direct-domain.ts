@@ -200,6 +200,26 @@ function ringContains(outer: GeoRing, inner: GeoRing): boolean {
 }
 
 /**
+ * 輪ごとの親の添字を決める（無ければ undefined）。親は、種類（外周・穴）が違い、その輪を収める輪のうち、いちばん
+ * 小さいもの。収まりの測り方は `contains` に任せる: 平面の輪は {@link nestRingsByContainment}、世界を一周する輪を
+ * 含む面は `world-ring/world-area-ops.ts` が渡す。入れ子の決め方はここだけに置く（教訓 5.44）。
+ */
+export function parentsByContainment(
+  rings: readonly { readonly isOuter: boolean; readonly size: number }[],
+  contains: (outer: number, inner: number) => boolean,
+): (number | undefined)[] {
+  return rings.map((ring, i) => {
+    let best: number | undefined;
+    rings.forEach((candidate, k) => {
+      if (candidate.isOuter === ring.isOuter) return; // parent must alternate kind.
+      if (best !== undefined && candidate.size >= rings[best]!.size) return;
+      if (contains(k, i)) best = k;
+    });
+    return best;
+  });
+}
+
+/**
  * Re-parent raw rings into a valid 領土→穴→領土→… alternating hierarchy (FR-24) by
  * containment. Each ring's parent is the SMALLEST-area ring of the OPPOSITE kind
  * that strictly contains it; a ring with no opposite-kind container is a top-level
@@ -207,25 +227,16 @@ function ringContains(outer: GeoRing, inner: GeoRing): boolean {
  * territories — i.e. 飛び地 of the same 直轄領 (教訓 5.1). Pure; inputs unmutated.
  */
 export function nestRingsByContainment(raws: readonly RawRing[]): Ring[] {
-  const areaOf = new Map<RingId, number>();
   // Planar area magnitude, for the "smallest enclosing" choice.
-  for (const r of raws) areaOf.set(r.id, Math.abs(planarRingSignedAreaX2(r.coords)) / 2);
+  const parents = parentsByContainment(
+    raws.map(({ isOuter, coords }) => ({ isOuter, size: Math.abs(planarRingSignedAreaX2(coords)) / 2 })),
+    (outer, inner) => ringContains(raws[outer]!.coords, raws[inner]!.coords),
+  );
 
   const rings: Ring[] = [];
-  for (const r of raws) {
-    let bestParent: RawRing | undefined;
-    let bestArea = Number.POSITIVE_INFINITY;
-    for (const cand of raws) {
-      if (cand.id === r.id) continue;
-      if (cand.isOuter === r.isOuter) continue; // parent must alternate kind.
-      if (!ringContains(cand.coords, r.coords)) continue;
-      const a = areaOf.get(cand.id) ?? Number.POSITIVE_INFINITY;
-      if (a < bestArea) {
-        bestArea = a;
-        bestParent = cand;
-      }
-    }
-
+  for (const [i, r] of raws.entries()) {
+    const parent = parents[i];
+    const bestParent = parent === undefined ? undefined : raws[parent];
     if (r.isOuter) {
       rings.push(
         bestParent === undefined

@@ -27,6 +27,7 @@ import { z } from 'zod';
 
 import { MAX_COORDINATE_MAGNITUDE } from '../coordinate';
 import { MAX_DETAIL_DOCUMENT_LENGTH } from '../feature';
+import { minRingVertexCount, POLE_SIDE } from '../ring';
 import { getCalendar } from '../time/calendar';
 import { timePointYear, timePointYearMonth, timePointYearMonthDay, type TimePoint } from '../time/time-point';
 import { MAX_YEAR, validate as validateTimePoint } from '../time/validate';
@@ -152,12 +153,16 @@ export const colorInfoSchema = z
 // optional (top-level vs enclave). The territory→hole alternation that the type
 // cannot fully express is a CONSISTENCY check, not a schema concern.
 
+/** 世界を一周する輪郭の、内側が広がる極の側（技術方針 §6.27）。欄が無ければ普通の輪郭。 */
+const circlingSideSchema = z.enum([POLE_SIDE.North, POLE_SIDE.South]).optional();
+
 export const territoryRingSchema = z
   .object({
     kind: z.literal('territory'),
     id: idSchema,
     vertexIds: z.array(idSchema),
     parentRingId: idSchema.optional(),
+    circlingSide: circlingSideSchema,
   })
   .strict();
 
@@ -167,6 +172,7 @@ export const holeRingSchema = z
     id: idSchema,
     vertexIds: z.array(idSchema),
     parentRingId: idSchema,
+    circlingSide: circlingSideSchema,
   })
   .strict();
 
@@ -222,6 +228,15 @@ export const shapeSchema = z
       'duplicate ring id in shape',
       ctx,
     );
+    // 一周の輪郭は 1 点から。普通の輪郭の点の不足は、読み込みを止めずに知らせる（`detectTerritoryRingNotices`）。
+    shape.rings.forEach((ring, i) => {
+      if (ring.circlingSide === undefined || ring.vertexIds.length >= minRingVertexCount(ring)) return;
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['rings', i, 'vertexIds'],
+        message: `circling ring needs at least ${String(minRingVertexCount(ring))} vertex: ${ring.id}`,
+      });
+    });
   });
 
 // --- features (FR-18/19/20/35: 点 / 線 / 末端 / 集約, discriminated union) ---

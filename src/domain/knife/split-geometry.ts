@@ -61,6 +61,7 @@ import type { GeoParams } from '../geo/geo-params';
 import { FEATURE_KIND, type Feature, type LeafFeature } from '../feature';
 import type { RingId, VertexId } from '../ids';
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
+import { shapeCirclesWorld } from '../ring';
 import { getVertex, type VertexStore } from '../vertex';
 import { multiPolygonBBox, type BBox } from '../spatial/bbox';
 import {
@@ -85,6 +86,8 @@ export const SPLIT_REJECT = {
   InvalidShape: 'invalid-shape',
   /** The target's shape could not be resolved (a vertex id is missing). */
   Unresolvable: 'unresolvable',
+  /** 対象面が、世界を一周する輪を持つ。この道具の計算は、まだこの輪を扱わない（技術方針 §6.27）。 */
+  WorldCircling: 'world-circling',
   /** The cut line itself is degenerate (empty / fewer than 2 points). */
   DegenerateLine: 'degenerate-line',
   /**
@@ -141,6 +144,7 @@ export const SPLIT_REJECT_MESSAGE: Readonly<Record<SplitRejectKind, string>> = {
   [SPLIT_REJECT.TooFewVertices]: SPLIT_REJECT_TEXT.tooFewVertices,
   [SPLIT_REJECT.InvalidShape]: SPLIT_REJECT_TEXT.invalidShape,
   [SPLIT_REJECT.Unresolvable]: SPLIT_REJECT_TEXT.unresolvable,
+  [SPLIT_REJECT.WorldCircling]: SPLIT_REJECT_TEXT.worldCircling,
   [SPLIT_REJECT.DegenerateLine]: SPLIT_REJECT_TEXT.degenerateLine,
   [SPLIT_REJECT.SelfIntersectingCut]: SPLIT_REJECT_TEXT.selfIntersectingCut,
   [SPLIT_REJECT.ChordOutsidePieces]:
@@ -1202,6 +1206,7 @@ export function checkSplittable(
   }
 
   const leaf: LeafFeature = target;
+  if (shapeCirclesWorld(leaf.shape)) return rejection(SPLIT_REJECT.WorldCircling);
   const resolvedMp = resolveLeafShape(leaf.shape, store);
   if (resolvedMp === undefined) {
     return rejection(SPLIT_REJECT.Unresolvable);

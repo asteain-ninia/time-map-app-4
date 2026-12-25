@@ -243,7 +243,7 @@ function enclosingHoleFor(
 
 /** A copy of `ring` re-rooted as top-level, for single-territory containment probes. */
 function toTopLevel(ring: Ring): TerritoryRing {
-  return createTerritoryRing(ring.id, ring.vertexIds);
+  return createTerritoryRing(ring.id, ring.vertexIds, undefined, ring.circlingSide);
 }
 
 /** The direct hole children of `ringId` (each already parented onto it), for a subshape probe. */

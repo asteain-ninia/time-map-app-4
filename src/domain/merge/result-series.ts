@@ -137,7 +137,7 @@ function ringsKey(shape: Shape, pointOf: (id: VertexId) => string): string {
       const last = forward[forward.length - 1];
       const oneWay =
         next !== undefined && last !== undefined && last < next ? [forward[0]!, ...forward.slice(1).reverse()] : forward;
-      return `${ring.kind}:${oneWay.join(' ')}`;
+      return `${ring.kind}${ring.circlingSide ?? ''}:${oneWay.join(' ')}`;
     })
     .sort()
     .join('|');
@@ -151,8 +151,8 @@ function withRingIds(shape: Shape, idOf: (ring: Ring) => RingId): Shape {
       const id = ids.get(ring.id)!;
       const parentId = ring.parentRingId === undefined ? undefined : (ids.get(ring.parentRingId) ?? ring.parentRingId);
       return ring.kind === RING_KIND.Territory || parentId === undefined
-        ? createTerritoryRing(id, ring.vertexIds, parentId)
-        : createHoleRing(id, ring.vertexIds, parentId);
+        ? createTerritoryRing(id, ring.vertexIds, parentId, ring.circlingSide)
+        : createHoleRing(id, ring.vertexIds, parentId, ring.circlingSide);
     }),
   );
 }

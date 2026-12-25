@@ -78,6 +78,7 @@ import { quantizedEqual } from '../geometry/index';
 import type { DomainProject, FeatureHistory } from './serialize';
 import { guestIdsOf, isOrphanHistory } from '../affiliation/own-series';
 import { featureDisplayNameIn, latestRecordedNames } from '../editing/containing-history';
+import { isReadableRing, worldRingOf } from '../world-ring/world-ring';
 import { featureIdsInAnyAnchor } from '../affiliation/vanished-references';
 import { detectUnsharedSeamSteps, UNSHARED_SEAM_DETAIL } from './consistency-seams';
 
@@ -851,6 +852,7 @@ function shapeKeyOf(entry: SliceEntry): string {
             ring.kind,
             keyText(ring.id),
             ring.parentRingId === undefined ? '-' : keyText(ring.parentRingId),
+            ring.circlingSide ?? '-',
             String(ring.vertexIds.length),
           );
           for (const vid of ring.vertexIds) parts.push(keyText(vid));
@@ -1502,9 +1504,11 @@ export function detectTerritoryRingNotices(
         if (prior?.atTime !== undefined && compare(prior.atTime, entry.start, calendar) <= 0) continue;
         const coordinates = ringCoordinates(ring.vertexIds, vertices);
         if (coordinates === undefined) continue;
-        const circling = ringCirclesWorld(coordinates);
-        const detail = circling ? undefined : firstRingFlaw(coordinates);
-        if (!circling && detail === undefined) continue;
+        // 一周と記録された輪は、平らな輪としての傷を数えない。記録どおりに一周しない輪は、壊れた輪として知らせる。
+        const recorded = ring.circlingSide !== undefined;
+        const circling = recorded ? isReadableRing(worldRingOf(ring, coordinates)) : ringCirclesWorld(coordinates);
+        const detail = circling || recorded ? undefined : firstRingFlaw(coordinates);
+        if (!circling && !recorded && detail === undefined) continue;
         if (own === undefined) findings.set(feature.id, own = new Map());
         own.set(ring.id, {
           kind: circling ? INCONSISTENCY.WorldCirclingRing : INCONSISTENCY.BrokenTerritoryRing,

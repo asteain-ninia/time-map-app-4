@@ -35,6 +35,7 @@ import {
   changedHistories,
   intersectIntervals,
   mergeIntervals,
+  overlapsAny,
   subtractIntervals,
   type TimeInterval,
 } from '../affiliation/series-intervals';
@@ -672,6 +673,32 @@ export function existenceIntervals(index: ExistenceIndex, featureId: FeatureId):
   if (!cycle) return result;
   solveAll(index, memo);
   return existenceIntervals(index, featureId);
+}
+
+/**
+ * `at` の年に、記録の上で `parentId` を上位領域に指している地物（記録の並びの順。重複は除く）。集約地物の記録が持つ
+ * 下位領域の一覧を所属から導いたもので、一覧と同じく、その年に存在しない下位領域も入る。`parentId` の記録がその年に
+ * 集約地物かは見ない（一覧の代わりに読む呼び手が、集約地物の年に限って呼ぶ）。
+ */
+export function recordedChildrenAt(index: ExistenceIndex, parentId: FeatureId, at: TimePoint): readonly FeatureId[] {
+  const out = new Set<FeatureId>();
+  for (const { childId, span } of index.pointingAt.get(parentId) ?? []) {
+    if (!out.has(childId) && isWithin(at, span.interval.start, span.interval.end, index.calendar)) out.add(childId);
+  }
+  return [...out];
+}
+
+/** {@link recordedChildrenAt} の区間の形: `intervals` のどこかの年に、記録の上で `parentId` を上位領域に指している地物。 */
+export function recordedChildrenWithin(
+  index: ExistenceIndex,
+  parentId: FeatureId,
+  intervals: readonly TimeInterval[],
+): readonly FeatureId[] {
+  const out = new Set<FeatureId>();
+  for (const { childId, span } of index.pointingAt.get(parentId) ?? []) {
+    if (!out.has(childId) && overlapsAny(span.interval.start, span.interval.end, intervals, index.calendar)) out.add(childId);
+  }
+  return [...out];
 }
 
 /** その上位領域を指している間のうち、下位領域自身が存在する区間。 */

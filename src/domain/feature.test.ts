@@ -13,7 +13,6 @@ import {
   createPointFeature,
   featureDisplayName,
   featureKindLabel,
-  hasNoChildren,
   isTopLevel,
   normalizeDetailDocument,
   normalizeReferenceName,
@@ -92,15 +91,6 @@ describe('top-level <=> no parent (FR-34 / FR-39)', () => {
     const back = withParentId(child, undefined);
     expect(isTopLevel(back)).toBe(true);
     expect('parentId' in back).toBe(false);
-  });
-});
-
-describe('aggregate emptiness (lesson 5.18)', () => {
-  it('hasNoChildren uses length', () => {
-    expect(hasNoChildren(createAggregateFeature(asFeatureId('a'), attrs, color, []))).toBe(true);
-    expect(
-      hasNoChildren(createAggregateFeature(asFeatureId('a'), attrs, color, [asFeatureId('c')])),
-    ).toBe(false);
   });
 });
 

@@ -56,6 +56,7 @@ import { applyEditProposal } from '../src/domain/editing/apply-proposal';
 import { findHistoryContaining } from '../src/domain/editing/anchor-write';
 import type { FeatureSnapshot } from '../src/domain/editing/edit-flow';
 import { FEATURE_KIND, withAttributes, type AggregateFeature, type Feature } from '../src/domain/feature';
+import { existenceIndexOf, recordedChildrenAt } from '../src/domain/hierarchy/existence';
 import type { FeatureId } from '../src/domain/ids';
 import {
   checkConsistency,
@@ -476,18 +477,22 @@ function describeTime(at: TimePoint): string {
 /** 集約地物（と、それが載っている履歴）を探す。 */
 interface FoundAggregate {
   readonly feature: AggregateFeature;
+  /** その歴史の錨の始まりの年の下位領域。 */
+  readonly childIds: readonly FeatureId[];
   readonly ownerHistoryFeatureId: FeatureId;
   readonly anchorTime: TimePoint;
 }
 
 function findAggregate(project: DomainProject, name: string): FoundAggregate | undefined {
   const candidates: FoundAggregate[] = [];
+  const index = existenceIndexOf(project.histories, calendar);
   for (const history of project.histories) {
     for (const entry of history.series.entries) {
       for (const feature of entry.anchor.snapshot.features) {
         if (feature.kind !== FEATURE_KIND.Aggregate) continue;
         candidates.push({
           feature,
+          childIds: recordedChildrenAt(index, feature.id, entry.start),
           ownerHistoryFeatureId: history.featureId,
           anchorTime: entry.start,
         });
@@ -497,7 +502,7 @@ function findAggregate(project: DomainProject, name: string): FoundAggregate | u
   const byName = candidates.find((c) => c.feature.attributes.name === name);
   if (byName !== undefined) return byName;
   // 名前で見つからなければ「子が最も多い集約地物」を使う。
-  return candidates.sort((a, b) => b.feature.childIds.length - a.feature.childIds.length)[0];
+  return candidates.sort((a, b) => b.childIds.length - a.childIds.length)[0];
 }
 
 // --- 1 錨あたりの係数（最小二乗） -------------------------------------------
@@ -701,7 +706,7 @@ function main(): void {
   const found = findAggregate(baseProject, TARGET_AGGREGATE_NAME);
   if (found === undefined) throw new Error('集約地物が 1 つも見つかりません。');
   const aggregate = found.feature;
-  const childIds = aggregate.childIds.slice(0, CHILD_COUNT);
+  const childIds = found.childIds.slice(0, CHILD_COUNT);
   if (childIds.length < CHILD_COUNT) {
     throw new Error(`子が ${CHILD_COUNT} 件ありません（${childIds.length} 件）。`);
   }
@@ -731,7 +736,7 @@ function main(): void {
     ['項目', '値'],
     [
       ['集約地物', `${aggregate.attributes.name}（${String(aggregate.id)}）`],
-      ['その子の数', num(aggregate.childIds.length)],
+      ['その子の数', num(found.childIds.length)],
       ['歴史を持っている履歴', String(found.ownerHistoryFeatureId)],
       ['その錨のスナップショットの地物数', num(ownerFeatureCount)],
       ['その錨のスナップショットの頂点数', num(ownerVertexCount)],

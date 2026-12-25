@@ -94,6 +94,47 @@ export interface BuiltPieceShape {
 }
 
 /**
+ * 輪の点の並び `ring` に頂点の id を当てる。元の頂点と同じ点は（使い回せるなら）元の id と体、ほかは新しい id。`pool` を
+ * 共有する輪どうしは、同じ点に同じ id を引く。引いた鍵は `byCoord` に足す。世界を一周する輪を含む面の計算
+ * （`world-ring/world-area-ops.ts`）の結果の輪も、点の並びをそのまま渡せる。
+ */
+export function pieceVertexIds(
+  ring: readonly WorldCoordinate[],
+  nextVertexId: () => VertexId,
+  pool: VertexPool,
+  existing: VertexSeed,
+  byCoord: Map<string, VertexId>,
+): VertexId[] {
+  const out: VertexId[] = [];
+  for (const c of ring) {
+    const key = pieceCoordKey(c);
+    let vid = pool.byKey.get(key);
+    if (vid === undefined) {
+      const reuse = existing.reuse.get(key);
+      if (reuse !== undefined) {
+        // 座標の変わらない元の頂点は、id も体もそのまま使う（B136）。新しい id に作り直すと、
+        // その頂点を共有する隣の地物を全部その id へ付け替えることになり、形の変わらない隣に
+        // 「頂点の id だけ違う錨」が立つ。体を元のままにするのは、隣の錨が持つ体と同じ座標を
+        // 保つため（量子化し直した体を同じ id で入れると、座標のばらつきとして検出される）。
+        vid = reuse.id;
+        pool.byKey.set(key, vid);
+        pool.vertices.push(reuse);
+      } else {
+        // First time this physical coordinate is seen on ANY piece: mint once.
+        vid = nextVertexId();
+        pool.byKey.set(key, vid);
+        // 畳んで目盛りに揃える（boolean 演算が出す 190° などの連続の値は保存しない。B148）。元の頂点と同じ
+        // 点なら、その経度の表記を保つ（B344。`freshBodyCoordinate`）。
+        pool.vertices.push(createVertex(vid, freshBodyCoordinate(existing, key, c)));
+      }
+    }
+    byCoord.set(key, vid);
+    out.push(vid);
+  }
+  return out;
+}
+
+/**
  * Build a {@link Shape} from a piece's GeoMultiPolygon, minting a vertex per ring
  * coordinate and a ring id per ring, then RE-PARENTING the rings into a valid
  * 領土→穴→領土→… alternating hierarchy (FR-24 / FR-91) by CONTAINMENT — not by the
@@ -133,36 +174,8 @@ export function buildPieceShape(
 ): BuiltPieceShape {
   // Keys this piece referenced → their (shared-pool) ids, for old→new remap match.
   const byCoord = new Map<string, VertexId>();
-
-  const mintRingVertices = (ring: GeoMultiPolygon[number][number]): VertexId[] => {
-    const out: VertexId[] = [];
-    for (const c of ring) {
-      const key = pieceCoordKey(c);
-      let vid = pool.byKey.get(key);
-      if (vid === undefined) {
-        const reuse = existing.reuse.get(key);
-        if (reuse !== undefined) {
-          // 座標の変わらない元の頂点は、id も体もそのまま使う（B136）。新しい id に作り直すと、
-          // その頂点を共有する隣の地物を全部その id へ付け替えることになり、形の変わらない隣に
-          // 「頂点の id だけ違う錨」が立つ。体を元のままにするのは、隣の錨が持つ体と同じ座標を
-          // 保つため（量子化し直した体を同じ id で入れると、座標のばらつきとして検出される）。
-          vid = reuse.id;
-          pool.byKey.set(key, vid);
-          pool.vertices.push(reuse);
-        } else {
-          // First time this physical coordinate is seen on ANY piece: mint once.
-          vid = ids.nextVertexId();
-          pool.byKey.set(key, vid);
-          // 畳んで目盛りに揃える（boolean 演算が出す 190° などの連続の値は保存しない。B148）。元の頂点と同じ
-          // 点なら、その経度の表記を保つ（B344。`freshBodyCoordinate`）。
-          pool.vertices.push(createVertex(vid, freshBodyCoordinate(existing, key, c)));
-        }
-      }
-      byCoord.set(key, vid);
-      out.push(vid);
-    }
-    return out;
-  };
+  const mintRingVertices = (ring: readonly WorldCoordinate[]): VertexId[] =>
+    pieceVertexIds(ring, ids.nextVertexId, pool, existing, byCoord);
 
   // Mint ids + vertices for every ring, then re-parent by containment into the alternating hierarchy
   // (FR-24 / FR-91).

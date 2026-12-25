@@ -46,7 +46,6 @@ import {
 import { MOVED_TARGET_DROP, planMovedTargets } from './moved-targets';
 
 import { asAggregate, directChildIds, leafDescendantIds } from '../hierarchy/forest';
-import { referencesInAnchor } from '../deletion/eligibility';
 import { serialize, type DomainProject } from '../persistence/serialize';
 import { parseManifest, PARSE_OUTCOME } from '../persistence';
 import { singleAnchorHistory, DEFAULT_SETTINGS, DEFAULT_BASEMAP } from '../persistence/fixtures';
@@ -1056,7 +1055,7 @@ describe('報告 blocking: 集約 childIds がリパース後に同期される'
     if (b?.kind === 'aggregate') expect(b.childIds).toEqual(['child']);
   });
 
-  it('deletion eligibility: 移動した子の parentRef が旧親ではなく新親を指す', () => {
+  it('移動した子を一覧に持つのは旧親ではなく新親で、子の所属と一致する', () => {
     const features = [
       agg('A', 'A', 0, 100),
       agg('B', 'B', 0, 100),
@@ -1066,11 +1065,9 @@ describe('報告 blocking: 集約 childIds がリパース後に同期される'
     const p = expectProposal(
       buildAffiliationProposal(features, fid('child'), parentExisting(fid('B')), opts()),
     );
-    // child を参照する親 (childIds.includes(child)) は新親 B のみ。旧親 A は含まれない。
-    const refs = referencesInAnchor(p.nextFeatures, fid('child'));
-    expect(refs.parentRefs).toEqual([fid('B')]);
-    // parentRefs (childIds 由来) と「child の親 = childRefs の逆」が一致する: 整合の両側固定。
-    const childParent = p.nextFeatures.find((f) => f.id === fid('child'))?.parentId;
-    expect(refs.parentRefs).toContain(childParent);
+    // child を一覧に持つ親は新親 B のみ。旧親 A は含まれない。
+    const listing = p.nextFeatures.filter((f) => f.kind === 'aggregate' && f.childIds.includes(fid('child')));
+    expect(listing.map((f) => f.id)).toEqual([fid('B')]);
+    expect(p.nextFeatures.find((f) => f.id === fid('child'))?.parentId).toBe(fid('B'));
   });
 });

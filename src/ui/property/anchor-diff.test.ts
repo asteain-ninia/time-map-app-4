@@ -342,3 +342,14 @@ describe('anchorRowsOf — 前の錨を 1 か所で決める（B2）', () => {
     expect(rows.map((r) => r.previous?.start.year ?? null)).toEqual([null, 0, 1200]);
   });
 });
+
+describe('輪の種類', () => {
+  it('頂点が同じでも、普通の輪が世界を一周する輪に変われば、形が変わったと読む', () => {
+    const leaf = (side?: 'north') => createLeafFeature(child, createBasicAttributes('州', 0, 9999), color,
+      createShape([createTerritoryRing(asRingId('r'), [v1, v2, v3], undefined, side)]));
+    const changed = (before: Feature, after: Feature) =>
+      changesBetween(entryAt(0, [before]), entryAt(1, [after]), child, nameOf).some((change) => change.kind === ANCHOR_CHANGE.Shape);
+    expect(changed(leaf('north'), leaf('north'))).toBe(false);
+    expect(changed(leaf(), leaf('north'))).toBe(true);
+  });
+});

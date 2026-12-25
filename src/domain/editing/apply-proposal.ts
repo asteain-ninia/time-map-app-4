@@ -743,11 +743,13 @@ function proposalVertexCarries(
  *
  * 渡す `root` は **編集前**のプロジェクトである（旧座標がまだ入っている状態）。解散の年の直轄領を動かすなら、直した中身が
  * 止まる年から先の記録は書き換わらないので数えない（`affiliation/dissolved-direct-domain.ts`）。
+ * 重なりの解決後は、この移動が残っている錨を `stillChanged` で選ぶ。
  */
 export function reportVertexCarryForward(
   root: DomainProject,
   proposal: EditProposal<FeatureSnapshot>,
   calendar: Calendar,
+  stillChanged: (featureId: FeatureId, start: TimePoint) => boolean = () => true,
 ): VertexCarryForwardReport {
   const { snapshot, featureId, anchorTime } = proposal;
   const until = dissolvedStayAt(root.histories, featureId, anchorTime, calendar)?.stopsAt ?? null;
@@ -793,6 +795,8 @@ export function reportVertexCarryForward(
       calendar,
     )) {
       if (until !== null && compareTime(entry.start, until, calendar) >= 0) continue;
+      // 重なりの解決後は、移動が残った記録だけを数える（B689、頂点の削除のB580と同じ）。
+      if (!stillChanged(history.featureId, entry.start)) continue;
       anchorCount += 1;
       if (firstStart === null || compareTime(entry.start, firstStart, calendar) < 0) firstStart = entry.start;
     }

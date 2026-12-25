@@ -91,8 +91,8 @@ export type VertexDeletePlan =
     }
   | {
       /**
-       * 断る（B-2 の仮決定 28）: 選んだ面情報では一直線上の途中の頂点が、ほかの面情報の角になっている年がある（3 つ以上の
-       * 面情報が集まる点）。`message` を状態行に出し、何も確定しない。
+       * 断る: 選んだ面情報では一直線上の途中の頂点が、ほかの面情報の角になっている年がある（3 つ以上の
+       * 面情報が集まる点。B-2 の仮決定 28）か、世界を一周する輪の頂点を選んでいる。`message` を状態行に出し、何も確定しない。
        */
       readonly kind: 'refused';
       readonly featureId: FeatureId;
@@ -235,6 +235,14 @@ export function buildVertexDeletePlan(
   // from the feature is a stale target → deleteVertex returns undefined → skipped.)
   const orderedTargets = orderedSelectedVertexIds(feature0, selection.vertexIds);
   if (orderedTargets.length === 0) return null; // nothing on this feature is selected.
+
+  // 世界を一周する輪からの頂点の削除は、まだ作っていない。何も言わずに飛ばすと、選んだ頂点が残る理由が分からない。
+  if (
+    feature0.kind === FEATURE_KIND.Leaf &&
+    feature0.shape.rings.some((ring) => ring.circlingSide !== undefined && ring.vertexIds.some((id) => selection.vertexIds.has(id)))
+  ) {
+    return { kind: 'refused', featureId: feature0.id, message: APP_STRINGS.vertexDeleteRefusedWorldCircling };
+  }
 
   // 削除の繰り返しは中核の 1 本（`deleteVertices`）: 輪は削除のたびに結果の地物から引き直す。閾値を割ったら
   // そこで止まり、その年の写しから地物を外す削除（deletedFeatureId の写し）になる ―― 全部の歴史の錨の削除ではない。

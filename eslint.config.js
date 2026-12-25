@@ -16,6 +16,7 @@ import {
   PLANAR_AREA_OWNER_FILE,
   RAW_TEXT_READ_EXEMPT_FILES,
   RAW_TEXT_READ_FILES,
+  RECORDED_AREA_OWNER_FILE,
   RING_NESTING_OWNER_FILE,
   RING_RELATION_OWNER_FILE,
   effectiveEndRestrictedSyntax,
@@ -206,6 +207,22 @@ export default tseslint.config(
         'error',
         ...uiTextRestrictedSyntax(),
         ...ringNestingRestrictedSyntax(),
+        ...geodesyRestrictedSyntax(GEODESY_OWNER_FILE),
+        ...planarAreaRestrictedSyntax(),
+        ...ringRelationRestrictedSyntax(),
+        ...effectiveEndRestrictedSyntax(),
+      ],
+    },
+  },
+  {
+    // 記録された輪の面積の唯一の置き場（§5.44）。
+    files: [RECORDED_AREA_OWNER_FILE],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ...uiTextRestrictedSyntax(),
+        ...ringNestingRestrictedSyntax(),
+        ...geodesyRestrictedSyntax(RECORDED_AREA_OWNER_FILE),
         ...planarAreaRestrictedSyntax(),
         ...ringRelationRestrictedSyntax(),
         ...effectiveEndRestrictedSyntax(),

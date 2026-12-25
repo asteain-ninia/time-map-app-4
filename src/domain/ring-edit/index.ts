@@ -16,6 +16,7 @@ export {
   classifyFirstClick,
   resolveRing,
   strictlyInsideRing,
+  ringEncloses,
 } from './auto-mode';
 
 export {

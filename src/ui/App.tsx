@@ -40,6 +40,7 @@ import {
   aggregateMoveTrial,
   directAggregateMoveResult,
   editCommitNote,
+  resolvedVertexCarryForward,
   resolvedAggregateMoveResult,
   type AggregateMoveBlock,
 } from './map/aggregate-move';
@@ -214,7 +215,6 @@ import './map/grid-toggle.css';
 import { buildForest, leafDescendantIds } from '../domain/hierarchy/forest';
 // 増分 7: 所属変更の対象展開（FR-48 後半）と、削除の影響の説明（設計書 §A.3）。
 import { forecastDeleteForRoot } from './delete-forecast';
-import { reportVertexCarryForward } from '../domain/editing/apply-proposal';
 import { editTimeOf } from './property/edit-plan';
 import {
   PROPERTY_STRINGS,
@@ -1748,15 +1748,6 @@ export function App(): JSX.Element {
     const before = store.getState().domain;
     const aggregateMove =
       fid === undefined ? undefined : aggregateMoveAt(before, proposal.anchorTime, fid);
-    const report = reportVertexCarryForward(before, proposal, getCalendar(before.settings.calendarId));
-    const carried =
-      report.anchorCount > 0 && report.firstStart !== null
-        ? {
-            from: proposal.anchorTime,
-            to: report.firstStart,
-            anchorCount: report.anchorCount,
-          }
-        : null;
     // 動いた頂点は新しい番号になる（頂点不変化）ので、選んでいる頂点も
     // 付け替えて選択を保つ（直接の確定と同じ）。
     const vertexRenames = vertexRenamesOfSnapshot(proposal.snapshot);
@@ -1780,7 +1771,7 @@ export function App(): JSX.Element {
                 proposal.anchorTime,
                 aggregateMove.plan,
               ),
-          carried,
+          resolvedVertexCarryForward(before, after, proposal),
         ),
     }));
   };
