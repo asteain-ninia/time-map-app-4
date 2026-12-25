@@ -42,6 +42,7 @@ import { createLiveIntervalBinding } from './consistency-interval-binding';
 import { featuresAt, verticesAt } from './live-lookup';
 import { ANCHOR_INTERVAL_OP, buildChangeStartIntent, buildSetEndIntent } from './property/index';
 import { UI_COMMAND_LABEL } from './shell/command-result';
+import { applyToEnd } from '../test-support/apply-to-end';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(false, '#111111', '#222222', '#333333');
@@ -163,19 +164,34 @@ class Session {
     if (entry === undefined) throw new Error(`${id} に ${text(Y(start))} からの歴史の錨が無い`);
     return entry.anchor.id;
   }
-  private interval(intent: Parameters<ReturnType<typeof createLiveIntervalBinding>['start']>[0]): void {
-    const begun = createLiveIntervalBinding(this.access).start(intent);
+  /** 存続期間の確定。重なりの解決が出たら、`keep` の地物を残す（渡さなければ、出たら失敗）。 */
+  private interval(intent: Parameters<ReturnType<typeof createLiveIntervalBinding>['start']>[0], keep?: string): void {
+    const binding = createLiveIntervalBinding(this.access);
+    const begun = binding.start(intent);
     if (!begun.ok) throw new Error(`存続期間の組み立てが断った: ${begun.reason.code}`);
-    if (begun.result.status !== PROCESS_STATUS.Committed) throw new Error(`存続期間が確定しない: ${begun.result.status}`);
-    this.root = begun.result.state;
+    let result = begun.result;
+    if (result.status === PROCESS_STATUS.ConflictsPending && keep !== undefined) {
+      result = applyToEnd(binding, begun.proposal)(
+        result.conflicts.map((conflict) => {
+          const kept = conflict.a.featureId === asFeatureId(keep) ? conflict.a.featureId : conflict.b.featureId;
+          return {
+            conflictId: conflict.id,
+            priorityFeatureId: kept,
+            adjustFeatureId: kept === conflict.a.featureId ? conflict.b.featureId : conflict.a.featureId,
+          };
+        }),
+      );
+    }
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(`存続期間が確定しない: ${result.status}`);
+    this.root = result.state;
   }
   /** 右サイドバー: `id` の `from` からの歴史の錨の開始を `to` にする。 */
   start(id: string, from: When, to: When): void {
     this.interval(buildChangeStartIntent(asFeatureId(id), this.anchorAt(id, from), Y(to)));
   }
-  /** 右サイドバー: `id` の `from` からの歴史の錨の終了を `to` にする（null は終了年なし）。 */
-  end(id: string, from: When, to: When | null): void {
-    this.interval(buildSetEndIntent(asFeatureId(id), this.anchorAt(id, from), to === null ? null : Y(to)));
+  /** 右サイドバー: `id` の `from` からの歴史の錨の終了を `to` にする（null は終了年なし）。重なったら `keep` を残す。 */
+  end(id: string, from: When, to: When | null, keep?: string): void {
+    this.interval(buildSetEndIntent(asFeatureId(id), this.anchorAt(id, from), to === null ? null : Y(to)), keep);
   }
   /** 右サイドバー: `id` の `from` からの歴史の錨を削除する。 */
   deleteAnchor(id: string, from: When): void {
@@ -315,6 +331,28 @@ describe('B673: 存続期間を延ばした期間の角を、隣の面情報と�
     reversed.end('b', 1000, 1250);
     reversed.split(1200, 'a', CUT);
     expect(s.records()).toEqual(reversed.records());
+  });
+
+  it('延ばした期間で別の地物と重なり、延ばした地物を削る解決でも、角を共有し、延ばす前の期間の形は変わらない', () => {
+    // ディーは 1200 年から (15,0)-(25,10)。ビーの終了を 1250 年へ延ばすと、1200〜1249 年に重なる。
+    const s = new Session([
+      history([[1000, A], [1300, A_LATER]]),
+      history([[1000, B]], 1200),
+      history([[1200, box('d', 15, 25, 0, 10, 'ディー')]]),
+    ]);
+    s.split(1200, 'a', CUT);
+    const piece = String(s.root.histories.find((h) => String(h.featureId).startsWith('k-'))!.featureId);
+    s.end('b', 1000, 1250, 'd');
+
+    expect(s.idAt(1220, 'b', 10, 10)).toBe(s.idAt(1220, piece, 10, 10));
+    expect(s.idAt(1100, 'b', 10, 10)).toBe(s.idAt(1100, 'a', 10, 10));
+    // 1200 年より古い年のビーは元の四角のまま。1200 年からは、ディーに重なる分を削った形。
+    expect(s.idAt(1100, 'b', 20, 10)).toBeDefined();
+    expect(s.idAt(1220, 'b', 20, 10)).toBeUndefined();
+    expect(s.idAt(1220, 'b', 15, 10)).toBeDefined();
+    expect(s.spans('b')).toEqual(['1000〜1200', '1200〜1250']);
+    expect(s.seams().filter((row) => row.startsWith('same-coordinate'))).toEqual([]);
+    expect(s.reloadIssues()).toEqual([]);
   });
 
   it('月日の時点でも同じ（1200/7/1 に分割し、ビーの開始を 1200/6/30 にする）', () => {
