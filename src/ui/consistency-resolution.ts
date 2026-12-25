@@ -2,8 +2,8 @@
 // 削る面の自分の歴史の錨へ書く。確定の束ね（`consistency-binding.ts`）が提案ごとに結び付ける。
 
 import { effectiveEnd, resolveAt, withEntrySnapshot } from '../domain/anchor-series';
-import { finishProcessSteps, type Conflict, type Resolution } from '../domain/consistency/index';
-import type { FeatureId, RingId, VertexId } from '../domain/ids';
+import { finishProcessSteps, type Conflict, type Resolution, type ResolutionRow } from '../domain/consistency/index';
+import { asRingId, asVertexId, type FeatureId, type RingId, type VertexId } from '../domain/ids';
 import type { FeatureHistory } from '../domain/persistence/index';
 import { findHistoryContaining, reshapeInOwnHistory } from '../domain/editing/anchor-write';
 import { LaterBodies } from '../domain/editing/later-bodies';
@@ -27,7 +27,12 @@ import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
 import { enclosingDirectDomains, nestRingsByContainment, type RawRing } from '../domain/promotion/direct-domain';
 import { dropReleasedDirectDomainVertices } from '../domain/promotion/direct-domain-released';
 import { midEdgeIndexOnRing } from '../domain/promotion/mid-edge-contact';
-import { sameLandAcrossSeam, shapeKeepsArea, subtractAcrossSeam } from '../domain/promotion/subtract-across-seam';
+import {
+  sameLandAcrossSeam,
+  shapeKeepsArea,
+  subtractAcrossSeam,
+  type SubtractAcrossSeamResult,
+} from '../domain/promotion/subtract-across-seam';
 import type { GeoMultiPolygon } from '../domain/geometry/types';
 import {
   pruneVertexStore,
@@ -39,7 +44,7 @@ import {
 } from '../domain/feature';
 import { createShape } from '../domain/ring';
 import { validateRingHierarchy } from '../domain/ring-hierarchy';
-import { getVertex, type Vertex, type VertexStore } from '../domain/vertex';
+import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../domain/vertex';
 import { buildWeldIndex, vertexCoordKey, weldRingVertices, type WeldIndex } from '../domain/vertex-weld';
 import { liesMidEdge } from '../domain/knife/split-geometry';
 import { compare as compareTime, normalize as normalizeTime } from '../domain/time/normalized';
@@ -249,17 +254,30 @@ const NOTHING_WITHHELD: ReadonlySet<VertexId> = new Set();
  *
  * `steps` は同じ削りを、削る年ごとに区切る口。後の年に歴史の錨が多い面を削ると年の数だけ掛かるので、
  * 確定の手続きはこれで進め、途中で画面へ譲る。
+ *
+ * `rows` は同じ回に当てる全部の行（当てる順）。同じ地物を削る行が 2 つ以上あれば、残す側の地物を合わせて見て、
+ * 合わせて全部覆われる年は一部ずつ削らずに存在を切る（B668。下の `resolveWith` の注記）。渡さなければ 1 行ずつ見る。
  */
 export function applyResolutionAt(
   access: DomainRootAccess,
   anchorTime: TimePoint,
   stopOf?: StopOf,
-): ((state: DomainRoot, conflict: Conflict, resolution: Resolution) => DomainRoot | undefined) & {
-  readonly steps: (state: DomainRoot, conflict: Conflict, resolution: Resolution) => TrimSteps;
+): ((state: DomainRoot, conflict: Conflict, resolution: Resolution, rows?: readonly ResolutionRow[]) => DomainRoot | undefined) & {
+  readonly steps: (state: DomainRoot, conflict: Conflict, resolution: Resolution, rows?: readonly ResolutionRow[]) => TrimSteps;
 } {
   const nextVertexId = access.nextVertexId;
   const nextRingId = access.nextRingId;
   const later = new LaterBodies(calendar);
+  // 回（`rows`）ごと・削る地物ごとの、合わせて見る行のまとまり。合わせて見ない地物は null を覚える。
+  const togetherByRows = new WeakMap<readonly ResolutionRow[], Map<FeatureId, TrimmedTogether | null>>();
+  const togetherFor = (rows: readonly ResolutionRow[] | undefined, adjustId: FeatureId): TrimmedTogether | undefined => {
+    if (rows === undefined) return undefined;
+    let byAdjust = togetherByRows.get(rows);
+    if (byAdjust === undefined) togetherByRows.set(rows, (byAdjust = new Map()));
+    let together = byAdjust.get(adjustId);
+    if (together === undefined) byAdjust.set(adjustId, (together = trimmedTogether(rows, adjustId, anchorTime) ?? null));
+    return together ?? undefined;
+  };
   const trimAt = (
     state: DomainRoot,
     time: TimePoint,
@@ -324,15 +342,7 @@ export function applyResolutionAt(
     // 途中の折り返しは残らない。溶接で置き換わった角の付け替え（`snapWeldedCorners`）と、削った面の角を優先した面に
     // 入れる処理（`shareTrimmedCorners`）が、同じときに共有をやめるのと同じ線（技術方針 §6.13）。存続期間の編集の
     // 確定は確定する形の輪の検査を通らないので、ここで見る。
-    const off = offRings(referencedVertexBodies(priority, vertices), adjust, vertices);
-    const restorable = off.provenance.filter((v) => !withheld.has(v.id));
-    const adjustPoints = [
-      ...referencedVertexBodies(adjust, vertices).map((v) => v.coordinate),
-      ...off.exactRestore.filter((v) => !withheld.has(v.id)).map((v) => v.coordinate),
-    ];
-    const subtracted = subtractAcrossSeam(
-      adjustArea, priorityArea, adjustPoints, restorable.map((v) => v.coordinate), { allowCollapsedTrimTriangle: true },
-    );
+    const { restorable, subtracted } = subtractKept(adjust, adjustArea, vertices, priority, priorityArea, vertices, withheld);
     if (subtracted.kind === 'empty') {
       // 全域を失う年だけを切る。止める年（重なりの期間の終わり等）か、次の錨の始まりか、その錨の
       // 効く終わりか、次の切れ目（優先した面の形が次に変わる年）のうち最も早い年まで居なくし、
@@ -343,18 +353,10 @@ export function applyResolutionAt(
       // 上位領域の下位領域の一覧は、削る面の出入りだけを実際の所属に揃える。空になった
       // 上位領域は、存続期間の編集・削除と同じ後始末で切る（下）。
       if (stop !== null && compareTime(time, stop, calendar) >= 0) return state;
-      const found = findHistoryContaining(state, adjustId, time, calendar);
-      if (found === undefined || found.history.featureId !== adjustId) return undefined;
-      const entries = found.history.series.entries;
-      const index = entries.findIndex((entry, i) => {
-        const end = effectiveEnd(entries, i, calendar);
-        return compareTime(entry.start, time, calendar) <= 0 && (end === null || compareTime(time, end, calendar) < 0);
-      });
-      if (index < 0) return undefined;
-      const bounds = [stop, entries[index + 1]?.start ?? null, effectiveEnd(entries, index, calendar), nextSlice]
-        .filter((bound): bound is TimePoint => bound !== null && compareTime(time, bound, calendar) < 0)
-        .sort((a, b) => compareTime(a, b, calendar));
-      return cutAdjustExistence(state, found.index, adjustId, [{ start: time, end: bounds[0] ?? null }], time);
+      const run = ownRunAt(state, adjustId, time, stop);
+      if (run === undefined) return undefined;
+      const until = nextSlice !== null && compareTime(time, nextSlice, calendar) < 0 ? earlierStop(run.until, nextSlice) : run.until;
+      return cutAdjustExistence(state, run.index, adjustId, [{ start: time, end: until }], time);
     }
     if (subtracted.kind !== 'ok') return undefined;
     // HB3-10 — WELD the trimmed boundary onto the vertices that are already there,
@@ -442,7 +444,8 @@ export function applyResolutionAt(
     conflict: Conflict,
     resolution: Resolution,
     withheld: ReadonlySet<VertexId>,
-    sliding?: Set<VertexId>,
+    sliding: Set<VertexId> | undefined,
+    together: TrimmedTogether | undefined,
   ): TrimSteps {
     const adjustId = resolution.adjustFeatureId;
     const times = conflict.slices ?? [anchorTime];
@@ -463,11 +466,25 @@ export function applyResolutionAt(
       // 重なりの検出が切れ目として挙げた後の年だけ、失った共通の角による隙間を調べる。
       const unbroken = times.length > 1 ? sourceForBrokenRings(state, work, adjustId, time) : undefined;
       let source = unbroken ?? (inside ? work : sourceForGapRetrim(state, work, resolution, time, cutCorners) ?? work);
-      let next = trimAt(source, time, resolution, inside, withheld, sliding, stopAt(adjustId, time), nextSlice);
+      const stop = stopAt(adjustId, time);
+      // 同じ回に、この面を削る行がほかにもあるとき: この行の相手だけでは一部が残っても、残すと選んだ相手を合わせると
+      // 全部覆われる年は、一部ずつ削らずに存在を切る（B668）。一部ずつ削ると、途中の削りの角が残した面の辺に一直線上の
+      // 頂点として入り、残した面の歴史の錨が増えることがある（所有者の原則「触っていない歴史の錨に影響を与えない」に
+      // 反する）。判定は {@link coveredThroughRun}。存在を切らないと分かった年は、同じ回の後の行でも調べ直さず、1 行ずつ
+      // 削る。この行にその年に削るものが無くて判定しなかった年は、後の行が判定する。
+      let next: DomainRoot | undefined;
+      if (together !== undefined && !together.partial.has(timeKeyOf(time))) {
+        const covered = yield* coveredThroughRun(source, together, resolution, time, stop, withheld);
+        if (covered !== NOT_JUDGED && covered !== false) {
+          next = cutAdjustExistence(source, covered.index, adjustId, [{ start: time, end: covered.until }], time);
+        }
+        if (next === undefined && covered !== NOT_JUDGED) together.partial.add(timeKeyOf(time));
+      }
+      next ??= trimAt(source, time, resolution, inside, withheld, sliding, stop, nextSlice);
       // 壊れた輪を戻した形は、もう優先した面と重ならなくても採る。削り直せなければ、壊れた形へは戻さずに断る。
       if (unbroken === undefined && source !== work && (next === undefined || next === source)) {
         source = work;
-        next = trimAt(work, time, resolution, inside, withheld, sliding, stopAt(adjustId, time), nextSlice);
+        next = trimAt(work, time, resolution, inside, withheld, sliding, stop, nextSlice);
       }
       if (next === undefined) return undefined;
       // 削った面の角が優先した面の辺の途中に乗ったら、優先した面にも同じ頂点を入れて共有頂点にする（B198）。
@@ -512,16 +529,258 @@ export function applyResolutionAt(
   // 削り直した結果を返す（仮決定 9: その頂点はどの年でも共有しない）。削り直しても別の理由で輪が壊れるときも同じ。
   // 戻すと、その別の壊れに折り返しが重なって記録に入る（存続期間の編集の確定には輪の形の関門が無い。B322）。
   // 面の追加では、どちらでも形の関門が断る。削り直しができない（面が崩れる）ときだけ、元の結果を返す。
-  const steps = function* (state: DomainRoot, conflict: Conflict, resolution: Resolution): TrimSteps {
+  const steps = function* (
+    state: DomainRoot,
+    conflict: Conflict,
+    resolution: Resolution,
+    rows?: readonly ResolutionRow[],
+  ): TrimSteps {
+    const together = togetherFor(rows, resolution.adjustFeatureId);
     const sliding = new Set<VertexId>();
-    const work = yield* resolveWith(state, conflict, resolution, NOTHING_WITHHELD, sliding);
+    const work = yield* resolveWith(state, conflict, resolution, NOTHING_WITHHELD, sliding, together);
     if (work === undefined || sliding.size === 0 || !breaksTrimmedRings(state, work)) return work;
-    return (yield* resolveWith(state, conflict, resolution, sliding)) ?? work;
+    return (yield* resolveWith(state, conflict, resolution, sliding, undefined, together)) ?? work;
   };
   return Object.assign(
-    (state: DomainRoot, conflict: Conflict, resolution: Resolution) => finishProcessSteps(steps(state, conflict, resolution)),
+    (state: DomainRoot, conflict: Conflict, resolution: Resolution, rows?: readonly ResolutionRow[]) =>
+      finishProcessSteps(steps(state, conflict, resolution, rows)),
     { steps },
   );
+}
+
+/**
+ * 削る面 `adjustId` の、`time` に効いている自分の歴史の錨の区間。`index` は歴史の番号、`until` は区間の終わり
+ * （止める年 `stop`・次の歴史の錨の始まり・その錨の効く終わりの最も早い年。どれも無ければ null）。その年に自分の
+ * 歴史の錨へ載っていなければ undefined。
+ */
+function ownRunAt(
+  state: DomainRoot,
+  adjustId: FeatureId,
+  time: TimePoint,
+  stop: TimePoint | null,
+): { readonly index: number; readonly until: TimePoint | null } | undefined {
+  const found = findHistoryContaining(state, adjustId, time, calendar);
+  if (found === undefined || found.history.featureId !== adjustId) return undefined;
+  const entries = found.history.series.entries;
+  const index = entries.findIndex((entry, i) => {
+    const end = effectiveEnd(entries, i, calendar);
+    return compareTime(entry.start, time, calendar) <= 0 && (end === null || compareTime(time, end, calendar) < 0);
+  });
+  if (index < 0) return undefined;
+  const bounds = [stop, entries[index + 1]?.start ?? null, effectiveEnd(entries, index, calendar)]
+    .filter((bound): bound is TimePoint => bound !== null && compareTime(time, bound, calendar) < 0)
+    .sort((a, b) => compareTime(a, b, calendar));
+  return { index: found.index, until: bounds[0] ?? null };
+}
+
+/**
+ * 同じ回に、同じ地物を削る側に選んだ行のまとまり（B668）。残す側の地物を合わせると削る地物が全部覆われる年を、
+ * 一部ずつ削らずに見分けるのに使う。
+ */
+interface TrimmedTogether {
+  /** その地物を削る行（当てる順）。 */
+  readonly rows: readonly ResolutionRow[];
+  /** どれかの行の重なりが変わる年（検出の切れ目と、重なりの期間の始まり・終わり）。古い順。 */
+  readonly changes: readonly TimePoint[];
+  /** `changes` の年の鍵（{@link timeKeyOf}。同じ並び）。 */
+  readonly changeKeys: readonly number[];
+  /** 合わせて見ても存在を切らないと分かった年（{@link timeKeyOf}）。その年は 1 行ずつ削る。 */
+  readonly partial: Set<number>;
+  /** `changes` のうち、合わせても全部は覆われないと分かった年（{@link timeKeyOf}）。その年をまたぐ区間は存在を切らない。 */
+  readonly uncovered: Set<number>;
+}
+
+/**
+ * 回の行 `rows` のうち、地物 `adjustId` を削る行のまとまり。次のときは合わせて見ない（undefined。1 行ずつ削る今までの道）。
+ * - その地物を削る行が 1 つだけ。
+ * - 残す側の地物のどれかが、同じ回に、その地物を削らない別の地物に削られる。残す側の地物を合わせた形が、行を当てる
+ *   途中で縮むので、合わせた形で先に判定すると、1 行ずつ削った結果と土地が違うことがある（優先が輪になる形）。
+ *   削る相手が、その地物を削る別の行の残す側なら、合わせた形は変わらないので合わせて見る。
+ * - その地物を残す側に選んだ行が、その地物を削る行の間に並ぶ。その行の相手は、途中まで削られた形で削られる。
+ */
+function trimmedTogether(
+  rows: readonly ResolutionRow[],
+  adjustId: FeatureId,
+  anchorTime: TimePoint,
+): TrimmedTogether | undefined {
+  const own = rows.filter((row) => row.resolution.adjustFeatureId === adjustId);
+  if (own.length < 2) return undefined;
+  const kept = new Set(own.map((row) => row.resolution.priorityFeatureId));
+  if (rows.some(({ resolution }) => kept.has(resolution.adjustFeatureId) && !kept.has(resolution.priorityFeatureId))) return undefined;
+  const between = rows.slice(rows.indexOf(own[0]!), rows.indexOf(own[own.length - 1]!));
+  if (between.some(({ resolution }) => resolution.priorityFeatureId === adjustId)) return undefined;
+  const changes = new Map<number, TimePoint>();
+  for (const { conflict } of own) {
+    for (const slice of conflict.slices ?? [anchorTime]) changes.set(timeKeyOf(slice), slice);
+    if (conflict.time.kind !== 'range') continue;
+    for (const span of conflict.time.spans) {
+      changes.set(timeKeyOf(span.from), span.from);
+      if (span.until !== null) changes.set(timeKeyOf(span.until), span.until);
+    }
+  }
+  const sorted = [...changes].sort(([a], [b]) => a - b);
+  return {
+    rows: own,
+    changes: sorted.map(([, time]) => time),
+    changeKeys: sorted.map(([key]) => key),
+    partial: new Set(),
+    uncovered: new Set(),
+  };
+}
+
+/**
+ * 削る面 `adjust` から残す面 `kept` を引く。確定の削り（{@link applyResolutionAt}）と、合わせて全部覆われるかの判定
+ * （{@link coveredTogetherAt}）が通る 1 本（開発ガイド §5.44）。打ち直す点の決め方は確定の削りの注記（B282・B310）。
+ * `restorable` は、打ち直す候補にした残す面の頂点。
+ */
+function subtractKept(
+  adjust: LeafFeature,
+  adjustArea: GeoMultiPolygon,
+  adjustStore: VertexStore,
+  kept: LeafFeature,
+  keptArea: GeoMultiPolygon,
+  keptStore: VertexStore,
+  withheld: ReadonlySet<VertexId>,
+): { readonly restorable: readonly Vertex[]; readonly subtracted: SubtractAcrossSeamResult } {
+  const off = offRings(referencedVertexBodies(kept, keptStore), adjust, adjustStore);
+  const restorable = off.provenance.filter((v) => !withheld.has(v.id));
+  const adjustPoints = [
+    ...referencedVertexBodies(adjust, adjustStore).map((v) => v.coordinate),
+    ...off.exactRestore.filter((v) => !withheld.has(v.id)).map((v) => v.coordinate),
+  ];
+  const subtracted = subtractAcrossSeam(
+    adjustArea, keptArea, adjustPoints, restorable.map((v) => v.coordinate), { allowCollapsedTrimTriangle: true },
+  );
+  return { restorable, subtracted };
+}
+
+/** 記録へ書かずに試す、削る途中の面（{@link coveredTogetherAt}）。 */
+interface TrialFace {
+  readonly feature: LeafFeature;
+  readonly store: VertexStore;
+  readonly area: GeoMultiPolygon;
+}
+
+/** 溶接の候補が無いこと（{@link trialFace}）。 */
+const NO_WELD = buildWeldIndex([]);
+
+/**
+ * 引いた結果 `subtracted` を、記録へ書いて読み直したのと同じ形の面にする。番号は仮のもので、記録には入れない。
+ * 確定の削りが断る形（読み直すと面積が変わる）と、書いた後の後始末が要る形（面積 0 の輪。
+ * {@link dropNewlyZeroAreaRings}）は undefined。
+ */
+function trialFace(
+  adjust: LeafFeature,
+  subtracted: Extract<SubtractAcrossSeamResult, { readonly kind: 'ok' }>,
+): TrialFace | undefined {
+  let n = 0;
+  const built = shapeFromMultiPolygon(
+    subtracted.shape,
+    () => asVertexId(`trial-v${String((n += 1))}`),
+    () => asRingId(`trial-r${String((n += 1))}`),
+    NO_WELD,
+  );
+  if (built === undefined || !shapeKeepsArea(built.shape, built.vertices, subtracted.area)) return undefined;
+  const feature = withLeafShape(adjust, built.shape);
+  const store = createVertexStore(built.vertices);
+  if (zeroAreaRingKeys(feature, (id) => getVertex(store, id)?.coordinate).size > 0) return undefined;
+  const area = resolveLeafShape(feature.shape, store);
+  return area === undefined ? undefined : { feature, store, area };
+}
+
+/** {@link coveredTogetherAt}・{@link coveredThroughRun} の「判定しない」（この行はその年に削るものが無い）。 */
+const NOT_JUDGED = undefined;
+
+/**
+ * 年 `time` に、削る面が、同じ回にその面を削る行（`together`）の残す側の面を合わせると全部覆われるか（B668）。
+ * 今の行 `current` の相手がその年に 1 枚の面として居て削る面と重なっていなければ、判定しない（{@link NOT_JUDGED}。
+ * 1 行ずつの削りも、その年は何もしない）。
+ *
+ * 判定は、確定の削りと同じ引き算（{@link subtractKept}。日付変更線・目盛りへの丸め・細い残りの扱いが同じ）を、今の行から
+ * 当てる順に、記録へ書かずに続けて行う: 1 行ずつ削ったときに最後に全域を失う並びを、そのまま先に計算する。判定だけが
+ * 「全部覆われる」と言って土地が消えないよう、確定の削りが断る・後始末が要る形（引き算が計算できない、読み直すと面積が
+ * 変わる、面積 0 の輪ができる、相手がその年に 1 枚の面でない）は、覆われないと答えて 1 行ずつの削りへ任せる。その年に
+ * 重なりが続いていない行（{@link holdsAt}）と、その年に居ない相手・重なっていない相手は飛ばす。
+ */
+function coveredTogetherAt(
+  state: DomainRoot,
+  together: TrimmedTogether,
+  current: Resolution,
+  time: TimePoint,
+  withheld: ReadonlySet<VertexId>,
+): boolean | typeof NOT_JUDGED {
+  const adjust = featureByIdAt(state, time, current.adjustFeatureId);
+  if (adjust?.kind !== 'leaf') return NOT_JUDGED;
+  const vertices = verticesAt(state, time);
+  const area = resolveLeafShape(adjust.shape, vertices);
+  const start = together.rows.findIndex((row) => row.resolution.conflictId === current.conflictId);
+  if (area === undefined || start < 0) return NOT_JUDGED;
+  let rest: TrialFace | undefined = { feature: adjust, store: vertices, area };
+  for (let i = 0; rest !== undefined && i < together.rows.length; i += 1) {
+    const { conflict, resolution } = together.rows[(start + i) % together.rows.length]!;
+    const kept = i > 0 && !holdsAt(conflict.time, time) ? undefined : featureByIdAt(state, time, resolution.priorityFeatureId);
+    const keptArea = kept?.kind === 'leaf' ? resolveLeafShape(kept.shape, vertices) : undefined;
+    const overlapping = kept !== undefined && keptArea !== undefined && detectTerminalOverlaps([
+      { id: adjust.id, shape: rest.area },
+      { id: kept.id, shape: keptArea },
+    ]).length > 0;
+    if (i === 0 && !overlapping) return NOT_JUDGED;
+    if (kept === undefined) continue;
+    if (kept.kind !== 'leaf' || keptArea === undefined) return false;
+    if (!overlapping) continue;
+    const { subtracted } = subtractKept(rest.feature, rest.area, rest.store, kept, keptArea, vertices, withheld);
+    if (subtracted.kind === 'empty') return true;
+    if (subtracted.kind !== 'ok') return false;
+    rest = trialFace(adjust, subtracted);
+  }
+  return false;
+}
+
+/**
+ * 年 `time` から、削る面のその年の歴史の錨の区間（{@link ownRunAt}）の終わりまで、削る面が、残す側の面を合わせると
+ * 全部覆われ続けるか（B668）。覆われ続けるなら、存在を切る区間（歴史の番号と終わり）を返す。途中で覆われなくなるなら
+ * false、判定しないなら {@link NOT_JUDGED}。
+ *
+ * 区間の途中で、どれかの行の重なりが変わる年（{@link TrimmedTogether.changes}。残した面の形が変わる・居なくなる年）は、
+ * その年の形でも判定する。**途中で覆われなくなる区間は、最初の年も合わせて見ない**: 1 行ずつ削ると、削る面は先に
+ * 削られた形でその年に戻り、行の並ぶ順番によっては戻らない（`docs/現状.md` の B666）。合わせて存在を切ると、切る前の
+ * 形で戻ることになり、土地の結果が今と変わる。区間の終わりまで覆われ続けるなら、1 行ずつ削っても、どの順番でも
+ * 区間の全部で存在しなくなるので、土地の結果は同じになる。
+ *
+ * 年ごとに区切って判定する。覆われないと分かった年は覚え、その年をまたぐ区間は調べ直さずに false を返す（残した面の
+ * 形が年ごとに変わる記録で、削る年ごとに同じ年まで調べ直すと、仕事が年の数の 2 乗になる）。
+ */
+function* coveredThroughRun(
+  state: DomainRoot,
+  together: TrimmedTogether,
+  current: Resolution,
+  time: TimePoint,
+  stop: TimePoint | null,
+  withheld: ReadonlySet<VertexId>,
+): Generator<void, { readonly index: number; readonly until: TimePoint | null } | false | typeof NOT_JUDGED, void> {
+  if (stop !== null && compareTime(time, stop, calendar) >= 0) return NOT_JUDGED;
+  const run = ownRunAt(state, current.adjustFeatureId, time, stop);
+  if (run === undefined) return NOT_JUDGED;
+  const from = timeKeyOf(time);
+  const until = run.until === null ? Infinity : timeKeyOf(run.until);
+  for (const key of together.uncovered) if (key > from && key < until) return false;
+  const first = coveredTogetherAt(state, together, current, time, withheld);
+  if (first !== true) return first;
+  const keys = together.changeKeys;
+  let next = 0;
+  for (let end = keys.length; next < end;) {
+    const middle = (next + end) >> 1;
+    if (keys[middle]! <= from) next = middle + 1;
+    else end = middle;
+  }
+  for (; next < keys.length && keys[next]! < until; next += 1) {
+    yield;
+    if (coveredTogetherAt(state, together, current, together.changes[next]!, withheld) !== true) {
+      together.uncovered.add(keys[next]!);
+      return false;
+    }
+  }
+  return run;
 }
 
 /** {@link offRings} が辺を緯度の帯で先に落とすときの余白（度）。`liesMidEdge` の幅（目盛り 2 つ）より十分広い。 */
@@ -1344,7 +1603,7 @@ function withAnchorsInside(
   stopAt: StopOf,
 ): readonly { readonly time: TimePoint; readonly inside: boolean }[] {
   const byKey = new Map<number, { time: TimePoint; inside: boolean }>();
-  const keyOf = (t: TimePoint): number => normalizeTime(t, calendar) as unknown as number;
+  const keyOf = timeKeyOf;
   for (const time of times) byKey.set(keyOf(time), { time, inside: false });
   // 切れ目も錨も年の数だけある（後の年に歴史の錨が多い面）ので、錨の年は歴史ごとに 1 度だけ数へ直す。
   const startKeys = new Map<FeatureHistory, readonly number[]>();
@@ -1364,13 +1623,28 @@ function withAnchorsInside(
   return [...byKey.values()].sort((a, b) => compareTime(a.time, b.time, calendar));
 }
 
-/** `time` を含む重なりの期間の終わり（その年からは重ならない）。終わらない・期間を言わない検出なら null。 */
-function spanUntil(conflictTime: Conflict['time'], time: TimePoint): TimePoint | null {
-  if (conflictTime.kind !== 'range') return null;
-  const span = conflictTime.spans.find(
+/** 年を、同じ年なら同じ数になる鍵にする。 */
+function timeKeyOf(time: TimePoint): number {
+  return normalizeTime(time, calendar) as unknown as number;
+}
+
+/** `time` を含む重なりの期間。期間を言わない検出・どの期間にも入らない年なら undefined。 */
+function spanAt(conflictTime: Conflict['time'], time: TimePoint): { readonly until: TimePoint | null } | undefined {
+  if (conflictTime.kind !== 'range') return undefined;
+  return conflictTime.spans.find(
     (sp) => compareTime(sp.from, time, calendar) <= 0 && (sp.until === null || compareTime(time, sp.until, calendar) < 0),
   );
-  return span?.until ?? null;
+}
+
+/** `time` を含む重なりの期間の終わり（その年からは重ならない）。終わらない・期間を言わない検出なら null。 */
+function spanUntil(conflictTime: Conflict['time'], time: TimePoint): TimePoint | null {
+  return spanAt(conflictTime, time)?.until ?? null;
+}
+
+/** 重なりが `time` に続いているか。その年だけを調べた検出は終わりを言わないので、その年から先を全部続いているとする。 */
+function holdsAt(conflictTime: Conflict['time'], time: TimePoint): boolean {
+  if (conflictTime.kind !== 'range') return compareTime(conflictTime.at, time, calendar) <= 0;
+  return spanAt(conflictTime, time) !== undefined;
 }
 
 function earlierStop(a: TimePoint | null, b: TimePoint | null): TimePoint | null {

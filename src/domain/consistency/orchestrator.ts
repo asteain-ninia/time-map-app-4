@@ -43,6 +43,7 @@ import {
   type SpatialCheckResult,
   type RejectedResult,
   type Resolution,
+  type ResolutionRow,
   type UntrimmableConflict,
 } from './types';
 
@@ -192,16 +193,16 @@ function* detectSteps<S, Snapshot>(ports: ConsistencyPorts<S, Snapshot>, state: 
     : yield* ports.detectSpatialSteps(state);
 }
 
-/** 削り自身の区切りがあれば、区切りごとに今の行の進み `progress` を返す。 */
+/** 削り自身の区切りがあれば、区切りごとに今の行の進み `progress` を返す。`rows` は同じ回に当てる全部の行。 */
 function* trimSteps<S, Snapshot>(
   ports: ConsistencyPorts<S, Snapshot>,
   state: S,
-  conflict: Conflict,
-  resolution: Resolution,
+  { conflict, resolution }: ResolutionRow,
+  rows: readonly ResolutionRow[],
   progress: ProcessProgress,
 ): ProcessSteps<S | undefined> {
-  if (ports.applyResolutionSteps === undefined) return ports.applyResolution(state, conflict, resolution);
-  const steps = ports.applyResolutionSteps(state, conflict, resolution);
+  if (ports.applyResolutionSteps === undefined) return ports.applyResolution(state, conflict, resolution, rows);
+  const steps = ports.applyResolutionSteps(state, conflict, resolution, rows);
   for (;;) {
     const step = steps.next();
     if (step.done === true) return step.value;
@@ -325,17 +326,22 @@ export function* applyResolutionSteps<S, Snapshot>(
     const trimOrder = conflicts.some((c) => (c.slices?.length ?? 1) > 1)
       ? orderByPriority(conflicts, (c) => byConflict.get(c.id)).order
       : conflicts;
-    for (let i = 0; i < trimOrder.length; i += 1) {
-      const progress = { stage: 'trim', round: round + 1, current: i + 1, total: trimOrder.length } as const;
-      yield progress;
-      const conflict = trimOrder[i]!;
+    // この回に当てる全部の行。削りは、同じ地物を削る行を合わせて見る（その地物が全部覆われる年を、一部ずつ削らない）。
+    const rows: ResolutionRow[] = [];
+    for (const conflict of trimOrder) {
       const resolution = byConflict.get(conflict.id);
       if (resolution === undefined) {
         // Unreachable: we verified every conflict is resolved above. Treat a
         // missing policy here as an internal inconsistency rather than committing.
         return reject(REJECTION_KIND.Internal, MSG_INTERNAL_ERROR, { conflictId: conflict.id });
       }
-      const next = yield* trimSteps(ports, workState, conflict, resolution, progress);
+      rows.push({ conflict, resolution });
+    }
+    for (let i = 0; i < rows.length; i += 1) {
+      const progress = { stage: 'trim', round: round + 1, current: i + 1, total: rows.length } as const;
+      yield progress;
+      const { conflict, resolution } = rows[i]!;
+      const next = yield* trimSteps(ports, workState, rows[i]!, rows, progress);
       if (next === undefined) {
         // U06 rejected the difference (degenerate shape): refuse, never commit a
         // broken result (教訓5.22 + R2 defense).

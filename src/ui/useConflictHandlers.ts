@@ -20,6 +20,7 @@ import { leafShapeAt } from './live-lookup';
 import type { NextTargetPreference } from '../domain/selection';
 import type { GeoMultiPolygon } from '../domain/geometry/types';
 import type { TimePoint } from '../domain/time/time-point';
+import { timePointKey } from '../domain/anchor-id';
 import type { FeatureId, VertexId } from '../domain/ids';
 import type { DomainRoot } from './consistency-context';
 import type { RecordAddCommit, RecordCommit } from './commit-ports';
@@ -147,9 +148,11 @@ export function captureCurrentFor(
 ): () => () => boolean {
   return (): (() => boolean) => {
     const captured = store.getState();
+    // 計算中の年の関門が許す、同じ粒度・年月日への書き込みでは結果を捨てない。
+    const capturedTimeKey = timePointKey(captured.currentTime);
     return (): boolean => {
       const live = store.getState();
-      return live.domain === captured.domain && live.currentTime === captured.currentTime &&
+      return live.domain === captured.domain && timePointKey(live.currentTime) === capturedTimeKey &&
         live.projectLoadNonce === captured.projectLoadNonce && live.mode === captured.mode &&
         live.activeTool === captured.activeTool && live.activeFeature === captured.activeFeature;
     };

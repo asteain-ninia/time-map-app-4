@@ -21,6 +21,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useKeepFocusInModal, useModalKeydown, useModalRegistration } from '../a11y/index';
 import {
+  aggregatesAbsentAfterMove,
   CREATE_TERMINAL,
   destinationCandidateFeatures,
   featuresWithDestination,
@@ -37,7 +38,6 @@ import {
   type ParentDecision,
   PARENT_DECISION,
 } from '../../domain/affiliation/index';
-import { aggregatesAlreadyEmpty, aggregatesEmptiedByMove } from '../../domain/affiliation/emptied-parents';
 import {
   carryDestinationOfDecision,
   CARRY_ACROSS_ABSENCE,
@@ -346,25 +346,19 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
   );
 
   /**
-   * この操作で **子を全部失って自動で消える集約地物**（FR-35 の連鎖消滅。反証 2-4）。
+   * この操作で **下位領域を全て失って、その年から存在しなくなる集約地物**（FR-35。反証 2-4）。
    * 解体（3 択の「最上位へ」）はこれが主経路なので、予告に出ないと「集約地物が黙って
-   * 消えた」に見える。その年の地物と対象集合だけで決まるので板の中で数える。空になった集約地物の上位領域も、
-   * それで空になれば含める（再び現れる年の予告 `carry-notice.ts` と同じ 1 本。B229）。数え方は提案と同じ
-   * `aggregatesEmptiedByMove` で、もともと下位領域を持たない集約地物（提案が一緒に消す）は別の文で言う。
+   * 消えた」に見える。その年の存在の前後の差で、その年の地物と対象集合だけで決まるので板の中で数える。下位領域を失った
+   * 集約地物の上位領域も、それで下位領域が居なくなれば含める。後の年の分と再び現れる年は `carry-notice.ts`（B229）。
    */
-  const autoRemoved = useMemo<{ readonly emptied: readonly string[]; readonly alreadyEmpty: readonly string[] }>(() => {
-    const namesOf = (ids: readonly FeatureId[]): string[] =>
-      ids.flatMap((id) => {
+  const autoRemoved = useMemo<readonly string[]>(
+    () =>
+      aggregatesAbsentAfterMove(decisionFeatures, movedIds, gainingId).flatMap((id) => {
         const feature = decisionFeatures.find((f) => f.id === id);
         return feature === undefined ? [] : [featureDisplayName(feature)];
-      });
-    const alreadyEmpty = new Set<FeatureId>(aggregatesAlreadyEmpty(decisionFeatures, gainingId));
-    const all = aggregatesEmptiedByMove(decisionFeatures, movedIds, gainingId);
-    return {
-      emptied: namesOf(all.filter((id) => !alreadyEmpty.has(id))),
-      alreadyEmpty: namesOf(all.filter((id) => alreadyEmpty.has(id))),
-    };
-  }, [decisionFeatures, movedIds, gainingId]);
+      }),
+    [decisionFeatures, movedIds, gainingId],
+  );
 
   /** 選んでいる行き先が候補として使えない理由（Fable #6: 板の本文に出す）。 */
   const ineligibleLine = useMemo<string | null>(() => {
@@ -559,15 +553,9 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     const empty = plan.dropped.filter((d) => d.reason === MOVED_TARGET_DROP.EmptyAggregate).length;
     if (empty > 0) lines.push(REPARENT_STRINGS.previewDroppedEmpty(empty));
     if (nothingMoves) return lines;
-    // 子を全部失って自動で消える集約地物（解体の主経路。反証 2-4）。
-    if (autoRemoved.emptied.length > 0) {
-      lines.push(REPARENT_STRINGS.previewAutoRemoved(autoRemoved.emptied.join(REPARENT_TEXT.nameSeparator), thisTime));
-    }
-    // もともと下位領域を持たない集約地物（壊れた記録）も、この確定で一緒に消える。
-    if (autoRemoved.alreadyEmpty.length > 0) {
-      lines.push(
-        REPARENT_STRINGS.previewAlreadyEmptyRemoved(autoRemoved.alreadyEmpty.join(REPARENT_TEXT.nameSeparator), thisTime),
-      );
+    // 下位領域を全て失って、その年から存在しなくなる集約地物（解体の主経路。反証 2-4）。
+    if (autoRemoved.length > 0) {
+      lines.push(REPARENT_STRINGS.previewAutoRemoved(autoRemoved.join(REPARENT_TEXT.nameSeparator), thisTime));
     }
     // 分け残し（直轄領）が生まれる枝（反証 2-5）。
     if (directDomain !== null) {

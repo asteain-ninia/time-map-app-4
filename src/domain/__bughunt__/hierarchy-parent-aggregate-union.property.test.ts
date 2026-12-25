@@ -27,6 +27,7 @@
 // permanent asset; they assert the SPEC'd behaviour and must not be weakened to
 // paint a broken behaviour green.
 
+import { committedFeatures, vacatedIds, survivedIds } from './hierarchy-parent-aggregate-affiliation.arbitraries';
 import fc from 'fast-check';
 import { describe, it } from 'vitest';
 
@@ -1308,7 +1309,7 @@ function applyAffCmd(
       ? createVertexStore([...st.store.byId.values(), ...proposal.newVertices])
       : st.store;
   const next: AffState = {
-    features: proposal.nextFeatures,
+    features: committedFeatures(proposal),
     store: nextStore,
     idCounter: proposal.idState.counter + 1,
   };
@@ -1337,13 +1338,13 @@ describe(`U08 real affiliation command drive (seed=${SEED4})`, () => {
 
             // (e) selection stays valid: every notified id resolves in next state.
             const present = new Set(applied.next.features.map((f) => f.id));
-            for (const id of applied.proposal.survivedTouchedIds) {
+            for (const id of survivedIds(applied.proposal)) {
               expect(present.has(id), `survivedTouched ${id} missing`).toBe(true);
             }
             for (const id of applied.proposal.createdIds) {
               expect(present.has(id), `created ${id} missing`).toBe(true);
             }
-            for (const id of applied.proposal.deletedIds) {
+            for (const id of vacatedIds(applied.proposal)) {
               expect(present.has(id), `deleted ${id} still present`).toBe(false);
             }
             st = applied.next;
@@ -1485,7 +1486,8 @@ describe(`U08 直轄化 → FR-37 直轄領自動生成 regression (seed=${SEED_
     });
     expect(result.status, JSON.stringify(result)).toBe('proposal');
     if (result.status !== 'proposal') return;
-    const { nextFeatures: next, newVertices, createdIds } = result.proposal;
+    const { newVertices, createdIds } = result.proposal;
+    const next = committedFeatures(result.proposal);
 
     // FR-37 minted new vertices for the 直轄領 末端地物; merge them so the new leaf resolves.
     expect(newVertices.length).toBeGreaterThan(0);
@@ -1547,7 +1549,8 @@ describe(`U08 直轄化 → FR-37 直轄領自動生成 regression (seed=${SEED_
     );
     expect(result.status, JSON.stringify(result)).toBe('proposal');
     if (result.status !== 'proposal') return;
-    const { nextFeatures: next, newVertices } = result.proposal;
+    const { newVertices } = result.proposal;
+    const next = committedFeatures(result.proposal);
     const merged = createVertexStore([...vstore.byId.values(), ...newVertices]);
 
     // The intermediate aggregate 'mid' ends up under f-leaf-2, so f-leaf-2 becomes a

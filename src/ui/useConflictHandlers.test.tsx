@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { PROCESS_STATUS, type Conflict } from '../domain/consistency/index';
 import { asFeatureId } from '../domain/ids';
-import { timePointYear } from '../domain/time/time-point';
+import { timePointYear, timePointYearMonthDay } from '../domain/time/time-point';
 import { RESOLVED_STRINGS } from './conflict/strings';
 import { formatTimePoint } from './timeline/time-display';
 import {
@@ -34,6 +34,25 @@ describe('移動の入口の重なり解決', () => {
     expect(state.pausedTool).toBe(false);
     expect(state.preference).toEqual({ featureId: asFeatureId('moved') });
     expect(state.anchorTime).toEqual(timePointYear(1500));
+  });
+
+  it('同じ粒度・年月日の書き直しだけを許し、同日でも粒度が変われば古い扱いにする', () => {
+    const live = {
+      domain: { v: 1 },
+      currentTime: timePointYear(1500),
+      projectLoadNonce: 0,
+      mode: 'edit',
+      activeTool: null,
+      activeFeature: null,
+    };
+    const store = { getState: () => ({ ...live }) } as never;
+    const current = captureCurrentFor(store)();
+    live.currentTime = timePointYear(1500);
+    expect(current()).toBe(true);
+    live.currentTime = timePointYearMonthDay(1500, 1, 1);
+    expect(current()).toBe(false);
+    live.currentTime = timePointYear(1501);
+    expect(current()).toBe(false);
   });
 
   it('照合の基準は適用を押した時点で捕捉し、その後の変化だけを古い扱いにする', () => {

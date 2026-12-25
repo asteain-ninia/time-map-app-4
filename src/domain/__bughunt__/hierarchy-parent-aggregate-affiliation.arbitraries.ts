@@ -71,8 +71,30 @@ import { AFFILIATION_REJECT, allowedParentCandidates, isLegalNewParent } from '.
 import { createIdGeneratorState } from '../id-generator';
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { applyPastEdit, changeStart, createAnchorEntry, deleteAnchor, normalizeSeries, resolveAt, setEnd, validateSeries, type AnchorSeries } from '../anchor-series';
+import { standingInSlice } from '../hierarchy/child-lists';
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
+
+/**
+ * 所属変更の提案を確定した後の、その年に存在する地物（1 つの年だけの世界の、確定した断面）。提案の次の状態は、
+ * 下位領域を全て失った集約地物の記録を残す（その年に存在しないことは読む側が決める。問 2）。1 つの年だけの世界では、
+ * その集約地物はどの年にも存在しないので、確定が記録ごと落とす。
+ */
+export function committedFeatures(proposal: AffiliationProposal): readonly Feature[] {
+  return standingInSlice(proposal.nextFeatures);
+}
+
+/** 提案の次の状態に記録が残るが、その年に存在しない集約地物（下位領域を全て失ったものと、その上）。 */
+export function vacatedIds(proposal: AffiliationProposal): readonly FeatureId[] {
+  const standing = new Set(committedFeatures(proposal).map((f) => f.id));
+  return proposal.nextFeatures.flatMap((f) => (standing.has(f.id) ? [] : [f.id]));
+}
+
+/** 変わって残る地物のうち、確定の後もその年に存在するもの。 */
+export function survivedIds(proposal: AffiliationProposal): readonly FeatureId[] {
+  const standing = new Set(committedFeatures(proposal).map((f) => f.id));
+  return proposal.survivedTouchedIds.filter((id) => standing.has(id));
+}
 
 export const SEED = 25001;
 // Second bug-hunt pass: a NEW, deliberately-disjoint exploration that does not
@@ -389,7 +411,7 @@ export function affiliationSwapCommand(
   baseline: readonly Feature[],
   proposal: AffiliationProposal,
 ): Command<readonly Feature[]> {
-  return createStateSwapCommand(AFFILIATION_SWAP_KIND, 'affiliation', baseline, proposal.nextFeatures, EMPTY_COMMAND_RESULT);
+  return createStateSwapCommand(AFFILIATION_SWAP_KIND, 'affiliation', baseline, committedFeatures(proposal), EMPTY_COMMAND_RESULT);
 }
 
 /** Build + (if committed) apply ONE real affiliation command. undefined when the
@@ -473,7 +495,7 @@ export function applyAffCmd(
   if (result.status !== 'proposal') return undefined;
   const proposal = result.proposal;
   const next: AffState = {
-    features: proposal.nextFeatures,
+    features: committedFeatures(proposal),
     store: storeWithProposalVertices(st.store, proposal),
     idCounter: proposal.idState.counter + 1,
   };
@@ -667,7 +689,7 @@ export function applyAffCmd2(
     const proposal = result.proposal;
     return {
       next: {
-        features: proposal.nextFeatures,
+        features: committedFeatures(proposal),
         store: storeWithProposalVertices(st.store, proposal),
         idCounter: proposal.idState.counter + 1,
       },
@@ -697,7 +719,7 @@ export function applyAffCmd2(
     const proposal = result.proposal;
     return {
       next: {
-        features: proposal.nextFeatures,
+        features: committedFeatures(proposal),
         store: storeWithProposalVertices(st.store, proposal),
         idCounter: proposal.idState.counter + 1,
       },
@@ -1165,17 +1187,17 @@ export class StatefulSut {
 
     // (2) 選択が常に有効: notified ids resolve, deleted gone, created fresh.
     const present = new Set(applied.next.features.map((f) => f.id));
-    for (const id of applied.proposal.survivedTouchedIds) {
+    for (const id of survivedIds(applied.proposal)) {
       expect(present.has(id), `survivedTouched ${id} missing`).toBe(true);
     }
     for (const id of applied.proposal.createdIds) {
       expect(present.has(id), `created ${id} missing`).toBe(true);
     }
-    for (const id of applied.proposal.deletedIds) {
+    for (const id of vacatedIds(applied.proposal)) {
       expect(present.has(id), `deleted ${id} still present`).toBe(false);
     }
     const baselineIds = new Set(applied.baseline.map((f) => f.id));
-    const del = new Set(applied.proposal.deletedIds);
+    const del = new Set(vacatedIds(applied.proposal));
     for (const id of applied.proposal.createdIds) {
       expect(baselineIds.has(id), `created ${id} collides with existing`).toBe(false);
       expect(del.has(id), `created ${id} also in deletedIds`).toBe(false);
@@ -1185,13 +1207,13 @@ export class StatefulSut {
     const command = affiliationSwapCommand(applied.baseline, applied.proposal);
     const exec = command.execute(applied.baseline);
     expect(
-      featuresEqual(exec.state, applied.proposal.nextFeatures),
-      'execute != proposal.nextFeatures',
+      featuresEqual(exec.state, committedFeatures(applied.proposal)),
+      'execute != committedFeatures(proposal)',
     ).toBe(true);
     const undone = command.undo(exec.state);
     expect(featuresEqual(undone.state, applied.baseline), 'undo∘op != identity').toBe(true);
     const redone = command.redo(undone.state);
-    expect(featuresEqual(redone.state, applied.proposal.nextFeatures), 'op∘undo∘redo != op').toBe(
+    expect(featuresEqual(redone.state, committedFeatures(applied.proposal)), 'op∘undo∘redo != op').toBe(
       true,
     );
     // redo must not re-mint ids (教訓 5.20).
@@ -1557,17 +1579,17 @@ export class StatefulSut6 {
     assertFeatureSetInvariants(applied.next.features, applied.next.store);
 
     const present = new Set(applied.next.features.map((f) => f.id));
-    for (const id of applied.proposal.survivedTouchedIds) {
+    for (const id of survivedIds(applied.proposal)) {
       expect(present.has(id), `survivedTouched ${id} missing`).toBe(true);
     }
     for (const id of applied.proposal.createdIds) {
       expect(present.has(id), `created ${id} missing`).toBe(true);
     }
-    for (const id of applied.proposal.deletedIds) {
+    for (const id of vacatedIds(applied.proposal)) {
       expect(present.has(id), `deleted ${id} still present`).toBe(false);
     }
     const baselineIds = new Set(applied.baseline.map((f) => f.id));
-    const del = new Set(applied.proposal.deletedIds);
+    const del = new Set(vacatedIds(applied.proposal));
     for (const id of applied.proposal.createdIds) {
       expect(baselineIds.has(id), `created ${id} collides with existing`).toBe(false);
       expect(del.has(id), `created ${id} also in deletedIds`).toBe(false);
@@ -1578,13 +1600,13 @@ export class StatefulSut6 {
     const command = affiliationSwapCommand(applied.baseline, applied.proposal);
     const exec = command.execute(applied.baseline);
     expect(
-      featuresEqual(exec.state, applied.proposal.nextFeatures),
-      'execute != proposal.nextFeatures',
+      featuresEqual(exec.state, committedFeatures(applied.proposal)),
+      'execute != committedFeatures(proposal)',
     ).toBe(true);
     const undone = command.undo(exec.state);
     expect(featuresEqual(undone.state, applied.baseline), 'undo∘op != identity').toBe(true);
     const redone = command.redo(undone.state);
-    expect(featuresEqual(redone.state, applied.proposal.nextFeatures), 'op∘undo∘redo != op').toBe(
+    expect(featuresEqual(redone.state, committedFeatures(applied.proposal)), 'op∘undo∘redo != op').toBe(
       true,
     );
 
@@ -2043,17 +2065,17 @@ export class StatefulSut7 {
 
     // (2) 選択が常に有効 + created/deleted disjointness.
     const present = new Set(applied.next.features.map((f) => f.id));
-    for (const id of applied.proposal.survivedTouchedIds) {
+    for (const id of survivedIds(applied.proposal)) {
       expect(present.has(id), `survivedTouched ${id} missing`).toBe(true);
     }
     for (const id of applied.proposal.createdIds) {
       expect(present.has(id), `created ${id} missing`).toBe(true);
     }
-    for (const id of applied.proposal.deletedIds) {
+    for (const id of vacatedIds(applied.proposal)) {
       expect(present.has(id), `deleted ${id} still present`).toBe(false);
     }
     const baselineIds = new Set(applied.baseline.map((f) => f.id));
-    const del = new Set(applied.proposal.deletedIds);
+    const del = new Set(vacatedIds(applied.proposal));
     for (const id of applied.proposal.createdIds) {
       expect(baselineIds.has(id), `created ${id} collides with existing`).toBe(false);
       expect(del.has(id), `created ${id} also in deletedIds`).toBe(false);
@@ -2063,14 +2085,14 @@ export class StatefulSut7 {
     const command = affiliationSwapCommand(applied.baseline, applied.proposal);
     const exec = command.execute(applied.baseline);
     expect(
-      featuresEqual(exec.state, applied.proposal.nextFeatures),
-      'execute != proposal.nextFeatures',
+      featuresEqual(exec.state, committedFeatures(applied.proposal)),
+      'execute != committedFeatures(proposal)',
     ).toBe(true);
     const undone = command.undo(exec.state);
     expect(featuresEqual(undone.state, applied.baseline), 'undo∘op != identity').toBe(true);
     const redone = command.redo(undone.state);
     expect(
-      featuresEqual(redone.state, applied.proposal.nextFeatures),
+      featuresEqual(redone.state, committedFeatures(applied.proposal)),
       'op∘undo∘redo != op',
     ).toBe(true);
     const reCreated = redone.state
@@ -2489,17 +2511,17 @@ export class StatefulSut8 {
     assertFeatureSetInvariants(applied.next.features, applied.next.store);
 
     const present = new Set(applied.next.features.map((f) => f.id));
-    for (const id of applied.proposal.survivedTouchedIds) {
+    for (const id of survivedIds(applied.proposal)) {
       expect(present.has(id), `survivedTouched ${id} missing`).toBe(true);
     }
     for (const id of applied.proposal.createdIds) {
       expect(present.has(id), `created ${id} missing`).toBe(true);
     }
-    for (const id of applied.proposal.deletedIds) {
+    for (const id of vacatedIds(applied.proposal)) {
       expect(present.has(id), `deleted ${id} still present`).toBe(false);
     }
     const baselineIds = new Set(applied.baseline.map((f) => f.id));
-    const del = new Set(applied.proposal.deletedIds);
+    const del = new Set(vacatedIds(applied.proposal));
     for (const id of applied.proposal.createdIds) {
       expect(baselineIds.has(id), `created ${id} collides with existing`).toBe(false);
       expect(del.has(id), `created ${id} also in deletedIds`).toBe(false);
@@ -2509,14 +2531,14 @@ export class StatefulSut8 {
     const command = affiliationSwapCommand(applied.baseline, applied.proposal);
     const exec = command.execute(applied.baseline);
     expect(
-      featuresEqual(exec.state, applied.proposal.nextFeatures),
-      'execute != proposal.nextFeatures',
+      featuresEqual(exec.state, committedFeatures(applied.proposal)),
+      'execute != committedFeatures(proposal)',
     ).toBe(true);
     const undone = command.undo(exec.state);
     expect(featuresEqual(undone.state, applied.baseline), 'undo∘op != identity').toBe(true);
     const redone = command.redo(undone.state);
     expect(
-      featuresEqual(redone.state, applied.proposal.nextFeatures),
+      featuresEqual(redone.state, committedFeatures(applied.proposal)),
       'op∘undo∘redo != op',
     ).toBe(true);
     const reCreated = redone.state

@@ -678,6 +678,27 @@ describe('B4 progressive save lifetime', () => {
     expect(result.current.phase).toBe(ADD_PHASE.PropertyForm);
   }
 
+  it('同じ粒度と年月日の別 TimePoint に入れ替わっても保存結果を受け取る', () => {
+    const commit = vi.fn();
+    let finish: (() => void) | undefined;
+    const options: UseAddToolOptions<S> = {
+      ...makeOptions(() => committed, commit),
+      startProcessWithProgress: (_proposal, request) => {
+        request.onProgress({ stage: 'detect' });
+        finish = () => request.onFinished(committed);
+      },
+    };
+    const { result, rerender } = renderHook(({ year }) => useAddTool({ ...options, currentTime: year }),
+      { initialProps: { year: currentTime } });
+    point(result, 10);
+    act(() => result.current.save(props));
+    expect(result.current.saving).toBe(true);
+    rerender({ year: { ...currentTime } });
+    act(() => finish!());
+    expect(commit).toHaveBeenCalledTimes(1);
+    expect(result.current.saving).toBe(false);
+  });
+
   it('does not apply a late result after the year changes, retaining the draft', () => {
     const commit = vi.fn();
     let finish: (() => void) | undefined;

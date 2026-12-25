@@ -1,6 +1,6 @@
 // B381: 結合によって後の年の下位領域を失った国に、以前から空だった錨だけを残さない。
-// 途中だけ空の錨は現行の所属変更では作らなくなった（B271）が、ほかの年には存在する国の
-// 記録としては正しく開ける。真正の読み込み・結合の板・取り消し・保存も同じ App で通す。
+// 所属変更は下位領域の居なくなった国の記録を切らないので、途中の年だけ下位領域の無い錨ができる。ほかの年には
+// 存在する国の記録として正しく開ける。真正の読み込み・結合の板・取り消し・保存も同じ App で通す。
 
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -136,24 +136,6 @@ function merge(root: DomainProject, live: boolean): DomainProject {
   return result.state;
 }
 
-/** 17日にE、19日以降にDを束ねるNの、18〜19日だけ子の居ない錨。以前の B381 の形。 */
-function withGapShell(root: DomainProject, n: FeatureId): DomainProject {
-  const h = root.histories.find((history) => history.featureId === n)!;
-  const self = h.series.entries[0]!.anchor.snapshot.features[0]!;
-  if (self.kind !== FEATURE_KIND.Aggregate) throw new Error('集約地物でない');
-  const shell = createAnchorEntry(
-    createAnchor(asAnchorId('N-empty-18'), createAnchorSnapshot([{ ...self, childIds: [] }], createVertexStore([]))),
-    day(18),
-    day(19),
-  );
-  return {
-    ...root,
-    histories: root.histories.map((history) =>
-      history === h ? { ...h, series: { entries: [h.series.entries[0]!, shell, ...h.series.entries.slice(1)] } } : history,
-    ),
-  };
-}
-
 function reopened(root: DomainProject): DomainProject {
   const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(root))) as unknown);
   expect(parsed.outcome).toBe(PARSE_OUTCOME.Ok);
@@ -170,15 +152,22 @@ function expectGone(root: DomainProject, n: FeatureId): void {
 }
 
 describe('B381 結合の後、どの年にも存在しない上位領域を残さない', () => {
-  it.each([false, true])('B271後は元の手の列で18日の空の錨が生まれない（確定の束ね %s）', (live) => {
+  it.each([false, true])('元の手の列で、N は 18 日だけ下位領域が無く存在しない。記録は切らない（確定の束ね %s）', (live) => {
     const { root, n } = prepare(live);
-    expect(root.histories.find((h) => h.featureId === n)?.series.entries.map((e) => e.start)).toEqual([day(17), day(19)]);
+    // 17 日に E、19 日から D を束ねる N。所属変更は、下位領域の居ない 18 日の N の記録を切らない（一覧だけが空になる）。
+    const entries = root.histories.find((h) => h.featureId === n)!.series.entries;
+    expect(entries.map((e) => e.start)).toEqual([day(17), day(18), day(19)]);
+    expect(entries.map((e) => e.end)).toEqual([null, null, null]);
+    expect(existenceIntervals(existenceIndexOf(root.histories, CAL), n)).toEqual([
+      { start: day(17), end: day(18) },
+      { start: day(19), end: null },
+    ]);
     expectGone(merge(root, live), n);
   });
 
   it.each([false, true])('途中だけ空の錨を持つ正しく開ける記録から結合できる（確定の束ね %s）', (live) => {
     const { root, n } = prepare(live);
-    const before = reopened(withGapShell(root, n));
+    const before = reopened(root);
     expect(checkConsistency(before, CAL).inconsistencies).toEqual([]);
     const after = merge(before, live);
     expectGone(after, n);
@@ -190,7 +179,7 @@ describe('B381 結合の後、どの年にも存在しない上位領域を残�
     const saved: ReturnType<typeof serialize>[] = [];
     const app = await mountApp(
       () => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,
-      withGapShell(root, n),
+      root,
       (bench) => {
         const capture = async ({ manifest }: Parameters<typeof bench.api.save>[0]) => {
           saved.push(manifest);
@@ -253,7 +242,7 @@ describe('B381 結合の後始末はこれまでの形を守る', () => {
   it('時間的飛び地の後に戻る子が後の年に居る国は消さない（競合を解く前の記録）', () => {
     const { root, n } = prepare(false);
     // D・E は合体した 500 年より後の 501 年に一度終わり、次の歴史の錨（N の下へ入る日）から戻る。
-    const base = withGapShell(root, n);
+    const base = root;
     const gapped: DomainProject = {
       ...base,
       histories: base.histories.map((h) =>
@@ -270,7 +259,7 @@ describe('B381 結合の後始末はこれまでの形を守る', () => {
 
   it('後の年に結合の対象でない下位領域が残るなら、国を消さない', () => {
     const { root, n } = prepare(true);
-    const base = withGapShell(root, n);
+    const base = root;
     const z = leafTile('Z', 100, 40, 5, 5, String(n));
     const zHistory = {
       featureId: fid('Z'),
@@ -308,7 +297,7 @@ describe('B381 結合の後始末はこれまでの形を守る', () => {
   it('結合とは無関係の、前からどの年にも存在しない国の記録は消さない', () => {
     const { root, n } = prepare(false);
     const old = history('U', [{ year: 0, end: 100, features: [aggregate('U', [])], vertices: [] }]);
-    const base = withGapShell(root, n);
+    const base = root;
     const input = { ...base, histories: [...base.histories, old] };
     expect(neverExistingRecords(input.histories, CAL).map((r) => r.featureId)).toEqual([fid('U')]);
     const after = merge(input, false);
@@ -321,7 +310,7 @@ describe('B381 結合の後始末はこれまでの形を守る', () => {
     const { root, n } = prepare(false);
     const z = leafTile('Z', 100, 40, 5, 5, String(n));
     const ref = history('Z', [{ year: 0, end: 100, features: [z.feature], vertices: z.vertices }]);
-    const base = withGapShell(root, n);
+    const base = root;
     const input = { ...base, histories: [...base.histories, ref] };
     expect(checkConsistency(input, CAL).inconsistencies).toEqual([]);
     expect(existingSliceAt(input.histories, Y(50), CAL).features.map((f) => f.id)).toContain(fid('Z'));
@@ -347,7 +336,7 @@ describe('B381 結合の後始末はこれまでの形を守る', () => {
       day(17), null,
     );
     const zHistory = { featureId: fid('Z'), series: { entries: [a, b] } };
-    const base = withGapShell(root, n);
+    const base = root;
     const input = { ...base, histories: [...base.histories, zHistory] };
     expect(checkConsistency(input, CAL).inconsistencies).toEqual([]);
     expect(existingSliceAt(input.histories, day(16), CAL).features.map((f) => f.id)).not.toContain(fid('Z'));

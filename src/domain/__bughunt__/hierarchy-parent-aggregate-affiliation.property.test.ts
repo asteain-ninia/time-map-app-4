@@ -36,6 +36,9 @@ import {
   store,
   storeWithProposalVertices,
   validForestArb,
+  committedFeatures,
+  vacatedIds,
+  survivedIds,
 } from './hierarchy-parent-aggregate-affiliation.arbitraries';
 
 // ===========================================================================
@@ -63,13 +66,13 @@ describe(`affiliation — every invariant after every committed real command (se
 
             // 選択が常に有効: notified ids resolve, deleted ids gone.
             const present = new Set(applied.next.features.map((f) => f.id));
-            for (const id of applied.proposal.survivedTouchedIds) {
+            for (const id of survivedIds(applied.proposal)) {
               expect(present.has(id), `survivedTouched ${id} missing`).toBe(true);
             }
             for (const id of applied.proposal.createdIds) {
               expect(present.has(id), `created ${id} missing`).toBe(true);
             }
-            for (const id of applied.proposal.deletedIds) {
+            for (const id of vacatedIds(applied.proposal)) {
               expect(present.has(id), `deleted ${id} still present`).toBe(false);
             }
             // createdIds ⊆ new ids (never re-emit an existing id).
@@ -285,7 +288,7 @@ describe(`affiliation — decorative periods never gate create→existing (seed=
             expect(result.kind).not.toBe('existence-period');
           } else if (result.status === 'proposal') {
             assertFeatureSetInvariants(
-              result.proposal.nextFeatures,
+              committedFeatures(result.proposal),
               storeWithProposalVertices(st.store, result.proposal),
             );
           }
@@ -320,13 +323,13 @@ describe(`affiliation — heterogeneous-period invariants after every commit (se
             assertFeatureSetInvariants(applied.next.features, applied.next.store);
 
             const present = new Set(applied.next.features.map((f) => f.id));
-            for (const id of applied.proposal.survivedTouchedIds) {
+            for (const id of survivedIds(applied.proposal)) {
               expect(present.has(id), `survivedTouched ${id} missing`).toBe(true);
             }
             for (const id of applied.proposal.createdIds) {
               expect(present.has(id), `created ${id} missing`).toBe(true);
             }
-            for (const id of applied.proposal.deletedIds) {
+            for (const id of vacatedIds(applied.proposal)) {
               expect(present.has(id), `deleted ${id} still present`).toBe(false);
             }
             const baselineIds = new Set(st.features.map((f) => f.id));
@@ -334,7 +337,7 @@ describe(`affiliation — heterogeneous-period invariants after every commit (se
               expect(baselineIds.has(id), `created ${id} collides with existing`).toBe(false);
             }
             // created ∩ deleted must be empty (a freshly minted id is never also pruned).
-            const del = new Set(applied.proposal.deletedIds);
+            const del = new Set(vacatedIds(applied.proposal));
             for (const id of applied.proposal.createdIds) {
               expect(del.has(id), `created ${id} also in deletedIds`).toBe(false);
             }
@@ -450,14 +453,14 @@ describe(`affiliation — heterogeneous metamorphic identities (seed=${SEED2})`,
           parentWhich: st.features.indexOf(otherAgg),
         });
         if (moved === undefined) return;
-        const movedLeaf = moved.proposal.nextFeatures.find((f) => f.id === leaf.id);
+        const movedLeaf = committedFeatures(moved.proposal).find((f) => f.id === leaf.id);
         expect(movedLeaf?.parentId).toBe(otherAgg.id);
 
         // 逆op: move back to the original parent.
         // Carry the forward move's result store (moved.next.store), which already includes
         // any FR-37 直轄領 vertices minted forward, so the reverse resolves them.
         const afterMove: AffState = {
-          features: moved.proposal.nextFeatures,
+          features: committedFeatures(moved.proposal),
           store: moved.next.store,
           idCounter: moved.next.idCounter,
         };
@@ -467,9 +470,9 @@ describe(`affiliation — heterogeneous metamorphic identities (seed=${SEED2})`,
           parentWhich: afterMove.features.findIndex((f) => f.id === originalParent),
         });
         if (back === undefined) return;
-        const restored = back.proposal.nextFeatures.find((f) => f.id === leaf.id);
+        const restored = committedFeatures(back.proposal).find((f) => f.id === leaf.id);
         expect(restored?.parentId, 'op∘逆op did not restore parentId').toBe(originalParent);
-        assertFeatureSetInvariants(back.proposal.nextFeatures, back.next.store);
+        assertFeatureSetInvariants(committedFeatures(back.proposal), back.next.store);
       }),
       { seed: SEED2, numRuns: 400 },
     );

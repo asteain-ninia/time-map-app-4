@@ -20,6 +20,8 @@ import { createShape, createTerritoryRing } from '../ring';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
 import { createIdGeneratorState } from '../id-generator';
 import { buildForest, descendantIds, type Forest } from '../hierarchy/forest';
+import { standingInSlice } from '../hierarchy/child-lists';
+import { absentAggregates } from '../hierarchy/existence';
 import { validateHierarchy } from '../hierarchy/validate';
 
 import {
@@ -101,6 +103,9 @@ function opts(extra: Partial<BuildProposalOptions> = {}): BuildProposalOptions {
   return { idState: createIdGeneratorState(0, 0), now, ...extra };
 }
 
+/** 提案の次の状態のうち、記録には在るがその年に存在しない集約地物（下位領域が居ない）。 */
+const absentIds = (features: readonly Feature[]): string[] => absentAggregates(features).map((f) => String(f.id));
+
 function expectProposal(r: ReturnType<typeof buildAffiliationProposal>): AffiliationProposal {
   if (r.status !== 'proposal') {
     throw new Error(`expected proposal, got rejected: ${JSON.stringify(r)}`);
@@ -155,19 +160,20 @@ describe('受け入れ基準1: 単一フローで全操作種別 (対応表)', (
     const p = expectProposal(buildAffiliationProposal(features, fid('A'), parentNone, opts()));
     expect(parentOf(p.nextFeatures, 'A')).toBeUndefined();
     expect(parentOf(p.nextFeatures, 'c1')).toBe(fid('A'));
-    expect(p.deletedIds).toEqual([]);
+    expect(absentIds(p.nextFeatures)).toEqual([]);
   });
 
-  it('解体: 集約の全下位領域を親なしへ → 元集約が自動消滅', () => {
+  it('解体: 集約の全下位領域を親なしへ → 元集約は記録に残り、その年に存在しない', () => {
     const features = [agg('A'), leaf('c1', 'c1', 0, 100, 'A'), leaf('c2', 'c2', 0, 100, 'A')];
     const r = buildAffiliationProposalForTargets(features, [fid('c1'), fid('c2')], parentNone, opts());
     const p = expectProposal(r);
     // 全下位領域が親なしへ。
     expect(parentOf(p.nextFeatures, 'c1')).toBeUndefined();
     expect(parentOf(p.nextFeatures, 'c2')).toBeUndefined();
-    // 元集約 A は全下位領域消失で自動消滅 (結果状態判定, 教訓5.6)。
-    expect(p.nextFeatures.find((f) => f.id === fid('A'))).toBeUndefined();
-    expect(p.deletedIds).toContain(fid('A'));
+    // 元集約 A は記録を消さない（下位領域の一覧だけが空になる）。下位領域が居ないので、その年に存在しないと読む（問 2）。
+    const a = p.nextFeatures.find((f) => f.id === fid('A'));
+    expect(a?.kind === 'aggregate' ? a.childIds : null).toEqual([]);
+    expect(absentIds(p.nextFeatures)).toEqual(['A']);
   });
 
   it('連邦化: 複数最上位を共通の新規最上位の下位へ (create→NewTop, 複数対象)', () => {
@@ -278,7 +284,7 @@ describe('受け入れ基準2: 新規上位領域作成サブフロー (FR-47)',
     expect(parentOf(p.nextFeatures, 's1')).toBe(fed);
     expect(parentOf(p.nextFeatures, 'c1')).toBe(fid('A'));
     expect(parentOf(p.nextFeatures, 'c2')).toBe(fid('A'));
-    expect(p.deletedIds).toEqual([]);
+    expect(absentIds(p.nextFeatures)).toEqual([]);
     const roots = p.nextFeatures.filter((f) => isTopLevel(f)).map((f) => f.id);
     expect(roots).toEqual([fed]);
   });
@@ -691,21 +697,22 @@ describe('受け入れ基準5: 移す地物・複数対象・単一アンドゥ�
     expect(leafDescendantIds(forest, fid('solo'))).toEqual([]);
   });
 
-  it('全下位領域を失った集約が自動消滅し連鎖剪定される (教訓5.21)', () => {
-    // grand ⊃ A ⊃ c。c を親なしへ。A が空 → 消滅、grand も空 → 連鎖消滅。
+  it('全下位領域を失った集約と、それだけを下位領域に持つ上位領域は、その年に存在しない', () => {
+    // grand ⊃ A ⊃ c。c を親なしへ。A は下位領域が居ない → 存在しない。grand も、存在する下位領域が居ない → 存在しない。
+    // どちらの記録も消さない（A の下位領域の一覧だけが空になる）。
     const features = [agg('grand'), agg('A', 'A', 0, 100, 'grand'), leaf('c', 'c', 0, 100, 'A')];
     const r = buildAffiliationProposal(features, fid('c'), parentNone, opts());
     const p = expectProposal(r);
-    expect(p.deletedIds).toContain(fid('A'));
-    expect(p.deletedIds).toContain(fid('grand'));
-    expect(p.nextFeatures.map((f) => f.id)).toEqual([fid('c')]);
+    expect(absentIds(p.nextFeatures)).toEqual(['grand', 'A']);
+    expect(p.nextFeatures.map((f) => f.id)).toEqual([fid('grand'), fid('A'), fid('c')]);
+    expect(standingInSlice(p.nextFeatures).map((f) => f.id)).toEqual([fid('c')]);
   });
 
   it('確定後の状態が U08 の全不変条件を満たす', () => {
     const features = [agg('A'), agg('B'), leaf('c', 'c', 0, 100, 'A')];
     const r = buildAffiliationProposal(features, fid('c'), parentExisting(fid('B')), opts());
     const p = expectProposal(r);
-    expect(validateHierarchy(p.nextFeatures).ok).toBe(true);
+    expect(validateHierarchy(standingInSlice(p.nextFeatures)).ok).toBe(true);
   });
 
   it('vertexStore 指定で確定後検証が形状=和・隙間なし検査まで実行する (基準 5 中核)', () => {
@@ -724,7 +731,7 @@ describe('受け入れ基準5: 移す地物・複数対象・単一アンドゥ�
     );
     const p = expectProposal(r);
     // 確定後状態を vertexStore 付きで再検証しても ok (形状検査込みで全不変条件を満たす)。
-    expect(validateHierarchy(p.nextFeatures, { vertexStore: store }).ok).toBe(true);
+    expect(validateHierarchy(standingInSlice(p.nextFeatures), { vertexStore: store }).ok).toBe(true);
     expect(parentOf(p.nextFeatures, 'c')).toBe(fid('B'));
   });
 
@@ -844,7 +851,7 @@ describe('受け入れ基準7: 純粋性・種別ラベル非関与', () => {
           { idState: createIdGeneratorState(0, 0), now: () => 1 },
         );
         if (r.status !== 'proposal') return; // 存在期間等で合法でなければスキップ。
-        expect(validateHierarchy(r.proposal.nextFeatures).ok).toBe(true);
+        expect(validateHierarchy(standingInSlice(r.proposal.nextFeatures)).ok).toBe(true);
         expect(parentOf(r.proposal.nextFeatures, leafTarget as unknown as string)).toBe(dest);
       }),
       { numRuns: 100 },
