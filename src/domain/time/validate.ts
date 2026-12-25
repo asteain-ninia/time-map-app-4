@@ -1,16 +1,15 @@
-// Domain layer (time): calendar-aware validation of a TimePoint.
+// ドメイン層（time）: 暦設定に応じた TimePoint の検証。
 //
-// Validation rejects out-of-range months, out-of-range days (accounting for
-// leap years), non-integer values, and granularity mismatches. It returns a
-// discriminated result with a machine-checkable reason rather than throwing,
-// so callers (and tests) can assert on the rejection cause. Range checks here
-// guard the un-checked indexed access in normalize/denormalize (注意点:
-// noUncheckedIndexedAccess の月構成テーブル).
+// 範囲外の月、うるう年を考慮した範囲外の日、整数でない値、粒度の不一致を拒否する。
+// 例外は投げず、機械的に判定できる理由を含む判別可能な結果を返す。
+// これにより、呼び出し側やテストで拒否の理由を検証できる。
+// また、ここでの範囲検査により、normalize および denormalize における検査なしの添字アクセス（注意
+// 点: noUncheckedIndexedAccess の月構成テーブル）の安全性を確保する。
 
 import { daysInMonth, monthsPerYear, type Calendar } from './calendar';
 import type { TimePoint } from './time-point';
 
-/** Why a TimePoint failed validation. */
+/** TimePoint の検証が失敗した理由。 */
 export type TimeValidationError =
   | 'year-not-integer'
   | 'year-out-of-range'
@@ -24,32 +23,30 @@ export type TimeValidation =
   | { readonly ok: false; readonly error: TimeValidationError };
 
 /**
- * Inclusive magnitude bound on a year (astronomical convention, so the valid
- * range is [-MAX_YEAR, MAX_YEAR]).
+ * 年の絶対値の上限（両端を含む）。天文学的な連続年数を使うため、有効な範囲は [-MAX_YEAR, MAX_YEAR]
+ * である。
  *
- * WHY a bound exists at all — the normalized representation is whole DAYS from
- * the epoch (≈ 365.25 × year). Two failure modes appear once `year` grows
- * without limit, and BOTH break invariants this module guarantees:
+ * 理由: 正規化表現は基準時点からの整数の日数（約 365.25 × year）である。
+ * `year` が制限なく大きくなると次の 2 種類の不具合が発生し、どちらもこのモジュールが保証する不変
+ * 条件を破る。
  *
- *  1. PRECISION COLLAPSE. `daysToYearStart` computes `commonLen * year`; for a
- *     huge year that product overflows `Number.MAX_SAFE_INTEGER`, after which
- *     the `+ day - 1` offset is silently lost. Distinct days in the same year
- *     then normalize to the SAME integer, so compare / duration / isWithin stop
- *     being exact (violating FR-70 / FR-72, the float-drift-free guarantee).
- *  2. UNBOUNDED LOOP / HANG. `denormalize` (and the custom-calendar fallback in
- *     `daysToYearStart`) walks year-by-year; an effectively-infinite normalized
- *     value turns that into a multi-quintillion-iteration hang.
+ * 1. 精度の崩壊。`daysToYearStart` は `commonLen * year` を計算する。
+ *    年が極端に大きいとこの積が `Number.MAX_SAFE_INTEGER` を超え、`+ day - 1` のオフセットが
+ *    気付かれないまま失われる。結果として同じ年の異なる日が同じ整数に正規化され、
+ *    compare / duration / isWithin が正確ではなくなる。これは浮動小数点誤差のない計算を保証する
+ *    FR-70 / FR-72 に違反する。
+ * 2. 無制限のループと処理の停止。`denormalize` と、`daysToYearStart` の独自歴における代わりの処理は
+ *    1 年ずつ走査する。正規化値が事実上無限大になると、数百京回規模の反復が発生して処理が停止する。
  *
- * Reachable from a crafted persisted manifest (the persistence schema routes
- * its year refinement through THIS validator — 単一真実源), so the bound is the
- * load-time defence as well as the in-memory one.
+ * 永続化スキーマは年の検証をこのバリデータ経由で行うため（単一真実源）、細工された永続化
+ * マニフェストからもこの上限に到達しうる。したがって、この上限はメモリ上だけでなく読み込み時の
+ * 防御としても機能する。
  *
- * The value is chosen so the worst-case normalized magnitude
- * (366 × MAX_YEAR ≈ 3.66e8) sits far below `Number.MAX_SAFE_INTEGER` (≈ 9e15)
- * with overflow headroom for the +month/+day offsets and any subtraction, while
- * also keeping the per-year denormalize walk bounded (≤ MAX_YEAR iterations).
- * One million years comfortably exceeds any timeline a historical-map project
- * would express, so no legitimate point is excluded.
+ * この値は、最悪ケースの正規化値の大きさ（366 × MAX_YEAR ≈ 3.66e8）が `Number.MAX_SAFE_INTEGER`（約
+ * 9e15）を大きく下回るように選んだ。月や日のオフセット加算や減算に対してオーバーフローの余裕を
+ * 確保しつつ、`denormalize` の年単位の走査も最大 MAX_YEAR 回に収まる。
+ * 100 万年は歴史地図のプロジェクトが表現するどの時間範囲をも十分に上回るため、
+ * 正当な歴上点が除外されることはない。
  */
 export const MAX_YEAR = 1_000_000;
 
@@ -58,26 +55,25 @@ function isInteger(n: number): boolean {
 }
 
 /**
- * Whether `n` is a valid PERSISTED year: an integer within ±{@link MAX_YEAR}.
- * This is the SAME bound the persistence `yearSchema` enforces on every persisted
- * year leaf (anchor start/end, attribute start/end, timeline bounds). Exported so
- * the UI settings validator (WRITE side) can reject exactly what the load schema
- * (READ side) rejects — otherwise a timeline year the form accepts but the schema
- * rejects gets saved into the .gimoza and makes the file un-loadable on reopen
- * (教訓 6.4.15 片側 shim の防止 / round-trip 整合・書込⊆読込).
+ * `n` が永続化データとして有効な年（±{@link MAX_YEAR} 以内の整数）かどうかを返す。
+ * これは永続化スキーマの `yearSchema` が、永続化されるすべての年フィールド（歴史の錨の開始・終了、
+ * 属性の開始・終了、時間軸の上下限）に適用するのと同じ上限である。
+ * UI の設定バリデータ（書き込み側）が読み込みスキーマ（読み込み側）と完全に同じ値を拒否できるように
+ * 公開している。もし一致しないと、フォームでは受け入れられた年がスキーマでは拒否されるため、
+ * 保存後の .gimoza ファイルを開き直せなくなる（教訓 6.4.15 片側 shim の防止 / round-trip 整合・書込
+ * ⊆読込）。
  */
 export function isPersistedYear(n: number): boolean {
   return Number.isInteger(n) && n >= -MAX_YEAR && n <= MAX_YEAR;
 }
 
 /**
- * Validates a TimePoint against a calendar. Years may be negative
- * (astronomical convention) but must be integers within ±{@link MAX_YEAR} (the
- * magnitude bound that keeps the normalized day-count exact and the per-year
- * walks bounded — see MAX_YEAR). Month must be within 1..monthsPerYear; day
- * must be within 1..daysInMonth for the resolved month and year (so a leap day
- * is valid only in a leap year). Unspecified granularities (year / yearMonth)
- * skip the checks for the absent components.
+ * 暦設定に対して TimePoint を検証する。年は負の値（天文学的な連続年数）を許容するが、
+ * ±{@link MAX_YEAR} 以内の整数でなければならない。この上限は正規化後の日数を正確に保ち、
+ * 年単位の走査回数を制限するためのものである。詳細は MAX_YEAR を参照。
+ * 月は 1 以上 monthsPerYear 以下でなければならない。日は該当する年と月に対する 1 以上 daysInMonth
+ * 以下でなければならず、うるう日はうるう年にのみ有効となる。
+ * 粒度が year または yearMonth の場合は、存在しない要素の検査を省略する。
  */
 export function validate(point: TimePoint, calendar: Calendar): TimeValidation {
   if (!isInteger(point.year)) {
@@ -91,7 +87,7 @@ export function validate(point: TimePoint, calendar: Calendar): TimeValidation {
     return { ok: true };
   }
 
-  // month is present for both 'yearMonth' and 'yearMonthDay'.
+  // 'yearMonth' と 'yearMonthDay' のどちらでも month が存在する。
   const { month } = point;
   if (!isInteger(month)) {
     return { ok: false, error: 'month-not-integer' };
@@ -108,7 +104,7 @@ export function validate(point: TimePoint, calendar: Calendar): TimeValidation {
   if (!isInteger(day)) {
     return { ok: false, error: 'day-not-integer' };
   }
-  // month is already range-checked, so daysInMonth is safe here.
+  // month はすでに範囲検査済みのため、ここでは安全に daysInMonth を呼べる。
   const maxDay = daysInMonth(calendar, point.year, month);
   if (day < 1 || day > maxDay) {
     return { ok: false, error: 'day-out-of-range' };

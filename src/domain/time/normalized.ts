@@ -1,13 +1,9 @@
-// Domain layer (time): the normalized integer representation and the core
-// calculations built on it.
+// ドメイン層（time）: 正規化された整数表現と、それに基づく基本計算。
 //
-// The normalized value is an opaque branded integer measured in WHOLE DAYS
-// from a fixed epoch (year 0, month 1, day 1 of the given calendar). The base
-// unit (1 normalized step == 1 day) is defined ONCE here; no other function
-// re-applies a multiplier (教訓 5.16, no double scaling). All comparison /
-// duration / containment logic operates on this integer representation so
-// results are free of floating-point drift (FR-70 / FR-72) and consistent
-// across functions (単一の真実源).
+// 正規化値は、指定された暦の基準時点（0 年 1 月 1 日）からの通算日数（整数）を表す不透明なブランド
+// 付き整数である。基本単位（正規化値 1 単位 = 1 日）はここだけで定義し、他の関数では係数を掛け
+// 直さない（教訓 5.16、二重のスケーリングを避ける）。比較・期間・包含の判定はすべてこの整数表現で
+// 計算するため、浮動小数点誤差が発生せず（FR-70 / FR-72）、関数間の結果も一致する（単一の真実源）。
 
 import {
   daysInMonth,
@@ -24,56 +20,54 @@ import {
 declare const normalizedBrand: unique symbol;
 
 /**
- * An opaque, branded integer representing a time point as whole days from the
- * calendar epoch. Cannot be assigned to/from a raw `number`, so a normalized
- * value can never be confused with an un-normalized scalar.
+ * 暦の基準時点からの通算日数を表す、不透明なブランド付き整数型。
+ * 生の `number` と相互に代入できないため、正規化値と未正規化の数値を混同しない。
  */
 export type Normalized = number & { readonly [normalizedBrand]: 'Normalized' };
 
-/** Three-valued ordering result. */
+/** 3 値の順序比較の結果。 */
 export type Ordering = -1 | 0 | 1;
 
 /**
- * Number of LEAP years in the half-open year range [0, n) under the standard
- * Gregorian rule (divisible by 4, except centuries unless by 400), in O(1).
- * For n < 0 the count of leap years in [n, 0) is returned as a NEGATIVE number,
- * so the sign convention matches "leap days accumulated from epoch to year n".
+ * 標準的なグレゴリオ暦の規則（4 で割り切れ、100 の倍数は除外するが 400 の倍数は含む）に基づく、
+ * 半開区間 [0, n) 内のうるう年の個数を O(1) で求める。n < 0 のときは [n, 0) 内のうるう年の個数を
+ * 負の数で返す。これにより、符号の規約を「基準時点から n 年までに累積したうるう日の数」に
+ * 一致させる。
  *
- * Derivation: leaps in [0, n) = ⌊(n-1)/4⌋ - ⌊(n-1)/100⌋ + ⌊(n-1)/400⌋ + 1
- * counting year 0 (a leap year) for n >= 1. We express it via a helper g(k) =
- * leap years in [0, k] (inclusive) and difference, using floored division that
- * is correct for negative operands too.
+ * 導出: n >= 1 のとき 0 年（うるう年）を数えて、[0, n) のうるう年の個数は ⌊(n-1)/4⌋ - ⌊(n-1)/100⌋ +
+ * ⌊(n-1)/400⌋ + 1 となる。負の被除数にも正しく動作する床除算を使い、補助関数 g(k)（閉区間 [0, k]
+ * のうるう年の個数）の差として表す。
  */
 function floorDiv(a: number, b: number): number {
   return Math.floor(a / b);
 }
 
-/** Inclusive count of Gregorian leap years in [0, k] for k >= 0. */
+/** k >= 0 のとき、閉区間 [0, k] に含まれるグレゴリオ暦のうるう年の個数を返す。 */
 function gregorianLeapsThrough(k: number): number {
-  // Years 0..k that are divisible by 4, minus centuries, plus 400-multiples.
+  // 0..k のうち、4 で割り切れる年の数から 100 の倍数を引き、400 の倍数を足す。
   return floorDiv(k, 4) - floorDiv(k, 100) + floorDiv(k, 400) + 1;
 }
 
-/** Gregorian leap years in [0, year) (negative for year < 0), O(1). */
+/**
+ * 半開区間 [0, year) 内のグレゴリオ暦のうるう年の個数を O(1) で返す。
+ * year < 0 のときは負の値を返す。
+ */
 function gregorianLeapsToYearStart(year: number): number {
   if (year > 0) return gregorianLeapsThrough(year - 1);
   if (year === 0) return 0;
-  // Negative: leap years in [year, 0), returned negated to match the epoch
-  // accumulation sign. Count leaps in [year, -1] = through(-1) - through(year-1),
-  // where through(k) for k<0 is the inclusive count using the same floor formula.
+  // 負の年の場合、[year, 0) 内のうるう年の個数を負にして返し、基準時点からの累積の符号に合わせる。
+  // [year, -1] の個数は through(-1) - through(year-1) で求める。
+  // k < 0 のときの through(k) は同じ床除算の式を用いた両端を含む個数である。
   return -(gregorianLeapsThrough(-1) - gregorianLeapsThrough(year - 1));
 }
 
 /**
- * Days from the epoch (year 0, Jan 1) to (year, Jan 1). Counts whole years,
- * each contributing its own length (so leap years are accounted for exactly).
- * Integer arithmetic only.
+ * 基準時点（0 年 1 月 1 日）から (year, 1 月 1 日) までの日数を返す。
+ * 各年の実際の日数を整数演算だけで数えるため、うるう年を正確に反映する。
  *
- * For the Gregorian calendar this is O(1): every year is `commonLen` days plus
- * exactly one extra day per leap year (the calendar adds a single day to its
- * leap month in a leap year — see {@link daysInYear}), and the Gregorian leap
- * count over a range has a closed form. Any other (future custom) calendar with
- * an opaque leap rule falls back to the exact per-year loop.
+ * グレゴリオ暦では O(1) で計算する。各年は `commonLen` 日にうるう年ごとに 1 日だけ加えた日数であり
+ * （{@link daysInYear} を参照）、範囲内のうるう年の個数が閉じた式で求まるためである。
+ * 独自のうるう年規則を持つ将来の独自歴では、代わりの処理として年ごとのループで正確に合計する。
  */
 function daysToYearStart(calendar: Calendar, year: number): number {
   if (year === 0) return 0;
@@ -81,14 +75,14 @@ function daysToYearStart(calendar: Calendar, year: number): number {
     const commonLen = calendar.commonMonthDays.reduce((sum, d) => sum + d, 0);
     return commonLen * year + gregorianLeapsToYearStart(year);
   }
-  // General fallback: sum each year's own length (custom calendars, O(|year|)).
+  // 代わりの処理: 独自歴向けに各年の日数を順に合計する（O(|year|)）。
   let days = 0;
   if (year > 0) {
     for (let y = 0; y < year; y++) {
       days += daysInYear(calendar, y);
     }
   } else {
-    // Negative years: subtract the lengths of years from `year` up to 0.
+    // 負の年の場合は、`year` から 0 の手前までの各年の日数を引く。
     for (let y = -1; y >= year; y--) {
       days -= daysInYear(calendar, y);
     }
@@ -97,32 +91,30 @@ function daysToYearStart(calendar: Calendar, year: number): number {
 }
 
 /**
- * Normalizes a TimePoint to its branded integer representation. Unspecified
- * month/day are completed to the calendar default (1月1日) via the single
- * completion path. Negative (BC) years are handled by the astronomical year
- * count. Assumes the point is valid for the calendar (see `validate`).
+ * TimePoint をブランド付き整数表現に正規化する。未指定の月日は、単一の補完経路を通じて暦の既定値（1
+ * 月 1 日）で補完する。負の年（紀元前）は天文学的な連続年数で扱う。
+ * 渡される値は暦に対して有効であることを前提とする（`validate` を参照）。
  */
 export function normalize(point: TimePoint, calendar: Calendar): Normalized {
   const c: CompleteTimePoint = complete(point);
   let days = daysToYearStart(calendar, c.year);
-  // Add days for whole months before the target month.
+  // 対象の月より前の各月の日数を加算する。
   for (let m = 1; m < c.month; m++) {
     days += daysInMonth(calendar, c.year, m);
   }
-  // Day is 1-based; day 1 adds 0 offset.
+  // 日は 1 始まりであるため、1 日では 0 を加算する。
   days += c.day - 1;
   return days as Normalized;
 }
 
 /**
- * Inverse of {@link normalize}. Returns a fully-resolved CompleteTimePoint
- * (year, month and day all concrete). The original "unspecified" granularity
- * is intentionally NOT recoverable — round-trip equality is defined against
- * the completed point (注意点: 往復一致の基準は補完後の完全値).
+ * {@link normalize} の逆変換を行う。年・月・日がすべて確定した CompleteTimePoint を返す。
+ * 元の未指定の粒度は意図的に復元できない。往復一致は補完後の完全な値に対して定義される（注意点:
+ * 往復一致の基準は補完後の完全値）。
  */
 export function denormalize(value: Normalized, calendar: Calendar): CompleteTimePoint {
   let remaining = value as number;
-  // Locate the year by walking epoch-relative whole years.
+  // 基準時点からの年を順にたどって該当する年を特定する。
   let year = 0;
   if (remaining >= 0) {
     for (;;) {
@@ -137,7 +129,7 @@ export function denormalize(value: Normalized, calendar: Calendar): CompleteTime
       remaining += daysInYear(calendar, year);
     } while (remaining < 0);
   }
-  // remaining is now a 0-based day index within `year`.
+  // remaining はこの時点で `year` 年内の 0 始まりの日数インデックスになっている。
   const months = monthsPerYear(calendar);
   let month = 1;
   while (month <= months) {
@@ -150,14 +142,14 @@ export function denormalize(value: Normalized, calendar: Calendar): CompleteTime
   return { year, month, day };
 }
 
-/** Raw integer difference (in days) between two normalized values: b - a. */
+/** 2 つの正規化値の整数の差（日数）: b - a。 */
 function diff(a: Normalized, b: Normalized): number {
   return (b as number) - (a as number);
 }
 
 /**
- * Three-valued comparison of two normalized values: -1 if a is earlier, 0 if
- * simultaneous, +1 if a is later. Operates purely on the integer base unit.
+ * 2 つの正規化値を 3 値で比較する。a の方が古ければ -1、同時なら 0、a の方が新しければ +1 を返す。
+ * 整数型の基本単位だけで計算する。
  */
 export function compareNormalized(a: Normalized, b: Normalized): Ordering {
   const d = diff(a, b);
@@ -167,35 +159,32 @@ export function compareNormalized(a: Normalized, b: Normalized): Ordering {
 }
 
 /**
- * Three-valued comparison of two TimePoints under a calendar. Routes through
- * the same normalization used everywhere else, so it can never disagree with
- * duration / containment (単一の真実源).
+ * 暦のもとで 2 つの TimePoint を 3 値で比較する。他の箇所と同じ正規化を通すため、
+ * 期間や包含の判定と結果が食い違わない（単一の真実源）。
  */
 export function compare(a: TimePoint, b: TimePoint, calendar: Calendar): Ordering {
   return compareNormalized(normalize(a, calendar), normalize(b, calendar));
 }
 
 /**
- * Duration from `from` to `to`, in whole days (the single base unit). Positive
- * when `to` is later, negative when earlier, 0 when simultaneous. Computed as
- * the difference of normalized values — no multiplier is applied here.
+ * `from` から `to` までの期間を、基本単位である日数（整数）で返す。
+ * `to` の方が新しければ正、古ければ負、同時なら 0 になる。
+ * 正規化値の差として計算し、係数は掛けない。
  */
 export function durationNormalized(from: Normalized, to: Normalized): number {
   return diff(from, to);
 }
 
-/** Duration in days between two TimePoints under a calendar (to - from). */
+/** 暦のもとで 2 つの TimePoint 間の日数を返す（to - from）。 */
 export function duration(from: TimePoint, to: TimePoint, calendar: Calendar): number {
   return durationNormalized(normalize(from, calendar), normalize(to, calendar));
 }
 
 /**
- * State-continuation test on normalized values: returns true when `point` lies
- * in the half-open interval [startInclusive, endExclusive). When
- * `endExclusive` is null the interval is open on the right (no end — the state
- * continues indefinitely), so the test is simply point >= start. This encodes
- * FR-55: a state continues from its start time up to (but not including) the
- * next anchor's start time.
+ * 正規化値に対する状態継続の判定を行う。`point` が半開区間 [startInclusive, endExclusive) に
+ * 含まれるなら true を返す。`endExclusive` が null のときは右側が開いた区間（終了なし、
+ * 状態が永続する）となり、point >= start の判定だけを行う。
+ * これは FR-55（状態は開始時刻から次の歴史の錨の開始時刻の直前まで継続する）を実装したものである。
  */
 export function isWithinNormalized(
   point: Normalized,
@@ -208,9 +197,8 @@ export function isWithinNormalized(
 }
 
 /**
- * State-continuation test on TimePoints under a calendar. Routes through the
- * same normalization and comparison as everything else (単一の真実源).
- * `endExclusive === null` means an open-ended interval.
+ * 暦のもとで TimePoint に対する状態継続の判定を行う。他の処理と同じ正規化と比較を通す（単一の真実
+ * 源）。`endExclusive === null` は終了のない区間を表す。
  */
 export function isWithin(
   point: TimePoint,
@@ -226,8 +214,9 @@ export function isWithin(
 }
 
 /**
- * 時刻が `intervals`（半開区間。終わりの null は「ずっと先まで」）のどれかに入るかを答える関数を作る。区間は 1 度だけ
- * 正規化する。多くの時刻を多くの区間と比べる所（歴史の錨の数だけ、どちらもある）は、これで引く。
+ * 時刻が `intervals`（半開区間。終わりの null は終了なし）のどれかに含まれるかを判定する関数を
+ * 返す。区間は 1 度だけ正規化する。多数の時刻と多数の区間を比較する箇所（どちらも歴史の錨の数に
+ * 比例する）では、この関数を使う。
  */
 export function intervalsTest(
   intervals: readonly { readonly start: TimePoint; readonly end: TimePoint | null }[],
@@ -244,8 +233,8 @@ export function intervalsTest(
 }
 
 /**
- * 半開区間 [aStart, aEnd) と [bStart, bEnd) が重なるか（終わりの null は「ずっと先まで」）。端が接するだけ
- * （`aEnd` と `bStart` が同じ時刻）は重ならない。
+ * 半開区間 [aStart, aEnd) と [bStart, bEnd) が重なるかを判定する。終わりの null は終了なしを表す。
+ * 端が接するだけの場合（`aEnd` と `bStart` が同じ時刻）は重ならない。
  */
 export function intervalsOverlap(
   aStart: TimePoint,
@@ -257,7 +246,9 @@ export function intervalsOverlap(
   return (bEnd === null || compare(aStart, bEnd, calendar) < 0) && (aEnd === null || compare(bStart, aEnd, calendar) < 0);
 }
 
-/** 時刻を古い順に並べ、同じ時刻の 2 つ目以降を除く（同じ時刻どうしは、先に渡されたものを残す）。 */
+/**
+ * 時刻を古い順に並べ、同じ時刻の 2 つ目以降を除外する。同じ時刻どうしでは、先に渡されたものを残す。
+ */
 export function sortUniqueTimes(times: readonly TimePoint[], calendar: Calendar): TimePoint[] {
   const sorted = [...times].sort((a, b) => compare(a, b, calendar));
   const out: TimePoint[] = [];
