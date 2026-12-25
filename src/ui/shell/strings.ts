@@ -52,6 +52,12 @@ export const APP_STRINGS = {
    */
   ringAddedWithSharedVertices: (count: number): string => `穴・飛び地を追加しました${sharedVerticesNote(count)}`,
   /**
+   * B669: 穴・飛び地の追加・削除は、より新しい年の歴史の錨へは反映しない。`copyButton` は、反映するときに使う
+   * ボタンの名前（`ANCHOR_EDIT_STRINGS.openButton`）。
+   */
+  ringEditNotInNewer: (at: string, first: string, count: number, copyButton: string): string =>
+    `${at}の穴・飛び地の変更は、${first}以降の記録 ${String(count)} 件には反映していません。反映するには、その歴史の錨で［${copyButton}］を使用します。`,
+  /**
    * 増分 3 の手直し A1: 共有した頂点を動かすと、**次にその頂点が本当に動く記録まで**
    * 前へ引き継ぐ。何年の記録に効いたかを言わないと、利用者は「この年しか直っていない」と
    * 思い込む（設計書 §H.5 は結果を過去形で言い切り、副次的な結果を丸括弧で添える書式）。
@@ -243,6 +249,7 @@ export const MENU_ITEM_LABELS = {
   'edit.delete': '削除',
   'edit.deselect': '選択解除',
   'edit.createAnchorHere': 'この年に歴史の錨を作成',
+  'edit.anchorItems': '歴史の錨にほかの錨の項目を写す',
   // 増分 5 の手直し E1: モードの 3 ボタンが鍵 1 個になったので、**同じ働きの 3 つの
   // 名前を 1 つにする**（鍵のボタン・メニュー・右クリック）。右クリックの
   // `map/MapContextMenu.tsx` は元からこの写像表を引いているので、置き場は 1 本のまま。
@@ -682,6 +689,8 @@ export const TOOLTIPS: Readonly<Record<string, string>> = {
     '距離を測ります（地図上で 2 点をクリックします）。もう一度押すと測量を終了します。閲覧のみの状態でも使えます',
   'edit.createAnchorHere':
     '表示中の年に、選択中の地物の歴史の錨を作成します（この年から形や名前を変更できます）',
+  'edit.anchorItems':
+    '選択中の地物の歴史の錨に、1 つ古い錨か 1 つ新しい錨の名前・形などを項目ごとに写します',
   'help.about': 'アプリの情報を表示します',
   'help.shortcuts': 'キーボードショートカットの一覧を表示します',
   'help.diagnostics': 'エラーログとアプリ概要の診断情報を表示します',

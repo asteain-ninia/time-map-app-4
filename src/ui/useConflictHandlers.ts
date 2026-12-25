@@ -1,6 +1,7 @@
 // 確定が重なりで止まったときの受け口（道具ごとに重なりの解決の板を開く）と、板の確定・取りやめ・道具の構え直しを
 // 持つ hook と、板を開いている間に App が持つ状態の型。組み立て（App.tsx）が 1 か所で呼ぶ。
 
+import { ringEditNotInNewerText } from './ring-edit/newer-anchors';
 import {
   useCallback,
   type Dispatch,
@@ -457,6 +458,7 @@ export function useConflictHandlers({
       // uses (教訓 5.11). A FeatureDeleted delete carries no surviving feature, so no
       // preference is set (the deleted id drops from selection).
       const fid = proposal.snapshot.feature?.id;
+      const before = store.getState().domain;
       setConflictState({
         pending: result,
         applyResolutionsWithProgress: ringEditBootstrap.applyResolutionsWithProgressFor(proposal),
@@ -465,7 +467,13 @@ export function useConflictHandlers({
         // 穴・飛び地の追加は輪郭を描く。削除は何も描かない。
         drawnShape,
         anchorTime: proposal.anchorTime,
-        ...(fid !== undefined ? { preference: { featureId: fid } } : {}),
+        ...(fid !== undefined
+          ? {
+              preference: { featureId: fid },
+              // より新しい年の歴史の錨へは反映しないことを、直接の確定と同じ文で言う（B669）。
+              resolvedNote: (after: DomainRoot) => ringEditNotInNewerText(before, after, fid, proposal.anchorTime),
+            }
+          : {}),
         // やめたら、確定を押す前の局面へ戻す（追加の道具と同じ考え。B491）。打った点は残る。
         ...(resume !== undefined
           ? { resumeTool: { run: resume, text: RESUMED_TEXT.tool } }

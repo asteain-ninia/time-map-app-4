@@ -28,6 +28,7 @@ export const COMMAND_LABEL_TEXT = {
   editColor: '色の変更',
   editNote: '作業メモの変更',
   createAnchor: '歴史の錨の追加',
+  anchorEdit: '歴史の錨の編集',
   // 輪郭の道具（増分 5 の手直し E3）。「リング」は内部語なので §H.1 の第一表記「穴・飛び地」で言う。
   ringAdd: '穴・飛び地の追加',
   ringDelete: '穴・飛び地の削除',

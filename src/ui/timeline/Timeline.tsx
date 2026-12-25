@@ -105,6 +105,8 @@ export interface TimelineProps<S> {
   readonly onRequestAnchorDelete?: (entry: AnchorEntry) => void;
   /** 右クリック「この錨の開始年を変える」: 素性欄の存続期間の欄を開いて焦点を置く。 */
   readonly onRequestAnchorStartEdit?: (entry: AnchorEntry) => void;
+  /** 右クリック「ほかの錨から項目を写す」: その錨の年へ移動してから、確認の画面を合成ルートが出す。 */
+  readonly onRequestAnchorItemsEdit?: (entry: AnchorEntry) => void;
   /**
    * 右クリック「○年に終わったことにする」（B66）: その錨の年で、素性欄のボタンと同じ
    * 「この年で終了する」の経路（影響の板・確定・取り消し 1 回）を合成ルートが通す。
@@ -132,6 +134,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
     onRequestCreateAnchor,
     onRequestAnchorDelete,
     onRequestAnchorStartEdit,
+    onRequestAnchorItemsEdit,
     onRequestEndAtAnchor,
     endAtAnchorRefusal,
   } = props;
@@ -722,6 +725,13 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
             });
           }
           return;
+        case RAIL_MENU_ITEM.EditAnchorItems:
+          if (request.kind === 'anchor') {
+            jumpTo(request.entry.start, () => {
+              onRequestAnchorItemsEdit?.(request.entry);
+            });
+          }
+          return;
         case RAIL_MENU_ITEM.EndAtAnchor:
           if (request.kind === 'anchor') onRequestEndAtAnchor?.(request.entry);
           return;
@@ -760,6 +770,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
       railMenu,
       jumpTo,
       onRequestAnchorStartEdit,
+      onRequestAnchorItemsEdit,
       onRequestAnchorDelete,
       onRequestEndAtAnchor,
       onRequestCreateAnchor,

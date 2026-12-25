@@ -55,7 +55,7 @@ function mount(options: { readonly marked?: readonly string[]; readonly centerLo
   const announceResult = (): void => {};
   function Host(): JSX.Element {
     const { reparentBootstrap: b, onReparentCommitted } = useToolHost({
-      store, sharedMint: mint, recordCommit, calendar, announceResult, readCamera,
+      store, sharedMint: mint, recordCommit, calendar, announceResult, announceAfterResult: announceResult, readCamera,
     });
     return (
       <>
