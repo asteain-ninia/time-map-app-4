@@ -18,7 +18,7 @@
 // 同じ入力に対して常に同じ出力を返す。
 
 import { coordinatesEqual, createCoordinate, type WorldCoordinate } from '../coordinate';
-import { ringStrictlyContains } from '../geometry/predicates';
+import { ringStrictlyContains } from '../geometry/ring-relation';
 import { quantizeCoordinate, quantizeScalar } from '../geometry/quantize';
 import { unwrapClosedLonSequence, unwrapLonSequence, wrapLonDeg } from './longitude';
 import { planarRingSignedAreaX2 } from './planar-area';

@@ -36,12 +36,12 @@ import {
 import {
   ringHasZeroLengthEdge,
   ringIsCollinear,
-  ringLiesWithinRing,
   SEGMENT_RELATION,
   segmentsIntersect,
 } from './predicates';
 import { QUANTIZE_SCALE, quantizeMultiPolygon, toCell } from './quantize';
 import { restoreCutBoundary } from './restore-cut-boundary';
+import { ringLiesWithinRing } from './ring-relation';
 import { isSliverPolygon } from './sliver';
 import {
   EMPTY_MULTI_POLYGON,

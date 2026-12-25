@@ -138,6 +138,19 @@ describe('alignMultiPolygon は、穴の中の飛び地だけを穴の周へ置�
     expect(netArea(out)).toBeCloseTo(400 + 400 - 100 + 4, 6);
   });
 
+  it('穴の斜めの辺の途中に頂点が乗る飛び地も、穴の周へ動く（B636・B637）', () => {
+    // 飛び地の頂点は、穴の辺 (181,-3)→(182.2,0.6) の途中にちょうど乗る。
+    const hole: GeoRing = [c(181, -3), c(184.9, -3), c(184.9, 4.2), c(182.2, 0.6)];
+    for (const [x, y] of [[181.1, -2.7], [181.4, -1.8], [181.8, -0.6]] as const) {
+      const touching: GeoRing = [c(x, y), c(183.3, -2.1), c(183.3, -1.1)];
+      const sharing: GeoRing = [c(181.1, -2.7), c(183.3, -2.1), c(x + 0.3, y + 0.9)];
+      for (const island of [touching, sharing]) {
+        const out = alignMultiPolygon([piece(A), piece(B, hole), piece(island)]);
+        expect(lonRange(out[2]![0]!)[0]).toBeCloseTo(lonRange(island)[0], 6);
+      }
+    }
+  });
+
   it('穴の縁に辺で接する飛び地も穴の周へ動く', () => {
     const out = alignMultiPolygon([piece(A), piece(B, B_HOLE), piece(box(183, -1, 185, 1))]);
     expect(lonRange(out[2]![0]!)).toEqual([183, 185]);
