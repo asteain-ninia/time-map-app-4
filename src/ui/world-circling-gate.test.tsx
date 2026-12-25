@@ -233,11 +233,4 @@ describe('一周の輪の頂点の削除', () => {
     const lost = new VanishApp(project([one(circlingLeaf('A', three), three), one(plain('B', under), under)]));
     expect(lost.deleteVertices('B', 1000, ['m']).status).toContain('rejected');
   });
-
-  it('理由を言って断る', () => {
-    const app = new VanishApp(project([one(cap, CAP)]));
-    expect(app.deleteVertices('A', 1000, ['a0']).status).toBe(
-      'refused: 選択した頂点は世界を一周する輪郭の頂点のため、まだ削除できません。',
-    );
-  });
 });

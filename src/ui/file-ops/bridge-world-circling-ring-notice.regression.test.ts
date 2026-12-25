@@ -1,4 +1,4 @@
-// B660: 極を囲んで世界を一周する輪を、開いた後に地物の名前と年つきで 1 回知らせる。読み込みは止めず、記録は変えない。
+// B660: 普通の輪と記録されたまま、極を囲んで世界を一周する輪を、開いた後に地物の名前と年つきで 1 回知らせる。読み込みは止めず、記録は変えない。
 import { expect, it, vi } from 'vitest';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { history } from '../../domain/deletion/fixtures';
@@ -6,7 +6,7 @@ import { createLeafFeature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
 import { serialize, type DomainProject } from '../../domain/persistence';
-import { createShape, createTerritoryRing } from '../../domain/ring';
+import { createShape, createTerritoryRing, type PoleSide } from '../../domain/ring';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex } from '../../domain/vertex';
 import { buildFileCommandPorts, type FileOpsHost } from './bridge';
@@ -18,13 +18,13 @@ const CIRCLING: Points = [[-150, -70], [-90, -65], [-30, -72], [30, -68], [90, -
 const FOLD: Points = [[0, 0], [20, 0], [20, 2], [20, 19], [20, 18], [20, 20], [0, 20]];
 const SQUARE: Points = [[40, 0], [60, 0], [60, 20], [40, 20]];
 
-function entry(id: string, name: string, year: number, points: Points) {
+function entry(id: string, name: string, year: number, points: Points, circlingSide?: PoleSide) {
   const vertices = points.map(([lon, lat], i) => createVertex(asVertexId(`${id}:${String(i)}`), { lon, lat }));
   const feature = createLeafFeature(
     asFeatureId(id),
     createBasicAttributes(name, 0, 1),
     createColorInfo(true, '#102030', '#405060', '#708090'),
-    createShape([createTerritoryRing(asRingId(`r-${id}`), vertices.map((v) => v.id))]),
+    createShape([createTerritoryRing(asRingId(`r-${id}`), vertices.map((v) => v.id), undefined, circlingSide)]),
   );
   return history(id, [{ year, features: [feature], vertices }]);
 }
@@ -86,8 +86,11 @@ it('壊れた領土リングとは別々に数えて知らせる', async () => {
   expect(reportWorldCirclingRings).toHaveBeenCalledWith([{ featureName: '南極大陸', at: timePointYear(1900) }]);
 });
 
-it('一周する輪が無ければ知らせない', async () => {
-  const { host, reportWorldCirclingRings } = setup([entry('S', '四角', 1000, SQUARE)]);
+it('一周する輪が無いか、一周と記録されていれば知らせない', async () => {
+  const { host, reportWorldCirclingRings } = setup([
+    entry('S', '四角', 1000, SQUARE),
+    entry('A', '南極大陸', 1900, CIRCLING, 'south'),
+  ]);
   await openCommand(buildFileCommandPorts(host));
   expect(reportWorldCirclingRings).not.toHaveBeenCalled();
 });

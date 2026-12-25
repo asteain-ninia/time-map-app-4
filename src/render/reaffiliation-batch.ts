@@ -22,6 +22,9 @@
 
 import type { GeoMultiPolygon } from '../domain/geometry/types';
 
+import type { WorldArea } from '../domain/world-ring/world-ring';
+
+import { worldShapeOutline } from './feature-layer';
 import type { DrawPrimitive, PolygonShapePrimitive } from './map-renderer';
 import type { WorldPoint } from './vtransform';
 
@@ -84,6 +87,16 @@ export const DEFAULT_MARKED_TARGET_STYLE: TargetHighlightStyle = {
   strokeWidthPx: 3,
 };
 
+/** 世界を一周する輪郭を持つ面（技術方針 §6.27）。平らな多角形では書けないので、面の計算の形で渡す。 */
+export interface CirclingTargetShape {
+  readonly world: WorldArea;
+  /** 範囲を測るための、1 周分の輪。 */
+  readonly range: GeoMultiPolygon;
+}
+
+/** 強調する面 1 つの形。 */
+export type TargetShape = GeoMultiPolygon | CirclingTargetShape;
+
 function toWorldPoint(c: { readonly lon: number; readonly lat: number }): WorldPoint {
   return { lon: c.lon, lat: c.lat };
 }
@@ -92,19 +105,24 @@ function toWorldPoint(c: { readonly lon: number; readonly lat: number }): WorldP
  * 1 件分の強調用描画要素を作成する。解決済みのマルチポリゴン形状を指定スタイルの塗りと太い外周線で
  * 描く（FR-21 の even-odd 塗り）。`undefined` または空の形状の場合は描画要素を作らない。
  * 教訓 5.18 のとおり、形状の欠落は現在の歴上点で対象 ID の末端地物が存在しない場合などにおける
- * 「強調すべきものがない」という正当な状態である。
+ * 「強調すべきものがない」という正当な状態である。世界を一周する輪郭を持つ面は、面の塗りと同じ描き方を使うので、
+ * 外周線は海岸線にだけ引かれる。
  */
 function shapePrimitive(
-  shape: GeoMultiPolygon | undefined,
+  shape: TargetShape | undefined,
   style: TargetHighlightStyle,
 ): DrawPrimitive | undefined {
-  if (shape === undefined || shape.length === 0) return undefined;
-  const pieces: PolygonShapePrimitive['pieces'] = shape.map((poly) =>
+  if (shape === undefined) return undefined;
+  const circling = 'world' in shape;
+  const flat = circling ? shape.range : shape;
+  if (flat.length === 0) return undefined;
+  const pieces: PolygonShapePrimitive['pieces'] = flat.map((poly) =>
     poly.map((ring) => ring.map(toWorldPoint)),
   );
   return {
     kind: 'shape',
     pieces,
+    ...(circling ? { world: worldShapeOutline(shape.world) } : {}),
     fill: style.fill,
     stroke: style.stroke,
     strokeWidthPx: style.strokeWidthPx,
@@ -119,7 +137,7 @@ function shapePrimitive(
  */
 export interface MergeHighlightInput {
   /** 結合の対象すべての形（選択した順。集約地物なら、その下の末端地物それぞれの形）。 */
-  readonly targetShapes: readonly GeoMultiPolygon[];
+  readonly targetShapes: readonly TargetShape[];
 }
 
 /**
@@ -147,9 +165,9 @@ export function buildMergeHighlight(
  */
 export interface ReparentHighlightInput {
   /** 移動する地物すべての形状。集約地物の場合は、配下の末端地物それぞれの形状。 */
-  readonly targetShapes: readonly GeoMultiPolygon[];
+  readonly targetShapes: readonly TargetShape[];
   /** 移動先（新しい上位領域）すべての形状。集約地物の場合は、配下の末端地物それぞれの形状。 */
-  readonly newParentShapes: readonly GeoMultiPolygon[];
+  readonly newParentShapes: readonly TargetShape[];
 }
 
 /**
@@ -167,7 +185,7 @@ export interface MarkedHighlightInput {
    * ホストは下位領域の和集合（`resolveFeatureArea`）を解決して渡す（反証 1-2: 集約地物に印を
    * 付けても地図に何も出なかった）。
    */
-  readonly markedShapes: readonly (GeoMultiPolygon | undefined)[];
+  readonly markedShapes: readonly (TargetShape | undefined)[];
   /** 点情報の位置。点情報と線情報は専用の描画要素で出力する（反証 1-2）。 */
   readonly markedPoints?: readonly (WorldPoint | undefined)[];
   /** 線情報の折れ線（2 点以上）。 */

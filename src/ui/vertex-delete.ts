@@ -13,7 +13,7 @@
 //
 // It NEVER re-implements the削除 thresholds: it chains the domain's SINGLE
 // {@link deleteVertices} over the evolving in-memory feature (2点未満で線削除 /
-// 3点未満でリード削除 U07 / 領土0で面削除 / 点は点情報削除 — all decided by deleteVertex,
+// 最低の点数（普通の輪 3・世界を一周する輪 1）を割るとリング削除 U07 / 領土0で面削除 / 点は点情報削除 — all decided by deleteVertex,
 // edit-ops.ts). Pure: the caller passes the live root + time + selection.
 
 import { emptiedPlansAfterVanish } from '../domain/affiliation/emptied-parents';
@@ -235,14 +235,6 @@ export function buildVertexDeletePlan(
   // from the feature is a stale target → deleteVertex returns undefined → skipped.)
   const orderedTargets = orderedSelectedVertexIds(feature0, selection.vertexIds);
   if (orderedTargets.length === 0) return null; // nothing on this feature is selected.
-
-  // 世界を一周する輪からの頂点の削除は、まだ作っていない。何も言わずに飛ばすと、選んだ頂点が残る理由が分からない。
-  if (
-    feature0.kind === FEATURE_KIND.Leaf &&
-    feature0.shape.rings.some((ring) => ring.circlingSide !== undefined && ring.vertexIds.some((id) => selection.vertexIds.has(id)))
-  ) {
-    return { kind: 'refused', featureId: feature0.id, message: APP_STRINGS.vertexDeleteRefusedWorldCircling };
-  }
 
   // 削除の繰り返しは中核の 1 本（`deleteVertices`）: 輪は削除のたびに結果の地物から引き直す。閾値を割ったら
   // そこで止まり、その年の写しから地物を外す削除（deletedFeatureId の写し）になる ―― 全部の歴史の錨の削除ではない。

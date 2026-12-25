@@ -720,7 +720,7 @@ export function longEdgeViolationsIntroduced(
       const old = prior.features.find((f) => f.id === feature.id);
       if (old === undefined) continue;
       const oldRuns = new Map(vertexRunsOf(old).map((r) => [r.key, r.ids]));
-      const broken = vertexRunsOf(feature).some(({ key, ids, closed }) => {
+      const broken = vertexRunsOf(feature).some(({ key, ids, closed, circling }) => {
         const oldIds = oldRuns.get(key);
         if (oldIds === undefined) return false;
         const coordinates = ringCoordinates(ids, vertices);
@@ -728,7 +728,7 @@ export function longEdgeViolationsIntroduced(
         if (coordinates === undefined || oldCoordinates === undefined) return false;
         // 形の変わらない輪は測らない（名前の変更や、隣の輪だけが変わった錨）。
         if (sameCoordinates(coordinates, oldCoordinates)) return false;
-        return introducedLongEdgeStartIndexes({ ids: oldIds, coordinates: oldCoordinates }, { ids, coordinates }, closed, hints).length > 0;
+        return introducedLongEdgeStartIndexes({ ids: oldIds, coordinates: oldCoordinates }, { ids, coordinates }, closed, { ...hints, circling }).length > 0;
       });
       if (broken) out.push(gateViolation(feature, at, [], RING_BREAK.LongEdge, after.histories, calendar));
     }

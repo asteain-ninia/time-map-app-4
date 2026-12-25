@@ -872,6 +872,11 @@ function worldParts(area: WorldArea, toleranceDeg: number): WorldParts {
   return parts;
 }
 
+/** 世界を一周する輪を持つ面を、簡略化せずに描く形に直す。道具の対象の強調が、面の塗りと同じ直し方で使う。 */
+export function worldShapeOutline(area: WorldArea): WorldShapeOutline {
+  return worldParts(area, 0).outline;
+}
+
 /**
  * 1 つの面情報の描画要素を作成する（FR-20 / FR-21 / FR-86）。
  * すべての領土・穴・飛び地を含む形状全体を、単一の塗り色と線色を持つ 1 つの `PolygonShapePrimitive`

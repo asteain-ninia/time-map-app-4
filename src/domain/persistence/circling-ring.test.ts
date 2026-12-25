@@ -168,9 +168,12 @@ describe('検査', () => {
     expect(later({ id: outer.id, points: outer.points })).toBeGreaterThan(0);
   });
 
-  it('記録どおりに一周しない輪は、一周の輪でなく壊れた輪として知らせる', () => {
+  it('一周と記録された輪は知らせず、普通の輪と記録されたまま一周する輪と、記録どおりに一周しない輪だけを知らせる', () => {
     const kinds = (...specs: Spec[]) => detectTerritoryRingNotices(projectOf(...specs).histories, CAL).map((row) => row.kind);
-    expect(kinds({ id: 'r', points: [[0, 60]], side: 'north' })).toEqual(['world-circling-ring']);
+    const around: Points = [[0, 60], [120, 60], [-120, 60]];
+    expect(kinds({ id: 'r', points: [[0, 60]], side: 'north' })).toEqual([]);
+    expect(kinds({ id: 'r', points: around, side: 'south' })).toEqual([]);
+    expect(kinds({ id: 'r', points: around })).toEqual(['world-circling-ring']);
     expect(kinds({ id: 'r', points: box(0, 0, 10, 10), side: 'north' })).toEqual(['broken-territory-ring']);
   });
 

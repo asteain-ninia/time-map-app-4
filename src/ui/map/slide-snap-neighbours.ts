@@ -71,7 +71,7 @@ import type { Feature, LeafFeature } from '../../domain/feature';
 import { FEATURE_KIND } from '../../domain/feature';
 import type { GeoPolygon, GeoRing } from '../../domain/geometry/types';
 import { alignMultiPolygon, anchorLonToRef, ringLonExtentCenter, shortestLonDeltaDeg, unwrapRingAnchored, unwrapRingClosed, wholeTurnsOver, LONGITUDE_PERIOD } from '../../domain/geo/index';
-import type { Ring } from '../../domain/ring';
+import { shapeCirclesWorld, type Ring } from '../../domain/ring';
 import type { RingId, VertexId } from '../../domain/ids';
 import { getVertex, type VertexStore } from '../../domain/vertex';
 import { quantizeCoordinate } from '../../domain/geometry/quantize';
@@ -80,6 +80,7 @@ import { expandBBox, multiPolygonBBox, type BBox } from '../../domain/spatial/bb
 import { SpatialIndex, type IndexEntry } from '../../domain/spatial/rtree';
 import { complete, completeEquals, type CompleteTimePoint } from '../../domain/time/time-point';
 import { featuresAt, verticesAt } from '../live-lookup';
+import { circlingWalls, type WallVertexIds } from './circling-walls';
 
 /** 近傍クエリが参照する実行中のドメインコンテキストである。フレームごとに最新の状態を読む。 */
 export interface NeighboursContext {
@@ -144,7 +145,7 @@ function isEdgeAddSharedEdge(
  * 該当する片はドラッグに伴って変形する。
  */
 function pieceHasEdgeAddSharedEdge(
-  polygonVertexIds: readonly (readonly VertexId[])[] | undefined,
+  polygonVertexIds: readonly WallVertexIds[] | undefined,
   pair: EdgeAddPair | undefined,
 ): boolean {
   if (polygonVertexIds === undefined || pair === undefined) return false;
@@ -174,7 +175,7 @@ function ringEdges(
   featureId: string,
   ringTag: string,
   ring: GeoRing,
-  vertexIds: readonly VertexId[] | undefined,
+  vertexIds: WallVertexIds | undefined,
   moving: MovingVertexIds,
   edgeAddPair?: EdgeAddPair,
 ): BoundaryEdge[] {
@@ -187,6 +188,8 @@ function ringEdges(
     const b = ring[j]!;
     const aId = vertexIds?.[i];
     const bId = vertexIds?.[j];
+    // 一周の面を極までふさぐ辺は、本物の境ではないので壁にしない（`circling-walls.ts`）。
+    if (vertexIds !== undefined && (aId === undefined || bId === undefined)) continue;
     // ドラッグ操作と一緒に動く辺は、このフレームでは障害物ではない。
     if ((aId !== undefined && moving.has(aId)) || (bId !== undefined && moving.has(bId))) {
       continue;
@@ -209,7 +212,7 @@ function polygonEdges(
   featureId: string,
   polyIndex: number,
   polygon: GeoPolygon,
-  polygonVertexIds: readonly (readonly VertexId[])[] | undefined,
+  polygonVertexIds: readonly WallVertexIds[] | undefined,
   moving: MovingVertexIds,
   edgeAddPair?: EdgeAddPair,
 ): BoundaryEdge[] {
@@ -233,15 +236,16 @@ function polygonEdges(
 function resolveTerminalGeometry(
   feature: Feature,
   store: VertexStore,
-): { polygons: readonly GeoPolygon[]; vertexIds: readonly (readonly (readonly VertexId[])[])[]; ownedVertexIds: ReadonlySet<string> } | undefined {
+): { polygons: readonly GeoPolygon[]; vertexIds: readonly (readonly WallVertexIds[])[]; ownedVertexIds: ReadonlySet<string> } | undefined {
   if (feature.kind !== FEATURE_KIND.Leaf) return undefined;
   const pieces = leafShapePieces(feature.shape);
   if (pieces === undefined) return undefined;
   // 既に得たグループ分けを使って解決する。ここで `resolveLeafShape` を呼ぶと、
   // すべての末端地物で `leafShapePieces` が二重に実行される（HB4-2 review #4）。
-  const polygons = resolveShapePieces(pieces, store);
+  const circling = shapeCirclesWorld(feature.shape) ? circlingWalls(feature, store) : undefined;
+  const polygons = circling?.polygons ?? resolveShapePieces(pieces, store);
   if (polygons === undefined) return undefined;
-  const vertexIds = pieces.map((piece) => piece.map((ring) => ring.vertexIds));
+  const vertexIds = circling?.vertexIds ?? pieces.map((piece) => piece.map((ring) => ring.vertexIds));
   const ownedVertexIds = new Set<string>();
   for (const piece of pieces) {
     for (const ring of piece) {
@@ -297,7 +301,7 @@ type MovingPositions = ReadonlyMap<string, WorldCoordinate>;
  */
 function previewPolygon(
   polygon: GeoPolygon,
-  polygonVertexIds: readonly (readonly VertexId[])[] | undefined,
+  polygonVertexIds: readonly WallVertexIds[] | undefined,
   movingPositions: MovingPositions,
 ): GeoPolygon {
   if (polygonVertexIds === undefined || movingPositions.size === 0) return polygon;
@@ -493,7 +497,7 @@ interface NearTerminal {
    * である。座標の比較では判別できないため、フレームごとの問い合わせで静止した境界とドラッグに
    * 伴って動く境界を見分けるために保持する（HB4-2、診断 H5 / R3 日付変更線）。
    */
-  readonly vertexIds: readonly (readonly (readonly VertexId[])[])[];
+  readonly vertexIds: readonly (readonly WallVertexIds[])[];
   /**
    * この末端地物のすべてのリングが参照する頂点 ID の集合。
    * ドラッグでこの地物が変形するかを高速に判定するために使う。
@@ -577,7 +581,8 @@ function buildNeighbours(root: DomainProject, time: TimePoint): NeighboursBuild 
     const geometry = resolveTerminalGeometry(f, store);
     if (geometry === undefined) continue;
     const { vertexIds, ownedVertexIds } = geometry;
-    const polygons = continuousPolygons(geometry.polygons);
+    // 一周の面は、ふさいだ時点で連続の経度になっている。
+    const polygons = shapeCirclesWorld(f.shape) ? geometry.polygons : continuousPolygons(geometry.polygons);
     if (polygons.length === 0) continue;
     const box = multiPolygonBBox(polygons);
     if (box === undefined) continue;
@@ -1076,7 +1081,8 @@ export function createNeighboursQuery(
       if (cached === undefined) { cached = new Map(); parentGeometry.set(feature, cached); }
       if (!cached.has(parent.id)) {
         const raw = ringCoordinates(parent, store);
-        if (raw === undefined || raw.length < 3) cached.set(parent.id, undefined);
+        // 一周の親は、点をつないだだけでは閉じた領域にならない。ここでは止めず、外へ出たかは確定の関門が見る。
+        if (raw === undefined || raw.length < 3 || parent.circlingSide !== undefined) cached.set(parent.id, undefined);
         else {
           // U05 は、確定済みのルートと時刻ごとに 1 回だけ、経度を連続した値に直した閉じたリングを
           // 返す。
@@ -1350,13 +1356,13 @@ function referencesAny(owned: ReadonlySet<string>, moving: MovingVertexIds): boo
  * 動かないほかのポリゴン片は引き続き障害物として機能する。
  */
 function pieceReferencesMoving(
-  polygonVertexIds: readonly (readonly VertexId[])[] | undefined,
+  polygonVertexIds: readonly WallVertexIds[] | undefined,
   moving: MovingVertexIds,
 ): boolean {
   if (polygonVertexIds === undefined || moving.size === 0) return false;
   for (const ids of polygonVertexIds) {
     for (const id of ids) {
-      if (moving.has(id)) return true;
+      if (id !== undefined && moving.has(id)) return true;
     }
   }
   return false;

@@ -13,7 +13,7 @@
 //
 // Thresholds (spec §スコープ):
 //   - line vertex delete → if remaining < 2, delete the LINE feature itself.
-//   - leaf ring vertex delete → if a ring drops below 3, delete that ring via U07
+//   - leaf ring vertex delete → if a ring drops below its minimum (3, or 1 for a circling ring), delete that ring via U07
 //     reorganization; if the leaf then has no territory ring, delete the LEAF.
 
 import { deleteRingAndReorganize } from '../ring-hierarchy';
@@ -27,7 +27,7 @@ import {
   type LineFeature,
   type PointFeature,
 } from '../feature';
-import { RING_KIND, withRingVertexIds, type Ring, type Shape } from '../ring';
+import { minRingVertexCount, RING_KIND, withRingVertexIds, type Ring, type Shape } from '../ring';
 import { createCommandResult, type CommandResult } from '../command/result';
 import type { DomainId, FeatureId, RingId, VertexId } from '../ids';
 
@@ -229,8 +229,8 @@ export function deleteLineVertex(
 }
 
 /**
- * Delete a vertex from a leaf ring. If the affected ring drops below 3 vertices,
- * that ring is removed via U07's reorganization (交互構造再編を U07 へ委譲, spec
+ * Delete a vertex from a leaf ring. If the affected ring drops below its minimum
+ * ({@link minRingVertexCount}: 3, or 1 for a ring that circles the world), that ring is removed via U07's reorganization (交互構造再編を U07 へ委譲, spec
  * §依存 U07). If the leaf then has no TERRITORY ring left, the LEAF feature itself
  * is deleted (領土リングが0で面情報削除).
  */
@@ -244,20 +244,16 @@ export function deleteLeafVertex(
   // no-op 'surviving' result → a ghost history entry (Codex true-positive).
   const targetRing = feature.shape.rings.find((r) => r.id === ringId);
   if (targetRing === undefined || !targetRing.vertexIds.includes(vertexId)) return undefined;
-  // 世界を一周する輪は、最低の点の数も、残りの点のつなぎ方も普通の輪と違う。画面は理由を言って断る
-  // （`ui/vertex-delete.ts`）。
-  if (targetRing.circlingSide !== undefined) return undefined;
-
   const rings: Ring[] = [];
-  let droppedBelow3 = false;
+  let belowMinimum = false;
   for (const ring of feature.shape.rings) {
     if (ring.id !== ringId) {
       rings.push(ring);
       continue;
     }
     const remaining = ring.vertexIds.filter((id) => id !== vertexId);
-    if (remaining.length < 3) {
-      droppedBelow3 = true;
+    if (remaining.length < minRingVertexCount(ring)) {
+      belowMinimum = true;
       rings.push(ring); // keep for now; U07 reorganization removes it below.
     } else {
       rings.push(withRingVertexIds(ring, remaining));
@@ -265,7 +261,7 @@ export function deleteLeafVertex(
   }
 
   // Delegate ring removal + alternation re-organization to U07.
-  return leafReshaped(feature, droppedBelow3 ? deleteRingAndReorganize({ rings }, ringId) : { rings });
+  return leafReshaped(feature, belowMinimum ? deleteRingAndReorganize({ rings }, ringId) : { rings });
 }
 
 /**
