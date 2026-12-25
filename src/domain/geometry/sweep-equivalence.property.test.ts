@@ -1,4 +1,4 @@
-// Codex perf MED 根治の等価性ロック — ringSelfIntersects / ringsBoundaryCoincidentSameSide
+// Codex perf MED 根治の等価性ロック — ringSelfIntersects / sharesEdgeOnSameSide
 // の列挙をソートスイープへ置き換えたが、ペアごとの厳密判定は不変のはず。ここで
 // 「旧ナイーブ全対列挙のリファレンス実装」と結果一致することをプロパティで固定する
 // (列挙順だけが変わり結果集合は不変、の証明)。加えて 10 万頂点級の単純リングが
@@ -10,13 +10,13 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   POINT_LOCATION,
   pointInPolygon,
-  ringLiesWithinRing,
   ringSelfIntersects,
   segmentsIntersect,
   SEGMENT_RELATION,
   type PointLocation,
 } from './predicates';
-import { checkMultiPolygonInvariants, ringsBoundaryCoincidentSameSide } from './invariants';
+import { checkMultiPolygonInvariants } from './invariants';
+import { ringLiesWithinRing, sharesEdgeOnSameSide, toCellRing } from './ring-relation';
 import type { GeoRing } from './types';
 
 /** 向きの計算（`orient2d`）の回数。 */
@@ -77,7 +77,7 @@ describe('sort-and-sweep enumeration is result-equivalent to the naive all-pairs
     );
   });
 
-  it('ringsBoundaryCoincidentSameSide(sweep) === naive reference for random ring pairs', () => {
+  it('sharesEdgeOnSameSide(sweep) === naive reference for random ring pairs', () => {
     const naive = (a: GeoRing, b: GeoRing): boolean => {
       // Reference: the pre-sweep all-pairs Collinear scan (winding logic identical).
       const areaX2 = (r: GeoRing): number => {
@@ -112,7 +112,7 @@ describe('sort-and-sweep enumeration is result-equivalent to the naive all-pairs
     };
     fc.assert(
       fc.property(ringArb, ringArb, (a, b) => {
-        expect(ringsBoundaryCoincidentSameSide(a, b)).toBe(naive(a, b));
+        expect(sharesEdgeOnSameSide(toCellRing(a), toCellRing(b))).toBe(naive(a, b));
       }),
       { numRuns: 300 },
     );
@@ -166,7 +166,10 @@ describe('B490: 離れた辺を飛ばしても、点の内外と、輪が輪の�
     };
     const innerArb = fc.array(fc.record({ lon: fc.integer({ min: -3, max: 3 }), lat: fc.integer({ min: -3, max: 3 }) }),
       { minLength: 3, maxLength: 5 }) as fc.Arbitrary<GeoRing>;
-    fc.assert(fc.property(ringArb, innerArb, (outer, inner) => {
+    // 外周は自分と交わらない輪に限る（呼び手が先に確かめる）。同じ所を 2 度通る外周では、交差しても外へ出ないことがある。
+    const outerArb = fc.array(smallCoordArb, { minLength: 3, maxLength: 7 })
+      .filter((ring) => !naiveRingSelfIntersects(ring as GeoRing)) as fc.Arbitrary<GeoRing>;
+    fc.assert(fc.property(outerArb, innerArb, (outer, inner) => {
       const expected = naive(outer, inner);
       seen[expected ? 'true' : 'false'] += 1;
       expect(ringLiesWithinRing(outer, inner)).toBe(expected);

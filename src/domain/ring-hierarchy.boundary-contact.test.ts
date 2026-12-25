@@ -116,34 +116,27 @@ describe('子の輪の辺が、親の縁の上の頂点どうしを結んで親�
     },
   );
 
-  // ここから下は整数の座標だけで見る。相手の辺の途中に乗る頂点は、端数の斜めの座標では倍精度で辺から
-  // わずかに外れ、直す前から交差や外側と読まれることがある（同じ頂点を共有しない接し方の限界）。
-  it('親の辺の途中に頂点が乗り、親の辺の一部だけをなぞる穴は収まっている', () => {
-    // 穴の辺 (2,0)→(7,0) は親の辺 (0,0)→(10,0) の一部。
-    expect(
-      kindsOf([
-        { id: 't', points: L_SHAPE },
-        { id: 'h', points: [[2, 0], [7, 0], [3, 3]], parent: 't', hole: true },
-      ]),
-    ).toEqual([]);
-    // 親の辺の途中の 2 点 (6,4)・(4,6) を、凹んだ角 (4,4) 経由で結ぶ（凹みの縁をなぞる）。
-    expect(
-      kindsOf([
-        { id: 't', points: L_SHAPE },
-        { id: 'h', points: [[6, 4], [4, 4], [4, 6], [2, 2]], parent: 't', hole: true },
-      ]),
-    ).toEqual([]);
-  });
-
-  it('凹んだ角に辺の途中で触れて内側を通る穴は収まっている', () => {
-    // 辺 (2,6)→(6,2) は凹んだ角 (4,4) を通る。その両側は領土の内側。
-    expect(
-      kindsOf([
-        { id: 't', points: L_SHAPE },
-        { id: 'h', points: [[2, 6], [6, 2], [1, 1]], parent: 't', hole: true },
-      ]),
-    ).toEqual([]);
-  });
+  // 相手の辺の途中に乗る頂点は、端数の斜めの座標では度の値が辺からわずかに外れる（B637）。
+  it.each(SKEWS.map((skew, i) => [i, skew] as const))(
+    '親の辺の途中に頂点が乗って接するだけの穴も収まっている（座標の写し方 %i）',
+    (_i, skew) => {
+      const hole = (points: readonly Point[]) =>
+        kindsOf([
+          { id: 't', points: skewed(L_SHAPE, skew) },
+          { id: 'h', points: skewed(points, skew), parent: 't', hole: true },
+        ]);
+      // 穴の辺 (2,0)→(7,0) は親の辺 (0,0)→(10,0) の一部。
+      expect(hole([[2, 0], [7, 0], [3, 3]])).toEqual([]);
+      // 親の辺の途中に頂点 1 つで触れる。
+      expect(hole([[3, 0], [4, 2], [2, 3]])).toEqual([]);
+      // 親の辺の途中の 2 点 (6,4)・(4,6) を、凹んだ角 (4,4) 経由で結ぶ（凹みの縁をなぞる）。
+      expect(hole([[6, 4], [4, 4], [4, 6], [2, 2]])).toEqual([]);
+      // 辺 (2,6)→(6,2) は凹んだ角 (4,4) を通る。その両側は領土の内側。
+      expect(hole([[2, 6], [6, 2], [1, 1]])).toEqual([]);
+      // 凹みをまたぐ穴は、端数の座標でも収まっていない。
+      expect(hole([[2, 2], [8, 4], [4, 8]])).toEqual([RING_VIOLATION.HoleNotContained]);
+    },
+  );
 });
 
 describe('頂点が全部、相手の縁の上にある輪が、相手の内側に重なる（B613）', () => {
@@ -207,36 +200,40 @@ describe('頂点が全部、相手の縁の上にある輪が、相手の内側�
     },
   );
 
-  it('相手の辺の途中に頂点が乗って接するだけの飛び地は、重なりと読まない', () => {
-    // 整数の座標だけで見る（端数の斜めの座標での限界は、上の B614 の注記と同じ）。
-    // 相手の辺の一部だけを共有する。
-    expect(
-      kindsOf([
-        { id: 'a', points: SQUARE },
-        { id: 'b', points: [[10, 2], [15, 5], [10, 8]] },
-      ]),
-    ).toEqual([]);
-    // 相手の辺の途中に、頂点 1 つで触れる。
-    expect(
-      kindsOf([
-        { id: 'a', points: SQUARE },
-        { id: 'b', points: [[10, 5], [15, 2], [15, 8]] },
-      ]),
-    ).toEqual([]);
-    // 辺の途中で相手の角に触れる。
-    expect(
-      kindsOf([
-        { id: 'a', points: SQUARE },
-        { id: 'b', points: [[5, 15], [15, 5], [15, 15]] },
-      ]),
-    ).toEqual([]);
-    // 互いの辺の途中に頂点が乗る（ずれて並ぶ 2 つの四角）。
-    expect(
-      kindsOf([
-        { id: 'a', points: SQUARE },
-        { id: 'b', points: [[10, 5], [20, 5], [20, 15], [10, 15]] },
-      ]),
-    ).toEqual([]);
+  it.each(SKEWS.map((skew, i) => [i, skew] as const))(
+    '相手の辺の途中に頂点が乗って接するだけの飛び地は、重なりと読まない（座標の写し方 %i。B637）',
+    (_i, skew) => {
+      const beside = (points: readonly Point[]) =>
+        kindsOf([
+          { id: 'a', points: skewed(SQUARE, skew) },
+          { id: 'b', points: skewed(points, skew) },
+        ]);
+      // 相手の辺の一部だけを共有する。
+      expect(beside([[10, 2], [15, 5], [10, 8]])).toEqual([]);
+      // 相手の辺の途中に、頂点 1 つで触れる。
+      expect(beside([[10, 5], [15, 2], [15, 8]])).toEqual([]);
+      // 辺の途中で相手の角に触れる。
+      expect(beside([[5, 15], [15, 5], [15, 15]])).toEqual([]);
+      // 互いの辺の途中に頂点が乗る（ずれて並ぶ 2 つの四角）。
+      expect(beside([[10, 5], [20, 5], [20, 15], [10, 15]])).toEqual([]);
+      // 辺の上の頂点だけで内側に重なる飛び地は、端数の座標でも重なっている。
+      expect(beside([[5, 0], [10, 5], [0, 5]])).toEqual([RING_VIOLATION.EnclavesOverlap]);
+    },
+  );
+});
+
+describe('グリッドに合わせて配置した頂点が、斜めの辺の途中に乗る（B637）', () => {
+  // 0.1 度刻みの点だけで作る。どの頂点も、領土の辺 (0,0)→(0.3,0.9)・(0.3,0.9)→(0.9,0) の途中にちょうど乗る。
+  const TRIANGLE: readonly Point[] = [[0, 0], [0.9, 0], [0.3, 0.9]];
+
+  it('領土の辺の途中に頂点を置いた穴と飛び地は、確定できる', () => {
+    for (const [x, y] of [[0.1, 0.3], [0.2, 0.6], [0.5, 0.6], [0.7, 0.3]] as const) {
+      const hole = [[x, y], [0.4, 0.1], [0.4, 0.2]] as const;
+      expect(kindsOf([{ id: 't', points: TRIANGLE }, { id: 'h', points: hole, parent: 't', hole: true }])).toEqual([]);
+      const outward = x < 0.4 ? -1 : 1;
+      const enclave = [[x, y], [x + outward, y], [x + outward, y + 0.1]] as const;
+      expect(kindsOf([{ id: 't', points: TRIANGLE }, { id: 'e', points: enclave }])).toEqual([]);
+    }
   });
 });
 

@@ -19,7 +19,7 @@
 // (lesson 5.17), and the same input always yields the same output.
 
 import { coordinatesEqual, createCoordinate, type WorldCoordinate } from '../coordinate';
-import { ringStrictlyContains } from '../geometry/predicates';
+import { ringStrictlyContains } from '../geometry/ring-relation';
 import { quantizeCoordinate, quantizeScalar } from '../geometry/quantize';
 import { unwrapClosedLonSequence, unwrapLonSequence, wrapLonDeg } from './longitude';
 import { planarRingSignedAreaX2 } from './planar-area';

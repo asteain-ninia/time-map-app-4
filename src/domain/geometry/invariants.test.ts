@@ -219,6 +219,27 @@ describe('invariants (R2 back-half, acceptance criterion 2)', () => {
     expect(v2.some((x) => x.kind === INVARIANT_VIOLATION.OverlappingPieces)).toBe(true);
   });
 
+  it('頂点が全部相手の縁の上か外にあって、辺が相手の内側を横切る片と穴を、重なりと読む（B635）', () => {
+    const square = rect(0, 0, 10, 10);
+    const inscribed = [c(5, 0), c(10, 5), c(0, 5)];
+    const pieces = checkMultiPolygonInvariants([[square], [inscribed]]);
+    expect(pieces.map((x) => x.kind)).toEqual([INVARIANT_VIOLATION.OverlappingPieces]);
+    const holes = checkMultiPolygonInvariants([[rect(-5, -5, 30, 30), square, inscribed]]);
+    expect(holes.map((x) => x.kind)).toEqual([INVARIANT_VIOLATION.OverlappingPieces]);
+    // 相手の穴をちょうど埋める片は、穴の縁に接するだけである。
+    expect(isMultiPolygonValid([[rect(-5, -5, 30, 30), square], [square]])).toBe(true);
+  });
+
+  it('外周と端数の斜めの辺で接する穴を、外周の中にあると読む（B636・B637）', () => {
+    // 穴の頂点 (0.1,0.3)・(0.2,0.6) は、外周の辺 (0,0)→(0.3,0.9) の途中にちょうど乗る。
+    const outer = [c(0, 0), c(0.9, 0), c(0.9, 0.9), c(0.3, 0.9)];
+    expect(isMultiPolygonValid([[outer, [c(0.1, 0.3), c(0.6, 0.4), c(0.2, 0.6)]]])).toBe(true);
+    expect(isMultiPolygonValid([[outer, [c(0.1, 0.3), c(0.6, 0.4), c(0.6, 0.2)]]])).toBe(true);
+    // 1 目盛りでも外へ出れば、外周の中に無い。
+    const out = [c(0.1, 0.3000001), c(0.6, 0.4), c(0.6, 0.2)];
+    expect(checkMultiPolygonInvariants([[outer, out]]).map((x) => x.kind)).toEqual([INVARIANT_VIOLATION.HoleNotContained]);
+  });
+
   it('flags two overlapping holes within one polygon (disjoint-hole契约)', () => {
     const outer = rect(0, 0, 100, 100);
     const h1 = rect(10, 10, 30, 30);
