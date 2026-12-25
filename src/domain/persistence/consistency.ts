@@ -71,14 +71,14 @@ import { validateRingHierarchy, type RingViolation } from '../ring-hierarchy';
 import type { FeatureId, RingId, VertexId } from '../ids';
 import { RING_KIND } from '../ring';
 import { ringCirclesWorld } from '../geo/long-edge';
-import { firstRingFlaw, ringCoordinates } from '../geometry/ring-flaws';
+import { firstRingFlaw, grownFlaw, NO_FLAWS, ringCoordinates } from '../geometry/ring-flaws';
 import { idToString, stringTupleKey } from '../ids';
 import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
 import { quantizedEqual } from '../geometry/index';
 import type { DomainProject, FeatureHistory } from './serialize';
 import { guestIdsOf, isOrphanHistory } from '../affiliation/own-series';
 import { featureDisplayNameIn, latestRecordedNames } from '../editing/containing-history';
-import { isReadableRing, worldRingOf } from '../world-ring/world-ring';
+import { circlingRingFlaws } from '../world-ring/recorded-shape';
 import { featureIdsInAnyAnchor } from '../affiliation/vanished-references';
 import { detectUnsharedSeamSteps, UNSHARED_SEAM_DETAIL } from './consistency-seams';
 
@@ -1505,12 +1505,15 @@ export function detectTerritoryRingNotices(
         if (prior?.atTime !== undefined && compare(prior.atTime, entry.start, calendar) <= 0) continue;
         const coordinates = ringCoordinates(ring.vertexIds, vertices);
         if (coordinates === undefined) continue;
-        // 一周と記録された輪は、記録どおりに一周すれば正しく描けるので知らせず、一周しなければ壊れた輪として知らせる。
+        // 一周と記録された輪は、記録どおりに一周しなければ壊れた輪として知らせ、一周すれば普通の輪と同じ傷だけを知らせる。
         const recorded = ring.circlingSide !== undefined;
-        if (recorded && isReadableRing(worldRingOf(ring, coordinates))) continue;
+        const flaws = recorded ? circlingRingFlaws(ring, coordinates) : undefined;
         const circling = !recorded && ringCirclesWorld(coordinates);
-        const detail = circling || recorded ? undefined : firstRingFlaw(coordinates);
-        if (!circling && !recorded && detail === undefined) continue;
+        const detail = recorded
+          ? flaws && grownFlaw(flaws, NO_FLAWS)
+          : circling ? undefined : firstRingFlaw(coordinates);
+        const unreadable = recorded && flaws === undefined;
+        if (!circling && !unreadable && detail === undefined) continue;
         if (own === undefined) findings.set(feature.id, own = new Map());
         own.set(ring.id, {
           kind: circling ? INCONSISTENCY.WorldCirclingRing : INCONSISTENCY.BrokenTerritoryRing,
