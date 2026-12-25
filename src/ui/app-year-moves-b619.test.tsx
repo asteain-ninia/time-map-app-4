@@ -102,3 +102,13 @@ describe('B619 — 表示中の時点の歴史の錨の行を押す', () => {
     expect(suppressed()).toEqual([]);
   });
 });
+
+describe('B622 — 歴史の錨が 1 つだけのときの案内文', () => {
+  it('時間軸の始まりが紀元前500年なら、その年を言う', async () => {
+    const app = await mount(-500);
+    act(() => { app.store.getState().setProjectTimelineRangeYears(-500, 10000); });
+    await app.moveTo(-500);
+    await app.click('feature-list-item-a');
+    expect(app.text('anchor-lane-empty')).toContain('紀元前500年から始まる歴史の錨');
+  });
+});

@@ -853,7 +853,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
           view={rail.view}
           calendar={t.calendar}
           hasSelection={lane.featureId !== null}
-          onlyOrigin={lane.onlyOrigin}
+          onlyOrigin={lane.onlyOrigin ? t.timelineMin : null}
           onJumpTo={jumpTo}
           onView={rail.setView}
           onHitTestMs={lane.recordHitTestMs}
