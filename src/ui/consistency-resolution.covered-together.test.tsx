@@ -8,7 +8,19 @@ import { describe, expect, it } from 'vitest';
 import { createAnchor, createAnchorSnapshot } from '../domain/anchor';
 import { createAnchorEntry, normalizeSeries } from '../domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
-import { conflictIdFor, type Conflict, type ResolutionRow } from '../domain/consistency/index';
+import { createCompositeCommand } from '../domain/command/index';
+import {
+  applyResolutionSteps,
+  conflictIdFor,
+  createEditProposal,
+  finishProcessSteps,
+  PROCESS_STATUS,
+  type Conflict,
+  type ConsistencyPorts,
+  type ProcessResult,
+  type Resolution,
+  type ResolutionRow,
+} from '../domain/consistency/index';
 import { createCoordinate } from '../domain/coordinate';
 import { createLeafFeature, FEATURE_KIND, type LeafFeature } from '../domain/feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../domain/ids';
@@ -310,5 +322,66 @@ describe('合わせても全部は覆われない年・合わせて見ない組�
     const rows = [row('k1', 'x', 1500), row('x', 'y', 1500), row('k2', 'x', 1500), row('k3', 'x', 1500)];
     const result = applyRows(root, 1500, rows);
     expect(result).toEqual(applyRows(root, 1500, rows, false));
+  });
+});
+
+describe('2 回目からの質問で答えた組が加わって、初めて全部覆われる形（B668）', () => {
+  // 確定の手続きと削りは本物で、重なりの検出だけを作り物にする: K3 との重なりは、X が K1・K2 と重ならなくなってから
+  // 出る（最初の質問には出ない組）。
+  const rows = [row('k1', 'x', 1500), row('k2', 'x', 1500), row('k3', 'x', 1500)];
+  const at = timePointYear(1500);
+  const overlaps = (state: DomainRoot, kept: string): boolean => {
+    const x = boxAt(state, 'x', 1500);
+    const k = boxAt(state, kept, 1500);
+    return x !== undefined && k !== undefined && x[0] < k[2] && k[0] < x[2] && x[1] < k[3] && k[1] < x[3];
+  };
+  const detectSpatial = (state: DomainRoot): Conflict[] => {
+    const first = rows.slice(0, 2).filter(({ conflict }) => overlaps(state, String(conflict.a.featureId)));
+    const found = first.length > 0 ? first : rows.slice(2).filter(({ conflict }) => overlaps(state, String(conflict.a.featureId)));
+    return found.map(({ conflict }) => conflict);
+  };
+  /** `together` が偽なら、削りへ同じ回の行を知らせない（1 行ずつ削る今までの道）。 */
+  function process(root: DomainRoot, answers: readonly Resolution[], together = true): ProcessResult<DomainRoot> {
+    let n = 0;
+    const apply = applyResolutionAt({
+      getRoot: () => root,
+      nextVertexId: () => asVertexId(`nv${String((n += 1))}`),
+      nextRingId: () => asRingId(`nr${String((n += 1))}`),
+    }, at);
+    const ports: ConsistencyPorts<DomainRoot, null> = {
+      applyProposal: (current) => current,
+      checkTime: () => ({ ok: true }),
+      checkConstraints: () => [],
+      detectSpatial,
+      applyResolution: (state, conflict, resolution, round) => apply(state, conflict, resolution, together ? round : undefined),
+      makeCommand: () => createCompositeCommand<DomainRoot>('重なりの解決', []),
+    };
+    return finishProcessSteps(applyResolutionSteps(root, createEditProposal(asFeatureId('x'), at, null), answers, ports));
+  }
+
+  it('最初の質問の組だけでは存在を切らず、2 回目の組で存在しなくなる。答えの並ぶ順番で結果が変わらず、1 行ずつ削るのと同じ結果になる', () => {
+    const root = rootOf(...KEPT, history('x', [[1500, X_COVERED]]));
+    const answers = rows.map(({ resolution }) => resolution);
+    // 最初の質問（K1・K2）にだけ答えると、X は K3 の上の所だけが残り、K3 との重なりを聞かれる。
+    const asked = process(root, answers.slice(0, 2));
+    expect(asked.status).toBe(PROCESS_STATUS.ConflictsPending);
+    if (asked.status !== PROCESS_STATUS.ConflictsPending) return;
+    expect(asked.unresolvedConflictIds).toEqual([rows[2]!.conflict.id]);
+    expect(boxAt(asked.trialState, 'x', 1500)).toEqual([20, 2, 25, 8]);
+    // 3 つとも答えると確定し、X は存在しなくなる。
+    const results = permutations(answers).map((order) => process(root, order));
+    for (const result of results) {
+      expect(result.status).toBe(PROCESS_STATUS.Committed);
+      if (result.status !== PROCESS_STATUS.Committed) return;
+      expect(idsAt(result.state, 1500)).toEqual(['k1', 'k2', 'k3']);
+      expect(result.state).toEqual(results[0]!.status === PROCESS_STATUS.Committed ? results[0]!.state : undefined);
+      expectSound(result.state);
+    }
+    // 合わせて見るのは同じ回の組だけなので、この形は 1 行ずつ削った結果と同じ（残した地物に削りの角が残る）。
+    const alone = process(root, answers, false);
+    expect(alone.status).toBe(PROCESS_STATUS.Committed);
+    if (alone.status !== PROCESS_STATUS.Committed || results[0]!.status !== PROCESS_STATUS.Committed) return;
+    expect(results[0]!.state).toEqual(alone.state);
+    expect(recordOf(alone.state, 'k1')).not.toEqual(KEPT[0]);
   });
 });
