@@ -1,35 +1,31 @@
-// Latitude / longitude display formatting for the survey mode (U37, FR-16).
+// 測量モードにおける緯度・経度の表示整形である（U37、FR-16）。
 //
-// Pure, framework-free domain logic: turns a continuous-scalar world coordinate
-// into the two display forms FR-16 requires — DECIMAL (十進) and
-// DEGREES/MINUTES/SECONDS (度分秒) — with Japanese compass words (北緯/南緯/
-// 東経/西経, FR-115). No side effects, no globals, no clock.
+// 副作用、グローバル変数、時計に依存しない純粋なドメインロジックである。
+// 連続した経度を含む世界座標を、FR-16 が要求する 2 つの表示形式（十進と度分秒）に変換し、
+// 日本語の方位語（北緯、南緯、東経、西経）を付ける（FR-115）。
 //
-// Single source of truth for the seam fold (教訓 §4 / §5.30): longitude is a
-// continuous scalar (it may carry whole +360k turns from an infinite-scroll
-// click, U03 / 技術方針 R3). Before any formatting it is folded into the
-// representative half-open interval [-180, 180) via U04's `wrapLonDeg` — this
-// unit NEVER re-derives the ±360° fold. Latitude is non-periodic (FR-05) and is
-// passed through verbatim (過剰共有の戒め — the longitude period must not leak
-// onto latitude).
+// 日付変更線をまたぐ経度を範囲 [-180, 180) に収める処理は単一の真実源とする（教訓 §4 / §5.30）。
+// 経度は連続した値であり、無限スクロール時のクリックによって +360k の周回を含むことがある（U03 /
+// 技術方針 R3）。整形前に U04 の `wrapLonDeg` で範囲 [-180, 180) に収める。
+// ここでは ±360° の折り返し計算を再実装しない。緯度には周期性がなく（FR-05）、値をそのまま通す。
+// 経度の周期性を緯度に持ち込まないためである（過剰共有の戒め）。
 //
-// Degenerate-input discipline (spec §4.6): a non-finite coordinate is reported
-// as a placeholder string rather than throwing, so the UI never shows a broken
-// numeric label to the user (FR-117).
+// 不正な入力の扱い（仕様 §4.6）に従い、有限でない座標が渡された場合は例外を投げず、
+// 代わりの文字列を返す。これにより、UI に壊れた数値表示が出ないようにする（FR-117）。
 
 import type { WorldCoordinate } from '../coordinate';
 import { wrapLonDeg } from '../geo/longitude';
 import { SURVEY_COMPASS_WORDS } from './messages';
 
-/** Decimal places used for the decimal (十進) form. 6 dp ≈ 0.1 m at the equator. */
+/** 十進形式で使う小数点以下の桁数。6 桁は赤道付近で約 0.1 m に相当する。 */
 export const DECIMAL_PLACES = 6;
 
-/** Placeholder shown for a non-finite (corrupt) coordinate value (FR-117). */
+/** 有限でない（不正な）座標値の代わりに表示する文字列（FR-117）。 */
 export const INVALID_VALUE_TEXT = '—';
 
-// --- Compass words (FR-115 Japanese UI) -------------------------------------
+// --- 方位語（FR-115 日本語 UI） ---------------------------------------------
 
-/** Japanese compass words for the four hemispheres. */
+/** 4 半球を表す日本語の方位語。 */
 export const COMPASS = {
   north: SURVEY_COMPASS_WORDS.north,
   south: SURVEY_COMPASS_WORDS.south,
@@ -38,45 +34,43 @@ export const COMPASS = {
 } as const;
 
 /**
- * 日付変更線の経度（絶対値）。**ここは東経でも西経でもない。**
+ * 日付変更線の経度（絶対値）。ここは東経でも西経でもない。
  *
- * 経度 180 度は東半球と西半球の境そのもので、東西どちらの語を付けても嘘になる。
- * 実機の状態行に「西経 180.000000°」と出ていたのがこの取りこぼしで、折りたたみ
- * （`representativeLon`）が +180 を -180 に寄せるため、符号だけを見ると必ず「西」に
- * 倒れていた。ここちょうどのときは **方位語を付けず数値だけ**を出す。
+ * 経度 180 度は東半球と西半球の境界そのものであり、東西のどちらの語を付けても誤りになる。
+ * 以前は実機の状態行に「西経 180.000000°」と表示されていた。
+ * `representativeLon` が +180 を -180 に収めるため、符号だけを見て「西」と判定していたからである。
+ * 値がちょうど 180 度のときは方位語を付けず、数値だけを表示する。
  *
- * **0 度（本初子午線）は従来どおり `東経 0.000000°` のまま**である。0 も厳密には
- * どちらでもないが、「正の側の語を当てる」という既存の取り決め（下の各整形の説明）が
- * すでにあり、それを変えるのはこの手直しの範囲外。ここで直すのは「見えている数字が
- * 180 なのに東西が付く」ほうだけである。
+ * 0 度（本初子午線）は従来どおり `東経 0.000000°` のままにする。
+ * 0 も厳密にはどちらでもないが、「正の側の語を当てる」という既存の取り決め（下の各整形関数の説明を
+ * 参照）があり、その変更は今回の範囲外である。ここで修正するのは、表示されている数値が 180 なのに
+ * 東西の方位語が付く問題だけである。
  */
 export const DATE_LINE_DEG = 180;
 
 /**
- * 日付変更線かどうかは **画面に出す桁へ丸めたあとの値**で判定する。179.9999999° の
- * ように、丸めると 180.000000 と表示されるのに符号は東、という食い違いを作らないため。
+ * 日付変更線かどうかは、画面に表示する桁数へ丸めた後の値で判定する。
+ * 179.9999999° のように、丸めると 180.000000 と表示されるのに方位が東と判定される食い違いを
+ * 防ぐためである。
  */
 const DATE_LINE_DECIMAL_TEXT = DATE_LINE_DEG.toFixed(DECIMAL_PLACES);
 
-// --- Representative normalization (single source: U04 wrapLonDeg) ------------
+// --- 代表値への正規化（単一の真実源: U04 wrapLonDeg） -----------------------
 
 /**
- * Fold a click's continuous longitude scalar into the representative interval
- * [-180, 180) for display. Delegates the fold to U04 so the boundary convention
- * (+180 -> -180) lives in exactly one place (単一真実源). Latitude is NOT
- * touched here.
+ * クリック位置の連続した経度を表示用に範囲 [-180, 180) に収める。処理は U04 に委譲する。
+ * 境界の規約（+180 -> -180）を単一の真実源に保つためである。緯度は変更しない。
  */
 export function representativeLon(lon: number): number {
   return wrapLonDeg(lon);
 }
 
-// --- Decimal form (十進) -----------------------------------------------------
+// --- 十進形式 ---------------------------------------------------------------
 
 /**
- * The decimal (十進) latitude string, e.g. `北緯 35.689400°`. The magnitude is
- * fixed to {@link DECIMAL_PLACES}; the hemisphere word is chosen by sign. Exactly
- * 0 is treated as the northern/positive label (a single, stable convention so the
- * equator does not flip labels across runs).
+ * 十進形式の緯度文字列（例: `北緯 35.689400°`）を返す。桁数は {@link DECIMAL_PLACES} に固定し、
+ * 方位語は符号で決める。ちょうど 0 は北（正の側）として扱う。
+ * 実行ごとに赤道の表示が切り替わらないようにするための安定した規約である。
  */
 export function formatLatDecimal(lat: number): string {
   if (!Number.isFinite(lat)) {
@@ -87,10 +81,10 @@ export function formatLatDecimal(lat: number): string {
 }
 
 /**
- * The decimal (十進) longitude string, e.g. `東経 139.750000°`. The scalar is
- * folded to [-180, 180) first (representativeLon). Exactly 0 uses the eastern/
- * positive label for the same stable-convention reason; the date line (±180°,
- * see {@link DATE_LINE_DEG}) gets NO compass word at all — `180.000000°`.
+ * 十進形式の経度文字列（例: `東経 139.750000°`）を返す。
+ * まず `representativeLon` で範囲 [-180, 180) に収める。
+ * ちょうど 0 は同じ規約で東（正の側）として扱う。日付変更線（±180°、{@link DATE_LINE_DEG} を
+ * 参照）には方位語を付けず、`180.000000°` のように表示する。
  */
 export function formatLonDecimal(lon: number): string {
   if (!Number.isFinite(lon)) {
@@ -105,37 +99,36 @@ export function formatLonDecimal(lon: number): string {
   return `${word} ${magnitude}°`;
 }
 
-// --- Degrees/minutes/seconds form (度分秒) -----------------------------------
+// --- 度分秒形式 -------------------------------------------------------------
 
-/** A degrees/minutes/seconds decomposition of a non-negative magnitude. */
+/** 非負の角度を度、分、秒に分解した値。 */
 export interface DmsParts {
   readonly degrees: number;
   readonly minutes: number;
-  /** Seconds, rounded to {@link DMS_SECOND_PLACES}; always in [0, 60). */
+  /** {@link DMS_SECOND_PLACES} 桁に丸めた秒。常に [0, 60) の範囲に収まる。 */
   readonly seconds: number;
 }
 
-/** Decimal places kept on the seconds component of the 度分秒 form. */
+/** 度分秒形式の秒に保持する小数点以下の桁数。 */
 export const DMS_SECOND_PLACES = 2;
 
 /**
- * Decompose a non-negative decimal-degree magnitude into degrees / minutes /
- * seconds, correctly handling the rounding carry: when the rounded seconds reach
- * 60 they carry into minutes, and 60 minutes carry into degrees. Without this the
- * boundary (e.g. 35.999999°) would print `59′60.00″` instead of the next whole
- * degree (spec §4.4 分秒の繰り上がり).
+ * 非負の十進の角度を度、分、秒に分解する。丸めによる繰り上がりを正しく処理する。
+ * 丸めた秒が 60 に達したら分に繰り上げ、分が 60 に達したら度に繰り上げる。
+ * この処理が無いと、35.999999° のような境界で次の整数度にならず、`59′60.00″` と表示されてしまう
+ * （仕様 §4.4 分秒の繰り上がり）。
  */
 export function toDmsParts(magnitudeDeg: number): DmsParts {
   const totalSeconds = magnitudeDeg * 3600;
   const factor = 10 ** DMS_SECOND_PLACES;
-  // Round to the displayed second precision FIRST, then carry, so the carry is
-  // computed on the value the user actually sees.
+  // 先に表示用の秒の桁数へ丸めてから繰り上げを行う。利用者に実際に表示される値に基づいて繰り上げを
+  // 計算するためである。
   let roundedSeconds = Math.round(totalSeconds * factor) / factor;
   let degrees = Math.floor(roundedSeconds / 3600);
   roundedSeconds -= degrees * 3600;
   let minutes = Math.floor(roundedSeconds / 60);
   let seconds = roundedSeconds - minutes * 60;
-  // Defensive carry against any residual float landing exactly on 60.
+  // 浮動小数点の丸め誤差で値がちょうど 60 になった場合に備えた繰り上げ処理。
   if (seconds >= 60) {
     seconds -= 60;
     minutes += 1;
@@ -153,8 +146,8 @@ function formatDmsBody(parts: DmsParts): string {
 }
 
 /**
- * The 度分秒 latitude string, e.g. `北緯 35°41′21.84″`. The hemisphere word is
- * chosen by sign; the magnitude is decomposed with rounding-carry handling.
+ * 度分秒形式の緯度文字列（例: `北緯 35°41′21.84″`）を返す。
+ * 方位語は符号で決め、絶対値は丸めの繰り上がりを考慮して分解する。
  */
 export function formatLatDms(lat: number): string {
   if (!Number.isFinite(lat)) {
@@ -165,10 +158,10 @@ export function formatLatDms(lat: number): string {
 }
 
 /**
- * The 度分秒 longitude string, e.g. `東経 139°45′00.00″`. The scalar is folded
- * to [-180, 180) first; the hemisphere word is chosen by the folded sign. The
- * date line (±180°) gets NO compass word — same rule as the decimal form, kept
- * in step so the two lines of the readout never disagree.
+ * 度分秒形式の経度文字列（例: `東経 139°45′00.00″`）を返す。
+ * まず範囲 [-180, 180) に収め、収めた後の符号で方位語を決める。
+ * 日付変更線（±180°）には方位語を付けない。十進形式と同じ規則にして、2 行の表示が食い
+ * 違わないようにしている。
  */
 export function formatLonDms(lon: number): string {
   if (!Number.isFinite(lon)) {
@@ -177,8 +170,8 @@ export function formatLonDms(lon: number): string {
   const norm = representativeLon(lon);
   const parts = toDmsParts(Math.abs(norm));
   const body = formatDmsBody(parts);
-  // |norm| は 180 を超えないので、degrees が 180 になるのは「表示上ちょうど 180°0′0.00″」
-  // のときだけ（丸めの繰り上がりで到達した場合も含む）。
+  // |norm| は 180 を超えないため、degrees が 180 になるのは「表示上ちょうど 180°0′0.00
+  // ″」のときだけである。丸めの繰り上がりで到達した場合も含む。
   if (parts.degrees === DATE_LINE_DEG) {
     return body;
   }
@@ -186,25 +179,24 @@ export function formatLonDms(lon: number): string {
   return `${word} ${body}`;
 }
 
-// --- Combined coordinate display --------------------------------------------
+// --- 座標表示の組み合わせ ---------------------------------------------------
 
-/** Both display forms for one coordinate (FR-16 度分秒 AND 十進 both shown). */
+/** 1 つの座標に対する 2 つの表示形式。FR-16 では度分秒と十進の両方を表示する。 */
 export interface CoordinateDisplay {
-  /** Latitude in 度分秒, e.g. `北緯 35°41′21.84″`. */
+  /** 度分秒形式の緯度（例: `北緯 35°41′21.84″`）。 */
   readonly latDms: string;
-  /** Longitude in 度分秒, e.g. `東経 139°45′00.00″`. */
+  /** 度分秒形式の経度（例: `東経 139°45′00.00″`）。 */
   readonly lonDms: string;
-  /** Latitude in 十進, e.g. `北緯 35.689400°`. */
+  /** 十進形式の緯度（例: `北緯 35.689400°`）。 */
   readonly latDecimal: string;
-  /** Longitude in 十進, e.g. `東経 139.750000°`. */
+  /** 十進形式の経度（例: `東経 139.750000°`）。 */
   readonly lonDecimal: string;
 }
 
 /**
- * Build both display forms (度分秒 + 十進) for a clicked coordinate (FR-16). The
- * longitude scalar is folded to its representative interval inside the
- * formatters; latitude passes through. A degenerate (non-finite) input yields
- * placeholder strings rather than throwing (FR-117).
+ * クリックされた座標について、度分秒と十進の両方の表示文字列を作成する（FR-16）。
+ * 経度は各整形関数の内部で範囲 [-180, 180) に収め、緯度はそのまま通す。
+ * 不正な（有限でない）入力では例外を投げず、代わりの文字列を返す（FR-117）。
  */
 export function formatCoordinate(coord: WorldCoordinate): CoordinateDisplay {
   return {

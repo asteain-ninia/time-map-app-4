@@ -1,23 +1,24 @@
-// The default Canvas 2D `MapRenderer` implementation (U17, 技術方針 2.4).
+// `MapRenderer` の既定の Canvas 2D 実装である（U17、技術方針 2.4）。
 //
-// This is the ONLY file in the render layer that touches Canvas-specific APIs
-// (`CanvasRenderingContext2D`). The transform math lives in the pure
-// `vtransform` module, so this class merely (a) mirrors camera/viewport state,
-// (b) calls the pure transform to place things, and (c) issues draw commands.
-// Swapping in a WebGL backend means re-implementing only this file against the
-// same `MapRenderer` interface (the R1退避路, 受け入れ基準 5).
+// 描画層で Canvas 固有の API である `CanvasRenderingContext2D` を直接扱うのは、
+// このファイルだけである。座標変換の計算は純粋な `vtransform` モジュールにある。
+// そのためこのクラスは、カメラと表示領域の状態を保持すること、純粋な変換関数を呼んで配置を
+// 求めること、描画命令を出すことだけを行う。WebGL バックエンドへ差し替える場合は、
+// 同じ `MapRenderer` インターフェースに対してこのファイルだけを再実装すればよい（R1退避路、
+// 受け入れ基準 5）。
 //
-// HiDPI discipline (spec §HiDPI): the backing buffer is sized in PHYSICAL pixels
-// (CSS × devicePixelRatio) and the context is scaled by dpr once per frame, so
-// every subsequent draw uses CSS-pixel coordinates. devicePixelRatio NEVER enters
-// the world↔screen transform (FR-17's constant on-screen size is device-stable).
+// HiDPI の扱い（仕様書 §HiDPI）。バックバッファの寸法は物理ピクセル（CSS ピクセル ×
+// `devicePixelRatio`）で指定する。コンテキストには毎フレーム 1 回だけ `devicePixelRatio` の倍率を
+// 掛ける。それ以降の描画はすべて CSS ピクセル座標で行う。
+// `devicePixelRatio` は世界座標と画面座標の変換には含めない。
+// そのため FR-17 が定める画面上の固定サイズは端末に依存せず一定になる。
 //
-// Seam wrap (FR-07): each frame, the renderer asks the pure transform for the set
-// of ±360° turn offsets covering the viewport (U05's period — no private period
-// constant here) and draws every primitive once per offset. A non-crossing frame
-// draws exactly one pass (turns === [0]); a zoomed-out frame covering several
-// world turns draws several, tiling without a gap (教訓 5.18: the single-offset
-// case is handled by the same loop, not special-cased away).
+// 日付変更線の周回（FR-07）。毎フレーム、周回させる描画要素ごとに、その要素の経度範囲が画面に入る
+// ±360° の周回オフセットの集合を純粋な変換関数から取得し、オフセットごとに 1 回ずつ描画する。
+// `wrap` を `false` にした要素は 1 回だけ描画する。周期には U05 の定数を使い、
+// このファイルに独自の周期定数は持たない。画面に入る周回が 1 つだけの要素は 1 回だけ描画する。
+// 世界が複数周ぶん見えるまで縮小したフレームでは、隙間なく並べるために複数回描画する。
+// 1 回だけの場合も同じループで処理し、特別な分岐は設けない（教訓 5.18）。
 
 import { LONGITUDE_PERIOD } from '../domain/geo/seam';
 
@@ -60,15 +61,16 @@ import {
 } from './vtransform';
 
 /**
- * The minimal Canvas surface this renderer drives. Declared structurally (not as
- * the DOM `HTMLCanvasElement`) so the renderer can be constructed against a test
- * double, but it is satisfied by a real `<canvas>` (HiDPI sizing needs the width/
- * height backing-buffer setters in physical px plus the CSS-px style size).
+ * このレンダラーが駆動する最小限の Canvas サーフェスである。
+ * テスト用の差し替え実装でも構築できるよう、DOM の `HTMLCanvasElement` ではなく構造的型で定義する。
+ * 実物の `<canvas>` もこの型を満たす。HiDPI の寸法設定のため、物理ピクセル単位でバックバッファの
+ * `width` / `height` を設定できる必要がある。CSS ピクセル単位のスタイルサイズは、
+ * このレンダラーでは設定しない。
  */
 export interface CanvasSurface {
-  /** Backing-buffer width in PHYSICAL pixels. */
+  /** バックバッファの幅（物理ピクセル）。 */
   width: number;
-  /** Backing-buffer height in PHYSICAL pixels. */
+  /** バックバッファの高さ（物理ピクセル）。 */
   height: number;
   getContext(contextId: '2d'): CanvasRenderingContext2D | null;
 }
@@ -106,10 +108,10 @@ const DEFAULT_VIEWPORT: Viewport = {
 };
 
 /**
- * The Canvas 2D text-anchoring defaults. Named (not inlined) because they are used
- * twice per label — once as the fallback for an undeclared `align`/`baseline`, once as
- * the post-draw restore — and those two MUST be the same value or a declared alignment
- * would leak into the next label (V1 判読性).
+ * Canvas 2D のテキスト配置の既定値である。ラベル 1 個ごとに 2 回使うため、インライン化せず定数名を
+ * 与える。1 回目は `align` や `baseline` が未指定のときの代わりの値として、
+ * 2 回目は描画後の復元値として使う。両者が同じ値でなければ、指定した配置が次のラベルに漏れる（V1
+ * 判読性）。
  */
 const DEFAULT_TEXT_ALIGN: CanvasTextAlign = 'left';
 const DEFAULT_TEXT_BASELINE: CanvasTextBaseline = 'alphabetic';
@@ -134,7 +136,7 @@ export class Canvas2DMapRenderer implements MapRenderer {
     initial?: {
       camera?: Camera;
       viewport?: Viewport;
-      /** 面の層の下地を作る口（検査で差し替える）。 */
+      /** 面の層の下地を作成する関数。テスト時に差し替える。 */
       createLayer?: CreateLayer;
     },
   ) {
@@ -146,13 +148,13 @@ export class Canvas2DMapRenderer implements MapRenderer {
     this.ctx = ctx;
     this.createLayer = initial?.createLayer ?? ((onLost) => createDomLayer(surface, onLost));
     this.viewport = initial?.viewport ?? DEFAULT_VIEWPORT;
-    // Initial camera defaults to FR-11 fit-all for the given viewport.
+    // 初期カメラの既定値は、与えられた表示領域に対する FR-11 の全体表示である。
     this.camera = initial?.camera ?? initialCamera(this.viewport);
     this.zoomRange = DEFAULT_ZOOM_RANGE;
     this.applyBackingBufferSize();
   }
 
-  // -- camera / viewport ------------------------------------------------------
+  // -- カメラ / 表示領域 -------------------------------------------------------
 
   setCamera(camera: Camera): void {
     this.camera = camera;
@@ -165,16 +167,15 @@ export class Canvas2DMapRenderer implements MapRenderer {
   setViewport(viewport: Viewport): void {
     this.viewport = viewport;
     this.applyBackingBufferSize();
-    // FR-10 即時反映 (第7波 setviewport-reclamp): the effective zoom floor is derived
-    // from the LIVE viewport's fit-all zoom, so a viewport change can move it. Enlarging
-    // a window whose fit was sub-1 (camera parked BELOW the configured min) raises the
-    // floor back to the configured min while the camera is still parked below it —
-    // stranded outside `effectiveZoomRange()`. The next wheel zoom-OUT would then clamp
-    // UP to the floor — i.e. zoom IN, an inversion. Re-clamp the live camera zoom into
-    // the new effective range HERE, via the SAME single-truth clamp `setZoomRange` uses,
-    // so the wheel path can always reach the current zoom. Only re-assign when the value
-    // actually changes so an in-range resize keeps camera identity stable (callers diff
-    // `getCamera()` to decide whether to re-paint / mirror — no spurious notify).
+    // FR-10 即時反映（第7波 setviewport-reclamp）。有効なズームの下限は現在の表示領域の全体表示
+    // ズームから算出するため、表示領域の変更で下限が動く場合がある。
+    // 全体表示の倍率が 1 未満だったウィンドウを広げると、カメラが設定値の下限より下に置かれたまま、
+    // 下限だけが設定値まで戻る。その結果、カメラが `effectiveZoomRange()` の範囲外に取り残される。
+    // この状態でホイールを縮小方向に回すと、倍率が下限へ引き上げられて拡大してしまい、
+    // 操作が逆転する。そこで `setZoomRange` と同じ単一の真実源のクランプ処理をここでも実行し、
+    // 現在のカメラ倍率を新しい有効範囲に収め直す。これにより、ホイール操作から常に現在の倍率へ
+    // 到達できる。値が変わったときだけ再代入し、範囲内のリサイズではカメラの参照を保つ。
+    // 呼び出し側が `getCamera()` の差分で再描画や同期を判定するため、不要な通知を防げる。
     const clamped = clampZoom(this.camera.zoom, this.effectiveZoomRange());
     if (clamped !== this.camera.zoom) {
       this.camera = { ...this.camera, zoom: clamped };
@@ -187,29 +188,32 @@ export class Canvas2DMapRenderer implements MapRenderer {
 
   setZoomRange(range: ZoomRange): void {
     this.zoomRange = range;
-    // FR-10 / FR-109 即時反映: a settings change must take effect on the CURRENT
-    // camera at once, not lazily on the next wheel notch. If the live zoom now sits
-    // OUTSIDE the new clamp (e.g. zoomed to 50× then max lowered to 10), re-clamp the
-    // camera into the effective range here so the very next paint shows the bounded
-    // zoom. We clamp against `effectiveZoomRange()` (the SAME range wheel-zoom obeys,
-    // i.e. with the fit-all floor applied) so the renderer never lands on a zoom the
-    // wheel path could not reach. Only re-assign when the value actually changes so an
-    // in-range range update is a no-op (callers diff `getCamera()` to decide whether to
-    // re-paint / mirror — keeping the camera identity stable avoids a spurious notify).
+    // FR-10 / FR-109 即時反映。設定変更は次回のホイール操作まで待たず、現在のカメラへ即座に反映する
+    // 必要がある。たとえば 50 倍まで拡大した状態で上限を 10 倍に下げた場合など、
+    // 現在の倍率が新しい範囲から外れたら、ここで有効範囲へクランプし直す。
+    // これにより次の描画フレームで制限内の倍率が反映される。
+    // クランプにはホイール操作と同じ `effectiveZoomRange()` を使う。
+    // 全体表示の下限が適用された範囲に合わせることで、ホイール操作で到達できない倍率に止まることを
+    // 防ぐ。値が変わったときだけ再代入し、範囲内の更新では何もしない。
+    // 呼び出し側が `getCamera()` の差分で再描画や同期を判定するため、カメラの参照を保つことで不要な
+    // 通知を防げる。
     const clamped = clampZoom(this.camera.zoom, this.effectiveZoomRange());
     if (clamped !== this.camera.zoom) {
       this.camera = { ...this.camera, zoom: clamped };
     }
   }
 
-  /** Size the backing buffer to physical px (CSS × dpr); store stays CSS-based. */
+  /**
+   * バックバッファの寸法を物理ピクセル（CSS ピクセル × dpr）に設定する。
+   * ストア側の値は CSS ピクセル基準のまま保つ。
+   */
   private applyBackingBufferSize(): void {
     const { width, height } = backingSize(this.viewport);
     this.surface.width = width;
     this.surface.height = height;
   }
 
-  // -- transform (shared by draw + hit-test, 教訓 5.29) ----------------------
+  // -- 座標変換（描画と当たり判定で共有、教訓 5.29） ---------------------------
 
   worldToScreen(world: WorldPoint): ScreenPoint {
     return worldToScreen(world, this.camera, this.viewport);
@@ -228,17 +232,16 @@ export class Canvas2DMapRenderer implements MapRenderer {
   }
 
   /**
-   * The zoom clamp actually applied to wheel zoom, with the floor lowered to the
-   * fit-all zoom when that is smaller than the configured minimum (Codex medium #6).
+   * ホイールズームに実際に適用するズーム範囲を返す。全体表示の倍率が設定された下限より小さい
+   * 場合は、下限を全体表示の倍率まで引き下げる（Codex medium #6）。
    *
-   * The initial camera is FR-11 fit-all (`initialCamera` → `fitWorldZoom`), which for
-   * a small/short viewport (e.g. 300×100) can be BELOW `zoomRange.minZoom` (1). If
-   * the clamp kept the configured min, the user's very first "zoom out" wheel notch
-   * would clamp UP — i.e. zoom IN — a jarring inversion. Deriving the effective min
-   * from the SAME fit policy as the initial camera keeps the fit-zoomed initial state
-   * inside the allowed range, so the first zoom-out behaves as a zoom-out. The
-   * configured max is untouched. When the fit zoom is degenerate (0, not-yet-
-   * measured) the configured range is used unchanged.
+   * 初期カメラは FR-11 の全体表示（`initialCamera` → `fitWorldZoom`）になる。
+   * 300×100 のような狭い表示領域では、この値が `zoomRange.minZoom`（1）より小さくなることがある。
+   * 設定値の下限をそのまま使うと、利用者が最初に縮小のホイール操作をしたときに倍率が下限へ
+   * 引き上げられ、かえって拡大してしまい不自然な逆転が起きる。
+   * 初期カメラと同じ基準から有効な下限を算出することで、全体表示の初期状態を許容範囲内に保ち、
+   * 最初の縮小操作が正しく縮小として働くようにする。設定された上限は変更しない。
+   * 表示領域が未計測で全体表示の倍率が 0 などつぶれた値になっている場合は、設定範囲をそのまま使う。
    */
   effectiveZoomRange(): ZoomRange {
     const fit = fitWorldZoom(this.viewport);
@@ -248,33 +251,33 @@ export class Canvas2DMapRenderer implements MapRenderer {
     return { minZoom: fit, maxZoom: this.zoomRange.maxZoom };
   }
 
-  // -- draw -------------------------------------------------------------------
+  // -- 描画 --------------------------------------------------------------------
 
   drawBatch(batch: RenderBatch): void {
     const { ctx } = this;
     const dpr = pixelRatio(this.viewport);
 
-    // Reset transform, scale by dpr ONCE so all subsequent coords are CSS px.
+    // 変換行列をリセットし、dpr の倍率を 1 回だけ掛ける。以降の座標はすべて CSS ピクセルで扱う。
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, this.viewport.widthCss, this.viewport.heightCss);
 
-    // Iterate PRIMITIVES outer so a `wrap === false` primitive (one that is already
-    // tiled across the continuous viewport span — e.g. the graticule, grid-layer)
-    // is drawn EXACTLY ONCE instead of re-issued per turn. Re-tiling an already-
-    // tiled, translucent primitive both wastes path work (~O(turns²) at zoom-out)
-    // and COMPOUNDS its alpha over the same pixels (Codex high #2). Wrapping
-    // primitives (features / base map) draw once per turn so every on-screen replica
-    // tiles across the seam (FR-07).
+    // 描画要素を外側のループで走査する。これにより、`wrap === false` の描画要素は周回ごとに繰り
+    // 返さず 1 回だけ描画される。これは経緯線やグリッド層のように、すでに連続した表示領域全体へ
+    // 並べて作成済みの要素である。すでに並べてある半透明の描画要素を周回ごとに重ね描きすると、
+    // パス描画の計算量が増え（縮小時に約 O(turns²)）、同じ画素で不透明度が加算されて
+    // 濃くなってしまう（Codex high #2）。周回対象の描画要素（地物やベースマップ）は周回
+    // オフセットごとに 1 回描画し、画面上のすべての複製を日付変更線をまたいで並べる（FR-07）。
     //
-    // HB-14 ROOT FIX (拡大すると地物が消える): the per-primitive turn set is computed
-    // from the primitive's OWN continuous longitude span via `wrapTurnsForLonSpan`,
-    // not from the base-[-180,180) world span. A feature carries continuous-scalar
-    // longitudes (U03 never folds them; `committed-features` passes them verbatim) —
-    // e.g. a point at lon 360 or a seam-crossing line at lon∈[179,181]. With the old
-    // base-range turn list, a zoomed-in single-turn view collapsed to `[0]` and such a
-    // feature was painted far off-screen and VANISHED, even though the period-aware
-    // view-clip (which checks every replica) kept it. Per-primitive turns make the
-    // renderer paint exactly the replicas the clip keeps, so kept ⇒ drawn at any zoom.
+    // HB-14 の根本修正（拡大すると地物が消える問題）。描画要素ごとの周回オフセット集合は、
+    // `[-180, 180)` の基準範囲ではなく、その要素自身が持つ連続した経度範囲から
+    // `wrapTurnsForLonSpan` で算出する。地物は連続した経度を保持する。
+    // U03 は経度を範囲 [-180, 180) に収めず、`committed-features` も値をそのまま渡す。
+    // たとえば経度 360 の点情報や、日付変更線をまたぐ経度 [179, 181] の線情報があり得る。
+    // 従来の基準範囲の周回リストでは、拡大して 1 周分しか映らないときに `[0]` だけになり、
+    // こうした地物が画面外へ描かれて消えてしまっていた。周期を考慮した表示クリップはすべての複製を
+    // 検査して残していたにもかかわらずである。描画要素ごとに周回を求めることで、
+    // クリップが残した複製を過不足なく描画し、どの拡大率でも保持された地物が必ず
+    // 描画されるようにする。
     const shapes = shapeRun(batch.primitives);
     const layered = this.prepareShapeLayer(shapes.items);
     for (let i = 0; i < batch.primitives.length; i += 1) {
@@ -415,12 +418,16 @@ export class Canvas2DMapRenderer implements MapRenderer {
         this.drawLabel(primitive, lonOffset);
         return;
       default:
-        // Exhaustive: a new primitive kind must extend this switch (no silent skip).
+        // 網羅性検査。新しい描画要素の種類を追加した場合は、この switch を拡張する。
+        // 暗黙のスキップを許さない。
         return assertNeverPrimitive(primitive);
     }
   }
 
-  /** Project a world point with an applied ±360° longitude offset (seam replica). */
+  /**
+   * ±360° の経度オフセットを適用した世界座標を画面座標へ変換する。
+   * 日付変更線の複製を描画するための処理である。
+   */
   private project(world: WorldPoint, lonOffset: number): ScreenPoint {
     return worldToScreen(
       { lon: world.lon + lonOffset, lat: world.lat },
@@ -433,24 +440,24 @@ export class Canvas2DMapRenderer implements MapRenderer {
     const { x, y } = this.project(p.at, lonOffset);
     const ctx = this.ctx;
     ctx.beginPath();
-    // radiusPx is screen-fixed (FR-17): NOT multiplied by zoom.
+    // `radiusPx` は画面上の固定サイズ（FR-17）であり、ズーム倍率を掛けない。
     ctx.arc(x, y, p.radiusPx, 0, Math.PI * 2);
     ctx.fillStyle = p.fill;
     ctx.fill();
   }
 
   /**
-   * Draw an EDIT HANDLE marker (FR-87 / HB3-9) at a CONSTANT on-screen size (FR-17 —
-   * `radiusPx` / `strokeWidthPx` are screen-fixed, never multiplied by zoom, exactly
-   * like {@link drawPoint}). A VERTEX handle is a filled disc (move / delete target);
-   * an EDGE handle is a hollow square (add-a-new-vertex target) so the two read
-   * differently. Both are stroked so they stand out over any base / fill color.
+   * 編集ハンドル（FR-87 / HB3-9）を画面上の固定サイズで描画する。
+   * `radiusPx` と `strokeWidthPx` は画面座標で固定されており、{@link drawPoint} と同様にズーム
+   * 倍率を掛けない（FR-17）。頂点ハンドルは塗りつぶしの円（移動・削除の対象）、
+   * 辺ハンドルは四角（新規頂点追加の対象）として描き分ける。どちらも内側を `fill` の色で塗る。
+   * 背景や塗りの色に埋もれないよう、どちらも輪郭線を描く。
    */
   private drawHandle(p: HandlePrimitive, lonOffset: number): void {
     const { x, y } = this.project(p.at, lonOffset);
     const ctx = this.ctx;
     if (p.handleKind === 'edge') {
-      // Hollow square for an edge-midpoint (add-vertex) handle.
+      // 辺の中点（頂点追加）のハンドルを四角で描く。
       const s = p.radiusPx;
       ctx.beginPath();
       ctx.rect(x - s, y - s, s * 2, s * 2);
@@ -462,7 +469,7 @@ export class Canvas2DMapRenderer implements MapRenderer {
       this.drawHandleRing(p, x, y);
       return;
     }
-    // Filled disc for a vertex (move / delete) handle.
+    // 頂点（移動・削除）のハンドルを塗りつぶしの円で描く。
     ctx.beginPath();
     ctx.arc(x, y, p.radiusPx, 0, Math.PI * 2);
     ctx.fillStyle = p.fill;
@@ -474,11 +481,11 @@ export class Canvas2DMapRenderer implements MapRenderer {
   }
 
   /**
-   * Stroke the FR-82 selection RING concentric with (and OUTSIDE) an already-painted
-   * handle marker. Drawn LAST so the highlight reads over the marker's own outline, and
-   * as a stroke-only ring so the handle's `fill` — which carries the FR-30 共有頂点 hue —
-   * stays fully visible underneath (合成可能な強調: 共有∧選択 が両方読める). Screen-fixed
-   * (FR-17): the ring radius / width are CSS px, never multiplied by zoom.
+   * 描画済みのハンドルと同心で、その外側に FR-82 の選択リングを線だけで描く。
+   * ハンドル自身の輪郭線より上に強調表示を重ねるため、最後に描画する。
+   * 塗りつぶしを行わないため、ハンドルの `fill` が示す FR-30 の共有頂点の色が下にそのまま見える。
+   * これにより共有状態と選択状態を同時に判読できる。リングの半径と線幅は CSS ピクセル単位の画面固定
+   * サイズであり、ズーム倍率を掛けない（FR-17）。
    */
   private drawHandleRing(p: HandlePrimitive, x: number, y: number): void {
     const ring = p.ring;
@@ -496,13 +503,13 @@ export class Canvas2DMapRenderer implements MapRenderer {
     const ctx = this.ctx;
     ctx.beginPath();
     this.tracePath(ctx, p.points, lonOffset);
-    ctx.lineWidth = p.widthPx; // screen-fixed (FR-17).
+    ctx.lineWidth = p.widthPx; // 画面上の固定サイズ（FR-17）。
     ctx.strokeStyle = p.stroke;
-    // FR-82 点線アウトライン: an OPTIONAL dash, applied for THIS stroke only and restored
-    // to solid immediately after — the same restore作法 as the label lineJoin / textAlign
-    // (a leaked dash would silently dash the next polygon border or the next frame's
-    // lines, which set lineWidth/strokeStyle per call but not the dash). An omitted
-    // `dashPx` never touches the dash state at all, so an existing line is byte-identical.
+    // FR-82 点線アウトライン。任意で破線を指定できる。この線を描画する間だけ適用し、
+    // 直後に実線へ戻す。ラベルの `lineJoin` や `textAlign` の復元と同じ扱いである。
+    // 破線設定が残ると、次のポリゴン境界や次フレームの線まで意図せず破線になる。
+    // 後続の呼び出しは `lineWidth` と `strokeStyle` を毎回設定するが、破線は設定しないためである。
+    // `dashPx` を省略した場合は破線状態に一切触れないため、既存の線の描画結果は完全に同じになる。
     if (p.dashPx !== undefined) ctx.setLineDash([...p.dashPx]);
     ctx.stroke();
     if (p.dashPx !== undefined) ctx.setLineDash([]);
@@ -513,7 +520,7 @@ export class Canvas2DMapRenderer implements MapRenderer {
     const ctx = this.ctx;
     ctx.beginPath();
     this.tracePath(ctx, p.points, lonOffset);
-    ctx.lineWidth = p.widthPx; // screen-fixed (FR-17).
+    ctx.lineWidth = p.widthPx; // 画面上の固定サイズ（FR-17）。
     ctx.strokeStyle = p.stroke;
     ctx.stroke();
   }
@@ -527,21 +534,21 @@ export class Canvas2DMapRenderer implements MapRenderer {
     ctx.fillStyle = p.fill;
     ctx.fill();
     if (p.stroke !== undefined && p.strokeWidthPx !== undefined) {
-      ctx.lineWidth = p.strokeWidthPx; // screen-fixed even for fills.
+      ctx.lineWidth = p.strokeWidthPx; // 塗りつぶし付きの場合も画面上の固定サイズ（FR-17）。
       ctx.strokeStyle = p.stroke;
       ctx.stroke();
     }
   }
 
   /**
-   * Draw a面情報 with holes/enclaves (FR-20 / FR-21). Every ring of every piece is
-   * traced into ONE path, then filled with the EVEN-ODD rule: territory rings add
-   * area, holes punched inside them cancel it (透過), enclaves inside a hole add it
-   * back — the FR-24交互 alternation with a SINGLE fill color (no per-ring color,
-   * no connector line). The outline, when present, strokes each ring at a
-   * screen-fixed width (FR-17). Hole rings are stroked the same as territory rings
-   * (the hole边界 is a real边界), but never filled separately — there is no second
-   * fill style anywhere, which is what keeps飛び地 same-colored as本土 (FR-101).
+   * 穴や飛び地を持つ面情報を描画する（FR-20 / FR-21）。すべての部分のすべてのリングを 1 つの
+   * パスにまとめ、even-odd 規則で塗りつぶす。領土リングは領域を追加し、その内側の穴リングは
+   * 領域をくり抜いて透過させ、穴の中の飛び地は再び塗りつぶす。
+   * これにより FR-24 の交互の階層を単一の塗り色で表す。リングごとの色分けや接続線は使わない。
+   * 輪郭線がある場合は、各リングを画面上の固定幅で描く（FR-17）。
+   * 穴の境界も実際の境界であるため、穴リングも領土リングと同様に輪郭線を描くが、
+   * 個別に塗りつぶすことはない。別の塗りスタイルを一切持たないことで、飛び地を本土と同じ色で保つ
+   * （FR-101）。
    */
   private drawShape(
     ctx: CanvasRenderingContext2D,
@@ -560,10 +567,10 @@ export class Canvas2DMapRenderer implements MapRenderer {
     }
     if (!any) return;
     ctx.fillStyle = p.fill;
-    // even-odd: holes (odd nesting) are透過, enclaves (even nesting) refill (FR-21).
+    // even-odd 規則により、入れ子の深さが奇数の穴は透過し、偶数の飛び地は再び塗られる（FR-21）。
     ctx.fill('evenodd');
     if (p.stroke !== undefined && p.strokeWidthPx !== undefined) {
-      ctx.lineWidth = p.strokeWidthPx; // screen-fixed (FR-17).
+      ctx.lineWidth = p.strokeWidthPx; // 画面上の固定サイズ（FR-17）。
       ctx.strokeStyle = p.stroke;
       ctx.stroke();
     }
@@ -571,37 +578,37 @@ export class Canvas2DMapRenderer implements MapRenderer {
 
   private drawLabel(p: LabelPrimitive, lonOffset: number): void {
     const anchor = this.project(p.at, lonOffset);
-    // V1 判読性: the screen-space nudge is applied AFTER projection and is NOT scaled by
-    // zoom (FR-17, same discipline as fontPx). Halo and fill share the same placement so
-    // the outline stays registered under the glyphs.
+    // V1 判読性。画面座標での位置ずらしは投影後に適用し、ズーム倍率を掛けない（`fontPx` と同じく
+    // FR-17 に従う）。縁取りと文字本体の配置をそろえ、輪郭が文字の下からずれないようにする。
     const x = anchor.x + (p.offsetPx?.x ?? 0);
     const y = anchor.y + (p.offsetPx?.y ?? 0);
     const ctx = this.ctx;
-    // fontPx is screen-fixed (FR-17): the font is set in CSS px, never zoomed.
+    // `fontPx` は画面上の固定サイズ（FR-17）である。フォントは CSS ピクセルで指定し、
+    // ズーム倍率を掛けない。
     ctx.font = `${p.fontPx}px sans-serif`;
-    // V1 判読性: set the text anchoring EXPLICITLY rather than inheriting the canvas
-    // default implicitly — a grid label that must read centred under its meridian, or
-    // lifted off its parallel, needs a declared align/baseline. Undefined falls back to
-    // the canvas defaults, so every pre-existing label draws exactly as before.
+    // V1 判読性。Canvas の既定値に暗黙で依存せず、テキストの基準位置を明示的に設定する。
+    // 経線の下に中央揃えで置くラベルや、緯線から持ち上げるラベルでは、`align` や `baseline` の
+    // 指定が必要になる。未指定時は Canvas の既定値を代わりの値として使うため、
+    // 既存のラベルは従来どおり描画される。
     ctx.textAlign = p.align ?? DEFAULT_TEXT_ALIGN;
     ctx.textBaseline = p.baseline ?? DEFAULT_TEXT_BASELINE;
-    // HB3-26: draw the halo FIRST (a contrasting outline) so the fill text on top stays
-    // legible over a same-colored background. Rounded joins avoid spiky corners.
+    // HB3-26。背景と同じ色の上でも文字が読めるよう、対照色の縁取りを先に描いてから本体を重ねる。
+    // 角が尖らないよう丸い結合（`round`）を使う。
     if (p.halo !== undefined) {
       ctx.lineJoin = 'round';
       ctx.lineWidth = Math.max(2, p.fontPx / 5);
       ctx.strokeStyle = p.halo;
       ctx.strokeText(p.text, x, y, MAX_LABEL_WIDTH_PX);
-      // HB3-26 review fix: restore the default join so the label halo's 'round' does not
-      // leak into later/next-frame strokes (polygon borders, gridlines) — they expect the
-      // canvas default 'miter'. The renderer otherwise sets lineWidth/strokeStyle per call.
+      // HB3-26 レビュー修正。縁取りで設定した `'round'` が後続の線や次フレームのポリゴン境界・経緯
+      // 線に漏れないよう、既定の `'miter'` に戻す。このレンダラーは各描画で `lineWidth` と
+      // `strokeStyle` は設定するが、`lineJoin` は設定しないためである。
       ctx.lineJoin = 'miter';
     }
     ctx.fillStyle = p.fill;
     ctx.fillText(p.text, x, y, MAX_LABEL_WIDTH_PX);
-    // Restore the canvas text defaults (same作法 as the lineJoin restore above): a
-    // declared align/baseline must not leak into the NEXT label — or the next frame —
-    // which would silently re-place every label that relies on the default.
+    // Canvas のテキスト既定値を復元する（直前の `lineJoin` 復元と同じ扱い）。
+    // 指定された `align` や `baseline` が次のラベルや次フレームへ漏れると、既定値に依存するすべての
+    // ラベルの配置が意図せず変わってしまう。
     ctx.textAlign = DEFAULT_TEXT_ALIGN;
     ctx.textBaseline = DEFAULT_TEXT_BASELINE;
   }
@@ -650,11 +657,11 @@ function shapeRun(primitives: readonly DrawPrimitive[]): {
 }
 
 /**
- * Whether a primitive should be replicated by the seam turn-loop (FR-07). Only the
- * gridline/label primitives carry an explicit `wrap` opt-out (they may already be
- * tiled across the continuous viewport span by grid-layer); everything else wraps.
- * Default is `true` (wrap) so an omitted flag preserves the original tiling
- * behaviour (教訓 5.18: a missing flag is a named default, not a silent skip).
+ * 描画要素を日付変更線の周回ループで複製するかどうかを判定する（FR-07）。
+ * 明示的に `wrap` をオフにできるのは経緯線とラベルだけである。
+ * これらは grid-layer によって連続した表示領域全体にすでに並べて作成される場合があるためである。
+ * それ以外の描画要素はすべて周回させる。既定値は `true`（周回する）とし、フラグの省略時も元の並べて
+ * 描画する動作を維持する。欠落したフラグは暗黙にスキップせず、明示的な既定値で扱う（教訓 5.18）。
  */
 function primitiveWraps(primitive: DrawPrimitive): boolean {
   if (primitive.kind === 'gridline' || primitive.kind === 'label') {
@@ -664,17 +671,17 @@ function primitiveWraps(primitive: DrawPrimitive): boolean {
 }
 
 /**
- * The continuous-longitude extent `[min, max]` a wrapping primitive's CONTENT spans,
- * or undefined when it has no positional extent (an empty geometry). Used to pick the
- * exact ±360° turns at which the primitive must be drawn so every on-screen replica is
- * painted regardless of how many turns its continuous longitude is wound (HB-14).
+ * 周回対象の描画要素の内容が占める連続した経度の範囲 `[min, max]` を返す。
+ * 空のジオメトリなど位置の範囲を持たない場合は `undefined` を返す。
+ * 連続した経度が何周分ずれていても、画面上のすべての複製を正確に描画するための ±360° の周回
+ * オフセットを選ぶために使う（HB-14）。
  *
- * A point is a single anchor (min === max). A label spans its anchor plus the reach of
- * its text at the current zoom, so a name whose anchor is just past the screen edge is
- * still drawn on that edge. A line / polygon is its vertex
- * span; a base map is its declared lon edges. A shape's turns come from
- * `shapeTurns` (shape-layer). An empty point list yields undefined ⇒ the caller
- * falls back to the identity turn (教訓 5.18: absence, not a crash).
+ * 点情報は単一の基準点であるため `min === max` になる。ラベルは基準点に加えて現在のズーム倍率での
+ * 文字列の幅を含む。これにより、基準点が画面端のすぐ外にある名前も端に表示される。
+ * 線情報とポリゴンは頂点の範囲、ベースマップは指定された経度の両端を返す。
+ * 面の周回オフセットは `shape-layer` の `shapeTurns` で求める。
+ * 頂点配列が空の場合は `undefined` を返し、呼び出し側が元の位置の周回を代わりの値として使う。
+ * データが無い場合に例外で落とさず、欠落として扱う（教訓 5.18）。
  */
 function primitiveLonSpan(
   p: Exclude<DrawPrimitive, PolygonShapePrimitive>,
@@ -700,22 +707,20 @@ function primitiveLonSpan(
   }
 }
 
-// Longitude-span MEMOIZATION (bughunt3 #low: per-drawBatch recompute). `drawBatch`
-// runs every frame (pan / zoom) and `primitiveLonSpan` walks every vertex of every
-// ring of every shape primitive each time, even though the primitive geometry is
-// IMMUTABLE between rebuilds (a feature's primitives are reconstructed only on a
-// domain / selected-time / LOD change, NOT on a camera move). The span is a pure
-// function of the vertex array, so we cache it KEYED BY THE ARRAY REFERENCE: the
-// same `points` array reused across frames hits the cache; a rebuilt primitive
-// brings a fresh array that misses and recomputes once. A WeakMap lets a primitive
-// dropped on the next rebuild be GC'd with its cached span (no unbounded growth).
-// `undefined` (empty list) is a valid cached value, distinguished via `.has`.
+// 経度範囲のキャッシュ（bughunt3 #low: `drawBatch` ごとの再計算を解消）。
+// `drawBatch` はパンやズームのたびに毎フレーム実行され、`primitiveLonSpan` はキャッシュが無ければ、
+// 頂点配列を持つ描画要素の全頂点を毎回走査する。しかし描画要素のジオメトリは、
+// カメラの移動では変わらず、ドメインデータ・選択時刻・LOD の変更時に再構築されるまで不変である。
+// 経度範囲は頂点配列に対する純粋関数なので、配列参照をキーにしてキャッシュする。
+// フレーム間で同じ `points` 配列を使い回せばキャッシュに当たり、再構築で新しい配列になれば 1 回だけ
+// 再計算する。`WeakMap` を使うため、次の再構築で破棄された描画要素のキャッシュも GC で回収され、
+// 肥大化しない。空配列を表す `undefined` も有効なキャッシュ値であり、`.has` で有無を判別する。
 const lonSpanCache = new WeakMap<
   readonly WorldPoint[],
   { min: number; max: number } | undefined
 >();
 
-/** Longitude span of a vertex list, or undefined when empty. */
+/** 頂点配列の経度範囲を返す。空の場合は `undefined` を返す。 */
 function lonSpanOfPoints(
   points: readonly WorldPoint[],
 ): { min: number; max: number } | undefined {
@@ -737,12 +742,12 @@ function computeLonSpanOfPoints(
   return min === Infinity ? undefined : { min, max };
 }
 
-/** Compile-time exhaustiveness guard for the primitive union. */
+/** 描画要素のユニオン型に対するコンパイル時の網羅性検査である。 */
 function assertNeverPrimitive(value: never): void {
   throw new Error(`Canvas2DMapRenderer: unhandled primitive ${JSON.stringify(value)}`);
 }
 
-/** Exhaustiveness guard for {@link primitiveLonSpan}. */
+/** {@link primitiveLonSpan} 用の網羅性検査である。 */
 function assertNeverPrimitiveSpan(value: never): undefined {
   throw new Error(`Canvas2DMapRenderer: unhandled primitive span ${JSON.stringify(value)}`);
 }

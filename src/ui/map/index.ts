@@ -1,12 +1,12 @@
-// UI layer (U18 / map widgets): public barrel.
+// UI 層（U18 / 地図ウィジェット）の公開バレル。
 //
-// The longitude shift widget (FR-12) and the grid ON/OFF quick-toggle (FR-13).
-// Both are presentational + callback-driven React components; the truth (center
-// longitude, grid project settings) lives in U16's store, and the zoom-dependent
-// shift conversion is applied once in the domain/wiring (教訓 5.16), not here.
-// The full grid settings (間隔/色/不透明度/表示 = FR-13 / FR-109) are edited in the
-// SettingsDialog; the earlier standalone GridSettingsPanel was never mounted and
-// has been removed (教訓 5.7: no unwired duplicate surface for the same truth).
+// 経度シフトウィジェット（FR-12）とグリッド ON/OFF のクイック切り替え（FR-13）を提供する。
+// 経度シフトは表示とコールバック駆動の React コンポーネントで、グリッドの切り替えはストアに接続した
+// React コンポーネントである。単一の真実源である中心経度やグリッドのプロジェクト設定は U16 の
+// ストアにあり、ズームに応じたシフト変換はここではなくドメインまたは配線層で 1 回だけ適用する
+// （教訓 5.16）。グリッドの全設定（間隔・色・不透明度・表示。
+// FR-13 / FR-109）は SettingsDialog で編集する。以前あった単独の GridSettingsPanel は一度も
+// マウントされていなかったため削除した（教訓 5.7: 同じデータに対する未接続の重複 UI を残さない）。
 
 export {
   LongitudeShiftControl,
@@ -18,20 +18,19 @@ export {
   type GlobalDepthControlProps,
 } from './GlobalDepthControl';
 
-// FR-13 グリッド ON/OFF: the 上部バー グリッド表示 quick-toggle (store-connected).
+// FR-13 グリッド ON/OFF: 上部バーのグリッド表示クイック切り替え（ストア接続済み）。
 export {
   GridToggleControl,
   GRID_TOGGLE_STRINGS,
   type GridToggleControlProps,
 } from './GridToggleControl';
 
-// U40: mode-aware pointer dispatch + pan/zoom for the central map (FR-09).
+// U40: 中央の地図におけるモード対応のポインター振り分けとパン・ズーム（FR-09）。
 //
-// The pure decision/threshold logic (decideDispatch / drag threshold / pan
-// table), the pure pan math, the dependency PORTS, and the imperative
-// PointerDispatcher接着層. Camera/zoom math is delegated to U17 and the camera
-// truth to U16 — this barrel exposes the dispatch discipline, not a second
-// source of either (受け入れ基準 7 / 8).
+// 純粋な判定・しきい値ロジック（`decideDispatch`、ドラッグしきい値、パン判定表）、純粋なパン計算、
+// 依存ポート、および命令的な `PointerDispatcher` の接続層を公開する。
+// カメラとズームの計算は U17 に、カメラの状態は U16 に委譲しており、このバレルは振り分け規則のみを
+// 公開する（受け入れ基準 7 / 8）。
 export {
   POINTER_BUTTON,
   type PointerButton,
@@ -74,9 +73,9 @@ export {
   buttonFromButtonsMask,
 } from './PointerDispatcher';
 
-// U24 completion-trigger wiring: the concrete EditSessionPort that drives U24's
-// drag-session (beginDrag/updateDrag/confirmRelease) from pointer input so the
-// confirm path is reached from the UI (受け入れ基準9 / 教訓5.7).
+// U24 の完了トリガー配線: ポインター入力から U24 のドラッグセッション（`beginDrag` / `updateDrag` /
+// `confirmRelease`）を駆動する具体的な `EditSessionPort` 実装。
+// 確定処理が UI から到達可能になるようにする（受け入れ基準 9 / 教訓 5.7）。
 export {
   type EditSessionAdapterDeps,
   createEditSessionPort,

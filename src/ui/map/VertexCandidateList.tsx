@@ -1,16 +1,18 @@
-// UI layer (U16 / 地図): 頂点の候補一覧（設計書 §B.5 の台帳 #12 / V9）。
+// UI 層（U16、地図）における頂点の候補一覧。設計書 §B.5 の台帳 #12 および V9 に該当する。
 //
-// **クリック位置の右下 8px に出す。地図セルの端に当たったら内側へ寄せる。**
-// 層は `pointer-events: none` で、**一覧の矩形だけ**が押下を受ける（K-2）。
-// **Escape と地図の他所のクリックで必ず消える**（消す経路は `VertexCandidateStore.clear`
-// の 1 本を通る ―― 閉じ方が経路ごとに割れると、閉じたつもりで居座る＝教訓 5.56 / 5.44）。
+// クリック位置の右下 8px に表示し、地図セルの端に当たる場合は内側へ寄せる。
+// この層には `pointer-events: none` を指定し、一覧の矩形領域のみで押下を受け付ける（K-2）。
+// Escape キーおよび地図の他の場所のクリックで必ず閉じる。
+// 閉じる処理は `VertexCandidateStore.clear` の 1 経路に統一する。
+// 経路ごとに閉じ方が異なると、閉じたつもりでも表示が残ってしまうためである（教訓 5.56 / 5.44）。
 //
-// 増分 8A: 閉じ方と鍵盤の持ち主への名乗りは、ほかの一時的な吹き出し（台帳 #5・#13〜#16）と
-// **同じ作法の 1 か所**（`shell/use-dismissable`）を通す。文書全体の押下の捕捉段と Escape で
-// 閉じ、開閉を `onOpenChange` で報せる（App は `popover` を名乗らせる ―― 設計書 §B.5 の
-// `focusOwner = popover`。板ではないので `modal` にはしない）。
-// `role="dialog"`（非モーダル）にしてあるのは、K-2 の走査が板・吹き出しを `role` で
-// 1 枚として数えるためである（中の行の名前が地図の点として返らないように）。
+// 増分 8A より、閉じ方とキーボードフォーカスの所有権の通知は、ほかの一時的な吹き出し（台帳 #5、
+// #13〜#16）と共通の `shell/use-dismissable` を使用する。
+// ドキュメント全体の押下イベントのキャプチャ段階と Escape キーで閉じ、開閉状態を `onOpenChange` で
+// 通知する。App 側は設計書 §B.5 の `focusOwner = popover` に従い `popover` として扱う。
+// パネルではないため `modal` にはしない。非モーダルの `role="dialog"` を指定しているのは、
+// K-2 の走査がパネルや吹き出しを `role` 単位で 1 要素として数えるためである。
+// これにより、一覧内の行名が地図上の点として返るのを防ぐ。
 
 import { useRef, useSyncExternalStore, useState, useLayoutEffect } from 'react';
 
@@ -20,25 +22,29 @@ import { useDismissable } from '../shell/use-dismissable';
 import { VERTEX_CANDIDATE_MAX_ROWS, type VertexCandidateStore } from './vertex-candidates';
 import { VERTEX_CANDIDATE_STRINGS } from './strings';
 
-/** 画面に出る言葉（教訓 5.64）。 */
+/** 画面に表示する文言（教訓 5.64）。 */
 export { VERTEX_CANDIDATE_STRINGS };
 
-/** 一覧の大きさ（地図の端で内側へ寄せるときに使う）。CSS と同じ値。 */
+/** 一覧のサイズ。地図の端で内側へ寄せる計算に使い、CSS と同じ値に揃える。 */
 export const VERTEX_CANDIDATE_WIDTH = 280;
 export const VERTEX_CANDIDATE_MAX_HEIGHT = 240;
-/** クリック位置からのずらし（設計書 §B.5 の「右下 8px」）。 */
+/** クリック位置からの表示オフセット。設計書 §B.5 の「右下 8px」に対応する。 */
 export const VERTEX_CANDIDATE_OFFSET = 8;
 
-/** 閉じる契機の指紋（中身では閉じない ―― 新しい一覧が出た瞬間に自分を閉じないように）。 */
+/**
+ * 閉じる契機を識別するキー。一覧の中身が変わっただけでは閉じないよう固定値にして、
+ * 新しい一覧が表示された直後に自身を閉じるのを防ぐ。
+ */
 const CLOSE_KEY = 'vertex-candidates';
 
 export interface VertexCandidateListProps {
   readonly store: VertexCandidateStore;
-  /** 1 つ選んだ（その頂点を選択にする）。 */
+  /** 候補を 1 つ選択したときに呼ばれ、その頂点を選択状態にする。 */
   readonly onPick: (featureId: FeatureId, vertexId: VertexId) => void;
   /**
-   * 開閉の報せ（鍵盤の持ち主の `popover` を App が導出する）。開いたら true、閉じたとき・
-   * 部品ごと外れたときは false が必ず届く（名乗りっぱなしで鍵盤が戻らない、を作らない）。
+   * 開閉状態の通知。App はこれをもとにキーボードフォーカスの所有権 `popover` を導出する。
+   * 開いたときは true、閉じたときやコンポーネントがアンマウントされたときは false が必ず届く。
+   * 登録が残ったままキーボード操作が戻らなくなる状態を防ぐ。
    */
   readonly onOpenChange?: (open: boolean) => void;
 }
@@ -52,14 +58,15 @@ export function VertexCandidateList(props: VertexCandidateListProps): JSX.Elemen
   );
   const boxRef = useRef<HTMLDivElement | null>(null);
   const [cellSize, setCellSize] = useState<{ w: number; h: number } | null>(null);
-  // 描いている行数（一覧が出し直されたら最初の 1 頁へ戻す）。
+  // 表示している行数。一覧が表示し直されたら最初の 1 ページ分に戻す。
   const [shownFor, setShownFor] = useState<{ state: unknown; count: number }>({
     state: null,
     count: VERTEX_CANDIDATE_MAX_ROWS,
   });
   const shownCount = shownFor.state === state ? shownFor.count : VERTEX_CANDIDATE_MAX_ROWS;
 
-  // 地図セルの大きさは、出すたびに測る（窓の大きさが変わっても端で切れない）。
+  // 地図セルの大きさは表示のたびに計測する。ウィンドウのサイズが変わっても端で
+  // 切れないようにするためである。
   useLayoutEffect(() => {
     if (state === null) return;
     const cell = boxRef.current?.parentElement;
@@ -68,9 +75,9 @@ export function VertexCandidateList(props: VertexCandidateListProps): JSX.Elemen
     setCellSize({ w: r.width, h: r.height });
   }, [state]);
 
-  // **Escape と、一覧の外の押下で必ず消える**（作法は台帳 #5 と同じ 1 か所）。
-  // 地図の押下は `mount/input.ts` の側でも押すたびに畳むので、二重に閉じても害は無い
-  // （`clear` は既に空なら何もしない）。
+  // Escape キーと一覧の外側の押下で必ず閉じる。実装は台帳 #5 と同じ共通処理を使う。
+  // 地図の押下は `mount/input.ts` 側でも押下ごとに閉じるため二重に呼ばれるが、
+  // `clear` は既に空であれば何もしないので問題ない。
   useDismissable({
     open: state !== null,
     close: () => store.clear(),
@@ -81,7 +88,7 @@ export function VertexCandidateList(props: VertexCandidateListProps): JSX.Elemen
 
   if (state === null) return null;
 
-  // 端に当たったら内側へ寄せる（測れていないうちは素直に右下へ出す）。
+  // 地図セルの端に当たる場合は内側へ寄せる。サイズがまだ測れていない間はそのまま右下へ表示する。
   let left = state.x + VERTEX_CANDIDATE_OFFSET;
   let top = state.y + VERTEX_CANDIDATE_OFFSET;
   if (cellSize !== null) {
@@ -116,9 +123,10 @@ export function VertexCandidateList(props: VertexCandidateListProps): JSX.Elemen
             <button
               type="button"
               data-testid={`vertex-candidate-${String(row.vertexId)}`}
-              // 観測用（選ぶと選択の持ち主になる地物）。真実は持たない。
+              // 観測用の属性で、選ぶと選択対象になる地物を示す。正規の状態としては使わない。
               data-feature-id={String(row.featureId)}
-              // 行に乗っている・焦点がある間、地図の上でその頂点を輪で囲む（設計適合 2-3）。
+              // 行にポインタが乗っている間またはフォーカスがある間、地図上でその頂点をリングで囲む
+              // （設計適合 2-3）。
               onPointerEnter={() => store.setHover(row.coordinate)}
               onPointerLeave={() => store.setHover(null)}
               onFocus={() => store.setHover(row.coordinate)}

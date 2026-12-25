@@ -1,10 +1,10 @@
-// UI 層（地図）: ズームボタンの脇に出す「上限です」の短い文（増分 8E / G-21。設計書 §B.5 の
-// 台帳 #29 = 一時部品）。
+// UI 層（地図）で、ズームボタンの脇に表示する「上限です」などの短い通知文。
+// 増分 8E / G-21 および設計書 §B.5 の台帳 #29 の一時部品に該当する。
 //
-// **押せない**（`pointer-events: none`）。地図の上に覆いを作らないという K-2 の約束を守る
-// ―― 文の矩形の下にある地図にも押下が届く。出るのは断った直後だけで、倍率が動いたら
-// （縮小した・ホイールで動かした）消える。状態行の文（消えない）とは役割が違い、
-// こちらは **押した場所のすぐ脇で** 理由を見せる。
+// `pointer-events: none` を指定して押下を受け付けないようにし、地図の上に覆いを作らないという K-2
+// の規約を守る。これにより、文の矩形の下にある地図にも押下が届く。
+// 表示するのは操作を拒否した直後だけで、縮小やホイール操作などで倍率が変化したら消える。
+// 消えずに残る状態行の文とは役割が異なり、押した場所のすぐ脇で理由を示すためのものである。
 
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { useStore } from 'zustand';
@@ -26,14 +26,15 @@ export function ZoomLimitNoteView<S>(props: ZoomLimitNoteProps<S>): JSX.Element 
   const zoom = useStore(store, (s) => s.camera.zoom);
   const visible = note !== null && zoomLimitNoteVisible(note, zoom);
 
-  // **倍率が動いたら文そのものを消す**（増分 8E の手直し。GPT 重 2）。最初の版は表示の条件で
-  // 隠すだけだったので、上限で断ったあとホイールで縮小し、元の倍率へ戻すと、新たに断って
-  // いないのに古い文がまた出ていた。
+  // 倍率が変化したら通知文そのものを消去する（増分 8E の修正。GPT 重 2）。
+  // 初期版は表示条件で隠すだけだったため、上限で操作を拒否した後にホイールで縮小して元の倍率へ
+  // 戻すと、新たに拒否していないにもかかわらず古い通知文が再表示されていた。
   useEffect(() => {
     if (note !== null && !visible) noteStore.clear();
   }, [note, visible, noteStore]);
 
-  // 開き直し・新規（`projectLoadNonce`）と、上下限の設定の変更でも消す（古い倍率の文を残さない）。
+  // プロジェクトの開き直しや新規作成（`projectLoadNonce`）および上下限の設定変更でも消去し、
+  // 古い倍率の文が残らないようにする。
   const loadNonce = useStore(store, (s) => s.projectLoadNonce);
   const zoomMin = useStore(store, (s) => s.projectSettings.zoomMin);
   const zoomMax = useStore(store, (s) => s.projectSettings.zoomMax);

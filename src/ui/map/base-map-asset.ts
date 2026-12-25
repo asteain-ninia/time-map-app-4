@@ -1,50 +1,49 @@
-// UI layer (map): the bundled preset 出界図 (base-map) asset loader (FR-03).
+// UI 層（map）: 同梱のプリセット出界図（ベースマップ）のアセット読み込み処理（FR-03）。
 //
-// The render layer already knows HOW to paint a base map: `buildBaseMapPrimitive`
-// turns a decoded image + equirectangular meta into a `BaseMapPrimitive`, and the
-// Canvas2D renderer draws it (canvas2d-renderer.drawBaseMap, 技術方針 2.4). What
-// was missing was the actual IMAGE: the host previously composited only the
-// graticule, leaving the central map blank of land. This module supplies the
-// bundled preset land image so the FR-03 background (陸地輪郭) is drawn.
+// 描画層はすでにベースマップの描画方法を持っている。`buildBaseMapPrimitive` がデコード済み画像と正
+// 距円筒図法のメタ情報から `BaseMapPrimitive` を作り、Canvas2D レンダラーが描画する
+// （canvas2d-renderer.drawBaseMap、技術方針 2.4）。これまで欠けていたのは画像そのものであり、
+// ホスト側は経緯線だけを合成していたため中央の地図に陸地が無かった。
+// このモジュールが同梱プリセットの陸地画像を提供することで、FR-03 の背景（陸地輪郭）を描画する。
 //
-// The asset is a land-only equirectangular SVG distilled from the reference
-// 出界図 (reference/data/base-map.svg): the terrain/land fills are kept and the
-// design-grid strokes + text labels are stripped, so it composes cleanly UNDER our
-// own graticule rather than fighting a second grid. It is imported with Vite's
-// `?url` suffix, so the build bundles it and serves it from the app's OWN origin —
-// admitted by the renderer CSP (`img-src 'self'`) and loaded fully offline
-// (FR-02 / FR-03). Decoding is async (SVG → raster); callers paint the grid first
-// and re-composite once `onReady` fires.
+// このアセットは、参照用の出界図（reference/data/base-map.svg）から陸地だけを抽出した正距円筒図法の
+// SVG である。地形と陸地の塗りを残し、設計グリッドの線や文字ラベルを取り除いているため、
+// 別のグリッドと干渉せず自前の経緯線の下にきれいに合成できる。
+// Vite の `?url` サフィックス付きで読み込むのでビルド時に同梱され、アプリ自身のオリジンから
+// 配信される。これによりレンダラーの CSP（`img-src 'self'`）に許可され、完全にオフラインで
+// 読み込める（FR-02 / FR-03）。デコードは非同期（SVG からラスタ画像への変換）で行われるため、
+// 呼び出し側は先にグリッドを描画し、`onReady` が呼ばれた時点で再合成する。
 //
-// DOM-only by nature (it constructs an `Image`); like host-ports.ts it is exercised
-// in the real Electron renderer + E2E, not the node render-layer unit tests.
+// `Image` を生成する DOM 専用のモジュールであるため、host-ports.ts と同様に node 上の描画層
+// 単体テストではなく、実際の Electron レンダラーと E2E テストで動作を確認する。
 
 import presetBaseMapUrl from '../../render/assets/base-map-land.svg?url';
 import { FULL_WORLD_META, type EquirectangularMeta } from '../../domain/basemap/index';
 
-/** The bundled preset land image's equirectangular world rectangle (full world). */
+/** 同梱プリセット陸地画像の正距円筒図法における世界矩形範囲（全世界）。 */
 export const PRESET_BASEMAP_META: EquirectangularMeta = FULL_WORLD_META;
 
-/** The bundled preset 出界図 asset URL (same-origin, offline; FR-02 / FR-03). */
+/** 同梱プリセット出界図のアセット URL（同一オリジン、オフライン対応。FR-02 / FR-03）。 */
 export const PRESET_BASEMAP_URL: string = presetBaseMapUrl;
 
 /**
- * Load the bundled preset base-map image. Resolves with a decoded `HTMLImageElement`
- * ready for `drawImage`, or `null` if the asset cannot be decoded — the caller then
- * keeps the graticule-only background (受け入れ基準: 読込失敗 → グリッド維持). The
- * failure path is SILENT (no console error) so a missing/garbled asset never trips
- * the E2E "no renderer console errors during launch" gate; the visible fallback is
- * the clean graticule, which is itself an acceptable base per the task.
+ * 同梱のプリセットベースマップ画像を読み込む。`drawImage` に渡せるデコード済みの `HTMLImageElement`
+ * で解決し、アセットをデコードできなければ `null` を返す。
+ * その場合、呼び出し側は経緯線だけの背景を維持する（受け入れ基準: 読込失敗 → グリッド維持）。
+ * 失敗時にコンソールエラーを出さないのは、アセットの欠落や破損によって E2E テストの「起動時にレン
+ * ダラーのコンソールエラーが無いこと」の検査が落ちないようにするためである。
+ * 代わりの表示はクリーンな経緯線であり、これもタスク上許容される背景である。
  *
- * `doc` defaults to the ambient document so the renderer host can call it with no
- * argument; it is injectable for completeness.
+ * `doc` は既定で現在の document を使うため、レンダラーのホストからは引数なしで呼び出せる。
+ * 念のため差し替えもできるようにしている。
  */
 export function loadPresetBaseMap(
   doc: Document = document,
 ): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
     const img = doc.createElement('img');
-    // Decode off the layout/paint path; we only need the bitmap for the canvas.
+    // レイアウトや描画の処理経路から外して非同期でデコードする。
+    // キャンバスに必要なのはビットマップだけである。
     img.decoding = 'async';
     img.addEventListener('load', () => resolve(img), { once: true });
     img.addEventListener('error', () => resolve(null), { once: true });

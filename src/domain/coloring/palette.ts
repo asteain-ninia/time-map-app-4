@@ -1,24 +1,22 @@
-// U33 palette: a named set of base colors plus the deterministic expansion that
-// supplies the Nth color (base colors first, then deterministically derived
-// colors when the base set runs out — FR-101).
+// U33 のパレット。名前付きの基準色の集合と、N 番目の色を供給する決定的な展開処理（基準色を先に
+// 使い、不足時は決定的な派生色を生成する。FR-101）。
 //
-// This unit only CONSUMES a palette's base colors; the persistence/management of
-// palette definitions belongs to the settings unit (spec §やらないこと, 契約で整合).
-// The settings layer already models `defaultPaletteTheme` + `customPalette`
-// (FR-109); a `Palette` here is the resolved base-color list paired with its
-// theme id, handed in from that boundary.
+// U33 ではパレットの基準色を受け取って使うだけにする。パレット定義の永続化や管理は設定側の
+// 責務である（spec §やらないこと。契約で整合）。設定層にはすでに `defaultPaletteTheme` と
+// `customPalette`（FR-109）があり、ここでの `Palette` はその境界から渡される、
+// テーマ ID と解決済み基準色一覧の組である。
 //
-// PURITY: pure functions, no mutation, deterministic (受け入れ基準2 / 6).
+// 純粋性: 純粋関数のみで構成し、変更を伴わず決定的に動作する（受け入れ基準2 / 6）。
 
 import { deriveColor } from './color-math';
 
-/** A palette theme identifier (matches the settings-layer `PaletteThemeId`). */
+/** パレットテーマの識別子。設定層の `PaletteThemeId` に対応する。 */
 export type PaletteThemeId = string;
 
 /**
- * A resolved palette: an ordered, non-empty list of base colors under a theme
- * id. Order is significant and part of the deterministic input (教訓 5.19): the
- * same base-color order always yields the same color assignment.
+ * 解決済みのパレット。テーマ ID に紐づく、空でない順序付きの基準色一覧。
+ * 並び順は意味を持ち、決定的な入力の一部になる（教訓 5.19）。
+ * 同じ順序の基準色からは常に同じ配色結果が得られる。
  */
 export interface Palette {
   readonly theme: PaletteThemeId;
@@ -26,19 +24,18 @@ export interface Palette {
 }
 
 /**
- * The built-in default palette (FR-109 既定パレットテーマ). A four-plus color set
- * chosen so four-color assignment usually succeeds with base colors alone. These
- * are the well-separated map-friendly hues.
+ * 組み込みの既定パレット（FR-109 既定パレットテーマ）。基準色だけで四色割り当てが収まりやすいよう、
+ * 見分けやすい地図向けの 6 色を選んでいる。
  */
 export const DEFAULT_PALETTE_THEME: PaletteThemeId = 'default';
 
 export const DEFAULT_BASE_COLORS: readonly string[] = [
-  '#4e79a7', // blue
-  '#f28e2b', // orange
-  '#59a14f', // green
-  '#e15759', // red
-  '#b07aa1', // purple
-  '#edc948', // yellow
+  '#4e79a7', // 青
+  '#f28e2b', // 橙
+  '#59a14f', // 緑
+  '#e15759', // 赤
+  '#b07aa1', // 紫
+  '#edc948', // 黄
 ];
 
 export const DEFAULT_PALETTE: Palette = {
@@ -47,9 +44,9 @@ export const DEFAULT_PALETTE: Palette = {
 };
 
 /**
- * Build a palette from a theme id + base colors. Falls back to the default base
- * colors when the supplied list is empty so the expansion always has a seed
- * (an empty palette could never color anything — 教訓 5.18 emptiness by length).
+ * テーマ ID と基準色一覧からパレットを作成する。渡された一覧が空のときは、展開の元になる色が
+ * 常にあるように既定の基準色を使う（空のパレットでは着色できないため。
+ * 教訓 5.18 長さによる空判定）。
  */
 export function createPalette(
   theme: PaletteThemeId,
@@ -62,8 +59,8 @@ export function createPalette(
 }
 
 /**
- * 2 つのパレットが同じか（テーマの名前と、基準色の並びが 1 つずつ同じ）。色をつないだ文字列で比べると、区切りの
- * 字を含む色の並びを別のパレットと同じに読む。
+ * 2 つのパレットが同じかどうかを返す。テーマ名と基準色の並びが 1 つずつ一致していれば同じとする。
+ * 色を連結した文字列で比較すると、区切り文字を含む色の並びを別のパレットと同一と誤認してしまう。
  */
 export function samePalette(a: Palette, b: Palette): boolean {
   return (
@@ -73,25 +70,24 @@ export function samePalette(a: Palette, b: Palette): boolean {
   );
 }
 
-/** Number of base colors a palette provides before derivation kicks in. */
+/** 派生色の生成が始まる前にパレットが持つ基準色の数。 */
 export function baseColorCount(palette: Palette): number {
   return palette.baseColors.length;
 }
 
 /**
- * The color at logical index `index` (0-based). Indices within the base-color
- * range return the base color verbatim. Beyond that, a DETERMINISTIC derived
- * color is generated: index `n` (>= baseCount) derives from base color
- * `n % baseCount` at derivation step `floor(n / baseCount)` (教訓 5.30: the single
- * derived-color rule). Same palette + same index -> same color, always.
+ * 0 始まりの論理番号 `index` に対応する色を返す。基準色の範囲内なら基準色をそのまま返す。
+ * 範囲外では決定的な派生色を生成する。`n`（`baseCount` 以上）番目の色は、基準色 `n % baseCount`
+ * から段数 `floor(n / baseCount)` で派生させる（教訓 5.30 単一の派生色規則）。
+ * 同じパレットと同じ番号からは常に同じ色が得られる。
  *
- * This is the SINGLE expansion used by the colorer; "不足時に基準色から決定的に
- * 派生" (FR-101) is realised purely by asking for higher indices.
+ * 配色処理で使う唯一の展開規則である。不足時に基準色から決定的に派生するという要件（FR-101）は、
+ * 単に大きい番号を問い合わせることで実現する。
  */
 export function colorAtIndex(palette: Palette, index: number): string {
   const baseCount = palette.baseColors.length;
   if (baseCount === 0) {
-    // Defensive: createPalette guarantees non-empty, but keep total.
+    // 防御的な処理。`createPalette` が非空を保証しているが、関数を全域関数に保つ。
     return deriveColor('#808080', index + 1);
   }
   if (index < baseCount) {
@@ -105,8 +101,8 @@ export function colorAtIndex(palette: Palette, index: number): string {
 }
 
 /**
- * Whether a logical color index is a base color (vs a derived one). Useful for
- * tests/UI to distinguish base from derived (受け入れ基準2 不足時の派生色).
+ * 論理番号が基準色を指すか、派生色を指すかを判定する。テストや UI で基準色と派生色を区別するのに
+ * 使う（受け入れ基準2 不足時の派生色）。
  */
 export function isBaseColorIndex(palette: Palette, index: number): boolean {
   return index >= 0 && index < palette.baseColors.length;

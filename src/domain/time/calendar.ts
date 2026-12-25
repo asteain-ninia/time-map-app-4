@@ -1,47 +1,39 @@
-// Domain layer (time): calendar configuration.
+// ドメイン層（time）: 暦設定。
 //
-// All time calculations (normalize / denormalize / compare / duration /
-// isWithin / validate) take a Calendar as an argument. Calendar constants
-// (days-per-year, per-month day counts, leap-year rule) are NEVER hardcoded
-// inside the calculation functions. This is the seam for future custom
-// calendars (要件 7.1); the initial implementation provides only Gregorian.
+// すべての時刻計算（normalize / denormalize / compare / duration / isWithin / validate）は
+// 引数として Calendar を受け取る。暦の定数（1 年の日数、各月の日数、うるう年の規則）は計算関数の
+// 中に固定値として書かない。この構造は将来の独自暦（要件 7.1）のための拡張点である。
+// 初期実装ではグレゴリオ暦のみを提供する。
 //
-// 教訓 5.19: calendar selection goes through a typed factory / constant, not
-// stringly-typed branching.
+// 教訓 5.19: 暦の選択は文字列による分岐ではなく、型付きのファクトリや定数を通して行う。
 
 /**
- * Identifies a calendar system. Extended (not freely widened) as future
- * custom calendars are added. Branch on this via the factory, never on a
- * bare string literal.
+ * 暦法を識別する型。将来の独自暦を追加するときは、型を自由に広げるのではなく拡張する。
+ * 分岐には文字列リテラルを直接使わず、ファクトリを通す。
  */
 export type CalendarId = 'gregorian';
 
 /**
- * A calendar configuration. Holds the month-length table and leap-year rule.
- * The base unit of the normalized representation is exactly one day.
+ * 暦設定。各月の日数表とうるう年の規則を保持する。正規化表現の基本単位はちょうど 1 日である。
  *
- * Year 0 convention: this module uses an ASTRONOMICAL continuous year count
- * where year 0 exists and negative years are years before it. UI-level BC/AD
- * labeling (negative-year display transform) is a separate unit's concern.
- * Every function in this module obeys this single convention.
+ * 0 年の規約: このモジュールでは、0 年が存在し負の年をそれより古い年とする天文学的な連続年数を
+ * 使う。画面上の紀元前・紀元後の表記（負の年の表示変換）は別の部分の責務である。
+ * このモジュール内のすべての関数はこの単一の規約に従う。
  */
 export interface Calendar {
   readonly id: CalendarId;
-  /**
-   * Day counts for each month of a COMMON (non-leap) year, in order.
-   * Length defines the number of months in a year.
-   */
+  /** 平年（うるう年でない年）の各月の日数を順に並べた配列。配列の長さが 1 年の月数を定義する。 */
   readonly commonMonthDays: readonly number[];
-  /** Returns true when {@link year} is a leap year under this calendar. */
+  /** {@link year} がこの暦でうるう年なら true を返す。 */
   readonly isLeapYear: (year: number) => boolean;
-  /** Extra day(s) added in a leap year and the 1-based month they belong to. */
-  readonly leapMonthIndex: number; // 1-based month that gains a day in leap years
+  /** うるう年に追加される日数と、それが属する 1 始まりの月番号。 */
+  readonly leapMonthIndex: number; // うるう年に 1 日増える 1 始まりの月番号。
 }
 
 function gregorianIsLeapYear(year: number): boolean {
-  // Standard Gregorian rule: divisible by 4, except centuries unless by 400.
-  // Works for negative (astronomical) years because the modulo of a multiple
-  // is 0 regardless of sign.
+  // 標準的なグレゴリオ暦の規則に従う。4 で割り切れる年をうるう年とするが、100 で割り切れる年は
+  // 除外し、400 で割り切れる年は再び含める。符号にかかわらず倍数の剰余は 0 になるため、
+  // 負の年（天文学的な年数）でもそのまま成立する。
   return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
 }
 
@@ -49,7 +41,7 @@ const GREGORIAN: Calendar = {
   id: 'gregorian',
   commonMonthDays: [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31],
   isLeapYear: gregorianIsLeapYear,
-  leapMonthIndex: 2, // February gains the 29th
+  leapMonthIndex: 2, // 2 月に 29 日が追加される。
 };
 
 const CALENDARS: Readonly<Record<CalendarId, Calendar>> = {
@@ -57,25 +49,25 @@ const CALENDARS: Readonly<Record<CalendarId, Calendar>> = {
 };
 
 /**
- * Returns the calendar configuration for the given id. Use this factory rather
- * than referencing calendar constants by string literal at call sites.
+ * 指定された ID に対応する暦設定を返す。呼び出し側では文字列リテラルで暦の定数を参照せず、
+ * このファクトリを使う。
  */
 export function getCalendar(id: CalendarId): Calendar {
   return CALENDARS[id];
 }
 
-/** Number of months in a year for the given calendar. */
+/** 指定された暦における 1 年の月数を返す。 */
 export function monthsPerYear(calendar: Calendar): number {
   return calendar.commonMonthDays.length;
 }
 
 /**
- * Number of days in the given 1-based month of the given year, accounting for
- * leap years. Caller MUST pass an in-range month (1..monthsPerYear); range is
- * checked by {@link validate} before normalization/denormalization.
+ * 指定された年の 1 始まりの月における日数を、うるう年を考慮して返す。
+ * 呼び出し側は範囲内の月（1..monthsPerYear）を渡す必要がある。
+ * 範囲の検査は正規化と逆変換の前に {@link validate} が行う。
  */
 export function daysInMonth(calendar: Calendar, year: number, month: number): number {
-  // month is 1-based; guard satisfies noUncheckedIndexedAccess.
+  // month は 1 始まりであり、この検査で noUncheckedIndexedAccess を満たす。
   const base = calendar.commonMonthDays[month - 1];
   if (base === undefined) {
     throw new RangeError(`month ${month} is out of range for calendar ${calendar.id}`);
@@ -86,7 +78,7 @@ export function daysInMonth(calendar: Calendar, year: number, month: number): nu
   return base;
 }
 
-/** Number of days in the given year, accounting for leap years. */
+/** 指定された年の日数を、うるう年を考慮して返す。 */
 export function daysInYear(calendar: Calendar, year: number): number {
   const common = calendar.commonMonthDays.reduce((sum, d) => sum + d, 0);
   return calendar.isLeapYear(year) ? common + 1 : common;

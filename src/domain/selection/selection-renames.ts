@@ -1,17 +1,20 @@
-// B465: 選択用の書き置きの後始末。吸着の書き置き（B213）には触れない。
+// B465: 選択用の頂点番号変更の記録を整理する。吸着の記録（B213）には触れない。
 import { referencedVertexIds } from '../feature';
 import type { FeatureId, VertexId } from '../ids';
 import type { DomainProject } from '../persistence/serialize';
 import { getCalendar } from '../time/calendar';
 import { normalize } from '../time/normalized';
 
-/** 同じ根を返せるときは返す。形・頂点の体・吸着には変更を加えない。
- * - 全期間のどの錨にも記録がない持ち主（Undo は別の根を丸ごと保持する）。
- * - 同じ所有者・境・元先の重複。
- * - 同じ年の共有解除を元の番号への吸着で打ち消し、その新番号がどの錨にも残らず、
- *   その番号とつながる書き置きがこの解除と逆の吸着だけのとき。
- *   ほかの番号への連鎖、記録を残した年の解除、開始年を変えた形は捨てない。
- *   吸着の印は残すので消えた番号も B213 の採番からは守られる。
+/**
+ * 変更が不要なときは同じルートオブジェクトを返す。形状・頂点本体・吸着の記録は変更しない。
+ * 削除対象は次のとおりである。
+ *
+ * - 全期間のどの歴史の錨にも記録がない所有地物。元に戻す操作は別のルートを丸ごと保持する。
+ * - 所有者・境界・元番号・先番号がすべて同じ重複記録。
+ * - 同じ年の共有解除が元の番号への吸着で打ち消されており、その新番号がどの歴史の錨にも残らず、
+ *   その番号に関わる記録がこの解除と逆方向の吸着だけであるもの。
+ *   別の番号への連鎖、記録を残した年の解除、開始年を変えた記録は残す。
+ *   吸着の印は残るため、消えた番号も B213 の採番からは守られる。
  */
 export function pruneSelectionRenames(root: DomainProject): DomainProject {
   const renames=root.selectionRenames;
@@ -27,7 +30,8 @@ export function pruneSelectionRenames(root: DomainProject): DomainProject {
   const presentOwners=new Set<FeatureId>();
   const presentIds=new Set<VertexId>();
   const possible=new Set(unique.map(m=>m.to));
-  // 古い形式の他の系列の錨にある記録も読む。選択の元先を持つ体、引用はすべて守る。
+  // 古い形式の別系列の歴史の錨にある記録も走査する。選択の元番号または先番号を持つ頂点本体と
+  // 参照はすべて保護する。
   for(const history of root.histories) for(const entry of history.series.entries){
     for(const feature of entry.anchor.snapshot.features){
       if(owners.has(feature.id))presentOwners.add(feature.id);
@@ -35,7 +39,8 @@ export function pruneSelectionRenames(root: DomainProject): DomainProject {
     }
     for(const id of entry.anchor.snapshot.vertices.byId.keys()) if(possible.has(id))presentIds.add(id);
   }
-  // 解除で生まれた番号の別の来歴が無いことを確認する。複数の持ち主・日付をまたぐ記録は保つ。
+  // 共有解除で生まれた番号に別の来歴がないことを確認する。
+  // 複数の所有地物や日付をまたぐ記録は保持する。
   const live=unique.filter(m=>presentOwners.has(m.ownerFeatureId));
   const renameUse=new Map<VertexId,number>();
   const snapUse=new Map<VertexId,NonNullable<DomainProject['snapMarks']>[number][]>();

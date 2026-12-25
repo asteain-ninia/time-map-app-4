@@ -1,133 +1,135 @@
-// U40 — boundary ports (adapters) to the dependency units (教訓 5.33 / 5.34).
+// U40: 依存先への境界ポート（アダプター）を定義する（教訓 5.33 / 5.34）。
 //
-// The dispatcher depends on FOUR capabilities owned by other units; each is
-// expressed as a small typed PORT here so this unit compiles and is testable
-// before/independent of the concrete dependency wiring, and the layer-crossing
-// contract is fixed by type (not by accidental structural agreement). The
-// app-level wiring backs each port with the real unit; tests back them with
-// fakes (受け入れ基準 8).
+// ディスパッチャーは他が所有する 4 つの機能に依存する。これらを型付きの小さなポートとしてここで
+// 表現することで、具体的な依存関係の接続を待たずに独立してコンパイルおよびテストできる。
+// また、層をまたぐ契約が偶然の構造的一致ではなく型によって固定される。
+// アプリ全体の配線では各ポートに実体を接続し、テストでは偽の実装を接続する（受け入れ基準 8）。
 //
-//   - CameraPort (U16/U17): read the current camera + viewport, write a new
-//     camera. The camera TRUTH lives in U16's store; this unit only reads/writes
-//     through the port and never holds the truth (技術方針 2.5, 受け入れ基準 7).
-//   - HitTester (U17/U22): resolve what a screen point hit. This unit consumes the
-//     result and never re-implements hit-test geometry (spec やらないこと).
-//   - SelectionPort (U22): the entry points for edit-mode left-button press →
-//     move → release (selection / vertex-drag / rubber-band). This unit forwards
-//     the sequence; U22 owns the selection logic.
-//   - ContextMenuPort + AddPort (U20 / add-unit): right-button context-menu
-//     request and add-mode left-button operation. This unit only requests; the
-//     owning units perform.
+// - CameraPort (U16/U17): 現在のカメラと表示領域を読み取り、新しいカメラを書き込む。
+//   カメラの正本は U16 のストアにある。U40 はこのポートを通じて読み書きするだけで、
+//   正本を保持しない（技術方針 2.5、受け入れ基準 7）。
+// - HitTester (U17/U22): 画面上の点に当たった対象を解決する。
+//   U40 はその結果を使うだけで、当たり判定の幾何計算を再実装しない（仕様の「やらないこと」）。
+// - SelectionPort (U22): 編集モードにおける左ボタンの押下 → 移動 → 解放（選択、頂点ドラッグ、
+//   ラバーバンド）の入り口である。U40 は一連の操作を転送するだけで、選択のロジックは U22 が
+//   所有する。
+// - ContextMenuPort と AddPort (U20 / 追加機能): 右ボタンのコンテキストメニュー要求と、
+//   追加モードの左ボタン操作である。U40 は要求するだけにとどめ、実際の処理は各所有先が行う。
 
 import type { Camera, ScreenPoint, Viewport } from '../../render';
 import { EMPTY_HIT, type HitResult } from '../../domain/selection';
 
 /**
- * Camera read/write port (U16 store + U17 viewport source). `read` returns the
- * live camera + viewport at call time (so pan computes against a fresh viewport);
- * `write` stores a new camera value (U16 → U17 redraw via subscription — the pan
- * update never rides a React re-render, 技術方針 2.3 / 受け入れ基準 7).
+ * カメラの読み書きポートである（U16 のストアと U17 の表示領域ソース）。
+ * `read` は呼び出し時点の最新のカメラと表示領域を返すため、パン計算は常に最新の表示領域に対して
+ * 行われる。`write` は新しいカメラの値を保存し、購読を通じて U16 から U17 の再描画を起動する。
+ * パンの更新は React の再描画を経由しない（技術方針 2.3 / 受け入れ基準 7）。
  */
 export interface CameraPort {
   read(): { readonly camera: Camera; readonly viewport: Viewport };
   write(camera: Camera): void;
 }
 
-/** Hit-test port (U17/U22): screen point → hit result. */
+/** 当たり判定のポートである（U17/U22）。画面座標を受け取り、当たり判定の結果を返す。 */
 export interface HitTester {
   hitTest(point: ScreenPoint): HitResult;
 }
 
 /**
- * The phase delivered to U22 for an edit-mode left interaction. `start` carries
- * the hit (so U22 picks select / vertex-drag / rubber-band), `move` the current
- * world-relative drag, `end` finalizes. This unit guarantees the start→move→end
- * sequence is well-formed and that `end` ALWAYS runs (even for a click with no
- * move, 教訓 5.8) so U22's own press→move→release stays consistent with the pan
- * path (受け入れ基準 4 / 5).
+ * 編集モードでの左ボタン操作において U22 へ渡す各段階のインターフェースである。
+ * `start` は当たり判定の結果を渡し、U22 が選択、頂点ドラッグ、ラバーバンドのどれかを選ぶ。
+ * `move` は世界座標での現在のドラッグ量を渡し、`end` は操作を終了する。
+ * U40 は start→move→end の順序が正しく守られることと、移動を伴わないクリックであっても `end` が必ず
+ * 実行されることを保証する（教訓 5.8）。これにより、U22 の押下→移動→解放の流れがパン処理と整合する
+ * （受け入れ基準 4 / 5）。
  */
 export interface SelectionPort {
-  /** Left-button press in edit mode at a hit. `isDrag` is finalized at release. */
+  /** 編集モードでの当たり判定結果に対する左ボタンの押下である。`isDrag` は解放時に確定する。 */
   start(hit: HitResult, point: ScreenPoint, modifiers: PointerModifiers): void;
-  /** Pointer moved during an edit interaction (current screen point). */
+  /** 編集操作中のポインター移動である。現在の画面座標を渡す。 */
   move(point: ScreenPoint): void;
-  /** Edit interaction ended. `wasDrag` distinguishes a drag from a click. */
+  /** 編集操作の終了である。`wasDrag` でドラッグとクリックを区別する。 */
   end(point: ScreenPoint, wasDrag: boolean): void;
-  /** Interaction abandoned (pointercancel / mode switch): discard transient. */
+  /** 操作の中断（pointercancel やモード切り替え）である。一時状態を破棄する。 */
   cancel(): void;
 }
 
 /**
- * Edit-session port (U24): the press→move→release COMPLETION TRIGGER for an
- * edit-mode handle drag (vertex move / edge-add / feature move). This is the
- * wiring the spec's 受け入れ基準9 / 教訓5.7 require — "UI からの呼び出しで確定が
- * 実際に走る": the dispatcher drives a U24 drag session through these three calls
- * so the confirm-time integrity run (`confirmRelease` → U13) is reached from real
- * pointer input, not only from the domain barrel (教訓5.7「ロジックがあっても UI
- * から呼ばれず機能しない状態を作らない」).
+ * 編集セッションのポートである（U24）。編集モードでのハンドルドラッグ（頂点移動、辺への頂点追加、
+ * 地物移動）において、押下→移動→解放の完了トリガーを担う。
+ * これは仕様の受け入れ基準 9 および教訓 5.7 が求める「UI からの呼び出しで確定が実際に走る」ための
+ * 接続である。ディスパッチャーがこの 3 つの呼び出しで U24 のドラッグセッションを駆動することで、
+ * 確定時の整合性チェック（`confirmRelease` → U13）がドメインのバレルからだけでなく、
+ * 実際のポインター入力からも実行される（教訓 5.7「ロジックがあっても UI から呼ばれず機能しない
+ * 状態を作らない」）。
  *
- * The dispatcher only SEQUENCES the gesture (it guarantees `release` always runs
- * for both drag and click, 教訓5.8 / 5.2). The adapter behind this port owns the
- * domain detail: it builds the U24 {@link DragSession} from the hit on `begin`
- * (`beginDrag`), updates the transient preview on `update` (`updateDrag` + the
- * slide / snap light path), and on `release` assembles the snapshot and calls
- * U24's `confirmRelease` (the completion trigger). On `cancel` it discards the
- * transient (`discardDrag`). When `begin` returns false (the hit was a plain
- * selection, not a handle drag) the dispatcher leaves the gesture to U22 only.
+ * ディスパッチャーはジェスチャーの順序を制御するだけにとどめ、ドラッグとクリックのどちらでも
+ * `release` が必ず実行されることを保証する（教訓 5.8 / 5.2）。
+ * ドメイン側の詳細は、このポートの裏にあるアダプターが担当する。
+ * `begin` で当たり判定結果から U24 の {@link DragSession} を構築し（`beginDrag`）、
+ * `update` で一時プレビューを更新する（`updateDrag` とエッジ滑り・吸着の軽量処理）。
+ * `release` ではスナップショットを組み立てて U24 の `confirmRelease`（完了トリガー）を呼び出し、
+ * `cancel` では一時状態を破棄する（`discardDrag`）。`begin` が false を返した場合（ハンドル
+ * ドラッグではなく通常の選択だった場合）、ディスパッチャーは操作を U22 のみに委ねる。
  */
 export interface EditSessionPort {
   /**
-   * Edit-mode left-button press at a hit. Returns true iff this press started a
-   * U24 handle-drag session (a vertex / edge / feature-move handle was hit), so a
-   * matching `release` must fire the completion trigger; false for a plain
-   * selection press (U22-only — no edit session to confirm).
+   * 編集モードでの当たり判定結果に対する左ボタンの押下である。
+   * この押下で U24 のハンドルドラッグのセッションが開始された場合（頂点、辺、
+   * 地物移動のハンドルに当たった場合）に限り true を返し、対応する `release` で完了トリガーを
+   * 実行する必要がある。通常の選択押下（U22 のみで、確定する編集セッションが無い場合）は false を
+   * 返す。
    */
   begin(hit: HitResult, point: ScreenPoint, modifiers: PointerModifiers): boolean;
-  /** Pointer moved during a live edit session (transient preview / slide / snap). */
+  /**
+   * 実行中の編集セッションにおけるポインター移動である。一時プレビュー、エッジ滑り、
+   * 吸着を更新する。
+   */
   update(point: ScreenPoint): void;
   /**
-   * Edit session ended → run the COMPLETION TRIGGER (U24 `confirmRelease` → U13).
-   * `wasDrag` distinguishes a real drag from a click so the no-op guard
-   * (教訓5.24) is honoured. Only called when `begin` returned true.
+   * 編集セッションの終了時に完了トリガー（U24 の `confirmRelease` → U13）を実行する。
+   * `wasDrag` で実際のドラッグとクリックを区別し、何もしない操作を防ぐ保護（教訓 5.24）を
+   * 機能させる。`begin` が true を返した場合にのみ呼ばれる。
    */
   release(point: ScreenPoint, wasDrag: boolean): void;
-  /** Session abandoned (cancel / mode switch): discard the transient (教訓5.2). */
+  /** セッションの中断（キャンセルやモード切り替え）である。一時状態を破棄する（教訓 5.2）。 */
   cancel(): void;
 }
 
-/** Add-feature port (add-unit): an add-mode left-button operation at a point. */
+/** 地物追加のポートである（追加機能）。追加モードにおける指定位置での左ボタン操作を扱う。 */
 export interface AddPort {
-  /** Left-button press in add mode (e.g. place a vertex). */
+  /** 追加モードでの左ボタンの押下である（例: 頂点の配置）。 */
   press(point: ScreenPoint, hit: HitResult, modifiers: PointerModifiers): void;
 }
 
-/** Context-menu port (U20): request the menu at a screen point for a hit. */
+/**
+ * コンテキストメニューのポートである（U20）。当たり判定結果に対し、指定した画面座標でメニュー表示を
+ * 要求する。
+ */
 export interface ContextMenuPort {
   request(point: ScreenPoint, hit: HitResult): void;
 }
 
 /**
- * The minimal DOM pointer-capture surface a pan needs (the subset of `Element`
- * the dispatcher touches). Supplied per-press so the dispatcher can capture the
- * pointer on pan-start AND — crucially — RELEASE it on EVERY teardown path
- * (release / cancel / mode-change abort), keeping capture lifecycle symmetric
- * with the transient teardown discipline (教訓 5.2 全経路破棄).
+ * パン操作に必要な最小限の DOM ポインターキャプチャ機能である（ディスパッチャーが触れる `Element`
+ * の一部）。押下ごとに渡すことで、ディスパッチャーはパン開始時にポインターをキャプチャし、
+ * 解放・キャンセル・モード変更による中断のすべての終了経路で確実に解放できる。
+ * これにより、キャプチャの生存期間を一時状態の破棄規則（教訓 5.2 全経路破棄）と対称に保つ。
  *
- * BUGHUNT2 root: a middle-button pan started through the tool-overlay input bridge
- * captures the pointer on the BRIDGE element. A mid-pan tool/mode switch aborts the
- * pan transient (`onModeChange` → `abortAll`) but formerly left the DOM capture in
- * place — and the bridge element can UNMOUNT on that switch, so the trailing
- * `pointerup` had no captured element to land on (we relied on the browser's
- * implicit on-removal release). The dispatcher now owns the release: it stores this
- * handle on the pan record and calls `releasePointerCapture` on every teardown path
- * BEFORE the element can unmount, so capture is never left dangling.
+ * BUGHUNT2 の原因: ツールオーバーレイの入力ブリッジ経由で始めた中ボタンパンは、
+ * ブリッジ要素上でポインターをキャプチャする。パン中にツールやモードを切り替えるとパンの一時状態は
+ * 中断される（`onModeChange` → `abortAll`）が、以前は DOM のキャプチャが残ったままだった。
+ * 切り替えでブリッジ要素がアンマウントされると、後続の `pointerup` の送り先がなくなり、
+ * 要素削除に伴うブラウザーの暗黙の解放に依存していた。現在はディスパッチャーが解放を担い、
+ * パンの記録にこのハンドルを保持して、要素がアンマウントされる前にすべての終了経路で
+ * `releasePointerCapture` を呼ぶ。そのためキャプチャが未解放のまま残らない。
  */
 export interface PointerCaptureTarget {
   setPointerCapture(pointerId: number): void;
   releasePointerCapture(pointerId: number): void;
 }
 
-/** Modifier-key state carried with a press (Shift drives U22's toggle/add). */
+/** 押下時に伴う修飾キーの状態である。Shift は U22 の選択切り替えや追加に使われる。 */
 export interface PointerModifiers {
   readonly shift: boolean;
   readonly ctrl: boolean;
@@ -142,25 +144,24 @@ export const NO_MODIFIERS: PointerModifiers = {
   meta: false,
 };
 
-// --- Neutral ports for the pan/zoom-only composition (HB-1) ------------------
+// --- パンとズームのみの構成向けの中立ポート (HB-1) --------------------------
 //
-// The composition root drives the LIVE pan + wheel-zoom path through the
-// {@link PointerDispatcher} backed by the renderer's camera. Selection / add /
-// context-menu in 編集/追加 modes are owned by their OWN input controllers
-// (AddToolController / KnifeToolController) and overlays that sit ABOVE the map
-// (教訓 5.14), so the pan/zoom dispatcher only needs the CameraPort to be real;
-// the other ports are honest no-ops. They are exported here (single truth source)
-// so the wiring and tests share one neutral implementation rather than re-inlining
-// empty closures (教訓 5.30 過少共有の戒め).
+// 構成ルートは、レンダラーのカメラに接続された {@link PointerDispatcher} を通じて、
+// 実際のパンおよびホイールズームを駆動する。編集・追加モードでの選択、追加、
+// コンテキストメニューは、地図の上にあるそれぞれの入力コントローラー（AddToolController /
+// KnifeToolController）とオーバーレイが所有する（教訓 5.14）。
+// したがって、パンとズーム用のディスパッチャーでは CameraPort だけに実体を接続すればよく、
+// ほかのポートは何もしない実装で足りる。配線側とテスト側が空の関数を個別に書き直さず 1 つの共通
+// 実装を共有できるよう、単一の真実源としてここに公開する（教訓 5.30 過少共有の戒め）。
 
-/** A hit-tester that always reports an empty hit (pan/zoom never needs a feature hit). */
+/** 常に空の結果を返す当たり判定ポートである。パンとズームでは地物への当たり判定を必要としない。 */
 export const EMPTY_HIT_TESTER: HitTester = {
   hitTest(): HitResult {
     return EMPTY_HIT;
   },
 };
 
-/** A selection port that does nothing (selection is owned elsewhere, 教訓 5.14). */
+/** 何もしない選択ポートである。選択処理は別の箇所が所有する（教訓 5.14）。 */
 export const NOOP_SELECTION_PORT: SelectionPort = {
   start(): void {},
   move(): void {},
@@ -168,75 +169,81 @@ export const NOOP_SELECTION_PORT: SelectionPort = {
   cancel(): void {},
 };
 
-/** An add port that does nothing (add input is owned by AddToolController). */
+/** 何もしない追加ポートである。追加操作の入力は AddToolController が所有する。 */
 export const NOOP_ADD_PORT: AddPort = {
   press(): void {},
 };
 
-/** A context-menu port that does nothing (no context menu wired here yet). */
+/**
+ * 何もしないコンテキストメニューポートである。ここにはまだコンテキストメニューを接続していない。
+ */
 export const NOOP_CONTEXT_MENU_PORT: ContextMenuPort = {
   request(): void {},
 };
 
-// --- Tool-overlay → camera forwarding port (bughunt: 追加/ナイフ描画中のパン/ズーム)
+// --- ツールオーバーレイからカメラへの転送ポート (bughunt: 追加/ナイフ描画中のパン/ズーム) ---
 //
-// PROBLEM the port closes: in 追加/ナイフ描画フェーズ the tool controller mounts a
-// full-surface input bridge as a SIBLING above the map (教訓 5.14). It captures
-// pointer/wheel events to drive vertex placement, but those events then never reach
-// the {@link PointerDispatcher}'s DOM listeners (attached to the map-input-layer, a
-// background sibling) — so 中ボタンパン and ホイールズーム died during drawing while
-// the dispatcher unit tests (which call it directly, no overlay) stayed green.
+// このポートが解決する問題: 追加および分割ツールの描画フェーズでは、ツールコントローラーが地図の
+// 上の兄弟要素として全面を覆う入力ブリッジをマウントする（教訓 5.14）。
+// このブリッジが頂点配置のためにポインターとホイールのイベントを捕捉するため、
+// イベントが背面の兄弟要素である map-input-layer に付いた {@link PointerDispatcher} の DOM
+// リスナーへ届かなくなる。その結果、描画中は中ボタンパンとホイールズームが動作しなくなっていた。
+// 一方で、オーバーレイなしでディスパッチャーを直接呼ぶ単体テストは成功していた。
 //
-// 教訓 5.7「ロジックがあっても UI から呼ばれず機能しない状態を作らない」/ 教訓 5.29
-// 単一真実源: rather than re-implementing pan/zoom in the overlay (a SECOND camera
-// input path that could drift), the tool bridge FORWARDS the camera-only events to
-// the SAME live dispatcher through this port. The port takes CLIENT coordinates and
-// owns the client→surface conversion (the same rect the dispatcher's own listeners
-// use), so the controllers carry no geometry knowledge and the two paths share one
-// transform (cannot diverge).
+// 教訓 5.7「ロジックがあっても UI から呼ばれず機能しない状態を作らない」と教訓 5.29 単一真実源に
+// 基づく方針: オーバーレイ側にパンやズームを再実装すると、動作がずれうる第 2 のカメラ入力経路が
+// 生まれる。そのため、ツールブリッジはカメラ操作に関するイベントだけをこのポート経由で同じ
+// ディスパッチャーへ転送する。このポートはクライアント座標を受け取り、ディスパッチャー自身の
+// リスナーと同じ矩形を使ってサーフェス座標へ変換する。これによりコントローラー側は座標計算を
+// 持たずに済み、両経路が 1 つの変換を共有して乖離しない。
 //
-// The LEFT button stays owned by the tool (point placement / cut input); only the
-// wheel (zoom in every mode) and NON-left pointer interactions (middle-button pan)
-// are forwarded — so forwarding can never steal the tool's own left-button input.
+// 左ボタンの操作（頂点配置や分断線の入力）は引き続きツール側が所有する。
+// 転送するのはホイール（全モードでズーム）と左ボタン以外のポインター操作（中ボタン
+// パン）だけであるため、転送がツール本来の左ボタン入力を奪うことはない。
 
 /**
- * Forward the camera-relevant raw DOM events from a tool-overlay input bridge to
- * the live {@link PointerDispatcher}, in CLIENT coordinates (the port converts to
- * surface space internally). Wheel zooms in every mode; the pointer methods drive a
- * middle-button pan during 追加/ナイフ描画 (the dispatcher's mode×button table gates
- * which non-left button actually pans). Left-button input is NOT routed here — the
- * tool controller owns it (受け入れ基準: forwarding never steals tool input).
+ * ツールオーバーレイの入力ブリッジから、カメラ操作に関係する生の DOM イベントを
+ * {@link PointerDispatcher} へ転送するポートである。座標はクライアント座標で受け取り、
+ * ポート内部でサーフェス座標へ変換する。ホイールはすべてのモードでズームを行い、
+ * ポインター系のメソッドは追加・分割ツールの描画中に中ボタンパンを駆動する。
+ * 左ボタン以外のどのボタンが実際にパンするかは、ディスパッチャーのモード×ボタンの表が判定する。
+ * 左ボタンの入力はここを通らない。ツールコントローラーが所有するためである（受け入れ基準: 転送が
+ * ツールの入力を奪わない）。
  */
 export interface MapCameraInput {
-  /** A wheel notch at a client position → cursor-anchored zoom (every mode). */
+  /**
+   * 指定したクライアント座標でのホイール操作である。カーソル位置を基準にズームする（全モード）。
+   */
   wheel(clientX: number, clientY: number, deltaY: number, deltaMode: number): void;
-  /** A non-left pointer press at a client position → maybe-pan start. */
+  /**
+   * 指定したクライアント座標での左ボタン以外のポインター押下である。条件を満たせばパンを開始する。
+   */
   pointerDown(e: PointerEvent, clientX: number, clientY: number): void;
-  /** A pointer move (held button in `buttons`) → pan update if one is in flight. */
+  /** ポインター移動である（押下中のボタンは `buttons` で渡す）。パンが進行中であれば更新する。 */
   pointerMove(e: PointerEvent, clientX: number, clientY: number): void;
-  /** A pointer release → finalize / drop any pan it was driving. */
+  /** ポインターの解放である。そのポインターで操作していたパンを確定または破棄する。 */
   pointerUp(e: PointerEvent, clientX: number, clientY: number): void;
-  /** A pointer cancel → drop any pan transient for this pointer. */
+  /** ポインターのキャンセルである。このポインターに関するパンの一時状態を破棄する。 */
   pointerCancel(pointerId: number): void;
   /**
-   * survey F1 — DELEGATE an in-flight LEFT gesture to the dispatcher's pan machinery
-   * (the ONE pan implementation, 教訓 5.29 — never a second camera path in a bridge).
-   * A bridge whose left button is CLICK-vs-PAN discriminated by a movement threshold
-   * (the survey layer: a genuine click measures, a drag pans) calls this the moment
-   * the threshold is crossed, passing the CURRENT move event `e` (its pointerId keys
-   * the pan) and the ORIGINAL PRESS position in client coords — the pan anchors at
-   * the press point, so the hysteresis pixels are caught up on the next move (no
-   * dead-zone jump). The implementation re-tags the press as a MIDDLE button so the
-   * dispatcher's PAN_BUTTONS table routes it to Pan in EVERY mode, and hands the
-   * bridge element as the capture target (the dispatcher owns release on every
-   * teardown path). Subsequent moves/ups flow through the ordinary pointerMove /
-   * pointerUp forwarding. OPTIONAL: only bridges with a left-pan hysteresis need it
-   * (the knife/add bridges own their left button outright); absent ⇒ no delegation.
+   * survey F1: 進行中の左ボタン操作をディスパッチャーのパン機構へ委譲する。
+   * ブリッジ側に第 2 のカメラ操作経路を作らず、単一のパン実装を使う（教訓 5.29）。
+   * 移動量のしきい値でクリックとパンを区別するブリッジ（測量レイヤーなど、クリックで測量し
+   * ドラッグでパンするもの）は、しきい値を超えた瞬間にこのメソッドを呼ぶ。
+   * 引数には現在の移動イベント `e`（その pointerId がパンを識別する）と、元の押下位置のクライアント
+   * 座標を渡す。パンは押下位置を基準にするため、しきい値を超えるまでの移動分も次の移動で反映され、
+   * 不感帯による跳びが起きない。実装側は押下イベントを中ボタンとして扱い直すことで、
+   * ディスパッチャーの PAN_BUTTONS 表がすべてのモードでパンへ振り分けるようにし、
+   * キャプチャ対象としてブリッジ要素を渡す。解放処理はディスパッチャーがすべての終了経路で担う。
+   * その後の移動と解放は通常の pointerMove / pointerUp の転送経路を流れる。
+   * 任意メソッドであり、左ボタンのパンにヒステリシス（しきい値判定）を持つブリッジだけが実装する。
+   * 分割ツールや追加ツールのブリッジは左ボタンを単独で所有するため不要であり、
+   * 未定義の場合は委譲しない。
    */
   beginPan?(e: PointerEvent, pressClientX: number, pressClientY: number): void;
 }
 
-/** A camera-input port that does nothing (pre-mount / tests without a renderer). */
+/** 何もしないカメラ入力ポートである。マウント前や、レンダラーを使わないテストで使用する。 */
 export const NOOP_MAP_CAMERA_INPUT: MapCameraInput = {
   wheel(): void {},
   pointerDown(): void {},

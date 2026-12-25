@@ -1,19 +1,22 @@
-// E2E 専用: main プロセスのモジュール変数を読む口。
+// E2E 専用: メインプロセスのモジュール変数を参照するためのインターフェース。
 //
-// E2E の起動の使い回し（e2e/shared-launch.ts）は、検査の終わりに「本体に何か残っていないか」を
+// E2E テストで起動を使い回す e2e/shared-launch.ts は、検査の終わりに「本体に何か残っていないか」を
 // 起動直後と比べる。`currentDocumentPath` のようなモジュール変数は `app.evaluate` から
-// 見えないので、合成ルートが E2E_TEST=1 のときだけここへ読み口を置く。
+// 参照できないため、合成ルートが E2E_TEST=1 のときだけここへ読み取り口を設置する。
 //
-// 読むのは main プロセスの中の大域変数だけで、preload にも renderer にも公開しない。本番
-// （E2E_TEST 未設定）では呼ばれないので何も生えない。変える操作は自動保存のタイマーを
-// 掛け直す 1 つだけで、本番の経路（scheduler.reconfigure）をそのまま呼ぶ。
+// 参照するのはメインプロセス内の大域変数だけであり、プリロードにもレンダラーにも公開しない。
+// 本番（E2E_TEST 未設定）では呼ばれないため、何も追加されない。
+// 変更を行う操作は自動保存のタイマーを再設定する 1 つだけで、本番の経路である scheduler.reconfigure
+// をそのまま呼ぶ。
 
 import type { CloseGuardHubState } from './close-guard';
 
-/** 大域変数の名前。`e2e/shared-launch.ts` が同じ名前で読む。 */
+/** 大域変数の名前。`e2e/shared-launch.ts` が同じ名前で参照する。 */
 export const E2E_MAIN_PROBE_KEY = '__E2E_MAIN_PROBE__';
 
-/** {@link E2eMainProbe.read} の値。起動直後との差を比べるので、値は JSON にできるものだけ。 */
+/**
+ * {@link E2eMainProbe.read} の戻り値。起動直後との差分を比べるため、値は JSON 化できるものに限る。
+ */
 export interface E2eMainState {
   readonly currentDocumentPath: string | null;
   readonly pendingLoadPath: string | null;
@@ -31,7 +34,7 @@ export interface E2eMainState {
 
 export interface E2eMainProbe {
   readonly read: () => E2eMainState;
-  /** 自動保存のタイマーを今から数え直す（起動し直したのと同じ位相にする）。 */
+  /** 自動保存のタイマーを現在時刻から数え直し、再起動した直後と同じ位相にする。 */
   readonly rearmAutoSaveTimer: () => void;
 }
 

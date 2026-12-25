@@ -1,27 +1,26 @@
-// U15 — ATOMIC write: 一時ファイル → fsync → アトミックリネーム (NFR 5.3 /
-// 技術方針 2.12 / 受け入れ基準2).
+// U15: 一時ファイルへの書き込み、fsync、原子的な名前変更による書き込み処理（NFR 5.3 / 技術方針 2.12
+// / 受け入れ基準 2）。
 //
-// The fixed procedure:
-//   1. write the full bytes to a temp file IN THE SAME DIRECTORY as the target
-//      (同一ボリュームでないとリネームが原子的にならない — 注意点);
-//   2. fsync the file content to disk;
-//   3. atomically rename the temp file over the target.
-// On ANY failure before the rename, the temp file is cleaned up and the existing
-// target is left untouched (確定まで破壊しない, 教訓5.22). Failure is returned as
-// a discriminated result — never an unhandled throw (受け入れ基準2: 例外を握り
-// つぶさず戻り値で返す).
+// 手順は次のとおり固定されている。
+// - 1. 対象ファイルと同じディレクトリにある一時ファイルへ全バイトを書き込む。
+//   同一ボリュームでないと名前変更が原子的にならないためである（注意点）。
+// - 2. fsync でファイルの内容をディスクに書き出す。
+// - 3. 一時ファイルを対象ファイルへ原子的に名前変更して置き換える。
 //
-// ASYNC (bughunt4): the procedure is now non-blocking — it runs on
-// `node:fs/promises` so the main-process event loop is NOT frozen during save
-// (large files / slow or network drives / antivirus could stall it for seconds).
-// The DURABILITY BARRIER is unchanged: we still fsync the temp file's content to
-// disk (`handle.sync()`) BEFORE the atomic rename, so a crash mid-save can never
-// corrupt the existing target. Each step is simply `await`ed instead of being a
-// blocking `*Sync` call.
+// 名前変更より前で失敗した場合は、一時ファイルを削除し、既存のファイルを変更しない（確定まで
+// 破壊しない、教訓 5.22）。失敗時は未処理の例外にせず、判別可能な戻り値として返す（受け入れ基準 2:
+// 例外を握りつぶさず戻り値で返す）。
 //
-// fs is INJECTED (the `FsOps` port) so the procedure is unit-testable WITHOUT
-// Electron and without touching a real disk (受け入れ基準7 / 開発ガイド §5.41).
-// `nodeFsOps` is the production binding over `node:fs/promises`.
+// 非同期化（bughunt4）: 保存中にメインプロセスのイベントループを止めないよう、
+// `node:fs/promises` を使った非同期処理になっている。大きなファイル、低速またはネットワーク上の
+// ドライブ、ウイルス対策ソフトなどによって数秒間止まるのを防ぐためである。
+// 永続化の順序保証は変わらない。原子的な名前変更の前に必ず `handle.sync()` で一時ファイルの内容を
+// ディスクに書き出すため、保存途中のクラッシュで既存のファイルが破損することはない。
+// ブロッキングな `*Sync` 呼び出しの代わりに、各手順を順に `await` する。
+//
+// ファイルシステムは `FsOps` ポートとして注入するため、Electron や実ディスクを使わずに
+// 単体テストできる（受け入れ基準 7 / 開発ガイド §5.41）。
+// `nodeFsOps` は `node:fs/promises` を使う本番環境用の実装である。
 
 import {
   open as fsOpen,
@@ -30,76 +29,72 @@ import {
   type FileHandle,
 } from 'node:fs/promises';
 
-/** Result of an atomic write. Discriminated so callers cannot ignore failure. */
+/** 原子的な書き込みの結果。呼び出し側が失敗を無視できないよう判別可能な共用体にする。 */
 export type AtomicWriteResult =
   | { readonly ok: true }
   | { readonly ok: false; readonly message: string };
 
 /**
- * The minimal filesystem port the atomic write needs. Modeled on the file-
- * descriptor flow so a fake can assert the order (open → write → fsync → close →
- * rename) and inject a failure at any step (受け入れ基準2).
+ * 原子的な書き込みに必要な最小限のファイルシステム用ポート。
+ * ファイル記述子の操作手順に沿っており、テスト用の偽実装で呼び出し順序（open → write → fsync →
+ * close → rename）の検証と任意の手順での失敗注入ができる（受け入れ基準 2）。
  *
- * All operations are ASYNC (return Promises) so the write never blocks the
- * event loop (bughunt4). The descriptor `handle` is an OPAQUE token: `atomicWrite`
- * only threads back whatever `open` returned, so the handle type is erased to
- * `unknown` at the port boundary (production threads a `node:fs/promises`
- * FileHandle; a fake threads a plain number). The procedure awaits each step in
- * turn, so the call order — and the fsync barrier before rename — stays
- * unambiguous.
+ * イベントループをブロックしないよう、すべての操作は Promise を返す非同期関数である（bughunt4）。
+ * 記述子の `handle` は内部構造を隠したトークンであり、`atomicWrite` は `open` が返した値をそのまま
+ * 以降の操作に渡すだけである。そのためポート境界では型を `unknown` としている。
+ * 本番環境では `node:fs/promises` の FileHandle が、テスト用の偽実装では単なる数値などが渡される。
+ * 各手順を順に `await` するため、呼び出し順序と、名前変更の前に fsync を完了させる順序保証が
+ * 保たれる。
  */
 export interface FsOps {
-  /** Open `path` for writing, returning an opaque descriptor handle. */
+  /** `path` を書き込み用に開き、内部構造を隠したファイル記述子ハンドルを返す。 */
   open: (path: string) => Promise<unknown>;
   /**
-   * Write the FULL buffer to the descriptor. The contract is all-or-reject: an
-   * implementation MUST keep writing until every byte is accepted — the OS may
-   * accept only part of a buffer per call (POSIX short write) — and must reject
-   * if it cannot finish. Resolving after a PARTIAL write is forbidden: the
-   * procedure below would then fsync and rename a TRUNCATED temp file over the
-   * existing target (see `nodeFsOps.write`). An EMPTY payload may issue no
-   * write call at all (`open` with 'w' already truncated the file).
+   * バッファの全バイトを記述子に書き込む。全量を書き切るか reject するかのどちらかを満たす
+   * 必要がある。OS は 1 回の呼び出しでバッファの一部しか受け付けない場合（POSIX の short
+   * write）があるため、実装は全バイトが受け付けられるまで書き込みを続け、完了できなければ reject
+   * しなければならない。部分的な書き込みのまま resolve することは禁止されている。
+   * そのまま進むと、欠けた一時ファイルを fsync して既存のファイルへ名前変更してしまうためである
+   * （`nodeFsOps.write` を参照）。空データの場合は書き込み呼び出しを行わなくてもよい。
+   * `'w'` で `open` した時点でファイルは空になっているためである。
    */
   write: (handle: unknown, data: Uint8Array) => Promise<void>;
-  /** Flush the descriptor's content to durable storage (fsync). */
+  /** 記述子の内容を永続ストレージに書き出す（fsync）。 */
   fsync: (handle: unknown) => Promise<void>;
-  /** Close the descriptor. */
+  /** 記述子を閉じる。 */
   close: (handle: unknown) => Promise<void>;
-  /** Atomically rename `from` over `to` (same-volume guarantee). */
+  /** `from` を `to` へ原子的に名前変更して置き換える。同一ボリューム上であることを前提とする。 */
   rename: (from: string, to: string) => Promise<void>;
-  /** Best-effort remove of the temp file on failure (never throws). */
+  /** 失敗時に一時ファイルを可能な限り削除する。例外は投げない。 */
   unlink: (path: string) => Promise<void>;
 }
 
 /**
- * Production fs port over `node:fs/promises`. `open` yields a FileHandle; the
- * durability barrier is `handle.sync()` (fsync) called BEFORE close + rename.
- * The handle is opaque at the port boundary, so each method narrows the threaded
- * `unknown` back to `FileHandle` at its single point of use (atomicWrite only
- * ever passes back exactly what this `open` returned).
+ * `node:fs/promises` を使う本番環境用のファイルシステムポート。`open` は FileHandle を返す。
+ * 永続化の順序保証として、close と名前変更の前に `handle.sync()`（fsync）を呼び出す。
+ * ポート境界ではハンドルを `unknown` として隠蔽しているため、各メソッドの利用箇所で `FileHandle` に
+ * 絞り込む。`atomicWrite` はこの `open` が返した値をそのまま渡すだけである。
  */
 export const nodeFsOps: FsOps = {
   open: (path) => fsOpen(path, 'w'),
   write: async (handle, data) => {
-    // SHORT WRITES ARE REAL. `FileHandle.write` resolves as soon as the OS
-    // accepted SOME bytes and reports how many in `bytesWritten`; nothing
-    // guarantees a single call takes the whole buffer (POSIX `write(2)` may
-    // stop early on large payloads, signals, quota or network volumes — Node's
-    // own `writeFile` loops on `bytesWritten` for exactly this reason). If we
-    // trusted one call, a TRUNCATED temp file would then be fsync'd and
-    // atomically renamed over the good target, and the next save's backup
-    // rotation would carry that corruption into the generations too. So: write
-    // until every byte is accepted, resuming at the first unwritten byte.
+    // 部分書き込みは実際に起きる。`FileHandle.write` は OS がバッファの一部を受け付けた時点で
+    // resolve し、書き込んだバイト数を `bytesWritten` で返す。
+    // 1 回の呼び出しでバッファ全量が書き込まれる保証はない。
+    // POSIX の `write(2)` は、大きなデータ、シグナル、容量制限、ネットワークボリュームなどで途中で
+    // 止まることがある。Node の `writeFile` 自体も同じ理由で `bytesWritten` に基づいて
+    // ループしている。1 回の呼び出しを信用すると、欠けた一時ファイルが fsync されて正常なファイルに
+    // 原子的に上書きされ、次の保存のバックアップ世代管理によってその破損が古い世代にも広がる。
+    // そのため、未書き込みの先頭位置から再開し、全バイトが受け付けられるまで書き込みを繰り返す。
     const file = handle as FileHandle;
     let offset = 0;
     while (offset < data.length) {
-      // offset/length address the REMAINING bytes of the same buffer — no copy.
+      // offset と length で同じバッファの未書き込み部分を指定するため、コピーは発生しない。
       const { bytesWritten } = await file.write(data, offset, data.length - offset);
-      // No progress means we would spin forever; fail fast instead. Written as
-      // `!(n > 0)` so a NaN/garbage count is rejected too rather than silently
-      // ending the loop with a partial file. `atomicWrite` turns this throw into
-      // an ok:false result, removes the temp and preserves the existing target
-      // (確定まで破壊しない, 教訓5.22).
+      // 書き込みが進まないと無限ループになるため、直ちにエラーとして失敗を明示する。
+      // `!(n > 0)` と書くことで、NaN や不正な値が返った場合も部分的なファイルのまま黙ってループを
+      // 抜けず拒否できるようにしている。`atomicWrite` はこの例外を `ok: false` の結果に変換し、
+      // 一時ファイルを削除して既存のファイルを維持する（確定まで破壊しない、教訓 5.22）。
       if (!(bytesWritten > 0)) {
         throw new Error(
           `write made no progress after ${offset} of ${data.length} bytes (the descriptor accepted no bytes; a full volume would reject with ENOSPC instead)`,
@@ -123,24 +118,24 @@ export const nodeFsOps: FsOps = {
 };
 
 /**
- * Derive the temp-file path used for an atomic write of `targetPath`. It is in
- * the SAME directory (so the rename stays on the same volume) and carries the
- * given unique token so concurrent writers / retries do not collide (教訓5.37).
+ * `targetPath` の原子的な書き込みに使う一時ファイルのパスを生成する。
+ * 名前変更を同一ボリューム内に収めるため同じディレクトリに配置し、並行書き込みや再試行での衝突を
+ * 避けるため一意な `token` を付与する（教訓 5.37）。
  */
 export function tempPathFor(targetPath: string, token: string): string {
   return `${targetPath}.${token}.tmp`;
 }
 
 /**
- * Atomically write `data` to `targetPath` via temp → fsync → rename. The temp
- * file lives in the same directory as the target. `token` makes the temp name
- * unique. On failure anywhere before/at the rename, the temp file is removed and
- * the existing target is preserved; the error becomes an `ok:false` result.
+ * 一時ファイルへの書き込み、fsync、名前変更の順で `data` を `targetPath` へ原子的に書き込む。
+ * 一時ファイルは対象ファイルと同じディレクトリに作成し、`token` で名前を一意にする。
+ * 名前変更の完了までに失敗した場合は一時ファイルを削除し、既存のファイルを維持したまま `ok: false`
+ * の結果を返す。
  *
- * Each fs step is `await`ed in order — in particular `fsync` is awaited BEFORE
- * the rename, so the durability barrier holds on the async path exactly as it
- * did synchronously: the temp file's bytes are on durable storage before it is
- * atomically renamed over the target (bughunt4 — non-blocking, same guarantee).
+ * 各ファイルシステム操作は順に `await` する。特に名前変更の前に `fsync` を `await` するため、
+ * 非同期処理でも同期処理と同じ永続化の順序保証が成り立つ。
+ * つまり、一時ファイルの内容が永続ストレージに書き出された後に、対象ファイルへの原子的な名前変更が
+ * 行われる（bughunt4: 非ブロッキングで同一の保証）。
  */
 export async function atomicWrite(
   fs: FsOps,
@@ -153,25 +148,25 @@ export async function atomicWrite(
   try {
     handle = await fs.open(tempPath);
     await fs.write(handle, data);
-    await fs.fsync(handle); // durability barrier: bytes durable BEFORE rename.
+    await fs.fsync(handle); // 名前変更の前に内容を永続化する。
     await fs.close(handle);
     handle = undefined;
     await fs.rename(tempPath, targetPath);
     return { ok: true };
   } catch (error) {
-    // Clean up the descriptor (if still open) and the partial temp file. Both
-    // cleanups are best-effort: a failure here must not mask the原因 error.
+    // 記述子がまだ開いていれば閉じ、書きかけの一時ファイルを削除する。
+    // いずれも可能な範囲で試み、後始末の失敗で元のエラーを上書きしない。
     if (handle !== undefined) {
       try {
         await fs.close(handle);
       } catch {
-        // ignore — the write already failed; closing is best-effort.
+        // 書き込みは既に失敗しているため、close の失敗は無視する。
       }
     }
     try {
       await fs.unlink(tempPath);
     } catch {
-      // ignore — temp may not exist; existing target is untouched regardless.
+      // 一時ファイルが存在しない可能性があるため無視する。既存のファイルには影響しない。
     }
     return { ok: false, message: error instanceof Error ? error.message : String(error) };
   }

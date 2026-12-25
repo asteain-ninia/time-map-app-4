@@ -1,4 +1,4 @@
-// 候補の選び方とは独立に、輪の辺へ頂点を向きに沿って並べる。
+// 候補の選び方とは独立に、リングの辺へ頂点を向きに沿って並べる。
 import type { WorldCoordinate } from '../coordinate';
 import type { GeoRing } from './types';
 
@@ -7,12 +7,13 @@ interface EdgeInsertion {
   readonly parameter: number;
 }
 
-/** 端点や他の辺の候補を動かさない。候補が無ければ元の輪を返す。 */
+/** 端点や他の辺の候補を動かさない。候補が無ければ元のリングを返す。 */
 export function insertBoundaryVertices(
   ring: GeoRing,
   candidates: (a: WorldCoordinate, b: WorldCoordinate, index: number) => readonly EdgeInsertion[],
 ): GeoRing {
-  // 写しは、最初に挿す辺に当たったときに初めて作る（挿す点の無い輪では何も確保しない）。
+  // コピーは、最初に頂点を挿入する辺に当たったときに初めて作る。
+  // 挿入する点が無いリングでは何も確保しない。
   let restored: WorldCoordinate[] | undefined;
   for (let i = 0; i < ring.length; i += 1) {
     const a = ring[i]!;

@@ -1,9 +1,9 @@
-// Public barrel for the U18 base-map domain logic (FR-03 / FR-04 / FR-12 / FR-13).
-// Pure, framework-free: format adequacy / correction / fallback decision (FR-04),
-// the preset reference + displayed-base-map resolution (FR-03), the grid model +
-// emphasis判定 + label normalization (FR-13), and the zoom-dependent longitude
-// shift + center presets (FR-12). Drawing lives in the render layer; widgets in
-// the ui layer — both consume these pure values (依存方向 internal→domain).
+// U18 のベースマップ関連ドメインロジックの公開バレル（FR-03 / FR-04 / FR-12 / FR-13）。
+// フレームワークに依存しない純粋な関数と定数を提供する。
+// 内容は、形式の妥当性検査・補正・代わりの処理の判定（FR-04）、プリセット参照と表示ベースマップの
+// 決定（FR-03）、グリッドモデル・強調判定・ラベル正規化（FR-13）、ズームに応じた経度シフトと中心
+// 経度プリセット（FR-12）である。描画は描画層、ウィジェットは UI 層が担当し、
+// どちらもこれらの純粋な値を利用する（依存方向は internal → domain）。
 
 export {
   EQUIRECTANGULAR_ASPECT,
