@@ -453,6 +453,51 @@ describe('2 点の輪と隣の面', () => {
   );
 });
 
+describe('全部の点を共有する 2 つの面の、片方からの削除', () => {
+  /** 北と南の一周の面、または、穴のある普通の面とその穴を埋める普通の面。 */
+  const pairOf = (points: Points, around: boolean): Screen => {
+    const reversed = [...points].reverse();
+    if (around) return new Screen(project([one(circling('A', points), points), one(circling('B', reversed, 'south'), reversed)]));
+    const box: Points = [['o0', -10, -10], ['o1', 30, -10], ['o2', 30, 30], ['o3', -10, 30]];
+    const outer = withLeafShape(leafOf('A', box.map(([v]) => v)), createShape([
+      createTerritoryRing(asRingId('r-A'), box.map(([v]) => asVertexId(v))),
+      createHoleRing(asRingId('h'), points.map(([v]) => asVertexId(v)), asRingId('r-A')),
+    ]));
+    return new Screen(project([one(outer, [...box, ...points]), one(plain('B', reversed), reversed)]));
+  };
+  const cites = (s: Screen, id: string) => s.leaf(id).shape.rings.some((r) => r.vertexIds.includes(asVertexId('v')));
+
+  it.each([
+    ['一周の 4 点', true, [['a', 0, 60], ['v', 90, 60], ['c', 170, 60], ['d', -90, 60]]],
+    ['一周の 3 点', true, [['a', 0, 60], ['v', 120, 60], ['c', -120, 60]]],
+    ['一周の 2 点', true, [['a', 0, 60], ['v', 120, 60]]],
+    ['普通の面', false, [['a', 0, 0], ['v', 5, 0], ['c', 10, 0], ['d', 10, 10]]],
+  ] as [string, boolean, Points][])('一直線上の途中の点は、両方から消える（%s）', (_, around, points) => {
+    for (const from of ['A', 'B']) {
+      const s = pairOf(points, around);
+      expect(s.app.deleteVertices(from, 1000, ['v']).status).toBe('committed');
+      expect([cites(s, 'A'), cites(s, 'B')]).toEqual([false, false]);
+      expect(preSave(s.root)).toEqual([]);
+      s.app.undo();
+      expect([cites(s, 'A'), cites(s, 'B')]).toEqual([true, true]);
+    }
+  });
+
+  it.each([
+    ['一周の 4 点', true, [['a', 0, 60], ['v', 90, 70], ['c', 170, 65], ['d', -90, 55]]],
+    ['一周の 3 点', true, [['a', 0, 60], ['v', 120, 70], ['c', -120, 65]]],
+    ['普通の面', false, [['a', 0, 0], ['v', 5, -4], ['c', 10, 0], ['d', 10, 10]]],
+  ] as [string, boolean, Points][])('角の点は選んだ面だけから消え、相手と重なる形になるときは確定しない（%s）', (_, around, points) => {
+    const smaller = pairOf(points, around);
+    expect(smaller.app.deleteVertices('B', 1000, ['v']).status).toBe('committed');
+    expect([cites(smaller, 'A'), cites(smaller, 'B')]).toEqual([true, false]);
+    expect(preSave(smaller.root)).toEqual([]);
+    const larger = pairOf(points, around);
+    expect(larger.app.deleteVertices('A', 1000, ['v']).status).not.toBe('committed');
+    expect([cites(larger, 'A'), cites(larger, 'B')]).toEqual([true, true]);
+  });
+});
+
 describe('より新しい年の歴史の錨への引き継ぎ', () => {
   const two = (later: Points = CAP) => project([hist('A', [
     { year: 1000, end: 1500, features: [circling('A', CAP)], vertices: verts(CAP) },

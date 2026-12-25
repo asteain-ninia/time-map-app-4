@@ -37,7 +37,7 @@ import { quantizedEqual } from '../geometry/index';
 import type { FeatureId, VertexId } from '../ids';
 import { liesMidEdge, liesMidSegment } from '../knife/split-geometry';
 import type { FeatureHistory } from '../persistence/serialize';
-import { createShape, withRingVertexIds, type Ring } from '../ring';
+import { createShape, minRingVertexCount, withRingVertexIds, type Ring } from '../ring';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
@@ -1122,18 +1122,23 @@ function renameDistinctTargets(
 /** 輪の中の頂点 `v` の出どころ: 引いていない・全部の出どころで両隣と一直線・どこかで角。 */
 export type RingRole = 'absent' | 'mid' | 'corner';
 
-/** 輪 `ids`（閉じた輪）での頂点 `v` の役（{@link RingRole}）。頂点の体が引けなければ角と読む（消さない）。 */
-export function roleInRing(ids: readonly VertexId[], v: VertexId, store: VertexStore): RingRole {
+/** 輪 `ring` での頂点 `v` の役（{@link RingRole}）。頂点の体が引けなければ角と読む（消さない）。 */
+export function roleInRing(ring: Ring, v: VertexId, store: VertexStore): RingRole {
   let role: RingRole = 'absent';
+  const ids = ring.vertexIds;
   const n = ids.length;
   for (let i = 0; i < n; i += 1) {
     if (ids[i] !== v) continue;
-    // 3 点以下の輪から消すと輪にならない。
-    if (n <= 3) return 'corner';
+    // 最小の点数（普通の輪は 3 点、一周の輪は 1 点）の輪から消すと輪にならない。
+    if (n <= minRingVertexCount(ring)) return 'corner';
     const p = getVertex(store, v)?.coordinate;
     const a = getVertex(store, ids[(i + n - 1) % n]!)?.coordinate;
     const b = getVertex(store, ids[(i + 1) % n]!)?.coordinate;
-    if (p === undefined || a === undefined || b === undefined || !liesMidEdge(p, a, b)) return 'corner';
+    if (p === undefined || a === undefined || b === undefined) return 'corner';
+    // 消した後が 2 点以下になる一周の輪では、両隣を結ぶ辺が半周以上になりうるので、今の 2 本の辺の進みで見る。
+    const steps = ring.circlingSide !== undefined && n <= 3 ? ringEdgeSteps(ids, true, store) : undefined;
+    const way = steps === undefined ? undefined : wayOfStep(steps[(i + n - 1) % n]! + steps[i]!);
+    if (!liesMidWay(p, a, b, way)) return 'corner';
     role = 'mid';
   }
   return role;
@@ -1214,7 +1219,7 @@ function ringWithoutCollinearVertex(ring: Ring, id: VertexId, store: VertexStore
   const ids = ring.vertexIds;
   const i = ids.indexOf(id);
   if (i < 0) return ring;
-  if (ids.lastIndexOf(id) !== i || roleInRing(ids, id, store) !== 'mid') return undefined;
+  if (ids.lastIndexOf(id) !== i || roleInRing(ring, id, store) !== 'mid') return undefined;
   return withRingVertexIds(ring, ids.filter((v) => v !== id));
 }
 
