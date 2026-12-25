@@ -100,9 +100,12 @@ export const POLICY_STRINGS = {
   prompt: '残す地物を選択',
   /** Radio/label prefix for the priority (kept-whole) feature. */
   priorityPrefix: '優先',
-  /** Description of what happens to the non-priority feature. */
-  adjustNote:
-    'もう一方は重なった部分が取り除かれます。すべて重なっている期間は存在しなくなり、重なっていない部分ができる年から再び存在します。',
+  /**
+   * Description of what happens to the non-priority feature. 存在しなくなる期間の終わり（再び存在する年）は言わない。
+   * 形を変える確定では、残した地物の形が変わる年に戻るが、その年だけを調べる確定（右サイドバーの保存）では、
+   * 取り除かれた地物の次の歴史の錨まで戻らない。
+   */
+  adjustNote: 'もう一方は重なった部分が取り除かれます。すべて重なっている期間は、存在しなくなります。',
   /** 修復のとき（B91）: 形が残らない差し引きは断るので、存在しなくなる年は作らない。 */
   adjustNoteRepair: 'もう一方は重なった部分が取り除かれます。取り除くと形が残らない場合は、残す地物を選び直してください。',
 } as const;
