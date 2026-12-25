@@ -432,10 +432,11 @@ describe('必須4 薄い壁を随伴が「飛び越え」ても firstContact で
 // ---------------------------------------------------------------------------
 
 describe('P8 ±360 シームでも主頂点と随伴が引き裂かれない', () => {
-  it('|生Δlon|>180 のドラッグでも最短デルタが縮むだけ (ブランチは変わらない)', () => {
+  it('押した点が記録と別の周（+360 度の写し）でも、返す移動量は短いほうの差 (ブランチは変わらない)', () => {
+    // 記録が東経 179.9 度の主の頂点を、1 周先の写し（539.9 度）で押して、東へ 0.2 度引く。
     const r = constrainSetSlide({
-      start: coord(179.9, 0),
-      target: coord(-179.9, 0),
+      start: coord(539.9, 0),
+      target: coord(540.1, 0),
       edges: [],
       candidates: [],
       primaryFrom: coord(179.9, 0),
@@ -444,7 +445,7 @@ describe('P8 ±360 シームでも主頂点と随伴が引き裂かれない', (
     // 実移動は +0.2° 東。障害物がないので縮まない = constrainSlide の結果そのもの。
     expect(r.retracted).toBe(false);
     expect(r.delta.dLon).toBeCloseTo(0.2, 9);
-    expect(r.position.lon).toBeCloseTo(-179.9, 9);
+    expect(r.position.lon).toBeCloseTo(540.1, 9);
   });
 
   it('シーム越えで随伴が壁に当たれば、引いた向きのまま縮む (地球一周しない)', () => {

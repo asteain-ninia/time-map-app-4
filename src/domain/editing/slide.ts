@@ -887,7 +887,13 @@ export interface MovingVertexConstraint {
   readonly containment?: ParentContainment;
 }
 
-/** {@link constrainSlide}'s input plus the rest of the rigid set (FR-80). */
+/**
+ * {@link constrainSlide}'s input plus the rest of the rigid set (FR-80).
+ *
+ * `start` と `target` は、同じ連続の経度で渡す（画面の点から来る値。継ぎ目を越えても畳まない）。その差が、利用者が
+ * 引いた向きと量になる。目標だけを [-180, 180) に畳んで渡すと、反対回りにほぼ 1 周引いた入力として読む。
+ * `primaryFrom` と一緒に動く頂点の `from` は記録の座標で、押した点と周が違ってよい。
+ */
 export interface SetSlideInput extends SlideInput {
   /**
    * The PRIMARY's committed position — the origin the shared delta is measured from.
