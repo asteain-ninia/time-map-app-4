@@ -384,6 +384,18 @@ describe('2 つの一周の輪に挟まれた土地の外周', () => {
     const between = ok(combineWorldAreas('intersection', land(circlingRing(low, 'north')), land(circlingRing(high, 'south'))));
     expect(sorted(between[0]!.outer.points)).toEqual(sorted(high));
   });
+
+  it('赤道からの距離も同じときは、南側の輪を外周にする', () => {
+    const south = points([0, -25], [120, -25], [-120, -25]);
+    const north = points([0, 25], [120, 25], [-120, 25]);
+    const between = ok(combineWorldAreas(
+      'intersection',
+      land(circlingRing(south, 'north')),
+      land(circlingRing(north, 'south')),
+    ));
+    expect(sorted(between[0]!.outer.points)).toEqual(sorted(south));
+    expect(sorted(between[0]!.holes[0]!.points)).toEqual(sorted(north));
+  });
 });
 
 describe('極に触れる角', () => {
