@@ -204,7 +204,8 @@ it.each(['no-return', 'return-as-direct-domain', 'empty-record-in-gap'] as const
       'aggregate', undefined, undefined, undefined, undefined, undefined, undefined, returns ? 'leaf' : undefined,
     ]);
     expect(after.histories.find(h => h.featureId === fid('D'))?.series.entries.map(entry => entry.start.year)).toEqual(
-      [1000, ...(emptyRecord ? [2000] : []), ...(returns ? [5000] : [])],
+      // 3000 年の直轄領としての記録は、上位領域が居なくなっても切らない（その年に存在しないことは上で見た）。
+      [1000, ...(emptyRecord ? [2000] : []), 3000, ...(returns ? [5000] : [])],
     );
     if (returns) expect(dAt(after, 5000)?.parentId).toBe(fid('G'));
     expect(checkConsistency(after, CAL).inconsistencies).toEqual([]);
