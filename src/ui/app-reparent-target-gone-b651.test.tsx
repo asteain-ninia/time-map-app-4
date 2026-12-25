@@ -70,6 +70,8 @@ const exists = (app: AppBench, id: string): boolean => {
 const flow = (): string | null => screen.getByTestId('reparent-tool').getAttribute('data-flow');
 const disabled = (testId: string): boolean => (screen.getByTestId(testId) as HTMLButtonElement).disabled;
 const status = (app: AppBench): string => app.text('statusbar-result');
+/** 対象から外した知らせが、ステータスバーに出ている回数。 */
+const goneNotices = (app: AppBench): number => status(app).split(APP_STRINGS.toolFeatureTargetGoneByTime).length - 1;
 
 async function menuItem(app: AppBench, lon: number, lat: number, kind: string): Promise<void> {
   await app.rightClick('reparent-input-layer', lon, lat);
@@ -118,7 +120,7 @@ describe('B651: 地図で選択した対象が表示中の年に存在しなく�
     expect(exists(app, 'd')).toBe(false);
     expectReleased(app);
     expect(status(app)).toContain('ディー');
-    expect(status(app)).not.toContain(APP_STRINGS.toolFeatureTargetGoneByTime);
+    expect(goneNotices(app)).toBe(0);
   });
 
   it('この年で終了すると対象を離し、終了の結果に続けて知らせる', async () => {
@@ -127,7 +129,7 @@ describe('B651: 地図で選択した対象が表示中の年に存在しなく�
     expect(exists(app, 'd')).toBe(false);
     expectReleased(app);
     expect(status(app)).toContain(PROPERTY_STRINGS.endHereDone('ディー', '1150年'));
-    expect(status(app)).toContain(APP_STRINGS.toolFeatureTargetGoneByTime);
+    expect(goneNotices(app)).toBe(1);
   });
 
   it('対象が存在しない年へ移動すると対象を離して知らせる', async () => {
@@ -135,7 +137,15 @@ describe('B651: 地図で選択した対象が表示中の年に存在しなく�
     await app.moveTo(900);
     expect(exists(app, 'd')).toBe(false);
     expectReleased(app);
-    expect(status(app)).toContain(APP_STRINGS.toolFeatureTargetGoneByTime);
+    expect(goneNotices(app)).toBe(1);
+  });
+
+  it('別のファイルを開いて対象が無くなったときは、対象から外したとは知らせない', async () => {
+    const app = await hold();
+    await app.open({ ...buildEmptyProject(), histories: [leaf(A, 'エー')] });
+    await settle(app);
+    expect(app.has('reparent-tool')).toBe(false);
+    expect(goneNotices(app)).toBe(0);
   });
 
   it('離した対象は、取り消しや年の移動で再び存在するようになっても対象に戻らない', async () => {
@@ -167,7 +177,7 @@ describe('B651: 右サイドバーの上位領域の行から対象にした地�
     expect(app.text('reparent-target')).toBe('d');
     await app.moveTo(900);
     expectReleased(app);
-    expect(status(app)).toContain(APP_STRINGS.toolFeatureTargetGoneByTime);
+    expect(goneNotices(app)).toBe(1);
     // 選択は保つ（B26）。対象の欄は、選択中の地物が存在しないことを表示する（B158）。
     expect(app.store.getState().activeFeature).toBe(fid('d'));
   });
@@ -188,18 +198,19 @@ describe('B651: 一覧のチェックから対象にした地物の一部が存�
     expect(exists(app, 'e')).toBe(false);
     expect(app.text('reparent-target')).toBe('b');
     expect(status(app)).toContain(APP_STRINGS.markDroppedByTime(1));
-    expect(status(app)).not.toContain(APP_STRINGS.toolFeatureTargetGoneByTime);
+    expect(goneNotices(app)).toBe(0);
     await app.click('reparent-confirm-none');
     expect(dialogTitle()).toContain(REPARENT_STRINGS.optionsTitleWithCount(1));
   });
 
-  it('この年で終了した地物だけを対象から外し、残りを持ち続ける', async () => {
+  it('この年で終了した地物だけを対象から外して知らせ、残りを持ち続ける', async () => {
     const app = await holdMarked(['b', 'd']);
     await endHere(app, -5, 5);
     expect(exists(app, 'd')).toBe(false);
     expect(app.text('reparent-target')).toBe('b');
     expect(flow()).toBe('pick-parent');
     expect(status(app)).toContain(PROPERTY_STRINGS.endHereDone('ディー', '1150年'));
+    expect(goneNotices(app)).toBe(1);
     await app.click('reparent-confirm-none');
     expect(dialogTitle()).toContain(REPARENT_STRINGS.optionsTitleWithCount(1));
   });
@@ -209,6 +220,20 @@ describe('B651: 一覧のチェックから対象にした地物の一部が存�
     await app.moveTo(900);
     expectReleased(app);
     expect(status(app)).toContain(APP_STRINGS.markDroppedByTime(2));
+    expect(goneNotices(app)).toBe(0);
+  });
+});
+
+describe('B651: 一覧のチェックから対象にした地物を、すべての年から削除する', () => {
+  it('削除の結果だけを表示し、残りを持ち続ける', async () => {
+    const app = await mount(1150);
+    for (const id of ['b', 'd']) await app.click(`ledger-mark-${id}`);
+    await app.click('tool-edit.reparent');
+    await deleteAllYears(app, -5, 5);
+    expect(exists(app, 'd')).toBe(false);
+    expect(app.text('reparent-target')).toBe('b');
+    expect(status(app)).toContain('ディー');
+    expect(goneNotices(app)).toBe(0);
   });
 });
 
