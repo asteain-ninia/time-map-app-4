@@ -86,7 +86,6 @@ function fixture(): readonly FeatureHistory[] {
     asFeatureId('P'),
     createBasicAttributes('P', 0, 9999),
     color('#000000'),
-    [asFeatureId('C1'), asFeatureId('C2')],
   );
   return [
     history('A', [entry('A@0', [leaf('A')], 0), entry('A@2000', [leaf('A')], 2000)]),

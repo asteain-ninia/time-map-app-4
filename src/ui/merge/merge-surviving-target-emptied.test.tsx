@@ -124,7 +124,7 @@ function world(fate: DirectDomainFate): { readonly root: DomainRoot; readonly xI
     histories: [
       history('T', [{ year: 0, features: [t.feature], vertices: t.vertices }]),
       history('a', [{ year: 0, features: [a.feature], vertices: a.vertices }]),
-      history('R', [{ year: 0, features: [aggregate('R', ['a'])], vertices: [] }]),
+      history('R', [{ year: 0, features: [aggregate('R')], vertices: [] }]),
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
@@ -168,9 +168,9 @@ describe('混在の合体（結合）で続く結ぶ対象が、後の年に、�
     },
   );
 
-  it('続く結ぶ対象は、元の上位領域の後の年の歴史の錨が下位領域の一覧に載せていても、下位領域の居ない年には存在しない', () => {
+  it('続く結ぶ対象は、元の上位領域の後の年の歴史の錨があっても、下位領域の居ない年には存在しない', () => {
     // T は国 N の下位領域（N にはほかに s が居る）。2000 年に R を T の下へ移して直轄領を最上位へ出し、2500 年に T を
-    // 国 M へ、3000 年に N へ戻す。N の 3000 年の歴史の錨は T を下位領域の一覧に載せている。
+    // 国 M へ、3000 年に N へ戻す。N は 3000 年に歴史の錨を持つ。
     const t = leafTile('T', 0, 0, 8, 8, 'N');
     const s = leafTile('s', 0, 8, 8, 8, 'N', [t]);
     const a = leafTile('a', 8, 0, 8, 8, 'R', [t]);
@@ -181,9 +181,9 @@ describe('混在の合体（結合）で続く結ぶ対象が、後の年に、�
         history('s', [{ year: 0, features: [s.feature], vertices: s.vertices }]),
         history('a', [{ year: 0, features: [a.feature], vertices: a.vertices }]),
         history('m', [{ year: 0, features: [m.feature], vertices: m.vertices }]),
-        history('N', [{ year: 0, features: [aggregate('N', ['T', 's'])], vertices: [] }]),
-        history('R', [{ year: 0, features: [aggregate('R', ['a'])], vertices: [] }]),
-        history('M', [{ year: 0, features: [aggregate('M', ['m'])], vertices: [] }]),
+        history('N', [{ year: 0, features: [aggregate('N')], vertices: [] }]),
+        history('R', [{ year: 0, features: [aggregate('R')], vertices: [] }]),
+        history('M', [{ year: 0, features: [aggregate('M')], vertices: [] }]),
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,

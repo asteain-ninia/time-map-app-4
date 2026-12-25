@@ -45,14 +45,14 @@ function nestedWorld(): DomainProject {
     histories: [
       {
         featureId: fid('top'),
-        series: { entries: [{ anchor: anchorOf('top-1000', [aggregate('top', ['agg', 'c'])], []), start: timePointYear(1000), end: null }] },
+        series: { entries: [{ anchor: anchorOf('top-1000', [aggregate('top')], []), start: timePointYear(1000), end: null }] },
       },
       {
         featureId: fid('agg'),
         series: {
           entries: [
-            { anchor: anchorOf('agg-1000', [aggregate('agg', ['a', 'b'], 'top')], []), start: timePointYear(1000), end: null },
-            { anchor: anchorOf('agg-1200', [aggregate('agg', ['a', 'b'], 'top')], []), start: timePointYear(1200), end: null },
+            { anchor: anchorOf('agg-1000', [aggregate('agg', 'top')], []), start: timePointYear(1000), end: null },
+            { anchor: anchorOf('agg-1200', [aggregate('agg', 'top')], []), start: timePointYear(1200), end: null },
           ],
         },
       },

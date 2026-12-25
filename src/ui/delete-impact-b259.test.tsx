@@ -126,9 +126,9 @@ describe('B259: 実在しない下位領域を削除の確認で数えない', (
     const cTop = leafTile('c', 10, 0, 10, 10, undefined, [d]);
     const root = rootOf([
       history('P', [
-        { year: 1000, features: [withName(aggregate('P', ['d']), '国P')], vertices: [] },
-        { year: 1200, features: [withName(aggregate('P', ['c', 'd']), '国P')], vertices: [] },
-        { year: 1400, features: [withName(aggregate('P', ['d']), '国P')], vertices: [] },
+        { year: 1000, features: [withName(aggregate('P'), '国P')], vertices: [] },
+        { year: 1200, features: [withName(aggregate('P'), '国P')], vertices: [] },
+        { year: 1400, features: [withName(aggregate('P'), '国P')], vertices: [] },
       ]),
       history('c', [
         { year: 1200, features: [withName(c.feature, '州c')], vertices: c.vertices },

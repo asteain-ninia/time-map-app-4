@@ -1,4 +1,4 @@
-// B360: 全部の年から削除の後、下位領域の居ない年の集約地物の記録は残すが、上位領域の一覧と食い違わせない。
+// B360: 全部の年から削除の後、下位領域の居ない年の集約地物の記録は残し、食い違いを作らない。
 import { describe, expect, it } from 'vitest';
 
 import { aggregate, history, leafTile, fid } from '../domain/deletion/fixtures';
@@ -10,13 +10,13 @@ import { timePointYear } from '../domain/time/time-point';
 import type { Vertex } from '../domain/vertex';
 import { createDeleteFeatureCommandForRoot } from './delete-feature-command';
 import { featuresAt, recordedFeaturesAt } from './live-lookup';
+import { childIdsIn } from '../domain/hierarchy/fixtures-existence';
 
 function oneHistory(id: string, rows: readonly { year: number; end?: number; feature: Feature; vertices?: readonly Vertex[] }[]) {
   return history(id, rows.map((r) => ({ year: r.year, ...(r.end === undefined ? {} : { end: r.end }), features: [r.feature], vertices: r.vertices ?? [] })));
 }
 
 function world(extraLevel = false): DomainProject {
-  const parent = extraLevel ? 'R' : 'P';
   const c = leafTile('c', 10, 0, 10, 10, 'S');
   const bU = leafTile('b', 0, 0, 10, 10, 'U', [c]);
   const bS = leafTile('b', 0, 0, 10, 10, 'S', [c]);
@@ -26,15 +26,15 @@ function world(extraLevel = false): DomainProject {
       oneHistory('b', [{ year: 1200, end: 1400, ...bU }, { year: 1400, ...bS }]),
       oneHistory('c', [{ year: 1000, ...c }]),
       oneHistory('S', [
-        { year: 1000, end: 1400, feature: aggregate('S', ['c'], 'P') },
-        { year: 1400, feature: aggregate('S', ['b', 'c'], 'P') },
+        { year: 1000, end: 1400, feature: aggregate('S', 'P') },
+        { year: 1400, feature: aggregate('S', 'P') },
       ]),
-      oneHistory('P', [{ year: 1000, feature: aggregate('P', ['S'], extraLevel ? 'R' : 'U') }]),
-      ...(extraLevel ? [oneHistory('R', [{ year: 1000, feature: aggregate('R', ['P'], 'U') }])] : []),
+      oneHistory('P', [{ year: 1000, feature: aggregate('P', extraLevel ? 'R' : 'U') }]),
+      ...(extraLevel ? [oneHistory('R', [{ year: 1000, feature: aggregate('R', 'U') }])] : []),
       oneHistory('U', [
-        { year: 1000, end: 1200, feature: aggregate('U', [parent]) },
-        { year: 1200, end: 1400, feature: aggregate('U', ['b', parent]) },
-        { year: 1400, feature: aggregate('U', [parent]) },
+        { year: 1000, end: 1200, feature: aggregate('U') },
+        { year: 1200, end: 1400, feature: aggregate('U') },
+        { year: 1400, feature: aggregate('U') },
       ]),
     ],
   };
@@ -47,8 +47,8 @@ function reopen(root: DomainProject): DomainProject {
 }
 
 function children(root: DomainProject, id: string, year: number) {
-  const f = recordedFeaturesAt(root, timePointYear(year)).find((f) => f.id === id);
-  return f?.kind === FEATURE_KIND.Aggregate ? f.childIds : undefined;
+  const features = recordedFeaturesAt(root, timePointYear(year));
+  return features.some((f) => f.id === id && f.kind === FEATURE_KIND.Aggregate) ? childIdsIn(features, fid(id)) : undefined;
 }
 
 /** その年に存在する集約地物 `id` の、存在する下位領域（並べ替え済み）。その年に存在しなければ undefined。 */
@@ -64,7 +64,7 @@ function ids(root: DomainProject, year: number) {
 
 describe('B360 全部の年から削除の後の集約地物の所属', () => {
   for (const extraLevel of [false, true]) {
-    it(extraLevel ? '上位領域がさらに一段あっても一覧を揃える' : '5 地物・9 錨。下位領域の居ない年の上位領域の記録は、上位領域の一覧と食い違わない', () => {
+    it(extraLevel ? '上位領域がさらに一段あっても食い違いを作らない' : '5 地物・9 錨。下位領域の居ない年の上位領域の記録は、上位領域の一覧と食い違わない', () => {
       const before = reopen(world(extraLevel));
       expect(before.histories.flatMap((h) => h.series.entries)).toHaveLength(extraLevel ? 10 : 9);
       expect(checkConsistency(before, CAL).inconsistencies).toEqual([]);
@@ -75,7 +75,7 @@ describe('B360 全部の年から削除の後の集約地物の所属', () => {
       expect(children(after, 'U', 1200)).toEqual(['b', upper]);
       if (extraLevel) expect(children(after, 'R', 1200)).toEqual(['P']);
       expect(children(after, 'P', 1400)).toEqual(['S']);
-      // 1400 年より古い年の S と P は、記録（一覧も）が残るが存在しない。U の下位領域に数えるのは b だけ。
+      // 1400 年より古い年の S と P は、記録が残るが存在しない。U の下位領域に数えるのは b だけ。
       for (const year of [1000, 1200, 1399]) {
         expect(children(after, 'S', year)).toEqual([]);
         expect(children(after, 'P', year)).toEqual(['S']);

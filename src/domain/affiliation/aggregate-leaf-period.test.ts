@@ -43,6 +43,7 @@ import { createVertex, createVertexStore, type Vertex } from '../vertex';
 import { LEAF_PERIOD_SOURCE, leafPeriodMint, makeAggregateLeafPeriod } from './aggregate-leaf-period';
 import { editFeatureInterval, emptyAggregateIntervals } from './interval-edit';
 import { endRunAt } from './series-intervals';
+import { childIdsIn } from '../hierarchy/fixtures-existence';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -105,12 +106,11 @@ function leaf(
   };
 }
 
-function aggregateOf(id: string, childIds: readonly string[], parentId?: string): Feature {
+function aggregateOf(id: string, parentId?: string): Feature {
   return createAggregateFeature(
     asFeatureId(id),
     createBasicAttributes(`集約-${id}`, 0, 1),
     COLOR,
-    childIds.map(asFeatureId),
     parentId === undefined ? {} : { parentId: asFeatureId(parentId) },
   );
 }
@@ -231,7 +231,7 @@ function federation(): readonly FeatureHistory[] {
   const vtx = vertexPool('p');
   const a = leaf('a', [{ outer: square(0, 0, 10, 10) }], vtx, 'F');
   const b = leaf('b', [{ outer: square(10, 0, 20, 10) }], vtx, 'F');
-  const F = createAggregateFeature(asFeatureId('F'), createBasicAttributes('ローマ帝国', 0, 1), COLOR, [a.feature.id, b.feature.id], {
+  const F = createAggregateFeature(asFeatureId('F'), createBasicAttributes('ローマ帝国', 0, 1), COLOR, {
     kindLabel: '帝国',
     detailDocument: '作業メモ',
     referenceName: 'Roma',
@@ -293,7 +293,7 @@ describe('B74-1 の 3〜5: 終わりを外す・後ろへ延ばした期間（�
     const a = leaf('a', [{ outer: square(0, 0, 10, 10) }], vtx, 'F');
     const b = leaf('b', [{ outer: square(10, 0, 20, 10) }], vtx, 'F');
     const base = [
-      own('F', [[0, [aggregateOf('F', ['a', 'b'])], [], 500]]),
+      own('F', [[0, [aggregateOf('F')], [], 500]]),
       own('a', [[0, [a.feature], a.vertices, 500]]),
       own('b', [[0, [b.feature], b.vertices, 500]]),
     ];
@@ -314,7 +314,7 @@ describe('B74-1 の 3〜5: 終わりを外す・後ろへ延ばした期間（�
     const a = leaf('a', [{ outer: square(0, 0, 10, 10) }], vtx, 'agg');
     const b = leaf('b', [{ outer: square(10, 0, 20, 10) }], vtx, 'agg');
     const base = [
-      own('agg', [[1000, [aggregateOf('agg', ['a', 'b'])], []]]),
+      own('agg', [[1000, [aggregateOf('agg')], []]]),
       own('a', [[1000, [a.feature], a.vertices]]),
       own('b', [[1000, [b.feature], b.vertices]]),
     ];
@@ -355,8 +355,8 @@ describe('B74-1 の 3〜5: 終わりを外す・後ろへ延ばした期間（�
     const b = leaf('b', [{ outer: square(10, 0, 20, 10) }], vtx, 'P');
     const base = [
       own('P', [
-        [1000, [aggregateOf('P', ['a'])], [], 1500],
-        [2000, [aggregateOf('P', ['b'])], []],
+        [1000, [aggregateOf('P')], [], 1500],
+        [2000, [aggregateOf('P')], []],
       ]),
       own('a', [[1000, [a.feature], a.vertices, 1500]]),
       own('b', [[2000, [b.feature], b.vertices]]),
@@ -381,8 +381,8 @@ describe('B74-1 の 3〜5: 終わりを外す・後ろへ延ばした期間（�
     const a = leaf('a', [{ outer: square(0, 0, 10, 10) }], vtx, 'P');
     const base = [
       own('P', [
-        [1000, [aggregateOf('P', ['a'])], [], 1500],
-        [2000, [aggregateOf('P', [])], []],
+        [1000, [aggregateOf('P')], [], 1500],
+        [2000, [aggregateOf('P')], []],
       ]),
       own('a', [[1000, [a.feature], a.vertices, 1500]]),
     ];
@@ -403,13 +403,13 @@ describe('B74-1 の 3〜5: 終わりを外す・後ろへ延ばした期間（�
     const a = leaf('a', [{ outer: square(0, 0, 10, 10) }], vtx, 'P');
     const d = leaf('d', [{ outer: square(10, 0, 20, 10) }], vtx, 'c');
     return [
-      own('P', [[0, [aggregateOf('P', ['a', 'c'])], [], 500]]),
+      own('P', [[0, [aggregateOf('P')], [], 500]]),
       own('a', [[0, [a.feature], a.vertices, 500]]),
       own('c', [
-        [0, [aggregateOf('c', ['d'], 'P')], [], 500],
+        [0, [aggregateOf('c', 'P')], [], 500],
         cEnd === undefined
-          ? [500, [aggregateOf('c', [], 'P')], []]
-          : [500, [aggregateOf('c', [], 'P')], [], cEnd],
+          ? [500, [aggregateOf('c', 'P')], []]
+          : [500, [aggregateOf('c', 'P')], [], cEnd],
       ]),
       own('d', [[0, [d.feature], d.vertices, 500]]),
     ];
@@ -442,11 +442,11 @@ describe('B74-1 の 3〜5: 終わりを外す・後ろへ延ばした期間（�
     const a = leaf('a', [{ outer: square(0, 0, 10, 10) }], vtx, 'P');
     const d = leaf('d', [{ outer: square(10, 0, 20, 10) }], vtx, 'c');
     const base = [
-      own('P', [[1000, [aggregateOf('P', ['a', 'c'])], []]]),
+      own('P', [[1000, [aggregateOf('P')], []]]),
       own('a', [[1000, [a.feature], a.vertices]]),
       own('c', [
-        [0, [aggregateOf('c', ['d'], 'P')], [], 500],
-        [500, [aggregateOf('c', [], 'P')], []],
+        [0, [aggregateOf('c', 'P')], [], 500],
+        [500, [aggregateOf('c', 'P')], []],
       ]),
       own('d', [[0, [d.feature], d.vertices, 500]]),
     ];
@@ -462,7 +462,7 @@ describe('B74-1 の 6: 飛び地・穴・経度 180 度・入れ子の集約地�
   /** 0 年に作った F と、0 年から F の下に居る下位領域（`children`）。F の開始を -100 年へ動かした結果。 */
   function movedFederation(children: readonly { feature: Feature; vertices: readonly Vertex[] }[]) {
     const base = [
-      own('F', [[0, [aggregateOf('F', children.map((c) => String(c.feature.id)))], []]]),
+      own('F', [[0, [aggregateOf('F')], []]]),
       ...children.map((c) => own(String(c.feature.id), [[0, [c.feature], c.vertices]])),
     ];
     expect(issues(base)).toEqual([]);
@@ -516,18 +516,18 @@ describe('B74-1 の 6: 飛び地・穴・経度 180 度・入れ子の集約地�
     expect(outlineAt(after, 'F', -50).area).toBe(1100);
   });
 
-  it('入れ子: 上位領域 G の下の集約地物 M を前へ延ばすと、M は G の下の末端地物になり、G の下位領域の一覧にも載る', () => {
+  it('入れ子: 上位領域 G の下の集約地物 M を前へ延ばすと、M は G の下の末端地物になり、G の下位領域に数えられる', () => {
     const vtx = vertexPool('p');
     const c = leaf('c', [{ outer: square(100, 0, 110, 10) }], vtx, 'G');
     const a = leaf('a', [{ outer: square(0, 0, 10, 10) }], vtx, 'M');
     const b = leaf('b', [{ outer: square(10, 0, 20, 10) }], vtx, 'M');
     const base = [
       own('G', [
-        [-500, [aggregateOf('G', ['c'])], []],
-        [0, [aggregateOf('G', ['c', 'M'])], []],
+        [-500, [aggregateOf('G')], []],
+        [0, [aggregateOf('G')], []],
       ]),
       own('c', [[-500, [c.feature], c.vertices]]),
-      own('M', [[0, [aggregateOf('M', ['a', 'b'], 'G')], []]]),
+      own('M', [[0, [aggregateOf('M', 'G')], []]]),
       own('a', [[0, [a.feature], a.vertices]]),
       own('b', [[0, [b.feature], b.vertices]]),
     ];
@@ -537,8 +537,8 @@ describe('B74-1 の 6: 飛び地・穴・経度 180 度・入れ子の集約地�
     const M = featureAt(result.histories, 'M', -50);
     expect(M?.kind).toBe(FEATURE_KIND.Leaf);
     expect(M?.parentId).toBe(asFeatureId('G'));
-    const G = featureAt(result.histories, 'G', -50);
-    expect(G?.kind === FEATURE_KIND.Aggregate ? G.childIds.map(String).sort() : null).toEqual(['M', 'c']);
+    expect(featureAt(result.histories, 'G', -50)?.kind).toBe(FEATURE_KIND.Aggregate);
+    expect(childIdsIn(effectiveStateAt(result, Y(-50), calendar).features, asFeatureId('G')).map(String).sort()).toEqual(['M', 'c']);
     expect(outlineAt(result.histories, 'G', -50).area).toBe(300);
     expect(issues(result.histories)).toEqual([]);
   });
@@ -548,8 +548,8 @@ describe('B74-1 の 6: 飛び地・穴・経度 180 度・入れ子の集約地�
     const a = leaf('a', [{ outer: square(0, 0, 10, 10) }], vtx, 'M');
     const b = leaf('b', [{ outer: square(10, 0, 20, 10) }], vtx, 'M');
     const base = [
-      own('G', [[0, [aggregateOf('G', ['M'])], []]]),
-      own('M', [[0, [aggregateOf('M', ['a', 'b'], 'G')], []]]),
+      own('G', [[0, [aggregateOf('G')], []]]),
+      own('M', [[0, [aggregateOf('M', 'G')], []]]),
       own('a', [[0, [a.feature], a.vertices]]),
       own('b', [[0, [b.feature], b.vertices]]),
     ];
@@ -566,7 +566,7 @@ describe('B74-1 の 7〜9: 断る形・予告と確定・質問 b', () => {
   it('7: 和が作れない形（下位領域が引く頂点が記録に無い）では、理由を言って断る', () => {
     const vtx = vertexPool('p');
     const a = leaf('a', [{ outer: square(0, 0, 10, 10) }], vtx, 'F');
-    const base = [own('F', [[0, [aggregateOf('F', ['a'])], []]]), own('a', [[0, [a.feature], a.vertices.slice(1)]])];
+    const base = [own('F', [[0, [aggregateOf('F')], []]]), own('a', [[0, [a.feature], a.vertices.slice(1)]])];
     const result = moveStart(base, 'F', 0, -100);
     expect(result.ok ? 'ok' : result.reason?.code).toBe('leafPeriodShapeUnresolved');
   });
@@ -605,7 +605,7 @@ describe('B74-1 の 7〜9: 断る形・予告と確定・質問 b', () => {
     const b = leaf('b', [{ outer: square(10, 0, 20, 10) }], vtx);
     const under = (f: LeafFeature): Feature => ({ ...f, parentId: asFeatureId('F') });
     const base = [
-      own('F', [[0, [aggregateOf('F', ['a', 'b'])], []]]),
+      own('F', [[0, [aggregateOf('F')], []]]),
       own('a', [[-500, [a.feature], a.vertices], [0, [under(a.feature)], a.vertices]]),
       own('b', [[-500, [b.feature], b.vertices], [0, [under(b.feature)], b.vertices]]),
     ];
@@ -625,7 +625,7 @@ describe('B74-1 の 7〜9: 断る形・予告と確定・質問 b', () => {
     const a = leaf('a', [{ outer: square(0, 0, 10, 10) }], vtx, 'F');
     const b = leaf('b', [{ outer: square(10, 0, 20, 10) }], vtx, 'F');
     const base = [
-      own('F', [[0, [aggregateOf('F', ['a', 'b'])], []]]),
+      own('F', [[0, [aggregateOf('F')], []]]),
       own('a', [[0, [a.feature], a.vertices]]),
       own('b', [[0, [b.feature], b.vertices]]),
       own('x', [[-500, [x.feature], x.vertices, 0]]),
@@ -642,7 +642,7 @@ describe('B74-1 の 7〜9: 断る形・予告と確定・質問 b', () => {
     const b = leaf('b', [{ outer: square(10, 0, 20, 10) }], vtx, 'F');
     const top = (f: Feature): Feature => withChosenParentId(f, undefined);
     const base = [
-      own('F', [[0, [aggregateOf('F', ['a', 'b'])], [], 500]]),
+      own('F', [[0, [aggregateOf('F')], [], 500]]),
       own('a', [[0, [a.feature], a.vertices], [500, [top(a.feature)], a.vertices]]),
       own('b', [[0, [b.feature], b.vertices], [500, [top(b.feature)], b.vertices]]),
     ];
@@ -697,7 +697,7 @@ describe('末端地物の期間へ集約地物の歴史の錨を広げる編集�
     const a = leaf('a', [{ outer: square(0, 0, 10, 10) }], vtx, 'F');
     const b = leaf('b', [{ outer: square(10, 0, 20, 10) }], vtx, 'F');
     const r = moveEnd(
-      [own('F', [[0, [aggregateOf('F', ['a', 'b'])], [], 500]]), own('a', [[0, [a.feature], a.vertices, 500]]), own('b', [[0, [b.feature], b.vertices, 500]])],
+      [own('F', [[0, [aggregateOf('F')], [], 500]]), own('a', [[0, [a.feature], a.vertices, 500]]), own('b', [[0, [b.feature], b.vertices, 500]])],
       'F',
       0,
       null,
@@ -711,7 +711,7 @@ describe('末端地物の期間へ集約地物の歴史の錨を広げる編集�
     const a = leaf('a', [{ outer: square(0, 0, 10, 10) }], vtx, 'F');
     const b = leaf('b', [{ outer: square(10, 0, 20, 10) }], vtx, 'F');
     const F = leaf('F', [{ outer: square(2, 2, 8, 8) }], vertexPool('q'));
-    return [own('F', [[-500, [F.feature], F.vertices], [0, [aggregateOf('F', ['a', 'b'])], []]]), own('a', [[0, [a.feature], a.vertices]]), own('b', [[0, [b.feature], b.vertices]])];
+    return [own('F', [[-500, [F.feature], F.vertices], [0, [aggregateOf('F')], []]]), own('a', [[0, [a.feature], a.vertices]]), own('b', [[0, [b.feature], b.vertices]])];
   }
   /** 末端地物の歴史の錨が 2 本（-100 年と -50 年。形が違う）続いてから、0 年に集約地物になる形。 */
   function twoLeafAnchors(): readonly FeatureHistory[] {
@@ -721,7 +721,7 @@ describe('末端地物の期間へ集約地物の歴史の錨を広げる編集�
     const F1 = leaf('F', [{ outer: square(0, 0, 10, 10) }], vertexPool('q'));
     const F2 = leaf('F', [{ outer: square(0, 0, 20, 10) }], vertexPool('s'));
     return [
-      own('F', [[-100, [F1.feature], F1.vertices], [-50, [F2.feature], F2.vertices], [0, [aggregateOf('F', ['a', 'b'])], []]]),
+      own('F', [[-100, [F1.feature], F1.vertices], [-50, [F2.feature], F2.vertices], [0, [aggregateOf('F')], []]]),
       own('a', [[0, [a.feature], a.vertices]]),
       own('b', [[0, [b.feature], b.vertices]]),
     ];

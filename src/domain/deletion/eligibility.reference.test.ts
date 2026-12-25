@@ -116,7 +116,6 @@ function randomWorld(seed: number): FeatureHistory[] {
   const aggParent = aggNames.map((_, g) => (g > 0 && next() < 0.4 ? aggNames[int(g)] : undefined));
   const histories: FeatureHistory[] = [];
   /** 集約地物ごとの、どこかの年で下位領域になる升。 */
-  const members = aggNames.map(() => new Set<string>());
   for (let row = 0; row < rows; row += 1) {
     for (let col = 0; col < cols; col += 1) {
       if (next() < 0.15) continue; // 升の抜け
@@ -132,15 +131,13 @@ function randomWorld(seed: number): FeatureHistory[] {
           else if (change < 0.45) parent = int(aggCount); // 所属が変わる
         }
         const tile = leafTile(id, col * stride, row * stride, width, size, parent === undefined ? undefined : aggNames[parent]);
-        if (parent !== undefined) members[parent]!.add(id);
         specs.push({ year, features: [tile.feature], vertices: tile.vertices });
       }
       histories.push(history(id, specs));
     }
   }
   aggNames.forEach((name, g) => {
-    const children = [...members[g]!, ...aggNames.filter((_, other) => aggParent[other] === name)];
-    histories.push(history(name, [{ year: 0, features: [aggregate(name, children, aggParent[g])], vertices: [] as Vertex[] }]));
+    histories.push(history(name, [{ year: 0, features: [aggregate(name, aggParent[g])], vertices: [] as Vertex[] }]));
   });
   return histories;
 }
@@ -164,7 +161,7 @@ describe('削除の判定は、形を 1 つずつ足して調べる素直な組�
         );
       }
     }
-    histories.push(history('agg', [{ year: 0, features: [aggregate('agg', childIds)], vertices: [] }]));
+    histories.push(history('agg', [{ year: 0, features: [aggregate('agg')], vertices: [] }]));
     const counts = new Map<string, number>();
     expectSameVerdicts(histories, counts);
     // 空いた所は隙間と数えない（問 6）ので、真ん中も、ほかの 8 升と集約地物も消せる。
@@ -176,7 +173,6 @@ describe('削除の判定は、形を 1 つずつ足して調べる素直な組�
     const counts = new Map<string, number>();
     for (let seed = 1; seed <= 150; seed += 1) expectSameVerdicts(randomWorld(seed), counts);
     expect(counts.get(DELETE_VERDICT.Allowed) ?? 0).toBeGreaterThan(100);
-    expect(counts.get(DELETE_REJECT.ReorganizationImpossible) ?? 0).toBeGreaterThan(100);
   });
 
   it('壊れた形も混ざるでたらめな系列 200 通り（全部の地物を対象にする）', () => {

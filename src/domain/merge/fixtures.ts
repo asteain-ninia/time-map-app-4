@@ -65,10 +65,9 @@ export function rectLeaf(
   return { feature, vertices };
 }
 
-/** An aggregate feature (no shape). childIds are informational; parent links rule. */
+/** An aggregate feature (no shape). Children are decided by their parent links. */
 export function agg(
   featureId: string,
-  childIds: readonly string[] = [],
   start = 0,
   end = 100,
   parentId?: FeatureId,
@@ -79,7 +78,6 @@ export function agg(
     asFeatureId(featureId),
     attrs,
     COLOR,
-    childIds.map((c) => asFeatureId(c)),
     optional,
   );
 }

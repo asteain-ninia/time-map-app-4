@@ -54,6 +54,7 @@ import { featuresAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
 
 import { reparentCarryNotice } from './carry-notice';
 import { REPARENT_FLOW, useReparentTool } from './useReparentTool';
+import { childIdsIn } from '../../domain/hierarchy/fixtures-existence';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -83,12 +84,12 @@ function republic(): DomainProject {
   const pa = leafTile('PA', 0, 20, 10, 10, 'P');
   return project([
     own('R', [
-      [1900, aggregate('R', ['S1', 'S2', 'S3']), []],
-      [1949, aggregate('R', []), []],
+      [1900, aggregate('R'), []],
+      [1949, aggregate('R'), []],
     ]),
     own('P', [
-      [1900, aggregate('P', ['PA']), []],
-      [1949, aggregate('P', ['PA', 'S1', 'S2', 'S3']), []],
+      [1900, aggregate('P'), []],
+      [1949, aggregate('P'), []],
     ]),
     own('PA', [[1900, pa.feature, pa.vertices]]),
     ...[1, 2, 3].map((n) =>
@@ -104,9 +105,9 @@ function republic(): DomainProject {
 function nested(): DomainProject {
   const l = leafTile('L', 0, 0, 10, 10, 'P');
   return project([
-    own('P', [[1900, aggregate('P', ['L', 'B']), []]]),
-    own('B', [[1900, aggregate('B', ['A'], 'P'), []]]),
-    own('A', [[1900, aggregate('A', [], 'B'), []]]),
+    own('P', [[1900, aggregate('P'), []]]),
+    own('B', [[1900, aggregate('B', 'P'), []]]),
+    own('A', [[1900, aggregate('A', 'B'), []]]),
     own('L', [[1900, l.feature, l.vertices]]),
   ]);
 }
@@ -137,18 +138,18 @@ function union(): DomainProject {
     own('S2', [[1000, s2.feature, s2.vertices]]),
     own('A', [[1000, a.feature, a.vertices]]),
     own('TT', [[1000, tt.feature, tt.vertices]]),
-    own('P', [[1000, aggregate('P', ['R', 'Q', 'S', 'S2']), []]]),
+    own('P', [[1000, aggregate('P'), []]]),
     own('R', [
-      [1000, aggregate('R', ['F'], 'P'), []],
-      [1500, aggregate('R', [], 'P'), []],
-      [2500, aggregate('R', ['G'], 'P'), []],
+      [1000, aggregate('R', 'P'), []],
+      [1500, aggregate('R', 'P'), []],
+      [2500, aggregate('R', 'P'), []],
     ]),
     own('Q', [
-      [1000, aggregate('Q', ['H'], 'P'), []],
-      [1500, aggregate('Q', [], 'P'), []],
-      [2500, aggregate('Q', ['J'], 'P'), []],
+      [1000, aggregate('Q', 'P'), []],
+      [1500, aggregate('Q', 'P'), []],
+      [2500, aggregate('Q', 'P'), []],
     ]),
-    own('T', [[1000, aggregate('T', ['TT']), []]]),
+    own('T', [[1000, aggregate('T'), []]]),
   ]);
 }
 
@@ -246,10 +247,9 @@ describe('所属変更: その年に存在しない集約地物を行き先に�
     expect(at(next, 1955, 'S3')?.parentId).toBe(fid('R'));
     expect(at(next, 1955, 'S1')?.parentId).toBe(fid('P'));
     expect(at(next, 1955, 'S2')?.parentId).toBe(fid('P'));
-    const r = at(next, 1955, 'R');
-    expect(r?.kind === 'aggregate' ? r.childIds.map(String) : null).toEqual(['S3']);
-    const p = at(next, 1955, 'P');
-    expect(p?.kind === 'aggregate' ? p.childIds.map(String).sort() : null).toEqual(['PA', 'S1', 'S2']);
+    const recorded1955 = recordedFeaturesAt(next, Y(1955));
+    expect(childIdsIn(recorded1955, fid('R')).map(String)).toEqual(['S3']);
+    expect(childIdsIn(recorded1955, fid('P')).map(String).sort()).toEqual(['PA', 'S1', 'S2']);
     // 1949 年から 1955 年の手前までは、今までどおり居ない。
     expect(idsAt(next, 1954)).not.toContain('R');
     expect(at(next, 1954, 'S3')?.parentId).toBe(fid('P'));
@@ -316,12 +316,12 @@ describe('所属変更: その年に存在しない集約地物を行き先に�
     const l = leafTile('L', 0, 0, 10, 10, 'N');
     const root = project([
       own('P', [
-        [1900, aggregate('P', ['N', 'B']), []],
-        [1970, aggregate('P', ['N', 'B']), []],
+        [1900, aggregate('P'), []],
+        [1970, aggregate('P'), []],
       ]),
-      own('N', [[1900, aggregate('N', ['L'], 'P'), []]]),
-      own('B', [[1900, aggregate('B', ['A'], 'P'), []]]),
-      own('A', [[1900, aggregate('A', [], 'B'), []]]),
+      own('N', [[1900, aggregate('N', 'P'), []]]),
+      own('B', [[1900, aggregate('B', 'P'), []]]),
+      own('A', [[1900, aggregate('A', 'B'), []]]),
       own('L', [[1900, l.feature, l.vertices]]),
     ]);
     const tool = mountTool(root, 1950);
@@ -335,8 +335,8 @@ describe('所属変更: その年に存在しない集約地物を行き先に�
     const destination = { kind: CARRY_DESTINATION.Existing, parentId: fid('A') } as const;
     const carry = planParentCarry(root.histories, [fid('L')], destination, Y(1950), calendar);
     expect(planEmptiedParents(root.histories, carry, destination, Y(1950), calendar).map((p) => p.featureId)).toEqual([fid('N')]);
-    // N の記録は切らない（下位領域の一覧だけが空になり、1950 年から存在しないと読む）。連合 P の記録は、N を一覧に
-    // 載せたまま変わらない。P は 2000 年にも居る。
+    // N の記録は切らない（下位領域が無いので、1950 年から存在しないと読む）。連合 P の記録も
+    // 変わらない。P は 2000 年にも居る。
     expect(next.histories.find((h) => h.featureId === fid('P'))).toBe(root.histories.find((h) => h.featureId === fid('P')));
     expect(at(next, 1950, 'N')).toBeUndefined();
     expect(idsAt(next, 1940).sort()).toEqual(['L', 'N', 'P']);
@@ -348,10 +348,10 @@ describe('所属変更: その年に存在しない集約地物を行き先に�
     // P（存在）＞ B（存在しない）＞ A・X（どちらも存在しない）。L を A へ移す。B の記録（子の並び [A, X]）はそのまま。
     const l = leafTile('L', 0, 0, 10, 10, 'P');
     const root = project([
-      own('P', [[1900, aggregate('P', ['L', 'B']), []]]),
-      own('B', [[1900, aggregate('B', ['A', 'X'], 'P'), []]]),
-      own('A', [[1900, aggregate('A', [], 'B'), []]]),
-      own('X', [[1900, aggregate('X', [], 'B'), []]]),
+      own('P', [[1900, aggregate('P'), []]]),
+      own('B', [[1900, aggregate('B', 'P'), []]]),
+      own('A', [[1900, aggregate('A', 'B'), []]]),
+      own('X', [[1900, aggregate('X', 'B'), []]]),
       own('L', [[1900, l.feature, l.vertices]]),
     ]);
     const historyOf = (r: DomainProject, id: string) => r.histories.find((h) => h.featureId === fid(id));
@@ -375,8 +375,8 @@ describe('所属変更: その年に存在しない集約地物を行き先に�
     const s = leafTile('S', 0, 0, 10, 10, 'P');
     const l = leafTile('L', 20, 0, 10, 10);
     const root = project([
-      own('R', [[1900, aggregate('R', [], 'P'), []]]),
-      own('P', [[1900, aggregate('P', ['R', 'S']), []]]),
+      own('R', [[1900, aggregate('R', 'P'), []]]),
+      own('P', [[1900, aggregate('P'), []]]),
       own('S', [[1900, s.feature, s.vertices]]),
       own('L', [[1900, l.feature, l.vertices]]),
     ]);
@@ -399,7 +399,7 @@ describe('所属変更: その年に存在しない集約地物を行き先に�
   it('選んでいない存在しない集約地物の記録は、確定で変わらない', () => {
     // R のほかに、下位領域の無い集約地物 Q が居る。省 3 を R へ移しても、Q の記録はそのまま。
     const base = republic();
-    const root = project([...base.histories, own('Q', [[1900, aggregate('Q', []), []]])]);
+    const root = project([...base.histories, own('Q', [[1900, aggregate('Q'), []]])]);
     const qBefore = root.histories.find((h) => h.featureId === fid('Q'));
     const tool = mountTool(root, 1955);
     act(() => tool.hook.result.current.start());
@@ -425,13 +425,13 @@ function commit(root: DomainProject, year: number, targetId: string, decision: P
   return tool.state();
 }
 
-// 審査の指摘（2026-12-13）。確定は上位領域の一覧を、渡された（その年に存在する）地物だけから作り直していたので、選んで
-// いない存在しない国が、P を指したまま一覧から落ちていた。行き先が存在する地物のときも、関係の無い所属変更でも起きていた。
-describe('所属変更: 連合の下に居る、その年に存在しない国は、連合の下位領域の一覧に残る', () => {
+// 審査の指摘（2026-12-13）。選んでいない存在しない国の記録は、行き先が存在する地物のときも、関係の無い所属変更でも、
+// P を指したまま残る。
+describe('所属変更: 連合の下に居る、その年に存在しない国は、連合を指したまま残る', () => {
   const historyOf = (r: DomainProject, id: string) => r.histories.find((h) => h.featureId === fid(id));
   const childIdsOf = (r: DomainProject, year: number, id: string): string[] | null => {
-    const f = at(r, year, id);
-    return f?.kind === 'aggregate' ? f.childIds.map(String).sort() : null;
+    if (at(r, year, id)?.kind !== 'aggregate') return null;
+    return childIdsIn(recordedFeaturesAt(r, Y(year)), fid(id)).map(String).sort();
   };
 
   it('材料: 2100 年に R・Q は存在せず、検査は何も言わない', () => {

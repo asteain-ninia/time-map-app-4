@@ -127,11 +127,11 @@ function build(w: World): DomainProject {
     const target = targets.indexOf(id);
     if (w.form === 'hollow' && target >= 0) {
       if (id !== 'A') return [[0, own, hollowFrom - 10 * target]];
-      const country = (children: readonly string[]) => ({
-        feature: createAggregateFeature(own.feature.id, own.feature.attributes, own.feature.color, children.map((c) => asFeatureId(c))),
+      const country = () => ({
+        feature: createAggregateFeature(own.feature.id, own.feature.attributes, own.feature.color),
         vertices: [],
       });
-      return [[0, own], [hollowFrom, country(['K'])], [hollowFrom + 30, country([])], [hollowFrom + 60, country(['K'])]];
+      return [[0, own], [hollowFrom, country()], [hollowFrom + 30, country()], [hollowFrom + 60, country()]];
     }
     const fate = target < 0 ? undefined : w.fates[target];
     const absent =

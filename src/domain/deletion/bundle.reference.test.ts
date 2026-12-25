@@ -67,7 +67,7 @@ function nestedStaggered(): FeatureHistory[] {
       ),
     );
   }
-  out.push(history('P', [{ year: 0, features: [aggregate('P', childIds)], vertices: [] }]));
+  out.push(history('P', [{ year: 0, features: [aggregate('P')], vertices: [] }]));
   const loose = leafTile('L', 500, 0, 10, 10);
   out.push(history('L', [{ year: 50, end: 150, features: [loose.feature], vertices: loose.vertices }]));
   // 130 年は終わりだけの境目（どの錨も始まらないので、束が無い）。
@@ -87,7 +87,7 @@ describe('時刻ごとの束の組み立てを、素直な組み方と比べる�
   it('下位領域の居ない年の集約地物は束に入れず、存在しない地物の id に並べる', () => {
     const a = leafTile('a', 0, 0, 10, 10, 'P');
     const histories = [
-      history('P', [{ year: 1000, features: [aggregate('P', ['a'])], vertices: [] }]),
+      history('P', [{ year: 1000, features: [aggregate('P')], vertices: [] }]),
       history('a', [{ year: 1000, end: 1400, features: [a.feature], vertices: a.vertices }]),
       history('X', [{ year: 1500, features: [leafTile('X', 50, 0, 10, 10).feature], vertices: leafTile('X', 50, 0, 10, 10).vertices }]),
     ];

@@ -79,11 +79,11 @@ describe('B466: 確定前後の記録の同一性と文',()=>{
     expect(affiliationRecordChanges(root([prior]),root([after]),calendar)?.map(c=>[c.kind,c.at.year])).toEqual([['added',3000],['added',3200]]);
     const child=leafTile('child',0,0,10,10,'parent');
     const children=history('child',[{year:0,end:3400,features:[child.feature],vertices:child.vertices}]);
-    const parent=aggregate('parent',['child']);
+    const parent=aggregate('parent');
     const oldParent=history('parent',[{year:0,end:3400,features:[parent],vertices:[]}]);
     const newParent=history('parent',[
       {year:0,end:3200,features:[parent],vertices:[]},
-      {year:3200,end:3400,features:[aggregate('parent',[])],vertices:[]},
+      {year:3200,end:3400,features:[aggregate('parent')],vertices:[]},
     ]);
     const detached=leafTile('child',0,0,10,10);
     const moved=history('child',[
@@ -121,12 +121,12 @@ describe('B466: 確定前後の記録の同一性と文',()=>{
   });
 });
 
-it('B466/H1: 実際の所属変更で終わる国の前半が無変更なら0年の行を出さない',()=>{
+it('B466/H1: 所属変更で州が抜ける国の記録は変わらないので、国の行を出さない',()=>{
   const x=leafTile('x',0,0,10,10,'origin'),y=leafTile('y',20,0,10,10,'origin');
   const z=leafTile('z',40,0,10,10,'destination');
   const before=root([
-    history('origin',[{year:0,end:3400,features:[aggregate('origin',['x','y'])],vertices:[]}]),
-    history('destination',[{year:0,features:[aggregate('destination',['z'])],vertices:[]}]),
+    history('origin',[{year:0,end:3400,features:[aggregate('origin')],vertices:[]}]),
+    history('destination',[{year:0,features:[aggregate('destination')],vertices:[]}]),
     history('x',[{year:0,features:[x.feature],vertices:x.vertices}]),
     history('y',[{year:0,features:[y.feature],vertices:y.vertices}]),
     history('z',[{year:0,features:[z.feature],vertices:z.vertices}]),
@@ -139,8 +139,7 @@ it('B466/H1: 実際の所属変更で終わる国の前半が無変更なら0年
   if(result.status!==PROCESS_STATUS.Committed)throw new Error(result.status);
   const changes=affiliationRecordChanges(before,result.state,calendar);
   expect(changes).not.toBeNull();
-  expect(changes?.some(c=>c.owner===fid('origin')&&c.at.year===0)).toBe(false);
-  expect(changes?.some(c=>c.owner===fid('origin')&&c.at.year===3200)).toBe(true);
+  expect(changes?.map(c=>[c.owner,c.at.year])).toEqual([[fid('x'),3200]]);
   expect(featuresAt(result.state,timePointYear(3400)).find(f=>f.id===fid('x'))?.parentId).toBe(fid('destination'));
 });
 it.each([B191_ABSENT_YEAR,B191_RETURNED_YEAR])('B191/B466: P が存在するかに依らず試した錨の差を取る (%i)',year=>{

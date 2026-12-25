@@ -2642,7 +2642,7 @@ function askingDomain(): DomainProject {
         featureId: fid('agg'),
         series: {
           entries: [
-            { anchor: anchorOf('anchor-agg-1000', [aggregate('agg', [])], []), start: timePointYear(1000), end: null },
+            { anchor: anchorOf('anchor-agg-1000', [aggregate('agg')], []), start: timePointYear(1000), end: null },
           ],
         },
       },
@@ -3322,7 +3322,7 @@ describe('開くときに、上位領域の歴史の錨の中の下位領域の�
           series: {
             entries: [
               {
-                anchor: anchorOf('anchor-P', [a.feature, b.feature, aggregate('P', ['a', 'b'])], [...a.vertices, ...b.vertices]),
+                anchor: anchorOf('anchor-P', [a.feature, b.feature, aggregate('P')], [...a.vertices, ...b.vertices]),
                 start: timePointYear(1000),
                 end: null,
               },
@@ -3432,7 +3432,7 @@ describe('開くときに、上位領域の歴史の錨の中の下位領域の�
           series: {
             entries: [
               {
-                anchor: anchorOf('P-100', [b.feature, a.feature, aggregate('P', ['a', 'b'])], [...b.vertices, ...a.vertices]),
+                anchor: anchorOf('P-100', [b.feature, a.feature, aggregate('P')], [...b.vertices, ...a.vertices]),
                 start: timePointYear(100),
                 end: null,
               },

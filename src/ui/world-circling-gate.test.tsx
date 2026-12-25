@@ -86,7 +86,7 @@ describe('一周の輪の形', () => {
     const inN = { parent: 'N' };
     for (const root of [
       project([one(cap, CAP), one(plain('B', under), under)]),
-      project([hist('N', [{ year: 1000, features: [aggOf('N', ['A', 'B'])], vertices: [] }]),
+      project([hist('N', [{ year: 1000, features: [aggOf('N')], vertices: [] }]),
         one(circlingLeaf('A', CAP, 'north', inN), CAP), one(plain('B', under, inN), under)]),
     ]) {
       expect(issues(root)).toEqual([]);
@@ -186,7 +186,7 @@ describe('一周の輪を持つ面が関わる直轄領', () => {
     const inside = boxOf('b', 10, 50, 20, 60);
     const domain = circlingLeaf('D', CAP, 'north', { parent: 'N', directDomain: true });
     const app = new VanishApp(project([
-      hist('N', [{ year: 1000, features: [aggOf('N', ['D', 'B'])], vertices: [] }]),
+      hist('N', [{ year: 1000, features: [aggOf('N')], vertices: [] }]),
       one(domain, CAP),
       one(plain('B', inside, { parent: 'N' }), inside),
     ]));

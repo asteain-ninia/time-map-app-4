@@ -25,8 +25,8 @@ describe('B259: 予告と断面の下位領域の集合が一致する', () => {
     const a = leafTile('a', 0, 0, 10, 10, 'Q');
     const r = leafTile('r', 10, 0, 10, 10, 'P', [a]);
     const histories = [
-      history('P', [{ year: 1400, features: [aggregate('P', ['Q', 'r'])], vertices: [] }]),
-      history('Q', [{ year: 1000, features: [aggregate('Q', ['a'], 'P')], vertices: [] }]),
+      history('P', [{ year: 1400, features: [aggregate('P')], vertices: [] }]),
+      history('Q', [{ year: 1000, features: [aggregate('Q', 'P')], vertices: [] }]),
       history('a', [{ year: 1000, end: 1400, features: [a.feature], vertices: a.vertices }]),
       history('r', [{ year: 1400, features: [r.feature], vertices: r.vertices }]),
     ];
@@ -49,8 +49,8 @@ describe('B259: 予告と断面の下位領域の集合が一致する', () => {
       const d = leafTile('d', 1, 0, 1, 1, 'P', [b]);
       if (d.feature.kind !== 'leaf') throw new Error('leaf');
       const a = leafTile('a', 2, 0, 1, 1, 'Q', [d]);
-      const p = aggregate('P', ['Q', 'b', 'd']);
-      const q = aggregate('Q', ['a'], 'P');
+      const p = aggregate('P');
+      const q = aggregate('Q', 'P');
       const histories = [
         history('P', years.flatMap((year) => coin() ? [{ year, end: year + 1, features: [p], vertices: [] }] : [])),
         history('Q', years.flatMap((year) => coin() ? [{ year, end: year + 1, features: [q], vertices: [] }] : [])),

@@ -239,7 +239,7 @@ describe('B303: 直轄領の名前は、上位領域の後の年の改名に付�
           entries: [
             createAnchorEntry(
               createAnchor(asAnchorId('a-P-0'), {
-                features: [createAggregateFeature(P, createBasicAttributes('P', 0, 0), COLOR, [D])],
+                features: [createAggregateFeature(P, createBasicAttributes('P', 0, 0), COLOR)],
                 vertices: createVertexStore([]),
               }),
               Y(0),
@@ -297,8 +297,8 @@ describe('B303: 直轄領の名前は、上位領域の後の年の改名に付�
     const D = asFeatureId('D');
     const Q = asFeatureId('Q');
     const dd = (parentId: FeatureId) => leaf('D', 'P 直轄領', ['p0', 'p1', 'p2', 'p3'], { parentId, directDomain: true });
-    const aggregate = (id: FeatureId, name: string, children: readonly FeatureId[]) =>
-      createAggregateFeature(id, createBasicAttributes(name, 0, 0), COLOR, children);
+    const aggregate = (id: FeatureId, name: string) =>
+      createAggregateFeature(id, createBasicAttributes(name, 0, 0), COLOR);
     const own = (id: FeatureId, entries: ReadonlyArray<readonly [number, Feature]>): FeatureHistory => ({
       featureId: id,
       series: {
@@ -311,9 +311,9 @@ describe('B303: 直轄領の名前は、上位領域の後の年の改名に付�
       },
     });
     const root = project([
-      own(P, [[0, aggregate(P, 'P', [D, C1])], [2000, aggregate(P, 'P', [C1])]]),
+      own(P, [[0, aggregate(P, 'P')], [2000, aggregate(P, 'P')]]),
       own(C1, [[0, leaf('C1', 'C1', ['c0', 'c1', 'c2', 'c3'], { parentId: P })]]),
-      own(Q, [[0, leaf('Q', 'Q', ['c0', 'c1', 'c2', 'c3'])], [2000, aggregate(Q, 'Q', [D])]]),
+      own(Q, [[0, leaf('Q', 'Q', ['c0', 'c1', 'c2', 'c3'])], [2000, aggregate(Q, 'Q')]]),
       own(D, [[0, dd(P)], [2000, dd(Q)]]),
     ]);
     const renamed = committed(renameAt(root, Q, 2500, '後の Q'));

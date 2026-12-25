@@ -6,7 +6,7 @@
 // 5001/5002/5004. This file is a NEW exploration (seed = 25001, deliberately
 // disjoint from 1000..6000) that hammers the REAL public 所属変更 pipeline
 // (buildAffiliationProposal / buildAffiliationProposalForTargets /
-// realizeDecision / resyncChildLists / sweepAndPruneAnchor, committed through the
+// realizeDecision / sweepAndPruneAnchor, committed through the
 // app's whole-state-swap command, createStateSwapCommand) with:
 //
 //   - RICHER initial forests that carry VARIED decorative existence periods
@@ -29,7 +29,7 @@
 //   - derived depth coherent (child = parent + 1, root = 0, no DEPTH_UNDEFINED);
 //   - 派生集約 = 子の和: every feature WITH children has derived area exactly the
 //     U06 union of its direct children's derived areas (no gap, no overflow);
-//   - aggregate childIds == parentId-derived children (single-source agreement);
+//   - aggregate children derived from parentId (single-source agreement);
 //   - every resolved coordinate is finite (no NaN / Infinity);
 //   - selection stays valid: every survivedTouched / created id resolves and
 //     every deleted id is gone in the committed state;
@@ -71,7 +71,7 @@ import { AFFILIATION_REJECT, allowedParentCandidates, isLegalNewParent } from '.
 import { createIdGeneratorState } from '../id-generator';
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { applyPastEdit, changeStart, createAnchorEntry, deleteAnchor, normalizeSeries, resolveAt, setEnd, validateSeries, type AnchorSeries } from '../anchor-series';
-import { standingInSlice } from '../hierarchy/child-lists';
+import { standingInSlice } from '../hierarchy/existence';
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 
@@ -190,7 +190,6 @@ export function buildForestFromSpecs(specs: readonly RootSpec[]): ModelState {
         aggId,
         createBasicAttributes(`agg-${n}`, spec.start, spec.end),
         COLOR,
-        childIds,
       ),
     );
   });
@@ -257,7 +256,7 @@ export function assertFeatureSetInvariants(
     expect(hits, `unexpected ${kind}: ${JSON.stringify(hits)}`).toHaveLength(0);
   }
 
-  // (b) depth coherence + (c) derived area finite + 派生集約=子の和 + childIds sync.
+  // (b) depth coherence + (c) derived area finite + 派生集約=子の和 + direct children sync.
   const depths = derivedDepths(forest);
   for (const f of features) {
     const d = derivedDepth(forest, f.id);
@@ -300,13 +299,6 @@ export function assertFeatureSetInvariants(
       // aggregate that HAS children must be a structural aggregate (FR-35).
       expect(f.kind, `feature ${f.id} has children but is not aggregate`).toBe('aggregate');
     }
-
-    // (d) aggregate childIds == parentId-derived children (single source).
-    if (f.kind === 'aggregate') {
-      const declared = [...f.childIds].sort();
-      const derived = [...childIds].sort();
-      expect(declared, `childIds drift on ${f.id}`).toEqual(derived);
-    }
   }
 }
 
@@ -324,12 +316,6 @@ export function featuresEqual(a: readonly Feature[], b: readonly Feature[]): boo
     if (fa.parentId !== fb.parentId) return false;
     if (fa.attributes.startYear !== fb.attributes.startYear) return false;
     if (fa.attributes.endYear !== fb.attributes.endYear) return false;
-    if (fa.kind === 'aggregate' && fb.kind === 'aggregate') {
-      if (fa.childIds.length !== fb.childIds.length) return false;
-      for (let j = 0; j < fa.childIds.length; j += 1) {
-        if (fa.childIds[j] !== fb.childIds[j]) return false;
-      }
-    }
     if (fa.kind === 'leaf' && fb.kind === 'leaf') {
       if (fa.shape.rings.length !== fb.shape.rings.length) return false;
     }
@@ -614,7 +600,6 @@ export function buildHetForest(specs: readonly HetRootSpec[]): ModelState {
         aggId,
         createBasicAttributes(`h-agg-${n}`, envStart, envEnd),
         COLOR,
-        childIds,
       ),
     );
   });
@@ -822,14 +807,14 @@ export const CANDIDATE_REJECTS = new Set<string>([
 //
 //  §13 deep stateful drive: every invariant after every committed command on the
 //      3-level model, PLUS subtree-integrity (an aggregate target's whole leaf
-//      set re-parents coherently; childIds order is preserved through commits).
+//      set re-parents coherently; direct children order is preserved through commits).
 //  §14 full undo-stack rewind metamorphic over a command SEQUENCE.
 //  §15 de-nest-to-top (`none` on an intermediate aggregate) round-trip: the
 //      sub-tree's leaves stay under the (now top-level) intermediate, and a
 //      following `existing` back under the grandparent restores the structure.
 //  §16 cycle-attempt guard: re-parenting any feature under one of its OWN
 //      descendants is rejected (AFFILIATION_REJECT.Cycle or never a proposal).
-//  §17 save∘load JSON identity over the 3-level committed set (childIds order,
+//  §17 save∘load JSON identity over the 3-level committed set (direct children order,
 //      derived areas, depths all preserved).
 // ===========================================================================
 // ===========================================================================
@@ -904,7 +889,6 @@ export function buildDeepForest(specs: readonly DeepRootSpec[]): ModelState {
           subId,
           createBasicAttributes(`d-sub-${n}`, spec.start, spec.end),
           COLOR,
-          leafIds,
           { parentId: grandId },
         ),
       );
@@ -914,7 +898,6 @@ export function buildDeepForest(specs: readonly DeepRootSpec[]): ModelState {
         grandId,
         createBasicAttributes(`d-grand-${n}`, spec.start, spec.end),
         COLOR,
-        subIds,
       ),
     );
   });
@@ -1089,7 +1072,6 @@ export function buildMixedForest(specs: readonly MixedRootSpec[]): ModelState {
           rootId,
           createBasicAttributes(`m-root-${n}`, spec.start, spec.end),
           COLOR,
-          childIds,
         ),
       );
       return;
@@ -1109,7 +1091,6 @@ export function buildMixedForest(specs: readonly MixedRootSpec[]): ModelState {
           subId,
           createBasicAttributes(`m-sub-${n}`, spec.start, spec.end),
           COLOR,
-          leafIds,
           { parentId: rootId },
         ),
       );
@@ -1119,7 +1100,6 @@ export function buildMixedForest(specs: readonly MixedRootSpec[]): ModelState {
         rootId,
         createBasicAttributes(`m-root-${n}`, spec.start, spec.end),
         COLOR,
-        subIds,
       ),
     );
   });
@@ -1181,7 +1161,7 @@ export class StatefulSut {
   ): void {
     if (applied === undefined) return; // rejected / N/A: legitimate, no state change.
 
-    // (1) full forest/area/coord/childIds battery on the committed set.
+    // (1) full forest/area/coord/direct children battery on the committed set.
     assertFeatureSetInvariants(applied.next.features, applied.next.store);
 
     // (2) 選択が常に有効: notified ids resolve, deleted gone, created fresh.
@@ -2044,7 +2024,7 @@ export class StatefulSut7 {
     );
   }
 
-  /** Shared per-state battery (forest/area/coord/childIds/series/save-load). */
+  /** Shared per-state battery (forest/area/coord/direct children/series/save-load). */
   private checkState(features: readonly Feature[], vstore: VertexStore): void {
     assertFeatureSetInvariants(features, vstore);
     assertAscendingUnique(this.series);
@@ -2059,7 +2039,7 @@ export class StatefulSut7 {
   ): void {
     if (applied === undefined) return; // rejected / N/A: legitimate no-op.
 
-    // (1) full forest/area/coord/childIds battery on the committed set.
+    // (1) full forest/area/coord/direct children battery on the committed set.
     assertFeatureSetInvariants(applied.next.features, applied.next.store);
 
     // (2) 選択が常に有効 + created/deleted disjointness.
@@ -2367,7 +2347,7 @@ export const statefulCommands7Arb: fc.Arbitrary<Iterable<SCmd7>> = fc.commands(
 //  never weakened to paint green):
 //    - 階層森構造妥当 + リング交互性・包含妥当 (validateHierarchy 形状=和
 //      via assertFeatureSetInvariants with the vertexStore);
-//    - 派生集約=子の和 / aggregate childIds single-source agreement;
+//    - 派生集約=子の和 / aggregate direct children single-source agreement;
 //    - 座標に NaN/Infinity 無し (allCoordsFinite);
 //    - 選択が常に有効 (survivedTouched/created resolve, deleted gone, created fresh);
 //    - 錨列の昇順・非重複 (assertAscendingUnique) + INV-5 non-empty;
@@ -2474,7 +2454,7 @@ export class StatefulSut8 {
     return entry;
   }
 
-  /** The full per-state invariant battery (forest/area/coord/childIds + series). */
+  /** The full per-state invariant battery (forest/area/coord/direct children + series). */
   private checkState(): void {
     assertFeatureSetInvariants(this.state.features, this.state.store);
     assertAscendingUnique(this.series);

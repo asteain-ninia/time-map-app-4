@@ -97,7 +97,7 @@ function seriesOf(root: DomainRoot): string {
           .map(
             (e) =>
               `${String(e.start.year)}${e.end === null ? '' : `-${String(e.end.year)}`}{${e.anchor.snapshot.features
-                .map((f) => `${String(f.id)}${f.kind === 'aggregate' ? `[${f.childIds.map(String).join(',')}]` : ''}${f.parentId === undefined ? '' : `<${String(f.parentId)}`}`)
+                .map((f) => `${String(f.id)}${f.parentId === undefined ? '' : `<${String(f.parentId)}`}`)
                 .join(',')}}`,
           )
           .join(' ')}`,

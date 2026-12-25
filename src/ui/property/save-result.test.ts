@@ -110,7 +110,7 @@ describe('右の欄の保存の結果の文（B172）', () => {
     const before: DomainRoot = {
       ...emptyProject(),
       histories: [
-        own('agg', [aggregate('agg', ['a', 'b'])], []),
+        own('agg', [aggregate('agg')], []),
         own('a', [a.feature], a.vertices),
         own('b', [b.feature], b.vertices),
       ],

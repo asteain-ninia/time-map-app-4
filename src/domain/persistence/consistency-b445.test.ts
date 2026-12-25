@@ -13,7 +13,7 @@ const id = asFeatureId;
 const color=createColorInfo(true,'#101010','#202020','#303030');
 const child = squareLeaf('C','子',0,0);
 const guest = squareLeaf('X','写し',30,0);
-const parent = createAggregateFeature(id('P'),createBasicAttributes('親',0,1),color,[id('C')]);
+const parent = createAggregateFeature(id('P'),createBasicAttributes('親',0,1),color);
 const empty = createVertexStore([]);
 const dangling = (project: DomainProject) => checkConsistency(project,CAL).inconsistencies.filter(i=>i.detail==='dangling-parent');
 

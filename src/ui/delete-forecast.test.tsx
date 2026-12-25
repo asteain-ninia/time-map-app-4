@@ -37,10 +37,8 @@ function relay(spans: Readonly<Record<string, readonly (readonly [number, number
   const years = [...new Set(ids.flatMap((id) => spans[id]!.flatMap(([s, e]) => (e === null ? [s] : [s, e]))))].sort(
     (x, y) => x - y,
   );
-  const childrenAt = (year: number): string[] =>
-    ids.filter((id) => spans[id]!.some(([s, e]) => s <= year && (e === null || year < e)));
   return project([
-    hist('P', years.map((year) => ({ year, features: [aggOf('P', childrenAt(year))], vertices: [] }))),
+    hist('P', years.map((year) => ({ year, features: [aggOf('P')], vertices: [] }))),
     ...ids.map((id, i) => {
       const x = i * 20;
       const ring = [0, 1, 2, 3].map((k) => `${id}${String(k)}`);
@@ -76,10 +74,10 @@ function parentOfParent(): DomainRoot {
       { year: 2999, features: [leafOf('B', ring('b'))], vertices: b },
     ]),
     hist('P', [
-      { year: 1000, features: [aggOf('P', ['A', 'B'], 'U')], vertices: [] },
-      { year: 2999, features: [aggOf('P', ['A'], 'U')], vertices: [] },
+      { year: 1000, features: [aggOf('P', 'U')], vertices: [] },
+      { year: 2999, features: [aggOf('P', 'U')], vertices: [] },
     ]),
-    hist('U', [{ year: 1000, features: [aggOf('U', ['P'])], vertices: [] }]),
+    hist('U', [{ year: 1000, features: [aggOf('U')], vertices: [] }]),
   ]);
 }
 

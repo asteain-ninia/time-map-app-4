@@ -20,7 +20,7 @@ import { createShape, createTerritoryRing } from '../ring';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
 import { createIdGeneratorState } from '../id-generator';
 import { buildForest, descendantIds, type Forest } from '../hierarchy/forest';
-import { standingInSlice } from '../hierarchy/child-lists';
+import { standingInSlice } from '../hierarchy/existence';
 import { absentAggregates } from '../hierarchy/existence';
 import { validateHierarchy } from '../hierarchy/validate';
 
@@ -45,10 +45,11 @@ import {
 } from './proposal';
 import { MOVED_TARGET_DROP, planMovedTargets } from './moved-targets';
 
-import { asAggregate, directChildIds, leafDescendantIds } from '../hierarchy/forest';
+import { leafDescendantIds } from '../hierarchy/forest';
 import { serialize, type DomainProject } from '../persistence/serialize';
 import { parseManifest, PARSE_OUTCOME } from '../persistence';
 import { singleAnchorHistory, DEFAULT_SETTINGS, DEFAULT_BASEMAP } from '../persistence/fixtures';
+import { childIdsIn } from '../hierarchy/fixtures-existence';
 
 // --- fixtures ---------------------------------------------------------------
 
@@ -65,7 +66,7 @@ function leaf(id: string, name = id, s = 0, e = 100, parent?: string): Feature {
 
 function agg(id: string, name = id, s = 0, e = 100, parent?: string): Feature {
   const optional = parent === undefined ? {} : { parentId: fid(parent) };
-  return createAggregateFeature(fid(id), ATTRS(name, s, e), COLOR, [], optional);
+  return createAggregateFeature(fid(id), ATTRS(name, s, e), COLOR, optional);
 }
 
 // --- 形状=和 検査用 (vertexStore あり): 矩形リングを持つ末端 + 頂点ストア ------
@@ -169,9 +170,8 @@ describe('受け入れ基準1: 単一フローで全操作種別 (対応表)', (
     // 全下位領域が親なしへ。
     expect(parentOf(p.nextFeatures, 'c1')).toBeUndefined();
     expect(parentOf(p.nextFeatures, 'c2')).toBeUndefined();
-    // 元集約 A は記録を消さない（下位領域の一覧だけが空になる）。下位領域が居ないので、その年に存在しないと読む（問 2）。
-    const a = p.nextFeatures.find((f) => f.id === fid('A'));
-    expect(a?.kind === 'aggregate' ? a.childIds : null).toEqual([]);
+    // 元集約 A は記録を消さない。下位領域が居ないので、その年に存在しないと読む（問 2）。
+    expect(p.nextFeatures.find((f) => f.id === fid('A'))).toBe(features[0]);
     expect(absentIds(p.nextFeatures)).toEqual(['A']);
   });
 
@@ -381,8 +381,8 @@ describe('受け入れ基準3: 循環参照防止・存在期間整合 (FR-48)',
 
   it('循環を含む壊れた入力でも候補算出が有限に終わる (教訓5.28)', () => {
     // x ↔ y (相互親)。descendantIds の visited で有限終了。
-    const x = createAggregateFeature(fid('x'), ATTRS('x'), COLOR, [], { parentId: fid('y') });
-    const y = createAggregateFeature(fid('y'), ATTRS('y'), COLOR, [], { parentId: fid('x') });
+    const x = createAggregateFeature(fid('x'), ATTRS('x'), COLOR, { parentId: fid('y') });
+    const y = createAggregateFeature(fid('y'), ATTRS('y'), COLOR, { parentId: fid('x') });
     const forest = buildForest([x, y]);
     expect(() => allowedParentCandidates(forest, fid('x'))).not.toThrow();
   });
@@ -698,7 +698,7 @@ describe('受け入れ基準5: 移す地物・複数対象・単一アンドゥ�
 
   it('全下位領域を失った集約と、それだけを下位領域に持つ上位領域は、その年に存在しない', () => {
     // grand ⊃ A ⊃ c。c を親なしへ。A は下位領域が居ない → 存在しない。grand も、存在する下位領域が居ない → 存在しない。
-    // どちらの記録も消さない（A の下位領域の一覧だけが空になる）。
+    // どちらの記録も消さず、書き換えない。
     const features = [agg('grand'), agg('A', 'A', 0, 100, 'grand'), leaf('c', 'c', 0, 100, 'A')];
     const r = buildAffiliationProposal(features, fid('c'), parentNone, opts());
     const p = expectProposal(r);
@@ -937,27 +937,8 @@ function randomForestArb(): fc.Arbitrary<RandomForest> {
     });
 }
 
-// --- 集約 childIds 同期の不変条件 (報告 blocking 修正の両側固定) ----------------
-//
-// U28 の内部検証は parentId を単一真実源とするため childIds 不整合でも素通りする。
-// しかし persistence/serialize と deletion/eligibility は childIds を権威データとして
-// 同期維持する不変条件を前提とする。U28 の出力 (nextFeatures) がこの不変条件を破ると
-// 保存→読込でデータ破損、削除時に dangling 参照が残る。両側 (serialize 往復 /
-// deletion eligibility) で childIds 同期を固定する。
-
-/** nextFeatures の全集約 childIds が parentId 由来の子と完全一致するか検証する。 */
-function expectChildIdsSyncedWithParentId(features: readonly Feature[]): void {
-  const forest = buildForest(features);
-  for (const f of features) {
-    const aggregate = asAggregate(f);
-    if (aggregate === undefined) continue;
-    const derived = directChildIds(forest, aggregate.id);
-    expect(aggregate.childIds).toEqual(derived);
-  }
-}
-
-describe('報告 blocking: 集約 childIds がリパース後に同期される', () => {
-  it('割譲で旧親集約から移動した子が childIds から除去される', () => {
+describe('所属変更の後の下位領域は、所属だけで決まる', () => {
+  it('割譲した子は、旧親の下位領域から外れ、新親の下位領域になる。旧親・新親の記録は変わらない', () => {
     // A ⊃ child, B は別集約。child を A から B へ割譲。
     const features = [
       agg('A', 'A', 0, 100),
@@ -968,15 +949,15 @@ describe('報告 blocking: 集約 childIds がリパース後に同期される'
     const p = expectProposal(
       buildAffiliationProposal(features, fid('child'), parentExisting(fid('B')), opts()),
     );
-    // 旧親 A の childIds から child が消え、新親 B の childIds に child が入る。
-    const a = p.nextFeatures.find((f) => f.id === fid('A')) as Feature;
-    const b = p.nextFeatures.find((f) => f.id === fid('B')) as Feature;
-    expect(asAggregate(a)?.childIds).toEqual([fid('keep')]);
-    expect(asAggregate(b)?.childIds).toEqual([fid('child')]);
-    expectChildIdsSyncedWithParentId(p.nextFeatures);
+    expect(childIdsIn(p.nextFeatures, fid('A'))).toEqual([fid('keep')]);
+    expect(childIdsIn(p.nextFeatures, fid('B'))).toEqual([fid('child')]);
+    expect(p.nextFeatures.find((f) => f.id === fid('A'))).toBe(features[0]);
+    expect(p.nextFeatures.find((f) => f.id === fid('B'))).toBe(features[1]);
+    // 書き換わるのは移した子だけ。
+    expect(p.survivedTouchedIds).toEqual([fid('child')]);
   });
 
-  it('新規生成集約 (自治化) の childIds に実子が設定される', () => {
+  it('自治化で新しくできた集約地物の下位領域は対象で、上位領域の下位領域は新しい集約地物に替わる', () => {
     // root ⊃ leaf。leaf と root の間に新規中間集約 mid を挿入。
     const features = [agg('root', 'root', 0, 100), leaf('leaf', 'leaf', 0, 100, 'root')];
     const decision = parentCreateWithTerminal(
@@ -985,46 +966,23 @@ describe('報告 blocking: 集約 childIds がリパース後に同期される'
     );
     const p = expectProposal(buildAffiliationProposal(features, fid('leaf'), decision, opts()));
     const mid = p.createdIds[0] as FeatureId;
-    const midFeature = p.nextFeatures.find((f) => f.id === mid) as Feature;
-    const rootFeature = p.nextFeatures.find((f) => f.id === fid('root')) as Feature;
-    // 新規集約 mid の childIds = [leaf] (空のままではない)。
-    expect(asAggregate(midFeature)?.childIds).toEqual([fid('leaf')]);
-    // root の childIds は leaf → mid に張り替わる。
-    expect(asAggregate(rootFeature)?.childIds).toEqual([mid]);
-    expectChildIdsSyncedWithParentId(p.nextFeatures);
+    expect(childIdsIn(p.nextFeatures, mid)).toEqual([fid('leaf')]);
+    expect(childIdsIn(p.nextFeatures, fid('root'))).toEqual([mid]);
   });
 
-  it('連邦化で新規最上位集約の childIds に全対象が入る', () => {
+  it('連邦化で新しくできた最上位の集約地物は、全対象を下位領域に持つ', () => {
     const features = [leaf('s1', 's1', 0, 100), leaf('s2', 's2', 0, 100)];
     const decision = parentCreateWithTerminal({ name: '連邦' }, { kind: CREATE_TERMINAL.NewTop });
     const p = expectProposal(
       buildAffiliationProposalForTargets(features, [fid('s1'), fid('s2')], decision, opts()),
     );
     const fed = p.createdIds[0] as FeatureId;
-    const fedFeature = p.nextFeatures.find((f) => f.id === fed) as Feature;
-    expect(asAggregate(fedFeature)?.childIds).toEqual([fid('s1'), fid('s2')]);
-    expectChildIdsSyncedWithParentId(p.nextFeatures);
+    expect(childIdsIn(p.nextFeatures, fed)).toEqual([fid('s1'), fid('s2')]);
   });
 
-  it('survivedTouchedIds に childIds が変化した旧親/新親が含まれる', () => {
-    const features = [
-      agg('A', 'A', 0, 100),
-      agg('B', 'B', 0, 100),
-      leaf('keep', 'keep', 0, 100, 'A'),
-      leaf('child', 'child', 0, 100, 'A'),
-    ];
-    const p = expectProposal(
-      buildAffiliationProposal(features, fid('child'), parentExisting(fid('B')), opts()),
-    );
-    // 旧親 A (子を失った) と新親 B (子を得た) はいずれも childIds が変化したので通知対象。
-    expect(p.survivedTouchedIds).toContain(fid('A'));
-    expect(p.survivedTouchedIds).toContain(fid('B'));
-  });
-
-  it('serialize 往復: 永続化される childIds が旧親に子を残さず新親に実子を持つ', () => {
+  it('保存した形でも、移した子の所属は新親で、残した子の所属は旧親のまま', () => {
     // deserialize は persistence 内部専用 (R8 境界) なので、保存形 (Manifest) の
-    // 永続化 childIds を Zod 境界 (parseManifest) 経由で検証する。直列化されるのは
-    // feature.childIds であり、ここが脱同期するとファイルにデータ破損が記録される。
+    // 所属を Zod 境界 (parseManifest) 経由で検証する。
     const features = [
       agg('A', 'A', 0, 100),
       agg('B', 'B', 0, 100),
@@ -1046,28 +1004,11 @@ describe('報告 blocking: 集約 childIds がリパース後に同期される'
     if (parsed.outcome !== PARSE_OUTCOME.Ok) return;
     const persistedFeatures =
       parsed.manifest.histories[0]?.entries[0]?.anchor.snapshot.features ?? [];
-    const a = persistedFeatures.find((f) => f.id === 'A');
-    const b = persistedFeatures.find((f) => f.id === 'B');
-    // 保存形: A の childIds に child が残らない、B の childIds に child が入る。
-    expect(a?.kind).toBe('aggregate');
-    expect(b?.kind).toBe('aggregate');
-    if (a?.kind === 'aggregate') expect(a.childIds).toEqual(['keep']);
-    if (b?.kind === 'aggregate') expect(b.childIds).toEqual(['child']);
-  });
-
-  it('移動した子を一覧に持つのは旧親ではなく新親で、子の所属と一致する', () => {
-    const features = [
-      agg('A', 'A', 0, 100),
-      agg('B', 'B', 0, 100),
-      leaf('keep', 'keep', 0, 100, 'A'),
-      leaf('child', 'child', 0, 100, 'A'),
-    ];
-    const p = expectProposal(
-      buildAffiliationProposal(features, fid('child'), parentExisting(fid('B')), opts()),
-    );
-    // child を一覧に持つ親は新親 B のみ。旧親 A は含まれない。
-    const listing = p.nextFeatures.filter((f) => f.kind === 'aggregate' && f.childIds.includes(fid('child')));
-    expect(listing.map((f) => f.id)).toEqual([fid('B')]);
-    expect(p.nextFeatures.find((f) => f.id === fid('child'))?.parentId).toBe(fid('B'));
+    expect(persistedFeatures.map((f) => [f.id, f.parentId ?? null])).toEqual([
+      ['A', null],
+      ['B', null],
+      ['keep', 'A'],
+      ['child', 'B'],
+    ]);
   });
 });

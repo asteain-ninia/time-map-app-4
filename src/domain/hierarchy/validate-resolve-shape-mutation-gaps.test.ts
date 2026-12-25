@@ -60,12 +60,11 @@ function leaf(
   return { feature, vertices };
 }
 
-function agg(id: string, childIds: readonly string[], parent?: string): Feature {
+function agg(id: string, parent?: string): Feature {
   return createAggregateFeature(
     asFeatureId(id),
     createBasicAttributes(id, 0, 0),
     COLOR,
-    childIds.map(asFeatureId),
     parent === undefined ? {} : { parentId: asFeatureId(parent) },
   );
 }
@@ -91,7 +90,7 @@ describe('validate-mutation-gaps: 下位領域の和が弾かれる形', () => {
     const a = leaf('a', box(0, 0), { parent: 'p' });
     const b = leaf('b', box(20, 0), { parent: 'p', hole: [] });
     const store: VertexStore = createVertexStore([...a.vertices, ...b.vertices]);
-    const forest = buildForest([a.feature, b.feature, agg('p', ['a', 'b'])]);
+    const forest = buildForest([a.feature, b.feature, agg('p')]);
     expect(checkAggregateShapes(forest, store)).toEqual([
       { kind: HIERARCHY_VIOLATION.ShapeUnresolved, featureIds: [asFeatureId('p')] },
     ]);
@@ -103,7 +102,7 @@ describe('validate-mutation-gaps: 追加の控えの上限ちょうど', () => {
     const a = leaf('a', box(0, 0), { parent: 'p' });
     const b = leaf('b', box(20, 0), { parent: 'p' });
     return {
-      forest: buildForest([a.feature, b.feature, agg('p', ['a', 'b'])]),
+      forest: buildForest([a.feature, b.feature, agg('p')]),
       store: createVertexStore([...a.vertices, ...b.vertices]),
     };
   };
@@ -142,7 +141,7 @@ describe('validate-mutation-gaps: 追加の控えの上限ちょうど', () => {
 describe('validate-mutation-gaps: 手組みの森の控えの作り方', () => {
   it('同じ子を重ねた親子表では、木の控えを作らない', () => {
     const a = leaf('a', box(0, 0), { parent: 'nested' });
-    const features = [a.feature, agg('nested', ['a'], 'root'), agg('root', ['nested'])];
+    const features = [a.feature, agg('nested', 'root'), agg('root')];
     const source = buildForest(features);
     const childrenOf = new Map(source.childrenOf);
     childrenOf.set(asFeatureId('nested'), [asFeatureId('a'), asFeatureId('a')]);
@@ -159,7 +158,7 @@ describe('validate-mutation-gaps: 手組みの森の控えの作り方', () => {
     const make = (dropVertex: boolean) => {
       const g1 = leaf('g1', box(0, 0), { parent: 'c', dropVertex });
       const g2 = leaf('g2', box(20, 0), { parent: 'c' });
-      const features = [g1.feature, g2.feature, agg('c', ['g1', 'g2'], 'p'), agg('p', ['c'])];
+      const features = [g1.feature, g2.feature, agg('c', 'p'), agg('p')];
       const source = buildForest(features);
       const childrenOf = new Map(source.childrenOf);
       childrenOf.set(asFeatureId('ghost'), []);

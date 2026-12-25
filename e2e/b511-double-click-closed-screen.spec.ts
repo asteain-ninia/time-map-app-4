@@ -67,7 +67,7 @@ function writeProject(overlapping = false): string {
       ...buildEmptyProject(),
       histories: [
         history('b', [{ year: 1000, features: [b.feature], vertices: b.vertices }]),
-        history('w', [{ year: 1000, features: [aggregate('w', ['e'])], vertices: [] }]),
+        history('w', [{ year: 1000, features: [aggregate('w')], vertices: [] }]),
         history('e', [{ year: 1000, features: [e.feature], vertices: e.vertices }]),
         ...(overlapping ? [history('c', [{ year: 1000, features: [c.feature], vertices: c.vertices }])] : []),
       ],

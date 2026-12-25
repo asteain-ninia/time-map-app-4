@@ -633,7 +633,7 @@ function dropOneOfPair(project: DomainProject, ids: readonly FeatureId[]): Domai
 //
 // SINGLE SOURCE OF TRUTH (教訓 5.29): the 直轄領 geometry is built by the promotion unit's
 // buildDirectDomainForLeaf (resolveLeafShape + 子の和 + seam 整列 差分 + buildDirectDomainShape)
-// and the leaf→aggregate transition by promoteFeature — this module re-implements NO boolean
+// and the leaf→aggregate transition by toShapelessAggregate — this module re-implements NO boolean
 // ops / no geometry.
 //
 // ID SAFETY (最重要, 教訓 5.37 / 5.20): every minted id (直轄領 feature/vertex/ring) comes from

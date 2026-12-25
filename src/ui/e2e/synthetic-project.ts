@@ -153,7 +153,6 @@ export function buildSyntheticAnchorProject(
     parentId,
     createBasicAttributes('合成の集約地物', 0, 9999),
     color,
-    [childId],
     { kindLabel: '合成の国' },
   );
   const parentHistory: FeatureHistory = {
@@ -191,14 +190,11 @@ export function syntheticNestChildName(index: number): string {
 /** {@link buildSyntheticNestedProject} の任意の入力。 */
 export interface SyntheticNestedOptions {
   /**
-   * 集約地物の最初の歴史の錨だけを、下位領域より前のこの年から始める（錨の id は `years[0]` のまま）。その年から
-   * 下位領域の最初の年までは、下位領域の一覧に載る地物が居ない集約地物になる（年をまたぐ所属の食い違い）。
-   * 画面の編集ではこの形を作れない。集約地物の開始年を前へ動かすと、延ばした期間は末端地物になる（B74）。同じ地物が
-   * 末端地物として居た年へ集約地物の歴史の錨を広げる編集は断る（B74 の直し残し 6-d）。画面でまだ作れる食い違いは、
-   * 集約地物の歴史の錨を消す・開始年を後ろへ動かして残る、下位領域を持つ末端地物（B252）で、この形とは違い、保存の
-   * 前の確認も聞かない（B256）。そのため、保存の前の確認の板を開くための形は合成データで直接載せる。
+   * 集約地物を、下位領域ごとこの年から始め、`years[0]` までは下位領域を持ったままの 1 枚の面（末端地物）にする。
+   * 画面の編集ではこの形を作れない（確定が集約地物と直轄領に作り替える。`affiliation/leaf-parent-settle.ts`）が、
+   * 保存の前の確認が聞く形なので、その板を開く E2E のために合成データで直接載せる。
    */
-  readonly parentStartsAt?: number;
+  readonly leafParentFrom?: number;
 }
 
 /**
@@ -221,7 +217,7 @@ export function buildSyntheticNestedProject(
   const color = createColorInfo(true, '#a5d6a7', '#ff7043', '#1b5e20');
   const parentId = asFeatureId(SYNTHETIC_NEST_PARENT_ID);
   const outsiderId = asFeatureId(SYNTHETIC_NEST_OUTSIDER_ID);
-  const childIds = Array.from({ length: childCount }, (_, i) =>
+  const states = Array.from({ length: childCount }, (_, i) =>
     asFeatureId(`syn-nest-child-${String(i)}`),
   );
 
@@ -250,27 +246,42 @@ export function buildSyntheticNestedProject(
     parentId,
     createBasicAttributes(SYNTHETIC_NEST_PARENT_NAME, 0, 9999),
     color,
-    childIds,
     { kindLabel: '合成の国' },
+  );
+  const leafFrom = options.leafParentFrom;
+  const alongRow = Array.from({ length: childCount + 1 }, (_, col) => col);
+  const landVertices = [...alongRow.map((col) => latticeVertex(col, 0)), ...alongRow.reverse().map((col) => latticeVertex(col, 1))];
+  const leafParent = leafFrom === undefined ? undefined : createAnchorEntry(
+    createAnchor(asAnchorId('syn-nest-a-leaf'), {
+      features: [createLeafFeature(
+        parentId,
+        parent.attributes,
+        color,
+        createShape([createTerritoryRing(asRingId('r-nest-leaf'), landVertices.map((v) => v.id))]),
+        { kindLabel: '合成の国' },
+      )],
+      vertices: createVertexStore(landVertices),
+    }),
+    timePointYear(leafFrom),
   );
   const parentHistory: FeatureHistory = {
     featureId: parentId,
     series: {
-      entries: years.map((year, k) =>
+      entries: [...(leafParent === undefined ? [] : [leafParent]), ...years.map((year) =>
         createAnchorEntry(
           createAnchor(asAnchorId(`syn-nest-a-${String(year)}`), {
             features: [parent],
             vertices: createVertexStore([]),
           }),
-          timePointYear(k === 0 && options.parentStartsAt !== undefined ? options.parentStartsAt : year),
+          timePointYear(year),
         ),
-      ),
+      )],
     },
   };
-  const childHistories = childIds.map((childId, i): FeatureHistory => ({
+  const childHistories = states.map((childId, i): FeatureHistory => ({
     featureId: childId,
     series: {
-      entries: years.map((year) => {
+      entries: years.map((year, k) => {
         const t = tile(`${String(i)}-${String(year)}`, i, 0);
         const child = createLeafFeature(
           childId,
@@ -284,7 +295,7 @@ export function buildSyntheticNestedProject(
             features: [child],
             vertices: createVertexStore(t.vertices),
           }),
-          timePointYear(year),
+          timePointYear(k === 0 ? (leafFrom ?? year) : year),
         );
       }),
     },
@@ -458,15 +469,11 @@ export function buildSyntheticAggregateMoveProject(base: DomainProject): DomainP
     color,
     createShape([createTerritoryRing(asRingId('mv-rw'), idsOf(westBody))]),
   );
-  const region = createAggregateFeature(regionId, attrs('地方'), color, [stateA.id, stateB.id], {
+  const region = createAggregateFeature(regionId, attrs('地方'), color, {
     parentId: federationId,
   });
-  const federation = (withD: boolean) =>
-    createAggregateFeature(federationId, attrs('連邦'), color, [
-      regionId,
-      stateC.id,
-      ...(withD ? [stateD.id] : []),
-    ]);
+  const federation = () =>
+    createAggregateFeature(federationId, attrs('連邦'), color);
   const entry = (
     idPart: string,
     year: number,
@@ -491,7 +498,7 @@ export function buildSyntheticAggregateMoveProject(base: DomainProject): DomainP
     createShape([createTerritoryRing(asRingId('mv-rs'), idsOf(sealedBox))]),
     { parentId: sealedId },
   );
-  const sealed = createAggregateFeature(sealedId, attrs('封じられた連合'), color, [sealedState.id]);
+  const sealed = createAggregateFeature(sealedId, attrs('封じられた連合'), color);
   const sealedWest = createLeafFeature(
     asFeatureId(ids.sealedWest),
     attrs('西の囲み'),
@@ -511,7 +518,7 @@ export function buildSyntheticAggregateMoveProject(base: DomainProject): DomainP
       {
         featureId: federationId,
         series: {
-          entries: [entry('fed', 1000, [federation(false)], []), entry('fed', 1500, [federation(true)], [])],
+          entries: [entry('fed', 1000, [federation()], []), entry('fed', 1500, [federation()], [])],
         },
       },
       { featureId: regionId, series: { entries: [entry('region', 1000, [region], [])] } },

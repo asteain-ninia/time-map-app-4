@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import { FEATURE_KIND, type Feature, type LeafFeature } from '../../src/domain/feature';
-import { asVertexId } from '../../src/domain/ids';
+import { existenceIndexOf, recordedChildrenAt } from '../../src/domain/hierarchy/existence';
+import { asFeatureId, asVertexId } from '../../src/domain/ids';
 import { serialize, type DomainProject } from '../../src/domain/persistence/index';
+import { getCalendar } from '../../src/domain/time/calendar';
+import { timePointYear } from '../../src/domain/time/time-point';
 import { createVertex, createVertexStore } from '../../src/domain/vertex';
 import { buildTmap } from '../../src/shell/io/tmap';
 
@@ -187,7 +190,7 @@ describe('見本の生成器', () => {
     expect(verifySampleBytes(bytesOf(project), project).ok).toBe(true);
   });
 
-  it('下位領域の始まりの年が違う集約地物は、顔ぶれが変わる年ごとに錨を分け、読み直しても食い違い 0', () => {
+  it('下位領域の始まりの年が違っても、集約地物の歴史の錨は 1 本で、読み直しても食い違い 0', () => {
     const d = def([
       { kind: 'aggregate', id: 'u', name: '連邦', from: 1950 },
       area('a', ['A'], { parent: 'u' }),
@@ -195,16 +198,10 @@ describe('見本の生成器', () => {
     ]);
     const { project } = buildSampleProject(d, { s: TWO });
     const u = project.histories.find((h) => h.featureId === 'u')!.series.entries;
-    const spans = u.map((e) => {
-      const f = e.anchor.snapshot.features[0]!;
-      return [e.start, e.end, f.kind === FEATURE_KIND.Aggregate ? f.childIds : []];
-    });
     const y = (year: number) => ({ granularity: 'year', year });
-    expect(spans).toEqual([
-      [y(1950), y(1970), ['a']],
-      [y(1970), y(1990), ['a', 'b']],
-      [y(1990), null, ['a']],
-    ]);
+    expect(u.map((e) => [e.start, e.end])).toEqual([[y(1950), null]]);
+    const index = existenceIndexOf(project.histories, getCalendar('gregorian'));
+    expect([1950, 1970, 1990].map((year) => recordedChildrenAt(index, asFeatureId('u'), timePointYear(year)).map(String))).toEqual([['a'], ['a', 'b'], ['a']]);
     const report = verifySampleBytes(bytesOf(project), project);
     expect(report.inconsistencies).toEqual([]);
     expect(report.ok).toBe(true);

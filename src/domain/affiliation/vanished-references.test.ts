@@ -32,7 +32,7 @@ function world(): readonly FeatureHistory[] {
   const c = leafTile('C', 0, 0, 10, 10, 'P');
   const k = leafTile('K', 10, 0, 10, 10, 'P');
   return [
-    hist('P', [[1100, 1500, [aggregate('P', ['C'])], []]]),
+    hist('P', [[1100, 1500, [aggregate('P')], []]]),
     hist('C', [[1100, null, [c.feature], c.vertices]]),
     hist('K', [[1550, null, [k.feature], k.vertices]]),
   ];
@@ -50,7 +50,7 @@ describe('scrubReferencesToVanished', () => {
     const c = leafTile('C', 0, 0, 10, 10, 'P');
     const d = leafTile('D', 10, 0, 10, 10, 'P');
     const before = [
-      hist('P', [[1100, 1500, [aggregate('P', ['C', 'D'])], []]]),
+      hist('P', [[1100, 1500, [aggregate('P')], []]]),
       hist('C', [[1100, null, [c.feature], c.vertices]]),
       hist('D', [[1000, null, [{ ...d.feature, directDomain: true }], d.vertices]]),
     ];
@@ -71,22 +71,12 @@ describe('scrubReferencesToVanished', () => {
     expect(featureIdsInAnyAnchor(out).has(fid('P'))).toBe(false);
   });
 
-  it('消えた地物を、残る集約地物の下位領域の一覧からも外す', () => {
-    const q = aggregate('Q', ['C', 'K']);
-    const c = leafTile('C', 0, 0, 10, 10, 'Q');
-    const before = [hist('Q', [[1000, null, [q], []]]), hist('C', [[1000, null, [c.feature], c.vertices]])];
-    const after = [before[0]!];
-    const out = scrubReferencesToVanished(before, after, calendar);
-    const qAfter = out[0]!.series.entries[0]!.anchor.snapshot.features[0]!;
-    expect(qAfter.kind === 'aggregate' ? qAfter.childIds.map(String) : null).toEqual(['K']);
-  });
-
   it('その年に居ないだけの上位領域（別の年に居る）を指す記録は、そのまま残す', () => {
     const before = world();
     const after = [...before]; // 系列は同じ参照のまま
     expect(scrubReferencesToVanished(before, after, calendar)).toBe(after);
     // P の系列を入れ替えても、P がどこかの年に居れば外さない。
-    const p2 = hist('P', [[1100, 1400, [aggregate('P', ['C'])], []]]);
+    const p2 = hist('P', [[1100, 1400, [aggregate('P')], []]]);
     const after2 = [p2, before[1]!, before[2]!];
     const out = scrubReferencesToVanished(before, after2, calendar);
     expect(out).toBe(after2);
@@ -97,7 +87,7 @@ describe('scrubReferencesToVanished', () => {
     const before = world();
     const c = leafTile('C', 0, 0, 10, 10, 'P');
     // C の記録が P の錨の中へ移った（系列の入れ替え）。
-    const after = [hist('P', [[1100, 1500, [aggregate('P', ['C']), c.feature], c.vertices]]), before[2]!];
+    const after = [hist('P', [[1100, 1500, [aggregate('P'), c.feature], c.vertices]]), before[2]!];
     expect(scrubReferencesToVanished(before, after, calendar)).toBe(after);
   });
 });

@@ -45,10 +45,10 @@ describe('削除の連鎖は、確定の結果の記録から数える（B293）
         { year: 2999, features: [bTop.feature], vertices: bTop.vertices },
       ]),
       history('P', [
-        { year: 1000, features: [aggregate('P', ['A', 'B'], 'U')], vertices: [] },
-        { year: 2999, features: [aggregate('P', ['A'], 'U')], vertices: [] },
+        { year: 1000, features: [aggregate('P', 'U')], vertices: [] },
+        { year: 2999, features: [aggregate('P', 'U')], vertices: [] },
       ]),
-      history('U', [{ year: 1000, features: [aggregate('U', ['P'])], vertices: [] }]),
+      history('U', [{ year: 1000, features: [aggregate('U')], vertices: [] }]),
     ];
   }
 
@@ -72,7 +72,7 @@ describe('削除の連鎖は、確定の結果の記録から数える（B293）
   it('最後の下位領域を消すと、空になる集約地物は「どの年にも居なくなる」に数える', () => {
     const a = leafTile('a', 0, 0, 10, 10, 'agg');
     const histories = [
-      history('agg', [{ year: 0, features: [aggregate('agg', ['a'])], vertices: [] }]),
+      history('agg', [{ year: 0, features: [aggregate('agg')], vertices: [] }]),
       history('a', [{ year: 0, features: [a.feature], vertices: a.vertices }]),
     ];
     expect(cascadeOfDeleting(histories, 'a')).toEqual({ autoRemovedIds: [fid('agg')], partlyRemoved: [] });
@@ -82,7 +82,7 @@ describe('削除の連鎖は、確定の結果の記録から数える（B293）
     const a = leafTile('a', 0, 0, 10, 10, 'agg');
     const b = leafTile('b', 10, 0, 10, 10, 'agg');
     const histories = [
-      history('agg', [{ year: 0, features: [aggregate('agg', ['a', 'b'])], vertices: [] }]),
+      history('agg', [{ year: 0, features: [aggregate('agg')], vertices: [] }]),
       history('a', [{ year: 0, features: [a.feature], vertices: a.vertices }]),
       history('b', [{ year: 0, features: [b.feature], vertices: b.vertices }]),
     ];
@@ -92,10 +92,8 @@ describe('削除の連鎖は、確定の結果の記録から数える（B293）
   // 上位領域 P の下位領域が年ごとに入れ替わる形。`spans` は下位領域ごとの、P の下に居る区間（終わりの無い区間は null）。
   function relay(spans: Readonly<Record<string, readonly (readonly [number, number | null])[]>>): FeatureHistory[] {
     const years = [...new Set(Object.values(spans).flatMap((list) => list.flatMap(([s, e]) => (e === null ? [s] : [s, e]))))].sort((x, y) => x - y);
-    const childrenAt = (year: number): string[] =>
-      Object.keys(spans).filter((id) => spans[id]!.some(([s, e]) => s <= year && (e === null || year < e)));
     const out: FeatureHistory[] = [
-      history('P', years.map((year) => ({ year, features: [aggregate('P', childrenAt(year))], vertices: [] }))),
+      history('P', years.map((year) => ({ year, features: [aggregate('P')], vertices: [] }))),
     ];
     Object.keys(spans).forEach((id, i) => {
       const tile = leafTile(id, i * 20, 0, 10, 10, 'P');

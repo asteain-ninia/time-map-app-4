@@ -47,7 +47,7 @@ export type AnchorEditChoices = Partial<Readonly<Record<AnchorEditItem, AnchorEd
 export const NOT_COPIED = {
   /** 地物を見分ける値。どの錨でも同じ。 */
   Identity: 'identity',
-  /** ほかの記録から決まる値（下位領域の一覧、直轄領の印）。写すと、決める側の記録と食い違う。 */
+  /** ほかの記録から決まる値（直轄領の印）。写すと、決める側の記録と食い違う。 */
   Derived: 'derived',
   /** 読む所の無い飾りの値（存在期間は歴史の錨の区間が決める）。 */
   Unused: 'unused',
@@ -74,7 +74,6 @@ export const FIELD_ROLE: Readonly<Record<Exclude<KeysOfUnion<Feature>, 'attribut
   vertexId: ANCHOR_EDIT_ITEM.Shape,
   vertexIds: ANCHOR_EDIT_ITEM.Shape,
   shape: ANCHOR_EDIT_ITEM.Shape,
-  childIds: NOT_COPIED.Derived,
 };
 
 export const ATTRIBUTE_ROLE: Readonly<Record<keyof BasicAttributes, FieldRole>> = {

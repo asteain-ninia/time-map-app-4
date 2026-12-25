@@ -60,12 +60,11 @@ function history(owner: string, entries: AnchorEntry[]): FeatureHistory {
   return { featureId: asFeatureId(owner), series: { entries } };
 }
 
-function aggregate(id: string, children: readonly string[]): Feature {
+function aggregate(id: string): Feature {
   return createAggregateFeature(
     asFeatureId(id),
     createBasicAttributes(id, 0, 9999),
     color('#000000'),
-    children.map((c) => asFeatureId(c)),
   );
 }
 
@@ -83,7 +82,7 @@ function recolorBoth(base: readonly FeatureHistory[], id: string, year: number):
 describe('色の書き込みは、その地物自身の歴史だけに書く（B412）', () => {
   it('自分の歴史を持たない下位領域 C の色を塗っても、上位領域 P の歴史は変わらない', () => {
     const base: readonly FeatureHistory[] = [
-      history('P', [entry('P@0', [leaf('C', 'P'), aggregate('P', ['C'])], 0)]),
+      history('P', [entry('P@0', [leaf('C', 'P'), aggregate('P')], 0)]),
     ];
     for (const result of recolorBoth(base, 'C', 500)) expect(result).toEqual(base);
   });
@@ -91,7 +90,7 @@ describe('色の書き込みは、その地物自身の歴史だけに書く（B
   it('C の自分の歴史がその年に C を載せていなければ、P の歴史に載る C の記録へは書かない', () => {
     const base: readonly FeatureHistory[] = [
       history('C', [entry('C@0', [leaf('C', 'P')], 0, 500)]),
-      history('P', [entry('P@0', [leaf('C', 'P'), aggregate('P', ['C'])], 0)]),
+      history('P', [entry('P@0', [leaf('C', 'P'), aggregate('P')], 0)]),
     ];
     for (const result of recolorBoth(base, 'C', 1000)) expect(result).toEqual(base);
   });

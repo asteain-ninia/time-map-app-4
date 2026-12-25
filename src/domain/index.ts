@@ -141,7 +141,6 @@ export {
   withPointVertexId,
   withLineVertexIds,
   withLeafShape,
-  withAggregateChildIds,
   featureKindLabel,
 } from './feature';
 
@@ -875,7 +874,6 @@ export {
   type DirectDomainIdPorts,
   type BuiltDirectDomainShape,
   buildDirectDomainShape,
-  promoteFeature,
 } from './promotion/index';
 
 // U27: 穴あけによる新地物生成 (FR-45)。末端地物内部の指定領域を新しい独立した末端地物

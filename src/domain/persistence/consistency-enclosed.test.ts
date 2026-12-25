@@ -34,7 +34,6 @@ function grid(parentOf: (col: number, row: number) => string | undefined): Tile[
 }
 
 const isCenter = (col: number, row: number) => col === 1 && row === 1;
-const ringIds = (tiles: readonly Tile[]) => tiles.map((t) => String(t.feature.id)).filter((id) => id !== 'center');
 
 function project(histories: FeatureHistory[]) {
   return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
@@ -50,8 +49,8 @@ describe('集約地物の下位領域に囲まれた、どの下位領域にも�
     const report = checkConsistency(
       project([
         ...tiles.map((t) => tileHistory(t)),
-        history('P', [{ year: 0, features: [aggregate('P', ringIds(tiles))], vertices: [] }]),
-        history('Q', [{ year: 0, features: [aggregate('Q', ['center'])], vertices: [] }]),
+        history('P', [{ year: 0, features: [aggregate('P')], vertices: [] }]),
+        history('Q', [{ year: 0, features: [aggregate('Q')], vertices: [] }]),
       ]),
       CAL,
     );
@@ -63,7 +62,7 @@ describe('集約地物の下位領域に囲まれた、どの下位領域にも�
     const report = checkConsistency(
       project([
         ...tiles.map((t) => tileHistory(t)),
-        history('G', [{ year: 0, features: [aggregate('G', ringIds(tiles))], vertices: [] }]),
+        history('G', [{ year: 0, features: [aggregate('G')], vertices: [] }]),
       ]),
       CAL,
     );
@@ -72,13 +71,12 @@ describe('集約地物の下位領域に囲まれた、どの下位領域にも�
 
   it('州が終わって空いた所（B286 の形）: 国 P の真ん中の州が 2000 年に終わる', () => {
     const tiles = grid(() => 'P');
-    const all = tiles.map((t) => String(t.feature.id));
     const report = checkConsistency(
       project([
         ...tiles.map((t) => tileHistory(t, String(t.feature.id) === 'center' ? 2000 : undefined)),
         history('P', [
-          { year: 0, end: 2000, features: [aggregate('P', all)], vertices: [] },
-          { year: 2000, features: [aggregate('P', ringIds(tiles))], vertices: [] },
+          { year: 0, end: 2000, features: [aggregate('P')], vertices: [] },
+          { year: 2000, features: [aggregate('P')], vertices: [] },
         ]),
       ]),
       CAL,
@@ -91,7 +89,7 @@ describe('集約地物の下位領域に囲まれた、どの下位領域にも�
     const report = checkConsistency(
       project([
         ...tiles.map((t) => tileHistory(t)),
-        history('P', [{ year: 0, features: [aggregate('P', ringIds(tiles))], vertices: [] }]),
+        history('P', [{ year: 0, features: [aggregate('P')], vertices: [] }]),
       ]),
       CAL,
     );
@@ -100,7 +98,7 @@ describe('集約地物の下位領域に囲まれた、どの下位領域にも�
 
   it('全部の年から削除: 下位領域に囲まれた下位領域を消しても「再編不能」と言わない（B286 の削除の形）', () => {
     const tiles = grid(() => 'P');
-    const features: Feature[] = [aggregate('P', tiles.map((t) => String(t.feature.id))), ...tiles.map((t) => t.feature)];
+    const features: Feature[] = [aggregate('P'), ...tiles.map((t) => t.feature)];
     const histories = ownSeriesOfSlices(CAL, { features, vertices: tiles.flatMap((t) => t.vertices) });
     const center = asFeatureId('center');
     const after = deleteFeatureFromHistories(histories, center, CAL);

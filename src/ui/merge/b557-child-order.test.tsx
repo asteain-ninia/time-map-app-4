@@ -1,4 +1,4 @@
-// B557: ほかの国の合体で下位領域の並びだけを変える歴史の錨を作らない。
+// B557: ほかの国の合体や所属変更で、無関係な国に歴史の錨を作らない。下位領域の出入りがある国にも作らない。
 import { describe, expect, it } from 'vitest';
 
 import { parentExisting } from '../../domain/affiliation/decision';
@@ -20,9 +20,11 @@ import { createBasicAttributes } from '../../domain/attributes';
 import type { DomainProject } from '../../domain/persistence/index';
 
 import { calendar, hist, merge, project, recordAt, reparent, problems, timeOf, tryMerge } from './fixtures-merge-result-series';
+import { childIdsIn } from '../../domain/hierarchy/fixtures-existence';
+import { recordedSliceAt } from '../../domain/hierarchy/existence';
 
-const drawn = (id: string, children: readonly string[], name: string) => ({
-  feature: withAttributes(aggregate(id, children), createBasicAttributes(name, 0, 1)),
+const drawn = (id: string, name: string) => ({
+  feature: withAttributes(aggregate(id), createBasicAttributes(name, 0, 1)),
   vertices: [],
 });
 
@@ -36,7 +38,7 @@ function fixture(): DomainProject {
     hist('W', [[100, w]]),
     hist('X', [[100, x]]),
     hist('Y', [[100, y]]),
-    hist('Q', [[100, drawn('Q', ['X', 'Y'], 'Q')], [350, drawn('Q', ['X', 'Y'], 'Q改名')]]),
+    hist('Q', [[100, drawn('Q', 'Q')], [350, drawn('Q', 'Q改名')]]),
     hist('U', [[100, u]]),
     hist('V', [[100, v]]),
   ]);
@@ -47,17 +49,17 @@ function historyOf(root: DomainProject, id: string) {
 }
 
 function childrenAt(root: DomainProject, id: string, year: number) {
-  const f = recordAt(root, id, year)?.feature;
-  return f?.kind === 'aggregate' ? f.childIds : undefined;
+  if (recordAt(root, id, year)?.feature.kind !== 'aggregate') return undefined;
+  return childIdsIn(recordedSliceAt(root.histories, timeOf(year), calendar).features, fid(id)).map(String).sort();
 }
 
-describe('B557: 無関係な国の記録の並び', () => {
+describe('B557: 国の記録は、下位領域の出入りで変わらない', () => {
   it('300年にWをQへ移し、350年のQの改名を保ち、400年のUとVの合体でQの錨を増やさない', () => {
     const initial = fixture();
     expect(problems(initial)).toEqual([]);
     const before = reparent(initial, 300, ['W'], 'Q');
     expect(problems(before)).toEqual([]);
-    expect(childrenAt(before, 'Q', 350)).toEqual(['X', 'Y', 'W']);
+    expect(childrenAt(before, 'Q', 350)).toEqual(['W', 'X', 'Y']);
     expect(recordAt(before, 'Q', 350)?.feature.attributes.name).toBe('Q改名');
     const after = merge(before, 400, ['U', 'V']);
     expect(problems(after)).toEqual([]);
@@ -65,7 +67,7 @@ describe('B557: 無関係な国の記録の並び', () => {
     expect(recordAt(after, 'V', 400)).toBeUndefined();
     expect(recordAt(after, 'RES1', 400)?.feature.kind).toBe('leaf');
     expect(historyOf(after, 'Q')).toEqual(historyOf(before, 'Q'));
-    expect(childrenAt(after, 'Q', 400)).toEqual(['X', 'Y', 'W']);
+    expect(childrenAt(after, 'Q', 400)).toEqual(['W', 'X', 'Y']);
   });
   it.each([false, true])('集約を含む合体（混在=%s）でも無関係なQを変更しない', (mixed) => {
     const before = reparent(fixture(), 300, ['W'], 'Q');
@@ -75,8 +77,8 @@ describe('B557: 無関係な国の記録の並び', () => {
       ...before.histories.filter((h) => h.featureId !== fid('U') && h.featureId !== fid('V')),
       hist('U', [[100, u]]),
       hist('V', [[100, v]]),
-      hist('K', [[100, drawn('K', ['U'], 'K')]]),
-      ...(mixed ? [] : [hist('L', [[100, drawn('L', ['V'], 'L')]])]),
+      hist('K', [[100, drawn('K', 'K')]]),
+      ...(mixed ? [] : [hist('L', [[100, drawn('L', 'L')]])]),
     ]);
     expect(problems(grouped)).toEqual([]);
     const after = merge(grouped, 400, ['K', mixed ? 'V' : 'L']);
@@ -89,20 +91,21 @@ describe('B557: 無関係な国の記録の並び', () => {
     expect(historyOf(after, 'Q')).toEqual(historyOf(grouped, 'Q'));
   });
 
-  it('Q自身の子を合体すると、出入りのあるQの記録は今までどおり変わる', () => {
+  it('Q自身の子を合体しても、Qの記録は変わらず、下位領域だけが入れ替わる', () => {
     const before = reparent(fixture(), 300, ['W'], 'Q');
     const result = tryMerge(before, 400, ['X', 'Y'], 'RES', parentExisting(fid('Q')));
     expect(result.status).toBe(PROCESS_STATUS.Committed);
     if (result.status !== PROCESS_STATUS.Committed) throw new Error('確定しなかった');
     const after = result.state;
     expect(problems(after)).toEqual([]);
-    expect(childrenAt(after, 'Q', 350)).toEqual(['X', 'Y', 'W']);
-    expect(childrenAt(after, 'Q', 400)).toEqual(['W', 'RES1']);
-    expect(historyOf(after, 'Q').series.entries.map((e) => e.start.year)).toEqual([100, 300, 350, 400]);
+    expect(childrenAt(after, 'Q', 350)).toEqual(['W', 'X', 'Y']);
+    expect(childrenAt(after, 'Q', 400)).toEqual(['RES1', 'W']);
+    expect(historyOf(after, 'Q')).toEqual(historyOf(before, 'Q'));
+    expect(historyOf(after, 'Q').series.entries.map((e) => e.start.year)).toEqual([100, 350]);
     expect(recordAt(after, 'RES1', 400)?.feature.parentId).toBe(fid('Q'));
   });
 
-  it('別の国への所属変更でもQの並びを保ち、行き先の下位一覧だけが増える', () => {
+  it('別の国への所属変更でもQの記録は変わらず、行き先の記録も変わらない', () => {
     const before = reparent(fixture(), 300, ['W'], 'Q');
     const u = leafTile('U', 30, 0, 10, 10);
     const v = leafTile('V', 40, 0, 10, 10, undefined, [u]);
@@ -110,7 +113,7 @@ describe('B557: 無関係な国の記録の並び', () => {
       ...before.histories.filter((h) => h.featureId !== fid('U') && h.featureId !== fid('V')),
       hist('U', [[100, { ...u, feature: withParentId(u.feature, fid('K')) }]]),
       hist('V', [[100, v]]),
-      hist('K', [[100, drawn('K', ['U'], 'K')]]),
+      hist('K', [[100, drawn('K', 'K')]]),
     ]);
     expect(problems(grouped)).toEqual([]);
     const { features, store } = effectiveStateAt(grouped, timeOf(400), calendar);
@@ -124,7 +127,8 @@ describe('B557: 無関係な国の記録の並び', () => {
     expect(childrenAt(after, 'K', 400)).toEqual(['U', 'V']);
     expect(recordAt(after, 'V', 400)?.feature.parentId).toBe(fid('K'));
     expect(historyOf(after, 'Q')).toEqual(historyOf(grouped, 'Q'));
-    expect([...built.proposal.survivedTouchedIds].sort()).toEqual(['K', 'V']);
+    expect(historyOf(after, 'K')).toEqual(historyOf(grouped, 'K'));
+    expect([...built.proposal.survivedTouchedIds]).toEqual(['V']);
     expect(built.proposal.nextFeatures.find((f) => f.id === fid('Q'))).toBe(features.find((f) => f.id === fid('Q')));
   });
 

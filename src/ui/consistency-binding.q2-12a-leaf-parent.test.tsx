@@ -297,7 +297,7 @@ describe('問 2 の段 Q2-12a: 上位領域が末端地物の年に下位領域�
     const p = leafTile('P', 0, 0, 10, 10, 'G');
     const q = leafTile('Q', 10, 0, 10, 10, 'G', [p]);
     const root = shell([
-      hist('G', 1000, [aggregate('G', ['P', 'Q'])], []),
+      hist('G', 1000, [aggregate('G')], []),
       hist('P', 1000, [p.feature], p.vertices),
       hist('Q', 1000, [q.feature], q.vertices),
     ]);
@@ -333,7 +333,7 @@ describe('問 2 の段 Q2-12a: 上位領域が末端地物の年に下位領域�
       const a = leafTile('a', 0, 0, 10, 10, 'F');
       const b = leafTile('b', 10, 0, 10, 10, 'F', [a]);
       const root = shell([
-        hist('F', 0, [aggregate('F', ['a', 'b'])], []),
+        hist('F', 0, [aggregate('F')], []),
         hist('a', 0, [a.feature], a.vertices),
         hist('b', 0, [b.feature], b.vertices),
       ]);

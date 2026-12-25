@@ -235,12 +235,12 @@ export type IntervalRejectReason =
   | RejectReason
   | { readonly code: 'noChange' | 'endHereNoSurvivingPeriod' }
   /**
-   * 歴史の錨を消しても、記録が消す前と同じになる（B255 の残り）。下位領域の一覧だけが 1 つ前と違う集約地物の
-   * 歴史の錨は、消しても、その年からの一覧を実際の所属に揃えるので同じ年に同じ記録がまたできる。何も変わらない手を
+   * 歴史の錨を消しても、記録が消す前と同じになる（B255 の残り）。末端地物が下位領域を得た年の
+   * 歴史の錨は、消しても、下位領域が居る年を集約地物に作り替えるので同じ年に同じ記録がまたできる。何も変わらない手を
    * 取り消しの 1 手として積まない（教訓 5.24）。`at` はその歴史の錨の始まり。終わりの編集で記録が同じになる形は `noChange` で言う。
    */
   | { readonly code: 'deleteChangesNothing'; readonly at: TimePoint }
-  /** 開始の入力は変わったが、一覧などを揃え直すと記録が元と同じになる（B370）。 */
+  /** 開始の入力は変わったが、後始末をすると記録が元と同じになる（B370）。 */
   | { readonly code: 'startLeavesRecordsUnchanged' }
   /** 新しい存続期間では、一緒に保存する名前などを書く年に地物が存在しない（B29）。 */
   | { readonly code: 'absentAtSaveTime'; readonly at: TimePoint }

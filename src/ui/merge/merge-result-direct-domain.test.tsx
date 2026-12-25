@@ -9,7 +9,7 @@ import { withName, type ColorInfo } from '../../domain/attributes';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { aggregate, fid } from '../../domain/deletion/fixtures';
 import { isDirectDomainLeaf, withParentId, type Feature, type LeafFeature } from '../../domain/feature';
-import { existingSliceAt } from '../../domain/hierarchy/existence';
+import { existingSliceAt, recordedSliceAt } from '../../domain/hierarchy/existence';
 import { manifestToProject, parseManifest, projectsEqual, serialize, type DomainProject } from '../../domain/persistence/index';
 import { effectiveStateAt } from '../../domain/promotion/materialize-over-time';
 import { timePointYearMonthDay } from '../../domain/time/time-point';
@@ -36,6 +36,7 @@ import {
   type When,
 } from './fixtures-merge-result-series';
 import { mergeLaterNotice } from './merge-later-anchors-notice';
+import { childIdsIn } from '../../domain/hierarchy/fixtures-existence';
 
 const under = (drawn: Drawn, parent: string): Drawn => ({ ...drawn, feature: withParentId(drawn.feature, fid(parent)) });
 /** `parent` の直轄領にする（名前は既定の名前。`extra` で利用者の書いた中身を足す）。 */
@@ -43,8 +44,8 @@ const direct = (drawn: Drawn, parent: string, extra: Partial<LeafFeature> = {}):
   const feature = under(drawn, parent).feature as LeafFeature;
   return { ...drawn, feature: { ...feature, directDomain: true, attributes: withName(feature.attributes, `${parent} 直轄領`), ...extra } };
 };
-const country = (id: string, children: readonly string[], name = id): Drawn => {
-  const feature = aggregate(id, children);
+const country = (id: string, name = id): Drawn => {
+  const feature = aggregate(id);
   return { feature: { ...feature, attributes: withName(feature.attributes, name) }, vertices: [] };
 };
 const namedByUser = (name: string): Partial<LeafFeature> => ({
@@ -65,8 +66,8 @@ const later = (root: DomainProject, id: string, from: number): readonly string[]
 const existingIdsAt = (root: DomainProject, year: number): readonly string[] =>
   existingSliceAt(root.histories, timeOf(year), calendar).features.map((f) => String(f.id)).sort();
 const childIdsAt = (root: DomainProject, id: string, year: number): readonly string[] => {
-  const feature = recordAt(root, id, year)?.feature;
-  return feature?.kind === 'aggregate' ? feature.childIds.map(String).sort() : [];
+  if (recordAt(root, id, year)?.feature.kind !== 'aggregate') return [];
+  return childIdsIn(recordedSliceAt(root.histories, timeOf(year), calendar).features, fid(id)).map(String).sort();
 };
 
 // 国 A（直轄領 AD・州 AS）と国 B（直轄領 BD・州 BS）が東西に並ぶ。下の段は直轄領、上の段は州。右端に隣の国 N。
@@ -76,9 +77,9 @@ const as = under(box('AS', 0, 10, 10), 'A');
 const bs = under(box('BS', 10, 10, 10), 'B');
 const n = box('N', 20);
 const base = [
-  hist('A', [[0, country('A', ['AD', 'AS'])]]),
+  hist('A', [[0, country('A')]]),
   hist('AS', [[0, as]]),
-  hist('B', [[0, country('B', ['BD', 'BS'])]]),
+  hist('B', [[0, country('B')]]),
   hist('BS', [[0, bs]]),
   hist('N', [[0, n]]),
 ];
@@ -117,10 +118,10 @@ describe('直轄領を持つ国どうしの合体（結合）: 直轄領は 1 �
 
   it('片方だけが直轄領を持つなら、その直轄領が番号も中身もそのまま結果地物の下へ移る', () => {
     const root = project([
-      hist('A', [[0, country('A', ['AD', 'AS'])]]),
+      hist('A', [[0, country('A')]]),
       hist('AD', [[0, direct(ad, 'A', { detailDocument: '王の土地' })]]),
       hist('AS', [[0, as]]),
-      hist('B', [[0, country('B', ['BS'])]]),
+      hist('B', [[0, country('B')]]),
       hist('BS', [[0, bs]]),
     ]);
     const next = merge(root, 1000, ['A', 'B']);
@@ -135,7 +136,7 @@ describe('直轄領を持つ国どうしの合体（結合）: 直轄領は 1 �
     const root = project([
       ...base.filter((h) => h.featureId !== fid('B') && h.featureId !== fid('BS')),
       hist('AD', [[0, direct(ad, 'A')], [1500, direct(ad, 'A')]]),
-      hist('B', [[0, country('B', ['BD', 'BS'])], [2500, country('B', ['BD', 'BS'], 'B 改'), 3000]]),
+      hist('B', [[0, country('B')], [2500, country('B', 'B 改'), 3000]]),
       hist('BD', [[0, direct(bd, 'B')], [2000, direct(wide, 'B')], [2500, direct({ ...wide, feature: { ...wide.feature, attributes: withName(wide.feature.attributes, 'x') } }, 'B', { attributes: withName(wide.feature.attributes, 'B 改 直轄領') }), 3000]]),
       hist('BS', [[0, bs, 3000]]),
     ]);
@@ -151,7 +152,7 @@ describe('直轄領を持つ国どうしの合体（結合）: 直轄領は 1 �
 
   it('合体の後に戻る主体: 戻る年から、元の番号の直轄領が主体の下に戻り、結果地物の直轄領から外れる', () => {
     const root = project([
-      hist('A', [[0, country('A', ['AD', 'AS']), 2000], [3000, country('A', ['AD', 'AS'])]]),
+      hist('A', [[0, country('A'), 2000], [3000, country('A')]]),
       hist('AD', [[0, direct(ad, 'A'), 2000], [3000, direct(ad, 'A')]]),
       hist('AS', [[0, as, 2000], [3000, as]]),
       ...base.slice(2),
@@ -227,10 +228,10 @@ describe('形', () => {
     const west = box('AD', 165);
     const east = area('BD', [[['p175_0', 175, 0], ['w', -175, 0], ['x', -175, 10], ['p175_10', 175, 10]]]);
     const root = project([
-      hist('A', [[0, country('A', ['AD', 'AS'])]]),
+      hist('A', [[0, country('A')]]),
       hist('AD', [[0, direct(west, 'A')]]),
       hist('AS', [[0, under(box('AS', 165, 10, 10), 'A')]]),
-      hist('B', [[0, country('B', ['BD', 'BS'])]]),
+      hist('B', [[0, country('B')]]),
       hist('BD', [[0, direct(east, 'B')]]),
       hist('BS', [[0, under(area('BS', [[['p175_10', 175, 10], ['x', -175, 10], ['y', -175, 20], ['p175_20', 175, 20]]]), 'B')]]),
     ]);
@@ -245,10 +246,10 @@ describe('形', () => {
     const hole: Corner[] = [['h1', 3, 3], ['h2', 7, 3], ['h3', 7, 7], ['h4', 3, 7]];
     const ringed = area('AD', [[['p0_0', 0, 0], ['p10_0', 10, 0], ['p10_10', 10, 10], ['p0_10', 0, 10]]], [hole]);
     const root = project([
-      hist('A', [[0, country('A', ['AD', 'AS'])]]),
+      hist('A', [[0, country('A')]]),
       hist('AD', [[0, direct(ringed, 'A')]]),
       hist('AS', [[0, under(area('AS', [hole]), 'A')]]),
-      hist('B', [[0, country('B', ['BD', 'BS'])]]),
+      hist('B', [[0, country('B')]]),
       hist('BD', [[0, direct(box('BD', 40), 'B')]]),
       hist('BS', [[0, under(box('BS', 50), 'B')]]),
     ]);
@@ -266,10 +267,10 @@ describe('形', () => {
     const bdOwn = box('BD', 10, 10, 0, 'b');
     const bsOwn = under(box('BS', 10, 10, 10, 'b'), 'B');
     const root = project([
-      hist('A', [[0, country('A', ['AD', 'AS'])]]),
+      hist('A', [[0, country('A')]]),
       hist('AD', [[0, direct(ad, 'A')], [2000, direct(ad, 'A', { detailDocument: 'x' })]]),
       hist('AS', [[0, as]]),
-      hist('B', [[0, country('B', ['BD', 'BS'])]]),
+      hist('B', [[0, country('B')]]),
       hist('BD', [[0, direct(bdOwn, 'B')]]),
       hist('BS', [[0, bsOwn]]),
     ]);
@@ -290,10 +291,10 @@ describe('形', () => {
     const band = (id: string, lons: readonly number[]): Drawn =>
       area(id, [[...lons.map((l) => at(l, 0)), ...[...lons].reverse().map((l) => at(l, 10))]]);
     const root = project([
-      hist('A', [[0, country('A', ['AD', 'AS'])]]),
+      hist('A', [[0, country('A')]]),
       hist('AD', [[0, direct(band('AD', [-120, -60, 0, 60]), 'A')]]),
       hist('AS', [[0, under(box('AS', 0, 10, 30), 'A')]]),
-      hist('B', [[0, country('B', ['BD', 'BS'])]]),
+      hist('B', [[0, country('B')]]),
       hist('BD', [[0, direct(band('BD', [60, 120]), 'B')], [2000, direct(band('BD', [60, 120, 180, -120]), 'B')]]),
       hist('BS', [[0, under(box('BS', 20, 10, 30), 'B')]]),
     ]);
@@ -320,10 +321,10 @@ describe('結合のダイアログの予告（確定と同じ計画から言う�
   const back = (name: string, time: string): string => `「${name}」は${time}の記録から再び存在します（結合後の地物には含まれません）。`;
   /** 国 A（直轄領の形が 300 年に変わる）と国 B（400 年に終わり、600 年に再び現れる）。 */
   const example = (withDirectDomain: boolean, times: readonly [When, When, When] = [300, 400, 600]): DomainProject => {
-    const b = country('B', withDirectDomain ? ['BD', 'BS'] : ['BS']);
+    const b = country('B');
     const twice = (id: string, drawn: Drawn) => hist(id, [[-1000, drawn, times[1]], [times[2], drawn]]);
     return project([
-      hist('A', [[-1000, country('A', ['AD', 'AS'])]]),
+      hist('A', [[-1000, country('A')]]),
       hist('AD', [[-1000, direct(ad, 'A')], [times[0], direct(wideAd, 'A')]]),
       hist('AS', [[-1000, as]]),
       twice('B', b),
@@ -361,10 +362,10 @@ describe('結合のダイアログの予告（確定と同じ計画から言う�
   it('同じ年の変化は 1 行にまとめ、主体が全部終わる年は、結果地物が終わると言う', () => {
     const until = (id: string, drawn: Drawn, end: number) => hist(id, [[0, drawn, end]]);
     const root = project([
-      until('A', country('A', ['AD', 'AS']), 700),
+      until('A', country('A'), 700),
       hist('AD', [[0, direct(ad, 'A')], [400, direct(wideAd, 'A'), 700]]),
       until('AS', as, 700),
-      until('B', country('B', ['BS']), 400),
+      until('B', country('B'), 400),
       until('BS', bs, 400),
     ]);
     expect(linesOf(root).inheritedLines).toEqual([
@@ -377,9 +378,9 @@ describe('結合のダイアログの予告（確定と同じ計画から言う�
 
   it('主体が終わる年に、その州がほかの主体の下へ移るなら、外れるとは言わない', () => {
     const root = project([
-      hist('A', [[0, country('A', ['AS'])], [400, country('A', ['AS', 'BS'])]]),
+      hist('A', [[0, country('A')], [400, country('A')]]),
       hist('AS', [[0, as]]),
-      hist('B', [[0, country('B', ['BS']), 400]]),
+      hist('B', [[0, country('B'), 400]]),
       hist('BS', [[0, bs], [400, under(bs, 'A')]]),
     ]);
     expect(problems(root)).toEqual([]);
@@ -391,7 +392,7 @@ describe('結合のダイアログの予告（確定と同じ計画から言う�
     const root = project([
       ...base.filter((h) => h.featureId !== fid('BS') && h.featureId !== fid('B')),
       hist('AD', [[0, direct(ad, 'A')]]),
-      hist('B', [[0, country('B', ['BS'])]]),
+      hist('B', [[0, country('B')]]),
       hist('BS', [[0, bs, 400]]),
     ]);
     expect(linesOf(root).inheritedLines).toEqual([`400年: ${partOf('B')}`]);
@@ -400,7 +401,7 @@ describe('結合のダイアログの予告（確定と同じ計画から言う�
   it('主体が 1 枚の面（末端地物）に戻る年は、その形を直轄領が引き継ぐと言う', () => {
     const free = box('AS', 0, 10, 30);
     const root = project([
-      hist('A', [[0, country('A', ['AD', 'AS'])], [300, { ...wideAd, feature: { ...wideAd.feature, id: fid('A') } }]]),
+      hist('A', [[0, country('A')], [300, { ...wideAd, feature: { ...wideAd.feature, id: fid('A') } }]]),
       hist('AD', [[0, direct(ad, 'A'), 300]]),
       hist('AS', [[0, under(free, 'A')], [300, free]]),
       ...base.slice(2),
@@ -413,7 +414,7 @@ describe('結合のダイアログの予告（確定と同じ計画から言う�
   it('直轄領の形と同じ年に、主体の名前も変わるなら、形の変化のほかは引き継がないと言う', () => {
     const root = project([
       ...base.filter((h) => h.featureId !== fid('A')),
-      hist('A', [[0, country('A', ['AD', 'AS'])], [200, country('A', ['AD', 'AS'], 'A 改')], [300, country('A', ['AD', 'AS'], 'A 新')]]),
+      hist('A', [[0, country('A')], [200, country('A', 'A 改')], [300, country('A', 'A 新')]]),
       hist('AD', [[0, direct(ad, 'A')], [300, direct(wideAd, 'A')]]),
     ]);
     expect(linesOf(root)).toEqual({
@@ -435,10 +436,10 @@ describe('結合のダイアログの予告（確定と同じ計画から言う�
   it('戻る年の下位領域を下までたどると一緒に合体した地物しか無い主体は、再び現れるとは言わない', () => {
     // A は 600 年に戻るが、下位領域は連合 C だけで、C の下位領域は一緒に合体した B だけ。
     const root = project([
-      hist('A', [[0, country('A', ['AS']), 400], [600, country('A', ['C'])]]),
+      hist('A', [[0, country('A'), 400], [600, country('A')]]),
       hist('AS', [[0, as, 400]]),
-      hist('C', [[600, under(country('C', ['B']), 'A')]]),
-      hist('B', [[0, country('B', ['BS'])], [600, under(country('B', ['BS']), 'C')]]),
+      hist('C', [[600, under(country('C'), 'A')]]),
+      hist('B', [[0, country('B')], [600, under(country('B'), 'C')]]),
       hist('BS', [[0, bs]]),
     ]);
     expect(problems(root)).toEqual([]);
@@ -450,7 +451,7 @@ describe('結合のダイアログの予告（確定と同じ計画から言う�
   it('下位領域として続く末端地物が、外で現れた後に結果地物の下へ入ってまた終わっても、最初に外で現れる年を言う', () => {
     const inA = under(n, 'A');
     const root = project([
-      hist('A', [[0, country('A', ['AS'])], [900, country('A', ['AS', 'N'])], [1100, country('A', ['AS'])]]),
+      hist('A', [[0, country('A')], [900, country('A')], [1100, country('A')]]),
       hist('AS', [[0, as]]),
       hist('N', [[0, n, 300], [500, n, 700], [900, inA, 1100], [1300, n]]),
     ]);
@@ -473,7 +474,7 @@ describe('主体が後の年に 1 枚の面へ戻る（B358）', () => {
   const free = box('AS', 0, 10, 30);
   const freeUnderA = under(free, 'A');
   const aParts = [
-    hist('A', [[0, country('A', ['AD', 'AS'])], [2000, whole], [2500, wide], [3000, country('A', ['AD', 'AS'])]]),
+    hist('A', [[0, country('A')], [2000, whole], [2500, wide], [3000, country('A')]]),
     hist('AS', [[0, freeUnderA], [2000, free], [3000, freeUnderA]]),
   ];
 
@@ -482,7 +483,7 @@ describe('主体が後の年に 1 枚の面へ戻る（B358）', () => {
     const root = project([
       ...aParts,
       hist('AD', [[0, direct(ad, 'A', extra), 2000], [3000, direct(ad, 'A', extra)]]),
-      hist('B', [[0, country('B', ['BS'])]]),
+      hist('B', [[0, country('B')]]),
       hist('BS', [[0, bs]]),
     ]);
     expect(problems(root)).toEqual([]);
@@ -515,9 +516,9 @@ describe('主体が後の年に 1 枚の面へ戻る（B358）', () => {
 
   it('どちらも直轄領を持ったことが無く、同じ年に 1 枚の面へ戻る: 結果地物の名前と色の直轄領ができる', () => {
     const root = project([
-      hist('A', [[0, country('A', ['AS'])], [2000, whole]]),
+      hist('A', [[0, country('A')], [2000, whole]]),
       hist('AS', [[0, freeUnderA], [2000, free]]),
-      hist('B', [[0, country('B', ['BS'])], [2000, box('B', 10)]]),
+      hist('B', [[0, country('B')], [2000, box('B', 10)]]),
       hist('BS', [[0, under(box('BS', 10, 10, 30), 'B')], [2000, box('BS', 10, 10, 30)]]),
     ]);
     expect(problems(root)).toEqual([]);
@@ -530,10 +531,10 @@ describe('主体が後の年に 1 枚の面へ戻る（B358）', () => {
 
   it('合体した年に直轄領の無かった主体が、後の年に得る直轄領も結果地物の下に入る', () => {
     const root = project([
-      hist('A', [[0, country('A', ['AS'])], [2000, country('A', ['AD', 'AS'])]]),
+      hist('A', [[0, country('A')], [2000, country('A')]]),
       hist('AD', [[2000, direct(ad, 'A')]]),
       hist('AS', [[0, as]]),
-      hist('B', [[0, country('B', ['BS'])]]),
+      hist('B', [[0, country('B')]]),
       hist('BS', [[0, bs]]),
     ]);
     expect(problems(root)).toEqual([]);

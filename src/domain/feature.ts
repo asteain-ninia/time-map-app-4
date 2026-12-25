@@ -173,12 +173,11 @@ export interface LeafFeature extends FeatureCommon {
 
 /**
  * FR-35: an aggregate of child features. It deliberately has NO `shape` field;
- * its area is derived at runtime from its children. It carries only child
- * references.
+ * its area is derived at runtime from its children. 下位領域の一覧も持たない。どれが下位領域かは、
+ * 下位領域の側の `parentId` だけで決まる（`hierarchy/forest.ts`・`hierarchy/existence.ts`）。
  */
 export interface AggregateFeature extends FeatureCommon {
   readonly kind: typeof FEATURE_KIND.Aggregate;
-  readonly childIds: readonly FeatureId[];
 }
 
 export type Feature = PointFeature | LineFeature | LeafFeature | AggregateFeature;
@@ -323,8 +322,7 @@ function buildCommon(
  * currently carries, as an {@link OptionalCommonFields} bag ready to feed back into
  * a constructor. SINGLE source of the「identity を保存する feature 再構築は任意共有
  * フィールドを全て運ぶ」rule (教訓 5.29 / 5.30): every constructor-based rebuild that
- * PRESERVES a feature's identity (末端→集約の {@link toShapelessAggregate}, 昇格の
- * promotion/promote.ts `promoteFeature`) defers here, so adding a new optional common
+ * PRESERVES a feature's identity (末端→集約の {@link toShapelessAggregate}) defers here, so adding a new optional common
  * field (as FR-98 detailDocument did) cannot silently drop it on one path while the
  * others carry it. Newly MINTED features deliberately do NOT use this — a new feature
  * starts with absent optionals.
@@ -471,11 +469,10 @@ export function createAggregateFeature(
   id: FeatureId,
   attributes: BasicAttributes,
   color: ColorInfo,
-  childIds: readonly FeatureId[],
   optional: OptionalCommonFields = {},
 ): AggregateFeature {
   // 分け残しの印は末端にしか立たない（集約へ変わったらもう分け残しではない）。
-  // 末端→集約の作り直し（toShapelessAggregate / promoteFeature）は任意欄を全部運ぶ
+  // 末端→集約の作り直し（toShapelessAggregate）は任意欄を全部運ぶ
   // ので、ここで落として「集約に印が残る」形を作れなくする。
   const aggregateOptional: OptionalCommonFields =
     optional.directDomain === undefined
@@ -494,7 +491,6 @@ export function createAggregateFeature(
   return {
     kind: FEATURE_KIND.Aggregate,
     ...buildCommon(id, attributes, color, aggregateOptional),
-    childIds,
   };
 }
 
@@ -683,40 +679,28 @@ export function withLeafShape(feature: LeafFeature, shape: Shape): LeafFeature {
   return { ...feature, shape };
 }
 
-export function withAggregateChildIds(
-  feature: AggregateFeature,
-  childIds: readonly FeatureId[],
-): AggregateFeature {
-  return { ...feature, childIds };
-}
-
 // --- 末端→集約 transition (FR-35) -------------------------------------------
 
 /**
  * Convert a non-aggregate feature into a shapeless AggregateFeature, preserving
- * the shared fields (id, attributes, color, kindLabel, parentId, detailDocument)
- * and adopting the given child ids. This is the「末端→集約」transition (FR-35): the
+ * the shared fields (id, attributes, color, kindLabel, parentId, detailDocument). This is the「末端→集約」transition (FR-35): the
  * moment a feature gains children it becomes an aggregate, whose area is the derived
  * union of those children (派生集約=子の和). Its own geometry (a leaf's `shape`, a
  * point's `vertexId`, a line's `vertexIds`) is DROPPED — an aggregate has no shape
  * field, so a former leaf can never silently keep a footprint beyond the union of
- * its children. An already-aggregate feature is returned with its child ids updated
- * (the conversion is idempotent on aggregates).
+ * its children. The conversion is idempotent
+ * on aggregates.
  *
  * 教訓 5.6: the trigger is the RESULT state (has children), not a creation path —
  * every flow that makes a feature a parent funnels through this single conversion.
  * The optional common fields ride through {@link commonOptionalOf} (単一真実源) so
  * this identity-preserving rebuild can never silently drop one of them (FR-98).
  */
-export function toShapelessAggregate(
-  feature: Feature,
-  childIds: readonly FeatureId[],
-): AggregateFeature {
+export function toShapelessAggregate(feature: Feature): AggregateFeature {
   return createAggregateFeature(
     feature.id,
     feature.attributes,
     feature.color,
-    childIds,
     commonOptionalOf(feature),
   );
 }

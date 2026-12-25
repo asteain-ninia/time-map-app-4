@@ -4,7 +4,7 @@
 
 import { createAnchor, createAnchorSnapshot } from '../domain/anchor';
 import { effectiveEnd, type AnchorEntry } from '../domain/anchor-series';
-import { FEATURE_KIND, withAggregateChildIds, withLeafShape, type Feature, type LeafFeature } from '../domain/feature';
+import { FEATURE_KIND, withLeafShape, type Feature, type LeafFeature } from '../domain/feature';
 import { asRingId, type RingId } from '../domain/ids';
 import type { FeatureHistory } from '../domain/persistence/index';
 import { projectsEqual } from '../domain/persistence/serialize';
@@ -17,8 +17,6 @@ import { calendar, type DomainRoot } from './consistency-context';
  * 編集の前後の記録が同じか。編集が触らなかった歴史と歴史の錨は同じ参照のまま返るので、参照の違うものだけを中身で比べ、
  * 1 つでも違えばそこで終える。次の違いは「変わった」と数えない（どれも画面に出ない。画面に出るのは年と中身）。
  * - **歴史の錨の id**: 消した・動かした歴史の錨と同じ年に作り直された歴史の錨は、中身が同じでも id が違うことがある。
- * - **下位領域の一覧の並び**: 一覧は下位領域の側の所属の写しで、揃え直しは 1 つ前の歴史の錨の並びに足りない下位領域を
- *   後ろへ足して作る。所属変更が書いた並び（移ってきた下位領域が先頭）とは順が違うことがある。
  * - **輪の id・並び・始まりの頂点・回る向き**: 形を組み直した面は、同じ形へ戻っても輪の id や並びが違うことがある。頂点の id と
  *   つながり方・穴の入れ子は比べる。
  *
@@ -94,7 +92,6 @@ export function sameLeafCoordinates(a: LeafFeature, aStore: VertexStore, b: Leaf
 }
 
 function comparableFeature(feature: Feature): Feature {
-  if (feature.kind === FEATURE_KIND.Aggregate) return withAggregateChildIds(feature, [...feature.childIds].sort());
   return feature.kind === FEATURE_KIND.Leaf ? withLeafShape(feature, comparableShape(feature.shape)) : feature;
 }
 

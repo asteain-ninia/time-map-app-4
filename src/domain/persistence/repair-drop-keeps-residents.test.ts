@@ -55,7 +55,7 @@ function aggregateWithChildren(): DomainProject {
             {
               anchor: anchorOf(
                 'agg-1000',
-                [aggregate('agg', ['a', 'b', 'x']), aggregate('a', ['a1'], 'agg'), a1.feature, b.feature],
+                [aggregate('agg'), aggregate('a', 'agg'), a1.feature, b.feature],
                 [...a1.vertices, ...b.vertices],
               ),
               start: timePointYear(1000),

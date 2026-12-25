@@ -63,8 +63,8 @@ function leaf(id: string, vids: string[], parentId?: string): Feature {
 function forest(): Forest {
   return buildForest([
     // tree 1: root -> mid -> { leafA, leafB }
-    createAggregateFeature(fid('root'), attrs('root'), COLOR, [fid('mid')]),
-    createAggregateFeature(fid('mid'), attrs('mid'), COLOR, [fid('leafA'), fid('leafB')], {
+    createAggregateFeature(fid('root'), attrs('root'), COLOR),
+    createAggregateFeature(fid('mid'), attrs('mid'), COLOR, {
       parentId: fid('root'),
     }),
     leaf('leafA', ['a0', 'a1', 'a2', 'a3'], 'mid'),

@@ -335,10 +335,7 @@ describe('buildEditSnapshot — 集約地物の移動で新しい番号へ付け
 
   // 国（集約）の錨に州 A が居候し、州 B は自分の系列、隣は州 B と頂点 s を共有する。
   function aggregateRoot(): DomainProject {
-    const country = createAggregateFeature(asFeatureId('国'), ATTRS, COLOR, [
-      asFeatureId('州A'),
-      asFeatureId('州B'),
-    ]);
+    const country = createAggregateFeature(asFeatureId('国'), ATTRS, COLOR);
     return {
       histories: [
         singleAnchorHistory(

@@ -197,7 +197,7 @@ function resultStandIns(
     ),
     calendar,
   );
-  const result = createAggregateFeature(PREVIEW_RESULT_ID, attributes, color, [], under);
+  const result = createAggregateFeature(PREVIEW_RESULT_ID, attributes, color, under);
   const domain = createLeafFeature(PREVIEW_LAND_ID, attributes, color, shape, { parentId: PREVIEW_RESULT_ID });
   return [historyOf(result, [{ start: at, end: null }]), ...(land.length === 0 ? [] : [historyOf(domain, land)])];
 }

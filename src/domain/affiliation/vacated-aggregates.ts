@@ -32,7 +32,7 @@ export function withAncestors(index: ExistenceIndex, ids: Iterable<FeatureId>): 
 
 /**
  * 確定の前の記録 `before` と後の記録 `after` を比べ、書き換えた地物とその上位領域のうち、どの年にも存在しなく
- * なったものの記録を {@link dropVacatedAggregates} で落とし、それを指す所属と下位領域の一覧の載りを外す。片付けた後の
+ * なったものの記録を {@link dropVacatedAggregates} で落とし、それを指す所属を外す。片付けた後の
  * 記録にもう一度当てても変わらない。存在しなくなる地物の無い書き換え（ふつうの移動）は、すぐ抜ける。
  */
 export function settleVacatedAggregates(

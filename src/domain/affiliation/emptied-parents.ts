@@ -293,7 +293,7 @@ export function recordWindowAt(
 
 /**
  * `featureId` が、`intervals` と重なる記録で上位領域にしていた地物（見つけた順。重複なし）。結合で消える地物の居なくなる
- * 区間で、それを下位領域に持っていた上位領域を数える（確定が子の並びを揃える相手と、重なりの解決の計画）。
+ * 区間で、それを下位領域に持っていた上位領域を数える（重なりの解決の計画）。
  */
 export function parentsWithin(
   histories: readonly FeatureHistory[],
@@ -311,35 +311,4 @@ export function parentsWithin(
     });
   }
   return [...out];
-}
-
-/**
- * 計画 `plans` どおりに居ない区間を切った地物ごとに、**切った区間に** その上位領域だったものと、その下で居なく
- * なった切った地物（上位領域 → 切った下位領域）。確定は、この組の子の出入りだけを揃える（`syncAggregateChildIds` の
- * `onlyChildren`。消えない上位領域の後の記録の子の並びから、居ない年の分を外す）。切った区間と重ならない年にだけ
- * 上位領域だった地物（国が昔属していた連合）は、子の並びが変わらないので入れない。上位領域自身が切られるときも組を
- * 作る（その上位領域が先に戻る年の記録から、まだ居ない下位領域を外す）。`historiesBefore` は確定の前の記録。重なりの
- * 解決が使う。
- */
-export function childrenToResyncAfterCut(
-  historiesBefore: readonly FeatureHistory[],
-  plans: readonly EmptiedParentPlan[],
-  calendar: Calendar,
-): ReadonlyMap<FeatureId, ReadonlySet<FeatureId>> {
-  const lostOf = new Map<FeatureId, readonly TimeInterval[]>(plans.map((p) => [p.featureId, p.lost]));
-  const out = new Map<FeatureId, Set<FeatureId>>();
-  for (const h of historiesBefore) {
-    h.series.entries.forEach((entry, i) => {
-      for (const f of entry.anchor.snapshot.features) {
-        const lost = f.parentId === undefined ? undefined : lostOf.get(f.id);
-        if (f.parentId === undefined || lost === undefined || out.get(f.parentId)?.has(f.id) === true) continue;
-        const record: TimeInterval = { start: entry.start, end: effectiveEnd(h.series.entries, i, calendar) };
-        if (intersectIntervals([record], lost, calendar).length === 0) continue;
-        const set = out.get(f.parentId);
-        if (set === undefined) out.set(f.parentId, new Set([f.id]));
-        else set.add(f.id);
-      }
-    });
-  }
-  return out;
 }

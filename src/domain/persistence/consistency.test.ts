@@ -146,14 +146,12 @@ describe('(b) tree topology + cycle safety (受け入れ基準10, 教訓5.28)', 
       asFeatureId('cy-a'),
       createBasicAttributes('A', 0, 100),
       COLOR,
-      [asFeatureId('cy-b'), asFeatureId('cy-leaf')],
       { parentId: asFeatureId('cy-b') },
     );
     const b = createAggregateFeature(
       asFeatureId('cy-b'),
       createBasicAttributes('B', 0, 100),
       COLOR,
-      [asFeatureId('cy-a')],
       { parentId: asFeatureId('cy-a') },
     );
     const anchor = createAnchor(
@@ -234,7 +232,6 @@ describe('(c) shape-preservation rule', () => {
       asFeatureId('ea-1'),
       createBasicAttributes('空集約', 0, 100),
       COLOR,
-      [],
     );
     const project: DomainProject = {
       histories: [singleAnchorHistory('ea-1', [agg], createVertexStore([]))],
@@ -346,7 +343,6 @@ describe('(e) 下位領域の和の中の穴（所有者の答え 2026-12-11 の
       asFeatureId('g-agg'),
       createBasicAttributes('枠連合', 0, 100),
       COLOR,
-      children.map((c) => c.id),
     );
     const verts = createVertexStore(tiles.flatMap((t) => t.vertices));
     const anchor = createAnchor(
@@ -386,7 +382,6 @@ describe('(e) 下位領域の和の中の穴（所有者の答え 2026-12-11 の
       asFeatureId('e-agg'),
       createBasicAttributes('飛び地連合', 0, 100),
       COLOR,
-      children.map((c) => c.id),
     );
     const verts = createVertexStore([
       ...tl.vertices,
@@ -472,7 +467,7 @@ describe('time-slice sweep inspects interval ENDs, not only starts (regression)'
       parentId: asFeatureId('pe-agg'),
       directDomain: true,
     });
-    const agg = createAggregateFeature(asFeatureId('pe-agg'), createBasicAttributes('親', 0, 150), COLOR, [domain.id]);
+    const agg = createAggregateFeature(asFeatureId('pe-agg'), createBasicAttributes('親', 0, 150), COLOR);
     const project: DomainProject = {
       histories: [
         {
@@ -899,7 +894,6 @@ describe('bug-hunt: repairAndRecheck rejects a repair that introduces a NEW inco
       asFeatureId('bh-agg'),
       createBasicAttributes('連邦', 0, 100),
       COLOR,
-      [asFeatureId('bh-child')],
     );
     // Store only 3 of the child's 4 ring vertices → a MissingVertexReference on it.
     const store = createVertexStore(child.vertices.slice(0, 3));
@@ -956,7 +950,6 @@ describe('bug-hunt: repairAndRecheck rejects a repair that introduces a NEW inco
       asFeatureId('bh2-empty-agg'),
       createBasicAttributes('空集約', 0, 100),
       COLOR,
-      [],
     ); // a pre-existing, untouched aggregate-never-exists violation.
     const project: DomainProject = {
       histories: [

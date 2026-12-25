@@ -60,7 +60,7 @@ function scattered(count: number): { features: Feature[]; vertices: Vertex[] } {
       ),
     );
   }
-  features.push(createAggregateFeature(asFeatureId('agg'), createBasicAttributes('agg', 0, 0), COLOR, childIds));
+  features.push(createAggregateFeature(asFeatureId('agg'), createBasicAttributes('agg', 0, 0), COLOR));
   return { features, vertices };
 }
 

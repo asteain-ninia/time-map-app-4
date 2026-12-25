@@ -208,9 +208,7 @@ describe('applySplitProposal', () => {
     function childInsideAggregate(): DomainProject {
       const child = squareLeaf('child', ['c0', 'c1', 'c2'], [0, 1, 2]);
       const childWithParent = { ...child.feature, parentId: asFeatureId('agg') } as Feature;
-      const agg = createAggregateFeature(asFeatureId('agg'), createBasicAttributes('連邦', 0, 100), color, [
-        asFeatureId('child'),
-      ]);
+      const agg = createAggregateFeature(asFeatureId('agg'), createBasicAttributes('連邦', 0, 100), color);
       const aggHistory: FeatureHistory = {
         featureId: asFeatureId('agg'),
         series: normalizeSeries(
@@ -1143,7 +1141,6 @@ describe('applyEditProposal — 保存した属性を前へ引き継ぐ（A1 / �
       asFeatureId('agg'),
       createBasicAttributes('集約地物', 0, 0),
       color,
-      [childA.id, childB.id],
     );
     const store = createVertexStore([...a.vertices, ...b.vertices]);
     const anchor = createAnchor(

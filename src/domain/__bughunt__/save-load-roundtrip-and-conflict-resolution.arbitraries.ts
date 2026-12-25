@@ -55,7 +55,7 @@ import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry, changeStart, deleteAnchor, setEnd, applyPastEdit, normalizeSeries, validateSeries, type AnchorSeries, type AnchorEntry } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate } from '../coordinate';
-import { createAggregateFeature, createLeafFeature, createLineFeature, createPointFeature, withAggregateChildIds, withColor, withParentId, type AggregateFeature, type Feature, type LeafFeature, type LineFeature } from '../feature';
+import { createAggregateFeature, createLeafFeature, createLineFeature, createPointFeature, withColor, withParentId, type Feature, type LeafFeature, type LineFeature } from '../feature';
 import { buildForest } from '../hierarchy/forest';
 import { validateHierarchy } from '../hierarchy/validate';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
@@ -199,7 +199,6 @@ export function aggregateWithChildren(id: string, ox: number): { features: Featu
     parentId,
     createBasicAttributes(`集約${id}`, 0, 100),
     COLOR,
-    [childAId, childBId],
   );
   return { features: [aggregate, childA, childB], vertices: [sTop, sBot, aTL, aBL, bTR, bBR] };
 }
@@ -342,7 +341,7 @@ export function ringGeometryValid(project: DomainProject): boolean {
 }
 
 /**
- * Hierarchy TOPOLOGY (no cycle / dangling parent / childIds⇔parentId agreement).
+ * Hierarchy TOPOLOGY (no cycle / dangling parent / direct children⇔parentId agreement).
  * Structural — a coordinate move cannot break it — so it holds after EVERY edit.
  * The aggregate-SHAPE (派生集約 = 子の和) geometric verdict is excluded here (a
  * drag can legitimately open an inter-child gap; that is a conflict-resolution
@@ -1071,20 +1070,8 @@ export function applyStructCmd(
   const features = e0.anchor.snapshot.features;
   const store = e0.anchor.snapshot.vertices;
 
-  // Mirror U31 deletion: removing a feature also DROPS it from any aggregate's
-  // childIds (an aggregate that still lists a now-deleted child would otherwise be a
-  // hierarchy-topology inconsistency). This is the parent-reconciliation the
-  // production deletion command performs; the naive snapshot filter alone left a
-  // dangling childId (caught by the hierarchy-topology invariant — a genuine harness
-  // modeling gap, not a domain defect, since the real delete path reconciles here).
   const removeFeature = (features0: readonly Feature[], removeId: string): Feature[] =>
-    features0
-      .filter((f) => f.id !== removeId)
-      .map((f) =>
-        f.kind === 'aggregate' && f.childIds.includes(removeId as AggregateFeature['childIds'][number])
-          ? withAggregateChildIds(f, f.childIds.filter((c) => c !== removeId))
-          : f,
-      );
+    features0.filter((f) => f.id !== removeId);
 
   const commit = (
     newFeatures: readonly Feature[],
@@ -1363,8 +1350,8 @@ export function corrupt3(
       };
     }
     case 'aggregate-never-exists': {
-      // Find an aggregate and, in EVERY entry of EVERY history, STRIP its childIds to []
-      // and detach the real children to top-level (so they are not orphaned by a dangling
+      // Find an aggregate and, in EVERY entry of EVERY history,
+      // detach its children to top-level (so they are not orphaned by a dangling
       // parentId) → a declared aggregate with no children in ANY year (どの年にも存在しない
       // 集約地物。年ごとの「下位領域の居ない年」は、その年に存在しないだけなので言わない。問 2 の段 Q2-3).
       let targetAgg: string | null = null;
@@ -1387,7 +1374,6 @@ export function corrupt3(
                 e.anchor.id,
                 createAnchorSnapshot(
                   e.anchor.snapshot.features.map((f) => {
-                    if ((f.id as string) === aggId && f.kind === 'aggregate') return withAggregateChildIds(f, []);
                     if (f.parentId !== undefined && (f.parentId as string) === aggId) return withParentId(f, undefined);
                     return f;
                   }),

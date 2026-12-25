@@ -290,7 +290,7 @@ function serializeFeature(feature: Feature): PersistedFeature {
     case 'leaf':
       return { kind: 'leaf', ...common, shape: serializeShape(feature.shape) };
     case 'aggregate':
-      return { kind: 'aggregate', ...common, childIds: feature.childIds.map(idToString) };
+      return { kind: 'aggregate', ...common };
   }
 }
 
@@ -551,13 +551,7 @@ function deserializeFeature(feature: PersistedFeature): Feature {
     case 'leaf':
       return createLeafFeature(id, attributes, color, deserializeShape(feature.shape), optional);
     case 'aggregate':
-      return createAggregateFeature(
-        id,
-        attributes,
-        color,
-        feature.childIds.map(asFeatureId),
-        optional,
-      );
+      return createAggregateFeature(id, attributes, color, optional);
   }
 }
 
@@ -726,7 +720,7 @@ export function featuresEqual(a: Feature, b: Feature): boolean {
     case 'leaf':
       return shapesEqual(a.shape, (b as typeof a).shape);
     case 'aggregate':
-      return sameStringList(a.childIds, (b as typeof a).childIds);
+      return true;
   }
 }
 

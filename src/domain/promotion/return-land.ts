@@ -75,7 +75,6 @@ import { createVertex, createVertexStore, getVertex, type Vertex, type VertexSto
 import { vertexCoordKey } from '../vertex-weld';
 
 import { cutOwnedSeries } from '../affiliation/direct-domain-records';
-import { syncAggregateChildIds } from '../affiliation/interval-edit';
 import {
   changedHistoryIds,
   insideAny,
@@ -753,7 +752,7 @@ function rewriteEntries<P extends { readonly vertices: readonly Vertex[] }>(
  *
  * 1 枚の面に戻した上位領域を、存在しない集約地物の記録が指したまま残さないために使う。残すと、その記録は「1 枚の面が
  * 下位領域を持つ」形で、データ整合性チェックと保存の前の確認が指摘し、後でその集約地物へ下位領域を入れると、1 枚の面の
- * 下に存在する下位領域ができる。存在する集約地物の記録（上位領域の一覧に載っていない壊れた記録）は切らない。
+ * 下に存在する下位領域ができる。存在する集約地物の記録は切らない。
  * 編集の前から存在しなかった集約地物の記録（この編集が触っていない記録）も切らない。その記録が `parentId` を指す年は、
  * 呼び手が 1 枚の面に戻さない（{@link untouchedAggregatePointsAt}）。切った集約地物を指す、触っていない記録は、指したまま
  * 残る（指す先の記録がその年に無いだけで、読む側は最上位と読む）。
@@ -878,18 +877,9 @@ function applyPlans(
     }
     if (series.entries.length > 0) out.push(series === h.series ? h : { featureId: h.featureId, series });
   }
-  // 直轄領の記録を落とした片では、上位領域の下位領域の一覧からも外す。
-  // 1 枚の面の記録を差し込んだ片では、差し込んだ地物の上位領域の一覧へも入れる
-  // （差し込む前はその地物の記録が無く、一覧にも入っていなかった）。
-  const syncTargets = new Set<FeatureId>();
-  if (plans.some((p) => p.kind === 'drop')) syncTargets.add(parentId);
-  for (const p of plans) {
-    if (p.kind === 'leaf' && p.insertFeature?.parentId !== undefined) syncTargets.add(p.insertFeature.parentId);
-  }
-  const synced = syncTargets.size > 0 ? syncAggregateChildIds(out, syncTargets, calendar) : out;
   return leafPlans.length === 0
-    ? synced
-    : cutAbsentAggregatesUnder(synced, parentId, mergeIntervals(leafPlans.map((p) => p.span), calendar), existence, existedBefore);
+    ? out
+    : cutAbsentAggregatesUnder(out, parentId, mergeIntervals(leafPlans.map((p) => p.span), calendar), existence, existedBefore);
 }
 
 /**

@@ -39,7 +39,7 @@ function history(id: string, records: readonly Rec[]): DomainRoot['histories'][n
     const { year, end, name = id, color: c = color, corners = [], children, ...optional } = r;
     const attrs = createBasicAttributes(name, 0, 9999);
     const feature: Feature = children !== undefined
-      ? createAggregateFeature(asFeatureId(id), attrs, c, children.map(asFeatureId), optional)
+      ? createAggregateFeature(asFeatureId(id), attrs, c, optional)
       : createLeafFeature(asFeatureId(id), attrs, c, createShape([
           createTerritoryRing(asRingId(`${id}-r`), corners.map(([v]) => asVertexId(v))),
         ]), optional);

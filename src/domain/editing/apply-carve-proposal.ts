@@ -1,6 +1,6 @@
 // 分割（`applySplitProposal`）と穴あけ（`applyDrillProposal`）の確定。どちらも `applyCarve` 1 本を通る（教訓 §5.44。
 // 違いは写しの詰め替えと、形を差し替える関数だけ）。継承する側の形の書き換え・新しい片の歴史・共有辺の切り口と角の
-// 付け替え・上位領域の下位領域の一覧・後の年に末端へ戻る上位領域の直轄領を扱う。
+// 付け替え・後の年に末端へ戻る上位領域の直轄領を扱う。
 //
 // 確定のファイルのうち、読み込むのは土台（`anchor-write.ts`）・頂点の後追い（`vertex-track-follow.ts`）・頂点の付け替え
 // （`vertex-remap-snap.ts`）・上位領域の後始末（`parent-settle.ts`）。純粋。
@@ -72,7 +72,6 @@ import {
 import {
   revertsToLeafFrom,
   materializeDestinationDirectDomain,
-  syncAggregateChildrenAfterAdd,
 } from './parent-settle';
 
 // --- split slice (U26 SplitEditProposal → inheritor update + new history) -------
@@ -320,10 +319,7 @@ function writeCarve(
       ? withHistories(root, histories)
       : { ...withHistories(root, histories), snapMarks };
 
-  // 7. 新しい片の上位領域の子の並びを揃える（F7）。
-  const synced = syncParentsOfNewFeatures(renamed, snapshot.newFeatures, calendar);
-
-  // 8. **上位領域が後の年に形を持つ末端へ戻る記録を持つなら、その記録を集約地物 ＋ 直轄領に作り替える**（FR-37）。
+  // 7. **上位領域が後の年に形を持つ末端へ戻る記録を持つなら、その記録を集約地物 ＋ 直轄領に作り替える**（FR-37）。
   // 新しくできた地物は終わりを持たない（B77）ので、元の地物が終わった後の年にも上位領域の下位領域として居る。
   // 上位領域がその年に末端として続く形（下位領域が全部終わった年より後へ終了年を延ばした国など。B74）では、
   // 作り替えないと「形を持ったまま下位領域を持つ末端」が残り、開き直すと修復を聞かれる。作り替えは、所属変更と
@@ -331,13 +327,13 @@ function writeCarve(
   // 末端の形から新しくできた地物のぶんを引いた残り。形から直轄領を作れなければ、同じ断りで確定させない。
   const parentIds = new Set<FeatureId>();
   for (const nf of snapshot.newFeatures) if (nf.parentId !== undefined) parentIds.add(nf.parentId);
-  let settled: readonly FeatureHistory[] = synced.histories;
+  let settled: readonly FeatureHistory[] = renamed.histories;
   let avoidIds: ReadonlySet<string> | undefined;
   const newIds = new Set<FeatureId>(snapshot.newFeatures.map((f) => f.id));
   for (const parentId of parentIds) {
     if (!revertsToLeafFrom(settled, parentId, anchorTime, calendar)) continue;
     // 採番は、編集の前の id も、この確定で作った id も避ける。
-    avoidIds ??= new Set<string>([...collectRawIds(root), ...collectRawIds(synced)]);
+    avoidIds ??= new Set<string>([...collectRawIds(root), ...collectRawIds(renamed)]);
     settled = materializeDestinationDirectDomain(root, settled, parentId, newIds, anchorTime, calendar, {
       promoted: false,
       avoidIds,
@@ -345,7 +341,7 @@ function writeCarve(
       newFeatureStays: true,
     });
   }
-  return settled === synced.histories ? synced : withHistories(synced, settled);
+  return settled === renamed.histories ? renamed : withHistories(renamed, settled);
 }
 
 /**
@@ -445,31 +441,6 @@ function renameCornersOverTime(
     snapMarks,
     atAnchorOnly: new Map([...snapshot.vertexRemap].filter(([from, to]) => from !== to && !renamed.spans.has(from))),
   };
-}
-
-/**
- * **分割・穴あけで生まれた地物の上位領域の子の並び（`childIds`）を揃える**（F7）。新しい地物は元の地物の
- * 上位領域を写す（FR-44）が、確定は上位領域の側の並びを書き換えないので、揃えないと読み込みの検査が
- * 「子の並びの食い違い」と言い、開き直すと修復を聞かれる。揃え方は追加の後始末と同じ 1 本
- * （{@link syncAggregateChildrenAfterAdd}。上位領域の自分の系列の全部の錨を年ごとの実際の所属から作り直す）
- * なので、後の年の錨の並びにも、その年に上位領域を指す新しい地物が載る。揃えると上位領域の錨は新しい地物の年で
- * 割れるが、錨には上位領域だけが載る（記録の置き場は 1 通り。B58）ので、ほかの下位領域の形は写らない。
- *
- * 新しい地物は元の地物の生の所属を写す（計画の D8）。上位領域が存在しない年の新しい地物は、その年は読む側で
- * 最上位と読み（B191）、上位領域が戻る年からその下位領域と読む（戻る年の記録の子の並びにも、この揃えで載る）。
- * 所属を外す歴史の錨は書かない。形は何も変えない。純粋。
- */
-function syncParentsOfNewFeatures(
-  root: DomainProject,
-  newFeatures: readonly Feature[],
-  calendar: Calendar,
-): DomainProject {
-  const parentIds = new Set<FeatureId>();
-  for (const f of newFeatures) if (f.parentId !== undefined) parentIds.add(f.parentId);
-  if (parentIds.size === 0) return root;
-  let current = root;
-  for (const parentId of parentIds) current = syncAggregateChildrenAfterAdd(current, parentId, calendar);
-  return current;
 }
 
 /**

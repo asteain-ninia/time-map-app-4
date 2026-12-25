@@ -38,7 +38,6 @@ import {
   type LeafFeature,
   type NewFeatureProperties,
 } from '../feature';
-import { resyncChildLists } from '../hierarchy/child-lists';
 import { buildForest, directChildIds, hasChildren, type Forest } from '../hierarchy/forest';
 import { asFeatureId, asRingId, asVertexId, type FeatureId, type ShapeToolIdPorts } from '../ids';
 import type { Vertex, VertexStore } from '../vertex';
@@ -250,7 +249,6 @@ function realizeParent(
         newId,
         attrs,
         defaultColor,
-        [],
         newFeatureOptional(aboveId, decision.spec.kindLabel),
       );
       return { parentId: newId, created: [aggregate], createdIds: [newId] };
@@ -430,37 +428,24 @@ function assembleLeafOnly(
     .concat(realizedParent.created)
     .concat(resultLeaf);
 
-  // childIds 再同期 (parentId を単一真実源に集約の childIds を再構築)。末端のみ結合でも
-  // 上位領域決定が create / existing の場合、結果末端を当該集約へ付け替える (parentId を
-  // 張り替える) ため、その集約の childIds が脱同期する。集約結合パス (assembleAggregateResult)
-  // と同一の規約 — persistence / deletion eligibility が childIds を権威データとする
-  // (serialize は childIds を verbatim 永続化し projectsEqual も比較する) ため、結果末端を
-  // 直接子に持つ親集約 (新規 create / 既存 existing 双方) の childIds を整合させる。
-  // parentId が none の場合は付け替えがなく同期は恒等 (changedIds 空)。
-  const synced = resyncChildLists(features, nextFeatures);
-
-  // 頂点ストア: 新規頂点を追加後、結果 after-state (synced.features) が実際に参照する頂点
+  // 頂点ストア: 新規頂点を追加後、結果 after-state (nextFeatures) が実際に参照する頂点
   // id へ剪定する。入力ストアには無関係地物の私有頂点が含まれるため、剪定しないと結果履歴の
   // スナップショットへそれらが漏れ、後続の無関係な頂点移動が偽の VertexCoordinateDivergence
   // を誘発する (第7波 データ整合)。真に共有される頂点 (union 境界・集約の子境界) は結果地物が
   // 参照するため残り、無関係頂点だけが落ちる。写像の先の新頂点 body も
   // 結果末端が参照するため保持される。
-  const nextVertices = pruneVertexStore(addVertices(vertices, united.vertices), synced.features);
+  const nextVertices = pruneVertexStore(addVertices(vertices, united.vertices), nextFeatures);
 
   const createdIds = [...realizedParent.createdIds, resultFeatureId];
-  // 既存集約 (existing) の childIds を変更した場合のみ存続変更として報告する。新規 create
-  // 集約は createdIds 側で扱うため survivedTouched からは除く。
-  const createdIdSet = new Set<FeatureId>(createdIds);
-  const survivedTouchedIds = [...synced.changedIds].filter((id) => !createdIdSet.has(id));
   const proposal: MergeProposal = {
     mergeKind: MERGE_KIND.LeafOnly,
     targetIds,
     resultFeatureId,
-    nextFeatures: synced.features,
+    nextFeatures,
     nextVertices,
     createdIds,
     deletedIds: [...deleted],
-    survivedTouchedIds,
+    survivedTouchedIds: [],
     vertexRemap: united.remap,
   };
   return { status: MERGE_STATUS.Proposal, proposal };
@@ -494,13 +479,12 @@ function assembleAggregateResult(
     }
   }
 
-  // 結果集約地物の生成 (形状属性なし, FR-35; childIds は parentId 張り替え後に同期)。
+  // 結果集約地物の生成 (形状属性なし, FR-35)。
   const optional = newFeatureOptional(realizedParent.parentId, props.kindLabel);
   const resultAggregate = createAggregateFeature(
     resultFeatureId,
     props.attributes,
     props.color,
-    [],
     optional,
   );
 
@@ -513,23 +497,19 @@ function assembleAggregateResult(
   let nextFeatures: Feature[] = removeFeatures(reparented, deleted);
   nextFeatures = nextFeatures.concat(realizedParent.created).concat(resultAggregate);
 
-  // childIds 再同期 (parentId を単一真実源に集約の childIds を再構築; persistence /
-  // deletion eligibility が childIds を権威データとするため整合維持)。
-  const synced = resyncChildLists(features, nextFeatures);
-
   const createdIds = [...realizedParent.createdIds, resultFeatureId];
   const proposal: MergeProposal = {
     mergeKind,
     targetIds,
     resultFeatureId,
-    nextFeatures: synced.features,
+    nextFeatures,
     // 集約結合は頂点を作り直さないが、入力ストアには無関係地物の私有頂点が含まれるため、
-    // 結果 after-state (synced.features) が参照する頂点へ剪定して結果履歴への漏洩を防ぐ
+    // 結果 after-state (nextFeatures) が参照する頂点へ剪定して結果履歴への漏洩を防ぐ
     // (第7波 データ整合)。継続子 (集約の子末端) が参照する頂点は残る。
-    nextVertices: pruneVertexStore(vertices, synced.features),
+    nextVertices: pruneVertexStore(vertices, nextFeatures),
     createdIds,
     deletedIds: [...deleted],
-    survivedTouchedIds: [...new Set<FeatureId>([...continuingChildren, ...synced.changedIds])],
+    survivedTouchedIds: [...new Set<FeatureId>(continuingChildren)],
     vertexRemap: new Map(),
   };
   return { status: MERGE_STATUS.Proposal, proposal };

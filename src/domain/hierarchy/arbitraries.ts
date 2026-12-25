@@ -93,7 +93,6 @@ function buildStripForest(childCounts: readonly number[]): ForestSample {
       asFeatureId(aggId),
       createBasicAttributes(`agg-${rootIdx}`, 0, 1),
       COLOR,
-      childIds.map(asFeatureId),
     );
     features.push(agg);
   });
@@ -119,12 +118,10 @@ export function withEnclosedVoid(sample: ForestSample): ForestSample {
     makeLeafTile('gap-l', 0, baseY + 10, 10, 10, aggId), // left strip
     makeLeafTile('gap-r', 20, baseY + 10, 10, 10, aggId), // right strip
   ];
-  const childIds = ['f-gap-b', 'f-gap-t', 'f-gap-l', 'f-gap-r'];
   const gapAgg = createAggregateFeature(
     asFeatureId(aggId),
     createBasicAttributes(aggId, 0, 1),
     COLOR,
-    childIds.map(asFeatureId),
   );
 
   const features: Feature[] = [...sample.features];

@@ -39,8 +39,7 @@ export interface Forest {
  * Parent links are read through {@link effectiveParentId}: a `parentId` that does
  * not resolve to a feature of this slice is "no parent" (その年に存在しない上位領域は
  * 最上位と読む。B191。どの年にも居ない壊れた参照を言うのは検査の仕事). Children are
- * derived solely from parent links so the relation is consistent regardless of any
- * (ignored) aggregate `childIds` drift —単一真実源.
+ * derived solely from parent links (単一真実源。集約地物は下位領域の一覧を持たない).
  */
 export function buildForest(features: readonly Feature[]): Forest {
   const byId = new Map<FeatureId, Feature>();

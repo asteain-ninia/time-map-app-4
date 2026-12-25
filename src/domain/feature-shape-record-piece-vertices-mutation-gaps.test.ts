@@ -105,7 +105,7 @@ describe('newFeatureOptional', () => {
 
 describe('集約への作り直しで落とす欄と残す欄', () => {
   it('直轄領の印は落とし、種別・上位領域・作業メモ・参照名は残す', () => {
-    const agg = createAggregateFeature(asFeatureId('a'), attrs, color, [asFeatureId('c')], {
+    const agg = createAggregateFeature(asFeatureId('a'), attrs, color, {
       directDomain: true,
       directDomainNamedByUser: true,
       directDomainColorByUser: true,

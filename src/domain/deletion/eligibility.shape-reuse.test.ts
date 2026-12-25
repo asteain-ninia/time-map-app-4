@@ -55,8 +55,8 @@ function world(years: readonly number[], widths?: readonly number[]): FeatureHis
     const tile = leafTile(id, 100 + i * 10, 0, 10, 10, 'pair');
     histories.push(history(id, [{ year: 0, features: [tile.feature], vertices: tile.vertices }]));
   }
-  histories.push(history('grid', [{ year: 0, features: [aggregate('grid', gridIds)], vertices: [] }]));
-  histories.push(history('pair', [{ year: 0, features: [aggregate('pair', ['p0', 'p1'])], vertices: [] }]));
+  histories.push(history('grid', [{ year: 0, features: [aggregate('grid')], vertices: [] }]));
+  histories.push(history('pair', [{ year: 0, features: [aggregate('pair')], vertices: [] }]));
   return histories;
 }
 

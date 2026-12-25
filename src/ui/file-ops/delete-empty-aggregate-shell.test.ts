@@ -55,7 +55,7 @@ function own(): DomainProject {
   });
   return {
     histories: [
-      e('F', [aggregate('F', ['a', 'b', 'c'])], []),
+      e('F', [aggregate('F')], []),
       e('a', [a.feature], a.vertices),
       e('b', [b.feature], b.vertices),
       e('c', [c.feature], c.vertices),
@@ -160,7 +160,7 @@ function oldFile(): DomainProject {
   const b = leafTile('b', 10, 0, 10, 10, 'F');
   return {
     histories: [
-      { featureId: fid('F'), series: { entries: [{ anchor: anchorOf('anchor-F', [aggregate('F', ['a', 'b'])], []), start: y(1200), end: null }] } },
+      { featureId: fid('F'), series: { entries: [{ anchor: anchorOf('anchor-F', [aggregate('F')], []), start: y(1200), end: null }] } },
       { featureId: fid('a'), series: { entries: [{ anchor: anchorOf('anchor-a', [a.feature], a.vertices), start: y(1200), end: y(1400) }] } },
       { featureId: fid('b'), series: { entries: [{ anchor: anchorOf('anchor-b', [b.feature], b.vertices), start: y(1200), end: null }] } },
     ],

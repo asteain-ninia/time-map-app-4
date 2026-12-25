@@ -13,7 +13,7 @@ import { F, Y, aggOf, calendar, hist, leafOf, project, verts } from './fixtures-
 
 const V = verts([['c0', 0, 0], ['c1', 20, 0], ['c2', 20, 10], ['c3', 0, 10], ['m0', 10, 0], ['m1', 10, 10]]);
 const ROOT = project([
-  hist('C', [{ year: 2000, features: [aggOf('C', ['D', 'E'])], vertices: [] }]),
+  hist('C', [{ year: 2000, features: [aggOf('C')], vertices: [] }]),
   hist('D', [{ year: 2000, features: [leafOf('D', ['m0', 'c1', 'c2', 'm1'], { parent: 'C' })], vertices: V }]),
   hist('E', [{ year: 2000, features: [leafOf('E', ['c0', 'm0', 'm1', 'c3'], { parent: 'C', directDomain: true })], vertices: V }]),
 ]);

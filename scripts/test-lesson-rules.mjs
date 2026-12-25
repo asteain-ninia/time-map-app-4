@@ -239,8 +239,6 @@ export const RAW_PARENT_ID_READ_FILES = {
   'src/ui/reparent/record-preview.ts': '試した提案で新設する段のIDをたどり、差分の直轄領の記録が指す上位領域の記録名を parentLookAt で読む。実効の親子や存在の断面は判定しない',
   'src/ui/property/unend-confirm.ts':
     '終わりを外す・延ばす前の確認の材料。記録どうしの所属の比較（後の記録・下位領域がこの地物を指すか・直轄領が指すか）と、指す上位領域が延ばした期間に存在するかの区間計算（existenceIntervals）で、年の断面の上位領域そのものは読まない。所属の言い方は記録の所属で引く（存在しない期間は「戻らない上位領域」の行で別に言う）',
-  'src/ui/consistency-resolution.ts':
-    '全域を失う年を切った後、上位領域の下位領域の一覧を揃えるため、削る面の記録が指す上位領域を年をまたいで拾う（一覧に写すのは記録の所属で、揃える側も記録同士で比べる）',
   'src/ui/consistency-interval-binding.ts':
     '終わりを延ばすときの所属の選び方を書き込む側。後の記録の所属（laterDifferentParentOf が記録から引いた値）を延ばした期間の錨へ書くので、生の値が正しい',
 };
@@ -419,7 +417,7 @@ export const VIOLATION_LIMITS = {
   /** §5.64 テストの中で、要素を探す言葉に日本語を直書きしている所。 */
   textQueryLiterals: 204,
   /** §5.39 オブジェクトリテラルをドメイン型へキャストしている所。 */
-  domainLiteralCasts: 39,
+  domainLiteralCasts: 36,
 };
 
 // ---- §5.65 見た目のベースラインの置き場 ----

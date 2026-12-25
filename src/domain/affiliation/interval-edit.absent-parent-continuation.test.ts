@@ -33,7 +33,7 @@ function material(options: { readonly pStart?: number; readonly underWAt200?: bo
     {
       featureId: fid('P'),
       series: {
-        entries: [entryOf('P', pStart, [aggregate('P', ['D'])], []), entryOf('P', 130, [aggregate('P', ['D', 'C'])], [], 145)],
+        entries: [entryOf('P', pStart, [aggregate('P')], []), entryOf('P', 130, [aggregate('P')], [], 145)],
       },
     },
     { featureId: fid('D'), series: { entries: [entryOf('D', pStart, [d.feature], d.vertices)] } },
@@ -44,7 +44,7 @@ function material(options: { readonly pStart?: number; readonly underWAt200?: bo
   return [
     ...histories.slice(0, 2),
     { featureId: fid('C'), series: { entries: [entryOf('C', 130, [c.feature], c.vertices), entryOf('C', 200, [cUnderW.feature], c.vertices)] } },
-    { featureId: fid('W'), series: { entries: [entryOf('W', 200, [aggregate('W', ['C'])], [])] } },
+    { featureId: fid('W'), series: { entries: [entryOf('W', 200, [aggregate('W')], [])] } },
   ];
 }
 
@@ -99,7 +99,7 @@ describe('editFeatureInterval — 延びた年の、前から居ない上位領�
     if (ddTile.feature.kind !== 'leaf') throw new Error('leaf');
     const dd: Feature = { ...ddTile.feature, directDomain: true };
     const before: readonly FeatureHistory[] = [
-      { featureId: fid('P'), series: { entries: [entryOf('P', 0, [aggregate('P', ['D', 'DD'])], [], 145)] } },
+      { featureId: fid('P'), series: { entries: [entryOf('P', 0, [aggregate('P')], [], 145)] } },
       { featureId: fid('D'), series: { entries: [entryOf('D', 0, [d.feature], d.vertices)] } },
       { featureId: fid('DD'), series: { entries: [entryOf('DD', 0, [dd], ddTile.vertices, 145)] } },
     ];
@@ -124,8 +124,8 @@ describe('editFeatureInterval — 延びた年の、前から居ない上位領�
     const dd: Feature = { ...ddTile.feature, directDomain: true };
     const before: readonly FeatureHistory[] = [
       { featureId: fid('P'), series: { entries: [
-        entryOf('P', 10, [aggregate('P', ['D','DD'])], [], 80),
-        entryOf('P', 120, [aggregate('P', ['D'])], [], 180),
+        entryOf('P', 10, [aggregate('P')], [], 80),
+        entryOf('P', 120, [aggregate('P')], [], 180),
       ] } },
       { featureId: fid('D'), series: { entries: [entryOf('D', 10, [d.feature], d.vertices)] } },
       { featureId: fid('DD'), series: { entries: [entryOf('DD', 30, [dd], ddTile.vertices, 80)] } },

@@ -17,7 +17,6 @@ export {
   type DirectDomainMintPorts,
   type DirectDomainForLeafResult,
   buildDirectDomainForLeaf,
-  promoteFeature,
 } from './promote';
 
 export {

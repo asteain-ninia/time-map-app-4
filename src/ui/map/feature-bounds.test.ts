@@ -177,7 +177,6 @@ describe('featureBoundsAt (HB5-3)', () => {
       asFeatureId('agg'),
       createBasicAttributes('agg', 1000, 1100),
       color,
-      [childA.id, childB.id],
     );
     let root = addFeature(emptyProject(), childA, a.vertices);
     root = addFeature(root, childB, b.vertices);
@@ -197,7 +196,6 @@ describe('featureBoundsAt (HB5-3)', () => {
       asFeatureId('agg-empty'),
       createBasicAttributes('empty', 1000, 1100),
       color,
-      [],
     );
     const root = addFeature(emptyProject(), aggregate, []);
     expect(featureBoundsAt(root, T, aggregate.id)).toBeNull();
@@ -278,7 +276,6 @@ describe('allFeaturesBoundsAt (全体表示)', () => {
       asFeatureId('gagg'),
       createBasicAttributes('gagg', 1000, 1100),
       color,
-      [childA.id, childB.id],
     );
     let root = addFeature(emptyProject(), childA, a.vertices);
     root = addFeature(root, childB, b.vertices);

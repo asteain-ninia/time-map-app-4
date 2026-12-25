@@ -85,7 +85,7 @@ describe('coloring 変異検査の穴 — 前後の隣り合いの差分', () =>
       parentId: fid('G'),
     });
     const top = createLeafFeature(fid('A'), createBasicAttributes('A', 0, 0), color, shape);
-    const g = createAggregateFeature(fid('G'), createBasicAttributes('G', 0, 0), color, [fid('A')]);
+    const g = createAggregateFeature(fid('G'), createBasicAttributes('G', 0, 0), color);
     const b = leaf('B', ['x', 'm', 'n']);
     // 前は A が G の中・B が最上位で層が違い辺なし。後はどちらも最上位で辺あり。
     expect(deltaEquals([inG, b, g], [top, b, g])).toBe(false);

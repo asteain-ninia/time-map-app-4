@@ -747,7 +747,7 @@ function nestedLoadProject(): DomainProject {
         series: {
           entries: [
             {
-              anchor: anchorOf('P-0', [a.feature, b.feature, aggregate('P', ['a', 'b'])], [...a.vertices, ...b.vertices]),
+              anchor: anchorOf('P-0', [a.feature, b.feature, aggregate('P')], [...a.vertices, ...b.vertices]),
               start: timePointYear(0),
               end: null,
             },
@@ -849,7 +849,7 @@ describe('開くときに、上位領域の歴史の錨の中の下位領域の�
           series: {
             entries: [
               {
-                anchor: anchorOf('P-100', [a.feature, b.feature, aggregate('P', ['a', 'b'])], [...a.vertices, ...b.vertices]),
+                anchor: anchorOf('P-100', [a.feature, b.feature, aggregate('P')], [...a.vertices, ...b.vertices]),
                 start: timePointYear(100),
                 end: null,
               },

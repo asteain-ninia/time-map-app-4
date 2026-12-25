@@ -28,9 +28,9 @@ function forestReferences(features: readonly Feature[], targetId: FeatureId) {
 
 describe('自分の系列の錨の参照を読む', () => {
   const child = leafTile('c', 0, 0, 2, 2, 'p').feature;
-  const parent = aggregate('p', ['c']);
-  const self = aggregate('s', ['s'], 's');
-  const both = aggregate('b', ['p', 'p'], 'p');
+  const parent = aggregate('p');
+  const self = aggregate('s', 's');
+  const both = aggregate('b', 'p');
 
   it('空・地物1件だけの錨を森を組まずに読み、同じ錨に居ない親子と自己参照も数える', () => {
     const snapshots = [[], [child], [parent], [self], [both]];
@@ -49,7 +49,7 @@ describe('自分の系列の錨の参照を読む', () => {
 
   it('複数地物の錨では重複 id の後勝ちと最初の位置を保つ', () => {
     const changed = leafTile('c', 0, 0, 2, 2, 'other').feature;
-    const parentChanged = aggregate('p', ['other']);
+    const parentChanged = aggregate('p');
     for (const features of [
       [child, parent, changed, parentChanged, both],
       [changed, parentChanged, both, child, parent],

@@ -154,7 +154,6 @@ describe('applyChosenRepairs — a repair that manufactures a NEW inconsistency 
       asFeatureId('bh-agg'),
       createBasicAttributes('連邦', 0, 100),
       COLOR,
-      [asFeatureId('bh-child')],
     );
     // 下位領域は自分の歴史の錨に置く（置き場は 1 通り）。4 つの頂点のうち 3 つだけを持つ → 「頂点が見つからない」行。
     return {

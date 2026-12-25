@@ -51,7 +51,7 @@ function history(id: string, records: readonly { start: TimePoint; end: TimePoin
   return {
     featureId: fid(id),
     series: { entries: records.map(({ start, end, parent }, i) =>
-      createAnchorEntry(anchorOf(`${id}-${String(i)}`, [aggregate(id, [], parent)], []), start, end)) },
+      createAnchorEntry(anchorOf(`${id}-${String(i)}`, [aggregate(id, parent)], []), start, end)) },
   };
 }
 
@@ -152,11 +152,11 @@ describe('B247: 所属先の最初の時点を探す判定', () => {
         series: {
           entries: [
             createAnchorEntry(
-              anchorOf('x-0', [aggregate('X', []), aggregate('G', [], 'X')], []),
+              anchorOf('x-0', [aggregate('X'), aggregate('G', 'X')], []),
               timePointYear(0),
               timePointYear(10),
             ),
-            createAnchorEntry(anchorOf('x-1', [aggregate('X', [])], []), timePointYear(30), null),
+            createAnchorEntry(anchorOf('x-1', [aggregate('X')], []), timePointYear(30), null),
           ],
         },
       },
@@ -261,7 +261,7 @@ describe('B389: 形だけ無い期間を越えるかどうかを選ぶ（復活�
         featureId: fid('A'),
         series: {
           entries: [
-            createAnchorEntry(anchorOf('a-1500', [aggregate('A', ['C'])], []), timePointYear(1500), null),
+            createAnchorEntry(anchorOf('a-1500', [aggregate('A')], []), timePointYear(1500), null),
           ],
         },
       },

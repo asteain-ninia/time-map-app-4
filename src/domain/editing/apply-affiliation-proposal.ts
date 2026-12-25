@@ -21,7 +21,6 @@ import { absorbRepeatedAnchorsAfterEdit } from '../affiliation/absorb-repeated-a
 import type { AffiliationProposal } from '../affiliation/proposal';
 import { dropVacatedAggregates, withAncestors } from '../affiliation/vacated-aggregates';
 import { cutDormantRecordsOfMoved } from '../affiliation/direct-domain-records';
-import { syncAggregateChildIds as syncAggregateChildIdsInHistories } from '../affiliation/interval-edit';
 import { AffiliationParentCycleError } from '../affiliation/parent-cycle-refusal';
 import { scrubReferencesToVanished } from '../affiliation/vanished-references';
 import { MSG_AFFILIATION_OPERATION_NAME } from '../affiliation/messages';
@@ -64,7 +63,7 @@ export interface AffiliationSnapshot {
   readonly nextFeatures: readonly Feature[];
   /** New上位領域 (aggregate) + FR-37 直轄領 ids born here — each gets a fresh history. */
   readonly createdIds: readonly FeatureId[];
-  /** Continuing features whose parentId / childIds were repointed — rewritten in place. */
+  /** Continuing features whose parentId was repointed — rewritten in place. */
   readonly survivedTouchedIds: readonly FeatureId[];
   /**
    * 利用者が所属変更のダイアログで付けた直轄領の名前（空欄なら無い。{@link AffiliationProposal.directDomainNameOverride}）。
@@ -146,9 +145,9 @@ function refuseParentCycle(
  * anchor time (FR-46〜FR-49 / FR-94, 教訓 5.11 / 5.20 / 5.23). It mirrors
  * {@link applyMergeProposal}'s lifecycle discipline against the SAME time-correct
  * containment helpers (past-edit only the anchor at the time, preserve siblings):
- *   - `survivedTouchedIds`: targets + existing parents whose parentId / childIds were
- *     repointed — rewritten in place with their after-state. An aggregate emptied of all
- *     下位領域 keeps its record (only its childIds change); that it does not exist in those
+ *   - `survivedTouchedIds`: targets whose parentId was repointed and 形状持ち末端 that
+ *     gained children — rewritten in place with their after-state. The records of the 上位領域
+ *     are not rewritten; that an aggregate emptied of all 下位領域 does not exist in those
  *     years is read from the records (`hierarchy/existence.ts`), so it is back in the year a
  *     下位領域 points to it again (B229 / B259);
  *   - `createdIds`: new上位領域 born by a `create` decision (帰属 / 連邦化 / 自治化) —
@@ -241,8 +240,8 @@ export function applyAffiliationProposal(
   // 1. 移す地物の後ろの記録へ新しい所属を引き継ぐ（規則と理由は下の手順 3b の注記）。
   histories = applyParentCarry(histories, carryPlans, (id) => afterById.get(id)?.parentId, calendar);
 
-  // 2. Survived-but-touched (reparented targets + re-synced parents): rewrite in place with
-  // their after-state (parentId / childIds repointed by the proposal). A 形状持ち末端 that
+  // 2. Survived-but-touched (reparented targets): rewrite in place with
+  // their after-state (parentId repointed by the proposal). A 形状持ち末端 that
   // gained children becomes a shapeless aggregate here — it cites no vertices (its 元形状
   // survives as the separate FR-37 直轄領 created in step 3), so its stale shape vertices
   // are pruned; no new vertices ride into a survived feature.
@@ -293,9 +292,8 @@ export function applyAffiliationProposal(
 
   // 3b. **移す地物の後ろの記録へ新しい所属を引き継ぐ**（B160。`affiliation/parent-carry.ts` の規則）。
   // 手順 2 の書き込みは移す地物の次の記録の手前までしか効かないので、引き継がないと次の記録の年から
-  // 黙って元の所属へ戻り、しかも行き先の子の並びには残って食い違っていた。所属が本当に変わる記録で
-  // 止める。そのうえで、触った上位領域（元・行き先・新しく作ったもの）の子の並びを確定の年以後、実際の所属に
-  // 揃える（確定の年より前の一覧は書かれたまま残す。B359）。下位領域を全部失った上位領域の記録は終わらせない
+  // 黙って元の所属へ戻る。所属が本当に変わる記録で止める。上位領域（元・行き先・新しく作ったもの）の記録は、
+  // 下位領域が出入りしても書き換えない。下位領域を全部失った上位領域の記録も終わらせない
   // （その年に存在しないことは読む側が決める。新しく作った上位領域も同じ）。引き継ぎの書き込みそのものは手順 1 で
   // 済ませてある。
 
@@ -328,7 +326,6 @@ export function applyAffiliationProposal(
         : { directDomainName: { name: snapshot.directDomainNameOverride, from: anchorTime } }),
     });
   }
-  const touchedParents = new Set<FeatureId>();
   /**
    * 移す地物が確定の年に指していた上位領域（この確定で下位領域を失いうる上位領域）。引き継ぎは所属が変わる記録で止まる
    * ので、新しい所属を書く記録が編集の前に指していた上位領域は、これだけ。
@@ -336,31 +333,13 @@ export function applyAffiliationProposal(
   const leftParents = new Set<FeatureId>();
   for (const plan of carryPlans) {
     if (plan.oldParentId === undefined) continue;
-    touchedParents.add(plan.oldParentId);
     leftParents.add(plan.oldParentId);
   }
-  for (const id of snapshot.targetIds) {
-    const parentId = afterById.get(id)?.parentId;
-    if (parentId !== undefined) touchedParents.add(parentId);
-  }
-  for (const id of snapshot.createdIds) {
-    const created = afterById.get(id);
-    if (created?.kind === FEATURE_KIND.Aggregate) touchedParents.add(id);
-    // 新しく作った上位領域の置き場（既存の上位領域）も、後の記録の子の並びを揃える（B160 の審査）。
-    if (created?.parentId !== undefined && !createdSet.has(created.parentId)) touchedParents.add(created.parentId);
-  }
-  if (touchedParents.size > 0) {
-    histories = syncAggregateChildIdsInHistories(histories, touchedParents, calendar, undefined, {
-      notBefore: anchorTime,
-    });
-  }
-
   // 行き先が確定の年には **集約地物** でも、後の年に形を持つ末端へ戻る記録を持つことがある（末端へ地物を移した
   // 後、その地物が去った年から行き先は末端へ戻る。アプリ自身が作る形）。手順 3b で移した地物がその年にも行き先の
   // 下に居るなら、その記録も同じ 1 本で集約地物 ＋ 直轄領に作り替える（作り替えないと「子を持つ末端」が残る）。
   // 直轄領は、行き先が前から持っているものがあれば使い回す（所有者の裁定 2026-11-03「直轄領を 1 つに保つ」）。
   // 末端へ戻る記録が無ければ何もしない。形が解けなければ、手順 3c と同じ断りで確定させない。
-  // - 子の並びを揃えた **後** に行う。
   // - 見る行き先は、移した地物の行き先と、新しく作った上位領域の置き場（どちらも既にある上位領域）。
   // - 触るのは確定の年から後に始まる記録だけ（前の年に「子を持つ末端」の記録が残っていても、今回は直さない）。
   // - 使い回す直轄領は **編集の前から** その行き先の直轄領だったもの。いま移した地物が別の上位領域の直轄領

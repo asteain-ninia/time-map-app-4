@@ -89,6 +89,7 @@ import {
 } from './split-merge-knife-geometry.arbitraries';
 import { createGeoParams } from '../geo/geo-params';
 import { multiPolygonAreaKm2 } from '../geo/geodesy';
+import { childIdsIn } from '../hierarchy/fixtures-existence';
 
 /** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */
 const KNIFE_TEST_GEO = createGeoParams(40075, 0);
@@ -337,11 +338,11 @@ describe('metamorphic: split then merge-back (op . inverse-op == identity area)'
 });
 
 // ---------------------------------------------------------------------------
-// 4. Merge forest validity: childIds == direct children set (hierarchy 妥当)
+// 4. Merge forest validity: direct children per parentId (hierarchy 妥当)
 // ---------------------------------------------------------------------------
 
 describe('merge hierarchy / forest validity (fast-check, seed=1001)', () => {
-  it('aggregate merge: result aggregate childIds equal its direct children (派生集約 = 子の和)', () => {
+  it('aggregate merge: the result aggregate has the expected direct children (派生集約 = 子の和)', () => {
     fc.assert(
       fc.property(fc.integer({ min: 2, max: 5 }), (numAgg) => {
         const features = [];
@@ -364,7 +365,7 @@ describe('merge hierarchy / forest validity (fast-check, seed=1001)', () => {
             ),
           );
           features.push(
-            createAggregateFeature(aggId, createBasicAttributes(`A${i}`, 0, 100), COLOR, [childId]),
+            createAggregateFeature(aggId, createBasicAttributes(`A${i}`, 0, 100), COLOR),
           );
         }
         const vertices = createVertexStore(verts);
@@ -380,14 +381,7 @@ describe('merge hierarchy / forest validity (fast-check, seed=1001)', () => {
         if (r.status !== MERGE_STATUS.Proposal) return;
         const p = r.proposal;
         const forest = buildForest(p.nextFeatures);
-        // For every aggregate in the result, its declared childIds == the forest's
-        // direct children (the "derived aggregate = sum of children" invariant).
-        for (const fe of p.nextFeatures) {
-          if (fe.kind !== 'aggregate') continue;
-          const declared = [...fe.childIds].sort();
-          const actual = [...directChildIds(forest, fe.id)].sort();
-          expect(declared).toEqual(actual);
-        }
+        for (const fe of p.nextFeatures) expect(walkToRoot(forest, fe.id).cyclic).toBe(false);
         // No duplicate feature ids.
         const ids = p.nextFeatures.map((x) => x.id);
         expect(new Set(ids).size).toBe(ids.length);
@@ -534,11 +528,11 @@ describe('seed=1004 — save ∘ load == identity via real U14 persistence path'
 // --- (D) forest validity with aggregates interleaved ------------------------
 //
 // Build N leaves, give each its own aggregate parent, then aggregate-merge a
-// random subset. After the merge the result aggregate's childIds must equal its
-// forest direct children, no parent link may be cyclic, and no feature may be its
+// random subset. After the merge the result aggregate must have the expected
+// direct children, no parent link may be cyclic, and no feature may be its
 // own ancestor.
 
-describe('seed=1004 — forest validity (aggregate childIds == direct children, acyclic)', () => {
+describe('seed=1004 — forest validity (aggregate direct children per parentId, acyclic)', () => {
   it('aggregate-merge of a random subset keeps the forest a valid森 (派生集約 = 子の和)', () => {
     fc.assert(
       fc.property(
@@ -564,7 +558,7 @@ describe('seed=1004 — forest validity (aggregate childIds == direct children, 
               ),
             );
             features.push(
-              createAggregateFeature(aggId, createBasicAttributes(`A${i}`, i, 100 + i), COLOR, [childId]),
+              createAggregateFeature(aggId, createBasicAttributes(`A${i}`, i, 100 + i), COLOR),
             );
           }
           // Pick the aggregates whose mask bit is set (≥2 to make a merge meaningful).
@@ -593,12 +587,6 @@ describe('seed=1004 — forest validity (aggregate childIds == direct children, 
             // Acyclic parent chain (educated by walkToRoot's cycle detection).
             const walk = walkToRoot(forest, fe.id);
             expect(walk.cyclic).toBe(false);
-            // 派生集約 = 子の和: every aggregate's declared childIds == direct children.
-            if (fe.kind === 'aggregate') {
-              const declared = [...fe.childIds].sort();
-              const actual = [...directChildIds(forest, fe.id)].sort();
-              expect(declared).toEqual(actual);
-            }
             // Period ordering on every surviving feature (startYear <= endYear).
             expect(fe.attributes.startYear).toBeLessThanOrEqual(fe.attributes.endYear);
           }
@@ -759,20 +747,7 @@ describe('seed=21001 — merge propertyInherit carries the source feature proper
 // --- (P3) merge with parentCreate / parentExisting (realizeParent branches) --
 
 describe('seed=21001 — merge parentCreate / parentExisting build a valid forest', () => {
-  // FIXED (bug-hunt round 2, seed=21001) — REGRESSION GUARD. A LeafOnly merge with
-  // a `parentCreate` decision creates a NEW parent aggregate via realizeParent
-  // (merge/proposal.ts) with an EMPTY childIds list, and the result leaf is
-  // re-parented to it (parentId = createdAggregate.id). Before the fix,
-  // assembleLeafOnly never called resyncChildLists, so the created
-  // aggregate's authoritative `childIds` stayed `[]` while its actual forest
-  // direct-children = [resultLeaf]. The assembleAggregateResult path DID sync;
-  // the leaf path did not. The 派生集約 = 子の和 invariant was therefore violated,
-  // and because serialize.ts persists `childIds` verbatim and projectsEqual
-  // compares it, the broken parent round-tripped as childless — a latent
-  // data-integrity defect. The fix runs resyncChildLists over the LeafOnly
-  // nextFeatures (parentId as the single source of truth). This test now PASSES
-  // and pins that the desync can never silently regress.
-  it('parentCreate merge yields a NEW aggregate whose childIds == forest direct children', () => {
+  it('parentCreate merge yields a NEW aggregate that owns the result leaf', () => {
     fc.assert(
       fc.property(dim, dim, flags(), (w, h, f) => {
         const params = makeParams(w, h, f);
@@ -825,11 +800,6 @@ describe('seed=21001 — merge parentCreate / parentExisting build a valid fores
         const forest = buildForest(mp.nextFeatures);
         for (const fe of mp.nextFeatures) {
           expect(walkToRoot(forest, fe.id).cyclic).toBe(false);
-          if (fe.kind === 'aggregate') {
-            const declared = [...fe.childIds].sort();
-            const actual = [...directChildIds(forest, fe.id)].sort();
-            expect(declared).toEqual(actual);
-          }
           expect(fe.attributes.startYear).toBeLessThanOrEqual(fe.attributes.endYear);
         }
       }),
@@ -866,7 +836,6 @@ describe('seed=21001 — merge parentCreate / parentExisting build a valid fores
           existingAggId,
           createBasicAttributes('existing', 0, 100),
           COLOR,
-          [],
         );
 
         const mergeRes = buildMergeProposal({
@@ -896,13 +865,13 @@ describe('seed=21001 — merge parentCreate / parentExisting build a valid fores
   });
 
   // REGRESSION (bug-hunt round 2): a LeafOnly merge with a non-None parent
-  // decision must leave every aggregate's declared childIds in sync with the
-  // forest's direct children (派生集約 = 子の和), AND must survive the REAL
+  // decision must leave every aggregate with the expected
+  // direct children (派生集約 = 子の和), AND must survive the REAL
   // persistence round-trip (serialize → parse → deserialize → projectsEqual) with
   // the parent NOT round-tripping as childless. This is the minimal, seeded
   // counterexample from the report (seed=21001), exercised through the actual U14
   // persistence boundary for both parentCreate and parentExisting.
-  it('regression: LeafOnly merge under a parent keeps childIds synced + persistence round-trips the non-empty parent', () => {
+  it('regression: LeafOnly merge under a parent keeps direct children synced + persistence round-trips the non-empty parent', () => {
     const buildSplitProducts = () => {
       const params = makeParams(20, 20, { leftHole: false, enclave: false, rightHole: false });
       const { feature, store, cutX } = holeyLeaf(params);
@@ -927,18 +896,13 @@ describe('seed=21001 — merge parentCreate / parentExisting build a valid fores
       return { inheritor, newLeaf, postStore };
     };
 
-    // Assert: every aggregate's declared childIds equals its forest direct
-    // children, AND the project round-trips through the real persistence path
-    // preserving the (non-empty) parent's childIds.
+    // Assert: the merged-under parent has the result leaf as a child, AND the project
+    // round-trips through the real persistence path.
     const assertSynced = (mp: { nextFeatures: readonly Feature[]; nextVertices: VertexStore }) => {
       const forest = buildForest(mp.nextFeatures);
       let sawNonEmptyAgg = false;
       for (const fe of mp.nextFeatures) {
-        if (fe.kind !== 'aggregate') continue;
-        const declared = [...fe.childIds].sort();
-        const actual = [...directChildIds(forest, fe.id)].sort();
-        expect(declared).toEqual(actual);
-        if (actual.length > 0) sawNonEmptyAgg = true;
+        if (fe.kind === 'aggregate' && directChildIds(forest, fe.id).length > 0) sawNonEmptyAgg = true;
       }
       // The merged-under parent must have the result leaf as a child (not []).
       expect(sawNonEmptyAgg).toBe(true);
@@ -949,8 +913,6 @@ describe('seed=21001 — merge parentCreate / parentExisting build a valid fores
       const project = worldToProject(world);
       const reloaded = saveThenLoad(project);
       expect(reloaded).toBeDefined();
-      // serialize persists childIds verbatim — confirm the parent's childIds
-      // survives serialize → parse round-trip non-empty (the defect made it []).
       const manifest = serialize(project);
       const reparsed = parseManifest(JSON.parse(JSON.stringify(manifest)));
       expect(isParsed(reparsed)).toBe(true);
@@ -972,10 +934,8 @@ describe('seed=21001 — merge parentCreate / parentExisting build a valid fores
       const mp = mergeRes.proposal;
       const agg = mp.nextFeatures.find((x) => x.kind === 'aggregate');
       expect(agg).toBeDefined();
-      // The created aggregate's childIds is the result leaf — NOT [] (the defect).
-      if (agg && agg.kind === 'aggregate') {
-        expect([...agg.childIds]).toEqual([mp.resultFeatureId]);
-      }
+      // The created aggregate's only child is the result leaf.
+      expect(childIdsIn(mp.nextFeatures, agg!.id)).toEqual([mp.resultFeatureId]);
       assertSynced(mp);
     }
 
@@ -987,7 +947,6 @@ describe('seed=21001 — merge parentCreate / parentExisting build a valid fores
         existingAggId,
         createBasicAttributes('existing', 0, 100),
         COLOR,
-        [],
       );
       const mergeRes = buildMergeProposal({
         features: [inheritor, newLeaf, existingAgg],
@@ -1002,12 +961,9 @@ describe('seed=21001 — merge parentCreate / parentExisting build a valid fores
       const mp = mergeRes.proposal;
       const reAgg = mp.nextFeatures.find((x) => x.id === existingAggId);
       expect(reAgg?.kind).toBe('aggregate');
-      // The existing aggregate now declares the result leaf as a child — NOT [].
-      if (reAgg && reAgg.kind === 'aggregate') {
-        expect([...reAgg.childIds]).toEqual([mp.resultFeatureId]);
-      }
-      // The existing aggregate's childIds change is reported as a survived touch.
-      expect(mp.survivedTouchedIds).toContain(existingAggId);
+      // The existing aggregate now has the result leaf as its only child, and its record is not rewritten.
+      expect(childIdsIn(mp.nextFeatures, existingAggId)).toEqual([mp.resultFeatureId]);
+      expect(mp.survivedTouchedIds).not.toContain(existingAggId);
       assertSynced(mp);
     }
   });
@@ -1186,7 +1142,7 @@ describe('seed=21002 — aggregate-only merge flattens grandchildren (派生集�
               );
             }
             features.push(
-              createAggregateFeature(aggId, createBasicAttributes(`A${i}`, 0, 100), COLOR, childIds),
+              createAggregateFeature(aggId, createBasicAttributes(`A${i}`, 0, 100), COLOR),
             );
           }
           const vertices = createVertexStore(verts);
@@ -1219,14 +1175,9 @@ describe('seed=21002 — aggregate-only merge flattens grandchildren (派生集�
             expect(child?.parentId).toBe(result.id);
           }
 
-          // 派生集約 = 子の和: declared childIds == forest direct children == all grandchildren.
+          // 派生集約 = 子の和: the result's children are all the grandchildren.
           const forest = buildForest(p.nextFeatures);
-          if (result.kind === 'aggregate') {
-            const declared = [...result.childIds].sort();
-            const actual = [...directChildIds(forest, result.id)].sort();
-            expect(declared).toEqual(actual);
-            expect(actual).toEqual([...allChildIds].sort());
-          }
+          expect([...directChildIds(forest, result.id)].sort()).toEqual([...allChildIds].sort());
           // Acyclic + no duplicate ids + period ordering on every survivor.
           const ids = p.nextFeatures.map((x) => x.id);
           expect(new Set(ids).size).toBe(ids.length);
@@ -1244,7 +1195,7 @@ describe('seed=21002 — aggregate-only merge flattens grandchildren (派生集�
 // --- (N3) parentCreate with above:parentExisting (two-segment chain) --------
 
 describe('seed=21002 — parentCreate above an existing top (realizeParent aboveId branch)', () => {
-  it('result→createdAgg→existingTop is acyclic; created agg parent is the existing top; childIds synced', () => {
+  it('result→createdAgg→existingTop is acyclic; created agg parent is the existing top; direct children synced', () => {
     fc.assert(
       fc.property(dim, dim, flags(), (w, h, f) => {
         const params = makeParams(w, h, f);
@@ -1273,7 +1224,6 @@ describe('seed=21002 — parentCreate above an existing top (realizeParent above
           existingTopId,
           createBasicAttributes('top', 0, 200),
           COLOR,
-          [],
         );
 
         const mergeRes = buildMergeProposal({
@@ -1317,19 +1267,11 @@ describe('seed=21002 — parentCreate above an existing top (realizeParent above
         expect(new Set(ids).size).toBe(ids.length);
         for (const fe of mp.nextFeatures) {
           expect(walkToRoot(forest, fe.id).cyclic).toBe(false);
-          if (fe.kind === 'aggregate') {
-            const declared = [...fe.childIds].sort();
-            const actual = [...directChildIds(forest, fe.id)].sort();
-            expect(declared).toEqual(actual);
-          }
           expect(fe.attributes.startYear).toBeLessThanOrEqual(fe.attributes.endYear);
         }
-        // The mid aggregate declares the result leaf; the existing top declares the mid.
-        if (mid.kind === 'aggregate') expect([...mid.childIds]).toEqual([mp.resultFeatureId]);
-        const topAfter = mp.nextFeatures.find((x) => x.id === existingTopId);
-        if (topAfter && topAfter.kind === 'aggregate') {
-          expect([...topAfter.childIds]).toEqual([mid.id]);
-        }
+        // The mid aggregate owns the result leaf; the existing top owns the mid.
+        expect(childIdsIn(mp.nextFeatures, mid.id)).toEqual([mp.resultFeatureId]);
+        expect(childIdsIn(mp.nextFeatures, existingTopId)).toEqual([mid.id]);
       }),
       { seed: SEED_21002, numRuns: RUNS_21002 },
     );
@@ -1565,7 +1507,7 @@ describe('seed=21003 — MIXED merge (leaf + aggregate) flattens + keeps the lea
             );
           }
           features.push(
-            createAggregateFeature(aggId, createBasicAttributes('A', 0, 100), COLOR, childIds),
+            createAggregateFeature(aggId, createBasicAttributes('A', 0, 100), COLOR),
           );
 
           // One STANDALONE top-level leaf (no parent) — the mixed second target.
@@ -1617,15 +1559,9 @@ describe('seed=21003 — MIXED merge (leaf + aggregate) flattens + keeps the lea
             expect(child?.parentId).toBe(result.id);
           }
 
-          // 派生集約 = 子の和: declared childIds == forest direct children == K leaves + standalone.
+          // 派生集約 = 子の和: the result's children are the K leaves + standalone.
           const forest = buildForest(p.nextFeatures);
-          if (result.kind === 'aggregate') {
-            const declared = [...result.childIds].sort();
-            const actual = [...directChildIds(forest, result.id)].sort();
-            expect(declared).toEqual(actual);
-            const expected = [...childIds, standaloneId].sort();
-            expect(actual).toEqual(expected);
-          }
+          expect([...directChildIds(forest, result.id)].sort()).toEqual([...childIds, standaloneId].sort());
 
           // No duplicate ids; acyclic; period ordering on every survivor.
           const ids = p.nextFeatures.map((x) => x.id);
@@ -1778,10 +1714,10 @@ describe('seed=21003 — stateful forest world: split / mixed-merge / reparent k
   });
 });
 
-// --- (M5) parentExisting LeafOnly merge: childIds sync survives real U14 path -
+// --- (M5) parentExisting LeafOnly merge: direct children sync survives real U14 path -
 
-describe('seed=21003 — LeafOnly merge under an existing aggregate: childIds synced + persists non-empty', () => {
-  it('the existing parent declares the result leaf and that childIds survives serialize → parse', () => {
+describe('seed=21003 — LeafOnly merge under an existing aggregate: direct children synced + persists non-empty', () => {
+  it('the existing parent declares the result leaf and that direct children survives serialize → parse', () => {
     fc.assert(
       fc.property(dim, dim, flags(), (w, h, f) => {
         const params = makeParams(w, h, f);
@@ -1809,7 +1745,6 @@ describe('seed=21003 — LeafOnly merge under an existing aggregate: childIds sy
           existingAggId,
           createBasicAttributes('existing', 0, 100),
           COLOR,
-          [],
         );
 
         const mergeRes = buildMergeProposal({
@@ -1824,28 +1759,20 @@ describe('seed=21003 — LeafOnly merge under an existing aggregate: childIds sy
         if (mergeRes.status !== MERGE_STATUS.Proposal) return;
         const mp = mergeRes.proposal;
 
-        // The existing aggregate now declares EXACTLY the result leaf (not []).
+        // The existing aggregate now has EXACTLY the result leaf, and its record is not rewritten.
         const reAgg = mp.nextFeatures.find((x) => x.id === existingAggId);
         expect(reAgg?.kind).toBe('aggregate');
-        if (reAgg && reAgg.kind === 'aggregate') {
-          expect([...reAgg.childIds]).toEqual([mp.resultFeatureId]);
-        }
-        // Reported as a survived (touched) feature.
-        expect(mp.survivedTouchedIds).toContain(existingAggId);
+        expect(childIdsIn(mp.nextFeatures, existingAggId)).toEqual([mp.resultFeatureId]);
+        expect(mp.survivedTouchedIds).not.toContain(existingAggId);
 
         // 派生集約 = 子の和 over the whole result; acyclic.
         const forest = buildForest(mp.nextFeatures);
         for (const fe of mp.nextFeatures) {
           expect(walkToRoot(forest, fe.id).cyclic).toBe(false);
-          if (fe.kind === 'aggregate') {
-            const declared = [...fe.childIds].sort();
-            const actual = [...directChildIds(forest, fe.id)].sort();
-            expect(declared).toEqual(actual);
-          }
         }
 
         // Real U14 persistence: the project (with the non-empty aggregate carried
-        // through the histories) must round-trip with the parent's childIds intact.
+        // through the histories) must round-trip with the parent's direct children intact.
         const project = worldToProject21003(mp.nextFeatures, mp.nextVertices);
         const manifest = serialize(project);
         const reparsed = parseManifest(JSON.parse(JSON.stringify(manifest)));
@@ -1975,7 +1902,6 @@ describe('seed=21004 — precondition rejections are pure no-ops with the right 
           parentAggId,
           createBasicAttributes('parent', 0, 100),
           COLOR,
-          [childId],
         );
         const features: Feature[] = [child, parentAgg];
         const before = featureWorldSnapshot(features, store);
@@ -2038,7 +1964,6 @@ describe('seed=21004 — precondition is a hard guard (metamorphic: drop the rel
           parentAggId,
           createBasicAttributes('parent', 0, 100),
           COLOR,
-          [childId, otherLeafId],
         );
         const features: Feature[] = [child, otherLeaf, parentAgg];
 

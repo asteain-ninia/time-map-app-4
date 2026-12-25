@@ -65,7 +65,7 @@ function wideWorld(center: number, random: () => number, later: boolean, aggrega
       );
     }
   }
-  if (aggregate) histories.push(hist('P', [{ year: -500, features: [aggOf('P', children)], vertices: [] }]));
+  if (aggregate) histories.push(hist('P', [{ year: -500, features: [aggOf('P')], vertices: [] }]));
   const l: P[] = [['l0', fold(center - 140), 35], ['l1', fold(center - 20), 30], ['l2', fold(center + 130), 33]];
   const m: P[] = [l[1]!, ['m1', fold(center - 10), 45], ['m2', fold(center + 150), 48]];
   histories.push(hist('L', [{ year: -500, features: [lineOf('L', l.map((p) => p[0]))], vertices: verts(l) }]));

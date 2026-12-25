@@ -493,7 +493,7 @@ describe('まっすぐな所の頂点の削除は、見ている年から効く�
 
   it('直轄領と下位領域の境の途中の頂点も、見ている年から両方から消える。上位領域には歴史の錨を増やさない', () => {
     const root = project([
-      hist('P', [{ year: 0, features: [aggOf('P', ['H', 'D'])], vertices: [] }]),
+      hist('P', [{ year: 0, features: [aggOf('P')], vertices: [] }]),
       hist('H', [{ year: 0, features: [leafOf('H', ['h0', 'q', 'd', 'p', 'h3'], { parent: 'P' })], vertices: V }]),
       hist('D', [{ year: 0, features: [leafOf('D', ['q', 'd1', 'd2', 'p', 'd'], { parent: 'P', directDomain: true })], vertices: V }]),
     ]);
@@ -515,7 +515,7 @@ describe('まっすぐな所の頂点の削除は、見ている年から効く�
   it('直轄領が存在しない年に削除しても、直轄領の記録からも消え、上位領域が始まる年に境が共有頂点でつながったまま', () => {
     // P は 2000 年から始まるので、直轄領 D はそれまで存在しない。1000〜2000 年は N が同じ場所に居る。
     const root = project([
-      hist('P', [{ year: 2000, features: [aggOf('P', ['H', 'D'])], vertices: [] }]),
+      hist('P', [{ year: 2000, features: [aggOf('P')], vertices: [] }]),
       hist('H', [{ year: 0, features: [leafOf('H', ['h0', 'q', 'd', 'p', 'h3'], { parent: 'P' })], vertices: V }]),
       hist('D', [{ year: 0, features: [leafOf('D', ['q', 'd1', 'd2', 'p', 'd'], { parent: 'P', directDomain: true })], vertices: V }]),
       hist('N', [{ year: 1000, end: 2000, features: [leafOf('N', ['q', 'd1', 'd2', 'p', 'd'])], vertices: V }]),

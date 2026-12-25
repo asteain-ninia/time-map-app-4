@@ -96,10 +96,10 @@ describe('入れ子の合成データ', () => {
   });
 });
 
-describe('入れ子の合成データで、集約地物だけを前の年から始める形（保存の前の確認の板を開く E2E の材料。B74-2）', () => {
-  it('900 年から集約地物、1000 年から下位領域: 保存の前の確認は止めずに聞き、理由を名前と年で言い、次に開いたときの直し方まで言う', () => {
-    const project = buildSyntheticNestedProject(base, 2, [1000], { parentStartsAt: 900 });
-    expect(seriesOf(project, SYNTHETIC_NEST_PARENT_ID)?.entries.map((e) => e.start.year)).toEqual([900]);
+describe('入れ子の合成データで、集約地物が 1 枚の面のまま下位領域を持つ年がある形（保存の前の確認の板を開く E2E の材料）', () => {
+  it('900〜1000 年は 1 枚の面: 保存の前の確認は止めずに聞き、理由を名前と年で言い、次に開いたときの直し方まで言う', () => {
+    const project = buildSyntheticNestedProject(base, 2, [1000], { leafParentFrom: 900 });
+    expect(seriesOf(project, SYNTHETIC_NEST_PARENT_ID)?.entries.map((e) => e.start.year)).toEqual([900, 1000]);
     const problems = checkBeforeSave(project, calendar);
     expect(problems.length).toBeGreaterThan(0);
     expect(problems.filter(isBlockingPreSaveProblem)).toEqual([]);

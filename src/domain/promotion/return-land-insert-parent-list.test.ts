@@ -1,6 +1,6 @@
 // 先読み審査（範囲1・止める指摘）: 下位領域の開始年を後ろへ動かして上位領域が
 // 1 枚の面として差し込まれると、その上位領域（祖父）の一覧に差し込んだ地物が
-// 入らないまま確定していた。
+// 入らないまま確定していた。今は一覧を持たず、下位領域は所属だけで決まる。
 import { describe, expect, it } from 'vitest';
 import { changeStart } from '../anchor-series';
 import { editFeatureInterval } from '../affiliation/interval-edit';
@@ -9,6 +9,8 @@ import type { Feature } from '../feature';
 import type { FeatureHistory } from '../persistence/serialize';
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
+import { childIdsIn } from '../hierarchy/fixtures-existence';
+import { recordedSliceAt } from '../hierarchy/existence';
 
 const calendar = getCalendar('gregorian');
 const y = timePointYear;
@@ -40,13 +42,13 @@ function base(): FeatureHistory[] {
   const l1Top = leafTile('L1', 10, 0, 10, 10, undefined, [l0, a1Leaf]);
   return [
     hist('A0', [
-      entry('A0', 1200, [aggregate('A0', ['L0'])], []),
-      entry('A0', 1400, [aggregate('A0', ['L0', 'A1'])], []),
-      entry('A0', 1800, [aggregate('A0', ['L0'])], []),
+      entry('A0', 1200, [aggregate('A0')], []),
+      entry('A0', 1400, [aggregate('A0')], []),
+      entry('A0', 1800, [aggregate('A0')], []),
     ]),
     hist('A1', [
       entry('A1', 1400, [a1Leaf.feature], a1Leaf.vertices, 1600),
-      entry('A1', 1600, [aggregate('A1', ['L1'], 'A0')], [], 1800),
+      entry('A1', 1600, [aggregate('A1', 'A0')], [], 1800),
     ]),
     hist('L0', [entry('L0', 1200, [l0.feature], l0.vertices)]),
     hist('L1', [
@@ -56,25 +58,15 @@ function base(): FeatureHistory[] {
   ];
 }
 
-describe('差し込んだ 1 枚の面の上位領域の一覧', () => {
-  it('L1 の開始年を 1600→1750 年へ動かしても、A0 の 1600 年の一覧に A1 が入る', () => {
+describe('差し込んだ 1 枚の面の上位領域', () => {
+  it('L1 の開始年を 1600→1750 年へ動かしても、A0 は 1600 年に A1 を下位領域に持つ', () => {
     const histories = base();
     const l1Anchor = histories.find((h) => h.featureId === fid('L1'))!.series.entries[0]!.anchor.id;
     const r = editFeatureInterval(histories, fid('L1'), (s) => changeStart(s, l1Anchor, y(1750), calendar), calendar);
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    const a0 = r.histories.find((h) => h.featureId === fid('A0'))!;
-    const at1600 = a0.series.entries.find(
-      (e, i) =>
-        e.start.year <= 1600 &&
-        (a0.series.entries[i + 1] === undefined || a0.series.entries[i + 1]!.start.year > 1600) &&
-        (e.end === null || e.end.year > 1600),
-    );
-    const feature = at1600?.anchor.snapshot.features.find((f) => f.id === fid('A0'));
-    expect(feature?.kind).toBe('aggregate');
-    if (feature?.kind === 'aggregate') {
-      expect([...feature.childIds].sort()).toEqual([fid('A1'), fid('L0')].sort());
-    }
+    // 差し込んだ A1 は、1600 年に A0 の下位領域に数えられる。
+    expect([...childIdsIn(recordedSliceAt(r.histories, y(1600), calendar).features, fid('A0'))].sort()).toEqual([fid('A1'), fid('L0')]);
     // A1 は 1600〜1750 年に 1 枚の面（親 A0）として居る。
     const a1 = r.histories.find((h) => h.featureId === fid('A1'))!;
     const a1At1600 = a1.series.entries

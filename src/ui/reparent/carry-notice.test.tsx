@@ -30,16 +30,16 @@ function histories(): readonly FeatureHistory[] {
   const q = leafTile('Q', 10, 0, 10, 10, 'N');
   const qd = leafTile('Q', 10, 0, 10, 10, 'D');
   const d1 = leafTile('D1', 0, 40, 10, 10, 'D');
-  const n = (kids: string[]) => aggregate('N', kids);
+  const n = () => aggregate('N');
   const vertices = [...p.vertices, ...q.vertices];
   return eachInOwnSeries([
     {
       featureId: fid('N'),
       series: {
         entries: [
-          createAnchorEntry(anchorOf('n0', [n(['P', 'Q']), p.feature, q.feature], vertices), y(0), null),
-          createAnchorEntry(anchorOf('n1', [n(['P', 'Q']), p.feature, q.feature], vertices), y(3500), null),
-          createAnchorEntry(anchorOf('n2', [n(['P']), p.feature], p.vertices), y(3700), null),
+          createAnchorEntry(anchorOf('n0', [n(), p.feature, q.feature], vertices), y(0), null),
+          createAnchorEntry(anchorOf('n1', [n(), p.feature, q.feature], vertices), y(3500), null),
+          createAnchorEntry(anchorOf('n2', [n(), p.feature], p.vertices), y(3700), null),
         ],
       },
     },
@@ -47,9 +47,9 @@ function histories(): readonly FeatureHistory[] {
       featureId: fid('D'),
       series: {
         entries: [
-          createAnchorEntry(anchorOf('d0', [aggregate('D', ['D1']), d1.feature], d1.vertices), y(0), null),
+          createAnchorEntry(anchorOf('d0', [aggregate('D'), d1.feature], d1.vertices), y(0), null),
           createAnchorEntry(
-            anchorOf('d1', [aggregate('D', ['D1', 'Q']), d1.feature, qd.feature], [...d1.vertices, ...q.vertices]),
+            anchorOf('d1', [aggregate('D'), d1.feature, qd.feature], [...d1.vertices, ...q.vertices]),
             y(3700),
             null,
           ),
@@ -74,9 +74,9 @@ describe('reparentAbsenceCrossingLines', () => {
     const c = leafTile('C', 0, 0, 10, 10, 'A');
     const u = leafTile('V', 40, 0, 10, 10, 'U');
     const records: readonly FeatureHistory[] = [
-      { featureId: fid('U'), series: { entries: [createAnchorEntry(anchorOf('u', [aggregate('U', ['V'])], []), y(0), null)] } },
+      { featureId: fid('U'), series: { entries: [createAnchorEntry(anchorOf('u', [aggregate('U')], []), y(0), null)] } },
       { featureId: fid('V'), series: { entries: [createAnchorEntry(anchorOf('v', [u.feature], u.vertices), y(0), null)] } },
-      { featureId: fid('A'), series: { entries: [createAnchorEntry(anchorOf('a', [aggregate('A', ['C'])], []), y(1500), null)] } },
+      { featureId: fid('A'), series: { entries: [createAnchorEntry(anchorOf('a', [aggregate('A')], []), y(1500), null)] } },
       {
         featureId: fid('C'),
         series: {
@@ -151,16 +151,16 @@ describe('reparentCarryNotice', () => {
       },
     });
     const union: readonly FeatureHistory[] = [
-      own('F', [[0, aggregate('F', ['A'])]]),
-      own('A', [[0, aggregate('A', ['X'], 'F')]]),
+      own('F', [[0, aggregate('F')]]),
+      own('A', [[0, aggregate('A', 'F')]]),
       own('X', [
-        [0, aggregate('X', ['X1'], 'A')],
-        [3400, aggregate('X', ['B', 'X1'], 'A')],
+        [0, aggregate('X', 'A')],
+        [3400, aggregate('X', 'A')],
       ]),
       own('X1', [[0, x1.feature]]),
       own('B', [
-        [0, aggregate('B', ['C'])],
-        [3400, aggregate('B', ['C'], 'X')],
+        [0, aggregate('B')],
+        [3400, aggregate('B', 'X')],
       ]),
       own('C', [[0, c.feature]]),
     ];
@@ -192,11 +192,11 @@ describe('reparentCarryNotice', () => {
       },
     });
     const histories: readonly FeatureHistory[] = [
-      own('P', [[0, pLeaf.feature], [3400, aggregate('P', ['A'])]]),
-      own('A', [[0, aggregate('A', ['R'])], [3400, aggregate('A', ['R'], 'P')], [3500, aggregate('A', ['S'], 'P')]]),
+      own('P', [[0, pLeaf.feature], [3400, aggregate('P')]]),
+      own('A', [[0, aggregate('A')], [3400, aggregate('A', 'P')], [3500, aggregate('A', 'P')]]),
       own('R', [[0, r.feature]]),
       own('S', [[0, sLeaf.feature], [3500, sInA.feature]]),
-      own('D', [[0, aggregate('D', ['D1', 'S'])], [3500, aggregate('D', ['D1'])]]),
+      own('D', [[0, aggregate('D')], [3500, aggregate('D')]]),
       own('D1', [[0, d1.feature]]),
     ];
     expect(
@@ -224,10 +224,10 @@ describe('reparentCarryNotice', () => {
       },
     });
     const histories: readonly FeatureHistory[] = [
-      own('P', [[1000, aggregate('P', ['A', 'B'])]]),
+      own('P', [[1000, aggregate('P')]]),
       own('A', [[2501, a.feature], [3500, aTop.feature]]),
       own('B', [[1000, b.feature]]),
-      own('D', [[1000, aggregate('D', ['D1'])]]),
+      own('D', [[1000, aggregate('D')]]),
       own('D1', [[1000, d1.feature]]),
     ];
     expect(
@@ -248,8 +248,8 @@ describe('reparentCarryNotice', () => {
         featureId: fid('P'),
         series: {
           entries: [
-            createAnchorEntry(anchorOf('P-1100', [aggregate('P', ['C'])], c.vertices), y(1100), y(1500)),
-            createAnchorEntry(anchorOf('P-1600', [aggregate('P', ['C'])], c.vertices), y(1600), null),
+            createAnchorEntry(anchorOf('P-1100', [aggregate('P')], c.vertices), y(1100), y(1500)),
+            createAnchorEntry(anchorOf('P-1600', [aggregate('P')], c.vertices), y(1600), null),
           ],
         },
       },
@@ -283,7 +283,7 @@ describe('reparentCarryNotice', () => {
       },
     });
     const histories: readonly FeatureHistory[] = [
-      own('P', [[1000, aggregate('P', ['A', 'B']), null]]),
+      own('P', [[1000, aggregate('P'), null]]),
       own('A', [[1000, a.feature, null]]),
       own('B', [[1000, b.feature, 2000]]),
       own('S', [

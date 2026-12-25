@@ -305,7 +305,7 @@ function writeEditProposal(
       root,
       scrubReferencesToVanished(
         root.histories,
-        settleParentsAfterVanish(root.histories, histories, featureId, featureBefore?.parentId, anchorTime, calendar),
+        settleParentsAfterVanish(root.histories, histories, featureBefore?.parentId, calendar),
         calendar,
       ),
     ));
@@ -432,14 +432,7 @@ function writeEditProposal(
     }
   }
   if (snapshot.deletedFeatureId !== undefined) {
-    histories = settleParentsAfterVanish(
-      root.histories,
-      histories,
-      featureId,
-      featureBefore?.parentId,
-      anchorTime,
-      calendar,
-    );
+    histories = settleParentsAfterVanish(root.histories, histories, featureBefore?.parentId, calendar);
     // 下位領域を全て失ってどの年からも消えた上位領域を、ほかの年の記録が指して残らないようにする（B191-3a）。
     histories = scrubReferencesToVanished(root.histories, histories, calendar);
   }

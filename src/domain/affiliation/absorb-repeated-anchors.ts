@@ -34,11 +34,9 @@ function canonical(value: unknown): unknown {
   return value;
 }
 
-/** 地物を、欄の並びと集約地物の下位領域の一覧の並びに依らない形にする（中身の比べの鍵の材料）。 */
+/** 地物を、欄の並びに依らない形にする（中身の比べの鍵の材料）。 */
 export function canonicalFeature(feature: Feature): unknown {
-  return canonical(
-    feature.kind === FEATURE_KIND.Aggregate ? { ...feature, childIds: [...feature.childIds].map(String).sort() } : feature,
-  );
+  return canonical(feature);
 }
 
 /** 記録の中身の鍵（輪の id と、輪の始まりの点に依らない。頂点は id と座標で見る）。 */

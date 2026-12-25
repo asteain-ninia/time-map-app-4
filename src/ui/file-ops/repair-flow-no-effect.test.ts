@@ -57,7 +57,7 @@ function lonely(): DomainProject {
   return project([
     {
       featureId: fid('L'),
-      series: { entries: [{ anchor: anchorOf('anchor-L', [aggregate('L', [])], []), start: y(1000), end: null }] },
+      series: { entries: [{ anchor: anchorOf('anchor-L', [aggregate('L')], []), start: y(1000), end: null }] },
     },
   ]);
 }
@@ -132,8 +132,8 @@ describe('効かない方法を既定にしない（B79）', () => {
         featureId: fid('a'),
         series: {
           entries: [
-            { anchor: anchorOf('anchor-a', [a.feature, aggregate('R', ['a'])], a.vertices), start: y(1000), end: y(1200) },
-            { anchor: anchorOf('anchor-a2', [aggregate('R', [])], []), start: y(1200), end: null },
+            { anchor: anchorOf('anchor-a', [a.feature, aggregate('R')], a.vertices), start: y(1000), end: y(1200) },
+            { anchor: anchorOf('anchor-a2', [aggregate('R')], []), start: y(1200), end: null },
           ],
         },
       },
@@ -148,8 +148,8 @@ describe('効かない方法を既定にしない（B79）', () => {
         featureId: fid('F'),
         series: {
           entries: [
-            { anchor: anchorOf('anchor-F-1200', [aggregate('F', ['a'])], []), start: y(1200), end: null },
-            { anchor: anchorOf('anchor-F-1400', [aggregate('F', [])], []), start: y(1400), end: null },
+            { anchor: anchorOf('anchor-F-1200', [aggregate('F')], []), start: y(1200), end: null },
+            { anchor: anchorOf('anchor-F-1400', [aggregate('F')], []), start: y(1400), end: null },
           ],
         },
       },

@@ -169,14 +169,14 @@ const direct = (drawn: Drawn, parent: string, extra: Partial<LeafFeature> = {}):
   ...drawn,
   feature: { ...(under(drawn, parent).feature as LeafFeature), directDomain: true, ...extra },
 });
-const country = (id: string, children: readonly string[], fill: string): Drawn => tint({ feature: aggregate(id, children), vertices: [] }, fill);
+const country = (id: string, fill: string): Drawn => tint({ feature: aggregate(id), vertices: [] }, fill);
 const AD300 = area('Ad', [[['p0_0', 0, 0], ['p10_0', 10, 0], ['p10_10', 10, 10], ['p0_10', 0, 10], ['q-3_5', -3, 5]]]);
 const countryWorld = (ad300: Drawn): DomainProject =>
   project([
-    hist('A', [[0, country('A', ['As', 'Ad'], GREEN)]]),
+    hist('A', [[0, country('A', GREEN)]]),
     hist('As', [[0, tint(under(box('As', 0, 10, 10), 'A'), RED)]]),
     hist('Ad', [[0, tint(direct(box('Ad', 0), 'A'), GREEN)], [300, ad300]]),
-    hist('B', [[0, country('B', ['Bs', 'Bd'], BLUE)]]),
+    hist('B', [[0, country('B', BLUE)]]),
     hist('Bs', [[0, tint(under(box('Bs', 10, 10, 10), 'B'), ORANGE)]]),
     hist('Bd', [[0, tint(direct(box('Bd', 10), 'B'), BLUE)]]),
   ]);

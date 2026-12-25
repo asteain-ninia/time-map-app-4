@@ -396,7 +396,6 @@ describe('liveHitTestAt', () => {
         aggId,
         createBasicAttributes('f-agg', 0, 0),
         color,
-        [childAp.feature.id, childBp.feature.id],
       );
       let root = commit(emptyProject(), { feature: agg, vertices: [] }, 1000);
       root = commit(root, childAp, 1000);
@@ -491,13 +490,11 @@ describe('liveHitTestAt', () => {
         agg1Id,
         createBasicAttributes('f-agg1', 0, 0),
         color,
-        [child1A.feature.id, child1B.feature.id],
       );
       const agg2 = createAggregateFeature(
         agg2Id,
         createBasicAttributes('f-agg2', 0, 0),
         color,
-        [child2.feature.id],
       );
       let root = commit(emptyProject(), { feature: agg1, vertices: [] }, 1000);
       root = commit(root, { feature: agg2, vertices: [] }, 1000);
@@ -549,12 +546,9 @@ describe('liveHitTestAt', () => {
       const sud = squareLeaf('f-sud', 'vsud', 6, 0); // [6,10]×[0,4]
       const fcId = asFeatureId('f-fc');
       const maliId = asFeatureId('f-mali');
-      const fc = createAggregateFeature(fcId, createBasicAttributes('f-fc', 0, 0), color, [maliId]);
+      const fc = createAggregateFeature(fcId, createBasicAttributes('f-fc', 0, 0), color);
       const mali = withParentId(
-        createAggregateFeature(maliId, createBasicAttributes('f-mali', 0, 0), color, [
-          sen.feature.id,
-          sud.feature.id,
-        ]),
+        createAggregateFeature(maliId, createBasicAttributes('f-mali', 0, 0), color),
         fcId,
       );
       let root = commit(emptyProject(), { feature: fc, vertices: [] }, 1000);
@@ -654,7 +648,6 @@ describe('liveHitTestAt', () => {
         aggId,
         createBasicAttributes('f-agg', 0, 0),
         color,
-        [childAp.feature.id, childBp.feature.id],
       );
       let root = commit(emptyProject(), { feature: agg, vertices: [] }, 1000);
       root = commit(root, childAp, 1000);
@@ -831,7 +824,6 @@ describe('liveHitTestAt', () => {
         aggId,
         createBasicAttributes('f-mpagg', 0, 0),
         color,
-        [childA.feature.id, childB.feature.id],
       );
       let root = commit(emptyProject(), { feature: agg, vertices: [] }, 1000);
       root = commit(root, { feature: withParentId(childA.feature, aggId), vertices: childA.vertices }, 1000);
@@ -1256,7 +1248,6 @@ describe('liveHitTestAt — aggregation-omitted ACTIVE leaf vertex handles (acti
       aggId,
       createBasicAttributes('f-agg', 0, 0),
       color,
-      [childAp.feature.id, childBp.feature.id],
     );
     let root = commit(emptyProject(), { feature: agg, vertices: [] }, 1000);
     root = commit(root, childAp, 1000);
@@ -1756,7 +1747,7 @@ describe('liveHitTestAt — B128: 選んでいる地物の上位領域は押し�
     const agg = asFeatureId('f-agg');
     let root = commit(
       emptyProject(),
-      { feature: createAggregateFeature(agg, createBasicAttributes('f-agg', 0, 0), color, [a.feature.id, b.feature.id]), vertices: [] },
+      { feature: createAggregateFeature(agg, createBasicAttributes('f-agg', 0, 0), color), vertices: [] },
       1000,
     );
     root = commit(root, { feature: withParentId(a.feature, agg), vertices: a.vertices }, 1000);
@@ -1783,14 +1774,14 @@ describe('liveHitTestAt — B128: 選んでいる地物の上位領域は押し�
     const rep = asFeatureId('f-rep');
     let root = commit(
       emptyProject(),
-      { feature: createAggregateFeature(fed, createBasicAttributes('f-fed', 0, 0), color, [rep, nor.feature.id]), vertices: [] },
+      { feature: createAggregateFeature(fed, createBasicAttributes('f-fed', 0, 0), color), vertices: [] },
       1000,
     );
     root = commit(
       root,
       {
         feature: withParentId(
-          createAggregateFeature(rep, createBasicAttributes('f-rep', 0, 0), color, [s1.feature.id, s2.feature.id]),
+          createAggregateFeature(rep, createBasicAttributes('f-rep', 0, 0), color),
           fed,
         ),
         vertices: [],

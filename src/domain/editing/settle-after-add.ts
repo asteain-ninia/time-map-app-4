@@ -70,7 +70,6 @@ import { createVertexStore, getVertex, type Vertex } from '../vertex';
 
 import { dissolvedStayAt, releaseDissolvedAt } from '../affiliation/dissolved-direct-domain';
 import { featureRecordAtIn } from './containing-history';
-import { syncAggregateChildrenAfterAdd } from './parent-settle';
 
 /** `t` が区間の列のどれかに入るか（始まりは含み、終わりは含まない）。 */
 function inside(t: TimePoint, intervals: readonly TimeInterval[], calendar: Calendar): boolean {
@@ -532,10 +531,7 @@ function carveAndMaterialize(
     avoidIds: idsBefore,
     historiesBefore,
   });
-  // 4. 子の並びを揃える。描いた年の上位領域を手順 3 が作り替えられず末端のまま残った形でも、上位領域が集約地物で
-  // ある後の年の並びには新しい面を載せる（載せないと、開き直すと一覧の食い違いの修復を聞かれる）。
-  current = syncAggregateChildrenAfterAdd(current, parentId, calendar);
   // 上位領域が存在しない年も、新しい面の所属は上位領域のまま書く（その年は読む側で最上位と読む。B191。所有者の
-  // 答え 2026-12-10「錨は増やさない」）。上位領域が戻る年の記録の子の並びには、手順 4 の揃えで載る。
+  // 答え 2026-12-10「錨は増やさない」）。
   return current;
 }
