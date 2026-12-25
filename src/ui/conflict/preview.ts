@@ -15,7 +15,9 @@
 
 import type { FeatureId } from '../../domain/ids';
 import type { GeoMultiPolygon } from '../../domain/geometry/types';
-import { difference, isOk } from '../../domain/geometry/boolean-ops';
+import { alignMultiPolygon } from '../../domain/geo/seam';
+import { subtractAcrossSeam } from '../../domain/promotion/subtract-across-seam';
+import { boundsOfAreaParts, coverWorldBounds } from '../map/circular-bounds';
 import type { Conflict } from '../../domain/consistency/index';
 import type { Camera, Viewport } from '../../render/camera';
 import type { DrawPrimitive } from '../../render/map-renderer';
@@ -117,39 +119,40 @@ export function conflictBounds(
   shapes: ConflictShapes,
   overlap: GeoMultiPolygon,
 ): WorldRect {
-  const rects: WorldRect[] = [];
-  for (const s of [shapes.aShape, shapes.bShape, overlap]) {
-    const r = shapeRect(s);
-    if (r !== undefined) rects.push(r);
-  }
-  if (rects.length === 0) {
-    return { minLon: -0.5, minLat: -0.5, maxLon: 0.5, maxLat: 0.5 };
-  }
-  return rects.reduce((acc, r) => ({
-    minLon: Math.min(acc.minLon, r.minLon),
-    minLat: Math.min(acc.minLat, r.minLat),
-    maxLon: Math.max(acc.maxLon, r.maxLon),
-    maxLat: Math.max(acc.maxLat, r.maxLat),
-  }));
+  return continuousConflictBounds(continuousPreviewShape(shapes.aShape), continuousPreviewShape(shapes.bShape), overlap);
+}
+
+/**
+ * 通常の解決は連続した末端形状を渡すが、読み込みの修復は記録の経度をそのまま渡す。
+ * 描画側の片別の整列と同じ規則で片ごとに連続化する。検出済みの共通部分は集合演算の連続座標なので
+ * 再展開しない（長い辺から途中の一直線の点が落ちている場合でも幅を変えない）。
+ */
+function continuousPreviewShape(shape: GeoMultiPolygon): GeoMultiPolygon {
+  return shape.map((piece) => alignMultiPolygon([piece])[0]!);
+}
+
+function continuousConflictBounds(a: GeoMultiPolygon, b: GeoMultiPolygon, overlap: GeoMultiPolygon): WorldRect {
+  return coverWorldBounds([...boundsOfAreaParts(a), ...boundsOfAreaParts(b), ...boundsOfAreaParts(overlap)])
+    ?? { minLon: -0.5, minLat: -0.5, maxLon: 0.5, maxLat: 0.5 };
 }
 
 // --- remaining-area computation (差分の見える化, 教訓 5.1 全片を描く) ----------
 
 /**
- * The adjusted feature's REMAINING area = (adjust shape) − (priority shape),
- * computed through U06's `difference` (the single sanctioned boolean window). A
- * difference may yield MULTIPLE pieces — every piece is kept (教訓 5.1 片落とし禁止)
- * because U19 then draws them all. On a boolean rejection (degenerate input) the
- * preview falls back to the original adjust shape so the user still sees the
- * feature rather than a blank — the real difference is computed for-keeps by
- * U06/U13 at apply time, not here (this is a参考プレビュー, FR-63).
+ * 削る面から優先面を引いた残り。確定と同じ経度の周を扱う差分・面積検算・細片の救済を通す（B522）。
+ * 予告は地物の形しか受け取らないため、確定で使う共有頂点の来歴や後の年の溶接までは再現しない。
+ * 全域を失うときは空、差分が断られたときは従来どおり元の面を参考表示する。
  */
 export function remainingArea(
   adjustShape: GeoMultiPolygon,
   priorityShape: GeoMultiPolygon,
 ): GeoMultiPolygon {
-  const result = difference(adjustShape, priorityShape);
-  return isOk(result) ? result.result : adjustShape;
+  const result = subtractAcrossSeam(adjustShape, priorityShape, adjustShape.flat(2), undefined, {
+    allowCollapsedTrimTriangle: true,
+  });
+  if (result.kind === 'ok') return result.shape;
+  if (result.kind === 'empty') return [];
+  return continuousPreviewShape(adjustShape);
 }
 
 // --- the preview build (the single entry point) -----------------------------
@@ -206,7 +209,9 @@ export function buildConflictPreview(
 ): ConflictPreview {
   const colors = options.colors ?? PREVIEW_COLORS;
   const sizes = options.sizes ?? DEFAULT_SCREEN_SIZES;
-  const bounds = conflictBounds(shapes, conflict.overlap);
+  const aShape = continuousPreviewShape(shapes.aShape);
+  const bShape = continuousPreviewShape(shapes.bShape);
+  const bounds = continuousConflictBounds(aShape, bShape, conflict.overlap);
   const camera = fitCameraToRect(bounds, options.viewport);
   const buildOpts: BuildOptions = {
     camera,
@@ -219,18 +224,22 @@ export function buildConflictPreview(
 
   const areas: EvaluatedArea[] = [];
   const { priorityFeatureId } = options;
+  let remainingA: GeoMultiPolygon | undefined;
+  let remainingB: GeoMultiPolygon | undefined;
 
   if (priorityFeatureId === undefined) {
     // No choice yet: show both features neutral + the overlap highlighted.
-    areas.push(area('a', shapes.aShape, colors.neutral));
-    areas.push(area('b', shapes.bShape, colors.neutral));
+    areas.push(area('a', aShape, colors.neutral));
+    areas.push(area('b', bShape, colors.neutral));
     areas.push(area('overlap', conflict.overlap, colors.overlap));
   } else {
-    const priorityShape =
-      priorityFeatureId === shapes.aFeatureId ? shapes.aShape : shapes.bShape;
-    const adjustShape =
-      priorityFeatureId === shapes.aFeatureId ? shapes.bShape : shapes.aShape;
-    const remaining = remainingArea(adjustShape, priorityShape);
+    const keepA = priorityFeatureId === shapes.aFeatureId;
+    const priorityShape = keepA ? aShape : bShape;
+    const remaining = keepA
+      ? remainingArea(shapes.bShape, shapes.aShape)
+      : remainingArea(shapes.aShape, shapes.bShape);
+    if (keepA) remainingB = remaining;
+    else remainingA = remaining;
     // Priority drawn first (kept whole), then the adjusted-remaining, then the
     // overlap (the削られる領域) on top so it reads as "this part is removed".
     areas.push(area('priority', priorityShape, colors.priority));
@@ -241,8 +250,8 @@ export function buildConflictPreview(
   const primitives = buildFeaturePrimitives(areas, buildOpts);
   if (options.tags === undefined) return { camera, primitives };
   const tagLabels: DrawPrimitive[] = [
-    tagLabel(options.tags.a, remainingArea(shapes.aShape, shapes.bShape), shapes.aShape),
-    tagLabel(options.tags.b, remainingArea(shapes.bShape, shapes.aShape), shapes.bShape),
+    tagLabel(options.tags.a, remainingA ?? remainingArea(shapes.aShape, shapes.bShape), aShape),
+    tagLabel(options.tags.b, remainingB ?? remainingArea(shapes.bShape, shapes.aShape), bShape),
   ].filter((p): p is DrawPrimitive => p !== undefined);
   return { camera, primitives: [...primitives, ...tagLabels] };
 }
