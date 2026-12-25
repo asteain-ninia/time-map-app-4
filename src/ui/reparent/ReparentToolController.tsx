@@ -845,6 +845,7 @@ export function ReparentToolController<S>(
           進行表示もここが持つ（設計書 §B.5「作業ダイアログは器 1 種類」）。 */}
       {optionsChoice !== null && (
         <ReparentOptionsDialog
+          at={anchorTime()}
           {...(onModalChange ? { onModalChange } : {})}
           {...(props.parentAbsenceNotice ? { parentAbsenceNotice: props.parentAbsenceNotice } : {})}
           {...(props.carryNotice ? { carryNotice: props.carryNotice } : {})}

@@ -167,7 +167,7 @@ recordScenario(SAMPLE_ID, {
     await expect(page.getByTestId('reparent-detach-confirm')).toBeVisible();
     await confirmReparent(
       ctx,
-      [REPARENT_STRINGS.previewNone(1), REPARENT_STRINGS.previewAutoRemoved(FEDERATION_NAME)],
+      [REPARENT_STRINGS.previewNone(1), REPARENT_STRINGS.previewAutoRemoved(FEDERATION_NAME, 'この年')],
       { label: '下見を読んで確定（スーダン）', readMs: 3500 },
     );
     await expect(ledger.getByText(FEDERATION_NAME, { exact: true })).toHaveCount(0);

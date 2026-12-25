@@ -220,7 +220,7 @@ async function moveInto(
     await ctx.scrollUntilVisible(pick, page.getByTestId('reparent-options-dialog'));
     await ctx.click(pick, { label: `${target.name}を選ぶ` });
     const preview = [REPARENT_STRINGS.previewInto(1, target.name)];
-    if (how.autoRemoved !== undefined) preview.push(REPARENT_STRINGS.previewAutoRemoved(how.autoRemoved));
+    if (how.autoRemoved !== undefined) preview.push(REPARENT_STRINGS.previewAutoRemoved(how.autoRemoved, 'この年'));
     await confirmReparent(ctx, preview, { label: '下見を読んで確定', readMs: how.autoRemoved === undefined ? 1500 : 3500 });
   }
   await expect(page.getByTestId('statusbar-result')).toContainText(RESULT_STRINGS.done(COMMAND_LABEL_TEXT.affiliation));

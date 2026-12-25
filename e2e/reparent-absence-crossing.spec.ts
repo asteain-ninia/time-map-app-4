@@ -74,7 +74,7 @@ for (const { parentEnds, choice } of [false, true].flatMap((parentEnds) =>
       await page.getByTestId('reparent-parent-existing-pick-item-w').click();
 
       await expect(page.getByTestId('reparent-absence-crossing')).toContainText(
-        REPARENT_STRINGS.absenceCrossingLine('agg-s', '1500年', '1800年'),
+        REPARENT_STRINGS.absenceCrossingLine('agg-s', '1500年', '1800年', 'その年'),
       );
       const stop = page.getByTestId('reparent-absence-stop');
       const carry = page.getByTestId('reparent-absence-carry');

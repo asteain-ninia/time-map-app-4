@@ -437,7 +437,7 @@ describe('RingEditToolController — ring delete (FR-24)', () => {
   });
 
   it('最後の外周を消すときは、自動で消える上位領域を「自動で消える地物」の群で予告する（H2）', () => {
-    const notice = REPARENT_STRINGS.previewAutoRemoved('Pの名');
+    const notice = REPARENT_STRINGS.previewAutoRemoved('Pの名', 'この年');
     const asked: (typeof TARGET_ID)[] = [];
     const h = mountRing(committedOutcome, (featureId) => {
       asked.push(featureId);

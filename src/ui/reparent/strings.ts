@@ -108,7 +108,7 @@ export const REPARENT_STRINGS = {
    * 2026-12-11「地図に居ないことが分かる添え書きを付ける」）。所属変更の候補の木の行と、合体（結合）の置き場の選択肢に出す。
    * 画面の文では「居る／居ない」を使わず「存在する／存在しない」と言う（所有者の裁定 2026-11-03）。
    */
-  absentDestinationNote: 'この地物は、この年には存在しません',
+  absentDestinationNote: (thisTime: string): string => `この地物は、${thisTime}には存在しません`,
   /** 新しく作るときの名前欄。 */
   parentCreateNameLabel: '新しい上位領域の名前',
   /** 新しく作るときの種別欄（FR-40。表示専用のラベル）。 */
@@ -130,8 +130,8 @@ export const REPARENT_STRINGS = {
    * 行き先がほかの年に持つ直轄領を使い回すときの予告（B219。所有者の答え 2026-11-22: 直轄領を 1 つに保ち、
    * 付けた名前はその年からの改名にする）。
    */
-  directDomainReuseNotice: (ownerName: string, directDomainName: string): string =>
-    `${FEATURE_NAME_TEXT.quoted(ownerName)}は自身の形を持っているため、下位領域に含めなかった残りの領域は、ほかの年にも存在する直轄領「${directDomainName}」になります。名前を変更すると、この年からの改名として記録されます。`,
+  directDomainReuseNotice: (ownerName: string, directDomainName: string, thisTime: string): string =>
+    `${FEATURE_NAME_TEXT.quoted(ownerName)}は自身の形を持っているため、下位領域に含めなかった残りの領域は、ほかの年にも存在する直轄領「${directDomainName}」になります。名前を変更すると、${thisTime}からの改名として記録されます。`,
   /** 所属変更では分け残しが空になることもある（B236）。計算は確定に任せ、名前は先に聞く。 */
   affiliationRemainderNotice: '残りの領域が生じる場合に備え、直轄領の名前を指定できます。',
   affiliationRemainderPreview: (ownerName: string, name: string, reused: boolean): string =>
@@ -140,8 +140,8 @@ export const REPARENT_STRINGS = {
   affiliationRemainderExists: (ownerName: string, name: string, reused: boolean): string =>
     `${FEATURE_NAME_TEXT.quoted(ownerName)}は形を持たない集約地物に変更されます。残りの領域は${reused ? 'ほかの年の直轄領を引き継ぎ' : '新しい直轄領になり'}、名前は「${name}」になります。`,
   /** 確定を試して、確定の年に残りの領域が生じないと分かったとき（B469）。より新しい年に生じる直轄領は記録の行が言う。 */
-  affiliationRemainderNone: (ownerName: string): string =>
-    `${FEATURE_NAME_TEXT.quoted(ownerName)}は形を持たない集約地物に変更されます。この年には、残りの領域は生じません。`,
+  affiliationRemainderNone: (ownerName: string, thisTime: string): string =>
+    `${FEATURE_NAME_TEXT.quoted(ownerName)}は形を持たない集約地物に変更されます。${thisTime}には、残りの領域は生じません。`,
   /** 分け残しの名前欄の読み上げ名。 */
   directDomainNameLabel: '残りの領域の名前',
 
@@ -185,8 +185,8 @@ export const REPARENT_STRINGS = {
   /** 形だけ無い期間を越える引き継ぎを選ばせる見出し（B389）。 */
   absenceCrossingHeading: '存在しない期間の後の所属',
   /** 移す地物が存在しなくなり、再び現れる年の知らせ（B389）。 */
-  absenceCrossingLine: (name: string, absentFrom: string, reappearsAt: string): string =>
-    `${FEATURE_NAME_TEXT.quoted(name)}は${absentFrom}から存在しなくなり、${reappearsAt}から再び存在します。その年からの所属を選択してください。`,
+  absenceCrossingLine: (name: string, absentFrom: string, reappearsAt: string, thatTime: string): string =>
+    `${FEATURE_NAME_TEXT.quoted(name)}は${absentFrom}から存在しなくなり、${reappearsAt}から再び存在します。${thatTime}からの所属を選択してください。`,
   /** 再び現れる年で止める選択（B389。既定）。 */
   absenceCrossingStop: '再び存在する年からは、既存の所属を維持する',
   /** 再び現れた後も新しい所属にする選択（B389）。 */
@@ -198,8 +198,8 @@ export const REPARENT_STRINGS = {
    * その年に存在しない集約地物を行き先（新しく作る上位領域の置き場も）に選んだときの予告。確定すると下位領域を得るので、
    * その年から存在する。合体（結合）のダイアログも同じ文を出す。
    */
-  previewAbsentDestination: (name: string): string =>
-    `${FEATURE_NAME_TEXT.quoted(name)}は下位領域を持たないため、この年は存在しません。確定すると、この年から存在するようになります。`,
+  previewAbsentDestination: (name: string, thisTime: string): string =>
+    `${FEATURE_NAME_TEXT.quoted(name)}は下位領域を持たないため、${thisTime}は存在しません。確定すると、${thisTime}から存在するようになります。`,
   /** 存在しない集約地物が、確定の年より新しい年から存在するようになる（B469）。 */
   previewExistsLater: (name: string, year: string): string =>
     `${FEATURE_NAME_TEXT.quoted(name)}は、確定すると、${year}から存在するようになります。`,
@@ -218,14 +218,14 @@ export const REPARENT_STRINGS = {
   /** 取り消しの一言（どの枝でも最後に出す）。 */
   previewUndo: '元に戻す場合は Ctrl+Z を 1 回押してください。',
   /** 子を全部失って自動で消える集約地物（解体の主経路。反証 2-4）。 */
-  previewAutoRemoved: (names: string): string =>
-    `「${names}」は下位領域をすべて失うため、この年から存在しなくなります。`,
+  previewAutoRemoved: (names: string, thisTime: string): string =>
+    `「${names}」は下位領域をすべて失うため、${thisTime}から存在しなくなります。`,
   /**
    * もともと下位領域を持たない集約地物（壊れた記録）は、所属変更の確定で一緒に消える。「下位領域を全て失う」
    * のではないので、文を分ける（B229 の審査）。
    */
-  previewAlreadyEmptyRemoved: (names: string): string =>
-    `「${names}」は下位領域を持たないため、この年から存在しなくなります。`,
+  previewAlreadyEmptyRemoved: (names: string, thisTime: string): string =>
+    `「${names}」は下位領域を持たないため、${thisTime}から存在しなくなります。`,
   /**
    * 自動で消える集約地物が、下位領域が戻る後の年に再び現れる（B229。所有者の答え 2026-11-22「下位領域が
    * 戻る年に、消えた上位領域も戻す」）。年ごとに 1 文。
@@ -250,8 +250,8 @@ export const REPARENT_STRINGS = {
   previewDirectDomainReuse: (ownerName: string, directDomainName: string): string =>
     `${FEATURE_NAME_TEXT.quoted(ownerName)}は形を持たない集約地物に変更され、現在の形はほかの年にも存在する直轄領「${directDomainName}」へ移動します。`,
   /** 行き先のほかの年の直轄領を使い回す枝の予告（B219）。名前を変えるとき。 */
-  previewDirectDomainReuseRename: (ownerName: string, directDomainName: string, newName: string): string =>
-    `${FEATURE_NAME_TEXT.quoted(ownerName)}は形を持たない集約地物に変更され、現在の形はほかの年にも存在する直轄領「${directDomainName}」へ移動します。直轄領の名前は、この年から「${newName}」に変更されます。`,
+  previewDirectDomainReuseRename: (ownerName: string, directDomainName: string, newName: string, thisTime: string): string =>
+    `${FEATURE_NAME_TEXT.quoted(ownerName)}は形を持たない集約地物に変更され、現在の形はほかの年にも存在する直轄領「${directDomainName}」へ移動します。直轄領の名前は、${thisTime}から「${newName}」に変更されます。`,
   /** 断られた理由を板の本文に出す（Fable #6）。 */
   previewIneligible: (parentName: string, reason: string): string =>
     `「${parentName}」は移動先に指定できません: ${reason}`,

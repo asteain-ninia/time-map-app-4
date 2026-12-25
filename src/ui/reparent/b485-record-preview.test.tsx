@@ -51,6 +51,7 @@ describe('B485: 確定の試しから作る名前入力前の置き場の予告'
     act(()=>result.current.start());
     act(()=>result.current.pick(target));
     render(<ReparentOptionsDialog
+      at={at}
       features={featuresAt(world,at)} recordedFeatures={recordedFeaturesAt(world,at)}
       plan={result.current.plan} initialChoice={REPARENT_CHOICE.Create} initialParentId={null}
       eligibility={()=>null} message={null} committing={false}

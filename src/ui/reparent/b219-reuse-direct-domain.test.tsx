@@ -258,6 +258,7 @@ describe('B219: 所属変更で行き先のほかの年の直轄領を使い回�
     expect(nameOf(P, plan.movedIds)).toBe('王領');
     render(
       <ReparentOptionsDialog
+        at={at}
         features={features}
         recordedFeatures={recorded}
         plan={plan}

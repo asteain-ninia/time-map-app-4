@@ -53,12 +53,13 @@ afterEach(() => {
 const CAL = getCalendar('gregorian');
 const JULY_1 = timePointYearMonthDay(1200, 7, 1);
 
-/** 離れた面 a・b と、州 c・d を持つ国 p。どれも紀元前 400 年から続く。 */
+/** 離れた面 a・b と、州 c・d を持つ国 p、州 e だけを持つ国 q。どれも紀元前 400 年から続く。 */
 function world(): DomainProject {
   const a = leafTile('a', 0, 0, 10, 10);
   const b = leafTile('b', 10, 0, 10, 10, undefined, [a]);
   const c = leafTile('c', 0, 30, 10, 10, 'p');
   const d = leafTile('d', 10, 30, 10, 10, 'p', [c]);
+  const e = leafTile('e', 0, 50, 10, 10, 'q');
   const year = -400;
   return {
     ...buildEmptyProject(),
@@ -69,6 +70,8 @@ function world(): DomainProject {
       history('p', [{ year, features: [withName(aggregate('p', ['c', 'd']), 'ピー')], vertices: [] }]),
       history('c', [{ year, features: [withName(c.feature, 'シー')], vertices: c.vertices }]),
       history('d', [{ year, features: [withName(d.feature, 'ディー')], vertices: d.vertices }]),
+      history('q', [{ year, features: [withName(aggregate('q', ['e']), 'キュー')], vertices: [] }]),
+      history('e', [{ year, features: [withName(e.feature, 'イー')], vertices: e.vertices }]),
     ],
   };
 }
@@ -78,8 +81,12 @@ async function moveTo(app: AppBench, time: TimePoint): Promise<void> {
   await app.flush();
 }
 
-async function editingAt(time: TimePoint, selected: string | null = 'a'): Promise<AppBench> {
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, world());
+async function editingAt(
+  time: TimePoint,
+  selected: string | null = 'a',
+  project: DomainProject = world(),
+): Promise<AppBench> {
+  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project);
   await app.click('mode-view');
   await moveTo(app, time);
   if (selected !== null) act(() => app.store.getState().setActiveFeature(fid(selected)));
@@ -397,5 +404,124 @@ describe('B257: 同じ年に歴史の錨が並んでも、どちらのことか�
     act(() => app.store.getState().replaceVertexSelection(fid('a'), [asVertexId('v-a-0'), asVertexId('v-a-3')]));
     await app.key('Delete', { code: 'Delete' });
     expect(app.text('vertex-delete-impact')).toContain(line);
+  });
+});
+
+describe('確定した時点を指す文は、年の途中なら月日まで言う', () => {
+  // 1 月 1 日と書いた時点は、年ちょうどと同じ言い方にする。
+  const CASES: readonly (readonly [string, TimePoint, string])[] = [
+    ['年ちょうど', timePointYear(1200), 'この年'],
+    ['1月1日と書いた時点', timePointYearMonthDay(1200, 1, 1), 'この年'],
+    ['月日つき', JULY_1, '1200年7月1日'],
+  ];
+  const bodyText = (): string => document.body.textContent ?? '';
+
+  /** 地図で `point` の地物を選び、所属変更のダイアログを開く。 */
+  async function openReparent(app: AppBench, point: readonly [number, number]): Promise<void> {
+    act(() => app.store.getState().setGlobalDepth(1));
+    await app.click('tool-edit.reparent');
+    await app.tap('reparent-input-layer', point[0], point[1]);
+    await app.click('reparent-confirm');
+  }
+  /** 1300 年に初めて下位領域ができる集約地物 r（アール）を足す。それより古い年には、記録はあっても存在しない。 */
+  function withAbsentAggregate(): DomainProject {
+    const f = leafTile('f', 30, 50, 10, 10, 'r');
+    const base = world();
+    return {
+      ...base,
+      histories: [
+        ...base.histories,
+        history('r', [
+          { year: -400, features: [withName(aggregate('r', []), 'アール')], vertices: [] },
+          { year: 1300, features: [withName(aggregate('r', ['f']), 'アール')], vertices: [] },
+        ]),
+        history('f', [{ year: 1300, features: [withName(f.feature, 'エフ')], vertices: f.vertices }]),
+      ],
+    };
+  }
+  async function openMerge(app: AppBench, points: readonly (readonly [number, number])[]): Promise<void> {
+    act(() => app.store.getState().setGlobalDepth(1));
+    await app.click('tool-edit.merge');
+    for (const [x, y] of points) await app.tap('merge-input-layer', x, y);
+    await app.click('merge-confirm');
+  }
+
+  it.each(CASES)('終了のボタンの説明: %s', async (_label, at, words) => {
+    await editingAt(at);
+    expect(screen.getByTestId('end-here').title).toBe(
+      `${words}からこの地物が存在しない状態にします（削除ではありません。Ctrl+Z 1 回で元に戻せます）。`,
+    );
+  });
+
+  it.each(CASES)('集約地物を終了する前の確認: %s', async (_label, at, words) => {
+    const app = await editingAt(at, 'p');
+    await app.click('end-here');
+    expect(bodyText()).toContain(`下位領域 2 件（シー・ディー）は、${words}から最上位になります`);
+  });
+
+  it.each(CASES)('所属変更で上位領域が存在しなくなる予告: %s', async (_label, at, words) => {
+    const app = await editingAt(at, null);
+    await openReparent(app, [5, 55]);
+    await app.click('reparent-parent-none');
+    expect(app.text('reparent-preview')).toContain(
+      `「キュー」は下位領域をすべて失うため、${words}から存在しなくなります。`,
+    );
+  });
+
+  it.each(CASES)('所属変更で、存在しない集約地物を行き先に選ぶ: %s', async (_label, at, words) => {
+    const app = await editingAt(at, null, withAbsentAggregate());
+    await openReparent(app, [5, 5]);
+    await app.click('reparent-parent-existing');
+    expect(app.text('reparent-parent-existing-pick-absent-r')).toBe(`この地物は、${words}には存在しません`);
+    await app.click('reparent-parent-existing-pick-item-r');
+    const line = `「アール」は下位領域を持たないため、${words}は存在しません。確定すると、${words}から存在するようになります。`;
+    expect(app.text('reparent-preview')).toContain(line);
+    // 確定を試した後の予告も同じ文を出す。
+    await waitFor(() => expect(screen.getByTestId('reparent-options-confirm')).not.toBeDisabled());
+    expect(app.text('reparent-preview')).toContain(line);
+  });
+
+  it.each(CASES)('結合で上位領域が存在しなくなる予告: %s', async (_label, at, words) => {
+    const app = await editingAt(at, null);
+    await openMerge(app, [[5, 35], [15, 35]]);
+    expect(app.text('merge-options-dialog')).toContain(
+      `「ピー」は下位領域をすべて失うため、${words}から存在しなくなります。`,
+    );
+  });
+
+  it.each(CASES)('結合で、存在しない集約地物を置き場に選ぶ: %s', async (_label, at, words) => {
+    const app = await editingAt(at, null, withAbsentAggregate());
+    await openMerge(app, [[5, 5], [15, 5]]);
+    await app.click('merge-parent-existing');
+    const pick = screen.getByTestId('merge-parent-existing-pick');
+    expect(pick).toHaveTextContent(`アール（この地物は、${words}には存在しません）`);
+    typeInto(pick, 'r');
+    expect(app.text('merge-parent-absent-notice')).toBe(
+      `「アール」は下位領域を持たないため、${words}は存在しません。確定すると、${words}から存在するようになります。`,
+    );
+  });
+
+  it.each([
+    ['年ちょうど', timePointYear(1200), '結合した年'],
+    ['1月1日と書いた時点', timePointYearMonthDay(1200, 1, 1), '結合した年'],
+    ['月日つき', JULY_1, '1200年7月1日'],
+  ])('結合で終了する地物の、後の年の歴史の錨の説明: %s', async (_label, at, words) => {
+    const app = await editingAt(timePointYear(1500));
+    await ENTRIES['右サイドバーの［保存］']!(app);
+    await moveTo(app, at);
+    await openMerge(app, [[5, 5], [15, 5]]);
+    expect(app.text('merge-later-anchors-ending')).toBe(
+      `一覧の地物は、${words}で終了します（下位領域の後の年の錨では、上位領域を結合後の地物に変更します）。`,
+    );
+  });
+
+  it.each(CASES)('頂点の削除で上位領域が存在しなくなる前の確認: %s', async (_label, at, words) => {
+    const app = await editingAt(at, 'e');
+    await app.click('tool-edit.vertex');
+    act(() => app.store.getState().replaceVertexSelection(fid('e'), [asVertexId('v-e-0'), asVertexId('v-e-3')]));
+    await app.key('Delete', { code: 'Delete' });
+    expect(app.text('vertex-delete-impact')).toContain(
+      `「キュー」は下位領域をすべて失うため、${words}から存在しなくなります。`,
+    );
   });
 });

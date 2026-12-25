@@ -278,7 +278,8 @@ export const PROPERTY_STRINGS = {
    */
   endHereLabel: (year: string): string => `${year}で終了する`,
   /** 入口 A の説明（押す前に何が起きるかを読めるように）。 */
-  endHereHint: 'この年からこの地物が存在しない状態にします（削除ではありません。Ctrl+Z 1 回で元に戻せます）。',
+  endHereHint: (thisTime: string): string =>
+    `${thisTime}からこの地物が存在しない状態にします（削除ではありません。Ctrl+Z 1 回で元に戻せます）。`,
   /**
    * 押したあと、終わりを打つ自分の歴史の錨が無かったとき（`endHereTargetOf`）。自分の歴史の錨が無い形
    * （開くときに揃えなかった、上位領域などの錨の中にだけ居る下位領域）と、空の形（読み込みの検査が止める）の
@@ -336,14 +337,14 @@ export const PROPERTY_STRINGS = {
   endHereImpactTitle: (name: string, year: string): string => `${FEATURE_NAME_TEXT.quoted(name)}を${year}で終了します`,
   endHereImpactLineEnds: (year: string): string =>
     `この地物は${year}から存在しなくなります（削除ではありません。${year}より前の記録は残ります）`,
-  endHereImpactPromoted: (count: number, names: string): string =>
+  endHereImpactPromoted: (count: number, names: string, thisTime: string): string =>
     names === ''
-      ? `下位領域 ${String(count)} 件は、この年から最上位になります`
-      : `下位領域 ${String(count)} 件（${names}）は、この年から最上位になります`,
+      ? `下位領域 ${String(count)} 件は、${thisTime}から最上位になります`
+      : `下位領域 ${String(count)} 件（${names}）は、${thisTime}から最上位になります`,
   /** 地物自身が戻ることと、実際に元の所属に戻る子を別に言う（B395）。 */
   endHereImpactReappears: (year: string): string => `この地物は${year}の記録から再び存在します`,
-  endHereImpactChildrenReturn: (count: number): string =>
-    `そのうち下位領域 ${String(count)} 件はその年から元の所属に戻ります`,
+  endHereImpactChildrenReturn: (count: number, thatTime: string): string =>
+    `そのうち下位領域 ${String(count)} 件は${thatTime}から元の所属に戻ります`,
   /**
    * 一緒に終わる、その年より後の記録（途切れずに続いていたもの。手直し 3 回目）。数えるのは中身の
    * 変わる記録だけ（帳簿のために割られた錨は数えない。4 回目 #5）。

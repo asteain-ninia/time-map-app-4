@@ -57,6 +57,8 @@ import {
   directDomainNameOverrideOf,
   useDirectDomainName,
 } from './DirectDomainNameField';
+import { formatThisTime } from '../timeline/time-display';
+
 import { ParentTreePicker } from './ParentTreePicker';
 import { REPARENT_STRINGS, REPARENT_TEXT } from './strings';
 import type { ReparentCarriedChoice } from './useReparentTool';
@@ -72,6 +74,8 @@ export const REPARENT_CHOICE = {
 export type ReparentChoice = (typeof REPARENT_CHOICE)[keyof typeof REPARENT_CHOICE];
 
 export interface ReparentOptionsDialogProps {
+  /** 確定の時点（予告の文が指す）。 */
+  readonly at: TimePoint;
   /** その年に存在する地物の全件（対象と予告を数える元。名前の解決にも使う）。 */
   readonly features: readonly Feature[];
   /**
@@ -218,6 +222,7 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     dialogRef.current?.focus();
   }, []);
 
+  const thisTime = formatThisTime(props.at);
   /** その年に存在しない集約地物（記録はあるが下位領域が居ない）。 */
   const absent = useMemo(
     () => (recordedFeatures === undefined ? NO_FEATURES : absentAggregates(recordedFeatures)),
@@ -549,12 +554,12 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     if (nothingMoves) return lines;
     // 子を全部失って自動で消える集約地物（解体の主経路。反証 2-4）。
     if (autoRemoved.emptied.length > 0) {
-      lines.push(REPARENT_STRINGS.previewAutoRemoved(autoRemoved.emptied.join(REPARENT_TEXT.nameSeparator)));
+      lines.push(REPARENT_STRINGS.previewAutoRemoved(autoRemoved.emptied.join(REPARENT_TEXT.nameSeparator), thisTime));
     }
     // もともと下位領域を持たない集約地物（壊れた記録）も、この確定で一緒に消える。
     if (autoRemoved.alreadyEmpty.length > 0) {
       lines.push(
-        REPARENT_STRINGS.previewAlreadyEmptyRemoved(autoRemoved.alreadyEmpty.join(REPARENT_TEXT.nameSeparator)),
+        REPARENT_STRINGS.previewAlreadyEmptyRemoved(autoRemoved.alreadyEmpty.join(REPARENT_TEXT.nameSeparator), thisTime),
       );
     }
     // 分け残し（直轄領）が生まれる枝（反証 2-5）。
@@ -566,14 +571,14 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
           ? REPARENT_STRINGS.affiliationRemainderPreview(ownerName, name, reused)
           : outcome.directDomainOwners.has(ownerId)
             ? REPARENT_STRINGS.affiliationRemainderExists(ownerName, name, reused)
-            : REPARENT_STRINGS.affiliationRemainderNone(ownerName),
+            : REPARENT_STRINGS.affiliationRemainderNone(ownerName, thisTime),
       );
     }
     // 行き先（新しく作る枝なら、その置き場）がその年に存在しない集約地物なら、確定でその年から存在することを言う。
     // 試しが済めば、上の存在しない集約地物や後の年の変化も含めて、記録の差から言う。
     if (outcome !== null) lines.push(...outcome.lines);
     else if (gainingId !== undefined && absentIds.has(gainingId)) {
-      lines.push(REPARENT_STRINGS.previewAbsentDestination(nameOf(gainingId) ?? ''));
+      lines.push(REPARENT_STRINGS.previewAbsentDestination(nameOf(gainingId) ?? '', thisTime));
     }
     // 新しい記録・消える記録・既存の変更は、確定を試した記録の差分そのものから言う。
     lines.push(...recordLines);
@@ -586,6 +591,7 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
   }, [
     choice,
     plan,
+    thisTime,
     movedIds,
     alreadyThereIds,
     previewForest,
@@ -689,6 +695,7 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
             <ParentTreePicker
               features={candidateFeatures}
               absentIds={absentIds}
+              thisTime={thisTime}
               eligibility={eligibility}
               value={existingParentId}
               onChange={setExistingParentId}
@@ -753,6 +760,7 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
                   <ParentTreePicker
                     features={candidateFeatures}
                     absentIds={absentIds}
+                    thisTime={thisTime}
                     eligibility={eligibility}
                     value={terminalParentId}
                     onChange={setTerminalParentId}
@@ -789,6 +797,7 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
         {/* 分け残し（直轄領）の名前 — 確定前に上書きできる（G-4 / FR-37 must）。 */}
         {directDomain !== null && (
           <DirectDomainNameField
+            thisTime={thisTime}
             preview={directDomain}
             notice={REPARENT_STRINGS.affiliationRemainderNotice}
             value={directDomainName}

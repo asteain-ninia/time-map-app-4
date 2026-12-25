@@ -77,7 +77,7 @@ import { canEdit } from '../shell/permissions';
 import type { StatusMessageStore } from '../shell/status-message';
 import type { MoveTime, SessionStore } from '../state/store';
 import { TIME_CHANGE_SOURCE } from '../state/store';
-import { clampToRange, formatTimePoint } from '../timeline/time-display';
+import { clampToRange, formatThisTime, formatTimePoint } from '../timeline/time-display';
 import { useRowTimeMove } from '../timeline/useRowTimeMove';
 
 import { DELETE_TARGET_KIND } from '../../domain/deletion';
@@ -1245,6 +1245,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
         ? CONTEXT_MENU_ITEM_MESSAGES.disabledEndHereNoSurvivingPeriod
         : refusal === 'endNotAfterStart' ? CONTEXT_MENU_ITEM_MESSAGES.disabledEndHereAtRunStart : undefined,
       endHereLabel: PROPERTY_STRINGS.endHereLabel(formatTimePoint(currentTime)),
+      endHereHint: PROPERTY_STRINGS.endHereHint(formatThisTime(currentTime)),
       ...(endStateText === null ? {} : { endStateText }),
     };
   }, [targetFeatureId, onEndHere, currentTime, existence, ownSeries, calendar, anchorLookup, domain]);
