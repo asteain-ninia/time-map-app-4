@@ -157,14 +157,10 @@ export function sliceDeleteEmptiedNotice(
   at: TimePoint,
   calendar: Calendar,
 ): readonly string[] {
-  const after = applyEditProposal(
-    root,
-    createEditProposal(featureId, at, buildSnapshot({ vertices: [], deletedFeatureId: featureId })),
-    calendar,
-  );
+  const vanish = createEditProposal(featureId, at, buildSnapshot({ vertices: [], deletedFeatureId: featureId }));
   const plans = emptiedPlansAfterVanish(
     root.histories,
-    after.histories,
+    () => applyEditProposal(root, vanish, calendar).histories,
     featureId,
     at,
     calendar,

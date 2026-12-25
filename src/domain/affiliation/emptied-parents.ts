@@ -189,13 +189,14 @@ export function emptiedPlansOfChanges(
 
 /**
  * **形を無くす確定の押す前の予告**: 地物 `featureId` が `at` の年から居なくなると、下位領域を全て失って存在しなくなる
- * 上位領域（その上も）の計画。`before` は確定の前の記録、`after` は確定（`editing/apply-proposal.ts` の
- * `applyEditProposal`）を当てた後の記録で、その前後の存在の差（`existenceDiff`）から数える。見るのは、居なくなる区間
- * （`at` に効いていた記録の間）にその地物が指していた上位領域と、どこかの年にその上位領域である地物（下から順）。
+ * 上位領域（その上も）の計画。`before` は確定の前の記録、`afterOf` は確定（`editing/apply-proposal.ts` の
+ * `applyEditProposal`）を当てた後の記録を返す関数で、その前後の存在の差（`existenceDiff`）から数える。見るのは、
+ * 居なくなる区間（`at` に効いていた記録の間）にその地物が指していた上位領域と、どこかの年にその上位領域である地物
+ * （下から順）。上位領域を指していない地物では、確定を当てずに空を返す。
  */
 export function emptiedPlansAfterVanish(
   before: readonly FeatureHistory[],
-  after: readonly FeatureHistory[],
+  afterOf: () => readonly FeatureHistory[],
   featureId: FeatureId,
   at: TimePoint,
   calendar: Calendar,
@@ -206,7 +207,7 @@ export function emptiedPlansAfterVanish(
   const left = parentsWithin(before, featureId, [window], calendar);
   if (left.length === 0) return [];
   return emptiedPlansOfChanges(
-    existenceDiff(index, existenceIndexOf(after, calendar), withAncestors(index, left)),
+    existenceDiff(index, existenceIndexOf(afterOf(), calendar), withAncestors(index, left)),
     at,
     calendar,
   );

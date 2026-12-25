@@ -207,7 +207,7 @@ describe('所属変更と形を無くす確定: 予告は確定と同じで、�
           if (decision === null) {
             seen.vanished += 1;
             const trial = applyEditProposal(root, createEditProposal(target.id, at, snapshotForDeletedFeature(target.id)), CAL);
-            const said = emptiedPlansAfterVanish(root.histories, trial.histories, target.id, at, CAL);
+            const said = emptiedPlansAfterVanish(root.histories, () => trial.histories, target.id, at, CAL);
             expect(new Map(said.map((p) => [String(p.featureId), intervalsText(p.lost)])), `${label}: 予告`).toEqual(lost);
           } else {
             seen.moved += 1;
