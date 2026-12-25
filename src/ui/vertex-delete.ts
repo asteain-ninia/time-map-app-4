@@ -16,13 +16,14 @@
 // 3点未満でリード削除 U07 / 領土0で面削除 / 点は点情報削除 — all decided by deleteVertex,
 // edit-ops.ts). Pure: the caller passes the live root + time + selection.
 
-import { planVanishEmptiedParents } from '../domain/affiliation/emptied-parents';
+import { emptiedPlansOfChanges } from '../domain/affiliation/emptied-parents';
 import { intersectIntervals } from '../domain/affiliation/series-intervals';
-import { reportVertexDeleteCarry } from '../domain/editing/apply-proposal';
+import { withAncestors } from '../domain/affiliation/vacated-aggregates';
+import { applyEditProposal, reportVertexDeleteCarry } from '../domain/editing/apply-proposal';
 import { deleteVertices } from '../domain/editing/index';
 import { buildSnapshot, type FeatureSnapshot } from '../domain/editing/index';
 import { FEATURE_KIND, featureDisplayName, referencedVertexIds, type Feature } from '../domain/feature';
-import { existenceIntervals } from '../domain/hierarchy/existence';
+import { existenceDiff, existenceIndexOf, existenceIntervals } from '../domain/hierarchy/existence';
 import type { FeatureId, VertexId } from '../domain/ids';
 import type { DomainProject } from '../domain/persistence/index';
 import type { TimePoint } from '../domain/time/time-point';
@@ -140,14 +141,16 @@ export function reappearsAfterSliceDelete(
 }
 
 /**
- * **形が成り立たなくなってその年から地物が消えるとき、下位領域を全て失って自動で消える上位領域の予告**（バグ狩り
+ * **形が成り立たなくなってその年から地物が消えるとき、下位領域を全て失って存在しなくなる上位領域の予告**（バグ狩り
  * 6 回目の H2）。頂点の削除と穴・飛び地の道具の最後の外周の削除の確認が、「一緒に消えるもの」の後に出す。文は
- * 所属変更・結ぶの板と同じ 2 つ（「…は下位領域を全て失うので、この年から自動で消えます。」と、後の年に下位領域が
- * 戻るなら「自動で消える…は、○年から再び現れます。」）。確定の年には消えず、後の年に下位領域を全て失う上位領域
- * （兄弟が先に居なくなっている形。審査の指摘）は、「この年で終了する」の板と同じ文で、その年と、戻る年を
- * 言う（`cascadedImpactLines`）。確定の年に消えるものが一度戻ってまた消える年と、戻る年は全部言う（B339）。
- * 数え方は確定と同じ `planVanishEmptiedParents` を、確定の前の記録に当てる
- * （教訓 5.26）。消える上位領域が無ければ空。純粋。
+ * 所属変更・結ぶの板と同じ 2 つ（「…は下位領域をすべて失うため、この年から存在しなくなります。」と、後の年に下位領域が
+ * 戻るなら「存在しなくなる…は、○年から再び存在します。」）。確定の年には存在し続け、後の年に下位領域を全て失う上位領域
+ * （兄弟が先に居なくなっている形）は、「この年で終了する」の板と同じ文で、その年と、戻る年を言う
+ * （`cascadedImpactLines`）。確定の年に存在しなくなるものが一度戻ってまた存在しなくなる年と、戻る年は全部言う（B339）。
+ *
+ * 数え方は、確定（`applyEditProposal`）を確定の前の記録に当てた前後の、存在の差（`existenceDiff`）。確定は上位領域の
+ * 記録を切らないので、確定の後に画面が読む存在と同じになる（教訓 5.26）。見るのは、その年の上位領域と、どこかの年に
+ * その上位領域である地物（下から順）。存在しなくなる上位領域が無ければ空。純粋。
  */
 export function sliceDeleteEmptiedNotice(
   root: DomainProject,
@@ -155,7 +158,19 @@ export function sliceDeleteEmptiedNotice(
   at: TimePoint,
   calendar: Calendar,
 ): readonly string[] {
-  const plans = planVanishEmptiedParents(root.histories, featureId, at, calendar);
+  const parentId = featureByIdAt(root, at, featureId)?.parentId;
+  if (parentId === undefined) return [];
+  const after = applyEditProposal(
+    root,
+    createEditProposal(featureId, at, buildSnapshot({ vertices: [], deletedFeatureId: featureId })),
+    calendar,
+  );
+  const was = liveExistenceIndex(root, calendar);
+  const plans = emptiedPlansOfChanges(
+    existenceDiff(was, existenceIndexOf(after.histories, calendar), withAncestors(was, [parentId])),
+    at,
+    calendar,
+  );
   const features = featuresAt(root, at);
   const names = plans.flatMap((p) => {
     if (!p.emptiedAtStart) return [];

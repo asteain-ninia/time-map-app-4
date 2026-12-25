@@ -58,6 +58,7 @@ import {
   existingSliceAt,
   existenceIndexOf,
   existenceIntervals,
+  type ExistenceChange,
 } from '../hierarchy/existence';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
@@ -153,6 +154,37 @@ export interface EmptiedParentPlan {
    * 戻る形では、戻る年は区間の終わりより後）。
    */
   readonly returns: readonly TimePoint[];
+}
+
+/**
+ * 確定の前後の存在の差 `changes`（`hierarchy/existence.ts` の `existenceDiff`）を、存在しなくなる区間を持つ地物ごとの
+ * 計画の形にする。`at`（確定の年）から存在しなくなるものは `emptiedAtStart`。再び現れる年は、その区間の後・次の区間の
+ * 前に存在し始める年だけ（存在しないまま次の区間に入るなら、戻ったことにならない）。予告の文
+ * （`ui/reparent/carry-notice.ts` の `emptiedParentLines`）へ渡す。
+ */
+export function emptiedPlansOfChanges(
+  changes: readonly ExistenceChange[],
+  at: TimePoint,
+  calendar: Calendar,
+): readonly EmptiedParentPlan[] {
+  return changes.flatMap(({ featureId, lost }) => {
+    const first = lost[0];
+    if (first === undefined) return [];
+    const returns = lost.flatMap(({ returnsAt }, i) => {
+      const next = lost[i + 1];
+      return returnsAt !== null && (next === undefined || compare(returnsAt, next.interval.start, calendar) < 0)
+        ? [returnsAt]
+        : [];
+    });
+    return [
+      {
+        featureId,
+        emptiedAtStart: compare(first.interval.start, at, calendar) === 0,
+        lost: lost.map((l) => l.interval),
+        returns,
+      },
+    ];
+  });
 }
 
 /** 計画のうち、居なくなる区間のある上位領域。 */
