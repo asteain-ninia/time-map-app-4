@@ -1,11 +1,10 @@
-// U06 coordinate quantization (technical policy R2, front half of the defense
-// layer). Before any boolean op the input coordinates are snapped to a fixed
-// integer grid so `polygon-clipping`'s float kernel cannot manufacture
-// near-degenerate self-intersections / zero-length edges / micro-slivers from
-// numerical residue. The same grid is reused by the zero-length-edge predicate
-// (单一真实源 / 教訓5.30: one tolerance, shared everywhere).
+// U06 の座標量子化処理であり、技術方針 R2 の防御層の前半を担う。
+// 集合演算の前に、入力座標を固定の座標の格子へ揃える。これにより、`polygon-clipping` の浮動小数点の
+// 計算ライブラリが数値誤差から、つぶれかけた自己交差や長さ 0 の辺、極小の細片を作り出すのを防ぐ。
+// 長さ 0 の辺の判定でも同じ座標の格子を使う（単一の真実源、教訓 5.30: 許容値は 1 つだけにして全体で
+// 共有する）。
 //
-// All functions are pure: inputs are never mutated, new values are returned.
+// すべての関数は純粋関数である。入力は変更せず、新しい値を返す。
 
 import {
   createCoordinate,
@@ -15,28 +14,28 @@ import {
 import type { GeoMultiPolygon, GeoPolygon, GeoRing } from './types';
 
 /**
- * Quantization grid resolution: the number of integer grid cells per degree.
+ * 座標の格子の解像度。1 度あたりの整数セルの数を表す。
  *
- * THE single tolerance constant for this whole unit (spec §実装方針「トレランス
- * 定数は本ユニット冒頭で一箇所に定義」). It is deliberately the only place a grid
- * scale appears; every op and the zero-length predicate import it from here.
+ * U06 全体で用いる唯一の許容値定数である（仕様 §実装方針「トレランス定数は本ユニット冒頭で一箇所に
+ * 定義」）。格子の倍率は意図的にここだけで定義し、各演算と長さ 0 の辺の判定はすべてここからイン
+ * ポートする。
  *
- * Design (spec 注意点): too coarse a grid swallows legitimate thin areas; too
- * fine a grid lets float residue survive and re-introduce degenerate cases.
- * 1e7 cells/degree ≈ 1.1 cm at the equator on an Earth-sized map — far finer
- * than any meaningful editing feature, yet coarse enough that two coordinates
- * differing only by double rounding (~1e-13 deg) collapse onto the same grid
- * node. This is the tolerance acceptance criterion 4 (極小スリバー) is tuned to:
- * a sliver thinner than one grid cell degenerates to a zero-width ring and is
- * rejected/removed rather than emitted as a pathological micro-polygon.
+ * 設計上の意図（仕様の注意点）: 座標の格子が粗すぎると正当な細い領域まで消えてしまう。
+ * 細かすぎると浮動小数点の誤差が残り、つぶれた形状が再発する。
+ * 1e7 セル/度は地球規模の地図の赤道上で約 1.1 cm に相当する。
+ * 編集で意味のある地物よりはるかに細かい一方で、倍精度の丸め誤差（約 1e-13 度）だけが異なる 2 つの
+ * 座標を同じ格子点へまとめるには十分な粗さである。受け入れ基準 4（極小スリバー）はこの許容値に
+ * 合わせて調整してあり、1 セルより細い細片は幅 0 のリングにつぶれ、病的な極小ポリゴンとして
+ * 出力されるのではなく拒否または除去される。
  */
 export const QUANTIZE_SCALE = 1e7;
 
-// 单一真实源 fail-loud: the coordinate construction seam (../coordinate) bounds a
-// scalar's magnitude against THIS grid scale so quantization can never overflow a
-// finite input to ±Infinity. It restates the scale locally to avoid a layer cycle;
-// guard here that the two never drift. MAX_COORDINATE_MAGNITUDE is derived as
-// Number.MAX_SAFE_INTEGER / scale, so re-deriving it must reproduce it.
+// 単一の真実源としての検査であり、不一致なら失敗を例外で明示する。
+// 座標生成の境界（../coordinate）は、有限の入力を量子化したときに ±Infinity へあふれないよう、
+// この格子の倍率でスカラーの大きさを制限する。層の循環参照を避けるために ../coordinate 側で倍率を再
+// 定義しているため、ここで両者の値が食い違っていないことを確認する。
+// MAX_COORDINATE_MAGNITUDE は Number.MAX_SAFE_INTEGER / scale で求めているため、
+// 同じ式で計算し直して一致しなければならない。
 const EXPECTED_MAX_COORDINATE_MAGNITUDE = Number.MAX_SAFE_INTEGER / QUANTIZE_SCALE;
 if (MAX_COORDINATE_MAGNITUDE !== EXPECTED_MAX_COORDINATE_MAGNITUDE) {
   throw new Error(
@@ -46,27 +45,27 @@ if (MAX_COORDINATE_MAGNITUDE !== EXPECTED_MAX_COORDINATE_MAGNITUDE) {
   );
 }
 
-/** 度を保存の格子の整数（目盛りの番号）へ直す。丸めは {@link quantizeScalar} と同じ。 */
+/** 度を保存用の座標の格子の整数へ変換する。丸め方は {@link quantizeScalar} と同じである。 */
 export function toCell(degrees: number): number {
   return Math.round(degrees * QUANTIZE_SCALE);
 }
 
-/** Snap a single scalar to the integer grid, returning the grid-aligned value. */
+/** 1 つのスカラー値を座標の格子へ丸め、格子上の値を返す。 */
 export function quantizeScalar(value: number): number {
-  // Math.round ties-to-+∞ for .5; that bias is irrelevant at grid scale and is
-  // applied identically to every coordinate, so relative geometry is preserved.
+  // Math.round は .5 を +∞ 側へ丸める。この偏りは座標の格子の解像度では無視でき、
+  // すべての座標に同じ規則で適用されるため相対的な位置関係は保たれる。
   return Math.round(value * QUANTIZE_SCALE) / QUANTIZE_SCALE;
 }
 
 /**
- * Snap a coordinate's lon and lat onto the grid. Longitude is treated as a plain
- * continuous scalar here (seam unwrap is U05's job, applied upstream): we never
- * fold ±360° in this unit (单一真实源).
+ * 座標の経度と緯度を座標の格子へ丸める。ここでは経度を単なる連続したスカラー値として扱う。
+ * 日付変更線をまたぐ経度を連続した値に直す処理は上流の U05 の役割であり、U06 では経度を ±360°
+ * ずらして折り返す処理は行わない（単一の真実源）。
  */
 export function quantizeCoordinate(coord: WorldCoordinate): WorldCoordinate {
   if (!Number.isFinite(coord.lon) || !Number.isFinite(coord.lat)) {
-    // Fail loudly: a NaN/Infinity coordinate must never silently snap to 0 and
-    // poison the boolean op (病的入力の落とし穴).
+    // 失敗を例外で明示する。NaN や Infinity の座標が黙って 0 に丸められ、集合演算に
+    // 混入してはならない（病的入力の落とし穴）。
     throw new RangeError(
       `quantizeCoordinate: coordinates must be finite, got (${coord.lon}, ${coord.lat})`,
     );
@@ -75,15 +74,16 @@ export function quantizeCoordinate(coord: WorldCoordinate): WorldCoordinate {
 }
 
 /**
- * 座標が量子化の目盛りの上にあるか（量子化しても 1 ビットも変わらない）。B148 で、新しく記録に入る頂点は
- * 目盛りの上に揃う。偽になるのは、直す前に保存したファイルの頂点と、その体を吸着で写した頂点である。
+ * 座標が座標の格子上にあるか、つまり量子化しても 1 ビットも変化しないかを返す。
+ * B148 以降、新規に記録される頂点は座標の格子上に揃う。偽になるのは、修正前に保存されたファイルの
+ * 頂点と、それらを吸着で写した頂点である。
  */
 export function isOnQuantizeGrid(coord: WorldCoordinate): boolean {
   const q = quantizeCoordinate(coord);
   return q.lon === coord.lon && q.lat === coord.lat;
 }
 
-/** True iff two coordinates land on the same grid node after quantization. */
+/** 2 つの座標が量子化後に同じ格子点へ揃う場合に真を返す。 */
 export function quantizedEqual(a: WorldCoordinate, b: WorldCoordinate): boolean {
   const qa = quantizeCoordinate(a);
   const qb = quantizeCoordinate(b);
@@ -91,31 +91,31 @@ export function quantizedEqual(a: WorldCoordinate, b: WorldCoordinate): boolean 
 }
 
 /**
- * Quantize a ring AND drop the zero-length edges quantization can create: when
- * two originally-distinct vertices snap onto the same grid node, the edge
- * between them collapses to zero length and the duplicate vertex is removed.
+ * リングを量子化し、その際に生じ得る長さ 0 の辺を除去する。
+ * 元々異なっていた 2 つの頂点が同じ格子点へ丸められると、その間の辺は長さ 0 になるため、
+ * 重複した頂点を削除する。
  *
- * The ring is treated as implicitly closed, so a trailing vertex equal to the
- * first (the closing duplicate, or one produced by snapping) is also removed —
- * this unit's ring model does not repeat the first vertex (see ./types).
+ * リングは暗黙的に閉じたものとして扱う。そのため、先頭と同じ座標を持つ末尾の頂点も削除する。
+ * 元々重複していた場合だけでなく、量子化によって一致した場合も対象となる。
+ * U06 のリングのモデルでは先頭頂点を末尾に繰り返さない（./types を参照）。
  *
- * Lesson 5.18: an empty input yields an empty ring (decided by length), never a
- * falsy short-circuit. The input array is never mutated.
+ * 教訓 5.18 により、空の入力に対しては長さで判定して空のリングを返し、falsy 判定による短絡は
+ * 使わない。入力配列は変更しない。
  */
 export function quantizeRing(ring: GeoRing): WorldCoordinate[] {
   const out: WorldCoordinate[] = [];
   for (const coord of ring) {
     const q = quantizeCoordinate(coord);
     const prev = out[out.length - 1];
-    // Skip a vertex that coincides with the immediately preceding one (a
-    // zero-length edge born of snapping or already-duplicate input).
+    // 直前の頂点と一致する頂点は読み飛ばす。量子化で生じた長さ 0 の辺や、入力時点で既に重複している
+    // 頂点が対象である。
     if (prev !== undefined && prev.lon === q.lon && prev.lat === q.lat) {
       continue;
     }
     out.push(q);
   }
-  // Remove a trailing vertex equal to the first: the closing edge is implicit,
-  // so first == last would be a zero-length closing edge.
+  // 先頭と一致する末尾の頂点を削除する。クロージング線は暗黙的に扱うため、先頭と末尾が同じだと長さ
+  // 0 のクロージング線になる。
   while (out.length >= 2) {
     const first = out[0];
     const last = out[out.length - 1];
@@ -128,14 +128,16 @@ export function quantizeRing(ring: GeoRing): WorldCoordinate[] {
   return out;
 }
 
-/** Quantize every ring of a polygon, dropping rings that collapse below 3 vertices? No —
- * collapsing is the invariant checker's decision; here we only snap + dedupe so the
- * checker can see (and reject) a degenerate ring rather than have it silently vanish. */
+/**
+ * ポリゴンのすべてのリングを量子化する。頂点が 3 未満につぶれたリングはここでは削除しない。
+ * つぶれたリングの扱いは不変条件の検査処理で判断するため、ここでは量子化と重複削除だけを行い、
+ * 検査処理がつぶれたリングを見つけて拒否できるようにする。
+ */
 export function quantizePolygon(polygon: GeoPolygon): WorldCoordinate[][] {
   return polygon.map((ring) => quantizeRing(ring));
 }
 
-/** Quantize every ring of every polygon piece (no piece dropped — 教訓5.1). */
+/** マルチポリゴン内のすべてのポリゴンの各リングを量子化する。どの片も削除しない（教訓 5.1）。 */
 export function quantizeMultiPolygon(mp: GeoMultiPolygon): WorldCoordinate[][][] {
   return mp.map((poly) => quantizePolygon(poly));
 }

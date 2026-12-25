@@ -1,10 +1,10 @@
-// Survey-mode domain barrel (U37, FR-14 / FR-15 / FR-16).
+// 測量モードのドメイン層をまとめる公開モジュール（U37、FR-14 / FR-15 / FR-16）。
 //
-// Pure, framework-free survey logic: lat/lon formatting (度分秒 + 十進),
-// great-circle shortest-path interpolation, the two-point distance measurement
-// adapter (delegating numbers to U04), and the survey-mode state machine. All
-// run under Vitest in plain Node (受け入れ基準 6 / 開発ガイド §2.1). Import
-// direction is inward only (domain depends on no other internal layer).
+// フレームワークに依存しない純粋な測量ロジックをまとめる。
+// 緯度・経度の整形（度分秒と十進）、大圏最短経路の補間、2 点間距離の計測アダプター（計算は U04 に
+// 委譲）、および測量モードの状態遷移を含む。すべて通常の Node 環境上の Vitest で実行できる
+// （受け入れ基準 6 / 開発ガイド §2.1）。依存の向きは内側だけであり、ドメイン層は他の内部層に
+// 依存しない。
 
 export {
   type CoordinateDisplay,

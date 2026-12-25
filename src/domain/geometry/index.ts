@@ -1,7 +1,6 @@
-// U06 public barrel — geometric predicates, coordinate quantization, and the
-// boolean-op wrappers that are the single sanctioned window to `polygon-clipping`
-// (spec §目的). Upper units import from here (or the domain barrel); they MUST
-// NOT import `polygon-clipping` directly — this unit owns that boundary.
+// U06 の公開バレル。幾何述語、座標の量子化、および `polygon-clipping` への唯一の窓口となる集合演算
+// ラッパーを公開する（仕様 §目的）。上位のコードはここから、またはドメインのバレルからイン
+// ポートする。この境界は U06 が管理するため、`polygon-clipping` を直接インポートしてはならない。
 
 export {
   type GeoRing,

@@ -1,21 +1,24 @@
-// 地図の文字が、置く位置から左右へどこまで届くか。
+// 地図上のラベルが、配置位置から左右へどこまで広がるかを求める。
 //
-// 日付変更線の複製を選ぶ所（`canvas2d-renderer.ts`）と、画面の外の地物を省く所（`feature-layer.ts`）が使う。
-// 置く位置が画面の外でも、文字の一部は画面に入ることがある。毎コマ通るので、実寸は測らず上限で見積もる。
-// 多く見積もっても、画面の外へ余分に描くだけで、文字は欠けない。
+// 日付変更線の複製を選択する処理（`canvas2d-renderer.ts`）と、表示領域外の地物を除外する処理
+// （`feature-layer.ts`）で使用する。配置位置が表示領域外であっても、ラベルの一部が表示領域内に入る
+// 場合がある。毎フレーム実行されるため、実寸は計測せず上限値で見積もる。
+// 広めに見積もっても、表示領域外へ余分に描画されるだけで、ラベルが欠けることはない。
 
-/** 文字の幅の上限（CSS px）。これより長い名前は、描くときに字の幅を詰めてこの幅に収める。 */
+/** ラベル幅の上限（CSS px）。これより長い名前は、描画時に文字幅を縮小してこの幅に収める。 */
 export const MAX_LABEL_WIDTH_PX = 240;
 
-/** 縁取りが字の外へはみ出す分の余裕（CSS px）。 */
+/** 縁取りが文字の外側へはみ出す分の余白（CSS px）。 */
 const HALO_ALLOWANCE_PX = 2;
 
-/** 文字の幅の見積もりの上限（CSS px）。全角 1 字は字の大きさ 1 つ分で、半角はそれより狭い。 */
+/**
+ * ラベル幅の見積もり上限（CSS px）。全角 1 文字はフォントサイズと同じ幅で、半角文字はそれより狭い。
+ */
 export function labelWidthBoundPx(text: string, fontPx: number): number {
   return Math.min(MAX_LABEL_WIDTH_PX, text.length * fontPx) + HALO_ALLOWANCE_PX;
 }
 
-/** 置く位置から見た、文字の左端と右端（CSS px。左は負）。 */
+/** 配置位置を基準としたラベルの左端と右端（CSS px）。左方向を負とする。 */
 export function labelExtentPx(label: {
   readonly text: string;
   readonly fontPx: number;

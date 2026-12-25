@@ -1,66 +1,62 @@
-// U33 style edit-permission + auto/manual transition rules (FR-100 / FR-102 /
-// 教訓 5.5 / 5.13). Pure domain logic so the SAME permission judgment drives both
-// the UI gating and any command-side guard (no back-door color edit while ON).
+// U33 のスタイル編集権限と、自動／手動の切り替え規則である（FR-100 / FR-102、教訓 5.5 / 5.13）。
+// UI の制御とコマンド側の検査の両方で同じ権限判定を使えるよう、純粋なドメインロジックとして
+// 定義している。これにより、自動配色が有効な間に別経路から色が編集されることを防ぐ。
 //
-// The single permission rule (教訓 5.13): color values (fill/selected + alpha) are
-// editable IFF auto-color is OFF. When ON, every color-edit path is disabled in
-// one place — not per widget — so a shortcut / context-menu cannot edit color
-// behind the disabled picker. The palette dropdown and the auto-color checkbox
-// stay operable in BOTH states (they are not "color value" edits).
+// 権限の単一規則（教訓 5.13）: 色の値（塗り色・選択色・透明度）は、自動配色が無効な場合にだけ
+// 編集できる。有効な間は、ウィジェットごとではなく 1 か所で全編集経路を無効化し、
+// ショートカットやコンテキストメニューから色が編集されるのを防ぐ。
+// パレットのドロップダウンと自動配色のチェックボックスは色の値そのものの編集ではないため、
+// どちらの状態でも操作できる。
 //
-// The ON<->OFF transition (教訓 5.5 対概念の整合):
-//   - OFF -> ON: colors become system-decided (auto). The caller recolors from
-//     adjacency immediately (FR-100); this module only reports the permission.
-//   - ON  -> OFF: the just-decided auto colors are PRESERVED as the manual
-//     starting values (never discarded / reset to a default — FR-100 / 教訓 5.5),
-//     and color editing is released. `manualColorsOnDisable` expresses exactly
-//     that: it returns the current (auto) colors unchanged so the command writes
-//     them as the new manual values.
+// ON と OFF の遷移（教訓 5.5 の対概念の整合）:
+// - OFF → ON: 色はシステムが決める値（自動）になる。呼び出し側は隣接関係から直ちに再配色する
+//   （FR-100）。このモジュールは権限だけを返す。
+// - ON → OFF: 直前に決まった自動配色を、手動編集の初期値としてそのまま維持する（破棄したり既定値に
+//   戻したりしない、FR-100 / 教訓 5.5）。あわせて色の編集を有効にする。
+//   `manualColorsOnDisable` がこの動作を表し、現在の自動配色の色を変更せずに返すため、
+//   コマンドはそれを新しい手動値として書き込む。
 //
-// PURITY (受け入れ基準6): pure, no mutation.
+// 純粋性（受け入れ基準6）: 純粋であり、状態を変更しない。
 
 import type { Color, ColorInfo } from '../attributes';
 import { withAutoColorEnabled, withFillColor, withSelectedColor } from '../attributes';
 
 /**
- * Whether color VALUES (fill / selected / alpha) may be edited for a feature
- * with the given auto-color flag. The single source of truth for color-edit
- * permission (教訓 5.13): editable iff auto-color is OFF.
+ * 指定した自動配色フラグを持つ地物について、色の値（塗り色・選択色・透明度）を編集してよいかを
+ * 返す。色編集の権限に関する単一の真実源（教訓 5.13）であり、自動配色が無効な場合にだけ編集を
+ * 許可する。
  */
 export function colorValuesEditable(autoColorEnabled: boolean): boolean {
   return !autoColorEnabled;
 }
 
 /**
- * Whether the palette selector may be operated. Operable in both ON and OFF
- * states: ON => switching palette re-colors with the new base set (一貫規約);
- * OFF => palette is irrelevant to manual colors but the control is not a color
- * VALUE edit, so it is not gated by the color permission.
+ * パレットの選択欄を操作できるかを返す。ON・OFF のどちらの状態でも操作できる。
+ * ON のときはパレット変更が新しい基準色での再配色につながり（一貫規約）、OFF のときはパレットが手動
+ * 色に影響しないものの、色の値そのものの編集ではないため色編集の権限では制限しない。
  */
 export function paletteSelectable(): boolean {
   return true;
 }
 
-/** Whether the auto-color enable/disable checkbox may be toggled. Always true. */
+/** 自動配色の有効・無効のチェックボックスを切り替えられるかを返す。常に true である。 */
 export function autoColorToggleable(): boolean {
   return true;
 }
 
 /**
- * The fill/selected colors to keep when auto-color is turned OFF: the CURRENT
- * (auto-decided) colors, unchanged (FR-100 / 教訓 5.5 — never reset to default).
- * Returned as a `ColorInfo` with `autoColorEnabled` already set to false so the
- * caller can write it straight into the anchor as the new manual baseline.
+ * 自動配色を無効にしたときに残す塗り色・選択色を返す。既定値には戻さず、現在の自動配色の色を
+ * 変更せずに維持する（FR-100 / 教訓 5.5）。`autoColorEnabled` をすでに false にした `ColorInfo` を
+ * 返すため、呼び出し側はそのまま新しい手動の基準値として歴史の錨に書き込める。
  */
 export function manualColorsOnDisable(current: ColorInfo): ColorInfo {
   return withAutoColorEnabled(current, false);
 }
 
 /**
- * Apply an auto-color result (fill + derived selected) onto a feature's color
- * info, marking auto-color ON. Used when OFF->ON or on a recolor while ON. The
- * single place auto colors are written into the attribute value object so the
- * "ON => system-decided color" rule is not duplicated.
+ * 自動配色の結果（塗り色と派生した選択色）を地物の色情報に適用し、自動配色を有効にする。
+ * OFF→ON の切り替え時や、有効中の再配色時に使う。「ON ならシステムが決めた色を使う」という規則が
+ * 重複しないよう、自動配色を属性の値オブジェクトに書き込む処理を 1 か所にまとめている。
  */
 export function applyAutoColors(
   current: ColorInfo,

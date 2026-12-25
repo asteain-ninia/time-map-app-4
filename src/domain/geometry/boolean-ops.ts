@@ -1,30 +1,28 @@
-// U06 boolean-op wrappers — THE single window to `polygon-clipping` (spec §目的 /
-// 注意点「ラッパが唯一の窓口」). Upper units MUST call union / difference /
-// intersection here and never import `polygon-clipping` directly; this is the
-// only module in the codebase that imports it, and the layer-direction lint plus
-// upper-unit tests keep it that way.
+// U06 の集合演算ラッパーであり、`polygon-clipping` に対する唯一の窓口である（spec §目的 / 注意点
+// 「ラッパが唯一の窓口」）。上位のモジュールはここにある union / difference / intersection を必ず
+// 使い、`polygon-clipping` を直接インポートしてはならない。
+// `polygon-clipping` をインポートするモジュールはこのコードベース内でここだけであり、
+// レイヤー方向のリントと上位のテストでこの制約を維持する。
 //
-// Every op runs the mandatory defense pipeline (R2), with no bypass path:
-//   1. quantize all inputs onto the shared integer grid (./quantize),
-//   2. call the library kernel,
-//   3. re-check the result against domain invariants (./invariants),
-//   4. on violation, return a discriminated *rejection* instead of the result.
+// すべての演算は必須の防御パイプライン（R2）を通る。迂回経路はない。
+// 1. すべての入力を共通の座標の格子へ量子化する（./quantize）。
+// 2. 計算ライブラリを呼び出す。
+// 3. 結果をドメインの不変条件で再検査する（./invariants）。
+// 4. 違反があれば結果の代わりに、判別された拒否を返す。
 //
-// 教訓5.1 (集合演算は複数片を返す前提): the result is always a GeoMultiPolygon
-// holding every piece the kernel returned — we never take only the first
-// polygon/ring. An empty result (e.g. a difference that vanishes, or a
-// non-overlapping intersection) is a successful empty multi-polygon, NOT a
-// rejection (教訓5.18).
+// 教訓 5.1（集合演算は複数片を返す前提）に従い、結果は常に計算ライブラリが返した全片を保持する
+// GeoMultiPolygon である。最初のポリゴンやリングだけを取り出すことはしない。
+// 空の結果（差で消滅した場合や、重なりのない共通部分など）は正常な空のマルチポリゴンであり、
+// 拒否ではない（教訓 5.18）。
 
-// `polygon-clipping`'s ESM build has ONLY a default export — an object carrying
-// `.union` / `.difference` / `.intersection` / `.xor` — and ships NO named
-// exports. Pulling the kernels in by name (`import { union } ...`) or reaching
-// for them on a namespace import (`import * as pc` then `pc.union`) builds to a
-// runtime `undefined` and triggers Rollup/Vite "X is not exported" warnings; the
-// default import is the only shape that resolves at runtime. Under our
-// esModuleInterop config TypeScript already types this synthesized default as the
-// module namespace ({ union, difference, intersection, xor } with the correct
-// signatures), so no extra typing or cast is needed.
+// `polygon-clipping` の ESM ビルドはデフォルトエクスポートのみを持ち、`.union` / `.difference` /
+// `.intersection` / `.xor` を備えたオブジェクトを返す。名前付きエクスポートはない。
+// 名前で取り込む（`import { union } ...`）か、名前空間インポートで参照する（`import * as pc` として
+// `pc.union` と呼ぶ）と、実行時に `undefined` になり、Rollup/Vite の "X is not exported" 警告も
+// 出る。実行時に解決できるのはデフォルトインポートのみである。
+// 現在の esModuleInterop 設定の下で TypeScript はこの合成されたデフォルトをモジュール名前空間
+// （正しいシグネチャを持つ { union, difference, intersection, xor }）として型付けするため、
+// 追加の型定義やキャストは不要である。
 import polygonClipping from 'polygon-clipping';
 
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
@@ -63,10 +61,10 @@ export const BOOLEAN_OP_STATUS = {
 } as const;
 
 /**
- * Discriminated result of a boolean op (spec §実装方針「判別共用体」). Either the
- * full multi-polygon result (`ok`, possibly empty) or a `rejected` carrying the
- * invariant violations the defense layer found. No exceptions for the禁止条件
- * path — the caller handles rejection by type (FR-32 / FR-25 / 教訓5.26).
+ * 集合演算の判別可能な結果型である（spec §実装方針「判別共用体」）。
+ * 全片を保持するマルチポリゴン結果（`ok`、空の場合もある）か、防御層が検出した不変条件違反を持つ
+ * `rejected` のいずれかになる。禁止条件の経路では例外を投げない。
+ * 呼び出し側は型によって拒否を処理する（FR-32 / FR-25 / 教訓 5.26）。
  */
 export type BooleanOpResult =
   | { readonly status: typeof BOOLEAN_OP_STATUS.Ok; readonly result: GeoMultiPolygon }
@@ -76,14 +74,14 @@ export type BooleanOpResult =
       readonly violations: readonly InvariantViolation[];
     };
 
-/** True iff the op succeeded (narrow on this for the `result` field). */
+/** 演算が成功した場合に真を返す。`result` フィールドへ型を絞り込むために使う。 */
 export function isOk(
   r: BooleanOpResult,
 ): r is { status: typeof BOOLEAN_OP_STATUS.Ok; result: GeoMultiPolygon } {
   return r.status === BOOLEAN_OP_STATUS.Ok;
 }
 
-// --- library adapter (the ONLY place library tuple shapes appear) -----------
+// --- ライブラリアダプター（ライブラリのタプル形式が現れる唯一の場所） -------
 
 type LibPair = [number, number];
 type LibRing = LibPair[];
@@ -100,7 +98,7 @@ function libRingToRing(ring: LibRing): WorldCoordinate[] {
     const pair = ring[i];
     if (pair === undefined) continue;
     const coord = createCoordinate(pair[0], pair[1]);
-    // Drop polygon-clipping's repeated closing vertex (it returns first===last).
+    // `polygon-clipping` が返す末尾の重複する閉じ頂点（先頭と同じ座標）を取り除く。
     const first = out[0];
     const isClosingDup =
       i === ring.length - 1 &&
@@ -114,11 +112,11 @@ function libRingToRing(ring: LibRing): WorldCoordinate[] {
 }
 
 function libMultiPolygonToGeo(mp: LibMultiPolygon): GeoMultiPolygon {
-  // Every piece and every ring is converted — 片落とし禁止 (教訓5.1).
+  // 片落としを禁止し、すべての片とすべてのリングを変換する（教訓 5.1）。
   return mp.map((poly) => poly.map((ring) => libRingToRing(ring)));
 }
 
-// --- the pipeline -----------------------------------------------------------
+// --- パイプライン -----------------------------------------------------------
 
 function runKernel(
   op: BooleanOp,
@@ -133,8 +131,8 @@ function runKernel(
     case BOOLEAN_OP.Intersection:
       return polygonClipping.intersection(subjectLib, clipLib);
     default: {
-      // Exhaustiveness without importing assertNever's throw path into the happy
-      // route; an unknown op is a programming error.
+      // 通常経路に assertNever の例外経路を持ち込まずに網羅性を確保する。
+      // 未知の演算はプログラミングエラーである。
       const never: never = op;
       throw new Error(`Unknown boolean op: ${String(never)}`);
     }
@@ -142,10 +140,10 @@ function runKernel(
 }
 
 /**
- * Run one boolean op through the full defense pipeline. Internal; the three
- * named exports below are the public window. Quantization is unconditional —
- * there is no path to the kernel that skips it (acceptance criterion 2:
- * 量子化を迂回する経路が存在しない).
+ * 1 つの集合演算を完全な防御パイプラインに通して実行する。
+ * 内部関数であり、下の 3 つの名前付きエクスポートが公開窓口である。量子化は無条件に行われる。
+ * 量子化を迂回して計算ライブラリへ至る経路は存在しない（受け入れ条件 2: 量子化を迂回する経路が
+ * 存在しない）。
  */
 function runBooleanOp(
   op: BooleanOp,
@@ -155,22 +153,22 @@ function runBooleanOp(
   clipBoundaryPoints?: readonly WorldCoordinate[],
   allowCollapsedTrimTriangle = false,
 ): BooleanOpResult {
-  // The WHOLE pipeline — input quantization, kernel call, AND output conversion —
-  // runs inside one R2 try/catch. INPUT quantization is not safe to run outside it:
-  // `quantizeCoordinate` re-mints each coordinate through `createCoordinate`, whose
-  // finite + magnitude guards THROW on a pathological scalar (e.g. a corrupted
-  // load carrying lon = 1e302, which the persistence schema's `.finite()` admits).
-  // If that throw escaped here it would break the R2 "never throw, always a
-  // discriminated rejection" contract — so it must be caught and mapped to a
-  // rejection like every other degeneracy (病的入力の落とし穴 / 教訓5.26).
+  // 入力の量子化、計算ライブラリの呼び出し、出力の変換を含むパイプライン全体を、
+  // 1 つの R2 の try/catch の中で実行する。入力の量子化をその外で実行してはならない。
+  // `quantizeCoordinate` は各座標を `createCoordinate` で生成し直すため、不正なスカラー値（たとえば
+  // 永続化スキーマの `.finite()` を通過した破損データの lon = 1e302）に対して有限性と大きさの検査が
+  // 例外を投げる。その例外がここから外へ漏れると、「例外を投げず常に判別された拒否を返す」という R2
+  // の契約が壊れる。そのため、他のつぶれた入力や不正な入力と同じく捕捉して拒否へ変換する（病的
+  // 入力の落とし穴 / 教訓 5.26）。
   return runKernelAndConvert(op, () => {
-    // 1. Quantize (front half of R2 defense). Acceptance criterion 2: there is no
-    // path to the kernel that skips quantization.
+    // 1. 量子化（R2 防御の前半）。受け入れ条件 2 のとおり、量子化を迂回して計算ライブラリへ至る
+    //    経路は存在しない。
     const qSubject = quantizeMultiPolygon(subject);
     const qClip = quantizeMultiPolygon(clip);
 
-    // The kernel rejects polygons with empty ring lists; an empty subject means an
-    // empty result for every op except where the kernel would throw, so short-out.
+    // 計算ライブラリは空のリング配列を持つポリゴンを拒否する。
+    // subject が空なら、和は clip、差と共通部分は空と結果が決まるため、計算ライブラリに渡さずに
+    // 処理を打ち切る。
     const subjectLib = multiPolygonToLib(qSubject).filter(
       (poly) => poly.length > 0 && poly[0]!.length > 0,
     );
@@ -179,25 +177,26 @@ function runBooleanOp(
     );
 
     if (subjectLib.length === 0) {
-      // Union with empty subject == clip; difference/intersection == empty.
+      // subject が空の場合、和は clip に等しく、差と共通部分は空になる。
       if (op === BOOLEAN_OP.Union) {
-        // The kernel normalize call (normalizeUnion) and the lib->geo conversion
-        // can both throw on degenerate clip input — the kernel itself can throw on
-        // some degenerate ring lists, and conversion throws (RangeError) if the
-        // kernel emits a non-finite vertex (createCoordinate's finite guard).
+        // 正規化の呼び出し（normalizeUnion）とライブラリ形式からドメイン形式への変換は、
+        // どちらもつぶれた入力や不正な入力で例外を投げうる。
+        // 計算ライブラリ自体が一部のつぶれたリング配列で例外を投げることがあり、
+        // 変換処理は計算ライブラリが非有限の頂点を返した場合に `createCoordinate` の有限性検査で
+        // RangeError を投げる。
         return libMultiPolygonToGeo(normalizeUnion(clipLib));
       }
       return EMPTY_MULTI_POLYGON;
     }
 
-    // 2. Kernel + 3/4 conversion: the kernel can throw on degenerate input, and
-    // the lib->geo conversion can throw (RangeError) if the kernel emits a
-    // non-finite vertex.
+    // 2. 計算ライブラリの実行、および 3/4 の変換。つぶれた入力で計算ライブラリが例外を投げる
+    //    場合がある。また、計算ライブラリが非有限の頂点を返した場合、ドメイン形式への変換が
+    //    RangeError を投げる場合がある。
     const raw = libMultiPolygonToGeo(runKernel(op, subjectLib, clipLib));
     if (keepCutBoundary) return restoreCutBoundary(raw, qSubject, qClip);
     if (clipBoundaryPoints !== undefined && clipBoundaryPoints.length > 0) {
-      // 引く側の境の元頂点のうち、呼び手が共有してよいと認めたものだけを戻す。
-      // 連続の経度の枠へ載せた写しも、格子上で 360 度を法とする同じ鍵で読む。
+      // 引く側の境界の元頂点のうち、呼び出し側が共有を許可したものだけを戻す。
+      // 連続した経度へ移した複製も、座標の格子上で 360° を法とする同じキーで照合する。
       const turn = 360 * QUANTIZE_SCALE;
       const key = (p: WorldCoordinate): string =>
         `${String(((toCell(p.lon) % turn) + turn) % turn)},${String(toCell(p.lat))}`;
@@ -209,15 +208,13 @@ function runBooleanOp(
 }
 
 /**
- * Run a kernel-call-plus-conversion thunk inside the R2 try/catch and finalize.
+ * 計算ライブラリの呼び出しと結果の変換を行う処理を R2 の try/catch の中で実行し、最終化する。
  *
- * The entire critical section — calling the `polygon-clipping` kernel AND
- * converting its tuple output back to domain `GeoMultiPolygon` — runs inside one
- * try/catch. The kernel can throw on degenerate input (e.g. an outer ring with
- * an empty hole list), and the conversion can throw a `RangeError` from
- * `createCoordinate`'s finite guard when the kernel emits a NaN/±Infinity vertex
- * on degenerate geometry. Either throw is mapped to a discriminated rejection so
- * the defense layer never propagates an exception to the caller.
+ * `polygon-clipping` の呼び出しと、そのタプル出力をドメインの `GeoMultiPolygon` へ戻す変換の
+ * 全体が、1 つの try/catch の中で実行される。計算ライブラリはつぶれた入力（空の穴リストを持つ
+ * 外周など）で例外を投げることがある。また、つぶれた幾何に対して計算ライブラリが NaN や ±Infinity
+ * の頂点を返すと、変換時に `createCoordinate` の有限性検査が `RangeError` を投げる。
+ * どちらの例外も判別された拒否へ変換し、防御層から呼び出し側へ例外を伝播させない。
  */
 function runKernelAndConvert(
   op: BooleanOp,
@@ -228,9 +225,9 @@ function runKernelAndConvert(
   try {
     geo = produce();
   } catch {
-    // A kernel throw, or a non-finite vertex tripping createCoordinate's finite
-    // guard, is treated as a rejection — never a silent empty success or an
-    // escaping exception. The defense layer must surface it (R2).
+    // 計算ライブラリの例外や、非有限の頂点による `createCoordinate` の有限性検査の例外は拒否として
+    // 扱う。黙って空の成功にしたり、例外を外へ漏らしたりしてはならない。
+    // 防御層は必ずこれを表に出す（R2）。
     return {
       status: BOOLEAN_OP_STATUS.Rejected,
       op,
@@ -241,11 +238,11 @@ function runKernelAndConvert(
 }
 
 /**
- * Normalize a single (clip) multi-polygon through the kernel for the empty-subject
- * union branch. A single-argument `union(clip)` is the kernel's idempotent
- * normalize path; passing the same polygon twice (`union(clip, clip)`) only
- * inflates the sweep-line event count and memory for no behavioural gain, so we
- * call it with one argument (Codex perf指摘). An empty clip needs no kernel call.
+ * subject が空である和集合の分岐で、単一のマルチポリゴン（clip）を計算ライブラリに通して正規
+ * 化する。1 引数の `union(clip)` は計算ライブラリのべき等な正規化経路である。
+ * 同じポリゴンを 2 回渡す `union(clip, clip)` は動作上の利点がなく、走査線のイベント数とメモリ
+ * 消費を増やすだけであるため、1 引数で呼び出す（Codex perf指摘）。
+ * 空の clip では計算ライブラリを呼ぶ必要はない。
  */
 function normalizeUnion(clip: LibMultiPolygon): LibMultiPolygon {
   if (clip.length === 0) return [];
@@ -253,41 +250,37 @@ function normalizeUnion(clip: LibMultiPolygon): LibMultiPolygon {
 }
 
 /**
- * Drop rings that are collinear on the quantization grid from a kernel result
- * (B409). Such a ring bounds no area — the kernel emits one when e.g. an input
- * already carries an area-less piece, or re-quantization collapses a sliver
- * thinner than the grid onto one line — and keeping it would let an area-less
- * piece or hole reach a committed shape.
+ * 計算ライブラリの結果から、座標の格子上で一直線になるリングを取り除く（B409）。
+ * このようなリングは面積を持たない。たとえば、入力にもともと面積のない片が含まれている場合や、
+ * 計算ライブラリの出力を再量子化して格子間隔より細い断片が一直線につぶれた場合に生じる。
+ * 残したままにすると、面積のない片や穴が確定済みの形状に混入する。
  *
- * Dropping, not rejecting, is the point: this exit also serves intermediate
- * arithmetic, area bookkeeping checks, overlap detection, and assembling an
- * upper region's shape from its children. Rejecting the whole op over one
- * area-less ring refused operations whose real result was clean (a parent
- * shape that could not be assembled blocked an unrelated affiliation change;
- * an intersection read as "no overlap" hid a real overlap). A collinear ring
- * is not land, so dropping it changes no area and leaves every one of those
- * answers as it was, while no committed answer keeps an area-less piece/hole.
+ * 拒否ではなく除去を行うのは、この出口が中間計算、面積の検算、重なり検出、および下位領域から上位
+ * 領域の形状を組み立てる処理にも使われるためである。面積のないリングが 1 つ出ただけで演算全体を
+ * 拒否すると、実質的には正しい結果を持つ操作まで拒否されることになる。
+ * 実際に、親の形状を組み立てられずに無関係な所属変更が止まったり、共通部分が「重なりなし」と
+ * 解釈されて実際の重なりが見逃されたりした。一直線上のリングは領土ではないため、
+ * 除去しても面積は変わらず上記の各判断も変わらない一方、確定済みの結果に面積のない片や穴が
+ * 残ることは防げる。
  *
- * The drop is narrow so it cannot hide a different defect:
- *   - a ring with fewer than 3 vertices, or with a zero-length edge, is kept
- *     for the invariant check to name (TooFewVertices / ZeroLengthEdge);
- *   - a piece whose outer ring is collinear is dropped whole only when every
- *     hole is likewise area-less — an area-bearing hole inside a collapsed
- *     outer is a broken piece, kept so the check rejects it;
- *   - a collinear hole is dropped only when it lies within its outer ring
- *     (ringLiesWithinRing) — a stray hole outside the outer is kept so the
- *     check rejects it instead of the drop hiding it.
+ * 別の不具合を隠さないように、除去の条件は厳密に限定する。
+ * - 頂点が 3 個未満のリングや長さ 0 の辺を持つリングは残し、不変条件検査で TooFewVertices または
+ *   ZeroLengthEdge として報告させる。
+ * - 外周が一直線上の片は、すべての穴も面積を持たない場合に限って片ごと除去する。
+ *   つぶれた外周の中に面積のある穴がある場合は壊れた片として残し、検査で拒否させる。
+ * - 一直線上の穴は、その外周の内部にある場合（ringLiesWithinRing）に限って除去する。
+ *   外周の外にある不正な穴は残し、除去で隠さずに検査で拒否させる。
  */
 function dropCollinearRings(mp: GeoMultiPolygon): GeoMultiPolygon {
   const out: GeoMultiPolygon[number][] = [];
   for (const poly of mp) {
     const outer = poly[0];
     if (outer === undefined) {
-      out.push(poly); // MissingOuterRing is the check's to name.
+      out.push(poly); // MissingOuterRing は不変条件検査で報告させる。
       continue;
     }
     if (isDroppableCollinearRing(outer)) {
-      if (poly.slice(1).every(isDroppableCollinearRing)) continue; // area-less piece
+      if (poly.slice(1).every(isDroppableCollinearRing)) continue; // 面積のない片を除去する。
       out.push(poly);
       continue;
     }
@@ -301,55 +294,54 @@ function dropCollinearRings(mp: GeoMultiPolygon): GeoMultiPolygon {
   return out;
 }
 
-/** A ring the exit may drop: collinear on the grid, with no other defect to name. */
+/**
+ * 出口で除去してよいリングかどうかを返す。座標の格子上で一直線にあり、かつ報告すべき他の欠陥を
+ * 持たないものに限る。
+ */
 function isDroppableCollinearRing(ring: GeoRing): boolean {
   return ring.length >= 3 && !ringHasZeroLengthEdge(ring) && ringIsCollinear(ring);
 }
 
 /**
- * 目盛り以下の折り返し（とげ）の先端を、全部の輪から落とす（B408）。
- * 削る面の辺が優先した面の辺にほぼ重なると、カーネルの結果はその辺に沿って
- * 出て、目盛りの半分ほどの幅で戻ってくる。面積の名に値しないとげで、
- * 不変条件の検査（隣り合う辺は、ちょうど一直線で重なるときだけ数える）にも
- * 確定の関門にも見えず、後でとげを横切る切り口が本物の自己交差になる。
- * 出口で先端を落とすと面積は最大で（重なる長さ × 1 目盛り ÷ 2）だけ変わり、
- * 呼び手の面積の検算が既に許している丸めの範囲に収まる。集合演算を通る
- * 削りの道（競合解決・合体・開始年の変更）を全部覆う。集合演算を通らない
- * 折り返し（頂点のドラッグ）は覆わない。
+ * 座標の格子 1 つ分以下の折り返し（突起）の先端を、すべてのリングから除去する（B408）。
+ * 削る側の辺が優先する側の辺にほぼ重なると、計算ライブラリの結果はその辺に沿って出たあと、
+ * 格子間隔の半分ほどの幅で戻ってくることがある。このような折り返しは実質的な面積を持たず、
+ * 不変条件検査（隣り合う辺がちょうど一直線上で重なる場合のみ検出する）にも確定時の検査にも
+ * 現れないが、後でそこを横切る分断線が入ると実際の自己交差になる。
+ * 出口で先端を除去すると面積は最大でも「重なる長さ × 格子間隔 ÷ 2」だけ変わるが、
+ * これは呼び出し側の面積検算がすでに許容している丸め誤差の範囲に収まる。
+ * 集合演算を通る削減処理（競合解決・合体（結合）・開始年の変更）はすべて対象になる。
+ * 集合演算を通らない折り返し（頂点のドラッグ）は対象外である。
  *
- * 両隣 p・q を持つ頂点 v が落とせる先端なのは、両隣が v の同じ側にあり
- * （dot(p−v, q−v) > 0。一直線を通過するだけの頂点は dot < 0 で残るので、
- * cutWithBoundary が戻した境の頂点は残る）、2 辺がほぼ同じ向きに走り
- * （v における角の sin が 0.01 以下。折り返しは自分の線に沿って戻るが、
- * 共有頂点の目盛り 1 つ内側に打った点のような本物の角ははるかに鋭く曲がる
- * ので残さなければならない。下の幅の判定だけでは見分けられない。v から
- * 目盛り 1 つ以内の点は、v を通るどの直線からも目盛り以内にあるため）、
- * 短い辺が長い辺の直線から 1 目盛り以内にあり、その遠い端が長い辺の範囲へ
- * 射影されるとき。重なりが 100 目盛りほどのとげはこの bound より曲がって
- * 残ることがあるが、本物の角を落とす危険に比べれば、面積も後の切り口の
- * 危険も無視できる短さである。頂点 3 個の輪は触らない。先端を落とすと
- * 2 頂点になって、目盛り以下の欠片のために演算全体を断ることになるため
- * （上の「落として、断らない」決まりに反する）。
+ * 両隣の頂点 p・q を持つ頂点 v が除去可能な先端になるのは、次の条件をすべて満たす場合である。
+ * 両隣が v の同じ側にあること（dot(p−v, q−v) > 0。一直線を通過するだけの頂点は dot < 0 で残るため、
+ * cutWithBoundary が戻した境界の頂点は保持される）。2 辺がほぼ同じ向きであること（v における角の
+ * sin が 0.01 以下。折り返しは自分の線に沿って戻るが、共有頂点から座標の格子 1 つ分だけ内側に置いた
+ * 点のような実際の角ははるかに鋭く曲がるため残す必要がある。下の幅判定だけでは区別できない。
+ * v から座標の格子 1 つ分以内の点は、v を通るどの直線からも格子間隔以内にあるためである）。
+ * 短い辺が長い辺の直線から座標の格子 1 つ分以内にあり、その遠い端が長い辺の範囲へ射影されること。
+ * 重なりが 100 格子分ほどの折り返しはこの上限より曲がって残ることがあるが、
+ * 実際の角を誤って除去する危険と比べれば、面積への影響も後の分断線での危険も無視できるほど短い。
+ * 頂点が 3 個のリングには触れない。先端を除去すると 2 頂点になり、格子間隔以下の断片のために演算
+ * 全体を拒否することになり、上記の「除去し、拒否しない」方針に反するためである。
  *
- * ただし、落とすことで境が目盛り以下ずれて、細長い輪では輪の向きが反転し
- * たり、解決の相手でない面との重なりを新しく作ったりして、競合解決が
- * 終わらなくなる形があった（先読み審査の範囲4・止める指摘2、材料C・E）。
- * そのため、次の条件を全部満たすときだけ落とす。
- * （ア）土地の増減の向きが演算に合うこと。和では土地が増える向き、差と
- *   交わりでは土地が減る向き。落とした後の輪の向き（符号付き面積の符号）が
- *   変わる・0 になる場合も落とさない。
- * （イ）先端と両隣の三角形の中と辺の上に、同じ輪のほかの頂点が無いこと。
- * （ウ）新しくできる辺が、隣り合わない辺と交わらない・重ならないこと
- *   （落とした後の輪が検査を通ることの局所判定）。
- * （エ）落とした後の輪の平均幅（面積×2 ÷ 最長辺）が目盛りより大きいこと。
- *   片全体が目盛り以下の幅の輪では、先端だけを削らない。
- * 条件を満たさない先端はとげのまま残す。出口の検査に落ちたら、とげ落とし
- * 前の結果で検査し直して通ればそちらを返す（finalizeOk）ので、とげ落としが
- * 通っていた演算を断りに変えることはない。
+ * ただし、除去によって境界が格子間隔以下ずれると、細長いリングで向きが反転したり、
+ * 解決相手ではない面との新しい重なりが生じたりして、競合解決が収束しない形状があった（先読み審査の
+ * 範囲4・止める指摘2、材料C・E）。そのため、次の条件をすべて満たす場合に限って除去する。
+ * - （ア）土地の増減の向きが演算に合致すること。和では土地が増える向き、差と共通部分では土地が減る
+ *   向きとする。除去後のリングの向き（符号付き面積の符号）が変わる場合や 0 になる場合も除去しない。
+ * - （イ）先端と両隣が作る三角形の内部および辺上に、同じリングの他の頂点がないこと。
+ * - （ウ）新しくできる辺が、隣り合わない辺と交差しない、かつ重ならないこと（除去後のリングが検査を
+ *   通ることの局所判定）。
+ * - （エ）除去後のリングの平均幅（面積 × 2 ÷ 最長辺）が格子間隔より大きいこと。
+ *   片全体が格子間隔以下の幅のリングでは、先端だけを削らない。
  *
- * 探し方は候補の待ち行列にする（同・軽い指摘3）。先端を落としたら両隣と、
- * 条件で見送った候補だけを待ち行列へ戻す。1 つ落とすたびに頭から探し直すと
- * とげの数に比例して遅くなるため。
+ * 条件を満たさない先端はそのまま残す。出口の検査に落ちた場合は除去前の結果で再検査し、
+ * 通ればそちらを返す（finalizeOk）。そのため、この処理によって本来通っていた演算が拒否へ
+ * 変わることはない。
+ *
+ * 探索には候補の待ち行列を使う（同・軽い指摘3）。先端を除去したら両隣と、条件で見送った候補だけを
+ * 待ち行列へ戻す。1 つ除去するたびに先頭から探し直すと、折り返しの数に比例して遅くなるためである。
  */
 function dropSubGridFoldBacks(op: BooleanOp, mp: GeoMultiPolygon): GeoMultiPolygon {
   return mp.map((poly) =>
@@ -359,7 +351,7 @@ function dropSubGridFoldBacks(op: BooleanOp, mp: GeoMultiPolygon): GeoMultiPolyg
 
 interface FoldNode {
   readonly coord: WorldCoordinate;
-  /** 目盛りの整数座標。 */
+  /** 座標の格子上の整数座標。 */
   readonly x: number;
   readonly y: number;
   prev: number;
@@ -377,7 +369,7 @@ function dropFoldBacksFromRing(op: BooleanOp, ring: GeoRing, isOuter: boolean): 
     next: (i + 1) % ring.length,
     alive: true,
   }));
-  // 符号付き面積×2（目盛り²）。落とすたびに耳の分だけ更新する。
+  // 符号付き面積 × 2（格子の面積単位）。除去するたびに先端と両隣が作る三角形の分だけ更新する。
   let area2 = 0n;
   for (const node of nodes) {
     const next = nodes[node.next]!;
@@ -386,8 +378,9 @@ function dropFoldBacksFromRing(op: BooleanOp, ring: GeoRing, isOuter: boolean): 
   let count = nodes.length;
   const queue: number[] = nodes.map((_, i) => i);
   const queued = new Set(queue);
-  // 見送った候補と、その耳の外接矩形。落としで変わった辺が耳に掛かる候補だけ
-  // 待ち行列へ戻す（全部戻すと、見送りと落としが多い輪で費用が跳ねる）。
+  // 見送った候補と、その先端・両隣が作る三角形の外接矩形。
+  // 除去で変化した辺がその外接矩形に掛かる候補だけを待ち行列へ戻す。
+  // すべて戻すと、見送りと除去が多いリングで計算量が急増する。
   const withheld = new Map<number, { minX: number; maxX: number; minY: number; maxY: number }>();
   let dropsSinceWithheldRetry = 0;
   const enqueue = (i: number): void => {
@@ -404,7 +397,7 @@ function dropFoldBacksFromRing(op: BooleanOp, ring: GeoRing, isOuter: boolean): 
     const p = nodes[v.prev]!;
     const q = nodes[v.next]!;
     if (!isSubGridFoldTip(p, v, q)) continue;
-    // 行きて帰る形（両隣が同じ座標）では、重複も一緒に落とす。
+    // 同じ経路を往復する形（両隣が同じ座標）では、重複する頂点もあわせて除去する。
     const dropDuplicate = p.x === q.x && p.y === q.y;
     const dropCount = dropDuplicate ? 2 : 1;
     if (count - dropCount < 3 || !foldTipDropIsSafe(op, isOuter, nodes, v, p, q, area2)) {
@@ -416,7 +409,8 @@ function dropFoldBacksFromRing(op: BooleanOp, ring: GeoRing, isOuter: boolean): 
       });
       continue;
     }
-    // 落とす。符号付き面積×2 の変化は cross(p−v, q−v)（重複を落とす分は 0）。
+    // 頂点を除去する。符号付き面積 × 2 の変化量は cross(p−v, q−v) であり、重複頂点の除去分は 0
+    // である。
     area2 +=
       BigInt(p.x - v.x) * BigInt(q.y - v.y) - BigInt(p.y - v.y) * BigInt(q.x - v.x);
     v.alive = false;
@@ -433,9 +427,9 @@ function dropFoldBacksFromRing(op: BooleanOp, ring: GeoRing, isOuter: boolean): 
     withheld.delete(i);
     enqueue(v.prev);
     enqueue(dropDuplicate ? q.next : v.next);
-    // 見送った候補は、変わった辺（p と新しい隣の間）が耳に掛かるときだけ戻す。
-    // 平均幅（エ）のように輪全体で決まる条件の変化は、落としが 64 回たまる
-    // ごとに全部戻して拾う。
+    // 見送った候補は、変化した辺（p と新しい隣の間）がその候補の三角形の外接矩形に掛かる場合のみ
+    // 待ち行列へ戻す。平均幅（エ）のようにリング全体で決まる条件の変化は、除去が 64 回たまるごとに
+    // 全候補を戻して再確認する。
     dropsSinceWithheldRetry += 1;
     const end = nodes[dropDuplicate ? q.next : v.next]!;
     const changed = {
@@ -460,7 +454,7 @@ function dropFoldBacksFromRing(op: BooleanOp, ring: GeoRing, isOuter: boolean): 
   return nodes.filter((node) => node.alive).map((node) => node.coord);
 }
 
-/** 上の（ア）〜（エ）。落としてよいときだけ真。 */
+/** 上記の（ア）〜（エ）を判定する。除去してよい場合にのみ真を返す。 */
 function foldTipDropIsSafe(
   op: BooleanOp,
   isOuter: boolean,
@@ -472,12 +466,12 @@ function foldTipDropIsSafe(
 ): boolean {
   const dropDuplicate = p.x === q.x && p.y === q.y;
   const end = dropDuplicate ? nodes[q.next]! : q;
-  // 新しくできる辺が長さ 0 になる形は落とさない。
+  // 新しくできる辺の長さが 0 になる場合は除去しない。
   if (p.x === end.x && p.y === end.y) return false;
-  // （ア）土地の増減の向きと、輪の向きが変わらないこと。面積の変化が 0 の形
-  // （行きて帰る形・一直線の折り返し）は土地が変わらず、耳も潰れているので、
-  // （ア）（イ）（エ）は見ず、下の（ウ）だけを見る。落とさないと隣り合う辺が
-  // 一直線に重なったまま残り、出口の検査で演算全体が断られる。
+  // （ア）土地の増減の向きとリングの向きが変わらないこと。
+  // 面積の変化が 0 の形（同じ経路を往復する形や一直線上の折り返し）は面積が変わらず
+  // 三角形もつぶれているため、（ア）（イ）（エ）は検査せず、下の（ウ）だけを検査する。
+  // 除去しないと隣り合う辺が一直線上に重なったまま残り、出口の検査で演算全体が拒否される。
   const delta =
     BigInt(p.x - v.x) * BigInt(q.y - v.y) - BigInt(p.y - v.y) * BigInt(q.x - v.x);
   if (area2 === 0n) return false;
@@ -487,7 +481,7 @@ function foldTipDropIsSafe(
     const landSign =
       (isOuter ? 1 : -1) * (area2 > 0n ? 1 : -1) * (delta > 0n ? 1 : -1);
     if (landSign !== (op === BOOLEAN_OP.Union ? 1 : -1)) return false;
-    // （エ）落とした後の輪の平均幅が目盛り以下なら落とさない。
+    // （エ）除去後のリングの平均幅が格子間隔以下なら除去しない。
     let longest = 0;
     for (const node of nodes) {
       if (!node.alive || node === v || (dropDuplicate && node === q)) continue;
@@ -495,7 +489,7 @@ function foldTipDropIsSafe(
       longest = Math.max(longest, Math.hypot(next.x - node.x, next.y - node.y));
     }
     if (Math.abs(Number(after)) <= longest) return false;
-    // （イ）耳の三角形の中と辺の上に、同じ輪のほかの頂点が無いこと。
+    // （イ）先端と両隣が作る三角形の内部および辺上に、同じリングの他の頂点がないこと。
     const minX = Math.min(p.x, v.x, q.x);
     const maxX = Math.max(p.x, v.x, q.x);
     const minY = Math.min(p.y, v.y, q.y);
@@ -513,12 +507,12 @@ function foldTipDropIsSafe(
       }
     }
   }
-  // （ウ）新しくできる辺が、隣り合わない辺と交わらない・重ならないこと。
+  // （ウ）新しくできる辺が、隣り合わない辺と交差しない、かつ重ならないこと。
   for (const node of nodes) {
     if (!node.alive || node === v || (dropDuplicate && node === q)) continue;
     const next = nodes[node.next]!;
     if (!next.alive || node === p || next === p || node === end || next === end) continue;
-    // 外接矩形で先にふるう。
+    // 外接矩形で先に候補を絞る。
     if (
       Math.max(Math.min(p.x, end.x), Math.min(node.x, next.x)) >
         Math.min(Math.max(p.x, end.x), Math.max(node.x, next.x)) ||
@@ -536,36 +530,36 @@ function foldTipDropIsSafe(
 }
 
 function isSubGridFoldTip(p: FoldNode, v: FoldNode, q: FoldNode): boolean {
-  // Grid-cell integers; differences reach ~7.2e9 cells, so cross products
-  // overflow double precision — decide the borderline with BigInt, and let
-  // a float pre-check skip the clear cases.
+  // 座標の格子上の整数座標である。差は最大で約 7.2e9 格子分に達し、外積が倍精度浮動小数点で正確に
+  // 表せる範囲を超える。そのため境界付近は BigInt で判定し、明らかな場合は浮動小数点の事前
+  // 判定だけで決める。
   const px = p.x - v.x;
   const py = p.y - v.y;
   const qx = q.x - v.x;
   const qy = q.y - v.y;
-  if (px * qx + py * qy <= 0) return false; // neighbours on opposite sides: a pass-through
-  // Nearly the same direction, not a corner (see above). Floats are fine:
-  // only the ratio matters, and a borderline call either way drops or
-  // keeps a sub-grid sliver.
+  if (px * qx + py * qy <= 0) return false; // 両隣が反対側にあるため通過点である。
+  // 角ではなく、ほぼ同じ向きであることを確認する（上記参照）。
+  // 比だけが問題であり、境界付近でのどちらの判定も格子間隔以下の断片を残すか除去するかの
+  // 違いにとどまるため、浮動小数点計算で問題ない。
   const sinAngle =
     Math.abs(px * qy - py * qx) / (Math.hypot(px, py) * Math.hypot(qx, qy));
   if (!(sinAngle <= 0.01)) return false;
-  // The shorter edge's far end within 1 cell of the longer edge's line,
-  // projecting onto that edge. Try both orientations; exactly one of the
-  // projections can fall inside unless the edges are near-equal.
+  // 短い辺の遠い端が長い辺の直線から座標の格子 1 つ分以内にあり、その辺の範囲へ射影されるかを
+  // 判定する。両方の向きを試す。2 辺の長さがほぼ等しい場合を除き、範囲内に射影されるのは
+  // 片方だけである。
   return (
     endWithinOneCellOfEdge(px, py, qx, qy) || endWithinOneCellOfEdge(qx, qy, px, py)
   );
 }
 
-/** Is the end of edge (ex,ey) within 1 cell of edge (ax,ay)'s line, over its span? */
+/** 辺 (ex, ey) の端点が、辺 (ax, ay) の範囲上でその直線から座標の格子 1 つ分以内にあるかを返す。 */
 function endWithinOneCellOfEdge(ax: number, ay: number, ex: number, ey: number): boolean {
-  const along = ax * ex + ay * ey; // projection of the end onto the edge, × |edge|
+  const along = ax * ex + ay * ey; // 辺への端点の射影 × |edge|。
   const edgeLenSq = ax * ax + ay * ay;
   if (along <= 0 || along > edgeLenSq) return false;
-  const cross = ax * ey - ay * ex; // perpendicular distance × |edge|, in cells
-  // |cross| <= |edge|  ⇔  distance <= 1 cell. Floats are exact enough away
-  // from the boundary; near it, redo in BigInt.
+  const cross = ax * ey - ay * ex; // 垂線の長さ × |edge|（格子単位）。
+  // |cross| <= |edge| と「距離 <= 座標の格子 1 つ分」は同値である。
+  // 境界から離れた範囲は浮動小数点で十分な精度があるが、境界付近では BigInt で再計算する。
   const ratio = Math.abs(cross) / Math.sqrt(edgeLenSq);
   if (ratio < 0.5) return true;
   if (ratio > 2) return false;
@@ -574,32 +568,31 @@ function endWithinOneCellOfEdge(ax: number, ay: number, ex: number, ey: number):
 }
 
 /**
- * 3 + 4: re-quantize the kernel output back onto the shared grid, drop
- * area-less collinear rings, then re-check invariants; ok or rejected.
+ * 3 + 4: 計算ライブラリの出力を共通の座標の格子へ再量子化し、格子間隔以下の折り返しと面積のない一直
+ * 線上のリングを除去したうえで不変条件を再検査し、成功または拒否を返す。
  *
- * Re-quantization (Codex指摘) closes the single-truth-source hole: the kernel can
- * return non-grid coordinates (e.g. an oblique intersection point at
- * 0.8888888…), so without re-snapping the stored geometry would drift off the
- * grid and a later op (even `union(result, EMPTY)`) would change shared-vertex
- * identity and the result by op-history order. Snapping the output makes the
- * pipeline idempotent on the grid. A ring that collapses below 3 vertices after
- * re-snapping is a genuine degeneracy and is surfaced by the invariant check as a
- * rejection (TooFewVertices), not silently dropped.
+ * 再量子化（Codex指摘）は単一の真実源の欠陥をふさぐ。計算ライブラリは格子外の座標（たとえば斜めの
+ * 交点 0.8888888…）を返すことがある。再量子化しないと保存される形状が格子から外れ、
+ * 後の演算（`union(result, EMPTY)` ですら）で共有頂点の一致判定や結果が演算履歴の順序に依存して
+ * 変わってしまう。出力を格子へ戻すことで、パイプラインは格子上でべき等になる。
+ * 再量子化後に頂点数が 3 未満へつぶれたリングは実際の不正形状であり、黙って除去せず不変条件検査で
+ * 拒否（TooFewVertices）として表面化させる。例外は、`allowCollapsedTrimTriangle` を真にした差での
+ * 限定した救済だけである。
  */
 function finalizeOk(op: BooleanOp, raw: GeoMultiPolygon, allowCollapsedTrimTriangle = false): BooleanOpResult {
   const quantized = quantizeMultiPolygon(raw);
   const result: GeoMultiPolygon = dropCollinearRings(dropSubGridFoldBacks(op, quantized));
   const violations = checkMultiPolygonInvariants(result);
   if (violations.length > 0) {
-    // とげ落としが、通っていた演算を断りに変えないための安全網
-    // （先読み審査の範囲4・止める指摘2）。落とす前の結果が検査を通るならそちらを返す。
+    // 折り返し除去が本来通っていた演算を拒否へ変えないための安全網である（先読み審査の範囲4・止める
+    // 指摘2）。除去前の結果が検査を通るならそちらを返す。
     const before = dropCollinearRings(quantized);
     if (checkMultiPolygonInvariants(before).length === 0) {
       return { status: BOOLEAN_OP_STATUS.Ok, result: before };
     }
-    // B463: 差分と面積を照合する削りの入口だけの限定した救済。
-    // 元は3点で、丸められた2点が一致して2点になった独立片だけを候補とする。
-    // 既存の格子上の実在する三角形・穴・自己交差・複数片の重なり・全片消失は救済しない。
+    // B463: 差分と面積を照合する削減処理の入口だけに限定した救済である。
+    // もとは 3 頂点で、丸めによって 2 頂点が一致し 2 頂点になった独立片だけを候補にする。
+    // 格子上に実在する既存の三角形、穴、自己交差、複数片の重なり、全片消失は救済しない。
     if (allowCollapsedTrimTriangle && op === BOOLEAN_OP.Difference) {
       const candidate = removeOneCollapsedTrimTriangle(raw, quantized);
       if (candidate !== undefined) return { status: BOOLEAN_OP_STATUS.Ok, result: candidate };
@@ -609,10 +602,12 @@ function finalizeOk(op: BooleanOp, raw: GeoMultiPolygon, allowCollapsedTrimTrian
   return { status: BOOLEAN_OP_STATUS.Ok, result };
 }
 
-/** 生の3点のうち2点が同じ格子点に丸まった独立片だけを落とす候補にする（B463）。
- * 短い辺と倍面積の2条件は、2点が同じ格子点に丸まるなら面積の式から自動で成り立ち、
- * 何も絞っていない。実際に効いているのは、丸めた後の点の数（2点になった独立片が
- * ちょうど1つ）、残りの形の検査、呼び手の差分全体の面積の検算の3つである。 */
+/**
+ * 生の 3 頂点のうち 2 頂点が同じ格子点へ丸まった独立片だけを除去候補にする（B463）。
+ * 短い辺と倍面積の 2 条件は、2 頂点が同じ格子点へ丸まれば面積の式から自動的に成り立つため
+ * 絞り込みにはなっていない。実際に効いているのは、丸め後の頂点数（2 頂点になった独立片がちょうど 1
+ * つ）、残りの形状の検査、呼び出し側での差分全体の面積検算の 3 つである。
+ */
 function removeOneCollapsedTrimTriangle(
   raw: GeoMultiPolygon,
   quantized: GeoMultiPolygon,
@@ -642,24 +637,24 @@ function removeOneCollapsedTrimTriangle(
     ? remaining : undefined;
 }
 
-// --- public window ----------------------------------------------------------
+// --- 公開窓口 ---------------------------------------------------------------
 
-/** Boolean union (A ∪ B). Returns all pieces (教訓5.1). */
+/** 和集合（A ∪ B）を求める。すべての片を返す（教訓 5.1）。 */
 export function union(a: GeoMultiPolygon, b: GeoMultiPolygon): BooleanOpResult {
   return runBooleanOp(BOOLEAN_OP.Union, a, b);
 }
 
-/** Boolean difference (A \ B). May split into multiple pieces — all are returned. */
+/** 差集合（A \ B）を求める。複数片に分かれることがあり、すべての片を返す。 */
 export function difference(a: GeoMultiPolygon, b: GeoMultiPolygon): BooleanOpResult {
   return runBooleanOp(BOOLEAN_OP.Difference, a, b);
 }
 
-/** 面積の検算を必ずする削り専用。通常の difference が退化で断った後だけ呼ぶ。 */
+/** 面積の検算を必ず行う削減処理専用。通常の difference がつぶれた形状で拒否した後だけ呼び出す。 */
 export function differenceWithCollapsedTrimTriangle(a: GeoMultiPolygon, b: GeoMultiPolygon): BooleanOpResult {
   return runBooleanOp(BOOLEAN_OP.Difference, a, b, false, undefined, true);
 }
 
-/** 削りで生まれる境に、引く面の元の一直線上の頂点を未丸めの交点から照合して戻す（B311）。 */
+/** 削減で生じる境界に、引く側の元の一直線上の頂点を未丸めの交点をもとに照合して戻す（B311）。 */
 export function differenceWithClipBoundary(
   a: GeoMultiPolygon,
   b: GeoMultiPolygon,
@@ -669,34 +664,41 @@ export function differenceWithClipBoundary(
 }
 
 
-/** Boolean intersection (A ∩ B). May yield multiple disjoint pieces — all returned. */
+/** 共通部分（A ∩ B）を求める。互いに離れた複数片になることがあり、すべての片を返す。 */
 export function intersection(a: GeoMultiPolygon, b: GeoMultiPolygon): BooleanOpResult {
   return runBooleanOp(BOOLEAN_OP.Intersection, a, b);
 }
 
 /**
- * {@link settle} の組み直しの上限。乱数ではほぼ全部が 3 回以内に収まる。共通部分が半分まで組み直しても収まらないとき
- * だけ、全部の所が目盛りより細い片を落とす（{@link dropThinPieces}）。4 分の 3 まで組み直しても収まらなければ、
- * いちばん小さい片も落とす（{@link dropSmallestPiece}）。
+ * {@link settle} における再構成の上限回数。乱数テストではほぼすべてが 3 回以内に収まる。
+ * 共通部分で上限の半分まで再構成しても収まらない場合にのみ、全体が格子間隔より細い片を除去する
+ * （{@link dropThinPieces}）。上限の 4 分の 3 まで再構成しても収まらない場合は、
+ * 最も小さい片も除去する（{@link dropSmallestPiece}）。
  */
 const SETTLE_LIMIT = 16;
 
 /**
- * 共通部分（A ∩ B）を、{@link intersection} が断る形でも求める。重なりの検出のように「共通の土地があるか・どこか」を
- * 答えなければならない呼び手が使う（B457）。`intersection` が答えた形では、その答えをそのまま返す。
+ * {@link intersection} が拒否する形状であっても共通部分（A ∩ B）を求める。
+ * 重なり検出のように「共通部分があるか・どこか」を必ず返す必要がある呼び出し側が使う（B457）。
+ * `intersection` が成功した形状では、その結果をそのまま返す。
  *
- * `intersection` が断るのは、共通の土地が無いからではなく、交点を目盛りへ丸めた後の形が検査に落ちるため:
- *   - 大きな共通部分の横に出た目盛り以下の細片が、丸めで 2 点に潰れる（面積が無いので捨てる）。
- *   - 細く尖った先で、丸めた辺どうしが交わる（丸めた形をもう一度カーネルに通して、交わらない輪に組み直す。
- *     その前に辺を近くの頂点へ通す。{@link bendThroughNearVertices}）。
- *   - カーネルが、桁の大きい度の座標でほぼ同じ所を通る辺を追えずに例外を投げる（重なる範囲の近くを原点にした
- *     目盛りの整数で計算する。差と積の丸めが小さくなり、同じ形が解ける。それでも投げたら原点を替える）。
- * `intersection` より境が動くのは、組み直すときに半目盛り以内の頂点へ辺を寄せる分と、いつまでも収まらない形で片を
- * 落とす分だけ。落とすのは、全部の所が目盛りより細い片と、それでも収まらないときの小さい片で、大きな
- * 共通の土地が残っているのに無いとは答えない。
+ * `intersection` が拒否するのは共通部分がないからではなく、交点を座標の格子へ丸めた後の形状が検査に
+ * 落ちるためである。
+ * - 大きな共通部分の横に出た格子間隔以下の細い片が、丸めで 2 頂点につぶれる（面積がないため
+ *   除去する）。
+ * - 細く尖った先端で、丸めた辺どうしが交差する（丸めた形状を再び計算ライブラリへ通し、
+ *   交差しないリングに組み直す。その前に辺を近くの頂点へ通す。{@link bendThroughNearVertices}）。
+ * - 計算ライブラリが、桁の大きい度単位の座標でほぼ同じ位置を通る辺を追えずに例外を投げる（重なる
+ *   範囲付近を原点にした格子上の整数で計算する。差と積の丸め誤差が小さくなり、同じ形状が解ける。
+ *   それでも例外が出たら原点を変更する）。
  *
- * 組み直しは丸めた辺の交点に新しい頂点を作る。面を作る演算（分割・穴あけ）が使うと、対になる差分の側に無い頂点が
- * できるので、`intersection` の出口には入れない。
+ * `intersection` より境界が動くのは、再構成時に格子間隔の半分以内の頂点へ辺を寄せる分と、
+ * 収束しない形状で片を除去する分だけである。除去対象は、全体が格子間隔より細い片と、
+ * それでも収まらないときの小さい片に限られる。大きな共通部分が残っているのに「ない」と
+ * 答えることはない。
+ *
+ * 再構成は丸めた辺の交点に新しい頂点を作る。面を作成する演算（分割・穴あけ）で使うと、
+ * 対になる差分側にない頂点ができてしまうため、`intersection` の出口には組み込まない。
  */
 export function settledIntersection(a: GeoMultiPolygon, b: GeoMultiPolygon): BooleanOpResult {
   const direct = intersection(a, b);
@@ -704,20 +706,23 @@ export function settledIntersection(a: GeoMultiPolygon, b: GeoMultiPolygon): Boo
 }
 
 /**
- * 差（A − B）を、目盛りの整数で計算し直す。{@link difference} が断るか、答えが面積の検算に合わないときに、重なりを
- * 削る演算だけが使う（{@link settledIntersection} が見つけた重なりは、同じ丸めで差も失敗することが多い。カーネルは
- * 断らずに「何も引かない」答えを返すこともある。B457）。呼び手は答えの面積を必ず検算する。
+ * 差集合（A − B）を座標の格子上の整数で計算し直す。{@link difference} が拒否した場合か、
+ * 結果が面積の検算に合わない場合に、重なりを削る演算だけが使う（{@link settledIntersection} が
+ * 見つけた重なりは、同じ丸め誤差で差も失敗しやすい。計算ライブラリは拒否せずに「何も引かない」
+ * 結果を返すこともある。B457）。呼び出し側は結果の面積を必ず検算する。
  */
 export function settledDifference(a: GeoMultiPolygon, b: GeoMultiPolygon): BooleanOpResult {
   return settle(BOOLEAN_OP.Difference, a, b);
 }
 
 /**
- * {@link settledIntersection}・{@link settledDifference} の本体。目盛りの整数で計算し、丸めた形が検査を通るまで組み直す。
+ * {@link settledIntersection} と {@link settledDifference} の本体である。
+ * 座標の格子上の整数で計算し、丸めた形状が検査を通るまで組み直す。
  *
- * カーネルは、原点の置き方で通る辺の追い方が変わり、同じ形でも例外を投げたり投げなかったりする。投げたら、原点を
- * {@link settleOrigins} の次の候補に替えて初めからやり直す（B457 の乱数で、重なる範囲の真ん中では投げ、面の角では
- * 解ける針の形があった）。組み直しの上限まで収まらなかったときは、原点を替えずに断る。
+ * 計算ライブラリは原点の置き方によって辺の追跡の仕方が変わり、同じ形状でも例外を投げる場合と
+ * 投げない場合がある。例外が出たら、原点を {@link settleOrigins} の次の候補に変更して
+ * 最初からやり直す（B457 の乱数テストで、重なる範囲の中央では例外が出て、面の角では解ける針状の
+ * 形状が見つかった）。再構成の上限回数まで収まらなかった場合は、原点を変更せずに拒否を返す。
  */
 function settle(
   op: typeof BOOLEAN_OP.Intersection | typeof BOOLEAN_OP.Difference,
@@ -731,19 +736,22 @@ function settle(
     subject = quantizeMultiPolygon(a).filter((poly) => (poly[0]?.length ?? 0) > 0);
     clip = quantizeMultiPolygon(b).filter((poly) => (poly[0]?.length ?? 0) > 0);
   } catch {
-    return rejected; // 数でない座標・桁あふれ。
+    return rejected; // 非数の座標またはオーバーフロー。
   }
   for (const origin of settleOrigins(subject, clip)) {
     try {
       return settleAround(op, subject, clip, origin);
     } catch {
-      // カーネルの例外。次の原点でやり直す。
+      // 計算ライブラリの例外が出たため、次の原点でやり直す。
     }
   }
   return rejected;
 }
 
-/** {@link settle} の 1 回分。`origin` を原点にした目盛りの整数で計算する。カーネルの例外はそのまま投げる。 */
+/**
+ * {@link settle} の 1 回分の処理。`origin` を原点にした座標の格子上の整数で計算する。
+ * 計算ライブラリの例外はそのまま投げる。
+ */
 function settleAround(
   op: typeof BOOLEAN_OP.Intersection | typeof BOOLEAN_OP.Difference,
   subject: GeoMultiPolygon,
@@ -754,7 +762,8 @@ function settleAround(
   let raw = runKernel(op, toCells(subject, origin), toCells(clip, origin));
   for (let i = 0; i < SETTLE_LIMIT; i += 1) {
     const rounded = dropCollinearRings(dropCollapsedRings(quantizeMultiPolygon(fromCells(raw, origin))));
-    // とげ落としは、通る形を通らない形へ変えることがある（finalizeOk と同じ）。落とす前の形も見て、続きもそこから組む。
+    // 折り返し除去は、検査を通る形状を通らない形状へ変えることがある（finalizeOk と同じ）。
+    // 除去前の形状も検査し、次の反復もそちらから組み直す。
     const trimmed = dropCollinearRings(dropSubGridFoldBacks(op, rounded));
     for (const result of [trimmed, rounded]) {
       violations = checkMultiPolygonInvariants(result);
@@ -767,15 +776,15 @@ function settleAround(
   return { status: BOOLEAN_OP_STATUS.Rejected, op, violations };
 }
 
-/** 目盛りの整数の点。 */
+/** 座標の格子上の整数点。 */
 interface Cell {
   readonly x: number;
   readonly y: number;
 }
 
 /**
- * {@link settle} が順に試す原点。重なる範囲の真ん中（差と積の丸めがいちばん小さい）、引く側の最初の角、引かれる側の
- * 最初の角。
+ * {@link settle} が順に試す原点。重なる範囲の中央（差と積の丸め誤差が最も小さい）、
+ * 引く側の最初の角、引かれる側の最初の角。
  */
 function settleOrigins(subject: GeoMultiPolygon, clip: GeoMultiPolygon): Cell[] {
   const corners = [clip, subject].flatMap((mp) => {
@@ -785,7 +794,7 @@ function settleOrigins(subject: GeoMultiPolygon, clip: GeoMultiPolygon): Cell[] 
   return [centerOfSharedBox(subject, clip), ...corners];
 }
 
-/** 2 つの形の外接矩形が重なる範囲の真ん中（目盛りの整数）。 */
+/** 2 つの形状の外接矩形が重なる範囲の中央（座標の格子上の整数）。 */
 function centerOfSharedBox(a: GeoMultiPolygon, b: GeoMultiPolygon): Cell {
   const boxes = [a, b].map((mp) => {
     const box = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
@@ -808,14 +817,14 @@ function centerOfSharedBox(a: GeoMultiPolygon, b: GeoMultiPolygon): Cell {
   };
 }
 
-/** 度の座標を、`origin` からの目盛りの数へ直す。 */
+/** 度単位の座標を、`origin` からの座標の格子の整数値へ変換する。 */
 function toCells(mp: GeoMultiPolygon, origin: Cell): LibMultiPolygon {
   return mp.map((poly) =>
     poly.map((ring) => ring.map((c) => [toCell(c.lon) - origin.x, toCell(c.lat) - origin.y] as LibPair)),
   );
 }
 
-/** {@link toCells} の逆。目盛りの間の交点は、ここで目盛りへ丸める。 */
+/** {@link toCells} の逆変換。格子点の間にある交点は、ここで座標の格子へ丸める。 */
 function fromCells(mp: LibMultiPolygon, origin: Cell): GeoMultiPolygon {
   return libMultiPolygonToGeo(
     mp.map((poly) =>
@@ -830,10 +839,11 @@ function fromCells(mp: LibMultiPolygon, origin: Cell): GeoMultiPolygon {
 }
 
 /**
- * 辺が、自分の端でない頂点の目盛り（半目盛り以内）を通るなら、その頂点を通るように折る。丸めで交わった辺を組み直す
- * 前に通す。通さずに組み直すと、ほぼ平行な 2 辺の交点が毎回 1 目盛り隣へ丸まって、交わりが辺に沿って 1 目盛りずつ
- * 進み、いつまでも終わらない形がある（{@link dropThinPieces} でも終わるが、進んだ跡の頂点が残り、削りがそれを
- * 境に持ち込んで重なりの解決が収まらなくなる例があった）。
+ * 辺が自身の端点でない頂点の座標の格子（格子間隔の半分以内）を通る場合、その頂点を通るように折る。
+ * 丸めによって交差した辺を組み直す前に通す。これを省いて組み直すと、ほぼ平行な 2 辺の交点が毎回 1
+ * 格子分だけ隣へ丸まり、交差位置が辺に沿って 1 格子分ずつ進んで収束しない形状がある
+ * （{@link dropThinPieces} でも終了するが、移動した跡の頂点が残り、削減処理がそれを境界に持ち込んで
+ * 重なりの解決が収束しなくなる例があった）。
  */
 function bendThroughNearVertices(mp: LibMultiPolygon): LibMultiPolygon {
   const vertices = mp.flat(2).sort((p, q) => p[0] - q[0]);
@@ -853,7 +863,7 @@ function bendThroughNearVertices(mp: LibMultiPolygon): LibMultiPolygon {
         const b = ring[(i + 1) % ring.length]!;
         const dx = b[0] - a[0];
         const dy = b[1] - a[1];
-        const main = Math.abs(dx) >= Math.abs(dy) ? 0 : 1; // 長く進む軸。ずれは、もう一方の軸で測る。
+        const main = Math.abs(dx) >= Math.abs(dy) ? 0 : 1; // 変化量の大きい軸。ずれはもう一方の軸で測る。
         const run = main === 0 ? dx : dy;
         const slope = (main === 0 ? dy : dx) / run;
         const maxX = Math.max(a[0], b[0]);
@@ -871,31 +881,38 @@ function bendThroughNearVertices(mp: LibMultiPolygon): LibMultiPolygon {
 }
 
 /**
- * 座標の目盛りより細い片の幅の上限（目盛り。{@link isSliverPolygon} の測り方）。帯なら幅 0.5 目盛り、細長い三角なら
- * 高さ 1 目盛りまで。座標は目盛りより細かく表せないので、この細さの土地は、削っても丸めで元の形へ戻る。
+ * 座標の格子より細い片の幅の上限。単位は座標の格子で、測り方は {@link isSliverPolygon} に従う。
+ * 帯状なら幅 0.5 単位、細長い三角形なら高さ 1 単位までとなる。
+ * 座標は格子より細かく表現できないため、この細さの領域は差し引いても丸めによって元の形へ戻る。
  */
 const BELOW_GRID_WIDTH = 0.5;
 
 /**
- * 頂点を目盛りへ丸めた形で見るときの上限。丸めで頂点が動くので、丸める前は {@link BELOW_GRID_WIDTH} に収まる片が、
- * 途中の頂点の所で少し太くなる。丸めた形を切った台形は高さが 1 目盛り以上あるので、この上限なら、頂点が密に
- * 並んでいても、横に 3 目盛りより広い所を必ず見つける（1 にすると見落とす）。
+ * 頂点を座標の格子へ丸めた形状を判定するときの幅の上限。
+ * 丸めによって頂点が動くため、丸める前は {@link BELOW_GRID_WIDTH} に収まる片が、
+ * 途中の頂点付近でわずかに太くなる。丸めた形状を切った台形は高さが 1 単位以上ある。
+ * この上限値であれば、頂点が密に並んでいても、横に 3 単位より広い箇所を必ず検出できる。
+ * 1 にすると見落とす。
  */
 const BELOW_GRID_WIDTH_ROUNDED = 0.75;
 
 /**
- * 全部の所が目盛りより細い片（{@link BELOW_GRID_WIDTH_ROUNDED}）を落とす。カーネルが、ほぼ平行な細片どうしを交わったまま返し
- * 続けて組み直しが止まる形で、残りの大きな土地まで答えられなくなるのを防ぐ（B457 の乱数で 60 万組に 1 件）。
- * 組み直しで収まる形には使わない（面積の検算に渡す答えを変えない）。差にも使わない（落ちるのが、削った後に
- * 残る土地になる。面積の検算は細い片が消えたことに気づかない）。
+ * 全体が座標の格子より細い片を除外する。しきい値は {@link BELOW_GRID_WIDTH_ROUNDED} とする。
+ * 計算ライブラリがほぼ平行な細片同士を交わったまま返し続けて組み直しが止まる場合に、
+ * 残りの大きな領域まで結果を返せなくなるのを防ぐ。B457 の乱数では 60 万組に 1 件発生する。
+ *
+ * 組み直しで収まる形状には使わない。面積の検算に渡す結果を変えないためである。
+ * 差の演算にも使わない。除外されるのが、差し引いた後に残る領域になるおそれがあり、
+ * 面積の検算は細い片が消えたことを検出できないためである。
  */
 function dropThinPieces(mp: LibMultiPolygon): LibMultiPolygon {
   return mp.filter((poly) => !isSliverPolygon(poly, BELOW_GRID_WIDTH_ROUNDED));
 }
 
 /**
- * 片が 2 つ以上あるとき、いちばん小さい片を落とす。小さな土地の付いた細片が、大きな片と交わったまま組み直しが止まる
- * 形で使う。断ると、重なりの検出が大きな重なりまで「無い」と読む。落とした土地は、大きな片を削った後の検出で見つかる。
+ * 片が 2 つ以上あるとき、最も小さい片を除外する。小さな領域が付いた細片が、
+ * 大きな片と交わったまま組み直しが止まる場合に使う。ここで拒否すると、重なりの検出処理が大きな
+ * 重なりまで「無い」と判定してしまう。除外した領域は、大きな片を差し引いた後の検出で見つかる。
  */
 function dropSmallestPiece(mp: LibMultiPolygon): LibMultiPolygon {
   if (mp.length < 2) return mp;
@@ -905,14 +922,17 @@ function dropSmallestPiece(mp: LibMultiPolygon): LibMultiPolygon {
 }
 
 /**
- * 共通部分 `overlap`（A ∩ B を目盛りへ丸めた答え）が、座標の目盛りより細い片だけか（B457 の残り）。重なりの検出が、
- * 見つけた重なりに印を付けるのに使う。目盛りより細い共通部分は、どちらの面を削っても丸めで残り、重なりの解決が
- * 終わらない。
+ * 共通部分 `overlap` が、座標の格子より細い片だけで構成されているかを判定する。
+ * `overlap` は A ∩ B を座標の格子へ丸めた結果である。B457 の残件への対応として、
+ * 重なりの検出処理が見つけた重なりに印を付けるために使う。
+ * 座標の格子より細い共通部分は、どちらの面情報から差し引いても丸めで残るため、
+ * 重なりの解決が終わらない。
  *
- * 丸めた答えと、丸める前のカーネルの答えの両方で、どの片も全部の所が目盛りより細いときだけ真
- * （{@link isSliverPolygon}）。長い細片の端に付いた小さな土地も、重なりとして数える。丸めた答えだけで決めると、
- * 丸める前は高さ 2 目盛りほどある細片を、丸めで細く見えるだけで「目盛りより細い」と読む。丸める前の答えを
- * 計算できなければ偽（重なりとして数える）。
+ * 丸めた結果と、丸める前の計算ライブラリの結果の両方で、すべての片の全体が座標の格子より
+ * 細いときだけ真を返す。判定には {@link isSliverPolygon} を使う。
+ * 長い細片の端に付いた小さな領域も、重なりとして数える。
+ * 丸めた結果だけで判定すると、丸める前は高さ 2 単位ほどある細片が丸めで細く見えるだけで、
+ * 座標の格子より細いと誤判定する。丸める前の結果を計算できなければ偽を返し、重なりとして数える。
  */
 export function overlapIsBelowGrid(a: GeoMultiPolygon, b: GeoMultiPolygon, overlap: GeoMultiPolygon): boolean {
   if (!toCells(overlap, { x: 0, y: 0 }).every((poly) => isSliverPolygon(poly, BELOW_GRID_WIDTH_ROUNDED))) return false;
@@ -929,20 +949,20 @@ export function overlapIsBelowGrid(a: GeoMultiPolygon, b: GeoMultiPolygon, overl
       const raw = runKernel(BOOLEAN_OP.Intersection, toCells(subject, origin), toCells(clip, origin));
       return raw.every((poly) => isSliverPolygon(poly, BELOW_GRID_WIDTH));
     } catch {
-      // カーネルの例外。次の原点で計算する。
+      // 計算ライブラリの例外。次の原点で計算する。
     }
   }
   return false;
 }
 
-/** 丸めで 3 点に満たなくなった輪（面積が無い）を落とす。外周が潰れた片は片ごと落とす。 */
+/** 丸めで 3 点に満たなくなり面積が無くなったリングを除外する。外周がつぶれた片は片ごと除外する。 */
 function dropCollapsedRings(mp: GeoMultiPolygon): GeoMultiPolygon {
   return mp
     .filter((poly) => (poly[0]?.length ?? 0) >= 3)
     .map((poly) => poly.filter((ring) => ring.length >= 3));
 }
 
-/** 閉じた刃で使う 2 片。境界の元頂点を戻してから通常の量子化・検査を通す。 */
+/** 閉じた分断線で使う 2 片を返す。境界の元の頂点を戻してから、通常の量子化と検査を通す。 */
 export function cutWithBoundary(
   subject: GeoMultiPolygon, clip: GeoMultiPolygon,
 ): readonly [BooleanOpResult, BooleanOpResult] {
@@ -953,15 +973,15 @@ export function cutWithBoundary(
 }
 
 /**
- * Convenience constructor: wrap a single outer ring (no holes) into a
- * multi-polygon, so callers can build op inputs from raw rings through the
- * factory rather than hand-nesting arrays (lesson 5.39).
+ * 穴の無い単一の外周リングをマルチポリゴンに変換する補助関数。
+ * 呼び出し側が配列を手作業で入れ子にせず、この関数を通して演算入力を作成できるようにする
+ * （教訓 5.39）。
  */
 export function multiPolygonFromRing(ring: GeoRing): GeoMultiPolygon {
   return [[ring]];
 }
 
-/** Convenience: wrap an outer ring plus hole rings into a single-piece multi-polygon. */
+/** 外周リングと穴リングを、単一片のマルチポリゴンに変換する補助関数。 */
 export function multiPolygonFromPolygon(outer: GeoRing, ...holes: GeoRing[]): GeoMultiPolygon {
   return [[outer, ...holes]];
 }

@@ -1,33 +1,32 @@
-// Preset 出界図 (base-map) reference + the displayed-base-map selection (U18 /
-// FR-03). Domain layer: pure, framework-free.
+// プリセット出界図（ベースマップ）の参照と、表示するベースマップの選択を扱うモジュール（U18 /
+// FR-03）。ドメイン層に属し、純粋でフレームワークに依存しない。
 //
-// SCOPE (spec §プリセット出界図 FR-03):
-//   - the stable identity of the bundled preset 出界図 (an in-app asset, loaded
-//     offline; the actual image bytes are bundled by the build / loaded by the
-//     render adapter — this module only names the reference and its equirectangular
-//     meta),
-//   - the resolution of WHICH base-map is currently displayed given a project's
-//     base-map reference, so the three preset-display triggers (初回起動 / 新規 /
-//     読込失敗) all funnel through ONE decision (受け入れ基準 1, 教訓 5.29).
+// 範囲（仕様 §プリセット出界図 FR-03）:
+// - 同梱プリセット出界図の固定の識別子。アプリ内アセットとしてオフラインで読み込まれる。
+//   画像のバイト列自体はビルドで同梱し、描画アダプターが読み込む。
+//   このモジュールは参照と正距円筒のメタデータだけを定義する。
+// - プロジェクトのベースマップ参照から、現在表示するベースマップを決定する処理。
+//   初回起動・新規・読込失敗の 3 つのプリセット表示契機を、1 つの判定に集約する（受け入れ基準 1、
+//   教訓 5.29）。
 //
-// WHAT THIS MODULE DOES NOT DO (spec §やらないこと):
-//   - it does not decode / draw the image, nor read the ZIP. It carries a
-//     reference + equirectangular meta; the render adapter resolves the reference
-//     to a paintable image.
+// 扱わないこと（仕様 §やらないこと）:
+// - 画像のデコードや描画、ZIP の読み込みは行わない。参照と正距円筒のメタデータを保持するだけで、
+//   描画できる画像への変換は描画アダプターが担う。
 
 /**
- * The bundled preset 出界図 reference id (spec FR-03 同梱アセット). A reserved,
- * non-empty sentinel distinct from any user source string, so a project that
- * stores this id is understood to use the preset. Loaded offline from the app
- * bundle (FR-02 / FR-03); the render adapter maps this id to the bundled asset.
+ * 同梱プリセット出界図の参照 ID（仕様 FR-03 同梱アセット）。
+ * 利用者が指定するどの参照文字列とも区別される、空でない予約済みの値である。
+ * プロジェクトがこの ID を保存している場合、プリセットを使用していることを示す。
+ * アプリ同梱アセットとしてオフラインで読み込まれる（FR-02 / FR-03）。
+ * 描画アダプターがこの ID を同梱アセットへ対応付ける。
  */
 export const PRESET_BASEMAP_ID = '@preset/equirectangular-world' as const;
 
 /**
- * Equirectangular meta for any base-map (spec §正距円筒メタ): the world rectangle
- * the image is pasted onto. The preset spans the full world (−180..180 lon,
- * −90..90 lat); a 2:1 image fills it exactly (受け入れ基準 2). These are the world
- * bounds the render layer hands to the `BaseMapPrimitive`.
+ * ベースマップ共通の正距円筒のメタデータ（仕様 §正距円筒メタ）。
+ * 画像を貼り付ける世界座標の矩形を表す。プリセットは全世界（経度 −180〜180、
+ * 緯度 −90〜90）を覆うため、縦横比 2:1 の画像がちょうど収まる（受け入れ基準 2）。
+ * 描画層はこの範囲を `BaseMapPrimitive` に渡す。
  */
 export interface EquirectangularMeta {
   readonly lonWest: number;
@@ -36,7 +35,7 @@ export interface EquirectangularMeta {
   readonly latSouth: number;
 }
 
-/** The full-world equirectangular meta (the only valid placement for a 2:1 map). */
+/** 全世界を覆う正距円筒のメタデータ。縦横比 2:1 の地図で有効な唯一の配置である。 */
 export const FULL_WORLD_META: EquirectangularMeta = {
   lonWest: -180,
   lonEast: 180,
@@ -45,8 +44,8 @@ export const FULL_WORLD_META: EquirectangularMeta = {
 };
 
 /**
- * Which base-map kind is currently displayed. `Preset` covers the three triggers
- * (初回起動 / 新規 / 読込失敗); `User` is an adopted (possibly corrected) map.
+ * 現在表示しているベースマップの種別。`Preset` は初回起動・新規・読込失敗の 3 つの契機に対応する。
+ * `User` は採用済みの地図（補正済みのものを含む）を表す。
  */
 export const DISPLAYED_BASEMAP = {
   Preset: 'preset',
@@ -57,9 +56,9 @@ export type DisplayedBasemapKind =
   (typeof DISPLAYED_BASEMAP)[keyof typeof DISPLAYED_BASEMAP];
 
 /**
- * The resolved displayed base-map: which reference to paint and its world meta.
- * The render adapter resolves `source` to an image (the preset id → bundled asset;
- * a user source → the project-copied asset).
+ * 決定済みの表示ベースマップ。描画する参照と世界座標のメタデータを持つ。
+ * 描画アダプターが `source` を画像へ変換する。プリセット ID は同梱アセットに、
+ * 利用者の参照はプロジェクトにコピーされたアセットに対応する。
  */
 export interface ResolvedBasemap {
   readonly kind: DisplayedBasemapKind;
@@ -68,15 +67,16 @@ export interface ResolvedBasemap {
 }
 
 /**
- * Resolve which base-map to display from a project's stored base-map reference
- * (spec 受け入れ基準 1). A SINGLE decision funnels every trigger:
- *   - empty / preset reference (初回起動 = empty default, 新規 = preset, 読込失敗 =
- *     caller passes empty after the differ fell back) → the PRESET,
- *   - any other non-empty reference → a USER map at the full-world meta.
- * `loadable` lets the caller report a load failure (file欠落・破損): when a user
- * reference is not loadable, this resolves to the PRESET (読込失敗 → プリセット,
- * FR-03). Pure; the same input always yields the same displayed kind, so the three
- * trigger paths are testable by input → displayed kind (受け入れ基準 1).
+ * プロジェクトに保存されたベースマップ参照から、表示するベースマップを決定する（仕様
+ * 受け入れ基準 1）。すべての契機を 1 つの判定で処理する。
+ * - 空文字列またはプリセット参照は `Preset` になる。初回起動は既定の空文字列、新規はプリセット ID、
+ *   読込失敗は呼び出し側が代わりの処理として空文字列を渡す。
+ * - それ以外の空でない参照は、全世界のメタデータを持つ `User` の地図になる。
+ *
+ * `loadable` は、ファイルの欠落や破損による読み込み失敗を呼び出し側が伝えるための引数である。
+ * 利用者指定の参照が読み込めない場合は `Preset` を返す（読込失敗 → プリセット、FR-03）。
+ * 純粋関数であり、同じ入力からは常に同じ表示種別が返る。
+ * そのため、3 つの契機の経路を「入力 → 表示種別」としてテストできる（受け入れ基準 1）。
  */
 export function resolveDisplayedBasemap(
   baseMapRef: string,

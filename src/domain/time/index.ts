@@ -1,10 +1,10 @@
-// Domain layer (time): public surface of the time model.
+// ドメイン層（time）: 時刻モデルの公開インターフェース。
 //
-// Pure, framework-free time normalization and calendar logic. No Electron,
-// React, Canvas, Zustand, I/O, or system clock is referenced anywhere in this
-// module (FR-72 / NFR 5.8). All calculations take a Calendar argument; the
-// base unit (1 normalized step == 1 day) and the year-0 astronomical
-// convention are each defined in exactly one place.
+// フレームワークに依存しない純粋な時刻正規化と暦の計算ロジックを提供する。
+// このモジュール内では Electron、React、Canvas、Zustand、I/O、システムクロックを一切参照しない
+// （FR-72 / NFR 5.8）。すべての計算は引数として Calendar を受け取る。
+// 基本単位（正規化値 1 単位 = 1 日）と 0 年を基準とする天文学的な規約は、それぞれ 1 か所だけで
+// 定義する。
 
 export {
   type CalendarId,

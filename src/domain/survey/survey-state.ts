@@ -1,52 +1,52 @@
-// Survey-mode state machine (U37, FR-14 / FR-15 / FR-16, 教訓 5.2 / 5.7 / 5.8).
+// 測量モードの状態機械（U37、FR-14 / FR-15 / FR-16、教訓 5.2 / 5.7 / 5.8）。
 //
-// Pure, framework-free domain logic: the survey interaction is an explicit state
-// machine so every transition (and every temporary-state discard path) is
-// testable in plain Node without React / Canvas / Zustand (spec §4.1 / §4.2).
-// The owning UI unit (U20 shell) holds ONE instance of this state in its session
-// store and routes pointer / button events through these pure transitions; the
-// transitions return a NEW state (immutable, lesson 5.17) and never mutate input.
+// フレームワークに依存しない純粋なドメインロジックである。
+// 測量の操作を明示的な状態機械として表すことで、すべての状態遷移と一時状態の破棄経路を React /
+// Canvas / Zustand なしで Node 上でテストできるようにしている（仕様書 §4.1 / §4.2）。
+// この状態を所有する UI（U20）はセッションストアにこの状態のインスタンスを 1 つ保持し、
+// ポインターやボタンのイベントをこれらの純粋関数へ渡す。
+// 各遷移関数は新しい状態を返し（不変、教訓 5.17）、入力を変更しない。
 //
-// Two state slots are kept DELIBERATELY separate (spec §4.2 / 教訓 5.2):
-//   1. `lines` — the CONFIRMED survey lines (+ their markers). These persist
-//      across mode toggles and are cleared ONLY by `clear`. They are a temporary,
-//      NON-persisted UI display (FR-15): never written to the `.gimoza` schema.
-//   2. `draft` — the in-progress draft (start point clicked, end not yet). This
-//      is discarded on EVERY path: confirm, cancel, clear, tool switch, mode
-//      switch / survey-mode exit. Confusing the two slots is the named pitfall
-//      (spec §6 落とし穴) — mode exit discards `draft` only and KEEPS `lines`;
-//      `clear` empties both.
+// 以下の 2 つの状態枠を意図的に分離している（仕様書 §4.2 / 教訓 5.2）。
 //
-// 教訓 5.18 (empty is a true value): "0 confirmed lines" and "no draft" are
-// represented explicitly (`[]` and `null`), never conflated with a falsy
-// short-circuit. Callers test `draft !== null` / `lines.length`.
+// - `lines`: 確定済みの測量線とマーカーである。モードを切り替えても維持され、
+//   `clear` を呼んだときだけ空になる。一時的で永続化されない UI 表示であり（FR-15）、
+//   `.gimoza` スキーマには書き出さない。
+// - `draft`: 作成中の形である（始点をクリックしたあと、終点をまだクリックしていない状態）。
+//   確定、取りやめ、クリア、ツールの切り替え、モードの切り替え・終了のすべての経路で破棄する。
+//
+// この 2 つを混同することが仕様書 §6 の「落とし穴」に挙げられている。
+// モード終了時は `draft` だけを破棄して `lines` を残し、`clear` では両方を空にする。
+//
+// 教訓 5.18（空は正しい値である）に従い、「確定済みの線が 0 本」と「作成中の形がない」をそれぞれ
+// `[]` と `null` で明示的に表す。falsy な値の短絡評価で混同してはならない。
+// 呼び出し側は `draft !== null` や `lines.length` で判定する。
 
 import type { WorldCoordinate } from '../coordinate';
 import { clampWorldLat } from '../geo/latitude';
 
-// --- Phase discriminant ------------------------------------------------------
+// --- 段階の識別子 -----------------------------------------------------------
 
-/** The survey draft phase (the point-placing flow, spec §4.2). */
+/** 測量における作成中の形の段階（点を配置する流れ、仕様書 §4.2）。 */
 export const SURVEY_PHASE = {
-  /** Survey mode active, no start point yet — the next click sets the start. */
+  /** 測量モードは有効だが始点がまだない状態。次のクリックで始点を置く。 */
   Idle: 'idle',
-  /** Start point placed — hover previews, the next click confirms a line. */
+  /** 始点を置いた状態。ホバーでプレビューを表示し、次のクリックで線を確定する。 */
   AwaitingEnd: 'awaitingEnd',
 } as const;
 
 export type SurveyPhase = (typeof SURVEY_PHASE)[keyof typeof SURVEY_PHASE];
 
-// --- Confirmed survey line ---------------------------------------------------
+// --- 確定済みの測量線 -------------------------------------------------------
 
 /**
- * One confirmed survey line: its two clicked endpoints (continuous-scalar
- * longitudes, as clicked). Distances and the drawn great-circle polyline are
- * DERIVED on demand from these endpoints (教訓 5.3: derive display from the
- * stored truth, do not duplicate computed values into state) so a geoParams /
- * settings change re-derives without stale cached numbers.
+ * 確定済みの測量線 1 本のデータ。クリックされた両端点を連続した経度で保持する。
+ * 距離と描画する大円の折れ線は、これらの端点から都度算出する。
+ * geoParams や設定が変わっても古いキャッシュ値が残らないようにするためである（教訓 5.3: 保存された
+ * データから表示を導出し、計算済みの値を状態に重複させない）。
  *
- * `id` is a monotone counter from the state machine; it is a transient UI id, NOT
- * a domain feature id, and is never persisted (FR-15 / spec §4.5).
+ * `id` は状態機械が採番する単調増加の数値である。一時的な UI 上の id であり、
+ * ドメインの地物 id ではなく、永続化もしない（FR-15 / 仕様書 §4.5）。
  */
 export interface SurveyLine {
   readonly id: number;
@@ -54,64 +54,65 @@ export interface SurveyLine {
   readonly end: WorldCoordinate;
 }
 
-// --- In-progress draft -------------------------------------------------------
+// --- 作成中の形 -------------------------------------------------------------
 
 /**
- * The in-progress draft after the first click. `hover` is the live cursor world
- * point used for the preview line / preview distance / preview lat-lon; it is
- * `null` until the first hover after the click. The draft is a temporary slot
- * discarded on all paths (教訓 5.2).
+ * 最初のクリック後の作成中の形。`hover` はプレビュー線、プレビュー距離、プレビューの緯度経度に使う
+ * 現在のカーソル位置の世界座標である。クリック直後の最初のホバーまでは `null` になる。
+ * 作成中の形は一時的な状態であり、すべての経路で破棄する（教訓 5.2）。
  */
 export interface SurveyDraft {
   readonly start: WorldCoordinate;
-  /** Live hover point for the preview, or null before the first hover move. */
+  /** プレビュー用の現在のホバー位置。最初のホバー移動までは null である。 */
   readonly hover: WorldCoordinate | null;
 }
 
-// --- The whole survey state --------------------------------------------------
+// --- 測量モード全体の状態 ---------------------------------------------------
 
 /**
- * The complete survey-mode state. `active` is the survey mode toggle (a separate
- * axis from the edit add/edit/view mode, spec §2.1). `phase` is derived-but-
- * stored for an explicit machine; it always equals `draft === null ? Idle :
- * AwaitingEnd` and is asserted so by tests (no drift).
+ * 測量モード全体の状態。`active` は測量モードのオン/オフであり、編集モード（追加/編集/表示）とは
+ * 別の軸である（仕様書 §2.1）。`phase` は本来導出値だが、状態機械を明示するために保持している。
+ * 常に `draft === null ? Idle : AwaitingEnd` と等しく、ずれないことをテストで検証している。
  */
 export interface SurveyState {
-  /** Survey mode on/off (the補助モード toggle, FR-14). */
+  /** 測量モードのオン/オフ（補助モードの切り替え、FR-14）。 */
   readonly active: boolean;
   readonly phase: SurveyPhase;
-  /** The in-progress draft, or null when idle (教訓 5.18: null is the真値). */
+  /** 作成中の形。待機中は null である（教訓 5.18: null は有効な値である）。 */
   readonly draft: SurveyDraft | null;
-  /** Confirmed lines, oldest first. Empty array is a valid "no lines" (教訓 5.18). */
+  /** 確定済みの線。古い順に並べる。空配列は「線がない」ことを表す有効な値である（教訓 5.18）。 */
   readonly lines: readonly SurveyLine[];
-  /** Monotone id source for confirmed lines (transient, non-persisted). */
+  /** 確定済みの線に割り当てる単調増加の id 採番元（一時的、非永続）。 */
   readonly nextLineId: number;
   /**
-   * **直前に右クリックで消した 1 本**（増分 8C の手直し / 反証 #2）。状態行の［戻す］と、
-   * 消した直後の Ctrl+Z がこれを元の位置へ戻す。覚えるのは最後の 1 本だけ（2 本の線のセット）。
+   * 直前に右クリックで削除した 1 本の記録（増分 8C の手直し / 反証 #2）。
+   * 状態行の［戻す］と、削除直後の Ctrl+Z で元の位置へ戻すために使う。
+   * 保持するのは最後の 1 本（2 本の線の組）だけである。
    *
-   * 捨てる契機（決めた範囲）: **線を増やす・減らす測量の操作**（点を置く・クリア）・
-   * 別の線を消す（その線に置き換わる）・戻した。ストアの側では、地物の編集・取り消し／やり直し・
-   * 道具の持ち替え・鍵の切り替え・読み込み／新規でも捨てる。
+   * 破棄する契機は、線を増減させる測量操作（点を置く、クリア）、別の線の削除（その線に
+   * 置き換わる）、および復元である。ストア側では、地物の編集、元に戻す／やり直す、
+   * ツールの切り替え、鍵の切り替え、読み込み／新規作成でも破棄する。
    *
-   * **捨てないもの**: カーソルの移動（`updateHover`）、**下書きの取りやめ（Esc）と測るの入り切り
-   * （`U`・レールの「📏 測る」）**（増分 8C の再手直し / 再検証 #1・#2）。どれも線を 1 本も増減させない
-   * ので、覚えを捨てて守るもの（新しく測った線と戻す線の取り違え）が無い。逆に捨てると、始点を
-   * 置いた途中で線を消す → Ctrl+Z が下書き中で届かない → 案内どおり Esc → もう一度 Ctrl+Z、という
-   * いちばん自然な立て直しで、Ctrl+Z が関係のない地物の編集を取り消していた。
-   * 保存はしない（線そのものと同じく一時的な表示）。
+   * 破棄しない操作は、カーソルの移動（`updateHover`）、作成中の形の取りやめ（Esc）、
+   * 測量モードのオン/オフ（`U`、レールの「📏 測る」）である（増分 8C の再手直し / 再検証 #1・#2）。
+   * これらはいずれも線を増減させないため、新しく測った線と復元する線を取り違えることがない。
+   * もし破棄してしまうと、始点を置いた途中で線を削除し、Ctrl+Z が作成中のため効かないので
+   * 案内に従って Esc を押し、もう一度 Ctrl+Z を押すという流れで、無関係な地物の編集が取り
+   * 消されてしまう。
+   *
+   * この記録は線そのものと同じく一時的な表示用であり、保存しない。
    */
   readonly removed: RemovedSurveyLine | null;
 }
 
-/** 右クリックで消した線と、消す前に並んでいた位置（{@link SurveyState.removed}）。 */
+/** 右クリックで削除した線と、削除前に並んでいた位置（{@link SurveyState.removed}）。 */
 export interface RemovedSurveyLine {
   readonly line: SurveyLine;
-  /** `lines` の中の位置（戻すときに同じ位置へ入れる。描く順・凡例の並びを変えないため）。 */
+  /** `lines` 内の位置。復元するときに同じ位置へ戻し、描画順と凡例の並び順を変えない。 */
   readonly index: number;
 }
 
-/** The initial survey state: mode off, nothing drafted, no lines. */
+/** 測量モードの初期状態。モードはオフ、作成中の形はなし、確定済みの線は空である。 */
 export function initialSurveyState(): SurveyState {
   return {
     active: false,
@@ -124,18 +125,18 @@ export function initialSurveyState(): SurveyState {
 }
 
 /**
- * 消した線の覚えを捨てる（増分 8C の手直し）。**覚えが無ければ同じ参照を返す** ――
- * 地物の編集のたびに測量の層を描き直さないため（測量の描画は `survey` の参照で動く）。
+ * 削除した線の記録を破棄する（増分 8C の手直し）。記録がなければ同じ参照を返す。
+ * 測量の描画は `survey` の参照変化で動くため、地物の編集のたびに測量の層を再
+ * 描画しないようにするためである。
  */
 export function forgetRemovedSurveyLine(state: SurveyState): SurveyState {
   return state.removed === null ? state : { ...state, removed: null };
 }
 
-// --- Internal: discard ONLY the transient draft (keep confirmed lines) -------
+// --- 内部処理: 一時的な作成中の形だけを破棄し、確定済みの線は残す -----------
 //
-// The single helper every "discard the in-progress draft" path funnels through
-// (教訓 5.2 全経路で破棄 + 単一真実源). It resets phase to Idle and draft to null
-// but never touches `lines` (those survive until `clear`).
+// 「作成中の形を破棄する」すべての経路が通る単一のヘルパーである（教訓 5.2 全経路で破棄 + 単一真実
+// 源）。phase を Idle に、draft を null に戻すが、`lines` には触らない（`clear` まで維持される）。
 
 function withDraftDiscarded(state: SurveyState): SurveyState {
   if (state.draft === null && state.phase === SURVEY_PHASE.Idle) {
@@ -144,50 +145,49 @@ function withDraftDiscarded(state: SurveyState): SurveyState {
   return { ...state, phase: SURVEY_PHASE.Idle, draft: null };
 }
 
-// --- Mode toggle -------------------------------------------------------------
+// --- モード切り替え ---------------------------------------------------------
 
 /**
- * Enable survey mode. Entering the mode starts from a clean draft (idle) but
- * KEEPS any previously confirmed lines (they persist across mode toggles,
- * FR-15). Idempotent.
+ * 測量モードを有効にする。開始時は作成中の形を空（Idle）にするが、以前に確定した線は維持する
+ * （モードを切り替えても残る、FR-15）。冪等である。
  */
 export function enableSurveyMode(state: SurveyState): SurveyState {
-  // 消した線の覚えは捨てない（線を増減させない。`SurveyState.removed`）。
+  // 削除した線の記録は破棄しない。線を増減させないためである（`SurveyState.removed`）。
   return { ...withDraftDiscarded(state), active: true };
 }
 
 /**
- * Disable survey mode (exit). Per the named pitfall (spec §6 / 教訓 5.2): mode
- * exit discards the in-progress DRAFT ONLY and KEEPS the confirmed lines, which
- * stay visible until an explicit `clear`. This is distinct from `clear`, which
- * empties both. Idempotent.
+ * 測量モードを無効にして終了する。仕様書 §6 の「落とし穴」および教訓 5.2 に従い、
+ * 終了時は作成中の形だけを破棄し、確定済みの線は残す。確定済みの線は明示的な `clear` まで表示され
+ * 続ける。両方を空にする `clear` とは異なる。冪等である。
  */
 export function disableSurveyMode(state: SurveyState): SurveyState {
-  // 消した線の覚えは捨てない（線を増減させない。`SurveyState.removed`）。
+  // 削除した線の記録は破棄しない。線を増減させないためである（`SurveyState.removed`）。
   return { ...withDraftDiscarded(state), active: false };
 }
 
-// --- Pointer transitions -----------------------------------------------------
+// --- ポインター操作による遷移 -----------------------------------------------
 
 /**
- * Handle a confirming click at `pressed` (a click = press/release at the same
- * place; drag is routed to pan by the input layer, 教訓 5.8 — this function is
- * only ever called for a genuine click). The completion trigger (教訓 5.7):
- *   - Idle  -> AwaitingEnd: the click sets the start point.
- *   - AwaitingEnd -> a NEW confirmed line is appended and the draft is discarded,
- *     returning to Idle ready for the next survey (spec §4.2).
+ * `pressed` での確定クリックを処理する。ここでのクリックは同じ場所での押下と解放を指し、
+ * ドラッグは入力層がパンへ振り分けるため、この関数は本来のクリックでのみ呼ばれる（教訓 5.8）。
+ * 確定トリガー（教訓 5.7）は次のとおりである。
  *
- * A click while survey mode is OFF is a no-op (the survey machine ignores map
- * clicks unless active). 置く点の緯度は ±90 度へ寄せる（{@link onWorldLatitude}）。
+ * - Idle -> AwaitingEnd: クリックで始点を設定する。
+ * - AwaitingEnd -> 新しい確定済みの線を追加し、作成中の形を破棄して Idle に戻り、
+ *   次の測量に備える（仕様書 §4.2）。
+ *
+ * 測量モードがオフのときのクリックは何もしない。配置する点の緯度は ±90 度に収める
+ * （{@link onWorldLatitude}）。
  */
 export function clickPoint(state: SurveyState, pressed: WorldCoordinate): SurveyState {
   if (!state.active) {
     return state;
   }
   const point = onWorldLatitude(pressed);
-  // 点を置くのは測量の操作なので、消した線の覚えを捨てる（増分 8C の手直し）。
+  // 点の配置は測量操作であるため、削除した線の記録を破棄する（増分 8C の手直し）。
   if (state.draft === null) {
-    // First click: start the draft.
+    // 最初のクリック。作成中の形を開始する。
     return {
       ...state,
       phase: SURVEY_PHASE.AwaitingEnd,
@@ -195,7 +195,7 @@ export function clickPoint(state: SurveyState, pressed: WorldCoordinate): Survey
       removed: null,
     };
   }
-  // Second click: confirm a line, then discard the draft (back to Idle).
+  // 2 回目のクリック。線を確定し、作成中の形を破棄して Idle に戻る。
   const line: SurveyLine = {
     id: state.nextLineId,
     start: state.draft.start,
@@ -212,11 +212,10 @@ export function clickPoint(state: SurveyState, pressed: WorldCoordinate): Survey
 }
 
 /**
- * Update the live hover point used for the preview (preview line / distance /
- * lat-lon). Only meaningful while a draft exists; a hover with no draft (or with
- * survey mode off) is ignored. Hover updates are high-frequency and must NOT ride
- * the React render path (spec §4.1 / NFR 5.1) — the owning unit keeps this in the
- * Zustand session store and the Canvas subscribes.
+ * プレビュー（プレビュー線、距離、緯度経度）に使う現在のホバー位置を更新する。
+ * 作成中の形がある間だけ意味を持つ。作成中の形がないときや測量モードがオフのときは無視する。
+ * ホバー更新は高頻度で発生するため、React の再描画経路に通してはならない（仕様書 §4.1 / NFR 5.1）。
+ * 状態を所有する側はこれを Zustand のセッションストアに保持し、Canvas が購読する。
  */
 export function updateHover(state: SurveyState, point: WorldCoordinate): SurveyState {
   if (!state.active || state.draft === null) {
@@ -226,46 +225,47 @@ export function updateHover(state: SurveyState, point: WorldCoordinate): SurveyS
 }
 
 /**
- * **測る端は緯度 ±90 度の内に置く**（B143。所有者の答え 2026-12-11 の問 16）。地図の北の端より上・南の端より
- * 下を押すと、画面→世界の逆変換は 90 度を超える緯度を返す。断らずに ±90 度へ寄せる ―― 測る線は記録に残らない
- * 一時の表示なので、押した所の真上・真下の極で測れば足りる。カーソルを追う先も同じに寄せて、押したら置かれる所と
- * 下書きの線の先を揃える。経度はそのまま。
+ * 測量線の端点を緯度 ±90 度の範囲に収める（B143、所有者の回答 2026-12-11 の問 16）。
+ * 地図の北端より上や南端より下をクリックすると、画面座標から世界座標への逆変換が 90 度を超える
+ * 緯度を返す。エラーで拒否せず ±90 度に収める。測量線は保存されない一時的な表示なので、
+ * クリックした位置の真上または真下の極で測れば足りる。ホバー位置も同じ範囲に収め、
+ * クリック時に置かれる位置と作成中の形の線の先端を一致させる。経度は変更しない。
  */
 function onWorldLatitude(point: WorldCoordinate): WorldCoordinate {
   const lat = clampWorldLat(point.lat);
   return lat === point.lat ? point : { lon: point.lon, lat };
 }
 
-// --- Cancel / tool-switch (draft-only discard paths) -------------------------
+// --- 取りやめ・ツール切り替え（作成中の形だけを破棄する経路） ---------------
 
 /**
- * Cancel the in-progress measurement (Escape, spec §4.2). Discards the draft
- * only; confirmed lines remain. No-op when idle.
+ * 作成中の測量を Escape で取りやめる（仕様書 §4.2）。作成中の形だけを破棄し、確定済みの線は残す。
+ * Idle のときは何もしない。
  */
 export function cancelDraft(state: SurveyState): SurveyState {
-  // **消した線の覚えは捨てない**（増分 8C の再手直し / 再検証 #1）。始点を置いた途中は Ctrl+Z が
-  // 届かないので、案内どおり Esc で下書きをやめてから Ctrl+Z で線を戻す流れを残す。
+  // 削除した線の記録は破棄しない（増分 8C の再手直し / 再検証 #1）。
+  // 始点を置いた途中は Ctrl+Z が効かないため、案内に従って Esc で作成中の形をやめてから Ctrl+Z で
+  // 線を戻す操作を残す。
   return withDraftDiscarded(state);
 }
 
 /**
- * Run the reset契約 on a tool / sub-tool switch within survey mode (教訓 5.2).
- * Same as cancel: draft only is discarded, confirmed lines remain. 道具の持ち替えなので、
- * 消した線の覚えも捨てる（増分 8C の手直し）。
+ * 測量モード内のツールやサブツール切り替え時のリセット処理を行う（教訓 5.2）。
+ * 取りやめと同様に作成中の形だけを破棄し、確定済みの線は残す。
+ * ツールの切り替えであるため、削除した線の記録も破棄する（増分 8C の手直し）。
  */
 export function discardOnToolSwitch(state: SurveyState): SurveyState {
   return forgetRemovedSurveyLine(withDraftDiscarded(state));
 }
 
-// --- Clear (empties BOTH slots) ---------------------------------------------
+// --- クリア（両方の状態枠を空にする） ---------------------------------------
 
 /**
- * Clear ALL survey results: every confirmed line AND every marker AND the
- * in-progress draft (FR-15 クリアボタン). This is the only path that empties
- * `lines`. The completion trigger for clear must be wired from the UI clear
- * button (教訓 5.7). The id counter is NOT reset — transient ids stay unique for
- * the session even after a clear (avoids id reuse confusing any in-flight
- * subscriber).
+ * 確定済みのすべての線、マーカー、作成中の形をすべてクリアする（FR-15 クリアボタン）。
+ * `lines` を空にする唯一の経路である。クリアの確定トリガーは UI のクリアボタンから接続する
+ * 必要がある（教訓 5.7）。id の採番カウンタはリセットしない。
+ * クリア後も一時的な id をセッション内で一意に保ち、処理中の購読者が id の再利用で混乱するのを
+ * 防ぐためである。
  */
 export function clearSurvey(state: SurveyState): SurveyState {
   return {
@@ -277,23 +277,23 @@ export function clearSurvey(state: SurveyState): SurveyState {
   };
 }
 
-// --- Remove ONE confirmed line (増分 8C / 設計書 §E.1 V15) ------------------
+// --- 確定済みの線を 1 本だけ削除する（増分 8C / 設計書 §E.1 V15） -----------
 
 /**
- * 確定した線を **1 本だけ**消す（増分 8C の中身 1 / 設計書 §E.1 の V15）。
+ * 確定済みの線を 1 本だけ削除する（増分 8C の中身 1 / 設計書 §E.1 の V15）。
  *
- * 1 回の測量は正距円筒の線と大円の線の 2 本を描くが、どちらも同じ `SurveyLine`
- * （同じ id）から描いているので、ここで 1 件消せば **2 本が一緒に**消える。
+ * 1 回の測量は正距円筒の線と大円の線の 2 本を描くが、どちらも同じ `SurveyLine`（同じ id）から
+ * 描画している。そのため、ここで 1 件削除すると 2 本が同時に削除される。
  *
- * - 消すのは `lines` の中の 1 件だけ。測っている途中の `draft` には触らない
- *   （右クリックで線を消しても、始点を押した途中の測量は続けられる）。
- * - `nextLineId` は戻さない（`clearSurvey` と同じ理由: 一度使った id を再び使うと、
- *   開いたままのメニューが握っている古い id が別の線を指してしまう）。
- * - **その id の線が無ければ同じ参照をそのまま返す**（教訓 5.24: 何も変わらない確定は
- *   何もしない）。メニューを開いてから［測量結果をクリア］を押した、など、凍結した
- *   id が押すときにはもう無い場合がこれに当たる。
- * - 消した線は `removed` に覚える（増分 8C の手直し / 反証 #2）。前に覚えていた線は捨てる
- *   （戻せるのは直前に消した 1 本だけ）。
+ * - 削除するのは `lines` の中の 1 件だけである。作成中の形 `draft` には触らない。
+ *   そのため、右クリックで線を削除しても、始点を置いた途中の測量を続けられる。
+ * - `nextLineId` は戻さない。理由は `clearSurvey` と同じで、使用済みの id を再利用すると、
+ *   開いたままのメニューが保持している古い id が別の線を指してしまうためである。
+ * - 指定した id の線がなければ、同じ参照をそのまま返す（教訓 5.24: 何も変わらない確定は
+ *   何もしない）。メニューを開いてから［測量結果をクリア］を押した場合など、
+ *   保持していた id が押下時に存在しないときに該当する。
+ * - 削除した線は `removed` に保存する（増分 8C の手直し / 反証 #2）。前に保存していた線は破棄する。
+ *   復元できるのは直前に削除した 1 本だけである。
  */
 export function removeSurveyLine(state: SurveyState, id: number): SurveyState {
   const index = state.lines.findIndex((line) => line.id === id);
@@ -308,19 +308,19 @@ export function removeSurveyLine(state: SurveyState, id: number): SurveyState {
 }
 
 /**
- * 直前に消した線を **元の位置へ戻す**（増分 8C の手直し / 反証 #2。状態行の［戻す］と、
- * 消した直後の Ctrl+Z）。覚えが無ければ同じ参照を返す。
+ * 直前に削除した線を元の位置へ戻す（増分 8C の手直し / 反証 #2。
+ * 状態行の［戻す］と、削除直後の Ctrl+Z）。保存された記録がなければ同じ参照を返す。
  *
- * - 戻すのは同じ id の同じ線（id は使い回さないので、ほかの線と衝突しない）。
- * - 位置は消す前の位置。その後に線が減っていても末尾を越えない。
- * - 測っている途中の始点には触らない（消すときと同じ）。
- * - 戻したら覚えを捨てる（2 回押しても 2 本にならない）。
+ * - 復元するのは同じ id の同じ線である。id は再利用しないため、ほかの線と衝突しない。
+ * - 挿入位置は削除前の位置とする。その後に線が減っていても末尾は超えない。
+ * - 作成中の始点には触らない。削除するときと同じ扱いである。
+ * - 復元したら記録を破棄する。2 回実行しても 2 本にはならない。
  */
 export function restoreRemovedSurveyLine(state: SurveyState): SurveyState {
   const removed = state.removed;
   if (removed === null) return state;
   if (state.lines.some((line) => line.id === removed.line.id)) {
-    // 念のため（id は使い回さないので起きない）。重ねて入れない。
+    // id は再利用しないため通常は起きないが、重複して追加しないための保険である。
     return { ...state, removed: null };
   }
   const at = Math.min(removed.index, state.lines.length);

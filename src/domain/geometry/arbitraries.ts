@@ -1,9 +1,9 @@
-// Domain (geometry): fast-check generators for U06 boolean-op / invariant
-// property tests (R7). Defined once and reused by the property tests so the
-// degenerate, multi-piece and boundary shapes are generated consistently.
-// Coordinates go through the real `createCoordinate` factory (lesson 5.39).
+// ドメイン層（geometry）: U06 の集合演算および不変条件のプロパティテスト（R7）で使う fast-check
+// ジェネレーター。1 か所で定義して各プロパティテストから再利用することで、つぶれた形状、
+// 複数パーツの形状、境界の形状を一貫して生成する。座標は本物の `createCoordinate` ファクトリー
+// 経由で作る（教訓 5.39）。
 //
-// Imports fast-check (a devDependency); consumed exclusively by *.test.ts files.
+// devDependency の fast-check をインポートしているため、`*.test.ts` からのみ利用する。
 
 import fc from 'fast-check';
 
@@ -11,9 +11,9 @@ import { createCoordinate } from '../coordinate';
 import type { GeoMultiPolygon, GeoRing } from './types';
 
 /**
- * An axis-aligned rectangle ring (always simple, CCW), parameterized by its two
- * corners. A reliably-valid input so a property can assert "ok results are
- * always valid" without being starved by mostly-degenerate random rings.
+ * 起点の座標と幅・高さで決まる、軸に平行な長方形のリング。常に単純で反時計回り（CCW）である。
+ * 確実に有効な入力を与えることで、ランダムなリングの大半がつぶれた形状になってテストの入力が
+ * 不足するのを防ぎ、「ok の結果は常に有効である」ことをプロパティで検証できるようにする。
  */
 export function rectRingArb(): fc.Arbitrary<GeoRing> {
   return fc
@@ -26,7 +26,10 @@ export function rectRingArb(): fc.Arbitrary<GeoRing> {
     .map(([x, y, w, h]) => rect(x, y, w, h));
 }
 
-/** Build a CCW axis-aligned rectangle ring (open, no repeated first vertex). */
+/**
+ * 軸に平行で反時計回り（CCW）の長方形のリングを作る。開いた配列であり、先頭の頂点は末尾に繰り
+ * 返さない。
+ */
 export function rect(x: number, y: number, w: number, h: number): GeoRing {
   return [
     createCoordinate(x, y),
@@ -36,7 +39,7 @@ export function rect(x: number, y: number, w: number, h: number): GeoRing {
   ];
 }
 
-/** A single-rectangle multi-polygon (one outer ring, no holes). */
+/** 1 つの長方形からなるマルチポリゴン。外周が 1 つだけで、穴はない。 */
 export function rectMultiPolygonArb(): fc.Arbitrary<GeoMultiPolygon> {
   return rectRingArb().map((ring) => [[ring]]);
 }

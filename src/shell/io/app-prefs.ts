@@ -1,16 +1,17 @@
-// U15 — アプリ側の設定ファイル（userData の `app-prefs.json` 1 枚）。増分 6 の手直し
-// （司令塔の決定 (2)、2026-09-07）。
+// U15: アプリ側の設定ファイル（userData の `app-prefs.json` 1 ファイル）を扱う。
+// 増分 6 の手直し（司令塔の決定 (2)、2026-09-07）による。
 //
-// **なぜ要るのか**: 初回起動のガイドの「今後表示しない」は、プロジェクトの設定
-// （保存ファイルの `uiSettings`）にしか載っていなかった。だから **押しても次の起動で
-// また出た** ―― 起動直後は新規プロジェクトなので、押した印はどこにも保存されない。
-// 「この PC のこのアプリ」に属する覚え書きは、プロジェクトとは別の置き場が要る。
+// 理由: 初回起動のガイドの「今後表示しない」は、プロジェクトの設定（保存ファイルの
+// `uiSettings`）にしか保存されていなかった。起動直後は新規プロジェクトの状態なので、
+// その設定がどこにも保存されず、選択しても次の起動で再表示されていた。
+// この PC のこのアプリに属する設定は、プロジェクトとは別の場所に保存する必要がある。
 //
-// **書くのは userData の中だけ**（FR-02 オフライン・ローカルのみ）。中身は小さな JSON 1 枚で、
-// 壊れていたら既定に戻す ―― 設定ファイルの破損でアプリが起動しないのは割に合わない。
+// 書き込み先は userData の中だけとする（FR-02 オフライン・ローカルのみ）。
+// 内容は小さな JSON ファイル 1 つとし、破損していた場合は既定値に戻す。
+// 設定ファイルの破損によってアプリが起動できなくなるのを避けるためである。
 //
-// 物理 fs は {@link AppPrefsFs} として注入分離し、併合と解釈は純粋関数として単体テスト
-// できるようにする（教訓 5.41）。
+// 物理ファイルシステムは {@link AppPrefsFs} として注入により分離し、併合と解釈は純粋関数として
+// 単体テストできるようにする（教訓 5.41）。
 
 import { randomUUID } from 'node:crypto';
 import { mkdir as fsMkdir, readFile as fsReadFile } from 'node:fs/promises';
@@ -34,28 +35,29 @@ import {
   type AppPrefsWriteResult,
 } from '../ipc/contract';
 
-/** ファイル名（userData 直下）。 */
+/** userData 直下に置く設定ファイルの名前。 */
 export const APP_PREFS_FILE = 'app-prefs.json';
 
-/** 読み書きに要る最小の fs（注入して単体テストできるようにする）。 */
+/** 読み書きに必要な最小限のファイルシステム操作。単体テストで差し替えられるよう注入する。 */
 export interface AppPrefsFs {
-  /** ファイルを読む。無ければ拒否してよい（呼ぶ側が既定へ倒す）。 */
+  /** ファイルを読み込む。存在しない場合は reject してよい。呼び出し側が既定値を使用する。 */
   readFile: (path: string) => Promise<string>;
   /**
-   * 書くときの口（一時ファイル → fsync → 名前の付け替え。プロジェクトの保存と同じ `atomicWrite`）。
-   * 増分 8D の再手直し: 以前は `fs.writeFile` で直接書いていた。`writeFile` は開いた時点で中身を
-   * 空にするので、途中で失敗する（容量切れ・電源断・強制終了）とファイルが壊れ、次の起動で
-   * 世代数が既定の 10 に戻り、次の保存で古い世代が確認なしにまとめて消えた。名前の付け替えなら、
-   * 途中で失敗しても前のファイルがそのまま残る。
+   * 書き込みに使うファイルシステム操作。一時ファイルへの書き込み、fsync、名前変更の順で処理する。
+   * プロジェクトの保存と同じ `atomicWrite` を用いる。増分 8D の再手直しで変更した。
+   * 以前は `fs.writeFile` で直接書き込んでいたが、`writeFile` はファイルを開いた時点で内容を
+   * 空にするため、容量切れ・電源断・強制終了などで途中失敗するとファイルが破損し、
+   * 次の起動で世代数が既定値の 10 に戻り、次の保存で古い世代が利用者に確認せずにまとめて
+   * 削除されていた。一時ファイルの名前変更であれば、途中で失敗しても前のファイルがそのまま残る。
    */
   atomic: FsOps;
-  /** 一時ファイルの名前を他と重ねないための印。 */
+  /** 一時ファイルの名前が他のファイルと衝突しないようにするための識別子。 */
   token: () => string;
-  /** 置き場を作る。 */
+  /** 保存先のディレクトリを作成する。 */
   mkdir: (dir: string) => Promise<void>;
 }
 
-/** 本番の束ね。 */
+/** 本番環境用の {@link AppPrefsFs} 実装。 */
 export const nodeAppPrefsFs: AppPrefsFs = {
   readFile: (path) => fsReadFile(path, 'utf8'),
   atomic: nodeFsOps,
@@ -65,7 +67,7 @@ export const nodeAppPrefsFs: AppPrefsFs = {
   },
 };
 
-/** 置き場（`userData` ディレクトリ）と fs の束。 */
+/** 保存先（`userData` ディレクトリ）とファイルシステム操作をまとめた環境オブジェクト。 */
 export interface AppPrefsEnv {
   readonly fs: AppPrefsFs;
   readonly userDataDir: string;
@@ -77,8 +79,8 @@ export function appPrefsPath(userDataDir: string): string {
 }
 
 /**
- * 読んだ文字列を設定として解釈する。**知らない項目は捨て、欠けた項目は既定で埋める**
- * ―― 古い版・新しい版のファイルが混ざっても、起動が止まる経路を作らない。
+ * 読み込んだ文字列を設定として解釈する。未知の項目は破棄し、欠けている項目は既定値で補う。
+ * 古い版と新しい版のファイルが混在しても、起動が止まらないようにするためである。
  */
 export function parseAppPrefs(text: string): AppPrefs {
   let value: unknown;
@@ -107,26 +109,27 @@ export function parseAppPrefs(text: string): AppPrefs {
   };
 }
 
-/** 真偽ならその値、そうでなければ既定。 */
+/** 真偽値であればその値を返し、そうでなければ既定値を返す。 */
 function booleanOr(raw: unknown, fallback: boolean): boolean {
   return typeof raw === 'boolean' ? raw : fallback;
 }
 
-/** 数で、`valid` を満たせばその値、そうでなければ既定。 */
+/** 数値かつ `valid` を満たせばその値を返し、そうでなければ既定値を返す。 */
 function numberOr(raw: unknown, valid: (n: number) => boolean, fallback: number): number {
   return typeof raw === 'number' && valid(raw) ? raw : fallback;
 }
 
-/** 設定の「アプリ全体設定」のタブの 5 項目（1-3）。 */
+/** 設定画面の「アプリ全体設定」タブにある 5 項目（1-3）。 */
 type AppSettingsPrefs = Pick<
   AppPrefs,
   'snapDistancePx' | 'renderFps' | 'vertexMarkerCap' | 'undoStackSize' | 'showConflictGuide'
 >;
 
 /**
- * 「アプリ全体設定」の 5 項目を、読んだ値（または部分更新）から取る。不正な値は `base` の値
- * （読むときは既定、併合では今の値）。範囲の規則は保存ファイルの読み込みと同じ
- * `settings-constraints` を引く（設定の板・保存ファイル・この 1 枚で食い違わない）。
+ * 「アプリ全体設定」の 5 項目を読み込んだ値または部分更新から取り出す。
+ * 不正な値の場合は `base` の値を使う。読み込み時は既定値、併合時は現在の値になる。
+ * 値の範囲の検証には保存ファイルの読み込みと同じ `settings-constraints` を参照し、設定画面、
+ * 保存ファイル、この設定ファイルの間で規則が食い違わないようにする。
  */
 function appSettingsOf(record: Readonly<Record<string, unknown>>, base: AppSettingsPrefs): AppSettingsPrefs {
   return {
@@ -139,9 +142,10 @@ function appSettingsOf(record: Readonly<Record<string, unknown>>, base: AppSetti
 }
 
 /**
- * 下限を 2 へ上げる前のファイルには 1 が入りうる（増分 8D の手直し）。**1 は 2 として読む** ――
- * 既定の 10 へ倒すと、利用者が少なくしたかった数を黙って 5 倍にしてしまう。0 以下・小数・
- * 文字列などの壊れた値はこれまでどおり既定へ倒す（ここでは触らない）。
+ * 下限を 2 に引き上げる前のファイルには 1 が保存されている可能性がある（増分 8D の手直し）。
+ * 1 は 2 として解釈する。既定値の 10 に戻すと、利用者が減らしたかった世代数が意図せず 5
+ * 倍になるためである。0 以下、小数、文字列などの不正な値は従来どおり既定値に戻すため、
+ * ここでは変換しない。
  */
 function raiseToGenerationsFloor(raw: unknown): unknown {
   return typeof raw === 'number' &&
@@ -153,8 +157,9 @@ function raiseToGenerationsFloor(raw: unknown): unknown {
 }
 
 /**
- * 範囲内の整数ならその値、そうでなければ既定（増分 8D）。ファイルは手で書き換えられうる
- * ので、0 分（＝毎ティック保存）や 1 億世代のような値を主プロセスへそのまま流さない。
+ * 範囲内の整数であればその値を返し、そうでなければ既定値を返す（増分 8D）。
+ * 設定ファイルは手動で編集される可能性があるため、0 分（毎ティック保存）や 1 億世代といった値を
+ * メインプロセスへそのまま渡さない。
  */
 function integerInRange(
   raw: unknown,
@@ -167,8 +172,9 @@ function integerInRange(
 }
 
 /**
- * 部分更新を併合する（純粋）。範囲外の値は **今の値のまま**にする（設定画面が先に断るので
- * ここへ来るのは壊れた呼び出しだけだが、主プロセスの入口として信用しない）。
+ * 部分更新を現在の設定に併合する純粋関数。範囲外の値は現在の値のままにする。
+ * 設定画面が先に拒否するため、ここに範囲外の値が渡るのは不正な呼び出しだけだが、
+ * メインプロセスの入り口としてそのまま信用しない。
  */
 export function mergeAppPrefs(current: AppPrefs, patch: Partial<AppPrefs>): AppPrefs {
   return {
@@ -190,7 +196,10 @@ export function mergeAppPrefs(current: AppPrefs, patch: Partial<AppPrefs>): AppP
   };
 }
 
-/** 読む。無い・壊れている・読めないは **すべて既定**（例外にしない）。 */
+/**
+ * 設定ファイルを読み込む。ファイルが存在しない場合、破損している場合、読み込めない場合は、
+ * いずれも例外を投げず既定値を返す。
+ */
 export async function readAppPrefs(env: AppPrefsEnv): Promise<AppPrefs> {
   try {
     return parseAppPrefs(await env.fs.readFile(appPrefsPath(env.userDataDir)));
@@ -200,12 +209,14 @@ export async function readAppPrefs(env: AppPrefsEnv): Promise<AppPrefs> {
 }
 
 /**
- * 部分更新して書く。例外にはしないが、**書けたかどうかを返す**（増分 8D の手直し）。
+ * 部分更新を併合して設定ファイルに書き込む。例外は投げず、書き込みの成否を返す（増分 8D の
+ * 手直し）。
  *
- * 以前は書けなくても併合した値を返していた（「最悪でもガイドがまた出るだけ」）。8D で
- * 自動保存の間隔と世代数をここへ載せたので、その前提が崩れた ―― 画面は「適用しました」と
- * 出し、その起動の間は新しい世代数が効き、再起動すると既定へ戻って次の保存で世代が
- * まとめて消えた。書けなかったら `ok: false` と **いまディスクにある値** を返す。
+ * 以前は書き込みに失敗しても併合後の値を返していた。「最悪でも初回ガイドが再表示されるだけ」という
+ * 前提だったためである。8D で自動保存の間隔と世代数をここに追加したことで、
+ * この前提が成り立たなくなった。画面には「適用しました」と表示され、その起動中は新しい世代数が
+ * 有効になるものの、再起動すると既定値に戻り、次の保存でバックアップ世代がまとめて削除されていた。
+ * 書き込みに失敗した場合は `ok: false` と、現在ディスク上にある値を返す。
  */
 export async function writeAppPrefs(
   env: AppPrefsEnv,
@@ -216,7 +227,7 @@ export async function writeAppPrefs(
   const path = appPrefsPath(env.userDataDir);
   try {
     await env.fs.mkdir(dirname(path));
-    // 一時ファイルへ書いて fsync してから名前を付け替える（途中で失敗しても前のファイルが残る）。
+    // 一時ファイルに書き込み、fsync してから名前を変更する。途中で失敗しても前のファイルが残る。
     const written = await atomicWrite(
       env.fs.atomic,
       path,
@@ -235,10 +246,11 @@ export async function writeAppPrefs(
 }
 
 /**
- * 書き込みを 1 本ずつ順に通す口（1-3）。`writeAppPrefs` は「読む → 併合 → 書く」なので、2 つを
- * 同時に走らせると、後から書いたほうが先の分を知らずに上書きして消す。設定の板の［保存］は
- * アプリ全体設定と「保存とバックアップ」を続けて書き、初回のガイドも別に書くので、主プロセスの
- * 入口でこの口を通して順に並べる。前の書き込みが失敗しても次は書く。
+ * 書き込みを 1 件ずつ順番に実行する関数（1-3）。`writeAppPrefs` は読み込み、併合、
+ * 書き込みの順で処理するため、2 件を同時に実行すると、後からの書き込みが先の変更を含まずに
+ * 上書きして消してしまう。設定画面の［保存］はアプリ全体設定と「保存とバックアップ」を連続して
+ * 書き込み、初回ガイドも別に書き込むため、メインプロセスの入り口でこの関数を通して直列化する。
+ * 前の書き込みが失敗しても次の書き込みは実行する。
  */
 export function serialAppPrefsWriter(
   env: AppPrefsEnv,
@@ -251,7 +263,7 @@ export function serialAppPrefsWriter(
   };
 }
 
-/** 設定を書けなかったときの理由（画面に出す）。 */
+/** 設定を書き込めなかったときの、画面表示用のエラーメッセージを作成する。 */
 export function appPrefsWriteFailedMessage(error: unknown): string {
   const detail = error instanceof Error && error.message.length > 0 ? SHELL_IO_STRINGS.prefsWriteFailedDetail(error.message) : '';
   return SHELL_IO_STRINGS.prefsWriteFailed(detail);

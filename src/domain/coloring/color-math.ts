@@ -1,32 +1,30 @@
-// U33 color math: the SINGLE source of truth for every color computation the
-// auto-coloring uses (教訓 5.30 単一の真実源). Hex <-> HSL parsing, the selection
-// color derivation (通常色 -> 明るく鮮やかに) and the deterministic derived-color
-// generation all live here so the "same base rule" is never duplicated.
+// U33 の色計算。自動配色で使うすべての色計算における単一の真実源（教訓 5.30 単一の真実源）。
+// 16 進表記と HSL の相互変換、選択時の色の算出（通常色より明るく鮮やかにする）、
+// 決定的な派生色の生成をこのモジュールに集約し、基準規則が重複しないようにする。
 //
-// PURITY (受け入れ基準6 / NFR 5.8): every function is pure — same input yields the
-// same output, no input is mutated, no randomness / clock / iteration-timing
-// dependence (教訓 5.19 決定性).
+// 純粋性（受け入れ基準6 / NFR 5.8）: すべての関数は純粋関数である。
+// 同じ入力からは同じ出力が得られ、入力を変更せず、乱数・時刻・反復タイミングに依存しない（教訓 5.19
+// 決定性）。
 //
-// Colors are 6-digit `#rrggbb` hex tokens (the `Color` opaque string at the
-// attribute layer). Alpha (透過) is carried by the attribute layer separately,
-// not baked into the hex here (穴 transparency is a rendering concern; spec §やら
-// ないこと). This module concerns the RGB color value only.
+// 色は 6 桁の `#rrggbb` 形式の 16 進文字列で表す（属性層の不透明文字列型 `Color`）。
+// 透過度（アルファ値）は属性層で別管理し、ここの 16 進文字列には含めない。
+// 穴の透過は描画側の責務である（spec §やらないこと）。このモジュールは RGB の色値だけを扱う。
 
-/** A normalized HSL color. h in [0,360), s/l in [0,1]. */
+/** 正規化された HSL 色。`h` は `[0, 360)`、`s` と `l` は `[0, 1]` の範囲。 */
 export interface Hsl {
   readonly h: number;
   readonly s: number;
   readonly l: number;
 }
 
-/** Clamp a number into [min, max]. */
+/** 数値を `[min, max]` の範囲に収める。 */
 function clamp(value: number, min: number, max: number): number {
   if (value < min) return min;
   if (value > max) return max;
   return value;
 }
 
-/** Wrap a hue into [0, 360). */
+/** 色相を `[0, 360)` の範囲に収める。 */
 function wrapHue(h: number): number {
   const m = h % 360;
   return m < 0 ? m + 360 : m;
@@ -38,8 +36,8 @@ function channelToHex(value: number): string {
 }
 
 /**
- * Parse a `#rgb` / `#rrggbb` hex string to RGB [0,255]. Returns null for any
- * malformed token (surfaced as data, never thrown — 教訓 5.26). Case-insensitive.
+ * `#rgb` または `#rrggbb` 形式の 16 進文字列を RGB（`[0, 255]`）に変換する。
+ * 不正な文字列の場合は例外を投げず、`null` を返す（教訓 5.26）。大文字・小文字は区別しない。
  */
 export function parseHex(hex: string): { r: number; g: number; b: number } | null {
   const m = /^#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.exec(hex.trim());
@@ -64,12 +62,12 @@ export function parseHex(hex: string): { r: number; g: number; b: number } | nul
   };
 }
 
-/** Format RGB [0,255] as a lowercase `#rrggbb` token. */
+/** RGB（`[0, 255]`）を小文字の `#rrggbb` 形式の文字列に変換する。 */
 export function rgbToHex(r: number, g: number, b: number): string {
   return `#${channelToHex(r)}${channelToHex(g)}${channelToHex(b)}`;
 }
 
-/** Convert RGB [0,255] to normalized HSL. */
+/** RGB（`[0, 255]`）を正規化された HSL に変換する。 */
 export function rgbToHsl(r: number, g: number, b: number): Hsl {
   const rn = r / 255;
   const gn = g / 255;
@@ -103,7 +101,7 @@ function hueToRgbComponent(p: number, q: number, t: number): number {
   return p;
 }
 
-/** Convert normalized HSL to RGB [0,255]. */
+/** 正規化された HSL を RGB（`[0, 255]`）に変換する。 */
 export function hslToRgb(hsl: Hsl): { r: number; g: number; b: number } {
   const h = wrapHue(hsl.h) / 360;
   const s = clamp(hsl.s, 0, 1);
@@ -121,7 +119,7 @@ export function hslToRgb(hsl: Hsl): { r: number; g: number; b: number } {
   };
 }
 
-/** Round-trip a hex through HSL after applying a transform. */
+/** 16 進文字列を HSL に変換し、`fn` を適用してから 16 進文字列に戻す。 */
 function transformHsl(hex: string, fn: (hsl: Hsl) => Hsl, fallback: string): string {
   const rgb = parseHex(hex);
   if (rgb === null) return fallback;
@@ -131,13 +129,12 @@ function transformHsl(hex: string, fn: (hsl: Hsl) => Hsl, fallback: string): str
 }
 
 /**
- * Selection-color derivation (FR-101): the selected fill is the normal fill made
- * BRIGHTER and MORE VIVID. This is the ONE place that rule lives (教訓 5.30) — both
- * auto-coloring and any manual-default helper call it, so "selected is lighter &
- * more saturated than normal" holds by a single deterministic transform.
+ * 選択時の色の算出（FR-101）。選択中の塗り色は、通常色より明るく鮮やかにした色とする。
+ * この規則を置く唯一の場所であり（教訓 5.30）、自動配色でも手動配色の既定補助でもここを
+ * 呼び出すことで、同じ決定的な変換を保つ。
  *
- * Lightens by a fixed step toward white and raises saturation by a fixed step,
- * each clamped. Deterministic: same fill -> same selected color.
+ * 明度を白側へ一定量上げ、彩度も一定量上げてそれぞれ範囲内に収める。
+ * 決定的であり、同じ塗り色からは常に同じ選択時の色が得られる。
  */
 export const SELECTION_LIGHTEN_STEP = 0.18;
 export const SELECTION_SATURATE_STEP = 0.2;
@@ -147,7 +144,8 @@ export function deriveSelectedColor(fillColor: string): string {
     fillColor,
     (hsl) => ({
       h: hsl.h,
-      // 無彩色（s=0）は色相を持たないので、鮮やかにすると色相 0（赤）が生まれてしまう。明るくするだけにする。
+      // 無彩色（`s=0`）は色相を持たないため、彩度を上げると色相 0（赤）が生じてしまう。
+      // そのため明るくするだけにする。
       s: hsl.s === 0 ? 0 : clamp(hsl.s + SELECTION_SATURATE_STEP, 0, 1),
       l: clamp(hsl.l + SELECTION_LIGHTEN_STEP, 0, 1),
     }),
@@ -156,21 +154,20 @@ export function deriveSelectedColor(fillColor: string): string {
 }
 
 /**
- * Deterministic derived-color generation (FR-101). When the palette's base
- * colors run out, derived colors are generated from a base color by a UNIQUE,
- * reproducible rule: the `step`-th derived color of `baseColor` shifts hue,
- * lightness and saturation by fixed amounts scaled by `step`. Same (baseColor,
- * step) -> same color, every time (no randomness — 教訓 5.19).
+ * 決定的な派生色の生成（FR-101）。パレットの基準色が不足したとき、単一の再現可能な規則で基準色から
+ * 派生色を作る。`baseColor` の `step` 番目の派生色は、`step` に応じた一定量だけ色相・明度・
+ * 彩度をずらした色になる。乱数は使わず、同じ `(baseColor, step)` からは常に同じ色が得られる
+ * （教訓 5.19）。
  *
- * Hue is the dominant shift so derived colors stay visually distinct; lightness
- * alternates up/down by step parity to widen separation when many are needed.
+ * 派生色を視覚的に区別しやすくするため、色相を最も大きく変化させる。
+ * 多くの色が必要になったときでも差が広がるよう、明度は `step` の偶奇で増減を交互に切り替える。
  */
 export const DERIVE_HUE_STEP_DEG = 37;
 export const DERIVE_LIGHTNESS_STEP = 0.07;
 export const DERIVE_SATURATION_STEP = 0.05;
 
 export function deriveColor(baseColor: string, step: number): string {
-  // step 0 would return baseColor unchanged; callers pass step >= 1.
+  // `step` が 0 の場合は `baseColor` がそのまま返るため、呼び出し側は 1 以上の値を渡す。
   return transformHsl(
     baseColor,
     (hsl) => {

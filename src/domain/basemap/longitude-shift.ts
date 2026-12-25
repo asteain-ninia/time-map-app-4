@@ -1,46 +1,45 @@
-// Longitude shift conversion + center-longitude presets (U18 / FR-12). Domain
-// layer: pure, framework-free.
+// 経度シフトの変換と中心経度のプリセット（U18 / FR-12）。
+// ドメイン層の純粋なモジュールであり、フレームワークに依存しない。
 //
-// SCOPE (spec §経度シフト UI FR-12):
-//   - the SINGLE "slider操作量 → 中心経度移動量" conversion, scaled by zoom so the
-//     on-screen pan feel is constant: the SAME slider delta moves the center less
-//     when zoomed in (受け入れ基準 12). Zoom is multiplied in EXACTLY one place
-//     here so no caller can double-apply it (教訓 5.16 倍率の二重適用防止),
-//   - the center-longitude presets (prime-meridian-center 0° / pacific-center 180°),
-//   - the representative center-longitude for the numeric display, folded through
-//     U05 so ±180 reads canonically (R3).
+// 範囲（仕様書 §経度シフト UI FR-12）:
+// - 「スライダー操作量 → 中心経度移動量」の単一の変換。画面上の移動感が一定になるようズーム倍率で
+//   割り、拡大時は同じスライダー変化量でも中心経度の移動量を小さくする（受け入れ基準 12）。
+//   呼び出し側がズーム倍率を二重適用しないよう、このモジュール内の 1 か所だけで倍率を扱う
+//   （教訓 5.16 倍率の二重適用防止）。
+// - 中心経度のプリセット（0° 中心 / 180° 中心）。
+// - 数値表示に使う中心経度の代表値。日付変更線付近で正規の表記になるよう、U05 の関数で範囲 [-180,
+//   180) に収める（R3）。
 //
-// WHAT THIS MODULE DOES NOT DO (spec §やらないこと):
-//   - it does not hold the center-longitude state (that is U16's session store),
-//   - it does not own the camera transform (U17): it returns a NEW continuous
-//     center longitude scalar for the caller to push into the camera (教訓 5.17),
-//   - it does not re-implement ±360° folding (U05 `wrapLonDeg`, single source).
+// このモジュールが扱わないこと（仕様書 §やらないこと）:
+// - 中心経度の状態の保持（U16 のセッションストアの責務）。
+// - カメラ変換の所有（U17 の責務）。呼び出し側がカメラへ設定する新しい連続した経度を返すだけにする
+//   （教訓 5.17）。
+// - ±360° の折り返し計算の再実装（U05 の `wrapLonDeg` を単一の真実源として使う）。
 
 import { wrapLonDeg } from '../geo/longitude';
 
 /**
- * Pixels of on-screen pan that one unit of slider value should produce. The slider
- * value is in abstract "shift units"; this constant converts a unit to a screen-px
- * pan intent, which {@link shiftToLonDelta} then divides by zoom (CSS px per
- * degree) to get a degree delta. Keeping the px-per-unit here means the conversion
- * is "constant on-screen feel" by construction.
+ * スライダー値 1 単位あたりの画面上の移動量（ピクセル）。
+ * スライダー値は抽象的な「シフト単位」であり、この定数で画面座標のピクセル移動量に変換したうえで、
+ * {@link shiftToLonDelta} がズーム（1° あたりの CSS ピクセル数）で割って度数に変換する。
+ * ピクセル数をここに定数として置くことで、常に画面上の移動感が一定になるようにしている。
  */
 export const SHIFT_PX_PER_UNIT = 100;
 
 /**
- * Convert a slider/shift操作量 to a center-longitude delta (degrees), scaled by
- * zoom so the on-screen pan distance is constant regardless of zoom (FR-12 §シフト
- * 量はズームレベルに依存 / 受け入れ基準 12).
+ * スライダーの操作量を、ズームに応じて中心経度の移動量（度）へ変換する。
+ * ズームに関わらず画面上の移動距離が一定になるようにする（FR-12 §シフト量はズームレベルに依存 /
+ * 受け入れ基準 12）。
  *
- * `zoom` is CSS pixels per degree (U17 camera scale). The on-screen pan a slider
- * unit should produce is `shift * SHIFT_PX_PER_UNIT` pixels; dividing by `zoom`
- * (px/deg) yields degrees. Therefore a HIGHER zoom (more px per degree) yields a
- * SMALLER degree delta for the same slider amount — the画面上の移動感 stays
- * constant. Zoom is divided in EXACTLY this one place (教訓 5.16: the caller must
- * NOT also scale by zoom, or the factor double-applies).
+ * `zoom` は 1° あたりの CSS ピクセル数（U17 のカメラ倍率）である。
+ * 画面上の移動量は `shift * SHIFT_PX_PER_UNIT` ピクセルであり、これを `zoom`（px/deg）で割ると
+ * 度数になる。したがってズームが大きい（1° あたりのピクセル数が多い）ほど、
+ * 同じスライダー操作量に対する度数の移動量は小さくなり、画面上の移動感は一定に保たれる。
+ * ズームによる除算はこの関数内だけで行う（教訓 5.16: 呼び出し側でもズーム倍率を適用すると二重
+ * 適用になる）。
  *
- * Returns 0 for a non-positive / non-finite zoom (a not-yet-measured camera),
- * never NaN/Infinity (病的入力の安全性).
+ * `zoom` が 0 以下または非有限値（まだ計測されていないカメラ状態など）の場合、
+ * または `shift` が非有限値の場合は `NaN` や `Infinity` を返さず 0 を返す（病的入力の安全性）。
  */
 export function shiftToLonDelta(shift: number, zoom: number): number {
   if (!Number.isFinite(zoom) || zoom <= 0 || !Number.isFinite(shift)) {
@@ -50,10 +49,10 @@ export function shiftToLonDelta(shift: number, zoom: number): number {
 }
 
 /**
- * Apply a shift操作量 to a continuous-scalar center longitude, returning the NEW
- * continuous center longitude (NOT folded — the camera keeps a continuous scalar,
- * FR-07; folding happens only at display time, see {@link representativeCenterLon}).
- * Pure; the only zoom multiplication is inside {@link shiftToLonDelta} (教訓 5.16).
+ * 連続した経度の中心経度にシフト操作量を適用し、新しい連続した経度を返す。
+ * 範囲 [-180, 180) への折り返しは行わない。カメラは連続した経度を保持し（FR-07）、
+ * 折り返しは表示時にのみ行う（{@link representativeCenterLon} を参照）。
+ * 純粋関数であり、ズーム倍率の適用は {@link shiftToLonDelta} の内部のみで行う（教訓 5.16）。
  */
 export function applyLongitudeShift(
   centerLon: number,
@@ -63,50 +62,49 @@ export function applyLongitudeShift(
   return centerLon + shiftToLonDelta(shift, zoom);
 }
 
-// --- Center-longitude presets (FR-12 0度中心 / 180度中心) --------------------
+// --- 中心経度プリセット（FR-12 0度中心 / 180度中心） ------------------------
 
 /**
- * Named center-longitude presets (spec FR-12: 0度中心 / 180度中心 等). The
- * value is the representative center longitude in [−180, 180); the caller sets the
- * continuous center to this (a representative value is itself a valid continuous
- * scalar). Frozen so the UI buttons and any test share one list (教訓 5.19).
+ * 名前付きの中心経度プリセット（仕様書 FR-12: 0度中心 / 180度中心 等）。
+ * 値は範囲 [-180, 180) の代表値であり、呼び出し側は連続した経度である中心経度にこの値をそのまま
+ * 設定する（代表値自身も有効な連続した経度である）。UI のボタンとテストで同じ一覧を共有できるよう
+ * 凍結している（教訓 5.19）。
  */
 export const CENTER_LON_PRESET = {
-  /** Prime-meridian-centered view (center longitude 0°). */
+  /** 本初子午線を中心とする表示（中心経度 0°）。 */
   PrimeMeridian: 'primeMeridian',
-  /** Pacific-centered view (center longitude 180°). */
+  /** 太平洋を中心とする表示（中心経度 180°）。 */
   Pacific: 'pacific',
 } as const;
 
 export type CenterLonPreset =
   (typeof CENTER_LON_PRESET)[keyof typeof CENTER_LON_PRESET];
 
-/** The center longitude (deg) for each preset. */
+/** 各プリセットに対応する中心経度（度）。 */
 export const CENTER_LON_PRESET_VALUE: Readonly<Record<CenterLonPreset, number>> = {
   [CENTER_LON_PRESET.PrimeMeridian]: 0,
   [CENTER_LON_PRESET.Pacific]: 180,
 };
 
 /**
- * The continuous center longitude to adopt for a preset. The caller pushes this
- * into the camera center (continuous scalar). Pure.
+ * プリセットに対応する連続した経度の中心経度を返す。呼び出し側はこの値をカメラの中心に設定する。
+ * 純粋関数。
  */
 export function centerLonForPreset(preset: CenterLonPreset): number {
   return CENTER_LON_PRESET_VALUE[preset];
 }
 
 /**
- * Parse the 絶対経度指定 text-input value (HB3-1 裁定 2026-08-06: 相対ジョグに加え
- * 中心経度の直接入力を提供する) into a continuous center longitude, or `null` when
- * the text is not a finite number (empty / whitespace / non-numeric — the caller
- * disables the commit action rather than guessing). Out-of-range values are folded
- * through U05's `wrapLonDeg` (single source, R3) — e.g. "190" means 170°W — because
- * a representative value is itself a valid continuous scalar (same contract as
- * {@link centerLonForPreset}). Pure.
+ * 絶対経度指定のテキスト入力値を解析し、連続した経度の中心経度を返す（HB3-1 裁定 2026-08-06: 相対
+ * ジョグに加え中心経度の直接入力を提供する）。空文字列・空白のみ・非数値など有限数でない場合は
+ * `null` を返し、呼び出し側が推測せず確定操作を無効化できるようにする。
+ * 範囲外の値は U05 の `wrapLonDeg` で範囲 [-180, 180) に収める（単一の真実源、R3）。
+ * たとえば "190" は 170°W を意味する。代表値自身も有効な連続した経度であるためである
+ * （{@link centerLonForPreset} と同じ規約）。純粋関数。
  */
 export function parseAbsoluteCenterLon(raw: string): number | null {
   const trimmed = raw.trim();
-  // Number('') === 0, so the empty guard must come BEFORE the conversion.
+  // `Number('')` が 0 を返すため、数値変換の前に空文字列を検査する。
   if (trimmed === '') return null;
   const value = Number(trimmed);
   if (!Number.isFinite(value)) return null;
@@ -114,19 +112,18 @@ export function parseAbsoluteCenterLon(raw: string): number | null {
 }
 
 /**
- * The display-time representative center longitude (spec FR-12 §現在の中心経度を
- * 数値表示): fold the continuous center into [−180, 180) via U05's `wrapLonDeg`
- * (single source, R3) so the numeric readout is canonical near the seam. Pure.
+ * 数値表示に使う中心経度の代表値を返す（仕様書 FR-12 §現在の中心経度を数値表示）。
+ * 日付変更線付近で正規の表記になるよう、U05 の `wrapLonDeg` で連続した経度を範囲 [-180, 180) に
+ * 収める（単一の真実源、R3）。純粋関数。
  */
 export function representativeCenterLon(centerLon: number): number {
   return wrapLonDeg(centerLon);
 }
 
 /**
- * Format the center longitude for the numeric display (e.g. "中心経度: 0°",
- * "中心経度: 170°E", "中心経度: 180°"). Uses the representative value so it reads
- * canonically across the seam (受け入れ基準 11). One decimal place so a shifted
- * center reads a continuous-looking value rather than snapping to whole degrees.
+ * 中心経度を数値表示用に整形する（例: "中心経度: 0°"、"中心経度: 170°E"、"中心経度: 180°"）。
+ * 日付変更線をまたいでも正規の表記になるよう代表値を使う（受け入れ基準 11）。
+ * シフト後の中心経度が整数度に飛ばず連続的に読めるよう、小数点以下 1 桁で表示する。
  */
 export function formatCenterLonDisplay(centerLon: number): string {
   const rep = representativeCenterLon(centerLon);

@@ -314,36 +314,40 @@ export function wrapTurnsForViewport(camera: Camera, viewport: Viewport): number
 }
 
 /**
- * The set of ±360° turn offsets at which a primitive whose CONTENT spans the
- * continuous longitudes `[lonMin, lonMax]` must be drawn so every on-screen replica
- * is painted (HB-14 ROOT FIX — 拡大すると地物が消える).
+ * 連続した経度 `[lonMin, lonMax]` にわたる内容を持つ描画要素について、画面内に入るすべての複製を
+ * 描画するために必要な ±360° の周回オフセットの集合を返す。
+ * これは HB-14 の根本修正であり、拡大すると地物が消える不具合に対処する。
  *
- * WHY THIS EXISTS (the recurring classic): {@link wrapTurnsForViewport} assumes a
- * primitive's content lives in the base range `[-180, 180)` and enumerates the turns
- * that tile THAT base across the seam. But feature primitives carry CONTINUOUS-scalar
- * longitudes (U03 never folds them, and `committed-features` passes them through
- * verbatim — a point can sit at lon = 360, a seam-crossing line at lon ∈ [179, 181]).
- * For such content the base-range turn list is WRONG: at a zoomed-in camera whose view
- * span is a single turn, `wrapTurnsForViewport` collapses to `[0]`, so a feature at
- * lon = 360 was drawn at screen x = (360 − centerLon)·zoom — far off-screen — and
- * VANISHED on zoom-in even though the view-clip (which checks every replica) kept it.
- * Clip ⊇ draw was violated: the candidate set kept the feature but the renderer never
- * painted the turn that would land it on screen.
+ * 理由: これは繰り返し起きる典型的な不具合である。{@link wrapTurnsForViewport} は描画要素の内容が
+ * 基準範囲 `[-180, 180)` に収まっていると前提し、その基準範囲を日付変更線をまたいで並べる周回を
+ * 列挙する。しかし地物の描画要素は連続した経度を持つ。U03 は経度を範囲 [-180, 180) に収めず、
+ * `committed-features` もそのまま通す。そのため点情報が lon = 360 にあり、日付変更線をまたぐ線
+ * 情報が lon ∈ [179, 181] にまたがることがある。このような内容に対して基準範囲の周回リストを
+ * 使うのは誤りである。表示幅が 1 周に収まるまで拡大すると、`wrapTurnsForViewport` の結果は `[0]`
+ * だけになる。その結果、lon = 360 の地物は画面座標 x = (360 − centerLon)·zoom に描画される。
+ * この位置は画面から大きく外れるため、すべての複製を調べる表示領域のクリッピングでは
+ * 残っているのに、拡大すると地物が消えていた。これにより、クリッピングで残った地物は必ず
+ * 描画されるという条件が崩れていた。候補集合には地物が残っているのに、画面に入る周回をレンダラーが
+ * 描画していなかった。
  *
- * This helper makes the turn enumeration RELATIVE TO THE PRIMITIVE'S OWN longitude
- * span, so the replica `[lonMin + k·360, lonMax + k·360]` is enumerated for exactly
- * the integers k where it can intersect the covered view span `[leftLon, rightLon]`.
- * The result therefore covers any continuous longitude, and — crucially — AGREES with
- * the period-aware view clip (which keeps a feature iff some replica intersects), so
- * "kept by clip ⇒ painted by renderer" holds at every zoom (教訓 5.29 単一真実源).
+ * この関数は、描画要素自身の経度範囲を基準にして周回を列挙する。
+ * 複製 `[lonMin + k·360, lonMax + k·360]` が表示範囲 `[leftLon, rightLon]` と交差しうる整数 k
+ * だけを列挙する。したがって結果は任意の連続した経度に対応する。
+ * さらに重要な点として、周期を考慮した表示領域のクリッピングと結果が一致する。
+ * このクリッピングはいずれかの複製が交差するときに限り地物を残す。
+ * そのため、どの拡大率でも「クリッピングで残った地物は描画される」が成り立つ（教訓 5.29、
+ * 単一真実源）。
  *
- * Closed form (no per-turn float累積, same discipline as {@link wrapTurnsForViewport}):
- *   minTurn = ceil((leftLon  − lonMax) / period)   // first replica reaching the left edge
- *   maxTurn = floor((rightLon − lonMin) / period)  // last replica still touching the right edge
- * The inclusive integer range [minTurn, maxTurn] is exactly the overlapping replicas.
- * A degenerate viewport/camera, or a non-finite span, yields `[0]` (a frame always
- * draws at least the identity turn — 教訓 5.18). When the span is empty (lonMin >
- * lonMax, which cannot arise from a min/max bbox) the identity turn is returned.
+ * 周回ごとの浮動小数点数の累積を避けるため、{@link wrapTurnsForViewport} と同様に閉じた式で求める。
+ *
+ * - minTurn = ceil((leftLon − lonMax) / period)（左端に届く最初の複製）
+ * - maxTurn = floor((rightLon − lonMin) / period)（右端にまだ接する最後の複製）
+ *
+ * 両端を含む整数範囲 [minTurn, maxTurn] が、ちょうど重なる複製に一致する。
+ * 表示領域やカメラがつぶれているか不正な場合、または範囲が有限でない場合は `[0]` を返す。
+ * 1 フレームでは少なくとも元の位置の周回を描画する必要があるためである（教訓 5.18）。
+ * 範囲が空の場合も元の位置の周回を返す。これは lonMin > lonMax のときであり、
+ * 最小値と最大値から成る外接矩形からは生じない。
  */
 export function wrapTurnsForLonSpan(
   lonMin: number,
@@ -356,8 +360,8 @@ export function wrapTurnsForLonSpan(
     viewport.widthCss <= 0 ||
     !Number.isFinite(camera.zoom) ||
     camera.zoom <= 0 ||
-    // See {@link wrapTurnsForViewport}: a non-finite centerLon makes the edge
-    // longitudes and the turn bounds non-finite, hanging the enumeration loop.
+    // {@link wrapTurnsForViewport} と同じ理由である。centerLon が有限でないと、
+    // 左右端の経度と周回の境界も有限でなくなり、列挙ループが停止しなくなる。
     !Number.isFinite(camera.centerLon) ||
     !Number.isFinite(lonMin) ||
     !Number.isFinite(lonMax) ||
@@ -369,11 +373,12 @@ export function wrapTurnsForLonSpan(
   const rightLon = screenToWorld({ x: viewport.widthCss, y: 0 }, camera, viewport).lon;
   const minTurn = Math.ceil((leftLon - lonMax) / LONGITUDE_PERIOD);
   const maxTurn = Math.floor((rightLon - lonMin) / LONGITUDE_PERIOD);
-  // Same magnitude guard as {@link wrapTurnsForViewport}: a finite-but-huge centerLon
-  // (or lonMin/lonMax) pushes the bounds past safe-integer precision (the `t += 1`
-  // loop never advances → frame hang), and a tiny zoom over a wide span makes the
-  // inclusive count enormous-but-finite (unbounded allocation each frame). Bail to the
-  // identity turn [0] in either case.
+  // {@link wrapTurnsForViewport} と同じ大きさの上限チェックである。
+  // centerLon または lonMin・lonMax が有限でも非常に大きいと、境界値が安全な整数の精度を超える。
+  // その結果、`t += 1` のループが進まなくなり、フレームが停止する。
+  // また、広い範囲に対して拡大率が極端に小さいと、両端を含む件数が有限ながら膨大になり、
+  // 毎フレーム無制限にメモリを確保してしまう。どちらの場合も、元の位置の周回 `[0]` を返して処理を
+  // 打ち切る。
   if (
     !Number.isSafeInteger(minTurn) ||
     !Number.isSafeInteger(maxTurn) ||
@@ -387,10 +392,9 @@ export function wrapTurnsForLonSpan(
 }
 
 /**
- * The display-time representative center longitude (FR-12): fold the continuous
- * scalar center into [-180, +180) via U05's `wrapLonDeg`. The render layer does
- * NOT decide the representative interval itself — it delegates entirely to U05 so
- * the seam convention (+180 → -180) lives in one place. Pure.
+ * 表示時の代表的な中心経度を返す（FR-12）。連続した経度である中心経度を、U05 の `wrapLonDeg` を
+ * 使って範囲 `[-180, +180)` に収める。描画層自身では代表値の区間を決めず、U05 にすべて委譲する。
+ * これにより、日付変更線の規約（+180 → -180）を 1 か所にまとめる。純粋関数である。
  */
 export function representativeCenterLon(camera: Camera): number {
   return wrapLonDeg(camera.centerLon);

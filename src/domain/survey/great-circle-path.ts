@@ -1,23 +1,19 @@
-// Great-circle (geodesic) shortest-path polyline for the survey line (U37,
-// FR-15). Pure, framework-free domain logic.
+// 測量線の大圏（測地線）最短経路を折れ線として生成する処理である（U37、FR-15）。
+// フレームワークに依存しない純粋なドメインロジックである。
 //
-// The survey line FR-15 *must* draw is the GREAT-CIRCLE shortest path. On the
-// equirectangular map that geodesic is a curve (it bows toward the pole), so we
-// approximate it by interpolating points along the great circle (spherical
-// linear interpolation = slerp) and drawing the result as a polyline. The
-// segment count is chosen adaptively from the arc length so short lines stay
-// cheap and long lines stay smooth (spec §4.3).
+// FR-15 で描画すべき測量線は大圏の最短経路である。正距円筒図法の地図上では極のほうへ曲がる
+// 曲線になるため、大圏上の点を球面線形補間（slerp）で補間し、折れ線として描画する。
+// 短い線では処理量を抑え、長い線では滑らかになるよう、中心角の長さに応じて区間数を決める
+// （仕様 §4.3）。
 //
-// Single source of truth (教訓 §4 / §5.30): this unit does NOT compute the
-// great-circle DISTANCE — that is U04's `greatCircleDistanceKm`. It only places
-// intermediate points on the same great circle. A test fixes "polyline length ≈
-// U04 great-circle distance" so the two definitions cannot drift (spec §4.3 定義
-// のドリフト防止). It also does NOT re-derive the ±360° seam fold; the continuous
-// longitude run for drawing is produced by U04's `unwrapLonSequence`
-// (技術方針 R3).
+// 単一の真実源を保つ（教訓 §4 / §5.30）。ここでは大圏距離を計算しない。
+// 距離の計算は U04 の `greatCircleDistanceKm` が担う。ここでは同じ大圏上に中間点を
+// 配置するだけである。2 つの定義がずれないよう、テストで「折れ線の長さ ≈ U04 の大圏距離」を確認する
+// （仕様 §4.3 定義のドリフト防止）。また、±360° の折り返し処理も再実装しない。
+// 描画用の連続した経度の並びは U04 の `unwrapLonSequence` で生成する（技術方針 R3）。
 //
-// Latitude is non-periodic (FR-05): only longitude carries the seam; latitude is
-// interpolated as an ordinary spherical coordinate, never wrapped.
+// 緯度には周期性がない（FR-05）。日付変更線を持つのは経度だけであり、緯度は通常の球面座標として
+// 補間し、範囲内に折り返さない。
 
 import type { WorldCoordinate } from '../coordinate';
 import { shortestLonDeltaDeg, unwrapLonSequence, wrapLonDeg } from '../geo/longitude';
@@ -25,33 +21,35 @@ import { shortestLonDeltaDeg, unwrapLonSequence, wrapLonDeg } from '../geo/longi
 const DEG_TO_RAD = Math.PI / 180;
 const RAD_TO_DEG = 180 / Math.PI;
 
-/** Default upper bound on interpolation segments for a near-antipodal arc. */
+/** 対蹠点に近い弧に対する補間区間数の既定の上限。 */
 export const MAX_PATH_SEGMENTS = 256;
-/** Minimum segments so even a tiny line is at least one drawn segment. */
+/** 最小の区間数。非常に短い線でも少なくとも 1 区間として描画する。 */
 export const MIN_PATH_SEGMENTS = 1;
-/** Degrees of central angle per segment used to pick the adaptive count. */
+/** 区間数を自動決定するときに使う、1 区間あたりの中心角（度）。 */
 export const DEGREES_PER_SEGMENT = 2;
 
 /**
- * Minimum |sin(ω)| for which slerp is numerically usable (L8 root fix). The slerp
- * weights are `sin((1−t)·ω)/sin(ω)` and `sin(t·ω)/sin(ω)`; as ω → 0 OR ω → π the
- * denominator `sin(ω)` collapses toward 0 and those weights explode, flinging the
- * interpolated midpoints to the poles. An EXACT-zero guard is not enough: a
- * near-antipodal pair gives ω ≈ π where `Math.sin(π) ≈ 1.22e-16` is non-zero yet
- * tiny — `omega === 0 || sinOmega === 0` never fires, but the path is already
- * garbage. (A near-antipodal great circle is genuinely ill-defined — infinitely
- * many shortest paths — so there is no "correct" bow to draw.) Below this tolerance
- * we fall back to the straight endpoint pair, the same safe degenerate result the
- * exact-zero case already returned. 1e-9 corresponds to ω within ~5.7e-8° of 0/180°
- * — far closer than any user could click — so a real arc is never degraded.
+ * slerp が数値的に安定して使える |sin(ω)| の最小値（L8 の根本修正）。
+ * slerp の重みは `sin((1−t)·ω)/sin(ω)` と `sin(t·ω)/sin(ω)` である。
+ * ω → 0 または ω → π になると分母の `sin(ω)` が 0 に近づき、重みが発散して補間点が極のほうへ
+ * 飛んでしまう。
+ *
+ * ちょうど 0 かどうかを検査するだけでは不十分である。対蹠点に近い 2 点では ω ≈ π となり、
+ * `Math.sin(π) ≈ 1.22e-16` のように 0 ではないが極めて小さい値になる。
+ * そのため `omega === 0 || sinOmega === 0` の判定は通ってしまい、経路が壊れる。
+ * そもそも対蹠点に近い大圏には最短経路が無限にあり、正しい曲がり方は定まらない。
+ *
+ * この許容値より小さい場合は、ちょうど 0 のときと同じく、両端点を結ぶだけの直線を代わりの値として
+ * 返す。1e-9 は ω が 0° または 180° から約 5.7e-8° 以内であることに相当する。
+ * 利用者がクリックで指定できる近さをはるかに下回るため、通常の弧が劣化することはない。
  */
 export const SLERP_MIN_SIN = 1e-9;
 
 /**
- * Adaptive segment count for an arc spanning `centralAngleDeg` degrees: roughly
- * one segment per {@link DEGREES_PER_SEGMENT}°, clamped to
- * [{@link MIN_PATH_SEGMENTS}, {@link MAX_PATH_SEGMENTS}]. A 0° arc (identical
- * endpoints) still yields the minimum so the caller always has a valid polyline.
+ * 中心角 `centralAngleDeg`（度）の弧に対する区間数を自動決定する。
+ * およそ {@link DEGREES_PER_SEGMENT}° ごとに 1 区間とし、[{@link MIN_PATH_SEGMENTS},
+ * {@link MAX_PATH_SEGMENTS}] の範囲に収める。0° の弧（同一の端点）でも最小値を返し、
+ * 呼び出し側が常に有効な折れ線を受け取れるようにする。
  */
 export function segmentCountForAngle(centralAngleDeg: number): number {
   if (!Number.isFinite(centralAngleDeg) || centralAngleDeg <= 0) {
@@ -61,7 +59,7 @@ export function segmentCountForAngle(centralAngleDeg: number): number {
   return Math.min(MAX_PATH_SEGMENTS, Math.max(MIN_PATH_SEGMENTS, n));
 }
 
-/** Convert a lon/lat (degrees) to a unit vector on the sphere. */
+/** 緯度・経度（度）を球面上の単位ベクトルに変換する。 */
 function toUnitVector(coord: WorldCoordinate): [number, number, number] {
   const lat = coord.lat * DEG_TO_RAD;
   const lon = coord.lon * DEG_TO_RAD;
@@ -69,7 +67,7 @@ function toUnitVector(coord: WorldCoordinate): [number, number, number] {
   return [cosLat * Math.cos(lon), cosLat * Math.sin(lon), Math.sin(lat)];
 }
 
-/** Convert a unit vector back to lon/lat (degrees). */
+/** 単位ベクトルを緯度・経度（度）に戻す。 */
 function toLonLat(v: [number, number, number]): WorldCoordinate {
   const [x, y, z] = v;
   const lat = Math.asin(clamp(z, -1, 1)) * RAD_TO_DEG;
@@ -81,12 +79,12 @@ function clamp(x: number, lo: number, hi: number): number {
   return x < lo ? lo : x > hi ? hi : x;
 }
 
-/** Central angle (radians) between two coordinates, numerically stable. */
+/** 2 座標間の中心角（ラジアン）を数値的に安定な方法で求める。 */
 function centralAngleRad(a: WorldCoordinate, b: WorldCoordinate): number {
   const va = toUnitVector(a);
   const vb = toUnitVector(b);
   const dot = clamp(va[0] * vb[0] + va[1] * vb[1] + va[2] * vb[2], -1, 1);
-  // Cross-product magnitude gives a stable angle for both small and large arcs.
+  // 外積の大きさを使うと、小さな弧でも大きな弧でも安定した角度が得られる。
   const cx = va[1] * vb[2] - va[2] * vb[1];
   const cy = va[2] * vb[0] - va[0] * vb[2];
   const cz = va[0] * vb[1] - va[1] * vb[0];
@@ -95,36 +93,34 @@ function centralAngleRad(a: WorldCoordinate, b: WorldCoordinate): number {
 }
 
 /**
- * Interpolated great-circle points from `a` to `b` (inclusive of both
- * endpoints). The longitudes are kept as CONTINUOUS scalars: each interpolated
- * longitude is unwrapped (via U04's `unwrapLonSequence`) so the run starts near
- * `a.lon` and steps by the shortest delta — i.e. the path that crosses the world
- * edge stays one continuous line (FR-14 折り返し非分断) rather than springing
- * back at ±180°. The renderer's wrap-replication (U17) then makes it visible at
- * every scroll position.
+ * `a` から `b` までの大圏上の補間点を返す（両端点を含む）。経度は連続した値として保持する。
+ * 各補間点の経度を U04 の `unwrapLonSequence` で連続した値に直し、`a.lon` の近くから最短の差分ずつ
+ * 進むようにする。これにより、日付変更線をまたぐ経路でも ±180° で跳ね返らず、
+ * 1 本の連続した線になる（FR-14 折り返し非分断）。スクロール後のどの位置でも見えるようにするのは、
+ * U17 の描画側の複製処理が担う。
  *
- * Slerp degeneracies are handled (spec §4.6 退化入力):
- *   - identical endpoints (0° arc) -> the two endpoints, no NaN.
- *   - the result always begins exactly at `a` and ends exactly at `b` so the
- *     polyline endpoints match the clicked points (受け入れ基準 3 / §4.7).
+ * slerp のつぶれた入力を扱う（仕様 §4.6 退化入力）。
+ * - 同一の端点（0° の弧）の場合は、NaN を出さずに 2 つの端点を返す。
+ * - 折れ線の端点がクリック地点と一致するよう、結果は常に厳密に `a` で始まり `b` で終わる
+ *   （受け入れ基準 3 / §4.7）。
  *
- * `segments` defaults to the adaptive count; callers may override (e.g. tests).
+ * `segments` を省略した場合は区間数を自動決定する。呼び出し側（テストなど）から
+ * 上書きすることもできる。
  */
 export function greatCirclePath(
   a: WorldCoordinate,
   b: WorldCoordinate,
   segments?: number,
 ): WorldCoordinate[] {
-  // Work in a frame anchored at the start: fold the endpoints' longitudes to the
-  // representative range so the angle / slerp are computed on SMALL longitude
-  // magnitudes. This makes the result wrap-invariant — shifting both endpoints by
-  // +360k must not change the path's SHAPE or its segment COUNT (AC-2). Computing
-  // the central angle on raw values like 800° loses float precision and can flip
-  // the adaptive segment count by one; folding first removes that sensitivity.
-  // The turn offset is re-applied to every output longitude at the end so the
-  // drawn start longitude equals the clicked scalar `a.lon` exactly.
+  // 始点を基準にした座標系で計算する。端点の経度を範囲 [-180, 180) に収め、小さな絶対値で中心角と
+  // slerp を計算する。これにより、両端点を +360k ずらしても経路の形と区間数が変わらない（AC-2）。
+  // 800° のような生の値で中心角を計算すると浮動小数点精度が落ち、自動決定の区間数が 1
+  // ずれることがある。先に範囲 [-180, 180) に収めればその影響を避けられる。
+  //
+  // 最後に出力のすべての経度へ周回分のオフセットを足し戻し、描画される始点の経度を、
+  // クリックされた値 `a.lon` に厳密に一致させる。
   const aFoldLon = wrapLonDeg(a.lon);
-  const turnOffset = a.lon - aFoldLon; // an integer multiple of 360 (± float)
+  const turnOffset = a.lon - aFoldLon; // 360 の整数倍（浮動小数点誤差を含む）。
   const aLocal: WorldCoordinate = { lon: aFoldLon, lat: a.lat };
   const bLocalLon = aFoldLon + shortestLonDeltaDeg(aFoldLon, b.lon);
   const bLocal: WorldCoordinate = { lon: bLocalLon, lat: b.lat };
@@ -135,13 +131,12 @@ export function greatCirclePath(
       ? Math.floor(segments)
       : segmentCountForAngle(omega * RAD_TO_DEG);
 
-  // Degenerate (0° arc) OR near-antipodal (ω ≈ π): slerp's sin(ω) denominator
-  // vanishes or is too tiny to divide by, so the interpolated points would fly to
-  // the poles (L8). `Math.sin(π) ≈ 1.22e-16 ≠ 0`, so an exact-zero test misses the
-  // near-antipodal case — we test |sin(ω)| against a tolerance instead. Fall back
-  // to the two endpoints (a straight, zero-bow line); the path is then exactly
-  // [a, b] with a's longitude as the continuous base. (A near-antipodal great
-  // circle has no unique shortest path, so no specific bow is "correct" anyway.)
+  // 0° の弧、または対蹠点に近い場合（ω ≈ π）は、slerp の分母 sin(ω) が 0 になるか極めて小さくなる。
+  // そのまま割ると補間点が極へ飛んでしまう（L8）。`Math.sin(π) ≈ 1.22e-16 ≠ 0` なので、
+  // ちょうど 0 かどうかを調べるだけでは対蹠点付近を見逃す。代わりに |sin(ω)| を許容値と比較する。
+  // 該当する場合は両端点だけを結ぶ直線（曲がりのない線）を代わりの値として返す。
+  // 結果は `a` の経度を基準にした連続座標 `[a, b]` になる。
+  // 対蹠点に近い大圏には一意の最短経路がないため、特定の曲がり方を正とする必要もない。
   const sinOmega = Math.sin(omega);
   if (omega === 0 || Math.abs(sinOmega) < SLERP_MIN_SIN) {
     return continuousLon([aLocal, bLocal], aFoldLon, turnOffset);
@@ -173,17 +168,16 @@ export function greatCirclePath(
 }
 
 /**
- * Re-express a point list (computed in the start-anchored representative frame)
- * as a CONTINUOUS longitude run, then re-apply `turnOffset` so the output is in
- * the ORIGINAL clicked frame. Steps:
- *   1. anchor the first longitude at `baseLon` (the folded start, exact) and
- *      unwrap the rest by U04's `unwrapLonSequence` so adjacent steps are the
- *      shortest signed delta — one connected polyline across the seam (FR-14);
- *   2. add `turnOffset` (an integer multiple of 360° = the start's whole-turn
- *      count) to every longitude, so the drawn start longitude equals the
- *      clicked scalar `a.lon` exactly (no off-by-360° label/drawing mismatch and
- *      full ±360k wrap-invariance of the SHAPE, AC-2).
- * Latitudes pass through unchanged.
+ * 始点基準の範囲 [-180, 180) の座標系で計算した点列を連続した経度の並びに直し、
+ * `turnOffset` を足し戻して元のクリック座標系に戻す。
+ * - 最初の経度を `baseLon`（範囲 [-180, 180) に収めた始点の経度）に固定し、
+ *   残りを U04 の `unwrapLonSequence` で連続した値に直す。
+ *   隣接する点同士が符号付きの最短差分になり、日付変更線をまたいでも 1 本の折れ線になる（FR-14）。
+ * - すべての経度に `turnOffset`（360° の整数倍。始点の周回数に相当する）を足す。
+ *   これにより、描画される始点の経度がクリックされた値 `a.lon` と厳密に一致する。
+ *   表示と描画の 360° ずれを防ぎ、±360k の周回に対して経路の形を完全に不変にする（AC-2）。
+ *
+ * 緯度は変更せずにそのまま通す。
  */
 function continuousLon(
   points: readonly WorldCoordinate[],
@@ -215,13 +209,10 @@ function continuousLon(
 }
 
 /**
- * The straight map-plane (equirectangular) polyline between two points: just the
- * two endpoints with a continuous longitude run (the start anchored, the end one
- * shortest-delta step away). This is the line corresponding to the
- * EQUIRECTANGULAR distance — drawn in a distinct style from the great-circle
- * curve (spec §4.3 / FR-15). Crossing the seam, it is still one connected
- * segment, never a wrap-around detour, because the end longitude is the shortest
- * delta from the start.
+ * 地図平面（正距円筒図法）上の 2 点を結ぶ直線。始点を固定し、終点を最短差分だけ離れた連続した経度に
+ * 置いた 2 端点だけの折れ線である。正距円筒距離に対応する線であり、大圏の曲線とは異なるスタイルで
+ * 描画する（仕様 §4.3 / FR-15）。終点の経度を始点からの最短差分で決めるため、
+ * 日付変更線をまたいでも遠回りせず 1 本の線になる。
  */
 export function equirectangularPath(
   a: WorldCoordinate,

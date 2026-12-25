@@ -1,64 +1,63 @@
-// HB-15 / Codex #2 — the LIVE map hit-test rule: a screen point → a U22 {@link HitResult}.
+// HB-15 / Codex #2。画面座標の 1 点を U22 の {@link HitResult} へ変換する、
+// 実行時の地図当たり判定の規則を定義する。
 //
-// WHY THIS FILE EXISTS (教訓 5.7 合成ルートの結線漏れ / 教訓 5.29 単一真実源):
-// The screen→world math (HB-7) and the live domain-lookup (live-lookup.ts) both
-// exist and are correct, but the map pointer dispatcher in the composition root was
-// backed by EMPTY_HIT_TESTER, so a real edit-mode click on a vertex / feature
-// resolved to nothing and could never select. This module is the ONE place that
-// turns "the click landed HERE on screen" into "this vertex / this feature was hit".
+// 理由（教訓 5.7 合成ルートの結線漏れ / 教訓 5.29 単一真実源）: 画面座標から世界座標への変換
+// （HB-7）と実行時のドメイン検索（`live-lookup.ts`）はどちらも実装済みで正しく動作していた。
+// しかし、合成ルート内の地図ポインター振り分け処理が `EMPTY_HIT_TESTER` のままだったため、
+// 編集モードで頂点や地物をクリックしても何もヒットせず選択できなかった。
+// このモジュールは「画面上のこの位置をクリックした」という入力を「この頂点または地物に
+// 当たった」という結果へ変換する唯一の場所である。
 //
-// CODEX #2 ROOT FIX (集約表示中の不一致 P1): the hit-test must resolve against the
-// SAME set the renderer DRAWS — not the raw leaf set. The map draws AREAS through
-// the U34 display pipeline (`resolveDisplayControl` → committed-features /
-// buildDisplayAreas), which applies the store's displayControl (global depth N +
-// individual focus M, FR-42 / FR-43) and resolves each drawable's 集約/実形状 via
-// U08's SINGLE `resolveFeatureArea`. With the default N=0 the map shows top-level
-// AGGREGATES rolled up (not every leaf), and the child leaves are OMITTED (not
-// drawn). The previous hit-test ignored that: it tested the raw leaf bodies
-// (live-lookup.leafAtPoint) and EVERY committed leaf's vertices, so a click on an
-// aggregate body selected a HIDDEN child leaf, and a click near a hidden child's
-// vertex selected an undrawn vertex (描画されていないものがクリックで選ばれる).
+// CODEX #2 の根本修正（集約表示中の不一致 P1）: 当たり判定は生の末端地物の集合ではなく、
+// レンダラーが実際に描画する集合と同じものに対して行う必要がある。
+// 地図は U34 の表示パイプライン（`resolveDisplayControl` → `committed-features` /
+// `buildDisplayAreas`）を通して面情報を描画する。このパイプラインはストアの `displayControl`
+// （全体の階層深度 N と個別フォーカス M、FR-42 / FR-43）を適用し、U08 の単一の `resolveFeatureArea`
+// によって各地物の集約表示と実形状表示を解決する。既定値の N=0 では、地図は最上位の集約
+// 地物をまとめて表示し、子の末端地物は省略して描画しない。
+// 以前の当たり判定はこれを無視して生の末端地物の本体（`live-lookup.leafAtPoint`）とすべての確定済み
+// 末端地物の頂点を調べていた。そのため、集約地物の本体をクリックすると非表示の子末端地物が選ばれ、
+// 非表示の子の頂点付近をクリックすると「描画されていないものがクリックで選ばれる」
+// 状態になっていた。
 //
-// The fix aligns the hit-test to the SAME DISPLAY RESOLUTION the renderer uses: the
-// area hit-test runs the EXACT `resolveDisplayControl` that `committed-features`
-// feeds `buildDisplayAreas`, so the集約/実形状/省略 decision is one source. Vertices
-// are grabbable ONLY for area features drawn with their OWN real shape (verdict Real);
-// an AGGREGATE-displayed feature's body click selects the AGGREGATE (its `featureId`),
-// and the hidden children / derived vertices are never picked. (NOTE: the renderer
-// additionally applies LOD simplification at low zoom before painting; the hit-test
-// uses the UN-simplified resolved shape, so this aligns the DISPLAY-CONTROL decision,
-// not the per-pixel painted outline — the P1 集約/省略 不一致 is what this closes.)
+// この修正では、当たり判定をレンダラーと同じ表示解決にそろえる。
+// 面情報の当たり判定は、`committed-features` が `buildDisplayAreas` に渡すのと同じ
+// `resolveDisplayControl` を実行する。これにより、集約・実形状・省略の判定が単一真実源になる。
+// 頂点は、自身の実形状で描画されている面情報（判定結果が Real のもの）でのみ選択できる。
+// 集約表示されている地物の本体をクリックすると、その集約地物（その `featureId`）が選ばれ、
+// 非表示の子地物や派生頂点は選ばれない。なお、レンダラーは低ズーム時に描画前に LOD による簡略化を
+// 追加で適用するが、当たり判定では簡略化前の解決済み形状を使う。
+// したがって、ここで一致させているのはピクセル単位の描画輪郭ではなく表示制御の判定である。
+// P1 の集約・省略の不一致はこれで解消される。
 //
-// POINTS / LINES carry no hierarchy area (no rollup); `committed-features` draws them
-// directly at every depth. So their proximity hit-test is unchanged — they are always
-// drawn as-is and always grabbable.
+// 点情報と線情報は階層による集約を持たず、`committed-features` がどの深度でもそのまま描画する。
+// そのため、これらの近接による当たり判定は変更せず、常に表示どおりで選択できる。
 //
-// PRIORITY (受け入れ基準: 頂点優先 → なければ地物, 教訓 5.9 排他分岐の優先順位):
-//   1. The nearest DRAWN VERTEX within `radiusPx` SCREEN pixels of the cursor — only
-//      vertices of features actually drawn with their own shape (Real-verdict areas,
-//      plus every point/line). Aggregated / omitted areas contribute none — EXCEPT the
-//      ACTIVE feature, whose OWN vertex handles are drawn (active-feature-handles) and so
-//      must be grabbable even when it is aggregation-omitted (draw ⊇ hit — same computeHandles
-//      the draw path uses, FR-87 pattern extended from edges to vertices).
-//   1.5. Else the nearest EDGE-MIDPOINT handle of the ACTIVE feature within the screen-px
-//      radius (FR-87 add-a-new-vertex). Edge handles are a selection-scoped affordance
-//      (only the active feature has them), so this step runs only when an active feature
-//      is supplied; a vertex (step 1) still wins inside the same radius.
-//   2. Else a POINT / LINE feature within the screen-px radius (no fillable body).
-//   3. Else the topmost DRAWN AREA whose resolved shape contains the cursor (world
-//      containment, 穴透過). For an aggregate that is the AGGREGATE's集約形状, so the
-//      aggregate is selected — never a hidden child leaf.
-//   4. Else {@link EMPTY_HIT} (empty space → clears selection downstream).
+// 優先順位（受け入れ基準: 頂点優先、なければ地物。教訓 5.9 排他分岐の優先順位）:
 //
-// BODY ORDER = REVERSE DRAW ORDER (bughunt 前面の line をクリックして背面の area が選ばれる,
-// 教訓 5.14): the renderer paints AREAS first, then LINES, then POINTS (feature-layer
-// buildFeaturePrimitives), so a point / line drawn over an area is visually ON TOP. The
-// body hit-test therefore probes point / line bodies (step 2) BEFORE the area body
-// (step 3) so the feature the user SEES on top is the one grabbed (『見えている＝掴める』).
-// Vertices still win over every body (step 1).
+// - 1. カーソルから画面座標で `radiusPx` px 以内にある、最も近い描画済みの頂点。
+//   対象は自身の実形状で描画されている地物の頂点（Real 判定の面情報と、すべての点情報・線
+//   情報）のみである。集約または省略された面情報は対象外とする。
+//   ただしアクティブ地物は自身の頂点ハンドル（`active-feature-handles`）が描画されるため、
+//   集約により省略されていても選択できるようにする。描画処理と同じ `computeHandles` を使い、
+//   draw ⊇ hit を保つ。これは FR-87 のパターンを辺から頂点へ広げたものである。
+// - 1.5. そうでなければ、画面座標の半径内にあるアクティブ地物の最も近い辺中点ハンドル（FR-87 の頂点
+//   追加）。辺ハンドルは選択時のみの操作対象であり、アクティブ地物しか持たないため、
+//   アクティブ地物が指定されたときだけ実行する。同じ半径内では手順 1 の頂点が依然として優先される。
+// - 2. そうでなければ、画面座標の半径内にある点情報または線情報（塗りつぶす本体を持たないため）。
+// - 3. そうでなければ、解決済み形状がカーソルを含む最前面の描画済み面情報（世界座標での包含判定、
+//   穴透過）。集約地物の場合は集約地物自体の集約形状で判定するため、非表示の子末端地物ではなく集約
+//   地物が選ばれる。
+// - 4. そうでなければ {@link EMPTY_HIT}（空白部分のクリックとして、後段で選択を解除する）。
 //
-// PURITY: no React, no store, no Canvas. It builds fresh arrays; inputs are never
-// mutated.
+// 本体の判定順は描画順の逆である（bughunt 前面の line をクリックして背面の area が選ばれる、
+// 教訓 5.14）。レンダラーは面情報、線情報、点情報の順に描画する（`feature-layer` の
+// `buildFeaturePrimitives`）。そのため、面情報の上に描かれた点情報や線情報は視覚的に手前にある。
+// 本体の当たり判定では点情報と線情報（手順 2）を面情報（手順 3）より先に調べ、
+// 利用者が手前に見えている地物を選べるようにする（『見えている＝掴める』）。
+// 頂点（手順 1）はすべての本体より優先される。
+//
+// 純粋性: React、ストア、Canvas に依存しない。常に新しい配列を生成し、入力を変更しない。
 
 import { FEATURE_KIND, type Feature, type FeatureKind } from '../../domain/feature';
 import type { FeatureId, VertexId } from '../../domain/ids';
@@ -103,117 +102,126 @@ import { LONGITUDE_PERIOD } from '../../domain/geo/seam';
 import { SpatialIndex, type IndexEntry } from '../../domain/spatial/rtree';
 import { multiPolygonBBox, type BBox } from '../../domain/spatial/bbox';
 
-/** Project a world coordinate to surface-relative screen px (U17 forward transform). */
+/** 世界座標をサーフェス基準の画面座標（px）へ射影する関数である（U17 の順変換）。 */
 export type ProjectToScreen = (world: WorldCoordinate) => ScreenPoint;
 
-/** The inputs one hit-test needs (the live root + time + projector + click). */
+/**
+ * 1 回の当たり判定に必要な入力である。現在のデータルート、歴上点、座標変換関数、
+ * クリック位置を含む。
+ */
 export interface LiveHitTestInput {
   readonly root: DomainProject;
   readonly time: TimePoint;
   /**
-   * The display-control (FR-42 / FR-43) THIS frame drew with: global depth N +
-   * individual focus M. The hit-test resolves the SAME aggregate/real shape set the
-   * renderer fills (committed-features), so what is hit is exactly what is drawn
-   * (Codex #2: 単一真実源). When omitted, the hit-test falls back to N=0 / no focus
-   * (the same default the store and renderer use).
+   * このフレームの描画に使った表示制御（FR-42 / FR-43）である。
+   * 全体の階層深度 N と個別フォーカス M を指定する。当たり判定はレンダラーが描画する集合
+   * （`committed-features`）と同じ集約形状・実形状の集合を解決するため、当たる対象と描画される
+   * 対象が一致する（Codex #2: 単一真実源）。省略時は N=0、フォーカスなしを代わりの値として使う。
+   * これはストアおよびレンダラーの既定値と同じである。
    */
   readonly displayControl?: DisplayControlInput;
   /**
-   * The FR-113 display filter (種別 / 深度 / 個別非表示 / 不透明度) THIS frame drew with.
-   * The hit-test restricts its candidates to the SAME visible母集合 the renderer drew
-   * (committed-features culls the same set), so a feature hidden by the filter is not
-   * selectable and a click falls through to whatever is drawn beneath it (教訓 5.29 単一
-   * 解決 —「消したのに掴める」対概念矛盾を作らない). When omitted / inert (the default),
-   * the hit-test considers every drawn feature exactly as before (zero overhead).
+   * このフレームの描画に使った FR-113 の表示フィルタ（種別 / 深度 / 個別非表示 / 不透明度）である。
+   * 当たり判定はレンダラーが描画したのと同じ表示対象の母集合に候補を絞る（`committed-features` が
+   * 同じ集合を除外する）。そのため、フィルタで隠れた地物は選択できず、クリックはその背面に
+   * 描画されている地物へ通る（教訓 5.29 単一解決。「消したのに掴める」という矛盾を作らない）。
+   * 省略時や無効時（既定）は、従来どおり描画される全地物を対象とし、追加の負荷はかからない。
    */
   readonly filter?: FilterState;
-  /** World → surface screen px (the SAME transform the renderer drew with). */
+  /**
+   * 世界座標をサーフェス基準の画面座標（px）へ変換する関数である。
+   * レンダラーが描画に使ったものと同じ変換を渡す。
+   */
   readonly toScreen: ProjectToScreen;
   /**
-   * The camera + viewport THIS frame drew with. Supplied so the hit-test can derive
-   * the EXACT set of ±360° wrap turns the renderer painted each drawable at
-   * (`wrapTurnsForLonSpan` — the SAME helper the Canvas renderer uses, 単一真実源).
+   * このフレームの描画に使ったカメラと表示領域である。レンダラーが各描画要素を描いた ±360° の周回
+   * 回数の集合を、当たり判定でも厳密に求めるために渡す（Canvas レンダラーと同じ
+   * `wrapTurnsForLonSpan` を使う。単一真実源）。
    *
-   * WHY (bughunt — ラップ複製で表示される点/頂点/線が掴めない): the renderer draws every
-   * primitive once per ±360° turn its continuous longitude span overlaps the view
-   * (canvas2d-renderer drawBatch). A point/vertex/line whose CANONICAL longitude is
-   * off-screen but whose wrap REPLICA is on-screen is therefore visible — yet the
-   * screen-px proximity test, projecting only the canonical longitude, could never
-   * reach it. With `wrap` present the proximity test projects each drawable at every
-   * drawn turn, and the area body probe enumerates the same per-shape turns (not a
-   * fixed ±1), so『見えている＝掴める』holds at any pan/zoom (clip ⊇ draw ⊇ hit).
+   * 理由（bughunt: ラップ複製で表示される点/頂点/線が掴めない）: レンダラーは、
+   * 各描画要素の連続した経度の範囲が表示領域に重なる ±360° の周回回数ごとに、
+   * 描画要素を 1 回ずつ描画する（`canvas2d-renderer` の `drawBatch`）。
+   * そのため、元の位置の経度が画面外でも、周回した複製が画面内に見えている点・頂点・線が存在する。
+   * しかし元の位置の経度だけを射影する画面座標の近接判定では、それらの複製に届かなかった。
+   * `wrap` を渡すと、近接判定は描画されたすべての周回回数で各描画要素を射影し、
+   * 面情報本体の判定も固定の ±1 ではなく同じ形状ごとの周回回数を列挙する。
+   * これにより、どのパンやズームでも『見えている＝掴める』が成り立つ（clip ⊇ draw ⊇ hit）。
    *
-   * When omitted (legacy callers / unit tests that draw a single non-wrapped frame),
-   * the hit-test falls back to the canonical projection plus a ±1 turn area probe —
-   * the previous behaviour, unchanged.
+   * 省略時（従来の呼び出し側や、周回しない 1 フレームだけを描画する単体テスト）は、
+   * 元の位置の射影に加えて面情報を ±1 周回で調べる従来の動作になる。
    */
   readonly wrap?: { readonly camera: Camera; readonly viewport: Viewport };
-  /** The click point in surface-relative screen px (box-offset already removed). */
+  /**
+   * サーフェス基準の画面座標（px）で表したクリック位置である。
+   * ボックスのオフセットはあらかじめ取り除いておく。
+   */
   readonly point: ScreenPoint;
-  /** The grab radius in SCREEN px for a vertex / point / line hit (default 8). */
+  /** 頂点・点情報・線情報の当たり判定に使う半径（画面座標 px）である。既定値は 8 である。 */
   readonly radiusPx?: number;
   /**
-   * The currently-active feature (FR-87), or null / undefined when none is selected.
-   * ONLY this feature exposes grabbable EDGE-midpoint handles (add-a-new-vertex, U24
-   * EDIT_TOOL.EdgeAdd) — an edge handle is a selection-scoped affordance, unlike a
-   * vertex / body which is grabbable for any drawn feature. When present its edge
-   * midpoints are probed (step 1.5) between the vertex path and the body path, so a
-   * click on an edge midpoint returns an {@link HIT_KIND.Edge} hit rather than the
-   * feature body underneath it.
+   * 現在アクティブな地物（FR-87）である。未選択の場合は null または undefined とする。
+   * 選択可能な辺中点ハンドル（頂点追加、U24 の `EDIT_TOOL.EdgeAdd`）を公開するのはこの
+   * 地物だけである。描画されているどの地物でも選択できる頂点や本体とは異なり、
+   * 辺ハンドルは選択時のみの操作対象である。この値が指定されているときだけ、
+   * 頂点判定と本体判定の間（手順 1.5）で辺中点を調べる。これにより、辺中点をクリックすると背面の
+   * 地物本体ではなく {@link HIT_KIND.Edge} のヒットが返る。
    */
   readonly activeFeature?: FeatureId | null;
   /**
-   * **頂点・辺中点のハンドルが、いま実際に描かれているか**（増分 5 の手直し A6 /
-   * GPT #2 / バグ狩り #15）。既定は `true`（従来どおり）。
+   * 頂点ハンドルおよび辺中点ハンドルがいま実際に描画されているかどうかを表す（増分 5 の手直し A6 /
+   * GPT #2 / バグ狩り #15）。既定値は `true`（従来どおり）である。
    *
-   * `false` を渡すと、当たり判定は **頂点も辺中点も返さず、地物の本体だけ**を返す。
+   * `false` を渡すと、当たり判定は頂点も辺中点も返さず、地物の本体だけを返す。
    *
-   * **なぜ要るか**: ハンドルを描く条件は「鍵が開いていて、掴める道具（頂点）を
-   * 構えている」ときだけ（`mount/render.ts` の `editHandles`）。ところが
-   * 当たり判定は同じ条件を見ておらず、**読むだけのときも頂点を最優先で返していた**。
-   * 結果、見えていない頂点の近くを押すと地物ではなく頂点が選ばれ、辺中点では選択が
-   * 変わらないことすらあった ―― 「見えているものを選ぶ」という読むだけの操作と
-   * 正面から食い違う。しかも `app-active-vertex` が立つので、Escape の階段が
+   * 理由: ハンドルを描く条件は、編集ロックが解除されており、頂点を操作するツールが
+   * 選択されているときだけである（`mount/render.ts` の `editHandles`）。
+   * しかし当たり判定は同じ条件を見ておらず、「読むだけ」のときも頂点を最優先で返していた。
+   * その結果、見えていない頂点の近くを押すと地物ではなく頂点が選ばれ、辺中点では選択が
+   * 変わらないことすらあった。これは「見えているものを選ぶ」という「読むだけ」の操作と正面から
+   * 食い違う。さらに `app-active-vertex` が設定されるため、Escape キーで選択を解除する段数が
    * 「見えない頂点を外す」ぶんだけ 1 段増えていた。
    *
-   * 描く条件と掴める条件を **同じ入力** で決めることで、「描かれている == 掴める」
-   * （教訓 5.29）が読むだけでも成り立つ。
+   * 描く条件と選択できる条件を同じ入力で決めることで、「描かれている == 掴める」（教訓 5.29）が
+   * 「読むだけ」のときにも成り立つ。
    */
   readonly handlesDrawn?: boolean;
   /**
-   * **頂点の段で候補にする頂点の、持ち主の種類**。与えると、持ち主がこの種類の地物である頂点
-   * だけを候補にする（既定は全部）。追加の道具の吸着（`ui/add/snap-ports.ts`）が使う: 共有頂点を
-   * 作れるのは面情報どうしと線情報どうしだけなので、描いている地物と同じ種類の頂点だけが吸着先に
-   * なる。最寄りの 1 つを選んでから外すのではなく、**選ぶ前に**外す ―― 外した頂点の後ろにある
-   * 同じ種類の頂点を拾えるように。頂点の段で何も当たらなければ、本体の段へ進むのは既定と同じ。
+   * 頂点の判定段階で候補にする頂点の、所有地物の種類である。
+   * 指定すると、この種類の地物が所有する頂点だけを候補にする。既定値は全種類である。
+   * 追加ツールの吸着（`ui/add/snap-ports.ts`）が使う。共有頂点を作れるのは面情報どうしと線
+   * 情報どうしだけなので、作成中の地物と同じ種類の頂点だけが吸着先になる。
+   * 最寄りの 1 つを選んでから除外するのではなく、選ぶ前に除外する。
+   * 除外した頂点の後ろにある同じ種類の頂点を拾えるようにするためである。
+   * 頂点の判定段階で何も当たらなければ、既定どおり本体の判定段階へ進む。
    */
   readonly vertexOwnerKind?: FeatureKind;
 }
 
-/** Default screen-px grab radius for a vertex / point / line hit. */
+/** 頂点・点情報・線情報の当たり判定に使う既定の半径（画面座標 px）である。 */
 export const DEFAULT_HIT_RADIUS_PX = 8;
 
-/** The display-control fallback when none is supplied (= the store/renderer default). */
+/**
+ * 表示制御が指定されないときに使う代わりの値である。ストアおよびレンダラーの既定値と同じである。
+ */
 const DEFAULT_DISPLAY_CONTROL: DisplayControlInput = {
   globalDepth: 0,
   focus: { originId: null, depth: 0, emphasize: false },
 };
 
-// `lineFullyResolved` (the「描かれる線か」predicate) and `vertexOwners` (the grabbable
-// vertex → owner map) now live in `display-resolution-cache` so the owner map is built
-// ONCE per (root, time, displayControl) generation and shared by the draw + hit paths,
-// instead of being rebuilt on every pointer event (bughunt3 — O(n·v) Map rebuild per
-// pointerdown). They are re-exported here unchanged for the line-BODY probe below and
-// for the per-frame default-control fallback / tests (single source, 教訓 5.30).
+// `lineFullyResolved`（「描かれる線か」の判定関数）と `vertexOwners`（選択可能な頂点から所有
+// 地物への対応表）は、`display-resolution-cache` に移動した。
+// これにより、ポインターイベントのたびに作り直す（bughunt3、pointerdown ごとの O(n·v) の Map 再
+// 構築）のではなく、（`root`, `time`, `displayControl`）の世代ごとに 1 回だけ構築し、
+// 描画処理と当たり判定で共有する。下部の線情報本体の判定と、フレームごとの既定表示制御の代わりの
+// 処理やテストのために、ここからそのまま再エクスポートしている（単一真実源、教訓 5.30）。
 export { lineFullyResolved, vertexOwners };
 
 /**
- * The MINIMUM squared screen distance from `point` to a single world coordinate as the
- * renderer drew it — i.e. across every ±360° wrap replica its longitude was painted at
- * (bughunt: a vertex / point whose canonical lon is off-screen but whose replica is
- * on-screen must still be grabbable). The replica longitude is `coord.lon + offset`;
- * latitude is never wrapped. With no `wrap` frame `drawnLonOffsets` yields the
- * canonical ±1 set, so the canonical projection is always among the probes.
+ * レンダラーが描画した各 ±360° の周回複製を通して、`point` から単一の世界座標までの最小の画面距離の
+ * 2 乗を返す（bughunt: 元の位置の経度が画面外でも複製が画面内にある頂点や点を、
+ * 引き続き選択できるようにする）。複製の経度は `coord.lon + offset` であり、緯度は周回させない。
+ * `wrap` フレームが無い場合、`drawnLonOffsets` は元の位置を含む ±1 の集合を返すため、
+ * 元の位置の射影は常に探索対象に含まれる。
  */
 function nearestDrawnDistSq(
   coord: WorldCoordinate,
@@ -230,7 +238,7 @@ function nearestDrawnDistSq(
   return best;
 }
 
-/** Squared screen distance between two points (sqrt-free hot-path compare). */
+/** 2 点間の画面座標での距離の 2 乗を返す。頻繁に呼ばれる比較処理で平方根の計算を省くために使う。 */
 function distSq(a: ScreenPoint, b: ScreenPoint): number {
   const dx = a.x - b.x;
   const dy = a.y - b.y;
@@ -238,15 +246,15 @@ function distSq(a: ScreenPoint, b: ScreenPoint): number {
 }
 
 /**
- * Squared screen distance from point `p` to the segment `a`→`b` (the line BODY is its
- * segments, not just its endpoints — Codex P1). Projects `p` onto the segment, clamps
- * to the endpoints, and returns the squared distance to the clamped foot.
+ * 点 `p` から線分 `a`→`b` までの画面座標での距離の 2 乗を返す（線情報の本体は端点だけでなく
+ * 線分そのものである。Codex P1）。`p` を線分上へ射影して両端点の間にクランプし、
+ * その足までの距離の 2 乗を返す。
  */
 function distToSegmentSq(p: ScreenPoint, a: ScreenPoint, b: ScreenPoint): number {
   const vx = b.x - a.x;
   const vy = b.y - a.y;
   const len2 = vx * vx + vy * vy;
-  if (len2 === 0) return distSq(p, a); // degenerate segment (a === b).
+  if (len2 === 0) return distSq(p, a); // つぶれた線分（a === b）。
   let t = ((p.x - a.x) * vx + (p.y - a.y) * vy) / len2;
   t = t < 0 ? 0 : t > 1 ? 1 : t;
   const foot: ScreenPoint = { x: a.x + t * vx, y: a.y + t * vy };
@@ -254,51 +262,53 @@ function distToSegmentSq(p: ScreenPoint, a: ScreenPoint, b: ScreenPoint): number
 }
 
 /**
- * The wrap configuration the hit-test resolves turns against (see LiveHitTestInput.wrap),
- * AUGMENTED with the cursor's continuous world longitude and a degree margin. The cursor
- * fields let {@link drawnLonOffsets} clamp the drawn-turn enumeration to ONLY the few
- * replicas whose on-screen footprint can actually reach the cursor — see the tail-latency
- * note on that function. They are derived once per `liveHitTestAt` call (the cursor world
- * point and the screen-px grab radius the caller already supplies), never per drawable.
+ * 当たり判定が周回回数を解決するときに使う周回設定である（`LiveHitTestInput.wrap` を参照）。
+ * ここにカーソルの連続した経度と、度数のマージンを追加している。
+ * これらのカーソル項目により、{@link drawnLonOffsets} は描画済みの周回回数の列挙を、
+ * 画面上でカーソルに届きうる少数の複製だけに制限できる。
+ * 同関数の最悪時の遅延に関する注記を参照すること。これらの値は描画要素ごとではなく、
+ * `liveHitTestAt` の呼び出しごとに 1 回だけ計算する（呼び出し側が渡すカーソルの世界座標と画面座標の
+ * 半径から導出する）。
  */
 type WrapFrame =
   | {
       readonly camera: Camera;
       readonly viewport: Viewport;
-      /** The cursor's continuous world longitude (degrees) — the click's world lon. */
+      /** カーソル位置の連続した経度（度）である。クリック位置の世界座標の経度を表す。 */
       readonly cursorLon: number;
-      /** Half-window in DEGREES around the cursor a replica may sit and still be hittable. */
+      /** カーソル位置を中心として、複製が当たり判定の対象になりうる範囲の片側の幅（度）である。 */
       readonly marginDeg: number;
       /**
-       * True when the frame's zoom is not finite-positive — the transform layer's
-       * "unmeasured camera" sentinel (`worldToScreen` collapses EVERY world point to the
-       * viewport centre, vtransform.ts degenerate guard). In that state world-space
-       * distance carries NO information about screen-space proximity, so the world-box
-       * BROAD PHASE must not prune anything: the candidate lookups bail to the full scan
-       * (Codex fix-forward #2). The EXACT-path fields above stay valid (marginDeg 0, the
-       * cursor turn still resolves), so `drawnLonOffsets` behaviour is unchanged.
+       * このフレームのズームが有限かつ正の値でないときに true になる。
+       * 変換層における「未計測のカメラ」を表す番兵状態である（`worldToScreen` はすべての世界座標を
+       * 表示領域の中央へつぶす。`vtransform.ts` の不正値に対する保護）。
+       * この状態では世界座標上の距離から画面座標上の近接性を判定できないため、
+       * 世界座標の外接矩形を使った広域フェーズでは候補を除外してはならない。
+       * 候補検索は全件走査へ切り替える（Codex fix-forward #2）。
+       * 上記の厳密判定用の項目は有効なままなので（`marginDeg` は 0、カーソル位置の周回回数は
+       * 解決される）、`drawnLonOffsets` の動作は変わらない。
        */
       readonly degenerateZoom: boolean;
     }
   | undefined;
 
-/** The public 2-field wrap input the caller supplies (camera + viewport only). */
+/** 呼び出し側が渡す、2 項目（カメラと表示領域）の公開用周回設定である。 */
 type WrapInput = { readonly camera: Camera; readonly viewport: Viewport } | undefined;
 
 /**
- * Build the internal {@link WrapFrame} from the caller's `wrap` input plus the cursor's
- * world longitude and the screen-px grab radius, deriving the per-call cursor window the
- * drawn-turn enumeration is clamped to (see {@link drawnLonOffsets} TAIL-LATENCY CLAMP).
+ * 呼び出し側が渡した `wrap` 入力、カーソルの世界経度、画面座標の半径から、内部用の
+ * {@link WrapFrame} を生成する。あわせて、描画済みの周回回数の列挙を制限するための、
+ * 呼び出しごとのカーソル範囲を求める（{@link drawnLonOffsets} の最悪時の遅延対策の制限を参照）。
  *
- * `marginDeg` converts the screen-px grab radius into degrees via the frame's zoom (px per
- * degree) so the same window serves both the proximity probes (a vertex/point/line is
- * hittable within `radiusPx`) and the area-body containment (margin only over-includes by
- * at most one turn on each side — never under-includes a replica that could contain the
- * cursor). A non-finite/≤0 zoom (unmeasured camera) yields a 0 margin: the cursor turn
- * itself still resolves, and such a frame draws no real replicas anyway — but it also
- * flags {@link WrapFrame.degenerateZoom} so the world-box broad phase disables itself
- * (the collapsed projection puts every drawable at the viewport centre; a world-space
- * candidate box would wrongly prune them — Codex fix-forward #2).
+ * `marginDeg` はフレームのズーム（1 度あたりの px 数）を使って画面座標の半径を度数へ変換した
+ * 値である。これにより同じ範囲を、近接判定（頂点・点情報・線情報は `radiusPx` 以内なら当たる）と面
+ * 情報本体の包含判定の両方に使える。後者では両側に最大 1 周回多く含めることはあっても、
+ * カーソルを含みうる複製を取りこぼすことはない。ズームが非有限または 0 以下（未計測の
+ * カメラ）のとき、`marginDeg` は 0 になる。この場合もカーソル位置の周回回数自体は解決され、
+ * そもそもこのフレームでは実体のある複製は描画されない。
+ * 同時に {@link WrapFrame.degenerateZoom} に true を設定し、世界座標の外接矩形による広域フェーズを
+ * 無効にする。全座標が表示領域の中央へつぶれる状態では、世界座標の候補矩形を使うと描画要素を誤って
+ * 除外してしまうためである（Codex fix-forward #2）。
  */
 function buildWrapFrame(wrap: WrapInput, cursorLon: number, radiusPx: number): WrapFrame {
   if (wrap === undefined) return undefined;
@@ -315,32 +325,28 @@ function buildWrapFrame(wrap: WrapInput, cursorLon: number, radiusPx: number): W
 }
 
 /**
- * The ±360° world-turn offsets (in DEGREES) at which the renderer drew a drawable whose
- * continuous-longitude content spans `[lonMin, lonMax]` AND whose replica can actually
- * reach the cursor (bughunt 単一真実源 + tail-latency clamp).
- *
- * With a `wrap` frame this delegates to the SAME `wrapTurnsForLonSpan` the Canvas renderer
- * uses, so the proximity/containment tests consider the replicas the renderer painted
- * (clip ⊇ draw ⊇ hit). Without one (legacy / single-frame tests) it returns the canonical
- * turn plus ±1 — the previous fixed probe — so behaviour is unchanged for those callers.
- *
- * TAIL-LATENCY CLAMP (bughunt2 — 病的ズームでの O(features × wrap-replicas) 抑制):
- * `wrapTurnsForLonSpan` is BOUNDED (MAX_WRAP_REPLICAS) but can still return tens of
- * thousands of turns at a pathological full zoom-out. The hit-test would otherwise probe
- * EVERY such replica for EVERY vertex / line-vertex / polygon-ring on every pointerdown —
- * tens of millions of synchronous projections that jank the UI thread. But a replica only
- * matters to the hit-test if its shifted footprint `[lonMin + off, lonMax + off]` lies
- * within `marginDeg` of the cursor longitude (a vertex/point/line is grabbable only inside
- * the screen-px radius; an area body only when the cursor is inside it). Replicas are
- * spaced exactly one period apart, so the relevant turns form a TINY contiguous window:
- *   off ∈ [cursorLon − lonMax − margin, cursorLon − lonMin + margin]
- * i.e. turns ∈ [ceil(lo/period), floor(hi/period)]. We INTERSECT that cursor window with
- * the renderer's drawn turn range so the result is a SUBSET of what the renderer painted
- * (clip ⊇ draw ⊇ hit is preserved — we never probe a turn the renderer did NOT draw, and
- * we never drop a drawn turn that could be near the cursor). The probe count is now
- * O(span-in-turns) bounded by the cursor window (≈ 1 + 2·margin/period turns), independent
- * of how many total turns the viewport spans — so the per-pointerdown cost stays small even
- * at the cap.
+ * 連続した経度で `[lonMin, lonMax]` に収まる描画要素をレンダラーが描画した際の、
+ * ±360° の周回オフセット（度）のうち、複製がカーソルに到達しうるものを返す（bughunt 単一の真実源と
+ * 最悪時の遅延の抑制）。
+ * `wrap` がある場合は、Canvas レンダラーと同じ `wrapTurnsForLonSpan` に委譲する。
+ * そのため、近傍判定や包含判定はレンダラーが実際に描いた複製を対象にできる（clip ⊇ draw ⊇ hit）。
+ * `wrap` がない場合（従来の処理や単一フレームのテスト）は、従来の固定調査と同じく元の周回と ±1 周を
+ * 返す。そのため、そうした呼び出し側の振る舞いは変わらない。
+ * 最悪時の遅延の抑制（bughunt2、病的なズームでの O(features × wrap-replicas) の抑制）:
+ * `wrapTurnsForLonSpan` には上限（`MAX_WRAP_REPLICAS`）があるが、病的な最大ズームアウトでは数万周
+ * 分を返すことがある。そのままでは pointerdown のたびに全頂点、全線頂点、全
+ * ポリゴンリングについてすべての複製を調べることになり、数千万回の同期射影で UI スレッドが
+ * 引っかかる。しかし複製が当たり判定に関わるのは、移動後の範囲 `[lonMin + off, lonMax + off]` が
+ * カーソル経度の `marginDeg` 以内にある場合だけである。頂点・点情報・線情報は画面座標の半径内にある
+ * 場合だけつかめ、面情報の本体はカーソルが内部にある場合だけ当たりになる。
+ * 複製はちょうど 1 周期ごとに並ぶため、関係する周回は次の狭い連続区間に収まる。
+ * すなわち `off ∈ [cursorLon − lonMax − margin, cursorLon − lonMin + margin]` であり、
+ * `turns ∈ [ceil(lo/period), floor(hi/period)]` である。
+ * このカーソル区間とレンダラーが描画した周回範囲の共通部分を取るため、結果はレンダラーが描いた
+ * 範囲の部分集合になる。clip ⊇ draw ⊇ hit は保たれ、描いていない周回を調べることも、
+ * カーソル付近の描いた周回を取りこぼすこともない。調査回数はカーソル区間に抑えられた O
+ * (span-in-turns)、おおよそ 1 + 2·margin/period 周となり、表示領域がまたぐ全周回数に依存しない。
+ * 上限に達している状況でも pointerdown 1 回あたりの計算量は小さく保たれる。
  */
 function drawnLonOffsets(lonMin: number, lonMax: number, wrap: WrapFrame): number[] {
   if (wrap === undefined) {
@@ -349,13 +355,13 @@ function drawnLonOffsets(lonMin: number, lonMax: number, wrap: WrapFrame): numbe
   const turns = wrapTurnsForLonSpan(lonMin, lonMax, wrap.camera, wrap.viewport);
   if (turns.length <= 1) return turns.map((t) => t * LONGITUDE_PERIOD);
 
-  // Clamp the drawn turns to the cursor's reachable window (see TAIL-LATENCY CLAMP). The
-  // window edges come from "the cursor lon lies within [lonMin+off−margin, lonMax+off+margin]".
-  // `wrapTurnsForLonSpan` returns a CONTIGUOUS ascending integer range, so its bounds are
-  // `turns[0]`..`turns[last]` — we intersect that range with the cursor window ARITHMETICALLY
-  // and enumerate ONLY the (tiny) overlap, never walking the full (possibly huge) turn list.
-  // A non-finite span/cursor (cannot happen for drawn geometry, but be defensive) skips the
-  // clamp and keeps the full drawn set so correctness never depends on the optimisation.
+  // 描画済みの周回を、カーソルが到達できる区間に絞る（{@link drawnLonOffsets} の最悪時の遅延の
+  // 抑制を参照）。区間の両端は、カーソル経度が `[lonMin+off−margin, lonMax+off+margin]` に収まる
+  // 条件から決まる。`wrapTurnsForLonSpan` は昇順に連続する整数範囲を返すため、
+  // その両端は `turns[0]` から `turns[last]` である。この範囲とカーソル区間の共通部分を算術的に
+  // 求め、狭い重なり部分だけを列挙する。長大になりうる周回リスト全体は走査しない。
+  // 範囲やカーソルが有限値でない場合（描画済みの形状では起こらないが、防御的に扱う）は絞り込みを
+  // 省略し、描画済みの集合全体を返す。正しさが最適化に依存しないようにするためである。
   if (
     !Number.isFinite(lonMin) ||
     !Number.isFinite(lonMax) ||
@@ -366,46 +372,47 @@ function drawnLonOffsets(lonMin: number, lonMax: number, wrap: WrapFrame): numbe
   }
   const drawnMin = turns[0]!;
   const drawnMax = turns[turns.length - 1]!;
-  // FLOAT-BOUNDARY SAFETY (Codex fix-forward #1, HIGH): the raw ceil/floor window can
-  // round PAST an exact k·period boundary (`cursorLon − lonMax − margin` lands 1 ULP
-  // above k·period ⇒ ceil = k+1), silently DROPPING a replica whose drawable sits
-  // exactly at the grab radius — the exact test then never runs. Widen the cursor
-  // window by ONE WHOLE TURN on each side: a full turn dwarfs any rounding error, the
-  // result is still INTERSECTED with the drawn range below (⊆ draw — never a turn the
-  // renderer did not paint), and the exact per-replica distance / containment test
-  // decides, so over-inclusion can never create a false hit while under-inclusion can
-  // no longer drop a boundary replica (deterministic regression:
-  // live-hit-test-index.property.test.ts「camera OFFSET from the replica」).
+  // 浮動小数点の境界に対する安全策（Codex fix-forward #1、HIGH）。
+  // ceil と floor でそのまま求めた区間は、ちょうど k·period の境界を丸め誤差で
+  // 通り過ぎることがある。例えば `cursorLon − lonMax − margin` が k·period より 1 ULP 大きくなると
+  // ceil が k+1 になり、つかみ半径のちょうど上にある描画要素の複製を黙って落としてしまう。
+  // そうなると正確な判定が実行されない。そのためカーソル区間を両側に 1 周ずつ広げる。
+  // 1 周はどの丸め誤差よりもはるかに大きい。結果はさらに下で描画済み範囲との共通部分を取るため描画
+  // 範囲の部分集合に収まり、レンダラーが描いていない周回を含むことはない。
+  // また、最終的な当否は複製ごとの正確な距離判定や包含判定が決めるため、広めにとっても誤った
+  // 当たりにはならない。一方で境界の複製を取りこぼすことはなくなる。
+  // 決定論的な回帰テストは live-hit-test-index.property.test.ts の「camera OFFSET from the
+  // replica」である。
   const windowLo =
     Math.ceil((wrap.cursorLon - lonMax - wrap.marginDeg) / LONGITUDE_PERIOD) - 1;
   const windowHi =
     Math.floor((wrap.cursorLon - lonMin + wrap.marginDeg) / LONGITUDE_PERIOD) + 1;
-  // Intersection of the drawn range [drawnMin, drawnMax] with the cursor window.
+  // 描画済み範囲 `[drawnMin, drawnMax]` とカーソル区間の共通部分。
   const lo = windowLo > drawnMin ? windowLo : drawnMin;
   const hi = windowHi < drawnMax ? windowHi : drawnMax;
-  // A drawn span with NO replica near the cursor contributes nothing (the drawable simply
-  // is not under the cursor) — return the empty set rather than the full turn list.
+  // 描画済みの範囲のうちカーソル付近に複製が 1 つもない場合は何も寄与しない（単にカーソル下にその
+  // 描画要素が無い）。そのため全周回リストではなく空配列を返す。
   const result: number[] = [];
   for (let t = lo; t <= hi; t += 1) result.push(t * LONGITUDE_PERIOD);
   return result;
 }
 
 /**
- * The topmost drawn AREA whose resolved (drawn) shape contains `worldPoint`, else
- * null. The shape is whatever U34 resolved for the verdict — an aggregate's集約形状
- * or a leaf's own shape — so a body click selects the feature the user actually SEES
- * (the aggregate when aggregated; the leaf when real). 穴透過 honoured via the domain
- * `pointInPolygon` predicate (single containment rule); a point on / inside a hole is
- * not a hit. Later drawables (drawn on top) win on overlap, matching the paint order.
+ * 描画済みの面情報のうち、解決済みの（描画された）形状に `worldPoint` が含まれる最も手前のものを
+ * 返す。該当がなければ null を返す。形状は U34 が判定結果に対して解決したもの（集約表示では集約
+ * 地物の形状、実形状表示では末端地物の形状）である。そのため本体をクリックすると、
+ * 利用者が実際に画面で見ている地物（集約時は集約地物、実形状時は末端地物）が選ばれる。
+ * 穴の透過はドメインの `pointInPolygon` 述語（単一の包含判定規則）で守られており、
+ * 穴の境界上や内部の点は当たりにならない。重なっている場合は後続の（上に描かれる）描画要素が
+ * 優先され、描画順と一致する。
  *
- * The renderer draws each polygon at its canonical longitude AND at every ±360°
- * replica its span overlaps the view; the hit-test must agree. A replica drawn at
- * `+offset°` covers the world `polygon.lon + offset`, so `worldPoint` lands inside it
- * iff `worldPoint.lon − offset` lands inside the canonical polygon. We therefore probe
- * the click at `worldPoint.lon − offset` for every offset the renderer drew THIS area
- * at (`drawnLonOffsets` — the SAME `wrapTurnsForLonSpan` the renderer uses, per the
- * area's OWN lon span, so a deep zoom-out replica at ±720° is not missed). Without a
- * `wrap` frame this falls back to the previous fixed ±1 probe.
+ * レンダラーは各ポリゴンを元の位置の経度と、表示領域に重なる ±360° の各複製に描画するため、
+ * 当たり判定もこれに一致させる必要がある。`+offset°` に描画された複製は世界座標の
+ * `polygon.lon + offset` を覆うため、`worldPoint` がその中に入るのは `worldPoint.lon − offset` が
+ * 元の位置のポリゴン内に入る場合と一致する。そこで、`drawnLonOffsets` が返す各オフセット（面情報
+ * 自身の経度範囲に対してレンダラーと同じように使う `wrapTurnsForLonSpan` に基づく）について
+ * `worldPoint.lon − offset` で判定する。そのため大きくズームアウトしたときの ±720° などの複製も
+ * 取りこぼさない。`wrap` がない場合は、従来の固定 ±1 周の判定を代わりの処理として使う。
  */
 function drawnAreaAtPoint(
   areas: readonly ResolvedDisplayShape[],
@@ -416,26 +423,27 @@ function drawnAreaAtPoint(
 ): FeatureId | null {
   let hit: FeatureId | null = null;
   for (const area of areas) {
-    // FR-113: a hidden area is CLICK-THROUGH — it is not drawn, so a click passes it to
-    // whatever visible area is drawn beneath (単一解決: draw == hit). `visibleIds === null`
-    // (inert / no filter) means every area is a candidate, unchanged (教訓 5.29).
-    // `alsoDrawn` は表示条件で隠れていても元の場所に描いている道筋の地物（§D.6 規則 1）。
+    // FR-113 により、非表示の面情報はクリックを透過する。描画されていないため、
+    // クリックはその下に描かれている可視の面情報に渡る（単一の解決規則: draw == hit）。
+    // `visibleIds === null`（無効またはフィルタなし）の場合は、従来どおりすべての面情報を候補にする
+    // （教訓 5.29）。`alsoDrawn` は表示条件で隠れていても元の場所に描いている道筋の地物である（§D.6
+    // 規則 1）。
     if (visibleIds !== null && !visibleIds.has(area.featureId) && !alsoDrawn.has(area.featureId)) {
       continue;
     }
-    if (areaContainsPoint(area, worldPoint, wrap)) hit = area.featureId; // later (top) area wins
+    if (areaContainsPoint(area, worldPoint, wrap)) hit = area.featureId; // 後続の（上にある）面情報を優先する。
   }
   return hit;
 }
 
 /**
- * Does the drawn `area` (any ±360° replica the renderer painted it at) contain
- * `worldPoint`? The SINGLE containment rule shared by the full-scan
- * {@link drawnAreaAtPoint} and the index-narrowed {@link drawnAreaAtPointIndexed}
- * (教訓 5.30 単一判定) — extracted verbatim from the previous inline loop so the two
- * paths cannot drift. A replica drawn at `+off°` covers `polygon.lon + off`, so the
- * click lands inside it iff `worldPoint.lon − off` lands inside the canonical polygon
- * (穴透過 honoured via the domain `pointInPolygon` predicate).
+ * 描画済みの `area`（レンダラーが描いた任意の ±360° 複製を含む）が `worldPoint` を含むかどうかを
+ * 返す。全件走査の {@link drawnAreaAtPoint} と索引で絞り込む {@link drawnAreaAtPointIndexed} が
+ * 共有する、単一の包含判定規則である（教訓 5.30 単一判定）。
+ * 2 つの経路が食い違わないよう、以前のインラインのループからそのまま抽出した。
+ * `+off°` に描画された複製は `polygon.lon + off` を覆うため、クリック位置がその中に入るのは
+ * `worldPoint.lon − off` が元の位置のポリゴン内に入る場合と一致する。
+ * 穴の透過はドメインの `pointInPolygon` 述語で扱う。
  */
 function areaContainsPoint(
   area: ResolvedDisplayShape,
@@ -452,28 +460,28 @@ function areaContainsPoint(
   });
 }
 
-// Longitude-span MEMOIZATION (bughunt3 #medium: per-area-per-hit-test recompute).
-// `drawnAreaAtPoint` calls `multiPolygonLonSpan(area.shape)` for EVERY area on EVERY
-// pointerdown / pointermove that reaches the area-body probe, and the span is a
-// triple-nested walk (polygon → ring → coord) over every vertex. The `shape` arrays
-// are IMMUTABLE between display-resolution generations and are shared across frames
-// via the `display-resolution-cache` memo (keyed on `(root, time, displayControl)`
-// identity), so the SAME array reference recurs across a stream of pointer events.
-// The span is a pure function of that array, so we cache it KEYED BY THE ARRAY
-// REFERENCE: repeated events on a stable resolution hit the cache (O(1)); a fresh
-// resolution brings fresh `shape` arrays that miss and recompute once. A WeakMap lets
-// a shape dropped on the next resolution be GC'd with its cached span (no unbounded
-// growth). This mirrors `lonSpanCache` in canvas2d-renderer.ts. `undefined` (empty
-// shape) is a valid cached value, distinguished via `.has`.
+// 経度範囲のキャッシュ（bughunt3 #medium、当たり判定ごとの面情報の再計算）。
+// `drawnAreaAtPoint` は本体判定に到達した pointerdown や pointermove のたびに、
+// すべての面情報に対して `multiPolygonLonSpan(area.shape)` を呼ぶ。
+// この計算は全頂点に対する 3 重ループ（ポリゴン、リング、座標）になる。
+// 一方、`shape` 配列は表示解決の世代間では不変であり、`display-resolution-cache` のキャッシュ
+// （`(root, time, displayControl)` の同一性をキーとする）を通じてフレーム間で共有される。
+// そのため一連のポインタイベントでは同じ配列参照が繰り返し渡される。
+// 経度範囲はこの配列に対する純粋関数であるため、配列参照をキーとしてキャッシュする。
+// 安定した解決結果に対する連続したイベントは O(1) でキャッシュに当たり、新しい解決結果では新しい
+// `shape` 配列が渡されて 1 回だけ再計算される。WeakMap を使うことで、次の世代で不要になった `shape`
+// とキャッシュ値を一緒にガベージコレクションでき、メモリが無制限に増えない。
+// これは `canvas2d-renderer.ts` の `lonSpanCache` と同じ構成である。
+// `undefined`（空の形状）も有効なキャッシュ値であり、`.has` で区別する。
 const lonSpanCache = new WeakMap<
   ResolvedDisplayShape['shape'],
   { min: number; max: number } | undefined
 >();
 
 /**
- * The canonical-longitude span `[min, max]` over every ring of a multi-polygon, or
- * undefined when empty — MEMOIZED by the `shape` array reference (see `lonSpanCache`).
- * Exported for the regression that pins the reference-keyed cache contract.
+ * マルチポリゴンの全リングにおける元の位置の経度範囲 `[min, max]` を返す。
+ * 空の場合は undefined を返す。結果は `shape` 配列の参照をキーとしてキャッシュする（`lonSpanCache`
+ * を参照）。参照をキーとするキャッシュの規約を固定する回帰テストのために公開している。
  */
 export function multiPolygonLonSpan(
   shape: ResolvedDisplayShape['shape'],
@@ -500,58 +508,55 @@ function computeMultiPolygonLonSpan(
   return min === Infinity ? undefined : { min, max };
 }
 
-// ===========================================================================
-// BROAD-PHASE SPATIAL INDEX (S3c — pointer 当たり判定の高速化)
-// ===========================================================================
+// 広域探索用の空間索引（S3c、ポインタの当たり判定の高速化）
 //
-// WHY (実測: 実データ full で liveHitTestAt ≈35ms/イベント、pointermove 連発で
-// フレーム予算 16.6ms 超過): the two dominant costs are the vertex-proximity scan
-// (step 1: project EVERY grabbable vertex — 99,314 for the derle world — to screen)
-// and the area-body containment scan (step 3: point-in-polygon over EVERY drawn area,
-// rings totalling 99,314 edges). Both are O(全頂点) per pointer event and線形 in the
-// data size (see the S2 分析). A single click within the 100ms budget is fine; a
-// pointermove-driven drag / hover at 60fps is not.
+// 理由: 実データ full での実測では liveHitTestAt が 1 イベントあたり約 35 ms かかり、
+// pointermove の連続発生時にフレーム予算の 16.6 ms を超過した。主な原因は 2 つある。
+// 1 つ目は頂点の近傍走査（段階 1）で、つかめる全頂点（derle の世界データでは 99,314 個）を画面
+// 座標に射影している。2 つ目は面情報本体の包含走査（段階 3）で、描画済みの全面情報（リングの辺は
+// 合計 99,314 本）に対して点包含判定を行っている。どちらもポインタイベント 1 回あたり O(全頂点)
+// で、データ量に対して線形に増える（S2 の分析を参照）。1 回のクリックなら 100 ms の予算に収まるが、
+// 60 fps の pointermove によるドラッグやホバーでは間に合わない。
 //
-// The fix is a classic BROAD-PHASE narrow: an RBush (U10 `SpatialIndex`, already a
-// dependency) over the WORLD-space geometry lets a pointer event test only the handful
-// of vertices / areas whose bbox is near the cursor, then run the EXACT same per-
-// candidate test (`nearestDrawnDistSq` / `areaContainsPoint`) unchanged. The candidate
-// set is a conservative SUPERSET of everything the full scan would find within reach,
-// iterated in the SAME order (owners iteration order for vertices, `resolved.shapes`
-// array order for areas), so the returned HitResult is BYTE-IDENTICAL to the full scan
-// — the index only skips geometry the exact test would have rejected anyway.
+// 対策として一般的な広域探索の絞り込みを使う。既存の依存である RBush（U10 の `SpatialIndex`）を世界
+// 座標の形状に対して構築し、外接矩形がカーソル付近にある少数の頂点や面情報だけを抽出する。
+// その後、従来と同じ正確な個別判定（`nearestDrawnDistSq` と `areaContainsPoint`）をそのまま
+// 実行する。候補集合は全件走査が到達範囲内として見つける要素をすべて含む保守的な上位集合であり、
+// 同じ順序（頂点は `owners` の反復順、面情報は `resolved.shapes` の配列順）で走査する。
+// そのため返される HitResult は全件走査とバイト単位で一致し、索引は正確な判定でどうせ弾かれる形状を
+// 飛ばすだけである。
 //
-// LIFECYCLE (教訓 5.29 単一真実源 = 単一 COMPUTATION): the index is a pure function of
-// the shared `DisplayResolution` (`owners` + `vertices` + `resolved.shapes`), so it is
-// keyed by that bundle's identity — the SAME (root, time, displayControl) generation the
-// renderer and hit-test already share. It is built LAZILY on the first hit-test of a
-// generation (a draw-only pan/zoom frame never pays for it) and cached in a WeakMap so a
-// stream of pointer events over an unchanged domain reuses it, and it is GC'd with the
-// resolution. This mirrors the `lonSpanCache` WeakMap above.
+// 寿命（教訓 5.29 単一の真実源、単一の計算）: この索引は共有される `DisplayResolution`（`owners`、
+// `vertices`、`resolved.shapes`）の純粋関数なので、レンダラーと当たり判定がすでに共有している
+// (root, time, displayControl) の世代の同一性をキーにする。
+// 各世代で最初の当たり判定が呼ばれたときに遅延構築するため、描画だけのパンやズームのフレームでは
+// コストを払わない。構築後は WeakMap にキャッシュして変更のないドメインに対する連続ポインタ
+// イベントで再利用し、解決結果が破棄されるときに一緒にガベージコレクションする。
+// これは上の `lonSpanCache` の WeakMap と同じ構成である。
 //
-// WRAP 単一真実源: the candidate enumeration considers the SAME ±360° replicas the exact
-// test does — it walks the (small) set of world-turns at which a canonical vertex/area
-// could replicate to within reach of the cursor, querying the world-space index once per
-// turn. Any true hit's drawn replica is provably in this set (its canonical longitude
-// lies in the indexed data span), so no reachable replica is ever dropped (描画 ⊇ ヒット).
+// 周回の単一の真実源: 候補の列挙は正確な判定と同じ ±360° の複製を対象にする。
+// 元の位置の頂点や面情報が複製によってカーソル付近に現れうる少数の周回をたどり、
+// 世界座標の索引を周回ごとに 1 回検索する。真の当たりとなる描画済み複製はこの集合に含まれることが
+// 保証される（元の位置の経度が索引対象のデータ範囲内にあるため）。
+// そのため到達可能な複製を取りこぼすことはない（描画 ⊇ ヒット）。
 
-/** One indexed grabbable vertex: its id, owner, and owners-iteration position. */
+/** 索引に入れたつかめる頂点 1 つを表す。ID、所有者、および `owners` の反復位置を持つ。 */
 interface VertexRef {
   readonly vertexId: VertexId;
   readonly featureId: FeatureId;
   /**
-   * Position in the `owners` Map iteration — the candidate scan sorts by this so a
-   * distance TIE resolves to the SAME vertex the full scan's later-wins `<=` picks
-   * (共有頂点 / 同座標頂点 の tie-break を索引でも完全一致させる).
+   * `owners` Map の反復順における位置。距離が同値のとき、候補走査をこの値で並べ替えることで、
+   * 全件走査の後勝ちの `<=` と同じ頂点を選ぶ。これにより、共有頂点や同座標頂点の同値判定を
+   * 索引ありでも完全に一致させる。
    */
   readonly order: number;
 }
 
 /**
- * A per-generation broad-phase index over one `DisplayResolution`: an RBush over every
- * grabbable vertex (canonical lon=X, lat=Y) and one over every drawn area's bbox
- * (ref = its index in `resolved.shapes`). The `*Lon` extents bound the ±360° turn
- * enumeration the candidate queries walk.
+ * 1 つの `DisplayResolution` に対する世代ごとの広域探索索引。
+ * つかめる全頂点（元の位置の lon=X、lat=Y）の RBush と、描画済みの全面情報の外接矩形（ref は
+ * `resolved.shapes` の添字）の RBush を持つ。`*Lon` の範囲は、候補検索がたどる ±360° 周回の列挙を
+ * 制限するために使う。
  */
 interface HitIndex {
   readonly vertexIndex: SpatialIndex<VertexRef>;
@@ -561,45 +566,47 @@ interface HitIndex {
 }
 
 /**
- * Relative + absolute widening of the vertex broad-phase query box, so a vertex the
- * EXACT screen-distance test might accept exactly AT the grab radius is never pruned by
- * float rounding in the world↔screen round-trip (閾値ちょうどの距離 edge). Tiny — it only
- * over-includes; the exact test still decides the hit.
+ * 頂点の広域探索クエリ矩形を相対値と絶対値で広げる幅。世界座標と画面座標の往復変換に伴う浮動
+ * 小数点の丸め誤差によって、つかみ半径ちょうどで正確な画面距離判定に通るはずの頂点が
+ * 除外されないようにする（閾値ちょうどの距離の境界対策）。
+ * ごく小さい値であり、候補を広めに含めるだけなので、最終的な当たり判定は正確な判定が決める。
  */
 const BROAD_PHASE_EPS_REL = 1e-9;
 const BROAD_PHASE_EPS_ABS = 1e-9;
 
 /**
- * Cap on the NUMBER of ±360° turns the candidate enumeration will walk (a COUNT of
- * inclusive turns, compared as `turnHi − turnLo + 1 > cap` — Codex #3). A normal frame
- * walks ~3 turns (the data spans < 360°, plus the ±1 float-safety expansion); only a
- * pathological tiny-zoom frame (grab radius → a huge world span, or continuous
- * longitudes spanning many turns) would exceed this, and there the index gives no
- * benefit anyway — so we bail to the full scan (病的入力の安全性, same discipline as
- * `drawnLonOffsets` TAIL-LATENCY CLAMP / `MAX_WRAP_REPLICAS`).
+ * 候補列挙がたどる ±360° 周回の回数の上限（両端を含む周回数で、`turnHi − turnLo + 1 > cap` で
+ * 比較する、Codex #3）。通常のフレームでは約 3 周（データ範囲が 360° 未満、
+ * それに浮動小数点の安全策の ±1 周）しかたどらない。病的な極小ズーム（つかみ半径が巨大な世界座標
+ * 幅になる場合や、連続した経度が多数の周回にまたがる場合）のフレームだけがこれを超える。
+ * その状況では索引の利点もないため、全件走査へ切り替える（病的入力の安全性。
+ * `drawnLonOffsets` の最悪時の遅延の抑制や `MAX_WRAP_REPLICAS` と同じ方針）。
  */
 const MAX_BROAD_PHASE_TURNS = 1024;
 
-/** The per-`DisplayResolution` index cache (built lazily, GC'd with the resolution). */
+/**
+ * `DisplayResolution` ごとの索引キャッシュ。遅延構築され、解決結果と一緒にガベージ
+ * コレクションされる。
+ */
 const hitIndexCache = new WeakMap<DisplayResolution, HitIndex>();
 
 /**
- * TEST-ONLY toggle: force `liveHitTestAt` / `drawnAreaAt` to bypass the broad-phase
- * index and run the full linear scans, so a property test can assert the indexed and
- * un-indexed paths return byte-identical HitResults for the SAME inputs (索引ありなしで
- * ヒット結果が同一). Never toggled in production. Reset via `setHitIndexEnabledForTest(true)`.
+ * テスト専用の切り替え。`liveHitTestAt` と `drawnAreaAt` に広域探索索引を飛ばさせて全件の線形走査を
+ * 実行させる。同じ入力に対して索引ありとなしの経路がバイト単位で同じ HitResult を返すことを
+ * プロパティテストで確認するために使う。本番では切り替えない。
+ * 戻すときは `setHitIndexEnabledForTest(true)` を呼ぶ。
  */
 let hitIndexEnabled = true;
 export function setHitIndexEnabledForTest(enabled: boolean): void {
   hitIndexEnabled = enabled;
 }
 
-/** 解決 1 つにつき、種類ごとの地物 id の集合（{@link LiveHitTestInput.vertexOwnerKind}）。 */
+/** 解決結果 1 つごとの、種類別の地物 ID の集合（{@link LiveHitTestInput.vertexOwnerKind}）。 */
 const featureIdsByKindCache = new WeakMap<DisplayResolution, Map<FeatureKind, ReadonlySet<FeatureId>>>();
 
 /**
- * その解決の、種類が `kind` の地物の id。ポインタが動くたびに引くので、解決ごとに 1 度だけ作る
- * （頂点 1 つごとに地物の並びを探さない）。
+ * その解決結果で種類が `kind` の地物の ID 集合を返す。ポインタが動くたびに参照するため、
+ * 解決結果ごとに 1 度だけ作成し、頂点ごとに地物一覧を走査しないようにする。
  */
 function featureIdsOfKind(resolution: DisplayResolution, kind: FeatureKind): ReadonlySet<FeatureId> {
   let byKind = featureIdsByKindCache.get(resolution);
@@ -615,7 +622,7 @@ function featureIdsOfKind(resolution: DisplayResolution, kind: FeatureKind): Rea
   return ids;
 }
 
-/** The broad-phase index for `resolution`, built once and memoized by its identity. */
+/** `resolution` に対する広域探索索引を返す。1 度だけ構築し、その同一性をキーにキャッシュする。 */
 function getHitIndex(resolution: DisplayResolution): HitIndex {
   const cached = hitIndexCache.get(resolution);
   if (cached !== undefined) return cached;
@@ -627,10 +634,9 @@ function getHitIndex(resolution: DisplayResolution): HitIndex {
 function buildHitIndex(resolution: DisplayResolution): HitIndex {
   const { owners, vertices, resolved } = resolution;
 
-  // Vertex index: one zero-area point box per grabbable vertex at its canonical
-  // (lon, lat). `order` records the owners iteration index (undefined vertices are
-  // skipped exactly as the full scan skips them, but still advance the counter so the
-  // relative order of the DEFINED vertices matches the scan).
+  // 頂点索引。つかめる各頂点について、元の位置の `(lon, lat)` に面積 0 の点の外接矩形を 1 つ
+  // 入れる。`order` には `owners` の反復位置を記録する。undefined の頂点は全件走査と同様に
+  // 飛ばすが、有効な頂点の相対順が走査と一致するようにカウンタだけは進める。
   const vertexEntries: IndexEntry<VertexRef>[] = [];
   let vLonMin = Infinity;
   let vLonMax = -Infinity;
@@ -647,10 +653,10 @@ function buildHitIndex(resolution: DisplayResolution): HitIndex {
   }
   const vertexIndex = new SpatialIndex<VertexRef>().bulkLoad(vertexEntries);
 
-  // Area index: one bbox per drawn area, ref = its position in `resolved.shapes` (so a
-  // candidate scan sorted by ref reproduces the array-order「後勝ち」topmost rule). An
-  // area with an empty shape has no bbox and can contain no point, so it is omitted
-  // (its exact test is a no-op too — 教訓 5.18).
+  // 面情報索引。描画済みの各面情報について外接矩形を 1 つ入れ、ref には `resolved.shapes` 内の
+  // 位置を入れる。これにより、ref 順で並べ替えた候補走査が配列順の「後勝ち」の上下規則を再現する。
+  // 形状が空の面情報は外接矩形を持たずどの点も含み得ないため登録しない。
+  // 正確な判定でも何もしない（教訓 5.18）。
   const areaEntries: IndexEntry<number>[] = [];
   let aLonMin = Infinity;
   let aLonMax = -Infinity;
@@ -672,28 +678,27 @@ function buildHitIndex(resolution: DisplayResolution): HitIndex {
 }
 
 /**
- * The grabbable-vertex candidates whose nearest drawn ±360° replica could fall within
- * the screen-px grab radius of the cursor — a conservative SUPERSET of the vertices the
- * full scan would test as within reach, returned in owners iteration order (so the
- * caller's later-wins `<=` tie-break is byte-identical). Returns `null` when the index
- * cannot be applied soundly (index disabled / no wrap frame / unmeasured zoom /
- * pathological turn span), signalling the caller to fall back to the full scan.
+ * 最も近い描画済みの ±360° 複製がカーソルから画面座標のつかみ半径内に収まりうる、
+ * つかめる頂点の候補を返す。全件走査が到達範囲内として判定する頂点をすべて含む保守的な上位
+ * 集合であり、`owners` の反復順で返す（そのため呼び出し側の後勝ちの `<=` による同値判定がバイト
+ * 単位で一致する）。索引を正しく使えない場合（索引が無効、`wrap` がない、ズームが未計測、
+ * 周回幅が病的に広い）は `null` を返し、全件走査を代わりの処理として使うよう呼び出し側に知らせる。
  */
 function vertexCandidates(
   hitIndex: HitIndex,
   worldPoint: WorldCoordinate,
   wrap: WrapFrame,
 ): VertexRef[] | null {
-  // `degenerateZoom` (unmeasured camera): `worldToScreen` collapses every point to the
-  // viewport centre, so world-space proximity says NOTHING about screen proximity — a
-  // world candidate box would prune vertices the exact screen test accepts. Full scan
-  // (Codex fix-forward #2; same sentinel discipline as vtransform's degenerate guards).
+  // `degenerateZoom`（未計測のカメラ）のとき、`worldToScreen` はすべての点を表示領域の
+  // 中央につぶす。そのため世界座標での近さは画面座標での近さを示さず、世界座標の候補矩形を使うと
+  // 正確な画面判定に通るはずの頂点を除外してしまう。ここでは全件走査を行う（Codex fix-forward #2。
+  // vtransform の不正ズーム用ガードと同じ番兵値の方針）。
   if (!hitIndexEnabled || wrap === undefined || wrap.degenerateZoom) return null;
   const lonExtent = hitIndex.vertexLon;
-  if (lonExtent === undefined) return []; // no grabbable vertices → no candidates
+  if (lonExtent === undefined) return []; // つかめる頂点がないため候補なし。
   const worldLon = worldPoint.lon;
   const worldLat = worldPoint.lat;
-  const marginDeg = wrap.marginDeg; // = radiusPx / zoom (world radius of the screen-px grab)
+  const marginDeg = wrap.marginDeg; // `radiusPx / zoom` に相当する、画面座標のつかみ半径の世界座標での半径。
   if (
     !Number.isFinite(worldLon) ||
     !Number.isFinite(worldLat) ||
@@ -702,7 +707,8 @@ function vertexCandidates(
   ) {
     return null;
   }
-  // Widen the world grab radius by a float-safety epsilon (see BROAD_PHASE_EPS_*).
+  // 浮動小数点の丸め誤差に対する安全幅で、世界座標のつかみ半径を広げる（`BROAD_PHASE_EPS_*` を
+  // 参照）。
   const m = marginDeg * (1 + BROAD_PHASE_EPS_REL) + BROAD_PHASE_EPS_ABS;
   const refs = collectCandidateRefs(hitIndex.vertexIndex, worldLon, worldLat, m, lonExtent);
   if (refs === null) return null;
@@ -711,24 +717,25 @@ function vertexCandidates(
 }
 
 /**
- * The drawn-area candidates (indices into `resolved.shapes`) whose bbox contains the
- * cursor at some ±360° replica — a SUPERSET of the areas whose exact containment could
- * hold, returned in ascending array order (so the「後勝ち」topmost rule is preserved).
- * Returns `null` to fall back to the full scan (index disabled / no wrap frame /
- * pathological turn span). Containment is exact (no grab radius), so only a tiny float
- * epsilon widens the point query.
+ * ±360° のいずれかの複製位置で外接矩形がカーソルを含む、描画対象の面情報候補（`resolved.shapes` の
+ * 添え字）を返す。厳密な包含判定が成り立ちうる面情報の集合を必ず包含する上位集合であり、
+ * 配列の昇順で返すため「後勝ち」の最前面ルールが保たれる。
+ *
+ * インデックス無効、周回フレーム無し、または周回数が異常に大きい場合は `null` を返し、
+ * 全件走査に切り替える。包含判定は厳密でつかみ半径を持たないため、点検索の範囲は極小の浮動小数点
+ * イプシロンだけ広げる。
  */
 function areaCandidates(
   hitIndex: HitIndex,
   worldPoint: WorldCoordinate,
   wrap: WrapFrame,
 ): number[] | null {
-  // Degenerate (unmeasured) zoom → full scan, same reasoning as vertexCandidates: the
-  // area-body containment is world-space, but its `drawnLonOffsets` enumeration depends
-  // on the frame; keep the two paths' applicability rule identical (Codex #2).
+  // ズームがつぶれている（未計測の）場合は全件走査にする。理由は `vertexCandidates` と同じである。
+  // 面情報本体の包含判定は世界座標で行うが、`drawnLonOffsets` の列挙はフレームに依存する。
+  // そのため、2 つの経路の適用規則を同一にする（Codex #2）。
   if (!hitIndexEnabled || wrap === undefined || wrap.degenerateZoom) return null;
   const lonExtent = hitIndex.areaLon;
-  if (lonExtent === undefined) return []; // no drawn areas
+  if (lonExtent === undefined) return []; // 描画対象の面情報が無い。
   const worldLon = worldPoint.lon;
   const worldLat = worldPoint.lat;
   if (!Number.isFinite(worldLon) || !Number.isFinite(worldLat)) return null;
@@ -745,16 +752,16 @@ function areaCandidates(
 }
 
 /**
- * Gather every index entry ref whose bbox (widened by `m`) overlaps the cursor at some
- * ±360° world-turn — the shared broad-phase enumeration for vertices and areas.
+ * ±360° のいずれかの周回位置で、`m` だけ広げた外接矩形がカーソルと重なるインデックス項目の
+ * 参照をすべて集める。頂点と面情報で共通して使う、粗い候補抽出処理である。
  *
- * A canonical geometry whose lon lies in `[lonExtent.min, lonExtent.max]` replicates to
- * within `m` of the cursor only at turns `k` where `worldLon − k·period ∈ [min−m, max+m]`
- * — a tiny contiguous integer range (≈ span/period + 1, normally 1–2). We query the
- * world-space index once per turn `k` with the box centred at `worldLon − k·period`
- * (latitude never wraps), dedup refs across turns, and return them. `null` signals an
- * out-of-range / pathological turn span so the caller falls back to the full scan
- * (病的入力の安全性).
+ * 経度が `[lonExtent.min, lonExtent.max]` にある基準の形状がカーソルから距離 `m` 以内に
+ * 複製されるのは、`worldLon − k·period ∈ [min−m, max+m]` を満たす周回 `k` だけである。
+ * これは小さな連続整数範囲（おおよそ span/period + 1、通常は 1〜2）になる。
+ * 周回 `k` ごとに `worldLon − k·period` を中心とした外接矩形で世界座標のインデックスを 1 回ずつ
+ * 検索し、周回をまたぐ参照の重複を除いて返す。緯度は周回しない。
+ * 周回範囲が範囲外または異常に大きい場合は `null` を返し、呼び出し側で全件走査に切り替える（病的
+ * 入力の安全性）。
  */
 function collectCandidateRefs<Ref>(
   index: SpatialIndex<Ref>,
@@ -763,19 +770,20 @@ function collectCandidateRefs<Ref>(
   m: number,
   lonExtent: { readonly min: number; readonly max: number },
 ): Ref[] | null {
-  // ±1-turn float-boundary expansion — the SAME widening `drawnLonOffsets` applies to
-  // the exact path's cursor window (Codex fix-forward #1): the raw ceil/floor bounds can
-  // round past an exact k·period boundary and drop the very turn whose replica sits at
-  // the grab radius. One extra turn per side dwarfs any rounding error; the extra turns
-  // only add (usually empty) index queries, and the exact test still decides every hit,
-  // so the candidate set stays a SUPERSET of the exact path's reachable replicas.
+  // 浮動小数点境界への対策として ±1 周広げる。これは厳密な判定経路のカーソル範囲に
+  // `drawnLonOffsets` が適用するのと同じ拡張である（Codex fix-forward #1）。
+  // ceil や floor をそのまま使うと、k·period の厳密な境界を丸めで越えてしまい、
+  // 複製がちょうどつかみ半径にある周回を取りこぼすおそれがある。
+  // 両側に 1 周ずつ足せば丸め誤差より十分に大きい。増えた周回で増えるのはたいてい空のインデックス
+  // 検索だけであり、最終的な当たりは厳密な判定が決める。したがって候補集合は、
+  // 厳密な判定経路が到達できる複製の上位集合に保たれる。
   const turnLo = Math.ceil((worldLon - lonExtent.max - m) / LONGITUDE_PERIOD) - 1;
   const turnHi = Math.floor((worldLon - lonExtent.min + m) / LONGITUDE_PERIOD) + 1;
   if (!Number.isSafeInteger(turnLo) || !Number.isSafeInteger(turnHi)) return null;
-  if (turnHi < turnLo) return []; // no replica near the cursor
-  // COUNT-based cap (Codex #3): the walked turn COUNT is (turnHi − turnLo + 1);
-  // exceeding MAX_BROAD_PHASE_TURNS bails to the full scan (pathological zoom — the
-  // index would win nothing there anyway).
+  if (turnHi < turnLo) return []; // カーソル付近に複製が無い。
+  // 走査する周回数に基づく上限である（Codex #3）。走査回数は `turnHi − turnLo + 1` で、
+  // `MAX_BROAD_PHASE_TURNS` を超えたら全件走査に切り替える。
+  // そのような異常なズームではインデックスによる高速化は見込めない。
   if (turnHi - turnLo + 1 > MAX_BROAD_PHASE_TURNS) return null;
   const seen = new Set<Ref>();
   const out: Ref[] = [];
@@ -795,10 +803,10 @@ function collectCandidateRefs<Ref>(
 }
 
 /**
- * The topmost DRAWN AREA under `worldPoint`, narrowed by the broad-phase area index — a
- * candidate SET (bbox-near the cursor) whose members run the EXACT {@link areaContainsPoint}
- * in `resolved.shapes` array order, so the result equals {@link drawnAreaAtPoint} exactly.
- * Falls back to the full scan when the index does not apply.
+ * `worldPoint` の下にある最前面の描画済み面情報を返す。粗い面情報インデックスでカーソル付近の外接
+ * 矩形を持つ候補集合に絞り込み、各候補に対して `resolved.shapes` の配列順で厳密な
+ * {@link areaContainsPoint} を実行する。そのため結果は {@link drawnAreaAtPoint} と完全に一致する。
+ * インデックスを適用できない場合は全件走査に切り替える。
  */
 function drawnAreaAtPointIndexed(
   areas: readonly ResolvedDisplayShape[],
@@ -813,19 +821,20 @@ function drawnAreaAtPointIndexed(
   let hit: FeatureId | null = null;
   for (const i of candidates) {
     const area = areas[i]!;
-    // FR-113 click-through for hidden areas (see drawnAreaAtPoint) — applied identically
-    // in the indexed path so the index result stays byte-identical to the full scan.
+    // FR-113 に基づき、非表示の面情報は透過して背後にクリックを通す（`drawnAreaAtPoint` を参照）。
+    // 全件走査と結果が完全に一致するよう、インデックス経由の経路でも同じ条件を適用する。
     if (visibleIds !== null && !visibleIds.has(area.featureId) && !alsoDrawn.has(area.featureId)) {
       continue;
     }
-    if (areaContainsPoint(area, worldPoint, wrap)) hit = area.featureId; // later (top) area wins
+    if (areaContainsPoint(area, worldPoint, wrap)) hit = area.featureId; // 後にある（最前面の）面情報を優先する。
   }
   return hit;
 }
 
 /**
- * `worldPoint` の所で、描画列のいちばん上に描かれている面情報（無ければ null）。選択の当たり判定
- * （{@link liveHitTestAt} の面の段）と {@link drawnAreaAt} は、どちらもこの 1 本で答える。
+ * `worldPoint` の位置で描画列の最前面に描かれている面情報を返す。無ければ `null` を返す。
+ * 選択の当たり判定（{@link liveHitTestAt} の面情報の段階）と {@link drawnAreaAt} は、
+ * どちらもこの関数だけで判定する。
  */
 function topDrawnArea(
   resolution: DisplayResolution,
@@ -834,25 +843,27 @@ function topDrawnArea(
   worldPoint: WorldCoordinate,
   wrap: WrapFrame,
 ): FeatureId | null {
-  // **「必ず描く」ものは面の列のいちばん上にある**（設計書 §D.6 の規則 1・3。
-  // 増分 4 の手直し B7 / 現状.md B47）。選択中の地物と親までの道筋は、表示条件で
-  // 隠れていても・FR-42 に畳まれていても描かれる ―― ところが当たり判定は
-  // `resolved.shapes` と `visibleIds` しか見ていなかったので、**描かれている州の
-  // 真上を押すと親の集約地物が選ばれ、州が選択から外れて消えた**（編集モードの
-  // 選択は増分 4 で表に出たので、これは日常的に起きる）。描いたものは掴める、を
-  // ここで閉じる（描画 ⊇ ヒット）。
+  // 必ず描画する要素は面情報の列の最前面に置かれる（設計書 §D.6 の規則 1・3。
+  // 増分 4 の手直し B7 / 現状.md B47）。選択中の地物と上位領域までの経路は、
+  // 表示条件で隠れていても、FR-42 で折り畳まれていても描画される。
+  // ところが以前の当たり判定は `resolved.shapes` と `visibleIds` しか見ていなかったため、
+  // 描かれている州の上をクリックすると親の集約地物が選ばれ、州が選択から外れて消えていた。
+  // 編集モードの選択は増分 4 で表に出たため、これは日常的に起きていた。
+  // 描画されたものは選択できるという関係（描画 ⊇ ヒット）をここで保証する。
   //
-  // 上から先に見る列は、描画と同じく選んだ地物そのもの（今の深さで描かれているものか、塗って
-  // 足したもの）だけ。今の深さで描かれている上位領域は描画列の元の場所で当たる（表示条件で
-  // 隠れていても描いているので、`path.ids` を表示条件の門の例外として渡す）。
+  // 上から先に判定する列は、描画と同じく選択した地物そのもの（現在の深さで描画されているものか、
+  // 塗りを補って追加したもの）だけである。現在の深さで描画されている上位領域は、
+  // 描画列の元の位置で判定する。表示条件で隠れていても描画されているため、`path.ids` を表示
+  // 条件による除外の例外として渡す。
   //
-  // **枠線だけで描く上位領域（と深さで開いている選んだ集約地物）は当たらない**（B128）。
-  // それを塗って上に重ねていたので、横の地物を押すと上位領域が選ばれていた。何を足すか・
-  // 塗るか枠線だけか・どの順に積むかは、描画と同じ `selectionPathFor`（決め方は
-  // `missingAlwaysDrawnDecisions` の 1 本）だけを読む（教訓 5.29・5.44）。
+  // 枠線だけで描く上位領域と、現在の深さで展開されている選択中の集約地物は当たり判定の対象にしない
+  // （B128）。以前はそれらを塗って上に重ねていたため、隣の地物をクリックすると上位領域が
+  // 選ばれていた。何を追加するか、塗るか枠線だけにするか、どの順に重ねるかは、
+  // 描画と同じ `selectionPathFor`（決定処理は `missingAlwaysDrawnDecisions` の 1 つ）だけを参照する
+  // （教訓 5.29・5.44）。
   const path = selectionPathFor(resolution, activeFeature, visibleIds);
   const raisedShapes = path.hitOnTop;
-  // 描画列の最後（＝いちばん上）から見る。
+  // 描画列の末尾（最前面）から走査する。
   for (let i = raisedShapes.length - 1; i >= 0; i -= 1) {
     const shape = raisedShapes[i]!;
     if (areaContainsPoint(shape, worldPoint, wrap)) return shape.featureId;
@@ -867,145 +878,144 @@ function topDrawnArea(
   );
 }
 
-/** The inputs the display-control-aware area lookup needs (the live root + time + control). */
+/** 表示制御を考慮した面情報検索に必要な入力（現在のルート、歴上点、表示制御）。 */
 export interface DrawnAreaAtPointInput {
   readonly root: DomainProject;
   readonly time: TimePoint;
   /**
-   * The display-control (FR-42 / FR-43) the frame drew with: global depth N +
-   * individual focus M. The lookup resolves the SAME aggregate/real shape set the
-   * renderer fills (committed-features), so what is returned is exactly what is
-   * drawn. When omitted, falls back to N=0 / no focus (the renderer default).
+   * そのフレームの描画に使った表示制御（FR-42 / FR-43）。
+   * 全体の階層深度 N と個別フォーカス M を含む。検索はレンダラー（`committed-features`）が
+   * 塗りつぶすのと同じ集約地物・実形状の集合を解決するため、返る地物は描画されているものと正確に
+   * 一致する。省略時はレンダラーの既定値である N=0・フォーカス無しになる。
    */
   readonly displayControl?: DisplayControlInput | undefined;
   /**
-   * The FR-113 display filter the frame drew with. A hidden area is CLICK-THROUGH here
-   * too, so the 所属変更 pick never resolves to a feature the map does not draw
-   * (単一真実源 — draw == hit == tool target). Omitted / inert ⇒ every drawn area is a
-   * candidate (unchanged).
+   * そのフレームの描画に使った FR-113 の表示フィルタ。ここでも非表示の面情報は透過して背後に
+   * クリックを通すため、所属変更の対象選択で地図に描かれていない地物が選ばれることはない（単一の
+   * 真実源。描画 == 当たり判定 == ツールの対象）。省略時や無効時は、すべての描画済み面情報が
+   * 候補になる。
    */
   readonly filter?: FilterState | undefined;
   /**
-   * The camera + viewport the frame drew with, used to enumerate the EXACT ±360°
-   * wrap turns the renderer painted each area at (`wrapTurnsForLonSpan`). When
-   * omitted, falls back to a fixed ±1 turn probe (the previous behaviour).
+   * そのフレームの描画に使ったカメラと表示領域。レンダラーが各面情報を描画した ±360° の周回を、
+   * `wrapTurnsForLonSpan` で正確に列挙するために使う。省略時は従来の動作どおり、
+   * 固定で ±1 周を探索する。
    */
   readonly wrap?: { readonly camera: Camera; readonly viewport: Viewport } | undefined;
   /**
-   * 選択中の地物。深さで畳まれていても表示条件で隠れていても描かれるので（設計書 §D.6 の規則 1）、
-   * 渡すと、描かれているとおりに当たる。
+   * 選択中の地物。階層深度で折り畳まれていても表示条件で隠れていても描画されるため（設計書 §D.6 の
+   * 規則 1）、この値を渡すと描画どおりに当たり判定を行う。
    */
   readonly activeFeature?: FeatureId | null | undefined;
 }
 
 /**
- * The topmost DRAWN AREA whose resolved (drawn) shape contains `worldPoint`, else
- * null — resolved through the U34 display pipeline against the supplied
- * display-control, i.e. the EXACT set the renderer draws and the main hit-test
- * (`liveHitTestAt`) area branch picks (単一真実源).
+ * 解決済み（描画対象）の形状が `worldPoint` を含む最前面の描画済み面情報を返す。
+ * 無ければ `null` を返す。指定された表示制御で U34 の表示パイプラインを通して解決するため、
+ * 対象集合はレンダラーが描画するもの、および通常の当たり判定（`liveHitTestAt`）の面情報の分岐が
+ * 選ぶものと正確に一致する（単一の真実源）。
  *
- * WHY THIS EXISTS (bughunt — 対象面探索が displayControl を無視): a raw
- * `live-lookup.leafAtPoint` tests every committed leaf body regardless of what is
- * drawn. With the default N=0 the map shows top-level AGGREGATES rolled up and OMITS
- * the child leaves, so a click on an aggregate body resolves to a HIDDEN child leaf
- * (描画されていないものが選ばれる, 二重真実源). THIS lookup — the same {@link topDrawnArea}
- * `liveHitTestAt` uses — answers「カーソル下でユーザーが実際に見ている面情報は何か」: at N=0
- * that is the AGGREGATE, honouring the store's display-control, the FR-113 filter, the
- * selection path drawn on top and the renderer's ±360° wrap turns. Points / lines are not
- * considered: a click on one answers with the area drawn beneath it.
+ * 理由（bughunt。対象面探索が displayControl を無視していた）: `live-lookup.leafAtPoint` を直接
+ * 呼ぶと、描画内容にかかわらず確定済みの全末端地物を判定してしまう。
+ * 既定の N=0 では地図上に最上位の集約地物だけが表示され、子の末端地物は省略される。
+ * そのため集約地物をクリックしても、非表示の子末端地物が選ばれていた（描画されていないものが
+ * 選ばれる、二重の真実源）。この関数は `liveHitTestAt` と同じ {@link topDrawnArea} を使い、
+ * 「カーソル下でユーザーが実際に見ている面情報は何か」に答える。
+ * ストアの表示制御、FR-113 の表示フィルタ、最前面に描かれる選択経路、レンダラーの ±360° の周回を
+ * 考慮するため、N=0 では集約地物が返る。点情報と線情報は対象外とし、それらの上をクリックした場合は
+ * 背後に描かれている面情報を返す。
  *
- * 結合の道具の対象と、所属変更の道具の対象・行き先はこれで選ぶ（要件定義書の原則 11。集約地物も対象にできる）。
- * NOT the target lookup of リング編集 / 穴あけ / ナイフ (HB3-16 / W3-A): those are LEAF
- * operations whose target must stay reachable while the map is aggregated, so they pick
- * through the raw `leafAtPoint` + an FR-113 visibility gate and draw their OWN target
- * emphasis (resolved from the SAME `leafShapeAt`), which is what makes an
- * aggregated-but-picked leaf visible.
+ * 合体（結合）ツールの対象と、所属変更ツールの対象・移動先はこれで選ぶ（要件定義書の原則 11。
+ * 集約地物も対象にできる）。リング編集・穴あけ・分割ツールの対象検索には使わない（HB3-16 / W3-A）。
+ * これらは末端地物への操作であり、集約表示中でも対象を選べる必要がある。
+ * そのため、生の `leafAtPoint` と FR-113 の表示判定で対象を選び、同じ `leafShapeAt` から解決した
+ * 独自の対象強調を描画することで、集約状態でも選択した末端地物を見えるようにしている。
  */
 export function drawnAreaAt(
   input: DrawnAreaAtPointInput,
   worldPoint: WorldCoordinate,
 ): FeatureId | null {
   const control = input.displayControl ?? DEFAULT_DISPLAY_CONTROL;
-  // The SAME shared resolution committed-features draws and liveHitTestAt hits, computed
-  // once per (root, time, control) generation (教訓 5.29, bughunt2 perf). The tool click
-  // then reuses the frame's already-resolved area set instead of rebuilding the whole
-  // hierarchy/display pipeline a second/third time per interaction.
+  // `committed-features` の描画および `liveHitTestAt` の当たり判定と同一の共通解決結果であり、
+  // `(root, time, control)` の世代ごとに 1 回だけ計算する（教訓 5.29、bughunt2 perf）。
+  // ツールのクリック時は階層・表示パイプラインを何度も再構築せず、そのフレームで解決済みの面情報
+  // 集合を再利用する。
   const resolution = resolveDisplayFor(input.root, input.time, control);
-  // The pick has no own grab radius; an area body click resolves by world containment, so
-  // the cursor window margin is just the default grab radius (over-includes ≤1 turn, never
-  // under-includes a containing replica — see drawnLonOffsets TAIL-LATENCY CLAMP).
+  // 面情報の選択は独自のつかみ半径を持たず、世界座標での包含判定で決まる。
+  // そのためカーソル範囲の余白には既定のつかみ半径を使う。
+  // これにより最大 1 周多めに含むことはあっても、包含する複製を取りこぼすことはない
+  // （`drawnLonOffsets` の最悪時の遅延の抑制を参照）。
   const wrap = buildWrapFrame(input.wrap, worldPoint.lon, DEFAULT_HIT_RADIUS_PX);
-  // FR-113: exclude filter-hidden areas from the search (draw == hit target).
+  // FR-113 に基づき、表示フィルタで隠された面情報を検索対象から除く（描画 == 当たり判定の対象）。
   const filtered = resolveFilteredDisplay(resolution, input.filter ?? DEFAULT_FILTER_STATE);
   const visibleIds = filtered === null ? null : filtered.visibleIds;
   return topDrawnArea(resolution, visibleIds, input.activeFeature ?? null, worldPoint, wrap);
 }
 
-/** The inputs the rubber-band rectangle vertex lookup needs (live root + time + control). */
+/** 矩形範囲選択の頂点検索に必要な入力（現在のルート、歴上点、表示制御）。 */
 export interface VerticesInRectangleInput {
   readonly root: DomainProject;
   readonly time: TimePoint;
   /**
-   * The display-control (FR-42 / FR-43) the frame drew with. The lookup enumerates the
-   * SAME grabbable vertex set the renderer draws and `liveHitTestAt` grabs (単一真実源:
-   * an aggregated / omitted feature's vertices are not drawn, so they are not selectable
-   * by a rubber-band either). When omitted, falls back to N=0 / no focus (the default).
+   * そのフレームの描画に使った表示制御（FR-42 / FR-43）。
+   * レンダラーが描画し `liveHitTestAt` が選択対象にするのと同じ、掴める頂点集合を列挙する（単一の
+   * 真実源。集約や省略で描かれていない地物の頂点は、矩形範囲選択でも選ばれない）。
+   * 省略時は既定値の N=0・フォーカス無しになる。
    */
   readonly displayControl?: DisplayControlInput | undefined;
   /**
-   * The FR-113 display filter the frame drew with. A rubber-band never selects the
-   * vertices of a filter-hidden feature (its handles are not drawn), matching the click
-   * hit-test's母集合 (単一真実源, 描画 ⊇ ヒット). Omitted / inert ⇒ unchanged.
+   * そのフレームの描画に使った FR-113 の表示フィルタ。表示フィルタで隠された地物はハンドルが
+   * 描画されないため、矩形範囲選択でもその頂点を選ばない。
+   * これによりクリックの当たり判定と母集合をそろえる（単一の真実源、描画 ⊇ ヒット）。
+   * 省略時や無効時は動作を変えない。
    */
   readonly filter?: FilterState | undefined;
   /**
-   * The camera + viewport the frame drew with. Supplied so the rubber-band enumerates the
-   * SAME ±360° wrap turns the renderer painted each vertex at (`wrapTurnsForLonSpan`, via
-   * {@link drawnLonOffsets}) — the SAME helper the CLICK hit-test (`liveHitTestAt` step 1)
-   * uses. Without it a vertex is tested at its canonical longitude only, so a rubber-band
-   * drawn around a vertex VISIBLE (and click-grabbable) only as a +360° replica selected
-   * NOTHING — the rectangle/click parity broke (描画 ⊇ クリック ⊋ 矩形). When omitted, the
-   * canonical ±1-turn set is enumerated (the previous behaviour, unchanged for a single
-   * non-wrapped frame / unit tests).
+   * そのフレームの描画に使ったカメラと表示領域。レンダラーが各頂点を描画した ±360° の周回を、
+   * `wrapTurnsForLonSpan` 経由の {@link drawnLonOffsets} で列挙するために渡す。
+   * これはクリックの当たり判定（`liveHitTestAt` の手順 1）と同じヘルパーである。
+   * 以前は頂点を基準経度だけで判定していたため、+360° の複製としてだけ見えていてクリックでは掴める
+   * 頂点を矩形で囲んでも何も選ばれなかった（描画 ⊇ クリック ⊋ 矩形）。
+   * 省略時は従来どおり基準位置から ±1 周を列挙する（周回しない単一フレームや単体テストの動作は
+   * 変わらない）。
    */
   readonly wrap?: { readonly camera: Camera; readonly viewport: Viewport } | undefined;
 }
 
 /**
- * The vertices inside the WORLD-space rectangle spanned by opposite corners `a`, `b`
- * (FR-80 range select), backing U22's {@link RectangleResolver}. Returns the SINGLE
- * owner + its contained vertices, or `null` when the rectangle contains no grabbable
- * vertex (教訓 5.18: a real "nothing inside" answer, distinct from a single owner).
+ * 対角の 2 点 `a` と `b` が張る世界座標の矩形内にある頂点を返す（FR-80 範囲選択）。
+ * U22 の {@link RectangleResolver} の実装である。単一の所有地物と、その矩形内に含まれる頂点の集合を
+ * 返す。掴める頂点が矩形内に無い場合は `null` を返す（教訓 5.18。
+ * 単一の所有地物がある場合と区別して「中に何も無い」という結果を正しく表す）。
  *
- * SINGLE TRUTH SOURCE (教訓 5.29): the candidate vertices come from the SAME shared
- * display resolution's `owners` map (`VertexId → owning FeatureId`, restricted to
- * features drawn with their own real shape) + `vertices` store the draw path and the
- * click hit-test already use — so a rubber-band grabs EXACTLY the vertices the user
- * sees, and an aggregation-omitted / derived vertex is never selected (描画 ⊇ ヒット).
+ * 単一の真実源（教訓 5.29）: 候補頂点は、描画経路とクリックの当たり判定がすでに使っている共通の表示
+ * 解決結果の `owners` マップ（`VertexId → owning FeatureId`。
+ * 自身の実形状で描画された地物に限定）と `vertices` ストアから取得する。
+ * これにより矩形範囲選択はユーザーに見えている頂点だけを正確に掴み、集約で省略された頂点や派生
+ * 頂点は選ばれない（描画 ⊇ ヒット）。
  *
- * ONE OWNER (FR-81 / the reducer contract): U22's vertex selection has a single owner,
- * so the resolver returns one. The FIRST grabbable owner whose vertex lies in the box
- * wins (the same "first owner wins" convention the vertex-proximity hit uses), and only
- * THAT owner's contained vertices are returned; vertices of other owners inside the box
- * are ignored — a rubber-band across two features selects the first one's vertices.
+ * 単一の所有地物（FR-81 / リデューサーの規約）: U22 の頂点選択は所有地物を 1 つしか持たないため、
+ * この関数も 1 つだけ返す。矩形内に頂点を持つ最初の掴める所有地物を採用し（近接頂点の当たり判定と
+ * 同じ先勝ちの規約）、その所有地物に含まれる頂点だけを返す。
+ * 矩形内にある別の所有地物の頂点は無視するため、2 つの地物をまたいで囲んだ場合は最初の地物の頂点が
+ * 選ばれる。
  *
- * The rectangle is world-axis-aligned (lon/lat): a vertex is inside when its longitude
- * is within [min lon, max lon] and its latitude within [min lat, max lat] of the two
- * corners (inclusive of the edges). Latitude is never wrapped.
+ * 矩形は世界座標の軸（経度・緯度）に沿う。2 点の最小・最大に対して、経度が `[min lon, max lon]`、
+ * 緯度が `[min lat, max lat]`（境界を含む）の範囲にある頂点を内部とみなす。緯度は周回しない。
  *
- * WRAP 単一真実源 (bughunt — 敵対レビュー CONFIRMED: 矩形が ±360° 複製を取りこぼす): the
- * renderer draws each vertex once per ±360° turn its longitude overlaps the view, and the
- * CLICK hit-test grabs any drawn replica (`liveHitTestAt` step 1 → {@link drawnLonOffsets}).
- * The rubber-band's world corners come from the SAME renderer inverse, so when the map is
- * panned/wrapped the box carries the CONTINUOUS longitude at the visible replica (e.g. ≈360
- * for a canonical lon-0 vertex shown one turn east), NOT the canonical value. Testing the
- * raw stored lon against [lonMin, lonMax] therefore MISSED the very replica the user drew
- * the box around (描画 ⊇ クリック ⊋ 矩形). We now enumerate the SAME `drawnLonOffsets` the
- * click path uses — per vertex, offsets clamped to the box's own lon window — and a vertex
- * is inside when ANY replica lon `c.lon + off` falls in [lonMin, lonMax] (a Set keeps a
- * vertex whose two replicas both land in a very wide box from being added twice). With no
- * `wrap` frame `drawnLonOffsets` yields the canonical ±1 set, so the canonical offset 0 is
- * always among the probes and an unpanned box behaves exactly as before.
+ * 周回の単一の真実源（bughunt。敵対レビューで確認済み: 矩形が ±360° 複製を取りこぼしていた）: レン
+ * ダラーは頂点の経度が表示領域と重なる ±360° の周回ごとに頂点を 1 回ずつ描画し、
+ * クリックの当たり判定は描かれた複製をどれでも掴める（`liveHitTestAt` の手順 1 から
+ * {@link drawnLonOffsets} を呼ぶ）。矩形範囲選択の 2 点の世界座標も同じレンダラーの逆変換から
+ * 得られるため、地図を移動・周回させると、矩形には基準値ではなく見えている複製の連続した経度が入る
+ * （例: 東へ 1 周分表示された基準経度 0 の頂点なら約 360）。
+ * そのため保存されている生の経度を `[lonMin, lonMax]` と比較すると、ユーザーが囲んだ複製そのものを
+ * 取りこぼしていた（描画 ⊇ クリック ⊋ 矩形）。現在はクリック経路と同じ `drawnLonOffsets` で、
+ * 矩形自身の経度範囲に収まるオフセットを頂点ごとに列挙し、いずれかの複製の経度 `c.lon + off` が
+ * `[lonMin, lonMax]` に入れば内部とみなす。非常に広い矩形に同一頂点の複製が 2 つ入った場合でも、
+ * Set によって二重に追加されることはない。`wrap` フレームが無い場合、`drawnLonOffsets` は基準
+ * 位置から ±1 周の集合を返すため、オフセット 0 が必ず探索に含まれ、移動していない矩形は従来どおり
+ * 動作する。
  */
 export function verticesInRectangle(
   input: VerticesInRectangleInput,
@@ -1013,26 +1023,27 @@ export function verticesInRectangle(
   b: WorldCoordinate,
 ): RectangleHit | null {
   const control = input.displayControl ?? DEFAULT_DISPLAY_CONTROL;
-  // The SAME (root, time, control) resolution committed-features draws and liveHitTestAt
-  // grabs against: `owners` is the grabbable vertex → owner map, `vertices` the store.
+  // `committed-features` の描画および `liveHitTestAt` の当たり判定と同じ `(root, time, control)` の
+  // 解決結果を使う。`owners` は掴める頂点から所有地物へのマップ、`vertices` は頂点ストアである。
   const resolution = resolveDisplayFor(input.root, input.time, control);
   const { vertices } = resolution;
-  // FR-113: a filter-hidden owner exposes no grabbable vertex (same母集合 the click path
-  // and the renderer use), so its vertices are excluded from the rubber-band (教訓 5.29).
-  // 隠れている持ち主の頂点でも、見えている別の地物が引いていればその地物の頂点（B42）。
+  // FR-113 に基づき、表示フィルタで隠された所有地物は掴める頂点を持たない（クリック経路・レン
+  // ダラーと同じ母集合）。そのため矩形範囲選択から除外する（教訓 5.29）。
+  // 隠れている所有地物の頂点であっても、表示されている別の地物が参照していれば、
+  // その地物の頂点として扱う（B42）。
   const owners = vertexOwnersUnderFilter(resolution, input.filter ?? DEFAULT_FILTER_STATE);
   const lonMin = a.lon < b.lon ? a.lon : b.lon;
   const lonMax = a.lon < b.lon ? b.lon : a.lon;
   const latMin = a.lat < b.lat ? a.lat : b.lat;
   const latMax = a.lat < b.lat ? b.lat : a.lat;
 
-  // WRAP frame for the SAME `drawnLonOffsets` enumeration the click hit-test uses (single
-  // truth source). The rectangle has no cursor point, so we centre the drawn-turn clamp on
-  // the box's own lon range: cursorLon = the box centre, marginDeg = the box half-width plus
-  // the default grab radius in degrees. `buildWrapFrame` adds the grab-radius margin itself
-  // (radiusPx/zoom), so passing the half-width AS that radius keeps the clamp window ⊇ the
-  // box — a replica can land in the box only within this window, so no in-box replica is ever
-  // dropped by the tail-latency clamp (see drawnLonOffsets), and offset 0 always resolves.
+  // クリックの当たり判定と同じ `drawnLonOffsets` の列挙に使う周回フレームを作る（単一の真実源）。
+  // 矩形範囲選択にはカーソル位置が無いため、調べる周回の範囲を矩形自身の経度範囲の中央に合わせ、
+  // `cursorLon` に矩形の中央を渡す。
+  // 半径の引数には、矩形の半幅（度）に既定のつかみ半径（度）を足した値を渡す。
+  // `buildWrapFrame` はこの値をピクセルとして扱い、さらに zoom で割って `marginDeg` にするため、
+  // `marginDeg` は矩形の半幅とは一致しない。それでも `drawnLonOffsets` が範囲を前後に 1 周ずつ
+  // 広げるので、矩形の半幅が 360° 以下なら、矩形内に入る複製は落ちない。
   const boxCenterLon = (lonMin + lonMax) / 2;
   const boxHalfWidthDeg = (lonMax - lonMin) / 2;
   const zoom = input.wrap?.camera.zoom;
@@ -1042,10 +1053,10 @@ export function verticesInRectangle(
       : 0;
   const wrap = buildWrapFrame(input.wrap, boxCenterLon, boxHalfWidthDeg + grabMarginDeg);
 
-  // The single owner the rubber-band selects for (FR-81): the first grabbable owner with
-  // a vertex in the box. Only that owner's contained vertices are collected. A vertex is
-  // inside when its latitude is within the box AND ANY ±360° replica of its longitude (the
-  // SAME turns the renderer drew / the click hit-test grabs) lands in the box's lon range.
+  // 矩形範囲選択で選ぶ単一の所有地物（FR-81）を決める。矩形内に頂点を持つ最初の掴める所有地物を
+  // 採用し、その所有地物の矩形内頂点だけを集める。緯度が矩形内にあり、かつ経度の ±360° のいずれかの
+  // 複製（レンダラーが描画し、クリックの当たり判定が掴むのと同じ周回）が矩形の経度範囲に入る頂点を
+  // 内部とみなす。
   let owner: FeatureId | null = null;
   const inside = new Set<VertexId>();
   for (const [vertexId, featureId] of owners) {
@@ -1067,18 +1078,18 @@ export function verticesInRectangle(
 }
 
 /**
- * The ACTIVE feature's OWN edit-handle set (vertex + edge handles), or EMPTY_HANDLES when
- * there is no active feature / it is not drawn / it is an aggregate. Resolved from the
- * SAME `computeHandles(feature, store)` the render layer (active-feature-handles) draws the
- * handles with, over the SAME shared display vertex store the hit-test grabs against
- * (単一真実源, 教訓 5.29 — 描画 ⊇ ヒット).
+ * アクティブ地物自身の編集ハンドル集合（頂点ハンドルと辺ハンドル）を返す。
+ * アクティブ地物が無い、描画されていない、または集約地物の場合は `EMPTY_HANDLES` を返す。
+ * 描画層（`active-feature-handles`）がハンドルを描画するのと同じ `computeHandles(feature, store)`
+ * を、当たり判定が使うのと同じ共通の表示頂点ストアに対して呼び出して解決する（単一の真実源、
+ * 教訓 5.29。描画 ⊇ ヒット）。
  *
- * WHY (active-leaf-handles-draw-hit): the active feature's handles are DRAWN regardless of
- * its display verdict (a user-selected leaf whose vertices are aggregation-omitted still
- * shows its own handles), so they must be grabbable regardless of verdict too — the
- * `owners`/`grabbable` set only carries verdict-Real vertices. FR-87 already routed the
- * EDGE hit through `computeHandles(activeFeature)` for exactly this reason; this shared
- * resolution feeds BOTH the vertex step and the edge step off the ONE call.
+ * 理由（active-leaf-handles-draw-hit）: アクティブ地物のハンドルは表示判定の結果にかかわらず
+ * 描画される。たとえば、集約によって頂点が省略された末端地物でも、ユーザーが選択していれば自身の
+ * ハンドルは表示される。そのため表示判定にかかわらず掴める必要があるが、`owners` / `grabbable` の
+ * 集合には実形状判定（Real）の頂点しか入らない。FR-87 ではまさにこの理由で辺の当たり判定を
+ * `computeHandles(activeFeature)` 経由にしており、この共通解決結果から頂点と辺の両方の判定に 1 回の
+ * 呼び出しで供給する。
  */
 function resolveActiveHandles(
   activeFeature: FeatureId | null | undefined,
@@ -1094,19 +1105,19 @@ function resolveActiveHandles(
 }
 
 /**
- * Resolve what a screen click hit, vertex-first then feature body (受け入れ基準:
- * 頂点優先 → なければ地物). The set considered is EXACTLY what the renderer drew this
- * frame: areas through the U34 display pipeline (`displayControl` honoured —
- * aggregate/real/omit), points / lines directly. Vertex / point / line proximity uses
- * a SCREEN-px radius so the grab area is a constant on-screen size at every zoom; the
- * area body uses the drawn shape's world-space containment (穴透過 honoured).
+ * 画面クリックの当たり判定を行い、頂点、地物本体の順で解決する（受け入れ基準: 頂点優先、
+ * なければ地物）。対象となる集合は、レンダラーがこのフレームで描画したものと一致する。
+ * 面情報は U34 の表示パイプラインを通し、`displayControl` に従って集約、実形状、省略を判定する。
+ * 点情報と線情報は直接対象とする。頂点、点情報、線情報の近接判定には画面座標のピクセル半径を
+ * 用いるため、どのズーム倍率でも掴める範囲は画面上で一定になる。
+ * 面情報の本体判定には、描画された形状に対する世界座標の包含判定を用い、穴は透過する。
  *
- * Feature BODIES are probed in REVERSE draw order — point / line BEFORE area — because
- * the renderer paints areas underneath lines and points (feature-layer); a point / line
- * drawn over an area is on top, so it must be grabbed first (bughunt 前面の line をクリック
- * して背面の area が選ばれる). Vertices (step 1) still win over every body.
+ * 地物本体は描画順の逆順、つまり点情報と線情報を面情報より先に検査する。
+ * レンダラーは面情報を線情報と点情報の下に描画する（feature-layer）ため、面情報の上に重なる点情報や
+ * 線情報を優先して掴む必要がある（bughunt: 前面の line をクリックして背面の area が選ばれる
+ * 不具合への対応）。頂点（手順 1）は引き続きすべての地物本体より優先される。
  *
- * Returns {@link EMPTY_HIT} when nothing drawn is within reach.
+ * 描画されている要素が届く範囲になければ {@link EMPTY_HIT} を返す。
  */
 export function liveHitTestAt(
   input: LiveHitTestInput,
@@ -1116,60 +1127,60 @@ export function liveHitTestAt(
   const control = input.displayControl ?? DEFAULT_DISPLAY_CONTROL;
   const radius = input.radiusPx ?? DEFAULT_HIT_RADIUS_PX;
   const radiusSq = radius * radius;
-  // Augment the caller's wrap input with the cursor world longitude + a degree margin so the
-  // drawn-turn enumeration is clamped to the few replicas that can reach the cursor — keeping
-  // a pathological full-zoom-out pointerdown O(features × cursor-window) instead of
-  // O(features × total-turns) (bughunt2 tail-latency clamp; see drawnLonOffsets).
+  // 呼び出し側の周回設定に、カーソルの世界座標の経度と度単位の余白を加える。
+  // これにより、描画された周回の列挙をカーソルに届きうる少数の複製だけに絞り、
+  // 最大ズームアウト時の pointerdown の計算量を O(features × total-turns) ではなく O(features ×
+  // cursor-window) に抑える（bughunt2 の最悪時の遅延対策。`drawnLonOffsets` を参照）。
   const wrap = buildWrapFrame(input.wrap, worldPoint.lon, radius);
 
-  // The SHARED resolution: featuresAt / verticesAt, the drawn area set (集約/実形状), AND
-  // the selection-independent `grabbable` set + `owners` vertex→feature map — all computed
-  // ONCE per (root, time, control) generation and reused by committed-features (draw). So a
-  // pointerdown does NOT re-run the U34 hierarchy/display pipeline the just-drawn frame
-  // already computed, AND does NOT rebuild the O(n·v) owner Map over every leaf ring vertex
-  // on every pointer event (bughunt3 — a 5000-leaf × 100-vertex map was 500,000 Map
-  // insertions PER pointer event before the proximity test even began). On an unchanged
-  // domain a pointer-move is a cache HIT with zero re-insertions (教訓 5.29 単一真実源 =
-  // 単一 COMPUTATION). `grabbable` / `owners` are exactly what this function built inline
-  // before — same values, now memoised — so behaviour is unchanged (see vertexOwners).
+  // 共有の解決結果を取得する。featuresAt、verticesAt、描画される面情報の集合（集約と実形状）、
+  // および選択に依存しない `grabbable` 集合と頂点から地物への `owners` マップを、
+  // (root, time, control) の世代ごとに 1 回だけ計算し、描画側の committed-features と再利用する。
+  // これにより、pointerdown で直前の描画フレームと同じ U34 の階層・表示パイプラインを再実行したり、
+  // ポインターイベントのたびに全末端地物のリング頂点から O(n·v) の owner Map を作り直したりしない
+  // （bughunt3 では、5000 末端地物 × 100 頂点の Map を作るだけで近接判定の前にポインター
+  // イベントあたり 500,000 回の挿入が発生していた）。ドメインが変わっていなければポインター移動時は
+  // キャッシュがヒットし、再挿入は 0 回になる（教訓 5.29、単一真実源は単一の計算）。
+  // `grabbable` と `owners` は以前この関数内で組み立てていたものと同じ値であり、
+  // キャッシュ化しただけなので振る舞いは変わらない（`vertexOwners` を参照）。
   const resolution = resolveDisplayFor(root, time, control);
   const { features, areaFeaturesById, vertices } = resolution;
-  // FR-113 visible母集合 for THIS (resolution, filter) — the SAME single verdict the
-  // renderer culled with (committed-features), so「描画されている == 掴める」holds and a
-  // hidden feature is never picked (教訓 5.29 単一解決, 部分結線禁止). `null` = inert / no
-  // filter → every drawn candidate is grabbable, exactly as before (zero overhead).
+  // この (resolution, filter) に対する FR-113 の表示母集合である。
+  // レンダラー（committed-features）の除外判定と同一の結果を使うことで「描画されている ==
+  // 掴める」を保ち、非表示の地物が選ばれないようにする（教訓 5.29、単一解決、部分結線禁止）。
+  // `null` はフィルター無効または未指定を表し、従来どおり描画される全候補を掴める（追加
+  // コストなし）。
   const filtered = resolveFilteredDisplay(resolution, input.filter ?? DEFAULT_FILTER_STATE);
   const visibleIds = filtered === null ? null : filtered.visibleIds;
   // 頂点の段の持ち主。共有頂点の最初の持ち主が隠れていても、見えている別の地物が引いていれば
   // その地物の頂点として当たる（B42）。隠れている地物しか引いていない頂点は `undefined`。
   const drawnOwners = vertexOwnersUnderFilter(resolution, input.filter ?? DEFAULT_FILTER_STATE);
   const drawnOwnerOf = (vertexId: VertexId): FeatureId | undefined => drawnOwners.get(vertexId);
-  // The broad-phase spatial index for this (root, time, control) generation — built lazily
-  // on the first hit-test and shared across the generation's pointer stream (S3c). It
-  // narrows the two full scans below (vertex proximity + area containment) to the handful
-  // of candidates near the cursor; the exact per-candidate test then decides, so the
-  // HitResult is byte-identical to the un-indexed scan (索引ありなしで結果不変).
+  // この (root, time, control) の世代に対する粗い絞り込み用の空間索引である。
+  // 最初の当たり判定で遅延構築し、同じ世代のポインターイベント列で共有する（S3c）。
+  // 下の 2 つの全走査（頂点の近接判定と面情報の包含判定）をカーソル付近の少数の候補に絞り込み、
+  // 最終決定は各候補への厳密な判定で行うため、HitResult は索引なしの走査と完全に一致する
+  // （索引ありなしで結果不変）。
   const hitIndex = getHitIndex(resolution);
 
-  // The ACTIVE feature's OWN handle set (vertices + edges), computed ONCE from the SAME
-  // `computeHandles` the render layer (active-feature-handles) draws with, over the SAME
-  // shared display vertex store the vertex path uses (単一真実源, 教訓 5.29 — 描画 ⊇ ヒット).
-  // Both the vertex step (1) and the edge step (1.5) probe against this, so a handle is
-  // grabbable exactly where it is drawn — INCLUDING when the active leaf is aggregation-
-  // omitted (its `owners`/`grabbable` membership is dropped, but its handles are still
-  // drawn, so they must still be hittable; FR-87 established this for edges, this extends
-  // the SAME pattern to vertices). `computeHandles` returns EMPTY_HANDLES for an aggregate
-  // (no own shape, FR-35) and skips unresolved vertices, so an aggregate / undrawn active
-  // feature contributes nothing.
+  // アクティブ地物自身のハンドル集合（頂点と辺）である。描画層（active-feature-handles）と同じ
+  // `computeHandles` を使い、頂点判定と同じ共有の表示用頂点ストアから 1 回だけ計算する（単一真実
+  // 源、教訓 5.29、描画 ⊇ ヒット）。頂点の手順（1）と辺の手順（1.5）の両方がこれを参照するため、
+  // ハンドルは描画されている場所で正確に掴める。集約表示で省略されたアクティブ末端地物も
+  // 対象になる。この場合は `owners` と `grabbable` からは外れるが、ハンドルは描画されるため当たり
+  // 判定の対象に残す（FR-87 で辺に導入した仕組みを頂点にも広げたもの）。
+  // `computeHandles` は集約地物（自身の形状を持たない、FR-35）に対して EMPTY_HANDLES を返し、
+  // 未解決の頂点を飛ばすため、集約地物や未描画のアクティブ地物は何も追加しない。
   //
-  // FR-113 (Codex F2, defense in depth): an active feature the display filter HIDES draws
-  // no handles (active-feature-handles), so it must expose none for grabbing either — the
-  // selection-heal normally deselects a hidden active feature, but 描画==ヒットの深層防御 as
-  // there. Gated on the RAW-feature FR-113 verdict (not the drawn-set visibleIds), so an
-  // aggregation-omitted active leaf's handles stay grabbable while a 個別非表示 / 種別 / 深度
-  // hidden one does not (単一解決, 教訓 5.29).
-  // **ハンドルが描かれていない局面では、頂点も辺中点も掴ませない**（増分 5 の手直し A6）。
-  // 読むだけのとき・掴めない道具を構えているときは、当たり判定は地物の本体だけを返す。
+  // FR-113（Codex F2、多層防御）: 表示フィルターで隠されたアクティブ地物はハンドルを描画しない
+  // （active-feature-handles）ため、当たり判定でも掴めないようにする。
+  // 通常は選択修復処理が非表示のアクティブ地物を選択解除するが、描画と当たり判定を一致させる多層
+  // 防御としてここでも防ぐ。描画集合の visibleIds ではなく元の地物に対する FR-113 の判定を
+  // 使うため、集約表示で省略されたアクティブ末端地物のハンドルは掴めるまま、
+  // 個別非表示・種別・深度で隠されたものは掴めない（単一解決、教訓 5.29）。
+  //
+  // ハンドルが描画されていない局面では、頂点も辺の中点も掴ませない（増分 5 の手直し A6）。
+  // 閲覧のみのときや、掴めないツールを選択しているときは、当たり判定は地物の本体だけを返す。
   const probeHandles = input.handlesDrawn ?? true;
   const activeForHandles =
     !probeHandles ||
@@ -1188,29 +1199,30 @@ export function liveHitTestAt(
     vertices,
   );
 
-  // 1. Nearest DRAWN VERTEX within the screen-px radius (vertex-first priority). The
-  //    grabbable `owners` map covers every feature drawn with its own shape; the active
-  //    feature's own vertex handles are additionally probed so an aggregation-omitted
-  //    active leaf's DRAWN vertices are grabbable too (draw ⊇ hit). A vertex claimed by
-  //    both paths resolves to the SAME (featureId, vertexId), so the union is harmless.
+  // 1. 画面座標のピクセル半径内にある最も近い描画済み頂点を探す（頂点優先）。
+  //    掴める `owners` マップは自身の形状で描画されるすべての地物を網羅する。
+  //    これに加えてアクティブ地物自身の頂点ハンドルも検査し、集約表示で省略されたアクティブ末端
+  //    地物の描画済み頂点も掴めるようにする（描画 ⊇ ヒット）。
+  //    両方の経路に現れる頂点は同じ (featureId, vertexId) に解決されるため、
+  //    和集合として扱っても問題ない。
   let bestVertex: { featureId: FeatureId; vertexId: VertexId } | null = null;
   let bestDistSq = radiusSq;
-  // Broad-phase: test only the grabbable vertices whose bbox is within the screen-px grab
-  // radius of the cursor (a SUPERSET of the true hits, in owners iteration order). `null`
-  // = the index does not apply this frame → the full scan below, unchanged. Every skipped
-  // vertex is provably out of reach (its every drawn replica is > radius away), so the
-  // best-vertex pick is identical to iterating all of `owners` (索引ありなしで結果不変).
-  // `probeHandles` が偽なら候補を **空の配列**にする（`null` は「索引が効かないので全走査」
-  // の意味なので、そちらを渡してはいけない）。空配列なら下の走査は 1 件も回らず、
-  // `bestVertex` は null のまま本体の判定へ落ちる。
+  // 粗い絞り込みを行う。外接矩形がカーソルから画面座標のピクセル半径以内にある、
+  // 掴める頂点だけを検査する（真の当たりを含む上位集合を `owners` の反復順で得る）。
+  // `null` はこのフレームで索引を適用できないことを表し、下の全走査を従来どおり実行する。
+  // スキップされた頂点はすべての描画済み複製が半径より遠くにあり、届かないことが
+  // 保証されているため、選ばれる頂点は `owners` 全体の走査と一致する（索引ありなしで結果不変）。
+  // `probeHandles` が偽なら候補を空の配列にする。`null` は「索引が使えないため全走査する」という
+  // 意味なので渡してはいけない。空配列であれば下の走査は実行されず、`bestVertex` は `null` のまま
+  // 地物本体の判定へ進む。
   const vertexCands = probeHandles ? vertexCandidates(hitIndex, worldPoint, wrap) : [];
-  // 持ち主の種類の条件（与えられたときだけ）。索引ありの走査と全走査の両方に同じ 1 つを掛ける。
+  // 持ち主の種類の条件。指定されたときだけ、索引ありの走査と全走査の両方に同じ条件を適用する。
   const ownerKindIds =
     input.vertexOwnerKind === undefined ? null : featureIdsOfKind(resolution, input.vertexOwnerKind);
   if (vertexCands === null) {
     for (const [vertexId, featureId] of drawnOwners) {
-      // FR-113: a vertex cited only by filter-hidden features is not drawn, so it is skipped
-      // — same母集合 the renderer drew (教訓 5.29).
+      // FR-113: フィルターで隠された地物だけが参照する頂点は描画されないため飛ばす。
+      // レンダラーが描画したのと同じ母集合を使う（教訓 5.29）。
       if (ownerKindIds !== null && !ownerKindIds.has(featureId)) continue;
       const v = getVertex(vertices, vertexId);
       if (v === undefined) continue;
@@ -1246,22 +1258,20 @@ export function liveHitTestAt(
     return vertexHit(bestVertex.featureId, bestVertex.vertexId);
   }
 
-  // 1.5. Nearest EDGE-MIDPOINT handle of the ACTIVE feature within the screen-px radius
-  //      (FR-87 add-a-new-vertex). Edge handles are a SELECTION-scoped affordance — they
-  //      exist only for the active feature (unlike vertices / bodies, grabbable for any
-  //      drawn feature), so this probes ONLY when an active feature is supplied. Probed
-  //      AFTER vertices so a vertex still wins inside the same radius (受け入れ基準: 頂点
-  //      優先 — an edge midpoint that coincides with a vertex never steals the grab), and
-  //      BEFORE the point/line/area bodies so a click on an edge midpoint starts an
-  //      EdgeAdd rather than selecting the body underneath it (『見えている＝掴める』).
+  // 1.5. 画面座標のピクセル半径内にある、アクティブ地物の最も近い辺の中点ハンドルを探す（FR-87 の
+  // 頂点追加機能）。辺ハンドルは選択範囲に限定された操作要素であり、任意の描画済み地物で掴める
+  // 頂点や本体と違ってアクティブ地物にしか存在しないため、アクティブ地物が与えられたときだけ
+  // 検査する。同じ半径内では頂点を優先するため（受け入れ基準: 頂点優先。
+  // 頂点と重なる辺の中点が操作を奪わない）、頂点の手順の後に検査する。
+  // 一方で、辺の中点をクリックしたときに背面の本体を選択するのではなく EdgeAdd を開始するため
+  // （『見えている＝掴める』）、点情報・線情報・面情報の本体より前に検査する。
   //
-  //      The midpoints come from the SAME `computeHandles` the render layer draws the
-  //      edge handles with, resolved over the SAME shared display vertex store the vertex
-  //      path used (単一真実源, 教訓 5.29 — 描画 ⊇ ヒット), so a handle is grabbable exactly
-  //      where it is drawn (reused from `activeHandles` computed above — one computeHandles
-  //      per hit-test). `computeHandles` returns EMPTY_HANDLES for an aggregate (no own
-  //      shape, FR-35) and skips unresolved vertices, so an aggregate / omitted active
-  //      feature contributes no edge handles.
+  // 中点は描画層が辺ハンドルを描画するのと同じ `computeHandles` から取得し、
+  // 頂点判定と同じ共有の表示用頂点ストアで解決する（単一真実源、教訓 5.29、描画 ⊇ ヒット）。
+  // これによりハンドルは描画されている場所で正確に掴める。
+  // 上で計算済みの `activeHandles` を再利用するため、1 回の当たり判定で `computeHandles` を呼ぶのは
+  // 1 回だけである。`computeHandles` は集約地物（自身の形状を持たない、FR-35）に対して
+  // EMPTY_HANDLES を返し、未解決の頂点を飛ばすため、集約地物からは辺ハンドルが生じない。
   {
     let bestEdge: EdgeHandle | null = null;
     let bestEdgeDistSq = radiusSq;
@@ -1282,26 +1292,26 @@ export function liveHitTestAt(
     }
   }
 
-  // 2. A POINT / LINE feature near the cursor (screen-px proximity — no fillable
-  //    body). Nearest representative vertex / segment wins, so a click on a stand-alone
-  //    point / line selects that feature as its body.
+  // 2. カーソル付近の点情報または線情報を探す（塗りつぶし領域を持たないため、
+  //    画面座標のピクセル単位の近接判定を使う）。最も近い代表頂点または線分が選ばれるため、
+  //    単独の点情報や線情報をクリックするとその地物の本体が選択される。
   //
-  // HIT/DRAW ORDER PARITY (bughunt 前面の line をクリックして背面の area が選ばれる):
-  // the renderer paints AREAS first, then LINES, then POINTS, then LABELS
-  // (feature-layer buildFeaturePrimitives `[...areas, ...lines, ...points, ...labels]`),
-  // so a point / line drawn OVER an area sits visually ON TOP of it. The body hit-test
-  // must therefore resolve in REVERSE draw order: probe the point / line bodies BEFORE
-  // the area body so the feature the user SEES on top is the one selected
-  // (『見えている＝掴める』, 教訓 5.14 描画順を hit-test の優先順位へ適用). Previously the
-  // area body was probed first and returned immediately, so a click on the middle of a
-  // line crossing an area selected the back area instead of the front line.
+  // 描画順と当たり判定順の一致（bughunt: 前面の line をクリックして背面の area が選ばれる不具合への
+  // 対応）: レンダラーは面情報、線情報、点情報、ラベルの順に描画する（feature-layer の
+  // buildFeaturePrimitives における `[...areas, ...lines, ...points, ...labels]`）ため、
+  // 面情報の上に描かれた点情報や線情報は手前に表示される。
+  // したがって地物本体の当たり判定は描画順の逆順で解決し、利用者が手前に見ている地物が
+  // 選ばれるよう、点情報と線情報の本体を面情報の本体より先に検査する（『見えている＝掴める』、
+  // 教訓 5.14、描画順を当たり判定の優先順位へ適用）。以前は面情報の本体を先に検査して即座に
+  // 返していたため、面情報を横切る線情報の中央をクリックすると前面の線情報ではなく背面の面情報が
+  // 選ばれていた。
   //
-  // Vertex-first (step 1) still wins over every body, per 受け入れ基準: 頂点 → 地物.
+  // 受け入れ基準（頂点 → 地物）に従い、頂点優先（手順 1）は引き続きすべての本体より優先される。
   let bestBody: FeatureId | null = null;
   bestDistSq = radiusSq;
   for (const f of features) {
-    // FR-113: a hidden point / line is not drawn, so it is not a body candidate — the
-    // click resolves to whatever visible feature is beneath it (単一解決, 教訓 5.29).
+    // FR-113: 非表示の点情報と線情報は描画されないため本体の候補から外し、その下にある表示中の
+    // 地物に判定を譲る（単一解決、教訓 5.29）。
     if (visibleIds !== null && !visibleIds.has(f.id)) continue;
     if (f.kind === FEATURE_KIND.Point) {
       const v = getVertex(vertices, f.vertexId);
@@ -1312,31 +1322,28 @@ export function liveHitTestAt(
         bestBody = f.id;
       }
     } else if (f.kind === FEATURE_KIND.Line) {
-      // A line BODY is its SEGMENTS (not just its endpoints — Codex P1): test the
-      // screen distance from the cursor to each segment so a click on the middle of a
-      // long segment selects the line.
+      // 線情報の本体はその端点だけでなく各線分である（Codex P1）。
+      // 長い線分の中央をクリックしても選択できるよう、カーソルから各線分までの画面上の距離を
+      // 検査する。
       //
-      // SEAM 単一真実源 (bughunt): the renderer (committed-features) does NOT project
-      // each vertex's raw stored longitude — it first runs U04's `unwrapLonSequence`
-      // so a line straddling the antimeridian draws as ONE continuous run (e.g. the
-      // stored representatives [179, -179] become [179, 181], a short ~2° segment).
-      // The hit-test MUST project the SAME unwrapped geometry; projecting the raw
-      // stored lon (-179) instead makes the body a ~358° segment crossing the screen
-      // centre, so the click misses the drawn seam segment and false-hits mid-screen.
-      // We delegate to the SAME unwrap rule the renderer uses (never re-derive it).
+      // 日付変更線の単一真実源（bughunt）: レンダラー（committed-features）は各頂点の保存された
+      // 経度をそのまま投影しない。先に U04 の `unwrapLonSequence` を実行し、日付変更線をまたぐ線を
+      // 1 本の連続した列として描画する。例えば保存値 [179, -179] は [179, 181] となり、
+      // 約 2° の短い線分になる。当たり判定も同じ連続した経度の形状を投影しなければならない。
+      // 保存された経度 -179 をそのまま投影すると画面中央を横切る約 358° の線分になり、
+      // 描画された日付変更線付近の線分を外れて画面中央で誤って当たる。
+      // 独自に再計算せず、レンダラーと同じ変換規則に委譲する。
       //
-      // ALL-OR-NOTHING (bughunt 描画とヒットの不一致): committed-features drops the WHOLE
-      // line primitive when ANY vertexId is unresolved (resolvable=false). The body
-      // hit-test must do the same — otherwise a partially-corrupt line that is NOT
-      // drawn would still be selectable via its surviving segments. Reject it before
-      // contributing any segment so what-is-hit == what-is-drawn (clip ⊇ draw ⊇ hit).
+      // 全か無かの原則（bughunt、描画と当たり判定の不一致）: committed-features は vertexId が 1
+      // つでも未解決（resolvable=false）であれば線の描画要素を丸ごと破棄する。
+      // 当たり判定も同じ扱いにしないと、描画されていない一部破損した線が残った線分で
+      // 選択できてしまう。描画と当たり判定を一致させるため（clip ⊇ draw ⊇ hit）、
+      // 線分を 1 本も追加する前に拒否する。
       if (!lineFullyResolved(f.vertexIds, vertices)) continue;
-      //
-      // Resolve the line's vertices into a per-vertex {coord | gap} list, then unwrap
-      // the longitudes of each CONTIGUOUS resolvable run independently (a gap breaks
-      // the run, matching the segment-break below). Latitude is never wrapped.
+      // 線情報の頂点を座標または欠損の配列に解決し、解決できる連続区間ごとに経度を連続した値に
+      // 直す。欠損があると下の線分分割と同じく連続区間が途切れる。緯度は折り返さない。
       const resolved = f.vertexIds.map((vid) => getVertex(vertices, vid));
-      // Per-run unwrapped runs (each a list of {lon (unwrapped), lat}).
+      // 経度を連続した値に直した各区間の `{lon, lat}` 配列。
       const runs: { lon: number; lat: number }[][] = [];
       let runStart = 0;
       while (runStart < resolved.length) {
@@ -1353,12 +1360,11 @@ export function liveHitTestAt(
         runs.push(run.map((c, i) => ({ lon: unwrappedLons[i]!, lat: c.lat })));
         runStart = runEnd;
       }
-      // WRAP 単一真実源 (bughunt): the renderer draws the WHOLE line primitive once per
-      // ±360° turn its (unwrapped) longitude span overlaps the view — a seam line whose
-      // canonical run is off-screen still shows its replica, so the body hit must test
-      // every drawn replica. Derive the turns from the line's full unwrapped lon span
-      // (the SAME span the renderer's `primitiveLonSpan` feeds `wrapTurnsForLonSpan`),
-      // then offset every run's longitudes by each turn before projecting.
+      // 周回の単一真実源（bughunt）: レンダラーは、連続した経度の範囲が表示領域に重なる ±360° の
+      // 周回ごとに線の描画要素全体を描画する。日付変更線をまたぐ線は元の位置が画面外でも複製が
+      // 表示されるため、本体の当たり判定でも描画されたすべての複製を検査する必要がある。
+      // レンダラーの `primitiveLonSpan` が `wrapTurnsForLonSpan` に渡すのと同じ経度範囲から周回を
+      // 求め、投影前に各区間の経度にそれぞれの周回分を加算する。
       let lonMin = Infinity;
       let lonMax = -Infinity;
       for (const run of runs) {
@@ -1387,12 +1393,12 @@ export function liveHitTestAt(
   }
   if (bestBody !== null) return featureBodyHit(bestBody);
 
-  // 3. Topmost DRAWN AREA body under the cursor (resolved-shape containment, 穴透過).
-  //    Probed AFTER point / line bodies because areas are painted UNDERNEATH them
-  //    (reverse draw order — see step 2). For an aggregate this is the AGGREGATE's
-  //    集約形状 → the aggregate is selected, never a hidden child leaf.
+  // 3. カーソル下にある最も手前の描画済み面情報の本体を探す（解決済み形状の包含判定、穴透過）。
+  //    面情報は点情報と線情報の下に描画されるため、描画順の逆順としてそれらの後に検査する（手順 2
+  //    を参照）。集約地物の場合は集約形状で判定されるため、隠された下位領域の末端地物ではなく集約
+  //    地物自体が選ばれる。
   //
-  // 列の見方は {@link topDrawnArea}（所属変更の道具の対象探しと同じ 1 本）。
+  // 並び順の判定は {@link topDrawnArea} を使う（所属変更ツールの対象探索と同じ処理）。
   const area = topDrawnArea(resolution, visibleIds, activeFeature ?? null, worldPoint, wrap);
   if (area !== null) return featureBodyHit(area);
 
@@ -1403,7 +1409,7 @@ export function liveHitTestAt(
 // 頂点の候補一覧（V9 / 設計書 §B.5 の台帳 #12）
 // ---------------------------------------------------------------------------
 
-/** 掴める距離に居る頂点 1 つ（画面上の距離つき）。 */
+/** 掴める距離にある頂点 1 つ（画面上の距離付き）。 */
 export interface NearVertexCandidate {
   readonly featureId: FeatureId;
   readonly vertexId: VertexId;
@@ -1412,13 +1418,13 @@ export interface NearVertexCandidate {
 }
 
 /**
- * 掴める距離に居る頂点を **全部** 返す（近い順）。`liveHitTestAt` は「いちばん近い 1 つ」
- * しか返さないので、**候補が複数あることを利用者に見せる**ための別の口である
- * （§F.3: 実データでは隣の頂点までの距離の中央値が 世界全体表示で 0.40〜0.44px しかなく、
- * 拡大しない限り必ず隣が入る ―― どれを掴んだのか分からないまま形が動く）。
+ * 掴める距離にある頂点を近い順にすべて返す。`liveHitTestAt` は最も近い 1 つしか返さないため、
+ * 候補が複数あることを利用者に示すための別の関数である。
+ * §F.3 によれば、実データでは世界全体表示で隣の頂点までの距離の中央値が 0.40〜0.44px しかなく、
+ * 拡大しない限り必ず隣の頂点が範囲に入り、どれを掴んだのか分からないまま形が動いてしまう。
  *
- * 母集合・可視判定・ラップの数え方は `liveHitTestAt` の頂点の段と **同じ**である
- * （教訓 5.29 単一の解決 ―― 描かれている == 掴める == 候補に出る）。
+ * 母集合、可視判定、周回の数え方は `liveHitTestAt` の頂点の段と同じである（教訓 5.29、単一の解決。
+ * 描かれている == 掴める == 候補に出る）。
  */
 export function verticesNearPoint(
   input: LiveHitTestInput,

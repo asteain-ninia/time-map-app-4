@@ -1,4 +1,5 @@
-// 上のバーの経度の移動の部品。セッションの店と、地図のカメラ（描き手の読み書きの口）に結ぶ。
+// 上部バーの経度移動パネル。セッションのストアと地図のカメラ（レンダラの読み書きインタフェース）に
+// 接続する。
 
 import { useCallback } from 'react';
 import { useStore } from 'zustand';
@@ -13,20 +14,20 @@ import {
 import type { DomainRoot } from '../consistency-context';
 
 /**
- * FR-12 経度シフト panel: mounts the U18 {@link LongitudeShiftControl} bound to the
- * LIVE session store + the renderer camera (教訓 5.7 合成ルートの結線漏れ).
+ * FR-12 経度シフトパネル。U18 の {@link LongitudeShiftControl} をマウントし、
+ * 現在のセッションストアとレンダラのカメラに接続する（教訓 5.7 合成ルートの結線漏れ）。
  *
- * The readout subscribes to the store's top-level `centerLon` truth (the SAME
- * value publishCameraHooks mirrors from every live render-camera change), so it
- * tracks pans / wheels / shifts / presets from one source (単一真実源, 技術方針 2.5).
+ * 数値表示はストア最上位の `centerLon` を購読する。これは publishCameraHooks がレンダラカメラの
+ * 変更のたびに反映しているのと同じ値であるため、パン・ホイール・シフト・プリセットを単一の真実
+ * 源から追跡できる（単一の真実源、技術方針 2.5）。
  *
- * A shift / preset is applied by reading the LIVE renderer camera and writing a NEW
- * camera with the recomputed centerLon back through `writeCamera` — the SAME camera
- * the U40 pan/wheel path writes, so there is no second camera/longitude truth (教訓
- * 5.29). The zoom is applied EXACTLY once, inside `applyLongitudeShift` against the
- * live camera zoom; the widget reports a RAW shift操作量 and never sees zoom, so the
- * factor can never double-apply (教訓 5.16). Before the map mounts the renderer ref
- * is null and the handlers are honest no-ops (the widget still renders the readout).
+ * シフトやプリセットを適用するときは、実際のレンダラのカメラを読み、再計算した centerLon を持つ
+ * 新しいカメラを `writeCamera` で書き戻す。これは U40 のパンやホイール操作と同じカメラであり、
+ * カメラや経度の真実源が二重にならない（教訓 5.29）。ズーム倍率は現在のカメラのズームを使って
+ * `applyLongitudeShift` 内で 1 回だけ適用する。ウィジェットは生のシフト操作量だけを返し、
+ * ズームを参照しないため、倍率が二重に適用されることはない（教訓 5.16）。
+ * 地図がマウントされる前はレンダラ参照が null であり、ハンドラは何もしない（数値表示の描画は
+ * 行う）。
  */
 export function LongitudeShiftPanel(props: {
   readonly store: ReturnType<typeof createSessionStore<DomainRoot>>;
@@ -40,8 +41,9 @@ export function LongitudeShiftPanel(props: {
       const ports = rendererRef.current;
       if (ports === null) return;
       const { camera } = ports.readCamera();
-      // Zoom applied ONCE in the domain (教訓 5.16); the continuous center stays a
-      // scalar (FR-07, folding only at display time).
+      // ズーム倍率はドメイン側で 1 回だけ適用する（教訓 5.16）。
+      // 連続した中心経度はスカラー値のまま保持し、範囲 [-180, 180) に収めるのは表示時だけにする
+      // （FR-07）。
       const nextLon = applyLongitudeShift(camera.centerLon, shift, camera.zoom);
       ports.writeCamera({ ...camera, centerLon: nextLon });
     },
@@ -58,9 +60,9 @@ export function LongitudeShiftPanel(props: {
     [rendererRef],
   );
 
-  // HB3-1 (裁定 2026-08-06): absolute longitude jump. The widget passes a value the
-  // domain already parsed/folded (`parseAbsoluteCenterLon`), so this writes it
-  // verbatim through the SAME camera path as a preset (単一真実源, 教訓 5.29).
+  // HB3-1（裁定 2026-08-06）: 絶対経度への移動。ウィジェットはドメイン
+  // （`parseAbsoluteCenterLon`）で解析して範囲 [-180, 180) に収めた値を渡すため、
+  // プリセットと同じカメラ経路でそのまま書き込む（単一の真実源、教訓 5.29）。
   const onSetCenter = useCallback(
     (nextCenterLon: number): void => {
       const ports = rendererRef.current;
