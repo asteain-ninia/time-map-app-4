@@ -820,6 +820,14 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     // 残した入力が新しい記録と合わなければ、欄の下の断りと保存の断りがそのまま言う。
     if (dirty) carryDraftOver();
     else startOver();
+  } else if (
+    !discardedForLock && pendingDiscard === null && !dirty && !justSaved && origin !== null && seed.origin !== null &&
+    (seed.origin.time.granularity !== origin.time.granularity ||
+      compareNormalizedTime(seed.origin.time, origin.time, calendar) !== 0)
+  ) {
+    // 入力の無いまま、同じ編集対象の中で月日だけが動いた。［元の場所に戻る］の行き先を、これから入力する時点にする。
+    // 入力を始めた後は動かさない。
+    setSeed({ ...seed, origin });
   }
 
   // --- 引き継ぎの予告（A1 / 反証 F1。設計書 §D.3 の「危険と打ち消し方」） ------

@@ -8,11 +8,12 @@ import type { StoreApi } from 'zustand/vanilla';
 import type { AnchorEntry } from '../domain/anchor-series';
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
 import type { DomainProject, FeatureHistory } from '../domain/persistence/index';
-import { timePointYear, timePointYearMonthDay, type TimePoint } from '../domain/time/time-point';
+import { timePointYear, timePointYearMonth, timePointYearMonthDay, type TimePoint } from '../domain/time/time-point';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
 import { PROPERTY_STRINGS } from './property/messages';
 import { TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
+import { formatTimePoint } from './timeline/time-display';
 
 const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
 vi.mock('./state/store', async (importActual) => {
@@ -154,6 +155,65 @@ describe('B538: 歴史の錨の行を選んだ後の、同じ年の中の移動'
     const saved = app.store.getState().domain.histories.find((h) => h.featureId === fid('a'));
     expect(saved?.series.entries).toHaveLength(3);
     expect(screen.queryByTestId('draft-discard-confirm')).not.toBeInTheDocument();
+    expect(nameInput()).toHaveValue(TYPED);
+  });
+});
+
+describe('同じ歴史の錨の中で月日を動かしてから入力したときの、［元の場所に戻る］', () => {
+  const FEBRUARY = timePointYearMonth(1100, 2);
+
+  /** a を 1100 年で選び、`stops` の順に移ってから名前を打つ。 */
+  async function typedAfter(stops: readonly TimePoint[], row = false): Promise<AppBench> {
+    const project = renamedInJuly();
+    const a = leafTile('a', 0, 0, 10, 10);
+    const b = leafTile('b', 10, 0, 10, 10, undefined, [a]);
+    const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, {
+      ...project,
+      histories: [
+        ...project.histories,
+        history('b', [{ year: 1000, features: [withName(b.feature, 'ビー')], vertices: b.vertices }]),
+      ],
+    });
+    await app.moveTo(1100);
+    await app.click('mode-view');
+    await app.click('feature-list-item-a');
+    if (row) await app.click('anchor-row-anchor-a-0');
+    for (const stop of stops) await moveTo(app, stop);
+    act(() => {
+      fireEvent.change(nameInput(), { target: { value: TYPED } });
+    });
+    return app;
+  }
+
+  it.each([
+    ['2 月へ移ってから', [FEBRUARY], false],
+    ['行を選び、2 月へ移ってから', [timePointYear(1100), FEBRUARY], true],
+    ['3 月 5 日と 2 月へ移ってから', [timePointYearMonthDay(1100, 3, 5), FEBRUARY], false],
+    ['2 月へ移り、年の頭へ戻ってから', [FEBRUARY, timePointYear(1100)], false],
+  ] as const)('%s入力すると、その時点を言い、そこへ戻って保存できる', async (_label, stops, row) => {
+    const at = stops.at(-1)!;
+    const app = await typedAfter(stops, row);
+    await app.click('feature-list-item-b');
+    expect(app.text('draft-discard-confirm')).toContain(PROPERTY_STRINGS.draftOrigin('旧名', formatTimePoint(at)));
+
+    await app.click('draft-discard-confirm-cancel');
+    expect(app.store.getState().currentTime).toEqual(at);
+    expect(app.store.getState().activeFeature).toBe(fid('a'));
+    expect(nameInput()).toHaveValue(TYPED);
+
+    await app.click('save-button');
+    const saved = app.store.getState().domain.histories.find((h) => h.featureId === fid('a'))!;
+    expect(saved.series.entries[1]!.start).toEqual(at);
+  });
+
+  it('入力を始めた後に同じ歴史の錨の中で動いても、入力を始めた時点へ戻る', async () => {
+    const app = await typedAfter([FEBRUARY]);
+    await moveTo(app, timePointYearMonth(1100, 5));
+    expect(nameInput()).toHaveValue(TYPED);
+    await app.click('feature-list-item-b');
+    expect(app.text('draft-discard-confirm')).toContain('1100年2月');
+    await app.click('draft-discard-confirm-cancel');
+    expect(app.store.getState().currentTime).toEqual(FEBRUARY);
     expect(nameInput()).toHaveValue(TYPED);
   });
 });
