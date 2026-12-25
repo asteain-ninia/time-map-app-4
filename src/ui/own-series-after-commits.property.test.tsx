@@ -28,7 +28,8 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { createAnchorEntry, changeStart, deleteAnchor, resolveAt, setEnd, type AnchorSeries, type SeriesResult } from '../domain/anchor-series';
-import { editFeatureInterval, endRunAt } from '../domain/affiliation/interval-edit';
+import { editFeatureInterval } from '../domain/affiliation/interval-edit';
+import { endRunAt } from '../domain/affiliation/series-intervals';
 import { parentCreate, parentExisting, parentNone, type ParentDecision } from '../domain/affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../domain/affiliation/proposal';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';

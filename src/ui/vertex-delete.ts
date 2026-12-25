@@ -17,7 +17,7 @@
 // edit-ops.ts). Pure: the caller passes the live root + time + selection.
 
 import { planVanishEmptiedParents } from '../domain/affiliation/emptied-parents';
-import { intersectIntervals } from '../domain/affiliation/interval-edit';
+import { intersectIntervals } from '../domain/affiliation/series-intervals';
 import { deleteVertex, type FeatureEditResult } from '../domain/editing/index';
 import { buildSnapshot, type FeatureSnapshot } from '../domain/editing/index';
 import { FEATURE_KIND, featureDisplayName, referencedVertexIds, type Feature } from '../domain/feature';

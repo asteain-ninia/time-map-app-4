@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { measureSynchronous, averageSynchronousCost } from '../../test-support/synchronous-timing';
 
 import { resolveAt, type AnchorSeries } from '../anchor-series';
-import { aggregatesGoneBetween, editFeatureInterval, endRunAt, type TimeInterval } from '../affiliation/interval-edit';
+import { aggregatesGoneBetween, editFeatureInterval } from '../affiliation/interval-edit';
+import { endRunAt, type TimeInterval } from '../affiliation/series-intervals';
 import { settleVacatedAggregates } from '../affiliation/vacated-aggregates';
 import { createColorInfo, createBasicAttributes } from '../attributes';
 import { aggregate, anchorOf, fid, leafTile, randomHistories } from '../deletion/fixtures';

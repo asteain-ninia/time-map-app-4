@@ -65,12 +65,7 @@ import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 
-import {
-  intersectIntervals,
-  mergeIntervals,
-  subtractIntervals,
-  type TimeInterval,
-} from './interval-edit';
+import { intersectIntervals, mergeIntervals, subtractIntervals, type TimeInterval } from './series-intervals';
 import { carriedWindows, existingDestinationOf, type CarryDestination, type ParentCarryPlan } from './parent-carry';
 
 /** その年の地物 `features` の、上位領域ごとの下位領域（`parentId` から数える）。 */

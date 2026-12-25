@@ -1,0 +1,230 @@
+// 直轄領の記録を、年の区間を指定して探す・切る・ふつうの最上位の地物にする道具。存続期間の編集・合体（結合）・所属変更・
+// 消えた地物への参照の掃除が使う。`interval-edit.ts` は読み込まない（読み込むと循環する）。純粋。
+
+import { createAnchorSnapshot } from '../anchor';
+import {
+  effectiveEnd,
+  normalizeSeries,
+  resolveAt,
+  withEntrySnapshot,
+  type AnchorEntry,
+  type AnchorSeries,
+} from '../anchor-series';
+import { seriesCarriesOwner } from '../editing/ownerless-history';
+import { isDirectDomainLeaf, withVanishedParentDetached } from '../feature';
+import {
+  aggregateRecordIntervals,
+  dissolvedIntervalsOf,
+  existenceIndexOf,
+  existenceIntervals,
+  type ExistenceIndex,
+} from '../hierarchy/existence';
+import type { FeatureId } from '../ids';
+import type { FeatureHistory } from '../persistence/serialize';
+import type { Calendar } from '../time/calendar';
+import { compare } from '../time/normalized';
+import type { TimePoint } from '../time/time-point';
+
+import {
+  boundariesOf,
+  cutSeries,
+  featurePresence,
+  insideAny,
+  intersectIntervals,
+  mergeIntervals,
+  splitSeriesAtTimes,
+  subtractIntervals,
+  type TimeInterval,
+} from './series-intervals';
+
+/**
+ * `id`（自分の系列を持つ）が、`parentId` を親にする **印のある分け残し**（末端）として居る区間（古い順・重ならない）。
+ * 空なら、どの年にも `parentId` の分け残しではない。
+ */
+export function directDomainIntervalsOf(
+  histories: readonly FeatureHistory[],
+  id: FeatureId,
+  parentId: FeatureId,
+  calendar: Calendar,
+): readonly TimeInterval[] {
+  const own = histories.find((h) => h.featureId === id);
+  return own === undefined ? [] : directDomainIntervalsIn(own.series, id, parentId, calendar);
+}
+
+/** {@link directDomainIntervalsOf} の、`id` 自身の系列 `series` を渡す形。 */
+export function directDomainIntervalsIn(
+  series: AnchorSeries,
+  id: FeatureId,
+  parentId: FeatureId,
+  calendar: Calendar,
+): readonly TimeInterval[] {
+  const out: TimeInterval[] = [];
+  series.entries.forEach((entry, i) => {
+    const marked = entry.anchor.snapshot.features.some(
+      (f) => f.id === id && isDirectDomainLeaf(f) && f.parentId === parentId,
+    );
+    if (!marked) return;
+    const end = effectiveEnd(series.entries, i, calendar);
+    if (end !== null && compare(entry.start, end, calendar) >= 0) return;
+    out.push({ start: entry.start, end });
+  });
+  return mergeIntervals(out, calendar);
+}
+
+/**
+ * 直轄領 `featureId`（自分の系列を持つ）の記録のうち、`intervals` の中にあるものを、直轄領の印と所属を外したふつうの
+ * 最上位の地物にする（区間の境目で歴史の錨を割り、区間の外は書かれたまま）。変わらなければ `histories` を返す。純粋。
+ */
+export function releaseDirectDomainWithin(
+  histories: readonly FeatureHistory[],
+  featureId: FeatureId,
+  intervals: readonly TimeInterval[],
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  const index = histories.findIndex((h) => h.featureId === featureId);
+  const history = index >= 0 ? histories[index] : undefined;
+  if (history === undefined || intervals.length === 0) return histories;
+  const markedHere = (entry: AnchorEntry): boolean =>
+    entry.anchor.snapshot.features.some((f) => f.id === featureId && isDirectDomainLeaf(f));
+  const series = splitSeriesAtTimes(history.series, featureId, boundariesOf(intervals), calendar, markedHere);
+  let changed = false;
+  const entries = series.entries.map((entry) => {
+    if (!insideAny(entry.start, intervals, calendar) || !markedHere(entry)) return entry;
+    changed = true;
+    return withEntrySnapshot(
+      entry,
+      createAnchorSnapshot(
+        entry.anchor.snapshot.features.map((f) => (f.id === featureId ? withVanishedParentDetached(f) : f)),
+        entry.anchor.snapshot.vertices,
+      ),
+    );
+  });
+  if (!changed) return histories;
+  return histories.map((h, i) => (i === index ? { featureId, series: normalizeSeries(entries, calendar) } : h));
+}
+
+/**
+ * 上位領域 `parentId` の直轄領の記録が、直轄領として・解散の年の地物として存在すると読まれる年
+ * （`hierarchy/existence.ts` の決まり 3 の (a)・(c)）。
+ */
+export function directDomainYearsOf(index: ExistenceIndex, parentId: FeatureId): readonly TimeInterval[] {
+  return mergeIntervals(
+    [...aggregateRecordIntervals(index, parentId), ...dissolvedIntervalsOf(index, parentId)],
+    index.calendar,
+  );
+}
+
+/** 呼び手が選んだ区間を切り、持ち主が残らない系列は落とす。 */
+export function cutOwnedSeries(
+  series: AnchorSeries, id: FeatureId, cuts: readonly TimeInterval[], calendar: Calendar,
+): AnchorSeries | undefined {
+  const cut = cutSeries(series, id, cuts, calendar);
+  return seriesCarriesOwner(cut, id) ? cut : undefined;
+}
+
+/**
+ * 直轄領 `id`（自分の系列を持つ）の、`parentId` の直轄領として居る記録を、`intervals` の中だけ切る（その区間だけ
+ * 直轄領を無くす。区間の外と、別の上位領域の下・最上位に居た記録は触らない）。持ち主の載る錨が残らなければ
+ * 歴史ごと落とす。合体（結合）で消える地物と結果地物の直轄領（`editing/apply-merge-proposal.ts`）が通る。切るものが
+ * 無ければ `histories` をそのまま返す。純粋。
+ */
+export function cutDirectDomainWithin(
+  histories: readonly FeatureHistory[],
+  id: FeatureId,
+  parentId: FeatureId,
+  intervals: readonly TimeInterval[],
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  const cuts = intersectIntervals(intervals, directDomainIntervalsOf(histories, id, parentId, calendar), calendar);
+  if (cuts.length === 0) return histories;
+  const i = histories.findIndex((h) => h.featureId === id);
+  const h = i >= 0 ? histories[i] : undefined;
+  if (h === undefined) return histories;
+  const cut = cutOwnedSeries(h.series, id, cuts, calendar);
+  return cut === undefined
+    ? histories.filter((_, k) => k !== i)
+    : histories.map((x, k) => (k === i ? { featureId: id, series: cut } : x));
+}
+
+/**
+ * 上位領域 `parentId` の直轄領（自分の系列を持ち、どれかの年に `parentId` を指す印のある末端地物）を全部探し、それぞれを
+ * `intervals` の中だけ切る（{@link cutDirectDomainWithin}）。合体（結合）で消える地物の、居なくなる区間の直轄領を一緒に
+ * 無くす（`editing/apply-merge-proposal.ts` の手順 2c。B345）。純粋。
+ */
+export function cutDirectDomainsOf(
+  histories: readonly FeatureHistory[],
+  parentId: FeatureId,
+  intervals: readonly TimeInterval[],
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  let out = histories;
+  for (const { featureId: id } of histories) if (id !== parentId) out = cutDirectDomainWithin(out, id, parentId, intervals, calendar);
+  return out;
+}
+
+/**
+ * 上位領域 `parentId` の直轄領の記録のうち、確定の前の記録 `before` で直轄領が存在しなかった年の分（上位領域がまだ
+ * 始まっていない年など。解散の年は存在するので入らない）を切る。上位領域がどの年からも消えるときと、直轄領が別の所へ
+ * 移るときに、存在しなかった年へふつうの面として現れないようにする。どの年にも存在しなかった直轄領は触らない（切ると
+ * 地物ごと無くなる）。`only` を渡すと、その直轄領だけを切る。純粋。
+ */
+export function cutDormantDirectDomainRecords(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+  parentId: FeatureId,
+  calendar: Calendar,
+  only?: FeatureId,
+): readonly FeatureHistory[] {
+  const live = directDomainYearsOf(existenceIndexOf(before, calendar), parentId);
+  let out = after;
+  for (const { featureId: id } of after) {
+    if (id === parentId || (only !== undefined && id !== only)) continue;
+    const marked = directDomainIntervalsOf(out, id, parentId, calendar);
+    const dormant = subtractIntervals(marked, live, calendar);
+    // 居た年の記録が、先にほかの上位領域へ付け替わっていることがあるので、前の記録でも見る。
+    const existsElsewhere = (): boolean =>
+      intersectIntervals(marked, live, calendar).length > 0 ||
+      subtractIntervals(featurePresence(out, id, calendar), dormant, calendar).length > 0 ||
+      existenceIntervals(existenceIndexOf(before, calendar), id).length > 0;
+    if (dormant.length > 0 && existsElsewhere()) out = cutDirectDomainWithin(out, id, parentId, dormant, calendar);
+  }
+  return out;
+}
+
+/**
+ * `at` に直轄領である地物 `ids` の、存在しなかった年の記録（{@link cutDormantDirectDomainRecords}）を切る。
+ * 所属変更と合体（結合）で直轄領がほかの上位領域の下へ移る・消える前に通し、存在しなかった年へ面として現れないようにする。純粋。
+ */
+export function cutDormantRecordsOfMoved(
+  histories: readonly FeatureHistory[],
+  ids: readonly FeatureId[],
+  at: TimePoint,
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  return ids.reduce((state, id) => {
+    const own = state.find((h) => h.featureId === id);
+    const r = own === undefined ? undefined : resolveAt(own.series, at, calendar);
+    const self = r?.kind === 'present' ? r.entry.anchor.snapshot.features.find((f) => f.id === id) : undefined;
+    if (self?.parentId === undefined || !isDirectDomainLeaf(self)) return state;
+    return cutDormantDirectDomainRecords(state, state, self.parentId, calendar, id);
+  }, histories);
+}
+
+/**
+ * 上位領域 `parentId` の記録が丸ごと無くなるとき、その直轄領の記録を一緒に落とす。確定の前の記録 `before` で解散の年
+ * だった分は、ふつうの地物として存在していたので残す（印は参照の掃除 `scrubReferencesToVanished` が外す）。純粋。
+ */
+export function dropDirectDomainRecordsOf(
+  before: readonly FeatureHistory[],
+  histories: readonly FeatureHistory[],
+  parentId: FeatureId,
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  const dissolved = dissolvedIntervalsOf(existenceIndexOf(before, calendar), parentId);
+  return histories.flatMap((h) => {
+    const cuts = subtractIntervals(directDomainIntervalsIn(h.series, h.featureId, parentId, calendar), dissolved, calendar);
+    if (cuts.length === 0) return [h];
+    const series = cutOwnedSeries(h.series, h.featureId, cuts, calendar);
+    return series === undefined ? [] : [{ featureId: h.featureId, series }];
+  });
+}

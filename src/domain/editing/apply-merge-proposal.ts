@@ -43,16 +43,20 @@ import {
   cutDormantDirectDomainRecords,
   cutDormantRecordsOfMoved,
   cutDirectDomainWithin,
-  cutSeries,
+} from '../affiliation/direct-domain-records';
+import {
   editFeatureInterval,
   emptyAggregateIntervals,
   endEmptiedTails,
-  intersectIntervals,
-  mergeIntervals,
   newlyEmptyAggregateIntervals,
   repointParentWithin,
-  type TimeInterval,
 } from '../affiliation/interval-edit';
+import {
+  cutSeries,
+  intersectIntervals,
+  mergeIntervals,
+  type TimeInterval,
+} from '../affiliation/series-intervals';
 import { AffiliationDirectDomainError } from '../affiliation/direct-domain-refusal';
 import { scrubReferencesToVanished } from '../affiliation/vanished-references';
 import { applyParentCarry, firstTimeUnder } from '../affiliation/parent-carry';

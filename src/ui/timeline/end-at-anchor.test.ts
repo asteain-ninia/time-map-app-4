@@ -6,7 +6,8 @@
 
 import { describe, expect, it, vi } from 'vitest';
 
-import { editFeatureInterval, endRunAt, planEnding } from '../../domain/affiliation/interval-edit';
+import { editFeatureInterval, planEnding } from '../../domain/affiliation/interval-edit';
+import { endRunAt } from '../../domain/affiliation/series-intervals';
 import { resolveAt, type AnchorEntry } from '../../domain/anchor-series';
 import { anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';

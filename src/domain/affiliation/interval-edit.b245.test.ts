@@ -8,7 +8,8 @@ import { existingSliceAt } from '../hierarchy/existence';
 import { autoRepairOnLoad, checkConsistency, detectRecordsOutsideOwnSeries, manifestToProject, parseManifest, PARSE_OUTCOME, projectsEqual, serialize, type DomainProject } from '../persistence';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
 import { timePointYear } from '../time/time-point';
-import { editFeatureInterval, endRunAt, planEnding } from './interval-edit';
+import { editFeatureInterval, planEnding } from './interval-edit';
+import { endRunAt } from './series-intervals';
 
 const Y=timePointYear;
 function legacy(future=false): DomainProject {

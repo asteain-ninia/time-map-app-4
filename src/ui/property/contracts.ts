@@ -1,4 +1,4 @@
-import type { TimeInterval } from '../../domain/affiliation/interval-edit';
+import type { TimeInterval } from '../../domain/affiliation/series-intervals';
 // UI layer (U32 / property panel): the layer-crossing contracts this unit
 // CONSUMES from its dependencies (教訓 5.33 / 5.34: fix cross-layer contracts
 // in the type system, both sides test against them).

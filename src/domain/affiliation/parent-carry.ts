@@ -79,7 +79,7 @@ import {
   splitSeriesAt,
   subtractIntervals,
   type TimeInterval,
-} from './interval-edit';
+} from './series-intervals';
 import { PARENT_DECISION, type ParentDecision } from './decision';
 
 /**

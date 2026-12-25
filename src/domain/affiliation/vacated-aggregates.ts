@@ -17,7 +17,8 @@ import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
 
-import { changedHistoryIds, intersectIntervals, releaseDirectDomainWithin, type TimeInterval } from './interval-edit';
+import { releaseDirectDomainWithin } from './direct-domain-records';
+import { changedHistoryIds, intersectIntervals, type TimeInterval } from './series-intervals';
 import { scrubReferencesToVanished } from './vanished-references';
 
 /** `ids` と、記録 `index` のどこかの年にその上位領域だった地物（上へたどれる全部）。 */

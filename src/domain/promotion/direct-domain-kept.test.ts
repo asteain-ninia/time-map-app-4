@@ -36,7 +36,8 @@ import {
   toAffiliationEditProposal,
 } from '../editing/apply-affiliation-proposal';
 import { deriveAnchorId } from '../anchor-id';
-import { editFeatureInterval, endRunAt } from '../affiliation/interval-edit';
+import { editFeatureInterval } from '../affiliation/interval-edit';
+import { endRunAt } from '../affiliation/series-intervals';
 import { buildAffiliationProposal } from '../affiliation/proposal';
 import { parentExisting } from '../affiliation/decision';
 

@@ -9,7 +9,7 @@ import type { FeatureHistory } from '../persistence/serialize';
 import { getCalendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import { timePointYear, timePointYearMonth, timePointYearMonthDay, type TimePoint } from '../time/time-point';
-import { insideAny } from './interval-edit';
+import { insideAny } from './series-intervals';
 import {
   applyParentCarry,
   CARRY_ACROSS_ABSENCE,

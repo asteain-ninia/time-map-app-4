@@ -45,12 +45,7 @@ import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import { createVertexStore } from '../vertex';
 
-import {
-  insideAny,
-  intersectIntervals,
-  splitSeriesAt,
-  type TimeInterval,
-} from './interval-edit';
+import { insideAny, intersectIntervals, splitSeriesAt, type TimeInterval } from './series-intervals';
 
 /** 末端地物にする区間の形を、どちら側の年から写すか。 */
 export const LEAF_PERIOD_SOURCE = {

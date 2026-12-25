@@ -36,19 +36,21 @@ import { timePointYear } from '../time/time-point';
 
 import {
   childrenPromotedByEnding,
-  cutSeries,
   editFeatureInterval,
   emptyAggregateIntervals,
-  endRunAt,
-  insideAny,
   planEnding,
   tailEmptyCuts,
-  presenceOf,
-  subtractIntervals,
   syncAggregateChildIds,
   visibleRestoredChildren,
-  type TimeInterval,
 } from './interval-edit';
+import {
+  cutSeries,
+  endRunAt,
+  insideAny,
+  presenceOf,
+  subtractIntervals,
+  type TimeInterval,
+} from './series-intervals';
 
 const calendar = getCalendar('gregorian');
 const y = timePointYear;

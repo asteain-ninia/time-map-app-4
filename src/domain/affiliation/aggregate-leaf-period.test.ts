@@ -41,7 +41,8 @@ import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../vertex';
 
 import { LEAF_PERIOD_SOURCE, leafPeriodMint, makeAggregateLeafPeriod } from './aggregate-leaf-period';
-import { editFeatureInterval, emptyAggregateIntervals, endRunAt } from './interval-edit';
+import { editFeatureInterval, emptyAggregateIntervals } from './interval-edit';
+import { endRunAt } from './series-intervals';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;

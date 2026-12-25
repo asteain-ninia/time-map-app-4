@@ -27,7 +27,6 @@
 
 import { createAnchor, createAnchorSnapshot, type AnchorSnapshot } from '../anchor';
 import {
-  continuousRunOf,
   createAnchorEntry,
   effectiveEnd,
   hasGapAfter,
@@ -47,7 +46,6 @@ import {
   isTopLevelByUser,
   withAggregateChildIds,
   withParentId,
-  withVanishedParentDetached,
 } from '../feature';
 import { featureRecordAtIn } from '../editing/containing-history';
 import { seriesCarriesOwner } from '../editing/ownerless-history';
@@ -55,7 +53,6 @@ import { samePointKey } from '../geo/seam';
 import {
   aggregateRecordIntervals,
   directDomainReading,
-  dissolvedIntervalsOf,
   existingChildIntervals,
   existenceIndexOf,
   existenceIntervals,
@@ -66,130 +63,39 @@ import {
 import type { AnchorId, FeatureId, VertexId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
-import { compare, intervalsOverlap, isWithin } from '../time/normalized';
+import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 
 import { absorbRepeatedAnchorsAfterEdit } from './absorb-repeated-anchors';
 import { LEAF_PERIOD_SOURCE, leafPeriodMint, makeAggregateLeafPeriod, type LeafPeriod } from './aggregate-leaf-period';
+import {
+  directDomainIntervalsOf,
+  directDomainYearsOf,
+  dropDirectDomainRecordsOf,
+  releaseDirectDomainWithin,
+} from './direct-domain-records';
 import { dissolvedStayIn, endHereAt } from './dissolved-direct-domain';
 import { parentCycleByIntervalEdit } from './interval-parent-cycle';
 import { settleLeafParentsAfterIntervalEdit } from './leaf-parent-settle';
+import {
+  boundariesOf,
+  changedHistoryIds,
+  cutSeries,
+  endRunInterval,
+  endsBefore,
+  featurePresence,
+  insideAny,
+  intersectIntervals,
+  mergeIntervals,
+  overlapsAny,
+  presenceOf,
+  splitSeriesAtTimes,
+  subtractIntervals,
+  type TimeInterval,
+} from './series-intervals';
 import { dropVacatedDirectDomains, settleVacatedAggregates, withAncestors } from './vacated-aggregates';
 import { directDomainParentsIn, syncDirectDomainLooks } from '../promotion/direct-domain-follow';
 import { carveLandFromParents, returnLandToParents } from '../promotion/return-land';
-
-/** 半開区間 [start, end)。`end === null` は「ずっと先まで」。 */
-export interface TimeInterval {
-  readonly start: TimePoint;
-  readonly end: TimePoint | null;
-}
-
-/** `a < b`（null は無限大）。 */
-function endsBefore(a: TimePoint | null, b: TimePoint | null, calendar: Calendar): boolean {
-  if (a === null) return false;
-  if (b === null) return true;
-  return compare(a, b, calendar) < 0;
-}
-
-/** 系列が存在する区間（隣り合う区間はつなぐ）。 */
-export function presenceOf(series: AnchorSeries, calendar: Calendar): readonly TimeInterval[] {
-  const out: { start: TimePoint; end: TimePoint | null }[] = [];
-  series.entries.forEach((entry, i) => {
-    const end = effectiveEnd(series.entries, i, calendar);
-    if (end !== null && compare(entry.start, end, calendar) >= 0) return;
-    const last = out[out.length - 1];
-    if (last !== undefined && last.end !== null && compare(last.end, entry.start, calendar) === 0) {
-      last.end = end;
-      return;
-    }
-    out.push({ start: entry.start, end });
-  });
-  return out;
-}
-
-/** `a` から `b` を引いた区間（どちらも昇順で重ならない区間の列）。 */
-export function subtractIntervals(
-  a: readonly TimeInterval[],
-  b: readonly TimeInterval[],
-  calendar: Calendar,
-): readonly TimeInterval[] {
-  const out: TimeInterval[] = [];
-  for (const piece of a) {
-    let pieces: TimeInterval[] = [piece];
-    for (const cut of b) {
-      const next: TimeInterval[] = [];
-      for (const p of pieces) {
-        // 重ならなければそのまま。
-        if (!intervalsOverlap(p.start, p.end, cut.start, cut.end, calendar)) {
-          next.push(p);
-          continue;
-        }
-        if (compare(p.start, cut.start, calendar) < 0) next.push({ start: p.start, end: cut.start });
-        if (cut.end !== null && endsBefore(cut.end, p.end, calendar)) next.push({ start: cut.end, end: p.end });
-      }
-      pieces = next;
-    }
-    out.push(...pieces);
-  }
-  return out;
-}
-
-/** 区間 [s, e) と区間の列が重なるか。 */
-function overlapsAny(
-  s: TimePoint,
-  e: TimePoint | null,
-  intervals: readonly TimeInterval[],
-  calendar: Calendar,
-): boolean {
-  return intervals.some((iv) => intervalsOverlap(s, e, iv.start, iv.end, calendar));
-}
-
-/** 時刻 t がどれかの区間に入るか。 */
-export function insideAny(t: TimePoint, intervals: readonly TimeInterval[], calendar: Calendar): boolean {
-  return intervals.some((iv) => isWithin(t, iv.start, iv.end, calendar));
-}
-
-/**
- * 系列を時刻 `t` で 2 つに割る（`t` に効いている錨が `t` より前に始まっていて、`shouldSplit` が真のときだけ）。
- * 後ろの片は前の片の写しで、**前の片の終わりを引き継ぐ**（終わりのある錨を割っても、後ろの片がその終わりより
- * 先へ続かない）。錨を同じ中身のまま割る所はどこもこれを使う（集約地物の空の区間を末端地物にする処理
- * `aggregate-leaf-period.ts`、競合の解決で削りを止める年 `ui/consistency-resolution.ts` など。開発ガイド §5.44）。
- * 時刻が暦に無いかは確かめない（呼び手は記録や検出から取った時刻を渡す）。割らなければ同じ系列を返す。
- */
-export function splitSeriesAt(
-  series: AnchorSeries,
-  ownerId: FeatureId,
-  t: TimePoint,
-  calendar: Calendar,
-  shouldSplit: (entry: AnchorEntry) => boolean = () => true,
-): AnchorSeries {
-  const r = resolveAt(series, t, calendar);
-  if (r.kind !== 'present') return series;
-  if (compare(r.entry.start, t, calendar) === 0) return series;
-  if (!shouldSplit(r.entry)) return series;
-  const copy = withUniqueAnchorId(
-    series.entries,
-    createAnchor(deriveAnchorId(ownerId, t), r.entry.anchor.snapshot),
-  );
-  const tail = createAnchorEntry(copy, t, r.entry.end);
-  return normalizeSeries([...series.entries, tail], calendar);
-}
-
-/** 区間の列の端の時刻（区間ごとに始まりと、あれば終わり。並べ替えない）。 */
-export function boundariesOf(intervals: readonly TimeInterval[]): TimePoint[] {
-  return intervals.flatMap((iv) => (iv.end === null ? [iv.start] : [iv.start, iv.end]));
-}
-
-/** 系列を `times` の順に {@link splitSeriesAt} で割る（`t` をまたぐ錨の id は前の片に残る）。 */
-export function splitSeriesAtTimes(
-  series: AnchorSeries,
-  ownerId: FeatureId,
-  times: readonly TimePoint[],
-  calendar: Calendar,
-  shouldSplit?: (entry: AnchorEntry) => boolean,
-): AnchorSeries {
-  return times.reduce((out, t) => splitSeriesAt(out, ownerId, t, calendar, shouldSplit), series);
-}
 
 /**
  * `intervals` の中で `parentId` を親にしている **自分の系列を持つ**地物（`parentId` 自身は除く）。
@@ -480,83 +386,6 @@ export function syncAggregateChildIds(
   return current;
 }
 
-// --- 記録の続き（途切れ）と、区間を指定して居なくする --------------------------------
-// （途切れの定義と、続きの範囲を求める 2 本は `anchor-series.ts` の `hasGapAfter`・`continuousRunOf`）
-
-/**
- * 系列の `cuts` の区間で、その地物を居なくする（錨を区間の境目で割り、区間の中の部分は落とす）。
- * 残る部分の最初の片は元の錨の id を保ち、2 つ目からの片は写しに一意な id を振る。残る片の
- * 終わりが元の効く終わりと違えば、明示の終わりを打つ（＝そこに途切れができる）。純粋。
- */
-export function cutSeries(
-  series: AnchorSeries,
-  ownerId: FeatureId,
-  cuts: readonly TimeInterval[],
-  calendar: Calendar,
-): AnchorSeries {
-  if (cuts.length === 0) return series;
-  const out: AnchorEntry[] = [];
-  series.entries.forEach((entry, i) => {
-    const end = effectiveEnd(series.entries, i, calendar);
-    const pieces = subtractIntervals([{ start: entry.start, end }], cuts, calendar);
-    pieces.forEach((piece, k) => {
-      const sameEnd =
-        piece.end === null ? end === null : end !== null && compare(piece.end, end, calendar) === 0;
-      // 終わりの無い錨は次の錨の始まりで区切られている。次の錨が切り取られて居なくなるなら、
-      // その始まりを明示の終わりとして打つ（打たないと、残る錨が先まで続いてしまう）。
-      const next = series.entries[i + 1];
-      const nextSurvives = next !== undefined && !insideAny(next.start, cuts, calendar);
-      const keepOwnEnd = sameEnd && (entry.end !== null || next === undefined || nextSurvives);
-      const pieceEnd = keepOwnEnd ? entry.end : piece.end;
-      const anchor =
-        k === 0
-          ? entry.anchor
-          : withUniqueAnchorId(
-              [...series.entries, ...out],
-              createAnchor(deriveAnchorId(ownerId, piece.start), entry.anchor.snapshot),
-            );
-      out.push(createAnchorEntry(anchor, piece.start, pieceEnd));
-    });
-  });
-  return normalizeSeries(out, calendar);
-}
-
-/**
- * **「この年で終了する」**（増分 7 の手直し 3 回目 / 再検証 #2）: `at` に効いている錨から
- * 先の、**途切れずに続いている記録をまとめて**終わらせる。再び現れるのは、途切れ（その地物が
- * 居ない年）を挟んだ後に始まる記録だけ。`anchorId` はその年に効いている錨（呼び手の確認用）。
- * 続きの始まりで終わらせる（何も残らない）のは断る（`endNotAfterStart`）。
- */
-export function endRunAt(
-  series: AnchorSeries,
-  ownerId: FeatureId,
-  anchorId: AnchorId,
-  at: TimePoint,
-  calendar: Calendar,
-): SeriesResult {
-  const result = endRunInterval(series, anchorId, at, calendar);
-  if (!result.ok) return result;
-  return { ok: true, series: cutSeries(series, ownerId, [result.interval], calendar) };
-}
-
-/** Validate the end operation's cut without rewriting histories or shapes. */
-export function endRunInterval(
-  series: AnchorSeries, anchorId: AnchorId, at: TimePoint, calendar: Calendar,
-): { readonly ok: true; readonly interval: TimeInterval } | { readonly ok: false; readonly reason: RejectReason } {
-  const index = series.entries.findIndex((e) => e.anchor.id === anchorId);
-  if (index < 0) return { ok: false, reason: { code: 'anchorNotFound', id: anchorId } };
-  const { first, last } = continuousRunOf(series.entries, index, calendar);
-  const runStart = series.entries[first]?.start;
-  if (runStart === undefined || compare(at, runStart, calendar) <= 0) {
-    return { ok: false, reason: { code: 'endNotAfterStart' } };
-  }
-  const runEnd = effectiveEnd(series.entries, last, calendar);
-  if (runEnd !== null && compare(at, runEnd, calendar) >= 0) {
-    return { ok: false, reason: { code: 'endBeyondNextEnd' } };
-  }
-  return { ok: true, interval: { start: at, end: runEnd } };
-}
-
 /** 「ここで終了」は全期間の削除ではない。実効の期間が一つも残らない集約地物も断る（B374）。 */
 export type EndHereSurvivalRefusal = 'endNotAfterStart' | 'endHereNoSurvivingPeriod';
 
@@ -592,50 +421,6 @@ export function endHereSurvivalRefusal(
   // 持ち主の載らない錨だけなら coreEdit が歴史ごと落とす。その場合は、空の集約地物の記録は残らない。
   const remaining = cutSeries(series, featureId, [cut.interval], calendar);
   return seriesCarriesOwner(remaining, featureId) ? 'endHereNoSurvivingPeriod' : null;
-}
-
-export function mergeIntervals(intervals: readonly TimeInterval[], calendar: Calendar): readonly TimeInterval[] {
-  const sorted = [...intervals].sort((a, b) => compare(a.start, b.start, calendar));
-  const out: { start: TimePoint; end: TimePoint | null }[] = [];
-  for (const iv of sorted) {
-    const last = out[out.length - 1];
-    if (last !== undefined && !endsBefore(last.end, iv.start, calendar)) {
-      if (iv.end === null || endsBefore(last.end, iv.end, calendar)) last.end = iv.end;
-      continue;
-    }
-    out.push({ start: iv.start, end: iv.end });
-  }
-  return out;
-}
-
-/** 全部の系列のどこかで `featureId` が居る区間（どの系列に書かれた記録も数える。揃った記録では自分の系列だけ）。 */
-export function featurePresence(
-  histories: readonly FeatureHistory[],
-  featureId: FeatureId,
-  calendar: Calendar,
-): readonly TimeInterval[] {
-  const intervals: TimeInterval[] = [];
-  for (const h of histories) {
-    h.series.entries.forEach((entry, i) => {
-      if (!entry.anchor.snapshot.features.some((f) => f.id === featureId)) return;
-      const end = effectiveEnd(h.series.entries, i, calendar);
-      if (end !== null && compare(entry.start, end, calendar) >= 0) return;
-      intervals.push({ start: entry.start, end });
-    });
-  }
-  return mergeIntervals(intervals, calendar);
-}
-
-// 親が後の年に居なくなる予告（`upcomingParentAbsence`）は、所属変更の引き継ぎと同じ区間で数えるので
-// `parent-carry.ts` に置いた（B160）。
-
-/** 区間の列どうしの重なり（どちらも昇順で重ならない列）。 */
-export function intersectIntervals(
-  a: readonly TimeInterval[],
-  b: readonly TimeInterval[],
-  calendar: Calendar,
-): readonly TimeInterval[] {
-  return subtractIntervals(a, subtractIntervals(a, b, calendar), calendar);
 }
 
 /** 集約地物として実際に下位領域を持つ区間。 */
@@ -809,83 +594,6 @@ export interface CascadedEnd {
 }
 
 /**
- * `id`（自分の系列を持つ）が、`parentId` を親にする **印のある分け残し**（末端）として居る区間（古い順・重ならない）。
- * 空なら、どの年にも `parentId` の分け残しではない。
- */
-export function directDomainIntervalsOf(
-  histories: readonly FeatureHistory[],
-  id: FeatureId,
-  parentId: FeatureId,
-  calendar: Calendar,
-): readonly TimeInterval[] {
-  const own = histories.find((h) => h.featureId === id);
-  return own === undefined ? [] : directDomainIntervalsIn(own.series, id, parentId, calendar);
-}
-
-/** {@link directDomainIntervalsOf} の、`id` 自身の系列 `series` を渡す形。 */
-function directDomainIntervalsIn(
-  series: AnchorSeries,
-  id: FeatureId,
-  parentId: FeatureId,
-  calendar: Calendar,
-): readonly TimeInterval[] {
-  const out: TimeInterval[] = [];
-  series.entries.forEach((entry, i) => {
-    const marked = entry.anchor.snapshot.features.some(
-      (f) => f.id === id && isDirectDomainLeaf(f) && f.parentId === parentId,
-    );
-    if (!marked) return;
-    const end = effectiveEnd(series.entries, i, calendar);
-    if (end !== null && compare(entry.start, end, calendar) >= 0) return;
-    out.push({ start: entry.start, end });
-  });
-  return mergeIntervals(out, calendar);
-}
-
-/**
- * 直轄領 `featureId`（自分の系列を持つ）の記録のうち、`intervals` の中にあるものを、直轄領の印と所属を外したふつうの
- * 最上位の地物にする（区間の境目で歴史の錨を割り、区間の外は書かれたまま）。変わらなければ `histories` を返す。純粋。
- */
-export function releaseDirectDomainWithin(
-  histories: readonly FeatureHistory[],
-  featureId: FeatureId,
-  intervals: readonly TimeInterval[],
-  calendar: Calendar,
-): readonly FeatureHistory[] {
-  const index = histories.findIndex((h) => h.featureId === featureId);
-  const history = index >= 0 ? histories[index] : undefined;
-  if (history === undefined || intervals.length === 0) return histories;
-  const markedHere = (entry: AnchorEntry): boolean =>
-    entry.anchor.snapshot.features.some((f) => f.id === featureId && isDirectDomainLeaf(f));
-  const series = splitSeriesAtTimes(history.series, featureId, boundariesOf(intervals), calendar, markedHere);
-  let changed = false;
-  const entries = series.entries.map((entry) => {
-    if (!insideAny(entry.start, intervals, calendar) || !markedHere(entry)) return entry;
-    changed = true;
-    return withEntrySnapshot(
-      entry,
-      createAnchorSnapshot(
-        entry.anchor.snapshot.features.map((f) => (f.id === featureId ? withVanishedParentDetached(f) : f)),
-        entry.anchor.snapshot.vertices,
-      ),
-    );
-  });
-  if (!changed) return histories;
-  return histories.map((h, i) => (i === index ? { featureId, series: normalizeSeries(entries, calendar) } : h));
-}
-
-/**
- * 上位領域 `parentId` の直轄領の記録が、直轄領として・解散の年の地物として存在すると読まれる年
- * （`hierarchy/existence.ts` の決まり 3 の (a)・(c)）。
- */
-function directDomainYearsOf(index: ExistenceIndex, parentId: FeatureId): readonly TimeInterval[] {
-  return mergeIntervals(
-    [...aggregateRecordIntervals(index, parentId), ...dissolvedIntervalsOf(index, parentId)],
-    index.calendar,
-  );
-}
-
-/**
  * 直轄領 `featureId` の記録があるのに存在しない区間を、指している上位領域ごとに返す（決まり 3 の (d)。上位領域がまだ
  * 始まっていない年など）。上位領域が 1 枚の面として居る年は入れない: その年へ直轄領だけが入る形は作り替え
  * （`leaf-parent-settle.ts`）が扱うので、所属を外して通してはいけない。
@@ -995,54 +703,6 @@ function surfacedDormantIntervals(
   });
 }
 
-/** 呼び手が選んだ区間を切り、持ち主が残らない系列は落とす。 */
-export function cutOwnedSeries(
-  series: AnchorSeries, id: FeatureId, cuts: readonly TimeInterval[], calendar: Calendar,
-): AnchorSeries | undefined {
-  const cut = cutSeries(series, id, cuts, calendar);
-  return seriesCarriesOwner(cut, id) ? cut : undefined;
-}
-
-/**
- * 直轄領 `id`（自分の系列を持つ）の、`parentId` の直轄領として居る記録を、`intervals` の中だけ切る（その区間だけ
- * 直轄領を無くす。区間の外と、別の上位領域の下・最上位に居た記録は触らない）。持ち主の載る錨が残らなければ
- * 歴史ごと落とす。合体（結合）で消える地物と結果地物の直轄領（`editing/apply-merge-proposal.ts`）が通る。切るものが
- * 無ければ `histories` をそのまま返す。純粋。
- */
-export function cutDirectDomainWithin(
-  histories: readonly FeatureHistory[],
-  id: FeatureId,
-  parentId: FeatureId,
-  intervals: readonly TimeInterval[],
-  calendar: Calendar,
-): readonly FeatureHistory[] {
-  const cuts = intersectIntervals(intervals, directDomainIntervalsOf(histories, id, parentId, calendar), calendar);
-  if (cuts.length === 0) return histories;
-  const i = histories.findIndex((h) => h.featureId === id);
-  const h = i >= 0 ? histories[i] : undefined;
-  if (h === undefined) return histories;
-  const cut = cutOwnedSeries(h.series, id, cuts, calendar);
-  return cut === undefined
-    ? histories.filter((_, k) => k !== i)
-    : histories.map((x, k) => (k === i ? { featureId: id, series: cut } : x));
-}
-
-/**
- * 上位領域 `parentId` の直轄領（自分の系列を持ち、どれかの年に `parentId` を指す印のある末端地物）を全部探し、それぞれを
- * `intervals` の中だけ切る（{@link cutDirectDomainWithin}）。合体（結合）で消える地物の、居なくなる区間の直轄領を一緒に
- * 無くす（`editing/apply-merge-proposal.ts` の手順 2c。B345）。純粋。
- */
-export function cutDirectDomainsOf(
-  histories: readonly FeatureHistory[],
-  parentId: FeatureId,
-  intervals: readonly TimeInterval[],
-  calendar: Calendar,
-): readonly FeatureHistory[] {
-  let out = histories;
-  for (const { featureId: id } of histories) if (id !== parentId) out = cutDirectDomainWithin(out, id, parentId, intervals, calendar);
-  return out;
-}
-
 /**
  * 上位領域 `parentId` の集約地物の記録が `before` の終わりより後ろへ延びたとき、その終わりの年で一緒に終わっていた直轄領の
  * 記録を、延びた先（直轄領に後の記録があれば、その手前）まで続ける。既に終わっている国の中に描いてできた直轄領は、国の
@@ -1078,73 +738,6 @@ function continueDirectDomainsWithParent(
       return createAnchorEntry(entry.anchor, entry.start, reachesNext ? null : on.end);
     });
     return changed ? { featureId: h.featureId, series: { entries } } : h;
-  });
-}
-
-/**
- * 上位領域 `parentId` の直轄領の記録のうち、確定の前の記録 `before` で直轄領が存在しなかった年の分（上位領域がまだ
- * 始まっていない年など。解散の年は存在するので入らない）を切る。上位領域がどの年からも消えるときと、直轄領が別の所へ
- * 移るときに、存在しなかった年へふつうの面として現れないようにする。どの年にも存在しなかった直轄領は触らない（切ると
- * 地物ごと無くなる）。`only` を渡すと、その直轄領だけを切る。純粋。
- */
-export function cutDormantDirectDomainRecords(
-  before: readonly FeatureHistory[],
-  after: readonly FeatureHistory[],
-  parentId: FeatureId,
-  calendar: Calendar,
-  only?: FeatureId,
-): readonly FeatureHistory[] {
-  const live = directDomainYearsOf(existenceIndexOf(before, calendar), parentId);
-  let out = after;
-  for (const { featureId: id } of after) {
-    if (id === parentId || (only !== undefined && id !== only)) continue;
-    const marked = directDomainIntervalsOf(out, id, parentId, calendar);
-    const dormant = subtractIntervals(marked, live, calendar);
-    // 居た年の記録が、先にほかの上位領域へ付け替わっていることがあるので、前の記録でも見る。
-    const existsElsewhere = (): boolean =>
-      intersectIntervals(marked, live, calendar).length > 0 ||
-      subtractIntervals(featurePresence(out, id, calendar), dormant, calendar).length > 0 ||
-      existenceIntervals(existenceIndexOf(before, calendar), id).length > 0;
-    if (dormant.length > 0 && existsElsewhere()) out = cutDirectDomainWithin(out, id, parentId, dormant, calendar);
-  }
-  return out;
-}
-
-/**
- * `at` に直轄領である地物 `ids` の、存在しなかった年の記録（{@link cutDormantDirectDomainRecords}）を切る。
- * 所属変更と合体（結合）で直轄領がほかの上位領域の下へ移る・消える前に通し、存在しなかった年へ面として現れないようにする。純粋。
- */
-export function cutDormantRecordsOfMoved(
-  histories: readonly FeatureHistory[],
-  ids: readonly FeatureId[],
-  at: TimePoint,
-  calendar: Calendar,
-): readonly FeatureHistory[] {
-  return ids.reduce((state, id) => {
-    const own = state.find((h) => h.featureId === id);
-    const r = own === undefined ? undefined : resolveAt(own.series, at, calendar);
-    const self = r?.kind === 'present' ? r.entry.anchor.snapshot.features.find((f) => f.id === id) : undefined;
-    if (self?.parentId === undefined || !isDirectDomainLeaf(self)) return state;
-    return cutDormantDirectDomainRecords(state, state, self.parentId, calendar, id);
-  }, histories);
-}
-
-/**
- * 上位領域 `parentId` の記録が丸ごと無くなるとき、その直轄領の記録を一緒に落とす。確定の前の記録 `before` で解散の年
- * だった分は、ふつうの地物として存在していたので残す（印は参照の掃除 `scrubReferencesToVanished` が外す）。純粋。
- */
-function dropDirectDomainRecordsOf(
-  before: readonly FeatureHistory[],
-  histories: readonly FeatureHistory[],
-  parentId: FeatureId,
-  calendar: Calendar,
-): readonly FeatureHistory[] {
-  const dissolved = dissolvedIntervalsOf(existenceIndexOf(before, calendar), parentId);
-  return histories.flatMap((h) => {
-    const cuts = subtractIntervals(directDomainIntervalsIn(h.series, h.featureId, parentId, calendar), dissolved, calendar);
-    if (cuts.length === 0) return [h];
-    const series = cutOwnedSeries(h.series, h.featureId, cuts, calendar);
-    return series === undefined ? [] : [{ featureId: h.featureId, series }];
   });
 }
 
@@ -1620,29 +1213,6 @@ function coreEdit(
     }
   }
   return { ok: true, value: { histories: base, promoted, lost, touchedParents: parents, restored, endEdits, extended, gained } };
-}
-
-/**
- * 編集の前 `before` と後 `after` で入れ替わった・増えた・消えた系列（**参照で比べる**。編集が触らなかった系列は同じ参照の
- * まま返る）。`after` にあって `before` に無い系列、続いて `before` にあって `after` に無い系列の順。編集の前後の系列を
- * 比べる所はどこもこれを使う（開発ガイド §5.44）。持ち主の id で引いて比べると、同じ地物の系列が 2 本ある記録で、
- * 触っていない系列まで入れ替わったと数える。
- */
-export function changedHistories(
-  before: readonly FeatureHistory[],
-  after: readonly FeatureHistory[],
-): readonly FeatureHistory[] {
-  const inBefore = new Set(before);
-  const inAfter = new Set(after);
-  return [...after.filter((h) => !inBefore.has(h)), ...before.filter((h) => !inAfter.has(h))];
-}
-
-/** {@link changedHistories} の系列の持ち主（重なりなし。並びは同じ）。 */
-export function changedHistoryIds(
-  before: readonly FeatureHistory[],
-  after: readonly FeatureHistory[],
-): readonly FeatureId[] {
-  return [...new Set(changedHistories(before, after).map((h) => h.featureId))];
 }
 
 /** {@link editFeatureInterval} の任意の入力。 */

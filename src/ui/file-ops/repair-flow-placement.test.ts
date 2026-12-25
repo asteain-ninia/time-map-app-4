@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { createBasicAttributes } from '../../domain/attributes';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
-import { featurePresence } from '../../domain/affiliation/interval-edit';
+import { featurePresence } from '../../domain/affiliation/series-intervals';
 import { withAttributes, withParentId, type Feature } from '../../domain/feature';
 import {
   INCONSISTENCY,

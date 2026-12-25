@@ -60,16 +60,16 @@ import type { TimePoint } from '../time/time-point';
 import { createVertex, createVertexStore, type Vertex, type VertexStore } from '../vertex';
 import { vertexCoordKey } from '../vertex-weld';
 
+import { cutOwnedSeries } from '../affiliation/direct-domain-records';
+import { syncAggregateChildIds } from '../affiliation/interval-edit';
 import {
   changedHistoryIds,
-  cutOwnedSeries,
   insideAny,
-  syncAggregateChildIds,
   mergeIntervals,
   splitSeriesAtTimes,
   subtractIntervals,
   type TimeInterval,
-} from '../affiliation/interval-edit';
+} from '../affiliation/series-intervals';
 import { directDomainReading, existenceIndexOf, type ExistenceIndex } from '../hierarchy/existence';
 import { buildDirectDomainShape } from './direct-domain';
 import { shareDirectDomainCrossings } from './direct-domain-crossings';

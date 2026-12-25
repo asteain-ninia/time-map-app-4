@@ -25,7 +25,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import type { TimeInterval } from '../../domain/affiliation/interval-edit';
+import type { TimeInterval } from '../../domain/affiliation/series-intervals';
 import type { AnchorEntry } from '../../domain/anchor-series';
 import type { AnchorSnapshot } from '../../domain/anchor';
 import type { AnchorId, FeatureId } from '../../domain/ids';

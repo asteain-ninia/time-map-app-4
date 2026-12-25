@@ -11,7 +11,7 @@ import { followCitedVerticesAt } from '../domain/editing/vertex-track-follow';
 import { applyWeldSnap } from '../domain/editing/vertex-remap-snap';
 import { insertVertexIntoAreaEdge, tryInsertAreaVerticesTogether } from '../domain/editing/shared-edge-insert';
 import { breaksRingHierarchy, vertexMovesFrom } from '../domain/editing/edge-insert-guards';
-import { cutSeries, splitSeriesAt, type TimeInterval } from '../domain/affiliation/interval-edit';
+import { cutSeries, splitSeriesAt, type TimeInterval } from '../domain/affiliation/series-intervals';
 import { childrenToResyncAfterCut, planIntervalEmptiedParents } from '../domain/affiliation/emptied-parents';
 import { cutEmptiedParents, syncChildIdsPartly } from '../domain/editing/parent-settle';
 import { withoutOwnerlessHistory } from '../domain/editing/ownerless-history';

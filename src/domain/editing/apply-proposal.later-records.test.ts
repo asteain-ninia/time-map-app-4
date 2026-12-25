@@ -18,7 +18,8 @@ import { effectiveParentId } from '../hierarchy/effective-parent';
 import { createAnchorEntry, resolveAt, setEnd, type AnchorSeries } from '../anchor-series';
 import { parentCreate, parentExisting, parentNone, type ParentDecision } from '../affiliation/decision';
 import { aggregatesEmptiedByMove, planEmptiedParents } from '../affiliation/emptied-parents';
-import { editFeatureInterval, endRunAt } from '../affiliation/interval-edit';
+import { editFeatureInterval } from '../affiliation/interval-edit';
+import { endRunAt } from '../affiliation/series-intervals';
 import {
   CARRY_DESTINATION,
   carryDestinationOfDecision,

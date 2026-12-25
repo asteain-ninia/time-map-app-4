@@ -16,7 +16,8 @@ import { describe, expect, it } from 'vitest';
 
 import { createAnchor } from '../domain/anchor';
 import { createAnchorEntry } from '../domain/anchor-series';
-import { editFeatureInterval, endRunAt } from '../domain/affiliation/interval-edit';
+import { editFeatureInterval } from '../domain/affiliation/interval-edit';
+import { endRunAt } from '../domain/affiliation/series-intervals';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { PROCESS_STATUS, createEditProposal, type ProcessResult } from '../domain/consistency/index';
 import { createCoordinate, type WorldCoordinate } from '../domain/coordinate';

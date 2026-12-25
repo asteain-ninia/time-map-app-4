@@ -9,7 +9,7 @@
 // `domain/hierarchy/fixtures-existence.ts` の `unexplainedSliceDifferences` が説明する）を除けば、「続く」の行は記録の
 // 区間から作った文と同じになる。
 
-import { featurePresence } from '../domain/affiliation/interval-edit';
+import { featurePresence } from '../domain/affiliation/series-intervals';
 import { featuresDroppedSomewhere } from '../domain/hierarchy/fixtures-existence';
 import type { FeatureId } from '../domain/ids';
 import { distinctAnchorTimes } from '../domain/persistence/consistency';

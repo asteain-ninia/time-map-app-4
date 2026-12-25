@@ -54,11 +54,10 @@ import { extendedIntervalOf, laterDifferentParentOf } from './property/unend-con
 import {
   editFeatureInterval,
   endHereSurvivalRefusal,
-  splitSeriesAt,
   type CascadedEnd,
   type RestoredChild,
-  type TimeInterval,
 } from '../domain/affiliation/interval-edit';
+import { splitSeriesAt, type TimeInterval } from '../domain/affiliation/series-intervals';
 import { endHereAt } from '../domain/affiliation/dissolved-direct-domain';
 import type { LeafPeriod } from '../domain/affiliation/aggregate-leaf-period';
 import { existenceDiff, existenceIntervals } from '../domain/hierarchy/existence';

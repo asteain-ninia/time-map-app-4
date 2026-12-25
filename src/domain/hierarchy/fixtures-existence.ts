@@ -16,7 +16,7 @@
 // 前後の比べで見つけた）。存在する地物の断面の体が、地図とデータ整合性チェックの見る体（頂点の体の食い違いも、
 // 存在する地物の錨どうしで見る）。
 
-import { featurePresence, insideAny, type TimeInterval } from '../affiliation/interval-edit';
+import { featurePresence, insideAny, type TimeInterval } from '../affiliation/series-intervals';
 import { FEATURE_KIND, isDirectDomainLeaf, referencedVertexIds, withVanishedParentDetached, type Feature } from '../feature';
 import type { FeatureId } from '../ids';
 import {

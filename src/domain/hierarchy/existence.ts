@@ -37,7 +37,7 @@ import {
   mergeIntervals,
   subtractIntervals,
   type TimeInterval,
-} from '../affiliation/interval-edit';
+} from '../affiliation/series-intervals';
 import { FEATURE_KIND, isDirectDomainLeaf, referencedVertexIds, withVanishedParentDetached, type Feature } from '../feature';
 import type { FeatureId, VertexId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';

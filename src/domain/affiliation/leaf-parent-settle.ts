@@ -50,17 +50,17 @@ import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 
 import { anchorRecordKey } from './absorb-repeated-anchors';
+import { directDomainIntervalsOf } from './direct-domain-records';
+import { syncAggregateChildIds } from './interval-edit';
 import {
   boundariesOf,
   changedHistories,
-  directDomainIntervalsOf,
   insideAny,
   intersectIntervals,
   mergeIntervals,
   subtractIntervals,
-  syncAggregateChildIds,
   type TimeInterval,
-} from './interval-edit';
+} from './series-intervals';
 
 /** {@link settleLeafParentsAfterIntervalEdit} の結果。 */
 export type LeafParentSettleResult =
