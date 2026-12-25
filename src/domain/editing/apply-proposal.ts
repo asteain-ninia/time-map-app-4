@@ -669,8 +669,8 @@ function proposalVertexCarries(
  * 添えるための材料で、**判定は {@link applyEditProposal} と同じ 1 本**（`vertexCarryForwardTargets`）
  * を通す ―― 画面が言うことと実際に書き換わる範囲が食い違いようがない（教訓 5.29）。
  *
- * 渡す `root` は **編集前**のプロジェクトである（旧座標がまだ入っている状態）。解散の年の直轄領を動かすなら、上位領域が
- * 戻る年から先の記録は書き換わらないので数えない（`affiliation/dissolved-direct-domain.ts`）。
+ * 渡す `root` は **編集前**のプロジェクトである（旧座標がまだ入っている状態）。解散の年の直轄領を動かすなら、直した中身が
+ * 止まる年から先の記録は書き換わらないので数えない（`affiliation/dissolved-direct-domain.ts`）。
  */
 export function reportVertexCarryForward(
   root: DomainProject,
@@ -678,7 +678,7 @@ export function reportVertexCarryForward(
   calendar: Calendar,
 ): VertexCarryForwardReport {
   const { snapshot, featureId, anchorTime } = proposal;
-  const until = dissolvedStayAt(root.histories, featureId, anchorTime, calendar)?.returnsAt ?? null;
+  const until = dissolvedStayAt(root.histories, featureId, anchorTime, calendar)?.stopsAt ?? null;
   const found = findHistoryContaining(root, featureId, anchorTime, calendar);
   if (found === undefined) return NO_VERTEX_CARRY_FORWARD;
   const effectiveBefore = resolveAt(found.history.series, anchorTime, calendar);

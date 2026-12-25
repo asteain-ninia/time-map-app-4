@@ -845,13 +845,13 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
       return { targets: [] as readonly AnchorEntry[], divergesAt: null as TimePoint | null };
     }
     const before = carriedAttributesOf(feature);
-    // 解散の年の直轄領への保存は、上位領域が戻って直轄領に戻る年の手前まで（`editDissolvedAt`）。
-    const returnsAt = existenceIndex === null || !dirty
+    // 解散の年の直轄領への保存は、また直轄領の記録で存在する年の手前まで（`editDissolvedAt`）。
+    const stopsAt = existenceIndex === null || !dirty
       ? null
-      : (dissolvedStayIn(existenceIndex, feature.id, editTime)?.returnsAt ?? null);
-    const entries = returnsAt === null
+      : (dissolvedStayIn(existenceIndex, feature.id, editTime)?.stopsAt ?? null);
+    const entries = stopsAt === null
       ? governing.series.entries
-      : governing.series.entries.filter((e) => compareNormalizedTime(e.start, returnsAt, calendar) < 0);
+      : governing.series.entries.filter((e) => compareNormalizedTime(e.start, stopsAt, calendar) < 0);
     return {
       targets: carryForwardTargets(
         entries,
@@ -869,7 +869,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
         draft.values,
         calendar,
         !dirty,
-      )?.start ?? returnsAt,
+      )?.start ?? stopsAt,
     };
   }, [feature, governing, editPlan.editTime, draft.values, calendar, dirty, existenceIndex]);
 

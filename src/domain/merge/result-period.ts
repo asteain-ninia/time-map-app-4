@@ -13,7 +13,7 @@ import type { TimePoint } from '../time/time-point';
 /**
  * **地物 `featureId` が `at` から途切れずに居続ける区間**（合体した年からの続き。終わりの null は終わり無し。`at` に居なければ
  * undefined）。自分の歴史に書かれた記録も、上位領域の歴史の錨の中に書かれた記録も数える。上位領域が終わった後の年の直轄領は、
- * 上位領域が戻って直轄領に戻る年で止める（`affiliation/dissolved-direct-domain.ts`）。明示の終わりでも、
+ * また直轄領の記録で存在する年で止める（`affiliation/dissolved-direct-domain.ts`）。明示の終わりでも、
  * 中身の無い歴史の錨（形を無くした年）でも、そこで止まる（B504）。`at` に効いている錨の書かれた終わりだけを見ると、次の 2 つの
  * 形で取りこぼす。
  * - 地物が `at` より後に錨を持つ（形を変えた年など）。「この年で終了する」は終わりを最後の錨に
@@ -32,8 +32,8 @@ export function mergeRunAt(
 ): TimeInterval | undefined {
   const within = livePresence(histories, featureId, calendar).find((iv) => insideAny(at, [iv], calendar));
   if (within === undefined) return undefined;
-  const returnsAt = dissolvedStayAt(histories, featureId, at, calendar)?.returnsAt ?? null;
-  return { start: at, end: returnsAt !== null && insideAny(returnsAt, [within], calendar) ? returnsAt : within.end };
+  const stopsAt = dissolvedStayAt(histories, featureId, at, calendar)?.stopsAt ?? null;
+  return { start: at, end: stopsAt !== null && insideAny(stopsAt, [within], calendar) ? stopsAt : within.end };
 }
 
 /**
