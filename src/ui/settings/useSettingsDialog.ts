@@ -193,7 +193,13 @@ export function useSettingsDialog(
   // （保存とバックアップの確認待ちで、確定したあとも板が開いたままになる）。アプリ全体設定の下書きと
   // その断りの理由はプロジェクトに属さない（1-3）ので残し、それ以外の理由（捨てた下書きへの理由・
   // 読み込みの間の断り）は消す。
-  const seedRef = useRef({ nonce: store.projectLoadNonce, settings: store.projectSettings, app: store.appSettings });
+  const seedRef = useRef({
+    nonce: store.projectLoadNonce,
+    settings: store.projectSettings,
+    app: store.appSettings,
+    /** 下書きへ写し終えた、有効なアプリ全体設定。 */
+    appliedApp: store.appSettings,
+  });
   useEffect(() => {
     const seed = seedRef.current;
     if (seed.nonce === store.projectLoadNonce) return;
@@ -203,6 +209,16 @@ export function useSettingsDialog(
     setErrors((prev) => prev.filter(isAppSettingError));
     if (typed) store.reportProjectDraftDiscarded?.();
   }, [store, projectDraft]);
+  // B603: アプリ全体設定は、画面を開いている間にも有効な値が変わる（前に保存した値を書き込めず、店が
+  // ディスクの値へ戻したときなど）。変えていない欄は有効な値に合わせ、入力した欄は残す。合わせないと、
+  // 効いていない値が欄に残り、［保存］がそれを書く。
+  useEffect(() => {
+    const seed = seedRef.current;
+    if (seed.appliedApp === store.appSettings) return;
+    const typed = changedAppKeys(seed.app, appDraft).map((key) => [key, appDraft[key]] as const);
+    seedRef.current = { ...seed, app: store.appSettings, appliedApp: store.appSettings };
+    setAppDraft({ ...store.appSettings, ...Object.fromEntries(typed) });
+  }, [store.appSettings, appDraft]);
 
   const setProjectField = useCallback(
     <K extends ProjectSettingKey>(key: K, value: ProjectSettings[K]) => {
@@ -335,7 +351,7 @@ export function useSettingsDialog(
     }
     // 確定した下書きは、このあとプロジェクトが替わっても打ちかけではない（B215）。比べるのは
     // 下書きそのもの（検査で整えた値と比べると、整えただけの欄を打ちかけと読む）。
-    seedRef.current = { nonce: seedRef.current.nonce, settings: projectDraft, app: appDraft };
+    seedRef.current = { ...seedRef.current, settings: projectDraft, app: appDraft };
 
     setErrors([]); // A successful confirm clears the reason (教訓 5.12).
     const status =
@@ -349,7 +365,12 @@ export function useSettingsDialog(
     // Discard the transient draft on the cancel path (教訓 5.2). Re-seed from the
     // committed baseline; clear the rejection reason (explicit close契機, 教訓 5.12).
     setProjectDraft(store.projectSettings);
-    seedRef.current = { nonce: store.projectLoadNonce, settings: store.projectSettings, app: store.appSettings };
+    seedRef.current = {
+      nonce: store.projectLoadNonce,
+      settings: store.projectSettings,
+      app: store.appSettings,
+      appliedApp: store.appSettings,
+    };
     setAppDraft(store.appSettings);
     setErrors([]);
     // 選んだだけで［保存］していない背景地図の画像も捨てる（1-4）。

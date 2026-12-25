@@ -1,0 +1,53 @@
+// B324: 通知の口をファイルコマンド・宿主の両側へつなぐ。D&D / バックアップも同じ順で1回。
+import { expect, it, vi } from 'vitest';
+import { history, leafTile } from '../../domain/deletion/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
+import { serialize, type DomainProject } from '../../domain/persistence';
+import { buildFileCommandPorts, type FileOpsHost } from './bridge';
+import { dropLoadCommand, openBackupCommand, openCommand } from './file-commands';
+
+function setup(){
+  const a=leafTile('A',0,0,10,10),b=leafTile('B',10,0,10,10);
+  const project:DomainProject={histories:[
+    history('A',[{year:0,features:[a.feature],vertices:a.vertices}]),
+    history('B',[{year:0,features:[b.feature],vertices:b.vertices}]),
+  ], settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP};
+  const order:string[]=[];
+  const load=async(path:string)=>({ok:true as const,path,manifest:serialize(project),baseMapImage:new Uint8Array()});
+  const reflectProject=vi.fn((p:DomainProject,path:string,info?:{repaired:boolean})=>{
+    expect(p.histories).toEqual(project.histories);
+    expect(info).toBeUndefined();
+    order.push(`reflect:${path}`);
+  });
+  const reportUnsharedSeams=vi.fn((n:number)=>order.push(`notice:${n}`));
+  const promptRepair=vi.fn(async()=>null);
+  const host={
+    api:{
+      save:vi.fn(async()=>({ok:true as const,path:'cur.gimoza'})),
+      saveAs:vi.fn(async()=>({ok:true as const,path:'cur.gimoza'})),
+      load:()=>load('open.gimoza'),
+      loadDropped:(p:string)=>load(p),
+      listBackups:async()=>({basis:'file',sourceName:'a.gimoza',entries:[]}),
+      openBackup:(id:string)=>load(`backup/${id}`),
+      endBackupChoice:async()=>undefined,
+    },
+    buildSaveRequest:()=>({manifest:serialize(project),baseMapImage:new Uint8Array()}),
+    needsSaveAs:()=>false,onSaved:()=>undefined,isDirty:()=>false,
+    promptUnsaved:async()=>'discard' as const,promptRepair,reflectProject,reportUnsharedSeams,
+    notify:vi.fn(),saveWithOverwriteConfirm:async()=>({kind:'cancelled' as const}),calendar:CAL,
+  } as unknown as FileOpsHost;
+  return {host,order,promptRepair,reportUnsharedSeams};
+}
+
+it.each(['menu','drop','backup'] as const)('%s: 反映のあとだけ1回、修復確認なし',async route=>{
+  const {host,order,promptRepair,reportUnsharedSeams}=setup();
+  const ports=buildFileCommandPorts(host);
+  const path=route==='menu'?'open.gimoza':route==='drop'?'drop.gimoza':'backup/g1';
+  if(route==='menu') await openCommand(ports);
+  if(route==='drop') await dropLoadCommand(ports,path);
+  if(route==='backup') await openBackupCommand(ports,async()=> 'g1');
+  expect(order).toEqual([`reflect:${path}`,'notice:1']);
+  expect(promptRepair).not.toHaveBeenCalled();
+  expect(reportUnsharedSeams).toHaveBeenCalledOnce();
+  expect(reportUnsharedSeams).toHaveBeenCalledWith(1);
+});

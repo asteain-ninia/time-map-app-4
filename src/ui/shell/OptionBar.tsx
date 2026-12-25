@@ -165,6 +165,7 @@ export function OptionBar(props: OptionBarProps): JSX.Element {
   );
 
   const target = state.target;
+  const nextStep = state.nextStep ?? state.idleNextStep ?? OPTION_BAR_STRINGS.defaultNextStep;
   const slots = state.slots;
   // スロットの顔ぶれ（並び順込み）の指紋。変わったら測り直す。
   const slotsKey = slots.map((s) => s.id).join('');
@@ -413,9 +414,9 @@ export function OptionBar(props: OptionBarProps): JSX.Element {
             指を載せれば切れた後ろまで読める。 */}
         <span
           className="option-bar__next-text"
-          title={state.nextStep ?? OPTION_BAR_STRINGS.defaultNextStep}
+          title={nextStep}
         >
-          {state.nextStep ?? OPTION_BAR_STRINGS.defaultNextStep}
+          {nextStep}
         </span>
         {/* 次の一手を **押せる形**で置く口（手直し E1 / 設計書 §H.5）。 */}
         {state.nextStepActions.map((action) => (

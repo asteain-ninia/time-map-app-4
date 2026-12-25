@@ -118,7 +118,7 @@ describe('readTmap size caps (Codex MED)', () => {
     const res = readTmap(big, { maxContainerBytes: 32 });
     expect(res.ok).toBe(false);
     if (res.ok) return;
-    expect(res.reason).toBe('corrupt');
+    expect(res.reason).toBe('too-large');
     expect(res.message).toContain('大きすぎます');
   });
 
@@ -130,7 +130,7 @@ describe('readTmap size caps (Codex MED)', () => {
     const res = readTmap(bytes, { maxEntryBytes: 10 });
     expect(res.ok).toBe(false);
     if (res.ok) return;
-    expect(res.reason).toBe('corrupt');
+    expect(res.reason).toBe('too-large');
     expect(res.message).toContain('大きすぎます');
   });
 
@@ -159,7 +159,7 @@ describe('readTmap total-size cap (Sol review #2)', () => {
     const res = readTmap(bytes, { maxEntryBytes: 60, maxTotalBytes: 100 });
     expect(res.ok).toBe(false);
     if (res.ok) return;
-    expect(res.reason).toBe('corrupt');
+    expect(res.reason).toBe('too-large');
     expect(res.message).toContain('合計');
   });
 });

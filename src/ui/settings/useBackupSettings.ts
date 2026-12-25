@@ -17,8 +17,8 @@
 //     消える数が 1 つ以上なら［適用］／［保存］の前に確認を挟む（やめれば値は戻る）。
 //   - **書き込みの成否を見る**。書けなかったら入力を残して理由を出す（以前は「適用しました」と
 //     出し、再起動で既定へ戻って次の保存で世代が消えた）。
-//   - **書き込み中は欄とボタンを止め**、応答が来ても、頼んだあとに打ち直された下書きは上書き
-//     しない（以前は応答が、待っている間に打った値を消した）。
+//   - **確認の間と書き込み中は、設定の画面の全部の操作を止め**（`SettingsDialog`）、応答が来ても、
+//     頼んだあとに打ち直された下書きは上書きしない（以前は応答が、待っている間に打った値を消した）。
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -88,6 +88,8 @@ export type BackupApplyOutcome =
   | 'needs-confirm'
   /** 書けなかった（理由は `writeError`。入力は残す）。 */
   | 'failed'
+  /** 答えが届く前に、頼んだ設定の画面がもう無くなっていた（呼んだ側は、いま出ている画面に触らない）。 */
+  | 'closed'
   /** 書き込み中なので落とした。 */
   | 'busy';
 
@@ -105,7 +107,7 @@ export interface UseBackupSettings {
   readonly appliedOnce: boolean;
   /** 直前の書き込みが失敗した理由（次の［適用］まで残す）。 */
   readonly writeError: string | null;
-  /** 書き込み中（欄とボタンを止める）。 */
+  /** 書き込み中（設定の画面の操作を止める）。 */
   readonly writing: boolean;
   readonly generations: GenerationCount;
   /** 下書きが保存してある値と違うか。 */
@@ -197,7 +199,6 @@ export function useBackupSettings(port: BackupSettingsPort | undefined): UseBack
   const setGenerationsDraft = useCallback((value: string) => {
     draftVersionRef.current += 1;
     setGenerationsDraftState(value);
-    setPendingShrink(null);
   }, []);
 
   useEffect(() => {
@@ -297,7 +298,7 @@ export function useBackupSettings(port: BackupSettingsPort | undefined): UseBack
       } finally {
         writingRef.current = false;
       }
-      if (!aliveRef.current) return written.ok ? 'applied' : 'failed';
+      if (!aliveRef.current) return 'closed';
       setWriting(false);
       if (!written.ok) {
         // 入力は残す（打った値を黙って消さない）。理由を出し、効いている値は書けなかった前のまま。

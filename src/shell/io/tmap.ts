@@ -67,6 +67,8 @@ export interface ReadTmapCaps {
 export type ReadTmapResult =
   | { readonly ok: true; readonly contents: ExtractedTmap }
   | { readonly ok: false; readonly reason: 'corrupt'; readonly message: string }
+  /** 上限を超えた。壊れているとは限らない（B596）。 */
+  | { readonly ok: false; readonly reason: 'too-large'; readonly message: string }
   | {
       readonly ok: false;
       readonly reason: 'missing-entry';
@@ -101,19 +103,19 @@ export function readTmap(bytes: Uint8Array, caps: ReadTmapCaps = {}): ReadTmapRe
   if (bytes.length > maxContainer) {
     return {
       ok: false,
-      reason: 'corrupt',
+      reason: 'too-large',
       message: SHELL_IO_STRINGS.fileTooLarge(Math.floor(maxContainer / (1024 * 1024))),
     };
   }
   const maxTotal = caps.maxTotalBytes ?? MAX_TMAP_TOTAL_BYTES;
   const entryTooLarge = (name: string): ReadTmapResult => ({
     ok: false,
-    reason: 'corrupt',
+    reason: 'too-large',
     message: SHELL_IO_STRINGS.entryTooLarge(name, Math.floor(maxEntry / (1024 * 1024))),
   });
   const totalTooLarge: ReadTmapResult = {
     ok: false,
-    reason: 'corrupt',
+    reason: 'too-large',
     message: SHELL_IO_STRINGS.totalTooLarge(Math.floor(maxTotal / (1024 * 1024))),
   };
   let entries: Record<string, Uint8Array>;

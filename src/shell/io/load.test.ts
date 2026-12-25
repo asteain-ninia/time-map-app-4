@@ -98,6 +98,18 @@ describe('loadTmapBytes routes through the Zod boundary (受け入れ基準5)', 
     expect(res.reason).toBe('corrupt');
   });
 
+  it('大きすぎるだけのファイルは、壊れたと言わず読み取りの失敗にする（B596）', () => {
+    const bytes = zipSync({ [MANIFEST_ENTRY]: new Uint8Array([1]) });
+    // 中央ディレクトリ（PK 01 02）の「展開後の大きさ」を 1 GiB と書き替える。
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    let at = 0;
+    while (view.getUint32(at, true) !== 0x02014b50) at += 1;
+    view.setUint32(at + 24, 1024 * 1024 * 1024, true);
+    const res = loadTmapBytes('/d/x.gimoza', bytes);
+    expect(res).toMatchObject({ ok: false, reason: 'read-failed' });
+    expect(!res.ok && res.reason !== 'cancelled' && res.message).toContain('大きすぎます');
+  });
+
   it('a .gimoza missing the manifest entry returns a rejection', () => {
     const bytes = zipSync({ [BASEMAP_ENTRY]: baseMap });
     const res = loadTmapBytes('/d/x.gimoza', bytes);
