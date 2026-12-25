@@ -323,6 +323,31 @@ describe('上位領域が終わった後の年に、ふつうの面として残�
     expect(complaints(after)).toEqual([]);
   });
 
+  /** どの年かの記録で `id` を上位領域に書いている地物。 */
+  const pointingAt = (root: DomainRoot, id: string): string[] =>
+    root.histories.flatMap((h) => h.series.entries.flatMap((e) =>
+      e.anchor.snapshot.features.filter((f) => f.parentId === fid(id)).map((f) => String(f.id))));
+
+  it.each([
+    ['州の開始年を 1300 年へ', [[1000, 1300]]],
+    ['州の開始年を国の終了年と同じ 1200 年へ', [[1000, 1200]]],
+    ['州の開始年を 1100 年へ動かしてから、もう一度 1300 年へ', [[1000, 1100], [1100, 1300]]],
+  ] as const)('終わらせた国がどの年にも存在しなくなったら、終わった後の年の直轄領だった面に指されていても、国の記録は無くなる: %s', (_name, moves) => {
+    // 国 Q を 1200 年で終わらせ、直轄領 d の開始年を 1250 年にする。d は 1250 年から、ふつうの最上位の面として存在する。
+    const ended = startAt(endHere(country(false), 'Q', 1000, 1200), 'd', 1000, 1250);
+    expect(screenAt(ended, 1150)).toEqual({ Q: 'aggregate^-', e: 'leaf^Q' });
+    expect(screenAt(ended, 1275)).toEqual({ d: 'leaf^-', e: 'leaf^-' });
+    const after = moves.reduce((root, [from, to]) => startAt(root, 'e', from, to), ended);
+    const last = moves.at(-1)![1];
+    expect(recordsOf(after, 'Q')).toEqual([]);
+    expect(pointingAt(after, 'Q')).toEqual([]);
+    expect(screenAt(after, 1150)).toEqual({});
+    expect(screenAt(after, 1275)).toEqual(last === 1200 ? { d: 'leaf^-', e: 'leaf^-' } : { d: 'leaf^-' });
+    expect(screenAt(after, 1350)).toEqual({ d: 'leaf^-', e: 'leaf^-' });
+    expect(areaAt(after, 'd', 1275)).toBe(96);
+    expect(complaints(after)).toEqual([]);
+  });
+
   it('国の記録が途切れている年に残る直轄領は、ほかの州の開始年を前へ動かして戻しても無くならない', () => {
     // 国 Q は 1000〜1100 年に州 g と直轄領 d を束ね、1200 年からまた州 e と d を束ねる。1100〜1200 年の d は、ふつうの面として残る。
     const g = tile('g', 0, 8, 'Q');

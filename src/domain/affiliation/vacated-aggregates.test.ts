@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { deleteAnchor } from '../anchor-series';
 import { aggregate, fid, history, leafTile } from '../deletion/fixtures';
+import { isDirectDomainLeaf } from '../feature';
 import { existenceIndexOf, existenceIntervals } from '../hierarchy/existence';
 import type { FeatureHistory } from '../persistence/serialize';
 import { getCalendar } from '../time/calendar';
@@ -47,17 +48,35 @@ describe('歴史の錨の削除で最後の下位領域を失った上位領域'
     expect(edited.cascaded.map((c) => [String(c.featureId), c.whole, c.existsNowhere])).toEqual([['Q', true, true]]);
   });
 
-  it.each([
-    ['Q の記録より古い年の直轄領の記録に指されていれば、空の記録を残し、直轄領を現れさせない', { year: 900, end: 1000 }, []],
-    ['Q の終わった年からの直轄領の記録に指されていれば、空の記録を残し、直轄領は最上位の地物のまま変わらない', { year: 1200 }, [[1200, null]]],
-  ])('%s', (_name, domain, exists) => {
-    const before = world(domain);
-    expect(spans(before, 'd')).toEqual(exists);
+  it('Q の記録より古い年の直轄領の記録に指されていれば、空の記録を残し、直轄領を現れさせない', () => {
+    const before = world({ year: 900, end: 1000 });
+    expect(spans(before, 'd')).toEqual([]);
     const edited = withoutAnchor(before, 'e', 1);
     expect(recordOf(edited.histories, 'Q')?.series.entries.map((x) => [x.start.year, x.end?.year])).toEqual([[1000, 1200]]);
-    expect(spans(edited.histories, 'd')).toEqual(exists);
+    expect(spans(edited.histories, 'd')).toEqual([]);
     expect(recordOf(edited.histories, 'd')).toEqual(recordOf(before, 'd'));
     expect(edited.cascaded.map((c) => [String(c.featureId), c.whole, c.existsNowhere])).toEqual([['Q', false, true]]);
+  });
+
+  it('Q の終わった年からの直轄領の記録にだけ指されていれば、記録を落とし、直轄領だった面は印の無い最上位の面として同じ年に残る', () => {
+    const before = world({ year: 1200 });
+    expect(spans(before, 'd')).toEqual([[1200, null]]);
+    const edited = withoutAnchor(before, 'e', 1);
+    expect(recordOf(edited.histories, 'Q')).toBeUndefined();
+    expect(spans(edited.histories, 'd')).toEqual([[1200, null]]);
+    expect(recordOf(edited.histories, 'd')?.series.entries.map((x) => x.anchor.snapshot.features.map((f) => [isDirectDomainLeaf(f), f.parentId])))
+      .toEqual([[[false, undefined]]]);
+    expect(edited.cascaded.map((c) => [String(c.featureId), c.whole, c.existsNowhere])).toEqual([['Q', true, true]]);
+  });
+
+  it('存在しない年と、Q の終わった年からの両方の直轄領の記録に指されていれば、空の記録を残す', () => {
+    const marked = { features: [{ ...d.feature, directDomain: true as const }], vertices: d.vertices };
+    const before = [...world(null), history('d', [{ year: 900, end: 1000, ...marked }, { year: 1200, ...marked }])];
+    expect(spans(before, 'd')).toEqual([[1200, null]]);
+    const edited = withoutAnchor(before, 'e', 1);
+    expect(spans(edited.histories, 'd')).toEqual([[1200, null]]);
+    expect(recordOf(edited.histories, 'Q')?.series.entries.map((x) => [x.start.year, x.end?.year])).toEqual([[1000, 1200]]);
+    expect(recordOf(edited.histories, 'd')).toEqual(recordOf(before, 'd'));
   });
 });
 

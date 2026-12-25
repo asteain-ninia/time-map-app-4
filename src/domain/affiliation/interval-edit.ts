@@ -529,7 +529,8 @@ export function tailEmptyCuts(
 /**
  * {@link tailEmptyCuts} の `cuts` が集約地物 `aggId` の記録を丸ごと切り、しかもその記録を直轄領の記録がまだ指しているなら、
  * 編集の前から下位領域の居なかった部分を切らずに残す（B374）。上位領域の記録が 1 件も無くなると直轄領の印と参照が外れ、
- * 上位領域と一緒に存在していなかった直轄領が、ふつうの面として現れるため。残った記録は `dropVacatedAggregates` も残す。
+ * 上位領域と一緒に存在していなかった直轄領が、ふつうの面として現れるため。残った記録は、`dropVacatedAggregates` が、
+ * 落としても存在しなかった直轄領が現れないと分かるときだけ落とす。
  */
 function sparingDomainShell(
   histories: readonly FeatureHistory[],
