@@ -491,13 +491,30 @@ describe('flattening (FR-109): the ellipsoid of revolution', () => {
     const ring = [c(10, 45), c(10.001, 45), c(10.001, 45.001), c(10, 45.001)];
     expectRelClose(ringAreaKm2(ring, WGS84), expected, 1e-6);
   });
+  it('a ring with slanted edges on an ellipsoid is the ellipsoid area, not the sphere one', () => {
+    // 斜めの辺（緯度も経度も変わる辺）では、辺に沿った帯の面積の平均を数値積分で求める。
+    // 球の解析式で代用すると、扁平率 0.5 の三角形では約 4 倍（球の値そのもの）になる。
+    // 期待値は帯の面積の式を高精度で積分した値。緯線・経線だけの辺ではこの経路を通らない。
+    const flat = createGeoParams(40000, 0.5);
+    expectRelClose(ringAreaKm2([c(0, 0), c(10, 0), c(0, 10)], flat), 155109.0579436654, 1e-9);
+    expectRelClose(
+      ringAreaKm2([c(0, 0), c(20, 10), c(10, 30), c(-5, 15)], flat),
+      1327569.231491101,
+      1e-9,
+    );
+    expectRelClose(
+      ringAreaKm2([c(0, 0), c(10, 0), c(0, 10)], createGeoParams(40075, 0.0034)),
+      613876.2259145804,
+      1e-9,
+    );
+  });
   it('two points on the pole row (same pole, different longitude) are 0 apart', () => {
     // 審査の指摘: 扁平率 0.0034 で (−51.43, 90)→(51.43, 90) が半子午線（約 2 万 km）と出ていた。
     const oblate = createGeoParams(40075, 0.0034);
     for (const [lonA, lonB] of [[-51.43, 51.43], [0, 90], [-180, 180], [10, -170]] as const) {
-      expect(greatCircleDistanceKm(c(lonA, 90), c(lonB, 90), oblate)).toBeLessThan(1e-6);
-      expect(greatCircleDistanceKm(c(lonA, -90), c(lonB, -90), oblate)).toBeLessThan(1e-6);
-      expect(equirectangularDistanceKm(c(lonA, 90), c(lonB, 90), oblate)).toBeLessThan(1e-6);
+      expect(greatCircleDistanceKm(c(lonA, 90), c(lonB, 90), oblate)).toBe(0);
+      expect(greatCircleDistanceKm(c(lonA, -90), c(lonB, -90), oblate)).toBe(0);
+      expect(equirectangularDistanceKm(c(lonA, 90), c(lonB, 90), oblate)).toBe(0);
     }
   });
   it('two very close points on an ellipsoid are their tiny distance, not half a meridian', () => {
