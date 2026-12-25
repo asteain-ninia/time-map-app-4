@@ -20,7 +20,7 @@ export interface AdjacencyEdge {
 /**
  * 正規化された決定的な隣接グラフ。並べ替えた節点一覧と、各節点から並べ替えた隣接節点一覧への写像を
  * 持つ。自己辺は除かれ、各無向辺は双方向に 1 回ずつ現れる。
- * 正規化を単一の真実源に保つため、個別に組み立てず必ず {@link buildAdjacencyGraph} で構築する。
+ * 正規化を単一の真実源に保つため、このモジュールの全構築または差分の入口で構築する。
  */
 export interface AdjacencyGraph {
   /** ID 順に並べた全節点。処理順を安定させるための並びである（教訓 5.19）。 */
@@ -84,6 +84,45 @@ export function buildAdjacencyGraph(
   return { nodes: sortedNodes, neighbors, signature };
 }
 
+/**
+ * 既に正規化したグラフの一部の隣接一覧を差し替える（B177）。
+ * replacements は新規・消失・辺に影響した節点（消失は空の集合）すべてを含み、
+ * 存続する節点については、その節点の変更後の完全な隣接先を持つ。
+ * 変更された節点と接する節点だけ一覧を組み直す。前のグラフは変更しない。
+ * 節点集合・隣接の並びと署名は全構築と同じ正規化を使う。
+ */
+export function patchAdjacencyGraph(
+  previous: AdjacencyGraph, nodes: Iterable<FeatureId>,
+  replacements: ReadonlyMap<FeatureId, ReadonlySet<FeatureId>>,
+): AdjacencyGraph {
+  const nodeSet = new Set(nodes);
+  const compare = (a: FeatureId, b: FeatureId) => compareStr(idToString(a), idToString(b));
+  const sortedNodes = nodeSet.size === previous.nodes.length && previous.nodes.every(id => nodeSet.has(id))
+    ? previous.nodes : [...nodeSet].sort(compare);
+  // 変更節点以外で古い辺を取り除く／新しい辺を足す必要のある節点。
+  const affected = new Map<FeatureId, Set<FeatureId>>();
+  const neighborsOfAffected = (id: FeatureId): Set<FeatureId> | undefined => {
+    if (replacements.has(id) || !nodeSet.has(id)) return undefined;
+    let set = affected.get(id);
+    if (set === undefined) {
+      set = new Set((previous.neighbors.get(id) ?? []).filter(n => !replacements.has(n) && nodeSet.has(n)));
+      affected.set(id, set);
+    }
+    return set;
+  };
+  for (const [id, next] of replacements) {
+    for (const old of previous.neighbors.get(id) ?? []) neighborsOfAffected(old);
+    if (nodeSet.has(id)) for (const neighbor of next) neighborsOfAffected(neighbor)?.add(id);
+  }
+  const neighbors = new Map<FeatureId, readonly FeatureId[]>();
+  for (const id of sortedNodes) {
+    const replacement = replacements.get(id) ?? affected.get(id);
+    neighbors.set(id, replacement === undefined ? previous.neighbors.get(id) ?? [] :
+      [...replacement].filter(n => n !== id && nodeSet.has(n)).sort(compare));
+  }
+  return { nodes: sortedNodes, neighbors, signature: computeAdjacencySignature(sortedNodes, neighbors) };
+}
+
 /** 指定した節点の隣接節点一覧を返す。節点が存在しない場合は空配列を返す。 */
 export function neighborsOf(graph: AdjacencyGraph, id: FeatureId): readonly FeatureId[] {
   return graph.neighbors.get(id) ?? [];
@@ -91,7 +130,7 @@ export function neighborsOf(graph: AdjacencyGraph, id: FeatureId): readonly Feat
 
 /**
  * 正規化済みのグラフデータから、一意に比較できる署名を算出する。
- * {@link buildAdjacencyGraph} から 1 回だけ呼ばれ、結果はグラフの {@link AdjacencyGraph.signature}
+ * 全構築と差分構築から 1 回だけ呼ばれ、結果はグラフの {@link AdjacencyGraph.signature}
  * にキャッシュされる。同じ節点集合と同じ共有境界を持つ 2 つのグラフは、挿入順にかかわらず同じ文字
  * 列になる。再配色の判定はこの結果状態キーで行う（教訓 5.6）。
  */
