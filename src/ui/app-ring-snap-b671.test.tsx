@@ -21,6 +21,7 @@ import { featureByIdAt, verticesAt } from './live-lookup';
 import { LONGITUDE_SHIFT_TEXT } from './map/strings';
 import { APP_STRINGS } from './shell/strings';
 import type { SessionStore } from './state/store';
+import { RING_BREAK_PHRASE_TEXT, RING_HIERARCHY_GATE_STRINGS } from './strings';
 
 const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
 vi.mock('./state/store', async (importActual) => {
@@ -173,6 +174,19 @@ describe('B671: ［穴・飛び地］で配置する頂点は既存の頂点へ�
     expect(saved(domainOf(app))).toBe(committed);
   });
 
+  it('グリッドスナップを入れても、隣の頂点の近くに配置した点は隣の頂点へ吸着する（頂点が優先。不具合の再現の手順）', async () => {
+    const app = await open(twoFaces(), 1150);
+    await app.click('tool-edit.ring');
+    await app.click('ring-edit-gridsnap');
+    await drawRing(app, [5, 5], [[51, 1], [59, 1], [59, 9], [51, 9]]);
+    await app.click('ring-edit-confirm');
+    const rings = ringsOf(domainOf(app), 'a', 1150);
+    // 隣から遠い 2 点はグリッド（10 度）へ、隣の頂点の近くの 2 点は隣の頂点へ。
+    expect(rings[1]![2]).toEqual(['50,0', '60,0', '60,10', '50,10']);
+    expect(rings[1]![1].slice(1, 3)).toEqual(['v-c-0', 'v-c-3']);
+    expectClean(domainOf(app));
+  });
+
   it('カーソルが既存の頂点の近くにある間、吸着先の地物の名前を案内する', async () => {
     const app = await open(twoFaces(), 1150);
     await drawRing(app, [5, 5], [[51, 1]]);
@@ -255,11 +269,11 @@ describe('B671: ［穴・飛び地］で配置する頂点は既存の頂点へ�
 
   it('日付変更線をまたぐ飛び地は、地図の中心の経度によらず、線の向こうの隣の頂点を共有する', async () => {
     /** 経度 150〜165 度の面 a と、線の向こう（経度 185〜195 度）の隣 c。a の飛び地を 172〜185 度に追加する。 */
-    const draw = async (preset: string, lonOnMap: (lon: number) => number) => {
+    const draw = async (preset: string, lonOnMap: (lon: number) => number, cWest = 185) => {
       const app = await open(
         project(
           ['a', [{ year: 1000, tile: leafTile('a', 150, 0, 15, 15) }]],
-          ['c', [{ year: 1000, tile: leafTile('c', 185, 0, 10, 10) }]],
+          ['c', [{ year: 1000, tile: leafTile('c', cWest, 0, 10, 10) }]],
         ),
         1150,
       );
@@ -282,6 +296,15 @@ describe('B671: ［穴・飛び地］で配置する頂点は既存の頂点へ�
     expect(split[1]![1].slice(1, 3)).toEqual(['v-c-0', 'v-c-3']);
     expect(split[1]![2]).toEqual(['172,2', '185,0', '185,10', '172,8']);
     expect(split).toEqual(await draw(LONGITUDE_SHIFT_TEXT.presetPacific, (lon) => lon));
+    // 隣 c の頂点が、保存の形（経度 -175〜-165 度）で記録されている場合。吸着した頂点の体は隣の記録のまま。
+    for (const [preset, lonOnMap] of [
+      [LONGITUDE_SHIFT_TEXT.presetPrimeMeridian, (lon: number) => (lon > 180 ? lon - 360 : lon)],
+      [LONGITUDE_SHIFT_TEXT.presetPacific, (lon: number) => lon],
+    ] as const) {
+      const folded = await draw(preset, lonOnMap, -175);
+      expect(folded[1]![1].slice(1, 3)).toEqual(['v-c-0', 'v-c-3']);
+      expect(folded[1]![2]).toEqual(['172,2', '-175,0', '-175,10', '172,8']);
+    }
   });
 
   it('直轄領を持つ上位領域の下位領域に追加する飛び地も、隣の頂点を共有する。上位領域と直轄領の記録は変わらない', async () => {
@@ -311,6 +334,21 @@ describe('B671: ［穴・飛び地］で配置する頂点は既存の頂点へ�
     expect(rings[1]![1].slice(1)).toEqual(['v-n-0', 'v-n-3']);
     for (const id of ['Z', 'zd', 'n']) expect(historyOf(after, id)).toEqual(historyOf(start, id));
     expectClean(after);
+
+    // 下位領域を表示する深さにすると、直轄領の頂点へも吸着する（集約地物を 1 つの面として表示している間は、下位領域の
+    // 頂点は吸着の候補にならない。追加ツールと同じ）。
+    act(() => {
+      app.store.getState().setGlobalDepth(1);
+    });
+    await app.flush();
+    await drawRing(app, [5, 5], [[50, -20], [41, -1], [45, -30]]);
+    await app.click('ring-edit-confirm');
+    expect(app.text('ring-edit-message')).toBe('');
+    const deeper = domainOf(app);
+    expect(ringsOf(deeper, 'z1', 1150)[2]![1][1]).toBe('d1');
+    expect(ringsOf(deeper, 'z1', 1150)[2]![2]).toEqual(['50,-20', '40,0', '45,-30']);
+    for (const id of ['Z', 'zd', 'n']) expect(historyOf(deeper, id)).toEqual(historyOf(start, id));
+    expectClean(deeper);
   });
 
   it('吸着先がより新しい年に動く記録では、足した輪もその年から一緒に動く。保存して開き直しても同じ記録になる', async () => {
@@ -380,5 +418,32 @@ describe('B671: ［穴・飛び地］で配置する頂点は既存の頂点へ�
     expectClean(after);
     await app.key('z', { ctrlKey: true, code: 'KeyZ' });
     expect(saved(domainOf(app))).toBe(saved(start));
+  });
+
+  it('吸着先がより新しい年に遠くにあり、足した輪の辺が経度の差 180 度以上になる形は、その年を言って確定しない（追加ツールと同じ）', async () => {
+    const c = leafTile('c', 60, 0, 10, 10);
+    const cLater: Tile = {
+      feature: c.feature,
+      vertices: c.vertices.map((v) => (String(v.id) === 'v-c-0' ? createVertex(v.id, createCoordinate(-125, 0)) : v)),
+    };
+    const app = await open(
+      project(
+        ['a', [{ year: 1000, tile: leafTile('a', 0, 0, 40, 40) }]],
+        ['c', [{ year: 1000, tile: c }, { year: 1200, tile: cLater }]],
+      ),
+      1150,
+    );
+    const start = domainOf(app);
+    await drawRing(app, [5, 5], [[51, 1], [59, 1], [59, 9], [51, 9]]);
+    await app.click('ring-edit-confirm');
+    expect(domainOf(app)).toBe(start);
+    expect(app.text('ring-edit-message')).toBe(
+      RING_HIERARCHY_GATE_STRINGS.refusedCreate(
+        RING_BREAK_PHRASE_TEXT.longEdge,
+        RING_HIERARCHY_GATE_STRINGS.where('leaf-a', '1200年'),
+      ),
+    );
+    // 配置した頂点は残る（修正して確定し直せる）。
+    expect(app.text('ring-edit-vertex-count')).toBe('4');
   });
 });
