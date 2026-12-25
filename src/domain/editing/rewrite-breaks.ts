@@ -55,6 +55,37 @@ export interface RewriteScope {
   readonly region: Box | undefined;
 }
 
+/** 書き換えた辺の近くの履歴（前後で同じ並び）と、書き換えた錨の効く区間の中の、錨の切れ目の年。 */
+interface NearRewrite {
+  readonly nearBefore: readonly FeatureHistory[];
+  readonly nearAfter: readonly FeatureHistory[];
+  readonly times: readonly TimePoint[];
+}
+
+function nearRewrite(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+  { spans, region }: Pick<RewriteScope, 'spans' | 'region'>,
+  calendar: Calendar,
+): NearRewrite {
+  const within = intervalsTest(spans, calendar);
+  // 書き換えた辺の近くの履歴だけ（並びは保つ。同じ id の頂点は後勝ちなので、並びを変えると答えが変わる）。
+  const near = before.flatMap((history, h) =>
+    nearRegion(history, region) || (after[h] !== history && nearRegion(after[h]!, region)) ? [h] : [],
+  );
+  const nearBefore = near.map((h) => before[h]!);
+  const nearAfter = near.map((h) => after[h]!);
+  return { nearBefore, nearAfter, times: distinctAnchorTimes(nearAfter, calendar).filter(within) };
+}
+
+/** 書き換えた辺の近くで、前には無い T 字が後にあるか（{@link tJunctionKeys} を前後で比べる）。 */
+function hasNewTJunction({ nearBefore, nearAfter, times }: NearRewrite, region: Box | undefined, calendar: Calendar): boolean {
+  const area = region && areaAround(region);
+  const old = tJunctionKeys(nearBefore, times, calendar, area);
+  for (const key of tJunctionKeys(nearAfter, times, calendar, area)) if (!old.has(key)) return true;
+  return false;
+}
+
 /**
  * 書き換えの前後で、書き換えた錨の効く区間の中に、新しい重なり・新しい T 字ができるか。できなければ `none`。`before` と
  * `after` は、履歴と歴史の錨の並びが同じ（錨の写しだけが違う）こと。純関数。
@@ -66,16 +97,9 @@ export function newBreakWithin(
   calendar: Calendar,
 ): RewriteBreak {
   if (spans.length === 0) return REWRITE_BREAK.None;
-  const within = intervalsTest(spans, calendar);
   const withinBent = intervalsTest(spans.filter((sp) => sp.bent), calendar);
-
-  // 書き換えた辺の近くの履歴だけ（並びは保つ。同じ id の頂点は後勝ちなので、並びを変えると答えが変わる）。
-  const near = before.flatMap((history, h) =>
-    nearRegion(history, region) || (after[h] !== history && nearRegion(after[h]!, region)) ? [h] : [],
-  );
-  const nearBefore = near.map((h) => before[h]!);
-  const nearAfter = near.map((h) => after[h]!);
-  const times = distinctAnchorTimes(nearAfter, calendar).filter(within);
+  const rewrite = nearRewrite(before, after, { spans, region }, calendar);
+  const { nearBefore, nearAfter, times } = rewrite;
   if (times.length === 0) return REWRITE_BREAK.None;
 
   // 1. 新しい重なり。
@@ -97,10 +121,24 @@ export function newBreakWithin(
   }
 
   // 2. 新しい T 字。
-  const area = region && areaAround(region);
-  const old = tJunctionKeys(nearBefore, times, calendar, area);
-  for (const key of tJunctionKeys(nearAfter, times, calendar, area)) if (!old.has(key)) return REWRITE_BREAK.TJunction;
-  return REWRITE_BREAK.None;
+  return hasNewTJunction(rewrite, region, calendar) ? REWRITE_BREAK.TJunction : REWRITE_BREAK.None;
+}
+
+/**
+ * 書き換えの前後で、書き換えた錨の効く区間の中に、新しい T 字ができるか（重なりは見ない。{@link newBreakWithin} の
+ * 2 と同じ判定）。形を変える書き換え（利用者がした頂点の削除を、より新しい年の歴史の錨へ引き継ぐ。
+ * `vertex-delete-carry.ts`）が使う: 新しい重なりは確定の手続きの重なりの検出が受け持つ。`before` と `after` の並びの
+ * 決まりは {@link newBreakWithin} と同じ。純関数。
+ */
+export function newTJunctionWithin(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+  scope: Pick<RewriteScope, 'spans' | 'region'>,
+  calendar: Calendar,
+): boolean {
+  if (scope.spans.length === 0) return false;
+  const rewrite = nearRewrite(before, after, scope, calendar);
+  return rewrite.times.length > 0 && hasNewTJunction(rewrite, scope.region, calendar);
 }
 
 // --- 新しい重なりができないと言い切れる年を除く ---------------------------------------------------------

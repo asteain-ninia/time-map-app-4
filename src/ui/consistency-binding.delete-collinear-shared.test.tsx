@@ -385,7 +385,7 @@ describe('まっすぐな所の頂点の削除は、見ている年から効く�
     expect(citedAt(app.root, 'H', 1000)).toEqual(['h0', 'q', 'd', 'p', 'h3']);
   });
 
-  it('隣と共有していない、辺の途中の一直線上の頂点は、角と同じに、見ている年の歴史の錨からだけ消える（前の年と、後の年の記録には残る）', () => {
+  it('隣と共有していない、辺の途中の一直線上の頂点は、角と同じに、見ている年の歴史の錨から消える（前の年の記録には残り、後の年の記録からは消える。B654）', () => {
     const W = verts([['h0', 0, 0], ['x', 5, 0], ['q', 10, 0], ['p', 10, 10], ['h3', 0, 10]]);
     const alone = leafOf('H', ['h0', 'x', 'q', 'p', 'h3']);
     const root = project([
@@ -398,7 +398,8 @@ describe('まっすぐな所の頂点の削除は、見ている年から効く�
     expect(app.deleteVertices('H', 1500, ['x']).status).toBe('committed');
     expect(starts(app.root, 'H')).toEqual(['0', '1500', '3000']);
     expect(citedAt(app.root, 'H', 1500)).toEqual(['h0', 'q', 'p', 'h3']);
-    for (const year of [500, 3500]) expect(citedAt(app.root, 'H', year)).toContain('x');
+    expect(citedAt(app.root, 'H', 500)).toContain('x');
+    expect(citedAt(app.root, 'H', 3500)).not.toContain('x');
     expect(issues(reopen(app.root))).toEqual([]);
     app.undo();
     expect(app.root).toBe(root);

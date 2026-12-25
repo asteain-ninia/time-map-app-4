@@ -12,6 +12,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { PROCESS_STATUS, createEditProposal, type ProcessResult } from '../domain/consistency/index';
+import { reportVertexDeleteCarry } from '../domain/editing/apply-proposal';
 import { buildSnapshot } from '../domain/editing/edit-flow';
 import {
   createLeafFeature,
@@ -24,12 +25,16 @@ import {
 import { asFeatureId, asRingId, asVertexId } from '../domain/ids';
 import { detectUnsharedSeamInconsistencies } from '../domain/persistence/consistency';
 import { createHoleRing, createShape, createTerritoryRing } from '../domain/ring';
+import { timePointYear } from '../domain/time/time-point';
 import { createVertex, getVertex, type Vertex } from '../domain/vertex';
 import { createLiveEditBinding, createLiveShapeEditBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
 import { Y, VanishApp, aggOf, calendar, hist, issues, leafOf, project, reopen, starts, verts } from './fixtures-vanish-shape';
 import { featuresAt, verticesAt } from './live-lookup';
 import { UI_COMMAND_LABEL } from './shell/command-result';
+import { APP_STRINGS } from './shell/strings';
+import { formatTimePoint } from './timeline/time-display';
+import { buildVertexDeletePlan } from './vertex-delete';
 
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
 
@@ -394,7 +399,7 @@ describe('隣の地物との関係は、確定した年とより新しい年で�
     expect(app.deleteVertices('H', 1100, ['d']).status).toContain(PROCESS_STATUS.ConflictsPending);
   });
 
-  it('1100 年には選んだ面情報だけが引く辺の途中の頂点が、1300 年から隣の角になるなら、削除できない（1300 年に境が共有頂点でつながらなくなる）', () => {
+  it('1100 年には選んだ面情報だけが引く辺の途中の頂点が、1300 年から隣の角になるなら、1300 年の記録には残す（新しい T 字を作らない）', () => {
     const W = verts([
       ['a0', 0, 0], ['m', 10, 0], ['a1', 20, 0], ['a2', 20, 20], ['a3', 0, 20],
       ['b1', 5, -10], ['b2', 15, -10],
@@ -402,13 +407,57 @@ describe('隣の地物との関係は、確定した年とより新しい年で�
     const M = leafOf('A', ['a0', 'm', 'a1', 'a2', 'a3']);
     const B = leafOf('B', ['m', 'b1', 'b2']);
     const base = project([
-      hist('A', [{ year: 1000, features: [M], vertices: W.slice(0, 5) }, { year: 1300, features: [renamed(M, '後の名')], vertices: W.slice(0, 5) }]),
+      hist('A', [
+        { year: 1000, features: [M], vertices: W.slice(0, 5) },
+        { year: 1200, features: [renamed(M, '中の名')], vertices: W.slice(0, 5) },
+        { year: 1300, features: [renamed(M, '後の名')], vertices: W.slice(0, 5) },
+      ]),
       hist('B', [{ year: 1300, features: [B], vertices: [W[1]!, W[5]!, W[6]!] }]),
     ]);
     expect(seams(base)).toEqual([]);
     const app = new VanishApp(base);
+    expect(app.deleteVertices('A', 1100, ['m']).status).toBe('committed');
+    expect(citedAt(app.root, 'A', 1100)).not.toContain('m');
+    expect(citedAt(app.root, 'A', 1200)).not.toContain('m');
+    expect(citedAt(app.root, 'A', 1300)).toContain('m');
+    expect(app.root.histories[1]).toBe(base.histories[1]);
+    expect(seams(app.root)).toEqual([]);
+    expect(issues(reopen(app.root))).toEqual([]);
+  });
+
+  it('1100 年には角の頂点が、1300 年には選んだ面情報の辺の途中になり隣の角でもあるなら、1300 年の記録には残す', () => {
+    // 1300 年は a0・a1 が動いて、v が辺 a0–a1 の途中に一直線に並ぶ記録。隣 B は 1300 年から v を角として引く。
+    const at1000 = verts([['a0', 0, 0], ['v', 10, 2], ['a1', 20, 0], ['a2', 20, 20], ['a3', 0, 20]]);
+    const at1300 = verts([['a0', 0, 2], ['v', 10, 2], ['a1', 20, 2], ['a2', 20, 20], ['a3', 0, 20]]);
+    const F = leafOf('A', ['a0', 'v', 'a1', 'a2', 'a3']);
+    const B = leafOf('B', ['v', 'b1', 'b2']);
+    const base = project([
+      hist('A', [{ year: 1000, features: [F], vertices: at1000 }, { year: 1300, features: [F], vertices: at1300 }]),
+      hist('B', [{ year: 1300, features: [B], vertices: verts([['v', 10, 2], ['b1', 5, -10], ['b2', 15, -10]]) }]),
+    ]);
+    expect(seams(base)).toEqual([]);
+    expect(issues(base)).toEqual([]);
+    const app = new VanishApp(base);
+    expect(app.deleteVertices('A', 1100, ['v']).status).toBe('committed');
+    expect(citedAt(app.root, 'A', 1100)).not.toContain('v');
+    expect(citedAt(app.root, 'A', 1300)).toContain('v');
+    expect(seams(app.root)).toEqual([]);
+    expect(issues(reopen(app.root))).toEqual([]);
+  });
+
+  it('選んだ面情報の記録が 1 本で、その途中の年から隣の角になるなら、今までどおり削除できない（歴史の錨を増やさないと残せない）', () => {
+    const W = verts([
+      ['a0', 0, 0], ['m', 10, 0], ['a1', 20, 0], ['a2', 20, 20], ['a3', 0, 20],
+      ['b1', 5, -10], ['b2', 15, -10],
+    ]);
+    const base = project([
+      hist('A', [{ year: 1000, features: [leafOf('A', ['a0', 'm', 'a1', 'a2', 'a3'])], vertices: W.slice(0, 5) }]),
+      hist('B', [{ year: 1300, features: [leafOf('B', ['m', 'b1', 'b2'])], vertices: [W[1]!, W[5]!, W[6]!] }]),
+    ]);
+    const app = new VanishApp(base);
     const outcome = app.deleteVertices('A', 1100, ['m']);
     expect(outcome.plan).toBe('refused');
+    expect(outcome.status).toContain(APP_STRINGS.vertexDeleteRefusedJunction(formatTimePoint(timePointYear(1300))));
     expect(app.root).toBe(base);
   });
 });
@@ -444,5 +493,46 @@ describe('形が無くなる削除（その年から地物が存在しなくな�
       '1100年 居ない',
       '1300年 後の名 0,0 20,0 20,20',
     ]);
+  });
+});
+
+describe('知らせの材料: より新しい年の記録を何件書き換えるか（reportVertexDeleteCarry）', () => {
+  const proposalOf = (root: DomainRoot, id: string, year: number, ids: readonly string[]) => {
+    const plan = buildVertexDeletePlan(
+      { getRoot: () => root, getTime: () => timePointYear(year) },
+      { ownerFeatureId: asFeatureId(id), vertexIds: new Set(ids.map(asVertexId)) },
+    );
+    if (plan === null || plan.kind === 'refused') throw new Error('計画が無い');
+    return createEditProposal(plan.featureId, timePointYear(year), plan.snapshot);
+  };
+
+  it('1300 年の歴史の錨 1 本へ届くなら、1 件と、その始まりの年を返す', () => {
+    const root = squareWithLater();
+    expect(reportVertexDeleteCarry(root, proposalOf(root, 'A', 1100, ['a2']), calendar)).toEqual({
+      anchorCount: 1,
+      firstStart: timePointYear(1300),
+    });
+  });
+
+  it('より新しい年の歴史の錨が無ければ 0 件', () => {
+    const root = squareAlone();
+    expect(reportVertexDeleteCarry(root, proposalOf(root, 'A', 1100, ['a2']), calendar)).toEqual({
+      anchorCount: 0,
+      firstStart: null,
+    });
+  });
+
+  it('形が無くなる削除は数えない', () => {
+    const T3 = leafOf('A', ['a0', 'a1', 'a2']);
+    const root = project([
+      hist('A', [
+        { year: 1000, features: [T3], vertices: SQUARE.slice(0, 3) },
+        { year: 1300, features: [renamed(T3, '後の名')], vertices: SQUARE.slice(0, 3) },
+      ]),
+    ]);
+    expect(reportVertexDeleteCarry(root, proposalOf(root, 'A', 1100, ['a2']), calendar)).toEqual({
+      anchorCount: 0,
+      firstStart: null,
+    });
   });
 });

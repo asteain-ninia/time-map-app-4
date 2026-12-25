@@ -2,14 +2,20 @@
 // （右サイドバーの保存で改名し、地図で頂点を押して Delete キーで削除する）。決まりは技術方針 §6.22。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
+import { createLeafFeature, type Feature } from '../domain/feature';
+import { asFeatureId, asRingId, asVertexId } from '../domain/ids';
 import type { DomainProject } from '../domain/persistence';
+import { createShape, createTerritoryRing } from '../domain/ring';
 import { timePointYear } from '../domain/time/time-point';
-import { getVertex } from '../domain/vertex';
+import { createVertex, getVertex, type Vertex } from '../domain/vertex';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
 import { featureByIdAt, verticesAt } from './live-lookup';
 import { PROPERTY_STRINGS } from './property/messages';
+import { APP_STRINGS } from './shell/strings';
+import { formatTimePoint } from './timeline/time-display';
 
 const harness = vi.hoisted(() => ({ stores: [] as unknown[] }));
 vi.mock('./state/store', async (importActual) => {
@@ -37,8 +43,8 @@ function world(): DomainProject {
   };
 }
 
-async function start(): Promise<AppBench> {
-  const app = await mountApp(() => harness.stores.at(-1) as never, world());
+async function start(project: DomainProject = world()): Promise<AppBench> {
+  const app = await mountApp(() => harness.stores.at(-1) as never, project);
   await app.moveTo(1000);
   await app.click('mode-view');
   return app;
@@ -77,6 +83,10 @@ async function deleteVertexAt(app: AppBench, year: number, lon: number, lat: num
   await app.click('vertex-delete-impact-confirm');
 }
 
+/** 状態行に出る、より新しい年の記録にも反映した知らせ。 */
+const carriedNotice = (from: number, to: number, count: number): string =>
+  APP_STRINGS.vertexDeleteCarriedForward(formatTimePoint(timePointYear(from)), formatTimePoint(timePointYear(to)), count);
+
 const undo = async (app: AppBench): Promise<void> => {
   act(() => (document.activeElement as HTMLElement | null)?.blur());
   await app.key('z', { ctrlKey: true, code: 'KeyZ' });
@@ -93,6 +103,8 @@ describe('頂点の削除は、より新しい年の歴史の錨にも効く（B
     expect(shapeAt(app, 1100)).toBe('エー 0,0 20,0 0,20');
     expect(shapeAt(app, 1299)).toBe('エー 0,0 20,0 0,20');
     expect(shapeAt(app, 1300)).toBe('後の名 0,0 20,0 0,20');
+    // 頂点の移動と同じ形で、どの年まで反映したかを状態行に表示する。
+    expect(app.text('statusbar-result')).toContain(carriedNotice(1100, 1300, 1));
 
     await undo(app);
     expect(shapeAt(app, 1100)).toBe('エー 0,0 20,0 20,20 0,20');
@@ -110,5 +122,69 @@ describe('頂点の削除は、より新しい年の歴史の錨にも効く（B
     await deleteVertexAt(app, 1100, 10, -4);
     expect(shapeAt(app, 1100)).toBe('エー 0,0 20,0 20,20 0,20');
     expect(shapeAt(app, 1300)).toBe('後の名 0,0 20,0 20,20 0,20');
+    expect(app.text('statusbar-result')).toContain(carriedNotice(1100, 1300, 1));
+  });
+
+  it('より新しい年の歴史の錨が無ければ、今までどおりの結果の文だけを表示する', async () => {
+    const app = await start();
+    await deleteVertexAt(app, 1100, 20, 20);
+    expect(shapeAt(app, 1100)).toBe('エー 0,0 20,0 0,20');
+    // 反映した年を言う文は出ない（結果の文は年を含まない）。
+    expect(app.text('statusbar-result')).not.toBe('');
+    expect(app.text('statusbar-result')).not.toContain(formatTimePoint(timePointYear(1100)));
+  });
+
+  it('より新しい年にだけ居る隣と重なる削除は、重なりの解決で止まり、解決して確定した文にも同じ知らせが付く', async () => {
+    // a の角 d は a の内側へ入り込んでいる。a から d を削除すると、1300 年から居る b の出っ張り（q・d・p の三角）を覆う。
+    const COLOR = createColorInfo(true, '#102030', '#405060', '#708090');
+    const v = (id: string, lon: number, lat: number): Vertex => createVertex(asVertexId(id), { lon, lat });
+    const leaf = (id: string, name: string, ring: readonly string[]): Feature =>
+      createLeafFeature(
+        asFeatureId(id),
+        createBasicAttributes(name, 0, 1),
+        COLOR,
+        createShape([createTerritoryRing(asRingId(`r-${id}`), ring.map(asVertexId))]),
+      );
+    const q = v('q', 10, 0);
+    const d = v('d', 9, 5);
+    const p = v('p', 10, 10);
+    const aVertices = [v('a0', 0, 0), q, d, p, v('a3', 0, 10)];
+    const a = leaf('a', 'エー', ['a0', 'q', 'd', 'p', 'a3']);
+    const b = leaf('b', 'ビー', ['q', 'b1', 'b2', 'p', 'd']);
+    const app = await start({
+      ...buildEmptyProject(),
+      histories: [
+        history('a', [
+          { year: 1000, features: [a], vertices: aVertices },
+          { year: 1300, features: [withName(a, '後の名')], vertices: aVertices },
+        ]),
+        history('b', [{ year: 1300, features: [b], vertices: [q, v('b1', 20, 0), v('b2', 20, 10), p, d] }]),
+      ],
+    });
+    expect(app.has('repair-dialog')).toBe(false);
+    await app.moveTo(1100);
+    await app.click('feature-list-item-a');
+    await app.click('tool-edit.vertex');
+    act(() => app.store.getState().replaceVertexSelection(fid('a'), [asVertexId('d')]));
+    await app.flush();
+    act(() => (document.activeElement as HTMLElement | null)?.blur());
+    await app.key('Delete', { code: 'Delete' });
+    await app.click('vertex-delete-impact-confirm');
+
+    // 重なりの全部の行で、編集した a を残す側に選んで［適用］を押す。
+    expect(app.has('conflict-dialog')).toBe(true);
+    for (const row of document.querySelectorAll('[data-testid^="conflict-row-"][data-state]')) {
+      act(() => { fireEvent.click(row.querySelectorAll('input[data-testid^="policy-"]')[0]!); });
+      await app.flush();
+    }
+    await app.click('conflict-apply');
+    await app.flush();
+    expect(app.has('conflict-dialog'), app.text('conflict-dialog')).toBe(false);
+
+    expect(shapeAt(app, 1100)).toBe('エー 0,0 10,0 10,10 0,10');
+    expect(shapeAt(app, 1300)).toBe('後の名 0,0 10,0 10,10 0,10');
+    expect(app.text('statusbar-result')).toContain(
+      APP_STRINGS.vertexDeleteCarriedForwardSentence(formatTimePoint(timePointYear(1100)), formatTimePoint(timePointYear(1300)), 1),
+    );
   });
 });
