@@ -143,13 +143,17 @@ describe('colorPeriodNeighbors — 色が効く期間の隣', () => {
     expect(summary(histories, 'X', 100)).toEqual([`N:#aaaaaa:${days(100, 300)}`, 'S:#bbbbbb:∞']);
   });
 
-  it('直轄領は、上位領域の記録が集約地物である期間だけ隣り合う', () => {
+  it('直轄領は、上位領域が始まった年から隣り合い、上位領域が終わった後も最上位の地物として隣り合う', () => {
     const histories = [
       hist([0, null, leaf('X', X, '#111111', { parent: 'P' })]),
       hist([0, null, leaf('D', EAST, '#aaaaaa', { parent: 'P', directDomain: true })]),
       hist([300, 600, aggregate('P')]),
     ];
-    expect(summary(histories, 'X', 100)).toEqual([`D:#aaaaaa:${days(300, 600)}`]);
+    const contacts = colorPeriodContacts(histories, [fid('X')], year(100), calendar).get(fid('X')) ?? [];
+    expect(contacts.map((c) => c.feature.id)).toEqual(['D']);
+    // P がまだ始まっていない 100〜300 年には、D は存在しない。
+    expect(contacts[0]!.intervals[0]!.start).toEqual(year(300));
+    expect(summary(histories, 'X', 100)).toEqual(['D:#aaaaaa:∞']);
   });
 });
 
