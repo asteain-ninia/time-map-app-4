@@ -52,6 +52,7 @@ import { useAnchorLane } from './useAnchorLane';
 import { useRailView } from './useRailView';
 import { useTimeline } from './useTimeline';
 import { usePlayback, type PlaybackEdgeNotice } from './usePlayback';
+import { useYearHistory, YEAR_RUN } from './useYearHistory';
 
 /** ホイール 1 段のズームの刻み（`timebar.ZOOM_STEP` の指数）。 */
 const WHEEL_NOTCHES = 1;
@@ -427,62 +428,24 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
   );
 
   // --- 直前にいた年へ戻る（Alt+←） -------------------------------------------
-  const historyRef = useRef<TimePoint[]>([]);
-  const suppressPushRef = useRef(false);
-  const lastTimeRef = useRef<TimePoint | null>(null);
-  const historyLoadNonceRef = useRef(projectLoadNonce);
-  const playingRef = useRef(playback.isPlaying);
-  playingRef.current = playback.isPlaying;
-
-  const pushHistory = useCallback((point: TimePoint): void => {
-    historyRef.current.push(point);
-    if (historyRef.current.length > 50) historyRef.current.shift();
-  }, []);
-
-  useEffect(() => {
-    const previous = lastTimeRef.current;
-    lastTimeRef.current = t.currentTime;
-    if (historyLoadNonceRef.current !== projectLoadNonce) {
-      // 別の書類になった。前の書類でいた年も、読み込みが年を始まりへ戻した動きも、戻り先にしない（B534）。
-      historyLoadNonceRef.current = projectLoadNonce;
-      historyRef.current = [];
-      suppressPushRef.current = false;
-      return;
-    }
-    if (previous === null) return;
-    if (suppressPushRef.current) {
-      // **時刻が実際に変わったときだけ**印を降ろす（2026-09-07 の手直し）。
-      // 旧版は「戻る」が同じ年へ戻った場合（＝何も変わらない）にも印が残り、
-      // 次の本物の移動が 1 つ積まれなかった。
-      suppressPushRef.current = false;
-      return;
-    }
-    // **再生で動いた年は積まない**（2026-09-07 の手直し）。旧版は再生の 1 コマごとに
-    // 積んでいたので、2 秒再生しただけで 50 件の履歴が「1 年ずつの年」で埋まり、
-    // Alt+← が「1 年ずつ戻る」ボタンに化けていた（実測: 60 回押して 3 つの年しか出ない）。
-    if (playingRef.current) return;
-    pushHistory(previous);
-  }, [t.currentTime, projectLoadNonce, pushHistory]);
-
-  /**
-   * **再生を始めた年は 1 回だけ積む**（2026-09-07 の最終手直し）。
-   *
-   * 再生で動いた年は積まない（上）ので、旧版は 3000 年から再生して止めたあと Alt+← を
-   * 押すと **3000 年を飛ばして 2000 年**（その前に居た年）へ戻っていた。「再生を始めた
-   * ところへ戻る」は再生の直後にいちばん欲しい 1 手なので、開始の年だけを積む。
-   * 積むのは開始の瞬間の 1 回だけで、コマごとには積まない。
-   */
+  const history = useYearHistory(store, t.calendar);
   useEffect(() => {
     if (!playback.isPlaying) return;
-    const at = lastTimeRef.current;
-    if (at === null) return;
-    pushHistory(at);
-    // 積んだ年をもう一度積まないよう、次の「時刻が動いた」は素通りさせる。
-    suppressPushRef.current = true;
-  }, [playback.isPlaying, pushHistory]);
+    history.beginRun(YEAR_RUN.Playback);
+    return () => {
+      history.endRun(YEAR_RUN.Playback);
+    };
+  }, [playback.isPlaying, history]);
+  const onStepHoldChange = useCallback(
+    (held: boolean): void => {
+      if (held) history.beginRun(YEAR_RUN.Press);
+      else history.endRun(YEAR_RUN.Press);
+    },
+    [history],
+  );
 
   const goBack = useCallback(() => {
-    const previous = historyRef.current.at(-1);
+    const previous = history.previous();
     if (previous === undefined) {
       refuse(RAIL_STRINGS.noBackHistory);
       return;
@@ -490,18 +453,17 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
     const message = t.outOfRangeMessage(previous);
     if (message !== null) {
       // 範囲を狭めたので、もう行けない年。残すと Alt+← がここで止まり続けるので、履歴から外す。
-      historyRef.current.pop();
+      history.dropPrevious();
       refuse(message);
       return;
     }
     // 履歴を減らすのも、レールの見える範囲を動かすのも移動の続き ―― 下書きの板で［続ける］と
     // 答えられたら、どちらも起きていない（B112）。
     moveAnnounced(previous, () => {
-      historyRef.current.pop();
-      suppressPushRef.current = true;
+      history.wentBack();
       rail.revealTime(previous);
     });
-  }, [t, rail, refuse, moveAnnounced]);
+  }, [t, rail, refuse, moveAnnounced, history]);
 
   // --- 鍵盤のコマンド（`commands.ts` と `menu.ts` の両方に足してある＝結合点 #10） ---
   //
@@ -891,7 +853,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
           view={rail.view}
           calendar={t.calendar}
           hasSelection={lane.featureId !== null}
-          onlyOrigin={lane.onlyOrigin}
+          onlyOrigin={lane.onlyOrigin ? t.timelineMin : null}
           onJumpTo={jumpTo}
           onView={rail.setView}
           onHitTestMs={lane.recordHitTestMs}
@@ -922,6 +884,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
         fraction={rail.fraction}
         currentTimeLabel={currentTimeLabel}
         playheadOutside={rail.playheadOutside}
+        onDragStart={() => { history.beginRun(YEAR_RUN.Drag); }}
         onFraction={(f) => { jumpTo(rail.timeAtFraction(f)); }}
         onArrowStep={(direction) => { step(stepUnit, direction, 1); }}
       />
@@ -930,6 +893,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
       <RailControls
         fold={fold}
         onStep={step}
+        onStepHoldChange={onStepHoldChange}
         unit={stepUnit}
         onUnitChange={setStepUnit}
         onRefuse={refuse}
