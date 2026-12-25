@@ -18,19 +18,24 @@ import { committedVertices, jumpToYear, launchApp, loadProject } from './helpers
 /** 南極を囲んで世界を一周する輪（緯度が上下する 6 点）。 */
 const CIRCLING = [[-150, -70], [-90, -65], [-30, -72], [30, -68], [90, -75], [150, -66]] as const;
 
-function fixture(name: string, circlingSide?: PoleSide) {
-  const vertices = CIRCLING.map(([lon, lat], i) => createVertex(asVertexId(`v-${String(i)}`), { lon, lat }));
-  const feature = createLeafFeature(
-    asFeatureId('A'),
-    createBasicAttributes('南極大陸', 0, 1),
-    createColorInfo(true, '#102030', '#405060', '#708090'),
-    createShape([createTerritoryRing(asRingId('r'), vertices.map((v) => v.id), undefined, circlingSide)]),
-  );
-  const histories = [history('A', [{ year: 1000, features: [feature], vertices }])];
+/** 南極大陸は普通の輪と記録し、`recorded` があれば、北の極を囲む一周の輪（正しく描ける）も入れる。 */
+function fixture(name: string, recorded?: string) {
+  const land = (id: string, landName: string, lats: number, side?: PoleSide) => {
+    const vertices = CIRCLING.map(([lon, lat], i) => createVertex(asVertexId(`${id}-${String(i)}`), { lon, lat: lat * lats }));
+    const feature = createLeafFeature(
+      asFeatureId(id),
+      createBasicAttributes(landName, 0, 1),
+      createColorInfo(true, '#102030', '#405060', '#708090'),
+      createShape([createTerritoryRing(asRingId(`r-${id}`), vertices.map((v) => v.id), undefined, side)]),
+    );
+    return { vertices, history: history(id, [{ year: 1000, features: [feature], vertices }]) };
+  };
+  const south = land('A', '南極大陸', 1);
+  const histories = [south.history, ...(recorded === undefined ? [] : [land('N', recorded, -1, 'north').history])];
   const path = test.info().outputPath(`${name}.gimoza`);
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, buildTmap({ manifest: serialize({ ...buildEmptyProject(), histories }), baseMapImage: new Uint8Array() }));
-  return { path, vertices };
+  return { path, vertices: south.vertices };
 }
 
 test('世界を一周する領土リングは、修復の確認を出さず、地物の名前と年つきで 1 回知らせる。頂点はそのまま', async () => {
@@ -51,17 +56,20 @@ test('世界を一周する領土リングは、修復の確認を出さず、�
   }
 });
 
-test('一周と記録された領土リングは、開いた後に何も知らせない', async () => {
-  const given = fixture('recorded', 'south');
+test('一周と記録された領土リングは、知らせに入れない', async () => {
+  const given = fixture('recorded', '北の大陸');
   const { app, page } = await launchApp();
   try {
     expect(await loadProject(page, given.path)).toBe('loaded');
     await expect(page.getByTestId('repair-dialog')).toHaveCount(0);
+    // 普通の輪と記録された 1 件だけを知らせる文が出たことを確かめるので、知らせの前に通ることはない。
     const status = page.getByTestId('statusbar-result');
-    await expect(status).not.toContainText(INCONSISTENCY_LABEL_TEXT.worldCirclingRing);
+    await expect(status).toContainText(
+      REPAIR_STRINGS.worldCirclingRings([REPAIR_STRINGS.worldCirclingRingShape('南極大陸', '1000年')]),
+    );
     await expect(status).not.toContainText(INCONSISTENCY_LABEL_TEXT.brokenTerritoryRing);
     await jumpToYear(page, 1200);
-    expect((await committedVertices(page, 'A')).size).toBe(given.vertices.length);
+    expect((await committedVertices(page, 'N')).size).toBe(CIRCLING.length);
   } finally {
     await app.close();
   }

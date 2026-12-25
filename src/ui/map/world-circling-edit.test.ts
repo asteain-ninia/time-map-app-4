@@ -14,11 +14,12 @@ import type { DomainProject, FeatureHistory } from '../../domain/persistence/ind
 import { createHoleRing, createShape, createTerritoryRing, type PoleSide, type Ring } from '../../domain/ring';
 import { EMPTY_SELECTION, edgeHit, vertexHit } from '../../domain/selection';
 import { getVertex } from '../../domain/vertex';
-import { createLiveEditBinding } from '../consistency-binding';
+import { createLiveEditBinding, createVertexDeleteBinding } from '../consistency-binding';
 import { hist, issues, leafOf, preSave, project, reopen, VanishApp, verts, Y } from '../fixtures-vanish-shape';
 import { featureByIdAt, verticesAt } from '../live-lookup';
 import { editRejectionMessage } from '../ring-hierarchy-gate';
 import { UI_COMMAND_LABEL } from '../shell/command-result';
+import { runEditDelete } from '../vertex-delete';
 import { DEFAULT_DISPLAY_CONTROL } from '../state/session';
 import { resolveDisplayFor } from './display-resolution-cache';
 import { edgeAddMidpoint } from './edge-click';
@@ -199,6 +200,25 @@ describe('一周の輪郭の辺への追加', () => {
     }
   });
 
+  it('1 点の円の印を真上か真下へ引くと、ちょうど半周の先で緯度が違い、どちら回りか決まらないので断る', () => {
+    for (const lat of [5, -5]) {
+      const s = new Screen(project([one(circling('P', POINT), POINT)]));
+      expect(s.addOnEdge('P', 0, [0, lat])).toContain(NOT_CIRCLING);
+    }
+  });
+
+  it('1 点の円の印を押して足した後、続けて印を押すと、残りの辺がちょうど半周になるので断る', () => {
+    for (const edge of [0, 1]) {
+      const s = new Screen(project([one(circling('P', POINT), POINT)]));
+      expect(s.addOnEdge('P', 0)).toBe(COMMITTED);
+      expect(s.addOnEdge('P', edge)).toContain(NOT_CIRCLING);
+      // 片方を東西へ動かしてからなら足せる。
+      expect(s.move('P', 1, [-140, 62])).toBe(COMMITTED);
+      expect(s.addOnEdge('P', 1)).toBe(COMMITTED);
+      s.expectSound('P');
+    }
+  });
+
   it('2 点の輪の短いほうの辺に足すと、残りの辺が半周以上になるので断る', () => {
     const s = new Screen(project([one(circling('P', PAIR), PAIR)]));
     expect(s.addOnEdge('P', 0, [0, 5])).toContain(NOT_CIRCLING);
@@ -240,10 +260,31 @@ describe('一周の輪郭の頂点の削除', () => {
     expect(s.app.deleteVertices('P', 1000, ['p0'])).toEqual({ status: 'committed', plan: 'delete-feature' });
   });
 
-  it('消した所の間が半周以上になるなら断る', () => {
-    const four: Points = [['a0', 0, 60], ['a1', 90, 60], ['a2', 180, 60], ['a3', -90, 60]];
+  it.each([
+    ['ちょうど半周', 90, 180],
+    ['半周を超える長さ', 100, -160],
+  ] as const)('%sの間が残る削除は、理由を言って断る', (_, second, third) => {
+    const four: Points = [['a0', 0, 60], ['a1', second, 60], ['a2', third, 60], ['a3', -90, 60]];
     const s = new Screen(project([one(circling('A', four), four)]));
-    expect(s.remove('A', [1])).toContain('rejected');
+    let message = '';
+    runEditDelete(
+      { activeFeature: asFeatureId('A'), vertexOwner: asFeatureId('A'), vertexIds: new Set([asVertexId('a1')]) },
+      {
+        getRoot: () => s.root,
+        getTime: () => Y(1000),
+        startProcess: (proposal, done) => {
+          done(createVertexDeleteBinding({ getRoot: () => s.root }).startProcess(proposal));
+        },
+        recordCommit: () => undefined,
+        openConflict: () => undefined,
+        clearVertexSelection: () => undefined,
+        deleteFeatureAllAnchors: () => undefined,
+        onRejected: (rejected) => { message = editRejectionMessage(rejected); },
+      },
+    );
+    expect(message).toBe(
+      'この頂点を削除すると経度の差が 180 度以上の辺ができるため、削除できません（「Aの名」の1000年の形）。頂点は削除されていません。',
+    );
     expect(s.points('A')).toHaveLength(4);
   });
 });
@@ -291,6 +332,13 @@ describe.each(['closing', 'seam'] as const)('隣の普通の面と共有する�
       s.expectSound('A');
     }
   });
+});
+
+it('2 点の輪の短いほうの辺を共有する隣の面から足すと、一周の面が一周しなくなるので断る', () => {
+  const pair: Points = [['p0', 0, 60], ['p1', 120, 60]];
+  const b: Points = [['p0', 0, 60], ['b1', 0, 40], ['b2', 120, 40], ['p1', 120, 60]];
+  const s = new Screen(project([one(circling('A', pair), pair), one(plain('B', b), b)]));
+  expect(s.addOnEdge('B', 3)).toContain(NOT_CIRCLING);
 });
 
 describe('より新しい年の歴史の錨への引き継ぎ', () => {
