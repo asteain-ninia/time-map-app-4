@@ -9,7 +9,7 @@ import { POLE_SIDE } from '../ring';
 import { timePointYearMonthDay } from '../time/time-point';
 import { createVertexStore } from '../vertex';
 
-import { circleWorld, flipCirclingSide, firstPointWithin, readCircling } from './circling-draft';
+import { canCircleWorld, circleWorld, flipCirclingSide, firstPointWithin, readCircling } from './circling-draft';
 import { assembleAddProposal } from './proposal';
 import { ADD_TOOL_KIND, canConfirm, PARENT_UNSET, placeVertex, startSession, undoVertex, UNDO_RESULT, type AddSession } from './session';
 import { CONFIRM_STATUS, confirmShape, SHAPE_REJECT } from './shape-draft';
@@ -35,6 +35,14 @@ describe('面の作図から一周の輪郭を決める', () => {
     expect(readCircling(face(coast))?.ring.poleSide).toBe(POLE_SIDE.North);
     expect(readCircling(face(coast.map(([lon, lat]) => [lon, -lat])))?.ring.poleSide).toBe(POLE_SIDE.South);
     expect(readCircling(face([[0, 0], [10, 0], [10, 10]]))).toBeNull();
+  });
+
+  it('一周と決められるのは、面の作図で 1〜2 点を置いた間だけ', () => {
+    expect(canCircleWorld(startSession(ADD_TOOL_KIND.Face))).toBe(false);
+    expect(canCircleWorld(face([[20, -60]]))).toBe(true);
+    expect(canCircleWorld(face([[-90, 40], [60, 65]]))).toBe(true);
+    expect(canCircleWorld(face(coast.slice(0, 3)))).toBe(false);
+    expect(canCircleWorld(placeVertex(startSession(ADD_TOOL_KIND.Line), C(20, -60)))).toBe(false);
   });
 
   it('1〜2 点は、一周と決めたときだけ一周の輪郭になる', () => {
@@ -95,6 +103,14 @@ describe('面の作図から一周の輪郭を決める', () => {
     expect(draft.vertices).toHaveLength(4);
   });
 
+  it('最初の点に重ねて閉じて 2 点の輪になる形は、ちょうど半周の辺でも点を足さない', () => {
+    // 2 点の輪はそのまま読めるので割らない。割ると、残る閉じる辺もちょうど半周の 3 点の輪になり、
+    // 自分と交わる形として断られてしまう。
+    const draft = confirmed(face([[0, 60], [180, 70], [360, 60]]));
+    expect(draft.vertices.map((v) => v.coordinate)).toEqual([C(0, 60), C(180, 70)]);
+    expect(draft.circlingSide).toBe(POLE_SIDE.North);
+  });
+
   it.each([
     ['極に頂点がある', face([[-150, 70], [-30, 90], [90, 75]]), CIRCLING_PROBLEM.PolePoint],
     ['極に置いた 1 点', circleWorld(face([[0, 90]])), CIRCLING_PROBLEM.PolePoint],
@@ -109,6 +125,7 @@ describe('面の作図から一周の輪郭を決める', () => {
 describe('最初の点に戻るクリック', () => {
   it('一周していて届く範囲なら最初の点の座標を返す。形の周に合わせる', () => {
     expect(firstPointWithin(face(coast), C(-149, 61), 2)).toEqual(C(210, 62));
+    expect(firstPointWithin(face(coast), C(-148, 62), 2)).toEqual(C(210, 62));
     expect(firstPointWithin(face(coast), C(-140, 61), 2)).toBeNull();
   });
 
