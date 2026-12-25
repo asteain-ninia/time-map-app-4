@@ -192,9 +192,8 @@ function mountReparent(
   // path now fail-closes (Codex fix 2) instead of silently discarding the parent's shape.
   const resolveStore = () => verticesAt(store.getState().domain, store.getState().currentTime);
 
-  // A click inside [0,2]² → leaf-a; inside [4,6]×[0,2] → leaf-b; else miss. HB3-16: this
-  // mirrors the live `leafAtPoint` port — an INDIVIDUAL leaf is resolved per click, so two
-  // siblings resolve to DISTINCT ids (the fix for HB3-15(b)).
+  // A click inside [0,2]² → leaf-a; inside [4,6]×[0,2] → leaf-b; else miss. 本番の口（いま描かれている
+  // 地物を選ぶ）は `map-pick-drawn.test.tsx` が見る。ここは最上位の面だけなので、押した所の面と同じになる。
   const featureAtPoint: FeatureAtPoint = (p) => {
     if (p.lat < 0 || p.lat > 2) return null;
     if (p.lon >= 0 && p.lon <= 2) return asFeatureId('leaf-a');

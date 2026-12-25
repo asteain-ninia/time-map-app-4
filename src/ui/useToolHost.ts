@@ -9,6 +9,7 @@ import { isFeatureVisibleUnderFilter } from './map/filtered-display';
 import { featureByIdAt, leafShapeAt } from './live-lookup';
 import type { HeldDrawingTarget } from './shell/draft-selection';
 import { TOOL_ID } from './shell/tools';
+import type { Camera, Viewport } from '../render';
 import type { FeatureId } from '../domain/ids';
 import type { DomainRoot } from './consistency-context';
 import type { RecordAddCommit, RecordCommit } from './commit-ports';
@@ -66,6 +67,8 @@ export interface ToolHostDeps {
   readonly recordCommit: RecordCommit;
   readonly calendar: Calendar;
   readonly announceResult: (text: string) => void;
+  /** いま描いているカメラと画面の大きさ（地図がまだ載っていなければ null）。所属変更のクリックが、描かれている地物を引くのに使う。 */
+  readonly readCamera: () => { readonly camera: Camera; readonly viewport: Viewport } | null;
 }
 
 export interface ToolHost {
@@ -98,10 +101,11 @@ export function useToolHost({
   recordCommit,
   calendar,
   announceResult,
+  readCamera,
 }: ToolHostDeps): ToolHost {
-  // FR-113 (Codex F1): the tool-target 取得 gate. merge / reparent / ring-edit / drill pick
+  // FR-113 (Codex F1): the tool-target 取得 gate. merge / ring-edit / drill pick
   // an INDIVIDUAL leaf via `leafAtPoint` (raw-leaf semantics — a child inside an aggregate
-  // must stay pickable at N=0, HB3-16), so they do NOT go through the knife's drawnAreaAt
+  // must stay pickable at N=0, HB3-16), so they do NOT go through 所属変更's drawnAreaAt
   // filter. This gate layers the SAME single FR-113 verdict (isFeatureVisibleUnderFilter)
   // on the raw leaf, so a 個別非表示 / 種別オフ / 深度フィルタ leaf is NOT tool-targetable
   // while an aggregated-but-visible leaf still is (不変条件: 非表示地物はツール取得からも消える,
@@ -145,7 +149,7 @@ export function useToolHost({
         () => store.getState().domain,
         () => store.getState().currentTime,
         sharedMint,
-        // W3-A: 対象取得は生リーフ (`leafAtPoint`) + FR-113 可視ゲート — merge / reparent /
+        // W3-A: 対象取得は生リーフ (`leafAtPoint`) + FR-113 可視ゲート — merge /
         // ring-edit / drill と同じ単一の取得規約 (HB3-16). 対象面強調も同じ live-lookup
         // (`leafShapeAt`) 由来なので、取得と強調が食い違わない。
         isToolTargetDrawn,
@@ -183,9 +187,12 @@ export function useToolHost({
         () => store.getState().domain,
         () => store.getState().currentTime,
         sharedMint,
-        isToolTargetVisible,
+        () => {
+          const { displayControl, filter, selection } = store.getState();
+          return { displayControl, filter, activeFeature: selection.activeFeature, wrap: readCamera() ?? undefined };
+        },
       ),
-    [store, sharedMint, isToolTargetVisible],
+    [store, sharedMint, readCamera],
   );
 
   // U25 INTEGRATION (教訓 5.7 / 5.2): the ring-edit (穴 / 飛び地) bootstrap mirrors the

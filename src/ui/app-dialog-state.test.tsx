@@ -4075,6 +4075,9 @@ describe('B381: 所属変更で最後の州が去った国を開き直す', () =
     const preexisting = checkConsistency(before, CAL).inconsistencies;
     expect(preexisting.map((problem) => problem.featureIds)).toEqual(keepsUnrelated ? [[fid('n')]] : []);
     await app.click('tool-edit.reparent');
+    // 地図では描かれている地物が選ばれるので、州 t を押せる深さにする。
+    act(() => app.store.getState().setGlobalDepth(1));
+    await app.flush();
     await app.tap('reparent-input-layer', 4, 4);
     await app.tap('reparent-input-layer', 64, 4);
     await app.click('reparent-confirm');

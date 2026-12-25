@@ -1,6 +1,6 @@
 // S3d — the broad-phase `leafAtPoint` index EQUIVALENCE property.
 //
-// `leafAtPoint` (the knife / merge / reparent / drill / ring-edit `featureAtPoint` port)
+// `leafAtPoint` (the knife / merge / drill / ring-edit `featureAtPoint` port)
 // narrows its O(全頂点) linear scan — `resolveLeafShape` + point-in-polygon over EVERY
 // leaf — through a per-(root, time) RBush broad phase (live-lookup.ts). This suite pins the
 // ONE invariant the optimisation must hold under: for the SAME inputs, the INDEXED path

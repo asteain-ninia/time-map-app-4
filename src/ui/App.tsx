@@ -2602,6 +2602,7 @@ export function App(): JSX.Element {
     recordCommit,
     calendar,
     announceResult,
+    readCamera,
   });
 
   // U35 — the conflict-resolution modal seam. When add / knife confirmation pauses
