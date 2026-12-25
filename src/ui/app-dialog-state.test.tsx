@@ -23,6 +23,7 @@ import { LEDGER_STRINGS } from './discovery/strings';
 import { buildEmptyProject } from './file-ops/save-context';
 import { REPAIR_STRINGS, UNSAVED_STRINGS } from './file-ops/strings';
 import { loadedResponse, mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { settleOutsideAct } from './fixtures-raw-input';
 import { ringShapeViolationsIntroduced } from './ring-hierarchy-gate';
 import { RING_BREAK_PHRASE_TEXT } from './strings';
 import { hist, leafOf, project, verts } from './fixtures-vanish-shape';
@@ -1326,6 +1327,20 @@ describe('プロパティを入れている間の、編集メニューの「元�
     const afterUndo = app.store.getState().activeFeature;
     await app.click('draft-discard-confirm-confirm');
     expect(app.store.getState().activeFeature).toBe(afterUndo);
+  });
+
+  it('B581: 分割を確定した直後は次の面を選ぶ案内に戻り、形が変わったとは言わない', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150);
+    await app.click('tool-edit.knife');
+    const waiting = app.text('option-bar-next-step');
+    await cutAt(app, 16);
+    act(() => {
+      fireEvent.change(document.querySelector('[data-testid="add-name"]')!, { target: { value: '東' } });
+    });
+    await settleOutsideAct(() => screen.getByTestId('add-save').click(), 300);
+    expect(cornersOf(app, 'b')).toContainEqual([16, 0]);
+    expect(app.text('option-bar-next-step')).toBe(waiting);
   });
 
   it('分割: 切った面の形が取り消しで変わったら、切った形を捨てて、分断線の局面へ戻す', async () => {
