@@ -12,6 +12,7 @@ import { dissolvedStayIn } from '../domain/affiliation/dissolved-direct-domain';
 import { planEnding } from '../domain/affiliation/interval-edit';
 import { settleVacatedAggregates } from '../domain/affiliation/vacated-aggregates';
 import { parentCreate, parentExisting, parentNone, type ParentDecision } from '../domain/affiliation/decision';
+import { CARRY_DESTINATION, planParentCarry } from '../domain/affiliation/parent-carry';
 import { buildAffiliationProposalForTargets } from '../domain/affiliation/proposal';
 import { createBasicAttributes, createColorInfo, withName } from '../domain/attributes';
 import { PROCESS_STATUS, createEditProposal, type ProcessResult } from '../domain/consistency/index';
@@ -739,5 +740,93 @@ describe('最上位の地物として残った直轄領を 2 回以上直して�
     expect(getVertex(verticesAt(moved, Y(1950)), asVertexId('d2'))?.coordinate).toEqual({ lon: 22, lat: 12 });
     expect(roleOf(endHere(before, 'D', 0, 1500), 'D', 1950)).toBe('居ない');
     expect(roleOf(merge(before, 1500, ['D', 'W']), 'D', 1950)).toBe('居ない');
+  });
+});
+
+describe('最上位の地物として残った直轄領を、所属変更・合体（結合）の行き先にする', () => {
+  /** 地物 `id` の、`year` に効いている記録そのもの（読む側の解釈を通さない）。 */
+  const recordOf = (r: DomainRoot, id: string, year: number): Feature | undefined => {
+    const entries = r.histories.find((h) => h.featureId === F(id))?.series.entries ?? [];
+    return [...entries].reverse().find((e) => e.start.year <= year && (e.end === null || year < e.end.year))?.anchor.snapshot.features.find((f) => f.id === F(id));
+  };
+  const INTO: ReadonlyArray<readonly [string, (r: DomainRoot, year: number) => DomainRoot]> = [
+    ['隣の面をその下へ移す', (r, year) => reparent(r, year, ['W'], parentExisting(F('D')))],
+    ['隣の面を、その下に新しく作る上位領域へ移す', (r, year) => reparent(r, year, ['W'], parentCreate({ name: '後継' }, parentExisting(F('D'))))],
+  ];
+
+  it.each(INTO)('%s: 国が 1900 年に戻るなら、1900 年からはどの地物も確定の前のまま。行き先の記録に国への所属は残らない', (_name, op) => {
+    const before = world(true);
+    const done = op(before, 1800);
+    expect([roleOf(done, 'D', 1850), at(done, 'D', 1850)?.kind]).toEqual(['最上位', 'aggregate']);
+    expect(roleOf(done, 'W', 1850)).not.toBe('最上位');
+    expect([recordOf(done, 'D', 1850)?.parentId, recordOf(done, 'D', 1850)?.kind]).toEqual([undefined, 'aggregate']);
+    expect(JSON.stringify(recordOf(done, 'D', 1950))).toBe(JSON.stringify(recordOf(before, 'D', 1950)));
+    for (const year of [500, 1200, 1699, 1700, 1799, 1900, 1950, 3000]) expect(picture(done, year), String(year)).toEqual(picture(before, year));
+    quiet(done);
+  });
+
+  it.each(INTO)('%s: 国が戻らないなら、行き先はずっとふつうの上位領域で、記録に国への所属は残らない', (_name, op) => {
+    const done = op(world(false), 1800);
+    for (const year of [1800, 3000]) {
+      expect([recordOf(done, 'D', year)?.parentId, recordOf(done, 'D', year)?.kind], String(year)).toEqual([undefined, 'aggregate']);
+      expect(roleOf(done, 'W', year), String(year)).not.toBe('最上位');
+    }
+    quiet(done);
+  });
+
+  it.each(INTO)('%s: 直した後の直轄領を行き先にしても、同じ年で止まる', (_name, op) => {
+    const before = edit(world(true), 'D', 1800, rename);
+    const done = op(before, 1850);
+    expect(roleOf(done, 'W', 1850)).not.toBe('最上位');
+    for (const year of [1799, 1800, 1849, 1900, 1950, 3000]) expect(picture(done, year), String(year)).toEqual(picture(before, year));
+    quiet(done);
+  });
+
+  it('移す地物が国の戻る年より後に持つ歴史の錨は、書き換えない', () => {
+    const before = edit(world(true), 'W', 1950, (f) => withAttributes(f, withName(f.attributes, '東')));
+    const done = reparent(before, 1800, ['W'], parentExisting(F('D')));
+    expect([1850, 1899, 1900, 1950, 3000].map((year) => roleOf(done, 'W', year))).toEqual(['Dの下', 'Dの下', '最上位', '最上位', '最上位']);
+    const laterAnchors = (r: DomainRoot) => r.histories.find((h) => h.featureId === F('W'))!.series.entries.filter((e) => e.start.year >= 1950);
+    expect(laterAnchors(done)).toEqual(laterAnchors(before));
+    for (const year of [1900, 1950, 3000]) expect(picture(done, year), String(year)).toEqual(picture(before, year));
+    quiet(done);
+  });
+
+  it('所属変更の予告は、国の戻る年で止まると言う', () => {
+    const plans = (r: DomainRoot, year: number) =>
+      planParentCarry(r.histories, [F('W')], { kind: CARRY_DESTINATION.Existing, parentId: F('D') }, Y(year), calendar);
+    expect(plans(world(true), 1800).map((p) => p.stopsAt?.year)).toEqual([1900]);
+    expect(plans(edit(world(true), 'D', 1800, rename), 1850).map((p) => p.stopsAt?.year)).toEqual([1900]);
+    expect(plans(world(false), 1800).map((p) => p.stopsAt)).toEqual([null]);
+  });
+
+  /** W の右隣に最上位の面 V を足した世界。 */
+  const withV = (r: DomainRoot): DomainRoot => project([
+    ...r.histories,
+    hist('V', [{ year: 0, features: [leafOf('V', ['w1', 'v1', 'v2', 'w2'])], vertices: verts([['w1', 30, 0], ['v1', 40, 0], ['v2', 40, 10], ['w2', 30, 10]]) }]),
+  ]);
+  const resultOf = (r: DomainRoot, year: number): string =>
+    String(featuresAt(r, Y(year)).find((f) => f.kind === 'leaf' && !['H', 'D', 'W', 'V'].includes(String(f.id)) && !isDirectDomainLeaf(f))?.id);
+
+  it('隣の 2 つの面を合体（結合）して、結果地物をその下に置く: 国が戻る年からは、結果地物は最上位で続き、国と直轄領の記録は変わらない', () => {
+    const before = withV(world(true));
+    const done = merge(before, 1800, ['W', 'V'], parentExisting(F('D')));
+    const result = resultOf(done, 1850);
+    expect([roleOf(done, 'D', 1850), at(done, 'D', 1850)?.kind, roleOf(done, result, 1850)]).toEqual(['最上位', 'aggregate', 'Dの下']);
+    expect([recordOf(done, 'D', 1850)?.parentId, recordOf(done, 'D', 1850)?.kind]).toEqual([undefined, 'aggregate']);
+    for (const year of [1900, 1950, 3000]) {
+      expect(roleOf(done, result, year), String(year)).toBe('最上位');
+      for (const id of ['P', 'H', 'D']) expect(JSON.stringify(at(done, id, year)), `${id} ${String(year)}`).toBe(JSON.stringify(at(before, id, year)));
+      expect(featuresAt(done, Y(year)).map((f) => String(f.id)).sort(), String(year)).toEqual(['D', 'H', 'P', result].sort());
+    }
+    for (const year of [500, 1200, 1699, 1700, 1799]) expect(picture(done, year), String(year)).toEqual(picture(before, year));
+    quiet(done);
+  });
+
+  it('国が戻らない世界で合体（結合）の結果地物をその下に置く: 行き先の記録に国への所属は残らない', () => {
+    const done = merge(withV(world(false)), 1800, ['W', 'V'], parentExisting(F('D')));
+    expect([recordOf(done, 'D', 3000)?.parentId, recordOf(done, 'D', 3000)?.kind]).toEqual([undefined, 'aggregate']);
+    expect(roleOf(done, resultOf(done, 3000), 3000)).toBe('Dの下');
+    quiet(done);
   });
 });
