@@ -4132,6 +4132,8 @@ describe('B381: 所属変更で最後の州が去った国を開き直す', () =
     });
     // 国が始まる前の年の直轄領の記録は存在しない。国が終わった後の年の記録は、最上位の地物として居る。
     const domainShown = support === 'later-domain';
+    // 国の記録を残すのは、消すと存在しなかった直轄領が現れるときだけ。終わった後の年の記録だけが指す国は、消しても地図が変わらないので消す。
+    const keepsShell = support === 'earlier-domain';
     const hiddenYear = support === 'earlier-domain' ? 950 : support === 'later-domain' ? 1350 : null;
     const state: DomainProject = {
       ...buildEmptyProject(), histories: [
@@ -4217,11 +4219,20 @@ describe('B381: 所属変更で最後の州が去った国を開き直す', () =
 
     if (hiddenYear !== null) {
       expect.soft(idsAtHiddenTime(changed).includes(fid('d'))).toBe(domainShown);
-      expect.soft(changed.histories.find((h) => h.featureId === fid('d'))).toEqual(directBefore);
+      if (domainShown) {
+        // 国を指す所属と直轄領の印だけが外れ、国が終わった後の年の名前・色・形は変わらない。
+        const pointsAtP = (value: DomainProject): boolean => (value.histories.find((h) => h.featureId === fid('d'))?.series.entries ?? [])
+          .some((entry) => entry.anchor.snapshot.features.some((f) => f.parentId === fid('p')));
+        expect(pointsAtP(before)).toBe(true);
+        expect(pointsAtP(changed)).toBe(false);
+        expect(featureByIdAt(changed, timePointYear(1350), fid('d'))).toEqual(featureByIdAt(before, timePointYear(1350), fid('d')));
+      } else {
+        expect.soft(changed.histories.find((h) => h.featureId === fid('d'))).toEqual(directBefore);
+      }
       expect(featuresAt(changed, timePointYear(1200)).map((f) => f.id)).toContain(fid('d'));
     }
     const found = changed.histories.find((h) => h.featureId === fid('p'));
-    expect.soft(found !== undefined).toBe(support !== 'none' && !keepsUnrelated);
+    expect.soft(found !== undefined).toBe(support !== 'none' && !keepsUnrelated && !domainShown);
     if (support === 'earlier' || support === 'later') {
       const year = support === 'earlier' ? 1050 : 1350;
       expect(featureByIdAt(changed, timePointYear(year), fid('u'))?.parentId).toBe(fid('p'));
@@ -4247,26 +4258,26 @@ describe('B381: 所属変更で最後の州が去った国を開き直す', () =
         await app.click('pre-save-confirm');
       }
     }
-    expect.soft(askedAboutRetainedCountry).toBe(hiddenYear !== null);
+    expect.soft(askedAboutRetainedCountry).toBe(keepsShell);
     await waitFor(() => expect(capturedManifests).toHaveLength(1));
     const manifest = capturedManifests[0]!;
     app.api.next = async () => ({ ...loadedResponse(changed), manifest });
     await app.key('o', { ctrlKey: true, code: 'KeyO' });
     await waitFor(() => expect(app.has('repair-dialog') || app.store.getState().domain !== changed).toBe(true));
-    expect.soft(app.has('repair-dialog')).toBe(hiddenYear !== null);
+    expect.soft(app.has('repair-dialog')).toBe(keepsShell);
     if (app.has('repair-dialog')) await app.click('repair-apply'); // 既定の「そのまま残す」。
     await waitFor(() => expect(app.store.getState().domain).not.toBe(changed));
     const reopened = app.store.getState().domain;
     expect(checkConsistency(reopened, CAL).inconsistencies.map((issue) => ({
       featureIds: issue.featureIds, detail: issue.detail,
-    }))).toEqual(hiddenYear === null ? [] : [{
+    }))).toEqual(!keepsShell ? [] : [{
       featureIds: [fid('p')], detail: NEVER_EXISTS_DETAIL.Aggregate,
     }]);
-    expect.soft(reopened.histories.some((h) => h.featureId === fid('p'))).toBe(support !== 'none');
+    expect.soft(reopened.histories.some((h) => h.featureId === fid('p'))).toBe(support !== 'none' && !domainShown);
     if (hiddenYear !== null) {
       expect(idsAtHiddenTime(reopened)).toEqual(idsAtHiddenTime(changed));
       expect.soft(idsAtHiddenTime(reopened).includes(fid('d'))).toBe(domainShown);
-      expect(reopened.histories.find((h) => h.featureId === fid('d'))).toEqual(directBefore);
+      expect(reopened.histories.find((h) => h.featureId === fid('d'))).toEqual(changed.histories.find((h) => h.featureId === fid('d')));
     }
   });
 });
