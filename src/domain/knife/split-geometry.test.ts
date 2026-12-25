@@ -10,6 +10,7 @@ import {
   SPLIT_REJECT_MESSAGE,
   checkSplittable,
   collectOpenPieces,
+  splitIntoChords,
   executeSplit,
   largestPieceIndex,
   pieceAreasKm2,
@@ -382,7 +383,7 @@ describe('collectOpenPieces — n-way direct invariants (HB3-5/19; ported from s
   };
 
   it('a 2-crossing straight cut → 2 pieces, area preserved', () => {
-    const r = collectOpenPieces(line([[5, -1], [5, 11]]), square, 100);
+    const r = collectOpenPieces(splitIntoChords(line([[5, -1], [5, 11]]), square), square);
     expect(r.ok).toBe(true);
     if (r.ok) {
       expect(r.pieces.length).toBe(2);
@@ -393,7 +394,7 @@ describe('collectOpenPieces — n-way direct invariants (HB3-5/19; ported from s
 
   it('a 4-crossing comb cut → 3 pieces, area preserved', () => {
     // enter left @ (0,5), exit bottom @ (5,0), re-enter bottom @ (8,0), exit right @ (10,5).
-    const r = collectOpenPieces(line([[-1, 5], [5, 5], [5, -1], [8, -1], [8, 5], [11, 5]]), square, 100);
+    const r = collectOpenPieces(splitIntoChords(line([[-1, 5], [5, 5], [5, -1], [8, -1], [8, 5], [11, 5]]), square), square);
     expect(r.ok).toBe(true);
     if (r.ok) {
       expect(r.pieces.length).toBe(3);
@@ -404,9 +405,8 @@ describe('collectOpenPieces — n-way direct invariants (HB3-5/19; ported from s
 
   it('a 6-crossing comb cut (3 teeth) → 4 pieces, area preserved', () => {
     const r = collectOpenPieces(
-      line([[-1, 5], [2, 5], [2, -1], [4, -1], [4, 5], [6, 5], [6, -1], [8, -1], [8, 5], [11, 5]]),
+      splitIntoChords(line([[-1, 5], [2, 5], [2, -1], [4, -1], [4, 5], [6, 5], [6, -1], [8, -1], [8, 5], [11, 5]]), square),
       square,
-      100,
     );
     expect(r.ok).toBe(true);
     if (r.ok) {
@@ -417,7 +417,7 @@ describe('collectOpenPieces — n-way direct invariants (HB3-5/19; ported from s
   });
 
   it('a 2-crossing HORIZONTAL straight cut → 2 pieces (orthogonal direction)', () => {
-    const r = collectOpenPieces(line([[-1, 5], [11, 5]]), square, 100);
+    const r = collectOpenPieces(splitIntoChords(line([[-1, 5], [11, 5]]), square), square);
     expect(r.ok).toBe(true);
     if (r.ok) {
       expect(r.pieces.length).toBe(2);
@@ -427,7 +427,7 @@ describe('collectOpenPieces — n-way direct invariants (HB3-5/19; ported from s
   });
 
   it('a dangling cut that starts inside and crosses the boundary only once → rejected', () => {
-    const r = collectOpenPieces(line([[5, 5], [5, 11]]), square, 100);
+    const r = collectOpenPieces(splitIntoChords(line([[5, 5], [5, 11]]), square), square);
     expect(r.ok).toBe(false);
   });
 });

@@ -410,6 +410,8 @@ function loopHoldsPieceVertex(loop: readonly WorldCoordinate[], mp: GeoMultiPoly
  * ふだんは `usual` を使う。離れた片を持つ面では、基準から 180 度前後離れた片が、`drawn` と 1 周ずれた所に置かれる
  * ことがある。`drawn` の経度の範囲の中央へ揃え直すと、`drawn` に触れる片が増え、いま触れている片を 1 つも失わない
  * ときだけ、そちらを使う。触れない片の置き場は、開いた線の延長のどちら側に入るかを決めるので、理由なく動かさない。
+ * 1 つの片が 2 つの周で `drawn` にかかる形は、面をどこへ置いても揃わない。分割は {@link drawingOnEveryTurn} で見る。
+ * 穴あけの範囲は面の中に収まるものだけなので、面を揃えるだけで足りる。
  */
 export function alignFaceToDrawing(
   mp: GeoMultiPolygon,
@@ -431,6 +433,19 @@ export function alignFaceToDrawing(
     gains = true;
   }
   return gains ? near : usual;
+}
+
+/**
+ * 描いた列を、面の経度の範囲にかかる全部の周へ写す。どの周の座標で打っても、面のどの端にかかっても、地図の上で
+ * 見えているとおりに面と比べるため（B551・B552）。面は動かさず、線の側を写す。元の周（ずらさない列）に近い順。
+ */
+function drawingOnEveryTurn(drawn: readonly WorldCoordinate[], mp: GeoMultiPolygon): (readonly WorldCoordinate[])[] {
+  const box = multiPolygonBBox(mp);
+  if (box === undefined) return [];
+  const lons = drawn.map((p) => p.lon);
+  return wholeTurnsOver(Math.min(...lons), Math.max(...lons), box.minX, box.maxX).map((dx) =>
+    dx === 0 ? drawn : drawn.map((p) => quantizeCoordinate(createCoordinate(p.lon + dx, p.lat))),
+  );
 }
 
 /** 線や範囲が片に触れるか: 辺が縁に触れる・片の中にある・（閉じた形なら）片を囲む。 */
@@ -639,7 +654,7 @@ function segmentBoundaryCrossings(
  * endpoint that is inside the face is dropped). A non-self-intersecting cut crossing
  * the boundary 2k times yields k chords. Pure.
  */
-function splitIntoChords(
+export function splitIntoChords(
   linePts: readonly WorldCoordinate[],
   mp: GeoMultiPolygon,
 ): WorldCoordinate[][] {
@@ -889,7 +904,7 @@ function normalizeHalf(ring: GeoRing): GeoMultiPolygon | undefined {
 /**
  * Collect the k+1 pieces of an OPEN cut on a SIMPLE face (one polygon, one ring) by
  * splitting, chord by chord, the piece each chord runs through along that chord only
- * (G1/G6). `mp` must already be quantized onto the U06 grid (checkSplittable does it) so
+ * (G1/G6). `chords` are the {@link splitIntoChords} of the line on every turn it meets the face. `mp` must already be quantized onto the U06 grid (checkSplittable does it) so
  * the chord ends are the same nodes {@link computeEdgeCuts} produces (FR-95).
  *
  * Rejections (each its own reason, V10 / §M-6):
@@ -903,12 +918,9 @@ function normalizeHalf(ring: GeoRing): GeoMultiPolygon | undefined {
  * Pure.
  */
 export function collectOpenPieces(
-  linePts: readonly WorldCoordinate[],
+  chords: readonly (readonly WorldCoordinate[])[],
   mp: GeoMultiPolygon,
-  span: number,
 ): PiecesResult {
-  void span; // kept for the stable test/consumer API.
-  const chords = splitIntoChords(linePts, mp);
   if (chords.length === 0) return { ok: false, reason: SPLIT_REJECT.DoesNotPierce };
   if (chordsSelfIntersect(chords)) return { ok: false, reason: SPLIT_REJECT.SelfIntersectingCut };
 
@@ -945,7 +957,8 @@ export function collectOpenPieces(
  * 刃物の線を連続の経度にして、先頭の頂点を `ref` の周へ置く（Codex M-antimeridian）。線は開いた
  * 列なので閉じた輪の展開（`unwrapRingAnchored`）を使わない。面の整列は `alignMultiPolygon` が
  * 片ごとに行う（輪を 1 本ずつ先頭の頂点で寄せると、幅の広い面の穴が別の周へ行って埋まる）。
- * 基準は面の範囲の中央なので、面の中を通る線の頂点は必ず同じ周に入る。
+ * 線は面から離れた所で始まることも、面の両端にかかることもあるので、面とは全部の周の写しで比べる
+ * （{@link drawingOnEveryTurn}）。
  */
 function unwrapAnchoredRing(ring: readonly WorldCoordinate[], ref: number): WorldCoordinate[] {
   const continuous = unwrapRing([...ring]);
@@ -962,6 +975,7 @@ function unwrapAnchoredRing(ring: readonly WorldCoordinate[], ref: number): Worl
 
 /**
  * Decide whether the OPEN cut polyline pierces the target face — i.e. whether it
+ * (`line`, one of its `turns` from {@link drawingOnEveryTurn})
  * truly transits FROM outside the face, THROUGH its interior, BACK to outside,
  * which is the only way an open polyline can divide a single face into two pieces
  * (FR-90「外から外へ抜けて初めて 2 分割しうる」).
@@ -985,16 +999,18 @@ function unwrapAnchoredRing(ring: readonly WorldCoordinate[], ref: number): Worl
  * outside→through→outside transit FR-90 mandates. The post-op sideA/sideB
  * non-empty check remains as defense-in-depth, but is no longer the sole gate.
  */
-function linePiercesFace(line: readonly WorldCoordinate[], mp: GeoMultiPolygon): boolean {
-  const first = line[0];
-  const last = line[line.length - 1];
-  if (first === undefined || last === undefined) return false;
+function linePiercesFace(
+  line: readonly WorldCoordinate[],
+  turns: readonly (readonly WorldCoordinate[])[],
+  mp: GeoMultiPolygon,
+): boolean {
   // (1) Both endpoints strictly OUTSIDE the face — a true outside→outside cut (FR-90 外から外へ): outside every
   //     piece's filled region AND not lying on any ring boundary. 教訓5.1: every piece is considered.
-  // 1 点の判定: 線の端の点が面の外にあるかを見る（輪の包含ではない）。
-  if (locatePointInMultiPolygon(first, mp) !== POINT_LOCATION.Outside || locatePointInMultiPolygon(last, mp) !== POINT_LOCATION.Outside) {
-    return false;
-  }
+  // 1 点の判定: 線の端の点が面の外にあるかを見る（輪の包含ではない）。端は、線が切る周だけでなく全部の周で見る。
+  // 切る周だけで見ると、地図の上では国の中にある端が、国のどこを横切ったかによって外と読まれる。
+  const outside = (p: WorldCoordinate | undefined): boolean =>
+    p !== undefined && locatePointInMultiPolygon(p, mp) === POINT_LOCATION.Outside;
+  if (!turns.every((turn) => outside(turn[0]) && outside(turn[turn.length - 1]))) return false;
   // (2) ≥2 distinct boundary transits (Proper OR through-vertex): the line spans
   //     the boundary, entering and leaving the interior.
   return countBoundaryTransits(line, mp) >= 2;
@@ -1033,6 +1049,121 @@ function countBoundaryTransits(line: readonly WorldCoordinate[], mp: GeoMultiPol
     }
   }
   return proper + contacts.size;
+}
+
+// ---------------------------------------------------------------------------
+// 遠い枠までの延長で切る 2 分割（飛び地のある面・外周が自分に接する面・線の端が穴の中の線）
+// ---------------------------------------------------------------------------
+
+/** 刃で分けた 2 つの側。 */
+interface TwoSides {
+  readonly inside: GeoMultiPolygon;
+  readonly outside: GeoMultiPolygon;
+  /** 丸め前の境の頂点を戻さない形で作り直したか。 */
+  readonly rebuilt: boolean;
+}
+
+/** 面を刃の内と外に分ける。形が壊れたら undefined。空の面は空のまま返す。 */
+function cutByBlade(mp: GeoMultiPolygon, blade: GeoMultiPolygon, kind: KnifeLine['kind']): TwoSides | undefined {
+  if (mp.length === 0) return { inside: [], outside: [], rebuilt: false };
+  // 2 片を集合演算で作る経路は、刃が開いていても丸め前の同じ証拠から元の頂点を戻せる。
+  let [inside, outside] = cutWithBoundary(mp, blade);
+  let rebuilt = false;
+  if (kind === KNIFE_LINE_KIND.Open && (!isOk(inside) || !isOk(outside))) {
+    // 交点の丸めで戻した点が自己交差を作ることがある。片方だけを替えず、開いた刃の
+    // 従来の 2 片を作り直す。両方とも通常の U06 の検査を通る必要がある。
+    [inside, outside] = [intersection(mp, blade), difference(mp, blade)];
+    rebuilt = true;
+  }
+  if (!isOk(inside) || !isOk(outside)) return undefined;
+  return { inside: inside.result, outside: outside.result, rebuilt };
+}
+
+/** {@link cutByFarFrame} の結果。 */
+type FarFrameResult =
+  | { readonly ok: true; readonly sides: TwoSides; readonly cutsBeyondLine: boolean }
+  | { readonly ok: false; readonly reason: SplitRejectKind };
+
+/**
+ * 開いた線の両端を遠い枠まで延ばした刃で、面を 2 つの側に分ける。
+ *
+ * 延長は枠まで続くので、写しを 1 つの刃にまとめられない。片ごとに、線が中を通り抜ける周の刃だけで切る。どの周でも
+ * 通り抜けない片は、線が切る周（元の周が切るならそれ）の延長のどちら側にあるかで分ける。ふつうは全部の片が同じ
+ * 1 つの周になり、面をまとめて 1 回で切る。2 つ以上の周で通り抜ける片（幅の広い片の両端）は順に切り、線を 1 本
+ * 渡るたびに側が入れ替わるように組む。
+ */
+function cutByFarFrame(linePts: readonly WorldCoordinate[], mp: GeoMultiPolygon): FarFrameResult {
+  // 切る枠の大きさは面の外周の外接矩形から決める（頂点の無い面は貫けない）。穴は外周の中にあるので、正しい
+  // 形では穴を含めても同じ矩形になる。穴が外周の外へ出る壊れた記録では、矩形が変わると延長の線が辺と交わる
+  // 点の丸めが 1 目盛り動くので、外周だけを見る今の答えを保つ（どちらを正とするかは決めていない）。
+  const box = multiPolygonBBox(mp.map((poly) => poly.slice(0, 1)));
+  if (box === undefined) return { ok: false, reason: SPLIT_REJECT.DoesNotPierce };
+
+  const turns = drawingOnEveryTurn(linePts, mp);
+  const pieces = mp.map((poly) => {
+    const quantized = quantizeMultiPolygon([poly]);
+    return { poly, lines: turns.filter((line) => splitIntoChords(line, quantized).length > 0) };
+  });
+  const cutting = turns.filter((line) => pieces.some(({ lines }) => lines.includes(line)));
+  const base = cutting.includes(linePts) ? linePts : (cutting[0] ?? linePts);
+  const onBase = ({ lines }: (typeof pieces)[number]): boolean => lines.every((line) => line === base);
+
+  const blades = new Map<readonly WorldCoordinate[], ReturnType<typeof openLineToClip>>();
+  for (const line of cutting.length > 0 ? cutting : [base]) {
+    // Pre-gate: cheaply reject a line that does not enter the face at all (貫通せず)
+    // with the correct message. NOT a Proper-only parity check — a cut entering or
+    // exiting through an existing polygon vertex (FR-77 grid-snap) must still pass
+    // here; the authoritative 2-piece test is the caller's non-empty gate.
+    if (!linePiercesFace(line, turns, mp)) return { ok: false, reason: SPLIT_REJECT.DoesNotPierce };
+    const blade = openLineToClip(line, box);
+    // Reject a degenerate clip (bug-hunt2): even with the chord guard, a polyline
+    // with no spatial extent at all (every snapped vertex on one grid node) yields a
+    // zero-area ring. A zero-area clip makes intersection/difference vanish and would
+    // mis-report as 貫通せず/不正形状 — surface the honest 分断線の点が足りません instead.
+    // The clip ring is built in the seam-anchored planar system, so the planar area
+    // (twice, unsigned) is the right degeneracy probe — not a geodesic magnitude.
+    if (Math.abs(planarRingSignedAreaX2(blade.ring)) <= CHORD_DEGENERATE_EPS) {
+      return { ok: false, reason: SPLIT_REJECT.DegenerateLine };
+    }
+    blades.set(line, blade);
+  }
+
+  const groups = [
+    { area: pieces.filter(onBase).map(({ poly }) => poly), lines: [base] },
+    ...pieces.filter((piece) => !onBase(piece)).map(({ poly, lines }) => ({ area: [poly], lines })),
+  ];
+  let cutsBeyondLine = false;
+  let rebuilt = false;
+  const inside: GeoPolygon[] = [];
+  const outside: GeoPolygon[] = [];
+  for (const { area, lines } of groups) {
+    let sides: Pick<TwoSides, 'inside' | 'outside'> = { inside: area, outside: [] };
+    for (const [n, line] of lines.entries()) {
+      const { ring, continuations } = blades.get(line)!;
+      const blade: GeoMultiPolygon = [[ring]];
+      // B69 の残り（飛び地・外周が自分に接する面・線の端が穴の中の線）: the continuation
+      // may cut where nothing was drawn. Tell the caller so the UI can say so before the
+      // split is saved (所有者の原則「削除以外でデータが勝手に変わるのは良くない」).
+      cutsBeyondLine ||= continuations.some(([from, to]) => segmentMeetsFace(from, to, area));
+      const a = cutByBlade(sides.inside, blade, KNIFE_LINE_KIND.Open);
+      const b = cutByBlade(sides.outside, blade, KNIFE_LINE_KIND.Open);
+      if (a === undefined || b === undefined) return { ok: false, reason: SPLIT_REJECT.InvalidShape };
+      rebuilt ||= a.rebuilt || b.rebuilt;
+      const same = [...a.inside, ...b.outside];
+      const flipped = [...a.outside, ...b.inside];
+      // 2 本目からは、1 本目の線のそばの側が、1 本目だけで切ったときと変わらない向きに組む。
+      const keeps =
+        n === 0 ||
+        locatePointInMultiPolygon(
+          chordInteriorSample(splitIntoChords(lines[0]!, quantizeMultiPolygon(area))[0]!),
+          blade,
+        ) === POINT_LOCATION.Inside;
+      sides = keeps ? { inside: same, outside: flipped } : { inside: flipped, outside: same };
+    }
+    inside.push(...sides.inside);
+    outside.push(...sides.outside);
+  }
+  return { ok: true, sides: { inside, outside, rebuilt }, cutsBeyondLine };
 }
 
 // ---------------------------------------------------------------------------
@@ -1146,19 +1277,22 @@ export function checkSplittable(
   const quantizedHoles: GeoMultiPolygon = manyPiecesFace
     ? quantizedTarget[0]!.slice(1).map((hole) => [hole])
     : [];
-  const chordCount =
+  // 線は、面にかかる全部の周で見る。幅の広い面の両端を 1 本の線が横切れば、両方が切片になる。
+  const turns = drawingOnEveryTurn(linePts, targetMp);
+  const chordsByTurn =
     line.kind === KNIFE_LINE_KIND.Open && manyPiecesFace
-      ? splitIntoChords(linePts, quantizedOuter).length
-      : 0;
-  let useLegacyRestoration = chordCount >= 1;
-  if (chordCount >= 1) {
+      ? turns.map((turn) => ({ turn, chords: splitIntoChords(turn, quantizedOuter) })).filter(({ chords }) => chords.length > 0)
+      : [];
+  const chords = chordsByTurn.flatMap((it) => it.chords);
+  let useLegacyRestoration = chords.length >= 1;
+  if (chords.length >= 1) {
     // One chord keeps the 2-way gate's meaning: the line must run outside → through →
     // outside (FR-90). A line that dangles inside stays 貫通せず, as before. The gate looks
     // at the WHOLE face: a line end inside a hole is outside the face.
-    if (chordCount === 1 && !linePiercesFace(linePts, targetMp)) {
+    if (chords.length === 1 && !linePiercesFace(chordsByTurn[0]!.turn, turns, targetMp)) {
       return rejection(SPLIT_REJECT.DoesNotPierce);
     }
-    const collected = collectOpenPieces(linePts, quantizedOuter, 0);
+    const collected = collectOpenPieces(chords, quantizedOuter);
     if (!collected.ok) return rejection(collected.reason);
     pieces = [...collected.pieces];
     if (quantizedHoles.length > 0) {
@@ -1173,55 +1307,25 @@ export function checkSplittable(
       pieces = holed;
     }
   } else {
-    let clip: GeoMultiPolygon;
+    let sides: TwoSides | undefined;
     if (line.kind === KNIFE_LINE_KIND.Closed) {
-      clip = [[linePts]];
+      // 面に触れる全部の周の線をまとめて 1 つの刃にする。触れない写しは、演算の入力を変えないよう入れない。
+      const loops = turns.filter((loop) => targetMp.some((piece) => drawingMeetsPiece(loop, true, piece)));
+      if (loops.length === 0) return rejection(SPLIT_REJECT.DoesNotPierce);
+      sides = cutByBlade(targetMp, loops.map((loop) => [loop]), line.kind);
+      if (sides === undefined) return rejection(SPLIT_REJECT.InvalidShape);
     } else {
-      // Pre-gate: cheaply reject a line that does not enter the face at all (貫通せず)
-      // with the correct message. NOT a Proper-only parity check — a cut entering or
-      // exiting through an existing polygon vertex (FR-77 grid-snap) must still pass
-      // here; the authoritative 2-piece test is the post-op non-empty gate below.
-      // 切る枠の大きさは面の外周の外接矩形から決める（頂点の無い面は貫けない）。穴は外周の中にあるので、正しい
-      // 形では穴を含めても同じ矩形になる。穴が外周の外へ出る壊れた記録では、矩形が変わると延長の線が辺と交わる
-      // 点の丸めが 1 目盛り動くので、外周だけを見る今の答えを保つ（どちらを正とするかは決めていない）。
-      const targetBox = multiPolygonBBox(targetMp.map((poly) => poly.slice(0, 1)));
-      if (targetBox === undefined || !linePiercesFace(linePts, targetMp)) {
-        return rejection(SPLIT_REJECT.DoesNotPierce);
-      }
-      const { ring: clipRing, continuations } = openLineToClip(linePts, targetBox);
-      // Reject a degenerate clip (bug-hunt2): even with the chord guard, a polyline
-      // with no spatial extent at all (every snapped vertex on one grid node) yields a
-      // zero-area ring. A zero-area clip makes intersection/difference vanish and would
-      // mis-report as 貫通せず/不正形状 — surface the honest 分断線の点が足りません instead.
-      // The clip ring is built in the seam-anchored planar system, so the planar area
-      // (twice, unsigned) is the right degeneracy probe — not a geodesic magnitude.
-      if (Math.abs(planarRingSignedAreaX2(clipRing)) <= CHORD_DEGENERATE_EPS) {
-        return rejection(SPLIT_REJECT.DegenerateLine);
-      }
-      clip = [[clipRing]];
-      // B69 の残り（飛び地・外周が自分に接する面・線の端が穴の中の線）: the continuation
-      // may cut where nothing was drawn. Tell the caller so the UI can say so before the
-      // split is saved (所有者の原則「削除以外でデータが勝手に変わるのは良くない」).
-      cutsBeyondLine = continuations.some(([from, to]) => segmentMeetsFace(from, to, targetMp));
-    }
-
-    // 2 片を集合演算で作る経路は、刃が開いていても丸め前の同じ証拠から元の頂点を戻せる。
-    let [inside, outside] = cutWithBoundary(targetMp, clip);
-    if (line.kind === KNIFE_LINE_KIND.Open && (!isOk(inside) || !isOk(outside))) {
-      // 交点の丸めで戻した点が自己交差を作ることがある。片方だけを替えず、開いた刃の
-      // 従来の 2 片を作り直す。両方とも通常の U06 の検査を通る必要がある。
-      [inside, outside] = [intersection(targetMp, clip), difference(targetMp, clip)];
-      useLegacyRestoration = true;
-    }
-    if (!isOk(inside) || !isOk(outside)) {
-      return rejection(SPLIT_REJECT.InvalidShape);
+      const cut = cutByFarFrame(linePts, targetMp);
+      if (!cut.ok) return rejection(cut.reason);
+      ({ sides, cutsBeyondLine } = cut);
+      useLegacyRestoration = sides.rebuilt;
     }
     // Both sides must be non-empty (a 2-piece split) — otherwise the line did not
     // actually divide the face (貫通せず / fully-inside line that vanished).
-    if (inside.result.length === 0 || outside.result.length === 0) {
+    if (sides.inside.length === 0 || sides.outside.length === 0) {
       return rejection(SPLIT_REJECT.DoesNotPierce);
     }
-    pieces = [inside.result, outside.result];
+    pieces = [sides.inside, sides.outside];
   }
 
   // Each piece's every outer ring must have ≥3 vertices (FR-44 最低 3 頂点). collectOpenPieces

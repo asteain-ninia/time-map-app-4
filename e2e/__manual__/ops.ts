@@ -140,6 +140,21 @@ export function featureVertexIds(project: DomainProject, year: number, id: strin
   return f === undefined ? [] : referencedVertexIds(f).map(String);
 }
 
+/**
+ * 検査（録画の後）: `movedId` を引いて動かした後の、その地物の頂点の並び。頂点を動かすと新しい番号になる（技術方針 §6.13）
+ * ので、元の番号があった所に、始まりのファイルに無い番号が 1 つ入っている。その番号を返す。
+ */
+export function renamedVertexId(before: readonly string[], after: readonly string[], movedId: string): string {
+  expect(after, '動かした頂点の元の番号').not.toContain(movedId);
+  const at = before.indexOf(movedId);
+  const next = before[(at + 1) % before.length]!;
+  const previous = before[(at + before.length - 1) % before.length]!;
+  const id = after[(after.indexOf(previous) + 1) % after.length]!;
+  expect(after[(after.indexOf(id) + 1) % after.length], '動かした頂点の隣').toBe(next);
+  expect(before, '動かした頂点は新しい番号').not.toContain(id);
+  return id;
+}
+
 function label(text: string | undefined): StepOptions | undefined {
   return text === undefined ? undefined : { label: text };
 }
