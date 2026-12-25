@@ -9,7 +9,7 @@ import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 import { enterEditMode, jumpToYear, launchApp, loadProject, projectStats } from './helpers';
 
 for (const answer of ['cancel', 'confirm'] as const) {
-  test(`B528: 年送りを長押ししても入力破棄の確認中は年も入力も変わらない (${answer})`, async () => {
+  test(`B528: 年送りを長押ししても入力破棄の確認中は最初の移動先から進まない (${answer})`, async () => {
     const face = leafTile('a', -20, -20, 40, 40);
     const path = test.info().outputPath('long-press-draft.gimoza');
     mkdirSync(dirname(path), { recursive: true });
@@ -41,10 +41,10 @@ for (const answer of ['cancel', 'confirm'] as const) {
       await page.mouse.down();
       try {
         await expect(page.getByTestId('draft-discard-confirm')).toBeVisible();
-        await expect(current).toHaveText('1100年');
-        // 繰り返しの開始350ms、間隔120msを複数回過ぎても確認が勝つこと。
+        await expect(current).toHaveText('1101年');
+        // 最初の移動で1101年になって確認が出る。繰り返しの開始350ms、間隔120msを複数回過ぎても進まない。
         await page.waitForTimeout(1000);
-        await expect(current).toHaveText('1100年');
+        await expect(current).toHaveText('1101年');
         await expect(page.getByTestId('draft-discard-confirm')).toBeVisible();
       } finally {
         await page.mouse.up();

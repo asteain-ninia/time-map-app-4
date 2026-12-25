@@ -30,6 +30,7 @@ import {
   type NewFeatureProperties,
 } from '../feature';
 import { createEditProposal, type EditProposal } from '../consistency/index';
+import { priorRingsOf } from '../promotion/ring-identity';
 import { buildPieceShape, buildRemap, createVertexPool, groupVerticesByKey } from '../piece-vertices';
 import type { TimePoint } from '../time/time-point';
 import type { FeatureId, RingId, VertexId, ShapeToolIdPorts } from '../ids';
@@ -240,7 +241,9 @@ export function assembleSplitProposal(input: AssembleSplitInput): SplitEditPropo
   // 出てくる頂点は除く（GPT の審査の指摘。`reusable`）。
   const pool = createVertexPool();
   const existing = buildExistingSeed(target, store, input.reusable ?? REUSE_ALWAYS);
-  const builtInherit = buildPieceShape(inheritSide.area, ids, pool, existing);
+  const builtInherit = buildPieceShape(
+    inheritSide.area, ids, pool, existing, priorRingsOf(target.shape, (id) => store.get(id)?.coordinate),
+  );
   const builtNews = newSides.map((side) => buildPieceShape(side.area, ids, pool, existing));
 
   // 継承先: keep the original feature, swap only its shape (form change; FR-44).

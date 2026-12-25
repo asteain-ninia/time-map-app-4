@@ -60,6 +60,7 @@ import {
   splitHistoryAt,
 } from '../promotion/materialize-over-time';
 import { shareDirectDomainCrossings } from '../promotion/direct-domain-crossings';
+import { priorRingsOf } from '../promotion/ring-identity';
 import { commonPartsAcrossSeam, shapeKeepsArea, subtractAcrossSeam } from '../promotion/subtract-across-seam';
 import type { Shape } from '../ring';
 import type { Calendar } from '../time/calendar';
@@ -235,7 +236,8 @@ function carveEntry(
   if (cut.kind === 'rejected') return { kind: 'untouched' };
   if (cut.kind === 'empty') return { kind: 'covered' };
   const reuse = [...ddVertices, ...mintedEarlier];
-  const built = buildDirectDomainShape(cut.shape, ports, reuse);
+  const prior = priorRingsOf(dd.shape, (id) => getVertex(ddStore, id)?.coordinate);
+  const built = buildDirectDomainShape(cut.shape, ports, reuse, prior);
   if (built === undefined || !shapeKeepsArea(built.shape, built.vertices, cut.area)) return { kind: 'untouched' };
   const known = new Set(reuse.map((v) => v.id));
   return {
