@@ -64,7 +64,7 @@ import {
   type LongEdgeHints,
 } from './ring-hierarchy-gate';
 import { type DomainRoot, type DomainRootAccess, calendar } from './consistency-context';
-import { COLORS_BORN_FEATURES_INTO_LATER_ANCHORS, labelledMakeCommand } from './consistency-command';
+import { labelledMakeCommand } from './consistency-command';
 import { type SpatialDetectorFor, detectAllOverlaps, introducedOverlapsDetector } from './consistency-overlap-detector';
 import { applyResolutionAt, type StopOf } from './consistency-resolution';
 import { isVertexDivergence, vertexDivergencesIntroduced } from './vertex-divergence-gate';
@@ -772,7 +772,7 @@ export const createLiveMergeBinding: CreateLiveMergeBinding = (access) => {
     checkConstraints,
     detectSpatial: () => [],
     applyResolution: () => undefined,
-    makeCommand: labelledMakeCommand(UI_COMMAND_LABEL.Merge, COLORS_BORN_FEATURES_INTO_LATER_ANCHORS),
+    makeCommand: labelledMakeCommand(UI_COMMAND_LABEL.Merge),
   };
   // B85 第1項: 結合にも分割・穴あけと同じ関門を掛ける。和そのものは不変条件検査で
   // 守られているが、重なり解決の削り・隣への頂点付け替えで壊れた面が確定へ届く道は

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { asFeatureId, type FeatureId } from '../ids';
 import { buildAdjacencyGraph, type AdjacencyEdge } from './adjacency';
-import { computeColorPlan, computeColorPlanFor } from './auto-color';
+import { computeColorPlan, computeColorPlanFor, type PeriodNeighbor } from './auto-color';
 import { deriveSelectedColor } from './color-math';
 import { DEFAULT_PALETTE, colorAtIndex, createPalette } from './palette';
 
@@ -171,5 +171,88 @@ describe('computeColorPlan — 同色が重なったパレットと表記ゆれ'
       const plan = computeColorPlan(g, palette, new Set([f(0)]), new Map([[f(1), pinned]]));
       expect(plan.get(f(0))?.fillColor.toLowerCase()).not.toBe(pinned === '#f00' ? '#ff0000' : '#4e79a7');
     }
+  });
+});
+
+describe('computeColorPlan — 色が効く期間の隣（FR-101）', () => {
+  const color = (i: number): string => colorAtIndex(DEFAULT_PALETTE, i);
+  const base = DEFAULT_PALETTE.baseColors.length;
+  const neighbor = (id: FeatureId, fill: string, days: number, extra: Partial<PeriodNeighbor> = {}): PeriodNeighbor =>
+    ({ neighbor: id, fill, planned: false, forever: false, days, ...extra });
+  /** 面 0 の期間の隣を `list` にして、面 0 だけを決め直す。 */
+  const planFor = (list: readonly PeriodNeighbor[], edges: ReadonlyArray<[number, number]> = [], pinned = new Map<FeatureId, string>()) =>
+    computeColorPlan(graphOf(2, edges), DEFAULT_PALETTE, new Set([f(0)]), pinned, new Map(), () => new Map([[f(0), list]]));
+
+  it('期間の隣の色を避けて、空いている最小の番号の色を取る', () => {
+    expect(planFor([neighbor(f(9), color(0), 10)]).get(f(0))?.colorIndex).toBe(1);
+    expect(planFor([neighbor(f(9), color(0), 10), neighbor(f(8), color(1).toUpperCase(), 10)]).get(f(0))?.colorIndex).toBe(2);
+  });
+
+  it('色を書く年の隣の色は、期間の隣がどうであっても取らない', () => {
+    const everything = Array.from({ length: base * 2 }, (_, i) => neighbor(f(9), color(i), i === 1 ? 1 : 1000));
+    // 番号 1 が最も短いが、色を書く年の隣（手動の色）と同じなので、次に短い番号 3 を取る。
+    const list = everything.map((n, i) => (i === 3 ? { ...n, days: 5 } : n));
+    expect(planFor(list, [[0, 1]], new Map([[f(1), color(1)]])).get(f(0))?.colorIndex).toBe(3);
+  });
+
+  it('基準色が全部ふさがれば 1 段先の派生色を取り、そこもふさがれば同じ色で並ぶ期間が最も短い色を取る', () => {
+    const baseOnly = Array.from({ length: base }, (_, i) => neighbor(f(9), color(i), 100));
+    expect(planFor(baseOnly).get(f(0))?.colorIndex).toBe(base);
+    const both = Array.from({ length: base * 2 }, (_, i) => neighbor(f(9), color(i), i === 4 ? 30 : 100));
+    expect(planFor(both).get(f(0))?.colorIndex).toBe(4);
+    // 同じ長さなら番号の小さい色。
+    expect(planFor(both.map((n) => ({ ...n, days: 100 }))).get(f(0))?.colorIndex).toBe(0);
+  });
+
+  it('終わりの無い期間の隣は、日数がどれだけ長い隣よりも重く数える', () => {
+    const list = Array.from({ length: base * 2 }, (_, i) =>
+      i === 2 ? neighbor(f(9), color(i), 1_000_000) : neighbor(f(9), color(i), 0, { forever: true }));
+    expect(planFor(list).get(f(0))?.colorIndex).toBe(2);
+  });
+
+  it('同じ色の隣が複数あれば、長さを合計して比べる', () => {
+    const list = [
+      ...Array.from({ length: base * 2 }, (_, i) => neighbor(f(9), color(i), i === 2 ? 40 : i === 5 ? 60 : 100)),
+      neighbor(f(8), color(2), 40),
+    ];
+    expect(planFor(list).get(f(0))?.colorIndex).toBe(5);
+  });
+
+  it('この塗り直しが色を書く隣（planned）は、決まった色で数え、まだ決まっていなければ数えない', () => {
+    // 面 0 と面 1 は色を書く年には隣り合わず、期間の途中から隣り合う。どちらも決め直す。
+    const graph = graphOf(2, []);
+    const plan = computeColorPlan(graph, DEFAULT_PALETTE, allNodes(2), new Map(), new Map(), () =>
+      new Map([
+        [f(0), [neighbor(f(1), color(0), 10, { planned: true })]],
+        [f(1), [neighbor(f(0), color(0), 10, { planned: true })]],
+      ]));
+    // 面 0 は先に決まるので番号 0。面 1 は面 0 の決まった色を避ける。
+    expect([plan.get(f(0))?.colorIndex, plan.get(f(1))?.colorIndex]).toEqual([0, 1]);
+  });
+
+  it('色を保つ面は、期間の隣と同じ色でも保つ。決め直す面が無ければ期間の隣を引かない', () => {
+    let asked = 0;
+    const plan = computeColorPlan(
+      graphOf(1, []), DEFAULT_PALETTE, allNodes(1), new Map(), new Map([[f(0), color(0)]]),
+      () => {
+        asked += 1;
+        return new Map([[f(0), [neighbor(f(9), color(0), 10)]]]);
+      },
+    );
+    expect([plan.get(f(0))?.colorIndex, asked]).toEqual([0, 0]);
+  });
+
+  it('期間の隣を引く口には、決め直す面だけを渡す', () => {
+    const seen: FeatureId[][] = [];
+    // 面 0 は色を保ち、面 1 は面 0 と同じ色なので決め直す。
+    computeColorPlan(
+      graphOf(2, [[0, 1]]), DEFAULT_PALETTE, allNodes(2), new Map(),
+      new Map([[f(0), color(0)], [f(1), color(0)]]),
+      (undecided) => {
+        seen.push([...undecided]);
+        return new Map();
+      },
+    );
+    expect(seen).toEqual([[f(1)]]);
   });
 });

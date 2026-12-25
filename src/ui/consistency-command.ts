@@ -16,32 +16,13 @@ import { type DomainRoot, calendar } from './consistency-context';
 const LIVE_COMMIT_KIND = defineCommandKind('u44-live-commit');
 
 /**
- * 自動の配色が、この確定でできた地物の後の年の歴史の錨にも色を付ける確定の印（`coloring/recolor-binding.ts` が読む）。
- * 命令の `kind` は合成の命令に包まれて外から読めないので、命令に印を持たせる。
- */
-export interface LaterAnchorColoring {
-  readonly colorsBornFeaturesIntoLaterAnchors: true;
-}
-
-export const COLORS_BORN_FEATURES_INTO_LATER_ANCHORS: LaterAnchorColoring = { colorsBornFeaturesIntoLaterAnchors: true };
-
-/** `command` が {@link LaterAnchorColoring} の印を持つか。 */
-export function colorsBornFeaturesIntoLaterAnchors(command: Command<DomainRoot>): boolean {
-  return 'colorsBornFeaturesIntoLaterAnchors' in command && command.colorsBornFeaturesIntoLaterAnchors === true;
-}
-
-/**
  * 確定経路ごとの `makeCommand` を作る。ポートの形（baseline / finalState / touched）は
- * U13 の契約なので変えず、label と印（{@link LaterAnchorColoring}）だけを束ねの側で固定する。
+ * U13 の契約なので変えず、label だけを束ねの側で固定する。
  */
 export function labelledMakeCommand(
   label: string,
-  mark?: LaterAnchorColoring,
 ): (baseline: DomainRoot, finalState: DomainRoot, touched: readonly FeatureId[]) => Command<DomainRoot> {
-  return (baseline, finalState, touched) => {
-    const command = makeCommand(baseline, finalState, touched, label);
-    return mark === undefined ? command : { ...command, ...mark };
-  };
+  return (baseline, finalState, touched) => makeCommand(baseline, finalState, touched, label);
 }
 
 /**

@@ -12,17 +12,18 @@
 // non-trivial rule that must be ONE testable place — not inlined in the App effect.
 //
 // It NEVER re-implements the削除 thresholds: it chains the domain's SINGLE
-// {@link deleteVertex} over the evolving in-memory feature (2点未満で線削除 /
+// {@link deleteVertices} over the evolving in-memory feature (2点未満で線削除 /
 // 3点未満でリード削除 U07 / 領土0で面削除 / 点は点情報削除 — all decided by deleteVertex,
 // edit-ops.ts). Pure: the caller passes the live root + time + selection.
 
 import { planVanishEmptiedParents } from '../domain/affiliation/emptied-parents';
 import { intersectIntervals } from '../domain/affiliation/series-intervals';
-import { deleteVertex, type FeatureEditResult } from '../domain/editing/index';
+import { reportVertexDeleteCarry } from '../domain/editing/apply-proposal';
+import { deleteVertices } from '../domain/editing/index';
 import { buildSnapshot, type FeatureSnapshot } from '../domain/editing/index';
 import { FEATURE_KIND, featureDisplayName, referencedVertexIds, type Feature } from '../domain/feature';
 import { existenceIntervals } from '../domain/hierarchy/existence';
-import type { FeatureId, RingId, VertexId } from '../domain/ids';
+import type { FeatureId, VertexId } from '../domain/ids';
 import type { DomainProject } from '../domain/persistence/index';
 import type { TimePoint } from '../domain/time/time-point';
 import type { Calendar } from '../domain/time/calendar';
@@ -96,24 +97,6 @@ export type VertexDeletePlan =
       readonly featureId: FeatureId;
       readonly message: string;
     };
-
-/**
- * The ring that owns `vertexId` on THIS feature instance (for a leaf), scanning the
- * feature's own rings — NOT the live root — so a chained delete that reorganized the
- * ring set resolves against the EVOLVING feature (multiVertex study warning). The
- * FIRST ring citing the vertex, matching the rule {@link deleteLeafVertex} uses. For
- * a point / line the ring is irrelevant (deleteVertex ignores it). Pure.
- */
-export function ringIdForVertexInFeature(
-  feature: Feature,
-  vertexId: VertexId,
-): RingId | undefined {
-  if (feature.kind !== FEATURE_KIND.Leaf) return undefined;
-  for (const ring of feature.shape.rings) {
-    if (ring.vertexIds.includes(vertexId)) return ring.id;
-  }
-  return undefined;
-}
 
 /**
  * **形が成り立たなくなってその年から地物が消えるとき、後の年の記録で再び現れる年**（バグ狩り
@@ -218,7 +201,7 @@ export function sliceDeleteEmptiedNotice(
 
 /**
  * Build the ONE-undo-unit plan for deleting the selected vertices of a single
- * feature (FR-81 guarantees ONE owner). Chains {@link deleteVertex} over the
+ * feature (FR-81 guarantees ONE owner). {@link deleteVertices} chains deleteVertex over the
  * EVOLVING in-memory feature so a multi-vertex selection folds into ONE
  * FeatureSnapshot; a step that drops the feature below threshold short-circuits to a
  * single `deletedFeatureId` snapshot (the remaining deletes are moot). Returns
@@ -241,32 +224,18 @@ export function buildVertexDeletePlan(
   const orderedTargets = orderedSelectedVertexIds(feature0, selection.vertexIds);
   if (orderedTargets.length === 0) return null; // nothing on this feature is selected.
 
-  let current: Feature = feature0;
-  const deleted: VertexId[] = [];
-  for (const vertexId of orderedTargets) {
-    // The ring is resolved against the EVOLVING feature (a chained delete may have
-    // reorganized the ring set). exactOptionalPropertyTypes: only set `ringId` when
-    // resolved so an undefined never masquerades as a supplied ring (point/line ignore it).
-    const ringId = ringIdForVertexInFeature(current, vertexId);
-    const result: FeatureEditResult | undefined = deleteVertex(
-      ringId === undefined
-        ? { feature: current, vertexId }
-        : { feature: current, vertexId, ringId },
-    );
-    if (result === undefined) continue; // stale / aggregate for this step → skip.
-    deleted.push(vertexId);
-    if (result.kind === 'delete-feature') {
-      // Below threshold: the feature is gone; remaining deletes are moot. This is a
-      // TIME-SLICE removal (deletedFeatureId snapshot) — NOT an all-anchor delete —
-      // so the feature drops only at the anchor time (belowThreshold study result).
-      return {
-        kind: 'delete-feature',
-        featureId: result.featureId,
-        snapshot: buildSnapshot({ vertices: [], deletedFeatureId: result.featureId }),
-      };
-    }
-    current = result.feature; // carry the survived feature forward.
+  // 削除の繰り返しは中核の 1 本（`deleteVertices`）: 輪は削除のたびに結果の地物から引き直す。閾値を割ったら
+  // そこで止まり、その年の写しから地物を外す削除（deletedFeatureId の写し）になる ―― 全部の歴史の錨の削除ではない。
+  const chain = deleteVertices(feature0, orderedTargets);
+  if (chain.kind === 'delete-feature') {
+    return {
+      kind: 'delete-feature',
+      featureId: chain.featureId,
+      snapshot: buildSnapshot({ vertices: [], deletedFeatureId: chain.featureId }),
+    };
   }
+  const current = chain.feature;
+  const deleted = chain.steps.map((step) => step.vertexId);
 
   if (deleted.length === 0) return null; // every step was a no-op → no command (教訓 5.24).
 
@@ -316,11 +285,35 @@ function orderedSelectedVertexIds(
 
 // --- the EditDelete run orchestration (single funnel, 教訓 5.13) --------------
 
+/**
+ * 削除の提案が、より新しい年の記録にも効く範囲。効かなければ undefined（形が無くなる削除も）。`root` は記録する前の根。
+ * 数えは確定と同じ 1 本を通るので、確定の手続きを通った提案にだけ使う。
+ */
+function carriedForwardOf(
+  root: DomainProject,
+  proposal: EditProposal<FeatureSnapshot>,
+): VertexDeleteCarried | undefined {
+  const report = reportVertexDeleteCarry(root, proposal, getCalendar(root.settings.calendarId));
+  return report.anchorCount > 0 && report.firstStart !== null
+    ? { from: proposal.anchorTime, to: report.firstStart, anchorCount: report.anchorCount }
+    : undefined;
+}
+
 /** The live selection the EditDelete command reads (= SelectionState subset). */
 export interface EditDeleteSelection {
   readonly activeFeature: FeatureId | null;
   readonly vertexOwner: FeatureId | null;
   readonly vertexIds: ReadonlySet<VertexId>;
+}
+
+/**
+ * 形が残る頂点の削除が、より新しい年の歴史の錨にも効いた範囲（B654。状態行の知らせの材料）。`from` は削除した年、
+ * `to` は書き換えた記録のうちいちばん古い始まりの年、`anchorCount` は書き換えた記録の数（全部の地物の合計）。
+ */
+export interface VertexDeleteCarried {
+  readonly from: TimePoint;
+  readonly to: TimePoint;
+  readonly anchorCount: number;
 }
 
 /**
@@ -348,12 +341,14 @@ export interface EditDeletePorts<S> {
    * host stashes this owner on the paused conflict and clears it in the SAME order the DIRECT commit does
    * (recordCommit → clearVertexSelection), keeping the feature active. Omitted for a
    * below-threshold delete (no surviving feature — the deleted feature id drops on its own).
+   * `carried` は、削除がより新しい年の記録にも効くときだけ渡る（重なりを解決して確定したときの文に添える。B654）。
    */
   readonly openConflict: (
     result: ProcessResult<S>,
     proposal: EditProposal<FeatureSnapshot>,
     preference?: NextTargetPreference,
     clearVertexOwner?: FeatureId,
+    carried?: VertexDeleteCarried,
   ) => void;
   /** Clear the vertex selection (keep the feature active) — for the all-deleted case. */
   readonly clearVertexSelection: (ownerFeatureId: FeatureId) => void;
@@ -367,6 +362,11 @@ export interface EditDeletePorts<S> {
    * 渡されない宿主（単体試験の一部）では知らせない。
    */
   readonly onRejected?: (rejected: RejectedResult) => void;
+  /**
+   * 形が残る削除を記録した後、その削除がより新しい年の歴史の錨にも効いたときに呼ぶ（B654）。頂点の移動の
+   * 「○年の頂点の移動を、○年以降の記録 N 件にも反映しました」と同じ知らせを、宿主が状態行に出す。
+   */
+  readonly onCarriedForward?: (carried: VertexDeleteCarried) => void;
 }
 
 /**
@@ -410,6 +410,8 @@ export function runEditDelete<S>(
           proposal,
           plan.kind === 'survive' ? { featureId: plan.featureId } : undefined,
           plan.kind === 'survive' ? plan.featureId : undefined,
+          // 解決して確定したときの文に添えるので、止まる前の根で数えて渡す。
+          carriedForwardOf(ports.getRoot(), proposal),
         );
         return;
       }
@@ -435,8 +437,12 @@ export function runEditDelete<S>(
       // deleted ids (Step-1) nor is any originally-selected vertex a survivor to promote
       // (Step-2) — we deleted them all. So we clear the vertex selection explicitly,
       // keeping the feature active (withVertexSet drops the owner on an empty set).
+      // **記録する前の**根で、この削除がより新しい年の記録を何件書き換えるかを数える（記録すると根が替わる）。
+      const carried = carriedForwardOf(ports.getRoot(), proposal);
       ports.recordCommit(result, { featureId: plan.featureId });
       ports.clearVertexSelection(plan.featureId);
+      // 記録の後に上書きする（「頂点の削除を実行しました」より、どの年まで効いたかを言う）。0 件なら何も言わない。
+      if (carried !== undefined) ports.onCarriedForward?.(carried);
     });
     return;
   }

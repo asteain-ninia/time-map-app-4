@@ -258,6 +258,24 @@ function expectedFuture(old: RawEntry[], active: RawEntry, future: RawEntry, op:
     });
     if (inserted) return { category: 'edge-carry', physical: { ...future.feature, shape } };
   }
+  // 技術方針 §6.22（B654）: 削除した頂点を、同じ位置に持つ写しからも外す。その頂点を別の位置に持つ錨と、
+  // 外すと輪が 3 点未満になる錨から先は止まる。頂点を引いていない錨は飛ばす。
+  if (op.kind === 'deleteVertex' && same(coordinateOf(future, b!), q)) {
+    const ringOf = (e: RawEntry) => e.feature.kind === FEATURE_KIND.Leaf
+      ? e.feature.shape.rings.find(r => r.id === ring.id && r.vertexIds.includes(b!)) : undefined;
+    const stops = (e: RawEntry) => {
+      const c = coordinateOf(e, b!);
+      if (c === undefined) return false;
+      return !same(c, q) || (ringOf(e)?.vertexIds.length ?? Infinity) <= 3;
+    };
+    if (ringOf(future) !== undefined && !between.some(stops)) {
+      const shape = future.feature.shape.rings.map(r => ({
+        kind: r.kind, id: r.id,
+        coordinates: (r.id === ring.id ? r.vertexIds.filter(id => id !== b) : r.vertexIds).map(id => coordinateOf(future, id)),
+      }));
+      return { category: 'delete-carry', physical: { ...future.feature, shape } };
+    }
+  }
   return undefined;
 }
 type Change = { kind: Kind; owner: string; start: number; category: string };
@@ -350,7 +368,16 @@ function inspect(before: DomainRoot, after: DomainRoot, old: RawEntry[], op: Op,
         const inherited = atYear(updated, e.owner, e.start);
         const oldNext = old.find(x => x.owner === e.owner && x.start > e.start)?.start ?? Infinity;
         const newNext = inherited ? updated.find(x => x.owner === e.owner && x.start > inherited.start)?.start ?? Infinity : -Infinity;
-        if (e.start >= op.year && inherited && same(e.physical, inherited.physical) &&
+        // 所属変更の前から、すぐ前の錨と所属も含めて同じ中身だった錨（同じ頂点を 1040 年・1030 年の順に削除してから
+        // 1035 年に所属変更する形）は、所属変更の年から先なので新しい所属の写しになり、所属変更の年の錨と同じ中身に
+        // なって消える。この錨だけは、所属の外の中身（名前・座標・輪・色）で比べる。利用者が別の所属を書いた錨は、
+        // すぐ前の錨と所属が違うので、今までどおり所属も含めて比べる（消えたら structural-lost）。
+        const prior = old.filter(x => x.owner === e.owner && x.start < e.start).at(-1);
+        const repeated = prior !== undefined && same(e.physical, prior.physical);
+        const sameContent = inherited !== undefined && (repeated
+          ? same(withoutMembership(e.physical), withoutMembership(inherited.physical))
+          : same(e.physical, inherited.physical));
+        if (e.start >= op.year && inherited && sameContent &&
             Math.min(inherited.end ?? Infinity, newNext) >= Math.min(e.end ?? Infinity, oldNext)) {
           addChange(e, 'redundant-anchor');
         } else addChange(e, 'structural-lost');
@@ -437,7 +464,7 @@ function runSequence(ops: readonly Op[]) {
 }
 // Each exception is narrowly characterized above, rather than letting all
 // changes made by a particular command through.
-const allowed = new Set(['end-spelling', 'name-carry', 'vertex-carry', 'edge-carry', 'redundant-anchor']);
+const allowed = new Set(['end-spelling', 'name-carry', 'vertex-carry', 'edge-carry', 'delete-carry', 'redundant-anchor']);
 function unexpected(result: ReturnType<typeof runSequence>) {
   return result.differences.flatMap(d => d.diff.filter(c => !allowed.has(c.category)));
 }
@@ -478,7 +505,7 @@ describe('編集していない歴史の錨（重ならない末端地物から�
     expect([...coverage.keys()].sort()).toEqual([...kinds].sort());
     expect(comparisons).toBeGreaterThan(0);
     if (seed === 465 || seed === 17316) expect(classified.get('redundant-anchor') ?? 0).toBeGreaterThan(0);
-    for (const category of ['name-carry', 'vertex-carry', 'edge-carry', 'end-spelling']) {
+    for (const category of ['name-carry', 'vertex-carry', 'edge-carry', 'delete-carry', 'end-spelling']) {
       expect(classified.get(category) ?? 0).toBeGreaterThan(0);
     }
     console.log(JSON.stringify({ seed, visits: comparisons, accepted: Object.fromEntries(coverage), classified: Object.fromEntries(classified) }));
@@ -640,4 +667,28 @@ it('照合器は護る錨の改名・角の移動・余分な錨を見逃さな�
     ], getCalendar('gregorian')),
   }) };
   expect(inspect(before, extra, old, op, 100)).toContainEqual({ kind: 'rename', owner: 'C', start: 1150, category: 'new-anchor' });
+});
+
+it('照合器は、所属変更で消えた、別の所属を書いた錨を見逃さない（故障を合成）', () => {
+  // A の 1200 年の錨は、1000 年の錨と形も名前も同じで、利用者が最上位にした印だけが違う。
+  const base = sharedRoot();
+  const before: DomainRoot = { ...base, histories: base.histories.map(h => {
+    if (h.featureId !== 'A') return h;
+    const first = h.series.entries[0]!;
+    const snapshot = first.anchor.snapshot;
+    const independent = createAnchorSnapshot(
+      snapshot.features.map(f => ({ ...f, topLevelByUser: true })), snapshot.vertices);
+    return { ...h, series: { entries: [first, createAnchorEntry(createAnchor(asAnchorId('A@1200'), independent), y(1200))] } };
+  }) };
+  const op: Op = { kind: 'group', target: 0, year: 1100 };
+  const committed = prepare(before, op, 100)!;
+  const after = committed.command.execute(before).state;
+  const old = rawEntries(before);
+  expect(inspect(before, after, old, op, 100).filter(d => !allowed.has(d.category))).toEqual([]);
+  expect(rawEntries(after).filter(e => e.owner === 'A').map(e => e.start)).toEqual([1000, 1100, 1200]);
+  // 1200 年の錨だけを消す。所属の外の中身は 1100 年の錨と同じだが、所属は利用者が書いた違いである。
+  const lost: DomainRoot = { ...after, histories: after.histories.map(h => h.featureId !== 'A' ? h : {
+    ...h, series: { entries: h.series.entries.filter(e => e.start.year !== 1200) },
+  }) };
+  expect(inspect(before, lost, old, op, 100)).toContainEqual({ kind: 'group', owner: 'A', start: 1200, category: 'structural-lost' });
 });

@@ -45,7 +45,15 @@ import { createVertex, createVertexStore, forEachHeldVertex, getVertex, type Ver
 import { vertexNamesOver, type SnapMark } from '../snap-mark';
 import { breaksRingHierarchy, ringHierarchyBreakingEntries } from './edge-insert-guards';
 import { repointThroughRemap } from './vertex-repoint';
-import { BoxBuilder, REWRITE_BREAK, newBreakWithin, type Box, type RewriteBreak, type RewrittenSpan } from './rewrite-breaks';
+import {
+  BoxBuilder,
+  REWRITE_BREAK,
+  newBreakWithin,
+  type Box,
+  type RewriteBreak,
+  type RewriteScope,
+  type RewrittenSpan,
+} from './rewrite-breaks';
 
 // --- 輪への並べ方（分割の切り口・辺に足した頂点・この部品が共有する） ---------------------------------
 
@@ -1160,6 +1168,18 @@ export function breaksCollinearRewrite(
 ): boolean {
   if (before === after) return false;
   if (breaksRingHierarchy(before, after, calendar)) return true;
+  return newBreakWithin(before, after, rewriteScopeOf(before, after, calendar), calendar) !== REWRITE_BREAK.None;
+}
+
+/**
+ * 錨の始まりと終わりを保つ書き換えの、調べる範囲（{@link RewriteScope}）: 写しが変わった錨の効く区間、形の変わった地物、
+ * 輪（線）に出入りした頂点とその両隣の外接矩形。`before` と `after` は、履歴と歴史の錨の並びが同じ（錨の写しだけが違う）こと。
+ */
+export function rewriteScopeOf(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+  calendar: Calendar,
+): RewriteScope {
   const spans: RewrittenSpan[] = [];
   const region = new BoxBuilder();
   const changed = new Set<FeatureId>();
@@ -1181,7 +1201,7 @@ export function breaksCollinearRewrite(
       spans.push({ start: entry.start, end: effectiveEnd(entries, e, calendar), bent });
     });
   });
-  return newBreakWithin(before, after, { spans, changed, region: region.box() }, calendar) !== REWRITE_BREAK.None;
+  return { spans, changed, region: region.box() };
 }
 
 /**

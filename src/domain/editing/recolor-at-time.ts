@@ -7,12 +7,13 @@
 // 確定と同じ 1 本（`promotion/direct-domain-follow.ts` の `syncDirectDomainLooks`）で上位領域の色に揃える。
 
 import { createAnchorSnapshot, type Anchor } from '../anchor';
-import { applyPastEdit, withEntrySnapshot, type AnchorSeries } from '../anchor-series';
+import { applyPastEdit, effectiveEnd, withEntrySnapshot, type AnchorEntry, type AnchorSeries } from '../anchor-series';
+import type { TimeInterval } from '../affiliation/series-intervals';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import type { FeatureId } from '../ids';
-import { pruneVertexStore, withColor } from '../feature';
+import { pruneVertexStore, withColor, type Feature } from '../feature';
 import { colorInfoEqual, type ColorInfo } from '../attributes';
 import type { FeatureHistory } from '../persistence/serialize';
 import { syncDirectDomainLooks } from '../promotion/direct-domain-follow';
@@ -111,9 +112,8 @@ function recolorLaterAnchors(
   if (from === undefined) return series;
   let changed = false;
   const entries = series.entries.map((entry) => {
-    if (compare(entry.start, anchorTime, calendar) <= 0) return entry;
+    if (laterRecordToRecolor(entry, featureId, from, anchorTime, calendar) === undefined) return entry;
     const { features, vertices } = entry.anchor.snapshot;
-    if (!features.some((f) => f.id === featureId && colorInfoEqual(f.color, from))) return entry;
     changed = true;
     return withEntrySnapshot(
       entry,
@@ -121,6 +121,65 @@ function recolorLaterAnchors(
     );
   });
   return changed ? { entries } : series;
+}
+
+/** `anchorTime` より後に始まる歴史の錨 `entry` に載る `featureId` の記録のうち、色が `from` と同じもの（{@link recolorLaterAnchors} が書く記録）。 */
+function laterRecordToRecolor(
+  entry: AnchorEntry,
+  featureId: FeatureId,
+  from: ColorInfo,
+  anchorTime: TimePoint,
+  calendar: Calendar,
+): Feature | undefined {
+  if (compare(entry.start, anchorTime, calendar) <= 0) return undefined;
+  return entry.anchor.snapshot.features.find((f) => f.id === featureId && colorInfoEqual(f.color, from));
+}
+
+/** 色の書き込みが届く記録 1 つと、その色が効く区間。 */
+export interface ColorWriteSpan {
+  /** 記録が載っている歴史の錨。 */
+  readonly entry: AnchorEntry;
+  /** 色を書く前の記録。 */
+  readonly feature: Feature;
+  /** 書いた色が効く区間（最初の 1 つは `anchorTime` から、その歴史の錨の効く終わりまで）。 */
+  readonly interval: TimeInterval;
+}
+
+/**
+ * {@link rewriteFeatureColorsAtTime} が `featureIds` の色を書くとき、色が届く記録と、その色が効く区間（純粋）。地物ごとに、
+ * `anchorTime` に効いている歴史の錨の記録（`anchorTime` から、その歴史の錨の効く終わりまで）と、`intoLaterAnchors` の地物なら
+ * 同じ色の後の年の歴史の錨の記録。その年に記録の無い地物は入らない。自動配色が、色の効く期間の隣を調べるのに使う。
+ */
+export function colorWriteSpans(
+  histories: readonly FeatureHistory[],
+  featureIds: Iterable<FeatureId>,
+  anchorTime: TimePoint,
+  calendar: Calendar,
+  intoLaterAnchors: ReadonlySet<FeatureId> = NO_FEATURES,
+): ReadonlyMap<FeatureId, readonly ColorWriteSpan[]> {
+  const locate = createHistoryLocator(histories, anchorTime, calendar);
+  const out = new Map<FeatureId, readonly ColorWriteSpan[]>();
+  for (const featureId of featureIds) {
+    const index = locate(featureId);
+    const entries = index === undefined ? undefined : histories[index]?.series.entries;
+    if (entries === undefined) continue;
+    const at = recordInSeriesAt({ entries }, featureId, anchorTime, calendar);
+    if (at === undefined) continue;
+    const spans: ColorWriteSpan[] = [
+      { entry: at.entry, feature: at.feature, interval: { start: anchorTime, end: effectiveEnd(entries, entries.indexOf(at.entry), calendar) } },
+    ];
+    if (intoLaterAnchors.has(featureId)) {
+      entries.forEach((entry, i) => {
+        const feature = laterRecordToRecolor(entry, featureId, at.feature.color, anchorTime, calendar);
+        if (feature === undefined) return;
+        const end = effectiveEnd(entries, i, calendar);
+        if (end !== null && compare(entry.start, end, calendar) >= 0) return;
+        spans.push({ entry, feature, interval: { start: entry.start, end } });
+      });
+    }
+    out.set(featureId, spans);
+  }
+  return out;
 }
 
 /**

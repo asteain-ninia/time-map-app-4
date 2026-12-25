@@ -36,7 +36,7 @@ import { applyAutoColors } from './style-permission';
 import { asFeatureId, type DomainId, type FeatureId } from '../ids';
 
 import { type AdjacencyGraph, neighborsOf } from './adjacency';
-import { computeColorPlan } from './auto-color';
+import { canonicalColor, computeColorPlan, type PeriodNeighbor } from './auto-color';
 import { samePalette, type Palette } from './palette';
 
 export const RECOLOR_COMMAND_KIND = defineCommandKind('recolor');
@@ -62,7 +62,19 @@ export interface FeatureColorPort<S> {
    */
   withColors?(state: S, writes: readonly FeatureColorWrite[]): S;
   autoColorEnabledById(state: S): ReadonlyMap<FeatureId, boolean>;
+  /**
+   * `ids` の面について、{@link withColor} で書く色が効く期間に隣り合う面（任意。FR-101）。`range` が `'arrival'` なら、
+   * この確定で新しく居るようになった期間だけを見る。持たない口では、色を書く年の隣だけを避ける。
+   */
+  periodNeighbors?(
+    state: S,
+    ids: ReadonlySet<FeatureId>,
+    range: PeriodRange,
+  ): ReadonlyMap<FeatureId, readonly PeriodNeighbor[]>;
 }
+
+/** {@link FeatureColorPort.periodNeighbors} が見る期間。`'whole'` は色が効く期間の全部。 */
+export type PeriodRange = 'whole' | 'arrival';
 
 /** {@link FeatureColorPort.withColors} に渡す 1 件の色の書き込み。 */
 export interface FeatureColorWrite {
@@ -140,6 +152,41 @@ function createColorChangeCommand<S>(
 }
 
 /**
+ * `arrived` のうち、新しく居るようになった期間のどの隣とも塗りの色が違う面。塗り直しの対象から外し、手動の色と同じく
+ * 隣が避ける色として扱う。記録のある色を書き換えると、その年に歴史の錨が増えるので、ぶつからない限り触らない。
+ * 見る隣は、色を書く年の隣と、新しく居るようになった期間の途中から隣り合う面。`arrived` どうしがぶつかるときは、
+ * 先の 1 面だけを残す。
+ */
+function arrivedWithoutClash<S>(
+  port: FeatureColorPort<S>,
+  state: S,
+  graph: AdjacencyGraph,
+  targets: ReadonlySet<FeatureId>,
+  arrived: ReadonlySet<FeatureId>,
+): ReadonlySet<FeatureId> {
+  const kept = new Set<FeatureId>();
+  const movable = new Set<FeatureId>();
+  for (const id of graph.nodes) if (arrived.has(id) && targets.has(id)) movable.add(id);
+  if (movable.size === 0) return kept;
+  const fillOf = (id: FeatureId): string | null => {
+    const info = port.colorOf(state, id);
+    return info === null ? null : canonicalColor(info.fillColor);
+  };
+  const later = port.periodNeighbors?.(state, movable, 'arrival');
+  for (const id of graph.nodes) {
+    if (!movable.has(id)) continue;
+    const fill = fillOf(id);
+    // まだ残すと決まっていない `arrived` の隣は数えない（その隣の番で、こちらとぶつかるかを見る）。
+    const counts = (n: FeatureId): boolean => !movable.has(n) || kept.has(n);
+    const clashes =
+      neighborsOf(graph, id).some((n) => counts(n) && fillOf(n) === fill) ||
+      (later?.get(id) ?? []).some((n) => (!n.planned || counts(n.neighbor)) && canonicalColor(n.fill) === fill);
+    if (!clashes) kept.add(id);
+  }
+  return kept;
+}
+
+/**
  * Compute the color changes the auto-recolor would make on `stateAfterStructure`,
  * given the resulting adjacency `current` and the resolved `palette`. Only
  * auto-color-enabled features whose fill/selected actually change are captured
@@ -151,11 +198,13 @@ function planColorChanges<S>(
   stateAfterStructure: S,
   current: AdjacencyGraph,
   palette: Palette,
-  keepable?: ReadonlySet<FeatureId>,
+  keepable: ReadonlySet<FeatureId> | undefined,
+  arrived: ReadonlySet<FeatureId>,
 ): ColorChange[] {
   const enabled = port.autoColorEnabledById(stateAfterStructure);
   const targets = new Set<FeatureId>();
   for (const [id, on] of enabled) if (on) targets.add(id);
+  for (const id of arrivedWithoutClash(port, stateAfterStructure, current, targets, arrived)) targets.delete(id);
 
   // Manual (non-target) nodes are FIXED-COLOUR constraints (教訓 5.13): an auto
   // target must not resolve to a manual neighbour's fill, so pin every non-target
@@ -178,7 +227,11 @@ function planColorChanges<S>(
       if (info !== null) keepFillById.set(id, info.fillColor);
     }
   }
-  const plan = computeColorPlan(current, palette, targets, pinnedFillByNode, keepFillById);
+  const periodNeighbors = port.periodNeighbors?.bind(port);
+  const plan = computeColorPlan(
+    current, palette, targets, pinnedFillByNode, keepFillById,
+    periodNeighbors === undefined ? undefined : (undecided) => periodNeighbors(stateAfterStructure, undecided, 'whole'),
+  );
   const changes: ColorChange[] = [];
   for (const [id, featurePlan] of plan) {
     const before = port.colorOf(stateAfterStructure, id);
@@ -299,6 +352,8 @@ function recolorInputChanged<S>(
  *                    `current` one is what the recolor writes from.
  * @param port        the feature-color boundary adapter (教訓 5.33).
  * @param label       optional composite label (defaults to the structural label).
+ * @param arrived     この確定でその年に居るようになった、前から記録のある面（存続期間の編集）。新しい面と違い、
+ *                    新しく居るようになった期間の隣とぶつからなければ色を保つ。ぶつかれば、こちらの色が変わる。
  */
 export function composeWithRecolor<S>(
   structural: Command<S>,
@@ -307,6 +362,7 @@ export function composeWithRecolor<S>(
   palettes: PaletteTransition,
   port: FeatureColorPort<S>,
   label?: string,
+  arrived: ReadonlySet<FeatureId> = new Set(),
 ): Command<S> {
   // Determine the post-structure state to plan the recolor against. Building the
   // changes here (at compose time) keeps execute/undo/redo a pure replay; the
@@ -323,12 +379,8 @@ export function composeWithRecolor<S>(
   // 保つ**（全部を最小の番号から詰め直すと、触っていない面の色が入れ替わった）。保ってよいのは、
   // 前から自動配色の面で、パレットが変わっていないとき。パレットが変わるとき（FR-109）・新しい面・
   // 自動配色を入れた面（FR-100）は従来どおり決め直す。
-  let keepable: Set<FeatureId> | undefined;
-  if (samePalette(palettes.previous, palettes.current)) {
-    keepable = new Set<FeatureId>();
-    for (const [id, on] of port.autoColorEnabledById(baseline)) if (on) keepable.add(id);
-  }
-  const changes = planColorChanges(port, afterStructure, transition.current, palettes.current, keepable);
+  const keepable = samePalette(palettes.previous, palettes.current) ? targetSetOf(port, baseline) : undefined;
+  const changes = planColorChanges(port, afterStructure, transition.current, palettes.current, keepable, arrived);
   if (changes.length === 0) {
     // A recolor input changed but no auto-color target actually changes color →
     // nothing to recolor; keep it a single structural unit (no ghost change).

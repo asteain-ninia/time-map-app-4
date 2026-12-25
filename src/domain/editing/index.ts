@@ -63,12 +63,16 @@ export {
   type FeatureEditResult,
   type SelectionDelta,
   type VertexDeleteTarget,
+  type VertexDeleteStep,
+  type VertexDeleteChainResult,
   addVertexToLine,
   addVertexToLeafRing,
   deletePointVertex,
   deleteLineVertex,
   deleteLeafVertex,
   deleteVertex,
+  deleteVertices,
+  ringIdForVertexInFeature,
   commandResultFromEditResult,
 } from './edit-ops';
 

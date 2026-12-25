@@ -10,7 +10,8 @@
 // insert/replace" operation over {@link DomainProject}. This module is that op.
 //
 // このファイルが持つのは、通常編集（`FeatureSnapshot`。頂点・地物の移動、属性の保存、辺への頂点の追加、頂点の削除、
-// 地物の削除、集約地物を動かす）の確定 `applyEditProposal` と、その予告 `reportVertexCarryForward`。ほかの確定は
+// 地物の削除、集約地物を動かす）の確定 `applyEditProposal` と、より新しい年の記録を何件書き換えるかの数え
+// `reportVertexCarryForward`（頂点・地物の移動）・`reportVertexDeleteCarry`（頂点の削除）。ほかの確定は
 // 操作ごとのファイルにある: 追加 `apply-add-proposal.ts`、分割・穴あけ `apply-carve-proposal.ts`、合体（結合）
 // `apply-merge-proposal.ts`、所属変更 `apply-affiliation-proposal.ts`。確定が共有する部品は `anchor-write.ts`（土台）・
 // `vertex-track-follow.ts`・`vertex-remap-snap.ts`・`shared-edge-insert.ts`・`parent-settle.ts`、色だけの書き換えは
@@ -36,7 +37,7 @@ import {
   vertexCarryForwardTargets,
   type MovedVertexCarry,
 } from './vertex-carry-forward';
-import type { FeatureId, VertexId } from '../ids';
+import type { VertexId } from '../ids';
 import { FEATURE_KIND, referencedVertexIds, type Feature } from '../feature';
 import { colorInfoEqual } from '../attributes';
 import { createVertex, createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
@@ -61,6 +62,7 @@ import {
   findHistoryContaining,
   withHistories,
   computeEditedFeatures,
+  citationsDropped,
 } from './anchor-write';
 import { applyEdgeInsertToHistories } from './shared-edge-insert';
 import type { VertexTrack } from './vertex-track-follow';
@@ -75,6 +77,7 @@ import {
 import { dissolvedStayAt, editDissolvedAt } from '../affiliation/dissolved-direct-domain';
 import { settleParentsAfterVanish } from './parent-settle';
 import { withVertexRenameMarks, type VertexRename } from './rename-marks';
+import { carryVertexDeleteIntoLaterAnchors, deletedVertexCarries } from './vertex-delete-carry';
 
 // --- edit slice (U24 FeatureSnapshot → in-place anchor rewrite / deletion) ---
 
@@ -107,6 +110,10 @@ import { withVertexRenameMarks, type VertexRename } from './rename-marks';
  * **頂点の削除と、辺に頂点を足す確定**は、頂点がまっすぐな所（両隣と一直線）にあっても角と同じに扱い、`anchorTime` の
  * 錨から効かせる（所有者の答え 2026-12-13。前の年の記録には入れない・残す）。境を共有する面情報には、まっすぐな所の削除と
  * 追加のどちらも、全部に同じ年から効かせる（問 22）。
+ *
+ * **形が残る頂点の削除は、同じ地物のより新しい年の歴史の錨にも効かせる**（B654。所有者の決定 2026-12-25。頂点の移動・
+ * 辺への頂点の追加と同じ）。止める所は頂点の移動と同じで、その頂点を別の位置に持つ記録から先には反映しない
+ * （`vertex-delete-carry.ts`）。形が無くなる削除（その年から地物が存在しなくなる）は、見ている年の錨だけを書き換える。
  */
 export function applyEditProposal(
   root: DomainProject,
@@ -358,6 +365,20 @@ function writeEditProposal(
     histories = dropSharedCollinearVertices(root.histories, histories, collinear, anchorTime, calendar, (snap, owner) =>
       anchorFor(snap.features, snap.vertices, owner, anchorTime),
     );
+    // **削除した頂点を、この地物のより新しい年の歴史の錨からも外す**（B654）。T より新しい年の錨は削除したはずの頂点の
+    // 写しを持っているので、そのままでは次の錨の年から頂点が戻る。止まる所は頂点ごとで、その頂点を別の位置に持つ記録・
+    // 外すと新しい T 字ができる記録から先には反映しない。隣の記録は変えない（`vertex-delete-carry.ts`）。境の途中の
+    // 一直線上の共有頂点を隣から外した後の記録に当てる（隣にまだ頂点が残っていると、外した辺に T 字ができると読む）。
+    // 形が無くなる削除（その年から地物が存在しなくなる）は、見ている年の錨だけを書き換える。
+    if (snapshot.deletedFeatureId === undefined && featureBefore !== null && beforeStore !== null) {
+      histories = carryVertexDeleteIntoLaterAnchors(
+        histories,
+        featureId,
+        anchorTime,
+        deletedVertexCarries(featureBefore, snapshot.vertexDelete.vertexIds, beforeStore),
+        calendar,
+      );
+    }
   }
   if (snapshot.deletedFeatureId !== undefined) {
     histories = settleParentsAfterVanish(
@@ -728,7 +749,41 @@ export function reportVertexCarryForward(
   return { anchorCount, firstStart };
 }
 
-/** {@link reportVertexCarryForward} の結果。 */
+/**
+ * 形が残る頂点の削除が、**いま見ている年より新しい年の記録を何件書き換えるか**（B654）。状態行の「1100年の頂点の削除を、
+ * 1300年以降の記録 1 件にも反映しました」の材料。数えるのは、確定（{@link applyEditProposal}）そのものを編集の前の
+ * `root` に当てた結果で、写しが変わった、T より新しい年の歴史の錨である（全部の地物の合計）。選んだ地物の記録
+ * （`vertex-delete-carry.ts`）に加えて、境の途中の一直線上の共有頂点を外した隣の記録（`shared-vertex-delete.ts`）も入る。
+ * 確定と同じ 1 本を通すので、画面が言う数と実際に書き換わる範囲は食い違わない（教訓 5.29）。
+ *
+ * 形が無くなる削除（その年から地物が存在しなくなる）と、頂点の削除でない提案は 0 件。渡す `root` は編集の前のもの。
+ */
+export function reportVertexDeleteCarry(
+  root: DomainProject,
+  proposal: EditProposal<FeatureSnapshot>,
+  calendar: Calendar,
+): VertexCarryForwardReport {
+  const { snapshot, anchorTime } = proposal;
+  if (snapshot.vertexDelete === undefined || snapshot.deletedFeatureId !== undefined) return NO_VERTEX_CARRY_FORWARD;
+  const after = applyEditProposal(root, proposal, calendar);
+  const priorById = new Map(root.histories.map((h) => [h.featureId, h]));
+  let anchorCount = 0;
+  let firstStart: TimePoint | null = null;
+  for (const history of after.histories) {
+    const prior = priorById.get(history.featureId);
+    if (prior === history) continue;
+    const priorSnapshots = new Set(prior?.series.entries.map((e) => e.anchor.snapshot));
+    for (const entry of history.series.entries) {
+      if (compareTime(entry.start, anchorTime, calendar) <= 0) continue;
+      if (priorSnapshots.has(entry.anchor.snapshot)) continue;
+      anchorCount += 1;
+      if (firstStart === null || compareTime(entry.start, firstStart, calendar) < 0) firstStart = entry.start;
+    }
+  }
+  return { anchorCount, firstStart };
+}
+
+/** {@link reportVertexCarryForward}・{@link reportVertexDeleteCarry} の結果。 */
 export interface VertexCarryForwardReport {
   /** 書き換わる錨の数（全履歴の合計）。0 なら「この年より後ろには触らない」。 */
   readonly anchorCount: number;
@@ -818,21 +873,3 @@ function applyMovedVerticesToHistories(
     return { featureId: history.featureId, series: updatedSeries };
   });
 }
-
-/**
- * 編集の前の写しで `featureId` が引いていて、編集の後の写しのどの地物も引かない頂点の id（{@link applyEditProposal}
- * が頂点表から体を落とす頂点）。前からどの地物も引いていない体は数えない（この編集が作ったものではない）。
- */
-function citationsDropped(
-  before: readonly Feature[],
-  after: readonly Feature[],
-  featureId: FeatureId,
-): ReadonlySet<VertexId> {
-  const edited = before.find((f) => f.id === featureId);
-  if (edited === undefined) return new Set();
-  const dropped = new Set(referencedVertexIds(edited));
-  if (dropped.size === 0) return dropped;
-  for (const f of after) for (const id of referencedVertexIds(f)) dropped.delete(id);
-  return dropped;
-}
-
