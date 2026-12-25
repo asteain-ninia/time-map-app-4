@@ -10,6 +10,7 @@
 //
 // LAYER: pure `domain`.
 
+import { INTERNAL_ERROR_MESSAGE } from '../internal-error-messages';
 import { CONTEXT_MENU_ITEM_MESSAGES } from './item-messages';
 import { DISABLE_REASON, DISABLE_REASON_MESSAGE, type DisableReason } from './items';
 
@@ -27,8 +28,7 @@ export interface RejectionNotice {
 }
 
 /** 想定外の内部不整合の既定文言 (FR-117). */
-export const MSG_INTERNAL_INCONSISTENCY =
-  '内部処理で想定外の問題が発生しました。お手数ですが開発者へ報告してください。';
+export const MSG_INTERNAL_INCONSISTENCY = INTERNAL_ERROR_MESSAGE;
 
 /**
  * Wrap a dependency flow's rejection message into a {@link RejectionNotice}

@@ -4,6 +4,7 @@
 // 日本語メッセージの両方で返す (教訓 5.26: テスト可能フィールドと通知文言の両立)。
 // 文言は定数モジュールへ集約し (技術方針 5.5 FR-115)、将来のローカライズの単一源とする。
 
+import { INTERNAL_ERROR_MESSAGE } from '../internal-error-messages';
 import { AFFILIATION_REJECT, type AffiliationRejectKind } from './candidates';
 
 /**
@@ -161,8 +162,7 @@ export function msgAffiliationMidEdgeVertex(
 }
 
 /** 想定外の内部不整合 (開発者向け)。 */
-export const MSG_AFFILIATION_INTERNAL =
-  '内部処理で想定外の問題が発生しました。お手数ですが開発者へ報告してください。';
+export const MSG_AFFILIATION_INTERNAL = INTERNAL_ERROR_MESSAGE;
 
 /** 機械可読な拒否種別を日本語メッセージへ写像する (FR-115)。 */
 export function affiliationRejectMessage(kind: AffiliationRejectKind): string {

@@ -2,7 +2,9 @@
 // `consistency-interval-binding.ts`）の
 // 利用者向けの文（文言の表、開発ガイド §5.99）。`RING_HIERARCHY_GATE_STRINGS` は
 // `ring-hierarchy-gate.ts` に置いていた表を一字一句そのまま移したもので、元のファイルから
-// 同じ名前で再び公開している。この表は何も読み込まない。
+// 同じ名前で再び公開している。共通の報告案内は中核側の表から引く。
+
+import { REPORT_HINT } from '../domain/internal-error-messages';
 
 /** 画面に出す文（何が起きたか → なぜか → 次に何をするか。設計書 §H.5）。 */
 export const RING_HIERARCHY_GATE_STRINGS = {
@@ -160,7 +162,7 @@ export const PARENT_ABSENCE_STRINGS = {
 } as const;
 
 /** 内部の想定外の断りに付ける、開発者へ報告の案内（FR-117）。道具ごとに写しを持たない。 */
-export const REPORT_HINT = 'お手数ですが開発者へ報告してください。';
+export { REPORT_HINT };
 
 /**
  * 内部の想定外の断りの文に、開発者へ報告の案内をちょうど 1 度だけ付ける（FR-115 / FR-117）。

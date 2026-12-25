@@ -15,6 +15,8 @@
 // すべて日本語。コンポーネント・定数は本モジュールのキーを参照し、インラインのリテラルを
 // 持たない (教訓 5.19).
 
+import { REPORT_HINT } from '../strings';
+
 /** Display-control (filter) UI labels, hints and examples (FR-113 / FR-118). */
 export const FILTER_STRINGS = {
   /** Section heading for the feature display-control panel (地物一覧区画内)。 */
@@ -140,9 +142,9 @@ export const ERROR_HANDLING_STRINGS = {
   fallbackTitle: '表示中に問題が発生しました',
   /** The boundary error-boundary fallback body (recovery guidance). */
   fallbackBody:
-    'この部分の表示を中断しました。操作をやり直しても改善しない場合は、お手数ですが開発者へ報告してください。',
+    `この部分の表示を中断しました。操作をやり直しても改善しない場合は、${REPORT_HINT}`,
   /** Suffix appended to unrecoverable/unexpected errors (FR-115). */
-  reportHint: 'お手数ですが開発者へ報告してください。',
+  reportHint: REPORT_HINT,
   /** Prefix for a recoverable (user-actionable) error. */
   recoverablePrefix: '入力内容を確認してください: ',
   /** Generic unexpected-error lead-in (FR-117). */
