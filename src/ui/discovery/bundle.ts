@@ -519,7 +519,7 @@ export function indexOfMember(bundle: Bundle, featureId: FeatureId): number | nu
  * - 戻るとき（`delta < 0`）は **1 つ前**へ。済かどうかは見ない ―― 戻る操作は
  *   「さっき直したものを見直す」ためのものなので、済を飛ばすと目的が果たせない。
  *
- * 束が空なら null。
+ * 行き先がなく現在位置もその年に居なければ null（選択・視点を動かさない）。束が空でも null。
  */
 export function stepIndex(
   bundle: Bundle,
@@ -535,13 +535,16 @@ export function stepIndex(
       const m = bundle.members[at];
       if (m !== undefined && available(m.featureId)) return at;
     }
-    return bundle.cursor;
+  } else {
+    const next = nextUnfinishedIndex(bundle, done, bundle.cursor, available);
+    if (next !== null) return next;
+    for (let at = bundle.cursor + 1; at < n; at += 1) {
+      const m = bundle.members[at];
+      if (m !== undefined && available(m.featureId)) return at;
+    }
   }
-  const next = nextUnfinishedIndex(bundle, done, bundle.cursor, available);
-  if (next !== null) return next;
-  for (let at = bundle.cursor + 1; at < n; at += 1) {
-    const m = bundle.members[at];
-    if (m !== undefined && available(m.featureId)) return at;
-  }
-  return bundle.cursor;
+  // 端で止まる位置も、いま選べる場合だけ返す。並びには残る不在メンバーを
+  // 呼び手が選び直すと、実在する別地物の選択や選択なしの状態を壊す。
+  const current = bundle.members[bundle.cursor];
+  return current !== undefined && available(current.featureId) ? bundle.cursor : null;
 }
