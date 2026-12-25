@@ -191,6 +191,11 @@ export interface PlanParentCarryOptions {
    * 記録どおりの所属のまま残す）。合体（結合）の後も続く結ぶ対象だけが渡す（結果地物は、その年から最上位で続く）。
    */
   readonly acrossDestinationReturn?: true;
+  /**
+   * 引き継ぎを、この年に始まる記録の手前で止める（錨編集。選んだ錨の期間だけを書き換える）。`until` が null なら、止める
+   * 記録は無い。渡さなければ、所属が変わる記録まで引き継ぐ。
+   */
+  readonly onlyUntil?: { readonly until: TimePoint | null };
 }
 
 /** 地物の自分の系列の記録（記録の置き場は 1 通り。B58）。 */
@@ -536,9 +541,10 @@ export function planParentCarry(
     let previousTopLevelByUser = isTopLevelByUser(self);
     const carried: TimePoint[] = [];
     let stopsAt: TimePoint | null = null;
+    const until = options.onlyUntil?.until ?? null;
     for (let i = index + 1; i < entries.length; i += 1) {
       const entry = entries[i]!;
-      if (hasGapAfter(entries, i - 1, calendar)) {
+      if (hasGapAfter(entries, i - 1, calendar) || (until !== null && compare(entry.start, until, calendar) >= 0)) {
         stopsAt = entry.start;
         break;
       }
