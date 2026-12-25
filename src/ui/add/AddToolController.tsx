@@ -46,7 +46,7 @@ import {
 } from '../../domain/add/index';
 import type { WorldCoordinate } from '../../domain/coordinate';
 import { PROCESS_STATUS, type ProcessResult } from '../../domain/consistency/index';
-import type { NewFeatureProperties } from '../../domain/feature';
+import { MIN_LINE_VERTICES, type NewFeatureProperties } from '../../domain/feature';
 import type { FeatureId, RingId, VertexId } from '../../domain/ids';
 import type { SessionStore } from '../state/store';
 import { EDIT_MODE, type SnapSettings, type ToolId } from '../state/session';
@@ -1566,8 +1566,12 @@ function nextStepFor(
       }
       return ADD_STRINGS.nextStepFace;
     case ADD_TOOL_KIND.Line:
-      return vertexCount === 0 ? ADD_STRINGS.nextStepLineEmpty : ADD_STRINGS.nextStepLine;
+      if (vertexCount === 0) return ADD_STRINGS.nextStepLineEmpty;
+      if (vertexCount < MIN_LINE_VERTICES) {
+        return ADD_STRINGS.nextStepLineMore(MIN_LINE_VERTICES - vertexCount);
+      }
+      return ADD_STRINGS.nextStepLine;
     case ADD_TOOL_KIND.Point:
-      return ADD_STRINGS.nextStepPoint;
+      return vertexCount === 0 ? ADD_STRINGS.nextStepPointEmpty : ADD_STRINGS.nextStepPoint;
   }
 }

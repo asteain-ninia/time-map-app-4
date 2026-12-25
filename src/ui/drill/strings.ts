@@ -11,6 +11,10 @@ export const DRILL_STRINGS = {
   guideSelectTarget: '穴をあける末端地物をクリックして選択してください。',
   /** Guide while placing the region's vertices (target chosen). */
   guideDrawRegion: 'くり抜く領域の頂点をクリックして配置してください（3 点以上で確定できます）。',
+  /** 1〜2 点置いた後の案内。`n` は足りない数。 */
+  guideDrawRegionMore: (n: number): string => `あと ${String(n)} 点で確定できます。`,
+  /** 確定できる点数になった後の案内。角括弧の中は `confirmRegion` と同じ名前。 */
+  guideDrawRegionReady: '頂点を追加するか、［穴あけを確定］を押してください。',
   /** Guide while entering the new feature's properties (region confirmed). */
   guideEnterProperties: '作成する新しい地物のプロパティを入力してください。',
   /** Confirm the drafted region (advance to新地物プロパティ入力). */
