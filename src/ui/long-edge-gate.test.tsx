@@ -1,9 +1,10 @@
-// 確定の関門: この操作で新しく経度の差が 180 度以上になる辺を作らない（B625。技術方針 §6.8）。
+// 確定の関門: この操作で新しく経度の差が 180 度以上になる辺を作らない（B625・B626。技術方針 §6.8）。
 // 保存形式は隣り合う頂点を短いほうで結ぶので、180 度以上の辺は保存や表示で反対回りの辺になる。
 
 import { describe, expect, it } from 'vitest';
 import { createEditRig, lineOf, shapesAt, type EditRig } from './fixtures-edit-rig';
-import { Y, hist, leafOf, verts } from './fixtures-vanish-shape';
+import { Y, hist, issues, leafOf, verts } from './fixtures-vanish-shape';
+import { TOOL_ID } from './shell/tools';
 import type { FeatureHistory } from '../domain/persistence/serialize';
 
 const LONG = '経度の差が 180 度以上の辺ができる';
@@ -77,5 +78,124 @@ describe('頂点の削除で、残った辺が 180 度以上になる形は確�
     const rig = createEditRig([hist('A', [{ year: 0, features: [leafOf('A', v.map((x) => x[0]))], vertices: verts(v) }])]);
     expect(rig.deleteVertices('A', Y(100), ['a1'])).toBe('committed');
     expect(ringText(rig, 100, 'A')).toBe('a0(170,0) a2(-170,0) a3(-170,20) a4(170,20)');
+  });
+});
+
+describe('頂点や面を動かして、掴んでいない隣の辺が 180 度以上になる形は確定しない（B626）', () => {
+  /** A と B が辺 s0-s1 を共有する。B は幅 170 度。 */
+  const wide = (): FeatureHistory[] => [
+    hist('A', [{ year: 0, features: [leafOf('A', ['a0', 's0', 's1', 'a3'])], vertices: verts([['a0', -20, 0], ['s0', 0, 0], ['s1', 0, 10], ['a3', -20, 10]]) }]),
+    hist('B', [{ year: 0, features: [leafOf('B', ['s0', 'b1', 'b2', 's1'])], vertices: verts([['s0', 0, 0], ['b1', 170, 0], ['b2', 170, 10], ['s1', 0, 10]]) }]),
+  ];
+
+  it('頂点の移動: 隣の面情報の辺が 185 度になるなら確定せず、その地物の名前を表示する', () => {
+    const rig = createEditRig(wide());
+    const before = rig.root;
+    rig.use(Y(100), TOOL_ID.EditVertex, 'A');
+    const outcome = rig.drag([0, 0], [-15, -12]);
+    expect(outcome).toContain('rejected:');
+    expect(outcome).toContain(LONG);
+    expect(outcome).toContain('「Bの名」の100年の形');
+    expect(rig.root).toBe(before);
+  });
+
+  it('頂点の移動: 隣の面情報の辺が 179 度までなら確定する', () => {
+    const rig = createEditRig(wide());
+    rig.use(Y(100), TOOL_ID.EditVertex, 'A');
+    expect(rig.drag([0, 0], [-9, -12])).toBe('committed');
+    expect(ringText(rig, 100, 'B')).toContain('(-9,-12)');
+    expect(issues(rig.root)).toEqual([]);
+  });
+
+  it('面の移動: 隣の面情報の辺が 200 度になるなら確定せず、重なりの解決の画面も表示しない', () => {
+    const rig = createEditRig(wide());
+    const before = rig.root;
+    rig.use(Y(100), TOOL_ID.EditMove, 'A');
+    const outcome = rig.drag([-10, 5], [-40, 5]);
+    expect(outcome).toContain('rejected:');
+    expect(outcome).toContain(LONG);
+    expect(outcome).toContain('「Bの名」の100年の形');
+    expect(rig.root).toBe(before);
+  });
+
+  it('掴んだ地物の辺が長くなる移動は、今までどおり離したときに断る', () => {
+    const rig = createEditRig(wide());
+    const before = rig.root;
+    rig.use(Y(100), TOOL_ID.EditVertex, 'B');
+    expect(rig.drag([0, 0], [-15, -12])).toBe('refused:long-drag');
+    expect(rig.root).toBe(before);
+  });
+
+  it('線情報どうしの共有頂点: 隣の線情報の辺が 185 度になるなら確定しない', () => {
+    const rig = createEditRig([
+      hist('L', [{ year: 0, features: [lineOf('L', ['l0', 's'])], vertices: verts([['l0', -20, 10], ['s', 0, 0]]) }]),
+      hist('M', [{ year: 0, features: [lineOf('M', ['s', 'm1'])], vertices: verts([['s', 0, 0], ['m1', 170, 10]]) }]),
+    ]);
+    const before = rig.root;
+    rig.use(Y(100), TOOL_ID.EditVertex, 'L');
+    const outcome = rig.drag([0, 0], [-15, -12]);
+    expect(outcome).toContain(LONG);
+    expect(outcome).toContain('「Mの名」の100年の形');
+    expect(rig.root).toBe(before);
+  });
+
+  it('より新しい年の歴史の錨の形だけが 180 度以上になるなら確定せず、その年を表示する', () => {
+    // A は 0 年は幅 60 度、500 年から幅 170 度。100 年に a0 を西へ 15 度動かすと、500 年の辺 a0-e1 が 185 度になる。
+    const v0 = [['a0', 0, 0], ['a1', 60, 0], ['a2', 60, 20], ['a3', 0, 20]] as const;
+    const v5 = [['a0', 0, 0], ['e1', 170, 0], ['e2', 170, 20], ['a3', 0, 20]] as const;
+    const rig = createEditRig([
+      hist('A', [
+        { year: 0, features: [leafOf('A', v0.map((x) => x[0]))], vertices: verts(v0) },
+        { year: 500, features: [leafOf('A', v5.map((x) => x[0]))], vertices: verts(v5) },
+      ]),
+    ]);
+    const before = rig.root;
+    rig.use(Y(100), TOOL_ID.EditVertex, 'A');
+    const outcome = rig.drag([0, 0], [-15, -12]);
+    expect(outcome).toContain(LONG);
+    expect(outcome).toContain('「Aの名」の500年の形');
+    expect(rig.root).toBe(before);
+  });
+
+  it('辺からの頂点の追加: 追加した頂点から隣の頂点までが 185 度になるなら確定しない', () => {
+    const v = [['a0', 0, 0], ['a1', 100, 0], ['a2', 100, 40], ['a3', 0, 40]] as const;
+    const rig = createEditRig([hist('A', [{ year: 0, features: [leafOf('A', v.map((x) => x[0]))], vertices: verts(v) }])]);
+    const before = rig.root;
+    rig.use(Y(100), TOOL_ID.EditVertex, 'A');
+    const outcome = rig.drag([50, 0], [-85, -10]);
+    expect(outcome).toContain(LONG);
+    expect(rig.root).toBe(before);
+  });
+
+  it('もとからちょうど 180 度の辺を持つ隣の面情報でも、その辺に関係ない頂点は動かせる', () => {
+    const rig = createEditRig([
+      hist('A', [{ year: 0, features: [leafOf('A', ['a0', 's0', 's1', 'a3'])], vertices: verts([['a0', -20, 0], ['s0', 0, 0], ['s1', 0, 10], ['a3', -20, 10]]) }]),
+      hist('B', [{ year: 0, features: [leafOf('B', ['s0', 'b1', 'b2', 'b3', 's1'])], vertices: verts([['s0', 0, 0], ['b1', -10, -30], ['b2', 170, -30], ['b3', 100, 10], ['s1', 0, 10]]) }]),
+    ]);
+    rig.use(Y(100), TOOL_ID.EditVertex, 'A');
+    expect(rig.drag([0, 10], [2, 12])).toBe('committed');
+  });
+
+  it('掴んだ面情報がもとからちょうど 180 度の辺を持っていても、その辺に関係ない頂点は動かせる。その辺の端を動かして長いままなら断る', () => {
+    const v = [['b0', 0, 0], ['b1', -10, -30], ['b2', 170, -30], ['b3', 100, 10], ['b4', 0, 10]] as const;
+    const rig = createEditRig([hist('B', [{ year: 0, features: [leafOf('B', v.map((x) => x[0]))], vertices: verts(v) }])]);
+    rig.use(Y(100), TOOL_ID.EditVertex, 'B');
+    expect(rig.drag([0, 10], [2, 12])).toBe('committed');
+    expect(rig.drag([-10, -30], [-12, -32])).toBe('refused:long-drag');
+    expect(rig.drag([-10, -30], [-8, -32])).toBe('committed');
+  });
+
+  it('日付変更線をまたぐ隣の面情報と共有する頂点は、今までどおり動かせる', () => {
+    const rig = createEditRig(
+      [
+        hist('A', [{ year: 0, features: [leafOf('A', ['a0', 's0', 's1', 'a3'])], vertices: verts([['a0', 160, 0], ['s0', 175, 0], ['s1', 175, 10], ['a3', 160, 10]]) }]),
+        hist('B', [{ year: 0, features: [leafOf('B', ['s0', 'b1', 'b2', 's1'])], vertices: verts([['s0', 175, 0], ['b1', -20, 0], ['b2', -20, 10], ['s1', 175, 10]]) }]),
+      ],
+      { centerLon: 180 },
+    );
+    rig.use(Y(100), TOOL_ID.EditVertex, 'A');
+    expect(rig.drag([175, 0], [183, -6])).toBe('committed');
+    expect(ringText(rig, 100, 'B')).toContain('(-177,-6)');
+    expect(issues(rig.root)).toEqual([]);
   });
 });
