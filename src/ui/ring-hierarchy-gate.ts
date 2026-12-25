@@ -937,5 +937,14 @@ export function editRejectionMessage(rejected: RejectedResult): string {
   if (first.breaks === RING_BREAK.NoArea) {
     return RING_HIERARCHY_GATE_STRINGS.refusedMoveNoArea(phrase, where);
   }
+  if (first.breaks === RING_BREAK.NotCircling) {
+    return RING_HIERARCHY_GATE_STRINGS.refusedMoveNotCircling(phrase, where);
+  }
+  if (first.breaks === RING_BREAK.CirclingOverlap) {
+    return RING_HIERARCHY_GATE_STRINGS.refusedMoveOverlap(phrase, where);
+  }
+  if (first.breaks === RING_BREAK.CirclingDirectDomain) {
+    return RING_HIERARCHY_GATE_STRINGS.refusedMoveAnywhere(phrase, where);
+  }
   return RING_HIERARCHY_GATE_STRINGS.refusedMove(phrase, where);
 }

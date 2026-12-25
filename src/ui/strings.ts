@@ -18,6 +18,15 @@ export const RING_HIERARCHY_GATE_STRINGS = {
   /** 面積が無い形への移動（B409）。交わりではないので、結びも面積の言い方にする。 */
   refusedMoveNoArea: (phrase: string, where: string): string =>
     `${phrase}ため、変更を確定しませんでした${where}。面積ができる位置まで移動してください。`,
+  /** 世界を一周する輪が一周しなくなる移動。 */
+  refusedMoveNotCircling: (phrase: string, where: string): string =>
+    `${phrase}ため、変更を確定しませんでした${where}。世界を一周する形のまま移動してください。`,
+  /** 世界を一周する輪を持つ面との重なりができる移動。 */
+  refusedMoveOverlap: (phrase: string, where: string): string =>
+    `${phrase}ため、変更を確定しませんでした${where}。重ならない位置まで移動してください。`,
+  /** 位置を変えても確定できない移動（直轄領を計算できない形）。次にできることを言わない。 */
+  refusedMoveAnywhere: (phrase: string, where: string): string =>
+    `${phrase}ため、変更を確定しませんでした${where}。`,
   refusedLineMove: (phrase: string, where: string): string =>
     `${phrase}ため、変更を確定しませんでした${where}。隣の頂点と重ならない位置まで移動してください。`,
   /**

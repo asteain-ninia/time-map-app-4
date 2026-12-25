@@ -12,7 +12,9 @@ import {
   ordinaryRing,
   worldAreaDeg2,
   worldAreaKm2,
-  worldDrawing,
+  circlingLabelPoint,
+  developedArea,
+  worldPieceOutline,
   worldRingContainment,
   worldRingsOverlap,
   type WorldArea,
@@ -183,7 +185,7 @@ describe('6. 塗りの形と輪郭線', () => {
   it('塗りは画面の範囲のどこでも内外の答えと合い、上の端まで届く', () => {
     const cap = land(circlingRing(BAY, 'north'));
     for (const shown of [area, cap]) {
-      const { fill } = worldDrawing(shown, -300, 420);
+      const fill = developedArea(shown, -300, 420);
       for (let lon = -299.5; lon < 420; lon += 7) {
         for (let lat = -88.5; lat < 90; lat += 4) {
           expect(locatePointInMultiPolygon(at(lon, lat), fill)).toBe(locateInWorldArea(at(lon, lat), shown));
@@ -192,25 +194,37 @@ describe('6. 塗りの形と輪郭線', () => {
     }
   });
 
-  it('輪郭線は海岸線だけで、極の線にも、範囲の中の縦の継ぎ目にも線を引かない', () => {
-    const { coast } = worldDrawing(area, -180, 180);
-    const stored = new Set([...BAY, at(0, 70), ...points([170, 60], [-170, 60], [-170, 65], [170, 65])]
-      .map((p) => `${String(((p.lon % 360) + 360) % 360)},${String(p.lat)}`));
-    for (const { points: line } of coast) {
-      for (const p of line) expect(stored.has(`${String(((p.lon % 360) + 360) % 360)},${String(p.lat)}`)).toBe(true);
-    }
-    // 2 本の一周の線は開いた線で、範囲の両端を越えて続く。普通の穴は閉じた線で、範囲に掛かる周の分だけある。
-    const open = coast.filter(({ closed }) => !closed);
-    expect(open).toHaveLength(2);
-    for (const { points: line } of open) {
-      expect(line[0]!.lon).toBeLessThan(-180);
-      expect(line[line.length - 1]!.lon).toBeGreaterThan(180);
-    }
-    expect(coast.filter(({ closed }) => closed)).toHaveLength(2);
+  it('一周の外周と一周の穴は間の帯になり、海岸線は記録した頂点だけで、始まりの 360 度東で終わる', () => {
+    const { bands, rings } = worldPieceOutline(area[0]!);
+    expect(bands).toHaveLength(1);
+    const { coast, to } = bands[0]!;
+    const key = (p: WorldCoordinate): string => `${String(((p.lon % 360) + 360) % 360)},${String(p.lat)}`;
+    expect(new Set(coast.map(key))).toEqual(new Set(BAY.map(key)));
+    expect(to).toEqual(points([0, 70], [360, 70]));
+    expect(coast[coast.length - 1]!.lon - coast[0]!.lon).toBe(360);
+    expect(rings).toHaveLength(1);
+    expect(rings[0]!.lines).toEqual([{ points: rings[0]!.points, closed: true }]);
   });
 
-  it('極の角を持つ普通の輪郭は、極の線に沿う辺を描かない', () => {
-    const { coast } = worldDrawing(land(ordinaryRing(points([0, 60], [120, 60], [0, 90]))), -180, 180);
-    expect(coast).toEqual([{ points: points([0, 90], [0, 60], [120, 60], [120, 90]), closed: false }]);
+  it('一周の穴が無ければ、帯は記録した極の側の端まで届く', () => {
+    expect(worldPieceOutline({ outer: circlingRing(points([0, 70]), 'north'), holes: [] }).bands[0]!.to).toBe(90);
+    expect(worldPieceOutline({ outer: circlingRing(points([0, 70]), 'south'), holes: [] }).bands[0]!.to).toBe(-90);
+  });
+
+  it('極の角を持つ普通の輪郭は、極の線に沿う辺を線に入れない', () => {
+    const { rings } = worldPieceOutline({ outer: ordinaryRing(points([0, 60], [120, 60], [0, 90])), holes: [] });
+    expect(rings[0]!.lines).toEqual([{ points: points([0, 90], [0, 60], [120, 60], [120, 90]), closed: false }]);
+  });
+
+  it('名前は、経線に沿った土地の幅がいちばん広い所の真ん中に置く。穴の中には置かない', () => {
+    expect(circlingLabelPoint({ outer: circlingRing(points([30, 60]), 'north'), holes: [] })).toEqual(at(0, 75));
+    expect(circlingLabelPoint({ outer: circlingRing(points([30, 60]), 'south'), holes: [] })).toEqual(at(0, -15));
+    // 経度 0 度の土地は、普通の穴で細くなっている。
+    const holed = {
+      outer: circlingRing(points([0, 0]), 'north'),
+      holes: [circlingRing(points([0, 60]), 'north'), ordinaryRing(points([-5, 10], [5, 10], [5, 50], [-5, 50]))],
+    };
+    expect(circlingLabelPoint(holed)).toEqual(at(10, 30));
+    expect(locateInWorldArea(circlingLabelPoint(area[0]!), area)).toBe(Inside);
   });
 });

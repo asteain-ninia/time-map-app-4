@@ -26,12 +26,15 @@ import { alignMultiPolygon } from '../geo/seam';
 import type { GeoMultiPolygon } from '../geometry/types';
 import {
   resolveFeatureArea,
+  SHAPE_RESOLUTION_FAILURE,
   type AreaUnionMemo,
   type ShapeResolutionFailure,
 } from '../hierarchy/resolve-shape';
 import { descendantIds, type Forest } from '../hierarchy/forest';
 import type { FeatureId, VertexId } from '../ids';
 import { getVertex, type Vertex, type VertexStore } from '../vertex';
+import { resolveFeatureWorldArea } from '../world-ring/feature-world-area';
+import { oneTurnRings, type WorldArea } from '../world-ring/world-ring';
 
 import {
   DISPLAY_VERDICT,
@@ -62,6 +65,11 @@ export interface ResolvedDisplayShape {
    * 動作をそろえるためである。
    */
   readonly shape: GeoMultiPolygon;
+  /**
+   * 世界を一周する輪を持つ面だけにある、本当の土地。このとき `shape` は輪を 1 周分だけ展開したもので、範囲を測るために
+   * だけ使う。塗り・輪郭線・点の内外は `world` で決める。
+   */
+  readonly world?: WorldArea;
   readonly emphasized: boolean;
 }
 
@@ -132,6 +140,32 @@ function unwrapShape(shape: GeoMultiPolygon): GeoMultiPolygon {
   return shape.map((polygon) => alignMultiPolygon([polygon])[0]!);
 }
 
+/** 1 つの形状取得元の、描画と当たり判定に渡す形。 */
+type DrawnShape = Pick<ResolvedDisplayShape, 'shape' | 'world'>;
+
+/**
+ * 形状取得元を、描画と当たり判定に渡す形へ解決する。
+ *
+ * 日付変更線をまたぐリングが、範囲 [-180, 180) に収められて約 358° に広がる値にならないよう、経度を連続した値に
+ * 直す（{@link unwrapShape}）。飛び地は片落とししない（教訓 5.1）。世界を一周する輪を持つ面は `resolveFeatureArea` が
+ * 断るので、そのときだけ {@link resolveFeatureWorldArea} で計算する。それでも求められなければ、断りの理由を返す。
+ */
+function resolveDrawnShape(
+  forest: Forest,
+  store: VertexStore,
+  geometrySourceId: FeatureId,
+  unions: AreaUnionMemo | undefined,
+): { readonly drawn: DrawnShape | undefined; readonly failure: ShapeResolutionFailure | undefined } {
+  const resolution = resolveFeatureArea(forest, store, geometrySourceId, unions);
+  if (resolution.status === 'ok') return { drawn: { shape: unwrapShape(resolution.area) }, failure: undefined };
+  const world = resolution.reason.kind === SHAPE_RESOLUTION_FAILURE.WorldCircling
+    ? resolveFeatureWorldArea(forest, store, geometrySourceId, unions)
+    : undefined;
+  return world === undefined
+    ? { drawn: undefined, failure: resolution.reason }
+    : { drawn: { shape: oneTurnRings(world), world }, failure: undefined };
+}
+
 // --- 差分更新の形状解決キャッシュ（bughunt3） -------------------------------
 //
 // 理由: `resolveDisplayShapes` は表示パイプラインの呼び出しごとに実行され、
@@ -175,9 +209,9 @@ interface GeometryCacheEntry {
   readonly featureRefs: ReadonlyMap<FeatureId, Feature>;
   /** ID をキーとした、上記の地物が参照するすべての頂点オブジェクト。 */
   readonly vertexRefs: ReadonlyMap<VertexId, Vertex>;
-  /** 経度を連続した値に直した解決済み形状。解決に失敗した場合は undefined。 */
-  readonly shape: GeoMultiPolygon | undefined;
-  /** `shape` が undefined のときの失敗理由（データとして返す。教訓 5.26）。 */
+  /** 解決済みの形状。解決に失敗した場合は undefined。 */
+  readonly drawn: DrawnShape | undefined;
+  /** `drawn` が undefined のときの失敗理由（データとして返す。教訓 5.26）。 */
   readonly failure: ShapeResolutionFailure | undefined;
 }
 
@@ -360,7 +394,7 @@ export function resolveDisplayShapes(
         validated.add(entry);
         nextEntries.set(geometrySourceId, entry);
       }
-      if (entry.shape === undefined) {
+      if (entry.drawn === undefined) {
         failures.push({
           featureId: decision.featureId,
           geometrySourceId,
@@ -372,30 +406,22 @@ export function resolveDisplayShapes(
         featureId: decision.featureId,
         verdict: decision.verdict,
         geometrySourceId,
-        shape: entry.shape,
+        ...entry.drawn,
         emphasized: decision.emphasized,
       });
       continue;
     }
 
-    const resolution = resolveFeatureArea(forest, store, geometrySourceId);
-    if (resolution.status === 'failed') {
-      failures.push({
-        featureId: decision.featureId,
-        geometrySourceId,
-        reason: resolution.reason,
-      });
+    const { drawn, failure } = resolveDrawnShape(forest, store, geometrySourceId, undefined);
+    if (drawn === undefined) {
+      failures.push({ featureId: decision.featureId, geometrySourceId, reason: failure! });
       continue;
     }
     shapes.push({
       featureId: decision.featureId,
       verdict: decision.verdict,
       geometrySourceId,
-      // 日付変更線をまたぐリングが、範囲 [-180, 180) に収められて約 358° に広がる値にならないよう、
-      // 経度を連続した値に直す。線情報の処理とそろえるための処置であり、詳細は unwrapShape を参照。
-      // 飛び地は片落とししない（教訓 5.1）。各リングの経度を個別に連続した値に直し、
-      // 断片を統合したり落としたりしない。
-      shape: unwrapShape(resolution.area),
+      ...drawn,
       emphasized: decision.emphasized,
     });
   }
@@ -431,8 +457,7 @@ export function resolveDisplayShapes(
 /**
  * 1 つの形状取得元を新しく解決し、{@link GeometryCacheEntry} にまとめる。
  * 中身はスナップショットと、経度を連続した値に直した形状、または失敗理由である。
- * キャッシュに保存する `shape` は、キャッシュを使わない経路で返す `unwrapShape(resolution.area)` と
- * 同じである。そのため、キャッシュがヒットした場合の結果は、キャッシュを使わない実行とバイト単位で
+ * 形状はキャッシュを使わない経路と同じ {@link resolveDrawnShape} で作る。そのため、キャッシュがヒットした場合の結果は、キャッシュを使わない実行とバイト単位で
  * 一致し、振る舞いは変わらない。
  */
 function resolveGeometryEntry(
@@ -446,19 +471,5 @@ function resolveGeometryEntry(
   // undefined の場合は forest にその取得元が存在せず、resolveFeatureArea が MissingChild の失敗を
   // 返す。その際は空の参照マップとともに記録し、次回の実行で再試行されるようにする。
   const refs = snapshot ?? { featureRefs: new Map(), vertexRefs: new Map() };
-  const resolution = resolveFeatureArea(forest, store, geometrySourceId, unions);
-  if (resolution.status === 'failed') {
-    return {
-      featureRefs: refs.featureRefs,
-      vertexRefs: refs.vertexRefs,
-      shape: undefined,
-      failure: resolution.reason,
-    };
-  }
-  return {
-    featureRefs: refs.featureRefs,
-    vertexRefs: refs.vertexRefs,
-    shape: unwrapShape(resolution.area),
-    failure: undefined,
-  };
+  return { ...refs, ...resolveDrawnShape(forest, store, geometrySourceId, unions) };
 }
