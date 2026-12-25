@@ -78,6 +78,7 @@ import {
   type GoverningAnchorSeries,
   type DeleteImpactView,
 } from '../property/index';
+import { EditRefusedError, saveFailureText } from '../property/edit-refusal';
 
 import { resolveGoverningSeries } from '../time/governing-series';
 import { formatThisTime } from '../timeline/time-display';
@@ -291,7 +292,7 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
     // surfaces 保存に失敗) rather than reporting a SILENT success — the user must
     // never be told an edit landed when it did not (HB-3 Codex P1).
     dispatchEdit() {
-      throw new Error(PROPERTY_STRINGS.editNotWired);
+      throw new EditRefusedError(PROPERTY_STRINGS.editNotWired);
     },
   };
 
@@ -338,7 +339,7 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
       dispatch.dispatchEdit(buildEditIntent(feature, plan.editTime, values));
       return null;
     } catch (err) {
-      return `${PROPERTY_STRINGS.saveFailedPrefix}${String(err)}`;
+      return saveFailureText(err);
     }
   };
 
