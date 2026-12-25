@@ -211,6 +211,14 @@ describe('細長い輪の向き（面積の 2 倍が倍精度の丸めに埋も�
     expect(isMultiPolygonValid([[sliver], [sliver]])).toBe(false);
   });
 
+  it('辺が 100 度を超える輪でも、同じ形の 2 枚は重なる', () => {
+    // 目盛りの整数が隣り合うフィボナッチ数なので、面積の 2 倍はちょうど 1。
+    const long: GeoRing = [c(0, 0), c(113.490317, 70.1408733), c(70.1408733, 43.3494437)];
+    for (const a of [long, [...long].reverse()]) {
+      for (const b of [long, [...long].reverse()]) expect(overlap(a, b)).toBe(true);
+    }
+  });
+
   it('長い辺を共有して反対側にある三角形とは重ならない', () => {
     const across: GeoRing = [c(0, 0), c(10, 9.9999999), c(10, 0)];
     for (const a of [sliver, [...sliver].reverse()]) {
