@@ -1,0 +1,285 @@
+// 色が効く期間の隣（`color-period-neighbors.ts`）は、記録の区間の重なりから出す。年ごとの断面から作る隣り合いのグラフ
+// （`coloring/adjacency-from-features.ts`。自動配色が確定した年に使うもの）と同じ答えになることを、乱数で作った記録で
+// 突き合わせる（教訓 §5.44: 隣り合いの決まりの写しを、検査で 1 つに結ぶ）。
+//
+//   npx vitest run src/domain/editing/color-period-neighbors.test.ts
+
+import fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
+
+import { createAnchor, createAnchorSnapshot } from '../anchor';
+import { createAnchorEntry, resolveAt } from '../anchor-series';
+import { colorInfoEqual, createBasicAttributes, createColorInfo } from '../attributes';
+import { buildAdjacencyFromLeaves } from '../coloring/adjacency-from-features';
+import { createAggregateFeature, createLeafFeature, type Feature } from '../feature';
+import { existingSliceAt } from '../hierarchy/existence';
+import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
+import type { FeatureHistory } from '../persistence/serialize';
+import { createShape, createTerritoryRing } from '../ring';
+import { getCalendar } from '../time/calendar';
+import { compare } from '../time/normalized';
+import { timePointYear, type TimePoint } from '../time/time-point';
+import { createVertex, createVertexStore } from '../vertex';
+
+import { colorPeriodContacts, colorPeriodNeighbors } from './color-period-neighbors';
+import { colorWriteSpans } from './recolor-at-time';
+
+const calendar = getCalendar('gregorian');
+const year = timePointYear;
+const fid = asFeatureId;
+
+function leaf(id: string, ring: readonly string[], fill: string, options: { parent?: string; directDomain?: boolean } = {}): Feature {
+  return createLeafFeature(
+    fid(id),
+    createBasicAttributes(id, 0, 0),
+    createColorInfo(true, fill, fill, '#0d0d0d'),
+    createShape([createTerritoryRing(asRingId(`r-${id}`), ring.map((v) => asVertexId(v)))]),
+    {
+      ...(options.parent === undefined ? {} : { parentId: fid(options.parent) }),
+      ...(options.directDomain === true ? { directDomain: true } : {}),
+    },
+  );
+}
+const aggregate = (id: string): Feature =>
+  createAggregateFeature(fid(id), createBasicAttributes(id, 0, 0), createColorInfo(false, '#000000', '#000000', '#0d0d0d'), []);
+
+type Span = readonly [start: number, end: number | null, feature: Feature];
+function hist(...spans: readonly Span[]): FeatureHistory {
+  const id = spans[0]![2].id;
+  return {
+    featureId: id,
+    series: {
+      entries: spans.map(([start, end, feature]) => {
+        const ring = feature.kind === 'leaf' ? feature.shape.rings.flatMap((r) => r.vertexIds) : [];
+        return createAnchorEntry(
+          createAnchor(
+            asAnchorId(`${id}@${String(start)}`),
+            createAnchorSnapshot([feature], createVertexStore(ring.map((v, i) => createVertex(v, { lon: i, lat: 0 })))),
+          ),
+          year(start),
+          end === null ? null : year(end),
+        );
+      }),
+    },
+  };
+}
+
+/** 隣を「隣の id:色:日数（終わりが無ければ ∞）」の並びにする。 */
+const summary = (histories: readonly FeatureHistory[], id: string, at: number, options = {}): readonly string[] =>
+  (colorPeriodNeighbors(histories, [fid(id)], year(at), calendar, options).get(fid(id)) ?? [])
+    .map((n) => `${n.neighbor}:${n.fill}:${n.forever ? '∞' : String(n.days)}${n.planned ? ':planned' : ''}`)
+    .sort();
+const days = (from: number, to: number): string => String(Math.round((Date.UTC(to, 0, 1) - Date.UTC(from, 0, 1)) / 86_400_000));
+
+const X = ['a', 'b', 'c', 'd'];
+const EAST = ['b', 'e', 'f', 'c'];
+const APART = ['p', 'q', 'r', 's'];
+
+describe('colorPeriodNeighbors — 色が効く期間の隣', () => {
+  it('色を書く年から、その歴史の錨の終わりまでに重なる隣の記録を、隣り合う長さと一緒に返す', () => {
+    const histories = [
+      hist([1000, 1500, leaf('X', X, '#111111')], [1500, null, leaf('X', X, '#222222')]),
+      hist([900, 1100, leaf('N', EAST, '#aaaaaa')], [1100, 1300, leaf('N', EAST, '#bbbbbb')]),
+      hist([1400, null, leaf('M', EAST, '#cccccc')]),
+      hist([1600, null, leaf('L', EAST, '#dddddd')]),
+      hist([1000, null, leaf('Z', APART, '#eeeeee')]),
+    ];
+    // 1050 年から書く色は 1500 年まで効く。1500 年からの歴史の錨は自分の色を持つので、L は数えない。
+    expect(summary(histories, 'X', 1050)).toEqual([
+      `M:#cccccc:${days(1400, 1500)}`,
+      `N:#aaaaaa:${days(1050, 1100)}`,
+      `N:#bbbbbb:${days(1100, 1300)}`,
+    ]);
+    // 最後の歴史の錨に書く色は、終わりの無い期間で効く。
+    expect(summary(histories, 'X', 1500)).toEqual(['L:#dddddd:∞', 'M:#cccccc:∞']);
+  });
+
+  it('その年に記録の無い地物は入らない。隣の無い地物は空の並び', () => {
+    const histories = [hist([1000, null, leaf('X', X, '#111111')]), hist([1000, null, leaf('Z', APART, '#eeeeee')])];
+    const found = colorPeriodNeighbors(histories, [fid('X'), fid('Z'), fid('none')], year(900), calendar);
+    expect([...found.keys()]).toEqual([]);
+    const present = colorPeriodNeighbors(histories, [fid('X'), fid('none')], year(1200), calendar);
+    expect([...present]).toEqual([[fid('X'), []]]);
+  });
+
+  it('until のある地物は、その年より前だけを見る', () => {
+    const histories = [
+      hist([900, null, leaf('X', X, '#111111')]),
+      hist([930, 960, leaf('N', EAST, '#aaaaaa')]),
+      hist([1100, null, leaf('M', EAST, '#cccccc')]),
+    ];
+    expect(summary(histories, 'X', 900)).toEqual(['M:#cccccc:∞', `N:#aaaaaa:${days(930, 960)}`]);
+    expect(summary(histories, 'X', 900, { until: new Map([[fid('X'), year(1000)]]) })).toEqual([`N:#aaaaaa:${days(930, 960)}`]);
+    expect(summary(histories, 'X', 900, { until: new Map([[fid('X'), year(940)]]) })).toEqual([`N:#aaaaaa:${days(930, 940)}`]);
+    expect(summary(histories, 'X', 900, { until: new Map([[fid('X'), year(900)]]) })).toEqual([]);
+  });
+
+  it('intoLaterAnchors の地物は、同じ色のより新しい年の歴史の錨の期間も見る。違う色の歴史の錨の期間は見ない', () => {
+    const histories = [
+      hist([200, 500, leaf('X', APART, '#111111')], [500, 800, leaf('X', X, '#111111')], [800, null, leaf('X', X, '#999999')]),
+      hist([0, null, leaf('N', EAST, '#aaaaaa')]),
+    ];
+    expect(summary(histories, 'X', 200)).toEqual([]);
+    expect(summary(histories, 'X', 200, { intoLaterAnchors: new Set([fid('X')]) })).toEqual([`N:#aaaaaa:${days(500, 800)}`]);
+  });
+
+  it('同じ塗り直しが色を書く隣の記録には planned が付く', () => {
+    const histories = [hist([0, null, leaf('X', X, '#111111')]), hist([0, null, leaf('N', EAST, '#aaaaaa')])];
+    const both = colorPeriodNeighbors(histories, [fid('X'), fid('N')], year(100), calendar);
+    expect(both.get(fid('X'))?.map((n) => n.planned)).toEqual([true]);
+    expect(both.get(fid('N'))?.map((n) => n.planned)).toEqual([true]);
+    expect(summary(histories, 'X', 100)).toEqual(['N:#aaaaaa:∞']);
+  });
+
+  it('上位領域が違う面は、どちらの上位領域も存在しない期間だけ隣り合う。同じ上位領域なら全部の期間', () => {
+    const histories = [
+      hist([0, null, leaf('X', X, '#111111', { parent: 'P' })]),
+      hist([0, null, leaf('N', EAST, '#aaaaaa', { parent: 'Q' })]),
+      hist([0, null, leaf('S', EAST, '#bbbbbb', { parent: 'P' })]),
+      // P は 300〜600 年だけ、Q は 500 年から存在する（下位領域の記録が指している年のうち、自分の記録がある年）。
+      hist([300, 600, aggregate('P')]),
+      hist([500, null, aggregate('Q')]),
+    ];
+    expect(summary(histories, 'X', 100)).toEqual([`N:#aaaaaa:${days(100, 300)}`, 'S:#bbbbbb:∞']);
+  });
+
+  it('直轄領は、上位領域の記録が集約地物である期間だけ隣り合う', () => {
+    const histories = [
+      hist([0, null, leaf('X', X, '#111111', { parent: 'P' })]),
+      hist([0, null, leaf('D', EAST, '#aaaaaa', { parent: 'P', directDomain: true })]),
+      hist([300, 600, aggregate('P')]),
+    ];
+    expect(summary(histories, 'X', 100)).toEqual([`D:#aaaaaa:${days(300, 600)}`]);
+  });
+});
+
+describe('colorWriteSpans — 色の書き込みが届く記録', () => {
+  it('その年の歴史の錨（その年から）と、intoLaterAnchors なら同じ色のより新しい年の歴史の錨', () => {
+    const histories = [
+      hist([200, 500, leaf('X', X, '#111111')], [500, 800, leaf('X', X, '#111111')], [800, null, leaf('X', X, '#999999')]),
+    ];
+    const read = (into: boolean) =>
+      (colorWriteSpans(histories, [fid('X')], year(300), calendar, into ? new Set([fid('X')]) : undefined).get(fid('X')) ?? [])
+        .map((s) => [s.interval.start.year, s.interval.end?.year ?? null, s.feature.color.fillColor]);
+    expect(read(false)).toEqual([[300, 500, '#111111']]);
+    expect(read(true)).toEqual([[300, 500, '#111111'], [500, 800, '#111111']]);
+  });
+});
+
+// --- 年ごとの断面のグラフとの突き合わせ ------------------------------------------
+
+const LEAVES = ['F0', 'F1', 'F2', 'F3'] as const;
+const PARENTS = ['P0', 'P1'] as const;
+const VERTICES = ['v0', 'v1', 'v2', 'v3', 'v4'] as const;
+const FILLS = ['#aa0000', '#00aa00'] as const;
+const HORIZON = 16;
+
+interface EntryPlan {
+  readonly start: number;
+  readonly length: number;
+  readonly ended: boolean;
+  readonly ring: readonly string[];
+  /** 0 = 所属なし、1・2 = P0・P1、3 = F0（末端地物を上位領域に指す記録）。 */
+  readonly parent: number;
+  readonly directDomain: boolean;
+  readonly fill: number;
+}
+const entryArb: fc.Arbitrary<EntryPlan> = fc.record({
+  start: fc.integer({ min: 0, max: 8 }),
+  length: fc.integer({ min: 1, max: 4 }),
+  ended: fc.boolean(),
+  ring: fc.subarray([...VERTICES], { minLength: 1, maxLength: 3 }),
+  parent: fc.integer({ min: 0, max: 3 }),
+  directDomain: fc.boolean(),
+  fill: fc.integer({ min: 0, max: 1 }),
+});
+const worldArb = fc.record({
+  leaves: fc.array(fc.array(entryArb, { maxLength: 3 }), { minLength: LEAVES.length, maxLength: LEAVES.length }),
+  parents: fc.array(fc.array(entryArb, { maxLength: 2 }), { minLength: PARENTS.length, maxLength: PARENTS.length }),
+});
+
+/** 始まりの年が重ならないように並べた歴史（終わりは、次の歴史の錨の始まりまでに切る）。 */
+function historyOf(plans: readonly EntryPlan[], make: (plan: EntryPlan) => Feature): FeatureHistory | undefined {
+  const byStart = new Map<number, EntryPlan>();
+  for (const plan of plans) if (!byStart.has(plan.start)) byStart.set(plan.start, plan);
+  const sorted = [...byStart.values()].sort((a, b) => a.start - b.start);
+  if (sorted.length === 0) return undefined;
+  return hist(...sorted.map((plan, i): Span => {
+    const next = sorted[i + 1]?.start;
+    const end = plan.ended ? Math.min(plan.start + plan.length, next ?? Infinity) : null;
+    return [plan.start, end, make(plan)];
+  }));
+}
+
+function worldOf(plans: { readonly leaves: readonly (readonly EntryPlan[])[]; readonly parents: readonly (readonly EntryPlan[])[] }): FeatureHistory[] {
+  const parentOf = (plan: EntryPlan, self: string): string | undefined => {
+    const parent = [undefined, 'P0', 'P1', 'F0'][plan.parent];
+    return parent === self ? undefined : parent;
+  };
+  const histories: (FeatureHistory | undefined)[] = [
+    ...LEAVES.map((id, i) => historyOf(plans.leaves[i]!, (plan) => {
+      const parent = parentOf(plan, id);
+      return leaf(id, plan.ring, FILLS[plan.fill]!, {
+        ...(parent === undefined ? {} : { parent }),
+        directDomain: plan.directDomain && parent !== undefined,
+      });
+    })),
+    ...PARENTS.map((id, i) => historyOf(plans.parents[i]!, () => aggregate(id))),
+  ];
+  return histories.filter((h): h is FeatureHistory => h !== undefined);
+}
+
+/** `at` に効いている `id` の自分の歴史の錨の記録。 */
+function recordAt(histories: readonly FeatureHistory[], id: FeatureId, at: TimePoint) {
+  const series = histories.find((h) => h.featureId === id)?.series;
+  if (series === undefined) return undefined;
+  const r = resolveAt(series, at, calendar);
+  if (r.kind !== 'present') return undefined;
+  const feature = r.entry.anchor.snapshot.features.find((f) => f.id === id);
+  return feature === undefined ? undefined : { entry: r.entry, feature };
+}
+
+describe('色が効く期間の隣は、年ごとの断面から作るグラフの隣と同じ（性質）', () => {
+  it('どの地物・どの年から書いても、期間の年ごとの隣が一致する', () => {
+    fc.assert(
+      fc.property(worldArb, fc.integer({ min: 0, max: 12 }), fc.boolean(), (plans, at, intoLater) => {
+        const histories = worldOf(plans);
+        const ids = LEAVES.map(fid);
+        const into = intoLater ? new Set(ids) : undefined;
+        const found = colorPeriodContacts(histories, ids, year(at), calendar, { intoLaterAnchors: into });
+        for (const id of ids) {
+          const first = recordAt(histories, id, year(at));
+          const actual = new Set<string>();
+          for (const contact of found.get(id) ?? []) {
+            for (const iv of contact.intervals) {
+              for (let y = iv.start.year; y < (iv.end?.year ?? HORIZON); y += 1) {
+                actual.add(`${String(y)}:${contact.feature.id}:${contact.feature.color.fillColor}`);
+              }
+            }
+          }
+          const expected = new Set<string>();
+          if (first !== undefined && first.feature.kind === 'leaf') {
+            for (let y = at; y < HORIZON; y += 1) {
+              const now = recordAt(histories, id, year(y));
+              if (now === undefined) continue;
+              // 色を書く記録: その年の歴史の錨と、intoLater なら同じ色の、より新しい年に始まる歴史の錨。
+              const written =
+                now.entry === first.entry ||
+                (intoLater && compare(now.entry.start, year(at), calendar) > 0 && colorInfoEqual(now.feature.color, first.feature.color));
+              if (!written) continue;
+              const features = existingSliceAt(histories, year(y), calendar).features;
+              const graph = buildAdjacencyFromLeaves(features);
+              for (const neighbor of graph.neighbors.get(id) ?? []) {
+                const fill = features.find((f) => f.id === neighbor)!.color.fillColor;
+                expected.add(`${String(y)}:${neighbor}:${fill}`);
+              }
+            }
+          }
+          expect([...actual].sort()).toEqual([...expected].sort());
+          expect(found.has(id)).toBe(first !== undefined);
+        }
+      }),
+      { numRuns: 400 },
+    );
+  });
+});

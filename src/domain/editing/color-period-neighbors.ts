@@ -27,12 +27,22 @@ export interface ColorPeriodOptions {
   readonly until?: ReadonlyMap<FeatureId, TimePoint> | undefined;
 }
 
+/** 色が効く期間に隣り合う面の記録 1 つと、隣り合う区間。 */
+export interface PeriodContact {
+  /** 隣の面の記録。 */
+  readonly feature: LeafFeature;
+  /** この塗り直しが隣の色も書く記録か。 */
+  readonly planned: boolean;
+  /** 隣り合う区間（古い順で、重ならない）。 */
+  readonly intervals: readonly TimeInterval[];
+}
+
 /** 色を書く記録 1 つ: 形と、見る区間と、見つけた隣。 */
 interface WrittenRecord {
   readonly id: FeatureId;
   readonly feature: LeafFeature;
   readonly interval: TimeInterval;
-  readonly neighbors: PeriodNeighbor[];
+  readonly contacts: PeriodContact[];
 }
 
 /**
@@ -46,15 +56,38 @@ export function colorPeriodNeighbors(
   calendar: Calendar,
   options: ColorPeriodOptions = {},
 ): ReadonlyMap<FeatureId, readonly PeriodNeighbor[]> {
-  const out = new Map<FeatureId, PeriodNeighbor[]>();
+  const out = new Map<FeatureId, readonly PeriodNeighbor[]>();
+  for (const [id, contacts] of colorPeriodContacts(histories, ids, anchorTime, calendar, options)) {
+    out.set(id, contacts.map(({ feature, planned, intervals }) => {
+      let days = 0;
+      let forever = false;
+      for (const iv of intervals) {
+        if (iv.end === null) forever = true;
+        else days += duration(iv.start, iv.end, calendar);
+      }
+      return { neighbor: feature.id, fill: feature.color.fillColor, planned, forever, days };
+    }));
+  }
+  return out;
+}
+
+/** {@link colorPeriodNeighbors} と同じ隣を、隣り合う区間のまま返す。 */
+export function colorPeriodContacts(
+  histories: readonly FeatureHistory[],
+  ids: Iterable<FeatureId>,
+  anchorTime: TimePoint,
+  calendar: Calendar,
+  options: ColorPeriodOptions = {},
+): ReadonlyMap<FeatureId, readonly PeriodContact[]> {
+  const out = new Map<FeatureId, PeriodContact[]>();
   // この塗り直しが色を書く記録（歴史の錨ごとの地物）。
   const written = new Map<AnchorEntry, Set<FeatureId>>();
   const citing = new Map<VertexId, WrittenRecord[]>();
   // 見る区間の終わりのうち最も新しいもの（終わりの無い区間があれば null）。これより新しい歴史の錨は見ない。
   let latest: TimePoint | null | undefined;
   for (const [id, spans] of colorWriteSpans(histories, ids, anchorTime, calendar, options.intoLaterAnchors)) {
-    const neighbors: PeriodNeighbor[] = [];
-    out.set(id, neighbors);
+    const contacts: PeriodContact[] = [];
+    out.set(id, contacts);
     const until = options.until?.get(id);
     for (const span of spans) {
       const writtenIds = written.get(span.entry);
@@ -68,7 +101,7 @@ export function colorPeriodNeighbors(
           ? interval.end
           : latest;
       }
-      const record: WrittenRecord = { id, feature: span.feature, interval, neighbors };
+      const record: WrittenRecord = { id, feature: span.feature, interval, contacts };
       const cited = new Set<VertexId>();
       for (const ring of span.feature.shape.rings) for (const vertexId of ring.vertexIds) cited.add(vertexId);
       for (const vertexId of cited) {
@@ -106,19 +139,7 @@ export function colorPeriodNeighbors(
         for (const record of sharing) {
           const together = sameLayerIntervals(record.feature, feature, [record.interval], [effective], existence, calendar);
           if (together.length === 0) continue;
-          let days = 0;
-          let forever = false;
-          for (const iv of together) {
-            if (iv.end === null) forever = true;
-            else days += duration(iv.start, iv.end, calendar);
-          }
-          record.neighbors.push({
-            neighbor: feature.id,
-            fill: feature.color.fillColor,
-            planned: written.get(entry)?.has(feature.id) === true,
-            forever,
-            days,
-          });
+          record.contacts.push({ feature, planned: written.get(entry)?.has(feature.id) === true, intervals: together });
         }
       }
     }

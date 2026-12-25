@@ -15,9 +15,9 @@
 //      The comparison is on the color, not the index: a palette may repeat a
 //      color, and a manual fill is not an index at all.
 //      色が効く期間（色を書く年の歴史の錨から、その地物の次の歴史の錨まで）のほかの年に隣り合う面
-//      （`periodNeighborsOf`）の色も避ける。避けるのに使うのは、色を書く年の隣を避けるのに要る段までの色だけで、
-//      期間の隣のために派生色の段は増やさない（色の数が際限なく増えない）。その中に空きが無ければ、色を書く年の隣と
-//      違う色のうち、同じ色で並ぶ期間が最も短い色（終わりの無い期間の件数、年数の順に比べ、同じなら番号の小さい色）。
+//      （`periodNeighborsOf`）の色も避ける。期間の隣を避けるために進んでよい派生色の段は、色を書く年の隣を避けるのに
+//      要る段の 1 つ先まで（`PERIOD_EXTRA_STEPS`。色の数が際限なく増えない）。そこまでに空きが無ければ、色を書く年の
+//      隣と違う色のうち、同じ色で並ぶ期間が最も短い色（終わりの無い期間の件数、日数の順に比べ、同じなら番号の小さい色）。
 //   3. The selected color is DERIVED from the fill via the single selection rule
 //      (color-math.deriveSelectedColor — 通常色より明るく鮮やか, FR-101 / 教訓 5.30).
 //
@@ -48,6 +48,12 @@ const KEEP_SEARCH_STEPS = 32;
 
 /** An empty pin map (the default: no manual fixed-colour neighbours to avoid). */
 const NO_PINS: ReadonlyMap<FeatureId, string> = new Map();
+
+/**
+ * 期間の隣を避けるために、色を書く年の隣を避けるのに要る段より先へ進んでよい派生色の段の数。基準色が 6 色なら、
+ * 期間の隣のために増える色は多くても 6 色。
+ */
+const PERIOD_EXTRA_STEPS = 1;
 
 /** {@link computeColorPlan} が期間の隣を引く口の既定（期間の隣を見ない）。 */
 const NO_PERIOD_NEIGHBORS: ReadonlyMap<FeatureId, readonly PeriodNeighbor[]> = new Map();
@@ -224,8 +230,8 @@ export function computeColorPlan(
     const costs = clashCosts(periodNeighbors.get(id), chosenCanonical, canonical);
     let cost = costs?.get(atIndex(index).canonical);
     if (costs !== undefined && cost !== undefined) {
-      // 探すのは、色を書く年の隣を避けるのに要った段の終わりまで（期間の隣のために派生色の段を増やさない）。
-      const end = (Math.floor(index / baseCount) + 1) * baseCount;
+      // 探すのは、色を書く年の隣を避けるのに要った段の 1 つ先の段の終わりまで。
+      const end = (Math.floor(index / baseCount) + 1 + PERIOD_EXTRA_STEPS) * baseCount;
       for (let i = index + 1; i < end && cost !== undefined; i += 1) {
         const candidate = atIndex(i).canonical;
         if (forbidden.has(candidate)) continue;

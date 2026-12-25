@@ -10,18 +10,21 @@ import { createAnchorEntry } from '../../domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { createStateSwapCommand, defineCommandKind } from '../../domain/command/command';
 import { createCommandResult } from '../../domain/command/result';
-import { DEFAULT_BASE_COLORS, deriveSelectedColor } from '../../domain/coloring';
+import { DEFAULT_BASE_COLORS, DEFAULT_PALETTE, colorAtIndex, deriveSelectedColor } from '../../domain/coloring';
+import { createEditProposal } from '../../domain/consistency/types';
+import { applyAddProposal } from '../../domain/editing/apply-add-proposal';
 import { createAggregateFeature, createLeafFeature, type Feature } from '../../domain/feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import type { DomainProject, FeatureHistory } from '../../domain/persistence/index';
 import { createShape, createTerritoryRing } from '../../domain/ring';
+import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore } from '../../domain/vertex';
 
 import { featureByIdAt } from '../live-lookup';
 import { maybeComposeAutoRecolor } from './recolor-binding';
 
-const [BLUE, ORANGE, GREEN, RED, PURPLE, YELLOW] = DEFAULT_BASE_COLORS as readonly [string, string, string, string, string, string];
+const [BLUE, ORANGE, , RED] = DEFAULT_BASE_COLORS as readonly [string, string, string, string];
 const MANUAL = '#123456';
 
 /** 角の頂点の番号。同じ番号を引く面どうしが隣り合う。 */
@@ -116,38 +119,44 @@ describe('色が効く期間に隣り合う面の色も避ける', () => {
   });
 });
 
-describe('パレットの色で避けきれない密な形', () => {
-  // X（200 年〜）の東に、年を分けて 7 つの面が入れ替わる。200 年の隣は青。
-  const neighbours = (greenEnd: number | null): FeatureHistory[] => [
-    hist([100, 250, leaf('H', EAST_RING, BLUE)]),
-    hist([250, 300, leaf('N0', EAST_RING, BLUE)]),
-    hist([300, 400, leaf('N1', EAST_RING, ORANGE)]),
-    hist([400, 450, leaf('N2', EAST_RING, GREEN)]),
-    hist([450, 700, leaf('N3', EAST_RING, RED)]),
-    hist([700, 900, leaf('N4', EAST_RING, PURPLE)]),
-    hist([900, 1100, leaf('N5', EAST_RING, YELLOW)]),
-    hist([1100, greenEnd, leaf('N6', EAST_RING, GREEN)]),
-  ];
+describe('基準色で避けきれない密な形', () => {
+  /** パレットの番号 `i` の色（6 番からは派生色）。 */
+  const colorAt = (i: number): string => colorAtIndex(DEFAULT_PALETTE, i);
   const x = hist([200, null, leaf('X', X_RING, BLUE)]);
+  // X（200 年〜）の東に、年を分けて面が入れ替わる。200 年の隣は青。
+  const AT_COMMIT = hist([100, 250, leaf('H', EAST_RING, BLUE)]);
+  /** 300 年から 100 年おきに、番号 `0..count-1` の色の隣が `years(i)` 年ずつ居る。 */
+  const successive = (count: number, years: (i: number) => number): FeatureHistory[] =>
+    Array.from({ length: count }, (_, i) =>
+      hist([300 + 100 * i, 300 + 100 * i + years(i), leaf(`N${String(i)}`, EAST_RING, colorAt(i))]));
 
-  it('確定した年の隣の色は必ず避け、残りは同じ色で並ぶ年数が最も少ない色を選ぶ。派生色は増やさない', () => {
-    // 緑の隣は 400〜450 年と 1100〜1120 年の 70 年。オレンジは 100 年、ほかは 200 年以上。
-    const { after } = add(project(neighbours(1120)), 200, x);
-    expect(fill(after, 'X', 200)).toBe(GREEN);
+  it('基準色が全部ふさがっていれば、1 段先の派生色で避ける', () => {
+    const { after } = add(project([AT_COMMIT, ...successive(6, () => 80)]), 200, x);
+    expect(fill(after, 'X', 200)).toBe(colorAt(6));
+    expect(DEFAULT_BASE_COLORS).not.toContain(colorAt(6));
+  });
+
+  it('1 段先の派生色までふさがっていれば、確定した年の隣の色を避け、同じ色で並ぶ年数が最も少ない色を選ぶ。2 段先の派生色は使わない', () => {
+    // 番号 8 の色の隣だけ 30 年、ほかは 80 年。
+    const { after } = add(project([AT_COMMIT, ...successive(12, (i) => (i === 8 ? 30 : 80))]), 200, x);
+    expect(fill(after, 'X', 200)).toBe(colorAt(8));
+    // 青は確定した年の隣の色なので、年数が最も少なくても選ばない。
+    const blueShortest = add(project([AT_COMMIT, ...successive(12, (i) => (i === 0 ? 1 : i === 8 ? 30 : 80))]), 200, x).after;
+    expect(fill(blueShortest, 'X', 200)).toBe(colorAt(8));
   });
 
   it('終わりの無い期間で同じ色の隣が居る色は、年数の決まった色より後に回す', () => {
-    const { after } = add(project(neighbours(null)), 200, x);
-    expect(fill(after, 'X', 200)).toBe(ORANGE);
+    const forever = hist([2000, null, leaf('F', EAST_RING, colorAt(8))]);
+    const { after } = add(project([AT_COMMIT, ...successive(12, (i) => (i === 8 ? 30 : i === 3 ? 50 : 80)), forever]), 200, x);
+    expect(fill(after, 'X', 200)).toBe(colorAt(3));
   });
 
   it('同じ入力なら同じ色。元に戻すと確定の前の記録に戻る', () => {
-    const root = project(neighbours(1120));
+    const root = project([AT_COMMIT, ...successive(12, (i) => (i === 8 ? 30 : 80))]);
     const first = add(root, 200, x);
     const second = add(root, 200, x);
     expect(second.after).toEqual(first.after);
     expect(first.command.undo(first.after).state).toBe(root);
-    expect(DEFAULT_BASE_COLORS).toContain(fill(first.after, 'X', 200));
   });
 });
 
@@ -160,6 +169,51 @@ describe('その確定で作成された地物の、より新しい年の歴史�
     expect([starts(after, 'X'), fill(after, 'X', 300), fill(after, 'X', 600)]).toEqual([[200, 500], ORANGE, ORANGE]);
     expect([starts(after, 'N'), fill(after, 'N', 600)]).toEqual([[0], BLUE]);
     expect(command.undo(after).state).toBe(root);
+  });
+
+  it('分割で作成された地物が 1500 年にも歴史の錨を持つ形: 1000 年に決まった色を 1500 年の歴史の錨も持ち、元の地物の色は変わらない', () => {
+    // 元の地物 P は 1500 年に歴史の錨を持つ。1000 年の分割で P の東が新しい地物 Q になり、Q も 1500 年に歴史の錨を持つ
+    // （分割が確定した後の記録の形を、そのまま組む）。Q は P の色を写して作成される。
+    const before = project([hist([1000, 1500, leaf('P', [...X_RING, 'e', 'f'], BLUE)], [1500, null, leaf('P', [...X_RING, 'e', 'f'], BLUE)])]);
+    const p = hist([1000, 1500, leaf('P', X_RING, BLUE)], [1500, null, leaf('P', X_RING, BLUE)]);
+    const q = hist([1000, 1500, leaf('Q', EAST_RING, BLUE)], [1500, null, leaf('Q', EAST_RING, BLUE)]);
+    const after: DomainProject = { ...before, histories: [p, q] };
+    const swap = createStateSwapCommand(defineCommandKind('test-split'), 'split', before, after, createCommandResult({ survived: [] }));
+    const command = maybeComposeAutoRecolor(swap, before, timePointYear(1000));
+    const state = command.execute(before).state;
+    expect([starts(state, 'Q'), fill(state, 'Q', 1000), fill(state, 'Q', 1500)]).toEqual([[1000, 1500], ORANGE, ORANGE]);
+    expect([starts(state, 'P'), fill(state, 'P', 1000), fill(state, 'P', 1500)]).toEqual([[1000, 1500], BLUE, BLUE]);
+    expect(command.undo(state).state).toBe(before);
+  });
+
+  it('追加の確定が、吸着先の動く年に新しい地物の歴史の錨を割った形（B154）でも、その歴史の錨は追加した年に決まった色を持つ', () => {
+    // K は 3000 年に角 k1 を動かす。2000 年に、k1 へ吸着した O を追加すると、O は 3000 年にも歴史の錨を持つ。
+    const ring = (id: string, corners: readonly (readonly [string, number, number])[]) => ({
+      feature: createLeafFeature(
+        asFeatureId(id), createBasicAttributes(id, 0, 0), createColorInfo(true, BLUE, deriveSelectedColor(BLUE), '#0d0d0d'),
+        createShape([createTerritoryRing(asRingId(`r-${id}`), corners.map(([v]) => asVertexId(v)))]),
+      ),
+      vertices: corners.map(([v, lon, lat]) => createVertex(asVertexId(v), { lon, lat })),
+    });
+    const k = ring('K', [['k0', 0, 10], ['k1', 10, 10], ['k2', 10, 0], ['k3', 0, 0]]);
+    const moved = ring('K', [['k0', 0, 10], ['k1', 8, 8], ['k2', 10, 0], ['k3', 0, 0]]);
+    const o = ring('O', [['k1', 10, 10], ['o1', 20, 10], ['o2', 20, 20], ['o3', 10, 20]]);
+    const entry = (name: string, start: number, end: number | null, piece: typeof k) =>
+      createAnchorEntry(
+        createAnchor(asAnchorId(name), createAnchorSnapshot([piece.feature], createVertexStore(piece.vertices))),
+        timePointYear(start), end === null ? null : timePointYear(end),
+      );
+    const before = project([{ featureId: k.feature.id, series: { entries: [entry('K@0', 0, 3000, k), entry('K@3000', 3000, null, moved)] } }]);
+    const added = applyAddProposal(
+      before,
+      createEditProposal(o.feature.id, timePointYear(2000), { feature: o.feature, vertices: o.vertices, sharedCandidateIds: new Map() }),
+      getCalendar('gregorian'),
+    );
+    expect(starts(added, 'O')).toEqual([2000, 3000]);
+    const swap = createStateSwapCommand(defineCommandKind('test-add'), 'add', before, added, createCommandResult({ survived: [] }));
+    const state = maybeComposeAutoRecolor(swap, before, timePointYear(2000)).execute(before).state;
+    expect([starts(state, 'O'), fill(state, 'O', 2000), fill(state, 'O', 3500)]).toEqual([[2000, 3000], ORANGE, ORANGE]);
+    expect([starts(state, 'K'), fill(state, 'K', 2000), fill(state, 'K', 3500)]).toEqual([[0, 3000], BLUE, BLUE]);
   });
 
   it('違う色を持つより新しい年の歴史の錨は変えない', () => {
