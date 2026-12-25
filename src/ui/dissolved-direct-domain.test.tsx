@@ -730,19 +730,52 @@ describe('最上位の地物として残った直轄領を 2 回以上直して�
     expect([1650, 1950].map((year) => stops(once, year))).toEqual([undefined, undefined]);
   });
 
-  it('解散と関わりの無い地物（ふつうの地物の後の年に直轄領の記録がある形）は、今までどおり後の年へ続く', () => {
+  it.each([
     // D は 0 年からふつうの最上位の地物で、1900 年から国 Q の直轄領の記録。D が直轄領として指す国は、どの年にも解散していない。
-    const before = project([
+    ['指す国がどの年にも解散していない', () => project([
       hist('Q', [{ year: 1900, ...country(['H', 'D'], 'Q') }]),
       hist('H', [{ year: 0, ...state('H', { parent: 'Q' }) }]),
       hist('D', [{ year: 0, ...state('D') }, { year: 1900, ...domainOf('Q') }]),
       hist('W', [{ year: 0, ...state('W') }]),
-    ]);
-    expect(dissolvedStayIn(existenceIndexOf(before.histories, calendar), F('D'), Y(1500))).toBeUndefined();
-    const moved = moveCorner(before, 1500);
+    ])],
+    // D は 0 年からふつうの最上位の地物で、1900 年から国 P の直轄領の記録。P は 1700〜1900 年に解散しているが、D の印の無い記録は
+    // 解散より前から続いている（解散の年に直してできた記録ではない）。
+    ['指す国は編集の年に解散しているが、印の無い記録は解散の前から続いている', () => project([
+      hist('P', [{ year: 1000, end: 1700, ...country(['H']) }, { year: 1900, ...country(['H', 'D']) }]),
+      hist('H', [{ year: 0, ...state('H', { parent: 'P' }) }]),
+      hist('D', [{ year: 0, ...state('D') }, { year: 1900, ...domainOf('P') }]),
+      hist('W', [{ year: 0, ...state('W') }]),
+    ])],
+  ] as const)('解散の年に直したのではない地物（ふつうの地物の後の年に直轄領の記録がある。%s）は、今までどおり後の年へ続く', (_name, make) => {
+    const before = make();
+    quiet(before);
+    expect(dissolvedStayIn(existenceIndexOf(before.histories, calendar), F('D'), Y(1800))).toBeUndefined();
+    const moved = moveCorner(before, 1800);
     expect(getVertex(verticesAt(moved, Y(1950)), asVertexId('d2'))?.coordinate).toEqual({ lon: 22, lat: 12 });
-    expect(roleOf(endHere(before, 'D', 0, 1500), 'D', 1950)).toBe('居ない');
-    expect(roleOf(merge(before, 1500, ['D', 'W']), 'D', 1950)).toBe('居ない');
+    expect(roleOf(endHere(before, 'D', 0, 1800), 'D', 1950)).toBe('居ない');
+    expect(roleOf(merge(before, 1800, ['D', 'W']), 'D', 1950)).toBe('居ない');
+  });
+
+  it('国の居る年に外へ移した直轄領（印の無い記録が、解散より前の年から続く）には、止まる年を答えない', () => {
+    // D は P の直轄領（1000〜1500 年）、ふつうの最上位の地物（1500〜1900 年）、Q の直轄領（1900 年〜）。P は 1700 年に終わる。
+    const root = project([
+      hist('P', [{ year: 1000, ...country(['H', 'D']) }, { year: 1500, end: 1700, ...country(['H']) }]),
+      hist('Q', [{ year: 1900, ...country(['D', 'W'], 'Q') }]),
+      hist('H', [{ year: 0, ...state('H', { parent: 'P' }) }]),
+      hist('D', [{ year: 1000, ...domainOf('P') }, { year: 1500, ...state('D') }, { year: 1900, ...domainOf('Q') }]),
+      hist('W', [{ year: 0, ...state('W', { parent: 'Q' }) }]),
+    ]);
+    quiet(root);
+    expect([1200, 1600, 1800, 1950].map((year) => roleOf(root, 'D', year))).toEqual(['Pの直轄領', '最上位', '最上位', 'Qの直轄領']);
+    expect([1600, 1800].map((year) => dissolvedStayIn(existenceIndexOf(root.histories, calendar), F('D'), Y(year)))).toEqual([undefined, undefined]);
+  });
+
+  it('直轄領の開始年を国が終わっている年の中へ動かし、その年に直した後でも、2 回目は同じ年で止まる', () => {
+    const before = interval(world(true), 'D', 1000, { op: ANCHOR_INTERVAL_OP.ChangeStart, newStart: Y(1750) });
+    const done = moveCorner(edit(before, 'D', 1750, rename), 1800);
+    expect(getVertex(verticesAt(done, Y(1850)), asVertexId('d2'))?.coordinate).toEqual({ lon: 22, lat: 12 });
+    for (const year of [1900, 1950, 3000]) expect(picture(done, year), String(year)).toEqual(picture(before, year));
+    quiet(done);
   });
 });
 

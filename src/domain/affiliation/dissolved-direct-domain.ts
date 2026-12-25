@@ -46,9 +46,8 @@ export function dissolvedStayAt(
 /**
  * {@link dissolvedStayAt} を、記録の索引から引く（確定も画面の予告も、この 1 本で答える）。答えるのは次の 2 つ。
  * - `at` の記録が、解散の年の直轄領（印のある記録）。
- * - `at` の記録が、解散の年の直轄領を直した後のふつうの地物で、後の年にまた直轄領の記録で存在する。直した後の記録には印が
- *   無いので、「この地物の直轄領の記録が指す上位領域のどれかが、`at` に解散している」ことで見分ける。印の無い記録の後の年に
- *   直轄領の記録があるだけの地物（解散と関わりが無い）には答えない。そういう地物の編集は、ほかの地物と同じく後の年へ続く。
+ * - `at` の記録が、解散の年の直轄領を直した後のふつうの地物で、後の年にまた直轄領の記録で存在する
+ *   （{@link editedWhileDissolved}）。
  */
 export function dissolvedStayIn(index: ExistenceIndex, id: FeatureId, at: TimePoint): DissolvedStay | undefined {
   const { calendar } = index;
@@ -59,13 +58,27 @@ export function dissolvedStayIn(index: ExistenceIndex, id: FeatureId, at: TimePo
   return stopsAt !== null && editedWhileDissolved(index, id, at) ? { stopsAt } : undefined;
 }
 
-/** `at` の記録が印の無い記録で、地物 `id` の直轄領の記録が指す上位領域のどれかが `at` に解散しているか。 */
+/**
+ * `at` の記録が、解散の年の直轄領を直してできた記録か。直した後の記録には印が無いので、次の形で見分ける: `at` の記録が印の
+ * 無い記録で、そこから古いほうへ途切れずに続く印の無い記録の、最初の年に、地物 `id` の直轄領の記録が指す上位領域のどれかが
+ * 解散している（直す確定は、解散の年から印の無い記録を書き始める）。
+ *
+ * 印の無い記録の後の年に直轄領の記録があるだけの地物には答えない。印の無い記録が解散より前の年から続いている地物（上位領域の
+ * 居る年に外へ移した直轄領など）は、解散の年に直したものではないので、編集はほかの地物と同じく後の年へ続く。
+ */
 function editedWhileDissolved(index: ExistenceIndex, id: FeatureId, at: TimePoint): boolean {
   const { calendar } = index;
-  const spans = index.spansOf.get(id) ?? [];
-  if (!spans.some((s) => s.directDomainOf === undefined && insideAny(at, [s.interval], calendar))) return false;
+  const spans = [...(index.spansOf.get(id) ?? [])].sort((a, b) => compare(a.interval.start, b.interval.start, calendar));
+  let first = spans.findIndex((s) => insideAny(at, [s.interval], calendar));
+  if (first < 0 || spans[first]!.directDomainOf !== undefined) return false;
+  for (; first > 0; first -= 1) {
+    const older = spans[first - 1]!;
+    const follows = older.interval.end !== null && compare(older.interval.end, spans[first]!.interval.start, calendar) === 0;
+    if (!follows || older.directDomainOf !== undefined) break;
+  }
+  const began = spans[first]!.interval.start;
   const owners = new Set(spans.flatMap((s) => (s.directDomainOf === undefined ? [] : [s.directDomainOf])));
-  return [...owners].some((ownerId) => insideAny(at, dissolvedIntervalsOf(index, ownerId), calendar));
+  return [...owners].some((ownerId) => insideAny(began, dissolvedIntervalsOf(index, ownerId), calendar));
 }
 
 /**
