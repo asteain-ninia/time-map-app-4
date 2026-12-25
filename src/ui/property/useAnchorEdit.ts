@@ -145,7 +145,7 @@ export function useAnchorEdit({
         return;
       }
       const series = before.domain.histories.find((h) => h.featureId === featureId)?.series;
-      const table = series === undefined ? undefined : anchorEditTable(series, featureId, anchorId);
+      const table = series === undefined ? undefined : anchorEditTable(series, featureId, anchorId, { histories: before.domain.histories, calendar });
       if (table === undefined) return;
       if (table.sources.older === undefined && table.sources.newer === undefined) {
         statusMessageStore.failure(S.refusedSoleAnchor);

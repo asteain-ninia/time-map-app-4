@@ -379,7 +379,7 @@ ${renderVideoFigure(`../videos/${page.video}.webm`, recordingHref)}
 ${renderStepList(steps)}
 </section>
 <section>
-<h2>操作前後のファイル</h2>
+<h2>開始時と保存後のファイル</h2>
 ${files}
 </section>
 <section>

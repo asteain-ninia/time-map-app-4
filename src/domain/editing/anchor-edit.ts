@@ -9,7 +9,10 @@
 
 import type { AnchorEntry, AnchorSeries } from '../anchor-series';
 import { colorInfoEqual, type BasicAttributes } from '../attributes';
-import { FEATURE_KIND, isDirectDomainLeaf, type Feature } from '../feature';
+import { FEATURE_KIND, isDirectDomainLeaf, withVanishedParentDetached, type Feature } from '../feature';
+import { isDissolvedAt } from '../hierarchy/existence';
+import type { FeatureHistory } from '../persistence/serialize';
+import type { Calendar } from '../time/calendar';
 import { samePointAcrossSeam } from '../geo/seam';
 import type { AnchorId, FeatureId, VertexId } from '../ids';
 import { sameRecordedShape } from '../shape-record';
@@ -163,9 +166,22 @@ function cellOf(target: AnchorEditRecord, source: AnchorEditRecord | undefined, 
   return sameValue(target, source, item) ? ANCHOR_EDIT_CELL.Same : ANCHOR_EDIT_CELL.Differs;
 }
 
-function recordOf(entry: AnchorEntry | undefined, featureId: FeatureId): AnchorEditRecord | undefined {
+/** 解散した直轄領を、地図と同じふつうの地物として見比べるための記録。 */
+interface AnchorEditReading {
+  readonly histories: readonly FeatureHistory[];
+  readonly calendar: Calendar;
+}
+
+function recordOf(
+  entry: AnchorEntry | undefined, featureId: FeatureId, reading: AnchorEditReading,
+): AnchorEditRecord | undefined {
   const feature = entry?.anchor.snapshot.features.find((f) => f.id === featureId);
-  return entry === undefined || feature === undefined ? undefined : { entry, feature };
+  if (entry === undefined || feature === undefined) return undefined;
+  // B530: 上位領域が終わった後の年には、直轄領の印と所属を外した姿を表示する。
+  // 錨編集も、各錨の始まりの年で同じ姿を読む。記録そのものはまだ書き換えない。
+  const released = isDirectDomainLeaf(feature) && feature.parentId !== undefined &&
+    isDissolvedAt(reading.histories, entry.start, reading.calendar)(feature.parentId);
+  return { entry, feature: released ? withVanishedParentDetached(feature) : feature };
 }
 
 /** 地物 `featureId` の系列の、錨 `anchorId` と両隣の錨を見比べる。錨がもう無ければ undefined。 */
@@ -173,13 +189,14 @@ export function anchorEditTable(
   series: AnchorSeries,
   featureId: FeatureId,
   anchorId: AnchorId,
+  reading: AnchorEditReading,
 ): AnchorEditTable | undefined {
   const index = series.entries.findIndex((e) => e.anchor.id === anchorId);
-  const target = recordOf(series.entries[index], featureId);
+  const target = recordOf(series.entries[index], featureId, reading);
   if (target === undefined) return undefined;
   const sources = {
-    [ANCHOR_EDIT_SOURCE.Older]: recordOf(series.entries[index - 1], featureId),
-    [ANCHOR_EDIT_SOURCE.Newer]: recordOf(series.entries[index + 1], featureId),
+    [ANCHOR_EDIT_SOURCE.Older]: recordOf(series.entries[index - 1], featureId, reading),
+    [ANCHOR_EDIT_SOURCE.Newer]: recordOf(series.entries[index + 1], featureId, reading),
   };
   return {
     target,
