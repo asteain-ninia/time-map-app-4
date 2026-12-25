@@ -135,6 +135,15 @@ describe('一周の輪を持つ面との重なり', () => {
     }
   });
 
+  it('追加した一周の面が普通の面と重なれば断り、離れていれば確定する', () => {
+    for (const [name, box, expected] of [
+      ['重なる', boxOf('b', 10, 50, 20, 70), OVER],
+      ['離れる', boxOf('b', 10, 20, 20, 50), PROCESS_STATUS.Committed],
+    ] as const) {
+      expect(add(project([one(plain('B', box), box)]), cap, CAP), name).toContain(expected);
+    }
+  });
+
   it('描いた年には離れていても、後の年に重なれば断る', () => {
     const wide: Points = [['w0', 0, 40], ['w1', 120, 40], ['w2', -120, 40]];
     const later = project([hist('A', [

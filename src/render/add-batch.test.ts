@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import {
   ADD_TOOL_KIND,
+  circleWorld,
+  flipCirclingSide,
   placeVertex,
   startSession,
   updatePreview,
@@ -172,13 +174,13 @@ describe('buildAddPrimitives — 描いている最中に見えるもの（増�
     let s = startSession(ADD_TOOL_KIND.Face);
     s = placeVertex(s, C(0, 0));
     s = placeVertex(s, C(90, 5));
-    s = placeVertex(s, C(181, 10));
+    s = placeVertex(s, C(180, 10));
     const red = buildAddPrimitives(s).filter(
       (p) => p.kind === 'line' && p.stroke === DEFAULT_ADD_STYLE.longEdgeStroke,
     );
     expect(red).toHaveLength(1);
     if (red[0]?.kind === 'line') {
-      expect(red[0].points).toEqual([{ lon: 181, lat: 10 }, { lon: 0, lat: 0 }]);
+      expect(red[0].points).toEqual([{ lon: 180, lat: 10 }, { lon: 0, lat: 0 }]);
     }
   });
 
@@ -200,5 +202,56 @@ describe('buildAddPrimitives — 描いている最中に見えるもの（増�
       (p) => p.kind === 'line' && p.stroke === DEFAULT_ADD_STYLE.longEdgeStroke,
     );
     expect(red).toHaveLength(0);
+  });
+});
+
+describe('世界を一周する輪郭の仮表示（FR-07）', () => {
+  const faceOf = (points: readonly (readonly [number, number])[]) =>
+    points.reduce((s, [lon, lat]) => placeVertex(s, C(lon, lat)), startSession(ADD_TOOL_KIND.Face));
+  const coast = [[-150, 62], [-90, 55], [-30, 66], [30, 50], [90, 64], [150, 58]] as const;
+  const linesOf = (prims: ReturnType<typeof buildAddPrimitives>) =>
+    prims.flatMap((p) => (p.kind === 'line' ? [p] : []));
+  const worldOf = (prims: ReturnType<typeof buildAddPrimitives>) =>
+    prims.flatMap((p) => (p.kind === 'shape' ? [p.world] : []));
+
+  it('海岸線を 1 周の破線にし、近い極の側を塗る。地図を横切る線を引かない', () => {
+    const prims = buildAddPrimitives(faceOf(coast));
+    const [line, ...rest] = linesOf(prims);
+    expect(rest).toEqual([]);
+    expect(line?.dashPx).toEqual(DEFAULT_ADD_STYLE.closingDashPx);
+    expect(line!.points.at(-1)!.lon - line!.points[0]!.lon).toBe(360);
+    expect(worldOf(prims)[0]?.bands[0]?.to).toBe(90);
+    expect(prims.filter((p) => p.kind === 'polygon')).toEqual([]);
+  });
+
+  it('反対側にすると、塗りが反対の極へ変わる', () => {
+    expect(worldOf(buildAddPrimitives(flipCirclingSide(faceOf(coast))))[0]?.bands[0]?.to).toBe(-90);
+  });
+
+  it('一周と決めた 1 点は、カーソルによらず緯度の円を描く。決める前は描かない', () => {
+    const one = updatePreview(faceOf([[20, -60]]), C(50, 10));
+    expect(worldOf(buildAddPrimitives(one))).toEqual([]);
+    const prims = buildAddPrimitives(circleWorld(one));
+    expect(worldOf(prims)[0]?.bands[0]).toMatchObject({ coast: [C(20, -60), C(380, -60)], to: -90 });
+  });
+
+  it('カーソルの位置に点を置くと一周する形は、置く前から塗る', () => {
+    const two = faceOf([[0, 60], [120, 60]]);
+    expect(worldOf(buildAddPrimitives(updatePreview(two, C(-120, 60))))).toHaveLength(1);
+    expect(worldOf(buildAddPrimitives(updatePreview(two, C(60, 70))))).toHaveLength(0);
+  });
+
+  it('最初の点へ戻ると、最初の点に輪を描く', () => {
+    const rings = (at: { lon: number; lat: number }) =>
+      buildAddPrimitives(updatePreview(faceOf(coast), at)).filter((p) => p.kind === 'handle');
+    expect(rings(C(210, 62))).toHaveLength(1);
+    expect(rings(C(200, 62))).toHaveLength(0);
+  });
+
+  it('ちょうど半周の辺を赤く描かない。極に点がある並びは今までの線で描く', () => {
+    const red = (prims: ReturnType<typeof buildAddPrimitives>) =>
+      linesOf(prims).filter((p) => p.stroke === DEFAULT_ADD_STYLE.longEdgeStroke);
+    expect(red(buildAddPrimitives(faceOf([[-170, 60], [10, 70], [100, 60]])))).toEqual([]);
+    expect(worldOf(buildAddPrimitives(faceOf([[-150, 70], [-30, 90], [90, 75]])))).toEqual([]);
   });
 });
