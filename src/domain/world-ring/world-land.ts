@@ -11,12 +11,12 @@ import { gridInteriorParameter } from '../geo/grid-edge';
 import { anchorLonToRef, LONGITUDE_PERIOD } from '../geo/seam';
 import { BOOLEAN_OP, difference, isOk, settledDifference, settledIntersection } from '../geometry/boolean-ops';
 import { toCell } from '../geometry/quantize';
-import type { GeoMultiPolygon } from '../geometry/types';
+import { EMPTY_MULTI_POLYGON, type GeoMultiPolygon } from '../geometry/types';
 import { areasMatchWithinRounding, isRoundingSliver, netLonLatArea } from '../promotion/subtract-across-seam';
-import type { Shape } from '../ring';
+import { POLE_SIDE, type Shape } from '../ring';
 import { createVertexStore, type Vertex } from '../vertex';
 import { vertexCoordKey } from '../vertex-weld';
-import { cornersFollowMeridians, isPole } from './pole-corner';
+import { cornersFollowMeridians, isPole, POLE_LAT } from './pole-corner';
 import { resolveWorldArea } from './recorded-shape';
 import { combineWorldAreas, normalizedWorldArea } from './world-area-ops';
 import {
@@ -84,12 +84,27 @@ const ONE_WORLD: GeoMultiPolygon = [[[
   createCoordinate(-180, -90), createCoordinate(180, -90), createCoordinate(180, 90), createCoordinate(-180, 90),
 ]]];
 
+/** 読める輪だけを持つ面の、緯度の範囲（南, 北）。 */
+function latitudeRange(area: WorldArea): readonly [number, number] {
+  const lats = area.flatMap(({ outer }) => {
+    const own = outer.points.map((p) => p.lat);
+    if (outer.kind === WORLD_RING_KIND.Circling) own.push(outer.poleSide === POLE_SIDE.North ? POLE_LAT : -POLE_LAT);
+    return own;
+  });
+  return [lats.reduce((a, b) => Math.min(a, b), POLE_LAT), lats.reduce((a, b) => Math.max(a, b), -POLE_LAT)];
+}
+
 /**
  * 2 つの土地の重なりを、西経 180 度から東経 180 度までの平らな多角形で返す。座標の丸めだけでできる細い片は除く。
- * 読めない輪があるか計算できなければ undefined。
+ * 計算に使えない面（{@link isCalculable}）があるか、計算できなければ undefined。極に触れる角の読み方が 2 通りある面も、
+ * 緯度の範囲が離れている相手とは、どちらの読み方でも重ならない。
  */
 export function worldOverlap(a: WorldArea, b: WorldArea): GeoMultiPolygon | undefined {
-  if (![...ringsOf(a), ...ringsOf(b)].every(isReadableRing)) return undefined;
+  if (!isCalculable(a) || !isCalculable(b)) {
+    if (![...ringsOf(a), ...ringsOf(b)].every(isReadableRing)) return undefined;
+    const [[southA, northA], [southB, northB]] = [latitudeRange(a), latitudeRange(b)];
+    return northA <= southB || northB <= southA ? EMPTY_MULTI_POLYGON : undefined;
+  }
   const [west, east] = [-LONGITUDE_PERIOD / 2, LONGITUDE_PERIOD / 2];
   const common = settledIntersection(operandArea(a, west, east), operandArea(b, west, east));
   const once = isOk(common) ? settledIntersection(common.result, ONE_WORLD) : common;
@@ -104,6 +119,9 @@ export function worldOverlapDeg2(a: WorldArea, b: WorldArea): number | undefined
 
 /**
  * `subject` の土地が、座標の丸めでできる細い片を除いて `clip` の中にあるか。計算できなければ偽。
+ *
+ * 極へ斜めの辺で触れる面も、両方を極の読み方（角へ続く辺は経線に沿う）で読んで比べる。偽にすると、同じ形どうしが
+ * 「違う」になる。地図に描く形で比べる必要のある所は、先に {@link isCalculable} で断る。
  *
  * 輪にはたどり直さず、展開した多角形の差を 1 周分だけ見る。残るのが丸めの片だけのとき、片は目盛りの上で潰れて輪に
  * ならず、差が断られるので、断られたら組み直す計算（`settledDifference`）で引く。
