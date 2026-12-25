@@ -45,6 +45,8 @@ export interface RailControlsProps {
   readonly fold: RailFoldLevel;
   /** 送り。`amount` は 1 / 10 / 100。 */
   readonly onStep: (unit: StepUnit, direction: StepDirection, amount: number) => void;
+  /** 送りのボタンを押したとき真、離したとき偽。押している間の送りは、ひと続きの移動。 */
+  readonly onStepHoldChange: (held: boolean) => void;
   /**
    * 送りの単位（年・月・日）。**持ち主はレール全体**（2026-09-07 の手直し）――
    * 目盛りの矢印キーも同じ単位で動くので、操作列の中に隠しておけない。
@@ -88,6 +90,7 @@ export function RailControls(props: RailControlsProps): JSX.Element {
   const {
     fold,
     onStep,
+    onStepHoldChange,
     unit,
     onUnitChange,
     playback,
@@ -216,11 +219,13 @@ export function RailControls(props: RailControlsProps): JSX.Element {
         label="◀100"
         ariaLabel={RAIL_STRINGS.stepBackLabel(100, unitLabel)}
         onStep={() => onStep(unit, -1, 100)}
+        onHoldChange={onStepHoldChange}
       />
       <StepButton
         label="100▶"
         ariaLabel={RAIL_STRINGS.stepForwardLabel(100, unitLabel)}
         onStep={() => onStep(unit, 1, 100)}
+        onHoldChange={onStepHoldChange}
       />
     </div>
   );
@@ -231,11 +236,13 @@ export function RailControls(props: RailControlsProps): JSX.Element {
         label="◀10"
         ariaLabel={RAIL_STRINGS.stepBackLabel(10, unitLabel)}
         onStep={() => onStep(unit, -1, 10)}
+        onHoldChange={onStepHoldChange}
       />
       <StepButton
         label="10▶"
         ariaLabel={RAIL_STRINGS.stepForwardLabel(10, unitLabel)}
         onStep={() => onStep(unit, 1, 10)}
+        onHoldChange={onStepHoldChange}
       />
     </div>
   );
@@ -423,6 +430,7 @@ export function RailControls(props: RailControlsProps): JSX.Element {
           className="timeline-step__button"
           ariaLabel={RAIL_STRINGS.stepBackLabel(1, unitLabel)}
           onStep={() => onStep(unit, -1, 1)}
+          onHoldChange={onStepHoldChange}
           icon="◀"
           label={RAIL_STRINGS.stepBackText}
           labelClassName="timeline-step__label"
@@ -431,6 +439,7 @@ export function RailControls(props: RailControlsProps): JSX.Element {
           className="timeline-step__button"
           ariaLabel={RAIL_STRINGS.stepForwardLabel(1, unitLabel)}
           onStep={() => onStep(unit, 1, 1)}
+          onHoldChange={onStepHoldChange}
           label={RAIL_STRINGS.stepForwardText}
           iconAfter="▶"
           labelClassName="timeline-step__label"
@@ -619,26 +628,30 @@ function ZoomButtons(props: {
   );
 }
 
-/** 押しっぱなしで送り続けるボタン（現行の `useLongPress` をそのまま使う）。 */
+/** 押しっぱなしで送り続けるボタン。キーボードでも押せる。 */
 function StepButton(props: {
   readonly ariaLabel: string;
   readonly onStep: () => void;
+  readonly onHoldChange: (held: boolean) => void;
   readonly label?: string;
   readonly icon?: string;
   readonly iconAfter?: string;
   readonly className?: string;
   readonly labelClassName?: string;
 }): JSX.Element {
-  const press = useLongPress(props.onStep);
+  const press = useLongPress(props.onStep, props.onHoldChange);
   return (
     <button
       type="button"
       className={props.className ?? 'rail__button'}
       aria-label={props.ariaLabel}
       title={props.ariaLabel}
-      onPointerDown={press.onPointerDown}
-      onPointerUp={press.onPointerUp}
-      onPointerLeave={press.onPointerLeave}
+      {...press}
+      onClick={(e) => {
+        // Enter・Space では pointerdown が来ず、detail が 0 の click だけが来る（押し続けると続けて来る）。
+        // マウスとタッチの click は detail が 1 以上で、押したときにもう動いている。
+        if (e.detail === 0) props.onStep();
+      }}
     >
       {props.icon !== undefined && <span aria-hidden="true">{props.icon}</span>}
       {props.label !== undefined && (

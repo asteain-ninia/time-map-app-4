@@ -1,28 +1,27 @@
-// Render-layer camera FIT (U17): compute the camera that frames a world bbox.
+// 世界座標の外接矩形を画面に収めるカメラを算出する、描画層の計算（U17）。
 //
-// FR-11's `initialCamera` frames the WHOLE world; this frames an ARBITRARY world
-// bounding box (a selected feature's extent) so a「錨一覧」/ timeline-origin
-// selection can snap the view onto that feature (task HB5-3). Pure and
-// viewport-only (independent of the current camera), mirroring `fitWorldZoom` /
-// `initialCamera`: it proposes a fresh U16 `Camera` value; U16 stores it through
-// the single `writeCamera` path (単一真実源 — the render layer never holds camera
-// STATE, 教訓 5.29 / camera.ts).
+// FR-11 の `initialCamera` が世界全体を収めるのに対し、このモジュールは任意の世界座標の外接矩形を
+// 収める。選択した地物の範囲を収めることで、「錨一覧」や時間軸の起点の選択時に、
+// その地物へ表示を即座に合わせられる（タスク HB5-3）。`fitWorldZoom` や `initialCamera` と同様に、
+// 現在のカメラに依存せず表示領域だけを使う純粋関数である。
+// 新しい U16 の `Camera` 値を提案するにとどまり、U16 が `writeCamera` を通じてのみ保存する。
+// カメラの状態を保存する場所は 1 か所だけであり、描画層は状態を持たない（教訓 5.29、camera.ts）。
 //
-// LONGITUDE is a CONTINUOUS scalar (U05): the caller passes bounds already aligned
-// to a continuous run (a feature straddling the antimeridian comes in as e.g.
-// [170, 190], not the folded [170, −170]), so the midpoint / span are the natural
-// short-way framing and the produced `centerLon` stays continuous (no fold here —
-// the renderer wraps at draw time). LATITUDE is NOT periodic, so the center is
-// clamped to the world's physical [−90, 90] via the single `clampLat` boundary.
+// 経度は連続した値として扱う（U05）。呼び出し側は連続した範囲にそろえた境界を渡す。
+// たとえば日付変更線をまたぐ地物は、範囲 [-180, 180) に収めた [170, −170] ではなく [170, 190]
+// として渡す。このため中点と幅は自然に短い側の範囲になり、返される `centerLon` も連続した値のまま
+// 保たれる。ここでは範囲 [-180, 180) に収める処理を行わない。周回のずれは、描画側が描くときに
+// ±360° の複製で扱う。
+// 緯度は周期的ではないため、中心緯度は `clampLat` の 1 か所を通して世界の物理的な範囲 [−90, 90] に
+// 制限する。
 
 import { clampLat, clampZoom, type Camera, type Viewport, type ZoomRange } from './camera';
 import { initialCamera } from './vtransform';
 
 /**
- * A world-space axis-aligned bounding box in the SAME continuous (lon, lat)
- * coordinates the renderer draws with. `minLon <= maxLon` and `minLat <= maxLat`;
- * a degenerate (zero-span) box is allowed (a point feature) — that axis then
- * imposes no zoom constraint and the clamp decides the final zoom.
+ * 描画処理と同じ連続した `(lon, lat)` 座標系で表した、世界座標の軸平行な外接矩形。
+ * `minLon <= maxLon` かつ `minLat <= maxLat` を満たす。点情報のような幅が 0 のつぶれた外接矩形も
+ * 許容する。その軸はズームを制限せず、最終的なズームはクランプで決まる。
  */
 export interface WorldBounds {
   readonly minLon: number;
@@ -32,35 +31,38 @@ export interface WorldBounds {
 }
 
 /**
- * Default fit padding: the extra margin added on EACH side of the content, as a
- * fraction of the content's span (task HB5-3「パディング~20%」). At 0.2 the framed
- * feature occupies the central ~1/(1 + 2·0.2) ≈ 71% of each axis, leaving a ~20%
- * gutter on every side so the shape is not flush against the viewport edge.
+ * fit 時の既定の余白比率。対象の幅に対する割合として各辺に加える余白を表す（タスク HB5-3
+ * 「パディング~20%」）。値が 0.2 のとき、対象は各軸の中央 約 1/(1 + 2·0.2) ≈ 71% を占める。
+ * 各辺に約 20% の余白ができるため、形状が表示領域の端に接しない。
  */
 export const DEFAULT_FIT_PADDING_RATIO = 0.2;
 
-/** Options for {@link cameraForBounds}. */
+/** {@link cameraForBounds} のオプション。 */
 export interface FitOptions {
-  /** Margin per side as a fraction of the span (default {@link DEFAULT_FIT_PADDING_RATIO}). */
+  /** 対象の幅に対する各辺の余白の割合。既定値は {@link DEFAULT_FIT_PADDING_RATIO} である。 */
   readonly paddingRatio?: number;
-  /** The inclusive zoom clamp (FR-10 / U16 zoomMin/zoomMax). Applied via {@link clampZoom}. */
+  /**
+   * 両端を含むズームの制限範囲（FR-10、U16 の zoomMin / zoomMax）。
+   * {@link clampZoom} を通して適用する。
+   */
   readonly range?: ZoomRange;
 }
 
 /**
- * The camera that frames `bounds` inside `viewport`, centered on the box with the
- * LARGEST zoom (CSS px per degree) at which the padded box still fits BOTH axes —
- * whichever axis is the tighter constraint wins, so the content never overflows.
+ * `bounds` を `viewport` 内に収めるカメラを返す。外接矩形の中心に合わせ、余白込みの矩形が両軸とも
+ * 収まる最大のズーム（1 度あたりの CSS px）を選ぶ。より制約の厳しい軸に合わせて決めるため、
+ * 対象が表示領域からはみ出ない。
  *
- * Degenerate handling (病的入力の安全性, same discipline as `fitWorldZoom`):
- *   - a zero-span axis (e.g. a point feature, or a viewport not yet measured)
- *     imposes NO zoom constraint (its fit-zoom is +∞); if BOTH axes are degenerate
- *     the raw zoom is +∞, which {@link clampZoom} saturates to the range's MAX zoom
- *     — so a point snaps to the closest allowed zoom centered on itself, never NaN.
- *   - the result zoom is ALWAYS finite-positive (clampZoom guarantees it), so the
- *     produced camera is safe to feed straight into the world↔screen transform.
+ * つぶれた入力の扱い（`fitWorldZoom` と同じく、病的入力に対する安全性を確保する）。
  *
- * Pure; the input is not mutated (a fresh `Camera` is returned, 教訓 5.17).
+ * - 幅が 0 の軸はズームを制限せず、fit ズームを +∞ とする。点情報や未計測の表示領域などが該当する。
+ *   両軸ともつぶれている場合、制限前のズームは +∞ になる。
+ *   これは {@link clampZoom} によって範囲の最大ズームに丸められるため、点情報は自身を中心として
+ *   許可された最も近いズームに収まり、NaN にはならない。
+ * - `clampZoom` が保証するため、結果のズームは常に有限かつ正の値になる。
+ *   生成されたカメラは、そのまま世界座標と画面座標の変換に渡してよい。
+ *
+ * 純粋関数であり、入力を変更せずに新しい `Camera` を返す（教訓 5.17）。
  */
 export function cameraForBounds(
   bounds: WorldBounds,
@@ -75,13 +77,13 @@ export function cameraForBounds(
   const centerLon = (bounds.minLon + bounds.maxLon) / 2;
   const centerLat = clampLat((bounds.minLat + bounds.maxLat) / 2);
 
-  // Padded span = content span grown by `paddingRatio` on each side.
+  // 余白込みの幅を求める。対象の幅の両側に `paddingRatio` 分を加える。
   const spanFactor = 1 + 2 * paddingRatio;
   const paddedLon = Math.max(0, bounds.maxLon - bounds.minLon) * spanFactor;
   const paddedLat = Math.max(0, bounds.maxLat - bounds.minLat) * spanFactor;
 
-  // Per-axis fit zoom (px/deg). A zero padded span or a degenerate viewport axis
-  // yields +∞ (no constraint from that axis) rather than a 0/0 = NaN.
+  // 各軸の fit ズーム（px/deg）を求める。余白込みの幅が 0、または表示領域の軸がつぶれている場合は、
+  // 0/0 の NaN を避けて +∞ とし、その軸の制限を外す。
   const zoomForLon =
     paddedLon > 0 && Number.isFinite(viewport.widthCss) && viewport.widthCss > 0
       ? viewport.widthCss / paddedLon
@@ -91,31 +93,33 @@ export function cameraForBounds(
       ? viewport.heightCss / paddedLat
       : Number.POSITIVE_INFINITY;
 
-  // The tighter axis wins; clampZoom bounds it into the FR-10 / U16 range and
-  // maps a degenerate +∞ (both axes unconstrained) to the range MAX.
+  // より制約の厳しい軸を採用する。`clampZoom` で FR-10 / U16 の範囲に収め、両軸とも制限なしの +∞ は
+  // 範囲の最大値へ丸める。
   const zoom = clampZoom(Math.min(zoomForLon, zoomForLat), options.range);
 
   return { centerLon, centerLat, zoom };
 }
 
 /**
- * The camera for a fit that may have NOTHING to frame: `bounds` when there is an
- * extent, else the FR-11 既定視点 (`initialCamera` — world fit, center 0/0) with the
- * SAME zoom clamp applied. The 表示 →「全体表示」command uses it, so its two branches
- * cannot diverge on the FR-10 clamp policy (単一真実源).
+ * 収める対象が存在しない場合もある fit 用のカメラを返す。
+ * `bounds` があるときはその範囲を収め、無いときは FR-11 の既定視点（中心 0/0 で世界全体を収める
+ * `initialCamera`）に同じズーム制限を適用して返す。表示 →「全体表示」コマンドがこれを使うため、
+ * 2 つの分岐で FR-10 の制限方針が食い違わないようにここだけで決める。
  *
- * The clamp on the fallback is load-bearing (review fix). `initialCamera` is a pure
- * viewport→camera proposal and knows nothing of the user's zoomMin/zoomMax, so writing
- * it RAW could:
- *   - strand the camera OUTSIDE `effectiveZoomRange` when the settings' zoomMax is below
- *     this viewport's world-fit zoom (the schema allows it) — the defect class
- *     canvas2d-renderer already fixed once, where a stranded zoom makes the next wheel
- *     notch clamp in the OPPOSITE direction to the gesture; and
- *   - write zoom 0 when called before layout (`fitWorldZoom` reports 0 for an unmeasured
- *     viewport by design), which draws nothing until the next notch.
- * Routing it through `clampZoom` maps both cases into the allowed window.
+ * 代わりの値への制限処理は、レビュー修正で判明した必須の処置である。
+ * `initialCamera` は表示領域からカメラを提案するだけの関数であり、利用者の zoomMin / zoomMax を
+ * 知らない。そのため値をそのまま書き込むと、次の 2 つの問題が起き得る。
  *
- * Pure; `bounds === null` is the explicit「枠にすべき物が無い」input (教訓 5.18 明示的空).
+ * - 設定の zoomMax がこの表示領域の世界全体表示ズームより低い場合（スキーマ上は許可される）、
+ *   カメラが `effectiveZoomRange` の外に取り残される。これは canvas2d-renderer で一度修正した
+ *   不具合と同種であり、次のホイール操作で操作とは逆方向にズームが制限される。
+ * - レイアウト前に呼び出された場合、`fitWorldZoom` が仕様どおり未計測の表示領域に対してズーム 0 を
+ *   返すため、次のホイール操作まで何も描画されない。
+ *
+ * `clampZoom` を通すことで、どちらの場合も許可された範囲に収める。
+ *
+ * 純粋関数である。`bounds === null` は「枠にすべき物が無い」ことを明示的に表す入力である
+ * （教訓 5.18）。
  */
 export function cameraForFit(
   bounds: WorldBounds | null,

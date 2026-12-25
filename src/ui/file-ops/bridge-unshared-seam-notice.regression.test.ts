@@ -2,7 +2,7 @@
 import { expect, it, vi } from 'vitest';
 import { history, leafTile } from '../../domain/deletion/fixtures';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
-import { serialize, type DomainProject } from '../../domain/persistence';
+import { checkConsistency, serialize, type DomainProject } from '../../domain/persistence';
 import { buildFileCommandPorts, type FileOpsHost } from './bridge';
 import { dropLoadCommand, openBackupCommand, openCommand } from './file-commands';
 
@@ -50,4 +50,63 @@ it.each(['menu','drop','backup'] as const)('%s: 反映のあとだけ1回、修�
   expect(promptRepair).not.toHaveBeenCalled();
   expect(reportUnsharedSeams).toHaveBeenCalledOnce();
   expect(reportUnsharedSeams).toHaveBeenCalledWith(1);
+});
+
+// 数えるのは時間がかかるので、宿主が予約の口（runAfterReflect）を持つときは、反映の後へ回す。
+it.each(['menu','drop','backup'] as const)('%s: 予約の口があれば、開く間は数えず、口が進めた後で1回知らせる',async route=>{
+  const {host,order,reportUnsharedSeams}=setup();
+  const later:{steps:Generator<void,unknown,void>;finish:(rows:never)=>void}[]=[];
+  const ports=buildFileCommandPorts({...host,runAfterReflect:(steps,finish)=>{
+    order.push('later');later.push({steps,finish:finish as (rows:never)=>void});
+  }});
+  if(route==='menu') await openCommand(ports);
+  if(route==='drop') await dropLoadCommand(ports,'drop.gimoza');
+  if(route==='backup') await openBackupCommand(ports,async()=> 'g1');
+  expect(order.map(x=>x.split(':')[0])).toEqual(['reflect','later']);
+  expect(reportUnsharedSeams).not.toHaveBeenCalled();
+  expect(later).toHaveLength(1);
+  // 渡された計算は、まだ 1 歩も進んでいない（最初の区切りがこれから来る）。
+  const {steps,finish}=later[0]!;
+  let step=steps.next();
+  expect(step.done).toBe(false);
+  expect(reportUnsharedSeams).not.toHaveBeenCalled();
+  while(step.done!==true) step=steps.next();
+  finish(step.value as never);
+  expect(reportUnsharedSeams).toHaveBeenCalledOnce();
+  expect(reportUnsharedSeams).toHaveBeenCalledWith(1);
+});
+
+it('開くときの検査は、共有頂点でつながっていない境を数えない',()=>{
+  const {host}=setup();
+  const ports=buildFileCommandPorts(host);
+  const a=leafTile('A',0,0,10,10),b=leafTile('B',10,0,10,10);
+  const project:DomainProject={histories:[
+    history('A',[{year:0,features:[a.feature],vertices:a.vertices}]),
+    history('B',[{year:0,features:[b.feature],vertices:b.vertices}]),
+  ],settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP};
+  // 同じ材料を、検査の同期の口は 1 件の知らせとして数える。
+  expect(checkConsistency(project,CAL).notices).toHaveLength(1);
+  expect(ports.checkConsistency(project,CAL)).toEqual({ok:true,inconsistencies:[]});
+});
+
+it('境が無ければ、予約の口が進めた後も知らせない',async()=>{
+  const {host,reportUnsharedSeams}=setup();
+  const a=leafTile('A',0,0,10,10),b=leafTile('B',10,0,10,10,undefined,[a]);
+  const clean:DomainProject={histories:[
+    history('A',[{year:0,features:[a.feature],vertices:a.vertices}]),
+    history('B',[{year:0,features:[b.feature],vertices:b.vertices}]),
+  ],settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP};
+  const ran=vi.fn();
+  const ports=buildFileCommandPorts({...host,
+    api:{...host.api,load:async()=>({ok:true as const,path:'clean.gimoza',manifest:serialize(clean),baseMapImage:new Uint8Array()})},
+    reflectProject:vi.fn(),
+    runAfterReflect:(steps,finish)=>{
+      let step=steps.next();
+      while(step.done!==true) step=steps.next();
+      finish(step.value);ran();
+    },
+  });
+  await openCommand(ports);
+  expect(ran).toHaveBeenCalledOnce();
+  expect(reportUnsharedSeams).not.toHaveBeenCalled();
 });
