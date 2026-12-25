@@ -533,6 +533,66 @@ describe('F4 の形で終わらせた後に、終わりを外す（2026-11-08 �
     if (begun.result.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`競合で止まらなかった: ${begun.result.status}`);
     expect(begun.result.conflicts.map((c) => [String(c.a.featureId), String(c.b.featureId)].sort())).toEqual([['N', 'X']]);
   });
+
+  /** 連合 U の終了年の編集 `intent` を、面 X（`from`〜`until` 年）を置いた記録に当て、聞かれた重なり（相手と、重なり始める年）を返す。 */
+  function askedWithX(root: DomainProject, intent: ReturnType<typeof buildSetEndIntent>, from: number, until: number | null): unknown[] {
+    const x = leafTile('X', 2, 2, 6, 6);
+    const placed = project([
+      ...root.histories,
+      { featureId: fid('X'), series: { entries: [createAnchorEntry(anchorOf('anc-X', [x.feature], x.vertices), Y(from), until === null ? null : Y(until))] } },
+    ]);
+    expect(incons(placed)).toEqual([]);
+    let n = 0;
+    const begun = createLiveIntervalBinding({
+      getRoot: () => placed,
+      nextVertexId: () => asVertexId(`iv${String((n += 1))}`),
+      nextRingId: () => asRingId(`ir${String((n += 1))}`),
+    }).start(intent);
+    if (!begun.ok) throw new Error(`断られた: ${JSON.stringify(begun.reason)}`);
+    if (begun.result.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`競合で止まらなかった: ${begun.result.status}`);
+    return begun.result.conflicts.map((c) => [
+      [String(c.a.featureId), String(c.b.featureId)].includes('X'),
+      c.time.kind === 'range' ? c.time.from.year : c.time.at.year,
+    ]);
+  }
+  const lastOf = (root: DomainProject, id: string) => root.histories.find((h) => h.featureId === fid(id))!.series.entries.at(-1)!;
+
+  it('州が終わって国も連合も存在しなくなった後に、連合の終了年に年を書くと、最後に存在した年からその年まで連合が直轄領を持って続く。その土地に別の地物 X が置かれていれば、競合解決のダイアログで止まる', () => {
+    const ended = live(lone(), buildEndHereIntent(fid('A'), lone().histories[2]!.series.entries[0]!.anchor.id, Y(1500))).state;
+    const intent = buildSetEndIntent(fid('U'), lastOf(ended, 'U').anchor.id, Y(1800));
+
+    const extended = live(ended, intent);
+    expectSound(ended, extended, [1499, 1500, 1799, 1800]);
+    // 国 N の記録が連合を指して残っているので、連合は 1 枚の面でなく、直轄領を束ねる集約地物として続く。
+    for (const [year, kind] of [[1499, 'aggregate'], [1500, 'aggregate'], [1799, 'aggregate'], [1800, undefined]] as const) {
+      expect([year, byId(extended.state, year).get('U')?.kind]).toEqual([year, kind]);
+    }
+    expect(childrenAt(extended.state, 'U', 1600)).toHaveLength(1);
+    // 重なりを見始める年と自動配色を合わせる年は、連合が最後に存在した年（書いた終了年の 1800 年ではない）。
+    let n = 0;
+    const prepared = createLiveIntervalBinding({
+      getRoot: () => ended,
+      nextVertexId: () => asVertexId(`iv${String((n += 1))}`),
+      nextRingId: () => asRingId(`ir${String((n += 1))}`),
+    }).prepare([intent]);
+    expect(prepared.ok && [prepared.proposal.anchorTime.year, prepared.recolorAt.year]).toEqual([1500, 1500]);
+
+    // X が居るのは 1600〜1700 年だけ。書いた終了年（1800 年）より前に終わる面とも、重なりを確認する。
+    expect(askedWithX(ended, intent, 1600, 1700)).toEqual([[true, 1600]]);
+    expect(askedWithX(ended, intent, 1600, null)).toEqual([[true, 1600]]);
+  });
+
+  it('連合の終了年が、連合が最後に存在した年より新しい年に書いてある形: 終了年を消しても、より新しい年へ変更しても、最後に存在した年から先の重なりを確認する', () => {
+    // 連合 U に終了年 1700 を書いてから、州 A を 1500 年で終わらせる。1500〜1700 年は、連合の記録はあるが存在しない。
+    const written = live(lone(), buildSetEndIntent(fid('U'), lastOf(lone(), 'U').anchor.id, Y(1700))).state;
+    const ended = live(written, buildEndHereIntent(fid('A'), written.histories.find((h) => h.featureId === fid('A'))!.series.entries[0]!.anchor.id, Y(1500))).state;
+    expect([1499, 1500, 1699].map((year) => byId(ended, year).get('U')?.kind)).toEqual(['aggregate', undefined, undefined]);
+    const anchorId = ended.histories.find((h) => h.featureId === fid('U'))!.series.entries.find((e) => e.end?.year === 1700)!.anchor.id;
+
+    // X が居るのは 1550〜1650 年だけ（元の終了年 1700 年より前）。
+    expect(askedWithX(ended, buildSetEndIntent(fid('U'), anchorId, null), 1550, 1650)).toEqual([[true, 1550]]);
+    expect(askedWithX(ended, buildSetEndIntent(fid('U'), anchorId, Y(1800)), 1550, 1650)).toEqual([[true, 1550]]);
+  });
 });
 
 // --- F4 の審査（GPT の 1 回目）: 一緒に終わるものの一覧を、全部の処理が終わった後の記録から組む --------------

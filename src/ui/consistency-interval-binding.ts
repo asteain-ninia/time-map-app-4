@@ -236,6 +236,7 @@ function editIntervalState(
       readonly cascaded: readonly CascadedEnd[];
       readonly restored: readonly RestoredChild[];
       readonly leafPeriods: readonly LeafPeriod[];
+      readonly landGained: readonly TimeInterval[];
     }
   | { readonly ok: false; readonly reason: IntervalRejectReason } {
   if (intervalIntentChangesNothing(root, intent)) return { ok: false, reason: { code: 'noChange' } };
@@ -291,6 +292,7 @@ function editIntervalState(
     cascaded: edited.cascaded,
     restored: edited.restored,
     leafPeriods: edited.leafPeriods,
+    landGained: edited.landGained,
   };
 }
 
@@ -650,10 +652,11 @@ export function editRecordSteps(
       restored.push(...edited.restored);
       leafPeriods.push(...edited.leafPeriods);
       const effectAt = intervalEffectTime(before, step);
-      // 終了年を書いた集約地物は、最後に存在した年（書いた歴史の錨の終わりより古いことがある）から末端地物として続く。
-      // 自動配色も、その年の隣り合いから合わせる。
-      const stepEffectAt = edited.leafPeriods
-        .map((period) => period.interval.start)
+      // 終了年を書いた集約地物は、最後に存在した年（書いた歴史の錨の終わりより古いことがある）から、1 枚の面か、直轄領を
+      // 束ねる集約地物として続く。自動配色も、その年の隣り合いから合わせる。知らせに出す区間（`leafPeriods`。処理後も
+      // 1 枚の面のままの分だけ）でなく、形を持つようにした区間で数える。
+      const stepEffectAt = edited.landGained
+        .map((interval) => interval.start)
         .reduce((a, b) => (compareTime(a, b, calendar) <= 0 ? a : b), effectAt);
       effects.push(stepEffectAt);
       recolorAt = stepEffectAt;

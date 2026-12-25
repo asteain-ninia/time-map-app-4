@@ -795,9 +795,16 @@ export type FeatureIntervalEditResult =
        * 編集した集約地物の、延ばした期間のうち下位領域の居ない区間を末端地物にしたもの（B74。古い順）。開始年を前へ
        * 動かした期間は区間の終わりの年の形（`source` が `following`）、終わりを外す・後ろへ延ばした期間は下位領域を
        * 戻した後に残る区間を直前の年の形（`preceding`）で写す。空の記録が指していて作り替えで集約地物＋直轄領に
-       * 戻った分は含まない（処理後の記録で末端地物のままの区間だけ。B428）。
+       * 戻った分は含まない（処理後の記録で末端地物のままの区間だけ。B428）。画面の知らせに使う。
        */
       readonly leafPeriods: readonly LeafPeriod[];
+      /**
+       * 編集した集約地物が、延ばした期間のうち下位領域の居ない区間に形を持つようにした区間（古い順）。`leafPeriods` と違い、
+       * 作り替えで集約地物＋直轄領に戻った分も入る（どちらの記録でも、その年から編集した地物の土地が地図に現れる）。
+       * 確定の手続きは、この区間の始まりから重なりを見て、自動配色を合わせる。知らせの区間（`leafPeriods`）で数えると、
+       * 連合＞国＞州で州が終わった後の連合の終了年を書いたときに、直轄領を持って続く年の重なりを見ない。
+       */
+      readonly landGained: readonly TimeInterval[];
     }
   /** `reason === null` は「自分の系列が無い」（呼び手が錨の id を添えて断る）。 */
   | { readonly ok: false; readonly reason: RejectReason | null };
@@ -1478,6 +1485,7 @@ export function editFeatureInterval(
     cascaded: cascadedEnds(histories, finalHistories, featureId, calendar),
     restored: first.value.restored,
     leafPeriods: leafPeriodsInFinal,
+    landGained: leafPeriods.map((period) => period.interval),
   };
 }
 
