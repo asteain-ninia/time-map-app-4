@@ -328,6 +328,100 @@ describe('種を固定した乱数の形', () => {
   }, 60_000);
 });
 
+// --- 海岸を使い回して続ける演算 --------------------------------------------------
+
+interface Partner {
+  readonly kind: 'circle' | 'neighbour' | 'same' | 'blob';
+  readonly area: WorldArea;
+  readonly has: (point: WorldCoordinate) => boolean;
+}
+
+/** 辺の真ん中（目盛りへ丸めた点）を、ところどころに足す。 */
+const withMiddles = (random: Random, points: readonly WorldCoordinate[]): WorldCoordinate[] =>
+  points.flatMap((a, i) => {
+    if (random() < 0.5) return [a];
+    const b = points[(i + 1) % points.length]!;
+    const lon = fold(a.lon + fold(b.lon - a.lon) / 2);
+    return [a, createCoordinate(Math.round(lon * 1e7) / 1e7, Math.round(((a.lat + b.lat) / 2) * 1e7) / 1e7)];
+  });
+
+/** `area` の頂点に 1 点で接する緯度の円、海岸の一部を共有する隣、同じ輪、一直線の点を持つ普通の輪のどれか。 */
+function partnerOf(random: Random, area: WorldArea): Partner {
+  const pick = random();
+  const own = rings(area);
+  const ring = own[Math.floor(random() * own.length)]!;
+  const start = Math.floor(random() * ring.points.length);
+  const from = ring.points[start]!;
+  const side = random() < 0.5 ? 'north' : 'south';
+  const partner = (kind: Partner['kind'], outer: WorldRing): Partner => {
+    const shared: WorldArea = [{ outer, holes: [] }];
+    return { kind, area: shared, has: (p) => inside(p, shared) };
+  };
+  if (pick < 0.3) {
+    const list = random() < 0.5 ? [from] : [from, at(from.lon + 120, 0), at(from.lon - 120, 0)].map((p) => createCoordinate(p.lon, from.lat));
+    return {
+      kind: 'circle',
+      area: [{ outer: circlingRing(list, side), holes: [] }],
+      has: ({ lat }) => (side === 'north' ? lat > from.lat : lat < from.lat),
+    };
+  }
+  if (ring.points.length > 2 && ring.kind === 'circling') {
+    if (pick < 0.45) return partner('same', circlingRing(ring.points, side));
+    const chain = [0, 1, 2, 3].map((k) => ring.points[(start + k) % ring.points.length]!);
+    const steps = chain.slice(1).map((p, i) => fold(p.lon - chain[i]!.lon));
+    if (pick < 0.75 && ring.points.length > 3 && steps.every((step) => step > 0 === steps[0]! > 0)) {
+      const top = side === 'north' ? 80 : -80;
+      const width = steps.reduce((sum, step) => sum + step, 0);
+      const back = [1, 2 / 3, 1 / 3, 0].map((share) => at(from.lon + width * share, top));
+      return partner('neighbour', ordinaryRing([...chain, ...back]));
+    }
+  }
+  return partner('blob', ordinaryRing(withMiddles(random, blob(random, from.lon, Math.max(-60, Math.min(60, from.lat)), 25))));
+}
+
+describe('海岸を使い回して続ける演算', () => {
+  it('接する円・海岸を共有する隣・同じ輪・一直線の点を持つ輪で続けて演算し、分割しても、断らずに論理の答えと一致する', () => {
+    const seen = { circle: 0, neighbour: 0, same: 0, blob: 0, divided: 0 };
+    for (let seed = 9001; seed <= 9600; seed += 1) {
+      const random = seeded(seed);
+      const side = random() < 0.5 ? 'north' : 'south';
+      const first = circlingRing(withMiddles(random, coast(random, between(random, -20, 20), 15, between(random, -3, 3))), side);
+      let area: WorldArea = [{ outer: first, holes: [] }];
+      const probes = samples(random, 40);
+      let expected = probes.map((p) => inside(p, area));
+      for (let step = 0; step < 5; step += 1) {
+        const other = partnerOf(random, area);
+        const op = (['union', 'difference', 'difference', 'intersection'] as const)[Math.floor(random() * 4)]!;
+        const note = `seed ${String(seed)} 段${String(step)} ${op} ${other.kind}`;
+        const result = combineWorldAreas(op, area, other.area);
+        if (!result.ok) {
+          expect(result.reason, note).toBe(WORLD_AREA_FAILURE.NoOuterRing);
+          break;
+        }
+        expected = probes.map((p, i) => {
+          const second = other.has(p);
+          return op === 'union' ? expected[i]! || second : op === 'difference' ? expected[i]! && !second : expected[i]! && second;
+        });
+        expect(probes.map((p) => locateInWorldArea(p, result.area) === Inside), note).toEqual(expected);
+        seen[other.kind] += 1;
+        if (result.area.length === 0) break;
+        area = result.area;
+        const touching = vertices(area)[Math.floor(random() * vertices(area).length)]!;
+        const pieces = divideWorldArea(area, circlingRing([touching], 'north'));
+        if (!pieces.ok) {
+          expect(pieces.reason, note).toBe(WORLD_AREA_FAILURE.NotDivided);
+          continue;
+        }
+        seen.divided += 1;
+        expect(probes.map((p) => pieces.area.filter((piece) => locateInWorldArea(p, [piece]) === Inside).length), note)
+          .toEqual(expected.map(Number));
+      }
+    }
+    if (process.env.SHOW_COUNTS) console.log(JSON.stringify(seen));
+    expect(Math.min(...Object.values(seen))).toBeGreaterThan(40);
+  }, 60_000);
+});
+
 // --- 升目にそろえた形（辺や角を共有する形が多く出る） ----------------------------
 
 const COLUMNS = 12;

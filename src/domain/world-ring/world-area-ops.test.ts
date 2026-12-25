@@ -15,7 +15,16 @@ import {
   WORLD_AREA_FAILURE,
   type WorldAreaResult,
 } from './world-area-ops';
-import { circlingRing, ordinaryRing, worldAreaDeg2, type WorldArea, type WorldRing } from './world-ring';
+import {
+  circlingRing,
+  isReadableRing,
+  locateInWorldArea,
+  ordinaryRing,
+  worldAreaDeg2,
+  worldRingContainment,
+  type WorldArea,
+  type WorldRing,
+} from './world-ring';
 
 type Pair = readonly [number, number];
 const points = (...list: Pair[]): WorldCoordinate[] => list.map(([lon, lat]) => createCoordinate(lon, lat));
@@ -168,6 +177,142 @@ describe('3. 和・差・積', () => {
     const holed = ok(combineWorldAreas('difference', north, land(box(0, 5, 30, 40))));
     const far = ok(combineWorldAreas('difference', south, land(box(0, 5, 30, 40))));
     expect(combineWorldAreas('union', holed, far)).toEqual({ ok: false, reason: WORLD_AREA_FAILURE.NoOuterRing });
+  });
+});
+
+describe('緯度の円が、ほかの海岸に 1 点だけで接する', () => {
+  /** いちばん北の頂点が北緯 60 度にある海岸。 */
+  const PEAK = points([-90, 40], [0, 60], [90, 40], [179, 30]);
+  const peak = land(circlingRing(PEAK, 'north'));
+  const PEAK_DEG2 = worldAreaDeg2(peak);
+  const CAP_DEG2 = 360 * 30;
+
+  it('円の書き方や、接する所に円の点があるかどうかによらず、円の北を引ける', () => {
+    for (const list of [points([0, 60]), points([70, 60]), points([0, 60], [120, 60], [-120, 60])]) {
+      const rest = ok(combineWorldAreas('difference', peak, land(circlingRing(list, 'north'))));
+      expect(kinds(rest)).toEqual(['north+north']);
+      expect(worldAreaDeg2(rest)).toBeCloseTo(PEAK_DEG2 - CAP_DEG2, 9);
+      const common = ok(combineWorldAreas('intersection', peak, land(circlingRing(list, 'south'))));
+      expect(worldAreaDeg2(common)).toBeCloseTo(PEAK_DEG2 - CAP_DEG2, 9);
+      expect(ok(combineWorldAreas('intersection', peak, land(circlingRing(list, 'north'))))).toHaveLength(1);
+    }
+  });
+
+  it('接する円で分割した帯は、続けて演算しても円の穴を保つ', () => {
+    const pieces = ok(divideWorldArea(peak, circlingRing(points([0, 60]), 'north')));
+    expect(kinds(pieces)).toEqual(['north', 'north+north']);
+    const band = pieces.filter(({ holes }) => holes.length > 0);
+    const far = land(ordinaryRing(points([0, -20], [10, -20], [5, -10])));
+    for (const [after, extra] of [[normalizedWorldArea(band), 0], [combineWorldAreas('union', band, far), 50]] as const) {
+      expect(worldAreaDeg2(ok(after))).toBeCloseTo(PEAK_DEG2 - CAP_DEG2 + extra, 9);
+      expect(locateInWorldArea(createCoordinate(100, 70), ok(after))).toBe('outside');
+    }
+    const joined = ok(combineWorldAreas('union', band, pieces.filter(({ holes }) => holes.length === 0)));
+    expect(kinds(joined)).toEqual(['north']);
+    expect(worldAreaDeg2(joined)).toBeCloseTo(PEAK_DEG2, 9);
+  });
+});
+
+describe('一直線に並ぶ点', () => {
+  it('周の写しごとに集合演算が残す点が違っても、輪につながり、元の点が全部残る', () => {
+    for (const ring of [
+      circlingRing(points([65.6368462, -17.9783362], [65.6368462, -14.9995865], [50.7197748, -18.4129328],
+        [-2.751677, -19.9707798], [-96.2840354, -12.2074632], [164.6764054, -15.0928997]), 'south'),
+      circlingRing(points([79.2682981, 51.9323853], [83.7316042, 51.6125208], [96.6082442, 68.0689362],
+        [102.4696062, 50.2696551], [158.7064281, 46.2394227], [-61.0126369, 49.085904]), 'north'),
+      ordinaryRing(points([162.8946004, 68.0347753], [-60.5238361, 69.8596607], [76.0577274, 71.6845461], [0, 90])),
+    ]) {
+      const same = ok(normalizedWorldArea(land(ring)));
+      expect(sorted(all(same).filter((p) => p.lat !== 90))).toEqual(sorted(ring.points.filter((p) => p.lat !== 90)));
+    }
+  });
+
+  it('半周以上の辺に足した点が残る結果にも、続けて演算できる', () => {
+    const cap2 = land(circlingRing(points([83.8478242, 46.2838689], [174.653183, 55.3377973]), 'north'));
+    const bay = land(ordinaryRing(points([42.1217872, 61.0939353], [29.7908691, 65.9739399], [23.8992319, 52.8695947],
+      [31.9931166, 44.3060195], [41.8015631, 45.6644071])));
+    const rest = ok(combineWorldAreas('difference', cap2, bay));
+    expect(sorted(all(ok(normalizedWorldArea(rest))))).toEqual(sorted(all(rest)));
+  });
+
+  it('ほかの海岸との交点を丸めると元の頂点が辺から 1 目盛り未満外れる形でも、輪につながる', () => {
+    // 南極側の土地から、細長い入り江が経度を何周も巻いて上る。入り江の岸は、45 度ごとの頂点が一直線に並ぶ。
+    const coast = circlingRing(points([-42.3428861, -20.8509502], [-23.3428861, -20.8509502], [-22.3428861, -27.8509502],
+      [22.6571139, -29.6009502], [67.6571139, -31.3509502], [112.6571139, -33.1009502], [157.6571139, -34.8509502],
+      [-157.3428861, -36.6009502], [-112.3428861, -38.3509502], [-67.3428861, -40.1009502], [-22.3428861, -41.8509502],
+      [22.6571139, -43.6009502], [22.6571139, -37.6009502], [-22.3428861, -35.8509502], [-67.3428861, -34.1009502],
+      [-112.3428861, -32.3509502], [-157.3428861, -30.6009502], [157.6571139, -28.8509502], [112.6571139, -27.1009502],
+      [67.6571139, -25.3509502], [22.6571139, -23.6009502], [-22.3428861, -21.8509502], [-20.8428861, -20.8509502],
+      [57.6571139, -19.8509502], [147.6571139, -20.8509502], [-122.3428861, -18.8509502]), 'south');
+    const cap30 = land(circlingRing(points([-49.5794334, -30]), 'north'));
+    const rest = ok(combineWorldAreas('difference', cap30, land(coast)));
+    const common = ok(combineWorldAreas('intersection', cap30, land(coast)));
+    expect(worldAreaDeg2(rest) + worldAreaDeg2(common)).toBeCloseTo(360 * 120, 4);
+  });
+});
+
+describe('一周の穴と同じ海岸線を持つ相手', () => {
+  it('穴を持つ土地から、その穴と同じ輪・同じ海岸の一部を持つ隣を、引いても重ねても足しても計算できる', () => {
+    const rim = points([19.4816551, 38.691772], [78.2927063, 36.4686393], [128.4184538, 39.2338758], [-178.3063318, 38.5023833],
+      [-137.3750725, 36.3174089], [-60.1234567, 40.7654321]);
+    const low = circlingRing(points([154.1986683, -4.4281688], [-166.3148232, -7.6076235], [-106.101607, -9.6066029],
+      [-17.5597789, -9.9921324], [45.664432, -3.1288964], [121.7906009, -4.2055151]), 'north');
+    const band = land(low, circlingRing(rim, 'north'));
+    const north = land(circlingRing(rim, 'north'));
+    const next = land(ordinaryRing([...rim.slice(0, 4), ...points([-178.3063318, 53.6303672], [100.5876616, 53.6303672],
+      [19.4816551, 53.6303672])]));
+    expect(ok(combineWorldAreas('intersection', band, north))).toEqual([]);
+    expect(ok(combineWorldAreas('intersection', band, next))).toEqual([]);
+    for (const other of [north, next]) {
+      expect(worldAreaDeg2(ok(combineWorldAreas('difference', band, other)))).toBeCloseTo(worldAreaDeg2(band), 9);
+      expect(worldAreaDeg2(ok(combineWorldAreas('union', band, other))))
+        .toBeCloseTo(worldAreaDeg2(band) + worldAreaDeg2(other), 6);
+    }
+    expect(worldAreaDeg2(ok(combineWorldAreas('intersection', band, land(circlingRing(rim, 'south')))))).toBeCloseTo(worldAreaDeg2(band), 9);
+  });
+
+  it('岸が 1 目盛りしか離れていない土地どうしの差は、同じ頂点を 2 度参照する輪を返さずに断る', () => {
+    const a = land(circlingRing(points([138.7649292, 72.3629308], [-63.5168876, 50.3262413]), 'north'));
+    const b = land(circlingRing(points([138.7649292, 72.3629308], [-63.5168877, 50.3262414]), 'north'));
+    expect(combineWorldAreas('difference', a, b)).toEqual({ ok: false, reason: 'calculation' });
+  });
+});
+
+describe('世界を 1 周より長く巻く形', () => {
+  /** 経度を `turns` 周進むあいだに緯度が 1 周あたり 20 度上がる、高さ 8 度の帯。 */
+  const spiral = (turns: number): WorldRing => {
+    const low = Array.from({ length: turns * 9 + 1 }, (_, i): Pair => [((i * 40 + 180) % 360) - 180, -30 + (i * 20) / 9 + (i % 2)]);
+    return ordinaryRing(points(...low, ...low.map(([lon, lat]): Pair => [lon, lat + 8]).reverse()));
+  };
+
+  it('普通の輪の穴は、どの周にあっても残る', () => {
+    const outer = spiral(2);
+    for (const [lon, lat] of [[15, -26], [15, -6], [165, -16], [-25, 13]] as const) {
+      const hole = box(lon - 1, lat - 1, lon + 1, lat + 1);
+      expect(worldRingContainment(outer, hole)).toBe('within');
+      const same = ok(normalizedWorldArea(land(outer, hole)));
+      expect(kinds(same)).toEqual(['ordinary+ordinary']);
+      expect(locateInWorldArea(createCoordinate(lon, lat), same)).toBe('outside');
+    }
+  });
+
+  it('一周の輪の入り江が巻いていても、点の内外と、線での分割が合う', () => {
+    // 海岸（北緯 10 度の辺り）から東へ 3 周巻きながら北へ上る入り江。
+    const inlet = Array.from({ length: 25 }, (_, i): Pair => [((i * 45 + 180) % 360) - 180, 11 + (i * 14) / 8 + (i % 2) / 2]);
+    const ring = circlingRing(points([-20, 10], [-1, 10], ...inlet.map(([lon, lat]): Pair => [lon, lat + 6]),
+      ...[...inlet].reverse(), [1.5, 10], [80, 9], [170, 10], [-100, 8]), 'north');
+    expect(isReadableRing(ring)).toBe(true);
+    const wide = land(ring);
+    for (const lon of [-157.5, -112.5, -67.5, -22.5, 22.5, 67.5, 112.5, 157.5]) {
+      const east = (lon + 360) % 360;
+      for (const turn of [0, 1, 2]) {
+        const lat = 11.25 + ((east + turn * 360) * 14) / 360 + 3;
+        expect(locateInWorldArea(createCoordinate(lon, lat), wide), `${String(lon)} ${String(turn)}`).toBe('outside');
+        expect(locateInWorldArea(createCoordinate(lon, lat + 7), wide), `${String(lon)} ${String(turn)}`).toBe('inside');
+      }
+    }
+    const pieces = ok(divideWorldArea(wide, circlingRing(points([0, 60]), 'north')));
+    expect(kinds(pieces)).toEqual(['north', 'north+north']);
   });
 });
 
