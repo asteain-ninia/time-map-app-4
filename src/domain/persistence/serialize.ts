@@ -170,7 +170,7 @@ export interface DomainProject {
   /** 共有解除の選択用。吸着の後追い・形の付け替えには使わない。 */
   readonly selectionRenames?: readonly SelectionRename[];
   /**
-   * 記録から無くなった地物の番号（`persistence/retired-ids.ts`）。採番が避けるためだけに持つ。**保存しない**
+   * 記録から無くなり、作業リストにだけ残った地物の番号（`persistence/retired-ids.ts`）。採番が避けるためだけに持つ。**保存しない**
    * （ファイルに残るのは作業リストの番号だけで、開くときに作り直す）ので、記録の同一性（{@link projectsEqual}）にも入れない。
    */
   readonly retiredFeatureIds?: readonly FeatureId[];

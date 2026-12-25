@@ -24,7 +24,7 @@ import type { Calendar } from '../../domain/time/calendar';
 import type { ConsistencyReport, DomainProject } from '../../domain/persistence/index';
 import type { FeatureId } from '../../domain/ids';
 import { serialize } from '../../domain/persistence/index';
-import { retireAbsentFeatureIds } from '../../domain/persistence/retired-ids';
+import { withRetiredFeatureIds } from '../../domain/persistence/retired-ids';
 import {
   checkBeforeSave,
   isBlockingPreSaveProblem,
@@ -1037,7 +1037,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         const notOnDisk = pendingRestoredRef.current !== null && info?.repaired === true;
         // 作業リストの番号のうち、もう無い地物の番号は、後から作る地物に付けない（B640）。
         const members = ledgerBundle?.members.map((m) => m.featureId) ?? [];
-        store.getState().reflectLoadedProject(retireAbsentFeatureIds(records, members), {
+        store.getState().reflectLoadedProject(withRetiredFeatureIds(records, members), {
           // アプリ全体設定は渡さない（読み込みで変えない。1-3）。
           projectSettings: projectSettingsOfRoot(project),
           ledgerBundle,

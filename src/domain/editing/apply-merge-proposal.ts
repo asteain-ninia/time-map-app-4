@@ -557,6 +557,7 @@ export function applyMergeProposal(
       featureId,
       (series) => ({ ok: true, series: cutSeries(series, featureId, gaps, calendar) }),
       calendar,
+      { avoidIds: collectRawIds(root) },
     );
     if (!cut.ok) {
       throw new Error(`U44: could not cut the childless years after the merge: ${idToString(featureId)}`);

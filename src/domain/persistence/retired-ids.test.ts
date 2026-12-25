@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { fid, history, leafTile } from '../deletion/fixtures';
 import { deterministicMint } from '../promotion/materialize-over-time';
 import { richValidProject } from './fixtures';
-import { retireAbsentFeatureIds, withRetiredFeatureIds } from './retired-ids';
+import { withRetiredFeatureIds } from './retired-ids';
 import { projectsEqual, serialize, type DomainProject } from './serialize';
 
 function project(...owners: readonly string[]): DomainProject {
@@ -19,30 +19,25 @@ function project(...owners: readonly string[]): DomainProject {
 }
 
 describe('無くなった地物の番号の覚え', () => {
-  it('無くなった番号だけを足し、取り消しで古い記録へ戻っても引き継ぐ', () => {
-    const empty = project('a');
-    const made = withRetiredFeatureIds(empty, project('a', 'b'));
-    expect(made.retiredFeatureIds).toBeUndefined();
-    // 作った確定の取り消し: 作った番号が無くなる。戻る先の記録は覚えを持っていない。
-    const undone = withRetiredFeatureIds(made, empty);
-    expect(undone.retiredFeatureIds).toEqual([fid('b')]);
-    // 続けて別の確定をしても残る。
-    const next = withRetiredFeatureIds(undone, project('a', 'c'));
-    expect(next.retiredFeatureIds).toEqual([fid('b')]);
-    // 番号が記録に戻れば、覚えから外れる。
-    expect(withRetiredFeatureIds(next, project('a', 'b', 'c')).retiredFeatureIds).toBeUndefined();
+  it('どの年にも居ない番号だけを覚え、番号が記録に戻るか、作業リストが無くなれば外す', () => {
+    const held = [fid('a'), fid('b')];
+    const deleted = withRetiredFeatureIds(project('a'), held);
+    expect(deleted.retiredFeatureIds).toEqual([fid('b')]);
+    expect(withRetiredFeatureIds({ ...deleted, histories: project('a', 'b').histories }, held)).not.toHaveProperty('retiredFeatureIds');
+    expect(withRetiredFeatureIds(deleted, [])).not.toHaveProperty('retiredFeatureIds');
   });
 
-  it('足すものが無ければ、渡した記録をそのまま返す', () => {
-    const before = project('a');
-    const after = { ...before, histories: [...before.histories] };
-    expect(withRetiredFeatureIds(before, after)).toBe(after);
-    expect(retireAbsentFeatureIds(before, [fid('a')])).toBe(before);
+  it('覚えが変わらなければ、渡した記録をそのまま返す', () => {
+    const plain = project('a');
+    expect(withRetiredFeatureIds(plain, [])).toBe(plain);
+    expect(withRetiredFeatureIds(plain, [fid('a')])).toBe(plain);
+    const retired = withRetiredFeatureIds(plain, [fid('b')]);
+    expect(withRetiredFeatureIds(retired, [fid('b')])).toBe(retired);
   });
 
   it('覚えは保存せず、記録が同じかの比べにも入れない', () => {
     const plain = project('a');
-    const retired = retireAbsentFeatureIds(plain, [fid('gone')]);
+    const retired = withRetiredFeatureIds(plain, [fid('gone')]);
     expect(retired.retiredFeatureIds).toEqual([fid('gone')]);
     expect(serialize(retired)).toEqual(serialize(plain));
     expect(projectsEqual(retired, plain)).toBe(true);
@@ -51,7 +46,7 @@ describe('無くなった地物の番号の覚え', () => {
   it('採番は覚えの番号と作業リストの番号を避け、同じ記録からは同じ番号を出す', () => {
     const plain = project('a');
     const first = deterministicMint(plain)('f');
-    const retired = retireAbsentFeatureIds(plain, [fid(first)]);
+    const retired = withRetiredFeatureIds(plain, [fid(first)]);
     const listed: DomainProject = {
       ...plain,
       bundles: [
