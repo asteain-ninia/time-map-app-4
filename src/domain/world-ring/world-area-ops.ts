@@ -5,16 +5,15 @@
 // 端や周の境目と関係なく 1 度だけ現れ、たどって経度が 360 度進む輪が一周の輪郭、進まない輪が普通の輪郭になる。
 // 極の線の上の点は全部同じ 1 点（極）として扱い、極の線に沿う辺は捨てる。切るための点は結果に残らない。
 //
-// 元の頂点と本当の交点のほかに、次の点ができる。半周以上の海岸線の辺（1〜2 点の輪郭を削った形など）は、短いほうで
-// つなぐ並びで書けないので、間に点を足す（`subdivideLongEdges`）。経線でない辺で極へ入る普通の輪は、極の線の上の
-// 両端の点をそのまま残す。
+// 結果の点は、元の頂点（座標の実体のまま）と、本当の交点と、半周以上の海岸線の辺を割る点だけ（{@link fillLongEdges}）。
+// 頂点の番号は持たない。呼ぶ側が、座標の鍵で元の番号と新しい番号を引く（`piece-vertices.ts` の `pieceVertexIds`）。
 //
 // 分割は同じたどり方を使う。面の境界に、面の中を通る線を両向きの辺として足してたどると、線の両側が別の輪になる。
 //
 // 純粋（I/O・時計・乱数なし）。
 
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
-import { restoreDroppedPoints, subdivideLongEdges } from '../geo/long-edge';
+import { longEdgeStartIndexes, restoreDroppedPoints } from '../geo/long-edge';
 import { planarRingSignedAreaX2 } from '../geo/planar-area';
 import { LONGITUDE_PERIOD, samePointKey, storedCoordinate } from '../geo/seam';
 import { BOOLEAN_OP, difference, intersection, isOk, union, type BooleanOp } from '../geometry/boolean-ops';
@@ -23,19 +22,20 @@ import { locatePointInMultiPolygon, POINT_LOCATION, segmentRelation, SEGMENT_REL
 import { quantizeCoordinate, QUANTIZE_SCALE, toCell } from '../geometry/quantize';
 import { RING_CONTAINMENT } from '../geometry/ring-relation';
 import type { GeoMultiPolygon, GeoRing } from '../geometry/types';
+import { parentsByContainment } from '../promotion/direct-domain';
+import { alongMeridian, cornersAreReadable, isPole, mergedPoleCorners } from './pole-corner';
 import {
   circlingCourse,
   circlingRing,
   developedArea,
   developedRing,
-  isPole,
   locateCell,
   ordinaryRing,
   POLE_SIDE,
+  UnreadableRingError,
   WORLD_RING_KIND,
   worldRingContainment,
   type CirclingRing,
-  type PoleSide,
   type WorldArea,
   type WorldPiece,
   type WorldRing,
@@ -46,8 +46,10 @@ export const WORLD_AREA_FAILURE = {
   Calculation: 'calculation',
   /** 結果に、土地を外から囲む輪郭が無い（世界の全部が土地か、海が普通の穴だけの形）。 */
   NoOuterRing: 'no-outer-ring',
-  /** 極へ入る辺が経線に沿わず同じ経度で折り返す形か、両方の極に角を持つ半周以上の形。点の並びだけでは書けない。 */
-  PoleCorner: 'pole-corner',
+  /** 両方の極に角を持つ半周以上の形。点の並びだけでは、内側がどちらか決まらない（./pole-corner）。 */
+  BothPoleCorners: 'both-pole-corners',
+  /** 渡された輪か線が読めない（一周の輪が一周しない、ちょうど 180 度の辺でどちら回りか決まらない、など）。 */
+  Unreadable: 'unreadable',
   /** 線が面を 2 つ以上に分けない（分割だけ）。 */
   NotDivided: 'not-divided',
 } as const;
@@ -86,6 +88,9 @@ const degreesOf = (c: Cell): WorldCoordinate => createCoordinate(c.lon / QUANTIZ
 const nodeOf = ({ lon, lat }: Cell): string =>
   Math.abs(lat) === POLE ? (lat > 0 ? 'N' : 'S') : `${String(modTurn(lon))},${String(lat)}`;
 const isPoleNode = (node: string): boolean => node === 'N' || node === 'S';
+/** 平面の符号つきの広さの 2 倍（目盛りの単位。反時計回りが正）。桁落ちを避けて、最初の点からの差で測る。 */
+const signedArea = (cells: readonly Cell[]): number =>
+  planarRingSignedAreaX2(cells.map((c) => ({ lon: c.lon - cells[0]!.lon, lat: c.lat - cells[0]!.lat })));
 const pointKey = (p: WorldCoordinate): string => (isPole(p) ? (p.lat > 0 ? 'N' : 'S') : samePointKey(p));
 
 // --- 辺をたどって輪にする ----------------------------------------------------
@@ -196,41 +201,40 @@ function storedFrom(originals: readonly WorldCoordinate[]): Stored {
   return (point) => byKey.get(pointKey(point)) ?? storedCoordinate(point);
 }
 
-function circlingLoop(edges: readonly Edge[], keep: readonly WorldCoordinate[], stored: Stored): Loop {
-  const eastward = edges.reduce((sum, { from, to }) => sum + to.lon - from.lon, 0) > 0;
-  let lon = edges[0]!.from.lon;
-  const chain: Cell[] = edges.map(({ from, to }) => {
-    const cell = { lon, lat: from.lat };
-    lon += to.lon - from.lon;
-    return cell;
+/**
+ * 半周以上の辺を割る点を足す。短いほうでつなぐ並びで書ける、いちばん少ない数にする（1 周未満の辺なら 1 点、1 周の
+ * 辺なら 2 点）。位置は辺の等分点で、西の端から数えて目盛りへ丸めるので、辺の向き・輪の始点・周によらず同じになる。
+ */
+function fillLongEdges(points: GeoRing, closed: boolean): GeoRing {
+  const long = new Set(longEdgeStartIndexes(points, closed));
+  if (long.size === 0) return points;
+  return insertBoundaryVertices(points, (a, b, i) => {
+    if (!long.has(i)) return [];
+    const [west, east] = a.lon < b.lon ? [cellOf(a), cellOf(b)] : [cellOf(b), cellOf(a)];
+    const parts = Math.floor((2 * (east.lon - west.lon)) / TURN) + 1;
+    return Array.from({ length: parts - 1 }, (_, k) => {
+      const share = (from: number, to: number): number => from + Math.round(((to - from) * (k + 1)) / parts);
+      const coordinate = degreesOf({ lon: share(west.lon, east.lon), lat: share(west.lat, east.lat) });
+      return { coordinate, parameter: Math.abs(coordinate.lon - a.lon) };
+    });
   });
-  chain.push({ lon, lat: chain[0]!.lat });
-  // 1 周ちょうどの列を輪として渡し、終わりの点より後ろ（始点へ戻る辺に入った点）を捨てる。
-  const trimmed = (ring: GeoRing): GeoRing =>
-    ring.slice(0, ring.findIndex((p, i) => i > 0 && toCell(p.lon) === lon && toCell(p.lat) === chain[0]!.lat) + 1);
-  const course = trimmed(restoreDroppedPoints([[chain.map(degreesOf)]], keep)[0]![0]!);
-  const side = eastward ? POLE_SIDE.North : POLE_SIDE.South;
-  const written = (points: GeoRing): CirclingRing => circlingRing(points.slice(0, -1).map(stored), side);
-  // 書いた点の並びを読み直して、同じ辺（向きは問わない）になるか。1〜2 点の輪郭は半周以上の辺を持てるので、長さでは見ない。
-  const edgeSet = (points: GeoRing): string =>
-    points.slice(1).map((to, i) => {
-      const from = points[i]!;
-      return `${undirected({ from: cellOf(from), to: cellOf(to) })} ${String(Math.abs(toCell(to.lon) - toCell(from.lon)))}`;
-    }).sort().join('|');
-  const reads = (points: GeoRing): boolean => {
-    const again = circlingCourse(written(points));
-    return again !== undefined && edgeSet(again) === edgeSet(points);
-  };
-  const ring = reads(course) ? course : trimmed(subdivideLongEdges([[course]])[0]![0]!);
-  if (!reads(ring)) throw new Unwritable(WORLD_AREA_FAILURE.Calculation);
-  return { ring: written(ring), bounds: eastward };
 }
 
-function ordinaryLoop(edges: readonly Edge[], keep: readonly WorldCoordinate[], stored: Stored): Loop | undefined {
+/** 列を連続の経度に直したもの。`turns` は 1 回りで経度が進む周の数（東が正）で、0 なら普通の輪郭。 */
+interface Course {
+  readonly points: GeoRing;
+  readonly turns: number;
+}
+
+function courseOf(edges: readonly Edge[]): Course | undefined {
   const poleAt = edges.findIndex(({ from }) => isPoleNode(nodeOf(from)));
+  const advance = edges.reduce((sum, { from, to }) => sum + to.lon - from.lon, 0);
+  if (poleAt < 0 && advance !== 0 && Math.abs(advance) !== TURN) throw new Unwritable(WORLD_AREA_FAILURE.Calculation);
   const ordered = poleAt <= 0 ? edges : [...edges.slice(poleAt), ...edges.slice(0, poleAt)];
-  let lon = ordered[0]!.from.lon;
+  const first = ordered[0]!.from;
+  let lon = first.lon;
   const cells: Cell[] = [];
+  const sweeps: number[] = [];
   ordered.forEach(({ from, to }, i) => {
     cells.push({ lon, lat: from.lat });
     lon += to.lon - from.lon;
@@ -238,52 +242,50 @@ function ordinaryLoop(edges: readonly Edge[], keep: readonly WorldCoordinate[], 
     // 極に着いた。次に出る経度まで、土地の側の極の線に沿って進む。最初の極へ戻る分は輪を閉じる辺が受け持つ。
     cells.push({ lon, lat: to.lat });
     const next = ordered[i + 1]?.from.lon;
-    if (next === undefined) return;
+    if (next === undefined) {
+      sweeps.push(first.lon - lon);
+      return;
+    }
     const step = to.lat > 0 ? -modTurn(lon - next) : modTurn(next - lon);
-    if (Math.abs(step) >= TURN / 2) throw new Unwritable(WORLD_AREA_FAILURE.PoleCorner);
+    sweeps.push(step);
     lon += step;
   });
-  const developed = cells.map(degreesOf);
-  const area = planarRingSignedAreaX2(developed.map((p) => ({ lon: p.lon - developed[0]!.lon, lat: p.lat - developed[0]!.lat })));
-  if (area === 0) return undefined;
-  const restored = restoreDroppedPoints([[developed]], keep.filter((p) => !isPole(p)))[0]![0]!;
-  const full = subdivideLongEdges([[restored]])[0]![0]!;
-  const points: WorldCoordinate[] = [];
-  const n = full.length;
-  const polar = (i: number): boolean => isPole(full[(i + n) % n]!);
-  // 極の線に沿う並びは、入る辺と出る辺が経線なら、極の角 1 点にまとめる。極の線の途中から始めない順に見る。
-  const start = full.findIndex((_, i) => polar(i) && !polar(i - 1));
-  for (let k = 0; k < n; k += 1) {
-    const i = (Math.max(start, 0) + k) % n;
-    if (!polar(i)) {
-      points.push(stored(full[i]!));
-      continue;
-    }
-    let end = k;
-    while (polar(Math.max(start, 0) + end + 1)) end += 1;
-    const last = (Math.max(start, 0) + end) % n;
-    const upright = full[(i + n - 1) % n]!.lon === full[i]!.lon && full[last]!.lon === full[(last + 1) % n]!.lon;
-    if (upright) points.push(stored(full[i]!));
-    else if (full[i]!.lon === full[last]!.lon) throw new Unwritable(WORLD_AREA_FAILURE.PoleCorner);
-    else for (let m = k; m <= end; m += 1) points.push(storedCoordinate(full[(Math.max(start, 0) + m) % n]!));
-    k = end;
+  if (!cornersAreReadable(sweeps)) throw new Unwritable(WORLD_AREA_FAILURE.BothPoleCorners);
+  if (poleAt < 0 && advance !== 0) {
+    // 1 周ちょうどの列。終わりの点も含める。
+    cells.push({ lon, lat: first.lat });
+    return { points: cells.map(degreesOf), turns: Math.sign(advance) };
   }
-  return { ring: ordinaryRing(points), bounds: area > 0 };
+  return signedArea(cells) === 0 ? undefined : { points: cells.map(degreesOf), turns: 0 };
 }
 
-function loopOf(edges: readonly Edge[], keep: readonly WorldCoordinate[], stored: Stored): Loop | undefined {
-  const touchesPole = edges.some(({ from }) => isPoleNode(nodeOf(from)));
-  const advance = edges.reduce((sum, { from, to }) => sum + to.lon - from.lon, 0);
-  if (touchesPole || advance === 0) return ordinaryLoop(edges, keep, stored);
-  if (Math.abs(advance) !== TURN) throw new Unwritable(WORLD_AREA_FAILURE.Calculation);
-  return circlingLoop(edges, keep, stored);
+function circlingLoop({ points, turns }: Course, stored: Stored): Loop {
+  const written = (course: GeoRing): CirclingRing =>
+    circlingRing(course.slice(0, -1).map(stored), turns > 0 ? POLE_SIDE.North : POLE_SIDE.South);
+  // 書いた点の並びを読み直して、同じ辺（向きは問わない）になるか。1〜2 点の輪郭は半周以上の辺を持てるので、長さでは見ない。
+  const edgeSet = (course: GeoRing): string =>
+    course.slice(1).map((to, i) => {
+      const from = course[i]!;
+      return `${undirected({ from: cellOf(from), to: cellOf(to) })} ${String(Math.abs(toCell(to.lon) - toCell(from.lon)))}`;
+    }).sort().join('|');
+  const reads = (course: GeoRing): boolean => {
+    const again = circlingCourse(written(course));
+    return again !== undefined && edgeSet(again) === edgeSet(course);
+  };
+  // 3 点以上で半周以上の辺が無い並びは、短いほうでつなぐとそのまま元へ戻る。
+  if (points.length > 3 && longEdgeStartIndexes(points, false).length === 0) return { ring: written(points), bounds: turns > 0 };
+  const course = reads(points) ? points : fillLongEdges(points, false);
+  if (!reads(course)) throw new Unwritable(WORLD_AREA_FAILURE.Calculation);
+  return { ring: written(course), bounds: turns > 0 };
 }
 
-/** 輪の、地図の平面での内側の広さ（度の 2 乗）。一周の輪は `side` の側を測る。 */
-function innerDeg2(ring: WorldRing, side?: PoleSide): number {
-  const measured = ring.kind === WORLD_RING_KIND.Circling && side !== undefined ? { ...ring, poleSide: side } : ring;
-  return Math.abs(planarRingSignedAreaX2(developedRing(measured))) / 2;
+function ordinaryLoop({ points }: Course, stored: Stored): Loop {
+  const bounds = signedArea(points.map(cellOf)) > 0;
+  return { ring: ordinaryRing(mergedPoleCorners(fillLongEdges(points, true)).map(stored)), bounds };
 }
+
+/** 輪の、地図の平面での内側の広さ（度の 2 乗）。 */
+const innerDeg2 = (ring: WorldRing): number => Math.abs(planarRingSignedAreaX2(developedRing(ring))) / 2;
 
 const flipped = (ring: CirclingRing): CirclingRing => ({
   ...ring,
@@ -293,70 +295,105 @@ const flipped = (ring: CirclingRing): CirclingRing => ({
 const holds = (outer: WorldRing, inner: WorldRing): boolean =>
   worldRingContainment(outer, inner) === RING_CONTAINMENT.Within;
 
-/** 土地が 2 つの一周の輪に挟まれるとき、どちらを外周にするか。返す側へ土地が広がる輪が外周になる。 */
-export type OuterSideChoice = (landToNorth: CirclingRing, landToSouth: CirclingRing) => PoleSide;
+/** 計算の前の輪。{@link southIsOuter} が、外周を引き継ぐ輪を選ぶのに使う。 */
+interface PriorRings {
+  readonly outers: readonly WorldRing[];
+  readonly holes: readonly WorldRing[];
+}
 
-/** 赤道に近いほうの輪を外周にする（既定の「近い極の側が土地」に合う組み方）。同じ近さなら北側を土地にする輪。 */
-const nearerEquatorIsOuter: OuterSideChoice = (landToNorth, landToSouth) => {
+const priorRingsOf = (area: WorldArea): PriorRings => ({
+  outers: area.map(({ outer }) => outer),
+  holes: area.flatMap(({ holes }) => holes),
+});
+
+/**
+ * 土地が 2 つの一周の輪（南側の `south`、北側の `north`）に挟まれるとき、`south` を外周にするか。元の外周の頂点を多く
+ * 引き継いだほうを外周にする（輪の番号の残し方 `promotion/ring-identity.ts` と同じ考え方）。同じ数なら、元の穴の頂点を
+ * 多く引き継いだほうを穴にする。それでも決まらないときは、赤道に近いほうを外周にする。
+ */
+function southIsOuter(south: WorldRing, north: WorldRing, prior: PriorRings): boolean {
+  const inherited = (ring: WorldRing, from: readonly WorldRing[]): number => {
+    const own = new Set(ring.points.map(pointKey));
+    return Math.max(0, ...from.map(({ points }) => new Set(points.map(pointKey).filter((key) => own.has(key))).size));
+  };
   const reach = (ring: WorldRing): number =>
     ring.points.reduce((sum, p) => sum + Math.abs(p.lat), 0) / ring.points.length;
-  return reach(landToNorth) <= reach(landToSouth) ? POLE_SIDE.North : POLE_SIDE.South;
-};
+  return (
+    inherited(south, prior.outers) - inherited(north, prior.outers) ||
+    inherited(north, prior.holes) - inherited(south, prior.holes) ||
+    reach(north) - reach(south)
+  ) >= 0;
+}
 
-/** 輪を片に組む。穴は、それを収める外周のうちいちばん小さいものに付ける。 */
-function assemble(loops: readonly Loop[], chooseOuter: OuterSideChoice): WorldArea {
-  interface Open { readonly outer: WorldRing; readonly holes: WorldRing[]; readonly size: number; readonly circled: boolean }
-  const pieces: Open[] = [];
+/** 輪を片に組む。一周の輪は並ぶ順から外周と穴を決め、普通の穴の持ち主は共通の入れ子の決め方で選ぶ。 */
+function assemble(loops: readonly Loop[], prior: PriorRings): WorldArea {
+  const pieces: { readonly outer: WorldRing; readonly holes: WorldRing[] }[] = [];
   // 一周の輪は互いに交わらないので、北側の広さの大きい順が南から北への順になる。土地が北にある輪と南にある輪は
   // 交互に並ぶ。同じ線の両側に土地があるとき（分割）は、南の土地を閉じるほうが先に来る。
   const circles = loops
     .flatMap(({ ring, bounds }) =>
-      ring.kind === WORLD_RING_KIND.Circling ? [{ ring, bounds, north: innerDeg2(ring, POLE_SIDE.North) }] : [])
+      ring.kind === WORLD_RING_KIND.Circling
+        ? [{ ring, bounds, north: innerDeg2({ ...ring, poleSide: POLE_SIDE.North }) }]
+        : [])
     .sort((a, b) => b.north - a.north || Number(a.bounds) - Number(b.bounds));
-  const open = (outer: WorldRing, holes: WorldRing[]): void => {
-    pieces.push({ outer, holes, size: innerDeg2(outer), circled: outer.kind === WORLD_RING_KIND.Circling });
-  };
   let south: CirclingRing | undefined;
   circles.forEach(({ ring, bounds }, i) => {
     if (bounds ? south !== undefined : south === undefined && i > 0) {
       throw new Unwritable(WORLD_AREA_FAILURE.Calculation);
     }
     if (bounds) south = ring;
-    else if (south === undefined) open(ring, []);
+    else if (south === undefined) pieces.push({ outer: ring, holes: [] });
     else {
-      if (chooseOuter(south, ring) === POLE_SIDE.North) open(south, [flipped(ring)]);
-      else open(ring, [flipped(south)]);
+      pieces.push(southIsOuter(south, ring, prior)
+        ? { outer: south, holes: [flipped(ring)] }
+        : { outer: ring, holes: [flipped(south)] });
       south = undefined;
     }
   });
-  if (south !== undefined) open(south, []);
-  for (const { ring, bounds } of loops) if (bounds && ring.kind === WORLD_RING_KIND.Ordinary) open(ring, []);
-  for (const { ring, bounds } of loops) {
-    if (bounds || ring.kind === WORLD_RING_KIND.Circling) continue;
-    let best: Open | undefined;
-    for (const piece of pieces) {
-      // 同じ線を引く外周（閉じた線で切り抜いた片）は、この穴を収める外周ではない。
-      if (!holds(piece.outer, ring) || holds(ring, piece.outer)) continue;
-      if (piece.holes.some((hole) => hole.kind === WORLD_RING_KIND.Circling && holds(hole, ring))) continue;
-      if (best === undefined || piece.size < best.size) best = piece;
-    }
-    if (best === undefined) throw new Unwritable(WORLD_AREA_FAILURE.NoOuterRing);
-    best.holes.push(ring);
-  }
-  return pieces.map(({ outer, holes }) => ({ outer, holes }));
+  if (south !== undefined) pieces.push({ outer: south, holes: [] });
+  const ordinary = loops.filter(({ ring }) => ring.kind === WORLD_RING_KIND.Ordinary);
+  for (const { ring, bounds } of ordinary) if (bounds) pieces.push({ outer: ring, holes: [] });
+  const holes = ordinary.flatMap(({ ring, bounds }) => (bounds ? [] : [ring]));
+  const circlingHoles = pieces.map((piece) => [...piece.holes]);
+  const rings = [...pieces.map(({ outer }) => outer), ...holes];
+  const parents = holes.length === 0 ? [] : parentsByContainment(
+    rings.map((ring, i) => ({ isOuter: i < pieces.length, size: innerDeg2(ring) })),
+    (outer, inner) =>
+      // 普通の穴の持ち主だけを探す。同じ線を引く外周（閉じた線で切り抜いた片）は、その穴の持ち主ではない。
+      outer < pieces.length &&
+      holds(rings[outer]!, rings[inner]!) &&
+      !(rings[outer]!.kind === WORLD_RING_KIND.Ordinary && holds(rings[inner]!, rings[outer]!)) &&
+      !circlingHoles[outer]!.some((hole) => holds(hole, rings[inner]!)),
+  );
+  holes.forEach((hole, i) => {
+    const parent = parents[pieces.length + i];
+    if (parent === undefined) throw new Unwritable(WORLD_AREA_FAILURE.NoOuterRing);
+    pieces[parent]!.holes.push(hole);
+  });
+  return pieces;
 }
 
 function areaFromEdges(
   edges: readonly Edge[],
   keep: readonly WorldCoordinate[],
   originals: readonly WorldCoordinate[],
-  chooseOuter: OuterSideChoice,
+  prior: PriorRings,
 ): WorldArea | undefined {
   const walks = walkEdges(edges);
   if (walks === undefined) return undefined;
   const stored = storedFrom(originals);
-  const loops = walks.flatMap(splitAtRepeats).flatMap((loop) => loopOf(loop, keep, stored) ?? []);
-  return assemble(loops, chooseOuter);
+  const courses = walks.flatMap(splitAtRepeats).flatMap((loop) => courseOf(loop) ?? []);
+  // 集合演算が消した一直線の上の元の頂点を、全部の輪へ 1 度に戻す（輪ごとに戻すと、そのたびに元の頂点を並べ直す）。
+  const restored = restoreDroppedPoints(courses.map(({ points }) => [points]), keep.filter((p) => !isPole(p)));
+  const loops = courses.map(({ points, turns }, i): Loop => {
+    const ring = restored[i]![0]!;
+    if (turns === 0) return ordinaryLoop({ points: ring, turns }, stored);
+    // 終わりの点より後ろ（始点へ戻る辺に入った点）を捨てる。
+    const end = cellOf(points[points.length - 1]!);
+    const last = ring.findIndex((p, k) => k > 0 && toCell(p.lon) === end.lon && toCell(p.lat) === end.lat);
+    return circlingLoop({ points: ring.slice(0, last + 1), turns }, stored);
+  });
+  return assemble(loops, prior);
 }
 
 // --- 3. 和・差・積 -----------------------------------------------------------
@@ -374,8 +411,7 @@ function boundaryEdges(area: GeoMultiPolygon, originals: readonly WorldCoordinat
   for (const polygon of area) {
     polygon.forEach((ring, index) => {
       const cells = ring.map(cellOf);
-      const local = cells.map((c) => ({ lon: c.lon - cells[0]!.lon, lat: c.lat - cells[0]!.lat }));
-      if ((planarRingSignedAreaX2(local) > 0) !== (index === 0)) cells.reverse();
+      if ((signedArea(cells) > 0) !== (index === 0)) cells.reverse();
       cells.forEach((from, i) => {
         const to = cells[(i + 1) % cells.length]!;
         if (Math.abs(from.lat) === POLE && from.lat === to.lat) return;
@@ -426,23 +462,20 @@ const KERNEL = {
  * 2 つの面の和・差・積。結果の輪は、一周するかどうかで種類が決まる。元の頂点は、座標の実体のまま結果に残る。
  * 集合演算が消した一直線上の元の頂点も戻す。
  */
-export function combineWorldAreas(
-  op: BooleanOp,
-  a: WorldArea,
-  b: WorldArea,
-  chooseOuter: OuterSideChoice = nearerEquatorIsOuter,
-): WorldAreaResult {
-  const calculated = KERNEL[op](
-    developedArea(a, DEVELOPED.west, DEVELOPED.east),
-    developedArea(b, DEVELOPED.west, DEVELOPED.east),
-  );
-  if (!isOk(calculated)) return failed(WORLD_AREA_FAILURE.Calculation);
-  if (calculated.result.length === 0) return { ok: true, area: [] };
-  const originals = [...pointsOf(a), ...pointsOf(b)];
-  const keep = originals.map(quantizeCoordinate);
+export function combineWorldAreas(op: BooleanOp, a: WorldArea, b: WorldArea): WorldAreaResult {
   return attempt(() => {
+    const calculated = KERNEL[op](
+      developedArea(a, DEVELOPED.west, DEVELOPED.east),
+      developedArea(b, DEVELOPED.west, DEVELOPED.east),
+    );
+    if (!isOk(calculated)) return undefined;
+    if (calculated.result.length === 0) return [];
+    const originals = [...pointsOf(a), ...pointsOf(b)];
+    const keep = originals.map(quantizeCoordinate);
     const edges = boundaryEdges(calculated.result, keep);
-    if (edges.length > 0) return areaFromEdges(edges, keep, originals, chooseOuter);
+    // 引く側の外周は、残る土地の外周ではない。
+    const prior = priorRingsOf(op === BOOLEAN_OP.Difference ? a : [...a, ...b]);
+    if (edges.length > 0) return areaFromEdges(edges, keep, originals, prior);
     // 境界が 1 本も無い 1 周は、全部が土地か、全部が海（展開の端に余りだけが残った空の結果）。
     const probe = createCoordinate(WINDOW_WEST + LONGITUDE_PERIOD / 2, 0);
     if (locatePointInMultiPolygon(probe, calculated.result) === POINT_LOCATION.Outside) return [];
@@ -456,13 +489,14 @@ function attempt(build: () => WorldArea | undefined): WorldAreaResult {
     return area === undefined ? failed(WORLD_AREA_FAILURE.Calculation) : { ok: true, area };
   } catch (error) {
     if (error instanceof Unwritable) return failed(error.reason);
+    if (error instanceof UnreadableRingError) return failed(WORLD_AREA_FAILURE.Unreadable);
     throw error;
   }
 }
 
 /** 面を集合演算に 1 度通して揃える。東西の端に同じ点を 2 つ持つ普通の輪（B665）は、一周の輪郭になる。 */
-export function normalizedWorldArea(area: WorldArea, chooseOuter?: OuterSideChoice): WorldAreaResult {
-  return combineWorldAreas(BOOLEAN_OP.Union, area, [], chooseOuter);
+export function normalizedWorldArea(area: WorldArea): WorldAreaResult {
+  return combineWorldAreas(BOOLEAN_OP.Union, area, []);
 }
 
 // --- 4. 分割 -----------------------------------------------------------------
@@ -472,11 +506,11 @@ export type DividingLine =
   | { readonly points: readonly WorldCoordinate[]; readonly closed: boolean }
   | CirclingRing;
 
-/** 線を、連続の経度の辺に直す。極の点へ入る辺と出る辺は、隣の点の経線に沿う。 */
+/** 線を、連続の経度の辺に直す。極の点の読み方は輪と同じ（./pole-corner）。 */
 function lineEdges(line: DividingLine): Edge[] {
   if (!('closed' in line)) {
     const course = circlingCourse(line);
-    if (course === undefined) throw new Unwritable(WORLD_AREA_FAILURE.Calculation);
+    if (course === undefined) throw new Unwritable(WORLD_AREA_FAILURE.Unreadable);
     const cells = course.map(cellOf);
     return cells.slice(1).map((to, i) => ({ from: cells[i]!, to }));
   }
@@ -486,10 +520,13 @@ function lineEdges(line: DividingLine): Edge[] {
   for (let i = 0; i < count; i += 1) {
     const a = points[i]!;
     const b = points[(i + 1) % points.length]!;
-    if (isPole(a) && isPole(b)) continue;
-    const from = cellOf(isPole(a) ? createCoordinate(b.lon, a.lat) : a);
-    const end = cellOf(isPole(b) ? createCoordinate(a.lon, b.lat) : b);
+    if (isPole(a) && a.lat === b.lat) continue;
+    const ends = alongMeridian(a, b);
+    if (ends === undefined) throw new Unwritable(WORLD_AREA_FAILURE.Unreadable);
+    const from = cellOf(ends[0]);
+    const end = cellOf(ends[1]);
     const to = { lon: end.lon - TURN * Math.round((end.lon - from.lon) / TURN), lat: end.lat };
+    if (Math.abs(to.lon - from.lon) === TURN / 2) throw new Unwritable(WORLD_AREA_FAILURE.Unreadable);
     if (nodeOf(from) !== nodeOf(to)) out.push({ from, to });
   }
   return out;
@@ -546,7 +583,7 @@ function ringEdges(ring: WorldRing, isHole: boolean): Edge[] {
     const eastward = cells[cells.length - 1]!.lon > cells[0]!.lon;
     forward = eastward === (ring.poleSide === POLE_SIDE.North);
   } else {
-    forward = planarRingSignedAreaX2(cells.map((c) => ({ lon: c.lon - cells[0]!.lon, lat: c.lat - cells[0]!.lat }))) > 0;
+    forward = signedArea(cells) > 0;
     cells.push(cells[0]!);
   }
   const edges = cells
@@ -563,9 +600,8 @@ function ringEdges(ring: WorldRing, isHole: boolean): Edge[] {
 export function divideWorldArea(
   area: WorldArea,
   line: DividingLine,
-  chooseOuter: OuterSideChoice = nearerEquatorIsOuter,
 ): WorldAreaResult {
-  const land = normalizedWorldArea(area, chooseOuter);
+  const land = normalizedWorldArea(area);
   if (!land.ok) return land;
   return attempt(() => {
     const coast = land.area.flatMap(({ outer, holes }) => [
@@ -610,7 +646,7 @@ export function divideWorldArea(
     const used = new Set(dividing.flatMap(([{ from, to }]) => [nodeOf(from), nodeOf(to)]));
     const finalCoast = coast.flatMap((edge, j) => cutAt(edge, onCoast[j]!.filter((p) => used.has(nodeOf(p)))));
     const originals = [...pointsOf(area), ...line.points];
-    return areaFromEdges([...finalCoast, ...dividing.flat()], [], originals, chooseOuter);
+    return areaFromEdges([...finalCoast, ...dividing.flat()], [], originals, priorRingsOf(area));
   });
 }
 

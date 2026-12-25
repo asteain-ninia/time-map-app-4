@@ -16,6 +16,7 @@ import {
 } from './world-area-ops';
 import {
   circlingRing,
+  isReadableRing,
   locateInWorldArea,
   ordinaryRing,
   worldAreaDeg2,
@@ -190,6 +191,58 @@ describe('種を固定した乱数の形', () => {
     expect(seen.ordinary).toBeGreaterThan(300);
   }, 60_000);
 
+  it('1〜2 点の一周の輪郭: 点を足しても土地が変わらず、相手の順・点の並びの向きと始点を変えても同じ点になる', () => {
+    let filled = 0;
+    for (let seed = 7001; seed <= 7300; seed += 1) {
+      const random = seeded(seed);
+      const note = `seed ${String(seed)}`;
+      const lon = between(random, -180, 180);
+      const few = [at(lon, between(random, 20, 60)), at(lon + between(random, 20, 340), between(random, 20, 60))];
+      const coastline = random() < 0.4 ? few.slice(0, 1) : few;
+      const a: WorldArea = [{ outer: circlingRing(coastline, 'north'), holes: [] }];
+      // 正解の数え方: 点の経度での海岸線の緯度より北か。2 点は、短いほうの辺と、残りを回る辺の 2 本でつながる。
+      const inA = (p: WorldCoordinate): boolean => {
+        const [first, second] = [coastline[0]!, coastline[coastline.length - 1]!];
+        const step = fold(second.lon - first.lon);
+        const [west, east] = step >= 0 ? [first, second] : [second, first];
+        const width = Math.abs(step);
+        const from = (((p.lon - west.lon) % 360) + 360) % 360;
+        const share = from < width ? from / width : (360 - from) / (360 - width);
+        return p.lat > west.lat + (east.lat - west.lat) * share;
+      };
+      const list = blob(random, between(random, -180, 180), 40, 25);
+      const turned = [...list.slice(2), ...list.slice(0, 2)].reverse();
+      const b = (points: readonly WorldCoordinate[]): WorldArea => [{ outer: ordinaryRing(points), holes: [] }];
+      const inputs = new Set(vertices([...a, ...b(list)]).map(vertexCoordKey));
+      const keysOf = (result: ReturnType<typeof combineWorldAreas>): string[] => {
+        if (!result.ok) throw new Error(`${note} ${result.reason}`);
+        for (const ring of rings(result.area)) {
+          expect(isReadableRing(ring), note).toBe(true);
+          expect(new Set(ring.points.map(vertexCoordKey)).size, note).toBe(ring.points.length);
+        }
+        return vertices(result.area).map(vertexCoordKey).sort();
+      };
+      for (const op of ['union', 'difference', 'intersection'] as const) {
+        const result = combineWorldAreas(op, a, b(list));
+        const keys = keysOf(result);
+        expect(keysOf(combineWorldAreas(op, a, b(turned))), note).toEqual(keys);
+        if (op !== 'difference') expect(keysOf(combineWorldAreas(op, b(turned), a)), note).toEqual(keys);
+        if (!result.ok) continue;
+        for (const p of samples(random, 30)) {
+          const inB = inside(p, b(list));
+          const expected = op === 'union' ? inA(p) || inB : op === 'difference' ? inA(p) && !inB : inA(p) && inB;
+          expect(locateInWorldArea(p, result.area) === Inside, note).toBe(expected);
+        }
+        // 元の頂点でも交点でもない点が、足した点。1 周の海岸線に多くて 2 点。
+        const added = vertices(result.area).filter((p) => !inputs.has(vertexCoordKey(p)) && !nearCoast(p, b(list)));
+        expect(added.length, note).toBeLessThanOrEqual(2);
+        if (added.length > 0) filled += 1;
+      }
+    }
+    if (process.env.SHOW_COUNTS) console.log(JSON.stringify({ filled }));
+    expect(filled).toBeGreaterThan(50);
+  }, 60_000);
+
   it('収まり・重なり・塗りの形が、集合演算と内外の答えに一致する', () => {
     const seen = { within: 0, overlap: 0, apart: 0 };
     for (let seed = 1001; seed <= 1300; seed += 1) {
@@ -228,7 +281,7 @@ describe('種を固定した乱数の形', () => {
       const line = divider(random);
       const result = divideWorldArea(land, line);
       if (!result.ok) {
-        expect([WORLD_AREA_FAILURE.NotDivided, WORLD_AREA_FAILURE.PoleCorner], `seed ${String(seed)} ${result.reason}`).toContain(result.reason);
+        expect([WORLD_AREA_FAILURE.NotDivided, WORLD_AREA_FAILURE.BothPoleCorners], `seed ${String(seed)} ${result.reason}`).toContain(result.reason);
         seen[result.reason === WORLD_AREA_FAILURE.NotDivided ? 'notDivided' : 'poleCorner'] += 1;
         // 穴の無い 1 片を、外から入って外へ抜ける線は、必ず分ける。
         if (result.reason === WORLD_AREA_FAILURE.NotDivided && land.length === 1 && land[0]!.holes.length === 0) {
@@ -437,7 +490,7 @@ describe('升目にそろえた乱数の形', () => {
       const note = `seed ${String(seed)}`;
       const result = divideWorldArea(both.area, { points, closed: false });
       if (!result.ok) {
-        if (result.reason === WORLD_AREA_FAILURE.PoleCorner) seen.poleCorner += 1;
+        if (result.reason === WORLD_AREA_FAILURE.BothPoleCorners) seen.poleCorner += 1;
         else {
           expect([result.reason, groups.length], note).toEqual([WORLD_AREA_FAILURE.NotDivided, before.length]);
           seen.notDivided += 1;
