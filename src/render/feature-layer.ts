@@ -781,6 +781,31 @@ function simplifiedRingWorldPoints(ring: GeoRing, toleranceDeg: number): WorldPo
   return points;
 }
 
+/** {@link drawablePieces} の覚え。鍵は {@link ringWorldPointsCache} と同じ考え方（形の参照と粗さ）。 */
+const drawablePiecesCache = new WeakMap<GeoMultiPolygon, Map<number, WorldPoint[][][]>>();
+
+/**
+ * 描く片（粗さ `toleranceDeg` に間引いた輪の組）。描ける輪が 1 つも無い片だけを落とす。
+ *
+ * 変わらない形には毎コマ同じ配列を返す。描画の側（shape-layer）は、この参照で「前のコマと同じ形」を
+ * 見分けて絵を使い回す。形が変われば参照も替わるので、古い形は残らない。
+ */
+function drawablePieces(shape: GeoMultiPolygon, toleranceDeg: number): WorldPoint[][][] {
+  let byTol = drawablePiecesCache.get(shape);
+  if (byTol === undefined) {
+    byTol = new Map();
+    drawablePiecesCache.set(shape, byTol);
+  }
+  let pieces = byTol.get(toleranceDeg);
+  if (pieces === undefined) {
+    pieces = shape
+      .map((piece) => piece.map((ring) => simplifiedRingWorldPoints(ring, toleranceDeg)))
+      .filter((piece) => piece.some((ring) => ring.length >= 3));
+    byTol.set(toleranceDeg, pieces);
+  }
+  return pieces;
+}
+
 /**
  * Build the draw primitives for ONE area feature (FR-20 / FR-21 / FR-86). The
  * ENTIRE shape (every territory + every hole + every enclave) becomes ONE
@@ -794,29 +819,13 @@ function simplifiedRingWorldPoints(ring: GeoRing, toleranceDeg: number): WorldPo
 function buildAreaPrimitives(f: EvaluatedArea, opts: BuildOptions): DrawPrimitive[] {
   const useLod = opts.lod ?? true;
   const tol = useLod ? lodToleranceDeg(lodLevelForZoom(opts.camera.zoom)) : 0;
-  const shape = simplifyShape(f.shape, tol);
-  if (shape.length === 0) return [];
+  const pieces = drawablePieces(f.shape, tol);
+  if (pieces.length === 0) return [];
 
   const color = activeColor(f.style, f.selected);
-  // Build the WorldPoint pieces from the RAW rings (`f.shape`) through the memoized
-  // (ring, tol) converter — NOT from `shape` (the simplified rings, freshly allocated
-  // each frame at tol>0): keying on the immutable raw ring + tolerance lets an
-  // unchanged ring at the same zoom bucket reuse the SAME `WorldPoint[]` reference, so
-  // the renderer's lonSpanCache hits (bughunt4 #4). `simplifyShape` is structure-
-  // preserving (1:1 piece/ring map), so this yields the SAME pieces shape as mapping
-  // over `shape`; `simplifiedRingWorldPoints(ring, tol)` === ringToWorldPoints applied
-  // to the simplified ring, so the produced vertices are byte-for-byte identical.
-  const pieces: WorldPoint[][][] = f.shape.map((piece) =>
-    piece.map((ring) => simplifiedRingWorldPoints(ring, tol)),
-  );
-  // Drop pieces that have no drawable territory (every ring < 3) — never the
-  // non-empty pieces (教訓 5.1 片落とし禁止: we keep all real pieces).
-  const drawable = pieces.filter((piece) => piece.some((ring) => ring.length >= 3));
-  if (drawable.length === 0) return [];
-
   const shapePrim: PolygonShapePrimitive = {
     kind: 'shape',
-    pieces: drawable,
+    pieces,
     fill: color,
     stroke: f.style.stroke,
     strokeWidthPx: opts.sizes.strokeWidthPx,
@@ -826,7 +835,7 @@ function buildAreaPrimitives(f: EvaluatedArea, opts: BuildOptions): DrawPrimitiv
   if (f.label !== '') {
     // Per TERRITORY ring (index 0 of each piece): a飛び地 is its own piece, so this
     // naturally labels外周 AND each飛び地 separately (FR-86 リング単位, 受け入れ基準 4).
-    for (const piece of shape) {
+    for (const piece of pieces) {
       const territory = piece[0];
       if (territory === undefined || territory.length < 3) continue;
       if (areaRingLabelVisible(territory, opts.camera, opts.viewport, opts.thresholds)) {

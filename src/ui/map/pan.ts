@@ -62,7 +62,14 @@ export interface PanReference {
 export function panCameraTo(ref: PanReference, current: ScreenPoint): Camera {
   const { camera, viewport, origin } = ref;
   const worldAtOrigin = screenToWorld(origin, camera, viewport);
-  const worldAtCurrent = screenToWorld(current, camera, viewport);
+  const worldAtCurrent = screenToWorld(
+    {
+      x: origin.x + wholeDevicePixels(current.x - origin.x, viewport),
+      y: origin.y + wholeDevicePixels(current.y - origin.y, viewport),
+    },
+    camera,
+    viewport,
+  );
   const dLon = worldAtCurrent.lon - worldAtOrigin.lon;
   const dLat = worldAtCurrent.lat - worldAtOrigin.lat;
   return {
@@ -78,4 +85,16 @@ export function panCameraTo(ref: PanReference, current: ScreenPoint): Camera {
     // resulting center latitude is bounded.
     centerLat: clampLat(camera.centerLat - dLat),
   };
+}
+
+/**
+ * 移動の幅を、画面の画素（物理ピクセル）の整数倍に丸める。
+ *
+ * 絵が画素の整数倍だけ動くコマでは、描画の側が描いてある面をずらして使い回せる
+ * （`render/shape-layer.ts`）。表示倍率 125% の画面では、CSS ピクセルで整数の移動が画素の端数に
+ * なるので、ここで揃える。ポインタとのずれは画素の半分まで。押した位置から数えるので積もらない。
+ */
+function wholeDevicePixels(deltaCss: number, viewport: Viewport): number {
+  const dpr = viewport.devicePixelRatio > 0 ? viewport.devicePixelRatio : 1;
+  return Math.round(deltaCss * dpr) / dpr;
 }
