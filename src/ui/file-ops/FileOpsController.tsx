@@ -1155,6 +1155,10 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       reportOwnSeriesMoved: (count: number) => {
         statusMessagesRef.current?.noticeAfter(REPAIR_STRINGS.movedToOwnSeries(count));
       },
+      // B324: 記録を変えない知らせ。反映後の状態行で他の知らせに続ける。
+      reportUnsharedSeams: (count: number) => {
+        statusMessagesRef.current?.noticeAfter(REPAIR_STRINGS.unsharedSeams(count));
+      },
       // A3: 未保存警告の「保存して続行」も上書き確認を通す。実体は下の runGuardedSave
       // （ports から作るので参照の輪を ref で切る）。ここへ来る時点で既に破壊的置換の
       // ラッチを握っているので、確認はラッチを取り直さない。
