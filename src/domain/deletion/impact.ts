@@ -16,7 +16,9 @@
 // 対象のほかに居なくなる集約地物（連鎖）は、ここでは数えない。確定の結果の記録から `cascade.ts` の
 // `deletionCascadeBetween` が、削除の前後の存在の差として数える（B293）。
 
+import { intersectIntervals } from '../affiliation/series-intervals';
 import { FEATURE_KIND, referencedVertexIds, type Feature } from '../feature';
+import { existenceIndexOf, existenceIntervals } from '../hierarchy/existence';
 import { buildForest, directChildIds } from '../hierarchy/forest';
 import type { FeatureId, VertexId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
@@ -47,7 +49,7 @@ export interface DeletionImpact {
   /** 対象は自分の形を持つか（false＝集約地物なので頂点 0 個が正しい姿）。 */
   readonly ownsShape: boolean;
   /**
-   * どこかの年で対象を上位領域としている地物（＝削除で、**対象の下位領域である年だけ
+   * 対象とともに存在し、どこかの年で対象を実効の上位領域としている地物（＝削除で、**対象の下位領域である年だけ
    * 最上位へ移る**下位領域）。全錨を横断して和を取る（教訓 5.21: 1 時点だけ見ない）。
    */
   readonly promotedChildIds: readonly FeatureId[];
@@ -61,7 +63,7 @@ export interface DeletionImpact {
  *
  * - 錨: 対象自身の系列の始まり（`ownAnchorStarts` は呼び出し側が渡す）。
  * - 頂点: 全錨を通して対象が参照している相異なる頂点の数。
- * - 昇格する下位領域: どこかの年で対象を親としている地物の和。
+ * - 昇格する下位領域: 対象と実際に一緒に存在し、どこかの年で対象を親としている地物の和。
  * - 判定: {@link judgeDeletion} をそのまま持つ（確定が書くのと同じ記録で判定する＝教訓 5.26）。
  */
 export function describeDeletionImpact(
@@ -88,9 +90,25 @@ export function describeDeletionImpact(
       if (f.id === targetId) continue;
       for (const v of referencedVertexIds(f)) otherVertexIds.add(v);
     }
-    // 昇格する下位領域は「対象を親としている地物」＝ referencesInAnchor の childRefs。
+    // 記録の所属から候補を集める。ここでの並びを保ち、実効の所属を下で絞る（B259）。
     // 双方向の列挙を再実装せず、同じ関数を通す（教訓 5.21 / 単一の真実源）。
     for (const id of referencesInAnchor(features, targetId).childRefs) promoted.add(id);
+  }
+
+  // 記録が指しているだけでは下位領域にならない。対象とその地物が、所属の記録の区間の中で一緒に存在する年が 1 つも
+  // 無い候補は、件数にも名前にも出さない（B259）。
+  if (promoted.size > 0) {
+    const index = existenceIndexOf(before, calendar);
+    const present = existenceIntervals(index, targetId);
+    const existing = new Set<FeatureId>();
+    for (const { childId, span } of index.pointingAt.get(targetId) ?? []) {
+      if (existing.has(childId)) continue;
+      const together = intersectIntervals([span.interval], present, calendar);
+      if (together.length > 0 && intersectIntervals(together, existenceIntervals(index, childId), calendar).length > 0) {
+        existing.add(childId);
+      }
+    }
+    for (const id of promoted) if (!existing.has(id)) promoted.delete(id);
   }
 
   return {
