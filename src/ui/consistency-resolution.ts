@@ -16,6 +16,7 @@ import { childrenToResyncAfterCut, planIntervalEmptiedParents } from '../domain/
 import { cutEmptiedParents, syncChildIdsPartly } from '../domain/editing/parent-settle';
 import { withoutOwnerlessHistory } from '../domain/editing/ownerless-history';
 import { scrubReferencesToVanished } from '../domain/affiliation/vanished-references';
+import { sameRecordedShape } from '../domain/shape-record';
 import { featureByIdAt, featuresAt, verticesAt } from './live-lookup';
 import { detectTerminalOverlaps } from '../domain/spatial/index';
 import { alignMultiPolygon, anchorLonToRef, referenceLonForMultiPolygon, samePointAcrossSeam } from '../domain/geo/seam';
@@ -472,15 +473,18 @@ export function applyResolutionAt(
       // 頂点として入り、残した面の歴史の錨が増えることがある（所有者の原則「触っていない歴史の錨に影響を与えない」に
       // 反する）。判定は {@link coveredThroughRun}。存在を切らないと分かった年は、同じ回の後の行でも調べ直さず、1 行ずつ
       // 削る。この行にその年に削るものが無くて判定しなかった年は、後の行が判定する。
-      let next: DomainRoot | undefined;
       if (together !== undefined && !together.partial.has(timeKeyOf(time))) {
         const covered = yield* coveredThroughRun(source, together, resolution, time, stop, withheld);
         if (covered !== NOT_JUDGED && covered !== false) {
-          next = cutAdjustExistence(source, covered.index, adjustId, [{ start: time, end: covered.until }]);
+          const cut = cutAdjustExistence(source, covered.index, adjustId, [{ start: time, end: covered.until }]);
+          if (cut !== undefined) {
+            work = settleCoveredBorders(source, cut, together, adjustId, covered.years);
+            continue;
+          }
         }
-        if (next === undefined && covered !== NOT_JUDGED) together.partial.add(timeKeyOf(time));
+        if (covered !== NOT_JUDGED) together.partial.add(timeKeyOf(time));
       }
-      next ??= trimAt(source, time, resolution, inside, withheld, sliding, stop, nextSlice);
+      let next = trimAt(source, time, resolution, inside, withheld, sliding, stop, nextSlice);
       // 壊れた輪を戻した形は、もう優先した面と重ならなくても採る。削り直せなければ、壊れた形へは戻さずに断る。
       if (unbroken === undefined && source !== work && (next === undefined || next === source)) {
         source = work;
@@ -491,7 +495,9 @@ export function applyResolutionAt(
       // 年ごとに入れるので、同じ解決で後の錨を削るときは、優先した面に入った頂点へ溶接する。
       if (next === work) continue;
       // 削りの切り口が、削る前に隣と共有していた辺の途中にできたら、その隣にも同じ頂点を入れる（B448・B440）。
-      const bordered = shareCutBorderCorners(source, next, adjustId, resolution.priorityFeatureId, time);
+      const bordered = shareCutBorderCorners(
+        source, next, adjustId, new Set([resolution.priorityFeatureId]), time, newCornersOf(source, next, adjustId, time),
+      );
       const shared = shareTrimmedCorners(source, bordered, adjustId, resolution.priorityFeatureId, time);
       if (shared !== bordered) {
         const beforePriority = featureByIdAt(bordered, time, resolution.priorityFeatureId);
@@ -578,15 +584,13 @@ function ownRunAt(
  * 一部ずつ削らずに見分けるのに使う。
  */
 interface TrimmedTogether {
-  /** その地物を削る行（当てる順）。 */
+  /** その地物を削る行（組の番号の順。判定と後始末が、行を当てる順番で変わらないようにする）。 */
   readonly rows: readonly ResolutionRow[];
   /** どれかの行の重なりが変わる年（検出の切れ目と、重なりの期間の始まり・終わり）。古い順。 */
   readonly changes: readonly TimePoint[];
-  /** `changes` の年の鍵（{@link timeKeyOf}。同じ並び）。 */
-  readonly changeKeys: readonly number[];
   /** 合わせて見ても存在を切らないと分かった年（{@link timeKeyOf}）。その年は 1 行ずつ削る。 */
   readonly partial: Set<number>;
-  /** `changes` のうち、合わせても全部は覆われないと分かった年（{@link timeKeyOf}）。その年をまたぐ区間は存在を切らない。 */
+  /** 調べた途中の年のうち、合わせても全部は覆われないと分かった年（{@link timeKeyOf}）。その年をまたぐ区間は存在を切らない。 */
   readonly uncovered: Set<number>;
 }
 
@@ -620,9 +624,8 @@ function trimmedTogether(
   }
   const sorted = [...changes].sort(([a], [b]) => a - b);
   return {
-    rows: own,
+    rows: [...own].sort((a, b) => (a.conflict.id < b.conflict.id ? -1 : a.conflict.id > b.conflict.id ? 1 : 0)),
     changes: sorted.map(([, time]) => time),
-    changeKeys: sorted.map(([key]) => key),
     partial: new Set(),
     uncovered: new Set(),
   };
@@ -693,56 +696,82 @@ const NOT_JUDGED = undefined;
 
 /**
  * 年 `time` に、削る面が、同じ回にその面を削る行（`together`）の残す側の面を合わせると全部覆われるか（B668）。
- * 今の行 `current` の相手がその年に 1 枚の面として居て削る面と重なっていなければ、判定しない（{@link NOT_JUDGED}。
- * 1 行ずつの削りも、その年は何もしない）。
  *
- * 判定は、確定の削りと同じ引き算（{@link subtractKept}。日付変更線・目盛りへの丸め・細い残りの扱いが同じ）を、今の行から
- * 当てる順に、記録へ書かずに続けて行う: 1 行ずつ削ったときに最後に全域を失う並びを、そのまま先に計算する。判定だけが
- * 「全部覆われる」と言って土地が消えないよう、確定の削りが断る・後始末が要る形（引き算が計算できない、読み直すと面積が
- * 変わる、面積 0 の輪ができる、相手がその年に 1 枚の面でない）は、覆われないと答えて 1 行ずつの削りへ任せる。その年に
- * 重なりが続いていない行（{@link holdsAt}）と、その年に居ない相手・重なっていない相手は飛ばす。
+ * `current` は、存在を切り始める年に渡す今の行。その相手がその年に 1 枚の面として居て削る面と重なっていなければ、
+ * 判定しない（{@link NOT_JUDGED}。1 行ずつの削りも、その年は何もしない）。区間の途中の年には渡さない: 今の行の相手が、
+ * 先に当てた行でその年だけ削られて重ならなくなっていても、残りの相手だけで覆っていることがある（B680）。
+ *
+ * 判定は、確定の削りと同じ引き算（{@link subtractKept}。日付変更線・目盛りへの丸め・細い残りの扱いが同じ）を、行を
+ * 当てる順番によらない決まった順に、記録へ書かずに続けて行う。古い年の削りで座標を丸めた角が残す側の境に入っていると、
+ * 引く順番によって、目盛りの幅ほどの細い残りが出ることがある。どれか 1 つの始め方で全部覆われれば、覆われると答える。判定だけが「全部覆われる」と言って土地が消えないよう、
+ * 確定の削りが断る・後始末が要る形（引き算が計算できない、読み直すと面積が変わる、面積 0 の輪ができる、相手がその年に
+ * 1 枚の面でない）は、覆われないと答えて 1 行ずつの削りへ任せる。その年に重なりが続いていない行（{@link holdsAt}）と、
+ * その年に居ない相手・重なっていない相手は飛ばす。
  */
 function coveredTogetherAt(
   state: DomainRoot,
   together: TrimmedTogether,
-  current: Resolution,
+  adjustId: FeatureId,
   time: TimePoint,
   withheld: ReadonlySet<VertexId>,
+  current?: Resolution,
 ): boolean | typeof NOT_JUDGED {
-  const adjust = featureByIdAt(state, time, current.adjustFeatureId);
+  const adjust = featureByIdAt(state, time, adjustId);
   if (adjust?.kind !== 'leaf') return NOT_JUDGED;
   const vertices = verticesAt(state, time);
   const area = resolveLeafShape(adjust.shape, vertices);
-  const start = together.rows.findIndex((row) => row.resolution.conflictId === current.conflictId);
-  if (area === undefined || start < 0) return NOT_JUDGED;
-  let rest: TrialFace | undefined = { feature: adjust, store: vertices, area };
-  for (let i = 0; rest !== undefined && i < together.rows.length; i += 1) {
-    const { conflict, resolution } = together.rows[(start + i) % together.rows.length]!;
-    const kept = i > 0 && !holdsAt(conflict.time, time) ? undefined : featureByIdAt(state, time, resolution.priorityFeatureId);
+  if (area === undefined) return NOT_JUDGED;
+  const meets = (rest: GeoMultiPolygon, id: FeatureId, kept: GeoMultiPolygon): boolean =>
+    detectTerminalOverlaps([{ id: adjustId, shape: rest }, { id, shape: kept }]).length > 0;
+  if (current !== undefined) {
+    const kept = featureByIdAt(state, time, current.priorityFeatureId);
     const keptArea = kept?.kind === 'leaf' ? resolveLeafShape(kept.shape, vertices) : undefined;
-    const overlapping = kept !== undefined && keptArea !== undefined && detectTerminalOverlaps([
-      { id: adjust.id, shape: rest.area },
-      { id: kept.id, shape: keptArea },
-    ]).length > 0;
-    if (i === 0 && !overlapping) return NOT_JUDGED;
-    if (kept === undefined) continue;
-    if (kept.kind !== 'leaf' || keptArea === undefined) return false;
-    if (!overlapping) continue;
-    const { subtracted } = subtractKept(rest.feature, rest.area, rest.store, kept, keptArea, vertices, withheld);
-    if (subtracted.kind === 'empty') return true;
-    if (subtracted.kind !== 'ok') return false;
-    rest = trialFace(adjust, subtracted);
+    if (kept === undefined || keptArea === undefined || !meets(area, kept.id, keptArea)) return NOT_JUDGED;
   }
-  return false;
+  const others: { readonly feature: LeafFeature; readonly area: GeoMultiPolygon }[] = [];
+  for (const { conflict, resolution } of together.rows) {
+    if (resolution.conflictId !== current?.conflictId && !holdsAt(conflict.time, time)) continue;
+    const kept = featureByIdAt(state, time, resolution.priorityFeatureId);
+    if (kept === undefined) continue;
+    const keptArea = kept.kind === 'leaf' ? resolveLeafShape(kept.shape, vertices) : undefined;
+    if (kept.kind !== 'leaf' || keptArea === undefined) return false;
+    if (meets(area, kept.id, keptArea)) others.push({ feature: kept, area: keptArea });
+  }
+  const coveredFrom = (start: number): boolean => {
+    let rest: TrialFace = { feature: adjust, store: vertices, area };
+    for (let i = 0; i < others.length; i += 1) {
+      const kept = others[(start + i) % others.length]!;
+      if (!meets(rest.area, kept.feature.id, kept.area)) continue;
+      const { subtracted } = subtractKept(rest.feature, rest.area, rest.store, kept.feature, kept.area, vertices, withheld);
+      if (subtracted.kind === 'empty') return true;
+      const left = subtracted.kind === 'ok' ? trialFace(adjust, subtracted) : undefined;
+      if (left === undefined) return false;
+      rest = left;
+    }
+    return false;
+  };
+  return others.some((_, start) => coveredFrom(start));
+}
+
+/** 合わせて全部覆われ続ける区間（{@link coveredThroughRun}）。 */
+interface CoveredRun {
+  /** 削る面の歴史の番号。 */
+  readonly index: number;
+  /** 区間の終わり。無ければ null。 */
+  readonly until: TimePoint | null;
+  /** 判定した年（区間の最初の年と、途中で残す側の面が変わる年）。古い順。 */
+  readonly years: readonly TimePoint[];
 }
 
 /**
  * 年 `time` から、削る面のその年の歴史の錨の区間（{@link ownRunAt}）の終わりまで、削る面が、残す側の面を合わせると
- * 全部覆われ続けるか（B668）。覆われ続けるなら、存在を切る区間（歴史の番号と終わり）を返す。途中で覆われなくなるなら
- * false、判定しないなら {@link NOT_JUDGED}。
+ * 全部覆われ続けるか（B668）。覆われ続けるなら、存在を切る区間を返す。途中で覆われなくなるなら false、判定しないなら
+ * {@link NOT_JUDGED}。
  *
- * 区間の途中で、どれかの行の重なりが変わる年（{@link TrimmedTogether.changes}。残した面の形が変わる・居なくなる年）は、
- * その年の形でも判定する。**途中で覆われなくなる区間は、最初の年も合わせて見ない**: 1 行ずつ削ると、削る面は先に
+ * 区間の途中で、残す側の面が変わる年にも、その年の形で判定する。その年は、どれかの行の重なりが変わる年
+ * （{@link TrimmedTogether.changes}）と、残す側の面の今の記録で形が変わる年（{@link shapeChangesOf}）。検出は削る前の
+ * 記録で切れ目を決めるので、先に当てた行の削りで、残す側の面がより新しい年に頂点の動きに付いて行くようになった年は
+ * 前者に入らない（B679）。**途中で覆われなくなる区間は、最初の年も合わせて見ない**: 1 行ずつ削ると、削る面は先に
  * 削られた形でその年に戻り、行の並ぶ順番によっては戻らない（`docs/現状.md` の B666）。合わせて存在を切ると、切る前の
  * 形で戻ることになり、土地の結果が今と変わる。区間の終わりまで覆われ続けるなら、1 行ずつ削っても、どの順番でも
  * 区間の全部で存在しなくなるので、土地の結果は同じになる。
@@ -757,30 +786,90 @@ function* coveredThroughRun(
   time: TimePoint,
   stop: TimePoint | null,
   withheld: ReadonlySet<VertexId>,
-): Generator<void, { readonly index: number; readonly until: TimePoint | null } | false | typeof NOT_JUDGED, void> {
+): Generator<void, CoveredRun | false | typeof NOT_JUDGED, void> {
   if (stop !== null && compareTime(time, stop, calendar) >= 0) return NOT_JUDGED;
-  const run = ownRunAt(state, current.adjustFeatureId, time, stop);
+  const adjustId = current.adjustFeatureId;
+  const run = ownRunAt(state, adjustId, time, stop);
   if (run === undefined) return NOT_JUDGED;
   const from = timeKeyOf(time);
   const until = run.until === null ? Infinity : timeKeyOf(run.until);
   for (const key of together.uncovered) if (key > from && key < until) return false;
-  const first = coveredTogetherAt(state, together, current, time, withheld);
+  const first = coveredTogetherAt(state, together, adjustId, time, withheld, current);
   if (first !== true) return first;
-  const keys = together.changeKeys;
-  let next = 0;
-  for (let end = keys.length; next < end;) {
-    const middle = (next + end) >> 1;
-    if (keys[middle]! <= from) next = middle + 1;
-    else end = middle;
-  }
-  for (; next < keys.length && keys[next]! < until; next += 1) {
+  const inside = new Map<number, TimePoint>();
+  const add = (at: TimePoint): void => {
+    const key = timeKeyOf(at);
+    if (key > from && key < until) inside.set(key, at);
+  };
+  together.changes.forEach(add);
+  const kept = new Set(together.rows.map((row) => row.resolution.priorityFeatureId));
+  for (const history of state.histories) if (kept.has(history.featureId)) shapeChangesOf(history).forEach(add);
+  const later = [...inside].sort(([a], [b]) => a - b);
+  for (const [key, at] of later) {
     yield;
-    if (coveredTogetherAt(state, together, current, together.changes[next]!, withheld) !== true) {
-      together.uncovered.add(keys[next]!);
+    if (coveredTogetherAt(state, together, adjustId, at, withheld) !== true) {
+      together.uncovered.add(key);
       return false;
     }
   }
-  return run;
+  return { ...run, years: [time, ...later.map(([, at]) => at)] };
+}
+
+/** {@link shapeChangesOf} の覚え。歴史は書き換えるたびに別の物になる。 */
+const shapeChangesCache = new WeakMap<FeatureHistory, readonly TimePoint[]>();
+
+/** 歴史の持ち主の、記録の形が変わる年（現れる年・存在しなくなる年も入る。名前だけが変わる年は入らない）。 */
+function shapeChangesOf(history: FeatureHistory): readonly TimePoint[] {
+  const known = shapeChangesCache.get(history);
+  if (known !== undefined) return known;
+  const { entries } = history.series;
+  const faceOf = (i: number) => {
+    const snapshot = entries[i]?.anchor.snapshot;
+    const feature = snapshot?.features.find((f) => f.id === history.featureId);
+    return snapshot === undefined || feature?.kind !== 'leaf' ? undefined : { feature, store: snapshot.vertices };
+  };
+  const years: TimePoint[] = [];
+  entries.forEach((entry, i) => {
+    const end = i === 0 ? null : effectiveEnd(entries, i - 1, calendar);
+    const goesOn = end !== null && compareTime(end, entry.start, calendar) === 0;
+    if (end !== null && !goesOn) years.push(end);
+    const [was, now] = [faceOf(i - 1), faceOf(i)];
+    if (!goesOn || was === undefined || now === undefined || !sameRecordedShape(was.feature, was.store, now.feature, now.store)) {
+      years.push(entry.start);
+    }
+  });
+  const last = effectiveEnd(entries, entries.length - 1, calendar);
+  if (last !== null) years.push(last);
+  shapeChangesCache.set(history, years);
+  return years;
+}
+
+/**
+ * 残す側の面を合わせて全部覆う面の存在を切った後の、境の後始末（B681）。`before` は切る前、`cut` は切った後の根。
+ * 1 行ずつの削りが行ごとに相手の辺で行う 2 つの後始末を、合わせて覆った全部の面と、判定した年 `years` の全部で行う:
+ * 切った面と境を共有していた隣へ、残す側の面の頂点を入れる（{@link shareCutBorderCorners}）。切った面が引かなくなった
+ * 頂点が直轄領だけに残るなら、直轄領からも落とす（{@link dropReleasedDirectDomainVertices}）。今の行の相手だけで行うと、
+ * ほかの面の辺の途中に頂点が残り、残る辺が行の並ぶ順番で変わる。
+ */
+function settleCoveredBorders(
+  before: DomainRoot,
+  cut: DomainRoot,
+  together: TrimmedTogether,
+  adjustId: FeatureId,
+  years: readonly TimePoint[],
+): DomainRoot {
+  const keptIds = new Set(together.rows.map((row) => row.resolution.priorityFeatureId));
+  let work = cut;
+  for (const time of years) {
+    const store = verticesAt(work, time);
+    const corners = [...keptIds].flatMap((id) => {
+      const kept = featureByIdAt(work, time, id);
+      return kept?.kind === 'leaf' ? referencedVertexBodies(kept, store) : [];
+    });
+    work = shareCutBorderCorners(before, work, adjustId, keptIds, time, corners);
+    for (const id of keptIds) work = dropReleasedDirectDomainVertices(before, work, adjustId, id, time, calendar);
+  }
+  return work;
 }
 
 /** {@link offRings} が辺を緯度の帯で先に落とすときの余白（度）。`liesMidEdge` の幅（目盛り 2 つ）より十分広い。 */
@@ -1449,6 +1538,15 @@ function insertCornersIntoEdgesOf(
   }
 }
 
+/** 削った面の、削る前の面が引いていなかった頂点（切り口の交点と、溶接で当たった優先した面の頂点）。 */
+function newCornersOf(before: DomainRoot, trimmed: DomainRoot, adjustId: FeatureId, time: TimePoint): readonly Vertex[] {
+  const old = featureByIdAt(before, time, adjustId);
+  const now = featureByIdAt(trimmed, time, adjustId);
+  if (old?.kind !== 'leaf' || now?.kind !== 'leaf') return [];
+  const oldIds = new Set(referencedVertexIds(old));
+  return referencedVertexBodies(now, verticesAt(trimmed, time)).filter((v) => !oldIds.has(v.id));
+}
+
 /**
  * 削りの切り口が、削る前の削る面の辺 a–b の途中にできたとき、同じ辺 a–b を引くほかの面情報（削る前に境を共有頂点で
  * つないでいた隣）にも、同じ頂点を入れて共有頂点にする（B448・B440）。分割の「共有辺の途中を切る」（FR-95）と
@@ -1457,8 +1555,9 @@ function insertCornersIntoEdgesOf(
  * 違う頂点が並んで、動かしていない面どうしの細い重なりを板が聞き直す（開発ガイド §5.94: 2 つの地物が共有する点は
  * 1 つの出どころから作る）。
  *
- * 対象は、削った形の頂点のうち削る前の削る面が引いていなかったもの（切り口の交点と、溶接で当たった優先した面の
- * 頂点）で、削る前の辺 a–b の途中に乗るもの。隣が辺 a–b を引いていなければ何もしない（削る面のほかの年の歴史の錨に
+ * 対象は `corners` のうち、削る前の辺 a–b の途中に乗るもの。1 行ずつの削りは、削った形に新しくできた頂点
+ * （{@link newCornersOf}）を渡す。合わせて全部覆う面の存在を切ったときは、残した面の頂点を渡す
+ * （{@link settleCoveredBorders}）。`keptIds` は優先した面。隣が辺 a–b を引いていなければ何もしない（削る面のほかの年の歴史の錨に
  * だけ入れても意味が無い）。優先した面の辺へ入れるのは {@link shareTrimmedCorners} の仕事なので、優先した面だけが
  * その辺を引くときも何もしない。
  *
@@ -1476,19 +1575,12 @@ function shareCutBorderCorners(
   before: DomainRoot,
   trimmed: DomainRoot,
   adjustId: FeatureId,
-  priorityId: FeatureId,
+  keptIds: ReadonlySet<FeatureId>,
   time: TimePoint,
+  corners: readonly Vertex[],
 ): DomainRoot {
   const old = featureByIdAt(before, time, adjustId);
-  const now = featureByIdAt(trimmed, time, adjustId);
-  if (old?.kind !== 'leaf' || now?.kind !== 'leaf') return trimmed;
-  const oldIds = new Set(referencedVertexIds(old));
-  const trimmedStore = verticesAt(trimmed, time);
-  const corners = referencedVertexIds(now)
-    .filter((id) => !oldIds.has(id))
-    .map((id) => getVertex(trimmedStore, id))
-    .filter((v): v is Vertex => v !== undefined);
-  if (corners.length === 0) return trimmed;
+  if (old?.kind !== 'leaf' || corners.length === 0) return trimmed;
   // 削る前の辺ごとに、その途中に乗る切り口を集める。頂点の多い面を遅くしないよう、切り口の緯度の幅に掛からない辺は
   // 先に落とす（緯度は周をまたがない）。
   const oldStore = verticesAt(before, time);
@@ -1514,7 +1606,7 @@ function shareCutBorderCorners(
   });
   const neighbours = new Map<FeatureId, Set<number>>();
   for (const feature of featuresAt(before, time)) {
-    if (feature.kind !== 'leaf' || feature.id === adjustId || feature.id === priorityId) continue;
+    if (feature.kind !== 'leaf' || feature.id === adjustId || keptIds.has(feature.id)) continue;
     for (const ring of feature.shape.rings) {
       const ids = ring.vertexIds;
       ids.forEach((id, i) => {
