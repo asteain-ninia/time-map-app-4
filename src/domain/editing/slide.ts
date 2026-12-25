@@ -840,7 +840,8 @@ export function constrainSlide(input: SlideInput): SlideResult {
 // THE RULE (裁定 N725-9 / N725-10, 2026-07-25) —「方向は主頂点、量は集合の交叉」:
 //   - the PRIMARY keeps the direction authority: it slides and snaps exactly as today,
 //     yielding the gesture's rigid vector d (its own displacement from its COMMITTED
-//     position, measured by the single {@link rigidMoveDelta} rule);
+//     position, measured by the single {@link rigidMoveDelta} rule and put back on the
+//     whole turn the gesture actually travelled — see {@link constrainSetSlide});
 //   - every moving vertex holds an authority over the AMOUNT only: it may shrink the
 //     shared vector by a scalar s in [0,1], never bend it. 「選択セット全体を同一ベクトル」
 //     therefore stays literally true and no shear can arise.
@@ -886,7 +887,13 @@ export interface MovingVertexConstraint {
   readonly containment?: ParentContainment;
 }
 
-/** {@link constrainSlide}'s input plus the rest of the rigid set (FR-80). */
+/**
+ * {@link constrainSlide}'s input plus the rest of the rigid set (FR-80).
+ *
+ * `start` と `target` は、同じ連続の経度で渡す（画面の点から来る値。継ぎ目を越えても畳まない）。その差が、利用者が
+ * 引いた向きと量になる。目標だけを [-180, 180) に畳んで渡すと、反対回りにほぼ 1 周引いた入力として読む。
+ * `primaryFrom` と一緒に動く頂点の `from` は記録の座標で、押した点と周が違ってよい。
+ */
 export interface SetSlideInput extends SlideInput {
   /**
    * The PRIMARY's committed position — the origin the shared delta is measured from.
@@ -1129,10 +1136,14 @@ const QUANTIZED_RETRY_RUNGS = 4;
  * shortened, nothing is quantized here at all, so the primary keeps landing on its slid /
  * snapped position bit-for-bit (`moveDraggedVertexSet`'s EXACTNESS rule).
  *
- * SEAM (R3): the scale is applied to a delta whose branch was already fixed by
- * {@link rigidMoveDelta}. Multiplying by s in [0,1] can never change that branch, so the
- * whole-turn semantics are preserved. The order is FIXED — take the shortest delta, THEN
- * scale; never re-derive a shortest delta from an already-scaled vector.
+ * SEAM (R3) と経度の向き: 縮める前のベクトルは 1 度だけ測り、s in [0,1] を掛けても向きは変わらない。縮めた後の
+ * ベクトルから向きを測り直さない。測るのは、利用者が引いた向きと量である。押した点と滑らせた位置は同じ連続の経度に
+ * あるので、押した点の周へ寄せた主の頂点から、滑らせた位置までの差がそれに当たる。{@link rigidMoveDelta} の差は
+ * 短いほうへ畳んであり（記録の座標と押した点の周が違っても同じ値になる）、半周を超える移動では反対向きになる（東へ
+ * 200 度は、西へ 160 度）。畳んだ差のまま縮めると、反対側の壁で集合が止まり、引いた向きと反対へ移動する（B659）。
+ * そこで、畳んだ差に、引いた量との違いの周（360 度の整数倍）を足して使う。半周未満の移動では足す周が 0 で、畳んだ差
+ * そのものになる。縮めずに済むとき（`scale >= 1`）に返す `delta` は、確定が出し直す値（`moveDraggedVertexSet`）と
+ * 同じ畳んだ差である。
  *
  * 主の頂点の周: 障害物と、返す位置は、押した点（`input.start`）の周にある。記録の座標は [-180, 180) に畳んで
  * あるので、［180度中心］の西経の頂点や、何周か送った地図では周が違う。主の頂点を障害物と比べるときと、
@@ -1155,7 +1166,10 @@ export function constrainSetSlide(input: SetSlideInput): SetSlideResult {
   if (companions.length === 0) {
     return { ...base, delta: asDelta, retracted: false };
   }
-  const d = { lon: measured.dLon, lat: measured.dLat };
+  const gestureTurns = Math.round(
+    (base.position.lon - pressShift - primaryFrom.lon - measured.dLon) / LONGITUDE_PERIOD,
+  );
+  const d = { lon: measured.dLon + gestureTurns * LONGITUDE_PERIOD, lat: measured.dLat };
   if (len(d) < EPS) {
     return { ...base, delta: asDelta, retracted: false };
   }

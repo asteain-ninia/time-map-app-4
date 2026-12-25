@@ -432,10 +432,11 @@ describe('必須4 薄い壁を随伴が「飛び越え」ても firstContact で
 // ---------------------------------------------------------------------------
 
 describe('P8 ±360 シームでも主頂点と随伴が引き裂かれない', () => {
-  it('|生Δlon|>180 のドラッグでも最短デルタが縮むだけ (ブランチは変わらない)', () => {
+  it('押した点が記録と別の周（+360 度の写し）でも、返す移動量は短いほうの差 (ブランチは変わらない)', () => {
+    // 記録が東経 179.9 度の主の頂点を、1 周先の写し（539.9 度）で押して、東へ 0.2 度引く。
     const r = constrainSetSlide({
-      start: coord(179.9, 0),
-      target: coord(-179.9, 0),
+      start: coord(539.9, 0),
+      target: coord(540.1, 0),
       edges: [],
       candidates: [],
       primaryFrom: coord(179.9, 0),
@@ -444,15 +445,17 @@ describe('P8 ±360 シームでも主頂点と随伴が引き裂かれない', (
     // 実移動は +0.2° 東。障害物がないので縮まない = constrainSlide の結果そのもの。
     expect(r.retracted).toBe(false);
     expect(r.delta.dLon).toBeCloseTo(0.2, 9);
-    expect(r.position.lon).toBeCloseTo(-179.9, 9);
+    expect(r.position.lon).toBeCloseTo(540.1, 9);
   });
 
-  it('シーム越えで随伴が壁に当たれば、最短デルタのまま縮む (地球一周しない)', () => {
+  it('シーム越えで随伴が壁に当たれば、引いた向きのまま縮む (地球一周しない)', () => {
     // 随伴 (179.95, 5)。壁を (180.05..184.05) に置くと東へ 0.2 で内部へ入る。
+    // 目標は押した点と同じ連続の経度で渡す（画面の点から来る値。継ぎ目を東へ越えると 180.1 で、-179.9 には畳まれない）。
+    // 畳んだ目標 -179.9 は、西へ 359.8 度引いたのと同じ入力になる（B659）。
     const seamWall = squareAt('SEAM', 180.05, 3);
     const r = constrainSetSlide({
       start: coord(179.9, 0),
-      target: coord(-179.9, 0), // 生 Δlon = -359.8, 最短 +0.2
+      target: coord(180.1, 0),
       edges: [],
       candidates: [],
       primaryFrom: coord(179.9, 0),
@@ -461,5 +464,91 @@ describe('P8 ±360 シームでも主頂点と随伴が引き裂かれない', (
     expect(r.delta.dLon).toBeGreaterThan(0);
     expect(r.delta.dLon).toBeLessThanOrEqual(0.2 + 1e-9);
     expect(Math.abs(r.delta.dLon)).toBeLessThan(180); // 地球一周ぶん飛んでいない
+  });
+});
+
+// ---------------------------------------------------------------------------
+// B659 — 半周を超える移動
+// ---------------------------------------------------------------------------
+
+describe('B659 半周を超える移動でも、集合は引いた向きに測る', () => {
+  // 主の頂点 (0,0) と一緒に動く頂点 (0,2)。押した点と目標は同じ連続の経度（画面の点から来る値）。
+  // 記録の座標が押した点と違う周にある主の頂点（［180度中心］の西経の頂点）も同じ。
+  it('記録が西経 170 度の主の頂点を、東経 190 度の表示で押して東へ 200 度引くとき、西の壁では止まらない', () => {
+    const west = squareAt('WEST', -194, 0);
+    const r = constrainSetSlide({
+      start: coord(190, 0),
+      target: coord(390, 0),
+      edges: [],
+      candidates: [],
+      primaryFrom: coord(-170, 0),
+      companions: [companion(coord(-170, 2), west.edges, [west.candidate])],
+    });
+    expect(r.retracted).toBe(false);
+    expect(r.position.lon).toBe(390);
+  });
+
+  const drag = (targetLon: number, wall: ReturnType<typeof squareAt>) =>
+    constrainSetSlide({
+      start: coord(0, 0),
+      target: coord(targetLon, 0),
+      edges: [],
+      candidates: [],
+      primaryFrom: coord(0, 0),
+      companions: [companion(coord(0, 2), wall.edges, [wall.candidate])],
+    });
+
+  it('東へ 200 度引くとき、西の壁では止まらない（反対向きに測らない）', () => {
+    const r = drag(200, squareAt('WEST', -24, 0));
+    expect(r.retracted).toBe(false);
+    expect(r.position.lon).toBe(200);
+  });
+
+  it('西へ 200 度引くとき、東の壁では止まらない', () => {
+    const r = drag(-200, squareAt('EAST', 20, 0));
+    expect(r.retracted).toBe(false);
+    expect(r.position.lon).toBe(-200);
+  });
+
+  it('東へ 200 度引くとき、東の壁の手前で止まる', () => {
+    const r = drag(200, squareAt('EAST', 20, 0));
+    expect(r.retracted).toBe(true);
+    expect(r.delta.dLon).toBeCloseTo(20, 6);
+    expect(r.position.lon).toBeCloseTo(20, 6);
+  });
+
+  it('西へ 200 度引くとき、西の壁の手前で止まる', () => {
+    const r = drag(-200, squareAt('WEST', -24, 0));
+    expect(r.retracted).toBe(true);
+    expect(r.delta.dLon).toBeCloseTo(-20, 6);
+    expect(r.position.lon).toBeCloseTo(-20, 6);
+  });
+
+  it('ちょうど半周（180 度）でも、引いた向きの壁で止まる', () => {
+    const r = drag(180, squareAt('EAST', 20, 0));
+    expect(r.retracted).toBe(true);
+    expect(r.delta.dLon).toBeCloseTo(20, 6);
+  });
+
+  it('東へ 300 度引くとき、190 度先の壁の手前で止まる（止まる位置が半周を超えていても、引いた向きのまま）', () => {
+    // 壁は経度 190〜194 度。壁の写しは、画面と同じに 1 周手前（-170〜-166 度）にも渡す。
+    const far = squareAt('FAR', 190, 0);
+    const copy = squareAt('FAR', -170, 0);
+    const r = constrainSetSlide({
+      start: coord(0, 0),
+      target: coord(300, 0),
+      edges: [],
+      candidates: [],
+      primaryFrom: coord(0, 0),
+      companions: [companion(coord(0, 2), [...far.edges, ...copy.edges], [far.candidate, copy.candidate])],
+    });
+    expect(r.retracted).toBe(true);
+    expect(r.position.lon).toBeCloseTo(190, 6);
+    // 返す移動量は、確定が出し直すのと同じ短いほうの差（東へ 190 度は、西へ 170 度と同じ点）。
+    expect(r.delta.dLon).toBeCloseTo(-170, 6);
+    for (const wall of [far, copy]) {
+      expect(isPointStrictlyInside({ lon: 0 + r.delta.dLon, lat: 2 }, wall.polygon)).toBe(false);
+      expect(isPointStrictlyInside({ lon: 360 + r.delta.dLon, lat: 2 }, wall.polygon)).toBe(false);
+    }
   });
 });

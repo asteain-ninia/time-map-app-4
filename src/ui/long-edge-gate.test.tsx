@@ -415,3 +415,50 @@ describe('追加で吸着した頂点が、より新しい年に吸着先と一�
     expect(addTriangle(10).status).toBe(PROCESS_STATUS.Committed);
   });
 });
+
+describe('複数の頂点を半周を超えてドラッグしても、ドラッグした向きと反対へは移動しない（B659）', () => {
+  // 四角 A の西の辺の 2 頂点（a0・a3）か、東の辺の 2 頂点（a1・a2）を選んでドラッグする。W は A の西、E は A の東にある。
+  const A = [['a0', 0, 0], ['a1', 10, 0], ['a2', 10, 10], ['a3', 0, 10]] as const;
+  const W = [['w0', -30, -10], ['w1', -20, -10], ['w2', -20, 20], ['w3', -30, 20]] as const;
+  const E = [['e0', 30, -10], ['e1', 40, -10], ['e2', 40, 20], ['e3', 30, 20]] as const;
+  const withNeighbour = (side: 'west' | 'east' | 'none', selected: readonly string[]): EditRig => {
+    const one = (id: string, v: ReadonlyArray<readonly [string, number, number]>): FeatureHistory =>
+      hist(id, [{ year: 0, features: [leafOf(id, v.map((x) => x[0]))], vertices: verts(v) }]);
+    const rig = createEditRig(
+      [one('A', A), ...(side === 'west' ? [one('W', W)] : []), ...(side === 'east' ? [one('E', E)] : [])],
+      { zoom: 1 },
+    );
+    rig.use(Y(100), TOOL_ID.EditVertex, 'A');
+    rig.selectVertices('A', selected);
+    return rig;
+  };
+
+  it.each(['none', 'west'] as const)('東へ 200 度のドラッグは、離したときに確定しない（隣: %s）', (side) => {
+    const rig = withNeighbour(side, ['a0', 'a3']);
+    const before = rig.root;
+    expect(rig.drag([0, 0], [200, 1], 8)).toBe('refused:long-drag');
+    expect(rig.root).toBe(before);
+  });
+
+  it.each(['none', 'east'] as const)('西へ 200 度のドラッグは、離したときに確定しない（隣: %s）', (side) => {
+    const rig = withNeighbour(side, ['a1', 'a2']);
+    const before = rig.root;
+    expect(rig.drag([10, 0], [-190, 1], 8)).toBe('refused:long-drag');
+    expect(rig.root).toBe(before);
+  });
+
+  it.each(['none', 'west'] as const)('東へ 185 度のドラッグは、東へ 185 度移動して確定する（隣: %s）', (side) => {
+    // 移動した後の辺 a0-a1 は 175 度。
+    const rig = withNeighbour(side, ['a0', 'a3']);
+    expect(rig.drag([0, 0], [185, 1], 8)).toBe('committed');
+    expect(ringText(rig, 100, 'A')).toContain('(-175,1)');
+    expect(ringText(rig, 100, 'A')).toContain('(-175,11)');
+  });
+
+  it.each([179, 181, 200])('東へ %i 度のドラッグは、東の隣の手前で止まって確定する', (dLon) => {
+    const rig = withNeighbour('east', ['a0', 'a3']);
+    expect(rig.drag([0, 0], [dLon, 0], 8)).toBe('committed');
+    const ring = (shapesAt(rig.root, Y(100)).get('A') ?? [])[0]!;
+    expect(ring.map((v) => v.lon)).toEqual([30, 10, 10, 30]);
+  });
+});
