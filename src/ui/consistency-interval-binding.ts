@@ -360,52 +360,25 @@ function intervalSwapCommand(
 }
 
 /**
- * FR-100 — the auto-recolor ANCHOR TIME for a 存続期間編集 commit: the time at which
- * the commit's structural change takes effect on the map (コマンドの anchorTime; NOT
- * store.currentTime — an interval edit's effective time can differ from the view
- * time). The recolor funnel evaluates adjacency at ONE instant, so we pick the
- * boundary the op moved:
- *   - ChangeStart → the NEW start (the feature newly appears / stops appearing there);
- *   - SetEnd(newEnd≠null) → the new end (the feature stops being effective from it);
- *   - SetEnd(null=継続中) / Delete → the target anchor's OWN start, resolved from the
- *     PRE-edit root (the earliest instant the op's effect is observable);
- *   - unresolvable anchor → `fallback` (the caller's current time — the honest
- *     best-effort default; the op itself is rejected upstream in that case anyway).
- * Pure; owned here beside {@link createAnchorIntervalCommandForRoot} so the command
- * and its recolor time share one source (教訓 5.29 / 5.30).
- */
-export function anchorIntervalRecolorTime(
-  root: DomainRoot,
-  intent: AnchorIntervalEditIntent,
-  fallback: TimePoint,
-): TimePoint {
-  if (intent.op === ANCHOR_INTERVAL_OP.ChangeStart) return intent.newStart;
-  if (intent.op === ANCHOR_INTERVAL_OP.SetEnd && intent.newEnd !== null) return intent.newEnd;
-  if (intent.op === ANCHOR_INTERVAL_OP.EndHere) return intent.at;
-  const entry = root.histories
-    .find((h) => h.featureId === intent.featureId)
-    ?.series.entries.find((e) => e.anchor.id === intent.anchorId);
-  return entry?.start ?? fallback;
-}
-
-/**
  * 錨の終了を延ばすとき、元に戻す枠の名前を引く時点（B392）。新しい終了時点では地物が居ないか、
  * 後の錨の名前になるので、そこでは引かない。
  * - 末端地物: 延ばした区間の始まり（元の終了時点）。延ばした先でもこの錨の姿で存在する。
  * - 集約地物: この錨が効く区間の中で、実際に存在していた区間の始まり。下位領域も元の終了時点で
  *   終わっていると、元の終了時点でも存在しないため、そのままでは名前が引けない。
  * どちらでも引けなければ undefined（枠は操作名だけを言う）。
+ * 終了を外すときは、この錨の開始時点（延ばした先は後の錨の名前になりうる）。
  */
 export function anchorIntervalUndoLabelTime(
   root: DomainRoot,
   intent: AnchorIntervalEditIntent,
 ): TimePoint | undefined {
-  if (intent.op !== ANCHOR_INTERVAL_OP.SetEnd || intent.newEnd === null) return undefined;
+  if (intent.op !== ANCHOR_INTERVAL_OP.SetEnd) return undefined;
   const entries = root.histories.find((h) => h.featureId === intent.featureId)?.series.entries;
   const index = entries?.findIndex((e) => e.anchor.id === intent.anchorId) ?? -1;
   const entry = index >= 0 ? entries?.[index] : undefined;
-  if (entries === undefined || entry === undefined || entry.end === null ||
-      compareTime(entry.end, intent.newEnd, calendar) >= 0) return undefined;
+  if (entries === undefined || entry === undefined || entry.end === null) return undefined;
+  if (intent.newEnd === null) return entry.start;
+  if (compareTime(entry.end, intent.newEnd, calendar) >= 0) return undefined;
   const record = entry.anchor.snapshot.features.find((f) => f.id === intent.featureId);
   if (record === undefined) return undefined;
   if (record.kind === FEATURE_KIND.Leaf) return entry.end;
@@ -506,17 +479,18 @@ export interface LiveIntervalBinding {
 }
 
 /**
- * 存続期間の編集が地図に効き始める最初の年（確定の手続きはこの年から後ろの切れ目を見る）。編集の前の根で、
- * 開始・終わりのうち早いほうを取る。終わりを外して伸ばすなら元の終わり（そこから居るようになる）、開始を前へ
- * 動かすなら新しい開始、錨を消すならその錨の開始（そこから前の錨が続く）、終わらせるならその年。
+ * 存続期間の編集が地図に効き始める最初の年。確定の手続きはこの年から後ろの切れ目を見て、自動配色はこの年の
+ * 隣り合いで合わせる（FR-100）。編集の前の根で、開始・終わりのうち早いほうを取る。終わりを外す・後ろへ延ばすなら
+ * 元の終わり（そこから居るようになる）、開始を前へ動かすなら新しい開始、後ろへ動かすなら元の開始（そこから居なくなるか、
+ * 1 つ古い錨が続く）、錨を消すならその錨の開始、終わらせるならその年。
  */
-function intervalEffectTime(root: DomainRoot, intent: AnchorIntervalEditIntent): TimePoint {
+export function intervalEffectTime(root: DomainRoot, intent: AnchorIntervalEditIntent): TimePoint {
   if (intent.op === ANCHOR_INTERVAL_OP.EndHere) return intent.at;
   const entries = root.histories.find((h) => h.featureId === intent.featureId)?.series.entries ?? [];
   const i = entries.findIndex((e) => e.anchor.id === intent.anchorId);
   const entry = entries[i];
-  // 錨が見つからなければ組み立てが断っている。念のため配色の年と同じ年にする。
-  if (entry === undefined) return anchorIntervalRecolorTime(root, intent, timePointYear(0));
+  // 錨が見つからなければ組み立てが断っているので、使われない。
+  if (entry === undefined) return timePointYear(0);
   const earlier = (a: TimePoint, b: TimePoint): TimePoint => (compareTime(a, b, calendar) <= 0 ? a : b);
   switch (intent.op) {
     case ANCHOR_INTERVAL_OP.ChangeStart:
@@ -531,6 +505,14 @@ function intervalEffectTime(root: DomainRoot, intent: AnchorIntervalEditIntent):
     default:
       return entry.start;
   }
+}
+
+/** 終わりを外すか後ろへ動かして、地物の効く期間が延びる操作か。 */
+function extendsEnd(root: DomainRoot, intent: AnchorIntervalEditIntent): boolean {
+  if (intent.op !== ANCHOR_INTERVAL_OP.SetEnd) return false;
+  const entries = root.histories.find((h) => h.featureId === intent.featureId)?.series.entries ?? [];
+  const i = entries.findIndex((e) => e.anchor.id === intent.anchorId);
+  return extendedIntervalOf(entries, i, intent.newEnd, calendar) !== null;
 }
 
 /** 確定の手続きに順に当てる操作（存続期間の操作か、名前・見た目などを書く操作）。 */
@@ -567,6 +549,12 @@ interface EditedSteps {
   readonly recolorAt: TimePoint;
   /** 最後以外の操作ごとの、自動配色を合わせた時点と、合わせた後の根。 */
   readonly settled: readonly { readonly at: TimePoint; readonly root: DomainRoot }[];
+  /**
+   * 最後の操作より前に終わりを延ばしたとき、延ばした期間の自動配色を、全部の操作を当てた後で合わせる時点。
+   * 延ばした直後に合わせると、色の変わる年に歴史の錨ができて延ばした期間が 2 つに切れ、続けて動かす開始や
+   * 続けて変える名前が、その歴史の錨の先に届かない。
+   */
+  readonly extensionRecolorAt: TimePoint | null;
   readonly undoLabelAt: TimePoint;
 }
 
@@ -619,7 +607,7 @@ function mixedAnchorRefusal(root: DomainRoot, steps: readonly RecordEditStep[]):
 
 /**
  * 操作を順に当てた結果（記録はしない）。次の操作は、前の操作を自動配色まで合わせた根の上に当てるので、1 つずつ
- * 確定したのと同じ記録になる。開始と終了を 1 つの編集に混ぜて当てると、延ばした期間で下位領域を元の所属へ戻す
+ * 確定したのと同じ記録になる。例外は、最後の操作より前に終わりを延ばすとき（{@link EditedSteps.extensionRecolorAt}）。開始と終了を 1 つの編集に混ぜて当てると、延ばした期間で下位領域を元の所属へ戻す
  * 判定（同じ開始の錨だけを見る）が効かない。どれかが断られたら、そこで全体を断る。
  *
  * `outlinesAt` は、途中の自動配色で隣り合いを見る形（{@link resolvedOutlines}）。
@@ -643,6 +631,7 @@ export function editRecordSteps(
   const effects: TimePoint[] = [];
   const settled: { at: TimePoint; root: DomainRoot }[] = [];
   let recolorAt = timePointYear(0);
+  let extensionRecolorAt: TimePoint | null = null;
   let savedAt: TimePoint | undefined;
   let extendedAt: TimePoint | undefined;
   let startedAt: TimePoint | undefined;
@@ -651,6 +640,7 @@ export function editRecordSteps(
     beforeLast = before;
     const step = stepOnAnchorAt(before, steps, i);
     let changed: readonly FeatureId[] = [step.featureId];
+    let extended = false;
     if ('op' in step) {
       const edited = editIntervalState(before, step);
       if (!edited.ok) return edited;
@@ -662,9 +652,15 @@ export function editRecordSteps(
       leafPeriods.push(...edited.leafPeriods);
       const effectAt = intervalEffectTime(before, step);
       effects.push(effectAt);
-      recolorAt = anchorIntervalRecolorTime(before, step, effectAt);
+      recolorAt = effectAt;
+      extended = extendsEnd(before, step);
       extendedAt ??= anchorIntervalUndoLabelTime(before, step);
-      if (step.op === ANCHOR_INTERVAL_OP.ChangeStart) startedAt = step.newStart;
+      if (step.op === ANCHOR_INTERVAL_OP.ChangeStart) {
+        startedAt = step.newStart;
+        if (extensionRecolorAt !== null && compareTime(step.newStart, extensionRecolorAt, calendar) > 0) {
+          extensionRecolorAt = step.newStart;
+        }
+      }
     } else {
       const feature = featureByIdAt(before, step.editTime, step.featureId);
       if (feature === undefined) return { ok: false, reason: { code: 'absentAtSaveTime', at: step.editTime } };
@@ -699,9 +695,13 @@ export function editRecordSteps(
     }
     for (const id of changed) touched.add(id);
     if (i < steps.length - 1) {
-      const command = maybeComposeAutoRecolor(
-        intervalSwapCommand(before, state, changed), before, recolorAt, outlinesAt?.(recolorAt),
-      );
+      const swap = intervalSwapCommand(before, state, changed);
+      if (extended) {
+        extensionRecolorAt = recolorAt;
+        earlier.push(swap);
+        continue;
+      }
+      const command = maybeComposeAutoRecolor(swap, before, recolorAt, outlinesAt?.(recolorAt));
       earlier.push(command);
       state = command.execute(before).state;
       settled.push({ at: recolorAt, root: state });
@@ -724,6 +724,7 @@ export function editRecordSteps(
     effectAt: effects.reduce((a, b) => (compareTime(a, b, calendar) <= 0 ? a : b)),
     recolorAt,
     settled,
+    extensionRecolorAt,
     undoLabelAt: savedAt ?? extendedAt ?? startedAt ?? recolorAt,
   };
 }
@@ -772,10 +773,11 @@ function sameSettledColors(a: EditedSteps, b: EditedSteps): boolean {
  * 操作を順に当てた結果を記録する命令（取り消しは 1 回）。操作が 2 つ以上なら、最後の操作の自動配色も、その操作の
  * 直前の根と比べてここで合わせる（記録する側は保存の前の根と比べるので、1 つずつ確定したのと違う色になる）。
  * 操作が 1 つなら、直前の根が保存の前の根なので、ほかの確定と同じく記録する側に任せる。`finalState` は、重なりの
- * 解決で形が変わっていればその後の根。
+ * 解決で形が変わっていればその後の根。`base` は保存の前の根で、最後の操作より前に延ばした期間の自動配色はこれと比べる。
  */
 function recordStepsCommand(
-  { earlier, beforeLast, finalState: trial, touched, recolorAt }: EditedSteps,
+  base: DomainRoot,
+  { earlier, beforeLast, finalState: trial, touched, recolorAt, extensionRecolorAt }: EditedSteps,
   finalState: DomainRoot,
   featureId: FeatureId,
   label: UiCommandLabel,
@@ -784,7 +786,10 @@ function recordStepsCommand(
   const last = intervalSwapCommand(beforeLast, finalState, [...touched, ...alsoTouched], label);
   if (earlier.length === 0) return last;
   const outlines = finalState === trial ? undefined : resolvedOutlines(trial, finalState, featureId)(recolorAt);
-  return createCompositeCommand(label, [...earlier, maybeComposeAutoRecolor(last, beforeLast, recolorAt, outlines)]);
+  const whole = createCompositeCommand(
+    label, [...earlier, maybeComposeAutoRecolor(last, beforeLast, recolorAt, outlines)],
+  );
+  return extensionRecolorAt === null ? whole : maybeComposeAutoRecolor(whole, base, extensionRecolorAt);
 }
 
 /**
@@ -818,8 +823,9 @@ export function rootAfterSteps(
 ): { readonly ok: true; readonly root: DomainRoot } | { readonly ok: false; readonly reason: IntervalRejectReason } {
   const edited = editRecordSteps(root, steps);
   if (!edited.ok) return edited;
-  const last = intervalSwapCommand(edited.beforeLast, edited.finalState, edited.touched);
-  return { ok: true, root: maybeComposeAutoRecolor(last, edited.beforeLast, edited.recolorAt).execute(edited.beforeLast).state };
+  const command = recordStepsCommand(root, edited, edited.finalState, edited.touched[0]!, commandLabelOf(steps));
+  const colored = edited.earlier.length > 0 ? command : maybeComposeAutoRecolor(command, root, edited.recolorAt);
+  return { ok: true, root: colored.execute(root).state };
 }
 
 /**
@@ -948,7 +954,7 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
     applyResolution: () => undefined,
     makeCommand: (baseline, finalState, touched) =>
       recordStepsCommand(
-        editedFrom(baseline, proposal.snapshot), finalState, proposal.featureId,
+        baseline, editedFrom(baseline, proposal.snapshot), finalState, proposal.featureId,
         commandLabelOf(proposal.snapshot.steps), touched,
       ),
   });
