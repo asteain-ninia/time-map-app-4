@@ -975,16 +975,19 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
   // `expandLedgerPath` は用意されていたのに呼び出し元が 1 つも無く、Ctrl+P や束の送りで
   // 選んだ地物が **一覧に出てこなかった**（教訓 5.7 の型: 結線されていない完了トリガー）。
   // **1 つの地物につき 1 回だけ**開く（絞り込みで出ないときに永久に開き続けない）。
+  // 行が出ている地物も、その 1 回を使ったものとして覚える（B589）。覚えないと、選択している地物の上位領域の
+  // 行を利用者が閉じたときや、取り消し・年の移動で閉じた上位領域の下へ移ったときに、ここが開き直す。
+  // 所属変更で移した先は、確定の処理が開く（`open-moved-destinations.ts`）。
   const expandedForRef = useRef<FeatureId | null>(null);
   useEffect(() => {
     if (activeFeature === null || isHistory) {
       expandedForRef.current = null;
       return;
     }
-    if (built.rows.some((r) => r.featureId === activeFeature)) return;
     if (expandedForRef.current === activeFeature) return;
     if (!currentById.has(activeFeature)) return;
     expandedForRef.current = activeFeature;
+    if (built.rows.some((r) => r.featureId === activeFeature)) return;
     const walk = walkToRoot(forest, activeFeature);
     const chain = walk.cyclic ? walk.cycle : walk.chain;
     const ancestors = chain.filter((id) => id !== activeFeature);
