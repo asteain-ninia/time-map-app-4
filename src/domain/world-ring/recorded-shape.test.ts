@@ -12,7 +12,7 @@ import { deleteLeafVertex } from '../editing/edit-ops';
 import { createLeafFeature, type LeafFeature } from '../feature';
 import { createGeoParams } from '../geo/geo-params';
 import { buildForest } from '../hierarchy/forest';
-import { resolveFeatureArea, resolveLeafShape, SHAPE_RESOLUTION_FAILURE } from '../hierarchy/resolve-shape';
+import { leafShapePieces, resolveFeatureArea, resolveLeafShape, resolveShapePieces, SHAPE_RESOLUTION_FAILURE } from '../hierarchy/resolve-shape';
 import { validateHierarchy } from '../hierarchy/validate';
 import { createIdGeneratorState } from '../id-generator';
 import { asFeatureId, asRingId, asVertexId } from '../ids';
@@ -73,8 +73,8 @@ describe('面積', () => {
     const south = areaOf(face('A', CIRCLE_60, 'south'));
     const world = areaOf(face('A', [[0, 0]], 'north')) * 2;
     expect((north + south) / world).toBeCloseTo(1, 9);
-    const belt = areaOf(face('A', [[0, 0]], 'north', { points: CIRCLE_60, side: 'north' }));
-    expect(belt).toBeCloseTo(world / 2 - north, 3);
+    const ringed = areaOf(face('A', [[0, 0]], 'north', { points: CIRCLE_60, side: 'north' }));
+    expect(ringed).toBeCloseTo(world / 2 - north, 3);
   });
 
   it('一周と記録してあるのに一周しない輪は 0', () => {
@@ -94,8 +94,8 @@ describe('内外', () => {
   });
 
   it('一周の穴の中は外側になる', () => {
-    const belt = face('A', [[0, 10]], 'north', { points: [[0, 50]], side: 'north' });
-    expect([inside(belt, 100, 30), inside(belt, 100, 70), inside(belt, 100, 0)]).toEqual([true, false, false]);
+    const ringed = face('A', [[0, 10]], 'north', { points: [[0, 50]], side: 'north' });
+    expect([inside(ringed, 100, 30), inside(ringed, 100, 70), inside(ringed, 100, 0)]).toEqual([true, false, false]);
   });
 });
 
@@ -141,6 +141,8 @@ describe('まだ計算できない所は断る', () => {
 
   it('平らな多角形へは直さず、理由を分けて返す', () => {
     expect(resolveLeafShape(north.feature.shape, north.store)).toBeUndefined();
+    expect(resolveShapePieces(leafShapePieces(north.feature.shape)!, north.store)).toBeUndefined();
+    expect(resolveShapePieces(leafShapePieces(south.feature.shape)!, south.store)).toHaveLength(1);
     const parent = aggregate('N', ['A', 'B']);
     const child = (f: Face) => face(String(f.feature.id), f === north ? CIRCLE_60 : box(10, 40, 20, 50), f === north ? 'north' : undefined, undefined, 'N');
     const children = [child(north), child(south)];
@@ -196,10 +198,10 @@ describe('まだ計算できない所は断る', () => {
 
 describe('輪を作り直しても、極の側を保つ', () => {
   it('結果地物の輪の番号の付け替え', () => {
-    const belt = face('A', [[0, 10]], 'north', { points: [[0, 50]], side: 'north' });
+    const ringed = face('A', [[0, 10]], 'north', { points: [[0, 50]], side: 'north' });
     const walked = walkMergedLand({
       times: [timePointYear(0)],
-      landsAt: () => [{ featureId: belt.feature.id, leaves: [{ feature: belt.feature, store: belt.store }], childOnly: [], key: 'k' }],
+      landsAt: () => [{ featureId: ringed.feature.id, leaves: [{ feature: ringed.feature, store: ringed.store }], childOnly: [], key: 'k' }],
       reusable: () => () => true,
       ids: idPorts,
     });

@@ -15,8 +15,9 @@ import type { Vertex } from '../domain/vertex';
 
 import { createLiveAddBinding, createLiveEditBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
-import { VanishApp, Y, aggOf, hist, leafOf, project, verts } from './fixtures-vanish-shape';
+import { VanishApp, Y, aggOf, hist, issues, leafOf, preSave, project, reopen, verts } from './fixtures-vanish-shape';
 import * as liveLookup from './live-lookup';
+import { featuresAt } from './live-lookup';
 import { editRejectionMessage, longEdgeViolationsIntroduced } from './ring-hierarchy-gate';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { worldCirclingViolationsIntroduced } from './world-circling-gate';
@@ -63,6 +64,35 @@ describe('一周の輪の形', () => {
     }
     const moved: Points = [['a0', 0, 65], ['a1', 120, 60], ['a2', -120, 60]];
     expect(edit(project([one(cap, CAP)]), cap, verts(moved))).toBe(PROCESS_STATUS.Committed);
+  });
+
+  it('頂点を東西へ動かす・辺へ足す・輪の全部を回す編集を、長い辺と読まない', () => {
+    const root = project([one(cap, CAP)]);
+    const east = (lon: number, by: number): number => ((lon + by + 540) % 360) - 180;
+    const tryShape = (points: Points): string => edit(root, circlingLeaf('A', points), verts(points));
+    CAP.forEach((_, i) => {
+      for (const by of [-59, 59]) {
+        expect(tryShape(CAP.map((p, j) => (j === i ? [p[0], east(p[1], by), 58] : p)))).toBe(PROCESS_STATUS.Committed);
+      }
+    });
+    for (const by of [30, 170]) expect(tryShape(CAP.map(([id, lon, lat]) => [id, east(lon, by), lat]))).toBe(PROCESS_STATUS.Committed);
+    ([[60, 1], [180, 2], [-60, 3]] as const).forEach(([lon, at]) => {
+      expect(tryShape([...CAP.slice(0, at), ['n', lon, 62], ...CAP.slice(at)])).toBe(PROCESS_STATUS.Committed);
+    });
+  });
+
+  it('確定した一周の輪は、保存の前の確認と開き直しで何も言われない', () => {
+    const under: Points = [['a0', 0, 60], ['b1', 0, 40], ['b2', 120, 40], ['a1', 120, 60]];
+    const inN = { parent: 'N' };
+    for (const root of [
+      project([one(cap, CAP), one(plain('B', under), under)]),
+      project([hist('N', [{ year: 1000, features: [aggOf('N', ['A', 'B'])], vertices: [] }]),
+        one(circlingLeaf('A', CAP, 'north', inN), CAP), one(plain('B', under, inN), under)]),
+    ]) {
+      expect(issues(root)).toEqual([]);
+      expect(preSave(root)).toEqual([]);
+      expect(preSave(reopen(root))).toEqual([]);
+    }
   });
 
   it('自分と交わる輪・一周しない輪は断る', () => {
@@ -165,6 +195,22 @@ describe('一周の輪を持つ面が関わる直轄領', () => {
 });
 
 describe('一周の輪の頂点の削除', () => {
+  it('隣の普通の面から境の途中の頂点を消すと、一周の輪からも消え、一周しなくなるなら断る', () => {
+    const across = (between: Points): VanishApp => {
+      const under: Points = [['a0', 0, 60], ['b1', 0, 40], ['b2', 120, 40], ['a1', 120, 60], ['m', 60, 60]];
+      return new VanishApp(project([one(circlingLeaf('A', between), between), one(plain('B', under), under)]));
+    };
+    const kept = across([['a0', 0, 60], ['m', 60, 60], ['a1', 120, 60], ['a2', -120, 60]]);
+    expect(kept.deleteVertices('B', 1000, ['m']).status).toBe('committed');
+    const ring = (featuresAt(kept.root, Y(1000)).find((f) => f.id === cap.id) as LeafFeature).shape.rings[0]!;
+    expect([ring.vertexIds, ring.circlingSide]).toEqual([['a0', 'a1', 'a2'], 'north']);
+
+    const under: Points = [['a0', 0, 60], ['b1', 60, 40], ['a2', -120, 60], ['m', 120, 60]];
+    const three: Points = [['a0', 0, 60], ['m', 120, 60], ['a2', -120, 60]];
+    const lost = new VanishApp(project([one(circlingLeaf('A', three), three), one(plain('B', under), under)]));
+    expect(lost.deleteVertices('B', 1000, ['m']).status).toContain('rejected');
+  });
+
   it('理由を言って断る', () => {
     const app = new VanishApp(project([one(cap, CAP)]));
     expect(app.deleteVertices('A', 1000, ['a0']).status).toBe(
