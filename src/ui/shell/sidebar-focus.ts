@@ -60,3 +60,8 @@ export class SidebarFocusStore {
     for (const l of this.listeners) l(this.request);
   }
 }
+
+/** 区画へ寄せるときに先頭へ戻す、中身の側のスクロールする器の印（B657）。 */
+export const REVEAL_SCROLLER_ATTRIBUTE = 'data-reveal-scroller';
+/** 上の印を要素に付けるための属性。 */
+export const REVEAL_SCROLLER = { [REVEAL_SCROLLER_ATTRIBUTE]: '' } as const;

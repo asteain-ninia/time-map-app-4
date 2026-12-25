@@ -42,6 +42,11 @@ const MAX_EDGE_LON_SPAN_CELLS = MAX_EDGE_LON_SPAN_DEG * QUANTIZE_SCALE;
 /** 量子化の座標の格子での 1 周（整数）。 */
 const TURN_CELLS = 360 * QUANTIZE_SCALE;
 
+/** 格子の整数で表した経度の差が、1 辺で渡れない長さか。長い辺の判定はここだけに置く。 */
+function isLongSpan(cells: number): boolean {
+  return Math.abs(cells) >= MAX_EDGE_LON_SPAN_CELLS;
+}
+
 /**
  * 経度差が {@link MAX_EDGE_LON_SPAN_DEG} 以上の辺について、始点の添字を返す。
  *
@@ -53,8 +58,10 @@ const TURN_CELLS = 360 * QUANTIZE_SCALE;
  * 179.99999999999997 となり、検査を通ってしまう（GPT の審査）。
  *
  * この関数だけで判定を定義する（教訓 5.29）。追加の確定時の検査、作図中に辺を赤くする描画、
- * 編集・分割ツール・合体・穴あけ・リング編集の確定時の検査は、すべてこの 1 本を呼ぶ。
- * 「確定は拒否されるのに赤くならない」といった食い違いが構造的に起きない。
+ * 分割ツール・合体・穴あけ・リング編集の確定時の検査は、すべてこの 1 本を呼ぶ。
+ * 「確定は拒否されるのに赤くならない」といった食い違いが構造的に起きない。頂点や面の移動・辺からの頂点の追加・
+ * 頂点の削除は、操作の前後の並びを比べる {@link introducedLongEdgeStartIndexes} を呼ぶ（長さの判定は同じ
+ * {@link isLongSpan}）。
  */
 export function longEdgeStartIndexes(
   coordinates: readonly WorldCoordinate[],
@@ -67,7 +74,7 @@ export function longEdgeStartIndexes(
   for (let i = 0; i < last; i += 1) {
     const a = coordinates[i]!;
     const b = coordinates[(i + 1) % n]!;
-    if (Math.abs(toCell(b.lon) - toCell(a.lon)) >= MAX_EDGE_LON_SPAN_CELLS) out.push(i);
+    if (isLongSpan(toCell(b.lon) - toCell(a.lon))) out.push(i);
   }
   return out;
 }
@@ -112,6 +119,167 @@ export function countLongEdgesInMultiPolygon(mp: GeoMultiPolygon): number {
     }
   }
   return count;
+}
+
+/**
+ * 保存されている 2 つの経度の差（格子の整数）を、読み込みと同じ決まりで短いほうの差にする。180 度以下なら
+ * そのまま返し（ちょうど 180 度は向きが決まらないので保存の向きのまま）、超えていれば 360 度の倍数だけ戻す。
+ */
+function shortWayCells(cells: number): number {
+  if (Math.abs(cells) <= MAX_EDGE_LON_SPAN_CELLS) return cells;
+  return cells - TURN_CELLS * Math.round(cells / TURN_CELLS);
+}
+
+/** 輪 1 本（線情報は 1 本の列）の頂点の並び。`coordinates` は保存されている座標（経度は畳んだ値でよい）。 */
+export interface VertexRun<Id> {
+  readonly ids: readonly Id[];
+  readonly coordinates: readonly WorldCoordinate[];
+}
+
+/** {@link IntroducedLongEdgeHints.snapped} の中身。 */
+export interface SnappedVertexHint<Id> {
+  /** 吸着先の番号（後の並びでの番号）。 */
+  readonly id: Id;
+  /** 掴んだ頂点の、前の並びでの番号。 */
+  readonly previousId: Id;
+  /** 離した座標（吸着先の位置）。経度の表記は 1 周ずれていてよい。 */
+  readonly landing: WorldCoordinate;
+}
+
+/** {@link introducedLongEdgeStartIndexes} が、番号の変わった頂点と半周以上の移動を読むための手がかり。 */
+export interface IntroducedLongEdgeHints<Id> {
+  /** 操作の後の番号 → 前の番号（動いた頂点の番号の付け替え）。ここに載る頂点は、利用者が動かした頂点である。 */
+  readonly previousIdOf?: ReadonlyMap<Id, Id>;
+  /**
+   * 利用者が画面で動かした経度の量（度）。動いた頂点の動いた向きを、この値に近い周で読む。無ければ短いほうで読む
+   * （半周未満の移動ならそれで合う）。
+   */
+  readonly movedLonDeg?: number;
+  /**
+   * 吸着で吸着先の番号になった頂点。後の並びで吸着先が離した座標と同じ点にあるときだけ、番号の付け替えと同じに
+   * 「掴んだ頂点が前の位置から動いた」と読む。違う位置にある並びでは使わない: 吸着した頂点は、吸着先が動く年からは
+   * 吸着先と一緒に、利用者が動かした量と関係のない所へ移る。前の位置から動いた量で置くと、半周近く移ったときに
+   * 向きを読み違え、保存できる形を断る。吸着先を前から持っている並び（吸着先の地物の輪）にも使わない。
+   */
+  readonly snapped?: SnappedVertexHint<Id>;
+}
+
+/** 2 つの座標が、量子化の目盛りの上で同じ点か。経度は 1 周の違いを同じと読む（180 度と -180 度は同じ点）。 */
+function samePointOnGrid(a: WorldCoordinate, b: WorldCoordinate): boolean {
+  return toCell(a.lat) === toCell(b.lat) && (toCell(a.lon) - toCell(b.lon)) % TURN_CELLS === 0;
+}
+
+/**
+ * 操作の前の並び `before` と後の並び `after` を比べ、**この操作で新しく長くなった辺**の、後の並びでの始点の添字を返す。
+ *
+ * 保存されている座標は畳んであり、読み込みは隣り合う頂点を短いほうでつなぐので、後の並びだけを見ても長い辺は
+ * 分からない（185 度の辺は反対回りの 175 度の辺に見える）。そこで前の並びを短いほうでつないだ連続の経度を枠にし、
+ * 後の頂点を枠の上に置いてから辺を測る:
+ *   - 前にもあった頂点は、前の位置に、動いた量を足した所に置く。吸着で吸着先の番号になった頂点も、吸着先が離した
+ *     座標にあれば、掴んだ頂点の前の位置から動いたものとして置く（{@link IntroducedLongEdgeHints.snapped}）。
+ *   - 前に無かった頂点（辺に追加した頂点、吸着先が離した座標と違う位置にある並びの、吸着で置き換わった頂点）は、
+ *     1 つ前の頂点から短いほうでつながる所に置く。次の前からある頂点までの辺が、枠の上の残りの長さになる。
+ *   - 頂点が削除されて隣り合うようになった 2 つの頂点の辺は、削除された頂点を通る道のりの長さになる。
+ *
+ * 前から長さの変わっていない辺（前も隣り合っていて、両端が動いていないか、同じだけ動いた辺）は、長くても数えない。
+ * もともと長い辺を持つ記録の、関係のない編集と、その辺ごと動かす移動を断らないためである。前の並びと共通の頂点が
+ * 1 つも無ければ、比べる枠が無いので空を返す。1 つの並びに同じ番号が 2 度出る形（壊れた記録だけで起きる）は
+ * 対象外で、答えを保証しない。
+ *
+ * 長さの判定は {@link longEdgeStartIndexes} と同じ {@link isLongSpan}。純粋。
+ */
+export function introducedLongEdgeStartIndexes<Id>(
+  before: VertexRun<Id>,
+  after: VertexRun<Id>,
+  closed: boolean,
+  hints: IntroducedLongEdgeHints<Id> = {},
+): readonly number[] {
+  const n = before.ids.length;
+  const m = after.ids.length;
+  if (n === 0 || m < 2) return [];
+
+  const beforeIndex = new Map<Id, number>();
+  before.ids.forEach((id, i) => beforeIndex.set(id, i));
+  const beforeLon = before.coordinates.map((c) => toCell(c.lon));
+  // 前の並びを短いほうでつないだ連続の経度（枠）。輪を一周して戻ったときのずれが `winding`（ふつうは 0）。
+  const frame: number[] = [beforeLon[0]!];
+  for (let i = 1; i < n; i += 1) frame.push(frame[i - 1]! + shortWayCells(beforeLon[i]! - beforeLon[i - 1]!));
+  const winding = closed ? frame[n - 1]! + shortWayCells(beforeLon[0]! - beforeLon[n - 1]!) - frame[0]! : 0;
+
+  const afterLon = after.coordinates.map((c) => toCell(c.lon));
+  const movedHint = hints.movedLonDeg === undefined ? undefined : hints.movedLonDeg * QUANTIZE_SCALE;
+  const snapped = hints.snapped;
+  /** 後の頂点 `j` の、利用者が動かす前の番号（番号の付け替えか、離した座標にある吸着先）。無ければ undefined。 */
+  const previousIdAt = (id: Id, j: number): Id | undefined => {
+    const renamed = hints.previousIdOf?.get(id);
+    if (renamed !== undefined) return renamed;
+    if (snapped === undefined || id !== snapped.id) return undefined;
+    return samePointOnGrid(after.coordinates[j]!, snapped.landing) ? snapped.previousId : undefined;
+  };
+  /** 後の頂点ごとの、前の並びでの添字（前に無ければ -1）と、動いた量。 */
+  const matched: number[] = [];
+  const moved: number[] = [];
+  const anchors: number[] = [];
+  after.ids.forEach((id, j) => {
+    const previousId = previousIdAt(id, j);
+    const from = previousId === undefined ? undefined : beforeIndex.get(previousId);
+    const i = from ?? beforeIndex.get(id) ?? -1;
+    matched.push(i);
+    if (i < 0) {
+      moved.push(0);
+      return;
+    }
+    anchors.push(j);
+    let delta = shortWayCells(afterLon[j]! - beforeLon[i]!);
+    // 動かした量の周で読むのは、動いた頂点だけ: 前の番号から引けた頂点と、同じ番号のまま経度が変わった頂点。
+    // 前の番号から引けた頂点は、畳んだ経度が同じでも（緯度だけの移動か、ちょうど 1 周の移動）動かした量で周を決める。
+    if (movedHint !== undefined && (from !== undefined || delta !== 0)) {
+      delta += TURN_CELLS * Math.round((movedHint - delta) / TURN_CELLS);
+    }
+    moved.push(delta);
+  });
+  if (anchors.length === 0) return [];
+
+  const edgeCount = closed ? m : m - 1;
+  const span = new Array<number>(edgeCount).fill(0);
+  const unchanged = new Array<boolean>(edgeCount).fill(false);
+  const stepFrom = (j: number): number => shortWayCells(afterLon[(j + 1) % m]! - afterLon[j]!);
+  const adjacentBefore = (i: number, k: number): boolean =>
+    Math.abs(i - k) === 1 || (closed && Math.abs(i - k) === n - 1);
+  /** 前からある頂点 `p` から、次の前からある頂点 `q` までの `count` 本の辺を測る。 */
+  const measure = (p: number, q: number, count: number): void => {
+    const ip = matched[p]!;
+    const iq = matched[q]!;
+    // 前の並びを p から q へ進む道のり。輪の終わりをまたぐ分は一周のずれを足す。
+    const path = frame[iq]! - frame[ip]! + (closed && iq <= ip ? winding : 0);
+    const expected = path + moved[q]! - moved[p]!;
+    let walked = 0;
+    for (let e = 0; e < count - 1; e += 1) {
+      const j = (p + e) % m;
+      span[j] = stepFrom(j);
+      walked += span[j]!;
+    }
+    const last = (p + count - 1) % m;
+    span[last] = expected - walked;
+    unchanged[last] = count === 1 && moved[p] === moved[q] && adjacentBefore(ip, iq);
+  };
+  if (closed) {
+    anchors.forEach((p, k) => {
+      const q = anchors[(k + 1) % anchors.length]!;
+      measure(p, q, (q - p + m) % m || m);
+    });
+  } else {
+    // 線情報の端の、前に無かった頂点は、隣から短いほうでつなぐ。
+    for (let j = 0; j < anchors[0]!; j += 1) span[j] = stepFrom(j);
+    for (let k = 0; k + 1 < anchors.length; k += 1) measure(anchors[k]!, anchors[k + 1]!, anchors[k + 1]! - anchors[k]!);
+    for (let j = anchors[anchors.length - 1]!; j < edgeCount; j += 1) span[j] = stepFrom(j);
+  }
+
+  const out: number[] = [];
+  for (let j = 0; j < edgeCount; j += 1) {
+    if (isLongSpan(span[j]!) && !unchanged[j]) out.push(j);
+  }
+  return out;
 }
 
 /**

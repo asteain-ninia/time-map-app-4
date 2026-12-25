@@ -53,6 +53,7 @@ import {
 } from '../../domain/time/time-point';
 import { createVertex, createVertexStore } from '../../domain/vertex';
 
+import { REVEAL_SCROLLER_ATTRIBUTE } from '../shell/sidebar-focus';
 import { TOOL_ID } from '../shell/tools';
 import { EDIT_MODE } from '../state/session';
 import { createSessionStore, TIME_CHANGE_SOURCE } from '../state/store';
@@ -457,6 +458,15 @@ describe('PropertyPanel — 別の地物を選ぶと、本文を先頭へ戻す�
     });
     expect(screen.getByTestId('property-panel-body')).toBe(body);
     expect(body.scrollTop).toBe(0);
+  });
+});
+
+describe('PropertyPanel — スクロールする器に、区画へ寄せるときの印を付ける（B657）', () => {
+  it('本文と、本文の外側の器の両方に付く（どちらがスクロールするかは窓の高さで変わる）', () => {
+    renderPanel(makeStore({ active: true }));
+    const body = screen.getByTestId('property-panel-body');
+    expect(body).toHaveAttribute(REVEAL_SCROLLER_ATTRIBUTE);
+    expect(body.closest('.property-panel__main')).toHaveAttribute(REVEAL_SCROLLER_ATTRIBUTE);
   });
 });
 
