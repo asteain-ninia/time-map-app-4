@@ -143,6 +143,16 @@ export function ledgerWindow(
   };
 }
 
+/**
+ * 描く行の添字を、上から順に返す。窓の中の行と、窓の外でも描き続ける 1 行 `pinned`（編集中の行。無ければ負）。
+ * 順をそろえるのは、並びが変わると DOM の付け替えが起き、入力欄の焦点が外れるためである（B687）。
+ */
+export function renderedRowIndexes(win: LedgerWindow, pinned: number): readonly number[] {
+  const inside = Array.from({ length: win.endIndex - win.startIndex }, (_, i) => win.startIndex + i);
+  if (pinned < 0 || (pinned >= win.startIndex && pinned < win.endIndex)) return inside;
+  return pinned < win.startIndex ? [pinned, ...inside] : [...inside, pinned];
+}
+
 /** 行を画面に入れるためのスクロール位置（行の上端が窓に入る最小の移動）。 */
 export function scrollTopForRow(
   index: number,

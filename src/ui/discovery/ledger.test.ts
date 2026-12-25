@@ -23,6 +23,7 @@ import {
   compactCoordinate,
   ledgerWindow,
   qualifierStageOf,
+  renderedRowIndexes,
   revealSelectedRow,
   scrollTopForRow,
   type LedgerFeature,
@@ -472,6 +473,17 @@ describe('台帳 — 束の「済」と未処理の絞り込み', () => {
     // 分母は束の 2 件、分子は未処理の 1 件。
     expect(onlyOpen.totalCount).toBe(2);
     expect(onlyOpen.matchCount).toBe(1);
+  });
+});
+
+describe('台帳 — 窓の外でも描き続ける行（B687）', () => {
+  it('編集中の行が窓の外なら、上から順の位置に 1 行だけ足す', () => {
+    const win = ledgerWindow(100, 28 * 50, 28 * 3);
+    const inside = Array.from({ length: win.endIndex - win.startIndex }, (_, i) => win.startIndex + i);
+    expect(renderedRowIndexes(win, -1)).toEqual(inside);
+    expect(renderedRowIndexes(win, 50)).toEqual(inside);
+    expect(renderedRowIndexes(win, 0)).toEqual([0, ...inside]);
+    expect(renderedRowIndexes(win, 99)).toEqual([...inside, 99]);
   });
 });
 
