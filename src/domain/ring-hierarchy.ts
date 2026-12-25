@@ -37,7 +37,9 @@ import { anchorLonToRef, ringLonExtentCenter, unwrapRing } from './geo/index';
 import {
   pointInPolygon,
   POINT_LOCATION,
+  QUANTIZE_SCALE,
   quantizeCoordinate,
+  ringEdgeRunsOnSide,
   ringsBoundaryCoincidentSameSide,
   segmentsIntersect,
   SEGMENT_RELATION,
@@ -408,18 +410,24 @@ function ringsProperlyCross(a: GeoRing, b: GeoRing, applyBboxReject = true): boo
 }
 
 /**
+ * 辺の区間の中点（計算で作った点）を、相手の輪の縁の上と読む幅。保存の格子の 10 分の 1（教訓 §5.45）。
+ * 相手と辺を共有して接するだけの輪は、共有する辺の中点が丸めで縁からわずかに外れる。この幅より浅くしか
+ * 相手の外や内側を通らない区間は、違反に数えない。
+ */
+const EDGE_STRETCH_TOLERANCE = 0.1 / QUANTIZE_SCALE;
+
+/**
  * True iff no vertex of `inner` lies strictly OUTSIDE `outer` (boundary contact is
  * allowed — a hole may share boundary with its parent without leaving it).
  *
- * This is the vertex half of the old `ringContains`. Full containment also requires
+ * This is the vertex half of containment. Full containment also requires
  * that no inner edge PROPERLY CROSSES the outer boundary; the sole caller (hole
  * containment, part (a)) has already established non-crossing via an explicit
  * `ringsProperlyCross` before it consults this, so re-running that O(n·m) crossing
- * test inside a `ringContains` here would be pure redundant work over a
- * multi-thousand-vertex parent (the measured hotspot). We therefore split the two
- * halves and let the caller reuse the crossing verdict it already holds — the
- * result is IDENTICAL (完全不変): in the caller's no-cross branch, `ringContains`
- * reduced to exactly this vertex test.
+ * test here would be pure redundant work over a
+ * multi-thousand-vertex parent (the measured hotspot). We therefore split the
+ * halves and let the caller reuse the crossing verdict it already holds.
+ * 残りの半分（頂点が親の縁の上にある辺が親の外を通る）は {@link innerEdgeRunsOutside} が見る。
  */
 function noInnerVertexOutside(outer: GeoRing, inner: GeoRing): boolean {
   const outerPoly: GeoPolygon = [outer];
@@ -427,6 +435,16 @@ function noInnerVertexOutside(outer: GeoRing, inner: GeoRing): boolean {
     if (pointInPolygon(v, outerPoly) === POINT_LOCATION.Outside) return false;
   }
   return true;
+}
+
+/**
+ * `inner` の辺のどこかが `outer` の外を通るか。{@link ringsProperlyCross} が交差なし、
+ * {@link noInnerVertexOutside} が外の頂点なしと答えた後に見る。両端が `outer` の縁の上にある辺は、どちらにも
+ * 掛からずに `outer` の凹みの外を通れる（B614）。`outer` に接するだけの辺（縁をなぞる・角に触れる）は数えない。
+ * 判定は `geometry/predicates.ts` の 1 本（集合演算の結果の検査と同じ、辺を接点で割る走査）を使う。
+ */
+function innerEdgeRunsOutside(outer: GeoRing, inner: GeoRing): boolean {
+  return ringEdgeRunsOnSide(inner, outer, POINT_LOCATION.Outside, EDGE_STRETCH_TOLERANCE);
 }
 
 /**
@@ -546,12 +564,11 @@ export function validateGeometry(
             RING_VIOLATION.NestedTerritoryNotContained,
           ] as const);
     // Compute the crossing verdict ONCE and reuse it: when the child does not cross,
-    // containment reduces to "no child vertex strictly outside the parent" — the old
-    // `ringContains` re-ran this same O(child·parent) crossing test a second time
-    // (over the huge parent coastline), which was pure waste (完全不変 to drop it).
+    // containment reduces to "no child vertex strictly outside the parent, and no child
+    // edge running outside the parent between two points on the parent's boundary".
     if (ringsProperlyCross(childGeo, parentGeo, applyBboxReject)) {
       violations.push(violation(kinds[0], ring.id, parent.id));
-    } else if (!noInnerVertexOutside(parentGeo, childGeo)) {
+    } else if (!noInnerVertexOutside(parentGeo, childGeo) || innerEdgeRunsOutside(parentGeo, childGeo)) {
       violations.push(violation(kinds[1], ring.id, parent.id));
     }
   }

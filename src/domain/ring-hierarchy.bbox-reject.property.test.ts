@@ -385,6 +385,10 @@ describe('bbox skip collapses the sibling/enclave O(k^2) kernel calls', () => {
 // generator is therefore constrained to that regime: integer coordinates
 // (quantization = identity), no seam folding and |lon| ≤ 85 (unwrap = identity,
 // anchor gap < 180° so the alignment shift is 0).
+//
+// 親は長方形（凸）に限る。凸な親では、交差も外の頂点も無い穴の辺が親の外を通ることは無いので、
+// 「辺が親の凹みの外を通る」の条件（B614）はこの照合の答えを変えない。凹んだ親の検査は
+// `ring-hierarchy.boundary-contact.test.ts` にある。
 
 function crossExhaustiveRef(a: GeoRing, b: GeoRing): boolean {
   const an = a.length;

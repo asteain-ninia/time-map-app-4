@@ -40,6 +40,7 @@ export {
   ringZeroLengthEdgeCount,
   ringStrictlyContains,
   ringLiesWithinRing,
+  ringEdgeRunsOnSide,
 } from './predicates';
 
 export {

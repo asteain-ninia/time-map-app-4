@@ -1,0 +1,147 @@
+// 輪の頂点が相手の輪の縁の上にある形の検査。頂点の内外と辺の交わりだけでは、縁の上の頂点どうしを結ぶ辺が
+// 相手の外や内側を通ることを見分けられない（B613・B614）。接するだけの形は今までどおり認める。
+
+import { describe, expect, it } from 'vitest';
+
+import { createCoordinate } from './coordinate';
+import { asRingId, asVertexId } from './ids';
+import { createHoleRing, createShape, createTerritoryRing, type Ring } from './ring';
+import { RING_VIOLATION, validateGeometry } from './ring-hierarchy';
+import { createVertex, createVertexStore, type Vertex } from './vertex';
+
+type Point = readonly [number, number];
+
+interface RingSpec {
+  readonly id: string;
+  readonly points: readonly Point[];
+  /** 親の輪の id。無ければ最上位の領土。 */
+  readonly parent?: string;
+  /** 穴なら true。 */
+  readonly hole?: boolean;
+}
+
+/** 輪ごとに別の頂点を作って形を組む（教訓 5.39: 生成関数で作る）。 */
+function build(specs: readonly RingSpec[]) {
+  const vertices: Vertex[] = [];
+  const rings: Ring[] = specs.map((spec) => {
+    const ids = spec.points.map(([lon, lat], i) => {
+      const id = asVertexId(`${spec.id}-${i}`);
+      vertices.push(createVertex(id, createCoordinate(lon, lat)));
+      return id;
+    });
+    if (spec.hole === true) {
+      if (spec.parent === undefined) throw new Error('穴には親が要る');
+      return createHoleRing(asRingId(spec.id), ids, asRingId(spec.parent));
+    }
+    return createTerritoryRing(
+      asRingId(spec.id),
+      ids,
+      spec.parent === undefined ? undefined : asRingId(spec.parent),
+    );
+  });
+  return { shape: createShape(rings), store: createVertexStore(vertices) };
+}
+
+function kindsOf(specs: readonly RingSpec[]): string[] {
+  const { shape, store } = build(specs);
+  const fast = validateGeometry(shape, store);
+  // 絞り込みを外した経路も同じ答えになる。
+  expect(validateGeometry(shape, store, { exhaustive: true })).toEqual(fast);
+  return fast.violations.map((v) => v.kind);
+}
+
+/** L 字（右上が欠けている）。凹んだ角は (4,4)。 */
+const L_SHAPE: readonly Point[] = [[0, 0], [10, 0], [10, 4], [4, 4], [4, 10], [0, 10]];
+const BIG_SQUARE: readonly Point[] = [[-5, -5], [15, -5], [15, 15], [-5, 15]];
+
+/** 整数の形を、端数のある斜めの座標へ写す（目盛りの上。倍精度では一直線からわずかに外れる）。 */
+const SKEWS: readonly ((p: Point) => Point)[] = [
+  ([x, y]) => [x, y],
+  ([x, y]) => [(3 * x + y) / 10, (x - 2 * y) / 10 + 10],
+  ([x, y]) => [x * 0.37 + 1.13, y * 0.19 + 0.07],
+  ([x, y]) => [(7 * x - 3 * y) * 0.013 + 20.2, (2 * x + 5 * y) * 0.011 - 3.3],
+];
+const skewed = (points: readonly Point[], skew: (p: Point) => Point): Point[] =>
+  points.map((p) => {
+    const [x, y] = skew(p);
+    return [Math.round(x * 1e6) / 1e6, Math.round(y * 1e6) / 1e6];
+  });
+
+describe('子の輪の辺が、親の縁の上の頂点どうしを結んで親の外を通る（B614）', () => {
+  it('L 字の領土の凹みをまたぐ穴は、領土の中に収まっていない', () => {
+    // 穴の頂点は内側に 1 つ、外周の辺の上に 2 つ。辺 (8,4)→(4,8) は凹みを通る（中点 (6,6) は領土の外）。
+    const kinds = kindsOf([
+      { id: 't', points: L_SHAPE },
+      { id: 'h', points: [[2, 2], [8, 4], [4, 8]], parent: 't', hole: true },
+    ]);
+    expect(kinds).toEqual([RING_VIOLATION.HoleNotContained]);
+  });
+
+  it('L 字の穴の凹みをまたぐ、穴の中の飛び地も、穴の中に収まっていない', () => {
+    const kinds = kindsOf([
+      { id: 't', points: BIG_SQUARE },
+      { id: 'h', points: L_SHAPE, parent: 't', hole: true },
+      { id: 'e', points: [[2, 2], [8, 4], [4, 8]], parent: 'h' },
+    ]);
+    expect(kinds).toEqual([RING_VIOLATION.NestedTerritoryNotContained]);
+  });
+
+  it('頂点が全部、親の縁の上にあって、辺が凹みの外を通る穴も収まっていない', () => {
+    const kinds = kindsOf([
+      { id: 't', points: L_SHAPE },
+      { id: 'h', points: [[0, 0], [10, 4], [4, 10]], parent: 't', hole: true },
+    ]);
+    expect(kinds).toEqual([RING_VIOLATION.HoleNotContained]);
+  });
+
+  it.each(SKEWS.map((skew, i) => [i, skew] as const))(
+    '親の縁に接するだけの穴は、今までどおり収まっている（座標の写し方 %i）',
+    (_i, skew) => {
+      const parent = skewed(L_SHAPE, skew);
+      const hole = (points: readonly Point[]) =>
+        kindsOf([
+          { id: 't', points: parent },
+          { id: 'h', points: skewed(points, skew), parent: 't', hole: true },
+        ]);
+      // 親と辺を 1 本共有する（両端が親の頂点）。
+      expect(hole([[0, 0], [10, 0], [3, 3]])).toEqual([]);
+      // 親の辺を 2 本共有する（親の角を含む）。
+      expect(hole([[0, 10], [0, 0], [10, 0], [3, 3]])).toEqual([]);
+      // 親の頂点 1 つに触れる。
+      expect(hole([[0, 0], [3, 1], [1, 3]])).toEqual([]);
+      // 凹んだ角を頂点にして、凹みの 2 辺を共有する。
+      expect(hole([[4, 4], [4, 10], [0, 10], [0, 0], [10, 0], [10, 4]])).toEqual([]);
+      // 親と同じ形。
+      expect(hole(L_SHAPE)).toEqual([]);
+    },
+  );
+
+  // ここから下は整数の座標だけで見る。相手の辺の途中に乗る頂点は、端数の斜めの座標では倍精度で辺から
+  // わずかに外れ、直す前から交差や外側と読まれることがある（同じ頂点を共有しない接し方の限界）。
+  it('親の辺の途中に頂点が乗り、親の辺の一部だけをなぞる穴は収まっている', () => {
+    // 穴の辺 (2,0)→(7,0) は親の辺 (0,0)→(10,0) の一部。
+    expect(
+      kindsOf([
+        { id: 't', points: L_SHAPE },
+        { id: 'h', points: [[2, 0], [7, 0], [3, 3]], parent: 't', hole: true },
+      ]),
+    ).toEqual([]);
+    // 親の辺の途中の 2 点 (6,4)・(4,6) を、凹んだ角 (4,4) 経由で結ぶ（凹みの縁をなぞる）。
+    expect(
+      kindsOf([
+        { id: 't', points: L_SHAPE },
+        { id: 'h', points: [[6, 4], [4, 4], [4, 6], [2, 2]], parent: 't', hole: true },
+      ]),
+    ).toEqual([]);
+  });
+
+  it('凹んだ角に辺の途中で触れて内側を通る穴は収まっている', () => {
+    // 辺 (2,6)→(6,2) は凹んだ角 (4,4) を通る。その両側は領土の内側。
+    expect(
+      kindsOf([
+        { id: 't', points: L_SHAPE },
+        { id: 'h', points: [[2, 6], [6, 2], [1, 1]], parent: 't', hole: true },
+      ]),
+    ).toEqual([]);
+  });
+});

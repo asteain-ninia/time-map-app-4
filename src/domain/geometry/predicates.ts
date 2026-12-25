@@ -659,7 +659,7 @@ export function ringLiesWithinRing(outer: GeoRing, inner: GeoRing): boolean {
   // (2) No stretch of any inner edge may run outside the outer ring. Vertex
   // and midpoint probes alone miss an edge that crosses a concave notch
   // between probes, so this splits edges where they meet the outer ring.
-  return !innerEdgeExitsOuter(inner, outer, outerPoly);
+  return !edgeStretchLiesOn(inner, outer, outerPoly, POINT_LOCATION.Outside, 0);
 }
 
 /**
@@ -684,44 +684,59 @@ function innerHasInteriorInsideOuter(inner: GeoRing, outerPoly: GeoPolygon): boo
 }
 
 /**
- * True iff any stretch of an `inner` edge runs strictly OUTSIDE `outer`.
+ * True iff some stretch of an edge of `ring` runs strictly on `side` (Inside / Outside) of `other`.
+ * 頂点そのものは見ない。頂点の内外は呼ぶ側が先に確かめる。
  *
- * For each inner edge [i1,i2] we collect the parameter t∈[0,1] of every point
- * where the edge meets the outer ring (Proper crossing OR Endpoint touch). With
+ * For each edge [h1,h2] of `ring` we collect the parameter t∈[0,1] of every point
+ * where the edge meets `other` (Proper crossing OR Endpoint touch). With
  * the edge split at those parameters (plus 0 and 1), each consecutive sub-interval
- * lies wholly Inside, wholly Outside, or wholly on the Boundary of the outer ring
+ * lies wholly Inside, wholly Outside, or wholly on the Boundary of `other`
  * (it cannot change side without meeting the boundary, which would be another
- * split point). We sample each sub-interval at its midpoint: any midpoint strictly
- * Outside means that stretch of the inner boundary leaves the outer ring.
+ * split point). We sample each sub-interval at its midpoint.
  *
- * O(innerEdges × outerEdges), exact, reusing {@link segmentsIntersect} for the
+ * 中点は計算で作った点で、縁の上の区間（`other` の辺をなぞる区間）の中点は、倍精度の丸めで縁から
+ * わずかに外れる。`tolerance` が正なら、`other` の縁から `tolerance` 以内の中点を縁の上と読み、内側とも
+ * 外側とも数えない（教訓 §5.45）。その幅より浅くしか入らない・出ない区間は見つけない。`other` に 1 点も
+ * 触れない辺は、端点と同じ側に丸ごとあるので調べない（端点は呼ぶ側が確かめている）。
+ * `tolerance` が 0 なら、全部の区間の中点をそのまま厳密に分類する。
+ *
+ * O(ringEdges × otherEdges), exact, reusing {@link segmentsIntersect} for the
  * pairs whose boxes touch (a pair with separate boxes has no meeting point, B490).
  * Both rings are implicitly closed.
  */
-function innerEdgeExitsOuter(inner: GeoRing, outer: GeoRing, outerPoly: GeoPolygon): boolean {
-  const hn = inner.length;
-  const on = outer.length;
+function edgeStretchLiesOn(
+  ring: GeoRing,
+  other: GeoRing,
+  otherPoly: GeoPolygon,
+  side: typeof POINT_LOCATION.Inside | typeof POINT_LOCATION.Outside,
+  tolerance: number,
+): boolean {
+  const hn = ring.length;
+  const on = other.length;
   for (let i = 0; i < hn; i += 1) {
-    const h1 = inner[i];
-    const h2 = inner[(i + 1) % hn];
+    const h1 = ring[i];
+    const h2 = ring[(i + 1) % hn];
     if (h1 === undefined || h2 === undefined) continue;
     const ts: number[] = [0, 1];
+    let touches = false;
     const west = Math.min(h1.lon, h2.lon);
     const east = Math.max(h1.lon, h2.lon);
     const south = Math.min(h1.lat, h2.lat);
     const north = Math.max(h1.lat, h2.lat);
     for (let j = 0; j < on; j += 1) {
-      const o1 = outer[j];
-      const o2 = outer[(j + 1) % on];
+      const o1 = other[j];
+      const o2 = other[(j + 1) % on];
       if (o1 === undefined || o2 === undefined) continue;
       if ((o1.lat > north && o2.lat > north) || (o1.lat < south && o2.lat < south)) continue;
       if ((o1.lon > east && o2.lon > east) || (o1.lon < west && o2.lon < west)) continue;
       const rel = segmentsIntersect(h1, h2, o1, o2);
+      if (rel.relation !== SEGMENT_RELATION.Disjoint) touches = true;
       if (rel.point !== undefined) {
         const t = paramOnSegment(h1, h2, rel.point);
         if (t !== undefined) ts.push(t);
       }
     }
+    if (tolerance > 0 && !touches) continue;
     ts.sort((a, b) => a - b);
     for (let k = 0; k + 1 < ts.length; k += 1) {
       const lo = ts[k]!;
@@ -729,12 +744,53 @@ function innerEdgeExitsOuter(inner: GeoRing, outer: GeoRing, outerPoly: GeoPolyg
       if (hi - lo < 1e-12) continue; // zero-width sub-interval, nothing to sample
       const tm = (lo + hi) / 2;
       const mid = { lon: h1.lon + tm * (h2.lon - h1.lon), lat: h1.lat + tm * (h2.lat - h1.lat) };
-      if (pointInPolygon(mid, outerPoly) === POINT_LOCATION.Outside) {
+      if (tolerance > 0 && pointNearRing(mid, other, tolerance)) continue;
+      if (pointInPolygon(mid, otherPoly) === side) {
         return true;
       }
     }
   }
   return false;
+}
+
+/** 点が輪のどれかの辺から `tolerance` 以内にあるか（計算で作った点を縁の上と読むための距離の比べ。厳密ではない）。 */
+function pointNearRing(point: WorldCoordinate, ring: GeoRing, tolerance: number): boolean {
+  const n = ring.length;
+  const limit = tolerance * tolerance;
+  for (let i = 0; i < n; i += 1) {
+    const a = ring[i];
+    const b = ring[(i + 1) % n];
+    if (a === undefined || b === undefined) continue;
+    if ((a.lat > point.lat + tolerance && b.lat > point.lat + tolerance) || (a.lat < point.lat - tolerance && b.lat < point.lat - tolerance)) continue;
+    if ((a.lon > point.lon + tolerance && b.lon > point.lon + tolerance) || (a.lon < point.lon - tolerance && b.lon < point.lon - tolerance)) continue;
+    const dLon = b.lon - a.lon;
+    const dLat = b.lat - a.lat;
+    const lengthSq = dLon * dLon + dLat * dLat;
+    const along =
+      lengthSq === 0 ? 0 : Math.min(1, Math.max(0, ((point.lon - a.lon) * dLon + (point.lat - a.lat) * dLat) / lengthSq));
+    const offLon = point.lon - (a.lon + along * dLon);
+    const offLat = point.lat - (a.lat + along * dLat);
+    if (offLon * offLon + offLat * offLat <= limit) return true;
+  }
+  return false;
+}
+
+/**
+ * `ring` の辺のうち、`other` に触れる 2 点のあいだの区間が、`other` の `side`（内側か外側）を `tolerance` より
+ * 深く通るか。頂点の内外と辺の交わり（Proper）だけでは見分けられない形のための証拠である: 両端が `other` の
+ * 縁の上にある辺が、凹みの外を通る（B614）、または相手の内側を横切る（B613）。
+ *
+ * 頂点は見ないので、頂点の内外は呼ぶ側が {@link pointInPolygon} で先に確かめる。`tolerance` は
+ * {@link edgeStretchLiesOn} のとおりで、正の値を渡す（辺を共有して接するだけの形を、丸めで内側や外側と
+ * 読まないため）。
+ */
+export function ringEdgeRunsOnSide(
+  ring: GeoRing,
+  other: GeoRing,
+  side: typeof POINT_LOCATION.Inside | typeof POINT_LOCATION.Outside,
+  tolerance: number,
+): boolean {
+  return edgeStretchLiesOn(ring, other, [other], side, tolerance);
 }
 
 /**

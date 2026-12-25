@@ -14,6 +14,7 @@ import {
   ringSelfCrossingCount,
   ringSelfIntersects,
   ringZeroLengthEdgeCount,
+  ringEdgeRunsOnSide,
   ringLiesWithinRing,
   ringStrictlyContains,
   segmentsIntersect,
@@ -416,6 +417,48 @@ describe('ringLiesWithinRing（面積の無い輪が外周の中に居るか、B
 
   it('外周の外に離れた輪は、中に居ないと読む', () => {
     expect(ringLiesWithinRing(rect(0, 0, 10, 10), [c(20, 20), c(21, 23), c(23, 29)])).toBe(false);
+  });
+});
+
+describe('ringEdgeRunsOnSide（相手に触れる 2 点のあいだの辺が、相手の内側・外側を通るか）', () => {
+  const TOLERANCE = 0.1 / QUANTIZE_SCALE;
+  const lShape = [c(0, 0), c(10, 0), c(10, 4), c(4, 4), c(4, 10), c(0, 10)];
+
+  it('両端が相手の縁の上にあって凹みの外を通る辺を、外側を通ると読む', () => {
+    const chord = [c(2, 2), c(8, 4), c(4, 8)];
+    expect(ringEdgeRunsOnSide(chord, lShape, POINT_LOCATION.Outside, TOLERANCE)).toBe(true);
+  });
+
+  it('両端が相手の縁の上にあって相手を横切る辺を、内側を通ると読む', () => {
+    const square = rect(0, 0, 10, 10);
+    const inscribed = [c(5, 0), c(10, 5), c(0, 5)];
+    expect(ringEdgeRunsOnSide(inscribed, square, POINT_LOCATION.Inside, TOLERANCE)).toBe(true);
+    // 逆向き: 四角の辺は、内接する三角形の内側を通らない。
+    expect(ringEdgeRunsOnSide(square, inscribed, POINT_LOCATION.Inside, TOLERANCE)).toBe(false);
+  });
+
+  it('相手に 1 点も触れない辺は数えない（頂点の内外は呼ぶ側が見る）', () => {
+    const inner = rect(2, 2, 4, 4);
+    const outer = rect(0, 0, 10, 10);
+    expect(ringEdgeRunsOnSide(inner, outer, POINT_LOCATION.Inside, TOLERANCE)).toBe(false);
+    expect(ringEdgeRunsOnSide(rect(20, 20, 30, 30), outer, POINT_LOCATION.Outside, TOLERANCE)).toBe(false);
+  });
+
+  it('端数の斜めの辺を共有して接するだけの輪は、内側も外側も通らない', () => {
+    // 共有する辺の中点は、倍精度の丸めで辺からわずかに外れる。許容が無いと答えが座標で変わる。
+    for (let k = 0; k < 200; k += 1) {
+      const a = c(1.13 + k * 0.0371, 0.07 + k * 0.0113);
+      const b = c(a.lon + 1.7 + k * 0.013, a.lat + 2.9 + k * 0.007);
+      const left = c(a.lon - 3.1, b.lat + 1.3);
+      const right = c(b.lon + 2.3, a.lat - 0.9);
+      const one = [a, b, left];
+      const other = [b, a, right];
+      for (const side of [POINT_LOCATION.Inside, POINT_LOCATION.Outside] as const) {
+        expect(ringEdgeRunsOnSide([a, b], one, side, TOLERANCE)).toBe(false);
+      }
+      expect(ringEdgeRunsOnSide(one, other, POINT_LOCATION.Inside, TOLERANCE)).toBe(false);
+      expect(ringEdgeRunsOnSide(other, one, POINT_LOCATION.Inside, TOLERANCE)).toBe(false);
+    }
   });
 });
 
