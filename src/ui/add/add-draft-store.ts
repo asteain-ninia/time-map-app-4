@@ -147,6 +147,7 @@ function samePrompt(a: AddDraftPrompt | null, b: AddDraftPrompt | null): boolean
   if (a === null || b === null) return a === b;
   return (
     a.tool === b.tool &&
+    a.showParent === b.showParent &&
     timePointKey(a.currentTime) === timePointKey(b.currentTime) &&
     a.defaultParentId === b.defaultParentId &&
     (a.initialName ?? '') === (b.initialName ?? '') &&
