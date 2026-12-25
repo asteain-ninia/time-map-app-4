@@ -723,6 +723,20 @@ describe('断面どうしの差から、引く頂点の体が違うかもしれ�
     expect(featuresWithOtherVertices(from, to)).toEqual(new Set([lines[0]]));
   });
 
+  it('頂点の体が中身の同じ別の物でも、答えは変わらない（開き直した記録。B639）', () => {
+    const copied = (slice: Slice): Slice =>
+      sliceOf(slice.entries.map((e) => ({
+        ...e,
+        vertices: createVertexStore([...e.vertices.byId.values()].map((v) => createVertex(v.id, { ...v.coordinate }))),
+      })));
+    fc.assert(
+      fc.property(pair, ({ from, to }) => {
+        expect(featuresWithOtherVertices(from, copied(to))).toEqual(featuresWithOtherVertices(from, to));
+      }),
+      { numRuns: 300 },
+    );
+  });
+
   it('系列の順が 2 つの断面で違えば決めない（後勝ちの相手が替わる）', () => {
     const one: SliceEntry = { ownerId: fid('o0'), features: [lines[0]!], vertices: store([0, 0, 0, 0, 0, 0]) };
     const two: SliceEntry = { ownerId: fid('o1'), features: [], vertices: store([1, 1, 1, 1, 1, 1]) };

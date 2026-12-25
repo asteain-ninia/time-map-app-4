@@ -20,6 +20,7 @@ import type { GeoMultiPolygon } from '../geometry/types';
 import { directChildIds, type Forest } from '../hierarchy/forest';
 import { resolveFeatureArea } from '../hierarchy/resolve-shape';
 import { isMultiPolygonEmpty } from '../geometry/types';
+import { sameRecordedShape } from '../shape-record';
 import type { TerminalShape } from './overlap';
 
 /** 全件の検査でも、組を指定する検査でも同じ末端・面の規則で読む。 */
@@ -57,11 +58,12 @@ export function extractTerminalShape(forest: Forest, store: VertexStore, id: Fea
  * 5,000 full ring→vertex resolutions per commit even though a single edit touches
  * 1–2 features. Pass a {@link TerminalShapeCache} (see {@link createTerminalShapeCache})
  * to make the run INCREMENTAL: an untouched terminal reuses its prior resolved
- * shape and skips the O(R×V) resolution entirely. The cache is correctness-safe
- * because features and vertices are IMMUTABLE value objects with structural
- * sharing — an edit produces a NEW object only for the entities it touches, so a
- * terminal whose feature object AND every referenced vertex object are reference-
- * identical to the cached snapshot is provably unchanged.
+ * shape and skips the O(R×V) resolution entirely. A terminal is untouched when its
+ * recorded shape and every referenced vertex equal the cached ones BY VALUE.
+ *
+ * 同じ形には同じオブジェクトを返す。後の年を順に調べる確定の検査は、返る形が前の年と同じ物かで、調べ直して削る歴上点を
+ * 決める（`ui/consistency-overlap-detector.ts` の `overlapsAtSlice`）。記録が同じ物かだけで比べると、開き直した
+ * 記録（歴史の錨ごとに別の物になる）で、編集を続けたときと削る歴上点が変わる。
  */
 export function extractTerminalShapes(
   forest: Forest,
@@ -104,13 +106,14 @@ function extract(
   for (const [id, feature] of forest.byId) {
     if (!mayBeTerminal(forest, id)) continue; // aggregate: excluded.
 
-    // Cache fast path: an untouched terminal (same feature object + same vertex
-    // objects for every referenced vertex id) reuses its prior resolved shape and
-    // skips the full ring→vertex resolution (and any union) entirely.
+    // Cache fast path: an untouched terminal (same recorded shape + same vertex
+    // coordinates) reuses its prior resolved shape and skips the full ring→vertex
+    // resolution (and any union) entirely.
     if (cache !== undefined && nextEntries !== undefined) {
       const prior = cache.entries.get(id);
       if (prior !== undefined && (untouched?.(id, feature) === true || cacheEntryStillValid(prior, feature, store))) {
-        nextEntries.set(id, prior);
+        // 記録が別の物なら、次の年に記録を引き比べるだけで済むよう、覚えの記録を今の物に替える。
+        nextEntries.set(id, prior.feature === feature ? prior : { ...prior, feature });
         if (prior.shape !== undefined) out.push({ id, shape: prior.shape });
         continue;
       }
@@ -119,11 +122,10 @@ function extract(
     const shape = resolveTerminalGeometry(forest, store, id);
     if (cache !== undefined && nextEntries !== undefined) {
       // Record this resolution against the inputs it was derived from, so a later
-      // run can detect an untouched terminal by reference identity. `shape` is
+      // run can detect an untouched terminal. `shape` is
       // undefined for a terminal that contributed nothing (unresolvable / empty),
       // so a re-run still skips it without re-resolving.
-      const refs = referencedVertexSnapshot(feature, store);
-      nextEntries.set(id, { feature, vertexRefs: refs, shape });
+      nextEntries.set(id, { feature, vertices: referencedVertexSnapshot(feature, store), shape });
       if (shape !== undefined) out.push({ id, shape });
       continue;
     }
@@ -141,22 +143,22 @@ function extract(
 // --- incremental cache (bughunt3) -------------------------------------------
 
 /**
- * One cached terminal resolution: the exact feature object and the exact vertex
- * objects its shape referenced when the shape was resolved. Reference identity of
- * BOTH (immutability + structural sharing) proves the resolution is still valid.
+ * One cached terminal resolution: the feature and the vertices its shape referenced
+ * when the shape was resolved. Both are immutable, so the resolution stays valid as
+ * long as the recorded shape and those vertices have the same values.
  * `shape` is undefined when the terminal contributed no exclusion shape (a point /
  * line / unresolvable / empty), so a re-run skips it without re-resolving.
  */
 interface CacheEntry {
   readonly feature: Feature;
-  readonly vertexRefs: ReadonlyMap<VertexId, Vertex>;
+  readonly vertices: VertexStore;
   readonly shape: GeoMultiPolygon | undefined;
 }
 
 /**
  * An incremental cache for {@link extractTerminalShapes}. Hold ONE instance across
  * edit confirms (e.g. on the consistency binding) and pass it on every call: only
- * terminals whose feature object or a referenced vertex object changed are
+ * terminals whose recorded shape or a referenced vertex changed are
  * re-resolved; the rest reuse their prior shape. Mutated in place by
  * `extractTerminalShapes` (it owns the cache's lifecycle); never share one across
  * unrelated forests.
@@ -175,38 +177,29 @@ export function createTerminalShapeCache(): TerminalShapeCache {
  * Non-leaf terminals (point/line childless aggregate) reference nothing through a
  * shape, so their snapshot is empty and validity reduces to feature identity.
  */
-function referencedVertexSnapshot(feature: Feature, store: VertexStore): ReadonlyMap<VertexId, Vertex> {
-  const refs = new Map<VertexId, Vertex>();
-  if (feature.kind !== FEATURE_KIND.Leaf) return refs;
+function referencedVertexSnapshot(feature: Feature, store: VertexStore): VertexStore {
+  const byId = new Map<VertexId, Vertex>();
+  if (feature.kind !== FEATURE_KIND.Leaf) return { byId };
   for (const ring of (feature as LeafFeature).shape.rings) {
     for (const vid of ring.vertexIds) {
       const vertex = getVertex(store, vid);
       // A missing vertex is recorded as absent (not in the map); validity below
       // re-checks the same store, so an unresolvable terminal stays unresolvable
       // unless the referenced vertex appears (a real input change).
-      if (vertex !== undefined) refs.set(vid, vertex);
+      if (vertex !== undefined) byId.set(vid, vertex);
     }
   }
-  return refs;
+  return { byId };
 }
 
 /**
- * Is a cached entry still valid for the current inputs? Valid iff the feature is
- * the SAME object AND every vertex id its shape referenced still resolves to the
- * SAME vertex object (and none has appeared/disappeared). Any reference change
- * means an edit touched this terminal's geometry, so it must be re-resolved.
+ * Is a cached entry still valid for the current inputs? Valid iff the recorded shape
+ * (rings, their ids and vertex ids) and the coordinates of every referenced vertex are
+ * the same as when it was resolved, and no vertex has appeared / disappeared. Identical
+ * objects are accepted without looking at their values.
  */
 function cacheEntryStillValid(entry: CacheEntry, feature: Feature, store: VertexStore): boolean {
-  if (entry.feature !== feature) return false;
-  if (feature.kind !== FEATURE_KIND.Leaf) return true; // no shape vertices to check.
-  // Re-walk the shape's vertex ids against the current store; the set of ids is
-  // fixed by the (identical) feature object, so we only need each id's vertex
-  // object to be the cached one — a moved vertex is a new object, a removed one is
-  // now undefined, both of which fail this check and force a re-resolve.
-  for (const ring of (feature as LeafFeature).shape.rings) {
-    for (const vid of ring.vertexIds) {
-      if (getVertex(store, vid) !== entry.vertexRefs.get(vid)) return false;
-    }
-  }
-  return true;
+  const was = entry.feature;
+  if (feature.kind !== FEATURE_KIND.Leaf || was.kind !== FEATURE_KIND.Leaf) return was === feature;
+  return sameRecordedShape(was, entry.vertices, feature, store);
 }
