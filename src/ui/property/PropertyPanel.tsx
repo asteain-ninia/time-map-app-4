@@ -826,8 +826,10 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
       compareNormalizedTime(seed.origin.time, origin.time, calendar) !== 0)
   ) {
     // 入力の無いまま、同じ編集対象の中で月日だけが動いた。［元の場所に戻る］の行き先を、これから入力する時点にする。
-    // 入力を始めた後は動かさない。
-    setSeed({ ...seed, origin });
+    // 入力を始めた後は動かさない。確定値は同じなので、文字の履歴は引き継ぐ（入力を戻し切った後もやり直せる）。
+    const next: DraftSeed = { ...seed, origin };
+    setSeed(next);
+    setTextHistory((previous) => (previous.seed === seed ? { ...previous, seed: next } : previous));
   }
 
   // --- 引き継ぎの予告（A1 / 反証 F1。設計書 §D.3 の「危険と打ち消し方」） ------
