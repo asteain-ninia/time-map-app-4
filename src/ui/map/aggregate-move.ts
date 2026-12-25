@@ -8,7 +8,7 @@
 // 古い計画を返すことはない（読み方は `live-lookup.ts` のキャッシュと同じである）。
 
 import type { EditProposal } from '../../domain/consistency/index';
-import { applyEditProposal } from '../../domain/editing/apply-proposal';
+import { applyEditProposal, reportVertexCarryForward } from '../../domain/editing/apply-proposal';
 import type { FeatureSnapshot } from '../../domain/editing/edit-flow';
 import { planAggregateMove, type AggregateMovePlan } from '../../domain/editing/move';
 import { FEATURE_KIND, referencedVertexIds } from '../../domain/feature';
@@ -22,6 +22,7 @@ import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../
 import { vertexCoordKey } from '../../domain/vertex-weld';
 import { featureByIdAt, featuresAt, verticesAt } from '../live-lookup';
 import { changedAnchorEntries } from '../ring-hierarchy-gate';
+import { sameLeafCoordinates, sameLeafShape } from '../same-records';
 import { APP_STRINGS } from '../shell/strings';
 import { formatTimePoint } from '../timeline/time-display';
 
@@ -241,6 +242,29 @@ function ringOnlyGainsMidEdge(
     p = q;
   }
   return p === 0;
+}
+
+/** 重なりの解決で元の輪郭に戻った錨を、移動が反映された件数から外す（B689）。 */
+export function resolvedVertexCarryForward(
+  before: DomainProject,
+  after: DomainProject,
+  proposal: EditProposal<FeatureSnapshot>,
+): { from: TimePoint; to: TimePoint; anchorCount: number } | null {
+  const explicitTopologyEdit = proposal.snapshot.sharePair !== undefined || proposal.snapshot.edgeInsert !== undefined;
+  const report = reportVertexCarryForward(before, proposal, getCalendar(before.settings.calendarId), (id, at) => {
+    const [was, now] = [featureByIdAt(before, at, id), featureByIdAt(after, at, id)];
+    if (was?.kind !== FEATURE_KIND.Leaf || now?.kind !== FEATURE_KIND.Leaf) return true;
+    const prior = verticesAt(before, at);
+    const next = verticesAt(after, at);
+    // 吸着・辺への追加は頂点の番号・共有も意味を持つ。それ以外の移動だけ、解決のための
+    // 再採番で同じ輪郭に戻った形を反映なしと読む。
+    return explicitTopologyEdit
+      ? !sameLeafShape(was, prior, now, next)
+      : !sameLeafCoordinates(was, prior, now, next);
+  });
+  return report.anchorCount > 0 && report.firstStart !== null
+    ? { from: proposal.anchorTime, to: report.firstStart, anchorCount: report.anchorCount }
+    : null;
 }
 
 /**

@@ -5,12 +5,12 @@
 import { createAnchor, createAnchorSnapshot } from '../domain/anchor';
 import { effectiveEnd, type AnchorEntry } from '../domain/anchor-series';
 import { FEATURE_KIND, withAggregateChildIds, withLeafShape, type Feature, type LeafFeature } from '../domain/feature';
-import { asRingId, type RingId, type VertexId } from '../domain/ids';
+import { asRingId, type RingId } from '../domain/ids';
 import type { FeatureHistory } from '../domain/persistence/index';
 import { projectsEqual } from '../domain/persistence/serialize';
 import { createHoleRing, createShape, createTerritoryRing, RING_KIND, type Shape } from '../domain/ring';
 import { sameRecordedShape } from '../domain/shape-record';
-import type { VertexStore } from '../domain/vertex';
+import { getVertex, type VertexStore } from '../domain/vertex';
 import { calendar, type DomainRoot } from './consistency-context';
 
 /**
@@ -64,6 +64,35 @@ export function sameLeafShape(a: LeafFeature, aStore: VertexStore, b: LeafFeatur
   );
 }
 
+/**
+ * 2つの面の輪郭が座標と入れ子まで同じか。重なりの解決では同じ点に頂点を新しく
+ * 採番することがあるので、移動の結果の知らせにはこちらも使う。頂点の数・並び・輪の
+ * 種類・親の輪は照合し、近似面積では同じにしない。体が引けない形は同じと断定しない。
+ */
+export function sameLeafCoordinates(a: LeafFeature, aStore: VertexStore, b: LeafFeature, bStore: VertexStore): boolean {
+  const key = (leaf: LeafFeature, store: VertexStore): string | undefined => {
+    const cycles = new Map<RingId, string>();
+    for (const ring of leaf.shape.rings) {
+      const points: string[] = [];
+      for (const id of ring.vertexIds) {
+        const coordinate = getVertex(store, id)?.coordinate;
+        if (coordinate === undefined) return undefined;
+        points.push(JSON.stringify([coordinate.lon, coordinate.lat]));
+      }
+      cycles.set(ring.id, JSON.stringify(comparableCycle(points)));
+    }
+    const keys: string[] = [];
+    for (const ring of leaf.shape.rings) {
+      const parent = ring.parentRingId === undefined ? null : cycles.get(ring.parentRingId);
+      if (parent === undefined) return undefined;
+      keys.push(JSON.stringify([ring.kind, cycles.get(ring.id), parent]));
+    }
+    return JSON.stringify(keys.sort());
+  };
+  const was = key(a, aStore);
+  return was !== undefined && was === key(b, bStore);
+}
+
 function comparableFeature(feature: Feature): Feature {
   if (feature.kind === FEATURE_KIND.Aggregate) return withAggregateChildIds(feature, [...feature.childIds].sort());
   return feature.kind === FEATURE_KIND.Leaf ? withLeafShape(feature, comparableShape(feature.shape)) : feature;
@@ -89,7 +118,7 @@ function comparableShape(shape: Shape): Shape {
 }
 
 /** 輪の頂点を、id がいちばん小さい頂点から、隣の id が小さい方へ回る並びにする。 */
-export function comparableCycle(ids: readonly VertexId[]): readonly VertexId[] {
+export function comparableCycle<T extends string>(ids: readonly T[]): readonly T[] {
   const n = ids.length;
   if (n === 0) return ids;
   const start = ids.reduce((best, id, i) => (id < ids[best]! ? i : best), 0);
