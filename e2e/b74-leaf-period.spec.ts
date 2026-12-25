@@ -11,6 +11,10 @@
 //   3. さらに開始年を 800 年へ動かす → 800〜900 年も縮めた形のまま（形を写し直さない）。取り消し 1 回で戻る。
 //   4. 保存して開き直す → 保存の前の板も修復の板も出ず、850 年は縮めた形の末端地物、1100 年は州の上位領域のまま。
 //
+// 終了年の側（問 2 の段 Q2-11b。所有者の答え 2026-12-11「欄は空のまま」）は、同じローマ帝国の州 2 件を 1500 年で
+// 終了させる。存続期間の行は「1000年 → 1500年」、終了年の欄は空のまま、時間軸の存在の帯は 1500 年で切れる。存在しない
+// 年で終了年に 1800 年を入力すると、1500〜1800 年は末端地物として続く。
+//
 // 窓は表示しない（`launchApp` の既定）。
 
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -36,6 +40,8 @@ import {
   listedFeatureCount,
   loadProject,
   openPropertySection,
+  railMarkPositions,
+  railView,
   squareCorners,
   worldToClient,
   type LaunchedApp,
@@ -129,6 +135,28 @@ async function foundEmpire(page: Page): Promise<{ readonly childIds: readonly st
   const parentId = ((await row.getAttribute('data-testid')) ?? '').replace('feature-list-item-', '');
   expect(parentId).not.toBe('');
   return { childIds: [first, second], parentId };
+}
+
+/**
+ * 時間軸の存在の帯が、`from`〜`to` 年のあいだに描かれているか。帯は canvas に描くので、中央の線の画素を読む。歴史の錨の印と
+ * 終端の印は年の前後 5px ほどを塗るので、それらの年から離した範囲を渡す。
+ */
+async function bandPaintedBetween(page: Page, from: number, to: number): Promise<boolean> {
+  const view = await railView(page);
+  const perYear = view.pixelLength / (view.maxYear - view.minYear);
+  const [left, right] = [from, to].map((year) => (year - view.minYear) * perYear) as [number, number];
+  return page.getByTestId('anchor-lane').evaluate(
+    (el, range) => {
+      const canvas = el as HTMLCanvasElement;
+      const scale = canvas.width / canvas.getBoundingClientRect().width;
+      const x = Math.ceil(range.left * scale);
+      const width = Math.floor(range.right * scale) - x;
+      if (width < 1) throw new Error('範囲が 1 画素に満たない');
+      const { data } = canvas.getContext('2d')!.getImageData(x, Math.floor(canvas.height / 2) - 1, width, 2);
+      return data.some((value, i) => i % 4 === 3 && value > 0);
+    },
+    { left, right },
+  );
 }
 
 async function blurToLedger(page: Page): Promise<void> {
@@ -256,6 +284,74 @@ test.describe('B74 — 集約地物の開始年を前へ動かすと、延ばし
       for (const [i, id] of childIds.entries()) {
         expect(await parentOf(page, CHILD_NAMES[i]!, id)).toBe(PARENT_NAME);
       }
+    });
+  });
+});
+
+test.describe('Q2-11b — 下位領域が全部終わった上位領域は、右サイドバーと時間軸が読み取った年を示し、終了年の欄は空のまま', () => {
+  test('州 2 件を終了 → 行と帯は 1500 年まで・欄は空 → 存在しない年で終了年に 1800 年 → 末端地物が 1800 年まで続く → 元に戻す', async () => {
+    test.setTimeout(180_000);
+    await withSavePath(async ({ page }) => {
+      const { childIds, parentId } = await foundEmpire(page);
+      await jumpToYear(page, 1000);
+      const wholeArea = (await leafReport(page, { ids: [...childIds] })).totalAreaKm2;
+
+      // 1. 1500 年で州を順に終了する。後の 1 件は、ローマ帝国も終了することを確認の画面が言う。
+      await jumpToYear(page, 1500);
+      const undoCount = page.getByTestId('app-can-undo');
+      const undoBefore = Number(await undoCount.textContent());
+      for (const [i, id] of childIds.entries()) {
+        await selectRow(page, CHILD_NAMES[i]!, id);
+        await page.getByTestId('sidebar-tab-properties').click();
+        await clickClearOfStickyBars(page.getByTestId('end-here'));
+        if (i === childIds.length - 1) {
+          await expect(page.getByTestId('end-here-impact-cascaded')).toContainText(PARENT_NAME);
+          await page.getByTestId('end-here-impact-confirm').click();
+          await expect(page.getByTestId('end-here-impact')).toHaveCount(0);
+        }
+        await expect(undoCount).toHaveText(String(undoBefore + i + 1));
+      }
+
+      // 2. 存在する年: 存続期間の行は読み取った年。終了年の欄は空のまま。
+      await jumpToYear(page, 1400);
+      await selectRow(page, PARENT_NAME, parentId);
+      await page.getByTestId('sidebar-tab-properties').click();
+      await expect(page.getByTestId('existence-value')).toHaveText('1000年 → 1500年');
+      const endField = (part: string) =>
+        page.locator(`[data-testid^="anchor-interval-end-"][data-testid$="-${part}"]`).first();
+      await expect(endField('year')).toHaveValue('');
+      await expect(endField('open')).toHaveText(PROPERTY_STRINGS.openEndLabel);
+      // 時間軸: 存在の帯は 1500 年で切れる。歴史の錨の印は残る。
+      await expect.poll(() => bandPaintedBetween(page, 1100, 1400)).toBe(true);
+      await expect.poll(() => bandPaintedBetween(page, 1600, 1750)).toBe(false);
+      await expect.poll(() => bandPaintedBetween(page, 2000, 9000)).toBe(false);
+      expect((await railMarkPositions(page)).length).toBeGreaterThanOrEqual(1);
+
+      // 3. 選んだまま存在しない年へ移り、終了年に 1800 年を入力して保存する。
+      await jumpToYear(page, 1600);
+      await expect(page.getByTestId('app-active-feature')).toHaveText(parentId);
+      await expect(page.getByTestId('property-absent')).toBeVisible();
+      await openPropertySection(page, 'anchor-section');
+      await expect(endField('year')).toHaveValue('');
+      await clickClearOfStickyBars(page.locator('[data-testid^="anchor-interval-summary-"]').first());
+      await clickClearOfStickyBars(endField('specify'));
+      await endField('year').fill('1800');
+      await page.getByTestId('save-button').click();
+      await expect(page.getByTestId('statusbar-result')).toContainText(
+        PROPERTY_STRINGS.intervalLeafPeriodPreceding('1500年', '1800年'),
+      );
+      await expect(page.getByTestId('existence-value')).toHaveText('1000年 → 1800年');
+      await expect.poll(() => bandPaintedBetween(page, 1600, 1750)).toBe(true);
+      await expect.poll(() => bandPaintedBetween(page, 2000, 9000)).toBe(false);
+      expectSameArea(await leafArea(page, parentId, 1600), wholeArea);
+      expect(await countListed(page, 1900, PARENT_NAME)).toBe(0);
+
+      // 4. 取り消し 1 回で、1500 年から存在しない形に戻る。
+      await blurToLedger(page);
+      await page.keyboard.press('Control+z');
+      await expect(page.getByTestId('app-can-redo')).toHaveText('1');
+      expect(await countListed(page, 1600, PARENT_NAME)).toBe(0);
+      expect(await countListed(page, 1400, PARENT_NAME)).toBe(1);
     });
   });
 });
