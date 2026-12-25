@@ -114,6 +114,9 @@ export function dropVacatedDirectDomains(
  *   参照の掃除が直轄領の印と所属を外す）。国を指す記録の全部の年で、直轄領がもう解散の年のふつうの面として存在して
  *   いるなら（{@link staysPlainFace}）、国を落としても、どの年の画面も変わらないので落とす。国を 1200 年で終わらせた後に
  *   直轄領の開始年を 1250 年にし、ただ 1 つの州の開始年も後ろへ動かして国がどの年にも存在しなくなった形がこれに当たる。
+ *   `options.releaseDirectDomains` が真なら、直轄領の記録が指していても落とす（全部の年からの削除。`deletion/bundle.ts`）。
+ *   指していた直轄領は、参照の掃除が、存在しなかった年の記録を切り、どの年にも存在しなかったものは印と所属を外して
+ *   ふつうの面にする。
  *
  * 純粋。
  */
@@ -122,6 +125,7 @@ export function dropVacatedAggregates(
   after: readonly FeatureHistory[],
   candidates: Iterable<FeatureId>,
   calendar: Calendar,
+  options: { readonly releaseDirectDomains?: boolean } = {},
 ): readonly FeatureHistory[] {
   const emptied = new Set(candidates);
   if (emptied.size === 0) return after;
@@ -166,7 +170,11 @@ export function dropVacatedAggregates(
   const removed = new Set(
     existenceDiff(was, final, listed.keys())
       .filter((change) => change.whole)
-      .filter(({ featureId }) => [...(domainsOf.get(featureId) ?? [])].every((id) => staysPlainFace(was, final, id, featureId)))
+      .filter(
+        ({ featureId }) =>
+          options.releaseDirectDomains === true ||
+          [...(domainsOf.get(featureId) ?? [])].every((id) => staysPlainFace(was, final, id, featureId)),
+      )
       .map((change) => change.featureId),
   );
   const remaining = new Set(after.map((history) => history.featureId).filter((id) => !removed.has(id)));

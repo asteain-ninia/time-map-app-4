@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FeatureHistory } from '../persistence/serialize';
 import { getCalendar } from '../time/calendar';
 
-import { deletionStateFromHistories } from './bundle';
+import { deleteFeatureFromHistories } from './bundle';
 import { DELETE_VERDICT, judgeDeletion } from './eligibility';
 import { aggregate, fid, history, leafTile } from './fixtures';
 
@@ -62,9 +62,9 @@ function world(years: readonly number[], widths?: readonly number[]): FeatureHis
 
 /** 角の升 `t22` を消す判定で、和を呼んだ回数。 */
 function unionsToJudge(histories: readonly FeatureHistory[]): number {
-  const { state } = deletionStateFromHistories(histories, calendar);
+  const after = deleteFeatureFromHistories(histories, fid('t22'), calendar)?.histories ?? null;
   work.unions = 0;
-  expect(judgeDeletion(state, fid('t22')).kind).toBe(DELETE_VERDICT.Allowed);
+  expect(judgeDeletion(histories, after, fid('t22'), calendar).kind).toBe(DELETE_VERDICT.Allowed);
   return work.unions;
 }
 

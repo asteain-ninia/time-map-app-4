@@ -8,7 +8,8 @@ import { describe, expect, it } from 'vitest';
 import { parentCreate, parentNone } from '../affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../affiliation/proposal';
 import { createIdGeneratorState } from '../id-generator';
-import { aggregate, anchorOf, history, leafTile, stateOf } from '../deletion/fixtures';
+import { deleteFeatureFromHistories } from '../deletion/bundle';
+import { aggregate, history, leafTile, ownSeriesOfSlices } from '../deletion/fixtures';
 import { DELETE_VERDICT, judgeDeletion } from '../deletion/eligibility';
 import type { Feature } from '../feature';
 import { asFeatureId } from '../ids';
@@ -100,7 +101,11 @@ describe('集約地物の下位領域に囲まれた、どの下位領域にも�
   it('全部の年から削除: 下位領域に囲まれた下位領域を消しても「再編不能」と言わない（B286 の削除の形）', () => {
     const tiles = grid(() => 'P');
     const features: Feature[] = [aggregate('P', tiles.map((t) => String(t.feature.id))), ...tiles.map((t) => t.feature)];
-    const verdict = judgeDeletion(stateOf(anchorOf('a0', features, tiles.flatMap((t) => t.vertices))), asFeatureId('center'));
+    const histories = ownSeriesOfSlices(CAL, { features, vertices: tiles.flatMap((t) => t.vertices) });
+    const center = asFeatureId('center');
+    const after = deleteFeatureFromHistories(histories, center, CAL);
+    expect(after?.deleted).toEqual(new Set([center]));
+    const verdict = judgeDeletion(histories, after!.histories, center, CAL);
     expect(verdict.kind).toBe(DELETE_VERDICT.Allowed);
   });
 

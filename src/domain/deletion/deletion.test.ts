@@ -1,17 +1,22 @@
-// U31 deletion — unit tests (FR-41 / FR-85, 受け入れ基準 1〜3 / 5〜7).
+// U31 deletion — 全部の年からの削除と、その判定の基本（FR-41 / FR-85）。
+//
+// 材料は「その年の世界」を 1 枚ずつ書き、地物ごとの自分の系列に分けて（`ownSeriesOfSlices`）、記録の入口
+// （`deleteFeatureFromHistories`・`judgeDeletion`）に通す。
+//
+//   npx vitest run src/domain/deletion/deletion.test.ts
 
 import { describe, expect, it } from 'vitest';
 
 import { withParentId, type Feature } from '../feature';
-import type { FeatureId } from '../ids';
+import { existenceIndexOf, existenceIntervals, existingSliceAt, sliceVertexStore } from '../hierarchy/existence';
 import { buildForest } from '../hierarchy/forest';
 import { checkDanglingParents, validateHierarchy } from '../hierarchy/validate';
+import type { FeatureId } from '../ids';
+import type { FeatureHistory } from '../persistence/serialize';
+import { getCalendar } from '../time/calendar';
+import { timePointYear } from '../time/time-point';
 
-import {
-  shouldAutoDisappear,
-  emptyAggregateIds,
-} from './auto-disappear';
-import { sweepAndPruneAnchor } from './sweep';
+import { deleteFeatureFromHistories } from './bundle';
 import {
   DELETE_REJECT,
   DELETE_VERDICT,
@@ -19,177 +24,201 @@ import {
   isDeletable,
   judgeDeletion,
   referencesInAnchor,
+  type DeleteVerdict,
 } from './eligibility';
-import {
-  createDeleteFeatureCommand,
-  isNoOpDeletion,
-} from './command';
 import { deleteRejectMessage } from './messages';
 import {
   aggregate,
   aggregateOfTwoLeaves,
   aggregateRingWithCenter,
-  anchorOf,
   fid,
   leafTile,
-  stateOf,
+  ownSeriesOfSlices,
 } from './fixtures';
 
-function idsOf(features: readonly Feature[]): Set<FeatureId> {
-  return new Set(features.map((f) => f.id));
+const calendar = getCalendar('gregorian');
+
+/** 記録に載っている地物（全部の年。id → その記録の並び）。 */
+function recorded(histories: readonly FeatureHistory[]): Map<FeatureId, Feature[]> {
+  const out = new Map<FeatureId, Feature[]>();
+  for (const h of histories) {
+    for (const e of h.series.entries) {
+      for (const f of e.anchor.snapshot.features) out.set(f.id, [...(out.get(f.id) ?? []), f]);
+    }
+  }
+  return out;
 }
 
-// --- auto-disappear (FR-35 / 教訓 5.6, 受け入れ基準 3) -----------------------
+function deleted(histories: readonly FeatureHistory[], id: string) {
+  const out = deleteFeatureFromHistories(histories, fid(id), calendar);
+  if (out === null) throw new Error(`${id} がどの年にも居ない`);
+  return out;
+}
 
-describe('shouldAutoDisappear / emptyAggregateIds (結果状態判定, 教訓 5.6)', () => {
-  it('a declared aggregate with 0 children auto-disappears', () => {
-    const empty = aggregate('agg', []);
-    const forest = buildForest([empty]);
-    expect(shouldAutoDisappear(forest, empty)).toBe(true);
-    expect(emptyAggregateIds([empty])).toEqual([fid('agg')]);
+/** 確定と同じ削除の後の記録で判定する。 */
+function judge(histories: readonly FeatureHistory[], id: FeatureId): DeleteVerdict {
+  return judgeDeletion(histories, deleteFeatureFromHistories(histories, id, calendar)?.histories ?? null, id, calendar);
+}
+
+// --- 対象の記録と、対象への参照（両方向。教訓 5.21） -----------------------------
+
+describe('全部の年からの削除: 対象の記録を落とし、対象への参照を両方向とも外す（教訓 5.21）', () => {
+  it('下位領域 a を削除すると、a の記録が無くなり、上位領域の下位領域の一覧からも外れる', () => {
+    // agg -> {a, b}
+    const histories = ownSeriesOfSlices(calendar, aggregateOfTwoLeaves());
+    const out = deleted(histories, 'a');
+    const after = recorded(out.histories);
+    expect(after.has(fid('a'))).toBe(false);
+    const agg = after.get(fid('agg'))?.[0];
+    expect(agg?.kind === 'aggregate' ? agg.childIds : undefined).toEqual([fid('b')]);
+    expect(out.deleted).toEqual(new Set([fid('a')]));
+    expect(out.survived).toEqual(new Set([fid('agg'), fid('b')]));
   });
 
-  it('an aggregate with >= 1 child does NOT auto-disappear', () => {
-    const { features } = aggregateOfTwoLeaves();
-    const forest = buildForest(features);
-    const agg = features.find((f) => f.id === fid('agg'));
-    expect(agg).toBeDefined();
-    if (agg !== undefined) expect(shouldAutoDisappear(forest, agg)).toBe(false);
-    expect(emptyAggregateIds(features)).toEqual([]);
+  it('上位領域 agg を削除すると、下位領域 a・b は所属が外れて最上位になる', () => {
+    const histories = ownSeriesOfSlices(calendar, aggregateOfTwoLeaves());
+    const after = recorded(deleted(histories, 'agg').histories);
+    expect(after.has(fid('agg'))).toBe(false);
+    expect(after.get(fid('a'))?.[0]?.parentId).toBeUndefined();
+    expect(after.get(fid('b'))?.[0]?.parentId).toBeUndefined();
   });
 
-  it('a leaf with no children never auto-disappears (it owns its shape)', () => {
-    const leaf = leafTile('a', 0, 0, 10, 10).feature;
-    const forest = buildForest([leaf]);
-    expect(shouldAutoDisappear(forest, leaf)).toBe(false);
+  it('対象の存在しない年の記録からも、対象への参照を外す', () => {
+    // 1000 年: agg -> {a, b}。1100 年: a は居らず、b は agg を指したまま、agg の一覧にも a が残っている。
+    const first = aggregateOfTwoLeaves();
+    const b = first.features.find((f) => f.id === fid('b'))!;
+    const histories = ownSeriesOfSlices(calendar, first, { features: [aggregate('agg', ['a', 'b']), b], vertices: first.vertices });
+    const after = recorded(deleted(histories, 'a').histories);
+    for (const agg of after.get(fid('agg')) ?? []) {
+      expect(agg.kind === 'aggregate' ? agg.childIds : undefined).toEqual([fid('b')]);
+    }
   });
 
-  it('the same 0-child result state triggers disappearance regardless of HOW it arose (教訓 5.6)', () => {
-    // Build a state where an aggregate already has 0 children WITHOUT going via a
-    // delete command — the detector still flags it (no path gate).
-    const orphanAgg = aggregate('agg', []);
-    expect(emptyAggregateIds([orphanAgg])).toContain(fid('agg'));
-  });
-});
-
-// --- reference sweep (双方向, 教訓 5.21, 受け入れ基準 2) ----------------------
-
-describe('sweepAndPruneAnchor (双方向掃除 + 連鎖剪定, 教訓 5.21)', () => {
-  it('removes the target and clears children parentId AND parent childIds (双方向)', () => {
-    // agg -> {a, b}. Delete leaf a: a is removed, agg.childIds drops a.
-    const { features, vertices } = aggregateOfTwoLeaves();
-    const result = sweepAndPruneAnchor(features, new Set([fid('a')]));
-
-    expect(result.removedIds.has(fid('a'))).toBe(true);
-    const agg = result.features.find((f) => f.id === fid('agg'));
-    expect(agg?.kind).toBe('aggregate');
-    if (agg?.kind === 'aggregate') expect(agg.childIds).toEqual([fid('b')]);
-    expect(result.editedIds.has(fid('agg'))).toBe(true);
-    // No dangling parent anywhere (双方向掃除の証).
-    expect(checkDanglingParents(buildForest(result.features))).toEqual([]);
-    void vertices;
-  });
-
-  it('clears a child parentId when the PARENT is deleted (上位領域参照の掃除)', () => {
-    // agg -> {a, b}. Delete agg: a, b lose their parent and become top-level.
-    const { features } = aggregateOfTwoLeaves();
-    const result = sweepAndPruneAnchor(features, new Set([fid('agg')]));
-    expect(result.removedIds.has(fid('agg'))).toBe(true);
-    const a = result.features.find((f) => f.id === fid('a'));
-    const b = result.features.find((f) => f.id === fid('b'));
-    expect(a?.parentId).toBeUndefined();
-    expect(b?.parentId).toBeUndefined();
-    expect(checkDanglingParents(buildForest(result.features))).toEqual([]);
-  });
-
-  it('chain-prunes empty aggregates to a fixpoint (multi-stage, 受け入れ基準 2)', () => {
-    // top -> mid -> {a}. Delete a: mid empties -> mid disappears -> top empties ->
-    // top disappears. All three removed in one operation.
-    const a = leafTile('a', 0, 0, 10, 10, 'mid');
-    const mid = aggregate('mid', ['a'], 'top');
-    const top = aggregate('top', ['mid']);
-    const features = [top, mid, a.feature];
-
-    const result = sweepAndPruneAnchor(features, new Set([fid('a')]));
-    expect(result.removedIds).toEqual(new Set([fid('a'), fid('mid'), fid('top')]));
-    expect(result.features).toEqual([]);
-  });
-
-  it('handles飛び地 (multiple child pieces) without片落とし (教訓 5.1)', () => {
-    // agg -> {a, b, c}; delete a and c (two separate pieces) -> only b remains.
+  it('飛び地のように複数ある下位領域を 1 つずつ削除しても、残る下位領域の載りは落ちない（教訓 5.1）', () => {
+    // agg -> {a, b, c}。a と c を削除すると b だけが残る。
     const a = leafTile('a', 0, 0, 10, 10, 'agg');
     const b = leafTile('b', 100, 0, 10, 10, 'agg');
     const c = leafTile('c', 200, 0, 10, 10, 'agg');
-    const agg = aggregate('agg', ['a', 'b', 'c']);
-    const features = [agg, a.feature, b.feature, c.feature];
-
-    const result = sweepAndPruneAnchor(features, new Set([fid('a'), fid('c')]));
-    const out = result.features.find((f) => f.id === fid('agg'));
-    if (out?.kind === 'aggregate') expect(out.childIds).toEqual([fid('b')]);
+    const histories = ownSeriesOfSlices(calendar, {
+      features: [aggregate('agg', ['a', 'b', 'c']), a.feature, b.feature, c.feature],
+      vertices: [...a.vertices, ...b.vertices, ...c.vertices],
+    });
+    const after = recorded(deleted(deleted(histories, 'a').histories, 'c').histories);
+    const agg = after.get(fid('agg'))?.[0];
+    expect(agg?.kind === 'aggregate' ? agg.childIds : undefined).toEqual([fid('b')]);
   });
 
-  it('terminates on cyclic / broken data (教訓 5.28)', () => {
-    // a <-> b parent cycle, plus a real leaf c under a. Delete c. Must not loop.
+  it('対象がどの年にも居なければ、何もしない（null。教訓 5.24）', () => {
+    const histories = ownSeriesOfSlices(calendar, aggregateOfTwoLeaves());
+    expect(deleteFeatureFromHistories(histories, fid('ghost'), calendar)).toBeNull();
+  });
+
+  it('入力の記録は書き換えない', () => {
+    const histories = ownSeriesOfSlices(calendar, aggregateOfTwoLeaves());
+    const before = JSON.stringify([...recorded(histories)]);
+    deleted(histories, 'a');
+    expect(JSON.stringify([...recorded(histories)])).toBe(before);
+  });
+
+  it('所属が輪になった壊れた記録でも止まる（教訓 5.28）', () => {
+    // a <-> b の所属の輪と、a の下の c。c を削除する。
     let a = leafTile('a', 0, 0, 10, 10).feature;
     let b = leafTile('b', 0, 0, 10, 10).feature;
     a = withParentId(a, fid('b'));
     b = withParentId(b, fid('a'));
-    const c = leafTile('c', 0, 0, 10, 10, 'a').feature;
-    const result = sweepAndPruneAnchor([a, b, c], new Set([fid('c')]));
-    expect(result.removedIds.has(fid('c'))).toBe(true);
-    // finite result returned (no hang).
-    expect(result.features.length).toBeGreaterThanOrEqual(2);
-  });
-
-  it('targets absent from the anchor contribute nothing', () => {
-    const { features } = aggregateOfTwoLeaves();
-    const result = sweepAndPruneAnchor(features, new Set([fid('ghost')]));
-    expect(result.removedIds.size).toBe(0);
-    expect(idsOf(result.features)).toEqual(idsOf(features));
+    const c = leafTile('c', 0, 0, 10, 10, 'a');
+    const histories = ownSeriesOfSlices(calendar, { features: [a, b, c.feature], vertices: c.vertices });
+    const after = recorded(deleted(histories, 'c').histories);
+    expect([...after.keys()].sort()).toEqual([fid('a'), fid('b')]);
   });
 });
 
-// --- 反証テスト: one-directional sweep leaves dangling refs (受け入れ基準 5) --
+// --- 反証: 片方向だけの掃除は、宙に浮いた参照を残す -------------------------------
 
-describe('片方向掃除は dangling 参照を残す (反証, 受け入れ基準 5)', () => {
-  it('child-links-only sweep leaves a dangling parentId that U08 flags', () => {
-    // agg -> {a, b}. Delete agg with the WRONG one-directional sweep: agg is
-    // dropped but a/b keep parentId=agg -> dangling.
+describe('片方向だけの掃除は、宙に浮いた参照を残す（反証）', () => {
+  it('上位領域の記録だけを落とすと、下位領域が居ない上位領域を指したまま残る', () => {
     const { features } = aggregateOfTwoLeaves();
     const broken = features.filter((f) => f.id !== fid('agg'));
     expect(broken.filter((f) => f.parentId === fid('agg'))).toHaveLength(2);
-    const danglers = checkDanglingParents(buildForest(broken));
-    expect(danglers.length).toBeGreaterThan(0);
+    expect(checkDanglingParents(buildForest(broken)).length).toBeGreaterThan(0);
   });
 
-  it('the正規 bidirectional sweep leaves NO dangling reference (対の確認)', () => {
-    const { features } = aggregateOfTwoLeaves();
-    const correct = sweepAndPruneAnchor(features, new Set([fid('agg')]));
-    expect(checkDanglingParents(buildForest(correct.features))).toEqual([]);
+  it('削除は両方向とも外すので、宙に浮いた参照が残らない', () => {
+    const histories = ownSeriesOfSlices(calendar, aggregateOfTwoLeaves());
+    const out = deleted(histories, 'agg');
+    const slice = existingSliceAt(out.histories, timePointYear(1000), calendar);
+    expect(checkDanglingParents(buildForest(slice.features))).toEqual([]);
   });
 });
 
-// --- eligibility (全錨横断, FR-41, 受け入れ基準 1) ----------------------------
+// --- 下位領域を全て失った上位領域 -----------------------------------------------
 
-describe('judgeDeletion (削除可否, 全錨横断, FR-41)', () => {
-  it('a face referenced by no other feature in any anchor is deletable unconditionally', () => {
-    const t = leafTile('solo', 0, 0, 10, 10);
-    const st = stateOf(anchorOf('an1', [t.feature], t.vertices));
-    const verdict = judgeDeletion(st, fid('solo'));
-    expect(isDeletable(verdict)).toBe(true);
+describe('全部の年からの削除: 下位領域を全て失った上位領域', () => {
+  it('どの年にも存在しなくなった上位領域は、その上も、記録ごと無くなる（FR-35）', () => {
+    // top -> mid -> {a}。a を削除すると mid も top もどの年にも存在しない。keep は関係が無い。
+    const a = leafTile('a', 0, 0, 10, 10, 'mid');
+    const keep = leafTile('keep', 500, 0, 10, 10);
+    const histories = ownSeriesOfSlices(calendar, {
+      features: [aggregate('top', ['mid']), aggregate('mid', ['a'], 'top'), a.feature, keep.feature],
+      vertices: [...a.vertices, ...keep.vertices],
+    });
+    const out = deleted(histories, 'a');
+    expect(out.deleted).toEqual(new Set([fid('a'), fid('mid'), fid('top')]));
+    expect(out.survived).toEqual(new Set([fid('keep')]));
+    expect(out.histories.map((h) => h.featureId)).toEqual([fid('keep')]);
   });
 
-  it('a referenced face is deletable when sweep + prune keeps invariants (再編許容)', () => {
-    const { features, vertices } = aggregateOfTwoLeaves();
-    const st = stateOf(anchorOf('an1', features, vertices));
-    const verdict = judgeDeletion(st, fid('a'));
-    expect(isDeletable(verdict)).toBe(true);
+  it('一部の年だけ下位領域を全て失う上位領域は、記録を切らず、その年に存在しないと読む', () => {
+    // 1000 年: agg -> {a, b}。1100 年: agg -> {b}（a は居ない）。b を削除すると、agg は a の居る 1000 年代だけ存在する。
+    const first = aggregateOfTwoLeaves();
+    const b = first.features.find((f) => f.id === fid('b'))!;
+    const histories = ownSeriesOfSlices(calendar, first, { features: [aggregate('agg', ['b']), b], vertices: first.vertices });
+    const out = deleted(histories, 'b');
+    const starts = out.histories.find((h) => h.featureId === fid('agg'))?.series.entries.map((e) => [e.start.year, e.end]);
+    expect(starts).toEqual([[1000, null], [1100, null]]);
+    expect(existenceIntervals(existenceIndexOf(out.histories, calendar), fid('agg'))).toEqual([
+      { start: timePointYear(1000), end: timePointYear(1100) },
+    ]);
+    expect(out.deleted).toEqual(new Set([fid('b')]));
   });
 
-  it('NotFound when the target exists in no anchor (教訓 5.24)', () => {
+  it('削除の後の、その年に存在する地物は、階層の検査を通る', () => {
+    const histories = ownSeriesOfSlices(calendar, aggregateOfTwoLeaves());
+    const slice = existingSliceAt(deleted(histories, 'a').histories, timePointYear(1000), calendar);
+    expect(validateHierarchy(slice.features, { vertexStore: sliceVertexStore(slice) }).ok).toBe(true);
+  });
+});
+
+// --- 判定（全部の年を通して見る。FR-41） -----------------------------------------
+
+describe('judgeDeletion（削除の判定。全部の年を通して見る。FR-41）', () => {
+  it('どの年でも、ほかの地物から参照されていない面は、無条件に削除できる', () => {
     const t = leafTile('solo', 0, 0, 10, 10);
-    const st = stateOf(anchorOf('an1', [t.feature], t.vertices));
-    const verdict = judgeDeletion(st, fid('ghost'));
+    const histories = ownSeriesOfSlices(calendar, { features: [t.feature], vertices: t.vertices });
+    expect(isDeletable(judge(histories, fid('solo')))).toBe(true);
+  });
+
+  it('参照されている面も、削除の後に階層の不変条件が保たれるなら削除できる（再編許容）', () => {
+    const histories = ownSeriesOfSlices(calendar, aggregateOfTwoLeaves());
+    expect(isDeletable(judge(histories, fid('a')))).toBe(true);
+  });
+
+  it('ただ 1 つの下位領域を削除して上位領域が存在しなくなっても、「下位領域の無い集約地物」の違反にならない', () => {
+    const a = leafTile('a', 0, 0, 10, 10, 'agg');
+    const b = leafTile('b', 10, 0, 10, 10, 'agg');
+    // 1000 年: agg -> {a, b}。1100 年: agg -> {b}。b を削除すると、agg の 1100 年の記録は下位領域が無いまま残る。
+    const histories = ownSeriesOfSlices(
+      calendar,
+      { features: [aggregate('agg', ['a', 'b']), a.feature, b.feature], vertices: [...a.vertices, ...b.vertices] },
+      { features: [aggregate('agg', ['b']), b.feature], vertices: b.vertices },
+    );
+    expect(judge(histories, fid('b')).kind).toBe(DELETE_VERDICT.Allowed);
+  });
+
+  it('対象がどの年にも居なければ NotFound（教訓 5.24）', () => {
+    const t = leafTile('solo', 0, 0, 10, 10);
+    const histories = ownSeriesOfSlices(calendar, { features: [t.feature], vertices: t.vertices });
+    const verdict = judge(histories, fid('ghost'));
     expect(verdict.kind).toBe(DELETE_VERDICT.Rejected);
     if (verdict.kind === DELETE_VERDICT.Rejected) {
       expect(verdict.reason).toBe(DELETE_REJECT.NotFound);
@@ -197,30 +226,34 @@ describe('judgeDeletion (削除可否, 全錨横断, FR-41)', () => {
     }
   });
 
-  it('judges ACROSS all anchors: a reference in only ONE anchor still drives再編 (受け入れ基準 1)', () => {
-    // Anchor 1: solo with no refs. Anchor 2: solo is a child of agg2.
+  it('全部の年を通して見る: 1 つの年にだけ参照があっても、削除の後の検査へ進む（受け入れ基準 1）', () => {
+    // 1000 年: solo はどこからも参照されない。1100 年: solo は agg2 の下位領域。
     const solo1 = leafTile('solo', 0, 0, 10, 10);
     const solo2 = leafTile('solo', 0, 0, 10, 10, 'agg2');
     const other2 = leafTile('other', 100, 0, 10, 10, 'agg2');
     const agg2 = aggregate('agg2', ['solo', 'other']);
-    const st = stateOf(
-      anchorOf('an1', [solo1.feature], solo1.vertices),
-      anchorOf('an2', [agg2, solo2.feature, other2.feature], [...solo2.vertices, ...other2.vertices]),
+    const histories = ownSeriesOfSlices(
+      calendar,
+      { features: [solo1.feature], vertices: solo1.vertices },
+      { features: [agg2, solo2.feature, other2.feature], vertices: [...solo2.vertices, ...other2.vertices] },
     );
-    // Referenced in anchor 2 -> the simulation path runs (not the unconditional path).
     expect(hasReferencesInAnchor([agg2, solo2.feature, other2.feature], fid('solo'))).toBe(true);
     expect(hasReferencesInAnchor([solo1.feature], fid('solo'))).toBe(false);
-    const verdict = judgeDeletion(st, fid('solo'));
-    expect(isDeletable(verdict)).toBe(true);
+    expect(isDeletable(judge(histories, fid('solo')))).toBe(true);
   });
 
   it('下位領域に囲まれた下位領域を消しても、空いた所は隙間と数えないので消せる（所有者の答え 2026-12-11 の問 6）', () => {
     // agg が 3×3 の升目を持ち、真ん中を消すと 8 枚が空いた所を囲む。空いた所は agg の土地ではないだけで、壊れていない。
     const { features, vertices, centerId } = aggregateRingWithCenter();
-    const st = stateOf(anchorOf('an1', features, vertices));
-    // 真ん中は agg の下位領域なので、掃除して確かめる道（手順 3）を通る。
+    const histories = ownSeriesOfSlices(calendar, { features, vertices });
+    // 真ん中は agg の下位領域なので、削除の後の検査（手順 3）を通る。
     expect(hasReferencesInAnchor(features, centerId)).toBe(true);
-    expect(judgeDeletion(st, centerId).kind).toBe(DELETE_VERDICT.Allowed);
+    expect(judge(histories, centerId).kind).toBe(DELETE_VERDICT.Allowed);
+  });
+
+  it('削除の後の記録を組めなかったとき（null）は、調べられないので許すと答える', () => {
+    const histories = ownSeriesOfSlices(calendar, aggregateOfTwoLeaves());
+    expect(judgeDeletion(histories, null, fid('a'), calendar).kind).toBe(DELETE_VERDICT.Allowed);
   });
 
   it('「再編できない」の断りは日本語の文に対応する（FR-115）', () => {
@@ -229,101 +262,11 @@ describe('judgeDeletion (削除可否, 全錨横断, FR-41)', () => {
     expect(message).toContain('整合性');
   });
 
-  it('referencesInAnchor lists BOTH directions (双方向列挙)', () => {
+  it('referencesInAnchor は両方向を並べる', () => {
     const { features } = aggregateOfTwoLeaves();
     const refsToA = referencesInAnchor(features, fid('a'));
-    expect(refsToA.parentRefs).toEqual([fid('agg')]); // agg lists a as child.
+    expect(refsToA.parentRefs).toEqual([fid('agg')]); // agg が a を下位領域の一覧に持つ。
     const refsToAgg = referencesInAnchor(features, fid('agg'));
-    expect(new Set(refsToAgg.childRefs)).toEqual(new Set([fid('a'), fid('b')])); // a,b parented to agg.
+    expect(new Set(refsToAgg.childRefs)).toEqual(new Set([fid('a'), fid('b')])); // a・b が agg を指す。
   });
 });
-
-// --- command: single undo unit, symmetric notify, ID stability ----------------
-
-describe('createDeleteFeatureCommand (FR-73 / FR-94, 教訓 5.20 / 5.23, 受け入れ基準 6)', () => {
-  it('execute sweeps全錨 and reports deleted (target + chain) + survived', () => {
-    // top -> mid -> {a}; delete a -> a, mid, top all gone (chain).
-    const a = leafTile('a', 0, 0, 10, 10, 'mid');
-    const mid = aggregate('mid', ['a'], 'top');
-    const top = aggregate('top', ['mid']);
-    const keep = leafTile('keep', 500, 0, 10, 10);
-    const st = stateOf(
-      anchorOf('an1', [top, mid, a.feature, keep.feature], [...a.vertices, ...keep.vertices]),
-    );
-    const cmd = createDeleteFeatureCommand(st, fid('a'));
-    const out = cmd.execute(st);
-
-    expect(out.result.deleted).toEqual(new Set([fid('a'), fid('mid'), fid('top')]));
-    expect(out.result.survived.has(fid('keep'))).toBe(true);
-    expect(out.result.created.size).toBe(0);
-    // touched includes everything deleted (symmetric notify base).
-    for (const id of out.result.deleted) expect(out.result.touched.has(id)).toBe(true);
-    // after-state has only keep.
-    expect(idsOf(out.state.anchors[0]!.snapshot.features)).toEqual(new Set([fid('keep')]));
-  });
-
-  it('undo restores the EXACT prior state and redo re-applies (ID 不変, 教訓 5.20)', () => {
-    const { features, vertices } = aggregateOfTwoLeaves();
-    const st = stateOf(anchorOf('an1', features, vertices));
-    const cmd = createDeleteFeatureCommand(st, fid('a'));
-
-    const afterExec = cmd.execute(st);
-    const afterUndo = cmd.undo(afterExec.state);
-    // 完全復元: undo state equals original anchors (same ids, structure).
-    expect(idsOf(afterUndo.state.anchors[0]!.snapshot.features)).toEqual(idsOf(features));
-    const restoredA = afterUndo.state.anchors[0]!.snapshot.features.find((f) => f.id === fid('a'));
-    expect(restoredA?.id).toBe(fid('a')); // same first-generation id, not re-minted.
-
-    const afterRedo = cmd.redo(afterUndo.state);
-    expect(idsOf(afterRedo.state.anchors[0]!.snapshot.features)).toEqual(
-      idsOf(afterExec.state.anchors[0]!.snapshot.features),
-    );
-  });
-
-  it('execute / undo / redo notify on the SAME touched set (教訓 5.23 厳密一致)', () => {
-    const { features, vertices } = aggregateOfTwoLeaves();
-    const st = stateOf(anchorOf('an1', features, vertices));
-    const cmd = createDeleteFeatureCommand(st, fid('a'));
-    const e = cmd.execute(st);
-    const u = cmd.undo(e.state);
-    const r = cmd.redo(u.state);
-    expect(u.result.touched).toEqual(e.result.touched);
-    expect(r.result.touched).toEqual(e.result.touched);
-  });
-
-  it('undo carries created = the deleted ids so selection re-resolution can restore (教訓 5.11)', () => {
-    const { features, vertices } = aggregateOfTwoLeaves();
-    const st = stateOf(anchorOf('an1', features, vertices));
-    const cmd = createDeleteFeatureCommand(st, fid('a'));
-    const e = cmd.execute(st);
-    const u = cmd.undo(e.state);
-    expect(u.result.created).toEqual(e.result.deleted);
-  });
-
-  it('purity: execute does not mutate the input state', () => {
-    const { features, vertices } = aggregateOfTwoLeaves();
-    const st = stateOf(anchorOf('an1', features, vertices));
-    const before = idsOf(st.anchors[0]!.snapshot.features);
-    createDeleteFeatureCommand(st, fid('a')).execute(st);
-    expect(idsOf(st.anchors[0]!.snapshot.features)).toEqual(before);
-  });
-
-  it('isNoOpDeletion guards a target absent everywhere (教訓 5.24)', () => {
-    const t = leafTile('solo', 0, 0, 10, 10);
-    const st = stateOf(anchorOf('an1', [t.feature], t.vertices));
-    expect(isNoOpDeletion(st, fid('ghost'))).toBe(true);
-    expect(isNoOpDeletion(st, fid('solo'))).toBe(false);
-  });
-
-  it('post-deletion state satisfies U08 invariants (再編後の整合)', () => {
-    const { features, vertices } = aggregateOfTwoLeaves();
-    const st = stateOf(anchorOf('an1', features, vertices));
-    const out = createDeleteFeatureCommand(st, fid('a')).execute(st);
-    const validation = validateHierarchy(out.state.anchors[0]!.snapshot.features, {
-      vertexStore: out.state.anchors[0]!.snapshot.vertices,
-    });
-    expect(validation.ok).toBe(true);
-    void vertices;
-  });
-});
-
