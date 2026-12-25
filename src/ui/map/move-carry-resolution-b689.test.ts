@@ -43,6 +43,16 @@ it('B689: 交点の再採番・輪順・始点・向きだけ変わった輪郭�
   expect(sameLeafCoordinates(first,aStore,changedType,bStore)).toBe(false);
 });
 
+it('座標と入れ子が同じでも、世界を一周する輪かどうかと内側の極が違えば別の輪郭', () => {
+  const points = [v('a', 0, 60), v('b', 120, 60), v('c', -120, 60)];
+  const store = createVertexStore(points);
+  const cap = (side?: 'north' | 'south') => createLeafFeature(asFeatureId('a'), createBasicAttributes('a', 0, 1), COLOR,
+    createShape([createTerritoryRing(asRingId('r'), points.map((p) => p.id), undefined, side)]));
+  expect(sameLeafCoordinates(cap('north'), store, cap('north'), store)).toBe(true);
+  expect(sameLeafCoordinates(cap('north'), store, cap('south'), store)).toBe(false);
+  expect(sameLeafCoordinates(cap('north'), store, cap(), store)).toBe(false);
+});
+
 it('B689: 座標が同じでも意図した吸着で共有番号が変わった錨は引き続き数える', () => {
   const points = [v('s',0,0),v('a1',-8,-8),v('a2',-8,4)];
   const target = [v('d',0,0),v('d1',8,3),v('d2',8,-3)];

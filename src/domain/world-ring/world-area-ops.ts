@@ -13,7 +13,8 @@
 // 純粋（I/O・時計・乱数なし）。
 
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
-import { longEdgeStartIndexes, restoreDroppedPoints } from '../geo/long-edge';
+import { gridInteriorParameter } from '../geo/grid-edge';
+import { longEdgeStartIndexes } from '../geo/long-edge';
 import { planarRingSignedAreaX2 } from '../geo/planar-area';
 import { LONGITUDE_PERIOD, samePointKey, storedCoordinate } from '../geo/seam';
 import { BOOLEAN_OP, difference, intersection, isOk, union, type BooleanOp } from '../geometry/boolean-ops';
@@ -28,9 +29,9 @@ import { alongMeridian, cornersAreReadable, isPole, mergedPoleCorners } from './
 import {
   circlingCourse,
   circlingRing,
-  developedArea,
   developedRing,
   locateCell,
+  operandArea,
   ordinaryRing,
   UnreadableRingError,
   WORLD_RING_KIND,
@@ -211,7 +212,8 @@ function fillLongEdges(points: GeoRing, closed: boolean): GeoRing {
   return insertBoundaryVertices(points, (a, b, i) => {
     if (!long.has(i)) return [];
     const [west, east] = a.lon < b.lon ? [cellOf(a), cellOf(b)] : [cellOf(b), cellOf(a)];
-    const parts = Math.floor((2 * (east.lon - west.lon)) / TURN) + 1;
+    // 1 を足すのは、1 周に 1 目盛り足りない辺の等分点が、丸めでちょうど 180 度の辺を作らないようにするため。
+    const parts = Math.floor((2 * (east.lon - west.lon + 1)) / TURN) + 1;
     return Array.from({ length: parts - 1 }, (_, k) => {
       const share = (from: number, to: number): number => from + Math.round(((to - from) * (k + 1)) / parts);
       const coordinate = degreesOf({ lon: share(west.lon, east.lon), lat: share(west.lat, east.lat) });
@@ -281,7 +283,10 @@ function circlingLoop({ points, turns }: Course, stored: Stored): Loop {
 
 function ordinaryLoop({ points }: Course, stored: Stored): Loop {
   const bounds = signedArea(points.map(cellOf)) > 0;
-  return { ring: ordinaryRing(mergedPoleCorners(fillLongEdges(points, true)).map(stored)), bounds };
+  const written = mergedPoleCorners(fillLongEdges(points, true)).map(stored);
+  // 1 目盛りしか離れていない 2 本の長い辺は、割る点が同じ目盛りへ丸まる。同じ頂点を 2 度参照する輪は書けない。
+  if (new Set(written.map(pointKey)).size < written.length) throw new Unwritable(WORLD_AREA_FAILURE.Calculation);
+  return { ring: ordinaryRing(written), bounds };
 }
 
 /** 輪の、地図の平面での内側の広さ（度の 2 乗）。 */
@@ -329,11 +334,19 @@ function southIsOuter(south: WorldRing, north: WorldRing, prior: PriorRings): bo
 function assemble(loops: readonly Loop[], prior: PriorRings): WorldArea {
   const pieces: { readonly outer: WorldRing; readonly holes: WorldRing[] }[] = [];
   // 一周の輪は互いに交わらないので、北側の広さの大きい順が南から北への順になる。土地が北にある輪と南にある輪は
-  // 交互に並ぶ。同じ線の両側に土地があるとき（分割）は、南の土地を閉じるほうが先に来る。
+  // 交互に並ぶ。同じ線の両側に土地があるとき（分割）は、南の土地を閉じるほうが先に来る。同じ線の 2 つの輪は、点の並びの
+  // 始点と向きが違うと広さの計算の誤差も違うので、先に測ったほうの広さを両方に使う。
+  const northOfLine = new Map<string, number>();
+  const northDeg2 = (ring: CirclingRing): number => {
+    const line = ring.points.map(pointKey).sort().join(' ');
+    const north = northOfLine.get(line) ?? innerDeg2({ ...ring, poleSide: POLE_SIDE.North });
+    northOfLine.set(line, north);
+    return north;
+  };
   const circles = loops
     .flatMap(({ ring, bounds }) =>
       ring.kind === WORLD_RING_KIND.Circling
-        ? [{ ring, bounds, north: innerDeg2({ ...ring, poleSide: POLE_SIDE.North }) }]
+        ? [{ ring, bounds, north: northDeg2(ring) }]
         : [])
     .sort((a, b) => b.north - a.north || Number(a.bounds) - Number(b.bounds));
   let south: CirclingRing | undefined;
@@ -375,7 +388,6 @@ function assemble(loops: readonly Loop[], prior: PriorRings): WorldArea {
 
 function areaFromEdges(
   edges: readonly Edge[],
-  keep: readonly WorldCoordinate[],
   originals: readonly WorldCoordinate[],
   prior: PriorRings,
 ): WorldArea | undefined {
@@ -383,17 +395,7 @@ function areaFromEdges(
   if (walks === undefined) return undefined;
   const stored = storedFrom(originals);
   const courses = walks.flatMap(splitAtRepeats).flatMap((loop) => courseOf(loop) ?? []);
-  // 集合演算が消した一直線の上の元の頂点を、全部の輪へ 1 度に戻す（輪ごとに戻すと、そのたびに元の頂点を並べ直す）。
-  const restored = restoreDroppedPoints(courses.map(({ points }) => [points]), keep.filter((p) => !isPole(p)));
-  const loops = courses.map(({ points, turns }, i): Loop => {
-    const ring = restored[i]![0]!;
-    if (turns === 0) return ordinaryLoop({ points: ring, turns }, stored);
-    // 終わりの点より後ろ（始点へ戻る辺に入った点）を捨てる。
-    const end = cellOf(points[points.length - 1]!);
-    const last = ring.findIndex((p, k) => k > 0 && toCell(p.lon) === end.lon && toCell(p.lat) === end.lat);
-    return circlingLoop({ points: ring.slice(0, last + 1), turns }, stored);
-  });
-  return assemble(loops, prior);
+  return assemble(courses.map((course) => (course.turns === 0 ? ordinaryLoop : circlingLoop)(course, stored)), prior);
 }
 
 // --- 3. 和・差・積 -----------------------------------------------------------
@@ -403,11 +405,62 @@ const WINDOW_WEST = -180;
 /** 集合演算へ渡す展開の経度の範囲。始点が [-180, 180) にある辺は、東へも西へも 1 周近くまで続きうる。 */
 const DEVELOPED = { west: WINDOW_WEST - LONGITUDE_PERIOD, east: WINDOW_WEST + 2 * LONGITUDE_PERIOD } as const;
 
-/** 結果の境界から、始点が 1 周の範囲にある辺を、土地を左に見る向きで取り出す。 */
-function boundaryEdges(area: GeoMultiPolygon, originals: readonly WorldCoordinate[]): Edge[] {
+/** 辺の途中に乗る点を、辺に沿った順で返す。`near` なら、辺から 1 目盛り以内の点も乗ると読む。 */
+type PointsAlong = (edge: Edge, near: boolean) => Cell[];
+
+/** 点が辺から 1 目盛り以内にあり、両端からは 1 目盛りより離れていれば、始点からの道のり。 */
+function nearParameter({ from, to }: Edge, p: Cell): number | undefined {
+  const [dLon, dLat] = [to.lon - from.lon, to.lat - from.lat];
+  const [x, y] = [p.lon - from.lon, p.lat - from.lat];
+  const length = Math.hypot(dLon, dLat);
+  const at = (x * dLon + y * dLat) / length;
+  return at > 1 && at < length - 1 && Math.abs(dLon * y - dLat * x) <= length ? at : undefined;
+}
+
+function pointsAlong(points: readonly WorldCoordinate[]): PointsAlong {
+  const unique = new Map(points.filter((p) => !isPole(p)).map((p) => {
+    const cell = { lon: modTurn(toCell(p.lon)), lat: toCell(p.lat) };
+    return [nodeOf(cell), cell];
+  }));
+  const cells = [...unique.values()].sort((a, b) => a.lon - b.lon);
+  /** `lon` 以上の最初の点の番号。 */
+  const firstFrom = (lon: number): number => {
+    let low = 0;
+    let high = cells.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (cells[middle]!.lon < lon) low = middle + 1;
+      else high = middle;
+    }
+    return low;
+  };
+  return (edge, near) => {
+    const { from, to } = edge;
+    const margin = near ? 1 : 0;
+    const west = Math.min(from.lon, to.lon) - margin;
+    const east = Math.max(from.lon, to.lon) + margin;
+    const hits: { readonly cell: Cell; readonly at: number }[] = [];
+    for (let turn = Math.floor(west / TURN); turn * TURN <= east; turn += 1) {
+      for (let i = firstFrom(west - turn * TURN); i < cells.length; i += 1) {
+        const cell = { lon: cells[i]!.lon + turn * TURN, lat: cells[i]!.lat };
+        if (cell.lon > east) break;
+        const at = near ? nearParameter(edge, cell) : gridInteriorParameter(from, to, cell);
+        if (at !== undefined) hits.push({ cell, at: Number(at) });
+      }
+    }
+    return hits.sort((a, b) => a.at - b.at).map(({ cell }) => cell);
+  };
+}
+
+/**
+ * 結果の境界から、始点が 1 周の範囲にある辺を、土地を左に見る向きで取り出す。
+ *
+ * 集合演算は一直線の上の点を消す。どれを消すかは周の写しごとに違うので、1 周分を取る前に、消えた元の頂点を全部の写しへ
+ * 戻してそろえる。緯度の円の海岸線も、ここで 1 周以下の辺に分かれる（その緯度には必ず元の頂点がある）。
+ */
+function boundaryEdges(area: GeoMultiPolygon, along: PointsAlong, near: boolean): Edge[] {
   const from0 = toCell(WINDOW_WEST);
   const edges: Edge[] = [];
-  const circles = new Map<string, Edge>();
   for (const polygon of area) {
     polygon.forEach((ring, index) => {
       const cells = ring.map(cellOf);
@@ -415,23 +468,16 @@ function boundaryEdges(area: GeoMultiPolygon, originals: readonly WorldCoordinat
       cells.forEach((from, i) => {
         const to = cells[(i + 1) % cells.length]!;
         if (Math.abs(from.lat) === POLE && from.lat === to.lat) return;
-        const length = to.lon - from.lon;
-        if (from.lat === to.lat && Math.abs(length) >= TURN) {
-          // 取る範囲を丸ごと渡る辺は緯度の円、渡らない辺は展開の端に出た余り。集合演算は一直線の上の点を全部
-          // 消すので、円は、その緯度にある元の頂点から 1 周の辺を作る。
-          if (Math.min(from.lon, to.lon) > from0 || Math.max(from.lon, to.lon) < from0 + TURN) return;
-          const on = originals.find((p) => toCell(p.lat) === from.lat);
-          if (on === undefined) return;
-          const start = cellOf(on);
-          const turn = Math.sign(length) * TURN;
-          circles.set(`${String(from.lat)},${String(turn)}`, { from: start, to: { lon: start.lon + turn, lat: start.lat } });
-          return;
+        if (Math.max(from.lon, to.lon) < from0 || Math.min(from.lon, to.lon) >= from0 + TURN) return;
+        let last = from;
+        for (const next of [...along({ from, to }, near), to]) {
+          if (last.lon >= from0 && last.lon < from0 + TURN) edges.push({ from: last, to: next });
+          last = next;
         }
-        if (from.lon >= from0 && from.lon < from0 + TURN) edges.push({ from, to });
       });
     });
   }
-  return [...matchedEnds(edges), ...circles.values()];
+  return matchedEnds(edges);
 }
 
 /** 周の写しごとに交点の丸めが 1 目盛り違うと、辺の終点と次の辺の始点がずれる。隣の目盛りにある始点へ合わせる。 */
@@ -447,6 +493,17 @@ function matchedEnds(edges: readonly Edge[]): Edge[] {
     }
     return edge;
   });
+}
+
+/** 同じ所を逆向きに通る辺の組を除く。1 目盛りしか離れていない 2 本の辺へ同じ点を戻すと、間の土地が無くなる。 */
+function withoutOpposites(edges: readonly Edge[]): Edge[] {
+  const waiting = new Map<string, Edge[]>();
+  const key = ({ from, to }: Edge): string => `${nodeOf(from)} ${nodeOf(to)} ${String(to.lon - from.lon)}`;
+  for (const edge of edges) {
+    if ((waiting.get(key(reversed(edge))) ?? []).pop() !== undefined) continue;
+    waiting.set(key(edge), [...(waiting.get(key(edge)) ?? []), edge]);
+  }
+  return [...waiting.values()].flat();
 }
 
 const pointsOf = (area: WorldArea): WorldCoordinate[] =>
@@ -465,17 +522,22 @@ const KERNEL = {
 export function combineWorldAreas(op: BooleanOp, a: WorldArea, b: WorldArea): WorldAreaResult {
   return attempt(() => {
     const calculated = KERNEL[op](
-      developedArea(a, DEVELOPED.west, DEVELOPED.east),
-      developedArea(b, DEVELOPED.west, DEVELOPED.east),
+      operandArea(a, DEVELOPED.west, DEVELOPED.east),
+      operandArea(b, DEVELOPED.west, DEVELOPED.east),
     );
     if (!isOk(calculated)) return undefined;
     if (calculated.result.length === 0) return [];
     const originals = [...pointsOf(a), ...pointsOf(b)];
-    const keep = originals.map(quantizeCoordinate);
-    const edges = boundaryEdges(calculated.result, keep);
+    const along = pointsAlong(originals);
+    const edges = boundaryEdges(calculated.result, along, false);
     // 引く側の外周は、残る土地の外周ではない。
     const prior = priorRingsOf(op === BOOLEAN_OP.Difference ? a : [...a, ...b]);
-    if (edges.length > 0) return areaFromEdges(edges, keep, originals, prior);
+    if (edges.length > 0) {
+      // 交点を目盛りへ丸めると、その交点と一直線の上の元の頂点が 1 目盛り未満ずれ、ちょうど乗る点だけでは周の写しが
+      // そろわないことがある。輪につながらないときだけ、1 目盛り以内の点も戻す。
+      return areaFromEdges(edges, originals, prior) ??
+        areaFromEdges(withoutOpposites(boundaryEdges(calculated.result, along, true)), originals, prior);
+    }
     // 境界が 1 本も無い 1 周は、全部が土地か、全部が海（展開の端に余りだけが残った空の結果）。
     const probe = createCoordinate(WINDOW_WEST + LONGITUDE_PERIOD / 2, 0);
     if (locatePointInMultiPolygon(probe, calculated.result) === POINT_LOCATION.Outside) return [];
@@ -646,7 +708,7 @@ export function divideWorldArea(
     const used = new Set(dividing.flatMap(([{ from, to }]) => [nodeOf(from), nodeOf(to)]));
     const finalCoast = coast.flatMap((edge, j) => cutAt(edge, onCoast[j]!.filter((p) => used.has(nodeOf(p)))));
     const originals = [...pointsOf(area), ...line.points];
-    return areaFromEdges([...finalCoast, ...dividing.flat()], [], originals, priorRingsOf(area));
+    return areaFromEdges([...finalCoast, ...dividing.flat()], originals, priorRingsOf(area));
   });
 }
 

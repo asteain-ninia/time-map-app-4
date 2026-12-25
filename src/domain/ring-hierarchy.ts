@@ -369,25 +369,19 @@ function resolveAlignedPair(
 
 const isCircling = (ring: Ring): boolean => ring.circlingSide !== undefined;
 
-/** 記録の値のとおりに読めない輪がある組（一周と記録されているのに一周しない輪など）。 */
-const UNREADABLE = 'unreadable';
-
-/** 一周の輪を含む 2 つの輪を、球の上で比べる輪郭に直す。頂点の引けない輪があれば undefined。 */
-function worldRingPair(
-  a: Ring,
-  b: Ring,
-  store: VertexStore,
-): readonly [WorldRing, WorldRing] | typeof UNREADABLE | undefined {
-  const pointsA = ringCoordinates(a.vertexIds, store);
-  const pointsB = ringCoordinates(b.vertexIds, store);
-  if (pointsA === undefined || pointsB === undefined) return undefined;
-  const pair = [worldRingOf(a, pointsA), worldRingOf(b, pointsB)] as const;
-  return pair.every(isReadableRing) ? pair : UNREADABLE;
+/** 輪を、球の上で比べる輪郭に直す。頂点の引けない輪なら undefined。 */
+function worldRingIn(ring: Ring, store: VertexStore): WorldRing | undefined {
+  const points = ringCoordinates(ring.vertexIds, store);
+  return points === undefined ? undefined : worldRingOf(ring, points);
 }
 
 /**
  * `child` の輪が `parent` の輪の中に収まるか。普通の輪どうしは平らな地図の上で、一周の輪を含む組は
- * `world-ring/world-ring.ts` で比べる。読めない輪は収まらないと答え、頂点の引けない輪は undefined（比べない）。
+ * `world-ring/world-ring.ts` で比べる。頂点の引けない輪は undefined（比べない）。
+ *
+ * 記録どおりに一周しない輪を、同じ理由で 2 度知らせない。領土の輪なら、壊れた輪として別に知らせる
+ * （`persistence/consistency.ts` の `detectTerritoryRingNotices`）ので比べない。穴にはその知らせが無いので、親に収まらない
+ * 穴としてだけ言い、その穴の中の輪は比べない。
  */
 function containmentIn(
   parent: Ring,
@@ -396,9 +390,11 @@ function containmentIn(
   resolve: RingResolver,
 ): RingContainment | undefined {
   if (isCircling(parent) || isCircling(child)) {
-    const rings = worldRingPair(parent, child, store);
-    if (rings === undefined) return undefined;
-    return rings === UNREADABLE ? RING_CONTAINMENT.Outside : worldRingContainment(...rings);
+    const [outer, inner] = [worldRingIn(parent, store), worldRingIn(child, store)];
+    if (outer === undefined || inner === undefined) return undefined;
+    if (isCircling(parent) && !isReadableRing(outer)) return undefined;
+    if (isCircling(child) && !isReadableRing(inner) && child.kind === RING_KIND.Territory) return undefined;
+    return isReadableRing(outer) && isReadableRing(inner) ? worldRingContainment(outer, inner) : RING_CONTAINMENT.Outside;
   }
   const pair = resolveAlignedPair(resolve, parent, child);
   return pair === undefined ? undefined : ringContainment(...pair);
@@ -555,8 +551,9 @@ function checkGroupPairsNonOverlap(
       const rj = group[j];
       if (rj === undefined) continue;
       if (isCircling(ri) || isCircling(rj)) {
-        const rings = worldRingPair(ri, rj, store);
-        if (rings !== undefined && rings !== UNREADABLE && worldRingsOverlap(...rings)) {
+        const [wi, wj] = [worldRingIn(ri, store), worldRingIn(rj, store)];
+        if (wi === undefined || wj === undefined || !isReadableRing(wi) || !isReadableRing(wj)) continue;
+        if (worldRingsOverlap(wi, wj)) {
           out.push(violation(topLevelI ? RING_VIOLATION.EnclavesOverlap : RING_VIOLATION.SiblingsOverlap, ri.id, rj.id));
         }
         continue;
