@@ -38,6 +38,16 @@ export {
 } from './session';
 
 export {
+  type CirclingReading,
+  canCircleWorld,
+  readCircling,
+  circlingProblem,
+  circleWorld,
+  flipCirclingSide,
+  firstPointWithin,
+} from './circling-draft';
+
+export {
   type ShapeDraft,
   draftCoordinates,
   draftLookupCoordinates,

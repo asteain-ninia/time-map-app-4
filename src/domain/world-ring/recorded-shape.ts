@@ -22,6 +22,7 @@ import {
   worldAreaDeg2,
   worldAreaKm2,
   worldRingOf,
+  type CirclingRing,
   type WorldArea,
   type WorldPiece,
 } from './world-ring';
@@ -74,15 +75,18 @@ export function resolveWorldArea(shape: Shape, store: VertexStore): WorldArea | 
   return out;
 }
 
+/** 記録の輪 `ring` を、その頂点の座標 `points` で {@link circlingFlaws} に掛ける。一周の輪でなければ undefined。 */
+export function circlingRingFlaws(ring: Ring, points: readonly WorldCoordinate[]): RingFlaws | undefined {
+  return ring.circlingSide === undefined ? undefined : circlingFlaws(circlingRing(points, ring.circlingSide));
+}
+
 /**
- * 一周の輪 `ring` の傷の数。記録どおりに一周しなければ undefined。
+ * 一周の輪の傷の数。一周しなければ undefined。
  *
  * 1 周分だけを見ると、入り江が端の外へ出て隣の周の海岸線と交わる形を見落とす。続けて並べる周を 1 つ増やしたときに
  * 増えた交差を数えると、自分の周の中の交差と、隣の周との交差が 1 度ずつ入る。
  */
-export function circlingRingFlaws(ring: Ring, points: readonly WorldCoordinate[]): RingFlaws | undefined {
-  if (ring.circlingSide === undefined) return undefined;
-  const circling = circlingRing(points, ring.circlingSide);
+export function circlingFlaws(circling: CirclingRing): RingFlaws | undefined {
   if (!isReadableRing(circling)) return undefined;
   const oneTurn = circlingCoast(circling, { first: 0, last: 0 });
   let west = Infinity;

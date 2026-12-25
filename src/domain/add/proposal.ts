@@ -17,10 +17,7 @@
 // U13's `startProcess`. Vertex / feature ID minting is delegated to the injected
 // id services so the proposal stays pure and deterministic (NFR 5.8 / 教訓 5.20).
 
-import {
-  ADD_TOOL_KIND,
-  type AddToolKind,
-} from './session';
+import { ADD_TOOL_KIND } from './session';
 import {
   createEditProposal,
   type EditProposal,
@@ -36,7 +33,7 @@ import {
 } from '../feature';
 import { storedCoordinate } from '../geo/seam';
 import type { FeatureId, RingId, VertexId } from '../ids';
-import { createShape, createTerritoryRing, type Shape } from '../ring';
+import { createShape, createTerritoryRing, type PoleSide, type Shape } from '../ring';
 import type { TimePoint } from '../time/time-point';
 import { createVertex, type Vertex } from '../vertex';
 import type { WorldCoordinate } from '../coordinate';
@@ -176,8 +173,8 @@ function buildGeometry(draft: ShapeDraft, ids: AddIdPorts): BuiltGeometry {
   return { vertices, vertexIds, sharedCandidateIds };
 }
 
-function shapeFromRing(ringVertexIds: readonly VertexId[], ringId: RingId): Shape {
-  return createShape([createTerritoryRing(ringId, ringVertexIds)]);
+function shapeFromRing(ringVertexIds: readonly VertexId[], ringId: RingId, circlingSide: PoleSide | undefined): Shape {
+  return createShape([createTerritoryRing(ringId, ringVertexIds, undefined, circlingSide)]);
 }
 
 // --- Public: assemble the proposal ------------------------------------------
@@ -217,7 +214,7 @@ export function assembleAddProposal(input: AssembleProposalInput): AddProposal {
   const optional = newFeatureOptional(resolveParentId(parent), properties.kindLabel);
 
   const feature = buildFeature(
-    draft.kind,
+    draft,
     featureId,
     properties,
     geometry.vertexIds,
@@ -234,14 +231,14 @@ export function assembleAddProposal(input: AssembleProposalInput): AddProposal {
 }
 
 function buildFeature(
-  kind: AddToolKind,
+  draft: ShapeDraft,
   featureId: FeatureId,
   properties: NewFeatureProperties,
   vertexIds: readonly VertexId[],
   optional: OptionalCommonFields,
   nextRingId: (() => RingId) | undefined,
 ): Feature {
-  switch (kind) {
+  switch (draft.kind) {
     case ADD_TOOL_KIND.Point: {
       const vid = vertexIds[0];
       if (vid === undefined) {
@@ -261,7 +258,7 @@ function buildFeature(
       if (nextRingId === undefined) {
         throw new Error('U23: face proposal requires a ring-id port (internal inconsistency)');
       }
-      const shape = shapeFromRing(vertexIds, nextRingId());
+      const shape = shapeFromRing(vertexIds, nextRingId(), draft.circlingSide);
       return createLeafFeature(
         featureId,
         properties.attributes,
