@@ -1263,9 +1263,9 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
       }
       const s = store.getState();
       const feature = featureByIdAt(getRoot(), getTime(), featureId);
-      if (feature === undefined) return;
       // 名前は表示名でなく記録の名前から始める ―― 名前が無いときの id を記録させない（B630）。
-      const initialValue = (field === 'name' ? visibleFeatureName(feature) : feature.kindLabel) ?? '';
+      const recordedName = feature === undefined ? null : visibleFeatureName(feature);
+      const initialValue = (field === 'name' ? recordedName : feature?.kindLabel) ?? '';
       setEditing({
         featureId,
         field,

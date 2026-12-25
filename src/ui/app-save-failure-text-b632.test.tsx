@@ -26,7 +26,11 @@ vi.mock('./state/store', async (importActual) => {
   };
 });
 
+let removeGate: (() => void) | null = null;
+
 afterEach(() => {
+  removeGate?.();
+  removeGate = null;
   cleanup();
   vi.restoreAllMocks();
 });
@@ -49,7 +53,7 @@ async function mountWithGate(gate: () => string | null): Promise<AppBench> {
   const a = leafTile('a', 0, 0, 10, 10);
   const app = await mount([history('a', [{ year: 1000, features: [withName(a.feature, 'エー')], vertices: a.vertices }])], 1100);
   await app.click('feature-list-item-a');
-  setConsistencyProcessGate(gate);
+  removeGate = setConsistencyProcessGate(gate);
   return app;
 }
 
