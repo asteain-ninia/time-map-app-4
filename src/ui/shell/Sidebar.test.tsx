@@ -16,7 +16,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { Sidebar, SIDEBAR_SECTION } from './Sidebar';
-import { SidebarFocusStore } from './sidebar-focus';
+import { REVEAL_SCROLLER, SidebarFocusStore } from './sidebar-focus';
 
 describe('Sidebar（増分 4: 上下 2 区画の同時表示）', () => {
   it('地物一覧と選んだ地物の 2 区画が同時に出ていて、どちらも隠れていない', () => {
@@ -59,6 +59,18 @@ describe('Sidebar（増分 4: 上下 2 区画の同時表示）', () => {
     // **押しても区画は消えない**（ここが排他タブとの違い）。
     expect(screen.getByTestId('sidebar-panel-list')).not.toHaveAttribute('hidden');
     expect(screen.getByTestId('ls')).toBeInTheDocument();
+  });
+
+  it('見出しを押すと、中身の側でスクロールしている器も先頭へ戻す（B657）。もう片方の区画は動かさない', () => {
+    const scroller = (id: string) => <div data-testid={id} {...REVEAL_SCROLLER} />;
+    render(<Sidebar listContent={scroller('ls')} propertiesContent={scroller('pr')} />);
+    screen.getByTestId('ls').scrollTop = 120;
+    screen.getByTestId('pr').scrollTop = 340;
+
+    fireEvent.click(screen.getByTestId('sidebar-tab-properties'));
+
+    expect(screen.getByTestId('pr').scrollTop).toBe(0);
+    expect(screen.getByTestId('ls').scrollTop).toBe(120);
   });
 
   it('見出しと区画が id + aria-controls / aria-labelledby で結ばれている', () => {
