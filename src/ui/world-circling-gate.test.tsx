@@ -1,4 +1,5 @@
-// 世界を一周する輪を持つ面（技術方針 §6.27）の確定: 正しい輪は通し、壊れた輪と、まだ計算できない重なり・直轄領は断る。
+// 世界を一周する輪を持つ面（技術方針 §6.27）の確定: 正しい輪は通し、壊れた輪と、計算できない重なり・直轄領は断る。
+// 計算できる重なりの解決は `world-circling-overlap.test.tsx`。
 // 画面と同じ束ねで確定する。
 //
 //   npx vitest run src/ui/world-circling-gate.test.tsx
@@ -8,12 +9,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { createBasicAttributes } from '../domain/attributes';
 import { PROCESS_STATUS, REJECTION_KIND, createEditProposal, type ProcessResult } from '../domain/consistency/index';
 import { createLeafFeature, withLeafShape, type LeafFeature } from '../domain/feature';
-import { asRingId, asVertexId } from '../domain/ids';
+import { asFeatureId, asRingId, asVertexId } from '../domain/ids';
 import type { FeatureHistory } from '../domain/persistence/serialize';
 import { createHoleRing, createShape, createTerritoryRing, type PoleSide } from '../domain/ring';
 import type { Vertex } from '../domain/vertex';
 
-import { createLiveAddBinding, createLiveEditBinding } from './consistency-binding';
+import { createLiveAddBinding, createLiveEditBinding, createLiveShapeEditBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
 import { VanishApp, Y, aggOf, hist, issues, leafOf, preSave, project, reopen, verts } from './fixtures-vanish-shape';
 import * as liveLookup from './live-lookup';
@@ -124,40 +125,48 @@ describe('一周の輪の形', () => {
 });
 
 describe('一周の輪を持つ面との重なり', () => {
-  const OVER = '世界を一周する輪郭を持つ面情報と重なる';
+  const OVER = '世界を一周する輪郭を持つ面情報との重なりを計算できない';
+  const ASKED = PROCESS_STATUS.ConflictsPending;
   const root = project([one(cap, CAP)]);
 
-  it('追加した面が重なれば断り、離れているか接するだけなら確定する', () => {
+  it('追加した面が重なれば残す面を聞き、離れているか接するだけなら確定する', () => {
     const inside = boxOf('b', 10, 50, 20, 70);
-    expect(add(root, plain('B', inside), inside)).toContain(OVER);
+    expect(add(root, plain('B', inside), inside)).toBe(ASKED);
     for (const box of [boxOf('b', 10, 40, 20, 50), boxOf('b', 10, 50, 20, 60)]) {
       expect(add(root, plain('B', box), box)).toBe(PROCESS_STATUS.Committed);
     }
   });
 
-  it('描いた年には離れていても、後の年に重なれば断る', () => {
+  it('両方の極に触れる広い面は、内側が決まらず重なりを計算できないので断る', () => {
+    const both: Points = [['b0', -100, -90], ['b1', 0, -90], ['b2', 100, -90], ['b3', 100, 90], ['b4', 0, 90], ['b5', -100, 90]];
+    expect(add(root, plain('B', both), both)).toContain(OVER);
+  });
+
+  it('描いた年には離れていても、後の年に重なれば残す面を聞く', () => {
     const wide: Points = [['w0', 0, 40], ['w1', 120, 40], ['w2', -120, 40]];
     const later = project([hist('A', [
       { year: 1000, end: 1500, features: [cap], vertices: verts(CAP) },
       { year: 1500, features: [circlingLeaf('A', wide)], vertices: verts(wide) },
     ])]);
     const box = boxOf('b', 10, 42, 20, 50);
-    const message = add(later, plain('B', box), box);
-    expect(message).toContain(OVER);
-    expect(message).toContain('1500年');
+    expect(add(later, plain('B', box), box)).toBe(ASKED);
   });
 
   it('もとから重なっていても、重なりを増やさない編集は確定する', () => {
     const inside = boxOf('b', 10, 50, 20, 70);
     const both = project([one(cap, CAP), one(plain('B', inside), inside)]);
-    expect(edit(both, plain('B', inside), verts(boxOf('b', 10, 50, 20, 65)))).toBe(PROCESS_STATUS.Committed);
-    expect(edit(both, plain('B', inside), verts(boxOf('b', 10, 50, 20, 75)))).toContain(OVER);
+    const reshape = (points: Points): string =>
+      outcome(createLiveShapeEditBinding(access(both), UI_COMMAND_LABEL.RingDelete).startProcess(
+        createEditProposal(asFeatureId('B'), Y(1000), { feature: plain('B', inside), vertices: verts(points) }),
+      ));
+    expect(reshape(boxOf('b', 10, 50, 20, 65))).toBe(PROCESS_STATUS.Committed);
+    expect(reshape(boxOf('b', 10, 50, 20, 75))).toBe(ASKED);
   });
 
-  it('存続期間を伸ばして重なる年ができれば断る', () => {
+  it('存続期間を伸ばして重なる年ができれば、残す面を聞く', () => {
     const inside = boxOf('b', 10, 50, 20, 70);
     const app = new VanishApp(project([hist('A', [{ year: 1000, end: 1200, features: [cap], vertices: verts(CAP) }]), one(plain('B', inside), inside, 1500)]));
-    expect(app.changeStart('B', 1500, 1100)).toContain(OVER);
+    expect(app.changeStart('B', 1500, 1100)).toContain(ASKED);
     expect(app.changeStart('B', 1500, 1300)).toBe('committed');
   });
 
@@ -223,17 +232,13 @@ describe('移動を断る文の、次にできること', () => {
   it('壊れ方に合うことだけを言い、「交わらない位置まで」とは言わない', () => {
     expect(message(RING_BREAK.NotCircling))
       .toBe('世界を一周する輪郭が、世界を一周しなくなるため、変更を確定しませんでした（「A」の1000年の形）。世界を一周する形のまま移動してください。');
-    // 動かしても計算できるようにはならないので、移動先は言わない。
+    // 動かしても計算できるようになるとは限らないので、移動先は言わない。
+    expect(message(RING_BREAK.CirclingOverlap))
+      .toBe('世界を一周する輪郭を持つ面情報との重なりを計算できないため、変更を確定しませんでした（「A」の1000年の形）。');
     expect(message(RING_BREAK.CirclingDirectDomain))
       .toBe('世界を一周する輪郭を持つ面情報が関わり、直轄領を計算できないため、変更を確定しませんでした（「A」の1000年の形）。');
   });
 
-  it('頂点を動かして重なったときは、重ならない位置まで移動するように言う', () => {
-    const under = boxOf('b', 10, 30, 20, 50);
-    const wide: Points = [['a0', 0, 40], ['a1', 120, 40], ['a2', -120, 40]];
-    expect(edit(project([one(cap, CAP), one(plain('B', under), under)]), cap, verts(wide)))
-      .toBe('世界を一周する輪郭を持つ面情報と重なるため、変更を確定しませんでした（「Aの名」の1000年の形）。重ならない位置まで移動してください。');
-  });
 });
 
 describe('一周の輪の頂点の削除', () => {

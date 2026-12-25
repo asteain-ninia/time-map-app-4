@@ -1,9 +1,8 @@
 // 世界を一周する輪を持つ面が関わる確定のうち、まだ計算できないものを断る関門（技術方針 §6.27）。
 //
-// 重なりの検出は、面を平らな多角形に直して計算する。一周の輪を持つ面は直せないので計算から抜け、何も言わずに、重なった
-// 面が確定する。直轄領の作成と土地の返しは一周の輪も計算するが、書けない形（`domain/world-ring/world-land.ts` の
-// `isCalculable` で使えない輪など）では、直轄領の無い上位領域や、空いたままの土地が残る。その結果になる確定だけを、
-// ここで断る。
+// 重なりの検出・直轄領の作成・土地の返しは一周の輪も計算するが、読めない輪や、計算の結果を書けない形
+// （`domain/world-ring/world-land.ts` の `isCalculable` で使えない輪など）がある。そのまま確定すると、重なった面・直轄領の
+// 無い上位領域・空いたままの土地が、何も言わずに残る。その結果になる確定だけを、ここで断る。
 // 一周の輪を持つ面がどの年にも無い記録では、面の形を引かずに終える。
 
 import { distinctAnchorTimes } from '../domain/persistence/consistency';
@@ -13,11 +12,11 @@ import { BOOLEAN_OP } from '../domain/geometry/boolean-ops';
 import { effectiveParentId } from '../domain/hierarchy/effective-parent';
 import type { FeatureId } from '../domain/ids';
 import { shapeCirclesWorld } from '../domain/ring';
-import { worldLandWithinRoundingOf } from '../domain/world-ring/world-land';
+import { worldLandWithinRoundingOf, worldOverlap } from '../domain/world-ring/world-land';
 import { getCalendar, type Calendar } from '../domain/time/calendar';
 import { compare } from '../domain/time/normalized';
 import type { TimePoint } from '../domain/time/time-point';
-import { resolveWorldArea, worldOverlapDeg2 } from '../domain/world-ring/recorded-shape';
+import { resolveWorldArea } from '../domain/world-ring/recorded-shape';
 import { combineWorldAreas } from '../domain/world-ring/world-area-ops';
 import type { WorldArea } from '../domain/world-ring/world-ring';
 
@@ -45,8 +44,8 @@ interface YearState {
   readonly childrenOf: ReadonlyMap<FeatureId, readonly Feature[]>;
   /** 末端の面の土地。輪が読めなければ undefined。 */
   readonly area: (feature: LeafFeature) => WorldArea | undefined;
-  /** 2 つの末端の面の重なりの広さ。どちらかが末端の面として居なければ 0、計算できなければ無限大。 */
-  readonly overlap: (a: FeatureId, b: FeatureId) => number;
+  /** 2 つの末端の面の重なりを計算できないか。どちらかが末端の面として居なければ偽。 */
+  readonly overlapUnknown: (a: FeatureId, b: FeatureId) => boolean;
 }
 
 function yearStateOf(root: DomainProject, time: TimePoint): YearState {
@@ -69,13 +68,12 @@ function yearStateOf(root: DomainProject, time: TimePoint): YearState {
     byId,
     childrenOf,
     area: areaOf,
-    overlap: (a, b) => {
+    overlapUnknown: (a, b) => {
       const [fa, fb] = [byId.get(a), byId.get(b)];
-      if (fa?.kind !== FEATURE_KIND.Leaf || fb?.kind !== FEATURE_KIND.Leaf) return 0;
-      if (childrenOf.has(a) || childrenOf.has(b)) return 0;
+      if (fa?.kind !== FEATURE_KIND.Leaf || fb?.kind !== FEATURE_KIND.Leaf) return false;
+      if (childrenOf.has(a) || childrenOf.has(b)) return false;
       const [areaA, areaB] = [areaOf(fa), areaOf(fb)];
-      if (areaA === undefined || areaB === undefined) return Infinity;
-      return worldOverlapDeg2(areaA, areaB) ?? Infinity;
+      return areaA === undefined || areaB === undefined || worldOverlap(areaA, areaB) === undefined;
     },
   };
 }
@@ -117,7 +115,7 @@ function leavesGap(
 
 /**
  * `before` から `after` で新しくできた、一周の輪を持つ面が関わる次の形を返す。空なら通す。
- *   - 一周の輪を持つ面と、ほかの末端の面が重なる（重なりが前より広がったときも）。
+ *   - 一周の輪を持つ面と、ほかの末端の面の重なりを計算できない（計算できる重なりは、確定の途中で解決してある）。
  *   - 一周の輪が関わる面が、形を持ったまま下位領域を持つ（直轄領を作れなかった）。
  *   - 下位領域の始まりが遅くなり、空いた土地を上位領域へ返すところを、返せずに空いたままになった。
  *
@@ -183,7 +181,7 @@ export function worldCirclingViolationsIntroduced(
       const others = circles(feature) ? [...now.byId.values()] : circling;
       for (const other of others) {
         if (other.id === id) continue;
-        if (now.overlap(id, other.id) > was.overlap(id, other.id)) return refuse(feature, RING_BREAK.CirclingOverlap);
+        if (now.overlapUnknown(id, other.id) && !was.overlapUnknown(id, other.id)) return refuse(feature, RING_BREAK.CirclingOverlap);
       }
     }
   }

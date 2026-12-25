@@ -96,7 +96,7 @@ export const RING_BREAK = {
   VertexRevisit: 'vertex-revisit',
   /** 世界を一周すると記録された輪が、点をつないでも一周しない（技術方針 §6.27）。 */
   NotCircling: 'not-circling',
-  /** 世界を一周する輪を持つ面との重なり（`world-circling-gate.ts`）。 */
+  /** 世界を一周する輪を持つ面との重なりを計算できない（`world-circling-gate.ts`）。 */
   CirclingOverlap: 'circling-overlap',
   /** 世界を一周する輪を持つ面が関わり、直轄領を計算できない（`world-circling-gate.ts`）。 */
   CirclingDirectDomain: 'circling-direct-domain',
@@ -719,15 +719,18 @@ export function longEdgeViolationsIntroduced(
     for (const feature of features) {
       const old = prior.features.find((f) => f.id === feature.id);
       if (old === undefined) continue;
-      const oldRuns = new Map(vertexRunsOf(old).map((r) => [r.key, r.ids]));
+      const oldRuns = new Map(vertexRunsOf(old).map((r) => [r.key, r]));
       const broken = vertexRunsOf(feature).some(({ key, ids, closed, circling }) => {
-        const oldIds = oldRuns.get(key);
-        if (oldIds === undefined) return false;
+        const oldRun = oldRuns.get(key);
+        if (oldRun === undefined) return false;
+        const oldIds = oldRun.ids;
         const coordinates = ringCoordinates(ids, vertices);
         const oldCoordinates = ringCoordinates(oldIds, prior.vertices);
         if (coordinates === undefined || oldCoordinates === undefined) return false;
         // 形の変わらない輪は測らない（名前の変更や、隣の輪だけが変わった錨）。
         if (sameCoordinates(coordinates, oldCoordinates)) return false;
+        // 土地の計算で、世界を一周する輪が普通の輪に（またはその逆に）替わった。辺ごとの対応が無いので、結果だけを測る。
+        if (oldRun.circling !== circling) return !circling && hasLongEdge(unwrapRingClosed(coordinates), true);
         return introducedLongEdgeStartIndexes({ ids: oldIds, coordinates: oldCoordinates }, { ids, coordinates }, closed, { ...hints, circling }).length > 0;
       });
       if (broken) out.push(gateViolation(feature, at, [], RING_BREAK.LongEdge, after.histories, calendar));
@@ -940,10 +943,7 @@ export function editRejectionMessage(rejected: RejectedResult): string {
   if (first.breaks === RING_BREAK.NotCircling) {
     return RING_HIERARCHY_GATE_STRINGS.refusedMoveNotCircling(phrase, where);
   }
-  if (first.breaks === RING_BREAK.CirclingOverlap) {
-    return RING_HIERARCHY_GATE_STRINGS.refusedMoveOverlap(phrase, where);
-  }
-  if (first.breaks === RING_BREAK.CirclingDirectDomain) {
+  if (first.breaks === RING_BREAK.CirclingOverlap || first.breaks === RING_BREAK.CirclingDirectDomain) {
     return RING_HIERARCHY_GATE_STRINGS.refusedMoveAnywhere(phrase, where);
   }
   return RING_HIERARCHY_GATE_STRINGS.refusedMove(phrase, where);

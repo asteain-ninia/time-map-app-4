@@ -16,7 +16,7 @@ import type { FeatureId } from '../ids';
 import { shapeCirclesWorld, type Shape } from '../ring';
 import type { Vertex, VertexStore } from '../vertex';
 import { leafWorldAreas } from '../world-ring/feature-world-area';
-import { resolveWorldArea, worldOverlapDeg2 } from '../world-ring/recorded-shape';
+import { resolveWorldArea } from '../world-ring/recorded-shape';
 import { combineWorldAreas, normalizedWorldArea } from '../world-ring/world-area-ops';
 import {
   isCalculable,
@@ -24,9 +24,12 @@ import {
   shapeKeepsWorldLand,
   subtractWorldLand,
   withoutPassingPoints,
+  worldAreaOfPlanar,
+  worldLandWithinRoundingOf,
+  worldOverlap,
   worldPerimeter,
 } from '../world-ring/world-land';
-import { ordinaryRing, worldAreaDeg2, type WorldArea } from '../world-ring/world-ring';
+import { worldAreaDeg2, type WorldArea } from '../world-ring/world-ring';
 import {
   buildDirectDomainShape,
   buildWorldDomainShape,
@@ -63,9 +66,7 @@ export const isEmptyLand = (land: Land): boolean =>
   land.kind === 'planar' ? isMultiPolygonEmpty(land.shape) : land.shape.length === 0;
 
 const worldOf = (land: Land): WorldArea =>
-  land.kind === 'world'
-    ? land.shape
-    : land.shape.map(([outer, ...holes]) => ({ outer: ordinaryRing(outer!), holes: holes.map(ordinaryRing) }));
+  land.kind === 'world' ? land.shape : worldAreaOfPlanar(land.shape);
 
 /** 記録の形の土地。頂点が引けないか、一周の輪が読めなければ undefined。 */
 export function landOfShape(shape: Shape, store: VertexStore): Land | undefined {
@@ -83,7 +84,7 @@ export function landsShareLand(a: Land, b: Land): boolean {
     const commons = commonPartsInFrameOf(a.shape, b.shape);
     return commons === undefined || commons.some((common) => !isMultiPolygonEmpty(common));
   }
-  return worldOverlapDeg2(worldOf(a), worldOf(b)) !== 0;
+  return worldOverlap(worldOf(a), worldOf(b))?.length !== 0;
 }
 
 /** `lands` を合わせる。平らな多角形は `like` の連続の枠で足す。一周の輪があれば、足さずに並べる（計算はそのまま読める）。 */
@@ -144,6 +145,12 @@ export const buildLandShape = (
   land.kind === 'planar'
     ? buildDirectDomainShape(land.shape, ids, reuseVertices, prior)
     : buildWorldDomainShape(land.shape, ids, reuseVertices, prior);
+
+/** `subject` の土地が、座標の丸めでできる細い片を除いて `clip` の中にあるか。 */
+export const landWithin = (subject: Land, clip: Land): boolean =>
+  subject.kind === 'planar' && clip.kind === 'planar'
+    ? landWithinRoundingOf(subject.shape, clip.shape)
+    : worldLandWithinRoundingOf(worldOf(subject), worldOf(clip));
 
 /** 組み立てた形を読み直した土地が、計算の結果 `land` と合うか。 */
 export const shapeKeepsLand = (built: BuiltDirectDomainShape, land: Land): boolean =>

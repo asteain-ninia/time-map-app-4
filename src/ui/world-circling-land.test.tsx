@@ -8,10 +8,10 @@ import { describe, expect, it } from 'vitest';
 import { PROCESS_STATUS, createEditProposal, type ProcessResult } from '../domain/consistency/index';
 import { FEATURE_KIND, isDirectDomainLeaf, withLeafShape, type LeafFeature } from '../domain/feature';
 import { asRingId, asVertexId } from '../domain/ids';
-import { sameWorldLand } from '../domain/world-ring/world-land';
+import { sameWorldLand, worldOverlapDeg2 } from '../domain/world-ring/world-land';
 import { createShape, createTerritoryRing, type PoleSide } from '../domain/ring';
 import { createVertexStore } from '../domain/vertex';
-import { resolveWorldArea, worldOverlapDeg2 } from '../domain/world-ring/recorded-shape';
+import { resolveWorldArea } from '../domain/world-ring/recorded-shape';
 import { worldAreaDeg2, type WorldArea } from '../domain/world-ring/world-ring';
 
 import { createLiveAddBinding } from './consistency-binding';

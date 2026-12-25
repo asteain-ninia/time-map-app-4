@@ -3,13 +3,13 @@ import { CONFLICT_KIND, orderByPriority, type Conflict } from '../../domain/cons
 import { asRingId, asVertexId, type FeatureId, type VertexId } from '../../domain/ids';
 import { createIdGeneratorState, nextRawId } from '../../domain/id-generator';
 import { collectRawIds, effectiveStateAt } from '../../domain/promotion/materialize-over-time';
-import { resolveLeafShape } from '../../domain/hierarchy/resolve-shape';
-import { detectTerminalOverlaps } from '../../domain/spatial/index';
+import { detectTerminalOverlaps, terminalShapeOf, type OverlapPair, type TerminalShape } from '../../domain/spatial/index';
 import { distinctAnchorTimes } from '../../domain/persistence/consistency';
 import { referencedVertexBodies, referencedVertexIds, isDirectDomainLeaf, type Feature } from '../../domain/feature';
 import { liesMidEdge } from '../../domain/knife/split-geometry';
 import type { VertexStore } from '../../domain/vertex';
-import { landWithinRoundingOf, sameLandAcrossSeam } from '../../domain/promotion/subtract-across-seam';
+import { landOfShape, landWithin, sameLand } from '../../domain/promotion/land';
+import { oneTurnRings } from '../../domain/world-ring/world-ring';
 import type { DomainProject, Inconsistency } from '../../domain/persistence/index';
 import type { Calendar } from '../../domain/time/calendar';
 import { compare, sortUniqueTimes } from '../../domain/time/normalized';
@@ -45,15 +45,29 @@ export type SubtractRepairResult =
   | { readonly kind: 'ok'; readonly project: DomainProject }
   | { readonly kind: 'rejected'; readonly reason: SubtractRejection };
 
-export function conflictShapesFor(conflict: Conflict, root: DomainProject): ConflictShapes {
+/** 重なりの組の 2 つの面の、重なりを調べる形。その年に面として居なければ空。 */
+function participantsAt(conflict: Conflict, root: DomainProject): readonly [TerminalShape, TerminalShape] {
   const time = conflict.time.kind === 'range' ? conflict.time.from : conflict.time.at;
   const features = featuresAt(root, time);
   const vertices = verticesAt(root, time);
-  const shape = (id: FeatureId) => {
+  const terminal = (id: FeatureId): TerminalShape => {
     const f = features.find(f => f.id === id);
-    return f?.kind === 'leaf' ? resolveLeafShape(f.shape, vertices) ?? [] : [];
+    return { id, ...((f?.kind === 'leaf' ? terminalShapeOf(f.shape, vertices) : undefined) ?? { shape: [] }) };
   };
-  return { aFeatureId: conflict.a.featureId, bFeatureId: conflict.b.featureId, aShape: shape(conflict.a.featureId), bShape: shape(conflict.b.featureId) };
+  return [terminal(conflict.a.featureId), terminal(conflict.b.featureId)];
+}
+
+const overlapsAt = (conflict: Conflict, root: DomainProject): readonly OverlapPair[] =>
+  detectTerminalOverlaps(participantsAt(conflict, root));
+
+export function conflictShapesFor(conflict: Conflict, root: DomainProject): ConflictShapes {
+  const [a, b] = participantsAt(conflict, root);
+  return {
+    aFeatureId: a.id,
+    ...(a.world === undefined ? { aShape: a.shape } : { aShape: oneTurnRings(a.world), aWorld: a.world }),
+    bFeatureId: b.id,
+    ...(b.world === undefined ? { bShape: b.shape } : { bShape: oneTurnRings(b.world), bWorld: b.world }),
+  };
 }
 
 export function repairConflict(root: DomainProject, inc: Inconsistency, id: string): Conflict | undefined {
@@ -61,8 +75,7 @@ export function repairConflict(root: DomainProject, inc: Inconsistency, id: stri
   const [a, b] = inc.featureIds;
   if (!isSpatialOverlap(inc) || range === undefined || a === undefined || b === undefined || a === b || inc.featureIds.length !== 2) return undefined;
   const conflict: Conflict = { id, kind: CONFLICT_KIND.TerminalOverlap, time: { kind: 'range', from: range.start, spans: [{ from: range.start, until: range.end }] }, a: { featureId: a, displayName: inc.featureNames[0] ?? '' }, b: { featureId: b, displayName: inc.featureNames[1] ?? '' }, overlap: [] };
-  const { aShape, bShape } = conflictShapesFor(conflict, root);
-  return { ...conflict, overlap: detectTerminalOverlaps([{ id: a, shape: aShape }, { id: b, shape: bShape }])[0]?.overlap ?? [] };
+  return { ...conflict, overlap: overlapsAt(conflict, root)[0]?.overlap ?? [] };
 }
 
 export function initialRepairPriority(conflict: Conflict, root: DomainProject): FeatureId | undefined {
@@ -160,13 +173,13 @@ function preservesLandAt(before: DomainProject, after: DomainProject, time: Time
     if (next === undefined || next.kind !== f.kind) return SUBTRACT_REJECTION.FeatureGone;
     if (f === next && JSON.stringify(referencedVertexBodies(f, av)) === JSON.stringify(referencedVertexBodies(next, bv))) continue;
     if (f.kind !== 'leaf' || next.kind !== 'leaf') return SUBTRACT_REJECTION.FeatureGone;
-    const priorShape = resolveLeafShape(f.shape, av), nextShape = resolveLeafShape(next.shape, bv);
+    const priorShape = landOfShape(f.shape, av), nextShape = landOfShape(next.shape, bv);
     if (priorShape === undefined || nextShape === undefined) return SUBTRACT_REJECTION.FeatureGone;
     if (adjusted.has(f.id)) {
-      if (!landWithinRoundingOf(nextShape, priorShape)) return SUBTRACT_REJECTION.LandChanged;
-    } else if (!sameLandAcrossSeam(priorShape, nextShape) &&
+      if (!landWithin(nextShape, priorShape)) return SUBTRACT_REJECTION.LandChanged;
+    } else if (!sameLand(priorShape, nextShape) &&
         // 差分が退化して計算できない形では、面積と頂点の距離で見る判定を両方向に当てて代わりにする。
-        !(landWithinRoundingOf(priorShape, nextShape) && landWithinRoundingOf(nextShape, priorShape))) {
+        !(landWithin(priorShape, nextShape) && landWithin(nextShape, priorShape))) {
       return SUBTRACT_REJECTION.LandChanged;
     }
     // 形以外の欄は変更しない。
@@ -226,8 +239,7 @@ export function subtractRepairPeriods(root: DomainProject, requests: readonly Su
     const until = times[end] ?? null;
     for (const { conflict, resolution } of stepList[i]!) {
       const scoped: Conflict = { ...conflict, time: { kind: 'range', from: time, spans: [{ from: time, until }] }, slices: [time] };
-      const { aShape, bShape } = conflictShapesFor(scoped, work);
-      if (detectTerminalOverlaps([{ id: conflict.a.featureId, shape: aShape }, { id: conflict.b.featureId, shape: bShape }]).length === 0) continue;
+      if (overlapsAt(scoped, work).length === 0) continue;
       const next = applyResolutionAt({ getRoot: () => work, nextVertexId: () => asVertexId(mint('v')), nextRingId: () => asRingId(mint('r')) }, time)(work, scoped, resolution);
       if (next === undefined) return rejected(SUBTRACT_REJECTION.ResolutionFailed);
       work = next;
@@ -261,18 +273,13 @@ export function subtractRepairPeriods(root: DomainProject, requests: readonly Su
       if (!active(requests[i]!, time, calendar)) continue;
       const conflict = valid[i]!.conflict;
       const scoped = { ...conflict, time: { kind: 'point' as const, at: time } };
-      const { aShape, bShape } = conflictShapesFor(scoped, work);
       // 座標の目盛りより細い重なりは、削っても丸めで残る。読み込みの検査が挙げない重なりなので、残っていても断らない。
-      const counted = (a: ConflictShapes['aShape'], b: ConflictShapes['bShape']): boolean =>
-        detectTerminalOverlaps([{ id: conflict.a.featureId, shape: a }, { id: conflict.b.featureId, shape: b }]).some(pair => pair.belowGrid !== true);
-      if (counted(aShape, bShape)) return rejected(SUBTRACT_REJECTION.OverlapRemains);
+      const counted = (state: DomainProject): boolean => overlapsAt(scoped, state).some(pair => pair.belowGrid !== true);
+      if (counted(work)) return rejected(SUBTRACT_REJECTION.OverlapRemains);
       // 共通部分を計算できない形では、重なりが残っていても上の確かめは「重なり無し」と答える。
       // 元の記録で重なっていた年に削る側の形が元のままなら、削れていないので断る。
-      const before = conflictShapesFor(scoped, root);
-      const adjustId = requests[i]!.choice.adjust;
-      const beforeAdjust = adjustId === conflict.a.featureId ? before.aShape : before.bShape;
-      const afterAdjust = adjustId === conflict.a.featureId ? aShape : bShape;
-      if (JSON.stringify(beforeAdjust) === JSON.stringify(afterAdjust) && counted(before.aShape, before.bShape)) {
+      const adjustAt = (state: DomainProject) => participantsAt(scoped, state).find(({ id }) => id === requests[i]!.choice.adjust);
+      if (JSON.stringify(adjustAt(root)) === JSON.stringify(adjustAt(work)) && counted(root)) {
         return rejected(SUBTRACT_REJECTION.OverlapRemains);
       }
     }

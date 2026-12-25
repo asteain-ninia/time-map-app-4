@@ -1,0 +1,194 @@
+// 世界を一周する輪郭を持つ面情報（技術方針 §6.27）の、重なりの検出と解決。画面と同じ束ねで確定し、残す側の土地が
+// 変わらず、削る側が重なりの分だけ減ることを、土地を計算し直して確かめる。
+//
+//   npx vitest run src/ui/world-circling-overlap.test.tsx
+
+import { describe, expect, it } from 'vitest';
+
+import { PROCESS_STATUS, createEditProposal, type Conflict, type ProcessResult } from '../domain/consistency/index';
+import { FEATURE_KIND, referencedVertexIds, withLeafShape, type LeafFeature } from '../domain/feature';
+import { asFeatureId, asRingId, asVertexId } from '../domain/ids';
+import { createShape, createTerritoryRing, type PoleSide } from '../domain/ring';
+import { createVertexStore } from '../domain/vertex';
+import { resolveWorldArea } from '../domain/world-ring/recorded-shape';
+import { sameWorldLand, worldOverlapDeg2 } from '../domain/world-ring/world-land';
+import { worldAreaDeg2, type WorldArea } from '../domain/world-ring/world-ring';
+import { applyToEnd } from '../test-support/apply-to-end';
+
+import { buildConflictPreview, PREVIEW_COLORS } from './conflict/preview';
+import { createLiveAddBinding } from './consistency-binding';
+import type { DomainRoot } from './consistency-context';
+import { conflictShapesFor } from './file-ops/repair-overlap-subtract';
+import { Y, hist, issues, leafOf, preSave, project, reopen, verts } from './fixtures-vanish-shape';
+import { featureByIdAt, verticesAt } from './live-lookup';
+
+type Points = readonly (readonly [string, number, number])[];
+interface Face {
+  readonly feature: LeafFeature;
+  readonly points: Points;
+}
+const face = (id: string, lonLats: readonly (readonly [number, number])[], side?: PoleSide): Face => {
+  const points: Points = lonLats.map(([lon, lat], i) => [`${id}${String(i)}`, lon, lat]);
+  const leaf = leafOf(id, points.map(([v]) => v));
+  return {
+    points,
+    feature: side === undefined ? leaf : withLeafShape(leaf,
+      createShape([createTerritoryRing(asRingId(`r-${id}`), points.map(([v]) => asVertexId(v)), undefined, side)])),
+  };
+};
+const box = (west: number, south: number, east: number, north: number): readonly (readonly [number, number])[] =>
+  [[west, south], [east, south], [east, north], [west, north]];
+const landOf = (f: Face): WorldArea => resolveWorldArea(f.feature.shape, createVertexStore(verts(f.points)))!;
+const landAt = (root: DomainRoot, id: string, year = 1000): WorldArea | undefined => {
+  const f = featureByIdAt(root, Y(year), asFeatureId(id));
+  return f?.kind === FEATURE_KIND.Leaf ? resolveWorldArea(f.shape, verticesAt(root, Y(year))) : undefined;
+};
+
+let n = 0;
+const access = (root: DomainRoot) => ({
+  getRoot: () => root,
+  nextVertexId: () => asVertexId(`n-v-${String((n += 1))}`),
+  nextRingId: () => asRingId(`n-r-${String((n += 1))}`),
+});
+const begin = (root: DomainRoot, f: Face) => {
+  const binding = createLiveAddBinding(access(root));
+  const proposal = createEditProposal(f.feature.id, Y(1000), {
+    feature: f.feature, vertices: verts(f.points), sharedCandidateIds: new Map(),
+  });
+  return { binding, proposal, first: binding.startProcess(proposal) };
+};
+/** `f` を足し、出た重なりを全部 `keep` を残して解決する。 */
+function addKeeping(root: DomainRoot, f: Face, keep: string): DomainRoot {
+  const { binding, proposal, first } = begin(root, f);
+  let result: ProcessResult<DomainRoot> = first;
+  expect(result.status).toBe(PROCESS_STATUS.ConflictsPending);
+  if (result.status === PROCESS_STATUS.ConflictsPending) {
+    result = applyToEnd(binding, proposal)(result.conflicts.map(({ id, a, b }) => {
+      const [kept, cut] = String(a.featureId) === keep ? [a, b] : [b, a];
+      return { conflictId: id, priorityFeatureId: kept.featureId, adjustFeatureId: cut.featureId };
+    }));
+  }
+  if (result.status !== PROCESS_STATUS.Committed) throw new Error(JSON.stringify(result).slice(0, 400));
+  return result.state;
+}
+function expectSettled(root: DomainRoot, kept: Face, cut: Face): void {
+  const [k, c] = [landAt(root, String(kept.feature.id))!, landAt(root, String(cut.feature.id)) ?? []];
+  expect(sameWorldLand(k, landOf(kept))).toBe(true);
+  expect(worldOverlapDeg2(k, c)).toBe(0);
+  expect(sameWorldLand([...k, ...c], [...landOf(kept), ...landOf(cut)])).toBe(true);
+  expect(worldAreaDeg2(c)).toBeCloseTo(worldAreaDeg2(landOf(cut)) - worldOverlapDeg2(landOf(kept), landOf(cut))!, 4);
+  expect(issues(root)).toEqual([]);
+  expect(preSave(reopen(root))).toEqual([]);
+}
+
+const OLD: readonly (readonly [string, Face])[] = [
+  ['3 点の円', face('A', [[0, 60], [120, 60], [-120, 60]], 'north')],
+  ['1 点の円', face('A', [[30, 60]], 'north')],
+  ['2 点の輪', face('A', [[0, 60], [100, 55]], 'north')],
+  ['凹凸のある輪', face('A', [[-170, 58], [-60, 65], [-50, 40], [10, 61], [100, 52], [130, 66]], 'north')],
+  ['赤道より広い輪', face('A', [[0, -20], [120, -31], [-120, -25]], 'north')],
+];
+const NEW: readonly (readonly [string, Face])[] = [
+  ['海岸線をまたぐ四角', face('B', box(10, -50, 20, 70))],
+  ['経度 180 度をまたぐ四角', face('B', box(170, -50, -170, 70))],
+  ['中にすっぽり入る四角', face('B', box(10, 70, 20, 80))],
+  ['斜めの辺', face('B', [[-33.3, -47.7], [41.7, 71.1], [13.9, 83.3]])],
+  ['極まで届く四角', face('B', box(0, -50, 90, 90))],
+  ['極のすぐ近くまで届く四角', face('B', box(0, -50, 90, 89.999999))],
+  ['小さい一周の輪', face('B', [[50, 75]], 'north')],
+  ['交わる一周の輪', face('B', [[-150, 80], [-30, 20], [90, 80]], 'north')],
+  ['南極から重なる輪', face('B', [[0, 70], [130, 75], [-110, 71]], 'south')],
+];
+
+describe('一周の輪を持つ面と重なる面を足す', () => {
+  for (const [oldName, old] of OLD) {
+    describe(oldName, () => {
+      it.each(NEW)('%s: どちらを残しても、削る側が重なりの分だけ減る', (_, added) => {
+        const root = project([hist('A', [{ year: 1000, features: [old.feature], vertices: verts(old.points) }])]);
+        expectSettled(addKeeping(root, added, 'B'), added, old);
+        expectSettled(addKeeping(root, added, 'A'), old, added);
+      });
+    });
+  }
+});
+
+const oneYear = (f: Face, year = 1000) => hist(String(f.feature.id), [{ year, features: [f.feature], vertices: verts(f.points) }]);
+const CAP = OLD[0]![1];
+
+describe('重なりの解決のまわり', () => {
+  it('切り口の頂点を、両方の面が共有する', () => {
+    const added = face('B', box(10, 50, 20, 70));
+    for (const keep of ['A', 'B']) {
+      const root = addKeeping(project([oneYear(CAP)]), added, keep);
+      const [a, b] = ['A', 'B'].map((id) => new Set(referencedVertexIds(featureByIdAt(root, Y(1000), asFeatureId(id))!)));
+      expect([...a!].filter((id) => b!.has(id))).toHaveLength(keep === 'B' ? 4 : 2);
+    }
+  });
+
+  it('離れているか接するだけなら、何も聞かずに確定する', () => {
+    for (const lonLats of [box(10, 40, 20, 50), box(10, 50, 20, 60), box(170, 30, -170, 60)]) {
+      expect(begin(project([oneYear(CAP)]), face('B', lonLats)).first.status).toBe(PROCESS_STATUS.Committed);
+    }
+  });
+
+  it('後の年にだけ重なるなら、その年から削り、それより前の年の形は変えない', () => {
+    const wide = face('A', [[0, 40], [120, 40], [-120, 40]], 'north');
+    const added = face('B', box(10, 30, 20, 50));
+    const root = project([hist('A', [
+      { year: 1000, end: 1500, features: [CAP.feature], vertices: verts(CAP.points) },
+      { year: 1500, features: [wide.feature], vertices: verts([['w0', 0, 40], ['w1', 120, 40], ['w2', -120, 40]]).map((v, i) => ({ ...v, id: asVertexId(`A${String(i)}`) })) },
+    ])]);
+    for (const keep of ['A', 'B']) {
+      const after = addKeeping(root, added, keep);
+      expect(sameWorldLand(landAt(after, 'A', 1000)!, landOf(CAP))).toBe(true);
+      expect(sameWorldLand(landAt(after, 'B', 1000)!, landOf(added))).toBe(true);
+      expect(worldOverlapDeg2(landAt(after, 'A', 1500)!, landAt(after, 'B', 1500)!)).toBe(0);
+      expect(sameWorldLand([...landAt(after, 'A', 1500)!, ...landAt(after, 'B', 1500)!], [...landOf(wide), ...landOf(added)])).toBe(true);
+      expect(issues(after)).toEqual([]);
+    }
+  });
+
+  it('一周の面と普通の面の両方に重なるとき、両方から削る', () => {
+    const south = face('S', box(0, 0, 60, 60));
+    const added = face('B', box(10, 50, 20, 70));
+    const root = addKeeping(project([oneYear(CAP), oneYear(south)]), added, 'B');
+    const [a, s, b] = ['A', 'S', 'B'].map((id) => landAt(root, id)!);
+    expect(sameWorldLand(b!, landOf(added))).toBe(true);
+    for (const [x, y] of [[a, s], [a, b], [s, b]] as const) expect(worldOverlapDeg2(x!, y!)).toBe(0);
+    expect(sameWorldLand([...a!, ...s!, ...b!], [...landOf(CAP), ...landOf(south), ...landOf(added)])).toBe(true);
+    expect(issues(root)).toEqual([]);
+  });
+
+  it('全部覆われた面は、その年から存在しなくなる', () => {
+    const root = addKeeping(project([oneYear(CAP)]), face('B', [[0, 50]], 'north'), 'B');
+    expect(landAt(root, 'A')).toBeUndefined();
+  });
+
+  it('読み込みの検査が、一周の面との重なりを挙げる', () => {
+    const inside = face('B', box(10, 50, 20, 70));
+    expect(issues(project([oneYear(CAP), oneYear(inside)])).length).toBeGreaterThan(0);
+  });
+});
+
+describe('解決の画面の下見', () => {
+  const viewport = { widthCss: 200, heightCss: 200, devicePixelRatio: 1 };
+  it.each(OLD)('%s: 残す面・削られた残り・重なりを、一周の輪の塗りで描く', (_, old) => {
+    for (const [, added] of NEW) {
+      const { first } = begin(project([oneYear(old)]), added);
+      if (first.status !== PROCESS_STATUS.ConflictsPending) throw new Error(first.status);
+      const conflict: Conflict = first.conflicts[0]!;
+      const shapes = conflictShapesFor(conflict, first.trialState);
+      const preview = buildConflictPreview(conflict, shapes, {
+        viewport, priorityFeatureId: asFeatureId('B'), tags: { a: '1', b: '2' },
+      });
+      const drawn = (fill: string) => preview.primitives.find((p) => p.kind === 'shape' && p.fill === fill);
+      const rest = drawn(PREVIEW_COLORS.remaining);
+      expect(rest).toBeDefined();
+      expect(rest?.kind === 'shape' && rest.world !== undefined).toBe(true);
+      expect(drawn(PREVIEW_COLORS.overlap)).toBeDefined();
+      for (const v of [preview.camera.centerLon, preview.camera.centerLat, preview.camera.zoom]) expect(Number.isFinite(v)).toBe(true);
+      expect(preview.camera.zoom).toBeGreaterThan(0);
+      expect(preview.primitives.filter((p) => p.kind === 'label')).toHaveLength(2);
+    }
+  });
+});

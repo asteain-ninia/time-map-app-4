@@ -1,4 +1,4 @@
-// 世界を一周する輪が関わる土地の、引き算と見比べ（技術方針 §6.27）。
+// 世界を一周する輪が関わる土地の、重なり・引き算・見比べ（技術方針 §6.27）。
 //
 // 直轄領を作る・削る・土地を返す処理と、重なりの解決・結合が使う。確かめることは、普通の輪だけの計算
 // （`promotion/subtract-across-seam.ts`）と同じで、引けたこと（面 = 残り + 共通部分）と、組み立てて読み直した土地が計算の
@@ -23,6 +23,7 @@ import {
   developedRing,
   isReadableRing,
   operandArea,
+  ordinaryRing,
   WORLD_RING_KIND,
   worldAreaDeg2,
   type WorldArea,
@@ -40,6 +41,10 @@ export function isCalculable(area: WorldArea): boolean {
     (ring) => isReadableRing(ring) && (ring.kind === WORLD_RING_KIND.Circling || cornersFollowMeridians(ring.points)),
   );
 }
+
+/** 平らな多角形の面を、計算の面に直す。 */
+export const worldAreaOfPlanar = (shape: GeoMultiPolygon): WorldArea =>
+  shape.map(([outer, ...holes]) => ({ outer: ordinaryRing(outer!), holes: holes.map(ordinaryRing) }));
 
 /** 面の輪の長さの合計（地図の平面の度）。 */
 export function worldPerimeter(area: WorldArea): number {
@@ -78,6 +83,24 @@ export function subtractWorldLand(subject: WorldArea, clip: WorldArea): WorldSub
 const ONE_WORLD: GeoMultiPolygon = [[[
   createCoordinate(-180, -90), createCoordinate(180, -90), createCoordinate(180, 90), createCoordinate(-180, 90),
 ]]];
+
+/**
+ * 2 つの土地の重なりを、西経 180 度から東経 180 度までの平らな多角形で返す。座標の丸めだけでできる細い片は除く。
+ * 読めない輪があるか計算できなければ undefined。
+ */
+export function worldOverlap(a: WorldArea, b: WorldArea): GeoMultiPolygon | undefined {
+  if (![...ringsOf(a), ...ringsOf(b)].every(isReadableRing)) return undefined;
+  const [west, east] = [-LONGITUDE_PERIOD / 2, LONGITUDE_PERIOD / 2];
+  const common = settledIntersection(operandArea(a, west, east), operandArea(b, west, east));
+  const once = isOk(common) ? settledIntersection(common.result, ONE_WORLD) : common;
+  return isOk(once) ? once.result.filter((polygon) => !isRoundingSliver(polygon)) : undefined;
+}
+
+/** 2 つの土地の重なりの広さ（地図の平面の上の度の 2 乗）。計算できなければ undefined。 */
+export function worldOverlapDeg2(a: WorldArea, b: WorldArea): number | undefined {
+  const overlap = worldOverlap(a, b);
+  return overlap === undefined ? undefined : netLonLatArea(overlap);
+}
 
 /**
  * `subject` の土地が、座標の丸めでできる細い片を除いて `clip` の中にあるか。計算できなければ偽。

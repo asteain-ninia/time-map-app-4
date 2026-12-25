@@ -28,7 +28,8 @@ import { createHoleRing, createShape, createTerritoryRing, type PoleSide } from 
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../vertex';
 import { worldAreaDeg2 } from './world-ring';
-import { circlingRingFlaws, resolveWorldArea, shapeAreaKm2, worldOverlapDeg2 } from './recorded-shape';
+import { circlingRingFlaws, resolveWorldArea, shapeAreaKm2 } from './recorded-shape';
+import { worldOverlapDeg2 } from './world-land';
 
 type Points = readonly (readonly [number, number])[];
 const GEO = createGeoParams(40_000, 0.003);

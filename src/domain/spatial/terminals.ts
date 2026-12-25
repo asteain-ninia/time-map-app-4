@@ -10,15 +10,18 @@
 //
 // 純粋関数であり、フォレストと頂点ストアを読み取って新しい配列を返すだけで、何も変更しない。
 
+import { createCoordinate } from '../coordinate';
 import type { Feature, LeafFeature } from '../feature';
 import { FEATURE_KIND } from '../feature';
 import { getVertex, type Vertex, type VertexStore } from '../vertex';
 import type { FeatureId, VertexId } from '../ids';
-import type { GeoMultiPolygon } from '../geometry/types';
 import { directChildIds, type Forest } from '../hierarchy/forest';
-import { resolveFeatureArea } from '../hierarchy/resolve-shape';
+import { resolveFeatureArea, resolveLeafShape } from '../hierarchy/resolve-shape';
 import { isMultiPolygonEmpty } from '../geometry/types';
+import { shapeCirclesWorld, type Shape } from '../ring';
 import { sameRecordedShape } from '../shape-record';
+import { resolveWorldArea } from '../world-ring/recorded-shape';
+import { isReadableRing, oneTurnRings, type WorldArea } from '../world-ring/world-ring';
 import type { TerminalShape } from './overlap';
 
 /** 全件の検査でも組を指定する検査でも、同じ規則で末端地物かどうかを判定する。 */
@@ -26,15 +29,46 @@ function mayBeTerminal(forest: Forest, id: FeatureId): boolean {
   return directChildIds(forest, id).length === 0;
 }
 
-function resolveTerminalGeometry(forest: Forest, store: VertexStore, id: FeatureId): GeoMultiPolygon | undefined {
+/** 重なりを調べる面の形（{@link TerminalShape} の、地物の番号を除いたもの）。 */
+export type TerminalGeometry = Omit<TerminalShape, 'id'>;
+
+/**
+ * 世界を一周する輪を持つ面。候補を絞る範囲は、どの周に書かれた相手にも届くよう、東西 3 周分の四角にする。
+ * 辺は半周未満に割る（日付変更線をまたぐ形を開く処理が、長い辺を短いほうへ読み替えないように）。
+ */
+export function worldTerminal(world: WorldArea): TerminalGeometry | undefined {
+  if (!world.every(({ outer, holes }) => [outer, ...holes].every(isReadableRing))) return undefined;
+  const lats = oneTurnRings(world).flatMap(([outer]) => outer!.map((p) => p.lat));
+  const south = lats.reduce((a, b) => Math.min(a, b));
+  const north = lats.reduce((a, b) => Math.max(a, b));
+  const lons = Array.from({ length: 10 }, (_, i) => -540 + 120 * i);
+  return {
+    shape: [[[...lons.map((lon) => createCoordinate(lon, south)), ...lons.reverse().map((lon) => createCoordinate(lon, north))]]],
+    world,
+  };
+}
+
+/** 面の記録の形の、重なりを調べる形。解決できなければ undefined。 */
+export function terminalShapeOf(shape: Shape, store: VertexStore): TerminalGeometry | undefined {
+  if (shapeCirclesWorld(shape)) {
+    const world = resolveWorldArea(shape, store);
+    return world === undefined ? undefined : worldTerminal(world);
+  }
+  const planar = resolveLeafShape(shape, store);
+  return planar === undefined ? undefined : { shape: planar };
+}
+
+function resolveTerminalGeometry(forest: Forest, store: VertexStore, id: FeatureId): TerminalGeometry | undefined {
+  const feature = forest.byId.get(id);
+  if (feature?.kind === FEATURE_KIND.Leaf && shapeCirclesWorld(feature.shape)) return terminalShapeOf(feature.shape, store);
   const resolution = resolveFeatureArea(forest, store, id);
-  return resolution.status === 'ok' && !isMultiPolygonEmpty(resolution.area) ? resolution.area : undefined;
+  return resolution.status === 'ok' && !isMultiPolygonEmpty(resolution.area) ? { shape: resolution.area } : undefined;
 }
 
 export function extractTerminalShape(forest: Forest, store: VertexStore, id: FeatureId): TerminalShape | undefined {
   if (!forest.byId.has(id) || !mayBeTerminal(forest, id)) return undefined;
-  const shape = resolveTerminalGeometry(forest, store, id);
-  return shape === undefined ? undefined : { id, shape };
+  const geometry = resolveTerminalGeometry(forest, store, id);
+  return geometry === undefined ? undefined : { id, ...geometry };
 }
 
 /**
@@ -112,22 +146,22 @@ function extract(
       if (prior !== undefined && (untouched?.(id, feature) === true || cacheEntryStillValid(prior, feature, store))) {
         // 記録が別の物なら、次の年に記録を引き比べるだけで済むよう、覚えの記録を今の物に替える。
         nextEntries.set(id, prior.feature === feature ? prior : { ...prior, feature });
-        if (prior.shape !== undefined) out.push({ id, shape: prior.shape });
+        if (prior.geometry !== undefined) out.push({ id, ...prior.geometry });
         continue;
       }
     }
 
-    const shape = resolveTerminalGeometry(forest, store, id);
+    const geometry = resolveTerminalGeometry(forest, store, id);
     if (cache !== undefined && nextEntries !== undefined) {
       // 次回の実行で変更のない末端地物を判定できるよう、今回の解決結果を入力とともに記録する。
-      // 解決不能または空で形状を持たない末端地物でも `shape` を `undefined` として記録し、
+      // 解決不能または空で形状を持たない末端地物でも `geometry` を `undefined` として記録し、
       // 再実行時に再解決せず省けるようにする。
-      nextEntries.set(id, { feature, vertices: referencedVertexSnapshot(feature, store), shape });
-      if (shape !== undefined) out.push({ id, shape });
+      nextEntries.set(id, { feature, vertices: referencedVertexSnapshot(feature, store), geometry });
+      if (geometry !== undefined) out.push({ id, ...geometry });
       continue;
     }
 
-    if (shape !== undefined) out.push({ id, shape });
+    if (geometry !== undefined) out.push({ id, ...geometry });
   }
   if (cache !== undefined && nextEntries !== undefined) {
     // 作り直したエントリのマップに入れ替える。フォレストから消えた末端地物は古い形状を残さず取り
@@ -142,13 +176,13 @@ function extract(
 /**
  * 1 つの末端地物に対する解決結果のキャッシュ。解決時の地物と、その形状が参照した頂点を保持する。
  * どちらも不変なので、記録された形状と頂点の値が等しいかぎり、解決結果は有効である。
- * 点情報、線情報、解決不能、または空のため排他判定の形状を持たない場合は `shape` を `undefined`
+ * 点情報、線情報、解決不能、または空のため排他判定の形状を持たない場合は `geometry` を `undefined`
  * にし、再実行時に再解決せず省けるようにする。
  */
 interface CacheEntry {
   readonly feature: Feature;
   readonly vertices: VertexStore;
-  readonly shape: GeoMultiPolygon | undefined;
+  readonly geometry: TerminalGeometry | undefined;
 }
 
 /**
