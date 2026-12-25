@@ -709,6 +709,10 @@ export const SHORTCUTS_STRINGS = {
   commandColumn: '操作',
   keyColumn: 'ショートカット',
   empty: 'ショートカットはありません。',
+  /** 同じ操作のキーが 2 つ以上あるときのつなぎ。 */
+  keySeparator: ' または ',
+  /** キーの無いツールの、キーの欄。 */
+  noToolKey: 'なし（ツールバーで選択）',
   close: '閉じる',
 } as const;
 

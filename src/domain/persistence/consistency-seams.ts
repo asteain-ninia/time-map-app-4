@@ -20,9 +20,13 @@
 //
 // **報告の単位**: 地物の組ごと・形ごとに 1 件（年と頂点の数によらない）。`atTime` は最初に見つかった年。
 // 直し方は「そのまま残す」だけ（所有者の答えが無いので、知らせるだけにしてある）。純粋。
+//
+// **区切り**: 検出は区切りながら進める形（{@link detectUnsharedSeamSteps}）が 1 本で、同期の口はそれを最後まで回す。
+// 開いた後の知らせは、区切りごとに画面へ譲りながら数える（`ui/file-ops/file-commands.ts`）。
 
 import type { AnchorEntry } from '../anchor-series';
 import { resolveAt } from '../anchor-series';
+import { finishProcessSteps } from '../consistency/orchestrator';
 import type { WorldCoordinate } from '../coordinate';
 import { FEATURE_KIND, visibleFeatureName, type Feature } from '../feature';
 import { anchorLonToRef, normalizeCoordinate } from '../geo/seam';
@@ -54,6 +58,25 @@ export interface UnsharedSeamFinding {
   readonly atTime: TimePoint;
 }
 
+/** 区切りながら進める形。区切りでは何も渡さない（どこで止めても、続きは同じ答えになる）。 */
+type Steps<T> = Generator<void, T, void>;
+
+/** 区切りの間に進める仕事の数。頂点・辺・座標・年の 1 件を 1 と数える（1 件は 1 マイクロ秒より軽い）。 */
+const WORK_PER_STEP = 1024;
+
+/** 進めた仕事を数えて、区切る所を言う。 */
+class Pace {
+  private left = WORK_PER_STEP;
+
+  /** 仕事を `n` 件進めた。区切る所なら真。 */
+  spend(n = 1): boolean {
+    this.left -= n;
+    if (this.left > 0) return false;
+    this.left = WORK_PER_STEP;
+    return true;
+  }
+}
+
 /** 歴史の錨 1 つに載っている、頂点を引く面情報・線情報 1 つ。 */
 interface Item {
   readonly feature: Feature;
@@ -63,6 +86,8 @@ interface Item {
   readonly slices: readonly number[];
   /** 引いている頂点（初めて使うときに輪を歩いて作る）。 */
   readonly cited: () => Cited;
+  /** {@link cited} の表を、区切りながら先に作る（頂点の多い地物でも 1 度に歩かない）。 */
+  readonly prepareCited: () => Steps<Cited>;
 }
 
 interface Cited {
@@ -74,11 +99,12 @@ interface Cited {
   readonly keys: ReadonlySet<string>;
 }
 
-function citedBy(feature: Feature, store: VertexStore): Cited {
+function* citedBy(feature: Feature, store: VertexStore, pace: Pace): Steps<Cited> {
   const ids = new Set<VertexId>();
   const keyOf = new Map<VertexId, string>();
   for (const list of vertexLists(feature)) {
     for (const id of list) {
+      if (pace.spend()) yield;
       if (ids.has(id)) continue;
       ids.add(id);
       const v = store.byId.get(id);
@@ -117,14 +143,16 @@ function vertexLists(feature: Feature): readonly (readonly VertexId[])[] {
 }
 
 /** 錨ごとに、その錨が効いている時刻の番号を集める（読み込みの検査と同じ引き方）。 */
-function slicesByEntry(
+function* slicesByEntry(
   histories: readonly FeatureHistory[],
   times: readonly TimePoint[],
   calendar: Calendar,
-): Map<AnchorEntry, number[]> {
+  pace: Pace,
+): Steps<Map<AnchorEntry, number[]>> {
   const out = new Map<AnchorEntry, number[]>();
   for (const h of histories) {
     for (let t = 0; t < times.length; t += 1) {
+      if (pace.spend()) yield;
       const r = resolveAt(h.series, times[t]!, calendar);
       if (r.kind !== 'present') continue;
       let list = out.get(r.entry);
@@ -135,7 +163,13 @@ function slicesByEntry(
   return out;
 }
 
-function collectItems(histories: readonly FeatureHistory[], slices: Map<AnchorEntry, number[]>): Item[] {
+function* collectItems(
+  histories: readonly FeatureHistory[],
+  times: readonly TimePoint[],
+  calendar: Calendar,
+  pace: Pace,
+): Steps<Item[]> {
+  const slices = yield* slicesByEntry(histories, times, calendar, pace);
   const items: Item[] = [];
   for (const h of histories) {
     for (const entry of h.series.entries) {
@@ -143,6 +177,7 @@ function collectItems(histories: readonly FeatureHistory[], slices: Map<AnchorEn
       if (at === undefined) continue;
       const store = entry.anchor.snapshot.vertices;
       for (const feature of entry.anchor.snapshot.features) {
+        if (pace.spend()) yield;
         if (feature.kind !== FEATURE_KIND.Leaf && feature.kind !== FEATURE_KIND.Line) continue;
         let memo: Cited | undefined;
         items.push({
@@ -150,7 +185,10 @@ function collectItems(histories: readonly FeatureHistory[], slices: Map<AnchorEn
           group: feature.kind === FEATURE_KIND.Leaf ? 'area' : 'line',
           store,
           slices: at,
-          cited: () => (memo ??= citedBy(feature, store)),
+          cited: () => (memo ??= finishProcessSteps(citedBy(feature, store, pace))),
+          prepareCited: function* () {
+            return (memo ??= yield* citedBy(feature, store, pace));
+          },
         });
       }
     }
@@ -197,7 +235,7 @@ class FindingSink {
 
 // --- 1. 座標が同じで id が違う頂点 ------------------------------------------------
 
-function detectSameCoordinate(items: readonly Item[], sink: FindingSink): void {
+function* detectSameCoordinate(items: readonly Item[], sink: FindingSink, pace: Pace): Steps<void> {
   // 大半の座標は1件だけか、隣や別年も同じ頂点 id を引いている。同じ id しかない
   // 座標について地物ごとの Map/Set を作っても行は出ない。違う id がある所だけ
   // 従来と同じ並びで地物・id の表へ展開する。
@@ -211,7 +249,9 @@ function detectSameCoordinate(items: readonly Item[], sink: FindingSink): void {
   for (const item of items) {
     let byKey = byGroup.get(item.group);
     if (byKey === undefined) byGroup.set(item.group, (byKey = new Map()));
-    for (const [id, key] of item.cited().keyOf) {
+    const cited = yield* item.prepareCited();
+    for (const [id, key] of cited.keyOf) {
+      if (pace.spend()) yield;
       const here = byKey.get(key);
       if (here === undefined) {
         byKey.set(key, { first: { item, id }, hasDifferentId: false });
@@ -222,6 +262,7 @@ function detectSameCoordinate(items: readonly Item[], sink: FindingSink): void {
     }
   }
   for (const byKey of byGroup.values()) for (const here of byKey.values()) {
+    if (pace.spend()) yield;
     if (!here.hasDifferentId) continue;
     const owners = new Map<Item, Set<VertexId>>();
     for (const { item, id } of [here.first, ...(here.more ?? [])]) {
@@ -233,6 +274,7 @@ function detectSameCoordinate(items: readonly Item[], sink: FindingSink): void {
     const list = [...owners];
     for (let i = 0; i < list.length; i += 1) {
       for (let j = i + 1; j < list.length; j += 1) {
+        if (pace.spend()) yield;
         const [x, xIds] = list[i]!;
         const [y, yIds] = list[j]!;
         if (x.feature.id === y.feature.id) continue;
@@ -281,7 +323,7 @@ type OnTJunction = (item: Item, key: string, other: Item) => void;
  * 升目へ入れるのも頂点と比べるのも 1 度で済ませる（歴史の錨の多い面情報は、動いていない辺を錨の数だけ持つ）。見つける
  * 組は同じだが、`found` を呼ぶ順は変わる。順で答えの変わる呼び手（{@link detectUnsharedSeams}）は `near` を渡さない。
  */
-function detectTJunctions(items: readonly Item[], found: OnTJunction, near?: SeamArea): void {
+function* detectTJunctions(items: readonly Item[], found: OnTJunction, pace: Pace, near?: SeamArea): Steps<void> {
   const areas = items.filter((i) => i.group === 'area');
   // 升目 → 面情報ごとの辺。歴史の錨の多い面情報は、同じ升目に自分の辺を錨の数だけ持つ。自分の辺とは比べないので、
   // 面情報ごとに分けておき、まとめて飛ばす（1 本ずつ飛ばすと、錨の数の 2 乗の手間になる）。
@@ -293,6 +335,7 @@ function detectTJunctions(items: readonly Item[], found: OnTJunction, near?: Sea
     for (const list of vertexLists(item.feature)) {
       const n = list.length;
       for (let k = 0; k < n; k += 1) {
+        if (pace.spend()) yield;
         const a = item.store.byId.get(list[k]!)?.coordinate;
         const b = item.store.byId.get(list[(k + 1) % n]!)?.coordinate;
         if (a === undefined || b === undefined) continue;
@@ -335,6 +378,7 @@ function detectTJunctions(items: readonly Item[], found: OnTJunction, near?: Sea
         }
         for (let cx = x0; cx <= x1 && cx < x0 + CELLS_AROUND; cx += 1) {
           for (let cy = y0; cy <= y1; cy += 1) {
+            if (pace.spend()) yield;
             const cell = cellOf(cx, cy);
             let bucket = grid.get(cell);
             if (bucket === undefined) grid.set(cell, (bucket = new Map()));
@@ -377,6 +421,7 @@ function detectTJunctions(items: readonly Item[], found: OnTJunction, near?: Sea
       const v = item.store.byId.get(x);
       return v !== undefined && near.point(v.coordinate);
     })))) {
+      if (pace.spend()) yield;
       const v = item.store.byId.get(id);
       if (v === undefined) continue;
       const p = normalizeCoordinate(v.coordinate);
@@ -390,6 +435,7 @@ function detectTJunctions(items: readonly Item[], found: OnTJunction, near?: Sea
         let previousOther: Item | undefined;
         let eligible = false;
         for (const edge of edges) {
+          if (pace.spend()) yield;
           if (near === undefined) {
             const other = edge.items[0]!;
             if (other !== previousOther) {
@@ -429,14 +475,29 @@ export function detectUnsharedSeams(
   times: readonly TimePoint[],
   calendar: Calendar,
 ): UnsharedSeamFinding[] {
+  return finishProcessSteps(detectUnsharedSeamSteps(histories, times, calendar));
+}
+
+/**
+ * {@link detectUnsharedSeams} を区切りながら進める形。区切りごとの仕事は {@link WORK_PER_STEP} 件までで、次の 2 つ
+ * だけは区切らずに 1 度で済ませる: 極端に長い辺の掛かる升目 1 つの辺の並べ直し、最後の並べ替え。
+ * 渡した記録は書き換えない。途中で記録が別のものに替わっても、渡した記録を最後まで数える。
+ */
+export function* detectUnsharedSeamSteps(
+  histories: readonly FeatureHistory[],
+  times: readonly TimePoint[],
+  calendar: Calendar,
+): Steps<UnsharedSeamFinding[]> {
   if (times.length === 0) return [];
-  const items = collectItems(histories, slicesByEntry(histories, times, calendar));
+  const pace = new Pace();
+  const items = yield* collectItems(histories, times, calendar, pace);
   const sink = new FindingSink(times);
-  detectSameCoordinate(items, sink);
-  detectTJunctions(items, (item, _key, other) => {
+  yield* detectSameCoordinate(items, sink, pace);
+  yield* detectTJunctions(items, (item, _key, other) => {
     const slice = firstCommonSlice(item.slices, other.slices);
     if (slice >= 0) sink.add(UNSHARED_SEAM_DETAIL.TJunction, item, other, slice);
-  });
+  }, pace);
+  yield;
   return sink.result();
 }
 
@@ -462,12 +523,14 @@ export function tJunctionKeys(
     if (known === undefined) sliceSets.set(slices, (known = new Set(slices)));
     return known;
   };
-  detectTJunctions(collectItems(histories, slicesByEntry(histories, times, calendar)), (item, key, other) => {
+  const pace = new Pace();
+  const items = finishProcessSteps(collectItems(histories, times, calendar, pace));
+  finishProcessSteps(detectTJunctions(items, (item, key, other) => {
     const [few, many] = item.slices.length <= other.slices.length ? [item.slices, other.slices] : [other.slices, item.slices];
     const during = setOf(many);
     for (const slice of few) {
       if (during.has(slice)) keys.add(JSON.stringify([slice, key, item.feature.id, other.feature.id]));
     }
-  }, near);
+  }, pace, near));
   return keys;
 }

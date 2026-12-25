@@ -548,11 +548,15 @@ test.describe('BUGHUNT R3-3 — deep-nest reparent-confirm / multi-hole exclave 
       const bigRes = await commitFace(page, exCx, exCy, exHalf, { name: 'exclave-parent' });
       if (bigRes === 'conflict') await page.getByTestId('conflict-cancel').click().catch(() => undefined);
       const multiHoleOk = bigRes === 'committed';
+      // 1面目ができても親候補の末尾は親とは限らない（第71）。
+      const exParentId = multiHoleOk ? await activeFeature(page) : '';
+      if (multiHoleOk) expect(exParentId).not.toBe('');
       if (!multiHoleOk) record('exclave-parent-not-committed', `exclave-parent outcome=${bigRes}`);
       await shot(page, 'exclave-parent');
 
       // Two inner faces nested INSIDE the big parent (left & right "holes"/飛び地).
       let innerCommitted = 0;
+      const innerIds: string[] = [];
       // UI 再設計 増分 1: 親 (exHalf) が箱に合わせて小さくなったぶん、**内側の 2 面も
       // 同じ比で縮める**。固定の ±70 / half=42 のままだと親 (今は half=93) からはみ出し、
       // 「親の内側の 2 つの穴」という位相そのものが壊れる。
@@ -567,10 +571,16 @@ test.describe('BUGHUNT R3-3 — deep-nest reparent-confirm / multi-hole exclave 
         for (let i = 0; i < innerOffsets.length; i += 1) {
           const off = innerOffsets[i]!;
           const r = await commitFace(page, off[0], off[1], innerHalf, {
-            chooseLastParent: true,
+            parentId: exParentId,
             name: `exclave-inner-${i + 1}`,
           });
-          if (r === 'committed') innerCommitted += 1;
+          if (r === 'committed') {
+            const id = await activeFeature(page);
+            expect(id).not.toBe(exParentId);
+            expect(innerIds).not.toContain(id);
+            innerIds.push(id);
+            innerCommitted += 1;
+          }
           else if (r === 'conflict') {
             record('exclave-inner-conflict', `inner ${i + 1} paused on conflict modal`);
             await page.getByTestId('conflict-cancel').click().catch(() => undefined);
@@ -580,7 +590,7 @@ test.describe('BUGHUNT R3-3 — deep-nest reparent-confirm / multi-hole exclave 
           await checkCamera(page, `exclave-inner-${i + 1}`);
         }
       }
-      record('exclave-inners', `committed ${innerCommitted}/2 inner exclave faces`);
+      record('exclave-inners', `committed ${innerCommitted}/2 inner exclave faces; parent=${exParentId}, children=${innerIds.join(',')}`);
       await shot(page, 'exclave-built');
       await checkParity(page, 'after-exclave-build');
 

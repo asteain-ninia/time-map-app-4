@@ -18,9 +18,9 @@ export type ScreenToWorld = (clientX: number, clientY: number) => WorldCoordinat
 /**
  * Feature id under a world point (host hit-test; U22/U10). null = miss.
  *
- * 結ぶ・分ける・輪郭・穴あけ (HB3-16): an INDIVIDUAL leaf via `leafAtPoint` (not the
+ * 分ける・輪郭・穴あけ (HB3-16): an INDIVIDUAL leaf via `leafAtPoint` (not the
  * drawn aggregate), so a child inside an aggregate is pickable.
- * 所属変更: いま描かれている面情報を `drawnAreaAt` で選ぶ（要件定義書の原則 11）。深さ 0 なら国、
+ * 結ぶ・所属変更: いま描かれている面情報を `drawnAreaAt` で選ぶ（要件定義書の原則 11）。深さ 0 なら国、
  * 深さを開けば州や直轄領。
  */
 export type FeatureAtPoint = (point: WorldCoordinate) => FeatureId | null;
@@ -32,10 +32,14 @@ export type FeatureAtPoint = (point: WorldCoordinate) => FeatureId | null;
  * 分ける (W3-A): the shape feeds the 対象面強調. It is the SAME live-lookup source
  * {@link FeatureAtPoint} (`leafAtPoint`) picks from, so 強調される形 ==
  * クリックで取得した対象 == 実際に切られる形 (単一真実源, 教訓 5.29).
- * 結ぶ (HB3-15(c)): resolved at the merge anchor time to highlight the picked
- * leaf on the map, so an undrawn leaf inside an aggregate is visible.
  */
 export type ResolveLeafShape = (featureId: FeatureId) => GeoMultiPolygon | undefined;
+
+/**
+ * 選んだ地物の、確定の年の形（ホストの `featureShapesAt`）。集約地物は自分の形を持たないので、その下の末端地物それぞれの
+ * 形を返す。居ない・面でない地物は空。結ぶの対象と、所属変更の対象・行き先を地図に塗る（HB3-15(c)）のに使う。
+ */
+export type ResolveShapes = (featureId: FeatureId) => readonly GeoMultiPolygon[];
 
 /**
  * The `onCommitted` fallback when the host did not bind a commit handler:

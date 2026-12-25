@@ -163,12 +163,21 @@ describe('状態行の寸法契約（K-3 と同じ規則, 設計書 §C.8）', (
     expect(decl(bar, 'overflow')).toBe('hidden');
   });
 
-  it('5 枠の幅は固定（座標 240 / 縮尺 160 / 直前の結果 1fr / 取り消し 160 / 最終保存 160）', () => {
+  it('枠の幅は中身で動かない（座標 240 / 縮尺 160 / 直前の結果 1fr / 最終保存 160）', () => {
     expect(decl(ruleBody('.statusbar__frame--coords'), 'flex')).toBe('0 0 240px');
     expect(decl(ruleBody('.statusbar__frame--scale'), 'flex')).toBe('0 0 160px');
     expect(decl(ruleBody('.statusbar__frame--result'), 'flex')).toBe('1 1 auto');
-    expect(decl(ruleBody('.statusbar__frame--undo'), 'flex')).toBe('0 0 160px');
     expect(decl(ruleBody('.statusbar__frame--saved'), 'flex')).toBe('0 0 160px');
+  });
+
+  it('取り消しの枠は 160px を下限に空きへ伸び、足りなければ直前の結果より先に縮む（B597）', () => {
+    const undo = ruleBody('.statusbar__frame--undo');
+    expect(decl(undo, 'min-width')).toBe('160px');
+    const [grow, shrink, basis] = (decl(undo, 'flex') ?? '').split(' ');
+    expect([grow, basis]).toEqual(['0', 'auto']);
+    const resultShrink = (decl(ruleBody('.statusbar__frame--result'), 'flex') ?? '').split(' ')[1];
+    // 割合の差が小さいと、直前の結果も 1px に満たない分だけ縮み、末尾に省略の印が付く。
+    expect(Number(shrink) / Number(resultShrink)).toBeGreaterThanOrEqual(1_000_000);
   });
 
   it('枠は中身に押し広げられない（min-width:0 + overflow:hidden + nowrap）', () => {
@@ -308,6 +317,15 @@ describe('右パネルの上段は、中の器がスクロールする（教訓 
   });
 });
 
+describe('時間軸の読み取り（B597 — 横に空きがあるのに文を切らない）', () => {
+  it('歴史の錨の行き先の文は 320px を下限に空きへ伸び、伸びる元の幅は中身で決めない', () => {
+    expect(decl(ruleBody('.rail__badge'), 'flex')).toBe('1 0 320px');
+    // 右の「現在の表示幅は…」は自分の長さだけ取り、狭い窓では先に縮む。
+    expect(decl(ruleBody('.rail__span-note'), 'flex')).toBe('0 1 auto');
+    expect(decl(ruleBody('.rail__span-note'), 'min-width')).toBe('0');
+  });
+});
+
 describe('狭い窓での状態行（D2 — 最小窓で「直前の結果」が潰れない）', () => {
   it('「直前の結果」の枠に下限がある', () => {
     // 800×600 では 座標 240 ＋ 縮尺 160 ＋ 取り消し 160 ＋ 最終保存 160 ＝ 720px を
@@ -326,7 +344,7 @@ describe('狭い窓での状態行（D2 — 最小窓で「直前の結果」が
     expect(media).toContain('.statusbar__frame--saved');
     expect(media).not.toContain('display: none');
     // 800px で収まる合計であること（余白 20 ＋ 隙間 32 ＋ 4 枠 ＋ 下限 200 ≦ 800）。
-    const widths = [...media.matchAll(/flex:\s*0\s+0\s+(\d+)px/g)].map((m) => Number(m[1]));
+    const widths = [...media.matchAll(/(?:flex:\s*0\s+0|min-width:)\s+(\d+)px/g)].map((m) => Number(m[1]));
     expect(widths).toHaveLength(4);
     const total = widths.reduce((a, b) => a + b, 0);
     expect(total + 200 + 32 + 20).toBeLessThanOrEqual(800);
@@ -724,6 +742,31 @@ describe('初回起動のガイド（FR-118 / 設計書 §H.3。増分 6）', ()
     // 器そのものは押下を通し、押せるのは中の板だけ（K-2 の型の事故を作らない）。
     expect(decl(box, 'pointer-events')).toBe('none');
     expect(decl(ruleBody('.first-run-guide__panel'), 'pointer-events')).toBe('auto');
+  });
+
+  it('上端はオプションバーの下で止まり、入り切らない手順だけを巻き取る（B598）', () => {
+    // 下端で留めるだけだと、800×600 の窓では題名が窓の上へ出て、アプリバーの編集ロックも覆った。
+    // 高さの上限は、右サイドバーの列の高さ（窓からアプリバー・オプションバー・時間軸・ステータスバーを引いた残り）
+    // から上下の 12px を引いた値。実寸は `e2e/b598-first-run-guide-fits.spec.ts` が測る。
+    const box = ruleBody('.first-run-guide');
+    expect(decl(box, 'max-height')).toBe(
+      'calc(100% - var(--shell-appbar-h) - var(--shell-optionbar-h) - var(--shell-timeline-h) - var(--shell-status-h) - 24px)',
+    );
+    expect(decl(box, 'display')).toBe('flex');
+    expect(decl(box, 'flex-direction')).toBe('column');
+
+    const panel = ruleBody('.first-run-guide__panel');
+    expect(decl(panel, 'display')).toBe('flex');
+    expect(decl(panel, 'flex-direction')).toBe('column');
+    expect(decl(panel, 'min-height')).toBe('0');
+
+    // 題名と、閉じるボタンの列は縮めない。巻き取るのは手順だけ。
+    expect(decl(ruleBody('.first-run-guide__panel h3'), 'flex')).toBe('0 0 auto');
+    expect(decl(ruleBody('.first-run-guide__panel__actions'), 'flex')).toBe('0 0 auto');
+    const steps = ruleBody('.first-run-guide__panel ol');
+    expect(decl(steps, 'flex')).toBe('1 1 auto');
+    expect(decl(steps, 'min-height')).toBe('0');
+    expect(decl(steps, 'overflow-y')).toBe('auto');
   });
 });
 

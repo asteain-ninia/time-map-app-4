@@ -1,49 +1,43 @@
-// HB3-15(c) — merge (結合) / reparent (所属変更) target-highlight render-batch builder
-// (FR-46〜FR-52 / FR-21, 教訓 5.2 / 5.18 / 5.29).
+// HB3-15(c) の合体（結合）および所属変更の対象強調用描画バッチ生成モジュール（FR-46〜FR-52、FR-21、
+// 教訓 5.2、5.18、5.29）。
 //
-// Render layer: turns the pure tool selection (a set of chosen leaf shapes) into a
-// declarative list of `DrawPrimitive`s for the MapRenderer (U17), mirroring the knife
-// target emphasis (knife-batch.ts) but in a TOOL-SPECIFIC colour so the user can SEE
-// which feature(s) the merge / reparent tool currently holds.
+// 描画層に属する。選択中の地物の形の集合を、MapRenderer（U17）向けの宣言的な `DrawPrimitive` の一覧に
+// 変換する。分割ツールの対象強調（knife-batch.ts）と同様の仕組みだが、合体（結合）や所属変更ツールで
+// どの地物を選択中かを利用者が識別できるよう、ツール固有の色を使う。
 //
-// WHY THIS FILE EXISTS (HB3-15(c) + HB3-16 tension): HB3-16 routes merge
-// target picking through `leafAtPoint`, so an INDIVIDUAL leaf inside an aggregate can
-// be chosen even though only the aggregate is DRAWN. Without a highlight the user would
-// have no on-map feedback that an undrawn leaf was picked (描画されていないものが選ばれる,
-// the regression the prior bughunt feared). This builder closes that: each picked
-// target's resolved leaf shape (host resolves it via the SAME live-lookup `leafShapeAt`
-// the knife emphasis uses, so what highlights == what is committed — 単一真実源) is drawn
-// with an emphasis fill + thick screen-fixed outline. 穴は透過 / 飛び地は独立 fall out of
-// the even-odd `shape` primitive (FR-21).
+// 形は、ホストが選択した地物の id から解決する（`featureShapesAt`。集約地物なら、その下の末端地物それぞれの形）。
+// 選択した後に深さや表示条件が変わって描かれなくなった地物でも、何を選択しているかが地図で分かる。
+// 形は、強調の塗りと、画面座標で幅を固定した太い外周線で描く。
+// 穴は透過、飛び地は独立という性質は even-odd の `shape` 描画要素によって実現される（FR-21）。
 //
-// REPARENT distinguishes the TARGET (the feature being moved) from the chosen NEW PARENT
-// (the destination region) in two different colours so the two roles read apart on the
-// map (FR-46〜FR-49). MERGE highlights EVERY toggled target uniformly (FR-50〜FR-52).
+// 所属変更では、移動する対象と選択された新しい上位領域を別の色で描き分け、地図上で 2 つの役割を
+// 見分けられるようにする（FR-46〜FR-49）。合体（結合）では、トグル選択されたすべての対象を同じ色で
+// 強調する（FR-50〜FR-52）。
 //
-// 教訓 5.18: an empty selection yields a real, valid EMPTY frame (`[]`), never skipped by
-// a falsy short-circuit. 教訓 5.2: when the session resets the next build naturally
-// produces `[]`, so the highlight disappears on every exit path with no extra clearing
-// code. The builder owns NO Canvas API and NO ±360° / world↔screen math — U17 transforms
-// positions and wrap-replicates across the seam (FR-07).
+// 教訓 5.18: 空の選択状態は偽値による短絡でスキップせず、正しい空フレーム（`[]`）として返す。
+// 教訓 5.2: セッションがリセットされると次の構築で自然に `[]` が返るため、特別な消去
+// 処理なしであらゆる終了経路から強調表示が消える。このモジュールは Canvas API も ±360° の周回処理や
+// 世界座標と画面座標の変換計算も持たない。座標変換と日付変更線をまたぐ複製描画は U17 が担当する
+// （FR-07）。
 
 import type { GeoMultiPolygon } from '../domain/geometry/types';
 
 import type { DrawPrimitive, PolygonShapePrimitive } from './map-renderer';
 import type { WorldPoint } from './vtransform';
 
-// --- Style (the single place the highlight colours / sizes live; FR-17 screen-fixed) --
+// --- Style（強調色とサイズを 1 か所で定義する。FR-17 画面座標で固定） ---
 
 export interface TargetHighlightStyle {
-  /** Selected-target emphasis fill (translucent so the base map reads through). */
+  /** 選択対象の強調塗り。下地の地図が透けて見えるよう半透明にする。 */
   readonly fill: string;
-  /** Selected-target emphasis outline (screen-fixed width). */
+  /** 選択対象の強調外周線。画面座標で幅を固定する。 */
   readonly stroke: string;
   readonly strokeWidthPx: number;
 }
 
 /**
- * Default MERGE (結合) highlight: a teal/green emphasis distinct from the knife's amber
- * (#ffc107) and from the selection blue, so the merge tool reads as its OWN colour.
+ * 既定の合体（結合）用強調スタイル。分割ツールの琥珀色（#ffc107）や選択色の青とは異なる青緑色にし、
+ * 合体（結合）ツール固有の色として識別できるようにする。
  */
 export const DEFAULT_MERGE_TARGET_STYLE: TargetHighlightStyle = {
   fill: 'rgba(38, 166, 154, 0.32)',
@@ -52,8 +46,8 @@ export const DEFAULT_MERGE_TARGET_STYLE: TargetHighlightStyle = {
 };
 
 /**
- * Default REPARENT (所属変更) TARGET highlight (the feature being moved): a purple emphasis,
- * distinct from both the merge teal and the new-parent colour below.
+ * 既定の所属変更用対象（移動する地物）強調スタイル。合体（結合）の青緑色や、
+ * 下記の新しい上位領域の色とは異なる紫色にする。
  */
 export const DEFAULT_REPARENT_TARGET_STYLE: TargetHighlightStyle = {
   fill: 'rgba(171, 71, 188, 0.32)',
@@ -62,8 +56,8 @@ export const DEFAULT_REPARENT_TARGET_STYLE: TargetHighlightStyle = {
 };
 
 /**
- * Default REPARENT (所属変更) NEW-PARENT highlight (the destination region): an orange
- * emphasis so the new上位領域 reads apart from the target being moved into it.
+ * 既定の所属変更用新しい上位領域（移動先領域）強調スタイル。
+ * 移動する対象と区別できるようオレンジ色にする。
  */
 export const DEFAULT_REPARENT_PARENT_STYLE: TargetHighlightStyle = {
   fill: 'rgba(255, 112, 67, 0.28)',
@@ -72,17 +66,17 @@ export const DEFAULT_REPARENT_PARENT_STYLE: TargetHighlightStyle = {
 };
 
 /**
- * **対象色**（`markedFeatures` の複数対象。増分 7 / 設計書 §D.5・§O の GPT）。
+ * 対象色（`markedFeatures` の複数対象。増分 7、設計書 §D.5 および §O の GPT）。
  *
- * **選択色とは別の色である。** 選択（`activeFeature`）は 0 か 1 件（FR-79）で、地物の
- * 塗りを `selectedColor` へ差し替えることで表す。印は 2 件以上になりうる集合で、
- * 「まとめて直す相手」を意味するので、**外周を太らせる 1 種類の描画命令**で重ねる。
- * 現状の選択描画は 0〜1 件しか表せず、V8 の「3 件が同時に対象色」はこれが無いと
- * 成立しない（結合点 #4）。
+ * 選択色とは別の色である。選択（`activeFeature`）は 0 件または 1 件であり（FR-79）、
+ * 地物の塗りを `selectedColor` に差し替えて表す。印は 2 件以上になりうる集合で、
+ * 「まとめて直す相手」を意味する。そのため外周を太く描く 1 種類の描画命令で重ねて表示する。
+ * 現在の選択描画は 0〜1 件しか表せないため、これがなければ V8 の「3 件が同時に対象色」が成立しない
+ * （結合点 #4）。
  *
- * 色は結合の青緑・所属の紫・新しい上位のオレンジ・ナイフの琥珀のどれとも重ならない
- * **黄（琥珀より緑寄り）**にしてある ―― 道具の対象と、道具に依らない印を、同じ画面で
- * 見分けられるようにするためである。
+ * 色は合体（結合）の青緑、所属変更の紫、新しい上位領域のオレンジ、分割ツールの琥珀のいずれとも
+ * 重ならない、琥珀より緑寄りの黄色にする。これによりツールが保持する対象とツールに依存しない印を
+ * 同じ画面で見分けられる。
  */
 export const DEFAULT_MARKED_TARGET_STYLE: TargetHighlightStyle = {
   fill: 'rgba(255, 214, 0, 0.22)',
@@ -95,10 +89,10 @@ function toWorldPoint(c: { readonly lon: number; readonly lat: number }): WorldP
 }
 
 /**
- * One emphasis primitive: a resolved multipolygon shape drawn with the given style's fill
- * + thick outline (FR-21 even-odd). `undefined` / empty shape ⇒ no primitive (教訓 5.18 a
- * missing shape is a real "nothing to emphasize" state — e.g. a target id whose leaf is not
- * effective at the current time).
+ * 1 件分の強調用描画要素を作成する。解決済みのマルチポリゴン形状を指定スタイルの塗りと太い外周線で
+ * 描く（FR-21 の even-odd 塗り）。`undefined` または空の形状の場合は描画要素を作らない。
+ * 教訓 5.18 のとおり、形状の欠落は現在の歴上点で対象 ID の末端地物が存在しない場合などにおける
+ * 「強調すべきものがない」という正当な状態である。
  */
 function shapePrimitive(
   shape: GeoMultiPolygon | undefined,
@@ -117,22 +111,21 @@ function shapePrimitive(
   };
 }
 
-// --- MERGE batch ------------------------------------------------------------
+// --- 合体（結合）の描画バッチ -----------------------------------------------
 
-/** Inputs the merge highlight builder needs (host-resolved shapes; render→domain). */
+/**
+ * 合体（結合）の強調描画バッチ生成に必要な入力。ホストが解決した形状を受け取る（render から domain
+ * への方向）。
+ */
 export interface MergeHighlightInput {
-  /**
-   * The resolved geometry of EVERY toggled merge target, in selection order (host resolves
-   * each via the live-lookup `leafShapeAt`). A `undefined` entry (a target whose leaf is
-   * absent at the current time) contributes nothing (教訓 5.18). Empty ⇒ `[]`.
-   */
-  readonly targetShapes: readonly (GeoMultiPolygon | undefined)[];
+  /** 結合の対象すべての形（選択した順。集約地物なら、その下の末端地物それぞれの形）。 */
+  readonly targetShapes: readonly GeoMultiPolygon[];
 }
 
 /**
- * Build the merge target-highlight batch: one emphasis primitive per toggled target shape,
- * in selection order. An empty selection (or all-absent shapes) yields `[]` — a real, valid
- * empty frame (教訓 5.18) so the highlight vanishes on every reset path (教訓 5.2).
+ * 合体（結合）の対象強調用描画バッチを作成する。対象の形 1 つにつき 1 つの描画要素を、選択順に出力する。
+ * 選択が空の場合は `[]` を返す。教訓 5.18 により空フレームを正当な状態として扱うため、教訓 5.2 のとおり
+ * あらゆるリセット経路で強調表示が消える。
  */
 export function buildMergeHighlight(
   input: MergeHighlightInput,
@@ -146,34 +139,36 @@ export function buildMergeHighlight(
   return out;
 }
 
-// --- REPARENT batch ---------------------------------------------------------
+// --- 所属変更の描画バッチ ---------------------------------------------------
 
-/** Inputs the reparent highlight builder needs (host-resolved shapes; render→domain). */
+/**
+ * 所属変更の強調描画バッチ生成に必要な入力。ホストが解決した形状を受け取る（render から domain への
+ * 方向）。
+ */
 export interface ReparentHighlightInput {
-  /** 動かす地物すべての形（集約地物なら、その下の末端地物それぞれの形）。 */
+  /** 移動する地物すべての形状。集約地物の場合は、配下の末端地物それぞれの形状。 */
   readonly targetShapes: readonly GeoMultiPolygon[];
-  /** 行き先（新しい上位領域）の形（集約地物なら、その下の末端地物それぞれの形）。 */
+  /** 移動先（新しい上位領域）すべての形状。集約地物の場合は、配下の末端地物それぞれの形状。 */
   readonly newParentShapes: readonly GeoMultiPolygon[];
 }
 
 /**
- * Build the reparent target-highlight batch: the TARGET emphasis (purple) then the
- * NEW-PARENT emphasis (orange), back-to-front, each in its own role colour so the two
- * read apart (FR-46〜FR-49). The new-parent draws AFTER (on top of) the target so a click
- * that picks the same body for both still shows the destination colour. An empty selection
- * yields `[]` (教訓 5.18 / 5.2).
+ * 所属変更の対象強調用描画バッチを作成する。対象（紫）を描いた後に新しい上位領域（オレンジ）を
+ * 描画し、FR-46〜FR-49 のとおり役割ごとに色で見分けられるようにする。
+ * 新しい上位領域を後から上に重ねることで、同じ地物が両方に選ばれた場合でも移動先の色が見える。
+ * 選択が空の場合は `[]` を返す（教訓 5.18、5.2）。
  */
-// --- MARKED batch（対象色。増分 7 / 設計書 §D.5）------------------------------
+// --- MARKED batch（対象色。増分 7、設計書 §D.5） ----------------------------
 
-/** 印を付けた地物の形（ホストが live-lookup で解いて渡す）。 */
+/** 印を付けた地物の形状。ホストが現在の状態を直接参照して解決した値を渡す。 */
 export interface MarkedHighlightInput {
   /**
-   * 面の形。**集約地物もここへ入る** ―― 集約地物は自分の形を持たないので、ホストは
-   * 下位領域の和（`resolveFeatureArea`）を解いて渡す（反証 1-2: 集約地物に印を付けても
-   * 地図に何も出なかった）。
+   * 面情報の形状。集約地物もここに入る。集約地物は独自の形状を持たないため、
+   * ホストは下位領域の和集合（`resolveFeatureArea`）を解決して渡す（反証 1-2: 集約地物に印を
+   * 付けても地図に何も出なかった）。
    */
   readonly markedShapes: readonly (GeoMultiPolygon | undefined)[];
-  /** 点情報の位置（反証 1-2: 点・線は自分の描画で出す）。 */
+  /** 点情報の位置。点情報と線情報は専用の描画要素で出力する（反証 1-2）。 */
   readonly markedPoints?: readonly (WorldPoint | undefined)[];
   /** 線情報の折れ線（2 点以上）。 */
   readonly markedLines?: readonly (readonly WorldPoint[] | undefined)[];
@@ -195,8 +190,8 @@ export function buildMarkedHighlight(
     const prim = shapePrimitive(shape, style);
     if (prim !== undefined) out.push(prim);
   }
-  // 点・線は面と同じ塗りでは出せないので、自分の描画で出す（反証 1-2）。色は同じ
-  // 「対象色」1 種類のままである（役割の別を持たない集合なので色を分けない）。
+  // 点情報と線情報は面情報と同じ塗りでは描けないため、それぞれの描画要素で出力する（反証 1-2）。
+  // 役割の区別を持たない集合なので、色は同じ対象色 1 種類のまま分けない。
   for (const at of input.markedPoints ?? []) {
     if (at === undefined) continue;
     out.push({ kind: 'point', at, radiusPx: MARKED_POINT_RADIUS_PX, fill: style.stroke });
@@ -208,7 +203,7 @@ export function buildMarkedHighlight(
   return out;
 }
 
-/** 印を付けた点情報の丸の半径（画素）。錨の印より大きく、掴み手より小さい。 */
+/** 印を付けた点情報の円の半径（画素）。歴史の錨の印より大きく、ハンドルより小さい。 */
 const MARKED_POINT_RADIUS_PX = 7;
 
 export function buildReparentHighlight(

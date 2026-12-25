@@ -28,6 +28,10 @@ export const SHELL_MAIN_STRINGS = {
   projectTooLarge: 'プロジェクト全体のサイズが大きすぎるため保存できません。',
   saveFailed: (detail: string): string => `保存に失敗しました: ${detail}`,
 
+  // --- 保存の後のバックアップ（ipc-handlers.ts。診断ログにだけ書く） ---
+  logBackupNotCreated: '保存はできましたが、バックアップを作成できませんでした。',
+  logBackupNotPruned: '保存とバックアップの作成はできましたが、古いバックアップを削除できませんでした。',
+
   // --- 設定（ipc-handlers.ts） ---
   prefsWriteRefused: '設定を書き込めませんでした。',
 } as const;

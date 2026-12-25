@@ -17,11 +17,13 @@ import {
   RAW_TEXT_READ_EXEMPT_FILES,
   RAW_TEXT_READ_FILES,
   RING_NESTING_OWNER_FILE,
+  RING_RELATION_OWNER_FILE,
   effectiveEndRestrictedSyntax,
   geodesyRestrictedSyntax,
   planarAreaRestrictedSyntax,
   rawTextReadRestrictedSyntax,
   ringNestingRestrictedSyntax,
+  ringRelationRestrictedSyntax,
   reactWheelRestrictedSyntax,
 } from './scripts/test-lesson-rules.mjs';
 
@@ -162,6 +164,7 @@ export default tseslint.config(
         ...ringNestingRestrictedSyntax(),
         ...geodesyRestrictedSyntax(),
         ...planarAreaRestrictedSyntax(),
+        ...ringRelationRestrictedSyntax(),
         ...effectiveEndRestrictedSyntax(),
         ...reactWheelRestrictedSyntax(),
       ],
@@ -174,6 +177,21 @@ export default tseslint.config(
       'no-restricted-syntax': [
         'error',
         ...uiTextRestrictedSyntax(),
+        ...geodesyRestrictedSyntax(),
+        ...planarAreaRestrictedSyntax(),
+        ...ringRelationRestrictedSyntax(),
+        ...effectiveEndRestrictedSyntax(),
+      ],
+    },
+  },
+  {
+    // 輪が輪に収まるか・土地が重なるかを決める唯一の置き場（§5.44）。
+    files: [RING_RELATION_OWNER_FILE],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ...uiTextRestrictedSyntax(),
+        ...ringNestingRestrictedSyntax(),
         ...geodesyRestrictedSyntax(),
         ...planarAreaRestrictedSyntax(),
         ...effectiveEndRestrictedSyntax(),
@@ -189,6 +207,7 @@ export default tseslint.config(
         ...uiTextRestrictedSyntax(),
         ...ringNestingRestrictedSyntax(),
         ...planarAreaRestrictedSyntax(),
+        ...ringRelationRestrictedSyntax(),
         ...effectiveEndRestrictedSyntax(),
       ],
     },
@@ -202,6 +221,7 @@ export default tseslint.config(
         ...uiTextRestrictedSyntax(),
         ...ringNestingRestrictedSyntax(),
         ...geodesyRestrictedSyntax(),
+        ...ringRelationRestrictedSyntax(),
         ...effectiveEndRestrictedSyntax(),
       ],
     },
@@ -214,6 +234,7 @@ export default tseslint.config(
         'error',
         ...uiTextRestrictedSyntax(),
         ...ringNestingRestrictedSyntax(),
+        ...ringRelationRestrictedSyntax(),
         ...geodesyRestrictedSyntax(),
         ...planarAreaRestrictedSyntax(),
       ],

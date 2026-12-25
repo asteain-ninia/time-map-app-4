@@ -47,8 +47,8 @@ export interface DeletionImpact {
   /** 対象は自分の形を持つか（false＝集約地物なので頂点 0 個が正しい姿）。 */
   readonly ownsShape: boolean;
   /**
-   * どこかの年で対象を上位領域としている地物（＝削除で **すべての年で最上位へ移る**
-   * 下位領域）。全錨を横断して和を取る（教訓 5.21: 1 時点だけ見ない）。
+   * どこかの年で対象を上位領域としている地物（＝削除で、**対象の下位領域である年だけ
+   * 最上位へ移る**下位領域）。全錨を横断して和を取る（教訓 5.21: 1 時点だけ見ない）。
    */
   readonly promotedChildIds: readonly FeatureId[];
   /** 掃除して消せるか（{@link judgeDeletion} の判定をそのまま持つ）。 */
@@ -104,7 +104,7 @@ export function describeDeletionImpact(
 
 /**
  * 「その年に、この地物の直接の下位領域は何件か」。影響ダイアログの見出し
- * （「下位領域 60 件が すべての年で最上位へ移ります」）の脇に、いま見ている年の件数を
+ * （「下位領域 60 件（…）は、この地物の下位領域である年だけ、最上位になります」）の脇に、いま見ている年の件数を
  * 出すために使う。全錨の和（{@link DeletionImpact.promotedChildIds}）とは別物である。
  */
 export function directChildCountAt(features: readonly Feature[], targetId: FeatureId): number {

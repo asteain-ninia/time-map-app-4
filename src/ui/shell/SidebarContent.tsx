@@ -78,6 +78,7 @@ import {
   type GoverningAnchorSeries,
   type DeleteImpactView,
 } from '../property/index';
+import { EditRefusedError, saveFailureText } from '../property/edit-refusal';
 
 import { resolveGoverningSeries } from '../time/governing-series';
 import { formatThisTime } from '../timeline/time-display';
@@ -291,7 +292,7 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
     // surfaces 保存に失敗) rather than reporting a SILENT success — the user must
     // never be told an edit landed when it did not (HB-3 Codex P1).
     dispatchEdit() {
-      throw new Error(PROPERTY_STRINGS.editNotWired);
+      throw new EditRefusedError(PROPERTY_STRINGS.editNotWired);
     },
   };
 
@@ -338,7 +339,7 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
       dispatch.dispatchEdit(buildEditIntent(feature, plan.editTime, values));
       return null;
     } catch (err) {
-      return `${PROPERTY_STRINGS.saveFailedPrefix}${String(err)}`;
+      return saveFailureText(err);
     }
   };
 
@@ -553,7 +554,7 @@ function PropertyPanelHost<S>(props: {
   // 絞り込み（個別非表示など）も持ち主の入力（B42: 隠れた持ち主の代わりに見えている地物が引く）。
   const filter = useStore(store, (s) => s.filter);
 
-  // FR-81 / 現状.md §5「owner lookup の結線」(S4b root fix): the panel's `ownerLookup`
+  // FR-81 / 技術方針.md §6.3 (S4b root fix): the panel's `ownerLookup`
   // resolves each selected vertex to its OWNING feature so a vertex-only selection
   // (no active feature) shows that feature's properties (ContextFeature). Before this
   // wiring the host passed NO lookup, so the panel fell back to the EMPTY lookup and
