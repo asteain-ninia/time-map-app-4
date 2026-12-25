@@ -1444,13 +1444,11 @@ export function App(): JSX.Element {
   // **時刻を 1 年動かすたびに App 全体（数千行の木）が再レンダー**していた。引き直しの
   // 契機は `store.subscribe` で拾い、React の再レンダーには乗せない（教訓 5.74 の
   // 「描き直しは購読で、組み直しは state で」）。
-  const markedFeaturesRef = useRef<ReadonlySet<FeatureId>>(markedFeatures);
-  markedFeaturesRef.current = markedFeatures;
   useEffect(() => {
     const paint = (): void => {
       const s = store.getState();
       rendererRef.current?.drawMarked(
-        buildMarkedHighlight(markedDrawInputs(s.domain, s.currentTime, markedFeaturesRef.current)),
+        buildMarkedHighlight(markedDrawInputs(s.domain, s.currentTime, s.ledger.marked)),
       );
     };
     paint();
@@ -1470,12 +1468,18 @@ export function App(): JSX.Element {
       // 件数は移動の知らせの後ろへ続ける文として控え、レールを通らない移動（再生など）
       // でも読めるよう、ここでもいったん出しておく。
       if (timeMoved) statusMessageStore.clearMoveTrailers();
-      if (timeMoved && markedFeaturesRef.current.size > 0) {
+      //
+      // 年が同じままでも、終了や存続期間の変更の取り消しで、地物はその年に存在しなくなる。
+      // そのときもチェックを外す。年は動いていないので、移動の知らせは出さない。
+      // チェックはストアから読む。描画で控えた値を読むと、別のファイルを開いた直後に、
+      // 空になったチェックを前のファイルのもので書き戻してしまう。
+      const marked = s.ledger.marked;
+      if (marked.size > 0) {
         const alive = new Set(featuresAt(s.domain, s.currentTime).map((f) => f.id));
-        const kept = [...markedFeaturesRef.current].filter((id) => alive.has(id));
-        const dropped = markedFeaturesRef.current.size - kept.length;
-        if (dropped > 0) {
-          s.setFeatureMarks(kept);
+        const kept = [...marked].filter((id) => alive.has(id));
+        const dropped = marked.size - kept.length;
+        if (dropped > 0) s.setFeatureMarks(kept);
+        if (dropped > 0 && timeMoved) {
           const text = APP_STRINGS.markDroppedByTime(dropped);
           noticeAfterRangeClamp(text, s.currentTime);
           statusMessageStore.stageMoveTrailer(moveTrailerKey(s.currentTime), text);
