@@ -64,6 +64,11 @@ export function minRingVertexCount(ring: { readonly circlingSide?: PoleSide | un
   return ring.circlingSide === undefined ? 3 : 1;
 }
 
+/** 世界を一周する輪を持つ形か。平らな多角形に直せないので、{@link Shape} を平らに読む処理は先にこれを見る。 */
+export function shapeCirclesWorld(shape: Shape): boolean {
+  return shape.rings.some((ring) => ring.circlingSide !== undefined);
+}
+
 // --- Constructors -----------------------------------------------------------
 
 export function createTerritoryRing(

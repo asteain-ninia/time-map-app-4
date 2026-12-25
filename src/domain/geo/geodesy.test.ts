@@ -17,10 +17,9 @@ import {
   greatCircleDistanceKm,
   lineLengthKm,
   multiPolygonAreaKm2,
-  polygonAreaKm2,
   ringAreaKm2,
-  shapeAreaKm2,
 } from './geodesy';
+import { polygonAreaKm2, shapeAreaKm2 } from '../world-ring/recorded-shape';
 
 const EARTH = createGeoParams(40000, 0); // Earth-scale, true sphere.
 const c = createCoordinate;

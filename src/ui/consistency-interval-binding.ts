@@ -76,7 +76,12 @@ import {
 import { compare as compareTime } from '../domain/time/normalized';
 import { timePointYear, type TimePoint } from '../domain/time/time-point';
 import { distinctAnchorTimes } from '../domain/persistence/consistency';
-import { EDIT_OPERATION, editRejectionMessage, ringShapeViolationsIntroduced } from './ring-hierarchy-gate';
+import {
+  EDIT_OPERATION,
+  editRejectionMessage,
+  ringShapeViolationsIntroduced,
+  type RingHierarchyGateViolation,
+} from './ring-hierarchy-gate';
 import { CONSISTENCY_BINDING_TEXT } from './strings';
 import { formatTimePoint } from './timeline/time-display';
 import { type DomainRoot, type DomainRootAccess, calendar } from './consistency-context';
@@ -92,6 +97,7 @@ import {
 import type { ProgressRequest } from './shell/process-progress';
 import { sameRecords } from './same-records';
 import { isVertexDivergence, vertexDivergencesIntroduced } from './vertex-divergence-gate';
+import { worldCirclingViolationsIntroduced } from './world-circling-gate';
 
 const INTERVAL_COMMIT_KIND = defineCommandKind('u44-interval-commit');
 
@@ -970,12 +976,18 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
     if (!again.ok) throw new Error(`interval edit rejected on re-apply: ${again.reason.code}`);
     return again;
   };
+  // 重なりの検出と土地の返しは、世界を一周する輪を持つ面を計算できない。抜けたまま確定しない（技術方針 §6.27）。
+  const circlingViolations = (finalState: DomainRoot): readonly RingHierarchyGateViolation[] =>
+    worldCirclingViolationsIntroduced(access.getRoot(), finalState).map((violation) => ({
+      ...violation, operation: EDIT_OPERATION.ResolveInterval,
+    }));
   const portsFor = (proposal: EditProposal<IntervalSnapshot>): ConsistencyPorts<DomainRoot, IntervalSnapshot> => ({
     applyProposal: (current, p) => editedFrom(current, p.snapshot).finalState,
     checkTime: checkTimeOver,
     checkConstraints: (resultState) =>
       vertexDivergencesIntroduced(access.getRoot(), resultState, proposal.anchorTime, proposal.featureId),
     detectSpatial: () => [],
+    checkBeforeCommit: circlingViolations,
     applyResolution: () => undefined,
     makeCommand: (baseline, finalState, touched) =>
       recordStepsCommand(
@@ -1023,10 +1035,12 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
     ...portsFor(proposal),
     // B322: 元の記録からそのまま運んだ形だけは、期間を動かした直後と比べる。
     // 期間の編集で作った形には、従来どおり編集の前から傷が増えていないかも問う。
-    checkBeforeCommit: (finalState, trialState) =>
-      ringShapeViolationsIntroduced(access.getRoot(), finalState, trialState).map((violation) => ({
+    checkBeforeCommit: (finalState, trialState) => [
+      ...ringShapeViolationsIntroduced(access.getRoot(), finalState, trialState).map((violation) => ({
         ...violation, operation: EDIT_OPERATION.ResolveInterval,
       })),
+      ...circlingViolations(finalState),
+    ],
   });
   /** 重なりを解いた後の形で途中の自動配色を合わせ直した提案。色が変わらない（合わせ直しが要らない）なら null。 */
   const recoloredProposal = (

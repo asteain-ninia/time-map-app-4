@@ -24,7 +24,7 @@ import {
 } from '../feature';
 import { type GeoMultiPolygon } from '../geometry/index';
 import type { Forest } from '../hierarchy/forest';
-import { resolveFeatureArea, resolveLeafShape } from '../hierarchy/resolve-shape';
+import { resolveFeatureArea, resolveLeafShape, SHAPE_RESOLUTION_FAILURE } from '../hierarchy/resolve-shape';
 import {
   asFeatureId,
   asRingId,
@@ -33,6 +33,7 @@ import {
   type RingId,
   type VertexId,
 } from '../ids';
+import { shapeCirclesWorld } from '../ring';
 import { createVertexStore, type Vertex, type VertexStore } from '../vertex';
 import {
   buildDirectDomainShape,
@@ -71,11 +72,12 @@ export type DirectDomainForLeafResult =
       /**
        * `long-edge`: 打ち直しても経度 180 度以上の辺が残った。
        * `area-mismatch`: 長い辺は無いが、保存して読み直した形の面積が差分の結果と合わない。
+       * `world-circling`: 元の形か下位領域が、世界を一周する輪を持つ（引き算は、まだこの輪を扱わない）。
        * どちらも確定すると形が黙って変わるので、呼び出し側は確定を断る（B105）。`diff` は集合演算が
        * 断った場合、`add-up` は 面 = 差分 + 共通部分 が合わない場合（B108。面積の話なので
        * `area-mismatch` と同じ文で断る）。
        */
-      readonly stage: 'original' | 'children' | 'diff' | 'add-up' | 'build' | 'long-edge' | 'area-mismatch';
+      readonly stage: 'world-circling' | 'original' | 'children' | 'diff' | 'add-up' | 'build' | 'long-edge' | 'area-mismatch';
     };
 
 /**
@@ -113,10 +115,13 @@ export function buildDirectDomainForLeaf(
   earlierMinted: readonly Vertex[] = [],
 ): DirectDomainForLeafResult {
   const originalShape = resolveLeafShape(leaf.shape, vertices);
-  if (originalShape === undefined) return { kind: 'unresolved', stage: 'original' };
+  if (originalShape === undefined) {
+    return { kind: 'unresolved', stage: shapeCirclesWorld(leaf.shape) ? 'world-circling' : 'original' };
+  }
 
   const childUnion = unionChildAreas(forest, vertices, childIds);
   if (childUnion === undefined) return { kind: 'unresolved', stage: 'children' };
+  if (childUnion === 'world-circling') return { kind: 'unresolved', stage: 'world-circling' };
 
   // **元の面の頂点 id を座標の一致で引き継ぐ**（B39 の手直し 2 回目 / 検証 2-4。開発ガイドの
   // 「共有する点は 1 つの出どころから」）。分け残しの外周は元の面の外周そのものなので、新しく
@@ -271,11 +276,13 @@ function unionChildAreas(
   forest: Forest,
   store: VertexStore,
   childIds: readonly FeatureId[],
-): GeoMultiPolygon | undefined {
+): GeoMultiPolygon | 'world-circling' | undefined {
   const areas: GeoMultiPolygon[] = [];
   for (const cid of childIds) {
     const res = resolveFeatureArea(forest, store, cid);
-    if (res.status !== 'ok') return undefined;
+    if (res.status !== 'ok') {
+      return res.reason.kind === SHAPE_RESOLUTION_FAILURE.WorldCircling ? 'world-circling' : undefined;
+    }
     areas.push(res.area);
   }
   const merged = periodicUnion(areas, [], 'calculation');

@@ -517,7 +517,7 @@ export interface DirectDomainOverTimeFailure {
   readonly at: TimePoint;
   /** その年の記録にある末端（`targetId`）。 */
   readonly leaf: LeafFeature;
-  readonly stage: 'resolve' | 'original' | 'children' | 'diff' | 'add-up' | 'build' | 'long-edge' | 'area-mismatch';
+  readonly stage: 'resolve' | 'world-circling' | 'original' | 'children' | 'diff' | 'add-up' | 'build' | 'long-edge' | 'area-mismatch';
   /**
    * その年に、面情報の頂点が別の面情報の辺の途中に乗っている所（T 字。B198）があれば 1 つ。断りの文が原因と
    * 直し方を言うのに使う。T 字が原因になりうる段で止まったときだけ探す（`stageMayComeFromMidEdge`）。

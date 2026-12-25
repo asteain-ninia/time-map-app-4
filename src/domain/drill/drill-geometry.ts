@@ -49,6 +49,7 @@ import { FEATURE_KIND, type Feature, type LeafFeature } from '../feature';
 import { isOnQuantizeGrid } from '../geometry/quantize';
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
 import { alignFaceToDrawing, computeEdgeCuts, everyOuterRingHasMinVertices, type EdgeCutPoint } from '../knife/split-geometry';
+import { shapeCirclesWorld } from '../ring';
 import { type VertexStore } from '../vertex';
 
 // ---------------------------------------------------------------------------
@@ -76,6 +77,8 @@ export const DRILL_REJECT = {
   InvalidShape: 'invalid-shape',
   /** The target's shape could not be resolved (a vertex id is missing). */
   Unresolvable: 'unresolvable',
+  /** 対象面が、世界を一周する輪を持つ。この道具の計算は、まだこの輪を扱わない（技術方針 §6.27）。 */
+  WorldCircling: 'world-circling',
   /** An unexpected internal inconsistency (dependency returned an impossible value). */
   Internal: 'internal-error',
   /**
@@ -215,6 +218,7 @@ export function checkDrillable(
   }
 
   const leaf: LeafFeature = target;
+  if (shapeCirclesWorld(leaf.shape)) return rejection(DRILL_REJECT.WorldCircling);
   const rawTargetMp = resolveLeafShape(leaf.shape, store);
   if (rawTargetMp === undefined) {
     return rejection(DRILL_REJECT.Unresolvable);

@@ -1,0 +1,219 @@
+// 記録された世界を一周する輪（技術方針 §6.27）の面積と内外の値、平らな多角形を前提にする計算がこの輪を断ること、
+// 輪を作り直す所が極の側を保つこと。
+import { describe, expect, it } from 'vitest';
+
+import { parentExisting } from '../affiliation/decision';
+import { MSG_AFFILIATION_WORLD_CIRCLING } from '../affiliation/messages';
+import { buildAffiliationProposal } from '../affiliation/proposal';
+import { createBasicAttributes, createColorInfo } from '../attributes';
+import { aggregate, history } from '../deletion/fixtures';
+import { checkDrillable, DRILL_REJECT } from '../drill/drill-geometry';
+import { deleteLeafVertex } from '../editing/edit-ops';
+import { createLeafFeature, type LeafFeature } from '../feature';
+import { createGeoParams } from '../geo/geo-params';
+import { buildForest } from '../hierarchy/forest';
+import { leafShapePieces, resolveFeatureArea, resolveLeafShape, resolveShapePieces, SHAPE_RESOLUTION_FAILURE } from '../hierarchy/resolve-shape';
+import { validateHierarchy } from '../hierarchy/validate';
+import { createIdGeneratorState } from '../id-generator';
+import { asFeatureId, asRingId, asVertexId } from '../ids';
+import { KNIFE_LINE_KIND } from '../knife/knife-line';
+import { checkSplittable, executeSplit, SPLIT_REJECT } from '../knife/split-geometry';
+import { uniteLeafShapes } from '../merge/leaf-union';
+import { walkMergedLand } from '../merge/result-series';
+import { checkConsistency } from '../persistence/consistency';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
+import { isPointInSolidFill } from '../ring-edit/auto-mode';
+import { addHole } from '../ring-edit/commands';
+import { createHoleRing, createShape, createTerritoryRing, type PoleSide } from '../ring';
+import { timePointYear } from '../time/time-point';
+import { createVertex, createVertexStore, type Vertex } from '../vertex';
+import { circlingRingFlaws, resolveWorldArea, shapeAreaKm2, worldOverlapDeg2 } from './recorded-shape';
+
+type Points = readonly (readonly [number, number])[];
+const GEO = createGeoParams(40_000, 0.003);
+const COLOR = createColorInfo(true, '#102030', '#405060', '#708090');
+const CIRCLE_60: Points = [[0, 60], [120, 60], [-120, 60]];
+const box = (west: number, south: number, east: number, north: number): Points =>
+  [[west, south], [east, south], [east, north], [west, north]];
+
+function face(id: string, outer: Points, side?: PoleSide, hole?: { readonly points: Points; readonly side?: PoleSide }, parent?: string) {
+  const make = (prefix: string, points: Points): Vertex[] =>
+    points.map(([lon, lat], i) => createVertex(asVertexId(`${prefix}${String(i)}`), { lon, lat }));
+  const outerVertices = make(`${id}-o`, outer);
+  const holeVertices = hole === undefined ? [] : make(`${id}-h`, hole.points);
+  const rings = [
+    createTerritoryRing(asRingId(`${id}-outer`), outerVertices.map((v) => v.id), undefined, side),
+    ...(hole === undefined ? [] : [createHoleRing(asRingId(`${id}-hole`), holeVertices.map((v) => v.id), asRingId(`${id}-outer`), hole.side)]),
+  ];
+  const vertices = [...outerVertices, ...holeVertices];
+  const feature = createLeafFeature(asFeatureId(id), createBasicAttributes(id, 0, 1), COLOR, createShape(rings),
+    parent === undefined ? {} : { parentId: asFeatureId(parent) });
+  return { feature, vertices, store: createVertexStore(vertices) };
+}
+type Face = ReturnType<typeof face>;
+const areaOf = ({ feature, vertices }: Face): number => {
+  const byId = new Map(vertices.map((v) => [v.id, v.coordinate]));
+  return shapeAreaKm2(feature.shape, (id) => byId.get(id), GEO);
+};
+const storeOf = (...faces: Face[]) => createVertexStore(faces.flatMap((f) => f.vertices));
+const idPorts = () => {
+  let n = 0;
+  return { nextVertexId: () => asVertexId(`nv${String((n += 1))}`), nextRingId: () => asRingId(`nr${String((n += 1))}`) };
+};
+
+describe('面積', () => {
+  it('北緯 60 度の円は、1 点で書いても 3 点で書いても同じ広さになる', () => {
+    // 惑星の全面積の (1 − sin 60°) / 2 に近い値（扁平率 0.003 のぶんだけ違う）。
+    expect(areaOf(face('A', [[30, 60]], 'north'))).toBeCloseTo(34_269_101, -1);
+    expect(areaOf(face('A', CIRCLE_60, 'north'))).toBeCloseTo(34_269_101, -1);
+  });
+
+  it('側が逆なら残りの全部で、一周の穴は引く', () => {
+    const north = areaOf(face('A', CIRCLE_60, 'north'));
+    const south = areaOf(face('A', CIRCLE_60, 'south'));
+    const world = areaOf(face('A', [[0, 0]], 'north')) * 2;
+    expect((north + south) / world).toBeCloseTo(1, 9);
+    const ringed = areaOf(face('A', [[0, 0]], 'north', { points: CIRCLE_60, side: 'north' }));
+    expect(ringed).toBeCloseTo(world / 2 - north, 3);
+  });
+
+  it('一周と記録してあるのに一周しない輪は 0', () => {
+    expect(areaOf(face('A', box(0, 0, 10, 10), 'north'))).toBe(0);
+  });
+});
+
+describe('内外', () => {
+  const inside = (f: Face, lon: number, lat: number): boolean => isPointInSolidFill(f.feature.shape, f.store, { lon, lat });
+
+  it('極の側だけが内側になる', () => {
+    const north = face('A', CIRCLE_60, 'north');
+    expect([inside(north, 30, 80), inside(north, -179, 61), inside(north, 30, 90), inside(north, 30, 50)]).toEqual([true, true, true, false]);
+    const south = face('A', CIRCLE_60, 'south');
+    expect([inside(south, 30, 80), inside(south, 30, 50)]).toEqual([false, true]);
+    expect(inside(face('A', [[30, 60]], 'north'), -100, 70)).toBe(true);
+  });
+
+  it('一周の穴の中は外側になる', () => {
+    const ringed = face('A', [[0, 10]], 'north', { points: [[0, 50]], side: 'north' });
+    expect([inside(ringed, 100, 30), inside(ringed, 100, 70), inside(ringed, 100, 0)]).toEqual([true, false, false]);
+  });
+});
+
+describe('輪の傷', () => {
+  const flaws = (points: Points, side: PoleSide = 'north') => {
+    const { feature, vertices } = face('A', points, side);
+    return circlingRingFlaws(feature.shape.rings[0]!, vertices.map((v) => v.coordinate));
+  };
+
+  it('正しい一周の輪には無く、一周しない輪は undefined', () => {
+    for (const points of [[[30, 60]], CIRCLE_60] as Points[]) {
+      expect(flaws(points)).toEqual({ zeroLength: 0, collinear: 0, crossings: 0 });
+    }
+    expect(flaws(box(0, 0, 10, 10))).toBeUndefined();
+  });
+
+  it('自分の周の中の交差と、隣の周との交差を数える', () => {
+    expect(flaws([[0, 60], [60, 50], [30, 50], [50, 60], [120, 60], [-120, 60]])!.crossings).toBeGreaterThan(0);
+    // 東へ 1 周を越えて伸びた岬が、次の周の海岸線とだけ交わる。1 周分の海岸線は自分と交わらない。
+    expect(flaws([[0, 60], [20, 40], [120, 60], [-120, 60], [-60, 50], [25, 50], [-60, 55]])!.crossings).toBeGreaterThan(0);
+  });
+
+  it('続いた同じ点を数える', () => {
+    expect(flaws([[0, 60], [0, 60], [120, 60], [-120, 60]])!.zeroLength).toBe(1);
+  });
+});
+
+describe('土地の重なり', () => {
+  const overlap = (a: Face, b: Face) =>
+    worldOverlapDeg2(resolveWorldArea(a.feature.shape, a.store)!, resolveWorldArea(b.feature.shape, b.store)!);
+  const north = face('A', CIRCLE_60, 'north');
+
+  it('重なった広さを返し、接するだけなら 0', () => {
+    expect(overlap(north, face('B', box(10, 50, 20, 70)))).toBeCloseTo(100, 6);
+    expect(overlap(north, face('B', box(10, 50, 20, 60)))).toBe(0);
+    expect(overlap(north, face('B', CIRCLE_60, 'south'))).toBe(0);
+  });
+});
+
+describe('まだ計算できない所は断る', () => {
+  const north = face('A', CIRCLE_60, 'north');
+  const south = face('B', box(10, 40, 20, 50));
+
+  it('平らな多角形へは直さず、理由を分けて返す', () => {
+    expect(resolveLeafShape(north.feature.shape, north.store)).toBeUndefined();
+    expect(resolveShapePieces(leafShapePieces(north.feature.shape)!, north.store)).toBeUndefined();
+    expect(resolveShapePieces(leafShapePieces(south.feature.shape)!, south.store)).toHaveLength(1);
+    const parent = aggregate('N', ['A', 'B']);
+    const child = (f: Face) => face(String(f.feature.id), f === north ? CIRCLE_60 : box(10, 40, 20, 50), f === north ? 'north' : undefined, undefined, 'N');
+    const children = [child(north), child(south)];
+    const forest = buildForest([parent, ...children.map((c) => c.feature)]);
+    for (const id of ['A', 'N']) {
+      const got = resolveFeatureArea(forest, storeOf(...children), asFeatureId(id));
+      expect(got.status === 'failed' && got.reason.kind).toBe(SHAPE_RESOLUTION_FAILURE.WorldCircling);
+    }
+  });
+
+  it('一周の下位領域を持つ記録を、形の壊れとは報告しない', () => {
+    const [a, b] = [face('A', CIRCLE_60, 'north', undefined, 'N'), face('B', box(10, 40, 20, 50), undefined, undefined, 'N')];
+    const report = checkConsistency({
+      histories: [
+        history('N', [{ year: 0, features: [aggregate('N', ['A', 'B'])], vertices: [] }]),
+        history('A', [{ year: 0, features: [a.feature], vertices: a.vertices }]),
+        history('B', [{ year: 0, features: [b.feature], vertices: b.vertices }]),
+      ],
+      settings: DEFAULT_SETTINGS,
+      baseMap: DEFAULT_BASEMAP,
+    }, CAL);
+    expect(report.inconsistencies).toEqual([]);
+    const hierarchy = validateHierarchy([aggregate('N', ['A', 'B']), a.feature, b.feature], { vertexStore: storeOf(a, b) });
+    expect(hierarchy.violations).toEqual([]);
+  });
+
+  it('分割・穴あけ・合体', () => {
+    const line = { kind: KNIFE_LINE_KIND.Open, points: [{ lon: 0, lat: 50 }, { lon: 90, lat: 70 }] };
+    const split = checkSplittable(north.feature, north.store, line);
+    expect('reason' in split && split.reason).toBe(SPLIT_REJECT.WorldCircling);
+    expect(executeSplit(north.feature, north.store, line)).toBeUndefined();
+    const drill = checkDrillable(north.feature, north.store, box(0, 70, 10, 80).map(([lon, lat]) => ({ lon, lat })));
+    expect('reason' in drill && drill.reason).toBe(DRILL_REJECT.WorldCircling);
+    expect(uniteLeafShapes([north.feature, south.feature], storeOf(north, south), idPorts(), () => true).kind).toBe('world-circling');
+  });
+
+  it('所属変更は、上位領域が一周でも下位領域が一周でも、同じ理由で断る', () => {
+    for (const [child, parent] of [[south, north], [north, south]] as const) {
+      const built = buildAffiliationProposal([child.feature, parent.feature], child.feature.id, parentExisting(parent.feature.id), {
+        idState: createIdGeneratorState(0, 0), now: () => 1, vertexStore: storeOf(north, south),
+      });
+      expect(built.status === 'rejected' && built.message).toBe(MSG_AFFILIATION_WORLD_CIRCLING);
+    }
+  });
+
+  it('頂点の削除は、一周の輪だけ断り、同じ地物の普通の穴は今までどおり', () => {
+    const withLake = face('A', CIRCLE_60, 'north', { points: box(0, 70, 10, 80) });
+    expect(deleteLeafVertex(withLake.feature, asRingId('A-outer'), asVertexId('A-o0'))).toBeUndefined();
+    const cut = deleteLeafVertex(withLake.feature, asRingId('A-hole'), asVertexId('A-h0'));
+    expect((cut?.kind === 'feature' ? cut.feature as LeafFeature : undefined)?.shape.rings.map((r) => r.vertexIds.length)).toEqual([3, 3]);
+  });
+});
+
+describe('輪を作り直しても、極の側を保つ', () => {
+  it('結果地物の輪の番号の付け替え', () => {
+    const ringed = face('A', [[0, 10]], 'north', { points: [[0, 50]], side: 'north' });
+    const walked = walkMergedLand({
+      times: [timePointYear(0)],
+      landsAt: () => [{ featureId: ringed.feature.id, leaves: [{ feature: ringed.feature, store: ringed.store }], childOnly: [], key: 'k' }],
+      reusable: () => () => true,
+      ids: idPorts,
+    });
+    const rings = walked.kind === 'ok' ? walked.steps[0]?.land?.shape.rings : undefined;
+    expect(rings?.map((r) => [String(r.id), r.kind, r.circlingSide])).toEqual([['nr1', 'territory', 'north'], ['nr2', 'hole', 'north']]);
+  });
+
+  it('穴を追加するとき、極の側の点を一周の輪の中と読む', () => {
+    const north = face('A', CIRCLE_60, 'north');
+    const added = addHole(north.feature, box(0, 70, 10, 80).map(([lon, lat]) => ({ lon, lat })), north.store, idPorts());
+    expect(added.status).toBe('ok');
+    const outside = addHole(north.feature, box(0, 20, 10, 30).map(([lon, lat]) => ({ lon, lat })), north.store, idPorts());
+    expect(outside.status).toBe('rejected');
+  });
+});

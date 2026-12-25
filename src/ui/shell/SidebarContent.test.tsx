@@ -785,6 +785,24 @@ describe('SidebarContent — 面積表示 (FR-20 / FR-35, bughunt review)', () =
     );
   });
 
+  it('世界を一周する輪を持つ面の面積は、輪の種類と極の側から測る', () => {
+    const vertices = [[0, 60], [120, 60], [-120, 60]].map(([lon, lat], i) =>
+      createVertex(asVertexId(`cap-${String(i)}`), { lon: lon!, lat: lat! }));
+    const square = squareLeaf('cap', '北の地', 0, 0, 2).feature;
+    const cap: LeafFeature = {
+      ...square,
+      shape: createShape([createTerritoryRing(asRingId('cap-r'), vertices.map((v) => v.id), undefined, 'north')]),
+    };
+    const { store } = renderWith(withLeaf(emptyProject(), { feature: cap, vertices }, 1000));
+    fireEvent.click(screen.getByTestId('feature-list-item-cap'));
+    const { equatorLengthKm } = store.getState().projectSettings;
+    const shown = Number(screen.getByTestId('area-value').textContent!.replace(/[^0-9.]/g, ''));
+    // 球なら、半径 R の (1 − sin 60°) × 2πR²。扁平率のぶん（1% 未満）だけ違う。
+    const sphere = (1 - Math.sin(Math.PI / 3)) * (equatorLengthKm ** 2 / (2 * Math.PI));
+    expect(shown / sphere).toBeGreaterThan(0.99);
+    expect(shown / sphere).toBeLessThan(1.01);
+  });
+
   it('shows NO 面積 row for a CHILDLESS 集約 — no fabricated 0 (集約穴)', () => {
     // A childless aggregate (or one whose only children are point / line) resolves via
     // resolveFeatureArea to status 'ok' + EMPTY_MULTI_POLYGON, so the km² kernel would

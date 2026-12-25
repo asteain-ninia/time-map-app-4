@@ -28,7 +28,7 @@ import { union, BOOLEAN_OP_STATUS, type BooleanOpResult } from '../geometry/bool
 import type { InvariantViolation as GeoInvariantViolation } from '../geometry/invariants';
 import { EMPTY_MULTI_POLYGON, type GeoMultiPolygon, type GeoRing } from '../geometry/types';
 import type { FeatureId } from '../ids';
-import { RING_KIND, type Ring, type Shape } from '../ring';
+import { RING_KIND, shapeCirclesWorld, type Ring, type Shape } from '../ring';
 import { getVertex, type VertexStore } from '../vertex';
 import { directChildIds, type Forest } from './forest';
 
@@ -49,6 +49,8 @@ export const SHAPE_RESOLUTION_FAILURE = {
   MissingChild: 'missing-child',
   /** U06's union rejected an intermediate result (R2 defense). */
   UnionRejected: 'union-rejected',
+  /** 世界を一周する輪を持つ。平らな多角形では書けない（技術方針 §6.27）。 */
+  WorldCircling: 'world-circling',
 } as const;
 
 export type ShapeResolutionFailureKind =
@@ -73,11 +75,13 @@ function failed(reason: ShapeResolutionFailure): ShapeResolution {
 // --- leaf shape (rings of vertex ids) -> GeoMultiPolygon --------------------
 
 /**
- * Resolve one ring's vertex ids into a coordinate ring. Returns undefined if any
+ * Resolve one ring's vertex ids into a coordinate ring. 世界を一周する輪は、点の並びだけにすると別の形になるので
+ * undefined を返す（種類ごと読むのは `world-ring/recorded-shape.ts` の `resolveWorldArea`）。 Returns undefined if any
  * referenced vertex is missing from the store (the caller turns this into a
  * MissingVertex failure rather than silently dropping vertices).
  */
 function resolveRingCoords(ring: Ring, store: VertexStore): GeoRing | undefined {
+  if (ring.circlingSide !== undefined) return undefined;
   const coords: GeoRing[number][] = [];
   for (const vid of ring.vertexIds) {
     const vertex = getVertex(store, vid);
@@ -98,6 +102,8 @@ function resolveRingCoords(ring: Ring, store: VertexStore): GeoRing | undefined 
  * flat parentRingId graph U03 defines; each territory ring contributes one piece
  * with its immediate hole children, which is sufficient for the area set the
  * 形状=和 check unions over.
+ *
+ * 世界を一周する輪を持つ形も undefined（{@link resolveRingCoords}）。
  */
 export function resolveLeafShape(shape: Shape, store: VertexStore): GeoMultiPolygon | undefined {
   const pieces = leafShapePieces(shape);
@@ -519,7 +525,10 @@ export function resolveOwnLeafArea(feature: Feature, store: VertexStore): ShapeR
   if (feature.kind === FEATURE_KIND.Leaf) {
     const area = resolveLeafShape((feature as LeafFeature).shape, store);
     if (area === undefined) {
-      return failed({ kind: SHAPE_RESOLUTION_FAILURE.MissingVertex, featureId: feature.id });
+      const kind = shapeCirclesWorld(feature.shape)
+        ? SHAPE_RESOLUTION_FAILURE.WorldCircling
+        : SHAPE_RESOLUTION_FAILURE.MissingVertex;
+      return failed({ kind, featureId: feature.id });
     }
     return ok(area);
   }

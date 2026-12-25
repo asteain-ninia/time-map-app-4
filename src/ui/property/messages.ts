@@ -82,7 +82,7 @@ export const PROPERTY_STRINGS = {
   /**
    * 面情報の面積 (FR-20). A read-only DERIVED value shown only for leaf (面) features:
    * the km² area of the resolved shape at the edit time, computed by the geodesy
-   * unit's shapeAreaKm2 (単一真実源, src/domain/geo/geodesy.ts). Point / line features
+   * unit's shapeAreaKm2 (単一真実源, src/domain/world-ring/recorded-shape.ts). Point / line features
    * have no area and never show this row. 赤道長・扁平率 (FR-109) と形状編集で再計算される。
    */
   areaLabel: '面積',
