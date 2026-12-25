@@ -26,8 +26,21 @@ export const RING_KIND = {
 
 export type RingKind = (typeof RING_KIND)[keyof typeof RING_KIND];
 
+export const POLE_SIDE = { North: 'north', South: 'south' } as const;
+export type PoleSide = (typeof POLE_SIDE)[keyof typeof POLE_SIDE];
+
+/**
+ * 領土と穴に共通の、輪郭の種類（技術方針 §6.27）。
+ *
+ * `circlingSide` があれば世界を一周する輪郭で、値は輪の内側（領土なら土地、穴なら穴）が広がる極の側。無ければ普通の
+ * 輪郭。種類は記録した値で決め、頂点の並びからは推測しない。
+ */
+interface RingContour {
+  readonly circlingSide?: PoleSide;
+}
+
 /** Outer boundary of a (sub)area. May be top-level (no parent) or an enclave. */
-export interface TerritoryRing {
+export interface TerritoryRing extends RingContour {
   readonly kind: typeof RING_KIND.Territory;
   readonly id: RingId;
   readonly vertexIds: readonly VertexId[];
@@ -36,7 +49,7 @@ export interface TerritoryRing {
 }
 
 /** A hole punched into a territory. Always has a parent (never outermost). */
-export interface HoleRing {
+export interface HoleRing extends RingContour {
   readonly kind: typeof RING_KIND.Hole;
   readonly id: RingId;
   readonly vertexIds: readonly VertexId[];
@@ -46,25 +59,42 @@ export interface HoleRing {
 
 export type Ring = TerritoryRing | HoleRing;
 
+/** 輪が要る最低の頂点の数。一周の輪郭は 1 点から（1 点なら、その緯度の円）。 */
+export function minRingVertexCount(ring: { readonly circlingSide?: PoleSide | undefined }): number {
+  return ring.circlingSide === undefined ? 3 : 1;
+}
+
 // --- Constructors -----------------------------------------------------------
 
 export function createTerritoryRing(
   id: RingId,
   vertexIds: readonly VertexId[],
   parentRingId?: RingId,
+  circlingSide?: PoleSide,
 ): TerritoryRing {
-  // exactOptionalPropertyTypes: only set the key when a parent is given.
-  return parentRingId === undefined
-    ? { kind: RING_KIND.Territory, id, vertexIds }
-    : { kind: RING_KIND.Territory, id, vertexIds, parentRingId };
+  // exactOptionalPropertyTypes: only set the keys when the values are given.
+  return {
+    kind: RING_KIND.Territory,
+    id,
+    vertexIds,
+    ...(parentRingId === undefined ? {} : { parentRingId }),
+    ...(circlingSide === undefined ? {} : { circlingSide }),
+  };
 }
 
 export function createHoleRing(
   id: RingId,
   vertexIds: readonly VertexId[],
   parentRingId: RingId,
+  circlingSide?: PoleSide,
 ): HoleRing {
-  return { kind: RING_KIND.Hole, id, vertexIds, parentRingId };
+  return {
+    kind: RING_KIND.Hole,
+    id,
+    vertexIds,
+    parentRingId,
+    ...(circlingSide === undefined ? {} : { circlingSide }),
+  };
 }
 
 // --- Shape (what a leaf feature owns) ---------------------------------------
@@ -92,32 +122,28 @@ export function withTerritoryRingVertexIds(
   ring: TerritoryRing,
   vertexIds: readonly VertexId[],
 ): TerritoryRing {
-  return ring.parentRingId === undefined
-    ? { kind: RING_KIND.Territory, id: ring.id, vertexIds }
-    : { kind: RING_KIND.Territory, id: ring.id, vertexIds, parentRingId: ring.parentRingId };
+  return createTerritoryRing(ring.id, vertexIds, ring.parentRingId, ring.circlingSide);
 }
 
 export function withTerritoryRingParent(
   ring: TerritoryRing,
   parentRingId: RingId | undefined,
 ): TerritoryRing {
-  return parentRingId === undefined
-    ? { kind: RING_KIND.Territory, id: ring.id, vertexIds: ring.vertexIds }
-    : { kind: RING_KIND.Territory, id: ring.id, vertexIds: ring.vertexIds, parentRingId };
+  return createTerritoryRing(ring.id, ring.vertexIds, parentRingId, ring.circlingSide);
 }
 
 export function withHoleRingVertexIds(
   ring: HoleRing,
   vertexIds: readonly VertexId[],
 ): HoleRing {
-  return { kind: RING_KIND.Hole, id: ring.id, vertexIds, parentRingId: ring.parentRingId };
+  return createHoleRing(ring.id, vertexIds, ring.parentRingId, ring.circlingSide);
 }
 
 export function withHoleRingParent(ring: HoleRing, parentRingId: RingId): HoleRing {
-  return { kind: RING_KIND.Hole, id: ring.id, vertexIds: ring.vertexIds, parentRingId };
+  return createHoleRing(ring.id, ring.vertexIds, parentRingId, ring.circlingSide);
 }
 
-/** 輪の種類・id・親の輪を保ち、頂点の並びだけを差し替える（種類を問わない口）。 */
+/** 輪の種類・id・親の輪・一周の側を保ち、頂点の並びだけを差し替える（種類を問わない口）。 */
 export function withRingVertexIds(ring: Ring, vertexIds: readonly VertexId[]): Ring {
   return ring.kind === RING_KIND.Territory
     ? withTerritoryRingVertexIds(ring, vertexIds)

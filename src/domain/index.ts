@@ -65,6 +65,9 @@ export {
 export {
   RING_KIND,
   type RingKind,
+  POLE_SIDE,
+  type PoleSide,
+  minRingVertexCount,
   type TerritoryRing,
   type HoleRing,
   type Ring,

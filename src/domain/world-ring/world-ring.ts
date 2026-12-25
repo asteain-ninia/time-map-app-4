@@ -25,10 +25,8 @@ import { pointInCells, POINT_LOCATION, type PointLocation } from '../geometry/pr
 import { quantizeCoordinate, QUANTIZE_SCALE, toCell } from '../geometry/quantize';
 import { landsOverlap, RING_CONTAINMENT, ringContainment, toCellRing, type CellRing, type RingContainment } from '../geometry/ring-relation';
 import type { GeoMultiPolygon, GeoPolygon, GeoRing } from '../geometry/types';
+import { POLE_SIDE, type PoleSide, type Ring } from '../ring';
 import { developedCorners, isPole, POLE_LAT, shiftTurns } from './pole-corner';
-
-export const POLE_SIDE = { North: 'north', South: 'south' } as const;
-export type PoleSide = (typeof POLE_SIDE)[keyof typeof POLE_SIDE];
 
 export const WORLD_RING_KIND = { Ordinary: 'ordinary', Circling: 'circling' } as const;
 
@@ -65,6 +63,11 @@ export const circlingRing = (points: readonly WorldCoordinate[], poleSide: PoleS
   points,
   poleSide,
 });
+
+/** 記録の輪 `ring` を、その頂点の座標 `points` で計算の輪郭に直す。種類は記録した値で決める。 */
+export function worldRingOf(ring: Ring, points: readonly WorldCoordinate[]): WorldRing {
+  return ring.circlingSide === undefined ? ordinaryRing(points) : circlingRing(points, ring.circlingSide);
+}
 
 /** 読めない輪郭を渡されたときの例外。呼ぶ側は {@link isReadableRing} で先に確かめられる。 */
 export class UnreadableRingError extends Error {}

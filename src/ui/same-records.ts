@@ -81,8 +81,8 @@ function comparableShape(shape: Shape): Shape {
       .map((ring) => {
         const cycle = cycles.get(ring.id)!;
         return ring.kind === RING_KIND.Hole
-          ? createHoleRing(idOf(ring.id), cycle, idOf(ring.parentRingId))
-          : createTerritoryRing(idOf(ring.id), cycle, ring.parentRingId === undefined ? undefined : idOf(ring.parentRingId));
+          ? createHoleRing(idOf(ring.id), cycle, idOf(ring.parentRingId), ring.circlingSide)
+          : createTerritoryRing(idOf(ring.id), cycle, ring.parentRingId === undefined ? undefined : idOf(ring.parentRingId), ring.circlingSide);
       })
       .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
   );
