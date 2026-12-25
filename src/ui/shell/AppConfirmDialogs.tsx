@@ -1,4 +1,4 @@
-// 確認の板 6 枚（地物の削除・頂点の削除・時刻レールの錨の削除・この年で終了する・種別ラベルを一括設定・
+// 確認の板 7 枚（地物の削除・頂点の削除・時刻レールの錨の削除・ほかの錨から項目を写す・この年で終了する・種別ラベルを一括設定・
 // 右サイドバーの入力を捨てる前の確認）を出す部品。板を開くかどうかと確定の口は組み立て（App.tsx）と素性欄が持ち、
 // ここは描くだけ。hook を持たない。
 
@@ -19,6 +19,8 @@ import type { TimePoint } from '../../domain/time/time-point';
 import type { EditDeleteSelection } from '../vertex-delete';
 import type { StatusMessageStore } from './status-message';
 import type { KeyboardHolders } from './useKeyboardOwnership';
+import { AnchorEditDialog } from '../property/AnchorEditDialog';
+import type { AnchorEditHost } from '../property/useAnchorEdit';
 import type { EndHereHost } from '../property/useEndHere';
 import type { HostAnchorIntervalDispatch } from '../property/usePropertyEditing';
 
@@ -70,6 +72,7 @@ export interface AppConfirmDialogsProps {
   readonly setPendingRailAnchorDelete: EndHereHost['setPendingRailAnchorDelete'];
   readonly anchorIntervalDispatchRef: MutableRefObject<HostAnchorIntervalDispatch | null>;
   readonly statusMessageStore: StatusMessageStore;
+  readonly anchorEdit: Pick<AnchorEditHost, 'pendingAnchorEdit' | 'closeAnchorEdit'>;
   readonly pendingEndHere: EndHereHost['pendingEndHere'];
   readonly setPendingEndHere: EndHereHost['setPendingEndHere'];
   readonly bulkKindTargets: readonly FeatureId[] | null;
@@ -89,6 +92,7 @@ export function AppConfirmDialogs({
   setPendingRailAnchorDelete,
   anchorIntervalDispatchRef,
   statusMessageStore,
+  anchorEdit,
   pendingEndHere,
   setPendingEndHere,
   bulkKindTargets,
@@ -200,6 +204,17 @@ export function AppConfirmDialogs({
           }}
           onCancel={() => setPendingRailAnchorDelete(null)}
           onModalChange={toolModalChange('rail-anchor-delete-impact')}
+        />
+      )}
+
+      {/* ほかの錨から項目を写す（錨編集）。右サイドバー・時間軸の右クリック・編集メニューのどれからも、ここへ来る。 */}
+      {anchorEdit.pendingAnchorEdit !== null && (
+        <AnchorEditDialog
+          table={anchorEdit.pendingAnchorEdit.table}
+          context={anchorEdit.pendingAnchorEdit.context}
+          onConfirm={anchorEdit.pendingAnchorEdit.confirm}
+          onCancel={anchorEdit.closeAnchorEdit}
+          onModalChange={toolModalChange('anchor-edit')}
         />
       )}
 

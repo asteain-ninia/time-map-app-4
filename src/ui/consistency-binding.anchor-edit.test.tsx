@@ -1,0 +1,429 @@
+// 錨編集の束ね（歴史の錨の項目を、1 つ古い錨か 1 つ新しい錨から写す）。
+import fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
+
+import { createAnchor, createAnchorSnapshot } from '../domain/anchor';
+import { createAnchorEntry, type AnchorEntry } from '../domain/anchor-series';
+import { createBasicAttributes, createColorInfo } from '../domain/attributes';
+import { createEditProposal, PROCESS_STATUS, type ProcessResult } from '../domain/consistency/index';
+import { createCoordinate } from '../domain/coordinate';
+import { ANCHOR_EDIT_CELL, ANCHOR_EDIT_ITEMS, anchorEditTable, type AnchorEditChoices } from '../domain/editing/anchor-edit';
+import { createAggregateFeature, createLeafFeature, createLineFeature, createPointFeature, FEATURE_KIND, referencedVertexIds, type Feature, type OptionalCommonFields } from '../domain/feature';
+import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../domain/ids';
+import { checkConsistency } from '../domain/persistence/index';
+import { createShape, createTerritoryRing } from '../domain/ring';
+import { getCalendar } from '../domain/time/calendar';
+import { timePointYear as y } from '../domain/time/time-point';
+import { createVertex, createVertexStore } from '../domain/vertex';
+
+import { maybeComposeAutoRecolor } from './coloring/recolor-binding';
+import { createLiveAnchorEditBinding } from './consistency-binding';
+import type { DomainRoot } from './consistency-context';
+
+const calendar = getCalendar('gregorian');
+const color = createColorInfo(false, '#101010', '#202020', '#303030');
+const red = createColorInfo(false, '#ff0000', '#202020', '#303030');
+
+type Corner = readonly [string, number, number];
+interface Rec extends OptionalCommonFields {
+  readonly year: number;
+  readonly end?: number;
+  readonly name?: string;
+  readonly color?: typeof color;
+  readonly corners?: readonly Corner[];
+  readonly children?: readonly string[];
+}
+
+function history(id: string, records: readonly Rec[]): DomainRoot['histories'][number] {
+  const entries: AnchorEntry[] = records.map((r) => {
+    const { year, end, name = id, color: c = color, corners = [], children, ...optional } = r;
+    const attrs = createBasicAttributes(name, 0, 9999);
+    const feature: Feature = children !== undefined
+      ? createAggregateFeature(asFeatureId(id), attrs, c, children.map(asFeatureId), optional)
+      : createLeafFeature(asFeatureId(id), attrs, c, createShape([
+          createTerritoryRing(asRingId(`${id}-r`), corners.map(([v]) => asVertexId(v))),
+        ]), optional);
+    const vertices = createVertexStore(corners.map(([v, lon, lat]) => createVertex(asVertexId(v), createCoordinate(lon, lat))));
+    return createAnchorEntry(
+      createAnchor(asAnchorId(`${id}@${String(year)}`), createAnchorSnapshot([feature], vertices)),
+      y(year), end === undefined ? null : y(end),
+    );
+  });
+  return { featureId: asFeatureId(id), series: { entries } };
+}
+
+const rootOf = (...histories: DomainRoot['histories']): DomainRoot => ({
+  histories,
+  settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: false },
+  baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+});
+
+function bindingFor(root: DomainRoot) {
+  let n = 0;
+  return createLiveAnchorEditBinding({
+    getRoot: () => root,
+    nextVertexId: () => asVertexId(`new-v-${String(++n)}`),
+    nextRingId: () => asRingId(`new-r-${String(++n)}`),
+  });
+}
+
+function edit(root: DomainRoot, id: string, year: number, choices: AnchorEditChoices): ProcessResult<DomainRoot> {
+  return bindingFor(root).startProcess(createEditProposal(asFeatureId(id), y(year), {
+    anchorId: asAnchorId(`${id}@${String(year)}`), choices, mintTime: 1,
+  }));
+}
+
+function committed(result: ProcessResult<DomainRoot>): DomainRoot {
+  if (result.status !== PROCESS_STATUS.Committed) throw new Error(`not committed: ${JSON.stringify(result, null, 1).slice(0, 800)}`);
+  return result.state;
+}
+
+const entriesOf = (root: DomainRoot, id: string): readonly AnchorEntry[] =>
+  root.histories.find((h) => h.featureId === id)!.series.entries;
+const featureOf = (entry: AnchorEntry): Feature => entry.anchor.snapshot.features[0]!;
+const yearsOf = (root: DomainRoot, id: string): readonly unknown[] => entriesOf(root, id).map((e) => e.start.year);
+const parentsOf = (root: DomainRoot, id: string) => entriesOf(root, id).map((e) => featureOf(e).parentId);
+const placesOf = (entry: AnchorEntry): readonly string[] => referencedVertexIds(featureOf(entry)).map((id) => {
+  const c = entry.anchor.snapshot.vertices.byId.get(id)!.coordinate;
+  return `${id}@${String(c.lon)},${String(c.lat)}`;
+});
+const clean = (root: DomainRoot): void => expect(checkConsistency(root, calendar)).toMatchObject({ inconsistencies: [] });
+
+const small: readonly Corner[] = [['a', 0, 0], ['b', 10, 0], ['c', 10, 10], ['d', 0, 10]];
+const large: readonly Corner[] = [['a', 0, 0], ['b2', 20, 0], ['c2', 20, 10], ['d', 0, 10]];
+
+describe('錨編集: 名前・色など', () => {
+  const root = rootOf(history('x', [
+    { year: 1000, name: '甲', corners: small, kindLabel: '国' },
+    { year: 1300, name: '乙', corners: large, color: red, detailDocument: 'メモ' },
+    { year: 1500, name: '乙', corners: large, color: red, referenceName: '資料' },
+  ]));
+
+  it('選んだ項目だけを写し、同じ値の続くより新しい錨は変えない', () => {
+    const after = committed(edit(root, 'x', 1300, { name: 'older', referenceName: 'newer' }));
+    const [first, target, last] = entriesOf(after, 'x');
+    expect(first).toBe(entriesOf(root, 'x')[0]);
+    expect(last).toBe(entriesOf(root, 'x')[2]);
+    expect(target!.anchor.id).toBe('x@1300');
+    expect(featureOf(target!)).toMatchObject({ attributes: { name: '甲' }, referenceName: '資料', detailDocument: 'メモ', color: red });
+    expect(placesOf(target!)).toEqual(placesOf(entriesOf(root, 'x')[1]!));
+  });
+
+  it('無い値も写す（種別ラベルを写すと付き、作業メモを写すと消える）', () => {
+    const after = committed(edit(root, 'x', 1300, { kindLabel: 'older', detailDocument: 'older' }));
+    const target = featureOf(entriesOf(after, 'x')[1]!);
+    expect(target.kindLabel).toBe('国');
+    expect('detailDocument' in target).toBe(false);
+  });
+
+  it('全部の項目を写して隣の錨と同じ中身になっても、錨は残る（B580）', () => {
+    const after = committed(edit(root, 'x', 1300, {
+      name: 'older', kindLabel: 'older', shape: 'older', color: 'older', detailDocument: 'older',
+    }));
+    expect(yearsOf(after, 'x')).toEqual([1000, 1300, 1500]);
+    clean(after);
+  });
+
+  it('途切れを挟んだ錨からも写し、終わりの年は変えない', () => {
+    const gap = rootOf(history('x', [
+      { year: 1000, end: 1100, name: '甲', corners: small }, { year: 1300, end: 1400, name: '乙', corners: large },
+    ]));
+    const after = committed(edit(gap, 'x', 1300, { name: 'older', shape: 'older' }));
+    expect(entriesOf(after, 'x')[1]!.end).toEqual(y(1400));
+    expect(placesOf(entriesOf(after, 'x')[1]!)).toEqual(['a@0,0', 'b@10,0', 'c@10,10', 'd@0,10']);
+  });
+
+  it('錨が 1 つだけなら、どの行も写せない', () => {
+    const one = rootOf(history('x', [{ year: 1000, corners: small }]));
+    const table = anchorEditTable(one.histories[0]!.series, asFeatureId('x'), asAnchorId('x@1000'))!;
+    expect(new Set(table.rows.flatMap((r) => Object.values(r.cells)))).toEqual(new Set([ANCHOR_EDIT_CELL.NoAnchor]));
+  });
+
+  it('上位領域の名前を写すと、直轄領の名前は選んだ錨の期間だけ付いて行く', () => {
+    const withDirect = rootOf(
+      history('p', [{ year: 1000, name: '甲', children: ['d'] }, { year: 1300, name: '乙', children: ['d'] }, { year: 1500, name: '乙', children: ['d'] }]),
+      history('d', [
+        { year: 1000, name: '甲 直轄領', corners: small, parentId: asFeatureId('p'), directDomain: true },
+        { year: 1300, name: '乙 直轄領', corners: small, parentId: asFeatureId('p'), directDomain: true },
+      ]),
+    );
+    const after = committed(edit(withDirect, 'p', 1300, { name: 'older' }));
+    expect(entriesOf(after, 'd').map((e) => [e.start.year, featureOf(e).attributes.name]))
+      .toEqual([[1000, '甲 直轄領'], [1300, '甲 直轄領'], [1500, '乙 直轄領']]);
+    clean(after);
+  });
+
+  it('直轄領の名前を写しても、ほかの錨へ名前と印を運ばない', () => {
+    const p = asFeatureId('p');
+    const withDirect = rootOf(
+      history('p', [{ year: 1000, name: '甲', children: ['d'] }]),
+      history('d', [
+        { year: 1000, name: '王領', corners: small, parentId: p, directDomain: true, directDomainNamedByUser: true },
+        { year: 1300, name: '甲 直轄領', corners: small, parentId: p, directDomain: true },
+        { year: 1500, name: '甲 直轄領', corners: small, parentId: p, directDomain: true },
+      ]),
+    );
+    const after = committed(edit(withDirect, 'd', 1300, { name: 'older' }));
+    expect(featureOf(entriesOf(after, 'd')[1]!)).toMatchObject({ attributes: { name: '王領' }, directDomainNamedByUser: true });
+    expect(entriesOf(after, 'd')[2]).toBe(entriesOf(withDirect, 'd')[2]);
+  });
+});
+
+describe('錨編集: 形', () => {
+  it('点情報は位置を、線情報は経路を写す', () => {
+    const attrs = createBasicAttributes('t', 0, 9999);
+    const at = (year: number, feature: Feature, corners: readonly Corner[]): AnchorEntry => createAnchorEntry(
+      createAnchor(asAnchorId(`t@${String(year)}`), createAnchorSnapshot([feature], createVertexStore(
+        corners.map(([v, lon, lat]) => createVertex(asVertexId(v), createCoordinate(lon, lat)))))), y(year), null);
+    const id = asFeatureId('t');
+    const pointAt = (year: number, v: string, lon: number) => at(year, createPointFeature(id, attrs, color, asVertexId(v)), [[v, lon, 0]]);
+    const lineAt = (year: number, v: string, lon: number) =>
+      at(year, createLineFeature(id, attrs, color, [asVertexId('o'), asVertexId(v)]), [['o', 0, 0], [v, lon, 0]]);
+    for (const [make, expected] of [[pointAt, ['v1@5,0']], [lineAt, ['o@0,0', 'v1@5,0']]] as const) {
+      const root = rootOf({ featureId: id, series: { entries: [make(1000, 'v1', 5), make(1300, 'v2', 8)] } });
+      const after = committed(edit(root, 't', 1300, { shape: 'older' }));
+      expect(placesOf(entriesOf(after, 't')[1]!)).toEqual(expected);
+      clean(after);
+    }
+  });
+
+  it('1 つ古い錨の形を写し、名前は残す', () => {
+    const root = rootOf(history('x', [{ year: 1000, name: '甲', corners: small }, { year: 1300, name: '乙', corners: large }]));
+    const after = committed(edit(root, 'x', 1300, { shape: 'older' }));
+    expect(featureOf(entriesOf(after, 'x')[1]!).attributes.name).toBe('乙');
+    expect(placesOf(entriesOf(after, 'x')[1]!)).toEqual(['a@0,0', 'b@10,0', 'c@10,10', 'd@0,10']);
+    clean(after);
+  });
+
+  it('写した形が隣の面情報と重なるなら、重なりの解決で止まる', () => {
+    const root = rootOf(
+      history('x', [{ year: 1000, corners: small }, { year: 1500, corners: large }]),
+      history('n', [{ year: 1000, corners: [['b', 10, 0], ['e', 20, 0], ['f', 20, 10], ['c', 10, 10]], end: 1500 }]),
+    );
+    const result = edit(root, 'x', 1000, { shape: 'newer' });
+    expect(result.status).toBe(PROCESS_STATUS.ConflictsPending);
+  });
+
+  it('共有する頂点を選んだ錨の期間の途中で隣が動かしていれば、その年から一緒に動く', () => {
+    const moved: readonly Corner[] = [['b', 10, 0], ['e', 20, 0], ['f', 20, 10], ['c9', 12, 10]];
+    const root: DomainRoot = {
+      ...rootOf(
+        history('x', [
+          { year: 1000, corners: small },
+          { year: 1300, corners: [['a', 0, 0], ['g', 5, 0], ['h', 5, 10], ['d', 0, 10]] },
+          { year: 1500, corners: [['a', 0, 0], ['g', 5, 0], ['h', 5, 10], ['d', 0, 10]] },
+        ]),
+        history('n', [
+          { year: 1000, corners: [['b', 10, 0], ['e', 20, 0], ['f', 20, 10], ['c', 10, 10]] },
+          { year: 1400, corners: moved },
+        ]),
+      ),
+      snapMarks: [{ at: y(1400), from: asVertexId('c'), to: asVertexId('c9'), trackedBefore: null }],
+    };
+    const after = committed(edit(root, 'x', 1300, { shape: 'older' }));
+    expect(yearsOf(after, 'x')).toEqual([1000, 1300, 1400, 1500]);
+    expect(placesOf(entriesOf(after, 'x')[1]!)).toContain('c@10,10');
+    expect(placesOf(entriesOf(after, 'x')[2]!)).toContain('c9@12,10');
+    expect(entriesOf(after, 'x')[3]).toBe(entriesOf(root, 'x')[2]);
+    expect(entriesOf(after, 'n')).toBe(entriesOf(root, 'n'));
+    clean(after);
+  });
+
+  it('隣が同じ辺の途中に持つ頂点は、写した輪にも入る', () => {
+    const root = rootOf(
+      history('x', [{ year: 1000, corners: small }, { year: 1300, corners: [['a', 0, 0], ['g', 5, 0], ['h', 5, 10], ['d', 0, 10]] }]),
+      history('n', [{ year: 1300, corners: [['b', 10, 0], ['e', 20, 0], ['f', 20, 10], ['c', 10, 10], ['m', 10, 5]] }]),
+    );
+    const after = committed(edit(root, 'x', 1300, { shape: 'older' }));
+    expect(placesOf(entriesOf(after, 'x')[1]!)).toContain('m@10,5');
+    clean(after);
+  });
+
+  it('集約地物には形の行が無く、集約地物だった錨の形は写せない', () => {
+    const root = rootOf(
+      history('p', [{ year: 1000, children: ['k'] }, { year: 1300, corners: large }]),
+      history('k', [{ year: 1000, corners: small, parentId: asFeatureId('p'), end: 1300 }]),
+    );
+    const series = root.histories[0]!.series;
+    const rows = (id: string) => anchorEditTable(series, asFeatureId('p'), asAnchorId(id))!.rows;
+    expect(rows('p@1000').some((r) => r.item === 'shape')).toBe(false);
+    expect(rows('p@1300').find((r) => r.item === 'shape')!.cells.older).toBe(ANCHOR_EDIT_CELL.NotHeld);
+    expect(featureOf(series.entries[0]!).kind).toBe(FEATURE_KIND.Aggregate);
+  });
+});
+
+describe('錨編集: 上位領域が終わった後の年の直轄領', () => {
+  it('選んだ錨だけがふつうの地物になり、より新しい錨の記録は変わらない', () => {
+    const p = asFeatureId('p');
+    const root = rootOf(
+      history('p', [{ year: 1000, end: 1200, children: ['d'] }]),
+      history('d', [
+        { year: 1000, name: 'p 直轄領', corners: small, parentId: p, directDomain: true },
+        { year: 1300, name: '乙', corners: small, parentId: p, directDomain: true, directDomainNamedByUser: true },
+        { year: 1500, name: '乙', corners: small, parentId: p, directDomain: true, directDomainNamedByUser: true },
+      ]),
+    );
+    const after = committed(edit(root, 'd', 1300, { name: 'older' }));
+    expect(entriesOf(after, 'd').map((e) => featureOf(e).attributes.name)).toEqual(['p 直轄領', 'p 直轄領', '乙']);
+    expect(entriesOf(after, 'd')[0]).toBe(entriesOf(root, 'd')[0]);
+    expect(entriesOf(after, 'd')[2]).toBe(entriesOf(root, 'd')[2]);
+    expect(checkConsistency(after, calendar)).toEqual(checkConsistency(root, calendar));
+  });
+});
+
+describe('錨編集: 上位領域', () => {
+  const p = asFeatureId('p');
+  const q = asFeatureId('q');
+  const other: readonly Corner[] = [['s', 30, 0], ['t', 40, 0], ['u', 40, 10], ['v', 30, 10]];
+  const third: readonly Corner[] = [['s3', 50, 0], ['t3', 60, 0], ['u3', 60, 10], ['v3', 50, 10]];
+  const base = (qRecord: Partial<Rec> = {}) => rootOf(
+    history('x', [
+      { year: 1000, corners: small, parentId: p },
+      { year: 1300, corners: small, parentId: q },
+      { year: 1500, corners: small, parentId: q },
+      { year: 1700, corners: small, parentId: p },
+    ]),
+    history('k', [{ year: 1000, corners: other, parentId: p }]),
+    history('l', [{ year: 1000, corners: third, parentId: q }]),
+    history('p', [{ year: 1000, children: ['x', 'k'] }, { year: 1300, children: ['k'] }, { year: 1700, children: ['x', 'k'] }]),
+    history('q', [{ year: 1000, children: ['l'] }, { year: 1300, children: ['l', 'x'] }, { year: 1700, children: ['l'] }].map((r) => ({ ...r, ...qRecord }))),
+  );
+
+  it('選んだ錨の期間だけ上位領域が変わり、錨は残る', () => {
+    const root = base();
+    clean(root);
+    const after = committed(edit(root, 'x', 1300, { parent: 'older' }));
+    expect(yearsOf(after, 'x')).toEqual([1000, 1300, 1500, 1700]);
+    expect(parentsOf(after, 'x')).toEqual(['p', 'p', 'q', 'p']);
+    [0, 2, 3].forEach((i) => expect(entriesOf(after, 'x')[i]).toBe(entriesOf(root, 'x')[i]));
+    clean(after);
+  });
+
+  it('途中の錨へ写して次の錨と同じ中身になっても、次の錨は残る', () => {
+    const root = base();
+    const after = committed(edit(root, 'x', 1500, { parent: 'newer' }));
+    expect(yearsOf(after, 'x')).toEqual([1000, 1300, 1500, 1700]);
+    expect(parentsOf(after, 'x')).toEqual(['p', 'q', 'p', 'p']);
+    clean(after);
+  });
+
+  it('最上位の錨から写すと独立する', () => {
+    const root = rootOf(
+      history('x', [{ year: 1000, corners: small }, { year: 1300, corners: small, parentId: p }]),
+      history('k', [{ year: 1000, corners: other, parentId: p }]),
+      history('p', [{ year: 1000, children: ['k'] }, { year: 1300, children: ['k', 'x'] }]),
+    );
+    const after = committed(edit(root, 'x', 1300, { parent: 'older', name: 'older' }));
+    expect(parentsOf(after, 'x')).toEqual([undefined, undefined]);
+    clean(after);
+  });
+
+  it('写す上位領域が選んだ錨の年に記録を持たなければ、断る', () => {
+    const root = rootOf(
+      history('x', [{ year: 1000, corners: small }, { year: 1300, corners: small, parentId: p }]),
+      history('k', [{ year: 1300, corners: other, parentId: p }]),
+      history('p', [{ year: 1300, children: ['x', 'k'] }]),
+    );
+    const result = edit(root, 'x', 1000, { parent: 'newer' });
+    expect(result.status).toBe(PROCESS_STATUS.Rejected);
+    expect(result).toMatchObject({ message: '移動先の面情報が見つからないため、所属変更できません。' });
+  });
+
+  it('形を持つ末端が上位領域になる形では、選んだ錨の期間だけ直轄領ができる', () => {
+    const small2: readonly Corner[] = [['o1', -9, 2], ['o2', -5, 2], ['o3', -5, 6], ['o4', -9, 6]];
+    const inside: readonly Corner[] = [['i1', 2, 2], ['i2', 6, 2], ['i3', 6, 6], ['i4', 2, 6]];
+    const root = rootOf(
+      history('x', [{ year: 1000, corners: inside, parentId: p }, { year: 1300, corners: small2 }, { year: 1500, corners: small2, name: 'y' }]),
+      history('p', [{ year: 1000, children: ['x', 'd'] }, { year: 1300, corners: large }]),
+      history('d', [{ year: 1000, end: 1300, name: 'p 直轄領', corners: [['b', 10, 0], ['b2', 20, 0], ['c2', 20, 10], ['c', 10, 10]], parentId: p, directDomain: true }]),
+    );
+    const after = committed(edit(root, 'x', 1300, { parent: 'older', shape: 'older' }));
+    expect(parentsOf(after, 'x')).toEqual(['p', 'p', undefined]);
+    expect(entriesOf(after, 'x')[2]).toBe(entriesOf(root, 'x')[2]);
+    expect(entriesOf(after, 'p').map((e) => [e.start.year, featureOf(e).kind])).toEqual([[1000, 'aggregate'], [1500, 'leaf']]);
+    clean(after);
+  });
+});
+
+describe('錨編集: 選んだ錨のほかは変わらない（乱数の列）', () => {
+  const YEARS = [1000, 1100, 1200, 1300, 1400] as const;
+  const p = asFeatureId('p');
+  const q = asFeatureId('q');
+  const auto = createColorInfo(true, '#123456', '#202020', '#303030');
+  // 地物は左から並ぶ 3 つの面情報。右の境を細くした形は、右隣の辺との間が空くだけで、重ならない。
+  const cornersOf = (i: number, shape: number): readonly Corner[] => {
+    const x = i * 10;
+    const right = shape === 0 ? 10 : 10 - shape;
+    const r = (row: string): string => (shape === 0 ? `${row}${String(i + 1)}` : `${row}${String(i)}-${String(shape)}`);
+    return [[`l${String(i)}`, x, 0], [r('l'), x + right, 0], [r('h'), x + right, 10], [`h${String(i)}`, x, 10]];
+  };
+  const recordArb = fc.record({
+    name: fc.constantFrom('甲', '乙', '丙'),
+    look: fc.constantFrom(color, red, auto),
+    kindLabel: fc.constantFrom(undefined, '国', '州'),
+    referenceName: fc.constantFrom(undefined, '資料'),
+    detailDocument: fc.constantFrom(undefined, 'メモ'),
+    shape: fc.nat({ max: 2 }),
+    parent: fc.constantFrom(undefined, p, q),
+    gap: fc.boolean(),
+  });
+  const seriesArb = fc.tuple(fc.subarray([...YEARS], { minLength: 1 }), fc.array(recordArb, { minLength: 5, maxLength: 5 }));
+  const choicesArb = fc.dictionary(fc.constantFrom(...ANCHOR_EDIT_ITEMS), fc.constantFrom('older' as const, 'newer' as const), { minKeys: 1 });
+
+  it('ほかの錨の記録・錨の数・番号・始まりと終わりが変わらず、元に戻すと元の記録になる', () => {
+    let applied = 0;
+    fc.assert(fc.property(fc.array(seriesArb, { minLength: 3, maxLength: 3 }), fc.nat(), fc.nat(), choicesArb, (all, which, anchor, choices) => {
+      const leaves = all.map(([years, records], i) => history(`x${String(i)}`, years.map((year, k) => {
+        const { name, look, shape, parent, gap, kindLabel, referenceName, detailDocument } = records[k]!;
+        return {
+          year, name, color: look, corners: cornersOf(i, shape),
+          ...(gap ? { end: year + 50 } : {}),
+          ...(kindLabel === undefined ? {} : { kindLabel }),
+          ...(referenceName === undefined ? {} : { referenceName }),
+          ...(detailDocument === undefined ? {} : { detailDocument }),
+          ...(parent === undefined ? {} : { parentId: parent }),
+        };
+      })));
+      // 上位領域には、いつも居る下位領域を 1 つずつ持たせる。子の並びは年ごとの所属から作る。
+      const fixed = [
+        history('kp', [{ year: 1000, corners: [['kp1', 50, 0], ['kp2', 55, 0], ['kp3', 55, 5]], parentId: p }]),
+        history('kq', [{ year: 1000, corners: [['kq1', 60, 0], ['kq2', 65, 0], ['kq3', 65, 5]], parentId: q }]),
+      ];
+      const childrenAt = (parent: string, year: number): string[] => [...leaves, ...fixed].filter((h) => {
+        const entry = h.series.entries.filter((e) => e.start.year <= year).at(-1);
+        return entry !== undefined && (entry.end === null || year < entry.end.year) && featureOf(entry).parentId === parent;
+      }).map((h) => String(h.featureId));
+      const starts = YEARS.flatMap((year) => [year, year + 50]);
+      const parents = [p, q].map((id) => history(id, starts.map((year) => ({ year, children: childrenAt(id, year) }))));
+      const root = rootOf(...leaves, ...fixed, ...parents);
+      const target = leaves[which % leaves.length]!;
+      const entry = target.series.entries[anchor % target.series.entries.length]!;
+      const result = edit(root, String(target.featureId), entry.start.year, choices);
+      expect(result).not.toMatchObject({ status: PROCESS_STATUS.Rejected, kind: 'internal' });
+      if (result.status !== PROCESS_STATUS.Committed) return;
+      const command = maybeComposeAutoRecolor(result.command, root, entry.start);
+      const run = command.execute(root);
+      const after = run.state;
+      applied += 1;
+      const own = entriesOf(after, String(target.featureId));
+      for (const e of target.series.entries) {
+        const now = own.find((o) => o.anchor.id === e.anchor.id)!;
+        expect([now.start, now.end === null ? null : now.end]).toEqual([e.start, now === own.at(-1) || e.end !== null ? e.end : null]);
+        if (e !== entry) expect(now).toBe(e);
+      }
+      // ほかの面情報: 選んだ錨の年から塗り直した色のほかは、錨も中身も変わらない。
+      for (const h of [...leaves, ...fixed]) {
+        if (h === target) continue;
+        const now = entriesOf(after, String(h.featureId));
+        for (const e of h.series.entries) {
+          const same = now.find((o) => o.anchor.id === e.anchor.id)!;
+          if (e.start.year === entry.start.year) expect(placesOf(same)).toEqual(placesOf(e));
+          else expect(same.anchor).toBe(e.anchor);
+        }
+      }
+      expect(checkConsistency(after, calendar)).toEqual(checkConsistency(root, calendar));
+      expect(command.undo(after).state.histories).toEqual(root.histories);
+    }), { numRuns: 300 });
+    expect(applied).toBeGreaterThan(100);
+  });
+});

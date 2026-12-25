@@ -34,6 +34,8 @@ export const COMMAND_ID = {
    * 記録したい」は保存ボタンでは表せない（押しても無反応になる）。
    */
   EditCreateAnchorHere: 'edit.createAnchorHere',
+  /** 表示中の時点に効いている、選択中の地物の歴史の錨に、隣の錨の項目を写す（錨編集）。 */
+  EditAnchorItems: 'edit.anchorItems',
   ViewToggleViewMode: 'view.toggleViewMode',
   ViewZoomIn: 'view.zoomIn',
   ViewZoomOut: 'view.zoomOut',

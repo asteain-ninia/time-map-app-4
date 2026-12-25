@@ -19,6 +19,7 @@ import type { NextTargetPreference } from '../domain/selection';
 import { PROCESS_STATUS, type ProcessResult } from '../domain/consistency/index';
 import { addParentNotSettledNote } from './add-settle-note';
 import { openMovedDestinationsInLedger } from './discovery/open-moved-destinations';
+import { ringEditNotInNewerText } from './ring-edit/newer-anchors';
 import { APP_STRINGS } from './shell/strings';
 import type { SplitEditProposal } from '../domain/knife/index';
 import type { MergeProposal } from '../domain/merge/index';
@@ -69,6 +70,7 @@ export interface ToolHostDeps {
   readonly recordCommit: RecordCommit;
   readonly calendar: Calendar;
   readonly announceResult: (text: string) => void;
+  readonly announceAfterResult: (text: string) => void;
   /** いま描いているカメラと画面の大きさ（地図がまだ載っていなければ null）。結合と所属変更のクリックが、描かれている地物を引くのに使う。 */
   readonly readCamera: () => { readonly camera: Camera; readonly viewport: Viewport } | null;
 }
@@ -103,6 +105,7 @@ export function useToolHost({
   recordCommit,
   calendar,
   announceResult,
+  announceAfterResult,
   readCamera,
 }: ToolHostDeps): ToolHost {
   // 表示条件（種別・深さ・個別の非表示。FR-113）で隠れていない地物か。深さ 0 で上位領域にまとめて描いている末端地物は、
@@ -365,17 +368,17 @@ export function useToolHost({
     (result: ProcessResult<DomainRoot>, snapshot: RingFeatureSnapshot) => {
       if (result.status !== PROCESS_STATUS.Committed) return;
       const fid = snapshot.feature?.id;
-      recordCommit(
-        result,
-        fid !== undefined ? { featureId: fid } : undefined,
-        store.getState().currentTime,
-      );
+      const { domain: before, currentTime } = store.getState();
+      recordCommit(result, fid !== undefined ? { featureId: fid } : undefined, currentTime);
       // 配置した頂点が既存の頂点へ吸着して共有頂点になったら、そのことを「直前の結果」に出す（B671。地物の追加と同じ。
       // `recordCommit` の「穴・飛び地の追加を実行しました」を、共有したときだけ上書きする）。
       const shared = snapshot.reusedVertices?.length ?? 0;
       if (shared > 0) announceResult(APP_STRINGS.ringAddedWithSharedVertices(shared));
+      // より新しい年の歴史の錨へは反映しないことを、結果の後ろに続ける（B669）。
+      const newer = fid === undefined ? '' : ringEditNotInNewerText(before, store.getState().domain, fid, currentTime);
+      if (newer !== '') announceAfterResult(newer);
     },
-    [recordCommit, store, announceResult],
+    [recordCommit, store, announceResult, announceAfterResult],
   );
 
   // DRILL COMMIT (教訓 5.11 / U12): record as one history unit and promote the NEW

@@ -40,6 +40,7 @@ import { YearMonthDayInput } from '../timeline/YearMonthDayInput';
 
 import { diffSentence, featureInSnapshot, type AnchorRow } from './anchor-diff';
 import type { AnchorDeleteDescription, AnchorIntervalEditIntent, ImmediateIntervalIntent } from './contracts';
+import { ANCHOR_EDIT_STRINGS } from './anchor-edit-strings';
 import { cascadedImpactLines, type CascadedImpact } from './end-here-impact';
 import type { AnchorDeleteOutcome } from './existence-status';
 import type { IntervalDraft, IntervalReading } from './interval-draft';
@@ -109,6 +110,8 @@ export interface IntervalEditing {
   readonly onDeleteAnchor: (intent: ImmediateIntervalIntent, onRefused: (message: string) => void) => void;
   /** 開始・終了の欄に入力した文字の履歴の印。変わったら履歴を捨てる（名前などの欄の印とは別の値）。 */
   readonly textHistoryKey: string;
+  /** この錨にほかの錨の項目を写す確認の画面を開く。未配線ならボタンを出さない。 */
+  readonly onEditItems?: (featureId: FeatureId, anchorId: AnchorId) => void;
 }
 
 export interface AnchorListProps {
@@ -434,6 +437,19 @@ export function AnchorList(props: AnchorListProps): JSX.Element {
           style={{ height: `${Math.max(0, dataset.length - range.end) * ANCHOR_ROW_HEIGHT}px` }}
         />
       </ul>
+
+      {/* 名前や形も写すので、「存続期間を編集」の欄の外に置く（中に置くと、欄を閉じている間は見えない）。写し元の無い
+          最後の 1 本では出さない。 */}
+      {intervalEditing?.onEditItems !== undefined && selectedEntry !== null && !soleAnchor && (
+        <button
+          type="button"
+          className="anchor-list__edit-items"
+          data-testid={`anchor-edit-open-${selectedEntry.anchor.id}`}
+          onClick={() => intervalEditing.onEditItems?.(intervalEditing.featureId, selectedEntry.anchor.id)}
+        >
+          {ANCHOR_EDIT_STRINGS.openButton}
+        </button>
+      )}
 
       {intervalEditing !== undefined && selectedEntry !== null && intervalEditing.draft.anchorId === selectedEntry.anchor.id && (
         // 選ばれている錨 1 本ぶんだけ。欄の値は右サイドバーの下書きが持つので、保存で年が変わっても作り直さない

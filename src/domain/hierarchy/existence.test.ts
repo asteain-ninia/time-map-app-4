@@ -38,6 +38,8 @@ import {
   existenceIndexOf,
   existenceIntervals,
   existingFeatures,
+  recordedChildrenAt,
+  recordedChildrenWithin,
   existingSlice,
   existingSliceAt,
   featuresWithOtherVertices,
@@ -336,6 +338,42 @@ describe('記録はあるのに存在しない理由と、下位領域として�
     const dd = existenceIndexOf(endOnly(withDirectDomain(), 'B', 2000), calendar);
     // 直轄領は、上位領域が居ない年も記録で数える（決まり 2 と 3 が循環しないため）。
     expect(text(countedAsChildIntervals(dd, fid('D')))).toBe('1500-');
+  });
+});
+
+describe('記録の所属から導く下位領域（問 2 の段 Q2-13。書かれた一覧の代わりに読む）', () => {
+  const own = (id: string, start: number, end: number | null, feature: Feature, vertices: readonly Vertex[] = []): FeatureHistory => ({
+    featureId: fid(id),
+    series: { entries: [{ anchor: anchorOf(`${id}@${String(start)}`, [feature], vertices), start: timePointYear(start), end: end === null ? null : timePointYear(end) }] },
+  });
+  const leafOf = (id: string, start: number, end: number | null, parent: string): FeatureHistory => {
+    const { feature, vertices } = leafTile(id, 0, 0, 5, 5, parent);
+    return own(id, start, end, feature, vertices);
+  };
+  // P の一覧はわざと空にする。答えは一覧でなく、指している側の記録から出る。
+  const histories = [
+    own('P', 1000, 1500, aggregate('P', [])),
+    leafOf('b', 1000, 1200, 'P'),
+    leafOf('a', 1100, null, 'P'),
+    leafOf('q', 1000, null, 'Q'),
+    own('空の国', 1000, null, aggregate('空の国', [], 'P')),
+  ];
+  const index = existenceIndexOf(histories, getCalendar('gregorian'));
+  const at = (year: number) => recordedChildrenAt(index, fid('P'), timePointYear(year)).map(String);
+  const within = (start: number, end: number | null) =>
+    recordedChildrenWithin(index, fid('P'), [{ start: timePointYear(start), end: end === null ? null : timePointYear(end) }]).map(String);
+
+  it('その年に指している地物を、記録の並びの順に返す。存在しない集約地物も入り、終わった年は入らない', () => {
+    expect(at(1000)).toEqual(['b', '空の国']);
+    expect(at(1100)).toEqual(['b', 'a', '空の国']);
+    expect(at(1200)).toEqual(['a', '空の国']);
+    expect(at(999)).toEqual([]);
+  });
+
+  it('区間のどこかの年に指している地物を 1 度ずつ返す。区間の終わりの年から指す地物は入らない', () => {
+    expect(within(1000, 1100)).toEqual(['b', '空の国']);
+    expect(within(1050, 1150)).toEqual(['b', 'a', '空の国']);
+    expect(within(1200, null)).toEqual(['a', '空の国']);
   });
 });
 

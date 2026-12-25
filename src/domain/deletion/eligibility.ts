@@ -13,9 +13,11 @@
 // 結果は構造化して返す（削除可能 / 拒否 + 拒否理由の種別 + 関わる地物の ID）。拒否理由は日本語の文
 // （messages.ts）と、機械可読な値（this kind）の両方で扱える（教訓 5.26 / FR-115）。
 
+import { overlapsAny } from '../affiliation/series-intervals';
 import { scrubReferences } from '../affiliation/vanished-references';
 import type { Feature } from '../feature';
 import type { FeatureId } from '../ids';
+import { aggregateRecordIntervals, existenceIndexOf } from '../hierarchy/existence';
 import { buildForest } from '../hierarchy/forest';
 import { createAggregateShapeMemo, validateHierarchy } from '../hierarchy/validate';
 import type { FeatureHistory } from '../persistence/serialize';
@@ -53,33 +55,13 @@ export type DeleteVerdict =
       readonly featureIds: readonly FeatureId[];
     };
 
-/** A reference to the target across one anchor: the parents and children that point at it. */
-export interface AnchorReferences {
-  /** This anchor lists the target as a direct child of these aggregates (下位領域参照元). */
-  readonly parentRefs: readonly FeatureId[];
-  /** This anchor has these features parented to the target (上位領域参照元 = the target's children). */
-  readonly childRefs: readonly FeatureId[];
-}
-
-/**
- * Enumerate, for one anchor's feature set, every BIDIRECTIONAL reference to
- * `targetId` (教訓 5.21: both directions, never one-sided):
- *   - childRefs: features whose parentId === target (the target's sub-regions),
- *   - parentRefs: aggregates whose childIds contain target (the target's parents).
- * Both lists are derived from the same forest so the relation is consistent.
- */
-export function referencesInAnchor(
-  features: readonly Feature[],
-  targetId: FeatureId,
-): AnchorReferences {
+/** 1 つの歴史の錨の地物のうち、`targetId` を上位領域に指しているもの（`targetId` の下位領域）。 */
+export function childRefsInAnchor(features: readonly Feature[], targetId: FeatureId): readonly FeatureId[] {
   // 自分の系列の錨は通常 1 地物だけ（B58）。参照は記録そのものから読み、同じ錨に親が
   // 居なくても数える。0・1 件では id の重複も並べ替えも起きないので、森を組む必要がない。
   if (features.length <= 1) {
     const feature = features[0];
-    return {
-      parentRefs: feature?.kind === 'aggregate' && feature.childIds.includes(targetId) ? [feature.id] : [],
-      childRefs: feature?.parentId === targetId ? [feature.id] : [],
-    };
+    return feature?.parentId === targetId ? [feature.id] : [];
   }
   // 複数の記録では従来どおり、重複 id の後勝ちと最初の位置を保つ。
   const forest = buildForest(features);
@@ -88,24 +70,28 @@ export function referencesInAnchor(
     const f = forest.byId.get(id);
     if (f?.parentId === targetId) childRefs.push(id);
   }
-  const parentRefs: FeatureId[] = [];
-  for (const id of forest.orderedIds) {
-    const f = forest.byId.get(id);
-    if (f !== undefined && f.kind === 'aggregate' && f.childIds.includes(targetId)) {
-      parentRefs.push(id);
-    }
-  }
-  return { parentRefs, childRefs };
+  return childRefs;
 }
 
-/** True iff some other feature references `targetId` in `features` (either direction). */
-export function hasReferencesInAnchor(
-  features: readonly Feature[],
+/**
+ * 記録 `histories` のどこかの年に、`targetId` と上位・下位の関係にある地物があるか（教訓 5.21: 両方向を見る）。
+ *   - 下位: どこかの歴史の錨で `targetId` を上位領域に指している地物がある。
+ *   - 上位: `targetId` が指している上位領域が、その年に集約地物の記録を持つ（上位領域の記録が無い年の所属は、読む側で
+ *     最上位と読むので数えない。B191）。
+ */
+export function isReferencedInAnyYear(
+  histories: readonly FeatureHistory[],
   targetId: FeatureId,
+  calendar: Calendar,
 ): boolean {
-  const refs = referencesInAnchor(features, targetId);
-  // 教訓 5.18: decide on the lengths, not a falsy short-circuit.
-  return refs.parentRefs.length > 0 || refs.childRefs.length > 0;
+  if (histories.some((h) => h.series.entries.some((e) => childRefsInAnchor(e.anchor.snapshot.features, targetId).length > 0))) {
+    return true;
+  }
+  const index = existenceIndexOf(histories, calendar);
+  return (index.spansOf.get(targetId) ?? []).some(
+    ({ parentId, interval }) =>
+      parentId !== undefined && overlapsAny(interval.start, interval.end, aggregateRecordIntervals(index, parentId), calendar),
+  );
 }
 
 /**
@@ -113,7 +99,7 @@ export function hasReferencesInAnchor(
  * 記録（`deleteFeatureFromHistories` の結果。確定が書くもの）。
  *
  * 1. 対象が、削除の前のどの歴史の錨にも載っていなければ `NotFound`（教訓 5.24）。
- * 2. どの歴史の錨でも、ほかの地物が対象を参照していなければ、無条件に許す（FR-41 の前段）。
+ * 2. どの年にも、対象と上位・下位の関係にある地物が無ければ（{@link isReferencedInAnyYear}）、無条件に許す（FR-41 の前段）。
  * 3. 参照があれば、削除の後の記録を、歴史の錨の始まりの時刻ごとに「その時刻に存在する地物」に束ね
  *    （`existingSlicesAtStarts`）、時刻ごとに U08 の検査（`validateHierarchy`。頂点の表つき）に掛ける。全部の時刻が
  *    通れば許し（再編許容）、どこかで不変条件に触れれば `ReorganizationImpossible` と、触れた地物の ID を返す。
@@ -135,21 +121,18 @@ export function judgeDeletion(
   // 削除が外すはずなので、外れていなければ言う。
   const presentInSomeYear = new Set<FeatureId>();
   let existsSomewhere = false;
-  let referencedSomewhere = false;
   for (const h of before) {
     for (const e of h.series.entries) {
-      const features = e.anchor.snapshot.features;
-      for (const f of features) {
+      for (const f of e.anchor.snapshot.features) {
         if (f.id === targetId) existsSomewhere = true;
         else presentInSomeYear.add(f.id);
       }
-      if (!referencedSomewhere && hasReferencesInAnchor(features, targetId)) referencedSomewhere = true;
     }
   }
   if (!existsSomewhere) {
     return { kind: DELETE_VERDICT.Rejected, reason: DELETE_REJECT.NotFound, featureIds: [targetId] };
   }
-  if (!referencedSomewhere || after === null) {
+  if (after === null || !isReferencedInAnyYear(before, targetId, calendar)) {
     return { kind: DELETE_VERDICT.Allowed };
   }
 

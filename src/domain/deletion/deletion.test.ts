@@ -18,12 +18,12 @@ import { timePointYear } from '../time/time-point';
 
 import { deleteFeatureFromHistories } from './bundle';
 import {
+  childRefsInAnchor,
   DELETE_REJECT,
   DELETE_VERDICT,
-  hasReferencesInAnchor,
   isDeletable,
+  isReferencedInAnyYear,
   judgeDeletion,
-  referencesInAnchor,
   type DeleteVerdict,
 } from './eligibility';
 import { deleteRejectMessage } from './messages';
@@ -237,8 +237,9 @@ describe('judgeDeletion（削除の判定。全部の年を通して見る。FR-
       { features: [solo1.feature], vertices: solo1.vertices },
       { features: [agg2, solo2.feature, other2.feature], vertices: [...solo2.vertices, ...other2.vertices] },
     );
-    expect(hasReferencesInAnchor([agg2, solo2.feature, other2.feature], fid('solo'))).toBe(true);
-    expect(hasReferencesInAnchor([solo1.feature], fid('solo'))).toBe(false);
+    expect(isReferencedInAnyYear(histories, fid('solo'), calendar)).toBe(true);
+    const alone = ownSeriesOfSlices(calendar, { features: [solo1.feature], vertices: solo1.vertices });
+    expect(isReferencedInAnyYear(alone, fid('solo'), calendar)).toBe(false);
     expect(isDeletable(judge(histories, fid('solo')))).toBe(true);
   });
 
@@ -247,7 +248,7 @@ describe('judgeDeletion（削除の判定。全部の年を通して見る。FR-
     const { features, vertices, centerId } = aggregateRingWithCenter();
     const histories = ownSeriesOfSlices(calendar, { features, vertices });
     // 真ん中は agg の下位領域なので、削除の後の検査（手順 3）を通る。
-    expect(hasReferencesInAnchor(features, centerId)).toBe(true);
+    expect(isReferencedInAnyYear(histories, centerId, calendar)).toBe(true);
     expect(judge(histories, centerId).kind).toBe(DELETE_VERDICT.Allowed);
   });
 
@@ -262,11 +263,18 @@ describe('judgeDeletion（削除の判定。全部の年を通して見る。FR-
     expect(message).toContain('整合性');
   });
 
-  it('referencesInAnchor は両方向を並べる', () => {
-    const { features } = aggregateOfTwoLeaves();
-    const refsToA = referencesInAnchor(features, fid('a'));
-    expect(refsToA.parentRefs).toEqual([fid('agg')]); // agg が a を下位領域の一覧に持つ。
-    const refsToAgg = referencesInAnchor(features, fid('agg'));
-    expect(new Set(refsToAgg.childRefs)).toEqual(new Set([fid('a'), fid('b')])); // a・b が agg を指す。
+  it('参照は両方向を見る（上位領域の側も下位領域の側も、下位領域の所属から読む）', () => {
+    const { features, vertices } = aggregateOfTwoLeaves();
+    const histories = ownSeriesOfSlices(calendar, { features, vertices });
+    expect(isReferencedInAnyYear(histories, fid('a'), calendar)).toBe(true); // a は agg の下位領域。
+    expect(isReferencedInAnyYear(histories, fid('agg'), calendar)).toBe(true); // a・b が agg を指す。
+    expect(new Set(childRefsInAnchor(features, fid('agg')))).toEqual(new Set([fid('a'), fid('b')]));
+  });
+
+  it('上位領域が集約地物として記録に居る年の無い所属は、参照に数えない（B191）', () => {
+    const child = leafTile('c', 0, 0, 10, 10, 'p');
+    const orphan = ownSeriesOfSlices(calendar, { features: [child.feature], vertices: child.vertices });
+    expect(isReferencedInAnyYear(orphan, fid('c'), calendar)).toBe(false);
+    expect(isReferencedInAnyYear(orphan, fid('p'), calendar)).toBe(true);
   });
 });

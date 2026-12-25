@@ -58,8 +58,11 @@ import {
   existenceIntervals,
   firstOwnerHistories,
   keepsRecordedPresence,
+  recordedChildrenAt,
+  recordedChildrenWithin,
   type ExistenceIndex,
 } from '../hierarchy/existence';
+import { orderedLike } from '../hierarchy/child-lists';
 import type { AnchorId, FeatureId, VertexId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
@@ -226,26 +229,6 @@ function sameIdSet(a: readonly FeatureId[], b: readonly FeatureId[]): boolean {
   const set = new Set<FeatureId>(a);
   if (set.size !== a.length) return false;
   return b.every((id) => set.has(id));
-}
-
-/** 宣言の並びを保ち、足りない子は後ろへ足した並び。 */
-function orderedLike(derived: readonly FeatureId[], declared: readonly FeatureId[]): FeatureId[] {
-  const want = new Set<FeatureId>(derived);
-  const out: FeatureId[] = [];
-  const seen = new Set<FeatureId>();
-  for (const id of declared) {
-    if (want.has(id) && !seen.has(id)) {
-      seen.add(id);
-      out.push(id);
-    }
-  }
-  for (const id of derived) {
-    if (!seen.has(id)) {
-      seen.add(id);
-      out.push(id);
-    }
-  }
-  return out;
 }
 
 /**
@@ -668,6 +651,67 @@ function continueDirectDomainsWithParent(
   });
 }
 
+/**
+ * 上位領域の開始を前へ動かしたとき、増えた区間のうち既に州がある年にも、元の開始年の
+ * 直轄領の土地を持たせる（第93キュー B561）。州が無い年は従来の B74 が一枚の面にする。
+ * 元の開始年から始まる直轄領だけを写し、既に記録のある期間は上書きしない。
+ */
+function continueDirectDomainsBeforeParent(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+  parentId: FeatureId,
+  lead: readonly TimeInterval[],
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  const parent = before.find((h) => h.featureId === parentId);
+  if (parent === undefined || lead.length === 0) return after;
+  const index = existenceIndexOf(after, calendar);
+  const pointing = index.pointingAt.get(parentId) ?? [];
+  const ordinary = mergeIntervals(pointing.flatMap(({ childId, span }) =>
+    span.directDomainOf === undefined
+      ? intersectIntervals([span.interval], existenceIntervals(index, childId), calendar)
+      : []), calendar);
+  if (ordinary.length === 0) return after;
+  const recordedDomains = mergeIntervals(pointing.flatMap(({ span }) =>
+    span.directDomainOf === parentId ? [span.interval] : []), calendar);
+  const aggregate = aggregateRecordIntervals(index, parentId);
+  let current = after;
+  const within = new Map<FeatureId, readonly TimeInterval[]>();
+  for (const added of lead) {
+    const end = added.end;
+    if (end === null || !parent.series.entries.some((entry) =>
+      compare(entry.start, end, calendar) === 0 && entry.anchor.snapshot.features.some(
+        (f) => f.id === parentId && f.kind === FEATURE_KIND.Aggregate))) continue;
+    // 元の開始と一緒に始まる直轄領は一意に決まる場合だけ続ける。
+    const sources = before.flatMap((h) => h.series.entries.flatMap((entry) =>
+      compare(entry.start, end, calendar) === 0 && entry.anchor.snapshot.features.some(
+        (f) => f.id === h.featureId && f.parentId === parentId && isDirectDomainLeaf(f))
+        ? [{ id: h.featureId, entry }] : []));
+    const source = sources.length === 1 ? sources[0] : undefined;
+    const own = source === undefined ? undefined : current.find((h) => h.featureId === source.id);
+    if (source === undefined || own === undefined) continue;
+    const wanted = intersectIntervals(intersectIntervals([added], aggregate, calendar), ordinary, calendar);
+    const uncovered = subtractIntervals(subtractIntervals(wanted, recordedDomains, calendar), presenceOf(own.series, calendar), calendar);
+    if (uncovered.length === 0) continue;
+    const entries = [...own.series.entries];
+    for (const period of uncovered) {
+      const original = entries.findIndex((e) => e.anchor.id === source.entry.anchor.id);
+      // 直轄領の元の開始までつながるなら、元の歴史の錨の番号を保って開始だけ動かす。
+      if (original >= 0 && period.end !== null && compare(period.end, entries[original]!.start, calendar) === 0) {
+        const entry = entries[original]!;
+        entries[original] = createAnchorEntry(entry.anchor, period.start, entry.end);
+      } else {
+        const anchor = withUniqueAnchorId(entries, createAnchor(deriveAnchorId(own.featureId, period.start), source.entry.anchor.snapshot));
+        entries.push(createAnchorEntry(anchor, period.start, period.end));
+      }
+    }
+    const updated = { featureId: own.featureId, series: normalizeSeries(entries, calendar) };
+    current = current.map((h) => h === own ? updated : h);
+    within.set(own.featureId, mergeIntervals([...(within.get(own.featureId) ?? []), ...uncovered], calendar));
+  }
+  return within.size === 0 ? current : syncAggregateChildIds(current, [parentId], calendar, new Map([[parentId, within]]));
+}
+
 /** 終わりを外す・後ろへ延ばした期間で、元の上位領域の下へ戻る下位領域（5 回目の 1-1。B191 段階 4）。 */
 export interface RestoredChild {
   readonly featureId: FeatureId;
@@ -1029,11 +1073,11 @@ function coreEdit(
   // 区間（B74。{@link editFeatureInterval} が末端地物にする）は触らない。
   // B191 段階 4 以後は終わらせるときに子の所属を外さないので、延ばした区間に居て生の所属が F を指す子
   // （直轄領を除く）は、書き換えなしにそのまま戻る。終わらせた年より後に加わって F を指す子も同じく戻る
-  // ので、`restored`（知らせの材料）は延ばした錨の子の並び（`childIds`）ではなく、実際の所属で数える。
-  // 子の並びは、段階 4 以前の旧記録（終わらせたときに所属を外す錨が書かれ、印なしで最上位になっている子）を
-  // 書き戻す相手を見つけるために読む。別の上位領域の下に居る子（所属が本当に変わって
+  // ので、`restored`（知らせの材料）は延ばした年の実際の所属で数える。
+  // 段階 4 以前の旧記録（終わらせたときに所属を外す錨が書かれ、印なしで最上位になっている子）を書き戻す相手は、
+  // 延ばした錨が編集の前に覆っていた年に F を指していた子から見つける。別の上位領域の下に居る子（所属が本当に変わって
   // いる記録）と、利用者が所属変更で最上位にした子（印 `topLevelByUser` あり。B184 / 所有者の答え
-  // 2026-11-08）は戻さず、子の並びから外す（下の揃え直し）。
+  // 2026-11-08）は戻さず、F の子の並びから外す（下の揃え直し）。
   // 自分の系列を持たない子（揃えずに開いたファイルで、延ばした錨の写しにそのまま居る下位領域）は、書き戻す
   // `setParentWithin` が系列を見つけずに何もしない。
   // 延ばした区間は **同じ錨（id も開始も同じ）の明示の終わりが後ろへ動いた分**で求める（GPT の審査 2）。
@@ -1042,17 +1086,28 @@ function coreEdit(
   // 編集（錨の数が減る）も対象にしない（消した錨の区間を 1 つ前の記録が埋めるのは、延ばすのとは別）。
   const gained = subtractIntervals(presenceOf(run.series, calendar), presenceOf(own.series, calendar), calendar);
   const endEdits = endEditsOf(own.series, written ?? run.series, featureId, calendar);
-  const grown = endEdits.flatMap(({ previousEnd, end, hadWrittenEnd }): TimeInterval[] =>
-    hadWrittenEnd && previousEnd !== null && endsBefore(previousEnd, end, calendar) ? [{ start: previousEnd, end }] : []);
-  const extended = intersectIntervals(grown, gained, calendar);
+  const grown = endEdits.flatMap(({ start, previousEnd, end, hadWrittenEnd }): { before: TimeInterval; added: TimeInterval }[] =>
+    hadWrittenEnd && previousEnd !== null && endsBefore(previousEnd, end, calendar)
+      ? [{ before: { start, end: previousEnd }, added: { start: previousEnd, end } }]
+      : []);
+  const extended = intersectIntervals(grown.map((g) => g.added), gained, calendar);
   const restored: RestoredChild[] = [];
   if (extended.length > 0) {
-    const trace = new Set<FeatureId>();
-    run.series.entries.forEach((entry, i) => {
-      if (!overlapsAny(entry.start, effectiveEnd(run.series.entries, i, calendar), extended, calendar)) return;
+    const indexBefore = existenceIndexOf(histories, calendar);
+    const yearsBeforeEnd = grown.flatMap(({ before, added }) => (overlapsAny(added.start, added.end, extended, calendar) ? [before] : []));
+    // 知らせに並べる名前の順だけは、その年の歴史の錨に書かれた一覧の順に合わせる。
+    const writtenOrder = own.series.entries.flatMap((entry) => {
       const self = entry.anchor.snapshot.features.find((f) => f.id === featureId);
-      if (self?.kind === FEATURE_KIND.Aggregate) for (const c of self.childIds) trace.add(c);
+      return self?.kind === FEATURE_KIND.Aggregate && insideAny(entry.start, yearsBeforeEnd, calendar) ? self.childIds : [];
     });
+    const trace = orderedLike(
+      recordedChildrenWithin(
+        indexBefore,
+        featureId,
+        intersectIntervals(aggregateRecordIntervals(indexBefore, featureId), yearsBeforeEnd, calendar),
+      ),
+      writtenOrder,
+    );
     // 旧記録の互換: 印なし最上位の子だけ所属を書き戻す（段階 4 以後の記録では何も起きない）。
     const writtenBack = new Map<FeatureId, readonly TimeInterval[]>();
     for (const childId of trace) {
@@ -1062,8 +1117,7 @@ function coreEdit(
       writtenBack.set(childId, next.intervals);
     }
     // 戻る子を実際の所属で数える: 延ばした区間のうち F が実際に居る年に居て、生の所属が F を指す子
-    // （直轄領を除く）。終わらせた年より後に加わった子は延ばした錨の子の並びに居ないので、並びではなく
-    // 所属で数える。空の錨を延ばしただけの年（F が居ない年）は戻る年ではない。
+    // （直轄領を除く。終わらせた年より後に加わった子も入る）。空の錨を延ばしただけの年（F が居ない年）は戻る年ではない。
     const returning = new Map<FeatureId, TimeInterval[]>();
     const addReturning = (childId: FeatureId, intervals: readonly TimeInterval[]): void => {
       if (intervals.length === 0) return;
@@ -1087,14 +1141,14 @@ function coreEdit(
     for (const [childId, intervals] of writtenBack) {
       addReturning(childId, intersectIntervals(intervals, parentPresent, calendar));
     }
-    // 並びは延ばした錨の子の並びの順を先にし、並びに居ない子（後に加わった子）は戻る年の順に後ろへ。
-    const traceOrder = new Map([...trace].map((id, i) => [id, i] as const));
+    // 並びは、終わらせる前から居た子を先にし、後に加わった子は戻る年の順に後ろへ。
+    const traceOrder = new Map(trace.map((id, i) => [id, i] as const));
     for (const [childId, intervals] of returning) {
       const merged = mergeIntervals(intervals, calendar);
       restored.push({ featureId: childId, from: merged[0]!.start, intervals: merged });
     }
     restored.sort((a, b) => {
-      const byTrace = (traceOrder.get(a.featureId) ?? trace.size) - (traceOrder.get(b.featureId) ?? trace.size);
+      const byTrace = (traceOrder.get(a.featureId) ?? trace.length) - (traceOrder.get(b.featureId) ?? trace.length);
       return byTrace !== 0 ? byTrace : compare(a.from, b.from, calendar);
     });
     // 延ばした錨の子の並びは終わらせる前のままなので、戻らなかった子（別の所へ移した子・居なくなった子）を
@@ -1311,6 +1365,10 @@ export function editFeatureInterval(
   const { gained, extended, endEdits } = first.value;
   const lead = subtractIntervals(gained, extended, calendar);
   const trail = yearsPastLastExistence(histories, featureId, endEdits, calendar);
+  // 州が先に開始を早めていた場合も、上位領域を早めるとその土地を失わない。
+  const beforeDirectContinuation = base;
+  if (isAggregate && lead.length > 0) base = continueDirectDomainsBeforeParent(histories, base, featureId, lead, calendar);
+  const continuedDirectDomains = changedHistoryIds(beforeDirectContinuation, base);
   if (isAggregate && lead.length + trail.length > 0) {
     // **下位領域の居ない区間は、隣の年の下位領域を合わせた形の末端地物にする**（B74。所有者の答え 2026-12-10）。開始年を
     // 前へ動かした分は区間の終わりの年（下位領域ができた最初の年）の形。終了年を編集した分は、上で下位領域を元の所属へ
@@ -1400,7 +1458,7 @@ export function editFeatureInterval(
     // **すぐ前と中身が同じになった歴史の錨を消す**（仮決定 64。`absorb-repeated-anchors.ts`）。土地を返す・作り替える段が
     // 割った片も、編集の前からあった歴史の錨も、最後の記録と編集の前の記録を比べてここでまとめて見る。
     histories: finalHistories,
-    landRewritten: changedHistoryIds(settled, leafParents.histories),
+    landRewritten: [...new Set([...continuedDirectDomains, ...changedHistoryIds(settled, leafParents.histories)])],
     promoted: supplementPromotedGuests(
       histories, finalHistories, featureId, first.value.lost,
       stillPresentChildren(histories, finalHistories, featureId, first.value.lost, first.value.promoted, calendar), calendar,
@@ -1594,8 +1652,8 @@ function laterChildrenLeftTopLevel(
 }
 
 /**
- * 錨 `entry` の中の地物 `featureId` の **中身**（比べるための文字列。居なければ空）。子の並び（`childIds`）は、並べた順に
- * よらず、どの下位領域が載っているかだけを比べる（B261）。頂点は id でなく座標で比べる（id を付け替えただけの錨を同じと読む）。
+ * 錨 `entry` の中の地物 `featureId` の **中身**（比べるための文字列。居なければ空）。下位領域は、書かれた一覧ではなく、
+ * 渡された `children`（その錨の始まりに `featureId` を指している地物。順に依らない）で比べる（B261）。頂点は id でなく座標で比べる（id を付け替えただけの錨を同じと読む）。
  * 座標は「同じ点か」で比べる（`samePointKey`。開発ガイド §5.107）: 同じ点の体は表記が 2 通り（経度 180 と -180）・
  * 末尾の桁が 2 通り（目盛りの外と目盛りの上）あり、分割・結合が後ろの錨へ名前だけを替えて引き継ぐと、動かして
  * いない頂点の体が錨のあいだで書き方だけ違う形になる。それを中身の違いと読むと、帳簿のために割っただけの錨を
@@ -1607,6 +1665,7 @@ function recordContentKey(
   entry: AnchorEntry,
   featureId: FeatureId,
   parentId: FeatureId | undefined,
+  children: readonly FeatureId[],
   besidesShape: boolean,
 ): string {
   const self = entry.anchor.snapshot.features.find((f) => f.id === featureId);
@@ -1615,11 +1674,10 @@ function recordContentKey(
     const c = entry.anchor.snapshot.vertices.byId.get(value as VertexId)?.coordinate;
     return c === undefined ? '' : samePointKey(c);
   };
-  // 所属は地物の欄から外して先頭に置く（読み替えた所属と、欄の並びの違いで食い違わないように）。
-  return JSON.stringify([parentId ?? null, self], (key, value: unknown) => {
-    if (key === 'parentId') return undefined;
-    if (besidesShape && (key === 'childIds' || key === 'shape' || key === 'vertexIds' || key === 'vertexId')) return undefined;
-    if (key === 'childIds' && Array.isArray(value)) return [...new Set(value.map(String))].sort();
+  // 所属と下位領域は地物の欄から外して先頭に置く（読み替えた所属と、欄の並びの違いで食い違わないように）。
+  return JSON.stringify([parentId ?? null, besidesShape ? [] : children.map(String).sort(), self], (key, value: unknown) => {
+    if (key === 'parentId' || key === 'childIds') return undefined;
+    if (besidesShape && (key === 'shape' || key === 'vertexIds' || key === 'vertexId')) return undefined;
     if (key === 'vertexIds' && Array.isArray(value)) return value.map(coordOf);
     if (key === 'vertexId') return coordOf(value);
     return value;
@@ -1666,9 +1724,11 @@ export function recordChangeFlags(
     }
     return p;
   };
+  let index: ExistenceIndex | undefined;
+  const getIndex = (): ExistenceIndex => (index ??= existenceIndexOf(histories, calendar));
   const existsWithin = (entry: AnchorEntry, i: number): boolean =>
     intersectIntervals(
-      existenceIntervals(existenceIndexOf(histories, calendar), featureId),
+      existenceIntervals(getIndex(), featureId),
       [{ start: entry.start, end: effectiveEnd(entries, i, calendar) }],
       calendar,
     ).length > 0;
@@ -1691,8 +1751,10 @@ export function recordChangeFlags(
     ) {
       parentId = previousParent;
     }
-    const key = recordContentKey(entry, featureId, parentId, besidesShape);
-    const besides = self?.kind === FEATURE_KIND.Aggregate ? recordContentKey(entry, featureId, parentId, true) : undefined;
+    const isAggregate = self?.kind === FEATURE_KIND.Aggregate;
+    const children = isAggregate && !besidesShape ? recordedChildrenAt(getIndex(), featureId, entry.start) : [];
+    const key = recordContentKey(entry, featureId, parentId, children, besidesShape);
+    const besides = isAggregate ? recordContentKey(entry, featureId, parentId, [], true) : undefined;
     // 集約地物で下位領域だけが違うなら、存在する年のある錨だけを数える。
     const changed = self !== undefined && (i === 0 || afterGap || (
       key !== previousKey && (besides === undefined || besides !== previousBesides || existsWithin(entry, i))

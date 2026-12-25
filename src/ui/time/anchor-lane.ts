@@ -136,13 +136,22 @@ export function aggregateAnchorLane(
   const min = view.min as number;
   const scale = width / span;
   const starts = source.starts;
+  // 普通の表示窓は半開。時間軸そのものの終端だけを最後の列に含める。
+  // 浮動小数点の積で右端が偶然幅未満になっても重複して数えない。
+  const max = view.max as number;
+  const limit = lowerBound(starts, max);
   let inView = 0;
-  for (let i = 0; i < starts.length; i += 1) {
+  for (let i = 0; i < limit; i += 1) {
     const x = ((starts[i] as number) - min) * scale;
     if (x < 0 || x >= width) continue;
     const column = x | 0;
     counts[column] = (counts[column] as number) + 1;
     inView += 1;
+  }
+  if (view.includesTimelineEnd === true) {
+    const terminalCount = upperBound(starts, max) - limit;
+    counts[width - 1] = (counts[width - 1] as number) + terminalCount;
+    inView += terminalCount;
   }
 
   let maxCount = 0;
@@ -259,6 +268,13 @@ export function yearAtPixel(
   return timePointYear(denormalize(day as Normalized, calendar).year);
 }
 
+/** 押した列・許容範囲の右端は半開。時間軸の終端へ届いたときだけ閉じる。 */
+function rightBoundOfHit(starts: Float64Array, view: TimeBarView, hi: number): number {
+  return view.includesTimelineEnd === true && hi === (view.max as number)
+    ? upperBound(starts, hi)
+    : lowerBound(starts, hi);
+}
+
 /**
  * `px` の前後 {@link LANE_HIT_TOLERANCE_PX} に入る錨を **二分探索** で数える
  * （§F.2 のヒットテスト）。5 万錨でも O(log n) で、受け入れ条件の 1ms を素直に満たす。
@@ -285,28 +301,21 @@ export function laneHitTest(
     const colLo = Math.max(min, pixelToDay(column, view));
     const colHi = Math.min(max, pixelToDay(column + 1, view));
     if (colHi > colLo) {
-      // **列も半開区間 [colLo, colHi) で数える**（2026-09-07 の最終手直し）。
-      // 集計（`aggregateAnchorLane`）は画素の列を半開区間で割り当てるので、`upperBound`
-      // で右端を含めると **時間軸の上限ちょうどに始まる錨**（集計は数えない）に
-      // 当たり判定だけが当たっていた ―― 印が 1 つも描かれていない列で「1 本ある」と
-      // 言うことになる。
+      // 集計と同じく列は半開区間。ただし時間軸そのものの終端は最後の列に入る。
       const cFirst = lowerBound(source.starts, colLo);
-      const cLast = lowerBound(source.starts, colHi) - 1;
+      const cLast = rightBoundOfHit(source.starts, view, colHi) - 1;
       if (cLast === cFirst && cFirst >= 0 && cFirst < source.starts.length) {
         return { kind: LANE_HIT.Single, count: 1, firstIndex: cFirst, lastIndex: cFirst };
       }
     }
   }
 
-  // ②それ以外は ±`tolerancePx` で数える。**視野の外の錨は数えない** ―― 集計（描画）は
-  // 半開区間 [min, max) で右端を捨てるのに、当たり判定だけが視野の外の錨に当たると、
-  // **見えていない錨へ飛ぶ**（描画 ⊇ ヒットが破れる）。
+  // ②それ以外は ±`tolerancePx` で数える。集計と同じ境界条件で視野外の錨を除く。
   const lo = Math.max(min, pixelToDay(px - tolerancePx, view));
   const hi = Math.min(max, pixelToDay(px + tolerancePx, view));
   if (hi <= lo) return NO_HIT;
   const first = lowerBound(source.starts, lo);
-  // 右端は集計と同じ半開（`max` ちょうどの錨は視野の外）。
-  const last = lowerBound(source.starts, hi) - 1;
+  const last = rightBoundOfHit(source.starts, view, hi) - 1;
   if (last < first) return NO_HIT;
   const count = last - first + 1;
   return {
@@ -428,7 +437,14 @@ export function runSegments(
       run.endDay === null ? view.pixelLength : dayToPixel(run.endDay, view);
     const startPx = Math.max(0, Math.min(view.pixelLength, rawStart));
     const endPx = Math.max(0, Math.min(view.pixelLength, rawEnd));
-    if (endPx <= startPx) continue;
+    if (endPx <= startPx) {
+      // 時間軸の終端で初めて存在する場合にも、その1画素を残す。
+      if (view.includesTimelineEnd === true && run.startDay === (view.max as number)
+        && (run.endDay === null || run.endDay > run.startDay)) {
+        out.push({ startPx: Math.max(0, view.pixelLength - 1), endPx: view.pixelLength, closed: false });
+      }
+      continue;
+    }
     // 「終わっている」帯かどうかを持たせる（司令塔の決定 (12)）。終端の印を
     // 錨の菱形と区別できる形で立てるために、描く側が必要とする。
     out.push({ startPx, endPx, closed: run.endDay !== null && rawEnd <= view.pixelLength });
