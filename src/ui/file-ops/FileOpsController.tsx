@@ -388,7 +388,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
 
   // このセッションで「上書きしてよい」と確認できた保存先。**確認は初回の 1 回だけ**にする
   // （毎回聞くと確認が儀式になり、読まずに押すようになる）。ここに載るのは
-  //   (a) 利用者が上書き確認で「上書き保存する」を押した先
+  //   (a) 利用者が上書き確認で「上書き保存する」を押した先（その保存をキャンセルしたら外す。B608）
   //   (b) 名前を付けて保存で利用者自身が選んだ先（main のネイティブダイアログが既に聞いている）
   // の 2 つだけ。**自動保存では載せない** — 自動保存が先に走ったせいで確認が一度も出ない、
   // という抜け道を作らないため。宣言がここにあるのは publishSaveStatus が読むからである。
@@ -962,9 +962,9 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         // 起こしていない操作で上書きしない）。更新するのは「最終保存」枠だけ。
         // A6: 別の文書へ移ったあとの完了も、いまの文書の状態行には書かない。
         if (info.origin === 'manual' && sameDocument) {
-          statusMessagesRef.current?.success(
-            OVERWRITE_STRINGS.saved(fileNameOf(path) ?? path),
-          );
+          const name = fileNameOf(path) ?? path;
+          if (info.backupFailed) statusMessagesRef.current?.notice(OVERWRITE_STRINGS.savedWithoutBackup(name));
+          else statusMessagesRef.current?.success(OVERWRITE_STRINGS.saved(name));
         }
       },
       // The SINGLE dirty basis (spec §B): the store's projectDirty, set by BOTH
@@ -1369,6 +1369,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       options: { readonly takeLatch: boolean },
     ): Promise<SaveOutcome> => {
       const savePath = contextRef.current.savePath;
+      let newlyConfirmed: string | null = null;
       if (savePath !== null && !overwriteConfirmedRef.current.has(savePath)) {
         const generationAtPrompt = contextGenRef.current;
         const confirmed = options.takeLatch
@@ -1393,12 +1394,19 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
           return { kind: SAVE_OUTCOME.DestinationChanged };
         }
         overwriteConfirmedRef.current.add(savePath);
+        newlyConfirmed = savePath;
         // 「確認済み」が増えると自動保存が動き出せるようになるので、素性を上げ直す。
         publishSaveStatus();
       }
       // 確認の間に読み込みが走って保存先が変わっている可能性があるので、needsSaveAs は
       // **いまの** context から取り直す（確認前の値を使うと別のファイルへ書きうる）。
       const outcome = await saveCommand(ports, needsSaveAs(contextRef.current));
+      // 続けて出た確認でキャンセルしたら、上書きの確認も済んでいない扱いに戻す（B608）。残すと、何も
+      // 書いていないのに自動保存が動き出し、次のティックで聞かずに上書きする。前の保存で確認済みの先は戻さない。
+      if (outcome.kind === SAVE_OUTCOME.Cancelled && newlyConfirmed !== null) {
+        overwriteConfirmedRef.current.delete(newlyConfirmed);
+        publishSaveStatus();
+      }
       reportSaveOutcome(outcome);
       return outcome;
     },
@@ -1600,6 +1608,11 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     // 断ったら理由を出す（B473）。黙ると、窓を閉じる操作が効かなかったようにしか見えない。縦横比を
     // 聞く画面は自分の中に出し、ほかは状態行に出す。
     const cleanup = registerWindowClose(async () => {
+      // 保存の前の確認を待つ保存は排他の鍵を取らない。先に見ないと、保存の終わりを待って、書けた直後に終了する（B609）。
+      if (preSaveWaitingRef.current) {
+        statusMessagesRef.current?.failure(CLOSE_REFUSED_STRINGS.blockedByDialog);
+        return false;
+      }
       const verdict = await runExclusive(() => quitGuard(ports));
       if (verdict !== undefined) return verdict;
       if (aspectPrompt.refuseClose()) return false;
@@ -1634,21 +1647,21 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   const registerBasemapReplace = props.registerBasemapReplace;
   useEffect(() => {
     if (api === null || registerBasemapReplace === undefined) return undefined;
-    const run = (): Promise<void> => {
-      // 選び始めの印。処理が終わる前に設定が閉じられたら（discard）、終わっても登録されない。
-      const ticket = staging.begin();
-      return runExclusive(() =>
-        runBasemapReplace({
+    const run = (): Promise<void> =>
+      runExclusive(() => {
+        // 選び始めの印。処理が終わる前に設定が閉じられたら（discard）、終わっても登録されない。排他の鍵を
+        // 取ってから付ける（続けて 2 回押したとき、捨てられる 2 回目が 1 回目の印を無効にしない。B611）。
+        const ticket = staging.begin();
+        return runBasemapReplace({
           // main opens the image dialog + reads the file; renderer gets bytes | null.
           pickImageBytes: () => api.openImage(),
           getBaseMap: () => store.getState().domain.baseMap,
-          applyReplacement: ({ source, meta, bytes }) => {
+          applyReplacement: ({ source, meta, bytes }) =>
             // バグ狩り 2026-11-08-4 の 1-4: 選んだ画像は **ここでは何も書き換えず、置くだけ**にする。
             // 設定の板の［保存］が、設定の変更と同じ 1 つの命令に入れて確定する（取り消しで戻る）。
             // ［キャンセル］は置いたものを捨てる。確定のあとの保存用・表示用のバイトは、下の購読が
             // 根の背景地図の参照から引いて合わせる（取り消し・やり直しでも同じ）。
-            staging.stage({ source, meta, bytes }, ticket);
-          },
+            staging.stage({ source, meta, bytes }, ticket),
           // FR-115: a rejected image surfaces its日本語 reason on the existing alert sink.
           notify: (message: string) => {
             if (typeof globalThis.alert === 'function') globalThis.alert(message);
@@ -1657,15 +1670,14 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
           confirmAspect: aspectPrompt.ask,
           correctImage: padImageToTarget,
           correctFailedNotice: BASEMAP_ASPECT_STRINGS.correctFailed,
-        }),
-      ).then((outcome) => {
+        });
+      }).then((outcome) => {
         // 増分 8E: 差し替えの結末を状態行へ（何が起きたか。補正したか・そのまま使ったか）。
         const result = outcome === undefined ? null : basemapReplaceResultText(outcome);
         if (result === null) return;
         if (result.tone === 'success') statusMessagesRef.current?.success(result.text);
         else statusMessagesRef.current?.notice(result.text);
       });
-    };
     const cleanup = registerBasemapReplace(run);
     return typeof cleanup === 'function' ? cleanup : undefined;
   }, [api, store, registerBasemapReplace, runExclusive, aspectPrompt]);

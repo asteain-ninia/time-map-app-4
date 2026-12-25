@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import type { GeoMultiPolygon } from '../domain/geometry/types';
 
 import type { Camera, Viewport } from './camera';
+import { DEFAULT_EDIT_HANDLE_STYLE } from './edit-handles-layer';
 import {
   type BuildOptions,
   type EvaluatedArea,
@@ -240,6 +241,75 @@ describe('受け入れ基準 3: aggregate derived shape (single resolution, 教�
     // Regression: the label was drawn in STYLE.fill (== the polygon) → invisible.
     expect(lbl?.fill).not.toBe(STYLE.fill);
     expect(lbl?.halo).toBeDefined();
+  });
+});
+
+// B595: 点と線の名前は地物の色で縁取りなしだったので、海や同じ色の国の上では見えなかった。
+describe('B595: 面・線・点の名前は、同じ文字の色と縁取りで書く', () => {
+  const point: EvaluatedFeature = {
+    kind: 'point', id: 'p', at: { lon: 0, lat: 0 }, style: STYLE, label: 'ミナ市', selected: false,
+  };
+  const line: EvaluatedFeature = {
+    kind: 'line', id: 'l', points: [{ lon: -10, lat: 0 }, { lon: 0, lat: 0 }, { lon: 10, lat: 0 }],
+    style: STYLE, label: '塩の道', selected: false,
+  };
+  const area: EvaluatedFeature = {
+    kind: 'area', id: 'a', shape: [[squareRing(0, 0, 20)]], style: STYLE, label: 'アルド王国', selected: false,
+  };
+  const labelOf = (f: EvaluatedFeature): LabelPrimitive => labels(buildFeaturePrimitives([f], opts()))[0]!;
+
+  it('文字の色と縁取りは 3 種類とも同じで、選択しても変わらない', () => {
+    const base = labelOf(area);
+    expect(base.halo).toBeDefined();
+    for (const f of [point, line, area]) {
+      for (const selected of [false, true]) {
+        const l = labelOf({ ...f, selected });
+        expect({ fill: l.fill, halo: l.halo }).toEqual({ fill: base.fill, halo: base.halo });
+      }
+    }
+  });
+
+  it('点の名前は、印とその選択の輪の右に、縦をそろえて置く', () => {
+    const l = labelOf(point);
+    const ring = DEFAULT_EDIT_HANDLE_STYLE.selectedRing;
+    const ringEdge = DEFAULT_EDIT_HANDLE_STYLE.vertexRadiusPx + ring.gapPx + ring.widthPx / 2;
+    expect(l.offsetPx!.x).toBeGreaterThan(Math.max(DEFAULT_SCREEN_SIZES.pointRadiusPx, ringEdge));
+    expect(l.offsetPx!.y).toBe(0);
+    expect(l.baseline).toBe('middle');
+  });
+
+  it('面の名前は、置く位置を中心に書く', () => {
+    const l = labelOf(area);
+    expect(l.at).toEqual({ lon: 0, lat: 0 });
+    expect([l.align, l.baseline, l.offsetPx]).toEqual(['center', 'middle', undefined]);
+  });
+
+  it('点と線は、本体が画面の左の外でも、名前が画面に届く間は残す', () => {
+    // 画面の左端は経度 -40（1 度 10px）。全角 10 字の名前は 120px。
+    const name = 'あいうえおかきくけこ';
+    const at = (lon: number): EvaluatedFeature[] => [
+      { ...point, at: { lon, lat: 0 }, label: name },
+      { ...line, points: [{ lon: lon - 5, lat: 0 }, { lon, lat: 0 }], label: name },
+    ];
+    const kept = (f: EvaluatedFeature[]): number => selectVisibleFeatures(f, CAM, VP, DEFAULT_SCREEN_SIZES).length;
+    expect(kept(at(-50))).toBe(2);
+    expect(kept(at(-60))).toBe(0);
+    // 右の外からは届かない。名前が無ければ残さない。
+    expect(kept(at(55))).toBe(0);
+    expect(kept(at(-50).map((f) => ({ ...f, label: '' })))).toBe(0);
+  });
+
+  it('面は、本体が画面の左右どちらの外でも、中央に置く名前が画面に届く間は残す', () => {
+    // 画面は経度 -40〜40（1 度 10px）で、余裕の 64px を足して -46.4〜46.4。名前の幅は上限の 240px なので、左右へ 12 度ずつ。
+    const at = (lon: number, label: string): EvaluatedFeature[] =>
+      [{ ...area, shape: [[squareRing(lon, 0, 1)]], label }];
+    const name = 'あ'.repeat(30);
+    const kept = (f: EvaluatedFeature[]): number => selectVisibleFeatures(f, CAM, VP, DEFAULT_SCREEN_SIZES).length;
+    for (const side of [-1, 1]) {
+      expect(kept(at(side * 52, name))).toBe(1);
+      expect(kept(at(side * 65, name))).toBe(0);
+      expect(kept(at(side * 52, ''))).toBe(0);
+    }
   });
 });
 

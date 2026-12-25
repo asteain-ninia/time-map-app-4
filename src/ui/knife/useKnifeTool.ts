@@ -262,6 +262,8 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
   } = options;
 
   const [state, setState] = useState<KnifeState>(idle);
+  const stateRef = useRef(state);
+  stateRef.current = state;
   const [message, setMessage] = useState<string | null>(null);
   const [conflictPaused, setConflictPaused] = useState(false);
   const [rejected, setRejected] = useState(false);
@@ -428,72 +430,69 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
   // side, 非継承側 = the other with U23 props), adapt to a U13 EditProposal carrying
   // the WHOLE split in one snapshot (FR-94), and run U13. Branch on the discriminated
   // result (受け入れ基準 6).
+  //
+  // 計算と結果の受け渡しは、`setState` の更新関数の外で行う。更新関数は React が何度呼んでもよい決まりで、
+  // StrictMode では 2 回呼ばれ、確定が 2 回記録される。局面は、進行表示を描く間に変わりうるので今の値を読む。
   const save = useCallback(
     (props: NewFeatureProperties) => {
-      setState((s) => {
-        if (s.phase !== KNIFE_PHASE.EnteringProperties) return s;
-        const feature = resolveFeature(s.targetId);
-        const store = resolveStore();
-        if (feature === undefined || feature.kind !== FEATURE_KIND.Leaf) {
-          setMessage(KNIFE_TOOL_TEXT.shapeUnresolvable);
-          return s;
-        }
-        const leaf: LeafFeature = feature;
-        const proposal = assembleSplitProposal({
-          target: leaf,
-          store: store.byId,
-          result: s.result,
-          choice: createInheritanceChoiceAt(s.inheritIndex),
-          nonInherited: props,
-          ids,
-          ...(reusableVertex === undefined ? {} : { reusable: reusableVertex() }),
-        });
-        const edit = toEditProposal(proposal, anchorTime());
-        const snapshot = edit.snapshot;
-        const outcome = startProcess(edit);
-        switch (outcome.status) {
-          case PROCESS_STATUS.Committed:
-            // 教訓 5.11: host swaps state + re-resolves selection from the snapshot
-            // (継承先 = inheritorFeatureId, 新規 = newFeature.id). Then discard ALL
-            // transient state (教訓 5.2). Defer side effects out of the updater.
-            queueMicrotask(() => {
-              // 記録の変化は、下の構え直しより先に描かれる。その 1 回で、自分の確定が変えた形を「切った後に
-              // 変わった」と読ませない（B581）。
-              cutShapeKeyRef.current = null;
-              onCommitted(outcome, snapshot);
-              // **道具は降りない**（B2）。次の対象を待つ構えへ戻す。
-              rearm();
-            });
-            return s;
-          case PROCESS_STATUS.ConflictsPending:
-            // FR-62: pause; the host opens the conflict flow. Keep the session
-            // (paused, not abandoned) until the conflict flow commits (the host re-arms the
-            // tool) or cancels (the host calls the resume below, B491). 片は切り直しで作り直すので、
-            // 継承先の選択は持ち越さない（切るたびに継承先を選ぶ画面で確かめる）。
-            queueMicrotask(() =>
-              onConflicts?.(outcome, edit, () => {
-                setState(backToDrawing);
-                setConflictPaused(false);
-                setCarriedFields(typedFieldsOf(props));
-              }),
-            );
-            setConflictPaused(true);
-            setMessage(null);
-            return s;
-          case PROCESS_STATUS.Rejected:
-            // FR-115 / 117: an internal-error (e.g. a guarded applyProposal throw on
-            // a stale inheritor) carries the「開発者へ報告」hint, matching add/conflict
-            // — never surface the raw internal message without the guidance.
-            setRejected(true);
-            setCarriedFields(typedFieldsOf(props));
-            setMessage(
-              outcome.kind === REJECTION_KIND.Internal
-                ? withReportHint(outcome.message)
-                : outcome.message,
-            );
-            return s;
-        }
+      const s = stateRef.current;
+      if (s.phase !== KNIFE_PHASE.EnteringProperties) return;
+      const feature = resolveFeature(s.targetId);
+      const store = resolveStore();
+      if (feature === undefined || feature.kind !== FEATURE_KIND.Leaf) {
+        setMessage(KNIFE_TOOL_TEXT.shapeUnresolvable);
+        return;
+      }
+      const leaf: LeafFeature = feature;
+      const proposal = assembleSplitProposal({
+        target: leaf,
+        store: store.byId,
+        result: s.result,
+        choice: createInheritanceChoiceAt(s.inheritIndex),
+        nonInherited: props,
+        ids,
+        ...(reusableVertex === undefined ? {} : { reusable: reusableVertex() }),
       });
+      const edit = toEditProposal(proposal, anchorTime());
+      const outcome = startProcess(edit);
+      switch (outcome.status) {
+        case PROCESS_STATUS.Committed:
+          // 記録の変化は、下の構え直しより先に描かれることがある。自分の確定が変えた形を「切った後に
+          // 変わった」と読ませない（B581）。
+          cutShapeKeyRef.current = null;
+          // 教訓 5.11: host swaps state + re-resolves selection from the snapshot
+          // (継承先 = inheritorFeatureId, 新規 = newFeature.id). Then discard ALL
+          // transient state (教訓 5.2).
+          onCommitted(outcome, edit.snapshot);
+          // **道具は降りない**（B2）。次の対象を待つ構えへ戻す。
+          rearm();
+          return;
+        case PROCESS_STATUS.ConflictsPending:
+          // FR-62: pause; the host opens the conflict flow. Keep the session
+          // (paused, not abandoned) until the conflict flow commits (the host re-arms the
+          // tool) or cancels (the host calls the resume below, B491). 片は切り直しで作り直すので、
+          // 継承先の選択は持ち越さない（切るたびに継承先を選ぶ画面で確かめる）。
+          setConflictPaused(true);
+          setMessage(null);
+          onConflicts?.(outcome, edit, () => {
+            setState(backToDrawing);
+            setConflictPaused(false);
+            setCarriedFields(typedFieldsOf(props));
+          });
+          return;
+        case PROCESS_STATUS.Rejected:
+          // FR-115 / 117: an internal-error (e.g. a guarded applyProposal throw on
+          // a stale inheritor) carries the「開発者へ報告」hint, matching add/conflict
+          // — never surface the raw internal message without the guidance.
+          setRejected(true);
+          setCarriedFields(typedFieldsOf(props));
+          setMessage(
+            outcome.kind === REJECTION_KIND.Internal
+              ? withReportHint(outcome.message)
+              : outcome.message,
+          );
+          return;
+      }
     },
     [
       resolveFeature,

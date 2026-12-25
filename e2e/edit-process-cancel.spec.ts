@@ -11,7 +11,7 @@ import { jumpToYear, launchApp, loadProject, worldToClient } from './helpers';
 import { EDITS, drag, selectA, writeProject } from './many-anchors';
 import { FRESH_LAUNCH } from './shared-launch';
 
-/** 計算の間に Ctrl+Z と Esc の両方を届ける長さになる、歴史の錨の数。 */
+/** 計算が画面へ譲り、進みの表示が出る長さになる、歴史の錨の数。 */
 const LONG = 8000;
 
 /** 進みの表示が一度でも描かれたかを、これから先の全部の描き替えで見る。 */
@@ -25,6 +25,37 @@ async function watchProcess(page: Page): Promise<() => Promise<boolean>> {
   return async () => (await page.locator('body').getAttribute('data-process-seen')) === 'true';
 }
 
+/**
+ * これから始まる計算を、最初に画面へ譲った所で止める。戻り値を呼ぶと続きが進む。
+ * 止めないと、計算の途中に届けたい操作が全部済む前に計算が終わり、重なりの解決の画面へ進むことがある。
+ *
+ * 計算の続きは、描画の合図と 100ms の時間切れの両方に同じ関数を渡して頼まれる（`useDeferredCommit.ts`）。
+ */
+async function pauseCalculation(page: Page): Promise<() => Promise<void>> {
+  await page.evaluate(() => {
+    const [timeout, frame] = [window.setTimeout, window.requestAnimationFrame];
+    const held = new Set<() => void>();
+    let lastFrame: unknown; // 最後に描画の合図へ渡された関数
+    window.requestAnimationFrame = (run) => {
+      lastFrame = run;
+      return frame.call(window, (time) => {
+        if (!held.has(run as () => void)) run(time);
+      });
+    };
+    window.setTimeout = ((run: () => void, ms?: number) => {
+      if (ms !== 100 || run !== lastFrame) return timeout.call(window, run, ms);
+      held.add(run);
+      return 0;
+    }) as typeof window.setTimeout;
+    window.addEventListener('e2e-resume-calculation', () => {
+      [window.setTimeout, window.requestAnimationFrame] = [timeout, frame];
+      for (const run of held) run();
+      held.clear();
+    }, { once: true });
+  });
+  return () => page.evaluate(() => { window.dispatchEvent(new Event('e2e-resume-calculation')); });
+}
+
 for (const edit of EDITS) {
   test(`B490: ${edit.name}の計算中は、ほかの操作を受けずに断り、Esc で取りやめると記録されない`, async () => {
     const path = writeProject(edit.other(), LONG);
@@ -35,6 +66,7 @@ for (const edit of EDITS) {
       const panel = page.getByTestId('edit-process');
       const status = page.getByTestId('statusbar-result');
 
+      const resume = await pauseCalculation(page);
       await edit.run(page);
       await expect(panel).toBeAttached({ timeout: 5_000 });
       // 離した後にマウスを動かし、何も無い所を押しても、計算も選択も変わらない。
@@ -49,6 +81,7 @@ for (const edit of EDITS) {
       await expect(panel).toHaveCount(0);
       await expect(status).toContainText(PROCESS_PROGRESS_STRINGS.cancelledEdit);
       await expect(page.getByTestId('app-active-feature')).toHaveText('a');
+      await resume();
       // 残りの計算が最後まで走る形だと、この間に重なりの解決の画面が出る。
       await page.waitForTimeout(2_000);
       await expect(page.getByTestId('conflict-dialog')).toHaveCount(0);
