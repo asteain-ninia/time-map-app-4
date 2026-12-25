@@ -206,7 +206,7 @@ describe('選択 heal の対称性: displayControl change → owner unresolvable
 });
 
 // =============================================================================
-// S4b — PRODUCTION wiring (FR-81 / docs 現状.md §5「owner lookup の結線」):
+// S4b — PRODUCTION wiring (FR-81 / 技術方針.md §6.3):
 // the REAL sidebar host (buildSidebarContent → PropertyPanelHost → PropertyPanel).
 //
 // ROOT CAUSE of the real-hardware symptom: PropertyPanelHost passed NO `ownerLookup`

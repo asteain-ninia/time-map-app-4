@@ -134,6 +134,7 @@ import {
 import { PROPERTY_STRINGS, PROPERTY_TEXT, detailDocumentTooLongMessage, featureKindJaLabel } from './messages';
 import type { DeselectApproval, DraftChangeGuard, PropertyDraftStatusStore, SettingsDraftProbe } from './draft-status';
 import type { NameFieldFocusStore } from './name-focus';
+import { usePanelScroll } from './usePanelScroll';
 import {
   DISPLAY_KIND,
   decideDisplay,
@@ -362,6 +363,8 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
 
   /** 素性欄の根。**地物を替えたらスクロール位置を先頭へ戻す**ために持つ（C5 の④）。 */
   const rootRef = useRef<HTMLDivElement | null>(null);
+  /** 本文（見出しと保存の列のあいだ）。ふだんはここがスクロールする。 */
+  const bodyRef = useRef<HTMLDivElement | null>(null);
 
   /** 名前の入力欄。作業のまとまりの送りがここへ焦点を入れる（設計書 §C.5）。 */
   const nameInputRef = useRef<HTMLInputElement | null>(null);
@@ -1266,12 +1269,12 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   // 旧: 前の地物で下のほうを見ていると、次の地物でも同じ位置から始まるので、名前欄が
   // 画面の外にある状態で開く。220 件を送る作業では毎回それが起きる。
   //
-  // **DOM を名前で探さない**（結合点 #3 の反省）。自分の根から**祖先をたどって最初に
-  // 実際にスクロールしている器**を見つけて戻す ―― 器が誰かは素性欄の関心事ではないので、
-  // 器の testid やクラスに依存しない形にしてある。
+  // **DOM を名前で探さない**（結合点 #3 の反省）。本文から**外へたどって最初に実際に
+  // スクロールしている器**を見つけて戻す ―― どこがスクロールするかは窓の高さで変わる
+  // （`usePanelScroll`）。根（`rootRef`）からたどると、その内側でスクロールする本文を通らない。
   useEffect(() => {
     if (targetFeatureId === null) return;
-    let el: HTMLElement | null = rootRef.current;
+    let el: HTMLElement | null = bodyRef.current ?? rootRef.current;
     while (el !== null) {
       if (el.scrollTop > 0 && el.scrollHeight > el.clientHeight) {
         el.scrollTop = 0;
@@ -1320,6 +1323,13 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     el.scrollIntoView({ block: 'center' });
     el.select();
   }, [nameFocusRequest, targetFeatureId]);
+
+  const absent = feature === null && absentName !== null && absentState !== null;
+  usePanelScroll(
+    rootRef,
+    bodyRef,
+    `${feature !== null ? 'present' : absent ? 'absent' : 'none'} ${String(intervalEditable)}`,
+  );
 
   // 錨表は、存在する年の素性欄と、存在しない年の案内の両方に出す（B268）。空の錨・下位領域の
   // 無い集約地物の錨を選ぶとその年へ移るので、不在の案内だけでは、その錨の開始年を動かす・
@@ -1414,7 +1424,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
           一手（この年に錨だけ作る）を文字で出す。 */}
       {editable && editPlan.savable && !valuesChanged && !intervalReading.changed && (
         <p
-          className="property-panel__save-reason"
+          className="property-panel__save-note"
           data-testid="save-no-change-note"
           title={
             editPlan.kind === EDIT_PLAN_KIND.NewAnchor
@@ -1466,31 +1476,33 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
         // （以後）に「選択された地物が見つかりません。」と出すと、押した操作が失敗した
         // ように読める（設計適合 指摘 5 / バグ狩り 2-3）。
         <>
-          <div className="property-panel__absent" data-testid="property-absent">
-            <div className="property-panel__head" data-testid="property-panel-head">
-              <div className="property-panel__title">
-                <span className="property-panel__name" data-testid="property-title-name">
-                  {absentName}
-                </span>
+          <div className="property-panel__main">
+            <div className="property-panel__absent" data-testid="property-absent">
+              <div className="property-panel__head" data-testid="property-panel-head">
+                <div className="property-panel__title">
+                  <span className="property-panel__name" data-testid="property-title-name">
+                    {absentName}
+                  </span>
+                </div>
               </div>
             </div>
-          </div>
-          {/* 本文の器は存在する年の枝と同じ位置に置く。空の錨を選んで不在の年へ移っても
-              錨表が作り直されず、焦点と開いた欄が残る（B268）。 */}
-          <div className="property-panel__body" data-testid="property-panel-body">
-            {/* **その年には存在しないことを先に言う**（B26。2026-11-03 の所有者の裁定）。年を動かしても
-                選択は保つので、素性の欄が無い理由と、戻れば続けられることをここで読ませる。錨表は
-                下に出す（B268）。どの年にも存在しない地物には「存在する年へ移ると」と言わない
-                （下の行が、どの年にも存在しないと言う）。 */}
-            {existence.kind !== 'never' && (
-              <p className="property-panel__guidance" data-testid="property-absent-year">
-                {PROPERTY_STRINGS.absentAtYear(formatTimePoint(currentTime))}
+            {/* 本文の器は存在する年の枝と同じ位置に置く。空の錨を選んで不在の年へ移っても
+                錨表が作り直されず、焦点と開いた欄が残る（B268）。 */}
+            <div className="property-panel__body" data-testid="property-panel-body" ref={bodyRef}>
+              {/* **その年には存在しないことを先に言う**（B26。2026-11-03 の所有者の裁定）。年を動かしても
+                  選択は保つので、素性の欄が無い理由と、戻れば続けられることをここで読ませる。錨表は
+                  下に出す（B268）。どの年にも存在しない地物には「存在する年へ移ると」と言わない
+                  （下の行が、どの年にも存在しないと言う）。 */}
+              {existence.kind !== 'never' && (
+                <p className="property-panel__guidance" data-testid="property-absent-year">
+                  {PROPERTY_STRINGS.absentAtYear(formatTimePoint(currentTime))}
+                </p>
+              )}
+              <p className="property-panel__guidance" data-testid="end-here-state">
+                {absentState}
               </p>
-            )}
-            <p className="property-panel__guidance" data-testid="end-here-state">
-              {absentState}
-            </p>
-            {anchorSection}
+              {anchorSection}
+            </div>
           </div>
           {intervalEditable && saveBar}
         </>
@@ -1498,111 +1510,114 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
         <GuidanceMessage decision={decision} />
       ) : (
         <>
-          {/* 見出しと編集時刻バッジ。**スクロールしても消えない**（設計書 §C.6）。 */}
-          <div className="property-panel__head" data-testid="property-panel-head">
-            <div className="property-panel__title">
-              <span className="property-panel__name" data-testid="property-title-name">
-                {shownName(feature)}
-              </span>
-              <span className="property-panel__kind" data-testid="property-title-kind">
-                {featureKindJaLabel(feature.kind)}
-              </span>
-            </div>
-            <div
-              className="property-panel__badge"
-              data-testid="edit-time-badge"
-              data-plan={editPlan.kind}
-            >
-              <span className="property-panel__badge-time" data-testid="edit-time-badge-time">
-                {editPlan.badgeTime}
-              </span>
-              <span className="property-panel__badge-sep" aria-hidden="true">
-                {EDIT_PLAN_STRINGS.badgeSeparator}
-              </span>
-              <span
-                className="property-panel__badge-note"
-                data-testid="edit-time-badge-note"
-                title={editPlan.badgeNote}
+          <div className="property-panel__main">
+            {/* 見出しと編集時刻バッジ。**スクロールしても消えない**（設計書 §C.6）。窓が低くて本文が
+                1 行分も残らないときだけ、本文と一緒にスクロールする（`usePanelScroll`）。 */}
+            <div className="property-panel__head" data-testid="property-panel-head">
+              <div className="property-panel__title">
+                <span className="property-panel__name" data-testid="property-title-name">
+                  {shownName(feature)}
+                </span>
+                <span className="property-panel__kind" data-testid="property-title-kind">
+                  {featureKindJaLabel(feature.kind)}
+                </span>
+              </div>
+              <div
+                className="property-panel__badge"
+                data-testid="edit-time-badge"
+                data-plan={editPlan.kind}
               >
-                {editPlan.badgeNote}
-              </span>
-            </div>
-          </div>
-
-          {/* **スクロールするのはここだけ**（2026-09-06、2 回目の手直し）。
-              見出しと保存列は重ねずに上下へ並べ、この本文が残りの高さを受け取る。
-              以前は見出しを `sticky; top`、保存列を `sticky; bottom` で **中身の上に
-              重ねて**いたので、保存列が育つ年（錨のない年は説明文＋ボタン 2 つで
-              103px）には、あいだの帯が 20px しか残らず **名前欄がどのスクロール位置
-              でもマウスで押せなかった**（教訓 5.61 の再々発）。重ねない作りなら、
-              保存列がいくら育っても本文がその上に残る。 */}
-          <div className="property-panel__body" data-testid="property-panel-body">
-            <div className="property-panel__actions">
-              <button
-                type="button"
-                data-testid="open-detail-button"
-                onClick={() => onOpenDetail?.(feature.id)}
-              >
-                {PROPERTY_STRINGS.openDetailButton}
-              </button>
+                <span className="property-panel__badge-time" data-testid="edit-time-badge-time">
+                  {editPlan.badgeTime}
+                </span>
+                <span className="property-panel__badge-sep" aria-hidden="true">
+                  {EDIT_PLAN_STRINGS.badgeSeparator}
+                </span>
+                <span
+                  className="property-panel__badge-note"
+                  data-testid="edit-time-badge-note"
+                  title={editPlan.badgeNote}
+                >
+                  {editPlan.badgeNote}
+                </span>
+              </div>
             </div>
 
-            <BasicInfoForm
-              feature={feature}
-              editable={editable}
-              values={draft.values}
-              onChange={patchDraft}
-              nameInputRef={nameInputRef}
-              onSubmit={handleSubmitField}
-              pristine={!dirty}
-              textHistoryKey={textHistory.key}
-              onEscape={focusLedger}
-              autoColorWentManual={autoColorWentManual}
-              onAutoColorWentManual={markAutoColorWentManual}
-              {...(props.paletteThemes ? { paletteThemes: props.paletteThemes } : {})}
-              {...(areaKm2 !== undefined ? { areaKm2 } : {})}
-              {...(lengthKm !== undefined ? { lengthKm } : {})}
-              {...(parentName !== undefined ? { parentName } : {})}
-              {...(existenceLabel !== undefined ? { existenceLabel } : {})}
-              {...(parentActions === null ? {} : parentActions)}
-              {...(endHereAction === null ? {} : endHereAction)}
-            />
+            {/* **スクロールするのはここだけ**（2026-09-06、2 回目の手直し）。
+                見出しと保存列は重ねずに上下へ並べ、この本文が残りの高さを受け取る。
+                以前は見出しを `sticky; top`、保存列を `sticky; bottom` で **中身の上に
+                重ねて**いたので、保存列が育つ年（錨のない年は説明文＋ボタン 2 つで
+                103px）には、あいだの帯が 20px しか残らず **名前欄がどのスクロール位置
+                でもマウスで押せなかった**（教訓 5.61 の再々発）。重ねない作りなら、
+                保存列がいくら育っても本文がその上に残る。 */}
+            <div className="property-panel__body" data-testid="property-panel-body" ref={bodyRef}>
+              <div className="property-panel__actions">
+                <button
+                  type="button"
+                  data-testid="open-detail-button"
+                  onClick={() => onOpenDetail?.(feature.id)}
+                >
+                  {PROPERTY_STRINGS.openDetailButton}
+                </button>
+              </div>
 
-            {anchorSection}
+              <BasicInfoForm
+                feature={feature}
+                editable={editable}
+                values={draft.values}
+                onChange={patchDraft}
+                nameInputRef={nameInputRef}
+                onSubmit={handleSubmitField}
+                pristine={!dirty}
+                textHistoryKey={textHistory.key}
+                onEscape={focusLedger}
+                autoColorWentManual={autoColorWentManual}
+                onAutoColorWentManual={markAutoColorWentManual}
+                {...(props.paletteThemes ? { paletteThemes: props.paletteThemes } : {})}
+                {...(areaKm2 !== undefined ? { areaKm2 } : {})}
+                {...(lengthKm !== undefined ? { lengthKm } : {})}
+                {...(parentName !== undefined ? { parentName } : {})}
+                {...(existenceLabel !== undefined ? { existenceLabel } : {})}
+                {...(parentActions === null ? {} : parentActions)}
+                {...(endHereAction === null ? {} : endHereAction)}
+              />
 
-            <DetailDocumentSection
-              // 下書きの作り直しは編集対象（`propertyEditorKey`）が変わったときだけ。パネルが
-              // 下書きを持つので、ここは key で閲覧/編集の一時状態だけ捨てる（教訓 5.2）。
-              key={`${String(targetFeatureId ?? 'none')}-${String(effectiveAnchorId ?? '')}`}
-              feature={feature}
-              editable={editable}
-              draft={draft.values.detailDocument}
-              onDraftChange={patchDetailDocument}
-              textHistoryKey={textHistory.key}
-            />
+              {anchorSection}
 
-            {/* **削除の入口 B**（設計書 §A.3 / 増分 7 の中身 5）。「すべての年から削除」は
-                取り返しがつかないので **畳んだ節の中**へ下ろす ―― 目立つ位置に置くのは
-                「この年で終了する」（入口 A、上の存続期間の行の隣）のほうである。
-                N-03 / K-6: このボタンだけが権限の関門を素通りしていて表示専用でも押せた。 */}
-            {onDeleteFeature !== undefined && (
-              <details className="property-panel__danger" data-testid="danger-zone">
-                <summary data-testid="danger-zone-summary">
-                  {PROPERTY_STRINGS.dangerZoneTitle}
-                </summary>
-                <DeleteFeatureButton
-                  target={{ kind: DELETE_TARGET_KIND.ActiveFeature, featureId: feature.id }}
-                  onConfirm={onDeleteFeature}
-                  refuseOpen={() => store.getState().refuseEditDuringLoad()}
-                  editable={editable && pendingDiscard === null}
-                  featureName={shownName(feature)}
-                  {...(props.resolveDeleteImpact === undefined
-                    ? {}
-                    : { resolveImpact: () => resolveDeleteImpactRef(feature.id) })}
-                  onModalChange={propertyModals.channel('delete-impact')}
-                />
-              </details>
-            )}
+              <DetailDocumentSection
+                // 下書きの作り直しは編集対象（`propertyEditorKey`）が変わったときだけ。パネルが
+                // 下書きを持つので、ここは key で閲覧/編集の一時状態だけ捨てる（教訓 5.2）。
+                key={`${String(targetFeatureId ?? 'none')}-${String(effectiveAnchorId ?? '')}`}
+                feature={feature}
+                editable={editable}
+                draft={draft.values.detailDocument}
+                onDraftChange={patchDetailDocument}
+                textHistoryKey={textHistory.key}
+              />
+
+              {/* **削除の入口 B**（設計書 §A.3 / 増分 7 の中身 5）。「すべての年から削除」は
+                  取り返しがつかないので **畳んだ節の中**へ下ろす ―― 目立つ位置に置くのは
+                  「この年で終了する」（入口 A、上の存続期間の行の隣）のほうである。
+                  N-03 / K-6: このボタンだけが権限の関門を素通りしていて表示専用でも押せた。 */}
+              {onDeleteFeature !== undefined && (
+                <details className="property-panel__danger" data-testid="danger-zone">
+                  <summary data-testid="danger-zone-summary">
+                    {PROPERTY_STRINGS.dangerZoneTitle}
+                  </summary>
+                  <DeleteFeatureButton
+                    target={{ kind: DELETE_TARGET_KIND.ActiveFeature, featureId: feature.id }}
+                    onConfirm={onDeleteFeature}
+                    refuseOpen={() => store.getState().refuseEditDuringLoad()}
+                    editable={editable && pendingDiscard === null}
+                    featureName={shownName(feature)}
+                    {...(props.resolveDeleteImpact === undefined
+                      ? {}
+                      : { resolveImpact: () => resolveDeleteImpactRef(feature.id) })}
+                    onModalChange={propertyModals.channel('delete-impact')}
+                  />
+                </details>
+              )}
+            </div>
           </div>
 
           {saveBar}

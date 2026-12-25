@@ -1,22 +1,21 @@
-// Periodic-seam (±360°) ring continuation, inverse normalization and world-wrap
-// replication (U05; tech policy R3, FR-07 / FR-12).
+// 日付変更線（±360°）をまたぐリングの連続化、逆方向の正規化、周回ごとの複製を扱うモジュールである
+// （U05、技術方針 R3、FR-07 / FR-12）。
 //
-// This is the domain's single source of truth for treating *rings* (closed
-// vertex sequences) across the longitude seam, so that downstream consumers
-// (geometric predicates, boolean ops, exclusion checks, spatial index) can
-// operate on continuous coordinates without re-deriving any ±360° logic
-// themselves (开发ガイド §4 单一真実源 / §5.30 過少共有の戒め).
+// リング（閉じた頂点列）を日付変更線をまたいで扱う処理は、ドメイン層の中でここだけで定義する。
+// これにより、幾何述語、集合演算、排他チェック、空間インデックスなどの利用側は、
+// ±360° の処理を独自に書き直さずに連続した座標を扱える（開発ガイド §4 単一真実源 / §5.30 過少共有の
+// 戒め）。
 //
-// It is layered strictly on the scalar primitives in `./longitude` (U04's
-// `wrapLonDeg` = the representative [-180, 180) fold, `shortestLonDeltaDeg` =
-// the minimal-direction step). We do NOT re-implement seam detection or ±360°
-// folding here — there is exactly one such implementation, reused (避免 drift).
+// このモジュールは `./longitude` のスカラー関数の上に構築する。
+// 具体的には、U04 の `wrapLonDeg`（経度を範囲 [-180, 180) に収める関数）と `shortestLonDeltaDeg`
+// （最短方向の経度差を返す関数）を利用する。日付変更線の検出や ±360° の折り返しはここには再
+// 実装せず、1 つだけの実装を再利用して仕様の乖離を防ぐ。
 //
-// Latitude is never wrapped (过剰共有の戒め): the equirectangular projection
-// (FR-05) treats latitude as a non-periodic coordinate, passed through verbatim.
+// 緯度は周期的に折り返さない（過剰共有の戒め）。正距円筒図法（FR-05）では緯度を非周期の座標として
+// 扱い、値をそのまま通す。
 //
-// All functions are pure: inputs are never mutated, new values are returned
-// (lesson 5.17), and the same input always yields the same output.
+// すべての関数は純粋関数である。入力を変更せず新しい値を返し（教訓 5.17）、
+// 同じ入力に対して常に同じ出力を返す。
 
 import { coordinatesEqual, createCoordinate, type WorldCoordinate } from '../coordinate';
 import { ringStrictlyContains } from '../geometry/ring-relation';
@@ -24,21 +23,19 @@ import { quantizeCoordinate, quantizeScalar } from '../geometry/quantize';
 import { unwrapClosedLonSequence, unwrapLonSequence, wrapLonDeg } from './longitude';
 import { planarRingSignedAreaX2 } from './planar-area';
 
-/** Full periodic span of longitude (degrees). One world turn. */
+/** 経度の 1 周分の幅（度）。 */
 export const LONGITUDE_PERIOD = 360;
 
 /**
- * Normalize a single coordinate's longitude into the representative half-open
- * interval [-180, +180); latitude is passed through untouched (no latitude
- * periodicity, per FR-05). Delegates the fold to U04's `wrapLonDeg` so the
- * boundary convention (+180 -> -180, -180 stays -180) lives in exactly one
- * place.
+ * 単一の座標の経度を、代表的な半開区間 [-180, +180) に収める。
+ * 緯度には周期性がないため（FR-05）、そのまま返す。折り返し処理は U04 の `wrapLonDeg` に委譲し、
+ * 境界の規約（+180 は -180 に、-180 は -180 のまま）を 1 か所で定義する。
  *
- * Returns a new coordinate; the input is never mutated.
+ * 新しい座標を返し、入力は変更しない。
  */
 export function normalizeCoordinate(coord: WorldCoordinate): WorldCoordinate {
-  // Fail loudly on a corrupt coordinate rather than letting the modulo fold
-  // silently propagate NaN/Infinity into downstream geometry (病的入力の落とし穴).
+  // 不正な座標に対しては、剰余計算で NaN や Infinity を後続の幾何処理へ伝播させず、
+  // ここで明確に例外を送出する（病的入力の落とし穴）。
   if (!Number.isFinite(coord.lon)) {
     throw new RangeError(
       `normalizeCoordinate: longitude must be finite, got ${coord.lon}`,
@@ -48,20 +45,26 @@ export function normalizeCoordinate(coord: WorldCoordinate): WorldCoordinate {
 }
 
 /**
- * 保存する頂点の体の座標（B80・B113・B148）。経度を [-180, 180) へ畳み、量子化の目盛りに揃える。
- * 新しい頂点の体を作る経路は全部ここを通す。ただし、元の頂点と同じ点に新しい id を作るときは
- * {@link storedCoordinateOnBranchOf} を通す（B344）。
+ * 保存する頂点の実体の座標を返す（B80・B113・B148）。経度を範囲 [-180, 180) に収め、
+ * 量子化の座標の格子に揃える。新しい頂点の実体を作る経路はすべてこの関数を通す。
+ * ただし、元の頂点と同じ点に新しい id を作るときは {@link storedCoordinateOnBranchOf} を通す
+ * （B344）。
  *
- * **畳んでから揃える**。畳む足し算と引き算は目盛りの上の値の末尾の桁をずらす（190.1234567 を畳むと
- * -169.87654329999998）ので、揃えるのを後にする。範囲の中の座標は畳む計算を通さない（足して引くと
- * 小数の端数が変わる）。揃えると 179.99999996 は 180 に丸まり上がるので、そのときだけ -180 に置き換える
- * （算術を通さない）。目盛りの上にある範囲の中の座標は、同じ値をそのまま返す（吸着先の体とビットで揃う）。
+ * 経度を範囲 [-180, 180) に収めてから座標の格子に揃える。
+ * 範囲に収める際の加減算は、格子上の値の末尾の桁をずらす（190.1234567 を収めると
+ * -169.87654329999998 になる）ため、揃える処理を後にする。
+ * すでに範囲内にある座標は折り返しの計算を通さない。加減算すると小数の端数が変わるためである。
+ * 座標の格子に揃えた結果、179.99999996 は 180 に丸められるので、そのときだけ算術計算を使わずに -180
+ * へ置き換える。すでに範囲内で座標の格子上にある座標は同じ値をそのまま返し、
+ * 吸着先の実体とビット単位で一致させる。
  *
- * **揃える理由（B148）**: 目盛りの外の角と目盛りの上の点が 1 つの面に混ざると、目盛りのちょうど半分の点
- * （辺の中点）が、重なりの検出で片ごとに別の向きへ丸まる（輪を連続の経度へ戻すときに前の頂点からの差を
- * 足し直すので、末尾の桁が輪の中の並びで変わる）。隣り合う 2 片のあいだに幅 1 目盛りの重なりが出た。
+ * 理由（B148）: 座標の格子から外れた角と格子上の点が 1 つの面情報に混在すると、
+ * 格子のちょうど中間の点（辺の中点）が、重なりの検出で断片ごとに異なる向きへ丸められる。
+ * リングを連続した経度に直す際に前の頂点からの差を足し直すため、末尾の桁がリング内の並び順によって
+ * 変わるからである。その結果、隣り合う 2 つの断片の間に幅 1 格子分の重なりが生じた。
  *
- * 畳んで揃えるのは保存する体だけで、幾何の判定には連続の座標を使う（教訓 5.107）。
+ * 範囲 [-180, 180) に収めて座標の格子に揃えるのは保存する実体だけであり、幾何判定には連続した座標を
+ * 使う（教訓 5.107）。
  */
 export function storedCoordinate(coord: WorldCoordinate): WorldCoordinate {
   const snapped = quantizeCoordinate(foldedCoordinate(coord));
@@ -70,16 +73,22 @@ export function storedCoordinate(coord: WorldCoordinate): WorldCoordinate {
 }
 
 /**
- * 元の頂点と同じ点に新しい id を作るときの体の座標（B344）。{@link storedCoordinate} で畳んで目盛りに揃え、
- * 経度だけを元の頂点 `original` の表記（360 度の整数倍の選び方）に合わせる。合わせた経度が [-180, 180] の外に
- * 出るとき（範囲の外で記録された元の頂点）は合わせない。
+ * 元の頂点と同じ点に新しい id を作るときの実体の座標を返す（B344）。
+ * {@link storedCoordinate} で経度を範囲 [-180, 180) に収めて座標の格子に揃えた後、
+ * 経度だけを元の頂点 `original` の表記（360° の整数倍の選び方）に合わせる。
+ * 合わせた経度が [-180, 180] の外に出るときは合わせない。
+ * 元の頂点が範囲の外で記録されていた場合がこれに当たる。
  *
- * 分割・結合は、後ろの錨に出てくる元の頂点を使い回さず、同じ点に新しい id を作る（`vertex-reuse.ts`）。
- * 読み込んだ記録には経度 180 ちょうどの頂点があり（読み込みは畳まない）、畳むと -180 になる。後ろの錨へ
- * 名前だけを替えて引き継ぐ道は、その錨の記録の体（180）を残すので、確定の年の新しい体が -180 だと、
- * 後ろの錨を持たない地物と持つ地物とで同じ id の体の表記が年で割れる。元の表記に合わせれば割れない。
- * 後ろの錨で「動いていないか」を問う比べは、表記によらず {@link samePointAcrossSeam} で同じ点と読む
- * （後ろの錨の表記が元と違う形 ―― 後の年に面を動かして戻した形 ―― がある）。
+ * 分割や結合では、より新しい年の歴史の錨に現れる元の頂点を再利用せず、同じ点に新しい id を作る
+ * （`vertex-reuse.ts`）。読み込み時は経度を範囲 [-180, 180) に収めないため、
+ * 読み込んだ記録には経度 180 ちょうどの頂点が存在する。これを範囲 [-180, 180) に収めると -180
+ * になる。より新しい年の歴史の錨へ名前だけを変えて引き継ぐ経路では、その錨に記録された実体（経度
+ * 180）を残す。そのため、確定した年の新しい実体が -180 になると、より新しい年の歴史の錨を持つ地物と
+ * 持たない地物との間で、同じ id の実体の表記が年によって不一致になる。
+ * 元の表記に合わせればこの不一致を防げる。より新しい年の歴史の錨で座標が動いていないかを
+ * 比較するときは、表記にかかわらず {@link samePointAcrossSeam} で同じ点と判定する。
+ * より新しい年において面情報を動かして元に戻した場合のように、元の表記と異なる歴史の錨が
+ * 存在しうるためである。
  */
 export function storedCoordinateOnBranchOf(
   coord: WorldCoordinate,
@@ -91,16 +100,21 @@ export function storedCoordinateOnBranchOf(
 }
 
 /**
- * 2 つの座標が同じ点か。経度の継ぎ目をまたいで畳み、量子化の目盛りに揃えてから比べる（{@link storedCoordinate}。
- * 経度 180 と -180、190 と -170 は同じ点）。B344。
+ * 2 つの座標が同じ点を表すかを判定する（B344）。{@link storedCoordinate} を用いて
+ * 日付変更線をまたいで経度を範囲 [-180, 180) に収め、量子化の座標の格子に揃えてから比較する。
+ * 経度 180 と -180、190 と -170 は同じ点とみなす。
  *
- * 記録の中の同じ点は、経度 180 と -180 の 2 通りの表記を持ちうる（読み込んだ記録は畳まない。動かした頂点の体は
- * 畳む。作り直した頂点は元の表記を保つ）。「動いていないか」「同じ点か」を問う比べはこれを使う。
- * 畳まずに比べる `quantizedEqual` は、同じ id の体の **記録** が揃っているか（表記まで同じか）を問う所に残す
- * （後ろの錨へ体を写す所・データ整合性チェックの同じ id の体の食い違い）。辺へ入れる・付け替える・落とす部品は、
- * 書く前に同じ点の体の表記を全部揃えるので、判定は同じ点と読む（B357）。
+ * 記録内の同じ点は、経度 180 と -180 の 2 通りの表記を持ちうる。
+ * 読み込んだ記録は折り返さないが、移動した頂点の実体は範囲 [-180, 180) に収め、
+ * 作り直した頂点は元の表記を保つためである。座標が動いていないか、または同じ点かを判定する
+ * 比較にはこの関数を使う。折り返さずに比較する `quantizedEqual` は、同じ id の実体の記録が表記まで
+ * 一致しているかを調べる箇所に残す。具体的には、より新しい年の歴史の錨へ実体をコピーする処理や、
+ * データ整合性チェックで同じ id の実体の不一致を検出する処理である。
+ * 辺への挿入・付け替え・削除を行う処理は、書き込み前に同じ点の表記をすべて揃えるため、
+ * この関数で同じ点として扱う（B357）。
  *
- * ビットまで同じ座標は畳まずに答える（頂点の多い面を錨ごとに比べる所で、ほとんどの組はこちら）。
+ * ビット単位で一致する座標は、折り返し処理を行わずに true を返す。
+ * 頂点数の多い面情報を歴史の錨ごとに比較する場面では、ほとんどの組がこの条件に当てはまる。
  */
 export function samePointAcrossSeam(a: WorldCoordinate, b: WorldCoordinate): boolean {
   if (a.lon === b.lon && a.lat === b.lat) return true;
@@ -110,8 +124,9 @@ export function samePointAcrossSeam(a: WorldCoordinate, b: WorldCoordinate): boo
 }
 
 /**
- * 同じ点なら同じ文字列になる鍵。2 つの座標の鍵が同じことと、{@link samePointAcrossSeam} が真を返すことは同じ
- * （同じ {@link storedCoordinate} を通す）。座標を文字列にして比べる・集合に入れる所で、「同じ点か」を問うときに使う。
+ * 同じ点であれば同じ文字列になるキーを返す。内部で同じ {@link storedCoordinate} を通すため、
+ * 2 つの座標のキーが一致することと {@link samePointAcrossSeam} が真を返すことは同値である。
+ * 座標を文字列化して比較する場合や集合に格納する場合に、同じ点かどうかを判定するために使う。
  */
 export function samePointKey(coord: WorldCoordinate): string {
   const p = storedCoordinate(coord);
@@ -119,18 +134,19 @@ export function samePointKey(coord: WorldCoordinate): string {
 }
 
 /**
- * 経度を [-180, 180) へ畳むだけで、目盛りには揃えない（{@link storedCoordinate} の前半）。範囲の中の座標は
- * 畳む計算を通さず、同じ値を返す。
+ * 経度を範囲 [-180, 180) に収めるだけで、座標の格子には揃えない（{@link storedCoordinate} の前半
+ * 処理）。すでに範囲内にある座標は折り返しの計算を通さず、同じ値を返す。
  *
- * 保存に使うのは、揃えると形が崩れるときだけ（B148 の審査）: 直す前に保存したファイルの頂点（目盛りの外）を
- * 複数まとめて動かすとき、または目盛りの外の吸着先へ引くとき。揃えると頂点ごとに丸めの向きが変わり、
- * 一緒に動く頂点どうしの間隔が変わる（主の頂点だけが吸着先の体に着く）。
+ * 保存処理でこの関数を使うのは、座標の格子に揃えると形状が崩れる場合に限る（B148 の審査）。
+ * 具体的には、修正前に保存されたファイルの座標の格子外の頂点を複数まとめて移動する場合や、
+ * 座標の格子外の吸着先へ移動する場合である。格子に揃えると頂点ごとに丸めの向きが変わり、
+ * 同時に移動する頂点同士の間隔が変わって、主の頂点だけが吸着先の実体に一致してしまう。
  */
 export function foldedCoordinate(coord: WorldCoordinate): WorldCoordinate {
   return coord.lon >= -180 && coord.lon < 180 ? coord : normalizeCoordinate(coord);
 }
 
-/** True iff every coordinate's longitude is already in [-180, +180). */
+/** すべての座標の経度がすでに範囲 [-180, +180) にある場合にのみ true を返す。 */
 export function isRepresentativeRing(ring: readonly WorldCoordinate[]): boolean {
   for (const c of ring) {
     if (!(c.lon >= -180 && c.lon < 180)) {
@@ -141,72 +157,62 @@ export function isRepresentativeRing(ring: readonly WorldCoordinate[]): boolean 
 }
 
 /**
- * Unwrap a ring (closed vertex sequence) into a *continuous* longitude run.
+ * リング（閉じた頂点列）の経度を連続した値に直す。
  *
- * Each vertex after the first is offset by a whole number of ±360° turns so that
- * the step from the previous vertex is the shortest signed delta. After
- * unwrapping, every adjacent longitude difference is at most 180° in magnitude,
- * and strictly less than 180° unless the two vertices are *exactly antipodal*
- * (criterion 2: the ring forms a single, undivided continuous path). The
- * antipodal case (e.g. a vertex at 0° immediately followed by one at ±180°) is
- * genuinely 180° apart in *either* unwinding direction — no offset can shrink it
- * below 180° — so it is the unavoidable boundary of the invariant, not a seam
- * crossing that should be reduced. Latitude is copied verbatim.
+ * 2 番目以降の各頂点に ±360° の整数倍を加え、直前の頂点からの差が最短の符号付き
+ * 差分になるようにする。この処理の後、隣接する経度の差の絶対値はすべて 180° 以下になる。
+ * 2 頂点がちょうど対蹠点である場合を除き、差の絶対値は 180° より厳密に小さい（基準 2: リングが
+ * 分割されない単一の連続パスになる）。対蹠点の組（たとえば 0° の直後に ±180° が続く場合）は、
+ * どちらの向きに展開しても 180° 離れており、周回の調整では 180° 未満に縮められない。
+ * したがって、これは日付変更線の横断ではなく不変条件の避けられない境界である。
+ * 緯度は値をそのままコピーする。
  *
- * Single source of truth (技術方針 R3 / 単一真実源 §4 / §5.30): the ±360°
- * turn-counting algorithm is NOT re-implemented here. This function delegates the
- * longitude unwrap to U04's `unwrapLonSequence` (the one canonical implementation)
- * and simply re-pairs each continuous longitude with its original latitude. Any
- * fix to the unwrap rule (e.g. the antipodal float-spill correction) therefore
- * lives in exactly one place and cannot drift between a ring copy and a sequence
- * copy.
+ * ±360° の周回数を数えるアルゴリズムはここでは再実装せず、1 か所で定義する（技術方針 R3 / 単一真実
+ * 源 §4 / §5.30）。この関数は経度を連続した値に直す処理を U04 の `unwrapLonSequence`（唯一の正規
+ * 実装）に委譲し、結果の経度を元の緯度と組み合わせ直すだけにする。
+ * これにより、対蹠点での浮動小数点誤差の補正など、ルールに対する修正が 1 か所に集約され、
+ * リング用と配列用で挙動がずれるのを防ぐ。
  *
- * Float-error discipline (技術方針 R2 / spec §量子化との整合) is enforced inside
- * `unwrapLonSequence`: each vertex is its stored longitude plus whole turns
- * (`lon + turns * 360`), so a vertex that needs no turn keeps its stored value bit
- * for bit and an exact predicate still sees it on its own ring (教訓 5.45;
- * `seam.stored-lon.test.ts`). Only when that value would sit more than 180° from the
- * previous vertex (a near-antipodal pair, where `lon + 360` re-adds a float residue
- * such as -179.99999999999997 + 360 = 180.00000000000003) is the vertex placed at
- * `previousUnwrapped + step` with the realised gap clamped to the bounded step, so
- * every adjacent gap stays ≤ 180°.
+ * 浮動小数点誤差の扱い（技術方針 R2 / spec §量子化との整合）は `unwrapLonSequence` の内部で行う。
+ * 各頂点は保存された経度に周回分の整数倍を加えた値（`lon + turns * 360`）となる。
+ * そのため、周回不要な頂点は保存された値がビット単位で保たれ、厳密な述語でも自身のリング上の
+ * 点として認識される（教訓 5.45、`seam.stored-lon.test.ts`）。
+ * ただし、その値が直前の頂点から 180° を超えて離れる場合がある。
+ * たとえばほぼ対蹠点の組では、-179.99999999999997 + 360 = 180.00000000000003 のように丸め誤差が再び
+ * 加わる。この場合に限り、頂点を `previousUnwrapped + step` に配置して実際の差を上限内に抑え、
+ * すべての隣接差を 180° 以下に保つ。
  *
- * Degenerate rings (0, 1 or 2 vertices) are returned with longitudes made
- * continuous the same way; emptiness is decided by length, never by a falsy
- * short-circuit (lesson 5.18). The input array is never mutated.
+ * つぶれたリング（頂点数が 0、1、または 2）も同様に経度を連続した値にして返す。
+ * 空かどうかの判定には length を使い、falsy 値による短絡評価は使わない（教訓 5.18）。
+ * 入力配列は変更しない。
  */
 export function unwrapRing(ring: readonly WorldCoordinate[]): WorldCoordinate[] {
-  // Delegate the ±360° unwrap to the single scalar implementation, then zip the
-  // continuous longitudes back with the verbatim latitudes (lat is never wrapped).
+  // ±360° の展開処理を単一のスカラー実装に委譲し、連続した経度を元の緯度（折り返さない）と
+  // 組み合わせ直す。
   //
-  // This is the OPEN unwrap (anchored at the first vertex; every STORED adjacent gap
-  // ≤ 180): its per-vertex output and first-vertex identity are a contract many
-  // consumers rely on (spatial bbox, hit-test span, the round-trip rewrap). The
-  // CLOSED-edge generalization (audit root cause B — making the implicit last→first
-  // edge continuous too) is the job of {@link unwrapRingClosed}, used by the
-  // boolean-op / area paths that actually close the ring; it must NOT silently
-  // change `unwrapRing`'s open-sequence semantics.
+  // この関数は開いた列としての展開を行う。最初の頂点を基準とし、保存された並びで隣り合う頂点の
+  // 差が、変換後はすべて 180° 以下になる。各頂点の出力値と最初の頂点が変わらないことは、
+  // 空間インデックスの外接矩形、当たり判定の範囲、往復の折り返しなど多くの利用側が依存する
+  // 契約である。暗黙の終端→始点の辺も含めて連続化する閉じたリング向けの処理（監査の根本原因 B）は、
+  // 実際にリングを閉じる集合演算や面積計算が使う {@link unwrapRingClosed} の役割である。
+  // `unwrapRing` の開いた列としての意味を変えてはならない。
   const unwrappedLons = unwrapLonSequence(ring.map((c) => c.lon));
   return ring.map((c, i) => createCoordinate(unwrappedLons[i]!, c.lat));
 }
 
 /**
- * Unwrap a CLOSED ring so it is continuous across the implicit closing edge
- * (last → first) as well as every interior edge (audit root cause B). Unlike
- * {@link unwrapRing}, this does NOT keep the first vertex's stored value or the
- * "every STORED adjacent gap ≤ 180" open-sequence shape: it chooses the cyclic
- * rotation whose continuous run has the smallest longitude span, which removes the
- * artificial ~360° jump an unlucky start vertex pushes into the closing edge while
- * preserving the ring's genuine net winding (a pole-encircling ring keeps its
- * >360° span). It then re-anchors the whole run by whole ±360° turns so its first
- * vertex lands on the SAME branch the open unwrap would have given it (keeping the
- * result near the stored representatives for downstream quantization).
+ * 閉じたリングの経度を連続した値に直す。内部の各辺だけでなく、暗黙の閉じる辺（末尾→先頭）も
+ * 連続になるようにする（監査の根本原因 B）。{@link unwrapRing} と異なり、先頭頂点の保存値や
+ * 「保存された隣接差がすべて 180° 以下」という開いた列の形は保持しない。
+ * 連続させたときの経度幅が最小になる巡回シフトを選ぶことで、開始頂点の位置が悪いときに閉じる辺へ
+ * 生じる約 360° の不自然な飛びを取り除く。一方、リング本来の正味の巻き数（極を囲むリングの 360° を
+ * 超える幅）は保持する。その後、列全体に ±360° の整数倍を加えて、先頭頂点が通常の展開と同じ周回枝に
+ * 乗るようにし、後続の量子化で保存値に近い位置に収まるようにする。
  *
- * Use this — not {@link unwrapRing} — wherever the ring is fed to shoelace area or
- * polygon clipping, so a representative ring whose first vertex is not at the seam
- * crossing (e.g. [0, 120, -120]) is not mis-built with a spurious closing-edge
- * span. The ±360° turn-counting itself is NOT re-implemented here; it lives in
- * `unwrapClosedLonSequence` (单一真实源). Input never mutated.
+ * 靴紐公式による面積計算やポリゴンのクリッピングへリングを渡す場合は、{@link unwrapRing}
+ * ではなくこの関数を使う。これにより、先頭頂点が日付変更線の横断位置にない代表的なリング（例: [0,
+ * 120, -120]）で、閉じる辺に誤った幅が生じるのを防ぐ。±360° の周回数の計算自体はここでは再
+ * 実装せず、`unwrapClosedLonSequence` に 1 か所で定義する。入力は変更しない。
  */
 export function unwrapRingClosed(ring: readonly WorldCoordinate[]): WorldCoordinate[] {
   const continuous = unwrapClosedLonSequence(ring.map((c) => c.lon));
@@ -220,21 +226,21 @@ export function unwrapRingClosed(ring: readonly WorldCoordinate[]): WorldCoordin
 }
 
 /**
- * The continuous run `continuous` (one value per vertex of `stored`) moved by `turns`
- * whole ±360° turns, keeping the run continuous (all values move by the same amount).
+ * 連続した経度列 `continuous`（`stored` の各頂点に対応する値）全体を、`turns` 周分の ±360° だけ平行
+ * 移動して連続性を保つ。
  *
- * **Each value is rebuilt from the stored longitude** as `stored + (its own turns +
- * turns) * 360` rather than by adding to the continuous value: adding a turn to a value
- * that already carries one rounds again, and the result would no longer be what the
- * same stored vertex gives on its own (`lon ± 360`, as the ±360° probes of the hit
- * tests compute it). A vertex that needs no turn keeps its stored value bit for bit
- * (`seam.stored-lon.test.ts`; 教訓 5.45).
+ * 各値は `continuous` の値に足し込むのではなく、保存された経度から
+ * `stored + (その頂点の周回数 + turns) * 360` として作り直す。
+ * すでに周回分を含む値に再び足し込むと丸めが再度かかり、同じ保存頂点から単独で計算した値（当たり
+ * 判定の ±360° 探索が求める `lon ± 360`）と一致しなくなるためである。
+ * 周回不要な頂点は、保存された値をビット単位でそのまま保つ（`seam.stored-lon.test.ts`、
+ * 教訓 5.45）。
  *
- * The rebuild drops {@link unwrapLonSequence}'s near-antipodal clamp: an edge whose two
- * ends are 180° apart within one ULP can come out a ULP longer than 180. The closed-ring
- * consumers (boolean ops, area, containment) only need the run continuous within a
- * whole turn, which this keeps; the strict ≤ 180 bound is the open {@link unwrapRing}'s
- * contract and that path does not come through here.
+ * この作り直しにより、{@link unwrapLonSequence} が行うほぼ対蹠点のクランプは外れる。
+ * そのため、両端が 1 ULP 以内で 180° 離れている辺は、180° より 1 ULP 長くなることがある。
+ * 閉じたリングの利用側（集合演算、面積、包含判定）は整数周回の範囲で連続であればよく、
+ * この性質は保たれる。厳密な 180° 以下の制約は開いた列を扱う {@link unwrapRing} の契約であり、
+ * そちらはこの関数を通らない。
  */
 function shiftWholeTurns(
   stored: readonly WorldCoordinate[],
@@ -249,32 +255,31 @@ function shiftWholeTurns(
 }
 
 /**
- * Inverse of {@link unwrapRing}: fold each continuous longitude back into the
- * representative interval [-180, +180), per vertex. Latitude is passed through.
+ * {@link unwrapRing} の逆処理として、各頂点の連続した経度を範囲 [-180, +180) に収め直す。
+ * 緯度はそのまま返す。
  *
- * Round-trip invariant (criterion 3): for any ring whose longitudes are already
- * representative, `rewrapRing(unwrapRing(ring))` equals the input vertex-for-
- * vertex (under coordinate value equality), because unwrapping only adds whole
- * ±360° turns and rewrapping removes exactly those turns. The same holds after
- * an identity geometric operation between the two steps.
+ * 往復の不変条件（基準 3）: すでに範囲 [-180, +180) にあるリングに対して、
+ * `rewrapRing(unwrapRing(ring))` の結果は座標値の等価性のうえで入力と全頂点一致する。
+ * 経度を連続した値に直す処理は ±360° の整数倍を加えるだけであり、収め直す処理はその周回分をそのまま
+ * 取り除くためである。この 2 処理の間に恒等な幾何操作を挟んでも同じことが成り立つ。
  *
- * The input array is never mutated.
+ * 入力配列は変更しない。
  */
 export function rewrapRing(ring: readonly WorldCoordinate[]): WorldCoordinate[] {
   return ring.map((c) => normalizeCoordinate(c));
 }
 
 /**
- * The maximum adjacent-vertex longitude gap magnitude in a ring (treating the
- * ring as the given sequence, not closing first → last). Used by tests to
- * assert that an unwrapped ring is continuous (every gap < 180°). A ring with
- * fewer than 2 vertices has no gaps and returns 0.
+ * リング内の隣接する頂点間の経度差の絶対値のうち、最大値を返す。
+ * 先頭と末尾を閉じず、与えられた頂点列として扱う。テストで、経度を連続した値に直したリングが
+ * 連続していること（すべての差が 180° 未満であること）を検証するために使う。
+ * 頂点数が 2 未満のリングには隣接する組がないため 0 を返す。
  */
 export function maxAdjacentLonGap(ring: readonly WorldCoordinate[]): number {
   let max = 0;
   for (let i = 1; i < ring.length; i++) {
-    // noUncheckedIndexedAccess: both reads are within [0, length), but the
-    // compiler still types them as possibly-undefined, so we guard.
+    // `noUncheckedIndexedAccess` が有効なため、添字は [0, length) の範囲内だがコンパイラ上は
+    // undefined の可能性が残る。そのためここでガードする。
     const prev = ring[i - 1];
     const cur = ring[i];
     if (prev === undefined || cur === undefined) {
@@ -289,19 +294,18 @@ export function maxAdjacentLonGap(ring: readonly WorldCoordinate[]): number {
 }
 
 /**
- * A world-wrap replica: a ring whose longitudes have all been shifted by a whole
- * number of ±360° turns, tagged with that turn count so the post-processing step
- * can fold it back. `turns === 0` is the identity replica (kept, never dropped —
- * lesson 5.18: a zero offset is a real value).
+ * 周回ごとの複製を表す型。リングの全経度を ±360° の整数倍だけずらし、後処理で範囲 [-180, 180) に
+ * 収め直せるようにその周回数を付けたものである。`turns === 0` は元の位置の複製であり、
+ * 削除せずに保持する（教訓 5.18: 0 のオフセットも有効な値である）。
  */
 export interface WrapReplica {
-  /** Number of full ±360° turns added to every longitude of this replica. */
+  /** この複製の全経度に加えた 360° 単位の周回数（±360° の整数倍）。 */
   readonly turns: number;
-  /** The ring with `turns * 360` added to each longitude. */
+  /** 各経度に `turns * 360` を加えたリング。 */
   readonly ring: readonly WorldCoordinate[];
 }
 
-/** Shift every longitude of a ring by `turns * 360`; latitude unchanged. */
+/** リングの全経度を `turns * 360` だけずらす。緯度は変更しない。 */
 function shiftRing(ring: readonly WorldCoordinate[], turns: number): WorldCoordinate[] {
   if (turns === 0) {
     return ring.map((c) => createCoordinate(c.lon, c.lat));
@@ -311,19 +315,16 @@ function shiftRing(ring: readonly WorldCoordinate[], turns: number): WorldCoordi
 }
 
 /**
- * Generate ±360° world-wrap replicas of a ring for boolean ops / exclusion /
- * spatial overlap pre-processing (criterion 4 / 5). For each turn count in
- * `turns` (default {-1, 0, +1}, i.e. west / identity / east) a replica is
- * produced, so two ring sets that should overlap across the seam can be aligned
- * in one continuous coordinate system.
+ * 集合演算、排他チェック、空間的な重なり判定の前処理用に、リングの ±360° の複製を生成する（基準 4 /
+ * 5）。`turns`（既定値は [-1, 0, 1]、つまり西・元の位置・東）の各周回数について複製を 1 つ作る。
+ * これにより、日付変更線をまたいで重なる 2 つのリング集合を 1 つの連続した座標系に揃えられる。
  *
- * The replicas are a *temporary* coordinate-system alignment: every replica must
- * be carried through to post-processing and folded back (rewrapped) — the caller
- * must not keep only the first replica (lesson 5.1: set ops yield multiple
- * pieces; do not drop pieces). An empty `turns` list yields no replicas and is a
- * valid (true) result, not an error (lesson 5.18).
+ * この複製は一時的な座標系のアライメントである。呼び出し側はすべての複製を後処理まで保持して範囲
+ * [-180, 180) に収め直す必要があり、最初の複製だけを残してはならない（教訓 5.1: 集合演算は複数の
+ * 断片を生むため、断片を捨てない）。空の `turns` 配列は複製を 0 件返すが、エラーではなく正常な
+ * 結果である（教訓 5.18）。
  *
- * The input ring is never mutated.
+ * 入力のリングは変更しない。
  */
 export function worldWrapReplicas(
   ring: readonly WorldCoordinate[],
@@ -333,38 +334,31 @@ export function worldWrapReplicas(
 }
 
 /**
- * Post-processing companion to {@link worldWrapReplicas}: fold every replica's
- * ring back into the representative interval. All replicas are processed (no
- * piece is dropped, lesson 5.1); the result is one rewrapped ring per replica,
- * in input order.
+ * {@link worldWrapReplicas} と対になる後処理。すべての複製のリングを範囲 [-180, 180) に収め直す。
+ * 断片を捨てずにすべての複製を処理し（教訓 5.1）、入力順のまま複製ごとに 1 つのリングを返す。
  */
 export function rewrapReplicas(replicas: readonly WrapReplica[]): WorldCoordinate[][] {
   return replicas.map((r) => rewrapRing(r.ring));
 }
 
 /**
- * Whether two rings, once aligned in a common *continuous* coordinate system via
- * ±360° replicas, share any vertex. This is the minimal "do these overlap across
- * the seam?" wiring used by the contract test (criterion 5): it proves a consumer
- * can decide overlap *using only this module's primitives*, with no external seam
- * logic.
+ * ±360° の複製を使って共通の連続した座標系に揃えたとき、2 つのリングが頂点を共有するかを判定する。
+ * 日付変更線をまたいで重なるかを調べる最小構成の処理であり、契約テスト（基準 5）で外部の日付変更線
+ * 処理を使わずこのモジュールの関数だけで判定できることを確認するために使う。
  *
- * The alignment happens in continuous space, which is the whole point of the
- * world-wrap machinery (技術方針 R3). Each ring is first unwrapped into a single
- * continuous longitude run; then `a` is held fixed while every ±360° replica of
- * the continuous `b` (across the given turns) is tested against it. A vertex of
- * `a` and a vertex of a replica coincide when their *continuous* coordinates are
- * equal — so a vertex stored near +179 and one stored near −181 (the same point
- * one world-turn away) are recognised as the same vertex via the +1 replica.
+ * 座標の整列を連続した空間で行うことが、周回処理の要点である（技術方針 R3）。
+ * まず各リングの経度をそれぞれ連続した値に直す。次に `a` を固定し、連続化した `b` の各 ±360° 複製
+ * （指定した `turns` ごと）と突き合わせる。`a` の頂点と複製の頂点は、連続した座標が等しいときに
+ * 一致とみなす。たとえば +179 付近と -181 付近に保存された頂点（1 周分だけ離れた同じ点）は、
+ * +1 の複製を介して同じ頂点として認識される。
  *
- * Crucially the comparison is NOT done after folding the replicas back to the
- * representative interval: folding is periodic mod 360, so `rewrap(shift(x, k·360))
- * === rewrap(x)` for every k, which would collapse all replicas to one ring and
- * make the ±360° offsets inert (dead code). Comparing the *shifted* continuous
- * coordinates keeps the offsets load-bearing: changing the `turns` set changes
- * the result for cross-seam inputs.
+ * 重要な点として、複製を範囲 [-180, 180) に収め直してから比較してはならない。
+ * 折り返しは 360° 周期のため、すべての k について `rewrap(shift(x, k·360)) === rewrap(x)` が
+ * 成り立ち、すべての複製が 1 つのリングに潰れて ±360° のオフセットが無効（デッド
+ * コード）になるからである。ずらした後の連続した座標どうしを比較することでオフセットが意味を持ち、
+ * 日付変更線をまたぐ入力では `turns` を変えると結果も変わる。
  *
- * Returns true on the first shared continuous vertex found.
+ * 最初に一致する連続座標の頂点が見つかった時点で true を返す。
  */
 export function ringsShareVertexAcrossSeam(
   a: readonly WorldCoordinate[],
@@ -373,8 +367,8 @@ export function ringsShareVertexAcrossSeam(
 ): boolean {
   const baseA = unwrapRing(a);
   const baseB = unwrapRing(b);
-  // ±360° replicas of B's continuous run; each replica is compared in continuous
-  // space (no rewrap) so the world-turn offset actually shifts the coordinates.
+  // 連続化した `b` の ±360° 複製を作る。折り返さず連続した空間のまま比較することで、
+  // 周回オフセットが実際に座標をずらすようにする。
   for (const replica of worldWrapReplicas(baseB, turns)) {
     for (const ca of baseA) {
       for (const cb of replica.ring) {
@@ -387,23 +381,19 @@ export function ringsShareVertexAcrossSeam(
   return false;
 }
 
-// ---------------------------------------------------------------------------
-// Cross-ring world-turn alignment — THE single source of truth (audit root cause
-// A). Per-ring `unwrapRing` anchors each ring to its OWN first vertex, so two
-// independently-unwrapped rings (a hole vs its parent, an aggregate's two children,
-// the outer ring vs an enclave) are NOT guaranteed to share a world turn: rings
-// whose vertex lists start on opposite seam sides land ~360° apart even though they
-// coincide geometrically (the latent R3 bug ring-hierarchy.ts塞いだ). Every consumer
-// that compares / combines rings across the seam (ring-hierarchy, drill, aggregate
-// union, the display unwrap) MUST align them through THESE helpers first, rather
-// than re-deriving any ±360° folding (单一真实源 §4 / §5.30).
-// ---------------------------------------------------------------------------
+// リングをまたぐ周回の整列は、ここだけで定義する（監査の根本原因 A）。
+// リングごとの `unwrapRing` は各リングを先頭の頂点に合わせる。
+// そのため、別々に経度を連続した値に直した 2 つのリング（穴と親、集約地物の 2 つの下位領域、
+// 外周と飛び地）が同じ周回に乗るとは限らない。頂点配列の先頭が日付変更線の反対側にあるリングは、
+// 幾何学的には一致していても約 360° 離れる（`ring-hierarchy.ts` が修正した潜在的な R3 の不具合）。
+// 日付変更線をまたいでリングを比較または結合する処理（`ring-hierarchy`、穴あけ、集約地物の和集合、
+// 表示用に経度を連続した値に直す処理）は、独自に ±360° の折り返しを実装せず、
+// まずこれらの補助関数で整列させなければならない（§4 / §5.30）。
 
 /**
- * Shift `lon` by the whole number of ±360° turns that lands it on the SAME branch
- * as `ref` — i.e. the representative of `lon` closest to `ref` (within
- * (ref-180, ref+180]). Pure. This is the scalar primitive every ring/multi-polygon
- * alignment below is built from.
+ * `lon` を `ref` と同じ周回に収まるよう 360° の整数倍だけ移動させる。
+ * 戻り値は `ref` に最も近い表現であり、範囲は (ref-180, ref+180] である。純粋関数である。
+ * 以下のすべてのリング整列およびマルチポリゴン整列は、このスカラー関数を基盤にしている。
  */
 export function anchorLonToRef(lon: number, ref: number): number {
   if (!Number.isFinite(lon) || !Number.isFinite(ref)) return lon;
@@ -412,9 +402,11 @@ export function anchorLonToRef(lon: number, ref: number): number {
 }
 
 /**
- * 経度の範囲 [`lonMin`, `lonMax`] の形を何度（360 の倍数）ずらせば、範囲 [`spanMin`, `spanMax`] にかかるか。端で接する
- * だけでもかかると数える。画面の経度は何周でも送れる（FR-07）ので、周の数は決め打ちせず 2 つの範囲から出す。
- * ずらさない周に近い順（0, -360, 360, …）。かかる周が無い・範囲が有限でないときは空。
+ * 経度の範囲 [`lonMin`, `lonMax`] の形状を 360° の倍数でどれだけ移動させれば、
+ * 範囲 [`spanMin`, `spanMax`] に重なるかを返す。端で接するだけの場合も重なるとみなす。
+ * 画面の経度は何周でも移動できるため（FR-07）、周回数は固定せず 2 つの範囲から算出する。
+ * 移動量 0 に近い順（0, -360, 360, …）で返す。重なる周回がない場合や、範囲が有限でない場合は空の
+ * 配列を返す。
  */
 export function wholeTurnsOver(lonMin: number, lonMax: number, spanMin: number, spanMax: number): number[] {
   const first = Math.ceil((spanMin - lonMax) / LONGITUDE_PERIOD);
@@ -426,12 +418,14 @@ export function wholeTurnsOver(lonMin: number, lonMax: number, spanMin: number, 
 }
 
 /**
- * 連続の輪の経度の範囲の中央。**これが輪の周を決める代表の経度**である（空の輪は 0。教訓 5.18）。
+ * 経度を連続した値に直したリングの経度範囲の中央を返す。
+ * これがリングの周回を決める基準の経度である。空のリングでは 0 を返す（教訓 5.18）。
  *
- * 先頭の頂点では、幅 180 度を超える輪が 1 つの角に引かれて 1 周ずれる（Codex review #2）。
- * 頂点の平均でも足りない（B106 の調査）。平均は頂点の密な側へ偏るので、幅の広い輪の中の穴や
- * 飛び地がそこから 180 度以上離れて別の周へ行く。範囲の中央なら、輪の範囲の中のものは必ず
- * 180 度以内に入る（輪の幅は 360 度以下）。
+ * 先頭の頂点を基準にすると、幅が 180° を超えるリングが 1 つの頂点に引かれて 1 周ずれる（Codex
+ * review #2）。頂点の平均でも十分ではない（B106 の調査）。
+ * 平均は頂点が密集している側へ偏るため、幅の広いリングの内側にある穴や飛び地が平均から 180° 以上
+ * 離れ、別の周回へ移動してしまう。経度範囲の中央であれば、リングの範囲内にある要素は必ず 180°
+ * 以内に収まる（リングの幅は 360° 以下）。
  */
 export function ringLonExtentCenter(ring: readonly WorldCoordinate[]): number {
   if (ring.length === 0) return 0;
@@ -445,27 +439,25 @@ export function ringLonExtentCenter(ring: readonly WorldCoordinate[]): number {
 }
 
 /**
- * Make a ring self-continuous ({@link unwrapRingClosed}) and then shift the WHOLE
- * ring by whole ±360° turns so the CENTER of its longitude extent sits on the branch
- * of `ref`. Use this for ONE ring against a reference; the rings of a shape go through
- * {@link alignMultiPolygon}, which keeps a hole with its outer ring.
+ * リングを閉じた状態で連続した値に直し（{@link unwrapRingClosed}）、経度範囲の中央が `ref` と同じ
+ * 周回に乗るようにリング全体を 360° の整数倍だけ移動させる。
+ * 1 つのリングを基準に合わせるときに使う。形状を構成するリング群を整列するときは、
+ * 穴を外周と同じ周回に保つ {@link alignMultiPolygon} を使う。
  *
- * Anchoring by the extent center (not the first vertex or the vertex mean, see
- * {@link ringLonExtentCenter}) is load-bearing for rings that span more than 180°: a
- * region at lon 220..230 inside an outer ring spanning 0..240 has a first vertex (~220,
- * stored −140) that, anchored to reference 0, would be pulled to −140 while the outer
- * stays at 0..240 — breaking containment. For inputs already on a single representative
- * branch (the common, non-seam case) the unwrap is the identity and the anchor adds 0
- * turns, so behaviour is unchanged. The input is never mutated.
+ * 先頭の頂点や頂点の平均ではなく経度範囲の中央で合わせる仕様（{@link ringLonExtentCenter}）は、
+ * 幅が 180° を超えるリングにとって重要である。たとえば、0..240 に広がる外周の内側にある経度
+ * 220..230 の領域は、先頭頂点（約 220、保存時は −140）を基準 0 に合わせると −140 へ移動し、
+ * 0..240 に残る外周との包含関係が崩れる。すでに単一の周回上にある入力（日付変更線をまたがない一般
+ * 的な場合）では、連続化は元の値を保ち、移動量も 0 になるため動作は変わらない。入力は変更しない。
  */
 export function unwrapRingAnchored(
   ring: readonly WorldCoordinate[],
   ref: number,
 ): WorldCoordinate[] {
-  // The CLOSED unwrap (root cause B): these alignment helpers feed boolean ops,
-  // shoelace area and hole/enclave containment — all of which CLOSE the ring — so a
-  // ring whose first vertex is not at the seam crossing must be continuous across
-  // its closing edge, not just its interior edges.
+  // 閉じたリングとして経度を連続した値に直す（根本原因 B）。
+  // これらの整列補助関数は、集合演算、靴ひも公式による面積計算、穴と飛び地の包含判定に渡される。
+  // これらはいずれもリングを閉じたものとして扱うため、先頭頂点が日付変更線の交差位置にない
+  // リングでも、内側の辺だけでなく閉じる辺についても連続していなければならない。
   const continuous = unwrapRingClosed(ring);
   if (continuous.length === 0) return continuous;
   const center = ringLonExtentCenter(continuous);
@@ -479,10 +471,9 @@ export function unwrapRingAnchored(
 }
 
 /**
- * The reference longitude a whole multi-polygon is anchored to: the center of the
- * longitude extent of the first piece's outer ring, made self-continuous
- * ({@link ringLonExtentCenter}). Defaults to 0 for an empty multi-polygon (lesson 5.18:
- * length-decided, never a falsy default; the identity alignment results).
+ * マルチポリゴン全体を整列させる基準経度を返す。最初の片の外周を経度を連続した値に直したときの、
+ * 経度範囲の中央である（{@link ringLonExtentCenter}）。空のマルチポリゴンでは 0 を返す（教訓 5.18。
+ * 配列の長さで判定し、falsy な値の既定値は使わない。結果は元の位置と変わらない）。
  */
 export function referenceLonForMultiPolygon(
   mp: readonly (readonly (readonly WorldCoordinate[])[])[],
@@ -493,9 +484,10 @@ export function referenceLonForMultiPolygon(
 }
 
 /**
- * 2 つの面を同じ周へ揃えるときの基準経度: `a` の基準（{@link referenceLonForMultiPolygon}）、`a` が空なら
- * `b` の基準。和の 1 回分（`hierarchy/resolve-shape.ts` の `unionPairAcrossSeam`）と、2 つの面が等しいかの比べ
- * （`hierarchy/validate.ts` の `areasEqualWithinTolerance`）が使う。
+ * 2 つの面を同じ周回へ揃えるときの基準経度を返す。`a` の基準（{@link referenceLonForMultiPolygon}）
+ * を使い、`a` が空なら `b` の基準を使う。和集合を 1 回計算する処理（`hierarchy/resolve-shape.ts` の
+ * `unionPairAcrossSeam`）と、2 つの面が等しいか比較する処理（`hierarchy/validate.ts` の
+ * `areasEqualWithinTolerance`）で使用する。
  */
 export function referenceLonForPair(
   a: readonly (readonly (readonly WorldCoordinate[])[])[],
@@ -505,15 +497,15 @@ export function referenceLonForPair(
 }
 
 /**
- * 片（外周と、その穴）を 1 つの枠へ揃える。**片の周を決めるのは外周だけ**で、穴は整列した
- * 外周の範囲の中へ置く。
+ * 片（外周とその穴）を 1 つの経度枠へ揃える。片の周回は外周だけで決め、穴は整列した外周の範囲内へ
+ * 配置する。
  *
- * 輪を 1 本ずつ `ref` へ寄せてはいけない（B106）。`ref` から 180 度前後にある片は、外周と穴の
- * 平均が境の両側に分かれ、外周は +180 側、穴は -180 側の別の周へ行く。すると集合演算には
- * 穴が外周の外の輪に見え、穴を黙って捨てる。
+ * リングを 1 本ずつ `ref` へ寄せてはいけない（B106）。`ref` から 180° 前後にある片では、
+ * 外周と穴の平均が境界の両側に分かれ、外周は +180° 側、穴は -180° 側の別の周回へ移動してしまう。
+ * すると集合演算では穴が外周の外側のリングとして扱われ、エラーを出さずに破棄される。
  *
- * 穴は外周の範囲の中にあるので、範囲の中央（{@link ringLonExtentCenter}）へ寄せれば必ず外周の
- * 周に入る。
+ * 穴は外周の範囲内にあるため、外周の経度範囲の中央（{@link ringLonExtentCenter}）へ寄せれば必ず
+ * 外周と同じ周回に収まる。
  */
 function alignPiece(
   poly: readonly (readonly WorldCoordinate[])[],
@@ -528,19 +520,23 @@ function alignPiece(
 }
 
 /**
- * 穴の中の飛び地を、その穴と同じ周へ入れ直す（B108 (b)）。
+ * 穴の中の飛び地を、その穴と同じ周回へ配置し直す（B108 (b)）。
  *
- * 飛び地は保存では穴の子だが、`resolveLeafShape` では独立の片になる。片を 1 つずつ基準へ寄せると、
- * 窓（基準 ±180）の外まで広がる片の穴の中にある飛び地が反対側の周へ行き、穴と 1 周離れる。輪の入れ子が
- * 組めなくなり、最上位の領土が重なった形で確定する。
+ * 飛び地は保存データ上では穴の子だが、`resolveLeafShape` では独立した片になる。
+ * 片を 1 つずつ基準へ寄せると、窓（基準 ±180°）の外まで広がる片の穴にある飛び地が反対側の周回へ
+ * 移動し、穴と 1 周離れる。するとリングのネストが構築できなくなり、最上位の領土が重なったまま
+ * 確定してしまう。
  *
- * 判定は「写した外周が穴の輪の中に入る」で行う。経度の範囲だけで見ると、幅の広い片の南北の外にある
- * 飛び地や、穴の無い片の範囲に入るだけの片まで動かして、刃物・穴あけ・結合が壊れる。外周が大きい片から
- * 順に決めるので、入れ子が何段あっても外側の穴はもう置き場が決まっている。穴を持つ片が窓の中に
- * 収まっているなら、窓の中の片は動かす先が無いので何もしない。
+ * 判定は「移動後の外周が穴のリングの中に入るか」で行う。
+ * 経度範囲だけで判定すると、幅の広い片の南北の外側にある飛び地や、穴のない片の経度範囲に入るだけの
+ * 片まで移動させてしまい、分割ツール・穴あけ・結合が壊れる。
+ * 外周の面積が大きい片から順に配置を決めるため、ネストが何段あっても外側の穴の配置はすでに
+ * 確定している。穴を持つ片がすべて窓の中に収まっている場合、窓の中の片を移動させる先はないため
+ * 何もしない。
  *
- * 比べる前に格子へ丸める。経度をつなぐ計算と ±360 の足し算で格子の値から少しずれ、穴の縁に接する
- * 飛び地が外に見えるのを防ぐ（厳密な述語へ計算で作った点を渡さない。教訓 5.45）。
+ * 比較の前に座標の格子へ丸める。経度を連続した値に直す計算や ±360° の加算で格子の
+ * 値からわずかにずれ、穴の縁に接する飛び地が外側と判定されるのを防ぐ（厳密な述語に計算で生成した
+ * 座標を渡さない。教訓 5.45）。
  */
 function placeEnclavesInsideHoles(pieces: WorldCoordinate[][][], ref: number): WorldCoordinate[][][] {
   const exits = pieces.some(
@@ -550,7 +546,8 @@ function placeEnclavesInsideHoles(pieces: WorldCoordinate[][][], ref: number): W
   if (!exits) return pieces;
 
   const out = [...pieces];
-  // 外周の面積の大きい順。入れ子の外側を先に決める（穴の中のものは必ず外の片より小さい）。
+  // 外周の面積が大きい順に並べる。ネストの外側から先に位置を決める。
+  // 穴の中の片は必ず外側の片より小さい。
   const largestFirst = pieces
     .map((piece, i) => ({ i, area: Math.abs(planarRingSignedAreaX2(piece[0] ?? [])) / 2 }))
     .sort((a, b) => b.area - a.area);
@@ -576,15 +573,13 @@ function shiftPiece(piece: readonly (readonly WorldCoordinate[])[], delta: numbe
 }
 
 /**
- * Align a multi-polygon onto the common branch `ref` (defaulting to the
- * multi-polygon's own outer-ring reference), PIECE BY PIECE: each piece's outer ring
- * is anchored to `ref`, and its holes follow that outer ring (see {@link alignPiece}).
- * A piece inside another piece's hole goes on that hole's branch (see
- * {@link placeEnclavesInsideHoles}).
- * The single helper drill, the aggregate union, and the display unwrap all funnel
- * through, so a seam-crossing outer ring and its holes never land a world turn apart
- * (audit root cause A / B106). Pieces are kept intact (教訓5.1) — no ring is merged or
- * dropped. The input is never mutated.
+ * マルチポリゴンを共通の基準 `ref`（省略時はそのマルチポリゴン自身の外周の基準経度）へ、
+ * 片ごとに整列させる。各片の外周を `ref` に合わせ、その穴は外周と同じ周回へ配置する
+ * （{@link alignPiece}）。別の片の穴の中にある片は、その穴の周回へ配置する
+ * （{@link placeEnclavesInsideHoles}）。穴あけ、集約地物の和集合、表示用に経度を連続した値に直す
+ * 処理はすべてこの関数を通る。これにより、日付変更線をまたぐ外周とその穴が 1 周ずれることはない
+ * （監査の根本原因 A / B106）。すべての片をそのまま保持し（教訓 5.1）、リングの結合や削除は
+ * 行わない。入力は変更しない。
  */
 export function alignMultiPolygon(
   mp: readonly (readonly (readonly WorldCoordinate[])[])[],
@@ -597,11 +592,13 @@ export function alignMultiPolygon(
 }
 
 /**
- * 引く形を、`subject` の全部の周で引けるように ±360 度の写しを作る（B108）。整列は基準 ±180 の窓の
- * 片側にしか置かないので、窓の外へ出ている `subject` の片と重なる部分は 1 周ずれている。`subject` の
- * 経度の範囲にかからない写しは作らない（継ぎ目から遠い形では入力のままになり、演算の結果も変わらない）。
- * 2 つの形の中央の差は 360 度未満に揃っているので、写しは前後 1 周ずつで足りる。
- * `subject` を渡さないと全部の写しを作る。穴は外周と同じだけずらす（片落とし禁止、教訓 5.1）。
+ * 引く形を、`subject` のすべての周回で差演算できるように ±360° ずらした複製を作る（B108）。
+ * 整列処理は基準 ±180° の窓の片側にしか配置しないため、窓の外へ出ている `subject` の片と重なる
+ * 部分は 1 周ずれている。`subject` の経度範囲にかからない複製は作らない。
+ * 日付変更線から遠い形では入力のままになり、演算結果も変わらない。
+ * 2 つの形の中央の差は 360° 未満に揃っているため、複製は前後 1 周ずつで足りる。
+ * `subject` を省略するとすべての複製を作る。穴は外周と同じだけ移動させる。
+ * どの片も削除しない（教訓 5.1）。
  */
 export function replicateAcrossSeam(
   clip: readonly (readonly (readonly WorldCoordinate[])[])[],
@@ -639,12 +636,12 @@ export function replicateAcrossSeam(
 }
 
 /**
- * いくつもの面を 1 つの連続の経度の枠へ載せるための基準（{@link commonLonFrame}）。
+ * 複数の面を 1 つの連続した経度の枠へ載せるための基準（{@link commonLonFrame}）。
  *
- * - `wraps` が偽: どの面も覆わない経度の区間がある。全部の面を `ref` へ
- *   {@link alignMultiPolygon} で揃えると、どの片も `ref` ±180 度の窓に収まる。
- * - `wraps` が真: 面の全体が経度を一周する。1 つの窓には収まらないので、`ref` へ揃えた面と、
- *   その ±360 度の写し（{@link replicateAcrossSeam}）を並べて扱う。
+ * - `wraps` が偽: どの面も覆わない経度区間がある。すべての面を {@link alignMultiPolygon} で `ref`
+ *   へ揃えると、どの片も `ref` ±180° の窓に収まる。
+ * - `wraps` が真: 面全体が経度を一周している。1 つの窓には収まらないため、`ref` へ揃えた面と、
+ *   その ±360° の複製（{@link replicateAcrossSeam}）を並べて扱う。
  */
 export interface LonFrame {
   readonly ref: number;
@@ -652,21 +649,23 @@ export interface LonFrame {
 }
 
 /**
- * 面の集まりに共通の経度の基準を、**面の並びによらず** 1 つに決める（B231）。
+ * 面の集まりに共通する経度の基準を、面の並び順に依存せず 1 つに決める（B231）。
  *
- * 2 つの面を演算のたびに片方の外周の中央へ揃える形（`referenceLonForMultiPolygon` を演算ごとに
- * 取る形）は、和が育つにつれて基準が動く。全体が半周を大きく超える集まりでは、途中の和の片が
- * 相手と 1 周ずれてつながらず、足す順番で結果が変わった。ここでは集まりの全体から先に基準を決める。
+ * 2 つの面を演算のたびに片方の外周の中央へ揃える方式（`referenceLonForMultiPolygon` を演算ごとに
+ * 求める方式）では、和集合が大きくなるにつれて基準が動いた。
+ * 全体が半周を大きく超える集まりでは、途中の和集合の片が相手と 1 周ずれて結合されず、
+ * 足す順序によって結果が変わった。ここでは集まり全体から先に基準を決める。
  *
- * 決め方: 片（外周）ごとに、連続にした経度の範囲を円の上の区間にする。どの区間も覆わない最も広い
- * 区間（同じ幅なら経度の小さいほう）の中央の真裏を基準にする。その区間を跨ぐ片は無いので、
- * 揃えたあとの片はすべて基準 ±180 度の窓に収まり、窓の中の位置関係は球の上と同じになる。
- * 覆わない区間が無ければ（量子化の刻みで見て幅 0。幅 360 度の片が 1 つあるときも）一周とし、
- * 基準は 0 に固定する。
+ * 決め方は次の通りである。片（外周）ごとに、経度を連続した値に直した範囲を円周上の区間とする。
+ * どの区間も覆わない最も広い区間（同じ幅なら経度が小さいほう）の中央の真裏を基準とする。
+ * その区間をまたぐ片は存在しないため、整列後の片はすべて基準 ±180° の窓に収まり、
+ * 窓内の位置関係は球面上と同じになる。覆わない区間がない場合（座標の格子の刻みで幅 0 になる場合。
+ * 幅 360° の片が 1 つあるときも含む）は一周とみなし、基準を 0 に固定する。
  *
- * 区間は頂点の経度の並びからではなく片ごとに取る（点の疎な広い片の内側を「覆っていない」と
- * 見誤らない）。区間の端は量子化の格子へ丸めてから比べる（±360 度の足し引きの誤差で、接する片の
- * 間に偽の区間を作らない）。空の集まりは基準 0 の窓。
+ * 区間は頂点の経度配列からではなく片ごとに取る。頂点が疎な広い片の内側を「覆っていない」と
+ * 誤認しないためである。区間の端は座標の格子へ丸めてから比較する。
+ * ±360° の加減算の誤差によって、接する片の間に偽の区間が生じるのを防ぐためである。
+ * 空の集まりには基準 0 の窓を返す。
  */
 export function commonLonFrame(
   areas: readonly (readonly (readonly (readonly WorldCoordinate[])[])[])[],
@@ -682,8 +681,9 @@ export function commonLonFrame(
         if (c.lon < min) min = c.lon;
         if (c.lon > max) max = c.lon;
       }
-      // 両端をそれぞれ格子へ丸めてから幅を取る。始まりと幅を別々に丸めると、格子に乗らない座標
-      // （B148 より前に保存したファイルの頂点）で接する片の、終わりと始まりが 1 目盛りずれる。
+      // 両端をそれぞれ座標の格子へ丸めてから幅を求める。開始位置と幅を別々に丸めると、
+      // 格子上にない座標（B148 より前に保存されたファイルの頂点）で接する片について、
+      // 終端と開始位置が 1 格子分ずれる。
       const qMin = quantizeScalar(min);
       const width = quantizeScalar(quantizeScalar(max) - qMin);
       if (width >= LONGITUDE_PERIOD) return { ref: 0, wraps: true };
@@ -694,8 +694,8 @@ export function commonLonFrame(
   if (intervals.length === 0) return { ref: 0, wraps: false };
   intervals.sort((a, b) => a.start - b.start || a.end - b.end);
 
-  // 区間を 3 周ぶん並べてなぞり、切れ目（覆わない区間）を、始まりが 2 周目に入るものだけ拾う。
-  // 1 周目は、継ぎ目を跨いで次の周の頭を覆う区間を先に効かせるための助走。
+  // 区間を 3 周分並べて走査し、開始位置が 2 周目に入る隙間（覆わない区間）だけを拾う。
+  // 1 周目は、日付変更線をまたいで次の周回の先頭を覆う区間を先に反映させるためのものである。
   const first = intervals[0]!.start;
   let reach = first;
   let bestWidth = 0;
@@ -724,12 +724,13 @@ export function commonLonFrame(
 }
 
 /**
- * 面の集まりを {@link commonLonFrame} の枠へ載せる。面ごとに `frame.ref` へ揃え
- * （{@link alignMultiPolygon}）、一周する枠では、片ごとに ±360 度の写し（{@link replicateAcrossSeam}。
- * 穴も外周と一緒にずらす）を同じ面の片として並べる。戻り値は、枠の中でそのまま集合演算に渡せる
- * 面の並び（入力と同じ順）。
+ * 面の集まりを {@link commonLonFrame} の枠へ載せる。面ごとに {@link alignMultiPolygon} で
+ * `frame.ref` へ揃える。一周する枠では、片ごとに ±360° の複製（{@link replicateAcrossSeam}）を同じ
+ * 面の片として並べる。このとき穴も外周と同じだけ移動させる。
+ * 戻り値は、枠の中でそのまま集合演算に渡せる面の配列であり、順序は入力と同じである。
  *
- * 載せたあとは、演算のたびに整列し直さない。基準が 1 つなので、和の結果は足す順番によらない。
+ * 載せた後は、演算のたびに整列し直さない。基準が 1 つであるため、和集合の結果は足す順序に
+ * 依存しない。
  */
 export function placeInLonFrame(
   areas: readonly (readonly (readonly (readonly WorldCoordinate[])[])[])[],

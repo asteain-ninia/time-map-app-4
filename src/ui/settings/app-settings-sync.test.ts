@@ -232,3 +232,102 @@ describe('書けなかった値を戻すのは、そのあと変えていない�
     stop();
   });
 });
+
+// B607: 書き込みの口が答えを返さず例外で終わっても、書けなかった値を効かせない。
+describe('書き込みが例外で終わったときも、店はディスクにある値へ戻る（B607）', () => {
+  /** 書き込みのたびに `outcomes` を順に使う口。`throw` は何も書かずに例外で終わる。 */
+  function throwingPort(initial: AppPrefs, outcomes: ('ok' | 'throw')[], readFails = false) {
+    let disk = initial;
+    const gates = { read: (): void => undefined, write: (): void => undefined };
+    const readGate = new Promise<void>((done) => { gates.read = done; });
+    const writeGate = new Promise<void>((done) => { gates.write = done; });
+    const port: AppSettingsPrefsPort = {
+      readAppPrefs: async () => {
+        const atStart = disk; // 読んだ値の応答だけが遅れる（後の書き込みは入らない）。
+        await readGate;
+        if (readFails) throw new Error('読めない');
+        return atStart;
+      },
+      writeAppPrefs: async (patch) => {
+        await writeGate;
+        if (outcomes.shift() === 'throw') throw new Error('口が壊れた');
+        disk = { ...disk, ...patch };
+        return { ok: true, prefs: disk };
+      },
+    };
+    return { port, disk: () => disk, releaseRead: () => gates.read(), releaseWrite: () => gates.write() };
+  }
+  const settle = async (): Promise<void> => {
+    await flush();
+    await flush();
+  };
+
+  it('読み終える前に書けた値があれば、遅れて届いた古い読み取りの値ではなく、書けた値へ戻す', async () => {
+    const store = makeStore();
+    const mem = throwingPort({ ...DEFAULT_APP_PREFS, snapDistancePx: 50 }, ['ok', 'throw']);
+    const stop = startAppSettingsSync(store, mem.port, vi.fn());
+    mem.releaseWrite();
+    store.getState().updateAppSetting('snapDistancePx', 33);
+    await settle();
+    store.getState().updateAppSetting('snapDistancePx', 12);
+    await settle();
+    mem.releaseRead();
+    await settle();
+    expect(mem.disk().snapDistancePx).toBe(33);
+    expect(store.getState().appSettings.snapDistancePx).toBe(33);
+    stop();
+  });
+
+  it('先に書けた値へ戻し、理由を知らせる', async () => {
+    const store = makeStore();
+    const mem = throwingPort({ ...DEFAULT_APP_PREFS, snapDistancePx: 20, undoStackSize: 7 }, ['ok', 'throw']);
+    const failed = vi.fn();
+    const stop = startAppSettingsSync(store, mem.port, failed);
+    mem.releaseRead();
+    mem.releaseWrite();
+    await settle();
+    store.getState().updateAppSetting('snapDistancePx', 33);
+    await settle();
+    store.getState().updateAppSetting('snapDistancePx', 12);
+    await settle();
+    expect(failed).toHaveBeenCalledTimes(1);
+    expect(failed.mock.calls[0]?.[0]).toContain('口が壊れた');
+    expect(mem.disk().snapDistancePx).toBe(33);
+    expect(store.getState().appSettings).toMatchObject({ snapDistancePx: 33, undoStackSize: 7 });
+    stop();
+  });
+
+  it('応答を待つ間に変えた新しい値は残り、続けて書く', async () => {
+    const store = makeStore();
+    const mem = throwingPort(DEFAULT_APP_PREFS, ['throw', 'ok']);
+    const stop = startAppSettingsSync(store, mem.port, () => {});
+    mem.releaseRead();
+    await settle();
+    store.getState().updateAppSetting('snapDistancePx', 12);
+    await settle();
+    store.getState().updateAppSetting('snapDistancePx', 33);
+    mem.releaseWrite();
+    await settle();
+    expect(store.getState().appSettings.snapDistancePx).toBe(33);
+    expect(mem.disk().snapDistancePx).toBe(33);
+    stop();
+  });
+
+  it.each([
+    ['読めたらディスクの値', false, 20],
+    ['読めなければ始めの値', true, DEFAULT_APP_SETTINGS.snapDistancePx],
+  ])('読み終わる前の書き込みが例外で終わったら、%sになり、それまで読み終えた扱いにしない', async (_name, readFails, expected) => {
+    const store = makeStore();
+    const mem = throwingPort({ ...DEFAULT_APP_PREFS, snapDistancePx: 20 }, ['throw'], readFails);
+    const stop = startAppSettingsSync(store, mem.port, () => {});
+    store.getState().updateAppSetting('snapDistancePx', 12);
+    mem.releaseWrite();
+    await settle();
+    expect(store.getState().appSettingsHydrated).toBe(false);
+    mem.releaseRead();
+    await settle();
+    expect(store.getState().appSettings.snapDistancePx).toBe(expected);
+    expect(store.getState().appSettingsHydrated).toBe(true);
+    stop();
+  });
+});

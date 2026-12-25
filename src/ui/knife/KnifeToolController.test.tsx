@@ -182,6 +182,10 @@ function mountKnife(
     /** 対象の地物を解決する口（書類が替わって面が消える形に使う）。 */
     readonly resolveFeature?: (fid: typeof TARGET_ID) => Feature | undefined;
     readonly onTargetGone?: () => void;
+    readonly onCommitted?: () => void;
+    readonly onConflicts?: () => void;
+    /** 開発ビルドと同じ `StrictMode` で包む。 */
+    readonly strict?: boolean;
   } = {},
 ): Harness {
   const { feature, store: vstore } = fixture;
@@ -249,8 +253,11 @@ function mountKnife(
           : {})}
         {...(onDrawingChange ? { onDrawingChange } : {})}
         {...(extra.onTargetGone ? { onTargetGone: extra.onTargetGone } : {})}
+        {...(extra.onCommitted ? { onCommitted: extra.onCommitted } : {})}
+        {...(extra.onConflicts ? { onConflicts: extra.onConflicts } : {})}
       />
     </>,
+    { reactStrictMode: extra.strict === true },
   );
 
   return { store, startProcess, drawSink, optionBar, addDraft, unmount: utils.unmount };
@@ -374,6 +381,23 @@ describe('KnifeToolController — inheritor modal + save → U13 (受け入れ�
     // SAVE the form → the injected U13 adapter is called (受け入れ基準 5 / 教訓 5.7).
     fireEvent.submit(screen.getByTestId('add-property-form'));
     expect(h.startProcess).toHaveBeenCalledTimes(1);
+    h.unmount();
+  });
+
+  it.each([
+    ['確定', committed, 1, 0],
+    ['重なりで止まる', conflictsPending, 0, 1],
+  ])('StrictMode でも、1 回の［保存］で計算と結果の受け渡しは 1 回だけ（%s）', async (_name, result, commits, conflicts) => {
+    const onCommitted = vi.fn();
+    const onConflicts = vi.fn();
+    const h = mountKnife(result, undefined, undefined, { onCommitted, onConflicts, strict: true });
+    splitToModal(h);
+    fireEvent.click(screen.getByTestId('knife-confirm-inheritor'));
+    fireEvent.submit(screen.getByTestId('add-property-form'));
+    await act(async () => {});
+    expect(h.startProcess).toHaveBeenCalledTimes(1);
+    expect(onCommitted).toHaveBeenCalledTimes(commits);
+    expect(onConflicts).toHaveBeenCalledTimes(conflicts);
     h.unmount();
   });
 
@@ -718,6 +742,8 @@ describe('KnifeToolController — 断りと対象欄はオプションバーが�
     fireEvent.submit(screen.getByTestId('add-property-form'));
 
     const back = screen.getByTestId('knife-rejected-back');
+    // 断られた段では点を戻せない（穴あけの B617 と同じ形にしない）。
+    expect(screen.queryByTestId('knife-undo')).toBeNull();
     expect(back).toHaveTextContent(ADD_STRINGS.backToDrawing);
     fireEvent.click(back);
     expect(screen.queryByTestId('knife-rejected-back')).toBeNull();
@@ -1490,22 +1516,77 @@ describe('増分 8B — 分断線を引いている間（N-10）', () => {
     h.unmount();
   });
 
-  // B594: 確定のボタンを言うのは、それを押せる間だけ。Enter はこの段では効かないので言わない。
-  it('［分断線を確定］を案内するのは、押せるようになった 2 点目から', () => {
+  // B594・B593: 確定の方法（ボタンと Enter キー）を言うのは、確定できる間だけ。
+  it('確定の方法を案内するのは、確定できるようになった 2 点目から', () => {
     const h = mountKnife();
     activateKnife(h.store);
     clickInput(5, 5);
-    const says = (): boolean => nextStepText().includes(`［${KNIFE_STRINGS.confirmCut}］`);
+    const says = (): boolean => nextStepText().includes('Enter キー');
     for (const [x, y] of [[5, -5], [5, 15], [6, 16]] as const) {
       expect(says()).toBe(!(screen.getByTestId('knife-confirm-cut') as HTMLButtonElement).disabled);
+      if (says()) expect(nextStepText()).toContain(`［${KNIFE_STRINGS.confirmCut}］`);
       clickInput(x, y);
     }
+    // 3 点からは線を閉じられる。もう足りているので「3 点以上配置してから」とは言わない。
     expect(says()).toBe(true);
-    expect(nextStepText()).toContain('線が閉じます');
-    expect(nextStepText()).not.toContain('Enter');
+    expect(nextStepText()).toContain('最初の点の円をクリックすると、線が閉じます');
+    expect(nextStepText()).not.toContain('点以上');
     fireEvent.click(screen.getByTestId('knife-undo'));
     fireEvent.click(screen.getByTestId('knife-undo'));
     expect(says()).toBe(false);
+    h.unmount();
+  });
+
+  const pressEnter = (init: { repeat?: boolean } = {}, target: Element | Window = window): boolean =>
+    fireEvent.keyDown(target, { key: 'Enter', ...init });
+
+  it('B593: Enter で分断線を確定する。点が足りない間は、焦点のあるボタンも押さず何も起こさない', () => {
+    const h = mountKnife();
+    activateKnife(h.store);
+    clickInput(5, 5);
+    clickInput(5, -5);
+    expect(pressEnter()).toBe(false);
+    expect(screen.getByTestId('knife-tool')).toHaveAttribute('data-flow', 'drawing-cut');
+    expect(screen.queryByTestId('knife-inheritor-dialog')).not.toBeInTheDocument();
+    clickInput(5, 15);
+    pressEnter();
+    expect(screen.getByTestId('knife-inheritor-dialog')).toBeInTheDocument();
+    // 引き継ぎ先の画面の Enter は、画面のもの。
+    expect(pressEnter()).toBe(true);
+    expect(screen.queryByTestId('add-property-form')).not.toBeInTheDocument();
+    h.unmount();
+  });
+
+  it('B593: 閉じた分断線も Enter で確定する', () => {
+    const h = mountKnife();
+    activateKnife(h.store);
+    for (const [x, y] of [[5, 5], [2, 2], [8, 2], [8, 8], [2, 2]] as const) clickInput(x, y);
+    expect(nextStepText()).toContain('Enter キー');
+    pressEnter();
+    expect(screen.getByTestId('knife-inheritor-dialog')).toBeInTheDocument();
+    h.unmount();
+  });
+
+  it('B593: 文字の欄・捨てる前の確認・押しっぱなし・ほかの部品が使った Enter では確定しない', () => {
+    const h = mountKnife();
+    activateKnife(h.store);
+    clickInput(5, 5);
+    clickInput(5, -5);
+    clickInput(5, 15);
+    const input = document.body.appendChild(document.createElement('input'));
+    expect(pressEnter({}, input)).toBe(true);
+    input.remove();
+    pressEnter({ repeat: true });
+    // 地物一覧の Enter（行の選択）のように、先に使った部品がある打鍵。
+    const used = document.body.appendChild(document.createElement('div'));
+    used.addEventListener('keydown', (e) => e.preventDefault());
+    pressEnter({}, used);
+    used.remove();
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(screen.getByTestId('knife-draft-discard-confirm')).toBeInTheDocument();
+    pressEnter();
+    expect(screen.queryByTestId('knife-inheritor-dialog')).not.toBeInTheDocument();
+    expect(screen.getByTestId('knife-tool')).toHaveAttribute('data-flow', 'drawing-cut');
     h.unmount();
   });
 
@@ -1861,6 +1942,29 @@ describe('増分 8B の手直し — 名前が何片に付くか（設計適合 
       `${KNIFE_STRINGS.sharedNameNote(2)}${KNIFE_STRINGS.nextStepEnterProperties}`,
     );
     h.unmount();
+  });
+
+  it('B593: 名前を入れる欄が、地図の札のどの番号の面に付ける名前かを言う（引き継ぎ先を選び直せば番号も変わる）', () => {
+    const note = (chooseIndex: number, fixture?: ReturnType<typeof uLeaf>): string => {
+      const h = mountKnife(committed, fixture);
+      activateKnife(h.store);
+      const [at, from, to] = fixture === undefined ? [[5, 5], [5, -5], [5, 15]] : [[1, 1], [-1, 5], [11, 5]];
+      for (const p of [at!, from!, to!]) clickInput(p[0]!, p[1]!);
+      fireEvent.click(screen.getByTestId('knife-confirm-cut'));
+      fireEvent.click(screen.getByTestId(`knife-choose-${String(chooseIndex)}`));
+      const others = screen
+        .getAllByTestId(/^knife-choose-/)
+        .filter((_, i) => i !== chooseIndex)
+        .map((b) => (b.textContent ?? '').replace(/・[^）]*km²/, ''));
+      fireEvent.click(screen.getByTestId('knife-confirm-inheritor'));
+      const text = screen.getByTestId('add-form-note').textContent ?? '';
+      for (const other of others) expect(text).toContain(fixture === undefined ? other : other.charAt(0));
+      h.unmount();
+      return text;
+    };
+    expect(note(0)).toContain('番号 2（');
+    expect(note(1)).toContain('番号 1（');
+    expect(note(1, uLeaf())).toContain('番号 1・3の面');
   });
 
   it('2 片なら注記は出さない（名前は 1 片にしか付かない）', () => {

@@ -757,8 +757,7 @@ test.describe('増分 6 — 時刻を動かした 1 コマ（設計書 §F.2 の
           for (let i = 0; i < 20; i += 1) {
             const before = readout.textContent ?? '';
             const started = performance.now();
-            // **押しっぱなしで送り続けるボタンなので `click()` では何も起きない**
-            // （`useLongPress` は pointerdown / pointerup で駆動する）。
+            // マウスで押したときと同じ道を測る（`useLongPress` は pointerdown で動かす）。
             button.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
             button.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
             const changed = await new Promise<boolean>((resolve) => {

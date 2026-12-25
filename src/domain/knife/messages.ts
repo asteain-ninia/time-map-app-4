@@ -16,11 +16,13 @@ export const MSG_SPLIT_OPERATION_NAME = '分割';
 export const KNIFE_GUIDE = {
   SelectTarget: '分割する末端地物を選択してください。',
   DrawCutEmpty: '対象面を分割する分断線を描いてください。',
-  /** 確定できる点数（2 点）から。角括弧の中は確定のボタンの名前（`ui/knife/strings.ts` の `confirmCut`）。 */
-  DrawCutReady: '点を追加するか、［分断線を確定］を押してください。',
+  // 確定の案内は、1366px の窓でもオプションバーの 1 行に収まる長さにする（文字は 12px）。
+  /** 確定できる点数（2 点）になったとき。角括弧の中は確定のボタンの名前（`ui/knife/strings.ts` の `confirmCut`）。 */
+  DrawCutReady: '点を追加するか、［分断線を確定］か Enter キーで確定します。',
   /** 線を閉じた後（点はもう追加できない）。 */
-  DrawCutClosed: '［分断線を確定］を押してください。',
-  DrawCutClosable: `${MIN_POINTS_TO_CLOSE} 点以上配置してから最初の点の円をクリックすると、線が閉じます。`,
+  DrawCutClosed: '［分断線を確定］か Enter キーで確定します。',
+  /** 線を閉じられる点数（3 点）から。閉じ方も言うので、確定のほうは Enter キーだけを言って短くする。 */
+  DrawCutClosable: 'Enter キーで確定します。最初の点の円をクリックすると、線が閉じます。',
   ChooseInheritor: '引き継ぎ先を選択し、確定してください。小さい方を囲んで表示しています。',
   EnterProperties: '新規地物のプロパティを入力してください。',
 } as const;
@@ -47,7 +49,7 @@ export const SPLIT_REJECT_TEXT = {
 
 /**
  * The guide line for the current phase (FR-92). While drawing, the message
- * names the confirm button once the line can be confirmed (≥2, B594), and adds the
+ * names how to confirm once the line can be confirmed (≥2, B594), and switches to the
  * 閉じる案内 once enough points are placed (≥3) so the固定円ヒント is surfaced only
  * when閉線 is actually possible (受け入れ基準3).
  */
@@ -61,7 +63,7 @@ export function knifeGuideText(state: KnifeState): string {
       if (state.line.kind === KNIFE_LINE_KIND.Closed) return KNIFE_GUIDE.DrawCutClosed;
       if (state.line.points.length < MIN_POINTS_TO_CUT) return KNIFE_GUIDE.DrawCutEmpty;
       return state.line.points.length >= MIN_POINTS_TO_CLOSE
-        ? `${KNIFE_GUIDE.DrawCutReady}${KNIFE_GUIDE.DrawCutClosable}`
+        ? KNIFE_GUIDE.DrawCutClosable
         : KNIFE_GUIDE.DrawCutReady;
     case KNIFE_PHASE.ChoosingInheritor:
       return KNIFE_GUIDE.ChooseInheritor;

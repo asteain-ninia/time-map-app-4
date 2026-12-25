@@ -68,7 +68,7 @@ function sameYearTimes(count: number): readonly TimePoint[] {
 function renderLane(options: {
   readonly years?: readonly TimePoint[];
   readonly hasSelection?: boolean;
-  readonly onlyOrigin?: boolean;
+  readonly onlyOrigin?: TimePoint;
   readonly onJumpTo?: (time: ReturnType<typeof timePointYear>) => void;
   readonly closeKey?: string;
   readonly onPopoverOpenChange?: (open: boolean) => void;
@@ -84,7 +84,7 @@ function renderLane(options: {
       view={view}
       calendar={calendar}
       hasSelection={options.hasSelection ?? false}
-      onlyOrigin={options.onlyOrigin ?? false}
+      onlyOrigin={options.onlyOrigin ?? null}
       onJumpTo={options.onJumpTo ?? (() => {})}
       onView={() => {}}
       onHitTestMs={() => {}}
@@ -113,10 +113,10 @@ describe('空状態は 3 つ（§H.4 / バグ狩り #4）', () => {
   });
 
   it('選んでいて、節目が 0 年にしか無い: §H.4 の文が **出る**（旧版は死んだ枝だった）', () => {
-    renderLane({ hasSelection: true, years: [timePointYear(0)], onlyOrigin: true });
+    renderLane({ hasSelection: true, years: [timePointYear(0)], onlyOrigin: timePointYear(0) });
     const empty = screen.getByTestId('anchor-lane-empty');
     expect(empty.getAttribute('data-kind')).toBe('only-origin');
-    expect(empty.textContent).toBe(RAIL_STRINGS.laneEmptyOnlyOrigin);
+    expect(empty.textContent).toBe(RAIL_STRINGS.laneEmptyOnlyOrigin('0年'));
   });
 
   it('節目が散らばっていれば、文は出ない（レーンだけが出る）', () => {
@@ -183,7 +183,7 @@ describe('束の吹き出し（逃げ道 2。共有の器の作法）', () => {
         view={view}
         calendar={calendar}
         hasSelection
-        onlyOrigin={false}
+        onlyOrigin={null}
         onJumpTo={() => {}}
         onView={() => {}}
         onHitTestMs={() => {}}
