@@ -204,8 +204,14 @@ describe('guide text (FR-92 / FR-115)', () => {
 
     let s = selectTarget(startKnife(), tid);
     expect(knifeGuideText(s)).toBe(KNIFE_GUIDE.DrawCutEmpty);
-    s = placeCutPoint(placeCutPoint(placeCutPoint(s, c(0, 0)), c(1, 0)), c(1, 1));
+    s = placeCutPoint(s, c(0, 0));
+    expect(knifeGuideText(s)).toBe(KNIFE_GUIDE.DrawCutEmpty);
+    s = placeCutPoint(s, c(1, 0));
+    expect(knifeGuideText(s)).toBe(KNIFE_GUIDE.DrawCutReady);
+    s = placeCutPoint(s, c(1, 1));
     expect(knifeGuideText(s)).toContain(KNIFE_GUIDE.DrawCutClosable);
+    // 閉じた線には点を追加できないので、確定だけを案内する。
+    expect(knifeGuideText(clickInsideCircle(s, c(0, 0), true))).toBe(KNIFE_GUIDE.DrawCutClosed);
 
     const choosing = confirmCut(s, fakeResult, 0);
     expect(knifeGuideText(choosing)).toBe(KNIFE_GUIDE.ChooseInheritor);

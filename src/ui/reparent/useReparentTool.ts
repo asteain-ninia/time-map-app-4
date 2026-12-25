@@ -638,8 +638,10 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
     () =>
       targetIds.length === 0
         ? REPARENT_STRINGS.guidePickTarget
-        : REPARENT_STRINGS.guidePickParent,
-    [targetIds],
+        : newParentId === null && carriedChoice === null
+          ? REPARENT_STRINGS.guidePickParent
+          : REPARENT_STRINGS.guideConfirm,
+    [targetIds, newParentId, carriedChoice],
   );
 
   return {
