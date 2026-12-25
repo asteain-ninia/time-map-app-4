@@ -382,7 +382,8 @@ export function createRingEditBootstrap(
   // 追加か削除かは **確定した形そのもの**から決める（環の数が増えたか減ったか）。
   // 道具の局面（`subMode`）を確定の入口まで運ぶ道を新設するより、結果から見るほうが
   // 経路が 1 本で済む（教訓 5.6: 経路ではなく結果状態で判定する）。
-  const liveAdd = createLiveShapeEditBinding(access, UI_COMMAND_LABEL.RingAdd);
+  // 追加の断りは、追加ツール・分割と同じ「この形を確定しませんでした（「○○」の△年の形）…」にする（B671）。
+  const liveAdd = createLiveShapeEditBinding(access, UI_COMMAND_LABEL.RingAdd, true);
   const liveDelete = createLiveShapeEditBinding(access, UI_COMMAND_LABEL.RingDelete);
   /** その地物がいま持っている環の数（引けなければ 0）。 */
   const ringCountOf = (root: DomainRoot, featureId: FeatureId): number => {

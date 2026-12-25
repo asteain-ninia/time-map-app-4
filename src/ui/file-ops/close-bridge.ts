@@ -61,6 +61,8 @@ export function closeVerdictWithoutGuard(dirty: boolean): boolean {
 export function wireWindowCloseBridge(
   host: unknown,
   getGuard: () => QuitGuardRunner | null,
+  /** 未保存確認が許可した直後、終了の判定を返す前に受け取った設定を主へ送る同期口。 */
+  flushPrefs?: () => void,
 ): Unsubscribe | undefined {
   const api = resolveCloseRequestApi(host);
   if (api === undefined) return undefined;
@@ -70,7 +72,9 @@ export function wireWindowCloseBridge(
     if (runGuard === null) return false;
     try {
       // `=== true` は防御: 契約外の返り値（undefined 等）で閉じる方向へ倒さない。
-      return (await runGuard()) === true;
+      const allow = (await runGuard()) === true;
+      if (allow) flushPrefs?.();
+      return allow;
     } catch {
       return false;
     }

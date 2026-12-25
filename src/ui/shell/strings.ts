@@ -16,6 +16,10 @@ export const SENTENCE_END = '。';
 const ADD_PARENT_NOT_SETTLED =
   '地物を追加しました。上位領域の形を更新できなかったため、上位領域に形が残ったまま下位領域が存在しています。次にファイルを開くときに、修復方法を確認します。';
 
+/** 吸着して既存の頂点を共有した確定の、結果の文の添え書き（地物の追加と、穴・飛び地の追加が同じ文を使う）。 */
+const sharedVerticesNote = (count: number): string =>
+  `（既存の頂点 ${String(count)} 個を共有し、境界を接続しました）`;
+
 /**
  * App-level / window title strings. アプリの正式名称は **gimoza**（`time-map-app-4` は
  * 開発時のコードネームで、利用者には見せない — 現状.md B3）。
@@ -41,8 +45,12 @@ export const APP_STRINGS = {
    * 増分 3: 吸着して既存の頂点を共有したときの「直前の結果」（設計書 §H.5）。
    * 「地物を追加した」だけでは、**境界がつながったのかどうか**が読み取れない。
    */
-  addedWithSharedVertices: (count: number): string =>
-    `地物を追加しました（既存の頂点 ${String(count)} 個を共有し、境界を接続しました）`,
+  addedWithSharedVertices: (count: number): string => `地物を追加しました${sharedVerticesNote(count)}`,
+  /**
+   * B671: 穴・飛び地の追加で、配置した頂点が既存の頂点へ吸着して共有頂点になったときの「直前の結果」。
+   * 地物の追加と同じ添え書きを使う。
+   */
+  ringAddedWithSharedVertices: (count: number): string => `穴・飛び地を追加しました${sharedVerticesNote(count)}`,
   /**
    * 増分 3 の手直し A1: 共有した頂点を動かすと、**次にその頂点が本当に動く記録まで**
    * 前へ引き継ぐ。何年の記録に効いたかを言わないと、利用者は「この年しか直っていない」と

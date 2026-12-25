@@ -39,6 +39,7 @@ import type { FeatureId, RingId, VertexId } from '../ids';
 import { createShape, createTerritoryRing, type Shape } from '../ring';
 import type { TimePoint } from '../time/time-point';
 import { createVertex, type Vertex } from '../vertex';
+import type { WorldCoordinate } from '../coordinate';
 
 import {
   PARENT_SELECTION_KIND,
@@ -134,6 +135,25 @@ interface BuiltGeometry {
  * そこで **吸着した頂点の体を基準に、吸着していない頂点の体を同じ周回へ丸ごと寄せる**。
  * こうすると保存されるリングは飛びの無い連続な列になり、共有頂点の体は 1 ビットも動かない。
  */
+/**
+ * 配置した 1 点が引く頂点（id と体）。地物の追加と、穴・飛び地の追加（`ring-edit/commands.ts`）が同じこの 1 本で決める。
+ *
+ * - 既存の頂点へ吸着した点（`sharedVertexId` がある）は、採番せずにその id を使う（＝共有になる）。体は吸着先の
+ *   保存されている座標（`sharedVertexCoordinate`）のまま（同じ id を指す 2 つの地物の体が食い違うと、読み込みの
+ *   整合チェックが咎める）。
+ * - 吸着していない点は採番し、保存の形に畳む（B113）。リングは隣り合う頂点を最短の向きでつなぐので形は変わらず、
+ *   周回が違う体が混ざっても 360 度の飛びとは読まれない。
+ */
+export function vertexOfPlacement(
+  coordinate: WorldCoordinate,
+  sharedVertexId: VertexId | null | undefined,
+  sharedVertexCoordinate: WorldCoordinate | null | undefined,
+  nextVertexId: () => VertexId,
+): Vertex {
+  const id = sharedVertexId != null ? sharedVertexId : nextVertexId();
+  return createVertex(id, sharedVertexCoordinate ?? storedCoordinate(coordinate));
+}
+
 function buildGeometry(draft: ShapeDraft, ids: AddIdPorts): BuiltGeometry {
   const coords = draftCoordinates(draft);
   const vertices: Vertex[] = [];
@@ -145,16 +165,12 @@ function buildGeometry(draft: ShapeDraft, ids: AddIdPorts): BuiltGeometry {
     // guard for noUncheckedIndexedAccess.
     if (coordinate === undefined) return;
     const shared = placed.sharedCandidateId;
-    const sharedVertexId = placed.sharedVertexId;
-    // 吸着した頂点は既存の id を使い回す（＝共有になる）。していなければ採番する。
-    const id = sharedVertexId != null ? sharedVertexId : ids.nextVertexId();
-    // **吸着した頂点の体は元の値のまま**（同じ id を指す 2 つの地物の体が食い違うと、読み込みの
-    // 整合チェックが咎める）。**吸着していない頂点は保存の形に畳む**（B113）。リングは隣り合う頂点を
-    // 最短の向きでつなぐので形は変わらず、周回が違う体が混ざっても 360 度の飛びとは読まれない。
-    vertices.push(createVertex(id, placed.sharedVertexCoordinate ?? storedCoordinate(coordinate)));
-    vertexIds.push(id);
+    // 吸着した頂点は既存の id と体を使い回す（＝共有になる）。していなければ採番する。
+    const vertex = vertexOfPlacement(coordinate, placed.sharedVertexId, placed.sharedVertexCoordinate, ids.nextVertexId);
+    vertices.push(vertex);
+    vertexIds.push(vertex.id);
     if (shared != null) {
-      sharedCandidateIds.set(id, shared);
+      sharedCandidateIds.set(vertex.id, shared);
     }
   });
   return { vertices, vertexIds, sharedCandidateIds };

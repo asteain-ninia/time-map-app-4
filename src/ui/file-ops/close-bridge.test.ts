@@ -77,6 +77,23 @@ describe('wireWindowCloseBridge (main の close 要求 → 未保存確認ガー
     expect(guard).toHaveBeenCalledTimes(1);
   });
 
+  it('値を主へ送るのは未保存確認が許可した直後だけ。キャンセルや判定待ちでは送らない', async () => {
+    const f = fakeHost();
+    const flush = vi.fn();
+    let answer: ((v: boolean) => void) | undefined;
+    wireWindowCloseBridge(f.host, () => () => new Promise<boolean>(resolve => { answer = resolve; }), flush);
+    const cancelled = f.runGuard();
+    expect(flush).not.toHaveBeenCalled();
+    answer!(false);
+    await expect(cancelled).resolves.toBe(false);
+    expect(flush).not.toHaveBeenCalled();
+    const approved = f.runGuard();
+    expect(flush).not.toHaveBeenCalled();
+    answer!(true);
+    await expect(approved).resolves.toBe(true);
+    expect(flush).toHaveBeenCalledTimes(1);
+  });
+
   it('ガードが拒否したら false（未保存のまま閉じない）', async () => {
     const f = fakeHost();
     wireWindowCloseBridge(f.host, () => () => Promise.resolve(false));

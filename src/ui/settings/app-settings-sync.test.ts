@@ -331,3 +331,50 @@ describe('書き込みが例外で終わったときも、店はディスクに�
     stop();
   });
 });
+
+describe('終了許可時の未送信分の発送', () => {
+  it('先の失敗と終了許可後に残った変更を追い越さず、各応答を頼んだ順に反映する', async () => {
+    const store = makeStore();
+    let disk: AppPrefs = DEFAULT_APP_PREFS;
+    const writes: Partial<AppPrefs>[] = [];
+    const releases: ((ok: boolean) => void)[] = [];
+    const sync = startAppSettingsSync(store, {
+      readAppPrefs: async () => disk,
+      writeAppPrefs: patch => {
+        writes.push(patch);
+        return new Promise<AppPrefsWriteResult>(resolve => {
+          releases.push(ok => {
+            if (ok) disk = { ...disk, ...patch };
+            resolve(ok ? { ok, prefs: disk } : { ok, prefs: disk, message: '失敗' });
+          });
+        });
+      },
+    }, vi.fn());
+    const tick = async () => { await flush(); await flush(); await flush(); };
+    await tick();
+    store.getState().updateAppSetting('snapDistancePx', 12);
+    await tick();
+    store.getState().updateAppSetting('snapDistancePx', 33);
+    store.getState().updateAppSetting('showFirstRunGuide', false);
+    expect(writes).toEqual([{ snapDistancePx: 12 }]);
+
+    sync.flushPendingWrites();
+    sync.flushPendingWrites(); // 重複の終了要求でも同じ鍵を送り直さない。
+    expect(writes).toEqual([{ snapDistancePx: 12 }, { snapDistancePx: 33, showFirstRunGuide: false }]);
+
+    // 終了が中断された場合の後発の編集。先の応答を反映するまでこの鍵は送らない。
+    store.getState().updateAppSetting('snapDistancePx', 40);
+    releases.shift()!(false);
+    await tick();
+    expect(store.getState().appSettings.snapDistancePx).toBe(40);
+    expect(writes).toHaveLength(2);
+    releases.shift()!(true);
+    await tick();
+    expect(writes).toEqual([{ snapDistancePx: 12 }, { snapDistancePx: 33, showFirstRunGuide: false }, { snapDistancePx: 40 }]);
+    releases.shift()!(true);
+    await tick();
+    expect(disk).toMatchObject({ snapDistancePx: 40, showFirstRunGuide: false });
+    expect(store.getState().appSettings).toMatchObject({ snapDistancePx: 40, showFirstRunGuide: false });
+    sync();
+  });
+});

@@ -7,7 +7,7 @@ import { createShape, withRingVertexIds, type Ring } from '../ring';
 import { resolveAt } from '../anchor-series';
 import { getCalendar, type Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
-import type { VertexId } from '../ids';
+import type { RingId, VertexId } from '../ids';
 import { FEATURE_KIND, referencedVertexIds, withLeafShape, type Feature } from '../feature';
 import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
 import type { EditProposal } from '../consistency/types';
@@ -94,18 +94,25 @@ export function applyAddProposal(
  *   入れる（長さ 0 の辺を作らない）。並びは辺の始まりからの近さ
  *   （{@link spliceSeamsAfter}）。
  *
+ * `onlyRings` を渡すと、その輪だけを足した輪として扱う（穴・飛び地の追加。`apply-proposal.ts`）。ほかの輪は変えず、
+ * 「吸着した」「既に引いている」も、その輪の頂点だけで見る。`vertices` は足した輪が引く頂点の体。
+ *
  * 面情報でなければ、また入れる頂点が無ければ、受け取ったものをそのまま返す。純粋。
  */
-function withNeighbourVerticesOnSnappedEdges(
+export function withNeighbourVerticesOnSnappedEdges(
   feature: Feature,
   vertices: readonly Vertex[],
   others: readonly FeatureHistory[],
   at: TimePoint,
   calendar: Calendar,
+  onlyRings?: ReadonlySet<RingId>,
 ): { readonly feature: Feature; readonly vertices: readonly Vertex[] } {
   const unchanged = { feature, vertices };
   if (feature.kind !== FEATURE_KIND.Leaf) return unchanged;
-  const cited = new Set(referencedVertexIds(feature));
+  const drawn = (ring: Ring): boolean => onlyRings === undefined || onlyRings.has(ring.id);
+  const cited = new Set(
+    onlyRings === undefined ? referencedVertexIds(feature) : feature.shape.rings.filter(drawn).flatMap((r) => r.vertexIds),
+  );
   // T に効いている隣の面情報の輪のうち、足した面の頂点の id を 2 つ以上引くもの（辺の両端を引けるもの）。
   // 輪の中の位置は 1 度だけ引く（頂点の多い隣でも、辺ごとに輪を歩かない）。
   const neighbours: {
@@ -171,6 +178,7 @@ function withNeighbourVerticesOnSnappedEdges(
 
   let changed = false;
   const rings: Ring[] = feature.shape.rings.map((ring) => {
+    if (!drawn(ring)) return ring;
     const src = ring.vertexIds;
     const next: VertexId[] = [];
     src.forEach((a, i) => {

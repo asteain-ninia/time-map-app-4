@@ -195,6 +195,12 @@ export interface LiveHitTestInput {
    * 頂点の判定段階で何も当たらなければ、既定どおり本体の判定段階へ進む。
    */
   readonly vertexOwnerKind?: FeatureKind;
+  /**
+   * 頂点の判定段階で候補から外す頂点である。穴・飛び地ツールの 1 点目の吸着が、対象の面情報自身の頂点を外すのに使う
+   * （`ui/ring-edit/useRingEditTool.ts`）。{@link vertexOwnerKind} と同じく、選ぶ前に除外するので、除外した頂点の
+   * 後ろにある別の頂点を拾える。
+   */
+  readonly excludeVertexIds?: ReadonlySet<VertexId>;
 }
 
 /** 頂点・点情報・線情報の当たり判定に使う既定の半径（画面座標 px）である。 */
@@ -1220,11 +1226,13 @@ export function liveHitTestAt(
   // 持ち主の種類の条件。指定されたときだけ、索引ありの走査と全走査の両方に同じ条件を適用する。
   const ownerKindIds =
     input.vertexOwnerKind === undefined ? null : featureIdsOfKind(resolution, input.vertexOwnerKind);
+  const excluded = input.excludeVertexIds;
   if (vertexCands === null) {
     for (const [vertexId, featureId] of drawnOwners) {
       // FR-113: フィルターで隠された地物だけが参照する頂点は描画されないため飛ばす。
       // レンダラーが描画したのと同じ母集合を使う（教訓 5.29）。
       if (ownerKindIds !== null && !ownerKindIds.has(featureId)) continue;
+      if (excluded?.has(vertexId) === true) continue;
       const v = getVertex(vertices, vertexId);
       if (v === undefined) continue;
       const d = nearestDrawnDistSq(v.coordinate, point, toScreen, wrap);
@@ -1238,6 +1246,7 @@ export function liveHitTestAt(
       const featureId = drawnOwnerOf(ref.vertexId);
       if (featureId === undefined) continue;
       if (ownerKindIds !== null && !ownerKindIds.has(featureId)) continue;
+      if (excluded?.has(ref.vertexId) === true) continue;
       const v = getVertex(vertices, ref.vertexId);
       if (v === undefined) continue;
       const d = nearestDrawnDistSq(v.coordinate, point, toScreen, wrap);
@@ -1249,6 +1258,7 @@ export function liveHitTestAt(
   }
   for (const vh of activeHandles.vertices) {
     if (ownerKindIds !== null && !ownerKindIds.has(vh.featureId)) continue;
+    if (excluded?.has(vh.vertexId) === true) continue;
     const d = nearestDrawnDistSq(vh.position, point, toScreen, wrap);
     if (d <= bestDistSq) {
       bestDistSq = d;
