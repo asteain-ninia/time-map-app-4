@@ -30,10 +30,11 @@
  * 「残り」を受け取ってスクロールし、**保存列は器の下端に居続ける**（BH1-03 で直した
  * 「保存ボタンが初期表示の外にある」を作り直さない）。
  *
- * **ただし本文には 1 行ぶんの下限がある**（下の `.property-panel__body`）。保存列が
- * 育つ年は 見出し 55 ＋ 保存列 103 ＋ すき間 24 ＝ 182px で、器 178px に入らない。
- * その 4px は入れ物からあふれて **外の器のスクロール**で届く ―― 本文の取り分が 0 に
- * なって中身が 1px も出ない、という壊れ方（実測）を、そこで止める。 */
+ * **ただし本文には 1 行ぶんの下限がある**（下の `.property-panel__body`）。見出しと
+ * 保存列だけで器が埋まるほど窓が低いときは、見出しも本文と一緒にスクロールさせ、それでも
+ * 足りなければ 3 段の全体を **外の器のスクロール**で送る（`usePanelScroll.ts`）―― 本文の
+ * 取り分が 0 になって中身が 1px も出ない、という壊れ方（実測）を、そこで止める。
+ * スクロールバーはいつも 1 本である。 */
 .property-panel {
   display: flex;
   flex-direction: column;
@@ -53,6 +54,19 @@
 }
 
 .property-panel > * {
+  min-width: 0;
+}
+
+/* 見出しと本文を包む。器が低いときは、ここがまとめてスクロールする（下の `data-scroll`）。 */
+.property-panel__main {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.property-panel__main > * {
   min-width: 0;
 }
 
@@ -158,6 +172,24 @@
   gap: 12px;
 }
 
+/* 見出しと保存列で器が埋まり、本文に下限も残らないとき（`usePanelScroll` が付ける）は、本文の
+ * スクロールをやめて、見出しと本文を一緒に送る（`main`）。それでも足りなければ、欄の全体を
+ * 外側の器で送る（`whole`）。スクロールする所を 2 つにすると、スクロールバーが 2 本並ぶ（B585）。 */
+.property-panel[data-scroll='main'] > .property-panel__main {
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.property-panel[data-scroll='whole'] > .property-panel__main {
+  flex: 0 0 auto;
+}
+
+.property-panel[data-scroll='main'] .property-panel__body,
+.property-panel[data-scroll='whole'] .property-panel__body {
+  flex: 0 0 auto;
+  overflow: visible;
+}
+
 .property-panel__save-bar {
   flex: 0 0 auto;
   display: flex;
@@ -178,6 +210,26 @@
   flex: 1 1 auto;
   min-width: 0;
   text-align: center;
+}
+
+/* 保存すると何が変わるか。段落の既定の余白は、低い窓で本文の取り分を削るので付けない。 */
+.property-panel__save-effect {
+  margin: 0;
+  font-size: var(--font-size-small);
+  line-height: 1.5;
+}
+
+/* 欄が十分に高いときは、1 行に収まらない説明を省略せず折り返す（B597）。 */
+.property-panel[data-roomy] .property-panel__badge {
+  height: auto;
+  min-height: 22px;
+  align-items: baseline;
+}
+
+.property-panel[data-roomy] .property-panel__badge-note,
+.property-panel[data-roomy] .property-panel__save-note,
+.property-panel[data-roomy] .property-panel__save-reason {
+  white-space: normal;
 }
 
 /* 「この年に歴史の錨を作成」（Ctrl+K）。保存とは別の操作なので、目立ち方を変える。 */

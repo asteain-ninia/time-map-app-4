@@ -95,6 +95,30 @@ describe('素性欄は「見出し／本文／保存列」の 3 段で、重な�
   });
 });
 
+describe('B585: 低い窓でも、スクロールする所は 1 つだけにする', () => {
+  it('見出しと本文を包む器は、残りの高さを受け取る', () => {
+    const main = ruleBody('.property-panel__main');
+    expect(decl(main, 'flex')).toBe('1 1 auto');
+    expect(decl(main, 'min-height')).toBe('0');
+    expect(decl(main, 'overflow-y')).toBeUndefined();
+  });
+
+  it('見出しごと送る形・全体を送る形では、本文のスクロールをやめる', () => {
+    const body = ruleBody(
+      ".property-panel[data-scroll='main'] .property-panel__body,\n.property-panel[data-scroll='whole'] .property-panel__body",
+    );
+    expect(decl(body, 'overflow')).toBe('visible');
+    expect(decl(body, 'flex')).toBe('0 0 auto');
+    expect(decl(ruleBody(".property-panel[data-scroll='main'] > .property-panel__main"), 'overflow-y')).toBe('auto');
+    // 全体を送る形は、外側の器がスクロールする。
+    expect(decl(ruleBody(".property-panel[data-scroll='whole'] > .property-panel__main"), 'flex')).toBe('0 0 auto');
+  });
+
+  it('保存すると何が変わるかの段落に、既定の余白を付けない（本文の取り分を削る）', () => {
+    expect(decl(ruleBody('.property-panel__save-effect'), 'margin')).toBe('0');
+  });
+});
+
 describe('B597: 赤い文字は誤りのときだけ', () => {
   it('値を変えていないだけの知らせは、説明の色で出す', () => {
     expect(decl(ruleBody('.property-panel__save-note'), 'color')).toBe('var(--c-text-muted)');

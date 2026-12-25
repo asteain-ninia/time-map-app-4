@@ -442,6 +442,24 @@ describe('PropertyPanel — context-feature anchor select (FR-84, 教訓 5.2 / 5
   });
 });
 
+describe('PropertyPanel — 別の地物を選ぶと、本文を先頭へ戻す（B593）', () => {
+  it('本文が下までスクロールしていても、次の地物は名前の欄から見える', () => {
+    const store = makeStore({ active: true });
+    renderPanel(store);
+    const body = screen.getByTestId('property-panel-body');
+    // jsdom は寸法を計算しないので、本文がスクロールしている状態を値で作る。
+    Object.defineProperty(body, 'scrollHeight', { value: 900 });
+    Object.defineProperty(body, 'clientHeight', { value: 60 });
+    body.scrollTop = 680;
+
+    act(() => {
+      store.getState().setActiveFeature(fB);
+    });
+    expect(screen.getByTestId('property-panel-body')).toBe(body);
+    expect(body.scrollTop).toBe(0);
+  });
+});
+
 describe('PropertyPanel — 錨の欄は地物を切り替えると作り直される (BUG B, 教訓 5.2)', () => {
   it('地物を切り替えると錨の欄が作り直され、一時状態が引き継がれない', () => {
     // 錨の欄は一時的な UI 状態（スクロール位置など）を持つので、地物が変わったら
