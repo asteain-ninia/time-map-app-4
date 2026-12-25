@@ -164,13 +164,21 @@ describe('B602: 書き込みを待つ間は、設定の操作を受け付けな�
     const { app, answer } = await mount();
     await openSettings(app, 'settings-tab-backup');
     type(interval(), '8');
+    // ブラウザは、押せなくなった部品から焦点を外す。jsdom は外さないので、押す前に外しておく。
+    const dropFocus = (): void => {
+      act(() => {
+        screen.getByTestId('settings-dialog').focus();
+        screen.getByTestId('settings-dialog').blur();
+      });
+      expect(document.activeElement).toBe(document.body);
+    };
+    dropFocus();
     await app.click('settings-save');
-    // ブラウザは、押せなくなった部品から焦点を外す（jsdom は外さないので、画面の枠へ移してから外す）。
-    act(() => {
-      screen.getByTestId('settings-dialog').focus();
-      screen.getByTestId('settings-dialog').blur();
-    });
-    expect(document.activeElement).toBe(document.body);
+    // 待つ間の Tab は設定の画面から出ない（後ろの画面の部品へ進まない）。
+    expect(screen.getByTestId('settings-dialog')).toHaveFocus();
+    expect(fireEvent.keyDown(screen.getByTestId('settings-dialog'), { key: 'Tab' })).toBe(false);
+    expect(screen.getByTestId('settings-dialog')).toHaveFocus();
+    dropFocus();
     await answer(false);
     expect(app.text('settings-backup-write-error')).toBe(WRITE_FAILED);
     expect(interval()).toHaveValue(8);

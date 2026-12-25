@@ -284,10 +284,11 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
   useEffect(() => {
     dialogRef.current?.focus();
   }, []);
-  // 操作を止めると、ブラウザは押せなくなった部品から焦点を外す。また操作できるようになったら設定の画面へ
-  // 戻す（戻さないと Esc も Tab も届かない）。上に別の確認が出ていて焦点を持っていれば、奪わない。
+  // 操作を止めると、ブラウザは押せなくなった部品から焦点を外す。止めたときも、また操作できるようになった
+  // ときも、焦点がどこにも無ければ設定の画面へ入れる（入れないと、Tab が後ろの画面の部品へ進み、Esc も
+  // 届かない）。上に別の確認が出ていて焦点を持っていれば、奪わない。
   useEffect(() => {
-    if (!locked && document.activeElement === document.body) dialogRef.current?.focus();
+    if (document.activeElement === document.body) dialogRef.current?.focus();
   }, [locked]);
 
   return (
