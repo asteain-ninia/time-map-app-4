@@ -1,0 +1,212 @@
+// 「ほかの錨から項目を写す」（錨編集）を、画面の入口（右サイドバー・時間軸の右クリック・コマンド）から確定・元に戻す・
+// 保存して開き直す所まで確かめる。書き換えの中身の決まりは `consistency-binding.anchor-edit.test.tsx` が見る。
+import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fid, history, leafTile } from '../domain/deletion/fixtures';
+import { serialize, type DomainProject } from '../domain/persistence';
+import { timePointYear } from '../domain/time/time-point';
+import { getVertex } from '../domain/vertex';
+import { buildEmptyProject } from './file-ops/save-context';
+import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { featureByIdAt, verticesAt } from './live-lookup';
+import { ANCHOR_EDIT_STRINGS } from './property/anchor-edit-strings';
+import { PROPERTY_STRINGS } from './property/messages';
+import { COMMAND_ID } from './shell/commands';
+import { MENU_ITEM_LABELS } from './shell/strings';
+
+const harness = vi.hoisted(() => ({ stores: [] as unknown[] }));
+vi.mock('./state/store', async (importActual) => {
+  const actual = await importActual<typeof import('./state/store')>();
+  return { ...actual, createSessionStore: (options: never) => {
+    const store: unknown = actual.createSessionStore(options);
+    harness.stores.push(store);
+    return store;
+  } };
+});
+
+vi.setConfig({ testTimeout: 30_000 });
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+/** a は 1000 年「甲」、1300 年「乙」で角が 1 つ動き、1500 年「丙」。b は 1300 年から a の元の角の所に居る。 */
+function world(neighbour = false): DomainProject {
+  const a = leafTile('a', 0, 0, 20, 20);
+  const small = leafTile('a', 0, 0, 10, 20);
+  const b = leafTile('b', 12, 0, 20, 20);
+  return {
+    ...buildEmptyProject(),
+    histories: [
+      history('a', [
+        { year: 1000, features: [withName(a.feature, '甲')], vertices: a.vertices },
+        { year: 1300, features: [withName(small.feature, '乙')], vertices: small.vertices },
+        { year: 1500, features: [withName(small.feature, '丙')], vertices: small.vertices },
+      ]),
+      ...(neighbour ? [history('b', [{ year: 1300, features: [withName(b.feature, 'ビー')], vertices: b.vertices }])] : []),
+    ],
+  };
+}
+
+async function start(project: DomainProject, year = 1300): Promise<AppBench> {
+  const app = await mountApp(() => harness.stores.at(-1) as never, project);
+  expect(app.has('repair-dialog')).toBe(false);
+  await app.moveTo(year);
+  await app.click('mode-view');
+  act(() => app.store.getState().setActiveFeature(fid('a')));
+  await app.flush();
+  return app;
+}
+
+/** その年の a の「名前 一番東の経度」。 */
+function at(app: AppBench, year: number, root = app.store.getState().domain): string {
+  const f = featureByIdAt(root, timePointYear(year), fid('a'));
+  if (f?.kind !== 'leaf') return '居ない';
+  const store = verticesAt(root, timePointYear(year));
+  const east = Math.max(...f.shape.rings[0]!.vertexIds.map((v) => getVertex(store, v)!.coordinate.lon));
+  return `${f.attributes.name} ${String(east)}`;
+}
+
+const all = (app: AppBench): string[] => [1000, 1300, 1500].map((year) => at(app, year));
+
+const undo = async (app: AppBench): Promise<void> => {
+  act(() => (document.activeElement as HTMLElement | null)?.blur());
+  await app.key('z', { ctrlKey: true, code: 'KeyZ' });
+};
+
+const OPEN = 'anchor-edit-open-anchor-a-1';
+
+async function openRail(app: AppBench, index: number): Promise<HTMLButtonElement> {
+  const { readRailObservation } = await import('./e2e/rail-observation');
+  const lane = screen.getByTestId('anchor-lane');
+  const marks = readRailObservation()!.getAnchorMarkPositions();
+  act(() => { fireEvent.contextMenu(lane, { clientX: lane.getBoundingClientRect().left + marks[index]! }); });
+  await app.flush();
+  return document.querySelector<HTMLButtonElement>('[data-rail-item="editAnchorItems"]')!;
+}
+
+describe('ほかの錨から項目を写す', () => {
+  it('右サイドバーのボタンは、「存続期間を編集」を閉じたままでも、歴史の錨の一覧を開けば見える', async () => {
+    const app = await start(world());
+    (screen.getByTestId('anchor-section') as HTMLDetailsElement).open = true;
+    expect((screen.getByTestId('anchor-interval-anchor-a-1') as HTMLDetailsElement).open).toBe(false);
+    expect(screen.getByTestId(OPEN)).toBeVisible();
+    expect(app.has('anchor-edit')).toBe(false);
+  });
+
+  it('右サイドバーから形だけを 1 つ古い錨から写すと、名前は残り、ほかの錨は変わらない。元に戻す 1 回で戻る', async () => {
+    const app = await start(world());
+    expect(all(app)).toEqual(['甲 20', '乙 10', '丙 10']);
+    await app.click(OPEN);
+    // 種別は 3 本とも空なので選べない。形は 1 つ新しい錨と同じなので、古いほうだけ選べる。
+    expect(screen.getByTestId('anchor-edit-kindLabel-older')).toBeDisabled();
+    expect(screen.getByTestId('anchor-edit-shape-newer')).toBeDisabled();
+    expect(screen.getByTestId('anchor-edit-confirm')).toBeDisabled();
+    await app.click('anchor-edit-shape-older');
+    await app.click('anchor-edit-confirm');
+    expect(app.has('anchor-edit')).toBe(false);
+    expect(all(app)).toEqual(['甲 20', '乙 20', '丙 10']);
+    expect(app.text('statusbar-result')).toContain(ANCHOR_EDIT_STRINGS.done('1300年', '形'));
+
+    // 保存して開き直しても同じ。
+    const saved = serialize(app.store.getState().domain);
+    await undo(app);
+    expect(all(app)).toEqual(['甲 20', '乙 10', '丙 10']);
+    app.api.next = async () => ({ ok: true, path: '/tmp/x.gimoza', manifest: saved, baseMapImage: new Uint8Array() });
+    await app.key('o', { ctrlKey: true, code: 'KeyO' });
+    expect(all(app)).toEqual(['甲 20', '乙 20', '丙 10']);
+  });
+
+  it('名前を 1 つ新しい錨から写す。［キャンセル］では何も変わらない', async () => {
+    const app = await start(world());
+    const before = app.store.getState().domain;
+    await app.click(OPEN);
+    await app.click('anchor-edit-name-newer');
+    await app.click('anchor-edit-cancel');
+    expect(app.store.getState().domain).toBe(before);
+    await app.click(OPEN);
+    // 前に選んだ項目は残らない。
+    expect(screen.getByTestId('anchor-edit-name-keep')).toBeChecked();
+    await app.click('anchor-edit-name-newer');
+    await app.click('anchor-edit-confirm');
+    expect(all(app)).toEqual(['甲 20', '丙 10', '丙 10']);
+  });
+
+  it('時間軸の右クリックでは、その錨の年へ移動してから開く', async () => {
+    const app = await start(world(), 1000);
+    const item = await openRail(app, 2);
+    expect(item.disabled).toBe(false);
+    act(() => item.click());
+    await app.flush();
+    expect(app.store.getState().currentTime.year).toBe(1500);
+    await app.click('anchor-edit-name-older');
+    await app.click('anchor-edit-confirm');
+    expect(all(app)).toEqual(['甲 20', '乙 10', '乙 10']);
+  });
+
+  it('写した形が隣と重なれば重なりの解決で止まり、解決して確定した文にも、写した項目が付く', async () => {
+    const app = await start(world(true));
+    await app.click(OPEN);
+    await app.click('anchor-edit-shape-older');
+    await app.click('anchor-edit-confirm');
+    expect(app.has('conflict-dialog')).toBe(true);
+    expect(all(app)).toEqual(['甲 20', '乙 10', '丙 10']);
+    for (const row of document.querySelectorAll('[data-testid^="conflict-row-"][data-state]')) {
+      act(() => { fireEvent.click(row.querySelectorAll('input[data-testid^="policy-"]')[0]!); });
+      await app.flush();
+    }
+    await app.click('conflict-apply');
+    await app.flush();
+    expect(app.has('conflict-dialog')).toBe(false);
+    expect(all(app)).toEqual(['甲 20', '乙 20', '丙 10']);
+    expect(app.text('statusbar-result')).toContain(ANCHOR_EDIT_STRINGS.doneSentence('1300年', '形'));
+    await undo(app);
+    expect(all(app)).toEqual(['甲 20', '乙 10', '丙 10']);
+  });
+
+  it('右サイドバーに未確定の変更があれば、破棄してよいかを確認してから写す', async () => {
+    const app = await start(world());
+    act(() => {
+      fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), { target: { value: '入力中' } });
+    });
+    await app.flush();
+    const before = app.store.getState().domain;
+    await app.click(OPEN);
+    await app.click('anchor-edit-shape-older');
+    await app.click('anchor-edit-confirm');
+    expect(app.store.getState().domain).toBe(before);
+    expect(app.has('draft-discard-confirm')).toBe(true);
+    await app.click('draft-discard-confirm-confirm');
+    expect(all(app)).toEqual(['甲 20', '乙 20', '丙 10']);
+    expect(app.has('draft-discard-confirm')).toBe(false);
+  });
+
+  it('歴史の錨が 1 つしか無い地物では、ボタンは出ず、メニューは理由つきで押せない', async () => {
+    const only = leafTile('a', 0, 0, 20, 20);
+    const app = await start({
+      ...buildEmptyProject(),
+      histories: [history('a', [{ year: 1000, features: [withName(only.feature, '甲')], vertices: only.vertices }])],
+    });
+    expect(app.has('anchor-edit-open-anchor-a-0')).toBe(false);
+    const row = await openRail(app, 0);
+    expect(row.disabled).toBe(true);
+    expect(row.title).toBe(ANCHOR_EDIT_STRINGS.refusedSoleAnchor);
+  });
+
+  it('編集メニューから、表示中の年に効いている錨を開く。閲覧のみでは押せない', async () => {
+    const app = await start(world(), 1400);
+    const item = async (): Promise<HTMLElement> => {
+      await app.click('menu-edit');
+      return screen.getByRole('menuitem', { name: new RegExp(MENU_ITEM_LABELS[COMMAND_ID.EditAnchorItems]) });
+    };
+    const enabled = await item();
+    act(() => { fireEvent.click(enabled); });
+    await app.flush();
+    expect(app.text('anchor-edit')).toContain(ANCHOR_EDIT_STRINGS.targetHeading('1300年'));
+    await app.click('anchor-edit-cancel');
+    await app.click('mode-view');
+    expect(app.has(OPEN)).toBe(false);
+    expect(await item()).toBeDisabled();
+  });
+});

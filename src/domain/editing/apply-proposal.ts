@@ -37,7 +37,7 @@ import {
   vertexCarryForwardTargets,
   type MovedVertexCarry,
 } from './vertex-carry-forward';
-import type { RingId, VertexId } from '../ids';
+import type { FeatureId, RingId, VertexId } from '../ids';
 import { FEATURE_KIND, referencedVertexIds, type Feature } from '../feature';
 import { colorInfoEqual } from '../attributes';
 import { createVertex, createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
@@ -808,11 +808,13 @@ export function reportVertexCarryForward(
  * 確定と同じ 1 本を通すので、画面が言う数と実際に書き換わる範囲は食い違わない（教訓 5.29）。
  *
  * 形が無くなる削除（その年から地物が存在しなくなる）と、頂点の削除でない提案は 0 件。渡す `root` は編集の前のもの。
+ * 重なりの解決を通った確定では、解決した結果でも変わっている記録だけを `stillChanged` で選ぶ（B580）。
  */
 export function reportVertexDeleteCarry(
   root: DomainProject,
   proposal: EditProposal<FeatureSnapshot>,
   calendar: Calendar,
+  stillChanged: (featureId: FeatureId, start: TimePoint) => boolean = () => true,
 ): VertexCarryForwardReport {
   const { snapshot, anchorTime } = proposal;
   if (snapshot.vertexDelete === undefined || snapshot.deletedFeatureId !== undefined) return NO_VERTEX_CARRY_FORWARD;
@@ -826,7 +828,7 @@ export function reportVertexDeleteCarry(
     const priorSnapshots = new Set(prior?.series.entries.map((e) => e.anchor.snapshot));
     for (const entry of history.series.entries) {
       if (compareTime(entry.start, anchorTime, calendar) <= 0) continue;
-      if (priorSnapshots.has(entry.anchor.snapshot)) continue;
+      if (priorSnapshots.has(entry.anchor.snapshot) || !stillChanged(history.featureId, entry.start)) continue;
       anchorCount += 1;
       if (firstStart === null || compareTime(entry.start, firstStart, calendar) < 0) firstStart = entry.start;
     }

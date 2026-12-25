@@ -12,7 +12,7 @@ function ids(items: ReturnType<typeof composeRailMenu>): string[] {
 }
 
 describe('composeRailMenu — 錨の印の上', () => {
-  it('自分の系列の錨: 移動・開始年を変える・消す が並び、全部押せる', () => {
+  it('自分の系列の錨: 移動・開始年を変える・項目を写す・消す が並び、全部押せる', () => {
     const items = composeRailMenu({
       kind: 'anchor',
       editable: true,
@@ -23,13 +23,14 @@ describe('composeRailMenu — 錨の印の上', () => {
     expect(ids(items)).toEqual([
       RAIL_MENU_ITEM.JumpToAnchor,
       RAIL_MENU_ITEM.ChangeAnchorStart,
+      RAIL_MENU_ITEM.EditAnchorItems,
       RAIL_MENU_ITEM.EndAtAnchor,
       RAIL_MENU_ITEM.DeleteAnchor,
     ]);
     expect(items.every((i) => i.enabled)).toBe(true);
   });
 
-  it('最後の 1 本は消せない（理由つき）が、開始年は変えられる', () => {
+  it('最後の 1 本は消せず、項目も写せない（理由つき）が、開始年は変えられる', () => {
     const items = composeRailMenu({
       kind: 'anchor',
       editable: true,
@@ -40,6 +41,7 @@ describe('composeRailMenu — 錨の印の上', () => {
     const del = items.find((i) => i.id === RAIL_MENU_ITEM.DeleteAnchor)!;
     expect(del.enabled).toBe(false);
     expect(del.reason).toBe(RAIL_STRINGS.menuReasonSoleAnchor);
+    expect(items.find((i) => i.id === RAIL_MENU_ITEM.EditAnchorItems)!.reason).toBe(RAIL_STRINGS.menuReasonNoOtherAnchor);
     expect(items.find((i) => i.id === RAIL_MENU_ITEM.ChangeAnchorStart)!.enabled).toBe(true);
   });
 

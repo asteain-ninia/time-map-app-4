@@ -39,7 +39,7 @@ import { lineLengthKm, multiPolygonAreaKm2 } from '../../domain/geo/geodesy';
 import { isMultiPolygonEmpty } from '../../domain/geometry/types';
 import { buildForest } from '../../domain/hierarchy/forest';
 import { resolveFeatureArea } from '../../domain/hierarchy/resolve-shape';
-import type { FeatureId } from '../../domain/ids';
+import type { AnchorId, FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/index';
 import {
   ownerLookupFromMap,
@@ -160,6 +160,8 @@ export interface SidebarContentDeps<S> {
    * 合成ルートが同じコマンド 1 本へ繋ぐ（教訓 5.30）。
    */
   readonly onCreateAnchorHere?: (featureId: FeatureId) => void;
+  /** 歴史の錨にほかの錨の項目を写す確認の画面を開く口。 */
+  readonly onEditAnchorItems?: (featureId: FeatureId, anchorId: AnchorId) => void;
   /**
    * 増分 7（設計書 §A.3 / §C.6 / G-3）。素性欄から所属変更へ入る 3 つの口、
    * 「この年で終了する」（削除の入口 A）、その断りの理由、
@@ -257,6 +259,7 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
     onOpenDetail,
     onDeleteFeature,
     onCreateAnchorHere,
+    onEditAnchorItems,
     onParentPick,
     onParentCreate,
     onParentClear,
@@ -356,6 +359,7 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
       {...(onOpenDetail ? { onOpenDetail } : {})}
       {...(onDeleteFeature ? { onDeleteFeature } : {})}
       {...(onCreateAnchorHere ? { onCreateAnchorHere } : {})}
+      {...(onEditAnchorItems ? { onEditAnchorItems } : {})}
       {...(onParentPick ? { onParentPick } : {})}
       {...(onParentCreate ? { onParentCreate } : {})}
       {...(onParentClear ? { onParentClear } : {})}
@@ -522,6 +526,8 @@ function PropertyPanelHost<S>(props: {
   readonly onOpenDetail?: (featureId: FeatureId) => void;
   readonly onDeleteFeature?: (featureId: FeatureId) => void;
   readonly onCreateAnchorHere?: (featureId: FeatureId) => void;
+  /** 歴史の錨にほかの錨の項目を写す確認の画面を開く口。 */
+  readonly onEditAnchorItems?: (featureId: FeatureId, anchorId: AnchorId) => void;
   /**
    * 増分 7（設計書 §A.3 / §C.6 / G-3）。素性欄から所属変更へ入る 3 つの口、
    * 「この年で終了する」（削除の入口 A）、その断りの理由、
@@ -689,6 +695,7 @@ function PropertyPanelHost<S>(props: {
       {...(props.onOpenDetail ? { onOpenDetail: props.onOpenDetail } : {})}
       {...(props.onDeleteFeature ? { onDeleteFeature: props.onDeleteFeature } : {})}
       {...(props.onCreateAnchorHere ? { onCreateAnchorHere: props.onCreateAnchorHere } : {})}
+      {...(props.onEditAnchorItems ? { onEditAnchorItems: props.onEditAnchorItems } : {})}
       {...(props.onParentPick ? { onParentPick: props.onParentPick } : {})}
       {...(props.onParentCreate ? { onParentCreate: props.onParentCreate } : {})}
       {...(props.onParentClear ? { onParentClear: props.onParentClear } : {})}

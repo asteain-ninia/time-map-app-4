@@ -10,6 +10,7 @@ import {
 } from '../domain/consistency/index';
 import { AffiliationDirectDomainError } from '../domain/affiliation/direct-domain-refusal';
 import { AffiliationParentCycleError } from '../domain/affiliation/parent-cycle-refusal';
+import { AnchorEditParentRefusedError } from '../domain/editing/apply-anchor-edit';
 import {
   msgAffiliationCommitYearDirectDomain,
   msgAffiliationLaterDirectDomain,
@@ -57,6 +58,14 @@ export function rejectionOfThrow(error: unknown): RejectedResult {
       kind: REJECTION_KIND.ConstraintViolation,
       message: APP_STRINGS.vertexDeleteRefusedJunction(formatTimePoint(error.at)),
       detail: error.message,
+    };
+  }
+  // 錨編集で上位領域を写せない（その年に存在しない・移す地物の下に入る）。文は所属変更の断りと同じもの。
+  if (error instanceof AnchorEditParentRefusedError) {
+    return {
+      status: PROCESS_STATUS.Rejected,
+      kind: REJECTION_KIND.ConstraintViolation,
+      message: error.message,
     };
   }
   if (error instanceof AffiliationDirectDomainError) {

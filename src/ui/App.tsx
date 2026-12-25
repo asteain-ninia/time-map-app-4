@@ -300,6 +300,8 @@ import {
   type HostAnchorIntervalDispatch,
 } from './property/usePropertyEditing';
 import { EDIT_PLAN_STRINGS } from './property/edit-plan-strings';
+import type { AnchorEntry } from '../domain/anchor-series';
+import { useAnchorEdit } from './property/useAnchorEdit';
 import { useEndHere } from './property/useEndHere';
 import { useContextMenuActions } from './useContextMenuActions';
 import { useEditHistory, useUndoRedoCommands } from './state/useEditHistory';
@@ -2029,7 +2031,7 @@ export function App(): JSX.Element {
         // in the SAME synchronous run — the commit time IS the current time here.
         recordCommit: (result, preference) =>
           recordCommit(result, preference, store.getState().currentTime),
-        openConflict: (result, proposal, preference, clearVertexOwner, carried) => {
+        openConflict: (result, proposal, preference, clearVertexOwner, carriedIn) => {
           if (result.status !== PROCESS_STATUS.ConflictsPending) return;
           setConflictState({
             pending: result,
@@ -2045,16 +2047,16 @@ export function App(): JSX.Element {
             // Survive vertex-delete only: stash the owner to clear on commit (HOLE-1).
             ...(clearVertexOwner !== undefined ? { clearVertexOwner } : {}),
             // より新しい年の記録にも効く削除は、解決して確定したときの文の前に、どの年まで効いたかを添える（B654）。
-            ...(carried !== undefined
-              ? {
-                  resolvedNote: () =>
-                    APP_STRINGS.vertexDeleteCarriedForwardSentence(
-                      formatTimePoint(carried.from),
-                      formatTimePoint(carried.to),
-                      carried.anchorCount,
-                    ),
-                }
-              : {}),
+            resolvedNote: (after) => {
+              const carried = carriedIn?.(after);
+              return carried === undefined
+                ? ''
+                : APP_STRINGS.vertexDeleteCarriedForwardSentence(
+                    formatTimePoint(carried.from),
+                    formatTimePoint(carried.to),
+                    carried.anchorCount,
+                  );
+            },
           });
         },
         clearVertexSelection: (featureId) =>
@@ -2644,6 +2646,7 @@ export function App(): JSX.Element {
     recordCommit,
     calendar,
     announceResult,
+    announceAfterResult,
     readCamera,
   });
 
@@ -2865,6 +2868,26 @@ export function App(): JSX.Element {
     anchorIntervalDispatchRef,
   });
 
+  const anchorEdit = useAnchorEdit({
+    store,
+    calendar,
+    sharedMint,
+    registry,
+    statusMessageStore,
+    propertyDraftStatus,
+    recordCommit,
+    startEditProcess,
+    setConflictState,
+  });
+  const { requestAnchorEdit } = anchorEdit;
+  const requestRailAnchorItemsEdit = useCallback(
+    (entry: AnchorEntry): void => {
+      const featureId = store.getState().selection.activeFeature;
+      if (featureId !== null) requestAnchorEdit(featureId, entry.anchor.id);
+    },
+    [store, requestAnchorEdit],
+  );
+
   const {
     focusCameraOnSelection,
     focusCameraOnFeature,
@@ -2902,6 +2925,7 @@ export function App(): JSX.Element {
         // その地物を選び直す（素性欄が出している地物と選択は同じはずだが、
         // 頃合いの差で食い違うのを防ぐ）。
         onCreateAnchorHere: requestCreateAnchorHere,
+        onEditAnchorItems: requestAnchorEdit,
         // 素性欄の中の板（錨の削除の確認）も鍵盤の持ち主として名乗る（決定 (13)）。
         onPropertyModalChange: toolModalChange('anchor-delete-impact'),
         // 項目 6: 時刻レールの右クリック「この錨の開始年を変える」の受け口。
@@ -2939,6 +2963,7 @@ export function App(): JSX.Element {
     [
       store,
       requestCreateAnchorHere,
+      requestAnchorEdit,
       calendar,
       onOpenDetail,
       propertyEditDispatch,
@@ -3086,6 +3111,7 @@ export function App(): JSX.Element {
             onRequestCreateAnchor={requestCreateAnchorHere}
             onRequestAnchorDelete={requestRailAnchorDelete}
             onRequestAnchorStartEdit={requestRailAnchorStartEdit}
+            onRequestAnchorItemsEdit={requestRailAnchorItemsEdit}
             onRequestEndAtAnchor={requestRailEndAtAnchor}
             endAtAnchorRefusal={railEndAtAnchorRefusal}
           />
@@ -3594,6 +3620,7 @@ export function App(): JSX.Element {
               setPendingRailAnchorDelete={setPendingRailAnchorDelete}
               anchorIntervalDispatchRef={anchorIntervalDispatchRef}
               statusMessageStore={statusMessageStore}
+              anchorEdit={anchorEdit}
               pendingEndHere={pendingEndHere}
               setPendingEndHere={setPendingEndHere}
               bulkKindTargets={bulkKindTargets}
