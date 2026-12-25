@@ -22,13 +22,19 @@
 
 import { createAnchor, createAnchorSnapshot, type Anchor } from '../anchor';
 import { createSeriesResolver, effectiveEnd, resolveAt, type AnchorEntry, type AnchorSeries } from '../anchor-series';
-import { cutSeries, mergeIntervals, syncAggregateChildIds, type TimeInterval } from '../affiliation/interval-edit';
+import {
+  cutDormantDirectDomainRecords,
+  cutSeries,
+  mergeIntervals,
+  syncAggregateChildIds,
+  type TimeInterval,
+} from '../affiliation/interval-edit';
 import { scrubReferencesToVanished } from '../affiliation/vanished-references';
 import { settleParentsAfterVanish } from '../editing/parent-settle';
 import { FEATURE_KIND, pruneVertexStore, type Feature } from '../feature';
 import { stringTupleKey, type DomainId, type FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
-import { existingFeatures, existingSlice, firstOwnerHistories, sliceVertexStore, type SliceEntry } from '../hierarchy/existence';
+import { existingFeatures, existingSlice, firstOwnerHistories, isDissolvedAt, sliceVertexStore, type SliceEntry } from '../hierarchy/existence';
 import type { Calendar } from '../time/calendar';
 import { compare, normalize } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
@@ -108,14 +114,14 @@ export function deletionStateFromHistories(
   };
   const bundleByTime = new Map<string, Bundle>();
   const bundles: DeletionBundle[] = [];
-  const sliceOf = (row: readonly (AnchorEntry | undefined)[], features: readonly Feature[]) => {
+  const sliceOf = (row: readonly (AnchorEntry | undefined)[], features: readonly Feature[], t: TimePoint) => {
     const entries: SliceEntry[] = [];
     row.forEach((entry, i) => {
       if (entry === undefined || !isFirst[i]) return;
       const snap = entry.anchor.snapshot;
       entries.push({ ownerId: histories[i]!.featureId, features: snap.features, vertices: snap.vertices });
     });
-    return existingSlice({ entries, features });
+    return existingSlice({ entries, features, isDissolved: isDissolvedAt(histories, t, calendar) });
   };
   /** その時刻に効いている全系列の錨の地物を系列の順に連結したもの（区間の途中の束）。 */
   const interiorByTime = new Map<string, readonly Feature[]>();
@@ -130,7 +136,7 @@ export function deletionStateFromHistories(
     row.forEach((entry, i) => {
       if (entry !== undefined && isFirst[i]) features.push(...entry.anchor.snapshot.features);
     });
-    const existing = existingFeatures(features);
+    const existing = existingFeatures(features, isDissolvedAt(histories, t, calendar));
     interiorByTime.set(key, existing);
     return existing;
   };
@@ -148,7 +154,7 @@ export function deletionStateFromHistories(
       if (isFirst[i]) firstFeatures.push(...entry.anchor.snapshot.features);
       return { from, to: features.length };
     });
-    const slice = sliceOf(row, firstFeatures);
+    const slice = sliceOf(row, firstFeatures, t);
     // 頂点の表は判定の形の検査だけが読むので、存在する地物の錨から読むときに組む。
     let store: VertexStore | null = null;
     const vertices = (): VertexStore => store ??= sliceVertexStore(slice);
@@ -605,17 +611,14 @@ export function deleteFeatureFromHistories(
   targetId: FeatureId,
   calendar: Calendar,
 ): HistoryDeletionOutcome | null {
-  const swept = sweepTargetFromHistories(
-    histories,
-    seriesInvolvedInDeletion(histories, targetId),
-    targetId,
-    calendar,
-  );
+  // 対象の直轄領はふつうの面として残る（B349）。対象が集約地物でない年の直轄領は存在しなかったので、記録も残さない。
+  const live = cutDormantDirectDomainRecords(histories, histories, targetId, calendar);
+  const swept = sweepTargetFromHistories(live, seriesInvolvedInDeletion(live, targetId), targetId, calendar);
   if (swept === null) return null;
   // 掃除が上位領域の存在しない年まで参照を外すのは削除の対象だけで、連鎖で消える集約地物は、その集約地物が居る
   // 時刻の束の中でしか外れない。その集約地物が存在しない年の記録がそれを指して残ると、どの年にも存在しない上位
   // 領域を指す壊れた所属になる（B191）ので、最後に確定の側と同じ 1 本で外す。
-  const out = scrubReferencesToVanished(histories, settlePartlyVanished(histories, swept, targetId, calendar));
+  const out = scrubReferencesToVanished(live, settlePartlyVanished(live, swept, targetId, calendar), calendar);
 
   // 母集合は削除の前の系列の持ち主。
   const baselineIds = new Set<FeatureId>(histories.map((h) => h.featureId));

@@ -61,6 +61,7 @@ import {
   reshapeInOwnHistory,
   carryIntoLaterAnchors,
 } from './anchor-write';
+import { editDissolvedAt } from '../affiliation/dissolved-direct-domain';
 import { followReusedVertices, citedBodiesOf } from './vertex-track-follow';
 import {
   remappedOldIds,
@@ -143,6 +144,15 @@ interface CarveSnapshot {
  * その年に続く側の地物が居なければ `root` をそのまま返す（確定は時刻の関門が断る）。
  */
 function applyCarve(
+  root: DomainProject,
+  proposed: CarveSnapshot,
+  anchorTime: TimePoint,
+  calendar: Calendar,
+): DomainProject {
+  return editDissolvedAt(root, proposed.inheritorFeatureId, anchorTime, calendar, (r) => writeCarve(r, proposed, anchorTime, calendar));
+}
+
+function writeCarve(
   root: DomainProject,
   proposed: CarveSnapshot,
   anchorTime: TimePoint,

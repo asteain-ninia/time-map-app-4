@@ -18,6 +18,7 @@ import { describe, expect, it } from 'vitest';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { featureDisplayName, isDirectDomainLeaf, type Feature, type LeafFeature } from '../../domain/feature';
 import { alignMultiPolygon, referenceLonForMultiPolygon } from '../../domain/geo/index';
+import { existingSliceAt, sliceVertexStore } from '../../domain/hierarchy/existence';
 import { resolveLeafShape } from '../../domain/hierarchy/resolve-shape';
 import { recordedLaterEvents } from '../../domain/merge/fixtures-later-events';
 import { shapeKey } from '../../domain/merge/result-series';
@@ -41,8 +42,8 @@ interface Slice {
   readonly store: VertexStore;
 }
 function sliceAt(root: DomainProject, year: number): Slice {
-  const { features, store } = effectiveStateAt(root, timeOf(year), calendar);
-  return { byId: new Map(features.map((f) => [String(f.id), f])), store };
+  const slice = existingSliceAt(root.histories, timeOf(year), calendar);
+  return { byId: new Map(slice.features.map((f) => [String(f.id), f])), store: sliceVertexStore(slice) };
 }
 /** 土地（日付変更線をまたいでも途切れない連続の経度で）。 */
 function landOf(leaf: LeafFeature, { store }: Slice) {

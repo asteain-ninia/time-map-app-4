@@ -186,7 +186,7 @@ export const PROPERTY_STRINGS = {
   unendChildNotReturning: (name: string, range: string, where: string): string =>
     `下位領域「${name}」は${range}、${where}にあるため、この地物の配下には戻りません`,
   unendDirectDomainReturns: (name: string, range: string): string =>
-    `直轄領「${name}」も${range}、再び存在します。先に直轄領だけを終了していた場合も元に戻ります`,
+    `「${name}」は${range}、この地物の直轄領に戻ります`,
   unendLaterAffiliation: (year: string, where: string): string =>
     `${year}以降の記録では、この地物の所属は${where}です。延長した期間の所属を選択してください`,
   unendChoiceHeading: '延長した期間の所属',
@@ -341,6 +341,9 @@ export const PROPERTY_STRINGS = {
     names === ''
       ? `下位領域 ${String(count)} 件は、${thisTime}から最上位になります`
       : `下位領域 ${String(count)} 件（${names}）は、${thisTime}から最上位になります`,
+  /** 直轄領は、上位領域が終わった年からふつうの最上位の地物として残る。`returns` は、上位領域が戻って直轄領に戻る年。 */
+  endHereImpactDirectDomainStays: (name: string, thisTime: string, returns: string | null): string =>
+    `直轄領${FEATURE_NAME_TEXT.quoted(name)}は、${thisTime}から最上位の地物として残ります${returns === null ? '' : `（${returns}から直轄領に戻ります）`}`,
   /** 地物自身が戻ることと、実際に元の所属に戻る子を別に言う（B395）。 */
   endHereImpactReappears: (year: string): string => `この地物は${year}の記録から再び存在します`,
   endHereImpactChildrenReturn: (count: number, thatTime: string): string =>

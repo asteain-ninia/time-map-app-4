@@ -15,6 +15,7 @@ import { FEATURE_KIND, createLeafFeature, isDirectDomainLeaf, type Feature, type
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
 import { checkConsistency, type DomainProject, type FeatureHistory } from '../persistence/index';
 import { effectiveParentId } from '../hierarchy/effective-parent';
+import { existenceIndexOf, existenceIntervals } from '../hierarchy/existence';
 import { effectiveStateAt } from '../promotion/materialize-over-time';
 import { createShape, createTerritoryRing } from '../ring';
 import { getCalendar } from '../time/calendar';
@@ -113,8 +114,13 @@ describe('途切れて再び現れる上位領域の中に下位領域を描く�
     expect(shapeAt(1200)).toBeDefined();
     expect(shapeAt(1550)).toEqual(shapeAt(1200));
     expect(shapeAt(1650)).toEqual(shapeAt(1200));
-    // 直轄領は上位領域の居る 2 つの区間に 1 本ずつ（上位領域そのものが居ない区間には存在しない。計画の D7）。
     const dd = next.histories.find((h) => h.series.entries.some((e) => e.anchor.snapshot.features.some(isDirectDomainLeaf)));
+    // 直轄領は上位領域の居る 2 つの区間に 1 本ずつ。上位領域そのものが居ない区間には存在しない（計画の D7）。
+    expect(existenceIntervals(existenceIndexOf(next.histories, calendar), dd!.featureId).map((i) => [i.start.year, i.end?.year ?? null])).toEqual([
+      [1100, 1500],
+      [1600, null],
+    ]);
+    // 描く前から終わっていた上位領域の土地が、終わった後の年に現れないように、記録も上位領域の終わりで終える。
     expect(dd?.series.entries.map((e) => [e.start.year, e.end?.year ?? null])).toEqual([
       [1100, 1500],
       [1600, null],

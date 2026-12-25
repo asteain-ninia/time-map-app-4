@@ -85,7 +85,7 @@ function expectSameForEveryTarget(histories: readonly FeatureHistory[]): void {
       outcome(() =>
         swept === null
           ? null
-          : scrubReferencesToVanished(histories, settlePartlyVanished(histories, swept, target, calendar)),
+          : scrubReferencesToVanished(histories, settlePartlyVanished(histories, swept, target, calendar), calendar),
       ),
     );
   }

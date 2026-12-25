@@ -511,13 +511,10 @@ describe('まっすぐな所の頂点の削除は、見ている年から効く�
     }
   });
 
-  it('上位領域が存在しない年に削除しても、直轄領の記録からも消え、上位領域が戻る年に境が共有頂点でつながったまま', () => {
-    // P は 1000〜2000 年に存在しないので、直轄領 D もその間は存在しない。その間だけ N が同じ場所に居る。
+  it('直轄領が存在しない年に削除しても、直轄領の記録からも消え、上位領域が始まる年に境が共有頂点でつながったまま', () => {
+    // P は 2000 年から始まるので、直轄領 D はそれまで存在しない。1000〜2000 年は N が同じ場所に居る。
     const root = project([
-      hist('P', [
-        { year: 0, end: 1000, features: [aggOf('P', ['H', 'D'])], vertices: [] },
-        { year: 2000, features: [aggOf('P', ['H', 'D'])], vertices: [] },
-      ]),
+      hist('P', [{ year: 2000, features: [aggOf('P', ['H', 'D'])], vertices: [] }]),
       hist('H', [{ year: 0, features: [leafOf('H', ['h0', 'q', 'd', 'p', 'h3'], { parent: 'P' })], vertices: V }]),
       hist('D', [{ year: 0, features: [leafOf('D', ['q', 'd1', 'd2', 'p', 'd'], { parent: 'P', directDomain: true })], vertices: V }]),
       hist('N', [{ year: 1000, end: 2000, features: [leafOf('N', ['q', 'd1', 'd2', 'p', 'd'])], vertices: V }]),
@@ -528,10 +525,8 @@ describe('まっすぐな所の頂点の削除は、見ている年から効く�
     for (const [id, year] of [['H', 1500], ['N', 1500], ['H', 2500], ['D', 2500]] as const) {
       expect(citedAt(app.root, id, year), `${id} ${String(year)}`).not.toContain('d');
     }
-    for (const id of ['H', 'D']) {
-      expect(citedAt(app.root, id, 500)).toContain('d');
-      expect(starts(app.root, id)).toEqual(['0', '1500']);
-    }
+    expect(citedAt(app.root, 'H', 500)).toContain('d');
+    for (const id of ['H', 'D']) expect(starts(app.root, id)).toEqual(['0', '1500']);
     expect(seams(app.root)).toEqual([]);
     expect(issues(app.root)).toEqual(issues(root));
   });

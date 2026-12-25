@@ -71,6 +71,7 @@ import { stringTupleKey, type AnchorId, type FeatureId } from '../../domain/ids'
 import { ownerLookupFromMap, type VertexOwnerLookup } from '../../domain/selection';
 import type { Calendar } from '../../domain/time/calendar';
 import { compare as compareNormalizedTime } from '../../domain/time/normalized';
+import { dissolvedStayIn } from '../../domain/affiliation/dissolved-direct-domain';
 import { carriedAttributesOf, carryForwardTargets, nextDivergingEntry } from '../../domain/editing/carry-forward';
 
 import { canEdit } from '../shell/permissions';
@@ -845,36 +846,43 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   const carryPreview = useMemo(() => {
     const editTime = editPlan.editTime;
     if (feature === null || governing === null || editTime === null) {
-      return { targets: [] as readonly AnchorEntry[], diverging: null as AnchorEntry | null };
+      return { targets: [] as readonly AnchorEntry[], divergesAt: null as TimePoint | null };
     }
     const before = carriedAttributesOf(feature);
+    // 解散の年の直轄領への保存は、また直轄領の記録で存在する年の手前まで（`editDissolvedAt`）。
+    const stopsAt = existenceIndex === null || !dirty
+      ? null
+      : (dissolvedStayIn(existenceIndex, feature.id, editTime)?.stopsAt ?? null);
+    const entries = stopsAt === null
+      ? governing.series.entries
+      : governing.series.entries.filter((e) => compareNormalizedTime(e.start, stopsAt, calendar) < 0);
     return {
       targets: carryForwardTargets(
-        governing.series.entries,
+        entries,
         editTime,
         feature.id,
         before,
         draft.values,
         calendar,
       ),
-      diverging: nextDivergingEntry(
-        governing.series.entries,
+      divergesAt: nextDivergingEntry(
+        entries,
         editTime,
         feature.id,
         before,
         draft.values,
         calendar,
         !dirty,
-      ),
+      )?.start ?? stopsAt,
     };
-  }, [feature, governing, editPlan.editTime, draft.values, calendar, dirty]);
+  }, [feature, governing, editPlan.editTime, draft.values, calendar, dirty, existenceIndex]);
 
   const saveEffect = useMemo(
     () =>
       saveEffectOf(
         editPlan,
         carryPreview.targets.map((e) => formatTimePoint(e.start)),
-        carryPreview.diverging === null ? null : formatTimePoint(carryPreview.diverging.start),
+        carryPreview.divergesAt === null ? null : formatTimePoint(carryPreview.divergesAt),
       ),
     [editPlan, carryPreview],
   );

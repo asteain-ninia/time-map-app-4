@@ -181,6 +181,14 @@ function sourceForGapRetrim(
 }
 
 /**
+ * 記録の形だけを `from` の形に替える。読んだ地物でなく記録に当てるので、解散の年の直轄領（印と所属を外して読む）を
+ * 削っても、記録は直轄領のまま残り、上位領域が戻れば直轄領に戻る。
+ */
+function withShapeOf(from: LeafFeature): (own: Feature) => Feature {
+  return (own) => (own.kind === 'leaf' ? withLeafShape(own, from.shape) : own);
+}
+
+/**
  * 削る面 `adjust` の `time` の形を、この解決に入る前の形 `raw` へ戻した根（その年を削り直す材料）。同じ頂点が
  * `work` のその年に別の座標で居るなら、戻すと同じ年に座標が 2 つになるので undefined。
  */
@@ -198,7 +206,7 @@ function withShapeBeforeTrim(
     return live !== undefined && !samePointAcrossSeam(live.coordinate, v.coordinate);
   })) return undefined;
   const histories = reshapeInOwnHistory(
-    work.histories, adjust.id, time, () => withLeafShape(adjust, raw.shape), bodies, calendar,
+    work.histories, adjust.id, time, withShapeOf(raw), bodies, calendar,
   );
   return histories === undefined ? undefined : { ...work, histories };
 }
@@ -388,7 +396,7 @@ export function applyResolutionAt(
     // 削る面の自分の歴史の、その年の錨だけを書き換える（分割・穴あけの続く側と同じ 1 本。錨が既にその年に始まって
     // いればその錨を、無ければその年に錨を挿す。前の年の形は変えない。FR-55）。その年に自分の歴史の錨へ載っていない
     // （記録がほかの地物の歴史の錨の中にある揃っていない記録）なら、削らずに断る（B58-5）。
-    const histories = reshapeInOwnHistory(state.histories, adjustId, time, () => trimmed, built.vertices, calendar);
+    const histories = reshapeInOwnHistory(state.histories, adjustId, time, withShapeOf(trimmed), built.vertices, calendar);
     if (histories === undefined) return undefined;
     // 根の全部の欄を広げて残す（`uiSettings` を落とすと、読み込んだ配色が消える。FR-109/110）。
     const written: DomainRoot = { ...state, histories };
@@ -672,7 +680,7 @@ function cutAdjustExistence(
   // 空になった上位領域がどの年からも消えたら、それを指す前の年の記録の所属を外す。
   // 外さないと壊れた参照（dangling-parent）が残り、保存が止まる（B191）。
   // 差分が空の年と、面積 0 のリングを落として無くなった年の両方がここを通る。
-  histories = scrubReferencesToVanished(state.histories, histories);
+  histories = scrubReferencesToVanished(state.histories, histories, calendar);
   return { ...state, histories };
 }
 
