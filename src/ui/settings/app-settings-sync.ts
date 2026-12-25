@@ -66,14 +66,38 @@ export function startAppSettingsSync<S>(
   onWriteFailed: (message: string) => void,
 ): () => void {
   let alive = true;
+  const initial = store.getState().appSettings;
   // 読み終わる前に利用者が変えた鍵（読み終えたら、この鍵だけ店の値を残し、残りは読んだ値にする）。
   const changedBeforeRead = new Set<AppSettingKey>();
   let read = false;
+  // 最後に分かった、ディスクにある値。書き込みが例外で終わったとき（答えに値が無い）に、ここへ戻す。
+  let onDisk: AppSettings | null = null;
   // まだ書いていない、利用者が変えた鍵。**書くのは変えた鍵だけ** ―― 6 項目を丸ごと書くと、読み終わる
   // 前の変更が、触っていない鍵（「今後表示しない」など）をディスクの値から店の既定へ書き戻して消す。
   const pending = new Set<AppSettingKey>();
   // 書き込みは 1 本ずつ順に（主プロセスも順に並べるが、こちらでも追い越させない）。
   let tail: Promise<void> = Promise.resolve();
+
+  /**
+   * 書けなかった値は効かせない: 書こうとした鍵を、店をディスクにある値へ戻す。ただし応答を待つ間に
+   * 利用者が同じ鍵をまた変えていたら（店の値が書こうとした値と違う）、その新しい値は残す（続く書き込みが
+   * それを書く）。戻すと新しい値まで消し、続く書き込みもディスクの値を書いてしまう（GPT の審査）。
+   */
+  const restore = (keys: readonly AppSettingKey[], patch: Partial<AppPrefs>): void => {
+    const current = store.getState().appSettings;
+    const untouched = keys.filter((k) => current[k] === patch[k]);
+    if (!read) {
+      // ディスクの値はこれから読む。店の値を残す印だけを外し、読み終えたときに戻す。
+      for (const k of untouched) changedBeforeRead.delete(k);
+      return;
+    }
+    const disk = onDisk;
+    if (disk === null || untouched.length === 0) return;
+    store.getState().hydrateAppSettings({
+      ...current,
+      ...Object.fromEntries(untouched.map((k) => [k, disk[k]])),
+    });
+  };
 
   const write = (): void => {
     tail = tail.then(async () => {
@@ -87,23 +111,14 @@ export function startAppSettingsSync<S>(
         result = await port.writeAppPrefs(patch);
       } catch (error) {
         if (!alive) return;
+        restore(keys, patch);
         onWriteFailed(BACKUP_SETTINGS_STRINGS.writeFailed(error instanceof Error ? error.message : ''));
         return;
       }
-      if (!alive || result.ok) return;
-      // 書けなかった値は効かせない: 書こうとした鍵を、店をディスクにある値へ戻し、理由を言う。
-      // ただし応答を待つ間に利用者が同じ鍵をまた変えていたら（店の値が書こうとした値と違う）、
-      // その新しい値は残す（続く書き込みがそれを書く）。戻すと新しい値まで消し、続く書き込みも
-      // ディスクの値を書いてしまう（GPT の審査）。
-      const disk = appSettingsFromPrefs(result.prefs);
-      const current = store.getState().appSettings;
-      const untouched = keys.filter((k) => current[k] === patch[k]);
-      if (untouched.length > 0) {
-        store.getState().hydrateAppSettings({
-          ...current,
-          ...Object.fromEntries(untouched.map((k) => [k, disk[k]])),
-        });
-      }
+      if (!alive) return;
+      onDisk = appSettingsFromPrefs(result.prefs);
+      if (result.ok) return;
+      restore(keys, patch);
       onWriteFailed(result.message);
     });
   };
@@ -122,6 +137,7 @@ export function startAppSettingsSync<S>(
   /** 読み終えた（読めなかった）ときに店へ入れる。読み終わる前に変えた鍵は店の値を残す。 */
   const finishRead = (fromDisk: AppSettings): void => {
     read = true;
+    onDisk ??= fromDisk; // 先に終わった書き込みの答えのほうが新しい。
     const current = store.getState().appSettings;
     store.getState().hydrateAppSettings({
       ...fromDisk,
@@ -136,8 +152,8 @@ export function startAppSettingsSync<S>(
     })
     .catch(() => {
       // 主プロセスの口は読めなければ既定を返すので、ここへ来るのは口そのものが壊れたときだけ。
-      // 店の値のまま動き、読み終えた印だけ立てる（ガイドが永久に出ない、を作らない）。
-      if (alive) finishRead(store.getState().appSettings);
+      // 始めの値に利用者の変更を重ねて動き、読み終えた印を立てる（ガイドが永久に出ない、を作らない）。
+      if (alive) finishRead(onDisk ?? initial);
     });
 
   return () => {
