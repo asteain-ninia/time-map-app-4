@@ -627,9 +627,9 @@ function wireIpc(): void {
 
   const deps: IpcDeps = {
     registrar: (channel, handler) => {
-      // 契約上のハンドラーは構造的に `(...never[])` と型付けされているが、Electron の
-      // `ipcMain.handle` は `(event, ...any[])` を要求する。
-      // 実行時の呼び出し互換はあるため、単一の配線箇所であるここで変性の違いを吸収する。
+      // The contract handler is typed structurally (...never[]); Electron's
+      // ipcMain.handle wants (event, ...any[]). They are call-compatible at
+      // runtime; bridge the variance here at the single wiring point.
       ipcMain.handle(channel, handler as Parameters<typeof ipcMain.handle>[1]);
     },
     // 親ウィンドウを渡して OS のモーダルダイアログにする（B120）。
@@ -739,8 +739,8 @@ function wireIpc(): void {
  */
 function wireApplicationMenu(): void {
   const menuApi: ApplicationMenuApi<Menu> = {
-    // テンプレートは role のみを含むため、構造上 Electron の MenuItemConstructorOptions の部分
-    // 集合になる。型キャストはこの 1 か所の接続点に閉じ込める。
+    // The template is role-only, so it is structurally a subset of Electron's
+    // MenuItemConstructorOptions; the cast is confined to this single binding point.
     buildFromTemplate: (template) =>
       Menu.buildFromTemplate(template as readonly MenuItemConstructorOptions[] as MenuItemConstructorOptions[]),
     setApplicationMenu: (menu) => {
