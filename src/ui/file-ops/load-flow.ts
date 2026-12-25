@@ -17,6 +17,8 @@ import {
   type ParseResult,
 } from '../../domain/persistence/index';
 
+import { LOAD_REJECTION_STRINGS } from './strings';
+
 // --- the load transport reason vocabulary (SINGLE SOURCE, 教訓 5.33) ---------
 //
 // The transport-failure reasons are declared ONCE here and the `load-adapter`
@@ -49,6 +51,13 @@ export const LOAD_TRANSPORT_REASON = {
 // fixes the contract on BOTH sides with unit tests, 教訓 5.33). This is the
 // minimal shape the flow needs — and it covers EVERY `LoadResponse` variant,
 // including `invalid` (which carries the structured parse).
+/** 開けなかったファイル（`LoadResponse` の `file` を写したもの。意味は `shell/ipc/contract.ts` の `FailedFile`）。 */
+export interface LoadFailedFile {
+  readonly name: string;
+  readonly isBackup: boolean;
+  readonly backupsListed: boolean;
+}
+
 export type LoadTransport =
   | { readonly ok: true; readonly path: string; readonly parse: ParseResult }
   | { readonly ok: false; readonly reason: typeof LOAD_TRANSPORT_REASON.Cancelled }
@@ -58,6 +67,7 @@ export type LoadTransport =
         | typeof LOAD_TRANSPORT_REASON.ReadFailed
         | typeof LOAD_TRANSPORT_REASON.Corrupt;
       readonly message: string;
+      readonly file?: LoadFailedFile;
     }
   | {
       readonly ok: false;
@@ -65,6 +75,7 @@ export type LoadTransport =
       readonly message: string;
       /** The structured parse result so the flow renders the right rejection. */
       readonly parse: ParseResult;
+      readonly file?: LoadFailedFile;
     };
 
 // --- what the UI must do next ------------------------------------------------
@@ -80,6 +91,38 @@ export const LOAD_STEP = {
   Repair: 'repair',
 } as const;
 
+export type LoadRejectReason =
+  | 'read-failed'
+  | 'corrupt'
+  | 'version-missing'
+  | 'version-incompatible'
+  | 'invalid';
+
+/**
+ * 断った理由ごとに、以前のバックアップを開けば済むことがあるか（B596）。壊れたファイルなら済む。
+ * 読み取りの失敗・大きすぎるファイル・対応していない版は、バックアップでも同じことになる。
+ */
+const BACKUP_MAY_HELP: Readonly<Record<LoadRejectReason, boolean>> = {
+  corrupt: true,
+  invalid: true,
+  'version-missing': true,
+  'read-failed': false,
+  'version-incompatible': false,
+};
+
+/** 開けなかったことを知らせる文。どのファイルか・理由・次にできることの順に並べる（開発ガイド §2.12）。 */
+export function loadRejectionNotice(
+  reason: LoadRejectReason,
+  message: string,
+  file: LoadFailedFile | undefined,
+): string {
+  if (file === undefined) return message;
+  const text = file.isBackup ? LOAD_REJECTION_STRINGS.backup : LOAD_REJECTION_STRINGS.file;
+  const lines = [text.notOpened(file.name), message];
+  if (BACKUP_MAY_HELP[reason]) lines.push(file.backupsListed ? text.openBackup : text.pickThenOpenBackup);
+  return lines.join('\n');
+}
+
 /**
  * The classified next step. `Reject` carries a Japanese message AND a machine
  * `reason` (教訓 5.26: 通知と戻り値の両方). `ReflectDirect` / `Repair` carry the
@@ -89,7 +132,7 @@ export type LoadStep =
   | { readonly kind: typeof LOAD_STEP.Cancelled }
   | {
       readonly kind: typeof LOAD_STEP.Reject;
-      readonly reason: 'read-failed' | 'corrupt' | 'version-missing' | 'version-incompatible' | 'invalid';
+      readonly reason: LoadRejectReason;
       readonly message: string;
     }
   | {

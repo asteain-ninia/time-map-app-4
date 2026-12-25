@@ -311,7 +311,7 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
   it('arming the tool shows the pick-target guide and a disabled confirm button', () => {
     const h = mountReparent();
     activateReparent(h.store);
-    expect(screen.getByTestId('reparent-guide').textContent).toContain('所属を変更する地物');
+    expect(screen.getByTestId('reparent-guide').textContent).toBe(REPARENT_STRINGS.guidePickTarget);
     // Confirm is disabled until both a target and a new parent are chosen.
     expect(screen.getByTestId('reparent-confirm')).toBeDisabled();
     h.unmount();
@@ -342,6 +342,32 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
     expect(parentIdOf(effectiveById(h.store, 'leaf-a'))).toBeUndefined(); // 確定までは非破壊
     fireEvent.click(screen.getByTestId('reparent-options-confirm'));
     expect(parentIdOf(effectiveById(h.store, 'leaf-a'))).toBe(asFeatureId('leaf-b'));
+    h.unmount();
+  });
+
+  // B594: 3 つの段がそれぞれ次の操作を言う。文は、案内に必ず残る 160px（12px の全角で 13 字）に収める。
+  it('案内は、地物の選択 → 上位領域の選択 → ［所属変更を確定］と進み、どれも切れない長さ', () => {
+    const h = mountReparent();
+    activateReparent(h.store);
+    const guide = (): string => h.optionBar.get().nextStep ?? '';
+    const confirm = `［${REPARENT_STRINGS.confirm}］`;
+    const fits = (): void => {
+      const em = [...guide()].reduce((sum, c) => sum + (c.charCodeAt(0) < 0x80 ? 0.6 : 1), 0);
+      expect(em * 12, guide()).toBeLessThanOrEqual(160);
+    };
+    expect(guide()).toMatch(/所属.*地物をクリック/);
+    fits();
+    clickInput(1, 1);
+    expect(guide()).toMatch(/上位領域をクリック/);
+    expect(guide()).not.toContain(confirm);
+    fits();
+    clickInput(5, 1);
+    expect(guide()).toContain(confirm);
+    expect(guide()).not.toContain('クリック');
+    fits();
+    // 選んだ上位領域だけを外すと、選ぶ段の案内へ戻る（Esc の 1 段目）。
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(guide()).toMatch(/上位領域をクリック/);
     h.unmount();
   });
 

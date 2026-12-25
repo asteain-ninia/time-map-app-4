@@ -80,8 +80,13 @@ export interface OptionBarState {
   /** 道具名（112px）。null なら既定の「選択」。 */
   readonly toolName: string | null;
   readonly target: OptionBarTarget;
-  /** 次の一手（1fr）。null なら既定の案内文。 */
+  /** 次の一手（1fr）。null なら {@link idleNextStep}、それも null なら既定の案内文。 */
   readonly nextStep: string | null;
+  /**
+   * 断りも知らせも出ていないときの案内（B594）。`nextStep` とは別に持つのは、断りや頂点の印の知らせが
+   * 引っ込んで `nextStep` が空へ戻ったときに、いまのツールの案内へ戻すため。
+   */
+  readonly idleNextStep: string | null;
   /** 次の一手の枠に載せるボタン（0 個でよい）。 */
   readonly nextStepActions: readonly OptionBarAction[];
   readonly commit: readonly OptionBarCommitButton[];
@@ -94,6 +99,7 @@ const EMPTY_STATE: OptionBarState = {
   toolName: null,
   target: NO_TARGET,
   nextStep: null,
+  idleNextStep: null,
   nextStepActions: [],
   commit: [],
   slots: [],
@@ -366,6 +372,12 @@ export class OptionBarStore {
     this.replace({ nextStep, nextStepActions: [...actions] });
   }
 
+  /** 断りも知らせも出ていないときの案内（{@link OptionBarState.idleNextStep}）。null で既定へ戻す。 */
+  setIdleNextStep(idleNextStep: string | null): void {
+    if (this.state.idleNextStep === idleNextStep) return;
+    this.replace({ idleNextStep });
+  }
+
   /** 確定欄（176px）のボタン列。空配列で「確定の要らない道具」になる。 */
   setCommit(commit: readonly OptionBarCommitButton[], writer: unknown = null): void {
     this.chromeWriter = writer;
@@ -550,6 +562,7 @@ export class OptionBarStore {
       this.state.toolName === next.toolName &&
       this.state.target === EMPTY_STATE.target &&
       this.state.nextStep === next.nextStep &&
+      this.state.idleNextStep === next.idleNextStep &&
       this.state.commit.length === 0 &&
       slotsEqual(this.state.slots, next.slots)
     ) {

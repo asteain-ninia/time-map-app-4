@@ -12,6 +12,7 @@ export {
   createClosedKnifeLine,
   isKnifeLineEmpty,
   MIN_POINTS_TO_CLOSE,
+  MIN_POINTS_TO_CUT,
   shouldCloseOnCircleClick,
   withoutLastPoint,
   withAppendedPoint,

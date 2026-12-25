@@ -24,7 +24,7 @@ import { SHELL_IO_STRINGS } from './strings';
 
 /**
  * Decode + validate `.gimoza` bytes into a {@link LoadResponse}. Order:
- *   1. unzip + extract (readTmap) — corrupt/missing-entry → reject;
+ *   1. unzip + extract (readTmap) — corrupt/missing-entry/too-large → reject;
  *   2. parseManifest (Zod boundary) — version/schema mismatch → reject, NEVER
  *      migrate (spec §やらないこと);
  *   3. success → return the typed manifest + the base-map image.
@@ -32,7 +32,9 @@ import { SHELL_IO_STRINGS } from './strings';
 export function loadTmapBytes(path: string, bytes: Uint8Array): LoadResponse {
   const extracted = readTmap(bytes);
   if (!extracted.ok) {
-    return { ok: false, reason: 'corrupt', message: extracted.message };
+    // 大きすぎるだけのファイルは壊れたと言わない。読む前に大きさで断るとき（main）と同じ理由にする。
+    const reason = extracted.reason === 'too-large' ? 'read-failed' : 'corrupt';
+    return { ok: false, reason, message: extracted.message };
   }
 
   const parsed = parseManifest(extracted.contents.manifest);
