@@ -208,7 +208,7 @@ test.describe('メタモルフィック — 地物の削除∘取消は恒等（
   });
 });
 
-test.describe('HB3-15/16 — 結合ツールは個別リーフ本体をクリックして対象に取れる', () => {
+test.describe('HB3-15 — 結合ツールは描かれている面をクリックして対象に取れる', () => {
   test('2つの面をクリックで結合対象に取り、確定が有効化される', async () => {
     const { app, page } = await launchApp();
     try {
@@ -227,8 +227,8 @@ test.describe('HB3-15/16 — 結合ツールは個別リーフ本体をクリッ
       await mergeTool.click();
       await expect(mergeTool).toHaveAttribute('aria-pressed', 'true');
 
-      // Click each face body → each is picked as an INDIVIDUAL leaf target (HB3-16
-      // leafAtPoint). The hidden target-count mirror climbs 0 → 1 → 2.
+      // Click each face body → each is picked as its own target (最上位の面なので、深さ 0 でも
+      // その面が選ばれる). The hidden target-count mirror climbs 0 → 1 → 2.
       const targetCount = page.getByTestId('merge-target-count');
       await page.mouse.click(cx - 150, cy);
       await expect(targetCount).toHaveText('1');

@@ -21,11 +21,11 @@ import type {
   ResolveFeatures,
   ResolveLeafShape,
   ResolveRecordedFeatures,
+  ResolveShapes,
   ResolveVertexStore,
 } from './shell/tool-ports';
 import { featureShapesAt } from './discovery/marked-shapes';
 import { FEATURE_KIND, featureDisplayName } from '../domain/feature';
-import type { GeoMultiPolygon } from '../domain/geometry/types';
 import {
   createIdGeneratorState,
   nextRawId,
@@ -255,7 +255,7 @@ export function createKnifeBootstrap(
     const root = getRoot();
     return createVertexReuseCheck(root.histories, getTime(), getCalendar(root.settings.calendarId), root.snapMarks);
   };
-  // W3-A: 対象面探索は INDIVIDUAL LEAF を拾う `leafAtPoint` — merge / ring-edit
+  // W3-A: 対象面探索は INDIVIDUAL LEAF を拾う `leafAtPoint` — ring-edit
   // / drill と同じ規約 (HB3-16 と同型). ナイフだけが表示解決の `drawnAreaAt` に残っていて、
   // 「取得した対象(描かれている集約体 id)」と「強調表示(生リーフ形状 leafShapeAt)」が別解決
   // = 二重真実源だった。既定の集約表示 (N=0) で症状が出る:
@@ -344,7 +344,7 @@ export function createRingEditBootstrap(
   // CURRENT time, read at call time so a load / time move / edit is reflected without a
   // stale capture (教訓 5.6). They share the SAME live-lookup rule the consistency
   // binding uses (二重真実源を作らない, 教訓 5.29). featureAtPoint picks an INDIVIDUAL
-  // leaf (like merge) — ring-edit targets one末端 face's ring set, so a child inside an
+  // leaf (like knife) — ring-edit targets one末端 face's ring set, so a child inside an
   // aggregate must be directly pickable (HB3-16 と同型).
   // 取得のときだけでなく持っているあいだも同じ関門を通す（分けると同じ。描いていない面を掴んだまま
   // 残さない。B134）。
@@ -461,7 +461,7 @@ export function createDrillBootstrap(
   // CURRENT time, read at call time so a load / time move / edit is reflected without a
   // stale capture (教訓 5.6). They share the SAME live-lookup rule the consistency
   // binding uses (二重真実源を作らない, 教訓 5.29). featureAtPoint picks an INDIVIDUAL
-  // leaf (like merge / ring-edit) — drill targets one末端 face, so a child inside an
+  // leaf (like knife / ring-edit) — drill targets one末端 face, so a child inside an
   // aggregate must be directly pickable (HB3-16 と同型); the hook's LEAF gate +
   // checkDrillable's NotTerminal reject a body-click that resolves to an aggregate.
   // 取得のときだけでなく持っているあいだも同じ関門を通す（分けると同じ。描いていない面を掴んだまま
@@ -507,6 +507,9 @@ export function createDrillBootstrap(
   };
 }
 
+/** いまの地図の描き方（深さ・表示条件・選択中の地物・カメラ）。押すたびに読む。 */
+export type DrawnView = Omit<DrawnAreaAtPointInput, 'root' | 'time'>;
+
 // --- The merge bootstrap (id ports + live-lookup + the U13 seam) --------------
 
 export interface MergeBootstrap<S> {
@@ -518,8 +521,8 @@ export interface MergeBootstrap<S> {
   readonly resolveRecordedFeatures: ResolveRecordedFeatures;
   readonly resolveStore: ResolveVertexStore;
   readonly featureAtPoint: FeatureAtPoint;
-  /** Resolve a target id → its leaf shape at the current time (HB3-15(c) highlight). */
-  readonly resolveLeafShape: ResolveLeafShape;
+  /** 対象の、いまの年の面の形（集約地物なら、その下の末端地物それぞれの形。HB3-15(c)）。 */
+  readonly resolveShapes: ResolveShapes;
   readonly startProcess: StartMergeProcess<S>;
   /** 重なりで止まった 1 つの提案の［適用］を、区切って進める口。進んでいる間も［キャンセル］と Esc で取りやめられる（B490）。 */
   readonly applyResolutionsWithProgressFor: (
@@ -531,7 +534,7 @@ export function createMergeBootstrap(
   getRoot: () => DomainRoot,
   getTime: () => TimePoint,
   mint: SharedIdMint,
-  isVisibleTarget: (featureId: FeatureId) => boolean,
+  getDrawnView: () => DrawnView,
 ): MergeBootstrap<DomainRoot> {
   // Ids minted through the SAME shared minter the add / knife bootstraps use (finding
   // 3): one generator + a project-wide reservation set, so a merge-minted id (the new
@@ -558,23 +561,13 @@ export function createMergeBootstrap(
     const root = getRoot();
     return createMergeVertexReuseCheck(root.histories, getTime(), getCalendar(root.settings.calendarId));
   };
-  // HB3-16: 結合の対象探索は INDIVIDUAL LEAF を拾う `leafAtPoint`. 結合は末端 leaf のみを
-  // たたみ込む操作なので、集約表示中(N=0)に集約体の下に隠れた子 leaf も直接ターゲットに
-  // できなければならない (DECISIONS HB3-16). `drawnAreaAt` は描画されている集約体 id を返す
-  // ため、(a) 個別 leaf が選べず、(b) 同じ集約に属する兄弟 A,B が両方とも同一の集約 id へ
-  // 解決して2回目クリックで1回目が toggle off される「後から選択が消える」HB3-15(b) を生む。
-  // `leafAtPoint` は各 leaf を別 id へ解決するので両症状が解消する。描画されていない leaf を
-  // 選ぶ違和感(旧 bughunt の懸念)は HB3-15(c) のツール専用ハイライト(resolveLeafShape →
-  // buildMergeHighlight)で「選んだ leaf が地図上に見える」ことで解消する(両方セットで実装)。
-  // 単一真実源: leafAtPoint と下の resolveLeafShape は同じ live-lookup を使う (教訓 5.6/5.29)。
-  // FR-113 (Codex F1): reject an FR-113-hidden leaf as a merge target (raw-leaf preserved —
-  // an aggregated-but-visible child is still targetable; only 個別非表示 / 種別 / 深度 hide it).
-  const featureAtPoint: FeatureAtPoint = (point): FeatureId | null => {
-    const leafId = leafAtPoint(getRoot(), getTime(), point);
-    return leafId !== null && isVisibleTarget(leafId) ? leafId : null;
-  };
-  const resolveLeafShape = (featureId: FeatureId): GeoMultiPolygon | undefined =>
-    leafShapeAt(getRoot(), getTime(), featureId) ?? undefined;
+  // 対象は、いま描かれている面情報を選ぶ（要件定義書の原則 11。所属変更と同じ `drawnAreaAt`）。深さ 0 なら国、深さを
+  // 開けば州や直轄領になる。深さ 0 で同じ国の 2 か所を続けて押すと、同じ地物を 2 回押したことになり、対象から外れる
+  // （`useMergeTool` の `toggleTarget`）。点情報と線情報は結合の対象にならないので、その下に描かれている面情報が答えになる。
+  // 地図の強調（resolveShapes）は選んだ地物の id から形を作るので、選んだ後に深さや年を変えても同じ地物を指す。
+  const featureAtPoint: FeatureAtPoint = (point): FeatureId | null =>
+    drawnAreaAt({ root: getRoot(), time: getTime(), ...getDrawnView() }, point);
+  const resolveShapes: ResolveShapes = (featureId) => featureShapesAt(getRoot(), getTime(), featureId);
 
   // U44 — the LIVE U13 binding for merge. The proposal is ALREADY a U13
   // EditProposal<MergeProposal> (toMergeEditProposal ran in the hook), so the swap is
@@ -596,7 +589,7 @@ export function createMergeBootstrap(
     resolveRecordedFeatures,
     resolveStore,
     featureAtPoint,
-    resolveLeafShape,
+    resolveShapes,
     startProcess,
     applyResolutionsWithProgressFor,
   };
@@ -614,16 +607,13 @@ export interface ReparentBootstrap<S> {
   readonly resolveReservedIds: ReparentResolveReservedIds;
   readonly featureAtPoint: FeatureAtPoint;
   /** 対象・行き先の、いまの年の面の形（集約地物なら、その下の末端地物それぞれの形。HB3-15(c)）。 */
-  readonly resolveShapes: (featureId: FeatureId) => readonly GeoMultiPolygon[];
+  readonly resolveShapes: ResolveShapes;
   readonly startProcess: StartAffiliationProcess<S>;
   /** 重なりで止まった 1 つの提案の［適用］を、区切って進める口。進んでいる間も［キャンセル］と Esc で取りやめられる（B490）。 */
   readonly applyResolutionsWithProgressFor: (
     proposal: EditProposal<AffiliationSnapshot>,
   ) => ApplyResolutionsWithProgress<S>;
 }
-
-/** いまの地図の描き方（深さ・表示条件・選択中の地物・カメラ）。押すたびに読む。 */
-export type DrawnView = Omit<DrawnAreaAtPointInput, 'root' | 'time'>;
 
 export function createReparentBootstrap(
   getRoot: () => DomainRoot,
@@ -658,8 +648,7 @@ export function createReparentBootstrap(
   // 地図の強調（resolveShapes）は選んだ地物の id から形を作るので、選んだ後に深さや年を変えても同じ地物を指す。
   const featureAtPoint: FeatureAtPoint = (point): FeatureId | null =>
     drawnAreaAt({ root: getRoot(), time: getTime(), ...getDrawnView() }, point);
-  const resolveShapes = (featureId: FeatureId): readonly GeoMultiPolygon[] =>
-    featureShapesAt(getRoot(), getTime(), featureId);
+  const resolveShapes: ResolveShapes = (featureId) => featureShapesAt(getRoot(), getTime(), featureId);
 
   // U44 — the LIVE U13 binding for reparent. The proposal is ALREADY a U13
   // EditProposal<AffiliationSnapshot> (toAffiliationEditProposal ran in the hook), so the

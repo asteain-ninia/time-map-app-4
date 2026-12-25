@@ -1,18 +1,13 @@
 // HB3-15(c) — merge (結合) / reparent (所属変更) target-highlight render-batch builder
 // (FR-46〜FR-52 / FR-21, 教訓 5.2 / 5.18 / 5.29).
 //
-// Render layer: turns the pure tool selection (a set of chosen leaf shapes) into a
+// Render layer: turns the pure tool selection (the shapes of the chosen features) into a
 // declarative list of `DrawPrimitive`s for the MapRenderer (U17), mirroring the knife
 // target emphasis (knife-batch.ts) but in a TOOL-SPECIFIC colour so the user can SEE
 // which feature(s) the merge / reparent tool currently holds.
 //
-// WHY THIS FILE EXISTS (HB3-15(c) + HB3-16 tension): HB3-16 routes merge
-// target picking through `leafAtPoint`, so an INDIVIDUAL leaf inside an aggregate can
-// be chosen even though only the aggregate is DRAWN. Without a highlight the user would
-// have no on-map feedback that an undrawn leaf was picked (描画されていないものが選ばれる,
-// the regression the prior bughunt feared). This builder closes that: each picked
-// target's resolved leaf shape (host resolves it via the SAME live-lookup `leafShapeAt`
-// the knife emphasis uses, so what highlights == what is committed — 単一真実源) is drawn
+// 形はホストが選んだ地物の id から解く（`featureShapesAt`。集約地物なら、その下の末端地物それぞれの形）。選んだ後に
+// 深さや表示条件が変わって描かれなくなった地物でも、何を選んでいるかが地図で分かる。Each shape is drawn
 // with an emphasis fill + thick screen-fixed outline. 穴は透過 / 飛び地は独立 fall out of
 // the even-odd `shape` primitive (FR-21).
 //
@@ -121,17 +116,13 @@ function shapePrimitive(
 
 /** Inputs the merge highlight builder needs (host-resolved shapes; render→domain). */
 export interface MergeHighlightInput {
-  /**
-   * The resolved geometry of EVERY toggled merge target, in selection order (host resolves
-   * each via the live-lookup `leafShapeAt`). A `undefined` entry (a target whose leaf is
-   * absent at the current time) contributes nothing (教訓 5.18). Empty ⇒ `[]`.
-   */
-  readonly targetShapes: readonly (GeoMultiPolygon | undefined)[];
+  /** 結合の対象すべての形（選んだ順。集約地物なら、その下の末端地物それぞれの形）。 */
+  readonly targetShapes: readonly GeoMultiPolygon[];
 }
 
 /**
- * Build the merge target-highlight batch: one emphasis primitive per toggled target shape,
- * in selection order. An empty selection (or all-absent shapes) yields `[]` — a real, valid
+ * Build the merge target-highlight batch: one emphasis primitive per target shape,
+ * in selection order. An empty selection yields `[]` — a real, valid
  * empty frame (教訓 5.18) so the highlight vanishes on every reset path (教訓 5.2).
  */
 export function buildMergeHighlight(

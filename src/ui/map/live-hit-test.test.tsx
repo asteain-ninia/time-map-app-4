@@ -610,8 +610,8 @@ describe('liveHitTestAt', () => {
   // click in a hidden child's footprint resolves to the aggregate, and once the child is
   // expanded (N high enough) the SAME click resolves to the child leaf.
   //
-  // NOTE (HB3-16 / W3-A): this is the CLICK-SELECTION rule, NOT the tool-target rule. The
-  // leaf tools (knife / merge / ring-edit / drill) pick through the raw
+  // NOTE (HB3-16 / W3-A): this is the CLICK-SELECTION rule, 結合と所属変更も同じ. The
+  // leaf tools (knife / ring-edit / drill) pick through the raw
   // `leafAtPoint` + an FR-113 visibility gate so a leaf inside an aggregate stays directly
   // targetable at N=0, and each draws its own target emphasis from the same `leafShapeAt`.
   describe('drawnAreaAt — 描画されている地物を返す (displayControl に従う, 単一真実源)', () => {

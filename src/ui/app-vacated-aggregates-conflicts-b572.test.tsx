@@ -445,7 +445,12 @@ const LOSING: Record<string, ToolCase> = {
   '合体（結合）': {
     world: beside(leafTile('b', 10, 0, 10, 10, undefined, [A])),
     at: 1200,
-    run: TOOLS['合体（結合）']!.run,
+    run: async (app) => {
+      // 地図では描かれている地物が選ばれるので、下位領域 b を押せる深さにする。
+      act(() => app.store.getState().setGlobalDepth(1));
+      await app.flush();
+      await TOOLS['合体（結合）']!.run(app);
+    },
   },
 };
 
@@ -612,6 +617,9 @@ describe('言い方と範囲', () => {
 
   it('合体（結合）: 対象が抜けて無くなった上位領域も、重なりの解決で無くなった N と一緒に言う', async () => {
     const app = await mount(twoCountries(leafTile('b', 12, 2, 4, 4), 1300), 1000);
+    // 地図では描かれている地物が選ばれるので、下位領域 a・a2 を押せる深さにする。
+    act(() => app.store.getState().setGlobalDepth(1));
+    await app.flush();
     await TOOLS['合体（結合）']!.run(app);
     await resolveAgainst(app, 'b');
     expect(['P', 'Q', 'N'].map((id) => recordOf(rootOf(app), id))).toEqual([undefined, undefined, undefined]);
