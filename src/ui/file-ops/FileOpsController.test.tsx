@@ -2632,12 +2632,9 @@ describe('増分 8D: バックアップから開く — 世代は保存先にな
   });
 });
 
-/**
- * 子 a は 1000 年から集約地物 agg を指すが、agg の下位領域の一覧は 1200 年から空（下位領域の一覧の食い違い＝
- * 止めずに聞く形）。
- */
+/** 集約地物 agg が、どの年にも下位領域を持たない（止めずに聞く形）。 */
 function askingDomain(): DomainProject {
-  const a = leafTile('a', 0, 0, 10, 10, 'agg');
+  const a = leafTile('a', 0, 0, 10, 10);
   return {
     ...buildEmptyProject(),
     histories: [
@@ -2645,8 +2642,7 @@ function askingDomain(): DomainProject {
         featureId: fid('agg'),
         series: {
           entries: [
-            { anchor: anchorOf('anchor-agg-1000', [aggregate('agg', ['a'])], []), start: timePointYear(1000), end: null },
-            { anchor: anchorOf('anchor-agg-1200', [aggregate('agg', [])], []), start: timePointYear(1200), end: null },
+            { anchor: anchorOf('anchor-agg-1000', [aggregate('agg', [])], []), start: timePointYear(1000), end: null },
           ],
         },
       },

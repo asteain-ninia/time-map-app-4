@@ -49,7 +49,7 @@ import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal as toS
 import { executeSplit, largestPieceIndex } from '../domain/knife/split-geometry';
 import { propertyInherit } from '../domain/merge/decision';
 import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../domain/merge/proposal';
-import { checkConsistency, detectRecordsOutsideOwnSeries } from '../domain/persistence/consistency';
+import { detectRecordsOutsideOwnSeries } from '../domain/persistence/consistency';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../domain/persistence/fixtures';
 import type { DomainProject, FeatureHistory } from '../domain/persistence/serialize';
 import { collectRawIds, effectiveStateAt } from '../domain/promotion/materialize-over-time';
@@ -578,16 +578,6 @@ function firstDuplicateHistory(histories: readonly FeatureHistory[]): string | n
   return null;
 }
 
-/** その記録にある「上位領域と下位領域の一覧の食い違い」の集合（地物の組と年）。 */
-function childParentMismatches(root: DomainProject): Set<string> {
-  const out = new Set<string>();
-  for (const i of checkConsistency(root, CAL).inconsistencies) {
-    if (i.detail !== 'child-parent-mismatch') continue;
-    out.add(`${i.featureIds.map(String).join(',')}@${i.atTime === undefined ? '?' : JSON.stringify(i.atTime)}`);
-  }
-  return out;
-}
-
 describe('揃えた形から今の全部の確定を重ねても、置き場は 1 通りのまま（性質）', () => {
   it('どの確定の後も、置き場の違反の検出が 0 件で、どの錨にも持ち主だけが載り、同じ地物の歴史は 1 本', () => {
     // 検査が空回りしていないことを数える（操作の種類ごとに、確定まで進んだ回数と、確定が投げた回数）。
@@ -600,7 +590,6 @@ describe('揃えた形から今の全部の確定を重ねても、置き場は 
         expect(firstGuest(root.histories)).toBeNull();
         expect(firstDuplicateHistory(root.histories)).toBeNull();
         const ids = idMinter();
-        let mismatchesBefore = childParentMismatches(root);
         for (const op of ops) {
           let next: DomainProject | null;
           try {
@@ -612,12 +601,6 @@ describe('揃えた形から今の全部の確定を重ねても、置き場は 
           }
           if (next === null || next === root) continue;
           applied.set(op.kind, (applied.get(op.kind) ?? 0) + 1);
-          const mismatchesAfter = childParentMismatches(next);
-          expect(
-            [...mismatchesAfter].filter((k) => !mismatchesBefore.has(k)),
-            `${op.kind} が一覧の食い違いを新しく作った`,
-          ).toEqual([]);
-          mismatchesBefore = mismatchesAfter;
           root = next;
           expect(detectRecordsOutsideOwnSeries(root.histories), op.kind).toEqual([]);
           expect(firstGuest(root.histories), op.kind).toBeNull();

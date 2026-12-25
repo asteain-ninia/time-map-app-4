@@ -345,7 +345,6 @@ function summaryOf(
  * （問 2 の段 Q2-3。その年に存在しないだけ）ので、今の合体がそれを切ることは記録で直接見る。
  */
 const HIERARCHY_DETAILS: ReadonlySet<string> = new Set([
-  'child-parent-mismatch',
   'leaf-with-children',
   'dangling-parent',
   'cycle',

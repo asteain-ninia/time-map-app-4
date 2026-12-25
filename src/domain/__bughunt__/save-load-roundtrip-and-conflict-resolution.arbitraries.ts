@@ -1296,26 +1296,16 @@ export function corruptRingHierarchy(
 //   (h) ShapePreservation / leaf-empty-shape   → DropShapeRoleFeature
 //   (i) ShapePreservation / aggregate-never-exists → KeepEmptyAggregate only (所有者の裁定 2026-11-03:
 //       どの年にも下位領域の無い集約地物は除外しない。修復で消えないので、繰り返しの修復はこの行だけを残して止まる)
-//   (j) TreeTopology / child-parent-mismatch    → ReconcileChildIds (the FIRST,
-//       NON-destructive option — rebuild childIds from the parentId source of
-//       truth — which NO prior corruption ever selected: every earlier topology
-//       injection was a cycle / dangling parent, which only offer detach/drop)
-//   (k) TerminalExclusion + AnchorSpatialOverlap (one geometric overlap surfaces
+//   (j) TerminalExclusion + AnchorSpatialOverlap (one geometric overlap surfaces
 //       BOTH kinds, FR-106 d+g)                 → DropOverlappingFeature
 //
 // (集約地物の下位領域の和の中の穴は隙間と数えない（所有者の答え 2026-12-11 の問 6）ので、隙間の種類は無い。)
 //
-// Plus two NEW metamorphic laws never asserted before:
-//   - REPAIR-ORDER INDEPENDENCE: for the reconcilable child-parent-mismatch, the
-//     ReconcileChildIds repair reaches the SAME consistent project whether driven
+// Plus a NEW metamorphic law never asserted before:
+//   - REPAIR-ORDER INDEPENDENCE: a repair reaches the SAME consistent project whether driven
 //     to fixpoint directly or after first round-tripping the corrupt project
 //     through the JSON+Zod boundary (load → repair = repair → load on the repaired
 //     side: a repair is a pure function of the loaded state, not of how it loaded).
-//   - NON-DESTRUCTIVE REPAIR PRESERVES FEATURES: the child-parent-mismatch
-//     reconcile repair must keep EVERY feature (it only rewrites childIds), unlike
-//     the drop repairs — so the repaired project has the same feature-id set as the
-//     corrupt one. (A reconcile that silently dropped a feature would be a 受け入れ
-//     基準5 over-reach.)
 // ============================================================================
 
 export const SEED3 = 26003;
@@ -1323,7 +1313,6 @@ export const SEED3 = 26003;
 export type Corruption3Tag =
   | 'leaf-empty-shape'
   | 'aggregate-never-exists'
-  | 'child-parent-mismatch'
   | 'terminal-overlap';
 
 /** All feature ids appearing in a project's first-entry snapshots, as a set. */
@@ -1416,31 +1405,6 @@ export function corrupt3(
         expectKind: INCONSISTENCY.ShapePreservation,
       };
     }
-    case 'child-parent-mismatch': {
-      // Find an aggregate + its real children, then REMOVE one child id from the
-      // aggregate's declared childIds while LEAVING that child's parentId pointing
-      // at the aggregate → declared childIds ⊊ derived (parentId) set →
-      // ChildParentMismatch (a TreeTopology sub-cause whose FIRST offered repair is
-      // the NON-destructive ReconcileChildIds). The child stays in the snapshot.
-      for (let i = 0; i < histories.length; i += 1) {
-        const feats = histories[i]!.series.entries[0]!.anchor.snapshot.features;
-        const agg = feats.find((f) => f.kind === 'aggregate');
-        if (agg === undefined || agg.kind !== 'aggregate' || agg.childIds.length === 0) continue;
-        const dropped = agg.childIds[pick % agg.childIds.length]!;
-        mapFirstEntryFeatures(histories, i, (features) =>
-          features.map((f) =>
-            f.id === agg.id && f.kind === 'aggregate'
-              ? withAggregateChildIds(f, f.childIds.filter((c) => c !== dropped))
-              : f,
-          ),
-        );
-        return {
-          project: { ...project, histories },
-          expectKind: INCONSISTENCY.TreeTopology,
-        };
-      }
-      return null;
-    }
     case 'terminal-overlap': {
       // Make TWO standalone leaf features occupy the SAME space at the SAME time →
       // a positive-area overlap that surfaces as BOTH TerminalExclusion (d) and
@@ -1507,7 +1471,6 @@ export function corrupt3(
 export const corruption3Arb: fc.Arbitrary<Corruption3Tag> = fc.constantFrom(
   'leaf-empty-shape',
   'aggregate-never-exists',
-  'child-parent-mismatch',
   'terminal-overlap',
 );
 

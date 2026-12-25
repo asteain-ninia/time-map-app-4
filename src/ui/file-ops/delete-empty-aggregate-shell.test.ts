@@ -41,7 +41,6 @@ import {
   buildSetEndIntent,
 } from '../property/index';
 
-import { REPAIR_OUTCOME, applyChosenRepairs, buildRepairRows, defaultRepairChoices } from './repair-flow';
 
 const CAL = getCalendar('gregorian');
 const y = timePointYear;
@@ -186,20 +185,6 @@ describe('削除で子の居ない殻を残さない（B73）', () => {
     expect([...noChildRows(deleted)]).toEqual(['F@1400']);
     expect(featuresAt(deleted, y(1300)).map((f) => String(f.id))).toEqual(['F', 'a']);
     expect(featuresAt(deleted, y(1400))).toEqual([]);
-  });
-
-  it('古いファイルの形も、開くときの既定の修復を通すと、消したあと殻が残らず開き直して検査が何も言わない', () => {
-    const p = oldFile();
-    const rows = buildRepairRows(checkConsistency(p, CAL), { project: p, calendar: CAL });
-    expect(rows.length).toBeGreaterThan(0);
-    const applied = applyChosenRepairs(p, rows, defaultRepairChoices(rows), CAL);
-    expect(applied.outcome).toBe(REPAIR_OUTCOME.Applied);
-    if (applied.outcome !== REPAIR_OUTCOME.Applied) return;
-    const done = deleteFeatureFromHistories(applied.project.histories, fid('b'), CAL)!;
-    const deleted: DomainProject = { ...applied.project, histories: done.histories };
-    const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(deleted))) as unknown);
-    if (parsed.outcome !== PARSE_OUTCOME.Ok) throw new Error(parsed.outcome);
-    expect(checkConsistency(manifestToProject(parsed.manifest), CAL).inconsistencies).toEqual([]);
   });
 
   it('存続期間の編集と所属の変更を重ねたあとで消しても、殻が残らない', () => {

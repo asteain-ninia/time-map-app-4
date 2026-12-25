@@ -52,8 +52,6 @@ export const PRE_SAVE_PROBLEM = {
   OrphanHistory: 'orphan-history',
   /** どの年にも居ない親を parentId が指している（止める）。 */
   DanglingParent: 'dangling-parent',
-  /** 集約地物の下位領域の並びが、その年の実際の所属と食い違う（聞く）。 */
-  ChildListMismatch: 'child-list-mismatch',
   /** 1 枚の面（末端地物）が、その年に下位領域を持つ（聞く。B256）。 */
   LeafWithChildren: 'leaf-with-children',
   /**
@@ -69,14 +67,12 @@ export type PreSaveProblemKind = (typeof PRE_SAVE_PROBLEM)[keyof typeof PRE_SAVE
 
 export interface PreSaveProblem {
   readonly kind: PreSaveProblemKind;
-  /** 持ち主の居ない系列ならその持ち主、親の食い違いならその子、子の並びならその集約地物。 */
+  /** 持ち主の居ない系列ならその持ち主、親の食い違いならその子。 */
   readonly featureId: FeatureId;
   /** 親を指しているとき（どの年にも居ない親・どの年にも存在しない直轄領の上位領域）だけ、指している先。 */
   readonly parentId?: FeatureId;
   /** 年をまたぐ食い違い（聞く側）のときだけ、食い違っている年。 */
   readonly atTime?: TimePoint;
-  /** 子の並びの食い違いのときだけ、食い違っている子。 */
-  readonly relatedIds?: readonly FeatureId[];
   /**
    * 下位領域を持つ末端地物のときだけ: 直轄領を作れない形で、次に開くときの既定の修復が「そのまま残す」になるか
    * （読み込みの修復と同じ判定。`repair.ts` の `leafWithChildrenCannotSettle`）。
@@ -140,18 +136,15 @@ export function checkBeforeSave(
     // 形の無い末端は保存前の検査の範囲外（読み込みの修復に任せる）。下位領域を持つ末端は聞く（B256）。
     if (inc.kind === INCONSISTENCY.ShapePreservation && inc.detail !== SHAPE_DETAIL_LEAF_WITH_CHILDREN) continue;
     const kind =
-      inc.detail === HIERARCHY_VIOLATION.ChildParentMismatch
-        ? PRE_SAVE_PROBLEM.ChildListMismatch
-        : inc.detail === SHAPE_DETAIL_LEAF_WITH_CHILDREN
-          ? PRE_SAVE_PROBLEM.LeafWithChildren
-          : PRE_SAVE_PROBLEM.OtherHierarchy;
+      inc.detail === SHAPE_DETAIL_LEAF_WITH_CHILDREN
+        ? PRE_SAVE_PROBLEM.LeafWithChildren
+        : PRE_SAVE_PROBLEM.OtherHierarchy;
     const key = stringTupleKey([kind, String(head)]);
     if (seenYearly.has(key)) continue;
     seenYearly.add(key);
     problems.push({
       kind,
       featureId: head,
-      relatedIds: inc.featureIds.slice(1),
       ...(inc.atTime === undefined ? {} : { atTime: inc.atTime }),
       ...(kind === PRE_SAVE_PROBLEM.LeafWithChildren
         ? { keptByDefault: leafWithChildrenCannotSettle(project, inc, calendar) }
@@ -205,17 +198,7 @@ export function preSaveConfirmLines(
     const year = at === undefined ? '' : yearLabel(at);
     const name = (id: FeatureId): string => nameOf(id, at) ?? nameOf(id, undefined) ?? String(id);
     // **次に開くときに、既定の修復が実際に何をするか**まで言う（増分 7 の手直し 3 回目 1-3）。
-    if (p.kind === PRE_SAVE_PROBLEM.ChildListMismatch) {
-      const related = (p.relatedIds ?? [])
-        .map((id) => PERSISTENCE_MESSAGES.preSaveRelatedName(name(id)))
-        .join(PERSISTENCE_MESSAGES.preSaveRelatedSeparator);
-      lines.push(
-        (related === ''
-          ? PERSISTENCE_MESSAGES.preSaveChildListMismatch(name(p.featureId), year)
-          : PERSISTENCE_MESSAGES.preSaveChildListMismatchWithRelated(name(p.featureId), year, related)) +
-          PERSISTENCE_MESSAGES.preSaveChildListMismatchRepair,
-      );
-    } else if (p.kind === PRE_SAVE_PROBLEM.LeafWithChildren) {
+    if (p.kind === PRE_SAVE_PROBLEM.LeafWithChildren) {
       lines.push(
         p.keptByDefault === true
           ? PERSISTENCE_MESSAGES.preSaveLeafWithChildrenKept(name(p.featureId), year)

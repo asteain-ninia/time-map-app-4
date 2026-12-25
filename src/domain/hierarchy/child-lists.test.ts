@@ -9,7 +9,6 @@ import { aggregate, fid, leafTile } from '../deletion/fixtures';
 import { withParentId, type Feature } from '../feature';
 
 import { resyncChildLists } from './child-lists';
-import { validateHierarchy } from './validate';
 
 const leaf = (id: string, parent?: string): Feature => leafTile(id, 0, 0, 10, 10, parent).feature;
 
@@ -26,10 +25,8 @@ describe('resyncChildLists', () => {
     expect(synced.features).toEqual(slice);
     synced.features.forEach((f, i) => expect(f).toBe(slice[i]));
     expect([...synced.changedIds]).toEqual([]);
-    // 検査に渡す側は断面に居る下位領域だけで、食い違いと言われない。
+    // 検査に渡す側は断面に居る下位領域だけ。
     expect(listOf(synced.inSlice, 'P')).toEqual(['S', 'R']);
-    expect(validateHierarchy(synced.inSlice).ok).toBe(true);
-    expect(validateHierarchy(synced.features).ok).toBe(false);
   });
 
   it('出入りした下位領域だけを、外す・後ろへ足す', () => {
@@ -53,7 +50,6 @@ describe('resyncChildLists', () => {
     expect(synced.features[2]).toBe(slice[2]);
     expect([...synced.changedIds]).toEqual([]);
     expect(listOf(synced.inSlice, 'P')).toEqual(['S', 'A']);
-    expect(validateHierarchy(synced.inSlice).ok).toBe(true);
   });
 
   it('同数でも出入りがあれば断面の所属の並びへ書き換える', () => {
@@ -62,7 +58,6 @@ describe('resyncChildLists', () => {
     const synced = resyncChildLists(slice, next);
     expect(listOf(synced.features, 'P')).toEqual(['S', 'N']);
     expect([...synced.changedIds]).toEqual([fid('P')]);
-    expect(validateHierarchy(synced.inSlice).ok).toBe(true);
   });
 
   it('全下位領域が断面に居るとき、重複と不足を同じ一覧と取り違えない', () => {
@@ -70,6 +65,5 @@ describe('resyncChildLists', () => {
     const synced = resyncChildLists(slice, slice);
     expect(listOf(synced.features, 'P')).toEqual(['S', 'A']);
     expect([...synced.changedIds]).toEqual([fid('P')]);
-    expect(validateHierarchy(synced.inSlice).ok).toBe(true);
   });
 });

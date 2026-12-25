@@ -38,7 +38,7 @@ describe('読み込みの修復で上位領域が無くなる直轄領は、印�
     ['輪の階層の壊れた地物を除外', row(INCONSISTENCY.RingHierarchyInvalid, ['C']), REPAIR_OPTION.DropRingHierarchyFeature],
     [
       '直轄領を最上位にする',
-      row(INCONSISTENCY.TreeTopology, ['E'], HIERARCHY_VIOLATION.ChildParentMismatch),
+      row(INCONSISTENCY.TreeTopology, ['E'], HIERARCHY_VIOLATION.TopLevelMismatch),
       REPAIR_OPTION.DetachToTopLevel,
     ],
   ] as const) {

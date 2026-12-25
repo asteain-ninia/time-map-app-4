@@ -204,17 +204,17 @@ describe('RepairDialog (FR-106 一覧表示 + 動的選択肢, 受け入れ基�
 
 // --- 増分 8D: 修復ダイアログの整理（N-22）-------------------------------------------
 
-/** 名前の無い集約地物の、下位領域の一覧と親の食い違い（方法が 3 つある種類）。 */
-const CHILD_PARENT_MISMATCH: Inconsistency = {
+/** 名前の無い地物の、最上位の印と上位領域の食い違い（方法が 2 つある種類）。 */
+const TOP_LEVEL_MISMATCH: Inconsistency = {
   kind: INCONSISTENCY.TreeTopology,
   featureIds: [asFeatureId('f-5-4')],
   featureNames: [''],
-  detail: 'child-parent-mismatch',
+  detail: 'top-level-mismatch',
 };
 
 describe('RepairDialog — 増分 8D（N-22）', () => {
   it('方法が 2 つ以上ある行はラジオで選べ、最初の方法が選ばれている。見出しは短い 1 文', () => {
-    const report: ConsistencyReport = { ok: false, inconsistencies: [CHILD_PARENT_MISMATCH] };
+    const report: ConsistencyReport = { ok: false, inconsistencies: [TOP_LEVEL_MISMATCH] };
     const onResolve = vi.fn();
     render(<RepairDialog report={report} onResolve={onResolve} />);
     const radios = screen.getAllByRole('radio');
@@ -224,23 +224,23 @@ describe('RepairDialog — 増分 8D（N-22）', () => {
     fireEvent.click(radios[1]!);
     fireEvent.click(screen.getByTestId('repair-apply'));
     const arg = onResolve.mock.calls[0]![0] as Map<number, string>;
-    expect(arg.get(0)).toBe(repairOptionsFor(CHILD_PARENT_MISMATCH)[1]!.id);
+    expect(arg.get(0)).toBe(repairOptionsFor(TOP_LEVEL_MISMATCH)[1]!.id);
   });
 
-  it('内部の ID・項目名（childIds / parentId）・機械向けの符号を画面に出さない', () => {
-    const report: ConsistencyReport = { ok: false, inconsistencies: [CHILD_PARENT_MISMATCH] };
+  it('内部の ID・項目名（parentId）・機械向けの符号を画面に出さない', () => {
+    const report: ConsistencyReport = { ok: false, inconsistencies: [TOP_LEVEL_MISMATCH] };
     render(<RepairDialog report={report} onResolve={() => {}} />);
     const text = screen.getByTestId('repair-dialog').textContent ?? '';
-    expect(text).not.toMatch(/childIds|parentId|f-5-4|child-parent-mismatch/);
+    expect(text).not.toMatch(/parentId|f-5-4|top-level-mismatch/);
     expect(text).toContain('名前のない地物 1 件');
-    expect(text).toContain(describeInconsistencyDetail(CHILD_PARENT_MISMATCH)!);
+    expect(text).toContain(describeInconsistencyDetail(TOP_LEVEL_MISMATCH)!);
   });
 
   it('どの種類・どの方法の文にも英字の内部語が混ざらない（U14 の文を画面側で言い換えた分を含む）', () => {
     const samples: Inconsistency[] = [
       { kind: INCONSISTENCY.MissingVertexReference, featureIds: [], featureNames: [] },
-      { ...CHILD_PARENT_MISMATCH },
-      { ...CHILD_PARENT_MISMATCH, detail: 'cycle' },
+      { ...TOP_LEVEL_MISMATCH },
+      { ...TOP_LEVEL_MISMATCH, detail: 'cycle' },
       { kind: INCONSISTENCY.ShapePreservation, featureIds: [], featureNames: [], detail: 'leaf-with-children' },
       { kind: INCONSISTENCY.ShapePreservation, featureIds: [], featureNames: [], detail: 'leaf-empty-shape' },
       { kind: INCONSISTENCY.RingHierarchyInvalid, featureIds: [], featureNames: [] },

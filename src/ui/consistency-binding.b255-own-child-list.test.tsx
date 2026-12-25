@@ -207,7 +207,7 @@ function actualAt(root: DomainRoot, id: string, year: number): string[] {
 const issuesOf = (root: DomainRoot): unknown[] =>
   checkConsistency(root, calendar).inconsistencies.map((i) => [i.detail, i.featureIds.map(String), i.atTime?.year]);
 const preSaveOf = (root: DomainRoot): unknown[] =>
-  checkBeforeSave(root, calendar).map((p) => [p.kind, String(p.featureId), p.atTime?.year, p.relatedIds?.map(String)]);
+  checkBeforeSave(root, calendar).map((p) => [p.kind, String(p.featureId), p.atTime?.year]);
 
 /** 確定のあと、一覧が実際の所属と合い、保存の前の確認も、開き直した後の読み込みの検査も何も言わないことを確かめる。 */
 function expectSettled(before: DomainRoot, intent: AnchorIntervalEditIntent, years: readonly number[]): DomainRoot {

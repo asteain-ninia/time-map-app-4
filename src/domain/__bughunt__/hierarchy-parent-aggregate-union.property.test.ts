@@ -1116,7 +1116,6 @@ function assertFeatureSetInvariants(
     HIERARCHY_VIOLATION.DuplicateId,
     HIERARCHY_VIOLATION.AggregateShapeMismatch,
     HIERARCHY_VIOLATION.ShapeUnresolved,
-    HIERARCHY_VIOLATION.ChildParentMismatch,
   ];
   for (const kind of badKinds) {
     const hits = v.violations.filter((x) => x.kind === kind);

@@ -125,18 +125,6 @@ describe('「その年に存在しない上位領域」を緩めても、ほか�
     expect(issues(p)).toContain('tree-topology:cycle@1100:A,B');
   });
 
-  it('上位領域が戻る年に、下位領域の一覧が実際の所属と食い違う', () => {
-    const c = square('C', 0, 0, { parentId: P });
-    const p = project([
-      history('P', [
-        [1100, 1500, aggregate('P', ['C']), []],
-        [1600, null, aggregate('P', []), []],
-      ]),
-      history('C', [[1100, null, c.feature, c.vertices]]),
-    ]);
-    expect(issues(p)).toContain('tree-topology:child-parent-mismatch@1600:P,C');
-  });
-
   it('どの年にも下位領域の無い集約地物', () => {
     const p = project([history('P', [[1100, null, aggregate('P', []), []]])]);
     expect(issues(p)).toContain(`shape-preservation:${NEVER_EXISTS_DETAIL.Aggregate}@:P`);

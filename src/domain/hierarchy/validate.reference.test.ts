@@ -470,11 +470,14 @@ describe('B226: 追加の控えの上限と形以外の検査', () => {
       expect(validateHierarchy(s.features, { vertexStore: s.store, aggregateShapeMemo: memo }).ok).toBe(true);
     }
     const s = make(0);
-    const features = s.features.map((f) => f.kind === 'aggregate' ? { ...f, childIds: [asFeatureId('a')] } : f);
+    const lost = createAggregateFeature(asFeatureId('lost'), createBasicAttributes('lost', 0, 0), COLOR, [], {
+      parentId: asFeatureId('gone'),
+    });
+    const features = [...s.features, lost];
     const result = validateHierarchy(features, { vertexStore: s.store, aggregateShapeMemo: memo });
     expect(memo.hits).toBe(1);
     expect(result).toEqual(validateHierarchy(features, { vertexStore: s.store }));
-    expect(result.violations).toContainEqual({ kind: HIERARCHY_VIOLATION.ChildParentMismatch, featureIds: [asFeatureId('p'), asFeatureId('b')] });
+    expect(result.violations).toContainEqual({ kind: HIERARCHY_VIOLATION.DanglingParent, featureIds: [asFeatureId('lost')] });
   });
 
   it('多くの集約地物が面を替えても、古い控えを際限なく残さない', () => {

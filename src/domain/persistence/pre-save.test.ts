@@ -116,37 +116,6 @@ describe('checkBeforeSave — 開き直すと地物が失われる形を保存�
     expect(checkBeforeSave(project, calendar)).toEqual([]);
   });
 
-  it('集約地物の下位領域の一覧がその年の所属と食い違うなら聞く（子が先に終わった形。バグ狩り §3）', () => {
-    // a は [1000, 1200) だけ居るのに、agg の子の並びは 1000 年からずっと a を載せている。
-    const a = leafTile('a', 0, 0, 10, 10, 'agg');
-    const b = leafTile('b', 10, 0, 10, 10, 'agg');
-    const agg = aggregate('agg', ['a', 'b']);
-    const project = projectOf([
-      {
-        featureId: fid('agg'),
-        series: {
-          entries: [
-            { anchor: anchorOf('anchor-agg-1000', [agg], []), start: timePointYear(1000), end: null },
-          ],
-        },
-      },
-      {
-        featureId: fid('a'),
-        series: {
-          entries: [
-            { anchor: anchorOf('anchor-a', [a.feature], a.vertices), start: timePointYear(1000), end: timePointYear(1200) },
-          ],
-        },
-      },
-      historyOf('b', [b.feature], b.vertices),
-    ]);
-    const problems = checkBeforeSave(project, calendar);
-    expect(problems.map((p) => [p.kind, p.featureId, p.atTime?.year])).toEqual([
-      [PRE_SAVE_PROBLEM.ChildListMismatch, fid('agg'), 1200],
-    ]);
-    expect(problems.some(isBlockingPreSaveProblem)).toBe(false);
-  });
-
   it('どの年にも居ない親は、年をまたぐ食い違いとしては重ねて出さない（止める側だけ）', () => {
     const a = leafTile('a', 0, 0, 10, 10, 'gone-parent');
     const problems = checkBeforeSave(projectOf([historyOf('a', [a.feature], a.vertices)]), calendar);

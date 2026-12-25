@@ -19,7 +19,6 @@ import { CAL, singleAnchorHistory } from './fixtures';
 import {
   PRE_SAVE_PROBLEM,
   preSaveBlockMessage,
-  preSaveConfirmLines,
   type PreSaveProblem,
 } from './pre-save';
 import type { FeatureHistory } from './serialize';
@@ -77,28 +76,6 @@ describe('preSaveBlockMessage — 止める理由の内訳', () => {
     const message = preSaveBlockMessage(problems, nameOf);
     expect(message).toContain('持ち主のない歴史が 2 件あります（名前-gone1 ほか）');
     expect(message).toContain('存在しない上位領域を参照している地物が 1 件あります（名前-child）');
-  });
-});
-
-describe('preSaveConfirmLines — 下位領域の一覧の食い違い', () => {
-  it('食い違っている下位領域が居れば名前を並べ、居なければ並べない', () => {
-    const base: PreSaveProblem = {
-      kind: PRE_SAVE_PROBLEM.ChildListMismatch,
-      featureId: fid('agg'),
-      atTime: timePointYear(1200),
-    };
-    const nameOf = (id: ReturnType<typeof fid>): string => `名前-${String(id)}`;
-    const yearLabel = (at: { year: number }): string => `${String(at.year)}年`;
-    const withRelated = preSaveConfirmLines([{ ...base, relatedIds: [fid('a'), fid('b')] }], nameOf, yearLabel);
-    expect(withRelated).toEqual([
-      '「名前-agg」の下位領域の一覧が、1200年の実際の所属と一致していません（名前-a・名前-b）' +
-        ' → 次回開くときに、一覧を各年の実際の所属に合わせます',
-    ]);
-    const withoutRelated = preSaveConfirmLines([{ ...base, relatedIds: [] }], nameOf, yearLabel);
-    expect(withoutRelated).toEqual([
-      '「名前-agg」の下位領域の一覧が、1200年の実際の所属と一致していません' +
-        ' → 次回開くときに、一覧を各年の実際の所属に合わせます',
-    ]);
   });
 });
 
