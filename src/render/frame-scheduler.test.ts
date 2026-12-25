@@ -127,6 +127,53 @@ describe('FR-110: fps cap reschedules instead of drawing twice in a budget windo
   });
 });
 
+describe('FR-110: 画面の更新の時刻が揺れても、上限の回数まで描く', () => {
+  /** 毎回描き直しを頼みながら、渡した時刻の列で回を進め、描いた回数を返す。 */
+  const drawsOver = (fps: number, times: readonly number[]): number => {
+    const fake = makeFakeScheduler();
+    const fs = new FrameScheduler({
+      draw: () => undefined,
+      schedule: fake.schedule,
+      cancel: fake.cancel,
+      fps,
+    });
+    for (const t of times) {
+      fs.request();
+      fake.tick(t);
+    }
+    return fs.drawsPerformed;
+  };
+  /** `hz` の画面の 1 秒分の時刻。0.1ms に丸め、`jitterMs` だけ交互に前後へ揺らす。 */
+  const oneSecond = (hz: number, jitterMs = 0): number[] =>
+    Array.from({ length: hz }, (_, i) =>
+      Math.round(((i * 1000) / hz + (i % 2 === 0 ? 0 : -jitterMs)) * 10) / 10,
+    );
+
+  it('60Hz の画面で上限 60 なら、1 回も見送らない', () => {
+    expect(drawsOver(60, oneSecond(60))).toBe(60);
+    expect(drawsOver(60, oneSecond(60, 0.8))).toBe(60);
+    expect(drawsOver(60, Array.from({ length: 100 }, (_, i) => i * 16.6))).toBe(100);
+  });
+
+  it('60Hz の画面で上限 30 なら、2 回に 1 回だけ描く', () => {
+    expect(drawsOver(30, oneSecond(60))).toBe(30);
+    expect(drawsOver(30, oneSecond(60, 0.8))).toBe(30);
+  });
+
+  it('更新の間隔が上限の間隔で割り切れない画面でも、上限の 9 割より多く描き、超えない', () => {
+    for (const hz of [75, 100, 120, 144, 165, 240]) {
+      const draws = drawsOver(60, oneSecond(hz));
+      expect(draws, `${hz}Hz`).toBeGreaterThan(54);
+      expect(draws, `${hz}Hz`).toBeLessThanOrEqual(61);
+    }
+  });
+
+  it('長く止まった後に、遅れを取り戻そうと続けて描かない', () => {
+    // 0 で描いた後 500ms 止まる。次は 500 から数え直すので、505・510 では描かない。
+    expect(drawsOver(60, [0, 500, 505, 510])).toBe(2);
+  });
+});
+
 describe('flush drains a pending frame NOW (bughunt round-2: stale-frame hit-test window)', () => {
   it('draws the pending frame immediately, bypassing the fps cap, and only once', () => {
     const fake = makeFakeScheduler();
