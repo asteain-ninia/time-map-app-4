@@ -29,6 +29,8 @@ export interface RailTicksProps {
   readonly currentTimeLabel: string;
   /** 現在時刻が表示範囲の外か（つまみは端に寄っている）。 */
   readonly playheadOutside: boolean;
+  /** つまみ（軸）を押した。離すまでに何度動いても、ひと続きの引き。 */
+  readonly onDragStart: () => void;
   /** つまみを動かした（割合を確定する）。 */
   readonly onFraction: (fraction: number) => void;
   /**
@@ -47,6 +49,7 @@ export function RailTicks(props: RailTicksProps): JSX.Element {
     fraction,
     currentTimeLabel,
     playheadOutside,
+    onDragStart,
     onFraction,
     onArrowStep,
   } = props;
@@ -98,6 +101,7 @@ export function RailTicks(props: RailTicksProps): JSX.Element {
           max={1}
           step={0.0001}
           value={fraction}
+          onPointerDown={onDragStart}
           onChange={(e) => onFraction(Number(e.target.value))}
           onKeyDown={(e) => {
             // Alt+矢印は大域の割り当て（Alt+← 時間を戻す、Alt+↑/↓ 一覧の送り）

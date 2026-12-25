@@ -96,6 +96,54 @@ describe('StatusMessageStore — 同じ出来事の結果の後ろへ続ける�
   });
 });
 
+describe('StatusMessageStore — 遅れて届く知らせを後ろへ続ける（B324）', () => {
+  const action = { label: '戻す', run: () => undefined };
+
+  it('出ている結果の文・色味・ボタンを残して、後ろへ続ける', () => {
+    const store = new StatusMessageStore();
+    store.set('測量の線を削除しました', STATUS_TONE.Success, action);
+    store.noticeAfterKeepingAction('共有頂点でつながっていない境界 2 件をそのまま残しました。');
+    expect(store.get()).toEqual({
+      text: '測量の線を削除しました。共有頂点でつながっていない境界 2 件をそのまま残しました。',
+      tone: STATUS_TONE.Success,
+      action,
+    });
+    // 同じ出来事の結果を続ける口（noticeAfter）は、ボタンを外す。
+    store.set('測量の線を削除しました', STATUS_TONE.Success, action);
+    store.noticeAfter('打ちかけを捨てました。');
+    expect(store.get()?.action).toBeUndefined();
+  });
+
+  it('開いた直後の知らせと遅れて届く知らせは、どちらが先でも互いを消さない', () => {
+    const soon = '開いた直後に表示する知らせ。';
+    const late = '共有頂点でつながっていない境界 2 件をそのまま残しました。';
+    const store = new StatusMessageStore();
+    store.noticeAfter(soon);
+    store.noticeAfterKeepingAction(late);
+    expect(store.get()?.text).toBe(`${soon}${late}`);
+    store.clear();
+    store.noticeAfterKeepingAction(late);
+    store.noticeAfter(soon);
+    expect(store.get()?.text).toBe(`${late}${soon}`);
+  });
+
+  it('失敗の結果に続けても、失敗の色味を残す。何も出ていなければ中立の結末として出す', () => {
+    const store = new StatusMessageStore();
+    store.failure('保存できませんでした。');
+    store.noticeAfterKeepingAction('共有頂点でつながっていない境界 1 件をそのまま残しました。');
+    expect(store.get()).toEqual({
+      text: '保存できませんでした。共有頂点でつながっていない境界 1 件をそのまま残しました。',
+      tone: STATUS_TONE.Failure,
+    });
+    store.clear();
+    store.noticeAfterKeepingAction('共有頂点でつながっていない境界 1 件をそのまま残しました。');
+    expect(store.get()).toEqual({
+      text: '共有頂点でつながっていない境界 1 件をそのまま残しました。',
+      tone: STATUS_TONE.Neutral,
+    });
+  });
+});
+
 describe('StatusMessageStore — 結果に添えるボタン（増分 8C の手直し）', () => {
   const action = { label: '戻す', run: () => undefined };
 
