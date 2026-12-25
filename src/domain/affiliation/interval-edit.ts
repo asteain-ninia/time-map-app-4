@@ -901,6 +901,47 @@ function endEditsOf(was: AnchorSeries, now: AnchorSeries, featureId: FeatureId, 
 }
 
 /**
+ * 集約地物 `featureId` の歴史の錨に終了年を書いて、次の歴史の錨とのあいだに途切れを作ったとき（系列は `was` から `now` へ）、
+ * 一緒に終わらせる**続き**の歴史の錨が覆う区間。続きは、編集の前にその歴史の錨から途切れずに続いていた集約地物の記録の
+ * うち、中身の変わる記録でなく（{@link recordChangeFlags}）、その年にこの地物が一度も存在しないもの（下位領域が全部
+ * 終わった年に、一覧を揃えるためにアプリが割った歴史の錨など）。当てはまらない最初の歴史の錨（利用者が中身を変えた・その年に
+ * 存在する）で止まり、そこからは残す。`histories` は編集の前の記録。
+ *
+ * 続きは、終了年を書いた歴史の錨と同じ記録を、帳簿のために割った片である。残すと、下位領域の終了年を消したときに、
+ * 利用者が終わらせた集約地物が、続きの年からまた存在する（［○年で終了する］は、途切れずに続く記録をまとめて終わらせるので
+ * 残らない。{@link endRunInterval}）。
+ */
+function continuationsEndedWith(
+  histories: readonly FeatureHistory[],
+  was: AnchorSeries,
+  now: AnchorSeries,
+  featureId: FeatureId,
+  calendar: Calendar,
+): readonly TimeInterval[] {
+  const entries = was.entries;
+  const out: TimeInterval[] = [];
+  let flags: readonly boolean[] | undefined;
+  let existed: readonly TimeInterval[] | undefined;
+  for (const { start, previousEnd, end } of endEditsOf(was, now, featureId, calendar)) {
+    const edited = entries.findIndex((e) => compare(e.start, start, calendar) === 0);
+    // 途切れができるのは、次の歴史の錨へ続いていた歴史の錨の終わりを、その始まりより前に書いたとき。
+    if (edited < 0 || hasGapAfter(entries, edited, calendar) || previousEnd === null || !endsBefore(end, previousEnd, calendar)) continue;
+    for (let i = edited + 1; i < entries.length; i += 1) {
+      const entry = entries[i]!;
+      const span: TimeInterval = { start: entry.start, end: effectiveEnd(entries, i, calendar) };
+      const self = entry.anchor.snapshot.features.find((f) => f.id === featureId);
+      if (self?.kind !== FEATURE_KIND.Aggregate) break;
+      flags ??= recordChangeFlags(entries, featureId, histories, calendar);
+      existed ??= existenceIntervals(existenceIndexOf(histories, calendar), featureId);
+      if (flags[i] === true || intersectIntervals([span], existed, calendar).length > 0) break;
+      out.push(span);
+      if (hasGapAfter(entries, i, calendar)) break;
+    }
+  }
+  return out;
+}
+
+/**
  * 終了年の編集 `edits` の後にその歴史の錨が覆う年のうち、編集の前（`before`）にその地物が最後に存在した年より後の年
  * （B74。所有者の答え 2026-12-11: 下位領域が全部終わった後も続けたいときは、終了年に年を書き入れる）。
  *
@@ -999,12 +1040,18 @@ function coreEdit(
   // 扱えば、居なくなる区間が持ち主の居た年の全部になり、歴史を落とし、上位領域の下位領域の一覧も
   // 揃える。編集した地物自身にも、連鎖で区間を切る上位領域にも、同じこの 1 本が当たる。
   const yearsBefore = (parentId: FeatureId) => directDomainYearsOf(existenceIndexOf(histories, calendar), parentId);
+  // **終了年を書いて途切れを作った歴史の錨の続きも、一緒に終わらせる**（{@link continuationsEndedWith}）。終了年の編集は、
+  // 続きを切る前の系列 `written` で数える（切ると歴史の錨の数が変わり、終了年の編集と読めなくなる）。
+  let written: AnchorSeries | undefined;
   const carrying = (series: AnchorSeries): SeriesResult => {
     const result = op(series);
     if (!result.ok) return result;
-    if (!seriesCarriesOwner(result.series, featureId)) return { ok: true, series: { entries: [] } };
-    const surfaced = surfacedDormantIntervals(series, result.series, featureId, yearsBefore, calendar);
-    return surfaced.length === 0 ? result : { ok: true, series: cutSeries(result.series, featureId, surfaced, calendar) };
+    const continuations = continuationsEndedWith(histories, series, result.series, featureId, calendar);
+    written = continuations.length === 0 ? undefined : result.series;
+    const kept = cutSeries(result.series, featureId, continuations, calendar);
+    if (!seriesCarriesOwner(kept, featureId)) return { ok: true, series: { entries: [] } };
+    const surfaced = surfacedDormantIntervals(series, kept, featureId, yearsBefore, calendar);
+    return { ok: true, series: surfaced.length === 0 ? kept : cutSeries(kept, featureId, surfaced, calendar) };
   };
   const trial = carrying(own.series);
   if (!trial.ok) return { ok: false, reason: trial.reason };
@@ -1062,7 +1109,7 @@ function coreEdit(
   // 前の終わりに接する）も拾ってしまい、開始を前へ動かしただけなのに子の所属を変えることになる。錨を消す
   // 編集（錨の数が減る）も対象にしない（消した錨の区間を 1 つ前の記録が埋めるのは、延ばすのとは別）。
   const gained = subtractIntervals(presenceOf(run.series, calendar), presenceOf(own.series, calendar), calendar);
-  const endEdits = endEditsOf(own.series, run.series, featureId, calendar);
+  const endEdits = endEditsOf(own.series, written ?? run.series, featureId, calendar);
   const grown = endEdits.flatMap(({ previousEnd, end, hadWrittenEnd }): TimeInterval[] =>
     hadWrittenEnd && previousEnd !== null && endsBefore(previousEnd, end, calendar) ? [{ start: previousEnd, end }] : []);
   const extended = intersectIntervals(grown, gained, calendar);
