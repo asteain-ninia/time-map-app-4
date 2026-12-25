@@ -42,13 +42,10 @@ import {
   referencedVertexBodies,
   withParentId,
 } from '../feature';
-import { alignMultiPolygon, referenceLonForMultiPolygon } from '../geo/index';
-import { isMultiPolygonEmpty, quantizedEqual, type GeoMultiPolygon } from '../geometry/index';
-import { resolveLeafShape } from '../hierarchy/resolve-shape';
+import { quantizedEqual } from '../geometry/index';
 import { asRingId, asVertexId, type FeatureId, type VertexId } from '../ids';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import {
-  buildDirectDomainShape,
   builtDirectDomainShapeKey,
   type DirectDomainIdPorts,
 } from '../promotion/direct-domain';
@@ -61,7 +58,7 @@ import {
 } from '../promotion/materialize-over-time';
 import { shareDirectDomainCrossings } from '../promotion/direct-domain-crossings';
 import { priorRingsOf } from '../promotion/ring-identity';
-import { commonPartsAcrossSeam, shapeKeepsArea, subtractAcrossSeam } from '../promotion/subtract-across-seam';
+import { buildLandShape, landOfShape, landsShareLand, shapeKeepsLand, subtractLand } from '../promotion/land';
 import type { Ring, Shape } from '../ring';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
@@ -105,19 +102,6 @@ function reparentOwnRecords(
     };
   });
   return { ...root, histories };
-}
-
-/**
- * 直轄領 `subject` と新しい面 `clip` が重なるか（継ぎ目をまたぐ写しも見る）。面積の差で見ると、ごく小さい子
- * （例: 1500 平方度の直轄領の中の 0.001×0.001 度）を「重ならない」と誤って見て削らず、確定の重なりの板が出た
- * （2026-11-08 の GPT の審査 2）。重なりの検出と同じく、共通部分が空かどうかで見る。集合演算が断ったら
- * 「重なる」とみなして削りへ進む（削れなければそこで止まる）。
- */
-function overlapsAcrossSeam(subject: GeoMultiPolygon, clip: GeoMultiPolygon): boolean {
-  const ref = referenceLonForMultiPolygon(subject);
-  const commons = commonPartsAcrossSeam(alignMultiPolygon(subject, ref), alignMultiPolygon(clip, ref));
-  if (commons === undefined) return true;
-  return commons.some((common) => !isMultiPolygonEmpty(common));
 }
 
 /** 輪 1 つの形: 種類・親の輪・頂点の id と座標の並び（{@link childShapeChangeTimes} の比較の単位）。 */
@@ -222,9 +206,6 @@ function carveEntry(
   // 直轄領の頂点は、この錨の自分の頂点を正とする（保存されるのはこちら）。
   const own = entry.anchor.snapshot.vertices;
   const ddStore = createVertexStore([...state.store.byId.values(), ...own.byId.values()]);
-  const ddShape = resolveLeafShape(dd.shape, ddStore);
-  const childShape = resolveLeafShape(child.shape, state.store);
-  if (ddShape === undefined || childShape === undefined) return { kind: 'untouched' };
   // 直轄領の自分の頂点を先に、新しい面の頂点をあとに並べる。削って新しく生まれる境の角は新しい面の
   // 角そのものなので、座標の照合で新しい面の id に当たる（B192。1 人目の `buildDirectDomainForLeaf` と
   // 同じ決まり。あとで新しい面の角を動かすと直轄領も一緒に動く）。
@@ -232,16 +213,19 @@ function carveEntry(
     ...referencedVertexBodies(dd, ddStore),
     ...referencedVertexBodies(child, state.store),
   ];
-  if (!overlapsAcrossSeam(ddShape, childShape)) return { kind: 'untouched' }; // 重ならない → この錨は触らない。
-  const cut = subtractAcrossSeam(ddShape, childShape, ddVertices.map((v) => v.coordinate));
+  const reuse = [...ddVertices, ...mintedEarlier];
+  const prior = priorRingsOf(dd.shape, (id) => getVertex(ddStore, id)?.coordinate);
+  const ddLand = landOfShape(dd.shape, ddStore);
+  const childLand = landOfShape(child.shape, state.store);
+  if (ddLand === undefined || childLand === undefined) return { kind: 'untouched' };
+  if (!landsShareLand(ddLand, childLand)) return { kind: 'untouched' }; // 重ならない → この錨は触らない。
+  const cut = subtractLand(ddLand, childLand, ddVertices.map((v) => v.coordinate));
   // 削れない → この錨は触らない。重なりが残るが黙って消えはしない: 確定の重なりの検出は足した面が効く
   // 後の年まで見る（`createLiveAddBinding` の B129 の検出）ので、残った年の「新しい面 × 直轄領」が板に出る。
   if (cut.kind === 'rejected') return { kind: 'untouched' };
   if (cut.kind === 'empty') return { kind: 'covered' };
-  const reuse = [...ddVertices, ...mintedEarlier];
-  const prior = priorRingsOf(dd.shape, (id) => getVertex(ddStore, id)?.coordinate);
-  const built = buildDirectDomainShape(cut.shape, ports, reuse, prior);
-  if (built === undefined || !shapeKeepsArea(built.shape, built.vertices, cut.area)) return { kind: 'untouched' };
+  const built = buildLandShape(cut.land, ports, reuse, prior);
+  if (built === undefined || !shapeKeepsLand(built, cut.land)) return { kind: 'untouched' };
   const known = new Set(reuse.map((v) => v.id));
   return {
     kind: 'carved',

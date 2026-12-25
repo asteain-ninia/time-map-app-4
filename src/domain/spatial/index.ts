@@ -34,5 +34,8 @@ export {
   extractTerminalShapes,
   extractTerminalShapesSince,
   createTerminalShapeCache,
+  terminalShapeOf,
+  worldTerminal,
+  type TerminalGeometry,
   type TerminalShapeCache,
 } from './terminals';

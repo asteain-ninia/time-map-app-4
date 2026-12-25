@@ -213,12 +213,14 @@ describe('［反対側にする］', () => {
     expect(saved(domainOf(app))).toBe(before);
   });
 
-  it('反対側にほかの面があれば、理由を出して変えない', async () => {
+  it('反対側にほかの面があれば、重なりの解決を聞く。やめれば変えない', async () => {
     const other = hist('B', [{ year: 1000, features: [leafOf('B', ['b0', 'b1', 'b2'])], vertices: verts([['b0', 0, 0], ['b1', 20, 0], ['b2', 10, -20]]) }]);
     const app = await open(cap([other]));
     const before = domainOf(app);
     await app.click('outline-flip');
+    expect(app.has('conflict-dialog')).toBe(true);
+    await app.click('conflict-cancel');
+    expect(app.has('conflict-dialog')).toBe(false);
     expect(domainOf(app)).toBe(before);
-    expect(app.text('statusbar-result')).toContain('重なるため');
   });
 });

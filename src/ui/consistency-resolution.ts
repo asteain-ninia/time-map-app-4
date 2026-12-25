@@ -9,6 +9,8 @@ import { findHistoryContaining, reshapeInOwnHistory } from '../domain/editing/an
 import { LaterBodies } from '../domain/editing/later-bodies';
 import { followCitedVerticesAt, pairsPartingLater } from '../domain/editing/vertex-track-follow';
 import { applyWeldSnap } from '../domain/editing/vertex-remap-snap';
+import { wayOfShortRingEdge, type EdgeWay } from '../domain/editing/edge-way';
+import { liesMidWay } from '../domain/editing/shape-neutral-vertex';
 import { insertVertexIntoAreaEdge, tryInsertAreaVerticesTogether } from '../domain/editing/shared-edge-insert';
 import { breaksRingHierarchy, vertexMovesFrom } from '../domain/editing/edge-insert-guards';
 import { cutSeries, splitSeriesAt, type TimeInterval } from '../domain/affiliation/series-intervals';
@@ -18,7 +20,7 @@ import { withoutOwnerlessHistory } from '../domain/editing/ownerless-history';
 import { scrubReferencesToVanished } from '../domain/affiliation/vanished-references';
 import { sameRecordedShape } from '../domain/shape-record';
 import { featureByIdAt, featuresAt, verticesAt } from './live-lookup';
-import { detectTerminalOverlaps } from '../domain/spatial/index';
+import { detectTerminalOverlaps, worldTerminal, type TerminalShape } from '../domain/spatial/index';
 import { alignMultiPolygon, anchorLonToRef, referenceLonForMultiPolygon, samePointAcrossSeam } from '../domain/geo/seam';
 import { createCoordinate, type WorldCoordinate } from '../domain/coordinate';
 import { gridInteriorParameter } from '../domain/geo/grid-edge';
@@ -28,13 +30,20 @@ import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
 import { enclosingDirectDomains, nestRingsByContainment, type RawRing } from '../domain/promotion/direct-domain';
 import { keepRingIds, priorRingsOf, type PriorRing } from '../domain/promotion/ring-identity';
 import { dropReleasedDirectDomainVertices } from '../domain/promotion/direct-domain-released';
+import { lazyMint } from '../domain/promotion/materialize-over-time';
 import { midEdgeIndexOnRing } from '../domain/promotion/mid-edge-contact';
 import {
-  sameLandAcrossSeam,
-  shapeKeepsArea,
-  subtractAcrossSeam,
-  type SubtractAcrossSeamResult,
-} from '../domain/promotion/subtract-across-seam';
+  buildLandShape,
+  landOfShape,
+  sameLand,
+  shapeKeepsLand,
+  subtractLand,
+  type Land,
+  type LandResult,
+} from '../domain/promotion/land';
+import { subtractAcrossSeam } from '../domain/promotion/subtract-across-seam';
+import { withoutPassingPoints } from '../domain/world-ring/world-land';
+import { locateInWorldArea } from '../domain/world-ring/world-ring';
 import type { GeoMultiPolygon } from '../domain/geometry/types';
 import {
   pruneVertexStore,
@@ -121,6 +130,32 @@ function shapeFromMultiPolygon(
   return { shape: createShape(nestRingsByContainment(keepRingIds(raws, prior))), vertices };
 }
 
+/**
+ * 引いた結果 `land` を、溶接の候補 `candidates`（先の組ほど優先）へ当てて記録の形に組む。平らな多角形は
+ * {@link shapeFromMultiPolygon}、一周の輪が関わる計算の結果は直轄領と同じ組み立てを通す。
+ */
+function shapeFromLand(
+  land: Land,
+  nextVertexId: () => VertexId,
+  nextRingId: () => RingId,
+  candidates: readonly (readonly Vertex[])[],
+  prior: readonly PriorRing[],
+): { readonly shape: ReturnType<typeof createShape>; readonly vertices: readonly Vertex[] } | undefined {
+  return land.kind === 'planar'
+    ? shapeFromMultiPolygon(land.shape, nextVertexId, nextRingId, buildWeldIndex(candidates), prior)
+    : buildLandShape(land, { nextVertexId, nextRingId }, candidates.flat(), prior);
+}
+
+/** 土地 `land` を持つ面 `id` の、重なりの検出へ渡す形。 */
+function terminalOf(id: FeatureId, land: Land): TerminalShape[] {
+  const geometry = land.kind === 'planar' ? { shape: land.shape } : worldTerminal(land.shape);
+  return geometry === undefined ? [] : [{ id, ...geometry }];
+}
+
+/** 2 つの面の土地が重なるか（検出と同じ 1 本で見る）。 */
+const landsMeet = (a: FeatureId, landA: Land, b: FeatureId, landB: Land): boolean =>
+  detectTerminalOverlaps([...terminalOf(a, landA), ...terminalOf(b, landB)]).length > 0;
+
 interface MidEdgeCutCorner {
   readonly time: TimePoint;
   readonly middle: VertexId;
@@ -175,18 +210,16 @@ function sourceForGapRetrim(
   if (!lostCorner) return undefined;
 
   const rawVertices = verticesAt(original, time);
-  const adjustArea = resolveLeafShape(adjust.shape, liveVertices);
-  const priorityArea = resolveLeafShape(priority.shape, liveVertices);
-  const rawArea = resolveLeafShape(raw.shape, rawVertices);
+  const adjustArea = landOfShape(adjust.shape, liveVertices);
+  const priorityArea = landOfShape(priority.shape, liveVertices);
+  const rawArea = landOfShape(raw.shape, rawVertices);
   if (adjustArea === undefined || priorityArea === undefined || rawArea === undefined) return undefined;
-  const overlaps = (shape: GeoMultiPolygon) => detectTerminalOverlaps([
-    { id: adjustFeatureId, shape }, { id: priorityFeatureId, shape: priorityArea },
-  ]).length > 0;
+  const overlaps = (land: Land) => landsMeet(adjustFeatureId, land, priorityFeatureId, priorityArea);
   // 続いて重なる例は今までどおり、付いて動いた形を削り直す。
   if (overlaps(adjustArea) || !overlaps(rawArea)) return undefined;
-  const reclip = subtractAcrossSeam(rawArea, priorityArea, []);
-  if (reclip.kind !== 'ok' || sameLandAcrossSeam(adjustArea, reclip.shape)) return undefined;
-  if (subtractAcrossSeam(adjustArea, reclip.shape, []).kind !== 'empty') return undefined;
+  const reclip = subtractLand(rawArea, priorityArea, []);
+  if (reclip.kind !== 'ok' || sameLand(adjustArea, reclip.land)) return undefined;
+  if (subtractLand(adjustArea, reclip.land, []).kind !== 'empty') return undefined;
   return withShapeBeforeTrim(work, adjust, raw, rawVertices, time);
 }
 
@@ -317,16 +350,12 @@ export function applyResolutionAt(
     if (priority === undefined) return optional ? state : undefined;
     if (adjust.kind !== 'leaf' || priority.kind !== 'leaf') return optional ? state : undefined;
 
-    const adjustArea = resolveLeafShape(adjust.shape, vertices);
-    const priorityArea = resolveLeafShape(priority.shape, vertices);
+    const adjustArea = landOfShape(adjust.shape, vertices);
+    const priorityArea = landOfShape(priority.shape, vertices);
     if (adjustArea === undefined || priorityArea === undefined) return undefined;
     // 前の年の解決で削った形がこの年まで続いている、または板の別の行で優先した面が先に削られた（B481）なら、
     // もう重なっていない（錨を増やさない）。
-    const overlapping = detectTerminalOverlaps([
-      { id: adjustId, shape: adjustArea },
-      { id: priority.id, shape: priorityArea },
-    ]).length > 0;
-    if (!overlapping) return state;
+    if (!landsMeet(adjustId, adjustArea, priority.id, priorityArea)) return state;
 
     // 面の全部の周で引き、引けたことを確かめ、集合演算が消した点を打ち直す（B108・B105）。処理は
     // 分け残しと同じ 1 本（開発ガイド §5.44）。引いた結果を整列し直さない（1 つの連続の枠にある）。
@@ -398,16 +427,16 @@ export function applyResolutionAt(
     // ただし、削る面が同じ点に元から自分の角 d を引いていて、相手の角 e が後の年に d を残して動くなら、e に替えず d の
     // ままにする（{@link cornersPartingLater}）。
     const parting = cornersPartingLater(state, adjust, priority, vertices, time, later);
-    const weld = buildWeldIndex([
+    const candidates = [
       referencedVertexBodies(priority, vertices).filter((v) => !parting.has(v.id)),
       referencedVertexBodies(adjust, vertices),
       ...enclosingDirectDomains(byId, adjustId).map((dd) => referencedVertexBodies(dd, vertices)),
-    ]);
+    ];
     const prior = priorRingsOf(adjust.shape, (id) => getVertex(vertices, id)?.coordinate);
-    const built = shapeFromMultiPolygon(subtracted.shape, nextVertexId, nextRingId, weld, prior);
+    const built = shapeFromLand(subtracted.land, nextVertexId, nextRingId, candidates, prior);
     if (built === undefined) return undefined;
     // 保存して読み直した形の面積を確かめる。崩れた形を書くと偽の重なりが出て、やめるしかなくなる。
-    if (!shapeKeepsArea(built.shape, built.vertices, subtracted.area)) return undefined;
+    if (!shapeKeepsLand(built, subtracted.land)) return undefined;
 
     const trimmed: LeafFeature = withLeafShape(adjust, built.shape);
     // 削る面の自分の歴史の、その年の錨だけを書き換える（分割・穴あけの続く側と同じ 1 本。錨が既にその年に始まって
@@ -643,57 +672,64 @@ function trimmedTogether(
  */
 function subtractKept(
   adjust: LeafFeature,
-  adjustArea: GeoMultiPolygon,
+  adjustArea: Land,
   adjustStore: VertexStore,
   kept: LeafFeature,
-  keptArea: GeoMultiPolygon,
+  keptArea: Land,
   keptStore: VertexStore,
   withheld: ReadonlySet<VertexId>,
-): { readonly restorable: readonly Vertex[]; readonly subtracted: SubtractAcrossSeamResult } {
+): { readonly restorable: readonly Vertex[]; readonly subtracted: LandResult } {
   const off = offRings(referencedVertexBodies(kept, keptStore), adjust, adjustStore);
   const restorable = off.provenance.filter((v) => !withheld.has(v.id));
   const adjustPoints = [
     ...referencedVertexBodies(adjust, adjustStore).map((v) => v.coordinate),
     ...off.exactRestore.filter((v) => !withheld.has(v.id)).map((v) => v.coordinate),
   ];
-  const subtracted = subtractAcrossSeam(
-    adjustArea, keptArea, adjustPoints, restorable.map((v) => v.coordinate), { allowCollapsedTrimTriangle: true },
-  );
-  return { restorable, subtracted };
+  if (adjustArea.kind === 'planar' && keptArea.kind === 'planar') {
+    const cut = subtractAcrossSeam(
+      adjustArea.shape, keptArea.shape, adjustPoints, restorable.map((v) => v.coordinate), { allowCollapsedTrimTriangle: true },
+    );
+    return {
+      restorable,
+      subtracted: cut.kind === 'ok' ? { kind: 'ok', land: { kind: 'planar', shape: cut.shape, area: cut.area } } : cut,
+    };
+  }
+  // 一周の輪が関わる計算は、両方の面の一直線上の頂点を全部戻す。戻さないと決めた点と、外から触れているだけの点を除く。
+  const cut = subtractLand(adjustArea, keptArea, []);
+  if (cut.kind !== 'ok' || cut.land.kind === 'planar') return { restorable, subtracted: cut };
+  const shape = withoutPassingPoints(cut.land.shape, [...adjustPoints, ...restorable.map((v) => v.coordinate)]);
+  return { restorable, subtracted: { kind: 'ok', land: { kind: 'world', shape } } };
 }
 
 /** 記録へ書かずに試す、削る途中の面（{@link coveredTogetherAt}）。 */
 interface TrialFace {
   readonly feature: LeafFeature;
   readonly store: VertexStore;
-  readonly area: GeoMultiPolygon;
+  readonly area: Land;
 }
 
-/** 溶接の候補が無いこと（{@link trialFace}）。 */
-const NO_WELD = buildWeldIndex([]);
-
 /**
- * 引いた結果 `subtracted` を、記録へ書いて読み直したのと同じ形の面にする。番号は仮のもので、記録には入れない。
+ * 引いた結果 `land` を、記録へ書いて読み直したのと同じ形の面にする。番号は仮のもので、記録には入れない。
  * 確定の削りが断る形（読み直すと面積が変わる）と、書いた後の後始末が要る形（面積 0 の輪。
  * {@link dropNewlyZeroAreaRings}）は undefined。
  */
 function trialFace(
   adjust: LeafFeature,
-  subtracted: Extract<SubtractAcrossSeamResult, { readonly kind: 'ok' }>,
+  land: Land,
 ): TrialFace | undefined {
   let n = 0;
-  const built = shapeFromMultiPolygon(
-    subtracted.shape,
+  const built = shapeFromLand(
+    land,
     () => asVertexId(`trial-v${String((n += 1))}`),
     () => asRingId(`trial-r${String((n += 1))}`),
-    NO_WELD,
+    [],
     [],
   );
-  if (built === undefined || !shapeKeepsArea(built.shape, built.vertices, subtracted.area)) return undefined;
+  if (built === undefined || !shapeKeepsLand(built, land)) return undefined;
   const feature = withLeafShape(adjust, built.shape);
   const store = createVertexStore(built.vertices);
   if (zeroAreaRingKeys(feature, (id) => getVertex(store, id)?.coordinate).size > 0) return undefined;
-  const area = resolveLeafShape(feature.shape, store);
+  const area = landOfShape(feature.shape, store);
   return area === undefined ? undefined : { feature, store, area };
 }
 
@@ -725,21 +761,20 @@ function coveredTogetherAt(
   const adjust = featureByIdAt(state, time, adjustId);
   if (adjust?.kind !== 'leaf') return NOT_JUDGED;
   const vertices = verticesAt(state, time);
-  const area = resolveLeafShape(adjust.shape, vertices);
+  const area = landOfShape(adjust.shape, vertices);
   if (area === undefined) return NOT_JUDGED;
-  const meets = (rest: GeoMultiPolygon, id: FeatureId, kept: GeoMultiPolygon): boolean =>
-    detectTerminalOverlaps([{ id: adjustId, shape: rest }, { id, shape: kept }]).length > 0;
+  const meets = (rest: Land, id: FeatureId, kept: Land): boolean => landsMeet(adjustId, rest, id, kept);
   if (current !== undefined) {
     const kept = featureByIdAt(state, time, current.priorityFeatureId);
-    const keptArea = kept?.kind === 'leaf' ? resolveLeafShape(kept.shape, vertices) : undefined;
+    const keptArea = kept?.kind === 'leaf' ? landOfShape(kept.shape, vertices) : undefined;
     if (kept === undefined || keptArea === undefined || !meets(area, kept.id, keptArea)) return NOT_JUDGED;
   }
-  const others: { readonly feature: LeafFeature; readonly area: GeoMultiPolygon }[] = [];
+  const others: { readonly feature: LeafFeature; readonly area: Land }[] = [];
   for (const { conflict, resolution } of together.rows) {
     if (resolution.conflictId !== current?.conflictId && !holdsAt(conflict.time, time)) continue;
     const kept = featureByIdAt(state, time, resolution.priorityFeatureId);
     if (kept === undefined) continue;
-    const keptArea = kept.kind === 'leaf' ? resolveLeafShape(kept.shape, vertices) : undefined;
+    const keptArea = kept.kind === 'leaf' ? landOfShape(kept.shape, vertices) : undefined;
     if (kept.kind !== 'leaf' || keptArea === undefined) return false;
     if (meets(area, kept.id, keptArea)) others.push({ feature: kept, area: keptArea });
   }
@@ -750,7 +785,7 @@ function coveredTogetherAt(
       if (!meets(rest.area, kept.feature.id, kept.area)) continue;
       const { subtracted } = subtractKept(rest.feature, rest.area, rest.store, kept.feature, kept.area, vertices, withheld);
       if (subtracted.kind === 'empty') return true;
-      const left = subtracted.kind === 'ok' ? trialFace(adjust, subtracted) : undefined;
+      const left = subtracted.kind === 'ok' ? trialFace(adjust, subtracted.land) : undefined;
       if (left === undefined) return false;
       rest = left;
     }
@@ -1096,6 +1131,8 @@ function zeroAreaRingKeys(
   const out = new Map<RingId, string>();
   const periodCells = 360 * 10_000_000;
   for (const ring of feature.shape.rings) {
+    // 世界を一周する輪は、点の並びだけでは閉じない。
+    if (ring.circlingSide !== undefined) continue;
     const coords = ring.vertexIds.map(coordOf);
     if (coords.some((c) => c === undefined)) continue;
     const keys = coords.map((c) => vertexCoordKey(c!));
@@ -1323,13 +1360,18 @@ function shareTrimmedCorners(
   const other = featureByIdAt(trimmed, time, priorityId);
   if (old?.kind !== 'leaf' || initial?.kind !== 'leaf' || other?.kind !== 'leaf') return trimmed;
   const oldStore = verticesAt(before, time), initialStore = verticesAt(trimmed, time);
-  const oldShape = resolveLeafShape(old.shape, oldStore);
-  if (oldShape === undefined) return trimmed;
-  const ref = referenceLonForMultiPolygon(oldShape);
-  const alignedOld = alignMultiPolygon(oldShape, ref);
+  const oldLand = landOfShape(old.shape, oldStore);
+  if (oldLand === undefined) return trimmed;
+  const ref = oldLand.kind === 'planar' ? referenceLonForMultiPolygon(oldLand.shape) : 0;
+  const alignedOld = oldLand.kind === 'planar' ? alignMultiPolygon(oldLand.shape, ref) : undefined;
+  const wasInside = (point: WorldCoordinate): boolean =>
+    alignedOld === undefined
+      ? oldLand.kind === 'world' && locateInWorldArea(point, oldLand.shape) === POINT_LOCATION.Inside
+      : [-360, 0, 360].some((turn) =>
+          locatePointInMultiPolygon(createCoordinate(point.lon + turn, point.lat), alignedOld) === POINT_LOCATION.Inside);
   const probes: { midpoint: Vertex; ends: readonly [Vertex,Vertex] }[] = [];
-  const contains = (p: Vertex['coordinate'], a: Vertex['coordinate'], b: Vertex['coordinate']) =>
-    samePointAcrossSeam(p,a) || samePointAcrossSeam(p,b) || liesMidEdge(p,a,b);
+  const contains = (p: Vertex['coordinate'], a: Vertex['coordinate'], b: Vertex['coordinate'], way: EdgeWay | undefined) =>
+    samePointAcrossSeam(p,a) || samePointAcrossSeam(p,b) || liesMidWay(p,a,b,way);
   const priorityCited = new Set(referencedVertexIds(other));
   const edgeKey = (a: VertexId,b: VertexId) => JSON.stringify(a < b ? [a,b] : [b,a]);
   const oldEdges = new Set(old.shape.rings.flatMap(ring=>ring.vertexIds.map((id,i)=>edgeKey(id,ring.vertexIds[(i+1)%ring.vertexIds.length]!))));
@@ -1354,15 +1396,15 @@ function shareTrimmedCorners(
   const off = new Set(offRings(probes.map(p=>p.midpoint),old,oldStore).exactRestore);
   const eligible = new Set<VertexId>();
   for(const {midpoint,ends} of probes){
-    if(!off.has(midpoint)||![-360,0,360].some(turn=>locatePointInMultiPolygon(
-      createCoordinate(midpoint.coordinate.lon+turn,midpoint.coordinate.lat),alignedOld)===POINT_LOCATION.Inside))continue;
+    if(!off.has(midpoint)||!wasInside(midpoint.coordinate))continue;
     for(const [vertex,neighbor] of [ends,[ends[1],ends[0]]] as const){
       if(priorityCited.has(vertex.id))continue;
       for(const ring of other.shape.rings){
         const i=midEdgeIndexOnRing(vertex.coordinate,ring,initialStore);
         if(i<0)continue;
         const a=getVertex(initialStore,ring.vertexIds[i]!),b=getVertex(initialStore,ring.vertexIds[(i+1)%ring.vertexIds.length]!);
-        if(a!==undefined&&b!==undefined&&contains(neighbor.coordinate,a.coordinate,b.coordinate))eligible.add(vertex.id);
+        const way=wayOfShortRingEdge(ring,i,initialStore);
+        if(a!==undefined&&b!==undefined&&contains(neighbor.coordinate,a.coordinate,b.coordinate,way))eligible.add(vertex.id);
       }
     }
   }
@@ -1382,14 +1424,16 @@ function shareTrimmedCorners(
         if(j<0)continue;
         const a=getVertex(initialStore,edgeRing.vertexIds[j]!);
         const b=getVertex(initialStore,edgeRing.vertexIds[(j+1)%edgeRing.vertexIds.length]!);
+        const way=wayOfShortRingEdge(edgeRing,j,initialStore);
         if(a!==undefined&&b!==undefined
-          &&neighbors.some(n=>contains(n.coordinate,a.coordinate,b.coordinate))){
+          &&neighbors.some(n=>contains(n.coordinate,a.coordinate,b.coordinate,way))){
           eligible.add(id);
           return;
         }
       }
     });
   }
+  // 試すのは平らな多角形で書ける面どうしだけ（一周の輪を持つ面が入る組は、試さずに角を共有する）。
   // 角を入れた後の優先した面を引く差分が、入れる前は計算できたのに計算できなくなる形では
   // その角の共有を見送る（先読み審査の範囲4・止める指摘3）。輪そのものに傷は無く
   // `breaksTrimmedRings` では拾えないが、続く別の面の削りが断られて確定全体が落ちる。
@@ -1490,13 +1534,14 @@ function insertCornersIntoEdgesOf(
   } = {},
 ): DomainRoot {
   let work = root;
+  const mint = lazyMint(root);
   const tried = new Set<VertexId>();
   for (;;) {
     const target = featureByIdAt(work, time, targetId);
     if (target?.kind !== 'leaf') return work;
     const store = verticesAt(work, time);
     const cited = new Set(referencedVertexIds(target));
-    let found: { start: VertexId; end: VertexId; vertices: Vertex[] } | undefined;
+    let found: { start: VertexId; end: VertexId; way: EdgeWay | undefined; vertices: Vertex[] } | undefined;
     search: for (const id of corners) {
       if (cited.has(id) || tried.has(id)) continue;
       const vertex = getVertex(store, id);
@@ -1509,18 +1554,20 @@ function insertCornersIntoEdgesOf(
         if (a === undefined || b === undefined) continue;
         if (edgeTakes !== undefined && !edgeTakes(a, b)) continue;
         const together = [vertex];
-        for (const candidate of corners) {
+        // 1〜2 点で世界を一周する輪は、1 つ入れるたびに半周以上の辺を割るので、まとめて入れない。
+        const way = wayOfShortRingEdge(ring, i, store);
+        for (const candidate of way === undefined ? corners : []) {
           if (candidate === id || cited.has(candidate) || tried.has(candidate)) continue;
           const body = getVertex(store, candidate);
           if (body !== undefined && liesMidEdge(body.coordinate, a.coordinate, b.coordinate)) together.push(body);
         }
-        found = { start, end, vertices: together };
+        found = { start, end, way, vertices: together };
         break search;
       }
       tried.add(id);
     }
     if (found === undefined) return work;
-    const edge = { startVertexId: found.start, endVertexId: found.end };
+    const edge = { startVertexId: found.start, endVertexId: found.end, way: found.way };
     if (found.vertices.length > 1) {
       const together = tryInsertAreaVerticesTogether(work.histories, edge, found.vertices, time, calendar, work.snapMarks);
       if (together !== undefined) {
@@ -1537,7 +1584,7 @@ function insertCornersIntoEdgesOf(
     }
     const vertex = found.vertices[0]!;
     tried.add(vertex.id);
-    const histories = insertVertexIntoAreaEdge(work.histories, edge, vertex, time, calendar, work.snapMarks);
+    const histories = insertVertexIntoAreaEdge(work.histories, edge, vertex, time, calendar, work.snapMarks, () => asVertexId(mint('v')));
     const proposed = { ...work, histories };
     if (breaksTrimmedRings(work, proposed) || breaks?.(work, proposed, edge) === true) continue;
     work = proposed;
@@ -1592,15 +1639,16 @@ function shareCutBorderCorners(
   const oldStore = verticesAt(before, time);
   const south = Math.min(...corners.map((c) => c.coordinate.lat)) - OFF_RINGS_LAT_SLACK;
   const north = Math.max(...corners.map((c) => c.coordinate.lat)) + OFF_RINGS_LAT_SLACK;
-  const cuts: { a: Vertex; b: Vertex; corners: Vertex[] }[] = [];
+  const cuts: { a: Vertex; b: Vertex; way: EdgeWay | undefined; corners: Vertex[] }[] = [];
   for (const ring of old.shape.rings) {
     const bodies = ring.vertexIds.map((id) => getVertex(oldStore, id));
     bodies.forEach((a, i) => {
       const b = bodies[(i + 1) % bodies.length];
-      if (a === undefined || b === undefined || a.id === b.id) return;
+      const way = wayOfShortRingEdge(ring, i, oldStore);
+      if (a === undefined || b === undefined || (a.id === b.id && way === undefined)) return;
       if (Math.max(a.coordinate.lat, b.coordinate.lat) < south || Math.min(a.coordinate.lat, b.coordinate.lat) > north) return;
-      const on = corners.filter((c) => liesMidEdge(c.coordinate, a.coordinate, b.coordinate));
-      if (on.length > 0) cuts.push({ a, b, corners: on });
+      const on = corners.filter((c) => liesMidWay(c.coordinate, a.coordinate, b.coordinate, way));
+      if (on.length > 0) cuts.push({ a, b, way, corners: on });
     });
   }
   if (cuts.length === 0) return trimmed;
@@ -1635,7 +1683,7 @@ function shareCutBorderCorners(
       const onCut = (p: Vertex): boolean =>
         samePointAcrossSeam(p.coordinate, cut.a.coordinate) ||
         samePointAcrossSeam(p.coordinate, cut.b.coordinate) ||
-        liesMidEdge(p.coordinate, cut.a.coordinate, cut.b.coordinate);
+        liesMidWay(p.coordinate, cut.a.coordinate, cut.b.coordinate, cut.way);
       work = insertCornersIntoEdgesOf(work, neighbourId, new Set(cut.corners.map((c) => c.id)), time, {
         edgeTakes: (start, end) => onCut(start) && onCut(end),
       });

@@ -62,9 +62,6 @@ import {
   type Feature,
   type LeafFeature,
 } from '../feature';
-import { referenceLonForMultiPolygon } from '../geo/index';
-import { isMultiPolygonEmpty, EMPTY_MULTI_POLYGON, type GeoMultiPolygon } from '../geometry/index';
-import { resolveLeafShape } from '../hierarchy/resolve-shape';
 import { asRingId, asVertexId, type FeatureId, type VertexId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Shape } from '../ring';
@@ -97,11 +94,10 @@ import {
   type ExistenceIndex,
 } from '../hierarchy/existence';
 import { orderedLike } from '../hierarchy/child-lists';
-import { buildDirectDomainShape } from './direct-domain';
+import type { BuiltDirectDomainShape } from './direct-domain';
 import { shareDirectDomainCrossings } from './direct-domain-crossings';
 import { lazyMint } from './materialize-over-time';
 import { priorRingsOf } from './ring-identity';
-import { mergeAcrossSeam, sameLandAcrossSeam, shapeKeepsArea, subtractAcrossSeam, uniteAcrossSeam } from './subtract-across-seam';
 import {
   belongsOnOutline,
   citedElsewhere,
@@ -114,6 +110,18 @@ import {
   type RecordedShape,
   type YearRecords,
 } from './year-fitted-shape';
+import {
+  buildLandShape,
+  EMPTY_LAND,
+  isEmptyLand,
+  landOfShape,
+  mergeLand,
+  sameLand,
+  shapeKeepsLand,
+  subtractLand,
+  uniteLands,
+  type Land,
+} from './land';
 
 type HistoryIndex = ReadonlyMap<FeatureId, FeatureHistory>;
 
@@ -232,11 +240,11 @@ function changedWithAncestors(
 
 /** 土地の片（記録の形と、それを解いた土地）。 */
 interface LandPiece extends RecordedShape {
-  readonly land: GeoMultiPolygon;
+  readonly land: Land;
 }
 
 function landPieceOf(feature: LeafFeature, store: VertexStore): LandPiece | undefined {
-  const land = resolveLeafShape(feature.shape, store);
+  const land = landOfShape(feature.shape, store);
   return land === undefined ? undefined : { shape: feature.shape, store, land };
 }
 
@@ -511,7 +519,7 @@ function planSpan(
       leaving: citedVertices(freed),
     };
     const base = fitShapeToYear(recorded, year, minted.at);
-    if (resolveLeafShape(base.shape, base.store) === undefined) return undefined;
+    if (landOfShape(base.shape, base.store) === undefined) return undefined;
     if (now !== undefined) return { kind: 'leaf', span, shape: base.shape, vertices: verticesOfShape(base) };
     // 名前・色などは編集の前のその年の記録（集約地物）から引き継ぐ。
     const beforeSelf = recordAt(before, parentId, t, calendar)?.feature ?? recorded.feature;
@@ -540,31 +548,28 @@ function planSpan(
   const lossStart = lossStartOf(losses, t, calendar);
   const recorded = lossStart === undefined ? undefined : latestLeafBefore(after, parentId, lossStart, calendar);
   const base = recorded === undefined ? undefined : fitShapeToYear(recorded, year, minted.at);
-  const baseLand = base === undefined ? undefined : resolveLeafShape(base.shape, base.store);
+  const baseLand = base === undefined ? undefined : landOfShape(base.shape, base.store);
   if (base !== undefined && baseLand === undefined) return undefined;
-  let freedLand: GeoMultiPolygon = EMPTY_MULTI_POLYGON;
+  let freedLand = EMPTY_LAND;
   if (base !== undefined) {
-    const united = uniteAcrossSeam(
-      freed.map((p) => p.land),
-      referenceLonForMultiPolygon(ddLand),
-    );
+    const united = uniteLands(freed.map((p) => p.land), ddLand);
     if (united === undefined) return undefined;
     freedLand = united;
   }
   // 空いた土地のうち、その年に残るほかの下位領域（とその下の面）が占める所は返さない（州どうしが重なっていた記録で、
   // 返した土地が残る州と重なっていた。前の版との比べの 1 手）。
   const occupied: LandPiece[] = [];
-  if (!isMultiPolygonEmpty(freedLand) && others.length > 0) {
+  if (!isEmptyLand(freedLand) && others.length > 0) {
     const seenOthers = new Set<FeatureId>();
     for (const o of others) landUnder(o, t, after, existence, seenOthers, occupied);
     for (const piece of occupied) {
-      const rest = subtractAcrossSeam(freedLand, piece.land, []);
+      const rest = subtractLand(freedLand, piece.land, []);
       if (rest.kind === 'rejected') return undefined;
-      freedLand = rest.kind === 'empty' ? EMPTY_MULTI_POLYGON : rest.shape;
-      if (isMultiPolygonEmpty(freedLand)) break;
+      freedLand = rest.kind === 'empty' ? EMPTY_LAND : rest.land;
+      if (isEmptyLand(freedLand)) break;
     }
   }
-  const returning = !isMultiPolygonEmpty(freedLand);
+  const returning = !isEmptyLand(freedLand);
   // この編集が触っていない集約地物の記録が上位領域を指して残る年は、ほかの下位領域が残る年と同じに、集約地物のままにする。
   const toLeaf = others.length === 0 && !untouchedAggregatePointsAt(after, parentId, t, existedBefore, existence);
   if (!toLeaf && !returning) return undefined;
@@ -579,21 +584,19 @@ function planSpan(
   const ddVertices = [...year.directDomain.byId.values()];
   const baseVertices = base === undefined ? [] : verticesOfShape(base);
   let land = ddLand;
-  let area: number | undefined;
   if (returning) {
     // 集合演算が消しても辺へ戻す頂点: 基準の頂点（位置を合わせるために作ったものを除く）と、この年に外周に残るもの。
     const kept = [
       ...baseVertices.filter((v) => base?.created.has(v.id) !== true),
       ...[...ddVertices, ...year.neighbours.byId.values()].filter((v) => belongsOnOutline(v, year)),
     ];
-    const merged = mergeAcrossSeam(ddLand, freedLand, baseLand, kept.map((v): WorldCoordinate => v.coordinate));
-    if (merged.kind === 'rejected') return undefined;
-    land = merged.shape;
-    area = merged.area;
+    const merged = mergeLand(ddLand, freedLand, baseLand, kept.map((v): WorldCoordinate => v.coordinate));
+    if (merged.kind !== 'ok') return undefined;
+    land = merged.land;
   }
   if (toLeaf) {
     // 基準の 1 枚の面と同じ土地なら、その形を使う（頂点が変わっていなければ、描いたときの記録に戻る）。
-    if (base !== undefined && baseLand !== undefined && sameLandAcrossSeam(land, baseLand)) return leafOf(base);
+    if (base !== undefined && baseLand !== undefined && sameLand(land, baseLand)) return leafOf(base);
     if (!returning) return leafOf(directDomain);
   }
   // 使い回す頂点: 基準の 1 枚の面の頂点を先に置く（国の元の角が州の頂点の id にならず、隣との共有を保つ）。基準の外周との
@@ -606,11 +609,12 @@ function planSpan(
     ...occupied.flatMap(verticesOfShape).filter((v) => !citedElsewhere(year.neighbours, v)),
   ];
   const built = minted.build(land, reuse, toLeaf ? undefined : directDomain);
-  if (built === undefined || area === undefined || !shapeKeepsArea(built.shape, built.vertices, area)) return undefined;
+  if (built === undefined || !shapeKeepsLand(built, land)) return undefined;
   const shared = shareNeighbourVertices(
     { shape: built.shape, store: createVertexStore(built.vertices) },
     year.neighbours,
     directDomain,
+    minted.at,
   );
   return { kind: toLeaf ? 'leaf' : 'widen', span, directDomainId, shape: shared.shape, vertices: verticesOfShape(shared) };
 }
@@ -677,10 +681,10 @@ interface MintedVertices {
   readonly at: (place: WorldCoordinate) => Vertex;
   /** `prior` は、同じ地物の組み直す前の形（輪の id を残す。`ring-identity.ts`）。上位領域が 1 枚の面に戻るときは渡さない。 */
   readonly build: (
-    land: GeoMultiPolygon,
+    land: Land,
     reuse: readonly Vertex[],
     prior: RecordedShape | undefined,
-  ) => ReturnType<typeof buildDirectDomainShape>;
+  ) => BuiltDirectDomainShape | undefined;
 }
 
 function mintedVertices(mint: (prefix: string) => string): MintedVertices {
@@ -700,7 +704,7 @@ function mintedVertices(mint: (prefix: string) => string): MintedVertices {
     build: (land, reuse, prior) => {
       const known = [...reuse, ...byPlace.values()];
       const knownIds = new Set(known.map((v) => v.id));
-      const built = buildDirectDomainShape(
+      const built = buildLandShape(
         land,
         { nextVertexId: () => asVertexId(mint('v')), nextRingId: () => asRingId(mint('r')) },
         known,
@@ -1124,21 +1128,18 @@ function planCarve(
     if (gain.intervals.some((iv) => isWithin(t, iv.start, iv.end, calendar))) landUnder(gain.childId, t, after, existence, seen, pieces);
   }
   if (pieces.length === 0) return undefined;
-  const clip = uniteAcrossSeam(
-    pieces.map((p) => p.land),
-    referenceLonForMultiPolygon(ddLand),
-  );
+  const clip = uniteLands(pieces.map((p) => p.land), ddLand);
   if (clip === undefined) return undefined;
   const present = citedVertices([directDomain, ...pieces]);
   const reuse = [...present.byId.values()];
-  const carved = subtractAcrossSeam(
+  const carved = subtractLand(
     ddLand,
     clip,
     reuse.map((v): WorldCoordinate => v.coordinate),
   );
   if (carved.kind === 'rejected') return undefined;
   if (carved.kind === 'empty') return { kind: 'drop', span, directDomainId };
-  if (sameLandAcrossSeam(carved.shape, ddLand)) return undefined;
+  if (sameLand(carved.land, ddLand)) return undefined;
   // 直轄領のすぐ前・すぐ後の記録と同じ土地で、境の頂点もこの年と同じなら、その形（頂点・輪の id ごと）を使う（往復で
   // 元の記録に戻る）。
   const neighbours = [
@@ -1148,12 +1149,12 @@ function planCarve(
   for (const n of neighbours) {
     if (n?.feature.kind !== FEATURE_KIND.Leaf || !isDirectDomainLeaf(n.feature)) continue;
     const recorded = landPieceOf(n.feature, n.entry.anchor.snapshot.vertices);
-    if (recorded === undefined || !sameLandAcrossSeam(carved.shape, recorded.land)) continue;
+    if (recorded === undefined || !sameLand(carved.land, recorded.land)) continue;
     if (!fitsYear(recorded, directDomain, pieces, present)) continue;
     return { kind: 'widen', span, directDomainId, shape: recorded.shape, vertices: verticesOfShape(recorded) };
   }
-  const built = minted.build(carved.shape, reuse, directDomain);
-  if (built === undefined || !shapeKeepsArea(built.shape, built.vertices, carved.area)) return undefined;
+  const built = minted.build(carved.land, reuse, directDomain);
+  if (built === undefined || !shapeKeepsLand(built, carved.land)) return undefined;
   return { kind: 'widen', span, directDomainId, shape: built.shape, vertices: built.vertices };
 }
 

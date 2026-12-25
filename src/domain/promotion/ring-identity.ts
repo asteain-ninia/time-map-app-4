@@ -20,7 +20,12 @@ import { planarRingSignedAreaX2 } from '../geo/planar-area';
 import type { RingId, VertexId } from '../ids';
 import { RING_KIND, type Shape } from '../ring';
 import { vertexCoordKey } from '../vertex-weld';
+import { developedRing } from '../world-ring/world-ring';
 import type { RawRing } from './direct-domain';
+
+/** 輪の内側の広さ（地図の平面の値の 2 倍）。一周の輪は、極の線までを内側に数える。 */
+export const ringSizeX2 = ({ coords, circling }: RawRing): number =>
+  Math.abs(planarRingSignedAreaX2(circling === undefined ? coords : developedRing(circling)));
 
 /** 組み直す前の輪 1 つ。 */
 export interface PriorRing {
@@ -66,7 +71,7 @@ export function keepRingIds(raws: readonly RawRing[], prior: readonly PriorRing[
       for (const i of ringsAt.get(key) ?? []) if (prior[i]!.isOuter === ring.isOuter) shared.set(i, (shared.get(i) ?? 0) + 1);
     }
     if (shared.size === 0) return;
-    const area = Math.abs(planarRingSignedAreaX2(ring.coords));
+    const area = ringSizeX2(ring);
     // 頂点の数も面積も同じときに、集合演算の出力の並びで決まらないようにする。
     let place = '';
     for (const key of keys) if (place === '' || key < place) place = key;
