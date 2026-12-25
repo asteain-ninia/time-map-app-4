@@ -22,7 +22,7 @@ import { createShape, createTerritoryRing } from '../ring';
 import { createVertex, createVertexStore, type Vertex, type VertexStore } from '../vertex';
 import { buildForest, directChildIds } from '../hierarchy/forest';
 import { resolveFeatureArea } from '../hierarchy/resolve-shape';
-import { areasEqualWithinTolerance } from '../hierarchy/validate';
+import { areasEqualWithinTolerance } from '../hierarchy/fixtures-area-equality';
 import { getCalendar } from '../time/calendar';
 import { timePointYear, type TimePoint } from '../time/time-point';
 import { createAnchor, createAnchorSnapshot } from '../anchor';

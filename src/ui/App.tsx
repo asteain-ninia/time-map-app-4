@@ -911,8 +911,8 @@ export function App(): JSX.Element {
   }, [statusMessageStore]);
   // 道具が掴んでいた面がいまの年に居なくなり、手放したことを言う（B112）。移動の知らせに上書き
   // されないよう、印を外したときと同じく移動の知らせの後ろへ続ける文としても控える。
-  const onToolTargetGone = useCallback(
-    (targetId: FeatureId) => {
+  const announceToolTargetGone = useCallback(
+    (targetId: FeatureId, goneText: string) => {
       const s = store.getState();
       const time = s.currentTime;
       // 面がこの年に居るなら、居なくなったのではなく隠れて描かれなくなった（B134。隠した面は選んでいる
@@ -925,7 +925,7 @@ export function App(): JSX.Element {
         deleteResultRef.current = null;
         return;
       }
-      const text = hidden ? APP_STRINGS.toolTargetReleasedHidden : APP_STRINGS.toolTargetGoneByTime;
+      const text = hidden ? APP_STRINGS.toolTargetReleasedHidden : goneText;
       const shown = result?.text;
       if (endHereResultRef.current !== null && result === endHereResultRef.current) {
         statusMessageStore.noticeAfter(text);
@@ -939,6 +939,15 @@ export function App(): JSX.Element {
       statusMessageStore.stageMoveTrailer(moveTrailerKey(time), text);
     },
     [noticeAfterRangeClamp, statusMessageStore, store],
+  );
+  const onToolTargetGone = useCallback(
+    (targetId: FeatureId) => announceToolTargetGone(targetId, APP_STRINGS.toolTargetGoneByTime),
+    [announceToolTargetGone],
+  );
+  // 所属変更の対象は面とは限らない（集約地物、右サイドバーから対象にした点情報・線情報）ので、地物と書く（B651）。
+  const onReparentTargetGone = useCallback(
+    (targetId: FeatureId) => announceToolTargetGone(targetId, APP_STRINGS.toolFeatureTargetGoneByTime),
+    [announceToolTargetGone],
   );
 
   /**
@@ -3239,7 +3248,7 @@ export function App(): JSX.Element {
               anchorTime={() => store.getState().currentTime}
               screenToWorld={screenToWorld}
               featureAtPoint={mergeBootstrap.featureAtPoint}
-              resolveLeafShape={mergeBootstrap.resolveLeafShape}
+              resolveShapes={mergeBootstrap.resolveShapes}
               drawSink={mergeDrawSink}
               mapCameraInput={mapCameraInput}
               optionBar={optionBarStore}
@@ -3288,6 +3297,7 @@ export function App(): JSX.Element {
               reusedDirectDomainName={reusedDirectDomainNameOf}
               reusedDirectDomainNames={reusedDirectDomainNamesOf}
               recordedNameOf={recordedNameOf}
+              onTargetGone={onReparentTargetGone}
             />
             {/* U25 INTEGRATION (教訓 5.7 / 5.2): the ring-edit (穴 / 飛び地) controller,
                 bound to the SAME store. Selecting 編集モード→穴・飛び地 arms a session; the

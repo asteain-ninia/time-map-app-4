@@ -19,6 +19,7 @@ import {
   type UndoFrameLabels,
 } from './undo-frame-label';
 import type { Command } from '../../domain/command/index';
+import { withRetiredFeatureIds } from '../../domain/persistence/retired-ids';
 import type { NextTargetPreference } from '../../domain/selection';
 import { timePointYear, type TimePoint } from '../../domain/time/time-point';
 import { getCalendar } from '../../domain/time/calendar';
@@ -68,6 +69,18 @@ export interface EditHistory {
   readonly recordCommand: RecordCommand;
   readonly recordCommit: RecordCommit;
   readonly prepareProjectSettingsChange: (next: ProjectSettings) => PreparedProjectSettingsChange | null;
+}
+
+/**
+ * 履歴の 1 歩の後の記録に、作業リストにだけ残った番号の覚えを持たせる（B640）。確定・取り消し・やり直しの全部が通す。
+ */
+function withRetiredIds(
+  store: ReturnType<typeof createSessionStore<DomainRoot>>,
+  step: HistoryStep<DomainRoot>,
+): HistoryStep<DomainRoot> {
+  const held = store.getState().ledger.bundle?.members.map((m) => m.featureId) ?? [];
+  const state = withRetiredFeatureIds(step.history.state, held);
+  return state === step.history.state ? step : { ...step, history: { ...step.history, state } };
 }
 
 export function useEditHistory({
@@ -155,7 +168,7 @@ export function useEditHistory({
       if (store.getState().refuseEditDuringLoad()) return false;
       const wrapped = preparedCommand ?? maybeComposeAutoRecolor(command, historyRef.current.state, anchorTime);
       const before = historyRef.current.state;
-      const step = historyExecute(historyRef.current, wrapped);
+      const step = withRetiredIds(store, historyExecute(historyRef.current, wrapped));
       historyRef.current = step.history;
       undoFrameLabelsRef.current.remember(
         wrapped,
@@ -323,9 +336,10 @@ export function useUndoRedoCommands({
       step: HistoryStep<DomainRoot>,
       preference: NextTargetPreference | undefined,
     ): void => {
-      historyRef.current = step.history;
-      lastCommittedDomainRef.current = step.history.state;
-      store.getState().applyUndoRedoResult(step.history.state, step.result, preference);
+      const { history, result } = withRetiredIds(store, step);
+      historyRef.current = history;
+      lastCommittedDomainRef.current = history.state;
+      store.getState().applyUndoRedoResult(history.state, result, preference);
       refreshUndoRedoEnabled();
     };
     const runUndo = (): void => {

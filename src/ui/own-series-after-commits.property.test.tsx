@@ -462,8 +462,9 @@ function applyOp(root: DomainProject, op: Op, ids: Minter): DomainProject | null
       const ring = createTerritoryRing(ids.nextRingId(), vertices.map((v) => v.id));
       const featureId = ids.nextFeatureId();
       // B369 の形: 描いた面を既にある上位領域の下に置いて重ねる（重なった相手の上位領域、
-      // 無ければその年の集約地物のどれか）。
-      const trimParentId = host.parentId ?? pick(aggregates, op.b)?.id;
+      // 無ければその年の集約地物のどれか）。相手の上位領域でも、その年に記録が無ければ選ばない。画面の
+      // 上位領域の候補に出ず、選ぶと後の年に上位領域と下位領域の一覧の食い違いが残る。
+      const trimParentId = (aggregates.find((g) => g.id === host.parentId) ?? pick(aggregates, op.b))?.id;
       const feature = createLeafFeature(
         featureId,
         createBasicAttributes('重なる面', op.year, 3000),

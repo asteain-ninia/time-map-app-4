@@ -7,7 +7,7 @@ import { createAnchorEntry } from '../anchor-series';
 import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
 import { idToString, type FeatureId } from '../ids';
-import { releaseDissolvedAt } from '../affiliation/dissolved-direct-domain';
+import { dissolvedStayAt, releaseDissolvedAt } from '../affiliation/dissolved-direct-domain';
 import {
   FEATURE_KIND,
   featureDisplayName,
@@ -179,14 +179,40 @@ export function applyAffiliationProposal(
   calendar: Calendar,
 ): DomainProject {
   const { snapshot, anchorTime } = proposal;
+  const afterById = new Map<FeatureId, Feature>();
+  for (const f of snapshot.nextFeatures) afterById.set(f.id, f);
+  // 後ろの記録への引き継ぎ（手順 3b）は、押す前の板と同じく **確定の前の記録** から数える
+  // （教訓 5.26: 予告と確定で数え方を分けない）。
+  const createdSet = new Set<FeatureId>(snapshot.createdIds);
+  const firstTarget = snapshot.targetIds[0];
+  const newParentOfFirst = firstTarget === undefined ? undefined : afterById.get(firstTarget)?.parentId;
+  // 新しく作る上位領域の置き場は、新しく作ったものを上へたどって最初に当たる既にある上位領域（無ければ最上位）。
+  let createdUnder = newParentOfFirst;
+  const walked = new Set<FeatureId>();
+  while (createdUnder !== undefined && createdSet.has(createdUnder) && !walked.has(createdUnder)) {
+    walked.add(createdUnder);
+    createdUnder = afterById.get(createdUnder)?.parentId;
+  }
+  const destination: CarryDestination =
+    newParentOfFirst === undefined
+      ? { kind: CARRY_DESTINATION.Top }
+      : !createdSet.has(newParentOfFirst)
+        ? { kind: CARRY_DESTINATION.Existing, parentId: newParentOfFirst }
+        : createdUnder === undefined
+          ? { kind: CARRY_DESTINATION.Created }
+          : { kind: CARRY_DESTINATION.Created, underId: createdUnder };
   // 移す直轄領の、存在しなかった年（元の上位領域がまだ始まっていない年など）の記録は、移した先で面として現れないように、
   // 先に切る。
   // 解散の年の直轄領を移すなら、その年の記録をふつうの地物にしてから書く（上位領域が戻る年からは直轄領のまま）。
+  // 行き先（新しく作る上位領域なら、その置き場）が解散の年の直轄領のときも同じ。解かずに下位領域を持たせると、終わった上位領域を
+  // 指す集約地物の記録になる。行き先がまた直轄領の記録で存在する年からは、引き継ぎが止まる（`planParentCarry`）。
+  const destinationId = existingDestinationOf(destination);
+  const destinationReturnsAt =
+    destinationId === undefined ? null : (dissolvedStayAt(current.histories, destinationId, anchorTime, calendar)?.stopsAt ?? null);
   const root = withHistories(current, releaseDissolvedAt(
-    cutDormantRecordsOfMoved(current.histories, snapshot.targetIds, anchorTime, calendar), snapshot.targetIds, anchorTime, calendar,
+    cutDormantRecordsOfMoved(current.histories, snapshot.targetIds, anchorTime, calendar),
+    destinationId === undefined ? snapshot.targetIds : [...snapshot.targetIds, destinationId], anchorTime, calendar,
   ));
-  const afterById = new Map<FeatureId, Feature>();
-  for (const f of snapshot.nextFeatures) afterById.set(f.id, f);
 
   let histories: readonly FeatureHistory[] = root.histories;
 
@@ -211,26 +237,6 @@ export function applyAffiliationProposal(
   }
   const deferredCreatedIds = new Set<FeatureId>([...directDomainTemplateOf.values()].map((f) => f.id));
 
-  // 後ろの記録への引き継ぎ（手順 3b）は、押す前の板と同じく **確定の前の記録** から数える
-  // （教訓 5.26: 予告と確定で数え方を分けない）。
-  const createdSet = new Set<FeatureId>(snapshot.createdIds);
-  const firstTarget = snapshot.targetIds[0];
-  const newParentOfFirst = firstTarget === undefined ? undefined : afterById.get(firstTarget)?.parentId;
-  // 新しく作る上位領域の置き場は、新しく作ったものを上へたどって最初に当たる既にある上位領域（無ければ最上位）。
-  let createdUnder = newParentOfFirst;
-  const walked = new Set<FeatureId>();
-  while (createdUnder !== undefined && createdSet.has(createdUnder) && !walked.has(createdUnder)) {
-    walked.add(createdUnder);
-    createdUnder = afterById.get(createdUnder)?.parentId;
-  }
-  const destination: CarryDestination =
-    newParentOfFirst === undefined
-      ? { kind: CARRY_DESTINATION.Top }
-      : !createdSet.has(newParentOfFirst)
-        ? { kind: CARRY_DESTINATION.Existing, parentId: newParentOfFirst }
-        : createdUnder === undefined
-          ? { kind: CARRY_DESTINATION.Created }
-          : { kind: CARRY_DESTINATION.Created, underId: createdUnder };
   const carryPlans = planParentCarry(root.histories, snapshot.targetIds, destination, anchorTime, calendar, undefined, {
     ...(snapshot.carryAcrossAbsence === undefined
       ? {}
@@ -288,7 +294,9 @@ export function applyAffiliationProposal(
   // 3. Created features (new上位領域 / 中間階層 aggregates): a fresh single-entry history
   // each, with an empty vertex store (aggregates are shapeless). The FR-37 直轄領 is not
   // written here — 手順 3c builds it year by year. 新しく作る集約地物の終わりは子と同じとは
-  // 限らないので付けない（B77 の残り）。
+  // 限らないので付けない（B77 の残り）。置き場が解散の年の直轄領で、また直轄領の記録で存在する年があるときだけは、その年を
+  // 終わりに書く（移す地物の引き継ぎは全部その年で止まる。書かないと、手順 3c が、その年から先の置き場の記録まで
+  // 集約地物に作り替える）。
   // 新しく作る id は、プロジェクトのどの年にも無いこと。提案は確定の年の切り口から組むので、全部の年の id を
   // 渡されずに採番すると、別の年にだけ居る地物と同じ id になりうる。そのまま書くとその地物の系列を置き換えて
   // 記録が消えるので、確定させない（B209。U13 の守りが内部エラーの断りに変える）。
@@ -311,7 +319,7 @@ export function applyAffiliationProposal(
     const anchor = anchorFor([created], createVertexStore([]), createdId, anchorTime);
     histories = [
       ...histories,
-      { featureId: createdId, series: { entries: [createAnchorEntry(anchor, anchorTime, null)] } },
+      { featureId: createdId, series: { entries: [createAnchorEntry(anchor, anchorTime, destinationReturnsAt)] } },
     ];
   }
 

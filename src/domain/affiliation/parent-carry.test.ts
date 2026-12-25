@@ -293,13 +293,13 @@ describe('B389: 形だけ無い期間を越えるかどうかを選ぶ（復活�
       { absentFrom: timePointYear(2100), reappearsAt: timePointYear(2300) },
     ]);
     expect(p.stopsAt).toBeNull();
-    expect(p.stopAtReappearance).toBeNull();
+    expect(p.splitAt).toBeNull();
   });
 
   it('止める選択では再び現れる年で止まり、錨を割って後ろ側は記録どおりに保つ', () => {
     const p = plan(CARRY_ACROSS_ABSENCE.Stop);
     expect(p.stopsAt).toEqual(timePointYear(2300));
-    expect(p.stopAtReappearance).toEqual(timePointYear(2300));
+    expect(p.splitAt).toEqual(timePointYear(2300));
     const applied = applyParentCarry(histories(), [p], () => fid('U'), calendar);
     const a = applied.find((h) => h.featureId === fid('A'))!;
     expect(a.series.entries.map((e) => e.start)).toEqual([timePointYear(1500), timePointYear(2300)]);

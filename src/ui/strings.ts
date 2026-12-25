@@ -18,6 +18,12 @@ export const RING_HIERARCHY_GATE_STRINGS = {
     `${phrase}ため、変更を確定しませんでした${where}。面積ができる位置まで移動してください。`,
   refusedLineMove: (phrase: string, where: string): string =>
     `${phrase}ため、変更を確定しませんでした${where}。隣の頂点と重ならない位置まで移動してください。`,
+  /**
+   * 経度の差が 180 度以上の辺ができる移動（B626）。掴んでいない隣の地物の辺や、より新しい年の歴史の錨の形のことが
+   * あるので、どの地物のどの年の形かを `where` で添える。
+   */
+  refusedMoveLongEdge: (phrase: string, where: string): string =>
+    `${phrase}ため、変更を確定しませんでした${where}。移動距離を小さくしてください。`,
   refusedDeleteOne: (phrase: string, where: string): string =>
     `この頂点を削除すると${phrase}ため、削除できません${where}。頂点は削除されていません。`,
   refusedDeleteMany: (phrase: string, where: string): string =>
@@ -46,6 +52,7 @@ export const RING_BREAK_PHRASE_TEXT = {
   zeroLengthEdge: '輪郭に長さ 0 の辺ができる',
   noArea: '頂点が一直線に並んで輪郭の面積がない',
   lineZeroLengthEdge: '線に長さ 0 の辺ができる',
+  longEdge: '経度の差が 180 度以上の辺ができる',
 } as const;
 
 /** 名前のない地物を文の中で呼ぶ語（B142）。 */

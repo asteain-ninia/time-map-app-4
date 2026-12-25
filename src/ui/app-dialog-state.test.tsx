@@ -2281,15 +2281,17 @@ describe('対象を選んだまま年を動かした道具', () => {
     expect(app.has('reparent-options-ineligible')).toBe(false);
   });
 
-  it('所属変更: 対象が存在しない年へ動かしたら、強調も洗い直した対象も 0 件になる', async () => {
+  it('所属変更: 対象が存在しない年へ動かしたら、強調が消え、対象から外して確定へ進めない（B651）', async () => {
     const app = await mount(quietWorld());
     await startEditing(app, 1150);
     await app.click('tool-edit.reparent');
     await app.tap('reparent-input-layer', 5, 35);
+    expect(app.text('reparent-target')).not.toBe('');
     await app.moveTo(900);
     expect(await highlights()).toBe(0);
-    await app.click('reparent-confirm');
-    expect(app.text('reparent-options-title')).toContain('0 件');
+    expect(app.text('reparent-target')).toBe('');
+    expect(screen.getByTestId<HTMLButtonElement>('reparent-confirm').disabled).toBe(true);
+    expect(app.text('statusbar-result')).toContain(APP_STRINGS.toolFeatureTargetGoneByTime);
   });
 
   it.each([

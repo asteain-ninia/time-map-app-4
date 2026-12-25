@@ -41,7 +41,8 @@ import { AppShell } from '../shell';
 import { CommandRegistry, COMMAND_ID } from '../shell/commands';
 import { createLiveMergeBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
-import { featuresAt, verticesAt, leafShapeAt } from '../live-lookup';
+import { featuresAt, verticesAt } from '../live-lookup';
+import { featureShapesAt } from '../discovery/marked-shapes';
 import { createSharedIdMint } from '../tool-bootstraps';
 import { PROCESS_STATUS, type ProcessResult } from '../../domain/consistency/index';
 
@@ -52,7 +53,7 @@ import {
   MergeToolController,
   type MergeDrawSink,
 } from './MergeToolController';
-import type { ScreenToWorld, FeatureAtPoint, ResolveLeafShape } from '../shell/tool-ports';
+import type { ScreenToWorld, FeatureAtPoint, ResolveShapes } from '../shell/tool-ports';
 import { MERGE_STRINGS } from './strings';
 import { MSG_MERGE_NOT_PRESENT, MSG_MERGE_VERTICAL } from '../../domain/merge/messages';
 import { createAnchor } from '../../domain/anchor';
@@ -177,7 +178,7 @@ interface Harness {
   readonly unmount: () => void;
 }
 
-/** 隣り合う 2 面 ([0,2]² と [2,4]×[0,2]) 用の当たり判定 (本番の leafAtPoint の代役)。 */
+/** 隣り合う 2 面 ([0,2]² と [2,4]×[0,2]) 用の当たり判定 (本番の口の代役)。 */
 const adjacentFeatureAtPoint: FeatureAtPoint = (p) => {
   if (p.lat < 0 || p.lat > 2) return null;
   if (p.lon >= 0 && p.lon <= 2) return asFeatureId('leaf-a');
@@ -226,13 +227,12 @@ function mountMerge(
   const resolveFeatures = () => featuresAt(store.getState().domain, store.getState().currentTime);
   const resolveStore = () => verticesAt(store.getState().domain, store.getState().currentTime);
 
-  // The per-click leaf hit-test (HB3-16: this mirrors the live `leafAtPoint` port — an
-  // INDIVIDUAL leaf is resolved per click). Injected so a fixture with a different
-  // layout (横長の 2 面) can supply its own.
+  // 押した所の地物の口。本番の口（いま描かれている地物を選ぶ）は `map-pick-drawn.test.tsx` が見る。ここは最上位の面
+  // だけなので、押した所の面と同じになる。並びの違う組（横長の 2 面）は自分の口を渡す。
 
-  // HB3-15(c): the live leaf-shape resolver (the SAME live-lookup the App bootstrap uses).
-  const resolveLeafShape: ResolveLeafShape = (id) =>
-    leafShapeAt(store.getState().domain, store.getState().currentTime, id) ?? undefined;
+  // HB3-15(c): the live shape resolver (the SAME live-lookup the App bootstrap uses).
+  const resolveShapes: ResolveShapes = (id) =>
+    featureShapesAt(store.getState().domain, store.getState().currentTime, id);
 
   // Capture the highlight batch the controller pushes on every selection change.
   let highlight: readonly DrawPrimitive[] = [];
@@ -272,7 +272,7 @@ function mountMerge(
         anchorTime={() => store.getState().currentTime}
         screenToWorld={screenToWorld}
         featureAtPoint={featureAtPoint}
-        resolveLeafShape={resolveLeafShape}
+        resolveShapes={resolveShapes}
         drawSink={drawSink}
         optionBar={optionBar}
         onCommitted={onCommitted}
@@ -347,8 +347,8 @@ describe('MergeToolController — 結合 actually merges (bughunt3 merge-no-redu
     // No targets yet → an empty highlight frame (教訓 5.18).
     expect(h.lastHighlight()).toEqual([]);
 
-    // Toggle both adjacent leaves: each picked LEAF (HB3-16) gets an emphasis shape in the
-    // merge tool colour, so the user SEES the chosen targets even when aggregated.
+    // Toggle both adjacent leaves: each picked target gets an emphasis shape in the
+    // merge tool colour, so the user SEES the chosen targets.
     clickInput(1, 1); // leaf-a
     clickInput(3, 1); // leaf-b
     const shapes = h.lastHighlight().filter((p) => p.kind === 'shape');

@@ -6,11 +6,14 @@
 // 2. 国の側の編集（削除・合体・所属変更・歴史の錨の削除）で、国が終わった後の年に居た土地が黙って消えない。
 // 3. 存在しない年の直轄領の記録が、歴史の錨や存続期間の編集で、ふつうの面や別の国の直轄領として現れない。
 
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
+import { dissolvedStayIn } from '../domain/affiliation/dissolved-direct-domain';
 import { planEnding } from '../domain/affiliation/interval-edit';
 import { settleVacatedAggregates } from '../domain/affiliation/vacated-aggregates';
 import { parentCreate, parentExisting, parentNone, type ParentDecision } from '../domain/affiliation/decision';
+import { CARRY_DESTINATION, planParentCarry } from '../domain/affiliation/parent-carry';
 import { buildAffiliationProposalForTargets } from '../domain/affiliation/proposal';
 import { createBasicAttributes, createColorInfo, withName } from '../domain/attributes';
 import { PROCESS_STATUS, createEditProposal, type ProcessResult } from '../domain/consistency/index';
@@ -21,6 +24,7 @@ import { toEditProposal as toDrillEditProposal } from '../domain/drill/proposal'
 import { toAffiliationEditProposal } from '../domain/editing/apply-affiliation-proposal';
 import { isDirectDomainLeaf, withAttributes, withLeafShape, type Feature, type LeafFeature } from '../domain/feature';
 import { createGeoParams } from '../domain/geo/geo-params';
+import { existenceIndexOf } from '../domain/hierarchy/existence';
 import { createIdGeneratorState } from '../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId } from '../domain/ids';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
@@ -42,12 +46,14 @@ import {
   createLiveEditBinding,
   createLiveKnifeBinding,
   createLiveMergeBinding,
+  createLiveShapeEditBinding,
 } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
 import { createLiveIntervalBinding } from './consistency-interval-binding';
 import { F, VanishApp, Y, aggOf, calendar, hist, issues, leafOf, preSave, project, reopen, verts } from './fixtures-vanish-shape';
 import { featuresAt, verticesAt } from './live-lookup';
 import { ANCHOR_INTERVAL_OP, type AnchorIntervalEditIntent } from './property/contracts';
+import { UI_COMMAND_LABEL } from './shell/command-result';
 
 // 国 P の下に、左の州 H と右の直轄領 D（境は q–p）。D の右隣に最上位の面 W（境は d1–d2）。
 const V = verts([
@@ -635,5 +641,511 @@ describe('存在しない年の直轄領の記録は、直轄領の歴史の錨�
     const edited = edit(root, 'D', 250, rename);
     expect([220, 270, 350].map((year) => at(edited, 'D', year)?.attributes.name)).toEqual(['Pの名 直轄領', '旧領', 'Qの名 直轄領']);
     expect(roleOf(edited, 'D', 350)).toBe('Qの直轄領');
+  });
+});
+
+describe('最上位の地物として残った直轄領を 2 回以上直しても、1 回目と同じ年で止まる', () => {
+  const moveCorner = (r: DomainRoot, year: number): DomainRoot => edit(r, 'D', year, (f) => f, [['d2', 22, 12]]);
+  const nameAt = (r: DomainRoot, year: number): string => `${String(at(r, 'D', year)?.attributes.name)}/${roleOf(r, 'D', year)}`;
+
+  it('名前を変えてから「この年で終了する」: 国が戻る年からの直轄領は残る', () => {
+    const before = world(true);
+    const done = endHere(edit(before, 'D', 1800, rename), 'D', 1800, 1850);
+    expect([1849, 1850, 1900, 3000].map((year) => roleOf(done, 'D', year))).toEqual(['最上位', '居ない', 'Pの直轄領', 'Pの直轄領']);
+    for (const year of [1900, 3000]) expect(picture(done, year), String(year)).toEqual(picture(before, year));
+    quiet(done);
+  });
+
+  it.each([
+    ['名前を変えてから同じ年に頂点を動かす', (r: DomainRoot) => moveCorner(edit(r, 'D', 1800, rename), 1800)],
+    ['頂点を動かしてから同じ年に名前を変える', (r: DomainRoot) => edit(moveCorner(r, 1800), 'D', 1800, rename)],
+    ['名前を変えてから後の年に頂点を動かす', (r: DomainRoot) => moveCorner(edit(r, 'D', 1800, rename), 1850)],
+    ['頂点を動かしてから前の年に名前を変える', (r: DomainRoot) => edit(moveCorner(r, 1850), 'D', 1750, rename)],
+    ['名前を変えてから分割する', (r: DomainRoot) => split(edit(r, 'D', 1800, rename), 'D', 1850)],
+    ['頂点を動かしてから同じ年に分割する', (r: DomainRoot) => split(moveCorner(r, 1800), 'D', 1800)],
+    ['名前を変えてから穴をあける', (r: DomainRoot) => drill(edit(r, 'D', 1800, rename), 'D', 1850)],
+    ['名前を変えてから別の上位領域の下へ移す', (r: DomainRoot) => reparent(edit(r, 'D', 1800, rename), 1850, ['D'], parentExisting(F('W')))],
+  ] as const)('%s: 国が戻る年からは、どの地物も変わらない', (_name, ops) => {
+    const before = world(true);
+    const done = ops(before);
+    expect(nameAt(done, 1950)).toBe('Pの名 直轄領/Pの直轄領');
+    for (const year of [1900, 1950, 3000]) expect(picture(done, year), String(year)).toEqual(picture(before, year));
+    quiet(done);
+  });
+
+  it('名前を変えてから隣の面と合体する: 国が戻る年からの直轄領は残る', () => {
+    const done = merge(edit(world(true), 'D', 1800, rename), 1850, ['D', 'W']);
+    expect([1900, 3000].map((year) => roleOf(done, 'D', year))).toEqual(['Pの直轄領', 'Pの直轄領']);
+    for (const year of [1900, 3000]) expect(holders(done, year), String(year)).toEqual(['D']);
+    quiet(done);
+  });
+
+  /** 直轄領の土地の中に、その下位領域として面 X を描く。 */
+  const drawInside = (r: DomainRoot, year: number): DomainRoot =>
+    committed(r, createLiveAddBinding(accessOf(r)).startProcess(createEditProposal(F('X'), Y(year), {
+      feature: leafOf('X', ['x0', 'x1', 'x2', 'x3'], { parent: 'D' }),
+      vertices: verts([['x0', 13, 3], ['x1', 17, 3], ['x2', 17, 7], ['x3', 13, 7]]),
+      sharedCandidateIds: new Map(),
+    })));
+
+  it('直した後の直轄領の中に下位領域を描く: 国が戻る年からは、1 回目に描いたときと同じく国の下位領域になる', () => {
+    const first = drawInside(world(true), 1850);
+    const second = drawInside(edit(world(true), 'D', 1800, rename), 1850);
+    for (const done of [first, second]) {
+      expect([1850, 1900, 3000].map((year) => [roleOf(done, 'D', year), roleOf(done, 'X', year), holders(done, year)])).toEqual([
+        ['最上位', 'Dの下', ['X']], ['Pの直轄領', 'Pの下', ['X']], ['Pの直轄領', 'Pの下', ['X']],
+      ]);
+      quiet(done);
+    }
+  });
+
+  it('途切れた後に戻る直轄領: 終わらせた年より古い年を後から直しても、戻る年からの記録は変わらない', () => {
+    const before = world(true);
+    const ended = endHere(edit(before, 'D', 1800, rename), 'D', 1800, 1850);
+    const done = moveCorner(ended, 1820);
+    expect([1820, 1860, 1900].map((year) => roleOf(done, 'D', year))).toEqual(['最上位', '居ない', 'Pの直轄領']);
+    for (const year of [1900, 3000]) expect(picture(done, year), String(year)).toEqual(picture(before, year));
+    quiet(done);
+  });
+
+  it('別の国の直轄領になる年の手前で、2 回目も止まる', () => {
+    const before = project([
+      hist('P', [{ year: 1000, end: 1700, ...country(['H', 'D']) }]),
+      hist('Q', [{ year: 1900, ...country(['D', 'W'], 'Q') }]),
+      hist('D', [{ year: 1000, ...domainOf('P') }, { year: 1900, ...domainOf('Q') }]),
+      hist('H', [{ year: 0, ...state('H', { parent: 'P' }) }]),
+      hist('W', [{ year: 0, ...state('W', { parent: 'Q' }) }]),
+    ]);
+    const done = moveCorner(edit(before, 'D', 1800, rename), 1850);
+    for (const year of [1900, 1950, 3000]) expect(picture(done, year), String(year)).toEqual(picture(before, year));
+    quiet(done);
+  });
+
+  it('保存の前の予告も、2 回目に同じ年を言う', () => {
+    const before = world(true);
+    const once = edit(before, 'D', 1800, rename);
+    const stops = (r: DomainRoot, year: number) => dissolvedStayIn(existenceIndexOf(r.histories, calendar), F('D'), Y(year))?.stopsAt?.year;
+    expect([1750, 1800, 1850].map((year) => stops(once, year))).toEqual([1750, 1800, 1850].map((year) => stops(before, year)));
+    expect(stops(once, 1850)).toBe(1900);
+    expect([1650, 1950].map((year) => stops(once, year))).toEqual([undefined, undefined]);
+  });
+
+  it.each([
+    // D は 0 年からふつうの最上位の地物で、1900 年から国 Q の直轄領の記録。D が直轄領として指す国は、どの年にも解散していない。
+    ['指す国がどの年にも解散していない', () => project([
+      hist('Q', [{ year: 1900, ...country(['H', 'D'], 'Q') }]),
+      hist('H', [{ year: 0, ...state('H', { parent: 'Q' }) }]),
+      hist('D', [{ year: 0, ...state('D') }, { year: 1900, ...domainOf('Q') }]),
+      hist('W', [{ year: 0, ...state('W') }]),
+    ])],
+    // D は 0 年からふつうの最上位の地物で、1900 年から国 P の直轄領の記録。P は 1700〜1900 年に解散しているが、D の印の無い記録は
+    // 解散より前から続いている（解散の年に直してできた記録ではない）。
+    ['指す国は編集の年に解散しているが、印の無い記録は解散の前から続いている', () => project([
+      hist('P', [{ year: 1000, end: 1700, ...country(['H']) }, { year: 1900, ...country(['H', 'D']) }]),
+      hist('H', [{ year: 0, ...state('H', { parent: 'P' }) }]),
+      hist('D', [{ year: 0, ...state('D') }, { year: 1900, ...domainOf('P') }]),
+      hist('W', [{ year: 0, ...state('W') }]),
+    ])],
+  ] as const)('解散の年に直したのではない地物（ふつうの地物の後の年に直轄領の記録がある。%s）は、今までどおり後の年へ続く', (_name, make) => {
+    const before = make();
+    quiet(before);
+    expect(dissolvedStayIn(existenceIndexOf(before.histories, calendar), F('D'), Y(1800))).toBeUndefined();
+    const moved = moveCorner(before, 1800);
+    expect(getVertex(verticesAt(moved, Y(1950)), asVertexId('d2'))?.coordinate).toEqual({ lon: 22, lat: 12 });
+    expect(roleOf(endHere(before, 'D', 0, 1800), 'D', 1950)).toBe('居ない');
+    expect(roleOf(merge(before, 1800, ['D', 'W']), 'D', 1950)).toBe('居ない');
+  });
+
+  it('国の居る年に外へ移した直轄領（印の無い記録が、解散より前の年から続く）には、止まる年を答えない', () => {
+    // D は P の直轄領（1000〜1500 年）、ふつうの最上位の地物（1500〜1900 年）、Q の直轄領（1900 年〜）。P は 1700 年に終わる。
+    const root = project([
+      hist('P', [{ year: 1000, ...country(['H', 'D']) }, { year: 1500, end: 1700, ...country(['H']) }]),
+      hist('Q', [{ year: 1900, ...country(['D', 'W'], 'Q') }]),
+      hist('H', [{ year: 0, ...state('H', { parent: 'P' }) }]),
+      hist('D', [{ year: 1000, ...domainOf('P') }, { year: 1500, ...state('D') }, { year: 1900, ...domainOf('Q') }]),
+      hist('W', [{ year: 0, ...state('W', { parent: 'Q' }) }]),
+    ]);
+    quiet(root);
+    expect([1200, 1600, 1800, 1950].map((year) => roleOf(root, 'D', year))).toEqual(['Pの直轄領', '最上位', '最上位', 'Qの直轄領']);
+    expect([1600, 1800].map((year) => dissolvedStayIn(existenceIndexOf(root.histories, calendar), F('D'), Y(year)))).toEqual([undefined, undefined]);
+  });
+
+  it('直轄領の開始年を国が終わっている年の中へ動かし、その年に直した後でも、2 回目は同じ年で止まる', () => {
+    const before = interval(world(true), 'D', 1000, { op: ANCHOR_INTERVAL_OP.ChangeStart, newStart: Y(1750) });
+    const done = moveCorner(edit(before, 'D', 1750, rename), 1800);
+    expect(getVertex(verticesAt(done, Y(1850)), asVertexId('d2'))?.coordinate).toEqual({ lon: 22, lat: 12 });
+    for (const year of [1900, 1950, 3000]) expect(picture(done, year), String(year)).toEqual(picture(before, year));
+    quiet(done);
+  });
+});
+
+describe('最上位の地物として残った直轄領を、所属変更・合体（結合）の行き先にする', () => {
+  /** 地物 `id` の、`year` に効いている記録そのもの（読む側の解釈を通さない）。 */
+  const recordOf = (r: DomainRoot, id: string, year: number): Feature | undefined => {
+    const entries = r.histories.find((h) => h.featureId === F(id))?.series.entries ?? [];
+    return [...entries].reverse().find((e) => e.start.year <= year && (e.end === null || year < e.end.year))?.anchor.snapshot.features.find((f) => f.id === F(id));
+  };
+  const INTO: ReadonlyArray<readonly [string, (r: DomainRoot, year: number) => DomainRoot]> = [
+    ['隣の面をその下へ移す', (r, year) => reparent(r, year, ['W'], parentExisting(F('D')))],
+    ['隣の面を、その下に新しく作る上位領域へ移す', (r, year) => reparent(r, year, ['W'], parentCreate({ name: '後継' }, parentExisting(F('D'))))],
+  ];
+
+  it.each(INTO)('%s: 国が 1900 年に戻るなら、1900 年からはどの地物も確定の前のまま。行き先の記録に国への所属は残らない', (_name, op) => {
+    const before = world(true);
+    const done = op(before, 1800);
+    expect([roleOf(done, 'D', 1850), at(done, 'D', 1850)?.kind]).toEqual(['最上位', 'aggregate']);
+    expect(roleOf(done, 'W', 1850)).not.toBe('最上位');
+    expect([recordOf(done, 'D', 1850)?.parentId, recordOf(done, 'D', 1850)?.kind]).toEqual([undefined, 'aggregate']);
+    expect(JSON.stringify(recordOf(done, 'D', 1950))).toBe(JSON.stringify(recordOf(before, 'D', 1950)));
+    for (const year of [500, 1200, 1699, 1700, 1799, 1900, 1950, 3000]) expect(picture(done, year), String(year)).toEqual(picture(before, year));
+    quiet(done);
+  });
+
+  it.each(INTO)('%s: 国が戻らないなら、行き先はずっとふつうの上位領域で、記録に国への所属は残らない', (_name, op) => {
+    const done = op(world(false), 1800);
+    for (const year of [1800, 3000]) {
+      expect([recordOf(done, 'D', year)?.parentId, recordOf(done, 'D', year)?.kind], String(year)).toEqual([undefined, 'aggregate']);
+      expect(roleOf(done, 'W', year), String(year)).not.toBe('最上位');
+    }
+    quiet(done);
+  });
+
+  it.each(INTO)('%s: 直した後の直轄領を行き先にしても、同じ年で止まる', (_name, op) => {
+    const before = edit(world(true), 'D', 1800, rename);
+    const done = op(before, 1850);
+    expect(roleOf(done, 'W', 1850)).not.toBe('最上位');
+    for (const year of [1799, 1800, 1849, 1900, 1950, 3000]) expect(picture(done, year), String(year)).toEqual(picture(before, year));
+    quiet(done);
+  });
+
+  it('移す地物が国の戻る年より後に持つ歴史の錨は、書き換えない', () => {
+    const before = edit(world(true), 'W', 1950, (f) => withAttributes(f, withName(f.attributes, '東')));
+    const done = reparent(before, 1800, ['W'], parentExisting(F('D')));
+    expect([1850, 1899, 1900, 1950, 3000].map((year) => roleOf(done, 'W', year))).toEqual(['Dの下', 'Dの下', '最上位', '最上位', '最上位']);
+    const laterAnchors = (r: DomainRoot) => r.histories.find((h) => h.featureId === F('W'))!.series.entries.filter((e) => e.start.year >= 1950);
+    expect(laterAnchors(done)).toEqual(laterAnchors(before));
+    for (const year of [1900, 1950, 3000]) expect(picture(done, year), String(year)).toEqual(picture(before, year));
+    quiet(done);
+  });
+
+  it('所属変更の予告は、国の戻る年で止まると言う', () => {
+    const plans = (r: DomainRoot, year: number) =>
+      planParentCarry(r.histories, [F('W')], { kind: CARRY_DESTINATION.Existing, parentId: F('D') }, Y(year), calendar);
+    expect(plans(world(true), 1800).map((p) => p.stopsAt?.year)).toEqual([1900]);
+    expect(plans(edit(world(true), 'D', 1800, rename), 1850).map((p) => p.stopsAt?.year)).toEqual([1900]);
+    expect(plans(world(false), 1800).map((p) => p.stopsAt)).toEqual([null]);
+  });
+
+  /** W の右隣に最上位の面 V を足した世界。 */
+  const withV = (r: DomainRoot): DomainRoot => project([
+    ...r.histories,
+    hist('V', [{ year: 0, features: [leafOf('V', ['w1', 'v1', 'v2', 'w2'])], vertices: verts([['w1', 30, 0], ['v1', 40, 0], ['v2', 40, 10], ['w2', 30, 10]]) }]),
+  ]);
+  const resultOf = (r: DomainRoot, year: number): string =>
+    String(featuresAt(r, Y(year)).find((f) => f.kind === 'leaf' && !['H', 'D', 'W', 'V'].includes(String(f.id)) && !isDirectDomainLeaf(f))?.id);
+
+  it('隣の 2 つの面を合体（結合）して、結果地物をその下に置く: 国が戻る年からは、結果地物は最上位で続き、国と直轄領の記録は変わらない', () => {
+    const before = withV(world(true));
+    const done = merge(before, 1800, ['W', 'V'], parentExisting(F('D')));
+    const result = resultOf(done, 1850);
+    expect([roleOf(done, 'D', 1850), at(done, 'D', 1850)?.kind, roleOf(done, result, 1850)]).toEqual(['最上位', 'aggregate', 'Dの下']);
+    expect([recordOf(done, 'D', 1850)?.parentId, recordOf(done, 'D', 1850)?.kind]).toEqual([undefined, 'aggregate']);
+    for (const year of [1900, 1950, 3000]) {
+      expect(roleOf(done, result, year), String(year)).toBe('最上位');
+      for (const id of ['P', 'H', 'D']) expect(JSON.stringify(at(done, id, year)), `${id} ${String(year)}`).toBe(JSON.stringify(at(before, id, year)));
+      expect(featuresAt(done, Y(year)).map((f) => String(f.id)).sort(), String(year)).toEqual(['D', 'H', 'P', result].sort());
+    }
+    for (const year of [500, 1200, 1699, 1700, 1799]) expect(picture(done, year), String(year)).toEqual(picture(before, year));
+    quiet(done);
+  });
+
+  it('国が戻らない世界で合体（結合）の結果地物をその下に置く: 行き先の記録に国への所属は残らない', () => {
+    const done = merge(withV(world(false)), 1800, ['W', 'V'], parentExisting(F('D')));
+    expect([recordOf(done, 'D', 3000)?.parentId, recordOf(done, 'D', 3000)?.kind]).toEqual([undefined, 'aggregate']);
+    expect(roleOf(done, resultOf(done, 3000), 3000)).toBe('Dの下');
+    quiet(done);
+  });
+});
+
+describe('最上位の地物として残った直轄領を広げて隣と重ね、重なりの解決で隣を削る', () => {
+  /** 直轄領 D の上の辺の北に、最上位の面 Z を足した世界。 */
+  const withZ = (r: DomainRoot): DomainRoot => project([
+    ...r.histories,
+    hist('Z', [{ year: 0, features: [leafOf('Z', ['z0', 'z1', 'z2', 'z3'])], vertices: verts([['z0', 12, 11], ['z1', 18, 11], ['z2', 18, 15], ['z3', 12, 15]]) }]),
+  ]);
+  /** D の上の辺に頂点を足して Z の中まで伸ばし、聞かれた重なりは D を残して Z を削る。 */
+  const spikeInto = (r: DomainRoot, year: number, bindingOf: (access: ReturnType<typeof accessOf>) => ReturnType<typeof createLiveEditBinding>): DomainRoot => {
+    const target = leafAt(r, 'D', year);
+    const ring = target.shape.rings[0]!;
+    const [a, b] = [asVertexId('d2'), asVertexId('p')];
+    const added = createVertex(asVertexId(`spike${String(year)}`), { lon: 15, lat: 13 });
+    const proposal = createEditProposal(F('D'), Y(year), {
+      feature: withLeafShape(target, createShape([createTerritoryRing(ring.id, ring.vertexIds.flatMap((v) => (v === a ? [v, added.id] : [v])))])),
+      vertices: [added],
+      edgeInsert: { startVertexId: a, endVertexId: b, vertexId: added.id },
+    });
+    const binding = bindingOf(accessOf(r));
+    const asked = binding.startProcess(proposal);
+    if (asked.status !== PROCESS_STATUS.ConflictsPending) throw new Error(asked.status);
+    return committed(r, applyToEnd(binding, proposal)(asked.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: F('D'), adjustFeatureId: F('Z') }))));
+  };
+  const cornersOf = (r: DomainRoot, id: string, year: number): string[] => {
+    const store = verticesAt(r, Y(year));
+    return leafAt(r, id, year).shape.rings[0]!.vertexIds.map((v) => {
+      const c = getVertex(store, v)!.coordinate;
+      return `${String(c.lon)},${String(c.lat)}`;
+    });
+  };
+
+  it.each([
+    ['編集の束ね', (access: ReturnType<typeof accessOf>) => createLiveEditBinding(access)],
+    ['形を変える編集の束ね', (access: ReturnType<typeof accessOf>) => createLiveShapeEditBinding(access, UI_COMMAND_LABEL.VertexAdd)],
+  ] as const)('%s: 国が戻る年からは、削った隣の面も確定の前の形のまま', (_name, bindingOf) => {
+    const before = withZ(world(true));
+    const done = spikeInto(before, 1800, bindingOf);
+    expect(cornersOf(done, 'Z', 1850)).not.toEqual(cornersOf(before, 'Z', 1850));
+    expect(cornersOf(done, 'D', 1850)).toContain('15,13');
+    for (const year of [500, 1200, 1699, 1700, 1799, 1900, 1950, 3000]) expect(picture(done, year), String(year)).toEqual(picture(before, year));
+    quiet(done);
+  });
+
+  it('直した後の直轄領を広げても、同じ年で削りが止まる', () => {
+    const before = edit(withZ(world(true)), 'D', 1800, rename);
+    const done = spikeInto(before, 1850, createLiveEditBinding);
+    expect(cornersOf(done, 'Z', 1850)).not.toEqual(cornersOf(before, 'Z', 1850));
+    for (const year of [1799, 1800, 1849, 1900, 1950, 3000]) expect(picture(done, year), String(year)).toEqual(picture(before, year));
+    quiet(done);
+  });
+
+  it('国が戻らないなら、削った隣の面はずっと削った形のまま', () => {
+    const done = spikeInto(withZ(world(false)), 1800, createLiveEditBinding);
+    expect(cornersOf(done, 'Z', 3000)).toEqual(cornersOf(done, 'Z', 1850));
+    expect(cornersOf(done, 'D', 3000)).toContain('15,13');
+    quiet(done);
+  });
+});
+
+describe('最上位の地物として残った直轄領への編集を、でたらめな順番で重ねる', () => {
+  type Access = ReturnType<typeof accessOf>;
+  type Step = (root: DomainRoot, year: number) => DomainRoot | null;
+  let fresh = 0;
+  const nextName = (prefix: string): string => `${prefix}${String((fresh += 1))}`;
+
+  /** 確定まで進める。重なりを聞かれたら、直轄領だった側を残して相手を削る。確定しなければ null。取り消しで元へ戻ることも見る。 */
+  function settle<S>(root: DomainRoot, binding: { startProcess: (p: ReturnType<typeof createEditProposal<S>>) => ProcessResult<DomainRoot> }, proposal: ReturnType<typeof createEditProposal<S>>): DomainRoot | null {
+    let result = binding.startProcess(proposal);
+    if (result.status === PROCESS_STATUS.ConflictsPending) {
+      result = applyToEnd(binding as never, proposal as never)(result.conflicts.map((c) => {
+        const other = c.a.featureId === F('D') ? c.b.featureId : c.a.featureId;
+        return { conflictId: c.id, priorityFeatureId: F('D'), adjustFeatureId: other };
+      }));
+    }
+    if (result.status !== PROCESS_STATUS.Committed) return null;
+    expect(projectsEqual(result.command.undo(result.state).state, root)).toBe(true);
+    return result.state;
+  }
+  const ownLeaf = (root: DomainRoot, year: number): LeafFeature | undefined => {
+    const f = at(root, 'D', year);
+    return f?.kind === 'leaf' ? f : undefined;
+  };
+  // 形を変える操作は、画面と同じく形を変える編集の束ねで確定する（後の年に増える重なりまで見る束ね）。
+  const shapeBindingOf = (access: Access) => createLiveShapeEditBinding(access, UI_COMMAND_LABEL.VertexMove);
+  const attribute = (change: (f: LeafFeature) => Feature): Step => (root, year) => {
+    const target = ownLeaf(root, year);
+    if (target === undefined) return null;
+    return settle(root, createLiveEditBinding(accessOf(root)), createEditProposal(F('D'), Y(year), { feature: change(target), vertices: [] }));
+  };
+  const moveVertex = (id: string, lon: number, lat: number): Step => (root, year) => {
+    const target = ownLeaf(root, year);
+    if (target === undefined || !target.shape.rings[0]!.vertexIds.includes(asVertexId(id))) return null;
+    return settle(root, shapeBindingOf(accessOf(root)), createEditProposal(F('D'), Y(year), { feature: target, vertices: verts([[id, lon, lat]]) }));
+  };
+  /** 上の辺（d2–p）に頂点を足して、北の面 Z の中まで伸ばす。 */
+  const spike: Step = (root, year) => {
+    const target = ownLeaf(root, year);
+    const ring = target?.shape.rings[0];
+    const [a, b] = [asVertexId('d2'), asVertexId('p')];
+    const i = ring?.vertexIds.indexOf(a) ?? -1;
+    if (target === undefined || ring === undefined || i < 0 || ring.vertexIds[(i + 1) % ring.vertexIds.length] !== b) return null;
+    const added = createVertex(asVertexId(nextName('spike')), { lon: 15, lat: 13 });
+    return settle(root, shapeBindingOf(accessOf(root)), createEditProposal(F('D'), Y(year), {
+      feature: withLeafShape(target, createShape([createTerritoryRing(ring.id, ring.vertexIds.flatMap((v) => (v === a ? [v, added.id] : [v])))])),
+      vertices: [added],
+      edgeInsert: { startVertexId: a, endVertexId: b, vertexId: added.id },
+    }));
+  };
+  const cut: Step = (root, year) => {
+    const target = ownLeaf(root, year);
+    if (target === undefined) return null;
+    const store = verticesAt(root, Y(year));
+    const result = executeSplit(target, store, createOpenKnifeLine([createCoordinate(13, -5), createCoordinate(13, 20)]));
+    if (result === null || result === undefined) return null;
+    const proposal = assembleSplitProposal({
+      target,
+      store: store.byId,
+      result,
+      choice: createInheritanceChoiceAt(largestPieceIndex(result, createGeoParams(40075, 0))),
+      nonInherited: { attributes: createBasicAttributes(nextName('片'), 0, 1), color: target.color },
+      ids,
+    });
+    return settle(root, createLiveKnifeBinding(accessOf(root)), toSplitEditProposal(proposal, Y(year)));
+  };
+  const hole: Step = (root, year) => {
+    const target = ownLeaf(root, year);
+    if (target === undefined) return null;
+    const drilled = drillRegion({
+      target,
+      store: verticesAt(root, Y(year)),
+      region: [[14, 4], [16, 4], [16, 6], [14, 6]].map(([lon, lat]) => createCoordinate(lon!, lat!)),
+      editBaseTime: Y(year),
+      newProperties: { attributes: createBasicAttributes(nextName('穴'), 0, 1), color: target.color },
+      ids,
+    });
+    if (drilled.status !== DRILL_STATUS.Drilled) return null;
+    return settle(root, createLiveDrillBinding(accessOf(root)), toDrillEditProposal(drilled.proposal, Y(year)));
+  };
+  const under = (parent: ParentDecision, targets: readonly string[]): Step => (root, year) => {
+    if (targets.some((id) => at(root, id, year) === undefined)) return null;
+    const r = buildAffiliationProposalForTargets(featuresAt(root, Y(year)), targets.map(F), parent, {
+      idState: createIdGeneratorState(0, 100 * (n += 1)),
+      now: () => 1,
+      vertexStore: verticesAt(root, Y(year)),
+      reservedIds: collectRawIds(root),
+    });
+    if (r.status !== 'proposal') return null;
+    return settle(root, createLiveAffiliationBinding(accessOf(root)), toAffiliationEditProposal(r.proposal, Y(year)));
+  };
+  const endAt: Step = (root, year) => {
+    const entry = root.histories.find((h) => h.featureId === F('D'))?.series.entries.filter((e) => e.start.year <= year).at(-1);
+    if (entry === undefined || at(root, 'D', year) === undefined) return null;
+    const begun = createLiveIntervalBinding(accessOf(root)).start({ featureId: F('D'), anchorId: entry.anchor.id, op: ANCHOR_INTERVAL_OP.EndHere, at: Y(year) });
+    if (!begun.ok || begun.result.status !== PROCESS_STATUS.Committed) return null;
+    expect(projectsEqual(begun.result.command.undo(begun.result.state).state, root)).toBe(true);
+    return begun.result.state;
+  };
+  const kind: Step = (root, year) => {
+    if (at(root, 'D', year) === undefined) return null;
+    const made = createBulkKindLabelCommandForRoot(root, [F('D')], nextName('種別'), Y(year));
+    if (made === null) return null;
+    const done = made.command.execute(root).state;
+    expect(projectsEqual(made.command.undo(done).state, root)).toBe(true);
+    return done;
+  };
+  const mergeWith = (other: string): Step => (root, year) => {
+    if (ownLeaf(root, year) === undefined || at(root, other, year)?.kind !== 'leaf') return null;
+    const m = buildMergeProposal({
+      features: featuresAt(root, Y(year)),
+      vertices: verticesAt(root, Y(year)),
+      targetIds: [F('D'), F(other)],
+      parentDecision: parentNone,
+      propertyDecision: propertyInherit(F('D')),
+      ids,
+    });
+    if (m.status !== MERGE_STATUS.Proposal) return null;
+    return settle(root, createLiveMergeBinding(accessOf(root)), toMergeEditProposal(m.proposal, Y(year)));
+  };
+  const drawInside: Step = (root, year) => {
+    if (ownLeaf(root, year) === undefined) return null;
+    const [x, corner] = [nextName('X'), nextName('x')];
+    const proposal = createEditProposal(F(x), Y(year), {
+      feature: leafOf(x, [0, 1, 2, 3].map((i) => `${corner}-${String(i)}`), { parent: 'D' }),
+      vertices: verts([[`${corner}-0`, 17, 7], [`${corner}-1`, 19, 7], [`${corner}-2`, 19, 9], [`${corner}-3`, 17, 9]]),
+      sharedCandidateIds: new Map(),
+    });
+    return settle(root, createLiveAddBinding(accessOf(root)), proposal);
+  };
+
+  /** 直轄領だけを直す操作。止まる年から先は、どの地物の記録も変わらない。 */
+  const OWN: ReadonlyArray<readonly [string, Step]> = [
+    ['名前', attribute((f) => withAttributes(f, withName(f.attributes, nextName('旧領'))))],
+    ['色', attribute((f) => ({ ...f, color: createColorInfo(false, '#aa0000', '#bb0000', '#cc0000') }))],
+    ['隣との境の角を外へ動かす', moveVertex('d2', 22, 12)],
+    ['隣との境の角を内へ動かす', moveVertex('d2', 19, 9)],
+    ['元の下位領域との境の角を動かす', moveVertex('p', 11, 11)],
+    ['隣へ伸ばして削る', spike],
+    ['分割', cut],
+    ['穴あけ', hole],
+    ['種別', kind],
+    ['所属変更', under(parentExisting(F('W')), ['D'])],
+    ['この年で終了する', endAt],
+  ];
+  /** 一緒に選んだ地物や新しい地物が、止まる年より先へも続く操作。止まる年から先は、直轄領が直轄領として居ることだけを見る。 */
+  const WIDER: ReadonlyArray<readonly [string, Step]> = [
+    ['隣の面と合体', mergeWith('W')],
+    ['元の下位領域と一緒に新しい上位領域へ', under(parentCreate({ name: '後継' }, parentNone), ['D', 'H'])],
+    ['中に下位領域を描く', drawInside],
+  ];
+  const northZ = hist('Z', [{ year: 0, features: [leafOf('Z', ['z0', 'z1', 'z2', 'z3'])], vertices: verts([['z0', 12, 11], ['z1', 18, 11], ['z2', 18, 15], ['z3', 12, 15]]) }]);
+  /** 材料: 国が 1900 年に戻る世界と、直轄領が 1850 年に終わって 1880 年に戻る世界。`years` は編集する年、`stop` は止まる年。 */
+  const MATERIALS = [
+    { name: '国が 1900 年に戻る', make: () => project([...world(true).histories, northZ]), years: [1700, 1750, 1800, 1850], stop: 1900 },
+    {
+      name: '直轄領が 1850 年に終わって 1880 年に戻る',
+      make: () => project([
+        hist('P', [{ year: 1000, end: 1700, ...country(['H', 'D']) }, { year: 1900, ...country(['H', 'D']) }]),
+        hist('H', [{ year: 0, ...state('H', { parent: 'P' }) }]),
+        hist('D', [{ year: 1000, end: 1850, ...domainOf('P') }, { year: 1880, ...domainOf('P') }]),
+        hist('W', [{ year: 0, ...state('W') }]),
+        northZ,
+      ]),
+      years: [1700, 1750, 1800, 1840],
+      stop: 1880,
+    },
+  ] as const;
+  const stepArb = (pool: ReadonlyArray<readonly [string, Step]>, years: readonly number[]) =>
+    fc.record({ op: fc.nat({ max: pool.length - 1 }), year: fc.constantFrom(...years) });
+
+  it.each(MATERIALS)('$name: 直轄領だけを直す操作を 2〜4 回重ねても、止まる年から先はどの地物も操作の前と同じ', ({ make, years, stop }) => {
+    const before = make();
+    const tail = [stop, stop + 10, 1900, 1950, 3000];
+    const seen = new Set<string>();
+    let twice = 0;
+    fc.assert(
+      fc.property(fc.array(stepArb(OWN, years), { minLength: 2, maxLength: 4 }), (steps) => {
+        let root = before;
+        let done = 0;
+        for (const { op, year } of steps) {
+          const [name, step] = OWN[op]!;
+          const next = step(root, year);
+          if (next === null) continue;
+          root = next;
+          done += 1;
+          seen.add(name);
+          const label = steps.map((s) => `${OWN[s.op]![0]}@${String(s.year)}`).join(' → ');
+          for (const y of tail) expect(picture(root, y), `${label} / ${String(y)}`).toEqual(picture(before, y));
+          for (const y of [500, 1200, 1699]) expect(picture(root, y), `${label} / ${String(y)}`).toEqual(picture(before, y));
+        }
+        if (done >= 2) twice += 1;
+        quiet(root);
+      }),
+      { numRuns: 150, seed: 20261225 },
+    );
+    expect([...seen].sort()).toEqual(OWN.map(([name]) => name).sort());
+    expect(twice).toBeGreaterThan(100);
+  });
+
+  it('先へ続く操作を最後に重ねても、国が戻る年からは直轄領として居て、土地は 1 つの地物だけが持つ', () => {
+    const { make, years } = MATERIALS[0];
+    const before = make();
+    const seen = new Set<string>();
+    fc.assert(
+      fc.property(fc.array(stepArb(OWN, years), { minLength: 1, maxLength: 3 }), stepArb(WIDER, years), (steps, last) => {
+        let root = before;
+        for (const { op, year } of steps) root = OWN[op]![1](root, year) ?? root;
+        const [name, step] = WIDER[last.op]!;
+        const next = step(root, last.year);
+        if (next === null) return;
+        seen.add(name);
+        const label = `${steps.map((s) => `${OWN[s.op]![0]}@${String(s.year)}`).join(' → ')} → ${name}@${String(last.year)}`;
+        for (const y of [1900, 1950, 3000]) {
+          expect(roleOf(next, 'D', y), `${label} / ${String(y)}`).toBe('Pの直轄領');
+          expect(holders(next, y), `${label} / ${String(y)}`).toHaveLength(1);
+        }
+        for (const y of [500, 1200, 1699]) expect(picture(next, y), `${label} / ${String(y)}`).toEqual(picture(before, y));
+        quiet(next);
+      }),
+      { numRuns: 90, seed: 20261225 },
+    );
+    expect([...seen].sort()).toEqual(WIDER.map(([name]) => name).sort());
   });
 });

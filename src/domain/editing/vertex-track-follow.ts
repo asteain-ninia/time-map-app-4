@@ -26,6 +26,7 @@ import {
   type VertexStore,
 } from '../vertex';
 import type { WorldCoordinate } from '../coordinate';
+import { samePointAcrossSeam } from '../geo/seam';
 import { quantizedEqual } from '../geometry/index';
 import { storeHoldsAny, vertexIdLists, type EdgeBearingList } from './shape-neutral-vertex';
 import { repointThroughRemap } from './vertex-repoint';
@@ -449,6 +450,34 @@ function trackStateAt(origin: VertexId, track: VertexTrack, at: TimePoint, calen
 }
 
 /**
+ * T に同じ点にある 2 つの頂点の組 `pairs`（`from` を `to` へ付け替えたい組）のうち、`to` が T より後ろで、`from` を残して
+ * 別の点へ動くもの（B642）。付け替えると、`from` を引く記録のその年の形が `to` に付いて変わる。`from` が先に（同じ年も）
+ * 別の点へ動いていれば、付け替えはその年の歴史の錨で止まるので、それより後の `to` の動きは数えない。番号だけが変わる
+ * 吸着し直しも、点が同じなら数えない。純粋。`later` は {@link vertexTracksAfter} へ渡す。
+ */
+export function pairsPartingLater<P extends { readonly from: VertexId; readonly to: Vertex }>(
+  histories: readonly FeatureHistory[],
+  marks: readonly SnapMark[],
+  pairs: readonly P[],
+  anchorTime: TimePoint,
+  calendar: Calendar,
+  later?: LaterBodies,
+): readonly P[] {
+  const tracksOf = (targets: readonly (readonly [VertexId, WorldCoordinate])[]) =>
+    vertexTracksAfter(histories, marks, new Map(targets), anchorTime, calendar, later);
+  const toTracks = tracksOf(pairs.map(({ to }) => [to.id, to.coordinate]));
+  const moving = pairs.filter(({ to }) => toTracks.has(to.id));
+  if (moving.length === 0) return [];
+  const fromTracks = tracksOf(moving.map(({ from, to }) => [from, to.coordinate]));
+  return moving.filter(({ from, to }) => {
+    const away = toTracks.get(to.id)!.moves.find((move) => !samePointAcrossSeam(move.coordinate, to.coordinate));
+    if (away === undefined) return false;
+    const fromAway = fromTracks.get(from)?.moves.find((move) => !samePointAcrossSeam(move.coordinate, to.coordinate));
+    return fromAway === undefined || compareTime(away.start, fromAway.start, calendar) < 0;
+  });
+}
+
+/**
  * その頂点が T から `at` の年までに持った id の列（T の id → 付け替え先の順。重複なし）。`at` より後に初めて
  * 現れる id は入れない（その id を別の吸着で先に引いている錨を、古い id へ巻き戻さないため。GPT の審査 4）。
  */
@@ -461,12 +490,30 @@ function trackIdsUntil(origin: VertexId, track: VertexTrack, at: TimePoint, cale
   return ids;
 }
 
+/** その頂点が、T から `at` の年までに、id `id` で点 `point` に居たことがあるか（`at` より新しい変化点は見ない）。 */
+function trackHeldPoint(
+  origin: VertexId,
+  track: VertexTrack,
+  id: VertexId,
+  point: WorldCoordinate,
+  at: TimePoint,
+  calendar: Calendar,
+): boolean {
+  if (id === origin && samePointAcrossSeam(track.base, point)) return true;
+  for (const move of track.moves) {
+    if (compareTime(move.start, at, calendar) > 0) break;
+    if (move.id === id && samePointAcrossSeam(move.coordinate, point)) return true;
+  }
+  return false;
+}
+
 /**
  * 錨の写しを、`at` の年の後追いの姿に揃える（{@link followVertexTracksIn} の手順 1・2 の中身）。追っている頂点
  * ごとに、(a) その年の id と違う（付け替え前の）id を引いていれば、その id をその年の id に付け替えて体を
  * その年の座標で入れる（付け替えの確定 {@link applyVertexRemapToHistories}・{@link carryShareIntoLaterAnchors} が
  * 作る形と同じ。ただし同じ輪がその年の id も引いているなら潰れるので触らない＝FR-32、`carryShareIntoLaterAnchors`
- * の `collapses` と同じ）、(b) その年の id を違う座標で持っていれば体をその年の座標にする。
+ * の `collapses` と同じ。追っている頂点がその id で居たことの無い点にあるなら、その地物が自分で動かした角なので
+ * 触らない。B649）、(b) その年の id を違う座標で持っていれば体をその年の座標にする。
  * `citedOnly` なら、地物が引いていない（体だけ残っている）頂点は触らない。変えるものが無ければ null。
  */
 function alignSnapshotToTracks(
@@ -526,9 +573,10 @@ function alignSnapshotToTracks(
   };
   for (const [origin, track] of tracks) {
     const want = trackStateAt(origin, track, at, calendar);
-    const stale = trackIdsUntil(origin, track, at, calendar).find(
-      (id) => id !== want.id && getVertex(snap.vertices, id) !== undefined,
-    );
+    const stale = trackIdsUntil(origin, track, at, calendar).find((id) => {
+      const body = id === want.id ? undefined : getVertex(snap.vertices, id);
+      return body !== undefined && trackHeldPoint(origin, track, id, body.coordinate, at, calendar);
+    });
     if (stale !== undefined && isCited(stale)) {
       // 同じ並びがその年の id も引いている（ここまでの付け替えで引くようになったものも含む）なら、付け替えると
       // 潰れるので触らない（GPT の審査 1）。その場合でも、下でその年の id の体は揃える（GPT の審査 2）。

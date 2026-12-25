@@ -1366,26 +1366,40 @@ describe('B368 S6 — 角の付け替え: 分けた年より後に角へ寄っ�
     }
   }
 
-  const weldX = (s: Session): void => {
+  // X の角 x を H の角と同じ点へ動かしてから、X を H に重ねて削る。
+  const trimX = (s: Session): void => {
     s.move(2300, 'X', 'x', c(20, 1));
-    expect(s.idAt(2500, 'X', 20, 1)).toBe('x');
     const target = s.idAt(2500, 'H', 20, 1);
     expect(target).toBeDefined();
+    expect(target).not.toBe('x');
     s.move(2500, 'X', 'x2', c(34, 4), (a, b) => (a === asFeatureId('X') ? b : a));
-    expect(s.idAt(2500, 'X', 20, 1)).toBe(target);
   };
   for (const [label, carve] of CARVES) {
-    for (const [method, resnap] of [['頂点の道具', resnapX], ['競合解決', weldX]] as const) {
-      const names = { carve: label, k: 'X の吸着し直し', q: 'N の追加' };
-      const cases = ORDERS.map((order) => [order.map((step) => names[step]).join(' → '), order] as const);
-      it.each(cases)(`${method}で %s の順でも、N は X が吸着し直した側に付いて行く`, (_name, order) => {
-        // X を東側へ描くと、先に元の角へ吸着してから分けても、3000 年の X は新しい片に削られない。
-        const s = beforeResnap(21, 22);
-        const steps = { carve, k: resnap, q: addN };
-        for (const step of order) steps[step](s);
-        expectSharedCorner(s, order.indexOf('carve') < order.indexOf('k'));
-      });
-    }
+    const namesOf = (k: string) => ({ carve: label, k, q: 'N の追加' });
+    const casesOf = (k: string) => ORDERS.map((order) => [order.map((step) => namesOf(k)[step]).join(' → '), order] as const);
+    it.each(casesOf('X の吸着し直し'))('頂点の道具で %s の順でも、N は X が吸着し直した側に付いて行く', (_name, order) => {
+      // X を東側へ描くと、先に元の角へ吸着してから分けても、3000 年の X は新しい片に削られない。
+      const s = beforeResnap(21, 22);
+      const steps = { carve, k: resnapX, q: addN };
+      for (const step of order) steps[step](s);
+      expectSharedCorner(s, order.indexOf('carve') < order.indexOf('k'));
+    });
+    it.each(casesOf('X を H で削る'))('%s の順でも、X と N は同じ角を共有し、H の角が動く 3000 年も動かない（B642）', (_name, order) => {
+      const s = beforeResnap(21, 22);
+      const steps = { carve, k: trimX, q: addN };
+      for (const step of order) steps[step](s);
+      // 先に分けてあれば、H の 2500 年の角は、新しい片と共有する 3000 年に動かない頂点なので、x はその角に揃う。
+      if (order.indexOf('carve') < order.indexOf('k')) {
+        expectSharedCorner(s, true);
+        return;
+      }
+      // まだ分けていなければ、H の角は 3000 年に動く頂点なので、x は付け替わらない。
+      for (const year of [2500, 3000]) {
+        for (const owner of ['X', 'N']) expect(s.idAt(year, owner, 20, 1), `${String(year)} 年の ${owner}`).toBe('x');
+      }
+      expect(s.idAt(3000, 'H', 20, 2)).toBe('g20_0');
+      expect(s.reloadIssues()).toEqual([]);
+    });
   }
 });
 
@@ -1493,12 +1507,15 @@ describe('B368 S6 — 競合解決の付け替え: 前の年へ付け替えら�
     expect(last.reloadIssues()).toEqual([]);
   });
 
-  it('相手の角 e が後の年（3000 年）に動く: C は 0 年の錨から e を引き、3000 年に一緒に動く（錨は動く年の 1 本だけ増える）', () => {
+  it('相手の角 e が後の年（3000 年）に動く: 付け替えず、C はどの年も d のままで、歴史の錨も増えない（B642）', () => {
     const s = new Session([history([[0, A]]), history([[0, C]]), history([[0, D([10, 10])], [3000, D([11, 11])]])]);
     s.add(2000, B, 'B');
-    expect(s.starts('C')).toEqual([0, 3000]);
-    expect(s.idAt(1000, 'C', 10, 10)).toBe('e');
-    expect(s.idAt(3000, 'C', 11, 11)).toBe('e');
+    expect(s.starts('C')).toEqual([0]);
+    for (const year of [1000, 2000, 3000]) {
+      expect(s.idAt(year, 'C', 10, 10), `${String(year)} 年の C`).toBe('d');
+      expect(s.idAt(year, 'A', 10, 10), `${String(year)} 年の A`).toBe('d');
+    }
+    expect(s.idAt(3000, 'D', 11, 11)).toBe('e');
     expect(s.reloadIssues()).toEqual([]);
   });
 });

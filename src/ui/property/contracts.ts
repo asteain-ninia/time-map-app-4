@@ -83,6 +83,7 @@ export interface GoverningAnchorSeries {
  * which new values) and hands it off; command application + undo/redo history is
  * the command unit's responsibility (spec §やらないこと). The host wires the
  * real bridge; tests assert the intent that was dispatched.
+ * 断るときは `EditRefusedError`（`edit-refusal.ts`）を投げる。ほかの例外は内部の誤りの文になる。
  */
 export interface EditDispatch {
   dispatchEdit(intent: PropertyEditIntent): void;

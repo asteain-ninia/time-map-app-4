@@ -53,9 +53,6 @@ export interface KnifeStyle {
   /** 仮表示の分断線の線色。確定済みの地物とは区別する（FR-78）。 */
   readonly cutStroke: string;
   readonly cutWidthPx: number;
-  /** 閉じる辺用の半透明の線色。今は使っていない（閉じる辺も {@link cutStroke} の実線で描く）。 */
-  readonly closingStroke: string;
-  readonly closingWidthPx: number;
   /** 分割点マーカーの塗り色と画面固定の半径。 */
   readonly markerFill: string;
   readonly markerRadiusPx: number;
@@ -93,8 +90,6 @@ export const DEFAULT_KNIFE_STYLE: KnifeStyle = {
   targetStrokeWidthPx: 2.5,
   cutStroke: '#d50000',
   cutWidthPx: 2,
-  closingStroke: 'rgba(213, 0, 0, 0.45)',
-  closingWidthPx: 1.5,
   markerFill: '#d50000',
   markerRadiusPx: 5,
   circleStroke: 'rgba(213, 0, 0, 0.7)',

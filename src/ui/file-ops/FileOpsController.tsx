@@ -24,6 +24,7 @@ import type { Calendar } from '../../domain/time/calendar';
 import type { ConsistencyReport, DomainProject } from '../../domain/persistence/index';
 import type { FeatureId } from '../../domain/ids';
 import { serialize } from '../../domain/persistence/index';
+import { withRetiredFeatureIds } from '../../domain/persistence/retired-ids';
 import {
   checkBeforeSave,
   isBlockingPreSaveProblem,
@@ -1044,7 +1045,9 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         // 増分 8D の手直し: 世代から開いて **修復した** 中身は、元のファイルにも世代にも無い。
         // clean にすると、閉じたときに何も聞かれずに修復が失われるので、未保存で始める。
         const notOnDisk = pendingRestoredRef.current !== null && info?.repaired === true;
-        store.getState().reflectLoadedProject(records, {
+        // 作業リストの番号のうち、もう無い地物の番号は、後から作る地物に付けない（B640）。
+        const members = ledgerBundle?.members.map((m) => m.featureId) ?? [];
+        store.getState().reflectLoadedProject(withRetiredFeatureIds(records, members), {
           // アプリ全体設定は渡さない（読み込みで変えない。1-3）。
           projectSettings: projectSettingsOfRoot(project),
           ledgerBundle,
