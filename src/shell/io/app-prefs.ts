@@ -245,6 +245,9 @@ export async function writeAppPrefs(
   return { ok: true, prefs: next };
 }
 
+/** 終了前にアプリ全体設定の書き込みを待つ上限。未保存確認の応答は制限しない。 */
+export const APP_PREFS_QUIT_WAIT_MS = 2_000;
+
 /**
  * 書き込みを 1 件ずつ順番に実行する関数（1-3）。`writeAppPrefs` は読み込み、併合、
  * 書き込みの順で処理するため、2 件を同時に実行すると、後からの書き込みが先の変更を含まずに
@@ -252,15 +255,50 @@ export async function writeAppPrefs(
  * 書き込み、初回ガイドも別に書き込むため、メインプロセスの入り口でこの関数を通して直列化する。
  * 前の書き込みが失敗しても次の書き込みは実行する。
  */
-export function serialAppPrefsWriter(
-  env: AppPrefsEnv,
-): (patch: Partial<AppPrefs>) => Promise<AppPrefsWriteResult> {
-  let tail: Promise<unknown> = Promise.resolve();
-  return (patch) => {
+export interface SerialAppPrefsWriter {
+  (patch: Partial<AppPrefs>): Promise<AppPrefsWriteResult>;
+  readonly hasPending: () => boolean;
+  /** 待機中に受けた書き込みも同じ上限内で待つ。false は時間切れ（書き込み成功の判定ではない）。 */
+  readonly waitForIdle: () => Promise<boolean>;
+}
+
+export function serialAppPrefsWriter(env: AppPrefsEnv): SerialAppPrefsWriter {
+  let tail: Promise<void> = Promise.resolve();
+  let pending = 0;
+  const write = (patch: Partial<AppPrefs>): Promise<AppPrefsWriteResult> => {
+    pending += 1;
     const run = tail.then(() => writeAppPrefs(env, patch));
-    tail = run.catch(() => undefined);
+    // 前の書き込みが例外でも列を止めず、未完了の数からは必ず外す。
+    const settled = (): void => { pending -= 1; };
+    tail = run.then(settled, settled);
     return run;
   };
+  const waitForIdle = async (): Promise<boolean> => {
+    if (pending === 0) return true;
+    let timedOut = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<boolean>((resolve) => {
+      timer = setTimeout(() => {
+        timedOut = true;
+        resolve(false);
+      }, APP_PREFS_QUIT_WAIT_MS);
+    });
+    try {
+      const drain = async (): Promise<boolean> => {
+        while (!timedOut) {
+          const observed = tail;
+          await observed;
+          if (timedOut) return false;
+          if (observed === tail) return true;
+        }
+        return false;
+      };
+      return await Promise.race([drain(), timeout]);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
+  };
+  return Object.assign(write, { hasPending: () => pending > 0, waitForIdle });
 }
 
 /** 設定を書き込めなかったときの、画面表示用のエラーメッセージを作成する。 */
