@@ -384,6 +384,10 @@ export const CHILD_LIST_READ_FILES = {
     reads: 4,
     why: '保存・読み込みと、保存する中身の比べ',
   },
+  'src/domain/promotion/return-land.ts': {
+    reads: 1,
+    why: '土地を集めるときに下位領域をたどる順だけ（同じ座標の別の頂点のどちらの id が残るかが、順で決まる。どの下位領域をたどるかは所属から導く）',
+  },
   'src/domain/promotion/materialize-over-time.ts': {
     reads: 4,
     why: '別の型: 年ごとの下位領域（`ChildrenAt`。森から引いたもの）',

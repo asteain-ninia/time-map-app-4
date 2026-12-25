@@ -96,6 +96,7 @@ import {
   recordedChildrenWithin,
   type ExistenceIndex,
 } from '../hierarchy/existence';
+import { orderedLike } from '../hierarchy/child-lists';
 import { buildDirectDomainShape } from './direct-domain';
 import { shareDirectDomainCrossings } from './direct-domain-crossings';
 import { deterministicMint } from './materialize-over-time';
@@ -258,7 +259,8 @@ function landUnder(
   const r = recordAt(index, id, t, existence.calendar);
   if (r === undefined) return;
   if (r.feature.kind === FEATURE_KIND.Aggregate) {
-    for (const c of recordedChildrenAt(existence, id, t)) landUnder(c, t, index, existence, seen, out, leafStays);
+    // 同じ座標に別の頂点が 2 つあるときは、先にたどった側の id が直轄領の境に残る。たどる順だけは、書かれた一覧の順に合わせる。
+    for (const c of orderedLike(recordedChildrenAt(existence, id, t), r.feature.childIds)) landUnder(c, t, index, existence, seen, out, leafStays);
     return;
   }
   if (r.feature.kind !== FEATURE_KIND.Leaf) return;
