@@ -61,7 +61,7 @@ export const REPARENT_STRINGS = {
    * 削除の確認と同じ作法で、押した結果を見せてから確定する。
    */
   detachConfirmBody:
-    'この地物はどの上位領域にも所属しなくなります。よろしいですか？',
+    '選択した地物はどの上位領域にも所属しなくなります。よろしいですか？',
   /** 確認の板の「はい」。何をするかを言い切る（「OK」にしない）。 */
   detachConfirmYes: '最上位へ移動',
   /** 確認の板の「いいえ」。確定欄の語と揃える。 */
@@ -136,6 +136,12 @@ export const REPARENT_STRINGS = {
   affiliationRemainderNotice: '残りの領域が生じる場合に備え、直轄領の名前を指定できます。',
   affiliationRemainderPreview: (ownerName: string, name: string, reused: boolean): string =>
     `${FEATURE_NAME_TEXT.quoted(ownerName)}は形を持たない集約地物に変更されます。残りの領域が生じる場合は、${reused ? 'ほかの年の直轄領を引き継ぎ、' : '新しい直轄領を作成し、'}名前は「${name}」になります。`,
+  /** 確定を試して、残りの領域が生じると分かったとき（B469）。 */
+  affiliationRemainderExists: (ownerName: string, name: string, reused: boolean): string =>
+    `${FEATURE_NAME_TEXT.quoted(ownerName)}は形を持たない集約地物に変更されます。残りの領域は${reused ? 'ほかの年の直轄領を引き継ぎ' : '新しい直轄領になり'}、名前は「${name}」になります。`,
+  /** 確定を試して、確定の年に残りの領域が生じないと分かったとき（B469）。より新しい年に生じる直轄領は記録の行が言う。 */
+  affiliationRemainderNone: (ownerName: string): string =>
+    `${FEATURE_NAME_TEXT.quoted(ownerName)}は形を持たない集約地物に変更されます。この年には、残りの領域は生じません。`,
   /** 分け残しの名前欄の読み上げ名。 */
   directDomainNameLabel: '残りの領域の名前',
 
@@ -165,16 +171,17 @@ export const REPARENT_STRINGS = {
   previewRecordsUnavailable: '記録の差分を確認できませんでした。確定時に理由を確認します。',
   /**
    * **移す地物の後の記録にも新しい所属を入れる**（B160）。素性の欄の「（○年の記録にも同じ値を
-   * 入れます）」と同じ作法で、年は 2 つまで並べ、それより多ければ件数で言う。
+   * 入れます）」と同じ作法で、年は 2 つまで並べ、それより多ければ件数で言う。`names` は、移す地物ごとに
+   * 範囲が違うときだけ渡す（{@link previewCarryStops} も同じ）。
    */
-  previewCarryLater: (years: readonly string[]): string =>
-    `移動する地物の、より新しい記録（${yearList(years)}）でも、同様に変更後の所属を適用します。`,
+  previewCarryLater: (years: readonly string[], names?: readonly string[]): string =>
+    `${names === undefined ? '移動する地物' : recordNameList(names)}の、より新しい記録（${yearList(years)}）でも、同様に変更後の所属を適用します。`,
   /**
    * 引き継ぎが止まる記録（後の記録で所属が別に決まっている・途切れの後に再び現れる、B160）。
    * そこから先は記録どおり。
    */
-  previewCarryStops: (years: readonly string[]): string =>
-    `${yearList(years)}の記録以降は、既存の所属を維持します。`,
+  previewCarryStops: (years: readonly string[], names?: readonly string[]): string =>
+    `${names === undefined ? '' : `${recordNameList(names)}は、`}${yearList(years)}の記録以降は、既存の所属を維持します。`,
   /** 形だけ無い期間を越える引き継ぎを選ばせる見出し（B389）。 */
   absenceCrossingHeading: '存在しない期間の後の所属',
   /** 移す地物が存在しなくなり、再び現れる年の知らせ（B389）。 */
@@ -193,6 +200,21 @@ export const REPARENT_STRINGS = {
    */
   previewAbsentDestination: (name: string): string =>
     `${FEATURE_NAME_TEXT.quoted(name)}は下位領域を持たないため、この年は存在しません。確定すると、この年から存在するようになります。`,
+  /** 存在しない集約地物が、確定の年より新しい年から存在するようになる（B469）。 */
+  previewExistsLater: (name: string, year: string): string =>
+    `${FEATURE_NAME_TEXT.quoted(name)}は、確定すると、${year}から存在するようになります。`,
+  /** この年に終わるはずだった集約地物が、確定すると続けて存在する（B469）。 */
+  previewExistsOn: (name: string, year: string): string =>
+    `${FEATURE_NAME_TEXT.quoted(name)}は、確定すると、${year}以降も存在し続けます。`,
+  /** 確定で存在するようになった集約地物が、後の年に再び存在しなくなる（B469）。 */
+  previewExistsUntil: (name: string, year: string): string =>
+    `${FEATURE_NAME_TEXT.quoted(name)}は、${year}から再び存在しなくなります。`,
+  /** 新しく作る上位領域が、途中だけ下位領域を持たない（B469）。 */
+  previewCreatedGap: (from: string, to: string): string =>
+    `新しく作成する上位領域は、下位領域がなくなる${from}から存在しなくなり、${to}から再び存在します。`,
+  /** 移動先が、確定の年より新しい記録で末端地物から集約地物に変わる（B469）。 */
+  previewLaterAggregate: (name: string, years: readonly string[]): string =>
+    `${FEATURE_NAME_TEXT.quoted(name)}は、より新しい記録（${yearList(years)}）で、形を持たない集約地物に変更されます。`,
   /** 取り消しの一言（どの枝でも最後に出す）。 */
   previewUndo: '元に戻す場合は Ctrl+Z を 1 回押してください。',
   /** 子を全部失って自動で消える集約地物（解体の主経路。反証 2-4）。 */

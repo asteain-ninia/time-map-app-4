@@ -1436,7 +1436,7 @@ describe('U23 手直し 2 回目 D1: 一覧で別の地物を選んだときの�
     act(() => {
       h.store.getState().setActiveFeature(asFeatureId('f-other'));
     });
-    expect(screen.getByTestId('add-draft-discard-confirm').textContent).toContain('一覧で別の地物');
+    expect(screen.getByTestId('add-draft-discard-confirm').textContent).toContain('別の地物を選択すると');
     expect(focused).toHaveLength(0); // まだ視点は動かさない
     act(() => fireEvent.click(screen.getByTestId('add-draft-discard-yes')));
     expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('0');

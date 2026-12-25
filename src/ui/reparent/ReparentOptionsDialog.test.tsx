@@ -322,6 +322,19 @@ describe('ReparentOptionsDialog — ほかの年の直轄領を使い回す（B2
     expect(preview).not.toContain('新しい末端');
   });
 
+  it('確定を試して残りの領域が生じないと分かれば、直轄領ができるとは言わない（B469）', async () => {
+    mount({
+      initialParentId: asFeatureId('lone'),
+      recordPreview: () => ({ records: () => [], outcome: { directDomainOwners: new Set<FeatureId>(), removedRecords: new Map(), lines: [] } }),
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId('reparent-preview').textContent).toContain(
+        '「leaf-lone」は形を持たない集約地物に変更されます。この年には、残りの領域は生じません。',
+      ),
+    );
+    expect(screen.getByTestId('reparent-preview').textContent).not.toContain('直轄領になり');
+  });
+
   it('名前を打つと、分け残しができる場合の名前として予告し、確定へ渡す', () => {
     const h = mount({ initialParentId: asFeatureId('lone'), ...reused });
     fireEvent.change(screen.getByTestId('reparent-direct-domain-name'), { target: { value: '新王領' } });
@@ -684,9 +697,8 @@ describe('ReparentOptionsDialog — その年に存在しない集約地物を�
     expect(screen.getByTestId('reparent-options-ineligible').textContent).toBe(
       REPARENT_STRINGS.previewIneligible('agg-gone', '循環します'),
     );
-    expect(screen.getByTestId('reparent-preview').textContent).not.toContain(
-      REPARENT_STRINGS.previewAbsentDestination('agg-gone'),
-    );
+    // 移せないので、移すとも、存在し始めるとも言わない（B469）。
+    expect(screen.getByTestId('reparent-preview').textContent).toBe('');
     fireEvent.click(screen.getByTestId('reparent-options-confirm'));
     expect(h.onConfirm).not.toHaveBeenCalled();
   });
