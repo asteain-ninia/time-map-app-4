@@ -1,4 +1,6 @@
 // B324: 本物の読み込み（ZIP→整合性検査→反映→状態行）で、知らせだけでは修復を聞かない。
+// 境の件数は、開いた記録を画面に出した後で数えるので、知らせは開いた少し後に出る。「出ない」は、開いた後の操作を
+// 済ませてから読む（開いた直後に読むと、数え終わる前なので何もしなくても通る）。
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { expect, test } from '@playwright/test';
@@ -46,6 +48,9 @@ test('通知だけの境界2組は板を出さず開く、IDと座標は変え�
     expect(await loadProject(page,clean.path)).toBe('loaded');
     await expect(page.getByTestId('repair-dialog')).toHaveCount(0);
     await expect(status).not.toContainText(INCONSISTENCY_LABEL_TEXT.unsharedSeam);
+    await jumpToYear(page,1300);
+    await expect.poll(async()=> (await projectStats(page)).featureCount).toBe(2);
+    await expect(status).not.toContainText(INCONSISTENCY_LABEL_TEXT.unsharedSeam);
   }finally{await app.close();}
 });
 
@@ -63,5 +68,6 @@ test('本当に修復が必要な行のみ聞く。境の片側が修復で除�
     await expect(page.getByTestId('statusbar-result')).not.toContainText(INCONSISTENCY_LABEL_TEXT.unsharedSeam);
     await jumpToYear(page,1200);
     await expect.poll(async()=> (await projectStats(page)).featureCount).toBe(1);
+    await expect(page.getByTestId('statusbar-result')).not.toContainText(INCONSISTENCY_LABEL_TEXT.unsharedSeam);
   }finally{await app.close();}
 });

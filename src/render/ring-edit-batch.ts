@@ -1,20 +1,20 @@
-// U25 — ring-edit (hole / enclave add) render-batch builder (FR-22 仮表示 /
-// クロージング線半透明 / FR-17 一定サイズ, 教訓 5.18 / 5.25 / 5.29).
+// U25 のリング編集（穴・飛び地の追加）用描画バッチ生成処理である。
+// FR-22 仮表示、クロージング線半透明、FR-17 一定サイズ、教訓 5.18 / 5.25 / 5.29 に対応する。
 //
-// Render layer: turns the pure ring-add draft (domain {@link RingAddDraft}) into a
-// declarative list of `DrawPrimitive`s for the MapRenderer (U17). It owns NO Canvas
-// API and NO ±360° / world↔screen math — it only describes WHAT to draw in WORLD
-// coordinates with SCREEN-fixed sizes (FR-17); U17 transforms positions,
-// wrap-replicates across the seam (FR-07) and keeps marker / line sizes constant.
+// 描画層の処理として、純粋なリング追加の作成中の形（domain の {@link RingAddDraft}）を、
+// MapRenderer（U17）向けの宣言的な `DrawPrimitive` の一覧に変換する。
+// Canvas API や ±360° の周回処理、世界座標と画面座標の変換計算は持たない。
+// 世界座標での描画内容と画面座標で固定するサイズ（FR-17）だけを記述する。
+// 座標変換、日付変更線をまたぐ複製（FR-07）、マーカーや線のサイズ固定は U17 が行う。
 //
-// Mirrors {@link buildAddPrimitives} (add-batch.ts) exactly — placed edges, the
-// translucent closing line (drawn only once ≥3 vertices via {@link canConfirm}),
-// the cursor-follow preview edge/marker, then the placed-vertex markers on top —
-// but drives on a {@link RingAddDraft} instead of an AddSession, and switches the
-// accent COLOUR by the auto-classified {@link RingAddMode} (hole vs enclave) so the
-// two 対概念 modes read differently on the map (教訓 2.10). A `null` draft yields
-// `[]` — a real, valid empty frame (教訓 5.18) — so the overlay clears itself on
-// every reset path with no clearing code.
+// 構成は {@link buildAddPrimitives}（add-batch.ts）とまったく同じで、配置済みの辺、
+// 半透明のクロージング線（{@link canConfirm} で頂点が 3 点以上のときだけ描画）、
+// カーソル追従のプレビュー用の辺とマーカー、配置済み頂点のマーカーの順に重ねる。
+// ただし、AddSession ではなく {@link RingAddDraft} を入力に取る。
+// 自動分類された {@link RingAddMode}（穴と飛び地）に応じて強調色を切り替え、
+// 対概念となる 2 つのモードを地図上で区別できるようにする（教訓 2.10）。
+// 作成中の形が `null` のときは有効な空のフレームとして `[]` を返す（教訓 5.18）。
+// これにより、消去処理を書かなくてもリセット経路すべてでオーバーレイが自動的に消える。
 
 import type { WorldCoordinate } from '../domain/coordinate';
 import { placedShortWay } from '../domain/geo/long-edge';
@@ -28,20 +28,19 @@ import {
 import type { DrawPrimitive } from './map-renderer';
 import type { WorldPoint } from './vtransform';
 
-// --- Provisional visual style (the single place ring-edit colours / sizes live) --
+// --- 仮表示の見た目（リング編集の色とサイズはここだけで定義する） ---
 //
-// FR-17: marker radius and stroke widths are SCREEN-fixed px declared once here;
-// U17 keeps them constant under zoom. The provisional style is deliberately
-// distinct from confirmed features (FR-78 仮スタイル), and the accent colour differs
-// per mode so a HOLE (穴) draft reads apart from an ENCLAVE (飛び地) draft. The
-// closing line uses a translucent stroke (spec §クロージング線半透明).
+// FR-17 により、マーカーの半径と線の太さは画面座標で固定の px 値としてここで 1 度だけ宣言する。
+// 拡大縮小時に一定サイズを保つのは U17 の役割である。仮表示の見た目は確定済みの地物と意図的に区
+// 別してある（FR-78 仮スタイル）。また、穴と飛び地の作成中の形を見分けられるよう、
+// モードごとに強調色を変える。クロージング線は半透明にする（仕様 §クロージング線半透明）。
 
 export interface RingEditStyle {
-  /** Hole-mode accent (edges + placed markers). */
+  /** 穴モードの強調色。辺と配置済みマーカーに使う。 */
   readonly holeStroke: string;
-  /** Enclave-mode accent (edges + placed markers). */
+  /** 飛び地モードの強調色。辺と配置済みマーカーに使う。 */
   readonly enclaveStroke: string;
-  /** Cursor-follow preview marker fill (the live hover point). */
+  /** カーソルに追従するプレビュー用マーカーの塗り色。現在のホバー位置を示す。 */
   readonly previewMarkerFill: string;
   readonly edgeWidthPx: number;
   readonly previewWidthPx: number;
@@ -49,7 +48,7 @@ export interface RingEditStyle {
   readonly markerRadiusPx: number;
 }
 
-/** Default provisional ring-edit style (overridable; e.g. project theme). */
+/** リング編集の仮表示に使う既定のスタイル。プロジェクトのテーマなどで上書きできる。 */
 export const DEFAULT_RING_EDIT_STYLE: RingEditStyle = {
   holeStroke: '#6a1b9a',
   enclaveStroke: '#00838f',
@@ -65,25 +64,25 @@ function toWorldPoint(c: WorldCoordinate): WorldPoint {
 }
 
 /**
- * The accent stroke for the draft's mode. Before the first click the mode is null
- * (undecided) — we fall back to the enclave accent so the first placed vertex still
- * draws (the first click freezes the mode; 教訓 5.18 the undecided state is explicit).
+ * 作成中の形のモードに応じた強調色を返す。最初のクリック前はモードが null で未確定のため、
+ * 代わりの値として飛び地モードの強調色を使い、最初の頂点も描画されるようにする。
+ * 最初のクリックでモードが確定する。未確定状態を明示的に扱う点は教訓 5.18 に従う。
  */
 function accentStroke(mode: RingAddMode | null, style: RingEditStyle): string {
   return mode === RING_ADD_MODE.Hole ? style.holeStroke : style.enclaveStroke;
 }
 
 /**
- * A translucent copy of an accent stroke for the closing line (spec §クロージング線
- * 半透明). Kept as one derivation so hole / enclave closing lines match their edges.
+ * クロージング線に使う半透明の強調色を作る（仕様 §クロージング線半透明）。
+ * 穴と飛び地のどちらでもクロージング線が辺の色とそろうよう、導出処理をここにまとめている。
  */
 function translucent(stroke: string): string {
-  return `${stroke}66`; // 8-bit hex alpha ≈ 0.4 — visually distinct half-open ring.
+  return `${stroke}66`; // 8 ビット 16 進の不透明度で約 0.4 にし、半開きのリングを区別する。
 }
 
-// --- Per-part builders (mirror add-batch.ts) --------------------------------
+// --- 部品ごとの描画要素生成（add-batch.ts と同じ構成） ----------------------
 
-/** Markers for every placed vertex (provisional style, mode accent). */
+/** 配置済みの全頂点のマーカーを生成する。仮表示スタイルとモードごとの強調色を使う。 */
 function markerPrimitives(draft: RingAddDraft, style: RingEditStyle): DrawPrimitive[] {
   const fill = accentStroke(draft.mode, style);
   return draft.vertices.map((c) => ({
@@ -94,7 +93,7 @@ function markerPrimitives(draft: RingAddDraft, style: RingEditStyle): DrawPrimit
   }));
 }
 
-/** The polyline through the placed vertices in order (≥2 vertices). */
+/** 配置済みの頂点を順に結ぶ折れ線を生成する。頂点が 2 点以上のときに描画する。 */
 function placedEdgePrimitives(draft: RingAddDraft, style: RingEditStyle): DrawPrimitive[] {
   if (draft.vertices.length < 2) return [];
   return [
@@ -108,9 +107,9 @@ function placedEdgePrimitives(draft: RingAddDraft, style: RingEditStyle): DrawPr
 }
 
 /**
- * The cursor-follow preview edge from the last placed vertex to the current preview
- * point + a preview marker. Drawn only when there is at least one placed vertex AND
- * a preview point (教訓 5.18: "placed, no hover yet" draws no edge).
+ * 最後に配置した頂点から現在のプレビュー点への追従辺と、プレビュー用マーカーを生成する。
+ * 辺は配置済み頂点が 1 点以上あり、かつプレビュー点があるときだけ描画する（教訓 5.18: 配置済みだが
+ * ホバー前の状態では辺を描画しない）。
  */
 function previewPrimitives(draft: RingAddDraft, style: RingEditStyle): DrawPrimitive[] {
   if (draft.preview === null) return [];
@@ -135,10 +134,9 @@ function previewPrimitives(draft: RingAddDraft, style: RingEditStyle): DrawPrimi
 }
 
 /**
- * The TRANSLUCENT closing line from the last placed vertex back to the first (spec
- * §クロージング線半透明). Drawn only once the ring is closable (≥3 vertices via
- * {@link canConfirm}) so the closing edge is a real edge, not a degenerate loop on
- * 1–2 points (教訓 5.18).
+ * 最後に配置した頂点から最初の頂点へ戻る半透明のクロージング線を生成する（仕様 §クロージング線
+ * 半透明）。{@link canConfirm} により頂点が 3 点以上でリングを閉じられるときだけ描画し、
+ * 1〜2 点でつぶれたループを描画しないようにする（教訓 5.18）。
  */
 function closingPrimitives(draft: RingAddDraft, style: RingEditStyle): DrawPrimitive[] {
   if (!canConfirm(draft)) return [];
@@ -155,15 +153,15 @@ function closingPrimitives(draft: RingAddDraft, style: RingEditStyle): DrawPrimi
   ];
 }
 
-// --- Whole-draft batch ------------------------------------------------------
+// --- 作成中の形全体の描画バッチ ---------------------------------------------
 
 /**
- * Build the full provisional ring-edit primitive list from the draft, back-to-front:
- * placed edges, then the translucent closing line, then the cursor preview
- * edge/marker, then the placed-vertex markers on top. A `null` draft (no ring-add in
- * progress) yields `[]` — a real, valid empty frame (教訓 5.18), never skipped by a
- * falsy short-circuit. All sizes are screen-fixed (FR-17); U17 transforms /
- * seam-replicates (FR-07).
+ * 作成中の形から仮表示の描画要素一覧を奥から手前の順で生成する。
+ * 順序は配置済みの辺、半透明のクロージング線、カーソル追従のプレビュー用の辺とマーカー、
+ * 配置済み頂点のマーカーである。作成中の形が `null`（リング追加が進行中でない状態）のときは、
+ * falsy な値で処理を飛ばさず、有効な空のフレームとして `[]` を返す（教訓 5.18）。
+ * サイズはすべて画面座標で固定する（FR-17）。座標変換と日付変更線をまたぐ複製は U17 が行う
+ * （FR-07）。
  */
 export function buildRingEditPrimitives(
   draft: RingAddDraft | null,

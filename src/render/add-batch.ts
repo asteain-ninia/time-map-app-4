@@ -1,26 +1,24 @@
-// U23 — add-session render-batch builder (FR-78 仮表示 / クロージング線半透明 /
-// FR-17 一定サイズ, 教訓 5.18 / 5.25 / 5.29).
+// U23 の追加セッション用描画バッチ作成処理（FR-78 仮表示 / クロージング線半透明 / FR-17 一定
+// サイズ、教訓 5.18 / 5.25 / 5.29）。
 //
-// Render layer: turns the pure add-session state (domain) into a declarative
-// list of `DrawPrimitive`s for the MapRenderer (U17). It owns NO Canvas API and
-// NO ±360° / world↔screen math — it only describes WHAT to draw in WORLD
-// coordinates with SCREEN-fixed sizes (FR-17); U17 transforms positions,
-// wrap-replicates across the seam (FR-07) and keeps marker / line sizes constant.
+// 描画層であり、ドメインの純粋な追加セッション状態を `MapRenderer`（U17）向けの宣言的な
+// `DrawPrimitive` 一覧に変換する。Canvas API や ±360° の周回処理、世界座標と画面座標の変換は
+// 持たない。ここでは画面座標で固定したサイズ（FR-17）を用いて、世界座標で何を描くかだけを記述する。
+// 位置の変換、日付変更線をまたぐ複製描画（FR-07）、マーカーと線のサイズ固定は U17 が担当する。
 //
-// The provisional add visuals are drawn in a style VISUALLY DISTINCT from
-// confirmed features (spec §仮スタイル, FR-78), declared once here. For a FACE add,
-// the CLOSING line (last vertex back to the start) is drawn TRANSLUCENT and DASHED
-// (spec §クロージング線半透明) and only once a ring is closable (≥3 vertices) —
-// 教訓 5.18 (drawn only when the closing edge is a real edge, not a degenerate
-// self-loop). 増分 3 で足したもの（この見出しが古いまま残っていたので書き足した）:
-// **半透明の下塗り**（N-15。いま確定したらこうなる形）、**琥珀の輪**（吸着の予告）、
-// **赤い長辺**（N-51。1 辺で経度 180 度以上を渡る辺）。置いた辺は実線のままである。
-// The render layer subscribes to the session state directly so the 60FPS draw path
-// never rides a React re-render (技術方針 2.3 / 2.5).
+// 追加中の仮表示のスタイルはここで 1 か所に定義し、確定済みの地物と見分けがつく見た目にする（仕様
+// §仮スタイル、FR-78）。面情報の追加では、クロージング線（最後の頂点から最初の頂点へ戻る辺）を
+// 半透明の破線で描く（仕様 §クロージング線半透明）。描くのはリングを閉じられる頂点数（3 点以上）に
+// 達したときだけとする（教訓 5.18）。つぶれた自己ループではなく、実際の辺になるときだけ
+// 描くためである。増分 3 で追加された要素として、半透明の下塗り（N-15。
+// いま確定した場合の形）、琥珀の輪（吸着の予告）、赤い長辺（N-51。
+// 1 辺で経度 180 度以上を渡る辺）がある。この見出しが古いまま残っていたため追記した。
+// 置いた辺は実線のまま描く。描画層はセッション状態を直接購読し、60FPS の描画経路で React の再描画を
+// 経由しないようにしている（技術方針 2.3 / 2.5）。
 //
-// 教訓 5.25: the provisional preview edge (cursor-follow) is drawn for line / face
-// only — a point has no edge — and a face's closing line is NOT widened to lines
-// / points (a line has no closing edge by definition).
+// 教訓 5.25: カーソル追従の仮表示辺は線情報と面情報だけに描き、点情報には描かない。
+// 点情報には辺がないためである。また、面情報のクロージング線は線情報や点情報に広げない。
+// 線情報には定義上クロージング線が存在しないためである。
 
 import {
   ADD_TOOL_KIND,
@@ -36,63 +34,64 @@ import { placedShortWay } from '../domain/geo/long-edge';
 import type { DrawPrimitive } from './map-renderer';
 import type { WorldPoint } from './vtransform';
 
-// --- Provisional visual style (the single place add colours / sizes live) ----
+// --- 仮表示の視覚スタイル（色とサイズを 1 か所で定義） ----------------------
 //
-// FR-17: marker radius and stroke widths are SCREEN-fixed px declared once here;
-// U17 keeps them constant under zoom. The provisional style is deliberately
-// distinct from confirmed features (FR-78 仮スタイル). The closing line uses a
-// translucent stroke (spec §クロージング線半透明).
+// FR-17 に基づき、マーカー半径と線幅は画面座標で固定の px 値としてここで 1 か所に定義する。
+// ズームしても U17 がサイズを一定に保つ。仮表示のスタイルは確定済みの地物と意図的に区別する（FR-78
+// 仮スタイル）。クロージング線には半透明のストロークを使う（仕様 §クロージング線半透明）。
 
 export interface AddStyle {
-  /** Provisional edge stroke (placed edges + cursor preview), distinct accent. */
+  /**
+   * 仮表示の辺のストローク色。置いた辺とカーソル追従の辺に使い、確定済みと区別できる強調色にする。
+   */
   readonly edgeStroke: string;
-  /** Provisional vertex marker fill. */
+  /** 仮表示の頂点マーカーの塗りつぶし色。 */
   readonly markerFill: string;
-  /** Cursor-follow preview marker fill (the live hover point). */
+  /** カーソル追従の仮表示マーカーの塗りつぶし色。現在のホバー位置に示す。 */
   readonly previewMarkerFill: string;
-  /** Translucent closing-line stroke for a face (spec §クロージング線半透明). */
+  /** 面情報の半透明クロージング線のストローク色（仕様 §クロージング線半透明）。 */
   readonly closingStroke: string;
   readonly edgeWidthPx: number;
   readonly previewWidthPx: number;
   readonly closingWidthPx: number;
   readonly markerRadiusPx: number;
   /**
-   * N-15: 描いている最中の面の**塗り**（半透明）。「閉じたらどんな形になるか」が
-   * 線だけでは読めなかったので、確定前から面として見えるようにする。
+   * N-15: 作成中の面の半透明の塗りつぶし色。線だけでは閉じたときの形が読み取りにくいため、
+   * 確定前から面として見えるようにする。
    */
   readonly draftFill: string;
-  /** 閉じる辺の破線パターン（CSS px）。実線の placed edge と見分けるため。 */
+  /** クロージング線の破線パターン（CSS px）。実線で描く置いた辺と区別するために使う。 */
   readonly closingDashPx: readonly number[];
   /**
-   * 吸着の予告（琥珀の輪）。**置かれる場所**（吸着後の座標）に描く同心円で、
-   * 「押した場所」ではないことが目で分かるようにする（設計書 §E.1 の V2）。
+   * 吸着の予告である「琥珀の輪」のストローク色。実際に置かれる吸着後の座標に同心円を描き、
+   * クリックした場所ではないことが視覚的に分かるようにする（設計書 §E.1 の V2）。
    */
   readonly snapRingStroke: string;
   readonly snapRingRadiusPx: number;
   readonly snapRingWidthPx: number;
   /**
-   * N-51: 1 辺で経度 180 度以上を渡る辺を**赤く**する（技術方針 §6.8 の表現限界）。
-   * 確定も止まるが、止まる前に見えていなければ直しようがない。
+   * N-51: 1 辺で経度 180 度以上を渡る辺を赤く描く色（技術方針 §6.8 の表現限界）。
+   * 確定も止まるが、止まる前に見えていなければ利用者が修正できない。
    */
   readonly longEdgeStroke: string;
   readonly longEdgeWidthPx: number;
 }
 
-/** Default provisional add style (overridable; e.g. project theme). */
+/** 仮表示の既定スタイル。プロジェクトのテーマなどで上書きできる。 */
 export const DEFAULT_ADD_STYLE: AddStyle = {
   edgeStroke: '#e65100',
   markerFill: '#e65100',
   previewMarkerFill: '#ff9800',
-  // rgba alpha < 1 ⇒ the closing line is半透明 (spec §FR-78).
+  // rgba のアルファ値が 1 未満のため、クロージング線は半透明になる（仕様 §FR-78）。
   closingStroke: 'rgba(230, 81, 0, 0.55)',
   edgeWidthPx: 2,
   previewWidthPx: 1.5,
   closingWidthPx: 1.5,
   markerRadiusPx: 5,
-  // N-15: 確定前の面を薄く塗る。確定後の地物より薄くして「まだ仮」であることを保つ。
+  // N-15: 確定前の面を薄く塗る。確定後の地物より薄くして、仮表示であることを示す。
   draftFill: 'rgba(230, 81, 0, 0.16)',
   closingDashPx: [6, 4],
-  // 琥珀（amber 500 相当）。設計書 §E.1 の V2「琥珀の輪」。
+  // 琥珀色（amber 500 相当）。設計書 §E.1 の V2「琥珀の輪」に対応する。
   snapRingStroke: '#ffb300',
   snapRingRadiusPx: 9,
   snapRingWidthPx: 2,
@@ -108,9 +107,9 @@ function placedToWorldPoints(vertices: readonly PlacedVertex[]): WorldPoint[] {
   return vertices.map((v) => toWorldPoint(v.coordinate));
 }
 
-// --- Per-part builders ------------------------------------------------------
+// --- 部位ごとの生成関数 -----------------------------------------------------
 
-/** Markers for every placed vertex (provisional style). */
+/** 置いた全頂点の仮表示マーカーを生成する。 */
 function markerPrimitives(
   vertices: readonly PlacedVertex[],
   style: AddStyle,
@@ -123,7 +122,7 @@ function markerPrimitives(
   }));
 }
 
-/** The polyline through the placed vertices in order (≥2 vertices). */
+/** 置いた頂点を順に結ぶポリラインを生成する（2 頂点以上）。 */
 function placedEdgePrimitives(
   vertices: readonly PlacedVertex[],
   style: AddStyle,
@@ -140,10 +139,10 @@ function placedEdgePrimitives(
 }
 
 /**
- * The cursor-follow preview edge from the last placed vertex to the current
- * preview point + a preview marker (line / face only; 教訓 5.25 point has no
- * edge). Drawn only when there is at least one placed vertex AND a preview point
- * (教訓 5.18: "placed, no hover yet" is a valid intermediate that draws no edge).
+ * 最後に置いた頂点から現在の仮表示位置へのカーソル追従辺と、仮表示マーカーを生成する。
+ * 対象は線情報と面情報だけであり、辺のない点情報には描かない（教訓 5.25）。
+ * 描くのは置いた頂点が 1 つ以上あり、かつ仮表示位置が存在するときだけとする（教訓 5.18）。
+ * 頂点を置いた直後でホバーがまだない状態は、辺を描かない正常な中間状態である。
  */
 function previewPrimitives(session: AddSession, style: AddStyle): DrawPrimitive[] {
   if (session.tool === ADD_TOOL_KIND.Point) return [];
@@ -152,9 +151,9 @@ function previewPrimitives(session: AddSession, style: AddStyle): DrawPrimitive[
   const at = placedShortWay(last?.coordinate, session.preview);
   const out: DrawPrimitive[] = [];
   if (last !== undefined) {
-    // N-51: **打つ前から赤くする。** 打ってから赤くなるのでは「途中に点を打ってください」
-    // の案内が手遅れになる（一度戻す手間が要る）。判定はドメインの 1 本を使う
-    // （確定の関門と同じ規則 ―― 教訓 5.29）。
+    // N-51: 頂点を打つ前から赤くする。打ってから赤くなるのでは「途中に点を打ってください」の案内が
+    // 手遅れになり、一度戻す手間がかかる。判定には確定時の検査と同じドメインの規則を 1 本だけ使う
+    // （教訓 5.29）。
     const tooLong =
       longEdgeStartIndexes([last.coordinate, at], false).length > 0;
     out.push({
@@ -174,10 +173,10 @@ function previewPrimitives(session: AddSession, style: AddStyle): DrawPrimitive[
 }
 
 /**
- * The TRANSLUCENT closing line from the last placed vertex back to the first
- * (face only; spec §クロージング線半透明). Drawn only once the ring is closable
- * (≥3 vertices via {@link canConfirm}) so the closing edge is a real edge, not a
- * degenerate loop on 1–2 points (教訓 5.18).
+ * 最後に置いた頂点から最初の頂点へ戻る半透明のクロージング線を生成する（面情報のみ。
+ * 仕様 §クロージング線半透明）。{@link canConfirm} でリングを閉じられる頂点数（3 点以上）に
+ * 達したことを確認したときだけ描く。1〜2 点でつぶれたループを描かず、実際の辺になるときだけ
+ * 描くためである（教訓 5.18）。
  */
 function closingPrimitives(session: AddSession, style: AddStyle): DrawPrimitive[] {
   if (session.tool !== ADD_TOOL_KIND.Face) return [];
@@ -197,13 +196,13 @@ function closingPrimitives(session: AddSession, style: AddStyle): DrawPrimitive[
 }
 
 /**
- * N-15: 描いている最中の面の**塗り**（半透明）。
+ * N-15: 作成中の面の半透明の塗りつぶしを生成する。
  *
- * **`canConfirm` とは数え方が違う**（増分 3 の手直し。コメントが実物と食い違っていた）。
- * ここはカーソルが乗っている preview の点も輪郭に**含めて** 3 点あるかを見るので、
- * **置いた頂点 2 個＋カーソル 1 点でも塗りが出る** ―― 「いま確定したらこの形になる」を
- * 見せるのが目的なので、それが正しい。`canConfirm`（`domain/add/session.ts`）は
- * **置いた頂点だけ**を数えるので、この塗りが出ていても確定ボタンはまだ押せない。
+ * `canConfirm` とは頂点の数え方が異なる（増分 3 で実態に合わせて修正済み）。
+ * ここはカーソルが乗っている仮表示の点も外周に含めて 3 点あるかを調べるため、
+ * 置いた頂点が 2 個とカーソル 1 点でも塗りが出る。いま確定した場合の形を見せるのが目的であるため、
+ * この挙動が正しい。`canConfirm`（`domain/add/session.ts`）は置いた頂点だけを数えるため、
+ * この塗りが出ていても確定ボタンはまだ押せない。
  */
 function draftFillPrimitives(session: AddSession, style: AddStyle): DrawPrimitive[] {
   if (session.tool !== ADD_TOOL_KIND.Face) return [];
@@ -216,11 +215,12 @@ function draftFillPrimitives(session: AddSession, style: AddStyle): DrawPrimitiv
 }
 
 /**
- * N-51: 1 辺で経度 180 度以上を渡る辺を赤く塗り直す（技術方針 §6.8）。判定は
- * ドメインの {@link longEdgeStartIndexes} 1 本だけを呼ぶ（教訓 5.29 単一真実源）ので、
- * 「確定は止まるのに赤くならない」食い違いが起きない。**確定と同じ列**（打った頂点＋
- * 面なら閉じる辺）を見る。カーソル追従の preview 辺は確定の対象ではないので
- * {@link previewPrimitives} が同じ規則で別に見る（打つ前から赤くする）。
+ * N-51: 1 辺で経度 180 度以上を渡る辺を赤く描き直す（技術方針 §6.8）。
+ * 判定にはドメインの {@link longEdgeStartIndexes} だけを呼び、規則を 1 か所で定義する
+ * （教訓 5.29）。これにより、確定は止まるのに赤くならない食い違いを防ぐ。
+ * ここでは確定時と同じ頂点列（置いた頂点と、面情報ならクロージング線）を見る。
+ * カーソル追従の仮表示辺は確定の対象外であるため、{@link previewPrimitives} が同じ規則で別に
+ * 判定して打つ前から赤くする。
  */
 function longEdgePrimitives(session: AddSession, style: AddStyle): DrawPrimitive[] {
   const coords = session.vertices.map((v) => v.coordinate);
@@ -236,15 +236,15 @@ function longEdgePrimitives(session: AddSession, style: AddStyle): DrawPrimitive
 }
 
 /**
- * 吸着の予告（琥珀の輪）。**置かれる場所**（＝吸着後の座標）に描く。共有相手が居るとき
- * ―― 既存の頂点へ吸い付いているとき ―― だけ出す。グリッド吸着や素の座標では輪を出さない
- * （予告したい事実は「共有になる」ことそのものだから）。
+ * 吸着の予告である「琥珀の輪」を生成する。実際に置かれる吸着後の座標に描く。
+ * 既存の頂点に吸着して共有頂点になる候補があるときだけ表示し、グリッドへの吸着や通常の座標では
+ * 出さない。共有になることを予告するための表示だからである。
  *
- * 部品は既存の {@link HandlePrimitive}（`handleKind: 'vertex'`）を **塗り透明**で使う。
- * 透明な円を塗ってから縁を描くので、結果は純粋な輪になる。新しい primitive 種別を足さずに
- * 済み、しかも半径・線幅が画面固定（FR-17）という性質をそのまま受け取れる。
- * 追加の道具を構えている間しか出ないので、編集モードのハンドル数を数える E2E とは
- * そもそも同じ画面に並ばない。
+ * 描画要素には既存の {@link HandlePrimitive}（`handleKind: 'vertex'`）を塗りの透明な状態で
+ * 流用する。透明な円を塗ってから縁を描くことで、純粋な輪になる。
+ * 新しい描画要素の種類を増やさずに済み、半径と線幅が画面固定（FR-17）である性質もそのまま使える。
+ * 追加ツールの選択中しか出ないため、編集モードのハンドル数を数える E2E テストとは同じ画面に
+ * 表示されない。
  */
 function snapRingPrimitives(session: AddSession, style: AddStyle): DrawPrimitive[] {
   const snap = session.previewSnap;
@@ -263,22 +263,23 @@ function snapRingPrimitives(session: AddSession, style: AddStyle): DrawPrimitive
   ];
 }
 
-// --- Whole-session batch ----------------------------------------------------
+// --- セッション全体の描画バッチ ---------------------------------------------
 
 /**
- * Build the full provisional add primitive list from the session, back-to-front
- * (増分 3 で 4 段 → 7 段になった。列挙が古いまま残っていたのを直した):
- *   1. 面の下塗り（N-15。いま確定したらこうなる形）
- *   2. 置いた辺
- *   3. 閉じる辺（面。半透明の破線）
- *   4. カーソル追従の辺 / 目印
- *   5. 半周以上を渡る辺の赤い描き直し（N-51）
- *   6. 置いた頂点の目印
- *   7. 吸着の予告（琥珀の輪。最前面 ―― 置かれる場所を隠さない）
+ * セッションから仮表示の描画要素一式を奥から手前の順で組み立てる（増分 3 で 4 段から 7 段になった。
+ * 古い列挙を修正済み）。
  *
- * A `null` session (no add in progress) yields `[]` — a real, valid empty frame
- * (教訓 5.18), never skipped by a falsy short-circuit. All sizes are screen-fixed
- * (FR-17); U17 transforms / seam-replicates (FR-07).
+ * - 面の下塗り（N-15。いま確定した場合の形）
+ * - 置いた辺
+ * - クロージング線（面情報。半透明の破線）
+ * - カーソル追従の辺とマーカー
+ * - 半周以上を渡る辺の赤い描き直し（N-51）
+ * - 置いた頂点のマーカー
+ * - 吸着の予告である「琥珀の輪」（最前面。置かれる場所を隠さない）
+ *
+ * セッションが `null`（追加作業中でない状態）のときは空配列 `[]` を返す。
+ * これは有効な空のフレームであり（教訓 5.18）、falsy 判定による短絡で飛ばさない。
+ * サイズはすべて画面固定（FR-17）であり、座標変換と日付変更線をまたぐ複製は U17 が行う（FR-07）。
  */
 export function buildAddPrimitives(
   session: AddSession | null,
@@ -286,15 +287,16 @@ export function buildAddPrimitives(
 ): DrawPrimitive[] {
   if (session === null) return [];
   return [
-    // N-15: いちばん下に「いま確定したらこうなる」塗り。線だけでは形が読めなかった。
+    // N-15: いちばん下に、いま確定した場合の形の塗りを描く。
+    // 線だけでは形が読み取りにくいためである。
     ...draftFillPrimitives(session, style),
     ...placedEdgePrimitives(session.vertices, style),
     ...closingPrimitives(session, style),
     ...previewPrimitives(session, style),
-    // N-51: 半周以上を渡る辺は、上から赤で描き直して目立たせる（確定も止まる）。
+    // N-51: 半周以上を渡る辺は上から赤で描き直して目立たせる。この状態の辺があると確定も止まる。
     ...longEdgePrimitives(session, style),
     ...markerPrimitives(session.vertices, style),
-    // 吸着の予告は最前面（置かれる場所を隠さない）。
+    // 吸着の予告は最前面に描き、置かれる場所を隠さないようにする。
     ...snapRingPrimitives(session, style),
   ];
 }
