@@ -319,10 +319,11 @@ test.describe('B-8 / B-9 — 印の寿命', () => {
     const { app, page } = await launchApp();
     try {
       await nested(page, 2, [1000], 1300);
+      // 外の国を 1300 年で終わらせ、1200 年でチェックを付けて 1400 年へ動かすと、外の国のチェックは外れる。
+      await endHere(page, OUTSIDER_NAME, OUTSIDER_ID);
+      await jumpToYear(page, 1200);
       await markRow(page, childName(0), childId(0));
       await markRow(page, OUTSIDER_NAME, OUTSIDER_ID);
-      // 外の国を 1300 年で終わらせ、1400 年へ動かすと、外の国の印は外れる。
-      await endHere(page, OUTSIDER_NAME, OUTSIDER_ID);
       await jumpToYear(page, 1400);
       const result = page.getByTestId('statusbar-result');
       await expect(result).toContainText('1400年');
