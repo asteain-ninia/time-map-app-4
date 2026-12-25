@@ -11,12 +11,14 @@
 // `ShapeDraft` need not re-check the minimums (不正状態を表現不能, 技術方針 2.1).
 
 import type { WorldCoordinate } from '../coordinate';
-import { closingEdgeCirclesWorld, longEdgeStartIndexes, MAX_EDGE_LON_SPAN_DEG } from '../geo/long-edge';
+import { longEdgeStartIndexes, MAX_EDGE_LON_SPAN_DEG } from '../geo/long-edge';
 import { samePointAcrossSeam } from '../geo/seam';
 import { ringHasNoArea, ringSelfIntersects } from '../geometry/predicates';
 import { ringOverlapsOwnWorldTurn } from '../geometry/ring-flaws';
 import type { GeoRing } from '../geometry/types';
+import type { PoleSide } from '../ring';
 
+import { CIRCLING_PROBLEM, circlingProblem, readCircling } from './circling-draft';
 import {
   ADD_TOOL_KIND,
   minVerticesFor,
@@ -34,6 +36,7 @@ import {
  *   - line: an ordered path of ≥2 coordinates,
  *   - face: a ring of ≥3 coordinates (the closing edge back to index 0 is
  *     implicit — the ring is NOT stored with a duplicate closing point).
+ *     世界を一周する輪郭なら `circlingSide`（土地の側）を持ち、点は 1 個でもよい。
  *
  * Shared-candidate ids (from snapping onto existing vertices) ride alongside per
  * coordinate so confirmation can build shared-vertex links (FR-30〜33).
@@ -49,7 +52,8 @@ export type ShapeDraft =
     }
   | {
       readonly kind: typeof ADD_TOOL_KIND.Face;
-      readonly vertices: readonly PlacedVertex[]; // length ≥3
+      readonly vertices: readonly PlacedVertex[]; // length ≥3（一周の輪郭は ≥1）
+      readonly circlingSide?: PoleSide;
     };
 
 /** The plain coordinate path of a draft (no closing duplicate for faces). */
@@ -79,10 +83,10 @@ export function draftLookupCoordinates(draft: ShapeDraft): readonly WorldCoordin
  * user mistake (under-vertex / self-intersection).
  */
 export const SHAPE_REJECT = {
+  /** 一周の輪郭を断る理由。自己交差は普通の輪郭と同じ理由で言う（FR-25）。 */
+  ...CIRCLING_PROBLEM,
   /** Fewer vertices than the tool's minimum (line <2 / face <3). */
   TooFewVertices: 'too-few-vertices',
-  /** The face ring self-intersects (FR-25 / 受け入れ基準 1). */
-  SelfIntersecting: 'self-intersecting',
   /**
    * 面積が無い（増分 3 の手直し D7。バグ狩り #11）。3 点が一直線に並んだ形は
    * **自己交差ではない**。取り違えると「交差しない形にしてください」と案内されて、
@@ -98,13 +102,6 @@ export const SHAPE_REJECT = {
    * 打てば（1 辺あたり 180 度未満になれば）同じ形が表現できる。
    */
   LongEdge: 'long-edge',
-  /**
-   * 最後の点から最初の点へ閉じる辺が 180 度を超える、世界を一周する形（FR-07。B660）。極を囲む輪がこの形になる。
-   * 平らな輪として測ると、緯度のそろった輪は「面積が無い」、緯度の上下する輪は「自己交差」と出るので、
-   * それらより先に見分ける。閉じる辺には頂点を配置できないので、{@link SHAPE_REJECT.LongEdge} とは別の案内
-   * （最初の点の側へ戻る頂点を配置する。極を含む面は地図の端に沿って戻る）を出す。
-   */
-  WorldCircling: 'world-circling',
   RepeatedSharedLineVertex: 'repeated-shared-line-vertex',
 } as const;
 
@@ -172,12 +169,24 @@ function faceHasNoArea(vertices: readonly PlacedVertex[], ring: GeoRing): boolea
  *   - line: ≥2 vertices,
  *   - face: ≥3 vertices AND the ring must not self-intersect (delegated to U06's
  *     `ringSelfIntersects`, 教訓 5.30 — the algorithm is not re-implemented here).
+ *     世界を一周する輪郭は、平らな輪として測ると面積が無い・自己交差と読まれるので、`circling-draft.ts` の
+ *     決まりで先に確かめる（FR-07。B660）。
  *
  * Returns a discriminated {@link ConfirmResult}; never throws for an expected
  * user mistake. The minimum is read from {@link minVerticesFor} so the gate and
  * the message share one source (単一の真実源).
  */
 export function confirmShape(session: AddSession): ConfirmResult {
+  const circling = readCircling(session);
+  if (circling !== null) {
+    const kind = circlingProblem(circling);
+    return kind === null
+      ? {
+          status: CONFIRM_STATUS.Ok,
+          draft: { kind: ADD_TOOL_KIND.Face, vertices: circling.vertices, circlingSide: circling.ring.poleSide },
+        }
+      : { status: CONFIRM_STATUS.Rejected, rejection: { kind } };
+  }
   const required = minVerticesFor(session.tool);
   const actual = session.vertices.length;
   if (actual < required) {
@@ -207,14 +216,6 @@ export function confirmShape(session: AddSession): ConfirmResult {
 
   if (session.tool === ADD_TOOL_KIND.Face) {
     const ring = toGeoRing(session.vertices);
-    // 世界を一周する形は、その理由で断る（FR-07。B660）。一直線と自己交差の判定は、この輪を最後の点から最初の点へ
-    // 地図を横切って戻る平らな輪として測るので、先に見ると的外れな案内になる。
-    if (closingEdgeCirclesWorld(ring)) {
-      return {
-        status: CONFIRM_STATUS.Rejected,
-        rejection: { kind: SHAPE_REJECT.WorldCircling },
-      };
-    }
     // **一直線を先に見分ける**（D7）。一直線に並んだ点は自己交差ではないので、
     // 順番を逆にすると「交差しない形にしてください」という的外れな案内になる
     // （自己交差の判定は一直線も「交差」と答えるため）。

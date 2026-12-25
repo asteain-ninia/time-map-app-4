@@ -132,6 +132,8 @@ function mountApp(
     readonly startProcessWithProgress?: AddToolControllerProps<S>['startProcessWithProgress'];
     /** 既存の頂点への吸着の当たり判定（既定は無し）。 */
     readonly resolveProximity?: AddToolControllerProps<S>['resolveProximity'];
+    /** この年の面の候補と、点を全部含む面（既定は無し）。 */
+    readonly parents?: Pick<AddToolControllerProps<S>, 'parentCandidates' | 'facesContaining'>;
   } = {},
 ): Harness {
   const store = createSessionStore<S>({
@@ -194,6 +196,7 @@ function mountApp(
           {...(extra.onPendingNavigationLost ? { onPendingNavigationLost: extra.onPendingNavigationLost } : {})}
           {...(extra.onFocusSelection ? { onFocusSelection: extra.onFocusSelection } : {})}
           {...(extra.onModalChange ? { onModalChange: extra.onModalChange } : {})}
+          {...extra.parents}
           {...(extra.resolveProximity ? { resolveProximity: extra.resolveProximity } : {})}
         />
       }
@@ -2183,5 +2186,86 @@ describe('B4 progress: mounted add property form', () => {
     fireEvent.click(screen.getByTestId('add-save'));
     expect(h.committedInfo).toHaveLength(1);
     expect(screen.queryByTestId('add-save-busy')).not.toBeInTheDocument();
+  });
+});
+
+describe('世界を一周する輪郭（FR-07）', () => {
+  const COAST = [[-150, 62], [-90, 55], [-30, 66], [30, 50], [90, 64], [150, 58]] as const;
+  const target = (): string => screen.getByTestId('option-bar-target').textContent ?? '';
+  const click = (testId: string): void => {
+    act(() => {
+      fireEvent.click(screen.getByTestId(testId));
+    });
+  };
+  const start = (): Harness => {
+    const h = mountApp();
+    selectTool('tool-add.area');
+    return h;
+  };
+  const savedSide = (h: Harness): unknown => {
+    click('add-complete');
+    click('add-save');
+    const feature = h.proposals[0]!.snapshot.feature;
+    return 'shape' in feature ? feature.shape?.rings[0]?.circlingSide : undefined;
+  };
+
+  it('1 点を置いて［一周の輪郭にする］→［反対側にする］→ 確定で、選んだ側の一周の輪を保存に渡す', () => {
+    const h = start();
+    expect(screen.queryByTestId('add-circle-world')).toBeNull();
+    clickMap(20, -60);
+    expect(screen.getByTestId('add-complete')).toBeDisabled();
+    expect(screen.getByTestId('add-circle-world')).toHaveTextContent('一周の輪郭にする');
+    click('add-circle-world');
+    expect(target()).toBe('頂点 1 個・一周（南極側が土地）');
+    expect(screen.queryByTestId('add-circle-world')).toBeNull();
+    click('add-flip-circling-side');
+    expect(target()).toBe('頂点 1 個・一周（北極側が土地）');
+    expect(savedSide(h)).toBe('north');
+  });
+
+  it('海岸線をたどって世界を一周すると、ボタンを押さずに一周の輪郭になる。最初の点を押しても点は増えない', () => {
+    const h = start();
+    for (const [lon, lat] of COAST) clickMap(lon, lat);
+    expect(target()).toBe('頂点 6 個・一周（北極側が土地）');
+    expect(screen.getByTestId('option-bar-next-step')).toHaveTextContent(ADD_STRINGS.nextStepCircling);
+    clickMap(-148, 61);
+    expect(target()).toBe('頂点 6 個・一周（北極側が土地）');
+    expect(savedSide(h)).toBe('north');
+  });
+
+  it('普通の輪郭では、3 点を置くと一周のボタンも側の文も出ない。点を戻せばまた出る', () => {
+    start();
+    for (const [lon, lat] of [[0, 0], [40, 0], [40, 40]] as const) clickMap(lon, lat);
+    expect(screen.queryByTestId('add-circle-world')).toBeNull();
+    expect(screen.queryByTestId('add-flip-circling-side')).toBeNull();
+    expect(target()).toBe('頂点 3 個（未確定）');
+    click('add-undo');
+    expect(screen.getByTestId('add-circle-world')).toBeInTheDocument();
+  });
+
+  it('一周の輪郭では、点を含む面があっても上位領域の既定にしない。普通の輪郭では既定にする', () => {
+    const parent = asFeatureId('parent');
+    const h = mountApp(() => committed, {
+      parents: { parentCandidates: [{ featureId: parent, displayName: '親' }], facesContaining: () => [parent] },
+    });
+    selectTool('tool-add.area');
+    clickMap(20, -60);
+    click('add-circle-world');
+    click('add-complete');
+    click('add-save');
+    for (const [lon, lat] of [[0, 0], [40, 0], [40, 40]] as const) clickMap(lon, lat);
+    click('add-complete');
+    click('add-save');
+    expect(h.proposals.map((p) => p.snapshot.feature.parentId)).toEqual([undefined, parent]);
+  });
+
+  it('線と点の道具には一周のボタンを出さない', () => {
+    mountApp();
+    for (const tool of ['tool-add.line', 'tool-add.point']) {
+      selectTool(tool);
+      clickMap(20, 10);
+      expect(screen.queryByTestId('add-circle-world')).toBeNull();
+      pressEscape();
+    }
   });
 });
