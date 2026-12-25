@@ -10,12 +10,12 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import type { CommandRegistry } from './commands';
-import { resolveCommandEnabled } from './permissions';
+import { COMMAND_ID, type CommandRegistry } from './commands';
+import { isViewOnlyRefusal, resolveCommandEnabled } from './permissions';
 import type { EditMode } from '../state/session';
 import { STANDARD_MENUS } from './menu';
 import { Tooltip } from './Tooltip';
-import { APP_STRINGS, TOOLTIPS } from './strings';
+import { APP_STRINGS, SHELL_TEXT, TOOLTIPS } from './strings';
 import { detectPlatform, formatShortcut, type Platform } from './shortcuts';
 
 export interface MenuBarProps {
@@ -224,11 +224,17 @@ export function MenuBar(props: MenuBarProps): JSX.Element {
               }}
             >
               {menu.items.map((it) => {
-                const enabled = resolveCommandEnabled(it.commandId, {
-                  runnable: registry.isRunnable(it.commandId),
-                  mode,
-                });
-                const tip = TOOLTIPS[it.commandId] ?? it.label;
+                const runnable = registry.isRunnable(it.commandId);
+                const enabled = resolveCommandEnabled(it.commandId, { runnable, mode });
+                const guide = TOOLTIPS[it.commandId] ?? it.label;
+                // 編集ロックを解除すれば使える項目だけが、その理由を言う（B588。解除しても対象が無くて
+                // 押せない項目には言わない）。「選択」は閲覧のみでもできるので、ツールバーと同じく言わない。
+                const tip =
+                  runnable &&
+                  isViewOnlyRefusal(it.commandId, mode) &&
+                  it.commandId !== COMMAND_ID.ToolsSelect
+                    ? SHELL_TEXT.viewOnlyHint(guide)
+                    : guide;
                 return (
                   <li key={it.commandId} role="none">
                     <Tooltip text={tip} placement="beside-menu">

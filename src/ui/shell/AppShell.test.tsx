@@ -307,6 +307,30 @@ describe('tooltips (FR-112, 受け入れ基準 6)', () => {
     expect(tip).not.toHaveAttribute('hidden');
   });
 
+  // B588: 起動した直後は「閲覧のみ」なので、最初に触る灰色のツールがこの形になる。
+  it('閲覧のみの間、使えないツールの吹き出しは理由と編集ロックの解除を言い、解除すると元の説明に戻る', () => {
+    const store = makeStore(EDIT_MODE.View);
+    render(<AppShell store={store} />);
+    const tipOf = (testId: string): string =>
+      screen.getByTestId(testId).closest('.tooltip')?.querySelector('[role="tooltip"]')?.textContent ?? '';
+    for (const tool of ALL_TOOLS) {
+      const tip = tipOf(`tool-${tool}`);
+      expect.soft(tip, `${tool}: ツールの説明が消えた`).toContain(TOOLTIPS[tool]);
+      if (tool === TOOL_ID.EditSelect) {
+        // 閲覧のみでも選択はできるので、「使えません」とは言わない。
+        expect.soft(tip, tool).not.toContain('閲覧のみ');
+      } else {
+        expect.soft(tip, tool).toMatch(/閲覧のみ.*使えません.*編集ロックを解除/);
+      }
+    }
+    expect(tipOf('survey-toggle')).not.toContain('使えません');
+
+    act(() => store.getState().setMode(EDIT_MODE.Edit));
+    for (const tool of ALL_TOOLS) {
+      expect.soft(tipOf(`tool-${tool}`), tool).not.toContain('閲覧のみ');
+    }
+  });
+
   it('鍵に日本語のラベルが付き、状態で言葉が入れ替わる', () => {
     const store = makeStore(EDIT_MODE.Edit);
     render(<AppShell store={store} />);

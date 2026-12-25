@@ -738,6 +738,12 @@ export const SHELL_TEXT = {
   toolGroupRelate: '関係の変更',
   /** 道具ボタンの吹き出しに打鍵を併記する形（設計書 §I.2）。 */
   toolKeyHint: (tip: string, keyLabel: string): string => `${tip}（${keyLabel}）`,
+  /**
+   * 「閲覧のみ」で灰色になっているツール・メニュー項目の吹き出し（B588）。1 行目に使えない理由と使う方法、
+   * 2 行目に元の説明を出す。ツールバーとメニューが同じこの 1 本を引く。
+   */
+  viewOnlyHint: (tip: string): string =>
+    `現在は「閲覧のみ」のため使えません。編集ロックを解除すると使えます。\n${tip}`,
   /** ファイル名の代わりに出す文字（`status-format.ts`）。 */
   unsavedNewProject: '（新規・未保存）',
   destinationUndetermined: '保存先: 未確定',
