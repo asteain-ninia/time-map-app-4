@@ -19,7 +19,7 @@ import type { Calendar } from '../../domain/time/calendar';
 import { compare, isWithin, normalize } from '../../domain/time/normalized';
 import type { TimePoint } from '../../domain/time/time-point';
 import { featuresAt } from '../live-lookup';
-import { formatTimePoint } from '../timeline/time-display';
+import { formatThisTime, formatTimePoint } from '../timeline/time-display';
 
 import type { ReparentOutcome } from './preview-decision';
 import { REPARENT_STRINGS } from './strings';
@@ -71,7 +71,7 @@ export function reparentOutcome(
       const goesOn = intervals.some((iv) => compare(iv.start, start, calendar) < 0 && isWithin(start, iv.start, iv.end, calendar));
       lines.push(
         same(start, at)
-          ? REPARENT_STRINGS.previewAbsentDestination(name)
+          ? REPARENT_STRINGS.previewAbsentDestination(name, formatThisTime(at))
           : goesOn
             ? REPARENT_STRINGS.previewExistsOn(name, formatTimePoint(start))
             : REPARENT_STRINGS.previewExistsLater(name, formatTimePoint(start)),

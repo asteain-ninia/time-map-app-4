@@ -744,7 +744,7 @@ describe('予告と直轄領の名前: 合体のダイアログは、所属変�
     const before = base();
     const preview = previewOf(before, 3000, ['A', 'B'], 'P');
     expect(preview).toEqual({ ownerId: fid('P'), ownerName: 'leaf-P', defaultName: defaultDirectDomainName('leaf-P'), reused: false });
-    expect(directDomainPreviewLine(preview!, '')).toBe(REPARENT_STRINGS.previewDirectDomain('leaf-P', preview!.defaultName));
+    expect(directDomainPreviewLine(preview!, '', 'この年')).toBe(REPARENT_STRINGS.previewDirectDomain('leaf-P', preview!.defaultName));
     const after = commitMerge(before, 3000, ['A', 'B'], parentExisting(fid('P'))).state;
     expect(at(after, 3000, directDomainsAt(after, 3000, 'P')[0]!)?.attributes.name).toBe(preview!.defaultName);
   });
@@ -765,8 +765,8 @@ describe('予告と直轄領の名前: 合体のダイアログは、所属変�
     expect(inconsistenciesOf(before)).toEqual([]);
     const preview = previewOf(before, 3000, ['A', 'B'], 'P');
     expect(preview).toEqual({ ownerId: fid('P'), ownerName: 'leaf-P', defaultName: '王領', reused: true });
-    expect(directDomainPreviewLine(preview!, '')).toBe(REPARENT_STRINGS.previewDirectDomainReuse('leaf-P', '王領'));
-    expect(directDomainPreviewLine(preview!, '新王領')).toBe(REPARENT_STRINGS.previewDirectDomainReuseRename('leaf-P', '王領', '新王領'));
+    expect(directDomainPreviewLine(preview!, '', 'この年')).toBe(REPARENT_STRINGS.previewDirectDomainReuse('leaf-P', '王領'));
+    expect(directDomainPreviewLine(preview!, '新王領', 'この年')).toBe(REPARENT_STRINGS.previewDirectDomainReuseRename('leaf-P', '王領', '新王領', 'この年'));
 
     const plain = expectSound(before, commitMerge(before, 3000, ['A', 'B'], parentExisting(fid('P'))));
     expect(allDirectDomainIds(plain)).toEqual(['D']);

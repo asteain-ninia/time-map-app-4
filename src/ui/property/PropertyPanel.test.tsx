@@ -820,7 +820,7 @@ describe('PropertyPanel — 存続期間は［保存］で確定する（B29 / H
       describeAnchorDelete: () => ({
         cascaded: [],
         outcome: null,
-        refusal: intervalRejectionMessage({ code: 'deleteChangesNothing' }),
+        refusal: intervalRejectionMessage({ code: 'deleteChangesNothing', at: timePointYear(1200) }),
       }),
     });
     const store = makeStore({ active: true });
@@ -831,7 +831,7 @@ describe('PropertyPanel — 存続期間は［保存］で確定する（B29 / H
     );
     fireEvent.click(screen.getByTestId('anchor-interval-delete-a2'));
     expect(screen.queryByTestId('anchor-delete-impact')).not.toBeInTheDocument();
-    expect(screen.getByTestId('anchor-interval-message-a2')).toHaveTextContent(PROPERTY_TEXT.intervalDeleteChangesNothing);
+    expect(screen.getByTestId('anchor-interval-message-a2')).toHaveTextContent(PROPERTY_TEXT.intervalDeleteChangesNothing('この年'));
     expect(spy.immediate).toHaveLength(0);
   });
 

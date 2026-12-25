@@ -277,6 +277,7 @@ describe('国を移した後の年: 州の出入りは記録どおりで、国�
     const time = Y(1500);
     render(
       <ReparentOptionsDialog
+        at={time}
         features={featuresAt(root, time)}
         recordedFeatures={recordedFeaturesAt(root, time)}
         plan={{ movedIds: [fid('A')], dropped: [] }}

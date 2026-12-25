@@ -134,10 +134,17 @@ export const CONSISTENCY_BINDING_TEXT = {
 export const PARENT_ABSENCE_STRINGS = {
   /** 名前が空の上位領域の呼び方。 */
   unnamedParent: '名前のない上位領域',
-  /** 所属変更では後の記録で別の所属を選んだ地物もいるため、親を指し続ける地物に限って言う。結ぶも同じ文を使う（B395）。 */
-  parentEnds: (parentName: string, endLabel: string, reappearsLabel: string | null): string =>
-    `${parentName.trim() === '' ? PARENT_ABSENCE_STRINGS.unnamedParent : `上位領域${FEATURE_NAME_TEXT.quoted(parentName)}`}は${endLabel}で終了して存在しなくなるため、その年も所属先にこの上位領域を指定している地物は最上位になります` +
-    (reappearsLabel === null ? '' : `。${reappearsLabel}に上位領域が再び存在するため、その年も所属先にこの上位領域を指定している地物はその下位領域になります`),
+  /**
+   * 所属変更では後の記録で別の所属を選んだ地物もいるため、親を指し続ける地物に限って言う。結ぶも同じ文を使う（B395）。
+   * `that` は `label` の時点をもう一度指す言い方（`formatThatTime`）。
+   */
+  parentEnds: (
+    parentName: string,
+    ends: { readonly label: string; readonly that: string },
+    reappears: { readonly label: string; readonly that: string } | null,
+  ): string =>
+    `${parentName.trim() === '' ? PARENT_ABSENCE_STRINGS.unnamedParent : `上位領域${FEATURE_NAME_TEXT.quoted(parentName)}`}は${ends.label}で終了して存在しなくなるため、${ends.that}も所属先にこの上位領域を指定している地物は最上位になります` +
+    (reappears === null ? '' : `。${reappears.label}に上位領域が再び存在するため、${reappears.that}も所属先にこの上位領域を指定している地物はその下位領域になります`),
 } as const;
 
 /** 内部の想定外の断りに付ける、開発者へ報告の案内（FR-117）。道具ごとに写しを持たない。 */

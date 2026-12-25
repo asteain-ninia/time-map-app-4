@@ -40,6 +40,15 @@ export interface FrameSchedulerOptions {
   readonly initialLastDrawMs?: number;
 }
 
+/**
+ * 1 コマの間隔（FR-110）に満たなくても、間隔どおりに届いたと読む幅（ms）。
+ *
+ * 画面の更新の時刻は揺れる。60Hz の画面の 16.6ms の回を、上限 60 の 16.667ms に届かないとして
+ * 見送ると、描くのは次の回（33ms 後）になる。揺れより広く、上限 60 で 75Hz の画面の
+ * 1 回（13.3ms）を通すほどには広くない値にする。
+ */
+export const FRAME_JITTER_MS = 2;
+
 /** Clamp the configured fps into FR-110's [1, 60] range (default 60 when invalid). */
 export function clampFps(fps: number | undefined): number {
   if (fps === undefined || !Number.isFinite(fps)) return 60;
@@ -173,12 +182,18 @@ export class FrameScheduler {
     if (!this.dirty) return;
     // FR-110 cap: if we are ahead of the per-frame budget, reschedule rather than
     // draw twice within one budget window. The dirty flag stays set.
-    if (timeMs - this.lastDrawMs < this.minFrameMs) {
+    const lateMs = timeMs - this.lastDrawMs - this.minFrameMs;
+    if (lateMs < -FRAME_JITTER_MS) {
       this.handle = this.schedule((t) => this.onFrame(t));
       return;
     }
     this.dirty = false;
-    this.lastDrawMs = timeMs;
+    // 揺れを超えて遅れた分は、次の間隔から差し引く。画面の更新の間隔が上限の間隔で割り切れない
+    // とき（144Hz に上限 60）も、描く回数が上限に届く。1 コマより遅れたら数え直す。
+    this.lastDrawMs =
+      lateMs > FRAME_JITTER_MS && lateMs < this.minFrameMs
+        ? this.lastDrawMs + this.minFrameMs
+        : timeMs;
     this.drawCount += 1;
     this.draw();
   }

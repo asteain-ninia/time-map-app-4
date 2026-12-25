@@ -3,7 +3,8 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { createAnchorSnapshot } from '../../domain/anchor';
+import { createAnchor, createAnchorSnapshot } from '../../domain/anchor';
+import { createAnchorEntry } from '../../domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import {
   createAggregateFeature,
@@ -12,9 +13,10 @@ import {
 } from '../../domain/feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { createHoleRing, createShape, createTerritoryRing } from '../../domain/ring';
+import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore } from '../../domain/vertex';
 
-import { shapeChanged } from './anchor-diff';
+import { ANCHOR_DIFF_STRINGS, diffSentence, shapeChanged } from './anchor-diff';
 import { PropertyDraftStatusStore } from './draft-status';
 
 const color = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -67,7 +69,7 @@ describe('shapeChanged — 同じ骨組みは変化なし、骨組みだけの�
     expect(shapeChanged(before, emptySnap, orderChanged, emptySnap)).toBe(true);
   });
 
-  it('集約地物は子の顔ぶれが同じなら変化なし、増減・並び替えは変化', () => {
+  it('集約地物は子の顔ぶれが同じなら変化なし、増減は変化（並び順・重複は見ない）', () => {
     const agg = (childIds: readonly ReturnType<typeof asFeatureId>[]) =>
       createAggregateFeature(asFeatureId('agg'), attrs, color, childIds);
     const a = asFeatureId('a');
@@ -75,7 +77,32 @@ describe('shapeChanged — 同じ骨組みは変化なし、骨組みだけの�
     expect(shapeChanged(agg([a, b]), emptySnap, agg([a, b]), emptySnap)).toBe(false);
     expect(shapeChanged(agg([a]), emptySnap, agg([a, b]), emptySnap)).toBe(true);
     expect(shapeChanged(agg([a, b]), emptySnap, agg([a]), emptySnap)).toBe(true);
-    expect(shapeChanged(agg([a, b]), emptySnap, agg([b, a]), emptySnap)).toBe(true);
+    // 下位領域の並び順だけが違う錨は、中身の変わる記録に数えない（B261）。
+    expect(shapeChanged(agg([a, b]), emptySnap, agg([b, a]), emptySnap)).toBe(false);
+    // 重複を除いた顔ぶれで比べる。
+    expect(shapeChanged(agg([a, a, b]), emptySnap, agg([b, a]), emptySnap)).toBe(false);
+    expect(shapeChanged(agg([a, a]), emptySnap, agg([a, b]), emptySnap)).toBe(true);
+  });
+
+  it('下位領域の並び順だけが違う錨の文は「変化なし」になる（B261）', () => {
+    const agg = (childIds: readonly ReturnType<typeof asFeatureId>[]) =>
+      createAggregateFeature(asFeatureId('agg'), attrs, color, childIds);
+    const a = asFeatureId('a');
+    const b = asFeatureId('b');
+    const entryAt = (year: number, feature: ReturnType<typeof agg>) =>
+      createAnchorEntry(
+        createAnchor(
+          asAnchorId(`a${String(year)}`),
+          createAnchorSnapshot([feature], createVertexStore([])),
+        ),
+        timePointYear(year),
+        null,
+      );
+    const before = entryAt(0, agg([a, b]));
+    const after = entryAt(1200, agg([b, a]));
+    expect(diffSentence(before, after, asFeatureId('agg'))).toBe(
+      ANCHOR_DIFF_STRINGS.noChange('この年'),
+    );
   });
 
   it('頂点の体が片方の錨にだけ無ければ変化、両方に無ければ変化なし', () => {

@@ -215,8 +215,8 @@ describe('diffSentence — 行に添える日本語', () => {
     // 分からないので、記録したことそのものを言う。
     const before = entryAt(0, [pointNamed('A')]);
     const after = entryAt(1200, [pointNamed('A')]);
-    expect(diffSentence(before, after, child, nameOf)).toBe(ANCHOR_DIFF_STRINGS.noChange);
-    expect(ANCHOR_DIFF_STRINGS.noChange).toContain('同じ状態が継続する');
+    expect(diffSentence(before, after, child, nameOf)).toBe(ANCHOR_DIFF_STRINGS.noChange('この年'));
+    expect(ANCHOR_DIFF_STRINGS.noChange('この年')).toContain('同じ状態が継続する');
   });
 
   it('複数の変化は 1 行に並べる', () => {

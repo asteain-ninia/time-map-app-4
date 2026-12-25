@@ -119,6 +119,8 @@ export interface BasicInfoFormProps {
   readonly endHereDisabledReason?: string | undefined;
   /** 入口 A のボタンの文言（「1500年に終わったことにする」）。 */
   readonly endHereLabel?: string;
+  /** 入口 A のボタンの説明（押すといつから存在しなくなるか）。 */
+  readonly endHereHint?: string;
   /**
    * いま居る区間に終わりが打たれているときの状態の文（司令塔の決定 (12) / GPT #5:
    * 「この地物は○○年で終わります」）。打たれていなければ渡さない（値を捏造しない＝
@@ -390,7 +392,7 @@ export function BasicInfoForm(props: BasicInfoFormProps): JSX.Element {
             data-testid="end-here"
             disabled={!editable || props.endHereDisabledReason !== undefined}
             aria-describedby={props.endHereDisabledReason !== undefined ? endHereReasonId : undefined}
-            title={PROPERTY_STRINGS.endHereHint}
+            title={props.endHereHint}
             onClick={props.onEndHere}
           >
             {props.endHereLabel}

@@ -10,7 +10,7 @@ import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../../domain/ids'
 import type { FeatureHistory } from '../../domain/persistence/serialize';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { getCalendar } from '../../domain/time/calendar';
-import { timePointYear } from '../../domain/time/time-point';
+import { timePointYear, timePointYearMonthDay, type TimePoint } from '../../domain/time/time-point';
 import { createVertex, createVertexStore } from '../../domain/vertex';
 import { PARENT_ABSENCE_STRINGS } from '../strings';
 
@@ -24,7 +24,7 @@ const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
  * `aParentFrom` を渡すと、A はその年から P の下の記録を持つ（引き継ぎはそこで止まる）。
  */
 function histories(
-  spans: readonly (readonly [number, number | null])[],
+  spans: readonly (readonly [number | TimePoint, number | TimePoint | null])[],
   aParentFrom?: number,
 ): readonly FeatureHistory[] {
   const vs = [0, 1, 2, 3].map((i) => createVertex(asVertexId(`v${i}`), { lon: i, lat: i }));
@@ -55,19 +55,20 @@ function histories(
       featureId: p.id,
       series: {
         entries: spans.map(([s, e], i) =>
-          createAnchorEntry(anchor(`P${String(i)}`, [p, c]), timePointYear(s), e === null ? null : timePointYear(e)),
+          createAnchorEntry(anchor(`P${String(i)}`, [p, c]), pointOf(s), e === null ? null : pointOf(e)),
         ),
       },
     },
   ];
 }
 
+const pointOf = (t: number | TimePoint): TimePoint => (typeof t === 'number' ? timePointYear(t) : t);
 const at = timePointYear(3500);
 
 describe('parentAbsenceNotice', () => {
   it('後の年に終わる親: 終わる年と、その年も親を指す地物が最上位になることを言う', () => {
     const text = parentAbsenceNotice(histories([[3400, 3600]]), asFeatureId('P'), '北州', at, [asFeatureId('A')], calendar);
-    expect(text).toBe(PARENT_ABSENCE_STRINGS.parentEnds('北州', '3600年', null));
+    expect(text).toBe(PARENT_ABSENCE_STRINGS.parentEnds('北州', { label: '3600年', that: 'その年' }, null));
     expect(text).toContain('「北州」');
     expect(text).toContain('その年も所属先にこの上位領域を指定している地物は最上位になります');
     expect(text).not.toContain('再び存在');
@@ -77,6 +78,19 @@ describe('parentAbsenceNotice', () => {
     const text = parentAbsenceNotice(histories([[3400, 3600], [3700, null]]), asFeatureId('P'), '北州', at, [asFeatureId('A')], calendar);
     expect(text).toContain('3700年に上位領域が再び存在するため');
     expect(text).toContain('その年も所属先にこの上位領域を指定している地物はその下位領域になります');
+  });
+
+  it('終わる時点と再び現れる時点が年の途中なら、どちらも月日まで言う', () => {
+    const spans = [
+      [3400, timePointYearMonthDay(3600, 3, 1)],
+      [timePointYearMonthDay(3600, 9, 1), null],
+    ] as const;
+    const text =
+      '上位領域「北州」は3600年3月1日で終了して存在しなくなるため、3600年3月1日も所属先にこの上位領域を指定している地物は最上位になります。' +
+      '3600年9月1日に上位領域が再び存在するため、3600年9月1日も所属先にこの上位領域を指定している地物はその下位領域になります';
+    for (const notice of [parentAbsenceNotice, mergeParentAbsenceNotice]) {
+      expect(notice(histories(spans), asFeatureId('P'), '北州', at, [asFeatureId('A')], calendar)).toBe(text);
+    }
   });
 
   it('引き継ぎが止まる年に親が再び現れる形でも、再び現れる年を言う（B395）', () => {
@@ -91,7 +105,7 @@ describe('parentAbsenceNotice', () => {
       [asFeatureId('A')],
       calendar,
     );
-    expect(text).toBe(PARENT_ABSENCE_STRINGS.parentEnds('北州', '3600年', '3700年'));
+    expect(text).toBe(PARENT_ABSENCE_STRINGS.parentEnds('北州', { label: '3600年', that: 'その年' }, { label: '3700年', that: 'その年' }));
   });
 
   it('ずっと居る親は null。名前が空なら「名前のない上位領域」', () => {

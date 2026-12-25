@@ -112,6 +112,7 @@ function Screen(props: {
   const forest = buildForest(featuresAt(root, at));
   return (
     <ReparentOptionsDialog
+      at={at}
       features={featuresAt(root, at)}
       plan={tool.plan}
       initialChoice={props.choice}
@@ -184,8 +185,8 @@ describe('国を選んで所属を変えると、予告も確定も「国を残�
   it('最上位へ: 国が連合から独立し、州は国の下のまま。国しか持たない連合だけが自動で消えると言う', () => {
     const under = moved(moved(ROOT, ['A'], parentExisting(fid('U')), 500), ['Z'], parentNone, 600);
     const h = open(under, 1500, ['A'], REPARENT_CHOICE.None, null);
-    expect(h.preview).toContain(REPARENT_STRINGS.previewAutoRemoved(U));
-    expect(h.preview).not.toContain(REPARENT_STRINGS.previewAutoRemoved(A));
+    expect(h.preview).toContain(REPARENT_STRINGS.previewAutoRemoved(U, 'この年'));
+    expect(h.preview).not.toContain(REPARENT_STRINGS.previewAutoRemoved(A, 'この年'));
     const s = h.confirm();
     expect(['A', 'P', 'U'].map((id) => parentAt(s, id, 1500))).toEqual([null, 'A', '居ない']);
     expect(issues(s)).toBe(0);

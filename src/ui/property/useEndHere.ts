@@ -259,13 +259,12 @@ export function useEndHere({
         name,
         view: buildEndHereImpactView({
           targetName: name,
-          // 錨の時点で終わらせるときは月日まで言う（年だけの時点なら「1200年」のまま）。
-          yearLabel: formatTimePoint(at),
+          at,
           promotedCount: promoted.length,
           promotedNames,
           ...(plan?.reappearsAt == null
             ? {}
-            : { reappearsLabel: formatTimePoint(plan.reappearsAt) }),
+            : { reappearsAt: plan.reappearsAt }),
           returningPromotedCount: plan?.returningPromotedCount ?? 0,
           trimmedCount: plan?.trimmedLaterRecords ?? 0,
           cascaded,
