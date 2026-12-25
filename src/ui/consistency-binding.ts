@@ -582,19 +582,26 @@ function editPorts(
 }
 
 /**
- * 編集の提案から、長い辺の関門が読む手がかりを取る: 動いた頂点の番号の付け替え（後の番号 → 前の番号）と、
- * 利用者が動かした経度の量。
+ * 編集の提案から、長い辺の関門が読む手がかりを取る: 動いた頂点の番号の付け替え（後の番号 → 前の番号）、
+ * 利用者が動かした経度の量、吸着で吸着先の番号になった頂点。
  *
- * 吸着で吸着先の番号になった頂点は、対応に入れない。吸着した頂点は、より新しい年には吸着先と一緒に動き、利用者が
- * 動かした量と関係のない所へ移る。前の位置から動いた量で置くと、半周近く移ったときに向きを読み違え、保存できる形を
- * 断る。対応が無い頂点は、関門が 1 つ前の頂点から短いほうでつながる所に置くので、輪が世界を一周する形だけを断る。
+ * 吸着で吸着先の番号になった頂点は、番号の付け替えには入れず、離した座標（提案が運ぶ、掴んだ頂点の体）と一緒に
+ * 別に渡す。関門は、吸着先が離した座標にある歴史の錨でだけ、掴んだ頂点が前の位置から動いたものとして測る（B650。
+ * 掴んでいない隣の地物の、両側の辺がどちらも 180 度以上になる形を見つける）。吸着先が違う位置にある、より新しい年の
+ * 歴史の錨では、吸着した頂点は利用者が動かした量と関係のない所へ移るので、1 つ前の頂点から短いほうでつながる所に
+ * 置き、輪が世界を一周する形だけを断る（`geo/long-edge.ts` の `IntroducedLongEdgeHints.snapped`）。
  */
 function longEdgeHintsOf(snapshot: FeatureSnapshot): LongEdgeHints {
   const previousIdOf = new Map<VertexId, VertexId>();
   for (const [from, to] of snapshot.movedVertexRenames ?? []) previousIdOf.set(to, from);
+  const pair = snapshot.sharePair;
+  const landing = pair === undefined ? undefined : snapshot.vertices.find((v) => v.id === pair.dragged)?.coordinate;
   return {
     previousIdOf,
     ...(snapshot.movedLonDeg === undefined ? {} : { movedLonDeg: snapshot.movedLonDeg }),
+    ...(pair === undefined || landing === undefined
+      ? {}
+      : { snapped: { id: pair.target, previousId: pair.dragged, landing } }),
   };
 }
 

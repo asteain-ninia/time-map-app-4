@@ -262,6 +262,77 @@ describe('頂点や面を動かして、掴んでいない隣の辺が 180 度�
   });
 });
 
+describe('共有頂点を別の地物の頂点へ吸着させて、掴んでいない隣の両側の辺が 180 度以上になる形は確定しない（B650）', () => {
+  type P = readonly [string, number, number];
+  const leafHist = (id: string, shapes: ReadonlyArray<readonly [year: number, points: readonly P[]]>): FeatureHistory =>
+    hist(id, shapes.map(([year, points]) => ({ year, features: [leafOf(id, points.map((p) => p[0]))], vertices: verts(points) })));
+  /** N の西の 2 頂点の経度が `west` 度の三角形。d（0 度）を G と共有する。 */
+  const n = (west: number): readonly P[] => [['x', west, 0], ['d', 0, 10], ['y', west, 20]];
+  const G: readonly P[] = [['d', 0, 10], ['g1', 60, 0], ['g2', 60, 20]];
+  const T: readonly P[] = [['t', 90, 10], ['t1', 85, 40], ['t2', 95, 40]];
+  /** G の d を、T の t（90 度）のすぐ横で離して吸着させる。 */
+  const snapOntoT = (rig: EditRig): string => {
+    rig.use(Y(100), TOOL_ID.EditVertex, 'G');
+    return rig.drag([0, 10], [89.8, 10.1]);
+  };
+
+  it('隣の面情報の両側の辺が 190 度になるなら確定せず、その地物の名前を表示する', () => {
+    const rig = createEditRig([leafHist('N', [[0, n(-100)]]), leafHist('G', [[0, G]]), leafHist('T', [[0, T]])], { zoom: 6, centerLon: 45 });
+    const before = rig.root;
+    const outcome = snapOntoT(rig);
+    expect(outcome).toContain('rejected:');
+    expect(outcome).toContain(LONG);
+    expect(outcome).toContain('「Nの名」の100年の形');
+    expect(rig.root).toBe(before);
+  });
+
+  it('吸着しない所で離したときと同じ文で断る', () => {
+    const histories = [leafHist('N', [[0, n(-100)]]), leafHist('G', [[0, G]]), leafHist('T', [[0, T]])];
+    const snapped = createEditRig(histories, { zoom: 6, centerLon: 45 });
+    const apart = createEditRig(histories, { zoom: 6, centerLon: 45 });
+    apart.use(Y(100), TOOL_ID.EditVertex, 'G');
+    const plain = apart.drag([0, 10], [90, -15]);
+    expect(plain).toContain(LONG);
+    expect(snapOntoT(snapped)).toBe(plain);
+  });
+
+  it('どの地物も 500 年に同じ形の歴史の錨を持つときも確定しない', () => {
+    const rig = createEditRig(
+      [leafHist('N', [[0, n(-100)], [500, n(-100)]]), leafHist('G', [[0, G], [500, G]]), leafHist('T', [[0, T], [500, T]])],
+      { zoom: 6, centerLon: 45 },
+    );
+    const before = rig.root;
+    const outcome = snapOntoT(rig);
+    expect(outcome).toContain(LONG);
+    expect(outcome).toContain('「Nの名」');
+    expect(rig.root).toBe(before);
+  });
+
+  it('500 年の歴史の錨の形だけが両側とも 190 度になるなら確定せず、その年を表示する', () => {
+    // N は 0 年は西の端が西経 80 度（吸着の後の辺は 170 度）、500 年からは西経 100 度（190 度）。G と T は 500 年も同じ形。
+    const thinG: readonly P[] = [['d', 0, 10], ['g1', 60, -40], ['g2', 70, -40]];
+    const rig = createEditRig(
+      [leafHist('N', [[0, n(-80)], [500, n(-100)]]), leafHist('G', [[0, thinG], [500, thinG]]), leafHist('T', [[0, T], [500, T]])],
+      { zoom: 6, centerLon: 45 },
+    );
+    const before = rig.root;
+    const outcome = snapOntoT(rig);
+    expect(outcome).toContain(LONG);
+    expect(outcome).toContain('「Nの名」の500年の形');
+    expect(rig.root).toBe(before);
+  });
+
+  it('隣の面情報の両側の辺が 175 度までなら確定し、隣も吸着先の頂点を共有する', () => {
+    // G は南へ細く伸びる形にして、吸着の後の N と重ならないようにする。
+    const thinG: readonly P[] = [['d', 0, 10], ['g1', 60, -40], ['g2', 70, -40]];
+    const rig = createEditRig([leafHist('N', [[0, n(-85)]]), leafHist('G', [[0, thinG]]), leafHist('T', [[0, T]])], { zoom: 6, centerLon: 45 });
+    expect(snapOntoT(rig)).toBe('committed');
+    expect(ringText(rig, 100, 'N')).toBe('x(-85,0) t(90,10) y(-85,20)');
+    expect(ringText(rig, 100, 'G')).toBe('t(90,10) g1(60,-40) g2(70,-40)');
+    expect(issues(rig.root)).toEqual([]);
+  });
+});
+
 describe('追加で吸着した頂点が、より新しい年に吸着先と一緒に遠くへ動く形は確定しない', () => {
   /** B は 0 年は東経 25 度から東、500 年からは西経 165 度の辺り。`a2` は追加する三角形 A の 3 つ目の頂点の経度。 */
   const addTriangle = (a2: number) => {

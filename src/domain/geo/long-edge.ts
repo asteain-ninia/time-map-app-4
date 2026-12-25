@@ -134,15 +134,37 @@ export interface VertexRun<Id> {
   readonly coordinates: readonly WorldCoordinate[];
 }
 
+/** {@link IntroducedLongEdgeHints.snapped} の中身。 */
+export interface SnappedVertexHint<Id> {
+  /** 吸着先の番号（後の並びでの番号）。 */
+  readonly id: Id;
+  /** 掴んだ頂点の、前の並びでの番号。 */
+  readonly previousId: Id;
+  /** 離した座標（吸着先の位置）。経度の表記は 1 周ずれていてよい。 */
+  readonly landing: WorldCoordinate;
+}
+
 /** {@link introducedLongEdgeStartIndexes} が、番号の変わった頂点と半周以上の移動を読むための手がかり。 */
 export interface IntroducedLongEdgeHints<Id> {
-  /** 操作の後の番号 → 前の番号（動いた頂点の番号の付け替え）。 */
+  /** 操作の後の番号 → 前の番号（動いた頂点の番号の付け替え）。ここに載る頂点は、利用者が動かした頂点である。 */
   readonly previousIdOf?: ReadonlyMap<Id, Id>;
   /**
    * 利用者が画面で動かした経度の量（度）。動いた頂点の動いた向きを、この値に近い周で読む。無ければ短いほうで読む
    * （半周未満の移動ならそれで合う）。
    */
   readonly movedLonDeg?: number;
+  /**
+   * 吸着で吸着先の番号になった頂点。後の並びで吸着先が離した座標と同じ点にあるときだけ、番号の付け替えと同じに
+   * 「掴んだ頂点が前の位置から動いた」と読む。違う位置にある並びでは使わない: 吸着した頂点は、吸着先が動く年からは
+   * 吸着先と一緒に、利用者が動かした量と関係のない所へ移る。前の位置から動いた量で置くと、半周近く移ったときに
+   * 向きを読み違え、保存できる形を断る。吸着先を前から持っている並び（吸着先の地物の輪）にも使わない。
+   */
+  readonly snapped?: SnappedVertexHint<Id>;
+}
+
+/** 2 つの座標が、量子化の目盛りの上で同じ点か。経度は 1 周の違いを同じと読む（180 度と -180 度は同じ点）。 */
+function samePointOnGrid(a: WorldCoordinate, b: WorldCoordinate): boolean {
+  return toCell(a.lat) === toCell(b.lat) && (toCell(a.lon) - toCell(b.lon)) % TURN_CELLS === 0;
 }
 
 /**
@@ -151,9 +173,10 @@ export interface IntroducedLongEdgeHints<Id> {
  * 保存されている座標は畳んであり、読み込みは隣り合う頂点を短いほうでつなぐので、後の並びだけを見ても長い辺は
  * 分からない（185 度の辺は反対回りの 175 度の辺に見える）。そこで前の並びを短いほうでつないだ連続の経度を枠にし、
  * 後の頂点を枠の上に置いてから辺を測る:
- *   - 前にもあった頂点は、前の位置に、動いた量を足した所に置く。
- *   - 前に無かった頂点（辺に追加した頂点、吸着で別の頂点に置き換わった頂点）は、1 つ前の頂点から短いほうでつながる
- *     所に置く。次の前からある頂点までの辺が、枠の上の残りの長さになる。
+ *   - 前にもあった頂点は、前の位置に、動いた量を足した所に置く。吸着で吸着先の番号になった頂点も、吸着先が離した
+ *     座標にあれば、掴んだ頂点の前の位置から動いたものとして置く（{@link IntroducedLongEdgeHints.snapped}）。
+ *   - 前に無かった頂点（辺に追加した頂点、吸着先が離した座標と違う位置にある並びの、吸着で置き換わった頂点）は、
+ *     1 つ前の頂点から短いほうでつながる所に置く。次の前からある頂点までの辺が、枠の上の残りの長さになる。
  *   - 頂点が削除されて隣り合うようになった 2 つの頂点の辺は、削除された頂点を通る道のりの長さになる。
  *
  * 前から長さの変わっていない辺（前も隣り合っていて、両端が動いていないか、同じだけ動いた辺）は、長くても数えない。
@@ -182,13 +205,22 @@ export function introducedLongEdgeStartIndexes<Id>(
 
   const afterLon = after.coordinates.map((c) => toCell(c.lon));
   const movedHint = hints.movedLonDeg === undefined ? undefined : hints.movedLonDeg * QUANTIZE_SCALE;
+  const snapped = hints.snapped;
+  /** 後の頂点 `j` の、利用者が動かす前の番号（番号の付け替えか、離した座標にある吸着先）。無ければ undefined。 */
+  const previousIdAt = (id: Id, j: number): Id | undefined => {
+    const renamed = hints.previousIdOf?.get(id);
+    if (renamed !== undefined) return renamed;
+    if (snapped === undefined || id !== snapped.id) return undefined;
+    return samePointOnGrid(after.coordinates[j]!, snapped.landing) ? snapped.previousId : undefined;
+  };
   /** 後の頂点ごとの、前の並びでの添字（前に無ければ -1）と、動いた量。 */
   const matched: number[] = [];
   const moved: number[] = [];
   const anchors: number[] = [];
   after.ids.forEach((id, j) => {
-    const previousId = hints.previousIdOf?.get(id);
-    const i = (previousId === undefined ? undefined : beforeIndex.get(previousId)) ?? beforeIndex.get(id) ?? -1;
+    const previousId = previousIdAt(id, j);
+    const from = previousId === undefined ? undefined : beforeIndex.get(previousId);
+    const i = from ?? beforeIndex.get(id) ?? -1;
     matched.push(i);
     if (i < 0) {
       moved.push(0);
@@ -196,7 +228,11 @@ export function introducedLongEdgeStartIndexes<Id>(
     }
     anchors.push(j);
     let delta = shortWayCells(afterLon[j]! - beforeLon[i]!);
-    if (delta !== 0 && movedHint !== undefined) delta += TURN_CELLS * Math.round((movedHint - delta) / TURN_CELLS);
+    // 動かした量の周で読むのは、動いた頂点だけ: 前の番号から引けた頂点と、同じ番号のまま経度が変わった頂点。
+    // 前の番号から引けた頂点は、畳んだ経度が同じでも（緯度だけの移動か、ちょうど 1 周の移動）動かした量で周を決める。
+    if (movedHint !== undefined && (from !== undefined || delta !== 0)) {
+      delta += TURN_CELLS * Math.round((movedHint - delta) / TURN_CELLS);
+    }
     moved.push(delta);
   });
   if (anchors.length === 0) return [];

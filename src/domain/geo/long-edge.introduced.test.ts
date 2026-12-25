@@ -103,6 +103,56 @@ describe('introducedLongEdgeStartIndexes: 頂点の移動', () => {
     const a = run(['s0', 183, -6], ['b1', 340, 0], ['b2', 340, 10], ['s1', 175, 10]);
     expect(introducedLongEdgeStartIndexes(b, a, true)).toEqual([]);
   });
+
+  it('番号が付け替わった頂点は、経度がちょうど 1 周動いて畳んだ経度が同じでも、動かした量の周で測る', () => {
+    const b = run(['a0', 0, 0], ['a1', 20, 0], ['a2', 10, 20]);
+    const a = run(['n0', 360, 2], ['a1', 20, 0], ['a2', 10, 20]);
+    const previousIdOf = new Map([['n0', 'a0']]);
+    expect(introducedLongEdgeStartIndexes(b, a, true, { previousIdOf, movedLonDeg: 360 })).toEqual([0, 2]);
+    // 緯度だけの移動（動かした経度の量は 0）なら空。
+    expect(introducedLongEdgeStartIndexes(b, a, true, { previousIdOf, movedLonDeg: 0 })).toEqual([]);
+  });
+});
+
+describe('introducedLongEdgeStartIndexes: 吸着で吸着先の番号になった頂点（B650）', () => {
+  // 掴んだ頂点 d（0 度）が、90 度東の吸着先 t の番号になる。両隣の x・y は西経 100 度で、どちらの辺も 190 度になる。
+  const before = run(['x', -100, 0], ['d', 0, 10], ['y', -100, 20]);
+  const after = run(['x', -100, 0], ['t', 90, 10], ['y', -100, 20]);
+  const snapped = { id: 't', previousId: 'd', landing: createCoordinate(90, 10) };
+
+  it('吸着先が離した座標にあれば、掴んだ頂点の前の位置から動いたものとして測り、両側の辺を返す', () => {
+    expect(introducedLongEdgeStartIndexes(before, after, true, { movedLonDeg: 90, snapped })).toEqual([0, 1]);
+    expect(introducedLongEdgeStartIndexes(before, after, false, { movedLonDeg: 90, snapped })).toEqual([0, 1]);
+  });
+
+  it('両隣が 175 度までなら空', () => {
+    const b = run(['x', -85, 0], ['d', 0, 10], ['y', -85, 20]);
+    const a = run(['x', -85, 0], ['t', 90, 10], ['y', -85, 20]);
+    expect(introducedLongEdgeStartIndexes(b, a, true, { movedLonDeg: 90, snapped })).toEqual([]);
+  });
+
+  it('離した座標と保存の座標の経度の表記が 1 周ずれていても（180 度と -180 度）、同じ点と読む', () => {
+    const b = run(['x', -100, 0], ['d', 80, 10], ['y', -100, 20]);
+    const a = run(['x', -100, 0], ['t', 180, 10], ['y', -100, 20]);
+    expect(a.coordinates[1]!.lon).toBe(-180);
+    const landing = createCoordinate(180, 10);
+    expect(introducedLongEdgeStartIndexes(b, a, true, { movedLonDeg: 100, snapped: { ...snapped, landing } })).toEqual([0, 1]);
+  });
+
+  it('吸着先が離した座標と違う位置にある並び（吸着先が遠くにある、より新しい年の歴史の錨）は、1 つ前の頂点から短いほうでつなぐ', () => {
+    // a1（20 度）が b0 の番号になる。離した座標は 25 度だが、この並びの b0 は西経 165 度にある。辺は 165 度と 175 度。
+    const b = run(['a0', 0, 0], ['a1', 20, 0], ['a2', 10, 20]);
+    const a = run(['a0', 0, 0], ['b0', -165, 0], ['a2', 10, 20]);
+    const far = { id: 'b0', previousId: 'a1', landing: createCoordinate(25, 0) };
+    expect(introducedLongEdgeStartIndexes(b, a, true, { movedLonDeg: 5, snapped: far })).toEqual([]);
+  });
+
+  it('吸着先を前から持っている並び（吸着先の地物の輪）は、吸着先を自分の番号で対応させる', () => {
+    // t は動かない。t1 だけが西へ 20 度動いた。
+    const b = run(['t', 90, 10], ['t1', 85, 40], ['t2', 95, 40]);
+    const a = run(['t', 90, 10], ['t1', 65, 40], ['t2', 95, 40]);
+    expect(introducedLongEdgeStartIndexes(b, a, true, { movedLonDeg: 90, snapped })).toEqual([]);
+  });
 });
 
 describe('introducedLongEdgeStartIndexes: もとから長い辺', () => {
