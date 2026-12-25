@@ -1,12 +1,12 @@
-// A recording fake `CanvasRenderingContext2D` + `CanvasSurface` for U17 tests.
+// U17 のテスト用に、呼び出しを記録する偽の `CanvasRenderingContext2D` と `CanvasSurface` を
+// 提供する。
 //
-// The render tests run in plain Node (no jsdom): the Canvas 2D backend's
-// CORRECTNESS we care about — that positions come from the shared transform and
-// that sizes (radiusPx / lineWidth / fontPx) are set in SCREEN space independent
-// of zoom (FR-17) — is observable by recording the draw calls. We therefore stub
-// only the handful of context methods the renderer uses, recording the arguments,
-// and cast to the real type at the surface boundary (the renderer never reads
-// back any unstubbed member).
+// 描画テストは jsdom なしの素の Node 環境で実行する。ここで確認したい Canvas 2D バックエンドの
+// 正しさは、座標が共通の変換から得られていることと、サイズ（radiusPx / lineWidth / fontPx）が
+// ズームに依存しない画面座標で設定されていること（FR-17）である。
+// これらは描画呼び出しを記録すれば検証できる。そのため、描画処理が使う少数のメソッドだけをスタブ
+// 化して引数を記録し、`CanvasSurface` の境界で本来の型にキャストする。
+// 描画処理はスタブ化していないメンバーを読み返すことはない。
 
 import type { CanvasSurface } from './canvas2d-renderer';
 
@@ -16,39 +16,47 @@ export interface RecordedArc {
   readonly r: number;
 }
 
-/** Captures the draw calls the Canvas2D renderer issues. */
+/** Canvas2D 描画処理が発行した描画呼び出しを記録する。 */
 export class FakeContext2D {
   arcs: RecordedArc[] = [];
   lineWidths: number[] = [];
   fonts: string[] = [];
   fillTexts: { text: string; x: number; y: number; maxWidth?: number }[] = [];
-  /** The `textAlign` / `textBaseline` in force at each `fillText` (V1 判読性). */
+  /** 各 `fillText` 呼び出し時に有効だった `textAlign` と `textBaseline` である（V1 判読性）。 */
   textAligns: string[] = [];
   textBaselines: string[] = [];
-  /** Each `strokeText` call (HB3-26 label halo, drawn under the fill text). */
+  /** 各 `strokeText` 呼び出しを記録する（HB3-26 のラベルの縁取り。塗り文字の下に描かれる）。 */
   strokeTexts: { text: string; x: number; y: number; maxWidth?: number }[] = [];
   moveTos: { x: number; y: number }[] = [];
   lineTos: { x: number; y: number }[] = [];
-  /** Each `rect` call (edit-handle EDGE markers draw a square via rect). */
+  /** 各 `rect` 呼び出しを記録する（編集ハンドルの辺マーカーが四角形の描画に使う）。 */
   rects: { x: number; y: number; w: number; h: number }[] = [];
-  /** Each fill call records (fillStyle, fill-rule) so even-odd hole透過 is testable. */
+  /**
+   * 各 `fill` 呼び出しの fillStyle と fill-rule を記録する。
+   * even-odd による穴の透過をテストできるようにするためである。
+   */
   fills: { style: string; rule: string }[] = [];
-  /** Each stroke call records its strokeStyle (paired with lineWidths by index). */
+  /** 各 `stroke` 呼び出し時の strokeStyle を記録する。`lineWidths` とは添字で対応する。 */
   strokes: string[] = [];
   /**
-   * FR-82 点線: the dash pattern IN FORCE at each `stroke` (paired with `strokes` by
-   * index). Recording it at stroke time — not just the raw setLineDash calls — is what
-   * lets a test prove the dash applied to the intended stroke AND that it was cleared
-   * before the next one (a leaked dash would show up as a non-empty entry here).
+   * FR-82 点線: 各 `stroke` 呼び出し時に有効だった破線パターンを記録する。
+   * `strokes` とは添字で対応する。生の `setLineDash` 呼び出しだけでなく `stroke` 実行時の値を
+   * 記録することで、対象の線に破線が適用されたことと、次の線の前に解除されたことの両方をテストで
+   * 確認できる。解除漏れがあればここに空でない配列が残る。
    */
   strokeDashes: number[][] = [];
-  /** Every `setLineDash` call, in order (the restore作法 is observable). */
+  /**
+   * すべての `setLineDash` 呼び出しを順に記録する。設定を元に戻す動作を
+   * 確認できるようにするためである。
+   */
   setLineDashes: number[][] = [];
-  /** The dash pattern currently in force (canvas default = solid). */
+  /** 現在有効な破線パターンである。canvas の既定値は実線とする。 */
   private lineDash: number[] = [];
   closePaths = 0;
   drawImages: { x: number; y: number; w: number; h: number }[] = [];
-  /** The image SOURCE of each `drawImage` call (S7: assert WHICH base map was drawn). */
+  /**
+   * 各 `drawImage` 呼び出しの画像ソースを記録する（S7: どのベースマップが描かれたかを検証する）。
+   */
   drawnImages: unknown[] = [];
   clearRects = 0;
   setTransforms: number[][] = [];
@@ -57,7 +65,7 @@ export class FakeContext2D {
   lineWidth = 0;
   lineJoin = '';
   font = '';
-  /** Seeded to the real canvas defaults so a "restored" assertion is meaningful. */
+  /** 元に戻されたことを確認する検証に意味を持たせるため、実際の canvas の既定値で初期化する。 */
   textAlign = 'left';
   textBaseline = 'alphabetic';
 
@@ -113,7 +121,7 @@ export class FakeContext2D {
   }
 }
 
-/** A `CanvasSurface` backed by a `FakeContext2D`, recording backing-buffer size. */
+/** `FakeContext2D` を裏に持ち、内部バッファのサイズを記録する `CanvasSurface` である。 */
 export class FakeCanvasSurface implements CanvasSurface {
   width = 0;
   height = 0;

@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import { RAIL_STRINGS } from '../src/ui/timeline/rail-strings';
+import { formatYear } from '../src/ui/timeline/time-display';
 
 import { commitOneFace, launchApp, loadSyntheticAnchors, railView } from './helpers';
 
@@ -15,7 +16,7 @@ for (const [width, height] of [[800, 600], [1280, 800]] as const) {
       await commitOneFace(page);
       await expect(page.getByTestId('sidebar-panel-properties')).toBeVisible();
       await expect(notice).toHaveAttribute('data-kind', 'only-origin');
-      await expect(canvas).toHaveAccessibleName(RAIL_STRINGS.laneEmptyOnlyOrigin);
+      await expect(canvas).toHaveAccessibleName(RAIL_STRINGS.laneEmptyOnlyOrigin(formatYear(0)));
 
       const checkNotice = async (state: string): Promise<void> => {
         const clip = await notice.evaluate((el) => {
