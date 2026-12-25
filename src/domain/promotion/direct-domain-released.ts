@@ -20,7 +20,9 @@
 // 見る作り（B39）とぶつかる。逆の向きの 1 人目の元の角は、2 人目を足す前から直轄領が引いているので、削り直しでも残る。
 
 import { effectiveEnd, resolveAt } from '../anchor-series';
-import { breaksCollinearRewrite, dropCollinearVertex, insertCollinearVertex } from '../editing/shape-neutral-vertex';
+import { wayOfShortRingEdge } from '../editing/edge-way';
+import { shortRingFinish } from '../editing/shared-edge-insert';
+import { breaksCollinearRewrite, dropCollinearVertex, insertCollinearVertex, type CollinearEdge } from '../editing/shape-neutral-vertex';
 import { FEATURE_KIND, isDirectDomainLeaf, referencedVertexIds, type Feature } from '../feature';
 import type { FeatureId, VertexId } from '../ids';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
@@ -77,7 +79,7 @@ export function dropReleasedDirectDomainVertices(
     if (vertex === undefined) continue;
     const edge = priority.feature.shape.rings.flatMap((ring) => {
       const i = midEdgeIndexOnRing(vertex.coordinate, ring, priority.store);
-      return i < 0 ? [] : [{ a: ring.vertexIds[i]!, b: ring.vertexIds[(i + 1) % ring.vertexIds.length]! }];
+      return i < 0 ? [] : [{ a: ring.vertexIds[i]!, b: ring.vertexIds[(i + 1) % ring.vertexIds.length]!, way: wayOfShortRingEdge(ring, i, priority.store) }];
     })[0];
     if (edge === undefined) continue;
 
@@ -93,13 +95,16 @@ export function dropReleasedDirectDomainVertices(
     // 頂点を使い続ける年と同じ錨なら、直轄領から落とせない。優先した面にも入れないと、その年の境が共有頂点で
     // つながらない（進め役の判断 2026-12-13）。直轄領の一部の錨からだけ落とすと、優先した面に入れた頂点が、落とした
     // 年の直轄領の辺の途中に乗る逆向きの T 字になるので、どの錨からも落とさずに入れる。
+    const held: CollinearEdge = { a: new Set([edge.a]), b: new Set([edge.b]), way: edge.way };
     const shared = insertCollinearVertex(
       histories,
-      { a: new Set([edge.a]), b: new Set([edge.b]) },
+      held,
       [vertex],
       time,
       calendar,
       (f) => f.kind === FEATURE_KIND.Leaf,
+      'all',
+      edge.way === undefined ? undefined : shortRingFinish(histories, () => held, id, time, calendar),
     ).histories;
     // 入れても優先した面の辺の途中に残る年があるなら、落とせた錨だけでも落とすほうを採る。
     const joined =

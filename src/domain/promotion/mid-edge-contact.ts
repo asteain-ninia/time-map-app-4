@@ -7,11 +7,12 @@
 // 判定は分けるの切り口と同じ 1 本（`knife/split-geometry.ts` の `liesMidEdge`。開発ガイド §5.44）。
 
 import type { WorldCoordinate } from '../coordinate';
+import { wayOfShortRingEdge } from '../editing/edge-way';
+import { liesMidWay } from '../editing/shape-neutral-vertex';
 import { FEATURE_KIND, type Feature, type LeafFeature } from '../feature';
 import { samePointAcrossSeam } from '../geo/seam';
 import { descendantIds, type Forest } from '../hierarchy/forest';
 import type { FeatureId, VertexId } from '../ids';
-import { liesMidEdge } from '../knife/split-geometry';
 import type { Ring } from '../ring';
 import { getVertex, type VertexStore } from '../vertex';
 
@@ -27,10 +28,10 @@ export const LAT_MARGIN_DEG = 1e-6;
  * 辺の途中の判定（`liesMidEdge`。経度を `p` の周へ寄せる）と同じく継ぎ目をまたいで読む（`samePointAcrossSeam`。
  * 開発ガイド §5.107）。体の無い頂点の辺は見ない。
  *
- * 1〜2 点で世界を一周する輪は -1。辺が半周以上になりうるので短いほうで読めず、途中に点を足すと一周しなくなる。
+ * 1〜2 点で世界を一周する輪の辺は、輪の進む向きにたどって見る。この辺へ点を入れると半周以上の辺が残ることがあるので、
+ * 入れる側は割る点も足す（`editing/edge-way.ts` の `splitsAroundAdded`。技術方針 §6.27）。
  */
 export function midEdgeIndexOnRing(p: WorldCoordinate, ring: Ring, store: VertexStore): number {
-  if (ring.circlingSide !== undefined && ring.vertexIds.length < 3) return -1;
   const coords: (WorldCoordinate | undefined)[] = ring.vertexIds.map((id) => getVertex(store, id)?.coordinate);
   if (coords.some((c) => c !== undefined && samePointAcrossSeam(c, p))) return -1;
   const n = coords.length;
@@ -38,7 +39,7 @@ export function midEdgeIndexOnRing(p: WorldCoordinate, ring: Ring, store: Vertex
     const a = coords[i];
     const b = coords[(i + 1) % n];
     if (a === undefined || b === undefined) continue;
-    if (liesMidEdge(p, a, b)) return i;
+    if (liesMidWay(p, a, b, wayOfShortRingEdge(ring, i, store))) return i;
   }
   return -1;
 }

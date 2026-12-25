@@ -9,6 +9,8 @@ import { findHistoryContaining, reshapeInOwnHistory } from '../domain/editing/an
 import { LaterBodies } from '../domain/editing/later-bodies';
 import { followCitedVerticesAt, pairsPartingLater } from '../domain/editing/vertex-track-follow';
 import { applyWeldSnap } from '../domain/editing/vertex-remap-snap';
+import { wayOfShortRingEdge, type EdgeWay } from '../domain/editing/edge-way';
+import { liesMidWay } from '../domain/editing/shape-neutral-vertex';
 import { insertVertexIntoAreaEdge, tryInsertAreaVerticesTogether } from '../domain/editing/shared-edge-insert';
 import { breaksRingHierarchy, vertexMovesFrom } from '../domain/editing/edge-insert-guards';
 import { cutSeries, splitSeriesAt, type TimeInterval } from '../domain/affiliation/series-intervals';
@@ -1367,8 +1369,8 @@ function shareTrimmedCorners(
       : [-360, 0, 360].some((turn) =>
           locatePointInMultiPolygon(createCoordinate(point.lon + turn, point.lat), alignedOld) === POINT_LOCATION.Inside);
   const probes: { midpoint: Vertex; ends: readonly [Vertex,Vertex] }[] = [];
-  const contains = (p: Vertex['coordinate'], a: Vertex['coordinate'], b: Vertex['coordinate']) =>
-    samePointAcrossSeam(p,a) || samePointAcrossSeam(p,b) || liesMidEdge(p,a,b);
+  const contains = (p: Vertex['coordinate'], a: Vertex['coordinate'], b: Vertex['coordinate'], way: EdgeWay | undefined) =>
+    samePointAcrossSeam(p,a) || samePointAcrossSeam(p,b) || liesMidWay(p,a,b,way);
   const priorityCited = new Set(referencedVertexIds(other));
   const edgeKey = (a: VertexId,b: VertexId) => JSON.stringify(a < b ? [a,b] : [b,a]);
   const oldEdges = new Set(old.shape.rings.flatMap(ring=>ring.vertexIds.map((id,i)=>edgeKey(id,ring.vertexIds[(i+1)%ring.vertexIds.length]!))));
@@ -1400,7 +1402,8 @@ function shareTrimmedCorners(
         const i=midEdgeIndexOnRing(vertex.coordinate,ring,initialStore);
         if(i<0)continue;
         const a=getVertex(initialStore,ring.vertexIds[i]!),b=getVertex(initialStore,ring.vertexIds[(i+1)%ring.vertexIds.length]!);
-        if(a!==undefined&&b!==undefined&&contains(neighbor.coordinate,a.coordinate,b.coordinate))eligible.add(vertex.id);
+        const way=wayOfShortRingEdge(ring,i,initialStore);
+        if(a!==undefined&&b!==undefined&&contains(neighbor.coordinate,a.coordinate,b.coordinate,way))eligible.add(vertex.id);
       }
     }
   }
@@ -1420,8 +1423,9 @@ function shareTrimmedCorners(
         if(j<0)continue;
         const a=getVertex(initialStore,edgeRing.vertexIds[j]!);
         const b=getVertex(initialStore,edgeRing.vertexIds[(j+1)%edgeRing.vertexIds.length]!);
+        const way=wayOfShortRingEdge(edgeRing,j,initialStore);
         if(a!==undefined&&b!==undefined
-          &&neighbors.some(n=>contains(n.coordinate,a.coordinate,b.coordinate))){
+          &&neighbors.some(n=>contains(n.coordinate,a.coordinate,b.coordinate,way))){
           eligible.add(id);
           return;
         }
@@ -1535,7 +1539,7 @@ function insertCornersIntoEdgesOf(
     if (target?.kind !== 'leaf') return work;
     const store = verticesAt(work, time);
     const cited = new Set(referencedVertexIds(target));
-    let found: { start: VertexId; end: VertexId; vertices: Vertex[] } | undefined;
+    let found: { start: VertexId; end: VertexId; way: EdgeWay | undefined; vertices: Vertex[] } | undefined;
     search: for (const id of corners) {
       if (cited.has(id) || tried.has(id)) continue;
       const vertex = getVertex(store, id);
@@ -1548,18 +1552,20 @@ function insertCornersIntoEdgesOf(
         if (a === undefined || b === undefined) continue;
         if (edgeTakes !== undefined && !edgeTakes(a, b)) continue;
         const together = [vertex];
-        for (const candidate of corners) {
+        // 1〜2 点で世界を一周する輪は、1 つ入れるたびに半周以上の辺を割るので、まとめて入れない。
+        const way = wayOfShortRingEdge(ring, i, store);
+        for (const candidate of way === undefined ? corners : []) {
           if (candidate === id || cited.has(candidate) || tried.has(candidate)) continue;
           const body = getVertex(store, candidate);
           if (body !== undefined && liesMidEdge(body.coordinate, a.coordinate, b.coordinate)) together.push(body);
         }
-        found = { start, end, vertices: together };
+        found = { start, end, way, vertices: together };
         break search;
       }
       tried.add(id);
     }
     if (found === undefined) return work;
-    const edge = { startVertexId: found.start, endVertexId: found.end };
+    const edge = { startVertexId: found.start, endVertexId: found.end, way: found.way };
     if (found.vertices.length > 1) {
       const together = tryInsertAreaVerticesTogether(work.histories, edge, found.vertices, time, calendar, work.snapMarks);
       if (together !== undefined) {
@@ -1631,15 +1637,16 @@ function shareCutBorderCorners(
   const oldStore = verticesAt(before, time);
   const south = Math.min(...corners.map((c) => c.coordinate.lat)) - OFF_RINGS_LAT_SLACK;
   const north = Math.max(...corners.map((c) => c.coordinate.lat)) + OFF_RINGS_LAT_SLACK;
-  const cuts: { a: Vertex; b: Vertex; corners: Vertex[] }[] = [];
+  const cuts: { a: Vertex; b: Vertex; way: EdgeWay | undefined; corners: Vertex[] }[] = [];
   for (const ring of old.shape.rings) {
     const bodies = ring.vertexIds.map((id) => getVertex(oldStore, id));
     bodies.forEach((a, i) => {
       const b = bodies[(i + 1) % bodies.length];
-      if (a === undefined || b === undefined || a.id === b.id) return;
+      const way = wayOfShortRingEdge(ring, i, oldStore);
+      if (a === undefined || b === undefined || (a.id === b.id && way === undefined)) return;
       if (Math.max(a.coordinate.lat, b.coordinate.lat) < south || Math.min(a.coordinate.lat, b.coordinate.lat) > north) return;
-      const on = corners.filter((c) => liesMidEdge(c.coordinate, a.coordinate, b.coordinate));
-      if (on.length > 0) cuts.push({ a, b, corners: on });
+      const on = corners.filter((c) => liesMidWay(c.coordinate, a.coordinate, b.coordinate, way));
+      if (on.length > 0) cuts.push({ a, b, way, corners: on });
     });
   }
   if (cuts.length === 0) return trimmed;
@@ -1674,7 +1681,7 @@ function shareCutBorderCorners(
       const onCut = (p: Vertex): boolean =>
         samePointAcrossSeam(p.coordinate, cut.a.coordinate) ||
         samePointAcrossSeam(p.coordinate, cut.b.coordinate) ||
-        liesMidEdge(p.coordinate, cut.a.coordinate, cut.b.coordinate);
+        liesMidWay(p.coordinate, cut.a.coordinate, cut.b.coordinate, cut.way);
       work = insertCornersIntoEdgesOf(work, neighbourId, new Set(cut.corners.map((c) => c.id)), time, {
         edgeTakes: (start, end) => onCut(start) && onCut(end),
       });

@@ -614,6 +614,7 @@ function planSpan(
     { shape: built.shape, store: createVertexStore(built.vertices) },
     year.neighbours,
     directDomain,
+    minted.at,
   );
   return { kind: toLeaf ? 'leaf' : 'widen', span, directDomainId, shape: shared.shape, vertices: verticesOfShape(shared) };
 }

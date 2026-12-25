@@ -7,12 +7,14 @@ import { describe, expect, it } from 'vitest';
 
 import { PROCESS_STATUS, createEditProposal, type Conflict, type ProcessResult } from '../domain/consistency/index';
 import { FEATURE_KIND, referencedVertexIds, withLeafShape, type LeafFeature } from '../domain/feature';
-import { asFeatureId, asRingId, asVertexId } from '../domain/ids';
-import { createShape, createTerritoryRing, type PoleSide } from '../domain/ring';
-import { createVertexStore } from '../domain/vertex';
+import type { WorldCoordinate } from '../domain/coordinate';
+import { asFeatureId, asRingId, asVertexId, type VertexId } from '../domain/ids';
+import { liesMidSegment } from '../domain/knife/split-geometry';
+import { createShape, createTerritoryRing, type PoleSide, type Ring } from '../domain/ring';
+import { createVertexStore, getVertex, type VertexStore } from '../domain/vertex';
 import { resolveWorldArea } from '../domain/world-ring/recorded-shape';
 import { sameWorldLand, worldOverlapDeg2 } from '../domain/world-ring/world-land';
-import { worldAreaDeg2, type WorldArea } from '../domain/world-ring/world-ring';
+import { circlingCourse, circlingRing, worldAreaDeg2, type WorldArea } from '../domain/world-ring/world-ring';
 import { applyToEnd } from '../test-support/apply-to-end';
 
 import { buildConflictPreview, PREVIEW_COLORS } from './conflict/preview';
@@ -42,6 +44,19 @@ const landOf = (f: Face): WorldArea => resolveWorldArea(f.feature.shape, createV
 const landAt = (root: DomainRoot, id: string, year = 1000): WorldArea | undefined => {
   const f = featureByIdAt(root, Y(year), asFeatureId(id));
   return f?.kind === FEATURE_KIND.Leaf ? resolveWorldArea(f.shape, verticesAt(root, Y(year))) : undefined;
+};
+
+/** 点が輪の境の上（頂点か、辺の途中）にあるか。一周の輪は、土地の計算の並びで辺をたどる。 */
+const liesOnRing = (p: WorldCoordinate, ring: Ring, store: VertexStore): boolean => {
+  const points = ring.vertexIds.map((id) => getVertex(store, id)!.coordinate);
+  const path = ring.circlingSide === undefined
+    ? points.map((q, i) => (i === 0 ? q : { lon: q.lon + 360 * Math.round((points[i - 1]!.lon - q.lon) / 360), lat: q.lat }))
+    : circlingCourse(circlingRing(points, ring.circlingSide))!;
+  const closed = ring.circlingSide === undefined ? [...path, path[0]!] : path;
+  return closed.slice(1).some((b, i) => {
+    const a = closed[i]!;
+    return [-720, -360, 0, 360, 720].some((turn) => liesMidSegment({ lon: p.lon + turn, lat: p.lat }, a, b));
+  });
 };
 
 let n = 0;
@@ -123,6 +138,35 @@ describe('重なりの解決のまわり', () => {
       const [a, b] = ['A', 'B'].map((id) => new Set(referencedVertexIds(featureByIdAt(root, Y(1000), asFeatureId(id))!)));
       expect([...a!].filter((id) => b!.has(id))).toHaveLength(keep === 'B' ? 4 : 2);
     }
+  });
+
+  // 残した面の辺の途中に乗る、削った面の頂点。1〜2 点の輪は、点を入れると半周以上の辺が残るので、割る点も入れる。
+  it.each([
+    ['1 点の円', [[30, 60]], box(10, 50, 20, 70)],
+    ['1 点の円の真裏と両側', [[0, 60]], [[90, 70], [90, 50], [180, 50], [-90, 50], [-90, 70], [180, 70]]],
+    ['1 点の円の極の側', [[0, 60]], [[-179, 50], [-60, 50], [60, 50], [178, 50], [178, 70], [60, 70], [-60, 70], [-179, 70]]],
+    ['2 点の輪の短い辺', [[0, 60], [100, 60]], box(10, 50, 20, 70)],
+    ['2 点の輪の長い辺', [[0, 60], [100, 60]], box(170, 50, -170, 70)],
+    ['真裏どうしの 2 点の輪', [[0, 60], [180, 60]], box(-100, 50, -80, 70)],
+    ['傾いた 2 点の輪', [[0, 60], [100, 55]], box(-120, 50, -110, 70)],
+  ] as const)('%s を残すと、削った面の角を両方の面が共有する', (_, points, cut) => {
+    const old = face('A', points, 'north');
+    const added = face('B', cut);
+    const root = addKeeping(project([oneYear(old)]), added, 'A');
+    expectSettled(root, old, added);
+    const [a, b] = ['A', 'B'].map((id) => {
+      const f = featureByIdAt(root, Y(1000), asFeatureId(id));
+      return f?.kind === FEATURE_KIND.Leaf ? f : undefined;
+    });
+    const store = verticesAt(root, Y(1000));
+    const cited = new Set(referencedVertexIds(a!));
+    const corners = b!.shape.rings.flatMap((ring) => ring.vertexIds);
+    expect(corners.filter((id) => cited.has(id)).length).toBeGreaterThan(1);
+    const loose = (ids: readonly VertexId[], face: LeafFeature) => ids.filter((id) =>
+      !referencedVertexIds(face).includes(id) &&
+      face.shape.rings.some((ring) => liesOnRing(getVertex(store, id)!.coordinate, ring, store)));
+    expect(loose(corners, a!)).toEqual([]);
+    expect(loose([...cited], b!)).toEqual([]);
   });
 
   it('離れているか接するだけなら、何も聞かずに確定する', () => {
