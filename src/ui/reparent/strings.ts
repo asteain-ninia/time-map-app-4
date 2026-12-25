@@ -173,6 +173,9 @@ export const REPARENT_STRINGS = {
   previewRecordsChecking: '確定前後の記録の差分を確認しています。',
   previewRecordsStale: '記録または選択内容が変更されました。新しい確認内容を確認してください。',
   previewRecordsUnavailable: '記録の差分を確認できませんでした。確定時に理由を確認します。',
+  /** 試しの確定が重なりの解決で止まるとき（B663）。断られる確定（{@link previewRecordsUnavailable}）と分ける。 */
+  previewRecordsNeedOverlapResolution:
+    'この変更で、ほかの地物と重なる年があります。確定すると、重なりの解決に進みます。記録の差分は、残す地物を選択した後に決まります。',
   /**
    * **移す地物の後の記録にも新しい所属を入れる**（B160）。素性の欄の「（○年の記録にも同じ値を
    * 入れます）」と同じ作法で、年は 2 つまで並べ、それより多ければ件数で言う。`names` は、移す地物ごとに

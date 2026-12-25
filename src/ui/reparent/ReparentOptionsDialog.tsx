@@ -62,7 +62,13 @@ import { formatThisTime } from '../timeline/time-display';
 import { ParentTreePicker } from './ParentTreePicker';
 import { REPARENT_STRINGS, REPARENT_TEXT } from './strings';
 import type { ReparentCarriedChoice } from './useReparentTool';
-import { PREVIEW_AGGREGATE_NAME, PREVIEW_DIRECT_DOMAIN_NAME, type RecordPreviewPresentation, type ReparentCommitOptions } from './preview-decision';
+import {
+  PREVIEW_AGGREGATE_NAME,
+  PREVIEW_DIRECT_DOMAIN_NAME,
+  needsOverlapResolution,
+  type RecordPreviewPresentation,
+  type ReparentCommitOptions,
+} from './preview-decision';
 
 /** 板が出す 3 択（設計書 §C.6 の親欄の 3 ボタンと 1 対 1）。 */
 export const REPARENT_CHOICE = {
@@ -451,6 +457,7 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     if(previewPending)return [REPARENT_STRINGS.previewRecordsChecking];
     const presentation=previewResult?.presentation;
     if(presentation===undefined || presentation===null)return [REPARENT_STRINGS.previewRecordsUnavailable];
+    if(needsOverlapResolution(presentation))return [REPARENT_STRINGS.previewRecordsNeedOverlapResolution];
     const lines='records' in presentation ? presentation.records(shownDecision,{
       ...directDomainNameOverrideOf(directDomainName),
       ...(carryForPreview===undefined ? {} : {carryAcrossAbsence:carryForPreview}),

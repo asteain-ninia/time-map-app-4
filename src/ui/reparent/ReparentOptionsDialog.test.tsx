@@ -39,7 +39,7 @@ import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear, timePointYearMonthDay } from '../../domain/time/time-point';
 
 import { REPARENT_CHOICE, ReparentOptionsDialog } from './ReparentOptionsDialog';
-import { PREVIEW_DIRECT_DOMAIN_NAME, type ReparentCommitOptions } from './preview-decision';
+import { PREVIEW_DIRECT_DOMAIN_NAME, PREVIEW_NEEDS_OVERLAP_RESOLUTION, type ReparentCommitOptions } from './preview-decision';
 import { REPARENT_STRINGS } from './strings';
 
 /** 集約地物 1 件（子 2 件）＋独立した面 1 件。親候補の木が 2 段になる。 */
@@ -872,6 +872,17 @@ describe('B466: 試しの確定が新しい決定に追い付くまで', () => {
     const confirm=screen.getByTestId('reparent-options-confirm');
     await waitFor(()=>expect(confirm).not.toBeDisabled());
     expect(screen.getByTestId('reparent-preview')).toHaveTextContent(REPARENT_STRINGS.previewRecordsUnavailable);
+    fireEvent.click(confirm);
+    expect(h.onConfirm).toHaveBeenCalledTimes(1);
+  });
+  it('B663: 試しが重なりの解決で止まるときは、次に重なりの解決へ進むことを表示する', async () => {
+    const h=mount({initialParentId:asFeatureId('agg'),recordPreview:()=>PREVIEW_NEEDS_OVERLAP_RESOLUTION});
+    const confirm=screen.getByTestId('reparent-options-confirm');
+    await waitFor(()=>expect(confirm).not.toBeDisabled());
+    const preview=screen.getByTestId('reparent-preview');
+    expect(preview).toHaveTextContent(REPARENT_STRINGS.previewRecordsNeedOverlapResolution);
+    expect(preview).not.toHaveTextContent(REPARENT_STRINGS.previewRecordsUnavailable);
+    expect(preview).not.toHaveTextContent(REPARENT_STRINGS.previewRecordsUnchanged);
     fireEvent.click(confirm);
     expect(h.onConfirm).toHaveBeenCalledTimes(1);
   });
