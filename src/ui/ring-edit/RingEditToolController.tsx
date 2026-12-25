@@ -22,8 +22,9 @@
 // The component holds NO domain truth and writes the store ONLY through the
 // host-supplied `onCommitted` (教訓 5.22 確定までの非破壊 / 単一の真実源).
 
-import { useCallback, useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { ToolInputBridge, useToolCameraPassthrough } from '../shell/ToolInputBridge';
+import { useControlKeyWatch } from '../shell/useControlKeyWatch';
 import { NOOP_COMMITTED, type ScreenToWorld, type FeatureAtPoint, type ResolveAnchorTime, type ResolveFeature, type ResolveVertexStore } from '../shell/tool-ports';
 import { formatThisTime } from '../timeline/time-display';
 import {
@@ -36,7 +37,9 @@ import { useTargetPromotion } from '../shell/useTargetPromotion';
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
+import type { AddToolKind } from '../../domain/add/index';
 import type { EditProposal, ProcessResult } from '../../domain/consistency/index';
+import type { WorldCoordinate } from '../../domain/coordinate';
 import type { FeatureId } from '../../domain/ids';
 import type { FeatureSnapshot } from '../../domain/editing/index';
 import type { RingIdPorts } from '../../domain/ring-edit/index';
@@ -65,6 +68,10 @@ import { useLiveRevision } from '../shell/useLiveRevision';
 import { ImpactConfirmDialog } from '../shell/ImpactConfirmDialog';
 import { PROPERTY_STRINGS } from '../property/messages';
 import { RING_KIND, type RingKind } from '../../domain/ring';
+import { SnapOptions } from '../add/SnapOptions';
+import { ADD_STRINGS, snapPreviewText } from '../add/strings';
+import type { AddProximityCandidate } from '../add/useAddTool';
+import type { SnapSettings } from '../state/session';
 
 import { RING_EDIT_STRINGS } from './strings';
 import {
@@ -112,6 +119,17 @@ export interface RingEditToolControllerProps<S> {
   readonly screenToWorld: ScreenToWorld;
   /** Feature id under a world point (host hit-test, individual leaf). */
   readonly featureAtPoint: FeatureAtPoint;
+  /**
+   * FR-31: 配置する頂点の近くにある既存の頂点（無ければ null）。供給元は［面を追加］と同じ（`ui/add/snap-ports.ts`）。
+   * 渡さなければ吸着しない。
+   */
+  readonly resolveProximity?:
+    | ((raw: WorldCoordinate, tool: AddToolKind) => AddProximityCandidate | null)
+    | undefined;
+  /** 地物の表示名（吸着の予告「「◯◯」の頂点に合わせます」に使う）。 */
+  readonly featureNameOf?: ((featureId: FeatureId) => string | null) | undefined;
+  /** 「吸着」の設定のパネルの開閉を伝える口（［面を追加］と同じ）。 */
+  readonly onSnapPopoverOpenChange?: ((open: boolean) => void) | undefined;
   /**
    * 最後の外周を消して地物がその年から消えるとき、後の年の記録で再び現れる年の表示（無ければ null）。
    * 消すのはその年から次の錨の前までなので、後に錨があると「消えます」だけでは嘘になる（バグ狩り
@@ -250,6 +268,7 @@ export function RingEditToolController<S>(
     current,
     ids,
     gridSpacing,
+    resolveProximity: props.resolveProximity,
     startProcess,
     onCommitted,
     onTargetSelected: promoteTargetSelection,
@@ -474,6 +493,18 @@ export function RingEditToolController<S>(
     toggleSubMode();
     if (ringAdding && ringVertexCount > 0) onDraftDiscarded?.(ringVertexCount);
   }, [ringIsBoardOpen, ringAdding, ring.canConfirm, store, toggleSubMode, ringVertexCount, onDraftDiscarded]);
+  // 「吸着」の設定（［面を追加］と同じ店の設定・同じパネル）。設定を変えたら、その場で予告を捨てる
+  // （切ったのに琥珀の輪が残ると「切ったのに効いている」と読める。教訓 5.5）。
+  const snapSettings = useStore(store, (s) => s.snapSettings);
+  const clearPreviewSnap = ring.clearPreviewSnap;
+  const setSnapSettings = useCallback(
+    (patch: Partial<SnapSettings>): void => {
+      store.getState().setSnapSettings(patch);
+      clearPreviewSnap();
+    },
+    [store, clearPreviewSnap],
+  );
+  const onSnapPopoverOpenChange = props.onSnapPopoverOpenChange;
   const ringCommit = useMemo(
     () => [
       ...(ringAdding
@@ -530,6 +561,15 @@ export function RingEditToolController<S>(
               />
               {RING_EDIT_STRINGS.gridSnap}
             </label>
+            {/* グリッドの行は上の欄が持つので、パネルには出さない。 */}
+            <SnapOptions
+              settings={snapSettings}
+              onChange={setSnapSettings}
+              gridSnap={undefined}
+              onGridSnapChange={ring.setGridSnap}
+              closeKey={TOOL_ID.EditRing}
+              {...(onSnapPopoverOpenChange ? { onOpenChange: onSnapPopoverOpenChange } : {})}
+            />
           </>
         )}
       </>
@@ -542,8 +582,23 @@ export function RingEditToolController<S>(
       onToggleSubMode,
       ring.undoLastVertex,
       ring.setGridSnap,
+      snapSettings,
+      setSnapSettings,
+      onSnapPopoverOpenChange,
     ],
   );
+  // 吸着の予告（「次の一手」欄）。断りの文があればそちらを出す（［面を追加］と同じ優先順）。吸着先がこの輪でもう
+  // 使った頂点なら、クリックすると断られることを先に言う。
+  const featureNameOf = props.featureNameOf;
+  const previewSnap = ring.draft?.previewSnap ?? null;
+  const previewSnapUsed =
+    previewSnap !== null && (ring.draft?.shares.some((share) => share?.vertexId === previewSnap.vertexId) ?? false);
+  const snapHint =
+    previewSnap === null
+      ? null
+      : previewSnapUsed
+        ? ADD_STRINGS.snapAlreadyUsed
+        : snapPreviewText(featureNameOf?.(previewSnap.featureId) ?? null);
   // **帯へ押し込む条件は「店の真実（いま構えている道具）」と AND する**（手直し 3 回目）。
   // 道具の `flow` は自分の state なので、`activeTool` が外れてから畳まれるまで **1 コミット
   // 遅れる**。その 1 コミットのあいだに押し直すと、**降りたばかりの道具が次の持ち主の
@@ -555,7 +610,7 @@ export function RingEditToolController<S>(
     optionBar,
     active: ringArmedHoldsBar,
     slotId: 'ring-edit',
-    nextStep: ring.message ?? ring.guide,
+    nextStep: ring.message ?? snapHint ?? ring.guide,
     commit: ringCommit,
     extras: ringExtras,
   });
@@ -588,19 +643,25 @@ export function RingEditToolController<S>(
     targetName: ringTargetName,
   });
 
+  // 地図の上にいる最後のカーソル。`Ctrl` だけを押し離ししたときに、同じ位置の予告を出し直す。
+  const lastPointerRef = useRef<{ clientX: number; clientY: number; ctrlKey: boolean } | null>(null);
+
   const onMapPointerDown = useCallback(
-    (e: { clientX: number; clientY: number; button?: number }) => {
+    (e: { clientX: number; clientY: number; button?: number; ctrlKey?: boolean }) => {
       if (e.button !== undefined && e.button !== 0) return;
       const world = screenToWorld(e.clientX, e.clientY);
-      ring.handleClick(world, featureAtPoint(world));
+      // `Ctrl` を押している間は既存の頂点への吸着を切る（［面を追加］と同じ。クリックのイベント自身から読む）。
+      ring.handleClick(world, featureAtPoint(world), e.ctrlKey === true);
     },
     [ring, screenToWorld, featureAtPoint],
   );
 
   const onMapPointerMove = useCallback(
-    (e: { clientX: number; clientY: number }) => {
+    (e: { clientX: number; clientY: number; ctrlKey?: boolean }) => {
+      const ctrlKey = e.ctrlKey === true;
+      lastPointerRef.current = { clientX: e.clientX, clientY: e.clientY, ctrlKey };
       // Only meaningful while drafting; the hook ignores a preview with no draft.
-      ring.updatePreview(screenToWorld(e.clientX, e.clientY));
+      ring.updatePreview(screenToWorld(e.clientX, e.clientY), ctrlKey);
     },
     [ring, screenToWorld],
   );
@@ -608,8 +669,21 @@ export function RingEditToolController<S>(
   // **ポインタが地図を出たら、カーソルを追う仮の頂点と辺を消す**（B338。所有者の答え 2026-12-11 の問 23）。
   // 地図へ戻れば次の移動がまた出す。置いた頂点は残る。
   const onMapPointerLeave = useCallback(() => {
+    lastPointerRef.current = null;
     ring.clearPreview();
   }, [ring]);
+
+  // カーソルを動かさずに `Ctrl` を押し離ししたら、同じ位置の予告を出し直す。確認の画面が出ている間は待つ。
+  useControlKeyWatch(
+    ring.flow === RING_EDIT_FLOW.Drafting,
+    (ctrlKey) => {
+      const last = lastPointerRef.current;
+      if (last === null || last.ctrlKey === ctrlKey || ringGuard.pending !== null) return;
+      lastPointerRef.current = { ...last, ctrlKey };
+      ring.updatePreview(screenToWorld(last.clientX, last.clientY), ctrlKey);
+    },
+    onMapPointerLeave,
+  );
 
   // カメラの素通し（車輪と左以外のポインタ。左ボタンは道具の入力）。
   const {

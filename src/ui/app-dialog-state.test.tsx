@@ -244,10 +244,12 @@ async function resolveConflict(app: AppBench): Promise<void> {
   expect(app.has('conflict-dialog')).toBe(false);
 }
 
+// ［穴・飛び地］で配置する点（このファイルの (45,34)・(46,36)・(44,36) など）は、面 g の角から離して置く。検査台の
+// 縮尺では吸着の許容の距離が約 5.4 度あり、角に近い点は角の頂点へ吸着して、同じ頂点への 2 点目が断られる（B671）。
 it.each([
-  ['tool-edit.ring', 'ring-edit', 'ring-edit-vertex-count', [[42, 32], [44, 32], [44, 34]]],
+  ['tool-edit.ring', 'ring-edit', 'ring-edit-vertex-count', [[45, 34], [46, 36], [44, 36]]],
   ['tool-edit.knife', 'knife', 'knife-point-count', [[44, 41], [44, 29]]],
-  ['tool-edit.drill', 'drill', 'drill-vertex-count', [[42, 32], [44, 32], [44, 34]]],
+  ['tool-edit.drill', 'drill', 'drill-vertex-count', [[45, 34], [46, 36], [44, 36]]],
   ['tool-add.area', 'add', 'add-vertex-count', [[76, -4], [70, 10], [90, 10]]],
 ] as const)('B414: 鍵の取りやめでは両方を残す: %s', async (tool, layer, count, points) => {
   const app = await mount(quietWorld());
@@ -346,7 +348,7 @@ it('B414: 道具の描きかけだけなら先の確認だけで鍵を閉じる'
   await startEditing(app, 1150, 'g');
   await app.click('tool-edit.ring');
   await app.tap('ring-edit-input-layer', 45, 35);
-  for (const [lon, lat] of [[42, 32], [44, 32], [44, 34]] as const) {
+  for (const [lon, lat] of [[45, 34], [46, 36], [44, 36]] as const) {
     await app.tap('ring-edit-input-layer', lon, lat);
   }
   expect(app.text('ring-edit-vertex-count')).toBe('3');
@@ -1550,7 +1552,7 @@ describe('B405: 点を打っている間の、編集メニューの「元に戻�
     const app = await mount(quietWorld());
     await startEditing(app, 1150);
     await app.click('tool-edit.ring');
-    for (const [lon, lat] of [[45, 35], [42, 32], [44, 32], [44, 34]] as const) {
+    for (const [lon, lat] of [[45, 35], [45, 34], [46, 36], [44, 36]] as const) {
       await app.tap('ring-edit-input-layer', lon, lat);
     }
     expect(app.text('ring-edit-vertex-count')).toBe('3');
@@ -1578,7 +1580,7 @@ describe('道具が描きかけを持っているときの右クリック', () =
     const app = await mount(quietWorld());
     await startEditing(app, 1150);
     await app.click('tool-edit.ring');
-    for (const [lon, lat] of [[45, 35], [42, 32], [44, 32], [44, 34]] as const) {
+    for (const [lon, lat] of [[45, 35], [45, 34], [46, 36], [44, 36]] as const) {
       await app.tap('ring-edit-input-layer', lon, lat);
     }
     act(() => {
@@ -2877,8 +2879,8 @@ describe('B35: 文書の入れ替えと分断線', () => {
 
 it.each([
   ['tool-edit.knife', 'knife', 'knife-point-count', [[44, 41], [44, 29]]],
-  ['tool-edit.ring', 'ring-edit', 'ring-edit-vertex-count', [[42, 32], [44, 32], [44, 34]]],
-  ['tool-edit.drill', 'drill', 'drill-vertex-count', [[42, 32], [44, 32], [44, 34]]],
+  ['tool-edit.ring', 'ring-edit', 'ring-edit-vertex-count', [[45, 34], [46, 36], [44, 36]]],
+  ['tool-edit.drill', 'drill', 'drill-vertex-count', [[45, 34], [46, 36], [44, 36]]],
 ] as const)('B433: 右の欄に入力が無くても、終了で失う描きかけは道具に聞く: %s', async (tool, layer, count, points) => {
   const app = await mount(quietWorld());
   await startEditing(app, 1150, 'g');
@@ -3104,12 +3106,12 @@ it('範囲5止める1: 捨てる確認の間に記録が変わったら、入力
 
 describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () => {
   it.each([
-    ['tool-edit.ring', 'ring-edit', 'ring-edit-vertex-count', [[42, 32], [44, 32], [44, 34]], 'future'],
+    ['tool-edit.ring', 'ring-edit', 'ring-edit-vertex-count', [[45, 34], [46, 36], [44, 36]], 'future'],
     ['tool-edit.knife', 'knife', 'knife-point-count', [[44, 41], [44, 29], [47, 32]], 'future'],
-    ['tool-edit.drill', 'drill', 'drill-vertex-count', [[42, 32], [44, 32], [44, 34]], 'future'],
+    ['tool-edit.drill', 'drill', 'drill-vertex-count', [[45, 34], [46, 36], [44, 36]], 'future'],
     ['tool-add.area', 'add', 'add-vertex-count', [[76, -4], [70, 10], [90, 10]], 'future'],
     ['tool-add.area', 'add', 'add-vertex-count', [[76, -4], [70, 10], [90, 10]], 'current'],
-    ['tool-edit.ring', 'ring-edit', 'ring-edit-vertex-count', [[42, 32], [44, 32], [44, 34]], 'other-map'],
+    ['tool-edit.ring', 'ring-edit', 'ring-edit-vertex-count', [[45, 34], [46, 36], [44, 36]], 'other-map'],
     ['tool-add.area', 'add', 'add-vertex-count', [[76, -4], [70, 10], [90, 10]], 'other-row'],
   ] as const)('終了で作図を失うときだけ道具から聞く: %s %s %s %j %s', async (tool, layer, count, points, route) => {
     const root = quietWorld();
@@ -3243,7 +3245,7 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     const app = await mount(quietWorld());
     await startEditing(app, 1150, 'g');
     await app.click('tool-edit.ring');
-    for (const [lon, lat] of [[45, 35], [42, 32], [44, 32], [44, 34]] as const) {
+    for (const [lon, lat] of [[45, 35], [45, 34], [46, 36], [44, 36]] as const) {
       await app.tap('ring-edit-input-layer', lon, lat);
     }
     await draftName(app);
@@ -3359,9 +3361,9 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
   it.each([
     { tool: 'add.area', layer: 'add', count: 'add-vertex-count', points: [[76, -4], [70, 10], [90, 10]] },
     { tool: 'add.line', layer: 'add', count: 'add-vertex-count', points: [[76, -4], [70, 10]] },
-    { tool: 'edit.ring', layer: 'ring-edit', count: 'ring-edit-vertex-count', points: [[42, 32], [44, 32], [44, 34]] },
+    { tool: 'edit.ring', layer: 'ring-edit', count: 'ring-edit-vertex-count', points: [[45, 34], [46, 36], [44, 36]] },
     { tool: 'edit.knife', layer: 'knife', count: 'knife-point-count', points: [[44, 41], [44, 29], [47, 32]] },
-    { tool: 'edit.drill', layer: 'drill', count: 'drill-vertex-count', points: [[42, 32], [44, 32], [44, 34]] },
+    { tool: 'edit.drill', layer: 'drill', count: 'drill-vertex-count', points: [[45, 34], [46, 36], [44, 36]] },
   ] as const)('レールの錨を、描きかけを捨てた後で作る: $tool', async ({ tool, layer, count, points }) => {
     const app = await mount(quietWorld());
     await startEditing(app, 1150, 'g');
@@ -3407,7 +3409,7 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     const app = await mount(quietWorld());
     await startEditing(app, 1150, 'g');
     await app.click('tool-edit.ring');
-    for (const [lon, lat] of [[45, 35], [42, 32], [44, 32], [44, 34]] as const) {
+    for (const [lon, lat] of [[45, 35], [45, 34], [46, 36], [44, 36]] as const) {
       await app.tap('ring-edit-input-layer', lon, lat);
     }
     await draftName(app);
@@ -3455,7 +3457,7 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
       await startEditing(app, 1150, 'g');
       await app.click(`tool-edit.${tool}`);
       await app.tap(`${layer}-input-layer`, 45, 35);
-      const points = tool === 'knife' ? [[44, 41], [44, 29], [47, 32]] : [[42, 32], [44, 32], [44, 34]];
+      const points = tool === 'knife' ? [[44, 41], [44, 29], [47, 32]] : [[45, 34], [46, 36], [44, 36]];
       for (const [lon, lat] of points) await app.tap(`${layer}-input-layer`, lon!, lat!);
       const { domain: before, activeTool } = app.store.getState();
       expect(Number(app.text(count))).toBeGreaterThanOrEqual(2);
@@ -3486,7 +3488,7 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
       expect(anchorStartsAt(live.domain, fid('g'), live.currentTime, CAL)).toBe(true);
       expect(app.text('option-bar-target')).toContain('ジー');
       expect(app.text(count)).toBe('0');
-      const [lon, lat] = tool === 'knife' ? [44, 41] : [42, 32];
+      const [lon, lat] = tool === 'knife' ? [44, 41] : [45, 34];
       await app.tap(`${layer}-input-layer`, lon!, lat!);
       expect(app.text(count)).toBe('1');
       act(() => { app.store.getState().setMode(EDIT_MODE.View); });
@@ -3525,7 +3527,7 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
       await app.click(`tool-edit.${tool}`);
       await app.tap(`${layer}-input-layer`, 45, 35);
       const points: readonly (readonly [number, number])[] = tool === 'knife'
-        ? [[44, 41], [44, 29], [47, 32]] : [[42, 32], [44, 32], [44, 34]];
+        ? [[44, 41], [44, 29], [47, 32]] : [[45, 34], [46, 36], [44, 36]];
       const draw = async () => {
         for (const [lon, lat] of points) await app.tap(`${layer}-input-layer`, lon, lat);
         expect(Number(app.text(count))).toBeGreaterThanOrEqual(2);
@@ -3579,7 +3581,7 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     await startEditing(app, 1150, 'g');
     await app.click(tool);
     if (layer === 'ring-edit') await app.tap(`${layer}-input-layer`, 45, 35);
-    const points = layer === 'ring-edit' ? [[42, 32], [44, 32], [44, 34]] : [[76, -4], [70, 10], [90, 10]];
+    const points = layer === 'ring-edit' ? [[45, 34], [46, 36], [44, 36]] : [[76, -4], [70, 10], [90, 10]];
     for (const [lon, lat] of points) await app.tap(`${layer}-input-layer`, lon!, lat!);
     const pointCount = () => app.text(`${layer}-vertex-count`);
     const board = `${layer}-draft-discard`;
@@ -3633,7 +3635,7 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     await startEditing(app, 1150, 'g');
     if (answer === 'ring' || answer === 'ring-keep') {
       await app.click('tool-edit.ring');
-      for (const [lon, lat] of [[45, 35], [42, 32], [44, 32], [44, 34]] as const) {
+      for (const [lon, lat] of [[45, 35], [45, 34], [46, 36], [44, 36]] as const) {
         await app.tap('ring-edit-input-layer', lon, lat);
       }
     }
@@ -4650,7 +4652,7 @@ describe('B413: 輪郭の道具を持ったまま切り替える', () => {
     await startEditing(app, 1150, 'g');
     await app.click('tool-edit.ring');
     await app.tap('ring-edit-input-layer', 45, 35);
-    for (const [lon, lat] of [[42, 32], [44, 32], [44, 34]] as const) {
+    for (const [lon, lat] of [[45, 34], [46, 36], [44, 36]] as const) {
       await app.tap('ring-edit-input-layer', lon, lat);
     }
     expect(app.text('ring-edit-vertex-count')).toBe('3');
@@ -4689,7 +4691,7 @@ describe('B413: 道具の持ち替えで捨てた点を知らせる', () => {
     await startEditing(app, 1150, 'g');
     await app.click(`tool-${tool}`);
     if (layer !== 'add') await app.tap(`${layer}-input-layer`, 45, 35);
-    const points = layer === 'knife' ? [[44, 41]] : layer === 'add' ? [[76, -4], [70, 10]] : [[42, 32], [44, 32], [44, 34]];
+    const points = layer === 'knife' ? [[44, 41]] : layer === 'add' ? [[76, -4], [70, 10]] : [[45, 34], [46, 36], [44, 36]];
     for (const [x, y] of points.slice(0, count)) await app.tap(`${layer}-input-layer`, x!, y!);
     const before = app.store.getState().domain;
     const notices = vi.spyOn(StatusMessageStore.prototype, 'notice');
@@ -4713,7 +4715,7 @@ it('B413: 同じ道具を構え直すために一度外すときは、持ち替�
   await startEditing(app, 1150, 'g');
   await app.click('tool-edit.ring');
   await app.tap('ring-edit-input-layer', 45, 35);
-  await app.tap('ring-edit-input-layer', 42, 32);
+  await app.tap('ring-edit-input-layer', 45, 34);
   expect(app.text('ring-edit-vertex-count')).toBe('1');
   const before = app.store.getState().domain;
   const result = app.text('statusbar-result');
@@ -4731,7 +4733,7 @@ it('B418: 同じ道具を外すときも、確定できる下書きは承認後�
   const button = 'tool-edit.ring';
   await app.click(button);
   await app.tap('ring-edit-input-layer', 45, 35);
-  for (const [x, y] of [[42, 32], [44, 32], [44, 34]] as const) {
+  for (const [x, y] of [[45, 34], [46, 36], [44, 36]] as const) {
     await app.tap('ring-edit-input-layer', x, y);
   }
   expect(app.text('ring-edit-vertex-count')).toBe('3');
@@ -4902,7 +4904,7 @@ describe('B423: 全年削除の確認中は作図と素性の入力を残す', (
     const app = await mount(quietWorld());
     await startEditing(app, 1150, 'g');
     await app.click('tool-edit.ring');
-    for (const [lon, lat] of [[45, 35], [42, 32], [44, 32], [44, 34]] as const) {
+    for (const [lon, lat] of [[45, 35], [45, 34], [46, 36], [44, 36]] as const) {
       await app.tap('ring-edit-input-layer', lon, lat);
     }
     await draftName(app);
@@ -4930,7 +4932,7 @@ describe('B423: 全年削除の確認中は作図と素性の入力を残す', (
     const app = await mount(quietWorld());
     await startEditing(app, 1150, 'g');
     await app.click('tool-edit.ring');
-    for (const [lon, lat] of [[45, 35], [42, 32], [44, 32], [44, 34]] as const) {
+    for (const [lon, lat] of [[45, 35], [45, 34], [46, 36], [44, 36]] as const) {
       await app.tap('ring-edit-input-layer', lon, lat);
     }
     expect(app.text('ring-edit-vertex-count')).toBe('3');
@@ -4959,7 +4961,7 @@ describe('B423: 全年削除の確認中は作図と素性の入力を残す', (
     const app = await mount(quietWorld());
     await startEditing(app, 1150, 'g');
     await app.click('tool-edit.ring');
-    for (const [lon, lat] of [[45, 35], [42, 32], [44, 32], [44, 34]] as const) {
+    for (const [lon, lat] of [[45, 35], [45, 34], [46, 36], [44, 36]] as const) {
       await app.tap('ring-edit-input-layer', lon, lat);
     }
     expect(app.text('ring-edit-vertex-count')).toBe('3');
@@ -4988,7 +4990,7 @@ describe('B423: 全年削除の確認中は作図と素性の入力を残す', (
           await app.click('ring-edit-draft-discard-yes');
         }
       } else {
-        await app.tap('ring-edit-input-layer', 43, 33);
+        await app.tap('ring-edit-input-layer', 45, 37);
       }
       await app.click('delete-impact-confirm');
       if (mode === 'redrawn') {

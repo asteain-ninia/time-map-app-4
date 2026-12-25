@@ -370,8 +370,12 @@ export function useToolHost({
         fid !== undefined ? { featureId: fid } : undefined,
         store.getState().currentTime,
       );
+      // 配置した頂点が既存の頂点へ吸着して共有頂点になったら、そのことを「直前の結果」に出す（B671。地物の追加と同じ。
+      // `recordCommit` の「穴・飛び地の追加を実行しました」を、共有したときだけ上書きする）。
+      const shared = snapshot.reusedVertices?.length ?? 0;
+      if (shared > 0) announceResult(APP_STRINGS.ringAddedWithSharedVertices(shared));
     },
-    [recordCommit, store],
+    [recordCommit, store, announceResult],
   );
 
   // DRILL COMMIT (教訓 5.11 / U12): record as one history unit and promote the NEW
