@@ -54,6 +54,7 @@ const projectOf = (histories: readonly FeatureHistory[]): DomainProject => ({
 });
 
 const c = leafTile('C', 0, 0, 10, 10, 'P');
+const p = leafTile('P', 80, 0, 10, 10);
 const d = ((): { feature: Feature; vertices: readonly Vertex[] } => {
   const tile = leafTile('D', 10, 0, 10, 10, 'P', [c]);
   if (tile.feature.kind !== 'leaf') throw new Error('leaf');
@@ -87,14 +88,17 @@ function apply(project: DomainProject, pick: (row: RepairRow) => RepairOptionId 
 const dropNever = (row: RepairRow): RepairOptionId | undefined =>
   row.inconsistency.detail === NEVER_EXISTS_DETAIL.DirectDomain ? REPAIR_OPTION.DropTopologyFeature : undefined;
 
-/** 国 P の歴史の錨の順が逆で、1200 年からの直轄領 D が、どの年にも存在しないと読まれるファイル。 */
+/**
+ * 国 P の歴史の錨の順が逆で、1200 年からの直轄領 D が、どの年にも存在しないと読まれるファイル。P の古いほうの記録は
+ * 1 枚の面なので、D は「集約地物が終わった後に最上位で残る直轄領」とも読まれない。
+ */
 function reversedParent(extra: readonly FeatureHistory[] = []): DomainProject {
   return projectOf([
     history('P', [
       [1200, null, aggregate('P', ['C', 'D'])],
-      [1000, 1200, aggregate('P', ['C'])],
+      [1000, 1200, p.feature, p.vertices],
     ]),
-    history('C', [[1000, null, c.feature, c.vertices]]),
+    history('C', [[1200, null, c.feature, c.vertices]]),
     history('D', [[1200, null, d.feature, d.vertices]]),
     ...extra,
   ]);
