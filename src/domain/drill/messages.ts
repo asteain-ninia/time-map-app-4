@@ -37,6 +37,9 @@ export const DRILL_REJECT_MESSAGE: Readonly<Record<DrillRejectKind, string>> = {
     '穴あけ後の形が世界を半周以上するため、保存できません（1 辺で経度 180 度以上）。別の場所に穴をあけてください。',
   [DRILL_REJECT.DrawnLongEdge]:
     '指定領域の辺が世界を半周以上するため、保存できません（1 辺で経度 180 度以上）。途中に頂点を配置してください。',
+  // 次の手は、重なっている頂点の組を全部離すこと。どちらの頂点が掴まれるかは輪の並びで決まるので、動かす向きは言わない。
+  [DRILL_REJECT.RingRevisitsCoordinate]:
+    '面の東の端と西の端が同じ位置で重なっているため、穴をあけられません。頂点ツールで、重なっている頂点がなくなるように端の頂点をドラッグしてから、もう一度穴をあけてください。',
 };
 
 /** Resolve the Japanese message for a rejection kind (FR-115). */

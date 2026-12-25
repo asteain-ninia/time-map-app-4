@@ -16,6 +16,7 @@ import { isAlternationValid, type Shape } from '../ring';
 import type { VertexRemap } from '../shared-vertex';
 import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
 import { seedFromGroups, type VertexReuseCheck, type VertexSeed } from '../vertex-reuse';
+import { ringRevisitsCoordinate } from '../vertex-weld';
 
 import { memoizeRecordUnion } from './record-union-memo';
 
@@ -33,26 +34,6 @@ export type LeafUnion =
       readonly remap: VertexRemap;
     }
   | { readonly kind: 'long-edge' | 'union-rejected' | 'hierarchy' };
-
-/**
- * 和のどれかの輪が、頂点の組み立て（{@link buildPieceShape}）と同じ座標の鍵に畳んだとき、同じ鍵を
- * 2 回持つか。組み立ては同じ鍵に同じ頂点を当てるので、そのまま組み立てると 1 つの輪が同じ頂点 id を 2 回引く
- * （FR-32 に反する）。経度をちょうど一周する帯（−120〜240° の帯の両端）がこの形になる（GPT の審査）。
- * 経度の幅では決めない。幅が 360 度に届いても、両端の緯度が違えば鍵は重ならず、保存して読み直せる。
- */
-function ringRevisitsCoordinate(mp: GeoMultiPolygon): boolean {
-  for (const polygon of mp) {
-    for (const ring of polygon) {
-      const seen = new Set<string>();
-      for (const c of ring) {
-        const key = pieceCoordKey(c);
-        if (seen.has(key)) return true;
-        seen.add(key);
-      }
-    }
-  }
-  return false;
-}
 
 /** 末端地物群が引いている頂点（地物・輪の並びの順。同じ id は 1 度だけ。体の無い id は飛ばす）。 */
 function citedVertices(leaves: readonly LeafFeature[], store: VertexStore): ReadonlyMap<VertexId, Vertex> {
@@ -150,7 +131,8 @@ export function uniteLeafShapes(
   // (179° → −179°) が 358° と出て誤爆するので、必ず畳む前のこの位置で見る。述語は
   // `domain/geo/long-edge.ts` の 1 本だけを呼ぶ (教訓 5.29 単一真実源)。
   // 経度をちょうど一周する帯（−120〜240° など）も同じ理由・同じ文で断る。どの辺も短いが、畳むと両端が同じ
-  // 座標になり、外周が同じ頂点を 2 回引く（GPT の審査）。戻す前は 360 度の長い辺として断られていた形である。
+  // 座標になり、外周が同じ頂点を 2 回引く（`vertex-weld.ts` の `ringRevisitsCoordinate`。分割・穴あけと同じ 1 本）。
+  // 戻す前は 360 度の長い辺として断られていた形である。
   if (countLongEdgesInMultiPolygon(unioned.area) > 0 || ringRevisitsCoordinate(unioned.area)) {
     return { kind: 'long-edge' };
   }

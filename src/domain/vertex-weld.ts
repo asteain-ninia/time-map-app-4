@@ -50,6 +50,7 @@
 import type { WorldCoordinate } from './coordinate';
 import { normalizeCoordinate, storedCoordinate } from './geo/seam';
 import { quantizeCoordinate } from './geometry/quantize';
+import type { GeoMultiPolygon } from './geometry/types';
 import type { VertexId } from './ids';
 import { createVertex, type Vertex } from './vertex';
 
@@ -81,6 +82,31 @@ export function vertexCoordKey(coord: WorldCoordinate): string {
   // this single source, as this module anticipated.
   const q = normalizeCoordinate(quantizeCoordinate(normalizeCoordinate(coord)));
   return `${q.lon},${q.lat}`;
+}
+
+/**
+ * 集合演算の結果 `mp` のどれかの輪が、{@link vertexCoordKey} の鍵に畳んだとき、同じ鍵を 2 回持つか。
+ *
+ * 片の輪の組み立て（`piece-vertices.ts` の `buildPieceShape`）は同じ鍵に同じ頂点を当てるので、そのまま組み立てると
+ * 1 つの輪が同じ頂点 id を 2 回参照する（FR-32 に反する）。東の端と西の端が同じ位置で重なる輪（経度をちょうど一周する帯の
+ * 両端。経度 -180 度と +180 度、-120 度と 240 度など）がこの形になる。結合・分割・穴あけは、頂点を採番する前にこの 1 本で
+ * 確かめて断る（技術方針 §6.8。B296・B665）。
+ *
+ * 経度の幅では決めない。幅が 360 度に届いても、両端の緯度が違えば鍵は重ならず、保存して読み直せる。輪ごとに見るので、
+ * 外周と穴、領土と領土が 1 点で接する形（別々の輪が同じ座標を持つ形）は当たらない。
+ */
+export function ringRevisitsCoordinate(mp: GeoMultiPolygon): boolean {
+  for (const polygon of mp) {
+    for (const ring of polygon) {
+      const seen = new Set<string>();
+      for (const c of ring) {
+        const key = vertexCoordKey(c);
+        if (seen.has(key)) return true;
+        seen.add(key);
+      }
+    }
+  }
+  return false;
 }
 
 /**

@@ -32,6 +32,7 @@ import {
   wholeTurnsOver,
 } from '../geo/index';
 import { countLongEdgesInMultiPolygon, hasLongEdge, restoreDroppedPointsAcross } from '../geo/long-edge';
+import { ringRevisitsCoordinate } from '../vertex-weld';
 import {
   checkMultiPolygonInvariants,
   cutWithBoundary,
@@ -122,6 +123,13 @@ export const SPLIT_REJECT = {
    * 当たるのはちょうど 180 度の辺と、世界を一周する閉じた線の閉じる辺である。
    */
   DrawnLongEdge: 'drawn-long-edge',
+  /**
+   * 分割してできた片の輪が、経度を畳むと同じ座標を 2 回持つ（B665）。そのまま頂点を組み立てると、1 つの輪が同じ頂点を
+   * 2 回参照する（FR-32 に反する）。東の端と西の端が同じ位置で重なる面（追加ツールで両端を経度 -180 度と +180 度に
+   * 配置した面など）で、結果の輪が両端を持ったままのときに当たる。結合と同じ 1 本で確かめる
+   * （`vertex-weld.ts` の `ringRevisitsCoordinate`。技術方針 §6.8）。
+   */
+  RingRevisitsCoordinate: 'ring-revisits-coordinate',
 } as const;
 
 export type SplitRejectKind = (typeof SPLIT_REJECT)[keyof typeof SPLIT_REJECT];
@@ -141,6 +149,7 @@ export const SPLIT_REJECT_MESSAGE: Readonly<Record<SplitRejectKind, string>> = {
     SPLIT_REJECT_TEXT.chordEmptiesSide,
   [SPLIT_REJECT.LongEdge]: SPLIT_REJECT_TEXT.longEdge,
   [SPLIT_REJECT.DrawnLongEdge]: SPLIT_REJECT_TEXT.drawnLongEdge,
+  [SPLIT_REJECT.RingRevisitsCoordinate]: SPLIT_REJECT_TEXT.ringRevisitsCoordinate,
 };
 
 /** The minimum vertex count for a valid terminal polygon outer ring (FR-44). */
@@ -1373,6 +1382,11 @@ export function checkSplittable(
     if (countLongEdgesInMultiPolygon(p) > 0) {
       return rejection(SPLIT_REJECT.LongEdge);
     }
+  }
+  // 東の端と西の端が同じ位置で重なる面を、片が両端を持ったままになる線で切ると、片の輪が同じ頂点を 2 回参照する
+  // （B665）。両端が別々の片に入る分割（開いた分断線で東西に分ける形）は当たらない。
+  if (pieces.some(ringRevisitsCoordinate)) {
+    return rejection(SPLIT_REJECT.RingRevisitsCoordinate);
   }
 
   const sides = pieces.map(sideOf);
