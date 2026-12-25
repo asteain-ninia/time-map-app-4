@@ -1,4 +1,5 @@
-// でたらめな操作の列（頂点のドラッグ・複数の頂点のドラッグ・面の移動・辺からの頂点の追加・頂点の削除）を、
+// でたらめな操作の列（頂点のドラッグ・複数の頂点のドラッグ・別の地物の頂点への吸着・面の移動・辺からの頂点の追加・
+// 頂点の削除）を、
 // 幅の広い地物に当てる。確定した形には、経度の差が 180 度以上の辺が 1 つもできない（B625・B626。技術方針 §6.8）。
 //
 // 判定は確定の関門とは別の測り方にする。関門は操作の前の形と比べるが、ここは世界の置き場を決めておく:
@@ -150,6 +151,37 @@ function step(rig: EditRig, random: () => number, center: number): Step | null {
   return { text: `${prefix} ${target} を (${String(dx)},${String(dy)}) 動かす`, outcome: rig.drag(inside, [inside[0] + dx, inside[1] + dy / 4]) };
 }
 
+interface SnapStep extends Step {
+  readonly year: number;
+  /** 掴んだ頂点のある地物・輪の添字・輪の中の添字。確定した後に、その場所の頂点（吸着先）を引く。 */
+  readonly owner: string;
+  readonly ringIndex: number;
+  readonly slot: number;
+}
+
+/** 頂点を 1 つ選び、別の地物の頂点のすぐ横で離す（吸着）。当てるものが無ければ null。 */
+function snapStep(rig: EditRig, random: () => number, center: number): SnapStep | null {
+  const inWindow = (lon: number): number => center + fold(lon - center);
+  const year = YEARS[Math.floor(random() * YEARS.length)]!;
+  const all = [...shapesAt(rig.root, Y(year))];
+  const shapes = all.filter(([, rings]) => rings.length > 0 && rings[0]!.length >= 2);
+  if (shapes.length === 0) return null;
+  const [owner, rings] = shapes[Math.floor(random() * shapes.length)]!;
+  const ringIndex = Math.floor(random() * rings.length);
+  const ring = rings[ringIndex]!;
+  const slot = Math.floor(random() * ring.length);
+  const v = ring[slot]!;
+  const others = all
+    .filter(([name]) => name !== owner)
+    .flatMap(([, r]) => r.flat())
+    .filter((p) => !ring.some((q) => q.id === p.id));
+  if (others.length === 0) return null;
+  const t = others[Math.floor(random() * others.length)]!;
+  rig.use(Y(year), TOOL_ID.EditVertex, owner);
+  const outcome = rig.drag([inWindow(v.lon), v.lat], [inWindow(t.lon) + 0.05, t.lat], 2);
+  return { text: `${String(year)}年 ${owner} 頂点 ${v.id} を ${t.id} へ重ねる`, outcome, year, owner, ringIndex, slot };
+}
+
 describe('でたらめな操作の列で、確定した形に経度の差が 180 度以上の辺ができない', () => {
   it('幅の広い面情報・線情報への、頂点の移動・面の移動・辺からの頂点の追加・頂点の削除', () => {
     const tally = { committed: 0, refusedAtRelease: 0, rejectedLongEdge: 0, other: 0 };
@@ -184,5 +216,51 @@ describe('でたらめな操作の列で、確定した形に経度の差が 180
     expect(tally.committed).toBeGreaterThan(300);
     expect(tally.rejectedLongEdge).toBeGreaterThan(10);
     expect(tally.refusedAtRelease).toBeGreaterThan(5);
+  });
+
+  it('別の地物の頂点への吸着を混ぜても、吸着先が離した座標にある年の形に 180 度以上の辺ができない（B650）', () => {
+    const tally = { snapped: 0, rejectedLongEdge: 0, endedByLaterYear: 0 };
+    for (let seed = 0; seed < 60; seed += 1) {
+      const random = randomOf(seed * 104729 + 7);
+      const center = [0, 170, -150, 95][seed % 4]!;
+      const rig = createEditRig(wideWorld(center, random, seed % 2 === 0, seed % 3 === 0), { centerLon: center, centerLat: 10, zoom: 3 });
+      const log: string[] = [];
+      for (let i = 0; i < 25; i += 1) {
+        const before = rig.root;
+        const snap = random() < 0.4 ? snapStep(rig, random, center) : null;
+        const s = snap ?? step(rig, random, center);
+        if (s === null) break;
+        log.push(`${s.text} → ${s.outcome.slice(0, 40)}`);
+        if (s.outcome !== 'committed' && rig.root !== before) {
+          throw new Error(`確定していないのに記録が変わった（種 ${String(seed)}）\n${log.join('\n')}`);
+        }
+        if (snap !== null && s.outcome === 'committed') tally.snapped += 1;
+        if (snap !== null && s.outcome.includes('経度の差が 180 度以上の辺ができる')) tally.rejectedLongEdge += 1;
+        const long = longEdges(rig, center);
+        if (long.length === 0) continue;
+        // 吸着した頂点は、吸着先がより新しい年に別の位置にあれば、その年から吸着先と一緒にそこへ移る。その年の形には
+        // 利用者が見た並びが無く、関門は保存の座標を短いほうでつないで読む（技術方針 §6.8）。窓の経度の測り方とは
+        // 合わないので、長い辺がその年の形だけなら、この種はここで終える。吸着先が離した座標にある年の形は断る。
+        const landed =
+          snap === null || s.outcome !== 'committed'
+            ? undefined
+            : shapesAt(rig.root, Y(snap.year)).get(snap.owner)?.[snap.ringIndex]?.[snap.slot];
+        const staysAt = (year: number): boolean =>
+          landed === undefined ||
+          [...shapesAt(rig.root, Y(year)).values()].some((rings) =>
+            rings.some((ring) => ring.some((p) => p.id === landed.id && p.lon === landed.lon && p.lat === landed.lat)),
+          );
+        const broken = long.filter((text) => staysAt(Number(text.split('年')[0])));
+        if (broken.length > 0) {
+          throw new Error(`180 度以上の辺ができた（種 ${String(seed)}）: ${broken.join(' / ')}\n${log.join('\n')}`);
+        }
+        tally.endedByLaterYear += 1;
+        break;
+      }
+    }
+    // 空回りしていないこと: 吸着しての確定も、吸着での長い辺の断りも、十分な回数起きている。途中で終えた種は少ない。
+    expect(tally.snapped).toBeGreaterThan(80);
+    expect(tally.rejectedLongEdge).toBeGreaterThan(20);
+    expect(tally.endedByLaterYear).toBeLessThan(5);
   });
 });
