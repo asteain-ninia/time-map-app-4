@@ -363,7 +363,7 @@ export function applyEditProposal(
     if (snapshot.deletedFeatureId === undefined && featureBefore !== null && beforeStore !== null) {
       histories = carryVertexDeleteIntoLaterAnchors(
         histories,
-        history.featureId,
+        featureId,
         anchorTime,
         deletedVertexCarries(featureBefore, snapshot.vertexDelete.vertexIds, beforeStore),
         calendar,
