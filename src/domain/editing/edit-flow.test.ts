@@ -16,6 +16,7 @@ import {
 import { createVertex } from '../vertex';
 import { beginDrag, updateDrag, EDIT_TOOL, type DragTarget } from './drag-session';
 import { coord, fid, line, vid, rid } from './fixtures';
+import { unwrapRingClosed } from '../geo/seam';
 import { timePointYear } from '../time/time-point';
 import { PROCESS_STATUS, type ConsistencyPorts, type EditProposal } from '../consistency/types';
 import { defineCommandKind, type Command } from '../command/command';
@@ -324,6 +325,68 @@ describe('confirmRelease — 確定の関門（A5 / A6）', () => {
     expect(release([1], coord(-10, -30), coord(-8, -32)).kind).toBe(RELEASE_OUTCOME.Processed);
     // 長い辺の両端を一緒に動かすと、その辺の長さは変わらない。
     expect(release([1, 2], coord(-10, -30), coord(-12, -33)).kind).toBe(RELEASE_OUTCOME.Processed);
+  });
+
+  describe('極を囲んで世界を一周する輪', () => {
+    /** 経度 `lons`（緯度 70 度）の輪の、添字 `index` の頂点を経度 `dLon` 度・緯度 2 度動かして離す。 */
+    const release = (lons: readonly number[], index: number, dLon: number) => {
+      // 画面が渡すのと同じ、閉じた輪の連続の経度（`buildMovingRings`）。
+      const ring = unwrapRingClosed(lons.map((lon) => coord(lon, 70)));
+      const from = ring[index]!;
+      let session = beginDrag(vertexTarget, from);
+      session = updateDrag(session, { preview: coord(from.lon + dLon, 72) });
+      return confirmRelease({
+        session,
+        anchorTime: timePointYear(0),
+        snapshot,
+        current: { applied: 0 },
+        ports: ports(),
+        movingRings: [{ coordinates: ring, closed: true, movingIndexes: [index] }],
+      });
+    };
+
+    it.each([0, 1, 2])('3 頂点の輪（-120・0・120 度）の添字 %i の頂点を 5 度動かせる', (index) => {
+      expect(release([-120, 0, 120], index, 5).kind).toBe(RELEASE_OUTCOME.Processed);
+    });
+
+    it.each([0, 1, 2, 3, 4])('5 頂点の輪（-150・-60・0・60・150 度）の添字 %i の頂点を 5 度動かせる', (index) => {
+      expect(release([-150, -60, 0, 60, 150], index, 5).kind).toBe(RELEASE_OUTCOME.Processed);
+    });
+
+    it('動かした頂点から隣までが 180 度以上になる移動は断る', () => {
+      // 0 度の頂点を東へ 70 度動かすと、-120 度の頂点から 190 度になる。
+      const outcome = release([-120, 0, 120], 1, 70);
+      expect(outcome.kind).toBe(RELEASE_OUTCOME.Refused);
+      if (outcome.kind !== RELEASE_OUTCOME.Refused) return;
+      expect(outcome.reason).toBe(EDIT_REFUSAL.LongDrag);
+    });
+  });
+
+  it('1 つの頂点を経度ちょうど 1 周と緯度 2 度動かす移動は断る（畳んだ経度は動かす前と同じ）', () => {
+    let session = beginDrag(vertexTarget, coord(0, 0));
+    session = updateDrag(session, { preview: coord(360, 2) });
+    const outcome = confirmRelease({
+      session,
+      anchorTime: timePointYear(0),
+      snapshot: buildSnapshot({
+        feature: line('L', ['v0', 'b']),
+        vertices: [createVertex(vid('v0-moved'), coord(0, 2))],
+        movedVertexRenames: new Map([[vid('v0'), vid('v0-moved')]]),
+      }),
+      current: { applied: 0 },
+      ports: ports(),
+      movingRings: [
+        {
+          coordinates: [coord(0, 0), coord(20, 0), coord(10, 20)],
+          vertexIds: [vid('v0'), vid('b'), vid('c')],
+          closed: true,
+          movingIndexes: [0],
+        },
+      ],
+    });
+    expect(outcome.kind).toBe(RELEASE_OUTCOME.Refused);
+    if (outcome.kind !== RELEASE_OUTCOME.Refused) return;
+    expect(outcome.reason).toBe(EDIT_REFUSAL.LongDrag);
   });
 
   it('A5 2 回目: 地物ごと動かすときは辺の長さが変わらない（リング無し＝移動量で見る）', () => {

@@ -333,6 +333,40 @@ describe('共有頂点を別の地物の頂点へ吸着させて、掴んでい�
   });
 });
 
+describe('極を囲んで世界を一周する輪の頂点を動かせる', () => {
+  type P = readonly [string, number, number];
+  const polar = (points: readonly P[]): EditRig => {
+    const rig = createEditRig(
+      [hist('R', [{ year: 0, features: [leafOf('R', points.map((p) => p[0]))], vertices: verts(points) }])],
+      { zoom: 3, centerLat: 60 },
+    );
+    rig.use(Y(100), TOOL_ID.EditVertex, 'R');
+    return rig;
+  };
+  const R3: readonly P[] = [['p0', -120, 70], ['p1', 0, 70], ['p2', 120, 70]];
+  const R5: readonly P[] = [['p0', -150, 70], ['p1', -60, 70], ['p2', 0, 75], ['p3', 60, 70], ['p4', 150, 70]];
+
+  it.each(R3)('3 頂点の輪（-120・0・120 度）の %s を 5 度動かせる', (_id, lon, lat) => {
+    const rig = polar(R3);
+    expect(rig.drag([lon, lat], [lon + 5, lat + 2])).toBe('committed');
+    expect(ringText(rig, 100, 'R')).toContain(`(${String(lon + 5)},${String(lat + 2)})`);
+  });
+
+  it.each(R5)('5 頂点の輪（-150・-60・0・60・150 度）の %s を 5 度動かせる', (_id, lon, lat) => {
+    const rig = polar(R5);
+    expect(rig.drag([lon, lat], [lon + 5, lat + 2])).toBe('committed');
+    expect(ringText(rig, 100, 'R')).toContain(`(${String(lon + 5)},${String(lat + 2)})`);
+  });
+
+  it('動かした頂点から隣までが 180 度以上になる移動は、離したときに断る', () => {
+    // p1（0 度）を東へ 70 度動かすと、p0（-120 度）から 190 度になる。
+    const rig = polar(R3);
+    const before = rig.root;
+    expect(rig.drag([0, 70], [70, 72])).toBe('refused:long-drag');
+    expect(rig.root).toBe(before);
+  });
+});
+
 describe('追加で吸着した頂点が、より新しい年に吸着先と一緒に遠くへ動く形は確定しない', () => {
   /** B は 0 年は東経 25 度から東、500 年からは西経 165 度の辺り。`a2` は追加する三角形 A の 3 つ目の頂点の経度。 */
   const addTriangle = (a2: number) => {

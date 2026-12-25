@@ -28,9 +28,7 @@ import type { Vertex } from '../vertex';
 import type { WorldCoordinate } from '../coordinate';
 import { coordinatesEqual } from '../coordinate';
 import { isWorldLatitude } from '../geo/latitude';
-import { anchorLonToRef } from '../geo/seam';
-import { longEdgeStartIndexes, MAX_EDGE_LON_SPAN_DEG } from '../geo/long-edge';
-import { toCell } from '../geometry/quantize';
+import { introducedLongEdgeStartIndexes, MAX_EDGE_LON_SPAN_DEG } from '../geo/long-edge';
 import { dragDelta, EDIT_TOOL, isNoOp, type DragSession } from './drag-session';
 import type { SnapDecision } from './snap';
 
@@ -271,9 +269,12 @@ function refusalFor(
 /**
  * この移動で **保存できない長さの辺** ができるか。
  *
- * リングが渡されていれば、動く頂点にドラッグの変位を足した **結果の並び** を
- * `longEdgeStartIndexes`（追加の道具と同じ 1 本）に掛け、長さが変わった辺が長ければ断る。渡されていなければ、
- * 1 回の移動量そのものが半周以上かどうかで粗く見る（それでも「意図が半周以上」は捕まる）。
+ * リングが渡されていれば、動かす前の並びと、動く頂点を動かした後の並びを `introducedLongEdgeStartIndexes` に掛け、
+ * この移動で新しく 180 度以上になった辺があれば断る。「新しく長くなったか」の判定は、確定の手続きの長い辺の関門
+ * （`ui/ring-hierarchy-gate.ts` の `longEdgeViolationsIntroduced`）と同じこの 1 本である: 前から長さの変わらない辺
+ * （両端が動かない辺と、両端が同じだけ動いた辺）は長くても断らず、極を囲んで世界を一周する輪は、輪を閉じる辺も
+ * 辺ごとの短い差で測る。渡されていなければ、1 回の移動量そのものが半周以上かどうかで粗く見る（それでも「意図が
+ * 半周以上」は捕まる）。
  */
 function longEdgeAfterMove(
   session: DragSession,
@@ -292,45 +293,58 @@ function longEdgeAfterMove(
     if (movingRings === undefined || movingRings.length === 0) return false;
   }
   // 動く頂点は **記録に入る体**（確定の材料の `vertices`。畳んで目盛りに揃えたもの）で測る。動かす前の座標に
-  // 移動量を足した値は、揃えると末尾がずれ、ちょうど 180 度になる辺を見逃す（B148 の審査）。体は畳んであるので、
-  // 足した値と同じ周へ ±360° だけ寄せて並べる。材料に無い頂点（輪の id が渡らない呼び出し）は足した値のまま。
+  // 移動量を足した値は、揃えると末尾がずれ、ちょうど 180 度になる辺を見逃す（B148 の審査）。体は畳んであり、
+  // どの周へ動いたかは、関門が動かした量（`movedLonDeg`）から読む。材料に無い頂点（輪の id が渡らない呼び出し）は
+  // 足した値で測る。
   const bodies = new Map<VertexId, WorldCoordinate>(snapshot.vertices.map((v) => [v.id, v.coordinate]));
   for (const ring of movingRings) {
     if (ring.movingIndexes.length === 0) continue;
+    const n = ring.coordinates.length;
     const moving = new Set<number>(ring.movingIndexes);
+    // 並びの番号には輪の添字を使う。動く頂点は、確定と同じに新しい番号（添字 + n）で運び、番号の対応で
+    // 「利用者が動かした頂点」と伝える（畳んだ経度が同じになる、ちょうど 1 周の移動も動かした量の周で読まれる）。
+    const beforeIds = ring.coordinates.map((_, i) => i);
+    const previousIdOf = new Map<number, number>();
+    const afterIds: number[] = [];
     const after = ring.coordinates.map((c, i) => {
-      if (!moving.has(i)) return c;
-      const shifted = { lon: c.lon + dLon, lat: c.lat + dLat };
+      if (!moving.has(i)) {
+        afterIds.push(i);
+        return c;
+      }
+      afterIds.push(n + i);
+      previousIdOf.set(n + i, i);
       const id = ring.vertexIds?.[i];
       // 動いた頂点は新しい番号の体で運ばれる（頂点不変化）ので、輪の旧番号から
       // 対応を通して引く。引けないと足した値で測り、ちょうど 180 度の辺を見逃す。
       const body =
         id === undefined ? undefined : bodies.get(snapshot.movedVertexRenames?.get(id) ?? id);
-      return body === undefined ? shifted : { lon: anchorLonToRef(body.lon, shifted.lon), lat: body.lat };
+      return body ?? { lon: c.lon + dLon, lat: c.lat + dLat };
     });
-    // 断るのは、この移動で長さが変わった辺だけ。両端が動かない辺と、両端が同じだけ動いた辺は、もとからその長さ
-    // なので、長くても断らない（もともと長い辺を持つ記録の、関係のない頂点とその辺の両端を動かせるように）。
-    const n = after.length;
-    const span = (list: readonly WorldCoordinate[], i: number): number =>
-      toCell(list[(i + 1) % n]!.lon) - toCell(list[i]!.lon);
-    if (longEdgeStartIndexes(after, ring.closed).some((i) => span(after, i) !== span(ring.coordinates, i))) return true;
+    const introduced = introducedLongEdgeStartIndexes(
+      { ids: beforeIds, coordinates: ring.coordinates },
+      { ids: afterIds, coordinates: after },
+      ring.closed,
+      { previousIdOf, movedLonDeg: dLon },
+    );
+    if (introduced.length > 0) return true;
   }
   return false;
 }
 
 /**
  * 動かす前のリング 1 本を、**画面に見えているとおりの連続経度**で表したもの
- * （増分 3 の手直し 2 回目 / A5）。確定の関門はこれに移動量を足して、
- * **移動後の辺**が保存できる長さに収まるかを見る。
+ * （増分 3 の手直し 2 回目 / A5）。確定の関門は、この並びと、動く頂点を動かした後の並びを比べて、
+ * **移動後の辺**が保存できる長さに収まるかを見る（`longEdgeAfterMove`）。
  *
  * **なぜ移動量だけでは足りないか**: 1 回の移動が 180 度未満でも、動かした先が隣の頂点から
  * 見て 180 度以上になれば、保存して読み直したときに別の形になる（実測: 160 度の移動で
- * 経度差 211.8 度の辺ができた）。**追加の道具と同じ 1 本**（`longEdgeStartIndexes`）で
- * 結果の辺そのものを見る。
+ * 経度差 211.8 度の辺ができた）。結果の辺そのものを、確定の手続きの長い辺の関門と同じ 1 本
+ * （`geo/long-edge.ts` の `introducedLongEdgeStartIndexes`）で見る。
  *
- * **なぜ「連続経度」でなければならないか**: 保存されている代表値のままだと、日付変更線を
- * またぐ正しい地物（179 度 → −179 度）が 358 度の差に見えて誤爆する。画面に見えている
- * 並び＝連続へ戻した列に対して測るのが、利用者の意図と一致する唯一の測り方である。
+ * **経度は画面に見えている並びで渡す**。関門は隣り合う頂点を短いほうでつないで測るので、日付変更線を
+ * またぐ正しい地物（179 度 → −179 度）を 358 度の辺とは読まない。極を囲んで世界を一周する輪は、連続へ
+ * 戻した列のどこかに 1 周ぶんの飛びが残るが、その辺も短いほうの差で測る。ちょうど 180 度の辺の向きだけは
+ * 渡した値の向きで読むので、画面と同じ向きの列（`buildMovingRings`）を渡す。
  */
 export interface MovingRing {
   /** 動かす前の頂点の並び（連続経度）。添字は下の `movingIndexes` と対応する。 */
