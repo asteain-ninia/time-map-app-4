@@ -6,6 +6,7 @@
 //   2. 操作の年より前の年は、どの地物の姿も変わらない。
 //   3. データ整合性チェックと保存の前の確認が、確定の前に無かったことを言わない（土地の重なりも増えない）。
 //   4. 移す地物・元の上位領域・行き先のほかの集約地物の記録は変わらない。どの年にも存在しなくなったものだけが無くなる。
+//   5. 行き先が 1 枚の面だった年のうち、確定の後に下位領域が存在しない年は、1 枚の面のまま変わらない。
 // 続けて、移した・形を無くした年にできた歴史の錨を削除すると、どの年の姿も元に戻る。次の形は除く。
 //   - 後の年の記録へ所属を引き継いだ・同じ中身の歴史の錨をまとめた確定（錨の削除は、その逆の操作にならない）。
 //   - 行き先が、その年かより新しい年に末端地物（行き先が集約地物と直轄領に変わり、1 枚の面に戻らない。`docs/現状.md` の B259）。
@@ -196,7 +197,7 @@ const complaints = (root: DomainProject): string[] => [
 
 describe('所属変更と形を無くす確定: 予告は確定と同じで、触っていない年と地物を変えない（問 2 の段 Q2-8）', () => {
   it('でたらめな記録に 1〜3 手を重ねても成り立つ', () => {
-    const seen = { moved: 0, vanished: 0, emptied: 0, undone: 0, created: 0 };
+    const seen = { moved: 0, vanished: 0, emptied: 0, undone: 0, created: 0, stayedFace: 0 };
     fc.assert(
       fc.property(planArb, fc.array(opArb, { minLength: 1, maxLength: 3 }), (worldPlan, ops) => {
         let root = worldOf(worldPlan);
@@ -283,6 +284,16 @@ describe('所属変更と形を無くす確定: 予告は確定と同じで、�
             }
           }
 
+          // 5. 下位領域の存在しない年の行き先は、1 枚の面のまま。
+          const under = decision === null ? undefined : gainingParentId(decision);
+          for (const year of under === undefined ? [] : YEARS) {
+            const face = standing(root, year).find((s) => s.startsWith(`${String(under)}:${FEATURE_KIND.Leaf}:`));
+            const has = featuresAt(next, Y(year)).some((f) => f.parentId === under && !isDirectDomainLeaf(f));
+            if (face === undefined || has) continue;
+            seen.stayedFace += year > op.year ? 1 : 0;
+            expect(standing(next, year), `${label}: ${String(year)}年の行き先`).toContain(face);
+          }
+
           // 続けて、できた歴史の錨を削除すると元の姿に戻る。
           const startsOf = (project: DomainProject): number[] =>
             (project.histories.find((h) => h.featureId === target.id)?.series.entries ?? []).map((e) => e.start.year);
@@ -315,5 +326,6 @@ describe('所属変更と形を無くす確定: 予告は確定と同じで、�
     expect(seen.emptied).toBeGreaterThan(40);
     expect(seen.undone).toBeGreaterThan(100);
     expect(seen.created).toBeGreaterThan(80);
+    expect(seen.stayedFace).toBeGreaterThan(20);
   });
 });

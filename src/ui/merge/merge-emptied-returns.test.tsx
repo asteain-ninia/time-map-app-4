@@ -316,6 +316,29 @@ describe('結合のダイアログの予告', () => {
   });
 });
 
+describe('合体の前から下位領域の居ない年を持つ国が、末端地物どうしの結果地物の下へ移る', () => {
+  it('結果地物は、国が存在する間だけ集約地物と直轄領になり、国が存在しない年は 1 枚の面のまま', () => {
+    // 国 M（州 a）は 1300 年から面 p の下に入り、1500 年に州 a が最上位へ移って存在しなくなる。
+    const p = leafTile('p', 10, 0, 10, 10);
+    const a = leafTile('a', 0, 0, 10, 10, 'M', [p]);
+    const c = leafTile('c', 20, 0, 10, 10, undefined, [p]);
+    let before = project([
+      history('M', [{ year: 1000, features: [aggregate('M', ['a'])], vertices: [] }]),
+      history('a', [{ year: 1000, features: [a.feature], vertices: a.vertices }]),
+      history('p', [{ year: 1000, features: [p.feature], vertices: p.vertices }]),
+      history('c', [{ year: 1000, features: [c.feature], vertices: c.vertices }]),
+    ]);
+    before = commitMove(before, Y(1300), [fid('M')], parentExisting(fid('p')));
+    before = commitMove(before, Y(1500), [fid('a')], parentNone);
+    const merged = commitMerge(before, Y(1000), ['p', 'c'], parentNone);
+    const kindAt = (year: number) => featuresAt(merged, Y(year)).find((f) => f.id === fid('R'))?.kind;
+    expect([1200, 1400, 1500, 1900].map(kindAt)).toEqual(['leaf', 'aggregate', 'leaf', 'leaf']);
+    expect(standing(merged, 1400)).toContain('M^R');
+    expect(standing(merged, 1500)).toEqual(['R^-', 'a^-']);
+    expectClean(merged);
+  });
+});
+
 describe('合体の後に下位領域の居る年が増えると、上位領域の存在する年も増える', () => {
   it('州が全部 1500 年で終わる国どうしの合体: 後で州 a の終わりを消すと、結果地物も 1500 年より後まで存在する', () => {
     expect(checkConsistency(twoNations(), calendar).inconsistencies).toEqual([]);

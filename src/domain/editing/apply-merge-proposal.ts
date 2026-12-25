@@ -65,7 +65,6 @@ import {
   applyVertexRemapToHistories,
 } from './vertex-remap-snap';
 import {
-  cutAbsentYearsUnderLeaf,
   materializeDestinationDirectDomain,
   syncChildIdsPartly,
 } from './parent-settle';
@@ -438,13 +437,9 @@ export function applyMergeProposal(
   //   から戻る年には載せ直す。
   // ほかの子は書かれたまま残す（全部の子を揃えると、確定と関係の無い前からの食い違いまで書き換える）。
   const resynced = new Set<FeatureId>();
-  const createdAggregates: FeatureId[] = [];
   for (const createdId of snapshot.createdIds) {
     const created = afterById.get(createdId);
-    if (created?.kind === FEATURE_KIND.Aggregate) {
-      resynced.add(createdId);
-      createdAggregates.push(createdId);
-    }
+    if (created?.kind === FEATURE_KIND.Aggregate) resynced.add(createdId);
     if (created?.parentId !== undefined) resynced.add(created.parentId);
   }
   const partial = new Map<FeatureId, Map<FeatureId, readonly TimeInterval[]>>();
@@ -507,10 +502,7 @@ export function applyMergeProposal(
   };
   const resultAfter = afterById.get(snapshot.resultFeatureId);
   if (resultAfter?.kind === FEATURE_KIND.Leaf && later.adoptions.some((a) => a.childIds.length > 0)) {
-    // 主体の下位領域だった集約地物が、この合体で下位領域を全て失って存在しない年は、結果地物の下位領域に数えない。
-    histories = cutAbsentYearsUnderLeaf(
-      root.histories, histories, later.adoptions.flatMap((a) => a.childIds), snapshot.resultFeatureId, calendar,
-    );
+    // 主体の下位領域だった集約地物が存在しない年は、結果地物の下位領域に数えない（置き場と同じ。技術方針 §6.19）。
     try {
       histories = materializeDestinationDirectDomain(
         root,
@@ -535,9 +527,8 @@ export function applyMergeProposal(
   // - 確定の年に集約地物でも、後の年に末端へ戻るなら（B250。進め役の決定 2026-12-10）、確定の年から後に始まる錨のうち
   //   下位領域を持つ末端の錨を作り替える（所属変更の「後の年に末端へ戻る行き先」と同じ）。結果地物は結合の主体のうち
   //   最も遅い終わりまで続く（手順 3。B77）ので、それより前に置き場が末端へ戻る年からも下位領域を持つ。
-  // どちらも、結果地物（と新しく作る上位領域）が下位領域を失って存在しない年の記録を、置き場が末端地物の記録の年だけ先に
-  // 切ってから行う（所属変更と同じ `cutAbsentYearsUnderLeaf`）。作り替えは記録で下位領域を数えるので、切らないと、結果地物が
-  // 居なくなった年から先の置き場が、直轄領だけを下位領域に持つ集約地物のまま残る。
+  // どちらも、結果地物（と新しく作る上位領域）が下位領域を失って存在しない年の置き場は、末端のまま残す（作り替えの 1 本が、
+  // その年の記録を先に切る。技術方針 §6.19）。
   // 手順 7 は置き場を全部の年で揃えるが、末端のままの錨には触らない。
   // ダイアログの欄で付けた直轄領の名前は、置き場が確定の年に末端のときだけ渡す（欄はそのときだけ出る。所属変更の手順 3c と
   // 同じく、この作り替えが新しく書く直轄領の区間のうち確定の年から後のものに付く。B219）。
@@ -546,7 +537,6 @@ export function applyMergeProposal(
   if (gainingId !== undefined) {
     const atAnchor = featureRecordAtIn(root.histories, gainingId, anchorTime, calendar);
     const promoted = atAnchor?.kind === FEATURE_KIND.Leaf;
-    histories = cutAbsentYearsUnderLeaf(root.histories, histories, createdAggregates, gainingId, calendar);
     try {
       histories = materializeDestinationDirectDomain(
         root,
