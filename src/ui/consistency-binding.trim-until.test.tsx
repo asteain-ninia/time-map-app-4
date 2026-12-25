@@ -249,6 +249,52 @@ describe('追加: 削った面は、重なりの終わる年で元の形に戻�
   });
 });
 
+describe('全部覆われて存在しなくなった面は、残した面が縮む年から、覆われていない所で戻る（B661）', () => {
+  // K は 1000 年に経度 0〜40、1300 年から 0〜30、1500 年から 0〜25。
+  const shrinking = history('K', [
+    { year: 1000, lon: [0, 40] },
+    { year: 1300, lon: [0, 30] },
+    { year: 1500, lon: [0, 25] },
+  ]);
+
+  it('追加: K の中に描いた面は、1300 年から経度 30〜35 で、1500 年から描いた形で存在する', () => {
+    const root = project([shrinking]);
+    const a = leaf('A');
+    const proposal = createEditProposal(a.id, T, {
+      feature: a,
+      vertices: bodies('a', box(25, 35)),
+      sharedCandidateIds: new Map<never, never>(),
+    });
+    const after = resolveTrimming(root, createLiveAddBinding(access(root)), proposal, 'A');
+    expect(lonAt(after, 'A', 1000)).toBe('');
+    expect(lonAt(after, 'A', 1299)).toBe('');
+    expect(lonAt(after, 'A', 1300)).toBe('30,35');
+    expect(lonAt(after, 'A', 1500)).toBe('25,35');
+    expect(anchorYears(after, 'A')).toEqual([1300, 1500]);
+  });
+
+  it('存続期間の編集: 開始年を K に全部覆われる年へ変更した面は、1300 年から経度 30〜35 で存在する', () => {
+    const root = project([shrinking, history('B', [{ year: 1500, lon: [25, 35] }])]);
+    expect(loadIssues(root)).toEqual([]);
+    const intent = buildChangeStartIntent(asFeatureId('B'), asAnchorId('a-B-1500'), timePointYear(1100));
+    const after = resolveInterval(root, intent, 'B');
+    expect(lonAt(after, 'B', 1100)).toBe('');
+    expect(lonAt(after, 'B', 1299)).toBe('');
+    expect(lonAt(after, 'B', 1300)).toBe('30,35');
+    expect(lonAt(after, 'B', 1500)).toBe('25,35');
+    expect(anchorYears(after, 'B')).toEqual([1300, 1500]);
+  });
+
+  it('面の移動: K の中へ動かした面は、1300 年から経度 30〜35 で、1500 年から動かした形で存在する', () => {
+    const root = project([shrinking, history('B', [{ year: 1000, lon: [125, 135] }])]);
+    const after = resolveTrimming(root, shapeBinding(root), moveFace(root, 'B', -100), 'B');
+    expect(lonAt(after, 'B', 1000)).toBe('');
+    expect(lonAt(after, 'B', 1300)).toBe('30,35');
+    expect(lonAt(after, 'B', 1500)).toBe('25,35');
+    expect(anchorYears(after, 'B')).toEqual([1300, 1500]);
+  });
+});
+
 describe('多くの相手の重なりが、別々の年に終わる（B153 の GPT の審査）', () => {
   it('1 回の解決で収まる: 9 つの相手が 1600〜2400 年に順に終わっても、確定できて、それぞれの終わりで削りが止まる', () => {
     // A1〜A9 は 1500 年に始まり、1600〜2400 年に順に終わる。Ai は経度 [2i−1, 2i]・緯度 5〜15。

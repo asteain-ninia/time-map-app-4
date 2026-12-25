@@ -221,19 +221,18 @@ describe('B77: 後の年の錨がある分割（所有者の裁定 2026-12-22）
     expect(present(2100)).toEqual(['P', pieceId].sort());
   });
 
-  it('形の違う後の錨が2本ある分割で元を優先しても断らない（範囲3・軽い指摘1）', () => {
-    // A は 1000 年 [0..20]x[0..20]、2000 年と 2500 年に左右へ広がる。
-    // 1500 年に x=10 で分割し右片を継承、元 A を優先する。2000 年の切れ目で
-    // 新しい片が全域を失い、2500 年の切れ目では片が居ない。居ない側は削るものが
-    // 無いので、全体を断らずに確定する。
+  /**
+   * P は 1000 年 [0..20]x[0..20] で、後の年に左右の辺が動く。1500 年に x=10 で分割し、東の片を P が継ぎ、西の片
+   * （経度 0〜10）を新しい地物にして、重なりの解決では元の P を優先する。
+   */
+  function splitAt1500KeepingP(laterShapes: readonly (readonly [year: number, west: number, east: number])[]) {
     const later = (west: number, east: number) =>
       [vertex('p0', west, 0), vertex('p1', east, 0), vertex('p2', east, 20), vertex('p3', west, 20)];
     const root: DomainRoot = {
       histories: [
         history('P', [
           [1000, leaf('P', 'P', RING), P_VERTICES],
-          [2000, leaf('P', 'P', RING), later(-10, 20)],
-          [2500, leaf('P', 'P', RING), later(-10, 30)],
+          ...laterShapes.map(([year, west, east]) => [year, leaf('P', 'P', RING), later(west, east)] as const),
         ]),
       ],
       settings: DEFAULT_SETTINGS,
@@ -273,8 +272,7 @@ describe('B77: 後の年の錨がある分割（所有者の裁定 2026-12-22）
       nextRingId: ids.nextRingId,
     });
     const first = binding.startProcess(edit);
-    expect(first.status).toBe(PROCESS_STATUS.ConflictsPending);
-    if (first.status !== PROCESS_STATUS.ConflictsPending) return;
+    if (first.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`重なりで止まらない: ${first.status}`);
     const final = applyToEnd(binding, edit)(
       first.conflicts.map((conflict) => ({
         conflictId: conflict.id,
@@ -282,14 +280,38 @@ describe('B77: 後の年の錨がある分割（所有者の裁定 2026-12-22）
         adjustFeatureId: proposal.newFeature.id,
       })),
     );
-    expect(final.status).toBe(PROCESS_STATUS.Committed);
-    if (final.status !== PROCESS_STATUS.Committed) return;
-    const present = (year: number): string[] =>
-      featuresAt(final.state, timePointYear(year)).map((f) => String(f.id)).sort();
-    expect(present(1500)).toEqual(['P', String(proposal.newFeature.id)].sort());
+    if (final.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${final.status}`);
+    const state = final.state;
+    const pieceId = String(proposal.newFeature.id);
+    const present = (year: number): string[] => featuresAt(state, timePointYear(year)).map((f) => String(f.id)).sort();
+    const pieceLons = (year: number): number[] => {
+      const piece = featuresAt(state, timePointYear(year)).find((f) => String(f.id) === pieceId);
+      if (piece === undefined) return [];
+      const bodies = verticesAt(state, timePointYear(year));
+      return [...new Set(referencedVertexIds(piece).map((v) => bodies.byId.get(v)?.coordinate.lon ?? Number.NaN))].sort((a, b) => a - b);
+    };
+    return { state, pieceId, present, pieceLons };
+  }
+
+  it('形の違う後の錨が2本ある分割で元を優先しても断らない（範囲3・軽い指摘1）', () => {
+    // P は 2000 年と 2500 年に左右へ広がる。新しい片は 2000 年から全域を失い、2500 年でもまだ全部覆われている。
+    const { state, pieceId, present } = splitAt1500KeepingP([[2000, -10, 20], [2500, -10, 30]]);
+    expect(present(1500)).toEqual(['P', pieceId].sort());
     expect(present(2000)).toEqual(['P']);
     expect(present(2500)).toEqual(['P']);
-    expect(checkConsistency(final.state, CAL).inconsistencies).toEqual([]);
+    expect(checkConsistency(state, CAL).inconsistencies).toEqual([]);
+  });
+
+  it('分割でできた片が全域を失った後、元の地物が縮む年から、覆われていない所で戻る（B661）', () => {
+    // P は 2000 年に西へ広がって新しい片（経度 0〜10）を全部覆い、2500 年に西の辺が経度 5 へ縮む。
+    const { state, pieceId, present, pieceLons } = splitAt1500KeepingP([[2000, -10, 20], [2500, 5, 20]]);
+    expect(present(1500)).toEqual(['P', pieceId].sort());
+    expect(pieceLons(1500)).toEqual([0, 10]);
+    expect(present(2000)).toEqual(['P']);
+    expect(present(2499)).toEqual(['P']);
+    expect(present(2500)).toEqual(['P', pieceId].sort());
+    expect(pieceLons(2500)).toEqual([0, 5]);
+    expect(checkConsistency(state, CAL).inconsistencies).toEqual([]);
   });
 });
 
