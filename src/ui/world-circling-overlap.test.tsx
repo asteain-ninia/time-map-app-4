@@ -10,6 +10,7 @@ import { FEATURE_KIND, referencedVertexIds, withLeafShape, type LeafFeature } fr
 import type { WorldCoordinate } from '../domain/coordinate';
 import { asFeatureId, asRingId, asVertexId, type VertexId } from '../domain/ids';
 import { liesMidSegment } from '../domain/knife/split-geometry';
+import { checkConsistency, type Inconsistency } from '../domain/persistence/index';
 import { createShape, createTerritoryRing, type PoleSide, type Ring } from '../domain/ring';
 import { createVertexStore, getVertex, type VertexStore } from '../domain/vertex';
 import { resolveWorldArea } from '../domain/world-ring/recorded-shape';
@@ -20,8 +21,9 @@ import { applyToEnd } from '../test-support/apply-to-end';
 import { buildConflictPreview, PREVIEW_COLORS } from './conflict/preview';
 import { createLiveAddBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
+import { buildRepairRows } from './file-ops/repair-flow';
 import { conflictShapesFor } from './file-ops/repair-overlap-subtract';
-import { Y, hist, issues, leafOf, preSave, project, reopen, verts } from './fixtures-vanish-shape';
+import { Y, calendar, hist, issues, leafOf, preSave, project, reopen, verts } from './fixtures-vanish-shape';
 import { featureByIdAt, verticesAt } from './live-lookup';
 
 type Points = readonly (readonly [string, number, number])[];
@@ -129,6 +131,10 @@ describe('一周の輪を持つ面と重なる面を足す', () => {
 
 const oneYear = (f: Face, year = 1000) => hist(String(f.feature.id), [{ year, features: [f.feature], vertices: verts(f.points) }]);
 const CAP = OLD[0]![1];
+/** 読み込みの修復の画面に出る、重なりの行。 */
+const overlapRows = (root: DomainRoot): readonly Inconsistency[] =>
+  buildRepairRows(checkConsistency(root, calendar), { project: root, calendar })
+    .map((row) => row.inconsistency).filter((i) => i.timeRange !== undefined && i.featureIds.length === 2);
 
 describe('重なりの解決のまわり', () => {
   it('切り口の頂点を、両方の面が共有する', () => {
@@ -211,6 +217,28 @@ describe('重なりの解決のまわり', () => {
   it('読み込みの検査が、一周の面との重なりを挙げる', () => {
     const inside = face('B', box(10, 50, 20, 70));
     expect(issues(project([oneYear(CAP), oneYear(inside)])).length).toBeGreaterThan(0);
+  });
+
+  // 後の年の形は、頂点の番号が違う・番号は同じで座標だけ違う・地物の記録が同じ物で頂点の表だけ違う、のどれでもある。
+  it.each(['別の番号', '同じ番号', '同じ地物'])('一周の面の形が変わった年から、重なりが始まるか終わる（%s）', (kind) => {
+    const circle = (id: string, lat: number): Face => face(id, [[0, lat], [120, lat], [-120, lat]], 'north');
+    const square = face('C', box(30, 40, 50, 60));
+    const later = (first: Face, lat: number): { features: LeafFeature[]; vertices: ReturnType<typeof verts> } => {
+      const next = circle(kind === '別の番号' ? 'q' : 'A', lat);
+      return {
+        features: [kind === '同じ地物' ? first.feature : withLeafShape(first.feature, next.feature.shape)],
+        vertices: verts(next.points),
+      };
+    };
+    for (const [before, after] of [[75, 50], [50, 75]] as const) {
+      const first = circle('A', before);
+      const root = project([hist('A', [
+        { year: 1000, features: [first.feature], vertices: verts(first.points) },
+        { year: 1600, ...later(first, after) },
+      ]), oneYear(square)]);
+      const ranges = overlapRows(root).map((i) => [i.timeRange?.start.year, i.timeRange?.end?.year]);
+      expect(ranges).toEqual([before === 75 ? [1600, undefined] : [1000, 1600]]);
+    }
   });
 });
 

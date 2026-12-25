@@ -60,7 +60,7 @@ import {
   type SliceEntry,
 } from '../hierarchy/existence';
 import { buildForest, directChildIds, type Forest } from '../hierarchy/forest';
-import { resolveOwnLeafArea, type ShapeResolution } from '../hierarchy/resolve-shape';
+import { resolveOwnLeafArea, SHAPE_RESOLUTION_FAILURE, type ShapeResolution } from '../hierarchy/resolve-shape';
 import { validateHierarchy } from '../hierarchy/validate';
 import { createTerminalShapeCache, extractTerminalShape, extractTerminalShapes, type TerminalShapeCache } from '../spatial/terminals';
 import { detectTerminalOverlaps, type OverlapPair, type TerminalShape } from '../spatial/overlap';
@@ -70,6 +70,7 @@ import { finishProcessSteps } from '../consistency/orchestrator';
 import { validateRingHierarchy, type RingViolation } from '../ring-hierarchy';
 import type { FeatureId, RingId, VertexId } from '../ids';
 import { RING_KIND } from '../ring';
+import { sameRecordedShape } from '../shape-record';
 import { ringCirclesWorld } from '../geo/long-edge';
 import { firstRingFlaw, grownFlaw, NO_FLAWS, ringCoordinates } from '../geometry/ring-flaws';
 import { idToString, stringTupleKey } from '../ids';
@@ -994,12 +995,16 @@ function sameArea(a: GeoMultiPolygon, b: GeoMultiPolygon): boolean {
   return true;
 }
 
-/** 「自分の面」の解決結果が同じか。解決できなかった同士は同じ理由なら同じとする。 */
-function sameResolution(a: ShapeResolution, b: ShapeResolution | undefined): boolean {
+/**
+ * 「自分の面」の解決結果が同じか。解決できなかった同士は同じ理由なら同じとする。世界を一周する輪を持つ面は、平らな
+ * 多角形にならないだけで重なりは調べるので、記録の形（`sameShape`）で比べる。
+ */
+function sameResolution(a: ShapeResolution, b: ShapeResolution | undefined, sameShape: () => boolean): boolean {
   if (b === undefined) return false;
   if (a === b) return true;
   if (a.status === 'failed' || b.status === 'failed') {
-    return a.status === 'failed' && b.status === 'failed' && a.reason.kind === b.reason.kind;
+    return a.status === 'failed' && b.status === 'failed' && a.reason.kind === b.reason.kind &&
+      (a.reason.kind !== SHAPE_RESOLUTION_FAILURE.WorldCircling || sameShape());
   }
   return sameArea(a.area, b.area);
 }
@@ -1038,7 +1043,12 @@ function computeSliceBasis(
     }
     const area = resolveOwnLeafArea(feature, vertices);
     ownAreas.set(id, area);
-    if (!sameResolution(area, before)) ownChanged.add(id);
+    const sameShape = (): boolean => {
+      const was = base?.forest.byId.get(id);
+      return was?.kind === FEATURE_KIND.Leaf && feature.kind === FEATURE_KIND.Leaf &&
+        sameRecordedShape(was, base!.vertices, feature, vertices);
+    };
+    if (!sameResolution(area, before, sameShape)) ownChanged.add(id);
   }
 
   // 2. 重なり: 形の変わった末端地物と、新しく末端になった地物を含む組だけを調べる。
