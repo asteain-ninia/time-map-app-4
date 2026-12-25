@@ -15,11 +15,12 @@
 // (単一の真実源, spec §やらないこと).
 
 import type { Calendar } from '../../domain/time/calendar';
+import { finishProcessSteps } from '../../domain/consistency/index';
 import { stringTupleKey } from '../../domain/ids';
 import {
   autoRepairOnLoad,
-  detectUnsharedSeamInconsistencies,
-  INCONSISTENCY,
+  detectBrokenTerritoryRings,
+  detectUnsharedSeamInconsistencySteps,
   type ConsistencyReport,
   type DomainProject,
   type Inconsistency,
@@ -27,7 +28,14 @@ import {
 import type { BackupListing } from '../../shell/ipc/contract';
 
 import { UNSAVED_STRINGS } from './strings';
-import { classifyLoad, LOAD_STEP, type LoadStep, type LoadTransport } from './load-flow';
+import {
+  classifyLoad,
+  LOAD_STEP,
+  LOAD_TRANSPORT_REASON,
+  loadRejectionNotice,
+  type LoadStep,
+  type LoadTransport,
+} from './load-flow';
 import { GUARD_PURPOSE, hasAnyDraft, runUnsavedGuard, type GuardPurpose, type UnsavedGuardPorts } from './unsaved-guard';
 import {
   applyChosenRepairs,
@@ -145,7 +153,10 @@ export interface FileCommandPorts {
   // -- U14 consistency check (FR-106) ----------------------------------------
   /** Deserialize the parsed manifest to a domain project (persistence-internal seam). */
   readonly toProject: (parse: Extract<LoadStep, { kind: 'reflect-direct' }>['parse']) => DomainProject;
-  /** Run U14's load-time consistency check over the project (FR-106). */
+  /**
+   * Run U14's load-time consistency check over the project (FR-106). 知らせ（`notices`）は
+   * 入れない（`checkRepairConsistency`）。知らせは、反映した記録で数える（`completeLoad`）。
+   */
   readonly checkConsistency: (project: DomainProject, calendar: Calendar) => ConsistencyReport;
   readonly calendar: Calendar;
 
@@ -193,8 +204,17 @@ export interface FileCommandPorts {
    * あとで件数を知らせる（B58）。修復の知らせ（捨てた・残した）があれば、その後ろへ続ける。省略可。
    */
   readonly reportOwnSeriesMoved?: (count: number) => void;
-  /** 修復の対象ではない境界を、開けた記録で1回だけ知らせる（B324）。 */
+  /** 修復の対象ではない境界を、開けた記録で1回だけ知らせる（B324）。数えるのは反映の後（{@link runAfterReflect}）。 */
   readonly reportUnsharedSeams?: (count: number) => void;
+  /** B323: 開いた記録の、傷のある領土リングの件数を知らせる。数えるのは反映の直後。 */
+  readonly reportBrokenTerritoryRings?: (count: number) => void;
+  /**
+   * 反映した記録を数える時間のかかる計算を、画面に出した後で区切りながら進め、終わったら結果を渡す（B324）。
+   * 反映の直後に呼ぶ。別のプロジェクトに替わったら（開く・新規作成）途中で止め、結果を渡さない。編集・元に戻すでは
+   * 止めず、渡した計算（開いた時点の記録）を最後まで進める。省略すると、その場で最後まで進める（予約の口を持たない
+   * 試験の宿主）。
+   */
+  readonly runAfterReflect?: <T extends object>(steps: Generator<void, T, void>, onFinished: (result: T) => void) => void;
 }
 
 /** 反映のときに添える事情（増分 8D の手直し）。 */
@@ -236,7 +256,9 @@ async function completeLoad(ports: FileCommandPorts, transport: LoadTransport, a
   const pre = classifyLoad(transport, undefined);
   if (pre.kind === LOAD_STEP.Cancelled) return;
   if (pre.kind === LOAD_STEP.Reject) {
-    ports.notify(pre.message);
+    const file =
+      transport.ok || transport.reason === LOAD_TRANSPORT_REASON.Cancelled ? undefined : transport.file;
+    ports.notify(loadRejectionNotice(pre.reason, pre.message, file));
     return;
   }
 
@@ -257,15 +279,25 @@ async function completeLoad(ports: FileCommandPorts, transport: LoadTransport, a
     if (moved > 0) ports.reportOwnSeriesMoved?.(moved);
   };
   const report = ports.checkConsistency(project, ports.calendar);
-  const reportSeams = (notices: readonly Inconsistency[] | undefined): void => {
-    const count = notices?.filter(row => row.kind === INCONSISTENCY.UnsharedSeam).length ?? 0;
-    if (count > 0) ports.reportUnsharedSeams?.(count);
-  };
-  const reportRepairedSeams = (final: DomainProject): void => {
-    // 選んだ修復で境が消える・増えることもある。実際に開いた記録を数える。
-    if (ports.reportUnsharedSeams !== undefined) {
-      reportSeams(detectUnsharedSeamInconsistencies(final.histories, ports.calendar));
+  /**
+   * 記録を変えない知らせ（B323・B324）を、反映した記録 `opened` で数えて言う。反映の直後に、どの経路（そのまま
+   * 開く・修復して開く・修復をやり直して開く）もここ 1 か所を呼ぶ。選んだ修復で件数が変わることがあるので、修復の前の
+   * 検査の報告からは数えない。輪の傷はすぐ数えられるので、その場で言う。共有頂点でつながっていない境は時間がかかるので、
+   * 画面に出した後へ回す（開くのを待たせない）。知らせは状態行の後ろへ続けるので、互いを消さない。
+   */
+  const reportNoticesOf = (opened: DomainProject): void => {
+    if (ports.reportBrokenTerritoryRings !== undefined) {
+      const rings = detectBrokenTerritoryRings(opened.histories, ports.calendar).length;
+      if (rings > 0) ports.reportBrokenTerritoryRings(rings);
     }
+    const reportCount = ports.reportUnsharedSeams;
+    if (reportCount === undefined) return;
+    const steps = detectUnsharedSeamInconsistencySteps(opened.histories, ports.calendar);
+    const finished = (rows: readonly Inconsistency[]): void => {
+      if (rows.length > 0) reportCount(rows.length);
+    };
+    if (ports.runAfterReflect === undefined) finished(finishProcessSteps(steps));
+    else ports.runAfterReflect(steps, finished);
   };
   const step = classifyLoad(transport, report);
 
@@ -278,7 +310,7 @@ async function completeLoad(ports: FileCommandPorts, transport: LoadTransport, a
       ports.reflectProject(project, transport.ok ? transport.path : '');
     }
     reportOwnSeries();
-    reportSeams(report.notices);
+    reportNoticesOf(project);
     return;
   }
   if (step.kind !== LOAD_STEP.Repair) return; // unreachable for an Ok parse
@@ -296,7 +328,7 @@ async function completeLoad(ports: FileCommandPorts, transport: LoadTransport, a
     ports.reflectProject(applied.project, transport.ok ? transport.path : '', { repaired: true });
     reportOutcome(ports, applied.discardedRecords, applied.kept);
     reportOwnSeries();
-    reportRepairedSeams(applied.project);
+    reportNoticesOf(applied.project);
     return;
   }
   if (applied.outcome === REPAIR_OUTCOME.Unresolved) {
@@ -329,7 +361,7 @@ async function completeLoad(ports: FileCommandPorts, transport: LoadTransport, a
       ports.reflectProject(retried.project, transport.ok ? transport.path : '', { repaired: true });
       reportOutcome(ports, applied.discardedRecords + retried.discardedRecords, retried.kept);
       reportOwnSeries();
-      reportRepairedSeams(retried.project);
+      reportNoticesOf(retried.project);
       return;
     }
     // BUG #5: the SECOND attempt is ALSO Unresolved (or Incomplete, which cannot

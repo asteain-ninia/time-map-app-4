@@ -11,6 +11,10 @@ export const RING_EDIT_STRINGS = {
   /** Guide while placing the new ring's vertices (add sub-mode, face chosen). */
   guideDrawRing:
     '穴または飛び地の頂点をクリックして配置してください（面の内側なら穴、外側なら飛び地になります。3 点以上で確定できます）。',
+  /** 1〜2 点置いた後の案内。`n` は足りない数。 */
+  guideDrawRingMore: (n: number): string => `あと ${String(n)} 点で確定できます。`,
+  /** 確定できる点数になった後の案内。角括弧の中は `confirmRing` と同じ名前。 */
+  guideDrawRingReady: '頂点を追加するか、［リングを確定］を押してください。',
   // 「領土リング」は内部語である。画面の第一表記は §H.1 のとおり「外周／穴／飛び地」で、
   // 消せるのは穴と飛び地だけなので、その 2 つを名指しする（増分 5 の手直し E2）。
   /** Guide: pick the face whose ring to delete (delete sub-mode, no face chosen yet). */

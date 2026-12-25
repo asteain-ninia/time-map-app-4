@@ -1836,9 +1836,10 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 
 /* --- 状態行 28px の 5 枠 (設計書 §C.8 / §H.6) -------------------------------
  *
- * ┌ 座標 240 ┬ 縮尺 160 ┬ 直前の結果 1fr ┬ 取り消し 160 ┬ 最終保存 160 ┐
+ * ┌ 座標 240 ┬ 縮尺 160 ┬ 直前の結果 1fr ┬ 取り消し 160〜 ┬ 最終保存 160 ┐
  *
- * **枠の幅は固定で、中身が空でも枠は残る** (K-3 と同じ規則)。カーソルが地図の外へ出ても
+ * **枠の幅は固定で、中身が空でも枠は残る** (K-3 と同じ規則)。取り消しだけは 160px を下限に、
+ * 直前の結果が使わない空きへ伸びる（B597）。カーソルが地図の外へ出ても
  * 座標枠は 240px のままで「—」だけが入れ替わるので、状態行の中身が動いても地図はずれない。
  * 高さも 28px 固定 — 長い拒否理由が入っても伸びない (伸びると地図の下端が上がる)。 */
 .statusbar {
@@ -1887,8 +1888,11 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   min-width: 200px;
 }
 
+/* 中身の長さまで伸びる。足りないときは **こちらから先に**下限まで縮み、直前の結果を削らない
+ * （縮む割合を桁違いに大きくしてある）。入りきらない文は省略し、全文は吹き出しで読める。 */
 .statusbar__frame--undo {
-  flex: 0 0 160px;
+  flex: 0 1000000 auto;
+  min-width: 160px;
 }
 
 .statusbar__frame--saved {
@@ -1924,7 +1928,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   }
 
   .statusbar__frame--undo {
-    flex: 0 0 110px;
+    min-width: 110px;
   }
 
   .statusbar__frame--saved {
@@ -2367,10 +2371,11 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   white-space: nowrap;
 }
 
-/* 編集時刻バッジ（設計書 §C.7 の「固定 320px」）。**中身で幅が変わらない**ので、
- * 保存の行き先が変わっても隣の読み取りが動かない（K-3 と同じ考え方）。 */
+/* 編集時刻バッジ。320px を下限に、右の「現在の表示幅は…」の手前まで空きを全部使う（B597）。
+ * **伸びる元の幅は 320px で、中身では決めない**ので、保存の行き先が変わっても隣の読み取りは
+ * 動かない（K-3 と同じ考え方）。 */
 .rail__badge {
-  flex: 0 0 320px;
+  flex: 1 0 320px;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -2390,7 +2395,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 }
 
 .rail__span-note {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 0;
   text-align: right;
   overflow: hidden;
@@ -3461,7 +3466,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   color: var(--c-chrome-text);
   padding: 2px 6px;
   font-size: 12px;
-  white-space: nowrap;
+  /* 折り返さず、文の中の改行だけで行を分ける（閲覧のみの理由と説明の 2 行）。 */
+  white-space: pre;
   border-radius: 3px;
   z-index: 100;
   pointer-events: none;
@@ -3609,6 +3615,10 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   min-width: 0;
   width: 100%;
   box-sizing: border-box;
+}
+
+.add-property-form__note {
+  margin: 0;
 }
 
 .add-property-form__era {

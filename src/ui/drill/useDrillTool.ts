@@ -93,6 +93,9 @@ export interface UseDrillToolOptions<S> {
 
 // --- Flow phase the chrome reads (mirrors the transient state + U13 outcomes) ----
 
+/** くり抜く領域を確定できる最少の頂点の数。 */
+const MIN_REGION_VERTICES = 3;
+
 export const DRILL_FLOW = {
   Idle: 'idle',
   /** Armed; awaiting a target末端 click (no draft yet). */
@@ -345,7 +348,7 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
   // 妥当性検証 runs at `save` through drillRegion (教訓 5.26 確定前に同じサービスで検証),
   // so a too-small / invalid region surfaces its typed message there, not here.
   const confirmRegion = useCallback(() => {
-    if (targetId === null || region.length < 3) return;
+    if (targetId === null || region.length < MIN_REGION_VERTICES) return;
     setEntering(true);
     setPreview(null);
     setMessage(null);
@@ -355,7 +358,7 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
   // (妥当性検証 + U06 差/積 + 新地物生成 + 上位領域初期継承), adapt the DrillEditProposal to
   // a U13 EditProposal<DrillEditProposal> (carrying the WHOLE drill in one snapshot, FR-94),
   // and run U13. Branch on the discriminated result (受け入れ基準 6): a DrillRejected
-  // surfaces the domain's own Japanese文言 (二重定義回避) and stays in the form.
+  // surfaces the domain's own Japanese文言 (二重定義回避) and moves to the Rejected step.
   const save = useCallback(
     (props: NewFeatureProperties) => {
       if (targetId === null) return;
@@ -380,8 +383,11 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
         ...(reusableVertex === undefined ? {} : { reusable: reusableVertex() }),
       });
       if (drilled.status === DRILL_STATUS.Rejected) {
-        // 妥当性検証拒否: surface the domain's Japanese文言 (教訓 5.26) and stay in the
-        // form so the user can cancel / adjust — nothing is recorded (教訓 5.22).
+        // 妥当性検証拒否: surface the domain's Japanese文言 (教訓 5.26); nothing is recorded
+        // (教訓 5.22). 直すのは描いた形なので、確定の手続きに断られたときと同じ段へ移し、［戻って編集］と
+        // Esc で点と名前を残して描き直しへ戻れるようにする（B616）。
+        setRejected(true);
+        setCarriedFields(typedFieldsOf(props));
         setMessage(drilled.message);
         return;
       }
@@ -448,10 +454,15 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
 
   const guide = useMemo(() => {
     if (entering) return DRILL_STRINGS.guideEnterProperties;
-    return targetId !== null ? DRILL_STRINGS.guideDrawRegion : DRILL_STRINGS.guideSelectTarget;
-  }, [entering, targetId]);
+    if (targetId === null) return DRILL_STRINGS.guideSelectTarget;
+    if (region.length === 0) return DRILL_STRINGS.guideDrawRegion;
+    if (region.length < MIN_REGION_VERTICES) {
+      return DRILL_STRINGS.guideDrawRegionMore(MIN_REGION_VERTICES - region.length);
+    }
+    return DRILL_STRINGS.guideDrawRegionReady;
+  }, [entering, targetId, region.length]);
 
-  const canConfirm = targetId !== null && region.length >= 3;
+  const canConfirm = targetId !== null && region.length >= MIN_REGION_VERTICES;
 
   return {
     flow,

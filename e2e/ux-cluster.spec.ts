@@ -155,8 +155,8 @@ test.describe('HB-10 — やり直しのデフォルトが Ctrl+Y (live keymap)'
       const panel = page.getByTestId('shortcuts-panel');
       await expect(panel).toBeVisible();
       // Both redo accelerators appear in the help一覧 (derived from the SAME source
-      // as the keymap, so this is the live binding truth). The primary row keeps the
-      // bare per-command testid; the alias row is chord-suffixed.
+      // as the keymap, so this is the live binding truth). They share one row (B593):
+      // the first chord keeps the bare per-command testid, the alias is chord-suffixed.
       await expect(panel.getByTestId('shortcuts-panel-key-edit.redo')).toHaveText('Ctrl+Y');
       await expect(
         panel.getByTestId('shortcuts-panel-key-edit.redo-Ctrl+Shift+Z'),

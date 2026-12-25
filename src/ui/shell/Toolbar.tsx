@@ -65,13 +65,18 @@ export function Toolbar<S>(props: ToolbarProps<S>): JSX.Element {
               const label = TOOL_LABELS[tool as keyof typeof TOOL_LABELS] ?? tool;
               // 吹き出しに打鍵を併記する（設計書 §I.2。対応表は `tools.ts`）。
               const keyCommand = TOOL_KEY_COMMANDS.find((c) => c.tool === tool);
-              const tip =
+              const guide =
                 keyCommand === undefined
                   ? (TOOLTIPS[tool] ?? label)
                   : SHELL_TEXT.toolKeyHint(
                       TOOLTIPS[tool] ?? label,
                       formatShortcut(keyCommand.shortcut, detectPlatform()),
                     );
+              // 灰色の間は、使えない理由を先に言う（B588）。「選択」は閲覧のみでもできるので言わない。
+              const tip =
+                shell.editable || tool === TOOL_ID.EditSelect
+                  ? guide
+                  : SHELL_TEXT.viewOnlyHint(guide);
               // 「選択」は道具を外した状態（`activeTool === null`）でも押されて見える
               // ―― 利用者から見れば同じ状態だからである（設計書 §D.4 の階段の最後）。
               const pressed =

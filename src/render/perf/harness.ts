@@ -1,17 +1,16 @@
-// U42 — the self-built performance harness ENTRYPOINT (技術方針 2.14 / 受け入れ基準 2).
+// U42 の自作性能計測ハーネスの入口（技術方針 2.14、受け入れ基準 2）。
 //
-// Wires the three layers together: the synthetic features (NFR 5.2 scale, via the
-// render benchmark's deterministic generator), a `PerfSampler` (real or mock),
-// and the pure集計/判定 (src/domain/perf/metrics) — producing machine-readable
-// {@link PerfRecord}s for FPS (zoom/pan), 操作応答 (commit latency), and renderer
-// memory, judged against the single threshold source. The harness RECORDS; it
-// never strengthens the renderer (WebGL退避路 is out of scope, spec §やらないこと).
+// 3 つの層をつなぐ。合成地物（NFR 5.2 規模、描画ベンチマークの決定的な生成器による）、
+// `PerfSampler`（実計測またはモック）、純粋な集計と判定（src/domain/perf/metrics）を組み合わせる。
+// FPS（ズームとパン）、操作応答（確定までの遅延）、レンダラメモリを機械可読な {@link PerfRecord}
+// として出力し、1 か所で定義したしきい値に対して判定する。このハーネスは記録だけを行う。
+// レンダラの強化は対象外である（WebGL退避路は範囲外、仕様 §やらないこと）。
 //
-// 教訓 5.6 適用: 合否は計測結果レコード（結果状態）で判定し、経路フラグにしない。
-// Determinism (NFR 5.8): with a deterministic sampler + seed, the records are
-// reproducible. The wall-clock FPS/メモリ vary by machine — that is WHY判定 uses
-// percentiles (技術方針 R5) and why CI treats the record as a回帰指標, not a hard
-// gate (受け入れ基準 2: 記録できることが受け入れ要件).
+// 教訓 5.6 の適用: 合否は計測結果レコード（結果状態）で判定し、経路フラグにしない。
+// 決定性（NFR 5.8）: 決定的なサンプラーとシード値を使えばレコードを再現できる。
+// 実時間の FPS とメモリは実行環境によって変動する。そのため判定にはパーセンタイルを使う
+// （技術方針 R5）。また、CI ではレコードを厳密な合否条件ではなく回帰指標として扱う（受け入れ基準 2:
+// 記録できることが受け入れ要件）。
 
 import type { Camera, Viewport } from '../camera';
 import { measureFrame } from '../feature-benchmark';
@@ -36,19 +35,22 @@ import {
   syntheticCalendar,
 } from './project-features';
 
-/** Options for {@link runPerfHarness}; defaults = NFR 5.2 scale + a real sampler. */
+/** {@link runPerfHarness} のオプション。既定値は NFR 5.2 規模と実計測サンプラーである。 */
 export interface HarnessOptions {
   readonly objectCount: number;
   readonly seed: number;
   readonly camera: Camera;
   readonly viewport: Viewport;
-  /** Frames to sample for the FPS measurement (zoom/pan区間). */
+  /** FPS 計測（ズームとパンの区間）で採取するフレーム数。 */
   readonly fpsFrames: number;
-  /** Confirmed-commit repetitions for the response measurement (技術方針 R5). */
+  /** 応答計測で操作の確定を繰り返す回数（技術方針 R5）。 */
   readonly responseReps: number;
-  /** Memory reads to sample. */
+  /** メモリ読み取りの採取回数。 */
   readonly memoryReads: number;
-  /** Injectable sampler (tests pass a deterministic fake; default = real). */
+  /**
+   * 外部から渡せるサンプラー。テストでは決定的な偽のサンプラーを渡し、既定値は実計測
+   * サンプラーである。
+   */
   readonly sampler: PerfSampler;
 }
 
@@ -69,28 +71,29 @@ export function defaultHarnessOptions(): HarnessOptions {
 }
 
 /**
- * Run the full harness and return a machine-readable {@link PerfReport} with one
- * record per metric (FPS / response / memory).
+ * ハーネス全体を実行し、各指標（FPS、応答、メモリ）につき 1 レコードを含む機械可読な
+ * {@link PerfReport} を返す。
  *
- * The measured fixture is the DOMAIN synthetic project (`generateSyntheticProject`,
- * NFR 5.2 規模 = 5,000 オブジェクト × 平均 10 錨), RESOLVED at a time point through the
- * real anchor path and bridged into render features by the domain→render adapter
- * (`evaluateProjectForMeasurement`). This is the integration seam: the 錨 dimension
- * of the NFR scale is actually traversed, not bypassed (受け入れ基準 2).
+ * 計測対象は、ドメインの合成プロジェクトである（`generateSyntheticProject`、
+ * NFR 5.2 規模は 5,000 オブジェクト × 平均 10 個の歴史の錨）。
+ * これをある歴上点で実際の歴史の錨の解決経路に通し、ドメインから描画への変換アダプタ
+ * （`evaluateProjectForMeasurement`）で描画用の地物へ変換する。
+ * これが統合の接続点であり、NFR 規模における歴史の錨の次元を迂回せずに実際にたどる
+ * （受け入れ基準 2）。
  *
- * The FPS frame action drives a real build+draw of those features (so the frame
- * time reflects actual render cost over an anchored project); the response action
- * does the same as a single confirmed commit; memory is read after the features
- * are materialised. All three are judged against the single threshold source and
- * stamped with the ACTUAL measured scale (resolved feature count + real mean 錨),
- * never a constant (受け入れ基準 2: 規模が実測と一致する機械可読レコード).
+ * FPS のフレーム処理では、それらの地物の構築と描画を実際に実行する。
+ * そのためフレーム時間には、歴史の錨を持つプロジェクトの実際の描画コストが反映される。
+ * 応答処理も同じ処理を 1 回の確定操作として実行する。メモリは地物を実体化した後に読み取る。
+ * 3 つの指標はすべて 1 か所で定義したしきい値で判定する。
+ * 各レコードには定数ではなく、実測した規模（解決済み地物数と実際の歴史の錨の平均数）を記録する
+ * （受け入れ基準 2: 規模が実測と一致する機械可読レコード）。
  */
 export function runPerfHarness(options: Partial<HarnessOptions> = {}): PerfReport {
   const o: HarnessOptions = { ...defaultHarnessOptions(), ...options };
 
-  // Generate the anchored DOMAIN project at the requested scale, then resolve it
-  // through the real anchor path into the render features actually drawn. The 錨 列
-  // of every feature is traversed here (resolveAt), so the 錨 dimension is exercised.
+  // 指定された規模で歴史の錨を持つドメインのプロジェクトを生成し、実際の解決経路を通して実際に
+  // 描画する地物へ変換する。すべての地物の歴史の錨の列をここでたどる（resolveAt）ことで、
+  // 歴史の錨の次元を実際に検証する。
   const project = generateSyntheticProject({ objectCount: o.objectCount, seed: o.seed });
   const scene = evaluateProjectForMeasurement(
     project,
@@ -99,19 +102,20 @@ export function runPerfHarness(options: Partial<HarnessOptions> = {}): PerfRepor
   );
   const features = scene.features;
 
-  // The scale stamped on every record is COMPUTED FROM THE DATA just measured
-  // (resolved feature count + the project's real mean anchors/feature) — not the
-  // PERF_SCALE constant. So a CI/回帰 consumer reads the規模 actually run.
+  // 各レコードに記録する規模は、定数の `PERF_SCALE` ではなく、いま計測したデータから計算する。
+  // 解決済みの地物数と、プロジェクトにおける 1 地物あたりの実際の歴史の錨の平均数を使う。
+  // これにより CI や回帰監視の利用側は、実際に実行した規模を読み取れる。
   const scale: PerfRecord['scale'] = scene.scale;
 
-  // FPS: sample frame times over a zoom/pan区間 where each frame builds+draws the
-  // whole synthetic batch (the cost proxy). clip+lod ON = the production path.
+  // FPS: ズームとパンの区間で、各フレームが合成データの描画バッチ全体を構築および描画する際の
+  // フレーム時間を採取する。これがコストの代理指標になる。
+  // 本番経路と同じく clip と lod は有効にする。
   const frameTimes = o.sampler.sampleFrameTimes(() => {
     measureFrame(features, o.camera, o.viewport, { clip: true, lod: true }, 1);
   }, o.fpsFrames);
 
-  // 操作応答 (技術方針 R5: 操作確定の応答): time a confirmed commit = one full
-  // build+draw, repeated, and take the representative percentile.
+  // 操作応答（技術方針 R5: 操作確定の応答）: 1 回の確定操作として全体の構築と描画にかかる時間を
+  // 繰り返し計測し、代表的なパーセンタイル値を取る。
   const responses = collectResponses(
     o.sampler,
     () => {

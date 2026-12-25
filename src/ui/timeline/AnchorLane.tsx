@@ -72,8 +72,8 @@ export interface AnchorLaneProps {
   readonly calendar: Calendar;
   /** 選んでいる地物があるか（無いときは淡い 1 行を出す）。 */
   readonly hasSelection: boolean;
-  /** 歴史の節目が時間軸の左端にしかないか（設計書 §H.4 の空状態）。 */
-  readonly onlyOrigin: boolean;
+  /** 歴史の節目が時間軸の左端にしかないときの、その時点（設計書 §H.4 の空状態）。ほかでは null。 */
+  readonly onlyOrigin: TimePoint | null;
   /** その年へ移動する。 */
   readonly onJumpTo: (time: TimePoint) => void;
   /** 表示範囲を差し替える（1 段拡大）。 */
@@ -191,15 +191,15 @@ export function AnchorLane(props: AnchorLaneProps): JSX.Element {
       ? RAIL_STRINGS.laneEmptyNoSelection
       : source.starts.length === 0
         ? RAIL_STRINGS.laneEmptyNoAnchors
-        : onlyOrigin
-          ? RAIL_STRINGS.laneEmptyOnlyOrigin
+        : onlyOrigin !== null
+          ? RAIL_STRINGS.laneEmptyOnlyOrigin(formatTimePoint(onlyOrigin))
           : null;
   const emptyKind =
     !hasSelection
       ? 'no-selection'
       : source.starts.length === 0
         ? 'no-anchors'
-        : onlyOrigin
+        : onlyOrigin !== null
           ? 'only-origin'
           : 'none';
 

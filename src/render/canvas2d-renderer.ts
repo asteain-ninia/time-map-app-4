@@ -23,6 +23,7 @@ import { LONGITUDE_PERIOD } from '../domain/geo/seam';
 
 import type { Camera, Viewport, ZoomRange } from './camera';
 import { clampZoom, DEFAULT_ZOOM_RANGE } from './camera';
+import { labelExtentPx, MAX_LABEL_WIDTH_PX } from './label-extent';
 import type {
   BaseMapPrimitive,
   DrawPrimitive,
@@ -103,17 +104,6 @@ const DEFAULT_VIEWPORT: Viewport = {
   heightCss: 0,
   devicePixelRatio: 1,
 };
-
-/**
- * Overprint guard for feature labels (HB5 LOW): a pathological name (very long, or
- * emoji-rich so it measures wide) would otherwise paint far past its anchor and smear
- * across the map. Passed as the `maxWidth` of both the halo stroke and the fill so the
- * canvas condenses the glyphs to fit this CSS-pixel cap. This is a screen-fixed pixel
- * budget (FR-17), independent of zoom, and only tightens the pathological case — the
- * visibility判定 (FR-86: point=最小ズーム, line=可視長, 面=リング画面占有率) still lives in
- * the label layer, so a label that reaches the renderer at all is only length-capped here.
- */
-export const MAX_LABEL_WIDTH_PX = 240;
 
 /**
  * The Canvas 2D text-anchoring defaults. Named (not inlined) because they are used
@@ -300,7 +290,7 @@ export class Canvas2DMapRenderer implements MapRenderer {
       if (primitive.kind === 'shape') {
         this.drawShapeTurns(ctx, primitive);
       } else if (primitiveWraps(primitive)) {
-        const span = primitiveLonSpan(primitive);
+        const span = primitiveLonSpan(primitive, this.camera.zoom);
         const turns =
           span === undefined
             ? [0]
@@ -679,17 +669,25 @@ function primitiveWraps(primitive: DrawPrimitive): boolean {
  * exact ±360° turns at which the primitive must be drawn so every on-screen replica is
  * painted regardless of how many turns its continuous longitude is wound (HB-14).
  *
- * A label / point is a single anchor (min === max). A line / polygon is its vertex
+ * A point is a single anchor (min === max). A label spans its anchor plus the reach of
+ * its text at the current zoom, so a name whose anchor is just past the screen edge is
+ * still drawn on that edge. A line / polygon is its vertex
  * span; a base map is its declared lon edges. A shape's turns come from
  * `shapeTurns` (shape-layer). An empty point list yields undefined ⇒ the caller
  * falls back to the identity turn (教訓 5.18: absence, not a crash).
  */
-function primitiveLonSpan(p: Exclude<DrawPrimitive, PolygonShapePrimitive>): { min: number; max: number } | undefined {
+function primitiveLonSpan(
+  p: Exclude<DrawPrimitive, PolygonShapePrimitive>,
+  zoom: number,
+): { min: number; max: number } | undefined {
   switch (p.kind) {
     case 'point':
     case 'handle':
-    case 'label':
       return { min: p.at.lon, max: p.at.lon };
+    case 'label': {
+      const { left, right } = labelExtentPx(p);
+      return { min: p.at.lon + left / zoom, max: p.at.lon + right / zoom };
+    }
     case 'line':
     case 'gridline':
       return lonSpanOfPoints(p.points);

@@ -44,12 +44,7 @@ import { vertexIdLists } from '../domain/editing/shape-neutral-vertex';
 import { FEATURE_KIND, type Feature, type LeafFeature, type LineFeature } from '../domain/feature';
 import { hasLongEdge, introducedLongEdgeStartIndexes, type IntroducedLongEdgeHints } from '../domain/geo/long-edge';
 import { samePointAcrossSeam, unwrapRing, unwrapRingClosed } from '../domain/geo/seam';
-import {
-  quantizeRing,
-  ringHasNoArea,
-  ringSelfCrossingCount,
-  ringZeroLengthEdgeCount,
-} from '../domain/geometry/index';
+import { grownFlaw, NO_FLAWS, RING_FLAW_DETAIL, ringCoordinates, ringFlaws, type RingFlaws } from '../domain/geometry/ring-flaws';
 import { stringTupleKey, type FeatureId, type RingId, type VertexId } from '../domain/ids';
 import { sliceVertexStore } from '../domain/hierarchy/existence';
 import type { DomainProject, FeatureHistory } from '../domain/persistence/index';
@@ -88,11 +83,11 @@ export const RING_BREAK = {
   /** それ以外（環の親子の組み方が崩れる）。 */
   Other: 'other',
   /** 1 本の輪が自分自身と交わる（FR-32）。 */
-  SelfCross: 'self-cross',
+  SelfCross: RING_FLAW_DETAIL.SelfCross,
   /** 1 本の輪に長さ 0 の辺ができる（FR-32）。 */
-  ZeroLengthEdge: 'zero-length-edge',
+  ZeroLengthEdge: RING_FLAW_DETAIL.ZeroLengthEdge,
   /** 1 本の輪の頂点が全部一直線に並んで、面積が無くなる（B409）。 */
-  NoArea: 'no-area',
+  NoArea: RING_FLAW_DETAIL.NoArea,
   LineZeroLengthEdge: 'line-zero-length-edge',
   /** 経度の差が 180 度以上の辺ができる（技術方針 §6.8。保存や表示で反対回りの辺になる）。 */
   LongEdge: 'long-edge',
@@ -263,67 +258,12 @@ export function ringHierarchyViolationsIntroduced(
   return out;
 }
 
-/** 輪 1 本の形の傷の数。 */
-interface RingFlaws {
-  readonly zeroLength: number;
-  /** 頂点が全部一直線に並んでいるか（0 か 1。面積が無い輪）。 */
-  readonly collinear: number;
-  readonly crossings: number;
-}
-
-const NO_FLAWS: RingFlaws = { zeroLength: 0, collinear: 0, crossings: 0 };
-
-/**
- * 輪の座標（`store` から引く）。引けない頂点があれば undefined（壊れた参照は読み込みの検査の仕事）。
- */
-function ringCoordinates(
-  vertexIds: readonly VertexId[],
-  store: VertexStore,
-): WorldCoordinate[] | undefined {
-  const out: WorldCoordinate[] = [];
-  for (const id of vertexIds) {
-    const vertex = getVertex(store, id);
-    if (vertex === undefined) return undefined;
-    out.push(vertex.coordinate);
-  }
-  return out;
-}
-
-/**
- * 輪の傷を数える。保存の座標は経度 180 度で畳まれているので、**連続の座標へ戻してから** 測る（§5.107。
- * 畳んだまま測ると、継ぎ目にかかる輪は元から交差していることになり、新しい交差が隠れる）。長さ 0 の辺は
- * 量子化で消えるので先に数える。
- *
- * 一直線かどうか（B409）は、目盛りの上で一直線の点が倍精度の値ではわずかに外れるため、自己交差の
- * 数え方では拾えない。座標の整え方と判定は `ringHasNoArea` の 1 本に任せる（面の追加と同じ決まり）。
- */
-function ringFlaws(coordinates: readonly WorldCoordinate[]): RingFlaws {
-  const continuous = unwrapRingClosed(coordinates);
-  return {
-    zeroLength: ringZeroLengthEdgeCount(continuous),
-    collinear: ringHasNoArea(coordinates, continuous) ? 1 : 0,
-    crossings: ringSelfCrossingCount(quantizeRing(continuous)),
-  };
-}
-
 function sameCoordinates(a: readonly WorldCoordinate[], b: readonly WorldCoordinate[]): boolean {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i += 1) {
     if (a[i]!.lon !== b[i]!.lon || a[i]!.lat !== b[i]!.lat) return false;
   }
   return true;
-}
-
-/**
- * `flaws` に、`prior` より増えた傷があるか。増えた傷の種類を返す。言う順番は長さ 0 の辺、
- * 一直線（面積が無い）、自己交差である。全部同じ点の輪は一直線でもあるが長さ 0 の辺を先に言い、
- * 倍精度でもちょうど一直線の輪は自己交差ではなく面積が無いと言う（何を直せばよいか分かる案内にする）。
- */
-function grownFlaw(flaws: RingFlaws, prior: RingFlaws): RingBreak | undefined {
-  if (flaws.zeroLength > prior.zeroLength) return RING_BREAK.ZeroLengthEdge;
-  if (flaws.collinear > prior.collinear) return RING_BREAK.NoArea;
-  if (flaws.crossings > prior.crossings) return RING_BREAK.SelfCross;
-  return undefined;
 }
 
 /**

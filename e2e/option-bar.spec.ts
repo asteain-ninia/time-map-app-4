@@ -14,6 +14,9 @@
 
 import { test, expect, type Page } from '@playwright/test';
 
+import { KNIFE_GUIDE } from '../src/domain/knife/messages';
+import { DRILL_STRINGS } from '../src/ui/drill/strings';
+import { KNIFE_STRINGS } from '../src/ui/knife/strings';
 import { REPARENT_STRINGS } from '../src/ui/reparent/strings';
 import {
   addInputLayerBox,
@@ -172,6 +175,92 @@ test.describe('K-3 の機械検査 — 地図セルの矩形は選択・道具�
       await expect(page.getByTestId('reparent-options-dialog')).toBeVisible();
       await page.getByTestId('reparent-options-cancel').click();
       await expect(page.getByTestId('reparent-options-dialog')).toHaveCount(0);
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+test.describe('B594 — 所属の案内は 1366px の幅で切れない', () => {
+  test('地物の選択・上位領域の選択・確定の 3 つの段で、案内の文が全部見える', async () => {
+    const { app, page } = await launchApp();
+    try {
+      await page.setViewportSize({ width: 1366, height: 768 });
+      await armAddAreaTool(page);
+      const area = await addInputLayerBox(page);
+      const y = area.y + area.height / 2;
+      const left = area.x + area.width * 0.3;
+      const right = area.x + area.width * 0.65;
+      await drawFace(page, squareCorners(left, y, DEFAULT_FACE_HALF), { name: '東の国' });
+      await armAddAreaTool(page);
+      await drawFace(page, squareCorners(right, y, DEFAULT_FACE_HALF), { name: '西の国' });
+      await enterEditMode(page);
+      await page.getByTestId('tool-edit.reparent').click();
+
+      const guide = page.getByTestId('option-bar-next-step').locator('.option-bar__next-text');
+      const expectWhole = async (text: string) => {
+        await expect(guide).toHaveText(text);
+        const width = await guide.evaluate((el) => ({ text: el.scrollWidth, box: el.clientWidth }));
+        expect(width.box).toBeGreaterThan(0);
+        expect(width.text, text).toBeLessThanOrEqual(width.box);
+      };
+      await expectWhole(REPARENT_STRINGS.guidePickTarget);
+      await page.mouse.click(left, y);
+      await expectWhole(REPARENT_STRINGS.guidePickParent);
+      await page.mouse.click(right, y);
+      await expectWhole(REPARENT_STRINGS.guideConfirm);
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+test.describe('B593 — 分割と穴あけの確定の案内は 1366px の幅で切れない', () => {
+  test('確定できる段では、Enter キーと線の閉じ方まで全部見え、Enter で次の段へ進む', async () => {
+    test.setTimeout(120_000);
+    const { app, page } = await launchApp();
+    try {
+      await page.setViewportSize({ width: 1366, height: 768 });
+      await armAddAreaTool(page);
+      const area = await addInputLayerBox(page);
+      const cx = area.x + area.width / 2;
+      const cy = area.y + area.height / 2;
+      const half = 120;
+      await drawFace(page, squareCorners(cx, cy, half), { name: '東の国' });
+      await enterEditMode(page);
+
+      const guide = page.getByTestId('option-bar-next-step').locator('.option-bar__next-text');
+      const expectWhole = async (text: string) => {
+        await expect(guide).toHaveText(text);
+        const width = await guide.evaluate((el) => ({ text: el.scrollWidth, box: el.clientWidth }));
+        expect(width.box).toBeGreaterThan(0);
+        expect(width.text, text).toBeLessThanOrEqual(width.box);
+      };
+
+      await page.getByTestId('tool-edit.drill').click();
+      await page.mouse.click(cx, cy);
+      await page.mouse.click(cx - 60, cy + 60);
+      await page.mouse.click(cx + 60, cy + 60);
+      await page.mouse.click(cx, cy - 60);
+      await expectWhole(DRILL_STRINGS.guideDrawRegionReady);
+      await page.keyboard.press('Enter');
+      await expect(page.getByTestId('add-property-form')).toBeVisible();
+      await page.getByTestId('add-form-cancel').click();
+
+      await page.getByTestId('tool-edit.knife').click();
+      await page.mouse.click(cx, cy);
+      await page.mouse.click(cx - 60, cy + 60);
+      await page.mouse.click(cx + 60, cy + 60);
+      await expectWhole(KNIFE_GUIDE.DrawCutReady);
+      await page.mouse.click(cx, cy - 60);
+      await expectWhole(KNIFE_GUIDE.DrawCutClosable);
+      await page.mouse.click(cx - 60, cy + 60);
+      await expectWhole(KNIFE_STRINGS.nextStepClosed);
+      await page.keyboard.press('Enter');
+      await expect(page.getByTestId('knife-inheritor-dialog')).toBeVisible();
+      await page.getByTestId('knife-confirm-inheritor').click();
+      await expect(page.getByTestId('add-form-note')).toBeVisible();
+      await expect(page.getByTestId('add-save')).toBeInViewport({ ratio: 1 });
     } finally {
       await app.close();
     }
