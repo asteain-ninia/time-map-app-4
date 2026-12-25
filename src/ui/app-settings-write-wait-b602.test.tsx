@@ -1,4 +1,5 @@
-// B602: 設定の画面で、世代の数を減らす確認の間と書き込みを待つ間に入力した値が黙って消えないこと。
+// B602・B603: 設定の画面で、世代の数を減らす確認の間と書き込みを待つ間に入力した値が黙って消えないこと、
+// 書き込めなかったアプリ全体設定の値が、開き直した設定の画面の欄に残らないこと。
 
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -8,7 +9,7 @@ import type { DomainProject } from '../domain/persistence/index';
 import { DEFAULT_APP_PREFS, type AppPrefs, type AppPrefsWriteResult } from '../shell/ipc/contract';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, type AppBench } from './fixtures-app-bench';
-import { BACKUP_SETTINGS_STRINGS } from './settings/strings';
+import { APP_FIELD_STRINGS, BACKUP_SETTINGS_STRINGS } from './settings/strings';
 import type { SessionStore } from './state/store';
 
 const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
@@ -86,6 +87,8 @@ const type = (field: HTMLElement, value: string): void => {
 
 const interval = (): HTMLElement => screen.getByTestId('settings-backup-interval');
 const generations = (): HTMLElement => screen.getByTestId('settings-backup-generations');
+const fps = (): HTMLElement => screen.getByLabelText(APP_FIELD_STRINGS.renderFps);
+const snap = (): HTMLElement => screen.getByLabelText(APP_FIELD_STRINGS.snapDistancePx);
 
 /** 設定の画面の中で操作できる部品（全部のタブと、下のボタン）。 */
 const operable = (): Element[] =>
@@ -175,5 +178,48 @@ describe('B602: 書き込みを待つ間は、設定の操作を受け付けな�
     expect(screen.getByTestId('settings-dialog')).toContainElement(document.activeElement as HTMLElement);
     await app.key('Escape');
     expect(app.has('settings-dialog')).toBe(false);
+  });
+});
+
+describe('B603: 書き込めなかったアプリ全体設定の値は、開き直した設定の画面の欄にも残らない', () => {
+  /** 描画更新頻度を 23 にして保存し、応答の前に設定を開き直す。 */
+  async function reopenedWhileWriting(): Promise<Bench> {
+    const bench = await mount();
+    await openSettings(bench.app, 'settings-tab-app');
+    type(fps(), '23');
+    await bench.app.click('settings-save');
+    expect(bench.app.has('settings-dialog')).toBe(false);
+    await openSettings(bench.app, 'settings-tab-app');
+    expect(fps()).toHaveValue(23);
+    return bench;
+  }
+
+  it('変えていない欄は、有効な値へ戻る。そのまま保存しても何も書かない', async () => {
+    const { app, writes, answer } = await reopenedWhileWriting();
+    await answer(false);
+    expect(app.store.getState().appSettings.renderFps).toBe(DEFAULT_APP_PREFS.renderFps);
+    expect(fps()).toHaveValue(DEFAULT_APP_PREFS.renderFps);
+    await app.click('settings-save');
+    expect(app.has('settings-dialog')).toBe(false);
+    expect(writes).toHaveLength(1);
+  });
+
+  it('自分で入力した欄は残り、保存すればその欄だけを書く', async () => {
+    const { app, writes, answer } = await reopenedWhileWriting();
+    type(snap(), '31');
+    await answer(false);
+    expect(snap()).toHaveValue(31);
+    expect(fps()).toHaveValue(DEFAULT_APP_PREFS.renderFps);
+    await app.click('settings-save');
+    expect(writes.slice(1)).toEqual([{ snapDistancePx: 31 }]);
+  });
+
+  it('同じ欄に入力していれば、失敗の後もその入力が残る', async () => {
+    const { app, writes, answer } = await reopenedWhileWriting();
+    type(fps(), '40');
+    await answer(false);
+    expect(fps()).toHaveValue(40);
+    await app.click('settings-save');
+    expect(writes.slice(1)).toEqual([{ renderFps: 40 }]);
   });
 });

@@ -165,6 +165,8 @@ export function HelpToolsController(props: HelpToolsControllerProps): JSX.Elemen
   // B215: 読み込み・新規で描き直す。設定の板へ渡す口は描くときの店の写しなので、描き直さないと
   // 替わったあとのプロジェクトの値と世代の印が板へ届かない（「読むだけ」のまま替わるとモードも動かない）。
   useStore(store, (s) => s.projectLoadNonce);
+  // B603: アプリ全体設定が変わったときも描き直す（書き込めなかった値を店が戻したことを、開いている設定へ届ける）。
+  useStore(store, (s) => s.appSettings);
 
   // HB-8 / HB-9 — register all five handlers on the shared registry and tear them
   // down on unmount (the ViewToggleViewMode pattern). Each handler只 opens a view;
