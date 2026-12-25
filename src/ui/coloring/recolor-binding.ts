@@ -35,7 +35,7 @@ import {
   composeWithRecolor,
   createPalette,
 } from '../../domain/coloring';
-import { adjacencyBeforeFromDelta, buildAdjacencyFromLeaves } from '../../domain/coloring/adjacency-from-features';
+import { buildAdjacencyFromLeaves, createLeafAdjacencyMemo } from '../../domain/coloring/adjacency-from-features';
 import { colorPeriodNeighbors } from '../../domain/editing/color-period-neighbors';
 import {
   rewriteFeatureColorAtTime,
@@ -169,6 +169,8 @@ function hasAutoColorTargetAt(root: DomainRoot, time: TimePoint): boolean {
   return false;
 }
 
+const leafAdjacencyMemo = createLeafAdjacencyMemo();
+
 /**
  * Wrap a committed structural command so its auto-recolor side-effect (FR-100 /
  * FR-101) rides in the SAME undo unit — or return it unchanged when there is
@@ -206,12 +208,7 @@ export function maybeComposeAutoRecolor(
   const calendar = getCalendar(baseline.settings.calendarId);
   const previousFeatures = outlines(featuresAt(baseline, time));
   const currentFeatures = outlines(featuresAt(postRoot, time));
-  const current = buildAdjacencyFromLeaves(currentFeatures);
-  const transition: AdjacencyTransition = {
-    // 他の入力が等しいときだけ、前の隣り合いを差分で確かめる（B177）。
-    previous: () => adjacencyBeforeFromDelta(previousFeatures, currentFeatures, current),
-    current,
-  };
+  const transition: AdjacencyTransition = leafAdjacencyMemo(previousFeatures, currentFeatures, buildAdjacencyFromLeaves);
   const palettes: PaletteTransition = {
     previous: paletteFromRoot(baseline),
     current: paletteFromRoot(postRoot),

@@ -32,6 +32,7 @@ import {
 import { createVertexStore } from '../vertex';
 import {
   buildAdjacencyGraph,
+  patchAdjacencyGraph,
   type AdjacencyEdge,
   type AdjacencyGraph,
 } from './adjacency';
@@ -140,6 +141,7 @@ function safeUniqueLeaves(features: readonly Feature[]): { present: ReadonlySet<
  * 名前・色・座標だけが変わり、同じ順序で同じ形状を持つ場合は、引用表を作らずに等しいと判定する。
  */
 function sameOrderedInputs(a: readonly Feature[], b: readonly Feature[]): boolean {
+  if (a === b) return true;
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) {
     const x = a[i]!, y = b[i]!;
@@ -200,4 +202,85 @@ export function adjacencyBeforeFromDelta(
   }
   for (const [id, seen] of changed) if (seen.size !== expected.get(id)!.size) return null;
   return current;
+}
+
+/** 変更前のグラフを実際に持っているときだけ、影響する節点の辺を組み直す。 */
+function adjacencyAfterFromKnown(
+  before: readonly Feature[], after: readonly Feature[], previous: AdjacencyGraph,
+): AdjacencyGraph | undefined {
+  const first = safeUniqueLeaves(before), second = safeUniqueLeaves(after);
+  // 重複 ID やコンテナキーの衝突しうる入力の読まれ方を変えない。
+  if (first === undefined || second === undefined) return undefined;
+  const { leaves: a, present: presentA } = first, { leaves: b, present: presentB } = second;
+  const changed = new Set<FeatureId>();
+  const layers = new Map<FeatureId, FeatureId | undefined>();
+  const wanted = new Set<VertexId>();
+  let sameNodes = a.size === b.size;
+  // 多数が変わるときは旧辺の列挙と新しい辺の走査を重ねず、全構築へ戻す。
+  // 速さだけの分岐で、どちらも同じグラフを答える。
+  const limit = Math.max(16, Math.ceil(Math.max(a.size, b.size) / 4));
+  for (const id of a.keys()) {
+    if (!b.has(id)) {
+      changed.add(id);
+      if (changed.size > limit) return undefined;
+      sameNodes = false;
+    }
+  }
+  for (const [id, next] of b) {
+    const old = a.get(id);
+    const layer = effectiveParentId(next, presentB);
+    layers.set(id, layer);
+    if (old === undefined) sameNodes = false;
+    else if (layer === effectiveParentId(old, presentA) &&
+      (old.shape === next.shape || sameCitations(citations(old), citations(next)))) continue;
+    changed.add(id);
+    if (changed.size > limit) return undefined;
+    for (const vid of citations(next)) wanted.add(vid);
+  }
+  if (changed.size === 0) return previous;
+
+  // 変わった地物の頂点だけを単一の逆引きで調べる。変わらない地物どうしの辺には触れない。
+  const adjacent = new Map<FeatureId, Set<FeatureId>>();
+  for (const id of changed) adjacent.set(id, new Set());
+  for (const refs of leafReverseIndex([...b.values()], wanted).values()) {
+    const owners = new Set(refs.map(ref => ref.container.featureId));
+    for (const id of owners) {
+      const neighbors = adjacent.get(id);
+      if (neighbors === undefined) continue;
+      for (const neighbor of owners) {
+        if (neighbor !== id && layers.get(id) === layers.get(neighbor)) neighbors.add(neighbor);
+      }
+    }
+  }
+
+  if (sameNodes && [...adjacent].every(([id, neighbors]) => {
+    const old = previous.neighbors.get(id) ?? [];
+    return old.length === neighbors.size && old.every(n => neighbors.has(n));
+  })) return previous;
+
+  // 正規化済みのまま変わらない隣接一覧を使い、変更節点とその隣だけ正規化し直す。
+  return patchAdjacencyGraph(previous, b.keys(), adjacent);
+}
+
+/**
+ * 確定時の隣接関係の覚え（B177）。根や年の番号だけでなく、実際に隣接を読む断面の地物 ID、
+ * 種別、所属、形状の参照を照合する。記録・形状は不変値。重なり解決で読み替えた断面も
+ * 同じ入口に渡すため、別の年・取り消し・開き直し・試行の途中でも古いグラフを誤用しない。
+ * 直前の1断面だけを保持する。初回や断面が異なる場合は従来の「後だけ全構築」を用いる。
+ */
+export function createLeafAdjacencyMemo(): (
+  before: readonly Feature[], after: readonly Feature[],
+  build: (features: readonly Feature[]) => AdjacencyGraph,
+) => { current: AdjacencyGraph; previous: AdjacencyGraph | (() => AdjacencyGraph | null) } {
+  let last: { features: readonly Feature[]; graph: AdjacencyGraph } | undefined;
+  return (before, after, build) => {
+    const previous = last !== undefined && sameOrderedInputs(last.features, before) ? last.graph : undefined;
+    const current = last !== undefined && sameOrderedInputs(last.features, after) ? last.graph :
+      (previous === undefined ? undefined : adjacencyAfterFromKnown(before, after, previous)) ?? build(after);
+    last = { features: after, graph: current };
+    return {
+      current,
+      previous: previous ?? (() => adjacencyBeforeFromDelta(before, after, current)),
+    };
+  };
 }
