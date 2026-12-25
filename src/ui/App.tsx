@@ -2020,7 +2020,7 @@ export function App(): JSX.Element {
         // in the SAME synchronous run — the commit time IS the current time here.
         recordCommit: (result, preference) =>
           recordCommit(result, preference, store.getState().currentTime),
-        openConflict: (result, proposal, preference, clearVertexOwner) => {
+        openConflict: (result, proposal, preference, clearVertexOwner, carried) => {
           if (result.status !== PROCESS_STATUS.ConflictsPending) return;
           setConflictState({
             pending: result,
@@ -2035,6 +2035,17 @@ export function App(): JSX.Element {
             ...(preference !== undefined ? { preference } : {}),
             // Survive vertex-delete only: stash the owner to clear on commit (HOLE-1).
             ...(clearVertexOwner !== undefined ? { clearVertexOwner } : {}),
+            // より新しい年の記録にも効く削除は、解決して確定したときの文の前に、どの年まで効いたかを添える（B654）。
+            ...(carried !== undefined
+              ? {
+                  resolvedNote: () =>
+                    APP_STRINGS.vertexDeleteCarriedForwardSentence(
+                      formatTimePoint(carried.from),
+                      formatTimePoint(carried.to),
+                      carried.anchorCount,
+                    ),
+                }
+              : {}),
           });
         },
         clearVertexSelection: (featureId) =>
@@ -2074,9 +2085,18 @@ export function App(): JSX.Element {
         },
         // 増分 8E の手直し: 頂点の削除が穴・飛び地の関門で断られたら、理由を状態行へ出す。
         onRejected: (rejected) => announceEditRejectionRef.current?.(rejected),
+        // B654: より新しい年の歴史の錨にも効いた削除は、頂点の移動と同じ形で、どの年まで効いたかを知らせる。
+        onCarriedForward: (carried) =>
+          announceResult(
+            APP_STRINGS.vertexDeleteCarriedForward(
+              formatTimePoint(carried.from),
+              formatTimePoint(carried.to),
+              carried.anchorCount,
+            ),
+          ),
       });
     },
-    [store, recordCommit, startEditProcess, vertexDeleteBinding, featureNameOf, commitFeatureDelete, propertyDraftStatus, calendar, statusMessageStore],
+    [store, recordCommit, startEditProcess, vertexDeleteBinding, featureNameOf, commitFeatureDelete, propertyDraftStatus, calendar, statusMessageStore, announceResult],
   );
 
   /**

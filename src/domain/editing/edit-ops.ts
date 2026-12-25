@@ -348,6 +348,67 @@ export function deleteVertex(target: VertexDeleteTarget): FeatureEditResult | un
   }
 }
 
+/**
+ * The ring that owns `vertexId` on THIS feature instance (for a leaf), scanning the
+ * feature's own rings — NOT the live root — so a chained delete that reorganized the
+ * ring set resolves against the EVOLVING feature (multiVertex study warning). The
+ * FIRST ring citing the vertex, matching the rule {@link deleteLeafVertex} uses. For
+ * a point / line the ring is irrelevant (deleteVertex ignores it). Pure.
+ */
+export function ringIdForVertexInFeature(
+  feature: Feature,
+  vertexId: VertexId,
+): RingId | undefined {
+  if (feature.kind !== FEATURE_KIND.Leaf) return undefined;
+  for (const ring of feature.shape.rings) {
+    if (ring.vertexIds.includes(vertexId)) return ring.id;
+  }
+  return undefined;
+}
+
+/** {@link deleteVertices} が実際に削除した頂点 1 つぶん。 */
+export interface VertexDeleteStep {
+  readonly vertexId: VertexId;
+  /** 面情報で、その頂点を外した輪（{@link ringIdForVertexInFeature}）。点情報・線情報には無い。 */
+  readonly ringId?: RingId;
+  /** この 1 つの削除で 3 点未満になって消えた輪（穴が消えると、中の飛び地も一緒に消える）。 */
+  readonly removedRingIds: readonly RingId[];
+}
+
+/** {@link deleteVertices} の結果: 形の残った地物か、地物ごと削除する印。`steps` は実際に削除した頂点（削除した順）。 */
+export type VertexDeleteChainResult =
+  | { readonly kind: 'feature'; readonly feature: Feature; readonly steps: readonly VertexDeleteStep[] }
+  | { readonly kind: 'delete-feature'; readonly featureId: FeatureId; readonly steps: readonly VertexDeleteStep[] };
+
+/**
+ * 地物 `feature` から頂点 `vertexIds` を順に削除する（1 つ削除するたびに、その結果の地物から次を削除する）。
+ * 輪は削除のたびに {@link ringIdForVertexInFeature} で引き直し、閾値は {@link deleteVertex} が決める。地物が
+ * 引いていない頂点は飛ばす。形が成り立たなくなったら、そこで止めて `delete-feature` を返す。
+ *
+ * 画面の頂点の削除の計画（`ui/vertex-delete.ts`）と、より新しい年の歴史の錨への引き継ぎ
+ * （`vertex-delete-carry.ts`）が、同じこの 1 本で削除する。純粋。
+ */
+export function deleteVertices(feature: Feature, vertexIds: readonly VertexId[]): VertexDeleteChainResult {
+  let current = feature;
+  const steps: VertexDeleteStep[] = [];
+  for (const vertexId of vertexIds) {
+    // exactOptionalPropertyTypes: 輪が引けたときだけ `ringId` を置く（点情報・線情報は見ない）。
+    const ringId = ringIdForVertexInFeature(current, vertexId);
+    const result = deleteVertex(
+      ringId === undefined ? { feature: current, vertexId } : { feature: current, vertexId, ringId },
+    );
+    if (result === undefined) continue;
+    steps.push({
+      vertexId,
+      ...(ringId === undefined ? {} : { ringId }),
+      removedRingIds: result.selection.removedRingIds,
+    });
+    if (result.kind === 'delete-feature') return { kind: 'delete-feature', featureId: result.featureId, steps };
+    current = result.feature;
+  }
+  return { kind: 'feature', feature: current, steps };
+}
+
 // --- helper re-export for point vertex re-pointing (rare; used by tests) ------
 
 export { withPointVertexId };

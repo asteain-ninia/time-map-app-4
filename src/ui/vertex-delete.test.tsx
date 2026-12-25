@@ -9,7 +9,6 @@ import { describe, expect, it } from 'vitest';
 import {
   buildVertexDeletePlan,
   reappearsAfterSliceDelete,
-  ringIdForVertexInFeature,
   runEditDelete,
   type VertexDeleteContext,
   type EditDeletePorts,
@@ -17,7 +16,7 @@ import {
 } from './vertex-delete';
 import { applyEditProposal } from '../domain/editing/apply-proposal';
 import { applyAddProposal } from '../domain/editing/apply-add-proposal';
-import { buildSnapshot } from '../domain/editing/index';
+import { buildSnapshot, ringIdForVertexInFeature } from '../domain/editing/index';
 import { getCalendar } from '../domain/time/calendar';
 import type { DomainProject } from '../domain/persistence/index';
 import { timePointYear, timePointYearMonthDay, type TimePoint } from '../domain/time/time-point';
@@ -594,6 +593,82 @@ describe('runEditDelete — single-funnel routing (Delete key / menu / FR-96 右
     expect(spy.conflicts).toBe(1);
     expect(spy.lastConflict?.preference).toBeUndefined();
     expect(spy.lastConflict?.clearVertexOwner).toBeUndefined();
+  });
+});
+
+// B654: 形が残る頂点の削除は、同じ地物のより新しい年の歴史の錨にも効く。どの年まで効いたかを、記録の後に知らせる。
+describe('runEditDelete — より新しい年の記録にも効いた削除の知らせ（B654）', () => {
+  const LATER = timePointYear(1300);
+  /** 1000 年からの地物に、1300 年に名前だけを変えた歴史の錨を足す。 */
+  function withLaterAnchor(feature: Feature, vertices: readonly Vertex[]): DomainProject {
+    const renamed = { ...feature, attributes: createBasicAttributes('後の名', 0, 0) };
+    return applyEditProposal(
+      projectWith(feature, vertices),
+      createEditProposal(feature.id, LATER, buildSnapshot({ feature: renamed, vertices: [] })),
+      getCalendar('gregorian'),
+    );
+  }
+  const select = (feature: Feature, id: string): EditDeleteSelection =>
+    sel({ activeFeature: feature.id, vertexOwner: feature.id, vertexIds: vset(id) });
+
+  it('より新しい年の歴史の錨へ届いたら、記録して選択を外した後に、削除した年・届いた年・件数を知らせる', () => {
+    const { feature, vertices } = lineFixture(4);
+    const order: string[] = [];
+    const carried: unknown[] = [];
+    const { ports } = makePorts(withLaterAnchor(feature, vertices), {
+      recordCommit: () => order.push('record'),
+      clearVertexSelection: () => order.push('clear'),
+      onCarriedForward: (c) => {
+        order.push('carried');
+        carried.push(c);
+      },
+    });
+    runEditDelete(select(feature, 'lv-1'), ports);
+    expect(order).toEqual(['record', 'clear', 'carried']);
+    expect(carried).toEqual([{ from: T, to: LATER, anchorCount: 1 }]);
+  });
+
+  it('より新しい年の歴史の錨が無ければ知らせない', () => {
+    const { feature, vertices } = lineFixture(4);
+    const carried: unknown[] = [];
+    const { ports, spy } = makePorts(projectWith(feature, vertices), { onCarriedForward: (c) => carried.push(c) });
+    runEditDelete(select(feature, 'lv-1'), ports);
+    expect(spy.recordCommit.count).toBe(1);
+    expect(carried).toEqual([]);
+  });
+
+  it('形が無くなる削除（その年から地物が存在しなくなる）は、より新しい年の歴史の錨があっても知らせない', () => {
+    const { feature, vertices } = lineFixture(2);
+    const carried: unknown[] = [];
+    const { ports, spy } = makePorts(withLaterAnchor(feature, vertices), { onCarriedForward: (c) => carried.push(c) });
+    runEditDelete(select(feature, 'lv-0'), ports);
+    expect(spy.recordCommit.count).toBe(1);
+    expect(carried).toEqual([]);
+  });
+
+  it('重なりの解決で止まるときは、解決した後の文に添える材料を一緒に渡す', () => {
+    const { feature, vertices } = lineFixture(4);
+    const project = withLaterAnchor(feature, vertices);
+    const passed: unknown[] = [];
+    const { ports } = makePorts(project, {
+      startProcess: (_proposal, onFinished) =>
+        onFinished({ status: PROCESS_STATUS.ConflictsPending, conflicts: [], unresolvedConflictIds: ['x'], trialState: project }),
+      openConflict: (_result, _proposal, _preference, _clearVertexOwner, c) => passed.push(c),
+    });
+    runEditDelete(select(feature, 'lv-1'), ports);
+    expect(passed).toEqual([{ from: T, to: LATER, anchorCount: 1 }]);
+  });
+
+  it('確定しなかった削除は知らせない', () => {
+    const { feature, vertices } = lineFixture(4);
+    const carried: unknown[] = [];
+    const { ports } = makePorts(withLaterAnchor(feature, vertices), {
+      startProcess: (_proposal, onFinished) =>
+        onFinished({ status: PROCESS_STATUS.Rejected, kind: 'constraint-violation', message: 'x' }),
+      onCarriedForward: (c) => carried.push(c),
+    });
+    runEditDelete(select(feature, 'lv-1'), ports);
+    expect(carried).toEqual([]);
   });
 });
 
