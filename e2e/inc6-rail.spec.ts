@@ -428,6 +428,10 @@ test.describe('増分 6 — 鍵盤と断り（中身 3・4・7）', () => {
       await field.fill('1234');
       await field.press('Enter');
       await expect(page.getByTestId('timeline-current')).toHaveText('1234年');
+      // 移ったら欄から離れ、続けて押したショートカットが効く（B583）。
+      await expect(field).not.toBeFocused();
+      await page.keyboard.press('.');
+      await expect(page.getByTestId('timeline-current')).toHaveText('1235年');
     } finally {
       await app.close();
     }

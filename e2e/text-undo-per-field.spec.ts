@@ -242,9 +242,14 @@ test('B507: 年の欄は打った文字だけを戻し、年を移した後の C
 
     await page.keyboard.press('Enter');
     await expect(page.getByTestId('timeline-current')).toHaveText('700年');
-    await expect(year).toBeFocused();
+    await expect(year).not.toBeFocused();
     await page.keyboard.press('Control+z');
     await expect(redo).toHaveText('1');
+    await expect(year).toHaveValue('700');
+    // 欄へ戻っても、移る前に打った文字の履歴は残っていない。
+    await year.focus();
+    await page.keyboard.press('Control+y');
+    await expect(redo).toHaveText('0');
     await expect(year).toHaveValue('700');
   } finally {
     await close();
