@@ -200,6 +200,39 @@ describe('B589: 所属変更の後、地物一覧で移した先の上位領域�
     expect(shown('c')).toBe(true);
   });
 
+  it('絞り込みで表示した地物を選択してから絞り込みを消すと、祖先の行を開いて選択した行を表示する', async () => {
+    const app = await mount();
+    act(() => {
+      fireEvent.change(screen.getByTestId('unified-list-filter'), { target: { value: '丙' } });
+    });
+    await app.flush();
+    expect(shown('c')).toBe(true);
+    await app.click('feature-list-item-c');
+    expect(String(app.store.getState().activeFeature)).toBe('c');
+
+    act(() => {
+      fireEvent.change(screen.getByTestId('unified-list-filter'), { target: { value: '' } });
+    });
+    await app.flush();
+
+    expect(opened('q')).toBe(true);
+    expect(opened('p')).toBe(true);
+    expect(shown('c')).toBe(true);
+  });
+
+  it('［一覧］の並びで選択してから［階層］の並びへ戻すと、祖先の行を開いて選択した行を表示する', async () => {
+    const app = await mount();
+    await app.click('list-shape-flat');
+    await app.click('feature-list-item-c');
+    expect(String(app.store.getState().activeFeature)).toBe('c');
+
+    await app.click('list-shape-tree');
+
+    expect(opened('q')).toBe(true);
+    expect(opened('p')).toBe(true);
+    expect(shown('c')).toBe(true);
+  });
+
   it('取り消し・やり直し・年の移動では、一覧の開閉を変更しない', async () => {
     const app = await mount();
     await moveMarked(app, ['x'], 'r', []);
