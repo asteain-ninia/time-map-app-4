@@ -169,6 +169,24 @@ describe('連合＞国＞州で、州の開始年を後ろへ動かして国が�
     expect(complaints(after)).toEqual([]);
   });
 
+  it('存在しなくなる国が、途中の年だけ別の国の下に居る形でも、どの年の国の記録も連合の 1 枚の面を指して残らない', () => {
+    // Q は 1000 年に連合 U の直下、1100〜1300 年は国 M の下、1300 年からまた U の直下。M の下位領域は Q だけ。
+    const u = tile('U', 0, 20);
+    const start = world(
+      history('b', [{ year: 1000, ...of(tile('b', 0, 20, 'Q', [u])) }]),
+      history('Q', [{ year: 1000, ...agg('Q', ['b'], 'U') }, { year: 1100, ...agg('Q', ['b'], 'M') }, { year: 1300, ...agg('Q', ['b'], 'U') }]),
+      history('M', [{ year: 1100, end: 1300, ...agg('M', ['Q'], 'U') }]),
+      history('U', [{ year: 900, ...of(u) }, { year: 1000, ...agg('U', ['Q']) }, { year: 1100, ...agg('U', ['M']) }, { year: 1300, ...agg('U', ['Q']) }]),
+    );
+    expect(complaints(start)).toEqual([]);
+    const after = startAt(start, 'b', 1000, 1200);
+    expect(screenAt(after, 1050)).toEqual({ U: 'leaf^-' });
+    expect(screenAt(after, 1150)).toEqual({ U: 'leaf^-' });
+    expect(recordsOf(after, 'Q')).toEqual(['1200→ {b}', '1300→ {b}']);
+    expect(recordsOf(after, 'M')).toEqual(['1200→1300 {Q}']);
+    expect(complaints(after)).toEqual([]);
+  });
+
   it('州の最初の歴史の錨の削除でも、その年の連合は 1 枚の面で存在する', () => {
     const start = union((b, u) => [{ year: 1000, ...of(b) }, { year: 1200, ...of(tile('b', 0, 16, 'Q', [u])) }]);
     const after = commit(start, buildDeleteAnchorIntent(fid('b'), anchorIdOf(start, 'b', 1000)));

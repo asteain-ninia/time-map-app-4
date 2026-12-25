@@ -720,12 +720,12 @@ function cutAbsentAggregatesUnder(
 ): readonly FeatureHistory[] {
   const { calendar } = existence;
   let out = histories;
-  const seen = new Set<FeatureId>([parentId]);
+  // 同じ集約地物を、別の年の記録で別の上位領域からもう一度たどることがある。切った区間は次から見つからないので、必ず終わる。
   const queue: { readonly id: FeatureId; readonly within: readonly TimeInterval[] }[] = [{ id: parentId, within: spans }];
   for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
     const { id, within } = next;
     out = out.flatMap((h) => {
-      if (seen.has(h.featureId)) return [h];
+      if (h.featureId === parentId) return [h];
       const entries = h.series.entries;
       const pointing: TimeInterval[] = [];
       entries.forEach((entry, i) => {
@@ -739,7 +739,6 @@ function cutAbsentAggregatesUnder(
         calendar,
       );
       if (cuts.length === 0) return [h];
-      seen.add(h.featureId);
       queue.push({ id: h.featureId, within: cuts });
       const series = cutOwnedSeries(h.series, h.featureId, cuts, calendar);
       return series === undefined ? [] : [{ featureId: h.featureId, series }];
