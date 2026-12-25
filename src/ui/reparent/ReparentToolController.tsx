@@ -37,6 +37,7 @@ import type { EditProposal, ProcessResult } from '../../domain/consistency/index
 import type { Feature } from '../../domain/feature';
 import type { GeoMultiPolygon } from '../../domain/geometry/types';
 import { stringTupleKey, type FeatureId } from '../../domain/ids';
+import type { TimePoint } from '../../domain/time/time-point';
 import type { AffiliationSnapshot } from '../../domain/editing/apply-affiliation-proposal';
 
 import { absentAggregates } from '../../domain/hierarchy/existence';
@@ -127,7 +128,7 @@ export interface ReparentToolControllerProps<S> {
   readonly resolveReservedIds: ResolveReservedIds;
   /** Pointer client-coords → world (U17). */
   readonly screenToWorld: ScreenToWorld;
-  /** Feature id under a world point (host LEAF hit-test, HB3-16). */
+  /** 押した所にいま描かれている面情報（要件定義書の原則 11。ホストの `drawnAreaAt`）。 */
   readonly featureAtPoint: FeatureAtPoint;
   /** 対象・行き先の地図の強調に使う形（HB3-15(c)）。 */
   readonly resolveShapes?: ResolveShapes | undefined;
@@ -219,6 +220,7 @@ export interface ReparentToolControllerProps<S> {
         targetIds: readonly FeatureId[],
         features: readonly Feature[],
         carryAcrossAbsence?: CarryAcrossAbsence,
+        removedRecords?: ReadonlyMap<FeatureId, readonly TimePoint[]>,
       ) => readonly string[])
     | undefined;
   /** B466: 確定の試しを通った前後の根の記録を比較する口。 */
@@ -387,6 +389,8 @@ export function ReparentToolController<S>(
   // 役割ごと残してある（T-1: 役割で維持する）。
   const [optionsChoice, setOptionsChoice] = useState<ReparentChoice | null>(null);
   const optionsOpen = optionsChoice !== null;
+  /** ダイアログでいま選んでいる行き先の呼び名（オプションバーの対象欄に出す）。 */
+  const [optionsDestination, setOptionsDestination] = useState<string>(REPARENT_STRINGS.parentUnset);
 
   // 対象が消えたら板も畳む（教訓 5.2: 一時的な UI は全経路で捨てる）。対象を離す
   // Escape・［選択を解除］・道具を降りる・確定 ―― どれも対象が空になる。
@@ -590,12 +594,9 @@ export function ReparentToolController<S>(
   });
 
   // --- HB3-15(c): feed the target + new-parent highlight to the render sink on every
-  // selection change. Each id's shapes are resolved through the SAME live-lookup the
-  // commit uses (`leafShapeAt`), so what highlights == what is committed (単一真実源).
-  // Because HB3-16 lets a leaf INSIDE an aggregate be picked (it is not drawn standalone),
-  // this is the user's only on-map feedback that an undrawn leaf was chosen as the target /
-  // destination — without it the prior 「描画されていないものが選ばれる」regression would
-  // return. The target and new parent draw in DISTINCT tool-specific colours so the two
+  // selection change. 形は選んだ地物の id から作る（ホストの `featureShapesAt`。集約地物なら、その下の
+  // 末端地物の全部）ので、選んだ後に深さや表示条件が変わって描かれなくなった地物でも、何を選んでいるかが
+  // 地図で分かる。The target and new parent draw in DISTINCT tool-specific colours so the two
   // roles read apart. An idle / empty selection builds `[]` so the highlight vanishes on
   // every reset path (教訓 5.2 / 5.18). targetIds/newParentId + liveRevision are the reactive
   // drivers; anchorTime/domain are read at call time inside resolveShapes (教訓 5.6).
@@ -672,7 +673,7 @@ export function ReparentToolController<S>(
     const target =
       names.length === 1 ? head : REPARENT_STRINGS.targetWithRest(head, names.length - 1);
     if (optionsOpen) {
-      return REPARENT_STRINGS.targetWithParent(target, REPARENT_STRINGS.parentDetached);
+      return REPARENT_STRINGS.targetWithParent(target, optionsDestination);
     }
     const parent =
       reparent.newParentId === null
@@ -684,6 +685,7 @@ export function ReparentToolController<S>(
     reparent.targetIds,
     reparent.newParentId,
     optionsOpen,
+    optionsDestination,
     resolveFeatures,
     reparentAbsentText,
     liveRevision,
@@ -843,6 +845,7 @@ export function ReparentToolController<S>(
           進行表示もここが持つ（設計書 §B.5「作業ダイアログは器 1 種類」）。 */}
       {optionsChoice !== null && (
         <ReparentOptionsDialog
+          at={anchorTime()}
           {...(onModalChange ? { onModalChange } : {})}
           {...(props.parentAbsenceNotice ? { parentAbsenceNotice: props.parentAbsenceNotice } : {})}
           {...(props.carryNotice ? { carryNotice: props.carryNotice } : {})}
@@ -863,6 +866,7 @@ export function ReparentToolController<S>(
           committing={deferred.busy}
           onConfirm={confirmFromDialog}
           onCancel={() => setOptionsChoice(null)}
+          onDestinationChange={setOptionsDestination}
         />
       )}
 

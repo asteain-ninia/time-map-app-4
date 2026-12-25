@@ -13,7 +13,7 @@ import {
   buildDeleteAnchorIntent,
   type DeleteImpactView,
 } from '../property/index';
-import { formatTimePoint } from '../timeline/time-display';
+import { formatThisTime, formatTimePoint } from '../timeline/time-display';
 import type { FeatureId } from '../../domain/ids';
 import type { TimePoint } from '../../domain/time/time-point';
 import type { EditDeleteSelection } from '../vertex-delete';
@@ -37,6 +37,8 @@ export interface PendingFeatureDelete {
 /** 頂点を消す前の確認の板を開いている間に App が持つもの。 */
 export interface PendingVertexDelete {
   readonly selection: EditDeleteSelection;
+  /** 削除する時点（いま見ている時点）。 */
+  readonly at: TimePoint;
   /**
    * この削除で **地物そのものが消えるか**（Fable #3 / バグ狩り #4）。以前は条件なしに
    * 「この地物そのものが消えます」と出していたので、3 個ある頂点のうち 1 個を消す
@@ -145,8 +147,9 @@ export function AppConfirmDialogs({
                 ...(pendingVertexDelete.wholeFeature
                   ? [
                       pendingVertexDelete.reappearsAt === null
-                        ? PROPERTY_STRINGS.vertexDeleteLineBelowThreshold
+                        ? PROPERTY_STRINGS.vertexDeleteLineBelowThreshold(formatThisTime(pendingVertexDelete.at))
                         : PROPERTY_STRINGS.vertexDeleteLineBelowThresholdReappears(
+                            formatThisTime(pendingVertexDelete.at),
                             formatTimePoint(pendingVertexDelete.reappearsAt),
                           ),
                     ]

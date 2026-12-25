@@ -34,7 +34,7 @@ import {
 import type { NewFeatureProperties } from '../../domain/feature';
 import type { FeatureId } from '../../domain/ids';
 import type { TimePoint } from '../../domain/time/time-point';
-import { formatTimePoint } from '../timeline/time-display';
+import { formatThisTime, formatTimePoint } from '../timeline/time-display';
 
 import type { AddDraftPrompt, AddDraftStore } from './add-draft-store';
 import { ADD_STRINGS } from './strings';
@@ -227,7 +227,7 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
               <option value="">{ADD_STRINGS.parentNone}</option>
               {parentCandidates.map((c) => (
                 <option key={c.featureId} value={c.featureId}>
-                  {c.absent === true ? ADD_STRINGS.parentAbsentNote(c.displayName) : c.displayName}
+                  {c.absent === true ? ADD_STRINGS.parentAbsentNote(c.displayName, formatThisTime(currentTime)) : c.displayName}
                 </option>
               ))}
             </select>

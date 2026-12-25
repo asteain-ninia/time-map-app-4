@@ -236,9 +236,9 @@ export type IntervalRejectReason =
   /**
    * 歴史の錨を消しても、記録が消す前と同じになる（B255 の残り）。下位領域の一覧だけが 1 つ前と違う集約地物の
    * 歴史の錨は、消しても、その年からの一覧を実際の所属に揃えるので同じ年に同じ記録がまたできる。何も変わらない手を
-   * 取り消しの 1 手として積まない（教訓 5.24）。終わりの編集で記録が同じになる形は `noChange` で言う。
+   * 取り消しの 1 手として積まない（教訓 5.24）。`at` はその歴史の錨の始まり。終わりの編集で記録が同じになる形は `noChange` で言う。
    */
-  | { readonly code: 'deleteChangesNothing' }
+  | { readonly code: 'deleteChangesNothing'; readonly at: TimePoint }
   /** 開始の入力は変わったが、一覧などを揃え直すと記録が元と同じになる（B370）。 */
   | { readonly code: 'startLeavesRecordsUnchanged' }
   /** 新しい存続期間では、一緒に保存する名前などを書く年に地物が存在しない（B29）。 */
@@ -268,7 +268,7 @@ export type IntervalRejectReason =
  * 錨が黙って書き換わり、**「1500 年から国名が変わった」を記録する手段が画面に 1 つも
  * 無かった**。同じ時刻に錨があれば上書き、無ければその時刻を開始とする錨が 1 本増える
  * （FR-57 must）。どちらになるかは {@link EditPlan} が押す前に文字で見せる。
- * 渡す時刻は**年へ丸めてある**（錨の開始に月日を焼き付けない、U-14）。
+ * 渡す時刻は、年ちょうどなら年だけ、月日があればその時点のまま（`edit-plan.ts` の `editTimeOf`）。
  */
 export interface PropertyEditIntent {
   readonly featureId: FeatureId;

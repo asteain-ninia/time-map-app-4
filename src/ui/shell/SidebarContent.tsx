@@ -80,6 +80,7 @@ import {
 } from '../property/index';
 
 import { resolveGoverningSeries } from '../time/governing-series';
+import { formatThisTime } from '../timeline/time-display';
 
 import type { OptionBarAction } from './option-bar';
 import { DEFERRED_INTENT_CHANGED, SIDEBAR_CONTENT_STRINGS } from './strings';
@@ -318,7 +319,7 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
     const root = getRoot();
     const time = getTime();
     const feature = featureByIdAt(root, time, featureId);
-    if (feature === undefined) return SIDEBAR_CONTENT_STRINGS.quickEditNoTarget;
+    if (feature === undefined) return SIDEBAR_CONTENT_STRINGS.quickEditNoTarget(formatThisTime(time));
     const governing = anchorLookup.governingSeriesOf?.(featureId, time) ?? null;
     const plan = decideEditPlan({
       currentTime: time,
@@ -328,7 +329,7 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
       snapshotSize: governing?.effectiveSize ?? null,
     });
     if (plan.editTime === null) {
-      return plan.reason ?? SIDEBAR_CONTENT_STRINGS.quickEditNotSavable;
+      return plan.reason ?? SIDEBAR_CONTENT_STRINGS.quickEditNotSavable(formatThisTime(time));
     }
     const values = { ...valuesFromFeature(feature), ...patch };
     // 教訓 5.24: 値が同じなら dispatch しない（幽霊の取り消しを作らない）。

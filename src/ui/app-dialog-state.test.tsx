@@ -1554,7 +1554,7 @@ describe('B395: 再び現れる地物に、戻らない下位領域を戻ると�
     await open();
     const text = app.text('end-here-impact-promoted');
     expect(text).toContain('1600年の記録から再び存在します');
-    if (returns) expect(text).toContain(PROPERTY_STRINGS.endHereImpactChildrenReturn(1));
+    if (returns) expect(text).toContain(PROPERTY_STRINGS.endHereImpactChildrenReturn(1, 'その年'));
     else expect(text).not.toContain('元の所属に戻ります');
     await app.click('end-here-impact-cancel');
     expect(app.store.getState().domain).toBe(before);
@@ -1865,7 +1865,7 @@ describe('B233: 存続期間の初日は終了を選べない', () => {
       await app.click('tool-edit.knife');
       await app.rightClick('knife-input-layer', 65, 5);
       const item = screen.getAllByTestId<HTMLButtonElement>('context-menu-item').find(
-        (e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.endHere,
+        (e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.endOn(disabled ? '1170年6月1日' : '1170年6月2日'),
       );
       expect(item).toBeDefined();
       expect(item!.disabled || item!.getAttribute('aria-disabled') === 'true').toBe(disabled);
@@ -1962,7 +1962,7 @@ describe('B233: 終了の操作は表示中の日付を保つ', () => {
       await app.flush();
       await app.click('tool-edit.knife');
       await app.rightClick('knife-input-layer', 65, 5);
-      const item = screen.getAllByTestId('context-menu-item').find((e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.endHere);
+      const item = screen.getAllByTestId('context-menu-item').find((e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.endOn(label));
       expect(item).toBeDefined();
       act(() => fireEvent.click(item!));
     } else {
@@ -4075,6 +4075,9 @@ describe('B381: 所属変更で最後の州が去った国を開き直す', () =
     const preexisting = checkConsistency(before, CAL).inconsistencies;
     expect(preexisting.map((problem) => problem.featureIds)).toEqual(keepsUnrelated ? [[fid('n')]] : []);
     await app.click('tool-edit.reparent');
+    // 地図では描かれている地物が選ばれるので、州 t を押せる深さにする。
+    act(() => app.store.getState().setGlobalDepth(1));
+    await app.flush();
     await app.tap('reparent-input-layer', 4, 4);
     await app.tap('reparent-input-layer', 64, 4);
     await app.click('reparent-confirm');

@@ -169,7 +169,7 @@ describe('H2: 最後の下位領域を無くすと、上位領域はその年か
     expect(childIdsAt(app.root, 'P', 1200)).toEqual(['A']);
     const before = app.root;
     expect(sliceDeleteEmptiedNotice(before, F('A'), Y(1200), calendar)).toEqual([
-      REPARENT_STRINGS.previewAutoRemoved('Pの名'),
+      REPARENT_STRINGS.previewAutoRemoved('Pの名', 'この年'),
     ]);
     expect(app.deleteVertices('A', 1200, ['a0', 'a3', 'a4']).status).toBe('committed');
     expect(childIdsAt(app.root, 'P', 1000)).toEqual(['A', 'B']);
@@ -187,7 +187,7 @@ describe('H2: 最後の下位領域を無くすと、上位領域はその年か
     );
     const before = app.root;
     expect(sliceDeleteEmptiedNotice(before, F('B'), Y(1200), calendar)).toEqual([
-      REPARENT_STRINGS.previewAutoRemoved('Pの名'),
+      REPARENT_STRINGS.previewAutoRemoved('Pの名', 'この年'),
     ]);
     dropB(app, 1200);
     expect(starts(app.root, 'P')).toEqual(['1000-1200']);
@@ -209,7 +209,7 @@ describe('H2: 最後の下位領域を無くすと、上位領域はその年か
     expect(issues(app.root)).toEqual([]);
     const before = app.root;
     expect(sliceDeleteEmptiedNotice(before, F('B'), Y(1200), calendar)).toEqual([
-      REPARENT_STRINGS.previewAutoRemoved(['Pの名', 'Uの名'].join(REPARENT_TEXT.nameSeparator)),
+      REPARENT_STRINGS.previewAutoRemoved(['Pの名', 'Uの名'].join(REPARENT_TEXT.nameSeparator), 'この年'),
     ]);
     dropB(app, 1200);
     expect(childIdsAt(app.root, 'U', 1000)).toEqual(['P']);
@@ -233,7 +233,7 @@ describe('H2: 最後の下位領域を無くすと、上位領域はその年か
     expect(issues(app.root)).toEqual([]);
     const before = app.root;
     expect(sliceDeleteEmptiedNotice(before, F('B'), Y(1200), calendar)).toEqual([
-      REPARENT_STRINGS.previewAutoRemoved('Pの名'),
+      REPARENT_STRINGS.previewAutoRemoved('Pの名', 'この年'),
     ]);
     dropB(app, 1200);
     expect(childIdsAt(app.root, 'U', 1000)).toEqual(['P', 'Q']);
@@ -258,7 +258,7 @@ describe('H2: 最後の下位領域を無くすと、上位領域はその年か
     const broken = issues(app.root);
     expect(broken).toEqual([`shape-preservation/${NEVER_EXISTS_DETAIL.Aggregate}[Q]@`]);
     expect(sliceDeleteEmptiedNotice(app.root, F('B'), Y(1200), calendar)).toEqual([
-      REPARENT_STRINGS.previewAutoRemoved(['Pの名', 'Uの名'].join(REPARENT_TEXT.nameSeparator)),
+      REPARENT_STRINGS.previewAutoRemoved(['Pの名', 'Uの名'].join(REPARENT_TEXT.nameSeparator), 'この年'),
     ]);
     dropB(app, 1200);
     expect(childIdsAt(app.root, 'U', 1200)).toBeNull();
@@ -271,7 +271,7 @@ describe('H2: 最後の下位領域を無くすと、上位領域はその年か
     const app = new VanishApp(aligned([hist('P', [onlyB(1000), onlyB(1500)])]));
     const before = app.root;
     expect(sliceDeleteEmptiedNotice(before, F('B'), Y(1200), calendar)).toEqual([
-      REPARENT_STRINGS.previewAutoRemoved('Pの名'),
+      REPARENT_STRINGS.previewAutoRemoved('Pの名', 'この年'),
       REPARENT_STRINGS.previewEmptiedReturns('Pの名', formatTimePoint(Y(1500))),
     ]);
     dropB(app, 1200);
@@ -295,7 +295,7 @@ describe('H2: 最後の下位領域を無くすと、上位領域はその年か
       ]),
     );
     expect(sliceDeleteEmptiedNotice(app.root, F('B'), Y(2500), calendar)).toEqual([
-      REPARENT_STRINGS.previewAutoRemoved('Pの名'),
+      REPARENT_STRINGS.previewAutoRemoved('Pの名', 'この年'),
       REPARENT_STRINGS.previewEmptiedReturns('Pの名', formatTimePoint(Y(2501))),
       '「Pの名」は再び下位領域をすべて失うため、3500年から存在しなくなります。',
     ]);

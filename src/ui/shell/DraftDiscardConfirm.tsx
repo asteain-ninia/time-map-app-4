@@ -28,7 +28,7 @@ export const DISCARD_REASON = {
   Escape: 'escape',
   /** 年が動いた。 */
   Time: 'time',
-  /** 一覧で別の地物を選んだ。 */
+  /** 別の地物を選んだ（一覧の行・右クリックの［プロパティを編集］）。 */
   Select: 'select',
   /** 別の道具へ持ち替えようとした。 */
   Tool: 'tool',

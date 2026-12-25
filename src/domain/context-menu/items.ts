@@ -197,6 +197,18 @@ export function enabledItem(kind: MenuItemKind): ContextMenuItem {
   };
 }
 
+/** 年の途中の時点を見ているときの項目の名前。時点を言わない項目は、いつもの名前のまま。 */
+export function itemOnMonthDay(item: ContextMenuItem, at: string): ContextMenuItem {
+  switch (item.kind) {
+    case MENU_ITEM_KIND.CreateAnchorHere:
+      return { ...item, label: CONTEXT_MENU_ITEM_MESSAGES.createAnchorOn(at) };
+    case MENU_ITEM_KIND.EndHere:
+      return { ...item, label: CONTEXT_MENU_ITEM_MESSAGES.endOn(at) };
+    default:
+      return item;
+  }
+}
+
 /** Build a shown-but-disabled item from its kind + reason. */
 export function disabledItem(
   kind: MenuItemKind,

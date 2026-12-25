@@ -64,13 +64,25 @@ describe('recordChangeFlags: 中身の変わる記録だけを真にする', () 
     expect(recordChangeFlags(es, fid('X'), units, calendar, true)).toEqual([true, false, true, true]);
   });
 
-  it('集約地物の子の並びだけが違う錨は偽（子の並びは下位領域の所属の写し）', () => {
+  it('下位領域が抜けた・加わったことだけが違う錨は真。同じ下位領域のまま割られた錨と、一覧の並びだけが違う錨は偽（B261）', () => {
+    const es = entries('N', [
+      [0, null, aggregate('N', ['P', 'Q']), []],
+      [3300, null, aggregate('N', ['P', 'Q']), []],
+      [3350, null, aggregate('N', ['Q', 'P']), []],
+      [3400, null, aggregate('N', ['P']), []],
+      [3450, null, aggregate('N', ['P']), []],
+      [3500, null, aggregate('N', ['P', 'Z']), []],
+    ]);
+    expect(recordChangeFlags(es, fid('N'), [], calendar)).toEqual([true, false, false, true, false, true]);
+  });
+
+  it('形のほかの中身だけを見る読み方では、下位領域の出入りだけが違う錨は偽（合体の結果地物も下位領域の出入りを引き継ぐ）', () => {
     const es = entries('N', [
       [0, null, aggregate('N', ['P', 'Q']), []],
       [3400, null, aggregate('N', ['P']), []],
-      [3500, null, renamed(aggregate('N', ['P']), '後の N'), []],
+      [3500, null, renamed(aggregate('N', ['P', 'Z']), '後の N'), []],
     ]);
-    expect(recordChangeFlags(es, fid('N'), [], calendar)).toEqual([true, false, true]);
+    expect(recordChangeFlags(es, fid('N'), [], calendar, true)).toEqual([true, false, true]);
   });
 
   it('頂点の id だけが違い、座標が同じ錨は偽。座標が動いた錨は真', () => {

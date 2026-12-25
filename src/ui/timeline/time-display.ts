@@ -18,6 +18,7 @@ import {
   type Normalized,
 } from '../../domain/time/normalized';
 import {
+  isYearAligned,
   timePointYear,
   timePointYearMonthDay,
   type CompleteTimePoint,
@@ -86,6 +87,24 @@ export function formatTimePoint(point: TimePoint): string {
     case 'yearMonthDay':
       return TIME_DISPLAY_TEXT.yearMonthDay(formatYear(point.year), point.month, point.day);
   }
+}
+
+/** 年の途中の時点の言い方（「1200年7月1日」）。年ちょうどなら null。 */
+export function monthDayLabel(at: TimePoint): string | null {
+  return isYearAligned(at) ? null : formatTimePoint(at);
+}
+
+/**
+ * 文の中で時点を指す言い方。年ちょうどなら「この年」、年の途中なら「1200年7月1日」。同じ年に歴史の錨が
+ * 並ぶと「この年」ではどれのことか分からない。
+ */
+export function formatThisTime(at: TimePoint): string {
+  return monthDayLabel(at) ?? TIME_DISPLAY_TEXT.thisYear;
+}
+
+/** すぐ前で言った時点をもう一度指す言い方。年ちょうどなら「その年」、年の途中なら「1200年7月1日」。 */
+export function formatThatTime(at: TimePoint): string {
+  return monthDayLabel(at) ?? TIME_DISPLAY_TEXT.thatYear;
 }
 
 /**
@@ -158,9 +177,8 @@ export function timeToFraction(
  * レールでは 1px が約 6 年に当たるので、位置から復元した月日には意味が無い。それ
  * なのに以前はここが `timePointYearMonthDay` を返しており、**スライダーを 1 回
  * 触るだけで現在時刻が「5080年12月31日」になった**。編集時刻は現在時刻に一本化
- * される（設計書 §D.3）ので、そのまま保存すると月日つきの錨が `.gimoza` に書か
- * れる — 実データの錨 689 本はすべて年だけなので、U-14「月日を勝手に補わない」に
- * 反するデータが増えることになる。**スカラーが時刻になる唯一の場所**であるここで
+ * される（設計書 §D.3）ので、そのまま保存すると、利用者が選んでいない月日の錨が
+ * `.gimoza` に書かれる（U-14「月日を勝手に補わない」）。**スカラーが時刻になる唯一の場所**であるここで
  * 丸めておけば、下流のどの消費者も自衛しなくてよい（単一の真実源）。
  *
  * 月日を指定したい人の経路は塞がない: 直接ジャンプ欄（{@link

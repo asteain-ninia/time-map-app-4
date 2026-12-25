@@ -45,6 +45,7 @@ import {
   type ContextMenuItem,
   disabledItem,
   enabledItem,
+  itemOnMonthDay,
 } from './items';
 
 // --- Screen position (a local plain {x,y}; no render/ui import) --------------
@@ -127,6 +128,8 @@ export interface ComposeInput {
    *   出したまま無効にする（「押しても無反応」を避ける、出す=起きる, 教訓 5.6）。
    */
   readonly hasAnchorAtCurrentTime?: boolean | undefined;
+  /** いま見ている時点が年の途中なら、その言い方（「1200年7月1日」）。年ちょうどなら渡さない。 */
+  readonly monthDay?: string | undefined;
   readonly endHereRefusal?: typeof DISABLE_REASON.EndHereAtRunStart | typeof DISABLE_REASON.EndHereNoSurvivingPeriod | null | undefined;
   /**
    * いま印を付けてある地物（`markedFeatures`, 増分 7 / 設計書 §D.5）。任意 ―― 渡さない
@@ -287,6 +290,8 @@ export interface ContextMenuModel {
   readonly target: MenuTarget;
   readonly items: readonly ContextMenuItem[];
   readonly position: MenuPosition;
+  /** {@link ComposeInput.monthDay}。押せない理由の文が使う。 */
+  readonly monthDay?: string;
   /**
    * 組み立てた時点で印が付いていた地物（増分 7）。**模型が自分で運ぶ**ので、
    * 「選んだ n 件をまとめて…」の項目は、出したときと同じ集合に対して発火する
@@ -537,10 +542,12 @@ export function composeContextMenu(input: ComposeInput): ContextMenuModel | NoMe
     return NO_MENU;
   }
 
+  const { monthDay } = input;
   return {
     kind: 'menu',
     target,
-    items,
+    items: monthDay === undefined ? items : items.map((item) => itemOnMonthDay(item, monthDay)),
+    ...(monthDay === undefined ? {} : { monthDay }),
     position: input.position,
     markedFeatureIds: marked,
   };

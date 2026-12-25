@@ -82,6 +82,7 @@ function mount(root: DomainProject) {
     return after;
   });
   render(<ReparentOptionsDialog
+    at={at}
     features={features} plan={{ movedIds: [fid('A')], dropped: [] }}
     initialChoice={REPARENT_CHOICE.Existing} initialParentId={fid('P')}
     eligibility={() => null} message={null} committing={false}

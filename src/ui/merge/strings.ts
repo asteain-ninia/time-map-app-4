@@ -59,7 +59,8 @@ export const MERGE_OPTIONS_STRINGS = {
    * その年に存在しない集約地物（記録はあるが下位領域が居ない）の選択肢。名前の後ろに、所属変更の候補の木と同じ添え書きを
    * 付ける（所有者の答え 2026-12-11「地図に居ないことが分かる添え書きを付ける」）。
    */
-  parentExistingAbsentOption: (name: string): string => `${name}（${REPARENT_STRINGS.absentDestinationNote}）`,
+  parentExistingAbsentOption: (name: string, thisTime: string): string =>
+    `${name}（${REPARENT_STRINGS.absentDestinationNote(thisTime)}）`,
   /** Label for the new-parent name input. */
   parentCreateNameLabel: '新規上位領域の名称',
 
@@ -99,8 +100,9 @@ export const MERGE_OPTIONS_STRINGS = {
   /** 結果地物が形の変化を引き継ぐ年のうち、同じ錨で名前・作業メモ・所属なども変わる年の 1 行。 */
   laterAnchorsShapeOnlyLine: (name: string, years: string): string =>
     `「${name}」の${years}からの歴史の錨のうち、引き継がれるのは形の変化だけです。`,
-  /** 一覧の下の 1 文。一覧の錨が消える地物と一緒に無くなることを、確定の前に言う。 */
-  laterAnchorsEnding: '一覧の地物は、結合した年で終了します（下位領域の後の年の錨では、上位領域を結合後の地物に変更します）。',
+  /** 一覧の下の 1 文。一覧の錨が消える地物と一緒に無くなることを、確定の前に言う。`monthDay` は、年の途中で結合するときの月日つきの時点。 */
+  laterAnchorsEnding: (monthDay: string | null): string =>
+    `一覧の地物は、${monthDay ?? '結合した年'}で終了します（下位領域の後の年の錨では、上位領域を結合後の地物に変更します）。`,
 
   /** Confirm (apply the chosen decisions + run the merge) button label. */
   confirm: '結合を実行',

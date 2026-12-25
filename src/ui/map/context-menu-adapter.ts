@@ -115,6 +115,8 @@ export interface ComposeInputArgs {
    * 印の項目そのものが出ない（空集合）。
    */
   readonly markedFeatureIds?: ReadonlySet<FeatureId> | undefined;
+  /** いま見ている時点が年の途中なら、その言い方。項目の名前と押せない理由が使う。 */
+  readonly monthDay?: string | undefined;
 }
 
 /**
@@ -153,6 +155,7 @@ export function buildComposeInput(args: ComposeInputArgs): ComposeInput {
     emphasizedFeatureIds,
     axisEmphasisLookup,
     ...(markedFeatureIds === undefined ? {} : { markedFeatureIds }),
+    monthDay: args.monthDay,
   };
 }
 

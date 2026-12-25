@@ -57,9 +57,9 @@ export const RESULT_STRINGS = {
       : `${targetName}: ${labelJa}を実行しました`,
   /**
    * 右の欄の［保存］で、その年に錨が無かったので新しく作ったとき、結果の文の後ろに続ける文（B172）。
-   * 取り消し・やり直しの文には付けない（操作名は変えた欄の名前のまま）。
+   * 取り消し・やり直しの文には付けない（操作名は変えた欄の名前のまま）。`at` は「この年」か、月日つきの時点。
    */
-  anchorCreatedHere: 'この年に歴史の錨を作成しました',
+  anchorCreatedHere: (at: string): string => `${at}に歴史の錨を作成しました`,
   /** 元に戻す枠と取り消しの文で言う「何の操作か」（「南ケナ州の素性の変更」）。名前が無ければ操作名だけ。 */
   undoTarget: (labelJa: string, targetName: string | null): string =>
     targetName === null ? labelJa : `${targetName}の${labelJa}`,

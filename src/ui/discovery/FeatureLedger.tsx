@@ -1643,6 +1643,9 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
           <span data-testid="ledger-marked-count">
             {LEDGER_STRINGS.markedCount(ledger.marked.size)}
           </span>
+          {/* 通史の行にはチェック欄が無い。通史の絞り込みとは別の、現在時刻の行へ
+              チェックを付けてしまわないよう、通史では出さない。 */}
+          {!isHistory && (<>
           <button
             type="button"
             data-testid="ledger-marks-all"
@@ -1661,6 +1664,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
           >
             {LEDGER_STRINGS.unmarkAllVisible}
           </button>
+          </>)}
           <button
             type="button"
             data-testid="ledger-marks-clear"

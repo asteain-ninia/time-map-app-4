@@ -11,9 +11,11 @@
 // Mounted in the 上部バー beside the 経度シフト so the two view controls 併存する
 // (FR-43「グローバル深度スライダーと併存する」).
 
+import type { TimePoint } from '../../domain/time/time-point';
 import { DepthNumberInput } from '../shell/DepthNumberInput';
 import { DISPLAY_CONTROL_STRINGS } from '../shell/index';
 import { Tooltip } from '../shell/Tooltip';
+import { formatThisTime } from '../timeline/time-display';
 
 import { GLOBAL_DEPTH_TEXT } from './strings';
 
@@ -37,8 +39,8 @@ export interface GlobalDepthControlProps {
    * is「選択中地物の縦方向領域」, so it needs a selection to target.
    */
   readonly activeFeatureLabel: string | null;
-  /** 選んだ地物が、いま見ている年に存在しない（名前の代わりに「存在しない」と言う。1-9）。 */
-  readonly activeFeatureAbsent?: boolean;
+  /** 選んだ地物が存在しない時点を見ているとき、その時点（名前の代わりに「存在しない」と言う。1-9）。 */
+  readonly activeFeatureAbsentAt?: TimePoint | null;
   /** Whether an individual focus is currently active in the store (originId !== null). */
   readonly focusActive: boolean;
   /** The per-focus depth threshold M (FR-43). */
@@ -64,7 +66,7 @@ export function GlobalDepthControl(props: GlobalDepthControlProps): JSX.Element 
     maxDepth,
     onGlobalDepth,
     activeFeatureLabel,
-    activeFeatureAbsent = false,
+    activeFeatureAbsentAt = null,
     focusActive,
     focusDepth,
     focusEmphasize,
@@ -145,15 +147,15 @@ export function GlobalDepthControl(props: GlobalDepthControlProps): JSX.Element 
           disabled={!canApplyFocus}
           title={
             activeFeatureLabel ??
-            (activeFeatureAbsent
-              ? DISPLAY_CONTROL_STRINGS.focusAbsentHint
+            (activeFeatureAbsentAt !== null
+              ? DISPLAY_CONTROL_STRINGS.focusAbsentHint(formatThisTime(activeFeatureAbsentAt))
               : DISPLAY_CONTROL_STRINGS.focusNoTargetHint)
           }
           onClick={onApplyFocus}
         >
           {activeFeatureLabel === null
-            ? activeFeatureAbsent
-              ? DISPLAY_CONTROL_STRINGS.focusAbsentLabel
+            ? activeFeatureAbsentAt !== null
+              ? DISPLAY_CONTROL_STRINGS.focusAbsentLabel(formatThisTime(activeFeatureAbsentAt))
               : DISPLAY_CONTROL_STRINGS.focusNoTargetLabel
             : focusActive
               ? GLOBAL_DEPTH_TEXT.focusSwitchTo(activeFeatureLabel)

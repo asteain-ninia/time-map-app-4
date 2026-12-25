@@ -434,6 +434,9 @@ const LOSING: Record<string, ToolCase> = {
     at: 1200,
     run: async (app) => {
       await app.click('tool-edit.reparent');
+      // 地図では描かれている地物が選ばれるので、下位領域 b を押せる深さにする。
+      act(() => app.store.getState().setGlobalDepth(1));
+      await app.flush();
       await taps(app, 'reparent-input-layer', [[34, 4], [5, 5]]);
       await app.click('reparent-confirm');
       await confirmWhenReady(app, 'reparent-options-confirm');
@@ -587,6 +590,9 @@ describe('言い方と範囲', () => {
       single(leafTile('x', -10, 0, 10, 40, 'Q', [p]), 1200),
       history('Q', [{ year: 1200, features: [country('Q', ['x'])], vertices: [] }]),
     ]), 1200);
+    // 地図では描かれている地物が選ばれるので、国 Q の下位領域 x を押せる深さにする。
+    act(() => app.store.getState().setGlobalDepth(1));
+    await app.flush();
     await TOOLS['所属変更']!.run(app);
     await resolveAgainst(app, 'b');
     expect(['Q', 'N'].map((id) => recordOf(rootOf(app), id))).toEqual([undefined, undefined]);

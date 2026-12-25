@@ -295,8 +295,8 @@ describe('消える地物は結合した年で終わる: 消える地物の後�
       hist('E', [[0, null, [e.feature], e.vertices]]),
     ]);
     expect(inconsistenciesOf(root)).toEqual([]);
-    // Y の 3400 年の錨は子の並びだけが違う（中身は前と同じ）ので、後の年の錨として一覧に出さない（B246）。
-    expect(listedLaterAnchors(root, 3200, ['Y', 'B'])).toEqual({});
+    // Y の 3400 年の錨は下位領域 D が抜けたことだけが違う。これも後の年の錨として一覧に出す（B261）。
+    expect(listedLaterAnchors(root, 3200, ['Y', 'B'])).toEqual({ Y: [3400] });
     const next = mergeAt(root, 3200, ['Y', 'B']);
     expect(inconsistenciesOf(next)).toEqual([]);
     expect(childIdsAt(next, 'RES1', 3399)).toEqual(['D', 'D2', 'E']);
@@ -326,7 +326,7 @@ describe('消える地物は結合した年で終わる: 消える地物の後�
     expect(mergeLaterNotice(root.histories, featuresAt(root, 3600), [fid('N'), fid('R')], Y(3600), calendar).laterAnchorLines).toEqual([]);
   });
 
-  it('結合した年より後に国 N へ加わる州 Z は、その年から結果地物の下に入る（B262。N の錨は子の並びだけが違うので後の年の錨に数えない）', () => {
+  it('結合した年より後に国 N へ加わる州 Z は、その年から結果地物の下に入る（B262）。N の 3500 年の錨は Z が加わったことだけが違うが、後の年の錨に数える（B261）', () => {
     const z = leafTile('Z', 0, 20, 10, 10, 'N');
     const root = project([
       hist('N', [[0, null, [nAgg], []], [3500, null, [aggregate('N', ['P', 'Q', 'Z'])], []]]),
@@ -337,13 +337,50 @@ describe('消える地物は結合した年で終わる: 消える地物の後�
       s0,
     ]);
     expect(inconsistenciesOf(root)).toEqual([]);
-    expect(listedLaterAnchors(root, 3200, ['N', 'R'])).toEqual({});
+    expect(listedLaterAnchors(root, 3200, ['N', 'R'])).toEqual({ N: [3500] });
+    expect(mergeLaterNotice(root.histories, featuresAt(root, 3200), [fid('N'), fid('R')], Y(3200), calendar).laterAnchorLines).toEqual([
+      '「agg-N」には、3500年からの歴史の錨があります。',
+    ]);
     const next = mergeAt(root, 3200, ['N', 'R']);
     expect(inconsistenciesOf(next)).toEqual([]);
     expect(presentAt(next, 3500, ['N'])).toEqual([]);
     expect(rawParentAt(next, 3500, 'Z')).toBe('RES1');
     expect(childIdsAt(next, 'RES1', 3499)).toEqual(['P', 'Q', 'S']);
     expect(childIdsAt(next, 'RES1', 3500)).toEqual(['P', 'Q', 'S', 'Z']);
+  });
+
+  it('同じ下位領域のまま、アプリが割っただけの国 N の錨は、後の年の錨に数えない', () => {
+    const root = project([
+      hist('N', [[0, null, [nAgg], []], [3500, null, [nAgg], []]]),
+      hist('P', [[0, null, [p.feature], p.vertices]]),
+      hist('Q', [[0, null, [q.feature], q.vertices]]),
+      r0,
+      s0,
+    ]);
+    expect(listedLaterAnchors(root, 3200, ['N', 'R'])).toEqual({});
+  });
+
+  it('3500 年に州 Z が加わり、同じ年に国 N の直轄領の形も変わる形: 直轄領の形も Z の所属も引き継ぐので、「引き継がれるのは形の変化だけ」とは言わない（B261）', () => {
+    // 直轄領 ND は 3500 年に (0,20)-(20,30) から西半分になり、東半分が州 Z になる。
+    const wide = leafTile('ND', 0, 20, 20, 10, 'N');
+    const west = leafTile('ND', 0, 20, 10, 10, 'N');
+    const z = leafTile('Z', 10, 20, 10, 10, 'N', [west]);
+    const dd = (f: Feature): Feature => (f.kind === 'leaf' ? { ...f, directDomain: true as const } : f);
+    const root = project([
+      hist('N', [[0, null, [aggregate('N', ['P', 'Q', 'ND'])], []], [3500, null, [aggregate('N', ['P', 'Q', 'ND', 'Z'])], []]]),
+      hist('ND', [[0, null, [dd(wide.feature)], wide.vertices], [3500, null, [dd(west.feature)], west.vertices]]),
+      hist('P', [[0, null, [p.feature], p.vertices]]),
+      hist('Q', [[0, null, [q.feature], q.vertices]]),
+      hist('Z', [[3500, null, [z.feature], z.vertices]]),
+      r0,
+      s0,
+    ]);
+    const notice = mergeLaterNotice(root.histories, featuresAt(root, 3200), [fid('N'), fid('R')], Y(3200), calendar);
+    expect(notice.inheritedLines).toHaveLength(1);
+    expect(notice.inheritedLines[0]).toContain('3500年');
+    expect(notice.laterAnchorLines).toEqual([]);
+    const next = mergeAt(root, 3200, ['N', 'R']);
+    expect(rawParentAt(next, 3500, 'Z')).toBe('RES1');
   });
 
   it('最上位だった郡 Z が 3500 年に国 N の下へ入る形: 3500 年より前は最上位のまま、3500 年から結果地物の下（B262）', () => {
@@ -418,7 +455,7 @@ describe('消える地物は結合した年で終わる: 消える地物の後�
       s0,
     ]);
     expect(inconsistenciesOf(root)).toEqual([]);
-    expect(listedLaterAnchors(root, 3200, ['N', 'R'])).toEqual({});
+    expect(listedLaterAnchors(root, 3200, ['N', 'R'])).toEqual({ N: [3400] });
     const next = mergeAt(root, 3200, ['N', 'R']);
     expect(inconsistenciesOf(next)).toEqual([]);
     expect(rawParentAt(next, 3399, 'Z')).toBeUndefined();

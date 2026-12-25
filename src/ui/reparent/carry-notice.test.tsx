@@ -9,9 +9,9 @@ import type { Feature } from '../../domain/feature';
 import { existingSliceAt } from '../../domain/hierarchy/existence';
 import type { FeatureHistory } from '../../domain/persistence/serialize';
 import { getCalendar } from '../../domain/time/calendar';
-import { timePointYear } from '../../domain/time/time-point';
+import { timePointYear, timePointYearMonthDay } from '../../domain/time/time-point';
 
-import { reparentCarryNotice } from './carry-notice';
+import { reparentAbsenceCrossingLines, reparentCarryNotice } from './carry-notice';
 import { REPARENT_STRINGS } from './strings';
 
 const calendar = getCalendar('gregorian');
@@ -59,6 +59,47 @@ function histories(): readonly FeatureHistory[] {
   ], calendar);
 }
 
+describe('reparentAbsenceCrossingLines', () => {
+  it.each([
+    ['年ちょうど', y(2100), y(2300), '2100年', '2300年', 'その年'],
+    [
+      '月日つき',
+      timePointYearMonthDay(2100, 3, 1),
+      timePointYearMonthDay(2100, 9, 1),
+      '2100年3月1日',
+      '2100年9月1日',
+      '2100年9月1日',
+    ],
+  ])('存在しなくなる時点と再び存在する時点の言い方: %s', (_label, gone, back, from, to, thatTime) => {
+    const c = leafTile('C', 0, 0, 10, 10, 'A');
+    const u = leafTile('V', 40, 0, 10, 10, 'U');
+    const records: readonly FeatureHistory[] = [
+      { featureId: fid('U'), series: { entries: [createAnchorEntry(anchorOf('u', [aggregate('U', ['V'])], []), y(0), null)] } },
+      { featureId: fid('V'), series: { entries: [createAnchorEntry(anchorOf('v', [u.feature], u.vertices), y(0), null)] } },
+      { featureId: fid('A'), series: { entries: [createAnchorEntry(anchorOf('a', [aggregate('A', ['C'])], []), y(1500), null)] } },
+      {
+        featureId: fid('C'),
+        series: {
+          entries: [
+            createAnchorEntry(anchorOf('c0', [c.feature], c.vertices), y(1500), gone),
+            createAnchorEntry(anchorOf('c1', [c.feature], c.vertices), back, null),
+          ],
+        },
+      },
+    ];
+    expect(
+      reparentAbsenceCrossingLines(
+        records,
+        existingAt(records, 1500),
+        [fid('A')],
+        { kind: CARRY_DESTINATION.Existing, parentId: fid('U') },
+        y(1500),
+        calendar,
+      ),
+    ).toEqual([`「agg-A」は${from}から存在しなくなり、${to}から再び存在します。${thatTime}からの所属を選択してください。`]);
+  });
+});
+
 describe('reparentCarryNotice', () => {
   it('後の記録が元の所属のままなら引き継ぐ年を、所属が別に決まっている記録なら止まる年を言う', () => {
     const lines = reparentCarryNotice(
@@ -70,9 +111,10 @@ describe('reparentCarryNotice', () => {
       calendar,
     );
     expect(lines).toEqual([
-      REPARENT_STRINGS.previewCarryLater(['3500年', '3700年']),
-      // Q は 3700 年の記録で D の下に居る（元の所属 N と違う）ので止まる。
-      REPARENT_STRINGS.previewCarryStops(['3700年']),
+      REPARENT_STRINGS.previewCarryLater(['3500年', '3700年'], ['leaf-P']),
+      // Q は 3700 年の記録で D の下に居る（元の所属 N と違う）ので止まる。範囲が違うので名前で言い分ける（B469）。
+      REPARENT_STRINGS.previewCarryLater(['3500年'], ['leaf-Q']),
+      REPARENT_STRINGS.previewCarryStops(['3700年'], ['leaf-Q']),
     ]);
   });
 
@@ -160,7 +202,7 @@ describe('reparentCarryNotice', () => {
     expect(
       reparentCarryNotice(histories, existingAt(histories, 3200), [fid('P'), fid('R')], { kind: CARRY_DESTINATION.Existing, parentId: fid('D') }, y(3200), calendar),
     ).toEqual([
-      REPARENT_STRINGS.previewCarryLater(['3500年']),
+      REPARENT_STRINGS.previewCarryLater(['3500年'], ['leaf-P']),
       '「leaf-P」は下位領域をすべて失うため、3400年から存在しなくなります。',
       REPARENT_STRINGS.previewEmptiedReturns('agg-A・leaf-P', '3500年'),
     ]);

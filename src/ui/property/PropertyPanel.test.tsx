@@ -820,7 +820,7 @@ describe('PropertyPanel — 存続期間は［保存］で確定する（B29 / H
       describeAnchorDelete: () => ({
         cascaded: [],
         outcome: null,
-        refusal: intervalRejectionMessage({ code: 'deleteChangesNothing' }),
+        refusal: intervalRejectionMessage({ code: 'deleteChangesNothing', at: timePointYear(1200) }),
       }),
     });
     const store = makeStore({ active: true });
@@ -831,7 +831,7 @@ describe('PropertyPanel — 存続期間は［保存］で確定する（B29 / H
     );
     fireEvent.click(screen.getByTestId('anchor-interval-delete-a2'));
     expect(screen.queryByTestId('anchor-delete-impact')).not.toBeInTheDocument();
-    expect(screen.getByTestId('anchor-interval-message-a2')).toHaveTextContent(PROPERTY_TEXT.intervalDeleteChangesNothing);
+    expect(screen.getByTestId('anchor-interval-message-a2')).toHaveTextContent(PROPERTY_TEXT.intervalDeleteChangesNothing('この年'));
     expect(spy.immediate).toHaveLength(0);
   });
 
@@ -1397,9 +1397,6 @@ describe('増分 2 — 編集時刻は常に現在時刻（設計書 §D.3 / FR-
     expect(intents[0]!.editTime).toEqual(timePointYear(1573));
   });
 
-  // A3: 上書きのときは、その錨の開始と同じ時刻をそのまま渡す（年ちょうどなら年へ
-  // 丸める＝上の 1 本）。**年ちょうどでない開始を持つ錨だけが編集できない**のを直した。
-
   it('保存の対象に種別ラベル・参照名・作業メモが含まれる（設計書 §C.6 の「保存の対象」）', () => {
     const intents: PropertyEditIntent[] = [];
     renderPanel(storeAt(timePointYear(1200)), { dispatchEdit: (i) => intents.push(i) });
@@ -1429,7 +1426,7 @@ describe('増分 2 — 編集時刻は常に現在時刻（設計書 §D.3 / FR-
   });
 });
 
-describe('増分 2 — 編集時刻バッジと保存ボタンの文言が 4 通りに変わる', () => {
+describe('増分 2 — 編集時刻バッジと保存ボタンの文言が行き先どおりに変わる', () => {
   it('①その年に錨がある ⇒ 上書きと書いてある', () => {
     renderPanel(makeStore({ active: true }));
     fireEvent.click(screen.getByTestId('anchor-row-a1')); // 1560 へ同期
@@ -1444,23 +1441,17 @@ describe('増分 2 — 編集時刻バッジと保存ボタンの文言が 4 通
     expect(screen.getByTestId('edit-time-badge-note')).toHaveTextContent('歴史の錨を新しく作成します');
   });
 
-  it('③年ちょうどでない ⇒ 押せない。理由と「年に丸める」が出る', () => {
-    const store = storeAt(timePointYearMonthDay(5080, 12, 31));
-    renderPanel(store);
-    expect(screen.getByTestId('save-button')).toBeDisabled();
-    expect(screen.getByTestId('save-disabled-reason')).toHaveTextContent('5080年12月31日');
-    expect(screen.getByTestId('edit-time-badge')).toHaveAttribute('data-plan', 'notYearAligned');
-
-    // 丸めると理由が消える（「次の一手をボタンにする」、設計書 §H.5）。
-    fireEvent.click(screen.getByTestId('round-to-year-button'));
-    expect(store.getState().currentTime).toEqual(timePointYear(5080));
+  it('③月日つきの時点 ⇒ その日に新しく作ると書いてあり、その時点のまま渡す（B257）', () => {
+    const intents: PropertyEditIntent[] = [];
+    const at = timePointYearMonthDay(5080, 12, 31);
+    renderPanel(storeAt(at), { dispatchEdit: (i) => intents.push(i) });
+    expect(screen.getByTestId('save-button')).toHaveTextContent('5080年12月31日に錨を作成して保存');
+    expect(screen.getByTestId('edit-time-badge')).toHaveAttribute('data-plan', 'newAnchor');
     expect(screen.queryByTestId('save-disabled-reason')).not.toBeInTheDocument();
-    // まだ値を変えていないので押せない（A6）。何か直せば押せる。
-    expect(screen.getByTestId('save-no-change-note')).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), {
-      target: { value: '尾張国' },
-    });
-    expect(screen.getByTestId('save-button')).toBeEnabled();
+
+    fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), { target: { value: '尾張国' } });
+    fireEvent.click(screen.getByTestId('save-button'));
+    expect(intents.map((i) => i.editTime)).toEqual([at]);
   });
 
   it('④その年に地物が無い ⇒ 素性欄そのものが案内文になり、保存列は出ない', () => {

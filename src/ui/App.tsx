@@ -215,7 +215,7 @@ import { buildForest, leafDescendantIds } from '../domain/hierarchy/forest';
 // 増分 7: 所属変更の対象展開（FR-48 後半）と、削除の影響の説明（設計書 §A.3）。
 import { forecastDeleteForRoot } from './delete-forecast';
 import { reportVertexCarryForward } from '../domain/editing/apply-proposal';
-import { toYearPoint } from '../domain/time/time-point';
+import { editTimeOf } from './property/edit-plan';
 import {
   PROPERTY_STRINGS,
   buildDeleteImpactView,
@@ -1444,13 +1444,11 @@ export function App(): JSX.Element {
   // **時刻を 1 年動かすたびに App 全体（数千行の木）が再レンダー**していた。引き直しの
   // 契機は `store.subscribe` で拾い、React の再レンダーには乗せない（教訓 5.74 の
   // 「描き直しは購読で、組み直しは state で」）。
-  const markedFeaturesRef = useRef<ReadonlySet<FeatureId>>(markedFeatures);
-  markedFeaturesRef.current = markedFeatures;
   useEffect(() => {
     const paint = (): void => {
       const s = store.getState();
       rendererRef.current?.drawMarked(
-        buildMarkedHighlight(markedDrawInputs(s.domain, s.currentTime, markedFeaturesRef.current)),
+        buildMarkedHighlight(markedDrawInputs(s.domain, s.currentTime, s.ledger.marked)),
       );
     };
     paint();
@@ -1462,20 +1460,25 @@ export function App(): JSX.Element {
       lastDomain = s.domain;
       lastTime = s.currentTime;
       // **その年に居なくなった印は外す**（Fable #5）。印は「まとめて直す相手」なので、
-      // 居ない地物を数え続けると帯の件数と実際に直せる件数が食い違う。外した件数は
-      // 黙って減らさずに状態行へ出す（教訓 5.12）。
+      // 居ない地物を数え続けると帯の件数と実際に直せる件数が食い違う。年の移動で
+      // 外した件数は状態行へ出す（教訓 5.12）。
       //
       // **移動の知らせと 1 つの文にまとめる**（設計適合 指摘 3）。時刻レールは「○○年へ
       // 移動しました。」を描画のあとで出すので、ここで出した件数はすぐ上書きされていた。
       // 件数は移動の知らせの後ろへ続ける文として控え、レールを通らない移動（再生など）
       // でも読めるよう、ここでもいったん出しておく。
       if (timeMoved) statusMessageStore.clearMoveTrailers();
-      if (timeMoved && markedFeaturesRef.current.size > 0) {
+      // 年が同じままでも、終了や存続期間の変更の取り消しで、地物はその年に存在しなくなる。
+      // そのときもチェックを外す。状態行には終了や Undo の結果の文が出るので、外した件数で上書きしない。
+      // チェックはストアから読む。描画で控えた値を読むと、別のファイルを開いた直後に、
+      // 空になったチェックを前のファイルのもので書き戻してしまう。
+      const marked = s.ledger.marked;
+      if (marked.size > 0) {
         const alive = new Set(featuresAt(s.domain, s.currentTime).map((f) => f.id));
-        const kept = [...markedFeaturesRef.current].filter((id) => alive.has(id));
-        const dropped = markedFeaturesRef.current.size - kept.length;
-        if (dropped > 0) {
-          s.setFeatureMarks(kept);
+        const kept = [...marked].filter((id) => alive.has(id));
+        const dropped = marked.size - kept.length;
+        if (dropped > 0) s.setFeatureMarks(kept);
+        if (dropped > 0 && timeMoved) {
           const text = APP_STRINGS.markDroppedByTime(dropped);
           noticeAfterRangeClamp(text, s.currentTime);
           statusMessageStore.stageMoveTrailer(moveTrailerKey(s.currentTime), text);
@@ -2105,6 +2108,7 @@ export function App(): JSX.Element {
         const s = store.getState();
         setPendingVertexDelete({
           selection,
+          at: s.currentTime,
           wholeFeature: plan.kind === 'delete-feature',
           shapeKept: plan.kind === 'survive' && plan.shapeKept,
           reappearsAt:
@@ -2238,7 +2242,7 @@ export function App(): JSX.Element {
       const targets = bulkKindTargets;
       if (targets === null) return;
       const s = store.getState();
-      const at = toYearPoint(s.currentTime);
+      const at = editTimeOf(s.currentTime);
       const built = createBulkKindLabelCommandForRoot(s.domain, targets, kindLabel, at);
       if (built === null) {
         setBulkKindTargets(null);
@@ -2365,7 +2369,8 @@ export function App(): JSX.Element {
     };
     if (losesDrawing) {
       synchronous = true;
-      before.runAfterDraftSettled(askProperty, true, 'select', true);
+      // 確認の理由は、押した項目で起きることに合わせる（ツールを替えるか、選ぶ地物だけが変わるか）。
+      before.runAfterDraftSettled(askProperty, true, tool === undefined ? 'select' : 'tool', true);
       synchronous = false;
     } else askProperty();
   }, [store, propertyDraftStatus, calendar, statusMessageStore, focusPropertyTab, armEditToolOn]);
@@ -2601,6 +2606,7 @@ export function App(): JSX.Element {
     recordCommit,
     calendar,
     announceResult,
+    readCamera,
   });
 
   // U35 — the conflict-resolution modal seam. When add / knife confirmation pauses
