@@ -1,9 +1,8 @@
-// fast-check generators for adjacency graphs (受け入れ基準2 のプロパティテスト基盤).
+// 隣接グラフ用の fast-check 生成器（受け入れ基準2 のプロパティテスト基盤）。
 //
-// Produces arbitrary undirected graphs over a small set of feature ids: a node
-// list plus a random subset of the possible edges. Both PLANAR-ish and dense
-// (degenerate, non-planar) graphs are generated so the "base colors run out ->
-// deterministic derived color, still no conflict" path is exercised.
+// 少数の地物 ID に対して、ノード一覧と全辺候補のランダムな部分集合からなる任意の無向グラフを
+// 生成する。平面的なグラフだけでなく密なグラフ（つぶれた非平面グラフ）も生成し、
+// 基準色不足時に決定的な派生色で衝突なく着色できる経路を検証する。
 
 import fc from 'fast-check';
 
@@ -16,9 +15,8 @@ export interface GraphSpec {
 }
 
 /**
- * An arbitrary adjacency graph with `nodeCount` nodes and a random subset of all
- * possible undirected edges (edge probability controlled to occasionally produce
- * dense graphs that exceed four base colors).
+ * `nodeCount` 個のノードと、あり得る全無向辺のランダムな部分集合からなる任意の隣接グラフ。
+ * 4 色の基準色を超える密なグラフがときどき出るように辺の確率を調整する。
  */
 export function adjacencyGraphArb(maxNodes = 8): fc.Arbitrary<GraphSpec> {
   return fc.integer({ min: 1, max: maxNodes }).chain((nodeCount) => {
@@ -48,7 +46,7 @@ export function adjacencyGraphArb(maxNodes = 8): fc.Arbitrary<GraphSpec> {
   });
 }
 
-/** An arbitrary subset of the graph's nodes to mark auto-color-enabled. */
+/** グラフのノードから、自動配色を有効にする対象をランダムに選ぶ部分集合。 */
 export function colorableSubsetArb(spec: GraphSpec): fc.Arbitrary<ReadonlySet<FeatureId>> {
   return fc
     .array(fc.boolean(), {

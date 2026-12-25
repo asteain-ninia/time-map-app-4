@@ -1,63 +1,55 @@
-// U33 adjacency graph: the INPUT to four-color assignment and the basis of the
-// recolor trigger. The graph says, for a set of area features at the selected
-// time, which pairs share a boundary within the SAME layer (同一階層) — the
-// "neighbour" relation (FR-101).
+// U33 の隣接グラフ。四色塗分けの入力であり、再配色を行うかどうかの判定基準にもなる。
+// 選択された作中時間における面情報の集合について、同一階層で境界を共有する組（隣接関係）を表す
+// （FR-101）。
 //
-// This unit does NOT compute adjacency (共有境界の算出は依存ユニット U10 / U11 の
-// 責務 — spec §やらないこと). It consumes a graph handed in from that boundary and
-// gives it a stable, deterministic shape (sorted nodes, normalized undirected
-// edges) so the colorer is fully determined by its input (教訓 5.19 決定性).
+// このモジュールは隣接関係そのものは算出しない。共有境界の算出は依存する U10 / U11 の責務である
+// （仕様 §やらないこと）。受け取ったグラフを安定した決定的な形（並べ替えた節点一覧と正規化した無向
+// 辺）に整え、彩色結果が入力だけで決まるようにする（教訓 5.19 決定性）。
 //
-// PURITY: building / diffing the graph never mutates inputs and is deterministic.
+// グラフの構築と差分比較は純粋で決定的であり、入力を変更しない。
 
 import type { FeatureId } from '../ids';
 import { idToString } from '../ids';
 
-/** An undirected edge between two distinct feature ids (a shared boundary). */
+/** 2 つの異なる地物 ID の間の無向辺。共有境界を表す。 */
 export interface AdjacencyEdge {
   readonly a: FeatureId;
   readonly b: FeatureId;
 }
 
 /**
- * A normalized, deterministic adjacency graph: a sorted node list plus an
- * adjacency map (node -> sorted neighbour list). Self-edges are dropped and each
- * undirected pair appears once per direction in the map. Built via
- * {@link buildAdjacencyGraph}; never constructed ad hoc so the normalization is
- * single-sourced.
+ * 正規化された決定的な隣接グラフ。並べ替えた節点一覧と、各節点から並べ替えた隣接節点一覧への写像を
+ * 持つ。自己辺は除かれ、各無向辺は双方向に 1 回ずつ現れる。
+ * 正規化を単一の真実源に保つため、個別に組み立てず必ず {@link buildAdjacencyGraph} で構築する。
  */
 export interface AdjacencyGraph {
-  /** All nodes, sorted by id (the stable processing order — 教訓 5.19). */
+  /** ID 順に並べた全節点。処理順を安定させるための並びである（教訓 5.19）。 */
   readonly nodes: readonly FeatureId[];
-  /** node id -> its neighbours, sorted by id. */
+  /** 節点 ID から、ID 順に並べた隣接節点一覧への写像。 */
   readonly neighbors: ReadonlyMap<FeatureId, readonly FeatureId[]>;
   /**
-   * The canonical, comparable signature of this graph's nodes + undirected edge
-   * set, computed ONCE at build time (see {@link computeAdjacencySignature}).
-   * The recolor trigger compares two of these already-computed strings instead
-   * of re-sorting/re-joining the edge set on every comparison.
+   * このグラフの節点集合と無向辺集合を表す、比較可能な正規化済み署名。
+   * 構築時に 1 回だけ算出する（{@link computeAdjacencySignature} を参照）。
+   * 再配色の判定では、比較のたびに辺集合を並べ替えて結合せず、この算出済みの文字列同士を比較する。
    */
   readonly signature: string;
 }
 
 /**
- * Compare two ids by their already-resolved string forms. The sort comparators
- * inside {@link buildAdjacencyGraph} precompute each id's string ONCE (into
- * `idStr`) and reuse it for every comparison and for the signature — instead of
- * re-deriving the string via {@link idToString} twice per comparison (an
- * O(V·d·log d) wave of redundant calls) and again per edge/node in
- * {@link computeAdjacencySignature}. Determinism is unchanged: this is the same
- * lexicographic string ordering used before, just over cached strings.
+ * 文字列に変換済みの 2 つの ID を比較する。{@link buildAdjacencyGraph} 内の比較関数は、
+ * 各 ID の文字列を最初に 1 回だけ `idStr` に求めてキャッシュし、すべての比較と署名作成で再
+ * 利用する。比較ごとに {@link idToString} を 2 回呼び出したり（O(V·d·log d) 回の無駄な呼び出し）、
+ * {@link computeAdjacencySignature} で節点や辺ごとに呼び出し直したりするのを避けるためである。
+ * 比較自体は従来と同じ辞書順なので、決定性は変わらない。
  */
 function compareStr(sa: string, sb: string): number {
   return sa < sb ? -1 : sa > sb ? 1 : 0;
 }
 
 /**
- * Build a normalized adjacency graph from a node set and an edge list. Nodes and
- * every neighbour list are sorted by id; self-edges (a===b) and duplicate edges
- * are ignored; an edge referencing a node not in `nodes` is also ignored (the
- * graph is closed over the given node set). Pure — inputs are not mutated.
+ * 節点集合と辺一覧から正規化済みの隣接グラフを構築する。節点と各隣接節点一覧は ID 順に並ぶ。
+ * 自己辺（a===b）と重複辺は無視する。`nodes` に含まれない節点を参照する辺も無視する（指定された節点
+ * 集合に対して閉じたグラフになる）。純粋関数であり、入力を変更しない。
  */
 export function buildAdjacencyGraph(
   nodes: Iterable<FeatureId>,
@@ -74,9 +66,9 @@ export function buildAdjacencyGraph(
     adj.get(edge.a)?.add(edge.b);
     adj.get(edge.b)?.add(edge.a);
   }
-  // Resolve each id's string form ONCE and reuse it for every sort comparison
-  // and for the signature, instead of calling idToString twice per comparison
-  // and again per edge/node in computeAdjacencySignature.
+  // 各 ID の文字列表現を 1 回だけ求め、すべての並べ替え比較と署名作成で再利用する。
+  // 比較ごとに idToString を 2 回呼んだり、computeAdjacencySignature で節点や辺ごとに再
+  // 計算したりしないためである。
   const idStr = new Map<FeatureId, string>();
   for (const id of nodeSet) {
     idStr.set(id, idToString(id));
@@ -92,17 +84,16 @@ export function buildAdjacencyGraph(
   return { nodes: sortedNodes, neighbors, signature };
 }
 
-/** The neighbours of a node (empty array if the node is absent). */
+/** 指定した節点の隣接節点一覧を返す。節点が存在しない場合は空配列を返す。 */
 export function neighborsOf(graph: AdjacencyGraph, id: FeatureId): readonly FeatureId[] {
   return graph.neighbors.get(id) ?? [];
 }
 
 /**
- * Compute the canonical signature from already-normalized graph data. Called
- * ONCE by {@link buildAdjacencyGraph}; the result is cached on the graph as
- * {@link AdjacencyGraph.signature}. Two graphs with the same nodes + same shared
- * boundaries produce the same string, regardless of insertion order — the
- * result-state key the recolor trigger turns on (教訓 5.6).
+ * 正規化済みのグラフデータから、一意に比較できる署名を算出する。
+ * {@link buildAdjacencyGraph} から 1 回だけ呼ばれ、結果はグラフの {@link AdjacencyGraph.signature}
+ * にキャッシュされる。同じ節点集合と同じ共有境界を持つ 2 つのグラフは、挿入順にかかわらず同じ文字
+ * 列になる。再配色の判定はこの結果状態キーで行う（教訓 5.6）。
  */
 function computeAdjacencySignature(
   nodes: readonly FeatureId[],
@@ -114,24 +105,25 @@ function computeAdjacencySignature(
     const sid = strOf(id);
     for (const n of neighbors.get(id) ?? []) {
       const sn = strOf(n);
-      // Each undirected edge once, in (min,max) order.
+      // 各無向辺を (小, 大) の順で 1 回だけ追加する。
       if (sid < sn) edges.push([sid, sn]);
     }
   }
-  // 並べ替えは要らない: 節点も隣の一覧も id の順に並んでいて、sid < sn の辺だけを
-  // その順に拾うので、辺の並びは最初から (sid, sn) の順になっている（B177）。
-  // Include isolated nodes so adding a node with no edges still differs.
-  // JSON encoding keeps ids containing separators (',', ';', '|') from colliding:
-  // a single node "a,b" must not sign the same as two nodes "a" and "b", or the
-  // recolor trigger would miss a real adjacency change.
+  // 並べ替えは不要である。節点も隣接一覧も ID 順に並んでおり、`sid < sn` の辺だけをその順に
+  // 集めるため、辺の並びは最初から `(sid, sn)` 順になっている（B177）。
+  //
+  // 孤立した節点も含めることで、辺のない節点が追加された場合も署名が異なるようにする。
+  // JSON で符号化することで、区切り文字（','、';'、'|'）を含む ID の衝突を防ぐ。
+  // 単一の節点 "a,b" が 2 つの節点 "a" と "b" と同じ署名になると、再配色の判定が実際の隣接変化を
+  // 見逃してしまうためである。
   return JSON.stringify([nodes.map(strOf), edges]);
 }
 
 /**
- * The canonical, comparable signature of the graph's nodes + UNDIRECTED edge
- * set. Computed once at build time and cached on the graph (教訓 5.6: detect
- * change by RESULT STATE, not call path); this reader returns that cached value
- * in O(1) so repeated recolor decisions never re-sort the edge set.
+ * グラフの節点集合と無向辺集合を表す、比較可能な正規化済み署名を返す。
+ * 構築時に 1 回だけ算出されグラフ上にキャッシュされる（教訓 5.6: 呼び出し経路ではなく結果状態で
+ * 変化を検出する）。この関数はキャッシュされた値を O(1) で返すため、繰り返しの再配色判定で辺集合を
+ * 並べ替え直すことがない。
  */
 export function adjacencySignature(graph: AdjacencyGraph): string {
   return graph.signature;

@@ -1,12 +1,11 @@
-// U33 public barrel — area style attributes & automatic four-color assignment
-// (FR-100 / FR-101 / FR-102).
+// U33 の公開バレル。面情報のスタイル属性と自動四色配色（FR-100 / FR-101 / FR-102）。
 //
-// Pure domain logic: deterministic color math (hex<->hsl, selection-color &
-// derived-color rules), palette expansion (base then deterministic derived),
-// adjacency-graph normalization + signature, the auto-coloring plan (greedy
-// four-color assignment, id -> fill/selected), the recolor command with its
-// result-state trigger (教訓 5.6), and the auto/manual style-permission rules
-// (教訓 5.13). No render / ui / shell imports (依存方向 domain へ内向き).
+// 純粋なドメインロジックのみを公開する。内容は、決定的な色計算（16 進表記と HSL の相互変換、
+// 選択時の色と派生色の規則）、パレット展開（基準色の後に決定的な派生色を生成）、
+// 隣接グラフの正規化と署名、自動配色の計画作成（貪欲法による四色割り当て。
+// ID から塗り色・選択時の色へ変換）、結果状態を契機とする再配色コマンド（教訓 5.6）、
+// 自動配色と手動配色のスタイル変更可否規則（教訓 5.13）。
+// 描画・UI・シェル層への依存は持たない（依存方向はドメイン層へ内向き）。
 
 export {
   type Hsl,
