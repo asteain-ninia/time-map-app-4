@@ -12,11 +12,12 @@
 //                  持たない（FR-35）ので、和を取り直すのではなく子の外周を並べる
 //                  ―― 和は 400 件規模で重く、見た目もほぼ同じである。
 //   - 点情報     … その頂点の位置。
-//   - 線情報     … 頂点の列（2 点以上）。
+//   - 線情報     … 頂点の列（2 点以上）。隣の頂点どうしを短いほうでつないだ経度に直す。
 //
 // 純粋（framework-free）。描画の色や太さは持たない（`buildMarkedHighlight` の仕事）。
 
 import { FEATURE_KIND, type Feature } from '../../domain/feature';
+import { unwrapRing } from '../../domain/geo/seam';
 import { buildForest, descendantIds } from '../../domain/hierarchy/forest';
 import type { FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/serialize';
@@ -77,7 +78,9 @@ export function markedDrawInputs(
         const pts = feature.vertexIds
           .map((vid) => store.byId.get(vid)?.coordinate)
           .filter((c): c is { readonly lon: number; readonly lat: number } => c !== undefined);
-        if (pts.length >= 2) lines.push(pts);
+        // 保存された経度は -180〜180 度なので、日付変更線をまたぐ線は連続しない。地図の線と同じく、隣の頂点
+        // どうしを短いほうでつないだ経度で渡す（B653）。
+        if (pts.length >= 2) lines.push(unwrapRing(pts));
         break;
       }
     }

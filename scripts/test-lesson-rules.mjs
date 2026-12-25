@@ -102,7 +102,8 @@ export function ringRelationRestrictedSyntax() {
     '/^(ringsOverlap|piecesSolidOverlap|landsOverlap|ringsProperlyCross|ringContainment|ringStrictlyContains|ringLiesWithinRing)$/';
   return [
     { selector: `FunctionDeclaration[id.name=${names}]`, message },
-    { selector: `VariableDeclarator[id.name=${names}]`, message },
+    // 判定の結果を同じ名前の変数で受けるのは写しではないので、関数の定義だけを止める。
+    { selector: `VariableDeclarator[id.name=${names}][init.type=/Function/]`, message },
   ];
 }
 
@@ -343,15 +344,13 @@ export const PAST_EDIT_WRITE_FILES = {
 export const RECORD_PRESENCE_READS = ['featurePresence', 'presenceOf'];
 export const RECORD_PRESENCE_READ_FILES = {
   'src/domain/affiliation/interval-edit.ts':
-    '存続期間の編集が、記録を切る・延ばす区間と、一緒に終わるものの予告を記録の区間で数える（書く側。段 Q2-5〜Q2-7 で見直す）',
+    '存続期間の編集が、記録を切る・延ばす区間と、一緒に終わるものの予告を記録の区間で数える（書く側。段 Q2-7 で見直す。合体が結果地物の期間を数える `livePresence` もここ）',
   'src/domain/affiliation/own-series.ts': '記録の置き場を揃える（どの系列にどの年の記録があるか）',
   'src/domain/editing/apply-carve-proposal.ts':
     '分割・穴あけで新しくできた地物の終わりを、元の地物が自分の歴史で居なくなる年に合わせる（B77追記裁定。ほかの歴史の古い写しで不在が埋まらないよう自分の歴史だけを数える）',
   'src/domain/editing/settle-after-add.ts': '直轄領を削る年の境目（新しい面の記録が効く区間。書く側）',
-  'src/domain/merge/later-anchors.ts': '合体（結合）のダイアログの、結合で消える地物の後の年の錨（記録の区間。段 Q2-9 で見直す）',
   'src/domain/merge/result-direct-domain.ts':
     '合体（結合）の結果地物の直轄領に、主体の直轄領の番号を使い続けられるか（同じ番号の記録がほかの上位領域の下に残る区間。書く側）',
-  'src/domain/merge/result-period.ts': '合体（結合）の結果地物に写す終わり（記録の終わりを写す。段 Q2-9 で見直す）',
 };
 
 /**
@@ -366,7 +365,7 @@ export const RECORD_PRESENCE_READ_FILES = {
 export const RAW_RESOLVE_AT_WRAPPERS = ['resolveAt', 'recordInSeriesAt', 'featureRecordAtIn'];
 
 export const RAW_RESOLVE_AT_FILES = {
-  'src/ui/consistency-resolution.ts': 'B198: 切り口を後の年で引き直す前に、解決前の記録で同じ錨が効くことを確かめる（別の錨の形を戻さない）。地物の存在と座標は断面で読む',
+  'src/ui/consistency-resolution.ts': 'B198: 切り口を後の年で引き直す前に、解決前の記録で同じ錨が効くことを確かめる（別の錨の形を戻さない）。削りを止める年に、直轄領の記録が続いているかを見る。地物の存在と座標は断面で読む',
   'src/ui/consistency-interval-binding.ts': '存続期間の編集の前後の記録どうしを比べる（新しく効くようになった区間）',
   'src/ui/vertex-divergence-gate.ts': '確定の前後の記録どうしを比べる（共有頂点の座標の食い違い）',
   'src/ui/consistency-overlap-detector.ts':

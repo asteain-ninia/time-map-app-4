@@ -79,7 +79,9 @@ it.each(['mixed-year', 'mixed-day', 'ordinary-day'] as const)('B266 actual End H
   expect.soft(status).toContain(PROPERTY_STRINGS.endHereDoneCascaded('地物 D', aggregateEnd));
   expect(status).toContain(PROPERTY_STRINGS.endHereDoneCascadedReturns('地物 D', formatTimePoint(at(2500))));
   expect(dAt(after, 1499)?.kind).toBe(mixed ? 'leaf' : 'aggregate');
-  for (const year of [1500, 1999, 2000, 2499]) expect(dAt(after, year)).toBeUndefined();
+  // F の直轄領だった D は、F が終わった年から、下位領域を持つ 2000 年の前まで、最上位の地物として残る。
+  for (const year of [1500, 1999]) expect([dAt(after, year)?.kind, dAt(after, year)?.parentId]).toEqual([mixed ? 'leaf' : undefined, undefined]);
+  for (const year of [2000, 2499]) expect(dAt(after, year)).toBeUndefined();
   expect(dAt(after, 2500)?.kind).toBe('aggregate');
   expect(checkConsistency(after, CAL).inconsistencies).toEqual([]);
   await app.key('z', { ctrlKey: true, code: 'KeyZ' });
@@ -204,7 +206,8 @@ it.each(['no-return', 'return-as-direct-domain', 'empty-record-in-gap'] as const
       'aggregate', undefined, undefined, undefined, undefined, undefined, undefined, returns ? 'leaf' : undefined,
     ]);
     expect(after.histories.find(h => h.featureId === fid('D'))?.series.entries.map(entry => entry.start.year)).toEqual(
-      [1000, ...(emptyRecord ? [2000] : []), ...(returns ? [5000] : [])],
+      // 3000 年の直轄領としての記録は、上位領域が居なくなっても切らない（その年に存在しないことは上で見た）。
+      [1000, ...(emptyRecord ? [2000] : []), 3000, ...(returns ? [5000] : [])],
     );
     if (returns) expect(dAt(after, 5000)?.parentId).toBe(fid('G'));
     expect(checkConsistency(after, CAL).inconsistencies).toEqual([]);

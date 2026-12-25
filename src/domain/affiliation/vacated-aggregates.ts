@@ -1,10 +1,12 @@
-// 確定で下位領域を全て失い、**どの年にも存在しなくなった上位領域** の、残った空の記録を片付ける 1 本。
+// 確定で下位領域を全て失い、**どの年にも存在しなくなった上位領域** の、残った空の記録を片付ける 1 本。上位領域の
+// 記録と重なる年が無くなって、どの年にも存在しなくなった直轄領の記録も片付ける。
 // 所属変更・合体（結合）・存続期間の編集（「この年で終了する」・歴史の錨の削除を含む）の中と、どの道具でも
 // 確定の直前（重なりの有無によらない）が通る（B374・B381・B496・B572・B574）。純粋。
 
 import { FEATURE_KIND, isDirectDomainLeaf } from '../feature';
 import { effectiveEnd } from '../anchor-series';
 import {
+  directDomainReading,
   existenceDiff,
   existenceIndexOf,
   existenceIntervals,
@@ -15,7 +17,7 @@ import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
 
-import { changedHistoryIds, intersectIntervals, type TimeInterval } from './interval-edit';
+import { changedHistoryIds, intersectIntervals, releaseDirectDomainWithin, type TimeInterval } from './interval-edit';
 import { scrubReferencesToVanished } from './vanished-references';
 
 /** `ids` と、記録 `index` のどこかの年にその上位領域だった地物（上へたどれる全部）。 */
@@ -39,7 +41,61 @@ export function settleVacatedAggregates(
 ): readonly FeatureHistory[] {
   if (before === after || keepsRecordedPresence(before, after, calendar)) return after;
   const candidates = withAncestors(existenceIndexOf(before, calendar), changedHistoryIds(before, after));
-  return scrubReferencesToVanished(before, dropVacatedAggregates(before, after, candidates, calendar));
+  const kept = keepReleasedDirectDomains(before, after, calendar);
+  return scrubReferencesToVanished(
+    before, dropVacatedAggregates(before, dropVacatedDirectDomains(before, kept, calendar), candidates, calendar), calendar,
+  );
+}
+
+/**
+ * 確定の前の記録 `before` では解散の年の地物として存在していた直轄領の記録が、確定の後 `after` では存在しないと読まれる
+ * ようになった区間（上位領域の最初の続きだけが無くなり、残る続きがまだ始まっていない年になった形）を、ふつうの最上位の
+ * 地物として書く。その年に存在していた土地を黙って消さないため。無ければ `after` をそのまま返す。純粋。
+ */
+function keepReleasedDirectDomains(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  const was = existenceIndexOf(before, calendar);
+  const now = existenceIndexOf(after, calendar);
+  return after.reduce((state, { featureId }) => {
+    const { released } = directDomainReading(was, featureId);
+    if (released.length === 0) return state;
+    const vanished = intersectIntervals(released, directDomainReading(now, featureId).absent, calendar);
+    return vanished.length === 0 ? state : releaseDirectDomainWithin(state, featureId, vanished, calendar);
+  }, after);
+}
+
+/**
+ * 確定の前の記録 `before` ではどこかの年に存在し、後の記録 `after` ではどの年にも存在しない直轄領（上位領域の集約地物の
+ * 記録が、直轄領の記録のある年に 1 つも無くなった）を、系列ごと落とす。残すと、開き直したときに修復を聞かれる。
+ * 指す上位領域がその年に末端地物の直轄領は、上位領域を集約地物へ作り替える段（`leaf-parent-settle.ts`）が扱うので
+ * 触らない。指す上位領域の記録が 1 つも無い直轄領は、参照の掃除（`scrubReferencesToVanished`）が印を外してふつうの面に
+ * するので触らない。落とすものが無ければ `after` をそのまま返す。純粋。
+ */
+export function dropVacatedDirectDomains(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  if (before === after || keepsRecordedPresence(before, after, calendar)) return after;
+  const owners = after
+    .filter((h) => h.series.entries.some((e) => e.anchor.snapshot.features.some((f) => f.id === h.featureId && isDirectDomainLeaf(f))))
+    .map((h) => h.featureId);
+  if (owners.length === 0) return after;
+  const final = existenceIndexOf(after, calendar);
+  const settledElsewhere = (id: FeatureId): boolean =>
+    (final.spansOf.get(id) ?? []).some(({ directDomainOf, interval }) =>
+      directDomainOf !== undefined &&
+      (!final.spansOf.has(directDomainOf) ||
+        intersectIntervals([interval], existenceIntervals(final, directDomainOf), calendar).length > 0));
+  const gone = new Set(
+    existenceDiff(existenceIndexOf(before, calendar), final, owners)
+      .filter((change) => change.whole && !settledElsewhere(change.featureId))
+      .map((change) => change.featureId),
+  );
+  return gone.size === 0 ? after : after.filter((h) => !gone.has(h.featureId));
 }
 
 /**

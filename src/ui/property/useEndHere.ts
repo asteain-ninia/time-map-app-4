@@ -247,7 +247,8 @@ export function useEndHere({
         };
       });
       const laterChildren = plan?.laterChildren ?? [];
-      if (promoted.length === 0 && cascaded.length === 0 && laterAffiliations.length === 0 && laterChildren.length === 0) {
+      const releasedDirectDomains = plan?.releasedDirectDomains ?? [];
+      if ([promoted, releasedDirectDomains, cascaded, laterAffiliations, laterChildren].every((group) => group.length === 0)) {
         return { name, view: null };
       }
       const nameThen = (id: FeatureId, when: TimePoint): string => {
@@ -262,6 +263,7 @@ export function useEndHere({
           at,
           promotedCount: promoted.length,
           promotedNames,
+          releasedDirectDomains: releasedDirectDomains.map((d) => ({ name: nameThen(d.featureId, at), returnsAt: d.returnsAt })),
           ...(plan?.reappearsAt == null
             ? {}
             : { reappearsAt: plan.reappearsAt }),

@@ -8,11 +8,9 @@
 // all 5,000 shapes even though only one feature changed (NFR 5.x hot-path
 // regression — no incremental update).
 //
-// Root fix: an optional TerminalShapeCache keyed by feature identity. Because
-// features and vertices are IMMUTABLE value objects with structural sharing, an
-// edit produces a new object ONLY for the touched entities; a terminal whose
-// feature object AND every referenced vertex object are reference-identical to the
-// cached snapshot is provably unchanged and reuses its prior resolved shape.
+// Root fix: an optional TerminalShapeCache keyed by feature id. A terminal whose
+// recorded shape AND every referenced vertex equal the cached ones is unchanged and
+// reuses its prior resolved shape object.
 //
 // This test pins BOTH correctness (cached output equals from-scratch output, the
 // moved terminal reflects the new geometry) AND the incremental property (an
@@ -147,6 +145,38 @@ describe('extractTerminalShapes incremental cache (bug-hunt 3 regression)', () =
     expect(asked).toEqual(['B', 'C']);
     expect(second[0]!.shape).toBe(first[0]!.shape);
     expect(second).toEqual(extractTerminalShapes(forest1, store1));
+  });
+
+  it('中身の同じ別の物の記録と頂点には、同じ形のオブジェクトを返す。形・頂点の並び・座標・頂点の有無が違えば解き直す（B639）', () => {
+    const a = squareLeaf('A', 0, 0, 10);
+    const read = (feature: Feature, vertices: readonly Vertex[], cache = createTerminalShapeCache()) =>
+      extractTerminalShapes(buildForest([feature]), createVertexStore(vertices), cache)[0]?.shape;
+    const cache = createTerminalShapeCache();
+    const first = read(a.feature, a.vertices, cache);
+
+    // 開き直した記録と同じく、地物も頂点も別の物にする。名前だけ違う記録でも形は同じ。
+    const copy = squareLeaf('A', 0, 0, 10);
+    const renamed = createLeafFeature(copy.feature.id, createBasicAttributes('改名', 0, 100), COLOR, copy.feature.shape);
+    expect(read(copy.feature, copy.vertices, cache)).toBe(first);
+    expect(read(renamed, copy.vertices, cache)).toBe(first);
+
+    const from = () => {
+      const fresh = createTerminalShapeCache();
+      return { fresh, shape: read(a.feature, a.vertices, fresh) };
+    };
+    const nudged = copy.vertices.map((v, i) => (i === 0 ? withVertexCoordinate(v, createCoordinate(0.0000001, 0)) : v));
+    const moved = from();
+    expect(read(copy.feature, nudged, moved.fresh)).not.toBe(moved.shape);
+
+    const ring = copy.feature.shape.rings[0]!;
+    const rotated = createLeafFeature(copy.feature.id, ATTRS, COLOR,
+      createShape([createTerritoryRing(ring.id, [...ring.vertexIds.slice(1), ring.vertexIds[0]!])]));
+    const turned = from();
+    expect(read(rotated, copy.vertices, turned.fresh)).not.toBe(turned.shape);
+
+    const missing = from();
+    expect(read(copy.feature, copy.vertices.slice(1), missing.fresh)).toBeUndefined();
+    expect(read(copy.feature, copy.vertices, missing.fresh)).toEqual(first);
   });
 
   it('drops a terminal that vanished from the forest (no stale shape retained)', () => {

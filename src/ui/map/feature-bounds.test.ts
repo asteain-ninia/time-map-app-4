@@ -372,3 +372,110 @@ describe('allFeaturesBoundsAt (全体表示)', () => {
     expect(allFeaturesBoundsAt(root, T, { isVisible: () => false })).toBeNull();
   });
 });
+
+// B653: 線情報の頂点は -180〜180 度で保存するので、日付変更線をまたぐ線は保存された経度が連続しない。
+// 隣どうしを短いほうでつないでから範囲を取る。
+describe('日付変更線をまたぐ線情報の範囲（B653）', () => {
+  function lineOf(idRaw: string, coords: readonly (readonly [number, number])[]) {
+    const vertices = coords.map(([lon, lat], i) => createVertex(asVertexId(`${idRaw}-v${i}`), { lon, lat }));
+    const feature = createLineFeature(
+      asFeatureId(idRaw),
+      createBasicAttributes(idRaw, 1000, 1100),
+      color,
+      vertices.map((v) => v.id),
+    );
+    return { feature, vertices };
+  }
+  /** 170〜190 度の面（東の辺は -170 度で保存）。 */
+  function seamLeaf(idRaw: string) {
+    const vertices = (
+      [
+        [170, -10],
+        [-170, -10],
+        [-170, 10],
+        [170, 10],
+      ] as const
+    ).map(([lon, lat], i) => createVertex(asVertexId(`${idRaw}-v${i}`), { lon, lat }));
+    const ring = createTerritoryRing(asRingId(`r-${idRaw}`), vertices.map((v) => v.id));
+    const feature = createLeafFeature(
+      asFeatureId(idRaw),
+      createBasicAttributes(idRaw, 1000, 1100),
+      color,
+      createShape([ring]),
+    );
+    return { feature, vertices };
+  }
+  const SEAM_LINE = [
+    [175, 20],
+    [-175, 20],
+    [-165, 25],
+  ] as const;
+
+  it('線の範囲は短いほうでつないだ 20 度の幅になり、世界を一周しない', () => {
+    clearLiveLookupCache();
+    const line = lineOf('sl', SEAM_LINE);
+    const root = addFeature(emptyProject(), line.feature, line.vertices);
+    const bounds = featureBoundsAt(root, T, line.feature.id);
+    expect(bounds).toEqual({ minLon: 175, maxLon: 195, minLat: 20, maxLat: 25 });
+  });
+
+  it('逆向きに保存した線も同じ幅になる', () => {
+    clearLiveLookupCache();
+    const line = lineOf('sl', [...SEAM_LINE].reverse());
+    const root = addFeature(emptyProject(), line.feature, line.vertices);
+    const bounds = featureBoundsAt(root, T, line.feature.id);
+    expect(bounds).toEqual({ minLon: -185, maxLon: -165, minLat: 20, maxLat: 25 });
+  });
+
+  it('日付変更線をまたがない線の範囲は保存された値のまま', () => {
+    clearLiveLookupCache();
+    const line = lineOf('wl', [
+      [155, 20],
+      [165, 20],
+      [175, 25],
+    ]);
+    const root = addFeature(emptyProject(), line.feature, line.vertices);
+    expect(featureBoundsAt(root, T, line.feature.id)).toEqual({ minLon: 155, maxLon: 175, minLat: 20, maxLat: 25 });
+  });
+
+  // またぐ面（170〜190）・またぐ線（175〜195）・またがない線（155〜175）を合わせると 155〜195 の 40 度。
+  const ORDERS = [
+    ['leaf', 'seam', 'west'],
+    ['leaf', 'west', 'seam'],
+    ['seam', 'leaf', 'west'],
+    ['seam', 'west', 'leaf'],
+    ['west', 'leaf', 'seam'],
+    ['west', 'seam', 'leaf'],
+  ] as const;
+  it.each(ORDERS)('全体の範囲は、またぐ面・またぐ線・またがない線を合わせても 40 度になる（%s・%s・%s の順）', (...order) => {
+    clearLiveLookupCache();
+    const parts = {
+      leaf: seamLeaf('s'),
+      seam: lineOf('sl', SEAM_LINE),
+      west: lineOf('wl', [
+        [155, 20],
+        [165, 20],
+        [175, 25],
+      ]),
+    };
+    let root = emptyProject();
+    for (const key of order) root = addFeature(root, parts[key].feature, parts[key].vertices);
+    const bounds = allFeaturesBoundsAt(root, T);
+    expect(bounds).not.toBeNull();
+    expect(bounds!.maxLon - bounds!.minLon).toBeCloseTo(40, 6);
+    expect(wrapLonDeg((bounds!.minLon + bounds!.maxLon) / 2)).toBeCloseTo(175, 6);
+    expect(bounds!.minLat).toBe(-10);
+    expect(bounds!.maxLat).toBe(25);
+  });
+
+  it('全体の範囲は、またぐ線と離れた面を合わせても短いほうで合わせる', () => {
+    clearLiveLookupCache();
+    const line = lineOf('sl', SEAM_LINE);
+    const far = squareLeaf('far', -150, 0, 2); // [-150,-148]
+    let root = addFeature(emptyProject(), line.feature, line.vertices);
+    root = addFeature(root, far.feature, far.vertices);
+    const bounds = allFeaturesBoundsAt(root, T);
+    // 175〜212（＝ -148）の 37 度。
+    expect(bounds!.maxLon - bounds!.minLon).toBeCloseTo(37, 6);
+  });
+});

@@ -239,6 +239,8 @@ export function buildEndHereImpactView(input: {
   readonly promotedCount: number;
   /** その名前（引けたものだけ）。 */
   readonly promotedNames: readonly string[];
+  /** その年から最上位の地物として残る直轄領（終わる年の名前と、直轄領に戻る年）。 */
+  readonly releasedDirectDomains?: readonly { readonly name: string; readonly returnsAt: TimePoint | null }[];
   /** 途切れの後に再び現れるならその時点。ずっと終わるなら省く。 */
   readonly reappearsAt?: TimePoint;
   readonly returningPromotedCount?: number;
@@ -285,8 +287,8 @@ export function buildEndHereImpactView(input: {
       {
         testId: 'promoted',
         heading: PROPERTY_STRINGS.endHereImpactHeadingPromoted,
-        lines:
-          promotedCount === 0
+        lines: [
+          ...(promotedCount === 0
             ? []
             : [
                 PROPERTY_STRINGS.endHereImpactPromoted(promotedCount, summarizeNames(promotedNames), formatThisTime(at)),
@@ -298,7 +300,13 @@ export function buildEndHereImpactView(input: {
                         PROPERTY_STRINGS.endHereImpactChildrenReturn(returningPromotedCount, formatThatTime(reappearsAt)),
                       ]),
                     ]),
-              ],
+              ]),
+          ...(input.releasedDirectDomains ?? []).map((d) =>
+            PROPERTY_STRINGS.endHereImpactDirectDomainStays(
+              d.name, formatThisTime(at), d.returnsAt === null ? null : formatTimePoint(d.returnsAt),
+            ),
+          ),
+        ],
       },
       {
         testId: 'later-children',

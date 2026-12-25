@@ -28,7 +28,8 @@ import {
   type Resolution,
   type TimeCheckResult,
 } from '../domain/consistency/index';
-import type { FeatureId } from '../domain/ids';
+import type { FeatureId, VertexId } from '../domain/ids';
+import { dissolvedStayAt } from '../domain/affiliation/dissolved-direct-domain';
 import { settleVacatedAggregates } from '../domain/affiliation/vacated-aggregates';
 import type { AddSnapshot } from '../domain/add/index';
 import type { SplitEditProposal } from '../domain/knife/index';
@@ -44,6 +45,8 @@ import {
   type AffiliationSnapshot,
 } from '../domain/editing/apply-affiliation-proposal';
 import { settleParentAfterAdd } from '../domain/editing/settle-after-add';
+import { compare as compareTime } from '../domain/time/normalized';
+import type { TimePoint } from '../domain/time/time-point';
 import { validate as validateTimePoint } from '../domain/time/validate';
 import { featureExistsAt } from './live-lookup';
 import { UI_COMMAND_LABEL, type UiCommandLabel } from './shell/command-result';
@@ -55,8 +58,10 @@ import {
   isRingHierarchyRejection,
   ringHierarchyViolationsIntroduced,
   editedShapeViolationsIntroduced,
+  longEdgeViolationsIntroduced,
   ringShapeViolationsIntroduced,
   tagRejectionOperation,
+  type LongEdgeHints,
 } from './ring-hierarchy-gate';
 import { type DomainRoot, type DomainRootAccess, calendar } from './consistency-context';
 import { labelledMakeCommand } from './consistency-command';
@@ -382,6 +387,24 @@ interface LiveBindingOptions<Snapshot> {
    * 解決の画面の断りは、どの道具でも {@link resolutionRejectionMessage} の文。
    */
   readonly createRefusal?: boolean;
+  /**
+   * 確定が、直した地物（提案の `featureId`）の止まる年から先の記録を確定の前のまま残す束ね（編集・形を変える編集・分割・穴あけ。
+   * 上位領域が終わった後の年の直轄領を直す確定。`domain/affiliation/dissolved-direct-domain.ts` の `editDissolvedAt`）。
+   * 重なりの解決の削りも、同じ年で止める。止めないと、直した地物は止まる年から元の形に戻るのに、削った隣の面だけが削れたまま
+   * 残り、間の土地が空く。追加・結合・所属変更は渡さない（描いた面と結果地物は止まる年より先へ続くので、削りも続ける。
+   * 所属変更は形を変えない）。
+   */
+  readonly stopsWhereEditedStays?: true;
+}
+
+/**
+ * 直した地物が上位領域が終わった後の年の直轄領（直した後も含む）なら、削りをその止まる年で止める口。そうでなければ undefined。
+ * 止まる年は、確定と同じ 1 本（`dissolvedStayAt`）を、確定の前の根に当てて引く。
+ */
+function stopWhereEditedStays(root: DomainRoot, featureId: FeatureId, anchorTime: TimePoint): StopOf | undefined {
+  const stopsAt = dissolvedStayAt(root.histories, featureId, anchorTime, calendar)?.stopsAt ?? null;
+  if (stopsAt === null) return undefined;
+  return (_historyId, time) => (compareTime(time, stopsAt, calendar) < 0 ? stopsAt : null);
 }
 
 /**
@@ -423,22 +446,26 @@ function assembleLiveBinding<Snapshot>(
     options.createRefusal === true
       ? (result: ProcessResult<DomainRoot>) => withCreateRefusalMessage(withDivergenceRefusalMessage(result))
       : withDivergenceRefusalMessage;
+  const stopOf = (proposal: EditProposal<Snapshot>): StopOf | undefined =>
+    options.stopsWhereEditedStays === true
+      ? stopWhereEditedStays(access.getRoot(), proposal.featureId, proposal.anchorTime)
+      : undefined;
   return {
     ports,
     startProcessWithProgress: (proposal, request) =>
       runStepped(access, (root) => startProcessSteps(
-        root, proposal, bindPortsToProposal(access, portsFor(proposal), proposal, spatialCache, detector),
+        root, proposal, bindPortsToProposal(access, portsFor(proposal), proposal, spatialCache, detector, stopOf(proposal)),
       ), request, finish),
     applyResolutionsWithProgressFor: (proposal) =>
       createAccumulatingApplyWithProgress(
-        access, portsFor(proposal), proposal, spatialCache, detector, undefined, forResolutionScreen,
+        access, portsFor(proposal), proposal, spatialCache, detector, stopOf(proposal), forResolutionScreen,
       ),
     startProcess: (proposal) =>
       finish(
         runGuarded(
           access.getRoot(),
           proposal,
-          bindPortsToProposal(access, portsFor(proposal), proposal, spatialCache, detector),
+          bindPortsToProposal(access, portsFor(proposal), proposal, spatialCache, detector, stopOf(proposal)),
         ),
       ),
   };
@@ -464,7 +491,10 @@ export const createLiveAddBinding: CreateLiveAddBinding = (access) => {
         calendar,
       ),
     checkTime: checkTimeOver,
-    checkConstraints,
+    // 吸着した頂点は、より新しい年に吸着先と一緒に動く。吸着先がその年に遠くにあると、描いた年には正しい輪の辺が
+    // 経度の差 180 度以上になり、世界を一周する輪として読まれる。編集と同じ関門で、重なりの検出より前に断る
+    // （技術方針 §6.8。重なりの検出はその輪を実際には無い重なりと読む）。
+    checkConstraints: (resultState) => longEdgeViolationsIntroduced(access.getRoot(), resultState),
     detectSpatial: (resultState) => {
       // detectSpatial needs the proposal time; the orchestrator only passes the
       // result state, so we re-derive the time from the latest add (the only
@@ -536,6 +566,7 @@ function withCreateRefusalMessage(result: ProcessResult<DomainRoot>): ProcessRes
 function editPorts(
   access: DomainRootAccess,
   label: string | undefined,
+  longEdgeHints?: LongEdgeHints,
 ): ConsistencyPorts<DomainRoot, FeatureSnapshot> {
   return {
     applyProposal: (current, proposal) => applyEditProposal(current, proposal, calendar),
@@ -544,6 +575,12 @@ function editPorts(
     // 頂点のドラッグ・辺からの頂点の追加・頂点の削除・面の移動は、どれもこの束ねを通る。
     // 以前は空を返していたので、穴の頂点を隣の穴の中へ入れた形がそのまま記録された。
     checkConstraints: (resultState) => {
+      // 経度の差が 180 度以上の辺を新しく作る確定は、ほかの検査より先に断る（B625・B626。技術方針 §6.8）。その辺は
+      // 反対回りの辺として読まれるので、後の検査は実際には無い交差や重なりを見る。重なりの検出より前のこの段で
+      // 断れば、重なりの解決の画面は出ない。掴んでいない隣の地物も、より新しい年の歴史の錨も、確定の結果を
+      // 編集の前と比べて見る。
+      const long = longEdgeViolationsIntroduced(access.getRoot(), resultState, longEdgeHints);
+      if (long.length > 0) return long;
       const broken = ringHierarchyViolationsIntroduced(access.getRoot(), resultState);
       if (broken.length === 0) return [];
       // 同じ面の輪そのものが交わっているなら、そちらを先に言う（穴がはみ出すのはその結果なので、
@@ -569,8 +606,40 @@ function editPorts(
   };
 }
 
+/**
+ * 編集の提案から、長い辺の関門が読む手がかりを取る: 動いた頂点の番号の付け替え（後の番号 → 前の番号）、
+ * 利用者が動かした経度の量、吸着で吸着先の番号になった頂点。
+ *
+ * 吸着で吸着先の番号になった頂点は、番号の付け替えには入れず、離した座標（提案が運ぶ、掴んだ頂点の体）と一緒に
+ * 別に渡す。関門は、吸着先が離した座標にある歴史の錨でだけ、掴んだ頂点が前の位置から動いたものとして測る（B650。
+ * 掴んでいない隣の地物の、両側の辺がどちらも 180 度以上になる形を見つける）。吸着先が違う位置にある、より新しい年の
+ * 歴史の錨では、吸着した頂点は利用者が動かした量と関係のない所へ移るので、1 つ前の頂点から短いほうでつながる所に
+ * 置き、輪が世界を一周する形だけを断る（`geo/long-edge.ts` の `IntroducedLongEdgeHints.snapped`）。
+ */
+function longEdgeHintsOf(snapshot: FeatureSnapshot): LongEdgeHints {
+  const previousIdOf = new Map<VertexId, VertexId>();
+  for (const [from, to] of snapshot.movedVertexRenames ?? []) previousIdOf.set(to, from);
+  const pair = snapshot.sharePair;
+  const landing = pair === undefined ? undefined : snapshot.vertices.find((v) => v.id === pair.dragged)?.coordinate;
+  return {
+    previousIdOf,
+    ...(snapshot.movedLonDeg === undefined ? {} : { movedLonDeg: snapshot.movedLonDeg }),
+    ...(pair === undefined || landing === undefined
+      ? {}
+      : { snapped: { id: pair.target, previousId: pair.dragged, landing } }),
+  };
+}
+
+/** 編集の束ねの、提案ごとの口。長い辺の関門へ、その提案の手がかりを渡す（{@link longEdgeHintsOf}）。 */
+const editPortsFor =
+  (access: DomainRootAccess, label: string | undefined) =>
+  (proposal: EditProposal<FeatureSnapshot>): ConsistencyPorts<DomainRoot, FeatureSnapshot> =>
+    editPorts(access, label, longEdgeHintsOf(proposal.snapshot));
+
 export const createLiveEditBinding: CreateLiveEditBinding = (access, label) =>
-  assembleLiveBinding(access, editPorts(access, label), { detection: 'all' });
+  assembleLiveBinding(access, editPorts(access, label), {
+    detection: 'all', portsFor: editPortsFor(access, label), stopsWhereEditedStays: true,
+  });
 
 /**
  * 形を変える編集の束ね（B97 の輪郭の道具、B98 の頂点のドラッグ・面の移動・辺からの頂点の追加）。
@@ -578,7 +647,9 @@ export const createLiveEditBinding: CreateLiveEditBinding = (access, label) =>
  * 重なりだけ）。板を出す確定と板の適用が同じ検出を見る（FR-29 / FR-62）。
  */
 export const createLiveShapeEditBinding: CreateLiveShapeEditBinding = (access, label) =>
-  assembleLiveBinding(access, editPorts(access, label));
+  assembleLiveBinding(access, editPorts(access, label), {
+    portsFor: editPortsFor(access, label), stopsWhereEditedStays: true,
+  });
 
 /**
  * 頂点の削除の束ね。App の `vertexDeleteBinding` と単体テストが **同じこの 1 本** を使う（検証の指摘 A1:
@@ -643,7 +714,7 @@ export const createLiveKnifeBinding: CreateLiveKnifeBinding = (access) => {
     proposal.snapshot.inheritorFeatureId,
     ...proposal.snapshot.newFeatures.map((f) => f.id),
   ]);
-  return assembleLiveBinding(access, ports, { portsFor, createRefusal: true });
+  return assembleLiveBinding(access, ports, { portsFor, createRefusal: true, stopsWhereEditedStays: true });
 };
 
 /**
@@ -674,7 +745,7 @@ export const createLiveDrillBinding: CreateLiveDrillBinding = (access) => {
     proposal.snapshot.originalFeatureId,
     proposal.snapshot.newFeature.id,
   ]);
-  return assembleLiveBinding(access, ports, { portsFor, createRefusal: true });
+  return assembleLiveBinding(access, ports, { portsFor, createRefusal: true, stopsWhereEditedStays: true });
 };
 
 /**

@@ -9,7 +9,7 @@ import { type Feature } from '../feature';
 import { asAnchorId } from '../ids';
 import { buildForest, directChildIds } from '../hierarchy/forest';
 import { resolveFeatureArea } from '../hierarchy/resolve-shape';
-import { areasEqualWithinTolerance } from '../hierarchy/validate';
+import { areasEqualWithinTolerance } from '../hierarchy/fixtures-area-equality';
 import { buildAffiliationProposal } from '../affiliation/proposal';
 import { parentCreate, parentExisting } from '../affiliation/decision';
 import { createIdGeneratorState } from '../id-generator';

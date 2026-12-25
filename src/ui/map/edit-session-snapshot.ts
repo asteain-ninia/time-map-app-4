@@ -139,6 +139,7 @@ function movedSnapshot(
   store: VertexStore,
   align: boolean,
   reservations: ReadonlyMap<VertexId, VertexId> | undefined,
+  movedLonDeg: number,
   sharePair?: { readonly dragged: VertexId; readonly target: VertexId },
 ): FeatureSnapshot {
   const stored = moved.map((v) => storedBody(v, align));
@@ -146,7 +147,7 @@ function movedSnapshot(
     return buildSnapshot({ vertices: [] });
   }
   if (reservations === undefined || reservations.size === 0) {
-    return buildSnapshot({ feature, vertices: stored, sharePair });
+    return buildSnapshot({ feature, vertices: stored, sharePair, movedLonDeg });
   }
   const renames = new Map<VertexId, VertexId>();
   const vertices = stored.map((v) => {
@@ -159,7 +160,7 @@ function movedSnapshot(
     renames.set(v.id, reserved);
     return createVertex(reserved, v.coordinate);
   });
-  return buildSnapshot({ feature, vertices, sharePair, movedVertexRenames: renames });
+  return buildSnapshot({ feature, vertices, sharePair, movedVertexRenames: renames, movedLonDeg });
 }
 
 /** The live domain context the snapshot is built against (read fresh per release). */
@@ -220,6 +221,7 @@ export function buildEditSnapshot(
       store,
       alignsRigidly(bodiesBefore(store, moved), session.preview),
       session.target.movedVertexRenames,
+      dragDelta(session).dLon,
       sharePair,
     );
   }
@@ -241,6 +243,7 @@ export function buildEditSnapshot(
             store,
             alignsRigidly(bodiesBefore(store, moved), session.preview),
             session.target.movedVertexRenames,
+            delta.dLon,
           );
     }
     const moved = moveFeatureVertices(feature, store, { dLon: delta.dLon, dLat: delta.dLat });
@@ -250,6 +253,7 @@ export function buildEditSnapshot(
       store,
       alignsRigidly(bodiesBefore(store, moved), session.preview),
       session.target.movedVertexRenames,
+      delta.dLon,
     );
   }
 
@@ -327,11 +331,10 @@ export function ringIdForLeafVertex(
  * **なぜ要るのか**: 移動量だけを見る関門は、1 回の移動が 180 度未満でも
  * **動かした先が隣の頂点から見て 180 度以上**になる形を通してしまう（実測: 160 度の
  * 移動で経度差 211.8 度の辺ができ、そのまま保存された）。結果の辺そのものを
- * `longEdgeStartIndexes`（追加の道具と同じ 1 本）に掛けるには、動かす前の並びが要る。
+ * `introducedLongEdgeStartIndexes`（確定の手続きの長い辺の関門と同じ 1 本）に掛けるには、動かす前の並びが要る。
  *
- * **連続経度で返す**。保存されている代表値のままだと、日付変更線をまたぐ正しい地物
- * （179 度 → −179 度）が 358 度の差に見えて誤爆する。画面に見えている並び＝連続へ
- * 戻した列に対して測るのが、利用者の意図と一致する唯一の測り方である。
+ * **連続経度で返す**。画面に見えている並び＝連続へ戻した列である。関門は隣り合う頂点を短いほうで
+ * つないで測るが、ちょうど 180 度の辺の向きは渡した値の向きで読むので、画面と同じ向きの列を渡す。
  *
  * **地物ごと動かすときは空を返す**。全部の頂点が同じだけ動くので、辺の長さは 1 本も
  * 変わらない（測る意味が無い）。辺を持たない点情報も空である。

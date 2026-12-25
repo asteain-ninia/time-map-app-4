@@ -13,7 +13,7 @@ import {
 } from '../domain/consistency/index';
 import { sameStringList, type FeatureId } from '../domain/ids';
 import { sameRecordedShape } from '../domain/shape-record';
-import type { FeatureHistory } from '../domain/persistence/index';
+import { featuresEqual, type FeatureHistory } from '../domain/persistence/serialize';
 import { sameOutline } from '../domain/editing/rewrite-breaks';
 import type { Anchor } from '../domain/anchor';
 import { effectiveEnd, resolveAt } from '../domain/anchor-series';
@@ -45,7 +45,7 @@ import {
   type Feature,
   type LeafFeature,
 } from '../domain/feature';
-import { createVertexStore, getVertex, type VertexStore } from '../domain/vertex';
+import { createVertexStore, getVertex, sameVertexBody, type VertexStore } from '../domain/vertex';
 import { compare as compareTime, intervalsTest, normalize as normalizeTime } from '../domain/time/normalized';
 import type { BBox } from '../domain/spatial/index';
 import type { TimePoint } from '../domain/time/time-point';
@@ -122,9 +122,9 @@ export const detectAllOverlaps: SpatialDetectorFor = (_access, proposal, cache) 
   detectSpatialAt(proposal, cache);
 
 /**
- * `time` に居る地物のうち、`before` と比べて **形が変わりうるもの** の id。地物の記録そのものか、
- * 引いている頂点の本体のどれかが別のオブジェクトなら「変わった」と見る（末端の形の覚え
- * `TerminalShapeCache` と同じ、参照の同一性による判定）。
+ * `time` に居る地物のうち、`before` と比べて **形が変わりうるもの** の id。地物の記録か、引いている頂点の体のどれかが
+ * 違えば「変わった」と見る。同じ物でなければ値で比べる: 結果の年に効く歴史の錨や頂点の体が確定済みと入れ替わっただけの
+ * 面は、編集を続けている記録では同じ物、開き直した記録では中身の同じ別の物になる。
  *
  * ただし、記録が変わっても形が少しも変わらない面情報（名前だけ・辺の線にちょうど乗る頂点が出入りしただけ。
  * `sameOutline`）は、重なりを変えないので入れない。
@@ -145,8 +145,12 @@ function changedFeatureIdsAt(
   const beforeSlice = sliceAt(before, time);
   const afterSlice = sliceAt(after, time);
   const otherVertices = featuresWithOtherVertices(beforeSlice, afterSlice);
+  const rewritten = (feature: Feature): boolean => {
+    const was = beforeById.get(feature.id);
+    return was !== feature && (was === undefined || !featuresEqual(was, feature));
+  };
   const mayDiffer = (feature: Feature): boolean =>
-    otherVertices === undefined || otherVertices.has(feature) || beforeById.get(feature.id) !== feature;
+    otherVertices === undefined || otherVertices.has(feature) || rewritten(feature);
   const looked: Feature[] = [];
   for (const feature of afterSlice.features) {
     if (!mayDiffer(feature)) continue;
@@ -166,7 +170,7 @@ function changedFeatureIdsAt(
     // 子が全部去った面は、記録が同じでも末端に戻り、その形で重なるようになる。
     const was = beforeById.get(feature.id);
     if (
-      (was !== feature &&
+      (rewritten(feature) &&
         (was === undefined || was.parentId !== feature.parentId || !sameOutline(was, beforeStore, feature, afterStore))) ||
       (parentsBefore.has(feature.id) && !parentsAfter.has(feature.id))
     ) {
@@ -175,7 +179,7 @@ function changedFeatureIdsAt(
     }
     if (!mayDiffer(feature)) continue;
     for (const vid of referencedVertexIds(feature)) {
-      if (getVertex(beforeStore, vid) !== getVertex(afterStore, vid)) {
+      if (!sameVertexBody(getVertex(beforeStore, vid), getVertex(afterStore, vid))) {
         changed.add(feature.id);
         break;
       }
@@ -187,14 +191,15 @@ function changedFeatureIdsAt(
 /**
  * `root` の末端の形を、切れ目を順に進みながら引く口。最初の 1 回は全部の末端を確かめ、2 回目からは、前に引いた断面から
  * 記録か頂点の体が変わったかもしれない末端だけを確かめ直す（頂点の表もその分だけ）。`cache` が途中でほかの根に使われて
- * いたら（検出を止めているあいだに同じ束ねが別の確定を始めた形）、覚えの根拠が無くなるので全部を確かめ直す。
+ * いても（検出を止めているあいだに同じ束ねが別の確定を始めた形）、自分が最後に作った覚えへ戻してから続ける。ほかの根の
+ * 覚えから続けると、変わっていない面に別の形のオブジェクトが返り、調べ直す歴上点が変わる。
  */
 function terminalWalk(root: DomainRoot, cache: TerminalShapeCache): (time: TimePoint) => readonly TerminalShape[] {
   let last: { readonly slice: Slice; readonly entries: TerminalShapeCache['entries'] } | undefined;
   return (time) => {
     const slice = sliceAt(root, time);
-    const otherVertices =
-      last !== undefined && last.entries === cache.entries ? featuresWithOtherVertices(last.slice, slice) : undefined;
+    if (last !== undefined) cache.entries = last.entries;
+    const otherVertices = last === undefined ? undefined : featuresWithOtherVertices(last.slice, slice);
     const forest = buildForest(slice.features);
     const terminals =
       otherVertices === undefined
@@ -563,12 +568,10 @@ function quietSliceTest(
         if (feature.parentId !== undefined && previous.involved.has(feature.parentId)) return false;
         // 子が来る・去ると親が末端かどうかが変わり、親の形の重なりが消える・現れる（子は遠くてもよい）。
         if (a?.parentId !== b?.parentId) return false;
+        // 集約地物の記録が始まる・終わると、記録の変わらない直轄領も存在し始める・存在しなくなる。
+        if ((a?.kind === 'aggregate') !== (b?.kind === 'aggregate')) return false;
         // 面でないものは面積を持たない。
-        if (a?.kind !== 'leaf' && b?.kind !== 'leaf') {
-          if (a !== undefined && b !== undefined) continue;
-          if (feature.kind !== 'aggregate') continue;
-          return false;
-        }
+        if (a?.kind !== 'leaf' && b?.kind !== 'leaf') continue;
         if (box === undefined) continue;
         const aBox = a?.kind === 'leaf' ? leafBox(a, beforeStore) : undefined;
         const bBox = b?.kind === 'leaf' ? leafBox(b, nowStore) : undefined;

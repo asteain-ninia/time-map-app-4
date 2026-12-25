@@ -244,6 +244,8 @@ export interface ReparentToolControllerProps<S> {
   readonly reusedDirectDomainNames?: ((ownerId: FeatureId, targetIds: readonly FeatureId[]) => ReadonlySet<string>) | undefined;
   /** その年の候補に居ない地物の名前を記録から引く（B432。ホストが根から作って渡す）。 */
   readonly recordedNameOf?: ((featureId: FeatureId) => string | undefined) | undefined;
+  /** 対象にしていた地物が表示中の年に存在しなくなり、対象から外したことを知らせる口（B651）。 */
+  readonly onTargetGone?: ((targetId: FeatureId) => void) | undefined;
 }
 
 export function ReparentToolController<S>(
@@ -440,6 +442,56 @@ export function ReparentToolController<S>(
     setTargets([openOptionsRequest.featureId], REPARENT_TARGET_SOURCE.Property);
     setOptionsChoice(openOptionsRequest.choice);
   }, [openOptionsRequest, isReparentActive, setTargets]);
+
+  // --- 表示中の年に存在しなくなった対象を外す（B651）---------------------------
+  //
+  // 残しておくと、存在しない地物を対象にしたまま確認の画面が開き、対象 0 件で確定できず理由も出ない。
+  // 分割・穴あけ・穴と飛び地のツールと同じく、外して知らせる。外した対象は、取り消しや年の移動で
+  // 再び存在するようになっても対象に戻さない。重なりの解決のあいだは、解決の画面が戻り先の対象を
+  // 使うので待つ。
+  //
+  // **チェックから来た対象はここでは外さない**。存在しなくなった地物のチェックは一覧の側が解除し
+  // （`App` の見張り）、上の引き継ぎが対象を合わせる。年の移動なら一覧が解除した件数を知らせるので、
+  // ここでは知らせない。同じ年のまま存在しなくなったとき（終了・取り消しなど）は一覧が何も
+  // 知らせないので、ここで知らせる。
+  const onTargetGone = props.onTargetGone;
+  const heldTargetIds = reparent.targetIds;
+  const absentTargetIds = useMemo(() => {
+    if (heldTargetIds.length === 0) return heldTargetIds;
+    const here = new Set(resolveFeatures().map((f) => f.id));
+    return heldTargetIds.filter((id) => !here.has(id));
+  }, [heldTargetIds, resolveFeatures, liveRevision]);
+  const watchesTargets =
+    isReparentActive &&
+    reparent.flow !== REPARENT_FLOW.Idle &&
+    reparent.flow !== REPARENT_FLOW.ConflictPaused;
+  const clearReparentSelection = reparent.clearSelection;
+  const shownTime = useStore(store, (s) => s.currentTime);
+  const watchedTimeRef = useRef(shownTime);
+  useEffect(() => {
+    const timeMoved = watchedTimeRef.current !== shownTime;
+    watchedTimeRef.current = shownTime;
+    const gone = absentTargetIds[0];
+    if (!watchesTargets || gone === undefined) return;
+    if (targetSourceNow === REPARENT_TARGET_SOURCE.Marked) {
+      if (!timeMoved) onTargetGone?.(gone);
+      return;
+    }
+    // 地図と右サイドバーから来る対象は 1 件だが、残りがあれば持ち続ける。
+    const kept = heldTargetIds.filter((id) => !absentTargetIds.includes(id));
+    if (kept.length === 0) clearReparentSelection();
+    else setTargets(kept, targetSourceNow);
+    onTargetGone?.(gone);
+  }, [
+    shownTime,
+    watchesTargets,
+    absentTargetIds,
+    heldTargetIds,
+    targetSourceNow,
+    clearReparentSelection,
+    setTargets,
+    onTargetGone,
+  ]);
 
   // --- 確定の進行表示と二重クリックの関門（増分 7 の中身 9）--------------------
   const deferred = useDeferredCommit(

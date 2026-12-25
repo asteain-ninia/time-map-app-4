@@ -10,7 +10,7 @@ import { asAnchorId, type FeatureId } from '../ids';
 import { buildForest, directChildIds } from '../hierarchy/forest';
 import { derivedDepths } from '../hierarchy/depth';
 import { resolveFeatureArea } from '../hierarchy/resolve-shape';
-import { areasEqualWithinTolerance } from '../hierarchy/validate';
+import { areasEqualWithinTolerance } from '../hierarchy/fixtures-area-equality';
 import { buildAffiliationProposal } from '../affiliation/proposal';
 import { parentExisting } from '../affiliation/decision';
 import { AFFILIATION_REJECT, allowedParentCandidates, isLegalNewParent } from '../affiliation/candidates';
