@@ -757,6 +757,12 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     return { rows: out, total };
   }, [ledger.mode, ledger.query, getRoot, domain, filter, displayControl]);
 
+  /** どこかの年に記録がある（＝通史の一覧に行がある）。時間軸の範囲では絞らない。 */
+  const hasAnyRecord = useMemo(
+    () => getRoot().histories.some((history) => history.series.entries.length > 0),
+    [getRoot, domain],
+  );
+
   const isHistory = ledger.mode === LEDGER_MODE.History;
   const rowCount = isHistory ? historyRows.rows.length : built.rows.length;
 
@@ -1677,7 +1683,11 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
 
       {rowCount === 0 && !filtering && (
         <p className="ledger__empty" data-testid="unified-list-empty">
-          {isHistory ? LEDGER_STRINGS.emptyAnchors : LEDGER_STRINGS.emptyFeatures}
+          {isHistory
+            ? LEDGER_STRINGS.emptyAnchors
+            : hasAnyRecord
+              ? LEDGER_STRINGS.emptyFeaturesAt(formatTimePoint(currentTime))
+              : LEDGER_STRINGS.emptyFeatures}
         </p>
       )}
       {shown === 0 && filtering && (
