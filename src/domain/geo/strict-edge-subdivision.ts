@@ -8,7 +8,10 @@ import { unwrapRing } from './seam';
 
 const HALF_WORLD = toCell(180);
 
-/** U05 で置いた連続経度を U06 の格子上で比べる。半周以上の線分はこの証明の対象にしない。 */
+/**
+ * U05 で連続した値に直した経度を U06 の座標の格子上で比較する。
+ * 半周以上の線分はこの証明の対象にしない。
+ */
 export function continuousGridSubdivision(
   start: WorldCoordinate, end: WorldCoordinate, middle: readonly WorldCoordinate[],
 ): boolean {
@@ -25,7 +28,7 @@ export function continuousGridSubdivision(
   });
 }
 
-/** 格子外の古い記録は、元の連続座標でも線から離れていないことを確かめる。 */
+/** 座標の格子上にない古い記録では、元の連続した座標でも線分から外れていないことを確認する。 */
 export function continuousRawSubdivision(
   start: WorldCoordinate, end: WorldCoordinate, middle: readonly WorldCoordinate[],
 ): boolean {
@@ -41,7 +44,10 @@ export function continuousRawSubdivision(
   });
 }
 
-/** 独立した辺の証明。輪の検査は輪全体を連続経度に置いてから上の述語を呼ぶ。 */
+/**
+ * 独立した辺の証明。リングを検査するときは、リング全体の経度を連続した値に直してから上の述語を
+ * 呼ぶ。
+ */
 export function isStrictEdgeSubdivision(
   start: WorldCoordinate, end: WorldCoordinate, middle: readonly WorldCoordinate[],
 ): boolean {
