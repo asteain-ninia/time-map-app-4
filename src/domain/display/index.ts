@@ -1,12 +1,11 @@
-// U34 public barrel — hierarchy depth focus & display control (FR-42 / FR-43).
+// U34 の公開バレル。階層深度フォーカスおよび表示制御（FR-42 / FR-43）。
 //
-// Pure domain logic: turns an evaluated forest + derived depths (U08) + the
-// display-control thresholds (global N / per-focus M) + an optional focus origin
-// into per-feature display decisions (draw real / draw aggregate roll-up / omit /
-// emphasize). It NEVER computes aggregate geometry (that is U08's single derived
-// shape resolution) and NEVER touches mode / selection / time (spec §やらないこと).
+// 純粋なドメイン論理である。評価済みのフォレスト、U08 の派生深度、表示制御のしきい値（全体 N と個別
+// フォーカス M）、および任意のフォーカス起点から、地物ごとの表示判定（実形状の描画、
+// 集約形状へのまとめ、省略、強調）を生成する。集約形状の幾何計算は行わず、それは U08 の単一の派生
+// 形状解決が担う。モード・選択状態・時間にも触れない（仕様 §やらないこと）。
 //
-// Import direction is domain-only (no render / ui / shell).
+// 依存方向はドメイン層のみであり、レンダリング層・UI 層・シェル層には依存しない。
 
 export {
   DISPLAY_VERDICT,
