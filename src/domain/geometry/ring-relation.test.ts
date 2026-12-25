@@ -12,8 +12,10 @@ import {
   ringContainment,
   ringLiesWithinRing,
   ringStrictlyContains,
+  sharesEdgeOnSameSide,
   shiftCellRing,
   toCellRing,
+  type CellRing,
 } from './ring-relation';
 import type { GeoRing } from './types';
 
@@ -224,5 +226,90 @@ describe('細長い輪の向き（面積の 2 倍が倍精度の丸めに埋も�
     for (const a of [sliver, [...sliver].reverse()]) {
       for (const b of [across, [...across].reverse()]) expect(overlap(a, b)).toBe(false);
     }
+  });
+});
+
+describe('空の輪・頂点の少ない輪・面積の無い輪（M24 変異検査）', () => {
+  const square = rect(0, 0, 10, 10);
+
+  it('空の多角形・空の輪とは重ならない（渡す順によらない）', () => {
+    const land = [toCellRing(square)];
+    expect(landsOverlap([], land)).toBe(false);
+    expect(landsOverlap(land, [])).toBe(false);
+    expect(landsOverlap([toCellRing([])], land)).toBe(false);
+    expect(landsOverlap(land, [toCellRing([])])).toBe(false);
+  });
+
+  it('頂点が 2 つしかない輪は、相手の中にあっても内側を持って収まらない', () => {
+    expect(ringStrictlyContains(square, [c(2, 2), c(8, 8)])).toBe(false);
+    expect(ringStrictlyContains([c(2, 2), c(8, 8)], square)).toBe(false);
+  });
+
+  it('面積の無い一直線の輪は、辺を共有していても同じ側に内側を持たない', () => {
+    const flat = toCellRing([c(0, 0), c(5, 0), c(10, 0)]);
+    const cellSquare = toCellRing(square);
+    expect(sharesEdgeOnSameSide(flat, cellSquare)).toBe(false);
+    expect(sharesEdgeOnSameSide(cellSquare, flat)).toBe(false);
+  });
+});
+
+describe('接点を辺の始点からの距離で並べる（M24 変異検査）', () => {
+  // 下辺が 3 つの塊に分かれた外周。内側の輪の辺は東の塊の角 (10, 0) から西へ進み、
+  // 塊の下辺をなぞる区間と、塊と塊の間の外を通る区間を交互に通る。接点の並びが
+  // 始点からの距離でないと、外を通る区間がなぞる区間に紛れて見落とされる。
+  const outer: [number, number][] = [
+    [-30, 0], [-20, 0], [-20, 8], [-18, 8], [-18, 0], [0, 0],
+    [0, 8], [10, 8], [10, 0], [20, 0], [20, 10], [-30, 10],
+  ];
+  const inner: [number, number][] = [[15, 5], [10, 0], [-30, 0], [-25, 5], [-25, 9], [15, 9]];
+
+  it('西へ進む辺が塊の間の外を通れば、収まっていない', () => {
+    const geo = (pts: [number, number][]): GeoRing => pts.map(([x, y]) => c(x, y));
+    expect(ringContainment(toCellRing(geo(outer)), toCellRing(geo(inner)))).toBe(
+      RING_CONTAINMENT.Outside,
+    );
+  });
+
+  it('南へ進む辺でも同じ（全体を 90 度回した形）', () => {
+    const geo = (pts: [number, number][]): GeoRing => pts.map(([x, y]) => c(y, -x));
+    expect(ringContainment(toCellRing(geo(outer)), toCellRing(geo(inner)))).toBe(
+      RING_CONTAINMENT.Outside,
+    );
+  });
+});
+
+describe('細長い輪の向き: 倍精度の面積が逆の符号になる形（M24 変異検査）', () => {
+  // u と v は行列式が 1 の目盛りのベクトル。輪 0, u+v, 2u+2v, 2u, 2u+v の面積の
+  // 2 倍はちょうど -2（時計回り）だが、倍精度の靴紐公式では +16 になる。誤差の
+  // 上限より小さいので、BigInt で計算し直して初めて向きが分かる。
+  const u: [number, number] = [131255692, 145725697];
+  const v: [number, number] = [21742067, 24138975];
+  const cellRing = (pts: [number, number][]): CellRing => {
+    const cells = pts.map(([lon, lat]) => ({ lon, lat }));
+    return {
+      cells,
+      box: {
+        west: Math.min(...cells.map((p) => p.lon)),
+        east: Math.max(...cells.map((p) => p.lon)),
+        south: Math.min(...cells.map((p) => p.lat)),
+        north: Math.max(...cells.map((p) => p.lat)),
+      },
+    };
+  };
+
+  it('辺 0 から u+v を同じ向きに共有し、内側が同じ側にある輪とは重なる', () => {
+    const sliver = cellRing([
+      [0, 0],
+      [u[0] + v[0], u[1] + v[1]],
+      [2 * u[0] + 2 * v[0], 2 * u[1] + 2 * v[1]],
+      [2 * u[0], 2 * u[1]],
+      [2 * u[0] + v[0], 2 * u[1] + v[1]],
+    ]);
+    const beside = cellRing([
+      [0, 0],
+      [u[0] + v[0], u[1] + v[1]],
+      [1000000, 0],
+    ]);
+    expect(sharesEdgeOnSameSide(sliver, beside)).toBe(true);
   });
 });
