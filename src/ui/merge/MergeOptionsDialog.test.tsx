@@ -42,13 +42,14 @@ import { OptionBar } from '../shell/OptionBar';
 import { OptionBarStore } from '../shell/option-bar';
 import { TOOL_ID } from '../shell/tools';
 import type { DomainRoot } from '../consistency-context';
-import { featuresAt, recordedFeaturesAt, verticesAt, leafShapeAt } from '../live-lookup';
+import { featuresAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
+import { featureShapesAt } from '../discovery/marked-shapes';
 import { createSharedIdMint } from '../tool-bootstraps';
 
 import {
   MergeToolController,
 } from './MergeToolController';
-import type { ScreenToWorld, FeatureAtPoint, ResolveLeafShape } from '../shell/tool-ports';
+import type { ScreenToWorld, FeatureAtPoint, ResolveShapes } from '../shell/tool-ports';
 import { MergeOptionsDialog } from './MergeOptionsDialog';
 import type { MergeLaterNotice } from './merge-later-anchors-notice';
 import { MERGE_OPTIONS_STRINGS } from './strings';
@@ -187,8 +188,8 @@ function mountMerge(laterNotice?: (targetIds: readonly FeatureId[]) => MergeLate
     if (p.lon > 2 && p.lon <= 4) return asFeatureId('leaf-b');
     return null;
   };
-  const resolveLeafShape: ResolveLeafShape = (id) =>
-    leafShapeAt(store.getState().domain, store.getState().currentTime, id) ?? undefined;
+  const resolveShapes: ResolveShapes = (id) =>
+    featureShapesAt(store.getState().domain, store.getState().currentTime, id);
 
   // SPY: capture the proposal handed to U13 and report Committed (no real apply needed —
   // the seam under test is what ParentDecision / PropertyDecision the proposal carries).
@@ -214,7 +215,7 @@ function mountMerge(laterNotice?: (targetIds: readonly FeatureId[]) => MergeLate
         anchorTime={() => store.getState().currentTime}
         screenToWorld={screenToWorld}
         featureAtPoint={featureAtPoint}
-        resolveLeafShape={resolveLeafShape}
+        resolveShapes={resolveShapes}
         laterNotice={laterNotice}
       />
     </>,

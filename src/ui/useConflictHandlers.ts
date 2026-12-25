@@ -38,6 +38,7 @@ import { RESOLVED_STRINGS, RESUMED_TEXT } from './conflict/strings';
 import { conflictResolvedMessage } from './conflict/resolved-message';
 import { addCommitStatusText } from './add-settle-note';
 import { sameRecords } from './same-records';
+import { openMovedDestinationsInLedger } from './discovery/open-moved-destinations';
 import { ADD_STRINGS, type SaveNavigationKind } from './add/strings';
 import type {
   AddBootstrap,
@@ -72,6 +73,8 @@ export interface ConflictPending {
   readonly drawnShape: boolean;
   /** 一覧の印を対象にした確定（所属変更・合体）。確定したら、直接の確定と同じく印を捨てる。 */
   readonly spendsMarks?: true;
+  /** 所属変更で移す地物。確定したら、直接の確定と同じく、地物一覧で移した先の上位領域の行を開く（B589）。 */
+  readonly movedIds?: readonly FeatureId[];
   /**
    * 合体（結合）の対象に選ばれて 1 つになった地物。確定した後の、どの年にも存在しなくなった集約地物の文で数えない
    * （`RecordCommitOptions`）。
@@ -429,6 +432,7 @@ export function useConflictHandlers({
         drawnShape: false,
         // 印を対象にした確定だけが印を消費する（B385。右の欄の 1 件では残す）。
         ...(source === REPARENT_TARGET_SOURCE.Marked ? { spendsMarks: true as const } : {}),
+        movedIds: proposal.snapshot.targetIds,
         anchorTime: proposal.anchorTime,
         ...(targetId !== undefined ? { preference: { featureId: targetId } } : {}),
         resumeTool: { run: resume, text: RESUMED_TEXT.tool },
@@ -567,6 +571,10 @@ export function useConflictHandlers({
         }
       }
       announceUnperformedRequest(conflictState);
+      // 直接の確定（`onReparentCommitted`）と同じく、移した先の上位領域の行を地物一覧で開く（B589）。
+      if (result.status === PROCESS_STATUS.Committed && conflictState?.movedIds !== undefined) {
+        openMovedDestinationsInLedger(store, conflictState.movedIds);
+      }
       // 直接の確定（`onMergeCommitted`・`onReparentCommitted`）と同じく、確定したら印を捨てる。構え直しより先に
       // 捨てないと、構え直した道具が消えた地物の印をまた対象として引き継ぐ。
       if (result.status === PROCESS_STATUS.Committed && conflictState?.spendsMarks === true) {

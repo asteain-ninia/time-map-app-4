@@ -13,7 +13,7 @@
 //     selecting `edit.merge` in 編集モード starts; leaving the tool / mode funnels through
 //     `resetForSwitch` so no transient target set leaks;
 //   - turns map-input LEFT clicks into target toggles (featureAtPoint → toggleTarget),
-//     reusing the SAME drawn-area hit-test the renderer / main hit-test / knife use
+//     reusing the SAME drawn-area hit-test the renderer / main hit-test / 所属変更 use
 //     (単一真実源, 教訓 5.29);
 //   - wires the confirm trigger to the hook (教訓 5.7); 確定 assembles the proposal
 //     (buildMergeProposal) and runs U13 (FR-94);
@@ -30,10 +30,10 @@ import {
   NOOP_COMMITTED,
   type ScreenToWorld,
   type FeatureAtPoint,
-  type ResolveLeafShape,
   type ResolveAnchorTime,
   type ResolveRecordedFeatures,
   type ResolveFeatures,
+  type ResolveShapes,
   type ResolveVertexStore,
 } from '../shell/tool-ports';
 import { useReportDrawing, useReportModal } from '../shell/useToolReports';
@@ -139,10 +139,10 @@ export interface MergeToolControllerProps<S> {
   readonly anchorTime: ResolveAnchorTime;
   /** Pointer client-coords → world (U17). */
   readonly screenToWorld: ScreenToWorld;
-  /** Feature id under a world point (host LEAF hit-test, HB3-16). */
+  /** 押した所にいま描かれている面情報（要件定義書の原則 11。ホストの `drawnAreaAt`）。 */
   readonly featureAtPoint: FeatureAtPoint;
-  /** Resolve a target id → its leaf shape for the on-map highlight (HB3-15(c)). */
-  readonly resolveLeafShape?: ResolveLeafShape | undefined;
+  /** 対象の地図の強調に使う形（HB3-15(c)）。 */
+  readonly resolveShapes?: ResolveShapes | undefined;
   /** The merge target-highlight render sink (U17, HB3-15(c)). Defaults to a no-op. */
   readonly drawSink?: MergeDrawSink | undefined;
   /** Forward camera-only events (wheel + non-left pointer) to the live dispatcher. */
@@ -208,7 +208,7 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
   } = props;
   const mapCameraInput = props.mapCameraInput ?? NOOP_MAP_CAMERA_INPUT;
   const onCommitted = props.onCommitted ?? NOOP_COMMITTED;
-  const resolveLeafShape = props.resolveLeafShape;
+  const resolveShapes = props.resolveShapes;
   const drawSink = props.drawSink ?? NO_MERGE_DRAW_SINK;
 
   const mode = useStore(store, (s) => s.mode);
@@ -343,22 +343,17 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
   });
 
   // --- HB3-15(c): feed the target highlight to the render sink on every selection change.
-  // Each toggled target's leaf shape is resolved through the SAME live-lookup the commit
-  // uses (`leafShapeAt`), so what highlights == what is committed (単一真実源). Because
-  // HB3-16 lets a leaf INSIDE an aggregate be picked (it is not drawn standalone), this is
-  // the user's only on-map feedback that an undrawn leaf was chosen — without it the prior
-  // 「描画されていないものが選ばれる」regression would return. An idle / empty selection
+  // 形は選んだ地物の id から作る（ホストの `featureShapesAt`。集約地物なら、その下の末端地物の全部）ので、選んだ後に
+  // 深さや表示条件が変わって描かれなくなった地物でも、何を選んでいるかが地図で分かる。An idle / empty selection
   // builds `[]` so the highlight vanishes on every reset path (教訓 5.2 / 5.18) with no
   // clearing code. targetIds + the live revision are the reactive drivers; anchorTime/domain
-  // are read at call time inside resolveLeafShape (教訓 5.6). 対象を持っていない間は年が動いても
+  // are read at call time inside resolveShapes (教訓 5.6). 対象を持っていない間は年が動いても
   // 描き直さない（描く先はほかの道具と 1 つを共有しているので、空で上書きしてしまう）。
   const highlightRevision = merge.targetIds.length === 0 ? null : liveRevision;
   useEffect(() => {
-    const shapes = resolveLeafShape
-      ? merge.targetIds.map((id) => resolveLeafShape(id))
-      : [];
-    drawSink.drawHighlight(buildMergeHighlight({ targetShapes: shapes }));
-  }, [merge.targetIds, resolveLeafShape, drawSink, highlightRevision]);
+    const targetShapes = resolveShapes === undefined ? [] : merge.targetIds.flatMap((id) => resolveShapes(id));
+    drawSink.drawHighlight(buildMergeHighlight({ targetShapes }));
+  }, [merge.targetIds, resolveShapes, drawSink, highlightRevision]);
 
   // --- オプションバーの対象欄（設計書 §C.4）------------------------------------
   //

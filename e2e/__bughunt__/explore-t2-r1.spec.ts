@@ -76,6 +76,7 @@ import {
   listedFeatureCount,
 } from '../helpers';
 import { SCENE_MARGIN, fitHalf, placeSquareScene, worldBand } from './scene-layout';
+import { commitExplorationFace } from './explore-add-flow';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const shotDir = resolve(projectRoot, 'screenshots', '__bughunt__');
@@ -924,7 +925,10 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
       const pcx = pScene.cx;
       const pcy = pScene.cy;
       const pChildHalf = Math.max(12, Math.round((34 * pHalf) / 130));
-      const par = await commitFace(page, pcx, pcy, pHalf, { name: 'iso-rp-parent' });
+      const par = await commitExplorationFace(page, rec, pcx, pcy, pHalf, { name: 'iso-rp-parent' });
+      // 右の親を作る前に左の確定IDを控える（第75）。保存完了を待つ共通台本を使う。
+      const leftParentId = par === 'committed' ? await activeFeature(page) : '';
+      if (par === 'committed') expect(leftParentId).not.toBe('');
       // A SECOND independent parent to receive the child (sibling subtree, not a
       // descendant — a clean legal reparent that must be count-stable).
       const qScene = placeSquareScene(b, {
@@ -936,15 +940,25 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
       });
       const qcx = qScene.cx;
       const qcy = qScene.cy;
-      const par2 = await commitFace(page, qcx, qcy, pHalf, { name: 'iso-rp-parent2' });
+      if (par === 'conflict') await page.getByTestId('conflict-cancel').click();
+      const par2 = await commitExplorationFace(page, rec, qcx, qcy, pHalf, { name: 'iso-rp-parent2' });
+      const rightParentId = par2 === 'committed' ? await activeFeature(page) : '';
+      if (par2 === 'committed') {
+        expect(rightParentId).not.toBe('');
+        expect(rightParentId).not.toBe(leftParentId);
+      }
+      if (par2 === 'conflict') await page.getByTestId('conflict-cancel').click();
       let child: 'committed' | 'rejected' | 'conflict' = 'rejected';
-      if (par === 'committed') {
-        child = await commitFace(page, pcx, pcy, pChildHalf, { chooseLastParent: true, name: 'iso-rp-child' });
+      if (par === 'committed' && par2 === 'committed') {
+        child = await commitExplorationFace(page, rec, pcx, pcy, pChildHalf, { parentId: leftParentId, name: 'iso-rp-child' });
         if (child === 'conflict') await page.getByTestId('conflict-cancel').click().catch(() => undefined);
       }
       if (child !== 'committed' || par2 !== 'committed') {
         rec('iso-reparent-prep', `prep incomplete: parent=${par} parent2=${par2} child=${child}`);
       } else {
+        const childId = await activeFeature(page);
+        expect(childId).not.toBe(leftParentId);
+        expect(childId).not.toBe(rightParentId);
         const beforeRp = await listCount();
         if (await armEditTool(page, 'reparent')) {
           await page.mouse.click(pcx, pcy); // target = child (sits at parent centre)
