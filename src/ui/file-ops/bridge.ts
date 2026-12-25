@@ -132,6 +132,8 @@ export interface FileOpsHost {
   readonly reportRepairKept?: (count: number, discarded: number) => void;
   /** 開くときに下位領域の記録を下位領域ごとの歴史の錨へ移した件数を、反映のあとで知らせる（B58）。省略可。 */
   readonly reportOwnSeriesMoved?: (count: number) => void;
+  /** B324: 開いた記録の共有頂点でつながっていない境界の件数。 */
+  readonly reportUnsharedSeams?: (count: number) => void;
   /**
    * 未保存警告の「保存して続行」から呼ばれる保存（A3）。**上書き確認を通す**ので
    * `save` とは別の口にしてある: これまでこの枝だけが確認を素通りして、読み込み元の
@@ -335,6 +337,7 @@ export function buildFileCommandPorts(host: FileOpsHost): FileCommandPorts {
       : { reportRepairDiscards: host.reportRepairDiscards }),
     ...(host.reportRepairKept === undefined ? {} : { reportRepairKept: host.reportRepairKept }),
     ...(host.reportOwnSeriesMoved === undefined ? {} : { reportOwnSeriesMoved: host.reportOwnSeriesMoved }),
+    ...(host.reportUnsharedSeams === undefined ? {} : { reportUnsharedSeams: host.reportUnsharedSeams }),
   };
 }
 
