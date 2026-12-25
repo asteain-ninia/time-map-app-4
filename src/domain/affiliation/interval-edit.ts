@@ -955,10 +955,39 @@ function directDomainReach(
   }
   // 居る年の歴史の錨が 1 つも残らず、居ない年の記録だけが残る（歴史の錨の削除）。
   const live = (series: AnchorSeries): boolean => subtractIntervals(presenceOf(series, calendar), absent, calendar).length > 0;
-  if (after.entries.length > 0 && after.entries.length < before.entries.length && live(before) && !live(after)) {
+  const deleted = before.entries.some((b) => after.entries.every((a) => a.anchor.id !== b.anchor.id));
+  if (after.entries.length > 0 && deleted && live(before) && !live(after)) {
     return { ok: false, reason: { code: 'wouldBeEmpty' } };
   }
   return { ok: true, intervals };
+}
+
+/**
+ * 直轄領の系列を `before` から `after` へ編集したとき、直轄領の存在しない年（`absent`）にだけ効いていた歴史の錨が、
+ * ほかの歴史の錨の開始を動かした・削除したために存在する年へ広がった区間。残すと、直轄領の開始を新しい年へ動かしても、
+ * 見えていなかった古い形で元の年から居続ける。その歴史の錨自身を編集した分は数えない。純粋。
+ */
+function surfacedDormantIntervals(
+  before: AnchorSeries,
+  after: AnchorSeries,
+  absent: readonly TimeInterval[],
+  calendar: Calendar,
+): readonly TimeInterval[] {
+  const same = (a: TimePoint, b: TimePoint): boolean => compare(a, b, calendar) === 0;
+  const othersEdited = (id: AnchorId): boolean =>
+    before.entries.some((b) => {
+      if (b.anchor.id === id) return false;
+      const now = after.entries.find((a) => a.anchor.id === b.anchor.id);
+      return now === undefined || !same(now.start, b.start);
+    });
+  return before.entries.flatMap((was, i) => {
+    const wasLive = subtractIntervals([{ start: was.start, end: effectiveEnd(before.entries, i, calendar) }], absent, calendar);
+    if (wasLive.length > 0 || !othersEdited(was.anchor.id)) return [];
+    const j = after.entries.findIndex((a) => a.anchor.id === was.anchor.id);
+    const now = after.entries[j];
+    if (now === undefined) return [];
+    return subtractIntervals([{ start: now.start, end: effectiveEnd(after.entries, j, calendar) }], absent, calendar);
+  });
 }
 
 /** 呼び手が選んだ区間を切り、持ち主が残らない系列は落とす。 */
@@ -1250,9 +1279,13 @@ function coreEdit(
   // 年や削除で中身の無くなった年の錨だけが残る形で、押す前の板は「どの年にも存在しなくなる」と言う。空の系列として
   // 扱えば、居なくなる区間が持ち主の居た年の全部になり、歴史を落とし、上位領域の下位領域の一覧も
   // 揃える。編集した地物自身にも、連鎖で区間を切る上位領域にも、同じこの 1 本が当たる。
+  const dormant = mergeIntervals([...directDomainAbsentParentIntervals(histories, featureId, calendar).values()].flat(), calendar);
   const carrying = (series: AnchorSeries): SeriesResult => {
     const result = op(series);
-    return result.ok && !seriesCarriesOwner(result.series, featureId) ? { ok: true, series: { entries: [] } } : result;
+    if (!result.ok) return result;
+    if (!seriesCarriesOwner(result.series, featureId)) return { ok: true, series: { entries: [] } };
+    const surfaced = dormant.length === 0 ? [] : surfacedDormantIntervals(series, result.series, dormant, calendar);
+    return surfaced.length === 0 ? result : { ok: true, series: cutSeries(result.series, featureId, surfaced, calendar) };
   };
   const trial = carrying(own.series);
   if (!trial.ok) return { ok: false, reason: trial.reason };

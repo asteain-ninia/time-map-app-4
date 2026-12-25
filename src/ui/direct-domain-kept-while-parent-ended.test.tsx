@@ -8,10 +8,13 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
+import { editFeatureInterval } from '../domain/affiliation/interval-edit';
+import { changeStart, deleteAnchor, type AnchorSeries } from '../domain/anchor-series';
 import { PROCESS_STATUS, createEditProposal } from '../domain/consistency/index';
 import { withName } from '../domain/attributes';
 import { isDirectDomainLeaf, withAttributes } from '../domain/feature';
 import { asRingId, asVertexId, type FeatureId } from '../domain/ids';
+import { CAL } from '../domain/persistence/fixtures';
 import { projectsEqual } from '../domain/persistence/serialize';
 import { defaultDirectDomainName } from '../domain/promotion/direct-domain';
 import { createVertex, getVertex } from '../domain/vertex';
@@ -118,6 +121,48 @@ describe('上位領域の存続期間を編集しても、直轄領の記録は�
       expect(existsAt(app.root, 'H', year)).toBe(true);
     }
     quiet(app.root);
+  });
+});
+
+describe('国が 1500 年から始まり、直轄領の記録は 1000 年からある', () => {
+  const start = (): DomainRoot => {
+    const base = country();
+    const shape = base.histories.find((h) => h.featureId === F('D'))!.series.entries[0]!.anchor.snapshot.features[0]!;
+    return {
+      ...base,
+      histories: [
+        ...base.histories.filter((h) => h.featureId === F('H')),
+        hist('P', [{ year: 1500, features: [aggOf('P', ['H', 'D'])], vertices: [] }]),
+        hist('D', [1000, 1500, 1800].map((year) => ({ year, features: [shape], vertices: at(D_RING) }))),
+      ],
+    };
+  };
+  const anchorAt = (root: DomainRoot, year: number) =>
+    root.histories.find((h) => h.featureId === F('D'))!.series.entries.find((e) => e.start.year === year)!.anchor.id;
+  const years = [1200, 1500, 1600, 1700, 1900];
+
+  it.each([
+    ['1500 年の歴史の錨の開始年を 1700 年へ動かす', (root: DomainRoot) => (s: AnchorSeries) => changeStart(s, anchorAt(root, 1500), Y(1700), CAL), [1700, 1900]],
+    ['1500 年の歴史の錨を削除する', (root: DomainRoot) => (s: AnchorSeries) => deleteAnchor(s, anchorAt(root, 1500), CAL), [1900]],
+  ] as const)('%s と、国の居ない年の古い歴史の錨は広がらず、直轄領は新しい開始の年から居る', (_name, op, live) => {
+    const root = start();
+    expect(years.filter((year) => existsAt(root, 'D', year))).toEqual([1500, 1600, 1700, 1900]);
+    const done = editFeatureInterval(root.histories, F('D'), op(root), CAL);
+    if (!done.ok) throw new Error(JSON.stringify(done.reason));
+    expect(years.filter((year) => existsAt({ ...root, histories: done.histories }, 'D', year))).toEqual(live);
+  });
+
+  it('国の居る年の歴史の錨が 1 つだけなら、その削除は断る（国に終わりがあっても同じ）', () => {
+    const base = start();
+    const root: DomainRoot = {
+      ...base,
+      histories: base.histories.map((h) => {
+        if (h.featureId === F('P')) return { ...h, series: { entries: h.series.entries.map((e) => ({ ...e, end: Y(2000) })) } };
+        return h.featureId === F('D') ? { ...h, series: { entries: h.series.entries.slice(0, 2) } } : h;
+      }),
+    };
+    const done = editFeatureInterval(root.histories, F('D'), (s) => deleteAnchor(s, anchorAt(root, 1500), CAL), CAL);
+    expect(done).toEqual({ ok: false, reason: { code: 'wouldBeEmpty' } });
   });
 });
 
