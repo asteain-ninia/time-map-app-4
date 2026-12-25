@@ -450,6 +450,8 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
       return;
     }
     if (previous === null) return;
+    // 同じ時点を入れ直しただけなら、年は動いていない（B619）。
+    if (compare(previous, t.currentTime, t.calendar) === 0) return;
     if (suppressPushRef.current) {
       // **時刻が実際に変わったときだけ**印を降ろす（2026-09-07 の手直し）。
       // 旧版は「戻る」が同じ年へ戻った場合（＝何も変わらない）にも印が残り、
@@ -462,7 +464,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
     // Alt+← が「1 年ずつ戻る」ボタンに化けていた（実測: 60 回押して 3 つの年しか出ない）。
     if (playingRef.current) return;
     pushHistory(previous);
-  }, [t.currentTime, projectLoadNonce, pushHistory]);
+  }, [t.currentTime, t.calendar, projectLoadNonce, pushHistory]);
 
   /**
    * **再生を始めた年は 1 回だけ積む**（2026-09-07 の最終手直し）。
