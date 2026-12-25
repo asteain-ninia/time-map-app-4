@@ -276,8 +276,9 @@ function sameCoordinates(a: readonly WorldCoordinate[], b: readonly WorldCoordin
  *
  * 比べる単位は輪の id ごとの傷の数である（§5.97。「前に何か 1 つでも傷があったか」にしない）。もとから
  * 交差している輪でも、交差がさらに増えれば止める。交差が移っただけ・減っただけなら止めない（直している
- * 途中を断らない）。重なりの解決は輪を新しい id で組み直すので、id が前に無い輪は、前にしか無い輪の傷の
- * 合計と比べる（もとから交差している面を削っても、削ったせいで断らない）。
+ * 途中を断らない）。輪が分かれた・つながった・新しくできた・なくなったとき（id の顔ぶれが変わったとき）は、形の変わった
+ * 輪の傷の合計を、編集の前の合計と比べる。重なりの解決・分割で分かれた輪は片方だけが元の id を持つので、輪ごとに
+ * 比べると、もとからの交差がもう片方へ移っただけで断る（B682）。
  *
  * 形の変わらない輪は測らない（座標を比べるだけ）。名前の変更や錨の新設では費用がほぼ無い。
  */
@@ -293,37 +294,37 @@ function introducedRingFlaw(
     const coordinates = ringCoordinates(vertexIds, prior.store);
     return coordinates === undefined ? NO_FLAWS : ringFlaws(coordinates);
   };
-  const reborn = { zeroLength: 0, collinear: 0, crossings: 0 };
-  const stillHere = new Set<RingId>();
+  const now = new Map<RingId, RingFlaws>();
+  let grown: RingBreak | undefined;
+  let born = false;
+  const here = new Set<RingId>();
   for (const ring of leaf.shape.rings) {
     const coordinates = ringCoordinates(ring.vertexIds, store);
     if (coordinates === undefined) continue;
+    here.add(ring.id);
     const priorIds = priorRings.get(ring.id);
-    if (priorIds === undefined) {
-      const flaws = ringFlaws(coordinates);
-      reborn.zeroLength += flaws.zeroLength;
-      reborn.collinear += flaws.collinear;
-      reborn.crossings += flaws.crossings;
+    if (priorIds === undefined) born = true;
+    const priorCoordinates = prior === undefined || priorIds === undefined ? undefined : ringCoordinates(priorIds, prior.store);
+    if (priorCoordinates !== undefined && sameCoordinates(coordinates, priorCoordinates)) {
+      priorRings.delete(ring.id);
       continue;
     }
-    stillHere.add(ring.id);
-    const priorCoordinates = prior === undefined ? undefined : ringCoordinates(priorIds, prior.store);
-    if (priorCoordinates !== undefined && sameCoordinates(coordinates, priorCoordinates)) continue;
     const flaws = ringFlaws(coordinates);
+    now.set(ring.id, flaws);
     if (flaws.zeroLength === 0 && flaws.collinear === 0 && flaws.crossings === 0) continue;
-    const grown = grownFlaw(flaws, flawsOfPrior(priorIds));
-    if (grown !== undefined) return grown;
+    grown ??= grownFlaw(flaws, priorIds === undefined ? NO_FLAWS : flawsOfPrior(priorIds));
   }
-  if (reborn.zeroLength === 0 && reborn.collinear === 0 && reborn.crossings === 0) return undefined;
-  const gone = { zeroLength: 0, collinear: 0, crossings: 0 };
-  for (const [id, vertexIds] of priorRings) {
-    if (stillHere.has(id)) continue;
-    const flaws = flawsOfPrior(vertexIds);
-    gone.zeroLength += flaws.zeroLength;
-    gone.collinear += flaws.collinear;
-    gone.crossings += flaws.crossings;
-  }
-  return grownFlaw(reborn, gone);
+  if (grown === undefined || (!born && [...priorRings.keys()].every((id) => here.has(id)))) return grown;
+  const total = (all: Iterable<RingFlaws>): RingFlaws => {
+    const sum = { zeroLength: 0, collinear: 0, crossings: 0 };
+    for (const flaws of all) {
+      sum.zeroLength += flaws.zeroLength;
+      sum.collinear += flaws.collinear;
+      sum.crossings += flaws.crossings;
+    }
+    return sum;
+  };
+  return grownFlaw(total(now.values()), total([...priorRings.values()].map(flawsOfPrior)));
 }
 
 /** 面 `leaf` の輪のうち、1 本の輪が 2 回以上参照している頂点を `into` へ入れる。 */

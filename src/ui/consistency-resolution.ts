@@ -26,6 +26,7 @@ import { toCell } from '../domain/geometry/quantize';
 import { locatePointInMultiPolygon, POINT_LOCATION, quantizeCoordinate } from '../domain/geometry/index';
 import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
 import { enclosingDirectDomains, nestRingsByContainment, type RawRing } from '../domain/promotion/direct-domain';
+import { keepRingIds, priorRingsOf, type PriorRing } from '../domain/promotion/ring-identity';
 import { dropReleasedDirectDomainVertices } from '../domain/promotion/direct-domain-released';
 import { midEdgeIndexOnRing } from '../domain/promotion/mid-edge-contact';
 import {
@@ -65,12 +66,15 @@ import { type DomainRoot, type DomainRootAccess, calendar } from './consistency-
  * body carry-forward) lives entirely in the pure domain module `vertex-weld.ts`;
  * this adapter only supplies the candidates and stores the result, so the rule
  * cannot drift from the knife / merge / drill id-reuse convention (単一真実源).
+ *
+ * `prior` は削る前の輪。輪の id を残す（{@link keepRingIds}。B682）。
  */
 function shapeFromMultiPolygon(
   mp: GeoMultiPolygon,
   nextVertexId: () => VertexId,
   nextRingId: () => RingId,
   weld: WeldIndex,
+  prior: readonly PriorRing[],
 ): { shape: ReturnType<typeof createShape>; vertices: Vertex[] } | undefined {
   const vertices: Vertex[] = [];
   const raws: RawRing[] = [];
@@ -114,7 +118,7 @@ function shapeFromMultiPolygon(
   if (raws.length === 0) return undefined;
   // 輪の親は包含で決める。穴の中の飛び地は差分では独立の片になるので、片の順のまま組むと最上位の
   // 領土が穴の中に重なる形で確定する（分け残しと同じ組み立て）。
-  return { shape: createShape(nestRingsByContainment(raws)), vertices };
+  return { shape: createShape(nestRingsByContainment(keepRingIds(raws, prior))), vertices };
 }
 
 interface MidEdgeCutCorner {
@@ -399,7 +403,8 @@ export function applyResolutionAt(
       referencedVertexBodies(adjust, vertices),
       ...enclosingDirectDomains(byId, adjustId).map((dd) => referencedVertexBodies(dd, vertices)),
     ]);
-    const built = shapeFromMultiPolygon(subtracted.shape, nextVertexId, nextRingId, weld);
+    const prior = priorRingsOf(adjust.shape, (id) => getVertex(vertices, id)?.coordinate);
+    const built = shapeFromMultiPolygon(subtracted.shape, nextVertexId, nextRingId, weld, prior);
     if (built === undefined) return undefined;
     // 保存して読み直した形の面積を確かめる。崩れた形を書くと偽の重なりが出て、やめるしかなくなる。
     if (!shapeKeepsArea(built.shape, built.vertices, subtracted.area)) return undefined;
@@ -682,6 +687,7 @@ function trialFace(
     () => asVertexId(`trial-v${String((n += 1))}`),
     () => asRingId(`trial-r${String((n += 1))}`),
     NO_WELD,
+    [],
   );
   if (built === undefined || !shapeKeepsArea(built.shape, built.vertices, subtracted.area)) return undefined;
   const feature = withLeafShape(adjust, built.shape);

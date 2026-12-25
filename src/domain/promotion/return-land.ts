@@ -71,7 +71,7 @@ import type { Shape } from '../ring';
 import type { Calendar } from '../time/calendar';
 import { compare, intervalsOverlap, isWithin, sortUniqueTimes } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
-import { createVertex, createVertexStore, type Vertex, type VertexStore } from '../vertex';
+import { createVertex, createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
 import { vertexCoordKey } from '../vertex-weld';
 
 import { cutOwnedSeries } from '../affiliation/direct-domain-records';
@@ -96,6 +96,7 @@ import {
 import { buildDirectDomainShape } from './direct-domain';
 import { shareDirectDomainCrossings } from './direct-domain-crossings';
 import { deterministicMint } from './materialize-over-time';
+import { priorRingsOf } from './ring-identity';
 import { mergeAcrossSeam, sameLandAcrossSeam, shapeKeepsArea, subtractAcrossSeam, uniteAcrossSeam } from './subtract-across-seam';
 import {
   belongsOnOutline,
@@ -613,7 +614,7 @@ function planSpan(
     // 返す土地から残る州を引いた結果、その角が現れることがある。採番より先にその体を使う。
     ...occupied.flatMap(verticesOfShape).filter((v) => !citedElsewhere(year.neighbours, v)),
   ];
-  const built = minted.build(land, reuse);
+  const built = minted.build(land, reuse, toLeaf ? undefined : directDomain);
   if (built === undefined || area === undefined || !shapeKeepsArea(built.shape, built.vertices, area)) return undefined;
   const shared = shareNeighbourVertices(
     { shape: built.shape, store: createVertexStore(built.vertices) },
@@ -683,7 +684,12 @@ function addCitedIds(index: HistoryIndex, id: FeatureId, span: TimeInterval, cal
 interface MintedVertices {
   readonly ids: ReadonlySet<VertexId>;
   readonly at: (place: WorldCoordinate) => Vertex;
-  readonly build: (land: GeoMultiPolygon, reuse: readonly Vertex[]) => ReturnType<typeof buildDirectDomainShape>;
+  /** `prior` は、同じ地物の組み直す前の形（輪の id を残す。`ring-identity.ts`）。上位領域が 1 枚の面に戻るときは渡さない。 */
+  readonly build: (
+    land: GeoMultiPolygon,
+    reuse: readonly Vertex[],
+    prior: RecordedShape | undefined,
+  ) => ReturnType<typeof buildDirectDomainShape>;
 }
 
 function mintedVertices(mint: (prefix: string) => string): MintedVertices {
@@ -700,13 +706,14 @@ function mintedVertices(mint: (prefix: string) => string): MintedVertices {
       ids.add(fresh.id);
       return fresh;
     },
-    build: (land, reuse) => {
+    build: (land, reuse, prior) => {
       const known = [...reuse, ...byPlace.values()];
       const knownIds = new Set(known.map((v) => v.id));
       const built = buildDirectDomainShape(
         land,
         { nextVertexId: () => asVertexId(mint('v')), nextRingId: () => asRingId(mint('r')) },
         known,
+        prior === undefined ? [] : priorRingsOf(prior.shape, (id) => getVertex(prior.store, id)?.coordinate),
       );
       for (const v of built?.vertices ?? []) {
         if (knownIds.has(v.id)) continue;
@@ -1167,7 +1174,7 @@ function planCarve(
     if (!fitsYear(recorded, directDomain, pieces, present)) continue;
     return { kind: 'widen', span, directDomainId, shape: recorded.shape, vertices: verticesOfShape(recorded) };
   }
-  const built = minted.build(carved.shape, reuse);
+  const built = minted.build(carved.shape, reuse, directDomain);
   if (built === undefined || !shapeKeepsArea(built.shape, built.vertices, carved.area)) return undefined;
   return { kind: 'widen', span, directDomainId, shape: built.shape, vertices: built.vertices };
 }
