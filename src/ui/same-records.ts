@@ -67,7 +67,7 @@ export function sameLeafShape(a: LeafFeature, aStore: VertexStore, b: LeafFeatur
 /**
  * 2つの面の輪郭が座標と入れ子まで同じか。重なりの解決では同じ点に頂点を新しく
  * 採番することがあるので、移動の結果の知らせにはこちらも使う。頂点の数・並び・輪の
- * 種類・親の輪は照合し、近似面積では同じにしない。体が引けない形は同じと断定しない。
+ * 種類・世界を一周する輪の内側の極・親の輪は照合し、近似面積では同じにしない。体が引けない形は同じと断定しない。
  */
 export function sameLeafCoordinates(a: LeafFeature, aStore: VertexStore, b: LeafFeature, bStore: VertexStore): boolean {
   const key = (leaf: LeafFeature, store: VertexStore): string | undefined => {
@@ -85,7 +85,7 @@ export function sameLeafCoordinates(a: LeafFeature, aStore: VertexStore, b: Leaf
     for (const ring of leaf.shape.rings) {
       const parent = ring.parentRingId === undefined ? null : cycles.get(ring.parentRingId);
       if (parent === undefined) return undefined;
-      keys.push(JSON.stringify([ring.kind, cycles.get(ring.id), parent]));
+      keys.push(JSON.stringify([ring.kind, ring.circlingSide ?? null, cycles.get(ring.id), parent]));
     }
     return JSON.stringify(keys.sort());
   };
