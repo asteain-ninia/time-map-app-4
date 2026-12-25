@@ -81,6 +81,20 @@ describe('3. 和・差・積', () => {
     expect(kinds(ok(combineWorldAreas('union', rest, inner)))).toEqual(['north']);
   });
 
+  it('2 つの一周の輪に挟まれた土地で、外周・穴の引き継ぎでも赤道からの距離でも決まらない同点なら、南側の輪が外周になる', () => {
+    const between = ok(
+      combineWorldAreas(
+        'intersection',
+        land(circlingRing(points([0, -25]), 'north')),
+        land(circlingRing(points([0, 25]), 'south')),
+      ),
+    );
+    expect(worldAreaDeg2(between)).toBeCloseTo(360 * 50, 9);
+    expect(between).toHaveLength(1);
+    expect(between[0]!.outer.points.map((p) => p.lat)).toEqual([-25]);
+    expect(between[0]!.holes.map((hole) => hole.points.map((p) => p.lat))).toEqual([[25]]);
+  });
+
   it('一周と普通: 東西の端をまたぐ面を足す・引く・穴をあける・島を作る', () => {
     const joined = ok(combineWorldAreas('union', cap, land(box(170, 30, -170, 60))));
     expect(kinds(joined)).toEqual(['north']);
