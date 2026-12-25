@@ -1159,6 +1159,9 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       reportUnsharedSeams: (count: number) => {
         statusMessagesRef.current?.noticeAfter(REPAIR_STRINGS.unsharedSeams(count));
       },
+      reportBrokenTerritoryRings: (count: number) => {
+        statusMessagesRef.current?.noticeAfter(REPAIR_STRINGS.brokenTerritoryRings(count));
+      },
       // A3: 未保存警告の「保存して続行」も上書き確認を通す。実体は下の runGuardedSave
       // （ports から作るので参照の輪を ref で切る）。ここへ来る時点で既に破壊的置換の
       // ラッチを握っているので、確認はラッチを取り直さない。

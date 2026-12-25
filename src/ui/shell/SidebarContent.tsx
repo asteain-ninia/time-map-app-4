@@ -553,7 +553,7 @@ function PropertyPanelHost<S>(props: {
   // 絞り込み（個別非表示など）も持ち主の入力（B42: 隠れた持ち主の代わりに見えている地物が引く）。
   const filter = useStore(store, (s) => s.filter);
 
-  // FR-81 / 現状.md §5「owner lookup の結線」(S4b root fix): the panel's `ownerLookup`
+  // FR-81 / 技術方針.md §6.3 (S4b root fix): the panel's `ownerLookup`
   // resolves each selected vertex to its OWNING feature so a vertex-only selection
   // (no active feature) shows that feature's properties (ContextFeature). Before this
   // wiring the host passed NO lookup, so the panel fell back to the EMPTY lookup and

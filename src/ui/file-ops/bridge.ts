@@ -136,6 +136,7 @@ export interface FileOpsHost {
   readonly reportOwnSeriesMoved?: (count: number) => void;
   /** B324: 開いた記録の共有頂点でつながっていない境界の件数。 */
   readonly reportUnsharedSeams?: (count: number) => void;
+  readonly reportBrokenTerritoryRings?: (count: number) => void;
   /**
    * 未保存警告の「保存して続行」から呼ばれる保存（A3）。**上書き確認を通す**ので
    * `save` とは別の口にしてある: これまでこの枝だけが確認を素通りして、読み込み元の
@@ -340,6 +341,7 @@ export function buildFileCommandPorts(host: FileOpsHost): FileCommandPorts {
     ...(host.reportRepairKept === undefined ? {} : { reportRepairKept: host.reportRepairKept }),
     ...(host.reportOwnSeriesMoved === undefined ? {} : { reportOwnSeriesMoved: host.reportOwnSeriesMoved }),
     ...(host.reportUnsharedSeams === undefined ? {} : { reportUnsharedSeams: host.reportUnsharedSeams }),
+    ...(host.reportBrokenTerritoryRings === undefined ? {} : { reportBrokenTerritoryRings: host.reportBrokenTerritoryRings }),
   };
 }
 
