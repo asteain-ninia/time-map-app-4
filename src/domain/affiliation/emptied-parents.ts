@@ -273,8 +273,7 @@ export function planIntervalEmptiedParents(
 /**
  * `featureId` を `at` に載せている記録の、`at` から効く終わりまでの区間。記録が無ければ undefined。確定が書き換える
  * 記録の範囲なので、その年に存在するかは問わない。記録は、結ぶの確定が
- * 結ぶ対象を消す・書き換えるときと同じ探し方（`findHistoryContainingIn`）で引く。結ぶの確定は、結ぶ対象の
- * 元の上位領域の子の並びを揃える範囲もこれで取る。
+ * 結ぶ対象を消す・書き換えるときと同じ探し方（`findHistoryContainingIn`）で引く。
  */
 export function recordWindowAt(
   histories: readonly FeatureHistory[],

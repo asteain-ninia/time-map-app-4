@@ -135,7 +135,7 @@ export interface ConflictPending {
   readonly clearVertexOwner?: FeatureId;
   /**
    * 止まっていたのが **面・線・点の追加** なら、その新しい地物の id。板を通った確定でも、
-   * 直接の確定と同じ入口（集約地物の下位領域の並びを揃える）を通すために使う。ほかの道具では無い。
+   * 直接の確定と同じ入口（上位領域を整えられなかったら言う）を通すために使う。ほかの道具では無い。
    */
   readonly addedFeatureId?: FeatureId;
 }
@@ -365,7 +365,7 @@ export function useConflictHandlers({
         anchorTime: proposal.anchorTime,
         // 教訓 5.11: promote the added feature once the conflict commit lands.
         preference: { featureId: proposal.featureId },
-        // 板を通った確定も、追加の確定と同じ入口（子の並びを揃える）を通す。
+        // 板を通った確定も、追加の確定と同じ入口を通す。
         addedFeatureId: proposal.featureId,
         ...(unperformed !== undefined ? { unperformedRequest: unperformed } : {}),
         ...(resumeDrawing !== undefined
