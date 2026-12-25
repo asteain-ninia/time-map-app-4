@@ -1366,15 +1366,36 @@ function detectForbiddenSharedVertices(
  * per distinct anchor time-slice.
  */
 export function checkConsistency(project: DomainProject, calendar: Calendar): ConsistencyReport {
-  return runConsistency(project, calendar, true);
+  return runConsistency(project, calendar, NOTICES.All);
 }
 
 /** 修復の繰り返しで必要なのは従来の修復の行だけ。知らせは最終的に開く記録で一度数える。 */
 export function checkRepairConsistency(project: DomainProject, calendar: Calendar): ConsistencyReport {
-  return runConsistency(project, calendar, false);
+  return runConsistency(project, calendar, NOTICES.None);
 }
 
-function runConsistency(project: DomainProject, calendar: Calendar, includeNotices: boolean): ConsistencyReport {
+/**
+ * ファイルを開くときの検査。{@link checkConsistency} との違いは、知らせ（`notices`）のうち、数えるのに時間のかかる
+ * 共有頂点でつながっていない境を入れないことだけ。境は、開いた記録を画面に出した後で
+ * {@link detectUnsharedSeamInconsistencySteps} を区切りながら回して数える（`ui/file-ops/file-commands.ts`）。
+ */
+export function checkOpenConsistency(project: DomainProject, calendar: Calendar): ConsistencyReport {
+  return runConsistency(project, calendar, NOTICES.WithoutUnsharedSeams);
+}
+
+/** 検査の報告に入れる知らせの範囲。 */
+const NOTICES = {
+  /** 知らせを入れない。 */
+  None: 'none',
+  /** すぐ数えられる知らせだけを入れる（数えるのに時間のかかる、共有頂点でつながっていない境を除く）。 */
+  WithoutUnsharedSeams: 'without-unshared-seams',
+  /** 全部の知らせを入れる。 */
+  All: 'all',
+} as const;
+
+function runConsistency(
+  project: DomainProject, calendar: Calendar, include: (typeof NOTICES)[keyof typeof NOTICES],
+): ConsistencyReport {
   const inconsistencies: Inconsistency[] = [];
 
   // (f) time conflicts: one pass per feature series.
@@ -1413,7 +1434,11 @@ function runConsistency(project: DomainProject, calendar: Calendar, includeNotic
     inconsistencies.push(...checkTimeSlice(project.histories, atTime, calendar, memo, everPresent));
   }
 
-  const notices = includeNotices ? finishProcessSteps(unsharedSeamRowSteps(project.histories, times, calendar)) : [];
+  // 知らせは、すぐ数えられるもの（`NOTICES.None` のときだけ入れない）と、境（`NOTICES.All` のときだけ入れる）に分かれる。
+  // すぐ数えられる知らせは、いまは無い。
+  const notices = include === NOTICES.All
+    ? finishProcessSteps(unsharedSeamRowSteps(project.histories, times, calendar))
+    : [];
   return { ok: inconsistencies.length === 0, inconsistencies, ...(notices.length > 0 ? { notices } : {}) };
 }
 

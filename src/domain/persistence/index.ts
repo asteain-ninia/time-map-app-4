@@ -110,6 +110,7 @@ export {
   type ConsistencyReport,
   checkConsistency,
   checkRepairConsistency,
+  checkOpenConsistency,
   detectRecordsOutsideOwnSeries,
   detectUnsharedSeamInconsistencies,
   detectUnsharedSeamInconsistencySteps,

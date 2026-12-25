@@ -76,7 +76,7 @@ it.each(['menu','drop','backup'] as const)('%s: 予約の口があれば、開�
   expect(reportUnsharedSeams).toHaveBeenCalledWith(1);
 });
 
-it('開くときの検査は修復の行だけを数え、知らせだけの行を数えない',()=>{
+it('開くときの検査は、共有頂点でつながっていない境を数えない',()=>{
   const {host}=setup();
   const ports=buildFileCommandPorts(host);
   const a=leafTile('A',0,0,10,10),b=leafTile('B',10,0,10,10);

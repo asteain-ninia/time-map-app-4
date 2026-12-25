@@ -14,7 +14,7 @@
 
 import type { Calendar } from '../../domain/time/calendar';
 import {
-  checkRepairConsistency,
+  checkOpenConsistency,
   manifestToProject,
   type ConsistencyReport,
   type DomainProject,
@@ -328,10 +328,10 @@ export function buildFileCommandPorts(host: FileOpsHost): FileCommandPorts {
       void host.api.endBackupChoice().catch(() => undefined);
     },
     toProject,
-    // 開くかどうかは修復の行だけで決まる。知らせだけの行（共有頂点でつながっていない境。B324）は数えるのに時間が
-    // かかるので、ここでは数えず、反映の後に区切りながら数える（file-commands.ts の completeLoad）。
+    // 知らせのうち、共有頂点でつながっていない境（B324）だけは、数えるのに時間がかかるのでここでは数えない。反映の
+    // 後に区切りながら数える（file-commands.ts の completeLoad）。
     checkConsistency: (project: DomainProject, calendar: Calendar): ConsistencyReport =>
-      checkRepairConsistency(project, calendar),
+      checkOpenConsistency(project, calendar),
     calendar: host.calendar,
     promptRepair: host.promptRepair,
     reflectProject: host.reflectProject,

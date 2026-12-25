@@ -146,8 +146,8 @@ export interface FileCommandPorts {
   /** Deserialize the parsed manifest to a domain project (persistence-internal seam). */
   readonly toProject: (parse: Extract<LoadStep, { kind: 'reflect-direct' }>['parse']) => DomainProject;
   /**
-   * Run U14's load-time consistency check over the project (FR-106). 使うのは修復の行（`inconsistencies`）だけ。
-   * 知らせだけの行（`notices`）は読まない。開いた記録の知らせは、反映の後に数える（{@link runAfterReflect}）。
+   * Run U14's load-time consistency check over the project (FR-106). 知らせ（`notices`）に、共有頂点でつながって
+   * いない境は入れない（`checkOpenConsistency`）。境は、反映の後に数える（{@link runAfterReflect}）。
    */
   readonly checkConsistency: (project: DomainProject, calendar: Calendar) => ConsistencyReport;
   readonly calendar: Calendar;
@@ -268,12 +268,12 @@ async function completeLoad(ports: FileCommandPorts, transport: LoadTransport, a
   };
   const report = ports.checkConsistency(project, ports.calendar);
   /**
-   * 記録を変えない知らせを、反映した記録 `opened` で数えて言う。反映の直後に、どの経路（そのまま開く・修復して開く・
-   * 修復をやり直して開く）もここ 1 か所を呼ぶ。選んだ修復で件数が変わることがあるので、検査の報告（`report.notices`）
-   * からは数えない。共有頂点でつながっていない境（B324）だけは、数えるのに時間がかかるので画面に出した後へ回す
-   * （開くのを待たせない）。知らせは状態行の後ろへ続けるので、すぐ言う知らせと後から届く知らせは互いを消さない。
+   * 共有頂点でつながっていない境（B324）を、反映した記録 `opened` で数えて言う。反映の直後に、どの経路（そのまま
+   * 開く・修復して開く・修復をやり直して開く）もここ 1 か所を呼ぶ。選んだ修復で件数が変わることがあるので、修復の前の
+   * 検査の報告からは数えない。数えるのに時間がかかるので、画面に出した後へ回す（開くのを待たせない）。知らせは
+   * 状態行の後ろへ続けるので、反映の直後に言うほかの知らせと、後から届くこの知らせは、互いを消さない。
    */
-  const reportNoticesOf = (opened: DomainProject): void => {
+  const reportUnsharedSeamsOf = (opened: DomainProject): void => {
     const reportCount = ports.reportUnsharedSeams;
     if (reportCount === undefined) return;
     const steps = detectUnsharedSeamInconsistencySteps(opened.histories, ports.calendar);
@@ -294,7 +294,7 @@ async function completeLoad(ports: FileCommandPorts, transport: LoadTransport, a
       ports.reflectProject(project, transport.ok ? transport.path : '');
     }
     reportOwnSeries();
-    reportNoticesOf(project);
+    reportUnsharedSeamsOf(project);
     return;
   }
   if (step.kind !== LOAD_STEP.Repair) return; // unreachable for an Ok parse
@@ -312,7 +312,7 @@ async function completeLoad(ports: FileCommandPorts, transport: LoadTransport, a
     ports.reflectProject(applied.project, transport.ok ? transport.path : '', { repaired: true });
     reportOutcome(ports, applied.discardedRecords, applied.kept);
     reportOwnSeries();
-    reportNoticesOf(applied.project);
+    reportUnsharedSeamsOf(applied.project);
     return;
   }
   if (applied.outcome === REPAIR_OUTCOME.Unresolved) {
@@ -345,7 +345,7 @@ async function completeLoad(ports: FileCommandPorts, transport: LoadTransport, a
       ports.reflectProject(retried.project, transport.ok ? transport.path : '', { repaired: true });
       reportOutcome(ports, applied.discardedRecords + retried.discardedRecords, retried.kept);
       reportOwnSeries();
-      reportNoticesOf(retried.project);
+      reportUnsharedSeamsOf(retried.project);
       return;
     }
     // BUG #5: the SECOND attempt is ALSO Unresolved (or Incomplete, which cannot

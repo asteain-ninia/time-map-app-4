@@ -8,6 +8,7 @@ import { expect, it } from 'vitest';
 import { getCalendar } from '../time/calendar';
 import {
   checkConsistency,
+  checkOpenConsistency,
   detectUnsharedSeamInconsistencies,
   detectUnsharedSeamInconsistencySteps,
   distinctAnchorTimes,
@@ -67,9 +68,12 @@ it('読み込みの検査の知らせの行も、区切りながら数えた行�
     const histories = randomSeamHistories(seed, seed % 20 === 0);
     const rows = detectUnsharedSeamInconsistencies(histories, CAL);
     expect(stepThrough(detectUnsharedSeamInconsistencySteps(histories, CAL)).value).toEqual(rows);
-    const report = checkConsistency({ histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP }, CAL);
+    const project = { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+    const report = checkConsistency(project, CAL);
     expect(report.notices ?? []).toEqual(rows);
     expect(rows.length).toBeGreaterThan(0);
+    // 開くときの検査は、修復の行は同じで、境の知らせだけを入れない。
+    expect(checkOpenConsistency(project, CAL)).toEqual({ ok: report.ok, inconsistencies: report.inconsistencies });
   }
 });
 
