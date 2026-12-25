@@ -41,6 +41,7 @@ import { featuresAt, verticesAt } from '../live-lookup';
 import { buildDeleteAnchorIntent, buildSetEndIntent, type AnchorIntervalEditIntent } from '../property/index';
 import { commitMove } from '../reparent/fixtures-commit-move';
 import { COMMAND_ID } from '../shell/commands';
+import { mergeEmptiedNotice } from './merge-emptied-notice';
 import type { SessionStore } from '../state/store';
 
 const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
@@ -256,6 +257,32 @@ describe('合体で、どの年にも存在しなくなった上位領域', () =
     expect(existsIn(merged, 'P')).toEqual([]);
     expect(existsIn(merged, 'd')).toEqual(['1300-1400']);
     expectClean(merged);
+  });
+});
+
+describe('結合のダイアログの予告', () => {
+  it('前から途中の年に存在しない連合が、合体した年から続けて存在しなくなるとき、「再び失う」とは言わない', () => {
+    // 連合 U ＞ 国 Q。Q の州は c（1250 年で終わる）と a（1300 年から）で、1250〜1300 年は Q も U も存在しない。
+    const c = leafTile('c', 0, 0, 10, 10, 'Q');
+    const b = leafTile('b', 10, 0, 10, 10, undefined, [c]);
+    const a = leafTile('a', 30, 0, 10, 10, 'Q');
+    const before = project([
+      history('U', [{ year: 1000, features: [aggregate('U', ['Q'])], vertices: [] }]),
+      history('Q', [
+        { year: 1000, features: [aggregate('Q', ['c'], 'U')], vertices: [] },
+        { year: 1250, features: [aggregate('Q', [], 'U')], vertices: [] },
+        { year: 1300, features: [aggregate('Q', ['a'], 'U')], vertices: [] },
+      ]),
+      history('c', [{ year: 1000, end: 1250, features: [c.feature], vertices: c.vertices }]),
+      history('b', [{ year: 1000, features: [b.feature], vertices: b.vertices }]),
+      history('a', [{ year: 1300, features: [a.feature], vertices: a.vertices }]),
+    ]);
+    expect(checkConsistency(before, calendar).inconsistencies).toEqual([]);
+    expect(existsIn(before, 'U')).toEqual(['1000-1250', '1300-']);
+    expect(mergeEmptiedNotice(before.histories, featuresAt(before, Y(1200)), [fid('Q'), fid('b')], undefined, Y(1200), calendar)).toEqual([
+      '「agg-U」は下位領域をすべて失うため、この年から存在しなくなります。',
+    ]);
+    expect(existsIn(commitMerge(before, Y(1200), ['Q', 'b'], parentNone), 'U')).toEqual(['1000-1200']);
   });
 });
 

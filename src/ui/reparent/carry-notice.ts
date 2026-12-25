@@ -155,13 +155,17 @@ export function emptiedParentLines(
   const events: { readonly featureId: FeatureId; readonly at: TimePoint; readonly kind: Kind }[] = [];
   for (const p of plans) {
     let disappeared = false;
+    let previous = at;
     for (const iv of p.lost) {
       if (p.emptiedAtStart && compare(iv.start, at, calendar) === 0) {
         disappeared = true;
         continue;
       }
-      events.push({ featureId: p.featureId, at: iv.start, kind: disappeared ? 'again' : 'later' });
+      // 前に消えてから一度も戻っていない（あいだの年は確定の前から存在しない）なら、消えたままなので言わない。
+      const back = p.returns.some((r) => compare(previous, r, calendar) < 0 && compare(r, iv.start, calendar) <= 0);
+      if (!disappeared || back) events.push({ featureId: p.featureId, at: iv.start, kind: disappeared ? 'again' : 'later' });
       disappeared = true;
+      previous = iv.start;
     }
     for (const back of p.returns) events.push({ featureId: p.featureId, at: back, kind: 'returns' });
   }
