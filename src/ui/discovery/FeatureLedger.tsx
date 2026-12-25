@@ -31,9 +31,10 @@ import {
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
+import { featureDisplayNameIn, latestRecordedNames } from '../../domain/editing/containing-history';
 import { featureDisplayName, visibleFeatureName } from '../../domain/feature';
 import { buildForest, descendantIds, walkToRoot } from '../../domain/hierarchy/forest';
-import type { FeatureId } from '../../domain/ids';
+import { idToString, type FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/index';
 import type { TimePoint } from '../../domain/time/time-point';
 import { getCalendar } from '../../domain/time/calendar';
@@ -748,13 +749,19 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
       hiddenCache.set(key, map);
       return map;
     };
+    const calendar = getCalendar(root.settings.calendarId);
+    let latest: ReadonlyMap<FeatureId, string> | undefined;
+    const latestNames = (): ReadonlyMap<FeatureId, string> =>
+      (latest ??= latestRecordedNames(root.histories, calendar));
     for (const history of root.histories) {
       for (const entry of history.series.entries) {
         const owner = entry.anchor.snapshot.features.find((f) => f.id === history.featureId);
+        // 形の無い年の行は、名前を記録から引く（仮決定 74。B631）。
         const name =
-          owner === undefined
-            ? (history.featureId as unknown as string)
-            : featureDisplayName(owner);
+          owner !== undefined
+            ? featureDisplayName(owner)
+            : (featureDisplayNameIn(root.histories, history.featureId, entry.start, calendar, latestNames) ??
+              idToString(history.featureId));
         const label = LEDGER_STRINGS.historyRowLabel(formatTimePoint(entry.start), name);
         total += 1;
         if (query !== '' && !foldForFilter(label).includes(query)) continue;
