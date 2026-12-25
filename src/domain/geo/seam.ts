@@ -691,6 +691,32 @@ export function commonLonFrame(
       intervals.push({ start, end: quantizeScalar(start + width) });
     }
   }
+  return frameFromIntervals(intervals, quantizeScalar);
+}
+
+/**
+ * 既に連続した経度の区間から、覆わない最も広い空白の真裏を選ぶ。
+ * 視点合わせは集合演算とは違って座標を目盛りへ丸めず、点（幅0）と開いた線の範囲も扱う。
+ * 区間の中身は覆われているので、区間の両端だけを点として扱ってはならない。
+ */
+export function commonLonFrameForSpans(
+  spans: readonly { readonly minLon: number; readonly maxLon: number }[],
+): LonFrame {
+  const intervals: { start: number; end: number }[] = [];
+  for (const span of spans) {
+    const width = span.maxLon - span.minLon;
+    if (width >= LONGITUDE_PERIOD) return { ref: 0, wraps: true };
+    const start = wrapLonDeg(span.minLon);
+    intervals.push({ start, end: start + width });
+  }
+  return frameFromIntervals(intervals, (value) => value);
+}
+
+/** 同じ円周上の区間の走査。集合演算の格子丸めとカメラの座標そのものを混ぜない。 */
+function frameFromIntervals(
+  intervals: { start: number; end: number }[],
+  round: (value: number) => number,
+): LonFrame {
   if (intervals.length === 0) return { ref: 0, wraps: false };
   intervals.sort((a, b) => a.start - b.start || a.end - b.end);
 
@@ -709,8 +735,8 @@ export function commonLonFrame(
         reach >= first + LONGITUDE_PERIOD &&
         reach < first + 2 * LONGITUDE_PERIOD
       ) {
-        const width = quantizeScalar(start - reach);
-        const at = quantizeScalar(wrapLonDeg(reach));
+        const width = round(start - reach);
+        const at = round(wrapLonDeg(reach));
         if (width > bestWidth || (width === bestWidth && width > 0 && at < bestStart)) {
           bestWidth = width;
           bestStart = at;
