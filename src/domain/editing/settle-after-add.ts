@@ -472,7 +472,7 @@ export function settleParentAfterAdd(
   let parentId = child.parentId;
   if (parentId === undefined) return root;
   const stay = dissolvedStayAt(root.histories, parentId, at, calendar);
-  if (stay !== undefined) return settleInsideDissolved(root, childId, parentId, at, stay.returnsAt, calendar);
+  if (stay !== undefined) return settleInsideDissolved(root, childId, parentId, at, stay.stopsAt, calendar);
   let parent = featureRecordAtIn(root.histories, parentId, at, calendar);
   if (parent === undefined) return root;
 
@@ -491,21 +491,21 @@ export function settleParentAfterAdd(
 
 /**
  * 解散の年の直轄領 `ownerId` の中に描いた面の後始末。その年の `ownerId` はふつうの最上位の地物なので、ふつうの面の中に
- * 描いたときと同じく、`ownerId` を集約地物 ＋ 直轄領に作り替える。上位領域が戻る年 `returnsAt` からは `ownerId` が
- * 直轄領に戻るので、新しい面をその上位領域の下位領域にして、`ownerId` から引く（直轄領の中に描いたときと同じ）。
+ * 描いたときと同じく、`ownerId` を集約地物 ＋ 直轄領に作り替える。`ownerId` がまた直轄領の記録で存在する年 `stopsAt` からは、
+ * 新しい面をその上位領域の下位領域にして、`ownerId` から引く（直轄領の中に描いたときと同じ）。
  */
 function settleInsideDissolved(
   root: DomainProject,
   childId: FeatureId,
   ownerId: FeatureId,
   at: TimePoint,
-  returnsAt: TimePoint | null,
+  stopsAt: TimePoint | null,
   calendar: Calendar,
 ): DomainProject {
   let histories = releaseDissolvedAt(root.histories, [ownerId], at, calendar);
-  const back = returnsAt === null ? undefined : featureRecordAtIn(histories, ownerId, returnsAt, calendar)?.parentId;
-  if (returnsAt !== null && back !== undefined) {
-    histories = repointParentWithin(histories, [childId], ownerId, back, [{ start: returnsAt, end: null }], calendar);
+  const back = stopsAt === null ? undefined : featureRecordAtIn(histories, ownerId, stopsAt, calendar)?.parentId;
+  if (stopsAt !== null && back !== undefined) {
+    histories = repointParentWithin(histories, [childId], ownerId, back, [{ start: stopsAt, end: null }], calendar);
   }
   const settled = carveAndMaterialize({ ...root, histories }, childId, ownerId, calendar);
   return back === undefined ? settled : carveAndMaterialize(settled, childId, back, calendar);

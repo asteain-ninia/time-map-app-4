@@ -1,9 +1,7 @@
-// Public barrel for the U04 geodesy module (domain layer, pure, no external
-// geodesy library). Distance / length / area measured on the planet — the
-// ellipsoid of revolution given by the injected equator length + flattening (a
-// sphere when the flattening is 0) — never on the flat map (FR-05 / FR-14 /
-// FR-19 / FR-20 / FR-109, B325). World-seam (±360°) handling is shared from
-// ./longitude.
+// U04 測地モジュールの公開バレル。外部の測地ライブラリを使わない domain 層の純粋関数で構成される。
+// 距離・長さ・面積は平面地図上ではなく惑星上で計測する。
+// 惑星は注入された赤道長と扁平率による回転楕円体であり、扁平率 0 のときは球になる（FR-05 / FR-14 /
+// FR-19 / FR-20 / FR-109、B325）。日付変更線（±360°）の処理は ./longitude から共有する。
 
 export {
   type GeoParams,
@@ -31,9 +29,8 @@ export {
   multiPolygonAreaKm2,
 } from './geodesy';
 
-// U05: periodic-seam ring continuation, inverse normalization and ±360°
-// world-wrap replication — the single source of truth for treating rings across
-// the longitude seam (tech policy R3, FR-07 / FR-12).
+// U05: 日付変更線をまたぐリングの連続化、逆正規化、および ±360° の周回複製を提供する。
+// 経度の日付変更線をまたぐリングの扱いをここだけで決める（技術方針 R3、FR-07 / FR-12）。
 export {
   LONGITUDE_PERIOD,
   type WrapReplica,

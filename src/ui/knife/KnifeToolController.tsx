@@ -64,6 +64,7 @@ import {
   smallestPieceIndex,
   shouldCloseOnCircleClick,
   splitsIntoManyPieces,
+  summarizePieces,
   type SplitEditProposal,
 } from '../../domain/knife/index';
 import { formatAreaKm2 } from '../property/messages';
@@ -97,7 +98,7 @@ import { ADD_STRINGS } from '../add/strings';
 import { ADD_TOOL_KIND, type ParentCandidate } from '../../domain/add/index';
 
 import { InheritorModal } from './InheritorModal';
-import { KNIFE_STRINGS } from './strings';
+import { KNIFE_DIRECTION_LABEL, KNIFE_STRINGS } from './strings';
 import {
   KNIFE_FLOW,
   useKnifeTool,
@@ -533,6 +534,31 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     );
   }, [knife.state, targetShape, zoom, drawSink, style]);
 
+  // --- 分断線の確定。確定欄のボタンと Enter キーが、同じ条件と同じ処理を使う -------------
+  const drawingCut = knife.state.phase === KNIFE_PHASE.DrawingCut;
+  /**
+   * **分割の確定にも進行表示と二重クリックの関門を掛ける**（増分 7 の中身 9 の
+   * 未結線の解消）。分割の確定は実データで 2.5〜3.1 秒かかるのに、押しても画面が
+   * 動かないので「効かなかった」と読まれてもう 1 度押される。所属変更・まとめて種別と
+   * **同じ器**（`useDeferredCommit`）を通す ―― 押している間だけ確定ボタンの文言が
+   * 「分割しています…」に変わり、2 回目は走らない。
+   */
+  const knifeDeferred = useDeferredCommit(
+    props.commitScheduler === undefined ? undefined : { schedule: props.commitScheduler },
+  );
+  const confirmCut = knife.confirmCut;
+  const runConfirmCut = useCallback(() => {
+    knifeDeferred.run(() => confirmCut());
+  }, [knifeDeferred, confirmCut]);
+  // **分断線の点が足りないあいだは確定を押させない**（N-10「0 点でも押せる」）。開いた線は
+  // 2 点、閉じた線は 3 点（閉じられるのは 3 点からなので、閉じていれば常に足りている）。
+  // 理由は「次の一手」に出す（確定欄のすぐ左＝ボタンの脇）。
+  const cutClosed =
+    knife.state.phase === KNIFE_PHASE.DrawingCut &&
+    knife.state.line.kind === KNIFE_LINE_KIND.Closed;
+  const cutTooShort = drawingCut && !cutClosed && cutPoints < MIN_POINTS_TO_CUT;
+  const canConfirmCut = drawingCut && !cutTooShort && !knifeDeferred.busy;
+
   // --- Keyboard: Escape→cancel, Ctrl+Z→undo (FR-78). Active while a session runs, EXCEPT
   // while the U35 conflict modal owns the screen (ConflictPaused): there the MODAL owns Esc
   // (its own `useModalKeydown` → onConflictCancel → the tool steps back to the cut line, B491).
@@ -641,10 +667,15 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     },
     onOtherKey: (e) => {
       // ここから下は作図中の打鍵だけ。文字の欄の中は上の関門で既に降りている。
-      if (
-        knife.state.phase === KNIFE_PHASE.DrawingCut &&
-        undoesToolPoint(DRAFTING_TOOL.Knife, e)
-      ) {
+      if (!drawingCut) return;
+      // Enter は面・線の追加と同じく、作図中はいつも止める（点が足りない間に、焦点の残ったツールの
+      // ボタンが押されて分断線が消えないように）。
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        if (canConfirmCut) runConfirmCut();
+        return;
+      }
+      if (undoesToolPoint(DRAFTING_TOOL.Knife, e)) {
         e.preventDefault();
         knife.undoCutPoint();
       }
@@ -664,6 +695,8 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       unpromoteOwnTarget,
       knifeGuard,
       knife.inheritChosenByUser,
+      canConfirmCut,
+      runConfirmCut,
     ],
   });
 
@@ -783,6 +816,20 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     const shared = newPieces >= 2 ? KNIFE_STRINGS.sharedNameNote(newPieces) : '';
     return `${beyond}${shared}`;
   }, [enteringResult]);
+  // 名前を入れる欄にも、どの面に付ける名前かを地図の札と同じ番号で出す（B593）。
+  const inheritIndex =
+    knife.state.phase === KNIFE_PHASE.EnteringProperties ? knife.state.inheritIndex : undefined;
+  const namedPiecesNote = useMemo((): string | null => {
+    if (enteringResult === undefined) return null;
+    const pieces = enteringResult.pieces ?? [enteringResult.sideA, enteringResult.sideB];
+    const named = summarizePieces(pieces.map((p) => p.area)).filter((_, i) => i !== inheritIndex);
+    const only = named.length === 1 ? named[0] : undefined;
+    return KNIFE_STRINGS.namedPiecesNote(
+      only === undefined
+        ? named.map((s) => String(s.number))
+        : [KNIFE_STRINGS.pieceLabel(only.number, KNIFE_DIRECTION_LABEL[only.direction], null)],
+    );
+  }, [enteringResult, inheritIndex]);
   useEffect(() => {
     if (addDraft === undefined || !enteringProperties) return;
     const mine: AddDraftPrompt = {
@@ -800,6 +847,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       onSave: runKnifeSave,
       onCancel: knifeCancel,
       busyLabel: saveBusy ? KNIFE_STRINGS.committing : null,
+      note: namedPiecesNote,
       onDirtyChange: onPropertiesDirtyChange,
     };
     addDraft.set(mine);
@@ -815,6 +863,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     runKnifeSave,
     knifeCancel,
     saveBusy,
+    namedPiecesNote,
     onPropertiesDirtyChange,
   ]);
 
@@ -896,37 +945,11 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
   // **確定欄は 2 つで満杯**（176px ÷ U-8 の下限 60px）なので、［1 つ戻す］は設定欄へ
   // 差し込む（増分 3 の `add-undo` と同じ形）。testid は 1 つも変えていない（T-1）――
   // 役割は「分断線を確定する」「1 点戻す」「やめる」のままで、置き場だけが移った。
-  const drawingCut = knife.state.phase === KNIFE_PHASE.DrawingCut;
   // **断られた局面でも［キャンセル］を確定欄に出す**（増分 5 の手直し B3 / GPT #11）。
   // 旧版は断り文と［キャンセル］を **地図の中央の板**に出していて、その板が
   // `pointer-events: auto` で地図のクリックを奪っていた（K-2 の当事者）。板は消し、
   // 断り文は「次の一手」へ、［キャンセル］はここへ移す。
   const rejected = knife.flow === KNIFE_FLOW.Rejected;
-  /**
-   * **分割の確定にも進行表示と二重クリックの関門を掛ける**（増分 7 の中身 9 の
-   * 未結線の解消）。分割の確定は実データで 2.5〜3.1 秒かかるのに、押しても画面が
-   * 動かないので「効かなかった」と読まれてもう 1 度押される。所属変更・まとめて種別と
-   * **同じ器**（`useDeferredCommit`）を通す ―― 押している間だけ確定ボタンの文言が
-   * 「分割しています…」に変わり、2 回目は走らない。
-   */
-  const knifeDeferred = useDeferredCommit(
-    props.commitScheduler === undefined ? undefined : { schedule: props.commitScheduler },
-  );
-  const confirmCut = knife.confirmCut;
-  const runConfirmCut = useCallback(() => {
-    knifeDeferred.run(() => confirmCut());
-  }, [knifeDeferred, confirmCut]);
-  // **分断線の点が足りないあいだは確定を押させない**（N-10「0 点でも押せる」）。開いた線は
-  // 2 点、閉じた線は 3 点（閉じられるのは 3 点からなので、閉じていれば常に足りている）。
-  // 理由は「次の一手」に出す（確定欄のすぐ左＝ボタンの脇）。
-  const cutPointCount =
-    knife.state.phase === KNIFE_PHASE.DrawingCut
-      ? knife.state.line.points.length
-      : 0;
-  const cutClosed =
-    knife.state.phase === KNIFE_PHASE.DrawingCut &&
-    knife.state.line.kind === KNIFE_LINE_KIND.Closed;
-  const cutTooShort = drawingCut && !cutClosed && cutPointCount < MIN_POINTS_TO_CUT;
   const knifeCommit = useMemo(
     () =>
       drawingCut
@@ -935,7 +958,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
               id: 'confirm',
               testId: 'knife-confirm-cut',
               label: knifeDeferred.busy ? KNIFE_STRINGS.committing : KNIFE_STRINGS.confirmCut,
-              disabled: knifeDeferred.busy || cutTooShort,
+              disabled: !canConfirmCut,
               onClick: runConfirmCut,
             },
             {
@@ -983,7 +1006,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       enteringProperties,
       runConfirmCut,
       knifeDeferred.busy,
-      cutTooShort,
+      canConfirmCut,
       saveBusy,
       knife.cancel,
       knife.resumeFromRejected,
@@ -1035,7 +1058,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       // 帯の欄は 1 行で末尾が切れるので、**大事な順**に前から置く:
       // 押せない理由 → 2 つにしか分かれないこと → いつもの案内。
       const reason = cutTooShort
-        ? KNIFE_STRINGS.cutNeedsPoints(cutPointCount)
+        ? KNIFE_STRINGS.cutNeedsPoints(cutPoints)
         : '';
       const note =
         twoPiecesReason === null
@@ -1055,7 +1078,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     drawingCut,
     cutClosed,
     cutTooShort,
-    cutPointCount,
+    cutPoints,
     twoPiecesReason,
   ]);
   useToolBarChrome({

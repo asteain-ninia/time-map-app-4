@@ -81,6 +81,8 @@ export interface AddPropertyFormProps {
    */
   readonly busyLabel?: string | null;
   readonly busy?: boolean;
+  /** 欄の先頭に出す 1 文（`AddDraftPrompt.note`）。 */
+  readonly note?: string | null;
   /** 打ちかけの有無が変わったら呼ぶ（`AddDraftPrompt.onDirtyChange`）。 */
   readonly onDirtyChange?: (dirty: boolean) => void;
   readonly onFieldsChange?: () => void;
@@ -179,6 +181,11 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
 
       {/* 欄だけを巻き取る。［保存］はこの外に置き、窓が低くても区画の中に残す（B472）。 */}
       <div className="add-property-form__body" data-testid="add-form-body">
+        {props.note !== undefined && props.note !== null && (
+          <p className="add-property-form__note" data-testid="add-form-note">
+            {props.note}
+          </p>
+        )}
         {/* **欄が「まだ何も打っていない」と自分で名乗る**（`data-pristine`。増分 5 の手直し
             A2）。焦点がこの欄にあるあいだ、Escape は道具が受けて「やめる」になるが、
             **打ちかけがあるときだけ 1 度確認を出す** ―― 打った文字を黙って失わないためで、
@@ -346,6 +353,7 @@ export function addPromptToFormProps(prompt: AddDraftPrompt): AddPropertyFormPro
     onCancel: prompt.onCancel,
     busyLabel: prompt.busyLabel ?? null,
     busy: prompt.busy ?? false,
+    note: prompt.note ?? null,
     ...(prompt.onDirtyChange !== undefined ? { onDirtyChange: prompt.onDirtyChange } : {}),
     ...(prompt.initialName !== undefined ? { initialName: prompt.initialName } : {}),
     ...(prompt.initialKindLabel !== undefined ? { initialKindLabel: prompt.initialKindLabel } : {}),

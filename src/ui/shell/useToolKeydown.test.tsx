@@ -52,6 +52,24 @@ describe('B453: useToolKeydown',()=>{
     key(screen.getByTestId('range'),'Enter');
     expect(other).toHaveBeenCalledOnce();
   });
+  it('Tab で移ったオプションバーのボタンの Enter はボタンに渡し、マウスで押した後のボタンの Enter は道具が受ける',()=>{
+    const other=vi.fn();
+    render(<><div className="option-bar"><button data-testid="undo">1 つ戻す</button></div><button data-testid="tool">分割</button></>);
+    renderHook(()=>useToolKeydown({active:true,confirmOpen:null,escapeInEditable:false,onEscape:vi.fn(),onOtherKey:other,deps:[]}));
+    const undo=screen.getByTestId('undo');
+    expect(key(undo,'Enter').defaultPrevented).toBe(false);
+    expect(other).not.toHaveBeenCalled();
+    fireEvent.pointerDown(undo);
+    key(undo,'Enter');
+    expect(other).toHaveBeenCalledTimes(1);
+    key(undo,'Tab');
+    other.mockClear();
+    key(undo,'Enter');
+    expect(other).not.toHaveBeenCalled();
+    // オプションバーの外（ツールバーのボタンなど）に焦点が残っていても、作図の Enter である。
+    key(screen.getByTestId('tool'),'Enter');
+    expect(other).toHaveBeenCalledTimes(1);
+  });
   it('自分の確認を毎回読み、他の板/メニュー/IME は関門ありなら落とす。nullとは別',()=>{
     let open=false;
     const escape=vi.fn(),other=vi.fn();

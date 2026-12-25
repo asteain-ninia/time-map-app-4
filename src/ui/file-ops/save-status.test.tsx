@@ -33,6 +33,7 @@ import { StatusMessageStore } from '../shell/status-message';
 
 import { FileOpsController } from './FileOpsController';
 import { buildEmptyProject, type SaveStatus } from './save-context';
+import { OVERWRITE_STRINGS } from './strings';
 
 const CAL = getCalendar('gregorian');
 const LOADED_PATH = '/tmp/loaded.gimoza';
@@ -352,6 +353,28 @@ describe('保存の素性と結果をホストへ上げる（V12 の ①②③�
       expect(statusMessages.get()?.text).toBe('保存しました（loaded.gimoza）');
       expect(statusMessages.get()?.tone).toBe('success');
     });
+  });
+
+  it('保存はできてバックアップが作れなかったら、保存できたことに続けて知らせる（B612）', async () => {
+    const statusMessages = new StatusMessageStore();
+    let tick: (() => void) | null = null;
+    const { store, registry, api } = await renderWithLoadedProject({ statusMessages }, {
+      save: vi.fn(async (): Promise<SaveResponse> => ({ ok: true, path: LOADED_PATH, backupFailed: true })),
+      onAutoSaveTick: vi.fn((cb: () => void) => { tick = cb; return () => {}; }),
+    });
+
+    await dispatchSaveConfirming(registry);
+    const text = OVERWRITE_STRINGS.savedWithoutBackup('loaded.gimoza');
+    await waitFor(() => expect(statusMessages.get()).toMatchObject({ text, tone: 'neutral' }));
+    expect(text.startsWith('保存しました（loaded.gimoza）')).toBe(true);
+    expect(store.getState().projectDirty).toBe(false);
+
+    // 自動保存では、直前の結果を書き替えない（A4-c）。
+    statusMessages.clear();
+    await touch(store);
+    await act(async () => { tick?.(); });
+    await waitFor(() => expect(api.save).toHaveBeenCalledTimes(2));
+    expect(statusMessages.get()).toBeNull();
   });
 
   it('書き込みに失敗したら理由が状態行に出る（OS の警告ボックスではなく）', async () => {

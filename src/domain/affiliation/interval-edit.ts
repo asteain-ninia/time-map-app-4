@@ -923,9 +923,14 @@ export function livePresence(
 
 /**
  * 直轄領の系列を `before` から `after` へ編集したとき、記録はあるが存在しない区間 `absences`（編集の後。上位領域ごと）の
- * うち、ふつうの地物として存在させる区間。編集で新しくその状態になった年を含む区間と、終了年・開始年をその途中に
- * 打った区間は、利用者がその年まで・その年から居させた区間なので、区間の全部を入れる。編集と関係の無い区間は、存在しない
- * まま残す。終わりを、存在する年より前に打つ編集は断る。`absentBefore` は編集の前に存在しなかった区間の全部。純粋。
+ * うち、ふつうの地物として存在させる区間。編集と関係の無い年と、触っていない歴史の錨だけが覆う年は、存在しないまま残す
+ * （所有者の原則 2026-12-24）。
+ * - 開始年を区間の途中へ動かした: 動かした先の年から、区間の終わりまで（その年から途切れずに居させる）。
+ * - 終了年を区間の途中に打った: 区間の始まりから、その年まで（その年まで途切れずに居させる）。終わりを、存在する年より
+ *   前に打つ編集は断る。
+ * - 終了年を外した: その歴史の錨が覆う年の全部。
+ * - ほか（隣の歴史の錨を動かした・消したために広がった年など）: 編集で新しくその状態になった年だけ。
+ * `absentBefore` は編集の前に存在しなかった区間の全部。純粋。
  */
 function releasedByOwnEdit(
   before: AnchorSeries,
@@ -937,25 +942,26 @@ function releasedByOwnEdit(
   const gaps = mergeIntervals([...absences.values()].flat(), calendar);
   const present = mergeIntervals(subtractIntervals(presenceOf(after, calendar), gaps, calendar), calendar);
   const intervals: TimeInterval[] = [];
+  let cutShort = false;
   for (const gap of gaps) {
-    let edited = subtractIntervals([gap], absentBefore, calendar).length > 0;
-    for (const { anchor, start, end } of after.entries) {
+    intervals.push(...subtractIntervals([gap], absentBefore, calendar));
+    after.entries.forEach(({ anchor, start, end }, j) => {
       const i = before.entries.findIndex((b) => b.anchor.id === anchor.id);
       const was = before.entries[i];
-      if (was === undefined) continue;
-      if (compare(was.start, start, calendar) !== 0 && insideAny(start, [gap], calendar)) edited = true;
+      if (was === undefined) return;
+      const own = { start, end: effectiveEnd(after.entries, j, calendar) };
+      if (compare(was.start, start, calendar) !== 0 && insideAny(start, [gap], calendar)) intervals.push({ start, end: gap.end });
+      if (was.end !== null && end === null) intervals.push(...intersectIntervals([own], [gap], calendar));
       const endsInside = end !== null && compare(gap.start, end, calendar) < 0 &&
         (gap.end === null || compare(end, gap.end, calendar) <= 0);
       const endedAt = effectiveEnd(before.entries, i, calendar);
-      if (!endsInside || (endedAt !== null && compare(endedAt, end, calendar) === 0)) continue;
-      edited = true;
-      if (!present.some((iv) => iv.end !== null && compare(iv.end, gap.start, calendar) === 0)) {
-        return { ok: false, reason: { code: 'endNotAfterStart' } };
-      }
-    }
-    if (edited) intervals.push(gap);
+      if (!endsInside || (endedAt !== null && compare(endedAt, end, calendar) === 0)) return;
+      if (!present.some((iv) => iv.end !== null && compare(iv.end, gap.start, calendar) === 0)) cutShort = true;
+      intervals.push({ start: gap.start, end });
+    });
   }
-  return { ok: true, intervals };
+  if (cutShort) return { ok: false, reason: { code: 'endNotAfterStart' } };
+  return { ok: true, intervals: mergeIntervals(intervals, calendar) };
 }
 
 /**
@@ -2242,8 +2248,12 @@ export function planEnding(
     .filter(({ span }) => span.directDomainOf === featureId).map(({ childId }) => childId));
   const releasedDirectDomains = [...directDomains].flatMap((id): ReleasedDirectDomain[] => {
     if (!insideAny(at, directDomainReading(getIndex(), id, featureId).attached, calendar)) return [];
-    const stay = dissolvedStayIn(getFinalIndex(), id, at);
-    return stay === undefined ? [] : [{ featureId: id, returnsAt: stay.returnsAt }];
+    if (dissolvedStayIn(getFinalIndex(), id, at) === undefined) return [];
+    // 直轄領に戻る年は、この地物の直轄領になる年だけを言う（先に別の上位領域の直轄領になるなら、戻るとは言わない）。
+    const next = (parentId?: FeatureId): TimePoint | null =>
+      directDomainReading(getFinalIndex(), id, parentId).attached.find((iv) => compare(iv.start, at, calendar) > 0)?.start ?? null;
+    const [mine, any] = [next(featureId), next()];
+    return [{ featureId: id, returnsAt: mine !== null && any !== null && compare(mine, any, calendar) === 0 ? mine : null }];
   });
   return {
     promoted,

@@ -2,8 +2,9 @@
 //
 // 解散の年の直轄領は、記録では直轄領のまま上位領域を指し、読む側（`hierarchy/existence.ts` の決まり 3 の (c)）が、印と
 // 所属の無いふつうの最上位の地物と読む。直す確定は、その年から先の記録を、読んでいる姿のとおりふつうの地物にしてから書く。
-// 上位領域が後の年に戻るなら、戻る年から先は直轄領のままにして、直した中身も持ち込まない（所有者の原則 2026-12-24
-// 「触っていない歴史の錨に影響を与えない」）。隣の面情報と共有する境も、戻る年から直轄領と一緒に元へ戻る。
+// 直轄領が後の年にまた直轄領の記録で存在するなら（上位領域が戻る・別の上位領域の直轄領になる・途切れた後に戻る）、
+// その年から先は直轄領のままにして、直した中身も持ち込まない（所有者の原則 2026-12-24「触っていない歴史の錨に影響を
+// 与えない」）。隣の面情報と共有する境も、その年から直轄領と一緒に元へ戻る。
 //
 // 直轄領を選ばない確定（隣の頂点を動かす・重なりの解決で削る・上位領域の編集）は、ここを通らず、記録を直轄領のまま残す。
 // 純粋。
@@ -12,18 +13,23 @@ import { createAnchorEntry, effectiveEnd, normalizeSeries, withUniqueAnchorId, t
 import { recordInSeriesAt } from '../editing/containing-history';
 import { isDirectDomainLeaf } from '../feature';
 import { directDomainReading, existenceIndexOf, type ExistenceIndex } from '../hierarchy/existence';
-import type { AnchorId, FeatureId } from '../ids';
+import type { AnchorId, FeatureId, VertexId } from '../ids';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
-import { appendSnapMarks, sameSnapMark, type SnapMark } from '../snap-mark';
+import { appendSnapMarks, type SnapMark } from '../snap-mark';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 
 import { cutOwnedSeries, cutSeries, endRunAt, endRunInterval, insideAny, intersectIntervals, releaseDirectDomainWithin, splitSeriesAt } from './interval-edit';
 
-/** `at` に解散の年の地物として居る直轄領の、上位領域が戻って直轄領に戻る年（戻らなければ `returnsAt` は null）。 */
+/** `at` に解散の年の地物として居る直轄領を直すときの、直した中身が止まる年。 */
 export interface DissolvedStay {
-  readonly returnsAt: TimePoint | null;
+  /**
+   * `at` から途切れずに続く解散の区間より後で、直轄領の記録がまた存在する最初の年（上位領域が戻る・別の上位領域の直轄領に
+   * なる・途切れた後に解散の年の地物として戻る）。無ければ null。どの上位領域の直轄領かは問わないので、「上位領域の直轄領に
+   * 戻る年」とは別のもの（`interval-edit.ts` の `planEnding`）。
+   */
+  readonly stopsAt: TimePoint | null;
 }
 
 /** 地物 `id` が `at` に解散の年の直轄領なら {@link DissolvedStay}、そうでなければ undefined。 */
@@ -43,12 +49,13 @@ export function dissolvedStayAt(
 export function dissolvedStayIn(index: ExistenceIndex, id: FeatureId, at: TimePoint): DissolvedStay | undefined {
   const { attached, released } = directDomainReading(index, id);
   if (!insideAny(at, released, index.calendar)) return undefined;
-  return { returnsAt: attached.find((iv) => compare(iv.start, at, index.calendar) > 0)?.start ?? null };
+  const starts = [...attached, ...released].map((iv) => iv.start).filter((start) => compare(start, at, index.calendar) > 0);
+  return { stopsAt: starts.reduce<TimePoint | null>((a, b) => (a !== null && compare(a, b, index.calendar) <= 0 ? a : b), null) };
 }
 
 /**
- * 地物 `ids` のうち `at` に解散の年の直轄領であるものの記録を、`at` から上位領域が戻る年の手前まで、ふつうの最上位の
- * 地物にする。当てはまるものが無ければ `histories` をそのまま返す。
+ * 地物 `ids` のうち `at` に解散の年の直轄領であるものの記録を、`at` から止まる年（{@link DissolvedStay}）の手前まで、
+ * ふつうの最上位の地物にする。当てはまるものが無ければ `histories` をそのまま返す。
  */
 export function releaseDissolvedAt(
   histories: readonly FeatureHistory[],
@@ -60,14 +67,14 @@ export function releaseDissolvedAt(
     const stay = dissolvedStayAt(state, id, at, calendar);
     if (stay === undefined) return state;
     const { released } = directDomainReading(existenceIndexOf(state, calendar), id);
-    const within = intersectIntervals(released, [{ start: at, end: stay.returnsAt }], calendar);
+    const within = intersectIntervals(released, [{ start: at, end: stay.stopsAt }], calendar);
     return releaseDirectDomainWithin(state, id, within, calendar);
   }, histories);
 }
 
 /**
  * 地物 `id` を `at` の年に直す確定 `commit` を通す。`id` が `at` に解散の年の直轄領なら、記録をふつうの地物にしてから
- * 渡し（{@link releaseDissolvedAt}）、上位領域が戻る年から先の全部の記録を確定の前のままに戻す。
+ * 渡し（{@link releaseDissolvedAt}）、止まる年（{@link DissolvedStay}）から先の全部の記録を確定の前のままに戻す。
  */
 export function editDissolvedAt(
   root: DomainProject,
@@ -81,15 +88,15 @@ export function editDissolvedAt(
   const released: DomainProject = { ...root, histories: releaseDissolvedAt(root.histories, [id], at, calendar) };
   const edited = commit(released);
   if (edited === released) return root;
-  if (stay.returnsAt === null) return edited;
-  const histories = keepFrom(released.histories, edited.histories, stay.returnsAt, calendar);
+  if (stay.stopsAt === null) return edited;
+  const histories = keepFrom(released.histories, edited.histories, stay.stopsAt, calendar);
   return edited.snapMarks === undefined || edited.snapMarks === root.snapMarks
     ? { ...edited, histories }
-    : { ...edited, histories, snapMarks: withUndoneRenames(root.snapMarks ?? [], edited.snapMarks, stay.returnsAt, calendar) };
+    : { ...edited, histories, snapMarks: withUndoneRenames(root.snapMarks ?? [], edited.snapMarks, stay.stopsAt, calendar) };
 }
 
 /**
- * 「この年で終了する」の系列の編集。解散の年の直轄領なら、上位領域が戻って直轄領に戻る年の手前までを終わらせ、戻った後の
+ * 「この年で終了する」の系列の編集。解散の年の直轄領なら、止まる年（{@link DissolvedStay}）の手前までを終わらせ、その後の
  * 直轄領は残す。ほかは {@link endRunAt} と同じ（途切れずに続く記録をまとめて終わらせる）。
  */
 export function endHereAt(
@@ -101,11 +108,11 @@ export function endHereAt(
   calendar: Calendar,
 ): SeriesResult {
   const run = endRunInterval(series, anchorId, at, calendar);
-  const returnsAt = dissolvedStayAt(histories, featureId, at, calendar)?.returnsAt ?? null;
-  if (!run.ok || returnsAt === null || !insideAny(returnsAt, [run.interval], calendar)) {
+  const stopsAt = dissolvedStayAt(histories, featureId, at, calendar)?.stopsAt ?? null;
+  if (!run.ok || stopsAt === null || !insideAny(stopsAt, [run.interval], calendar)) {
     return endRunAt(series, featureId, anchorId, at, calendar);
   }
-  return { ok: true, series: cutSeries(series, featureId, [{ start: at, end: returnsAt }], calendar) };
+  return { ok: true, series: cutSeries(series, featureId, [{ start: at, end: stopsAt }], calendar) };
 }
 
 /** `from` から先の記録を `before` のとおりに、それより前を `after` のとおりにした記録。 */
@@ -165,16 +172,50 @@ function sameRecords(a: readonly AnchorEntry[], b: readonly AnchorEntry[], calen
   });
 }
 
-/** 確定が `from` より前の年に残した頂点の番号の付け替えを、`from` の年に元の番号へ戻す書き置きの列。`from` からは前のまま。 */
+/**
+ * 頂点の番号の付け替えの書き置きを、`from` の年に確定の前の番号へ戻す。確定は、同じ角を何度も付け替える・元の番号へ戻す・
+ * 前からあった書き置きの番号を揃えることがあるので、書き置きを 1 つずつ裏返さず、`from` の直前の番号を確定の前後で比べて、
+ * 違う角だけを戻す。戻す書き置きは、`from` の年に前からある書き置きより先に置く（その書き置きは、前の番号から始まる）。
+ */
 function withUndoneRenames(
   before: readonly SnapMark[],
   after: readonly SnapMark[],
   from: TimePoint,
   calendar: Calendar,
 ): readonly SnapMark[] {
-  const earlier = (m: SnapMark): boolean => compare(m.at, from, calendar) < 0;
-  const undone = after
-    .filter((m) => earlier(m) && m.trackedBefore === null && !before.some((b) => sameSnapMark(b, m, calendar)))
-    .map((m): SnapMark => ({ at: from, from: m.to, to: m.from, trackedBefore: null }));
-  return appendSnapMarks([...after.filter(earlier), ...before.filter((m) => !earlier(m))], undone, calendar);
+  const earlier = (marks: readonly SnapMark[]): readonly SnapMark[] => marks.filter((m) => compare(m.at, from, calendar) < 0);
+  const [was, now] = [earlier(before), earlier(after)];
+  const known = new Set(before.flatMap((m) => [m.from, m.to]));
+  const [namesWas, namesNow] = [renamedBy(was, known), renamedBy(now, known)];
+  // 前の番号のままでよい角があれば、同じ番号になったほかの角（結合で 1 つになった角）のために、その番号は替えない。
+  const kept = new Set([...namesNow].filter(([id, name]) => (namesWas.get(id) ?? id) === name).map(([, name]) => name));
+  const undone = new Map<VertexId, SnapMark>();
+  for (const [id, name] of namesNow) {
+    const old = namesWas.get(id) ?? id;
+    if (!kept.has(name)) undone.set(name, { at: from, from: name, to: old, trackedBefore: null });
+  }
+  return [...appendSnapMarks(now, [...undone.values()], calendar), ...before.slice(was.length)];
+}
+
+/**
+ * 番号の付け替えの書き置き `marks`（年の昇順）を全部たどった後の、角の番号。角は最初の番号で引く。書き置きが新しく作った
+ * 番号（`known` に無く、付け替えの先として初めて出る番号）は、元の番号の角として数える。
+ */
+function renamedBy(marks: readonly SnapMark[], known: ReadonlySet<VertexId>): ReadonlyMap<VertexId, VertexId> {
+  const names = new Map<VertexId, VertexId>();
+  const holding = new Map<VertexId, VertexId[]>();
+  const made = new Set<VertexId>();
+  for (const { from, to, trackedBefore } of marks) {
+    if (trackedBefore !== null) continue;
+    if (!names.has(from) && !made.has(from)) {
+      names.set(from, from);
+      holding.set(from, [...(holding.get(from) ?? []), from]);
+    }
+    if (!known.has(to) && !names.has(to)) made.add(to);
+    const moved = holding.get(from) ?? [];
+    holding.delete(from);
+    for (const id of moved) names.set(id, to);
+    holding.set(to, [...(holding.get(to) ?? []), ...moved]);
+  }
+  return names;
 }
