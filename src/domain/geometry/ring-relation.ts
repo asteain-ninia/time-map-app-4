@@ -319,7 +319,8 @@ export function cellRingStrictlyContains(outer: CellRing, inner: CellRing): bool
  * 相手の外周や穴の縁との交差か、内側を通る区間に現れる。相手の穴の中にある飛び地の外周は、相手の外を通るだけである。
  * 外周が同じ形のときは、共有する辺で内側が同じ側に来る（{@link sharesEdgeOnSameSide}）。
  *
- * 外周は交差の無い輪、穴は外周の中にあって外周と辺を共有しない輪であること（呼ぶ側が先に確かめる）。
+ * 外周は交差の無い輪、穴は外周の中の輪であること（呼ぶ側が先に確かめる）。穴が外周と辺を共有する多角形では、相手の
+ * 外周がその辺を横切るだけでも重なりと答える（穴の縁との交差を、土地へ入ったと読むため）。
  */
 export function landsOverlap(a: CellPolygon, b: CellPolygon): boolean {
   const outerA = a[0];

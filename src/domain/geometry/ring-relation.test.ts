@@ -148,7 +148,7 @@ describe('ringContainment・landsOverlap（輪の縁を接点で割って、ど�
   });
 });
 
-/** `a` と `h` が辺の一部を共有するか。穴が外周と辺を共有する多角形は {@link landsOverlap} の対象でない。 */
+/** `a` と `h` が辺の一部を共有するか。穴が外周と辺を共有する多角形は、{@link landsOverlap} の注記のとおり正解と違うことがある。 */
 function sharesRun(a: readonly Point[], h: readonly Point[]): boolean {
   return a.some((p, i) => {
     const q = a[(i + 1) % a.length] ?? p;
