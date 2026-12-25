@@ -261,12 +261,21 @@ export function deleteLeafVertex(
     }
   }
 
-  let shape: Shape = { rings };
-  if (droppedBelow3) {
-    // Delegate ring removal + alternation re-organization to U07.
-    shape = deleteRingAndReorganize(shape, ringId);
-  }
+  // Delegate ring removal + alternation re-organization to U07.
+  return leafReshaped(feature, droppedBelow3 ? deleteRingAndReorganize({ rings }, ringId) : { rings });
+}
 
+/**
+ * 面情報から輪 `ringId` を丸ごと外す（穴なら中の飛び地も一緒に消える。{@link deleteRingAndReorganize}）。領土の輪が
+ * 1 つも残らなければ、地物ごとの削除を返す。面情報でない・その輪が無いときは undefined。純粋。
+ */
+export function deleteWholeRing(feature: Feature, ringId: RingId): FeatureEditResult | undefined {
+  if (feature.kind !== FEATURE_KIND.Leaf || !feature.shape.rings.some((r) => r.id === ringId)) return undefined;
+  return leafReshaped(feature, deleteRingAndReorganize(feature.shape, ringId));
+}
+
+/** 頂点か輪を外した後の形 `shape` から、面情報の編集の結果を作る（領土の輪が無ければ、地物ごとの削除）。 */
+function leafReshaped(feature: LeafFeature, shape: Shape): FeatureEditResult {
   // Compute the precise selection delta by diffing the BEFORE / AFTER vertex and
   // ring sets, so the caller re-resolves selection from the result rather than a
   // blanket clear (受け入れ基準11 / 教訓5.11). A vertex absent from the after-shape —
