@@ -12,7 +12,7 @@ import type { VertexId } from '../ids';
 import { buildPieceShape, buildRemap, createVertexPool, pieceCoordKey, type PieceIdPorts } from '../piece-vertices';
 import { periodicUnion, type PeriodicUnion } from '../promotion/periodic-union';
 import { netLonLatArea, sameLandAcrossSeam, shapeKeepsArea } from '../promotion/subtract-across-seam';
-import { isAlternationValid, type Shape } from '../ring';
+import { isAlternationValid, shapeCirclesWorld, type Shape } from '../ring';
 import type { VertexRemap } from '../shared-vertex';
 import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
 import { seedFromGroups, type VertexReuseCheck, type VertexSeed } from '../vertex-reuse';
@@ -33,7 +33,7 @@ export type LeafUnion =
       /** 旧→新の頂点の対応（FR-95）。座標の変わらない頂点は id をそのまま使うので、普通は空。和で消えた頂点は入らない。 */
       readonly remap: VertexRemap;
     }
-  | { readonly kind: 'long-edge' | 'union-rejected' | 'hierarchy' };
+  | { readonly kind: 'long-edge' | 'union-rejected' | 'hierarchy' | 'world-circling' };
 
 /** 末端地物群が引いている頂点（地物・輪の並びの順。同じ id は 1 度だけ。体の無い id は飛ばす）。 */
 function citedVertices(leaves: readonly LeafFeature[], store: VertexStore): ReadonlyMap<VertexId, Vertex> {
@@ -118,6 +118,7 @@ export function uniteLeafShapes(
   ids: PieceIdPorts,
   reusable: VertexReuseCheck,
 ): LeafUnion {
+  if (leaves.some((leaf) => shapeCirclesWorld(leaf.shape))) return { kind: 'world-circling' };
   const cited = citedVertices(leaves, store);
   const unioned = unionAreas(leaves, store, cited);
   if (unioned.kind === 'unrepresentable') return { kind: 'long-edge' };

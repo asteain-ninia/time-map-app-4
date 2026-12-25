@@ -44,8 +44,7 @@ import {
   addRing,
   classifyFirstClick,
   clearPreview as clearDraftPreview,
-  resolveRing,
-  strictlyInsideRing,
+  ringEncloses,
   deleteHoleRing,
   deleteTerritoryRing,
   placeFirstVertex,
@@ -302,8 +301,7 @@ function ringAtPoint(shape: Shape, store: VertexStore, point: WorldCoordinate): 
   let best: Ring | undefined;
   let bestDepth = -1;
   for (const ring of shape.rings) {
-    const geo = resolveRing(store, ring);
-    if (geo === undefined || !strictlyInsideRing(point, geo)) continue;
+    if (!ringEncloses(ring, store, point)) continue;
     const depth = parentDepthOf(shape, ring);
     if (depth > bestDepth) {
       best = ring;

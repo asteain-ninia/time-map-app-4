@@ -51,7 +51,7 @@ export interface BasicInfoFormProps {
   /**
    * FR-20: the DERIVED area (km²) of a 面 (leaf) feature's resolved shape at the
    * edit time. A read-only display value the PARENT computes via the geodesy unit's
-   * shapeAreaKm2 (単一真実源, src/domain/geo/geodesy.ts) — never re-derived here.
+   * shapeAreaKm2 (単一真実源, src/domain/world-ring/recorded-shape.ts) — never re-derived here.
    * Present only for leaf features (point / line features carry no area, so the
    * parent passes `undefined` and no 面積 row renders).
    */

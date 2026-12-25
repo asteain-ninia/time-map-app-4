@@ -24,8 +24,6 @@ export {
   greatCircleDistanceKm,
   lineLengthKm,
   ringAreaKm2,
-  polygonAreaKm2,
-  shapeAreaKm2,
   multiPolygonAreaKm2,
 } from './geodesy';
 

@@ -36,6 +36,7 @@ import {
   resolveFeatureArea,
   resolveOwnLeafArea,
   type ShapeResolution,
+  SHAPE_RESOLUTION_FAILURE,
 } from './resolve-shape';
 
 export const HIERARCHY_VIOLATION = {
@@ -361,6 +362,8 @@ function aggregateShapeVerdict(
   areaCache: Map<FeatureId, ShapeResolution>,
 ): AggregateShapeVerdict {
   const childAreas = resolveChildAreas(forest, store, childIds, areaCache);
+  // 世界を一周する輪を持つ下位領域は、平らな和では確かめられないだけで、記録の壊れではない。
+  if (childAreas === 'world-circling') return AGGREGATE_SHAPE_VERDICT.Resolved;
   if (childAreas === undefined) return AGGREGATE_SHAPE_VERDICT.Unresolved;
   const placed = placeInLonFrame(childAreas, commonLonFrame(childAreas));
   return unionAll(placed) === undefined ? AGGREGATE_SHAPE_VERDICT.Unresolved : AGGREGATE_SHAPE_VERDICT.Resolved;
@@ -436,6 +439,7 @@ function rememberPreviousFlat(memo: AggregateShapeMemo, id: FeatureId, entry: Sh
 const SIGNATURE_MARK = {
   Missing: 'missing',
   Failed: 'failed',
+  WorldCircling: 'world-circling',
   Revisit: 'revisit',
 } as const;
 
@@ -443,7 +447,9 @@ const SIGNATURE_MARK = {
 function appendOwnArea(out: (number | string)[], feature: Feature, store: VertexStore): void {
   const own = resolveOwnLeafArea(feature, store);
   if (own.status === 'failed') {
-    out.push(SIGNATURE_MARK.Failed);
+    out.push(
+      own.reason.kind === SHAPE_RESOLUTION_FAILURE.WorldCircling ? SIGNATURE_MARK.WorldCircling : SIGNATURE_MARK.Failed,
+    );
     return;
   }
   out.push(own.area.length);
@@ -598,24 +604,29 @@ function flatChildAreaSignature(
   return out;
 }
 
-/** Resolve every direct child's own derived area; undefined if any fails. */
+/** Resolve every direct child's own derived area; undefined if any fails. 失敗が一周の輪のためだけなら 'world-circling'。 */
 function resolveChildAreas(
   forest: Forest,
   store: VertexStore,
   childIds: readonly FeatureId[],
   cache: Map<FeatureId, ShapeResolution>,
-): GeoMultiPolygon[] | undefined {
+): GeoMultiPolygon[] | 'world-circling' | undefined {
   const areas: GeoMultiPolygon[] = [];
+  let circling = false;
   for (const childId of childIds) {
     let childArea = cache.get(childId);
     if (childArea === undefined) {
       childArea = resolveFeatureArea(forest, store, childId);
       cache.set(childId, childArea);
     }
-    if (childArea.status === 'failed') return undefined;
+    if (childArea.status === 'failed') {
+      if (childArea.reason.kind !== SHAPE_RESOLUTION_FAILURE.WorldCircling) return undefined;
+      circling = true;
+      continue;
+    }
     areas.push(childArea.area);
   }
-  return areas;
+  return circling ? 'world-circling' : areas;
 }
 
 function unionInFrame(a: GeoMultiPolygon, b: GeoMultiPolygon): GeoMultiPolygon | undefined {

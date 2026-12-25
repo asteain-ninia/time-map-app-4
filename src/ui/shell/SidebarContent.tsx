@@ -36,8 +36,10 @@ import {
 } from '../../domain/feature';
 import { createGeoParams, type GeoParams } from '../../domain/geo/geo-params';
 import { lineLengthKm, multiPolygonAreaKm2 } from '../../domain/geo/geodesy';
+import { shapeCirclesWorld } from '../../domain/ring';
+import { shapeAreaKm2 } from '../../domain/world-ring/recorded-shape';
 import { isMultiPolygonEmpty } from '../../domain/geometry/types';
-import { buildForest } from '../../domain/hierarchy/forest';
+import { buildForest, directChildIds } from '../../domain/hierarchy/forest';
 import { resolveFeatureArea } from '../../domain/hierarchy/resolve-shape';
 import type { FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/index';
@@ -626,7 +628,13 @@ function PropertyPanelHost<S>(props: {
       (f) => f.kind === FEATURE_KIND.Leaf || f.kind === FEATURE_KIND.Aggregate,
     );
     const forest = buildForest(areaFeatures);
-    const resolution = resolveFeatureArea(forest, verticesAt(root, time), featureId);
+    const store = verticesAt(root, time);
+    // 世界を一周する輪を持つ面は平らな多角形に直せないので、記録された輪の種類ごとに測る（技術方針 §6.27）。
+    if (feature.kind === FEATURE_KIND.Leaf && shapeCirclesWorld(feature.shape) && directChildIds(forest, featureId).length === 0) {
+      const area = shapeAreaKm2(feature.shape, (id) => getVertex(store, id)?.coordinate, geoParams);
+      return area > 0 ? area : undefined;
+    }
+    const resolution = resolveFeatureArea(forest, store, featureId);
     if (resolution.status === 'failed' || isMultiPolygonEmpty(resolution.area)) {
       // No area to show: either unresolvable (missing vertex / child / rejected union)
       // OR resolved to an EMPTY multipolygon — a CHILDLESS aggregate (or one whose only

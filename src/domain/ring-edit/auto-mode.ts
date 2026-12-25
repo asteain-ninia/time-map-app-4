@@ -28,9 +28,11 @@ import {
   type GeoRing,
   type PointLocation,
 } from '../geometry/index';
+import { ringCoordinates } from '../geometry/ring-flaws';
 import { childrenOf } from '../ring-hierarchy';
 import { RING_KIND, type Ring, type Shape } from '../ring';
 import { getVertex, type VertexStore } from '../vertex';
+import { isReadableRing, locateInWorldArea, worldRingOf } from '../world-ring/world-ring';
 
 /**
  * The two modes the FR-22 add tool auto-selects from the first click. Modeled as
@@ -81,6 +83,21 @@ export function strictlyInsideRing(point: WorldCoordinate, ring: GeoRing): boole
   return locateOnBranch(point, ring) === POINT_LOCATION.Inside;
 }
 
+/**
+ * `point` が輪 `ring` の内側にあるか（境の上は外）。世界を一周する輪は、記録された極の側まで内側に数える。
+ * 頂点の引けない輪と、記録どおりに一周しない輪は、内側を持たない。
+ */
+export function ringEncloses(ring: Ring, store: VertexStore, point: WorldCoordinate): boolean {
+  if (ring.circlingSide === undefined) {
+    const geo = resolveRing(store, ring);
+    return geo !== undefined && strictlyInsideRing(point, geo);
+  }
+  const points = ringCoordinates(ring.vertexIds, store);
+  if (points === undefined) return false;
+  const outer = worldRingOf(ring, points);
+  return isReadableRing(outer) && locateInWorldArea(point, [{ outer, holes: [] }]) === POINT_LOCATION.Inside;
+}
+
 function locateOnBranch(point: WorldCoordinate, ring: GeoRing): PointLocation {
   const poly: GeoPolygon = [ring];
   return pointInPolygon(quantizeCoordinate(onBranchOfRing(point, ring)), poly);
@@ -107,18 +124,14 @@ export function isPointInSolidFill(
 ): boolean {
   for (const ring of shape.rings) {
     if (ring.kind !== RING_KIND.Territory) continue;
-    const territoryGeo = resolveRing(store, ring);
-    if (territoryGeo === undefined) continue;
-    if (!strictlyInsideRing(point, territoryGeo)) continue;
+    if (!ringEncloses(ring, store, point)) continue;
 
     // Inside this territory's outer boundary. It is solid UNLESS the point falls
     // strictly inside one of this territory's direct hole children (the void).
     let inAHole = false;
     for (const child of childrenOf(shape, ring.id)) {
       if (child.kind !== RING_KIND.Hole) continue;
-      const holeGeo = resolveRing(store, child);
-      if (holeGeo === undefined) continue;
-      if (strictlyInsideRing(point, holeGeo)) {
+      if (ringEncloses(child, store, point)) {
         inAHole = true;
         break;
       }

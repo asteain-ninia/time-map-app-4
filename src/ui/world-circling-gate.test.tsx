@@ -1,0 +1,174 @@
+// 世界を一周する輪を持つ面（技術方針 §6.27）の確定: 正しい輪は通し、壊れた輪と、まだ計算できない重なり・直轄領は断る。
+// 画面と同じ束ねで確定する。
+//
+//   npx vitest run src/ui/world-circling-gate.test.tsx
+
+import { describe, expect, it, vi } from 'vitest';
+
+import { createBasicAttributes } from '../domain/attributes';
+import { PROCESS_STATUS, createEditProposal, type ProcessResult } from '../domain/consistency/index';
+import { createLeafFeature, withLeafShape, type LeafFeature } from '../domain/feature';
+import { asRingId, asVertexId } from '../domain/ids';
+import type { FeatureHistory } from '../domain/persistence/serialize';
+import { createShape, createTerritoryRing, type PoleSide } from '../domain/ring';
+import type { Vertex } from '../domain/vertex';
+
+import { createLiveAddBinding, createLiveEditBinding } from './consistency-binding';
+import type { DomainRoot } from './consistency-context';
+import { VanishApp, Y, aggOf, hist, leafOf, project, verts } from './fixtures-vanish-shape';
+import * as liveLookup from './live-lookup';
+import { editRejectionMessage, longEdgeViolationsIntroduced } from './ring-hierarchy-gate';
+import { UI_COMMAND_LABEL } from './shell/command-result';
+import { worldCirclingViolationsIntroduced } from './world-circling-gate';
+
+type Points = readonly (readonly [string, number, number])[];
+const circlingLeaf = (id: string, points: Points, side: PoleSide = 'north', opts: Parameters<typeof leafOf>[2] = {}): LeafFeature =>
+  withLeafShape(leafOf(id, points.map(([v]) => v), opts),
+    createShape([createTerritoryRing(asRingId(`r-${id}`), points.map(([v]) => asVertexId(v)), undefined, side)]));
+const CAP: Points = [['a0', 0, 60], ['a1', 120, 60], ['a2', -120, 60]];
+const boxOf = (p: string, west: number, south: number, east: number, north: number): Points =>
+  [[`${p}0`, west, south], [`${p}1`, east, south], [`${p}2`, east, north], [`${p}3`, west, north]];
+const plain = (id: string, points: Points, opts: Parameters<typeof leafOf>[2] = {}): LeafFeature =>
+  leafOf(id, points.map(([v]) => v), opts);
+const one = (feature: LeafFeature, points: Points, year = 1000): FeatureHistory =>
+  hist(String(feature.id), [{ year, features: [feature], vertices: verts(points) }]);
+
+let n = 0;
+const access = (root: DomainRoot) => ({
+  getRoot: () => root,
+  nextVertexId: () => asVertexId(`n-v-${String((n += 1))}`),
+  nextRingId: () => asRingId(`n-r-${String((n += 1))}`),
+});
+const outcome = (result: ProcessResult<DomainRoot>): string =>
+  result.status === PROCESS_STATUS.Rejected ? editRejectionMessage(result) : result.status;
+const add = (root: DomainRoot, feature: LeafFeature, points: Points): string =>
+  outcome(createLiveAddBinding(access(root)).startProcess(createEditProposal(feature.id, Y(1000), {
+    feature, vertices: verts(points), sharedCandidateIds: new Map(),
+  })));
+const edit = (root: DomainRoot, feature: LeafFeature, vertices: Vertex[], year = 1000): string =>
+  outcome(createLiveEditBinding(access(root), UI_COMMAND_LABEL.Edit).startProcess(
+    createEditProposal(feature.id, Y(year), { feature, vertices }),
+  ));
+
+const cap = circlingLeaf('A', CAP);
+
+describe('一周の輪の形', () => {
+  it('正しい一周の輪は、点の数によらず追加と移動が確定する', () => {
+    expect(add(project([]), cap, CAP)).toBe(PROCESS_STATUS.Committed);
+    const point: Points = [['p0', 30, 60]];
+    expect(add(project([]), circlingLeaf('P', point), point)).toBe(PROCESS_STATUS.Committed);
+    for (const lon of [100, -160]) {
+      expect(edit(project([one(circlingLeaf('P', point), point)]), circlingLeaf('P', point), verts([['p0', lon, 50]])))
+        .toBe(PROCESS_STATUS.Committed);
+    }
+    const moved: Points = [['a0', 0, 65], ['a1', 120, 60], ['a2', -120, 60]];
+    expect(edit(project([one(cap, CAP)]), cap, verts(moved))).toBe(PROCESS_STATUS.Committed);
+  });
+
+  it('自分と交わる輪・一周しない輪は断る', () => {
+    const crossed: Points = [['a0', 0, 60], ['a1', 60, 50], ['a2', 30, 50], ['a3', 50, 60], ['a4', 120, 60], ['a5', -120, 60]];
+    expect(add(project([]), circlingLeaf('A', crossed), crossed)).toContain('輪郭が自分自身と交わる');
+    const box = boxOf('a', 0, 0, 10, 10);
+    expect(add(project([]), circlingLeaf('A', box), box)).toContain('世界を一周する輪郭が、世界を一周しなくなる');
+    // 3 点の円の 1 点を動かして一周しなくすると、途中で辺が 180 度を越えるので、長い辺の文で断る。
+    const folded: Points = [['a0', 0, 60], ['a1', 120, 60], ['a2', 60, 50]];
+    expect(edit(project([one(cap, CAP)]), cap, verts(folded))).toContain('経度の差が 180 度以上の辺ができる');
+  });
+
+  it('普通の輪の地物が、後の年に一周の輪になる記録を、長い辺と読まない', () => {
+    const box = boxOf('b', 0, 60, 10, 70);
+    const born = project([hist('A', [
+      { year: 1000, end: 1500, features: [plain('A', box)], vertices: verts(box) },
+      { year: 1500, features: [cap], vertices: verts(CAP) },
+    ])]);
+    expect(longEdgeViolationsIntroduced(project([]), born)).toEqual([]);
+  });
+
+  it('もとから一周しない輪は、名前の変更も頂点の移動も断らない', () => {
+    const box = boxOf('a', 0, 0, 10, 10);
+    const broken = circlingLeaf('A', box);
+    const renamed = createLeafFeature(broken.id, createBasicAttributes('新しい名', 0, 9999), broken.color, broken.shape);
+    expect(edit(project([one(broken, box)]), renamed, verts(box))).toBe(PROCESS_STATUS.Committed);
+    expect(edit(project([one(broken, box)]), broken, verts(boxOf('a', 0, 0, 12, 10)))).toBe(PROCESS_STATUS.Committed);
+  });
+});
+
+describe('一周の輪を持つ面との重なり', () => {
+  const OVER = '世界を一周する輪郭を持つ面情報と重なる';
+  const root = project([one(cap, CAP)]);
+
+  it('追加した面が重なれば断り、離れているか接するだけなら確定する', () => {
+    const inside = boxOf('b', 10, 50, 20, 70);
+    expect(add(root, plain('B', inside), inside)).toContain(OVER);
+    for (const box of [boxOf('b', 10, 40, 20, 50), boxOf('b', 10, 50, 20, 60)]) {
+      expect(add(root, plain('B', box), box)).toBe(PROCESS_STATUS.Committed);
+    }
+  });
+
+  it('描いた年には離れていても、後の年に重なれば断る', () => {
+    const wide: Points = [['w0', 0, 40], ['w1', 120, 40], ['w2', -120, 40]];
+    const later = project([hist('A', [
+      { year: 1000, end: 1500, features: [cap], vertices: verts(CAP) },
+      { year: 1500, features: [circlingLeaf('A', wide)], vertices: verts(wide) },
+    ])]);
+    const box = boxOf('b', 10, 42, 20, 50);
+    const message = add(later, plain('B', box), box);
+    expect(message).toContain(OVER);
+    expect(message).toContain('1500年');
+  });
+
+  it('もとから重なっていても、重なりを増やさない編集は確定する', () => {
+    const inside = boxOf('b', 10, 50, 20, 70);
+    const both = project([one(cap, CAP), one(plain('B', inside), inside)]);
+    expect(edit(both, plain('B', inside), verts(boxOf('b', 10, 50, 20, 65)))).toBe(PROCESS_STATUS.Committed);
+    expect(edit(both, plain('B', inside), verts(boxOf('b', 10, 50, 20, 75)))).toContain(OVER);
+  });
+
+  it('存続期間を伸ばして重なる年ができれば断る', () => {
+    const inside = boxOf('b', 10, 50, 20, 70);
+    const app = new VanishApp(project([hist('A', [{ year: 1000, end: 1200, features: [cap], vertices: verts(CAP) }]), one(plain('B', inside), inside, 1500)]));
+    expect(app.changeStart('B', 1500, 1100)).toContain(OVER);
+    expect(app.changeStart('B', 1500, 1300)).toBe('committed');
+  });
+
+  it('一周の輪を持つ面が無い記録では、年ごとの地物を引かない', () => {
+    const lookup = vi.spyOn(liveLookup, 'featuresAt');
+    const inside = boxOf('b', 10, 50, 20, 70);
+    const before = project([one(plain('B', inside), inside)]);
+    const moved = boxOf('b', 10, 50, 20, 75);
+    expect(worldCirclingViolationsIntroduced(before, project([one(plain('B', moved), moved)]))).toEqual([]);
+    expect(lookup).not.toHaveBeenCalled();
+    worldCirclingViolationsIntroduced(before, project([one(plain('B', moved), moved), one(cap, CAP)]));
+    expect(lookup).toHaveBeenCalled();
+    lookup.mockRestore();
+  });
+});
+
+describe('一周の輪を持つ面が関わる直轄領', () => {
+  const LAND = '直轄領を計算できない';
+
+  it('一周の輪を持つ面を上位領域にして追加すると、直轄領を作れないので断る', () => {
+    const inside = boxOf('b', 10, 70, 20, 80);
+    expect(add(project([one(cap, CAP)]), plain('B', inside, { parent: 'A' }), inside)).toContain(LAND);
+  });
+
+  it('下位領域の開始を後ろへ動かすとき、直轄領が一周の輪を持てば断る', () => {
+    const inside = boxOf('b', 10, 50, 20, 60);
+    const domain = circlingLeaf('D', CAP, 'north', { parent: 'N', directDomain: true });
+    const app = new VanishApp(project([
+      hist('N', [{ year: 1000, features: [aggOf('N', ['D', 'B'])], vertices: [] }]),
+      one(domain, CAP),
+      one(plain('B', inside, { parent: 'N' }), inside),
+    ]));
+    expect(app.changeStart('B', 1000, 1200)).toContain(LAND);
+  });
+});
+
+describe('一周の輪の頂点の削除', () => {
+  it('理由を言って断る', () => {
+    const app = new VanishApp(project([one(cap, CAP)]));
+    expect(app.deleteVertices('A', 1000, ['a0']).status).toBe(
+      'refused: 選択した頂点は世界を一周する輪郭の頂点のため、まだ削除できません。',
+    );
+  });
+});

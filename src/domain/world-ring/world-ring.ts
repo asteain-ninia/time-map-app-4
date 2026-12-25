@@ -174,9 +174,9 @@ function lonRange(points: readonly WorldCoordinate[]): { readonly west: number; 
   return { west, east };
 }
 
-/** 輪を 1 つの連続の輪に直す（一周の輪郭は 1 周ちょうど）。 */
-export function developedRing(ring: WorldRing): GeoRing {
-  return ring.kind === WORLD_RING_KIND.Circling ? closedToPole(ring, ONE_TURN) : developedOrdinary(ring);
+/** 輪を 1 つの連続の輪に直す（一周の輪郭は `range` の周だけ続ける。既定は 1 周ちょうど）。 */
+export function developedRing(ring: WorldRing, range: TurnRange = ONE_TURN): GeoRing {
+  return ring.kind === WORLD_RING_KIND.Circling ? closedToPole(ring, range) : developedOrdinary(ring);
 }
 
 /**

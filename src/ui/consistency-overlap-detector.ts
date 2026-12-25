@@ -135,7 +135,7 @@ export const detectAllOverlaps: SpatialDetectorFor = (_access, proposal, cache) 
  * 記録が同じ物で、引く頂点の体も違いえない地物（{@link featuresWithOtherVertices} に入らない地物）は、頂点を引かずに
  * 「変わっていない」と読む。頂点の表は、残りの地物が引く分だけを組む。
  */
-function changedFeatureIdsAt(
+export function changedFeatureIdsAt(
   before: DomainRoot,
   after: DomainRoot,
   time: TimePoint,
