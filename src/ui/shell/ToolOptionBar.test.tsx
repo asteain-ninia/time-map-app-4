@@ -313,6 +313,16 @@ describe('［頂点］［移動］の次の操作の案内', () => {
     expect(guide()).not.toContain('ドラッグ');
   });
 
+  it.each([TOOL_ID.EditReparent, TOOL_ID.EditMerge, TOOL_ID.EditKnife, TOOL_ID.EditDrill])(
+    '［頂点］で選んだまま %s へ持ち替えると、ドラッグの案内は残らない',
+    (tool) => {
+      const { store } = mountWithBar({ activeTool: TOOL_ID.EditVertex, activeFeature: AAWEN.id });
+      expect(guide()).toContain('頂点をドラッグ');
+      act(() => store.getState().setActiveTool(tool));
+      expect(guide()).toBe(OPTION_BAR_STRINGS.defaultNextStep);
+    },
+  );
+
   it('断りや頂点の印の知らせが引っ込んだ後は、選ぶ前の文でなくドラッグの案内へ戻る', () => {
     const { optionBar } = mountWithBar({ activeTool: TOOL_ID.EditVertex, activeFeature: AAWEN.id });
     act(() => optionBar.setNextStep('断り'));
