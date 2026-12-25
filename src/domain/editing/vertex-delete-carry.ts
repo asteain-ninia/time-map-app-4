@@ -19,7 +19,7 @@
 //          その年から隣がその点を角に持つ・その点に別の頂点を持つ、など。境は共有頂点でつながったままにする。
 //   - 外し方は T と同じ 1 本（`edit-ops.ts` の `deleteVertex`）で、T で外した輪と同じ輪からだけ外す。
 //   - **T で穴・飛び地がなくなったら、頂点ごとではなく、同じ輪（輪の id）を丸ごと外すか、1 点も変えずに残す**（B670。
-//     所有者の決定 2026-12-26）。頂点の番号と座標が T の直前の輪と全部同じ（写しのまま）なら外す。違う（利用者がその年に
+//     所有者の決定 2026-12-26）。頂点の番号と座標（世界を一周する輪は内側の極も）が T の直前の輪と全部同じ（写しのまま）なら外す。違う（利用者がその年に
 //     頂点を追加・削除・移動して描き直した形）なら、その形のまま残して止まる。頂点ごとに外すと、残りの頂点で、利用者が
 //     描いていない形ができる。一緒に消える中の飛び地も同じに比べる。輪の無い錨は飛ばし、2 に当たる錨（その輪しか残って
 //     いない・T に無かった飛び地が中にある）でも、輪を元のまま残して止まる。
@@ -58,8 +58,11 @@ export interface DeletedVertexCarry {
   readonly ringId?: RingId;
 }
 
-/** 輪 1 つの形: 頂点の番号と座標（体が引けない頂点は undefined）の並び。 */
-type RingOutline = readonly { readonly id: VertexId; readonly coordinate: WorldCoordinate | undefined }[];
+/** 輪 1 つの形: 頂点の番号と座標（体が引けない頂点は undefined）の並びと、世界を一周する輪なら内側の極。 */
+interface RingOutline {
+  readonly points: readonly { readonly id: VertexId; readonly coordinate: WorldCoordinate | undefined }[];
+  readonly circlingSide: Ring['circlingSide'];
+}
 
 /** 引き継ぎの材料 1 件: T の削除でなくなった穴・飛び地。より新しい年の錨からも、写しのままなら丸ごと外す（B670）。 */
 export interface VanishedRingCarry {
@@ -73,14 +76,17 @@ export interface VanishedRingCarry {
 
 export type DeletedCarry = DeletedVertexCarry | VanishedRingCarry;
 
-const outlineOf = (ring: Ring, store: VertexStore): RingOutline =>
-  ring.vertexIds.map((id) => ({ id, coordinate: getVertex(store, id)?.coordinate }));
+const outlineOf = (ring: Ring, store: VertexStore): RingOutline => ({
+  points: ring.vertexIds.map((id) => ({ id, coordinate: getVertex(store, id)?.coordinate })),
+  circlingSide: ring.circlingSide,
+});
 
-/** 2 つの輪の形が、頂点の番号も座標も同じか。体の引けない頂点があれば、比べられないので違うとする。 */
+/** 2 つの輪の形が、頂点の番号も座標も内側の極も同じか。体の引けない頂点があれば、比べられないので違うとする。 */
 const sameOutline = (a: RingOutline, b: RingOutline): boolean =>
-  a.length === b.length &&
-  a.every((p, i) => {
-    const q = b[i]!;
+  a.circlingSide === b.circlingSide &&
+  a.points.length === b.points.length &&
+  a.points.every((p, i) => {
+    const q = b.points[i]!;
     return (
       p.id === q.id &&
       p.coordinate !== undefined &&

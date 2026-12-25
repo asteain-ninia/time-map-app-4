@@ -172,6 +172,25 @@ describe('検査', () => {
     const kinds = (...specs: Spec[]) => detectTerritoryRingNotices(projectOf(...specs).histories, CAL).map((row) => row.kind);
     expect(kinds({ id: 'r', points: [[0, 60]], side: 'north' })).toEqual(['world-circling-ring']);
     expect(kinds({ id: 'r', points: box(0, 0, 10, 10), side: 'north' })).toEqual(['broken-territory-ring']);
-    expect(violations(NESTED[0]!, { id: 'h', points: box(0, 20, 10, 30), side: 'north', holeOf: 'outer' })).toEqual([RING_VIOLATION.HoleNotContained]);
+  });
+
+  it('記録どおりに一周しない輪は、1 度だけ知らせる', () => {
+    const noticed = (...specs: Spec[]) =>
+      detectTerritoryRingNotices(projectOf(...specs).histories, CAL)
+        .filter((row) => row.kind === 'broken-territory-ring').map((row) => String(row.ringId));
+    const notCircling = { points: box(0, 20, 10, 30), side: 'north' } as const;
+    const [outer, sea] = NESTED as [Spec, Spec];
+    // 領土の輪は壊れた輪として知らせるので、親とも、中の穴とも、兄弟とも比べない。
+    const island: Spec = { id: 'x', ...notCircling, inHole: 'hole' };
+    expect([violations(outer, sea, island), noticed(outer, sea, island)]).toEqual([[], ['x']]);
+    const lake: Spec = { id: 'h', points: box(50, 50, 60, 60), holeOf: 'x' };
+    const base: Spec = { id: 'x', ...notCircling };
+    expect([violations(base, lake), noticed(base, lake)]).toEqual([[], ['x']]);
+    // 穴は壊れた輪の知らせに入らないので、親に収まらない穴としてだけ言う。
+    const hole: Spec = { id: 'h', ...notCircling, holeOf: 'outer' };
+    const sibling: Spec = { id: 'lake', points: box(5, 25, 15, 35), holeOf: 'outer' };
+    const inner: Spec = { id: 'inner', points: box(50, 50, 60, 60), inHole: 'h' };
+    expect([violations(outer, hole, sibling, inner), noticed(outer, hole, sibling, inner)])
+      .toEqual([[RING_VIOLATION.HoleNotContained], []]);
   });
 });
