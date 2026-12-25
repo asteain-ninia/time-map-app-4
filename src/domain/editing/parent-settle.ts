@@ -1,10 +1,9 @@
-// 確定に伴う上位領域の側の後始末。下位領域を全部失った上位領域を居ない区間だけ切る（合体・重なりの解決）・
+// 確定に伴う上位領域の側の後始末。下位領域を全部失った上位領域を居ない区間だけ切る（重なりの解決だけ）・
 // 下位領域の一覧（`childIds`）を揃える・形を持つ末端の行き先を集約地物＋直轄領に作り替える・形を無くして居なくなった
 // 地物の上位領域を片付ける。
 //
 // 分割・穴あけ・合体（結合）・所属変更・通常編集の確定と、追加の後始末（`settle-after-add.ts`）が使う。確定のファイルのうち、読み込むのは土台（`anchor-write.ts`）だけ。純粋。
 
-import { resolveAt } from '../anchor-series';
 import { compare as compareTime } from '../time/normalized';
 import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
@@ -12,7 +11,8 @@ import { idToString, type FeatureId } from '../ids';
 import { FEATURE_KIND, featureDisplayName, type LeafFeature } from '../feature';
 import { recordWindowAt, type EmptiedParentPlan } from '../affiliation/emptied-parents';
 import { syncAggregateChildIds as syncAggregateChildIdsInHistories } from '../affiliation/interval-edit';
-import { cutSeries, type TimeInterval } from '../affiliation/series-intervals';
+import { cutOwnedSeries } from '../affiliation/direct-domain-records';
+import { intersectIntervals, mergeIntervals, subtractIntervals, type TimeInterval } from '../affiliation/series-intervals';
 import { dropVacatedAggregates, withAncestors } from '../affiliation/vacated-aggregates';
 import { AffiliationDirectDomainError } from '../affiliation/direct-domain-refusal';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
@@ -20,38 +20,71 @@ import {
   directDomainToReuse,
   tryMaterializeDirectDomainOverTime,
 } from '../promotion/materialize-over-time';
-import { existenceIndexOf } from '../hierarchy/existence';
+import { aggregateRecordIntervals, existenceIndexOf, existenceIntervals } from '../hierarchy/existence';
 import { featureRecordAtIn } from './containing-history';
-import { seriesCarriesOwner } from './ownerless-history';
 import { withHistories } from './anchor-write';
 
 /**
- * **自動で消える上位領域** を、計画（`affiliation/emptied-parents.ts`）どおり、居なくなる区間だけ自分の系列から
- * 切る（所属変更と結ぶの確定が通る 1 本。B229）。上位領域の錨には上位領域だけが載る（記録の置き場は 1 通り。
- * B58）ので、ほかの地物の記録は一緒に切れない。区間の外の記録は、編集の前の姿のまま残る。確定の年に消すはずの上位領域が、切った後もその年に居れば、
- * 提案と記録が食い違っているので投げる。切った後に持ち主の載る錨が残らなければ（中身の無い錨だけが残る形も。
- * `ownerless-history.ts`、B270）系列ごと落とす。純粋。
+ * 下位領域を全て失った上位領域を、計画（`affiliation/emptied-parents.ts`）どおり、居なくなる区間だけ自分の系列から
+ * 切る（重なりの解決。`ui/consistency-resolution.ts` の `cutAdjustExistence`）。上位領域の錨には上位領域だけが載る
+ * （記録の置き場は 1 通り。B58）ので、ほかの地物の記録は一緒に切れない。区間の外の記録は、編集の前の姿のまま残る。
+ * 切った後に持ち主の載る錨が残らなければ（中身の無い錨だけが残る形も。`ownerless-history.ts`、B270）系列ごと落とす。純粋。
  */
 export function cutEmptiedParents(
   histories: readonly FeatureHistory[],
   plans: readonly EmptiedParentPlan[],
-  anchorTime: TimePoint,
   calendar: Calendar,
 ): readonly FeatureHistory[] {
   let out = histories;
-  for (const { featureId: cutId, emptiedAtStart, lost } of plans) {
+  for (const { featureId: cutId, lost } of plans) {
     const index = out.findIndex((h) => h.featureId === cutId);
     const own = index >= 0 ? out[index] : undefined;
     if (own === undefined) continue;
-    const series = cutSeries(own.series, cutId, lost, calendar);
-    if (emptiedAtStart && resolveAt(series, anchorTime, calendar).kind === 'present') {
-      // 提案は確定の年に消すと言っているのに、記録からはその年に下位領域が居ると読める。食い違っている。
-      throw new Error(`U44: auto-removed a feature that still has children: ${idToString(cutId)}`);
-    }
-    out =
-      !seriesCarriesOwner(series, cutId)
-        ? out.filter((_, i) => i !== index)
-        : out.map((h, i) => (i === index ? { featureId: cutId, series } : h));
+    const series = cutOwnedSeries(own.series, cutId, lost, calendar);
+    out = series === undefined
+      ? out.filter((_, i) => i !== index)
+      : out.map((h, i) => (i === index ? { featureId: cutId, series } : h));
+  }
+  return out;
+}
+
+/**
+ * 集約地物 `ids` の記録のうち、上位領域 `underId` を指し、`underId` の記録が末端地物で、この確定でその集約地物が存在しなくなった年（新しく
+ * 作ったものは、存在しない年）の分を切る。残すと、末端地物を存在しない集約地物の記録が指し、
+ * {@link materializeDestinationDirectDomain} が下位領域に数えて、その年の末端地物を集約地物 ＋ 直轄領に作り替えてしまう。
+ * 所属変更と合体（結合）の確定が、作り替えの前に通す。`before` は確定の前の記録（前から存在しない年の記録には
+ * 触らない）。切るものが無ければ `histories` を返す。純粋。
+ */
+export function cutAbsentYearsUnderLeaf(
+  before: readonly FeatureHistory[],
+  histories: readonly FeatureHistory[],
+  ids: Iterable<FeatureId>,
+  underId: FeatureId,
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  const index = existenceIndexOf(histories, calendar);
+  const leafYears = mergeIntervals(
+    (index.spansOf.get(underId) ?? []).flatMap((s) => (s.kind === FEATURE_KIND.Leaf ? [s.interval] : [])),
+    calendar,
+  );
+  if (leafYears.length === 0) return histories;
+  const was = existenceIndexOf(before, calendar);
+  let out = histories;
+  for (const id of new Set(ids)) {
+    const absentBefore = subtractIntervals(aggregateRecordIntervals(was, id), existenceIntervals(was, id), calendar);
+    const absent = subtractIntervals(aggregateRecordIntervals(index, id), existenceIntervals(index, id), calendar);
+    // 切るのは `underId` を指す年だけ。ほかの上位領域の下に居る年の記録まで切ると、その一覧に載ったまま記録が無くなる。
+    const pointing = mergeIntervals(
+      (index.spansOf.get(id) ?? []).flatMap((s) => (s.parentId === underId ? [s.interval] : [])),
+      calendar,
+    );
+    const underLeaf = intersectIntervals(leafYears, pointing, calendar);
+    const cuts = subtractIntervals(intersectIntervals(underLeaf, absent, calendar), absentBefore, calendar);
+    const at = out.findIndex((h) => h.featureId === id);
+    const own = at >= 0 ? out[at] : undefined;
+    if (cuts.length === 0 || own === undefined) continue;
+    const series = cutOwnedSeries(own.series, id, cuts, calendar);
+    out = series === undefined ? out.filter((_, i) => i !== at) : out.map((h, i) => (i === at ? { featureId: id, series } : h));
   }
   return out;
 }

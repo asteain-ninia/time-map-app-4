@@ -9,8 +9,8 @@
 //   1. 合体した年より前の年は、何も変わらない。ただし、合体でどの年からも消えた地物への参照の
 //      掃除（B191 段階 3a `scrubReferencesToVanished`）だけは除く: 消えた地物を指したまま残すと
 //      壊れた参照（dangling-parent）になるので外すしかなく、その地物がその年に居なかった
-//      （実効では最上位・一覧の写しだけ）範囲では実効の姿は変わらない。消えた地物がその年に
-//      居た記録まで外れたら、それは違反として数える。
+//      （実効では最上位・一覧の写しだけ。下位領域の無い国の空の記録があるだけの年も入る）範囲では
+//      実効の姿は変わらない。消えた地物がその年に居た記録まで外れたら、それは違反として数える。
 //   2. 合体の前に消える地物を指していて、その年が消える地物の居なくなる区間の中なら、結果地物を指す
 //      直轄領は、番号が替わることがあるので、結果地物の直轄領がちょうど 1 つ居ることを見る（末端地物どうしの合体では、
 //      消える地物の直轄領が残っていないことだけを見る。土地は結果地物の形に入る）。
@@ -18,6 +18,8 @@
 //   4. 合体の後の記録に、上位領域と下位領域の食い違い・下位領域の無い集約地物・下位領域を持つ末端地物・居ない上位領域を
 //      指す直轄領が無い。
 //   5. 集約地物を含む合体では、結合のダイアログの予告（`later-events.ts`）が、確定した記録に起きたことと同じ年・同じ主体を言う。
+//   6. 結合のダイアログの予告（`moved-records.ts` の `planMergeEmptiedParents`）が、確定した記録で存在しなくなった上位領域と、その区間を
+//      ちょうど言う。
 //
 //   npx vitest run src/domain/merge/later-anchors.adoption.property.test.ts
 
@@ -42,7 +44,7 @@ import {
 import { FEATURE_KIND, isDirectDomainLeaf, referencedVertexIds, withAttributes, type Feature, type LeafFeature } from '../feature';
 import { createIdGeneratorState } from '../id-generator';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
-import { existingSliceAt } from '../hierarchy/existence';
+import { existenceDiff, existenceIndexOf, existingSliceAt } from '../hierarchy/existence';
 import { recordsLeftWithoutExistence } from '../hierarchy/fixtures-existence';
 import { checkConsistency, NEVER_EXISTS_DETAIL } from '../persistence/consistency';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
@@ -56,6 +58,7 @@ import { plannedLaterEvents, recordedLaterEvents, type RecordedLaterEvents } fro
 import { planMergeLaterEvents } from './later-events';
 import { MergeParentCycleError } from './parent-cycle-refusal';
 import { planMergeLater, planMergeTargetFates } from './later-anchors';
+import { planMergeEmptiedParents } from './moved-records';
 import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal, type MergeProposal } from './proposal';
 
 const y = timePointYear;
@@ -252,7 +255,7 @@ function planMerge(root: DomainProject, r: () => number, ids: Minter): MergePlan
   }
   if (first === undefined || second === undefined) return null;
   // 画面で選べるのは、その年に存在する地物だけ（下位領域の居ない年の集約地物は、記録があっても選べない）。
-  const existing = new Set(existingSliceAt(root.histories, y(year), CAL).features.map((f) => f.id));
+  const existing = existingIdsAt(root, year);
   if (!existing.has(first.id) || !existing.has(second.id)) return null;
   const parentChoice = int(r, 4);
   const parentDecision =
@@ -276,6 +279,10 @@ function planMerge(root: DomainProject, r: () => number, ids: Minter): MergePlan
 }
 
 // --- 年ごとの姿 --------------------------------------------------------------
+
+/** その年に存在する地物。 */
+const existingIdsAt = (root: DomainProject, year: number): ReadonlySet<FeatureId> =>
+  new Set(existingSliceAt(root.histories, y(year), CAL).features.map((f) => f.id));
 
 /** その年に記録に載っている地物（id → 地物）。 */
 function sliceAt(root: DomainProject, year: number): Map<string, Feature> {
@@ -354,8 +361,8 @@ const hierarchyIssues = (root: DomainProject): string[] => [
   ...directDomainsLeftWithoutExistence(root).map((r) => `${r.detail}:${r.featureId}@${String(r.year)}`),
 ];
 
-/** 予告の検査で見た例の数。 */
-const noticed = { changed: 0, asLeaf: 0, ended: 0, end: 0, returns: 0, nothing: 0 };
+/** 予告の検査で見た例の数（`emptied` は、存在しなくなる上位領域があった例、`later` は、そのうち後の年にだけ存在しなくなるもの）。 */
+const noticed = { emptied: 0, later: 0, changed: 0, asLeaf: 0, ended: 0, end: 0, returns: 0, nothing: 0 };
 function countNoticed({ events, end, returns }: RecordedLaterEvents): void {
   if (events.some((e) => e.changed.some((c) => !c.endsWith('~')))) noticed.changed += 1;
   if (events.some((e) => e.changed.some((c) => c.endsWith('~')))) noticed.asLeaf += 1;
@@ -364,6 +371,10 @@ function countNoticed({ events, end, returns }: RecordedLaterEvents): void {
   if (returns.length > 0) noticed.returns += 1;
   if (events.length === 0 && end === null && returns.length === 0) noticed.nothing += 1;
 }
+
+/** どこかの年に集約地物として記録のある地物か（直轄領は番号が替わるので、存在しなくなる上位領域だけを比べる）。 */
+const everAggregate = (root: DomainProject, id: FeatureId): boolean =>
+  root.histories.some((h) => h.series.entries.some((e) => e.anchor.snapshot.features.some((f) => f.id === id && f.kind === FEATURE_KIND.Aggregate)));
 
 /** 種から 1 例を作って合体し、決まりから外れた所を返す（例が作れない・合体の前の記録が検査を通らない・確定が断るなら null）。 */
 function violationsOf(seed: number): readonly string[] | null {
@@ -421,7 +432,7 @@ function violationsOf(seed: number): readonly string[] | null {
       const now = post.get(id);
       const parent = parentOf(was);
       if (year < at) {
-        const expected = summaryOf(was, { vanished, present: new Set(pre.keys()) });
+        const expected = summaryOf(was, { vanished, present: new Set([...existingIdsAt(before, year)].map(String)) });
         if (summaryOf(now) !== expected) out.push(`${String(year)} 年（合体の前の年）の ${id} が変わった`);
         continue;
       }
@@ -453,6 +464,25 @@ function violationsOf(seed: number): readonly string[] | null {
       }
     }
   }
+  const gainingParent = plan.proposal.nextFeatures.find((f) => String(f.id) === resultId)?.parentId;
+  const said = planMergeEmptiedParents(
+    before.histories,
+    { targetIds: plan.proposal.targetIds, endingIds: plan.proposal.deletedIds, gainingId: gainingParent },
+    y(at),
+    CAL,
+  );
+  const lost = existenceDiff(
+    existenceIndexOf(before.histories, CAL),
+    existenceIndexOf(after.histories, CAL),
+    before.histories.map((h) => h.featureId).filter((id) => !deleted.has(String(id)) && everAggregate(before, id)),
+  ).filter((change) => change.lost.length > 0);
+  const lines = (items: readonly (readonly [FeatureId, readonly TimeInterval[]])[]): string =>
+    JSON.stringify(items.map(([id, ivs]) => `${String(id)}:${ivs.map((iv) => `${String(iv.start.year)}-${iv.end === null ? '' : String(iv.end.year)}`).join(',')}`).sort());
+  const saidLines = lines(said.map((p) => [p.featureId, p.lost]));
+  const lostLines = lines(lost.map((c) => [c.featureId, c.lost.map((l) => l.interval)]));
+  if (said.length > 0) noticed.emptied += 1;
+  if (said.some((p) => !p.emptiedAtStart)) noticed.later += 1;
+  if (saidLines !== lostLines) out.push(`存在しなくなる上位領域の予告 ${saidLines} が、確定した記録 ${lostLines} と違う`);
   if (resultKind === FEATURE_KIND.Aggregate) {
     const { targetIds, deletedIds } = plan.proposal;
     const planned = planMergeLaterEvents(before.histories, targetIds, deletedIds, y(at), CAL);
@@ -473,8 +503,8 @@ function violationsOf(seed: number): readonly string[] | null {
 
 describe('合体（結合）: 消える地物を上位領域に指す記録は、その地物が居なくなる区間の中だけ結果地物を指す（B262・B77 の州 P）', () => {
   // 7721: 主体 S の州が、後に戻る別の主体 M の下へ移る年に、結果地物が終わる。19474: 下位領域として続く末端地物が、結果地物の
-  // 下のほかの地物の下へ移ってから終わる。
-  it.each([7721, 19474, 1131934])('予告が外れやすい例（種 %i）', (seed) => {
+  // 下のほかの地物の下へ移ってから終わる。3000934: 途中の年だけ結果地物（末端地物）の下に居る空の国が、後の年にほかの国の下へ移る。
+  it.each([7721, 19474, 1131934, 3000934])('予告が外れやすい例（種 %i）', (seed) => {
     expect(violationsOf(seed)).toEqual([]);
   });
 
@@ -497,7 +527,7 @@ describe('合体（結合）: 消える地物を上位領域に指す記録は�
     expect(checked).toBeGreaterThan(300);
     // 主体の終わりと、結果地物の終わりが、実際に出ている。
     // 直轄領の形の変化と主体の戻りは、この世界では少ない（`ui/merge/merge-result-direct-domain.property.test.tsx` が見る）。
-    for (const count of [noticed.ended, noticed.nothing]) expect(count).toBeGreaterThan(20);
+    for (const count of [noticed.ended, noticed.nothing, noticed.emptied, noticed.later]) expect(count).toBeGreaterThan(20);
     expect(noticed.end).toBeGreaterThan(0);
   });
 });

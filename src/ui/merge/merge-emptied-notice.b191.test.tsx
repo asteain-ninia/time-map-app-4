@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest';
 import { createAnchor, createAnchorSnapshot } from '../../domain/anchor';
 import { createAnchorEntry } from '../../domain/anchor-series';
 import { withName } from '../../domain/attributes';
-import { aggregatesEmptiedByMove, planMergeEmptiedParents } from '../../domain/affiliation/emptied-parents';
 import { applyMergeProposal } from '../../domain/editing/apply-merge-proposal';
 import { FEATURE_KIND, withAttributes, withLeafShape } from '../../domain/feature';
 import { asAnchorId } from '../../domain/ids';
@@ -13,7 +12,7 @@ import { b191Root, B191_CHILD, B191_NEIGHBOUR, B191_PARENT } from '../../domain/
 import { existingSliceAt } from '../../domain/hierarchy/existence';
 import { parentNone, propertyInherit } from '../../domain/merge/decision';
 import { makeIdPorts, rectLeaf } from '../../domain/merge/fixtures';
-import { planMergeLater } from '../../domain/merge/later-anchors';
+import { planMergeEmptiedParents } from '../../domain/merge/moved-records';
 import { buildMergeProposal, MERGE_STATUS, mergeEndingTargets, toMergeEditProposal } from '../../domain/merge/proposal';
 import { checkConsistency, manifestToProject, parseManifest, PARSE_OUTCOME, projectsEqual, serialize } from '../../domain/persistence/index';
 import type { DomainProject } from '../../domain/persistence/index';
@@ -45,11 +44,12 @@ function planAndApply(root: DomainProject) {
   const features = slice.features;
   expect(features.find((f) => f.id === B191_PARENT)).toBeUndefined();
   expect(features.find((f) => f.id === B191_CHILD)?.parentId).toBe(B191_PARENT);
-  const emptied = aggregatesEmptiedByMove(features, targets, undefined);
-  expect(emptied).toEqual([]);
-  const ending = mergeEndingTargets(features, targets);
-  const later = planMergeLater(root.histories, targets, ending, undefined, at, CAL);
-  const plan = planMergeEmptiedParents(root.histories, emptied, targets, ending, undefined, at, CAL, later.leaving);
+  const plan = planMergeEmptiedParents(
+    root.histories,
+    { targetIds: targets, endingIds: mergeEndingTargets(features, targets), gainingId: undefined },
+    at,
+    CAL,
+  );
   const notice = mergeEmptiedNotice(root.histories, features, targets, undefined, at, CAL);
   const proposal = buildMergeProposal({
     features,

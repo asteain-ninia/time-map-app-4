@@ -25,7 +25,7 @@ import {
   parentNone,
   type ParentDecision,
 } from '../../domain/affiliation/decision';
-import { aggregatesEmptiedByMove, planEmptiedParents } from '../../domain/affiliation/emptied-parents';
+import { planEmptiedParents } from '../../domain/affiliation/emptied-parents';
 import { CARRY_DESTINATION, planParentCarry } from '../../domain/affiliation/parent-carry';
 import { PROCESS_STATUS, type ProcessResult } from '../../domain/consistency/index';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
@@ -291,7 +291,6 @@ describe('所属変更: その年に存在しない集約地物を行き先に�
     expect(absent.map((f) => String(f.id)).sort()).toEqual(['A', 'B']);
     const features = featuresWithDestination(existing, recordedFeaturesAt(root, Y(1950)), fid('A'));
     expect(features.map((f) => String(f.id)).sort()).toEqual(['A', 'B', 'L', 'P']);
-    expect(aggregatesEmptiedByMove(features, [fid('L')], fid('A'))).toEqual([]);
 
     const tool = mountTool(root, 1950);
     act(() => tool.hook.result.current.start());

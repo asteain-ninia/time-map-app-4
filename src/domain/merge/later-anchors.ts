@@ -103,7 +103,7 @@ export interface MergeLaterPlan {
    * 区間）のどこかで `fromId` を上位領域に指す記録を持つ地物。確定は、その記録を `during` の中だけ結果地物へ付け替える。
    */
   readonly adoptions: readonly MergeAdoption[];
-  /** 結ぶ対象ごとの、元の上位領域の下に居なくなる区間（`planMergeEmptiedParents` に渡す）。 */
+  /** 結ぶ対象ごとの、元の上位領域の下に居なくなる区間。 */
   readonly leaving: ReadonlyMap<FeatureId, readonly TimeInterval[]>;
   /** 結合で消える地物ごとの、結合の後も居る区間（時間的飛び地を挟んで戻る錨）。 */
   readonly returning: ReadonlyMap<FeatureId, readonly TimeInterval[]>;

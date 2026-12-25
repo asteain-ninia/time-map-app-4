@@ -19,7 +19,6 @@ import {
   featuresWithDestination,
   isLegalNewParent,
 } from './candidates';
-import { aggregatesEmptiedByMove } from './emptied-parents';
 
 const calendar = getCalendar('gregorian');
 const NOT_DISSOLVED = (): boolean => false;
@@ -73,20 +72,12 @@ describe('確定と予告が読む地物（featuresWithDestination）', () => {
     expect(directChildIds(buildForest(features), fid('P'))).toEqual([fid('B'), fid('L')]);
   });
 
-  it('行き先の上まで読むので、その上の存在する上位領域を「下位領域を全て失う」と数えない', () => {
+  it('行き先の上まで読むので、その上の存在する上位領域の下位領域の一覧から、行き先へ続く地物が抜けない', () => {
     const { recorded, existing, absent } = nested();
-    // 行き先 A だけを足すと、P の下位領域は L だけに見え、L を移すと P が空になると数えてしまう。
-    expect(aggregatesEmptiedByMove([...existing, ...absent.filter((f) => f.id === fid('A'))], [fid('L')], fid('A'))).toEqual([
-      fid('P'),
-    ]);
-    expect(aggregatesEmptiedByMove(featuresWithDestination(existing, recorded, fid('A')), [fid('L')], fid('A'))).toEqual([]);
-  });
-
-  it('全部足すと、選んでいない存在しない集約地物まで「自動で消える」と数えるので、足さない', () => {
-    const { existing, absent } = nested();
-    expect(aggregatesEmptiedByMove(destinationCandidateFeatures(existing, absent), [fid('L')], fid('A'))).toEqual([
-      fid('Q'),
-    ]);
+    // 行き先 A だけを足すと、P の下位領域は L だけに見え、L を移すと P の一覧が空になる。
+    const childrenOfP = (features: readonly Feature[]) => directChildIds(buildForest(features), fid('P'));
+    expect(childrenOfP([...existing, ...absent.filter((f) => f.id === fid('A'))])).toEqual([fid('L')]);
+    expect(childrenOfP(featuresWithDestination(existing, recorded, fid('A')))).toEqual([fid('B'), fid('L')]);
   });
 
   it('返す地物は記録のまま（下位領域の一覧に、返さない存在しない集約地物が載っていても触らない）', () => {

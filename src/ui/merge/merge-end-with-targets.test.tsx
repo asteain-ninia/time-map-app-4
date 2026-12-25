@@ -163,7 +163,9 @@ function rawParentAt(root: DomainProject, id: string, year: number): string | un
 /** その年の集約地物 `id` の下位領域の一覧（集約地物でなければ undefined）。 */
 function childrenOf(root: DomainProject, id: string, year: number): string[] | undefined {
   const f = featureAt(root, id, year);
-  return f?.kind === FEATURE_KIND.Aggregate ? f.childIds.map(String).sort() : undefined;
+  return f?.kind === FEATURE_KIND.Aggregate
+    ? f.childIds.map(String).filter((child) => featureAt(root, child, year) !== undefined).sort()
+    : undefined;
 }
 
 function incons(root: DomainProject): string[] {

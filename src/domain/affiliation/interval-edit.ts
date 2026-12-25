@@ -489,69 +489,7 @@ function aggregateWidenedWithoutChildren(
 }
 
 /**
- * **編集で後ろ側が空になった集約地物**（増分 7 の手直し 3 回目 1-1・4 回目 #1 / 締め C）: 途切れずに続く
- * 記録ごとに、その続きの終わりまで子が 0 件の後ろ側 [Y, 続きの終わり) を返す。ただし **編集の前
- * （`before`）にはその区間のどこかに子が居た**ときだけ（＝この編集で空になったときだけ）。
- *
- * - 後ろ側の前に子が居る続き → Y から終わる（手直し 3 回目の形）。
- * - 続き全体が空になった（作った年のうちに子を全部終わらせた・連邦入りの錨を全部消した・1 人だけの
- *   連邦の子をその前の年で終わらせた）→ 続きごと無くなる。所属変更で下位領域を全て失った集約地物が
- *   「この年から自動で消える」のと同じ扱い（4 回目 #1。手直し 3 回目は編集の **後** の状態で
- *   「最初から子が居ない」と判定していたので、殻が残り、開き直すと除外しか選べなかった）。
- * - 編集の前から空だった区間（関係の無い編集・最初から子が居ない集約地物）には触らない（4 回目 #4）。
- * - 途中だけ空の続きは返さない（後ろ側に子が居る）。
- * - `before` が null なら編集の前を見ず、子の居た続きの後ろ側が空なら返す（この確定で新しく作った
- *   上位領域。編集の前には居ないので、前の状態では決められない。B160）。
- */
-export function tailEmptyCuts(
-  histories: readonly FeatureHistory[],
-  aggId: FeatureId,
-  calendar: Calendar,
-  before: readonly FeatureHistory[] | null,
-): readonly TimeInterval[] {
-  const hadChildren = before === null ? null : childPresenceSplit(existenceIndexOf(before, calendar), aggId).withChildren;
-  const { records, empty } = childPresenceSplit(existenceIndexOf(histories, calendar), aggId);
-  const out: TimeInterval[] = [];
-  for (const run of records) {
-    const tail = empty.find((iv) => iv.end === null || run.end === null
-      ? iv.end === run.end
-      : compare(iv.end, run.end, calendar) === 0);
-    if (tail === undefined) continue;
-    // 続き全体が空（子が 1 度も居ない）なら、編集の前を見ない呼び方（`before === null`）でも触らない。
-    if (hadChildren === null ? compare(tail.start, run.start, calendar) === 0 : intersectIntervals([tail], hadChildren, calendar).length === 0) {
-      continue;
-    }
-    out.push(tail);
-  }
-  return out;
-}
-
-/**
- * {@link tailEmptyCuts} の `cuts` が集約地物 `aggId` の記録を丸ごと切り、しかもその記録を直轄領の記録がまだ指しているなら、
- * 編集の前から下位領域の居なかった部分を切らずに残す（B374）。上位領域の記録が 1 件も無くなると直轄領の印と参照が外れ、
- * 上位領域と一緒に存在していなかった直轄領が、ふつうの面として現れるため。残った記録は、`dropVacatedAggregates` が、
- * 落としても存在しなかった直轄領が現れないと分かるときだけ落とす。
- */
-function sparingDomainShell(
-  histories: readonly FeatureHistory[],
-  aggId: FeatureId,
-  cuts: readonly TimeInterval[],
-  calendar: Calendar,
-  before: readonly FeatureHistory[],
-): readonly TimeInterval[] {
-  if (cuts.length === 0) return cuts;
-  const { records } = childPresenceSplit(existenceIndexOf(histories, calendar), aggId);
-  if (subtractIntervals(records, cuts, calendar).length > 0) return cuts;
-  const pointed = histories.some((h) => h.series.entries.some((e) => e.anchor.snapshot.features.some((f) =>
-    isDirectDomainLeaf(f) && f.parentId === aggId)));
-  if (!pointed) return cuts;
-  const { withChildren } = childPresenceSplit(existenceIndexOf(before, calendar), aggId);
-  return intersectIntervals(cuts, withChildren, calendar);
-}
-
-/**
- * 集約地物 `aggId` に子が 1 件も居ない区間（存続期間の編集が延ばした期間を末端地物にする B74 と、合体の結果地物の
- * 途中の区間を切る仮決定 35 の材料）。**一度も子を持たない集約地物**（どの続きにも子が居ない）は空を返す ―― その
+ * 集約地物 `aggId` に子が 1 件も居ない区間（存続期間の編集が延ばした期間を末端地物にする B74 の材料）。**一度も子を持たない集約地物**（どの続きにも子が居ない）は空を返す ―― その
  * 区間を無くすと地物ごと消えるので、対象にしない（締め C）。
  */
 export function emptyAggregateIntervals(
@@ -561,18 +499,6 @@ export function emptyAggregateIntervals(
 ): readonly TimeInterval[] {
   const split = childPresenceSplit(existenceIndexOf(histories, calendar), aggId);
   return split.withChildren.length > 0 ? split.empty : [];
-}
-
-/** 編集の前には下位領域が居て、編集の後には下位領域の無い集約地物の記録が残る区間。 */
-export function newlyEmptyAggregateIntervals(
-  before: readonly FeatureHistory[],
-  after: readonly FeatureHistory[],
-  aggId: FeatureId,
-  calendar: Calendar,
-): readonly TimeInterval[] {
-  const { withChildren } = childPresenceSplit(existenceIndexOf(before, calendar), aggId);
-  const { empty } = childPresenceSplit(existenceIndexOf(after, calendar), aggId);
-  return intersectIntervals(withChildren, empty, calendar);
 }
 
 /** 終わらせる操作の連鎖で、別の集約地物がその年から終わったもの（1-1）。 */
@@ -984,8 +910,6 @@ interface CoreEdit {
   readonly histories: readonly FeatureHistory[];
   readonly promoted: readonly FeatureId[];
   readonly lost: readonly TimeInterval[];
-  /** 子の並びを揃えた集約地物。 */
-  readonly touchedParents: ReadonlySet<FeatureId>;
   /** 終わりを外す・後ろへ延ばした期間で元の所属へ戻る直接の子（5 回目の 1-1。B191 段階 4）。 */
   readonly restored: readonly RestoredChild[];
   /** 終了年を書き入れた・書き換えた・消した歴史の錨。 */
@@ -1267,7 +1191,7 @@ function coreEdit(
       base = syncAggregateChildIds(base, [featureId], calendar, new Map([[featureId, within]]));
     }
   }
-  return { ok: true, value: { histories: base, promoted, lost, touchedParents: parents, restored, endEdits, extended, gained } };
+  return { ok: true, value: { histories: base, promoted, lost, restored, endEdits, extended, gained } };
 }
 
 /** {@link editFeatureInterval} の任意の入力。 */
@@ -1572,47 +1496,6 @@ export function aggregatesGoneBetween(
   calendar: Calendar,
 ): readonly CascadedEnd[] {
   return cascadedEnds(before, after, targetId, calendar).filter((c) => c.existsNowhere);
-}
-
-/**
- * 集約地物 `aggIds` のうち **後ろ側の子が 0 件になったもの**を、その年から終わらせる（1-1。削除・
- * 所属変更の「下位領域を全て失うので自動で消える」と同じ規則）。終わらせた集約地物の親も同じ規則で
- * 見る（連鎖）。空になったかは編集の前（`before`）に子が居た区間で決める（4 回目 #1・#4）。
- * `fresh` の集約地物（この確定で新しく作ったもの）は編集の前を見ない（{@link tailEmptyCuts}）。
- * 合体の確定（B244）が通る（所属変更と存続期間の編集は、記録を終わらせない。問 2 の段 Q2-9c で合体も替える）。純粋。
- */
-export function endEmptiedTails(
-  histories: readonly FeatureHistory[],
-  aggIds: Iterable<FeatureId>,
-  calendar: Calendar,
-  before: readonly FeatureHistory[],
-  fresh: ReadonlySet<FeatureId> = new Set<FeatureId>(),
-): {
-  readonly histories: readonly FeatureHistory[];
-  readonly cuts: readonly { readonly featureId: FeatureId; readonly intervals: readonly TimeInterval[] }[];
-} {
-  let base = histories;
-  const cutsByStep: { featureId: FeatureId; intervals: readonly TimeInterval[] }[] = [];
-  const queue: FeatureId[] = [...aggIds];
-  const maxRounds = (histories.length + 8) * 4;
-  for (let round = 0; queue.length > 0 && round < maxRounds; round += 1) {
-    const aggId = queue.shift()!;
-    const cuts = sparingDomainShell(
-      base, aggId, tailEmptyCuts(base, aggId, calendar, fresh.has(aggId) ? null : before), calendar, before,
-    );
-    if (cuts.length === 0) continue;
-    const step = coreEdit(
-      base,
-      aggId,
-      (series) => ({ ok: true, series: cutSeries(series, aggId, cuts, calendar) }),
-      calendar,
-    );
-    if (!step.ok) continue;
-    base = step.value.histories;
-    cutsByStep.push({ featureId: aggId, intervals: cuts });
-    for (const p of step.value.touchedParents) queue.push(p);
-  }
-  return { histories: base, cuts: cutsByStep };
 }
 
 /**

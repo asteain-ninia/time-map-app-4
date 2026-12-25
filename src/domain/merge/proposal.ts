@@ -48,7 +48,6 @@ import { createEditProposal, type EditProposal } from '../consistency/index';
 import type { TimePoint } from '../time/time-point';
 import { PARENT_DECISION, type ParentDecision } from '../affiliation/decision';
 import { affiliationRejectMessage } from '../affiliation/messages';
-import { aggregatesEmptiedByMove } from '../affiliation/emptied-parents';
 import { mergeParentVerdict } from './candidates';
 import { PROPERTY_DECISION, type PropertyDecision } from './decision';
 import { uniteLeafShapes } from './leaf-union';
@@ -122,12 +121,9 @@ export interface MergeProposal {
   /** 同一性を終了した (畳まれて消える) 地物の ID 集合 (FR-50)。 */
   readonly deletedIds: readonly FeatureId[];
   /**
-   * 結ぶ対象を失って **下位領域を全て失い、自動で消える上位領域**（所属変更と同じ規則。
-   * `affiliation/emptied-parents.ts` の `aggregatesEmptiedByMove`。下から順）。`nextFeatures` には居ない。
-   * 確定は、下位領域が居ない間だけ居なくする（`planMergeEmptiedParents`）。
+   * 参照/親子が変更され存続する地物の ID 集合 (継続する下位領域等, 教訓 5.23)。下位領域を全て失った上位領域も、所属変更と
+   * 同じく消さずに、一覧だけを変えてここに入れる (その年に存在しないことは読む側が決める。`hierarchy/existence.ts`)。
    */
-  readonly emptiedIds: readonly FeatureId[];
-  /** 参照/親子が変更され存続する地物の ID 集合 (継続する下位領域等, 教訓 5.23)。 */
   readonly survivedTouchedIds: readonly FeatureId[];
   /** 旧→新頂点対応写像 (FR-95) — 結合の確定が隣の引用の付け替えに使う。末端のみ結合で非空。 */
   readonly vertexRemap: VertexRemap;
@@ -345,12 +341,6 @@ export function buildMergeProposal(input: BuildMergeProposalInput): MergeProposa
   // 上位領域実体化 (FR-52; U28 同型)。新規上位の色は集約既定色。
   const realizedParent = realizeParent(parentDecision, ids, period, props.color);
 
-  // 結ぶ対象を失って下位領域を全て失う上位領域は、所属変更と同じく自動で消える（結果の地物を下位領域に
-  // 得る既にある地物は空にならない）。押す前の板の予告も同じ 1 本で数える（教訓 5.26）。
-  const emptied = new Set<FeatureId>(
-    aggregatesEmptiedByMove(features, uniqueTargets, gainingParentId),
-  );
-
   const resultFeatureId = ids.nextFeatureId();
   const assembled =
     mergeKind === MERGE_KIND.LeafOnly
@@ -362,7 +352,6 @@ export function buildMergeProposal(input: BuildMergeProposalInput): MergeProposa
           resultFeatureId,
           props,
           realizedParent,
-          emptied,
           ids,
           input.reusable ?? REUSE_ALWAYS,
         )
@@ -375,7 +364,6 @@ export function buildMergeProposal(input: BuildMergeProposalInput): MergeProposa
           resultFeatureId,
           props,
           realizedParent,
-          emptied,
         );
   if (assembled.status !== MERGE_STATUS.Proposal) return assembled;
   const nameOverride = input.directDomainNameOverride?.trim() ?? '';
@@ -409,7 +397,6 @@ function assembleLeafOnly(
   resultFeatureId: FeatureId,
   props: NewFeatureProperties,
   realizedParent: RealizedParent,
-  emptied: ReadonlySet<FeatureId>,
   ids: ShapeToolIdPorts,
   reusable: VertexReuseCheck,
 ): MergeProposalResult {
@@ -435,7 +422,7 @@ function assembleLeafOnly(
 
   // 同一性終了: 末端のみ結合では対象全件が消える (FR-50)。
   const deleted = new Set<FeatureId>(targetIds);
-  const nextFeatures = removeFeatures(features, new Set<FeatureId>([...deleted, ...emptied]))
+  const nextFeatures = removeFeatures(features, deleted)
     .concat(realizedParent.created)
     .concat(resultLeaf);
 
@@ -469,7 +456,6 @@ function assembleLeafOnly(
     nextVertices,
     createdIds,
     deletedIds: [...deleted],
-    emptiedIds: [...emptied],
     survivedTouchedIds,
     vertexRemap: united.remap,
   };
@@ -487,7 +473,6 @@ function assembleAggregateResult(
   resultFeatureId: FeatureId,
   props: NewFeatureProperties,
   realizedParent: RealizedParent,
-  emptied: ReadonlySet<FeatureId>,
 ): MergeProposalResult {
   // 同一性を終了する側 = 対象のうち集約 (下位を結果集約へ移して消える)。
   // 同一性を継続する側 = (a) 各集約の直接下位領域、(b) 混在の末端対象。
@@ -521,7 +506,7 @@ function assembleAggregateResult(
     continuingSet.has(f.id) ? withParentId(f, resultFeatureId) : f,
   );
 
-  let nextFeatures: Feature[] = removeFeatures(reparented, new Set<FeatureId>([...deleted, ...emptied]));
+  let nextFeatures: Feature[] = removeFeatures(reparented, deleted);
   nextFeatures = nextFeatures.concat(realizedParent.created).concat(resultAggregate);
 
   // childIds 再同期 (parentId を単一真実源に集約の childIds を再構築; persistence /
@@ -540,7 +525,6 @@ function assembleAggregateResult(
     nextVertices: pruneVertexStore(vertices, synced.features),
     createdIds,
     deletedIds: [...deleted],
-    emptiedIds: [...emptied],
     survivedTouchedIds: [...new Set<FeatureId>([...continuingChildren, ...synced.changedIds])],
     vertexRemap: new Map(),
   };

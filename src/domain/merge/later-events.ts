@@ -1,8 +1,8 @@
 // 集約地物を含む合体（結合）で、**合体した年より新しい年に起きること**を、結合のダイアログが確定の前に言うための 1 本。
 // 確定（`editing/apply-merge-proposal.ts` の `applyMergeProposal`）と同じ計画（結果地物の直轄領の形は `result-direct-domain.ts`、
 // 主体と下位領域の行く末は `later-anchors.ts` の `planMergeLater`）を、確定の前の記録に当てて読む（教訓 5.26 / 5.44）。純粋。
-// 確定は、主体の終わりで外れる土地・結果地物の終わり・主体の戻りを計画に持たず、切った後の記録から決める（下位領域の居ない年を
-// 切る所）。ここでは、計画の区間に記録の所属を重ねて読む。確定した記録と同じになることは、性質テスト
+// 確定は、主体の終わりで外れる土地・結果地物の終わり・主体の戻りを書かず、確定した記録を読む側が決める（下位領域の居ない年には
+// 存在しない。`hierarchy/existence.ts`）。ここでは、計画の区間に記録の所属を重ねて読む。確定した記録と同じになることは、性質テスト
 // （`later-anchors.adoption.property.test.ts`・`ui/merge/merge-result-direct-domain.property.test.tsx`）が確かめる。
 //
 // **決まり**
