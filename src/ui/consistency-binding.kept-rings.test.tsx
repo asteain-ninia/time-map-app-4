@@ -186,7 +186,7 @@ describe('重なりの解決で削られた年にも、頂点の削除を反映�
       ['穴の頂点を 1 つ削除する', ['h2'], 3],
       ['穴の頂点をまとめて削除して、穴をなくす', ['h0', 'h1', 'h2', 'h3'], 2],
     ] as const) {
-      // より新しい年から輪ごとなくすのは、写しのまま残っている輪だけ。削られた飛び地は、ここでは確かめない。
+      // 輪ごとなくす削除を反映するのは、写しのまま残っている輪だけ。削られた飛び地は次の検査で見る。
       if (box === EXCLAVE_CORNER && ids === EXCLAVE) continue;
       it(`${trimmed}: ${what}。1300 年の追加と 1150 年の削除の、どちらが先でも同じ地図になる`, () => {
         const trimFirst = new Session().add('B', 1300, cornersOf(box)).remove(1150, ids);
@@ -198,6 +198,15 @@ describe('重なりの解決で削られた年にも、頂点の削除を反映�
       });
     }
   }
+
+  it('飛び地そのものが削られた年では、飛び地をなくす削除をしても、削られた形の飛び地が残る', () => {
+    const s = new Session().add('B', 1300, cornersOf(EXCLAVE_CORNER));
+    const later = s.rings(1300);
+    s.remove(1150, EXCLAVE);
+    expect(s.rings(1150)).toHaveLength(2);
+    expect(s.rings(1300)).toEqual(later);
+    expectSound(s);
+  });
 
   it('同じ地物を続けて 2 回削っても、輪の id は残る', () => {
     const s = new Session().add('B', 1300, cornersOf(MAIN_CORNER)).add('C', 1300, cornersOf(EXCLAVE_CORNER));
@@ -302,6 +311,17 @@ describe('輪が 2 つに分かれたとき（B682）', () => {
     expect(main.vertexIds).toEqual(expect.arrayContaining([asVertexId('m1'), asVertexId('m2')]));
     expect(s.ringIds(1200)).toHaveLength(3);
     expect(s.ringIds(1300)).toEqual(['r-exclave', 'r-main']);
+  });
+
+  it('id を持つ片をまるごと削除しても、分かれていないより新しい年の輪は、もう片方の土地ごとなくさない', () => {
+    const s = cut();
+    const later = s.rings(1300);
+    const ids = s.leafAt(1250)!.shape.rings.find((r) => r.id === asRingId('r-main'))!.vertexIds.map(String);
+    s.remove(1250, ids);
+    expect(s.rings(1250)).toHaveLength(2);
+    expect(s.rings(1250)).not.toEqual(expect.arrayContaining(EAST));
+    expect(s.rings(1300)).toEqual(later);
+    expectSound(s);
   });
 
   it('元からある片の角を 1 つ削除すると、id を持つ片の角なら、より新しい年にも反映する', () => {
