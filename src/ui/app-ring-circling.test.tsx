@@ -131,6 +131,25 @@ describe('一周の国に穴・飛び地を追加する', () => {
     expectClean(domainOf(app));
   });
 
+  it('外周からはみ出す一周の穴と、ほかの穴と重なる穴は、普通の穴と同じ文で断る', async () => {
+    const app = await open(capRoot(true));
+    const start = domainOf(app);
+    const confirmed = async (points: readonly Point[]): Promise<string> => {
+      await tap(app, points);
+      await app.click('ring-edit-confirm');
+      const message = app.text('ring-edit-message');
+      await app.click('ring-edit-cancel');
+      await app.click('tool-edit.ring');
+      return message;
+    };
+    // 普通の穴: 南の外周の外まで描く。
+    expect(await confirmed([[10, 50], [10, 40], [20, 40], [15, 0]])).toBe(RING_REJECT_MESSAGES['hierarchy-invalid']);
+    // 一周の穴: 途中で外周の外へ出る形と、北緯 70 度の一周の穴を含む形。
+    expect(await confirmed([[10, 50], [-120, 50], [0, 10], [120, 50]])).toBe(RING_REJECT_MESSAGES['hierarchy-invalid']);
+    expect(await confirmed([[10, 50], [-120, 50], [0, 55], [120, 50]])).toBe(RING_REJECT_MESSAGES['hierarchy-invalid']);
+    expect(domainOf(app)).toBe(start);
+  });
+
   it('普通の穴と普通の飛び地も追加できる', async () => {
     const app = await open(capRoot(false));
     await tap(app, [[10, 50], [0, 50], [20, 50], [10, 60]]);

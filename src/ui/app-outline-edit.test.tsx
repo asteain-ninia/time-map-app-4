@@ -8,7 +8,7 @@ import { fid } from '../domain/deletion/fixtures';
 import { FEATURE_KIND, withLeafShape } from '../domain/feature';
 import { asRingId, asVertexId } from '../domain/ids';
 import { checkConsistency, serialize, type DomainProject } from '../domain/persistence/index';
-import { createShape, createTerritoryRing, POLE_SIDE, type Ring } from '../domain/ring';
+import { createHoleRing, createShape, createTerritoryRing, POLE_SIDE, type Ring } from '../domain/ring';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import { ADD_STRINGS } from './add/strings';
@@ -122,6 +122,52 @@ describe('［一周の輪郭に変換］', () => {
     for (const i of [0, 2, 3]) expect(after[i]).toBe(before[i]);
     expect(ringsAt(domainOf(app), 1000)[0]!.circlingSide).toBe(POLE_SIDE.South);
     expect(app.text('statusbar-result')).toContain(OUTLINE_STRINGS.notInNewer('1500年', 2, OUTLINE_STRINGS.convert));
+    expectClean(domainOf(app));
+  });
+
+  it('歴史の錨の途中の年では、その年から先だけを変換する', async () => {
+    const app = await open(antarctic([1000, 1500]), 1200);
+    const before = entriesOf(domainOf(app), 'A');
+    await app.click('outline-convert');
+    const after = entriesOf(domainOf(app), 'A');
+    expect(after.map((e) => e.start.year)).toEqual([1000, 1200, 1500]);
+    expect(after[0]!.anchor).toBe(before[0]!.anchor);
+    expect(after[2]).toBe(before[1]);
+    expect([1100, 1300, 1600].map((year) => ringsAt(domainOf(app), year)[0]!.circlingSide)).toEqual([undefined, POLE_SIDE.South, undefined]);
+    expectClean(domainOf(app));
+  });
+
+  it('普通の穴を持つ面も、穴を残して変換する', async () => {
+    const root = antarctic();
+    const [a, b] = root.histories;
+    const entry = a!.series.entries[0]!;
+    const leaf = entry.anchor.snapshot.features[0]!;
+    if (leaf.kind !== FEATURE_KIND.Leaf) throw new Error('面でない');
+    const hole = createHoleRing(asRingId('H'), ['h0', 'h1', 'h2'].map(asVertexId), leaf.shape.rings[0]!.id);
+    const app = await open(project([
+      hist('A', [{
+        year: 1000, features: [withLeafShape(leaf, createShape([...leaf.shape.rings, hole]))],
+        vertices: verts([...FRAME, ['h0', 0, -75], ['h1', 10, -75], ['h2', 5, -80]]),
+      }]),
+      b!,
+    ]));
+    await app.click('outline-convert');
+    expect(ringsAt(domainOf(app), 1000).map((r) => [r.vertexIds.length, r.circlingSide])).toEqual([[3, POLE_SIDE.South], [3, undefined]]);
+    expect(app.has('outline-flip')).toBe(false);
+    expectClean(domainOf(app));
+  });
+
+  it('変換した形を、より新しい歴史の錨へ［ほかの錨から項目を写す］で写せる', async () => {
+    const app = await open(antarctic([1000, 1500]));
+    await app.click('outline-convert');
+    await app.moveTo(1500);
+    act(() => app.store.getState().setActiveFeature(fid('A')));
+    await app.flush();
+    await app.click(`anchor-edit-open-${String(entriesOf(domainOf(app), 'A')[1]!.anchor.id)}`);
+    await app.click('anchor-edit-shape-older');
+    await app.click('anchor-edit-confirm');
+    expect(app.text('statusbar-result')).toContain('写しました');
+    expect(ringsAt(domainOf(app), 1500)).toEqual(ringsAt(domainOf(app), 1000));
     expectClean(domainOf(app));
   });
 
