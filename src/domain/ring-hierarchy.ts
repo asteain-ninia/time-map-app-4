@@ -369,7 +369,6 @@ function resolveAlignedPair(
 
 const isCircling = (ring: Ring): boolean => ring.circlingSide !== undefined;
 
-/** 記録の値のとおりに読めない輪がある組（一周と記録されているのに一周しない輪など）。 */
 /** 輪を、球の上で比べる輪郭に直す。頂点の引けない輪なら undefined。 */
 function worldRingIn(ring: Ring, store: VertexStore): WorldRing | undefined {
   const points = ringCoordinates(ring.vertexIds, store);
