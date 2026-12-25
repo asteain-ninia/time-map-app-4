@@ -40,7 +40,7 @@ import {
   UNSHARED_SEAM_DETAIL,
   REPAIR_OPTION,
   applyRepairWithReport,
-  checkConsistency,
+  checkRepairConsistency,
   repairOptionsFor,
   overlapDropTarget,
   repairOptionsInContext,
@@ -603,7 +603,7 @@ export function applyChosenRepairs(
     if (row.inconsistency.atTime !== undefined && !isDuplicateFeature(row.inconsistency) && !overlapDrop && !timeRowRecheckDone) {
       timeRowRecheckDone = true;
       if (current.histories !== project.histories && recheckHistories !== current.histories) {
-        recheck = checkConsistency(current, calendar);
+        recheck = checkRepairConsistency(current, calendar);
         recheckHistories = current.histories;
       }
     }
@@ -632,7 +632,7 @@ export function applyChosenRepairs(
     current = applied.project;
     discardedRecords += applied.discardedRecords;
     if (changed && optionId === REPAIR_OPTION.MoveRecordsToOwnSeries) {
-      recheck = checkConsistency(current, calendar);
+      recheck = checkRepairConsistency(current, calendar);
       recheckHistories = current.histories;
       const selectedTimes = sampleTimes();
       const missing = selectedTimes.size === 0 ? [] : (() => {
@@ -648,7 +648,7 @@ export function applyChosenRepairs(
     }
   }
   if (requests.length > 0) {
-    const before = groupOverlapPeriods(checkConsistency(current, calendar).inconsistencies, current, calendar).map(row => row.inconsistency);
+    const before = groupOverlapPeriods(checkRepairConsistency(current, calendar).inconsistencies, current, calendar).map(row => row.inconsistency);
     const beforeTimes = distinctAnchorTimes(current.histories, calendar);
     const existedBefore = (prior: Inconsistency, inc: Inconsistency): boolean => {
       if (isSpatialOverlap(inc)) return overlapAtWithin(prior, inc, calendar);
@@ -660,13 +660,13 @@ export function applyChosenRepairs(
     };
     const repaired = subtractRepairPeriods(current, requests, calendar);
     // 差し引きが新しい不整合を生まないこと。失敗時はこの回の変更を一切渡さない。
-    const after = repaired.kind === 'ok' ? checkConsistency(repaired.project, calendar) : undefined;
+    const after = repaired.kind === 'ok' ? checkRepairConsistency(repaired.project, calendar) : undefined;
     if (repaired.kind === 'rejected' || after === undefined || after.inconsistencies.some(inc => !before.some(prior => existedBefore(prior, inc)))) {
-      return { outcome: REPAIR_OUTCOME.Unresolved, project, remaining: checkConsistency(project, calendar), discardedRecords: 0, kept: previouslyKept, subtractionRejected: repaired.kind === 'rejected' ? repaired.reason : 'new-inconsistency' };
+      return { outcome: REPAIR_OUTCOME.Unresolved, project, remaining: checkRepairConsistency(project, calendar), discardedRecords: 0, kept: previouslyKept, subtractionRejected: repaired.kind === 'rejected' ? repaired.reason : 'new-inconsistency' };
     }
     current = repaired.project;
   }
-  const checked: ConsistencyReport = checkConsistency(current, calendar);
+  const checked: ConsistencyReport = checkRepairConsistency(current, calendar);
   const stillOpen = checked.inconsistencies.filter((inc) => !kept.some((k) => isSpatialOverlap(inc) ? overlapAtWithin(k, inc, calendar) : sameIssueAnyYear(k, inc)));
   const lastRemaining: ConsistencyReport =
     stillOpen.length === checked.inconsistencies.length
