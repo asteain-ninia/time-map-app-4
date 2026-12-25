@@ -211,6 +211,7 @@ export const FIRST_VERTEX_PROBE_NOTE = '1 点の判定:';
  * 名前で拾うので、地物でないもの（一覧の行・行き先・後の記録の所属）の `parentId` も当たる。
  */
 export const RAW_PARENT_ID_READ_FILES = {
+  'src/ui/property/anchor-edit-values.ts': 'ほかの錨から項目を写す表に、歴史の錨に書いてある上位領域をそのまま見せる（写す値そのもの）',
   'src/ui/add-settle-note.ts':
     '描いた地物の記録の上位領域が、どこかの年に下位領域を持つ末端地物のまま残ったかを見る（年をまたぐ問いで、記録の所属で引く）',
   'src/ui/add/snap-ports.ts':
@@ -383,6 +384,7 @@ export const RAW_RESOLVE_AT_FILES = {
   'src/ui/property/interval-edit.ts':
     '［○年で終了する］で終わりを書く錨を引く（書く側）。押せるかは、その年に存在するか（featureByIdAt）で決める',
   'src/ui/ring-hierarchy-gate.ts': '編集の前のその年の面を、編集した地物の自分の歴史の錨から引く（記録どうしの比べ）',
+  'src/ui/property/useAnchorEdit.ts': 'ほかの錨から項目を写す錨（その年に効いている記録そのもの）を、編集メニューから引く',
   'src/ui/time/governing-series.ts': 'その年に効いている錨の地物と頂点の数（記録そのものを見せる）',
 };
 

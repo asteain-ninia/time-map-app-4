@@ -30,7 +30,8 @@ import type { Calendar } from '../domain/time/calendar';
 import { compare } from '../domain/time/normalized';
 import { findJunctionVertexDelete, planCollinearDelete } from '../domain/editing/shared-vertex-delete';
 import { getCalendar } from '../domain/time/calendar';
-import { featureByIdAt, featuresAt, liveExistenceIndex } from './live-lookup';
+import { featureByIdAt, featuresAt, liveExistenceIndex, verticesAt } from './live-lookup';
+import { sameLeafShape } from './same-records';
 import { APP_STRINGS } from './shell/strings';
 import { cascadedImpactLines, type CascadedImpact } from './property/end-here-impact';
 import { emptiedParentLines } from './reparent/carry-notice';
@@ -311,8 +312,16 @@ function orderedSelectedVertexIds(
 function carriedForwardOf(
   root: DomainProject,
   proposal: EditProposal<FeatureSnapshot>,
+  resolved?: DomainProject,
 ): VertexDeleteCarried | undefined {
-  const report = reportVertexDeleteCarry(root, proposal, getCalendar(root.settings.calendarId));
+  // 重なりの解決で元の形に戻った記録は、削除が効いたと数えない（B580）。
+  const stillChanged = (id: FeatureId, at: TimePoint): boolean => {
+    if (resolved === undefined) return true;
+    const [was, now] = [featureByIdAt(root, at, id), featureByIdAt(resolved, at, id)];
+    return was?.kind !== FEATURE_KIND.Leaf || now?.kind !== FEATURE_KIND.Leaf ||
+      !sameLeafShape(was, verticesAt(root, at), now, verticesAt(resolved, at));
+  };
+  const report = reportVertexDeleteCarry(root, proposal, getCalendar(root.settings.calendarId), stillChanged);
   return report.anchorCount > 0 && report.firstStart !== null
     ? { from: proposal.anchorTime, to: report.firstStart, anchorCount: report.anchorCount }
     : undefined;
@@ -360,14 +369,15 @@ export interface EditDeletePorts<S> {
    * host stashes this owner on the paused conflict and clears it in the SAME order the DIRECT commit does
    * (recordCommit → clearVertexSelection), keeping the feature active. Omitted for a
    * below-threshold delete (no surviving feature — the deleted feature id drops on its own).
-   * `carried` は、削除がより新しい年の記録にも効くときだけ渡る（重なりを解決して確定したときの文に添える。B654）。
+   * `carriedIn` は、解決した結果を渡すと、削除がより新しい年の記録にも効いた範囲を返す（重なりを解決して確定したときの
+   * 文に添える。B654）。効いた記録が無ければ undefined。
    */
   readonly openConflict: (
     result: ProcessResult<S>,
     proposal: EditProposal<FeatureSnapshot>,
     preference?: NextTargetPreference,
     clearVertexOwner?: FeatureId,
-    carried?: VertexDeleteCarried,
+    carriedIn?: (resolved: DomainProject) => VertexDeleteCarried | undefined,
   ) => void;
   /** Clear the vertex selection (keep the feature active) — for the all-deleted case. */
   readonly clearVertexSelection: (ownerFeatureId: FeatureId) => void;
@@ -414,6 +424,7 @@ export function runEditDelete<S>(
       return;
     }
 
+    const root = ports.getRoot();
     const proposal = createEditProposal(plan.featureId, ports.getTime(), plan.snapshot);
     ports.startProcess(proposal, (result) => {
       if (result === undefined) return; // 取りやめた・前提が変わった。選んでいる頂点は残す。
@@ -429,8 +440,7 @@ export function runEditDelete<S>(
           proposal,
           plan.kind === 'survive' ? { featureId: plan.featureId } : undefined,
           plan.kind === 'survive' ? plan.featureId : undefined,
-          // 解決して確定したときの文に添えるので、止まる前の根で数えて渡す。
-          carriedForwardOf(ports.getRoot(), proposal),
+          (resolved) => carriedForwardOf(root, proposal, resolved),
         );
         return;
       }

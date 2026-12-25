@@ -31,6 +31,8 @@ export interface TimeBarView {
   readonly max: Normalized;
   /** The axis length in screen pixels. */
   readonly pixelLength: number;
+  /** Only the full timeline’s final instant is also shown as an anchor on the right edge. */
+  readonly includesTimelineEnd?: boolean;
 }
 
 /** Minimum span (days) a view may zoom IN to, so it never collapses to 0. */
