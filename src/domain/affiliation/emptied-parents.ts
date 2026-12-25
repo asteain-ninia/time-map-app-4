@@ -543,7 +543,7 @@ function planEmptiedParentsOf(
  * `onlyChildren`。消えない上位領域の後の記録の子の並びから、居ない年の分を外す）。切った区間と重ならない年にだけ
  * 上位領域だった地物（国が昔属していた連合）は、子の並びが変わらないので入れない。上位領域自身が切られるときも組を
  * 作る（その上位領域が先に戻る年の記録から、まだ居ない下位領域を外す）。`historiesBefore` は確定の前の記録。合体
- * （結合）・重なりの解決・削除の掃除が同じ 1 本を使う。
+ * （結合）・重なりの解決が同じ 1 本を使う。
  */
 export function childrenToResyncAfterCut(
   historiesBefore: readonly FeatureHistory[],
