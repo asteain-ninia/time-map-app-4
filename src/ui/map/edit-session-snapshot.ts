@@ -139,6 +139,7 @@ function movedSnapshot(
   store: VertexStore,
   align: boolean,
   reservations: ReadonlyMap<VertexId, VertexId> | undefined,
+  movedLonDeg: number,
   sharePair?: { readonly dragged: VertexId; readonly target: VertexId },
 ): FeatureSnapshot {
   const stored = moved.map((v) => storedBody(v, align));
@@ -146,7 +147,7 @@ function movedSnapshot(
     return buildSnapshot({ vertices: [] });
   }
   if (reservations === undefined || reservations.size === 0) {
-    return buildSnapshot({ feature, vertices: stored, sharePair });
+    return buildSnapshot({ feature, vertices: stored, sharePair, movedLonDeg });
   }
   const renames = new Map<VertexId, VertexId>();
   const vertices = stored.map((v) => {
@@ -159,7 +160,7 @@ function movedSnapshot(
     renames.set(v.id, reserved);
     return createVertex(reserved, v.coordinate);
   });
-  return buildSnapshot({ feature, vertices, sharePair, movedVertexRenames: renames });
+  return buildSnapshot({ feature, vertices, sharePair, movedVertexRenames: renames, movedLonDeg });
 }
 
 /** The live domain context the snapshot is built against (read fresh per release). */
@@ -220,6 +221,7 @@ export function buildEditSnapshot(
       store,
       alignsRigidly(bodiesBefore(store, moved), session.preview),
       session.target.movedVertexRenames,
+      dragDelta(session).dLon,
       sharePair,
     );
   }
@@ -241,6 +243,7 @@ export function buildEditSnapshot(
             store,
             alignsRigidly(bodiesBefore(store, moved), session.preview),
             session.target.movedVertexRenames,
+            delta.dLon,
           );
     }
     const moved = moveFeatureVertices(feature, store, { dLon: delta.dLon, dLat: delta.dLat });
@@ -250,6 +253,7 @@ export function buildEditSnapshot(
       store,
       alignsRigidly(bodiesBefore(store, moved), session.preview),
       session.target.movedVertexRenames,
+      delta.dLon,
     );
   }
 

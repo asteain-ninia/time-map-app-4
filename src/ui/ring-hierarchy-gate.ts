@@ -41,6 +41,7 @@ import type { WorldCoordinate } from '../domain/coordinate';
 import { sameRecordedShape } from '../domain/shape-record';
 import { sameOutline } from '../domain/editing/rewrite-breaks';
 import { FEATURE_KIND, type Feature, type LeafFeature, type LineFeature } from '../domain/feature';
+import { introducedLongEdgeStartIndexes, type IntroducedLongEdgeHints } from '../domain/geo/long-edge';
 import { samePointAcrossSeam, unwrapRingClosed } from '../domain/geo/seam';
 import {
   quantizeRing,
@@ -92,6 +93,8 @@ export const RING_BREAK = {
   /** 1 本の輪の頂点が全部一直線に並んで、面積が無くなる（B409）。 */
   NoArea: 'no-area',
   LineZeroLengthEdge: 'line-zero-length-edge',
+  /** 経度の差が 180 度以上の辺ができる（技術方針 §6.8。保存や表示で反対回りの辺になる）。 */
+  LongEdge: 'long-edge',
 } as const;
 export type RingBreak = (typeof RING_BREAK)[keyof typeof RING_BREAK];
 
@@ -138,6 +141,7 @@ const BREAK_PHRASE: Readonly<Record<RingBreak, string>> = {
   [RING_BREAK.ZeroLengthEdge]: RING_BREAK_PHRASE_TEXT.zeroLengthEdge,
   [RING_BREAK.NoArea]: RING_BREAK_PHRASE_TEXT.noArea,
   [RING_BREAK.LineZeroLengthEdge]: RING_BREAK_PHRASE_TEXT.lineZeroLengthEdge,
+  [RING_BREAK.LongEdge]: RING_BREAK_PHRASE_TEXT.longEdge,
 };
 
 /** 画面に出す文（何が起きたか → なぜか → 次に何をするか。設計書 §H.5）。 */
@@ -565,6 +569,64 @@ function shapeViolationsIntroduced(
   return out;
 }
 
+/** 面情報の輪（閉じる）と線情報の列（閉じない）の、頂点の並び。輪は id で、線は 1 本だけなので固定の鍵で引く。 */
+function vertexRunsOf(feature: Feature): { readonly key: string; readonly ids: readonly VertexId[]; readonly closed: boolean }[] {
+  if (isLeaf(feature)) return feature.shape.rings.map((ring) => ({ key: String(ring.id), ids: ring.vertexIds, closed: true }));
+  if (feature.kind === FEATURE_KIND.Line) return [{ key: '', ids: feature.vertexIds, closed: false }];
+  return [];
+}
+
+/** {@link longEdgeViolationsIntroduced} が、番号の変わった頂点と半周以上の移動を読むための手がかり。 */
+export type LongEdgeHints = IntroducedLongEdgeHints<VertexId>;
+
+/**
+ * `before`（編集の前）から `after`（確定しようとしている姿）で、**経度の差が 180 度以上の辺が新しくできた**
+ * 面情報・線情報を返す（B625・B626。技術方針 §6.8）。空なら通す。
+ *
+ * 保存形式は隣り合う頂点を短いほうで結ぶので、180 度以上の辺は保存や表示で反対回りの辺になる。確定した後の
+ * 座標だけを見てもその辺は短く見えるので、編集の前の同じ年の同じ輪と比べる（`introducedLongEdgeStartIndexes`。
+ * 長さの判定は `geo/long-edge.ts` の 1 本）。
+ *
+ * 見る範囲はほかの関門と同じ「参照が変わった系列の、参照が変わった錨」（{@link changedAnchorEntries}）。確定の
+ * 結果そのものを比べるので、掴んでいない隣の地物の辺（共有頂点の移動、境の途中の一直線上の頂点の削除）も、
+ * より新しい年の歴史の錨へ引き継いだ形も、同じ 1 本で見る。どの錨へ引き継ぐかの決まりを、ここで持たない。
+ * 編集の前に無かった地物・輪（この確定で作った形）は比べる相手が無いので見ない。作る操作は、形を組む所で断る。
+ */
+export function longEdgeViolationsIntroduced(
+  before: DomainProject,
+  after: DomainProject,
+  hints: LongEdgeHints = {},
+): RingHierarchyGateViolation[] {
+  if (before === after) return [];
+  const calendar = getCalendar(after.settings.calendarId);
+  const out: RingHierarchyGateViolation[] = [];
+  for (const { priorHistory, entry } of changedAnchorEntries(before, after)) {
+    if (priorHistory === undefined) continue;
+    const at = entry.start;
+    const resolution = resolveAt(priorHistory.series, at, calendar);
+    if (resolution.kind !== 'present') continue;
+    const prior = resolution.entry.anchor.snapshot;
+    const { features, vertices } = entry.anchor.snapshot;
+    for (const feature of features) {
+      const old = prior.features.find((f) => f.id === feature.id);
+      if (old === undefined) continue;
+      const oldRuns = new Map(vertexRunsOf(old).map((r) => [r.key, r.ids]));
+      const broken = vertexRunsOf(feature).some(({ key, ids, closed }) => {
+        const oldIds = oldRuns.get(key);
+        if (oldIds === undefined) return false;
+        const coordinates = ringCoordinates(ids, vertices);
+        const oldCoordinates = ringCoordinates(oldIds, prior.vertices);
+        if (coordinates === undefined || oldCoordinates === undefined) return false;
+        // 形の変わらない輪は測らない（名前の変更や、隣の輪だけが変わった錨）。
+        if (sameCoordinates(coordinates, oldCoordinates)) return false;
+        return introducedLongEdgeStartIndexes({ ids: oldIds, coordinates: oldCoordinates }, { ids, coordinates }, closed, hints).length > 0;
+      });
+      if (broken) out.push(gateViolation(feature, at, [], RING_BREAK.LongEdge, after.histories, calendar));
+    }
+  }
+  return out;
+}
+
 /** 相手の環との関係が対称な（どちらの環の名で記録されてもよい）違反。 */
 function isSymmetric(kind: RingViolation['kind']): boolean {
   return kind === RING_VIOLATION.SiblingsOverlap || kind === RING_VIOLATION.EnclavesOverlap;
@@ -756,6 +818,9 @@ export function editRejectionMessage(rejected: RejectedResult): string {
   }
   if (first.breaks === RING_BREAK.LineZeroLengthEdge) {
     return RING_HIERARCHY_GATE_STRINGS.refusedLineMove(phrase, where);
+  }
+  if (first.breaks === RING_BREAK.LongEdge) {
+    return RING_HIERARCHY_GATE_STRINGS.refusedMoveLongEdge(phrase, where);
   }
   if (first.breaks === RING_BREAK.NoArea) {
     return RING_HIERARCHY_GATE_STRINGS.refusedMoveNoArea(phrase, where);

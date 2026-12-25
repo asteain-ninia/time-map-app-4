@@ -80,6 +80,12 @@ export interface FeatureSnapshot {
    * 計画で動く頂点ぶんの対応がここに載る。
    */
   readonly movedVertexRenames?: ReadonlyMap<VertexId, VertexId>;
+  /**
+   * **頂点・地物の移動**で、利用者が画面で動かした経度の量（度）。保存する体は経度を畳むので、半周以上の移動は
+   * 体の座標だけではどちら回りに動いたか分からない。確定の前の長い辺の関門（`geo/long-edge.ts` の
+   * `introducedLongEdgeStartIndexes`）が、動いた頂点の向きを読むのに使う。
+   */
+  readonly movedLonDeg?: number;
 }
 
 /** {@link FeatureSnapshot.vertexDelete} の中身。 */
@@ -104,6 +110,7 @@ function buildSnapshot(input: BuildSnapshotInput): FeatureSnapshot {
     edgeInsert?: EdgeInsert;
     vertexDelete?: VertexDelete;
     movedVertexRenames?: ReadonlyMap<VertexId, VertexId>;
+    movedLonDeg?: number;
   } = { vertices: input.vertices };
   if (input.feature !== undefined) base.feature = input.feature;
   if (input.deletedFeatureId !== undefined) base.deletedFeatureId = input.deletedFeatureId;
@@ -113,6 +120,7 @@ function buildSnapshot(input: BuildSnapshotInput): FeatureSnapshot {
   if (input.movedVertexRenames !== undefined && input.movedVertexRenames.size > 0) {
     base.movedVertexRenames = input.movedVertexRenames;
   }
+  if (input.movedLonDeg !== undefined) base.movedLonDeg = input.movedLonDeg;
   return base;
 }
 
@@ -133,6 +141,8 @@ interface BuildSnapshotInput {
   readonly vertexDelete?: VertexDelete | undefined;
   /** 動いた頂点の旧番号→新番号（{@link FeatureSnapshot.movedVertexRenames}）。空なら付けない。 */
   readonly movedVertexRenames?: ReadonlyMap<VertexId, VertexId> | undefined;
+  /** 利用者が画面で動かした経度の量（{@link FeatureSnapshot.movedLonDeg}）。 */
+  readonly movedLonDeg?: number | undefined;
 }
 
 /**

@@ -28,13 +28,13 @@ import {
   type Resolution,
   type TimeCheckResult,
 } from '../domain/consistency/index';
-import type { FeatureId } from '../domain/ids';
+import type { FeatureId, VertexId } from '../domain/ids';
 import { settleVacatedAggregates } from '../domain/affiliation/vacated-aggregates';
 import type { AddSnapshot } from '../domain/add/index';
 import type { SplitEditProposal } from '../domain/knife/index';
 import type { DrillEditProposal } from '../domain/drill/index';
 import type { MergeProposal } from '../domain/merge/index';
-import type { FeatureSnapshot } from '../domain/editing/index';
+import { vertexRenamesOfSnapshot, type FeatureSnapshot } from '../domain/editing/index';
 import { applyEditProposal } from '../domain/editing/apply-proposal';
 import { applyAddProposal } from '../domain/editing/apply-add-proposal';
 import { applyDrillProposal, applySplitProposal } from '../domain/editing/apply-carve-proposal';
@@ -55,8 +55,10 @@ import {
   isRingHierarchyRejection,
   ringHierarchyViolationsIntroduced,
   editedShapeViolationsIntroduced,
+  longEdgeViolationsIntroduced,
   ringShapeViolationsIntroduced,
   tagRejectionOperation,
+  type LongEdgeHints,
 } from './ring-hierarchy-gate';
 import { type DomainRoot, type DomainRootAccess, calendar } from './consistency-context';
 import { COLORS_BORN_FEATURES_INTO_LATER_ANCHORS, labelledMakeCommand } from './consistency-command';
@@ -536,6 +538,7 @@ function withCreateRefusalMessage(result: ProcessResult<DomainRoot>): ProcessRes
 function editPorts(
   access: DomainRootAccess,
   label: string | undefined,
+  longEdgeHints?: LongEdgeHints,
 ): ConsistencyPorts<DomainRoot, FeatureSnapshot> {
   return {
     applyProposal: (current, proposal) => applyEditProposal(current, proposal, calendar),
@@ -544,6 +547,12 @@ function editPorts(
     // 頂点のドラッグ・辺からの頂点の追加・頂点の削除・面の移動は、どれもこの束ねを通る。
     // 以前は空を返していたので、穴の頂点を隣の穴の中へ入れた形がそのまま記録された。
     checkConstraints: (resultState) => {
+      // 経度の差が 180 度以上の辺を新しく作る確定は、ほかの検査より先に断る（B625・B626。技術方針 §6.8）。その辺は
+      // 反対回りの辺として読まれるので、後の検査は実際には無い交差や重なりを見る。重なりの検出より前のこの段で
+      // 断れば、重なりの解決の画面は出ない。掴んでいない隣の地物も、より新しい年の歴史の錨も、確定の結果を
+      // 編集の前と比べて見る。
+      const long = longEdgeViolationsIntroduced(access.getRoot(), resultState, longEdgeHints);
+      if (long.length > 0) return long;
       const broken = ringHierarchyViolationsIntroduced(access.getRoot(), resultState);
       if (broken.length === 0) return [];
       // 同じ面の輪そのものが交わっているなら、そちらを先に言う（穴がはみ出すのはその結果なので、
@@ -569,8 +578,27 @@ function editPorts(
   };
 }
 
+/**
+ * 編集の提案から、長い辺の関門が読む手がかりを取る: 動いた頂点の番号の付け替えと吸着で番号が変わった頂点
+ * （後の番号 → 前の番号）と、利用者が動かした経度の量。
+ */
+function longEdgeHintsOf(snapshot: FeatureSnapshot): LongEdgeHints {
+  const previousIdOf = new Map<VertexId, VertexId>();
+  for (const [from, to] of vertexRenamesOfSnapshot(snapshot) ?? []) previousIdOf.set(to, from);
+  return {
+    previousIdOf,
+    ...(snapshot.movedLonDeg === undefined ? {} : { movedLonDeg: snapshot.movedLonDeg }),
+  };
+}
+
+/** 編集の束ねの、提案ごとの口。長い辺の関門へ、その提案の手がかりを渡す（{@link longEdgeHintsOf}）。 */
+const editPortsFor =
+  (access: DomainRootAccess, label: string | undefined) =>
+  (proposal: EditProposal<FeatureSnapshot>): ConsistencyPorts<DomainRoot, FeatureSnapshot> =>
+    editPorts(access, label, longEdgeHintsOf(proposal.snapshot));
+
 export const createLiveEditBinding: CreateLiveEditBinding = (access, label) =>
-  assembleLiveBinding(access, editPorts(access, label), { detection: 'all' });
+  assembleLiveBinding(access, editPorts(access, label), { detection: 'all', portsFor: editPortsFor(access, label) });
 
 /**
  * 形を変える編集の束ね（B97 の輪郭の道具、B98 の頂点のドラッグ・面の移動・辺からの頂点の追加）。
@@ -578,7 +606,7 @@ export const createLiveEditBinding: CreateLiveEditBinding = (access, label) =>
  * 重なりだけ）。板を出す確定と板の適用が同じ検出を見る（FR-29 / FR-62）。
  */
 export const createLiveShapeEditBinding: CreateLiveShapeEditBinding = (access, label) =>
-  assembleLiveBinding(access, editPorts(access, label));
+  assembleLiveBinding(access, editPorts(access, label), { portsFor: editPortsFor(access, label) });
 
 /**
  * 頂点の削除の束ね。App の `vertexDeleteBinding` と単体テストが **同じこの 1 本** を使う（検証の指摘 A1:
