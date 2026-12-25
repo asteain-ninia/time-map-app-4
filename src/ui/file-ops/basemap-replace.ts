@@ -62,6 +62,8 @@ export const BASEMAP_REPLACE_OUTCOME = {
   Cancelled: 'cancelled',
   /** The picked bytes failed the image guard — rejected before apply (+notify). */
   Rejected: 'rejected',
+  /** 選んでいる間に設定の画面が閉じたので、選んだ画像を使わなかった（B611）。 */
+  Discarded: 'discarded',
 } as const;
 
 /**
@@ -91,7 +93,8 @@ export type BasemapReplaceOutcome =
   | {
       readonly status: typeof BASEMAP_REPLACE_OUTCOME.Rejected;
       readonly reason: BaseMapImageRejection;
-    };
+    }
+  | { readonly status: typeof BASEMAP_REPLACE_OUTCOME.Discarded };
 
 /**
  * FR-115 日本語 notice for a rejected image (unreadable / wrong format /
@@ -115,12 +118,13 @@ export interface BasemapReplacePorts {
    * Apply the replacement: swap the domain baseMap (source/meta) + mark dirty, retain
    * the SAVE bytes for the round-trip, and push the DISPLAY bytes for immediate
    * repaint. The caller owns all three sinks (単一真実源 — this seam decides once).
+   * 受け付けたかを返す。選んでいる間に設定の画面が閉じていたら false（B611）。
    */
   readonly applyReplacement: (next: {
     readonly source: string;
     readonly meta: EquirectangularMeta;
     readonly bytes: Uint8Array;
-  }) => void;
+  }) => boolean;
   /** Surface a日本語 notice (FR-115). Optional; absent in the standalone tests. */
   readonly notify?: (message: string) => void;
   /**
@@ -277,7 +281,9 @@ export async function runBasemapReplace(
   // gets the user marker so resolveDisplayedBasemap paints the user map, not the preset.
   const source = isPresetOrEmpty(current.source) ? REPLACED_BASEMAP_SOURCE : current.source;
 
-  ports.applyReplacement({ source, meta, bytes: adopted });
+  if (!ports.applyReplacement({ source, meta, bytes: adopted })) {
+    return { status: BASEMAP_REPLACE_OUTCOME.Discarded };
+  }
   return {
     status: BASEMAP_REPLACE_OUTCOME.Applied,
     source,
@@ -307,6 +313,8 @@ export function basemapReplaceResultText(
       return outcome.atAspect === true
         ? { tone: 'notice', text: BASEMAP_ASPECT_STRINGS.cancelled }
         : null;
+    case BASEMAP_REPLACE_OUTCOME.Discarded:
+      return { tone: 'notice', text: BASEMAP_ASPECT_STRINGS.settingsClosed };
     case BASEMAP_REPLACE_OUTCOME.Rejected:
       return null;
   }

@@ -333,6 +333,29 @@ describe('RingEditToolController — hole/enclave add (FR-22)', () => {
     h.unmount();
   });
 
+  // B606: 穴あけ（B594）と同じく、足りない数 → 確定の方法、と段ごとに変わる。Enter はこの段では効かない。
+  it('穴・飛び地の頂点の案内は、足りない点の数を言い、3 点目から［リングを確定］を言う', () => {
+    const h = mountRing();
+    activateRing(h.store);
+    selectTargetFace();
+    const guide = (): string => screen.getByTestId('ring-edit-guide').textContent ?? '';
+    const confirm = `［${RING_EDIT_STRINGS.confirmRing}］`;
+    expect(guide()).toBe(RING_EDIT_STRINGS.guideDrawRing);
+    clickInput(1, 1);
+    expect(guide()).toContain('あと 2 点');
+    clickInput(3, 1);
+    expect(guide()).toContain('あと 1 点');
+    expect(guide()).not.toContain(confirm);
+    clickInput(2, 3);
+    expect(guide()).toContain(confirm);
+    expect(guide()).not.toContain('Enter');
+    fireEvent.click(screen.getByTestId('ring-edit-undo'));
+    expect(guide()).toContain('あと 1 点');
+    fireEvent.click(screen.getByTestId('ring-edit-submode'));
+    expect(guide()).toBe(RING_EDIT_STRINGS.guideSelectDeleteTarget);
+    h.unmount();
+  });
+
   it('confirm is disabled below 3 vertices', () => {
     const h = mountRing();
     activateRing(h.store);

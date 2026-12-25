@@ -5,8 +5,9 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Camera, Viewport } from './camera';
-import { Canvas2DMapRenderer, MAX_LABEL_WIDTH_PX } from './canvas2d-renderer';
+import { Canvas2DMapRenderer } from './canvas2d-renderer';
 import { FakeCanvasSurface } from './fake-canvas';
+import { MAX_LABEL_WIDTH_PX } from './label-extent';
 import type { RenderBatch } from './map-renderer';
 
 const VP: Viewport = { widthCss: 800, heightCss: 600, devicePixelRatio: 1 };
@@ -246,6 +247,50 @@ describe('V1 判読性: label offsetPx / align / baseline', () => {
     // …and the context itself is left at the defaults for whatever draws next.
     expect(surface.ctx.textAlign).toBe('left');
     expect(surface.ctx.textBaseline).toBe('alphabetic');
+  });
+});
+
+// B595: 中央ぞろえの名前は置く位置から左右へ延びるので、置く位置が画面の端のすぐ外でも文字の半分が画面に入る。
+// 置く位置だけで日付変更線の複製を選ぶと、地図を動かしたときに名前が画面の端で急に消える。
+describe('B595: 名前の複製は、文字が届く画面の端まで描く', () => {
+  const name = 'アルド王国'; // 5 字 × 12px ＝ 60px（左右に 30px ずつ）
+  const label = (
+    lon: number,
+    align?: 'center',
+  ): RenderBatch => ({
+    primitives: [
+      { kind: 'label', at: { lon, lat: 0 }, text: name, fontPx: 12, fill: '#000', ...(align ? { align } : {}) },
+    ],
+  });
+  /** 800px の画面に 360 度が収まる倍率。画面の左端は経度 -200、右端は 200。 */
+  const camera: Camera = { centerLon: 0, centerLat: 0, zoom: 2 };
+  const xs = (batch: RenderBatch, at: Camera = camera): number[] => {
+    const { r, surface } = makeRenderer(at);
+    r.drawBatch(batch);
+    return surface.ctx.fillTexts.map((f) => Math.round(f.x)).sort((a, b) => a - b);
+  };
+
+  it('中央ぞろえは、左右どちらの端でも、端のすぐ外の複製を描く', () => {
+    // 経度 150 の複製は -210（画面の左端の 20px 外）。右端の 20px 外は -150 の複製の 210。
+    expect(xs(label(150, 'center'))).toEqual([-20, 700]);
+    expect(xs(label(-150, 'center'))).toEqual([100, 820]);
+  });
+
+  it('左ぞろえは、左の端のすぐ外だけを描く（右の端の外から左へは延びない）', () => {
+    expect(xs(label(150))).toEqual([-20, 700]);
+    expect(xs(label(-150))).toEqual([100]);
+  });
+
+  it('文字が届かない複製は描かない', () => {
+    // 複製の -220 は左端の 40px 外で、30px の半分では届かない。
+    expect(xs(label(140, 'center'))).toEqual([680]);
+  });
+
+  it('日付変更線を越えて動かした画面でも、端のすぐ外の名前を描く', () => {
+    // 画面は経度 350〜390。経度 -9 の複製（351）は画面の中、-11 の複製（349）は左端の 20px 外。
+    const moved: Camera = { centerLon: 370, centerLat: 0, zoom: 20 };
+    expect(xs(label(-9, 'center'), moved)).toEqual([20]);
+    expect(xs(label(-11, 'center'), moved)).toEqual([-20]);
   });
 });
 
