@@ -52,6 +52,12 @@ export const APP_STRINGS = {
    */
   ringAddedWithSharedVertices: (count: number): string => `穴・飛び地を追加しました${sharedVerticesNote(count)}`,
   /**
+   * B669: 穴・飛び地の追加・削除は、より新しい年の歴史の錨へは反映しない。`copyButton` は、反映するときに使う
+   * ボタンの名前（`ANCHOR_EDIT_STRINGS.openButton`）。
+   */
+  ringEditNotInNewer: (at: string, first: string, count: number, copyButton: string): string =>
+    `${at}の穴・飛び地の変更は、${first}以降の記録 ${String(count)} 件には反映していません。反映するには、その歴史の錨で［${copyButton}］を使用します。`,
+  /**
    * 増分 3 の手直し A1: 共有した頂点を動かすと、**次にその頂点が本当に動く記録まで**
    * 前へ引き継ぐ。何年の記録に効いたかを言わないと、利用者は「この年しか直っていない」と
    * 思い込む（設計書 §H.5 は結果を過去形で言い切り、副次的な結果を丸括弧で添える書式）。

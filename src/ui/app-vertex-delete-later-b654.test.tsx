@@ -7,7 +7,7 @@ import { fid, history, leafTile } from '../domain/deletion/fixtures';
 import { createLeafFeature, type Feature } from '../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../domain/ids';
 import type { DomainProject } from '../domain/persistence';
-import { createShape, createTerritoryRing } from '../domain/ring';
+import { createHoleRing, createShape, createTerritoryRing } from '../domain/ring';
 import { timePointYear } from '../domain/time/time-point';
 import { createVertex, getVertex, type Vertex } from '../domain/vertex';
 import { buildEmptyProject } from './file-ops/save-context';
@@ -201,5 +201,53 @@ describe('頂点の削除は、より新しい年の歴史の錨にも効く（B
     expect(app.text('statusbar-result')).toContain(
       APP_STRINGS.vertexDeleteCarriedForwardSentence(formatTimePoint(timePointYear(1100)), formatTimePoint(timePointYear(1300)), 1),
     );
+  });
+
+  it('重なりを解決してどの年の形も元に戻った削除では、より新しい年に反映したと表示しない（B580）', async () => {
+    // b は a の穴をちょうど埋め、角を a と共有する。穴の角を 1 つ削除すると a が b の上へ広がり、b を残すと元に戻る。
+    const COLOR = createColorInfo(false, '#102030', '#405060', '#708090');
+    const outer = ['o0', 'o1', 'o2', 'o3'];
+    const inner = ['h0', 'h1', 'h2', 'h3'];
+    const vertices = [[0, 0], [30, 0], [30, 30], [0, 30], [10, 10], [20, 10], [20, 20], [10, 20]]
+      .map(([lon, lat], i) => createVertex(asVertexId([...outer, ...inner][i]!), { lon: lon!, lat: lat! }));
+    const ring = createTerritoryRing(asRingId('r-a'), outer.map(asVertexId));
+    const a = createLeafFeature(asFeatureId('a'), createBasicAttributes('エー', 0, 1), COLOR,
+      createShape([ring, createHoleRing(asRingId('r-h'), inner.map(asVertexId), ring.id)]));
+    const b = createLeafFeature(asFeatureId('b'), createBasicAttributes('ビー', 0, 1), COLOR,
+      createShape([createTerritoryRing(asRingId('r-b'), inner.map(asVertexId))]));
+    const app = await start({
+      ...buildEmptyProject(),
+      histories: [
+        history('a', [
+          { year: 1000, features: [a], vertices },
+          { year: 1300, features: [withName(a, '後の名')], vertices },
+        ]),
+        history('b', [{ year: 1000, features: [b], vertices: vertices.slice(4) }]),
+      ],
+    });
+    expect(app.has('repair-dialog')).toBe(false);
+    await app.moveTo(1150);
+    await app.click('feature-list-item-a');
+    await app.click('tool-edit.vertex');
+    act(() => app.store.getState().replaceVertexSelection(fid('a'), [asVertexId('h0')]));
+    await app.flush();
+    act(() => (document.activeElement as HTMLElement | null)?.blur());
+    await app.key('Delete', { code: 'Delete' });
+    await app.click('vertex-delete-impact-confirm');
+    expect(app.has('conflict-dialog')).toBe(true);
+    for (const row of document.querySelectorAll('[data-testid^="conflict-row-"][data-state]')) {
+      act(() => { fireEvent.click(row.querySelectorAll('input[data-testid^="policy-"]')[1]!); });
+      await app.flush();
+    }
+    await app.click('conflict-apply');
+    await app.flush();
+    expect(app.has('conflict-dialog'), app.text('conflict-dialog')).toBe(false);
+    const holeAt = (year: number): number => {
+      const f = featureByIdAt(app.store.getState().domain, timePointYear(year), fid('a'));
+      return f?.kind === 'leaf' ? new Set(f.shape.rings[1]?.vertexIds).size : -1;
+    };
+    expect([1150, 1300].map(holeAt)).toEqual([4, 4]);
+    expect(app.text('statusbar-result')).not.toContain(carriedNotice(1150, 1300, 1));
+    expect(app.text('statusbar-result')).not.toBe('');
   });
 });

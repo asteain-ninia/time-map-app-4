@@ -4,11 +4,13 @@
 
 import { createAnchor, createAnchorSnapshot } from '../domain/anchor';
 import { effectiveEnd, type AnchorEntry } from '../domain/anchor-series';
-import { FEATURE_KIND, withAggregateChildIds, withLeafShape, type Feature } from '../domain/feature';
+import { FEATURE_KIND, withAggregateChildIds, withLeafShape, type Feature, type LeafFeature } from '../domain/feature';
 import { asRingId, type RingId, type VertexId } from '../domain/ids';
 import type { FeatureHistory } from '../domain/persistence/index';
 import { projectsEqual } from '../domain/persistence/serialize';
 import { createHoleRing, createShape, createTerritoryRing, RING_KIND, type Shape } from '../domain/ring';
+import { sameRecordedShape } from '../domain/shape-record';
+import type { VertexStore } from '../domain/vertex';
 import { calendar, type DomainRoot } from './consistency-context';
 
 /**
@@ -55,6 +57,13 @@ function comparable(entries: readonly AnchorEntry[], k: number, named: AnchorEnt
   };
 }
 
+/** 2 つの面の形が同じか（輪の id・並び・始まりの頂点・回る向きは見ない。{@link sameRecords} と同じ見方）。 */
+export function sameLeafShape(a: LeafFeature, aStore: VertexStore, b: LeafFeature, bStore: VertexStore): boolean {
+  return sameRecordedShape(
+    withLeafShape(a, comparableShape(a.shape)), aStore, withLeafShape(b, comparableShape(b.shape)), bStore,
+  );
+}
+
 function comparableFeature(feature: Feature): Feature {
   if (feature.kind === FEATURE_KIND.Aggregate) return withAggregateChildIds(feature, [...feature.childIds].sort());
   return feature.kind === FEATURE_KIND.Leaf ? withLeafShape(feature, comparableShape(feature.shape)) : feature;
@@ -80,7 +89,7 @@ function comparableShape(shape: Shape): Shape {
 }
 
 /** 輪の頂点を、id がいちばん小さい頂点から、隣の id が小さい方へ回る並びにする。 */
-function comparableCycle(ids: readonly VertexId[]): readonly VertexId[] {
+export function comparableCycle(ids: readonly VertexId[]): readonly VertexId[] {
   const n = ids.length;
   if (n === 0) return ids;
   const start = ids.reduce((best, id, i) => (id < ids[best]! ? i : best), 0);

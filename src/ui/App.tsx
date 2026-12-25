@@ -2031,7 +2031,7 @@ export function App(): JSX.Element {
         // in the SAME synchronous run — the commit time IS the current time here.
         recordCommit: (result, preference) =>
           recordCommit(result, preference, store.getState().currentTime),
-        openConflict: (result, proposal, preference, clearVertexOwner, carried) => {
+        openConflict: (result, proposal, preference, clearVertexOwner, carriedIn) => {
           if (result.status !== PROCESS_STATUS.ConflictsPending) return;
           setConflictState({
             pending: result,
@@ -2047,16 +2047,16 @@ export function App(): JSX.Element {
             // Survive vertex-delete only: stash the owner to clear on commit (HOLE-1).
             ...(clearVertexOwner !== undefined ? { clearVertexOwner } : {}),
             // より新しい年の記録にも効く削除は、解決して確定したときの文の前に、どの年まで効いたかを添える（B654）。
-            ...(carried !== undefined
-              ? {
-                  resolvedNote: () =>
-                    APP_STRINGS.vertexDeleteCarriedForwardSentence(
-                      formatTimePoint(carried.from),
-                      formatTimePoint(carried.to),
-                      carried.anchorCount,
-                    ),
-                }
-              : {}),
+            resolvedNote: (after) => {
+              const carried = carriedIn?.(after);
+              return carried === undefined
+                ? ''
+                : APP_STRINGS.vertexDeleteCarriedForwardSentence(
+                    formatTimePoint(carried.from),
+                    formatTimePoint(carried.to),
+                    carried.anchorCount,
+                  );
+            },
           });
         },
         clearVertexSelection: (featureId) =>
@@ -2646,6 +2646,7 @@ export function App(): JSX.Element {
     recordCommit,
     calendar,
     announceResult,
+    announceAfterResult,
     readCamera,
   });
 
