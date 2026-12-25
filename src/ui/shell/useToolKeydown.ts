@@ -47,7 +47,7 @@ export interface UseToolKeydownOptions {
   /** Escape の段。止めるかどうかは段が決める。 */
   readonly onEscape: (e: KeyboardEvent, ctx: ToolKeyContext) => void;
   /**
-   * Escape 以外の打鍵（追加の Enter、頂点を1つ戻す等）。
+   * Escape 以外の打鍵（追加・分割・穴あけの Enter、頂点を1つ戻す等）。
    * 文字の欄の中の打鍵はここへ来ない。局面の条件は呼び手で見る。
    */
   readonly onOtherKey?: ((e: KeyboardEvent) => void) | undefined;
@@ -87,6 +87,8 @@ export function useToolKeydown(options: UseToolKeydownOptions): void {
         e.preventDefault();
         return;
       }
+      // 一覧の行の選択など、先に別の部品が使った Enter では確定しない。
+      if (e.key === 'Enter' && e.defaultPrevented) return;
       onOtherKey?.(e);
     };
     window.addEventListener('keydown', onKey);

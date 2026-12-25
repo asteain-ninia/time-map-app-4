@@ -3612,6 +3612,10 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   box-sizing: border-box;
 }
 
+.add-property-form__note {
+  margin: 0;
+}
+
 .add-property-form__era {
   margin: 0;
   color: var(--c-text-muted);

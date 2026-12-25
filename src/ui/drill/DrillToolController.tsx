@@ -433,10 +433,15 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
     },
     onOtherKey: (e) => {
       // ここから下は作図中の打鍵だけ。文字の欄の中は上の関門で既に降りている。
-      if (
-        drill.flow === DRILL_FLOW.DrawingRegion &&
-        undoesToolPoint(DRAFTING_TOOL.Drill, e)
-      ) {
+      if (drill.flow !== DRILL_FLOW.DrawingRegion) return;
+      // Enter は面・線の追加と同じく、作図中はいつも止める（点が足りない間に、焦点の残ったツールの
+      // ボタンが押されて描いた形が消えないように）。
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        if (drill.canConfirm) drill.confirmRegion();
+        return;
+      }
+      if (undoesToolPoint(DRAFTING_TOOL.Drill, e)) {
         e.preventDefault();
         drill.undoLastVertex();
       }
@@ -450,6 +455,8 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
       drill.releaseTarget,
       drill.resumeFromRejected,
       drill.undoLastVertex,
+      drill.canConfirm,
+      drill.confirmRegion,
       unpromoteOwnTarget,
       drillGuard,
     ],

@@ -280,8 +280,8 @@ describe('DrillToolController — 穴あけによる新地物生成 (FR-45)', ()
     h.unmount();
   });
 
-  // B594: 面を描くときと同じく、足りない数 → 確定の方法、と段ごとに変わる。Enter はこの段では効かない。
-  it('くり抜く領域の案内は、足りない点の数を言い、3 点目から［穴あけを確定］を言う', () => {
+  // B594: 面を描くときと同じく、足りない数 → 確定の方法、と段ごとに変わる。
+  it('くり抜く領域の案内は、足りない点の数を言い、3 点目から［穴あけを確定］と Enter キーを言う', () => {
     const h = mountDrill();
     activateDrill(h.store);
     clickInput(5, 5);
@@ -293,11 +293,40 @@ describe('DrillToolController — 穴あけによる新地物生成 (FR-45)', ()
     clickInput(10, 2);
     expect(guide()).toContain('あと 1 点');
     expect(guide()).not.toContain(confirm);
+    expect(guide()).not.toContain('Enter');
     clickInput(6, 10);
     expect(guide()).toContain(confirm);
-    expect(guide()).not.toContain('Enter');
+    expect(guide()).toContain('Enter キー');
     fireEvent.click(screen.getByTestId('drill-undo'));
     expect(guide()).toContain('あと 1 点');
+    h.unmount();
+  });
+
+  it('B593: Enter でくり抜く形を確定する。点が足りない間・文字の欄・押しっぱなし・捨てる前の確認では確定しない', () => {
+    const h = mountDrill();
+    activateDrill(h.store);
+    const press = (target: Element | Window = window, repeat = false): boolean =>
+      fireEvent.keyDown(target, { key: 'Enter', repeat });
+    const naming = (): boolean => screen.queryByTestId('add-property-form') !== null;
+    clickInput(5, 5);
+    clickInput(2, 2);
+    clickInput(10, 2);
+    // 焦点のあるボタンも押さない（打鍵を止める）。
+    expect(press()).toBe(false);
+    clickInput(6, 10);
+    const input = document.body.appendChild(document.createElement('input'));
+    expect(press(input)).toBe(true);
+    input.remove();
+    press(window, true);
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(screen.getByTestId('drill-draft-discard-confirm')).toBeInTheDocument();
+    press();
+    expect(naming()).toBe(false);
+    fireEvent.click(screen.getByTestId('drill-draft-discard-no'));
+    press();
+    expect(naming()).toBe(true);
+    // 名前を入れる段の Enter は、欄のもの。
+    expect(press()).toBe(true);
     h.unmount();
   });
 
