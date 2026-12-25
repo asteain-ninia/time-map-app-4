@@ -437,11 +437,11 @@ export const BACKUP_LIST_TEXT = {
 /** 修復の板の時間の欄（`RepairDialog.tsx`）。 */
 export const REPAIR_DIALOG_TEXT = {
   subtract: '重なった部分を片方の地物から取り除きます。',
-  subtractRejected: '重なった部分を取り除くと、地物の形がなくなるか、優先の指定や対象期間外の記録と矛盾します。残す地物を選び直してください。',
+  subtractRejected: '重なった部分を取り除くと、地物の形がなくなるか、残す地物の選択や対象期間外の記録と矛盾します。残す地物を選び直してください。',
   // 理由ごとの断り文。キーは repair-overlap-subtract の理由と、差し引き後に新しい不整合が出た場合。
   subtractRejectedByReason: {
     'invalid-request': 'この組み合わせでは重なった部分を取り除けませんでした。残す地物を選び直してください。',
-    'priority-cycle': '残す地物の指定が循環しています。残す地物を選び直してください。',
+    'priority-cycle': '残す地物の選択が循環しています。残す地物を選び直してください。',
     'resolution-failed': 'この組み合わせでは重なった部分を取り除けませんでした。残す地物を選び直してください。',
     'snap-mark': '重なった部分を取り除くと、吸着の記録が選択した期間の外に影響します。残す地物を選び直してください。',
     'outside-period-changed': '重なった部分を取り除くと、選択した期間外の記録も変更されます。残す地物を選び直してください。',

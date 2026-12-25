@@ -95,6 +95,8 @@ export interface AddDraftPrompt {
    */
   readonly busyLabel?: string | null;
   readonly busy?: boolean;
+  /** 欄の先頭に出す 1 文（分割の、どの番号の面に付ける名前か。B593）。null・省略なら出さない。 */
+  readonly note?: string | null;
   /**
    * **打ちかけがあるかの知らせ**（増分 8B の手直し / 反証 2-2）。名前か種別に何か打たれて
    * いれば真。変わったときだけ呼ばれる。道具は Escape で「聞かずにやめてよいか」を
@@ -158,6 +160,7 @@ function samePrompt(a: AddDraftPrompt | null, b: AddDraftPrompt | null): boolean
     a.onCancel === b.onCancel &&
     (a.busyLabel ?? null) === (b.busyLabel ?? null) &&
     (a.busy ?? false) === (b.busy ?? false) &&
+    (a.note ?? null) === (b.note ?? null) &&
     a.onDirtyChange === b.onDirtyChange
   );
 }
