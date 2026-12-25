@@ -496,9 +496,21 @@ describe('国が後の年に別の地物の下へ入る記録があり、その�
     root = move(root, ['A'], parentExisting(fid(r)), 1500);
     root = move(root, ['E'], parentExisting(fid(r)), 1600);
     root = move(root, ['Z'], parentNone, 1200);
+    // 所属変更は、下位領域の居なくなった R の記録を切らない（1200〜1500 年は、下位領域の無い記録が続く）。合体は続く記録を
+    // 1 つの続きと読むので、利用者が R を 1100 年で終わらせた形にして、1500 年からを時間的飛び地の後の記録にする。
+    const gapped = editFeatureInterval(
+      root.histories,
+      fid(r),
+      (series) => setEnd(series, series.entries[0]!.anchor.id, Y(1100), calendar),
+      calendar,
+    );
+    if (!gapped.ok) throw new Error(JSON.stringify(gapped.reason));
+    root = { ...root, histories: gapped.histories };
     root = move(root, ['W'], parentNone, 1700);
     const before = reopen(move(root, ['X'], parentExisting(fid('A')), 0));
+    expect(issues(before)).toEqual([]);
     expect(rows(before, 1300, 'R')).toEqual([]);
+    expect(recordedFeaturesAt(before, Y(1300)).some((f) => f.id === fid(r))).toBe(false);
     expect(rows(before, 1500, 'A')).toEqual(['A＊→R']);
     expect(rows(before, 1600, 'E')).toEqual(['E→R']);
     expect(featuresAt(before, Y(2000)).some((f) => f.id === fid(v))).toBe(false);
@@ -522,6 +534,32 @@ describe('国が後の年に別の地物の下へ入る記録があり、その�
     expect(featuresAt(shifted, Y(1950)).some((f) => f.id === fid(v))).toBe(false);
     expect(recordedParent(shifted, 1950)).toBe(fid(v));
     expect(rows(shifted, 2050, 'R')).toEqual(['R＊→新V']);
+  });
+
+  it('所属変更でできた下位領域の居ない年を挟む国を合体すると、後の年にその国へ入るはずだった地物は結果地物の下に入る', () => {
+    // 上の検査と同じ手の列で、R を終了年で終わらせない。所属変更は、下位領域の居なくなった R の記録を切らないので、R の記録は
+    // 1200〜1500 年も続く（その間は存在しない）。合体は、結合で消える地物の続きを記録で数えるので、1500 年・1600 年の R の
+    // 記録も結合で消える地物の続きとして扱う（`docs/現状.md` の B259。所有者に聞く）。記録をその年で切っていた版では、
+    // R の記録が 1200 年で終わり、1600 年に E を下位領域に持つ R が再び存在した。
+    let root = move(START, ['W'], parentCreate({ name: 'V' }, parentNone), 0);
+    const v = idNamed(root, 'V', 0);
+    root = move(root, ['Z'], parentCreate({ name: 'R' }, parentExisting(fid(v))), 0);
+    const r = idNamed(root, 'R', 0);
+    root = move(root, ['A'], parentExisting(fid(r)), 1500);
+    root = move(root, ['E'], parentExisting(fid(r)), 1600);
+    root = move(root, ['Z'], parentNone, 1200);
+    const before = reopen(move(root, ['X'], parentExisting(fid('A')), 0));
+    expect(issues(before)).toEqual([]);
+    expect(rows(before, 1300, 'R')).toEqual([]);
+    expect(recordedFeaturesAt(before, Y(1300)).some((f) => f.id === fid(r))).toBe(true);
+    expect(rows(before, 1600, 'E')).toEqual(['E→R']);
+
+    const { state, resultId } = mergeWithA(before, r, 1000);
+    const after = reopen(state);
+    expect(issues(after)).toEqual([]);
+    for (const year of [1000, 1300, 1600, 2000]) expect(featuresAt(after, Y(year)).some((f) => f.id === fid(r))).toBe(false);
+    expect(featuresAt(after, Y(1600)).find((f) => f.id === fid('E'))?.parentId).toBe(fid(resultId));
+    expect(featuresAt(after, Y(1500)).find((f) => f.id === fid('E'))?.parentId).toBeUndefined();
   });
 
   it('最初の年に合体すると、消えた A だけを抱えて戻るはずだった R の記録は残らない', () => {

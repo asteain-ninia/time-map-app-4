@@ -23,10 +23,11 @@
 import { createAnchor, createAnchorSnapshot, type Anchor } from '../anchor';
 import { createSeriesResolver, effectiveEnd, resolveAt, type AnchorEntry, type AnchorSeries } from '../anchor-series';
 import { cutDormantDirectDomainRecords } from '../affiliation/direct-domain-records';
+import { childrenToResyncAfterCut, planVanishEmptiedParents, recordWindowAt } from '../affiliation/emptied-parents';
 import { syncAggregateChildIds } from '../affiliation/interval-edit';
 import { cutSeries, mergeIntervals, type TimeInterval } from '../affiliation/series-intervals';
 import { scrubReferencesToVanished } from '../affiliation/vanished-references';
-import { settleParentsAfterVanish } from '../editing/parent-settle';
+import { cutEmptiedParents, syncChildIdsPartly } from '../editing/parent-settle';
 import { FEATURE_KIND, pruneVertexStore, type Feature } from '../feature';
 import { stringTupleKey, type DomainId, type FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
@@ -553,8 +554,46 @@ function syncChangedAggregateParents(
 }
 
 /**
- * 掃除の後の系列 `swept` で、一部の年の記録からだけ外れた集約地物（{@link partlyVanished}）の上位領域を、形を無くした
- * 地物と同じ 1 本（`settleParentsAfterVanish`）で後始末する（バグ狩り hunt7a の F4。B285。教訓 §5.44）。掃除の書き戻しは
+ * `at` の年の記録から外れた集約地物 `vanishedId` の、上位領域の後始末（バグ狩り hunt7a の F4。B285）。
+ *
+ * 1. 下位領域を全て失う上位領域は、下位領域が居ない間だけ居なくする（計画は `planVanishEmptiedParents` を掃除の前の
+ *    記録 `before` に当てる。切り方は合体（結合）・重なりの解決と同じ `cutEmptiedParents`）。
+ * 2. 元の上位領域 `parentId` の下位領域の一覧から、居なくなった区間（`at` に効いていた記録の間）だけ外す。1 で切った
+ *    上位領域を載せていた上位領域も、切った区間だけ揃える。ほかの子・ほかの年の一覧は書かれたまま残す。
+ *
+ * 掃除は連鎖で消える集約地物を記録から外すので、その上位領域もここで切る。形を無くす確定・所属変更は上位領域の記録を
+ * 切らない（`editing/parent-settle.ts` の `settleParentsAfterVanish`）。削除を同じ形にするのは、歴史の錨ごとの連鎖の
+ * 剪定を外す段（問 2 の段 Q2-10）。純粋。
+ */
+function cutParentsAfterSweep(
+  before: readonly FeatureHistory[],
+  histories: readonly FeatureHistory[],
+  vanishedId: FeatureId,
+  parentId: FeatureId,
+  at: TimePoint,
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  const window = recordWindowAt(before, vanishedId, at, calendar);
+  if (window === undefined) return histories;
+  const plans = planVanishEmptiedParents(before, vanishedId, at, calendar);
+  const out = cutEmptiedParents(histories, plans, at, calendar);
+
+  const only = new Map<FeatureId, Map<FeatureId, readonly TimeInterval[] | null>>();
+  const syncChild = (aggId: FeatureId, childId: FeatureId, within: readonly TimeInterval[] | null): void => {
+    const children = only.get(aggId) ?? new Map<FeatureId, readonly TimeInterval[] | null>();
+    children.set(childId, within);
+    only.set(aggId, children);
+  };
+  for (const [aggId, children] of childrenToResyncAfterCut(before, plans, calendar)) {
+    for (const childId of children) syncChild(aggId, childId, null);
+  }
+  syncChild(parentId, vanishedId, [window]);
+  return syncChildIdsPartly(out, [], only, calendar);
+}
+
+/**
+ * 掃除の後の系列 `swept` で、一部の年の記録からだけ外れた集約地物（{@link partlyVanished}）の上位領域を、
+ * {@link cutParentsAfterSweep} で後始末する（バグ狩り hunt7a の F4。B285）。掃除の書き戻しは
  * 錨の始まりの時刻の束で決まるので、上位領域の記録がその年をまたいでいると、外れた集約地物が上位領域の下位領域の
  * 一覧に残り、下位領域がそれだけなら下位領域の無い上位領域が残っていた。逆に、外れた年から始まる上位領域の記録が、集約地物の
  * 残る後の年も覆っていると、その年の一覧からも外れていたので、外れた集約地物の分だけを年ごとの所属に揃える（ほかの
@@ -575,7 +614,7 @@ export function settlePartlyVanished(
     // 上位領域の記録が同じ年に始まっていれば、掃除が同じ束で一覧から外し、下位領域を全て失う上位領域も剪定して
     // いる。一覧に残っているときだけ後始末する。
     if (!listsChildAt(out, parentId, featureId, at, calendar)) continue;
-    out = settleParentsAfterVanish(prepared, out, featureId, parentId, at, calendar);
+    out = cutParentsAfterSweep(prepared, out, featureId, parentId, at, calendar);
   }
   return syncChangedAggregateParents(prepared, syncAggregateChildIds(out, listed.keys(), calendar, listed), vanished, calendar);
 }
@@ -594,7 +633,7 @@ export function settlePartlyVanished(
  * 3. 掃除した錨を元の系列・元の位置へ書き戻す（開始・終了は変えない）。全部の錨が空に
  *    なった系列は落とす（持ち主の居ない空の系列を残さない）。掃除で中身が無くなった錨は、
  *    前の錨に終わりを打つ形にする（{@link withoutEmptiedAnchors}）。
- * 4. 一部の年の記録からだけ外れた集約地物の上位領域を、形を無くした地物と同じ 1 本で後始末する
+ * 4. 一部の年の記録からだけ外れた集約地物の上位領域を後始末する
  *    （{@link settlePartlyVanished}。下位領域の一覧を揃え、下位領域を全て失う上位領域はその間だけ
  *    居なくする）。
  *

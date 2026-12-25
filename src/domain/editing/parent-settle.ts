@@ -1,5 +1,6 @@
-// 確定に伴う上位領域の側の後始末。下位領域を全部失った上位領域を居ない区間だけ切る・下位領域の一覧（`childIds`）を
-// 揃える・形を持つ末端の行き先を集約地物＋直轄領に作り替える・形を無くして居なくなった地物の上位領域を片付ける。
+// 確定に伴う上位領域の側の後始末。下位領域を全部失った上位領域を居ない区間だけ切る（合体・重なりの解決・削除）・
+// 下位領域の一覧（`childIds`）を揃える・形を持つ末端の行き先を集約地物＋直轄領に作り替える・形を無くして居なくなった
+// 地物の上位領域を片付ける。
 //
 // 分割・穴あけ・合体（結合）・所属変更・通常編集の確定と、追加の後始末（`settle-after-add.ts`）・削除
 // （`deletion/bundle.ts`）が使う。確定のファイルのうち、読み込むのは土台（`anchor-write.ts`）だけ。純粋。
@@ -10,20 +11,17 @@ import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
 import { idToString, type FeatureId } from '../ids';
 import { FEATURE_KIND, featureDisplayName, type LeafFeature } from '../feature';
-import {
-  childrenToResyncAfterCut,
-  planVanishEmptiedParents,
-  recordWindowAt,
-  type EmptiedParentPlan,
-} from '../affiliation/emptied-parents';
+import { recordWindowAt, type EmptiedParentPlan } from '../affiliation/emptied-parents';
 import { syncAggregateChildIds as syncAggregateChildIdsInHistories } from '../affiliation/interval-edit';
 import { cutSeries, type TimeInterval } from '../affiliation/series-intervals';
+import { dropVacatedAggregates, withAncestors } from '../affiliation/vacated-aggregates';
 import { AffiliationDirectDomainError } from '../affiliation/direct-domain-refusal';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import {
   directDomainToReuse,
   tryMaterializeDirectDomainOverTime,
 } from '../promotion/materialize-over-time';
+import { existenceIndexOf } from '../hierarchy/existence';
 import { featureRecordAtIn } from './containing-history';
 import { seriesCarriesOwner } from './ownerless-history';
 import { withHistories } from './anchor-write';
@@ -176,20 +174,18 @@ export function syncAggregateChildrenAfterAdd(
 
 /**
  * **形を無くして `at` の年から居なくなった地物 `vanishedId` の、上位領域の後始末**（バグ狩り 6 回目の H2）。削除の写しの
- * 確定は `at` に効いていた記録から地物を外すだけなので、上位領域の下位領域の一覧に残り、最後の下位領域なら下位領域の
- * 無い上位領域が残っていた。
+ * 確定は `at` に効いていた記録から地物を外すだけなので、そのままでは上位領域の下位領域の一覧に残る。
  *
- * 1. 下位領域を全て失う上位領域は、下位領域が居ない間だけ居なくする（FR-35。計画は押す前の板と同じ
- *    `planVanishEmptiedParents` を確定の前の記録 `before` に当てる。切り方は所属変更・結ぶと同じ
- *    {@link cutEmptiedParents}）。
- * 2. 元の上位領域 `parentId` の下位領域の一覧から、居なくなった区間（`at` に効いていた記録の間）だけ外す。後の記録で
- *    再び現れれば、そこからは一覧に残る（B176）。1 で切った上位領域を載せていた上位領域（連合）も、切った区間だけ
- *    揃える。ほかの子・ほかの年の一覧は書かれたまま残す（前からの食い違いを黙って書き換えない）。
+ * 1. 元の上位領域 `parentId` の下位領域の一覧から、居なくなった区間（`at` に効いていた記録の間）だけ外す。後の記録で
+ *    再び現れれば、そこからは一覧に残る（B176）。ほかの子・ほかの年の一覧は書かれたまま残す（前からの食い違いを黙って
+ *    書き換えない）。
+ * 2. 下位領域を全て失った上位領域の記録は切らない。その年に存在しないことは、読む側が決める（問 2 の段 Q2-8。
+ *    `hierarchy/existence.ts`）。形を無くした地物の内容の無い歴史の錨を削除する・開始年を後ろへ動かすと、上位領域も
+ *    その上も、記録のまま存在する。
+ * 3. どの年にも存在しなくなった上位領域（その上も）だけ、記録ごと落とす（`dropVacatedAggregates`。存続期間の編集・
+ *    所属変更と同じ 1 本）。落とした上位領域を指す所属と一覧の載りは、呼び手が `scrubReferencesToVanished` で外す。
  *
- * `histories` は削除を当てた後の記録。純粋。
- *
- * 全部の年から削除の掃除（`deletion/bundle.ts` の `deleteFeatureFromHistories`）で、下位領域を全て失って一部の年の
- * 記録からだけ外れた集約地物も、外れた記録ごとにこの 1 本を通す（バグ狩り hunt7a の F4。B285。教訓 §5.44）。
+ * `before` は確定の前の記録、`histories` は削除を当てた後の記録。純粋。
  */
 export function settleParentsAfterVanish(
   before: readonly FeatureHistory[],
@@ -201,20 +197,13 @@ export function settleParentsAfterVanish(
 ): readonly FeatureHistory[] {
   const window = recordWindowAt(before, vanishedId, at, calendar);
   if (parentId === undefined || window === undefined) return histories;
-  const plans = planVanishEmptiedParents(before, vanishedId, at, calendar);
-  const out = cutEmptiedParents(histories, plans, at, calendar);
-
-  const only = new Map<FeatureId, Map<FeatureId, readonly TimeInterval[] | null>>();
-  const syncChild = (aggId: FeatureId, childId: FeatureId, within: readonly TimeInterval[] | null): void => {
-    const children = only.get(aggId) ?? new Map<FeatureId, readonly TimeInterval[] | null>();
-    children.set(childId, within);
-    only.set(aggId, children);
-  };
-  for (const [aggId, children] of childrenToResyncAfterCut(before, plans, calendar)) {
-    for (const childId of children) syncChild(aggId, childId, null);
-  }
-  syncChild(parentId, vanishedId, [window]);
-  return syncChildIdsPartly(out, [], only, calendar);
+  const listed = syncChildIdsPartly(histories, [], new Map([[parentId, new Map([[vanishedId, [window]]])]]), calendar);
+  return dropVacatedAggregates(
+    before,
+    listed,
+    withAncestors(existenceIndexOf(before, calendar), [parentId]),
+    calendar,
+  );
 }
 
 /**

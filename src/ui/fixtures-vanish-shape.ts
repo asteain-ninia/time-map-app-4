@@ -15,6 +15,7 @@ import {
   type Feature,
   type LeafFeature,
 } from '../domain/feature';
+import { existenceIndexOf, existenceIntervals, existingSliceAt } from '../domain/hierarchy/existence';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type AnchorId, type FeatureId } from '../domain/ids';
 import { checkConsistency, type Inconsistency } from '../domain/persistence/consistency';
 import { PARSE_OUTCOME, parseManifest } from '../domain/persistence/boundary';
@@ -135,7 +136,11 @@ export function starts(root: DomainRoot, owner: string): string[] | null {
   return h.series.entries.map((e) => `${String(e.start.year)}${e.end ? `-${String(e.end.year)}` : ''}`);
 }
 
-/** その年の上位領域 `aggId` の下位領域の一覧（集約地物で居なければ null）。 */
+/** その年に存在する地物の id（並べ替え済み）。 */
+export const existing = (root: DomainRoot, year: number): string[] =>
+  existingSliceAt(root.histories, Y(year), calendar).features.map((f) => String(f.id)).sort();
+
+/** その年の上位領域 `aggId` の記録に書かれた下位領域の一覧（集約地物の記録が無ければ null）。 */
 export function childIdsAt(root: DomainRoot, aggId: string, year: number): string[] | null {
   for (const h of root.histories) {
     const r = resolveAt(h.series, Y(year), calendar);
@@ -144,6 +149,24 @@ export function childIdsAt(root: DomainRoot, aggId: string, year: number): strin
     if (f !== undefined) return f.kind === FEATURE_KIND.Aggregate ? f.childIds.map(String) : null;
   }
   return null;
+}
+
+/** その地物が存在する区間（「開始-終わり」。終わりが無ければ開始だけ）。 */
+export const existsIn = (root: DomainRoot, id: string): string[] =>
+  existenceIntervals(existenceIndexOf(root.histories, calendar), asFeatureId(id)).map(
+    (iv) => `${String(iv.start.year)}${iv.end ? `-${String(iv.end.year)}` : ''}`,
+  );
+
+/**
+ * その年に存在する上位領域 `aggId` の、存在する下位領域（一覧に書かれた順）。上位領域がその年に存在しなければ null。
+ * 記録に書かれた一覧は {@link childIdsAt}。
+ */
+export function standingChildIdsAt(root: DomainRoot, aggId: string, year: number): string[] | null {
+  const features = existingSliceAt(root.histories, Y(year), calendar).features;
+  const agg = features.find((f) => f.id === asFeatureId(aggId));
+  if (agg === undefined || agg.kind !== FEATURE_KIND.Aggregate) return null;
+  const under = new Set(features.filter((f) => f.parentId === agg.id).map((f) => f.id));
+  return agg.childIds.filter((id) => under.has(id)).map(String);
 }
 
 /** 画面の真似: 根を 1 つ持ち、確定で取り消し単位を積む。 */

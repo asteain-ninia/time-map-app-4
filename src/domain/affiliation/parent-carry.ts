@@ -669,7 +669,7 @@ export function applyParentCarry(
 }
 
 /** 新しい所属が効く区間の和（どれかの地物に効いている区間）。 */
-export function carriedWindows(
+function carriedWindows(
   plans: readonly ParentCarryPlan[],
   calendar: Calendar,
 ): readonly TimeInterval[] {
@@ -680,10 +680,10 @@ export function carriedWindows(
 }
 
 /**
- * この確定で新しく作る上位領域が、下位領域を全部失って **終わる年**（連邦化・自治化）。新しい
+ * この確定で新しく作る上位領域が、下位領域を全部失って **存在しなくなる年**（連邦化・自治化）。新しい
  * 上位領域の下位領域は移す地物だけなので、どの地物の新しい所属も止まる（または地物が終わる）年の
- * うちいちばん遅い年。どれかがずっと続くなら null。確定の側は、下位領域の居なくなった後ろ側を
- * 終わらせる規則（`endEmptiedTails`）で同じ年に終わらせる。
+ * うちいちばん遅い年。どれかがずっと続くなら null。確定は新しい上位領域の記録を終わらせない（その年から
+ * 存在しないことは、読む側が決める。`hierarchy/existence.ts`）。
  */
 export function createdAggregateEndsAt(
   plans: readonly ParentCarryPlan[],

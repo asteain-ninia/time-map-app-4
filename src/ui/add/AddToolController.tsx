@@ -45,6 +45,7 @@ import {
   type ParentCandidate,
 } from '../../domain/add/index';
 import type { WorldCoordinate } from '../../domain/coordinate';
+import { timePointKey } from '../../domain/anchor-id';
 import { PROCESS_STATUS, type ProcessResult } from '../../domain/consistency/index';
 import { MIN_LINE_VERTICES, type NewFeatureProperties } from '../../domain/feature';
 import type { FeatureId, RingId, VertexId } from '../../domain/ids';
@@ -369,10 +370,12 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
 
   const captureSaveGuard = useCallback(() => {
     const captured = store.getState();
+    // 年を動かさない書き込みは下書きの関門を通るので、保存の照合も同じ値で行う。
+    const capturedTimeKey = timePointKey(captured.currentTime);
     const fields = addDraft?.readReplacementFields();
     return (): boolean => {
       const live = store.getState();
-      return live.domain === captured.domain && live.currentTime === captured.currentTime &&
+      return live.domain === captured.domain && timePointKey(live.currentTime) === capturedTimeKey &&
         live.projectLoadNonce === captured.projectLoadNonce && live.mode === captured.mode &&
         live.activeTool === captured.activeTool && live.activeFeature === captured.activeFeature &&
         addDraft?.readReplacementFields() === fields;

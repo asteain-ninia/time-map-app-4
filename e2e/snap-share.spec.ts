@@ -207,7 +207,7 @@ test.describe('増分 3 — 隣り合う国が境界を共有して描ける（C
       // 確定は押せるが、断られて素性欄の「新規の姿」は開かない。
       await page.getByTestId('add-complete').click();
       await expect(page.getByTestId('add-property-form')).toHaveCount(0);
-      await expect(page.getByTestId('option-bar-next-step')).toContainText('世界を半周以上');
+      await expect(page.getByTestId('option-bar-next-step')).toContainText('世界を一周する形');
     } finally {
       await app.close();
     }

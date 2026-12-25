@@ -37,6 +37,7 @@ export {
 } from './proposal';
 
 export {
+  aggregatesAbsentAfterMove,
   gainingParentId,
   type DirectDomainPreview,
   previewDirectDomain,
