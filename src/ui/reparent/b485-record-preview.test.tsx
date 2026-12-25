@@ -1,11 +1,12 @@
 // B485: actual affiliation trial + board, no guessed record counts.
 import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { aggregate, fid, history, leafTile } from '../../domain/deletion/fixtures';
 import type { DomainProject } from '../../domain/persistence/serialize';
 import { collectRawIds } from '../../domain/promotion/materialize-over-time';
 import { getCalendar } from '../../domain/time/calendar';
-import { timePointYear } from '../../domain/time/time-point';
+import { timePointYear, timePointYearMonthDay, type TimePoint } from '../../domain/time/time-point';
+import { parentExisting } from '../../domain/affiliation/decision';
 import { createLiveAffiliationBinding } from '../consistency-binding';
 import { buildEmptyProject } from '../file-ops/save-context';
 import { featuresAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
@@ -114,5 +115,60 @@ describe('B663: 重なりの解決で止まる確定の予告',()=>{
     await waitFor(()=>expect(preview).toHaveTextContent(REPARENT_STRINGS.previewRecordsNeedOverlapResolution));
     expect(preview).not.toHaveTextContent(REPARENT_STRINGS.previewRecordsUnavailable);
     expect(screen.getByTestId('reparent-options-confirm')).not.toBeDisabled();
+  });
+});
+
+describe('同じ粒度・年月日の別 TimePoint で所属変更の試しを失わない', () => {
+  function setup(freshEachRead: boolean) {
+    let at: TimePoint = timePointYear(1200);
+    const live = createLiveAffiliationBinding({ getRoot: () => old });
+    const startProcess = vi.fn(live.startProcess);
+    const onCommitted = vi.fn();
+    const { result } = renderHook(() => useReparentTool<DomainProject>({
+      resolveFeatures: () => featuresAt(old, at),
+      resolveRecordedFeatures: () => recordedFeaturesAt(old, at),
+      resolveStore: () => verticesAt(old, at),
+      resolveReservedIds: () => collectRawIds(old),
+      anchorTime: () => freshEachRead ? { ...at } : at,
+      startProcess,
+      readPreviewRoot: () => old,
+      onCommitted,
+    }));
+    act(() => { result.current.start(); result.current.pick(fid('lone')); });
+    return { result, startProcess, onCommitted, setTime: (time: TimePoint) => { at = time; } };
+  }
+  const decision = parentExisting(fid('agg'));
+
+  it('同じ粒度・年月日を毎回作る入口でも実際の試しを取得して確定できる', () => {
+    const h = setup(true);
+    const trial = h.result.current.previewTrialWith(decision);
+    expect(trial).not.toBeNull();
+    expect(h.startProcess).toHaveBeenCalledTimes(1);
+    act(() => { expect(h.result.current.confirmWith(decision)).toBe(true); });
+    expect(h.startProcess).toHaveBeenCalledTimes(1);
+    expect(h.onCommitted).toHaveBeenCalledTimes(1);
+    expect(h.onCommitted.mock.calls[0]?.[0]).toBe(trial && 'result' in trial ? trial.result : undefined);
+    if (trial !== null && 'result' in trial) {
+      expect(featuresAt(trial.result.state, timePointYear(1200)).find(f => f.id === fid('lone'))?.parentId).toBe(fid('agg'));
+    }
+  });
+
+  it('同じ粒度・年月日の別値へ置き換えた後でも同じ試しだけを確定する', () => {
+    const h = setup(false);
+    const trial = h.result.current.previewTrialWith(decision);
+    expect(trial).not.toBeNull();
+    h.setTime(timePointYear(1200));
+    act(() => { expect(h.result.current.confirmWith(decision)).toBe(true); });
+    expect(h.startProcess).toHaveBeenCalledTimes(1);
+    expect(h.onCommitted).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([timePointYear(1201), timePointYearMonthDay(1200, 1, 1)])('年または粒度が変われば以前の試しを確定しない (%j)', (next) => {
+    const h = setup(false);
+    expect(h.result.current.previewTrialWith(decision)).not.toBeNull();
+    h.setTime(next);
+    act(() => { expect(h.result.current.confirmWith(decision)).toBe(false); });
+    expect(h.onCommitted).not.toHaveBeenCalled();
+    expect(h.startProcess).toHaveBeenCalledTimes(1);
   });
 });

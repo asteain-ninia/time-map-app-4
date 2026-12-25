@@ -21,6 +21,7 @@
 //     feature id the proposal carries.
 
 import { useCallback, useMemo, useRef, useState } from 'react';
+import { timePointKey } from '../../domain/anchor-id';
 import type { ProcessProgress } from '../../domain/consistency';
 import type { ProgressRequest } from '../shell/process-progress';
 import { PROCESS_PROGRESS_STRINGS } from '../shell/strings';
@@ -630,11 +631,13 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
         return;
       }
       const hostCurrent = captureSaveGuard?.() ?? (() => true);
+      // 下書きの年の関門と同じく、同じ粒度・年月日の書き直しは動きとみなさない。
+      const savedTimeKey = timePointKey(currentTime);
       saveRun.start((request) => startProcessWithProgress(proposal, request), {
         isCurrent: () =>
           sessionRef.current === current &&
           draftRef.current === confirmedDraft && phaseRef.current === ADD_PHASE.PropertyForm &&
-          timeRef.current === currentTime && hostCurrent(),
+          timePointKey(timeRef.current) === savedTimeKey && hostCurrent(),
         onFinished: (result) => {
           if (result !== undefined) accept(result);
           else if (draftRef.current === confirmedDraft) {
