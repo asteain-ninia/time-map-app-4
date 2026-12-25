@@ -21,6 +21,7 @@ import type { Calendar } from '../../domain/time/calendar';
 import type { TimePoint } from '../../domain/time/time-point';
 import { emptiedParentLines } from '../reparent/carry-notice';
 import { REPARENT_STRINGS, REPARENT_TEXT } from '../reparent/strings';
+import { formatThisTime } from '../timeline/time-display';
 
 /**
  * `at` に `targetIds` を結び、結果の地物を `gainingParentId`（`mergeGainingParentId` で決定から求めたもの）の
@@ -51,8 +52,8 @@ export function mergeEmptiedNotice(
   const losing = emptied.filter((id) => !alreadyEmpty.has(id));
   const hollow = emptied.filter((id) => alreadyEmpty.has(id));
   return [
-    ...(losing.length === 0 ? [] : [REPARENT_STRINGS.previewAutoRemoved(namesOf(losing))]),
-    ...(hollow.length === 0 ? [] : [REPARENT_STRINGS.previewAlreadyEmptyRemoved(namesOf(hollow))]),
+    ...(losing.length === 0 ? [] : [REPARENT_STRINGS.previewAutoRemoved(namesOf(losing), formatThisTime(at))]),
+    ...(hollow.length === 0 ? [] : [REPARENT_STRINGS.previewAlreadyEmptyRemoved(namesOf(hollow), formatThisTime(at))]),
     ...emptiedParentLines(
       histories,
       planMergeEmptiedParents(

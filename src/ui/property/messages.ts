@@ -278,7 +278,8 @@ export const PROPERTY_STRINGS = {
    */
   endHereLabel: (year: string): string => `${year}で終了する`,
   /** 入口 A の説明（押す前に何が起きるかを読めるように）。 */
-  endHereHint: 'この年からこの地物が存在しない状態にします（削除ではありません。Ctrl+Z 1 回で元に戻せます）。',
+  endHereHint: (thisTime: string): string =>
+    `${thisTime}からこの地物が存在しない状態にします（削除ではありません。Ctrl+Z 1 回で元に戻せます）。`,
   /**
    * 押したあと、終わりを打つ自分の歴史の錨が無かったとき（`endHereTargetOf`）。自分の歴史の錨が無い形
    * （開くときに揃えなかった、上位領域などの錨の中にだけ居る下位領域）と、空の形（読み込みの検査が止める）の
@@ -336,14 +337,14 @@ export const PROPERTY_STRINGS = {
   endHereImpactTitle: (name: string, year: string): string => `${FEATURE_NAME_TEXT.quoted(name)}を${year}で終了します`,
   endHereImpactLineEnds: (year: string): string =>
     `この地物は${year}から存在しなくなります（削除ではありません。${year}より前の記録は残ります）`,
-  endHereImpactPromoted: (count: number, names: string): string =>
+  endHereImpactPromoted: (count: number, names: string, thisTime: string): string =>
     names === ''
-      ? `下位領域 ${String(count)} 件は、この年から最上位になります`
-      : `下位領域 ${String(count)} 件（${names}）は、この年から最上位になります`,
+      ? `下位領域 ${String(count)} 件は、${thisTime}から最上位になります`
+      : `下位領域 ${String(count)} 件（${names}）は、${thisTime}から最上位になります`,
   /** 地物自身が戻ることと、実際に元の所属に戻る子を別に言う（B395）。 */
   endHereImpactReappears: (year: string): string => `この地物は${year}の記録から再び存在します`,
-  endHereImpactChildrenReturn: (count: number): string =>
-    `そのうち下位領域 ${String(count)} 件はその年から元の所属に戻ります`,
+  endHereImpactChildrenReturn: (count: number, thatTime: string): string =>
+    `そのうち下位領域 ${String(count)} 件は${thatTime}から元の所属に戻ります`,
   /**
    * 一緒に終わる、その年より後の記録（途切れずに続いていたもの。手直し 3 回目）。数えるのは中身の
    * 変わる記録だけ（帳簿のために割られた錨は数えない。4 回目 #5）。
@@ -399,8 +400,8 @@ export const PROPERTY_STRINGS = {
    * 集約地物の歴史の錨が、同じ地物が末端地物として居た年などへ広がり、そこに下位領域が居ない（B74 の直し残し 6-d）。
    * `from` は下位領域の無い集約地物になる最初の年。
    */
-  intervalAggregateWithoutChildren: (from: string): string =>
-    `${from}からの年にはこの地物の下位領域が存在しないため、集約地物の歴史の錨をその年まで広げられません。下位領域がない年は、末端地物の歴史の錨で表現してください。`,
+  intervalAggregateWithoutChildren: (from: string, thatTime: string): string =>
+    `${from}からの年にはこの地物の下位領域が存在しないため、集約地物の歴史の錨を${thatTime}まで広げられません。下位領域がない年は、末端地物の歴史の錨で表現してください。`,
   /**
    * 同じく、存続期間を直せない理由: 編集で所属の変わった年に、この地物の上位領域になる地物がこの地物の下（下位領域、
    * またはその下）に居ることになる（B346。`domain/affiliation/interval-parent-cycle.ts`）。`year` はそうなる最初の年、
@@ -686,7 +687,7 @@ export const ANCHOR_DIFF_STRINGS = {
    * 同じ広さになった**（B1）ので、ここに残るのは本当に「値を変えずに作った錨」だけである
    * （Ctrl+K で「この年から同じ姿が続く」を記録したときの行）。
    */
-  noChange: 'この年から同じ状態が継続することを記録しました',
+  noChange: (thisTime: string): string => `${thisTime}から同じ状態が継続することを記録しました`,
   appeared: (name: string): string => `記録の開始: ${name}`,
   disappeared: (name: string): string => `${name} がこの記録から外れました`,
   name: (before: string, after: string): string => `名前の変更: ${before} → ${after}`,
@@ -724,7 +725,7 @@ export const PROPERTY_TEXT = {
   detailNo: 'いいえ',
   /** 保存できなかったとき（`PropertyPanel.tsx`。`saveFailedPrefix` のうしろ）。 */
   saveFailedTargetUnresolved: '編集対象を特定できません。',
-  saveFailedNotThisYear: 'この年には保存できません。',
+  saveFailedNotThisTime: (thisTime: string): string => `${thisTime}には保存できません。`,
   /** 影響の一覧を出す口が無いとき（`PropertyPanel.tsx`。開発の取り違えでしか起きない）。 */
   deleteImpactPortMissing: '影響の一覧を作成できません（内部の接続エラー）。',
   /** 素性の保存を当てられなかったとき（`property/usePropertyEditing.ts` の `dispatchEdit`）。 */
@@ -741,7 +742,8 @@ export const PROPERTY_TEXT = {
    * 消しても記録が変わらない歴史の錨を消そうとした（B255 の残り）。下位領域の一覧だけが 1 つ前と違う集約地物の
    * 歴史の錨で、消しても同じ年に同じ記録がまたできる。1 手として積まない。
    */
-  intervalDeleteChangesNothing: 'この年の歴史の錨には下位領域の出入りが記録されているため、削除できません。',
+  intervalDeleteChangesNothing: (thisTime: string): string =>
+    `${thisTime}の歴史の錨には下位領域の出入りが記録されているため、削除できません。`,
   /**
    * 延ばした期間のうち下位領域の居ない区間を末端地物にしようとしたが、隣の年の下位領域を合わせた形が作れない
    * （B74。`domain/affiliation/aggregate-leaf-period.ts`）。

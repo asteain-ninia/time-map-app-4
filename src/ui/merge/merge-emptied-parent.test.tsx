@@ -590,7 +590,7 @@ describe('結ぶの板の予告: 自動で消える上位領域と再び現れ�
         calendar,
       );
       const names = proposal.emptiedIds.map((id) => `agg-${String(id)}`);
-      expect(lines).toEqual(names.length === 0 ? [] : [REPARENT_STRINGS.previewAutoRemoved(names.join('・'))]);
+      expect(lines).toEqual(names.length === 0 ? [] : [REPARENT_STRINGS.previewAutoRemoved(names.join('・'), 'この年')]);
       const next = mergeAt3200(root, decision, targets);
       expect(checkConsistency(next, calendar).inconsistencies).toEqual([]);
       const gone = ['X', 'A', 'F', 'B'].filter((id) => !byIdAt(next, 3200).has(id));
@@ -610,7 +610,7 @@ describe('結ぶの板の予告: 自動で消える上位領域と再び現れ�
       [own('D', [[3400, d.feature, d.vertices]])],
     );
     expect(mergeEmptiedNotice(root.histories, featuresAt(root, 3200), targets, fid('B'), Y(3200), calendar)).toEqual([
-      REPARENT_STRINGS.previewAutoRemoved('agg-X・agg-A・agg-F'),
+      REPARENT_STRINGS.previewAutoRemoved('agg-X・agg-A・agg-F', 'この年'),
       REPARENT_STRINGS.previewEmptiedReturns('agg-X・agg-A・agg-F', '3400年'),
     ]);
   });
@@ -625,11 +625,11 @@ describe('結ぶの板の予告: 自動で消える上位領域と再び現れ�
     ]);
     const noticeOf = (root: DomainProject): readonly string[] =>
       mergeEmptiedNotice(root.histories, featuresAt(root, 3200), targets, fid('B'), Y(3200), calendar);
-    expect(noticeOf(continuing)).toEqual([REPARENT_STRINGS.previewAutoRemoved('agg-X・agg-A・agg-F')]);
+    expect(noticeOf(continuing)).toEqual([REPARENT_STRINGS.previewAutoRemoved('agg-X・agg-A・agg-F', 'この年')]);
     const root = endingFirstAnchorAt(continuing, 'X1', 3300);
     expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
     expect(noticeOf(root)).toEqual([
-      REPARENT_STRINGS.previewAutoRemoved('agg-X・agg-A・agg-F'),
+      REPARENT_STRINGS.previewAutoRemoved('agg-X・agg-A・agg-F', 'この年'),
       REPARENT_STRINGS.previewEmptiedReturns('agg-X・agg-A・agg-F', '3500年'),
     ]);
     // 確定も同じ年に戻す。
@@ -658,7 +658,7 @@ describe('結ぶの板の予告: 自動で消える上位領域と再び現れ�
     expect(
       mergeEmptiedNotice(root.histories, featuresAt(root, 3200), targets, undefined, Y(3200), calendar),
     ).toEqual([
-      REPARENT_STRINGS.previewAutoRemoved('agg-X'),
+      REPARENT_STRINGS.previewAutoRemoved('agg-X', 'この年'),
       '「agg-P」は下位領域をすべて失うため、3300年から存在しなくなります。',
       REPARENT_STRINGS.previewEmptiedReturns('agg-X・agg-P', '3500年'),
     ]);
@@ -671,8 +671,8 @@ describe('結ぶの板の予告: 自動で消える上位領域と再び現れ�
     const { proposal } = proposeAt(root, 3200, parentExisting(fid('B')), targets);
     expect(proposal.emptiedIds.map(String)).toEqual(['H', 'X', 'A', 'F']);
     expect(mergeEmptiedNotice(root.histories, featuresAt(root, 3200), targets, fid('B'), Y(3200), calendar)).toEqual([
-      REPARENT_STRINGS.previewAutoRemoved('agg-X・agg-A・agg-F'),
-      REPARENT_STRINGS.previewAlreadyEmptyRemoved('agg-H'),
+      REPARENT_STRINGS.previewAutoRemoved('agg-X・agg-A・agg-F', 'この年'),
+      REPARENT_STRINGS.previewAlreadyEmptyRemoved('agg-H', 'この年'),
     ]);
     const next = mergeAt3200(root);
     expect(presentAt(next, 3200, ['H', 'X', 'A', 'F'])).toEqual([]);

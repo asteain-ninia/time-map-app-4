@@ -12,7 +12,7 @@ import type { FeatureHistory } from '../../domain/persistence/serialize';
 import type { Calendar } from '../../domain/time/calendar';
 import type { TimePoint } from '../../domain/time/time-point';
 import { PARENT_ABSENCE_STRINGS } from '../strings';
-import { formatTimePoint } from '../timeline/time-display';
+import { formatThatTime, formatTimePoint } from '../timeline/time-display';
 
 /**
  * `at` に `targetIds` を `parentId` の下へ移すときの予告の文。親が居なくならなければ null。`index` は `histories` の
@@ -50,9 +50,10 @@ export function mergeParentAbsenceNotice(
 
 function absenceText(parentName: string, absence: ParentAbsence | null): string | null {
   if (absence === null) return null;
+  const words = (at: TimePoint) => ({ label: formatTimePoint(at), that: formatThatTime(at) });
   return PARENT_ABSENCE_STRINGS.parentEnds(
     parentName,
-    formatTimePoint(absence.from),
-    absence.reappearsAt === null ? null : formatTimePoint(absence.reappearsAt),
+    words(absence.from),
+    absence.reappearsAt === null ? null : words(absence.reappearsAt),
   );
 }

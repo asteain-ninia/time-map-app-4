@@ -42,6 +42,7 @@ import {
   type PropertyDecision,
 } from '../../domain/merge/index';
 import type { FeatureId } from '../../domain/ids';
+import type { TimePoint } from '../../domain/time/time-point';
 
 import type { DirectDomainPreview } from '../../domain/affiliation/preview';
 import {
@@ -52,6 +53,7 @@ import {
 } from '../reparent/DirectDomainNameField';
 
 import { REPARENT_STRINGS } from '../reparent/strings';
+import { formatThisTime, monthDayLabel } from '../timeline/time-display';
 
 import { MERGE_OPTIONS_STRINGS } from './strings';
 import type { MergeCarriedChoice } from './useMergeTool';
@@ -72,6 +74,8 @@ const PROPERTY_CHOICE = {
 type PropertyChoice = (typeof PROPERTY_CHOICE)[keyof typeof PROPERTY_CHOICE];
 
 export interface MergeOptionsDialogProps {
+  /** 結合の時点（予告の文が指す）。 */
+  readonly at: TimePoint;
   /**
    * 親候補 (allowedMergeParentCandidates). The「既存から選ぶ」picker renders over these. その年に存在しない集約地物
    * （`absent`）は、選択肢に添え書きを付け、選ぶと「確定するとこの年から存在する」と予告する（問 2 の段 Q2-11a）。
@@ -179,13 +183,14 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
   const [inheritSourceId, setInheritSourceId] = useState<FeatureId | null>(initial.inheritSourceId);
   const [newPropertyName, setNewPropertyName] = useState<string>(initial.newPropertyName);
 
+  const thisTime = formatThisTime(props.at);
   const refusal = props.refusal;
   const inheritedLines = props.inheritedLines ?? [];
   const laterAnchorLines = props.laterAnchorLines ?? [];
   // 消える地物が結合した年で終わることを言う 1 文。下の 2 つの欄のうち、後に出るほうに 1 回だけ出す。
   const laterEnding = (
     <p className="merge-options-dialog__hint" data-testid="merge-later-anchors-ending">
-      {MERGE_OPTIONS_STRINGS.laterAnchorsEnding}
+      {MERGE_OPTIONS_STRINGS.laterAnchorsEnding(monthDayLabel(props.at))}
     </p>
   );
 
@@ -343,7 +348,7 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
               ) : (
                 parentCandidates.map((c) => (
                   <option key={c.featureId} value={c.featureId}>
-                    {c.absent ? MERGE_OPTIONS_STRINGS.parentExistingAbsentOption(c.displayName) : c.displayName}
+                    {c.absent ? MERGE_OPTIONS_STRINGS.parentExistingAbsentOption(c.displayName, thisTime) : c.displayName}
                   </option>
                 ))
               )}
@@ -351,7 +356,7 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
           )}
           {absentParent !== null && (
             <p className="merge-options-dialog__hint" data-testid="merge-parent-absent-notice">
-              {REPARENT_STRINGS.previewAbsentDestination(absentParent.displayName)}
+              {REPARENT_STRINGS.previewAbsentDestination(absentParent.displayName, thisTime)}
             </p>
           )}
           {parentChoice === PARENT_CHOICE.Existing && absenceNotice !== null && (
@@ -383,7 +388,7 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
           )}
           {directDomain !== null && (
             <p className="merge-options-dialog__hint" data-testid="merge-direct-domain-notice">
-              {directDomainPreviewLine(directDomain, directDomainName)}
+              {directDomainPreviewLine(directDomain, directDomainName, thisTime)}
             </p>
           )}
           {emptiedLines.map((line) => (
@@ -396,6 +401,7 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
         {/* 分け残し（直轄領）の名前 — 確定前に上書きできる（G-4 / FR-37 must。所属変更の板と同じ欄）。 */}
         {directDomain !== null && (
           <DirectDomainNameField
+            thisTime={thisTime}
             preview={directDomain}
             value={directDomainName}
             onChange={setDirectDomainName}

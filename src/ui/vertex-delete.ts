@@ -34,7 +34,7 @@ import { APP_STRINGS } from './shell/strings';
 import { cascadedImpactLines, type CascadedImpact } from './property/end-here-impact';
 import { emptiedParentLines } from './reparent/carry-notice';
 import { REPARENT_STRINGS, REPARENT_TEXT } from './reparent/strings';
-import { formatTimePoint } from './timeline/time-display';
+import { formatThisTime, formatTimePoint } from './timeline/time-display';
 import {
   createEditProposal,
   PROCESS_STATUS,
@@ -204,7 +204,7 @@ export function sliceDeleteEmptiedNotice(
         }),
   );
   return [
-    ...(names.length === 0 ? [] : [REPARENT_STRINGS.previewAutoRemoved(names.join(REPARENT_TEXT.nameSeparator))]),
+    ...(names.length === 0 ? [] : [REPARENT_STRINGS.previewAutoRemoved(names.join(REPARENT_TEXT.nameSeparator), formatThisTime(at))]),
     ...emptiedParentLines(
       root.histories,
       plans.filter((p) => p.emptiedAtStart),

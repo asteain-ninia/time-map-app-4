@@ -18,9 +18,10 @@ import { REPARENT_STRINGS } from './strings';
 
 /**
  * 分け残しが生まれる枝の予告の 1 行（反証 2-5 / B219）。`typed` は欄に入れた名前（前後の空白を落とす前でよい）。
+ * `thisTime` は確定の時点を指す言い方（`formatThisTime`）。
  * 新しく作るなら入れた名前（空なら既定の名前）で言い、使い回すなら、名前を変えないときと変えるときで文を分ける。
  */
-export function directDomainPreviewLine(preview: DirectDomainPreview, typed: string): string {
+export function directDomainPreviewLine(preview: DirectDomainPreview, typed: string, thisTime: string): string {
   const name = typed.trim();
   if (!preview.reused) {
     return REPARENT_STRINGS.previewDirectDomain(preview.ownerName, name === '' ? preview.defaultName : name);
@@ -28,7 +29,7 @@ export function directDomainPreviewLine(preview: DirectDomainPreview, typed: str
   if (name === '' || name === preview.defaultName) {
     return REPARENT_STRINGS.previewDirectDomainReuse(preview.ownerName, preview.defaultName);
   }
-  return REPARENT_STRINGS.previewDirectDomainReuseRename(preview.ownerName, preview.defaultName, name);
+  return REPARENT_STRINGS.previewDirectDomainReuseRename(preview.ownerName, preview.defaultName, name, thisTime);
 }
 
 /**
@@ -66,6 +67,8 @@ export function directDomainNameOverrideOf(typed: string): { readonly directDoma
 export interface DirectDomainNameFieldProps {
   readonly preview: DirectDomainPreview;
   readonly value: string;
+  /** 確定の時点を指す言い方（`formatThisTime`）。 */
+  readonly thisTime: string;
   readonly notice?: string;
   readonly onChange: (value: string) => void;
   /** 板ごとの組の名前（枠・説明・入力欄）。 */
@@ -82,7 +85,7 @@ export function DirectDomainNameField(props: DirectDomainNameFieldProps): JSX.El
       <legend>{REPARENT_STRINGS.directDomainHeading}</legend>
       <p className={classNames.note}>
         {props.notice ?? (preview.reused
-          ? REPARENT_STRINGS.directDomainReuseNotice(preview.ownerName, preview.defaultName)
+          ? REPARENT_STRINGS.directDomainReuseNotice(preview.ownerName, preview.defaultName, props.thisTime)
           : REPARENT_STRINGS.directDomainNotice(preview.ownerName))}
       </p>
       <input

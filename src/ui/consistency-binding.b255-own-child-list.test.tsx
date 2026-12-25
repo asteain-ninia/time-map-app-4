@@ -162,7 +162,7 @@ function expectDeleteRefused(root: DomainRoot, id: string, year: number): void {
   const preview = previewAnchorIntervalForRoot(root, intent);
   expect(preview.ok ? 'ok' : preview.reason.code).toBe('deleteChangesNothing');
   if (started.ok) return;
-  expect(intervalRejectionMessage(started.reason)).toBe(PROPERTY_TEXT.intervalDeleteChangesNothing);
+  expect(intervalRejectionMessage(started.reason)).toBe(PROPERTY_TEXT.intervalDeleteChangesNothing('この年'));
 }
 
 /** 画面と同じ道（存続期間の編集の束ね）で確定した記録。 */
