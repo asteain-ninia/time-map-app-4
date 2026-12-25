@@ -454,7 +454,7 @@ export const PROPERTY_STRINGS = {
    */
   endHereImpactHeadingLaterChildren: '下位領域にならないもの',
   endHereImpactLaterChildren: (year: string, count: number, names: string): string =>
-    `${year}からこの地物の下位領域になる ${String(count)} 件（${names}）は、下位領域にならず、最上位の地物として存在します`,
+    `${year}からこの地物の下位領域になるはずの ${String(count)} 件（${names}）は、下位領域にならず、最上位の地物として存在します`,
   endHereImpactLaterChildrenReturn: (count: number, year: string): string =>
     `そのうち ${String(count)} 件は、${year}からこの地物の下位領域になります`,
   /** **入口 B** を畳んでおく節の見出し（設計書 §C.6 の「取り返しのつかないこと」）。 */
