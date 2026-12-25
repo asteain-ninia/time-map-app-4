@@ -52,7 +52,7 @@ import { snapshotBreaksRingHierarchy } from './edge-insert-guards';
 import { renameInSnapMarks, type SnapMark } from '../snap-mark';
 import { collectRawIds } from '../promotion/materialize-over-time';
 import { findHistoryContainingIn } from './containing-history';
-import { featurePresence, insideAny } from '../affiliation/interval-edit';
+import { featurePresence, insideAny } from '../affiliation/series-intervals';
 import {
   anchorFor,
   snapshotOrEmpty,

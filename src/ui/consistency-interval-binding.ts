@@ -54,11 +54,10 @@ import { extendedIntervalOf, laterDifferentParentOf } from './property/unend-con
 import {
   editFeatureInterval,
   endHereSurvivalRefusal,
-  splitSeriesAt,
   type CascadedEnd,
   type RestoredChild,
-  type TimeInterval,
 } from '../domain/affiliation/interval-edit';
+import { splitSeriesAt, type TimeInterval } from '../domain/affiliation/series-intervals';
 import { endHereAt } from '../domain/affiliation/dissolved-direct-domain';
 import type { LeafPeriod } from '../domain/affiliation/aggregate-leaf-period';
 import { existenceDiff, existenceIntervals } from '../domain/hierarchy/existence';
@@ -237,6 +236,7 @@ function editIntervalState(
       readonly cascaded: readonly CascadedEnd[];
       readonly restored: readonly RestoredChild[];
       readonly leafPeriods: readonly LeafPeriod[];
+      readonly landGained: readonly TimeInterval[];
     }
   | { readonly ok: false; readonly reason: IntervalRejectReason } {
   if (intervalIntentChangesNothing(root, intent)) return { ok: false, reason: { code: 'noChange' } };
@@ -292,6 +292,7 @@ function editIntervalState(
     cascaded: edited.cascaded,
     restored: edited.restored,
     leafPeriods: edited.leafPeriods,
+    landGained: edited.landGained,
   };
 }
 
@@ -651,8 +652,14 @@ export function editRecordSteps(
       restored.push(...edited.restored);
       leafPeriods.push(...edited.leafPeriods);
       const effectAt = intervalEffectTime(before, step);
-      effects.push(effectAt);
-      recolorAt = effectAt;
+      // 終了年を書いた集約地物は、最後に存在した年（書いた歴史の錨の終わりより古いことがある）から、1 枚の面か、直轄領を
+      // 束ねる集約地物として続く。自動配色も、その年の隣り合いから合わせる。知らせに出す区間（`leafPeriods`。処理後も
+      // 1 枚の面のままの分だけ）でなく、形を持つようにした区間で数える。
+      const stepEffectAt = edited.landGained
+        .map((interval) => interval.start)
+        .reduce((a, b) => (compareTime(a, b, calendar) <= 0 ? a : b), effectAt);
+      effects.push(stepEffectAt);
+      recolorAt = stepEffectAt;
       extended = extendsEnd(before, step);
       extendedAt ??= anchorIntervalUndoLabelTime(before, step);
       if (step.op === ANCHOR_INTERVAL_OP.ChangeStart) {

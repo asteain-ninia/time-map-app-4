@@ -19,15 +19,15 @@
 //   引き継ぐ。印の無い名前・色は結果地物に従う（`promotion/direct-domain-follow.ts` と同じ決まり）。手本が無ければ結果地物から。
 // - 歴史の錨は、形か、手本から取る中身が変わる年にだけ作る。
 
+import { directDomainIntervalsOf } from '../affiliation/direct-domain-records';
 import {
-  directDomainIntervalsOf,
   featurePresence,
   insideAny,
   intersectIntervals,
   mergeIntervals,
   subtractIntervals,
   type TimeInterval,
-} from '../affiliation/interval-edit';
+} from '../affiliation/series-intervals';
 import { effectiveEnd } from '../anchor-series';
 import { withName } from '../attributes';
 import { createLeafFeature, withColor, withLeafShape, type Feature, type LeafFeature } from '../feature';

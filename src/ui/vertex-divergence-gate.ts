@@ -25,7 +25,7 @@ import { buildForest, descendantIds, walkToRoot } from '../domain/hierarchy/fore
 import { compare as compareTime, isWithin } from '../domain/time/normalized';
 import type { TimePoint } from '../domain/time/time-point';
 import { getVertex, type Vertex } from '../domain/vertex';
-import type { TimeInterval } from '../domain/affiliation/interval-edit';
+import type { TimeInterval } from '../domain/affiliation/series-intervals';
 import { type DomainRoot, calendar } from './consistency-context';
 import { featureByIdAt, featuresAt, liveExistenceIndex } from './live-lookup';
 

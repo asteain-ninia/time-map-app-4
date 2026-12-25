@@ -1,8 +1,8 @@
 // 「この年で終了する」の確定が、上位領域と直轄領を正しく動かすこと（バグ狩り hunt6 の F4・F8）。
 //
-// F4: 下位領域を終わらせると、上位領域が、後の年に下位領域が戻るまでの途中の年だけ下位領域の無い集約地物として
-//     残っていた。所属変更・合体（結合）と同じく（B229。所有者の答え 2026-11-22「下位領域が戻る年に、消えた上位領域
-//     も戻す」）、下位領域が居ない間だけ居なくし、戻る年に戻す。押す前の板もその年を言う。
+// F4: 下位領域を終わらせると、上位領域は、下位領域が居ない間だけ存在せず、下位領域が戻る年からまた存在する。上位領域の記録は
+//     切らず、存在しないことは読む側が決める（問 2 の段 Q2-7）。終了年を消せば、上位領域もその上も一緒に戻る。押す前の
+//     ダイアログもその年を言う。
 // F8: 終わらせる地物の直轄領が、後の年に別の上位領域から移ってきたものだと、移ってくる前の年の分まで消えていた。
 //     直轄領を切るのは、その直轄領が終わらせる地物を指している年だけにする。
 //
@@ -27,6 +27,7 @@ import { asFeatureId, asRingId, asVertexId, type ShapeToolIdPorts } from '../../
 import { buildMergeProposal, MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/index';
 import { PROPERTY_DECISION } from '../../domain/merge/decision';
 import {
+  autoRepairOnLoad,
   checkConsistency,
   manifestToProject,
   parseManifest,
@@ -37,7 +38,6 @@ import {
 } from '../../domain/persistence/index';
 import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import { deleteFeatureFromHistories } from '../../domain/deletion/bundle';
-import { recordsLeftWithoutExistence } from '../../domain/hierarchy/fixtures-existence';
 import { collectRawIds } from '../../domain/promotion/materialize-over-time';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
@@ -47,7 +47,7 @@ import { createLiveIntervalBinding } from '../consistency-interval-binding';
 import { featuresAt, verticesAt } from '../live-lookup';
 
 import { cascadedDoneStatus, cascadedImpactLines, cascadedImpactsFrom } from './end-here-impact';
-import { buildDeleteAnchorIntent, buildEndHereIntent, buildSetEndIntent, endHereTargetOf } from './interval-edit';
+import { buildChangeStartIntent, buildDeleteAnchorIntent, buildEndHereIntent, buildSetEndIntent, endHereTargetOf } from './interval-edit';
 import { applyToEnd } from '../../test-support/apply-to-end';
 
 const calendar = getCalendar('gregorian');
@@ -114,10 +114,11 @@ function parentAt(root: DomainProject, id: string, year: number): string | null 
   return parent === undefined ? null : String(parent);
 }
 
-/** その年の集約地物 `id` の下位領域の一覧（並べ替え済み）。居なければ undefined。 */
+/** その年に集約地物 `id` の下位領域として存在する地物（並べ替え済み）。`id` が居なければ undefined。 */
 function childrenAt(root: DomainProject, id: string, year: number): string[] | undefined {
-  const f = byId(root, year).get(id);
-  return f?.kind === 'aggregate' ? f.childIds.map(String).sort() : undefined;
+  const present = byId(root, year);
+  if (present.get(id)?.kind !== 'aggregate') return undefined;
+  return [...present.values()].filter((f) => f.parentId === fid(id)).map((f) => String(f.id)).sort();
 }
 
 function idOf(root: DomainProject, year: number, pred: (f: Feature) => boolean): string {
@@ -216,7 +217,7 @@ function endHere(root: DomainProject, id: string, year: number): Done & { readon
 /** `id` の、その年に効いている錨の終わりを外す（存続期間の欄の「終わり」を空にする）。 */
 function clearEnd(root: DomainProject, id: string, year: number): Done {
   const history = root.histories.find((h) => h.featureId === fid(id));
-  const entry = history?.series.entries.find((e) => e.start.year <= year && (e.end === null || e.end.year >= year));
+  const entry = history?.series.entries.filter((e) => e.start.year <= year && (e.end === null || e.end.year >= year)).at(-1);
   if (entry === undefined) throw new Error('錨が無い');
   return live(root, buildSetEndIntent(fid(id), entry.anchor.id, null));
 }
@@ -228,14 +229,11 @@ function expectSound(
   years: readonly number[],
 ): void {
   expect(incons(done.state)).toEqual([]);
-  // 読み込みの検査は、下位領域の居ない年の集約地物の記録を言わない（B372）。確定がその年の記録を切ったことは、
-  // 記録を直接見て確かめる（上位領域の居ない年の直轄領の記録は切らない）。
-  const left = recordsLeftWithoutExistence(done.state.histories, calendar);
-  expect(left.filter((r) => r.detail === 'aggregate-no-children')).toEqual([]);
   expect(JSON.stringify(serialize(done.undo))).toBe(JSON.stringify(serialize(before)));
   expect(JSON.stringify(serialize(done.redo))).toBe(JSON.stringify(serialize(done.state)));
   const re = reopen(done.state);
   expect(incons(re)).toEqual([]);
+  expect(autoRepairOnLoad(re, calendar).project).toBe(re);
   for (const year of years) {
     expect([...byId(re, year).keys()].sort()).toEqual([...byId(done.state, year).keys()].sort());
   }
@@ -336,7 +334,7 @@ describe('F4 下位領域を終わらせると、上位領域は下位領域が�
     expect(cascadedOf(done.plan)).toEqual(['N@1500→2000']);
   });
 
-  it('下位領域が戻らない形（後ろ側が全部空）は、今までどおり後ろ側を切る', () => {
+  it('下位領域が戻らない形（後ろ側が全部空）は、上位領域もその年から存在しない', () => {
     let s = flat();
     s = reparent(s, 1000, ['A', 'B'], parentCreate({ name: 'N' }, parentNone));
     const n = idOf(s, 1000, isNewAggregate);
@@ -370,10 +368,8 @@ describe('F4 下位領域を終わらせると、上位領域は下位領域が�
 
 // --- F4 と「終わりを外す」 ----------------------------------------------------------------
 
-// 終わりを外すと、終わらせたときに最上位にした下位領域は延ばした期間だけ元の上位領域の下へ戻る（裁定 2026-11-08）。
-// 一緒に終わった上位領域（ここでは U）は、後ろ側が全部切れた形でも途中だけ切れた形でも、終わりを外しても戻らない
-// （戻す仕組みは無い。後ろ側の形は F4 の直しの前から同じ。途中だけの形は、直す前は U が下位領域の無い集約地物として
-// 残っていたので、終わりを外すと N がその中へ戻っていた）。
+// 終わりを外すと、終わらせたときに最上位になった下位領域は延ばした期間だけ元の上位領域の下へ戻り（裁定 2026-11-08）、一緒に
+// 存在しなくなった上位領域（ここでは U）も、その上も戻る（B259。所有者の答え 2026-12-11、問 2）。
 describe('F4 の形で終わらせた後に、終わりを外す（2026-11-08 の裁定: 延ばした期間だけ下位領域を元の上位領域の下へ戻す）', () => {
   /** 連合 U ＞ 国 N ＞ 州 A を 1000 年に作る。 */
   function union(): { readonly s: DomainProject; readonly n: string; readonly u: string } {
@@ -401,14 +397,13 @@ describe('F4 の形で終わらせた後に、終わりを外す（2026-11-08 �
     expectSound(ended.state, done, [1499, 1500, 1999, 2000]);
     expect(parentAt(done.state, 'A', 1500)).toBe(n);
     expect(parentAt(done.state, 'A', 2000)).toBe(n);
-    // U は 1500〜2000 年に戻らないので、N はその間は最上位で、2000 年から U の下に戻る。
-    expect(parentAt(done.state, u, 1700)).toBeUndefined();
-    expect(parentAt(done.state, n, 1700)).toBeNull();
+    expect(parentAt(done.state, u, 1700)).toBeNull();
+    expect(parentAt(done.state, n, 1700)).toBe(u);
     expect(parentAt(done.state, n, 2000)).toBe(u);
     expect(childrenAt(done.state, u, 2000)).toEqual(['C', n].sort());
   });
 
-  it('対照: 後ろ側が全部空になる形（U ＞ N ＞ A だけ）。N を終わらせてから終わりを外すと、A は N の下へ戻り、U は戻らない', () => {
+  it('対照: 後ろ側が全部空になる形（U ＞ N ＞ A だけ）。N を終わらせてから終わりを外すと、A は N の下へ、N は U の下へ戻る', () => {
     const { s, n, u } = union();
     const ended = endHere(s, n, 1500);
     expectSound(s, ended, [1499, 1500, 2000]);
@@ -417,8 +412,186 @@ describe('F4 の形で終わらせた後に、終わりを外す（2026-11-08 �
     const done = clearEnd(ended.state, n, 1000);
     expectSound(ended.state, done, [1499, 1500, 2000]);
     expect(parentAt(done.state, 'A', 1500)).toBe(n);
-    expect(parentAt(done.state, u, 1500)).toBeUndefined();
-    expect(parentAt(done.state, n, 1500)).toBeNull();
+    expect(parentAt(done.state, u, 1500)).toBeNull();
+    expect(parentAt(done.state, n, 1500)).toBe(u);
+  });
+
+  it('いちばん下の州を終わらせる形: A を 1500 年で終わらせると N も U もその年から存在せず、A の終わりを外すと両方戻る', () => {
+    const { s, n, u } = union();
+    const ended = endHere(s, 'A', 1500);
+    expectSound(s, ended, [1499, 1500, 2000]);
+    expect(cascadedOf(ended.plan).sort()).toEqual([`${n}@1500`, `${u}@1500`].sort());
+    expect([parentAt(ended.state, n, 1700), parentAt(ended.state, u, 1700)]).toEqual([undefined, undefined]);
+
+    const done = clearEnd(ended.state, 'A', 1000);
+    expectSound(ended.state, done, [1499, 1500, 2000]);
+    expect([parentAt(done.state, 'A', 1700), parentAt(done.state, n, 1700), parentAt(done.state, u, 1700)]).toEqual([n, u, null]);
+  });
+
+  /** 1000 年からの連合 U ＞ 国 N ＞ 州 A（A のほかに下位領域は無く、どれにも終わりが無い）。`shapelessFrom` の年から A は形を無くす。 */
+  function lone(shapelessFrom?: number): DomainProject {
+    const a = leafTile('A', 0, 0, 10, 10, 'N');
+    return project([
+      own('U', [[1000, [aggregate('U', ['N'])], []]]),
+      own('N', [
+        [1000, [aggregate('N', ['A'], 'U')], []],
+        ...(shapelessFrom === undefined ? [] : [[shapelessFrom, [aggregate('N', [], 'U')], []] as const]),
+      ]),
+      own('A', [[1000, [a.feature], a.vertices], ...(shapelessFrom === undefined ? [] : [[shapelessFrom, [], []] as const])]),
+    ]);
+  }
+  const lineage = (root: DomainProject, year: number) => [year, ...['A', 'N', 'U'].map((id) => parentAt(root, id, year))];
+
+  it('ただ 1 つの州の開始年を新しいほうへ動かし、保存して開き直してから元の年へ戻すと、国と連合も戻る（B378）', () => {
+    const s = lone();
+    const id = s.histories[2]!.series.entries[0]!.anchor.id;
+    const moved = live(s, buildChangeStartIntent(fid('A'), id, Y(1500)));
+    expectSound(s, moved, [999, 1000, 1499, 1500]);
+    expect(lineage(moved.state, 1200)).toEqual([1200, undefined, undefined, undefined]);
+    const back = live(reopen(moved.state), buildChangeStartIntent(fid('A'), id, Y(1000)));
+    for (const year of [999, 1000, 1200, 1499, 1500, 2000]) expect(lineage(back.state, year)).toEqual(lineage(s, year));
+  });
+
+  it('ただ 1 つの州の終了年を書き、保存して開き直してから消すと、国と連合も戻る（B378 と同じ形の終わりの側）', () => {
+    const s = lone();
+    const id = s.histories[2]!.series.entries[0]!.anchor.id;
+    const ended = live(s, buildSetEndIntent(fid('A'), id, Y(1500)));
+    expectSound(s, ended, [999, 1000, 1499, 1500]);
+    const back = live(reopen(ended.state), buildSetEndIntent(fid('A'), id, null));
+    for (const year of [999, 1000, 1499, 1500, 2000]) expect(lineage(back.state, year)).toEqual(lineage(s, year));
+  });
+
+  it('形を無くした年の記録を持つ州: その開始年を古いほうへ動かしてから歴史の錨を削除すると、州も国も連合も続けて存在する', () => {
+    const s = lone(1500);
+    const id = s.histories[2]!.series.entries[1]!.anchor.id;
+    const moved = live(s, buildChangeStartIntent(fid('A'), id, Y(1200)));
+    expect(lineage(moved.state, 1300)).toEqual([1300, undefined, undefined, undefined]);
+    const done = live(moved.state, buildDeleteAnchorIntent(fid('A'), id));
+    expectSound(moved.state, done, [1199, 1200, 1499, 1500]);
+    for (const year of [1100, 1300, 1700]) expect(lineage(done.state, year)).toEqual([year, 'N', 'U', null]);
+  });
+
+  it('途中の年だけ州の居ない国 A が並ぶ連合 U: 国 B の終了年を 1400 年にしてから消すと、U は 1400〜1600 年も戻る', () => {
+    const a1 = leafTile('A1', 0, 0, 10, 10, 'A');
+    const b1 = leafTile('B1', 20, 0, 10, 10, 'B');
+    const a2 = leafTile('A2', 0, 0, 10, 10, 'A');
+    const s = project([
+      own('U', [[0, [aggregate('U', ['A', 'B'])], []]]),
+      own('A', [
+        [0, [aggregate('A', ['A1'], 'U')], []],
+        [1300, [aggregate('A', [], 'U')], []],
+        [1600, [aggregate('A', ['A2'], 'U')], []],
+      ]),
+      own('B', [[0, [aggregate('B', ['B1'], 'U')], []]]),
+      { featureId: fid('A1'), series: { entries: [createAnchorEntry(anchorOf('anc-A1-0', [a1.feature], a1.vertices), Y(0), Y(1300))] } },
+      own('A2', [[1600, [a2.feature], a2.vertices]]),
+      own('B1', [[0, [b1.feature], b1.vertices]]),
+    ]);
+    expect(incons(s)).toEqual([]);
+    const anchor = s.histories[2]!.series.entries[0]!.anchor.id;
+    const ended = live(s, buildSetEndIntent(fid('B'), anchor, Y(1400)));
+    expect(cascadedOf(ended)).toEqual(['U@1400→1600']);
+    const done = clearEnd(ended.state, 'B', 0);
+    expectSound(ended.state, done, [1299, 1399, 1400, 1599, 1600]);
+    for (const year of [1350, 1450, 1700]) {
+      expect([year, parentAt(done.state, 'U', year), parentAt(done.state, 'B', year)]).toEqual([year, null, 'U']);
+    }
+  });
+
+  it('直轄領を持つ国のただ 1 つの州を終わらせると、国は直轄領だけを持って続き、直轄領は直轄領のまま', () => {
+    const { s, db } = bWithDirectDomain();
+    const ended = endHere(s, 'A', 2000);
+    expectSound(s, ended, [1999, 2000, 2500]);
+    expect(cascadedOf(ended.plan)).toEqual([]);
+    expect(childrenAt(ended.state, 'B', 2500)).toEqual([db]);
+    expect(byId(ended.state, 2500).get(db)).toEqual(byId(s, 2500).get(db));
+  });
+
+  it('下位領域の居なくなった国の終了年に年を書くと、その年まで 1 枚の面になる。その土地に別の地物 X が置かれていれば、競合解決のダイアログで止まる', () => {
+    const ended = live(lone(), buildEndHereIntent(fid('A'), lone().histories[2]!.series.entries[0]!.anchor.id, Y(1500))).state;
+    const lastOfN = ended.histories.find((h) => h.featureId === fid('N'))!.series.entries.at(-1)!;
+    expect([lastOfN.start.year, lastOfN.end]).toEqual([1500, null]);
+    const intent = buildSetEndIntent(fid('N'), lastOfN.anchor.id, Y(1800));
+
+    const extended = live(ended, intent);
+    expectSound(ended, extended, [1499, 1500, 1799, 1800]);
+    for (const [year, kind] of [[1499, 'aggregate'], [1500, 'leaf'], [1799, 'leaf'], [1800, undefined]] as const) {
+      expect([year, byId(extended.state, year).get('N')?.kind]).toEqual([year, kind]);
+      expect(parentAt(extended.state, 'U', year)).toBe(year < 1800 ? null : undefined);
+    }
+
+    const x = leafTile('X', 2, 2, 6, 6);
+    const placed = project([...ended.histories, own('X', [[1600, [x.feature], x.vertices]])]);
+    expect(incons(placed)).toEqual([]);
+    let n = 0;
+    const begun = createLiveIntervalBinding({
+      getRoot: () => placed,
+      nextVertexId: () => asVertexId(`iv${String((n += 1))}`),
+      nextRingId: () => asRingId(`ir${String((n += 1))}`),
+    }).start(intent);
+    if (!begun.ok) throw new Error(`断られた: ${JSON.stringify(begun.reason)}`);
+    if (begun.result.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`競合で止まらなかった: ${begun.result.status}`);
+    expect(begun.result.conflicts.map((c) => [String(c.a.featureId), String(c.b.featureId)].sort())).toEqual([['N', 'X']]);
+  });
+
+  /** 連合 U の終了年の編集 `intent` を、面 X（`from`〜`until` 年）を置いた記録に当て、聞かれた重なり（相手と、重なり始める年）を返す。 */
+  function askedWithX(root: DomainProject, intent: ReturnType<typeof buildSetEndIntent>, from: number, until: number | null): unknown[] {
+    const x = leafTile('X', 2, 2, 6, 6);
+    const placed = project([
+      ...root.histories,
+      { featureId: fid('X'), series: { entries: [createAnchorEntry(anchorOf('anc-X', [x.feature], x.vertices), Y(from), until === null ? null : Y(until))] } },
+    ]);
+    expect(incons(placed)).toEqual([]);
+    let n = 0;
+    const begun = createLiveIntervalBinding({
+      getRoot: () => placed,
+      nextVertexId: () => asVertexId(`iv${String((n += 1))}`),
+      nextRingId: () => asRingId(`ir${String((n += 1))}`),
+    }).start(intent);
+    if (!begun.ok) throw new Error(`断られた: ${JSON.stringify(begun.reason)}`);
+    if (begun.result.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`競合で止まらなかった: ${begun.result.status}`);
+    return begun.result.conflicts.map((c) => [
+      [String(c.a.featureId), String(c.b.featureId)].includes('X'),
+      c.time.kind === 'range' ? c.time.from.year : c.time.at.year,
+    ]);
+  }
+  const lastOf = (root: DomainProject, id: string) => root.histories.find((h) => h.featureId === fid(id))!.series.entries.at(-1)!;
+
+  it('州が終わって国も連合も存在しなくなった後に、連合の終了年に年を書くと、最後に存在した年からその年まで連合が直轄領を持って続く。その土地に別の地物 X が置かれていれば、競合解決のダイアログで止まる', () => {
+    const ended = live(lone(), buildEndHereIntent(fid('A'), lone().histories[2]!.series.entries[0]!.anchor.id, Y(1500))).state;
+    const intent = buildSetEndIntent(fid('U'), lastOf(ended, 'U').anchor.id, Y(1800));
+
+    const extended = live(ended, intent);
+    expectSound(ended, extended, [1499, 1500, 1799, 1800]);
+    // 国 N の記録が連合を指して残っているので、連合は 1 枚の面でなく、直轄領を束ねる集約地物として続く。
+    for (const [year, kind] of [[1499, 'aggregate'], [1500, 'aggregate'], [1799, 'aggregate'], [1800, undefined]] as const) {
+      expect([year, byId(extended.state, year).get('U')?.kind]).toEqual([year, kind]);
+    }
+    expect(childrenAt(extended.state, 'U', 1600)).toHaveLength(1);
+    // 重なりを見始める年と自動配色を合わせる年は、連合が最後に存在した年（書いた終了年の 1800 年ではない）。
+    let n = 0;
+    const prepared = createLiveIntervalBinding({
+      getRoot: () => ended,
+      nextVertexId: () => asVertexId(`iv${String((n += 1))}`),
+      nextRingId: () => asRingId(`ir${String((n += 1))}`),
+    }).prepare([intent]);
+    expect(prepared.ok && [prepared.proposal.anchorTime.year, prepared.recolorAt.year]).toEqual([1500, 1500]);
+
+    // X が居るのは 1600〜1700 年だけ。書いた終了年（1800 年）より前に終わる面とも、重なりを確認する。
+    expect(askedWithX(ended, intent, 1600, 1700)).toEqual([[true, 1600]]);
+    expect(askedWithX(ended, intent, 1600, null)).toEqual([[true, 1600]]);
+  });
+
+  it('連合の終了年が、連合が最後に存在した年より新しい年に書いてある形: 終了年を消しても、より新しい年へ変更しても、最後に存在した年から先の重なりを確認する', () => {
+    // 連合 U に終了年 1700 を書いてから、州 A を 1500 年で終わらせる。1500〜1700 年は、連合の記録はあるが存在しない。
+    const written = live(lone(), buildSetEndIntent(fid('U'), lastOf(lone(), 'U').anchor.id, Y(1700))).state;
+    const ended = live(written, buildEndHereIntent(fid('A'), written.histories.find((h) => h.featureId === fid('A'))!.series.entries[0]!.anchor.id, Y(1500))).state;
+    expect([1499, 1500, 1699].map((year) => byId(ended, year).get('U')?.kind)).toEqual(['aggregate', undefined, undefined]);
+    const anchorId = ended.histories.find((h) => h.featureId === fid('U'))!.series.entries.find((e) => e.end?.year === 1700)!.anchor.id;
+
+    // X が居るのは 1550〜1650 年だけ（元の終了年 1700 年より前）。
+    expect(askedWithX(ended, buildSetEndIntent(fid('U'), anchorId, null), 1550, 1650)).toEqual([[true, 1550]]);
+    expect(askedWithX(ended, buildSetEndIntent(fid('U'), anchorId, Y(1800)), 1550, 1650)).toEqual([[true, 1550]]);
   });
 });
 

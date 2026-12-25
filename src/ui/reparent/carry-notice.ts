@@ -20,7 +20,7 @@ import {
   type CarryDestination,
   type ParentCarryPlan,
 } from '../../domain/affiliation/parent-carry';
-import { subtractIntervals } from '../../domain/affiliation/interval-edit';
+import { subtractIntervals } from '../../domain/affiliation/series-intervals';
 import { msgAffiliationParentCycle } from '../../domain/affiliation/messages';
 import { featureDisplayNameIn, latestRecordedNames } from '../../domain/editing/containing-history';
 import { featureDisplayName, type Feature } from '../../domain/feature';

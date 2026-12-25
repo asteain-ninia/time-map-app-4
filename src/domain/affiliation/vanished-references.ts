@@ -10,7 +10,7 @@ import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
 
-import { cutDormantDirectDomainRecords } from './interval-edit';
+import { cutDormantDirectDomainRecords } from './direct-domain-records';
 
 /**
  * 全部の系列の全部の錨のどこかに載っている地物の id。「どの年にも存在しない上位領域」（本当に壊れた参照）は

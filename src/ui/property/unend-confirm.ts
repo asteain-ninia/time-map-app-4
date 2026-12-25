@@ -14,7 +14,7 @@ import {
   mergeIntervals,
   subtractIntervals,
   type TimeInterval,
-} from '../../domain/affiliation/interval-edit';
+} from '../../domain/affiliation/series-intervals';
 import { FEATURE_KIND, isTopLevelByUser, type Feature } from '../../domain/feature';
 import { directDomainReading, existenceIndexOf, existenceIntervals } from '../../domain/hierarchy/existence';
 import type { FeatureId } from '../../domain/ids';

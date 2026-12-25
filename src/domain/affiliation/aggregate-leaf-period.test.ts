@@ -41,7 +41,8 @@ import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../vertex';
 
 import { LEAF_PERIOD_SOURCE, leafPeriodMint, makeAggregateLeafPeriod } from './aggregate-leaf-period';
-import { editFeatureInterval, emptyAggregateIntervals, endRunAt } from './interval-edit';
+import { editFeatureInterval, emptyAggregateIntervals } from './interval-edit';
+import { endRunAt } from './series-intervals';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -373,6 +374,23 @@ describe('B74-1 の 3〜5: 終わりを外す・後ろへ延ばした期間（�
     expect(result.cascaded).toEqual([]);
     expect(result.restored).toEqual([]);
     expect(issues(result.histories)).toEqual([]);
+  });
+
+  it('時間的飛び地の後の、一度も下位領域の居ない記録に終了年を書いても、断らず、末端地物の区間も作らない', () => {
+    const vtx = vertexPool('p');
+    const a = leaf('a', [{ outer: square(0, 0, 10, 10) }], vtx, 'P');
+    const base = [
+      own('P', [
+        [1000, [aggregateOf('P', ['a'])], [], 1500],
+        [2000, [aggregateOf('P', [])], []],
+      ]),
+      own('a', [[1000, [a.feature], a.vertices, 1500]]),
+    ];
+    const result = moveEnd(base, 'P', 2000, 2500);
+    if (!result.ok) throw new Error(JSON.stringify(result.reason));
+    expect(result.leafPeriods).toEqual([]);
+    expect(featureAt(result.histories, 'P', 2400)?.kind).toBe(FEATURE_KIND.Aggregate);
+    expect(featureAt(result.histories, 'P', 2500)).toBeUndefined();
   });
 
   /**

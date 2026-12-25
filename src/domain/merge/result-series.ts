@@ -21,7 +21,7 @@
 //   どの年も隣と同じ番号を引く。より新しい時点に初めて重なる角は、その時点の和が付け替えを出す（{@link MergeSeriesRemap}）。
 //   確定は、それをその時点から隣にも当てる。
 
-import { insideAny, type TimeInterval } from '../affiliation/interval-edit';
+import { insideAny, type TimeInterval } from '../affiliation/series-intervals';
 import { recordInSeriesAt } from '../editing/containing-history';
 import { FEATURE_KIND, isDirectDomainLeaf, referencedVertexIds, withLeafShape, type Feature, type LeafFeature } from '../feature';
 import { samePointAcrossSeam } from '../geo/seam';

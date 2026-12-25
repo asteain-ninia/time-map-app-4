@@ -14,7 +14,13 @@
 // - 戻り: 時間的飛び地の後に、主体が元の地物としてまた存在する最初の年。確定は、戻る年の下位領域が一緒に合体した地物だけなら
 //   主体を戻さないので、それも除く。
 
-import { insideAny, intersectIntervals, mergeIntervals, subtractIntervals, type TimeInterval } from '../affiliation/interval-edit';
+import {
+  insideAny,
+  intersectIntervals,
+  mergeIntervals,
+  subtractIntervals,
+  type TimeInterval,
+} from '../affiliation/series-intervals';
 import { FEATURE_KIND } from '../feature';
 import {
   aggregateRecordIntervals,

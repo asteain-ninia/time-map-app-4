@@ -16,11 +16,8 @@ import {
   recordWindowAt,
   type EmptiedParentPlan,
 } from '../affiliation/emptied-parents';
-import {
-  cutSeries,
-  syncAggregateChildIds as syncAggregateChildIdsInHistories,
-  type TimeInterval,
-} from '../affiliation/interval-edit';
+import { syncAggregateChildIds as syncAggregateChildIdsInHistories } from '../affiliation/interval-edit';
+import { cutSeries, type TimeInterval } from '../affiliation/series-intervals';
 import { AffiliationDirectDomainError } from '../affiliation/direct-domain-refusal';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import {
