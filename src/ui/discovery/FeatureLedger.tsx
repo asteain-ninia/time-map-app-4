@@ -167,12 +167,26 @@ type EyeAction =
   | { readonly kind: 'showKindLabel'; readonly label: string }
   | { readonly kind: 'refuse'; readonly reason: string };
 
-/** 送りで選べる未処理が無いときの知らせ。いまの年に居ないだけの残りがあれば、そう言う（B494）。 */
-function noUnfinishedNotice(
+/** 一覧の状態行に出す、送りの知らせの種類。文は表示中の年の状態から引く（{@link noUnfinishedText}）。 */
+const BUNDLE_NOTICE = {
+  /** 送りで選べる未処理が無い。 */
+  NoUnfinished: 'noUnfinished',
+  /** 送りが末尾から先頭へ戻った。 */
+  Wrapped: 'wrapped',
+} as const;
+
+type BundleNotice = (typeof BUNDLE_NOTICE)[keyof typeof BUNDLE_NOTICE];
+
+/**
+ * 送りで選べる未処理が無いことを言う文。いまの年に居ないだけの残りがあれば、そう言う（B494）。
+ * 選べる未処理があるなら null（年の移動や取り消しで状態が変わったら、前の知らせを出し続けない。B627）。
+ */
+function noUnfinishedText(
   bundle: Bundle,
   done: ReadonlySet<FeatureId>,
   available: (featureId: FeatureId) => boolean,
-): string {
+): string | null {
+  if (firstUnfinishedIndex(bundle, done, available) !== null) return null;
   const absent = unfinishedAbsentCount(bundle, done, available);
   return absent === 0 ? LEDGER_STRINGS.bundleAllDone : LEDGER_STRINGS.bundleRestAbsent(absent);
 }
@@ -568,8 +582,8 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     BUNDLE_PRESETS[0]?.expression ?? '',
   );
   const [presetId, setPresetId] = useState<string>(BUNDLE_PRESETS[0]?.id ?? '');
-  /** 一覧の状態行に出す知らせ（送りの回り込み・全部済んだ、など）。 */
-  const [notice, setNotice] = useState<string | null>(null);
+  /** 一覧の状態行に出す知らせ（送りの回り込み・全部済んだ）。 */
+  const [notice, setNotice] = useState<BundleNotice | null>(null);
 
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const filterInputRef = useRef<HTMLInputElement | null>(null);
@@ -952,7 +966,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
 
   /** 束のカーソルを `at` に置き、その地物を選び、視点を合わせ、名前欄へ焦点を入れる。 */
   const goToBundleIndex = useCallback(
-    (at: number, notice?: string | null): void => {
+    (at: number, notice?: BundleNotice | null): void => {
       const s = store.getState();
       const b = s.ledger.bundle;
       if (b === null) return;
@@ -1058,17 +1072,11 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
         name: f.name,
         kindLabel: f.kindLabel,
       })),
-      historyOf: (featureId) => {
-        const h = historyByFeature.get(featureId);
-        if (h === undefined) return [];
-        return h.series.entries.map((entry) => {
+      namesOf: (featureId) =>
+        (historyByFeature.get(featureId)?.series.entries ?? []).flatMap((entry) => {
           const snap = entry.anchor.snapshot.features.find((f) => f.id === featureId);
-          return {
-            name: snap === undefined ? '' : featureDisplayName(snap),
-            kindLabel: snap?.kindLabel ?? '',
-          };
-        });
-      },
+          return snap === undefined ? [] : [featureDisplayName(snap)];
+        }),
       changedThisYear: (featureId) => {
         const h = historyByFeature.get(featureId);
         if (h === undefined) return false;
@@ -1120,7 +1128,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     const done = doneIdsOf(built2.bundle, currentOf);
     const first = firstUnfinishedIndex(built2.bundle, done, memberAvailable);
     if (first === null) {
-      setNotice(noUnfinishedNotice(built2.bundle, done, memberAvailable));
+      setNotice(BUNDLE_NOTICE.NoUnfinished);
       return;
     }
     const member = built2.bundle.members[first];
@@ -1202,11 +1210,11 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     (delta: number): void => {
       const b = store.getState().ledger.bundle;
       if (b === null) return;
-      let notice: string | null = null;
+      let notice: BundleNotice | null = null;
       if (delta > 0) {
         const unfinished = nextUnfinishedIndex(b, doneIds, b.cursor, memberAvailable);
-        if (unfinished === null) notice = noUnfinishedNotice(b, doneIds, memberAvailable);
-        else if (unfinished <= b.cursor) notice = LEDGER_STRINGS.bundleWrapped;
+        if (unfinished === null) notice = BUNDLE_NOTICE.NoUnfinished;
+        else if (unfinished <= b.cursor) notice = BUNDLE_NOTICE.Wrapped;
       }
       const at = stepIndex(b, doneIds, delta, memberAvailable);
       if (at === null) {
@@ -1550,13 +1558,19 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
   )}${hiddenCount === 0 ? '' : LEDGER_STRINGS.hiddenCount(hiddenCount)}${
     unavailableCount === 0 ? '' : ` ${BUNDLE_STRINGS.unavailableMembers(unavailableCount)}`
   }`;
-  const footerText = notice ?? countsText;
+  const noticeText =
+    bundle === null || notice === null
+      ? null
+      : notice === BUNDLE_NOTICE.Wrapped
+        ? LEDGER_STRINGS.bundleWrapped
+        : noUnfinishedText(bundle, doneIds, memberAvailable);
+  const footerText = noticeText ?? countsText;
   const selectionOutsideFilter =
     !isHistory && built.rows.some((r) => r.featureId === activeFeature && r.keptForSelection);
   // **状態行は「言うことがあるときだけ」出す**（手直し A1）。件数は絞り込み欄の右に
   // もう出ているので、束も知らせも隠れた行も無いときは同じ数を 2 か所に置くだけの
   // 行になる。区画が低い窓では、この 1 行が行 1 つぶんの高さに相当する。
-  const showFooter = notice !== null || bundle !== null || hiddenCount > 0;
+  const showFooter = bundle !== null || hiddenCount > 0;
 
   return (
     <div className="ledger" data-testid="unified-list" onKeyDown={onListKeyDown}>
