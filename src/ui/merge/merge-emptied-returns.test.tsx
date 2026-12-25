@@ -15,6 +15,7 @@ import { parentExisting, parentNone, type ParentDecision } from '../../domain/af
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { aggregate, fid, history, leafTile } from '../../domain/deletion/fixtures';
+import type { LeafFeature } from '../../domain/feature';
 import { existenceIndexOf, existenceIntervals } from '../../domain/hierarchy/existence';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { PROPERTY_DECISION } from '../../domain/merge/decision';
@@ -195,6 +196,68 @@ function unionLosesProvince(): DomainProject {
     history('d', [{ year: 1000, features: [d.feature], vertices: d.vertices }]),
   ]);
 }
+
+/**
+ * 1100〜1200 年だけの国 Q（州 c）。Q の直轄領 d の記録は、Q の始まる前（1000〜1100 年。存在しない）と、Q の終わった後
+ * （1200 年から。最上位の面として存在する）にある。a は最上位の面。
+ */
+function nationWithDormantDomain(): DomainProject {
+  const a = leafTile('a', 0, 0, 10, 10);
+  const c = leafTile('c', 10, 0, 10, 10, 'Q', [a]);
+  const d = leafTile('d', 30, 0, 10, 10, 'Q');
+  const domain: LeafFeature = { ...(d.feature as LeafFeature), directDomain: true };
+  return project([
+    history('Q', [{ year: 1100, end: 1200, features: [aggregate('Q', ['c'])], vertices: [] }]),
+    history('a', [{ year: 1000, features: [a.feature], vertices: a.vertices }]),
+    history('c', [{ year: 1100, end: 1200, features: [c.feature], vertices: c.vertices }]),
+    history('d', [
+      { year: 1000, end: 1100, features: [domain], vertices: d.vertices },
+      { year: 1200, features: [domain], vertices: d.vertices },
+    ]),
+  ]);
+}
+
+describe('合体で、どの年にも存在しなくなった上位領域', () => {
+  it('存在しない年の直轄領の記録に指されていても記録ごと無くなり、直轄領は存在した年だけ最上位の面として残る', () => {
+    const before = nationWithDormantDomain();
+    expect(checkConsistency(before, calendar).inconsistencies).toEqual([]);
+    expect(existsIn(before, 'd')).toEqual(['1200-']);
+    const merged = commitMerge(before, Y(1100), ['c', 'a'], parentNone);
+    expect(merged.histories.some((h) => h.featureId === fid('Q'))).toBe(false);
+    expect(existsIn(merged, 'd')).toEqual(['1200-']);
+    expect(standing(merged, 1200)).toContain('d^-');
+    expectClean(merged);
+  });
+
+  it('合体した年に始まった国 P が、一度終わって、結合する国 N だけを抱えて戻るとき: P は戻らず、P の居ない年に最上位の面だった直轄領 d は残る', () => {
+    const a = leafTile('a', 0, 0, 10, 10, 'P');
+    const n = leafTile('n', 10, 0, 10, 10, 'N', [a]);
+    const d = leafTile('d', 30, 0, 10, 10, 'P');
+    const domain: LeafFeature = { ...(d.feature as LeafFeature), directDomain: true };
+    const before = project([
+      history('P', [
+        { year: 1200, end: 1300, features: [aggregate('P', ['a'])], vertices: [] },
+        { year: 1400, features: [aggregate('P', ['N'])], vertices: [] },
+      ]),
+      history('N', [
+        { year: 1000, features: [aggregate('N', ['n'])], vertices: [] },
+        { year: 1400, features: [aggregate('N', ['n'], 'P')], vertices: [] },
+      ]),
+      history('a', [{ year: 1200, end: 1300, features: [a.feature], vertices: a.vertices }]),
+      history('n', [{ year: 1000, features: [n.feature], vertices: n.vertices }]),
+      history('d', [
+        { year: 1000, end: 1100, features: [domain], vertices: d.vertices },
+        { year: 1300, end: 1400, features: [domain], vertices: d.vertices },
+      ]),
+    ]);
+    expect(checkConsistency(before, calendar).inconsistencies).toEqual([]);
+    expect(existsIn(before, 'd')).toEqual(['1300-1400']);
+    const merged = commitMerge(before, Y(1200), ['P', 'N'], parentNone);
+    expect(existsIn(merged, 'P')).toEqual([]);
+    expect(existsIn(merged, 'd')).toEqual(['1300-1400']);
+    expectClean(merged);
+  });
+});
 
 describe('合体の後に下位領域の居る年が増えると、上位領域の存在する年も増える', () => {
   it('州が全部 1500 年で終わる国どうしの合体: 後で州 a の終わりを消すと、結果地物も 1500 年より後まで存在する', () => {
