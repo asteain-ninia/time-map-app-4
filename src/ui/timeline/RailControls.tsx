@@ -56,8 +56,11 @@ export interface RailControlsProps {
   readonly currentTime: TimePoint;
   /** 月日の検証に使う暦（U02）。 */
   readonly calendar: Calendar;
-  /** 時刻を確定する。断られたら理由の文が返る（範囲外は丸めない＝中身 7）。 */
-  readonly onJumpTime: (point: TimePoint) => string | null;
+  /**
+   * 時刻を確定する。断られたら理由の文が返る（範囲外は丸めない＝中身 7）。`onMoved` は年が動いたときだけ走る
+   * （下書きを捨てるかの確認で止まったら走らず、［破棄する］で動いたときに走る）。
+   */
+  readonly onJumpTime: (point: TimePoint, onMoved: () => void) => string | null;
   /**
    * 打った文字が読めなかったときの断り（空欄・数字でない・月日が不正）。
    * **状態行へ出す**（欄の中だけに出すと、レールが 112px 固定なので誰も気づかない）。
@@ -117,7 +120,7 @@ export function RailControls(props: RailControlsProps): JSX.Element {
   const [draft, setDraft] = useState<YmdDraft>(() => draftFromTimePoint(currentTime));
   const [dirty, setDirty] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
-  /** 年を確定した回数。確定した後の Ctrl+Z は、打った文字でなく地図の操作を戻す。 */
+  /** 年を移した回数。移した後の Ctrl+Z は、打った文字でなく地図の操作を戻す。 */
   const [jumps, setJumps] = useState(0);
   /**
    * **この打ちかけで、どの欄を触ったか**（決定 (5)、2026-09-07 の手直し / 2026-11-03 の
@@ -197,12 +200,13 @@ export function RailControls(props: RailControlsProps): JSX.Element {
       onRefuse(message);
       return;
     }
-    const message = onJumpTime(parsed.point);
-    setRefusal(message);
-    if (message === null) {
+    const message = onJumpTime(parsed.point, () => {
       setDirty(false);
       setJumps((n) => n + 1);
-    }
+      // 欄に残ると、続けて押したショートカットの文字が年の欄に入る（B583）。
+      yearRef.current?.blur();
+    });
+    setRefusal(message);
   };
 
   // --- まとまりごとの描画（行にも「≫」の中にも同じものを出す） ---------------

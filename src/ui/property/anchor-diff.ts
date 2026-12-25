@@ -116,9 +116,13 @@ function shapeStructureChanged(before: Feature, after: Feature): boolean {
   }
   if (before.kind === FEATURE_KIND.Aggregate && after.kind === FEATURE_KIND.Aggregate) {
     // 集約地物は自分の形を持たない。子の顔ぶれが変われば「形が変わった」と読む。
-    if (before.childIds.length !== after.childIds.length) return true;
-    for (let i = 0; i < before.childIds.length; i += 1) {
-      if (before.childIds[i] !== after.childIds[i]) return true;
+    // 並び順だけの違いは中身の変わる記録に数えない決まり（B261。`recordChangeFlags` と同じ見分け方）なので、
+    // 重複を除いた顔ぶれで比べる。
+    const beforeChildren = new Set(before.childIds);
+    const afterChildren = new Set(after.childIds);
+    if (beforeChildren.size !== afterChildren.size) return true;
+    for (const childId of beforeChildren) {
+      if (!afterChildren.has(childId)) return true;
     }
     return false;
   }

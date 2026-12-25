@@ -275,7 +275,10 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
   useEffect(() => {
     if (lineGone) setCarriedFields(null);
   }, [lineGone]);
-  /** 切った時の対象の形（{@link shapeKeyOf}）。{@link UseKnifeToolActions.recheckCut} が今の形と比べる。 */
+  /**
+   * 確定を待っている切った形の、切った時の対象の形（{@link shapeKeyOf}）。{@link UseKnifeToolActions.recheckCut} が
+   * 今の形と比べる。確定したら、待っている形は無いので null。
+   */
   const cutShapeKeyRef = useRef<string | null>(null);
 
   // The SINGLE reset契約 every exit path funnels through (教訓 5.2). Drops the
@@ -384,8 +387,9 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
       return;
     }
     const feature = resolveFeature(state.targetId);
-    // 居なくなった対象は {@link dropTarget} が手放す。
-    if (feature === undefined || shapeKeyOf(feature, resolveStore()) === cutShapeKeyRef.current) return;
+    // 居なくなった対象は {@link dropTarget} が手放す。確定した後は、見直す切った形が無い。
+    if (feature === undefined || cutShapeKeyRef.current === null) return;
+    if (shapeKeyOf(feature, resolveStore()) === cutShapeKeyRef.current) return;
     setState(backToDrawing);
     setRejected(false);
     setMessage(KNIFE_TOOL_TEXT.targetShapeChanged);
@@ -453,6 +457,9 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
             // (継承先 = inheritorFeatureId, 新規 = newFeature.id). Then discard ALL
             // transient state (教訓 5.2). Defer side effects out of the updater.
             queueMicrotask(() => {
+              // 記録の変化は、下の構え直しより先に描かれる。その 1 回で、自分の確定が変えた形を「切った後に
+              // 変わった」と読ませない（B581）。
+              cutShapeKeyRef.current = null;
               onCommitted(outcome, snapshot);
               // **道具は降りない**（B2）。次の対象を待つ構えへ戻す。
               rearm();

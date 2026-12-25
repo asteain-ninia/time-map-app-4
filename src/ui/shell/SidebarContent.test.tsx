@@ -57,13 +57,14 @@ import { resolveFeatureArea } from '../../domain/hierarchy/resolve-shape';
 import { FEATURE_KIND } from '../../domain/feature';
 import type { AddSnapshot } from '../../domain/add/index';
 import { getCalendar } from '../../domain/time/calendar';
-import { timePointYear } from '../../domain/time/time-point';
+import { timePointYear, timePointYearMonthDay, type TimePoint } from '../../domain/time/time-point';
 
 import type { DomainRoot } from '../consistency-context';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { createSessionStore, TIME_CHANGE_SOURCE } from '../state/store';
 import { formatAreaKm2 } from '../property/messages';
 import { AddDraftStore } from '../add/add-draft-store';
+import { LEDGER_STRINGS } from '../discovery/strings';
 import { PropertyDraftStatusStore } from '../property/draft-status';
 import { PropertyDraftConfirm } from '../property/PropertyDraftConfirm';
 import { Sidebar } from './Sidebar';
@@ -258,6 +259,32 @@ describe('SidebarContent — HB-3 wiring', () => {
     // 通史: 錨 0件 → same empty state after switching mode.
     fireEvent.click(screen.getByTestId('list-mode-history'));
     expect(screen.getByTestId('unified-list-empty')).toBeInTheDocument();
+  });
+
+  it('B582: 表示中の年に地物が無く、別の年にあるときは、無いのはこの時点だけだと言い［通史］を案内する', () => {
+    const { store } = renderWith(withLeaf(emptyProject(), squareLeaf('f-a', '織田領'), 1000));
+    const at = (time: TimePoint): string | null => {
+      act(() => store.getState().setCurrentTime(time, TIME_CHANGE_SOURCE.NumericJump));
+      return screen.queryByTestId('unified-list-empty')?.textContent ?? null;
+    };
+    expect(at(timePointYear(0))).toBe(LEDGER_STRINGS.emptyFeaturesAt('0年'));
+    expect(at(timePointYearMonthDay(999, 7, 1))).toBe(LEDGER_STRINGS.emptyFeaturesAt('999年7月1日'));
+    expect(at(timePointYear(1000))).toBeNull();
+    at(timePointYear(0));
+    fireEvent.click(screen.getByTestId('list-mode-history'));
+    expect(screen.getByTestId('event-list-item-anchor:f-a@1000')).toBeInTheDocument();
+  });
+
+  it('B582: 時間軸の範囲の外の年にだけ地物があるときも、［通史］を案内する', () => {
+    renderWith(withLeaf(emptyProject(), squareLeaf('f-a', '織田領'), 20000));
+    expect(screen.getByTestId('unified-list-empty')).toHaveTextContent(LEDGER_STRINGS.emptyFeaturesAt('1000年'));
+    fireEvent.click(screen.getByTestId('list-mode-history'));
+    expect(screen.getByTestId('event-list-item-anchor:f-a@20000')).toBeInTheDocument();
+  });
+
+  it('B582: どの年にも地物が無ければ、追加を案内する', () => {
+    renderWith(emptyProject());
+    expect(screen.getByTestId('unified-list-empty')).toHaveTextContent(LEDGER_STRINGS.emptyFeatures);
   });
 
   it('通史の行は錨 1 本につき 1 行で、**年と名前の両方**を載せる（増分 2 / N-45）', () => {

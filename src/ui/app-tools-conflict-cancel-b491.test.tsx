@@ -20,7 +20,8 @@ import { createVertex } from '../domain/vertex';
 import { RESOLVED_STRINGS } from './conflict/strings';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, type AppBench } from './fixtures-app-bench';
-import { pressRaw, runScheduled } from './fixtures-raw-input';
+import { KNIFE_TOOL_TEXT } from './knife/strings';
+import { pressRaw, runScheduled, settleOutsideAct } from './fixtures-raw-input';
 import type { StepRunnerOptions } from './shell/process-progress';
 import { readProjectDrawing } from './shell/project-drawing';
 import { PROCESS_PROGRESS_STRINGS } from './shell/strings';
@@ -522,6 +523,18 @@ describe('B491: 道具ごとの戻り方', () => {
     expect(app.text('knife-point-count')).toBe('2');
     await c.open(app);
     expect(c.entered()).toEqual(c.filled);
+  });
+
+  it('B581: 分割の重なりを解決して確定しても、形が変わったとは言わない', async () => {
+    const app = await toConflict(TOOLS.分割);
+    const before = app.store.getState().domain;
+    const choice = document.querySelector('[data-testid="conflict-dialog"] input[data-testid^="policy-"]')!;
+    act(() => { fireEvent.click(choice); });
+    await app.flush();
+    await settleOutsideAct(() => screen.getByTestId('conflict-apply').click(), 300);
+    expect(app.has('conflict-dialog')).toBe(false);
+    expect(app.store.getState().domain).not.toBe(before);
+    expect(app.text('option-bar-next-step')).not.toBe(KNIFE_TOOL_TEXT.targetShapeChanged);
   });
 
   it('穴あけ: 最後の点を戻し、点を足して確定し直せる', async () => {

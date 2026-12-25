@@ -188,6 +188,9 @@ export const LEDGER_STRINGS = {
   countFiltered: (shown: number, total: number): string =>
     `${String(shown)} / ${String(total)}件`,
   emptyFeatures: '地物がありません。地図に地物を追加すると一覧に表示されます。',
+  /** 表示中の時点には地物が無いが、別の年にはある（B582）。`at` は「0年」「1200年7月1日」。 */
+  emptyFeaturesAt: (at: string): string =>
+    `${at}に存在する地物はありません。［通史］を押すと、すべての年の地物を確認できます。`,
   emptyAnchors: '歴史の錨がありません。地物の履歴がここに表示されます。',
   noMatch: '絞り込み条件に一致する項目がありません。',
   /** 絞り込みに当たらないが、選んでいるので残している行（B162）。行の印・その説明・一覧の上の知らせ。 */
