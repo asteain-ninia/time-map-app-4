@@ -16,6 +16,7 @@ export {
   type EditProposal,
   createEditProposal,
   type Resolution,
+  type ResolutionRow,
   // process result discriminated union
   PROCESS_STATUS,
   REJECTION_KIND,

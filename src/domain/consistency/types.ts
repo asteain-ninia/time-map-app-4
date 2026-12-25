@@ -133,6 +133,15 @@ export interface Resolution {
   readonly adjustFeatureId: FeatureId;
 }
 
+/**
+ * 重なりの解決の 1 行: 重なりと、その答え。確定の手続きは、同じ回に当てる全部の行を、当てる順に並べて削りへ渡す
+ * （同じ地物を削る行を合わせて見るため。{@link ConsistencyPorts.applyResolution}）。
+ */
+export interface ResolutionRow {
+  readonly conflict: Conflict;
+  readonly resolution: Resolution;
+}
+
 // --- Process result (判別共用体; spec §成果物) -------------------------------
 
 export const PROCESS_STATUS = {
@@ -319,17 +328,22 @@ export interface ConsistencyPorts<S, Snapshot> {
    * back into the state. Returns the new state, or `undefined` when the boolean
    * op was rejected (degenerate input) so the orchestrator can refuse rather
    * than commit a broken shape. Pure.
+   *
+   * `rows` は同じ回に当てる全部の行（当てる順。この行も入る）。同じ地物を削る行が複数あるとき、残す側の地物を
+   * 合わせて見るのに使う。渡さなければ、この行だけを見る。
    */
   readonly applyResolution: (
     state: S,
     conflict: Conflict,
     resolution: Resolution,
+    rows?: readonly ResolutionRow[],
   ) => S | undefined;
   /** 同じ削りを、年ごとに区切りながら走らせる口。純粋、無指定なら同期の削りを使う。 */
   readonly applyResolutionSteps?: (
     state: S,
     conflict: Conflict,
     resolution: Resolution,
+    rows?: readonly ResolutionRow[],
   ) => Generator<void, S | undefined, void>;
 
   /**
