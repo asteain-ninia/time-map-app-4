@@ -523,11 +523,12 @@ export const PROPERTY_STRINGS = {
   bulkKindNoChange: '種別が変更される地物はありませんでした。',
 
   // --- 増分 7: N-05（錨・輪郭・頂点の削除に確認が無い）を同じ器に載せる（中身 7）----
+  // 引数の `at` は「この年」。月日つきの時点なら「1200年7月1日」（`formatThisTime`）。
   anchorDeleteTitle: (start: string): string => `${start}の歴史の錨を削除します`,
   anchorDeleteLineRecord: (start: string): string =>
     `${start}から始まる、この地物の状態の記録が 1 件削除されます`,
-  anchorDeleteLineFallback:
-    'この年からは、1 つ前の記録の状態が継続します（形・名前・種別・上位領域）',
+  anchorDeleteLineFallback: (at: string): string =>
+    `${at}からは、1 つ前の記録の状態が継続します（形・名前・種別・上位領域）`,
   /**
    * 最初の錨を消すとき（バグ狩り 2026-11-08 の 4 回目 1-3）。1 つ前の記録が無いので、次の記録の年まで
    * 存在しなくなる（FR-54: 最初の錨の開始が存在の始まり）。
@@ -537,10 +538,10 @@ export const PROPERTY_STRINGS = {
   /** 地物を載せている最後の錨を消して、どの年にも存在しなくなるとき（1-3 の GPT の審査 1）。 */
   anchorDeleteLineGone: 'この記録を削除すると、この地物はどの年にも存在しなくなります',
   /** 1 つ前の記録が先に終わっていて、消した年から存在しなくなるとき（1-3）。 */
-  anchorDeleteLineGap: (reappearsAt: string | null): string =>
+  anchorDeleteLineGap: (at: string, reappearsAt: string | null): string =>
     reappearsAt === null
-      ? '1 つ前の記録はこの年より前に終了しているため、この年以降、この地物は存在しなくなります'
-      : `1 つ前の記録はこの年より前に終了しているため、この年から、この地物は存在しなくなります（${reappearsAt}の記録から再び存在します）`,
+      ? `1 つ前の記録は${at}より前に終了しているため、${at}以降、この地物は存在しなくなります`
+      : `1 つ前の記録は${at}より前に終了しているため、${at}から、この地物は存在しなくなります（${reappearsAt}の記録から再び存在します）`,
   /**
    * 消す記録の年に、この地物が削除の前から存在せず、削除しても存在する年が変わらないとき（問 2 の段 Q2-2。審査の
    * 止める指摘）。歴史の錨はあるのに存在しない年なら、その理由（`derivedAbsenceCause` の文）も言う。歴史の錨の並び
@@ -554,10 +555,10 @@ export const PROPERTY_STRINGS = {
    * 消すと、歴史の錨は続いているのに、消した年からこの地物が存在しなくなるとき（1 つ前の記録の姿では、下位領域が
    * 無い・上位領域が集約地物として無い）。`cause` は `derivedAbsenceCause` の文。
    */
-  anchorDeleteLineAbsentByReading: (cause: string, reappearsAt: string | null): string =>
+  anchorDeleteLineAbsentByReading: (at: string, cause: string, reappearsAt: string | null): string =>
     reappearsAt === null
-      ? `この年から、${cause}、この地物は存在しなくなります`
-      : `この年から、${cause}、この地物は存在しなくなります（${reappearsAt}から再び存在します）`,
+      ? `${at}から、${cause}、この地物は存在しなくなります`
+      : `${at}から、${cause}、この地物は存在しなくなります（${reappearsAt}から再び存在します）`,
   /** 上のどれにも当たらない変わり方は、存在しなくなる年・存在するようになる年をそのまま言う。 */
   anchorDeleteLineLost: (ranges: string): string => `この記録を削除すると、この地物は${ranges}、存在しなくなります`,
   anchorDeleteLineGained: (ranges: string): string => `この記録を削除すると、この地物は${ranges}、存在するようになります`,
@@ -577,26 +578,26 @@ export const PROPERTY_STRINGS = {
   ringDeleteTitle: (kind: string): string => `${kind}を削除します`,
   ringDeleteLineShape: (kind: string): string => `この面から${kind}が 1 つ削除されます`,
   /** **最後の外周を消すと面ごと消える**（設計書 §A.3 が名指しした事前の文）。 */
-  ringDeleteLineLastTerritory:
-    'この面の最後の外周です。削除すると、この年からこの地物は存在しなくなります',
+  ringDeleteLineLastTerritory: (at: string): string =>
+    `この面の最後の外周です。削除すると、${at}からこの地物は存在しなくなります`,
   /**
    * 最後の外周を消すが、後の年の記録でこの地物が再び現れるとき（1-8 と同じ形。消すのはその年から次の
    * 記録の前までで、後の記録は消えない）。
    */
-  ringDeleteLineLastTerritoryReappears: (reappearsAt: string): string =>
-    `この面の最後の外周です。削除すると、この年からこの地物は存在しなくなります。ただし、${reappearsAt}の記録から再び存在します（より新しい記録は削除されません）`,
+  ringDeleteLineLastTerritoryReappears: (at: string, reappearsAt: string): string =>
+    `この面の最後の外周です。削除すると、${at}からこの地物は存在しなくなります。ただし、${reappearsAt}の記録から再び存在します（より新しい記録は削除されません）`,
   ringDeleteConfirm: 'この穴・飛び地を削除',
   vertexDeleteTitle: (count: number): string => `頂点 ${String(count)} 個を削除します`,
   vertexDeleteLineCount: (count: number): string => `選択中の頂点 ${String(count)} 個が削除されます`,
   /** 頂点が減りすぎると面・線として成り立たなくなる（事前の文）。 */
-  vertexDeleteLineBelowThreshold:
-    '残る頂点が不足し形として成り立たなくなるため、この年からこの地物は存在しなくなります',
+  vertexDeleteLineBelowThreshold: (at: string): string =>
+    `残る頂点が不足し形として成り立たなくなるため、${at}からこの地物は存在しなくなります`,
   /**
    * 閾値を割るが、後の年の記録でこの地物が再び現れるとき（バグ狩り 2026-11-08 の 4 回目 1-8）。消すのは
    * その年から次の記録の前までで、後の記録は消えない（「終わったことにする」の「再び現れます」と同じ言い方）。
    */
-  vertexDeleteLineBelowThresholdReappears: (reappearsAt: string): string =>
-    `残る頂点が不足し形として成り立たなくなるため、この年からこの地物は存在しなくなります。ただし、${reappearsAt}の記録から再び存在します（より新しい記録は削除されません）`,
+  vertexDeleteLineBelowThresholdReappears: (at: string, reappearsAt: string): string =>
+    `残る頂点が不足し形として成り立たなくなるため、${at}からこの地物は存在しなくなります。ただし、${reappearsAt}の記録から再び存在します（より新しい記録は削除されません）`,
   /** 閾値を割らないとき（地物は残る）。 */
   vertexDeleteLineSurvives: 'この地物は残ります（形が変更されます）',
   vertexDeleteLineShapeKept: 'この地物は残ります。削除するのは辺の途中に一直線に並ぶ頂点だけのため、どの面情報の形も変わりません',

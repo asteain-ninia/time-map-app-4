@@ -8,12 +8,11 @@ import type { StoreApi } from 'zustand/vanilla';
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
 import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../domain/persistence/fixtures';
 import type { DomainProject } from '../domain/persistence/index';
-import { timePointYearMonthDay } from '../domain/time/time-point';
 
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
 import { PROPERTY_STRINGS } from './property/messages';
 import { APP_STRINGS } from './shell/strings';
-import { TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
+import type { SessionStore } from './state/store';
 import { RAIL_STRINGS } from './timeline/rail-strings';
 
 const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
@@ -117,16 +116,6 @@ describe('年を移った知らせ（B541）', () => {
     expect(saved).not.toContain(RAIL_STRINGS.movedTo('1200年'));
     await app.click('anchor-row-anchor-a-1');
     expect(result(app)).toBe(saved);
-  });
-
-  it('右サイドバーの［○年に丸める］で移る', async () => {
-    const app = await openMovedTo1200('a');
-    act(() =>
-      app.store.getState().setCurrentTime(timePointYearMonthDay(1300, 7, 15), TIME_CHANGE_SOURCE.NumericJump),
-    );
-    await app.flush();
-    await app.click('round-to-year-button');
-    expect(result(app)).toBe(RAIL_STRINGS.movedTo('1300年'));
   });
 
   it('地物一覧の年表の行で移る。選んでいた地物が居ない年でも、行の地物を選び直すので「存在しません」とは言わない', async () => {

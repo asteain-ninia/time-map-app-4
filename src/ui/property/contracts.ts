@@ -268,7 +268,7 @@ export type IntervalRejectReason =
  * 錨が黙って書き換わり、**「1500 年から国名が変わった」を記録する手段が画面に 1 つも
  * 無かった**。同じ時刻に錨があれば上書き、無ければその時刻を開始とする錨が 1 本増える
  * （FR-57 must）。どちらになるかは {@link EditPlan} が押す前に文字で見せる。
- * 渡す時刻は**年へ丸めてある**（錨の開始に月日を焼き付けない、U-14）。
+ * 渡す時刻は、年ちょうどなら年だけ、月日があればその時点のまま（`edit-plan.ts` の `editTimeOf`）。
  */
 export interface PropertyEditIntent {
   readonly featureId: FeatureId;

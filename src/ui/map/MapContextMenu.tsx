@@ -457,7 +457,7 @@ function DynamicContextMenu(props: DynamicContextMenuProps): JSX.Element {
         </li>
       ))}
       {(model?.items ?? []).map((item) => {
-        const disabledTitle = item.enabled ? undefined : disableReasonMessage(item.disableReason);
+        const disabledTitle = item.enabled ? undefined : disableReasonMessage(item.disableReason, model?.monthDay);
         return (
           <li key={item.kind} role="none">
             <button

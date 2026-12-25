@@ -1865,7 +1865,7 @@ describe('B233: 存続期間の初日は終了を選べない', () => {
       await app.click('tool-edit.knife');
       await app.rightClick('knife-input-layer', 65, 5);
       const item = screen.getAllByTestId<HTMLButtonElement>('context-menu-item').find(
-        (e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.endHere,
+        (e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.endOn(disabled ? '1170年6月1日' : '1170年6月2日'),
       );
       expect(item).toBeDefined();
       expect(item!.disabled || item!.getAttribute('aria-disabled') === 'true').toBe(disabled);
@@ -1962,7 +1962,7 @@ describe('B233: 終了の操作は表示中の日付を保つ', () => {
       await app.flush();
       await app.click('tool-edit.knife');
       await app.rightClick('knife-input-layer', 65, 5);
-      const item = screen.getAllByTestId('context-menu-item').find((e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.endHere);
+      const item = screen.getAllByTestId('context-menu-item').find((e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.endOn(label));
       expect(item).toBeDefined();
       act(() => fireEvent.click(item!));
     } else {

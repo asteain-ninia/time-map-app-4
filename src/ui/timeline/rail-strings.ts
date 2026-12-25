@@ -193,11 +193,16 @@ export const RAIL_STRINGS = {
   /** その錨の年に地物が現れたばかりで、そこで終わらせると何も残らない（既存の経路が断る形）。 */
   menuReasonEndAtRunStart:
     'この地物はこの錨の年から存在するため、同じ年で終了することはできません。',
+  /** 上と同じ理由を、月日つきの歴史の錨で言う形（同じ年のより新しい日には終了できる）。 */
+  menuReasonEndAtRunStartOn: (at: string): string =>
+    `この地物は${at}から存在するため、${at}で終了することはできません。`,
   /**
    * その錨の年に地物が存在しない（歴史の錨はあるが、下位領域が 1 つも存在しない年の集約地物など。問 2 の段 Q2-2）。
    * 押しても、確定が「その年にはもう存在しない」と断る形。
    */
   menuReasonEndAtAbsent: 'この地物はこの錨の年には存在しないため、この年で終了することはできません。',
+  menuReasonEndAtAbsentOn: (at: string): string =>
+    `この地物は${at}には存在しないため、${at}で終了することはできません。`,
   menuReasonNoSelection: '地物を選択すると、その年に歴史の錨を作成できます。',
   menuReasonAnchorExists: 'すでにこの年に歴史の錨があります。',
 } as const;

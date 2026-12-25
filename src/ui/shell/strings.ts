@@ -545,7 +545,8 @@ export const EDIT_TOOL_STRINGS = {
  */
 export const SIDEBAR_CONTENT_STRINGS = {
   /** 一覧のその場編集が対象を解決できないとき（G-23 の共通枠へ出す）。 */
-  quickEditNoTarget: 'この年にはその地物が存在しないため編集できません。存在する年へ移動してください。',
+  quickEditNoTarget: (at: string): string =>
+    `${at}にはその地物が存在しないため編集できません。存在する年へ移動してください。`,
   /** 一覧のその場編集が、その年には保存できないとき。 */
   quickEditNotSavable: 'この年には保存できません。',
 } as const;

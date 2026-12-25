@@ -215,7 +215,7 @@ import { buildForest, leafDescendantIds } from '../domain/hierarchy/forest';
 // 増分 7: 所属変更の対象展開（FR-48 後半）と、削除の影響の説明（設計書 §A.3）。
 import { forecastDeleteForRoot } from './delete-forecast';
 import { reportVertexCarryForward } from '../domain/editing/apply-proposal';
-import { toYearPoint } from '../domain/time/time-point';
+import { editTimeOf } from './property/edit-plan';
 import {
   PROPERTY_STRINGS,
   buildDeleteImpactView,
@@ -2108,6 +2108,7 @@ export function App(): JSX.Element {
         const s = store.getState();
         setPendingVertexDelete({
           selection,
+          at: s.currentTime,
           wholeFeature: plan.kind === 'delete-feature',
           shapeKept: plan.kind === 'survive' && plan.shapeKept,
           reappearsAt:
@@ -2241,7 +2242,7 @@ export function App(): JSX.Element {
       const targets = bulkKindTargets;
       if (targets === null) return;
       const s = store.getState();
-      const at = toYearPoint(s.currentTime);
+      const at = editTimeOf(s.currentTime);
       const built = createBulkKindLabelCommandForRoot(s.domain, targets, kindLabel, at);
       if (built === null) {
         setBulkKindTargets(null);

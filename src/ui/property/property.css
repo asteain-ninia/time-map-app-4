@@ -134,8 +134,7 @@
   color: var(--c-accent);
 }
 
-.property-panel__badge[data-plan='featureAbsent'],
-.property-panel__badge[data-plan='notYearAligned'] {
+.property-panel__badge[data-plan='featureAbsent'] {
   color: var(--c-danger, #c0392b);
 }
 
@@ -190,18 +189,6 @@
   background: var(--c-surface);
   color: var(--c-text);
   border: 1px dashed var(--c-accent);
-  border-radius: var(--radius);
-  cursor: pointer;
-}
-
-.property-panel__round-year {
-  flex: 0 0 auto;
-  font: inherit;
-  font-size: var(--font-size-body);
-  padding: 4px 10px;
-  background: var(--c-surface);
-  color: var(--c-text);
-  border: 1px solid var(--c-border-strong);
   border-radius: var(--radius);
   cursor: pointer;
 }

@@ -35,7 +35,7 @@ import { compare } from '../../domain/time/normalized';
 import type { TimePoint } from '../../domain/time/time-point';
 
 import { ImpactConfirmDialog, type ImpactGroup } from '../shell/ImpactConfirmDialog';
-import { formatTimePoint } from '../timeline/time-display';
+import { formatThisTime, formatTimePoint } from '../timeline/time-display';
 import { YearMonthDayInput } from '../timeline/YearMonthDayInput';
 
 import { diffSentence, featureInSnapshot, type AnchorRow } from './anchor-diff';
@@ -523,10 +523,11 @@ function anchorDeleteOutcomeLines(start: TimePoint, outcome: AnchorDeleteOutcome
     case 'starts-later':
       return [PROPERTY_STRINGS.anchorDeleteLineFirst(formatTimePoint(outcome.startsAt))];
     case 'absent':
-      return [PROPERTY_STRINGS.anchorDeleteLineGap(label(outcome.reappearsAt))];
+      return [PROPERTY_STRINGS.anchorDeleteLineGap(formatThisTime(start), label(outcome.reappearsAt))];
     case 'absent-by-reading':
       return [
         PROPERTY_STRINGS.anchorDeleteLineAbsentByReading(
+          formatThisTime(start),
           PROPERTY_STRINGS.derivedAbsenceCause(outcome.cause, false),
           label(outcome.reappearsAt),
         ),
@@ -538,7 +539,7 @@ function anchorDeleteOutcomeLines(start: TimePoint, outcome: AnchorDeleteOutcome
       ];
     case 'previous-continues':
       return [
-        PROPERTY_STRINGS.anchorDeleteLineFallback,
+        PROPERTY_STRINGS.anchorDeleteLineFallback(formatThisTime(start)),
         // 消す記録の終わりは 1 つ前の記録が引き継ぐ（B175）。終わりの年が変わるときだけ前後を言う。
         ...(outcome.keptEnd !== null ? [PROPERTY_STRINGS.anchorDeleteLineEndKept(formatTimePoint(outcome.keptEnd))] : []),
         ...(outcome.endChange !== null

@@ -260,7 +260,7 @@ describe('anchorDeleteOutcomeAcross（錨を消した後、消した錨の年に
       keptEnd: timePointYear(3000),
     });
     const lines = view.groups.flatMap((g) => g.lines);
-    expect(lines).toContain(PROPERTY_STRINGS.anchorDeleteLineFallback);
+    expect(lines).toContain(PROPERTY_STRINGS.anchorDeleteLineFallback('この年'));
     expect(lines).toContain(PROPERTY_STRINGS.anchorDeleteLineEndKept('3000年'));
   });
 
@@ -283,7 +283,7 @@ describe('anchorDeleteOutcomeAcross（錨を消した後、消した錨の年に
     const view = anchorDeleteImpactView(timePointYear(2000), [], { kind: 'gone' });
     const lines = view.groups.find((g) => g.testId === 'gone')?.lines ?? [];
     expect(lines).toContain(PROPERTY_STRINGS.anchorDeleteLineGone);
-    expect(lines).not.toContain(PROPERTY_STRINGS.anchorDeleteLineFallback);
+    expect(lines).not.toContain(PROPERTY_STRINGS.anchorDeleteLineFallback('この年'));
   });
 
   it('板の文: 最初の錨では「1 つ前の姿が続く」と言わず、始まる年を言う', () => {
@@ -292,11 +292,11 @@ describe('anchorDeleteOutcomeAcross（錨を消した後、消した錨の年に
       startsAt: timePointYear(2000),
     });
     const lines = view.groups.find((g) => g.testId === 'gone')?.lines ?? [];
-    expect(lines).not.toContain(PROPERTY_STRINGS.anchorDeleteLineFallback);
+    expect(lines).not.toContain(PROPERTY_STRINGS.anchorDeleteLineFallback('この年'));
     expect(lines.join('\n')).toContain('2000年から始まり');
     // 結果が分からないときは、続くとも消えるとも言わない（既定の文へ落とさない。GPT の審査 1）。
     expect(anchorDeleteImpactView(timePointYear(0)).groups[0]!.lines).not.toContain(
-      PROPERTY_STRINGS.anchorDeleteLineFallback,
+      PROPERTY_STRINGS.anchorDeleteLineFallback('この年'),
     );
   });
 });
@@ -347,9 +347,9 @@ describe('anchorDeleteOutcomeAcross は、削除の前後の存在する年を�
     const { result, lines } = outcomeIn(histories, 'D', 1);
     expect(result).toEqual({ kind: 'absent-by-reading', cause: 'parent-not-aggregate', reappearsAt: null });
     expect(lines).toEqual([
-      PROPERTY_STRINGS.anchorDeleteLineAbsentByReading(PROPERTY_STRINGS.derivedAbsenceCause('parent-not-aggregate', false), null),
+      PROPERTY_STRINGS.anchorDeleteLineAbsentByReading('この年', PROPERTY_STRINGS.derivedAbsenceCause('parent-not-aggregate', false), null),
     ]);
-    expect(lines).not.toContain(PROPERTY_STRINGS.anchorDeleteLineGap(null));
+    expect(lines).not.toContain(PROPERTY_STRINGS.anchorDeleteLineGap('この年', null));
   });
 
   it('消した年には前から存在せず、後の年だけが変わるなら、変わる年をそのまま言う', () => {

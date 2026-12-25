@@ -95,11 +95,19 @@ export function completeEquals(a: CompleteTimePoint, b: CompleteTimePoint): bool
  * WHY THIS EXISTS: the timeline rail maps a slider position onto a whole-day
  * scalar, so a single scrub of the 10,000-year slider produced a point like
  * 「5080年12月31日」. Any edit saved at such a time would write an anchor whose
- * start carries a fabricated month/day into the `.gimoza` — data the rest of the
- * project never produces. Quantizing at the rail (the ONE place a scalar becomes
- * a time) keeps the whole app on year granularity without asking every consumer
- * to defend itself.
+ * start carries a month/day the user never chose. Quantizing at the rail (the ONE
+ * place a scalar becomes a time) avoids that. 編集の入口では使わない: 利用者が月日を
+ * 選んで見ている時点は、その日の歴史の錨になる。
  */
 export function toYearPoint(point: TimePoint): TimePoint {
   return point.granularity === 'year' ? point : timePointYear(point.year);
+}
+
+/**
+ * 「年ちょうど」か。**粒度ではなく値で見る**。月日を既定へ補完した結果が 1 月 1 日なら、
+ * その時刻は年の始まりを指している。
+ */
+export function isYearAligned(point: TimePoint): boolean {
+  const c = complete(point);
+  return c.month === 1 && c.day === 1;
 }

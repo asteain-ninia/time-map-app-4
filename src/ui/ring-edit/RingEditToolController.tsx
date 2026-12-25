@@ -25,6 +25,7 @@
 import { useCallback, useEffect, useMemo } from 'react';
 import { ToolInputBridge, useToolCameraPassthrough } from '../shell/ToolInputBridge';
 import { NOOP_COMMITTED, type ScreenToWorld, type FeatureAtPoint, type ResolveAnchorTime, type ResolveFeature, type ResolveVertexStore } from '../shell/tool-ports';
+import { formatThisTime } from '../timeline/time-display';
 import {
   useReportDrawing,
   useReportModal,
@@ -185,10 +186,10 @@ export interface RingEditToolControllerProps<S> {
 }
 
 /** 最後の外周を消すときの文。後の年の記録で再び現れるなら、その年も言う（1-8 と同じ形）。 */
-function lastTerritoryLine(reappearsLabel: string | null): string {
+function lastTerritoryLine(at: string, reappearsLabel: string | null): string {
   return reappearsLabel === null
-    ? PROPERTY_STRINGS.ringDeleteLineLastTerritory
-    : PROPERTY_STRINGS.ringDeleteLineLastTerritoryReappears(reappearsLabel);
+    ? PROPERTY_STRINGS.ringDeleteLineLastTerritory(at)
+    : PROPERTY_STRINGS.ringDeleteLineLastTerritoryReappears(at, reappearsLabel);
 }
 
 /** リングの種類を画面の言葉にする（設計書 §H.1 の「外周／穴／飛び地」）。 */
@@ -674,6 +675,7 @@ export function RingEditToolController<S>(
                       ringKindLabel(ring.pendingDelete.ringKind),
                     ),
                     lastTerritoryLine(
+                      formatThisTime(anchorTime()),
                       ring.pendingDelete.snapshot.deletedFeatureId === undefined
                         ? null
                         : (props.describeReappearsAfterDelete?.(
