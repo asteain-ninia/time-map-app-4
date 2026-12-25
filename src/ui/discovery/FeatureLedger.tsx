@@ -1477,7 +1477,8 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
         }
         case 'Enter': {
           const row = built.rows[at];
-          if (row === undefined) return;
+          // B523: Tabで移った子のボタンのEnterは、そのボタンの既定の押下に任せる。
+          if (row === undefined || target !== scrollerRef.current) return;
           e.preventDefault();
           selectRow(row.featureId);
           return;
@@ -1825,6 +1826,10 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
                       // Ctrl/⌘ ＋クリックは **印のつけ外し**（設計書 §C.5 / V8 の
                       // 「3 件を Ctrl+クリック」）。選択（0 か 1 件）は動かさない。
                       if (markToggle) {
+                        if (!editable) {
+                          onRefusal?.(LEDGER_STRINGS.markReadOnly, unlockAction());
+                          return;
+                        }
                         store.getState().toggleFeatureMark(row.featureId);
                         return;
                       }
