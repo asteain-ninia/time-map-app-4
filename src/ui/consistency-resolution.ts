@@ -7,7 +7,7 @@ import type { FeatureId, RingId, VertexId } from '../domain/ids';
 import type { FeatureHistory } from '../domain/persistence/index';
 import { findHistoryContaining, reshapeInOwnHistory } from '../domain/editing/anchor-write';
 import { LaterBodies } from '../domain/editing/later-bodies';
-import { followCitedVerticesAt } from '../domain/editing/vertex-track-follow';
+import { followCitedVerticesAt, pairsPartingLater } from '../domain/editing/vertex-track-follow';
 import { applyWeldSnap } from '../domain/editing/vertex-remap-snap';
 import { insertVertexIntoAreaEdge, tryInsertAreaVerticesTogether } from '../domain/editing/shared-edge-insert';
 import { breaksRingHierarchy, vertexMovesFrom } from '../domain/editing/edge-insert-guards';
@@ -382,8 +382,12 @@ export function applyResolutionAt(
     // 以前は、後の年に動く相手の頂点は溶接せず別の id で同じ場所に置いていたので、後の年に隙間か重なりが
     // できた。一緒に動いた結果、後の年で別の面と重なる・自分のリングが交わるなら、板のやり直しと形の関門が見る
     // （面積 0 になったリングだけは、下で落として空の道へ流す。B322 の残り）。
+    //
+    // ただし、削る面が同じ点に元から自分の角 d を引いていて、相手の角 e が後の年に d を残して動くなら、e に替えず d の
+    // ままにする（{@link cornersPartingLater}）。
+    const parting = cornersPartingLater(state, adjust, priority, vertices, time, later);
     const weld = buildWeldIndex([
-      referencedVertexBodies(priority, vertices),
+      referencedVertexBodies(priority, vertices).filter((v) => !parting.has(v.id)),
       referencedVertexBodies(adjust, vertices),
       ...enclosingDirectDomains(byId, adjustId).map((dd) => referencedVertexBodies(dd, vertices)),
     ]);
@@ -406,7 +410,7 @@ export function applyResolutionAt(
     if (sliding !== undefined && followed !== written) {
       for (const id of restoredMidEdgeMovingLater(state, time, trimmed, built.vertices, restorable)) sliding.add(id);
     }
-    const snapped = snapWeldedCorners(state, followed, pairs, time);
+    const snapped = snapWeldedCorners(state, followed, pairs, time, vertices, later);
     // 後追い（と付け替え）まで終わった時点で、この削りで新しく面積 0 になったリングを落とす
     // （B322 の残り）。差分の時点では面積のある四角形でも、溶接した角が後の年に同じリングの
     // 別の頂点の座標へ動くと、行って戻る面積 0 のリングになる。面積の無いリングは土地では
@@ -556,6 +560,34 @@ function offRings(candidates: readonly Vertex[], feature: LeafFeature, store: Ve
     if (near.length === 0) exactRestore.push(v);
   }
   return { provenance, exactRestore };
+}
+
+/**
+ * 優先した面の頂点 e のうち、削る面が同じ点に別の頂点 d を引いていて、`time` より後の年に e だけが別の点へ動く記録が
+ * あるもの（B642）。削る面の角を e に替えると、d を使うほかの面情報も e に付け替わり（{@link snapWeldedCorners}）、
+ * 触っていない後の年に e に付いて形が変わる（所有者の裁定 2026-12-24「触っていない錨に影響を与えては行けません」）。
+ * 溶接の候補から e を外すと、d を使う面情報は全部 d のままで、互いの共有も切れない。付け替えだけを止めると、削る面は e、
+ * 隣は d を引くので、後の年に両者が離れるか重なる。
+ *
+ * `time` から動く年の手前までだけ e にして、動く年から d に戻す形は採らない: d を使う面情報ごとに動く年の歴史の錨が増え、
+ * 前の年に e へ吸着した地物が d と e のどちらに付いて行くのかを、書き置きから読めなくなる。
+ */
+function cornersPartingLater(
+  state: DomainRoot,
+  adjust: LeafFeature,
+  priority: LeafFeature,
+  store: VertexStore,
+  time: TimePoint,
+  later: LaterBodies,
+): ReadonlySet<VertexId> {
+  const own = new Map(referencedVertexBodies(adjust, store).map((v) => [vertexCoordKey(v.coordinate), v.id]));
+  const adjustIds = new Set(own.values());
+  const pairs = referencedVertexBodies(priority, store).flatMap((to) => {
+    const from = own.get(vertexCoordKey(to.coordinate));
+    return from === undefined || adjustIds.has(to.id) ? [] : [{ from, to }];
+  });
+  if (pairs.length === 0) return NOTHING_WITHHELD;
+  return new Set(pairsPartingLater(state.histories, state.snapMarks ?? [], pairs, time, calendar, later).map(({ to }) => to.id));
 }
 
 /** 削る前の削る面の角 1 つ（id・座標・輪の前後の頂点）。 */
@@ -810,16 +842,28 @@ function dropNewlyZeroAreaRings(
  * 付け替えた面情報が e と一緒に後の年に動いた結果、どこかの錨の面情報の領土リングが新しく領土リングの検査に
  * 違反する、または輪が自分と交わる・長さ 0 の辺ができるなら、その組は付け替えない（d のまま残す。上の B198 の
  * 角の共有と同じ扱い）。存続期間の編集の確定は、確定する形の輪の検査を通らないので、ここで見る（GPT の審査の
- * 指摘 6）。
+ * 指摘 6）。e が後の年に d を残して動く組も付け替えない（B642）。ふつうは溶接の前に外れるが
+ * （{@link cornersPartingLater}）、削る面が別の輪で e を引いていれば、e は溶接の候補に残ってここへ来る。
  */
 function snapWeldedCorners(
   before: DomainRoot,
   trimmed: DomainRoot,
   pairs: readonly { readonly dragged: VertexId; readonly target: VertexId }[],
   time: TimePoint,
+  store: VertexStore,
+  later: LaterBodies,
 ): DomainRoot {
+  if (pairs.length === 0) return trimmed;
+  const bodies = pairs.flatMap(({ dragged, target }) => {
+    const to = getVertex(store, target);
+    return to === undefined ? [] : [{ from: dragged, to }];
+  });
+  const parting = new Set(
+    pairsPartingLater(before.histories, before.snapMarks ?? [], bodies, time, calendar, later).map(({ to }) => to.id),
+  );
   let work = trimmed;
   for (const pair of pairs) {
+    if (parting.has(pair.target)) continue;
     const next = applyWeldSnap(before, work, pair, time, calendar);
     if (next === work) continue;
     if (breaksTrimmedRings(work, next)) continue;

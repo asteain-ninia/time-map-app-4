@@ -10,14 +10,16 @@
 // WRAP (task HB5-3 反子午線): a feature straddling the antimeridian must frame the
 // SHORT way, not a ~340° band. Leaf shapes come through `leafShapeAt`, which already
 // aligns each polygon piece to a CONTINUOUS run (the display path's rule); the
-// aggregate path applies the SAME per-piece `alignMultiPolygon`. Points / lines read
-// their raw stored coordinates (a single point has no seam; a line's own vertices are
-// stored on one continuous branch). The resulting bbox is therefore a continuous-lon
-// box whose midpoint is the natural short-way center.
+// aggregate path applies the SAME per-piece `alignMultiPolygon`. A point reads its raw
+// stored coordinate (a single point has no seam). A line's vertices are stored folded to
+// -180..180, so a line crossing the antimeridian is NOT stored on one continuous branch:
+// its vertices are joined the short way (`unwrapRing`, the open-sequence unwrap) before
+// the extent is taken (B653). The resulting bbox is therefore a continuous-lon box whose
+// midpoint is the natural short-way center.
 
 import { FEATURE_KIND, type Feature } from '../../domain/feature';
 import { shortestLonDeltaDeg, wrapLonDeg } from '../../domain/geo/longitude';
-import { alignMultiPolygon } from '../../domain/geo/seam';
+import { alignMultiPolygon, unwrapRing } from '../../domain/geo/seam';
 import { isMultiPolygonEmpty } from '../../domain/geometry/types';
 import { buildForest } from '../../domain/hierarchy/forest';
 import { resolveFeatureArea } from '../../domain/hierarchy/resolve-shape';
@@ -56,7 +58,7 @@ function boundsOfCoords(coords: readonly WorldCoordinate[]): WorldBounds | null 
  * The world bounding box of the feature `featureId` at `time`, in continuous
  * (lon, lat) coordinates — or `null` when the feature is not effective at the time
  * or its geometry is unresolvable / empty (an absent id, a missing vertex, a
- * childless aggregate). Point → its vertex; line → its resolved vertices; leaf →
+ * childless aggregate). Point → its vertex; line → its resolved vertices joined the short way; leaf →
  * its aligned resolved shape; aggregate → the U08 child-union area (aligned).
  */
 export function featureBoundsAt(
@@ -96,7 +98,8 @@ function boundsOfFeature(
         const v = store.byId.get(id);
         if (v !== undefined) coords.push(v.coordinate);
       }
-      return boundsOfCoords(coords);
+      // 隣の頂点どうしを短いほうでつないだ経度に直す（日付変更線をまたぐ線。B653）。
+      return boundsOfCoords(unwrapRing(coords));
     }
     case FEATURE_KIND.Leaf: {
       // leafShapeAt aligns each piece to a continuous run (反子午線を短い方で).
