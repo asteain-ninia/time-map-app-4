@@ -387,7 +387,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
 
   // このセッションで「上書きしてよい」と確認できた保存先。**確認は初回の 1 回だけ**にする
   // （毎回聞くと確認が儀式になり、読まずに押すようになる）。ここに載るのは
-  //   (a) 利用者が上書き確認で「上書き保存する」を押した先
+  //   (a) 利用者が上書き確認で「上書き保存する」を押した先（その保存をキャンセルしたら外す。B608）
   //   (b) 名前を付けて保存で利用者自身が選んだ先（main のネイティブダイアログが既に聞いている）
   // の 2 つだけ。**自動保存では載せない** — 自動保存が先に走ったせいで確認が一度も出ない、
   // という抜け道を作らないため。宣言がここにあるのは publishSaveStatus が読むからである。
@@ -1339,6 +1339,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       options: { readonly takeLatch: boolean },
     ): Promise<SaveOutcome> => {
       const savePath = contextRef.current.savePath;
+      let newlyConfirmed: string | null = null;
       if (savePath !== null && !overwriteConfirmedRef.current.has(savePath)) {
         const generationAtPrompt = contextGenRef.current;
         const confirmed = options.takeLatch
@@ -1363,12 +1364,19 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
           return { kind: SAVE_OUTCOME.DestinationChanged };
         }
         overwriteConfirmedRef.current.add(savePath);
+        newlyConfirmed = savePath;
         // 「確認済み」が増えると自動保存が動き出せるようになるので、素性を上げ直す。
         publishSaveStatus();
       }
       // 確認の間に読み込みが走って保存先が変わっている可能性があるので、needsSaveAs は
       // **いまの** context から取り直す（確認前の値を使うと別のファイルへ書きうる）。
       const outcome = await saveCommand(ports, needsSaveAs(contextRef.current));
+      // 続けて出た確認でキャンセルしたら、上書きの確認も済んでいない扱いに戻す（B608）。残すと、何も
+      // 書いていないのに自動保存が動き出し、次のティックで聞かずに上書きする。前の保存で確認済みの先は戻さない。
+      if (outcome.kind === SAVE_OUTCOME.Cancelled && newlyConfirmed !== null) {
+        overwriteConfirmedRef.current.delete(newlyConfirmed);
+        publishSaveStatus();
+      }
       reportSaveOutcome(outcome);
       return outcome;
     },

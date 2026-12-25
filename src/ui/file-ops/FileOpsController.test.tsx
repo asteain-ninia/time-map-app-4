@@ -2653,6 +2653,82 @@ describe('保存の前の確認の板が出ている間の自動保存', () => {
   });
 });
 
+// B608: 上書きの確認で［上書き保存する］を選んだ後、続けて出た保存の前の確認でキャンセルしたら、上書きの確認も
+// 済んでいない扱いに戻す。戻さないと、何も書いていないのに自動保存が動き出し、次のティックで聞かずに上書きする。
+describe('B608: 保存の前の確認でキャンセルした保存は、上書きの確認も済んでいない扱いに戻す', () => {
+  async function openAndAskOverwrite(): Promise<{
+    registry: CommandRegistry;
+    api: TimeMapApi;
+    statuses: SaveStatus[];
+    tick: () => Promise<void>;
+  }> {
+    const store = makeStore();
+    const registry = new CommandRegistry();
+    let fireTick: (() => void) | null = null;
+    const api = makeApi({
+      load: vi.fn(async () => ({ ...okLoad(), commitToken: 'tok' }) as LoadResponse),
+      onAutoSaveTick: vi.fn((l: () => void) => {
+        fireTick = l;
+        return () => {};
+      }),
+    });
+    const statuses: SaveStatus[] = [];
+    render(
+      <FileOpsController store={store} registry={registry} api={api} calendar={CAL}
+        onSaveStatusChange={(s) => { statuses.push(s); }} />,
+    );
+    await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
+    await waitFor(() => expect(api.load).toHaveBeenCalledTimes(1));
+    await act(async () => { store.getState().applyCommandResult(askingDomain(), createCommandResult({})); });
+    const tick = async (): Promise<void> => {
+      await act(async () => { fireTick!(); });
+      await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    };
+    return { registry, api, statuses, tick };
+  }
+
+  async function saveUntilPreSave(registry: CommandRegistry): Promise<void> {
+    await act(async () => { registry.dispatch(COMMAND_ID.FileSave); });
+    await act(async () => { fireEvent.click(screen.getByTestId('overwrite-confirm')); });
+    await waitFor(() => expect(screen.getByTestId('pre-save-dialog')).toBeInTheDocument());
+  }
+
+  it('その後の自動保存は書かず、状態は「待機中」に戻り、次の保存でもう一度上書きを確認する', async () => {
+    const { registry, api, statuses, tick } = await openAndAskOverwrite();
+    await saveUntilPreSave(registry);
+    await act(async () => { fireEvent.click(screen.getByTestId('pre-save-cancel')); });
+    await waitFor(() => expect(screen.queryByTestId('pre-save-dialog')).toBeNull());
+
+    await tick();
+    expect(api.save).not.toHaveBeenCalled();
+    expect(statuses.at(-1)?.autoSaveArmed).toBe(false);
+
+    await act(async () => { registry.dispatch(COMMAND_ID.FileSave); });
+    expect(screen.getByTestId('overwrite-dialog')).toBeInTheDocument();
+  });
+
+  it('未保存の確認の［保存して続行］から入った保存でも同じ', async () => {
+    const { registry, api, statuses, tick } = await openAndAskOverwrite();
+    await act(async () => { registry.dispatch(COMMAND_ID.FileNew); });
+    await act(async () => { fireEvent.click(screen.getByTestId('unsaved-save')); });
+    await act(async () => { fireEvent.click(screen.getByTestId('overwrite-confirm')); });
+    await waitFor(() => expect(screen.getByTestId('pre-save-dialog')).toBeInTheDocument());
+    await act(async () => { fireEvent.click(screen.getByTestId('pre-save-cancel')); });
+
+    await tick();
+    expect(api.save).not.toHaveBeenCalled();
+    expect(statuses.at(-1)?.autoSaveArmed).toBe(false);
+  });
+
+  it('［このまま保存する］を選べば確認は済んだままで、次の保存では聞かない', async () => {
+    const { registry, api, statuses } = await openAndAskOverwrite();
+    await saveUntilPreSave(registry);
+    await act(async () => { fireEvent.click(screen.getByTestId('pre-save-confirm')); });
+    await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
+    expect(statuses.at(-1)?.autoSaveArmed).toBe(true);
+  });
+});
+
 describe('1-4 の GPT の審査: 保存済みの背景地図へ取り消すと未保存の印が消える', () => {
   it('保存 → 差し替えを確定 → 取り消し で projectDirty が false に戻り、バイトも元へ戻る', async () => {
     const store = makeStore();
