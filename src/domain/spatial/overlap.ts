@@ -1,30 +1,27 @@
-// U10 terminal-pair exclusion detection (FR-26 / FR-27, domain layer, pure).
+// U10 の末端地物ペア排他検出（FR-26 / FR-27、ドメイン層、純粋関数）。
 //
-// The map-wide rule: TERMINAL features (those that own a shape and have no
-// sub-regions) must never overlap with positive area; boundary contact (shared
-// edge / shared vertex / zero-area touch) is NOT an overlap (FR-26). Aggregate
-// features carry no exclusion constraint and are never indexed nor tested
-// (FR-27 / 教訓5.25) — this function only ever receives terminal shapes, so the
-// "exclude aggregates" rule is enforced at the type boundary: an aggregate
-// simply is not in the input list.
+// 地図全体の規則: 末端地物（形状を保持し下位領域を持たない地物）同士が正の面積で
+// 重なってはならない。境界での接触（共有辺、共有頂点、面積 0 の接触）は重なりではない（FR-26）。
+// 集約地物には排他制約がなく、空間インデックスにも判定にも入れない（FR-27 / 教訓 5.25）。
+// この関数は末端地物の形状だけを受け取る。そのため、集約地物を除外する規則は型の境界で強制され、
+// 集約地物は入力リストに含まれない。
 //
-// Single source of truth (教訓5.30): "positive-area overlap vs boundary contact"
-// is decided by U06's boolean `settledIntersection` (the same defense-pipeline kernel
-// that every other unit shares, re-settled when grid rounding breaks the result),
-// NOT by a second predicate implemented here. An intersection that is a non-empty
-// multi-polygon = overlap; an empty result (disjoint, or edge/vertex touch which has zero area) = no overlap.
+// 判定の 1 か所での定義（教訓 5.30）: 正の面積の重なりか境界での接触かは、U06 の
+// `settledIntersection` で判定する。これは他の部分と共有する防御パイプライン付きの計算
+// ライブラリであり、座標の格子への丸めで結果が壊れた場合は組み直す。
+// ここに別の判定処理を実装しない。共通部分が空でないマルチポリゴンであれば重なりとみなす。
+// 空であれば（離れている場合、または面積 0 の辺や頂点での接触の場合）重なりではない。
 //
-// World seam (技術方針 R3 / spec §世界端ラップ対応): longitude is a continuous
-// scalar. Two terminals stored near the +180 / −180 ends can be neighbours on
-// the map; to catch that we generate ±360° replicas of each shape via U05's
-// `worldWrapReplicas` and index/test the replicas too, while never reporting a
-// shape as overlapping its own replica (a replica is the same feature one world
-// turn away).
+// 日付変更線（技術方針 R3 / spec §世界端ラップ対応）: 経度は連続したスカラー値である。
+// +180° 付近と −180° 付近に保存された 2 つの末端地物が、地図上では隣接することがある。
+// これを検出するため、U05 の `worldWrapReplicas` で各形状の ±360° の複製を生成し、
+// 複製も空間インデックスの登録と判定の対象にする。ただし、ある形状と自身の複製が重なっているとは
+// 報告しない。複製は 1 周離れた同じ地物であるためである。
 //
-// Candidate narrowing (NFR 5.1 / 5.2): each terminal's bbox is queried against
-// the R-tree, so only near neighbours run the (costly) geometric predicate —
-// the O(n²) all-pairs scan is avoided. Pairs are reported once, normalised to
-// (min id, max id) order, never double-counted (spec §注意点「ペアの二重計上」).
+// 候補の絞り込み（NFR 5.1 / 5.2）: 各末端地物の外接矩形で R-tree を検索し、
+// 近接するものだけにコストの高い幾何判定を実行する。これにより O(n²) の全組走査を避ける。
+// 組は (min id, max id) の順に正規化して 1 回だけ報告し、二重に数えない（spec §注意点「ペアの二重
+// 計上」）。
 
 import type { WorldCoordinate } from '../coordinate';
 import type { FeatureId } from '../ids';
@@ -41,44 +38,48 @@ import {
 import { multiPolygonBBox, bboxesIntersect, type BBox } from './bbox';
 import { SpatialIndex, type IndexEntry } from './rtree';
 
-/** A terminal feature reduced to the only things exclusion checking needs. */
+/** 排他判定に必要な項目だけに絞った末端地物の情報。 */
 export interface TerminalShape {
   readonly id: FeatureId;
-  /** The terminal's evaluated shape (continuous-longitude rings, U05). */
+  /** 評価済みの末端地物の形状（連続した経度のリング、U05）。 */
   readonly shape: GeoMultiPolygon;
 }
 
-/** One detected overlap: the unordered id pair plus the overlap area itself. */
+/** 検出した重なり 1 件。順序なしの ID の組と、重なり領域そのものを持つ。 */
 export interface OverlapPair {
   readonly a: FeatureId;
   readonly b: FeatureId;
   /**
-   * The intersection area (every piece — a single overlap may split into
-   * several disjoint pieces, 教訓5.1; we keep them all). Always non-empty for a
-   * reported pair.
+   * 共通部分の領域。1 つの重なりが複数の離れた断片に分かれることがある（教訓 5.1）ため、
+   * すべての断片を保持する。報告される組では常に空でない。
    */
   readonly overlap: GeoMultiPolygon;
   /**
-   * 重なりが、全部の所が座標の目盛りより細い片だけ（`geometry/boolean-ops.ts` の `overlapIsBelowGrid`。B457 の残り）。
-   * 座標は目盛りより細かく表せないので、こういう重なりは、どちらの面を削っても丸めで残ることがある。
+   * 重なりが、すべての箇所で座標の格子より細い断片だけからなることを示す印
+   * （`geometry/boolean-ops.ts` の `overlapIsBelowGrid`。B457 の残り）。
+   * 座標は座標の格子より細かく表せないため、このような重なりは、どちらの面を削っても丸め誤差で
+   * 残ることがある。
    *
-   * 検出はこの重なりも返す。削れば消える形が多いので、重なりの解決は、残っているあいだ削り続ける。数えない所が
-   * この印で見分ける:
-   *   - 確定の手続き（`consistency/orchestrator.ts`）: 上限まで削って残っても確定を断らない。
-   *   - 読み込みの検査（`persistence/consistency.ts`）: 開いた書類の重なりとして挙げない。
-   *   - 形を変えない編集の確定の検査（`ui/consistency-overlap-detector.ts` の `detectAllOverlaps`）: 前から在る
-   *     重なりとして聞かない。
-   *   - 読み込みの修復の差し引き（`ui/file-ops/repair-overlap-subtract.ts`）: 削った後に残っていても断らない。
-   * 目盛りより太い所が 1 か所でもあれば付かない。幅 1 目盛りの細長い重なりも、長い細片の端に付いた小さな土地も、
-   * 重なりと数える。
+   * 検出処理はこの重なりも返す。削れば消える形が多いため、重なりの解決処理は残っている間削り
+   * 続ける。重なりとして数えない箇所は、この印で判別する。
+   * - 確定の手続き（`consistency/orchestrator.ts`）: 上限まで削っても残る場合、確定を拒否しない。
+   * - 読み込み時の検査（`persistence/consistency.ts`）: 開いた書類の重なりとして挙げない。
+   * - 形を変えない編集の確定検査（`ui/consistency-overlap-detector.ts` の `detectAllOverlaps`）:
+   *   既存の重なりとして利用者に確認しない。
+   * - 読み込み時の修復の差し引き（`ui/file-ops/repair-overlap-subtract.ts`）: 削った後に
+   *   残っていても拒否しない。
+   *
+   * 座標の格子より太い箇所が 1 か所でもあればこの印は付かない。
+   * 幅が座標の格子 1 つ分の細長い重なりも、長い細片の端に付いた小さな領域も、
+   * 通常の重なりとして数える。
    */
   readonly belowGrid?: true;
 }
 
 /**
- * A geometric-predicate counter. The exclusion run threads one through so tests
- * can prove the candidate narrowing kept predicate calls to O(n)-ish rather
- * than N(N-1)/2 (受け入れ基準3 / 5; 退行を計測で検出する, 教訓1.7).
+ * 幾何判定の呼び出し回数を数えるカウンター。候補の絞り込みによって判定回数が N(N-1)/2 ではなく O(n)
+ * 程度に抑えられていることをテストで示すために渡す（受け入れ基準 3 / 5。
+ * 退行を計測で検出する、教訓 1.7）。
  */
 export interface PredicateCounter {
   count: number;
@@ -86,28 +87,33 @@ export interface PredicateCounter {
 
 export interface DetectOptions {
   /**
-   * The ±360° turn offsets used for seam replication. Default {-1, 0, +1}
-   * (west / identity / east) covers neighbours across either seam. Passing
-   * just {0} disables seam handling (used by tests to isolate behaviour).
+   * 日付変更線用の複製に使う ±360° の周回オフセット。既定値の {-1, 0, +1}（西、元の位置、
+   * 東）で両側の日付変更線をまたぐ隣接を網羅する。{0} のみを渡すと日付変更線の処理を無効にできる。
+   * テストで挙動を切り分けるために使う。
    */
   readonly seamTurns?: readonly number[];
-  /** Optional predicate-call counter (for the narrowing / benchmark tests). */
+  /** 任意の幾何判定呼び出し回数カウンター。絞り込みテストやベンチマークで使う。 */
   readonly counter?: PredicateCounter;
   /**
-   * これらの地物のどれかを含む組だけを調べる。形の変わった面がこの集合なら、他の組の重なりは
-   * 変わらないので調べなくてよい（実データの全組は 1 回 1 秒かかる）。空の集合なら何も調べない。
+   * これらの地物のいずれかを含む組だけを調べる。形状が変わった面がこの集合であれば、
+   * 他の組の重なりは変わらないため調べる必要がない。実データの全組の検査は 1 回あたり 1 秒かかる。
+   * 空の集合を渡した場合は何も調べない。
    */
   readonly onlyInvolving?: ReadonlySet<FeatureId>;
-  /** 偽を返す組は調べない。`a`・`b` は返す組（{@link OverlapPair}）と同じ並び。 */
+  /** 偽を返す組は調べない。`a` と `b` の並びは、返す組（{@link OverlapPair}）と同じである。 */
   readonly onlyPair?: (a: FeatureId, b: FeatureId) => boolean;
-  /** 前に調べた組の積の覚え（{@link createOverlapRecall}）。同じ座標の組は集合演算を呼び直さない。 */
+  /**
+   * 前に調べた組の共通部分のキャッシュ（{@link createOverlapRecall}）。
+   * 座標が同じ組では集合演算を呼び直さない。
+   */
   readonly recall?: OverlapRecall;
 }
 
 /**
- * 組ごとの、最後に計算した積の覚え。年の切れ目を続けて調べる 1 回の検出のあいだだけ持つ（同じ面の名前だけが違う記録や、
- * 確定済みと結果の同じ形は、別のオブジェクトでも座標が同じ）。積は 2 つの形の座標だけで決まるので、輪の並びと座標が
- * 全部同じなら前の積がそのまま答えになる。
+ * 組ごとに、最後に計算した共通部分のキャッシュ。年の切れ目を続けて調べる 1 回の検出の間だけ
+ * 保持する。同じ面の名前だけが異なる記録や、確定済みと結果が同じ形状は、別のオブジェクトでも座標が
+ * 同じである。共通部分は 2 つの形状の座標だけで決まるため、リングの並びと座標がすべて同じであれば、
+ * 前の共通部分をそのまま答えとして使える。
  */
 export interface OverlapRecall {
   readonly last: Map<string, RecalledOverlap>;
@@ -117,7 +123,7 @@ interface RecalledOverlap {
   readonly a: GeoMultiPolygon;
   readonly b: GeoMultiPolygon;
   readonly piece: GeoMultiPolygon | undefined;
-  /** `piece` が座標の目盛りより細い片だけか（{@link OverlapPair.belowGrid}）。 */
+  /** `piece` が座標の格子より細い断片だけからなるか（{@link OverlapPair.belowGrid}）。 */
   readonly belowGrid: boolean;
 }
 
@@ -151,26 +157,28 @@ function sameGeometry(a: GeoMultiPolygon, b: GeoMultiPolygon): boolean {
 const DEFAULT_SEAM_TURNS: readonly number[] = [-1, 0, 1];
 
 /**
- * Make a terminal's shape SEAM-CONTINUOUS before it is indexed / tested (M6 root
- * fix). The shapes arrive from U08's `resolveLeafShape`, which returns RAW stored
- * representatives with zero seam handling — so a single leaf whose territory
- * straddles the seam can be stored folded (e.g. a ring `[179, −179, …]`). Read
- * verbatim, its bbox spans the WRONG way round the world (~358° instead of ~2°),
- * which both (1) blows up candidate narrowing to all-pairs (NFR 5.1/5.2 退行) and
- * (2) feeds polygon-clipping a backwards ring, producing phantom overlaps /
- * missed real ones. `replicateShape` only shifts whole rings by ±360°, so it can
- * never repair an intra-ring 179→−179 jump.
+ * 末端地物の形状を、空間インデックスへの登録や判定の前に日付変更線をまたいで連続した形にする（M6 の
+ * 根本修正）。U08 の `resolveLeafShape` は日付変更線を処理せず、保存されたままの代表値を返す。
+ * そのため、日付変更線をまたぐ単一の末端地物が範囲 [-180, 180) に収められた状態で
+ * 保存されていることがある（例: `[179, −179, …]` というリング）。
+ * そのまま読むと外接矩形が世界を反対側に回り込み、約 2° ではなく約 358° の幅になる。
+ * その結果、候補の絞り込みが破綻して全組走査になる（NFR 5.1/5.2 の退行）。
+ * さらに、polygon-clipping に逆向きのリングが渡り、存在しない重なりが出たり実際の重なりを見
+ * 落としたりする。`replicateShape` はリング全体を ±360° ずらすだけなので、リング内部の 179 から
+ * −179 への飛びを修復できない。
  *
- * `alignMultiPolygon` is the SINGLE seam-continuity source (audit root cause A/B):
- * it unwraps each ring across its closing edge AND anchors every ring (outer +
- * holes + enclaves) onto one common branch, so a folded seam ring becomes its
- * true ~2°-wide continuous self and a hole on the opposite seam side does not land
- * a world-turn away. For an already-continuous single-branch shape this is the
- * identity. Pure; the input is never mutated.
+ * 日付変更線での連続化は `alignMultiPolygon` の 1 か所で定義する（監査の根本原因 A/B）。
+ * この関数は各リングの閉じる辺をまたぐ箇所の経度を連続した値に直し、さらに外周、穴、
+ * 飛び地のすべてのリングを 1 つの共通の枝にそろえる。これにより、範囲 [-180, 180) に収められていた
+ * リングは本来の約 2° 幅の連続した形状になり、日付変更線の反対側にあった穴が 1 周ずれて
+ * 配置されることもなくなる。すでに連続しており単一の枝にある形状に対しては何もしない。
+ * 純粋関数であり、入力を変更しない。
  *
- * 形のオブジェクトごとに 1 回だけ作って覚える。形は書き換えない値で、末端の形の覚え（`TerminalShapeCache`）が
- * 触っていない面へ同じオブジェクトを返すので、後の年の切れ目を続けて調べるときに、動いていない面をそろえ直さない。
- * 鍵は弱い参照なので、形を引くものが無くなれば覚えも回収される。返す値は読むだけ。
+ * 形状オブジェクトごとに 1 回だけ計算してキャッシュする。
+ * 形状は書き換えない値であり、末端地物の形状キャッシュ（`TerminalShapeCache`）が変更されていない
+ * 面に対して同じオブジェクトを返す。そのため、後続の年の切れ目を続けて調べるときに、
+ * 変化のない面をそろえ直さずに済む。WeakMap のキーは弱い参照なので、形状への参照が無くなれば
+ * キャッシュも回収される。返す値は読み取り専用として扱うこと。
  */
 export function seamContinuousShape(shape: GeoMultiPolygon): SeamContinuousShape {
   const known = continuousShapes.get(shape);
@@ -181,7 +189,7 @@ export function seamContinuousShape(shape: GeoMultiPolygon): SeamContinuousShape
   return made;
 }
 
-/** 連続の経度に開いた形と、それを囲む矩形（頂点が 1 つも無い形なら undefined）。 */
+/** 連続した経度に直した形状と、その外接矩形。頂点が 1 つも無い形状の場合は undefined になる。 */
 export interface SeamContinuousShape {
   readonly shape: GeoMultiPolygon;
   readonly bbox: BBox | undefined;
@@ -189,12 +197,12 @@ export interface SeamContinuousShape {
 
 const continuousShapes = new WeakMap<GeoMultiPolygon, SeamContinuousShape>();
 
-/** Shift every ring of a multi-polygon by `turns` world turns (via U05 per ring). */
+/** マルチポリゴンのすべてのリングを `turns` 周分ずらす。リング単位の移動には U05 を使う。 */
 function replicateShape(shape: GeoMultiPolygon, turns: number): GeoMultiPolygon {
   return shape.map((poly) =>
     poly.map((ring) => {
-      // worldWrapReplicas over a single turn returns exactly one replica; we use
-      // U05 so the ±360° offset lives in one place (单一真实源), never re-derived.
+      // 1 つの周回オフセットを指定した `worldWrapReplicas` は常に複製を 1 つだけ返す。
+      // ±360° のオフセット処理を 1 か所で定義するため、再実装せず U05 を使う。
       const replicas: WrapReplica[] = worldWrapReplicas(ring, [turns]);
       const replica = replicas[0];
       return (replica?.ring ?? ring) as GeoRing;
@@ -202,14 +210,17 @@ function replicateShape(shape: GeoMultiPolygon, turns: number): GeoMultiPolygon 
   );
 }
 
-/** A candidate placement of a terminal: its (possibly seam-shifted) shape + bbox. */
+/** 末端地物の配置候補。必要に応じて日付変更線方向にずらした形状と、その外接矩形を持つ。 */
 interface Placement {
   readonly id: FeatureId;
   readonly turns: number;
-  /** The unshifted seam-continuous shape. */
+  /** ずらす前の、日付変更線について連続した形状。 */
   readonly base: GeoMultiPolygon;
   readonly bbox: BBox;
-  /** `base` moved by `turns`, built by {@link placedShape} when a candidate first needs it. */
+  /**
+   * `base` を `turns` 周分ずらした形状。候補として最初に必要になったときに {@link placedShape} が
+   * 生成する。
+   */
   shape: GeoMultiPolygon | undefined;
 }
 
@@ -219,46 +230,51 @@ function placedShape(p: Placement): GeoMultiPolygon {
 }
 
 /**
- * The bbox of {@link replicateShape}`(shape, turns)` without building the replica. Bit-identical to
- * folding the replica's coordinates: adding one constant and rounding never reverses an order, so the
- * smallest / largest longitude stays the smallest / largest after the shift.
+ * 複製を生成せずに、{@link replicateShape}`(shape, turns)` の外接矩形を求める。
+ * 複製を作って座標から計算した結果とビット単位で一致する。
+ * 一定の値を足して丸めても大小の順序は逆転しないため、最小の経度と最大の経度は移動後もそのまま
+ * 最小と最大になる。
  */
 function shiftedBBox(box: BBox, turns: number): BBox {
   const delta = turns * LONGITUDE_PERIOD;
   return { minX: box.minX + delta, minY: box.minY, maxX: box.maxX + delta, maxY: box.maxY };
 }
 
-// --- candidate early-reject: does a placement REACH the shared overlap box? ----
+// --- 候補の早期除外: 配置候補が共通の外接矩形に届くか -----------------------
 //
-// The R-tree + `bboxesIntersect` pre-filter already discards pairs whose whole-shape
-// bboxes are disjoint, but a WIDE shape's bbox (a sprawling multi-island country, a
-// shape spanning a hemisphere) still intersects the bbox of many features its actual
-// geometry never comes near — a small feature sitting in the CONCAVE notch of a big
-// one, or anywhere inside its bbox but far from every edge. Each such pair otherwise
-// pays a full `polygon-clipping` intersection that returns empty (real-data load
-// benchmark: ~1/3 of the bbox-candidate pairs, and HALF the clipping time, were
-// exactly these). This cheap linear test skips them BEFORE the kernel (task 手順3(b)).
+// R-tree と `bboxesIntersect` の事前フィルターは、形状全体の外接矩形が離れている組を除外する。
+// しかし、広い外接矩形（広範囲に島が散らばる国や、半球にまたがる形状など）は、
+// 実際の形状がまったく近づかない多数の地物の外接矩形と交差する。
+// たとえば、大きな形状の凹んだ部分の内側や、外接矩形の内側にあるがどの辺からも遠い位置に小さな
+// 地物がある場合である。このような組も、事前フィルターだけでは毎回 `polygon-clipping` の共通部分
+// 計算を実行し、結果が空になっていた。実データの読み込みベンチマークでは、外接矩形の候補組の約 1/3
+// と、切り出し時間の半分がこれに該当していた。この高速な線形判定で、計算ライブラリを呼ぶ
+// 前にそれらを除外する（task 手順 3(b)）。
 //
-// SOUNDNESS (the output must be byte-for-byte unchanged — 完全不変): A∩B lies wholly
-// inside R = bbox(A) ∩ bbox(B), because A∩B ⊆ A ⊆ bbox(A) and A∩B ⊆ B ⊆ bbox(B). So
-// A∩B ⊆ A∩R and A∩B ⊆ B∩R: if EITHER side does not reach R at all, A∩B is provably
-// empty and the clipping call is skipped. The test can therefore only skip pairs the
-// kernel would report empty — never a real overlap — so the pair set AND the
-// accumulated overlap geometry are identical to the un-narrowed run (the naive
-// reference in overlap.test.ts pins this as a property, seams on). It is applied only
-// to the indexed detector; the naive reference stays exhaustive so the equality holds.
+// 正しさの根拠（出力はバイト単位で完全に不変である必要がある）: A∩B は A∩B ⊆ A ⊆ bbox(A) かつ A∩B ⊆
+// B ⊆ bbox(B) であるため、常に R = bbox(A) ∩ bbox(B) の内側に収まる。
+// つまり A∩B ⊆ A∩R かつ A∩B ⊆ B∩R が成り立つ。したがって、どちらかの側が R にまったく届かなければ A
+// ∩B は確実に空であり、切り出しの呼び出しを省略できる。この判定が除外するのは、
+// 計算ライブラリが空を返す組だけである。実際の重なりを除外することはないため、
+// 報告される組の集合も、蓄積された重なり形状も、絞り込みを行わない場合と一致する。
+// `overlap.test.ts` の単純な参照実装が、日付変更線処理を有効にした状態でこの一致を検証している。
+// この除外は空間インデックスを使う検出器にだけ適用し、参照実装は全組を調べるままにして等価性を
+// 保つ。
 //
-// `reaches R` is itself a conservative over-approximation of "P ∩ R ≠ ∅":
-//   (1) any EDGE of P whose bbox meets R — covers every case where P's boundary
-//       enters R (a vertex of P in R, or an edge passing through R); AND
-//   (2) R wholly inside P (P's interior covers R with NO boundary of P inside R) —
-//       caught by one corner of R lying inside an outer ring of P.
-// Returning `true` too readily merely forgoes a skip (still correct); a false `false`
-// would drop a detection, which (1)+(2) provably never do. Holes are ignored in (2)
-// (a corner falling in a hole only makes us KEEP the pair — a safe over-approx).
+// 「R に届く」という判定自体は、「P ∩ R ≠ ∅」の安全側の過剰近似である。以下の 2 条件で判定する。
+// - (1) P のいずれかの辺の外接矩形が R と交差する。P の境界が R に入る場合（P の頂点が R にある
+//   場合や、辺が R を通過する場合）をすべて網羅する。
+// - (2) R が P の内部に完全に含まれる。P の境界が R に一切入らない場合でも、
+//   R の 1 つの角が P の外周の内側にあれば検出できる。
+//
+// true を返しすぎた場合は除外を見送るだけで結果は正しい。
+// 誤って false を返すと検出漏れになるが、(1) と (2) の組み合わせでそれが起きないことは保証される。
+// 穴は (2) では無視する。角が穴の中に落ちても組を除外せず残すため、安全側の過剰近似になる。
 
-/** Intersection rectangle of two bboxes KNOWN to intersect (may be degenerate to a
- * line/point when they only touch). Precondition: `bboxesIntersect(a, b)`. */
+/**
+ * 交差することが分かっている 2 つの外接矩形の共通領域。接しているだけの場合は、
+ * つぶれた線や点になることがある。前提条件: `bboxesIntersect(a, b)`。
+ */
 function bboxOverlapRect(a: BBox, b: BBox): BBox {
   return {
     minX: Math.max(a.minX, b.minX),
@@ -268,9 +284,11 @@ function bboxOverlapRect(a: BBox, b: BBox): BBox {
   };
 }
 
-/** True iff segment [p→q]'s axis-aligned bbox meets rect `r` (inclusive) — a
- * conservative superset of "the edge intersects r": an edge that truly enters r
- * always passes, so relying on it can never drop a real overlap. */
+/**
+ * 線分 [p→q] の軸に平行な外接矩形が、矩形 `r` と境界を含めて交差すれば true を返す。
+ * 「辺が r と交差する」ことの安全側の近似であり、実際に r に入る辺は必ず通過する。
+ * そのため、この判定に頼っても実際の重なりを取りこぼすことはない。
+ */
 function edgeBoxMeetsRect(p: WorldCoordinate, q: WorldCoordinate, r: BBox): boolean {
   const minLon = p.lon < q.lon ? p.lon : q.lon;
   const maxLon = p.lon < q.lon ? q.lon : p.lon;
@@ -280,9 +298,12 @@ function edgeBoxMeetsRect(p: WorldCoordinate, q: WorldCoordinate, r: BBox): bool
   return minLat <= r.maxY && maxLat >= r.minY;
 }
 
-/** True iff shape `mp` MAY intersect rectangle `r` — the sound `reaches R` test
- * documented above. One linear pass over every ring's edges, plus (only when no edge
- * reaches r) a single point-in-outer-ring probe for the R-wholly-inside-P case. */
+/**
+ * 形状 `mp` が矩形 `r` と交差する可能性があれば true を返す。
+ * 上記で説明した、正しさが保証された「R に届く」判定である。
+ * 全リングの全辺を 1 回走査し、どの辺も r に届かない場合だけ、R が P の内部に完全に含まれるかを
+ * 調べるために外周との内外判定を 1 回行う。
+ */
 function shapeReachesRect(mp: GeoMultiPolygon, r: BBox): boolean {
   for (const poly of mp) {
     for (const ring of poly) {
@@ -295,10 +316,10 @@ function shapeReachesRect(mp: GeoMultiPolygon, r: BBox): boolean {
       }
     }
   }
-  // No boundary of P enters R, so P∩R is nonempty only if R sits wholly inside P.
-  // One corner of R against each piece's OUTER ring settles that (pointInPolygon is
-  // the single point-in-polygon truth source — 教訓5.30; holes omitted = safe
-  // over-approx). Anything but a strict `outside` keeps the pair.
+  // P の境界が R に入っていないため、P∩R が空でないのは R が P の内部に完全に含まれる
+  // 場合だけである。R の 1 つの角を各断片の外周に対して調べれば判定できる（pointInPolygon を点と
+  // ポリゴンの内外判定の 1 か所での定義とする、教訓 5.30。
+  // 穴は無視するため安全側の過剰近似になる）。厳密な `outside` 以外の結果であれば組を残す。
   const corner: WorldCoordinate = { lon: r.minX, lat: r.minY };
   for (const poly of mp) {
     const outer = poly[0];
@@ -310,11 +331,11 @@ function shapeReachesRect(mp: GeoMultiPolygon, r: BBox): boolean {
 }
 
 /**
- * Detect every positive-area overlap among the given TERMINAL shapes, using the
- * R-tree to narrow candidates and U05 replicas to catch seam-crossing pairs.
+ * 与えられた末端地物の形状の中から、正の面積を持つ重なりをすべて検出する。
+ * R-tree で候補を絞り込み、U05 の複製を使って日付変更線をまたぐ組も検出する。
  *
- * Pure: same input → same output, no mutation of the inputs. The returned pairs
- * are unique (normalised id order) and each carries the full overlap area.
+ * 純粋関数であり、同じ入力からは同じ出力が返り、入力を変更しない。
+ * 返される組は正規化された ID の順で重複がなく、それぞれ重なり領域の全体を持つ。
  */
 export function detectTerminalOverlaps(
   terminals: readonly TerminalShape[],
@@ -328,8 +349,9 @@ export function detectTerminalOverlaps(
 }
 
 /**
- * {@link detectTerminalOverlaps} を、集合演算 1 回ごとに区切って進める形。大きな面では 1 つの切れ目だけで画面が
- * 止まって見えるので、確定の手続きはこの区切りで画面へ譲る。
+ * {@link detectTerminalOverlaps} を、集合演算 1 回ごとに区切って進めるジェネレーター版。
+ * 大きな面では 1 つの年の切れ目だけで画面が止まって見えるため、確定の手続きはこの区切りで画面に
+ * 処理を譲る。
  */
 export function* detectTerminalOverlapSteps(
   terminals: readonly TerminalShape[],
@@ -339,15 +361,14 @@ export function* detectTerminalOverlapSteps(
   const counter = options.counter;
   const onlyInvolving = options.onlyInvolving;
 
-  // 1. Build placements: the identity (turns 0) plus a seam replica per turn for
-  //    shapes that have any extent. Replicas at turn 0 duplicate the identity, so
-  //    we only add non-zero turns as extra placements.
+  // 1. 配置候補を作成する。元の位置（turns 0）と、広がりのある形状に対する各周回の複製を追加する。
+  //    turns 0 の複製は元の位置と重複するため、0 以外の周回だけを別候補として追加する。
   const placements: Placement[] = [];
   for (const t of terminals) {
-    // Seam-continuous the raw representative shape FIRST (M6): the bbox and every
-    // ±360° replica are then derived from a ring that never folds backwards.
+    // 最初に、保存されたままの代表形状を日付変更線について連続した形にする（M6）。
+    // これにより、外接矩形とすべての ±360° の複製が、逆向きに折り返していないリングから生成される。
     const { shape, bbox } = seamContinuousShape(t.shape);
-    if (bbox === undefined) continue; // empty shape: cannot overlap anything.
+    if (bbox === undefined) continue; // 空の形状なので何とも重ならない。
     placements.push({ id: t.id, turns: 0, base: shape, bbox, shape });
     for (const turns of seamTurns) {
       if (turns === 0) continue;
@@ -355,8 +376,8 @@ export function* detectTerminalOverlapSteps(
     }
   }
 
-  // 2. Index every placement (identity + replicas) so a query rectangle can find
-  //    seam-shifted neighbours too.
+  // 2. 検索矩形から日付変更線方向にずれた近隣も見つけられるよう、すべての配置候補（元の位置と
+  //    複製）を空間インデックスに登録する。
   const index = new SpatialIndex<number>();
   const entries: IndexEntry<number>[] = placements.map((p, i) => ({
     ref: i,
@@ -367,59 +388,54 @@ export function* detectTerminalOverlapSteps(
   }));
   index.bulkLoad(entries);
 
-  // 3. For each identity placement, query its bbox and test only candidates.
-  //    We anchor queries on the CANONICAL-side identity placement (turns 0, and
-  //    a.id is the smaller id of the pair) so each unordered pair is reached from
-  //    exactly one direction; the candidate may be ANY placement (identity or
-  //    replica) of the *other* feature.
+  // 3. 元の位置の各配置候補について、その外接矩形で検索し、候補だけを判定する。
+  //    クエリの基点を正規側（turns 0 で、`a.id` が組の小さい方の ID）に固定することで、
+  //    各組を 1 方向からだけ処理する。候補側には、他方の地物のどの配置候補（元の位置または複製）も
+  //    来得る。
   //
-  //    Anchoring on the canonical side matters for two reasons:
-  //    - It is the SAME test family the naïve reference runs (A-identity against
-  //      every ±360° turn of B), so the indexed and naïve overlap geometries agree
-  //      piece-for-piece (narrowing-correctness invariant). A-identity∩B+1 is the
-  //      same intersection as A−1∩B-identity one turn over, so testing A-identity
-  //      against every B turn captures the whole pair without anchoring A's
-  //      replicas too.
-  //    - It prevents DOUBLE counting: A-identity∩B-identity and B-identity∩
-  //      A-identity are the same geometric piece; anchoring on only the smaller id
-  //      records it once.
+  // 正規側に固定する理由は 2 つある。
+  // - 単純な参照実装と同じ判定の組み合わせ（元の位置の A に対する、B の各 ±360° 周回）になるため、
+  //   空間インデックスを使う場合と参照実装とで重なり形状が断片単位で一致する（絞り込みの正しさの
+  //   不変条件）。A の元の位置 ∩ B+1 は、A−1 ∩ B の元の位置を 1 周ずらしたものと同じ共通
+  //   部分であるため、A の複製も基点にしなくても組全体を捉えられる。
+  // - 二重計上を防ぐ。A の元の位置 ∩ B の元の位置と、B の元の位置 ∩ A の元の位置は同じ幾何
+  //   領域である。小さい方の ID だけを起点にすることで 1 回だけ記録する。
   //
-  //    A given unordered pair (A,B) can be reachable through MULTIPLE placements
-  //    of B — B's identity AND B's ±360° replica — when A is wide enough to span
-  //    both world turns. We must NOT short-circuit on "pair already seen" and keep
-  //    only the first piece: that drops the other seam turn's overlap (片落とし禁止,
-  //    教訓5.1). Instead we ACCUMULATE every non-empty intersection piece across
-  //    all placements of the same pair, mirroring the naïve accumulation, and emit
-  //    each pair once with the full overlap area (受け入れ基準3「取りこぼさない」).
+  // A が 2 つの周回にまたがるほど広い場合、1 つの組 (A, B) が B の複数の配置候補（元の位置と ±360°
+  // の複製）を通じて見つかることがある。「すでに見た組」として処理を打ち切り最初の断片だけを
+  // 残すと、別の周回の重なりが落ちてしまう（片落とし禁止、教訓 5.1）。
+  // そのため、参照実装と同じく、同じ組の全配置候補から得られた空でない共通部分の断片をすべて
+  // 蓄積し、各組を重なり領域全体とともに 1 回だけ返す（受け入れ基準 3「取りこぼさない」）。
   const accumulated = new Map<string, OverlapPair>();
   for (const a of placements) {
-    if (a.turns !== 0) continue; // anchor on identity placements only.
+    if (a.turns !== 0) continue; // 元の位置の配置候補だけを基点にする。
     const aKey = idToString(a.id);
     const candidates = index.search(a.bbox);
     for (const cand of candidates) {
       const b = placements[cand.ref];
       if (b === undefined) continue;
-      // Skip self (same feature id): a feature never overlaps itself, and its own
-      // ±360° replica is the same feature one turn away (排他検証から自己複製を除外).
+      // 自分自身（同じ地物 ID）は飛ばす。地物は自分自身と重ならず、自身の ±360° の複製も 1 周離れた
+      // 同じ地物であるためである（排他検証から自己複製を除外）。
       if (b.id === a.id) continue;
-      // Canonical direction only: process each unordered pair from its smaller-id
-      // anchor (mirrors the naïve i<j ordering; avoids counting A∩B twice and
-      // matches the naïve test family A-identity × B-turns).
+      // 正規の向きだけを処理する。各組を小さい方の ID の基点から処理する。
+      // これは参照実装の i<j の順序に対応し、A∩B の二重計上を避け、参照実装の判定の組み合わせ（A の
+      // 元の位置 × B の各周回）と一致させる。
       if (aKey > idToString(b.id)) continue;
       if (onlyInvolving !== undefined && !onlyInvolving.has(a.id) && !onlyInvolving.has(b.id)) {
         continue;
       }
       if (options.onlyPair?.(a.id, b.id) === false) continue;
-      // Cheap reject: bbox must actually intersect (search is inclusive).
+      // 軽量な除外判定。検索は境界を含むため、外接矩形が実際に交差するか確認する。
       if (!bboxesIntersect(a.bbox, b.bbox)) continue;
 
-      // Sound early-reject BEFORE the costly polygon-clipping kernel: A∩B ⊆ the shared
-      // overlap box, so if either side does not reach that box the intersection is
-      // provably empty (see shapeReachesRect). Skipping such a pair cannot change the
-      // detector's output — only avoid an empty-result kernel call (完全不変).
+      // コストの高い `polygon-clipping` 計算ライブラリの前に行う、正しさが保証された早期除外。
+      // A∩B は共通の外接矩形に含まれるため、どちらかの側がその矩形に届かなければ共通部分は確実に
+      // 空である（shapeReachesRect を参照）。この組を飛ばしても検出結果の出力は変わらず、
+      // 空の結果を返す計算ライブラリの呼び出しを避けられるだけである（完全不変）。
       const overlapBox = bboxOverlapRect(a.bbox, b.bbox);
-      // B227: 共通部分を囲む矩形が線か点なら、積に正の面積は無い。目盛りによるしきい値は設けず、
-      // 幅も高さも正なら、どんなに細くても従来どおり U06 に判断を任せる。
+      // B227: 共通部分を囲む外接矩形が線か点であれば、共通部分に正の面積は無い。
+      // 座標の格子によるしきい値は設けず、幅と高さがともに正であれば、どんなに細くても従来どおり
+      // U06 に判断を任せる。
       if (overlapBox.minX >= overlapBox.maxX || overlapBox.minY >= overlapBox.maxY) continue;
       const aShape = placedShape(a);
       const bShape = placedShape(b);
@@ -439,11 +455,11 @@ export function* detectTerminalOverlapSteps(
         belowGrid = piece !== undefined && overlapIsBelowGrid(aShape, bShape, piece);
         options.recall?.last.set(placementKey(a, b), { a: aShape, b: bShape, piece, belowGrid });
       }
-      if (piece === undefined) continue; // boundary contact / disjoint: not overlap.
+      if (piece === undefined) continue; // 境界での接触または離れている状態なので重なりではない。
 
-      // Accumulate this placement's piece into the pair's running overlap. Each
-      // distinct B placement (identity / replica) contributes its own geometry;
-      // none is dropped (full overlap area per 受け入れ基準3).
+      // この配置候補の断片を、組の累積中の重なり領域に追加する。
+      // B の各配置候補（元の位置と複製）がそれぞれの形状を寄与するため、どれ 1 つも落とさない
+      // （受け入れ基準 3 に基づく重なり領域全体の保持）。
       const key = pairKey(a.id, b.id);
       const prior = accumulated.get(key);
       accumulated.set(
@@ -459,13 +475,15 @@ export function* detectTerminalOverlapSteps(
 }
 
 /**
- * The positive-area intersection of two shapes, or undefined when they do not
- * overlap (disjoint, or only touch at edges/vertices → zero area).
+ * 2 つの形状の正の面積を持つ共通部分を返す。重ならない場合（離れている場合、
+ * または辺や頂点で接するだけで面積が 0 の場合）は undefined を返す。
  *
- * `intersection` でなく `settledIntersection` を呼ぶ（B457）。`intersection` は、交点を目盛りへ丸めた形が検査に
- * 落ちると断る。断りを「重ならない」と読むと、100 平方度を超える重なりでも、横に目盛り以下の細片が出るだけで
- * 見逃す。`settledIntersection` も断りうるのは、数でない座標、組み直しの上限まで収まらない形、原点を替えても
- * カーネルが例外を投げる形（`intersection` が断る乱数の 10,936 組では、どれも 0 件）。
+ * `intersection` ではなく `settledIntersection` を呼ぶ（B457）。
+ * `intersection` は、交点を座標の格子へ丸めた形状が検査に失敗すると拒否する。
+ * その拒否を「重ならない」と解釈すると、100 平方度を超える重なりでも、横に座標の格子以下の細片が
+ * 出るだけで見逃す。`settledIntersection` でも拒否されるのは、数値でない座標、
+ * 組み直しの上限まで収まらない形状、原点を替えても計算ライブラリが例外を投げる形状だけである。
+ * `intersection` が拒否する乱数の 10,936 組では、いずれも 0 件であった。
  */
 function overlapArea(a: GeoMultiPolygon, b: GeoMultiPolygon): GeoMultiPolygon | undefined {
   const res = settledIntersection(a, b);
@@ -475,12 +493,13 @@ function overlapArea(a: GeoMultiPolygon, b: GeoMultiPolygon): GeoMultiPolygon | 
 }
 
 /**
- * Stable unordered-pair key: smaller id string first (normalised order).
+ * 順序なしの組に対する安定したキー。小さい方の ID 文字列を先頭にする（正規化された順序）。
  *
- * 先の id の長さを前に付ける（B137 の審査）。id は任意の文字列を許す（区切りの NUL も入りうる）
- * ので、区切りでつなぐだけだと ('a', 'b\u0000c') と ('a\u0000b', 'c') が同じ鍵になり、後の組が
- * 先の組に混ざって消えた。長さがあれば 2 つの id の境目は 1 通りに決まる。区切りの NUL は
- * 読みやすさのためだけに残す（`\u0000` のエスケープで書き、ソースをテキストのままにする）。
+ * 先頭の ID の長さを前に付ける（B137 の審査）。ID には任意の文字列が許されるため、
+ * 区切り文字の NUL も含まれ得る。区切り文字でつなぐだけでは `('a', 'b\u0000c')` と
+ * `('a\u0000b', 'c')` が同じキーになり、後の組が先の組に混ざって消えた。
+ * 長さがあれば 2 つの ID の境目は 1 通りに決まる。区切りの NUL は読みやすさのためだけに残す。
+ * ソースをテキストのまま保つため、`\u0000` のエスケープで記述する。
  */
 function pairKey(x: FeatureId, y: FeatureId): string {
   const sx = idToString(x);
@@ -489,12 +508,12 @@ function pairKey(x: FeatureId, y: FeatureId): string {
   return `${String(lo.length)}:${lo}\u0000${hi}`;
 }
 
-/** 組と、相手をずらした周の数（写しごとに積が違う）。 */
+/** 組と、相手をずらした周回の数からなるキー。複製ごとに共通部分が異なる。 */
 function placementKey(a: Placement, b: Placement): string {
   return `${String(b.turns)}:${pairKey(a.id, b.id)}`;
 }
 
-/** Build a pair in normalised (min id, max id) order. */
+/** 正規化された (min id, max id) の順で組を作成する。 */
 function makePair(x: FeatureId, y: FeatureId, overlap: GeoMultiPolygon, belowGrid: boolean): OverlapPair {
   const sx = idToString(x);
   const sy = idToString(y);
@@ -502,13 +521,13 @@ function makePair(x: FeatureId, y: FeatureId, overlap: GeoMultiPolygon, belowGri
   return { a, b, overlap, ...(belowGrid ? { belowGrid: true as const } : {}) };
 }
 
-// --- reference implementation (for narrowing-correctness tests) -------------
+// --- 参照実装（絞り込みの正しさのテスト用） ---------------------------------
 
 /**
- * Naïve all-pairs reference detector: tests every unordered pair with the same
- * U06 predicate and seam replication, with NO spatial index. Used by tests to
- * prove the indexed `detectTerminalOverlaps` returns the SAME set (受け入れ基準3:
- * 絞りが取りこぼさない) and to benchmark the predicate-call advantage (基準5).
+ * 全組を走査する単純な参照実装の検出器。空間インデックスを使わず、同じ U06 の判定と日付変更線の複製
+ * 処理ですべての組を調べる。空間インデックス版の `detectTerminalOverlaps` が同じ集合を返すことを
+ * テストで示し（受け入れ基準 3: 絞りが取りこぼさない）、幾何判定の呼び出し回数の優位性を
+ * ベンチマークで測る（基準 5）ために使う。
  */
 export function detectTerminalOverlapsNaive(
   terminals: readonly TerminalShape[],
@@ -521,8 +540,8 @@ export function detectTerminalOverlapsNaive(
   for (let i = 0; i < terminals.length; i += 1) {
     const a = terminals[i];
     if (a === undefined) continue;
-    // Same seam-continuity normalization as the indexed detector (M6) so the two
-    // detectors test identical geometry (narrowing-correctness invariant).
+    // インデックスを使う検出器（M6）と同じ、日付変更線での連続化の正規化を行う。
+    // 両方の検出器で同一の形状を判定し、候補の絞り込みが正しいことを保つ。
     const { shape: aShape, bbox: aBox } = seamContinuousShape(a.shape);
     if (aBox === undefined) continue;
     for (let j = i + 1; j < terminals.length; j += 1) {
@@ -532,7 +551,7 @@ export function detectTerminalOverlapsNaive(
       if (bBox === undefined) continue;
       if (a.id === b.id) continue;
 
-      // Test the identity A against every ±360° replica of B (and identity).
+      // 元の位置の A を、元の位置の B および B のすべての ±360° の複製に対して判定する。
       let overlap: GeoMultiPolygon = EMPTY_MULTI_POLYGON;
       let belowGrid = true;
       for (const turns of seamTurns) {
@@ -540,7 +559,7 @@ export function detectTerminalOverlapsNaive(
         if (counter !== undefined) counter.count += 1;
         const piece = overlapArea(aShape, shiftedB);
         if (piece !== undefined) {
-          // Accumulate all pieces across replicas (片落とし禁止, 教訓5.1).
+          // 複製ごとに見つかった重なりをすべて集める。片落としは禁止する（教訓 5.1）。
           overlap = [...overlap, ...piece];
           belowGrid &&= overlapIsBelowGrid(aShape, shiftedB, piece);
         }
