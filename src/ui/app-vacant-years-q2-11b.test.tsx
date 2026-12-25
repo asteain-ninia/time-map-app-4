@@ -18,7 +18,7 @@ import { timePointYear } from '../domain/time/time-point';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
 import { featureByIdAt } from './live-lookup';
-import { PROPERTY_STRINGS } from './property/messages';
+import { PROPERTY_STRINGS, PROPERTY_TEXT } from './property/messages';
 import type { SessionStore } from './state/store';
 import { viewFromTimePoints } from './time/timebar';
 import { useAnchorLane } from './timeline/useAnchorLane';
@@ -164,6 +164,24 @@ describe('下位領域が全部終わった上位領域の見せ方（問 2 の�
     expect(screen.getByTestId('statusbar-result')).toHaveTextContent(
       PROPERTY_STRINGS.intervalLeafPeriodPreceding('1500年', '1800年'),
     );
+  });
+
+  // 1500 年に下位領域の一覧だけが違う歴史の錨があるための動き。どうするかは所有者に聞く（`docs/現状.md` の B553）。
+  it('今の動き: 存在する年（1400 年）で選んで終了年に 1800 年を入力すると、次の歴史の錨をまたぐので保存できない', async () => {
+    const app = await openForEdit(federation(1000));
+    await endStates(app, ['A', 'B']);
+    await app.moveTo(1400);
+    await select(app, 'N');
+    act(() => {
+      fireEvent.click(endField('-specify'));
+    });
+    act(() => {
+      fireEvent.change(endField('-year'), { target: { value: '1800' } });
+    });
+    const before = app.store.getState().domain;
+    await app.click('save-button');
+    expect(app.store.getState().domain).toBe(before);
+    expect(screen.getByTestId('sidebar-panel-properties')).toHaveTextContent(PROPERTY_TEXT.intervalEndBeyondNextEnd);
   });
 });
 

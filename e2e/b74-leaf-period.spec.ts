@@ -298,8 +298,6 @@ test.describe('Q2-11b — 下位領域が全部終わった上位領域は、右
 
       // 1. 1500 年で州を順に終了する。後の 1 件は、ローマ帝国も終了することを確認の画面が言う。
       await jumpToYear(page, 1500);
-      const undoCount = page.getByTestId('app-can-undo');
-      const undoBefore = Number(await undoCount.textContent());
       for (const [i, id] of childIds.entries()) {
         await selectRow(page, CHILD_NAMES[i]!, id);
         await page.getByTestId('sidebar-tab-properties').click();
@@ -309,7 +307,8 @@ test.describe('Q2-11b — 下位領域が全部終わった上位領域は、右
           await page.getByTestId('end-here-impact-confirm').click();
           await expect(page.getByTestId('end-here-impact')).toHaveCount(0);
         }
-        await expect(undoCount).toHaveText(String(undoBefore + i + 1));
+        await expect(page.getByTestId('statusbar-result')).toContainText(CHILD_NAMES[i]!);
+        await expect(page.getByTestId('property-absent')).toBeVisible();
       }
 
       // 2. 存在する年: 存続期間の行は読み取った年。終了年の欄は空のまま。
