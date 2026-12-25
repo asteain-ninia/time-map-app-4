@@ -21,7 +21,7 @@ import { PROPERTY_DECISION } from '../../domain/merge/decision';
 import { buildMergeProposal, MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/index';
 import { checkConsistency, type DomainProject, type FeatureHistory } from '../../domain/persistence/index';
 import { collectRawIds, effectiveStateAt } from '../../domain/promotion/materialize-over-time';
-import { createHoleRing, createShape, createTerritoryRing, withRingVertexIds } from '../../domain/ring';
+import { createHoleRing, createShape, createTerritoryRing, withRingVertexIds, type PoleSide } from '../../domain/ring';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear, type TimePoint } from '../../domain/time/time-point';
 import { createVertex, type Vertex } from '../../domain/vertex';
@@ -55,6 +55,14 @@ export function area(id: string, outers: readonly (readonly Corner[])[], holes: 
     feature: { ...withLeafShape(base, createShape([...territories, ...holeRings])), attributes: createBasicAttributes(name, 0, 1) },
     vertices: [...bodies.values()],
   };
+}
+
+/** 外周を、`side` の極の側へ広がる、世界を一周する輪にする。 */
+export function circling(drawn: Drawn, side: PoleSide): Drawn {
+  const feature = drawn.feature as LeafFeature;
+  const [outer, ...rest] = feature.shape.rings;
+  const around = createTerritoryRing(outer!.id, outer!.vertexIds, undefined, side);
+  return { ...drawn, feature: withLeafShape(feature, createShape([around, ...rest])) };
 }
 
 /** 四角 `[x, x+w] × [y, y+10]`。角の番号は座標から決まるので、隣り合う四角は角を共有する（`own` を渡すと共有しない）。 */

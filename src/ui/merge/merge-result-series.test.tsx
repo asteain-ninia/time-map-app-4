@@ -18,6 +18,7 @@ import {
   area,
   box,
   calendar,
+  circling,
   commitMerge,
   endAt,
   hist,
@@ -583,12 +584,14 @@ describe('結合のダイアログの予告（確定と同じ計画から言う�
 describe('合わせた形を作れない時点', () => {
   const REFUSED = '1900年の「A」と「B」を合わせた形を作成できないため、結合できません。';
   it('その年と主体の名前を言って、合体を断る', () => {
-    // 南極側の横に長い 2 面。1900 年に B が東へ伸びて、合わせると経度をちょうど一周する帯になる。
+    // A は北緯 40 度から北の全部。1900 年に B がその南の全部へ広がり、合わせると世界の全部になる。
     const at = (n: string, lon: number, lat: number): Corner => [n, lon, lat];
-    const aRing = [at('a0', -180, 0), at('a1', -90, 0), at('a2', 0, 0), at('a3', 0, 10), at('a4', -90, 10), at('a5', -180, 10)];
-    const bRing = [at('a2', 0, 0), at('b1', 80, 0), at('b2', 80, 10), at('a3', 0, 10)];
-    const wide = [at('a2', 0, 0), at('b1', 80, 0), at('b3', 180, 0), at('b4', 180, 10), at('b2', 80, 10), at('a3', 0, 10)];
-    const root = project([hist('A', [[1800, area('A', [aRing])]]), hist('B', [[1800, area('B', [bRing])], [1900, area('B', [wide])]])]);
+    const coast = [at('a0', 0, 40), at('a1', 120, 40), at('a2', -120, 40)];
+    const bRing = [at('a0', 0, 40), at('b1', 0, 10), at('b2', 80, 10)];
+    const root = project([
+      hist('A', [[1800, circling(area('A', [coast]), 'north')]]),
+      hist('B', [[1800, area('B', [bRing])], [1900, circling(area('B', [coast]), 'south')]]),
+    ]);
     const result = tryMerge(root, 1867, ['A', 'B']);
     expect(result.status).toBe(PROCESS_STATUS.Rejected);
     expect(result.status === PROCESS_STATUS.Rejected ? result.message : '').toBe(REFUSED);

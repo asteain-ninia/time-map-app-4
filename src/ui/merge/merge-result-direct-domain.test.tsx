@@ -18,6 +18,7 @@ import {
   area,
   box,
   calendar,
+  circling,
   commitMerge,
   hist,
   merge,
@@ -285,17 +286,19 @@ describe('形', () => {
   });
 
   it('後の年に合わせた形を作れないなら断る。ダイアログも確定の前に同じ文を言う', () => {
-    // 2000 年に、B の直轄領が A の直轄領の両側へ延びて、合わせると経度を一周する帯になる。
-    const at = (lon: number, lat: number): Corner => [`c${String(lon)}_${String(lat)}`, lon, lat];
-    const band = (id: string, lons: readonly number[]): Drawn =>
-      area(id, [[...lons.map((l) => at(l, 0)), ...[...lons].reverse().map((l) => at(l, 10))]]);
+    // A の直轄領は、州を除く北緯 20 度から北の全部。2000 年に B の直轄領が、州を除くその南の全部へ広がり、合わせると
+    // 外周の無い形になる。
+    const at = (lon: number, lat: number): Corner => [`p${String(lon)}_${String(lat)}`, lon, lat];
+    const rect = (x: number, y: number): readonly Corner[] => [at(x, y), at(x + 10, y), at(x + 10, y + 10), at(x, y + 10)];
+    const around = (id: string, side: 'north' | 'south', state: readonly Corner[]): Drawn =>
+      circling(area(id, [[at(0, 20), at(120, 20), at(-120, 20)]], [state]), side);
     const root = project([
       hist('A', [[0, country('A', ['AD', 'AS'])]]),
-      hist('AD', [[0, direct(band('AD', [-120, -60, 0, 60]), 'A')]]),
+      hist('AD', [[0, direct(around('AD', 'north', rect(0, 30)), 'A')]]),
       hist('AS', [[0, under(box('AS', 0, 10, 30), 'A')]]),
       hist('B', [[0, country('B', ['BD', 'BS'])]]),
-      hist('BD', [[0, direct(band('BD', [60, 120]), 'B')], [2000, direct(band('BD', [60, 120, 180, -120]), 'B')]]),
-      hist('BS', [[0, under(box('BS', 20, 10, 30), 'B')]]),
+      hist('BD', [[0, direct(box('BD', 60), 'B')], [2000, direct(around('BD', 'south', rect(20, -30)), 'B')]]),
+      hist('BS', [[0, under(box('BS', 20, 10, -30), 'B')]]),
     ]);
     expect(problems(root)).toEqual([]);
     const refusal = '2000年の「A」と「B」を合わせた形を作成できないため、結合できません。';

@@ -9,14 +9,19 @@ import type { LeafFeature } from '../feature';
 import type { GeoMultiPolygon } from '../geometry/types';
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
 import type { VertexId } from '../ids';
-import { buildPieceShape, buildRemap, createVertexPool, pieceCoordKey, type PieceIdPorts } from '../piece-vertices';
+import { buildPieceShape, buildRemap, createVertexPool, pieceCoordKey, pieceVertexIds, type PieceIdPorts } from '../piece-vertices';
 import { periodicUnion, type PeriodicUnion } from '../promotion/periodic-union';
 import { netLonLatArea, sameLandAcrossSeam, shapeKeepsArea } from '../promotion/subtract-across-seam';
-import { isAlternationValid, shapeCirclesWorld, type Shape } from '../ring';
+import { nestWorldRings } from '../promotion/direct-domain';
+import { createShape, isAlternationValid, shapeCirclesWorld, type Shape } from '../ring';
 import type { VertexRemap } from '../shared-vertex';
 import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
 import { seedFromGroups, type VertexReuseCheck, type VertexSeed } from '../vertex-reuse';
 import { ringRevisitsCoordinate } from '../vertex-weld';
+import { resolveWorldArea } from '../world-ring/recorded-shape';
+import { normalizedWorldArea, WORLD_AREA_FAILURE } from '../world-ring/world-area-ops';
+import { isCalculable, sameWorldLand, shapeKeepsWorldLand } from '../world-ring/world-land';
+import type { WorldArea } from '../world-ring/world-ring';
 
 import { memoizeRecordUnion } from './record-union-memo';
 
@@ -33,7 +38,7 @@ export type LeafUnion =
       /** 旧→新の頂点の対応（FR-95）。座標の変わらない頂点は id をそのまま使うので、普通は空。和で消えた頂点は入らない。 */
       readonly remap: VertexRemap;
     }
-  | { readonly kind: 'long-edge' | 'union-rejected' | 'hierarchy' | 'world-circling' };
+  | { readonly kind: 'long-edge' | 'union-rejected' | 'hierarchy' | 'whole-world' };
 
 /** 末端地物群が引いている頂点（地物・輪の並びの順。同じ id は 1 度だけ。体の無い id は飛ばす）。 */
 function citedVertices(leaves: readonly LeafFeature[], store: VertexStore): ReadonlyMap<VertexId, Vertex> {
@@ -111,14 +116,62 @@ function readsBackAs(recorded: GeoMultiPolygon, united: GeoMultiPolygon): boolea
   return sameRings(alignMultiPolygon(recorded, ref), alignMultiPolygon(united, ref)) || sameLandAcrossSeam(recorded, united);
 }
 
-/** 末端地物 `leaves`（同じ年の記録。頂点の体は `store`）を 1 つの形に合わせる。 */
+/**
+ * 世界を一周する輪が関わる和（技術方針 §6.27）。輪の種類と極の側は計算の結果が決める。頂点の使い回しと、できた形の検算は
+ * 平らな多角形の和と同じ。
+ */
+function uniteAroundWorld(
+  leaves: readonly LeafFeature[],
+  store: VertexStore,
+  ids: PieceIdPorts,
+  reusable: VertexReuseCheck,
+): LeafUnion {
+  const areas: WorldArea[] = [];
+  for (const leaf of leaves) {
+    const area = resolveWorldArea(leaf.shape, store);
+    if (area === undefined || !isCalculable(area)) return { kind: 'union-rejected' };
+    areas.push(area);
+  }
+  const united = normalizedWorldArea(areas.flat());
+  if (!united.ok) return { kind: united.reason === WORLD_AREA_FAILURE.NoOuterRing ? 'whole-world' : 'union-rejected' };
+  if (!sameWorldLand(united.area, areas.flat())) return { kind: 'union-rejected' };
+  const cited = citedVertices(leaves, store);
+  const pool = createVertexPool();
+  const byCoord = new Map<string, VertexId>();
+  const seed = buildExistingSeed(cited, reusable);
+  const rings = nestWorldRings(united.area, ids.nextRingId, (ring) =>
+    pieceVertexIds(ring, ids.nextVertexId, pool, seed, byCoord));
+  if (rings === undefined) return { kind: 'union-rejected' };
+  const shape = createShape(rings);
+  if (!shapeKeepsWorldLand(shape, pool.vertices, united.area)) return { kind: 'union-rejected' };
+  if (!isAlternationValid(shape)) return { kind: 'hierarchy' };
+  return { kind: 'ok', shape, vertices: pool.vertices, remap: buildRemap(cited, cited.keys(), [byCoord]) };
+}
+
+/**
+ * 末端地物 `leaves`（同じ年の記録。頂点の体は `store`）を 1 つの形に合わせる。普通の輪だけの面は平らな多角形で合わせ、
+ * それで書けないときだけ、合わせた形が世界を一周するかを見る。一周しなければ、平らな多角形の断りのまま。
+ */
 export function uniteLeafShapes(
   leaves: readonly LeafFeature[],
   store: VertexStore,
   ids: PieceIdPorts,
   reusable: VertexReuseCheck,
 ): LeafUnion {
-  if (leaves.some((leaf) => shapeCirclesWorld(leaf.shape))) return { kind: 'world-circling' };
+  if (leaves.some((leaf) => shapeCirclesWorld(leaf.shape))) return uniteAroundWorld(leaves, store, ids, reusable);
+  const planar = unitePlanar(leaves, store, ids, reusable);
+  if (planar.kind === 'ok') return planar;
+  const around = uniteAroundWorld(leaves, store, ids, reusable);
+  return around.kind === 'whole-world' || (around.kind === 'ok' && shapeCirclesWorld(around.shape)) ? around : planar;
+}
+
+/** 普通の輪だけの面を、平らな多角形で合わせる。 */
+function unitePlanar(
+  leaves: readonly LeafFeature[],
+  store: VertexStore,
+  ids: PieceIdPorts,
+  reusable: VertexReuseCheck,
+): LeafUnion {
   const cited = citedVertices(leaves, store);
   const unioned = unionAreas(leaves, store, cited);
   if (unioned.kind === 'unrepresentable') return { kind: 'long-edge' };
@@ -131,8 +184,9 @@ export function uniteLeafShapes(
   // buildPieceShape の中である。代表値の列に掛けると正常な日付変更線またぎ
   // (179° → −179°) が 358° と出て誤爆するので、必ず畳む前のこの位置で見る。述語は
   // `domain/geo/long-edge.ts` の 1 本だけを呼ぶ (教訓 5.29 単一真実源)。
-  // 経度をちょうど一周する帯（−120〜240° など）も同じ理由・同じ文で断る。どの辺も短いが、畳むと両端が同じ
+  // 経度をちょうど一周する形（−120〜240° など）も同じ理由で断る。どの辺も短いが、畳むと両端が同じ
   // 座標になり、外周が同じ頂点を 2 回引く（`vertex-weld.ts` の `ringRevisitsCoordinate`。分割・穴あけと同じ 1 本）。
+  // 断った和が世界を一周する形かは、呼び手（{@link uniteLeafShapes}）が見る。
   // 戻す前は 360 度の長い辺として断られていた形である。
   if (countLongEdgesInMultiPolygon(unioned.area) > 0 || ringRevisitsCoordinate(unioned.area)) {
     return { kind: 'long-edge' };

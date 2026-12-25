@@ -18,7 +18,6 @@ import { createIdGeneratorState } from '../id-generator';
 import { asFeatureId, asRingId, asVertexId } from '../ids';
 import { KNIFE_LINE_KIND } from '../knife/knife-line';
 import { checkSplittable, executeSplit, SPLIT_REJECT } from '../knife/split-geometry';
-import { uniteLeafShapes } from '../merge/leaf-union';
 import { walkMergedLand } from '../merge/result-series';
 import { checkConsistency } from '../persistence/consistency';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
@@ -171,14 +170,13 @@ describe('まだ計算できない所は断る', () => {
     expect(hierarchy.violations).toEqual([]);
   });
 
-  it('分割・穴あけ・合体', () => {
+  it('分割・穴あけ', () => {
     const line = { kind: KNIFE_LINE_KIND.Open, points: [{ lon: 0, lat: 50 }, { lon: 90, lat: 70 }] };
     const split = checkSplittable(north.feature, north.store, line);
     expect('reason' in split && split.reason).toBe(SPLIT_REJECT.WorldCircling);
     expect(executeSplit(north.feature, north.store, line)).toBeUndefined();
     const drill = checkDrillable(north.feature, north.store, box(0, 70, 10, 80).map(([lon, lat]) => ({ lon, lat })));
     expect('reason' in drill && drill.reason).toBe(DRILL_REJECT.WorldCircling);
-    expect(uniteLeafShapes([north.feature, south.feature], storeOf(north, south), idPorts(), () => true).kind).toBe('world-circling');
   });
 
   const affiliate = (child: Face, parent: Face) =>
