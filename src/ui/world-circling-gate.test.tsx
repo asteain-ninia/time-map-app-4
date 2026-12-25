@@ -10,7 +10,7 @@ import { PROCESS_STATUS, REJECTION_KIND, createEditProposal, type ProcessResult 
 import { createLeafFeature, withLeafShape, type LeafFeature } from '../domain/feature';
 import { asRingId, asVertexId } from '../domain/ids';
 import type { FeatureHistory } from '../domain/persistence/serialize';
-import { createShape, createTerritoryRing, type PoleSide } from '../domain/ring';
+import { createHoleRing, createShape, createTerritoryRing, type PoleSide } from '../domain/ring';
 import type { Vertex } from '../domain/vertex';
 
 import { createLiveAddBinding, createLiveEditBinding } from './consistency-binding';
@@ -177,12 +177,31 @@ describe('一周の輪を持つ面との重なり', () => {
 describe('一周の輪を持つ面が関わる直轄領', () => {
   const LAND = '直轄領を計算できない';
 
-  it('一周の輪を持つ面を上位領域にして追加すると、直轄領を作れないので断る', () => {
-    const inside = boxOf('b', 10, 70, 20, 80);
-    expect(add(project([one(cap, CAP)]), plain('B', inside, { parent: 'A' }), inside)).toContain(LAND);
+  // 平らな地図では斜めの辺に見え、極の読み方では経線に沿って読まれるので、どちらで引いても隙間か重なりができる。
+  const SLANTED: Points = [['b0', 10, 70], ['b1', 20, 70], ['b2', 15, 90]];
+
+  it('下位領域が極へ斜めの辺で触れると、直轄領を計算できないので断る', () => {
+    expect(add(project([one(cap, CAP)]), plain('B', SLANTED, { parent: 'A' }), SLANTED)).toContain(LAND);
   });
 
-  it('下位領域の開始を後ろへ動かすとき、直轄領が一周の輪を持てば断る', () => {
+  it('返す土地を計算できないときは、下位領域の開始を後ろへ動かすのを断る', () => {
+    const domain = circlingLeaf('D', CAP, 'north', { parent: 'A', directDomain: true });
+    const holed = withLeafShape(domain, createShape([
+      ...domain.shape.rings,
+      createHoleRing(asRingId('r-hole'), SLANTED.map(([v]) => asVertexId(v)), asRingId('r-D')),
+    ]));
+    const app = new VanishApp(project([
+      hist('A', [
+        { year: 900, end: 1000, features: [cap], vertices: verts(CAP) },
+        { year: 1000, features: [aggOf('A', ['D', 'B'])], vertices: [] },
+      ]),
+      one(holed, [...CAP, ...SLANTED]),
+      one(plain('B', SLANTED, { parent: 'A' }), SLANTED),
+    ]));
+    expect(app.changeStart('B', 1000, 1200)).toContain(LAND);
+  });
+
+  it('上位領域が前に 1 枚の面だったことが無ければ、返す土地が無いので、開始を後ろへ動かせる', () => {
     const inside = boxOf('b', 10, 50, 20, 60);
     const domain = circlingLeaf('D', CAP, 'north', { parent: 'N', directDomain: true });
     const app = new VanishApp(project([
@@ -190,7 +209,7 @@ describe('一周の輪を持つ面が関わる直轄領', () => {
       one(domain, CAP),
       one(plain('B', inside, { parent: 'N' }), inside),
     ]));
-    expect(app.changeStart('B', 1000, 1200)).toContain(LAND);
+    expect(app.changeStart('B', 1000, 1200)).toBe('committed');
   });
 });
 

@@ -26,7 +26,7 @@ import {
   type GeoRing,
 } from '../geometry/index';
 import { rewrapRing, storedCoordinate } from '../geo/index';
-import { planarRingSignedAreaX2 } from '../geo/planar-area';
+import { RING_CONTAINMENT } from '../geometry/ring-relation';
 import { FEATURE_KIND, isDirectDomainLeaf, type Feature } from '../feature';
 import { idToString, type FeatureId, type RingId, type VertexId } from '../ids';
 import {
@@ -39,7 +39,15 @@ import {
 import { createVertex, type Vertex, type VertexStore } from '../vertex';
 import { vertexCoordKey } from '../vertex-weld';
 import { MSG_DIRECT_DOMAIN_NAME_SUFFIX } from './messages';
-import { keepRingIds, type PriorRing } from './ring-identity';
+import { writtenCorners } from '../world-ring/pole-corner';
+import {
+  WORLD_RING_KIND,
+  worldRingContainment,
+  type CirclingRing,
+  type WorldArea,
+  type WorldRing,
+} from '../world-ring/world-ring';
+import { keepRingIds, ringSizeX2, type PriorRing } from './ring-identity';
 
 // ---------------------------------------------------------------------------
 // 既定名称 (基準 5 / FR-37) — single source of truth
@@ -179,6 +187,8 @@ export interface RawRing {
   readonly coords: GeoRing;
   /** True for a polygon piece's index-0 ring (an outer / territory boundary). */
   readonly isOuter: boolean;
+  /** 世界を一周する輪なら、その輪郭（`coords` は頂点の並びで、それだけでは内側が決まらない）。 */
+  readonly circling?: CirclingRing;
 }
 
 /**
@@ -227,30 +237,33 @@ export function parentsByContainment(
  * territories — i.e. 飛び地 of the same 直轄領 (教訓 5.1). Pure; inputs unmutated.
  */
 export function nestRingsByContainment(raws: readonly RawRing[]): Ring[] {
+  return ringsUnder(raws, (outer, inner) => ringContains(raws[outer]!.coords, raws[inner]!.coords));
+}
+
+/** 収まりの測り方 `contains` で親を決め、記録の輪にする。 */
+function ringsUnder(raws: readonly RawRing[], contains: (outer: number, inner: number) => boolean): Ring[] {
   // Planar area magnitude, for the "smallest enclosing" choice.
-  const parents = parentsByContainment(
-    raws.map(({ isOuter, coords }) => ({ isOuter, size: Math.abs(planarRingSignedAreaX2(coords)) / 2 })),
-    (outer, inner) => ringContains(raws[outer]!.coords, raws[inner]!.coords),
-  );
+  const parents = parentsByContainment(raws.map((r) => ({ isOuter: r.isOuter, size: ringSizeX2(r) })), contains);
 
   const rings: Ring[] = [];
   for (const [i, r] of raws.entries()) {
     const parent = parents[i];
     const bestParent = parent === undefined ? undefined : raws[parent];
+    const side = r.circling?.poleSide;
     if (r.isOuter) {
       rings.push(
         bestParent === undefined
-          ? createTerritoryRing(r.id, r.vertexIds)
-          : createTerritoryRing(r.id, r.vertexIds, bestParent.id),
+          ? createTerritoryRing(r.id, r.vertexIds, undefined, side)
+          : createTerritoryRing(r.id, r.vertexIds, bestParent.id, side),
       );
     } else if (bestParent === undefined) {
       // A hole with no containing territory would be an orphan; promote it to a
       // top-level territory rather than drop it (教訓 5.1 片落とし禁止 + keeps
       // alternation valid). U06 output should not produce this, but we never throw
       // away a piece.
-      rings.push(createTerritoryRing(r.id, r.vertexIds));
+      rings.push(createTerritoryRing(r.id, r.vertexIds, undefined, side));
     } else {
-      rings.push(createHoleRing(r.id, r.vertexIds, bestParent.id));
+      rings.push(createHoleRing(r.id, r.vertexIds, bestParent.id, side));
     }
   }
   return rings;
@@ -278,6 +291,44 @@ export function nestPolygonRings(
 }
 
 /**
+ * {@link nestPolygonRings} の、世界を一周する輪を含む面の版。輪の種類と極の側を記録に書く。穴の親はその片の外周、
+ * 飛び地の親はそれを収める穴。極に触れる普通の輪は、{@link writtenCorners} の並びで書く。書けない輪があれば undefined。
+ */
+export function nestWorldRings(
+  area: WorldArea,
+  nextRingId: () => RingId,
+  vertexIdsOf: (ring: GeoRing) => readonly VertexId[],
+  prior: readonly PriorRing[] = [],
+): Ring[] | undefined {
+  const raws: RawRing[] = [];
+  const worldRings: WorldRing[] = [];
+  /** 輪ごとの、その片の外周の添字。 */
+  const outerOf: number[] = [];
+  for (const { outer, holes } of area) {
+    const outerAt = raws.length;
+    for (const ring of [outer, ...holes]) {
+      const circles = ring.kind === WORLD_RING_KIND.Circling;
+      const coords = circles ? ring.points : writtenCorners(ring.points);
+      if (coords === undefined) return undefined;
+      raws.push({
+        id: nextRingId(),
+        vertexIds: vertexIdsOf(coords),
+        coords,
+        isOuter: ring === outer,
+        ...(circles ? { circling: ring } : {}),
+      });
+      worldRings.push(ring);
+      outerOf.push(outerAt);
+    }
+  }
+  return ringsUnder(keepRingIds(raws, prior), (outer, inner) =>
+    raws[inner]!.isOuter
+      ? worldRingContainment(worldRings[outer]!, worldRings[inner]!) === RING_CONTAINMENT.Within
+      : outer === outerOf[inner],
+  );
+}
+
+/**
  * Build ONE 直轄領 末端地物 形状 from the difference multi-polygon. Mints a vertex per
  * distinct quantized node (shared between rings that meet at the same node) and a
  * ring per piece-ring. EVERY piece / ring is materialised (片落とし禁止, 教訓 5.1).
@@ -296,6 +347,25 @@ export function buildDirectDomainShape(
   ids: DirectDomainIdPorts,
   reuseVertices: readonly Vertex[] = [],
   prior: readonly PriorRing[] = [],
+): BuiltDirectDomainShape | undefined {
+  return builtShape(ids, reuseVertices, (vertexIdsOf) => nestPolygonRings(difference, ids.nextRingId, vertexIdsOf, prior));
+}
+
+/** {@link buildDirectDomainShape} の、世界を一周する輪を含む面の版（{@link nestWorldRings}）。 */
+export function buildWorldDomainShape(
+  difference: WorldArea,
+  ids: DirectDomainIdPorts,
+  reuseVertices: readonly Vertex[] = [],
+  prior: readonly PriorRing[] = [],
+): BuiltDirectDomainShape | undefined {
+  return builtShape(ids, reuseVertices, (vertexIdsOf) => nestWorldRings(difference, ids.nextRingId, vertexIdsOf, prior));
+}
+
+/** 輪の点に頂点を当てながら `nest` で輪を組み、形と、その形が引く頂点を返す。 */
+function builtShape(
+  ids: DirectDomainIdPorts,
+  reuseVertices: readonly Vertex[],
+  nest: (vertexIdsOf: (ring: GeoRing) => readonly VertexId[]) => Ring[] | undefined,
 ): BuiltDirectDomainShape | undefined {
   const vertices: Vertex[] = [];
   const byCoord = new Map<string, VertexId>();
@@ -333,13 +403,13 @@ export function buildDirectDomainShape(
     return out;
   };
 
-  const rings = nestPolygonRings(difference, ids.nextRingId, mintRingVertices, prior);
-  if (rings.length === 0) return undefined;
+  const rings = nest(mintRingVertices);
+  if (rings === undefined || rings.length === 0) return undefined;
   return { shape: createShape(rings), vertices };
 }
 
 /**
- * {@link buildDirectDomainShape} が組み立てた形の **鍵**: 輪ごとの、各点の座標と引く頂点 id。`mintedVertexIds`
+ * {@link buildDirectDomainShape} が組み立てた形の **鍵**: 輪ごとの、種類・極の側・各点の座標と引く頂点 id。`mintedVertexIds`
  * （その組み立てで新しく振った頂点）の点は id を入れない（振り直すたびに変わるので比べない）。輪の id も入れない。
  * 輪の始まりと輪の並びは揃えてから比べる（集合演算の出力の並びの違いを違いと読まない）。2 つの組み立ての鍵が
  * 同じなら、座標も、使い回した頂点の id も同じ。純粋。
@@ -356,7 +426,7 @@ export function builtDirectDomainShapeKey(
       const q = body === undefined ? undefined : quantizeCoordinate(body.coordinate);
       return JSON.stringify([q?.lon ?? null, q?.lat ?? null, mintedVertexIds.has(vid) ? null : idToString(vid)]);
     });
-    return JSON.stringify([ring.kind, canonicalRingStart(points)]);
+    return JSON.stringify([ring.kind, ring.circlingSide ?? null, canonicalRingStart(points)]);
   });
   return JSON.stringify(rings.sort());
 }

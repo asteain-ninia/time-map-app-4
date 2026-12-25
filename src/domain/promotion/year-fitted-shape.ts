@@ -14,7 +14,7 @@ import type { WorldCoordinate } from '../coordinate';
 import { anchorLonToRef, samePointAcrossSeam } from '../geo/seam';
 import type { VertexId } from '../ids';
 import { liesMidEdge } from '../knife/split-geometry';
-import { createShape, withRingVertexIds, type Shape } from '../ring';
+import { createShape, withRingVertexIds, type Ring, type Shape } from '../ring';
 import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
 import { vertexCoordKey } from '../vertex-weld';
 
@@ -153,7 +153,9 @@ export function fitShapeToYear(
     }
   }
   if (added.size > 0) {
-    for (const ids of rings) if (insertMidEdge(ids, used, [...added.values()])) changed = true;
+    rings.forEach((ids, i) => {
+      if (insertMidEdge(recorded.shape.rings[i]!, ids, used, [...added.values()])) changed = true;
+    });
   }
   if (!changed) return { ...recorded, created };
   return {
@@ -178,15 +180,19 @@ export function shareNeighbourVertices(
   const rings = built.shape.rings.map((ring) => [...ring.vertexIds]);
   const onEdge = candidates.filter((v) => liesMidEdgeOfAny(v.coordinate, [built]) && !liesMidEdgeOfAny(v.coordinate, [directDomain]));
   if (onEdge.length === 0) return built;
-  for (const ids of rings) insertMidEdge(ids, bodies, onEdge);
+  rings.forEach((ids, i) => insertMidEdge(built.shape.rings[i]!, ids, bodies, onEdge));
   return {
     shape: createShape(built.shape.rings.map((ring, i) => withRingVertexIds(ring, rings[i]!))),
     store: createVertexStore([...bodies.values()]),
   };
 }
 
-/** 輪 `ids` の辺の途中に乗る `candidates` を、その辺へ入れる（`bodies` にも足す）。1 つでも入れたら真。 */
-function insertMidEdge(ids: VertexId[], bodies: Map<VertexId, Vertex>, candidates: readonly Vertex[]): boolean {
+/**
+ * 輪 `ring` の頂点の並び `ids` の、辺の途中に乗る `candidates` を、その辺へ入れる（`bodies` にも足す）。1 つでも入れたら
+ * 真。1〜2 点で世界を一周する輪には入れない（{@link midEdgeIndexOnRing}）。
+ */
+function insertMidEdge(ring: Ring, ids: VertexId[], bodies: Map<VertexId, Vertex>, candidates: readonly Vertex[]): boolean {
+  if (ring.circlingSide !== undefined && ids.length < 3) return false;
   const byLat = [...candidates].sort((a, b) => a.coordinate.lat - b.coordinate.lat);
   const firstAtOrAbove = (lat: number): number => {
     let lo = 0;

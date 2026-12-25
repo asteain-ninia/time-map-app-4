@@ -11,7 +11,7 @@
 
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import { LONGITUDE_PERIOD, unwrapRing, unwrapRingClosed } from '../geo/seam';
-import { hasLongEdge } from '../geo/long-edge';
+import { hasLongEdge, subdivideLongEdges } from '../geo/long-edge';
 import { quantizeCoordinate, QUANTIZE_SCALE, quantizeScalar, toCell } from '../geometry/quantize';
 import type { GeoRing } from '../geometry/types';
 
@@ -40,6 +40,27 @@ export function alongMeridian(
 /** 続けて並ぶ同じ極の頂点を、先頭の 1 つにまとめる。輪の終わりと始まりも続きと見る。 */
 export function mergedPoleCorners(ring: readonly WorldCoordinate[]): WorldCoordinate[] {
   return ring.filter((p, i) => !isPole(p) || ring[(i + ring.length - 1) % ring.length]!.lat !== p.lat);
+}
+
+/**
+ * 極に触れる角の、両隣の辺が経線に沿っているか。沿わない角は、平らな地図では斜めの辺に見え、極の読み方では経線に
+ * 沿って読まれるので、2 つの読み方で土地が違う。
+ */
+export function cornersFollowMeridians(ring: readonly WorldCoordinate[]): boolean {
+  return ring.every((p, i) => {
+    const q = ring[(i + 1) % ring.length]!;
+    return isPole(p) === isPole(q) || (toCell(q.lon) - toCell(p.lon)) % (2 * HALF_TURN_CELLS) === 0;
+  });
+}
+
+/**
+ * 普通の輪郭を、記録に書く点の並びにする。極に触れる角は、両隣の経線の上の極の点に開き、間は経度 180 度未満の間隔の
+ * 極の点でつなぐ。平らな地図での読み方と、角を 1 つにまとめる読み方が同じ土地になる。読めない輪は undefined。
+ */
+export function writtenCorners(points: readonly WorldCoordinate[]): readonly WorldCoordinate[] | undefined {
+  if (!points.some(isPole)) return points;
+  const developed = developedCorners(points);
+  return developed === undefined ? undefined : subdivideLongEdges([[developed]])[0]![0]!;
 }
 
 /** 輪が極で進む経度（目盛りの整数。触れる角ごとに 1 つ）から、点の並びだけで内側が決まるかを答える。 */

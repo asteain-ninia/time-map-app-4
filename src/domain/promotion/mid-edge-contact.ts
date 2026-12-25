@@ -26,8 +26,11 @@ export const LAT_MARGIN_DEG = 1e-6;
  * （最後は先頭へ戻る）。`p` がその輪のどれかの頂点と同じ点にあるなら、辺の途中ではないので -1。同じ点かは、
  * 辺の途中の判定（`liesMidEdge`。経度を `p` の周へ寄せる）と同じく継ぎ目をまたいで読む（`samePointAcrossSeam`。
  * 開発ガイド §5.107）。体の無い頂点の辺は見ない。
+ *
+ * 1〜2 点で世界を一周する輪は -1。辺が半周以上になりうるので短いほうで読めず、途中に点を足すと一周しなくなる。
  */
 export function midEdgeIndexOnRing(p: WorldCoordinate, ring: Ring, store: VertexStore): number {
+  if (ring.circlingSide !== undefined && ring.vertexIds.length < 3) return -1;
   const coords: (WorldCoordinate | undefined)[] = ring.vertexIds.map((id) => getVertex(store, id)?.coordinate);
   if (coords.some((c) => c !== undefined && samePointAcrossSeam(c, p))) return -1;
   const n = coords.length;
