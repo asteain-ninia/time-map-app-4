@@ -243,9 +243,10 @@ describe('書き込みが例外で終わったときも、店はディスクに�
     const writeGate = new Promise<void>((done) => { gates.write = done; });
     const port: AppSettingsPrefsPort = {
       readAppPrefs: async () => {
+        const atStart = disk; // 読んだ値の応答だけが遅れる（後の書き込みは入らない）。
         await readGate;
         if (readFails) throw new Error('読めない');
-        return disk;
+        return atStart;
       },
       writeAppPrefs: async (patch) => {
         await writeGate;
@@ -260,6 +261,22 @@ describe('書き込みが例外で終わったときも、店はディスクに�
     await flush();
     await flush();
   };
+
+  it('読み終える前に書けた値があれば、遅れて届いた古い読み取りの値ではなく、書けた値へ戻す', async () => {
+    const store = makeStore();
+    const mem = throwingPort({ ...DEFAULT_APP_PREFS, snapDistancePx: 50 }, ['ok', 'throw']);
+    const stop = startAppSettingsSync(store, mem.port, vi.fn());
+    mem.releaseWrite();
+    store.getState().updateAppSetting('snapDistancePx', 33);
+    await settle();
+    store.getState().updateAppSetting('snapDistancePx', 12);
+    await settle();
+    mem.releaseRead();
+    await settle();
+    expect(mem.disk().snapDistancePx).toBe(33);
+    expect(store.getState().appSettings.snapDistancePx).toBe(33);
+    stop();
+  });
 
   it('先に書けた値へ戻し、理由を知らせる', async () => {
     const store = makeStore();

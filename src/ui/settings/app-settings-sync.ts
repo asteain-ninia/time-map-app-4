@@ -137,10 +137,11 @@ export function startAppSettingsSync<S>(
   /** 読み終えた（読めなかった）ときに店へ入れる。読み終わる前に変えた鍵は店の値を残す。 */
   const finishRead = (fromDisk: AppSettings): void => {
     read = true;
-    onDisk ??= fromDisk; // 先に終わった書き込みの答えのほうが新しい。
+    const disk = onDisk ?? fromDisk; // 先に終わった書き込みの答えのほうが新しい。
+    onDisk = disk;
     const current = store.getState().appSettings;
     store.getState().hydrateAppSettings({
-      ...fromDisk,
+      ...disk,
       ...Object.fromEntries([...changedBeforeRead].map((k) => [k, current[k]])),
     });
   };
@@ -153,7 +154,7 @@ export function startAppSettingsSync<S>(
     .catch(() => {
       // 主プロセスの口は読めなければ既定を返すので、ここへ来るのは口そのものが壊れたときだけ。
       // 始めの値に利用者の変更を重ねて動き、読み終えた印を立てる（ガイドが永久に出ない、を作らない）。
-      if (alive) finishRead(onDisk ?? initial);
+      if (alive) finishRead(initial);
     });
 
   return () => {
