@@ -1,24 +1,27 @@
-// 単一インスタンスロック（ユニット U3 / lost-update 根治）.
+// 単一インスタンスロック（U3、後勝ち保存による編集内容消失の根治）。
 //
-// アプリを二重起動して同じ .gimoza を開くと「後勝ち保存」で先の編集が消える。これが本
-// アプリ最後の既知データ損失経路（単一インスタンスロック欠如）だった。ユーザー裁定
-// (2026-07-25) により v3(time-map-app-3 src/main/index.ts + src/main/projectOpen.ts)
-// 同型で実装する。挙動:
-//   - 起動最初期に app.requestSingleInstanceLock() を呼ぶ。取れなければ **ウィンドウを
-//     1 枚も作る前に** app.quit()（2つ目のプロセスは静かに終了）。
-//   - 取れたら second-instance で既存ウィンドウを前面化する（minimized なら restore →
-//     focus）。§7.4 非目標（OS 関連付け起動なし）のため argv の .gimoza パス処理は不要 —
-//     v3 の findProjectPathArg / sendProjectPathToWindow 分岐は持ち込まず focus のみ。
+// アプリを二重起動して同じ `.gimoza` を開くと、後の保存によって先の編集が消える。
+// これが本アプリで既知の最後のデータ損失経路（単一インスタンスロックの欠如）だった。
+// 利用者裁定（2026-07-25）により、v3（`time-map-app-3` の `src/main/index.ts` と
+// `src/main/projectOpen.ts`）と同型で実装する。動作は次のとおりである。
 //
-// この単位は Electron を import しない純粋ロジック（開発ガイド §5.41 — main のロジックは
-// Electron-free に置き、合成ルート(index.ts)だけが実物の app / BrowserWindow を束縛する）。
-// 共有 userData 環境（E2E/SMOKE）でロックをスキップするか否かは合成ルートが `skipLock`
-// で渡す（Playwright の _electron.launch は --user-data-dir を渡さない = 既定 userData
-// 共有なので、ロックすると worker 同士が殺し合う。理由は index.ts の結線点コメント参照）。
+// - 起動の最初期に `app.requestSingleInstanceLock()` を呼ぶ。
+//   取得できなければ、ウィンドウを 1 枚も作る前に `app.quit()` を呼び、2 つ目のプロセスを静かに
+//   終了する。
+// - 取得できたら `second-instance` で既存ウィンドウを前面化する。
+//   最小化されていれば `restore` してから `focus` を呼ぶ。
+//   §7.4 非目標（OS のファイル関連付け起動なし）のため `argv` の `.gimoza` パス処理は不要であり、
+//   v3 の `findProjectPathArg` と `sendProjectPathToWindow` の分岐は持ち込まず `focus` だけを行う。
+//
+// このモジュールは Electron を import しない純粋なロジックである（開発ガイド §5.41）。
+// メインプロセスのロジックは Electron に依存させず、合成ルート（`index.ts`）だけが実物の `app` と
+// `BrowserWindow` を接続する。共有 `userData` 環境（E2E/SMOKE）でロックをスキップするかどうかは、
+// 合成ルートが `skipLock` で渡す。`userData` を共有する起動どうしがロックを取ると、
+// 互いに終了させてしまうためである。詳細は `index.ts` の接続箇所の注釈を参照すること。
 
 /**
- * Electron の `app` に対する最小の継ぎ目（requestSingleInstanceLock / quit /
- * second-instance 登録だけ）。合成ルートだけが実物を渡し、テストはフェイクで駆動する。
+ * Electron の `app` に対する最小のインターフェース（`requestSingleInstanceLock`、`quit`、
+ * `second-instance` の登録のみ）。合成ルートだけが実物を渡し、テストはフェイクで実行する。
  */
 export interface SingleInstanceApp {
   requestSingleInstanceLock(): boolean;
@@ -27,8 +30,8 @@ export interface SingleInstanceApp {
 }
 
 /**
- * 前面化に必要な `BrowserWindow` の構造的部分集合（v3 projectOpen.ts の
- * ProjectOpenWindow 相当だが、.gimoza パス送出を除いた reveal 専用の最小形）。
+ * 前面化に必要な `BrowserWindow` の構造的部分集合。v3 `projectOpen.ts` の `ProjectOpenWindow` に
+ * 相当するが、`.gimoza` パス送出を除いた前面化専用の最小形である。
  */
 export interface RevealableWindow {
   isMinimized(): boolean;
@@ -37,8 +40,9 @@ export interface RevealableWindow {
 }
 
 /**
- * 既存ウィンドウを前面化する（v3 revealProjectOpenWindow 同型）。最小化されていれば
- * **restore してから** focus する — focus だけだとタスクバーに畳まれたままで前面に出ない。
+ * 既存ウィンドウを前面化する（v3 の `revealProjectOpenWindow` と同型）。
+ * 最小化されていれば `restore` してから `focus` を呼ぶ。
+ * `focus` だけではタスクバーに最小化されたままになり前面に出ない。
  */
 export function revealWindow(window: RevealableWindow): void {
   if (window.isMinimized()) {
@@ -48,29 +52,30 @@ export function revealWindow(window: RevealableWindow): void {
 }
 
 export interface AcquireSingleInstanceOptions {
-  /** 実物（合成ルート）またはフェイク（テスト）の app 継ぎ目。 */
+  /** 実物（合成ルート）またはフェイク（テスト）の `app` インターフェース。 */
   readonly app: SingleInstanceApp;
   /**
-   * true なら **ロックを一切取らない**（requestSingleInstanceLock を呼ばない）。共有
-   * userData の E2E/SMOKE 用の脱出口: 既定 userData を共有する複数 Electron 起動で
-   * ロックすると互いを殺すため。製品挙動（skipLock=false）は変えない。
+   * `true` の場合はロックを一切取得しない（`requestSingleInstanceLock` を呼ばない）。
+   * `userData` を共有して複数の Electron を起動する E2E/SMOKE 用の設定である。
+   * ロックを有効にすると互いに終了させてしまうためスキップする。
+   * 製品時の動作（`skipLock=false`）は変わらない。
    */
   readonly skipLock: boolean;
-  /** 2つ目の起動を検知したとき（second-instance）に走らせる前面化導線。 */
+  /** 2 つ目の起動を検出したとき（`second-instance`）に実行する前面化処理。 */
   readonly onSecondInstance: () => void;
-  /** 観測用ログ（コンソール等）。任意。 */
+  /** 観測用ログの出力関数（コンソールなど）。任意。 */
   readonly log?: (message: string) => void;
 }
 
 /**
- * 単一インスタンスロックを取得（または共有 userData ではスキップ）する。
+ * 単一インスタンスロックを取得する。共有 `userData` 環境ではスキップする。
  *
- * @returns このプロセスが起動を継続すべきなら `true`、他インスタンスが既にロックを
- *   保持していて中止（既に `app.quit()` 済み）なら `false`。呼び出し側は `false` の
- *   ときウィンドウ生成・whenReady 経路へ進んではならない。
+ * @returns このプロセスが起動を継続すべきなら `true`、他インスタンスが既にロックを保持していて
+ * 中止する場合（既に `app.quit()` 済み）は `false`。呼び出し側は `false` のときウィンドウ生成や
+ * `whenReady` の処理へ進んではならない。
  *
- * 不変条件: ロック未取得時の `app.quit()` は **ウィンドウ生成前** に起きるため、
- * FR-107 close ガードは一切関与しない（ガードは createWindow で window に貼られる）。
+ * 不変条件: ロック未取得時の `app.quit()` はウィンドウ生成前に実行されるため、
+ * FR-107 の終了確認ガードは一切関与しない。このガードは `createWindow` でウィンドウに設定される。
  */
 export function acquireSingleInstanceLock(options: AcquireSingleInstanceOptions): boolean {
   const { app, skipLock, onSecondInstance, log } = options;
@@ -82,13 +87,13 @@ export function acquireSingleInstanceLock(options: AcquireSingleInstanceOptions)
 
   const gotLock = app.requestSingleInstanceLock();
   if (!gotLock) {
-    // 2つ目のプロセス: 静かに終了する。ウィンドウ生成前なので close ガードは無関与。
+    // 2 つ目のプロセスは静かに終了する。ウィンドウ生成前のため、終了確認ガードは関与しない。
     log?.('[single-instance] another instance holds the lock; quitting this one');
     app.quit();
     return false;
   }
 
-  // 1つ目のプロセス: 以後の二重起動を前面化に振り替える。
+  // 1 つ目のプロセスでは、以後の二重起動を前面化処理に切り替える。
   app.on('second-instance', onSecondInstance);
   return true;
 }

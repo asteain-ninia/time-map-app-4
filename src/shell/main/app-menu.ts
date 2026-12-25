@@ -1,41 +1,42 @@
-// Electron 既定アプリケーションメニューの無効化（データ損失リスクの根治）.
+// Electron の既定アプリケーションメニューを無効化する（データ損失リスクの解消）。
 //
-// 既定メニューを放置すると、Electron/Chromium 側のロールが以下のアクセラレータを
-// **アプリより先に** 所有する（実測）:
-//   - Ctrl+R / Ctrl+Shift+R = リロード → **編集中プロジェクトが吹き飛ぶ**（未保存確認も
-//     出ない）。データ損失の直接原因。
-//   - Ctrl+W = ウィンドウを閉じる → 未保存確認を経ずに閉じる一経路。
-//     ⚠️ 責務の境界: この単位が塞ぐのは「Ctrl+W というキーの所有権」だけ。× / Alt+F4 /
-//     タスクバー / OS シャットダウンの未保存確認は FR-107 close ブリッジ
-//     (main/close-guard.ts + createWindow の `window.on('close')`) が担当する。
-//     どちらが欠けても別経路が空くので、両方が必要。
-//   - Ctrl+0 / Ctrl+= / Ctrl+- = **ページ** ズーム → CSS px 尺度が変わり FR-16 の
-//     座標対応（画面 px ↔ 経緯度）と地図ズームの単一真実源が壊れる。
-//   - Ctrl+Shift+I = DevTools。
-// アプリは `autoHideMenuBar: true` かつ自前のメニューバー（FR-111）を primary surface と
-// して持つので、既定メニューは冗長かつ有害である。
+// 既定メニューを放置すると、Electron/Chromium 側のロールが以下のアクセラレータをアプリより先に
+// 処理する（実測済み）。
+// - Ctrl+R / Ctrl+Shift+R: リロード。未保存確認が出ず、編集中のプロジェクトが破棄される。
+//   データ損失の直接原因である。
+// - Ctrl+W: ウィンドウを閉じる。未保存確認を経ずに閉じる経路になる。
+//   責務の境界として、このモジュールが防ぐのは Ctrl+W キーの所有権だけである。
+//   × ボタン、Alt+F4、タスクバー、OS シャットダウン時の未保存確認は FR-107 close ブリッジ
+//   （main/close-guard.ts と createWindow の `window.on('close')`）が担当する。
+//   どちらが欠けても別経路が空くため、両方が必要である。
+// - Ctrl+0 / Ctrl+= / Ctrl+-: ページズーム。CSS px の尺度が変わり、FR-16 の座標対応（画面 px と経緯
+//   度）および地図ズームの単一真実源が壊れる。
+// - Ctrl+Shift+I: DevTools。
 //
-// この単位は「どのアプリケーションメニューを入れるか」の判断だけを持つ純粋ロジックで、
-// Electron を import しない（開発ガイド §5.41 — main のロジックは Electron-free に置き、
-// 合成ルートだけが実物を束縛する）。
+// このアプリは `autoHideMenuBar: true` で自前のメニューバー（FR-111）を主たる操作面として持つため、
+// 既定メニューは冗長かつ有害である。
+//
+// このモジュールはどのアプリケーションメニューを設定するかの判断だけを持つ純粋ロジックであり、
+// Electron を import しない（開発ガイド §5.41）。メインプロセスのロジックを Electron 非依存に保ち、
+// 合成ルートだけが実物を結び付ける。
 //
 // 方針:
-//   - win32 / linux: **メニューを一切入れない**（`null`）。テキスト編集の
-//     Ctrl+C/V/X/A は Chromium のネイティブ編集コマンドが処理するのでメニュー由来では
-//     なく、クリップボードは退行しない（e2e/app-menu.spec.ts で実測固定）。
-//   - darwin: mac は Cmd 系のキー配送がアプリメニューに依存するため、**最小メニュー**
-//     （`appMenu` = 終了等 / `editMenu` = コピー・貼り付け等）だけを残す。`viewMenu`
-//     (リロード / ページズーム / DevTools) と `windowMenu` (Cmd+W) は入れない。
+// - win32 / linux: メニューを一切設定しない（`null`）。テキスト編集の Ctrl+C/V/X/A は Chromium の
+//   ネイティブ編集コマンドが処理するためメニュー由来ではなく、クリップボード操作は退行しない
+//   （e2e/app-menu.spec.ts で実測固定済み）。
+// - darwin: macOS は Cmd 系のキー配送がアプリメニューに依存するため、最小メニュー（`appMenu` の終了
+//   等と `editMenu` のコピー・貼り付け等）だけを残す。`viewMenu`（リロード、ページズーム、
+//   DevTools）と `windowMenu`（Cmd+W）は含めない。
 //
-// どちらの分岐でも、テンプレートに現れてよいロールは {@link ALLOWED_MENU_ROLES} の
-// ホワイトリストに限る（将来 viewMenu 等が紛れ込んで Ctrl+R が復活しないよう固定）。
+// どちらの分岐でも、テンプレートに含めてよいロールは {@link ALLOWED_MENU_ROLES} の許可リストに
+// 限る。将来 viewMenu などが紛れ込んで Ctrl+R が復活するのを防ぐためである。
 
-/** アプリケーションメニューに入れてよいロール（クリップボード/終了のみ）。 */
+/** アプリケーションメニューに含めてよいロール（クリップボードと終了のみ）。 */
 export const ALLOWED_MENU_ROLES = ['appMenu', 'editMenu'] as const;
 
 export type AllowedMenuRole = (typeof ALLOWED_MENU_ROLES)[number];
 
-/** ロールだけの最小メニュー項目（click ハンドラを持たないので Electron 型に依存しない）。 */
+/** ロールだけを持つ最小のメニュー項目。click ハンドラを持たないため、Electron の型に依存しない。 */
 export interface RoleMenuEntry {
   readonly role: AllowedMenuRole;
 }
@@ -43,8 +44,8 @@ export interface RoleMenuEntry {
 export type ApplicationMenuTemplate = readonly RoleMenuEntry[];
 
 /**
- * そのプラットフォームで設定すべきアプリケーションメニューのテンプレート。
- * `null` = 「メニューを設定しない」（= `Menu.setApplicationMenu(null)`）。
+ * 対象プラットフォームで設定すべきアプリケーションメニューのテンプレート。
+ * `null` はメニューを設定しない（`Menu.setApplicationMenu(null)`）ことを示す。
  */
 export function applicationMenuTemplate(platform: NodeJS.Platform): ApplicationMenuTemplate | null {
   if (platform === 'darwin') {
@@ -54,8 +55,8 @@ export function applicationMenuTemplate(platform: NodeJS.Platform): ApplicationM
 }
 
 /**
- * Electron の `Menu` に対する最小の継ぎ目。合成ルート（main/index.ts）だけが実物を
- * 渡し、この単位はテストからフェイクで駆動できる。
+ * Electron の `Menu` に対する最小限のインターフェース。合成ルート（main/index.ts）だけが実物を
+ * 渡し、このモジュールはテストから代替実装で検証できる。
  */
 export interface ApplicationMenuApi<TMenu> {
   buildFromTemplate(template: ApplicationMenuTemplate): TMenu;
@@ -63,8 +64,8 @@ export interface ApplicationMenuApi<TMenu> {
 }
 
 /**
- * 既定メニューを置き換える（= 無効化する）。**必ず** `setApplicationMenu` を1回呼ぶ:
- * 呼ばない限り Electron の既定メニューが生き残り、Ctrl+R が編集中データを破棄できる。
+ * 既定メニューを置き換えて無効化する。必ず `setApplicationMenu` を 1 回呼ぶ。
+ * 呼ばない限り Electron の既定メニューが残り、Ctrl+R で編集中のデータが破棄される。
  */
 export function installApplicationMenu<TMenu>(
   api: ApplicationMenuApi<TMenu>,
@@ -74,16 +75,19 @@ export function installApplicationMenu<TMenu>(
   api.setApplicationMenu(template === null ? null : api.buildFromTemplate(template));
 }
 
-// --- dev 限定 DevTools バインド ----------------------------------------------
+// --- dev 限定 DevTools バインド ---------------------------------------------
 //
-// 既定メニューを外した副作用: `toggleDevTools` ロール(Ctrl+Shift+I)が **唯一の** DevTools
-// 導線だったため、`npm run dev` でもレンダラを覗く手段が無くなる（Electron は F12 を既定
-// バインドしない — あれは Chrome ブラウザ側の挙動）。製品ビルドでは閉鎖したままにしたいので、
-// **dev サーバ経由で起動したときだけ** 単発のキーバインドで戻す。
-// `ALLOWED_MENU_ROLES` に `viewMenu` を戻すのは reload / ページズームが復活するので **不可**。
-// 判定はここ（純粋）、`openDevTools` の呼び出しは合成ルート（main/index.ts）。
+// 既定メニューを外した結果、唯一の DevTools 導線だった `toggleDevTools` ロール（Ctrl+Shift+I）が
+// 無くなり、`npm run dev` でもレンダラーを確認する手段が無くなる。
+// Electron は F12 を既定で割り当てていない（これは Chrome ブラウザ側の挙動である）。
+// 製品ビルドでは無効のままにするため、dev サーバー経由で起動したときだけ単発のキーバインドで
+// 復元する。`ALLOWED_MENU_ROLES` に `viewMenu` を戻すとリロードやページズームが復活するため
+// 不可とする。判定はこのモジュールの純粋な処理に置き、`openDevTools` の呼び出しは合成ルート
+// （main/index.ts）が行う。
 
-/** `before-input-event` が渡すキー入力の必要最小形（Electron の `Input` の構造的部分集合）。 */
+/**
+ * `before-input-event` が渡すキー入力の必要最小限の型。Electron の `Input` の構造的部分集合である。
+ */
 export interface KeyInputLike {
   readonly type: string;
   readonly key: string;
@@ -93,16 +97,17 @@ export interface KeyInputLike {
 }
 
 /**
- * DevTools バインドを入れてよいか。判定は index.ts が load 先の分岐に使っているものと
- * 同じ `ELECTRON_RENDERER_URL`（= dev サーバ起動）という単一の真実源に従う。
+ * DevTools バインドを有効にしてよいかを判定する。index.ts が読み込み先の分岐に使う
+ * `ELECTRON_RENDERER_URL`（dev サーバー起動の有無）という単一の真実源に従う。
  */
 export function devToolsBindingEnabled(devServerUrl: string | undefined): boolean {
   return devServerUrl !== undefined && devServerUrl !== '';
 }
 
 /**
- * その入力が DevTools 切り替えか（Ctrl/Cmd+Shift+I または F12）。`keyDown` のみを見るので
- * 1打鍵で二重に発火しない。アプリ自身が持つ chord（Ctrl+Z / Ctrl+F / F5 …）は拾わない。
+ * 入力が DevTools 切り替え（Ctrl/Cmd+Shift+I または F12）かを判定する。
+ * `keyDown` のみを見るため、1 回の打鍵で二重に発火しない。
+ * アプリ自身が持つショートカット（Ctrl+Z、Ctrl+F、F5 など）には反応しない。
  */
 export function isDevToolsChord(input: KeyInputLike): boolean {
   if (input.type !== 'keyDown') return false;

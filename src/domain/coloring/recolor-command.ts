@@ -1,27 +1,26 @@
-// U33 recolor-command adapter: compose a structural change (分割・結合・共有境界
-// 成立／解消) and its auto-recolor side-effect into a SINGLE indivisible undo unit
-// (FR-94 / 教訓 5.20 / 5.23, U33 受け入れ基準1・6).
+// U33 の再配色コマンドのアダプターである。構造変更（分割・結合・共有境界の成立と解消）と、
+// それに付随する自動再配色を、分割できない 1 つの元に戻す単位に合成する（FR-94、教訓 5.20 / 5.23、
+// U33 受け入れ基準1・6）。
 //
-// WHY THIS LIVES IN U33 (spec §依存 行90 / 教訓 5.33 / 5.34):
-//   The concrete full-state root (U03/U08) and the structural commands (U26 分割 /
-//   U30 結合) own their own state shapes. Rather than reach into them, U33 cuts a
-//   MINIMAL type boundary (a `FeatureColorPort<S>` adapter) here: a structural
-//   command produces the new state; this module reads the auto-color-enabled
-//   features + the before/after adjacency through the port, decides whether to
-//   recolor by RESULT STATE (`recolorSignature`, never a call-path flag — 教訓 5.6),
-//   computes the deterministic plan (`computeColorPlan`), writes it back via
-//   `applyAutoColors`, and packages BOTH steps as one `createStateSwapCommand`
-//   (U12). The boundary is fixed by both-side contract tests.
+// U33 に置く理由（仕様書 §依存 行90、教訓 5.33 / 5.34）: 状態全体の具体的なルート（U03 / U08）と、
+// 構造変更のコマンド（U26 の分割、U30 の結合）は、それぞれ自身の状態構造を持つ。
+// U33 はそれらの内部表現に踏み込まず、`FeatureColorPort<S>` アダプターによる最小限の型境界をここに
+// 設ける。構造変更コマンドが新しい状態を返し、このモジュールはポート経由で自動配色の対象地物と変更
+// 前後の隣接関係を読み取る。再配色を行うかどうかは、呼び出し経路のフラグではなく結果状態
+// （`recolorSignature`）で判定する（教訓 5.6）。その後、`computeColorPlan` で決定的な配色計画を
+// 計算し、`applyAutoColors` で書き戻して、両方の手順を U12 の `createStateSwapCommand` 1
+// つにまとめる。この境界は、両側の契約テストで固定している。
 //
-// SINGLE UNDO UNIT (FR-94): the returned command is a composite — structure and
-// recolor are evaluated on the baseline before capture; undo/redo restore the exact roots; the
-// color change can never be undone independently of the structure that caused it
-// ("配色だけが別アンドゥ単位にならない", AC6). When adjacency did NOT change the
-// composite degrades to the structural command alone (no spurious recolor unit).
+// 単一の元に戻す単位（FR-94）: 返すコマンドは合成コマンドである。
+// 構造変更と再配色は、保持する前に基準状態で評価する。元に戻す／やり直すでは、
+// 変更前後のルート状態をそのまま復元する。色の変更だけを、その原因となった構造変更から独立して元に
+// 戻すことはできない（「配色だけが別アンドゥ単位にならない」、受け入れ基準6）。
+// 隣接関係が変わっていない場合、不要な再配色単位を作らないよう、構造変更コマンドだけをそのまま
+// 返す。
 //
-// PURITY (受け入れ基準6): the composed command captures the immutable before/after
-// roots at build time and replays them deterministically in execute/undo/redo,
-// matching the U26/U30 commands' "record then replay, never re-mint" discipline.
+// 純粋性（受け入れ基準6）: 合成されたコマンドは、構築時に不変の変更前後のルート状態を保持する。
+// execute・undo・redo ではそれを決定的に再生する。これは、U26・U30 のコマンドが採る「記録してから
+// 再生し、ID などを再生成しない」という方針にそろえている。
 
 import {
   type Command,
@@ -40,31 +39,35 @@ import { canonicalColor, computeColorPlan, type PeriodNeighbor } from './auto-co
 import { samePalette, type Palette } from './palette';
 
 export const RECOLOR_COMMAND_KIND = defineCommandKind('recolor');
-/** `Command.label` の内部の値（B7。画面の日本語は `ui/shell/command-result.ts` の写像表）。 */
+/**
+ * `Command.label` に設定する内部値（B7）。画面に表示する日本語は `ui/shell/command-result.ts` の
+ * 写像表で定義する。
+ */
 export const RECOLOR_COMMAND_LABEL = 'recolor';
 
 /**
- * The minimal state boundary the recolor adapter needs (教訓 5.33). The host
- * wires these to the real state root; both sides test against this port.
+ * 再配色アダプターが必要とする最小限の状態境界である（教訓 5.33）。
+ * 呼び出し側がこれらを実際の状態ルートに接続し、両側のテストがこのポートに対して検証を行う。
  *
- * `colorOf` reads a feature's current color info from the state; `withColor`
- * returns a NEW state with that feature's color replaced (pure, Immer-friendly).
- * `autoColorEnabledById` reports which features are auto-color targets so only
- * those are recolored (FR-101). The adapter never reaches past these.
+ * `colorOf` は状態から地物の現在の色情報を読む。`withColor` は、その地物の色を置き換えた新しい
+ * 状態を返す純粋な操作である（Immer と相性がよい）。`autoColorEnabledById` は、
+ * 自動配色の対象となる地物だけを塗り直すために、対象かどうかを返す（FR-101）。
+ * アダプターはこれらの操作を超えて状態にアクセスしない。
  */
 export interface FeatureColorPort<S> {
   colorOf(state: S, id: FeatureId): ColorInfo | null;
   withColor(state: S, id: FeatureId, color: ColorInfo): S;
   /**
-   * 並びの順に {@link withColor} を重ねたのと **同じ状態**を、まとめて 1 度で返す（任意）。
-   * 塗り直しは数千件を一度に書くことがあり、1 件ずつ書くと書くたびに状態全体を引き直す
-   * （4 回目のバグ狩りの 1-2）。持たない口では 1 件ずつ書く。
+   * 並びの順に {@link withColor} を重ねた場合と同じ状態を、まとめて 1 度で返す任意の操作である。
+   * 塗り直しでは数千件を一度に書き込むことがあり、1 件ずつ書き込むと毎回状態全体を引き
+   * 直すことになる（4 回目のバグ狩りの 1-2）。この操作を持たないポートでは 1 件ずつ書き込む。
    */
   withColors?(state: S, writes: readonly FeatureColorWrite[]): S;
   autoColorEnabledById(state: S): ReadonlyMap<FeatureId, boolean>;
   /**
-   * `ids` の面について、{@link withColor} で書く色が効く期間に隣り合う面（任意。FR-101）。`range` が `'arrival'` なら、
-   * この確定で新しく居るようになった期間だけを見る。持たない口では、色を書く年の隣だけを避ける。
+   * `ids` の面情報について、{@link withColor} で書き込む色が有効な期間に隣り合う面情報を返す任意の
+   * 操作である（FR-101）。`range` が `'arrival'` の場合は、この確定で新しく存在するようになった
+   * 期間だけを見る。この操作を持たないポートでは、色を書き込む年の隣り合う面情報だけを避ける。
    */
   periodNeighbors?(
     state: S,
@@ -73,23 +76,26 @@ export interface FeatureColorPort<S> {
   ): ReadonlyMap<FeatureId, readonly PeriodNeighbor[]>;
 }
 
-/** {@link FeatureColorPort.periodNeighbors} が見る期間。`'whole'` は色が効く期間の全部。 */
+/**
+ * {@link FeatureColorPort.periodNeighbors} が参照する期間である。
+ * `'whole'` は色が有効な期間の全体を指す。
+ */
 export type PeriodRange = 'whole' | 'arrival';
 
-/** {@link FeatureColorPort.withColors} に渡す 1 件の色の書き込み。 */
+/** {@link FeatureColorPort.withColors} に渡す 1 件分の色の書き込みである。 */
 export interface FeatureColorWrite {
   readonly id: FeatureId;
   readonly color: ColorInfo;
 }
 
 /**
- * The before/after adjacency snapshots the recolor decision turns on (教訓 5.6).
+ * 再配色を行うかどうかの判定に使う、変更前後の隣接グラフである（教訓 5.6）。
  *
- * `previous` は遅延できる（B177）: 前グラフが要るのは「ほかの入力（対象集合・
- * パレット）が等しく、グラフ自体が等しいか・手動の隣の色が変わったか」を見る
- * ときだけなので、関数で渡せば発火が先に確定する確定では組まずに済む。
- * `null`（遅延する関数が返した場合も）は「グラフが違うことが既に分かっている」（節点や辺の集合が変わった等）
- * という意味で、発火側に倒す。
+ * `previous` は関数で遅延生成できる（B177）。前のグラフが必要になるのは、ほかの入力（対象集合と
+ * パレット）が等しく、グラフ自体が等しいか、手動配色の隣の色が変わったかを調べるときだけである。
+ * 関数で渡しておけば、発火が先に確定する確定処理では前のグラフを構築せずに済む。
+ * `null`（遅延生成の関数が `null` を返した場合も含む）は、節点や辺の集合が変わったなど、
+ * グラフの違いがすでに判明していることを示し、再配色を実行する側として扱う。
  */
 export interface AdjacencyTransition {
   readonly previous: AdjacencyGraph | (() => AdjacencyGraph | null) | null;
@@ -97,16 +103,18 @@ export interface AdjacencyTransition {
 }
 
 /**
- * The before/after resolved palette (FR-109). A palette change while auto-color is
- * ON must re-resolve every auto colour, so the palette is part of the recolor
- * trigger; `current` is also the palette the recolor writes from.
+ * 変更前後の解決済みパレットである（FR-109）。自動配色が有効な状態でパレットが変更されたときは、
+ * すべての自動配色を再計算する必要があるため、パレットも再配色の判定条件に含める。
+ * `current` は、再配色で書き込む色の元にもなる。
  */
 export interface PaletteTransition {
   readonly previous: Palette;
   readonly current: Palette;
 }
 
-/** A captured before/after color for one recolored feature (undo data, 教訓 5.20). */
+/**
+ * 再配色する 1 地物について保持した、変更前後の色情報である（元に戻すためのデータ、教訓 5.20）。
+ */
 interface ColorChange {
   readonly id: FeatureId;
   readonly before: ColorInfo;
@@ -115,16 +123,16 @@ interface ColorChange {
 
 function touchedResult(changes: readonly ColorChange[]): CommandResult {
   const ids: DomainId[] = changes.map((c) => asFeatureId(c.id));
-  // A recolor only ever touches features that already existed and still exist —
-  // nothing is created or deleted. `survived` == `touched` (教訓 5.23 対称通知).
+  // 再配色は既存でかつ存続する地物だけを対象とし、地物の作成や削除は行わない。
+  // そのため `survived` と `touched` は等しい（教訓 5.23 の対称通知）。
   return createCommandResult({ survived: ids });
 }
 
 /**
- * Build the pure recolor sub-command from a captured set of color changes. It
- * writes the `after` colors on execute/redo and the `before` colors on undo,
- * through the SAME port, so it is a deterministic replay (no re-computation, no
- * re-mint). Touched set is symmetric across execute/undo/redo (教訓 5.23).
+ * 保持した色変更の集合から、純粋な再配色のサブコマンドを作成する。
+ * 実行とやり直しでは `after` の色を、元に戻すでは `before` の色を同じポート経由で書き込むため、
+ * 再計算や再生成のない決定的な再生になる。対象集合は実行・元に戻す・やり直しで対称になる
+ * （教訓 5.23）。
  */
 function createColorChangeCommand<S>(
   port: FeatureColorPort<S>,
@@ -133,7 +141,8 @@ function createColorChangeCommand<S>(
   const result = touchedResult(changes);
   const afterWrites: readonly FeatureColorWrite[] = changes.map((c) => ({ id: c.id, color: c.after }));
   const beforeWrites: readonly FeatureColorWrite[] = changes.map((c) => ({ id: c.id, color: c.before }));
-  // まとめて書ける口ならまとめて書く（結果は 1 件ずつと同じ。口の約束）。
+  // 一括書き込みに対応しているポートならまとめて書き込む。
+  // 結果は 1 件ずつ書き込んだ場合と同じになるというポートの契約である。
   const writeAll = (state: S, writes: readonly FeatureColorWrite[]): S => {
     if (port.withColors !== undefined) return port.withColors(state, writes);
     let next = state;
@@ -152,10 +161,11 @@ function createColorChangeCommand<S>(
 }
 
 /**
- * `arrived` のうち、新しく居るようになった期間のどの隣とも塗りの色が違う面。塗り直しの対象から外し、手動の色と同じく
- * 隣が避ける色として扱う。記録のある色を書き換えると、その年に歴史の錨が増えるので、ぶつからない限り触らない。
- * 見る隣は、色を書く年の隣と、新しく居るようになった期間の途中から隣り合う面。`arrived` どうしがぶつかるときは、
- * 先の 1 面だけを残す。
+ * `arrived` のうち、新しく存在するようになった期間のどの隣り合う面情報とも塗りの色が異なる面情報を
+ * 返す。これらは塗り直しの対象から外し、手動の色と同じく、隣が避けるべき色として扱う。
+ * 記録のある色を書き換えると、その年に歴史の錨が増えるため、色が衝突しない限り変更しない。
+ * 判定に使う隣は、色を書き込む年の隣と、新しく存在するようになった期間の途中から隣り合う面
+ * 情報である。`arrived` 同士が衝突する場合は、先に走査した 1 面だけを残す。
  */
 function arrivedWithoutClash<S>(
   port: FeatureColorPort<S>,
@@ -176,7 +186,8 @@ function arrivedWithoutClash<S>(
   for (const id of graph.nodes) {
     if (!movable.has(id)) continue;
     const fill = fillOf(id);
-    // まだ残すと決まっていない `arrived` の隣は数えない（その隣の番で、こちらとぶつかるかを見る）。
+    // まだ残すと決まっていない `arrived` の隣は数えない。その隣の処理順で、こちらと衝突するかを
+    // 判定する。
     const counts = (n: FeatureId): boolean => !movable.has(n) || kept.has(n);
     const clashes =
       neighborsOf(graph, id).some((n) => counts(n) && fillOf(n) === fill) ||
@@ -187,11 +198,10 @@ function arrivedWithoutClash<S>(
 }
 
 /**
- * Compute the color changes the auto-recolor would make on `stateAfterStructure`,
- * given the resulting adjacency `current` and the resolved `palette`. Only
- * auto-color-enabled features whose fill/selected actually change are captured
- * (a feature already at its planned color is not "touched" — no ghost change).
- * Pure: it reads through the port and never mutates the state.
+ * `stateAfterStructure` と、結果の隣接グラフ `current`、解決済みパレット `palette` から、
+ * 自動再配色が行う色変更を計算する。自動配色が有効な地物のうち、塗り色または選択色が実際に
+ * 変わるものだけを記録する。すでに計画どおりの色になっている地物は、変更なしとして扱う。
+ * 純粋関数であり、ポート経由で状態を読み取るだけで状態を変更しない。
  */
 function planColorChanges<S>(
   port: FeatureColorPort<S>,
@@ -206,11 +216,11 @@ function planColorChanges<S>(
   for (const [id, on] of enabled) if (on) targets.add(id);
   for (const id of arrivedWithoutClash(port, stateAfterStructure, current, targets, arrived)) targets.delete(id);
 
-  // Manual (non-target) nodes are FIXED-COLOUR constraints (教訓 5.13): an auto
-  // target must not resolve to a manual neighbour's fill, so pin every non-target
-  // node's current fill (computeColorPlan consults only a target's real neighbours).
-  // Without this an auto feature whose palette index 0 colour equals a manual
-  // neighbour's fill would be coloured identically to it (FR-101 auto/manual回避).
+  // 手動配色（対象外）の節点は固定色の制約になる（教訓 5.13）。
+  // 自動配色の対象が手動配色の隣と同じ塗り色にならないよう、対象外の全節点の現在の塗り色を固定
+  // 色として渡す。`computeColorPlan` は、対象の実際の隣接節点だけを参照する。
+  // この処理がないと、パレットの先頭色が手動配色の隣の色と同じ自動配色地物が、
+  // 隣と同じ色になってしまう（FR-101 の自動／手動の衝突回避）。
   const pinnedFillByNode = new Map<FeatureId, string>();
   for (const id of current.nodes) {
     if (targets.has(id)) continue;
@@ -218,7 +228,8 @@ function planColorChanges<S>(
     if (info !== null) pinnedFillByNode.set(id, info.fillColor);
   }
 
-  // 保ってよい面（前から自動配色の面で、パレットが変わっていない）は、いまの色を渡す。
+  // 色を維持してよい面情報（以前から自動配色の面で、パレットが変わっていないもの）には、
+  // 現在の色を渡す。
   const keepFillById = new Map<FeatureId, string>();
   if (keepable !== undefined) {
     for (const id of targets) {
@@ -235,14 +246,14 @@ function planColorChanges<S>(
   const changes: ColorChange[] = [];
   for (const [id, featurePlan] of plan) {
     const before = port.colorOf(stateAfterStructure, id);
-    if (before === null) continue; // target not present in the state — skip.
+    if (before === null) continue; // 対象が状態に存在しないため飛ばす。
     const after = applyAutoColors(before, featurePlan.fillColor, featurePlan.selectedColor);
     if (
       after.fillColor === before.fillColor &&
       after.selectedColor === before.selectedColor &&
       after.autoColorEnabled === before.autoColorEnabled
     ) {
-      continue; // already at the planned color — not a change.
+      continue; // すでに計画どおりの色なので変更として扱わない。
     }
     changes.push({ id, before, after });
   }
@@ -250,13 +261,13 @@ function planColorChanges<S>(
 }
 
 /**
- * 塗り直しの発火判定の部品（教訓 5.6）。結果が依存するのは、隣り合いのグラフ、
- * 自動配色の対象集合、パレット、対象に隣接する手動面の固定色の 4 つで、どれか
- * 1 つでも違えば結果が変わりうるので塗り直す。逆に全部等しければ塗り直さない
- * （時刻移動・頂点の座標移動で塗り直さない。教訓 5.25）。
+ * 再配色を実行するかどうかを判定するための部品である（教訓 5.6）。
+ * 結果が依存するのは、隣接グラフ、自動配色の対象集合、パレット、対象に隣接する手動配色の面の固定
+ * 色の 4 つである。どれか 1 つでも異なれば結果が変わりうるため再配色する。
+ * すべて等しければ再配色しない（時刻移動や頂点の座標移動では再配色しない、教訓 5.25）。
  *
- * B177: 署名文字列を前後で作って比べる代わりに部品ごとに安い順に比べ、発火が
- * 確定した時点で前グラフ（遅延されていれば構築そのもの）を省く。
+ * B177: 変更前後で署名文字列を作って比較する代わりに、部品ごとにコストの安い順で比較する。
+ * 発火が確定した時点で、前のグラフの比較（遅延されている場合は構築自体）を省く。
  */
 function targetSetOf<S>(port: FeatureColorPort<S>, state: S): ReadonlySet<FeatureId> {
   const targets = new Set<FeatureId>();
@@ -270,7 +281,10 @@ function sameIdSet(a: ReadonlySet<FeatureId>, b: ReadonlySet<FeatureId>): boolea
   return true;
 }
 
-/** 対象に隣接する手動面の固定色（対象から遠い手動面の色替えでは発火させない）。 */
+/**
+ * 対象に隣接する手動配色の面の固定色を返す。対象から遠い手動配色の面の色替えでは再配色を
+ * 発火させない。
+ */
 function pinnedFillsOf<S>(
   graph: AdjacencyGraph,
   targets: ReadonlySet<FeatureId>,
@@ -303,7 +317,7 @@ function samePinned(
   return true;
 }
 
-/** 塗り直しの入力のどれかが前後で変わったか（変われば発火）。 */
+/** 再配色の入力のいずれかが変更前後で変わったかどうかを返す。変わった場合は再配色を発火させる。 */
 function recolorInputChanged<S>(
   transition: AdjacencyTransition,
   palettes: PaletteTransition,
@@ -311,19 +325,20 @@ function recolorInputChanged<S>(
   baseline: S,
   afterStructure: S,
 ): boolean {
-  // パレット・対象集合は前グラフなしで比べられる。違えば発火確定（B177）。
+  // パレットと対象集合は前のグラフなしで比較できる。異なれば発火が確定する（B177）。
   if (!samePalette(palettes.previous, palettes.current)) return true;
   const beforeTargets = targetSetOf(port, baseline);
   const afterTargets = targetSetOf(port, afterStructure);
   if (!sameIdSet(beforeTargets, afterTargets)) return true;
-  // 節点の集合が変わった等、グラフが違うと既に分かっている形。
+  // 節点集合が変わったなど、グラフが異なることがすでに分かっている場合である。
   if (transition.previous === null) return true;
   const previous =
     typeof transition.previous === 'function' ? transition.previous() : transition.previous;
   if (previous === null || (previous !== transition.current && previous.signature !== transition.current.signature)) {
     return true;
   }
-  // グラフが等しいので、残りは手動の隣の固定色だけ（前後とも同じグラフで列挙できる）。
+  // グラフが等しいため、残りの確認対象は手動配色の隣の固定色だけである。
+  // 前後とも同じグラフで列挙できる。
   return !samePinned(
     pinnedFillsOf(previous, beforeTargets, port, baseline),
     pinnedFillsOf(transition.current, afterTargets, port, afterStructure),
@@ -331,29 +346,28 @@ function recolorInputChanged<S>(
 }
 
 /**
- * Compose a structural command with its auto-recolor into ONE undo unit (FR-94).
+ * 構造変更コマンドと自動再配色を、1 つの元に戻す単位に合成する（FR-94）。
  *
- * The recolor runs IFF a recolor INPUT changed between before and after — adjacency
- * (分割・結合・共有境界), the auto-color TARGET SET (FR-100 OFF→ON 即再配色), the
- * PALETTE (FR-109 change while ON), or a manual neighbour's FIXED colour — judged by
- * comparing {@link recolorSignature} of the two states (教訓 5.6: result state, not
- * call path; NOT the adjacency signature alone). When it fires, the structural
- * command's resulting state is recolored deterministically and BOTH steps become a
- * single `createCompositeCommand`: undo reverts color then structure atomically.
- * When no recolor input changed (a time-move / plain vertex move keeps every one of
- * them equal) the structural command is returned unwrapped — no separate color unit
- * (教訓 5.25 範囲を広げない).
+ * 再配色は、変更前後で再配色の入力が変わった場合にだけ実行する。
+ * 入力とは、隣接関係（分割・結合・共有境界）、自動配色の対象集合（FR-100 の OFF→ON による即時再
+ * 配色）、パレット（FR-109 の有効中の変更）、手動配色の隣の固定色の 4 つである。
+ * 判定は、呼び出し経路ではなく 2 つの状態の {@link recolorSignature} の比較で行う（教訓 5.6、
+ * 隣接グラフの署名だけではない）。発火する場合、構造変更コマンドの結果状態に対して決定的に再
+ * 配色し、両手順を 1 つの `createCompositeCommand` にまとめる。
+ * 元に戻すと、色と構造変更を不可分に巻き戻す。入力が 1 つも変わっていない場合（時刻移動や通常の頂点
+ * 移動ではすべて等しい）、構造変更コマンドを包まずにそのまま返し、別個の色の元に戻す単位を作らない
+ * （教訓 5.25、範囲を広げない）。
  *
- * @param structural  the structural command (U26 split / U30 merge / shared-
- *                    boundary / property style edit), already built.
- * @param baseline    the state BEFORE the structural command (its undo target).
- * @param transition  the before/after adjacency snapshots (from U10/U11).
- * @param palettes    the before/after resolved palette (settings / FR-109); the
- *                    `current` one is what the recolor writes from.
- * @param port        the feature-color boundary adapter (教訓 5.33).
- * @param label       optional composite label (defaults to the structural label).
- * @param arrived     この確定でその年に居るようになった、前から記録のある面（存続期間の編集）。新しい面と違い、
- *                    新しく居るようになった期間の隣とぶつからなければ色を保つ。ぶつかれば、こちらの色が変わる。
+ * @param structural 作成済みの構造変更コマンド（U26 の分割、U30 の結合、共有境界、
+ * プロパティのスタイル編集）。
+ * @param baseline 構造変更コマンド適用前の状態（元に戻す先）。
+ * @param transition 変更前後の隣接グラフ（U10 / U11 から渡される）。
+ * @param palettes 変更前後の解決済みパレット（設定、FR-109）。再配色には `current` を使う。
+ * @param port 地物の色に関する境界アダプター（教訓 5.33）。
+ * @param label 合成コマンドのラベル（任意。省略時は構造変更コマンドのラベルを使う）。
+ * @param arrived この確定でその年に存在するようになった、以前から記録のある面情報（存続期間の
+ * 編集）。新しい面情報とは異なり、新しく存在するようになった期間の隣と衝突しなければ色を維持する。
+ * 衝突する場合はこちらの色が変わる。
  */
 export function composeWithRecolor<S>(
   structural: Command<S>,
@@ -364,32 +378,33 @@ export function composeWithRecolor<S>(
   label?: string,
   arrived: ReadonlySet<FeatureId> = new Set(),
 ): Command<S> {
-  // Determine the post-structure state to plan the recolor against. Building the
-  // changes here (at compose time) keeps execute/undo/redo a pure replay; the
-  // structural command is pure so executing it once to inspect is safe.
+  // 再配色の計画を立てるため、構造変更後の状態を求める。合成時に変更内容を構築することで、
+  // execute・undo・redo を純粋な再生に保てる。構造変更コマンドは純粋なので、
+  // 確認のために 1 回実行しても安全である。
   const structuralOutcome = structural.execute(baseline);
   const afterStructure = structuralOutcome.state;
 
   if (!recolorInputChanged(transition, palettes, port, baseline, afterStructure)) {
-    // No recolor input changed → no recolor → no extra undo unit (教訓 5.6 / 5.25).
+    // 再配色の入力が変わっていないため、再配色せず余分な元に戻す単位も作らない（教訓 5.6 / 5.25）。
     return structural;
   }
 
-  // バグ狩り 2026-11-08-4 の 1-6: 手で塗る・消すなどで塗り直しが走っても、**ぶつかっていない面の色は
-  // 保つ**（全部を最小の番号から詰め直すと、触っていない面の色が入れ替わった）。保ってよいのは、
-  // 前から自動配色の面で、パレットが変わっていないとき。パレットが変わるとき（FR-109）・新しい面・
-  // 自動配色を入れた面（FR-100）は従来どおり決め直す。
+  // バグ狩り 2026-11-08-4 の 1-6: 手動での塗りや削除などで再配色を実行しても、
+  // 衝突していない面の色は維持する（すべてを最小番号から詰め直すと、触っていない面の色まで入れ
+  // 替わっていた）。維持してよいのは、以前から自動配色の面で、パレットが変わっていない場合である。
+  // パレットが変わる場合（FR-109）、新しい面情報、自動配色を有効にした面情報（FR-100）は従来どおり
+  // 決め直す。
   const keepable = samePalette(palettes.previous, palettes.current) ? targetSetOf(port, baseline) : undefined;
   const changes = planColorChanges(port, afterStructure, transition.current, palettes.current, keepable, arrived);
   if (changes.length === 0) {
-    // A recolor input changed but no auto-color target actually changes color →
-    // nothing to recolor; keep it a single structural unit (no ghost change).
+    // 再配色の入力は変わったが、実際に色が変わる自動配色対象はない。
+    // 塗り直すものがないため、構造変更の 1 単位のままにする（空の変更を作らない）。
     return structural;
   }
   const recolor = createColorChangeCommand(port, changes);
-  // B478: 色の書き込みは同じ値でも新しい根を返す。取り消し／やり直しで
-  // その根を作り直すと、根を鍵にした共有解除の控えを失う。試した構造と色の
-  // 結果を一度だけ確定用に覚え、命令履歴は同じ不変の根に戻す。
+  // B478: 色の書き込みは、同じ値であっても新しいルート状態を返す。
+  // 元に戻す／やり直すでそのルートを作り直すと、ルートをキーにした共有解除のキャッシュが失われる。
+  // 検証済みの構造変更と色の結果を確定用に一度だけ保持し、コマンド履歴は同じ不変のルートに戻す。
   const painted = recolor.execute(afterStructure);
   const forward = mergeCommandResults([structuralOutcome.result, painted.result]);
   return createStateSwapCommand(COMPOSITE_COMMAND_KIND, label ?? structural.label, baseline, painted.state, forward);

@@ -1,54 +1,50 @@
-// U22 selection — layer-crossing contracts (教訓 5.33 / 5.34).
+// U22 選択処理。層をまたぐ契約型（教訓 5.33、5.34）。
 //
-// These types fix the API between the selection unit (domain) and its
-// dependencies:
-//   - U24 (edit-tool foundation): the HIT RESULT a pointer interaction produced
-//     (which feature / which vertex / empty space was hit) and the VERTEX MOVE
-//     SPEC the selection unit hands back for a simultaneous move. The selection
-//     unit never re-implements hit-testing or the actual coordinate update; it
-//     maps a hit result into selection state and assembles the "selection-set ×
-//     one vector" move intent (spec スコープ「やらないこと」, 教訓 5.30).
-//   - U20 (mode管理): the edit mode the selection runs under. The selection unit
-//     drives only while editing and is reset on mode change (consumed via the
-//     reducer's reset paths).
-//   - The OWNER lookup: the single source that resolves "which feature owns this
-//     vertex" from the displayed feature data (単一の真実源). The selection unit
-//     never scans the whole data source itself (教訓 5.3 / 5.4); it asks this
-//     injected port, which a caller backs with the U24/U03 feature store.
+// これらの型は、ドメイン層の選択処理と依存先との API を定める。
 //
-// All of these are EXPRESSED with the domain's branded IDs (教訓 5.19), so an
-// ID mix-up between layers is a compile error. Both sides test against these
-// types so the two layers never rely on accidental structural agreement.
+// - U24（編集ツール基盤）: ポインター操作で生じた当たり判定の結果（地物・頂点・空白のいずれに
+//   当たったか）と、選択処理が同時移動のために返す頂点移動の仕様。
+//   選択処理は当たり判定や座標の更新自体を再実装せず、当たり判定の結果を選択状態へ写し、
+//   「選択セット × 1 つの移動ベクトル」という移動の意図を組み立てる（仕様書のスコープ
+//   「やらないこと」、教訓 5.30）。
+// - U20（モード管理）: 選択処理が動作する編集モード。選択処理は編集中のみ動作し、
+//   モードが切り替わるとリセットされる（リデューサーのリセット経路で消費する）。
+// - 所有者の参照: 表示中の地物データから「この頂点を所有する地物」を解決する単一の真実源。
+//   選択処理自身はデータ全体を走査しない（教訓 5.3、5.4）。
+//   代わりに注入されたこのポートを呼び出し、呼び出し側は U24・U03 の地物ストアでこれを実装する。
+//
+// これらの型はすべてドメイン層のブランド付き ID で表現する（教訓 5.19）。
+// 層をまたいだ ID の取り違えをコンパイルエラーとして検出できる。
+// 双方のテストがこの型を使うことで、偶然の構造一致に依存しないようにする。
 
 import type { WorldCoordinate } from '../coordinate';
 import type { FeatureId, RingId, VertexId } from '../ids';
 
-// --- Hit result (produced by U24, consumed here) ----------------------------
+// --- 当たり判定の結果（U24 が生成し、ここで消費する） -----------------------
 
 export const HIT_KIND = {
-  /** The pointer hit a feature BODY (selects it as the active feature, FR-79). */
+  /** ポインターが地物の本体に当たった状態。その地物をアクティブ地物として選択する（FR-79）。 */
   FeatureBody: 'featureBody',
-  /** The pointer hit a vertex HANDLE (drives the vertex-selection set, FR-80). */
+  /** ポインターが頂点ハンドルに当たった状態。頂点選択セットの操作に使う（FR-80）。 */
   Vertex: 'vertex',
   /**
-   * The pointer hit an EDGE-midpoint HANDLE of the active feature (starts an
-   * add-a-new-vertex gesture, FR-87). Unlike a vertex / body hit it does NOT change
-   * the selection set — it only names the edge U24 inserts a new vertex onto when the
-   * handle is dragged / clicked (edit-session-adapter → EDIT_TOOL.EdgeAdd).
+   * ポインターがアクティブ地物のエッジ中点ハンドルに当たった状態。
+   * 新しい頂点を追加する操作を開始する（FR-87）。頂点や本体への当たりとは異なり、
+   * 選択セットは変更しない。ハンドルをドラッグまたはクリックしたときに U24 が新しい頂点を挿入する
+   * エッジを指定するだけである（edit-session-adapter から `EDIT_TOOL.EdgeAdd` へ渡される）。
    */
   Edge: 'edge',
-  /** The pointer hit nothing selectable (empty space → clears selection). */
+  /** ポインターが選択可能なものに当たらなかった状態。空白であり、選択を解除する。 */
   Empty: 'empty',
 } as const;
 
 /**
- * The result of a pointer hit-test (FR-79 / FR-80). A discriminated union so a
- * feature-body hit and a vertex hit cannot be confused, and "hit nothing" is an
- * explicit value rather than `null` (教訓 5.18: emptiness is a real value).
+ * ポインターの当たり判定の結果（FR-79、FR-80）。判別可能な共用体として定義し、
+ * 地物本体と頂点の当たりを取り違えないようにする。また「何にも当たらない」ことを `null` ではなく
+ * 明示的な値で表す（教訓 5.18: 空であることを有効な値として扱う）。
  *
- * 教訓 5.9: a position where a feature body AND a vertex both lie is resolved by
- * U24 into ONE hit result before it reaches the selection unit — the priority is
- * decided once, at the hit-test, so the selection reducer never re-decides it.
+ * 教訓 5.9: 地物本体と頂点が重なる位置は、選択処理に届く前に U24 が 1 つの当たり判定の結果へ
+ * 解決する。優先順位は当たり判定の時点で 1 度だけ決定し、選択リデューサーでは再判定しない。
  */
 export type HitResult =
   | { readonly kind: typeof HIT_KIND.FeatureBody; readonly featureId: FeatureId }
@@ -60,9 +56,9 @@ export type HitResult =
   | {
       readonly kind: typeof HIT_KIND.Edge;
       readonly featureId: FeatureId;
-      /** The ring the edge belongs to (leaf only); absent for a line edge. */
+      /** エッジが属するリング（末端地物の場合のみ）。線情報のエッジでは省略される。 */
       readonly ringId?: RingId;
-      /** The two endpoint vertex ids of the edge a new vertex is inserted between. */
+      /** 新しい頂点を間に挿入するエッジの両端の頂点 ID。 */
       readonly startVertexId: VertexId;
       readonly endVertexId: VertexId;
     }
@@ -77,10 +73,11 @@ export function vertexHit(featureId: FeatureId, vertexId: VertexId): HitResult {
 }
 
 /**
- * An edge-midpoint hit (FR-87): the active feature's edge from `startVertexId` to
- * `endVertexId` (on `ringId` for a leaf). U24 turns this into an
- * {@link EDIT_TOOL.EdgeAdd} drag that inserts a new vertex on that edge. `ringId` is
- * dropped when undefined (a line edge) so the branded-optional field stays exact.
+ * エッジ中点の当たり判定の結果（FR-87）。アクティブ地物の `startVertexId` から `endVertexId` までの
+ * エッジを表す。末端地物の場合は `ringId` でリングを指定する。
+ * U24 はこれを {@link EDIT_TOOL.EdgeAdd} のドラッグへ変換し、そのエッジ上に新しい頂点を挿入する。
+ * `ringId` が未定義の場合（線情報のエッジ）はプロパティ自体を省き、ブランド付きの省略可能
+ * フィールドの型を厳密に保つ。
  */
 export function edgeHit(
   featureId: FeatureId,
@@ -95,20 +92,19 @@ export function edgeHit(
 
 export const EMPTY_HIT: HitResult = { kind: HIT_KIND.Empty };
 
-// --- Owner lookup (the single source for context analysis) ------------------
+// --- 所有者の参照（コンテキスト分析の単一の真実源） -------------------------
 
 /**
- * Resolves the owning feature of a vertex from the currently displayed feature
- * data (単一の真実源, 教訓 5.3). Returns `null` when the owner cannot be
- * resolved (a dangling / unknown vertex) — that `null` is what drives the
- * "unknown" context classification (受け入れ基準 5). A caller backs this with
- * the U03/U24 feature store; the selection unit never scans features itself.
+ * 現在表示中の地物データから、頂点を所有する地物を解決する（単一の真実源、教訓 5.3）。
+ * 所有者を解決できない場合（参照先のない頂点や不明な頂点）は `null` を返す。
+ * この `null` が「unknown」コンテキスト分類の根拠となる（受け入れ基準 5）。
+ * 呼び出し側は U03・U24 の地物ストアでこれを実装し、選択処理自身は地物を走査しない。
  */
 export interface VertexOwnerLookup {
   ownerOf(vertexId: VertexId): FeatureId | null;
 }
 
-/** Build an owner lookup from a plain map (used by tests and thin adapters). */
+/** 通常の `Map` から所有者の参照を作成する。テストや薄いアダプターで使用する。 */
 export function ownerLookupFromMap(
   owners: ReadonlyMap<VertexId, FeatureId>,
 ): VertexOwnerLookup {
@@ -117,19 +113,19 @@ export function ownerLookupFromMap(
   };
 }
 
-// --- Move vector ---------------------------------------------------------------
+// --- 移動ベクトル -----------------------------------------------------------
 
 /**
- * A world-coordinate move vector (Δlon, Δlat). The selection reducer uses it to
- * tell a click from a drag; U24's move ops (`domain/editing/move.ts`) shift every
- * moved vertex by the SAME vector (FR-80 / FR-94).
+ * 世界座標の移動ベクトル（Δlon、Δlat）。選択リデューサーはクリックとドラッグを区別するために使い、
+ * U24 の移動操作（`domain/editing/move.ts`）は移動対象の全頂点を同じベクトルだけ動かす（FR-80、
+ * FR-94）。
  */
 export interface VertexMoveDelta {
   readonly dLon: number;
   readonly dLat: number;
 }
 
-/** Δ from a drag's start coordinate to its current coordinate. */
+/** ドラッグ開始座標から現在座標までの差分（Δ）。 */
 export function deltaBetween(
   from: WorldCoordinate,
   to: WorldCoordinate,
@@ -137,7 +133,7 @@ export function deltaBetween(
   return { dLon: to.lon - from.lon, dLat: to.lat - from.lat };
 }
 
-/** True iff the delta is exactly the zero vector (no movement). */
+/** 移動ベクトルが完全にゼロベクトル（移動なし）であるときに真を返す。 */
 export function isZeroDelta(delta: VertexMoveDelta): boolean {
   return delta.dLon === 0 && delta.dLat === 0;
 }

@@ -1,31 +1,33 @@
-// U41 — DIAGNOSTIC LOG FILE SINK (FR-117 / FR-02, shell). The local, offline-only
-// persistence backing the renderer's {@link DiagnosticLogger} sink: each caught
-// error / session marker is appended as ONE JSONL line under the app's userData,
-// with per-DAY file rotation and a bounded number of retained generations.
+// U41: 診断ログのファイル出力先（FR-117 / FR-02、shell 層）。
+// レンダラーの {@link DiagnosticLogger} が受け取ったエラーやセッションの記録を、
+// ローカル専用（外部送信なし）でアプリの userData 配下に JSONL 形式で 1 行ずつ追記する。
+// ファイルは日付単位で切り替え、保持世代数を制限する。
 //
-// 機能宣言: renderer から IPC で届く 1 エントリ (`DiagnosticLogRecord`) を
-//   userData/logs/diagnostic-YYYY-MM-DD.jsonl
-// に 1 行 1 エントリ (JSONL) で追記し、起動時に古い世代 (既定 7 世代より前) を削除する。
-// すべてローカル完結で外部送信しない (FR-02). 書き込み・削除はベストエフォートで、失敗しても
-// 例外を投げない (アプリを止めない — log.ts の LogSink 契約と同じ規律).
+// 機能: レンダラーから IPC で届く 1 件（`DiagnosticLogRecord`）を
+// `userData/logs/diagnostic-YYYY-MM-DD.jsonl` に 1 行 1 件（JSONL）で追記し、
+// 起動時に古い世代（既定 7 世代より前）を削除する。すべてローカルで完結し外部送信しない（FR-02）。
+// 書き込みと削除は可能な範囲で実行し、失敗しても例外を投げない。
+// ログ処理でアプリを止めないための設計であり、log.ts の LogSink 契約と同じ方針である。
 //
-// MAIN は RENDERER を信頼しない (Codex MED-1/MED-2): 侵害/バグで appendLog を巨大
-// メッセージで連打されてもディスクを埋められないよう、main 側で強制する三段の上限を持つ —
-//   (1) フィールド正規化 (`normalizeDiagnosticLogRecord`): unknown を受け、既知キーのみ拾い、
-//       文字列 coerce + 文字数上限 (message 4096 / context 各値 1024 / level 32)、
-//       recordedAtMs は有限数検証。未知キーは剥がす。
-//   (2) 1 行のバイト上限 (`capDiagnosticLogLine`): JSONL 1 行 16KB。超過は message から
-//       切り詰め、`truncated: true` フラグを付与する。
-//   (3) 1 日ファイルのバイト上限: 既定 10MB。上限を跨ぐ append は行+打ち切りマーカー 1 行を
-//       書いて終了し、以降の append は黙って落とす (マーカーはちょうど 1 回).
+// メインプロセスはレンダラーを信頼しない（Codex MED-1/MED-2）。
+// 不具合や侵害で `appendLog` が巨大なメッセージで連打されてもディスクを使い切らないよう、
+// メインプロセス側で次の 3 段階の上限を強制する。
+// - 1. フィールド正規化（`normalizeDiagnosticLogRecord`）: `unknown` を受け取り、
+//   既知のキーだけを取り出す。未知のキーは除外する。文字列はプリミティブ値から変換して文字数上限
+//   （message 4096、context の各値 1024、level 32）に収め、`recordedAtMs` は有限数かどうかを
+//   検証する。
+// - 2. 1 行のバイト上限（`capDiagnosticLogLine`）: JSONL 1 行を 16KB 以下にする。
+//   超過分は message から切り詰め、`truncated: true` フラグを付ける。
+// - 3. 1 日ファイルのバイト上限: 既定 10MB。上限に達する追記ではその行と打ち切りを示す印の行 1 行を
+//   書き込んで終了し、それ以降の追記は記録せずに破棄する。印の行はちょうど 1 回だけ書く。
 //
-// 適用 (教訓 5.41「検証不能になった範囲は別手段で補う」, 引用: ファイル I/O は…アダプタ分離・
-// モックで単体テスト対象にして補う): 物理 fs は {@link DiagnosticLogFs} ポートとして注入分離し、
-// ファイル名生成・正規化・行/世代選別を純粋関数として Vitest 単体テスト可能にする。
-// `nodeDiagnosticLogFs` が本番の `node:fs/promises` 束ね。
+// 教訓 5.41「検証不能になった範囲は別手段で補う」の適用: ファイル I/O はアダプターに分離し、
+// モックで単体テストして補う。物理ファイルシステムは {@link DiagnosticLogFs} ポートとして注入
+// 分離し、ファイル名生成・正規化・行と世代の選別を純粋関数として Vitest で
+// 単体テストできるようにする。`nodeDiagnosticLogFs` が本番用の `node:fs/promises` 実装である。
 //
-// 適用 (教訓 5.15「タイムスタンプはコンテキスト上の時刻を参照する」): 日付ローテーションの
-// 基準時刻は注入クロック (`now`) から取り、実時刻源を一元化する (既定 `Date`).
+// 教訓 5.15「タイムスタンプはコンテキスト上の時刻を参照する」の適用: 日付切り替えの基準時刻は
+// 注入する時計関数（`now`）から取得し、実時刻の取得元を一元化する（既定は `Date`）。
 
 import {
   appendFile as fsAppendFile,
@@ -38,53 +40,54 @@ import { join } from 'node:path';
 
 import type { DiagnosticLogRecord, DiagnosticLogRecordContext } from '../ipc/contract';
 
-/** Filename prefix of a diagnostic log file. */
+/** 診断ログファイルのファイル名の接頭辞。 */
 export const DIAGNOSTIC_LOG_PREFIX = 'diagnostic-';
-/** Filename extension of a diagnostic log file (1 行 1 エントリ JSON). */
+/** 診断ログファイルの拡張子。1 行 1 件の JSON 形式である。 */
 export const DIAGNOSTIC_LOG_EXT = '.jsonl';
-/** Default number of daily generations to retain; older files are pruned at startup. */
+/** 日ごとのログファイルを保持する世代数の既定値。これより古いファイルは起動時に削除する。 */
 export const DEFAULT_DIAGNOSTIC_LOG_GENERATIONS = 7;
 
-// --- write-amount limits, enforced by MAIN (Codex MED-1/MED-2) ---------------
+// --- メインプロセスで強制する書き込み量の上限（Codex MED-1/MED-2） ----------
 
-/** Char cap the normalizer enforces on `level` (a short severity token). */
+/** 正規化処理で `level` に適用する文字数の上限。短い重要度識別子を想定する。 */
 export const MAX_LOG_LEVEL_CHARS = 32;
-/** Char cap the normalizer enforces on `message` (≒4KB). */
+/** 正規化処理で `message` に適用する文字数の上限（およそ 4KB）。 */
 export const MAX_LOG_MESSAGE_CHARS = 4096;
-/** Char cap the normalizer enforces on EACH context value (≒1KB). */
+/** 正規化処理で `context` の各値に適用する文字数の上限（およそ 1KB）。 */
 export const MAX_LOG_CONTEXT_VALUE_CHARS = 1024;
-/** Byte cap of ONE encoded JSONL line; an over-cap line is cut + flagged `truncated`. */
+/** JSONL 1 行あたりのバイト数の上限。上限を超える行は切り詰め、`truncated` フラグを付ける。 */
 export const MAX_LOG_LINE_BYTES = 16 * 1024;
-/** Default byte cap of ONE daily log file; appends beyond it are silently dropped. */
+/** 1 日分のログファイルのバイト数上限の既定値。上限を超えた追記は記録せずに破棄する。 */
 export const MAX_LOG_FILE_BYTES = 10 * 1024 * 1024;
-/** The message of the ONE marker line appended when a daily file reaches its cap. */
+/** 1 日分のログファイルが上限に達したときに 1 回だけ追記する印の行のメッセージ。 */
 export const DIAGNOSTIC_LOG_FILE_CAP_MESSAGE =
   // eslint-disable-next-line no-restricted-syntax -- 診断ログのファイルにだけ書く印の行（画面には出さない）
   '診断ログが1日あたりの上限サイズに達したため、以降の記録を停止します';
 
 /**
- * The minimal filesystem port the diagnostic log needs, injected so the append /
- * prune procedures are unit-testable WITHOUT a real disk (教訓 5.41). Every op is
- * async; `nodeDiagnosticLogFs` is the production binding over `node:fs/promises`.
+ * 診断ログが必要とする最小限のファイルシステムポート。実ディスクを使わずに追記・削除の手順を
+ * 単体テストできるよう注入する（教訓 5.41）。すべての操作は非同期であり、本番では
+ * `node:fs/promises` を使う `nodeDiagnosticLogFs` を渡す。
  */
 export interface DiagnosticLogFs {
-  /** Append `text` to `path`, creating the file if it does not exist. */
+  /** `path` に `text` を追記する。ファイルが存在しない場合は作成する。 */
   appendFile: (path: string, text: string) => Promise<void>;
-  /** Ensure `dir` exists (recursive; a no-op when it already does). */
+  /** `dir` が存在するように作成する。再帰的に作成し、すでに存在する場合は何もしない。 */
   mkdir: (dir: string) => Promise<void>;
-  /** List the entries of `dir`. */
+  /** `dir` 内の項目一覧を返す。 */
   readdir: (dir: string) => Promise<string[]>;
-  /** Remove `path` (best-effort; must not throw when it is missing). */
+  /** `path` を削除する。可能な範囲で実行し、存在しなくても例外を投げないこと。 */
   remove: (path: string) => Promise<void>;
-  /** Size of `path` in bytes; MUST resolve 0 when the file does not exist. */
+  /** `path` のサイズをバイト単位で返す。ファイルが存在しない場合は必ず 0 を返すこと。 */
   fileSize: (path: string) => Promise<number>;
 }
 
 /**
- * Production fs port over `node:fs/promises`. `appendFile` writes UTF-8; `mkdir`
- * is recursive so the logs directory is created on first write; `remove` uses
- * `force` so pruning a already-gone file never throws; `fileSize` treats a
- * missing file/directory as size 0 (a fresh day's file).
+ * `node:fs/promises` を使う本番用のファイルシステムポート。`appendFile` は UTF-8 で書き込む。
+ * `mkdir` は再帰的に作成するため、初回書き込み時にログ用ディレクトリが作られる。
+ * `remove` は `force` を指定しているため、削除済みのファイルを指定しても例外を投げない。
+ * `fileSize` はファイルやディレクトリが存在しない場合に 0 を返す。
+ * その日のファイルがまだ作られていない状態として扱うためである。
  */
 export const nodeDiagnosticLogFs: DiagnosticLogFs = {
   appendFile: async (path, text) => {
@@ -101,31 +104,35 @@ export const nodeDiagnosticLogFs: DiagnosticLogFs = {
     try {
       return (await fsStat(path)).size;
     } catch {
-      // ENOENT (missing file or dir) = the day's file has not been created yet.
+      // ENOENT（ファイルまたはディレクトリが無い状態）は、その日のファイルがまだ
+      // 作られていないことを表す。
       return 0;
     }
   },
 };
 
-/** Everything the append / prune procedures need, injected (教訓 5.41). */
+/** 追記・削除の手順に必要な外部依存をまとめて注入するための型（教訓 5.41）。 */
 export interface DiagnosticLogEnv {
-  /** The injected filesystem port. */
+  /** 注入されるファイルシステムポート。 */
   readonly fs: DiagnosticLogFs;
-  /** The logs directory (production: `app.getPath('userData')/logs`). */
+  /** ログファイルの保存ディレクトリ。本番では `app.getPath('userData')/logs` を使う。 */
   readonly dir: string;
-  /** Real-time clock for the date-rotation filename; defaults to `Date` (教訓 5.15). */
+  /** 日付ごとのファイル名に使う実時刻の取得関数。既定値は `Date` である（教訓 5.15）。 */
   readonly now?: () => Date;
-  /** How many daily generations to retain when pruning; defaults to 7. */
+  /** 古いファイルを削除するときに残す日ごとの世代数。既定値は 7 である。 */
   readonly keepGenerations?: number;
-  /** Byte cap of one daily file; defaults to {@link MAX_LOG_FILE_BYTES} (test seam). */
+  /**
+   * 1 日分のログファイルのバイト数上限。既定値は {@link MAX_LOG_FILE_BYTES} で、
+   * テスト時に差し替えるためにある。
+   */
   readonly maxFileBytes?: number;
 }
 
-// --- pure helpers (unit-testable without any fs) ----------------------------
+// --- 純粋関数（ファイルシステムなしで単体テスト可能） -----------------------
 
 /**
- * The date-rotated file name for `date`: `diagnostic-YYYY-MM-DD.jsonl`. Uses the
- * date's LOCAL calendar components so the rotation boundary matches the user's day.
+ * `date` に対応する日付ごとのファイル名 `diagnostic-YYYY-MM-DD.jsonl` を返す。
+ * 切り替えの境目を利用者の 1 日と一致させるため、ローカル時刻の年月日を使う。
  */
 export function diagnosticLogFileName(date: Date): string {
   const year = String(date.getFullYear()).padStart(4, '0');
@@ -134,17 +141,19 @@ export function diagnosticLogFileName(date: Date): string {
   return `${DIAGNOSTIC_LOG_PREFIX}${year}-${month}-${day}${DIAGNOSTIC_LOG_EXT}`;
 }
 
-/** Serialize ONE record as a single JSONL line (trailing newline included). */
+/** 記録 1 件を末尾改行付きの JSONL 1 行にシリアライズする。 */
 export function formatDiagnosticLogLine(record: DiagnosticLogRecord): string {
   return `${JSON.stringify(record)}\n`;
 }
 
-/** UTF-8 byte length of a string (the caps are byte-based, not char-based). */
+/** 文字列の UTF-8 バイト長を返す。上限は文字数ではなくバイト数で判定する。 */
 function utf8ByteLength(text: string): number {
   return Buffer.byteLength(text, 'utf8');
 }
 
-/** Coerce a primitive to a string; non-primitives (objects/functions…) → undefined. */
+/**
+ * プリミティブ値を文字列に変換する。オブジェクトや関数など非プリミティブ値は `undefined` を返す。
+ */
 function coercePrimitiveString(value: unknown): string | undefined {
   if (typeof value === 'string') return value;
   if (typeof value === 'number' || typeof value === 'boolean') return String(value);
@@ -152,13 +161,14 @@ function coercePrimitiveString(value: unknown): string | undefined {
 }
 
 /**
- * Normalize an UNTRUSTED inbound value into a well-formed {@link DiagnosticLogRecord}
- * (Codex MED-2 — main 側で強制, the renderer is not trusted): only the known fields
- * are picked (unknown keys are stripped, both top-level and in `context`), strings
- * are coerced from primitives and cut to the exported char caps, and `recordedAtMs`
- * must be a finite number (else 0). A renderer-supplied `truncated` flag is also
- * stripped — only main may assert it (via {@link capDiagnosticLogLine}). The result
- * is a fresh plain object, so nothing renderer-supplied is persisted unvetted.
+ * 信頼できない入力値を正規化し、正しい形式の {@link DiagnosticLogRecord} を生成する。
+ * レンダラーは信頼しないため、メインプロセス側で強制する（Codex MED-2）。
+ * トップレベルと `context` のどちらも既知のキーだけを取り出し、未知のキーは除外する。
+ * 文字列はプリミティブ値から変換したうえで公開している文字数上限まで切り詰める。
+ * `recordedAtMs` は有限数のみ許可し、それ以外は 0 にする。
+ * レンダラーが付けた `truncated` フラグも除外する。このフラグを付けられるのはメインプロセスの
+ * {@link capDiagnosticLogLine} だけである。戻り値は新しく作ったプレーンオブジェクトであるため、
+ * レンダラーからの値が未検証のまま保存されることはない。
  */
 export function normalizeDiagnosticLogRecord(input: unknown): DiagnosticLogRecord {
   const raw: Record<string, unknown> =
@@ -189,12 +199,12 @@ export function normalizeDiagnosticLogRecord(input: unknown): DiagnosticLogRecor
 }
 
 /**
- * Encode ONE record as a JSONL line of at most {@link MAX_LOG_LINE_BYTES} bytes
- * (Codex MED-1). A line within the cap is returned untouched (no flag). An
- * over-cap line — possible even after the char-level normalizer caps, because
- * JSON escaping can multiply bytes per char — is cut down (message halved
- * repeatedly, then context dropped, then level clamped) and flagged
- * `truncated: true` so the reader can tell the entry is partial.
+ * 記録 1 件を {@link MAX_LOG_LINE_BYTES} バイト以下の JSONL 1 行に変換する（Codex MED-1）。
+ * 上限に収まる行はフラグを付けずにそのまま返す。文字数の正規化後でも JSON エスケープで 1
+ * 文字あたりのバイト数が増えるため、上限を超える場合がある。
+ * その場合は `message` を半分ずつ削り、それでも超えるなら `context` を空にし、
+ * 最後に `level` を上限長に切り詰める。同時に `truncated: true` を付け、読む側が一部欠損した
+ * 記録だと判別できるようにする。
  */
 export function capDiagnosticLogLine(record: DiagnosticLogRecord): string {
   const plain = formatDiagnosticLogLine(record);
@@ -211,10 +221,10 @@ export function capDiagnosticLogLine(record: DiagnosticLogRecord): string {
       truncated: true,
     });
     if (utf8ByteLength(line) <= MAX_LOG_LINE_BYTES) return line;
-    // The message is the dominant field: halve it first. Then, if the (already
-    // char-capped) context alone still overflows, drop it wholesale; finally clamp
-    // a pathological level. After all three the skeleton is a few hundred bytes,
-    // so the loop always terminates under the cap.
+    // 最も大きくなりやすい `message` を最初に半分ずつ削る。
+    // 文字数制限済みの `context` だけでまだ上限を超える場合は、まるごと破棄する。
+    // 最後に異常に長い `level` を切り詰める。これらを済ませれば残る構造は数百バイト程度になるため、
+    // ループは必ず上限未満で終了する。
     if (message.length > 0) {
       message = message.slice(0, Math.floor(message.length / 2));
     } else if (Object.keys(context).length > 0) {
@@ -222,8 +232,8 @@ export function capDiagnosticLogLine(record: DiagnosticLogRecord): string {
     } else if (level.length > MAX_LOG_LEVEL_CHARS) {
       level = level.slice(0, MAX_LOG_LEVEL_CHARS);
     } else {
-      // Bare skeleton (empty message/context, short level, finite number) — cannot
-      // exceed the cap; returned defensively so the loop can never spin.
+      // 空の `message` と `context`、短い `level`、有限数だけの最小構造であり、
+      // 上限を超えることはない。ループが止まらなくなるのを防ぐため、防御的にそのまま返す。
       return line;
     }
   }
@@ -232,9 +242,9 @@ export function capDiagnosticLogLine(record: DiagnosticLogRecord): string {
 const LOG_NAME_RE = /^diagnostic-(\d{4})-(\d{2})-(\d{2})\.jsonl$/;
 
 /**
- * The sortable `YYYY-MM-DD` date key of a diagnostic log file name, or `undefined`
- * when the name is not a diagnostic log file (so unrelated files in the directory
- * are never touched by the prune — cf. backup.ts のバックアップ以外を無視).
+ * 診断ログファイル名から並べ替え可能な `YYYY-MM-DD` 形式の日付キーを抽出する。
+ * 診断ログファイルでない名前には `undefined` を返す。ディレクトリ内の無関係なファイルを削除対象から
+ * 外すための判定である（backup.ts のバックアップ以外を無視する処理と同じ方針）。
  */
 export function diagnosticLogDateKey(name: string): string | undefined {
   const match = LOG_NAME_RE.exec(name);
@@ -242,30 +252,30 @@ export function diagnosticLogDateKey(name: string): string | undefined {
 }
 
 /**
- * Given a directory listing, return the diagnostic log file names to DELETE so
- * that at most `keep` NEWEST generations remain. Non-log files are ignored; the
- * newest `keep` are retained, everything older is returned. `keep <= 0` deletes all.
+ * ディレクトリ内のファイル名一覧から、新しい順に最大 `keep` 世代を残して削除対象とする診断ログ
+ * ファイル名を返す。ログ以外のファイルは無視する。新しい順に `keep` 件を残し、
+ * それより古いものを返す。`keep <= 0` の場合はすべて削除対象にする。
  */
 export function selectDiagnosticLogsToDelete(names: readonly string[], keep: number): string[] {
   const logs = names
     .map((name) => ({ name, key: diagnosticLogDateKey(name) }))
     .filter((entry): entry is { name: string; key: string } => entry.key !== undefined)
-    // Newest first (descending date key; the file name breaks a same-day tie).
+    // 新しい順に並べる。日付キーの降順とし、同日の場合はファイル名で順序を決める。
     .sort((a, b) => (a.key < b.key ? 1 : a.key > b.key ? -1 : a.name < b.name ? 1 : -1));
   if (keep <= 0) return logs.map((entry) => entry.name);
   return logs.slice(keep).map((entry) => entry.name);
 }
 
-// --- effectful procedures (best-effort, never throw) ------------------------
+// --- 副作用のある処理（可能な範囲で実行し、例外を投げない） -----------------
 
 /**
- * Append ONE record to today's diagnostic log file (FR-117). The inbound value is
- * treated as UNTRUSTED `unknown` (it crossed the IPC boundary): it is normalized
- * (known fields / caps, MED-2), line-capped (MED-1) and then appended — unless the
- * daily file has reached its byte cap, in which case the append is silently
- * dropped; the append that CROSSES the cap also writes ONE cap-marker line so the
- * file records its own truncation. Best-effort: a failed write is swallowed so the
- * logging path can NEVER crash the app (log.ts の LogSink 契約と同じ).
+ * 今日の診断ログファイルに記録 1 件を追記する（FR-117）。
+ * 入力は IPC 境界を越えた信頼できない `unknown` 値として扱う。
+ * 正規化（既知キーと文字数上限、MED-2）と 1 行のバイト上限処理（MED-1）を通してから追記する。
+ * その日のファイルがすでに上限サイズに達している場合は、追記せずに破棄する。
+ * 上限を超えるタイミングで追記される行は、印の行を 1 行あわせて書き込み、ファイル自体が途中で打ち
+ * 切られたことを記録する。書き込みは可能な範囲で実行し、失敗しても例外を投げない。
+ * ログ処理でアプリを落とさないためである（log.ts の LogSink 契約と同じ方針）。
  */
 export async function appendDiagnosticLog(env: DiagnosticLogEnv, record: unknown): Promise<void> {
   try {
@@ -274,14 +284,14 @@ export async function appendDiagnosticLog(env: DiagnosticLogEnv, record: unknown
     const path = join(env.dir, diagnosticLogFileName(now()));
     const line = capDiagnosticLogLine(normalizeDiagnosticLogRecord(record));
     const size = await env.fs.fileSize(path);
-    // Daily file cap reached: silently drop (the crossing append already wrote the
-    // one marker line below, so the reader knows the file is cut — MED-1).
+    // 1 日分の上限に達しているため記録せずに破棄する。上限を超えた時点の追記で印の行を 1 回
+    // 書いてあるので、読む側は打ち切りを判別できる（MED-1）。
     if (size >= cap) return;
     await env.fs.mkdir(env.dir);
     if (size + utf8ByteLength(line) >= cap) {
-      // This line crosses the cap: append it PLUS the single cap marker. Every
-      // subsequent append sees size >= cap above and drops, so the marker is
-      // written exactly once per day file (stateless, no flag to track).
+      // この行で上限に達するため、行と印の行 1 行をあわせて追記する。
+      // 以降の追記は上の `size >= cap` の判定で破棄されるため、フラグを持たなくても印の行は 1 日
+      // ファイルあたりちょうど 1 回だけ書かれる。
       const marker = formatDiagnosticLogLine({
         level: 'info',
         message: DIAGNOSTIC_LOG_FILE_CAP_MESSAGE,
@@ -294,20 +304,18 @@ export async function appendDiagnosticLog(env: DiagnosticLogEnv, record: unknown
     }
     await env.fs.appendFile(path, line);
   } catch {
-    // A failed LOCAL persist must not surface (FR-117): an error-logging path can
-    // never itself crash the app. Swallowed by design (教訓 5.41 / log.ts の LogSink 契約).
+    // ローカルへの保存失敗は外部に出さない（FR-117）。エラーを記録する処理自身がアプリを
+    // 落としてはならないため、意図的に例外を握りつぶす（教訓 5.41 / log.ts の LogSink 契約）。
   }
 }
 
 /**
- * Prune old diagnostic log generations at startup, keeping at most
- * `keepGenerations` (既定 7) NEWEST daily files INCLUDING today's expected file
- * (Codex LOW-3): the startup prune runs BEFORE the session marker creates today's
- * file, so today's expected name is counted into the retention window even when it
- * does not exist yet — otherwise 7 existing generations + today's new file would
- * briefly total 8. Today's (active) file itself is never deleted, even if
- * clock-skewed future-dated files outrank it. Best-effort: a missing directory or
- * a failed listing/removal is swallowed so startup is never blocked/crashed.
+ * 起動時に古い診断ログの世代を削除する。その日の予定ファイルを含め、新しい順に最大
+ * `keepGenerations`（既定 7）件を残す（Codex LOW-3）。起動時の削除はセッション開始の記録が今日の
+ * ファイルを作る前に走るため、ファイルがまだ存在しなくても今日の予定ファイル名を保持件数に含める。
+ * そうしないと、既存の 7 世代に今日の新規ファイルが加わり一時的に 8 世代になる。
+ * 時計のずれで未来の日付のファイルが上位に来ても、使用中の今日のファイル自体は削除しない。
+ * ディレクトリが存在しない場合や一覧取得・削除の失敗は例外を投げずに終了し、起動を止めない。
  */
 export async function pruneDiagnosticLogs(env: DiagnosticLogEnv): Promise<void> {
   try {
@@ -317,20 +325,20 @@ export async function pruneDiagnosticLogs(env: DiagnosticLogEnv): Promise<void> 
     try {
       names = await env.fs.readdir(env.dir);
     } catch {
-      // The logs directory does not exist yet (fresh install) — nothing to prune.
+      // 初回インストール直後など、ログ用ディレクトリがまだ存在しないため削除対象はない。
       return;
     }
-    // Reserve today's seat (LOW-3): count the expected file of TODAY into the
-    // window so the post-prune append cannot exceed the generation cap.
+    // 今日のファイルの枠を確保する（LOW-3）。削除後の追記で世代上限を超えないよう、
+    // 今日の予定ファイル名も保持件数に含める。
     const todayName = diagnosticLogFileName(now());
     const withToday = names.includes(todayName) ? names : [...names, todayName];
     for (const name of selectDiagnosticLogsToDelete(withToday, keep)) {
-      // Never delete the ACTIVE (today's) file — defensive against clock rollback
-      // where future-dated files would outrank it in the newest-first ordering.
+      // 使用中の今日のファイルは削除しない。時計の巻き戻しで未来の日付のファイルが新しい順の上位に
+      // 来た場合への防御である。
       if (name === todayName) continue;
       await env.fs.remove(join(env.dir, name));
     }
   } catch {
-    // Best-effort startup housekeeping — never blocks or crashes startup (FR-117).
+    // 起動時の整理は可能な範囲で実行し、起動を止めたり異常終了させたりしない（FR-117）。
   }
 }

@@ -1,37 +1,37 @@
-// U40↔U24 wiring — the concrete {@link EditSessionPort} that drives U24's pure
-// drag-session state machine from real pointer input (受け入れ基準9 / 教訓5.7).
+// U40 と U24 を接続するアダプター。実際のポインター入力から U24 の純粋なドラッグセッション状態
+// 機械を駆動する {@link EditSessionPort} の具体実装である（受け入れ基準9、教訓 5.7）。
 //
-// The review (教訓5.7「ロジックがあっても UI から呼ばれず機能しない状態を作らない」)
-// requires that U24's completion trigger (`confirmRelease` → U13) is reached from
-// the UI, not only re-exported from the domain barrel. This adapter is that wire:
-// the {@link PointerDispatcher} calls begin / update / release / cancel, and this
-// adapter translates each into the matching U24 call —
-//   - begin   → beginDrag (open the transient session at the press world point)
-//   - update  → updateDrag with the slide / snap LIGHT PATH (constrainSlide +
-//               decideSnap when their deps are injected; no shared-state mutation)
-//   - release → THE completion trigger, but ONLY when the gesture was a real drag.
-//               A click (`wasDrag === false`) is discarded WITHOUT confirming, so
-//               U24's click/drag verdict is the SAME single threshold the dispatcher
-//               and U22 use (教訓5.30 / 5.24 — no ghost edit / ghost undo on a click).
-//   - cancel  → discardDrag (drop the transient on every teardown path, 教訓5.2)
+// レビュー（教訓 5.7「ロジックがあっても UI から呼ばれず機能しない状態を作らない」）により、
+// U24 の確定処理（`confirmRelease` から U13 へ）はドメイン層からの再エクスポートだけでなく UI から
+// 到達できる必要がある。このアダプターがその接続を担う。
+// {@link PointerDispatcher} が begin / update / release / cancel を呼び出し、
+// このアダプターがそれぞれを対応する U24 の呼び出しへ変換する。
 //
-// It stays a thin接着層: all domain detail (screen→world conversion, the moved
-// vertex body, the consistency ports, the after-state snapshot, the U10 near-
-// candidate queries, the U16 snap distance, the world→screen transform) is
-// INJECTED, so this unit owns sequencing only and the layer-crossing contract is
-// fixed by type (教訓5.33 / 5.34). The pure U24 functions remain the single source
-// of the rules.
+// - begin: `beginDrag` を呼び、押下位置の世界座標で一時的なセッションを開く。
+// - update: `updateDrag` を呼び、エッジ滑りや吸着の軽量パスを実行する（依存が注入されていれば
+//   `constrainSlide` と `decideSnap` を使い、共有状態は変更しない）。
+// - release: 実際にドラッグされたときだけ確定処理を実行する。
+//   クリック（`wasDrag === false`）は確定せずに破棄する。
+//   U24 のクリックとドラッグの判定には dispatcher や U22 と同じ単一のしきい値を使うため、
+//   クリック時に意図しない編集や元に戻す履歴は残らない（教訓 5.30、5.24）。
+// - cancel: `discardDrag` を呼び、すべての終了経路で一時状態を破棄する（教訓 5.2）。
 //
-// EDGE-ADD (FR-87): U22's {@link HitResult} now carries an Edge kind (an active-feature
-// edge-midpoint hit), so this adapter ALSO drives {@link EDIT_TOOL.EdgeAdd}: an edge hit
-// mints a new vertex id (injected {@link EditSessionAdapterDeps.nextVertexId}, the SAME
-// shared minter add / knife use so ids never collide) and opens a drag whose reserved
-// vertex is inserted onto the edge at confirm time (buildEditSnapshot →
-// addVertexToLine / addVertexToLeafRing). The drag reuses the vertex-move light path
-// (slide / snap / share) exactly, since the reserved id is the session's dragged vertex
-// (drag-session beginDrag). This adapter therefore drives confirmRelease for the three
-// tools the hit contract can express: VertexMove (a vertex-handle hit), FeatureMove (a
-// feature-body hit on the active feature) and EdgeAdd (an active-feature edge-handle hit).
+// このアダプターは薄い接着層にとどめる。画面座標から世界座標への変換、移動する頂点本体、
+// 整合性チェックのポート、変更後のスナップショット、U10 の近傍候補クエリ、U16 の吸着距離、
+// 世界座標から画面座標への変換といったドメインの詳細はすべて注入される。
+// そのためこのモジュールは呼び出し順序のみを管理し、層をまたぐ契約は型で固定される（教訓 5.33、
+// 5.34）。ルールの単一の真実源は引き続き U24 の純粋関数である。
+//
+// 辺からの頂点追加（FR-87）: U22 の {@link HitResult} はアクティブ地物の辺中点への当たりを表す Edge
+// 種別を持つようになったため、このアダプターは {@link EDIT_TOOL.EdgeAdd} も駆動する。
+// 辺に当たると、注入された {@link EditSessionAdapterDeps.nextVertexId} で新しい頂点 ID を採番する。
+// 追加や分割ツールと同じ共有採番器なので ID は衝突しない。
+// そして、予約した頂点を確定時に辺へ挿入するドラッグセッションを開く（`buildEditSnapshot` から
+// `addVertexToLine` または `addVertexToLeafRing`）。予約 ID がそのままセッションのドラッグ対象頂点
+// （drag-session の `beginDrag`）になるため、エッジ滑り・吸着・共有化といった頂点移動の軽量
+// パスをそのまま再利用できる。したがってこのアダプターは、当たり判定の契約が表せる 3 つの道具、
+// すなわち VertexMove（頂点ハンドルへの当たり）、FeatureMove（アクティブ地物の本体への当たり）、
+// EdgeAdd（アクティブ地物の辺ハンドルへの当たり）について `confirmRelease` を駆動する。
 
 import {
   EDIT_TOOL,
@@ -76,22 +76,24 @@ import type { ScreenPoint } from '../../render';
 import type { EditSessionPort } from './ports';
 
 /**
- * The U10-narrowed near-candidate sets for the slide / snap LIGHT PATH of one drag
- * frame. The host queries U10's spatial index around the current preview and hands
- * the narrowed sets here so the adapter never scans all features (教訓5.3 / 5.4).
- * Empty sets mean "nothing near this frame" — a real value, never null (教訓5.18).
+ * 1 ドラッグフレーム分のエッジ滑りと吸着の軽量パスで使う、U10 で絞り込んだ近傍候補の集合。
+ * ホストが現在のプレビュー位置の周囲で U10 の空間インデックスを問い合わせて絞り込んだ結果を
+ * 渡すため、このアダプターは全地物を走査しない（教訓 5.3、5.4）。
+ * 空集合は「このフレームでは近くに何もない」ことを表す正規の値であり、null は返さない
+ * （教訓 5.18）。
  */
 /**
- * 確定の手続きを **道具ごとに**選ぶ形（B138）。1 本の編集の口が頂点の移動・面の移動・辺からの
- * 頂点の追加を確定するので、束ねを 1 本にすると操作名も 1 つに決まってしまう（以前は既定の
- * 「素性の変更」に落ちていた）。押したときに決まった道具（`session.target.tool`）で選ぶ。
+ * 確定処理を道具ごとに選ぶ形（B138）。単一の編集ポートが頂点の移動・面情報の移動・辺からの頂点
+ * 追加を確定するため、呼び出し先を 1 つにまとめると操作名も 1 つに固定されてしまう。
+ * 以前は既定の「素性の変更」になっていた。押下時に決まった道具（`session.target.tool`）で選ぶ。
  */
 export interface ReleaseProcessByTool<S> {
   readonly ports?: undefined;
   readonly runProcess?: undefined;
   /**
-   * 結果は 1 度だけ `onFinished` へ渡す。計算が画面へ譲れば、渡すのは離した後の別の実行になる。取りやめた・前提が
-   * 変わったときは `undefined`。
+   * 結果は 1 度だけ `onFinished` へ渡す。計算中に処理が描画へ譲られた場合、`onFinished` が
+   * 呼ばれるのはボタンを離した後の別の実行になる。中止した場合や前提が変わった場合は `undefined` を
+   * 渡す。
    */
   readonly startProcessFor: (
     tool: EditTool,
@@ -102,25 +104,24 @@ export interface ReleaseProcessByTool<S> {
 }
 
 export interface SlideSnapNeighbours {
-  /** Boundary edges of near terminals (for constrainSlide collision detection). */
+  /** 近傍の末端地物の境界辺。`constrainSlide` の衝突判定に使う。 */
   readonly edges: readonly BoundaryEdge[];
-  /** Near terminal polygons (for the containment guard at t=0 / endpoints). */
+  /** 近傍の末端地物のポリゴン。t=0 および端点での包含チェックに使う。 */
   readonly candidates: readonly CandidateTerminal[];
-  /** Near vertices that the dragged vertex could share with (for decideSnap). */
+  /** ドラッグ中の頂点と共有できる近傍の頂点。`decideSnap` に使う。 */
   readonly snapCandidates: readonly SnapCandidate[];
   /**
-   * Inverse-containment constraint for a hole/enclave vertex of the dragged feature
-   * (受け入れ基準6 第4項 / FR-89); absent for a plain outer-ring / line / point vertex.
+   * ドラッグ中の地物の穴または飛び地の頂点に対する逆包含の制約（受け入れ基準6 第4項、FR-89）。
+   * 通常の外周・線情報・点情報の頂点では省略する。
    */
   readonly containment?: ParentContainment;
-  /** B173: the grabbed ring alone did not supply all these parent constraints. */
+  /** B173: つかんだリングだけではこれらの親側の制約がすべてそろわなかったことを示す印。 */
   readonly checkSharedParentSnap?: true;
   /**
-   * FR-80 × FR-28/FR-89 (N725-9 集合デルタ拘束): the REST of the rigidly moving set —
-   * the primary's committed origin plus one obstacle bundle per COMPANION vertex,
-   * narrowed around that companion's own swept path. Present only when the gesture
-   * actually carries companions; a single-vertex drag omits it entirely and the adapter
-   * then runs the pre-N725-9 code path unchanged.
+   * FR-80 × FR-28 / FR-89（N725-9 集合デルタ拘束）: 剛体として一緒に動く残りの頂点集合の情報。
+   * 主頂点の確定済みの元位置と、随伴頂点ごとの障害物のまとまり（各随伴頂点の移動経路の周囲に絞り
+   * 込んだもの）を持つ。随伴頂点が実際にある操作でのみ設定し、単一頂点のドラッグでは省略する。
+   * 省略された場合、アダプターは N725-9 以前の処理をそのまま実行する。
    */
   readonly movingSet?: {
     readonly primaryFrom: WorldCoordinate;
@@ -129,144 +130,153 @@ export interface SlideSnapNeighbours {
 }
 
 /**
- * Everything the adapter needs from the rest of the app, injected so the wiring is
- * testable in plain Node and no domain rule is re-implemented here.
+ * アダプターがアプリの他の部分から必要とする依存のまとまり。
+ * すべて注入することで Node 単体での接続テストが可能になり、ドメインのルールをここで再実装せずに
+ * 済む。
  *
- * 確定の手続きの呼び方は {@link ReleaseProcess}: 素の `ports` か、束ねが提案に結び直して走らせる
- * `runProcess`。または道具ごとに選ぶ {@link ReleaseProcessByTool}。本番は道具ごとに選ぶ（束ねの
- * `.ports` は重なりの検出が空。教訓 5.101。操作名を道具ごとに変える。B138）。
+ * 確定処理の呼び方には、{@link ReleaseProcess}（`ports` をそのまま渡すか、呼び出し先が提案に結び
+ * 直して実行する `runProcess`）と、道具ごとに選ぶ {@link ReleaseProcessByTool} がある。
+ * 本番では道具ごとに選ぶ。束ね側の `.ports` は重なり検出が空であるためである（教訓 5.101）。
+ * また操作名を道具ごとに変えるためである（B138）。
  */
 export type EditSessionAdapterDeps<S> = (ReleaseProcess<S> | ReleaseProcessByTool<S>) & {
-  /** Convert a screen point to a world coordinate (U17 inverse transform). */
+  /** 画面座標を世界座標に変換する（U17 の逆変換）。 */
   readonly screenToWorld: (point: ScreenPoint) => WorldCoordinate;
-  /** The ring a leaf vertex belongs to (leaf vertex drag only); undefined otherwise. */
+  /**
+   * 末端地物の頂点が属するリング。末端地物の頂点ドラッグのときだけ返し、それ以外は undefined を
+   * 返す。
+   */
   readonly ringIdForVertex?: (hit: Extract<HitResult, { kind: typeof HIT_KIND.Vertex }>) => RingId | undefined;
   /**
-   * Mint the id RESERVED for the vertex an {@link EDIT_TOOL.EdgeAdd} gesture creates
-   * (FR-87). Called ONCE per edge-handle press; the same id is inserted onto the edge at
-   * confirm time (buildEditSnapshot → addVertexToLine / addVertexToLeafRing), so the
-   * in-flight drag can treat it as the dragged vertex (snap / 共有化候補 like a vertex-
-   * move). Injected so the adapter shares the composition root's single project-wide
-   * minter (add / knife use the same one) and a freshly reserved id can never collide
-   * with stored data (教訓 5.37). When absent, an edge hit begins NO session (an edge-add
-   * cannot be honestly started without a reserved id — 教訓 5.7 no silent half-feature).
-   * 頂点・地物の移動でも同じ口で、動く頂点ごとの新しい番号を押した時点で予約する
-   * （頂点不変化）。口が無ければ移動は予約なしで始まり、従来どおり同じ番号で動く。
+   * {@link EDIT_TOOL.EdgeAdd} の操作で作る頂点のために予約する ID を採番する（FR-87）。
+   * 辺ハンドルの押下ごとに 1 回呼ばれる。同じ ID が確定時に辺へ挿入されるため（`buildEditSnapshot`
+   * から `addVertexToLine` または `addVertexToLeafRing`）、ドラッグ中はその ID を頂点移動と同様に
+   * ドラッグ対象の頂点として扱える（吸着や共有化候補の対象になる）。
+   * 構成ルートが持つプロジェクト共通の単一採番器（追加や分割ツールも同じものを使う）を
+   * 共有するために注入する。これにより、新規に予約した ID は保存済みデータと衝突しない
+   * （教訓 5.37）。未指定の場合、辺への当たりではセッションを開始しない。
+   * 予約 ID なしでは辺からの頂点追加を正しく開始できないためである（教訓 5.7）。
+   *
+   * 頂点や地物の移動でも同じ関数を使い、動く頂点ごとの新しい ID を押下時点で予約する（頂点不
+   * 変化）。未指定の場合、移動は予約なしで始まり、従来どおり同じ ID のまま動く。
    */
   readonly nextVertexId?: () => VertexId;
   /**
-   * 地物を引くときに、動く頂点の番号の一覧（押した時点で読む）。地物の移動で
-   * 動く頂点ごとに新しい番号を予約するために要る（頂点不変化）。集約地物は自分の
-   * 頂点を持たないので、計画の動く頂点（下位の末端地物の頂点のうち外と共有して
-   * いないもの）を渡す。
-   * 渡されなければ地物の移動は予約なしで始まり、従来どおり同じ番号で動く。
-   * 頂点の移動は主頂点と連れの頂点が押した時点で分かるので、この口は要らない。
+   * 地物をドラッグするときに動く頂点 ID の一覧を返す。押下時点で読み出す。
+   * 地物の移動で動く頂点ごとに新しい ID を予約するために使う（頂点不変化）。
+   * 集約地物は自分の頂点を持たないため、計画上の動く頂点（下位の末端地物の頂点のうち、
+   * 外部と共有していないもの）を渡す。
+   *
+   * 未指定の場合、地物の移動は予約なしで始まり、従来どおり同じ ID のまま動く。
+   * 頂点の移動では主頂点と随伴頂点が押下時点で分かるため、この関数は不要である。
    */
   readonly featureVertexIds?: (featureId: FeatureId) => readonly VertexId[];
   /**
-   * Whether a feature-body hit should start a WHOLE-FEATURE move (受け入れ基準2 /
-   * FR-88). A body hit only begins a {@link EDIT_TOOL.FeatureMove} session when this
-   * returns true (typically: the body belongs to the active/selected feature and the
-   * editing mode permits a move). When absent or false, a body hit is plain U22
-   * selection only — `begin` returns false and no completion trigger is owed.
+   * 地物本体への当たりで地物全体の移動を開始するかどうかを判定する（受け入れ基準2、FR-88）。
+   * これが true を返したときだけ {@link EDIT_TOOL.FeatureMove} のセッションを開始する。
+   * 通常は、その本体がアクティブ地物または選択中の地物に属し、かつ編集モードが移動を許可している
+   * 場合である。未指定または false の場合、本体への当たりは U22 の通常の選択のみとなり、
+   * `begin` は false を返して確定処理は行われない。
    */
   readonly featureMoveAllowed?: (
     hit: Extract<HitResult, { kind: typeof HIT_KIND.FeatureBody }>,
   ) => boolean;
   /**
-   * The LIVE U22 vertex selection (FR-80 複数頂点同時移動), read fresh at PRESS. When a
-   * press grabs a vertex that is IN this selection (and the selection belongs to the
-   * grabbed feature — FR-81 一owner), the whole set becomes ONE rigid drag: the grabbed
-   * vertex is the primary and the rest ride along as `companionVertexIds`. The rule
-   * itself is U22's {@link companionVertexIdsFor}, not re-derived here (教訓 5.29).
+   * U22 の現在の頂点選択状態を返す（FR-80 複数頂点同時移動）。押下時に最新の値を読み出す。
+   * この選択に含まれる頂点をつかんだ場合（かつ選択がつかんだ地物に属する場合。
+   * FR-81）、選択中の頂点全体が 1 つの剛体ドラッグになる。
+   * つかんだ頂点が主頂点になり、残りは `companionVertexIds` として追従する。
+   * 判定ルール自体は U22 の {@link companionVertexIdsFor} を使い、ここでは再実装しない
+   * （教訓 5.29）。
    *
-   * Omitted (unit tests / hosts with no selection truth) ⇒ every vertex press is the
-   * legacy single-vertex move; nothing else about the gesture changes.
+   * 未指定の場合（単体テストや選択状態を持たないホスト）、すべての頂点押下は従来の単一頂点
+   * 移動になる。それ以外の挙動は変わらない。
    */
   readonly vertexSelection?: () => SelectionState;
-  /** The anchor time the edit confirms at (FR-59). */
+  /** 編集を確定する歴史の錨の歴上点（FR-59）。 */
   readonly anchorTime: () => TimePoint;
-  /** The current domain state to validate the release against. */
+  /** 確定時の検証に使う現在のドメイン状態。 */
   readonly currentState: () => S;
   /**
-   * Build the complete after-state snapshot for the confirming release from the
-   * live session (the moved vertex body / feature record). Owned by the host
-   * because only it holds the feature + vertex store; the adapter supplies the
-   * session so the snapshot reflects the final preview position AND the live snap
-   * (so a surviving snap can become a share pair, 受け入れ基準12).
+   * 現在のセッションから、確定処理に渡す変更後の完全なスナップショット（移動した頂点本体や地物
+   * レコード）を作る。地物ストアと頂点ストアを持つのはホストだけなので、この生成処理はホスト側に
+   * 置く。アダプターがセッションを渡すことで、スナップショットには最終的なプレビュー位置と有効な
+   * 吸着の両方が反映され、残っている吸着を共有頂点のペアに変換できる（受け入れ基準12）。
    */
   readonly buildSnapshot: (session: DragSession) => FeatureSnapshot;
   /**
-   * 確定の関門（A5）が読む「動かす前のリング」（連続経度）。渡さなければ、関門は
-   * 1 回の移動量だけで粗く見る（増分 3 の手直し 2 回目。`buildMovingRings` が作る）。
+   * 確定時の検査（A5）が読む、移動前のリング（連続した経度）。
+   * 未指定の場合、検査は 1 回の移動量だけで粗く判定する（増分 3 の手直し 2 回目。
+   * `buildMovingRings` が作る）。
    */
   readonly movingRings?: ((session: DragSession) => readonly MovingRing[]) | undefined;
   /**
-   * Receive the U24 release outcome (no-op or processed) so the host can apply the
-   * committed result (re-resolve selection from it, 教訓5.11) or surface a conflict
-   * / rejection. Not called for a press that never started a session, nor for a
-   * click that the wasDrag guard discarded (no confirm runs on a click).
+   * U24 の確定結果（何もしない、または処理済み）を受け取るコールバック。
+   * ホストはこれを使って確定済みの結果を反映し（そこから選択を再解決する。
+   * 教訓 5.11）、競合や拒否を表示する。セッションを開始しなかった押下や、`wasDrag` の判定で
+   * 破棄されたクリックでは呼ばれない。クリックでは確定処理が走らないためである。
    *
-   * `tool` は確定した道具（B138）。重なりで止まった提案の適用の口を、確定と同じ束ねから取るため。
-   * `session` は確定に渡した最後の局面（捨てる前の写し）。何も変わらなかったとき（`NoOp`）は結果に
-   * 地物が無いので、どの地物の操作だったかはここから読む（B174）。
+   * `tool` は確定した道具（B138）。重なりで停止した提案を適用する関数を、確定処理と同じ呼び出し
+   * 先から取得するために渡す。`session` は確定処理に渡した最後のセッションの写し（破棄する
+   * 前のもの）。何も変わらなかった場合（`NoOp`）は結果に地物が含まれないため、
+   * どの地物に対する操作だったかをここから読む（B174）。
    */
   readonly onReleased: (outcome: ReleaseOutcome<S>, tool: EditTool, session: DragSession) => void;
   /**
-   * Notified with the LIVE drag session on EVERY transition (HB3-4): the new session
-   * on `begin` / each `update`, and `null` on `release` / `cancel` (the transient is
-   * gone). The host holds it as transient render state and schedules a frame so the
-   * dragged vertex / feature is drawn at its preview position and FOLLOWS the cursor
-   * during the gesture — without this the committed geometry kept drawing at the press
-   * position for the whole drag and then JUMPED to the new place on release (診断
-   * HB3-4 / 教訓 5.7「ロジックがあっても UI から呼ばれず機能しない」). It carries NO truth
-   * (the commit still happens via {@link onReleased}); it is a pure transient mirror so
-   * the render layer can show the in-flight move (受け入れ基準8 共有状態は触らない). A
-   * press that never started a session (selection-only) is never previewed; a click
-   * that the wasDrag guard discards ends with a `null` preview like any release.
+   * ドラッグセッションの状態が変わるたびに現在のセッションを通知する（HB3-4）。
+   * `begin` と各 `update` では新しいセッション、`release` と `cancel` では `null`（一時状態が
+   * 消えたこと）を渡す。ホストはこれを一時的な描画状態として保持し、再描画を予約することで、
+   * ドラッグ中の頂点や地物をプレビュー位置に描画しカーソルに追従させる。
+   * これがないと、確定済みの形状がドラッグ中ずっと押下位置に描かれ続け、離した瞬間に新しい位置へ
+   * 跳ぶ（診断 HB3-4、教訓 5.7「ロジックがあっても UI から呼ばれず機能しない」）。
+   * この値は真実を持たず（確定は引き続き {@link onReleased} で行う）、描画層が移動中の状態を
+   * 示すための一時的な写しにすぎない（受け入れ基準8、共有状態は変更しない）。
+   * セッションを開始しなかった押下（選択のみ）はプレビューしない。
+   * `wasDrag` の判定で破棄されたクリックも、通常の解放と同じく `null` を通知してプレビューを
+   * 終わる。
    */
   readonly onPreview?: (session: DragSession | null) => void;
   /**
-   * 増分 8A（N-06）: 辺の中点の印を **クリック** したときに頂点を置く座標（その辺の中点）。
-   * 渡すと、辺を足す操作（EdgeAdd）の押下を動かさずに離したとき、ここが返す座標へ頂点を
-   * 1 つ足して確定する（ドラッグで足すときと同じ `confirmRelease` の 1 本＝取り消し 1 単位）。
-   * undefined を返したら（辺がもう無い等）何もしない。渡さなければ従来どおり、クリックは
-   * 編集にならない。
+   * 増分 8A（N-06）: 辺の中点ハンドルをクリックしたときに頂点を置く座標（その辺の中点）を返す。
+   * 指定すると、辺からの頂点追加（EdgeAdd）の押下を動かさずに離したとき、この座標へ頂点を 1 つ
+   * 追加して確定する。ドラッグで追加するときと同じ `confirmRelease` を使うため、
+   * 元に戻す履歴も 1 単位になる。辺がすでに無い場合など undefined を返したときは何もしない。
+   * 未指定の場合は従来どおり、クリックでは編集にならない。
    */
   readonly edgeClickPoint?: (session: DragSession) => WorldCoordinate | undefined;
 
-  // --- slide / snap LIGHT PATH deps (受け入れ基準6 / 12) ---------------------
+  // --- エッジ滑り・吸着の軽量パスの依存（受け入れ基準6、12） ------------------
   //
-  // Optional: when all three are present, `update` runs the per-frame slide + snap
-  // light path so the dragged preview is edge-constrained and a screen-proximity
-  // snap candidate is carried into the session (and thence into confirmRelease's
-  // share-pair decision). When absent, `update` is preview-only (the legacy path) —
-  // the adapter never silently claims a slide/snap it cannot compute.
+  // 任意。これら 3 つがすべて渡されているとき、`update` はフレームごとにエッジ滑りと吸着の軽量
+  // パスを実行する。これによりドラッグ中のプレビューは辺に制約され、画面上の近い吸着候補が
+  // セッションへ渡されて `confirmRelease` の共有頂点ペア判定に使われる。
+  // 欠けている場合、`update` はプレビュー更新のみの従来経路で動作し、計算できないエッジ滑りや吸着を
+  // 行ったように振る舞うことはない。
 
-  /** Project a world coordinate to screen px (U17 forward transform, for decideSnap). */
+  /** 世界座標を画面座標（px）に変換する。`decideSnap` 用の U17 の正変換である。 */
   readonly worldToScreen?: WorldToScreen;
-  /** いまの倍率で効く吸着の半径（画面の px。`snapRadiusPx` を通した値）。0 以下なら吸着しない。 */
+  /** 現在の倍率で有効な吸着の半径（画面 px、`snapRadiusPx` を通した値）。0 以下なら吸着しない。 */
   readonly snapDistancePx?: () => number;
   readonly suppressedSnapTargets?: (id: VertexId, position: WorldCoordinate, radius: number, project: WorldToScreen) => readonly VertexId[];
   /**
-   * 共有解除直後の吸着の抑え（B421）の引きの始まりと終わり。引いている最中に
-   * 吸着の距離の外へ出て解けた抑えは、引きが確定したときだけ解けたままにし、
-   * 取り消し・クリック・拒否など確定しなかった引きでは戻す。
+   * 共有解除直後の吸着抑止（B421）について、ドラッグの開始と終了を通知する。
+   * ドラッグ中に吸着距離の外へ出て解除された抑止は、ドラッグが確定したときだけ解除したままにする。
+   * 取り消し・クリック・拒否など確定しなかったドラッグでは抑止を元に戻す。
    */
   readonly snapSuppressionDrag?: {
     readonly begin: () => void;
     readonly settle: (committed: boolean) => void;
   };
   /**
-   * Query U10's spatial index for the near-candidate edge / terminal / vertex sets
-   * around the current preview world position (the slide & snap inputs for one
-   * frame). Called per move only when a session is live AND the dragged element is a
-   * single vertex (feature-move has no single dragged vertex to slide / snap).
+   * 現在のプレビューの世界座標の周囲について、U10 の空間インデックスから近傍候補の辺・末端地物・
+   * 頂点の集合を取得する。1 フレーム分のエッジ滑りと吸着の入力になる。
+   * セッションが有効で、かつドラッグ対象が単一頂点のときに限り、移動のたびに呼ばれる。
+   * 地物全体の移動にはエッジ滑りや吸着の対象となる単一頂点がないため呼ばれない。
    */
   readonly neighboursAt?: (preview: WorldCoordinate, session: DragSession) => SlideSnapNeighbours;
 };
 
-/** 組んだ提案を、deps が渡した呼び方で手続きへ流す。 */
+/** 組み立てた提案を、`deps` で指定された方法で確定処理へ渡す。 */
 function startRelease<S>(
   deps: EditSessionAdapterDeps<S>,
   tool: EditTool,
@@ -278,21 +288,21 @@ function startRelease<S>(
 }
 
 /**
- * Build an {@link EditSessionPort} backed by U24's pure drag-session functions.
- * A VERTEX hit starts a vertex-move session (FR-88); a FEATURE-BODY hit on the
- * active feature starts a whole-feature move session (受け入れ基準2 / FR-88) when
- * {@link EditSessionAdapterDeps.featureMoveAllowed} permits; any other hit is a
- * plain U22 selection — `begin` returns false and no completion trigger is owed.
- * The single live session is held here as transient state and dropped on every
- * teardown path (教訓5.2).
+ * U24 の純粋なドラッグセッション関数を裏に持つ {@link EditSessionPort} を生成する。
+ * 頂点への当たりでは頂点移動セッションを開始する（FR-88）。
+ * アクティブ地物の本体への当たりでは、{@link EditSessionAdapterDeps.featureMoveAllowed} が
+ * 許可したときに限り地物全体の移動セッションを開始する（受け入れ基準2、FR-88）。
+ * それ以外の当たりは U22 の通常の選択のみとなり、`begin` は false を返して確定処理は不要になる。
+ * 現在有効な 1 件のセッションを一時状態としてここで保持し、すべての終了経路で破棄する（教訓 5.2）。
  */
 export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditSessionPort {
-  // The single in-flight session (null = idle). 受け入れ基準9 全パス破棄: it is set
-  // on begin and cleared on release / cancel — never left dangling.
+  // 進行中の単一セッション（null は待機中）。受け入れ基準9 に従い、begin で設定し release と cancel
+  // で必ず消去する。
   let session: DragSession | null = null;
-  // 離して、確定の計算を待っている引き。待っている間は `session` と同じ物。
+  // ボタンを離し、確定計算の完了を待っているドラッグ。待機中は `session` と同じ参照を指す。
   let confirming: DragSession | null = null;
-  // 抑えの引きが始まっているか（begin で立て、終わりの全経路で 1 回だけ締める）。
+  // 吸着抑止のドラッグが開始中かどうか。begin で true にし、すべての終了経路で 1 回だけ終了処理を
+  // 行う。
   let suppressionDragActive = false;
   function settleSuppression(committed: boolean): void {
     if (!suppressionDragActive) return;
@@ -304,18 +314,18 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
       outcome.result.status === PROCESS_STATUS.Committed;
   }
 
-  // HB3-4: notify the host of the live session on every transition so it can draw the
-  // dragged geometry at its preview position (follows the cursor) and clear it on
-  // teardown (release / cancel). A pure transient mirror — never the commit (教訓 5.7).
+  // HB3-4: ドラッグ中の形状をプレビュー位置でカーソルに追従させて描画し、release や cancel の終了
+  // 時に消去できるよう、状態変化のたびに現在のセッションをホストへ通知する。
+  // 確定結果ではない一時的な写しである（教訓 5.7）。
   function notifyPreview(): void {
     deps.onPreview?.(session);
   }
 
   /**
-   * 動く頂点ごとに新しい番号を予約する（旧番号→新番号。頂点不変化）。辺に頂点を
-   * 足す道具の予約と同じ採番の口を通すので、保存されている番号と重ならない。
-   * 採番の口が無い、または動く頂点が無ければ undefined（予約なし）。
-   * 同じ番号が重なって渡されても予約は 1 つにする。
+   * 動く頂点ごとに新しい ID を予約し、旧 ID から新 ID への対応を返す（頂点不変化）。
+   * 辺からの頂点追加と同じ採番関数を通すため、保存済みの ID と衝突しない。
+   * 採番関数がない場合や動く頂点がない場合は undefined（予約なし）を返す。
+   * 同じ ID が重複して渡されても予約は 1 つだけ作る。
    */
   function reserveMovedVertexIds(
     vertexIds: Iterable<VertexId>,
@@ -331,10 +341,10 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
   function targetFromHit(hit: HitResult): DragTarget | null {
     if (hit.kind === HIT_KIND.Vertex) {
       const ringId = deps.ringIdForVertex?.(hit);
-      // FR-80: a press ON a vertex of the current selection drags the WHOLE set as one
-      // rigid body / one edit operation. The companions are COMMITTED ids (they came out
-      // of the U22 selection, which only ever holds drawn, committed vertices), which is
-      // exactly what the HB4-2 「moves with this drag」 obstacle filter requires.
+      // FR-80: 現在の選択に含まれる頂点を押した場合、選択中の頂点全体を 1 つの剛体、
+      // かつ 1 回の編集操作としてドラッグする。随伴頂点は U22 の選択（描画済みの確定済み頂点のみを
+      // 保持する）から得た確定済み ID であり、これは HB4-2 の「moves with this drag」障害物
+      // フィルタが要求する条件に合致する。
       const selection = deps.vertexSelection?.();
       const companionVertexIds =
         selection === undefined
@@ -354,9 +364,9 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
       };
     }
     if (hit.kind === HIT_KIND.FeatureBody) {
-      // A body hit on the active feature is a WHOLE-FEATURE move (受け入れ基準2 /
-      // FR-88). Gated by the host so a body hit that is merely selecting (not on the
-      // active feature, or move not permitted) stays plain U22 selection.
+      // アクティブ地物の本体への当たりは地物全体の移動になる（受け入れ基準2、FR-88）。
+      // アクティブ地物でない場合や移動が許可されていない場合に U22 の通常の選択として扱うため、
+      // ホスト側の判定で制御する。
       if (deps.featureMoveAllowed?.(hit) === true) {
         const movedVertexRenames = reserveMovedVertexIds(
           deps.featureVertexIds?.(hit.featureId) ?? [],
@@ -370,12 +380,12 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
       return null;
     }
     if (hit.kind === HIT_KIND.Edge) {
-      // An active-feature edge-midpoint hit begins an add-a-new-vertex drag (FR-87). We
-      // RESERVE the new vertex id now (the SAME id inserted onto the edge at confirm
-      // time, buildEditSnapshot → addVertexToLine / addVertexToLeafRing) so the in-flight
-      // vertex can slide / snap / share exactly like a vertex-move (drag-session treats
-      // it as the dragged vertex). Without a minter an edge-add cannot be honestly
-      // started (no reserved id) — stay plain selection rather than claim a half edit.
+      // アクティブ地物の辺中点への当たりでは、頂点を 1 つ追加するドラッグを開始する（FR-87）。
+      // ここで新しい頂点 ID を予約しておく。確定時には同じ ID が辺へ挿入される（`buildEditSnapshot`
+      // から `addVertexToLine` または `addVertexToLeafRing`）。
+      // そのためドラッグ中は頂点移動と同様にエッジ滑り・吸着・共有化ができる（drag-session はこの
+      // ID をドラッグ対象頂点として扱う）。採番器がない場合は予約 ID を作れず正しく
+      // 開始できないため、不完全な編集にせず通常の選択にとどめる。
       if (deps.nextVertexId === undefined) return null;
       const newVertexId = deps.nextVertexId();
       return {
@@ -387,58 +397,58 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
         ...(hit.ringId !== undefined ? { ringId: hit.ringId } : {}),
       };
     }
-    return null; // empty / unsupported → U22 selection only.
+    return null; // 空白または未対応の対象は U22 の選択のみ。
   }
 
   /**
-   * Compute the slide / snap light path for one frame (受け入れ基準6 / 12), or fall
-   * back to a preview-only update. Returns the next session. The slide/snap path is
-   * taken only when the deps are injected AND the gesture drags a single vertex with
-   * a known id (constrainSlide / decideSnap are vertex-relative; feature-move shifts
-   * every vertex by one vector and has no single dragged point to slide / snap).
+   * 1 フレーム分のエッジ滑りおよび吸着の軽量経路を計算する（受け入れ基準6 / 12）。
+   * それができない場合は、プレビュー更新のみを行う代わりの処理とする。次のセッションを返す。
+   * 軽量経路を使うのは、必要な依存関係が注入されており、かつ単一の頂点を既知の ID で
+   * ドラッグしている場合のみである。`constrainSlide` と `decideSnap` は頂点を基準とする計算であり、
+   * 地物全体の移動は全頂点を同一ベクトルで動かすため、エッジ滑りや吸着の対象となる単一の点を
+   * 持たない。
    *
-   * FR-80 × FR-89/FR-31 — WHO SLIDES AND SNAPS IN A MULTI-VERTEX DRAG (裁定 N725-9 /
-   * N725-10, 2026-07-25; the requirements fix the move ("同一ベクトル") but not the
-   * constraint semantics, so this was decided): the PRIMARY (the vertex the user grabbed)
-   * alone is the slide / snap subject — it owns the DIRECTION — and the companions are a
-   * rigid body carried by the primary's resulting displacement. Letting a companion slide
-   * on its own would move different vertices by different amounts and shear the selection,
-   * and it keeps `draggedVertexId` the single truth for snap / 共有化 (教訓 5.29).
+   * FR-80 × FR-89/FR-31 複数頂点ドラッグでどの頂点をエッジ滑り・吸着の対象とするか（裁定 N725-9 /
+   * N725-10、2026-07-25）。要件は「同一ベクトル」による移動を定めるが拘束の意味までは
+   * 定めていなかったため、次のように決めた。利用者がつかんだ主頂点のみをエッジ滑りと吸着の
+   * 対象とし、移動方向を決める。随伴する頂点は主頂点の最終的な変位にそのまま従って剛体として動く。
+   * 随伴頂点を個別に滑らせると頂点ごとに移動量が異なり、選択範囲がゆがんでしまう。
+   * この方式により `draggedVertexId` が吸着と共有化の単一の基準として保たれる（教訓 5.29）。
    *
-   * What the companions DO own is the AMOUNT: they can shrink the shared vector so the
-   * whole set stops short of an obstacle. See the N725-9 note below — that half of the
-   * semantics was an open gap until it was implemented.
+   * 随伴頂点が決めるのは移動量である。集合全体が障害物の手前で止まるよう、共有ベクトルを
+   * 短縮できる。この点は以前は未実装の隙間だったが、現在は解決している。
+   * 詳細は下の N725-9 の説明を参照すること。
    *
-   * CLOSED — N725-9 集合デルタ拘束 (裁定 2026-07-25, 実装済み). The former KNOWN GAP was:
-   * `neighboursAt` was queried around the PRIMARY's preview only and `constrainSlide`
-   * constrains one point, so in an N-vertex drag N−1 vertices passed through NO FR-28
-   * collision and NO FR-89 containment check — a companion could be committed strictly
-   * inside a neighbouring terminal (grab v0 of a 2-vertex selection, drag east, and the
-   * query never saw the terminal v1 lands in). FR-28/FR-89 are must 要件 and, at the time,
-   * the live edit binding's `detectSpatial` was `() => []`, so nothing behind this caught it
-   * either. (2026-10-31 / B98: the confirm now runs the binding's `startProcess`, so a
-   * shape that slips past the per-frame slide is stopped by the overlap detection at
-   * confirm time. The slide stays the per-frame preview; the confirm is the guard. 教訓 5.102)
+   * 解決済み: N725-9 集合デルタ拘束（裁定 2026-07-25、実装済み）。
+   * 以前の既知の隙間は次のとおりだった。`neighboursAt` が主頂点のプレビュー周囲だけを検索し、
+   * `constrainSlide` が 1 点だけを拘束していた。そのため N 頂点のドラッグでは N−1 個の頂点が FR-28
+   * の衝突判定や FR-89 の包含検査を通らなかった。結果として、随伴頂点が隣接する末端地物の
+   * 内部にそのまま確定されるおそれがあった。例えば 2 頂点選択の v0 をつかんで東へドラッグすると、
+   * 検索処理は v1 の移動先にある末端地物を参照しなかった。FR-28 と FR-89 は必須要件である。
+   * 当時は編集バインディングの `detectSpatial` が `() => []` だったため、後段でも検出されなかった。
+   * なお 2026-10-31 の B98 以降は、確定時にバインディングの `startProcess` が走る。
+   * そのため各フレームのエッジ滑りをすり抜けた形状も、確定時の重なり検出で止められる。
+   * エッジ滑りは各フレームのプレビュー用にとどまり、確定処理が最終的な検査となる（教訓 5.102）。
    *
-   * THE DECISION —「方向は主頂点、量は集合の交叉」: the primary still slides and snaps
-   * alone (it owns the DIRECTION); every moving vertex may only SHRINK the resulting rigid
-   * vector by a scalar s ∈ [0,1] (it owns a share of the AMOUNT). The committed motion is
-   * s* · d where s* is the intersection over all moving vertices of their admissible
-   * intervals along d. 「選択セット全体を同一ベクトル」 stays literally true — no companion
-   * ever gets a vector of its own, so no shear — and one pass suffices (no fixed-point
-   * iteration). The maths and the star-shape argument that makes a scalar sufficient live
-   * with the implementation, {@link constrainSetSlide}.
+   * 決定内容「方向は主頂点、量は集合の交叉」: 主頂点のみがエッジ滑りと吸着を行い、
+   * 移動方向を決める。移動するすべての頂点は、結果の剛体ベクトルをスカラー s ∈ [0,1] で
+   * 短縮することだけができる。これが移動量の取り分である。確定する移動量は s* · d となる。
+   * s* は、すべての移動頂点について d 方向に許容される区間を交差させて求めた値である。
+   * 「選択セット全体を同一ベクトル」は文字どおり保たれる。
+   * 随伴頂点に独自のベクトルを与えないため形状がゆがまず、1 回の走査で済む。
+   * 不動点反復は不要である。スカラーだけで十分であることを示す数学的説明と星形領域の議論は、
+   * 実装側の {@link constrainSetSlide} に置いてある。
    *
-   * WHAT THIS LAYER DOES ABOUT IT: nothing but sequencing. The obstacle bundles per
-   * companion arrive as `neighbours.movingSet` (the U10 query's job), the intersection is
-   * the domain's job, and this adapter only (a) routes to `constrainSetSlide` when the
-   * gesture actually has companions and (b) decides the snap AFTER the retraction — see
-   * the snap call below for why that ordering is the requirement, not a detail.
+   * この層の役割は順序制御だけである。随伴頂点ごとの障害物情報は `neighbours.movingSet` として
+   * 届く。これは U10 の検索処理の役割である。区間の交差計算はドメイン層の役割である。
+   * このアダプターは、(a) 随伴頂点が実際にある場合に `constrainSetSlide` へ振り分け、
+   * (b) 短縮後の位置で吸着を判定する、の 2 点のみを行う。
+   * この順序が細部ではなく要件である理由は、下の吸着呼び出しの注釈を参照すること。
    *
-   * RESIDUAL RISK, recorded rather than hidden: a moving vertex whose COMMITTED position
-   * already violates FR-28/FR-89 (corrupt or repaired data) ABSTAINS from the intersection
-   * instead of vetoing the gesture — freezing every drag of a damaged feature would be the
-   * HB4-2 押下点固着 failure all over again.
+   * 残るリスクとして隠さず記録する。確定済みの位置がすでに FR-28/FR-89 に違反している移動頂点は、
+   * 操作全体を拒否せず交差計算から除外する。破損または修復済みのデータが該当する。
+   * 損傷した地物のドラッグをすべて止めてしまうと、HB4-2 の押下点固着と同じ不具合が
+   * 再発するためである。
    */
   function applyMove(live: DragSession, preview: WorldCoordinate): DragSession {
     const canSlideSnap =
@@ -448,7 +458,7 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
       live.draggedVertexId !== undefined;
 
     if (!canSlideSnap) {
-      // Light per-frame preview update only (教訓5.22: no shared-state mutation).
+      // 各フレームの軽量なプレビュー更新のみを行う。共有状態は変更しない（教訓 5.22）。
       return updateDrag(live, { preview });
     }
 
@@ -461,10 +471,11 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
       candidates: neighbours.candidates,
       ...(neighbours.containment !== undefined ? { containment: neighbours.containment } : {}),
     };
-    // Edge slide: constrain the raw preview against near boundaries (FR-28 / FR-89).
-    // FR-80: when the gesture carries companions, the SET's delta is constrained
-    // (N725-9) — `constrainSetSlide` runs the identical single-point slide first and only
-    // then shrinks its vector, so a drag with no companions is byte-identical either way.
+    // エッジ滑りを行う。生のプレビュー位置を近隣の境界に対して拘束する（FR-28 / FR-89）。
+    // FR-80 に従い、操作に随伴頂点がある場合は集合全体の変位を拘束する（N725-9）。
+    // `constrainSetSlide` は最初に同じ単一点のエッジ滑りを実行し、その後にベクトルを
+    // 短縮するだけである。そのため、随伴頂点が無いドラッグの結果はどちらの経路を通ってもバイト
+    // 単位で一致する。
     const slid: SlideResult =
       movingSet === undefined || movingSet.companions.length === 0
         ? constrainSlide(slideInput)
@@ -473,17 +484,18 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
             primaryFrom: movingSet.primaryFrom,
             companions: movingSet.companions,
           });
-    // Screen-proximity snap on the CONSTRAINED position (FR-31): every vertex that MOVES
-    // with this gesture is excluded, so the primary never snaps to its own pre-move id —
-    // nor (FR-80) onto one of its own companions, which would collapse the selection onto
-    // itself and share two vertices of ONE feature into a single point.
+    // 拘束後の位置に対して画面座標の近接による吸着を行う（FR-31）。
+    // この操作で移動するすべての頂点を除外する。これにより、主頂点が自身の移動前 ID に
+    // 吸着することを防ぐ。さらに FR-80 において自身の随伴頂点にも吸着しないようにする。
+    // 随伴頂点に吸着すると選択範囲が 1 点につぶれ、1 つの地物の 2 頂点が同じ点として
+    // 共有されてしまう。
     //
-    // N725-9 条件 (i): "constrained" now includes the SET retraction, and the snap is
-    // decided on the RETRACTED position deliberately. A snap means「主頂点が候補の上に
-    // 正確に乗る」— it is promoted to a share pair at release (decideSharePairAtRelease).
-    // Deciding it on the pre-retraction position would let a companion's wall pull the
-    // primary off the candidate while the share pair survived, welding two vertices
-    // together at a point neither of them occupies. One position, one judgement.
+    // N725-9 条件 (i): ここでいう拘束後とは集合の短縮後も含む。
+    // 吸着判定を短縮後の位置で意図的に行う。吸着は「主頂点が候補の上に正確に乗る」ことを意味し、
+    // 離した時点で共有ペアへ昇格される（`decideSharePairAtRelease`）。
+    // 短縮前の位置で判定すると、随伴頂点が障害物に当たって主頂点が候補から引き戻されても共有
+    // ペアだけが残り、どちらも実際には占めていない点に 2 頂点が結合されてしまう。
+    // 1 つの位置に対して 1 回の判定を行う。
     const radius = deps.snapDistancePx!();
     const suppressed = deps.suppressedSnapTargets?.(live.draggedVertexId!, slid.position, radius, deps.worldToScreen!) ?? [];
     const moving = movingVertexIds(live);
@@ -495,21 +507,23 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
       exclude: suppressed.length === 0 ? moving : new Set([...moving, ...suppressed]),
     });
 
-    // N725-9 必須3 — SNAP MUST NOT BREAK RIGIDITY. A surviving share-snap welds the PRIMARY
-    // onto its target vertex at release (decideSharePairAtRelease → applySharePair prunes the
-    // primary body onto the target), so the whole set is committed displaced by
-    // d_snap = snapPos − primaryFrom — NOT by the retracted preview delta. If the primary
-    // preview was pulled back by a companion's wall (slid.position ≠ snapPos), leaving the
-    // companions on the retracted vector while the primary jumps to the pin SHEARS the set,
-    // breaking 「移動ベクトル = 主頂点変位」 (裁定 N725-10). So in a MULTI-VERTEX drag we
-    // reconcile: re-validate d_snap against every companion —
-    //   - all legal ⇒ the effective preview BECOMES snapPos, so `moveDraggedVertexSet` carries
-    //     the companions by the same d_snap and the set stays rigid (同一ベクトル維持);
-    //   - some companion would be pushed into an obstacle ⇒ DROP the snap (拘束 > スナップ),
-    //     keeping the retracted preview and letting the set stop short instead.
+    // N725-9 必須3。吸着によって剛体性を壊してはならない。
+    // 残った共有吸着は、離した時点で主頂点を吸着先の頂点に結合する（`decideSharePairAtRelease` →
+    // `applySharePair` が主頂点を吸着先へまとめる）。そのため集合全体は、短縮されたプレビュー
+    // 変位ではなく d_snap = snapPos − primaryFrom だけ変位して確定される。
+    // 随伴頂点の障害物によって主頂点のプレビューが引き戻されている状態（slid.position ≠
+    // snapPos）で、随伴頂点を短縮ベクトルのまま残して主頂点だけ吸着先へ飛ばすと、
+    // 集合がゆがみ「移動ベクトル = 主頂点変位」が崩れる（裁定 N725-10）。
+    // そのため複数頂点のドラッグでは、d_snap をすべての随伴頂点に対して再検証して整合を取る。
+    // - すべての随伴頂点で妥当なら、有効なプレビュー座標は snapPos になる。
+    //   `moveDraggedVertexSet` が随伴頂点を同じ d_snap で運び、集合は剛体のまま同一ベクトルを
+    //   維持する。
+    // - いずれかの随伴頂点が障害物に押し込まれるなら、吸着を破棄する（「拘束 > スナップ」）。
+    //   短縮後のプレビュー座標を維持し、集合を手前で止める。
     //
-    // 単一の頂点も同じく、吸着している間の下書きは吸着先に乗せる（B102）。離すと確定は吸着先の
-    // 座標になるので、手元に残すと離した瞬間に飛んで見え、下書きと確定が一致しない。
+    // 単一頂点の場合も同じく、吸着中の作成中の形は吸着先に乗せる（B102）。
+    // 離したときに吸着先の座標で確定されるため、手元に残したままだと離した瞬間に座標が飛んで見え、
+    // 作成中の形と確定結果が一致しない。
     let previewOut = slid.position;
     if (snap !== null) {
       const snapVertexId = snap.vertexId;
@@ -519,10 +533,10 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
           movingSet === undefined ||
           movingSet.companions.length === 0 ||
           setDeltaAdmitsSnap(movingSet.primaryFrom, snapTarget.position, movingSet.companions);
-        // B173: an attraction must not pull a shared vertex through the newly considered
-        // parents. Build the moving parent outlines at the SNAP position, not the earlier
-        // raw cursor position, and pass through the same slide rule (also when only one
-        // formerly-missed parent was found on a shared outer/hole edge).
+        // B173: 吸着によって共有頂点が新たに考慮対象の親を通過してはならない。
+        // 移動する親の外周を、先の生のカーソル位置ではなく吸着先の位置で構築し、
+        // 同じエッジ滑り規則を通す。共有された外周や穴の辺上で、以前は検出漏れだった親が 1 つだけ
+        // 見つかった場合も同様とする。
         let parentAdmits = true;
         if (admitted && neighbours.checkSharedParentSnap === true) {
           const atSnap = deps.neighboursAt!(snapTarget.position, live);
@@ -536,9 +550,9 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
           parentAdmits = checked.position.lon === snapTarget.position.lon && checked.position.lat === snapTarget.position.lat;
         }
         if (admitted && parentAdmits) {
-          previewOut = snapTarget.position; // rigid: companions ride d_snap, primary welds to it.
+          previewOut = snapTarget.position; // 剛体を維持し、随伴頂点を d_snap で移動させ、主頂点を吸着先へ結合する。
         } else {
-          snap = null; // constraint wins: the snap cannot carry the set legally, so drop it.
+          snap = null; // 拘束を優先し、集合全体を妥当に移動できない吸着を破棄する。
         }
       }
     }
@@ -550,8 +564,8 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
   }
 
   /**
-   * 引きを捨てて、下書きの表示を消す（どの出口もここを通る。教訓 5.2）。確定しなかった引きで解けた吸着の抑えは
-   * 戻す（B421）。
+   * ドラッグを破棄し、作成中の形の表示を消す。すべての終了経路がここを通る（教訓 5.2）。
+   * 確定しなかったドラッグで解除された吸着の抑制は元に戻す（B421）。
    */
   function endSession(committed: boolean): void {
     session = discardDrag();
@@ -561,15 +575,16 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
   }
 
   /**
-   * 離したものを確定する。手続きは途中で画面へ譲ることがあり、その間は引きを保って、動かした位置に描いたままにする。
-   * 下書きを消してから結果を渡すので、確定した形が次の 1 コマに出る。結果が `undefined`（取りやめた・前提が
-   * 変わった）なら、何も渡さずに引く前へ戻す。
+   * 離した操作を確定する。処理は途中で描画に制御を譲ることがあり、その間はドラッグ状態を保って移動
+   * 先の位置に描画したままにする。作成中の形を消してから結果を渡すため、確定した形が次のフレームに
+   * 表示される。結果が `undefined`（キャンセルされた、または前提が変わった）なら、
+   * 何も渡さずドラッグ前の状態に戻す。
    */
   function confirm(released: DragSession, forceChanged: boolean): void {
     const tool = released.target.tool;
     session = released;
     const settle = (outcome: ReleaseOutcome<S> | undefined): void => {
-      if (session !== released) return; // 計算の間に取り消された引きの結果は受け取らない。
+      if (session !== released) return; // 計算中に取り消されたドラッグの結果は受け取らない。
       endSession(outcomeCommitted(outcome));
       if (outcome !== undefined) deps.onReleased(outcome, tool, released);
     };
@@ -589,13 +604,13 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
     startRelease(deps, tool, proposal, (result) => {
       settle(result === undefined ? undefined : { kind: RELEASE_OUTCOME.Processed, result, proposal });
     });
-    if (confirming === released) notifyPreview(); // 計算が画面へ譲った。離した位置の形を出しておく。
+    if (confirming === released) notifyPreview(); // 計算が描画に制御を譲ったため、離した位置の形を表示したままにする。
   }
 
   return {
     begin(hit: HitResult, point: ScreenPoint): boolean {
-      if (confirming !== null) return false; // 前の引きを確定する計算が終わっていない。
-      settleSuppression(false); // 前の引きが残っていたら、確定しなかったものとして締める。
+      if (confirming !== null) return false; // 前のドラッグを確定する計算がまだ終わっていない。
+      settleSuppression(false); // 前のドラッグが残っていたら、未確定のまま終了する。
       const target = targetFromHit(hit);
       if (target === null) {
         session = null;
@@ -606,27 +621,29 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
         deps.snapSuppressionDrag.begin();
         suppressionDragActive = true;
       }
-      notifyPreview(); // HB3-4: open the transient preview at the press position.
+      notifyPreview(); // HB3-4: 押下位置で一時的なプレビューを開始する。
       return true;
     },
 
     update(point: ScreenPoint): void {
-      if (session === null || confirming !== null) return; // no live session (a selection-only press).
+      if (session === null || confirming !== null) return; // 有効なセッションがない（選択のみの押下）。
       session = applyMove(session, deps.screenToWorld(point));
-      notifyPreview(); // HB3-4: the geometry follows the cursor this frame.
+      notifyPreview(); // HB3-4: このフレームで形状をカーソルに追従させる。
     },
 
     release(point: ScreenPoint, wasDrag: boolean): void {
       if (session === null || confirming !== null) return;
-      // SINGLE click/drag verdict (教訓5.30): the dispatcher already decided this
-      // gesture against DRAG_THRESHOLD_PX. A click (wasDrag === false) is NOT a
-      // geometry edit — discard WITHOUT confirming so a 1–3px sub-threshold jitter,
-      // which quantizes to a non-zero world delta, can never commit a ghost edit /
-      // ghost undo (受け入れ基準9 / 教訓5.24). Only a real drag reaches the confirm.
+      // クリックとドラッグの判定は 1 か所にまとめる（教訓 5.30）。
+      // ディスパッチャーがすでに `DRAG_THRESHOLD_PX` を基準にこの操作を判定している。
+      // クリック（`wasDrag === false`）は形状の編集ではないため、確定せずに破棄する。
+      // これにより、1〜3px のしきい値未満のぶれが非ゼロの世界座標の変位に丸められて、
+      // 意図しない編集や元に戻す履歴として確定されることを防ぐ（受け入れ基準9 / 教訓 5.24）。
+      // 確定処理に達するのは実際のドラッグのみである。
       if (!wasDrag) {
-        // 増分 8A（N-06）: 辺の中点の印のクリックは「その辺の中点に頂点を足す」。
-        // 足す座標は押した点ではなく辺のちょうど中点（形を変えない）。確定は下の
-        // ドラッグと同じ 1 本で、取り消し 1 単位になる。押した点と中点がたまたま同じでも、頂点を足すのは変化である。
+        // 増分 8A（N-06）: 辺の中点ハンドルのクリックは「その辺の中点に頂点を足す」操作である。
+        // 追加する座標は押した点ではなく、形状を変えないよう辺の正確な中点とする。
+        // 確定処理は下のドラッグと同じ経路を通り、元に戻す操作の 1 単位になる。
+        // 押した点と中点が偶然一致していても、頂点の追加は変更として扱う。
         const at =
           session.target.tool === EDIT_TOOL.EdgeAdd
             ? deps.edgeClickPoint?.(session)
@@ -635,17 +652,17 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
           confirm(updateDrag(session, { preview: at }), true);
           return;
         }
-        endSession(false); // 全経路破棄 (教訓5.2) — クリックでは何も確定しない。
+        endSession(false); // 全経路で破棄し、クリックでは何も確定しない（教訓 5.2）。
         return;
       }
-      // Land the final sample on the slide/snap light path, then run THE completion
-      // trigger (受け入れ基準9 / 教訓5.7). prepareRelease's own no-op guard (a drag back
-      // to start) still applies, but a click never gets this far.
+      // 最後の座標をエッジ滑りと吸着の軽量経路に通してから、完了処理を実行する（受け入れ基準9 /
+      // 教訓 5.7）。開始位置へ戻るドラッグを弾く `prepareRelease` の何もしない検査はそのまま
+      // 働くが、クリックがここに到達することはない。
       confirm(applyMove(session, deps.screenToWorld(point)), false);
     },
 
     cancel(): void {
-      endSession(false); // drop the transient, run no confirm (教訓5.2 / HB3-4).
+      endSession(false); // 一時的な状態を破棄し、確定処理は実行しない（教訓 5.2 / HB3-4）。
     },
   };
 }

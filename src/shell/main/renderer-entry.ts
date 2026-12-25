@@ -1,19 +1,23 @@
-// Renderer ENTRY hardening (Codex 全体レビュー MED「dev URL」対処) — pure, Electron-free.
+// レンダラーの読み込み先 URL を制限する純粋なロジック（Codex 全体レビュー MED「dev URL」対処）。
+// Electron を import しない。
 //
-// The dev entry URL comes from the environment (`ELECTRON_RENDERER_URL`, set by
-// electron-vite). main must not blindly `loadURL` whatever that variable holds: a
-// poisoned environment could point the window — WITH the preload and its typed IPC
-// bridge attached — at an arbitrary remote origin. Only loopback http origins are
-// accepted as a dev server; anything else falls back to the bundled file entry
-// (FR-02 オフライン完結: no external URL is ever loaded).
+// 開発時の読み込み先 URL は、electron-vite が設定する環境変数 `ELECTRON_RENDERER_URL` から得る。
+// メインプロセスはこの値を検証せずに `loadURL` へ渡してはならない。
+// 改ざんされた環境変数により、プリロードと型付き IPC ブリッジが付いたウィンドウに任意の外部
+// オリジンが読み込まれるおそれがあるためである。開発サーバーとして許可するのはループバックの http
+// オリジンだけである。それ以外の値は、バンドル済みのファイル読み込みを代わりの処理として使う（FR-02
+// オフライン完結: 外部 URL は一切読み込まない）。
 //
-// The same module decides in-page NAVIGATION policy (`will-navigate`): in dev only
-// same-origin navigations (HMR full reloads) are allowed; in production every
-// in-page navigation is denied — the bundled entry is loaded once via `loadFile`
-// and the app never legitimately navigates (a stray file drop outside the dropzone
-// must not replace the app document with the dropped file).
+// このモジュールはページ内遷移（`will-navigate`）の可否も判定する。
+// 開発時は同一オリジンの遷移（HMR の完全リロード）だけを許可する。
+// 本番ではすべてのページ内遷移を拒否する。バンドル済みのエントリは `loadFile` で 1 回だけ読み
+// 込まれ、アプリがページ遷移を行うことはない。ドロップ領域外への誤ったファイルドロップでアプリ
+// 画面が置き換わるのを防ぐためである。
 
-/** True iff `url` is an acceptable DEV-SERVER entry: http on a loopback host. */
+/**
+ * `url` が開発サーバーの読み込み先として許可できる場合（ループバックホスト上の http）だけ `true` を
+ * 返す。
+ */
 export function isTrustedDevServerUrl(url: string | undefined): boolean {
   if (url === undefined) return false;
   let parsed: URL;
@@ -28,9 +32,9 @@ export function isTrustedDevServerUrl(url: string | undefined): boolean {
 }
 
 /**
- * True iff an in-page navigation to `targetUrl` is allowed. `trustedDevUrl` is the
- * dev entry when (and only when) it passed {@link isTrustedDevServerUrl}; absent in
- * production. Dev: same-origin only (HMR). Production: never.
+ * `targetUrl` へのページ内遷移が許可される場合だけ `true` を返す。
+ * `trustedDevUrl` は {@link isTrustedDevServerUrl} を通過した開発時の読み込み先 URL であり、
+ * 本番では `undefined` である。開発時は同一オリジン（HMR）だけ許可し、本番では一切許可しない。
  */
 export function isAllowedNavigation(
   targetUrl: string,

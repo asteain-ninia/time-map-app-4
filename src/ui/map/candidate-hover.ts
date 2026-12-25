@@ -1,19 +1,22 @@
-// UI 層（地図）: 頂点の候補一覧の行と、地図の上の頂点を結びつける（増分 8A の手直し・設計適合 2-3）。
+// UI 層（地図）: 頂点の候補一覧の行と地図上の頂点を結びつける処理である（増分 8A の手直し・設計適合
+// 2-3）。
 //
-// **これが埋める穴**: 一覧の行は「頂点 #31797（61.49°S 3.64°W）」と距離しか言わないので、
-// 密な所では **地図のどの点がその行か** が分からない。距離の近い順の先頭を選ぶなら、それは
-// ドラッグで最寄りを掴むのと同じ結果になる。そこで行に乗っている（焦点がある）間、その頂点を
-// 地図の上で輪で囲む。
+// 一覧の行には「頂点 #31797（61.49°S 3.64°W）」と距離しか表示されないため、
+// 頂点が密集している場所では地図上のどの点が該当する行なのか分からない。
+// 距離の近い順の先頭を選ぶと、ドラッグで最寄りの頂点をつかむのと同じ結果になる。
+// そのため、行にカーソルが乗っている間またはフォーカスがある間、その頂点を地図上でリングによって
+// 囲む。
 //
-// - 輪は画面の上で一定の大きさ（FR-17）。正距円筒図法なので、経緯度の円は画面の円である。
-// - 描くのは線の命令（`line`）だけ。頂点の印（`handle` の `vertex`）にすると、頂点の印の数を
-//   数える観測（`getVertexHandlePositions`）が 1 つ増えて見えてしまう。
-// - canvas に描くので DOM の部品ではなく、K-2 の台帳の対象外（矩形選択の枠と同じ）。
+// - リングは画面上で一定の大きさにする（FR-17）。正距円筒図法では、経緯度の円は画面上でも円になる。
+// - 描画には線の描画要素（`line`）だけを使う。頂点ハンドル（`handle` の `vertex`）にすると、
+//   頂点ハンドルの数を数える観測（`getVertexHandlePositions`）で 1 つ多く数えられてしまう。
+// - canvas に描画するため DOM 要素ではなく、K-2 の台帳の対象外である。
+//   矩形選択の枠と同じ扱いになる。
 
 import type { WorldCoordinate } from '../../domain/coordinate';
 import type { Camera, DrawPrimitive, Viewport } from '../../render';
 
-/** 輪の見た目。 */
+/** リングの描画スタイル。 */
 export const CANDIDATE_HOVER_STYLE = {
   stroke: '#e65100',
   widthPx: 2,
@@ -21,7 +24,7 @@ export const CANDIDATE_HOVER_STYLE = {
   segments: 24,
 } as const;
 
-/** 輪の描画命令（行に乗っていなければ空）。 */
+/** リングの描画要素を返す。行にカーソルが乗っていない場合は空配列を返す。 */
 export function candidateHoverPrimitives(
   hover: WorldCoordinate | null | undefined,
   view: { readonly camera: Camera; readonly viewport: Viewport },
@@ -46,7 +49,7 @@ export function candidateHoverPrimitives(
   ];
 }
 
-/** 編集ハンドルの層の getter を包み、輪を **いちばん上** に足す。 */
+/** 編集ハンドル層の getter をラップし、最前面にリングを追加する。 */
 export function withCandidateHoverLayer(
   hover: () => WorldCoordinate | null | undefined,
   inner: (view: {

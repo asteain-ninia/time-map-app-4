@@ -1192,6 +1192,14 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       reportBrokenTerritoryRings: (count: number) => {
         statusMessagesRef.current?.noticeAfter(REPAIR_STRINGS.brokenTerritoryRings(count));
       },
+      // B660: 壊れた領土リングの件数とは分けて、どの地物のどの年の形かを言う。
+      reportWorldCirclingRings: (rings) => {
+        statusMessagesRef.current?.noticeAfter(
+          REPAIR_STRINGS.worldCirclingRings(
+            rings.map((ring) => REPAIR_STRINGS.worldCirclingRingShape(ring.featureName, formatTimePoint(ring.at))),
+          ),
+        );
+      },
       // A3: 未保存警告の「保存して続行」も上書き確認を通す。実体は下の runGuardedSave
       // （ports から作るので参照の輪を ref で切る）。ここへ来る時点で既に破壊的置換の
       // ラッチを握っているので、確認はラッチを取り直さない。

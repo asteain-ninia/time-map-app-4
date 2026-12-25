@@ -255,7 +255,7 @@ function compareProtected(before: Root, after: Root, year: number, untouched: Re
   return failures;
 }
 type AdjustedRange = { from: number; until: number | null };
-type Done = { result: ProcessResult<Root>; edits: FeatureId[]; conflictLosers: Set<FeatureId>; conflictParticipants: Set<FeatureId>; adjustedRanges: Map<FeatureId, AdjustedRange[]>; rounds: number };
+type Done = { result: ProcessResult<Root>; edits: FeatureId[]; conflictLosers: Set<FeatureId>; conflictParticipants: Set<FeatureId>; adjustedRanges: Map<FeatureId, AdjustedRange[]>; keptSliceYears: Map<FeatureId, Set<number>>; rounds: number };
 function settle(
   result: ProcessResult<Root>,
   applied: (choices: readonly Resolution[]) => ProcessResult<Root>,
@@ -265,6 +265,8 @@ function settle(
   const conflictLosers = new Set<FeatureId>();
   const conflictParticipants = new Set<FeatureId>();
   const adjustedRanges = new Map<FeatureId, AdjustedRange[]>();
+  // 残す側に選んだ地物ごとの、その重なりの検出の切れ目の年（下の keptSplitAtSlice が使う）。
+  const keptSliceYears = new Map<FeatureId, Set<number>>();
   let rounds = 0;
   while (result.status === PROCESS_STATUS.ConflictsPending && rounds < 8) {
     rounds++;
@@ -281,6 +283,9 @@ function settle(
       const priorityFeatureId = aWins ? c.a.featureId : c.b.featureId;
       const adjustFeatureId = aWins ? c.b.featureId : c.a.featureId;
       conflictLosers.add(adjustFeatureId);
+      const sliceYears = keptSliceYears.get(priorityFeatureId) ?? new Set<number>();
+      for (const t of c.slices ?? []) sliceYears.add(t.year);
+      keptSliceYears.set(priorityFeatureId, sliceYears);
       const range = adjustedRanges.get(adjustFeatureId) ?? [];
       if (c.time.kind === 'range') range.push(...c.time.spans.map(s => ({ from: s.from.year, until: s.until?.year ?? null })));
       else {
@@ -296,7 +301,7 @@ function settle(
       return { conflictId: c.id, priorityFeatureId, adjustFeatureId };
     }));
   }
-  return { result, edits, conflictLosers, conflictParticipants, adjustedRanges, rounds };
+  return { result, edits, conflictLosers, conflictParticipants, adjustedRanges, keptSliceYears, rounds };
 }
 function split(root: Root, id: FeatureId, year: number, step: number, horizontal: boolean, fraction: number, policy: Policy): Done | undefined {
   const target = leafAt(root, id, year);
@@ -497,7 +502,33 @@ function insideAdjustedRange(h: FeatureHistory, i: number, adjusted: ReadonlyMap
   const end = effectiveEnd(h, i);
   return adjusted.get(h.featureId)?.some(r => start < (r.until ?? Infinity) && r.from < end) ?? false;
 }
-function unselectedLater(before: Root, after: Root, year: number, mergeTargets: ReadonlySet<FeatureId>, adjusted: ReadonlyMap<FeatureId, readonly AdjustedRange[]>): Difference[] {
+/** 重なりの解決で残した地物の記録が、検出の切れ目の年で、形を変えずに 2 本以上へ割れただけか。
+ *
+ * 削りは、削った面の新しい角を、残した面の辺の途中へ一直線の頂点として入れる。前の年の記録にも入れると
+ * その年に新しい T 字ができるときは、削った年に残した面の歴史の錨を立てて入れる（`shared-edge-insert.ts` の
+ * `insertVertexIntoAreaEdge` が、形を変えない部品に `earlierTJunction` などで断られたときの書き方）。割れた
+ * 記録は、同じ点の頂点の番号が年で替わるだけで、形・名前・所属は元の記録と同じである。この書き方を続けるかは
+ * 所有者の判断を待っている（`docs/現状.md` の B668）。決まるまで、この形だけを通す。
+ *
+ * 許すのは次を全部満たす割れだけ。どれか 1 つでも外れれば `end` のまま落とす。
+ * - その地物を残す側に選んだ重なりの、検出の切れ目の年に始まる記録だけが増えている。
+ * - 最初の記録は元の歴史の錨のまま（呼び手が id・形・角を確かめた後で呼ぶ）。
+ * - 増えた記録はどれも、元の記録と形が同じ（一直線の頂点が、共有の根拠つきで増えるだけ）。
+ * - 最後の記録の終わりが、元の記録の終わりと同じ。 */
+function keptSplitAtSlice(before: Root, after: Root, h: FeatureHistory, i: number, next: FeatureHistory, j: number, sliceYears: ReadonlySet<number> | undefined): boolean {
+  if (sliceYears === undefined) return false;
+  const original = h.series.entries[i]!;
+  const originalEnd = effectiveEnd(h, i);
+  let k = j;
+  while (effectiveEnd(next, k) < originalEnd) {
+    const piece = next.series.entries[k + 1];
+    if (piece === undefined || piece.start.year !== effectiveEnd(next, k) || !sliceYears.has(piece.start.year)) return false;
+    if (!protectedShape(original, piece, h.featureId) || !addedCornersJustified(before, original, piece, h.featureId, after)) return false;
+    k++;
+  }
+  return k > j && effectiveEnd(next, k) === originalEnd;
+}
+function unselectedLater(before: Root, after: Root, year: number, mergeTargets: ReadonlySet<FeatureId>, adjusted: ReadonlyMap<FeatureId, readonly AdjustedRange[]>, keptSliceYears: ReadonlyMap<FeatureId, ReadonlySet<number>> = new Map()): Difference[] {
   const failures: Difference[] = [];
   for (const h of before.histories) {
     if (mergeTargets.has(h.featureId)) continue;
@@ -509,7 +540,7 @@ function unselectedLater(before: Root, after: Root, year: number, mergeTargets: 
       if (n === undefined) failures.push({ owner: h.featureId, start: e.start.year, kind: 'missing' });
       else if (n.anchor.id !== e.anchor.id || !protectedShape(e, n, h.featureId) || !addedCornersJustified(before, e, n, h.featureId, after)) {
         failures.push({ owner: h.featureId, start: e.start.year, kind: 'content' });
-      } else if (effectiveEnd(h, i) !== effectiveEnd(next!, j)) {
+      } else if (effectiveEnd(h, i) !== effectiveEnd(next!, j) && !keptSplitAtSlice(before, after, h, i, next!, j, keptSliceYears.get(h.featureId))) {
         failures.push({ owner: h.featureId, start: e.start.year, kind: 'end' });
       }
     });
@@ -554,7 +585,7 @@ function walk(steps: readonly Step[], shared: boolean) {
     // subjects and all other owners, only the actual losing
     // time span can excuse a geometry difference, not the entire history.
     const mergeTargets = new Set(step.kind === 'merge' ? targets : []);
-    const late = unselectedLater(root, after, step.year, mergeTargets, done.adjustedRanges);
+    const late = unselectedLater(root, after, step.year, mergeTargets, done.adjustedRanges, done.keptSliceYears);
     if (late.length) throw Error('later '+JSON.stringify({i,step,targets,late}));
     counts.laterChecked += root.histories.filter(h => !mergeTargets.has(h.featureId))
       .reduce((n,h) => n + h.series.entries.filter((e,i) => e.start.year > step.year && !insideAdjustedRange(h,i,done.adjustedRanges)).length, 0);
@@ -694,4 +725,31 @@ it('照合器が未編集の錨の消失・改名・中間頂点の誤追加・�
   // loss of B's independently authored anchor beyond the end of that conflict.
   expect(unselectedLater(before,futureName,1100,new Set(),new Map([[fid('B'),[{from:1100,until:1200}]]])))
     .toContainEqual({owner:'B',start:1400,kind:'content'});
+  // 残した側の記録が割れる形（keptSplitAtSlice）: 残す側に選ばれた地物が、切れ目の年に、同じ形で割れたときだけ通す。
+  const splitB = (change: (piece: Entry) => Entry = piece => piece): Root => ({
+    ...before,
+    histories: before.histories.map(h => h.featureId !== fid('B') ? h : {
+      ...h, series: { entries: h.series.entries.flatMap(e => e.start.year !== 1200 ? [e] : [e, change(createAnchorEntry(
+        anchorOf('B@1300', e.anchor.snapshot.features, [...e.anchor.snapshot.vertices.byId.values()]), y(1300), null))]) },
+    }),
+  });
+  const keptAt1300 = new Map([[fid('B'), new Set([1300])]]);
+  const splitEnd = {owner:'B',start:1200,kind:'end'};
+  expect(unselectedLater(before,splitB(),1100,new Set(),new Map(),keptAt1300)).toEqual([]);
+  // 重なりで残す側に選ばれていない地物の割れ。
+  expect(unselectedLater(before,splitB(),1100,new Set(),new Map())).toContainEqual(splitEnd);
+  expect(unselectedLater(before,splitB(),1100,new Set(),new Map(),new Map([[fid('C'), new Set([1300])]]))).toContainEqual(splitEnd);
+  // 切れ目の年ではない年の割れ。
+  expect(unselectedLater(before,splitB(),1100,new Set(),new Map(),new Map([[fid('B'), new Set([1250])]]))).toContainEqual(splitEnd);
+  // 割れた後ろの記録の名前・形・終わりが元の記録と違う。
+  const renamedPiece = splitB(piece => ({...piece,anchor:{...piece.anchor,snapshot:{...piece.anchor.snapshot,
+    features:piece.anchor.snapshot.features.map(f=>withAttributes(f,{...f.attributes,name:'wrong'}))
+  }}}));
+  expect(unselectedLater(before,renamedPiece,1100,new Set(),new Map(),keptAt1300)).toContainEqual(splitEnd);
+  const movedPiece = splitB(piece => ({...piece,anchor:{...piece.anchor,snapshot:{...piece.anchor.snapshot,
+    vertices:createVertexStore([...piece.anchor.snapshot.vertices.byId.values()].map((v,k)=>k===1?createVertex(v.id,createCoordinate(v.coordinate.lon+1,v.coordinate.lat)):v))
+  }}}));
+  expect(unselectedLater(before,movedPiece,1100,new Set(),new Map(),keptAt1300)).toContainEqual(splitEnd);
+  const endedPiece = splitB(piece => ({...piece,end:y(1350)}));
+  expect(unselectedLater(before,endedPiece,1100,new Set(),new Map(),keptAt1300)).toContainEqual(splitEnd);
 });

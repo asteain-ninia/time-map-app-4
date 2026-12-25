@@ -1,5 +1,6 @@
-// 一覧の行や道具の呼び直しから、選んだ地物へ視点を合わせる口を作る hook。隠れている地物なら視点を合わせて
-// 「隠している」と知らせる。描きかけを持つ道具があれば視点を動かさない。組み立て（App.tsx）が 1 か所で呼ぶ。
+// 一覧の行や編集ツールの再呼び出しから、選択中の地物へカメラを合わせる関数群を作る hook。
+// 非表示の地物であればカメラを合わせ、非表示であることを通知する。
+// 作成中の形を持つツールがある場合はカメラを動かさない。`App.tsx` から 1 か所だけ呼ばれる。
 
 import { useCallback } from 'react';
 import type { FeatureId } from '../../domain/ids';
@@ -14,7 +15,7 @@ import type { MutableRefObject } from 'react';
 import { createSessionStore } from '../state/store';
 import type { DomainRoot } from '../consistency-context';
 
-/** {@link useFocusCamera} が組み立て（App.tsx）から受け取るもの。 */
+/** {@link useFocusCamera} が `App.tsx` から受け取る依存関係。 */
 export interface FocusCameraDeps {
   readonly store: ReturnType<typeof createSessionStore<DomainRoot>>;
   readonly isToolTargetVisible: (featureId: FeatureId) => boolean;
@@ -37,31 +38,32 @@ export function useFocusCamera({
   addDrawing,
   toolHoldsDraftRef,
 }: FocusCameraDeps): FocusCamera {
-  // HB5-3 — the anchor-origin camera focus handed to the「錨一覧」rows. Stable
-  // (reads the late-bound fit ref), so it never re-builds the sidebar memo. The
-  // event-row click calls this AFTER promoting the feature + syncing time, so the
-  // fit resolves the feature's shape at the錨の開始 time and writes the camera through
-  // the single ports.writeCamera path. Only this錨導線 calls it — a map-click
-  // selection routes through the live-selection-port and never moves the view.
+  // HB5-3: 「錨一覧」の各行に渡す、歴史の錨を起点としたカメラ移動の処理。
+  // 遅延バインドされた fit の ref を参照するため関数自体は安定しており、サイドバーのキャッシュを再
+  // 構築しない。行クリック時に地物を選択状態にして時間を同期したあとで呼ばれるため、
+  // 錨の開始時点における地物の形状で表示範囲を求め、単一の `ports.writeCamera` 経路を通じてカメラを
+  // 更新する。これを呼ぶのはこの歴史の錨の導線のみである。
+  // 地図上のクリックによる選択は `live-selection-port` を通り、カメラを動かさない。
   /**
-   * 地物へ視点を合わせる本体（下書きの関門より後ろ）。一覧の行（{@link focusCameraOnFeature}）と、
-   * 下書きを片付けた道具の呼び直し（{@link focusCameraOnSelection}）が同じ 1 本を通るので、
-   * ［破棄する］のあとも一覧で選んだときと同じに、隠れていれば視点を合わせて「隠している」と言う
-   * （B118 (1) の残り。前は片付けた道具の呼び直しだけが表示条件の門で黙って止まっていた）。
+   * 地物へカメラを合わせる本体処理。作成中の形の検査のあとに呼ばれる。
+   * 一覧の行（{@link focusCameraOnFeature}）と、作成中の形を破棄したツールからの再呼び出し
+   * （{@link focusCameraOnSelection}）が同じ経路を通るため、［破棄する］のあとも一覧選択時と
+   * 同様に、非表示であればカメラを合わせて非表示であることを通知する（B118 (1) の残り。
+   * 以前はツールからの再呼び出しだけが表示条件の検査で通知なく止まっていた）。
    */
   const focusCameraOnFeatureNow = useCallback(
     (featureId: FeatureId): void => {
       const s = store.getState();
-      // **隠れている地物でも、選んでいるなら視点を合わせる**（2026-09-06、2 回目の手直し）。
+      // 非表示の地物であっても、選択中であればカメラを合わせる（2026-09-06、2 回目の手直し）。
       //
-      // 旧版はここで「表示条件を通っていなければ何もしない」と門を閉じていた。すると
-      // 隠れた行を一覧で選んでも **視点は動かず、状態行も黙ったまま**で、しかも地図には
-      // §D.6 規則①の「必ず描く」で当人だけが描かれている ―― 描いてあるのに、どこに
-      // 描いたかを教えない、という一番たちの悪い形だった（R1d の D-6）。
+      // 旧版はここで表示条件を満たさなければ何もしない作りになっていた。
+      // そのため、非表示の行を一覧で選んでもカメラは動かず状態行も更新されなかったが、
+      // 地図には §D.6 規則①の「必ず描く」によってその地物だけが描かれていた。
+      // 描いているにもかかわらず位置を示さない不具合だった（R1d の D-6）。
       //
-      // 選んでいる 1 件は必ず描かれるので、視点を合わせる資格がある。**選んでいない**
-      // 地物に対する直接の呼び出しだけは、従来どおり表示条件の門で止める（FR-113 の
-      // 保険。道具の取得と同じ判定を使う）。
+      // 選択中の 1 件は必ず描画されるため、カメラを合わせる対象とする。
+      // 選択していない地物に対する直接の呼び出しだけは、従来どおり表示条件の検査で止める。
+      // これは FR-113 のための安全策であり、ツールの対象取得と同じ判定を使う。
       const forcedDrawn = s.activeFeature === featureId;
       const visibleUnderFilter = isToolTargetVisible(featureId);
       if (!visibleUnderFilter && !forcedDrawn) return;
@@ -70,25 +72,26 @@ export function useFocusCamera({
       const feature = featureByIdAt(s.domain, s.currentTime, featureId);
       if (feature === undefined) return;
 
-      // **表示条件で隠されている**ときは、畳み込みの話ではなく「隠している」ことを言う。
-      // 深さで畳まれた（＝隠していないが自分の形は描かれない）ときとは理由が違うので、
-      // 同じ文でごまかさない（R1d の D-6。設計書 §D.6 の規則 2 / §H.5）。
+      // 表示条件で非表示になっている場合は、畳み込みではなく非表示であることを通知する。
+      // 階層深度によって畳み込まれた場合とは理由が異なるため、別の文言を使う。
+      // 畳み込み時は非表示ではないが自身の形状は描かれない（R1d の D-6、設計書 §D.6 の規則 2 /
+      // §H.5）。
       if (!visibleUnderFilter) {
         announceResult(APP_STRINGS.hiddenButDrawn(featureDisplayName(feature)));
         return;
       }
 
-      // **選んだものが地図に見えているか**を確かめ、見えていなければ理由を状態行へ出す
-      // （増分 4 の中身 9 / 設計書 §D.6 の規則 2）。描くこと自体は描画側
-      // （`committed-features` の「必ず描く」）が構造的に受け持つので、ここは
-      // **黙って特別扱いしない**ための知らせだけを担う。
+      // 選択中の地物が地図に表示されているかを確認し、表示されていなければ理由を状態行に出力する
+      // （増分 4 の中身 9 / 設計書 §D.6 の規則 2）。描画自体は描画側の `committed-features` の
+      // 「必ず描く」処理が担うため、ここでは例外的に描画していることを利用者に知らせる役割だけを
+      // 担う。
       const resolution = resolveDisplayFor(s.domain, s.currentTime, s.displayControl);
       const drawnIds = new Set(resolution.resolved.shapes.map((sh) => sh.featureId));
-      // **点・線は描画済みとみなす**（増分 4 の手直し B6）。`resolved.shapes` は面の
-      // 列（FR-42 の畳み込みの結果）なので、点情報・線情報は最初から入っていない。
-      // それを「描かれていない」と読んでいたせいで、点や線を一覧で選ぶと **必ず**
-      // 「描かれないので選んでいるあいだだけ描いています」と嘘の知らせが出ていた。
-      // 点と線は畳み込みを受けないので、この知らせの対象そのものではない。
+      // 点情報と線情報は描画済みとみなす（増分 4 の手直し B6）。
+      // `resolved.shapes` は FR-42 の畳み込み結果である面情報の配列なので、点情報と線情報は元々
+      // 含まれていない。以前はこれを未描画と誤判定し、点や線を一覧で選ぶと常に誤った通知
+      // （「描かれないので選んでいるあいだだけ描いています」）が出ていた。
+      // 点情報と線情報は畳み込みの対象外であるため、この通知の対象ではない。
       for (const f of resolution.features) {
         if (f.kind === FEATURE_KIND.Point || f.kind === FEATURE_KIND.Line) {
           drawnIds.add(f.id);
@@ -102,7 +105,8 @@ export function useFocusCamera({
         (d) => {
           const name = featureDisplayName(feature);
           if (hasBounds && forcedDrawn && feature.kind === FEATURE_KIND.Aggregate) {
-            // 描画と同じ判定で、選んだ 1 件を枠線だけで足す場合を言い分ける。形はここで組まない。
+            // 描画側と同じ判定を使い、選択中の 1 件を枠線のみで追加描画する場合の文言を分ける。
+            // 形状自体はここでは生成しない。
             const visibleIds = resolveFilteredDisplay(resolution, s.filter)?.visibleIds ?? null;
             const { outlined } = missingAlwaysDrawnDecisions(
               new Set([featureId]), featureId, drawnIds, visibleIds,
@@ -119,10 +123,11 @@ export function useFocusCamera({
   );
 
   /**
-   * いま選んでいる地物へ視点を合わせる（増分 3 の手直し 2 回目 / D1）。作図中は
-   * `focusCameraOnFeature` が視点を止めるので、**下書きを片付けた道具**（追加・分ける・穴あけ・輪郭）が
-   * このあとで呼び直す（設計書 §D.2「捨てる（確認つき）＋カメラを合わせる」）。道具の印
-   * （`toolHoldsDraftRef`）は描画のあとで下りるので、ここでは関門を見ない。
+   * 現在選択中の地物へカメラを合わせる（増分 3 の手直し 2 回目 / D1）。
+   * 作図中は `focusCameraOnFeature` がカメラ移動を止めるため、作成中の形を破棄したツール（追加・
+   * 分割・穴あけ・輪郭）がその後にこの関数を呼び直す（設計書 §D.2「捨てる（確認つき）＋カメラを
+   * 合わせる」）。ツールが作成中の形を保持しているかを示す `toolHoldsDraftRef` は再描画後に false
+   * になるため、ここでは検査しない。
    */
   const focusCameraOnSelection = useCallback((): void => {
     const featureId = store.getState().activeFeature;
@@ -132,11 +137,12 @@ export function useFocusCamera({
 
   const focusCameraOnFeature = useCallback(
     (featureId: FeatureId): void => {
-      // **作図中は視点を飛ばさない**（増分 3 の手直し D2。バグ狩り #7）。打ちかけの下書きを
-      // 抱えたまま一覧の行を押すと、地図だけが世界の反対側へ飛び、そのあと打った点が
-      // **世界をまたぐ形**になった（下書きは残るので、利用者は何が起きたか分からない）。
-      // 一覧で選ぶこと自体は妨げない ―― 素性を見たいだけのことがあるので。
-      // 分ける・穴あけ・輪郭も、下書きを持っているあいだは同じ（B118。片付けた道具が呼び直す）。
+      // 作図中はカメラを移動しない（増分 3 の手直し D2、バグ狩り #7）。
+      // 作成中の形を保持したまま一覧の行を押すと、地図だけが反対側へ移動し、その後に打った点が
+      // 世界をまたぐ形状になる不具合があった。作成中の形は残るため、利用者には何が起きたか
+      // 分からなかった。地物の属性確認などがあるため一覧での選択自体は妨げない。
+      // 分割・穴あけ・輪郭ツールも作成中の形を保持している間は同様に扱い、破棄したツールから呼び
+      // 直す（B118）。
       if (addDrawing || toolHoldsDraftRef.current) return;
       focusCameraOnFeatureNow(featureId);
     },

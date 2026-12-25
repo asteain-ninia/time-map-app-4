@@ -66,7 +66,7 @@ import { useDeferredCommit, type CommitScheduler } from '../shell/useDeferredCom
 import { REPARENT_CHOICE, ReparentOptionsDialog, type ReparentChoice } from './ReparentOptionsDialog';
 
 import { REPARENT_STRINGS } from './strings';
-import type { RecordPreviewPresentation, ReparentCommitOptions } from './preview-decision';
+import { presentPreviewTrial, type RecordPreviewPresentation, type ReparentCommitOptions } from './preview-decision';
 import {
   REPARENT_FLOW,
   REPARENT_TARGET_SOURCE,
@@ -550,7 +550,7 @@ export function ReparentToolController<S>(
     const before=store.getState().domain;
     const trial=trialForPreview(decision,options);
     try {
-      return trial===null ? null : recordPreview(before,trial);
+      return presentPreviewTrial(trial,(committed)=>recordPreview(before,committed));
     } catch {
       discardPreview();
       return null;

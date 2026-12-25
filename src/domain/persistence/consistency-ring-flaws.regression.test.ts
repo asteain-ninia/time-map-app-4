@@ -9,7 +9,7 @@ import { createShape, createTerritoryRing, createHoleRing } from '../ring';
 import { timePointYear } from '../time/time-point';
 import { createVertex } from '../vertex';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from './fixtures';
-import { checkConsistency, checkRepairConsistency, detectBrokenTerritoryRings, type DomainProject } from './index';
+import { checkConsistency, checkRepairConsistency, detectBrokenTerritoryRings, detectWorldCirclingRings, type DomainProject } from './index';
 import { checkBeforeSave } from './pre-save';
 
 type Points = readonly (readonly [number, number])[];
@@ -120,4 +120,43 @@ it('保存値の面積が正でも目盛りでつぶれる辺は既存の確定�
 it('±180で同じ点を連続して引いた辺は、畳まれた値が別でも長さ0になる', () => {
   const p=project(history('A',[{year:0,...shape('A',[[170,0],[180,0],[-180,0],[-170,10],[170,10]])}]));
   expect(detectBrokenTerritoryRings(p.histories,CAL).map(r=>r.detail)).toEqual(['zero-length-edge']);
+});
+
+// B660: 極を囲んで世界を一周する輪は、壊れた領土リングと分けて、地物の名前と年つきで知らせる。
+const circling = [[-150,-70],[-90,-65],[-30,-72],[30,-68],[90,-75],[150,-66]] as const;
+
+it.each([
+  ['緯度が上下する輪', circling],
+  ['緯度がそろった輪', [[-150,-70],[-90,-70],[-30,-70],[30,-70],[90,-70],[150,-70]]],
+  ['北極を囲む輪', [[-150,70],[-90,65],[-30,72],[30,68],[90,75],[150,66]]],
+  ['下端の行に途中の点が無く、保存の決まりで一周する輪として読まれる形', [[-180,-70],[-90,-70],[0,-70],[90,-70],[179.99999,-70],[179.99999,-90],[-180,-90]]],
+] as const)('B660: %s は「世界を一周する輪」として知らせ、壊れた領土リングには数えない', (_name, points) => {
+  const p = project(history('A', [{year:1900, ...shape('A', points)}]));
+  const before = JSON.stringify(p);
+  expect(checkConsistency(p, CAL)).toEqual({ok:true,inconsistencies:[],notices:[{
+    kind:'world-circling-ring',featureIds:['A'],featureNames:['領土-A'],ringId:'r',atTime:timePointYear(1900),
+  }]});
+  expect(detectWorldCirclingRings(p.histories, CAL).map(r=>[r.featureNames,r.atTime])).toEqual([[['領土-A'],timePointYear(1900)]]);
+  expect(detectBrokenTerritoryRings(p.histories, CAL)).toEqual([]);
+  expect(checkRepairConsistency(p, CAL)).toEqual({ok:true,inconsistencies:[]});
+  expect(checkBeforeSave(p, CAL)).toEqual([]);
+  expect(JSON.stringify(p)).toBe(before);
+});
+
+it.each([
+  ['地図の下端まで下ろした面', [[-180,-70],[-90,-70],[0,-70],[90,-70],[179.99999,-70],[179.99999,-90],[90,-90],[0,-90],[-90,-90],[-180,-90]]],
+  ['両端が経度 -180 と +180 の面', [[-180,-70],[-90,-70],[0,-70],[90,-70],[180,-70],[180,-90],[90,-90],[0,-90],[-90,-90],[-180,-90]]],
+  ['日付変更線をまたぐ面', [[170,1],[-170,1],[-170,10],[170,10]]],
+] as const)('B660: %s は一周する輪として知らせない', (_name, points) => {
+  const p = project(history('A', [{year:0, ...shape('A', points)}]));
+  expect(checkConsistency(p, CAL)).toEqual({ok:true,inconsistencies:[]});
+});
+
+it('B660: 一周する輪は、最初にその形になった歴史の錨の年で 1 件。壊れた輪と混ざっても別々に数える', () => {
+  const p = project(
+    history('A', [{year:0,...shape('A',square)},{year:100,...shape('A',circling)},{year:200,...shape('A',circling)}]),
+    history('B', [{year:50,...shape('B',fold)}]),
+  );
+  expect(detectWorldCirclingRings(p.histories, CAL).map(r=>[r.featureIds,r.atTime])).toEqual([[['A'],timePointYear(100)]]);
+  expect(detectBrokenTerritoryRings(p.histories, CAL).map(r=>[r.featureIds,r.detail])).toEqual([[['B'],'self-cross']]);
 });

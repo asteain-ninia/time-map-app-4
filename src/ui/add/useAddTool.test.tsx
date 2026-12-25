@@ -751,3 +751,37 @@ describe('B4 progressive save lifetime', () => {
     expect(result.current.progress).toBeNull();
   });
 });
+
+// B660 / FR-07: 世界を一周する形は、その理由と、極を含む面の描き方を表示して断る。
+describe('世界を一周する形の断り（B660）', () => {
+  it.each([
+    ['緯度がそろった輪', [C(-150, -70), C(-90, -70), C(-30, -70), C(30, -70), C(90, -70), C(150, -70)]],
+    ['緯度が上下する輪', [C(-150, -70), C(-90, -65), C(-30, -72), C(30, -68), C(90, -75), C(150, -66)]],
+    ['両端が北の弓なりの輪', [C(-150, -60), C(-90, -70), C(-30, -75), C(30, -75), C(90, -70), C(150, -60)]],
+  ])('%s: 一周する形だと表示し、作成中の形のまま留まる', (_name, points) => {
+    const sp = vi.fn(() => committed);
+    const { result } = renderHook(() => useAddTool(makeOptions(sp)));
+    act(() => result.current.start(ADD_TOOL_KIND.Face));
+    for (const point of points) act(() => result.current.placeAt(point));
+    act(() => result.current.completeShape());
+
+    expect(result.current.message).toBe(
+      '最後の点から最初の点へ閉じる辺が経度 180 度を超え、世界を一周する形になるため、確定できません。最初の点の側へ戻る頂点を配置してください。極を含む面は、地図の上端か下端（緯度 90 度）に沿って戻ってください。',
+    );
+    expect(result.current.phase).toBe(ADD_PHASE.Drawing);
+    expect(result.current.session?.vertices).toHaveLength(points.length);
+    expect(sp).not.toHaveBeenCalled();
+  });
+
+  it('地図の下端まで下ろして、下端の行を途中の点で戻る面は、素性の入力へ進む', () => {
+    const { result } = renderHook(() => useAddTool(makeOptions(() => committed)));
+    act(() => result.current.start(ADD_TOOL_KIND.Face));
+    for (const point of [
+      C(-180, -70), C(-90, -70), C(0, -70), C(90, -70), C(179.9, -70),
+      C(179.9, -90), C(90, -90), C(0, -90), C(-90, -90), C(-180, -90),
+    ]) act(() => result.current.placeAt(point));
+    act(() => result.current.completeShape());
+    expect(result.current.message).toBeNull();
+    expect(result.current.phase).toBe(ADD_PHASE.PropertyForm);
+  });
+});

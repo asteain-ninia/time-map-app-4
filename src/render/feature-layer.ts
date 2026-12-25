@@ -1,38 +1,34 @@
-// U19 feature drawing layer (FR-17 / FR-21 / FR-71 / FR-86, NFR 5.1 / 5.2).
+// U19 の地物描画レイヤー（FR-17、FR-21、FR-71、FR-86、NFR 5.1、NFR 5.2）。
 //
-// Render layer, PURE: turns the SELECTED-TIME evaluated feature state + a
-// camera/viewport into declarative `DrawPrimitive`s for the `MapRenderer`
-// (技術方針 2.4 / 2.5). There is NO Canvas API here — the actual painting lives in
-// `canvas2d-renderer`; this module only decides WHAT to draw and WITH WHICH style,
-// so the whole decision surface is Vitest-checkable without a Canvas (教訓 5.41 /
-// NFR 5.8). Import direction is render → domain only (lint-enforced).
+// 描画レイヤーの純粋関数群であり、選択した時間で評価済みの地物状態とカメラおよび表示領域から、
+// `MapRenderer` 向けの宣言的な `DrawPrimitive` を生成する（技術方針 2.4、2.5）。
+// ここには Canvas API を置かない。実際の描画は `canvas2d-renderer` にあり、
+// このモジュールは「何を描くか」と「どのスタイルで描くか」だけを決める。
+// これにより、判断ロジック全体を Canvas なしで Vitest から検証できる（教訓 5.41、NFR 5.8）。
+// import の向きは render から domain への一方向のみであり、lint で強制している。
 //
-// RESPONSIBILITY (spec §やること): consume already-evaluated state and an
-// already-resolved derived shape (U08) and an already-narrowed view-clipping
-// candidate set (U10) and draw them. This module does NOT evaluate anchors (U16),
-// does NOT compute aggregate union shapes (U08), does NOT build/maintain the
-// spatial index (U10), does NOT own the camera (U17), does NOT fold longitude
-// (U05), does NOT decide colors (FR-100/101) — it consumes those outputs (spec
-// §やらないこと / §依存).
+// 責務（仕様の「やること」）: 評価済みの状態、解決済みの派生形状（U08）、および絞り込み済みの視野外
+// クリッピング候補集合（U10）を受け取って描画する。このモジュールは歴史の錨の評価（U16）、
+// 集約地物の和集合形状の計算（U08）、空間インデックスの構築・保守（U10）、カメラの保持（U17）、
+// 経度の折り返し（U05）、色の決定（FR-100/101）を行わない。
+// それらの出力を利用するだけである（仕様の「やらないこと」「依存」）。
 //
-// KEY INVARIANTS encoded here:
-//   - SINGLE size source (教訓 §4 / 5.30): point radius, line width and label font
-//     are all screen-space constants carried on ONE `ScreenSizes` value, so a
-//     point, a line and a label can never invent divergent zoom-dependent sizes
-//     (FR-17). Areas (fills) scale with the map; only their OUTLINE width is
-//     screen-fixed (開発ガイド §5.25: do not widen FR-17 past its named targets).
-//   - HOLE TRANSPARENCY / ENCLAVE INDEPENDENCE (FR-21): an area is emitted as ONE
-//     `PolygonShapePrimitive` carrying every piece (territory + holes + enclaves);
-//     the renderer's even-odd fill makes holes透過 and enclaves independent with a
-//     SINGLE fill color and NO connector line. The SELECTED state changes ONLY the
-//     fill/stroke COLOR (selectedColor), never the ring structure (教訓 5.25): the
-//     same shape resolution drives恒常 and ハイライト alike (教訓 5.29).
-//   - SINGLE shape source (教訓 5.29): the `GeoMultiPolygon` handed in (whether a
-//     leaf's own shape or U08's derived aggregate union) is the SAME geometry used
-//     for the fill, the outline AND the label anchor/occupancy — drawing,
-//     hit-test and label position can never drift apart.
-//   - PURITY (受け入れ基準 6): every function is pure; inputs are never mutated and
-//     the same input yields the same primitives.
+// このモジュールが守る不変条件:
+// - 単一のサイズ源（教訓 §4、5.30）: 点の半径、線の幅、ラベルのフォントはいずれも画面座標の
+//   定数として 1 つの `ScreenSizes` 値にまとめる。これにより、点・線・ラベルがそれぞれ別個にズーム
+//   依存のサイズを持つことを防ぐ（FR-17）。面情報の塗りは地図と一緒に拡大縮小し、
+//   外周線の幅だけを画面座標で固定する（開発ガイド §5.25。
+//   FR-17 の対象を明示されたもの以外に広げない）。
+// - 穴の透過と飛び地の独立（FR-21）: 面情報は領土・穴・飛び地のすべてを含む 1 つの
+//   `PolygonShapePrimitive` として出力する。レンダラーの even-odd 塗りで、穴を透過にし、
+//   飛び地を単一の塗り色で人工的な接続線なしに独立させて描く。
+//   選択状態が変えるのは塗りと線の色（`selectedColor`）だけで、リング構造は変えない（教訓 5.25）。
+//   通常表示もハイライト表示も同じ形状解決の結果を使う（教訓 5.29）。
+// - 単一の形状源（教訓 5.29）: 渡された `GeoMultiPolygon`（末端地物自身の形状であっても、
+//   U08 が導出した集約地物の和集合であっても同じ）を、塗り・外周線・ラベルの配置基準および占有
+//   率のすべてに使う。これにより、描画・当たり判定・ラベル位置がずれない。
+// - 純粋性（受け入れ基準 6）: すべての関数は純粋関数である。
+//   入力を変更せず、同じ入力から常に同じ描画要素を返す。
 
 import { LONGITUDE_PERIOD } from '../domain/geo/seam';
 import { isDrawableLineVertexCount } from '../domain/feature';
@@ -50,20 +46,20 @@ import type {
 import type { WorldPoint } from './vtransform';
 import { MAX_WRAP_REPLICAS, screenToWorld, worldToScreen } from './vtransform';
 
-// --- single screen-size source (FR-17 / 教訓 5.30) ---------------------------
+// --- 単一の画面サイズ源（FR-17 / 教訓 5.30） --------------------------------
 
 /**
- * The ONE place every screen-fixed size lives (FR-17 単一真実源). The renderer
- * keeps these constant across zoom: a point's radius, a polyline's / outline's
- * stroke width, and every label's font are all in CSS px, never multiplied by
- * `camera.zoom`. Sharing one value forbids per-type drift (教訓 5.30 過少共有の戒め).
+ * 画面座標で固定するすべてのサイズを保持する唯一の場所（FR-17 単一真実源）。
+ * レンダラーはこれらをズーム倍率によらず一定に保つ。点の半径、折れ線および外周線の幅、
+ * すべてのラベルのフォントはいずれも CSS px で表し、`camera.zoom` は掛けない。
+ * 1 つの値を共有することで、種別ごとのずれを防ぐ（教訓 5.30 過少共有の戒め）。
  */
 export interface ScreenSizes {
-  /** Point marker radius in CSS px (FR-17 / FR-18). */
+  /** 点マーカーの半径（CSS px、FR-17 / FR-18）。 */
   readonly pointRadiusPx: number;
-  /** Polyline + area outline stroke width in CSS px (FR-17 / FR-19). */
+  /** 折れ線および面情報の外周線の幅（CSS px、FR-17 / FR-19）。 */
   readonly strokeWidthPx: number;
-  /** Label font size in CSS px (FR-17 / FR-86). */
+  /** ラベルのフォントサイズ（CSS px、FR-17 / FR-86）。 */
   readonly labelFontPx: number;
 }
 
@@ -73,26 +69,28 @@ export const DEFAULT_SCREEN_SIZES: ScreenSizes = {
   labelFontPx: 12,
 };
 
-// --- per-type label visibility thresholds (FR-86) ---------------------------
+// --- 種別ごとのラベル表示しきい値（FR-86） ----------------------------------
 //
-// Label VISIBILITY is deliberately NOT a single shared predicate: the三種別
-// conditions are本質的に異なる (点=最小ズーム倍率, 線=可視長, 面=リング占有率,
-// FR-86) so we keep three separate predicates (教訓 5.30 過剰共有の戒め). Only the
-// SIZE is shared (above), not the visibility rule.
+// ラベルの表示条件は、意図的に 1 つの共通述語へまとめていない。
+// 点（最小ズーム倍率）、線（可視長）、面（リング占有率）の 3 種別で条件が本質的に異なるため
+// （FR-86）、述語を 3 つに分けている（教訓 5.30 過剰共有の戒め）。
+// 共有するのは上のサイズだけであり、表示条件は共有しない。
 
 /**
- * The thresholds that gate label drawing, all from project settings (FR-86 /
- * FR-109). Each is the INCLUSIVE lower bound: a value `>=` threshold shows the
- * label, `<` hides it (受け入れ基準 4 boundary-inclusive).
+ * ラベル描画を判定するしきい値。すべてプロジェクト設定に由来する（FR-86 / FR-109）。
+ * 各値は境界を含む下限であり、しきい値以上ならラベルを表示し、未満なら隠す（受け入れ基準 4、
+ * 境界を含む）。
  */
 export interface LabelThresholds {
-  /** Point label appears when `camera.zoom >= pointMinZoom` (FR-86 点=最小ズーム倍率). */
+  /**
+   * `camera.zoom >= pointMinZoom` のときに点情報のラベルを表示する（FR-86 点＝最小ズーム倍率）。
+   */
   readonly pointMinZoom: number;
-  /** Line label appears when its screen-projected length px `>=` this (FR-86 線=可視長). */
+  /** 画面に投影された長さがこの px 以上のときに線情報のラベルを表示する（FR-86 線＝可視長）。 */
   readonly lineMinVisibleLengthPx: number;
   /**
-   * Area-ring label appears when the ring's screen-projected occupancy
-   * (ring screen area ÷ viewport area) `>=` this (FR-86 / FR-109 面占有率閾値).
+   * 画面に投影されたリングの占有率（リングの画面面積 ÷ 表示領域の面積）がこの値以上のときに面情報の
+   * リングのラベルを表示する（FR-86 / FR-109 面占有率閾値）。
    */
   readonly areaMinOccupancy: number;
 }
@@ -103,42 +101,41 @@ export const DEFAULT_LABEL_THRESHOLDS: LabelThresholds = {
   areaMinOccupancy: 0.01,
 };
 
-// --- evaluated input (renderer-independent contract, 教訓 5.33) --------------
+// --- 評価済み入力（レンダラー非依存の契約、教訓 5.33） ----------------------
 //
-// The render layer must not reach into U16's feature internals; it receives an
-// already-evaluated, already-styled DRAW ITEM per existing feature. Time
-// evaluation (which anchor is active / does it exist) happened upstream (U16); a
-// feature that does NOT exist at the selected time is simply NOT in this list
-// (受け入れ基準 1: 非存在は描画コマンドに現れない). The derived shape of an aggregate
-// was resolved upstream by U08's single resolution (教訓 5.29) and arrives here as
-// a plain `GeoMultiPolygon` — this module never unions anything.
+// 描画レイヤーは U16 の地物の内部構造へ立ち入らない。代わりに、存在する各地物について評価済みかつ
+// スタイル解決済みの描画項目を受け取る。時間評価（どの歴史の錨が有効か、存在するか）は呼び出し側の
+// 上流（U16）で完了している。選択した時間に存在しない地物は、この一覧にそもそも含まれない
+// （受け入れ基準 1: 非存在は描画コマンドに現れない）。集約地物の派生形状も上流の U08 の単一の解決
+// 処理で算出済みであり（教訓 5.29）、単純な `GeoMultiPolygon` として届く。
+// このモジュールは和集合を一切計算しない。
 
-/** Resolved visual style for one feature (colors already decided by FR-100/101). */
+/** 1 つの地物に対して解決済みの表示スタイル（色は FR-100/101 で決定済み）。 */
 export interface FeatureStyle {
-  /** Normal fill / point / outline base color. */
+  /** 通常の塗り、点、および外周線の基本色。 */
   readonly fill: string;
-  /** Outline (border) color for areas and the stroke for lines/points outline. */
+  /** 面情報の外周線（境界）の色、および線情報の線の色と点情報の外周の線色。 */
   readonly stroke: string;
-  /** The color to use INSTEAD when selected (FR-82). Structure never changes. */
+  /** 選択時に代わりに使用する色（FR-82）。構造は変更しない。 */
   readonly selectedColor: string;
 }
 
-/** An evaluated point feature at the selected time (FR-18). */
+/** 選択した時間における評価済みの点情報（FR-18）。 */
 export interface EvaluatedPoint {
   readonly kind: 'point';
   readonly id: string;
   readonly at: WorldPoint;
   readonly style: FeatureStyle;
-  /** Label text; empty string ⇒ no label even when the threshold passes. */
+  /** ラベル文字列。空文字列のときは、しきい値を満たしてもラベルを描画しない。 */
   readonly label: string;
   readonly selected: boolean;
 }
 
-/** An evaluated line feature at the selected time (FR-19). */
+/** 選択した時間における評価済みの線情報（FR-19）。 */
 export interface EvaluatedLine {
   readonly kind: 'line';
   readonly id: string;
-  /** World-space vertices (U05 wrap-展開 already applied upstream). */
+  /** 世界座標の頂点列（U05 による経度を連続した値に直す処理は上流で適用済み）。 */
   readonly points: readonly WorldPoint[];
   readonly style: FeatureStyle;
   readonly label: string;
@@ -146,11 +143,11 @@ export interface EvaluatedLine {
 }
 
 /**
- * An evaluated area feature (leaf OR aggregate) at the selected time (FR-20 /
- * FR-35). `shape` is the SINGLE resolved geometry (教訓 5.29): for a leaf it is its
- * own rings; for an aggregate it is U08's derived union (which may be MULTIPLE
- * disjoint pieces — 教訓 5.1 — all carried here, none dropped). Each piece is
- * [territory, ...holes]; an enclave is its own piece (a separate territory ring).
+ * 選択した時間における評価済みの面情報（末端地物または集約地物、FR-20 / FR-35）。
+ * `shape` は単一の解決済み形状である（教訓 5.29）。末端地物では自身のリングであり、
+ * 集約地物では U08 が導出した和集合である（互いに離れた複数の領域からなる場合がある。教訓 5.1。
+ * 1 つも落とさずここに含める）。各要素は `[領土リング, ...穴リング]` の形をとり、
+ * 飛び地は独立した要素（別の領土リング）になる。
  */
 export interface EvaluatedArea {
   readonly kind: 'area';
@@ -163,9 +160,9 @@ export interface EvaluatedArea {
 
 export type EvaluatedFeature = EvaluatedPoint | EvaluatedLine | EvaluatedArea;
 
-// --- viewport ↔ world rectangle (view clipping, NFR 5.1) --------------------
+// --- 表示領域と世界座標矩形の変換（視野外クリッピング、NFR 5.1） ------------
 
-/** An axis-aligned world rectangle (continuous-scalar lon on X, lat on Y). */
+/** 軸に平行な世界座標の矩形。X 軸は連続した経度、Y 軸は緯度とする。 */
 export interface WorldRect {
   readonly minLon: number;
   readonly minLat: number;
@@ -174,15 +171,17 @@ export interface WorldRect {
 }
 
 /**
- * The world rectangle currently covered by the viewport, via the shared transform
- * (so what we clip against is exactly what is on screen, 教訓 5.29). The four
- * screen corners map back to world; we take the min/max. A degenerate viewport /
- * camera yields the whole world so a not-yet-measured frame still draws.
+ * 共通の座標変換を使って求めた、表示領域がいま覆っている世界座標の矩形。
+ * クリッピング対象と画面表示を完全に一致させるための処理である（教訓 5.29）。
+ * 画面の四隅を世界座標へ戻し、その最小値と最大値を取る。
+ * 表示領域やカメラがつぶれているか不正な場合は、まだ計測が終わっていないフレームでも描画できるよう
+ * 世界全体を返す。
  *
- * NOTE: this is the SINGLE-replica rectangle in continuous longitude. Seam-wrap
- * (±360°) replicas are handled by the renderer's draw loop AND by widening the
- * U10 query upstream (spec §視野外クリッピング: ラップ複製も問い合わせ対象); this
- * module clips against the literal covered span and the renderer tiles the rest.
+ * 注意: これは連続した経度上の単一の複製に対する矩形である。
+ * 日付変更線をまたぐ ±360° の複製は、レンダラーの描画ループと、上流の U10 に対する問い合わせ範囲の
+ * 拡張で扱う（仕様の「視野外クリッピング」: ラップ複製も問い合わせ対象）。
+ * このモジュールは実際に覆われている範囲そのものとクリッピングし、残りの周回分はレンダラーが並べて
+ * 描画する。
  */
 export function viewportWorldRect(camera: Camera, viewport: Viewport): WorldRect {
   if (
@@ -205,46 +204,43 @@ export function viewportWorldRect(camera: Camera, viewport: Viewport): WorldRect
   };
 }
 
-/** True iff `a` and `b` overlap or touch (inclusive). */
+/** `a` と `b` が重なるか境界で接するとき（境界を含む）に true を返す。 */
 export function worldRectsIntersect(a: WorldRect, b: WorldRect): boolean {
   return a.minLon <= b.maxLon && a.maxLon >= b.minLon && a.minLat <= b.maxLat && a.maxLat >= b.minLat;
 }
 
 /**
- * Period-aware rect intersection (FR-07 端ラップ表示). Latitude is tested exactly;
- * longitude is tested against EVERY ±360° replica of `a` that could fall inside the
- * `view` span, mirroring the renderer's `wrapTurnsForViewport` turn-loop
- * (canvas2d-renderer): the renderer draws a feature's +360°·k replica wherever it
- * lands on screen, so the clip must KEEP a feature whose replica is visible even
- * when its raw bbox (lon=0) sits outside a view that has been panned past one world
- * period (e.g. view lon-span [180, 540]). Without this, panning more than one world
- * turn made on-screen features vanish (Codex high #1).
+ * 周回を考慮した矩形の交差判定（FR-07 端ラップ表示）。緯度はそのまま判定し、
+ * 経度は `view` の範囲に入り得る `a` のすべての ±360° 複製に対して判定する。
+ * これはレンダラー（`canvas2d-renderer`）の `wrapTurnsForViewport` の周回ループに対応する。
+ * レンダラーは地物の +360°·k の複製が画面に入る位置に描画するため、世界 1 周分を超えて平行移動した
+ * 表示領域（たとえば経度範囲 `[180, 540]`）では、元の外接矩形（経度 0）が外にあっても複製が
+ * 見えている地物をクリッピングで残す必要がある。これが無いと、世界 1 周を超えて移動したときに画面
+ * 内の地物が消えていた（Codex high #1）。
  *
- * Implemented in closed form (no per-turn loop, so no float累積 — same discipline as
- * `wrapTurnsForViewport`): the replica `[a.minLon + k·360, a.maxLon + k·360]`
- * overlaps `[view.minLon, view.maxLon]` for some integer k iff the smallest such
- * shifted interval that can reach the view does so. We compute the minimal k that
- * pushes `a.maxLon` to or past `view.minLon` and check that shifted `a.minLon` does
- * not overshoot `view.maxLon`. Pure.
+ * 浮動小数点の誤差累積を避けるため、周回ごとのループを使わず閉形式で計算する
+ * （`wrapTurnsForViewport` と同じ方針）。複製 `[a.minLon + k·360, a.maxLon + k·360]` がある整数 `k`
+ * で `[view.minLon, view.maxLon]` と重なるのは、表示領域に届く最小の `k` でずらした区間が
+ * 重なるときだけである。そのため、`a.maxLon` を `view.minLon` 以上まで押し上げる最小の `k` を求め、
+ * ずらした `a.minLon` が `view.maxLon` を超えていないかを検査する。純粋関数。
  *
- * CLIP ⊇ DRAW AT THE DEGENERATE BOUNDARY (M1 root fix): the closed form above
- * reports an intersection for ANY integer k, but the RENDERER only paints the turns
- * `wrapTurnsForLonSpan` enumerates — and that path BAILS to the identity turn `[0]`
- * once the inclusive turn count reaches `MAX_WRAP_REPLICAS` or the bounds leave
- * safe-integer precision (otherwise its `t += 1` loop hangs / over-allocates). At
- * that pathological boundary the closed-form clip would keep a feature whose only
- * intersecting replica is some k ≠ 0 that the renderer NEVER draws → "kept by clip
- * but not painted", the exact invariant `wrapTurnsForLonSpan` exists to protect
- * (教訓 5.29 単一真実源). So we mirror the SAME degenerate guard here: when the draw
- * path would collapse to `[0]`, the clip likewise tests ONLY the identity-turn
- * replica (`a` itself vs `view`), keeping clip and draw in lock-step.
+ * つぶれた境界での「クリッピング ⊇ 描画」の保証（M1 root fix）: 上の閉形式は任意の整数 `k` で交差を
+ * 報告するが、レンダラーが実際に描くのは `wrapTurnsForLonSpan` が列挙する周回だけである。
+ * そして `wrapTurnsForLonSpan` は、周回の範囲の両端の差が `MAX_WRAP_REPLICAS` 以上になるか、
+ * 境界が安全整数の精度を超えた時点で、元の位置 `[0]` だけに縮退する（そのまま `t += 1` のループを
+ * 回すと停止しなくなるかメモリを過剰に確保するため）。その異常な境界では、レンダラーが決して
+ * 描画しない `k ≠ 0` の複製だけが交差する地物を、閉形式のクリッピングが残してしまい、
+ * 「クリッピングでは残したが描画されない」という不整合が起きる。
+ * これは `wrapTurnsForLonSpan` が守っている不変条件（教訓 5.29 単一真実源）に反する。
+ * そのためここでも同じ縮退判定を行い、描画側が `[0]` に縮退する条件ではクリッピング側も元の位置の
+ * 複製（`a` 自身と `view`）だけを判定し、両者を一致させる。
  */
 export function worldRectIntersectsViewWrapped(a: WorldRect, view: WorldRect): boolean {
-  // Latitude is never wrapped: a quick reject keeps the common case cheap.
+  // 緯度は周回させないため、最初に範囲外を除外してよくあるケースを高速に処理する。
   if (a.minLat > view.maxLat || a.maxLat < view.minLat) return false;
-  // The inclusive turn range the renderer would enumerate for this content span vs
-  // this view (identical formula to wrapTurnsForLonSpan). Used only to detect the
-  // degenerate-collapse boundary; the actual intersection uses the O(1) form below.
+  // この内容範囲と表示領域に対して、レンダラーが列挙するはずの境界を含む周回範囲
+  // （`wrapTurnsForLonSpan` と同じ計算式）。つぶれた境界での縮退判定にだけ使い、
+  // 実際の交差判定には下の O(1) の式を使う。
   const minTurn = Math.ceil((view.minLon - a.maxLon) / LONGITUDE_PERIOD);
   const maxTurn = Math.floor((view.maxLon - a.minLon) / LONGITUDE_PERIOD);
   if (
@@ -252,42 +248,39 @@ export function worldRectIntersectsViewWrapped(a: WorldRect, view: WorldRect): b
     !Number.isSafeInteger(maxTurn) ||
     maxTurn - minTurn >= MAX_WRAP_REPLICAS
   ) {
-    // Draw collapses to turn [0]; keep iff the identity-turn replica is visible.
+    // 描画が周回 `[0]` に縮退するため、元の位置の複製が見えている場合だけ残す。
     return worldRectsIntersect(a, view);
   }
-  // Smallest integer k with (a.maxLon + k·360) >= view.minLon: the first replica
-  // whose right edge reaches the view's left edge.
+  // `(a.maxLon + k·360) >= view.minLon` を満たす最小の整数 `k`。
+  // 右端が表示領域の左端に届く最初の複製を表す。
   const k = Math.ceil((view.minLon - a.maxLon) / LONGITUDE_PERIOD);
   const shiftedMinLon = a.minLon + k * LONGITUDE_PERIOD;
-  // That replica overlaps iff its left edge does not run past the view's right edge.
+  // その複製の左端が表示領域の右端を超えていなければ重なっている。
   return shiftedMinLon <= view.maxLon;
 }
 
-/** Bounding world rect of a point (degenerate, used for uniform clipping). */
+/** 点の外接矩形。幅と高さは 0 だが、共通のクリッピング処理に通すために使う。 */
 export function pointRect(at: WorldPoint): WorldRect {
   return { minLon: at.lon, maxLon: at.lon, minLat: at.lat, maxLat: at.lat };
 }
 
-// --- bounding-rect MEMOIZATION (bughunt3 #low: per-frame recompute) ----------
+// --- 外接矩形のキャッシュ（bughunt3 #low: 毎フレームの再計算） --------------
 //
-// `featureIntersectsViewport` is called from `selectVisibleFeatures` on EVERY
-// frame for EVERY feature; for an area it walks every vertex of every ring of
-// every piece (triple-nested) and for a line every vertex, even though the
-// geometry is IMMUTABLE until the next domain change rebuilds the feature. The
-// bounding rect is a pure function of that geometry, so we memoize it KEYED BY
-// THE GEOMETRY OBJECT REFERENCE in a WeakMap: the same `shape` / `points` array
-// that survives across frames hits the cache (O(1)), while a domain change that
-// recreates the feature produces a fresh array reference that misses and is
-// recomputed exactly once. Purity is preserved (same input ⇒ same output) and
-// the readonly `EvaluatedArea` / `EvaluatedLine` types are NOT mutated; the
-// WeakMap also lets a feature that scrolls out of the live set be GC'd with its
-// cached rect (no unbounded growth, 教訓 5.18 absence-not-leak). `undefined`
-// (empty geometry) is itself a valid cached result, so we store a sentinel and
-// distinguish "absent from cache" via `.has`.
+// `featureIntersectsViewport` は `selectVisibleFeatures` から毎フレーム、すべての地物に対して
+// 呼ばれる。面情報ではすべての要素・すべてのリング・すべての頂点（三重ループ）を、
+// 線情報ではすべての頂点を走査するが、次のドメイン変更で地物が作り直されるまで形状は不変である。
+// 外接矩形は形状に対する純粋関数なので、形状オブジェクトの参照をキーにして `WeakMap` に
+// キャッシュする。複数フレームで同じ `shape` / `points` 配列が残っている間は O(1) で
+// キャッシュに当たり、ドメイン変更で地物が作り直されると新しい配列参照になってキャッシュを外れ、
+// 1 回だけ再計算される。純粋性は保たれ（同じ入力から同じ出力）、読み取り専用の `EvaluatedArea` /
+// `EvaluatedLine` 型も変更しない。`WeakMap` を使うため、生存集合から外れた地物はキャッシュされた
+// 矩形ごとガベージコレクションされる（無制限に増えない、教訓 5.18 absence-not-leak）。
+// `undefined`（空の形状）も有効なキャッシュ結果であるため、`undefined` のまま保存し、
+// `.has` で「キャッシュに未登録」と区別する。
 const shapeRectCache = new WeakMap<GeoMultiPolygon, WorldRect | undefined>();
 const pointsRectCache = new WeakMap<readonly WorldPoint[], WorldRect | undefined>();
 
-/** Bounding world rect of a vertex list, or undefined when empty (教訓 5.18). */
+/** 頂点列の外接矩形。空のときは `undefined` を返す（教訓 5.18）。 */
 export function pointsRect(points: readonly WorldPoint[]): WorldRect | undefined {
   if (pointsRectCache.has(points)) return pointsRectCache.get(points);
   const r = computePointsRect(points);
@@ -311,7 +304,7 @@ function computePointsRect(points: readonly WorldPoint[]): WorldRect | undefined
   return r;
 }
 
-/** Bounding world rect of a multi-polygon (every ring), or undefined when empty. */
+/** マルチポリゴン（すべてのリング）の外接矩形。空のときは `undefined` を返す。 */
 export function shapeRect(shape: GeoMultiPolygon): WorldRect | undefined {
   if (shapeRectCache.has(shape)) return shapeRectCache.get(shape);
   const r = computeShapeRect(shape);
@@ -340,11 +333,11 @@ function computeShapeRect(shape: GeoMultiPolygon): WorldRect | undefined {
 }
 
 /**
- * Whether an evaluated feature's geometry intersects the viewport rect (view
- * clipping, 受け入れ基準 5 / 教訓 5.3 操作対象は表示状態に限定). A feature with no
- * geometry (empty line / empty area) is NOT visible (教訓 5.18: absence, not a
- * crash). The aggregate's derived shape is clipped by ITS resolved bbox (spec
- * §視野外クリッピング: 集約は U08 解決後の bbox).
+ * 評価済み地物の形状が表示領域の矩形と交差するかどうかを返す（視野外クリッピング、
+ * 受け入れ基準 5 / 教訓 5.3 操作対象は表示状態に限定）。
+ * 形状を持たない地物（空の線情報・空の面情報）は表示対象にしない（教訓 5.18: クラッシュではなく非
+ * 存在として扱う）。集約地物の派生形状は、U08 での解決後の外接矩形でクリッピングする（仕様の「視野
+ * 外クリッピング」: 集約は U08 解決後の bbox）。
  */
 export function featureIntersectsViewport(feature: EvaluatedFeature, view: WorldRect): boolean {
   switch (feature.kind) {
@@ -364,14 +357,13 @@ export function featureIntersectsViewport(feature: EvaluatedFeature, view: World
 }
 
 /**
- * Inflate a clip `WorldRect` by a screen-space MARGIN converted to world degrees at
- * the current zoom (Codex medium #4). The bare viewport rect is the exact span of
- * pixel CENTERS; a point with `pointRadiusPx`, a stroke of `strokeWidthPx`, or a
- * label drawn a few px outside that span is still partly visible yet would clip and
- * pop. We widen the rect by the largest screen-fixed half-extent (point radius,
- * stroke half-width, plus a small label allowance) ÷ zoom so a feature straddling
- * the edge keeps drawing until it is fully off-screen. Pure; `zoom <= 0` returns
- * the rect unchanged (degenerate frame, handled upstream).
+ * クリッピング用の `WorldRect` を、現在のズーム倍率で世界座標の度数に換算した画面座標の余白分だけ
+ * 広げる（Codex medium #4）。元の表示領域の矩形はピクセル中心の範囲そのものであるため、
+ * `pointRadiusPx` の点、`strokeWidthPx` の線、または数 px はみ出して描画されるラベルは一部が
+ * 見えていてもクリッピングされて突然消える可能性がある。
+ * 画面固定の描画の最大の半幅（点の半径、線幅の半分、およびラベル用の小さな余裕）をズーム倍率で
+ * 割った分だけ矩形を広げ、境界をまたぐ地物が完全に画面外へ出るまで描画されるようにする。
+ * 純粋関数であり、`zoom <= 0` のときは矩形をそのまま返す（不正なフレームは上流で扱う）。
  */
 export function inflateViewRect(
   view: WorldRect,
@@ -379,9 +371,9 @@ export function inflateViewRect(
   zoom: number,
 ): WorldRect {
   if (!Number.isFinite(zoom) || zoom <= 0) return view;
-  // The widest screen-fixed half-extent any feature can paint past its anchor:
-  // point radius, half the stroke width, and a coarse label bound allowance so a
-  // label anchored just off-screen is not dropped (FR-86 ラベル境界).
+  // いずれかの地物が基準点からはみ出して描画し得る画面固定の最大半幅。
+  // 点の半径、線幅の半分、および画面端のすぐ外側に基準点があるラベルを落とさないための大まかな
+  // ラベル幅の余裕を含める（FR-86 ラベル境界）。
   const LABEL_BOUND_PX = 64;
   const marginPx = Math.max(
     sizes.pointRadiusPx,
@@ -397,12 +389,13 @@ export function inflateViewRect(
   };
 }
 
-// --- LOD (詳細度制御, NFR 5.1 / R1) -----------------------------------------
+// --- LOD（詳細度制御、NFR 5.1 / R1） ----------------------------------------
 
 /**
- * The LOD level for a zoom. Higher = more detail. The level only changes the
- * SIMPLIFICATION tolerance, never the topology: holes stay holes, enclaves stay
- * separate pieces, aggregate pieces are never merged (spec §LOD: 正しさを壊さない).
+ * ズーム倍率に対する LOD レベル。値が大きいほど詳細になる。
+ * レベルが変えるのは簡略化の許容値だけであり、位相構造は変えない。
+ * 穴は穴のまま、飛び地は独立した要素のまま保ち、集約地物の要素同士を統合することもない（仕様の
+ * 「LOD」: 正しさを壊さない）。
  */
 export const LOD_LEVEL = {
   Coarse: 0,
@@ -413,9 +406,9 @@ export const LOD_LEVEL = {
 export type LodLevel = (typeof LOD_LEVEL)[keyof typeof LOD_LEVEL];
 
 /**
- * Decide the LOD level from zoom (CSS px per degree). Zoomed-out (small zoom) ⇒
- * coarser. Thresholds are deliberately simple constants; the harness measures the
- * cost difference between levels (受け入れ基準 5). Pure.
+ * ズーム倍率（度あたりの CSS px）から LOD レベルを決める。
+ * 縮小表示（ズーム値が小さい）ほど粗くなる。しきい値は意図的に単純な定数にしており、
+ * 計測用ハーネスがレベル間のコスト差を測る（受け入れ基準 5）。純粋関数。
  */
 export function lodLevelForZoom(zoom: number): LodLevel {
   if (!Number.isFinite(zoom) || zoom <= 2) return LOD_LEVEL.Coarse;
@@ -424,9 +417,8 @@ export function lodLevelForZoom(zoom: number): LodLevel {
 }
 
 /**
- * The vertex-simplification tolerance (in DEGREES) for a LOD level. Vertices
- * closer together than the tolerance collapse at coarse zoom (頂点列簡略化). 0 at
- * Full means no simplification. Pure.
+ * LOD レベルに対応する頂点簡略化の許容値（単位は度）。縮小表示ではこの値より近い頂点
+ * 同士がまとめられる（頂点列簡略化）。`Full` の `0` は簡略化しないことを意味する。純粋関数。
  */
 export function lodToleranceDeg(level: LodLevel): number {
   switch (level) {
@@ -442,26 +434,24 @@ export function lodToleranceDeg(level: LodLevel): number {
 }
 
 /**
- * Simplify a ring by dropping consecutive vertices nearer than `toleranceDeg`
- * (a cheap radial-distance decimation, NOT Douglas-Peucker — this stays linear).
+ * `toleranceDeg` より近い連続頂点を間引いてリングを簡略化する。
+ * Douglas-Peucker ではなく線形時間で済む簡易な放射距離の間引きである。
  *
- * CONTRACT (corrected per Codex medium #3): the FIRST vertex (`ring[0]`) AND the
- * LAST vertex (`ring[ring.length - 1]`) are ALWAYS force-kept, so the ring's start
- * and closing edge are preserved regardless of where the distance test happens to
- * fall. Without the explicit last-vertex keep, the tail survived only if it passed
- * the distance test against the running anchor, which could shift the closing edge.
- * A ring never collapses below 3 points unless it truly has < 3 input points.
+ * 契約（Codex medium #3 で修正）: 先頭頂点（`ring[0]`）と末尾頂点（`ring[ring.length - 1]`）は必ず
+ * 強制的に残し、距離判定の当たり方にかかわらずリングの始点とクロージング線を保持する。
+ * 末尾頂点を明示的に残さないと、直前の保持頂点との距離判定を通ったときだけ末尾が残り、
+ * クロージング線がずれることがあった。入力が元々 3 点未満でない限り、リングが 3 点未満に
+ * 縮むことはない。
  *
- * SCOPE / LIMITATION (Codex medium #3): this is per-ring radial decimation, NOT a
- * topology-preserving simplifier. It does not guarantee that a heavily simplified
- * concave/holed polygon stays self-intersection-free at Coarse tolerance; outer
- * ring and holes are simplified independently. That trade-off is deliberate — the
- * coarse level is only used at far zoom-out where such artefacts are sub-pixel — and
- * is bounded by the small tolerances in {@link lodToleranceDeg}. A full
- * topology-preserving simplifier is out of scope (would change the LOD design).
+ * 範囲と制約（Codex medium #3）: これはリングごとの放射距離による間引きであり、
+ * 位相を保持する簡略化ではない。`Coarse` の許容値で凹型や穴付きのポリゴンを大きく簡略化したときに、
+ * 自己交差が発生しないことは保証されない。外周と穴は独立して簡略化される。
+ * この割り切りは意図的なものである。`Coarse` レベルは大きく縮小した表示でのみ使われるためそのような
+ * 崩れは 1 ピクセル未満に収まり、影響も {@link lodToleranceDeg} の小さな許容値で抑えられる。
+ * 完全な位相保持の簡略化は範囲外とする（LOD の設計そのものを変えることになるため）。
  *
- * A tolerance of 0 returns the input ring unchanged (Full LOD). Pure: returns a new
- * array, never mutates the input (受け入れ基準 6).
+ * 許容値が `0` のときは入力リングをそのまま返す（Full LOD）。
+ * 純粋関数であり、新しい配列を返して入力を変更しない（受け入れ基準 6）。
  */
 export function simplifyRing(ring: GeoRing, toleranceDeg: number): GeoRing {
   if (toleranceDeg <= 0 || ring.length <= 3) return ring;
@@ -471,8 +461,8 @@ export function simplifyRing(ring: GeoRing, toleranceDeg: number): GeoRing {
   const last = ring[lastIndex]!;
   const kept: GeoRing[number][] = [first];
   let anchor = first;
-  // Iterate the INTERIOR only; the last vertex is force-appended below so the
-  // closing edge is always preserved (contract above).
+  // 内側の頂点だけを走査する。クロージング線を必ず保つため、末尾頂点はループの後で強制的に追加する
+  // （上の契約を参照）。
   for (let i = 1; i < lastIndex; i += 1) {
     const c = ring[i]!;
     const dlon = c.lon - anchor.lon;
@@ -483,35 +473,35 @@ export function simplifyRing(ring: GeoRing, toleranceDeg: number): GeoRing {
     }
   }
   kept.push(last);
-  // Keep at least a triangle if the input had one: re-pad from the original ring.
+  // 元のリングが三角形以上であれば、元のリングを返して少なくとも三角形を維持する。
   if (kept.length < 3 && ring.length >= 3) {
     return ring;
   }
   return kept;
 }
 
-/** Simplify every ring of a piece at the given tolerance (holes included). */
+/** 指定した許容誤差で片のすべてのリングを簡略化する。穴リングも含む。 */
 function simplifyPiece(piece: GeoPolygon, toleranceDeg: number): GeoPolygon {
   if (toleranceDeg <= 0) return piece;
   return piece.map((ring) => simplifyRing(ring, toleranceDeg));
 }
 
-/** Simplify every piece of a shape (LOD); never drops a piece (教訓 5.1). */
+/** LOD のため形状のすべての片を簡略化する。片が削除されることはない（教訓 5.1）。 */
 export function simplifyShape(shape: GeoMultiPolygon, toleranceDeg: number): GeoMultiPolygon {
   if (toleranceDeg <= 0) return shape;
   return shape.map((piece) => simplifyPiece(piece, toleranceDeg));
 }
 
-// --- label visibility predicates (per-type, FR-86) --------------------------
+// --- ラベル表示の判定（種別ごと、FR-86） ------------------------------------
 
-/** Point label shows iff zoom is at/above the configured minimum (FR-86, 境界含む). */
+/** 点情報のラベルは、ズーム率が設定された最小値以上のときに限り表示する（FR-86、境界を含む）。 */
 export function pointLabelVisible(zoom: number, thresholds: LabelThresholds): boolean {
   return zoom >= thresholds.pointMinZoom;
 }
 
 /**
- * The on-screen projected length (CSS px) of a polyline at the current camera
- * (FR-86 線=可視長). Sums segment lengths in screen space. Pure.
+ * 現在のカメラにおける折れ線の画面上の投影長（CSS px）を返す純粋関数（FR-86 線=可視長）。
+ * 各線分の長さを画面座標で合計する。
  */
 export function projectedLengthPx(
   points: readonly WorldPoint[],
@@ -531,7 +521,7 @@ export function projectedLengthPx(
   return total;
 }
 
-/** Line label shows iff its projected length reaches the threshold (FR-86, 境界含む). */
+/** 線情報のラベルは、画面上の投影長がしきい値以上のときに限り表示する（FR-86、境界を含む）。 */
 export function lineLabelVisible(
   points: readonly WorldPoint[],
   camera: Camera,
@@ -542,9 +532,8 @@ export function lineLabelVisible(
 }
 
 /**
- * The screen-space area (CSS px²) of a ring at the current camera, via the shoelace
- * formula on projected vertices (FR-86 面=画面占有率). Absolute value (orientation-
- * independent). Pure.
+ * 現在のカメラにおけるリングの画面座標上の面積（CSS px²）を返す純粋関数（FR-86 面=画面占有率）。
+ * 投影した頂点に靴ひも公式を適用した絶対値を返すため、頂点の向きに依存しない。
  */
 export function projectedRingAreaPx(
   ring: GeoRing,
@@ -552,12 +541,11 @@ export function projectedRingAreaPx(
   viewport: Viewport,
 ): number {
   if (ring.length < 3) return 0;
-  // Inline the world→screen projection into the shoelace accumulator so we never
-  // allocate an intermediate ScreenPoint[] (this runs once per territory ring per
-  // visible area feature per frame; see bughunt3). The projection MUST stay an
-  // exact mirror of worldToScreen, including its unmeasured-camera guard: when
-  // zoom is non-finite or ≤ 0 every vertex collapses to the viewport centre, so
-  // the signed area is 0 — we short-circuit to preserve that contract.
+  // 中間の `ScreenPoint[]` を確保しないよう、世界座標から画面座標への投影を靴ひも公式のループ内に
+  // 直接記述している。この処理はフレームごとに、表示対象の面情報にあるすべての領土リングに対して
+  // 実行される（bughunt3）。投影式は `worldToScreen` と完全に一致させなければならない。
+  // 未計測カメラのガードも同様である。`zoom` が非有限または 0 以下のときは全頂点が表示領域の中央に
+  // 集まり符号付き面積が 0 になるため、先に 0 を返してこの仕様を維持する。
   if (!Number.isFinite(camera.zoom) || camera.zoom <= 0) return 0;
   const cx = viewport.widthCss / 2;
   const cy = viewport.heightCss / 2;
@@ -576,14 +564,14 @@ export function projectedRingAreaPx(
     prevX = curX;
     prevY = curY;
   }
-  // Close the ring (last vertex → first).
+  // 最後の頂点から最初の頂点へつなぎ、リングを閉じる。
   twice += prevX * firstY - firstX * prevY;
   return Math.abs(twice) / 2;
 }
 
 /**
- * A ring's screen-occupancy = its projected area ÷ the viewport area (FR-86 / FR-
- * 109). 0 when the viewport has no area. Pure.
+ * リングの画面占有率を返す純粋関数（FR-86 / FR-109）。投影面積を表示領域の面積で割って求める。
+ * 表示領域の面積が 0 以下のときは 0 を返す。
  */
 export function ringOccupancy(
   ring: GeoRing,
@@ -595,7 +583,7 @@ export function ringOccupancy(
   return projectedRingAreaPx(ring, camera, viewport) / vpArea;
 }
 
-/** Area-ring label shows iff its occupancy reaches the threshold (FR-86, 境界含む). */
+/** 面情報のリングのラベルは、画面占有率がしきい値以上のときに限り表示する（FR-86、境界を含む）。 */
 export function areaRingLabelVisible(
   ring: GeoRing,
   camera: Camera,
@@ -605,9 +593,12 @@ export function areaRingLabelVisible(
   return ringOccupancy(ring, camera, viewport) >= thresholds.areaMinOccupancy;
 }
 
-// --- label anchor (centroid) ------------------------------------------------
+// --- ラベルの基準位置（重心） -----------------------------------------------
 
-/** The world centroid of a ring (vertex average; finite-safe). Used as label anchor. */
+/**
+ * リングの世界座標での重心（頂点の平均。空のリングでも有限の値）を返す。
+ * ラベルの基準位置として使う。
+ */
 export function ringCentroid(ring: GeoRing): WorldPoint {
   if (ring.length === 0) return { lon: 0, lat: 0 };
   let lon = 0;
@@ -619,47 +610,51 @@ export function ringCentroid(ring: GeoRing): WorldPoint {
   return { lon: lon / ring.length, lat: lat / ring.length };
 }
 
-// --- the batch builder (the single entry point) -----------------------------
+// --- 描画バッチの構築（唯一の入り口） ---------------------------------------
 
-/** Options bundling the shared, per-frame inputs for {@link buildFeaturePrimitives}. */
+/** {@link buildFeaturePrimitives} に渡す、フレームごとの共通入力をまとめたオプション。 */
 export interface BuildOptions {
   readonly camera: Camera;
   readonly viewport: Viewport;
   readonly sizes: ScreenSizes;
   readonly thresholds: LabelThresholds;
   /**
-   * When true, restrict drawing to features whose geometry intersects the viewport
-   * (view clipping ON). When false, draw every supplied feature (clipping OFF) so
-   * the harness can measure the cost difference (受け入れ基準 5). Default ON.
+   * true のとき、形状が表示領域と交差する地物だけを描画する（ビュークリッピング有効）。
+   * false のときは渡されたすべての地物を描画する（ビュークリッピング無効）。
+   * テストハーネスで処理コストの差を計測するための指定である（受け入れ基準 5）。既定値は true。
    */
   readonly clip?: boolean;
   /**
-   * When true, apply LOD vertex simplification by zoom. When false, draw full
-   * detail (LOD OFF) for the harness comparison (受け入れ基準 5). Default ON.
+   * true のとき、ズーム率に応じて LOD による頂点の簡略化を適用する。
+   * false のときは簡略化せずに描画する（LOD 無効）。テストハーネスでの比較計測用である
+   * （受け入れ基準 5）。既定値は true。
    */
   readonly lod?: boolean;
 }
 
 /**
- * The active color for a feature: selectedColor when selected, else fill (FR-82).
+ * 地物の現在の描画色を返す（FR-82）。選択中なら `selectedColor`、そうでなければ `fill` を返す。
  *
- * Exported as the SINGLE definition of「実際に塗られる色」so an observer (the E2E render hook)
- * reports what the renderer paints rather than the raw `style.fill` — a mirror that answered
- * `style.fill` could never see a regression that swapped the paint to `selectedColor`
- * (教訓 5.29 単一の真実源; the observation must read the same rule as the paint).
+ * 「実際に塗られる色」の単一の真実源として公開している（教訓 5.29）。
+ * E2E の描画フックが `style.fill` をそのまま返す作りでは、描画色が `selectedColor` に変わる不具合を
+ * 検知できないため、観測側も同じ規則を読む必要がある。
  */
 export function activeColor(style: FeatureStyle, selected: boolean): string {
   return selected ? style.selectedColor : style.fill;
 }
 
 /**
- * 地物の名前の文字の色と縁取り。面・線・点で同じにする。地物の色で書くと、面の上（HB3-26）でも
- * 海や同じ色の面の上（B595）でも読めないので、濃い字に明るい縁取り（描画側が字の下に描く）を付ける。
+ * 地物の名前の文字色と縁取り色。面情報・線情報・点情報で共通にする。
+ * 地物と同じ色にすると、面の上（HB3-26）でも海や同色の面の上（B595）でも読めないため、
+ * 濃い文字に明るい縁取りを付ける。縁取りは描画側が文字の下に描く。
  */
 const LABEL_FILL = '#1a1a1a';
 const LABEL_HALO = 'rgba(255, 255, 255, 0.9)';
 
-/** 点の印の縁から名前までのすき間（CSS px）。選択した頂点を囲む輪（`edit-handles-layer.ts`）の外側に置く。 */
+/**
+ * 点の印の縁から名前までの間隔（CSS px）。選択した頂点を囲むリング（`edit-handles-layer.ts`）の
+ * 外側に配置する。
+ */
 const POINT_LABEL_GAP_PX = 6;
 
 /** 点の位置から名前の左端までの距離（CSS px）。 */
@@ -668,9 +663,9 @@ function pointLabelOffsetPx(sizes: ScreenSizes): number {
 }
 
 /**
- * Build the draw primitives for ONE point feature: the marker + (conditionally)
- * its label. Order: marker then label (label on top). The label is added only
- * when text is non-empty AND the point-label threshold passes (FR-86, 受け入れ基準 4).
+ * 1 つの点情報の描画要素を作成する。印と条件付きのラベルを、ラベルが上になるよう印、
+ * ラベルの順に並べる。ラベルは文字列が空でなく、かつ点情報のラベル表示のしきい値を満たす場合だけ
+ * 追加する（FR-86、受け入れ基準 4）。
  */
 function buildPointPrimitives(
   f: EvaluatedPoint,
@@ -699,12 +694,12 @@ function buildPointPrimitives(
   return out;
 }
 
-/** Build the draw primitives for ONE line feature: the polyline + (conditional) label. */
+/** 1 つの線情報の描画要素（折れ線と条件付きのラベル）を作成する。 */
 function buildLinePrimitives(f: EvaluatedLine, opts: BuildOptions): DrawPrimitive[] {
-  // A polyline needs ≥2 points to have a segment (FR-19); a degenerate 1-point line
-  // draws nothing. The「2頂点未満は描かない」rule is the SINGLE domain predicate
-  // `isDrawableLineVertexCount` (教訓 5.30), shared with the render bridge
-  // (committed-features) and the hit-test so draw/hit cannot drift.
+  // 線分を作るには 2 頂点以上が必要である（FR-19）。1 頂点のみのつぶれた線情報は描画しない。
+  // 「2頂点未満は描かない」という規則はドメイン層の `isDrawableLineVertexCount` で一元定義している
+  // （教訓 5.30）。描画ブリッジ（`committed-features`）および当たり判定と共有し、
+  // 描画と判定の食い違いを防ぐ。
   if (!isDrawableLineVertexCount(f.points.length)) return [];
   const stroke = activeColor(f.style, f.selected);
   const line: LinePrimitive = {
@@ -718,7 +713,7 @@ function buildLinePrimitives(f: EvaluatedLine, opts: BuildOptions): DrawPrimitiv
     f.label !== '' &&
     lineLabelVisible(f.points, opts.camera, opts.viewport, opts.thresholds)
   ) {
-    // Anchor the line label at its midpoint vertex.
+    // 線情報のラベルは中央の頂点に配置する。
     const mid = f.points[Math.floor(f.points.length / 2)]!;
     out.push({
       kind: 'label',
@@ -733,50 +728,46 @@ function buildLinePrimitives(f: EvaluatedLine, opts: BuildOptions): DrawPrimitiv
 }
 
 /**
- * Convert a domain `GeoRing` (WorldCoordinate[]) into the renderer's `WorldPoint[]`.
- * Same field names; this is a typed pass-through so the renderer never imports the
- * domain coordinate type (教訓 5.33 偶然の構造一致に頼らない — make the bridge explicit).
+ * ドメイン層の `GeoRing`（`WorldCoordinate[]`）をレンダラーの `WorldPoint[]` に変換する。
+ * フィールド名は同じだが、レンダラーがドメイン層の座標型をインポートしないよう明示的に変換する
+ * （教訓 5.33、偶然の構造一致に頼らない）。
  */
 function ringToWorldPoints(ring: GeoRing): WorldPoint[] {
   return ring.map((c) => ({ lon: c.lon, lat: c.lat }));
 }
 
-// --- ring → WorldPoint[] MEMOIZATION (bughunt4 #4: lonSpanCache defeat) -------
+// --- リングから WorldPoint[] への変換キャッシュ（bughunt4 #4: lonSpanCache の無効化対策） 
 //
-// `buildAreaPrimitives` ran `ringToWorldPoints(simplifyRing(ring, tol))` for every
-// ring of every visible area EVERY frame, each time allocating a BRAND-NEW
-// `WorldPoint[]`. That fresh array is what lands in the shape primitive's `pieces`,
-// and the renderer's `lonSpanCache` (canvas2d-renderer.ts) is keyed by that array
-// reference — so a new array every frame meant the lonSpanCache MISSED every frame
-// and re-walked every vertex of every ring per drawBatch (a per-frame O(n) defeat,
-// even on a pure camera pan where neither the geometry nor the LOD tolerance moved).
+// `buildAreaPrimitives` はこれまで毎フレーム、表示対象の面情報にある全リングで
+// `ringToWorldPoints(simplifyRing(ring, tol))` を呼び、毎回新しい `WorldPoint[]` を確保していた。
+// この配列がそのまま描画要素の `pieces` に入り、`canvas2d-renderer.ts` の `lonSpanCache` はその配列
+// 参照をキーにしている。そのため毎フレームキャッシュが外れ、形状も LOD の許容誤差も変わっていない
+// 単純なカメラ移動でも、`drawBatch` のたびに全リングの全頂点を走査する O(n) の無駄が生じていた。
 //
-// FIX: memoize the converted `WorldPoint[]` keyed by (rawRing, toleranceDeg). The
-// outer WeakMap is keyed by the IMMUTABLE source `GeoRing` (a `readonly
-// WorldCoordinate[]`, types.ts) — the SAME ring object survives across frames while
-// the domain is unedited (the display pipeline's DisplayShapeCache hands the
-// reference-identical resolved geometry through verbatim — display-bridge.ts /
-// resolve-display-shapes.ts), so an unchanged ring reuses the SAME `WorldPoint[]`
-// reference and lonSpanCache HITS. A domain edit recreates the feature's rings as
-// NEW objects (immutable value objects + structural sharing), so the WeakMap entry
-// is naturally superseded — no manual invalidation, no staleness, and a dropped ring
-// is GC'd with its entry (教訓 5.18 absence-not-leak).
+// 対策として、変換後の `WorldPoint[]` を `(rawRing, toleranceDeg)` でキャッシュする。
+// 外側の `WeakMap` のキーは不変な元の `GeoRing`（`types.ts` の
+// `readonly WorldCoordinate[]`）である。ドメインが編集されない限り、表示パイプラインの
+// `DisplayShapeCache` が同じ参照の解決済み形状をそのまま渡すため（`display-bridge.ts` /
+// `resolve-display-shapes.ts`）、変更のないリングでは同じ `WorldPoint[]` 参照が再利用され
+// `lonSpanCache` が当たる。ドメインが編集されると、不変な値オブジェクトと構造共有により新しいリング
+// 配列が作られる。そのため `WeakMap` の項目は自然に置き換わり、手動の無効化も古いデータの残存も
+// 起きない。不要になったリングはキャッシュ項目ごとガベージコレクションされる（教訓 5.18、
+// 手動削除ではなく参照消失で回収する）。
 //
-// LOD/ZOOM SAFETY: the simplified output DEPENDS on the LOD tolerance (a function of
-// the zoom BUCKET, lodLevelForZoom → lodToleranceDeg). Keying ONLY on the ring would
-// serve a coarse-zoom array at full zoom (a stale, wrong-detail result). So the inner
-// `Map<number, WorldPoint[]>` keys on the tolerance: a zoom change to a different LOD
-// bucket is a different tolerance ⇒ a different (correct) cached array, while a pan
-// within one bucket reuses it. The tolerance set is the small finite LOD ladder
-// (0 / 0.25 / 2), so the inner map never grows unbounded. The cached value is exactly
-// `ringToWorldPoints(simplifyRing(ring, tol))`, identical to the un-memoized result.
+// 簡略化の結果はズーム区分（`lodLevelForZoom` → `lodToleranceDeg`）で決まる許容誤差に依存する。
+// リングだけをキーにすると、最大まで拡大したときに、粗いズーム用の詳細度の合わない配列が返される
+// 誤りが起きる。そこで内側の `Map<number, WorldPoint[]>` のキーに許容誤差を使う。
+// ズームが別の LOD 区分に移れば別の許容誤差になり、正しいキャッシュ配列が使われる。
+// 同じ区分内の移動ではキャッシュが再利用される。許容誤差は少ない固定段階（0 / 0.25 /
+// 2）のみなので、内側の `Map` が無限に増えることはない。
+// キャッシュされる値は `ringToWorldPoints(simplifyRing(ring, tol))` と同一である。
 const ringWorldPointsCache = new WeakMap<GeoRing, Map<number, WorldPoint[]>>();
 
 /**
- * The `WorldPoint[]` for a raw `GeoRing` at LOD tolerance `toleranceDeg`, memoized
- * by (ring, tolerance) so an unchanged ring at the same zoom bucket reuses the SAME
- * array reference across frames (so the renderer's `lonSpanCache` hits). The value is
- * byte-for-byte `ringToWorldPoints(simplifyRing(ring, toleranceDeg))`.
+ * 元の `GeoRing` を LOD 許容誤差 `toleranceDeg` で変換した `WorldPoint[]` を返す。
+ * `(ring, tolerance)` でキャッシュし、同じズーム区分で変更のないリングがフレームをまたいで同じ配列
+ * 参照を再利用できるようにする。これによりレンダラーの `lonSpanCache` が当たる。
+ * 返り値は `ringToWorldPoints(simplifyRing(ring, toleranceDeg))` と完全に同一である。
  */
 function simplifiedRingWorldPoints(ring: GeoRing, toleranceDeg: number): WorldPoint[] {
   let byTol = ringWorldPointsCache.get(ring);
@@ -791,14 +782,19 @@ function simplifiedRingWorldPoints(ring: GeoRing, toleranceDeg: number): WorldPo
   return points;
 }
 
-/** {@link drawablePieces} の覚え。鍵は {@link ringWorldPointsCache} と同じ考え方（形の参照と粗さ）。 */
+/**
+ * {@link drawablePieces} のキャッシュ。キーは {@link ringWorldPointsCache} と同じく、
+ * 形状の参照と許容誤差の組を使う。
+ */
 const drawablePiecesCache = new WeakMap<GeoMultiPolygon, Map<number, WorldPoint[][][]>>();
 
 /**
- * 描く片（粗さ `toleranceDeg` に間引いた輪の組）。描ける輪が 1 つも無い片だけを落とす。
+ * 描画対象の片（許容誤差 `toleranceDeg` で簡略化したリングの組）を返す。
+ * 描画可能なリングが 1 つもない片だけを取り除く。
  *
- * 変わらない形には毎コマ同じ配列を返す。描画の側（shape-layer）は、この参照で「前のコマと同じ形」を
- * 見分けて絵を使い回す。形が変われば参照も替わるので、古い形は残らない。
+ * 変更のない形状には毎フレーム同じ配列参照を返す。描画側（`shape-layer`）はこの参照を見て「前の
+ * フレームと同じ形」と判定し、描画結果を再利用する。形状が変われば参照も変わるため、
+ * 古い形状は残らない。
  */
 function drawablePieces(shape: GeoMultiPolygon, toleranceDeg: number): WorldPoint[][][] {
   let byTol = drawablePiecesCache.get(shape);
@@ -817,14 +813,15 @@ function drawablePieces(shape: GeoMultiPolygon, toleranceDeg: number): WorldPoin
 }
 
 /**
- * Build the draw primitives for ONE area feature (FR-20 / FR-21 / FR-86). The
- * ENTIRE shape (every territory + every hole + every enclave) becomes ONE
- * `PolygonShapePrimitive` with a SINGLE fill/stroke color, so the renderer's
- * even-odd fill gives hole透過 + enclave independence with no per-ring color and
- * no connector line — identical for恒常 and selected (only the COLOR differs,
- * 教訓 5.25 / 5.29). Then, PER TERRITORY RING (外周 + 各飛び地), a label is added iff
- * its screen-occupancy passes the threshold (FR-86 リング単位). Hole rings never get
- * a label (they are negative space). `lod` simplifies vertices first (topology-safe).
+ * 1 つの面情報の描画要素を作成する（FR-20 / FR-21 / FR-86）。
+ * すべての領土・穴・飛び地を含む形状全体を、単一の塗り色と線色を持つ 1 つの `PolygonShapePrimitive`
+ * にまとめる。これによりレンダラーの even-odd 塗りが穴の透過と飛び地の独立を扱い、
+ * リングごとの色分けや接続線は不要になる。通常時と選択時で構造は同じで、色だけが異なる（教訓 5.25 /
+ * 5.29）。
+ *
+ * 続いて領土リングごと（外周と各飛び地）に、画面占有率がしきい値以上のときに限りラベルを追加する
+ * （FR-86 リング単位）。穴リングは除外領域なのでラベルを付けない。
+ * `lod` が有効な場合は、位相を保ったまま先に頂点を簡略化する。
  */
 function buildAreaPrimitives(f: EvaluatedArea, opts: BuildOptions): DrawPrimitive[] {
   const useLod = opts.lod ?? true;
@@ -843,8 +840,9 @@ function buildAreaPrimitives(f: EvaluatedArea, opts: BuildOptions): DrawPrimitiv
   const out: DrawPrimitive[] = [shapePrim];
 
   if (f.label !== '') {
-    // Per TERRITORY ring (index 0 of each piece): a飛び地 is its own piece, so this
-    // naturally labels外周 AND each飛び地 separately (FR-86 リング単位, 受け入れ基準 4).
+    // 各片の先頭要素（インデックス 0）の領土リングごとに処理する。
+    // 飛び地は独立した片であるため、外周と各飛び地に個別にラベルが付く（FR-86 リング単位、
+    // 受け入れ基準 4）。
     for (const piece of pieces) {
       const territory = piece[0];
       if (territory === undefined || territory.length < 3) continue;
@@ -866,30 +864,28 @@ function buildAreaPrimitives(f: EvaluatedArea, opts: BuildOptions): DrawPrimitiv
 }
 
 /**
- * The clip rect ACTUALLY used to narrow the per-frame feature set: the viewport's
- * covered world span inflated by the screen-fixed half-extents a feature can paint
- * past its anchor (Codex medium #4). Exposed as the SINGLE source of "what world
- * span survives clipping" so the visible-set selector below, the renderer's draw,
- * and the HB-14 regression property all agree on one rectangle (教訓 5.29). Pure.
+ * フレームごとの地物の絞り込みに実際に使うクリッピング矩形を返す純粋関数。
+ * 表示領域の世界座標範囲を、地物の基準位置からはみ出して描画されうる画面座標の固定の半幅だけ外側へ
+ * 拡張した矩形である（Codex medium #4）。「どの世界座標範囲がクリッピングに残るか」の単一の真実
+ * 源として公開する。これにより、下の表示対象選択関数、レンダラーの描画、および HB-14 の回帰テストが
+ * 同じ矩形で一致する（教訓 5.29）。
  */
 export function clipViewRect(camera: Camera, viewport: Viewport, sizes: ScreenSizes): WorldRect {
   return inflateViewRect(viewportWorldRect(camera, viewport), sizes, camera.zoom);
 }
 
 /**
- * Narrow an evaluated feature list to the ones whose geometry survives the
- * period-aware view clip for this camera (HB-14 — 拡大すると地物が消える 再発防止の
- * 単一真実源). `buildFeaturePrimitives` builds primitives from EXACTLY this list, and
- * the composition root publishes `selectVisibleFeatures(...).length` into the
- * `data-visible-feature-count` observation hook, so a behavioural E2E can assert
- * the count never falls to 0 while a committed feature is still on screen during a
- * zoom-in (既存 app-active-feature 方式).
+ * 評価済みの地物リストを、現在のカメラの周期を考慮したビュークリッピングに残るものだけに絞り込む
+ * （HB-14「拡大すると地物が消える」再発防止の単一真実源）。
+ * `buildFeaturePrimitives` はこの結果だけから描画要素を作る。
+ * またコンポジションルートは `selectVisibleFeatures(...).length` を観測フック
+ * `data-visible-feature-count` に出力する。そのため E2E テストで、拡大中に確定済みの地物が画面
+ * 内にある間はこの件数が 0 にならないことを検証できる（既存の `app-active-feature` 方式）。
  *
- * CONTRACT (the metamorphic invariant the HB-14 property pins): the returned set is
- * a SUPERSET of every feature actually visible on screen — clipping may KEEP a
- * marginally-offscreen feature (the inflate margin) but must NEVER DROP one whose
- * geometry, after ±360° wrap, lands inside the viewport. When `clip` is false the
- * input is returned unchanged. Pure: never mutates the input.
+ * 返される集合は、画面上に実際に表示されるすべての地物の上位集合である（HB-14 の性質テストが
+ * 確かめる不変条件）。クリッピングは画面のわずかに外にある地物（拡張余白の分）を残してよいが、
+ * ±360° の周回後に表示領域内に入る形状を持つ地物を落としてはならない。
+ * `clip` が false のときは入力をそのまま返す。純粋関数であり、入力を変更しない。
  */
 export function selectVisibleFeatures(
   features: readonly EvaluatedFeature[],
@@ -906,7 +902,8 @@ export function selectVisibleFeatures(
 }
 
 /**
- * 本体は画面の外でも、名前が画面に届くか。点と線の名前は右へ、面の名前は面の中（輪の重心）を中心に左右へ伸びる。
+ * 本体が画面外でも、名前が画面内に届くかどうかを判定する。
+ * 点情報と線情報の名前は右へ伸び、面情報の名前は面の中（リングの重心）を中心に左右へ伸びる。
  */
 function nameReachesViewport(
   f: EvaluatedFeature,
@@ -927,15 +924,16 @@ function nameReachesViewport(
 }
 
 /**
- * The single entry point (spec §1 / 受け入れ基準 1): turn the selected-time
- * evaluated feature list into a flat primitive array for `MapRenderer.drawBatch`.
+ * `MapRenderer.drawBatch` に渡す平坦な描画要素配列を作成する入り口（spec §1 / 受け入れ基準 1）。
+ * 表示した地物の数も要る場合は {@link buildFeaturePrimitivesWithVisible} を使う。
+ * 選択した歴上点で評価済みの地物リストを入力とする。
  *
- * Draw ORDER follows the layer契約 (spec §層をまたぐ契約 重なり順): AREAS first, then
- * LINES, then POINTS, then all LABELS on top — so labels are never hidden under a
- * later fill and points sit above areas (教訓 5.14 を描画順へ適用). View clipping
- * (when `clip`) drops features outside the viewport BEFORE building primitives
- * (教訓 5.3 操作対象は表示状態に限定); the harness flips `clip`/`lod` to measure cost
- * (受け入れ基準 5). Pure: the input array and features are never mutated (受け入れ基準 6).
+ * 描画順はレイヤー契約（spec §層をまたぐ契約 重なり順）に従い、面情報、線情報、点情報、
+ * 最後にすべてのラベルを上に重ねる。これにより、ラベルが後続の塗りに隠れず、
+ * 点情報が面情報の上に描画される（教訓 5.14 を描画順へ適用）。
+ * `clip` が有効な場合は描画要素を作る前に表示領域外の地物を除外する（教訓 5.3、
+ * 操作対象は表示状態に限定）。テストハーネスは `clip` と `lod` を切り替えて処理コストを計測する
+ * （受け入れ基準 5）。純粋関数であり、入力配列と各地物を変更しない（受け入れ基準 6）。
  */
 export function buildFeaturePrimitives(
   features: readonly EvaluatedFeature[],
@@ -944,39 +942,43 @@ export function buildFeaturePrimitives(
   return buildFeaturePrimitivesWithVisible(features, opts).primitives;
 }
 
-/** The result of {@link buildFeaturePrimitivesWithVisible}: the flat primitive
- * array PLUS the period-aware view-clip survivor count from the SAME pass. */
+/**
+ * {@link buildFeaturePrimitivesWithVisible} の返り値。平坦な描画要素配列と、
+ * 同じパスで行った周期考慮のビュークリッピングに残った地物数を保持する。
+ */
 export interface FeaturePrimitivesResult {
-  /** The flat primitive array for `MapRenderer.drawBatch` (same as {@link buildFeaturePrimitives}). */
+  /**
+   * `MapRenderer.drawBatch` に渡す平坦な描画要素配列。{@link buildFeaturePrimitives} の返り値と
+   * 同じ。
+   */
   readonly primitives: DrawPrimitive[];
   /**
-   * How many committed features SURVIVED the period-aware view clip this build
-   * (`selectVisibleFeatures(...).length`). Exposed so a caller that needs the count
-   * (the HB-14 `data-visible-feature-count` observation hook) reads it off the SAME
-   * clip pass the primitives were built from instead of re-running the O(n) selector
-   * a second time per frame (bughunt round-2: no double feature work). EXACTLY the
-   * set whose primitives are in {@link primitives} — hook and draw cannot drift
-   * (教訓 5.29 単一真実源).
+   * この呼び出しの周期考慮ビュークリッピングに残った確定済み地物の数
+   * （`selectVisibleFeatures(...).length`）。この件数を必要とする呼び出し側（HB-14 の
+   * `data-visible-feature-count` 観測フック）が、フレームごとに O(n) の選択処理を 2 回実行せずに、
+   * 描画要素の作成と同じクリッピング結果から件数を得られるように公開している（bughunt round-2、
+   * 重複処理の排除）。{@link primitives} に含まれる地物集合と完全に一致するため、
+   * フックと描画の結果が食い違わない（教訓 5.29、単一真実源）。
    */
   readonly visibleCount: number;
 }
 
 /**
- * {@link buildFeaturePrimitives} PLUS the view-clip survivor count from the ONE
- * clip pass it already runs (教訓 5.29). `buildFeaturePrimitives` delegates here, so
- * the clip + LOD + per-band ordering live in a single place; callers that also need
- * the HB-14 visible count call this directly and read {@link FeaturePrimitivesResult.visibleCount}
- * rather than paying a second `selectVisibleFeatures` pass (bughunt round-2). Pure.
+ * {@link buildFeaturePrimitives} の結果に、同じクリッピング処理で得た表示対象地物数を加えて返す純粋
+ * 関数（教訓 5.29）。{@link buildFeaturePrimitives} はこの関数に処理を委譲しており、クリッピング、
+ * LOD、描画帯ごとの並び順を 1 か所にまとめている。HB-14 の表示地物数も必要な呼び出し側は、
+ * `selectVisibleFeatures` を二重に実行する代わりにこの関数を直接呼び、
+ * {@link FeaturePrimitivesResult.visibleCount} を参照する（bughunt round-2）。
  */
 export function buildFeaturePrimitivesWithVisible(
   features: readonly EvaluatedFeature[],
   opts: BuildOptions,
 ): FeaturePrimitivesResult {
   const clip = opts.clip ?? true;
-  // Narrow to the period-aware, inflated view clip via the SINGLE selector the
-  // observation hook + HB-14 property also use (教訓 5.29 — one truth source for
-  // "what survives clipping"); intersection itself is period-aware (Codex high #1)
-  // and inflated by screen-fixed half-extents so edge-straddlers do not pop (#4).
+  // 観測フックおよび HB-14 の性質テストと共通の選択関数を使い、周期を考慮して拡張したビュークリッ
+  // ピング範囲に絞り込む（教訓 5.29、クリッピングに残る地物の単一の真実源）。
+  // 交差判定自体は周期に対応し（Codex high #1）、画面座標の固定の半幅だけ拡張して、
+  // 境界をまたぐ地物が急に現れたり消えたりするのを防ぐ（#4）。
   const visible = selectVisibleFeatures(
     features,
     opts.camera,
@@ -985,21 +987,18 @@ export function buildFeaturePrimitivesWithVisible(
     clip,
   );
 
-  // Emit straight into ONE output array in the layer契約 band order (AREAS → LINES →
-  // POINTS, then all LABELS on top). Bodies are appended in three kind-filtered
-  // passes — the area bodies of EVERY feature precede the line bodies precede the
-  // point bodies — so the final order is identical to the previous per-band staging
-  // without the four intermediate arrays or the spread-concat copy that allocated a
-  // fifth array every rendered frame (bughunt3: one output array, push() only).
-  // Labels (from any kind) are deferred to a single staging array and appended last
-  // so a later body fill never hides an earlier label.
+  // レイヤー契約の帯順（面情報 → 線情報 → 点情報、最後にすべてのラベル）で 1 つの出力配列に直接
+  // 追加する。種別で絞り込んだ 3 回の走査で本体を順に追加するため、最終的な並び順は以前の帯ごとの
+  // 中間配列方式と同一である。4 つの中間配列や、毎フレーム 5 つ目の配列を確保するスプレッド
+  // 結合をなくした（bughunt3、出力配列は 1 つで `push()` のみ使用）。
+  // ラベルは種別を問わず 1 つの待機配列にためて最後に追加し、後続の本体塗りで先行のラベルが
+  // 隠れないようにする。
   const primitives: DrawPrimitive[] = [];
   const labels: DrawPrimitive[] = [];
 
-  // Append a feature's body primitives straight into the shared output and DEFER
-  // its labels (any kind) to `labels`; labels are flushed last so a later fill
-  // never hides an earlier label. `emit` keeps the routing in one place across the
-  // three band passes so the body/label split cannot drift between kinds.
+  // 地物の本体描画要素を共有の出力配列へ直接追加し、ラベルは種別を問わず `labels` 配列へ回す。
+  // ラベルは最後に出力するため、後続の塗りに隠れない。3 回の種別走査で振り分けを `emit` にまとめ、
+  // 種別間で本体とラベルの分離が食い違わないようにする。
   const emit = (prims: readonly DrawPrimitive[]): void => {
     for (const p of prims) (p.kind === 'label' ? labels : primitives).push(p);
   };
@@ -1017,11 +1016,11 @@ export function buildFeaturePrimitivesWithVisible(
         break;
       case 'area':
       case 'line':
-        break; // already emitted in their band passes above
+        break; // 上の該当帯の走査で出力済み。
       default:
-        // Compile-time exhaustiveness over the EvaluatedFeature union: a new kind
-        // makes `f` non-`never` here and fails the build, so it can never be
-        // silently dropped from the draw (教訓: 網羅性は型で保証).
+        // `EvaluatedFeature` 共用体のコンパイル時網羅性チェック。
+        // 新しい種別が追加されるとここで `f` が `never` にならずビルドが失敗するため、
+        // 描画漏れを防げる（教訓: 網羅性は型で保証）。
         assertNeverFeature(f);
     }
   }
@@ -1033,7 +1032,7 @@ export function buildFeaturePrimitivesWithVisible(
   };
 }
 
-/** Compile-time exhaustiveness guard for the evaluated-feature union. */
+/** `EvaluatedFeature` 共用体のコンパイル時網羅性検査。 */
 function assertNeverFeature(value: never): never {
   throw new Error(`feature-layer: unhandled feature ${JSON.stringify(value)}`);
 }

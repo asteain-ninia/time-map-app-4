@@ -1,4 +1,4 @@
-// 集合演算の出力を格子に丸める前に、消された元の境界の頂点を戻す。
+// 集合演算の出力を座標の格子へ丸める前に、失われた元の境界の頂点を復元する。
 import type { WorldCoordinate } from '../coordinate';
 import { insertBoundaryVertices } from './insert-boundary-vertices';
 import { QUANTIZE_SCALE, toCell } from './quantize';
@@ -19,7 +19,7 @@ const segment = (a: Point, b: Point): Segment => ({
   min: [a[0] < b[0] ? a[0] : b[0], a[1] < b[1] ? a[1] : b[1]],
   max: [a[0] > b[0] ? a[0] : b[0], a[1] > b[1] ? a[1] : b[1]],
 });
-/** 外接矩形が重ならない線分同士は交わらない。交点の厳密計算の前のふるい。 */
+/** 外接矩形が重ならない線分同士は交わらない。交点を厳密に計算する前の絞り込みに使う。 */
 const boxesOverlap = (a: Segment, b: Segment): boolean =>
   a.min[0] <= b.max[0] && b.min[0] <= a.max[0] && a.min[1] <= b.max[1] && b.min[1] <= a.max[1];
 interface Endpoint {
@@ -71,7 +71,10 @@ function straightRuns(ring: GeoRing, clip: readonly Segment[], includePoint: (po
   return out;
 }
 
-/** 格子の線分同士が交わる位置。分数のまま区間を検査し、照合用にだけ浮動小数へ戻す。 */
+/**
+ * 座標の格子上の線分同士の交点を求める。分数のまま区間内にあるかを検査し、照合用にだけ浮動小数点へ
+ * 戻す。
+ */
 function exactIntersection(a: Segment, b: Segment): readonly [number, number] | undefined {
   let divisor = cross(a.delta, b.delta);
   if (divisor === 0n) return undefined;
@@ -84,8 +87,8 @@ function exactIntersection(a: Segment, b: Segment): readonly [number, number] | 
   return [at(0), at(1)];
 }
 
-// 核の未丸め交点を、厳密な分数から得た候補の同一位置に照合する幅。
-// 目盛りの 1/10000。丸め後の辺から近いだけの点は候補にしない。
+// 計算ライブラリが出力した丸め前の交点を、厳密な分数から求めた候補と同じ位置かどうか照合する許容
+// 幅。座標の格子の 1 セルの 1/10000 である。丸め後の辺に近いだけの点は候補にしない。
 const MATCH = 1 / QUANTIZE_SCALE / 10000;
 const near = (p: WorldCoordinate, [x, y]: readonly [number, number]): boolean =>
   Math.abs(p.lon - x) <= MATCH && Math.abs(p.lat - y) <= MATCH;
@@ -100,8 +103,11 @@ function fitsSupport(p: WorldCoordinate, edge: Segment): boolean {
     Math.abs(dx * y - dy * x) <= MATCH * (Math.abs(dx) + Math.abs(dy));
 }
 
-/** ほぼ平行な交点は、元の辺と刃の両方の細い帯で照合する。半目盛りを超えるずれは
- * 帯が長く重なっても認めない。半目盛りの境界をまたいだときも、出力自体の丸め方は変えない。 */
+/**
+ * ほぼ平行な線分の交点は、元の辺と分断線の両方に沿った細い帯で照合する。
+ * 帯が長く重なる場合でも、座標の格子の 0.5 セルを超えるずれは認めない。
+ * 0.5 セルの境界をまたいだときも、出力自体の丸め方は変えない。
+ */
 function matchesEndpoint(p: WorldCoordinate, endpoint: Endpoint, run: Run): boolean {
   const [x, y] = endpoint.coordinate;
   if (near(p, endpoint.coordinate)) return true;
@@ -113,15 +119,15 @@ function matchesEndpoint(p: WorldCoordinate, endpoint: Endpoint, run: Run): bool
   const sourceWidth = Math.abs(sx) + Math.abs(sy);
   const bladeWidth = Math.abs(bx) + Math.abs(by);
   const halfCell = 0.5 / QUANTIZE_SCALE;
-  // 両直線の外積の最大誤差から逆行列で座標方向の幅を求める。
+  // 2 直線の外積の最大誤差から、逆行列を使って座標軸方向の許容幅を求める。
   const bound = (sourceAxis: number, bladeAxis: number): number => Math.min(halfCell,
     MATCH * (1 + (Math.abs(sourceAxis) * bladeWidth + Math.abs(bladeAxis) * sourceWidth) / det));
   return det !== 0 && Math.abs(p.lon - x) <= bound(sx, bx) && Math.abs(p.lat - y) <= bound(sy, by);
 }
 
 /**
- * 元の輪の連続した一直線と、確認できた元頂点・刃との交点だけを根拠に戻す。
- * 複数の元の境が当たる辺や、別の刃の辺でもありうる場合は推測しない。
+ * 元のリングの連続した直線区間と、確認できた元の頂点および分断線との交点だけを根拠に頂点を
+ * 復元する。複数の元の境界が当たる辺や、別の分断線の辺である可能性がある場合は推測で復元しない。
  */
 export function restoreCutBoundary(
   raw: GeoMultiPolygon,

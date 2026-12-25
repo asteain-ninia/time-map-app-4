@@ -1,26 +1,28 @@
-// UI layer (map): the PURE adapter that turns a live store snapshot + live domain
-// lookups into the U36 {@link ComposeInput} — the single place the App composition
-// root assembles right-click menu input, so App.tsx stays thin (教訓 5.13 / 5.29)
-// and the assembly is Vitest-testable without env (技術方針 2.5).
+// UI 層（地図）に属する純粋なアダプターである。現在のストアのスナップショットとドメインの参照関数
+// 群から、U36 の {@link ComposeInput} を組み立てる。App の組み立て起点が右クリックメニューの入力を
+// 構築する場所をここ 1 か所にまとめることで、App.tsx を薄く保つ（教訓 5.13 / 5.29）。
+// これにより、環境依存なしで Vitest から組み立て処理をテストできる（技術方針 2.5）。
 //
-// It re-implements NO composition rule (that is U36 composeContextMenu); it only maps
-// the session's RAW selection + mode + active tool + hit + position + the three
-// injected lookups into the ComposeInput contract. The three lookups are the SINGLE
-// sources the rest of the app already derives:
-//   - featureKindLookup  ← featureByIdAt (the same effective-at-time feature the draw
-//     / hit-test resolve, 教訓 5.3 / 5.29);
-//   - ownerLookup        ← resolveDisplayFor(...).owners (the grabbable vertex → owning
-//     feature map the hit-test grabs from and the selection heal reads). It is a
-//     FIRST-owner-wins single-valued map (VertexId → FeatureId): it classifies the
-//     SELECTION into Single / Multi / Unknown (per-vertex distinct owners across the
-//     set) and CANNOT — nor needs to — express one vertex's CO-OWNERSHIP; that
-//     "this vertex is shared" fact is the SEPARATE sharedLookup's job (see below);
-//   - sharedLookup       ← shared-vertex-derivation.sharedVertexIdsFor (RAW, depth-
-//     independent — the same set the FR-30 marker draws and the FR-33 unshare detaches).
+// 組み立ての規則自体は再実装しない。それは U36 の `composeContextMenu` の役割である。
+// このモジュールは、セッションの元の選択状態、モード、アクティブなツール、当たり判定の結果、
+// 表示位置、および注入された 3 つの参照関数を `ComposeInput` の形式へ写像するだけである。
+// 3 つの参照関数は、アプリ内の他の場所が既に導出している単一の真実源である。
 //
-// canEdit is read through the ONE shell permission predicate (permissions.canEdit) so
-// the menu's view-only gate is the SAME single source the menu bar / shortcuts use
-// (教訓 5.13) — View ⇒ NO_MENU; Add/Edit ⇒ editable.
+// - `featureKindLookup`: `featureByIdAt` を使用する。描画や当たり判定と同じ、
+//   その歴上点で有効な地物を解決する（教訓 5.3 / 5.29）。
+// - `ownerLookup`: `resolveDisplayFor(...).owners` を使用する。
+//   当たり判定でつかむ頂点と選択修復が参照する、つかめる頂点から所有地物への対応表である。
+//   これは先に見つかった所有者を優先する単一値の対応表（`VertexId → FeatureId`）であり、
+//   選択集合を頂点ごとの異なる所有者に基づいて Single / Multi / Unknown に分類する。
+//   1 つの頂点の共有関係を表すことはできず、表す必要もない。
+//   頂点が共有されているかどうかは、別の `sharedLookup` が担う。
+// - `sharedLookup`: `shared-vertex-derivation.sharedVertexIdsFor` を使用する。
+//   階層深度に依存しない元の集合であり、FR-30 のマーカー描画および FR-33 の共有解除が扱うものと
+//   同じである。
+//
+// `canEdit` はシェルの単一の権限判定関数（`permissions.canEdit`）から取得する。
+// これにより、メニューの閲覧専用判定はメニューバーやショートカットと同じ単一の真実源を参照する
+// （教訓 5.13）。View では `NO_MENU`、Add / Edit では編集可能となる。
 
 import {
   MENU_TOOL_KIND,
@@ -50,7 +52,10 @@ import { canEdit } from '../shell/permissions';
 import { TOOL_ID } from '../shell/tools';
 import type { EditMode, ToolId } from '../state/session';
 
-/** The three live domain lookups the composer needs (all single-source, see the module note). */
+/**
+ * 組み立て処理が必要とする 3 つのドメイン参照関数群である。
+ * いずれも単一の真実源であり、詳細はモジュール先頭の注釈を参照する。
+ */
 export interface MenuLookups {
   readonly featureKindLookup: FeatureKindLookup;
   readonly sharedLookup: SharedVertexLookup;
@@ -58,10 +63,10 @@ export interface MenuLookups {
 }
 
 /**
- * Map the active tool to the U36 tool CLASS that changes the offered set (FR-96
- * 受け入れ基準 4). The knife tool (already mid-split) drops the redundant 分割 item;
- * shape-editing tools are a distinct class; everything else (incl. `null`) is the
- * default Select set. Routed through TOOL_ID constants, never bare literals (教訓 5.19).
+ * アクティブなツールを、表示項目を切り替える U36 のツール分類に対応付ける（FR-96 受け入れ基準 4）。
+ * 分割ツールでは既に分割中であるため、重複する「分割」項目を除外する。
+ * 形状編集ツールは別の分類とする。それ以外（`null` を含む）は既定の Select 分類とする。
+ * 文字列リテラルを直接使わず、`TOOL_ID` 定数を経由する（教訓 5.19）。
  */
 export function toMenuToolKind(activeTool: ToolId | null): MenuToolKind {
   switch (activeTool) {
@@ -76,54 +81,59 @@ export function toMenuToolKind(activeTool: ToolId | null): MenuToolKind {
   }
 }
 
-/** The store snapshot + context a right-click composes against. */
+/** 右クリックメニューを組み立てる際のストアスナップショットと文脈情報である。 */
 export interface ComposeInputArgs {
   readonly selection: SelectionState;
   readonly mode: EditMode;
   readonly activeTool: ToolId | null;
-  /** What the right-click hit (feature body / vertex / edge / empty). */
+  /** 右クリック位置の当たり判定結果（地物本体、頂点、辺、または空白領域）である。 */
   readonly hit: HitResult;
-  /** Where the menu opens (screen pixels). */
+  /** メニューを開く位置（画面座標のピクセル単位）である。 */
   readonly position: MenuPosition;
   readonly lookups: MenuLookups;
   /**
-   * The session filter's per-feature 強調集合 (`store.filter.emphasizedIds`), passed through
-   * verbatim — the SAME value the draw path resolves emphasis from, so the offered
-   * 強調/強調解除 item can never disagree with what the map shows (FR-113 Phase 2, 教訓 5.29).
+   * セッションフィルターの地物ごとの強調集合（`store.filter.emphasizedIds`）である。
+   * 値を加工せずにそのまま渡す。描画処理が強調を解決するのと同じ値であるため、
+   * メニューの強調／強調解除項目が地図の表示と食い違わない（FR-113 Phase 2、教訓 5.29）。
    */
   readonly emphasizedFeatureIds: ReadonlySet<FeatureId>;
   /**
-   * "Is this feature already emphasized by the 種別/深度軸?" — derived by the caller from
-   * the SAME FR-113 verdicts the map paints (`resolveFilteredDisplay`), MINUS the
-   * per-feature集合 above. It decides whether the 強調/強調解除 item is enabled or
-   * shown-disabled (see {@link ComposeInput.axisEmphasisLookup}); required (not optional)
-   * so the App cannot silently forget it and regress to the 出す≠起きる 2-state出し分け.
+   * この地物が種別軸または深度軸によって既に強調されているかを返す関数である。
+   * 呼び出し側が、地図描画と同じ FR-113 の判定結果（`resolveFilteredDisplay`）から、
+   * 上記の地物ごとの強調集合を除いて導出する。強調／強調解除項目を有効にするか無効表示にするかを
+   * 決定する（{@link ComposeInput.axisEmphasisLookup} を参照）。
+   * App 側が渡し忘れて「表示内容と実際の動作が異なる」2 状態の出し分けに後退しないよう、
+   * 省略不可の必須項目としている。
    */
   readonly axisEmphasisLookup: AxisEmphasisLookup;
   /**
-   * 「いま見ている年に、この地物の錳が既にあるか」を引く口（増分 2 の手直し A5 / GPT#9）。
+   * 現在表示している年にこの地物の歴史の錨が既にあるかを問い合わせる関数である（増分 2 の手直し A5
+   * / GPT#9）。
    *
-   * 組み立ては純粋で錳の系列を知らないので、**対象の地物 id をここで 1 回解いてから**
-   * 呼び出し側に聞く。渡さなければ今までどおり「有効で出す」（honest stub）。
-   * 実際に押したときの可否は App 側のコマンドの `canRun` 1 か所が決めるので、
-   * これは 2 つ目の関門ではなく「出し分けの材料」である（教訓 5.13 / 5.30）。
+   * 組み立て処理は純粋関数であり歴史の錨の系列を知らないため、対象の地物 ID をここで 1 回
+   * 解決してから呼び出し側に確認する。省略した場合は従来どおり有効として表示する。
+   * 実際に選択したときの実行可否は App 側のコマンドの `canRun` 1 か所が判定する。
+   * したがってこれは二重の検査ではなく、項目の出し分けに使う情報である（教訓 5.13 / 5.30）。
    */
   readonly hasAnchorAt?: ((featureId: FeatureId) => boolean) | undefined;
   readonly endHereRefusal?: ((featureId: FeatureId) => ComposeInput['endHereRefusal']) | undefined;
   /**
-   * いま印を付けてある地物（`markedFeatures`, 増分 7 / 設計書 §D.5）。渡さなければ
-   * 印の項目そのものが出ない（空集合）。
+   * 現在印を付けてある地物の集合である（`markedFeatures`、増分 7 / 設計書 §D.5）。
+   * 省略した場合は空集合として扱われ、印に関する項目自体が表示されない。
    */
   readonly markedFeatureIds?: ReadonlySet<FeatureId> | undefined;
-  /** いま見ている時点が年の途中なら、その言い方。項目の名前と押せない理由が使う。 */
+  /**
+   * 現在表示している歴上点が年の途中である場合の表記文字列である。
+   * 項目名と無効理由の表示に使用する。
+   */
   readonly monthDay?: string | undefined;
 }
 
 /**
- * Assemble the U36 {@link ComposeInput} from a live store snapshot + lookups. The
- * vertex context is analyzed through the injected owner lookup (the SAME U22 truth the
- * property panel reads); `hitVertexId` is the right-clicked vertex if any; `canEdit`
- * is the ONE permission predicate. Pure.
+ * 現在のストアスナップショットと参照関数群から、U36 の {@link ComposeInput} を組み立てる純粋
+ * 関数である。頂点選択コンテキストは注入された所有者参照関数で解析する。
+ * これはプロパティパネルが読む U22 と同じ単一の真実源である。
+ * `hitVertexId` には右クリックした頂点が入る。`canEdit` は単一の権限判定関数から取得する。
  */
 export function buildComposeInput(args: ComposeInputArgs): ComposeInput {
   const {
@@ -160,14 +170,15 @@ export function buildComposeInput(args: ComposeInputArgs): ComposeInput {
 }
 
 /**
- * Convenience: assemble the input and compose the menu model in one call (the shell's
- * `composeFor`). Returns {@link ContextMenuModel} or {@link NoMenu} (view-only / empty).
+ * 入力の組み立てとメニューモデルの構築を 1 回の呼び出しで行う補助関数である（シェルの
+ * `composeFor`）。{@link ContextMenuModel} を返す。閲覧専用の場合や表示項目が無い場合は
+ * {@link NoMenu} を返す。
  */
 export function composeMenuFor(args: ComposeInputArgs): ContextMenuModel | NoMenu {
   const base = buildComposeInput(args);
   if (args.hasAnchorAt === undefined && args.endHereRefusal === undefined) return composeContextMenu(base);
-  // 対象の地物を **組み立てと同じ判定**で解いてから、その年に錳があるかを聞く。
-  // こうしないと「押せる項目を押したあとですでに錳がありますと拒否される」になる（GPT#9）。
+  // 対象の地物を組み立て時と同じ判定で解決してから、その年に歴史の錨があるかを確認する。
+  // こうしないと、有効に見えた項目を選択した後に「すでに錨が存在する」と拒否されてしまう（GPT#9）。
   const featureId = menuTargetFeatureId(resolveMenuTarget(base));
   if (featureId === null) return composeContextMenu(base);
   return composeContextMenu({

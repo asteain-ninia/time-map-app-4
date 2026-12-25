@@ -1,8 +1,9 @@
-// 親のプロセスが消えたら本体を終わらせる見張り（`docs/現状.md` の B122。E2E のときだけ）。
+// 親プロセスが終了したら本体も終了させる監視処理（`docs/現状.md` の B122。E2E のときだけ有効）。
 //
-// 検査の実行を強制終了すると、隠れた窓の Electron が誰にも閉じられずに残る。`E2E_TEST=1` のときだけ生やす
-// （本番には生えない。判定は ./headless-window の `shouldWatchParentProcess`）。Electron を import しない
-// （開発ガイド §5.41）。
+// テスト実行を強制終了すると、非表示ウィンドウの Electron プロセスが閉じられずに残る。
+// そのため `E2E_TEST=1` のときだけ起動する。本番では動作しない。
+// 判定は `./headless-window` の `shouldWatchParentProcess` で行う。
+// Electron を import しない（開発ガイド §5.41）。
 
 export const PARENT_WATCH_INTERVAL_MS = 2000;
 
@@ -13,7 +14,7 @@ export interface ParentWatchOptions {
   readonly clearInterval: (handle: never) => void;
 }
 
-/** 見張りを始める。親が消えたのを見つけたら 1 度だけ知らせて止まる。 */
+/** 監視を開始する。親プロセスの終了を検出したら 1 回だけ通知して停止する。 */
 export function startParentWatch(options: ParentWatchOptions): void {
   const handle = options.setInterval(() => {
     if (options.isParentAlive()) return;
@@ -23,8 +24,9 @@ export function startParentWatch(options: ParentWatchOptions): void {
 }
 
 /**
- * プロセスが生きているか。`signal` 0 は存在の確かめだけで、何も送らない。権限が無くて断られた
- * （`EPERM`）のは居るということ。居ないと言い切れるのは `ESRCH` だけ。
+ * プロセスが生存しているかを判定する。`signal` の 0 は存在確認だけであり、シグナルは送信しない。
+ * 権限不足による拒否（`EPERM`）はプロセスが存在することを示す。
+ * 存在しないと確定できるのは `ESRCH` だけである。
  */
 export function isProcessAlive(pid: number, probe: (pid: number, signal: 0) => unknown): boolean {
   try {

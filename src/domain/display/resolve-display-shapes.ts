@@ -1,28 +1,25 @@
-// U34 → U08 → U19 shape-resolution adapter (受け入れ基準5, 教訓5.29 / 5.1 / 5.33).
+// U34 → U08 → U19 の形状解決アダプターである（受け入れ基準5、教訓 5.29 / 5.1 / 5.33）。
 //
-// THE CONTRACT SEAM. U34's `buildDisplayDecisions` only SELECTS, per feature, a
-// verdict and (when Aggregate) the roll-up target feature whose 集約形状 should be
-// drawn. It never carries geometry. Left there, that selection is a dead output:
-// the consumer (U19 / feature-layer) would have to re-derive which feature to
-// round to and re-resolve its shape on its own, and the two judgements could
-// drift (the very ドリフト 教訓5.29 forbids — 描画/ヒットテスト/ラベル の形状が
-// U34 の丸め判定 と食い違う).
+// このモジュールは工程間の契約の境界を担う。U34 の `buildDisplayDecisions` は地物ごとに判定
+// 結果だけを選び、Aggregate の場合は集約形状を描画すべき丸め先の地物を選ぶ。幾何データは含まない。
+// そのままでは利用側（U19 / feature-layer）が丸め先の地物を再導出して形状を独自に
+// 解決することになり、2 つの判断が食い違う恐れがある。これは教訓 5.29 が禁じる、
+// 描画・当たり判定・ラベルの形状と U34 の丸め判定のずれである。
 //
-// This module closes that gap with ONE rule: for every drawable Aggregate
-// decision, the geometry is `resolveFeatureArea(forest, store, rollUpTargetId)` —
-// U08's SINGLE derived-shape resolution (下位領域の和). For a drawable Real
-// decision the geometry is that feature's OWN resolved area (still through the
-// same `resolveFeatureArea`, so leaf own-shape and aggregate union flow through
-// ONE source). Omitted decisions produce nothing (受け入れ基準1: 省略は描画指示に
-// 現れない). The result is the exact `GeoMultiPolygon` U19 fills / hit-tests /
-// labels, so "U34 が選んだ丸め先" と "U19 が描く形状" は同一由来で固定される。
+// このモジュールでは 1 つの規則でその隙間を埋める。描画可能な Aggregate 判定では、
+// `resolveFeatureArea(forest, store, rollUpTargetId)` による U08 の単一の派生形状解決（下位領域の
+// 和）を形状とする。描画可能な Real 判定では、その地物自身の解決済み領域を同じ `resolveFeatureArea`
+// から得る。これにより末端地物自身の形状と集約地物の和集合を 1 つの取得元で扱う。
+// 省略された判定からは何も生成しない（受け入れ基準1: 省略は描画指示に現れない）。
+// 戻り値は U19 が塗り・当たり判定・ラベルにそのまま使う `GeoMultiPolygon` であり、
+// 「U34 が選んだ丸め先」と「U19 が描く形状」が同一由来で一致する。
 //
-// We never union or invent geometry here (spec §やらないこと) — `resolveFeatureArea`
-// is the only geometry source, and 飛び地（複数片）は片落とししない (教訓5.1) because
-// we hand the resolution's `area` through verbatim, never collapsing pieces.
+// ここでは和集合の計算や幾何データの生成を行わない（spec §やらないこと）。
+// `resolveFeatureArea` を唯一の形状取得元とし、戻り値の `area` を要素を統合せずそのまま渡すため、
+// 飛び地（複数片）を欠落させない（教訓 5.1）。
 //
-// PURITY (受け入れ基準6): reads forest + decisions + vertex store, returns a fresh
-// list, mutates nothing.
+// 純粋関数として動作する（受け入れ基準6）。forest、判定マップ、頂点ストアを読み取って新しいリストを
+// 返し、入力を変更しない。
 
 import { FEATURE_KIND, type Feature, type LeafFeature } from '../feature';
 import { alignMultiPolygon } from '../geo/seam';
@@ -43,33 +40,35 @@ import {
 } from './depth-focus';
 
 /**
- * One resolved drawable: a display decision joined to the geometry U19 must use.
- * `geometrySourceId` records WHICH feature's U08 resolution produced `shape`:
- *   - Aggregate → the `rollUpTargetId` U34 chose (the feature it rounded to);
- *   - Real      → the feature itself (its own resolved area).
- * That id is the single proof that 描画形状 と U34 の丸め判定 are the same source
- * (教訓5.29). `shape` is whatever `resolveFeatureArea` returned, pieces intact.
+ * 解決済みの 1 件の描画対象である。表示判定と、U19 が使用すべき幾何データを組にして保持する。
+ * `geometrySourceId` はどの地物の U08 解決結果から `shape` を得たかを記録する。
+ *
+ * - Aggregate の場合は、U34 が丸め先として選んだ `rollUpTargetId` である。
+ * - Real の場合は、その地物自身（自身の解決済み領域）である。
+ *
+ * この ID が、描画形状と U34 の丸め判定が同じ取得元に基づくことの唯一の根拠になる（教訓 5.29）。
+ * `shape` は `resolveFeatureArea` が返した値を複数片のまま保持する。
  */
 export interface ResolvedDisplayShape {
   readonly featureId: FeatureId;
   readonly verdict: typeof DISPLAY_VERDICT.Real | typeof DISPLAY_VERDICT.Aggregate;
-  /** The feature whose U08 resolution produced `shape` (roll-up target / self). */
+  /** `shape` を生成した U08 の解決対象地物（丸め先の地物または自身）。 */
   readonly geometrySourceId: FeatureId;
   /**
-   * The SINGLE U08-resolved geometry, all pieces kept (教訓5.1), with every ring
-   * longitude-UNWRAPPED into a continuous run (U05 `unwrapRing`) so a seam-crossing
-   * area draws / hit-tests the short way, never the false ~358° span (see
-   * `unwrapShape`; parity with the line path in committed-features.ts).
+   * U08 で解決された単一の幾何データである。すべての片を保持する（教訓 5.1）。
+   * 各リングの経度を連続した値に直している（U05 `unwrapRing`）。
+   * これにより、日付変更線をまたぐ面情報が誤った約 358° の幅にならず、短い側で描画・当たり
+   * 判定される。詳細は `unwrapShape` を参照。これは committed-features.ts の線情報の処理と
+   * 動作をそろえるためである。
    */
   readonly shape: GeoMultiPolygon;
   readonly emphasized: boolean;
 }
 
 /**
- * A decision whose U08 resolution failed (missing vertex / missing child /
- * rejected union). Surfaced as data, never thrown (教訓5.26), so the caller can
- * decide whether to skip the feature or report it; the drawable list simply omits
- * a feature whose geometry could not be resolved.
+ * U08 での解決に失敗した判定である。頂点の欠落、下位地物の欠落、和集合の拒否が該当する。
+ * 例外は投げずデータとして返す（教訓 5.26）。これにより、呼び出し側はその地物をスキップするか
+ * 報告するかを判断できる。幾何データを解決できなかった地物は描画対象リストに含めない。
  */
 export interface ResolvedDisplayFailure {
   readonly featureId: FeatureId;
@@ -77,19 +76,18 @@ export interface ResolvedDisplayFailure {
   readonly reason: ShapeResolutionFailure;
 }
 
-/** The outcome of resolving every drawable decision (受け入れ基準5). */
+/** すべての描画可能な判定を解決した結果である（受け入れ基準5）。 */
 export interface ResolvedDisplayShapes {
-  /** Drawable features with their U08-resolved geometry, in decision order. */
+  /** U08 で解決済みの幾何データを持つ描画対象の地物一覧。判定順を保つ。 */
   readonly shapes: readonly ResolvedDisplayShape[];
-  /** Drawable features whose U08 resolution failed (omitted from `shapes`). */
+  /** U08 での解決に失敗した描画対象の地物一覧（`shapes` からは除外される）。 */
   readonly failures: readonly ResolvedDisplayFailure[];
 }
 
 /**
- * The feature whose U08 derived shape backs a decision: the roll-up target for an
- * Aggregate (the feature U34 rounded to), or the feature itself for a Real. This
- * is the ONE place the "which feature's geometry" question is answered, so U19 can
- * never pick a different source than U34 selected (教訓5.29 規約固定).
+ * 判定の根拠となる U08 派生形状を持つ地物 ID を返す。Aggregate では U34 が丸め先に選んだ地物、
+ * Real ではその地物自身である。「どの地物の形状を使うか」をこの 1 か所だけで決める。
+ * これにより、U19 が U34 の選択結果と異なる取得元を選ぶことを防ぐ（教訓 5.29）。
  */
 export function geometrySourceFor(decision: DisplayDecision): FeatureId {
   return decision.verdict === DISPLAY_VERDICT.Aggregate
@@ -98,149 +96,138 @@ export function geometrySourceFor(decision: DisplayDecision): FeatureId {
 }
 
 /**
- * Longitude-unwrap every ring of a resolved area into a CONTINUOUS run (U05's
- * `unwrapRing`, which delegates to U04's single ±360° turn-counting source).
+ * 解決済み領域のすべてのリングの経度を連続した値に直す。
+ * U05 の `unwrapRing` を通じて、U04 にある単一の ±360° 周回計算処理に委譲する。
  *
- * WHY (seam parity with the LINE path — HB-14 / FR-07 / 技術方針 R3 単一真実源):
- * a feature straddling the antimeridian is stored with FOLDED representatives
- * (e.g. lon 179 next to lon -179). U03's `WorldCoordinate` is a continuous scalar
- * that may already lie outside [-180,180) but is NOT guaranteed to be unwrapped.
- * U08's `resolveFeatureArea` resolves rings from RAW vertex coordinates with zero
- * seam handling, so a seam-crossing ring can come back with a ~358° longitude
- * span. The render layer's continuous-longitude contract (feature-layer +
- * canvas2d-renderer `primitiveLonSpan`, and the hit-test `multiPolygonLonSpan`)
- * then tiles ±360° wrap replicas off that FALSE span — painting / hit-testing the
- * polygon "the long way round" across the whole map. The LINE path already guards
- * exactly this case via `unwrapLonSequence` (committed-features.ts); the AREA path
- * did not. Unwrapping here — the ONE node both the renderer
- * (committed-features → buildDisplayAreas) and the hit-test
- * (live-hit-test → drawnAreas) consume — closes the asymmetry at a single source,
- * so draw and hit-test stay byte-for-byte consistent (教訓5.29). Per-ring unwrap
- * keeps each contiguous ring continuous without merging pieces (教訓5.1 飛び地保持).
- * The union math upstream is untouched (it still operates on raw representatives);
- * we only make the FINAL drawn/hit geometry continuous, exactly as the line path
- * unwraps its final points.
+ * 理由: 線情報の処理との日付変更線での整合性を取るためである（HB-14 / FR-07 / 技術方針 R3 単一真実
+ * 源）。日付変更線をまたぐ地物は、経度を範囲 [-180, 180) に収めた代表値で保存されている（例: 経度
+ * 179 と -179 が隣接する）。U03 の `WorldCoordinate` は連続した経度であり [-180, 180) の外にあり
+ * 得るが、連続した値に直されているとは限らない。U08 の `resolveFeatureArea` は日付変更線の処理を
+ * 行わず生の頂点座標からリングを解決するため、日付変更線をまたぐリングの経度幅が約 358°
+ * になることがある。その結果、描画層の連続した経度の契約（feature-layer と canvas2d-renderer の
+ * `primitiveLonSpan`、および当たり判定の `multiPolygonLonSpan`）がその誤った幅をもとに ±360° の
+ * 複製を並べてしまう。これにより、ポリゴンが地図全体を遠回りする形で描画・当たり判定される。
+ * 線情報では committed-features.ts の `unwrapLonSequence` で同じ問題を防いでいたが、
+ * 面情報では未対応だった。描画（committed-features → buildDisplayAreas）と当たり判定（live-hit-test
+ * → drawnAreas）の両方が参照するこの 1 か所で変換することで、不均衡を解消し、
+ * 描画と当たり判定を完全に一致させる（教訓 5.29）。リング単位の変換により、
+ * 各片を統合せず連結したリングごとに連続性を保つ（教訓 5.1）。
+ * 上流の和集合計算は変更せず生の代表値のまま扱い、線情報が最終的な頂点列を連続した値に直すのと
+ * 同じく、最終的な描画・当たり判定用の幾何データだけを連続した値に直す。
  *
- * PER-POLYGON ALIGNMENT (audit root cause A — H4 / M7 / M11 / L11): a plain
- * independent per-ring unwrap anchors EACH ring to its OWN first vertex, so a
- * seam-crossing outer ring and a hole (or enclave) whose vertex list starts on the
- * opposite seam side land ~360° apart even though they coincide geometrically — the
- * hole then punches at a false position one world-turn away and 穴透過 breaks, the
- * renderer/hit-test tile off a ~358° span, and the label centroid drifts. We funnel
- * through {@link alignMultiPolygon} (the single cross-ring alignment source of
- * truth) so every ring of a polygon piece is unwrapped AND shifted onto its own
- * outer ring's common world turn. 飛び地は片落とししない (教訓5.1): pieces are kept
- * intact; each PIECE is anchored to ITS OWN outer ring (alignMultiPolygon uses the
- * first piece's outer as the default reference, so we align per polygon piece to
- * keep disjoint enclaves on their own natural branch rather than forcing them onto
- * one global turn).
+ * ポリゴン単位の位置合わせ（監査の根本原因 A、H4 / M7 / M11 / L11）: リングごとに独立して経度を
+ * 連続した値に直すと、各リングが自身の先頭頂点を基準にする。
+ * そのため、日付変更線をまたぐ外周リングと、日付変更線の反対側の頂点から始まる穴（または
+ * 飛び地）は、幾何的には一致していても約 360° 離れて配置される。
+ * これにより、穴が 1 周分ずれた位置に開いて穴透過が崩れ、描画と当たり判定が約 358° の幅から複製を
+ * 並べ、ラベルの重心もずれる。そこで、リング間の位置合わせの単一の真実源である
+ * {@link alignMultiPolygon} を経由し、各ポリゴン片のすべてのリングを経度が連続した値に
+ * 直したうえで、自身の外周リングの周回にそろえる。飛び地は欠落させない（教訓 5.1）。
+ * `alignMultiPolygon` は既定で先頭片の外周を基準にするため、ポリゴン片ごとに呼び出す。
+ * これにより、離れた飛び地を単一の周回へ強制的にまとめず、それぞれ自然な位置に保つ。
  */
 function unwrapShape(shape: GeoMultiPolygon): GeoMultiPolygon {
-  // Align each polygon piece independently: a piece's outer ring is the reference
-  // for its own holes, so a hole sharing the outer's turn is correct, while a
-  // separate enclave piece keeps its own natural branch (no false global merge).
+  // ポリゴン片ごとに独立して位置合わせを行う。各片の外周リングをその片の穴の基準にすることで、
+  // 穴は外周と同じ周回に正しく収まり、離れた飛び地は誤って統合されず自身の自然な位置を保つ。
   return shape.map((polygon) => alignMultiPolygon([polygon])[0]!);
 }
 
-// --- incremental geometry-resolution cache (bughunt3) -----------------------
+// --- 差分更新の形状解決キャッシュ（bughunt3） -------------------------------
 //
-// WHY THIS EXISTS: `resolveDisplayShapes` runs once per display-pipeline call, and
-// for every drawable AGGREGATE it asks U08's `resolveFeatureArea` for that node's
-// 集約形状 — a full explicit-stack post-order boolean UNION of every descendant's
-// resolved area, leaves first. That union work is the dominant cost of a deep,
-// wide hierarchy (the spec's 5,000-object scale, nested 10 levels). The shared
-// display-resolution memo (ui/map/display-resolution-cache.ts) only short-circuits
-// when (root, time, displayControl) are ALL reference-identical, so a single slider
-// tick — which swaps `displayControl` to a NEW object while `forest` / vertices are
-// byte-identical — misses that memo and re-derives the ENTIRE union tree from the
-// leaves, even though not one polygon changed (bughunt3 finding).
+// 理由: `resolveDisplayShapes` は表示パイプラインの呼び出しごとに実行され、
+// 描画可能な集約地物ごとに U08 の `resolveFeatureArea` へ集約形状を要求する。
+// これは、明示的なスタックを使った後順走査で、末端地物から順に全子孫の解決済み領域の和集合を求める
+// 処理である。仕様上の規模（5,000 地物、10 階層）のような深く広い階層では、
+// この和集合計算が主な負荷になる。共有の表示解決キャッシュ（ui/map/display-resolution-cache.ts）は
+// `(root, time, displayControl)` のすべてが参照同一のときだけ再利用する。
+// そのため、階層深度のスライダーを 1 目盛り動かして `displayControl` だけが新しいオブジェクトに差し
+// 替わると、`forest` と頂点が同一でもキャッシュに当たらず、ポリゴンが 1 つも変わっていなくても
+// 末端から和集合の木全体を再計算していた（bughunt3 で発見）。
 //
-// THE FIX (the SAME proven pattern as spatial/terminals.ts): hold ONE cache across
-// pipeline runs and key each resolved geometry by its `geometrySourceId`. A cached
-// entry is reused iff every input that feeds that node's U08 resolution is
-// reference-identical to when it was resolved:
-//   - the exact ORDERED set of subtree feature ids (so a structural edit — a child
-//     added / removed / re-parented — invalidates: the union has different operands);
-//   - the exact feature OBJECT for the source and every descendant (an edit to any
-//     leaf's shape produces a NEW feature object → reference change → re-resolve);
-//   - the exact vertex OBJECT for every vertex any of those features reference (a
-//     moved vertex is a new object → re-resolve).
-// This is correctness-safe for the identical reason the terminal cache is: features
-// and vertices are IMMUTABLE value objects with structural sharing (U16 swaps a new
-// object ONLY for what an edit touched), so reference identity of the whole subtree
-// snapshot is a proof the resolved geometry is unchanged. A slider tick (forest /
-// vertices untouched) becomes O(drawable) hash lookups with ZERO boolean-union work
-// instead of a full bottom-up re-union. A real geometry / structure edit is an
-// identity miss and re-resolves identically, so the result is never stale.
+// 対策（spatial/terminals.ts と同じ手法）: パイプライン実行をまたいで 1 つのキャッシュを保持し、
+// 解決済み形状を `geometrySourceId` をキーとして格納する。
+// U08 の解決に入力される以下のすべてが解決時と参照同一である場合だけ、キャッシュ済みの項目を再
+// 利用する。
+//
+// - 部分木の地物 ID の並び順を含む集合（下位領域の追加、削除、所属変更で和集合の対象が変わるため
+//   無効化する）。
+// - 対象地物と全子孫の地物オブジェクト（いずれかの末端地物の形状を編集すると新しい
+//   オブジェクトになり、参照が変わるため再解決する）。
+// - それらの地物が参照するすべての頂点オブジェクト（頂点を移動すると新しいオブジェクトになるため再
+//   解決する）。
+//
+// 地物と頂点は構造共有を伴う不変の値オブジェクトであり、U16 は編集で影響を受けた部分だけを新しい
+// オブジェクトに差し替える。そのため、末端地物キャッシュと同じ理由で、部分木全体の
+// スナップショットが参照同一であれば解決済み形状が変わっていないことの証明になる。
+// 階層深度のスライダーの操作など `forest` と頂点が変わらない更新では、ボトムアップの再計算をすべて
+// 省き、O(描画対象数) のハッシュ参照だけで済む。実際に形状や構造が編集された場合は参照が一致せず再
+// 解決されるため、古い結果が残ることはない。
 
 /**
- * One cached geometry resolution: the inputs (by reference identity) the resolved
- * `shape` was derived from. `shape` is the UNWRAPPED `GeoMultiPolygon` ready to hand
- * to U19 (so a hit reuses the final drawn geometry, not just the raw union), or a
- * `failure` reason when the source could not be resolved (re-used so a re-run does
- * not re-attempt a known-failing resolution).
+ * 1 件のキャッシュ済み形状解決結果である。解決済み `shape` の計算元となった入力を参照同一性で
+ * 保持する。`shape` は U19 にそのまま渡せる経度を連続した値に直した `GeoMultiPolygon` である。
+ * キャッシュ命中時は生の和集合ではなく最終的な描画用形状を再利用する。
+ * 解決できなかった場合は `failure` に失敗理由を保持し、再実行時に同じ失敗計算を繰り
+ * 返さないようにする。
  */
 interface GeometryCacheEntry {
-  /** Source feature object + every descendant feature object, by id. */
+  /** ID をキーとした、取得元の地物オブジェクトと全子孫の地物オブジェクト。 */
   readonly featureRefs: ReadonlyMap<FeatureId, Feature>;
-  /** Every vertex object any of those features reference, by id. */
+  /** ID をキーとした、上記の地物が参照するすべての頂点オブジェクト。 */
   readonly vertexRefs: ReadonlyMap<VertexId, Vertex>;
-  /** The unwrapped resolved geometry, or undefined when resolution failed. */
+  /** 経度を連続した値に直した解決済み形状。解決に失敗した場合は undefined。 */
   readonly shape: GeoMultiPolygon | undefined;
-  /** The failure reason when `shape` is undefined (surfaced as data, 教訓5.26). */
+  /** `shape` が undefined のときの失敗理由（データとして返す。教訓 5.26）。 */
   readonly failure: ShapeResolutionFailure | undefined;
 }
 
 /**
- * An incremental cache for {@link resolveDisplayShapes}. Hold ONE instance across
- * display-pipeline runs (e.g. on the shared display-resolution memo) and pass it on
- * every call: a drawable whose source feature, whole subtree structure, and every
- * referenced vertex are reference-identical to the prior run reuses its resolved
- * (and seam-unwrapped) geometry and skips the U08 boolean-union entirely. Mutated in
- * place by `resolveDisplayShapes`; never share one across unrelated domains.
+ * {@link resolveDisplayShapes} 用の差分更新キャッシュである。
+ * 表示パイプラインの実行をまたいで 1 つのインスタンスを保持し（共有の表示解決キャッシュなど）、
+ * 毎回の呼び出しで渡す。取得元の地物、部分木全体の構造、参照する全頂点が前回と参照同一の描画
+ * 対象は、日付変更線の経度を連続した値に直した解決済み形状を再利用し、U08 の和集合計算を省略する。
+ * このキャッシュは `resolveDisplayShapes` が直接更新するため、無関係なドメイン間で共有しない。
  *
- * WHOLE-CACHE FAST PATH (bughunt3 — the snapshot walk itself was not cached): the
- * per-entry validity check rebuilds each source's full subtree snapshot via
- * `descendantIds` (an O(subtree) DFS) PLUS a fresh vertex scan, just to compare it by
- * reference. On a slider tick — where the U16 store swaps only `displayControl` and
- * hands the SAME `forest` / `store` objects (both pure functions of the unchanged
- * domain+time) to the pipeline — that meant every cache HIT still paid an O(k·n)
- * re-walk of every aggregate's subtree even though not one input changed, negating
- * much of the union-skip benefit. We therefore record the `forest` and `store` the
- * entries were resolved against: when the next run hands back the IDENTICAL pair, the
- * input space of each entry already validated for that pair is unchanged (forest/store
- * are derived purely from immutable feature/vertex value objects). Retained entries
- * that were not checked for this pair must still go through snapshot validation.
- * Remember them by entry identity, without retaining older forests or stores.
+ * キャッシュ全体の高速経路（bughunt3: スナップショットの走査自体がキャッシュされていなかった）:
+ * 項目ごとの有効性確認では、参照比較のために `descendantIds` による O(部分木) の深さ優先探索と
+ * 頂点の再走査で部分木全体のスナップショットを作り直す。
+ * U16 のストアが `displayControl` だけを入れ替え、同じ `forest` と `store`（不変のドメインと
+ * 時間から純粋関数で導出）を渡すスライダー移動でも、キャッシュ命中ごとに全集約地物の部分木を O(k·n)
+ * で再走査してしまい、和集合の省略効果が大きく失われていた。
+ * そこで、項目を解決または検証したときの `forest` と `store` を記録する。
+ * 次回も同一の組が渡された場合、その組で検証済みの項目は入力空間が変わっていないとみなせる
+ * （`forest` と `store` は不変の地物・頂点の値オブジェクトから純粋に導出されるため）。
+ * ただし、その組でまだ検証していない保持済みの項目は、従来どおりスナップショット検証を行う。
+ * 古い `forest` や `store` を保持せず、項目の同一性で検証済みかどうかを記録する。
  *
- * 形を作り直すときも、下位領域を合わせる途中の結果のうち変わらない組は `unions` から使い回す
- * （{@link AreaUnionMemo}）。森に居なくなった地物の分は、描くたびに落とす。
+ * 形状を作り直す際も、下位領域を統合する途中の結果のうち変化しない組は `unions` から再利用する
+ * （{@link AreaUnionMemo}）。フォレストに無くなった地物の分は、描画のたびに破棄する。
  */
 export interface DisplayShapeCache {
   entries: Map<FeatureId, GeometryCacheEntry>;
-  /** The forest of the last run (fast path for validated entries only). */
+  /** 前回の実行時の forest（検証済み項目に対する高速経路用）。 */
   forest: Forest | undefined;
-  /** The vertex store of the last run. */
+  /** 前回の実行時の頂点ストア。 */
   store: VertexStore | undefined;
-  /** Entries actually resolved or validated for the recorded forest/store pair. */
+  /** 記録済みの forest と store の組で実際に解決または検証された項目。 */
   validated: WeakSet<GeometryCacheEntry>;
   /** 下位領域を合わせる途中の結果。地物ごとに直近の 1 回分。 */
   readonly unions: AreaUnionMemo;
 }
 
 /**
- * Upper bound on retained geometry entries. Entries are cheap references to already
- * -resolved shapes; the cap exists only so a long session with many distinct roll-up
- * targets cannot grow the map without limit. Well above any real project's area count.
+ * 保持する形状キャッシュ項目の上限数である。各項目は解決済み形状への参照だけを持つ軽い構造だが、
+ * 多数の異なる丸め先を扱う長時間のセッションで Map が無制限に増えるのを防ぐために設けている。
+ * 実際のプロジェクトの面情報数より十分大きい値である。
  */
 export const GEOMETRY_CACHE_CAPACITY = 4096;
 
-/** Create an empty {@link DisplayShapeCache}. */
+/** 空の {@link DisplayShapeCache} を作成する。 */
 export function createDisplayShapeCache(): DisplayShapeCache {
   return { entries: new Map(), forest: undefined, store: undefined, validated: new WeakSet(), unions: new Map() };
 }
 
-/** The vertex objects a leaf references through its shape rings (by id). */
+/** 末端地物が形状リングを通じて参照する頂点オブジェクトを ID ごとに収集する。 */
 function collectLeafVertexRefs(
   feature: Feature,
   store: VertexStore,
@@ -250,19 +237,18 @@ function collectLeafVertexRefs(
   for (const ring of (feature as LeafFeature).shape.rings) {
     for (const vid of ring.vertexIds) {
       const vertex = getVertex(store, vid);
-      // A missing vertex is recorded as absent; validity re-checks the same store,
-      // so an unresolvable source stays unresolvable unless the vertex appears.
+      // 欠落した頂点は登録しない。有効性確認では同じストアを再検査するため、その頂点が現れない限り
+      // 解決不能な状態が維持される。
       if (vertex !== undefined) into.set(vid, vertex);
     }
   }
 }
 
 /**
- * Snapshot every input `geometrySourceId`'s U08 resolution depends on, by reference:
- * the source feature + all its descendants (the union operands), and every vertex
- * those features reference. Returns undefined when the source itself is absent from
- * the forest (a stale roll-up target — the caller falls back to a fresh resolution
- * which will surface the MissingChild failure).
+ * `geometrySourceId` の U08 解決が依存する全入力を参照でスナップショット取得する。
+ * 対象は、取得元の地物、その全子孫（和集合の対象）、およびそれらが参照する全頂点である。
+ * 取得元の地物自体が forest に存在しない場合（古い丸め先）は undefined を返す。
+ * 呼び出し側は再解決へ進み、そこで MissingChild の失敗として返す。
  */
 function snapshotInputs(
   forest: Forest,
@@ -275,8 +261,9 @@ function snapshotInputs(
   const vertexRefs = new Map<VertexId, Vertex>();
   featureRefs.set(geometrySourceId, source);
   collectLeafVertexRefs(source, store, vertexRefs);
-  // descendantIds is cycle-safe (教訓5.28): a broken/cyclic subtree yields a finite
-  // id set, matching exactly the nodes resolveFeatureArea's visited-set would touch.
+  // `descendantIds` は循環に対して安全である（教訓 5.28）。
+  // 破損や循環を含む部分木でも有限の ID 集合を返し、`resolveFeatureArea` の visited 集合が走査する
+  // ノードと完全に一致する。
   for (const id of descendantIds(forest, geometrySourceId)) {
     const f = forest.byId.get(id);
     if (f === undefined) continue;
@@ -287,11 +274,11 @@ function snapshotInputs(
 }
 
 /**
- * Is a cached entry still valid for the current forest + store? Valid iff the
- * snapshot of subtree feature objects and referenced vertex objects is reference-
- * identical to the cached one (same size, same object per id) — i.e. nothing the
- * node's U08 resolution reads has changed. Any add / remove / re-parent / edited
- * shape / moved vertex is a reference change and fails this check.
+ * 現在の `forest` と `store` に対して、キャッシュ項目がまだ有効かどうかを判定する。
+ * 部分木の地物オブジェクトと参照頂点オブジェクトのスナップショットがキャッシュと参照同一（要素数が
+ * 同じで、各 ID のオブジェクトが同一）である場合だけ有効とする。
+ * つまり、そのノードの U08 解決が読み取る値に一切変更がない状態である。
+ * 追加、削除、所属変更、形状編集、頂点移動のいずれかがあれば参照が変わり、この検査は偽を返す。
  */
 function geometryEntryStillValid(
   entry: GeometryCacheEntry,
@@ -309,19 +296,17 @@ function geometryEntryStillValid(
 }
 
 /**
- * Resolve every DRAWABLE decision's geometry through U08's single resolution.
- * Omitted decisions are dropped (受け入れ基準1). For each remaining decision the
- * geometry is `resolveFeatureArea(forest, store, geometrySourceFor(decision))` —
- * the SAME resolution that drives draw / hit-test / label downstream — and the
- * returned `area` is handed through unchanged so 複数片（飛び地）が全反映される
- * (教訓5.1). Pure: builds and returns fresh arrays; no input is mutated.
+ * すべての描画可能な判定の幾何データを、U08 の単一の解決処理で取得する。
+ * 省略された判定は除外する（受け入れ基準1）。残りの各判定では、下流の描画・当たり判定・ラベルと同じ
+ * `resolveFeatureArea(forest, store, geometrySourceFor(decision))` を使い、
+ * 返された `area` を変更せず渡すことで複数片（飛び地）をすべて反映する（教訓 5.1）。
+ * 純粋関数であり、新しい配列を作って返し、入力を変更しない。
  *
- * Pass an optional {@link DisplayShapeCache} (held across pipeline runs) to make the
- * geometry resolution INCREMENTAL (bughunt3): a drawable whose source feature,
- * subtree structure, and referenced vertices are all reference-identical to the prior
- * run reuses its resolved geometry and skips the full boolean-union entirely. The
- * cache is correctness-safe (features / vertices are immutable value objects with
- * structural sharing) and produces byte-for-byte the same output as an un-cached run.
+ * パイプライン実行をまたいで保持する任意の {@link DisplayShapeCache} を渡すと、
+ * 形状解決を差分更新できる（bughunt3）。取得元の地物、部分木構造、参照頂点のすべてが前回と参照
+ * 同一の描画対象は、解決済み形状を再利用し、和集合計算をすべて省略する。
+ * 地物と頂点は構造共有を伴う不変の値オブジェクトであるためキャッシュは正しく動作し、
+ * キャッシュなしの場合と完全に一致する出力を返す。
  */
 export function resolveDisplayShapes(
   forest: Forest,
@@ -331,14 +316,14 @@ export function resolveDisplayShapes(
 ): ResolvedDisplayShapes {
   const shapes: ResolvedDisplayShape[] = [];
   const failures: ResolvedDisplayFailure[] = [];
-  // A fresh entry map for sources drawn this run. Unused entries may be retained
-  // below, but not implicitly validated for new inputs. Note the cache is
-  // keyed by geometrySourceId, so two decisions rolling up to the SAME target resolve
-  // its geometry once and the second reuses the just-built entry.
+  // 今回の実行で描画する取得元用の新しい項目マップである。
+  // 未使用の項目も後段で保持される場合があるが、新しい入力に対して検証済みとはみなさない。
+  // キャッシュのキーは `geometrySourceId` であるため、2 つの判定が同じ丸め先を参照する場合は 1
+  // 回だけ解決し、2 つ目は作成直後の項目を再利用する。
   const nextEntries = cache !== undefined ? new Map<FeatureId, GeometryCacheEntry>() : undefined;
-  // WHOLE-CACHE FAST PATH (bughunt3): when the prior run resolved against the IDENTICAL
-  // forest + store, a previously validated entry can skip the subtree snapshot.
-  // A retained but unvalidated entry must still be checked.
+  // キャッシュ全体の高速経路（bughunt3）。前回の実行が参照の同じ forest と store に対して解決を
+  // 行っていた場合、検証済みの項目では部分木のスナップショット作成を省略できる。
+  // 保持されたまま未検証の項目は、引き続き検査する。
   const validated = cache === undefined ? undefined
     : cache.forest === forest && cache.store === store
       ? cache.validated
@@ -350,20 +335,21 @@ export function resolveDisplayShapes(
     const geometrySourceId = geometrySourceFor(decision);
 
     if (cache !== undefined && nextEntries !== undefined && validated !== undefined) {
-      // Reuse an entry already built THIS run (a shared roll-up target), else a
-      // still-valid entry carried over from a prior run; otherwise resolve fresh.
+      // 今回の実行ですでに作成した項目（共有の集約先）があればそれを再利用する。
+      // なければ前回の実行から引き継いだ有効な項目を再利用し、それもなければ新しく解決する。
       let entry = nextEntries.get(geometrySourceId);
       if (entry === undefined) {
         const prior = cache.entries.get(geometrySourceId);
         if (prior !== undefined && validated.has(prior)) {
-          // forest + store are reference-identical to when `prior` was last validated, so its
-          // whole subtree (feature objects) and referenced vertices are unchanged — reuse
-          // it directly, skipping the snapshot DFS the validity check would otherwise run.
+          // forest と store が、`prior` を前回検証したときと参照一致しているため、
+          // 部分木全体の地物オブジェクトと参照先の頂点は変化していない。
+          // 有効性の検査で通常行うスナップショット作成の DFS を省略し、`prior` をそのまま再
+          // 利用する。
           entry = prior;
         } else {
-          // An entry is absent or has not been checked for this forest/store pair:
-          // build the subtree snapshot and validate the prior entry against it by
-          // reference identity, re-resolving only on a genuine miss.
+          // 項目が存在しないか、この forest と store の組に対して未検査である。
+          // 部分木のスナップショットを作成し、既存の項目があれば参照の一致で検証する。
+          // 一致しない場合にのみ、新しく解決し直す。
           const snapshot = snapshotInputs(forest, store, geometrySourceId);
           if (prior !== undefined && snapshot !== undefined && geometryEntryStillValid(prior, snapshot)) {
             entry = prior;
@@ -405,24 +391,27 @@ export function resolveDisplayShapes(
       featureId: decision.featureId,
       verdict: decision.verdict,
       geometrySourceId,
-      // Seam-unwrapped so a ring crossing the antimeridian is a CONTINUOUS run,
-      // not folded representatives that span ~358° (parity with the line path —
-      // see unwrapShape). 飛び地は片落とししない (教訓5.1): each ring is unwrapped
-      // independently; no piece is merged or dropped.
+      // 日付変更線をまたぐリングが、範囲 [-180, 180) に収められて約 358° に広がる値にならないよう、
+      // 経度を連続した値に直す。線情報の処理とそろえるための処置であり、詳細は unwrapShape を参照。
+      // 飛び地は片落とししない（教訓 5.1）。各リングの経度を個別に連続した値に直し、
+      // 断片を統合したり落としたりしない。
       shape: unwrapShape(resolution.area),
       emphasized: decision.emphasized,
     });
   }
 
   if (cache !== undefined && nextEntries !== undefined && validated !== undefined) {
-    // RETAIN entries this run did not need, up to {@link GEOMETRY_CACHE_CAPACITY}
-    // (実データ由来の実測): dropping them made the EXPENSIVE aggregate unions
-    // (デーレ共和国 = 63 子の和で約 2.4 秒) evaporate the moment the user raised the
-    // 階層深度 slider — at depth ≥ 1 an expanded aggregate is Omitted, so its entry
-    // vanished, and coming back (or moving the timeline afterwards) paid the whole
-    // union again. Retention does not mark an unused entry as validated. It must
-    // already have been checked for this exact pair, or be re-validated from its
-    // subtree snapshot on first use. Capacity keeps the map bounded.
+    // 今回の実行で使わなかった項目も、{@link GEOMETRY_CACHE_CAPACITY} を上限として保持する。
+    // これは実データでの計測に基づく。項目を破棄していた場合、利用者が階層深度のスライダーを上げた
+    // 瞬間に、計算負荷の高い集約地物の和集合のキャッシュが失われていた。
+    // たとえばデーレ共和国は 63 個の下位領域の和集合であり、計算に約 2.4 秒かかる。
+    // 階層深度が 1 以上になると展開された集約地物は Omitted 扱いとなるため、
+    // その項目が消えてしまう。元の階層深度に戻したり、その後で時間スライダーを
+    // 動かしたりするたびに、和集合全体を再計算することになっていた。
+    // なお、未使用の項目を保持しても、検証済みとは見なさない。
+    // 保持した項目を使うときは、同じ forest と store の組に対してすでに検査済みであるか、
+    // 最初に使用する時点で部分木のスナップショットから再検証する必要がある。
+    // 上限を設けることで、マップの要素数が増え続けるのを防ぐ。
     if (nextEntries.size < GEOMETRY_CACHE_CAPACITY) {
       for (const [sourceId, entry] of cache.entries) {
         if (nextEntries.size >= GEOMETRY_CACHE_CAPACITY) break;
@@ -431,7 +420,7 @@ export function resolveDisplayShapes(
     }
     cache.entries = nextEntries;
     for (const id of cache.unions.keys()) if (!forest.byId.has(id)) cache.unions.delete(id);
-    // Record the pair and only the entries actually checked against it.
+    // forest と store の組と、その組に対して実際に検査した項目だけを記録する。
     cache.forest = forest;
     cache.store = store;
     cache.validated = validated;
@@ -440,10 +429,11 @@ export function resolveDisplayShapes(
 }
 
 /**
- * Resolve one geometry source fresh and package it as a {@link GeometryCacheEntry}
- * (snapshot + unwrapped shape, or the failure reason). The cached `shape` is the
- * SAME `unwrapShape(resolution.area)` the un-cached path produces, so a cache HIT
- * yields byte-for-byte what the un-cached run would (no behaviour change).
+ * 1 つの形状取得元を新しく解決し、{@link GeometryCacheEntry} にまとめる。
+ * 中身はスナップショットと、経度を連続した値に直した形状、または失敗理由である。
+ * キャッシュに保存する `shape` は、キャッシュを使わない経路で返す `unwrapShape(resolution.area)` と
+ * 同じである。そのため、キャッシュがヒットした場合の結果は、キャッシュを使わない実行とバイト単位で
+ * 一致し、振る舞いは変わらない。
  */
 function resolveGeometryEntry(
   forest: Forest,
@@ -452,9 +442,9 @@ function resolveGeometryEntry(
   snapshot: { featureRefs: Map<FeatureId, Feature>; vertexRefs: Map<VertexId, Vertex> } | undefined,
   unions: AreaUnionMemo,
 ): GeometryCacheEntry {
-  // A snapshot is always available when the source resolves; when it is undefined the
-  // source is absent from the forest and resolveFeatureArea returns a MissingChild
-  // failure, which we record with empty ref maps so a re-run re-attempts it.
+  // 形状取得元が解決できる場合、スナップショットは必ず存在する。
+  // undefined の場合は forest にその取得元が存在せず、resolveFeatureArea が MissingChild の失敗を
+  // 返す。その際は空の参照マップとともに記録し、次回の実行で再試行されるようにする。
   const refs = snapshot ?? { featureRefs: new Map(), vertexRefs: new Map() };
   const resolution = resolveFeatureArea(forest, store, geometrySourceId, unions);
   if (resolution.status === 'failed') {

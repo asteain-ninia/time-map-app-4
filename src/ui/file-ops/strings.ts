@@ -3,6 +3,11 @@
 // constant; no component / handler hardcodes a literal inline (教訓 5.19). A
 // future localisation unit forks this single module (no i18n abstraction layer).
 
+import { FEATURE_NAME_TEXT } from '../strings';
+
+/** 世界を一周する領土リングの知らせで、名前を並べる形の数（B660）。 */
+const WORLD_CIRCLING_RINGS_SHOWN = 3;
+
 /** ダイアログが受け持っている間はドロップを予約しない（B416）。 */
 export const FILE_DROP_STRINGS = {
   blockedByDialog: '確認や設定などの画面が開いているため、ドロップしたファイルを開きませんでした。',
@@ -231,6 +236,20 @@ export const REPAIR_STRINGS = {
     `${INCONSISTENCY_LABEL_TEXT.unsharedSeam} ${String(count)} 件をそのまま残しました。`,
   brokenTerritoryRings: (count: number): string =>
     `${INCONSISTENCY_LABEL_TEXT.brokenTerritoryRing} ${String(count)} 件をそのまま残しました。`,
+  /** B660: 世界を一周する領土リングを持つ形の呼び方（「「南極大陸」の1900年の形」）。名前が空なら「名前のない地物」。 */
+  worldCirclingRingShape: (featureName: string, atLabel: string): string =>
+    `${FEATURE_NAME_TEXT.quoted(featureName)}の${atLabel}の形`,
+  /**
+   * B660: 極を囲んで世界を一周する領土リングを、開いた後に知らせる。壊れた領土リングの件数とは分け、どの地物のどの年の
+   * 形かを言う（`shapes` は {@link REPAIR_STRINGS.worldCirclingRingShape} の並び）。状態行に収まるよう、名前は 3 件まで
+   * 並べ、残りは件数にまとめる。
+   */
+  worldCirclingRings: (shapes: readonly string[]): string => {
+    const shown = shapes.slice(0, WORLD_CIRCLING_RINGS_SHOWN);
+    const rest = shapes.length - shown.length;
+    const listed = rest > 0 ? [...shown, `ほか ${String(rest)} 件`] : shown;
+    return `${INCONSISTENCY_LABEL_TEXT.worldCirclingRing} ${String(shapes.length)} 件をそのまま残しました（${listed.join('、')}）。塗りと面積を正しく表示できないため、地図の上端か下端（緯度 90 度）まで下ろした形に描き直してください。`;
+  },
   /** Field labels for one inconsistency row. */
   fieldTime: '作中時刻',
   fieldRange: '時間範囲',
@@ -370,6 +389,7 @@ export const INCONSISTENCY_LABEL_TEXT = {
   recordOutsideOwnSeries: '上位領域の歴史の錨の中にある下位領域の記録',
   unsharedSeam: '共有頂点でつながっていない境界',
   brokenTerritoryRing: '壊れた領土リング',
+  worldCirclingRing: '世界を一周する領土リング',
 } as const;
 
 /** 修復方法の文の言い換え（`repair-flow.ts` の `REPAIR_OPTION_TEXT_OVERRIDES`）。 */

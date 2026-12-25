@@ -1,15 +1,15 @@
-// Display hierarchy-depth control (U34 / FR-42 グローバル階層深度スライダー + FR-43
-// 個別フォーカス). UI layer: a presentational + callback-driven React component
-// (技術方針 2.3). The display-control TRUTH lives in U16's session store
-// (displayControl: グローバル深度 N + 個別フォーカス M) — this widget renders the
-// current N / focus and reports user intent via callbacks; the wiring unit applies
-// them through the store's setGlobalDepth / setDisplayFocus / … actions (教訓 5.7:
-// これらの setter は実装済みで、欠けていたのは本 UI だけ = 未マウント資産の結線).
+// 表示の階層深度コントロール（U34、FR-42 グローバル階層深度スライダー、FR-43 個別フォーカス）。
+// UI 層の、表示とコールバック駆動の React コンポーネントである（技術方針 2.3）。
+// 表示制御の状態は U16 のセッションストア（`displayControl`: グローバル深度 N と個別フォーカス
+// M）に保持される。このコンポーネントは現在の N とフォーカスを描画し、利用者の操作をコールバックで
+// 通知する。配線側の処理がストアの `setGlobalDepth` や `setDisplayFocus` などのアクションを呼んで
+// 適用する。教訓 5.7 にあるとおり、これらの setter は実装済みであり、欠けていたのはこの UI
+// だけだった。
 //
-// FR-42 非干渉: this is a SEPARATE display axis from mode/tool/selection — changing
-// the depth or focus never touches edit/add mode or any draft (store slice分離).
-// Mounted in the 上部バー beside the 経度シフト so the two view controls 併存する
-// (FR-43「グローバル深度スライダーと併存する」).
+// FR-42 非干渉: これはモード、ツール、選択とは独立した表示軸である。
+// 深度やフォーカスを変更しても、編集・追加モードや作成中の形には影響しない（ストアスライスを
+// 分離）。「グローバル深度スライダーと併存する」（FR-43）を満たすため、上部バーで経度シフトの隣に
+// 配置する。
 
 import type { TimePoint } from '../../domain/time/time-point';
 import { DepthNumberInput } from '../shell/DepthNumberInput';
@@ -20,44 +20,47 @@ import { formatThisTime } from '../timeline/time-display';
 import { GLOBAL_DEPTH_TEXT } from './strings';
 
 export interface GlobalDepthControlProps {
-  /** The global hierarchy-depth threshold N (FR-42). */
+  /** グローバル階層深度のしきい値 N（FR-42）。 */
   readonly globalDepth: number;
   /**
-   * The maximum derivable depth in the LIVE forest (U08 maxDerivedDepth). The slider
-   * upper bound is `max(maxDepth, 1)` so the control stays operable even when the data
-   * is entirely top-level (現状のデーレ実データ) — N beyond maxDepth is a harmless no-op
-   * (階層深度≤N は N≥maxDepth で全展開) but keeps the widget demonstrably functional.
+   * 現在のフォレストから導出できる最大深度（U08 `maxDerivedDepth`）。
+   * データがすべて最上位のみの場合（現状のデーレ実データ）でも操作できる状態を保つため、
+   * スライダーの上限は `max(maxDepth, 1)` とする。N が `maxDepth` を超えても階層深度 ≤ N で全
+   * 展開となるだけで無害であり、コンポーネントが動作していることを確認できる。
    */
   readonly maxDepth: number;
-  /** Set the global depth N (FR-42) — clamped by the wiring at the store boundary. */
+  /** グローバル深度 N を設定するコールバック（FR-42）。ストア境界の配線側で範囲を制限する。 */
   readonly onGlobalDepth: (depth: number) => void;
 
   /**
-   * The selected feature's short label (name→id fallback), or null when nothing is
-   * selected. The 個別フォーカス section (FR-43) is shown ONLY when a feature is
-   * selected OR a focus is already active — no dead control (教訓 5.7): 個別フォーカス
-   * is「選択中地物の縦方向領域」, so it needs a selection to target.
+   * 選択中の地物の短いラベル（名前を優先し、無ければ id を代わりの値として使う）。
+   * 未選択の場合は `null`。個別フォーカス領域（FR-43）は常に表示し、前提条件を満たさない操作は無効
+   * 化する。「選択中地物の縦方向領域」が対象であるため、適用には選択中の地物が必要である
+   * （教訓 5.7）。深度、強調表示、解除にはフォーカスが有効である必要がある。
    */
   readonly activeFeatureLabel: string | null;
-  /** 選んだ地物が存在しない時点を見ているとき、その時点（名前の代わりに「存在しない」と言う。1-9）。 */
+  /**
+   * 選択した地物が存在しない歴上点を見ているときの、その歴上点。
+   * 名前の代わりに「存在しない」と表示するために使う（1-9）。
+   */
   readonly activeFeatureAbsentAt?: TimePoint | null;
-  /** Whether an individual focus is currently active in the store (originId !== null). */
+  /** ストア上で個別フォーカスが現在有効かどうか（`originId !== null`）。 */
   readonly focusActive: boolean;
-  /** The per-focus depth threshold M (FR-43). */
+  /** 個別フォーカスの深度しきい値 M（FR-43）。 */
   readonly focusDepth: number;
-  /** Whether the vertical-region emphasis is on (FR-43 / FR-82). */
+  /** 縦方向領域の強調表示が有効かどうか（FR-43、FR-82）。 */
   readonly focusEmphasize: boolean;
-  /** Apply the individual focus onto the selected feature at depth M (FR-43). */
+  /** 選択中の地物に深度 M で個別フォーカスを適用するコールバック（FR-43）。 */
   readonly onApplyFocus: () => void;
-  /** Set the per-focus depth M (FR-43). */
+  /** 個別フォーカスの深度 M を設定するコールバック（FR-43）。 */
   readonly onFocusDepth: (depth: number) => void;
-  /** Toggle the emphasis flag (FR-43 / FR-82). */
+  /** 強調表示フラグを切り替えるコールバック（FR-43、FR-82）。 */
   readonly onEmphasize: (on: boolean) => void;
-  /** Clear the individual focus — revert to global N only (教訓 5.2). */
+  /** 個別フォーカスを解除し、グローバル深度 N のみの表示へ戻すコールバック（教訓 5.2）。 */
   readonly onClearFocus: () => void;
 }
 
-/** The lowest slider ceiling so the control is always operable (see maxDepth doc). */
+/** コントロールを常に操作可能に保つためのスライダー上限の最小値（`maxDepth` の説明を参照）。 */
 const MIN_SLIDER_MAX = 1;
 
 export function GlobalDepthControl(props: GlobalDepthControlProps): JSX.Element {
@@ -83,16 +86,15 @@ export function GlobalDepthControl(props: GlobalDepthControlProps): JSX.Element 
     if (next !== globalDepth) onGlobalDepth(next);
   };
 
-  // 第6工程 (B2 root fix): the 個別フォーカス group is ALWAYS rendered at a CONSTANT
-  // width — its controls DISABLE (never disappear) when their precondition is absent.
-  // The previous selection-gated render made the 上部バー's occupied width depend on
-  // the SELECTION: selecting/deselecting re-wrapped the menu-bar row (auto height)
-  // and the whole MAP CELL jumped 28px (depth-control / human-bugs-3 / resize-coord
-  // / aggregate-select / edit-drag-preview の共通根 — 5c72420 の測量コントロール追加で
-  // 上部バーの余白が尽きて顕在化). Layout may depend on the WINDOW SIZE only, never
-  // on the selection. A disabled affordance with an honest hint is not a dead
-  // control (教訓 5.7 の趣旨は「配線されず機能しない UI を作らない」— these are fully
-  // wired and enable exactly when their precondition holds).
+  // 第 6 工程（B2 根本修正）: 個別フォーカス領域は常に固定幅で描画し、前提条件が満たされないときは
+  // 非表示にせず無効化する。以前の選択状態に応じた描画では、上部バーの占有幅が選択に依存していた。
+  // そのため選択・解除のたびにメニューバーの折り返しが変わり（高さ auto）、地図領域全体が 28px
+  // ずれていた（`depth-control`、`human-bugs-3`、`resize-coord`、`aggregate-select`、
+  // `edit-drag-preview` の共通原因であり、5c72420 の測量コントロール追加で上部バーの余白がなくなり
+  // 顕在化した）。レイアウトはウィンドウサイズだけに依存させ、選択状態には依存させてはならない。
+  // 条件と理由を明示した無効化表示は不要な死んだコントロールではない。
+  // 教訓 5.7 の趣旨は「配線されず機能しない UI を作らない」ことであり、これらすべては配線済みで前提
+  // 条件を満たしたときに有効になる。
   const canApplyFocus = activeFeatureLabel !== null;
 
   return (
@@ -134,9 +136,9 @@ export function GlobalDepthControl(props: GlobalDepthControlProps): JSX.Element 
         </button>
       </div>
 
-      {/* ALWAYS rendered, constant width (B2 invariant — see canApplyFocus note).
-          The apply button's label carries the feature name, so it is ellipsized at a
-          FIXED width (.global-depth__focus-apply); title= holds the full label. */}
+      {/* 常に固定幅で描画する（B2 の不変条件。`canApplyFocus` の注釈を参照）。
+          適用ボタンのラベルには地物名が入るため、`.global-depth__focus-apply` で固定幅にして
+          省略記号で切り詰め、`title` 属性に完全なラベルを保持する。 */}
       <div className="global-depth__focus" data-testid="depth-focus">
         <span className="global-depth__focus-label">{DISPLAY_CONTROL_STRINGS.focusLabel}</span>
 
@@ -162,8 +164,8 @@ export function GlobalDepthControl(props: GlobalDepthControlProps): JSX.Element 
               : GLOBAL_DEPTH_TEXT.focusDrill(activeFeatureLabel)}
         </button>
 
-        {/* The per-focus depth M + emphasis + clear enable only while a focus is
-            live — disabled (not hidden) otherwise, so the group's width is constant. */}
+        {/* 個別フォーカスの深度 M、強調表示、解除はフォーカス有効時だけ有効にする。
+            グループの幅を一定に保つため、無効時も非表示にはせず無効化する。 */}
         <label className="global-depth__focus-depth">
           <span>{DISPLAY_CONTROL_STRINGS.focusDepthLabel}</span>
           <DepthNumberInput

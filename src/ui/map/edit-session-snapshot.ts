@@ -1,23 +1,22 @@
-// U40↔U24 wiring — the pure after-state snapshot builder for a live edit-session
-// release (受け入れ基準9 / 教訓5.7 完了トリガー / 5.29 単一真実源).
+// U40 と U24 の連携モジュール。編集セッションの終了時に、変更後の状態を表すスナップショットを
+// 構築する純粋関数を提供する（受け入れ基準9 / 教訓 5.7 完了トリガー / 5.29 単一真実源）。
 //
-// WHY THIS FILE EXISTS: {@link createEditSessionPort} needs a `buildSnapshot` that
-// turns the live {@link DragSession} (the final preview position of a vertex / a
-// whole-feature平行移動) into the complete-state {@link FeatureSnapshot} U24's
-// `confirmRelease` hands to U13. The composition root holds the domain root + time,
-// but the construction RULE — which vertex bodies moved, against the SAME committed
-// feature record / vertex store the renderer drew — must be one testable place, not
-// inlined in App.tsx (教訓5.7 合成ルートの結線漏れ / 5.34 契約越し). This module is
-// that rule. It is pure: caller passes the root + time; no React, no store.
+// 理由: {@link createEditSessionPort} には `buildSnapshot` が必要である。
+// この関数は、実行中の {@link DragSession}（頂点や地物全体の平行移動の最終プレビュー位置）を、
+// U24 の `confirmRelease` が U13 に渡す完全な状態の {@link FeatureSnapshot} に変換する。
+// 合成ルートはドメインのルートと時刻を保持する。ただし、レンダラーが描画したのと同じ確定済みの地物
+// 記録と頂点ストアをもとにどの頂点の実体が動いたかを決める規則は、`App.tsx` に直接書かず、
+// テスト可能な 1 か所にまとめる必要がある（教訓 5.7 合成ルートの結線漏れ / 5.34 契約越し）。
+// このモジュールがその規則を担う。呼び出し側がルートと時刻を渡す純粋関数で構成されており、
+// React やストアには依存しない。
 //
-// The moved geometry is the VERTEX BODIES only — a vertex/feature move never changes
-// the feature record's vertex ids / ring ids / shape structure, so the snapshot's
-// `feature` is the committed feature UNCHANGED and `vertices` carries the new
-// coordinates the U13 ports merge (FR-88 / FR-59 一体編集). 動いた頂点の体は
-// 押したときに予約した新しい番号で運び、旧番号→新番号の対応を添える
-// （頂点不変化。{@link movedSnapshot}）。付け替えは確定側が行う。The domain `move` helpers
-// (moveDraggedVertexSet / moveFeatureVertices) are the SINGLE source of the move math — this
-// module never re-derives a coordinate shift (教訓5.30).
+// 移動で変わるのは頂点の実体のみである。頂点や地物の移動は地物記録の頂点 ID、リング ID、
+// 形状構造を変えない。そのためスナップショットの `feature` は確定済みの地物を変更せずにそのまま
+// 渡し、`vertices` には U13 のポートが統合する新しい座標を入れる（FR-88 / FR-59 一体編集）。
+// 動いた頂点の実体は押下時に予約した新しい番号で運び、旧番号から新番号への対応を添える（頂点不
+// 変化。{@link movedSnapshot}）。付け替えは確定側の処理が行う。
+// 移動量の計算はドメイン層のヘルパー（moveDraggedVertexSet / moveFeatureVertices）を単一の真実
+// 源とし、このモジュールでは座標の移動量を独自に再計算しない（教訓 5.30）。
 
 import { EDIT_TOOL, type DragSession } from '../../domain/editing/drag-session';
 import { dragDelta } from '../../domain/editing/drag-session';
@@ -57,16 +56,19 @@ import { featureByIdAt, verticesAt } from '../live-lookup';
 import { aggregateMoveAt } from './aggregate-move';
 
 /**
- * 保存する頂点の体の経度を [-180, 180) へ畳み、量子化の目盛りに揃える（B80・B113・B148）。頂点のドラッグ・
- * 面の移動・辺への追加は全部ここを通す。辺の中点のクリックで足す頂点は目盛りのちょうど半分に来るので、
- * ここで揃えないと、隣と分け合う辺の上で片ごとに別の向きへ丸まり、細い重なりが出る（B148）。
+ * 保存する頂点の実体の経度を範囲 [-180, 180) に収め、量子化の座標の格子に揃える（B80・B113・
+ * B148）。頂点のドラッグ、面情報の移動、辺への頂点追加はすべてここを通す。
+ * 辺の中点をクリックして追加する頂点は座標の格子のちょうど中間に来るため、ここで揃えないと隣接する
+ * 地物と共有する辺の上でそれぞれ異なる向きに丸められ、細い重なりが生じる（B148）。
  *
- * ドラッグの座標は連続の経度で、継ぎ目を越えれば 181° や 184° になり、±360° の複製の上なら 538° にも
- * なる。**確定の関門は押した所の巻きで移動量を見る**ので、`session.preview` と `buildMovingRings` は
- * 畳まない（畳むと「半周以上」の誤判定が戻る）。畳むのは保存する体だけである。輪は隣り合う頂点を最短の
- * 向きでつなぐので、畳んでも形は変わらない。
+ * ドラッグ中の座標は連続した経度であり、日付変更線を越えれば 181° や 184° になり、
+ * ±360° の複製の上なら 538° にもなる。確定の検査は押下時の周回の位置で移動量を見るため、
+ * `session.preview` と `buildMovingRings` は範囲 [-180, 180) に収めない。
+ * 収めてしまうと「半周以上」という誤判定が再発する。範囲 [-180, 180) に収めるのは保存する頂点の
+ * 実体だけである。リングは隣り合う頂点を最短の向きでつなぐため、収めても形状は変わらない。
  *
- * 畳み方と揃え方は {@link storedCoordinate} の 1 本。`align` が偽なら畳むだけ（{@link foldedCoordinate}。
+ * 範囲 [-180, 180) への収め方と座標の格子への揃え方は {@link storedCoordinate} に一本化している。
+ * `align` が偽のときは範囲 [-180, 180) に収めるだけにする（{@link foldedCoordinate}、
  * {@link alignsRigidly}）。
  */
 function storedBody(vertex: Vertex, align: boolean): Vertex {
@@ -75,18 +77,22 @@ function storedBody(vertex: Vertex, align: boolean): Vertex {
 }
 
 /**
- * 動かす頂点を目盛りに揃えても、一緒に動く形が崩れないか（B148 の審査）。動かす前の体と行き先
- * （`session.preview`。吸着していなければ揃えてある）が全部目盛りの上なら、移動量は目盛りの整数倍なので、
- * 揃えても全部が同じだけ動く。どれかが目盛りの外（直す前に保存したファイルの頂点、またはその体への吸着）なら、
- * 揃えると頂点ごとに丸めの向きが変わり、主の頂点だけが吸着先の体に着いて間隔が変わる。そのときは揃えずに
- * 畳むだけにし、裁定の「同じベクトルで動かす」（N725-10）を守る。動く頂点が 1 つなら崩れる形が無いので揃える。
+ * 動かす頂点を座標の格子に揃えても、一緒に動く形状が崩れないかを判定する（B148 の審査）。
+ * 動かす前の頂点の実体と移動先の `session.preview` がすべて座標の格子の上にある場合、
+ * 移動量は格子の間隔の整数倍となるため、揃えてもすべてが同じ量だけ動く。
+ * なお、`session.preview` は吸着していなければすでに揃えてある。
+ * いずれかが座標の格子の外にある場合、揃えると頂点ごとに丸めの向きが変わり、
+ * 主の頂点だけが吸着先の実体に一致して間隔が変わる。修正前に保存したファイルの頂点や、
+ * その実体への吸着がこれに該当する。その場合は座標の格子に揃えずに経度を範囲 [-180, 180) に
+ * 収めるだけにし、裁定の「同じベクトルで動かす」（N725-10）を守る。
+ * 動く頂点が 1 つであれば崩れる形状が無いため、座標の格子に揃える。
  */
 function alignsRigidly(before: readonly Vertex[], destination: WorldCoordinate): boolean {
   if (before.length <= 1) return true;
   return isOnQuantizeGrid(destination) && before.every((v) => isOnQuantizeGrid(v.coordinate));
 }
 
-/** 動かす前の体（`moved` と同じ id）。 */
+/** 動かす前の頂点の実体を返す（`moved` と同じ ID）。 */
 function bodiesBefore(store: VertexStore, moved: readonly Vertex[]): Vertex[] {
   const out: Vertex[] = [];
   for (const v of moved) {
@@ -97,41 +103,47 @@ function bodiesBefore(store: VertexStore, moved: readonly Vertex[]): Vertex[] {
 }
 
 /**
- * 保存の範囲 [-180, 180) の外の表記で記録された体（読み込んだ記録の経度 180 など）が、同じ場所へ戻っただけか。
- * 保存する体は必ず範囲の中へ畳むので、ビットの比べでは同じ場所でも必ず「動いた」になる。範囲の中の体は畳んでも
- * 変わらないので、ビットの比べだけで足りる。
+ * 保存範囲 [-180, 180) の外の表記で記録された頂点の実体が、同じ場所に戻っただけかを判定する。
+ * 読み込んだ記録の経度 180 などが該当する。保存する実体は必ず範囲 [-180, 180) に収めるため、
+ * ビット単位の比較では同じ場所であっても常に「動いた」と判定される。
+ * 範囲内の実体は収めても値が変わらないため、ビット単位の比較で足りる。
  */
 function returnedToOwnPlace(before: WorldCoordinate, stored: WorldCoordinate): boolean {
   return !isRepresentativeRing([before]) && samePointAcrossSeam(before, stored);
 }
 
 /**
- * 保存する体が、動かす前と同じ点か。目盛りの外の体（読み込んだ記録）が目盛りに揃うだけの差も、同じ点と読む。
- * 引きの全体が何もしなかったかを問うときだけに使う。一部でも動いた引きで頂点ごとに使うと、目盛りより細かい差の
- * 頂点だけが元に残って、一緒に動く形が崩れる（{@link alignsRigidly}）。
+ * 保存する頂点の実体が、動かす前と同じ点かを判定する。読み込んだ記録のように座標の格子の外にある
+ * 実体が格子に揃うだけの差も、同じ点とみなす。この判定は、ドラッグ全体で何も変化が無かったかを
+ * 調べるときにのみ使う。一部でも動いたドラッグで頂点ごとに使うと、格子の間隔より細かい差しかない
+ * 頂点だけが元の位置に残り、一緒に動く形状が崩れる（{@link alignsRigidly}）。
  */
 function staysInPlace(before: Vertex | undefined, stored: Vertex): boolean {
   return before !== undefined && samePointAcrossSeam(before.coordinate, stored.coordinate);
 }
 
-/** 確定する提案の材料を組み立てる。頂点の体はここで保存の形に畳んで揃える（{@link storedBody}）。 */
+/**
+ * 確定する提案の材料を組み立てる。頂点の実体はここで経度を範囲 [-180, 180) に収め、
+ * 座標の格子に揃える（{@link storedBody}）。
+ */
 function storedSnapshot(input: Parameters<typeof buildSnapshot>[0], align = true): FeatureSnapshot {
   return buildSnapshot({ ...input, vertices: input.vertices.map((v) => storedBody(v, align)) });
 }
 
 /**
- * 頂点・地物の移動の提案を組み立てる。押したときに予約した新しい番号
- * （`reservations`。旧番号→新番号）のうち、保存する座標が動かす前の座標と
- * 変わった頂点だけが新しい番号の体になり、対応を提案へ載せる（頂点不変化）。
- * 動いていない頂点（差分ゼロ、吸着で元の点に戻った等）は旧番号のままで、
- * 予約は捨てる。吸着が成立した主頂点（`sharePair.dragged`）は吸着先の番号へ
- * 付け替わる既存の経路が優先し、新しい番号を使わない。地物の記録は旧番号の
- * まま渡し、付け替えは確定側が全履歴に対して行う。同じ場所に戻って経度の
- * 表記だけが変わる移動（経度 180 → -180）も動いていないものとし、記録の体を
- * そのまま運ぶ（{@link returnedToOwnPlace}）。
+ * 頂点および地物の移動の提案を組み立てる。押下時に予約した新しい番号（`reservations`。
+ * 旧番号から新番号への対応）のうち、保存する座標が動かす前の座標から変わった頂点だけを新しい番号の
+ * 実体にし、その対応を提案に含める（頂点不変化）。動いていない頂点（差分がゼロ、
+ * 吸着で元の点に戻ったなど）は旧番号のままにし、予約は破棄する。
+ * 吸着が成立した主頂点（`sharePair.dragged`）は吸着先の番号へ付け替わる既存の経路を優先し、
+ * 新しい番号は使わない。地物の記録は旧番号のまま渡し、付け替えは確定側の処理が全履歴に対して行う。
+ * 同じ場所に戻って経度の表記だけが変わる移動（経度 180 から -180）も動いていないものとみなし、
+ * 記録の実体をそのまま渡す（{@link returnedToOwnPlace}）。
  *
- * 運ぶ頂点が 1 つも動いておらず、吸着で共有するのでもなければ、空の写しを返す。`confirmRelease` はそれを
- * 「何もしない」と読む（B544。頂点から外れた所で押して元の場所で離しても、取り消しの 1 手や歴史の錨を作らない）。
+ * 運ぶ頂点が 1 つも動いておらず、吸着による共有も無ければ、空のスナップショットを返す。
+ * `confirmRelease` はこれを「何もしない」として扱う（B544）。
+ * 頂点から外れた場所で押して元の場所で離した場合に、元に戻す履歴の 1 手や歴史の錨を
+ * 作らないためである。
  */
 function movedSnapshot(
   feature: Feature,
@@ -163,27 +175,31 @@ function movedSnapshot(
   return buildSnapshot({ feature, vertices, sharePair, movedVertexRenames: renames, movedLonDeg });
 }
 
-/** The live domain context the snapshot is built against (read fresh per release). */
+/**
+ * スナップショットの構築対象となる現在のドメインコンテキスト。リリースごとに最新の値を読み取る。
+ */
 export interface EditSnapshotContext {
-  /** The current committed domain root (single truth source, 技術方針 2.3). */
+  /** 現在の確定済みドメインルート（単一の真実源、技術方針 2.3）。 */
   readonly getRoot: () => DomainProject;
-  /** The editing-base / current timeline time recorded as the anchor (FR-57). */
+  /** 歴史の錨として記録する、編集の基準となる現在の歴上点（FR-57）。 */
   readonly getTime: () => TimePoint;
 }
 
 /**
- * Build the complete after-state {@link FeatureSnapshot} for a confirming edit
- * release. The session's `target` decides which vertices moved / were added:
- *   - VertexMove → the single dragged vertex to its final `preview` (FR-88).
- *   - FeatureMove → every vertex of the feature by the drag delta (FR-88 平行移動).
- *   - EdgeAdd → a NEW vertex inserted on the pressed edge at the final `preview`
- *     (FR-87), with the feature's id list rewritten by the domain add ops.
- * For a move the feature record is unchanged (ids / structure are stable) and only
- * the vertex bodies carry new coordinates; for an edge-add the feature record's id
- * list gains the new vertex. When the feature / vertices / edge cannot be resolved
- * at the time (stale data), or when a move leaves every vertex where it was, an EMPTY
- * snapshot is returned, which `confirmRelease` treats as a no-op (片落とし禁止 — never a
- * half edit, 教訓5.18 / B544).
+ * 確定する編集セッションのリリースに対して、変更後の完全な状態を表す {@link FeatureSnapshot} を
+ * 構築する。移動または追加される頂点は、セッションの `target` によって次のように決まる。
+ *
+ * - VertexMove: ドラッグされた単一の頂点を最終の `preview` 位置へ移動する（FR-88）。
+ * - FeatureMove: 地物の全頂点をドラッグの移動量だけ平行移動する（FR-88 平行移動）。
+ * - EdgeAdd: 押下された辺上の最終の `preview` 位置に新しい頂点を挿入し（FR-87）、
+ *   ドメインの追加処理によって地物の ID リストを書き換える。
+ *
+ * 移動の場合は地物記録（ID や構造）を変更せず、頂点の実体のみが新しい座標を持つ。
+ * 辺への頂点追加の場合は、地物記録の ID リストに新しい頂点が加わる。
+ * その時刻において地物・頂点・辺を解決できない場合（データが古い場合）、または移動後にすべての
+ * 頂点が元の位置から動かない場合は空のスナップショットを返す。
+ * `confirmRelease` はこれを「何もしない」として扱う。不完全な編集を避ける片落とし禁止の原則に従う
+ * （教訓 5.18 / B544）。
  */
 export function buildEditSnapshot(
   ctx: EditSnapshotContext,
@@ -197,11 +213,12 @@ export function buildEditSnapshot(
   const store = verticesAt(root, time);
 
   if (session.target.tool === EDIT_TOOL.VertexMove) {
-    // FR-80: the primary lands on its final (slid / snapped) preview and every companion
-    // rides the SAME vector — ONE snapshot, therefore ONE consistency process and ONE
-    // undo unit (FR-80「単一の編集操作として扱う」). The vector math is the domain's
-    // single source (`moveDraggedVertexSet`), shared verbatim with the live preview store
-    // in active-feature-handles, so what the user saw mid-drag is what commits (教訓 5.29).
+    // FR-80: 主頂点は最終のプレビュー位置（エッジ滑り・吸着後）に着地し、連動する他の頂点はすべて
+    // 同じベクトルで移動する。1 つのスナップショットにまとめるため、整合性検証と元に戻す操作の
+    // 単位はどちらも 1 つになる（FR-80「単一の編集操作として扱う」）。
+    // ベクトルの計算はドメイン層の単一の真実源（`moveDraggedVertexSet`）を使い、
+    // `active-feature-handles` 内のプレビュー用ストアと共有する。
+    // これにより、ドラッグ中に利用者が確認した形がそのまま確定される（教訓 5.29）。
     const moved = moveDraggedVertexSet(
       session.target.vertexId,
       session.companionVertexIds,
@@ -209,11 +226,11 @@ export function buildEditSnapshot(
       session.preview,
     );
     if (moved === undefined) return buildSnapshot({ vertices: [] });
-    // 受け入れ基準12 / FR-31: forward a snap that survived to release as the decided
-    // share pair so the apply op collapses the dragged vertex onto its target (the
-    // SINGLE U24→U11 hand-off; decideSharePairAtRelease drops a lapsed candidate).
-    // The share pair names the PRIMARY only — companions never snap (see the adapter's
-    // applyMove), so a multi-vertex drag can share at most the grabbed vertex.
+    // 受け入れ基準12 / FR-31: リリース時まで維持された吸着を共有ペアとして渡し、
+    // 適用処理でドラッグした頂点を吸着先の頂点に統合する。
+    // これが U24 から U11 への唯一の受け渡し経路であり、`decideSharePairAtRelease` は失効した候補を
+    // 除外する。共有ペアの対象は主頂点のみとする。連動する頂点は吸着しないため（アダプターの
+    // applyMove を参照）、複数頂点のドラッグでも共有されるのは掴んだ頂点だけである。
     const sharePair = decideSharePairAtRelease(session);
     return movedSnapshot(
       feature,
@@ -228,10 +245,10 @@ export function buildEditSnapshot(
 
   if (session.target.tool === EDIT_TOOL.FeatureMove) {
     const delta = dragDelta(session);
-    // 集約地物は自分の頂点を持たないので、下位の末端地物の頂点のうち、外と共有していないものを動かす。
-    // 動くものが無ければ空の写しを返す（確定へ進まない。教訓 5.24）。
-    // 付け替えの予約は計画の動く頂点ぶん（押した時点で予約する。外と共有して
-    // 動かない頂点は計画に入らないので、予約があっても使われず番号を保つ）。
+    // 集約地物は自身の頂点を持たないため、配下の末端地物の頂点のうち外部と共有していないものを
+    // 動かす。動く頂点が無ければ確定処理へ進まず、空のスナップショットを返す（教訓 5.24）。
+    // 付け替えの予約は、押下時点で移動計画に含まれる頂点の分だけ行われる。
+    // 外部と共有していて動かない頂点は計画に入らないため、予約があっても使用されず元の番号を保つ。
     const aggregate = aggregateMoveAt(root, time, featureId);
     if (aggregate !== undefined) {
       const moved = moveVertexSet(aggregate.plan.movingVertexIds, store, delta);
@@ -258,15 +275,15 @@ export function buildEditSnapshot(
   }
 
   if (session.target.tool === EDIT_TOOL.EdgeAdd) {
-    // Add a NEW vertex on the pressed edge (FR-87). The structural id-list insert is the
-    // domain's SINGLE source (addVertexToLine / addVertexToLeafRing — the same ops the
-    // edge-handle add reuses, 教訓 5.30): they rewrite the feature's vertex/ring id list
-    // to place `newVertexId` between the edge's two endpoints. We build the new vertex
-    // BODY at the drag's final `preview` position, so the confirmed snapshot carries both
-    // the rewritten feature record AND the new coordinate the U13 ports merge (FR-59 一体
-    // 編集). A stale edge (endpoints no longer adjacent) or a leaf without the named ring
-    // yields undefined → an EMPTY snapshot (片落とし禁止 — no half insert, 教訓 5.18); a
-    // point has no edge at all.
+    // 押下された辺の上に新しい頂点を追加する（FR-87）。構造上の ID リストへの挿入はドメイン層の
+    // 単一の真実源である addVertexToLine / addVertexToLeafRing を使う（教訓 5.30）。
+    // これらは辺ハンドルの追加処理と共通であり、地物の頂点またはリングの ID リストを書き換えて、
+    // 辺の両端点の間に `newVertexId` を配置する。新しい頂点の実体はドラッグの最終 `preview` 位置に
+    // 作成する。これにより、確定されるスナップショットには書き換え済みの地物記録と、
+    // U13 のポートが統合する新座標の両方が含まれる（FR-59 一体編集）。
+    // 辺が古くて両端点が隣接しなくなっている場合や、末端地物が指定されたリングを持たない場合は
+    // undefined が返るため、不完全な挿入を防ぐ目的で空のスナップショットを返す（片落とし禁止、
+    // 教訓 5.18）。点情報は辺を持たない。
     const { startVertexId, endVertexId, newVertexId } = session.target;
     const newVertex = createVertex(newVertexId, session.preview);
     let result;
@@ -282,14 +299,16 @@ export function buildEditSnapshot(
       );
     }
     if (result === undefined || result.kind !== 'feature') return buildSnapshot({ vertices: [] });
-    // 受け入れ基準12 / FR-31: a snap that survived to release shares the new vertex onto
-    // its target (the reserved id is the session's dragged vertex, so decideSharePairAtRelease
-    // resolves it exactly like a vertex-move).
+    // 受け入れ基準12 / FR-31: リリース時まで維持された吸着により、新しい頂点を吸着先の頂点と
+    // 共有する。予約された ID がセッションのドラッグ対象頂点になっているため、
+    // `decideSharePairAtRelease` は頂点移動時と同じ方法で解決する。
     const sharePair = decideSharePairAtRelease(session);
-    // 増分 8A の手直し（反証 重 2）: 足した辺を隣と共有していれば、隣の輪にも同じ頂点を
-    // 入れる（`applyEditProposal` が行う）。そのための「どの辺に何を足したか」を渡す。
-    // クリックで足す（N-06）ときもドラッグで足す（FR-87）ときも同じ 1 本を通る。
-    // 吸着先の体（目盛りの外でも）に着くときは揃えない（下書きは吸着先の体のまま。確定もそこへ着く）。
+    // 増分 8A の手直し（反証 重 2）: 頂点を追加した辺を隣の地物と共有している場合、
+    // 隣のリングにも同じ頂点を挿入する（処理は `applyEditProposal` が行う）。
+    // そのため「どの辺にどの頂点を追加したか」の情報を渡す。
+    // クリックによる追加（N-06）もドラッグによる追加（FR-87）も同じ経路を通る。
+    // 座標の格子の外にある吸着先の実体に一致させる場合は格子へ揃えない。
+    // 作成中の形は吸着先の実体の座標のままであり、確定時も同じ位置に着地させるためである。
     return storedSnapshot(
       {
         feature: result.feature,
@@ -301,16 +320,16 @@ export function buildEditSnapshot(
     );
   }
 
-  // No other tool builds a snapshot here (drag-session is exhaustive over EDIT_TOOL).
+  // ここでスナップショットを構築するツールは他にない（drag-session は EDIT_TOOL を網羅している）。
   return buildSnapshot({ vertices: [] });
 }
 
 /**
- * The ring a leaf vertex belongs to (for the U24 {@link DragSession} target /
- * slide containment). Resolves the feature at `time` and returns the FIRST ring
- * that cites `vertexId`, or undefined for a point / line vertex or an unresolved
- * feature. Shared so the dispatcher's `ringIdForVertex` dep and any slide query
- * agree on the ring (単一真実源). Pure.
+ * 末端地物の頂点が属するリング ID を返す純粋関数。U24 の {@link DragSession} の対象特定やエッジ
+ * 滑りの包含判定に使う。`time` 時点で地物を解決し、`vertexId` を参照する最初のリングを返す。
+ * 点情報・線情報の頂点、または地物を解決できない場合は undefined を返す。
+ * ディスパッチャーの `ringIdForVertex` 依存やエッジ滑りの各クエリが同じリングを参照できるように
+ * 共有している（単一真実源）。
  */
 export function ringIdForLeafVertex(
   ctx: EditSnapshotContext,
@@ -326,21 +345,23 @@ export function ringIdForLeafVertex(
 }
 
 /**
- * 確定の関門（A5）が読む「動かす前のリング」を組み立てる（増分 3 の手直し 2 回目）。
+ * 確定の検査（A5）が参照する「動かす前のリング」を組み立てる（増分 3 の手直し 2 回目）。
  *
- * **なぜ要るのか**: 移動量だけを見る関門は、1 回の移動が 180 度未満でも
- * **動かした先が隣の頂点から見て 180 度以上**になる形を通してしまう（実測: 160 度の
- * 移動で経度差 211.8 度の辺ができ、そのまま保存された）。結果の辺そのものを
- * `introducedLongEdgeStartIndexes`（確定の手続きの長い辺の関門と同じ 1 本）に掛けるには、動かす前の並びが要る。
+ * 理由: 移動量だけを見る検査では、1 回の移動が 180 度未満であっても、移動先が隣の頂点から 180 度
+ * 以上離れる形状を通してしまう。実測では、160 度の移動で経度差 211.8 度の辺が生成され、
+ * そのまま保存された。移動後の辺そのものを `introducedLongEdgeStartIndexes`（確定手続きにおける長い
+ * 辺の検査と同じ関数）で検証するには、動かす前の頂点列が必要になる。
  *
- * **連続経度で返す**。画面に見えている並び＝連続へ戻した列である。関門は隣り合う頂点を短いほうで
- * つないで測るが、ちょうど 180 度の辺の向きは渡した値の向きで読むので、画面と同じ向きの列を渡す。
+ * 経度は連続した値で返す。画面に表示されている並びは、経度を連続した値に直した列である。
+ * 検査は隣り合う頂点を短い向きでつないで測るが、ちょうど 180 度の辺の向きは渡された値の向きで
+ * 決まるため、画面と同じ向きの列を渡す。
  *
- * **地物ごと動かすときは空を返す**。全部の頂点が同じだけ動くので、辺の長さは 1 本も
- * 変わらない（測る意味が無い）。辺を持たない点情報も空である。
+ * 地物全体を動かすときは空配列を返す。すべての頂点が同じだけ動くため、どの辺の長さも変わらず検証の
+ * 意味が無い。辺を持たない点情報も空配列を返す。
  *
- * 集約地物を動かすときは、外と共有する頂点が残るので辺が伸びる。動く頂点と動かない頂点が同じ輪に
- * ある輪だけを返す（全部動く輪は長さが変わらないので測らない）。
+ * 集約地物を動かすときは、外部と共有する頂点が動かないため辺が伸びる。
+ * 動く頂点と動かない頂点が混在するリングのみを返す。全頂点が動くリングは長さが変わらないため
+ * 検証しない。
  */
 export function buildMovingRings(
   ctx: EditSnapshotContext,
@@ -365,20 +386,21 @@ export function buildMovingRings(
     const movingIndexes: number[] = [];
     for (const id of ids) {
       const v = getVertex(store, id);
-      // 解けない頂点が 1 つでもあるリングは測らない（欠けた並びで測ると嘘になる）。
+      // 解決できない頂点が 1 つでもあるリングは検証しない（欠けた並びでは正確に測れないため）。
       if (v === undefined) return;
       coordinates.push(v.coordinate);
       if (moving.has(id)) movingIndexes.push(coordinates.length - 1);
     }
-    // 連続へ戻した経度は前の頂点からの差を足し直すので末尾の桁がずれる。保存されている体を、同じ周の
-    // ±360° だけずらした値に置き直す（周が同じなら体そのもの）。関門が記録と同じ値で辺を測るため（B148 の審査）。
+    // 経度を連続した値に直す処理は前の頂点からの差分を足し直すため、末尾の桁に丸め誤差が生じる。
+    // 保存されている頂点の実体を、同じ周回にある ±360° ずらした値に置き換える（周回が同じなら元の
+    // 値のまま）。検査が記録と同じ値で辺を測れるようにするためである（B148 の審査）。
     const unwrapped = closed ? unwrapRingClosed(coordinates) : unwrapRing(coordinates);
     const continuous = unwrapped.map((u, i) =>
       createCoordinate(anchorLonToRef(coordinates[i]!.lon, u.lon), coordinates[i]!.lat),
     );
-    // 動く頂点が 1 つも無いリングは、このドラッグでは形が変わらない（教訓 5.18: 長さで決める）。
+    // 動く頂点が 1 つも無いリングは、このドラッグでは形状が変わらない（教訓 5.18: 長さで決める）。
     if (coordinates.length < 2 || movingIndexes.length === 0) return;
-    // 集約地物では全部動く輪も長さが変わらない。
+    // 集約地物では、全頂点が動くリングも辺の長さは変わらない。
     if (aggregate !== undefined && movingIndexes.length === coordinates.length) return;
     out.push({ coordinates: continuous, vertexIds: ids, closed, movingIndexes });
   };

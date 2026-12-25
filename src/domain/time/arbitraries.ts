@@ -1,14 +1,13 @@
-// Domain layer (time): shared fast-check generators (技術方針 R7).
+// ドメイン層（time）で共有する fast-check ジェネレーター（技術方針 R7）。
 //
-// Defined ONCE here and reused by every property test, so the boundary cases
-// (negative/BC years, leap years, anchor boundaries, unspecified granularity)
-// are generated consistently. Generators build TimePoints through the real
-// construction helpers (教訓 5.39: fixtures go through entity factories, not
-// bare literals), and only ever yield calendar-valid points.
+// ここで 1 度だけ定義し、すべてのプロパティテストで再利用する。
+// これにより、負の年（紀元前）、うるう年、歴史の錨の境界、未指定の粒度といった境界ケースを一貫して
+// 生成する。ジェネレーターは実際の生成ヘルパーを通して TimePoint を組み立て（教訓 5.39: テスト
+// データはリテラルではなくファクトリー関数で作る）、暦上有効な歴上点だけを返す。
 //
-// This file imports fast-check, which is a devDependency. It lives under
-// src/domain only so the generators can sit next to the model they validate;
-// it is consumed exclusively by *.test.ts files and never by production code.
+// このファイルは devDependency の fast-check をインポートする。
+// 検証対象のモデルの隣に置く目的でのみ `src/domain` 配下に置いているが、`*.test.ts`
+// ファイルからだけ利用し、本番コードからは参照しない。
 
 import fc from 'fast-check';
 
@@ -20,24 +19,23 @@ import {
   type TimePoint,
 } from './time-point';
 
-/** The set of calendars under test. Currently only Gregorian. */
+/** テスト対象の暦の集合。現在はグレゴリオ暦のみ。 */
 export function calendarArb(): fc.Arbitrary<Calendar> {
   return fc.constantFrom(getCalendar('gregorian'));
 }
 
 /**
- * Years spanning BC (negative), the year-0 boundary, and AD. The range is
- * kept moderate so the linear epoch walk in normalize/denormalize stays cheap
- * while still exercising leap-year boundaries and the 0 crossover.
+ * 紀元前（負の値）、0 年の境界、西暦にまたがる年。`normalize` / `denormalize` の線形走査が
+ * 重くなりすぎないように範囲を抑えつつ、うるう年の境界と 0 年のまたぎを検証できる幅にしている。
  */
 export function yearArb(): fc.Arbitrary<number> {
   return fc.integer({ min: -800, max: 2400 });
 }
 
 /**
- * A calendar-valid TimePoint of arbitrary granularity (year / yearMonth /
- * yearMonthDay). Month/day are chosen within range for the resolved year, so
- * leap days only appear in leap years. Built via the construction helpers.
+ * 任意の粒度（year / yearMonth / yearMonthDay）を持つ、暦上有効な TimePoint。
+ * 月と日は対象の年に収まる範囲から選ぶため、うるう日はうるう年にだけ生成される。
+ * 生成ヘルパーを通して作成する。
  */
 export function timePointArb(calendar: Calendar): fc.Arbitrary<TimePoint> {
   const months = monthsPerYear(calendar);
@@ -56,16 +54,14 @@ export function timePointArb(calendar: Calendar): fc.Arbitrary<TimePoint> {
   );
 }
 
-/** A pair of calendar-valid TimePoints sharing one calendar. */
+/** 同じ暦を共有する、暦上有効な TimePoint の組。 */
 export function timePointPairArb(
   calendar: Calendar,
 ): fc.Arbitrary<readonly [TimePoint, TimePoint]> {
   return fc.tuple(timePointArb(calendar), timePointArb(calendar));
 }
 
-/**
- * Three calendar-valid TimePoints for transitivity-style properties.
- */
+/** 推移律などの性質を検証するための、暦上有効な TimePoint の 3 つ組。 */
 export function timePointTripleArb(
   calendar: Calendar,
 ): fc.Arbitrary<readonly [TimePoint, TimePoint, TimePoint]> {

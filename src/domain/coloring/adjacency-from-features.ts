@@ -1,29 +1,25 @@
-// U33 adjacency derivation from features (FR-101): build the neighbour graph the
-// four-color assignment consumes by SHARED-VERTEX co-citation, scoped to a single
-// hierarchy layer (同一階層).
+// 地物から隣接グラフを導出する（U33 / FR-101）。同じ階層に限り、共有頂点の共引用に基づいて四色塗
+// 分けで使う隣接グラフを構築する。
 //
-// SINGLE SOURCE OF "WHO SHARES A VERTEX" (教訓 5.29): the co-citation is derived
-// through the shared-vertex reverse index (`buildReverseIndex`, shared-vertex §4.1
-// "THE single derivation"), the SAME derivation the sharing / linked-move /
-// unshare / continuity paths use — not a second bespoke ring walk that could drift
-// from it. Two leaves are neighbours iff some VertexId is cited by BOTH of their
-// rings. SpatialIndex / HitIndex are deliberately NOT used here: those are bbox
-// broad-phase for point / overlap hit-testing, not topological adjacency.
+// 頂点を共有する地物の判定は、共有頂点の逆引きインデックス（`buildReverseIndex`、
+// shared-vertex §4.1「単一の導出」）を単一の真実源として使う（教訓 5.29）。
+// 共有・連動移動・共有解除・連続性の各経路と同じ導出を使うことで、独自のリング走査による食い違いを
+// 防ぐ。2 つの末端地物は、いずれかの VertexId を双方のリングが引用している場合にのみ隣接する。
+// SpatialIndex や HitIndex は点や重なりの当たり判定に使う外接矩形ベースの粗い絞り込みであり、
+// 位相的な隣接判定には使わない。
 //
-// SAME-LAYER RULE (FR-101 / FR-37 直轄領): `featuresAt` unions a top-level leaf
-// with an aggregate's CHILD leaves — and FR-37 (a 形状持ち末端 gaining children)
-// now creates exactly such shape-bearing children. A child leaf that shares a
-// coincident boundary vertex with a top-level leaf must NOT constrain it: they are
-// different layers. Edges are therefore raised ONLY between leaves with the SAME
-// EFFECTIVE parent at this time (`effectiveParentId`; undefined == the top-level
-// layer). A leaf whose recorded parent is absent from `features` (その年に存在しない
-// 上位領域。B191) is read as top-level, so `features` must be the WHOLE slice
-// (aggregates included), not only the leaves. Every leaf is still a node, so each
-// layer is an independent component the greedy colorer colours on its own (a
-// disconnected graph is coloured per-component).
+// 同一階層の規則（FR-101 / FR-37 直轄領）: `featuresAt` は最上位の末端地物と集約地物の下位末端
+// 地物を合わせて返す。FR-37 により形状を持つ末端地物が下位領域を持つと、こうした形状付きの下位末端
+// 地物が作られる。下位末端地物が最上位の末端地物と同じ位置の境界頂点を共有していても、
+// 両者は別の階層なので互いに制約してはならない。したがって辺は、その歴上点で同じ実効的な上位領域を
+// 持つ末端地物の間にだけ張る（`effectiveParentId`。undefined は最上位の階層）。
+// 記録された上位領域が `features` に存在しない末端地物（その年に存在しない上位領域、
+// B191）は最上位として扱う。そのため、`features` には末端地物だけでなく、集約地物を含むその歴上
+// 点のすべての地物を渡す必要がある。すべての末端地物は節点として残るため、各階層は独立した連結
+// 成分になり、貪欲彩色が階層ごとに色を決める（非連結グラフは成分ごとに彩色される）。
 //
-// PURITY (受け入れ基準6): pure, deterministic; normalization (sorted nodes /
-// neighbours / signature) is delegated to `buildAdjacencyGraph`.
+// 純粋性と決定性（受け入れ基準 6）: 処理は純粋で決定的である。
+// 節点や隣接一覧の並べ替えおよび署名の正規化は `buildAdjacencyGraph` に委ねる。
 
 import { FEATURE_KIND, type Feature, type LeafFeature } from '../feature';
 import { effectiveParentId } from '../hierarchy/effective-parent';
@@ -45,22 +41,23 @@ function isLeaf(feature: Feature): feature is LeafFeature {
 }
 
 /**
- * Build the same-layer shared-vertex adjacency graph for the leaf features
- * effective at a time. Nodes = every leaf id; edges = pairs of SAME-layer leaves
- * that co-cite a VertexId (a shared boundary). The reverse index reads only the
- * containers (ring vertexId lists), never coordinates (B177: 頂点表は読まれて
- * いなかったので引数から外した。存在しない頂点 id の引用でも辺が立つ現行仕様は
- * そのまま)。
+ * 指定した歴上点の末端地物から、同一階層の共有頂点による隣接グラフを構築する。
+ * 節点は全末端地物の ID である。辺は、同じ VertexId を引用し合う同一階層の末端地物の組である。
+ * 逆引きインデックスはコンテナ（リングの vertexId 一覧）だけを読み、座標は読まない。
+ * B177 により頂点表は使われていなかったため引数から外した。
+ * 存在しない頂点 ID を引用していても辺が張られる現行の仕様は維持している。
  */
 export function buildAdjacencyFromLeaves(
   features: readonly Feature[],
 ): AdjacencyGraph {
   const leaves = features.filter(isLeaf);
   const nodes: FeatureId[] = leaves.map((leaf) => leaf.id);
-  // その年に居る地物の全部（集約地物を含む）。上位領域は普通は集約地物なので、面だけから作ってはいけない。
+  // その年に存在する全地物（集約地物を含む）。上位領域は通常は集約地物なので、
+  // 末端地物だけから作ってはならない。
   const present = new Set<FeatureId>(features.map((f) => f.id));
 
-  // The effective parent per leaf (undefined => the top-level layer) — the same-layer edge gate.
+  // 各末端地物の実効的な上位領域（undefined は最上位の階層）。
+  // 同一階層かどうかを判定するための基準である。
   const layerOf = new Map<FeatureId, FeatureId | undefined>();
   for (const leaf of leaves) layerOf.set(leaf.id, effectiveParentId(leaf, present));
   const reverseIndex = leafReverseIndex(leaves);
@@ -68,8 +65,9 @@ export function buildAdjacencyFromLeaves(
 
   const edges: AdjacencyEdge[] = [];
   for (const refs of reverseIndex.values()) {
-    // The DISTINCT leaf ids citing this vertex (a leaf may cite it from several
-    // rings — dedupe so its own re-citation never becomes a self-edge / phantom).
+    // この頂点を引用している重複のない末端地物 ID の一覧。
+    // 1 つの末端地物が複数リングから引用する場合があるため、自己辺や余計な辺ができないよう重複を
+    // 除く。
     const owners: FeatureId[] = [];
     const seen = new Set<FeatureId>();
     for (const ref of refs) {
@@ -79,8 +77,8 @@ export function buildAdjacencyFromLeaves(
       owners.push(owner);
     }
     if (owners.length < 2) continue;
-    // Every SAME-layer pair among the co-citing leaves gets an undirected edge;
-    // buildAdjacencyGraph normalizes (sorts, dedupes, drops any self-edge).
+    // 同じ頂点を引用する末端地物のうち、同一階層のすべての組に無向辺を張る。
+    // 並べ替え・重複排除・自己辺の除去は buildAdjacencyGraph が行う。
     for (let i = 0; i < owners.length; i += 1) {
       for (let j = i + 1; j < owners.length; j += 1) {
         const a = owners[i];
@@ -94,7 +92,9 @@ export function buildAdjacencyFromLeaves(
   return buildAdjacencyGraph(nodes, edges);
 }
 
-/** 和や差分の判定とも、同じリングの引用表を使う。集める頂点を限定しても引用の採り方は変えない。 */
+/**
+ * 和や差分の判定でも同じリングの引用表を使う。対象の頂点を限定しても、引用の抽出方法は変えない。
+ */
 function leafReverseIndex(leaves: readonly LeafFeature[], onlyVertices?: ReadonlySet<VertexId>) {
   const containers: ContainerEntry[] = [];
   for (const leaf of leaves) for (const ring of leaf.shape.rings) {
@@ -114,7 +114,10 @@ function sameCitations(a: ReadonlySet<VertexId>, b: ReadonlySet<VertexId>): bool
   return true;
 }
 
-/** 重複した地物・リング、連結した鍵が衝突しうる id は、元の構築に任せる。 */
+/**
+ * 地物やリングが重複している場合や、連結したキーが衝突しうる ID を含む場合は、
+ * 通常の構築処理に任せる。
+ */
 function safeUniqueLeaves(features: readonly Feature[]): { present: ReadonlySet<FeatureId>; leaves: Map<FeatureId, LeafFeature> } | undefined {
   const seen = new Set<FeatureId>();
   const leaves = new Map<FeatureId, LeafFeature>();
@@ -133,7 +136,9 @@ function safeUniqueLeaves(features: readonly Feature[]): { present: ReadonlySet<
   return { present: seen, leaves };
 }
 
-/** 名前・色・座標だけの変更で同じ順の同じ形を読む場合、引用表を見ずに等しい。 */
+/**
+ * 名前・色・座標だけが変わり、同じ順序で同じ形状を持つ場合は、引用表を作らずに等しいと判定する。
+ */
 function sameOrderedInputs(a: readonly Feature[], b: readonly Feature[]): boolean {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) {
@@ -146,11 +151,14 @@ function sameOrderedInputs(a: readonly Feature[], b: readonly Feature[]): boolea
 }
 
 /**
- * B177: 後グラフを使い、前グラフを組まずに前後の隣り合いが等しいかを判定する。
- * 節点集合が違えば null。同じ節点では引用または実効上位領域の変わった末端に接する辺以外は変わらない。
- * それらの前の引用だけを逆引きし、後グラフの隣と照合する。辺を並べ替えたり署名を作ったりしない。
- * 等しければ後グラフを返し、異なれば null を返す。不整合な id の例では従来の前グラフを返す。
- * 前提: current は buildAdjacencyFromLeaves(after) で作られたグラフであること（ここでは検証しない）。
+ * B177: 変更後のグラフを使い、変更前のグラフを構築せずに前後の隣接関係が等しいかを判定する。
+ * 節点集合が異なる場合は null を返す。節点集合が同じ場合、頂点の引用または実効的な上位領域が
+ * 変わった末端地物に接する辺以外は変化しない。該当する変更前の引用だけを逆引きし、
+ * 変更後のグラフの隣接先と照合する。辺の並べ替えや署名の作成は行わない。
+ * 等しければ変更後のグラフを返し、異なれば null を返す。
+ * ID に不整合がある場合は従来どおり変更前のグラフを構築して返す。
+ * 前提として、current は buildAdjacencyFromLeaves(after) で作られたグラフであること（この関数内では
+ * 検証しない）。
  */
 export function adjacencyBeforeFromDelta(
   before: readonly Feature[], after: readonly Feature[], current: AdjacencyGraph,

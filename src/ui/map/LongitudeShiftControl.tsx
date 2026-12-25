@@ -1,13 +1,12 @@
-// Longitude shift widget (U18 / FR-12). UI layer: a React function component for
-// the業務 UI (技術方針 2.3). Presentational + callback-driven: the center-longitude
-// TRUTH lives in U16's session store (单一真实源); this widget renders the current
-// center, the preset buttons and the shift slider, and reports user intent via
-// callbacks. The store/wiring unit applies the shift to the camera (technique 5.17).
+// 経度シフトウィジェット（U18 / FR-12）。UI 層にあり、業務 UI 向けの React 関数コンポーネントである
+// （技術方針 2.3）。表示とコールバック駆動を担当する。中心経度の真の値は U16 のセッション
+// ストアにあり（単一の真実源）、このウィジェットは現在の中心、プリセットボタン、
+// シフトスライダーを描画し、利用者の操作をコールバックで通知する。
+// カメラへの反映はストアや配線の側で行う（教訓 5.17）。
 //
-// The zoom-dependent shift conversion is NOT done here — the widget reports a raw
-// shift操作量, and the wiring/domain (`applyLongitudeShift`) multiplies by zoom in
-// ONE place (教訓 5.16 倍率の二重適用防止). This widget never sees zoom, so it
-// cannot double-apply it.
+// ズームに応じたシフト量の変換はここでは行わない。このウィジェットは生のシフト操作量だけを返し、
+// 配線またはドメイン（`applyLongitudeShift`）が 1 か所でズーム倍率による除算を行う（教訓 5.16
+// 倍率の二重適用防止）。このウィジェットはズームを参照しないため、二重適用は起きない。
 
 import { useState } from 'react';
 
@@ -23,74 +22,70 @@ import {
 import { LONGITUDE_SHIFT_TEXT } from './strings';
 
 export interface LongitudeShiftControlProps {
-  /** Current continuous-scalar center longitude (from U16). */
+  /** 現在の連続した経度の中心値（U16 から受け取る）。 */
   readonly centerLon: number;
   /**
-   * Apply a shift操作量 (slider drag amount). The wiring multiplies by zoom and
-   * pushes the new center into the camera (教訓 5.16: zoom applied once, not here).
+   * シフト操作量（スライダーのドラッグ量）を適用する。配線側が呼ぶドメインの関数で操作量をズーム
+   * 倍率で割り、新しい中心をカメラに反映する（教訓 5.16、ズームはここでなく 1 回だけ適用する）。
    */
   readonly onShift: (shift: number) => void;
-  /** Jump the center to a longitude preset (0度中心 / 180度中心). */
+  /** 中心を経度プリセット（0度中心 / 180度中心）へ移動する。 */
   readonly onPreset: (preset: CenterLonPreset) => void;
   /**
-   * Jump the center to an ABSOLUTE longitude (HB3-1 裁定 2026-08-06: 直接入力)。
-   * The value is already parsed/folded by the domain (`parseAbsoluteCenterLon`);
-   * the wiring pushes it into the camera verbatim, same as a preset.
+   * 中心を絶対経度へ移動する（HB3-1 裁定 2026-08-06、直接入力）。
+   * 値はドメインの `parseAbsoluteCenterLon` で解析して範囲 [-180, 180) に収めた済みのものである。
+   * 配線側はプリセットと同様に、そのままカメラへ書き込む。
    */
   readonly onSetCenter: (centerLon: number) => void;
 }
 
-/** Slider半幅: the slider runs [−SHIFT_SLIDER_RANGE, +SHIFT_SLIDER_RANGE]. */
+/** スライダーの半幅。スライダーの範囲は [−SHIFT_SLIDER_RANGE, +SHIFT_SLIDER_RANGE] である。 */
 const SHIFT_SLIDER_RANGE = 10;
 
-// Compact preset labels for the上部バー (short visible text keeps the bar one row).
+// 上部バー用の短いプリセットラベル。表示文字列を短くしてバーを 1 行に収める。
 const PRESET_LABELS: Readonly<Record<CenterLonPreset, string>> = {
   [CENTER_LON_PRESET.PrimeMeridian]: LONGITUDE_SHIFT_TEXT.presetPrimeMeridian,
   [CENTER_LON_PRESET.Pacific]: LONGITUDE_SHIFT_TEXT.presetPacific,
 };
 
-// HB3-2→2026-07-12 実機FB: labels are the longitude values themselves (デーレ世界に
-// 地球の地名は存在しないため、基準経線は経度値で呼ぶ)。The action phrasing is kept
-// as the button's `title` tooltip so the 上部バー stays compact.
+// HB3-2→2026-07-12 実機フィードバック: デーレ世界には地球の地名が存在しないため、
+// 基準経線は経度値そのものをラベルにする。操作の説明文はボタンの `title` ツールチップに残し、
+// 上部バーを小さく保つ。
 const PRESET_TITLES: Readonly<Record<CenterLonPreset, string>> = {
   [CENTER_LON_PRESET.PrimeMeridian]: LONGITUDE_SHIFT_TEXT.presetPrimeMeridianTitle,
   [CENTER_LON_PRESET.Pacific]: LONGITUDE_SHIFT_TEXT.presetPacificTitle,
 };
 
-// HB3-1: the slider is a RELATIVE jog (momentary; snaps back to center on release), NOT
-// an absolute position — the numeric readout is the真値. Surfaced BOTH as the hidden hint
-// paragraph (a11y / regression) AND the slider's `title` tooltip so the compact上部バー
-// keeps the clarification without spending a row on it.
+// HB3-1: このスライダーは絶対位置ではなく相対的な移動操作用である（離すと中央に戻る）。
+// 真の値は数値表示である。上部バーの行数を増やさずにこの補足を伝えるため、非表示のヒント段落
+// （アクセシビリティおよび回帰確認用）とスライダーの `title` ツールチップの両方に出す。
 const SHIFT_HINT =
   LONGITUDE_SHIFT_TEXT.shiftHint;
 
-// HB3-1 (裁定 2026-08-06): absolute center-longitude input. Kept as ONE hint string
-// shared by the input and the commit button (`title` tooltips) so the compact上部バー
-// spends no visible row on the explanation.
+// HB3-1（裁定 2026-08-06）: 絶対経度入力のヒント。上部バーの行数を増やさないため、
+// 1 つの文字列を入力欄と確定ボタンの `title` ツールチップで共有する。
 const ABSOLUTE_HINT =
   LONGITUDE_SHIFT_TEXT.absoluteHint;
 
 export function LongitudeShiftControl(props: LongitudeShiftControlProps): JSX.Element {
   const { centerLon, onShift, onPreset, onSetCenter } = props;
 
-  // The slider is a MOMENTARY control whose truth is the center longitude, not the
-  // thumb. A native range drag fires many `change` events with ABSOLUTE thumb
-  // positions; if each were forwarded as a fresh relative shift they would SUM and
-  // over-shift (Codex medium #8). We instead remember the last thumb position and
-  // report only the DELTA since the previous event, so a continuous drag's reported
-  // shifts telescope to exactly the net thumb movement. The thumb snaps back to 0
-  // when the gesture ends (pointer up / blur) so the next drag starts from center.
+  // このスライダーは離すと中央に戻る一時的な操作部品であり、真の値はつまみの位置ではなく中心
+  // 経度である。ネイティブの range 入力のドラッグでは、絶対位置を伴う `change` イベントが何度も
+  // 発火する。各イベントをそのまま新しい相対シフトとして送ると、値が足し合わされて移動しすぎる
+  // （Codex medium #8）。そのため直前のつまみ位置を保持し、前回イベントからの差分だけを通知する。
+  // これにより、連続ドラッグで通知されるシフト量の合計が、正味のつまみ移動量と一致する。
+  // 操作が終わると（pointer up / blur）つまみは 0 に戻り、次のドラッグは中央から始まる。
   const [thumb, setThumb] = useState(0);
 
   const reset = (): void => {
     if (thumb !== 0) setThumb(0);
   };
 
-  // Absolute-input DRAFT text. The parse/fold rule lives in the domain
-  // (`parseAbsoluteCenterLon`, single source); `null` disables the commit action so
-  // an empty/invalid draft can never fire a jump. The draft is cleared after a
-  // commit: the readout above stays the ONLY truth of the current center (same
-  // philosophy as the momentary jog slider).
+  // 絶対経度入力で入力中の文字列。解析して範囲 [-180, 180) に収める規則はドメイン
+  // （`parseAbsoluteCenterLon`、単一の真実源）にある。解析結果が `null` の間は確定ボタンを
+  // 無効にし、空や不正な入力で移動が起きないようにする。確定後は入力欄をクリアする。
+  // 現在の中心の真の値は上の数値表示だけとする（離すと戻るスライダーと同じ方針）。
   const [absoluteDraft, setAbsoluteDraft] = useState('');
   const ime = useImeComposition();
   const parsedAbsolute = parseAbsoluteCenterLon(absoluteDraft);
@@ -107,11 +102,11 @@ export function LongitudeShiftControl(props: LongitudeShiftControlProps): JSX.El
         {LONGITUDE_SHIFT_TEXT.readoutPrefix}{formatCenterLonDisplay(centerLon)}
       </div>
 
-      {/* HB3-1: the slider is a RELATIVE jog (momentary; snaps back to center on
-          release), NOT an absolute position — that is why the thumb does not track
-          the center. The真値 is the numeric readout above. Kept in the DOM (a11y /
-          regression) but hidden in the compact上部バー (see shell.css); the same text
-          is on the slider's `title` so the clarification is one hover away. */}
+      {/* HB3-1: このスライダーは離すと中央に戻る相対的な移動操作用であり、絶対位置ではない。
+          つまみが中心に追従しないのはそのためである。真の値は上の数値表示である。
+          ヒントはアクセシビリティと回帰確認のため DOM に残すが、コンパクトな上部バーでは非
+          表示にする（shell.css を参照）。同じ文言をスライダーの `title` にも付けて、
+          マウスを重ねると確認できるようにしている。 */}
       <p className="longitude-shift__hint" data-testid="longitude-shift-hint">
         {SHIFT_HINT}
       </p>
@@ -130,8 +125,8 @@ export function LongitudeShiftControl(props: LongitudeShiftControlProps): JSX.El
           setThumb(next);
           if (delta !== 0) onShift(delta);
         }}
-        // End of gesture: snap the momentary thumb back to center so the truth stays
-        // the center longitude and the next drag is measured from 0 (受け入れ基準 14).
+        // 操作の終了。つまみを中央に戻し、真の値を中心経度に保つとともに、次のドラッグを 0 から
+        // 測れるようにする（受け入れ基準 14）。
         onPointerUp={reset}
         onPointerCancel={reset}
         onBlur={reset}
@@ -159,9 +154,8 @@ export function LongitudeShiftControl(props: LongitudeShiftControlProps): JSX.El
         ))}
       </div>
 
-      {/* HB3-1 (裁定 2026-08-06): absolute longitude jump — type a degree value and
-          commit with Enter or the 移動 button. Complements (does not replace) the
-          relative jog above. */}
+      {/* HB3-1（裁定 2026-08-06）: 絶対経度への移動。度数を入力し、Enter キーまたは「移動」
+          ボタンで確定する。上の相対移動スライダーを置き換えるのではなく補完する。 */}
       <div className="longitude-shift__absolute">
         <input
           type="number"
@@ -174,7 +168,7 @@ export function LongitudeShiftControl(props: LongitudeShiftControlProps): JSX.El
           onChange={(e) => setAbsoluteDraft(e.target.value)}
           {...ime.handlers}
           onKeyDown={(e) => {
-            // 数の欄だが、ほかの欄と同じに変換中の Enter は確定にしない。
+            // 数値の入力欄だが、ほかの入力欄と同様に変換中の Enter では確定しない。
             if (ime.isComposing(e)) return;
             if (e.key === 'Enter') commitAbsolute();
           }}

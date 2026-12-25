@@ -9,6 +9,7 @@ import { timePointYear } from '../../domain/time/time-point';
 import { createLiveAffiliationBinding } from '../consistency-binding';
 import { buildEmptyProject } from '../file-ops/save-context';
 import { featuresAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
+import { presentPreviewTrial } from './preview-decision';
 import { affiliationRecordPresentation } from './record-preview';
 import { REPARENT_CHOICE, ReparentOptionsDialog } from './ReparentOptionsDialog';
 import { useReparentTool } from './useReparentTool';
@@ -56,8 +57,8 @@ describe('B485: 確定の試しから作る名前入力前の置き場の予告'
       plan={result.current.plan} initialChoice={REPARENT_CHOICE.Create} initialParentId={null}
       eligibility={()=>null} message={null} committing={false}
       recordPreview={(decision,options)=>{
-        const trial=result.current.previewTrialWith(decision,options);
-        return trial===null?null:affiliationRecordPresentation(world,trial,calendar);
+        return presentPreviewTrial(result.current.previewTrialWith(decision,options),
+          trial=>affiliationRecordPresentation(world,trial,calendar));
       }}
       onConfirm={()=>{throw new Error('まだ確定しない');}} onCancel={()=>{}}
     />);
@@ -78,5 +79,40 @@ describe('B485: 確定の試しから作る名前入力前の置き場の予告'
     await waitFor(()=>expect(screen.getByTestId('reparent-preview')).not.toHaveTextContent(REPARENT_STRINGS.previewRecordsChecking));
     // 元の上位領域自身なら最上位への移動で変わるので、単に置き場を選んだ場合だけ消える。
     if(target!==fid('a')||placement!==fid('agg')) expect(recordLines().join('\n')).not.toContain(`「${name}」`);
+  });
+});
+
+describe('B663: 重なりの解決で止まる確定の予告',()=>{
+  it('試しの確定が重なりで止まるときは、確認できなかったとは表示せず、重なりの解決へ進むことを表示する',async()=>{
+    // p（1 枚の面）と、その中の y はもとから重なっている。x を p の下へ移すと、p の直轄領と y の重なりで止まる。
+    const p=leafTile('p',0,0,40,40), x=leafTile('x',-10,0,10,30), y=leafTile('y',20,0,20,40);
+    const world:DomainProject={...buildEmptyProject(),histories:[
+      history('p',[{year:1000,features:[p.feature],vertices:p.vertices}]),
+      history('x',[{year:1000,features:[x.feature],vertices:x.vertices}]),
+      history('y',[{year:1000,features:[y.feature],vertices:y.vertices}]),
+    ]};
+    const at=timePointYear(1150), live=createLiveAffiliationBinding({getRoot:()=>world});
+    const {result}=renderHook(()=>useReparentTool<DomainProject>({
+      resolveFeatures:()=>featuresAt(world,at),
+      resolveRecordedFeatures:()=>recordedFeaturesAt(world,at),
+      resolveStore:()=>verticesAt(world,at),
+      resolveReservedIds:()=>collectRawIds(world),anchorTime:()=>at,startProcess:live.startProcess,
+      readPreviewRoot:()=>world,onCommitted:()=>{throw new Error('まだ確定しない');},
+    }));
+    act(()=>result.current.start());
+    act(()=>result.current.pick(fid('x')));
+    render(<ReparentOptionsDialog
+      at={at}
+      features={featuresAt(world,at)} recordedFeatures={recordedFeaturesAt(world,at)}
+      plan={result.current.plan} initialChoice={REPARENT_CHOICE.Existing} initialParentId={fid('p')}
+      eligibility={()=>null} message={null} committing={false}
+      recordPreview={(decision,options)=>presentPreviewTrial(result.current.previewTrialWith(decision,options),
+        trial=>affiliationRecordPresentation(world,trial,calendar))}
+      onConfirm={()=>{throw new Error('まだ確定しない');}} onCancel={()=>{}}
+    />);
+    const preview=screen.getByTestId('reparent-preview');
+    await waitFor(()=>expect(preview).toHaveTextContent(REPARENT_STRINGS.previewRecordsNeedOverlapResolution));
+    expect(preview).not.toHaveTextContent(REPARENT_STRINGS.previewRecordsUnavailable);
+    expect(screen.getByTestId('reparent-options-confirm')).not.toBeDisabled();
   });
 });

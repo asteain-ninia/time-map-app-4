@@ -22,26 +22,27 @@ import {
   type E2eHarnessBridge,
 } from '../ipc/e2e-harness';
 
-// U15 — preload EXPOSER side (開発ガイド §5.33 / 受け入れ基準4,6).
+// U15: プリロードの公開側（開発ガイド §5.33、受け入れ基準 4, 6）。
 //
-// Runs under contextIsolation: true and sandbox: true. The ONLY surface that
-// crosses the bridge is the typed `TimeMapApi`: a minimal set of save / save-as
-// / load / drag-drop-load / configure-auto-save wrappers. The renderer never
-// sees a channel string nor a raw `fs` handle — it can only reach the file I/O
-// through these typed calls (FR-02 サンドボックス / 受け入れ基準6).
+// `contextIsolation: true` と `sandbox: true` の環境で動作する。
+// ブリッジを越えて公開するのは、型付きの `TimeMapApi` だけである。
+// 保存・別名で保存・読み込み・ドラッグ＆ドロップによる読み込み・自動保存設定の最小限のラッパーを
+// 提供する。レンダラーはチャネル文字列や生の `fs` ハンドルを参照できず、ファイル I/O にはこれらの型
+// 付き呼び出しだけを経由する（FR-02 サンドボックス、受け入れ基準 6）。
 //
-// SINGLE SOURCE OF TRUTH: the channel names and the argument/return types come
-// from `../ipc/contract`, the same module main's receiver imports. The exposure
-// test pins that `buildApi()` structurally satisfies `TimeMapApi` and uses the
-// contract channels, so renaming a channel on one side only fails a test.
+// 単一の真実源: チャネル名と引数・戻り値の型は、メインプロセスの受信側と同じ `../ipc/contract` から
+// 読み込む。公開テストでは、`buildApi()` が構造的に `TimeMapApi` を満たし、
+// コントラクトのチャネルを使うことを検証する。そのため、片側だけチャネル名を変更するとテストが
+// 失敗する。
 
-/** Build the typed API object that is exposed to the renderer. */
+/** レンダラーへ公開する型付き API オブジェクトを構築する。 */
 export function buildApi(): TimeMapApi {
-  // 所見2 [MED] onCloseRequest は **単一購読** に制限する（latest-wins）。この API 面が
-  // 覚えている「現在の close 要求リスナ」。複数の購読者が居ると各自が ACK と判定を送り、
-  // main は先着の判定で決めてしまう（未保存を握る購読者の allow:false が後着だと無視され
-  // fail-open し得る）。2 回目の登録は必ず 1 本目を解除してから貼るので、購読は常に最新の
-  // 1 本だけになり先勝ちを封じる。
+  // 所見 2 [MED]: `onCloseRequest` は単一購読に制限する（最新優先）。
+  // この変数は、この API が保持する現在の終了要求リスナーである。
+  // 複数の購読者がいるとそれぞれが受領確認（ACK）と判定を送り、メインプロセスは先に届いた判定を
+  // 採用する。未保存の変更を持つ購読者の `allow: false` が遅れて届くと無視され、
+  // 安全でない状態で終了し得る。2 回目の登録では必ず 1 つ目を解除してから登録し、
+  // 購読者を常に最新の 1 つだけに保つことで先着優先を防ぐ。
   let closeRequestListener: ((event: unknown, requestId: unknown) => void) | null = null;
 
   return {
@@ -53,22 +54,23 @@ export function buildApi(): TimeMapApi {
       ipcRenderer.invoke(IPC_CHANNEL.Load) as Promise<LoadResponse>,
     loadDropped: (droppedPath: string): Promise<LoadResponse> =>
       ipcRenderer.invoke(IPC_CHANNEL.LoadDropped, droppedPath) as Promise<LoadResponse>,
-    // UC1 round-2 保存宛先の遅延昇格: at the renderer's load commit point, echo the read's
-    // commitToken so main promotes currentPath ONLY for a load that reached the domain
-    // (read成功=即昇格を廃止 — 修復中止したファイルを Ctrl+S で上書きしない).
+    // UC1 round-2 の保存宛先の遅延昇格: レンダラー側の読み込み確定時点で、読み込み時の
+    // `commitToken` を送り返す。これによりメインプロセスは、ドメイン層まで到達した
+    // 読み込みについてのみ `currentPath` を更新する。読み込み成功で即座に更新する動作は廃止した。
+    // 修復を中止したファイルを Ctrl+S で上書きしないためである。
     commitLoadedPath: (token: string): Promise<boolean> =>
       ipcRenderer.invoke(IPC_CHANNEL.CommitLoadedPath, token) as Promise<boolean>,
-    // FR-04 ベースマップ差し替え: main opens the image dialog + reads the file; the
-    // renderer receives only the bytes (or null on cancel / read-failure).
+    // FR-04 ベースマップ差し替え: メインプロセスが画像ダイアログを開いてファイルを読み込む。
+    // レンダラーが受け取るのはバイト列だけである。キャンセルまたは読み込み失敗時は `null` が返る。
     openImage: (): Promise<Uint8Array | null> =>
       ipcRenderer.invoke(IPC_CHANNEL.OpenImage) as Promise<Uint8Array | null>,
     configureAutoSave: (config: AutoSaveConfig): Promise<ConfigureAutoSaveResponse> =>
       ipcRenderer.invoke(IPC_CHANNEL.ConfigureAutoSave, config) as Promise<ConfigureAutoSaveResponse>,
-    // One-way main→renderer event subscription. We wrap `ipcRenderer.on` so the
-    // renderer never receives the raw IpcRendererEvent (it gets a clean no-arg
-    // callback) and never touches a channel string. The returned Unsubscribe
-    // detaches the exact listener we registered (not removeAllListeners), so
-    // multiple subscribers — and unmount cleanup — are safe.
+    // メインプロセスからレンダラーへの一方向イベント購読。
+    // `ipcRenderer.on` をラップし、レンダラーに生の `IpcRendererEvent` やチャネル文字列を
+    // 触れさせない（コールバックは引数なしで呼ぶ）。返す `Unsubscribe` は `removeAllListeners`
+    // ではなく登録したリスナーだけを解除するため、複数購読者やアンマウント時の後始末でも安全に
+    // 動作する。
     onAutoSaveTick: (listener: () => void): Unsubscribe => {
       const wrapped = (): void => {
         listener();
@@ -78,29 +80,32 @@ export function buildApi(): TimeMapApi {
         ipcRenderer.removeListener(IPC_CHANNEL.AutoSaveTick, wrapped);
       };
     },
-    // FR-107 close ブリッジ: main の close 照会 → レンダラの未保存確認ガード → 応答。
-    // 一方向イベント (CloseRequest) で要求 ID を受け、ガードの判定を CloseResponse で
-    // **同じ ID を添えて** 返す（main は失効した応答を ID で捨てられる）。
+    // FR-107 終了ブリッジ: メインプロセスの終了照会を受け、レンダラーの未保存確認ガードを実行して
+    // 応答する。一方向イベント `CloseRequest` で要求 ID を受け取り、ガードの判定を `CloseResponse`
+    // で同じ ID とともに返す。メインプロセスは期限切れの応答を ID で破棄できる。
     //
-    // fail-closed の要: ガードが throw / reject しても **必ず** 応答する。応答しないと
-    // main は無応答扱いでタイムアウトを待つだけになり、ユーザーには「× が効かない」に
-    // 見える。例外時の判定は false（閉じない）— 例外で閉じる方向へ倒さない。
+    // 安全側（fail-closed）に倒す要点: ガードが例外を投げるか reject しても、必ず応答を返す。
+    // ACK の後の判定待ちには時間切れが無いため、応答しないとメインプロセスは待ち続け、
+    // 利用者には閉じるボタンが効かないように見える。例外時の判定は `false`（閉じない）とし、
+    // 例外によって閉じる方向には倒さない。
     onCloseRequest: (runGuard: () => Promise<boolean>): Unsubscribe => {
-      // 所見2: 単一購読を強制する。既存の close 要求リスナが居たら、新しいものを貼る前に
-      // 必ず解除する（latest-wins）。これで先勝ち allow:true / 二重 ACK・二重判定を防ぐ。
+      // 所見 2: 単一購読を強制する。既存の終了要求リスナーがあれば、新しいものを登録する前に必ず
+      // 解除する（最新優先）。これにより先着の `allow: true` や二重の ACK、二重判定を防ぐ。
       if (closeRequestListener !== null) {
         ipcRenderer.removeListener(IPC_CHANNEL.CloseRequest, closeRequestListener);
         closeRequestListener = null;
       }
       const wrapped = (_event: unknown, requestId: unknown): void => {
-        // main は必ず文字列 ID を送る。それ以外は照合できないので黙って捨てる。
+        // メインプロセスは必ず空でない文字列の ID を送る。それ以外は照合できないため、
+        // 何もせず破棄する。
         if (typeof requestId !== 'string' || requestId === '') return;
-        // 受領 ACK（判定と分離）: 判定を走らせる **前に・同期的に** 「生きた購読者が
-        // 居る」ことを main へ返す。この ACK は購読ラッパの中で送るので、届く = App が
-        // onCloseRequest を購読済み = 元 document が生きている、の証。main はこれで
-        // 「購読者不在」を短い ACK タイムアウトで検出し、生存中は誤って fail-open しない
-        // （close-guard.ts の ADR: 片方向 rendererLoaded ラッチの根治）。送信失敗は握る
-        // — ACK が届かなければ main は購読者不在として安全に処理する。
+        // 受領確認 ACK（判定とは分離）: 判定を実行する前に同期的に、有効な購読者が存在することを
+        // メインプロセスへ返す。この ACK は購読ラッパー内で送るため、到達したことは App が
+        // `onCloseRequest` を購読済みであり元のドキュメントが生存している証になる。
+        // メインプロセスは短い ACK タイムアウトで購読者不在を検出できるため、
+        // 生存中に誤って安全でない終了側（fail-open）へ倒さない（`close-guard.ts` の ADR: 片方向
+        // `rendererLoaded` ラッチの根治）。送信失敗は無視する。
+        // ACK が届かなければメインプロセスは購読者不在として安全に処理する。
         void ipcRenderer.invoke(IPC_CHANNEL.CloseAck, { requestId }).catch(() => undefined);
         void (async (): Promise<void> => {
           let allow = false;
@@ -112,8 +117,9 @@ export function buildApi(): TimeMapApi {
           try {
             await ipcRenderer.invoke(IPC_CHANNEL.CloseResponse, { requestId, allow });
           } catch {
-            // 応答の送信自体が失敗した（ウィンドウ破棄中など）: main 側はタイムアウトで
-            // fail-closed に倒れる。ここで再送すると二重応答になるので何もしない。
+            // 応答の送信自体が失敗した場合（ウィンドウ破棄中など）は、メインプロセスは判定を受け
+            // 取れず、閉じない側（fail-closed）のままになる。
+            // ここで再送すると二重応答になるため何もしない。
           }
         })();
       };
@@ -121,31 +127,36 @@ export function buildApi(): TimeMapApi {
       ipcRenderer.on(IPC_CHANNEL.CloseRequest, wrapped);
       return () => {
         ipcRenderer.removeListener(IPC_CHANNEL.CloseRequest, wrapped);
-        // 自分がまだ現行リスナなら参照を落とす（別の購読に置き換わっていれば触らない）。
+        // 自身がまだ現在のリスナーである場合だけ参照をクリアする。
+        // 別の購読に置き換わっていれば触らない。
         if (closeRequestListener === wrapped) closeRequestListener = null;
       };
     },
-    // Diagnostic-log append (FR-117 / FR-02). Fire the record over the shared
-    // AppendLog channel; main persists it to a LOCAL JSONL file. Best-effort — the
-    // renderer sink swallows any rejection so an error-logging path never crashes.
+    // 診断ログの追記（FR-117、FR-02）。共有の `AppendLog` チャネル経由で記録を送り、
+    // メインプロセスがローカルの JSONL ファイルへ永続化する。
+    // ベストエフォートであり、レンダラー側の送信先は reject を無視するため、
+    // ログ出力経路がクラッシュの原因になることはない。
     appendLog: (record: DiagnosticLogRecord): Promise<void> =>
       ipcRenderer.invoke(IPC_CHANNEL.AppendLog, record) as Promise<void>,
-    // アプリ側の設定（userData の JSON 1 枚）。プロジェクトの中身とは無関係で、
-    // 初回起動のガイドを二度と出さない、のような **この PC の覚え書き**だけを置く。
+    // アプリ側の設定（`userData` 配下の JSON ファイル 1 つ）。
+    // プロジェクトの内容とは無関係で、初回起動ガイドを再表示しないといった、
+    // この PC 上の記録だけを保存する。
     readAppPrefs: (): Promise<AppPrefs> =>
       ipcRenderer.invoke(IPC_CHANNEL.ReadAppPrefs) as Promise<AppPrefs>,
     writeAppPrefs: (patch: Partial<AppPrefs>): Promise<AppPrefsWriteResult> =>
       ipcRenderer.invoke(IPC_CHANNEL.WriteAppPrefs, patch) as Promise<AppPrefsWriteResult>,
-    // 増分 8D: 世代の一覧と、一覧の id で開く口。描画プロセスはパスを一切扱わない
-    // （一覧は id しか運ばず、開くときも id しか渡せない）。頼み方は「元のファイルを選ばせる」
-    // の真偽だけで、ここで組み立て直す（描画プロセスの物をそのまま渡さない）。
+    // 増分 8D: 世代の一覧取得と、一覧の `id` による開く操作。
+    // レンダラーはファイルパスを一切扱わず、一覧も開く操作も `id` だけを使う。
+    // 依頼内容は「元のファイルを選ばせる」の真偽値だけであり、レンダラーから受け取った
+    // オブジェクトをそのまま渡さず、ここで組み立て直す。
     listBackups: (request?: BackupListRequest): Promise<BackupListing> =>
       (request?.pickSource === true
         ? ipcRenderer.invoke(IPC_CHANNEL.ListBackups, { pickSource: true })
         : ipcRenderer.invoke(IPC_CHANNEL.ListBackups)) as Promise<BackupListing>,
     openBackup: (id: string): Promise<LoadResponse> =>
       ipcRenderer.invoke(IPC_CHANNEL.OpenBackup, id) as Promise<LoadResponse>,
-    // 増分 8D の手直し: 地物数を後から埋める・1 回の終わり・数だけ・新規。
+    // 増分 8D の修正: 世代の地物数の遅延取得、選択操作の終了、件数取得、保存先の解除（新規作成
+    // 用）。
     countBackupFeatures: (id: string): Promise<number | null> =>
       ipcRenderer.invoke(IPC_CHANNEL.CountBackupFeatures, id) as Promise<number | null>,
     endBackupChoice: (): Promise<void> =>
@@ -162,12 +173,12 @@ const api: TimeMapApi = buildApi();
 contextBridge.exposeInMainWorld('timeMapApi', api);
 
 /**
- * E2E 専用ブリッジ（src/shell/ipc/e2e-harness.ts）。main が E2E_TEST=1 のときだけ
- * additionalArguments で積む旗が `argv` にある場合に限り、`timeMapE2E` を公開する。
- * 公開するのは「ハーネスが有効」という印だけで I/O は一切持たない（読み込みは renderer 側が
- * 既存の typed IPC を通す）。本番ビルドでは旗が無いので、この関数は何も公開しない。
- * `expose` を引数に取るのは、テストで contextBridge をフェイクに差し替えて両側を固定するため。
- * 戻り値は公開したかどうか。
+ * E2E 専用ブリッジ（`src/shell/ipc/e2e-harness.ts`）。メインプロセスが `E2E_TEST=1` のときだけ
+ * `additionalArguments` で渡すフラグが `argv` に含まれる場合に限り、`timeMapE2E` を公開する。
+ * 公開するのはハーネスが有効であるという印だけで、I/O は一切持たない。
+ * 読み込みはレンダラー側が既存の型付き IPC を経由する。本番ビルドではフラグが無いため、
+ * この関数は何も公開しない。テストで `contextBridge` をフェイクに差し替えて両側を検証できるよう、
+ * `expose` を引数に取る。戻り値は公開したかどうかである。
  */
 export function exposeE2eHarnessIfRequested(
   argv: readonly string[],
@@ -178,8 +189,8 @@ export function exposeE2eHarnessIfRequested(
   return true;
 }
 
-// sandbox 付き preload でも `process.argv` は Electron が提供する（additionalArguments は
-// ここに積まれる）。旗が無ければ何もしない。
+// sandbox 付きプリロードでも `process.argv` は Electron から提供され、`additionalArguments`
+// がここに格納される。フラグが無ければ何もしない。
 exposeE2eHarnessIfRequested(process.argv, (key, value) => {
   contextBridge.exposeInMainWorld(key, value);
 });

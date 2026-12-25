@@ -28,6 +28,7 @@ import {
   buildWeldIndex,
   EMPTY_WELD_INDEX,
   resolveWeld,
+  ringRevisitsCoordinate,
   vertexCoordKey,
   weldRingVertices,
   type WeldIndex,
@@ -239,5 +240,41 @@ describe('weldRingVertices minted-body exactness (Sol review #6)', () => {
     );
     expect(out[0]!.coordinate.lon).toBe(-180);
     expect(out[0]!.coordinate.lat).toBe(10);
+  });
+});
+
+describe('ringRevisitsCoordinate — 1 つの輪が、畳むと同じ座標を 2 回持つか（B296・B665）', () => {
+  const ring = (points: readonly (readonly [number, number])[]) => points.map(([lon, lat]) => createCoordinate(lon, lat));
+
+  it('両端が経度 -180 度と +180 度の輪は、両端が同じ鍵になる', () => {
+    const band = ring([[-180, -70], [0, -70], [180, -70], [180, -90], [0, -90], [-180, -90]]);
+    expect(ringRevisitsCoordinate([[band]])).toBe(true);
+  });
+
+  it('連続の経度で 360 度離れた 2 点（-120 度と 240 度）も同じ鍵になる', () => {
+    const band = ring([[-120, 10], [60, 10], [240, 10], [240, 0], [60, 0], [-120, 0]]);
+    expect(ringRevisitsCoordinate([[band]])).toBe(true);
+  });
+
+  it('東の端が経度 180 度の手前で止まる輪と、両端の緯度が違う輪は当たらない', () => {
+    const short = ring([[-180, -70], [0, -70], [179.99999, -70], [179.99999, -90], [0, -90], [-180, -90]]);
+    const skewed = ring([[-180, -70], [0, -70], [180, -71], [180, -89], [0, -90], [-180, -90]]);
+    expect(ringRevisitsCoordinate([[short]])).toBe(false);
+    expect(ringRevisitsCoordinate([[skewed]])).toBe(false);
+  });
+
+  it('輪ごとに見る。外周と穴、領土と領土が 1 点で接する形は当たらない', () => {
+    const outer = ring([[0, 0], [20, 0], [20, 20], [0, 20], [0, 10]]);
+    const hole = ring([[0, 10], [5, 12], [5, 8]]);
+    const left = ring([[0, 0], [10, 0], [10, 10], [0, 10]]);
+    const right = ring([[10, 10], [20, 10], [20, 20], [10, 20]]);
+    expect(ringRevisitsCoordinate([[outer, hole]])).toBe(false);
+    expect(ringRevisitsCoordinate([[left], [right]])).toBe(false);
+  });
+
+  it('穴の輪が同じ座標を 2 回持つ形も当たる', () => {
+    const outer = ring([[-180, -60], [0, -60], [179, -60], [179, -90], [-180, -90]]);
+    const hole = ring([[-180, -70], [0, -70], [180, -70], [180, -80], [0, -80], [-180, -80]]);
+    expect(ringRevisitsCoordinate([[outer, hole]])).toBe(true);
   });
 });

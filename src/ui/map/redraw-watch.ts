@@ -1,35 +1,33 @@
-// UI (map): WHICH session-state changes must trigger a Canvas re-composite.
+// UI（地図）: Canvas の再合成が必要になるセッション状態の変更対象を定義する。
 //
-// WHY THIS FILE EXISTS (教訓 5.35 / 5.7 — 結線漏れの再発防止):
-// The Canvas subscribes to the session store OFF the React render path (技術方針 2.3 /
-// 2.5) and re-reads its host getters (`committedFeatures` / `editHandles` / `gridStyle`
-// …) on every scheduled composite. The subscription therefore needs a WATCH set: the
-// state values whose change means "the next frame would look different". That set used
-// to be a hand-maintained列 of `let prevX` variables inside the composition root, and it
-// DRIFTED from what the getters actually read — twice:
+// このファイルがある理由（教訓 5.35 / 5.7: 結線漏れの再発防止）。
+// Canvas は React の描画経路の外でセッションストアを購読し（技術方針 2.3 / 2.5）、
+// 描画のたびにホスト側のゲッター（`committedFeatures` / `editHandles` / `gridStyle` など）を
+// 読み直す。そのため購読処理には、変化したら次のフレームの見た目が変わる状態値の監視対象が
+// 必要になる。以前は構成ルート内に `let prevX` の変数を手作業で並べていたため、
+// ゲッターが実際に読む値と 2 回食い違った。
 //
-//   - FR-13 グリッド (spacing / color / opacity / visible) was read by `gridStyle` but not
-//     watched, so a panel change was invisible until an unrelated input moved;
-//   - FR-80/82 頂点選択 (`selection.vertexIds` / `transient`) was read by `editHandles`
-//     but not watched. Selecting a vertex does NOT change `activeFeature` (the U22
-//     reducer's HIT_KIND.Vertex branch deliberately leaves it alone — FR-82 even has a
-//     distinct「頂点選択コンテキスト地物」state), so on a feature that was already active
-//     EVERY watched value stayed identical → early return → no redraw → the selection
-//     ring appeared only once some other input happened to move.
+// - FR-13 グリッド（spacing / color / opacity / visible）は `gridStyle` が読んでいたのに
+//   監視されておらず、他の入力が動くまでパネルでの変更が画面に出なかった。
+// - FR-80/82 頂点選択（`selection.vertexIds` / `transient`）は `editHandles` が読んでいたのに
+//   監視されていなかった。頂点を選択しても `activeFeature` は変わらない（U22 リデューサーの
+//   `HIT_KIND.Vertex` 分岐は意図的に変更せず、FR-82 には独立した「頂点選択コンテキスト地物」
+//   状態がある）。そのため既にアクティブな地物の上では監視値がすべて同じままになり、
+//   早期リターンして再描画されず、他の入力が動くまで選択リングが表示されなかった。
 //
-// The fix is structural, not another `let`: the watch set is ONE pure function, unit
-// tested, and the discipline is stated once — **every value a host getter reads must
-// appear here**. A pure function is also the only form this can be regression-tested in
-// (the composition root needs a real Canvas to mount).
+// 変数を足すのではなく、監視対象を 1 つの純粋関数にまとめて単体テストで検証する構造にした。
+// 規約は「ホスト側のゲッターが読む値はすべてここに含める」の 1 点である。
+// 構成ルートのマウントには実物の Canvas が必要なため、純粋関数にしておくことで初めて回帰テストが
+// 可能になる。
 //
-// COMPARISON RULE: identity (`===`). The store swaps each slice WHOLESALE and never
-// mutates one in place (see the identity-stability note in `state/store.ts`), so a
-// reference match IS a value match; scalars compare by value. A value-equal but
-// reference-new slice costs one redundant (idempotent) composite — never a missed one.
+// 比較規則は参照の同一性（`===`）である。ストアは各スライスを丸ごと差し替えて内部を直接
+// 書き換えないため（`state/store.ts` の参照安定性に関する注釈を参照）、参照の一致は値の一致を
+// 意味する。スカラー値は値で比較する。値は同じで参照だけが新しいスライスでは、
+// 冪等な再合成が 1 回余計に走るだけで、描画が抜けることはない。
 //
-// PURITY: reads only; allocates one fresh array per call.
+// 純粋性: 読み取りのみを行い、呼び出しごとに新しい配列を 1 つ割り当てる。
 
-/** The U22 selection value the watch needs (structural slice, 教訓 5.34 契約越し). */
+/** 監視に必要な U22 選択状態の値（構造的スライス。教訓 5.34 契約越し）。 */
 export interface RedrawWatchSelection {
   readonly activeFeature: unknown;
   readonly vertexIds: unknown;
@@ -38,32 +36,32 @@ export interface RedrawWatchSelection {
 }
 
 /**
- * The session-state slice the Canvas redraw decision reads. A STRUCTURAL slice so the
- * function is testable without the whole store and cannot silently depend on unrelated
- * state (教訓 5.34). Values are `unknown` on purpose: this module compares them, it never
- * interprets them.
+ * Canvas の再描画判定が参照するセッション状態のスライス。
+ * ストア全体無しでテストでき、無関係な状態に暗黙に依存しないよう構造的スライスにしている
+ * （教訓 5.34）。このモジュールは値を比較するだけで解釈しないため、意図的に `unknown`
+ * 型にしている。
  */
 export interface RedrawWatchInput {
   readonly domain: unknown;
   readonly currentTime: unknown;
   /**
-   * The whole U22 selection value (FR-79 / FR-80 / FR-82). Watched WHOLESALE — not just
-   * `activeFeature` — because `editHandles` reads the vertex set / owner / transient and
-   * those change without the active feature changing. Watching the whole value is what
-   * makes a future getter that reads any other selection field safe by construction.
+   * U22 の選択状態全体（FR-79 / FR-80 / FR-82）。`activeFeature` だけでなく丸ごと監視する。
+   * `editHandles` は頂点集合・所有者・一時状態を読んでおり、これらはアクティブ地物が変わらなくても
+   * 変化するためである。全体を監視しておけば、将来ほかの選択フィールドを読むゲッターを追加しても
+   * 安全である。
    */
   readonly selection: RedrawWatchSelection;
-  /** The `selection.activeFeature` mirror (kept explicit: several getters read it). */
+  /** `selection.activeFeature` の写し。複数のゲッターが参照するため明示的に残している。 */
   readonly activeFeature: unknown;
   readonly mode: unknown;
-  /** HB3-6/18: 編集ハンドルは専用オーバーレイ系ツール中は描かれない → ツールも watch. */
+  /** HB3-6/18: 専用オーバーレイ系ツール中は編集ハンドルを描かないため、ツールも監視する。 */
   readonly activeTool: unknown;
   readonly displayControl: unknown;
-  /** FR-13 / K-6: グリッドのセッション限りの上書き（上部バーのトグルが書く）。 */
+  /** FR-13 / K-6: グリッド表示のセッション限り上書き。上部バーのトグルが書き込む。 */
   readonly gridVisibleOverride: unknown;
-  /** 増分 8E（G-12）: 赤道・0 度・180 度の強調（`gridStyle` が読む）。 */
+  /** 増分 8E（G-12）: 赤道・0 度・180 度の強調表示。`gridStyle` が読む。 */
   readonly gridEmphasisVisible: unknown;
-  /** FR-113 表示フィルタ (種別/深度/個別非表示/不透明度). */
+  /** FR-113 表示フィルタ（種別 / 深度 / 個別非表示 / 不透明度）。 */
   readonly filter: unknown;
   readonly projectSettings: {
     readonly areaLabelOccupancyThreshold: unknown;
@@ -73,18 +71,20 @@ export interface RedrawWatchInput {
     readonly gridVisible: unknown;
   };
   readonly appSettings: {
-    /** FR-110 表示上限: `editHandles` gates the whole handle path on it (即時反映). */
+    /**
+     * FR-110 表示上限。`editHandles` がハンドル処理全体の実行可否をこの値で判定する（即時反映）。
+     */
     readonly vertexMarkerCap: unknown;
   };
 }
 
 /**
- * The ordered watch values for one state. Compare two of these with
- * {@link redrawWatchChanged} to decide whether a composite is needed.
+ * ある状態に対する監視対象値の配列を固定順で返す。再合成が必要かどうかは、2 つの配列を
+ * {@link redrawWatchChanged} で比較して判定する。
  *
- * INVARIANT (the discipline this module exists to hold): every value a Canvas host getter
- * reads appears in this array. Adding a getter read without adding it here reproduces the
- * FR-13 / FR-80 class of bug — a change the user made that never reaches the pixels.
+ * 不変条件（このモジュールが守る規約）: Canvas のホスト側ゲッターが読む値はすべてこの配列に含める。
+ * ここに追加せずにゲッターからの読み取りだけを増やすと、利用者の変更が画面に反映されない FR-13 /
+ * FR-80 と同じ種類の不具合が再発する。
  */
 export function redrawWatch(s: RedrawWatchInput): readonly unknown[] {
   return [
@@ -108,10 +108,11 @@ export function redrawWatch(s: RedrawWatchInput): readonly unknown[] {
 }
 
 /**
- * `true` when any watched value changed identity (`!==`) — i.e. the next composite could
- * differ, so a redraw must be scheduled. Both arrays come from {@link redrawWatch}, so
- * they always have the same fixed length; a length mismatch is treated as changed rather
- * than silently comparing a prefix (教訓 5.18 absence-not-crash).
+ * いずれかの監視値が同一性比較（`!==`）で変化していれば `true` を返す。
+ * 次の再合成結果が変わり得るため、再描画を予約する必要がある。
+ * 両方の配列は {@link redrawWatch} が返すため常に同じ固定長である。
+ * 長さが食い違った場合は先頭部分だけを比較せず、変化ありとして扱う（教訓 5.18: 値の欠落で異常
+ * 終了させない）。
  */
 export function redrawWatchChanged(
   prev: readonly unknown[],

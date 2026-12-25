@@ -62,6 +62,8 @@ import {
   longEdgeViolationsIntroduced,
   ringShapeViolationsIntroduced,
   tagRejectionOperation,
+  vertexRevisitViolationsIntroduced,
+  type EditOperation,
   type LongEdgeHints,
 } from './ring-hierarchy-gate';
 import { type DomainRoot, type DomainRootAccess, calendar } from './consistency-context';
@@ -384,10 +386,12 @@ interface LiveBindingOptions<Snapshot> {
    */
   readonly portsFor?: (proposal: EditProposal<Snapshot>) => ConsistencyPorts<DomainRoot, Snapshot>;
   /**
-   * 確定の断りを「この形を確定しませんでした…」にする（追加・分割・穴あけ・結合。{@link withCreateRefusalMessage}）。
+   * 確定の断りを「この形を確定しませんでした…」にする（追加・分割・穴あけ・結合。{@link withShapeRefusalMessage}）。
    * 解決の画面の断りは、どの道具でも {@link resolutionRejectionMessage} の文。
    */
   readonly createRefusal?: boolean;
+  /** 確定の断りを「所属を変更しませんでした…」にする（所属変更）。 */
+  readonly affiliationRefusal?: boolean;
   /**
    * 確定が、直した地物（提案の `featureId`）の止まる年から先の記録を確定の前のまま残す束ね（編集・形を変える編集・分割・穴あけ。
    * 上位領域が終わった後の年の直轄領を直す確定。`domain/affiliation/dissolved-direct-domain.ts` の `editDissolvedAt`）。
@@ -443,10 +447,14 @@ function assembleLiveBinding<Snapshot>(
   // 食い違いの関門で断った文は、どの束ねでも `message` に入れて返す。道具は `message` を
   // そのまま出すので、ここで入れないと、追加・分割・穴あけ・結合・所属変更の最初の確定では
   // 一般の制約違反の文だけになり、どの地物のどの年で食い違うかが伝わらない（B426 の審査）。
+  const refusal =
+    options.createRefusal === true ? EDIT_OPERATION.Create
+    : options.affiliationRefusal === true ? EDIT_OPERATION.Affiliation
+    : undefined;
   const finish =
-    options.createRefusal === true
-      ? (result: ProcessResult<DomainRoot>) => withCreateRefusalMessage(withDivergenceRefusalMessage(result))
-      : withDivergenceRefusalMessage;
+    refusal === undefined
+      ? withDivergenceRefusalMessage
+      : (result: ProcessResult<DomainRoot>) => withShapeRefusalMessage(withDivergenceRefusalMessage(result), refusal);
   const stopOf = (proposal: EditProposal<Snapshot>): StopOf | undefined =>
     options.stopsWhereEditedStays === true
       ? stopWhereEditedStays(access.getRoot(), proposal.featureId, proposal.anchorTime)
@@ -536,13 +544,14 @@ function withDivergenceRefusalMessage(result: ProcessResult<DomainRoot>): Proces
 }
 
 /**
- * 追加・分けるの確定が形の関門（`checkBeforeCommit`）で断られたとき、文を「この形を確定しませんでした…」にする。
+ * 追加・分ける・所属変更の確定が形の関門（`checkBeforeCommit`）で断られたとき、文を、その確定の言い方にする
+ * （追加・分けるは「この形を確定しませんでした…」、所属変更は「所属を変更しませんでした…」）。
  * 道具は `message` をそのまま出すので、ここで決める（「動かした形を…」は頂点の道具の文）。関門の違反でなければ
  * そのまま返す。
  */
-function withCreateRefusalMessage(result: ProcessResult<DomainRoot>): ProcessResult<DomainRoot> {
+function withShapeRefusalMessage(result: ProcessResult<DomainRoot>, operation: EditOperation): ProcessResult<DomainRoot> {
   if (result.status !== PROCESS_STATUS.Rejected || !isRingHierarchyRejection(result)) return result;
-  const tagged = tagRejectionOperation(result, EDIT_OPERATION.Create);
+  const tagged = tagRejectionOperation(result, operation);
   return { ...tagged, message: editRejectionMessage(tagged) };
 }
 
@@ -837,9 +846,12 @@ export const createLiveAffiliationBinding: CreateLiveAffiliationBinding = (acces
     applyProposal: (current, proposal) => applyAffiliationProposal(current, proposal, calendar),
     checkTime: checkTimeOver,
     checkConstraints,
+    // 上位領域にする面の東の端と西の端が同じ位置で重なっていると、直轄領の外周が同じ頂点を 2 回参照する（B665）。
+    // 輪の傷の検査は通さない（もとから自己交差している面を上位領域にできなくなる）。
+    checkBeforeCommit: (finalState) => vertexRevisitViolationsIntroduced(access.getRoot(), finalState),
     detectSpatial: () => [],
     applyResolution: () => undefined,
     makeCommand: labelledMakeCommand(UI_COMMAND_LABEL.Affiliation),
   };
-  return assembleLiveBinding(access, ports);
+  return assembleLiveBinding(access, ports, { affiliationRefusal: true });
 };

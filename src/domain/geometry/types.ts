@@ -1,54 +1,53 @@
-// U06 geometry primitives — shared multi-polygon shape model.
+// U06 の幾何プリミティブ。共通のマルチポリゴン形状モデルを定義する。
 //
-// The boolean-op wrappers (./boolean-ops) and the invariant checker
-// (./invariants) operate on a *multi-polygon* model that can hold several
-// polygons, each with an outer ring plus any number of hole rings. This mirrors
-// `polygon-clipping`'s `MultiPolygon` (ring = array of [lon, lat] pairs) but is
-// expressed in domain terms so callers never touch the library's tuple shape
-// directly (spec §実装方針「ライブラリへの呼び出しを本ユニットのラッパに一元化」).
+// 集合演算のラッパー（./boolean-ops）と不変条件の検査処理（./invariants）は、
+// 複数のポリゴンを保持できるマルチポリゴンモデルを扱う。
+// 各ポリゴンは外周リングと任意の数の穴リングを持つ。これは `polygon-clipping` の `MultiPolygon`
+// （[lon, lat] の配列によるリング）に対応するが、呼び出し側がライブラリのタプル形式を直接扱わなくて
+// 済むよう、ドメインの型で表現している（仕様 §実装方針「ライブラリへの呼び出しを本ユニットの
+// ラッパに一元化」）。
 //
-// 教訓5.1 (集合演算は複数片を返す前提): the type is multi-polygon at every public
-// boundary; we never collapse a result down to a single polygon/ring, and never
-// keep only the first piece. An *empty* multi-polygon (no pieces at all) is a
-// legal value, not an error (教訓5.18: 空配列は真値).
+// 教訓 5.1（集合演算は複数片を返す前提）に従い、公開境界の型はすべてマルチポリゴンとする。
+// 結果を単一のポリゴンやリングに縮約したり、先頭の 1 片だけを残したりしない。
+// 空のマルチポリゴン（片が 1 つも無い状態）もエラーではなく正当な値である（教訓 5.18: 空配列は真
+// 値）。
 //
-// Coordinates flow in as U03 `WorldCoordinate`s (continuous longitude). Callers
-// that cross the world seam pass coordinates already unwrapped by U05
-// (`unwrapRing`) — this unit does not re-implement seam logic (単一真実源).
+// 座標は U03 の `WorldCoordinate`（連続した経度）として受け取る。
+// 日付変更線をまたぐ場合は、呼び出し側が U05 の `unwrapRing` で経度を連続した値に直した座標を渡す。
+// U06 では日付変更線まわりの処理を再実装しない（単一の真実源）。
 
 import type { WorldCoordinate } from '../coordinate';
 
 /**
- * A closed ring as an ordered list of world coordinates. The ring is implicitly
- * closed (first vertex is NOT repeated as the last); callers and the library
- * adapter handle the closing edge. May describe an outer boundary or a hole,
- * depending on its position within a {@link GeoPolygon}.
+ * 順序付けられた世界座標のリストで表す閉じたリング。暗黙的に閉じたものとして扱い、
+ * 先頭頂点を末尾に繰り返さない。クロージング線は呼び出し側とライブラリのアダプターで扱う。
+ * {@link GeoPolygon} 内での位置に応じて、外周または穴を表す。
  */
 export type GeoRing = readonly WorldCoordinate[];
 
 /**
- * A single polygon: index 0 is the outer (territory) ring, indices 1.. are hole
- * rings punched into it. This matches `polygon-clipping`'s polygon convention so
- * the adapter is a straight value mapping.
+ * 単一のポリゴン。インデックス 0 が外周（領土リング）、インデックス 1 以降がそこに開けられた穴
+ * リングである。`polygon-clipping` のポリゴン規約と一致するため、アダプターではそのまま値を対応
+ * 付けられる。
  */
 export type GeoPolygon = readonly GeoRing[];
 
 /**
- * A multi-polygon: several disjoint polygons, each with its own outer ring and
- * holes. The single shape model used at every public boundary of this unit so a
- * boolean op can return all of its pieces (教訓5.1).
+ * マルチポリゴン。互いに重ならない複数のポリゴンからなり、それぞれが外周リングと穴リングを持つ。
+ * 集合演算がすべての片を返せるよう、U06 のすべての公開境界でこの単一の形状モデルを使う
+ * （教訓 5.1）。
  */
 export type GeoMultiPolygon = readonly GeoPolygon[];
 
-/** The empty multi-polygon: a legal value meaning "no area" (教訓5.18). */
+/** 空のマルチポリゴン。「面積なし」を表す正当な値である（教訓 5.18）。 */
 export const EMPTY_MULTI_POLYGON: GeoMultiPolygon = [];
 
-/** True iff the multi-polygon holds no polygon pieces (decided by length). */
+/** マルチポリゴンがポリゴン片を 1 つも含まない場合に真を返す。長さで判定する。 */
 export function isMultiPolygonEmpty(mp: GeoMultiPolygon): boolean {
   return mp.length === 0;
 }
 
-/** Total number of rings across every polygon piece (outer + holes). */
+/** すべてのポリゴン片に含まれるリングの総数（外周と穴の合計）。 */
 export function countRings(mp: GeoMultiPolygon): number {
   let n = 0;
   for (const poly of mp) n += poly.length;

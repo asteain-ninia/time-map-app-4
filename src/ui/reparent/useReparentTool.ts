@@ -51,7 +51,12 @@ import {
 } from '../../domain/editing/apply-affiliation-proposal';
 
 import { REPARENT_STRINGS } from './strings';
-import { structuralKey, type ReparentCommitOptions } from './preview-decision';
+import {
+  PREVIEW_NEEDS_OVERLAP_RESOLUTION,
+  structuralKey,
+  type PreviewNeedsOverlapResolution,
+  type ReparentCommitOptions,
+} from './preview-decision';
 
 import type {
   ResolveFeatures,
@@ -269,7 +274,14 @@ export interface UseReparentToolActions<S> {
     decision: ParentDecision,
     options?: ReparentCommitOptions,
   ) => boolean;
-  readonly previewTrialWith: (decision: ParentDecision, options?: ReparentCommitOptions) => ReparentPreviewTrial<S> | null;
+  /**
+   * 確定を試す。確定まで進めば提案と結果を、重なりの解決で止まれば {@link PREVIEW_NEEDS_OVERLAP_RESOLUTION} を、
+   * 断られる・試せないなら null を返す。
+   */
+  readonly previewTrialWith: (
+    decision: ParentDecision,
+    options?: ReparentCommitOptions,
+  ) => ReparentPreviewTrial<S> | PreviewNeedsOverlapResolution | null;
   readonly discardPreview: () => void;
 }
 
@@ -586,7 +598,7 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
   const previewTrialWith = useCallback((
     decision: ParentDecision,
     commitOptions?: ReparentCommitOptions,
-  ): ReparentPreviewTrial<S> | null => {
+  ): ReparentPreviewTrial<S> | PreviewNeedsOverlapResolution | null => {
     previewTrial.current = null;
     if (targetIds.length === 0) return null;
     const root = readPreviewRoot?.();
@@ -597,6 +609,8 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
       const proposal = prepareProposal(targetIds,decision,commitOptions,mintTime);
       if (typeof proposal === 'string') return null;
       const result = startProcess(proposal);
+      // 重なりの解決で止まる試しは覚えない（確定は試しを使わず、もう一度重なりを調べて解決の画面を開く）。
+      if (result.status === PROCESS_STATUS.ConflictsPending) return PREVIEW_NEEDS_OVERLAP_RESOLUTION;
       if (result.status !== PROCESS_STATUS.Committed) return null;
       if (readPreviewRoot !== undefined && root !== undefined) {
         if (readPreviewRoot() !== root || anchorTime() !== time) return null;

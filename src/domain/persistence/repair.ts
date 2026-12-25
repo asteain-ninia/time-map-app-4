@@ -277,6 +277,8 @@ export function repairOptionsFor(inc: Inconsistency): RepairOption[] {
       return [opt(REPAIR_OPTION.MoveRecordsToOwnSeries)];
     case INCONSISTENCY.BrokenTerritoryRing:
       return []; // B323: 修復の行に含めない。
+    case INCONSISTENCY.WorldCirclingRing:
+      return []; // B660: 知らせるだけで、修復の行に含めない。
     case INCONSISTENCY.UnsharedSeam:
       // 知らせるだけ（選択肢が無いとファイルを開けない。アプリ自身の確定も T 字を残しうる。docs/現状.md の B198 の残り）。
       return [opt(REPAIR_OPTION.KeepUnsharedSeam)];
