@@ -94,6 +94,47 @@ describe('頂点の移動で、1 周先の自分と重なる面は確定しな�
   });
 });
 
+describe('頂点の削除・共有頂点の移動で、1 周先の自分と重なる面は確定しない（B664）', () => {
+  it('西のくぼみの頂点を削除すると、東の出っ張りが 1 周先の自分に入る形は削除できない', () => {
+    // 東の出っ張り a5（経度 181 = -179）が、1 周先の自分の西のくぼみ a11 をちょうど埋めている、幅 361 度の面。
+    const corners: Corner[] = [
+      ['a0', -180, -70], ['a1', -90, -70], ['a2', 0, -70], ['a3', 90, -70], ['a4', 180, -70], ['a5', -179, -75],
+      ['a6', 180, -80], ['a7', 90, -80], ['a8', 0, -80], ['a9', -90, -80], ['a10', -180, -80], ['a11', -179, -75],
+    ];
+    const rig = rigOf(corners, 0);
+    expect(issues(rig.root)).toEqual([]);
+    const before = rig.root;
+    const outcome = rig.deleteVertices('A', Y(100), ['a11']);
+    expect(outcome).toContain('rejected:');
+    expect(outcome).toContain(SELF_CROSS);
+    expect(rig.root).toBe(before);
+  });
+
+  it('共有頂点を動かして、掴んでいない隣の帯が 1 周先の自分と重なる形は確定しない', () => {
+    // 帯 B の東の端の頂点 s0 を、北の小さな面 A が共有する。A の頂点として s0 を B の西の端より東（経度 190、B の北の辺の
+    // 少し北）へ動かすと、B の幅が 360 度を超え、東の端が 1 周先の B の北西の角に入る。
+    const b: Corner[] = [
+      ['b0', -180, -70], ['b1', -90, -70], ['b2', 0, -70], ['b3', 90, -70], ['s0', 179.99999, -70],
+      ['b5', 179.99999, -80], ['b6', 90, -80], ['b7', 0, -80], ['b8', -90, -80], ['b9', -180, -80],
+    ];
+    const a: Corner[] = [['s0', 179.99999, -70], ['a1', 175, -60], ['a2', 165, -62]];
+    const rig = createEditRig(
+      [
+        hist('A', [{ year: 0, features: [leafOf('A', a.map((c) => c[0]))], vertices: verts(a) }]),
+        hist('B', [{ year: 0, features: [leafOf('B', b.map((c) => c[0]))], vertices: verts(b) }]),
+      ],
+      { zoom: 3, centerLon: 180, centerLat: -70 },
+    );
+    const before = rig.root;
+    rig.use(Y(100), TOOL_ID.EditVertex, 'A');
+    const outcome = rig.drag([179.99999, -70], [190, -69]);
+    expect(outcome).toContain('rejected:');
+    expect(outcome).toContain(SELF_CROSS);
+    expect(outcome).toContain('「Bの名」の100年の形');
+    expect(rig.root).toBe(before);
+  });
+});
+
 describe('追加で、1 周先の自分と重なる面は確定しない（B664）', () => {
   it('確定の手続きが断る（畳んだ座標で、東の端が西の端より東にある帯）', () => {
     let root: DomainRoot = project([]);
