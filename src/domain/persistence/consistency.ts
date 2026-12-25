@@ -753,13 +753,11 @@ function detectDuplicateOwnerHistories(
 // 結果を使い回す。
 //
 // 鍵に入れるのは、幾何の検査が実際に読む値だけ:
-//   - 地物: id / 種類 / 親 (parentId) / 集約地物の下位領域一覧 (childIds) /
+//   - 地物: id / 種類 / 親 (parentId) /
 //           点の頂点 id・線の頂点 id 列・面の環構成 (環 id・種別・親環・頂点 id 列)
 //   - 頂点: id と座標 (錨の頂点表の並び順のまま)
 // 親子関係は「形」ではないが、末端かどうかは子の有無で決まる (extractTerminalShapes は
-// forest を読む) ので、安全側に倒して鍵に入れる。childIds は今の検査は読まない (forest は
-// parentId から作る) が、同じ理由で入れておく — 鍵を細かくしすぎても遅くなるだけで、
-// 見落としは起きない。
+// forest を読む) ので、鍵に入れる。
 //
 // 鍵に入れないのは名前・色・種別ラベル・詳細文書。どれも幾何にも親子関係にも効かない
 // (hierarchy/validate.ts も「種別ラベルは決して参照しない」と明記している)。名前は
@@ -859,8 +857,6 @@ function shapeKeyOf(entry: SliceEntry): string {
         }
         break;
       case 'aggregate':
-        parts.push(String(feature.childIds.length));
-        for (const cid of feature.childIds) parts.push(keyText(cid));
         break;
       default:
         assertNever(feature);

@@ -1095,18 +1095,10 @@ function coreEdit(
   if (extended.length > 0) {
     const indexBefore = existenceIndexOf(histories, calendar);
     const yearsBeforeEnd = grown.flatMap(({ before, added }) => (overlapsAny(added.start, added.end, extended, calendar) ? [before] : []));
-    // 知らせに並べる名前の順だけは、その年の歴史の錨に書かれた一覧の順に合わせる。
-    const writtenOrder = own.series.entries.flatMap((entry) => {
-      const self = entry.anchor.snapshot.features.find((f) => f.id === featureId);
-      return self?.kind === FEATURE_KIND.Aggregate && insideAny(entry.start, yearsBeforeEnd, calendar) ? self.childIds : [];
-    });
-    const trace = orderedLike(
-      recordedChildrenWithin(
-        indexBefore,
-        featureId,
-        intersectIntervals(aggregateRecordIntervals(indexBefore, featureId), yearsBeforeEnd, calendar),
-      ),
-      writtenOrder,
+    const trace = recordedChildrenWithin(
+      indexBefore,
+      featureId,
+      intersectIntervals(aggregateRecordIntervals(indexBefore, featureId), yearsBeforeEnd, calendar),
     );
     // 旧記録の互換: 印なし最上位の子だけ所属を書き戻す（段階 4 以後の記録では何も起きない）。
     const writtenBack = new Map<FeatureId, readonly TimeInterval[]>();
