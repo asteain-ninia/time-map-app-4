@@ -371,13 +371,7 @@ function inspect(before: DomainRoot, after: DomainRoot, old: RawEntry[], op: Op,
     }
     if (!n) { addChange(e, 'structural-lost'); continue; }
     if (!same(e.physical, n.physical)) {
-      // Removing the final reference to an aggregate can remove the entire
-      // aggregate record. No path may leave a raw reference to that missing
-      // feature; all other fields of the surviving leaf must stay intact.
-      const parent = e.feature.parentId;
-      if (parent && !after.histories.some(h => h.featureId === parent) &&
-        n.feature.parentId === undefined && same(withoutMembership(e.physical), withoutMembership(n.physical))) addChange(e, 'removed-parent');
-      else addChange(e, 'structural-content');
+      addChange(e, 'structural-content');
     }
     if (n.id !== e.id) addChange(e, 'structural-id');
     const mayChangeEnd = (op.kind === 'extend' && e.id === selectedLast?.id) ||
@@ -443,7 +437,7 @@ function runSequence(ops: readonly Op[]) {
 }
 // Each exception is narrowly characterized above, rather than letting all
 // changes made by a particular command through.
-const allowed = new Set(['end-spelling', 'name-carry', 'vertex-carry', 'edge-carry', 'removed-parent', 'redundant-anchor']);
+const allowed = new Set(['end-spelling', 'name-carry', 'vertex-carry', 'edge-carry', 'redundant-anchor']);
 function unexpected(result: ReturnType<typeof runSequence>) {
   return result.differences.flatMap(d => d.diff.filter(c => !allowed.has(c.category)));
 }
@@ -483,7 +477,6 @@ describe('編集していない歴史の錨（重ならない末端地物から�
     });
     expect([...coverage.keys()].sort()).toEqual([...kinds].sort());
     expect(comparisons).toBeGreaterThan(0);
-    if (seed === 464) expect(classified.get('removed-parent') ?? 0).toBeGreaterThan(0);
     if (seed === 465 || seed === 17316) expect(classified.get('redundant-anchor') ?? 0).toBeGreaterThan(0);
     for (const category of ['name-carry', 'vertex-carry', 'edge-carry', 'end-spelling']) {
       expect(classified.get(category) ?? 0).toBeGreaterThan(0);
