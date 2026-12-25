@@ -1453,8 +1453,11 @@ export function createSessionStore<S>(
       // no二重の真実源: the selection mirrors and truth are re-derived together).
       // B26: 見ている年に存在しないだけの選択は保つ。外すのは、どの年にも記録が無くなった地物と、
       // 見ている年に存在しない頂点だけ（`revalidateAfterEdit`）。
+      // 見直す相手は、上の set() が入れた選択である。時間軸の範囲が変わって年が動いたときは、頂点の選択が
+      // 移った年の番号へ替わっているので、替わる前の `reresolved` から見直すと外れてしまう（B686）。
+      const committed = get().selection;
       const revalidated = revalidateAfterEdit(
-        reresolved,
+        committed,
         get().currentTime,
         existenceAtTime(existence),
       );
@@ -1471,7 +1474,7 @@ export function createSessionStore<S>(
         nextDisplayControl,
         get().filter,
       );
-      if (healed !== reresolved) {
+      if (healed !== committed) {
         set(selectionPatch(healed));
       }
       // FR-113 (教訓 5.5/5.6): prune the display filter's per-feature ids against the
@@ -1587,8 +1590,10 @@ export function createSessionStore<S>(
       // the dirty flag committed above is untouched.
       // B26: 編集のあとと同じ見直し（関係のない取り消しで、存在しない年に保っている選択を外さない）。
       // 抽象的な店の検査など、候補の根を読む口を持たない場合だけ、確定後に読む。
+      // それ以外は、上の set() が入れた選択から見直す（年が動いて番号が替わった頂点を外さない。B686）。
+      const committed = get().selection;
       const resolved = candidateExistence === undefined && owner !== null && candidates !== undefined
-        ? resolveSelection(existence) : next;
+        ? resolveSelection(existence) : committed;
       const revalidated = revalidateAfterEdit(
         resolved,
         get().currentTime,
@@ -1606,7 +1611,7 @@ export function createSessionStore<S>(
         nextDisplayControl,
         get().filter,
       );
-      if (healed !== next) {
+      if (healed !== committed) {
         set(selectionPatch(healed));
       }
       // FR-113 (教訓 5.5/5.6): symmetric with applyCommandResult — an undo / redo that
