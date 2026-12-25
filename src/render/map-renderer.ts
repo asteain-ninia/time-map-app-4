@@ -90,10 +90,36 @@ export interface PolygonShapePrimitive {
   readonly kind: 'shape';
   /** 各要素の配列は、添字 0 が領土の外周リング、添字 1 以降が穴リングを表す。 */
   readonly pieces: readonly (readonly (readonly WorldPoint[])[])[];
+  /**
+   * 世界を一周する輪郭を持つ面だけにある描き方。このとき `pieces` は範囲を測るためだけに使い、塗りと枠線は
+   * こちらで描く。
+   */
+  readonly world?: WorldShapeOutline;
   readonly fill: string;
   /** 任意の枠線色。指定した場合の線幅は CSS ピクセル単位で画面座標に固定する。 */
   readonly stroke?: string;
   readonly strokeWidthPx?: number;
+}
+
+/**
+ * 世界を一周する輪郭を持つ面の描き方（技術方針 §6.27）。
+ *
+ * 帯は、画面に掛かる周を 1 本に続けて描く。周ごとに塗り分けると、半透明の塗りの境目に縦の線が見えるためである。
+ * 帯と輪は 1 つのパスにまとめ、偶奇規則で 1 度だけ塗る。
+ */
+export interface WorldShapeOutline {
+  /**
+   * `coast` から `to`（もう 1 本の海岸線か、地図の端の緯度）までの塗りの帯。海岸線は西から東への 1 周分で、
+   * 終わりの点は始まりの点の 360 度東にある。枠線は海岸線にだけ引く。
+   */
+  readonly bands: readonly {
+    readonly coast: readonly WorldPoint[];
+    readonly to: readonly WorldPoint[] | number;
+  }[];
+  /** 閉じた輪。周の揃え方によらず、画面に掛かる周の全部に描く。 */
+  readonly rings: readonly (readonly WorldPoint[])[];
+  /** 閉じた輪の枠線。 */
+  readonly lines: readonly { readonly points: readonly WorldPoint[]; readonly closed: boolean }[];
 }
 
 /**
