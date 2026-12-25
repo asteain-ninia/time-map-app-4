@@ -132,6 +132,8 @@ function mountApp(
     readonly startProcessWithProgress?: AddToolControllerProps<S>['startProcessWithProgress'];
     /** 既存の頂点への吸着の当たり判定（既定は無し）。 */
     readonly resolveProximity?: AddToolControllerProps<S>['resolveProximity'];
+    /** この年の面の候補と、点を全部含む面（既定は無し）。 */
+    readonly parents?: Pick<AddToolControllerProps<S>, 'parentCandidates' | 'facesContaining'>;
   } = {},
 ): Harness {
   const store = createSessionStore<S>({
@@ -194,6 +196,7 @@ function mountApp(
           {...(extra.onPendingNavigationLost ? { onPendingNavigationLost: extra.onPendingNavigationLost } : {})}
           {...(extra.onFocusSelection ? { onFocusSelection: extra.onFocusSelection } : {})}
           {...(extra.onModalChange ? { onModalChange: extra.onModalChange } : {})}
+          {...extra.parents}
           {...(extra.resolveProximity ? { resolveProximity: extra.resolveProximity } : {})}
         />
       }
@@ -2238,6 +2241,22 @@ describe('世界を一周する輪郭（FR-07）', () => {
     expect(target()).toBe('頂点 3 個（未確定）');
     click('add-undo');
     expect(screen.getByTestId('add-circle-world')).toBeInTheDocument();
+  });
+
+  it('一周の輪郭では、点を含む面があっても上位領域の既定にしない。普通の輪郭では既定にする', () => {
+    const parent = asFeatureId('parent');
+    const h = mountApp(() => committed, {
+      parents: { parentCandidates: [{ featureId: parent, displayName: '親' }], facesContaining: () => [parent] },
+    });
+    selectTool('tool-add.area');
+    clickMap(20, -60);
+    click('add-circle-world');
+    click('add-complete');
+    click('add-save');
+    for (const [lon, lat] of [[0, 0], [40, 0], [40, 40]] as const) clickMap(lon, lat);
+    click('add-complete');
+    click('add-save');
+    expect(h.proposals.map((p) => p.snapshot.feature.parentId)).toEqual([undefined, parent]);
   });
 
   it('線と点の道具には一周のボタンを出さない', () => {
