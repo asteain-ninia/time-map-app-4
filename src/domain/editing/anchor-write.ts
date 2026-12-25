@@ -18,8 +18,8 @@ import {
 import { compare as compareTime } from '../time/normalized';
 import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
-import { idToString, type FeatureId } from '../ids';
-import { pruneVertexStore, type Feature } from '../feature';
+import { idToString, type FeatureId, type VertexId } from '../ids';
+import { pruneVertexStore, referencedVertexIds, type Feature } from '../feature';
 import { createVertexStore, type Vertex, type VertexStore } from '../vertex';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { deriveAnchorId } from '../anchor-id';
@@ -276,4 +276,22 @@ export function computeEditedFeatures(
   return baseFeatures.some((f) => f.id === featureId)
     ? baseFeatures.map((f) => (f.id === featureId ? after : f))
     : [...baseFeatures, after];
+}
+
+/**
+ * 編集の前の写しで `featureId` が引いていて、編集の後の写しのどの地物も引かない頂点の id（確定が頂点表から体を落とす頂点。
+ * 通常編集の確定 `apply-proposal.ts` の `applyEditProposal` と、頂点の削除をより新しい年の歴史の錨へ引き継ぐ
+ * `vertex-delete-carry.ts` が使う）。前からどの地物も引いていない体は数えない（この編集が作ったものではない）。
+ */
+export function citationsDropped(
+  before: readonly Feature[],
+  after: readonly Feature[],
+  featureId: FeatureId,
+): ReadonlySet<VertexId> {
+  const edited = before.find((f) => f.id === featureId);
+  if (edited === undefined) return new Set();
+  const dropped = new Set(referencedVertexIds(edited));
+  if (dropped.size === 0) return dropped;
+  for (const f of after) for (const id of referencedVertexIds(f)) dropped.delete(id);
+  return dropped;
 }
