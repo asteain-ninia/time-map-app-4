@@ -231,11 +231,18 @@ describe('invariants (R2 back-half, acceptance criterion 2)', () => {
   });
 
   it('外周と端数の斜めの辺で接する穴を、外周の中にあると読む（B636・B637）', () => {
-    // 穴の頂点 (0.1,0.3)・(0.2,0.6) は、外周の辺 (0,0)→(0.3,0.9) の途中にちょうど乗る。
-    const outer = [c(0, 0), c(0.9, 0), c(0.9, 0.9), c(0.3, 0.9)];
-    expect(isMultiPolygonValid([[outer, [c(0.1, 0.3), c(0.6, 0.4), c(0.2, 0.6)]]])).toBe(true);
-    expect(isMultiPolygonValid([[outer, [c(0.1, 0.3), c(0.6, 0.4), c(0.6, 0.2)]]])).toBe(true);
+    const refused: number[] = [];
+    for (let k = 1; k <= 60; k += 1) {
+      // 穴の頂点 (0.3,0.021k)・(0.6,0.042k) は、外周の辺 (0,0)→(1,0.07k) の途中にちょうど乗る。
+      const [y3, y6, y10] = [(21 * k) / 1000, (42 * k) / 1000, (70 * k) / 1000];
+      const outer = [c(0, 0), c(1, y10), c(0, y10 + 1)];
+      const sharing = [c(0.3, y3), c(0.6, y6), c(0.3, y3 + 0.2)];
+      const touching = [c(0.6, y6), c(0.3, y3 + 0.2), c(0.2, y3 + 0.1)];
+      if (!isMultiPolygonValid([[outer, sharing]]) || !isMultiPolygonValid([[outer, touching]])) refused.push(k);
+    }
+    expect(refused).toEqual([]);
     // 1 目盛りでも外へ出れば、外周の中に無い。
+    const outer = [c(0, 0), c(0.9, 0), c(0.9, 0.9), c(0.3, 0.9)];
     const out = [c(0.1, 0.3000001), c(0.6, 0.4), c(0.6, 0.2)];
     expect(checkMultiPolygonInvariants([[outer, out]]).map((x) => x.kind)).toEqual([INVARIANT_VIOLATION.HoleNotContained]);
   });

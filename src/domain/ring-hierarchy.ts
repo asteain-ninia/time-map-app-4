@@ -267,8 +267,8 @@ function hasCycle(byId: ReadonlyMap<RingId, Ring>, ringId: RingId): boolean {
 // ---------------------------------------------------------------------------
 
 /**
- * Resolve a ring's vertex IDs to a ring of grid integers for geometric tests. Returns undefined when any vertex ID is missing from the store (the
- * caller treats an unresolved ring as not-geometrically-checkable rather than
+ * Resolve a ring's vertex IDs to a ring of grid integers for geometric tests.
+ * Returns undefined when any vertex ID is missing from the store (the caller treats an unresolved ring as not-geometrically-checkable rather than
  * silently dropping vertices — noUncheckedIndexedAccess discipline).
  *
  * Pipeline (order is load-bearing):
