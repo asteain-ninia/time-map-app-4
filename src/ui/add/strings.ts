@@ -9,6 +9,7 @@ import {
   SHAPE_REJECT,
   type ShapeRejection,
 } from '../../domain/add/index';
+import { POLE_SIDE, type PoleSide } from '../../domain/ring';
 import { DRAFT_DISCARD_STRINGS } from '../shell/strings';
 
 /**
@@ -81,6 +82,8 @@ export const ADD_STRINGS = {
   toolNamePoint: '· 点を配置',
   /** 対象欄（240px）。`n` は打った頂点の数。 */
   targetVertices: (n: number): string => `頂点 ${n} 個（未確定）`,
+  /** 対象欄（240px）。一周の輪郭のとき。`state` は {@link circlingState} の文。 */
+  targetCircling: (n: number, state: string): string => `頂点 ${n} 個・${state}`,
   /** 対象欄（240px）。形を確定したあと（素性を入力している局面）。 */
   targetVerticesConfirmed: (n: number): string => `頂点 ${n} 個（確定済み）`,
   /** 素性を入力している局面の「次の一手」（設計 S3-4）。 */
@@ -142,12 +145,22 @@ export const ADD_STRINGS = {
   longEdgeRefused:
     'この辺は世界を半周以上するため、保存できません（1 辺で経度 180 度以上）。途中に頂点を配置してください。',
 
-  /**
-   * 世界を一周する形（FR-07。B660）。閉じる辺には頂点を配置できないので、最初の点の側へ戻る頂点を配置するよう案内する。
-   * 極を囲む形は、戻る道が地図の上端か下端になる。
-   */
-  worldCirclingRefused:
-    '最後の点から最初の点へ閉じる辺が経度 180 度を超え、世界を一周する形になるため、確定できません。最初の点の側へ戻る頂点を配置してください。極を含む面は、地図の上端か下端（緯度 90 度）に沿って戻ってください。',
+  // --- 世界を一周する輪郭（FR-07） ---
+  /** 点が 1〜2 個のとき、一周の輪郭と決めるボタン。 */
+  circleWorld: '一周の輪郭にする',
+  /** 一周の輪郭の、土地になる極の側を入れ替えるボタン。 */
+  flipCirclingSide: '反対側にする',
+  /** 一周の輪郭と、土地になっている側。 */
+  circlingState: (side: PoleSide): string =>
+    `一周（${side === POLE_SIDE.North ? '北極' : '南極'}側が土地）`,
+  /** 一周の輪郭を描いている間の案内。 */
+  nextStepCircling: '土地の側を確認し、Enter キーで閉じて確定します',
+  /** 極に頂点がある一周の輪郭。 */
+  polePointRefused:
+    '北極か南極（緯度 90 度）に頂点があるため、一周の輪郭を確定できません。極の頂点を取り消してください。極を含む面でも、極に頂点を配置する必要はありません。',
+  /** 2 点の経度が同じで、一周する向きが決まらない。 */
+  sameLongitudeRefused:
+    '2 つの頂点の経度が同じため、一周の輪郭にできません。どちらかを取り消すか、経度の違う場所に頂点を追加してください。',
 
   /** 吸着したことの予告（設計書 §E.1 の V2「◯◯の頂点に合わせます」）。 */
   snapPreview: (name: string): string => `「${name}」の頂点に合わせます`,
@@ -194,8 +207,10 @@ export function shapeRejectionMessage(rejection: ShapeRejection): string {
       return '線情報の隣り合う頂点が同じ位置にあります。最後に配置した点を取り消すなどして修正してください。';
     case SHAPE_REJECT.LongEdge:
       return ADD_STRINGS.longEdgeRefused;
-    case SHAPE_REJECT.WorldCircling:
-      return ADD_STRINGS.worldCirclingRefused;
+    case SHAPE_REJECT.PolePoint:
+      return ADD_STRINGS.polePointRefused;
+    case SHAPE_REJECT.SameLongitude:
+      return ADD_STRINGS.sameLongitudeRefused;
   }
 }
 

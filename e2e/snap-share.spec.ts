@@ -8,7 +8,7 @@
 //   1. **V2 ①** 吸着していることが**描いている最中に見える**（琥珀の輪＋次の一手の文）。
 //   2. **V2 ②** 描き終えたあと **A の角を動かすと B も追随する**（＝ 同じ頂点を共有した）。
 //   3. **FR-29** 他の面の内側に頂点を置こうとすると **理由が文字で出る**（無反応をやめる）。
-//   4. **N-51** 閉じる辺が経度 180 度を超える、世界を一周する輪は **確定できない**。
+//   4. **FR-07** 閉じる辺が経度 180 度を超える輪は、短いほうでつないだ **一周の輪郭**として確定できる。
 //   5. **K-2** 吸着 ▾ を開いていても、パネルの外は地図に届く。
 //   6. **K-3** 道具の帯に本物の API 経由で中身が出ても、地図セルの矩形が動かない。
 
@@ -182,7 +182,7 @@ test.describe('増分 3 — 隣り合う国が境界を共有して描ける（C
     }
   });
 
-  test('N-51: 世界を一周する輪は、閉じる辺が 180 度を超えるので確定できない（保存形式の表現限界）', async () => {
+  test('FR-07: 左端・中央・右端と描いた、閉じる辺が 180 度を超える輪は、一周の輪郭として確定できる', async () => {
     test.setTimeout(120_000);
     const { app, page } = await launchApp();
     try {
@@ -204,10 +204,9 @@ test.describe('増分 3 — 隣り合う国が境界を共有して描ける（C
       ]);
       await expect(page.getByTestId('add-vertex-count')).toHaveText('3');
 
-      // 確定は押せるが、断られて素性欄の「新規の姿」は開かない。
+      await expect(page.getByTestId('option-bar-target')).toContainText('一周（');
       await page.getByTestId('add-complete').click();
-      await expect(page.getByTestId('add-property-form')).toHaveCount(0);
-      await expect(page.getByTestId('option-bar-next-step')).toContainText('世界を一周する形');
+      await expect(page.getByTestId('add-property-form')).toBeVisible();
     } finally {
       await app.close();
     }

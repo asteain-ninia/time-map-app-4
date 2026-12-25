@@ -33,12 +33,18 @@ import {
   PARENT_UNSET,
   UNDO_RESULT,
   assembleAddProposal,
+  canCircleWorld,
   canConfirm,
+  circleWorld,
+  circlingProblem,
   clearPreview,
   confirmShape,
+  firstPointWithin,
+  flipCirclingSide,
   isNestingInside,
   placedVertex,
   placeVertex,
+  readCircling,
   resetSession,
   resolveSnap,
   revalidateParent,
@@ -269,10 +275,16 @@ export interface UseAddToolActions {
    * `suppressSnap` が真なら **既存の頂点への吸着を一時的に切る**（設計書 §I.2:
    * `Ctrl` を押している間。増分 3 の手直し C6）。グリッドへの吸着は切らない
    * ―― 切っているのは「他の地物に吸い寄せられること」だけである。
+   *
+   * `reachDeg` は、世界を一周した輪の最初の点へ戻ったとみなす近さ（度）。その中では、点を足さずに輪を閉じる。
    */
-  placeAt(raw: WorldCoordinate, suppressSnap?: boolean): void;
+  placeAt(raw: WorldCoordinate, suppressSnap?: boolean, reachDeg?: number): void;
   /** Update the cursor-follow preview (high-frequency; FR-78). */
-  preview(raw: WorldCoordinate, suppressSnap?: boolean): void;
+  preview(raw: WorldCoordinate, suppressSnap?: boolean, reachDeg?: number): void;
+  /** 1〜2 点の形を、世界を一周する輪郭と決める。決められない置き方なら理由を出す。 */
+  circleWorld(): void;
+  /** 一周の輪郭の土地を、反対の極の側にする。 */
+  flipCirclingSide(): void;
   /**
    * 吸着の予告だけを消す（カーソルの位置はそのまま）。**吸着の設定を変えた瞬間**に呼ぶ:
    * 設定を切ったのに琥珀の輪が残り続けると「切ったのに効いている」と読める（そのときは
@@ -443,9 +455,14 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
   );
 
   const placeAt = useCallback(
-    (raw: WorldCoordinate, suppressSnap = false) => {
+    (raw: WorldCoordinate, suppressSnap = false, reachDeg = 0) => {
       const current = sessionRef.current;
       if (current === null) return;
+      if (!suppressSnap && firstPointWithin(current, raw, reachDeg) !== null) {
+        setMessage(null);
+        setMessageSticky(false);
+        return;
+      }
       const { resolved, proximity, inside, refusal } = resolvePlacement(current, raw, suppressSnap);
       if (refusal !== null) {
         setMessage(refusal);
@@ -474,10 +491,16 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
   );
 
   const preview = useCallback(
-    (raw: WorldCoordinate, suppressSnap = false) => {
+    (raw: WorldCoordinate, suppressSnap = false, reachDeg = 0) => {
       if (phaseRef.current !== ADD_PHASE.Drawing) return;
       const current = sessionRef.current;
       if (current === null) return;
+      const first = suppressSnap ? null : firstPointWithin(current, raw, reachDeg);
+      if (first !== null) {
+        setMessage((currentMessage) => (messageSticky ? currentMessage : null));
+        setSession((s) => (s === null ? s : updatePreview(s, first)));
+        return;
+      }
       const { proximity, inside, refusal } = resolvePlacement(current, raw, suppressSnap);
       const previewSnap: PreviewSnap | null = proximity === null
         ? null : { coordinate: proximity.coordinate, sharedCandidateId: proximity.featureId };
@@ -531,6 +554,21 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
 
   const toggleGridSnap = useCallback((on: boolean) => {
     setSession((current) => (current === null ? current : setGridSnap(current, on)));
+  }, []);
+
+  const circleWorldAction = useCallback(() => {
+    const current = sessionRef.current;
+    if (current === null || !canCircleWorld(current)) return;
+    const circled = circleWorld(current);
+    const reading = readCircling(circled);
+    const problem = reading === null ? null : circlingProblem(reading);
+    setMessage(problem === null ? null : rejectionToMessage({ kind: problem }));
+    setMessageSticky(problem !== null);
+    if (problem === null) setSession(circled);
+  }, []);
+
+  const flipCirclingSideAction = useCallback(() => {
+    setSession((current) => (current === null ? current : flipCirclingSide(current)));
   }, []);
 
   const chooseParent = useCallback((parent: ParentSelection, byUser = false) => {
@@ -711,6 +749,8 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
     undo,
     cancel,
     toggleGridSnap,
+    circleWorld: circleWorldAction,
+    flipCirclingSide: flipCirclingSideAction,
     chooseParent,
     revalidateParentSelection,
     completeShape,

@@ -22,15 +22,21 @@
 
 import {
   ADD_TOOL_KIND,
+  canCircleWorld,
   canConfirm,
   isClosedTool,
   longEdgeStartIndexes,
+  placeVertex,
+  readCircling,
   type AddSession,
   type PlacedVertex,
 } from '../domain/add/index';
 import type { WorldCoordinate } from '../domain/coordinate';
 import { placedShortWay } from '../domain/geo/long-edge';
+import { samePointAcrossSeam } from '../domain/geo/seam';
+import { circlingCoast, isReadableRing, oneTurnRings, type CirclingRing } from '../domain/world-ring/world-ring';
 
+import { worldShapeOutline } from './feature-layer';
 import type { DrawPrimitive } from './map-renderer';
 import type { WorldPoint } from './vtransform';
 
@@ -138,6 +144,26 @@ function placedEdgePrimitives(
   ];
 }
 
+/** 作図中の形が世界を一周する輪郭なら、その輪。一周しないか、まだ描けない並び（極に点があるなど）なら null。 */
+function drawableCircling(session: AddSession): CirclingRing | null {
+  const ring = readCircling(session)?.ring;
+  return ring !== undefined && isReadableRing(ring) ? ring : null;
+}
+
+/**
+ * 世界を一周する輪郭の海岸線。閉じる辺を含めて 1 周を破線で描き、面情報の普通の輪郭の、置いた辺とクロージング線の
+ * 代わりにする。1 周の両端は 360 度離れているので、周回の写しと続いて見える。
+ */
+function circlingCoastPrimitive(ring: CirclingRing, style: AddStyle): DrawPrimitive {
+  return {
+    kind: 'line',
+    points: circlingCoast(ring, { first: 0, last: 0 }).map(toWorldPoint),
+    widthPx: style.edgeWidthPx,
+    stroke: style.edgeStroke,
+    dashPx: style.closingDashPx,
+  };
+}
+
 /**
  * 最後に置いた頂点から現在の仮表示位置へのカーソル追従辺と、仮表示マーカーを生成する。
  * 対象は線情報と面情報だけであり、辺のない点情報には描かない（教訓 5.25）。
@@ -203,9 +229,18 @@ function closingPrimitives(session: AddSession, style: AddStyle): DrawPrimitive[
  * 置いた頂点が 2 個とカーソル 1 点でも塗りが出る。いま確定した場合の形を見せるのが目的であるため、
  * この挙動が正しい。`canConfirm`（`domain/add/session.ts`）は置いた頂点だけを数えるため、
  * この塗りが出ていても確定ボタンはまだ押せない。
+ *
+ * 世界を一周する輪郭は、土地になる極の側を塗る。利用者が一周と決めた 1〜2 点の輪は、次の点を置くまで
+ * 置いた点だけで決まっているので、カーソルの点を含めない。
  */
 function draftFillPrimitives(session: AddSession, style: AddStyle): DrawPrimitive[] {
   if (session.tool !== ADD_TOOL_KIND.Face) return [];
+  const settled = session.preview === null || (session.circledByUser && canCircleWorld(session));
+  const circling = drawableCircling(settled ? session : placeVertex(session, session.preview!));
+  if (circling !== null) {
+    const area = [{ outer: circling, holes: [] }];
+    return [{ kind: 'shape', pieces: oneTurnRings(area), world: worldShapeOutline(area), fill: style.draftFill }];
+  }
   const ring = placedToWorldPoints(session.vertices);
   if (session.preview !== null) {
     ring.push(toWorldPoint(placedShortWay(session.vertices.at(-1)?.coordinate, session.preview)));
@@ -245,8 +280,14 @@ function longEdgePrimitives(session: AddSession, style: AddStyle): DrawPrimitive
  * 新しい描画要素の種類を増やさずに済み、半径と線幅が画面固定（FR-17）である性質もそのまま使える。
  * 追加ツールの選択中しか出ないため、編集モードのハンドル数を数える E2E テストとは同じ画面に
  * 表示されない。
+ *
+ * 世界を一周した輪の最初の点へ戻ったときも、そこを押すと輪が閉じることを同じ輪で示す。
  */
-function snapRingPrimitives(session: AddSession, style: AddStyle): DrawPrimitive[] {
+function snapRingPrimitives(session: AddSession, circled: boolean, style: AddStyle): DrawPrimitive[] {
+  const first = session.vertices[0]?.coordinate;
+  if (circled && session.preview !== null && first !== undefined && samePointAcrossSeam(session.preview, first)) {
+    return [snapRingPrimitive(session.preview, style)];
+  }
   const snap = session.previewSnap;
   if (snap === null) return [];
   if (snap.sharedCandidateId === null) return [];
@@ -279,7 +320,7 @@ export function snapRingPrimitive(at: WorldCoordinate, style: SnapRingStyle): Dr
  *
  * - 面の下塗り（N-15。いま確定した場合の形）
  * - 置いた辺
- * - クロージング線（面情報。半透明の破線）
+ * - クロージング線（面情報。半透明の破線）。世界を一周する輪郭では、置いた辺とあわせて 1 周の破線にする
  * - カーソル追従の辺とマーカー
  * - 半周以上を渡る辺の赤い描き直し（N-51）
  * - 置いた頂点のマーカー
@@ -294,17 +335,20 @@ export function buildAddPrimitives(
   style: AddStyle = DEFAULT_ADD_STYLE,
 ): DrawPrimitive[] {
   if (session === null) return [];
+  const circling = drawableCircling(session);
   return [
     // N-15: いちばん下に、いま確定した場合の形の塗りを描く。
     // 線だけでは形が読み取りにくいためである。
     ...draftFillPrimitives(session, style),
-    ...placedEdgePrimitives(session.vertices, style),
-    ...closingPrimitives(session, style),
+    ...(circling === null
+      ? [...placedEdgePrimitives(session.vertices, style), ...closingPrimitives(session, style)]
+      : [circlingCoastPrimitive(circling, style)]),
     ...previewPrimitives(session, style),
     // N-51: 半周以上を渡る辺は上から赤で描き直して目立たせる。この状態の辺があると確定も止まる。
-    ...longEdgePrimitives(session, style),
+    // 一周する輪郭の半周以上の辺は、確定のときに点を足して割るので描かない。
+    ...(circling === null ? longEdgePrimitives(session, style) : []),
     ...markerPrimitives(session.vertices, style),
     // 吸着の予告は最前面に描き、置かれる場所を隠さないようにする。
-    ...snapRingPrimitives(session, style),
+    ...snapRingPrimitives(session, circling !== null, style),
   ];
 }
