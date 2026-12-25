@@ -33,6 +33,9 @@ export const RING_HIERARCHY_GATE_STRINGS = {
     `${phrase}ため、この形を確定しませんでした${where}。該当する年の頂点位置を確認し、形を修正してください。`,
   refusedInterval: (phrase: string, where: string): string =>
     `${phrase}ため、存続期間を変更しませんでした${where}。競合する面の形を確認してから、もう一度お試しください。`,
+  /** 所属変更で組み立てた直轄領の形が壊れるとき（B665）。直すのは、上位領域にする面の形。 */
+  refusedAffiliation: (phrase: string, where: string): string =>
+    `${phrase}ため、所属を変更しませんでした${where}。上位領域にする面の頂点位置を確認し、形を修正してから、もう一度お試しください。`,
   /**
    * 重なりの解決の画面で、選んだ残し方を当てた後の形が壊れているとき（B468）。残す地物の選び方を変えれば
    * 確定できることがあるので、「動かしてください」だけを言わない。

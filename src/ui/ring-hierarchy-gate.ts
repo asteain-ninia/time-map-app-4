@@ -103,6 +103,8 @@ export const EDIT_OPERATION = {
   /** 追加・分けるで新しい形を作る確定（吸着した頂点が後の年に吸着先と一緒に動いて壊れる形を断る）。 */
   Create: 'create',
   ResolveInterval: 'resolve-interval',
+  /** 所属変更の確定（形は描かない。直轄領を組み立てた結果が壊れる形を断る）。 */
+  Affiliation: 'affiliation',
 } as const;
 export type EditOperation = (typeof EDIT_OPERATION)[keyof typeof EDIT_OPERATION];
 
@@ -354,6 +356,29 @@ function vertexRevisitIntroduced(leaf: LeafFeature, before: DomainProject, at: T
   for (const feature of featuresAt(before, at)) if (isLeaf(feature)) collectRevisitedVertexIds(feature, already);
   for (const id of revisited) if (!already.has(id)) return true;
   return false;
+}
+
+/**
+ * `before` から `after` で、1 本の輪が同じ頂点を 2 回参照する形が新しくできた面を返す（B665）。所属変更の確定が使う。
+ *
+ * 所属変更は、輪の傷の検査（{@link ringShapeViolationsIntroduced}）を通さない。直轄領は新しい地物として生まれるので、
+ * 元の面にもとからあった自己交差が、編集の前に無かった傷として数えられ、その面を上位領域にする所属変更が断られる。
+ * この検査は頂点の番号で比べるので、もとからの形は数えない。
+ */
+export function vertexRevisitViolationsIntroduced(
+  before: DomainProject,
+  after: DomainProject,
+): RingHierarchyGateViolation[] {
+  const out: RingHierarchyGateViolation[] = [];
+  for (const { entry } of changedAnchorEntries(before, after)) {
+    for (const feature of entry.anchor.snapshot.features) {
+      if (!isLeaf(feature) || !vertexRevisitIntroduced(feature, before, entry.start)) continue;
+      out.push(
+        gateViolation(feature, entry.start, [], RING_BREAK.VertexRevisit, after.histories, getCalendar(after.settings.calendarId)),
+      );
+    }
+  }
+  return out;
 }
 
 /**
@@ -833,6 +858,9 @@ export function editRejectionMessage(rejected: RejectedResult): string {
   }
   if (first.operation === EDIT_OPERATION.ResolveInterval) {
     return RING_HIERARCHY_GATE_STRINGS.refusedInterval(phrase, where);
+  }
+  if (first.operation === EDIT_OPERATION.Affiliation) {
+    return RING_HIERARCHY_GATE_STRINGS.refusedAffiliation(phrase, where);
   }
   if (first.breaks === RING_BREAK.LineZeroLengthEdge) {
     return RING_HIERARCHY_GATE_STRINGS.refusedLineMove(phrase, where);
