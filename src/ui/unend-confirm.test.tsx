@@ -1,12 +1,14 @@
 // 終わりを外す・延ばす前の確認（復活裁定 3=(イ)今のまま＋確認の文、4=(イ)選ばせる）。
 // 戻らない上位領域があると板が出て、やめれば変わらず、確定すれば延びる。後の記録の所属が
 // 違えば延ばした期間の所属を選ばせ、選んだ所属になる。材料が無ければ板は出ない。
+// 終わらせる前の確認の、直轄領の行（その年から最上位の地物として残る）もここで見る。
 // 下位領域・直轄領の材料と、割って所属を書き換える確定は空打ち・組み立てで直接見る。
 
-import { act, cleanup } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 
+import { planEnding } from '../domain/affiliation/interval-edit';
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
 import type { FeatureId } from '../domain/ids';
 import type { DomainProject } from '../domain/persistence/index';
@@ -18,6 +20,7 @@ import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
 import { featureByIdAt } from './live-lookup';
 import { ANCHOR_INTERVAL_OP, RESTORE_PARENT_CHOICE } from './property/contracts';
+import { PROPERTY_STRINGS } from './property/messages';
 import { buildUnendConfirmation } from './property/unend-confirm';
 import type { SessionStore } from './state/store';
 
@@ -364,24 +367,29 @@ describe('終わりを延ばす確認の材料と、割って所属を書き換�
     expect(material?.choices).toBeUndefined();
   });
 
-  it('直轄領も戻る: 先に直轄領だけ終わらせていた場合も戻ることを言う', () => {
+  it('直轄領に戻る地物も言う: 最上位の地物として残っていた形と、国と同じ年に終わっていた形。違う年に終わらせていた直轄領は戻らないので言わない', () => {
     const a = leafTile('a', 0, 0, 10, 10, 'p');
     const d = leafTile('d', 20, 0, 10, 10, 'p');
     const directDomain = { ...withName(d.feature, 'ピー直轄領'), directDomain: true as const };
-    const root: DomainProject = {
-      ...buildEmptyProject(),
-      histories: [
-        history('p', [
-          { year: 1000, end: 1500, features: [withName(aggregate('p', ['a', 'd']), 'ピー')], vertices: [] },
-        ]),
-        history('a', [{ year: 1000, features: [withName(a.feature, 'エー')], vertices: a.vertices }]),
-        history('d', [{ year: 1000, end: 1500, features: [directDomain], vertices: d.vertices }]),
-      ],
+    const linesWith = (directDomainEnd: number | undefined): readonly string[] => {
+      const root: DomainProject = {
+        ...buildEmptyProject(),
+        histories: [
+          history('p', [
+            { year: 1000, end: 1500, features: [withName(aggregate('p', ['a', 'd']), 'ピー')], vertices: [] },
+          ]),
+          history('a', [{ year: 1000, features: [withName(a.feature, 'エー')], vertices: a.vertices }]),
+          history('d', [
+            { year: 1000, ...(directDomainEnd === undefined ? {} : { end: directDomainEnd }), features: [directDomain], vertices: d.vertices },
+          ]),
+        ],
+      };
+      return materialOf(root, 'p')?.groups.flatMap((g) => g.lines) ?? [];
     };
-    const material = materialOf(root, 'p');
-    const lines = material?.groups.flatMap((g) => g.lines) ?? [];
-    expect(lines.some((line) => line.includes('直轄領「ピー直轄領」も1500年以降'))).toBe(true);
-    expect(lines.some((line) => line.includes('先に直轄領だけを終了していた場合も元に戻ります'))).toBe(true);
+    for (const end of [undefined, 1500]) {
+      expect(linesWith(end).filter((line) => line.includes('ピー直轄領'))).toEqual(['「ピー直轄領」は1500年以降、この地物の直轄領に戻ります']);
+    }
+    expect(linesWith(1400).some((line) => line.includes('ピー直轄領'))).toBe(false);
   });
 
   it('割る処理: later を選ぶと元の終わりで割れて、後ろ側だけ後の所属になる（空打ちと確定が同じ）', () => {
@@ -472,5 +480,60 @@ describe('終わりを延ばす確認の材料と、割って所属を書き換�
     });
     if (!preview.ok) throw new Error(`preview:${preview.reason.code}`);
     expect(featureByIdAt(preview.finalState, timePointYear(1600), fid('a'))?.parentId).toBeUndefined();
+  });
+});
+
+describe('直轄領を持つ国を終わらせる前の確認と、終わった後の年の直轄領への保存', () => {
+  const world = (children: readonly ('a' | 'd')[], returnsAt?: number): DomainProject => {
+    const a = leafTile('a', 0, 0, 10, 10, 'p');
+    const d = leafTile('d', 10, 0, 10, 10, 'p', [a]);
+    const country = [withName(aggregate('p', [...children]), 'ピー')];
+    return {
+      ...buildEmptyProject(),
+      histories: [
+        history('p', [
+          { year: 1000, ...(returnsAt === undefined ? {} : { end: 1500 }), features: country, vertices: [] },
+          ...(returnsAt === undefined ? [] : [{ year: returnsAt, features: country, vertices: [] }]),
+        ]),
+        ...(children.includes('a') ? [history('a', [{ year: 1000, features: [withName(a.feature, 'エー')], vertices: a.vertices }])] : []),
+        history('d', [{ year: 1000, features: [{ ...withName(d.feature, 'ピー 直轄領'), directDomain: true as const }], vertices: d.vertices }]),
+      ],
+    };
+  };
+
+  it.each([
+    ['下位領域と直轄領を持つ国', ['a', 'd'], true],
+    ['直轄領だけの国', ['d'], false],
+  ] as const)('%s: 直轄領がこの年から最上位の地物として残ると言い、そのとおりになる', async (_name, children, promotes) => {
+    const app = await mount(world(children));
+    await startEditing(app, 1500, 'p');
+    await app.click('end-here');
+    expect(app.has('end-here-impact')).toBe(true);
+    const text = app.text('end-here-impact-promoted');
+    expect(text).toContain('直轄領「ピー 直轄領」は、この年から最上位の地物として残ります');
+    expect(text.includes('下位領域 1 件')).toBe(promotes);
+    await app.click('end-here-impact-confirm');
+    const d = featureByIdAt(app.store.getState().domain, timePointYear(1500), fid('d'));
+    expect(d).toMatchObject({ kind: 'leaf', attributes: { name: 'ピー 直轄領' } });
+    expect(d?.parentId).toBeUndefined();
+  });
+
+  it('国が後の年に戻るなら、押す前の材料と文が、直轄領に戻る年を言う', () => {
+    const plan = planEnding(world(['a', 'd'], 1900).histories, fid('p'), timePointYear(1200), CAL);
+    expect(plan?.releasedDirectDomains).toEqual([{ featureId: fid('d'), returnsAt: timePointYear(1900) }]);
+    expect(PROPERTY_STRINGS.endHereImpactDirectDomainStays('ピー 直轄領', 'この年', '1900年')).toBe(
+      '直轄領「ピー 直轄領」は、この年から最上位の地物として残ります（1900年から直轄領に戻ります）',
+    );
+  });
+
+  it('国が終わっている年の直轄領の名前を変える: 国が戻る年まで続くと言い、戻る年の直轄領の名前は変わらない', async () => {
+    const app = await mount(world(['a', 'd'], 1900));
+    await startEditing(app, 1600, 'd');
+    fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), { target: { value: '旧領' } });
+    await app.flush();
+    expect(app.text('save-effect-range')).toContain('1900年まで続きます');
+    await app.click('save-button');
+    const nameAt = (year: number) => featureByIdAt(app.store.getState().domain, timePointYear(year), fid('d'))?.attributes.name;
+    expect([1200, 1550, 1600, 1899, 1900].map(nameAt)).toEqual(['ピー 直轄領', 'ピー 直轄領', '旧領', '旧領', 'ピー 直轄領']);
   });
 });

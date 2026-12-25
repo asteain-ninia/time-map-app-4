@@ -14,6 +14,7 @@ import { timePointYear } from '../time/time-point';
 import { existingFeatures, recordedSliceAt, existenceIndexOf, existenceIntervals } from './existence';
 
 const calendar = getCalendar('gregorian');
+const NOT_DISSOLVED = (): boolean => false;
 const years = [0, 500, 1000, 1500, 2000];
 
 function trackedSlice(slice: readonly Feature[]) {
@@ -43,7 +44,7 @@ describe('B373: 5,000 系列・50,001 錨の仕事量', () => {
       const firstAggregate = slice.findIndex((f) => f.kind === FEATURE_KIND.Aggregate);
       expect(firstAggregate).toBeGreaterThanOrEqual(0);
       const counted = trackedSlice(slice);
-      expect(existingFeatures(counted.array)).toBe(counted.array);
+      expect(existingFeatures(counted.array, NOT_DISSOLVED)).toBe(counted.array);
       const { reads, fields } = counted.work();
       // 現在は集約地物までの短い先読み + 全件3巡。さらに全件を読む悪化を許さない。
       expect(reads).toBeGreaterThanOrEqual(slice.length);

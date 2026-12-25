@@ -1,14 +1,16 @@
 // どの年の錨にも居ない地物と、その地物への参照（上位領域としての所属と、集約地物の下位領域の一覧の載り）を扱う純関数。
 // 確定の後の掃除は {@link scrubReferencesToVanished}。
 //
-// 依存の少ない置き場にしてある。読み込みの検査（`persistence/consistency.ts`）と、確定の側（存続期間の編集
-// `interval-edit.ts` など）の両方から引くので、どちらにも依存しない。
+// 読み込みの検査（`persistence/consistency.ts`）と、確定の側（存続期間の編集 `interval-edit.ts` など）の両方から引く。
 
 import { createAnchorSnapshot } from '../anchor';
 import { withEntrySnapshot, type AnchorEntry } from '../anchor-series';
 import { FEATURE_KIND, withAggregateChildIds, withVanishedParentDetached, type Feature } from '../feature';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
+import type { Calendar } from '../time/calendar';
+
+import { cutDormantDirectDomainRecords } from './interval-edit';
 
 /**
  * 全部の系列の全部の錨のどこかに載っている地物の id。「どの年にも存在しない上位領域」（本当に壊れた参照）は
@@ -70,7 +72,8 @@ function candidatesOfVanish(
 /**
  * 確定の前（`before`）にはどこかの年の錨に居て、確定の後（`after`）にはどの年の錨にも居ない地物への参照を、
  * `after` の全部の記録から外す（{@link scrubReferences}）。その地物を指す所属は外れ（その記録は最上位になる）、
- * 集約地物の下位領域の一覧からも外れる。
+ * 集約地物の下位領域の一覧からも外れる。消えた地物の直轄領は、印も外れてふつうの面になる（B349）。その地物が集約地物で
+ * なかった年の直轄領の記録は、存在しなかった年に面が現れないように、先に切る（{@link cutDormantDirectDomainRecords}）。
  *
  * 上位領域がその年に存在しないだけなら、記録は上位領域を指したまま残り、読む側がその年は最上位と読む（B191。
  * 所有者の答え 2026-12-10「読む側で最上位と読む。錨は増やさない」）。その上位領域が後の確定で **どの年からも**
@@ -85,6 +88,7 @@ function candidatesOfVanish(
 export function scrubReferencesToVanished(
   before: readonly FeatureHistory[],
   after: readonly FeatureHistory[],
+  calendar: Calendar,
 ): readonly FeatureHistory[] {
   if (before === after) return after;
   const candidates = candidatesOfVanish(before, after);
@@ -92,8 +96,10 @@ export function scrubReferencesToVanished(
   const alive = featureIdsInAnyAnchor(after);
   const vanished = new Set<FeatureId>([...candidates].filter((id) => !alive.has(id)));
   if (vanished.size === 0) return after;
+  let current = after;
+  for (const id of vanished) current = cutDormantDirectDomainRecords(before, current, id, calendar);
   let changedAny = false;
-  const out = after.map((h) => {
+  const out = current.map((h) => {
     let changed = false;
     const entries = h.series.entries.map((e): AnchorEntry => {
       const written = e.anchor.snapshot.features;
@@ -106,7 +112,7 @@ export function scrubReferencesToVanished(
     changedAny = true;
     return { featureId: h.featureId, series: { entries } };
   });
-  return changedAny ? out : after;
+  return changedAny ? out : current;
 }
 
 /**

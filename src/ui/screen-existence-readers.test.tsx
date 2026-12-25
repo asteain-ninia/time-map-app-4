@@ -215,18 +215,25 @@ describe('形が成り立たなくなって消える地物が再び現れる年�
     });
     return { anchor: anchorOf(`d-${String(start)}`, [feature], tile.vertices), start: y(start), end: null };
   }
-  /** 直轄領 D の歴史の錨は 1000 年と 1200 年。上位領域 B は `bStarts` の年から集約地物（下位領域は A と D）。 */
-  function world(bStarts: readonly number[], bEnd: number | null): DomainProject {
+  /**
+   * 直轄領 D の歴史の錨は 1000 年と 1200 年。上位領域 B は `bStarts` の年から集約地物（下位領域は A と D）で、`bEnd` が
+   * あれば最初の記録はその年で終わる。`thenLeaf` なら、そこから 1 枚の面になる。
+   */
+  function world(bStarts: readonly number[], bEnd: number | null, thenLeaf = false): DomainProject {
+    const plain = leafTile('B', 0, 0, 10, 10);
     const a = leafTile('A', 20, 0, 10, 10, 'B');
     return rootOf([
       {
         featureId: fid('B'),
         series: {
-          entries: bStarts.map((start, i) => ({
-            anchor: anchorOf(`b-${String(start)}`, [aggregate('B', ['A', 'D'])], []),
-            start: y(start),
-            end: i === 0 && bEnd !== null ? y(bEnd) : null,
-          })),
+          entries: [
+            ...bStarts.map((start, i) => ({
+              anchor: anchorOf(`b-${String(start)}`, [aggregate('B', ['A', 'D'])], []),
+              start: y(start),
+              end: i === 0 && bEnd !== null ? y(bEnd) : null,
+            })),
+            ...(thenLeaf && bEnd !== null ? [{ anchor: anchorOf('b-plain', [plain.feature], plain.vertices), start: y(bEnd), end: null }] : []),
+          ].sort((p, q) => p.start.year - q.start.year),
         },
       },
       { featureId: fid('A'), series: { entries: [{ anchor: anchorOf('a-1000', [a.feature], a.vertices), start: y(1000), end: null }] } },
@@ -238,16 +245,20 @@ describe('形が成り立たなくなって消える地物が再び現れる年�
     expect(reappearsAfterSliceDelete(world([1000], null), fid('D'), y(1100), calendar)).toEqual(y(1200));
   });
 
-  it('後の歴史の錨の年に上位領域が居なければ、上位領域が再び現れる年を言う', () => {
-    // B は 1000〜1150 年と 1300 年〜。D の 1200 年の錨の年には B が居ないので、D は 1300 年から再び現れる。
-    const root = world([1000, 1300], 1150);
+  it('後の歴史の錨の年に上位領域が 1 枚の面なら、上位領域が再び現れる年を言う', () => {
+    // B は 1000〜1150 年と 1300 年〜に集約地物で、間は 1 枚の面。D の 1200 年の錨の年に D は居ないので、1300 年から再び現れる。
+    const root = world([1000, 1300], 1150, true);
     expect(featuresAt(root, y(1250)).some((f) => f.id === fid('D'))).toBe(false);
     expect(featuresAt(root, y(1300)).some((f) => f.id === fid('D'))).toBe(true);
     expect(reappearsAfterSliceDelete(root, fid('D'), y(1100), calendar)).toEqual(y(1300));
   });
 
   it('後の歴史の錨のどの年にも存在しなければ null', () => {
-    expect(reappearsAfterSliceDelete(world([1000], 1150), fid('D'), y(1100), calendar)).toBeNull();
+    expect(reappearsAfterSliceDelete(world([1000], 1150, true), fid('D'), y(1100), calendar)).toBeNull();
+  });
+
+  it('上位領域が終わった後の歴史の錨の年には、最上位の地物として再び現れる', () => {
+    expect(reappearsAfterSliceDelete(world([1000], 1150), fid('D'), y(1100), calendar)).toEqual(y(1200));
   });
 });
 

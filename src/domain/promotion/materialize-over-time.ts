@@ -72,12 +72,15 @@ import {
 import { landWithinRoundingOf } from './subtract-across-seam';
 
 /**
- * 作り替えが読むプロジェクトの部分（記録と、採番で避ける吸着の書き置き）。存続期間の編集は記録だけを持つので、
+ * 作り替えが読むプロジェクトの部分（記録と、採番で避ける番号を持つもの）。存続期間の編集は記録だけを持つので、
  * プロジェクトの全体でなくこれを受け取る（返すのは渡したものと同じ型）。
  */
-export type HistoriesHolder = Pick<DomainProject, 'histories' | 'snapMarks' | 'selectionRenames'>;
+export type HistoriesHolder = Pick<
+  DomainProject,
+  'histories' | 'snapMarks' | 'selectionRenames' | 'bundles' | 'retiredFeatureIds'
+>;
 
-/** プロジェクトのどこかにある地物・頂点・輪の id を全部（採番で避ける）。 */
+/** プロジェクトのどこかにある地物・頂点・輪の id と、別のものに付けてはいけない id を全部（採番で避ける）。 */
 export function collectRawIds(project: HistoriesHolder): Set<string> {
   const ids = new Set<string>();
   for (const history of project.histories) {
@@ -111,6 +114,10 @@ export function collectRawIds(project: HistoriesHolder): Set<string> {
     ids.add(idToString(m.from));
     ids.add(idToString(m.to));
   }
+  // 作業リストは、削除した地物の番号も持ち続ける。同じ番号を別の地物に付けると、その地物が作業リストの一員として
+  // 出る（B640）。開いている記録は無くなった番号の覚えを持ち、開く途中の記録は作業リストそのものを持つ。
+  for (const id of project.retiredFeatureIds ?? []) ids.add(idToString(id));
+  for (const bundle of project.bundles ?? []) for (const m of bundle.members) ids.add(m.featureId);
   return ids;
 }
 
@@ -120,7 +127,7 @@ export function collectRawIds(project: HistoriesHolder): Set<string> {
  * （{@link MaterializeOverTimeOptions.avoidIds}）。
  */
 export function deterministicMint(
-  project: Pick<DomainProject, 'histories' | 'snapMarks' | 'selectionRenames'>,
+  project: HistoriesHolder,
   alsoAvoid?: ReadonlySet<string>,
 ): (prefix: string) => string {
   const reserved = collectRawIds(project);
