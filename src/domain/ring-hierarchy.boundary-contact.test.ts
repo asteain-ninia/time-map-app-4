@@ -239,3 +239,67 @@ describe('頂点が全部、相手の縁の上にある輪が、相手の内側�
     ).toEqual([]);
   });
 });
+
+describe('経度の幅が 180 度を超える輪に重なる飛び地を、1 周ずれた位置でも見つける（B615）', () => {
+  // 経度 0〜250 度に広がる L 字（どの辺も 125 度以下）。緯度 5〜20 度まで伸びるのは西の端の 0〜50 度だけ。
+  // 保存の座標は [-180, 180) に畳んであるので、125 の次の頂点は -110（= 250）。
+  const WIDE_L: readonly Point[] = [
+    [0, 0], [125, 0], [-110, 0], [-110, 5], [125, 5], [50, 5], [50, 20], [0, 20],
+  ];
+  /** 経度 west〜east、緯度 10〜18 度の帯（辺は 70 度以下になるように途中に頂点を置く）。 */
+  const band = (west: number, east: number): Point[] => {
+    const mid = (west + east) / 2;
+    return [[west, 10], [mid, 10], [east, 10], [east, 18], [mid, 18], [west, 18]];
+  };
+
+  it('西へ伸びる飛び地が L 字の西の端に重なる（経度の範囲の中央は 185 度離れている）', () => {
+    // 飛び地は経度 -130〜10。L 字の 0〜10 度 × 緯度 10〜18 度に重なる。近いほうの周へ寄せた位置
+    // （230〜370 度）では、L 字は緯度 0〜5 度にしか無いので重ならない。
+    const kinds = kindsOf([
+      { id: 'e1', points: WIDE_L },
+      { id: 'e2', points: band(-130, 10) },
+    ]);
+    expect(kinds).toEqual([RING_VIOLATION.EnclavesOverlap]);
+  });
+
+  it('輪の並びの順が逆でも、保存の経度が 1 周ずれていても、重なりと読む', () => {
+    expect(
+      kindsOf([
+        { id: 'e2', points: band(-130, 10) },
+        { id: 'e1', points: WIDE_L },
+      ]),
+    ).toEqual([RING_VIOLATION.EnclavesOverlap]);
+    expect(
+      kindsOf([
+        { id: 'e1', points: WIDE_L },
+        { id: 'e2', points: band(230, 370) },
+      ]),
+    ).toEqual([RING_VIOLATION.EnclavesOverlap]);
+    expect(
+      kindsOf([
+        { id: 'e1', points: WIDE_L.map(([lon, lat]): Point => [lon - 360, lat]) },
+        { id: 'e2', points: band(-130, 10) },
+      ]),
+    ).toEqual([RING_VIOLATION.EnclavesOverlap]);
+  });
+
+  it('どの周でも重ならない飛び地は、今までどおり重なりと読まない', () => {
+    // 経度 -130〜-10: L 字の西（0 度）に届かない。1 周先（230〜350 度）でも L 字の緯度 0〜5 度と離れている。
+    expect(
+      kindsOf([
+        { id: 'e1', points: WIDE_L },
+        { id: 'e2', points: band(-130, -10) },
+      ]),
+    ).toEqual([]);
+  });
+
+  it('1 周ずれた位置で辺を共有して接するだけの飛び地は、重なりと読まない', () => {
+    // 経度 -130〜0: L 字の西の辺（経度 0、緯度 0〜20）の一部に外から接する。
+    expect(
+      kindsOf([
+        { id: 'e1', points: WIDE_L },
+        { id: 'e2', points: band(-130, 0) },
+      ]),
+    ).toEqual([]);
+  });
+});

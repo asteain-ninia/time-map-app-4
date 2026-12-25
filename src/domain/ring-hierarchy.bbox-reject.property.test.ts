@@ -356,9 +356,10 @@ describe('bbox skip collapses the sibling/enclave O(k^2) kernel calls', () => {
     expect(counter.count).toBe(0); // fully spread: every pair skipped by the bbox
 
     // The exhaustive reference runs every kernel and reaches the same verdict.
+    // 1 組は、揃えた位置と、経度 1 周ずつずらした両隣の、3 つの位置で比べる（B615）。
     const refCounter = { count: 0 };
     const ref = validateGeometry(shape, store, { exhaustive: true, overlapKernelCounter: refCounter });
-    expect(refCounter.count).toBe(allPairs);
+    expect(refCounter.count).toBe(allPairs * 3);
     expect(ref).toEqual(res);
   });
 });

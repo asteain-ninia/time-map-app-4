@@ -33,7 +33,7 @@
 
 import { assertNever } from './assert-never';
 import type { WorldCoordinate } from './coordinate';
-import { anchorLonToRef, ringLonExtentCenter, unwrapRing } from './geo/index';
+import { anchorLonToRef, LONGITUDE_PERIOD, ringLonExtentCenter, unwrapRing, worldWrapReplicas } from './geo/index';
 import {
   pointInPolygon,
   POINT_LOCATION,
@@ -58,7 +58,7 @@ import {
   type Shape,
   type TerritoryRing,
 } from './ring';
-import { bboxesIntersect, ringBBox } from './spatial/bbox';
+import { bboxesIntersect, ringBBox, type BBox } from './spatial/bbox';
 import { getVertex, type VertexStore } from './vertex';
 
 // ---------------------------------------------------------------------------
@@ -321,8 +321,10 @@ function resolveRing(store: VertexStore, ring: Ring): GeoRing | undefined {
  * ring's extent center onto the reference's branch and shift the whole ring by that
  * one whole-turn offset, which brings a parent and hole resolved a turn apart
  * together regardless of how many turns their independent per-ring unwrap introduced.
- * (This replaced an inline ±2-turn `worldWrapReplicas` scan; the mean+anchor form is
- * equivalent for every representative pair and drops the arbitrary ±2 clamp.)
+ *
+ * 揃えた位置は 1 つだけである。親の中に収まる子は、親の経度の範囲の中にあるので、この 1 つの位置で
+ * 比べれば足りる。並ぶ 2 つの輪（飛び地どうし・同じ親の穴どうし）の重なりは、幅が 180 度を超える輪では
+ * 1 周ずれた位置にもありうるので、呼ぶ側が両隣の周でも比べる（{@link PAIR_TURNS}）。
  *
  * Note: at an EXACT antipodal tie (the two anchors 180° apart) `anchorLonToRef`
  * resolves to the +180 branch (the seam's −180→+180 sign convention); the previous
@@ -507,7 +509,8 @@ export interface RingGeometryOptions {
    * Optional counter incremented once per FULL {@link ringsOverlap} kernel actually
    * run for a sibling/enclave pair AFTER the ring-level bbox skip. Lets a test /
    * bench prove the skip collapses the O(k²) kernel calls to the near-neighbour
-   * pairs without touching the result.
+   * pairs without touching the result. 1 組は経度 1 周ずつずらした 3 つの位置で比べるので
+   * （{@link PAIR_TURNS}）、絞り込みを外すと 1 組につき最大 3 回数える。
    */
   readonly overlapKernelCounter?: { count: number };
 }
@@ -627,7 +630,10 @@ function groupBySharedParent(shape: Shape): readonly (readonly Ring[])[] {
  * only pairs the kernel would report as non-overlapping are skipped. `bboxesIntersect`
  * is INCLUSIVE, so a mere bbox touch still runs the full check (which correctly
  * reports boundary contact as non-overlap, FR-26). `applyBboxReject === false` (the
- * exhaustive reference) forces the kernel on every pair. */
+ * exhaustive reference) forces the kernel on every pair.
+ *
+ * 揃えた位置のほかに、経度 1 周ずつずらした位置でも比べる（{@link PAIR_TURNS}。B615）。違反は 1 組に
+ * 1 件で、どの位置で重なっても同じ 1 件にする。 */
 function checkGroupPairsNonOverlap(
   group: readonly Ring[],
   store: VertexStore,
@@ -648,20 +654,39 @@ function checkGroupPairsNonOverlap(
       const pair = resolveAlignedPair(store, ri, rj);
       if (pair === undefined) continue;
       const [gi, gj] = pair;
-      // Strict-disjoint bbox skip on the ALIGNED rings, before the O(n·m) kernel.
-      if (applyBboxReject) {
-        const bi = ringBBox(gi);
-        const bj = ringBBox(gj);
-        if (bi !== undefined && bj !== undefined && !bboxesIntersect(bi, bj)) continue;
+      const bi = ringBBox(gi);
+      const bj = ringBBox(gj);
+      for (const turns of PAIR_TURNS) {
+        // Strict-disjoint bbox skip on the ALIGNED rings, before the O(n·m) kernel.
+        if (applyBboxReject && bi !== undefined && bj !== undefined && !bboxesIntersect(bi, shiftBBoxByTurns(bj, turns))) {
+          continue;
+        }
+        const gjTurned = turns === 0 ? gj : (worldWrapReplicas(gj, [turns])[0]?.ring ?? gj);
+        if (overlapKernelCounter !== undefined) overlapKernelCounter.count += 1;
+        if (!ringsOverlap(gi, gjTurned, applyBboxReject)) continue;
+        const kind = topLevelI
+          ? RING_VIOLATION.EnclavesOverlap
+          : RING_VIOLATION.SiblingsOverlap;
+        out.push(violation(kind, ri.id, rj.id));
+        break;
       }
-      if (overlapKernelCounter !== undefined) overlapKernelCounter.count += 1;
-      if (!ringsOverlap(gi, gj, applyBboxReject)) continue;
-      const kind = topLevelI
-        ? RING_VIOLATION.EnclavesOverlap
-        : RING_VIOLATION.SiblingsOverlap;
-      out.push(violation(kind, ri.id, rj.id));
     }
   }
+}
+
+/**
+ * 揃えた 2 つの輪を比べる位置（2 つ目の輪を経度何周ずらすか）。揃えは経度の範囲の中央どうしを半周以内に
+ * 置くだけなので、幅が 180 度を超える輪では、重なっている部分が 1 周ずれた位置にあることがある
+ * （幅 250 度の輪の西の端と、そこから西へ伸びる幅 140 度の輪。B615）。輪の幅は 1 周以下で、中央の差は
+ * 半周以内なので、両隣の 1 周ずつで足りる（`geo/seam.ts` の `replicateAcrossSeam` と同じ）。
+ */
+const PAIR_TURNS: readonly number[] = [0, -1, 1];
+
+/** 枠を経度 `turns` 周ずらす。 */
+function shiftBBoxByTurns(box: BBox, turns: number): BBox {
+  if (turns === 0) return box;
+  const delta = turns * LONGITUDE_PERIOD;
+  return { minX: box.minX + delta, minY: box.minY, maxX: box.maxX + delta, maxY: box.maxY };
 }
 
 /**
