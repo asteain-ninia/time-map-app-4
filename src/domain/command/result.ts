@@ -1,29 +1,26 @@
-// Command result contract (教訓 5.11: structure-changing operations report
-// "survived / created / deleted" element IDs so the UI re-resolves selection
-// from the result instead of a blanket clear).
+// コマンド結果の契約。教訓 5.11 に従い、構造を変える操作は「存続・作成・削除」の各要素 ID を返す。
+// UI は選択状態を一律に解除せず、この結果をもとに再計算する。
 //
-// This type is a layer-crossing contract (開発ガイド §4「層をまたぐ契約の固定」):
-// the command layer (domain) produces it, and the selection/UI layer consumes
-// it. It is fixed here as a shared type and exercised by both-side tests so the
-// two layers do not rely on accidental structural agreement (教訓 5.33 / 5.34).
+// この型は層をまたぐ契約である（開発ガイド §4「層をまたぐ契約の固定」）。
+// ドメインのコマンド層が生成し、選択や UI の層が参照する。
+// 偶然の構造一致に依存しないよう、ここで共通型として固定し、両側のテストで検証する（教訓 5.33 /
+// 5.34）。
 //
-// `domain` stays pure: the result also carries the set of element IDs the
-// operation *touched*, which is the value form of the symmetric execute / undo
-// / redo notification (教訓 5.23). The domain never fires events itself; outer
-// layers read `touched` and notify (技術方針 2.6 / 5.4).
+// `domain` 層は純粋に保つ。結果には操作の対象となった要素 ID の集合である `touched` も含める。
+// これは実行・元に戻す・やり直すの対称な通知を値として表したものである（教訓 5.23）。
+// ドメイン自身はイベントを発火せず、外側の層が `touched` を読んで通知する（技術方針 2.6 / 5.4）。
 
 import type { DomainId } from '../ids';
 
 /**
- * Identifies which element IDs a command affected. All four sets use the
- * branded `DomainId` union (教訓 5.19: identity values flow through the type
- * system, never bare strings).
+ * コマンドが影響を与えた要素 ID を表す。4 つの集合はすべてブランド型の `DomainId` 共用体を使う。
+ * 教訓 5.19 に従い、識別子を生の文字列ではなく型システムを通して扱う。
  *
- * Invariants (checked in tests):
- *   - `created`, `survived`, `deleted` are pairwise disjoint.
- *   - `touched` is the union that notification fires on; for a single command
- *     it equals `created ∪ survived ∪ deleted`. Outer layers fire on `touched`
- *     symmetrically for execute / undo / redo, with no double-notification.
+ * 不変条件（テストで検証する）:
+ * - `created`、`survived`、`deleted` は互いに素である。
+ * - `touched` は通知の対象となる集合である。単一コマンドでは `created ∪ survived ∪ deleted` と
+ *   一致する。外側の層は実行・元に戻す・やり直すの各操作で `touched` に対して対称に通知し、
+ *   二重通知を起こさない。
  */
 export interface CommandResult {
   /**
@@ -32,13 +29,13 @@ export interface CommandResult {
    * 例: 競合解決の優先側も含む。
    */
   readonly survived: ReadonlySet<DomainId>;
-  /** Elements newly minted by this command (their first-generation IDs). */
+  /** このコマンドで新規に作成された要素。初代の ID を持つ。 */
   readonly created: ReadonlySet<DomainId>;
-  /** Elements removed by this command. */
+  /** このコマンドで削除された要素。 */
   readonly deleted: ReadonlySet<DomainId>;
   /**
-   * Every element the operation touched — the exact notification set. Fired on
-   * symmetrically by execute / undo / redo (教訓 5.23).
+   * この操作の対象となったすべての要素。通知対象となる集合と一致する。
+   * 実行・元に戻す・やり直すの各操作で対称に通知される（教訓 5.23）。
    */
   readonly touched: ReadonlySet<DomainId>;
 }
@@ -48,9 +45,9 @@ interface CommandResultInput {
   readonly created?: Iterable<DomainId>;
   readonly deleted?: Iterable<DomainId>;
   /**
-   * Optional explicit touched set. When omitted it defaults to
-   * `created ∪ survived ∪ deleted`, which is correct for a single command.
-   * Composite results compute `touched` by aggregation (see {@link mergeCommandResults}).
+   * 省略可能な `touched` の明示指定。省略すると `created ∪ survived ∪ deleted` になる。
+   * 単一コマンドではこれで正しい。合成コマンドの結果では集約によって `touched` を計算する
+   * （{@link mergeCommandResults} を参照）。
    */
   readonly touched?: Iterable<DomainId>;
 }
@@ -66,10 +63,9 @@ function union<T>(...sets: ReadonlyArray<ReadonlySet<T>>): Set<T> {
 }
 
 /**
- * Build a command result. Factory rather than literal so every command mints
- * results the same way (教訓 5.19) and a command cannot accidentally omit a
- * required field. When `touched` is not given it defaults to the union of the
- * three change sets.
+ * コマンド結果を作成する。オブジェクトリテラルではなくファクトリ関数を使うことで、
+ * すべてのコマンドが同じ手順で結果を生成し、必須項目の書き漏れを防げる（教訓 5.19）。
+ * `touched` を省略すると、3 つの変更集合の和集合が使われる。
  */
 export function createCommandResult(input: CommandResultInput): CommandResult {
   const survived = toSet(input.survived);
@@ -82,36 +78,34 @@ export function createCommandResult(input: CommandResultInput): CommandResult {
   return { survived, created, deleted, touched };
 }
 
-/** The empty result — no element was created, survived, deleted, or touched. */
+/** 空のコマンド結果。作成・存続・削除・通知対象のいずれも空である。 */
 export const EMPTY_COMMAND_RESULT: CommandResult = createCommandResult({});
 
 /**
- * Aggregate the results of a composite operation's sub-operations into a single
- * result (受け入れ基準 4 / 教訓 5.11). Aggregation rules:
+ * 合成操作に含まれる各部分操作の結果を 1 つに集約する（受け入れ基準 4 / 教訓 5.11）。
+ * 集約の規則は次のとおりである。
  *
- *   - An ID created by an earlier sub-op and deleted by a later one is
- *     transient: it counts as neither `created` nor `deleted` nor `survived`
- *     in the aggregate (it never existed before the composite and does not
- *     exist after it).
- *   - An ID deleted by an earlier sub-op and re-created by a later one is, on
- *     balance, `created` (it did not exist before the composite, exists after).
- *   - An ID created earlier and surviving later stays `created`.
- *   - An ID that survives any sub-op and is not finally deleted is `survived`,
- *     unless it was created within the composite (then it is `created`).
- *   - `touched` is the union of every sub-op's touched set (everything the
- *     composite notified on), so execute / undo / redo notify symmetrically
- *     over the whole composite (教訓 5.23).
+ * - 先の部分操作で作成され、後の部分操作で削除された ID は一時的なものとして扱う。
+ *   合成操作の前後に存在しないため、集約結果の `created`・`deleted`・`survived` のいずれにも
+ *   含めない。
+ * - 先の部分操作で削除され、後の部分操作で再作成された ID は `created` とする。
+ *   合成操作の前に存在せず、後に存在するためである。
+ * - 先に作成されて後に存続した ID は `created` のままとする。
+ * - いずれかの部分操作で存続し、最終的に削除されなかった ID は `survived` とする。
+ *   ただし、その合成操作内で作成された ID は `created` のままとする。
+ * - `touched` はすべての部分操作の `touched` の和集合とする。
+ *   これにより、合成操作全体で実行・元に戻す・やり直すの通知が対称になる（教訓 5.23）。
  *
- * The aggregate's `created` / `survived` / `deleted` remain pairwise disjoint.
+ * 集約後の `created`・`survived`・`deleted` も互いに素になる。
  */
 export function mergeCommandResults(
   results: ReadonlyArray<CommandResult>,
 ): CommandResult {
-  // Track the net lifecycle of each ID across the ordered sub-ops.
-  // 'created'  : minted within the composite and not (yet) deleted
-  // 'survived' : pre-existing and not deleted
-  // 'deleted'  : pre-existing and deleted within the composite
-  // 'transient': created within the composite and then deleted (drops out)
+  // 順序付きの部分操作全体を通じた各 ID の最終的な状態を追跡する。
+  // - 'created': 合成操作内で作成され、まだ削除されていない。
+  // - 'survived': 合成操作の前から存在し、削除されていない。
+  // - 'deleted': 合成操作の前から存在し、合成操作内で削除された。
+  // - 'transient': 合成操作内で作成された後、削除された。結果からは除外する。
   type Net = 'created' | 'survived' | 'deleted' | 'transient';
   const net = new Map<DomainId, Net>();
   const touched = new Set<DomainId>();
@@ -120,20 +114,19 @@ export function mergeCommandResults(
     for (const id of r.touched) touched.add(id);
 
     for (const id of r.created) {
-      // Whether previously deleted, survived, or unseen, a (re-)creation makes
-      // the net state 'created': it does not exist before the composite and
-      // does exist after it.
+      // 直前の状態が削除・存続・未登場のいずれであっても、作成または再作成されれば最終的な状態は
+      // 'created' にする。合成操作の前には存在せず、後には存在するためである。
       net.set(id, 'created');
     }
     for (const id of r.survived) {
       const prev = net.get(id);
-      // Surviving keeps a created ID as created; otherwise it is survived.
+      // 存続した ID は、作成済みなら 'created' のままとし、それ以外は 'survived' にする。
       if (prev === 'created') net.set(id, 'created');
       else net.set(id, 'survived');
     }
     for (const id of r.deleted) {
       const prev = net.get(id);
-      // Deleting an ID minted within the composite makes it transient (drops).
+      // 合成操作内で作成された ID を削除した場合は 'transient' として結果から除外する。
       if (prev === 'created') net.set(id, 'transient');
       else net.set(id, 'deleted');
     }
