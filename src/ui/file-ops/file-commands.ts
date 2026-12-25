@@ -211,7 +211,7 @@ export interface FileCommandPorts {
   /** B323: 開いた記録の、傷のある領土リングの件数を知らせる。数えるのは反映の直後。 */
   readonly reportBrokenTerritoryRings?: (count: number) => void;
   /**
-   * B660: 開いた記録の、極を囲んで世界を一周する領土リングを知らせる。壊れた領土リングの件数には入れず、どの地物の
+   * B660: 開いた記録の、普通の輪と記録されたまま世界を一周する領土リングを知らせる。壊れた領土リングの件数には入れず、どの地物の
    * どの年の形かを渡す。数えるのは反映の直後。
    */
   readonly reportWorldCirclingRings?: (rings: readonly WorldCirclingRingNotice[]) => void;

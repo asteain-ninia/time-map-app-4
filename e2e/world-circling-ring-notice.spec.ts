@@ -1,5 +1,5 @@
-// B660: 本物の ZIP 読み込みから状態行まで。極を囲んで世界を一周する領土リングを、壊れた領土リングの件数とは分けて、
-// 地物の名前と年つきで知らせる。読み込みは止めず、頂点は保存済みの座標のまま開く。
+// B660: 本物の ZIP 読み込みから状態行まで。普通の輪と記録されたまま世界を一周する領土リングを、壊れた領土リングの件数とは
+// 分けて、地物の名前と年つきで知らせる。一周と記録された輪は正しく描けるので知らせない。読み込みは止めず、頂点は保存済みの座標のまま開く。
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { expect, test } from '@playwright/test';
@@ -8,7 +8,7 @@ import { history } from '../src/domain/deletion/fixtures';
 import { createLeafFeature } from '../src/domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../src/domain/ids';
 import { serialize } from '../src/domain/persistence';
-import { createShape, createTerritoryRing } from '../src/domain/ring';
+import { createShape, createTerritoryRing, type PoleSide } from '../src/domain/ring';
 import { createVertex } from '../src/domain/vertex';
 import { buildTmap } from '../src/shell/io/tmap';
 import { buildEmptyProject } from '../src/ui/file-ops/save-context';
@@ -18,13 +18,13 @@ import { committedVertices, jumpToYear, launchApp, loadProject } from './helpers
 /** 南極を囲んで世界を一周する輪（緯度が上下する 6 点）。 */
 const CIRCLING = [[-150, -70], [-90, -65], [-30, -72], [30, -68], [90, -75], [150, -66]] as const;
 
-function fixture(name: string) {
+function fixture(name: string, circlingSide?: PoleSide) {
   const vertices = CIRCLING.map(([lon, lat], i) => createVertex(asVertexId(`v-${String(i)}`), { lon, lat }));
   const feature = createLeafFeature(
     asFeatureId('A'),
     createBasicAttributes('南極大陸', 0, 1),
     createColorInfo(true, '#102030', '#405060', '#708090'),
-    createShape([createTerritoryRing(asRingId('r'), vertices.map((v) => v.id))]),
+    createShape([createTerritoryRing(asRingId('r'), vertices.map((v) => v.id), undefined, circlingSide)]),
   );
   const histories = [history('A', [{ year: 1000, features: [feature], vertices }])];
   const path = test.info().outputPath(`${name}.gimoza`);
@@ -46,6 +46,22 @@ test('世界を一周する領土リングは、修復の確認を出さず、�
     await expect(status).not.toContainText(INCONSISTENCY_LABEL_TEXT.brokenTerritoryRing);
     await jumpToYear(page, 1200);
     expect(await committedVertices(page, 'A')).toEqual(new Map(given.vertices.map((v) => [String(v.id), v.coordinate])));
+  } finally {
+    await app.close();
+  }
+});
+
+test('一周と記録された領土リングは、開いた後に何も知らせない', async () => {
+  const given = fixture('recorded', 'south');
+  const { app, page } = await launchApp();
+  try {
+    expect(await loadProject(page, given.path)).toBe('loaded');
+    await expect(page.getByTestId('repair-dialog')).toHaveCount(0);
+    const status = page.getByTestId('statusbar-result');
+    await expect(status).not.toContainText(INCONSISTENCY_LABEL_TEXT.worldCirclingRing);
+    await expect(status).not.toContainText(INCONSISTENCY_LABEL_TEXT.brokenTerritoryRing);
+    await jumpToYear(page, 1200);
+    expect((await committedVertices(page, 'A')).size).toBe(given.vertices.length);
   } finally {
     await app.close();
   }

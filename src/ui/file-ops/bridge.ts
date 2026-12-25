@@ -138,7 +138,7 @@ export interface FileOpsHost {
   readonly reportUnsharedSeams?: (count: number) => void;
   /** B323: 開いた記録の、傷のある領土リングの件数。 */
   readonly reportBrokenTerritoryRings?: (count: number) => void;
-  /** B660: 開いた記録の、極を囲んで世界を一周する領土リング（地物の名前と年）。 */
+  /** B660: 開いた記録の、普通の輪と記録されたまま世界を一周する領土リング（地物の名前と年）。 */
   readonly reportWorldCirclingRings?: FileCommandPorts['reportWorldCirclingRings'];
   /** B324: 反映した記録の時間のかかる計算を、画面に出した後で進める口（`FileCommandPorts.runAfterReflect`）。 */
   readonly runAfterReflect?: FileCommandPorts['runAfterReflect'];

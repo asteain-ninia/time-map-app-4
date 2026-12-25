@@ -164,9 +164,10 @@ export const INCONSISTENCY = {
   /** B323: 保存済みの領土リングそのものの傷。修復ではなく知らせだけ。 */
   BrokenTerritoryRing: 'broken-territory-ring',
   /**
-   * B660: 極を囲んで世界を一周する領土リング（隣り合う頂点を短いほうでつなぐと、一周して戻ったときに経度が 360 度
-   * ずれる輪）。アプリはこの形を作成しない（FR-07）。手で書いたファイルや変換したファイルにだけあり、塗り・当たり判定・
-   * 面積が正しく出ない。壊れた領土リングとは分けて、地物の名前と年つきで知らせる。修復ではなく知らせだけ。
+   * B660: 普通の輪と記録されているのに、極を囲んで世界を一周する領土リング（隣り合う頂点を短いほうでつなぐと、一周して
+   * 戻ったときに経度が 360 度ずれる輪）。アプリはこの形を作成しない（FR-07）。手で書いたファイルや変換したファイルにだけ
+   * あり、塗り・当たり判定・面積が正しく出ない。一周と記録された輪（`circlingSide`。技術方針 §6.27）は正しく出るので
+   * 含めない。壊れた領土リングとは分けて、地物の名前と年つきで知らせる。修復ではなく知らせだけ。
    */
   WorldCirclingRing: 'world-circling-ring',
 } as const;
@@ -1482,7 +1483,7 @@ function* unsharedSeamRowSteps(
 // --- 領土リングそのものの傷（B323） --------------------------------------
 
 /**
- * 保存された領土リングの知らせ（壊れた領土リングと、世界を一周する領土リング）を、同じ地物・輪の ID ごとに一度返す。
+ * 保存された領土リングの知らせ（壊れた領土リングと、普通の輪と記録されたまま世界を一周する領土リング）を、同じ地物・輪の ID ごとに一度返す。
  * 同じ輪が後の年でも知らせる形なら最初の錨を指す。存在の有無で記録の傷を隠さない。
  * 頂点の体が無い輪は、従来の参照の検査に任せる。
  *
@@ -1504,9 +1505,10 @@ export function detectTerritoryRingNotices(
         if (prior?.atTime !== undefined && compare(prior.atTime, entry.start, calendar) <= 0) continue;
         const coordinates = ringCoordinates(ring.vertexIds, vertices);
         if (coordinates === undefined) continue;
-        // 一周と記録された輪は、平らな輪としての傷を数えない。記録どおりに一周しない輪は、壊れた輪として知らせる。
+        // 一周と記録された輪は、記録どおりに一周すれば正しく描けるので知らせず、一周しなければ壊れた輪として知らせる。
         const recorded = ring.circlingSide !== undefined;
-        const circling = recorded ? isReadableRing(worldRingOf(ring, coordinates)) : ringCirclesWorld(coordinates);
+        if (recorded && isReadableRing(worldRingOf(ring, coordinates))) continue;
+        const circling = !recorded && ringCirclesWorld(coordinates);
         const detail = circling || recorded ? undefined : firstRingFlaw(coordinates);
         if (!circling && !recorded && detail === undefined) continue;
         if (own === undefined) findings.set(feature.id, own = new Map());
