@@ -548,8 +548,8 @@ export function applyMergeProposal(
   // 新しく作った上位領域と同じ `endEmptiedTails`。結果地物の上位領域も、それで空になればその年から消える）。
   // 後の年に消える地物の下へ加わる下位領域も結果地物の下へ移る（手順 0c）ので、途中の年だけ下位領域が 1 つも居ない
   // こともある（消える地物の下位領域が途中の年だけ全部終わる形）。その間は、存続期間の編集と
-  // 同じ 1 本（`editFeatureInterval`。下位領域が居ない間だけ居なくなる上位領域も一緒に切る）で居なくし、下位領域が
-  // 加わる年に戻す（所有者の答え 2026-11-22「下位領域が戻る年に、消えた上位領域も戻す」と同じ向き）。
+  // 同じ 1 本（`editFeatureInterval`）で切り、下位領域が加わる年に戻す（所有者の答え 2026-11-22「下位領域が戻る年に、
+  // 消えた上位領域も戻す」と同じ向き）。それで下位領域が居なくなる上位領域の記録は切らない。
   const cutChildlessYears = (featureId: FeatureId, gaps: readonly TimeInterval[]): void => {
     if (gaps.length === 0) return;
     const cut = editFeatureInterval(

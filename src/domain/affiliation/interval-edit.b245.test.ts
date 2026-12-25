@@ -88,8 +88,8 @@ it('B245 負の対照: 終了の区間に重ならない後の別系列の子は
   const root={...p,histories:[history('F',[{year:1000,features:[aggregate('F',['E','P','Q']),e.feature,q.feature],vertices:[...e.vertices,...q.vertices]},{year:4000,features:[aggregate('F',['P','Q']),withParentId(e.feature,fid('P')),q.feature],vertices:[...e.vertices,...q.vertices]}]),history('P',[{year:1000,features:[aggregate('P',['C'],'F')],vertices:[]},{year:4000,features:[aggregate('P',['C','E'],'F')],vertices:[]}]),history('C',[{year:1000,features:[c.feature],vertices:c.vertices}])]};
   const r=end(root,3500,true);expect(ids(r.promoted)).toEqual(['C']);expect(parent(r.root,'E',3500)).toBe('F');expect(parent(r.root,'E',4000)).toBe('P');
 });
-it('B245 負の対照: 旧い材料で入れ物のFも終わってEが消えた場合はEを昇格に数えない',()=>{
+it('B245: 旧い材料で入れ物のFが存在しなくなっても、Fの錨にいるEは残り、最上位になる数に入る',()=>{
   const p=legacy(),e=leafTile('E',0,0,10,10,'P'),c=leafTile('C',20,0,10,10,'P');
   const root={...p,histories:[history('F',[{year:1000,features:[aggregate('F',['P']),e.feature],vertices:e.vertices}]),history('P',[{year:1000,features:[aggregate('P',['C','E'],'F')],vertices:[]}]),history('C',[{year:1000,features:[c.feature],vertices:c.vertices}])]};
-  const r=end(root,3500);expect(parent(r.root,'F',3500)).toBe('absent');expect(parent(r.root,'E',3500)).toBe('absent');expect(ids(r.promoted)).toEqual(['C']);
+  const r=end(root,3500);expect(parent(r.root,'F',3500)).toBe('absent');expect(parent(r.root,'E',3500)).toBe('top');expect(ids(r.promoted)).toEqual(['C','E']);
 });

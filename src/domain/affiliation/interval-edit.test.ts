@@ -65,6 +65,11 @@ function entryOf(id: string, year: number, features: readonly Feature[], vertice
   return { anchor: anchorOf(`anchor-${id}-${year}`, features, vertices), start: y(year), end: end === null ? null : y(end) };
 }
 
+/** その年に `id` が存在するか（下位領域の居ない集約地物などは、記録があっても存在しない）。 */
+function existsAt(histories: readonly FeatureHistory[], id: string, year: number): boolean {
+  return insideAny(y(year), existenceIntervals(existenceIndexOf(histories, calendar), fid(id)), calendar);
+}
+
 /**
  * その年に `id` が居れば、その **実効の**親（最上位と読まれるなら null）。居なければ undefined。
  * B191 段階 4 以後は、上位領域が居ない年も記録は指したままなので、生の `parentId` ではなく
@@ -72,14 +77,10 @@ function entryOf(id: string, year: number, features: readonly Feature[], vertice
  * {@link rawParentAt} を使う。
  */
 function parentAt(histories: readonly FeatureHistory[], id: string, year: number): string | null | undefined {
+  if (!existsAt(histories, id, year)) return undefined;
   const raw = rawParentAt(histories, id, year);
   if (raw === undefined || raw === null) return raw;
-  const index = existenceIndexOf(histories, calendar);
-  const present = (feature: string): boolean => insideAny(y(year), existenceIntervals(index, fid(feature)), calendar);
-  // 直轄領の記録は上位領域と一緒に切らないので、居るかは存在で見る。
-  const directDomain = (index.spansOf.get(fid(id)) ?? []).some((s) => s.directDomainOf === fid(raw) && insideAny(y(year), [s.interval], calendar));
-  if (directDomain && !present(id)) return undefined;
-  return present(raw) ? raw : null;
+  return existsAt(histories, raw, year) ? raw : null;
 }
 
 /** その年に `id` が居れば、記録に書かれた生の親（書かれていなければ null）。居なければ undefined。 */
@@ -440,7 +441,7 @@ describe('syncAggregateChildIds — 子の並びを時刻ごとの所属に揃�
   });
 });
 
-describe('手直し 3 回目 — 途切れずに続く記録をまとめて終わらせる・後ろ側が空の集約地物を終わらせる', () => {
+describe('手直し 3 回目 — 途切れずに続く記録をまとめて終わらせる・下位領域を全て失った集約地物', () => {
   /** 連邦 F（自分の系列）と、自分の系列を持つ州 a・b（どちらも 1200 年から F の子）。 */
   function federation(): readonly FeatureHistory[] {
     const a = leafTile('a', 0, 0, 10, 10, 'F');
@@ -451,10 +452,6 @@ describe('手直し 3 回目 — 途切れずに続く記録をまとめて終�
       { featureId: fid('b'), series: { entries: [entryOf('b', 1200, [b.feature], b.vertices)] } },
     ];
   }
-  function presentAt(histories: readonly FeatureHistory[], id: string, year: number): boolean {
-    return parentAt(histories, id, year) !== undefined;
-  }
-
   it('途切れの定義: 明示の終わりの後に間をあけて始まるときだけ途切れ（終わりの無い錨のあとは続いている）', () => {
     const a = leafTile('a', 0, 0, 10, 10);
     const continuous = [entryOf('a', 1000, [a.feature], a.vertices), entryOf('a', 1500, [a.feature], a.vertices)];
@@ -472,9 +469,9 @@ describe('手直し 3 回目 — 途切れずに続く記録をまとめて終�
     expect(r1.histories.find((h) => h.featureId === fid('F'))!.series.entries.length).toBe(2);
     const r2 = endHereAt(r1.histories, 'F', 1300);
     if (!r2.ok) throw new Error('rejected');
-    expect(presentAt(r2.histories, 'F', 1250)).toBe(true);
-    expect(presentAt(r2.histories, 'F', 1500)).toBe(false);
-    expect(presentAt(r2.histories, 'F', 3000)).toBe(false);
+    expect(existsAt(r2.histories, 'F', 1250)).toBe(true);
+    expect(existsAt(r2.histories, 'F', 1500)).toBe(false);
+    expect(existsAt(r2.histories, 'F', 3000)).toBe(false);
     expect(parentAt(r2.histories, 'b', 1500)).toBeNull();
     expect(parentAt(r2.histories, 'b', 1250)).toBe('F');
     expect(treeIssues(r2.histories)).toEqual([]);
@@ -506,7 +503,7 @@ describe('手直し 3 回目 — 途切れずに続く記録をまとめて終�
     expect(treeIssues(result.histories)).toEqual([]);
   });
 
-  it('1-1: 州を全部同じ年で終わらせると、後ろ側が空になった連邦もその年から終わる（記録は前の年に残る）', () => {
+  it('1-1: 州を全部同じ年で終わらせると、連邦もその年から存在しない（記録は残る）', () => {
     const r1 = endHereAt(federation(), 'a', 1400);
     if (!r1.ok) throw new Error('rejected');
     expect(r1.cascaded).toEqual([]);
@@ -515,14 +512,14 @@ describe('手直し 3 回目 — 途切れずに続く記録をまとめて終�
     const r2 = endHereAt(r1.histories, 'b', 1400);
     if (!r2.ok) throw new Error('rejected');
     expect(r2.cascaded.map((c) => String(c.featureId))).toEqual(['F']);
-    expect(presentAt(r2.histories, 'F', 1300)).toBe(true);
+    expect(existsAt(r2.histories, 'F', 1300)).toBe(true);
     expect(childIdsAt(r2.histories, 'F', 1300)).toEqual(['a', 'b']);
-    expect(presentAt(r2.histories, 'F', 1400)).toBe(false);
+    expect(existsAt(r2.histories, 'F', 1400)).toBe(false);
     const report = checkConsistency({ histories: r2.histories } as unknown as DomainProject, calendar);
     expect(report.inconsistencies).toEqual([]);
   });
 
-  it('1-1 の連鎖: 帝国 G ＞ 連邦 F ＞ 州 a で、a を終わらせると F も G もその年から終わる', () => {
+  it('1-1 の連鎖: 帝国 G ＞ 連邦 F ＞ 州 a で、a を終わらせると F も G もその年から存在しない', () => {
     const a = leafTile('a', 0, 0, 10, 10, 'F');
     const histories: readonly FeatureHistory[] = aligned([
       { featureId: fid('G'), series: { entries: [entryOf('G', 1200, [aggregate('G', ['F'])], [])] } },
@@ -535,8 +532,8 @@ describe('手直し 3 回目 — 途切れずに続く記録をまとめて終�
       ['F', 1500],
       ['G', 1500],
     ]);
-    expect(presentAt(result.histories, 'G', 1400)).toBe(true);
-    expect(presentAt(result.histories, 'G', 1500)).toBe(false);
+    expect(existsAt(result.histories, 'G', 1400)).toBe(true);
+    expect(existsAt(result.histories, 'G', 1500)).toBe(false);
     expect(checkConsistency({ histories: result.histories } as unknown as DomainProject, calendar).inconsistencies).toEqual([]);
   });
 
@@ -678,7 +675,7 @@ describe('手直し 4 回目 — どの年にも子が居なくなる集約地�
     const r = endHereAt(histories, 'Z', 1800);
     if (!r.ok) throw new Error('rejected');
     expect(r.cascaded).toEqual([]);
-    expect(parentAt(r.histories, 'G', 1700)).toBeNull();
+    expect(rawParentAt(r.histories, 'G', 1700)).toBeNull();
   });
 
   it('#5: 一緒に終わる後ろの記録は、中身の変わる記録だけ数える（帳簿のために割られた錨は数えない）', () => {
@@ -705,6 +702,18 @@ describe('手直し 4 回目 — どの年にも子が居なくなる集約地�
       { featureId: fid('a'), series: { entries: [entryOf('a', 1000, [a.feature], a.vertices), entryOf('a', 3000, [], [])] } },
     ]);
     expect(planEnding(histories, fid('a'), y(2000), calendar)?.trimmedLaterRecords).toBe(0);
+  });
+
+  it('下位領域が全部終わって存在しなくなった年の歴史の錨（一覧を揃えてできたもの）も、一緒に終わる後ろの記録に数えない。その年に改名していれば数える', () => {
+    const a = leafTile('a', 0, 0, 10, 10, 'F');
+    const world = (later: Feature): readonly FeatureHistory[] => [
+      { featureId: fid('F'), series: { entries: [entryOf('F', 1000, [aggregate('F', ['a'])], []), entryOf('F', 1500, [later], [])] } },
+      { featureId: fid('a'), series: { entries: [entryOf('a', 1000, [a.feature], a.vertices, 1500)] } },
+    ];
+    const empty = aggregate('F', []);
+    const trimmed = (later: Feature) => planEnding(world(later), fid('F'), y(1300), calendar)?.trimmedLaterRecords;
+    expect(trimmed(empty)).toBe(0);
+    expect(trimmed({ ...empty, attributes: { ...empty.attributes, name: '改名' } })).toBe(1);
   });
 });
 
@@ -1741,12 +1750,12 @@ it('B355(1): 形を無くした記録が延びて上位領域が途中の年だ�
     calendar,
   );
   if (!result.ok) throw new Error(JSON.stringify(result));
-  // F の空の記録が 1500〜3000 年へ延びる。P は 2000〜2500 年、下位領域が居ない間だけ居なくなり、
-  // G の入る 2500 年から戻る。P だけを下位領域に持つ U も同じ間だけ居なくなる。
-  expect(childIdsAt(result.histories, 'P', 2200)).toBeUndefined();
+  // F の空の記録が 1500〜3000 年へ延びる。P は 2000〜2500 年、下位領域が居ない間だけ存在せず、
+  // G の入る 2500 年から戻る。P だけを下位領域に持つ U も同じ間だけ存在しない。
+  expect(existsAt(result.histories, 'P', 2200)).toBe(false);
   expect(childIdsAt(result.histories, 'P', 2600)).toEqual(['G']);
   expect(childIdsAt(result.histories, 'P', 3100)).toEqual(['F', 'G']);
-  expect(childIdsAt(result.histories, 'U', 2200)).toBeUndefined();
+  expect(existsAt(result.histories, 'U', 2200)).toBe(false);
   expect(childIdsAt(result.histories, 'U', 2600)).toEqual(['P']);
   expect(parentAt(result.histories, 'F', 3100)).toBe('P');
   expect(

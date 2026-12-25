@@ -41,6 +41,7 @@ import {
 import { FEATURE_KIND, isDirectDomainLeaf, referencedVertexIds, withAttributes, type Feature, type LeafFeature } from '../feature';
 import { createIdGeneratorState } from '../id-generator';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
+import { existingSliceAt } from '../hierarchy/existence';
 import { recordsLeftWithoutExistence } from '../hierarchy/fixtures-existence';
 import { checkConsistency, NEVER_EXISTS_DETAIL } from '../persistence/consistency';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
@@ -249,6 +250,9 @@ function planMerge(root: DomainProject, r: () => number, ids: Minter): MergePlan
     }
   }
   if (first === undefined || second === undefined) return null;
+  // 画面で選べるのは、その年に存在する地物だけ（下位領域の居ない年の集約地物は、記録があっても選べない）。
+  const existing = new Set(existingSliceAt(root.histories, y(year), CAL).features.map((f) => f.id));
+  if (!existing.has(first.id) || !existing.has(second.id)) return null;
   const parentChoice = int(r, 4);
   const parentDecision =
     parentChoice <= 1
@@ -339,11 +343,14 @@ const HIERARCHY_DETAILS: ReadonlySet<string> = new Set([
   'cycle',
   ...Object.values(NEVER_EXISTS_DETAIL),
 ]);
+/** 存在しないと読む年の直轄領の記録。下位領域の居ない年の集約地物の記録は、存続期間の編集が残すので数えない。 */
+const directDomainsLeftWithoutExistence = (root: DomainProject) =>
+  recordsLeftWithoutExistence(root.histories, CAL).filter((r) => r.detail === 'direct-domain-parent-absent');
 const hierarchyIssues = (root: DomainProject): string[] => [
   ...checkConsistency(root, CAL)
     .inconsistencies.filter((i) => HIERARCHY_DETAILS.has(String(i.detail)))
     .map((i) => `${String(i.detail)}:${i.featureIds.map(String).join(',')}@${i.atTime === undefined || i.atTime === null ? '-' : String(i.atTime.year)}`),
-  ...recordsLeftWithoutExistence(root.histories, CAL).map((r) => `${r.detail}:${r.featureId}@${String(r.year)}`),
+  ...directDomainsLeftWithoutExistence(root).map((r) => `${r.detail}:${r.featureId}@${String(r.year)}`),
 ];
 
 /** 予告の検査で見た例の数。 */
@@ -370,7 +377,7 @@ function violationsOf(seed: number): readonly string[] | null {
   } catch {
     plan = null;
   }
-  if (plan === null || checkConsistency(before, CAL).inconsistencies.length > 0 || recordsLeftWithoutExistence(before.histories, CAL).length > 0) {
+  if (plan === null || checkConsistency(before, CAL).inconsistencies.length > 0 || directDomainsLeftWithoutExistence(before).length > 0) {
     return null;
   }
 

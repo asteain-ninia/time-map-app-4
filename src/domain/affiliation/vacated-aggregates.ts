@@ -127,8 +127,10 @@ export function dropVacatedAggregates(
     const children = new Map<FeatureId, TimeInterval[]>();
     const own = series.entries.every(({ anchor, start }, i) => {
       const [self] = anchor.snapshot.features;
+      // 形を無くした年などの中身の無い歴史の錨は、地物の記録ではない。
+      if (self === undefined) return true;
       if (anchor.snapshot.features.length !== 1 || anchor.snapshot.vertices.byId.size > 0) return false;
-      if (self?.id !== featureId || self.kind !== FEATURE_KIND.Aggregate) return false;
+      if (self.id !== featureId || self.kind !== FEATURE_KIND.Aggregate) return false;
       const interval = { start, end: effectiveEnd(series.entries, i, calendar) };
       for (const id of self.childIds) children.set(id, [...(children.get(id) ?? []), interval]);
       return true;

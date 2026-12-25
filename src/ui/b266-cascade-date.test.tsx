@@ -206,8 +206,9 @@ it.each(['no-return', 'return-as-direct-domain', 'empty-record-in-gap'] as const
       'aggregate', undefined, undefined, undefined, undefined, undefined, undefined, returns ? 'leaf' : undefined,
     ]);
     expect(after.histories.find(h => h.featureId === fid('D'))?.series.entries.map(entry => entry.start.year)).toEqual(
-      // 3000 年の直轄領としての記録は、上位領域が居なくなっても切らない（その年に存在しないことは上で見た）。
-      [1000, ...(emptyRecord ? [2000] : []), 3000, ...(returns ? [5000] : [])],
+      // 下位領域や上位領域が居なくなっても記録は切らない（その年に存在しないことは上で見た）。1333 年は、一覧から F が
+      // 外れる年（同じ中身の 2000 年の空の記録は、この年の記録にまとまる）。
+      [1000, 1333, 3000, 4000, ...(returns ? [5000] : [])],
     );
     if (returns) expect(dAt(after, 5000)?.parentId).toBe(fid('G'));
     expect(checkConsistency(after, CAL).inconsistencies).toEqual([]);

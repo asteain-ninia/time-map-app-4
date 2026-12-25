@@ -73,7 +73,12 @@ describe('recordChangeFlags: 中身の変わる記録だけを真にする', () 
       [3450, null, aggregate('N', ['P']), []],
       [3500, null, aggregate('N', ['P', 'Z']), []],
     ]);
-    expect(recordChangeFlags(es, fid('N'), [], calendar)).toEqual([true, false, false, true, false, true]);
+    const p = leafTile('P', 0, 0, 10, 10, 'N');
+    const world = [
+      { featureId: fid('N'), series: { entries: es } },
+      { featureId: fid('P'), series: { entries: entries('P', [[0, null, p.feature, p.vertices]]) } },
+    ];
+    expect(recordChangeFlags(es, fid('N'), world, calendar)).toEqual([true, false, false, true, false, true]);
   });
 
   it('形のほかの中身だけを見る読み方では、下位領域の出入りだけが違う錨は偽（合体の結果地物も下位領域の出入りを引き継ぐ）', () => {

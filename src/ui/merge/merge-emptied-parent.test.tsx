@@ -25,6 +25,7 @@ import { createEditProposal, PROCESS_STATUS } from '../../domain/consistency/ind
 import { aggregate, anchorOf, eachInOwnSeries, fid, leafTile } from '../../domain/deletion/fixtures';
 import { applyEditProposal } from '../../domain/editing/apply-proposal';
 import type { Feature } from '../../domain/feature';
+import { existingSliceAt } from '../../domain/hierarchy/existence';
 import { asFeatureId, asRingId, asVertexId, type FeatureId, type ShapeToolIdPorts } from '../../domain/ids';
 import {
   buildMergeProposal,
@@ -185,8 +186,9 @@ function proposeAt(
   return { proposal: merge.proposal, ids };
 }
 
+/** その年に存在する地物（下位領域の居ない集約地物などは、記録があっても入らない）。 */
 function byIdAt(root: DomainProject, year: number): Map<string, Feature> {
-  return new Map(featuresAt(root, year).map((f) => [String(f.id), f]));
+  return new Map(existingSliceAt(root.histories, Y(year), calendar).features.map((f) => [String(f.id), f]));
 }
 
 function presentAt(root: DomainProject, year: number, ids: readonly string[]): string[] {
@@ -676,7 +678,8 @@ describe('結ぶの板の予告: 自動で消える上位領域と再び現れ�
     ]);
     const next = mergeAt3200(root);
     expect(presentAt(next, 3200, ['H', 'X', 'A', 'F'])).toEqual([]);
-    expect(presentAt(next, 3199, ['H'])).toEqual(['H']);
+    expect(featuresAt(next, 3200).some((f) => f.id === fid('H'))).toBe(false);
+    expect(featuresAt(next, 3199).some((f) => f.id === fid('H'))).toBe(true);
   });
 });
 

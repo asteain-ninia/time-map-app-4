@@ -661,7 +661,8 @@ export function editRecordSteps(
       restored.push(...edited.restored);
       leafPeriods.push(...edited.leafPeriods);
       const effectAt = intervalEffectTime(before, step);
-      effects.push(effectAt);
+      // 終了年を書いた集約地物は、最後に存在した年（書いた歴史の錨の終わりより古いことがある）から末端地物として続く。
+      effects.push(effectAt, ...edited.leafPeriods.map((period) => period.interval.start));
       recolorAt = anchorIntervalRecolorTime(before, step, effectAt);
       extendedAt ??= anchorIntervalUndoLabelTime(before, step);
       if (step.op === ANCHOR_INTERVAL_OP.ChangeStart) startedAt = step.newStart;

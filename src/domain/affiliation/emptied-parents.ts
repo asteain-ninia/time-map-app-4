@@ -41,10 +41,11 @@
 // 後の年に下位領域が 1 件も居なくなる年だけ居なくなる）。結ぶの板の予告（`ui/merge/merge-emptied-notice.ts`）と
 // 確定（`applyMergeProposal`）が同じ 1 本を通る。
 //
-// **存続期間の編集**（「この年で終了する」など）も同じ規則にする（{@link planIntervalEmptiedParents}。
-// バグ狩り hunt6 の F4）。終わらせた下位領域の上位領域が、後の年に別の下位領域が入るまでの途中の年だけ空になる
-// 形は、空の後ろ側を終わらせる決まり（`interval-edit.ts` の `endEmptiedTails`）では切れず、下位領域の無い集約地物が
-// 残っていた。確定（`editFeatureInterval`）と押す前の板（`planEnding` の `cascaded`）が同じ計画を通る。
+// **重なりの解決で削る面が全域を失う年**（`ui/consistency-resolution.ts` の `cutAdjustExistence`）も同じ規則にする
+// （{@link planIntervalEmptiedParents}）。
+//
+// **存続期間の編集**（「この年で終了する」など。`editFeatureInterval`）は、この計画を使わない。下位領域を全て失った
+// 上位領域の記録を切らず、その年に存在しないことは読む側が決める（`hierarchy/existence.ts` の決まり 1）。
 //
 // 純粋（I/O・時計・乱数なし）。時刻の比べは `compare` 1 本（教訓 5.16）。
 
@@ -274,7 +275,7 @@ export function planMergeEmptiedParents(
  * 上位領域の下に居なくなり、後の記録で再び現れれば、そこからは元の上位領域の下に戻る（B176）。行き先は無い。
  * 消える上位領域は `at` の年に存在する地物から下から順に数える（所属変更・結ぶと同じ数え方）。
  * 確定の年に消えない上位領域（兄弟が居る）も、居なくなる区間の後の年に下位領域が居なくなる間だけ居なくなる（規則 2。
- * 存続期間の編集の {@link planIntervalEmptiedParents} と同じ起点の取り方）。その計画は `emptiedAtStart` が false。
+ * {@link planIntervalEmptiedParents} と同じ起点の取り方）。その計画は `emptiedAtStart` が false。
  * 押す前の板の予告（`ui/vertex-delete.ts`）と確定が、この 1 本を確定の前の記録 `histories` に当てる。
  */
 export function planVanishEmptiedParents(
@@ -289,7 +290,7 @@ export function planVanishEmptiedParents(
   const emptied = aggregatesEmptiedUpward(features, [featureId], undefined);
   // 確定の年には兄弟が居て消えない上位領域も、居なくなる区間の後の年に下位領域が 1 件も居なくなるなら、その間だけ
   // 居なくなる（規則 2。審査の指摘: 兄弟が先に居なくなっていると、確定の年の断面だけでは見えない）。見る起点は、
-  // 存続期間の編集・結ぶと同じく、居なくなる区間でこの地物が指していた上位領域（{@link parentsWithin}）。
+  // 結ぶと同じく、居なくなる区間でこの地物が指していた上位領域（{@link parentsWithin}）。
   const roots = parentsWithin(histories, featureId, [window], calendar);
   return planEmptiedParentsOf(
     histories,
@@ -301,12 +302,12 @@ export function planVanishEmptiedParents(
 }
 
 /**
- * **存続期間の編集**（「この年で終了する」・終わりを打つ・開始年を後ろへ動かす・錨を消す）で、地物
- * `featureId` が区間 `lost` に居なくなると、下位領域が居ない間だけ居なくなる上位領域の計画（バグ狩り hunt6 の F4）。
+ * 地物 `featureId` が区間 `lost` に居なくなると、下位領域が居ない間だけ居なくなる上位領域の計画（重なりの解決で
+ * 削る面が全域を失う年。`ui/consistency-resolution.ts`）。
  * 見るのは、`lost` の中で `featureId` が指していた上位領域と、その上位領域（上へたどれる全部）で、規則 2（編集の
  * 前には下位領域が居て、この編集で居なくなった年）だけで決める。確定の年に自動で消える上位領域という区別は
  * 無い（`emptiedAtStart` はどれも false）。編集の前から下位領域の居ない年には触らない。`histories` は **編集の前の
- * 記録**。所属変更・結ぶと同じ規則（所有者の答え 2026-11-22）を、存続期間の編集にも当てる（進め役の決定）。
+ * 記録**。規則は所属変更・結ぶと同じ（所有者の答え 2026-11-22）。
  */
 export function planIntervalEmptiedParents(
   histories: readonly FeatureHistory[],

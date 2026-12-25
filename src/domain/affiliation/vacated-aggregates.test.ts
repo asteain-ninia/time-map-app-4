@@ -54,7 +54,7 @@ describe('歴史の錨の削除で最後の下位領域を失った上位領域'
     const before = world(domain);
     expect(spans(before, 'd')).toEqual(exists);
     const edited = withoutAnchor(before, 'e', 1);
-    expect(recordOf(edited.histories, 'Q')?.series.entries.map((x) => [x.start.year, x.end?.year])).toEqual([[1000, 1100]]);
+    expect(recordOf(edited.histories, 'Q')?.series.entries.map((x) => [x.start.year, x.end?.year])).toEqual([[1000, 1200]]);
     expect(spans(edited.histories, 'd')).toEqual(exists);
     expect(recordOf(edited.histories, 'd')).toEqual(recordOf(before, 'd'));
     expect(edited.cascaded.map((c) => [String(c.featureId), c.whole, c.existsNowhere])).toEqual([['Q', false, true]]);

@@ -33,6 +33,7 @@ import { propertyInherit } from '../merge/decision';
 import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../merge/proposal';
 import { aggregate, anchorOf, eachInOwnSeries, fid, leafTile } from '../deletion/fixtures';
 import { createLeafFeature, isTopLevelByUser, withKindLabel, type Feature } from '../feature';
+import { existingSliceAt } from '../hierarchy/existence';
 import { validateHierarchy } from '../hierarchy/validate';
 import { createIdGeneratorState } from '../id-generator';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
@@ -177,8 +178,9 @@ function rawParentAt(root: DomainProject, id: string, year: number): string | nu
   return f.parentId === undefined ? null : String(f.parentId);
 }
 
+/** その年に存在する地物の種類（存在しなければ undefined。下位領域の居ない集約地物は、記録があっても存在しない）。 */
 function kindAt(root: DomainProject, id: string, year: number): string | undefined {
-  return featuresAt(root, year).find((x) => x.id === fid(id))?.kind;
+  return existingSliceAt(root.histories, y(year), calendar).features.find((x) => x.id === fid(id))?.kind;
 }
 
 function childIdsAt(root: DomainProject, id: string | FeatureId, year: number): string[] | 'absent' {
@@ -572,7 +574,7 @@ function ownSeries(
 // 下位領域を全部失った上位領域は、その年から終わる（空の殻を残さない）。ただし切るのは **集約地物として居る
 // 区間** だけ。同じ地物が後の年に形を持つ末端へ戻る記録（アプリ自身が作る。末端へ地物を移した後、その地物が
 // 去った年から行き先は末端へ戻る）まで切ると、所有者の記録が黙って消える（2026-11-22 の GPT の審査）。
-describe('空になった上位領域を終わらせても、後の年に末端へ戻る記録は残す', () => {
+describe('上位領域が下位領域を全て失っても、後の年に末端へ戻る記録は残す', () => {
   // N は州 P・Q を持つ。3500 年に Q が終わって P だけになり、3600 年に P が R へ移って N は形を持つ末端へ戻る。
   function nationThatRevertsToLeaf(destination: readonly FeatureHistory[]): DomainProject {
     const p = leafTile('P', 0, 0, 10, 10, 'N');
@@ -644,7 +646,7 @@ describe('空になった上位領域を終わらせても、後の年に末端�
     expect(issues(next)).toEqual([]);
   });
 
-  it('対照（存続期間の編集は今までどおり）: 末端へ戻らない上位領域は、空になった年から先がまとめて終わる', () => {
+  it('対照（存続期間の編集）: 末端へ戻らない上位領域は、下位領域の居なくなった年から先ずっと存在しない', () => {
     // N（州は P だけ。3500 年にも記録がある）の P を 3400 年に終わらせると、N も 3400 年から先ずっと居ない。
     const p = leafTile('P', 0, 0, 10, 10, 'N');
     const root: DomainProject = aligned({

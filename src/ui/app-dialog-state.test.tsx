@@ -1759,7 +1759,7 @@ describe('B266: 一緒に終わる国がほかの年に存在するかで、終�
     );
     if (own !== undefined) {
       expect(own.series.entries[0]?.anchor.snapshot.features).toEqual([d([])]);
-      expect(own.series.entries[0]?.end).toEqual(timePointYear(2000));
+      expect(own.series.entries[0]?.end).toEqual(timePointYear(2500));
     }
     expect(featureByIdAt(after, timePointYear(1000), fid('d'))).toBeUndefined();
     expect(featureByIdAt(after, timePointYear(2000), fid('d'))).toBeUndefined();
