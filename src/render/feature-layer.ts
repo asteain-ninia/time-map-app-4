@@ -39,6 +39,7 @@ import { isDrawableLineVertexCount } from '../domain/feature';
 import type { GeoMultiPolygon, GeoPolygon, GeoRing } from '../domain/geometry/types';
 
 import type { Camera, Viewport } from './camera';
+import { labelWidthBoundPx } from './label-extent';
 import type {
   DrawPrimitive,
   LabelPrimitive,
@@ -652,14 +653,19 @@ export function activeColor(style: FeatureStyle, selected: boolean): string {
 }
 
 /**
- * HB3-26: an AREA label was drawn in the polygon's OWN fill color, so over its own
- * fill it was invisible (「面地物の地物ラベルが殆ど見えない」). Area labels are instead
- * drawn in a fixed readable dark color with a light halo (drawn under the fill by the
- * renderer), so they stay legible over any fill — including the translucent fills
- * HB3-13 introduces. Line/point labels keep their border-color text (already visible).
+ * 地物の名前の文字の色と縁取り。面・線・点で同じにする。地物の色で書くと、面の上（HB3-26）でも
+ * 海や同じ色の面の上（B595）でも読めないので、濃い字に明るい縁取り（描画側が字の下に描く）を付ける。
  */
-const AREA_LABEL_FILL = '#1a1a1a';
-const AREA_LABEL_HALO = 'rgba(255, 255, 255, 0.9)';
+const LABEL_FILL = '#1a1a1a';
+const LABEL_HALO = 'rgba(255, 255, 255, 0.9)';
+
+/** 点の印の縁から名前までのすき間（CSS px）。選択した頂点を囲む輪（`edit-handles-layer.ts`）の外側に置く。 */
+const POINT_LABEL_GAP_PX = 6;
+
+/** 点の位置から名前の左端までの距離（CSS px）。 */
+function pointLabelOffsetPx(sizes: ScreenSizes): number {
+  return sizes.pointRadiusPx + POINT_LABEL_GAP_PX;
+}
 
 /**
  * Build the draw primitives for ONE point feature: the marker + (conditionally)
@@ -684,7 +690,10 @@ function buildPointPrimitives(
       at: f.at,
       text: f.label,
       fontPx: opts.sizes.labelFontPx,
-      fill,
+      fill: LABEL_FILL,
+      halo: LABEL_HALO,
+      offsetPx: { x: pointLabelOffsetPx(opts.sizes), y: 0 },
+      baseline: 'middle',
     } satisfies LabelPrimitive);
   }
   return out;
@@ -716,7 +725,8 @@ function buildLinePrimitives(f: EvaluatedLine, opts: BuildOptions): DrawPrimitiv
       at: mid,
       text: f.label,
       fontPx: opts.sizes.labelFontPx,
-      fill: stroke,
+      fill: LABEL_FILL,
+      halo: LABEL_HALO,
     } satisfies LabelPrimitive);
   }
   return out;
@@ -844,8 +854,10 @@ function buildAreaPrimitives(f: EvaluatedArea, opts: BuildOptions): DrawPrimitiv
           at: ringCentroid(territory),
           text: f.label,
           fontPx: opts.sizes.labelFontPx,
-          fill: AREA_LABEL_FILL,
-          halo: AREA_LABEL_HALO,
+          fill: LABEL_FILL,
+          halo: LABEL_HALO,
+          align: 'center',
+          baseline: 'middle',
         } satisfies LabelPrimitive);
       }
     }
@@ -888,7 +900,29 @@ export function selectVisibleFeatures(
 ): readonly EvaluatedFeature[] {
   if (!clip) return features;
   const view = clipViewRect(camera, viewport, sizes);
-  return features.filter((f) => featureIntersectsViewport(f, view));
+  return features.filter(
+    (f) =>
+      featureIntersectsViewport(f, view) ||
+      (f.kind !== 'area' && nameReachesViewport(f, view, sizes, camera.zoom)),
+  );
+}
+
+/**
+ * 点・線の本体は画面の左の外でも、右へ書く名前が画面に届くか。面の名前は面の中央に置くので、
+ * 本体の判定で足りる。
+ */
+function nameReachesViewport(
+  f: EvaluatedPoint | EvaluatedLine,
+  view: WorldRect,
+  sizes: ScreenSizes,
+  zoom: number,
+): boolean {
+  if (f.label === '' || !Number.isFinite(zoom) || zoom <= 0) return false;
+  const body = f.kind === 'point' ? pointRect(f.at) : pointsRect(f.points);
+  if (body === undefined) return false;
+  const offset = f.kind === 'point' ? pointLabelOffsetPx(sizes) : 0;
+  const reachPx = offset + labelWidthBoundPx(f.label, sizes.labelFontPx);
+  return worldRectIntersectsViewWrapped({ ...body, maxLon: body.maxLon + reachPx / zoom }, view);
 }
 
 /**

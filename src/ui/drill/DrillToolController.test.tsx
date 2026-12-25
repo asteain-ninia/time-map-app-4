@@ -280,8 +280,8 @@ describe('DrillToolController — 穴あけによる新地物生成 (FR-45)', ()
     h.unmount();
   });
 
-  // B594: 面を描くときと同じく、足りない数 → 確定の方法、と段ごとに変わる。Enter はこの段では効かない。
-  it('くり抜く領域の案内は、足りない点の数を言い、3 点目から［穴あけを確定］を言う', () => {
+  // B594: 面を描くときと同じく、足りない数 → 確定の方法、と段ごとに変わる。
+  it('くり抜く領域の案内は、足りない点の数を言い、3 点目から［穴あけを確定］と Enter キーを言う', () => {
     const h = mountDrill();
     activateDrill(h.store);
     clickInput(5, 5);
@@ -293,11 +293,40 @@ describe('DrillToolController — 穴あけによる新地物生成 (FR-45)', ()
     clickInput(10, 2);
     expect(guide()).toContain('あと 1 点');
     expect(guide()).not.toContain(confirm);
+    expect(guide()).not.toContain('Enter');
     clickInput(6, 10);
     expect(guide()).toContain(confirm);
-    expect(guide()).not.toContain('Enter');
+    expect(guide()).toContain('Enter キー');
     fireEvent.click(screen.getByTestId('drill-undo'));
     expect(guide()).toContain('あと 1 点');
+    h.unmount();
+  });
+
+  it('B593: Enter でくり抜く形を確定する。点が足りない間・文字の欄・押しっぱなし・捨てる前の確認では確定しない', () => {
+    const h = mountDrill();
+    activateDrill(h.store);
+    const press = (target: Element | Window = window, repeat = false): boolean =>
+      fireEvent.keyDown(target, { key: 'Enter', repeat });
+    const naming = (): boolean => screen.queryByTestId('add-property-form') !== null;
+    clickInput(5, 5);
+    clickInput(2, 2);
+    clickInput(10, 2);
+    // 焦点のあるボタンも押さない（打鍵を止める）。
+    expect(press()).toBe(false);
+    clickInput(6, 10);
+    const input = document.body.appendChild(document.createElement('input'));
+    expect(press(input)).toBe(true);
+    input.remove();
+    press(window, true);
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(screen.getByTestId('drill-draft-discard-confirm')).toBeInTheDocument();
+    press();
+    expect(naming()).toBe(false);
+    fireEvent.click(screen.getByTestId('drill-draft-discard-no'));
+    press();
+    expect(naming()).toBe(true);
+    // 名前を入れる段の Enter は、欄のもの。
+    expect(press()).toBe(true);
     h.unmount();
   });
 
@@ -577,6 +606,20 @@ describe('DrillToolController — 断りと対象欄はオプションバーが�
     h.unmount();
   });
 
+  it('B617: 断られた段では［1 つ戻す］を出さず、断った理由と点を残す。描き直しへ戻れば押せる', () => {
+    const h = mountDrill(rejectedResult);
+    activateDrill(h.store);
+    selectAndDrawRegion();
+    fireEvent.click(screen.getByTestId('drill-confirm'));
+    fireEvent.submit(screen.getByTestId('add-property-form'));
+    expect(screen.queryByTestId('drill-undo')).not.toBeInTheDocument();
+    expect(h.optionBar.get().nextStep).toContain('受け付けられません');
+    fireEvent.click(screen.getByTestId('drill-rejected-back'));
+    fireEvent.click(screen.getByTestId('drill-undo'));
+    expect(screen.getByTestId('drill-vertex-count')).toHaveTextContent('2');
+    h.unmount();
+  });
+
   it('断られた後に年を動かすと聞き、［破棄する］なら対象を掴んだまま空の形へ戻る', () => {
     const h = mountDrill(rejectedResult);
     activateDrill(h.store);
@@ -668,6 +711,30 @@ describe('DrillToolController — rejection surfaces the domain message (教訓 
     // startProcess is NOT reached (drillRegion rejected before U13); a message shows.
     expect(h.startProcess).not.toHaveBeenCalled();
     expect(screen.getByTestId('drill-message').textContent).toContain('内側');
+    h.unmount();
+  });
+
+  it.each(['［戻って編集］', 'Esc'])('B616: 形の検証で断られても、%s で点と名前を残して形の描き直しへ戻り、直して保存できる', (how) => {
+    const h = mountDrill();
+    activateDrill(h.store);
+    for (const [x, y] of [[5, 5], [2, 2], [10, 2], [25, 25]] as const) clickInput(x, y);
+    fireEvent.click(screen.getByTestId('drill-confirm'));
+    fireEvent.change(screen.getByTestId('add-name'), { target: { value: '新領' } });
+    fireEvent.submit(screen.getByTestId('add-property-form'));
+    if (how === 'Esc') fireEvent.keyDown(document.body, { key: 'Escape' });
+    else fireEvent.click(screen.getByTestId('drill-rejected-back'));
+
+    expect(screen.queryByTestId('drill-draft-discard-confirm')).toBeNull();
+    expect(screen.getByTestId('drill-tool')).toHaveAttribute('data-flow', DRILL_FLOW.DrawingRegion);
+    expect(screen.getByTestId('drill-vertex-count')).toHaveTextContent('3');
+    // 断った理由は、直す手がかりなので残す。
+    expect(h.optionBar.get().nextStep).toContain('内側');
+    fireEvent.click(screen.getByTestId('drill-undo'));
+    clickInput(6, 10);
+    fireEvent.click(screen.getByTestId('drill-confirm'));
+    expect(screen.getByTestId('add-name')).toHaveValue('新領');
+    fireEvent.submit(screen.getByTestId('add-property-form'));
+    expect(h.startProcess).toHaveBeenCalledTimes(1);
     h.unmount();
   });
 });

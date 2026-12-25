@@ -223,6 +223,9 @@ export const REPAIR_STRINGS = {
    */
   movedToOwnSeries: (count: number): string =>
     `下位領域 ${String(count)} 件の記録を、それぞれの歴史の錨へ移動しました。`,
+  /** B324: 確認板では聞かず、開いた後に件数だけ知らせる。 */
+  unsharedSeams: (count: number): string =>
+    `${INCONSISTENCY_LABEL_TEXT.unsharedSeam} ${String(count)} 件をそのまま残しました。`,
   /** Field labels for one inconsistency row. */
   fieldTime: '作中時刻',
   fieldRange: '時間範囲',
@@ -239,7 +242,7 @@ export const LOAD_REJECTION_STRINGS = {
     openBackup:
       'バックアップが残っていれば、［ファイル］メニューの［バックアップから開く］から以前の内容を開けます。',
     pickThenOpenBackup:
-      'バックアップが残っていれば、［ファイル］メニューの［バックアップから開く］で［別のファイルを選択…］を押し、このファイルを選択すると、以前の内容を開けます。',
+      'バックアップが残っていれば、［ファイル］メニューの［バックアップから開く］で［別のファイルを選択…］を押し、このファイルを選択すると、一覧から以前の内容を選択して開けます。',
   },
   /** 開こうとしたのが世代（バックアップ）だったとき。名前は元の保存ファイルのもの。 */
   backup: {
@@ -247,7 +250,7 @@ export const LOAD_REJECTION_STRINGS = {
     openBackup:
       'ほかのバックアップが残っていれば、［ファイル］メニューの［バックアップから開く］から選択して開けます。',
     pickThenOpenBackup:
-      'ほかのバックアップが残っていれば、［ファイル］メニューの［バックアップから開く］で［別のファイルを選択…］を押し、元のファイルを選択すると開けます。',
+      'ほかのバックアップが残っていれば、［ファイル］メニューの［バックアップから開く］で［別のファイルを選択…］を押し、元のファイルを選択すると、一覧から選択して開けます。',
   },
 } as const;
 
@@ -425,11 +428,11 @@ export const BACKUP_LIST_TEXT = {
 /** 修復の板の時間の欄（`RepairDialog.tsx`）。 */
 export const REPAIR_DIALOG_TEXT = {
   subtract: '重なった部分を片方の地物から取り除きます。',
-  subtractRejected: '重なった部分を取り除くと、地物の形がなくなるか、優先の指定や対象期間外の記録と矛盾します。残す地物を選び直してください。',
+  subtractRejected: '重なった部分を取り除くと、地物の形がなくなるか、残す地物の選択や対象期間外の記録と矛盾します。残す地物を選び直してください。',
   // 理由ごとの断り文。キーは repair-overlap-subtract の理由と、差し引き後に新しい不整合が出た場合。
   subtractRejectedByReason: {
     'invalid-request': 'この組み合わせでは重なった部分を取り除けませんでした。残す地物を選び直してください。',
-    'priority-cycle': '残す地物の指定が循環しています。残す地物を選び直してください。',
+    'priority-cycle': '残す地物の選択が循環しています。残す地物を選び直してください。',
     'resolution-failed': 'この組み合わせでは重なった部分を取り除けませんでした。残す地物を選び直してください。',
     'snap-mark': '重なった部分を取り除くと、吸着の記録が選択した期間の外に影響します。残す地物を選び直してください。',
     'outside-period-changed': '重なった部分を取り除くと、選択した期間外の記録も変更されます。残す地物を選び直してください。',

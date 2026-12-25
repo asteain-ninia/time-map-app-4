@@ -27,7 +27,6 @@ export const SETTINGS_STRINGS = {
     '作成中の形があります。設定を保存すると表示中の年が時間軸の範囲外になるため、作成中の形は破棄されます。破棄して保存しますか？',
   drawingConsentKeep: '設定に戻る',
   drawingConsentDiscard: '作成中の形を破棄して設定を保存',
-  finishBackupConfirmationBeforeSave: '先にバックアップの確認を完了してから、再度設定を保存してください。',
 
   /** Dialog title. */
   title: '設定',
@@ -132,6 +131,8 @@ export const BACKUP_SETTINGS_STRINGS = {
   /** 世代数を下げた（いま開いているファイルで数が出せないとき）。 */
   shrinkGeneric:
     '残す数を減らすと、次にファイルを保存したときに、その数を超える古い世代から削除されます。',
+  /** ［適用］／［保存］で出す確認の見出し。 */
+  shrinkConfirmTitle: (keep: number): string => `残す世代の数を ${String(keep)} に減らします`,
   /** ［適用］／［保存］で出す確認（いま開いているファイルで消える数が分かるとき）。 */
   shrinkConfirm: (sourceName: string, deleteCount: number): string =>
     `次の保存時に ${sourceName} の古い世代が ${String(deleteCount)} 個削除されます。ほかのファイルも、次の保存時に上限を超える古い世代が削除されます。この数に変更しますか？`,

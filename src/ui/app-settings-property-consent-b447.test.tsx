@@ -194,7 +194,7 @@ describe('右サイドバーの入力を捨てることになる時間軸の範�
     });
     await app.click('settings-save');
     await app.click('settings-property-discard');
-    expect(app.has('settings-backup-shrink-confirm')).toBe(true);
+    expect(app.has('backup-shrink')).toBe(true);
     expect(maxYear(app)).toBe(1100);
     expect(app.has('draft-discard-confirm')).toBe(false);
   });

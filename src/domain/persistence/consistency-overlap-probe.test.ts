@@ -108,5 +108,10 @@ it('B227: 接する組を除いても、年ごとの報告の順・地物・細�
       ...rows(100, [['x','y']]),
       ...rows(200, [['b','c'], ['a','b'], ['x','y']]),
     ],
+    // B324: 重なりの行は元の並びのまま、知らせだけの T 字は別欄で最初の年に。
+    notices: [['a','b'], ['b','c']].map(ids => ({
+      kind: INCONSISTENCY.UnsharedSeam, featureIds: ids.map(fid),
+      featureNames: ids.map(id => `leaf-${id}`), atTime: timePointYear(0), detail: 't-junction',
+    })),
   });
 });

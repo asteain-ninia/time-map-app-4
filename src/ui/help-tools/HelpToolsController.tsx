@@ -16,6 +16,7 @@
 // U20 menu/shortcut formatters) — no new domain logic.
 
 import {
+  Fragment,
   useCallback,
   useEffect,
   useMemo,
@@ -33,9 +34,7 @@ import {
   CommandRegistry,
   COMMAND_ID,
   canEdit,
-  formatShortcut,
   detectPlatform,
-  listShortcutEntries,
   type Platform,
   ABOUT_STRINGS,
   SHORTCUTS_STRINGS,
@@ -71,6 +70,7 @@ import { formatTimePoint } from '../timeline/time-display';
 import { featuresAt } from '../live-lookup';
 import type { DomainProject } from '../../domain/persistence/index';
 import { DIAGNOSTICS_TEXT } from '../discovery/strings';
+import { shortcutRows } from './shortcut-rows';
 
 /** Which help/tools view is currently open (only one at a time). */
 // **`Search` は増分 4 で消えた。** 「地物を検索」は独立したモーダルをやめ、
@@ -138,6 +138,8 @@ export interface HelpToolsControllerProps {
   readonly onDraftLost?: DraftLostHandler;
   /** 設定の画面で変えて［保存］していない値を、終了の確認へ知らせる口（B447）。ここは渡すだけ。 */
   readonly settingsDraftStatus?: SettingsDialogProps['draftStatus'];
+  /** 設定の上に重なる確認が出ているかを、鍵盤の持ち主へ名乗る口。ここは渡すだけ。 */
+  readonly onSettingsConfirmModalChange?: SettingsDialogProps['onConfirmModalChange'];
 }
 
 /**
@@ -163,6 +165,8 @@ export function HelpToolsController(props: HelpToolsControllerProps): JSX.Elemen
   // B215: 読み込み・新規で描き直す。設定の板へ渡す口は描くときの店の写しなので、描き直さないと
   // 替わったあとのプロジェクトの値と世代の印が板へ届かない（「読むだけ」のまま替わるとモードも動かない）。
   useStore(store, (s) => s.projectLoadNonce);
+  // B603: アプリ全体設定が変わったときも描き直す（書き込めなかった値を店が戻したことを、開いている設定へ届ける）。
+  useStore(store, (s) => s.appSettings);
 
   // HB-8 / HB-9 — register all five handlers on the shared registry and tear them
   // down on unmount (the ViewToggleViewMode pattern). Each handler只 opens a view;
@@ -250,6 +254,7 @@ export function HelpToolsController(props: HelpToolsControllerProps): JSX.Elemen
           onClose={close}
           backupPort={backupPort}
           draftStatus={props.settingsDraftStatus}
+          onConfirmModalChange={props.onSettingsConfirmModalChange}
           // 保存でいまの年が範囲の外へ出て、道具が聞く価値のある描きかけを持っているなら、保存の前に聞く
           // （B492）。描きかけの有無は、終了の確認が数えるのと同じ口（追加・分ける・輪郭・穴あけの 4 つ）。
           drawingLostBySaving={(next) =>
@@ -376,7 +381,7 @@ function ShortcutsView(props: {
   // (HB-2 formatter). Derived from the SAME STANDARD_MENUS accelerators the menu
   // bar + keymap use (§4 単一の真実源), so this list can never diverge.
   const platform = props.platform ?? detectPlatform();
-  const entries = listShortcutEntries();
+  const rows = shortcutRows(platform);
 
   return (
     <HelpModal
@@ -385,7 +390,7 @@ function ShortcutsView(props: {
       closeLabel={SHORTCUTS_STRINGS.close}
       onClose={props.onClose}
     >
-      {entries.length === 0 ? (
+      {rows.length === 0 ? (
         <p>{SHORTCUTS_STRINGS.empty}</p>
       ) : (
         <table className="shortcuts-panel__table">
@@ -396,41 +401,23 @@ function ShortcutsView(props: {
             </tr>
           </thead>
           <tbody>
-            {(() => {
-              // HB-10: a command may list MORE THAN ONE accelerator (redo's Ctrl+Y
-              // と Ctrl+Shift+Z). The FIRST (primary) row keeps the stable
-              // per-command testid (shortcuts-panel-key-<id>); alias rows get a
-              // chord-suffixed testid so every key cell is uniquely addressable and
-              // no two share a data-testid (strict getByTestId stays unambiguous).
-              //
-              // N-35: **同じ表示になる打鍵は 1 行に畳む。** 拡大は dispatch 側の都合で
-              // 4 通り登録されている（US 配列と JIS 配列の両方で Ctrl++ を受けるため
-              // `=` と `+` × Shift の有無）が、表示では `=` も `+` も「+」になるので
-              // 「拡大 Ctrl++」と「拡大 Ctrl+Shift++」が 2 回ずつ並んでいた。畳むのは
-              // **表示側だけ**で、keymap に渡す別名は 1 つも減らさない（減らすと日本語
-              // キーボードで拡大がキーボードから実行できなくなる）。
-              const seen = new Set<string>();
-              const shownChords = new Set<string>();
-              const rows: JSX.Element[] = [];
-              for (const entry of entries) {
-                const chordLabel = formatShortcut(entry.shortcut, platform);
-                const shownKey = `${entry.commandId}:${chordLabel}`;
-                if (shownChords.has(shownKey)) continue;
-                shownChords.add(shownKey);
-                const isPrimary = !seen.has(entry.commandId);
-                seen.add(entry.commandId);
-                const keyTestid = isPrimary
-                  ? `shortcuts-panel-key-${entry.commandId}`
-                  : `shortcuts-panel-key-${entry.commandId}-${chordLabel}`;
-                rows.push(
-                  <tr key={shownKey} data-testid="shortcuts-panel-row">
-                    <td>{entry.label}</td>
-                    <td data-testid={keyTestid}>{chordLabel}</td>
-                  </tr>,
-                );
-              }
-              return rows;
-            })()}
+            {rows.map((row) => (
+              <tr key={row.id} data-testid="shortcuts-panel-row">
+                <td>{row.label}</td>
+                <td>
+                  {row.keys.length === 0 && SHORTCUTS_STRINGS.noToolKey}
+                  {/* 先頭のキーの testid は操作の id だけ、2 つ目からはキーの表示を後ろに付ける。 */}
+                  {row.keys.map((key, i) => (
+                    <Fragment key={key}>
+                      {i > 0 && SHORTCUTS_STRINGS.keySeparator}
+                      <span data-testid={`shortcuts-panel-key-${row.id}${i > 0 ? `-${key}` : ''}`}>
+                        {key}
+                      </span>
+                    </Fragment>
+                  ))}
+                </td>
+              </tr>
+            ))}
           </tbody>
         </table>
       )}
