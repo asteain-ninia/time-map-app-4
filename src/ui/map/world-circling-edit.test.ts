@@ -147,9 +147,11 @@ describe('一周の輪郭の頂点の移動', () => {
     s.expectSound('P');
   });
 
-  it('2 点の輪で、どちら回りか決まらない所（ちょうど半周）へは動かせない', () => {
+  it('2 点の輪は、緯度の違うちょうど半周の先へも動かせ、同じ経度へは動かせない', () => {
     const s = new Screen(project([one(circling('P', PAIR), PAIR)]));
-    expect(s.move('P', 1, [180, 65])).toContain(NOT_CIRCLING);
+    expect(s.move('P', 1, [0, 65])).toContain(NOT_CIRCLING);
+    expect(s.move('P', 1, [180, 65])).toBe(COMMITTED);
+    s.expectSound('P');
   });
 
   it('3 点の輪は、隣との経度の差が 180 度以上になる移動だけを断る', () => {
@@ -200,10 +202,12 @@ describe('一周の輪郭の辺への追加', () => {
     }
   });
 
-  it('1 点の円の印を真上か真下へ引くと、ちょうど半周の先で緯度が違い、どちら回りか決まらないので断る', () => {
+  it('1 点の円の印を真上か真下へ引くと、ちょうど半周の先に点が増える', () => {
     for (const lat of [5, -5]) {
       const s = new Screen(project([one(circling('P', POINT), POINT)]));
-      expect(s.addOnEdge('P', 0, [0, lat])).toContain(NOT_CIRCLING);
+      expect(s.addOnEdge('P', 0, [0, lat])).toBe(COMMITTED);
+      expect(s.points('P')).toEqual([[30, 60], [-150, 60 + lat]]);
+      s.expectSound('P');
     }
   });
 
@@ -242,6 +246,14 @@ describe('一周の輪郭の頂点の削除', () => {
     s.expectSound('P');
     expect(s.remove('P', [0])).toBe('committed');
     expect(s.points('P')).toEqual([[120, 70]]);
+    s.expectSound('P');
+  });
+
+  it('消した後に、緯度の違うちょうど半周離れた 2 点が残ってもよい', () => {
+    const points: Points = [['p0', 0, 60], ['p1', 90, 70], ['p2', 180, 65], ['p3', -90, 60]];
+    const s = new Screen(project([one(circling('P', points), points)]));
+    expect(s.remove('P', [1, 3])).toBe('committed');
+    expect(s.points('P')).toEqual([[0, 60], [180, 65]]);
     s.expectSound('P');
   });
 

@@ -177,6 +177,16 @@ describe('検査', () => {
     expect(kinds({ id: 'r', points: box(0, 0, 10, 10), side: 'north' })).toEqual(['broken-territory-ring']);
   });
 
+  it('ちょうど 180 度離れた 2 点の輪は、2 点の並びと経度の表記によらず、同じに検査を通る', () => {
+    const hole: Spec = { id: 'h', points: box(80, 65, 100, 75), holeOf: 'r' };
+    const outside: Spec = { id: 'h', points: box(80, 55, 100, 75), holeOf: 'r' };
+    for (const points of [[[0, 50], [180, 70]], [[180, 70], [0, 50]], [[0, 50], [-180, 70]], [[-180, 70], [0, 50]]] as const) {
+      const outer: Spec = { id: 'r', points, side: 'north' };
+      expect(checkConsistency(projectOf(outer, hole), CAL).inconsistencies).toEqual([]);
+      expect(violations(outer, outside)).toEqual([RING_VIOLATION.HoleCrossesParent]);
+    }
+  });
+
   it('記録どおりに一周しない輪は、1 度だけ知らせる', () => {
     const noticed = (...specs: Spec[]) =>
       detectTerritoryRingNotices(projectOf(...specs).histories, CAL)

@@ -87,8 +87,9 @@ function shortStep(cells: number): number {
  * 一周の輪郭の、頂点ごとの次の頂点までの経度の進み（目盛りの整数）。
  *
  * 隣り合う頂点は短いほうでつなぐ。3 点以上は、それで 360 度進む輪だけが一周になる。1 点は緯度の円、2 点は、短いほうで
- * 進んだ向きのまま元の点へ戻る。次の形は、どちら回りか決まらないか一周しないので undefined を返す: 緯度のそろわない
- * 2 点の経度の差が 0 度か 180 度の形、3 点以上でちょうど 180 度の辺を持つ形、進みが 360 度でない形、極に頂点を持つ形。
+ * 進んだ向きのまま元の点へ戻る。ちょうど 180 度離れた 2 点は、どちら回りでも同じ 2 本の線分になるので、東回りとする。
+ * 次の形は、どちら回りか決まらないか一周しないので undefined を返す: 2 点の経度が同じ形、3 点以上でちょうど 180 度の辺を
+ * 持つ形、進みが 360 度でない形、極に頂点を持つ形。
  */
 function circlingSteps(points: readonly WorldCoordinate[]): number[] | undefined {
   const n = points.length;
@@ -97,7 +98,6 @@ function circlingSteps(points: readonly WorldCoordinate[]): number[] | undefined
   if (n === 1) steps[0] = TURN_CELLS;
   if (n === 2) {
     const first = steps[0]!;
-    if ((first === 0 || first === HALF_TURN_CELLS) && points[0]!.lat !== points[1]!.lat) return undefined;
     if (first === 0) return undefined;
     steps[1] = Math.sign(first) * TURN_CELLS - first;
   } else if (n > 2 && steps.includes(HALF_TURN_CELLS)) return undefined;
