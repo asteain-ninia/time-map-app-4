@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createCoordinate } from '../domain/coordinate';
-import { asFeatureId } from '../domain/ids';
+import { asFeatureId, asVertexId } from '../domain/ids';
 import { RING_ADD_MODE, type RingAddDraft } from '../domain/ring-edit/index';
 
 import { buildRingEditPrimitives, DEFAULT_RING_EDIT_STYLE } from './ring-edit-batch';
@@ -18,7 +18,9 @@ function draft(partial: Partial<RingAddDraft>): RingAddDraft {
     targetFeatureId: FID,
     mode: RING_ADD_MODE.Hole,
     vertices: [],
+    shares: [],
     preview: null,
+    previewSnap: null,
     gridSnap: false,
     ...partial,
   };
@@ -87,5 +89,27 @@ describe('buildRingEditPrimitives', () => {
     expect(holeStroke).toBe(DEFAULT_RING_EDIT_STYLE.holeStroke);
     expect(enclaveStroke).toBe(DEFAULT_RING_EDIT_STYLE.enclaveStroke);
     expect(holeStroke).not.toBe(enclaveStroke);
+  });
+
+  it('吸着の予告があれば、吸着先の座標に琥珀の輪を最前面に描く。無ければ描かない（B671）', () => {
+    const at = createCoordinate(5, 5);
+    const prims = buildRingEditPrimitives(
+      draft({
+        vertices: [createCoordinate(0, 0)],
+        preview: createCoordinate(4, 4),
+        previewSnap: { coordinate: at, featureId: FID, vertexId: asVertexId('x') },
+      }),
+    );
+    expect(prims.at(-1)).toEqual({
+      kind: 'handle',
+      at: { lon: 5, lat: 5 },
+      radiusPx: DEFAULT_RING_EDIT_STYLE.snapRingRadiusPx,
+      fill: 'rgba(0, 0, 0, 0)',
+      stroke: DEFAULT_RING_EDIT_STYLE.snapRingStroke,
+      strokeWidthPx: DEFAULT_RING_EDIT_STYLE.snapRingWidthPx,
+      handleKind: 'vertex',
+    });
+    const without = buildRingEditPrimitives(draft({ vertices: [createCoordinate(0, 0)], preview: createCoordinate(4, 4) }));
+    expect(without.filter((p) => p.kind === 'handle')).toEqual([]);
   });
 });

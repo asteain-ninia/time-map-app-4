@@ -7,6 +7,7 @@ import {
   MIN_RING_VERTICES,
   UNDO_RESULT,
   canConfirm,
+  clearPreview,
   placeFirstVertex,
   placeVertex,
   resetDraft,
@@ -15,7 +16,7 @@ import {
   undoVertex,
   updatePreview,
 } from './draft';
-import { coord, fid } from './fixtures';
+import { coord, fid, vid } from './fixtures';
 
 const TARGET = fid('F');
 
@@ -79,5 +80,29 @@ describe('ring-add draft (FR-22 / FR-78)', () => {
     d = placeVertex(d, coord(1, 1));
     expect(d.mode).toBe(RING_ADD_MODE.Enclave);
     expect(d.vertices).toHaveLength(1);
+  });
+
+  it('吸着先の頂点の控えは、配置した頂点と同じ順で持ち、戻すと一緒に戻る（B671）', () => {
+    const share = { vertexId: vid('x'), bodyCoordinate: coord(20, 10) };
+    let d = placeFirstVertex(startDraft(TARGET), coord(10, 10), RING_ADD_MODE.Enclave);
+    d = placeVertex(d, coord(20, 10), share);
+    d = placeVertex(d, coord(20, 20));
+    expect(d.shares).toEqual([null, share, null]);
+    const undone = undoVertex(undoVertex(d).kind === UNDO_RESULT.Removed ? (undoVertex(d) as { draft: typeof d }).draft : d);
+    expect(undone.kind === UNDO_RESULT.Removed ? undone.draft.shares : undefined).toEqual([null]);
+    // 1 点目が吸着した点でも持つ。
+    expect(placeVertex(startDraft(TARGET), coord(20, 10), share).shares).toEqual([share]);
+  });
+
+  it('吸着の予告は、カーソルの位置と一緒に入れ替わり、まとめて捨てられる（B671）', () => {
+    const snap = { coordinate: coord(20, 10), featureId: fid('N'), vertexId: vid('x') };
+    let d = placeFirstVertex(startDraft(TARGET), coord(10, 10), RING_ADD_MODE.Enclave);
+    d = updatePreview(d, coord(19, 9), snap);
+    expect(d.previewSnap).toEqual(snap);
+    expect(updatePreview(d, coord(30, 30)).previewSnap).toBeNull();
+    const cleared = clearPreview(d);
+    expect([cleared.preview, cleared.previewSnap]).toEqual([null, null]);
+    expect(cleared.vertices).toEqual(d.vertices);
+    expect(clearPreview(cleared)).toBe(cleared);
   });
 });

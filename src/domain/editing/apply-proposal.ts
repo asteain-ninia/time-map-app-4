@@ -37,7 +37,7 @@ import {
   vertexCarryForwardTargets,
   type MovedVertexCarry,
 } from './vertex-carry-forward';
-import type { VertexId } from '../ids';
+import type { RingId, VertexId } from '../ids';
 import { FEATURE_KIND, referencedVertexIds, type Feature } from '../feature';
 import { colorInfoEqual } from '../attributes';
 import { createVertex, createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
@@ -65,7 +65,8 @@ import {
   citationsDropped,
 } from './anchor-write';
 import { applyEdgeInsertToHistories } from './shared-edge-insert';
-import type { VertexTrack } from './vertex-track-follow';
+import { followCitedVerticesAt, type VertexTrack } from './vertex-track-follow';
+import { withNeighbourVerticesOnSnappedEdges } from './apply-add-proposal';
 import {
   everyFeature,
   snapTargetTracks,
@@ -114,13 +115,57 @@ import { carryVertexDeleteIntoLaterAnchors, deletedVertexCarries } from './verte
  * **形が残る頂点の削除は、同じ地物のより新しい年の歴史の錨にも効かせる**（B654。所有者の決定 2026-12-25。頂点の移動・
  * 辺への頂点の追加と同じ）。止める所は頂点の移動と同じで、その頂点を別の位置に持つ記録から先には反映しない
  * （`vertex-delete-carry.ts`）。形が無くなる削除（その年から地物が存在しなくなる）は、見ている年の錨だけを書き換える。
+ *
+ * **穴・飛び地の追加で、足した輪が既存の頂点を引くとき**（配置のときに吸着した頂点。`FeatureSnapshot.reusedVertices`。B671）は、
+ * 地物の追加で吸着したときと同じに扱う（`apply-add-proposal.ts`）: 吸着先の体は対象の地物の記録にだけ入れ、吸着先を引く
+ * ほかの地物の記録は書き換えない。吸着した 2 つの頂点の間の辺に乗る隣の頂点は、足した輪へ同じ頂点のまま入れる。吸着先が
+ * より新しい年に動く・別の頂点へ付け替えられるなら、足した輪もその年から一緒に動く（{@link followCitedVerticesAt}）。
  */
 export function applyEditProposal(
   root: DomainProject,
   proposal: EditProposal<FeatureSnapshot>,
   calendar: Calendar,
 ): DomainProject {
-  return editDissolvedAt(root, proposal.featureId, proposal.anchorTime, calendar, (r) => writeEditProposal(r, proposal, calendar));
+  return editDissolvedAt(root, proposal.featureId, proposal.anchorTime, calendar, (r) => {
+    const written = writeEditProposal(r, proposal, calendar);
+    if (written === r || (proposal.snapshot.reusedVertices ?? []).length === 0) return written;
+    return followCitedVerticesAt(r, written, proposal.featureId, proposal.anchorTime, calendar);
+  });
+}
+
+/**
+ * 足した輪が既存の頂点を引く提案（`FeatureSnapshot.reusedVertices`）の、確定する地物と、対象の地物の記録にだけ入れる体。
+ *
+ * 足した輪は、編集の前の地物に無い輪。吸着した 2 つの頂点の間の辺に乗る隣の面情報の頂点を、足した輪にだけ入れる
+ * （地物の追加と同じ 1 本。{@link withNeighbourVerticesOnSnappedEdges}）。入れた頂点も既存の頂点なので、体は吸着先と同じに扱う。
+ * 当てはまらない提案では、提案の地物をそのまま、体は無しで返す。
+ */
+function reusedRingVertices(
+  snapshot: FeatureSnapshot,
+  featureBefore: Feature | null,
+  others: readonly FeatureHistory[],
+  anchorTime: TimePoint,
+  calendar: Calendar,
+): { readonly feature: Feature | undefined; readonly bodies: readonly Vertex[] } {
+  const { feature, reusedVertices } = snapshot;
+  if (reusedVertices === undefined || reusedVertices.length === 0 || feature?.kind !== FEATURE_KIND.Leaf) {
+    return { feature, bodies: [] };
+  }
+  const ringsBefore = new Set<RingId>(
+    featureBefore?.kind === FEATURE_KIND.Leaf ? featureBefore.shape.rings.map((ring) => ring.id) : [],
+  );
+  const added = feature.shape.rings.filter((ring) => !ringsBefore.has(ring.id));
+  const addedVertexIds = new Set<VertexId>(added.flatMap((ring) => ring.vertexIds));
+  const minted = new Set<VertexId>(snapshot.vertices.map((v) => v.id));
+  const drawn = withNeighbourVerticesOnSnappedEdges(
+    feature,
+    [...snapshot.vertices, ...reusedVertices].filter((v) => addedVertexIds.has(v.id)),
+    others,
+    anchorTime,
+    calendar,
+    new Set(added.map((ring) => ring.id)),
+  );
+  return { feature: drawn.feature, bodies: [...reusedVertices, ...drawn.vertices].filter((v) => !minted.has(v.id)) };
 }
 
 function writeEditProposal(
@@ -200,6 +245,15 @@ function writeEditProposal(
     calendar,
   );
 
+  // 足した輪が引く既存の頂点（穴・飛び地の追加で吸着した頂点）。体は、この地物の記録にだけ入れる。
+  const reused = reusedRingVertices(
+    snapshot,
+    featureBefore,
+    root.histories.filter((_, i) => i !== index),
+    anchorTime,
+    calendar,
+  );
+
   const updatedSeries = applyPastEdit(
     history.series,
     anchorTime,
@@ -207,7 +261,7 @@ function writeEditProposal(
       const base = snapshotOrEmpty(effective);
       // Swap (or drop) the touched feature in the effective snapshot; siblings
       // (an aggregate's other children) are preserved as one unit (FR-59).
-      const editedFeatures = computeEditedFeatures(base.features, featureId, snapshot.feature);
+      const editedFeatures = computeEditedFeatures(base.features, featureId, reused.feature);
       // Merge the moved vertex bodies over the inherited store (a moved id replaces
       // its old body; untouched vertices ride along). createVertexStore keeps the
       // LAST body for a duplicate key, so the moved bodies (appended after) win.
@@ -218,7 +272,7 @@ function writeEditProposal(
       // （B204。横断レビューのお手紙 2026-11-21 の疑い 9）。板の解決・分ける・結合の書き込みと同じ剪定。
       const dropped = citationsDropped(base.features, editedFeatures, featureId);
       const baseVertices = createVertexStore(
-        [...base.vertices.byId.values(), ...movedVertices].filter((v) => !dropped.has(v.id)),
+        [...base.vertices.byId.values(), ...reused.bodies, ...movedVertices].filter((v) => !dropped.has(v.id)),
       );
       // FR-31 / 受け入れ基準12: a snap that survived to release carries a decided
       // share pair; collapse the dragged vertex onto the target id so the two

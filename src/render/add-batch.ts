@@ -250,17 +250,25 @@ function snapRingPrimitives(session: AddSession, style: AddStyle): DrawPrimitive
   const snap = session.previewSnap;
   if (snap === null) return [];
   if (snap.sharedCandidateId === null) return [];
-  return [
-    {
-      kind: 'handle',
-      at: toWorldPoint(snap.coordinate),
-      radiusPx: style.snapRingRadiusPx,
-      fill: 'rgba(0, 0, 0, 0)',
-      stroke: style.snapRingStroke,
-      strokeWidthPx: style.snapRingWidthPx,
-      handleKind: 'vertex',
-    },
-  ];
+  return [snapRingPrimitive(snap.coordinate, style)];
+}
+
+/** 琥珀の輪の見た目（色・半径・線幅。画面固定 px）。 */
+export type SnapRingStyle = Pick<AddStyle, 'snapRingStroke' | 'snapRingRadiusPx' | 'snapRingWidthPx'>;
+
+/**
+ * 吸着先の座標 `at` に描く「琥珀の輪」1 つ。地物の追加と、穴・飛び地の追加（`ring-edit-batch.ts`）が同じ描き方を使う。
+ */
+export function snapRingPrimitive(at: WorldCoordinate, style: SnapRingStyle): DrawPrimitive {
+  return {
+    kind: 'handle',
+    at: toWorldPoint(at),
+    radiusPx: style.snapRingRadiusPx,
+    fill: 'rgba(0, 0, 0, 0)',
+    stroke: style.snapRingStroke,
+    strokeWidthPx: style.snapRingWidthPx,
+    handleKind: 'vertex',
+  };
 }
 
 // --- セッション全体の描画バッチ ---------------------------------------------

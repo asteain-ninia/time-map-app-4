@@ -61,12 +61,15 @@ function nonDragSession(featureId: FeatureId): DragSession {
  * those returned by the command (added ring vertices / the moved vertex / the new
  * edge vertex), so a hole/enclave vertex is persisted identically to an outer-ring
  * vertex (FR-89 漏らさない).
+ *
+ * `reusedVertices` は、足した輪が引く既存の頂点（配置のときに吸着した頂点。`FeatureSnapshot.reusedVertices`）。
  */
 export function snapshotForLeaf(
   feature: LeafFeature,
   vertices: readonly Vertex[],
+  reusedVertices: readonly Vertex[] = [],
 ): FeatureSnapshot {
-  return buildSnapshot({ feature, vertices });
+  return buildSnapshot({ feature, vertices, reusedVertices });
 }
 
 /**
