@@ -177,6 +177,22 @@ describe('検査', () => {
     expect(kinds({ id: 'r', points: box(0, 0, 10, 10), side: 'north' })).toEqual(['broken-territory-ring']);
   });
 
+  it('一周と記録された輪の傷は、普通の輪の傷と同じ種類で知らせる', () => {
+    const details = (points: Points, side?: PoleSide) =>
+      detectTerritoryRingNotices(projectOf({ id: 'r', points, ...(side === undefined ? {} : { side }) }).histories, CAL)
+        .map((row) => [row.kind, row.detail]);
+    const crossed: Points = [[0, 60], [100, 60], [40, 70], [80, 50], [-120, 60]];
+    const repeated: Points = [[0, 60], [120, 60], [120, 60], [-120, 60]];
+    // 西の端の入り江が、隣の周の海岸線と交わる形。
+    const overTurn: Points = [[0, 60], [100, 60], [-160, 60], [-60, 60], [40, 70], [-10, 50]];
+    expect(details([[0, 0], [10, 10], [10, 0], [0, 10]])).toEqual([['broken-territory-ring', 'self-cross']]);
+    for (const side of ['north', 'south'] as const) {
+      expect(details(crossed, side)).toEqual([['broken-territory-ring', 'self-cross']]);
+      expect(details(overTurn, side)).toEqual([['broken-territory-ring', 'self-cross']]);
+      expect(details(repeated, side)).toEqual(details([[0, 0], [10, 0], [10, 0], [10, 10]]));
+    }
+  });
+
   it('ちょうど 180 度離れた 2 点の輪は、2 点の並びと経度の表記によらず、同じに検査を通る', () => {
     const hole: Spec = { id: 'h', points: box(80, 65, 100, 75), holeOf: 'r' };
     const outside: Spec = { id: 'h', points: box(80, 55, 100, 75), holeOf: 'r' };
