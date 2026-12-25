@@ -226,6 +226,8 @@ export const REPAIR_STRINGS = {
   /** B324: 確認板では聞かず、開いた後に件数だけ知らせる。 */
   unsharedSeams: (count: number): string =>
     `${INCONSISTENCY_LABEL_TEXT.unsharedSeam} ${String(count)} 件をそのまま残しました。`,
+  brokenTerritoryRings: (count: number): string =>
+    `${INCONSISTENCY_LABEL_TEXT.brokenTerritoryRing} ${String(count)} 件をそのまま残しました。`,
   /** Field labels for one inconsistency row. */
   fieldTime: '作中時刻',
   fieldRange: '時間範囲',
@@ -364,6 +366,7 @@ export const INCONSISTENCY_LABEL_TEXT = {
   forbiddenSharedVertex: '共有できない地物どうしの頂点の共有',
   recordOutsideOwnSeries: '上位領域の歴史の錨の中にある下位領域の記録',
   unsharedSeam: '共有頂点でつながっていない境界',
+  brokenTerritoryRing: '壊れた領土リング',
 } as const;
 
 /** 修復方法の文の言い換え（`repair-flow.ts` の `REPAIR_OPTION_TEXT_OVERRIDES`）。 */
