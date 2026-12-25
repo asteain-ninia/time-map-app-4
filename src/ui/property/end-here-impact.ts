@@ -10,7 +10,8 @@
 // 確定の `editFeatureInterval` を空打ちする）から引き、**直接の子のうちその年に居るもの**だけを
 // 渡す（孫は数えない。その年より前に終わっていた子は画面上の姿が変わらないので、
 // 「この年から最上位になります」と言うと嘘になる）。終わらせる地物が後の年の錨で再び
-// 現れるなら、その年も渡す（子が最上位なのはその年まで）。純粋なので単体で固定できる。
+// 現れるなら、その年も渡す（子が最上位なのはその年まで）。より新しい年に下位領域になる地物は、別の群で年ごとに言う
+// （B191）。純粋なので単体で固定できる。
 
 import { LEAF_PERIOD_SOURCE, type LeafPeriod } from '../../domain/affiliation/aggregate-leaf-period';
 import { aggregatesGoneBetween, type CascadedEnd } from '../../domain/affiliation/interval-edit';
@@ -250,12 +251,21 @@ export function buildEndHereImpactView(input: {
   readonly cascaded?: readonly CascadedImpact[];
   /** 一緒に終わる後ろの記録の中の、別の上位領域への所属（名前と年。4 回目 #2）。 */
   readonly laterAffiliations?: readonly { readonly name: string; readonly yearLabel: string }[];
+  /** より新しい年にこの地物の下位領域になるはずの地物（その年の名前と年。年の古い順。B191）。 */
+  readonly laterChildren?: readonly { readonly name: string; readonly yearLabel: string }[];
+  /** そのうち、この地物が再び現れる年に下位領域になる件数。 */
+  readonly returningLaterChildCount?: number;
 }): EndHereImpactView {
   const { targetName, yearLabel, promotedCount, promotedNames, reappearsLabel } = input;
   const returningPromotedCount = input.returningPromotedCount ?? 0;
   const trimmed = input.trimmedCount ?? 0;
   const cascaded = input.cascaded ?? [];
   const laterAffiliations = input.laterAffiliations ?? [];
+  const returningLaterChildCount = input.returningLaterChildCount ?? 0;
+  const laterChildrenByYear = new Map<string, string[]>();
+  for (const { name, yearLabel: year } of input.laterChildren ?? []) {
+    laterChildrenByYear.set(year, [...(laterChildrenByYear.get(year) ?? []), name]);
+  }
   return {
     title: PROPERTY_STRINGS.endHereImpactTitle(targetName, yearLabel),
     groups: [
@@ -286,6 +296,25 @@ export function buildEndHereImpactView(input: {
                         PROPERTY_STRINGS.endHereImpactChildrenReturn(returningPromotedCount),
                       ]),
                     ]),
+              ],
+      },
+      {
+        testId: 'later-children',
+        heading: PROPERTY_STRINGS.endHereImpactHeadingLaterChildren,
+        lines:
+          laterChildrenByYear.size === 0
+            ? []
+            : [
+                ...[...laterChildrenByYear].map(([year, names]) =>
+                  PROPERTY_STRINGS.endHereImpactLaterChildren(year, names.length, summarizeNames(names)),
+                ),
+                // 再び存在することは、最上位になる下位領域の群が言っていればくり返さない。
+                ...(reappearsLabel === undefined || promotedCount > 0
+                  ? []
+                  : [PROPERTY_STRINGS.endHereImpactReappears(reappearsLabel)]),
+                ...(reappearsLabel === undefined || returningLaterChildCount === 0
+                  ? []
+                  : [PROPERTY_STRINGS.endHereImpactLaterChildrenReturn(returningLaterChildCount, reappearsLabel)]),
               ],
       },
       {

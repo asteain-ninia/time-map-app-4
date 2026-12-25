@@ -448,6 +448,15 @@ export const PROPERTY_STRINGS = {
     `「${names}」への、より新しい年の所属も同時に終了しました。`,
   endHereImpactHeadingEnds: '終了するもの',
   endHereImpactHeadingPromoted: '最上位になるもの',
+  /**
+   * より新しい年にこの地物の下位領域になる地物（B191）。それまで最上位だったもの・別の上位領域の下に居たもの・その年に
+   * 始まるもののどれでも正しいように、「最上位のまま」「最上位になる」とは言わない。
+   */
+  endHereImpactHeadingLaterChildren: '下位領域にならないもの',
+  endHereImpactLaterChildren: (year: string, count: number, names: string): string =>
+    `${year}からこの地物の下位領域になるはずの ${String(count)} 件（${names}）は、下位領域にならず、最上位の地物として存在します`,
+  endHereImpactLaterChildrenReturn: (count: number, year: string): string =>
+    `そのうち ${String(count)} 件は、${year}からこの地物の下位領域になります`,
   /** **入口 B** を畳んでおく節の見出し（設計書 §C.6 の「取り返しのつかないこと」）。 */
   dangerZoneTitle: '注意が必要な操作',
   /** 入口 B のボタン。 */
