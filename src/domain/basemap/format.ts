@@ -1,94 +1,91 @@
-// Base-map format adequacy, auto-correction試行, and fallback decision (U18 /
-// FR-03 / FR-04). Domain layer: pure, framework-free, no Canvas / React / fs.
+// ベースマップの形式の適切さ、自動補正の試行、および代わりの処理の判定を扱う（U18 / FR-03 /
+// FR-04）。ドメイン層であり、純粋関数で構成される。フレームワークに依存せず、
+// Canvas・React・fs も使わない。
 //
-// SCOPE (spec §やること FR-04, §実装方針 ベースマップ差し替え):
-//   The base-map differ flow is a FIXED order:
-//     1. format adequacy judgment (equirectangular = aspect 2:1),
-//     2. (if inadequate) auto-correction試行,
-//     3. (if correctable) ADOPT + register project copy,
-//     4. (if not correctable) error notify (日本語) + PRESET fallback.
-//   This module owns step 1, 2 and the decision of 3/4 as a PURE function over a
-//   *validated* image descriptor. It returns a structured result usable BOTH as a
-//   user notification (日本語) and a testable return value (教訓 5.26: 拒否理由は
-//   通知と戻り値の両方で).
+// 範囲（spec §やること FR-04、§実装方針 ベースマップ差し替え）: ベースマップ差し替え処理の順序は
+// 固定である。
+// 1. 形式の適切さを判定する（正距円筒図法は縦横比 2:1）。
+// 2. 不適切な場合は自動補正を試みる。
+// 3. 補正できる場合は採用し、プロジェクト内コピーとして登録する。
+// 4. 補正できない場合は日本語でエラーを通知し、代わりの値としてプリセットを使う。
 //
-// WHAT THIS MODULE DOES NOT DO (spec §やらないこと):
-//   - It does not read files / decode images / write the ZIP. The actual bytes
-//     are decoded by a boundary adapter; this module receives an ALREADY-VALIDATED
-//     descriptor (width/height in pixels) and decides format / correction. The
-//     "validated descriptor" type is the boundary contract (FR-116 / NFR 5.5 / R8:
-//     未検証の外部入力をドメインへ流入させない — validation happens at the boundary
-//     module, this domain logic consumes only the validated shape).
-//   - It does not mutate the current displayed base-map (教訓 5.22: 確定まで共有
-//     表示状態を破壊的に更新しない). It only RETURNS a decision; the store applies
-//     it on confirmation, and on failure the caller falls back to the preset.
+// このモジュールは検証済みの画像記述子に対する純粋関数として、手順 1 と 2、
+// および手順 3 と 4 の判定を受け持つ。戻り値は構造化されており、利用者向けの日本語通知とテストの
+// 検証の両方に使える（教訓 5.26: 拒否理由は通知と戻り値の両方で扱う）。
+//
+// このモジュールがしないこと（spec §やらないこと）:
+// - ファイルの読み込み、画像のデコード、ZIP の書き込みは行わない。
+//   バイト列のデコードは境界のアダプターが行う。このモジュールは検証済みの記述子（ピクセル単位の
+//   幅と高さ）を受け取り、形式と補正を判定するだけである。
+//   検証済みの記述子の型は境界の契約になっている（FR-116 / NFR 5.5 / R8）。
+//   未検証の外部入力をドメインへ流さないため、検証は境界モジュールで行い、このドメインロジックは
+//   検証済みの形だけを扱う。
+// - 現在表示中のベースマップは変更しない（教訓 5.22: 確定まで共有表示状態を破壊的に更新しない）。
+//   このモジュールは判定を返すだけである。ストアが確定時にそれを反映し、失敗したときは呼び出し側が
+//   代わりの値としてプリセットを使う。
 
 /**
- * The equirectangular aspect ratio: longitude 360° spans twice the latitude 180°
- * (spec §プリセット出界図: 縦横比 = 2:1). A base-map image is "format-adequate"
- * when width / height equals this within tolerance.
+ * 正距円筒図法の縦横比である。経度 360° の幅は緯度 180° の高さの 2 倍になる（spec §プリセット出界
+ * 図: 縦横比 = 2:1）。ベースマップ画像の幅 / 高さが許容誤差の範囲内でこの値と一致すれば、
+ * 形式は適切とみなす。
  */
 export const EQUIRECTANGULAR_ASPECT = 2;
 
 /**
- * Relative tolerance on the aspect ratio. A ratio within
- * `EQUIRECTANGULAR_ASPECT ± EQUIRECTANGULAR_ASPECT * ASPECT_TOLERANCE` is treated
- * as already adequate (no correction). 0.5% absorbs rounding in exported images
- * (e.g. 3601×1800) without accepting visibly non-2:1 maps.
+ * 縦横比の相対許容誤差である。`EQUIRECTANGULAR_ASPECT ± EQUIRECTANGULAR_ASPECT * ASPECT_TOLERANCE`
+ * の範囲内であれば、補正不要で適切とみなす。0.5% にすることで、3601×1800 のように書き出し時に
+ * 丸められた画像を許容しつつ、明らかに 2:1 ではない地図は除外する。
  */
 export const ASPECT_TOLERANCE = 0.005;
 
 /**
- * The widest aspect departure from 2:1 that auto-correction will still attempt
- * (spec §自動補正を試みる). Beyond this the image is too far from equirectangular
- * to interpret as a world map by reframing — correction is declared impossible and
- * the flow falls back to the preset. Expressed as the allowed ratio of the actual
- * aspect to the target (or its inverse), so both too-wide and too-tall are bounded
- * symmetrically.
+ * 自動補正を試みる、2:1 からの縦横比の最大ずれである（spec §自動補正を試みる）。
+ * これを超えると正距円筒図法の世界地図とは解釈できないため、補正不可として代わりの値にプリセットを
+ * 使う。実際の縦横比と目標値の比、またはその逆数で許容範囲を表すため、横長と縦長の両方を対称に
+ * 制限する。
  */
 export const MAX_CORRECTABLE_ASPECT_FACTOR = 4;
 
 /**
- * Maximum accepted pixel dimension on either axis (NFR 5.1 視野外クリッピング /
- * spec §想定外の巨大寸法でないか). The boundary validator enforces this too; the
- * constant lives here as the single source so the domain decision and the boundary
- * check share one bound (教訓 §4 単一真実源).
+ * 縦または横に許容する最大のピクセル数である（NFR 5.1 視野外クリッピング / spec §想定外の巨大
+ * 寸法でないか）。境界の検証処理でもこの値を使う。ドメインの判定と境界の検査で同じ上限を
+ * 共有するため、このモジュールに単一の真実源として置く（教訓 §4 単一真実源）。
  */
 export const MAX_IMAGE_DIMENSION_PX = 32768;
 
-/** Minimum accepted pixel dimension (a degenerate 0/1-px image is not a map). */
+/** 許容する最小のピクセル数である。幅や高さが 0 px や 1 px のつぶれた画像は地図とみなさない。 */
 export const MIN_IMAGE_DIMENSION_PX = 2;
 
 /**
- * Maximum accepted base-map image FILE size in bytes (64 MB). The real project data
- * (a 4096×2048 PNG) is ~2 orders of magnitude below this; anything larger is not a
- * plausible base map. This is the SINGLE SOURCE (教訓 §4 / 5.29 単一真実源) for the
- * byte cap enforced at BOTH boundaries a base-map image crosses: the main process
- * stats a picked file and refuses to read past this before the bytes ever cross IPC
- * (FR-04 / ipc-handlers.handleOpenImage), and the renderer's untrusted-byte guard
- * (base-map-image-guard.checkBaseMapImageBytes, which re-exports this) caps a `.gimoza`
- * base-map entry before decode. Kept in the domain layer so the shell (main) can
- * import it WITHOUT depending on the renderer/ui layer.
+ * ベースマップ画像のファイルサイズの上限（バイト数、64 MB）である。
+ * 実際のプロジェクトデータである 4096×2048 の PNG は、この値より約 2 桁小さい。
+ * これを超えるものは妥当なベースマップとみなさない。ベースマップ画像が通る 2 つの境界で同じ上限を
+ * 適用するための単一真実源である（教訓 §4 / 5.29 単一真実源）。
+ * 1 つ目はメインプロセスであり、選択されたファイルのサイズを調べて IPC を通す前に上限超過の
+ * 読み込みを拒否する（FR-04 / ipc-handlers.handleOpenImage）。
+ * 2 つ目はレンダラーの未信頼バイト検査（base-map-image-guard.checkBaseMapImageBytes。
+ * この定数を再エクスポートする）であり、`.gimoza` 内のベースマップ要素をデコード前に制限する。
+ * シェルのメインプロセスがレンダラーや UI 層に依存せずにインポートできるよう、
+ * ドメイン層に置いている。
  */
 export const MAX_BASE_MAP_IMAGE_BYTES = 64 * 1024 * 1024;
 
 /**
- * A base-map image descriptor that has ALREADY passed boundary validation
- * (FR-116 / NFR 5.5): finite, positive, in-range integer pixel dimensions. The
- * domain format logic consumes only this validated shape — it never sees raw,
- * unvalidated external input (R8). The `source` is the project-relative reference
- * the persistence unit will use; this module only carries it through.
+ * 境界検証を通過したベースマップ画像の記述子である（FR-116 / NFR 5.5）。
+ * 幅と高さは有限かつ正で、許容範囲内の整数ピクセル値である。
+ * ドメインの形式ロジックはこの検証済みの形だけを受け取り、未検証の外部入力は直接扱わない（R8）。
+ * `source` は永続化の処理が使うプロジェクト相対参照であり、このモジュールはそのまま受け渡す。
  */
 export interface ValidatedImageDescriptor {
-  /** Image width in pixels (validated: integer, in [MIN, MAX]). */
+  /** 画像の幅（ピクセル）。検証済みで、[MIN, MAX] の範囲内の整数である。 */
   readonly widthPx: number;
-  /** Image height in pixels (validated: integer, in [MIN, MAX]). */
+  /** 画像の高さ（ピクセル）。検証済みで、[MIN, MAX] の範囲内の整数である。 */
   readonly heightPx: number;
-  /** Project-relative source reference (path / id); carried through verbatim. */
+  /** プロジェクト相対の参照先（パスまたは ID）。そのまま受け渡す。 */
   readonly source: string;
 }
 
-/** Why a descriptor failed boundary validation (used by the boundary validator). */
+/** 記述子が境界検証に失敗した理由である。境界の検証処理が使用する。 */
 export const IMAGE_VALIDATION_ERROR = {
   NotFinite: 'notFinite',
   NotInteger: 'notInteger',
@@ -100,17 +97,17 @@ export type ImageValidationError =
   (typeof IMAGE_VALIDATION_ERROR)[keyof typeof IMAGE_VALIDATION_ERROR];
 
 /**
- * The boundary validator (FR-116 / NFR 5.5 / R8). Raw width/height read from an
- * external image file are validated here BEFORE the domain format logic runs, so
- * NaN / fractional / absurd-sized inputs cannot flow into the renderer or domain.
+ * 境界の検証関数である（FR-116 / NFR 5.5 / R8）。外部の画像ファイルから読み取った未検証の幅と
+ * 高さを、ドメインの形式ロジックを動かす前にここで検証する。
+ * これにより NaN や小数、極端なサイズの入力がレンダラーやドメインに流入するのを防ぐ。
  *
- * This is a pure decision (no I/O): the file→pixels decode is the adapter's job;
- * this function classifies the resulting raw numbers. Named explicitly as the
- * "validate external input" boundary so the discipline is visible (R8: lint /
- * review can see external input passes through `validateImageDescriptor`).
+ * 入出力を持たない純粋な判定である。ファイルからピクセル寸法への変換はアダプターが行い、
+ * この関数はその生の数値を分類する。外部入力の検証境界として明示的に名前を付け、
+ * ルールが守られていることを確認しやすくしている（R8: 静的解析やレビューで外部入力が
+ * `validateImageDescriptor` を通ることを見えるようにする）。
  *
- * Returns a discriminated result: `ok` carries the typed `ValidatedImageDescriptor`
- * the domain may consume; otherwise a structured error usable for a日本語 notice.
+ * 判別可能な結果型を返す。`ok` が真のときはドメインが使える型付きの `ValidatedImageDescriptor` を
+ * 持ち、偽のときは日本語通知に使える構造化されたエラーを持つ。
  */
 export type ImageValidation =
   | { readonly ok: true; readonly descriptor: ValidatedImageDescriptor }
@@ -139,15 +136,14 @@ export function validateImageDescriptor(
 }
 
 /**
- * The aspect ratio (width / height) of a validated descriptor. Pure; the
- * descriptor's height is guaranteed positive by validation, so this never divides
- * by zero.
+ * 検証済み記述子の縦横比（幅 / 高さ）を返す純粋関数である。
+ * 高さは検証によって正であることが保証されているため、ゼロ除算は起きない。
  */
 export function aspectRatio(descriptor: ValidatedImageDescriptor): number {
   return descriptor.widthPx / descriptor.heightPx;
 }
 
-/** True iff the descriptor's aspect is already 2:1 within tolerance (no correction). */
+/** 記述子の縦横比が許容誤差の範囲内で 2:1 であり、補正が不要な場合に真を返す。 */
 export function isFormatAdequate(descriptor: ValidatedImageDescriptor): boolean {
   const ratio = aspectRatio(descriptor);
   const tol = EQUIRECTANGULAR_ASPECT * ASPECT_TOLERANCE;
@@ -155,13 +151,12 @@ export function isFormatAdequate(descriptor: ValidatedImageDescriptor): boolean 
 }
 
 /**
- * True iff an inadequate descriptor is close enough to 2:1 for auto-correction
- * (reframe to 2:1 by padding / cropping) to be attempted. Beyond
- * `MAX_CORRECTABLE_ASPECT_FACTOR` from the target the image is too far from an
- * equirectangular world map to reinterpret, so correction is declared impossible.
+ * 形式が不適切な記述子について、余白付加または切り抜きで 2:1 に収める自動補正を試みる価値があるほど
+ * 2:1 に近い場合に真を返す。目標値からのずれが `MAX_CORRECTABLE_ASPECT_FACTOR` を超える画像は正距
+ * 円筒図法の世界地図とは解釈できないため、補正不可とする。
  *
- * The departure is measured symmetrically: `factor = max(ratio/target, target/ratio)`
- * so a 8:1 banner and a 1:4 portrait are both judged by the same bound.
+ * ずれは `factor = max(ratio/target, target/ratio)` で対称に測る。
+ * そのため 8:1 の横長画像も 1:4 の縦長画像も同じ基準で判定される。
  */
 export function isCorrectable(descriptor: ValidatedImageDescriptor): boolean {
   const ratio = aspectRatio(descriptor);
@@ -173,14 +168,14 @@ export function isCorrectable(descriptor: ValidatedImageDescriptor): boolean {
 }
 
 /**
- * The target pixel dimensions after correcting an inadequate-but-correctable image
- * to a 2:1 frame (spec §自動補正: 縦横比のリサンプル／余白付加・切り抜き). The
- * correction keeps the LARGER of the two axis extents and derives the other from
- * the 2:1 constraint, so no original detail is downscaled away (we pad rather than
- * crop when the image is too tall, and keep width when it is too wide):
- *   - if too wide (ratio > 2): keep width, set height = width / 2 (pad top/bottom),
- *   - if too tall (ratio < 2): keep height, set width = height * 2 (pad left/right).
- * Dimensions are rounded to integers. Pure; only valid for a correctable descriptor.
+ * 不適切だが補正可能な画像を 2:1 の枠に補正した後の目標ピクセル寸法を求める（spec §自動補正: 縦横
+ * 比のリサンプル／余白付加・切り抜き）。元の画像の細部が縮小で失われないように、
+ * 幅と高さの大きい方を維持し、もう一方を 2:1 の制約から算出する。
+ * 縦長すぎる場合は切り抜かずに余白を足し、横長すぎる場合は幅を維持する。
+ * - 横長（ratio > 2）: 幅を維持し、高さ = 幅 / 2 として上下に余白を足す。
+ * - 縦長（ratio < 2）: 高さを維持し、幅 = 高さ * 2 として左右に余白を足す。
+ *
+ * 寸法は整数に丸める。純粋関数であり、補正可能な記述子に対してのみ有効である。
  */
 export interface CorrectedDimensions {
   readonly widthPx: number;
@@ -192,28 +187,28 @@ export function correctedDimensions(
 ): CorrectedDimensions {
   const ratio = aspectRatio(descriptor);
   if (ratio > EQUIRECTANGULAR_ASPECT) {
-    // Too wide: keep width, grow height to halve the aspect.
+    // 横長なので、幅を維持し、縦横比を半分にするために高さを伸ばす。
     return {
       widthPx: descriptor.widthPx,
       heightPx: Math.round(descriptor.widthPx / EQUIRECTANGULAR_ASPECT),
     };
   }
-  // Too tall (or already-adequate, which corrects to itself): keep height.
+  // 縦長（またはすでに適切で寸法が変わらない場合）なので、高さを維持する。
   return {
     widthPx: Math.round(descriptor.heightPx * EQUIRECTANGULAR_ASPECT),
     heightPx: descriptor.heightPx,
   };
 }
 
-// --- The differ decision (fixed-order flow, structured result) --------------
+// --- 差し替えの判定（固定順序の処理、構造化された結果） ---------------------
 
 /**
- * The kind of outcome of the base-map差し替え flow (spec §差し替えの結果). Each is a
- * stable discriminant so the caller branches once and tests assert on it directly
- * (教訓 5.26 / 5.29: a single decision drives every path):
- *   - Adopted: format adequate, used as-is.
- *   - CorrectedAndAdopted: inadequate but correctable, corrected then used.
- *   - FallbackToPreset: not correctable (or input invalid) → preset fallback.
+ * ベースマップ差し替えの結果の種類である（spec §差し替えの結果）。
+ * 呼び出し側が 1 箇所で分岐し、テストがそのまま検証できるように安定した判別子にしている（教訓 5.26
+ * / 5.29: 単一の判定で全経路を駆動する）。
+ * - Adopted: 形式が適切であり、そのまま採用する。
+ * - CorrectedAndAdopted: 形式は不適切だが補正可能であり、補正して採用する。
+ * - FallbackToPreset: 補正不可または入力が不正なため、代わりの値としてプリセットを使う。
  */
 export const BASEMAP_OUTCOME = {
   Adopted: 'adopted',
@@ -221,11 +216,11 @@ export const BASEMAP_OUTCOME = {
   FallbackToPreset: 'fallbackToPreset',
 } as const;
 
-/** Why a差し替え fell back to the preset (drives the日本語 notice). */
+/** 差し替えがプリセットへの切り替えになった理由である。日本語の通知に使う。 */
 export const BASEMAP_FALLBACK_REASON = {
-  /** Boundary validation failed (corrupt / absurd dimensions / non-image). */
+  /** 境界検証に失敗した（破損、極端な寸法、または画像ではない）。 */
   InvalidImage: 'invalidImage',
-  /** Aspect too far from 2:1 to reinterpret as equirectangular. */
+  /** 縦横比が 2:1 から離れすぎており、正距円筒図法として解釈できない。 */
   Uncorrectable: 'uncorrectable',
 } as const;
 
@@ -233,44 +228,43 @@ export type BasemapFallbackReason =
   (typeof BASEMAP_FALLBACK_REASON)[keyof typeof BASEMAP_FALLBACK_REASON];
 
 /**
- * The structured decision returned by {@link decideBasemapReplacement}. It is
- * consumed BOTH as a testable value (the discriminant + fields) AND to drive the
- * 日本語 user notice (教訓 5.26). On an adopting outcome it carries the
- * project-copy registration intent (`registerCopy = true`, spec FR-04 §プロジェクト
- * 内コピー保存: the differ marks the asset as save-target; the ZIP write is the
- * persistence unit's job). On fallback `registerCopy` is false — nothing is saved
- * and the current display stays the preset (教訓 5.22).
+ * {@link decideBasemapReplacement} が返す構造化された判定結果である。
+ * 判別子と各項目によるテストでの検証と、利用者向けの日本語通知の両方に使う（教訓 5.26）。
+ * 採用する場合の結果は、プロジェクト内コピーの登録意図を持つ（`registerCopy = true`、
+ * spec FR-04 §プロジェクト内コピー保存）。差し替え判定側はこの資産を保存対象として印付け、
+ * ZIP への書き込みは永続化の処理が行う。代わりの値としてプリセットを使う場合、
+ * `registerCopy` は偽になる。何も保存せず、現在の表示はプリセットのままにする（教訓 5.22）。
  */
 export type BasemapDecision =
   | {
       readonly outcome: typeof BASEMAP_OUTCOME.Adopted;
       readonly source: string;
-      /** Dimensions to use (unchanged from the adopted image). */
+      /** 使用する寸法。採用した画像の寸法から変更しない。 */
       readonly dimensions: CorrectedDimensions;
-      /** FR-04: register the adopted map as a project-copy save target. */
+      /** FR-04: 採用した地図をプロジェクト内コピーの保存対象として登録する。 */
       readonly registerCopy: true;
     }
   | {
       readonly outcome: typeof BASEMAP_OUTCOME.CorrectedAndAdopted;
       readonly source: string;
-      /** Dimensions after 2:1 correction (spec §自動補正). */
+      /** 2:1 に補正した後の寸法（spec §自動補正）。 */
       readonly dimensions: CorrectedDimensions;
       readonly registerCopy: true;
     }
   | {
       readonly outcome: typeof BASEMAP_OUTCOME.FallbackToPreset;
       readonly reason: BasemapFallbackReason;
-      /** Nothing adopted, nothing saved (preset stays displayed). */
+      /** 何も採用せず、何も保存しない。プリセットを表示したままにする。 */
       readonly registerCopy: false;
     };
 
 /**
- * Decide the base-map差し替え in the FIXED order (spec §実装方針): adequacy →
- * (inadequate) correction試行 → adopt / corrected-adopt / preset-fallback. Pure:
- * takes a boundary `ImageValidation` (so the invalid-input path is one branch, not
- * a thrown error) and returns a structured {@link BasemapDecision}. No display
- * state is touched here (教訓 5.22) — the caller applies the decision on success
- * and keeps the preset on fallback.
+ * ベースマップ差し替えを固定の順序で判定する（spec §実装方針）。
+ * 適切さの判定を行い、不適切なら補正を試し、採用・補正して採用・プリセットへの切り替えのいずれかを
+ * 返す。純粋関数である。境界の `ImageValidation` を受け取るため、不正な入力の経路は例外ではなく 1
+ * つの分岐として扱い、構造化された {@link BasemapDecision} を返す。
+ * 表示状態には触れない（教訓 5.22）。成功時は呼び出し側が判定を反映し、失敗時はプリセットを
+ * 維持する。
  */
 export function decideBasemapReplacement(
   validation: ImageValidation,
