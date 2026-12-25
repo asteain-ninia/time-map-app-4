@@ -133,6 +133,19 @@ describe('B604・B618 — ひと続きの移動の後の Alt+← は、始める
     expect([bench.back(), bench.back()]).toEqual(['1006年', '1000年']);
   });
 
+  it('［次へ］の長押しの途中で窓が裏へ回ると、年送りが止まり、次の移動は別に数える', () => {
+    const bench = setup();
+    fireEvent.pointerDown(forward());
+    holdRepeats(2);
+    fireEvent.blur(window);
+    const stoppedAt = bench.now();
+    holdRepeats(5);
+    expect(bench.now()).toBe(stoppedAt);
+    bench.jump(7000);
+    bench.jump(8000);
+    expect([bench.back(), bench.back(), bench.back()]).toEqual(['7000年', stoppedAt, '1000年']);
+  });
+
   it('年送りのキーを押し続けた後。離して押し直した分は別に数える', () => {
     const bench = setup();
     const hold = (repeats: number): void => {

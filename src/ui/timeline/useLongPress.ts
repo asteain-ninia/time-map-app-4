@@ -1,7 +1,7 @@
 // UI layer (U21 / timeline): press-and-hold repeat hook for step buttons.
 //
 // FR-68: 長押しで連続ステップ. The repeat timer is started on pointer-down and
-// MUST be cleared on pointer-up, pointer-leave, pointer-cancel, and unmount (教訓 5.2 / 5.8: 押
+// MUST be cleared on pointer-up, pointer-leave, pointer-cancel, window blur, and unmount (教訓 5.2 / 5.8: 押
 // 下で立てた状態は全パスで解除, 残留させない). A single immediate invocation
 // fires on press so a plain click (押下→解放, no hold) still steps once.
 
@@ -67,7 +67,14 @@ export function useLongPress(
   }, [stop]);
 
   // Discard residual timers on unmount (教訓 5.2).
-  useEffect(() => stop, [stop]);
+  // 押したまま窓が裏へ回ると、離した知らせは届かない。そこでも止める。
+  useEffect(() => {
+    window.addEventListener('blur', stop);
+    return () => {
+      window.removeEventListener('blur', stop);
+      stop();
+    };
+  }, [stop]);
 
   return { onPointerDown: start, onPointerUp: stop, onPointerLeave: stop, onPointerCancel: stop };
 }
