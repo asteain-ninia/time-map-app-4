@@ -27,7 +27,7 @@ import {
 } from 'react';
 
 import { APP_STRINGS, SIDEBAR_SECTION_TITLES } from './strings';
-import type { SidebarFocusStore, SidebarFocusSection } from './sidebar-focus';
+import { REVEAL_SCROLLER_ATTRIBUTE, type SidebarFocusSection, type SidebarFocusStore } from './sidebar-focus';
 
 /** The sidebar section keys, in display order (上 → 下). */
 export const SIDEBAR_SECTION = {
@@ -120,7 +120,10 @@ export function Sidebar(props: SidebarProps): JSX.Element {
   const reveal = useCallback((section: SidebarFocusSection): void => {
     setFocused(section as SidebarSection);
     const body = bodyRefs.current[section as SidebarSection];
-    if (body != null) body.scrollTop = 0;
+    if (body == null) return;
+    body.scrollTop = 0;
+    // 中身が自分でスクロールする器を持つ区画では、外側だけ戻しても先頭が見えない。どの器かは中身が印で伝える（B657）。
+    for (const inner of body.querySelectorAll<HTMLElement>(`[${REVEAL_SCROLLER_ATTRIBUTE}]`)) inner.scrollTop = 0;
   }, []);
 
   useEffect(() => {
