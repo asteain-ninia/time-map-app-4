@@ -40,20 +40,23 @@ export function loadTransportFrom(response: LoadResponse): LoadTransport {
     };
   }
 
+  if (response.reason === 'cancelled') return { ok: false, reason: LOAD_TRANSPORT_REASON.Cancelled };
+
+  const file = response.file === undefined ? {} : { file: response.file };
   switch (response.reason) {
-    case 'cancelled':
-      return { ok: false, reason: LOAD_TRANSPORT_REASON.Cancelled };
     case 'read-failed':
       return {
         ok: false,
         reason: LOAD_TRANSPORT_REASON.ReadFailed,
         message: response.message,
+        ...file,
       };
     case 'corrupt':
       return {
         ok: false,
         reason: LOAD_TRANSPORT_REASON.Corrupt,
         message: response.message,
+        ...file,
       };
     case 'invalid':
       // Preserve the structured parse when U15 supplies it (FR-104). If main did
@@ -63,6 +66,7 @@ export function loadTransportFrom(response: LoadResponse): LoadTransport {
         ok: false,
         reason: LOAD_TRANSPORT_REASON.Invalid,
         message: response.message,
+        ...file,
         parse:
           response.parse ??
           {
