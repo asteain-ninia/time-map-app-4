@@ -361,13 +361,24 @@ export function sharesEdgeOnSameSide(a: CellRing, b: CellRing): boolean {
 }
 
 /**
- * 輪の向き（1 は反時計回り、-1 は時計回り、0 は面積なし）。先頭の頂点を原点にして測る。目盛りの整数は 10 桁あり、
- * そのまま掛けると、目盛り数個の大きさの輪の面積が丸めに埋もれて符号が変わる。
+ * 輪の向き（1 は反時計回り、-1 は時計回り、0 は面積なし）。先頭の頂点を原点にして測る。
+ *
+ * 目盛りの整数の積は倍精度で正確に表せる 2^53 を超えることがあり、細長い輪では面積が丸めに埋もれて 0 や逆の符号になる。
+ * 倍精度の答えが丸めの誤差の上限より大きいときだけ採り、それ以外は BigInt で計算し直す。
  */
 function windingOf({ cells }: CellRing): number {
   const origin = cells[0];
   if (origin === undefined) return 0;
-  return Math.sign(
-    planarRingSignedAreaX2(cells.map(({ lon, lat }) => ({ lon: lon - origin.lon, lat: lat - origin.lat }))),
-  );
+  const local = cells.map(({ lon, lat }) => ({ lon: lon - origin.lon, lat: lat - origin.lat }));
+  const approx = planarRingSignedAreaX2(local);
+  const size = local.reduce((max, { lon, lat }) => Math.max(max, Math.abs(lon), Math.abs(lat)), 0);
+  // 積は 2n 個で、どれも size² 以下。足し算の途中の値は 2n·size² 以下なので、誤差は 4n²·size²·ε を超えない。
+  if (Math.abs(approx) > 8 * cells.length ** 2 * size ** 2 * Number.EPSILON) return Math.sign(approx);
+  let exact = 0n;
+  for (let i = 0; i < local.length; i += 1) {
+    const p = local[i]!;
+    const q = local[(i + 1) % local.length]!;
+    exact += BigInt(p.lon) * BigInt(q.lat) - BigInt(q.lon) * BigInt(p.lat);
+  }
+  return exact > 0n ? 1 : exact < 0n ? -1 : 0;
 }

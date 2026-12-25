@@ -197,3 +197,24 @@ describe('輪の関係 == 土地の重なりで決めた正解（固定した種
     expect(Math.min(...Object.values(seen))).toBeGreaterThan(10);
   });
 });
+
+describe('細長い輪の向き（面積の 2 倍が倍精度の丸めに埋もれる形）', () => {
+  // 目盛りで測った面積の 2 倍がちょうど 1 の三角形。積はどちらも 1e16 ほどで、倍精度で引くと 0 になる。
+  const sliver: GeoRing = [c(0, 0), c(10, 9.9999999), c(10.0000001, 10)];
+
+  it('同じ形の 2 枚は、頂点の回る向きと始まりの頂点によらず重なる', () => {
+    const copies = [0, 1, 2].flatMap((k) => {
+      const turned = [...sliver.slice(k), ...sliver.slice(0, k)];
+      return [turned, [...turned].reverse()];
+    });
+    for (const a of copies) for (const b of copies) expect(overlap(a, b)).toBe(true);
+    expect(isMultiPolygonValid([[sliver], [sliver]])).toBe(false);
+  });
+
+  it('長い辺を共有して反対側にある三角形とは重ならない', () => {
+    const across: GeoRing = [c(0, 0), c(10, 9.9999999), c(10, 0)];
+    for (const a of [sliver, [...sliver].reverse()]) {
+      for (const b of [across, [...across].reverse()]) expect(overlap(a, b)).toBe(false);
+    }
+  });
+});
