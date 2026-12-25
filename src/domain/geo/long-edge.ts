@@ -148,8 +148,9 @@ export interface IntroducedLongEdgeHints<Id> {
  *     辺が、枠の上の残りの長さになる。
  *   - 頂点が削除されて隣り合うようになった 2 つの頂点の辺は、削除された頂点を通る道のりの長さになる。
  *
- * 前から変わっていない辺（前も隣り合っていて、両端が動いていない辺）は、長くても数えない。もともと長い辺を持つ
- * 記録の、関係のない編集を断らないためである。前の並びと共通の頂点が 1 つも無ければ、比べる枠が無いので空を返す。
+ * 前から長さの変わっていない辺（前も隣り合っていて、両端が動いていないか、同じだけ動いた辺）は、長くても数えない。
+ * もともと長い辺を持つ記録の、関係のない編集と、その辺ごと動かす移動を断らないためである。前の並びと共通の頂点が
+ * 1 つも無ければ、比べる枠が無いので空を返す。
  *
  * 長さの判定は {@link longEdgeStartIndexes} と同じ {@link isLongSpan}。純粋。
  */
@@ -213,7 +214,7 @@ export function introducedLongEdgeStartIndexes<Id>(
     }
     const last = (p + count - 1) % m;
     span[last] = expected - walked;
-    unchanged[last] = count === 1 && moved[p] === 0 && moved[q] === 0 && adjacentBefore(ip, iq);
+    unchanged[last] = count === 1 && moved[p] === moved[q] && adjacentBefore(ip, iq);
   };
   if (closed) {
     anchors.forEach((p, k) => {

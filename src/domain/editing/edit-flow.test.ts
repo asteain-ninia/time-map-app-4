@@ -304,10 +304,10 @@ describe('confirmRelease — 確定の関門（A5 / A6）', () => {
     expect(outcome.kind).toBe(RELEASE_OUTCOME.Processed);
   });
 
-  it('もとから長い辺を持つ輪でも、その辺の両端が動かない移動は通す。端を動かして長いままなら断る（B626）', () => {
+  it('もとから長い辺を持つ輪でも、その辺の長さが変わらない移動は通す。端を動かして長いままなら断る（B626）', () => {
     // 添字 1→2 の辺がちょうど 180 度。添字 0 を 2 度動かす移動は、その辺に関係ない。
     const ring = [coord(0, 10), coord(-10, -30), coord(170, -30), coord(100, 10)];
-    const release = (movingIndex: number, from: ReturnType<typeof coord>, to: ReturnType<typeof coord>) => {
+    const release = (movingIndexes: readonly number[], from: ReturnType<typeof coord>, to: ReturnType<typeof coord>) => {
       let session = beginDrag(vertexTarget, from);
       session = updateDrag(session, { preview: to });
       return confirmRelease({
@@ -316,12 +316,14 @@ describe('confirmRelease — 確定の関門（A5 / A6）', () => {
         snapshot,
         current: { applied: 0 },
         ports: ports(),
-        movingRings: [{ coordinates: ring, closed: true, movingIndexes: [movingIndex] }],
+        movingRings: [{ coordinates: ring, closed: true, movingIndexes }],
       });
     };
-    expect(release(0, coord(0, 10), coord(2, 12)).kind).toBe(RELEASE_OUTCOME.Processed);
-    expect(release(1, coord(-10, -30), coord(-12, -32)).kind).toBe(RELEASE_OUTCOME.Refused);
-    expect(release(1, coord(-10, -30), coord(-8, -32)).kind).toBe(RELEASE_OUTCOME.Processed);
+    expect(release([0], coord(0, 10), coord(2, 12)).kind).toBe(RELEASE_OUTCOME.Processed);
+    expect(release([1], coord(-10, -30), coord(-12, -32)).kind).toBe(RELEASE_OUTCOME.Refused);
+    expect(release([1], coord(-10, -30), coord(-8, -32)).kind).toBe(RELEASE_OUTCOME.Processed);
+    // 長い辺の両端を一緒に動かすと、その辺の長さは変わらない。
+    expect(release([1, 2], coord(-10, -30), coord(-12, -33)).kind).toBe(RELEASE_OUTCOME.Processed);
   });
 
   it('A5 2 回目: 地物ごと動かすときは辺の長さが変わらない（リング無し＝移動量で見る）', () => {

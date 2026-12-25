@@ -30,6 +30,7 @@ import { coordinatesEqual } from '../coordinate';
 import { isWorldLatitude } from '../geo/latitude';
 import { anchorLonToRef } from '../geo/seam';
 import { longEdgeStartIndexes, MAX_EDGE_LON_SPAN_DEG } from '../geo/long-edge';
+import { toCell } from '../geometry/quantize';
 import { dragDelta, EDIT_TOOL, isNoOp, type DragSession } from './drag-session';
 import type { SnapDecision } from './snap';
 
@@ -271,7 +272,7 @@ function refusalFor(
  * この移動で **保存できない長さの辺** ができるか。
  *
  * リングが渡されていれば、動く頂点にドラッグの変位を足した **結果の並び** を
- * `longEdgeStartIndexes`（追加の道具と同じ 1 本）に掛け、端が動いた辺が長ければ断る。渡されていなければ、
+ * `longEdgeStartIndexes`（追加の道具と同じ 1 本）に掛け、長さが変わった辺が長ければ断る。渡されていなければ、
  * 1 回の移動量そのものが半周以上かどうかで粗く見る（それでも「意図が半周以上」は捕まる）。
  */
 function longEdgeAfterMove(
@@ -307,10 +308,12 @@ function longEdgeAfterMove(
         id === undefined ? undefined : bodies.get(snapshot.movedVertexRenames?.get(id) ?? id);
       return body === undefined ? shifted : { lon: anchorLonToRef(body.lon, shifted.lon), lat: body.lat };
     });
-    // 断るのは、この移動で端が動いた辺だけ。両端が動かない辺はもとからその長さなので、長くても断らない
-    // （もともと長い辺を持つ記録の、関係のない頂点を動かせるように）。
+    // 断るのは、この移動で長さが変わった辺だけ。両端が動かない辺と、両端が同じだけ動いた辺は、もとからその長さ
+    // なので、長くても断らない（もともと長い辺を持つ記録の、関係のない頂点とその辺の両端を動かせるように）。
     const n = after.length;
-    if (longEdgeStartIndexes(after, ring.closed).some((i) => moving.has(i) || moving.has((i + 1) % n))) return true;
+    const span = (list: readonly WorldCoordinate[], i: number): number =>
+      toCell(list[(i + 1) % n]!.lon) - toCell(list[i]!.lon);
+    if (longEdgeStartIndexes(after, ring.closed).some((i) => span(after, i) !== span(ring.coordinates, i))) return true;
   }
   return false;
 }

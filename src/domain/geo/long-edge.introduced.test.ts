@@ -121,6 +121,13 @@ describe('introducedLongEdgeStartIndexes: もとから長い辺', () => {
     expect(introducedLongEdgeStartIndexes(before, shorter, true)).toEqual([]);
   });
 
+  it('その辺の両端が同じだけ動いた（輪ごと動かした・両端を一緒に動かした）なら空', () => {
+    const whole = run(['s0', 3, 2], ['b1', -7, -28], ['b2', 173, -28], ['b3', 103, 12], ['s1', 3, 12]);
+    expect(introducedLongEdgeStartIndexes(before, whole, true)).toEqual([]);
+    const both = run(['s0', 0, 0], ['b1', -12, -33], ['b2', 168, -33], ['b3', 100, 10], ['s1', 0, 10]);
+    expect(introducedLongEdgeStartIndexes(before, both, true)).toEqual([]);
+  });
+
   it('世界を一周する輪（閉じる辺を連続の経度で測ると 360 度近くになる）でも、頂点の移動は辺ごとの短い差で測る', () => {
     const b = run(['c0', 0, -60], ['c1', 90, -60], ['c2', 180, -60], ['c3', 270, -60]);
     const a = run(['c0', 5, -62], ['c1', 90, -60], ['c2', 180, -60], ['c3', 270, -60]);

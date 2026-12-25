@@ -208,6 +208,20 @@ describe('頂点や面を動かして、掴んでいない隣の辺が 180 度�
     expect(rig.drag([-10, -30], [-8, -32])).toBe('committed');
   });
 
+  it('もとからちょうど 180 度の辺を持つ面情報を、面ごと動かせる。その辺の両端を一緒に動かすこともできる', () => {
+    const v = [['b0', 0, 0], ['b1', -10, -30], ['b2', 170, -30], ['b3', 100, 10], ['b4', 0, 10]] as const;
+    const rig = createEditRig([hist('B', [{ year: 0, features: [leafOf('B', v.map((x) => x[0]))], vertices: verts(v) }])]);
+    rig.use(Y(100), TOOL_ID.EditMove, 'B');
+    expect(rig.drag([40, -10], [43, -8])).toBe('committed');
+    expect(ringText(rig, 100, 'B')).toContain('(-7,-28)');
+    rig.use(Y(100), TOOL_ID.EditVertex, 'B');
+    const ids = (shapesAt(rig.root, Y(100)).get('B') ?? [])[0]!.map((p) => p.id);
+    rig.selectVertices('B', [ids[1]!, ids[2]!]);
+    expect(rig.drag([-7, -28], [-9, -31])).toBe('committed');
+    expect(ringText(rig, 100, 'B')).toContain('(-9,-31)');
+    expect(ringText(rig, 100, 'B')).toContain('(171,-31)');
+  });
+
   it('日付変更線をまたぐ隣の面情報と共有する頂点は、今までどおり動かせる', () => {
     const rig = createEditRig(
       [
