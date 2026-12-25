@@ -1,0 +1,50 @@
+// カメラだけの範囲の計算。描画・当たり判定へ渡す片の経度は変えない。
+import type { WorldCoordinate } from '../../domain/coordinate';
+import { anchorLonToRef, commonLonFrameForSpans, LONGITUDE_PERIOD } from '../../domain/geo/seam';
+import type { GeoMultiPolygon } from '../../domain/geometry/types';
+import { ringBBox } from '../../domain/spatial/bbox';
+import type { WorldBounds } from '../../render';
+
+/** 既に連続した線・点の範囲。線は先に開いた経路として経度を連続化する。 */
+export function boundsOfCoords(coords: readonly WorldCoordinate[]): WorldBounds | null {
+  const box = ringBBox(coords);
+  return box === undefined ? null : { minLon: box.minX, maxLon: box.maxX, minLat: box.minY, maxLat: box.maxY };
+}
+
+/** 各片が連続した形を受け取る。穴は外周の内側なので、外周の範囲を縮めない。 */
+export function boundsOfAreaParts(aligned: GeoMultiPolygon): WorldBounds[] {
+  const parts: WorldBounds[] = [];
+  for (const [outer] of aligned) {
+    if (outer === undefined) continue;
+    const box = boundsOfCoords(outer);
+    if (box !== null) parts.push(box);
+  }
+  return parts;
+}
+
+/**
+ * 全区間を覆う最も狭い経度の窓。先に地物ごとの窓を作ってから足すと、本来の空白まで埋めてしまうので、
+ * 全体表示には全地物の元の区間を渡す。経度の空白の選択は面の集合演算と同じ走査を使う。
+ * 窓が決まったら元の範囲を整数周だけずらす（丸めた範囲や頂点の点列から幅を推測しない）。
+ */
+export function coverWorldBounds(parts: readonly WorldBounds[]): WorldBounds | null {
+  if (parts.length === 0) return null;
+  const frame = commonLonFrameForSpans(parts);
+  let minLat = Infinity;
+  let maxLat = -Infinity;
+  let minLon = Infinity;
+  let maxLon = -Infinity;
+  for (const part of parts) {
+    minLat = Math.min(minLat, part.minLat);
+    maxLat = Math.max(maxLat, part.maxLat);
+    if (frame.wraps) continue;
+    const center = (part.minLon + part.maxLon) / 2;
+    const shift = Math.round((anchorLonToRef(center, frame.ref) - center) / LONGITUDE_PERIOD) * LONGITUDE_PERIOD;
+    minLon = Math.min(minLon, part.minLon + shift);
+    maxLon = Math.max(maxLon, part.maxLon + shift);
+  }
+  if (frame.wraps || maxLon - minLon >= LONGITUDE_PERIOD) {
+    return { minLon: -LONGITUDE_PERIOD / 2, maxLon: LONGITUDE_PERIOD / 2, minLat, maxLat };
+  }
+  return { minLon, maxLon, minLat, maxLat };
+}
