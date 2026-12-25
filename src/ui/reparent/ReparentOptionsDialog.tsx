@@ -152,12 +152,13 @@ export interface ReparentOptionsDialogProps {
   ) => readonly string[];
   /**
    * 後の年に行き先が移す地物の下へ入るので確定できないときの、断りの文（確定できるなら null）。年の計算は確定と同じ
-   * （ホストが根から作って渡す）。
+   * （ホストが根から作って渡す）。`carryAcrossAbsence` は「再び現れた後の所属」の選択。
    */
   readonly cycleNotice?: (
     destination: CarryDestination,
     targetIds: readonly FeatureId[],
     features: readonly Feature[],
+    carryAcrossAbsence?: CarryAcrossAbsence,
   ) => string | null;
   /**
    * 行き先 `ownerId` がほかの年に持っていて、確定が使い回す直轄領の名前（B219。無ければ undefined）。選び方は
@@ -381,22 +382,24 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
       : JSON.stringify(carryDestinationOfDecision(decisionShape));
   /** 後の年に行き先が移す地物の下へ入るので確定できない、という断り（確定と同じ判定・同じ文）。 */
   const cycleNotice = props.cycleNotice;
-  const cycleLine = useMemo<string | null>(() => {
+  const cycleLineOf = useCallback((carry: CarryAcrossAbsence): string | null => {
     if (cycleNotice === undefined || carryDestinationKey === null) return null;
-    return cycleNotice(JSON.parse(carryDestinationKey) as CarryDestination, movedIds, decisionFeatures);
+    return cycleNotice(JSON.parse(carryDestinationKey) as CarryDestination, movedIds, decisionFeatures, carry);
   }, [cycleNotice, carryDestinationKey, movedIds, decisionFeatures]);
+  const cycleLine = useMemo(() => cycleLineOf(carryAcrossAbsence), [cycleLineOf, carryAcrossAbsence]);
   /** 選んでいる行き先へ移せない理由（あれば［所属を変更］を押せない）。 */
   const refusalLine = ineligibleLine ?? cycleLine;
   const absenceCrossingNotice = props.absenceCrossingNotice;
   const absenceCrossingLines = useMemo<readonly string[]>(() => {
-    if (absenceCrossingNotice === undefined || carryDestinationKey === null || cycleLine !== null)
+    // 止めても避けられない断りがあるときだけ、選択を出さない。越えるときだけの断りなら、止めるを選び直せるように残す。
+    if (absenceCrossingNotice === undefined || carryDestinationKey === null || cycleLineOf(CARRY_ACROSS_ABSENCE.Stop) !== null)
       return [];
     return absenceCrossingNotice(
       JSON.parse(carryDestinationKey) as CarryDestination,
       movedIds,
       decisionFeatures,
     );
-  }, [absenceCrossingNotice, carryDestinationKey, cycleLine, movedIds, decisionFeatures]);
+  }, [absenceCrossingNotice, carryDestinationKey, cycleLineOf, movedIds, decisionFeatures]);
 
   const recordPreview = props.recordPreview;
   // 上位領域の名前・種別は表示だけに使う。直轄領名の区分は記録の本数にも影響する。
