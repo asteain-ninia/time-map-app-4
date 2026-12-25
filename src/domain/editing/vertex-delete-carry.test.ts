@@ -12,7 +12,7 @@ import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../vertex';
 import { deleteVertices } from './edit-ops';
-import { carryVertexDeleteIntoLaterAnchors, deletedVertexCarries, type DeletedVertexCarry } from './vertex-delete-carry';
+import { carryVertexDeleteIntoLaterAnchors, deletedVertexCarries, type DeletedCarry } from './vertex-delete-carry';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -59,7 +59,7 @@ const carriesOf = (feature: Feature, deleted: readonly string[], store: readonly
   deletedVertexCarries(feature, ids(deleted), createVertexStore(store));
 
 /** 地物 A の系列 1 本だけの履歴に引き継ぎを当てた系列（変わらなければ同じ参照）。 */
-function applyVertexDeleteCarry(s: AnchorSeries, carries: readonly DeletedVertexCarry[]): AnchorSeries {
+function applyVertexDeleteCarry(s: AnchorSeries, carries: readonly DeletedCarry[]): AnchorSeries {
   const histories = [{ featureId: A, series: s }];
   const after = carryVertexDeleteIntoLaterAnchors(histories, A, T, carries, calendar);
   return after === histories ? s : after[0]!.series;
@@ -89,13 +89,35 @@ describe('deleteVertices（頂点を順に削除する 1 本）', () => {
 describe('deletedVertexCarries（引き継ぎの材料）', () => {
   it('削除した頂点ごとに、T の直前の座標と外した輪を持つ', () => {
     expect(carriesOf(square, ['a2'], SQUARE)).toEqual([
-      { id: asVertexId('a2'), before: { lon: 20, lat: 20 }, ringId: asRingId('r-out'), removedRingIds: [] },
+      { id: asVertexId('a2'), before: { lon: 20, lat: 20 }, ringId: asRingId('r-out') },
     ]);
   });
 
   it('形が無くなる削除は引き継がない（材料が空）', () => {
     const triangle = leaf([outer(['a0', 'a1', 'a2'])]);
     expect(carriesOf(triangle, ['a2'], SQUARE)).toEqual([]);
+  });
+});
+
+describe('輪がなくなる削除の材料（B670）', () => {
+  it('なくなった輪は、頂点ごとの材料にせず、輪 1 つの材料にまとめる。中の輪も一緒に消えたことを持つ', () => {
+    const bodies = verts([['h0', 1, 1], ['h1', 1, 9], ['h2', 9, 9], ['n0', 2, 6], ['n1', 3, 8], ['n2', 5, 8], ['n3', 4, 6]]);
+    const feature = leaf([
+      outer(['a0', 'a1', 'a2', 'a3']),
+      createTerritoryRing(asRingId('r-n'), ids(['n0', 'n1', 'n2', 'n3']), asRingId('r-h')),
+      hole('r-h', ['h0', 'h1', 'h2']),
+    ]);
+    // 中の飛び地の n0 だけを先に外し、その後で穴がなくなる。
+    expect(carriesOf(feature, ['a2', 'n0', 'h0', 'h1'], [...SQUARE, ...bodies])).toEqual([
+      { id: asVertexId('a2'), before: { lon: 20, lat: 20 }, ringId: asRingId('r-out') },
+      {
+        vanishedRingId: asRingId('r-h'),
+        before: new Map([
+          [asRingId('r-n'), bodies.slice(3).map((v) => ({ id: v.id, coordinate: v.coordinate }))],
+          [asRingId('r-h'), bodies.slice(0, 3).map((v) => ({ id: v.id, coordinate: v.coordinate }))],
+        ]),
+      },
+    ]);
   });
 });
 
@@ -212,7 +234,7 @@ describe('carryVertexDeleteIntoLaterAnchors（より新しい年の歴史の錨�
     ]);
     // 画面の計画は、地物が頂点を引く順（外周、穴）に 2 回削除する。
     const carries = carriesOf(touching, ['s', 's'], V);
-    expect(carries.map((c) => String(c.ringId))).toEqual(['r-out', 'r-h']);
+    expect(carries.map((c) => ('ringId' in c ? String(c.ringId) : ''))).toEqual(['r-out', 'r-h']);
     expect(listsOf(applyVertexDeleteCarry(s, carries))).toEqual([
       '1000: a0 s a2 a3 a4 / s h1 h2 h3',
       '1300: a0 a2 a3 a4 / h1 h2 h3',
@@ -251,6 +273,121 @@ describe('carryVertexDeleteIntoLaterAnchors（より新しい年の歴史の錨�
       '1000: l0 l1 l2',
       '1300: l0 l1',
     ]);
+  });
+});
+
+describe('T で輪がなくなる削除は、写しのままの輪だけをより新しい年からもなくし、描き直してある輪で止まる（B670）', () => {
+  const V = verts([
+    ['a0', 0, 0], ['a1', 40, 0], ['a2', 40, 40], ['a3', 0, 40],
+    ['e0', 50, 0], ['e1', 60, 0], ['e2', 60, 10], ['e3', 50, 10], ['ex', 55, -8],
+    ['h0', 5, 5], ['h1', 5, 15], ['h2', 15, 15], ['hx', 15, 5],
+    ['n0', 6, 12], ['n1', 7, 14], ['n2', 9, 14],
+  ]);
+  const square40 = outer(['a0', 'a1', 'a2', 'a3']);
+  const exclave = (list: readonly string[]): Ring => createTerritoryRing(asRingId('r-e'), ids(list));
+  const nested = createTerritoryRing(asRingId('r-n'), ids(['n0', 'n1', 'n2']), asRingId('r-h'));
+  const withExclave = leaf([square40, exclave(['e0', 'e1', 'e2', 'e3'])]);
+  const all = ['e0', 'e1', 'e2', 'e3'];
+  /** 1000 年の `before` から `deleted` を削除し、1300 年と 1500 年の錨へ引き継ぐ。 */
+  const carried = (before: Feature, deleted: readonly string[], later: Feature, bodies: readonly Vertex[] = V) => {
+    const s = series([
+      { year: 1000, features: [before], vertices: V },
+      { year: 1300, features: [later], vertices: bodies },
+      { year: 1500, features: [before], vertices: V },
+    ]);
+    return { s, after: applyVertexDeleteCarry(s, carriesOf(before, deleted, V)) };
+  };
+
+  it('飛び地の頂点を全部削除したら、写しのままの飛び地を丸ごとなくす。引かれなくなった頂点の体も残さない', () => {
+    const { after } = carried(withExclave, all, withExclave);
+    expect(listsOf(after)).toEqual([
+      '1000: a0 a1 a2 a3 / e0 e1 e2 e3',
+      '1300: a0 a1 a2 a3',
+      '1500: a0 a1 a2 a3',
+    ]);
+    const store = after.entries[1]!.anchor.snapshot.vertices;
+    for (const id of all) expect(getVertex(store, asVertexId(id))).toBeUndefined();
+  });
+
+  it('頂点を追加・削除してある錨で止まり、描き直した形を 1 点も変えない。その先の写しのままの錨も変えない', () => {
+    for (const redrawn of [['e0', 'ex', 'e1', 'e2', 'e3'], ['e0', 'e1', 'e2']]) {
+      const { s, after } = carried(withExclave, all, leaf([square40, exclave(redrawn)]));
+      expect(after).toBe(s);
+    }
+  });
+
+  it('頂点を移動してある錨で止まり、描き直した形を 1 点も変えない', () => {
+    const moved = V.map((v) => (String(v.id) === 'e1' ? createVertex(v.id, { lon: 70, lat: -5 }) : v));
+    const { s, after } = carried(withExclave, all, withExclave, moved);
+    expect(after).toBe(s);
+  });
+
+  it('描き直してある錨より古い、写しのままの錨からはなくす', () => {
+    const s = series([
+      { year: 1000, features: [withExclave], vertices: V },
+      { year: 1300, features: [withExclave], vertices: V },
+      { year: 1500, features: [leaf([square40, exclave(['e0', 'ex', 'e1', 'e2', 'e3'])])], vertices: V },
+    ]);
+    const after = applyVertexDeleteCarry(s, carriesOf(withExclave, all, V));
+    expect(listsOf(after)[1]).toBe('1300: a0 a1 a2 a3');
+    expect(after.entries[2]).toBe(s.entries[2]);
+  });
+
+  it('外周だけを描き直してある錨では、写しのままの飛び地をなくす', () => {
+    const moved = V.map((v) => (String(v.id) === 'a2' ? createVertex(v.id, { lon: 45, lat: 45 }) : v));
+    const { after } = carried(withExclave, all, withExclave, moved);
+    expect(listsOf(after).slice(1)).toEqual(['1300: a0 a1 a2 a3', '1500: a0 a1 a2 a3']);
+  });
+
+  it('3 点の穴の頂点を 1 つ削除したときも、写しのままの穴はなくし、頂点を足してある穴で止まる', () => {
+    const three = leaf([square40, hole('r-h', ['h0', 'h1', 'h2'])]);
+    expect(listsOf(carried(three, ['h1'], three).after).slice(1)).toEqual(['1300: a0 a1 a2 a3', '1500: a0 a1 a2 a3']);
+    const { s, after } = carried(three, ['h1'], leaf([square40, hole('r-h', ['h0', 'h1', 'h2', 'hx'])]));
+    expect(after).toBe(s);
+  });
+
+  it('その輪が無い錨は飛ばして、その先の錨には反映する', () => {
+    const { s, after } = carried(withExclave, all, leaf([square40]));
+    expect(after.entries[1]).toBe(s.entries[1]);
+    expect(listsOf(after)[2]).toBe('1500: a0 a1 a2 a3');
+  });
+
+  it('その輪しか残っていない錨で止まり、輪を元のまま残す（地物はなくさない）', () => {
+    const { s, after } = carried(withExclave, all, leaf([exclave(all)]));
+    expect(after).toBe(s);
+  });
+
+  it('穴の中に、T には無い飛び地がある錨で止まり、穴を元のまま残す', () => {
+    const { s, after } = carried(
+      leaf([square40, hole('r-h', ['h0', 'h1', 'h2'])]),
+      ['h0', 'h1', 'h2'],
+      leaf([square40, hole('r-h', ['h0', 'h1', 'h2']), nested]),
+    );
+    expect(after).toBe(s);
+  });
+
+  it('穴と一緒に T で消えた飛び地は、より新しい年の錨でも穴と一緒になくす', () => {
+    const { after } = carried(
+      leaf([square40, hole('r-h', ['h0', 'h1', 'h2']), nested]),
+      ['h0', 'h1', 'h2'],
+      leaf([square40, hole('r-h', ['h0', 'h1', 'h2']), nested]),
+    );
+    expect(listsOf(after).slice(1)).toEqual(['1300: a0 a1 a2 a3', '1500: a0 a1 a2 a3']);
+  });
+
+  it('穴は写しのままでも、T で一緒に消えた中の飛び地を描き直してある錨で止まる', () => {
+    const before = leaf([square40, hole('r-h', ['h0', 'h1', 'h2']), nested]);
+    const moved = V.map((v) => (String(v.id) === 'n2' ? createVertex(v.id, { lon: 10, lat: 14 }) : v));
+    const { s, after } = carried(before, ['h0', 'h1', 'h2'], before, moved);
+    expect(after).toBe(s);
+  });
+
+  it('外周の頂点と一緒に削除したときは、外周の頂点と飛び地が別々に止まる', () => {
+    const moved = V.map((v) => (String(v.id) === 'a2' ? createVertex(v.id, { lon: 45, lat: 45 }) : v));
+    const outerMoved = carried(withExclave, ['a2', ...all], withExclave, moved).after;
+    expect(listsOf(outerMoved).slice(1)).toEqual(['1300: a0 a1 a2 a3', '1500: a0 a1 a2 a3']);
+    const redrawn = carried(withExclave, ['a2', ...all], leaf([square40, exclave(['e0', 'ex', 'e1', 'e2', 'e3'])])).after;
+    expect(listsOf(redrawn).slice(1)).toEqual(['1300: a0 a1 a3 / e0 ex e1 e2 e3', '1500: a0 a1 a3 / e0 e1 e2 e3']);
   });
 });
 

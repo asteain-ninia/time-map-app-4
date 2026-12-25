@@ -13,6 +13,7 @@ import type { LeafFeature } from './feature';
 import type { GeoMultiPolygon } from './geometry/types';
 import type { RingId, VertexId } from './ids';
 import { nestPolygonRings } from './promotion/direct-domain';
+import type { PriorRing } from './promotion/ring-identity';
 import { createShape, type Shape } from './ring';
 import type { VertexRemap } from './shared-vertex';
 import { createVertex, type Vertex } from './vertex';
@@ -120,12 +121,15 @@ export interface BuiltPieceShape {
  * referenced, for the old→new remap match — ids in it are the shared pool's ids.
  *
  * `existing` の `reuse` にある鍵は、元の頂点の id と体をそのまま使う。無い鍵は新しい id を採番する。
+ *
+ * 同じ地物のまま続く片は、元の輪を `prior` で渡す（輪の id を残す。`promotion/ring-identity.ts`）。
  */
 export function buildPieceShape(
   area: GeoMultiPolygon,
   ids: PieceIdPorts,
   pool: VertexPool,
   existing: VertexSeed,
+  prior: readonly PriorRing[] = [],
 ): BuiltPieceShape {
   // Keys this piece referenced → their (shared-pool) ids, for old→new remap match.
   const byCoord = new Map<string, VertexId>();
@@ -162,7 +166,7 @@ export function buildPieceShape(
 
   // Mint ids + vertices for every ring, then re-parent by containment into the alternating hierarchy
   // (FR-24 / FR-91).
-  const rings = nestPolygonRings(area, ids.nextRingId, mintRingVertices);
+  const rings = nestPolygonRings(area, ids.nextRingId, mintRingVertices, prior);
   return { shape: createShape(rings), byCoord };
 }
 

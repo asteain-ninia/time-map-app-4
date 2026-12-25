@@ -23,6 +23,7 @@ import {
   compactCoordinate,
   ledgerWindow,
   qualifierStageOf,
+  renderedRowIndexes,
   revealSelectedRow,
   scrollTopForRow,
   type LedgerFeature,
@@ -472,6 +473,65 @@ describe('台帳 — 束の「済」と未処理の絞り込み', () => {
     // 分母は束の 2 件、分子は未処理の 1 件。
     expect(onlyOpen.totalCount).toBe(2);
     expect(onlyOpen.matchCount).toBe(1);
+  });
+});
+
+describe('台帳 — 窓の外でも描き続ける行（B687）', () => {
+  it('編集中の行が窓の外なら、上から順の位置に 1 行だけ足す', () => {
+    const win = ledgerWindow(100, 28 * 50, 28 * 3);
+    const inside = Array.from({ length: win.endIndex - win.startIndex }, (_, i) => win.startIndex + i);
+    expect(renderedRowIndexes(win, -1)).toEqual(inside);
+    expect(renderedRowIndexes(win, 50)).toEqual(inside);
+    expect(renderedRowIndexes(win, 0)).toEqual([0, ...inside]);
+    expect(renderedRowIndexes(win, 99)).toEqual([...inside, 99]);
+  });
+});
+
+describe('台帳 — ［未処理のみ］でも、選んでいる地物の行は残す（B688）', () => {
+  const features = [
+    lf('p', '北の国', null),
+    lf('c1', '東の島1', 'p'),
+    lf('c2', '西の島2', 'p'),
+    lf('q', '南の国', null),
+  ];
+  const rowsOf = (selected: string, over: { tree?: boolean; query?: string } = {}) =>
+    build(features, {
+      tree: false,
+      ...over,
+      selected: id(selected),
+      done: new Set([id('c1')]),
+      bundleIndex: new Map([
+        [id('c1'), 1],
+        [id('c2'), 2],
+      ]),
+      onlyUnfinished: true,
+    });
+  const shown = (built: ReturnType<typeof rowsOf>) => built.rows.map((r) => [r.name, r.keptForSelection]);
+
+  it('作業リストに無い地物を選んでも、編集済みの地物を選んでも、行を残す。件数は未処理だけ', () => {
+    for (const [selected, name] of [['q', '南の国'], ['c1', '東の島1']] as const) {
+      const built = rowsOf(selected);
+      expect(built.rows.filter((r) => r.keptForSelection).map((r) => r.name)).toEqual([name]);
+      expect(built.rows.filter((r) => !r.keptForSelection).map((r) => r.name)).toEqual(['西の島2']);
+      expect(built.matchCount).toBe(1);
+      expect(built.totalCount).toBe(2);
+    }
+  });
+
+  it('階層では、そこへ辿る上位領域の行も出る', () => {
+    expect(shown(rowsOf('c1', { tree: true }))).toEqual([
+      ['北の国', false],
+      ['東の島1', true],
+      ['西の島2', false],
+    ]);
+  });
+
+  it('絞り込みの語と一緒に使っても残る。未処理の地物を選んでいれば何も足さない', () => {
+    expect(shown(rowsOf('q', { query: '西' }))).toEqual([
+      ['西の島2', false],
+      ['南の国', true],
+    ]);
+    expect(shown(rowsOf('c2'))).toEqual([['西の島2', false]]);
   });
 });
 
