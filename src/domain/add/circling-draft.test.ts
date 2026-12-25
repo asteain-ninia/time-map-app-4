@@ -121,6 +121,11 @@ describe('一周の輪郭の追加の提案', () => {
   it.each([
     ['海岸線', face(coast), C(0, 90), C(0, -90)],
     ['1 点の円', circleWorld(face([[20, -60]])), C(0, -90), C(0, 90)],
+    ['2 点の輪', circleWorld(face([[-90, 40], [60, 65]])), C(0, 90), C(0, -90)],
+    ['ちょうど 180 度離れた 2 点の輪', circleWorld(face([[-90, 40], [90, 65]])), C(0, 90), C(0, -90)],
+    ['吸着先が別の周に記録されている点を含む輪',
+      placeVertex(face(coast.slice(0, 5).map(([lon, lat]) => [lon + 360, lat])), C(510, 58), asFeatureId('g'), asVertexId('g1'), null, C(150, 58)),
+      C(0, 90), C(0, -90)],
     ['反対側にした海岸線', flipCirclingSide(face(coast)), C(0, -90), C(0, 90)],
     ['半周の辺を割った輪', face([[-170, 60], [10, 70], [100, 60]]), C(0, 90), C(0, -90)],
     ['地図を 1 周送って描いた海岸線', face(coast.map(([lon, lat]) => [lon + 720, lat])), C(0, 90), C(0, -90)],

@@ -144,6 +144,25 @@ describe('一周の輪を持つ面との重なり', () => {
     }
   });
 
+  it('2 点の一周の面と、普通の面と頂点を共有して接する一周の面を追加できる', () => {
+    const two: Points = [['t0', -90, 60], ['t1', 60, 65]];
+    expect(add(project([]), circlingLeaf('T', two), two)).toBe(PROCESS_STATUS.Committed);
+    const under = boxOf('b', 0, 40, 20, 60);
+    const shared: Points = [['b3', 0, 60], ['b2', 20, 60], ['s1', 120, 60], ['s2', -120, 60]];
+    expect(add(project([one(plain('B', under), under)]), circlingLeaf('S', shared), shared)).toBe(PROCESS_STATUS.Committed);
+  });
+
+  it('共有した頂点がより新しい年に動いている一周の面も、その年に重ならなければ追加できる', () => {
+    const under = boxOf('b', 0, 40, 20, 60);
+    const later: Points = under.map(([id, lon, lat]) => (id === 'b2' ? [id, 20, 55] : [id, lon, lat]));
+    const root = project([hist('B', [
+      { year: 1000, end: 1500, features: [plain('B', under)], vertices: verts(under) },
+      { year: 1500, features: [plain('B', later)], vertices: verts(later) },
+    ])]);
+    const shared: Points = [['b3', 0, 60], ['b2', 20, 60], ['s1', 120, 60], ['s2', -120, 60]];
+    expect(add(root, circlingLeaf('S', shared), shared)).toBe(PROCESS_STATUS.Committed);
+  });
+
   it('描いた年には離れていても、後の年に重なれば断る', () => {
     const wide: Points = [['w0', 0, 40], ['w1', 120, 40], ['w2', -120, 40]];
     const later = project([hist('A', [

@@ -1175,8 +1175,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   }, [optionBar, optionBarEpoch, activeKind, drawing, vertexCount, undo]);
 
   // ［一周の輪郭にする］（点が 1〜2 個のとき）と［反対側にする］（一周の輪郭のとき）。確定欄は［閉じて確定］
-  // ［キャンセル］で埋まっているので、［1 つ戻す］の隣に置く。`vertexCount` は、差し込み直す［1 つ戻す］の
-  // 右の並びを保つために依存に入れる。
+  // ［キャンセル］で埋まっているので、［1 つ戻す］の隣に置く。
   const canCircle = session !== null && canCircleWorld(session);
   const circleWorldAction = add.circleWorld;
   const flipSide = add.flipCirclingSide;
@@ -1192,7 +1191,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
         {button.label}
       </button>,
     );
-  }, [optionBar, optionBarEpoch, activeKind, drawing, vertexCount, circlingSide, canCircle, circleWorldAction, flipSide]);
+  }, [optionBar, optionBarEpoch, activeKind, drawing, circlingSide, canCircle, circleWorldAction, flipSide]);
 
   // --- 形の確定後の素性入力を右パネルへ渡す（N-15 / 設計書 §C.2 の 27）-----------
   //
