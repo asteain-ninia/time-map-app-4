@@ -166,3 +166,70 @@ describe('B234: 「終わったことにする」の入口から状態行まで�
     );
   });
 });
+
+/**
+ * 面情報 B は 1500 年から面情報 A（1500 年に「後の A」へ改名）を下位領域に持つ集約地物。それより古い年は、A も B も
+ * 最上位の末端地物。`extra` なら、州 C が B の下位領域として 1500 年に始まる。
+ */
+function laterChildFile(extra: boolean): DomainProject {
+  const aTop = leafTile('a', 0, 0, 10, 10);
+  const aIn = leafTile('a', 0, 0, 10, 10, 'b');
+  const bLeaf = leafTile('b', 10, 0, 10, 10, undefined, [aTop]);
+  const c = leafTile('c', 30, 0, 10, 10, 'b');
+  const domain = leafTile('bd', 10, 0, 10, 10, 'b', [aTop]);
+  const rec = (id: string, start: number, feature: Parameters<typeof withName>[0], name: string, vertices: typeof aTop.vertices) => ({
+    anchor: anchorOf(`anchor-${id}-${String(start)}`, [withName(feature, name)], vertices),
+    start: timePointYear(start),
+    end: null,
+  });
+  if (domain.feature.kind !== 'leaf') throw new Error('leaf');
+  return {
+    histories: [
+      { featureId: fid('a'), series: { entries: [rec('a', 1000, aTop.feature, '国 A', aTop.vertices), rec('a', 1500, aIn.feature, '後の A', aIn.vertices)] } },
+      {
+        featureId: fid('b'),
+        series: {
+          entries: [
+            rec('b', 1000, bLeaf.feature, '国 B', bLeaf.vertices),
+            rec('b', 1500, aggregate('b', extra ? ['a', 'bd', 'c'] : ['a', 'bd']), '国 B', []),
+          ],
+        },
+      },
+      { featureId: fid('bd'), series: { entries: [rec('bd', 1500, { ...domain.feature, directDomain: true as const }, '国 B 直轄領', domain.vertices)] } },
+      ...(extra ? [{ featureId: fid('c'), series: { entries: [rec('c', 1500, c.feature, '州 C', c.vertices)] } }] : []),
+    ],
+    settings: DEFAULT_SETTINGS,
+    baseMap: DEFAULT_BASEMAP,
+  };
+}
+
+describe('B191: より新しい年に下位領域になる地物の名前を、押す前に言う', () => {
+  it.each([[false], [true]])('B がまだ末端地物の 1200 年に終わらせる（1500 年に始まる州 C も居る: %s）', async (extra) => {
+    const app = await mountApp(
+      () => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,
+      laterChildFile(extra),
+    );
+    expect(app.has('repair-dialog')).toBe(false);
+    await app.moveTo(1200);
+    await app.click('mode-view');
+    act(() => app.store.getState().setActiveFeature(fid('b')));
+    await app.flush();
+    const before = app.store.getState().domain;
+
+    await app.click('end-here');
+    expect(app.has('end-here-impact')).toBe(true);
+    expect(app.store.getState().domain).toBe(before);
+    // 名前は、B の下位領域になる年の名前。
+    expect(app.text('end-here-impact-later-children')).toBe(
+      PROPERTY_STRINGS.endHereImpactHeadingLaterChildren +
+        PROPERTY_STRINGS.endHereImpactLaterChildren('1500年', extra ? 2 : 1, extra ? '後の A・州 C' : '後の A'),
+    );
+    expect(app.text('end-here-impact')).not.toContain('直轄領');
+
+    await app.click('end-here-impact-confirm');
+    const after = app.store.getState().domain;
+    expect(featureByIdAt(after, timePointYear(1500), fid('b'))).toBeUndefined();
+    expect(featureByIdAt(after, timePointYear(1500), fid('a'))).toBeDefined();
+    expect(statusText()).toContain(PROPERTY_STRINGS.endHereDoneTrimmed(1));
+  });
+});

@@ -2366,7 +2366,8 @@ export function App(): JSX.Element {
     };
     if (losesDrawing) {
       synchronous = true;
-      before.runAfterDraftSettled(askProperty, true, 'select', true);
+      // 確認の理由は、押した項目で起きることに合わせる（ツールを替えるか、選ぶ地物だけが変わるか）。
+      before.runAfterDraftSettled(askProperty, true, tool === undefined ? 'select' : 'tool', true);
       synchronous = false;
     } else askProperty();
   }, [store, propertyDraftStatus, calendar, statusMessageStore, focusPropertyTab, armEditToolOn]);
@@ -2602,6 +2603,7 @@ export function App(): JSX.Element {
     recordCommit,
     calendar,
     announceResult,
+    readCamera,
   });
 
   // U35 — the conflict-resolution modal seam. When add / knife confirmation pauses

@@ -442,7 +442,7 @@ export const DRAFT_DISCARD_STRINGS = {
       case 'time':
         return `${head}表示中の年を変更すると破棄されます（配置した頂点は表示中の年のものです）。破棄しますか？`;
       case 'select':
-        return `${head}一覧で別の地物を選択すると破棄されます。破棄しますか？`;
+        return `${head}別の地物を選択すると破棄されます。破棄しますか？`;
       case 'tool':
         return `${head}別のツールに切り替えると破棄されます。破棄しますか？`;
       case 'action':

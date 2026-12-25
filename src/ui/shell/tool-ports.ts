@@ -16,12 +16,12 @@ import type { VertexStore } from '../../domain/vertex';
 export type ScreenToWorld = (clientX: number, clientY: number) => WorldCoordinate;
 
 /**
- * Feature id under a world point (host LEAF hit-test; U22/U10). null = miss.
- * HB3-16: this resolves an INDIVIDUAL leaf via `leafAtPoint` (not the drawn
- * aggregate) so a child inside an aggregate is pickable — as a merge target in
- * 結ぶ, and in 所属変更 so two siblings of the SAME aggregate resolve to DISTINCT
- * ids, the root of HB3-15(b)「後から選択が消える」 (both siblings used to resolve
- * to the one parent aggregate id, so the second pick toggled the first back off).
+ * Feature id under a world point (host hit-test; U22/U10). null = miss.
+ *
+ * 結ぶ・分ける・輪郭・穴あけ (HB3-16): an INDIVIDUAL leaf via `leafAtPoint` (not the
+ * drawn aggregate), so a child inside an aggregate is pickable.
+ * 所属変更: いま描かれている面情報を `drawnAreaAt` で選ぶ（要件定義書の原則 11）。深さ 0 なら国、
+ * 深さを開けば州や直轄領。
  */
 export type FeatureAtPoint = (point: WorldCoordinate) => FeatureId | null;
 

@@ -6,7 +6,8 @@
 // しているか」を見せるためのものなので、出ないと印を付けた実感が無い。
 //
 // 解き方は種別ごとに違う（設計書 §D.5 の「集約地物は子の外周で、点・線は自分の描画で」）:
-//   - 末端（面） … 自分の形をそのまま。
+//   - 末端（面） … 自分の形をそのまま。形を持ったまま下位領域を持つ地物は、下位領域の形も
+//                  並べる（地図はその和を 1 つの面として描く）。
 //   - 集約地物   … **下位領域（末端まで）それぞれの形**を出す。集約地物は自分の形を
 //                  持たない（FR-35）ので、和を取り直すのではなく子の外周を並べる
 //                  ―― 和は 400 件規模で重く、見た目もほぼ同じである。
@@ -16,7 +17,7 @@
 // 純粋（framework-free）。描画の色や太さは持たない（`buildMarkedHighlight` の仕事）。
 
 import { FEATURE_KIND, type Feature } from '../../domain/feature';
-import { buildForest, leafDescendantIds } from '../../domain/hierarchy/forest';
+import { buildForest, descendantIds } from '../../domain/hierarchy/forest';
 import type { FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/serialize';
 import type { TimePoint } from '../../domain/time/time-point';
@@ -49,6 +50,7 @@ export function markedDrawInputs(
 
   const features = featuresAt(root, time);
   const byId = new Map<FeatureId, Feature>(features.map((f) => [f.id, f]));
+  const forest = buildForest(features);
   const store = verticesAt(root, time);
 
   const shapes: (GeoMultiPolygon | undefined)[] = [];
@@ -60,11 +62,10 @@ export function markedDrawInputs(
     if (feature === undefined) continue;
     switch (feature.kind) {
       case FEATURE_KIND.Leaf:
-        shapes.push(leafShapeAt(root, time, id));
-        break;
       case FEATURE_KIND.Aggregate:
-        for (const leafId of leafDescendantIds(buildForest(features), id)) {
-          shapes.push(leafShapeAt(root, time, leafId));
+        for (const bodyId of [id, ...descendantIds(forest, id)]) {
+          // 自分の形を持つのは末端の地物だけ。集約地物・点・線はここで飛ばす。
+          if (byId.get(bodyId)?.kind === FEATURE_KIND.Leaf) shapes.push(leafShapeAt(root, time, bodyId));
         }
         break;
       case FEATURE_KIND.Point: {

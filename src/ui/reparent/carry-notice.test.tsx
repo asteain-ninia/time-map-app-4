@@ -70,9 +70,10 @@ describe('reparentCarryNotice', () => {
       calendar,
     );
     expect(lines).toEqual([
-      REPARENT_STRINGS.previewCarryLater(['3500年', '3700年']),
-      // Q は 3700 年の記録で D の下に居る（元の所属 N と違う）ので止まる。
-      REPARENT_STRINGS.previewCarryStops(['3700年']),
+      REPARENT_STRINGS.previewCarryLater(['3500年', '3700年'], ['leaf-P']),
+      // Q は 3700 年の記録で D の下に居る（元の所属 N と違う）ので止まる。範囲が違うので名前で言い分ける（B469）。
+      REPARENT_STRINGS.previewCarryLater(['3500年'], ['leaf-Q']),
+      REPARENT_STRINGS.previewCarryStops(['3700年'], ['leaf-Q']),
     ]);
   });
 
@@ -160,7 +161,7 @@ describe('reparentCarryNotice', () => {
     expect(
       reparentCarryNotice(histories, existingAt(histories, 3200), [fid('P'), fid('R')], { kind: CARRY_DESTINATION.Existing, parentId: fid('D') }, y(3200), calendar),
     ).toEqual([
-      REPARENT_STRINGS.previewCarryLater(['3500年']),
+      REPARENT_STRINGS.previewCarryLater(['3500年'], ['leaf-P']),
       '「leaf-P」は下位領域をすべて失うため、3400年から存在しなくなります。',
       REPARENT_STRINGS.previewEmptiedReturns('agg-A・leaf-P', '3500年'),
     ]);

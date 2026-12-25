@@ -13,6 +13,7 @@ import {
   leafShapeAt,
   leafAtPoint,
 } from './live-lookup';
+import { drawnAreaAt, type DrawnAreaAtPointInput } from './map/live-hit-test';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import type {
   FeatureAtPoint,
@@ -254,7 +255,7 @@ export function createKnifeBootstrap(
     const root = getRoot();
     return createVertexReuseCheck(root.histories, getTime(), getCalendar(root.settings.calendarId), root.snapMarks);
   };
-  // W3-A: 対象面探索は INDIVIDUAL LEAF を拾う `leafAtPoint` — merge / reparent / ring-edit
+  // W3-A: 対象面探索は INDIVIDUAL LEAF を拾う `leafAtPoint` — merge / ring-edit
   // / drill と同じ規約 (HB3-16 と同型). ナイフだけが表示解決の `drawnAreaAt` に残っていて、
   // 「取得した対象(描かれている集約体 id)」と「強調表示(生リーフ形状 leafShapeAt)」が別解決
   // = 二重真実源だった。既定の集約表示 (N=0) で症状が出る:
@@ -621,11 +622,14 @@ export interface ReparentBootstrap<S> {
   ) => ApplyResolutionsWithProgress<S>;
 }
 
+/** いまの地図の描き方（深さ・表示条件・選択中の地物・カメラ）。押すたびに読む。 */
+export type DrawnView = Omit<DrawnAreaAtPointInput, 'root' | 'time'>;
+
 export function createReparentBootstrap(
   getRoot: () => DomainRoot,
   getTime: () => TimePoint,
   mint: SharedIdMint,
-  isVisibleTarget: (featureId: FeatureId) => boolean,
+  getDrawnView: () => DrawnView,
 ): ReparentBootstrap<DomainRoot> {
   // LIVE live-lookup ports (P0-B): the features effective at the CURRENT time, read at
   // call time so a load / time move / edit is reflected without a stale capture (教訓
@@ -647,20 +651,13 @@ export function createReparentBootstrap(
   // 上の 2 つは確定の年の切り口。新しく作る上位領域・直轄領の id は、別の年にだけ居る地物とも
   // ぶつかってはいけないので、プロジェクトの全部の年の id を別に渡す（B209）。
   const resolveReservedIds: ReparentResolveReservedIds = () => collectRawIds(getRoot());
-  // HB3-16: 所属変更の対象/上位探索も INDIVIDUAL LEAF を拾う `leafAtPoint` (DECISIONS HB3-16).
-  // 集約表示中(N=0)に集約体の下に隠れた個別 leaf を直接ターゲット/新上位に選べる必要がある。
-  // `drawnAreaAt` だと描画されている集約体 id を返すため、同じ集約に属する兄弟 A,B を続けて
-  // 選ぶと両方が同一 id へ解決し、2回目クリックが pick の same-id ルールで1回目を toggle off
-  // してしまう = HB3-15(b)「後から選択が消える」の同一親解決バグ。`leafAtPoint` は各 leaf を
-  // 別 id へ解決するのでこれが解消する(別の上位領域へ移す操作が成立)。描画されていない leaf を
-  // 選ぶ違和感は HB3-15(c) のツール専用ハイライト(resolveShapes → buildReparentHighlight)
-  // で見えるようにすることで解消(両方セットで実装)。単一真実源 (教訓 5.6 / 5.29)。
-  // FR-113 (Codex F1): reject an FR-113-hidden leaf as a reparent target / new-parent
-  // (raw-leaf preserved; only 個別非表示 / 種別 / 深度 hide it).
-  const featureAtPoint: FeatureAtPoint = (point): FeatureId | null => {
-    const leafId = leafAtPoint(getRoot(), getTime(), point);
-    return leafId !== null && isVisibleTarget(leafId) ? leafId : null;
-  };
+  // 対象も行き先も、いま描かれている面情報を選ぶ（要件定義書の原則 11）。選択の道具と同じ `drawnAreaAt` の 1 本で、
+  // 深さ 0 なら国、深さを開けば州や直轄領になる。同じ国の州 2 つを対象と行き先に分けるのは、深さを開いて押したとき。
+  // 深さ 0 で同じ国を 2 回押しても対象は外れず、同じ地物だと知らせる（`useReparentTool` の `pick`）。点情報と線情報は
+  // 所属変更の対象にならないので、その下に描かれている面情報が答えになる。
+  // 地図の強調（resolveShapes）は選んだ地物の id から形を作るので、選んだ後に深さや年を変えても同じ地物を指す。
+  const featureAtPoint: FeatureAtPoint = (point): FeatureId | null =>
+    drawnAreaAt({ root: getRoot(), time: getTime(), ...getDrawnView() }, point);
   const resolveShapes = (featureId: FeatureId): readonly GeoMultiPolygon[] =>
     featureShapesAt(getRoot(), getTime(), featureId);
 

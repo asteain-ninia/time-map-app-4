@@ -130,6 +130,9 @@ it.each([1000,1200])('B466: 所属変更の年%iで新設・変更・除去の�
     history('c',[{year:start,features:[c.feature],vertices:c.vertices}]),
   ]});
   await startEditing(app,1200);
+  // 地図では描かれている地物が選ばれるので、下位領域 c を押せる深さにする。
+  act(()=>app.store.getState().setGlobalDepth(1));
+  await app.flush();
   const before=app.store.getState().domain;
   await app.click('tool-edit.reparent');
   await app.tap('reparent-input-layer',5,5);

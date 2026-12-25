@@ -225,7 +225,8 @@ export function useEndHere({
       // （教訓 5.26 / 5.29: 予告と確定で別の数え方を作らない）、そのうち **この年にこの地物の
       // 下位領域である**子だけを「この年から最上位になります」と言う（`planEnding` の `promoted`。
       // B288）―― それより前に離れた子・後の年に加わる子は、この年の画面上の姿が変わらない。
-      // 子が 1 件も居なければ、起きることは「この地物が終わる」だけで、
+      // 後の年に加わる子は、加わる年と一緒に別の行で言う（`laterChildren`。B191）。
+      // どちらも 1 件も居なければ、起きることは「この地物が終わる」だけで、
       // それはボタンの文がそのまま言っている（Ctrl+Z 1 回で戻る）ので、板は出さない。
       //
       // **下位領域を全て失う集約地物が一緒に終わるときも板を出す**（手直し 3 回目 / 締め D）。
@@ -245,13 +246,15 @@ export function useEndHere({
           yearLabel: formatTimePoint(a.from),
         };
       });
-      if (promoted.length === 0 && cascaded.length === 0 && laterAffiliations.length === 0) {
+      const laterChildren = plan?.laterChildren ?? [];
+      if (promoted.length === 0 && cascaded.length === 0 && laterAffiliations.length === 0 && laterChildren.length === 0) {
         return { name, view: null };
       }
-      const promotedNames = promoted.map((id) => {
-        const feature = featureByIdAt(s.domain, at, id);
+      const nameThen = (id: FeatureId, when: TimePoint): string => {
+        const feature = featureByIdAt(s.domain, when, id);
         return feature !== undefined ? featureDisplayName(feature) : idToString(id);
-      });
+      };
+      const promotedNames = promoted.map((id) => nameThen(id, at));
       return {
         name,
         view: buildEndHereImpactView({
@@ -267,6 +270,9 @@ export function useEndHere({
           trimmedCount: plan?.trimmedLaterRecords ?? 0,
           cascaded,
           laterAffiliations,
+          // 終わらせる年にはまだ居ないこともあるので、下位領域になるはずだった年の名前で言う。
+          laterChildren: laterChildren.map((c) => ({ name: nameThen(c.featureId, c.from), yearLabel: formatTimePoint(c.from) })),
+          returningLaterChildCount: plan?.returningLaterChildCount ?? 0,
         }),
       };
     },
