@@ -258,6 +258,24 @@ function expectedFuture(old: RawEntry[], active: RawEntry, future: RawEntry, op:
     });
     if (inserted) return { category: 'edge-carry', physical: { ...future.feature, shape } };
   }
+  // 技術方針 §6.22（B654）: 削除した頂点を、同じ位置に持つ写しからも外す。その頂点を別の位置に持つ錨と、
+  // 外すと輪が 3 点未満になる錨から先は止まる。頂点を引いていない錨は飛ばす。
+  if (op.kind === 'deleteVertex' && same(coordinateOf(future, b!), q)) {
+    const ringOf = (e: RawEntry) => e.feature.kind === FEATURE_KIND.Leaf
+      ? e.feature.shape.rings.find(r => r.id === ring.id && r.vertexIds.includes(b!)) : undefined;
+    const stops = (e: RawEntry) => {
+      const c = coordinateOf(e, b!);
+      if (c === undefined) return false;
+      return !same(c, q) || (ringOf(e)?.vertexIds.length ?? Infinity) <= 3;
+    };
+    if (ringOf(future) !== undefined && !between.some(stops)) {
+      const shape = future.feature.shape.rings.map(r => ({
+        kind: r.kind, id: r.id,
+        coordinates: (r.id === ring.id ? r.vertexIds.filter(id => id !== b) : r.vertexIds).map(id => coordinateOf(future, id)),
+      }));
+      return { category: 'delete-carry', physical: { ...future.feature, shape } };
+    }
+  }
   return undefined;
 }
 type Change = { kind: Kind; owner: string; start: number; category: string };
@@ -350,7 +368,10 @@ function inspect(before: DomainRoot, after: DomainRoot, old: RawEntry[], op: Op,
         const inherited = atYear(updated, e.owner, e.start);
         const oldNext = old.find(x => x.owner === e.owner && x.start > e.start)?.start ?? Infinity;
         const newNext = inherited ? updated.find(x => x.owner === e.owner && x.start > inherited.start)?.start ?? Infinity : -Infinity;
-        if (e.start >= op.year && inherited && same(e.physical, inherited.physical) &&
+        // 消えた錨は所属変更の年から先なので、所属は新しい値に変わっている。比べるのは所属の外の中身
+        // （名前・座標・輪・色）。所属変更の前から、すぐ前の錨と同じ中身だった錨もここを通る
+        // （同じ頂点を 1040 年・1030 年の順に削除してから 1035 年に所属変更する形）。
+        if (e.start >= op.year && inherited && same(withoutMembership(e.physical), withoutMembership(inherited.physical)) &&
             Math.min(inherited.end ?? Infinity, newNext) >= Math.min(e.end ?? Infinity, oldNext)) {
           addChange(e, 'redundant-anchor');
         } else addChange(e, 'structural-lost');
@@ -443,7 +464,7 @@ function runSequence(ops: readonly Op[]) {
 }
 // Each exception is narrowly characterized above, rather than letting all
 // changes made by a particular command through.
-const allowed = new Set(['end-spelling', 'name-carry', 'vertex-carry', 'edge-carry', 'removed-parent', 'redundant-anchor']);
+const allowed = new Set(['end-spelling', 'name-carry', 'vertex-carry', 'edge-carry', 'delete-carry', 'removed-parent', 'redundant-anchor']);
 function unexpected(result: ReturnType<typeof runSequence>) {
   return result.differences.flatMap(d => d.diff.filter(c => !allowed.has(c.category)));
 }
@@ -485,7 +506,7 @@ describe('編集していない歴史の錨（重ならない末端地物から�
     expect(comparisons).toBeGreaterThan(0);
     if (seed === 464) expect(classified.get('removed-parent') ?? 0).toBeGreaterThan(0);
     if (seed === 465 || seed === 17316) expect(classified.get('redundant-anchor') ?? 0).toBeGreaterThan(0);
-    for (const category of ['name-carry', 'vertex-carry', 'edge-carry', 'end-spelling']) {
+    for (const category of ['name-carry', 'vertex-carry', 'edge-carry', 'delete-carry', 'end-spelling']) {
       expect(classified.get(category) ?? 0).toBeGreaterThan(0);
     }
     console.log(JSON.stringify({ seed, visits: comparisons, accepted: Object.fromEntries(coverage), classified: Object.fromEntries(classified) }));
