@@ -813,11 +813,14 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   } else if (
     !discardedForLock &&
     pendingDiscard === null &&
-    !propertyDraftsEqual(seed.baseline, baseline, calendar)
+    (!propertyDraftsEqual(seed.baseline, baseline, calendar) ||
+      (justSaved && !intervalDraftsEqual(draft.interval, baseline.interval, calendar)))
   ) {
     // 同じ編集対象のまま、確定済みの姿だけが変わった（取り消し・やり直し・ほかの歴史の錨の削除など）。入力した
     // 項目だけを残し、触っていない項目は今の確定値に合わせる。合わせないと、取り消したはずの名前が保存で復活する。
     // 残した入力が新しい記録と合わなければ、欄の下の断りと保存の断りがそのまま言う。
+    // 保存した存続期間と違う確定値になったときも、確定値に合わせる。延ばした期間の色が自動配色で変わると、元の終わりの年に
+    // 歴史の錨ができ、編集している歴史の錨の終わりは保存の前と同じ年になる（B634）。
     if (dirty) carryDraftOver();
     else startOver();
   } else if (

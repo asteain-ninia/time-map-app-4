@@ -606,7 +606,7 @@ function mixedAnchorRefusal(root: DomainRoot, steps: readonly RecordEditStep[]):
 
 /**
  * 操作を順に当てた結果（記録はしない）。次の操作は、前の操作を自動配色まで合わせた根の上に当てるので、1 つずつ
- * 確定したのと同じ記録になる。開始と終了を 1 つの編集に混ぜて当てると、延ばした期間で下位領域を元の所属へ戻す
+ * 確定したのと同じ記録になる。例外は、最後の操作より前に終わりを延ばすとき（{@link EditedSteps.extensionRecolorAt}）。開始と終了を 1 つの編集に混ぜて当てると、延ばした期間で下位領域を元の所属へ戻す
  * 判定（同じ開始の錨だけを見る）が効かない。どれかが断られたら、そこで全体を断る。
  *
  * `outlinesAt` は、途中の自動配色で隣り合いを見る形（{@link resolvedOutlines}）。
@@ -772,7 +772,7 @@ function sameSettledColors(a: EditedSteps, b: EditedSteps): boolean {
  * 操作を順に当てた結果を記録する命令（取り消しは 1 回）。操作が 2 つ以上なら、最後の操作の自動配色も、その操作の
  * 直前の根と比べてここで合わせる（記録する側は保存の前の根と比べるので、1 つずつ確定したのと違う色になる）。
  * 操作が 1 つなら、直前の根が保存の前の根なので、ほかの確定と同じく記録する側に任せる。`finalState` は、重なりの
- * 解決で形が変わっていればその後の根。`base` は保存の前の根。
+ * 解決で形が変わっていればその後の根。`base` は保存の前の根で、最後の操作より前に延ばした期間の自動配色はこれと比べる。
  */
 function recordStepsCommand(
   base: DomainRoot,

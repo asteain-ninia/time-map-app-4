@@ -56,19 +56,19 @@ interface Span {
 }
 
 /**
- * b だけが居る書類を開き、`year` で b を選んで編集できるようにする。`neighborFrom` を渡すと、その年から、b と同じ色で
+ * b だけが居る書類を開き、`year` で b を選んで編集できるようにする。`neighbor` を渡すと、その期間に、b と同じ色で
  * 隣り合う面 c も居る。
  */
-async function editing(spans: readonly Span[], year: number, neighborFrom?: number): Promise<AppBench> {
+async function editing(
+  spans: readonly Span[], year: number, neighbor?: { readonly year: number; readonly end?: number },
+): Promise<AppBench> {
   const b = leafTile('b', 10, 0, 10, 10);
   const c = leafTile('c', 20, 0, 10, 10, undefined, [b]);
   const app = await mountApp(() => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, {
     ...buildEmptyProject(),
     histories: [history('b', spans.map(({ name, ...span }) => (
       { ...span, features: [withName(b.feature, name)], vertices: b.vertices }))),
-    ...(neighborFrom === undefined ? [] : [
-      history('c', [{ year: neighborFrom, end: 1000, features: [c.feature], vertices: c.vertices }]),
-    ])],
+    ...(neighbor === undefined ? [] : [history('c', [{ ...neighbor, features: [c.feature], vertices: c.vertices }])])],
   });
   await app.moveTo(year);
   await app.click('mode-view');
@@ -193,7 +193,7 @@ describe('編集対象は同じまま確定値だけが変わったら、入力�
   });
 
   it('色の確定値だけが変わったときは、名前の欄の文字の履歴を残す', async () => {
-    const app = await editing([{ year: 1000, end: 1200, name: 'A' }], 1100, 800);
+    const app = await editing([{ year: 1000, end: 1200, name: 'A' }], 1100, { year: 800, end: 1000 });
     const fill = (): string | undefined =>
       featureByIdAt(app.store.getState().domain, timePointYear(1100), fid('b'))?.color.fillColor;
     type(`${start(0)}-year`, '900');
@@ -449,4 +449,32 @@ describe('保存した後の存続期間の欄', () => {
     expect(spansOf(app)).toEqual(['1000〜']);
     expect(nameAt(app, 3000)).toBe(NEW_NAME);
   });
+
+  // B634: 延ばした期間で隣と同じ色になるので色が変わり、元の終わりの年に歴史の錨ができる。
+  it.each([
+    ['1400 年へ延ばす', '1400', ['1000〜1200', '1200〜1400']],
+    ['継続中にする', null, ['1000〜', '1200〜']],
+  ] as const)('隣と同じ色になる期間まで%sと、色が分かれ、続けて名前だけを保存しても期間は変わらない。元に戻すの 1 回で期間も色も戻る',
+    async (_name, year, expected) => {
+      const app = await editing([{ year: 1000, end: 1200, name: 'A' }], 1000, { year: 1200 });
+      const before = app.store.getState().domain;
+      const fillAt = (id: string, at: number): string | undefined =>
+        featureByIdAt(app.store.getState().domain, timePointYear(at), fid(id))?.color.fillColor;
+      if (year === null) await app.click(`${end(0)}-clear`);
+      else type(`${end(0)}-year`, year);
+      await app.click('save-button');
+      expect(fillAt('b', 1300)).toBeDefined();
+      expect(fillAt('b', 1300)).not.toBe(fillAt('c', 1300));
+      expect(spansOf(app)).toEqual(expected);
+      expect(screen.getByTestId('save-button')).toBeDisabled();
+      if (year !== null) expect(valueOf(`${end(0)}-year`)).toBe('1200');
+      typeName();
+      await app.click('save-button');
+      expect(spansOf(app)).toEqual(expected);
+      expect(nameAt(app, 1000)).toBe(NEW_NAME);
+      await press(app, 'z');
+      await press(app, 'z');
+      expect(app.store.getState().domain).toBe(before);
+      expect(spansOf(app)).toEqual(['1000〜1200']);
+    });
 });
