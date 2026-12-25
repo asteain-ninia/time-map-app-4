@@ -42,8 +42,14 @@ async function resizeTo(app: ElectronApplication, page: Page, width: number, hei
     { width, height },
   );
   await expect
-    .poll(() => page.evaluate(() => `${String(window.innerWidth)}x${String(window.innerHeight)}`))
-    .toBe(`${String(width)}x${String(height)}`);
+    .poll(() =>
+      page.evaluate(
+        // 画面の倍率によっては、丸めで 1px ずれる（1366 を頼んで 1367 になる）。
+        (size) => Math.max(Math.abs(window.innerWidth - size.width), Math.abs(window.innerHeight - size.height)),
+        { width, height },
+      ),
+    )
+    .toBeLessThanOrEqual(1);
   await page.waitForTimeout(250);
 }
 
