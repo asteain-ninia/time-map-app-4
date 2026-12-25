@@ -24,6 +24,7 @@ import { DEFAULT_PALETTE_THEME } from '../../domain/coloring/palette';
 import { GRID_SPACINGS_DEG, coerceGridSpacing } from '../../domain/basemap/grid';
 import { useModalKeydown, nextTabForArrow } from '../a11y/index';
 import { PROPERTY_STRINGS } from '../property/messages';
+import { ImpactConfirmDialog } from '../shell/ImpactConfirmDialog';
 import { DRAFT_DISCARD_STRINGS } from '../shell/strings';
 import type { PreparedProjectSettingsChange } from './settings-command';
 import type { SettingsDraftStatusStore } from './settings-draft-status';
@@ -117,12 +118,17 @@ export interface SettingsDialogProps {
    * ときに真。真なら、保存する前にダイアログの中で聞く。渡さなければ聞かない。
    */
   readonly drawingLostBySaving?: ((next: ProjectSettings) => boolean) | undefined;
+  /** 設定の上に重ねる確認（世代の数を減らす確認）が出ているかを名乗る口。 */
+  readonly onConfirmModalChange?: ((open: boolean) => void) | undefined;
 }
 
 export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
   const { store, onClose, canEdit, onRequestBasemapReplace, backupPort, draftStatus } = props;
   const dialog = useSettingsDialog(store, canEdit);
   const backup = useBackupSettings(backupPort);
+  // 世代の数を減らす確認の間と、書き込みの応答を待つ間は、設定の画面の操作を受け付けない（閉じることも
+  // できない）。受け付けると、確認や書き込みが済んで画面が閉じるときに、間に入力した値が黙って消える。
+  const locked = backup.pendingShrink !== null || backup.writing;
   const [tab, setTab] = useState<SettingsTab>(SETTINGS_TAB.Project);
 
   // B447: 値が変わるたびに同一性を作り直す（確認のあとに変わったら答えを使い回せない）。
@@ -139,9 +145,10 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
 
   // Cancel = discard the draft (教訓 5.2) then close.
   const cancelAndClose = useCallback(() => {
+    if (locked) return;
     dialog.cancel();
     onClose();
-  }, [dialog, onClose]);
+  }, [dialog, locked, onClose]);
 
   // 増分 8D の手直し: ［保存］で「保存とバックアップ」を書くとき、世代が消える確認が出たら、
   // 確認で「この数にする」を押して書けた時点でダイアログを閉じる。
@@ -151,7 +158,7 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
   const restoreSaveFocus = useRef(false);
   const revision = [
     canEdit, dialog.projectDraft, dialog.appDraft, backup.saved, backup.intervalDraft,
-    backup.generationsDraft, backup.writing, backup.pendingShrink, backup.generations,
+    backup.generationsDraft, backup.generations,
   ] as const;
   const [propertyConsent, setPropertyConsent] = useState<{
     readonly prepared: PreparedProjectSettingsChange;
@@ -208,10 +215,7 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
     }
     const result = dialog.confirm(approval?.prepared);
     if (result.status === 'property-consent' && result.prepared !== undefined) {
-      if (backup.pendingShrink !== null) {
-        setTab(SETTINGS_TAB.Backup);
-        setPropertyConsentNotice(SETTINGS_STRINGS.finishBackupConfirmationBeforeSave);
-      } else setPropertyConsent({ prepared: result.prepared, revision });
+      setPropertyConsent({ prepared: result.prepared, revision });
       return;
     }
     // Stay open on rejection so the user can fix the value (errors persist, 教訓 5.12).
@@ -226,6 +230,7 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
       // 増分 8D の手直し: 書き込みの成否を **待ってから** 閉じる。世代が消えるなら確認を出して
       // 留まり、書けなければ理由を出して留まる（入力は残す）。
       const outcome = await backup.apply();
+      if (outcome === 'closed') return;
       if (outcome === 'needs-confirm') {
         setTab(SETTINGS_TAB.Backup);
         setCloseAfterShrink(true);
@@ -279,6 +284,11 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
   useEffect(() => {
     dialogRef.current?.focus();
   }, []);
+  // 操作を止めると、ブラウザは押せなくなった部品から焦点を外す。また操作できるようになったら設定の画面へ
+  // 戻す（戻さないと Esc も Tab も届かない）。上に別の確認が出ていて焦点を持っていれば、奪わない。
+  useEffect(() => {
+    if (!locked && document.activeElement === document.body) dialogRef.current?.focus();
+  }, [locked]);
 
   return (
     <div className="settings-modal-root" data-testid="settings-modal-root">
@@ -304,131 +314,154 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
           <h2 className="settings-dialog__title">{SETTINGS_STRINGS.title}</h2>
         </header>
 
-        {/* Tabs make the project/app scope boundary explicit (受け入れ基準 3). */}
-        <div className="settings-tabs" role="tablist" aria-label={SETTINGS_STRINGS.title} hidden={consentOpen}>
-          <button
-            type="button"
-            role="tab"
-            id="settings-tab-project"
-            aria-controls="settings-panel-project"
-            aria-selected={tab === SETTINGS_TAB.Project}
-            data-testid="settings-tab-project"
-            onClick={() => setTab(SETTINGS_TAB.Project)}
-            onKeyDown={onTabKeyDown}
-          >
-            {SETTINGS_STRINGS.tabProject}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            id="settings-tab-app"
-            aria-controls="settings-panel-app"
-            aria-selected={tab === SETTINGS_TAB.App}
-            data-testid="settings-tab-app"
-            onClick={() => setTab(SETTINGS_TAB.App)}
-            onKeyDown={onTabKeyDown}
-          >
-            {SETTINGS_STRINGS.tabApp}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            id="settings-tab-backup"
-            aria-controls="settings-panel-backup"
-            aria-selected={tab === SETTINGS_TAB.Backup}
-            data-testid="settings-tab-backup"
-            onClick={() => setTab(SETTINGS_TAB.Backup)}
-            onKeyDown={onTabKeyDown}
-          >
-            {SETTINGS_STRINGS.tabBackup}
-          </button>
-        </div>
-
-        {/* Rejection banner (FR-115). Persists until re-confirm / cancel (教訓 5.12). */}
-        {dialog.errors.length > 0 && (
-          <ul className="settings-dialog__errors" role="alert" data-testid="settings-errors">
-            {dialog.errors.map((e) => (
-              <li key={e.field} data-testid={`settings-error-${e.field}`}>
-                {e.message}
-              </li>
-            ))}
-          </ul>
-        )}
-
-        {/* Both panels are ALWAYS rendered; the inactive one carries `hidden` so each
-            tab's aria-controls IDREF always points at an existing panel (review #3: a
-            three-way render left the non-active tab's aria-controls dangling). Mirrors
-            the Sidebar tablist. */}
-        <div className="settings-dialog__body" hidden={consentOpen}>
-          <ProjectTab
-            dialog={dialog}
-            canEdit={canEdit}
-            onRequestBasemapReplace={onRequestBasemapReplace}
-            hidden={tab !== SETTINGS_TAB.Project}
-          />
-          <AppTab dialog={dialog} hidden={tab !== SETTINGS_TAB.App} />
-          <BackupTab
-            backup={backup}
-            hidden={tab !== SETTINGS_TAB.Backup}
-            onApply={() => {
-              setCloseAfterShrink(false);
-              void backup.apply();
-            }}
-            onConfirmShrink={() => void confirmShrink()}
-            onCancelShrink={cancelShrink}
-          />
-        </div>
-
-        {propertyConsentNotice !== null && (
-          <p role="alert" data-testid="settings-property-consent-notice">{propertyConsentNotice}</p>
-        )}
-        {drawingConsent && (
-          <div role="group" aria-label={DRAFT_DISCARD_STRINGS.title} data-testid="settings-drawing-consent" data-press-screen>
-            <p role="alert">{SETTINGS_STRINGS.drawingConsentBody}</p>
-            <button type="button" ref={keepDrawingRef} data-testid="settings-drawing-keep"
-              onClick={keepEditingSettings}>
-              {SETTINGS_STRINGS.drawingConsentKeep}
+        {/* 操作を受け付けない間は、中の部品をここ 1 か所でまとめて無効にする（教訓 5.13）。 */}
+        <fieldset className="settings-dialog__controls" disabled={locked}>
+          {/* Tabs make the project/app scope boundary explicit (受け入れ基準 3). */}
+          <div className="settings-tabs" role="tablist" aria-label={SETTINGS_STRINGS.title} hidden={consentOpen}>
+            <button
+              type="button"
+              role="tab"
+              id="settings-tab-project"
+              aria-controls="settings-panel-project"
+              aria-selected={tab === SETTINGS_TAB.Project}
+              data-testid="settings-tab-project"
+              onClick={() => setTab(SETTINGS_TAB.Project)}
+              onKeyDown={onTabKeyDown}
+            >
+              {SETTINGS_STRINGS.tabProject}
             </button>
-            <button type="button" data-testid="settings-drawing-discard"
-              onClick={() => void saveAndClose(undefined, true)}>
-              {SETTINGS_STRINGS.drawingConsentDiscard}
+            <button
+              type="button"
+              role="tab"
+              id="settings-tab-app"
+              aria-controls="settings-panel-app"
+              aria-selected={tab === SETTINGS_TAB.App}
+              data-testid="settings-tab-app"
+              onClick={() => setTab(SETTINGS_TAB.App)}
+              onKeyDown={onTabKeyDown}
+            >
+              {SETTINGS_STRINGS.tabApp}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              id="settings-tab-backup"
+              aria-controls="settings-panel-backup"
+              aria-selected={tab === SETTINGS_TAB.Backup}
+              data-testid="settings-tab-backup"
+              onClick={() => setTab(SETTINGS_TAB.Backup)}
+              onKeyDown={onTabKeyDown}
+            >
+              {SETTINGS_STRINGS.tabBackup}
             </button>
           </div>
-        )}
-        {propertyConsent !== null && (
-          <div role="group" aria-label={PROPERTY_STRINGS.draftDiscardTitle} data-testid="settings-property-consent" data-press-screen>
-            <p role="alert">{SETTINGS_STRINGS.propertyConsentBody}</p>
-            <button type="button" ref={keepSettingsRef} data-testid="settings-property-keep"
-              onClick={keepEditingSettings}>
-              {SETTINGS_STRINGS.propertyConsentKeep}
-            </button>
-            <button type="button" data-testid="settings-property-discard"
-              onClick={() => void saveAndClose(propertyConsent)}>
-              {SETTINGS_STRINGS.propertyConsentDiscard}
-            </button>
+
+          {/* Rejection banner (FR-115). Persists until re-confirm / cancel (教訓 5.12). */}
+          {dialog.errors.length > 0 && (
+            <ul className="settings-dialog__errors" role="alert" data-testid="settings-errors">
+              {dialog.errors.map((e) => (
+                <li key={e.field} data-testid={`settings-error-${e.field}`}>
+                  {e.message}
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {/* Both panels are ALWAYS rendered; the inactive one carries `hidden` so each
+              tab's aria-controls IDREF always points at an existing panel (review #3: a
+              three-way render left the non-active tab's aria-controls dangling). Mirrors
+              the Sidebar tablist. */}
+          <div className="settings-dialog__body" hidden={consentOpen}>
+            <ProjectTab
+              dialog={dialog}
+              canEdit={canEdit}
+              onRequestBasemapReplace={onRequestBasemapReplace}
+              hidden={tab !== SETTINGS_TAB.Project}
+            />
+            <AppTab dialog={dialog} hidden={tab !== SETTINGS_TAB.App} />
+            <BackupTab
+              backup={backup}
+              hidden={tab !== SETTINGS_TAB.Backup}
+              onApply={() => {
+                setCloseAfterShrink(false);
+                void backup.apply();
+              }}
+            />
           </div>
-        )}
-        <footer className="settings-dialog__footer">
-          <button
-            type="button"
-            className="settings-dialog__cancel"
-            data-testid="settings-cancel"
-            onClick={cancelAndClose}
-          >
-            {SETTINGS_STRINGS.cancel}
-          </button>
-          <button
-            type="button"
-            className="settings-dialog__save"
-            data-testid="settings-save"
-            ref={saveRef}
-            disabled={backup.writing || consentOpen}
-            onClick={() => void saveAndClose()}
-          >
-            {SETTINGS_STRINGS.save}
-          </button>
-        </footer>
+
+          {propertyConsentNotice !== null && (
+            <p role="alert" data-testid="settings-property-consent-notice">{propertyConsentNotice}</p>
+          )}
+          {drawingConsent && (
+            <div role="group" aria-label={DRAFT_DISCARD_STRINGS.title} data-testid="settings-drawing-consent" data-press-screen>
+              <p role="alert">{SETTINGS_STRINGS.drawingConsentBody}</p>
+              <button type="button" ref={keepDrawingRef} data-testid="settings-drawing-keep"
+                onClick={keepEditingSettings}>
+                {SETTINGS_STRINGS.drawingConsentKeep}
+              </button>
+              <button type="button" data-testid="settings-drawing-discard"
+                onClick={() => void saveAndClose(undefined, true)}>
+                {SETTINGS_STRINGS.drawingConsentDiscard}
+              </button>
+            </div>
+          )}
+          {propertyConsent !== null && (
+            <div role="group" aria-label={PROPERTY_STRINGS.draftDiscardTitle} data-testid="settings-property-consent" data-press-screen>
+              <p role="alert">{SETTINGS_STRINGS.propertyConsentBody}</p>
+              <button type="button" ref={keepSettingsRef} data-testid="settings-property-keep"
+                onClick={keepEditingSettings}>
+                {SETTINGS_STRINGS.propertyConsentKeep}
+              </button>
+              <button type="button" data-testid="settings-property-discard"
+                onClick={() => void saveAndClose(propertyConsent)}>
+                {SETTINGS_STRINGS.propertyConsentDiscard}
+              </button>
+            </div>
+          )}
+          <footer className="settings-dialog__footer">
+            <button
+              type="button"
+              className="settings-dialog__cancel"
+              data-testid="settings-cancel"
+              onClick={cancelAndClose}
+            >
+              {SETTINGS_STRINGS.cancel}
+            </button>
+            <button
+              type="button"
+              className="settings-dialog__save"
+              data-testid="settings-save"
+              ref={saveRef}
+              disabled={consentOpen}
+              onClick={() => void saveAndClose()}
+            >
+              {SETTINGS_STRINGS.save}
+            </button>
+          </footer>
+        </fieldset>
       </div>
+
+      {/* 設定の画面の枠の外に置く（枠は位置をずらす指定を持つので、中に置くと枠の中しか覆わない）。 */}
+      {backup.pendingShrink !== null && (
+        <ImpactConfirmDialog
+          testIdPrefix="backup-shrink"
+          title={BACKUP_SETTINGS_STRINGS.shrinkConfirmTitle(backup.pendingShrink.keep)}
+          message={
+            backup.pendingShrink.known === null
+              ? BACKUP_SETTINGS_STRINGS.shrinkConfirmGeneric(backup.pendingShrink.keep)
+              : BACKUP_SETTINGS_STRINGS.shrinkConfirm(
+                  backup.pendingShrink.known.sourceName,
+                  backup.pendingShrink.known.deleteCount,
+                )
+          }
+          groups={[]}
+          confirmLabel={BACKUP_SETTINGS_STRINGS.shrinkConfirmYes}
+          cancelLabel={BACKUP_SETTINGS_STRINGS.shrinkConfirmNo}
+          onConfirm={() => void confirmShrink()}
+          onCancel={cancelShrink}
+          {...(props.onConfirmModalChange !== undefined ? { onModalChange: props.onConfirmModalChange } : {})}
+        />
+      )}
     </div>
   );
 }
@@ -864,20 +897,15 @@ function generationText(backup: UseBackupSettings): string {
 /**
  * 自動保存の間隔と残す世代の数。**アプリ全体の設定**なので「読むだけ」でも変えられる
  * （アプリ全体設定タブと同じ扱い。K-6 はプロジェクト設定だけを止める）。
- * ［適用］はこの節だけをその場で書き、ダイアログは閉じない。
+ * ［適用］はこの節だけをその場で書き、ダイアログは閉じない。書き込み中は設定の画面ごと操作を止める。
  */
 function BackupTab(props: {
   readonly backup: UseBackupSettings;
   readonly hidden: boolean;
   readonly onApply: () => void;
-  readonly onConfirmShrink: () => void;
-  readonly onCancelShrink: () => void;
 }): JSX.Element {
-  const { backup, hidden, onApply, onConfirmShrink, onCancelShrink } = props;
-  // 読み終わるまでと、書き込み中は欄とボタンを止める（増分 8D の手直し: 応答が、待っている
-  // 間に打った値を消さないように）。
+  const { backup, hidden, onApply } = props;
   const loading = backup.saved === null;
-  const locked = loading || backup.writing;
   // 世代数を下げたのに、いま開いているファイルで消える数を出せない（どのファイルか分からない・
   // このファイルでは消えない）。数は出せないが、ほかのファイルで消えることは先に言う。
   const draftGenerations = Number.parseInt(backup.generationsDraft.trim(), 10);
@@ -913,7 +941,7 @@ function BackupTab(props: {
           aria-label={BACKUP_SETTINGS_STRINGS.interval}
           aria-invalid={intervalError !== undefined}
           value={backup.intervalDraft}
-          disabled={locked}
+          disabled={loading}
           onChange={(e) => backup.setIntervalDraft(e.target.value)}
         />
       </label>
@@ -934,7 +962,7 @@ function BackupTab(props: {
           aria-label={BACKUP_SETTINGS_STRINGS.generations}
           aria-invalid={generationsError !== undefined}
           value={backup.generationsDraft}
-          disabled={locked}
+          disabled={loading}
           onChange={(e) => backup.setGenerationsDraft(e.target.value)}
         />
       </label>
@@ -962,40 +990,12 @@ function BackupTab(props: {
           {BACKUP_SETTINGS_STRINGS.shrinkGeneric}
         </p>
       )}
-      {backup.pendingShrink !== null && (
-        <div className="settings-backup__confirm" role="alert" data-testid="settings-backup-shrink-confirm" data-press-screen>
-          <p>
-            {backup.pendingShrink.known === null
-              ? BACKUP_SETTINGS_STRINGS.shrinkConfirmGeneric(backup.pendingShrink.keep)
-              : BACKUP_SETTINGS_STRINGS.shrinkConfirm(
-                  backup.pendingShrink.known.sourceName,
-                  backup.pendingShrink.known.deleteCount,
-                )}
-          </p>
-          <button
-            type="button"
-            data-testid="settings-backup-shrink-yes"
-            disabled={backup.writing}
-            onClick={onConfirmShrink}
-          >
-            {BACKUP_SETTINGS_STRINGS.shrinkConfirmYes}
-          </button>
-          <button
-            type="button"
-            data-testid="settings-backup-shrink-no"
-            disabled={backup.writing}
-            onClick={onCancelShrink}
-          >
-            {BACKUP_SETTINGS_STRINGS.shrinkConfirmNo}
-          </button>
-        </div>
-      )}
 
       <div className="settings-backup__actions">
         <button
           type="button"
           data-testid="settings-backup-apply"
-          disabled={locked || backup.pendingShrink !== null}
+          disabled={loading}
           onClick={onApply}
         >
           {BACKUP_SETTINGS_STRINGS.apply}

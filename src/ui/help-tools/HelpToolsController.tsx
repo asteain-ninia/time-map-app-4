@@ -138,6 +138,8 @@ export interface HelpToolsControllerProps {
   readonly onDraftLost?: DraftLostHandler;
   /** 設定の画面で変えて［保存］していない値を、終了の確認へ知らせる口（B447）。ここは渡すだけ。 */
   readonly settingsDraftStatus?: SettingsDialogProps['draftStatus'];
+  /** 設定の上に重なる確認が出ているかを、鍵盤の持ち主へ名乗る口。ここは渡すだけ。 */
+  readonly onSettingsConfirmModalChange?: SettingsDialogProps['onConfirmModalChange'];
 }
 
 /**
@@ -250,6 +252,7 @@ export function HelpToolsController(props: HelpToolsControllerProps): JSX.Elemen
           onClose={close}
           backupPort={backupPort}
           draftStatus={props.settingsDraftStatus}
+          onConfirmModalChange={props.onSettingsConfirmModalChange}
           // 保存でいまの年が範囲の外へ出て、道具が聞く価値のある描きかけを持っているなら、保存の前に聞く
           // （B492）。描きかけの有無は、終了の確認が数えるのと同じ口（追加・分ける・輪郭・穴あけの 4 つ）。
           drawingLostBySaving={(next) =>

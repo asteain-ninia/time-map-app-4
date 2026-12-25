@@ -122,7 +122,7 @@ async function applyBackupSettings(page: Page, interval: string, generations: st
   await page.getByTestId('settings-backup-generations').fill(generations);
   await page.getByTestId('settings-backup-apply').click();
   // 世代数を下げたときは必ず確認が出る（司令塔の決定 2-3）。上げたときは出ずにそのまま書ける。
-  const confirm = page.getByTestId('settings-backup-shrink-yes');
+  const confirm = page.getByTestId('backup-shrink-confirm');
   const applied = page.getByTestId('settings-backup-applied');
   await expect(confirm.or(applied)).toBeVisible();
   if (await confirm.isVisible()) await confirm.click();
@@ -476,10 +476,10 @@ test.describe('増分 8D: 復旧と設定（V14・V12 の④）', () => {
           await page.getByTestId('settings-backup-generations').fill('2');
           await page.getByTestId('settings-backup-apply').click();
           // 下げたので、開いているファイルが無くても確認が出る（司令塔の決定 2-3）。
-          await expect(page.getByTestId('settings-backup-shrink-confirm')).toContainText(
+          await expect(page.getByTestId('backup-shrink')).toContainText(
             '次に保存したファイルで、新しい上限',
           );
-          await page.getByTestId('settings-backup-shrink-yes').click();
+          await page.getByTestId('backup-shrink-confirm').click();
           await expect(page.getByTestId('settings-backup-applied')).toBeVisible();
           await page.getByTestId('settings-cancel').click();
 
