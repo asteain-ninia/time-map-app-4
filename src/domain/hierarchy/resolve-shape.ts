@@ -228,7 +228,7 @@ interface UnionTree {
 export type AreaUnionMemo = Map<FeatureId, UnionTree>;
 
 /** 片・輪・点の順序まで含めて、2 つの面の座標がすべて同じか。 */
-function sameArea(a: GeoMultiPolygon, b: GeoMultiPolygon): boolean {
+export function sameArea(a: GeoMultiPolygon, b: GeoMultiPolygon): boolean {
   if (a === b) return true;
   return (
     a.length === b.length &&

@@ -18,6 +18,9 @@ import { DRAFT_DISCARD_STRINGS } from '../shell/strings';
  */
 export type SaveNavigationKind = 'tool' | 'time' | 'lock' | 'other';
 
+/** 極の側の呼び方。 */
+export const poleSideName = (side: PoleSide): string => (side === POLE_SIDE.North ? '北極側' : '南極側');
+
 export const ADD_STRINGS = {
   // 確定欄（176px）のラベル。**設計書 §C.4 の語**に揃える（増分 3 の手直し C1）。
   // 実測で［面を閉じて確定］＋［追加をキャンセル］は 176px からはみ出していた。
@@ -151,8 +154,7 @@ export const ADD_STRINGS = {
   /** 一周の輪郭の、土地になる極の側を入れ替えるボタン。 */
   flipCirclingSide: '反対側にする',
   /** 一周の輪郭と、土地になっている側。 */
-  circlingState: (side: PoleSide): string =>
-    `一周（${side === POLE_SIDE.North ? '北極' : '南極'}側が土地）`,
+  circlingState: (side: PoleSide): string => `一周（${poleSideName(side)}が土地）`,
   /** 一周の輪郭を描いている間の案内。 */
   nextStepCircling: '土地の側を確認し、Enter キーで閉じて確定します',
   /** 極に頂点がある一周の輪郭。 */

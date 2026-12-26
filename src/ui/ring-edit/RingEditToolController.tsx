@@ -42,7 +42,8 @@ import type { EditProposal, ProcessResult } from '../../domain/consistency/index
 import type { WorldCoordinate } from '../../domain/coordinate';
 import type { FeatureId, VertexId } from '../../domain/ids';
 import type { FeatureSnapshot } from '../../domain/editing/index';
-import type { RingIdPorts } from '../../domain/ring-edit/index';
+import { canFlipRingSide, readRingCircling, type RingIdPorts } from '../../domain/ring-edit/index';
+import { canCircleDraft } from '../../domain/world-ring/circling-draft';
 import { coerceGridSpacing } from '../../domain/basemap/grid';
 
 import { buildRingEditPrimitives, type RingEditStyle } from '../../render/ring-edit-batch';
@@ -68,6 +69,8 @@ import { useLiveRevision } from '../shell/useLiveRevision';
 import { ImpactConfirmDialog } from '../shell/ImpactConfirmDialog';
 import { PROPERTY_STRINGS } from '../property/messages';
 import { RING_KIND, type RingKind } from '../../domain/ring';
+import { CirclingButton } from '../add/CirclingButton';
+import { snapReachDeg } from '../add/snap-reach';
 import { SnapOptions } from '../add/SnapOptions';
 import { ADD_STRINGS, snapPreviewText } from '../add/strings';
 import type { AddProximityCandidate } from '../add/useAddTool';
@@ -530,6 +533,13 @@ export function RingEditToolController<S>(
     // 毎回走る（`setCommit` は `onClick` を同一性で見るので常に「違う」になる）。
     [ringAdding, ring.canConfirm, ring.confirm, ring.cancel],
   );
+  // ［一周の輪郭にする］（頂点が 1〜2 個の間）か［反対側にする］（側を選べる一周の輪郭）。どちらも無い局面では出さない。
+  const ringDraft = ring.draft;
+  const circlingAction = useMemo(() => {
+    if (ringDraft === null) return null;
+    if (canFlipRingSide(ringDraft)) return 'flip';
+    return canCircleDraft(ringDraft) && readRingCircling(ringDraft) === null ? 'circle' : null;
+  }, [ringDraft]);
   const ringExtras = useMemo(
     () => (
       <>
@@ -552,6 +562,14 @@ export function RingEditToolController<S>(
             >
               {RING_EDIT_STRINGS.undoVertex}
             </button>
+            {circlingAction !== null && (
+              <CirclingButton
+                circling={circlingAction === 'flip'}
+                idPrefix="ring-edit"
+                onCircle={ring.circleWorld}
+                onFlip={ring.flipCirclingSide}
+              />
+            )}
             <label className="ring-edit-tool__grid">
               <input
                 type="checkbox"
@@ -581,6 +599,9 @@ export function RingEditToolController<S>(
       ring.gridSnap,
       onToggleSubMode,
       ring.undoLastVertex,
+      circlingAction,
+      ring.circleWorld,
+      ring.flipCirclingSide,
       ring.setGridSnap,
       snapSettings,
       setSnapSettings,
@@ -643,6 +664,11 @@ export function RingEditToolController<S>(
     targetName: ringTargetName,
   });
 
+  const reachDegAt = useCallback(
+    (x: number, y: number): number => snapReachDeg(screenToWorld, snapSettings.tolerancePx, x, y),
+    [screenToWorld, snapSettings.tolerancePx],
+  );
+
   // 地図の上にいる最後のカーソル。`Ctrl` だけを押し離ししたときに、同じ位置の予告を出し直す。
   const lastPointerRef = useRef<{ clientX: number; clientY: number; ctrlKey: boolean } | null>(null);
 
@@ -651,9 +677,9 @@ export function RingEditToolController<S>(
       if (e.button !== undefined && e.button !== 0) return;
       const world = screenToWorld(e.clientX, e.clientY);
       // `Ctrl` を押している間は既存の頂点への吸着を切る（［面を追加］と同じ。クリックのイベント自身から読む）。
-      ring.handleClick(world, featureAtPoint(world), e.ctrlKey === true);
+      ring.handleClick(world, featureAtPoint(world), e.ctrlKey === true, reachDegAt(e.clientX, e.clientY));
     },
-    [ring, screenToWorld, featureAtPoint],
+    [ring, screenToWorld, featureAtPoint, reachDegAt],
   );
 
   const onMapPointerMove = useCallback(
@@ -661,9 +687,9 @@ export function RingEditToolController<S>(
       const ctrlKey = e.ctrlKey === true;
       lastPointerRef.current = { clientX: e.clientX, clientY: e.clientY, ctrlKey };
       // Only meaningful while drafting; the hook ignores a preview with no draft.
-      ring.updatePreview(screenToWorld(e.clientX, e.clientY), ctrlKey);
+      ring.updatePreview(screenToWorld(e.clientX, e.clientY), ctrlKey, reachDegAt(e.clientX, e.clientY));
     },
-    [ring, screenToWorld],
+    [ring, screenToWorld, reachDegAt],
   );
 
   // **ポインタが地図を出たら、カーソルを追う仮の頂点と辺を消す**（B338。所有者の答え 2026-12-11 の問 23）。
@@ -680,7 +706,11 @@ export function RingEditToolController<S>(
       const last = lastPointerRef.current;
       if (last === null || last.ctrlKey === ctrlKey || ringGuard.pending !== null) return;
       lastPointerRef.current = { ...last, ctrlKey };
-      ring.updatePreview(screenToWorld(last.clientX, last.clientY), ctrlKey);
+      ring.updatePreview(
+        screenToWorld(last.clientX, last.clientY),
+        ctrlKey,
+        reachDegAt(last.clientX, last.clientY),
+      );
     },
     onMapPointerLeave,
   );

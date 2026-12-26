@@ -59,8 +59,8 @@ function yearStateOf(root: DomainProject, time: TimePoint): YearState {
     if (list === undefined) childrenOf.set(parentId, [f]);
     else list.push(f);
   }
-  const areas = new Map<FeatureId, ReturnType<typeof resolveWorldArea>>();
-  const areaOf = (feature: LeafFeature): ReturnType<typeof resolveWorldArea> => {
+  const areas = new Map<FeatureId, WorldArea | undefined>();
+  const areaOf = (feature: LeafFeature): WorldArea | undefined => {
     if (!areas.has(feature.id)) areas.set(feature.id, resolveWorldArea(feature.shape, verticesAt(root, time)));
     return areas.get(feature.id);
   };

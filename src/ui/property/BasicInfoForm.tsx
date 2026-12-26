@@ -23,12 +23,15 @@ import { useId, useMemo, type Ref } from 'react';
 
 import { DECORATIVE_OPEN_END_YEAR } from '../../domain/attributes';
 import type { Feature } from '../../domain/feature';
+import { OUTLINE_KIND, type OutlineState } from '../../domain/world-ring/circling-shape';
 
 import type { PaletteThemeId } from '../../domain/coloring';
 
 import { useImeComposition } from '../ime-composition';
 import type { PropertyEditValues } from './contracts';
 import { PROPERTY_STRINGS, formatAreaKm2, formatLengthKm } from './messages';
+import { OUTLINE_STRINGS } from './outline-strings';
+import { OUTLINE_BUTTON, OUTLINE_EDIT, outlineText, type OutlineEdit } from './outline-text';
 import { StyleSection } from './StyleSection';
 import { styleOnAutoColorToggle } from './auto-color-off';
 import { type StyleValues } from './style-section';
@@ -56,6 +59,12 @@ export interface BasicInfoFormProps {
    * parent passes `undefined` and no 面積 row renders).
    */
   readonly areaKm2?: number;
+  /**
+   * 面の輪郭の種類（FR-07）。世界を一周する輪郭か、地図の端まで下ろした形のときだけ渡す。ほかの面では行を出さない。
+   */
+  readonly outline?: OutlineState | undefined;
+  /** 「輪郭」の行のボタン（［反対側にする］［一周の輪郭に変換］）。渡さなければボタンを出さない。 */
+  readonly onEditOutline?: ((edit: OutlineEdit) => void) | undefined;
   /**
    * **本物の存続期間**（錨の並びが正本, U-23）を初期表示に出すための 1 行
    * （「0年 → 継続中」。途中に存在しない期間があれば「0年 → 2000年、3000年 → 継続中」
@@ -155,6 +164,37 @@ function styleValuesFromDraft(draft: PropertyEditValues): StyleValues {
     selectedColor: draft.selectedColor,
     selectedOpacity: draft.selectedOpacity,
   };
+}
+
+/** 「輪郭」の行と、いまの輪郭で押せるボタン 1 つ。 */
+function OutlineRow(props: {
+  readonly outline: OutlineState;
+  readonly editable: boolean;
+  readonly onEdit: ((edit: OutlineEdit) => void) | undefined;
+}): JSX.Element {
+  const { outline, onEdit } = props;
+  const edit = outline.kind === OUTLINE_KIND.MapFrame ? OUTLINE_EDIT.Convert : outline.canFlip ? OUTLINE_EDIT.Flip : null;
+  return (
+    <div data-testid="outline-row">
+      <div className="basic-info__field basic-info__field--readonly">
+        <span>{OUTLINE_STRINGS.label}</span>
+        <output data-testid="outline-value">{outlineText(outline)}</output>
+      </div>
+      {edit !== null && onEdit !== undefined && (
+        <div className="basic-info__parent-buttons">
+          <button
+            type="button"
+            data-testid={`outline-${edit}`}
+            disabled={!props.editable}
+            title={props.editable ? undefined : PROPERTY_STRINGS.viewOnlyNotice}
+            onClick={() => onEdit(edit)}
+          >
+            {OUTLINE_BUTTON[edit]}
+          </button>
+        </div>
+      )}
+    </div>
+  );
 }
 
 export function BasicInfoForm(props: BasicInfoFormProps): JSX.Element {
@@ -360,6 +400,9 @@ export function BasicInfoForm(props: BasicInfoFormProps): JSX.Element {
           <span>{PROPERTY_STRINGS.areaLabel}</span>
           <output data-testid="area-value">{formatAreaKm2(areaKm2)}</output>
         </div>
+      )}
+      {props.outline !== undefined && (
+        <OutlineRow outline={props.outline} editable={editable} onEdit={props.onEditOutline} />
       )}
 
       {/*

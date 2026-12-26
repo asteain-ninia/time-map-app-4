@@ -13,10 +13,10 @@ import { BOOLEAN_OP, difference, isOk, settledDifference, settledIntersection } 
 import { toCell } from '../geometry/quantize';
 import { EMPTY_MULTI_POLYGON, type GeoMultiPolygon } from '../geometry/types';
 import { areasMatchWithinRounding, isRoundingSliver, netLonLatArea } from '../promotion/subtract-across-seam';
-import { POLE_SIDE, type Shape } from '../ring';
+import type { Shape } from '../ring';
 import { createVertexStore, type Vertex } from '../vertex';
 import { vertexCoordKey } from '../vertex-weld';
-import { cornersFollowMeridians, isPole, POLE_LAT } from './pole-corner';
+import { cornersFollowMeridians, isPole } from './pole-corner';
 import { resolveWorldArea } from './recorded-shape';
 import { combineWorldAreas, normalizedWorldArea } from './world-area-ops';
 import {
@@ -26,6 +26,7 @@ import {
   ordinaryRing,
   WORLD_RING_KIND,
   worldAreaDeg2,
+  worldAreaLatRange,
   type WorldArea,
   type WorldRing,
 } from './world-ring';
@@ -101,27 +102,25 @@ export function subtractWorldLand(subject: WorldArea, clip: WorldArea): WorldSub
   return rest.area.length === 0 ? { kind: 'empty' } : { kind: 'ok', area: rest.area };
 }
 
-/** 読める輪だけを持つ面の、緯度の範囲（南, 北）。 */
-function latitudeRange(area: WorldArea): readonly [number, number] {
-  const lats = area.flatMap(({ outer }) => {
-    const own = outer.points.map((p) => p.lat);
-    if (outer.kind === WORLD_RING_KIND.Circling) own.push(outer.poleSide === POLE_SIDE.North ? POLE_LAT : -POLE_LAT);
-    return own;
-  });
-  return [lats.reduce((a, b) => Math.min(a, b), POLE_LAT), lats.reduce((a, b) => Math.max(a, b), -POLE_LAT)];
+/** 面ごとの緯度の範囲の控え。1 つの面を、多くの相手と比べる。 */
+const latRanges = new WeakMap<WorldArea, NonNullable<ReturnType<typeof worldAreaLatRange>>>();
+/** 緯度の範囲（{@link worldAreaLatRange}）。読めない輪があれば undefined。 */
+function latRangeOf(area: WorldArea): ReturnType<typeof worldAreaLatRange> {
+  const range = latRanges.get(area) ?? worldAreaLatRange(area);
+  if (range !== undefined) latRanges.set(area, range);
+  return range;
 }
 
 /**
  * 2 つの土地の重なりを、西経 180 度から東経 180 度までの平らな多角形で返す。座標の丸めだけでできる細い片は除く。
- * 計算に使えない面（{@link isCalculable}）があるか、計算できなければ undefined。極に触れる角の読み方が 2 通りある面も、
- * 緯度の範囲が離れている相手とは、どちらの読み方でも重ならない。
+ * 計算に使えない面（{@link isCalculable}）があるか、計算できなければ undefined。緯度の範囲が離れている相手とは、極に触れる
+ * 角の読み方が 2 通りある面でも重ならないので、計算しない（頂点の多い面と多くの相手を比べるときの時間にも効く）。
  */
 export function worldOverlap(a: WorldArea, b: WorldArea): GeoMultiPolygon | undefined {
-  if (!isCalculable(a) || !isCalculable(b)) {
-    if (![...ringsOf(a), ...ringsOf(b)].every(isReadableRing)) return undefined;
-    const [[southA, northA], [southB, northB]] = [latitudeRange(a), latitudeRange(b)];
-    return northA <= southB || northB <= southA ? EMPTY_MULTI_POLYGON : undefined;
-  }
+  const [latsA, latsB] = [latRangeOf(a), latRangeOf(b)];
+  if (latsA === undefined || latsB === undefined) return undefined;
+  if (latsA.north <= latsB.south || latsB.north <= latsA.south) return EMPTY_MULTI_POLYGON;
+  if (!isCalculable(a) || !isCalculable(b)) return undefined;
   return commonInOneWorld(a, b)?.filter((polygon) => !isRoundingSliver(polygon));
 }
 

@@ -38,6 +38,8 @@ export const COMMAND_LABEL_TEXT = {
   featureMove: '地物の移動',
   vertexAdd: '頂点の追加',
   vertexDelete: '頂点の削除',
+  outlineConvert: '一周の輪郭への変換',
+  outlineFlip: '土地の側の変更',
   // --- ドメイン側の 1 か所（`recolor`） ---
   domainRecolor: '自動配色',
   /** 表に無い label のときに出す、粗いが日本語の言い方。 */

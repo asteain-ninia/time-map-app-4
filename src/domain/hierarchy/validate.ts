@@ -38,6 +38,7 @@ import {
   type ShapeResolution,
   SHAPE_RESOLUTION_FAILURE,
 } from './resolve-shape';
+import { createValidationUnionMemo, mergePlacedAreasWithMemo, type ValidationUnionMemo } from './validation-union-memo';
 
 export const HIERARCHY_VIOLATION = {
   /** Explicit top-level flag disagrees with "has no parent" (FR-39). */
@@ -313,7 +314,7 @@ export function checkAggregateShapes(
 
     let verdict: AggregateShapeVerdict;
     if (memo === undefined) {
-      verdict = aggregateShapeVerdict(forest, store, childIds, areaCache);
+      verdict = aggregateShapeVerdict(forest, store, id, childIds, areaCache);
     } else {
       const signature = signatures!.read(childIds);
       const remembered = memo.entries.get(id);
@@ -329,7 +330,10 @@ export function checkAggregateShapes(
           memo.hits += 1;
           memo.entries.set(id, older);
         } else {
-          verdict = aggregateShapeVerdict(forest, store, childIds, areaCache);
+          verdict = aggregateShapeVerdict(
+            forest, store, id, childIds, areaCache,
+            shouldRememberUnionParts(remembered?.signature, signature) ? memo.unions : undefined,
+          );
           memo.entries.set(id, { signature, verdict });
         }
         rememberPreviousFlat(memo, id, signature.kind === 'flat' ? remembered : undefined);
@@ -357,15 +361,17 @@ type AggregateShapeVerdict = (typeof AGGREGATE_SHAPE_VERDICT)[keyof typeof AGGRE
 function aggregateShapeVerdict(
   forest: Forest,
   store: VertexStore,
+  id: FeatureId,
   childIds: readonly FeatureId[],
   areaCache: Map<FeatureId, ShapeResolution>,
+  unions?: ValidationUnionMemo,
 ): AggregateShapeVerdict {
   const childAreas = resolveChildAreas(forest, store, childIds, areaCache);
   // 世界を一周する輪を持つ下位領域は、平らな和では確かめられないだけで、記録の壊れではない。
   if (childAreas === 'world-circling') return AGGREGATE_SHAPE_VERDICT.Resolved;
   if (childAreas === undefined) return AGGREGATE_SHAPE_VERDICT.Unresolved;
   const placed = placeInLonFrame(childAreas, commonLonFrame(childAreas));
-  return unionAll(placed) === undefined ? AGGREGATE_SHAPE_VERDICT.Unresolved : AGGREGATE_SHAPE_VERDICT.Resolved;
+  return unionAll(placed, id, unions) === undefined ? AGGREGATE_SHAPE_VERDICT.Unresolved : AGGREGATE_SHAPE_VERDICT.Resolved;
 }
 
 // --- 前の判定の使い回し --------------------------------------------------------
@@ -391,6 +397,28 @@ type AreaSignature =
   | FlatAreaSignature;
 
 type ShapeMemoEntry = { readonly signature: AreaSignature; readonly verdict: AggregateShapeVerdict };
+
+/**
+ * 初回や大幅に違う断面では、途中の和の控えを作る費用の方が無駄になりやすい。
+ * 直前と同じ並びの値（木なら共有された直下の控え）が 7/8 以上残るときだけ保持を試みる。
+ * これは性能上の選択にすぎず、和の答えを使い回せるかは配置後の両入力の完全一致で別に決める。
+ * 初回や差が大きいときも和の全検査は従来どおり行う。
+ */
+function shouldRememberUnionParts(before: AreaSignature | undefined, after: AreaSignature): boolean {
+  if (before === undefined || before.kind !== after.kind) return false;
+  const fewChanges = <T,>(a: readonly T[], b: readonly T[]): boolean => {
+    if (a.length !== b.length) return false;
+    const limit = Math.floor(a.length / 8);
+    let changed = 0;
+    for (let i = 0; i < a.length; i += 1) {
+      if (a[i] !== b[i] && ++changed > limit) return false;
+    }
+    return true;
+  };
+  return before.kind === 'flat' && after.kind === 'flat'
+    ? fewChanges(before.values, after.values)
+    : before.kind === 'tree' && after.kind === 'tree' && fewChanges(before.children, after.children);
+}
 type FlatShapeMemoEntry = { readonly signature: FlatAreaSignature; readonly verdict: AggregateShapeVerdict };
 
 // 追加の控えは全体で上限を設ける（直近の控えと木の共有は従来どおり）。上限を超えれば古い追加の控えを捨て、
@@ -407,11 +435,13 @@ export interface AggregateShapeMemo {
   /** 各集約地物の、直近以外の平らな控えを高々1つ。古いものから入れ替える。 */
   readonly previousFlat: Map<FeatureId, FlatShapeMemoEntry>;
   previousFlatValues: number;
+  /** 形全体が変わっても、同じ入力の途中の和は再利用できる（B226）。 */
+  readonly unions: ValidationUnionMemo;
 }
 
 /** 空の覚えを作る。使い回したい呼び出しの組（1 回の削除の判定など）ごとに 1 つ作る。 */
 export function createAggregateShapeMemo(): AggregateShapeMemo {
-  return { hits: 0, entries: new Map(), nodes: new Map(), previousFlat: new Map(), previousFlatValues: 0 };
+  return { hits: 0, entries: new Map(), nodes: new Map(), previousFlat: new Map(), previousFlatValues: 0, unions: createValidationUnionMemo() };
 }
 
 function forgetPreviousFlat(memo: AggregateShapeMemo, id: FeatureId): void {
@@ -644,11 +674,11 @@ function unionInFrame(a: GeoMultiPolygon, b: GeoMultiPolygon): GeoMultiPolygon |
  * 面は同じ枠に載っているので、組み方を変えても和は同じ領域になる（1 つずつ足す形との突き合わせは
  * `validate.reference.test.ts`）。
  */
-function unionAll(areas: readonly GeoMultiPolygon[]): GeoMultiPolygon | undefined {
+function unionAll(areas: readonly GeoMultiPolygon[], id: FeatureId, memo?: ValidationUnionMemo): GeoMultiPolygon | undefined {
   const only = areas[0];
   if (only === undefined) return [];
   if (areas.length === 1) return unionInFrame([], only);
-  return mergePairwise(areas, unionInFrame);
+  return memo === undefined ? mergePairwise(areas, unionInFrame) : mergePlacedAreasWithMemo(areas, id, unionInFrame, memo);
 }
 
 // --- 0-child aggregate verdict (FR-35, defined here, processed elsewhere) ----
