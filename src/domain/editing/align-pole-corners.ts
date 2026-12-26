@@ -27,7 +27,7 @@ import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import { createVertex, getVertex, hasVertex, setVertex, setVertices, type Vertex, type VertexStore } from '../vertex';
 import { vertexCoordKey } from '../vertex-weld';
-import { alignedOrder, isPole } from '../world-ring/pole-corner';
+import { alignedOrder, isPole, poleCornerProblem, type PoleCornerProblem } from '../world-ring/pole-corner';
 import { changedAnchorEntries, type ChangedAnchorEntry } from './changed-anchor-entries';
 
 /** 確定で変わった、極に触れる普通の輪 1 つ。 */
@@ -290,16 +290,17 @@ export function alignPoleCorners(before: DomainProject, after: DomainProject, ca
 }
 
 /**
- * `before` から `after` で書き換わった記録に残っている、そろっていない輪を持つ面情報と、その年。`flat` は、片方の
- * 極だけに触れ、ほかの頂点が 1 つ以下の、土地に幅が無い輪。
+ * `before` から `after` で書き換わった記録に残っている、そろっていない輪を持つ面情報と、その年と、読めない
+ * 理由。
  */
 export function unalignedPoleRings(
   before: DomainProject,
   after: DomainProject,
-): readonly { readonly feature: LeafFeature; readonly at: TimePoint; readonly flat: boolean }[] {
-  return unalignedRings(before, after).map(({ feature, changed, points }) => ({
-    feature, at: changed.entry.start, flat: points.filter((p) => !isPole(p)).length < 2 && new Set(points.filter(isPole).map((p) => p.lat)).size === 1,
-  }));
+): readonly { readonly feature: LeafFeature; readonly at: TimePoint; readonly problem: PoleCornerProblem }[] {
+  return unalignedRings(before, after).flatMap(({ feature, changed, points }) => {
+    const problem = poleCornerProblem(points);
+    return problem === null ? [] : [{ feature, at: changed.entry.start, problem }];
+  });
 }
 
 /**

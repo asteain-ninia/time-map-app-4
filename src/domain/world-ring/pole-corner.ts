@@ -83,15 +83,46 @@ function openedCorner(points: readonly WorldCoordinate[], { run, before, after }
   return [first, ...between, pointOn(to)];
 }
 
+/** 極に触れる輪を読めない理由。 */
+export const POLE_CORNER_PROBLEM = {
+  /** 北極の点と南極の点が隣り合い、どの経線に沿うかが決まらない。 */
+  PolesAdjacent: 'poles-adjacent',
+  /** 極を 1 つの点と数えると、点が 3 つに足りない。 */
+  NoArea: 'no-area',
+  /** 極でない点の間に、どちら回りか決まらないちょうど半周の辺がある。 */
+  LongEdge: 'long-edge',
+  /** 極の線をどうつないでも、輪が世界を一周して閉じない。 */
+  Unclosed: 'poles-unclosed',
+} as const;
+export type PoleCornerProblem = (typeof POLE_CORNER_PROBLEM)[keyof typeof POLE_CORNER_PROBLEM];
+
+type CornerReading =
+  | { readonly order: readonly AlignedPoint[] | 'aligned' }
+  | { readonly problem: PoleCornerProblem };
+const unreadable = (problem: PoleCornerProblem): CornerReading => ({ problem });
+
 /**
  * 輪を、極に触れる角がそろった並びにする。返す並びは、極の点の次の頂点から始まる。もうそろっている角は、極の点をそのまま
  * 使う。全部の角がそろっていれば（極に触れない輪も）`'aligned'`、上の決まりで読めない輪は undefined。
  */
 export function alignedOrder(points: readonly WorldCoordinate[]): readonly AlignedPoint[] | 'aligned' | undefined {
-  if (!points.some(isPole)) return 'aligned';
+  const reading = readCorners(points);
+  return 'order' in reading ? reading.order : undefined;
+}
+
+/** {@link alignedOrder} が輪を読めない理由。読めるなら null。 */
+export function poleCornerProblem(points: readonly WorldCoordinate[]): PoleCornerProblem | null {
+  const reading = readCorners(points);
+  return 'problem' in reading ? reading.problem : null;
+}
+
+function readCorners(points: readonly WorldCoordinate[]): CornerReading {
+  if (!points.some(isPole)) return { order: 'aligned' };
   const n = points.length;
   const start = points.findIndex((p, i) => !isPole(p) && isPole(points[(i + n - 1) % n]!));
-  if (start < 0) return undefined;
+  if (start < 0) {
+    return unreadable(new Set(points.map((p) => p.lat)).size > 1 ? POLE_CORNER_PROBLEM.PolesAdjacent : POLE_CORNER_PROBLEM.NoArea);
+  }
   const chains: number[][] = [];
   const runs: number[][] = [];
   for (let k = 0; k < n; k += 1) {
@@ -99,17 +130,17 @@ export function alignedOrder(points: readonly WorldCoordinate[]): readonly Align
     const previous = points[(i + n - 1) % n]!;
     if (isPole(points[i]!)) {
       if (!isPole(previous)) runs.push([]);
-      else if (previous.lat !== points[i]!.lat) return undefined;
+      else if (previous.lat !== points[i]!.lat) return unreadable(POLE_CORNER_PROBLEM.PolesAdjacent);
       runs[runs.length - 1]!.push(i);
     } else {
       if (isPole(previous)) chains.push([]);
       chains[chains.length - 1]!.push(i);
     }
   }
-  if (sum(chains.map((chain) => chain.length)) + runs.length < 3) return undefined;
+  if (sum(chains.map((chain) => chain.length)) + runs.length < 3) return unreadable(POLE_CORNER_PROBLEM.NoArea);
   const at = (indexes: readonly number[]): WorldCoordinate[] => indexes.map((i) => points[i]!);
   const coast = sum(chains.map((chain) => advanceAlong(at(chain))));
-  if (Number.isNaN(coast)) return undefined;
+  if (Number.isNaN(coast)) return unreadable(POLE_CORNER_PROBLEM.LongEdge);
   const corners = runs.map((run, j): Corner => {
     const chain = chains[j]!;
     return { run, before: chain[chain.length - 1]!, after: chains[(j + 1) % chains.length]![0]! };
@@ -117,15 +148,15 @@ export function alignedOrder(points: readonly WorldCoordinate[]): readonly Align
   const recorded = corners.map(({ run, before, after }) => advanceAlong(at([before, ...run, after])));
   const direct = corners.map(({ before, after }) => shortWay(points[before]!, points[after]!));
   const sweeps = corners.length === 1 ? [-coast] : [recorded, direct].find((way) => coast + sum(way) === 0);
-  if (sweeps === undefined) return undefined;
+  if (sweeps === undefined) return unreadable(POLE_CORNER_PROBLEM.Unclosed);
   const opened = corners.map((corner, j) => {
     const { run, before, after } = corner;
     const upright =
       sameMeridian(points[before]!, points[run[0]!]!) && sameMeridian(points[run[run.length - 1]!]!, points[after]!);
     return upright && recorded[j] === sweeps[j] ? run : openedCorner(points, corner, sweeps[j]!);
   });
-  if (opened.every((run, j) => run === runs[j])) return 'aligned';
-  return chains.flatMap((chain, j) => [...chain, ...opened[j]!]);
+  if (opened.every((run, j) => run === runs[j])) return { order: 'aligned' };
+  return { order: chains.flatMap((chain, j) => [...chain, ...opened[j]!]) };
 }
 
 /** 輪の点を、極に触れる角がそろった並びにする。もうそろっていれば同じ参照を返す。読めない輪は undefined。 */

@@ -40,6 +40,7 @@ import type { RejectedResult } from '../domain/consistency/index';
 import type { WorldCoordinate } from '../domain/coordinate';
 import { sameRecordedShape } from '../domain/shape-record';
 import { unalignedPoleRings } from '../domain/editing/align-pole-corners';
+import { POLE_CORNER_PROBLEM } from '../domain/world-ring/pole-corner';
 import { changedAnchorEntries } from '../domain/editing/changed-anchor-entries';
 import { sameOutline } from '../domain/editing/rewrite-breaks';
 import { vertexIdLists } from '../domain/editing/shape-neutral-vertex';
@@ -102,8 +103,8 @@ export const RING_BREAK = {
   CirclingOverlap: 'circling-overlap',
   /** 世界を一周する輪を持つ面が関わり、直轄領を計算できない（`world-circling-gate.ts`）。 */
   CirclingDirectDomain: 'circling-direct-domain',
-  /** 極に触れる角を読めない（`world-ring/pole-corner.ts`。北極の点と南極の点が隣り合うなど）。 */
-  PoleCorner: 'pole-corner',
+  /** 北極の点と南極の点が隣り合い、極へ向かう経線が決まらない（`world-ring/pole-corner.ts`）。 */
+  PolesAdjacent: 'poles-adjacent',
   /** 極の点だけを動かすか削除して、そろえると編集の前と同じ記録になる。 */
   PoleUnchanged: 'pole-unchanged',
 } as const;
@@ -159,7 +160,7 @@ const BREAK_PHRASE: Readonly<Record<RingBreak, string>> = {
   [RING_BREAK.NotCircling]: RING_BREAK_PHRASE_TEXT.notCircling,
   [RING_BREAK.CirclingOverlap]: RING_BREAK_PHRASE_TEXT.circlingOverlap,
   [RING_BREAK.CirclingDirectDomain]: RING_BREAK_PHRASE_TEXT.circlingDirectDomain,
-  [RING_BREAK.PoleCorner]: RING_BREAK_PHRASE_TEXT.poleCorner,
+  [RING_BREAK.PolesAdjacent]: RING_BREAK_PHRASE_TEXT.polesAdjacent,
   [RING_BREAK.PoleUnchanged]: RING_BREAK_PHRASE_TEXT.poleUnchanged,
 };
 
@@ -724,9 +725,17 @@ export function longEdgeViolationsIntroduced(
  */
 export function unalignedPoleViolations(before: DomainProject, after: DomainProject): RingHierarchyGateViolation[] {
   const calendar = getCalendar(after.settings.calendarId);
-  return unalignedPoleRings(before, after).map(({ feature, at, flat }) =>
-    gateViolation(feature, at, [], flat ? RING_BREAK.NoArea : RING_BREAK.PoleCorner, after.histories, calendar));
+  return unalignedPoleRings(before, after).map(({ feature, at, problem }) =>
+    gateViolation(feature, at, [], BREAK_OF_POLE_PROBLEM[problem], after.histories, calendar));
 }
+
+/** 閉じない輪は、形の確定（`confirmShape`・`addRing`）と、辺の長さの検査が先に断る。ここでは種類を分けない。 */
+const BREAK_OF_POLE_PROBLEM = {
+  [POLE_CORNER_PROBLEM.PolesAdjacent]: RING_BREAK.PolesAdjacent,
+  [POLE_CORNER_PROBLEM.NoArea]: RING_BREAK.NoArea,
+  [POLE_CORNER_PROBLEM.LongEdge]: RING_BREAK.LongEdge,
+  [POLE_CORNER_PROBLEM.Unclosed]: RING_BREAK.Other,
+} as const;
 
 /** 相手の環との関係が対称な（どちらの環の名で記録されてもよい）違反。 */
 function isSymmetric(kind: RingViolation['kind']): boolean {
@@ -906,7 +915,7 @@ export function editRejectionMessage(rejected: RejectedResult): string {
   }
   const phrase = BREAK_PHRASE[first.breaks] ?? BREAK_PHRASE[RING_BREAK.Other];
   const where = RING_HIERARCHY_GATE_STRINGS.where(first.featureName, first.atLabel);
-  if (first.breaks === RING_BREAK.PoleCorner) return RING_HIERARCHY_GATE_STRINGS.refusedPoleCorner(phrase, where);
+  if (first.breaks === RING_BREAK.PolesAdjacent) return RING_HIERARCHY_GATE_STRINGS.refusedPolesAdjacent(phrase, where);
   if (first.breaks === RING_BREAK.PoleUnchanged) return RING_HIERARCHY_GATE_STRINGS.refusedPoleUnchanged(phrase, where);
   if (first.operation === EDIT_OPERATION.DeleteVertex) {
     return (first.vertexCount ?? 1) > 1
