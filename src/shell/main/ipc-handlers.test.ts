@@ -498,7 +498,7 @@ describe('handlers take shared args and return shared return types (受け入れ
     expect(res.ok).toBe(false);
     if (res.ok) return;
     expect(res.reason).toBe('write-failed');
-    expect(res.message).toBe(`${SHELL_IO_STRINGS.writeReasonOther}。`);
+    expect(res).toMatchObject({ message: `${SHELL_IO_STRINGS.writeReasonOther}。` });
     expect(disk.size).toBe(0);
   });
 
