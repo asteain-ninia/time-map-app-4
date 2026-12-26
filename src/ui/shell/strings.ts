@@ -100,7 +100,7 @@ export const APP_STRINGS = {
   shortcutBusyTool: (label: string): string =>
     `「${label}」は現在使用できません。ツールの作業中です。確定するか Esc キーで中止してから、もう一度実行してください。`,
   /**
-   * つまみに焦点があるあいだの断り（B404 の残り）。止めるのは決まりどおりで、
+   * つまみに焦点があるあいだの断り。止めるのは決まりどおりで、
    * 出口は Escape で焦点を外すこと（つまみからは Escape で抜けられる）。
    */
   shortcutBusySlider: (label: string): string =>
@@ -370,13 +370,13 @@ export const STATUS_STRINGS = {
   undoUnavailable: '元に戻す: 不可',
   undoLocked: '元に戻す: 閲覧のみ',
   historyViewOnly: '現在は「閲覧のみ」です。元に戻す・やり直すには編集ロックを解除してください。',
-  /** 読むだけでも、戻す物・やり直す物が無ければ鍵の案内はしない（B407 の残り）。 */
+  /** 読むだけでも、戻す物・やり直す物が無ければ鍵の案内はしない。 */
   undoNothing: '元に戻せる操作はありません。',
   redoNothing: 'やり直せる操作はありません。',
   /** 測量の線の［戻す］が見えている間のやり直し。［戻す］と取り違えないよう分けて言う。 */
   redoViewOnlyWithSurveyRestore:
     'やり直すには編集ロックを解除してください。測量の線だけは、横の［戻す］で戻せます。',
-  /** 読むだけのときに編集の打鍵（Delete・F2・Shift+F など）を断る文（B407 の残り）。 */
+  /** 読むだけのときに編集の打鍵（Delete・F2・Shift+F など）を断る文。 */
   viewOnlyRefusal: '現在は「閲覧のみ」です。編集するには編集ロックを解除してください。',
   undoAvailable: '元に戻す: 可 Ctrl+Z',
   undoAvailablePrefix: '元に戻せます: ',

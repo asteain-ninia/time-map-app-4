@@ -328,7 +328,7 @@ export interface KeyboardOwnership {
   /** 打ちかけの無い欄でも大域へ通さないコマンド（B405。`useShortcuts` の同名の口へ渡す）。 */
   readonly editablePassthroughBlocked: ReadonlySet<CommandId> | undefined;
   readonly onSuspendedShortcut: (id: CommandId, stroke: ToolKeyStroke) => void;
-  /** つまみに焦点があって止めた打鍵の理由を出す（B404 の残り）。 */
+  /** つまみに焦点があって止めた打鍵の理由を出す。 */
   readonly onSliderShortcut: (id: CommandId) => void;
   readonly setMenuBarOpen: Dispatch<SetStateAction<boolean>>;
   readonly setRailMenuOpen: Dispatch<SetStateAction<boolean>>;
@@ -507,7 +507,7 @@ export function useKeyboardOwnership({
     [statusMessageStore],
   );
   /**
-   * **つまみに焦点があって止めた打鍵の理由を出す**（B404 の残り）。
+   * **つまみに焦点があって止めた打鍵の理由を出す**。
    *
    * 止めるのは決まりどおり（触っているつもりで背後の地物が消える事故を防ぐ）で、
    * 理由が出ないことだけが残っていた。出口は Escape で焦点を外すこと。

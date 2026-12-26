@@ -191,7 +191,7 @@ export function refusesSavingTogether(reason: IntervalRejectReason): boolean {
  * 理由で断ったときで、どれも、板で［削除］を押しても確定が必ず同じ理由で断る形である（予告と確定が同じ答えを出す。
  * 教訓 5.26）。ほかの理由は undefined（板を開き、確定が言う）。
  *   - 消しても記録が変わらない（`deleteChangesNothing`）。
- *   - 消すと、下位領域の無い年へ集約地物の歴史の錨が広がる（`aggregateWithoutChildren`。B74 の直し残し 6-d）。
+ *   - 消すと、下位領域の無い年へ集約地物の歴史の錨が広がる（`aggregateWithoutChildren`）。
  *   - 消すと、上位領域がこの地物の下に居る年へ 1 つ前の歴史の錨の所属が広がる（`parentBelowSelf`。B346）。
  *   - 消すと、1 枚の面の年の上位領域を集約地物 ＋ 直轄領に作り替えられない（`parentLeafWithChildren`。問 2 の段 Q2-12a）。
  */

@@ -132,7 +132,7 @@ export function blocksGlobalShortcuts(target: EditableTargetDescriptor | null): 
 }
 
 /**
- * **文字は打たないのに大域の打鍵を遮っている control**（つまみ。B404 の残り）。
+ * **文字は打たないのに大域の打鍵を遮っている control**（つまみ）。
  *
  * 文字の欄は打鍵を自分の文字編集で受けているので、止めても黙ってよい。
  * つまみは Delete・Ctrl+Z・年送りを自分では受けないので、止めたら理由を

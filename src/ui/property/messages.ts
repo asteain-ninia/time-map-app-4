@@ -405,7 +405,7 @@ export const PROPERTY_STRINGS = {
     `${from}以降は、${from}直前の下位領域を合わせた形をコピーした末端地物として継続します。形は${from}に移動すると編集できます。`,
   /**
    * 存続期間を直せない理由（`interval-edit.ts` の `intervalRejectionMessage`。前に `intervalEditFailedPrefix` が付く）:
-   * 集約地物の歴史の錨が、同じ地物が末端地物として居た年などへ広がり、そこに下位領域が居ない（B74 の直し残し 6-d）。
+   * 集約地物の歴史の錨が、同じ地物が末端地物として居た年などへ広がり、そこに下位領域が居ない。
    * `from` は下位領域の無い集約地物になる最初の年。
    */
   intervalAggregateWithoutChildren: (from: string, thatTime: string): string =>
