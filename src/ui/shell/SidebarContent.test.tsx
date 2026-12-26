@@ -387,6 +387,35 @@ describe('SidebarContent — HB-3 wiring', () => {
     expect(document.activeElement?.getAttribute('data-history-row-index')).toBe('40');
   });
 
+  it.each([
+    ['行の境目ちょうど', 0, 39, 40],
+    // 画面の拡大率によっては、境目で止めても 1px 未満の端数が残る。
+    ['行の境目から 1px 未満', 0.4, 39, 40],
+    ['行の途中', LEDGER_ROW_HEIGHT / 2, 40, 41],
+  ])('B905: 通史の一覧を%sで止めて一覧で矢印を押すと、↑はすぐ上の行、↓は見えている先頭の行へ移る', (_label, offset, up, down) => {
+    let root = emptyProject();
+    for (let i = 0; i < 80; i += 1) root = withLeaf(root, squareLeaf(`f-${String(i)}`, `記録${String(i)}`, i % 40, 0), 1000 + i);
+    renderWith(root);
+    fireEvent.click(screen.getByTestId('list-mode-history'));
+    const scroller = screen.getByTestId('ledger-scroller');
+    for (const [key, index] of [['ArrowUp', up], ['ArrowDown', down]] as const) {
+      scroller.scrollTop = LEDGER_ROW_HEIGHT * 40 + offset;
+      fireEvent.scroll(scroller);
+      act(() => scroller.focus());
+      fireEvent.keyDown(scroller, { key });
+      expect(document.activeElement, key).toHaveAttribute('data-history-row-index', String(index));
+    }
+  });
+
+  it('B905: 通史の一覧の先頭で ↑ を押すと、先頭の行で押したときと同じく絞り込み欄へ移る', () => {
+    renderWith(withLeaf(emptyProject(), squareLeaf('f-a', '記録'), 1000));
+    fireEvent.click(screen.getByTestId('list-mode-history'));
+    const scroller = screen.getByTestId('ledger-scroller');
+    act(() => scroller.focus());
+    fireEvent.keyDown(scroller, { key: 'ArrowUp' });
+    expect(screen.getByTestId('unified-list-filter')).toHaveFocus();
+  });
+
   it('B170: 通史の絞り込みで変換中・修飾キー付き・結果なしなら焦点を移さない', () => {
     renderWith(withLeaf(emptyProject(), squareLeaf('f-a', '記録'), 1000));
     fireEvent.click(screen.getByTestId('list-mode-history'));
