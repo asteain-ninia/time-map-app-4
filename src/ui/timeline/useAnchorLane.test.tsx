@@ -21,6 +21,7 @@ import { timePointYear } from '../../domain/time/time-point';
 import { featuresAt } from '../live-lookup';
 import { estimateAnchorFileBytes, formatApproximateBytes } from '../property/edit-plan';
 import { EDIT_PLAN_STRINGS } from '../property/edit-plan-strings';
+import { EDIT_MODE } from '../state/session';
 import { createSessionStore, TIME_CHANGE_SOURCE } from '../state/store';
 import { resolveGoverningSeries } from '../time/governing-series';
 import { viewFromTimePoints } from '../time/timebar';
@@ -122,12 +123,20 @@ describe('useAnchorLane — 下位領域の時間軸は自分の系列を描く'
   it('B315: 歴史の錨の効いていない年に選んでから居る年へ動かしても、編集の時刻の表示が規模を添える', () => {
     const { store, unmount } = renderLane(project(), 1150);
     unmount();
+    act(() => store.getState().setMode(EDIT_MODE.Edit));
     render(<Timeline store={store} getRoot={() => store.getState().domain} />);
     act(() => store.getState().setCurrentTime(timePointYear(1250), TIME_CHANGE_SOURCE.NumericJump));
     const size = resolveGoverningSeries(store.getState().domain, C, timePointYear(1250), calendar)!.effectiveSize!;
     expect(screen.getByTestId('rail-edit-time-note').textContent).toBe(
       EDIT_PLAN_STRINGS.noteNewAnchorWithCost(formatApproximateBytes(estimateAnchorFileBytes(size))),
     );
+  });
+
+  it('B776: 「閲覧のみ」のときは、編集の時刻の表示が、表示している歴史の錨を言う', () => {
+    const { store, unmount } = renderLane(project(), 1250);
+    unmount();
+    render(<Timeline store={store} getRoot={() => store.getState().domain} />);
+    expect(screen.getByTestId('rail-edit-time-note').textContent).toBe(EDIT_PLAN_STRINGS.noteViewing('1200年'));
   });
 
   it('B58・B31: 下位領域で「この年に歴史の錨を作成」を押すと、時間軸に印が 1 本増える', () => {

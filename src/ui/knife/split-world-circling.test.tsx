@@ -24,6 +24,7 @@ import {
   SPLIT_REJECT,
   toEditProposal,
 } from '../../domain/knife/index';
+import { SPLIT_REJECT_TEXT } from '../../domain/knife/messages';
 import { createVertexStore, getVertex } from '../../domain/vertex';
 import { resolveWorldArea, shapeAreaKm2 } from '../../domain/world-ring/recorded-shape';
 import { sameWorldLand, worldOverlapDeg2 } from '../../domain/world-ring/world-land';
@@ -306,8 +307,8 @@ describe('世界を一周する輪郭を持つ面で、［分断線を確定］�
     expect(refusal(A, over, true)).toContain('自己交差');
   });
 
-  it('普通の面と、一周しない線の自己交差は、今までの文のままである', () => {
-    expect(refusal(PLAIN_FACE, [[10, 10], [30, 10]], false)).toContain('延長した線');
+  it('普通の面でも、面の外まで描く案内をする（B772）。一周しない線の自己交差は、自己交差と言う', () => {
+    expect(refusal(PLAIN_FACE, [[10, 10], [30, 10]], false)).toBe(SPLIT_REJECT_TEXT.doesNotPierce);
     expect(refusal(A, [[10, 50], [30, 80], [10, 80], [30, 50]], false)).toContain('自己交差');
   });
 });

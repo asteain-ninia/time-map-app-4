@@ -126,6 +126,22 @@ describe('保存の行き先 — 設計書 §D.3 の表', () => {
     expect(p.reason).toBeNull();
   });
 
+  it('B776: 「閲覧のみ」のときは、編集すると言わず、どの歴史の錨を表示しているかを言う', () => {
+    const viewing = (year: number, series: AnchorSeries | null, featurePresent = true) =>
+      decideEditPlan({
+        currentTime: timePointYear(year),
+        series,
+        featurePresent,
+        calendar: cal,
+        viewOnly: true,
+      }).badgeNote;
+    expect(viewing(1200, seriesAt(0, 1200))).toBe('1200年の歴史の錨を表示しています');
+    expect(viewing(1300, seriesAt(0, 1200))).toBe('1200年の歴史の錨を表示しています');
+    expect(viewing(1300, null)).toBe('歴史の錨を表示しています');
+    // 存在しない年の文は、編集できるときと同じ。
+    expect(viewing(1300, seriesAt(1400), false)).toBe('この年にはまだ存在しません');
+  });
+
   it('②錨は無いが地物はいる ⇒ その年に錨を作る（押せる。文言が上書きと違う）', () => {
     const p = plan({ time: timePointYear(1200), series: seriesAt(0) });
     expect(p.kind).toBe(EDIT_PLAN_KIND.NewAnchor);

@@ -126,6 +126,8 @@ export interface DraftDiscardConfirmProps {
   readonly reason: DiscardReason;
   /** 打ちかけの頂点の数（文言に出す）。 */
   readonly vertexCount: number;
+  /** 形を確定した後に失うものの文（`DRAFT_DISCARD_STRINGS.held`）。点を打っている間は渡さない。 */
+  readonly held?: string | undefined;
   readonly onKeep: () => void;
   readonly onDiscard: () => void;
 }
@@ -135,7 +137,7 @@ export interface DraftDiscardConfirmProps {
  * クリックが下の入力ブリッジに届く（上の注記 1）。
  */
 export function DraftDiscardConfirm(props: DraftDiscardConfirmProps): JSX.Element {
-  const { idPrefix, reason, vertexCount, onKeep, onDiscard } = props;
+  const { idPrefix, reason, vertexCount, held, onKeep, onDiscard } = props;
   const titleId = `${idPrefix}-confirm-title`;
   return (
     <div className="draft-discard-modal-root" data-testid={`${idPrefix}-confirm-root`}>
@@ -151,7 +153,7 @@ export function DraftDiscardConfirm(props: DraftDiscardConfirmProps): JSX.Elemen
           {DRAFT_DISCARD_STRINGS.title}
         </h3>
         <p className="draft-discard-dialog__body">
-          {DRAFT_DISCARD_STRINGS.message(vertexCount, reason)}
+          {DRAFT_DISCARD_STRINGS.message(vertexCount, reason, held)}
         </p>
         <div className="draft-discard-dialog__footer">
           <button type="button" data-testid={`${idPrefix}-no`} onClick={onKeep}>
@@ -183,6 +185,7 @@ export interface DraftGuardBoard {
 export function DraftGuardConfirm(props: {
   readonly idPrefix: string;
   readonly guard: DraftGuardBoard;
+  readonly held?: string | undefined;
 }): JSX.Element | null {
   const { guard } = props;
   if (guard.pending === null) return null;
@@ -191,6 +194,7 @@ export function DraftGuardConfirm(props: {
       idPrefix={props.idPrefix}
       reason={guard.pending}
       vertexCount={guard.vertexCount}
+      held={props.held}
       onKeep={guard.keep}
       onDiscard={guard.discard}
     />
