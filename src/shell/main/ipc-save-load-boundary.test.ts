@@ -27,9 +27,10 @@ function makeSaveReq(baseMapImage: Uint8Array): SaveRequest {
 describe('保存要求の形', () => {
   it('オブジェクトでない保存要求は、例外ではなく形式不正として断る', () => {
     for (const bad of [null, undefined, 42, 'save']) {
-      expect(validateSaveRequest(bad as unknown as SaveRequest)).toBe(
-        SHELL_MAIN_STRINGS.saveRequestInvalid,
-      );
+      expect(validateSaveRequest(bad as unknown as SaveRequest)).toEqual({
+        ok: false,
+        message: SHELL_MAIN_STRINGS.saveRequestInvalid,
+      });
     }
   });
 });
@@ -42,24 +43,24 @@ describe('保存の大きさの上限ちょうど', () => {
     );
     const req = makeSaveReq(new Uint8Array(manifestBytes));
     expect(
-      validateSaveRequest(req, { maxEntryBytes: manifestBytes, maxTotalBytes: 1_000_000 }),
-    ).toBeNull();
+      validateSaveRequest(req, { maxEntryBytes: manifestBytes, maxTotalBytes: 1_000_000 }).ok,
+    ).toBe(true);
   });
 
   it('マニフェストがエントリ上限ちょうどなら通る', () => {
     const req = makeSaveReq(new Uint8Array(0));
     const manifestBytes = Buffer.byteLength(JSON.stringify(req.manifest), 'utf8');
     expect(
-      validateSaveRequest(req, { maxEntryBytes: manifestBytes, maxTotalBytes: 1_000_000 }),
-    ).toBeNull();
+      validateSaveRequest(req, { maxEntryBytes: manifestBytes, maxTotalBytes: 1_000_000 }).ok,
+    ).toBe(true);
   });
 
   it('合計が合計上限ちょうどなら通る', () => {
     const req = makeSaveReq(new Uint8Array(60));
     const manifestBytes = Buffer.byteLength(JSON.stringify(req.manifest), 'utf8');
     expect(
-      validateSaveRequest(req, { maxEntryBytes: 100_000, maxTotalBytes: manifestBytes + 60 }),
-    ).toBeNull();
+      validateSaveRequest(req, { maxEntryBytes: 100_000, maxTotalBytes: manifestBytes + 60 }).ok,
+    ).toBe(true);
   });
 });
 
