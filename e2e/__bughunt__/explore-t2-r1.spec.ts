@@ -74,6 +74,7 @@ import {
   squareCorners,
   placeVertices,
   listedFeatureCount,
+  tryCommitSquareFace,
 } from '../helpers';
 import { SCENE_MARGIN, fitHalf, placeSquareScene, worldBand } from './scene-layout';
 import { commitExplorationFace } from './explore-add-flow';
@@ -242,55 +243,6 @@ async function checkAnchorOrdering(page: Page, where: string): Promise<void> {
   }
 }
 
-async function commitFace(
-  page: Page,
-  cx: number,
-  cy: number,
-  half: number,
-  opts?: { readonly chooseLastParent?: boolean; readonly name?: string },
-): Promise<'committed' | 'rejected' | 'conflict'> {
-  await armAddAreaTool(page);
-  await placeVertices(page, squareCorners(cx, cy, half));
-  const vcText = ((await page.getByTestId('add-vertex-count').textContent()) ?? '').trim();
-  if (vcText !== '4') record('add-vertex-drop', `expected 4 vertices, got ${vcText}`);
-  const complete = page.getByTestId('add-complete');
-  if (!(await complete.isEnabled().catch(() => false))) {
-    record('add-complete-disabled', `complete disabled (vertices=${vcText}) at (${Math.round(cx)},${Math.round(cy)})`);
-    await page.getByTestId('add-cancel').click().catch(() => undefined);
-    return 'rejected';
-  }
-  await complete.click();
-  if ((await page.getByTestId('add-rejected').count()) > 0) {
-    const m = ((await page.getByTestId('add-rejected').textContent()) ?? '').trim();
-    record('add-rejected', `add rejected before save: ${m}`);
-    await page.getByTestId('add-rejected-dismiss').click().catch(() => undefined);
-    return 'rejected';
-  }
-  if (opts?.chooseLastParent) {
-    const parent = page.getByTestId('add-parent');
-    if ((await parent.count()) > 0) {
-      const optionVals = await parent.locator('option').evaluateAll((els) =>
-        (els as HTMLOptionElement[]).map((o) => o.value).filter((v) => v !== ''),
-      );
-      const last = optionVals[optionVals.length - 1];
-      if (last !== undefined) await parent.selectOption(last).catch(() => undefined);
-      else record('add-parent-no-option', 'add-parent had no selectable (non-root) option');
-    } else {
-      record('add-parent-missing', 'add-parent select not present for a face add');
-    }
-  }
-  if (opts?.name !== undefined) await page.getByTestId('add-name').fill(opts.name).catch(() => undefined);
-  await page.getByTestId('add-save').click();
-  await page.waitForTimeout(180);
-  if ((await page.getByTestId('conflict-modal-root').count()) > 0) return 'conflict';
-  try {
-    await expect(page.getByTestId('app-active-feature')).toHaveText(/\S/, { timeout: 6000 });
-  } catch {
-    record('add-no-selection', 'active-feature empty after add commit (no conflict modal)');
-  }
-  return 'committed';
-}
-
 async function armEditTool(page: Page, tool: string): Promise<boolean> {
   await leaveViewMode(page);
   const btn = page.getByTestId(`tool-edit.${tool}`);
@@ -421,7 +373,7 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
       const halves: number[] = [];
       for (; level < DEPTH; level += 1) {
         halves.push(half);
-        const res = await commitFace(page, nest.cx, nest.cy, half, { chooseLastParent: level > 0, name: `t2-L${level}` });
+        const res = await tryCommitSquareFace(page, record, nest.cx, nest.cy, half, { chooseLastParent: level > 0, name: `t2-L${level}` });
         if (res !== 'committed') {
           record('nest-stop', `level ${level} (half=${half}) outcome=${res}`);
           break;
@@ -504,12 +456,12 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
       const rpCx = rpScene.cx;
       const rpCy = rpScene.cy;
       const rpChildHalf = Math.max(12, Math.round((36 * rpHalf) / 150));
-      const rpParent = await commitFace(page, rpCx, rpCy, rpHalf, { name: 't2-rp-parent' });
+      const rpParent = await tryCommitSquareFace(page, record, rpCx, rpCy, rpHalf, { name: 't2-rp-parent' });
       if (rpParent === 'conflict') await page.getByTestId('conflict-cancel').click().catch(() => undefined);
       const rpChildPt: readonly [number, number] = [rpCx, rpCy];
       let rpChild: 'committed' | 'rejected' | 'conflict' = 'rejected';
       if (rpParent === 'committed') {
-        rpChild = await commitFace(page, rpChildPt[0], rpChildPt[1], rpChildHalf, { chooseLastParent: true, name: 't2-rp-child' });
+        rpChild = await tryCommitSquareFace(page, record, rpChildPt[0], rpChildPt[1], rpChildHalf, { chooseLastParent: true, name: 't2-rp-child' });
         if (rpChild === 'conflict') await page.getByTestId('conflict-cancel').click().catch(() => undefined);
       }
       await shot(page, 'reparent-built');
@@ -627,7 +579,7 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
       const my = mScene.cy;
       // 結合で左右の半分を選ぶクリックは、割れた辺の左右に half の半分ほど入った点。
       const mPick = Math.max(6, Math.round(mHalf * 0.42));
-      const mBase = await commitFace(page, mx, my, mHalf, { name: 't2-merge-base' });
+      const mBase = await tryCommitSquareFace(page, record, mx, my, mHalf, { name: 't2-merge-base' });
       if (mBase === 'conflict') await page.getByTestId('conflict-cancel').click().catch(() => undefined);
       await shot(page, 'merge-base');
       if (mBase === 'committed') {
@@ -698,7 +650,7 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
       let placed = 0;
       for (let r = 0; r < ROWS; r += 1) {
         for (let c = 0; c < COLS; c += 1) {
-          const res = await commitFace(page, gx0 + c * STEP, gy0 + r * STEP, HALF, { name: `t2-grid-${r}-${c}` });
+          const res = await tryCommitSquareFace(page, record, gx0 + c * STEP, gy0 + r * STEP, HALF, { name: `t2-grid-${r}-${c}` });
           if (res === 'committed') placed += 1;
           else if (res === 'conflict') await page.getByTestId('conflict-cancel').click().catch(() => undefined);
         }
@@ -846,7 +798,7 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
       const mx = mScene.cx;
       const my = mScene.cy;
       const mPick = Math.max(6, Math.round(mHalf * 0.45));
-      const base = await commitFace(page, mx, my, mHalf, { name: 'iso-merge-base' });
+      const base = await tryCommitSquareFace(page, record, mx, my, mHalf, { name: 'iso-merge-base' });
       expect(base).toBe('committed');
       let splitOk = false;
       if (await armEditTool(page, 'knife')) {
@@ -1041,8 +993,8 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
       };
 
       // Commit two faces so we have undoable history.
-      await commitFace(page, cx - 120, cy, 60, { name: 'mr-a' });
-      await commitFace(page, cx + 120, cy, 60, { name: 'mr-b' });
+      await tryCommitSquareFace(page, record, cx - 120, cy, 60, { name: 'mr-a' });
+      await tryCommitSquareFace(page, record, cx + 120, cy, 60, { name: 'mr-b' });
       const afterCommits = await count();
       rec('mr-after-commits', `count=${afterCommits}`);
 
@@ -1117,7 +1069,7 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
         name: 'na-parent',
       });
       const naChildHalf = Math.max(12, Math.round((50 * naHalf) / 180));
-      const parent = await commitFace(page, naScene.cx, naScene.cy, naHalf, { name: 'na-parent' });
+      const parent = await tryCommitSquareFace(page, record, naScene.cx, naScene.cy, naHalf, { name: 'na-parent' });
       rec('na-parent', `parent outcome=${parent}`);
 
       // Child strictly INSET (half=50, well inside the 180 parent), choosing the

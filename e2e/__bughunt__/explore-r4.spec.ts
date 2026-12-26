@@ -27,13 +27,12 @@ import { dirname, resolve } from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 
 import {
-  answerDraftDiscardIfAsked,
   launchApp,
   leaveViewMode,
-  armAddAreaTool,
   squareCorners,
-  placeVertices,
   listedFeatureCount,
+  returnToViewModeRecording,
+  commitSquareFaceRecording,
 } from '../helpers';
 import { assertClickable, maxFeasibleHalf, placeSquareScene } from './scene-layout';
 
@@ -107,22 +106,6 @@ async function activeFeature(page: Page): Promise<string> {
   return t;
 }
 
-async function goView(page: Page): Promise<void> {
-  const v = page.getByTestId('mode-view');
-  if ((await v.getAttribute('aria-pressed')) !== 'true') {
-    await v.click().catch(() => undefined);
-    // **鍵を閉じようとしたら「捨てますか」を聞かれることがある**（増分 5 の手直し
-    // 2 回目 / 設計書 §D.4.1 の 3）。答えるまで鍵は閉じず、板は背面を覆うので
-    // メニューにも手が届かない。この関数の役目は「読むだけへ行くこと」なので、
-    // 聞かれたら「捨てる」と答えて先へ進む（判定は共有ヘルパ 1 本を通す）。
-    await answerDraftDiscardIfAsked(page, 'yes');
-  }
-  await page
-    .getByTestId('add-input-layer')
-    .waitFor({ state: 'detached', timeout: 4000 })
-    .catch(() => record('overlay-stuck', 'add-input-layer still attached after returning to View'));
-}
-
 async function armEditTool(page: Page, toolId: string): Promise<boolean> {
   await leaveViewMode(page);
   const tool = page.getByTestId(`tool-${toolId}`);
@@ -155,8 +138,7 @@ async function handleConflictModalIfPresent(page: Page): Promise<boolean> {
   return true;
 }
 
-// Commit one square face given a centre + half-size in screen px. Optionally pick
-// a parent (FR-77 aggregation). Returns the committed feature id ('' if unresolved).
+// 面を 1 つ確定し、選択中の地物の id を返す（選択が無ければ ''）。
 async function commitFace(
   page: Page,
   cx: number,
@@ -164,41 +146,7 @@ async function commitFace(
   half: number,
   parentIndex?: number,
 ): Promise<string> {
-  await armAddAreaTool(page);
-  await placeVertices(page, squareCorners(cx, cy, half));
-  const vc = page.getByTestId('add-vertex-count');
-  const vcText = (await vc.textContent())?.trim();
-  if (vcText !== '4') record('add-vertex-drop', `expected 4 vertices, got ${vcText}`);
-  const complete = page.getByTestId('add-complete');
-  await expect(complete).toBeEnabled();
-  await complete.click();
-  if (parentIndex !== undefined) {
-    const parentSel = page.getByTestId('add-parent');
-    if ((await parentSel.count()) > 0) {
-      try {
-        await parentSel.selectOption({ index: parentIndex });
-      } catch (e) {
-        record('parent-select-fail', String(e));
-      }
-    }
-  }
-  if ((await page.getByTestId('add-rejected').count()) > 0) {
-    const m = ((await page.getByTestId('add-rejected').textContent()) ?? '').trim();
-    record('add-rejected', `add rejected before save: ${m}`);
-  }
-  await page.getByTestId('add-save').click();
-  // 追加の保存は 1 コマ遅れて走る（B39 の直しで進行表示を掛けた）。素性欄が閉じる（＝保存が
-  // 走り終えて、確定したか重なりの板で止まった）のを待ってから板の有無を見る。
-  await page
-    .getByTestId('add-property-form')
-    .waitFor({ state: 'detached', timeout: 8000 })
-    .catch(() => record('add-form-stuck', 'property form still open after save'));
-  await handleConflictModalIfPresent(page);
-  try {
-    await expect(page.getByTestId('app-active-feature')).toHaveText(/\S/, { timeout: 8000 });
-  } catch {
-    record('add-no-selection', 'active-feature empty after add commit');
-  }
+  await commitSquareFaceRecording(page, record, cx, cy, half, parentIndex, handleConflictModalIfPresent);
   return activeFeature(page);
 }
 
@@ -206,7 +154,7 @@ async function clickMenuCommand(page: Page, menu: string, commandId: string): Pr
   // The add/knife overlays (app-shell-overlay) capture pointer events and would
   // intercept a menu click; return to View so the menubar is reachable (same
   // live導線 a user takes — you cannot open a menu through an armed tool overlay).
-  await goView(page);
+  await returnToViewModeRecording(page, record);
   await page.getByTestId(`menu-${menu}`).click();
   const items = page.getByTestId(`menu-items-${menu}`);
   if (!(await items.isVisible().catch(() => false))) {
@@ -397,7 +345,7 @@ test.describe('BUGHUNT R4 — knife split / merge / anchor ordering / save-load 
       if (unsaved1 !== 'あり') record('dirty-not-set', `after adds unsaved=${unsaved1} (expected あり)`);
 
       // --- File menu reachability (do NOT click — native dialogs block) --------
-      await goView(page);
+      await returnToViewModeRecording(page, record);
       await page.getByTestId('menu-file').click();
       const fileItems = page.getByTestId('menu-items-file');
       if (await fileItems.isVisible().catch(() => false)) {
@@ -416,7 +364,7 @@ test.describe('BUGHUNT R4 — knife split / merge / anchor ordering / save-load 
       await shot(page, 'file-menu');
 
       // --- Cross-view parity baseline ------------------------------------------
-      await goView(page);
+      await returnToViewModeRecording(page, record);
       await showSidebarTab(page, 'features');
       const list0 = await featureListCount(page);
       const diag0 = await diagFeatureCount(page);
@@ -527,7 +475,7 @@ test.describe('BUGHUNT R4 — knife split / merge / anchor ordering / save-load 
         await shot(page, 'knife-done');
 
         // Cross-view parity after a (possible) split: count should be consistent.
-        await goView(page);
+        await returnToViewModeRecording(page, record);
         await showSidebarTab(page, 'features');
         const listAfterKnife = await featureListCount(page);
         const diagAfterKnife = await diagFeatureCount(page);
@@ -545,7 +493,7 @@ test.describe('BUGHUNT R4 — knife split / merge / anchor ordering / save-load 
           await page.waitForTimeout(200);
           await handleConflictModalIfPresent(page);
           await checkCamera(page, 'undo-split');
-          await goView(page);
+          await returnToViewModeRecording(page, record);
           await showSidebarTab(page, 'features');
           const listUndoKnife = await featureListCount(page);
           const diagUndoKnife = await diagFeatureCount(page);
@@ -584,7 +532,7 @@ test.describe('BUGHUNT R4 — knife split / merge / anchor ordering / save-load 
         // Look for a merge confirm affordance; if none, the tool may merge on
         // selection. Either way, gate the outcome via cross-view parity.
         await handleConflictModalIfPresent(page);
-        await goView(page);
+        await returnToViewModeRecording(page, record);
         await showSidebarTab(page, 'features');
         const listAfterMerge = await featureListCount(page);
         const diagAfterMerge = await diagFeatureCount(page);
@@ -601,7 +549,7 @@ test.describe('BUGHUNT R4 — knife split / merge / anchor ordering / save-load 
       // ANCHOR SERIES ORDERING — select a feature, scrub time, add anchors via
       // edit, and gate the anchor-list rows for ascending / non-overlapping order.
       // =========================================================================
-      await goView(page);
+      await returnToViewModeRecording(page, record);
       await showSidebarTab(page, 'features');
       const rows = page.locator('[data-testid^="feature-list-item-"]');
       if ((await rows.count()) > 0) {
@@ -633,7 +581,7 @@ test.describe('BUGHUNT R4 — knife split / merge / anchor ordering / save-load 
       // =========================================================================
       // DEEP METAMORPHIC: time forward∘back identity + undo/op∘redo identity.
       // =========================================================================
-      await goView(page);
+      await returnToViewModeRecording(page, record);
       const fwd2 = page.getByRole('button', { name: '1年後へ進む' });
       const back2 = page.getByRole('button', { name: '1年前へ戻る' });
       const cur = page.getByTestId('timeline-current');
@@ -651,7 +599,7 @@ test.describe('BUGHUNT R4 — knife split / merge / anchor ordering / save-load 
       const canUndo3 = page.getByTestId('app-can-undo');
       const canRedo3 = page.getByTestId('app-can-redo');
 
-      await goView(page);
+      await returnToViewModeRecording(page, record);
       await showSidebarTab(page, 'features');
       const countBeforeUndo = await featureListCount(page);
       await leaveViewMode(page);
@@ -677,7 +625,7 @@ test.describe('BUGHUNT R4 — knife split / merge / anchor ordering / save-load 
         await activeFeature(page);
       }
       // Metamorphic: a full undo→redo cycle should restore the feature count.
-      await goView(page);
+      await returnToViewModeRecording(page, record);
       await showSidebarTab(page, 'features');
       const countAfterRedo = await featureListCount(page);
       if (undos > 0 && undos === redos && countAfterRedo !== countBeforeUndo) {
