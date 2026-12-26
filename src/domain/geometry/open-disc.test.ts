@@ -27,6 +27,17 @@ describe('ほかの面を全部除いた土地に収まる円', () => {
     expect(openDiscDeg2(holed, [])).toBeLessThanOrEqual(Math.PI * 0.25 + 1e-9);
   });
 
+  it('外周の外へ出ている穴の中を、面の中と読まない', () => {
+    const cover = [box(-1, -1, 11, 11)];
+    const outside: GeoMultiPolygon = [[...box(0, 0, 10, 10)[0]!, ...box(20, 0, 30, 10)[0]!]];
+    const across: GeoMultiPolygon = [[...box(0, 0, 10, 10)[0]!, ...box(5, -5, 15, 15)[0]!]];
+    expect(openDiscDeg2(outside, cover)).toBe(0);
+    expect(openDiscDeg2(across, cover)).toBe(0);
+    // 穴が 2 つ重なっていても、重なりの中は面の中ではない。
+    const twoHoles: GeoMultiPolygon = [[...box(0, 0, 10, 10)[0]!, ...box(-1, -1, 7, 11)[0]!, ...box(3, -1, 11, 11)[0]!]];
+    expect(openDiscDeg2(twoHoles, [])).toBe(0);
+  });
+
   it('ほかの面の、輪が自分と重なって 2 重に囲む所と、穴の中も、覆われていると読む', () => {
     // 外周が (3,3)-(7,7) を 2 重にまわる。
     const twice: GeoMultiPolygon = [[ring([[-1, -1], [11, -1], [11, 11], [-1, 11], [-1, 3], [7, 3], [7, 7], [3, 7], [3, -1]])]];
@@ -50,6 +61,28 @@ describe('ほかの面を全部除いた土地に収まる円', () => {
       }
     }
     expect(openDiscDeg2(folded(175, 0, 185, 10), [box(-190, -1, -170, 11)])).toBe(0);
+  });
+
+  // 片と穴をでたらめに置く（穴が外周の外へ出る形・片どうしが重なる形を含む）。
+  it('穴や片の置き方が壊れていても、見つけた円の広さは、本当に残る土地の広さを超えない', () => {
+    const boxArb = fc.tuple(fc.nat(9), fc.nat(9), fc.integer({ min: 1, max: 8 }), fc.integer({ min: 1, max: 8 }));
+    const pieceArb = fc.record({ outer: boxArb, holes: fc.array(boxArb, { maxLength: 3 }) });
+    type Box = readonly [number, number, number, number];
+    const holds = ([x, y, w, h]: Box, i: number, j: number): boolean => i >= x && i < x + w && j >= y && j < y + h;
+    const ringOf = ([x, y, w, h]: Box): WorldCoordinate[] => [...box(x, y, x + w, y + h)[0]![0]!];
+    let withLand = 0;
+    fc.assert(fc.property(fc.array(pieceArb, { minLength: 1, maxLength: 3 }), fc.array(boxArb, { maxLength: 4 }), (pieces, list) => {
+      let left = 0;
+      for (let i = 0; i < 18; i += 1) for (let j = 0; j < 18; j += 1) {
+        const own = pieces.some(({ outer, holes }) => holds(outer, i, j) && !holes.some((hole) => holds(hole, i, j)));
+        if (own && !list.some((other) => holds(other, i, j))) left += 1;
+      }
+      const within = pieces.map(({ outer, holes }) => [ringOf(outer), ...holes.map(ringOf)]);
+      const found = openDiscDeg2(within, list.map((other) => [[ringOf(other)]]));
+      expect(found).toBeLessThanOrEqual(left + 1e-9);
+      if (found > 0) withLand += 1;
+    }), { numRuns: 500 });
+    expect(withLand).toBeGreaterThan(50);
   });
 
   // 格子にそろった四角で、覆われていない升の数を数えて突き合わせる。

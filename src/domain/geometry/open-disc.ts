@@ -5,7 +5,7 @@
 // 残らないことを意味しない（細い土地や、線の掛からない土地は見つけられない）。
 //
 // ほかの面の内と外は、輪が自分と交わる面でも覆う側に倒して読む: 外周を何回まわるかと、線を何本横切ったかの、どちらかで
-// 内側なら覆う。穴は無いものとして覆う。
+// 内側なら覆う。穴は無いものとして覆う。`within` の穴の内側も、同じ読み方で面の外と読む。
 //
 // 記録の形は日付変更線の所で経度が折り返しているので、引き算（`promotion/subtract-across-seam.ts`）と同じ関数で、
 // 経度を連続した値に直して周をそろえてから読む。
@@ -59,6 +59,17 @@ function crossingsAt({ ends, south, north }: Outline, lat: number): { readonly x
   return crossings.sort((a, b) => a.x - b.x);
 }
 
+/** 緯度 `lat` の水平な線の上で、輪の内側（まわる回数か横切る本数の、どちらかで内側なら内側）へ入る所と出る所。 */
+function coverMarksAt(ring: Outline, lat: number): { readonly x: number; readonly own: number; readonly covered: number }[] {
+  let winding = 0;
+  return crossingsAt(ring, lat).flatMap(({ x, turn }, i) => {
+    const was = winding !== 0 || i % 2 === 1;
+    winding += turn;
+    const now = winding !== 0 || i % 2 === 0;
+    return was === now ? [] : [{ x, own: 0, covered: now ? 1 : -1 }];
+  });
+}
+
 /** 点から、いちばん近い辺までの距離の 2 乗。 */
 function nearestSquared({ ends }: Outline, x: number, y: number): number {
   let nearest = Infinity;
@@ -82,7 +93,8 @@ export function openDisc(
 ): { readonly deg2: number; readonly perimeter: number } {
   const ref = referenceLonForMultiPolygon(within);
   const aligned = alignMultiPolygon(within, ref);
-  const own = aligned.flatMap((polygon) => polygon.map(outlineOf));
+  const pieces = aligned.map((polygon) => polygon.map(outlineOf));
+  const own = pieces.flat();
   let perimeter = own.reduce((sum, ring) => sum + perimeterOf(ring), 0);
   const [south, north] = [Math.min(...own.map((r) => r.south)), Math.max(...own.map((r) => r.north))];
   const near: Outline[] = [];
@@ -98,27 +110,25 @@ export function openDisc(
   const spans: { readonly x: number; readonly y: number; readonly length: number }[] = [];
   for (let k = 0; k < SCAN_LINES; k += 1) {
     const y = south + ((k + 0.5) / SCAN_LINES) * (north - south);
-    // 線を西から東へたどり、面の中（own が奇数）にいて、覆う輪の数（covered）が 0 の区間を拾う。
-    const marks = own.flatMap((ring) => crossingsAt(ring, y).map(({ x }) => ({ x, own: 1, covered: 0 })));
-    for (const ring of near) {
-      let winding = 0;
-      crossingsAt(ring, y).forEach(({ x, turn }, i) => {
-        const was = winding !== 0 || i % 2 === 1;
-        winding += turn;
-        const now = winding !== 0 || i % 2 === 0;
-        if (was !== now) marks.push({ x, own: 0, covered: now ? 1 : -1 });
+    const covers = near.flatMap((ring) => coverMarksAt(ring, y));
+    // 片ごとに、線を西から東へたどり、外周の中（own が奇数）にいて、覆う輪の数（covered）が 0 の区間を拾う。その片の穴も
+    // 覆う輪として数える。全部の輪をまとめて数えると、穴が外周の外へ出ている壊れた記録で、面の外の穴の中を面の中と読む。
+    for (const [outer, ...holes] of pieces) {
+      const marks = [
+        ...crossingsAt(outer!, y).map(({ x }) => ({ x, own: 1, covered: 0 })),
+        ...holes.flatMap((ring) => coverMarksAt(ring, y)),
+        ...covers,
+      ].sort((a, b) => a.x - b.x);
+      let crossed = 0, covered = 0;
+      marks.forEach((mark, i) => {
+        crossed += mark.own;
+        covered += mark.covered;
+        const next = marks[i + 1];
+        if (next !== undefined && crossed % 2 === 1 && covered === 0) {
+          spans.push({ x: (mark.x + next.x) / 2, y, length: next.x - mark.x });
+        }
       });
     }
-    marks.sort((a, b) => a.x - b.x);
-    let crossed = 0, covered = 0;
-    marks.forEach((mark, i) => {
-      crossed += mark.own;
-      covered += mark.covered;
-      const next = marks[i + 1];
-      if (next !== undefined && crossed % 2 === 1 && covered === 0) {
-        spans.push({ x: (mark.x + next.x) / 2, y, length: next.x - mark.x });
-      }
-    });
   }
   let widest = 0;
   for (const { x, y, length } of spans.sort((a, b) => b.length - a.length).slice(0, TRIED_SPANS)) {
