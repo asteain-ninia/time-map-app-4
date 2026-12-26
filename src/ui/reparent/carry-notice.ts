@@ -167,8 +167,36 @@ export function nowhereLines(
 }
 
 /**
+ * 下位領域を全て失って、より古いどの年にも存在しなくなり、後の年から始まる集約地物の文（始まる年の古い順。存在しなくなる年・
+ * 始まる年・現れ方ごとに 1 文。無ければ空。B763）。
+ */
+export function startsLaterLines(
+  histories: readonly FeatureHistory[],
+  plans: readonly EmptiedParentPlan[],
+  features: readonly Feature[],
+  calendar: Calendar,
+): readonly string[] {
+  const nameOf = nameInYearOf(histories, features, calendar);
+  const groups = new Map<string, { readonly lost: string; readonly year: string; readonly asLeaf: boolean; readonly names: string[] }>();
+  const sorted = plans
+    .flatMap((p) => (p.startsLater === undefined ? [] : [{ id: p.featureId, lost: p.lost[0]!.start, ...p.startsLater }]))
+    .sort((a, b) => compare(a.at, b.at, calendar));
+  for (const { id, lost, at, asLeaf } of sorted) {
+    const [from, year] = [formatTimePoint(lost), formatTimePoint(at)];
+    const key = JSON.stringify([from, year, asLeaf]);
+    const group = groups.get(key) ?? { lost: from, year, asLeaf, names: [] };
+    groups.set(key, group);
+    const name = nameOf(id, lost);
+    if (!group.names.includes(name)) group.names.push(name);
+  }
+  return [...groups.values()].map((g) =>
+    REPARENT_STRINGS.previewStartsLater(g.names.join(REPARENT_TEXT.nameSeparator), g.lost, g.year, g.asLeaf),
+  );
+}
+
+/**
  * 下位領域を全て失う集約地物の予告の全部（合体（結合）と、形を無くす確定）。確定の年から存在しなくなるもの、どの年にも
- * 存在しなくなるもの（{@link nowhereLines}）、後の年に存在しなくなる・再び存在するもの（{@link emptiedParentLines}）の順。
+ * 存在しなくなるもの（{@link nowhereLines}）、後の年から始まるもの（{@link startsLaterLines}）、後の年に存在しなくなる・再び存在するもの（{@link emptiedParentLines}）の順。
  */
 export function emptiedNoticeLines(
   histories: readonly FeatureHistory[],
@@ -178,26 +206,27 @@ export function emptiedNoticeLines(
   calendar: Calendar,
 ): readonly string[] {
   const now = plans.flatMap((plan) =>
-    plan.emptiedAtStart && plan.nowhere === undefined
+    plan.emptiedAtStart && plan.nowhere === undefined && plan.startsLater === undefined
       ? features.filter((f) => f.id === plan.featureId).map(featureDisplayName)
       : [],
   );
   return [
     ...(now.length === 0 ? [] : [REPARENT_STRINGS.previewAutoRemoved(now.join(REPARENT_TEXT.nameSeparator), formatThisTime(at))]),
     ...nowhereLines(histories, plans, features, calendar),
+    ...startsLaterLines(histories, plans, features, calendar),
     ...emptiedParentLines(histories, plans, features, at, calendar),
   ];
 }
 
-/** 所属変更でどの年にも存在しなくなる集約地物（{@link reparentNowhereNotice}）。 */
-export interface ReparentNowhereNotice {
+/** 所属変更で下位領域を全て失い、「この年から存在しなくなります」とは別の文で言う集約地物（{@link reparentEmptiedNotice}）。 */
+export interface ReparentEmptiedNotice {
   /** その集約地物。確定の年から存在しなくなる文では言わない。 */
   readonly ids: ReadonlySet<FeatureId>;
   readonly lines: readonly string[];
 }
 
-/** `at` に `targetIds` を `destination` へ移すと、どの年にも存在しなくなる集約地物と、その文（B576）。引数は {@link reparentCarryNotice} と同じ。 */
-export function reparentNowhereNotice(
+/** `at` に `targetIds` を `destination` へ移すと、どの年にも存在しなくなる集約地物（B576）・後の年から始まる集約地物（B763）と、その文。引数は {@link reparentCarryNotice} と同じ。 */
+export function reparentEmptiedNotice(
   histories: readonly FeatureHistory[],
   features: readonly Feature[],
   targetIds: readonly FeatureId[],
@@ -205,12 +234,16 @@ export function reparentNowhereNotice(
   at: TimePoint,
   calendar: Calendar,
   carryAcrossAbsence?: CarryAcrossAbsence,
-): ReparentNowhereNotice {
+): ReparentEmptiedNotice {
   const carry = planParentCarry(histories, targetIds, destination, at, calendar, undefined, {
     ...(carryAcrossAbsence === undefined ? {} : { carryAcrossAbsence }),
   });
-  const plans = planEmptiedParents(histories, carry, destination, at, calendar).filter((p) => p.nowhere !== undefined);
-  return { ids: new Set(plans.map((p) => p.featureId)), lines: nowhereLines(histories, plans, features, calendar) };
+  const plans = planEmptiedParents(histories, carry, destination, at, calendar)
+    .filter((p) => p.nowhere !== undefined || p.startsLater !== undefined);
+  return {
+    ids: new Set(plans.map((p) => p.featureId)),
+    lines: [...nowhereLines(histories, plans, features, calendar), ...startsLaterLines(histories, plans, features, calendar)],
+  };
 }
 
 /**
@@ -220,7 +253,7 @@ export function reparentNowhereNotice(
  * （名前を引く）、`at` は確定の年。
  *
  * 確定の年に存在しなくなること（所属変更の板と {@link emptiedNoticeLines}）と、どの年にも存在しなくなること
- * （{@link nowhereLines}）は別の文で言うので、ここでは言わない。言うのは、確定の年には消えず後の年に消えるもの（B242。消える上位領域の
+ * （{@link nowhereLines}）・後の年から始まること（{@link startsLaterLines}）は別の文で言うので、ここでは言わない。言うのは、確定の年には消えず後の年に消えるもの（B242。消える上位領域の
  * そのまた上位領域が、後の年の途中だけ下位領域を全て失う形）、一度戻ってまた消えるもの、再び現れる年
  * （区間が複数あればそのたび。B339）。
  */
@@ -237,7 +270,13 @@ export function emptiedParentLines(
     if (p.nowhere !== undefined) continue;
     let disappeared = false;
     let previous = at;
+    const { startsLater } = p;
     for (const iv of p.lost) {
+      if (startsLater !== undefined && compare(iv.start, startsLater.at, calendar) < 0) {
+        disappeared = true;
+        previous = iv.start;
+        continue;
+      }
       if (p.emptiedAtStart && compare(iv.start, at, calendar) === 0) {
         disappeared = true;
         continue;
@@ -248,7 +287,10 @@ export function emptiedParentLines(
       disappeared = true;
       previous = iv.start;
     }
-    for (const back of p.returns) events.push({ featureId: p.featureId, at: back, kind: 'returns' });
+    for (const back of p.returns) {
+      if (startsLater !== undefined && compare(back, startsLater.at, calendar) === 0) continue;
+      events.push({ featureId: p.featureId, at: back, kind: 'returns' });
+    }
   }
   const nameOf = nameInYearOf(histories, features, calendar);
   const kindOrder: Record<Kind, number> = { later: 0, again: 1, returns: 2 };

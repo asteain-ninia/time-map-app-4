@@ -34,7 +34,7 @@ function world(from: number, records: readonly (readonly [number, Marks])[]): re
 }
 const lost = (before: readonly FeatureHistory[], after: readonly FeatureHistory[]) =>
   lostDirectDomainInputs(before, after, CAL).map(({ directDomain, ownerId, intervals, inputs }) => ({
-    id: String(directDomain.id), parent: String(ownerId), years: intervals.map((iv) => [iv.start.year, iv.end?.year ?? null]), inputs,
+    id: String(directDomain.id), parent: String(ownerId), years: intervals === null ? null : intervals.map((iv) => [iv.start.year, iv.end?.year ?? null]), inputs,
   }));
 
 describe('lostDirectDomainInputs', () => {
@@ -56,12 +56,17 @@ describe('lostDirectDomainInputs', () => {
     ]);
   });
 
-  it('国が集約地物のまま続く年と、国が無くなる年は数えない', () => {
+  it('直轄領が系列ごと無くなり、国が 1 枚の面になるのでない年も失うなら、全部の年の入力を 1 件で言う', () => {
+    const before = world(1000, [[1000, { directDomainNamedByUser: true }], [1100, { directDomainNamedByUser: true, kindLabel: '州' }]]);
+    const ended = [history('P', [{ year: 900, end: 950, features: [face.feature], vertices: face.vertices }]), before[1]!];
+    expect(lost(before, ended)).toEqual([{ id: 'd', parent: 'P', years: null, inputs: ['name', 'kindLabel'] }]);
+  });
+
+  it('国が集約地物のまま続く年は数えない', () => {
     const named: Marks = { directDomainNamedByUser: true };
     const before = world(1000, [[1000, named]]);
     const reshaped = before.map((h) => (h.featureId === fid('d') ? history('d', [{ year: 1100, features: [domain(named)], vertices: rest.vertices }]) : h));
     expect(lost(before, reshaped)).toEqual([]);
-    expect(lost(before, before.filter((h) => h.featureId === fid('s')))).toEqual([]);
     expect(lost(before, before)).toEqual([]);
   });
 });
