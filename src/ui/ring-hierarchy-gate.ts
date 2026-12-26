@@ -732,7 +732,7 @@ export function longEdgeViolationsIntroduced(
         if (sameCoordinates(coordinates, oldCoordinates)) return false;
         // 土地の計算で、世界を一周する輪が普通の輪に（またはその逆に）替わった。辺ごとの対応が無いので、結果だけを測る。
         if (oldRun.circling !== circling) return !circling && hasLongEdge(unwrapRingClosed(coordinates), true);
-        const turned = circling && circlesEast(ids, vertices) !== circlesEast(oldIds, prior.vertices);
+        const turned = circling && turnOf(ids, vertices) * turnOf(oldIds, prior.vertices) < 0;
         const run = turned ? { ids: [...ids].reverse(), coordinates: [...coordinates].reverse() } : { ids, coordinates };
         return introducedLongEdgeStartIndexes({ ids: oldIds, coordinates: oldCoordinates }, run, closed, { ...hints, circling }).length > 0;
       });
@@ -743,11 +743,11 @@ export function longEdgeViolationsIntroduced(
 }
 
 /**
- * 一周の輪が、並びの順に東へ回るか。土地の計算は輪の回る向きを書き直すことがある。前の並びの道のりは回る向きで反対側を
+ * 一周の輪が、並びの順に回る向き（東へなら正、西へなら負、一周しないか読めなければ 0）。土地の計算は輪の回る向きを書き直すことがある。前の並びの道のりは回る向きで反対側を
  * 通るので、比べる前に向きをそろえる。
  */
-function circlesEast(ids: readonly VertexId[], store: VertexStore): boolean {
-  return (ringEdgeSteps(ids, true, store) ?? []).reduce((sum, step) => sum + step, 0) > 0;
+function turnOf(ids: readonly VertexId[], store: VertexStore): number {
+  return Math.sign((ringEdgeSteps(ids, true, store) ?? []).reduce((sum, step) => sum + step, 0));
 }
 
 /** 相手の環との関係が対称な（どちらの環の名で記録されてもよい）違反。 */
