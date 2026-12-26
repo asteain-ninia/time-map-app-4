@@ -8,9 +8,7 @@
 // プロジェクトの歴史の上で行う。ここに残るのは、その年の断面の上の導出と共有解除だけである。
 //
 // LAYER: pure `domain` logic. No React / Electron / Canvas / RBush /
-// polygon-clipping import — geometric result validation is DELEGATED to injected
-// validators (U06/U07/U10 bind their services into the interface here; §4.4 /
-// 教訓5.33). The unshare command consumes an already-chosen shape reference
+// polygon-clipping import. The unshare command consumes an already-chosen shape reference
 // (the right-click menu decides which one).
 //
 // SINGLE SOURCE OF TRUTH (技術方針 R6 / 開発ガイド §4): vertex coordinates live
@@ -23,7 +21,7 @@
 
 import { samePointAcrossSeam } from './geo/seam';
 import { nextRawId, type IdGeneratorState, type TimeSource } from './id-generator';
-import { asVertexId, type DomainId, type FeatureId, type VertexId } from './ids';
+import { asVertexId, type FeatureId, type VertexId } from './ids';
 import { createVertex, getVertex, setVertex, type VertexStore } from './vertex';
 
 // ---------------------------------------------------------------------------
@@ -144,42 +142,8 @@ export function referencesOf(
 }
 
 // ---------------------------------------------------------------------------
-// Result-invalid validators — injected delegation interface (§4.4 / 教訓5.33).
+// The zero-length-edge judgement (FR-32).
 // ---------------------------------------------------------------------------
-//
-// This unit owns NO geometry of its own for the four result checks. It defines
-// a validator interface "resulting state -> reasons" and binds U06/U07/U10
-// services as validators. A validator that has no service yet is simply omitted;
-// the unit's own tests inject stub validators. The four kinds mirror FR-32.
-
-export const RESULT_VIOLATION = {
-  /** Adjacent same-id / same-coordinate vertices form a zero-length edge (U06). */
-  ZeroLengthEdge: 'zero-length-edge',
-  /** A ring / line path self-intersects (U06). */
-  SelfIntersection: 'self-intersection',
-  /** Hole / enclave hierarchy broken (U07). */
-  HierarchyBroken: 'hierarchy-broken',
-  /** Two leaf-most features overlap (U10). */
-  LeafOverlap: 'leaf-overlap',
-} as const;
-
-export type ResultViolationKind =
-  (typeof RESULT_VIOLATION)[keyof typeof RESULT_VIOLATION];
-
-export interface ResultViolation {
-  readonly kind: ResultViolationKind;
-  /** Optional offending element id for diagnostics / UI messaging. */
-  readonly elementId?: DomainId;
-  /** Human-readable reason (§4.4 ユーザー通知用とテスト戻り値の両方). */
-  readonly message: string;
-}
-
-/**
- * A result validator inspects the would-be NEW state and returns violations
- * (empty = ok). The layer-crossing contract (教訓5.33): U06/U07/U10 implement
- * this shape; this unit only calls it. Validators are pure.
- */
-export type ResultValidator = (state: SharedVertexState) => readonly ResultViolation[];
 
 /** 同じ id または経度の継ぎ目と量子化を考慮して同じ点なら、辺の長さは 0。 */
 export function isZeroLengthVertexEdge(store: VertexStore, a: VertexId, b: VertexId): boolean {
@@ -187,61 +151,6 @@ export function isZeroLengthVertexEdge(store: VertexStore, a: VertexId, b: Verte
   const va = getVertex(store, a);
   const vb = getVertex(store, b);
   return va !== undefined && vb !== undefined && samePointAcrossSeam(va.coordinate, vb.coordinate);
-}
-
-/**
- * Built-in zero-length-edge validator (the one result check this unit can do
- * from its own state without external geometry — adjacency over the container
- * vertexId lists). After a merge two adjacent positions may carry the SAME id,
- * or two distinct ids at the same point: both are zero-length edges. "The same
- * point" is {@link samePointAcrossSeam} (longitude folded across the seam, then
- * snapped to the quantization grid), because a record can hold one point as
- * longitude 180 or as -180 (開発ガイド §5.107). Rings are implicitly closed
- * (last↔first edge checked); line paths are open. This is offered as a
- * convenience validator that callers MAY include in the validator list; it does
- * not replace U06's fuller service.
- */
-export function zeroLengthEdgeValidator(state: SharedVertexState): readonly ResultViolation[] {
-  const violations: ResultViolation[] = [];
-  for (const entry of state.containers.values()) {
-    const ids = entry.vertexIds;
-    const n = ids.length;
-    const closed = entry.container.kind === 'ring';
-    const edgeCount = closed ? n : n - 1;
-    for (let i = 0; i < edgeCount; i += 1) {
-      const a = ids[i];
-      const b = ids[(i + 1) % n];
-      if (a === undefined || b === undefined) continue;
-      if (a === b) {
-        violations.push({
-          kind: RESULT_VIOLATION.ZeroLengthEdge,
-          elementId: a,
-          message: `zero-length edge: position ${i} and ${(i + 1) % n} of ${containerKey(entry.container)} cite the same vertex`,
-        });
-        continue;
-      }
-      if (isZeroLengthVertexEdge(state.vertices, a, b)) {
-        violations.push({
-          kind: RESULT_VIOLATION.ZeroLengthEdge,
-          elementId: a,
-          message: `zero-length edge: adjacent vertices ${a} and ${b} of ${containerKey(entry.container)} are coincident after quantization`,
-        });
-      }
-    }
-  }
-  return violations;
-}
-
-/** Run every validator over the candidate state, concatenating violations. */
-function runValidators(
-  state: SharedVertexState,
-  validators: readonly ResultValidator[],
-): readonly ResultViolation[] {
-  const out: ResultViolation[] = [];
-  for (const validator of validators) {
-    for (const v of validator(state)) out.push(v);
-  }
-  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -254,7 +163,6 @@ export const SHARED_VERTEX_OUTCOME = {
 } as const;
 
 export const REJECT_REASON = {
-  ResultInvalid: 'result-invalid',
   /** A referenced vertex / container is absent — malformed input. */
   NotFound: 'not-found',
 } as const;
@@ -278,21 +186,11 @@ export type SharedVertexResult =
   | {
       readonly status: typeof SHARED_VERTEX_OUTCOME.Rejected;
       readonly reason: RejectReasonKind;
-      readonly result?: readonly ResultViolation[];
       readonly message: string;
     };
 
-function rejected(
-  reason: RejectReasonKind,
-  message: string,
-  result?: readonly ResultViolation[],
-): SharedVertexResult {
-  const base = {
-    status: SHARED_VERTEX_OUTCOME.Rejected as typeof SHARED_VERTEX_OUTCOME.Rejected,
-    reason,
-    message,
-  };
-  return result === undefined ? base : { ...base, result };
+function rejected(reason: RejectReasonKind, message: string): SharedVertexResult {
+  return { status: SHARED_VERTEX_OUTCOME.Rejected, reason, message };
 }
 
 function featureIdOf(container: ShapeContainer): FeatureId {
@@ -321,11 +219,9 @@ function replaceIdInContainer(
 // vertex (new id). Remaining references keep the original; once the original is
 // cited only once it is a normal vertex by derivation. The newly minted id is
 // returned (recorded for redo, never re-minted; 教訓5.20). Coordinate source is
-// the original vertex (same coordinate). Result validation is optional here —
-// coordinates are unchanged (§4.6.4).
+// the original vertex (same coordinate), so the shape itself does not change.
 
 export interface UnshareOptions {
-  readonly validators?: readonly ResultValidator[];
   /**
    * Additional raw ids to EXCLUDE when minting the new vertex id. The mint already skips
    * ids present in this state's vertex store, but that store is only the CURRENT slice a
@@ -388,16 +284,6 @@ export function unshareReference(
   containers.set(key, replaceIdInContainer(entry, reference.position, newId));
   next = withContainers(next, containers);
 
-  // Optional result validation (coordinates unchanged, normally unnecessary).
-  const validators = options.validators ?? [];
-  const violations = runValidators(next, validators);
-  if (violations.length > 0) {
-    return {
-      result: rejected(REJECT_REASON.ResultInvalid, resultMessage(violations), violations),
-      idState, // not advanced on rejection
-    };
-  }
-
   return {
     result: {
       status: SHARED_VERTEX_OUTCOME.Applied,
@@ -447,13 +333,3 @@ export function shouldLiftSuppression(
 
 /** A mapping from an old vertex id to its successor (after split/merge). */
 export type VertexRemap = ReadonlyMap<VertexId, VertexId>;
-
-// ---------------------------------------------------------------------------
-// Message helpers (拒否理由を通知用メッセージとテスト戻り値の両方で; §4.4).
-// ---------------------------------------------------------------------------
-
-function resultMessage(violations: readonly ResultViolation[]): string {
-  return `operation rejected: result would be invalid (${violations
-    .map((v) => v.kind)
-    .join(', ')})`;
-}

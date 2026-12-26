@@ -14,14 +14,13 @@ import { asFeatureId, asVertexId } from './ids';
 import { sharedVertexStateArb } from './shared-vertex.arbitraries';
 import {
   buildReverseIndex,
+  isZeroLengthVertexEdge,
   containerKey,
   createSharedVertexState,
   referencesOf,
-  RESULT_VIOLATION,
   SHARED_VERTEX_OUTCOME,
   shouldLiftSuppression,
   unshareReference,
-  zeroLengthEdgeValidator,
   type ContainerEntry,
   type SharedVertexState,
   type ShapeContainer,
@@ -92,93 +91,25 @@ function sharedState(): SharedVertexState {
 // The zero-length-edge judgement (FR-32).
 // ---------------------------------------------------------------------------
 
-describe('zeroLengthEdgeValidator (FR-32)', () => {
-  it('flags adjacent same-id and coincident ids', () => {
-    const coincident = state(
-      [
-        ['p', 0, 0],
-        ['q', 0, 0], // coincident with p
-        ['t', 5, 10],
-      ],
-      [{ container: ring('P', 'r0'), vertexIds: [V('p'), V('q'), V('t')] }],
-    );
-    const v = zeroLengthEdgeValidator(coincident);
-    expect(v.some((x) => x.kind === RESULT_VIOLATION.ZeroLengthEdge)).toBe(true);
+describe('isZeroLengthVertexEdge (FR-32)', () => {
+  const isZero = (a: readonly [number, number], b: readonly [number, number]): boolean =>
+    isZeroLengthVertexEdge(state([['p', ...a], ['q', ...b]], []).vertices, V('p'), V('q'));
+
+  it('同じ id と、同じ座標の別の id は長さ 0', () => {
+    expect(isZero([0, 0], [0, 0])).toBe(true);
+    expect(isZeroLengthVertexEdge(state([['p', 0, 0]], []).vertices, V('p'), V('p'))).toBe(true);
   });
 
   it('隣り合う頂点が同じ点の別の表記（経度 180 と -180）でも長さ 0 の辺と言う', () => {
     // 読み込んだ記録は経度 180 をそのまま持ち、動かした頂点の体は -180 に畳む（開発ガイド §5.107）。
-    const acrossSeam = state(
-      [
-        ['p', 180, 0],
-        ['q', -180, 0],
-        ['t', 170, 10],
-      ],
-      [{ container: ring('P', 'r0'), vertexIds: [V('p'), V('q'), V('t')] }],
-    );
-    expect(zeroLengthEdgeValidator(acrossSeam).map((x) => x.kind)).toEqual([RESULT_VIOLATION.ZeroLengthEdge]);
+    expect(isZero([180, 0], [-180, 0])).toBe(true);
     // 目盛りに揃えると 180 になる経度（179.99999996）と -180 も同じ点。
-    const snapsOntoSeam = state(
-      [
-        ['p', 179.99999996, 0],
-        ['q', -180, 0],
-        ['t', 170, 10],
-      ],
-      [{ container: ring('P', 'r0'), vertexIds: [V('p'), V('q'), V('t')] }],
-    );
-    expect(zeroLengthEdgeValidator(snapsOntoSeam).map((x) => x.kind)).toEqual([RESULT_VIOLATION.ZeroLengthEdge]);
+    expect(isZero([179.99999996, 0], [-180, 0])).toBe(true);
   });
 
   it('継ぎ目の両側の別の点（緯度が違う・経度が 1 目盛り違う）を長さ 0 の辺と言わない', () => {
-    const distinct = state(
-      [
-        ['p', 180, 0],
-        ['q', -180, 1],
-        ['r', -179.9999999, 1],
-        ['t', 170, 10],
-      ],
-      [{ container: ring('P', 'r0'), vertexIds: [V('p'), V('q'), V('r'), V('t')] }],
-    );
-    expect(zeroLengthEdgeValidator(distinct)).toEqual([]);
-  });
-
-  it('a ring that, after sharing, cites two coincident ids next to each other is caught', () => {
-    // Ring R's u was shared onto ring P's q; R's next vertex w sits on the same point.
-    const merged = state(
-      [
-        ['p', 0, 0],
-        ['q', 10, 0],
-        ['t', 5, 10],
-        ['w', 10, 0], // coincident with q
-        ['x', 7, 9],
-      ],
-      [
-        { container: ring('P', 'r0'), vertexIds: [V('p'), V('q'), V('t')] },
-        { container: ring('R', 'r0'), vertexIds: [V('q'), V('w'), V('x')] },
-      ],
-    );
-    expect(zeroLengthEdgeValidator(merged).map((x) => x.kind)).toEqual([RESULT_VIOLATION.ZeroLengthEdge]);
-  });
-
-  it('線情報でも、隣り合う頂点が同じ点なら長さ 0 の辺と言う（線は閉じていないので、両端は隣でない）', () => {
-    const collapsed = state(
-      [
-        ['l0', 10, 0],
-        ['l1', 10, 0],
-        ['l2', 20, 0],
-      ],
-      [{ container: line('L'), vertexIds: [V('l0'), V('l1'), V('l2')] }],
-    );
-    expect(zeroLengthEdgeValidator(collapsed).map((x) => x.kind)).toEqual([RESULT_VIOLATION.ZeroLengthEdge]);
-    const endsMeet = state(
-      [
-        ['l0', 0, 0],
-        ['l1', 10, 0],
-        ['l2', 0, 0],
-      ],
-      [{ container: line('L'), vertexIds: [V('l0'), V('l1'), V('l2')] }],
-    );
-    expect(zeroLengthEdgeValidator(endsMeet)).toEqual([]);
+    expect(isZero([180, 0], [-180, 1])).toBe(false);
+    expect(isZero([-180, 1], [-179.9999999, 1])).toBe(false);
   });
 });
 
