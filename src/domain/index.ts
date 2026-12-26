@@ -1017,6 +1017,7 @@ export {
   computeColorPlan,
   computeColorPlanFor,
   colorValuesEditable,
+  usesAreaStyle,
   paletteSelectable,
   autoColorToggleable,
   manualColorsOnDisable,

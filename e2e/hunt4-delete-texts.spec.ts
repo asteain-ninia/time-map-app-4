@@ -76,6 +76,8 @@ test('1-3: 最初の錨を消す板は、次の錨の年から始まると言い
     await expect(gone).not.toContainText('1 つ前の記録の状態が継続します');
     await page.getByTestId('anchor-delete-impact-confirm').click();
     await expect(page.getByTestId('anchor-delete-impact')).toHaveCount(0);
+    await expect(page.getByTestId('statusbar-result')).toContainText('歴史の錨の削除を実行しました');
+    await expect(page.getByTestId('statusbar-undo')).toHaveAttribute('title', /歴史の錨の削除/);
 
     // 文のとおり、2000 年より前には存在せず、2000 年からは存在する。
     expect(await countListed(page, '二千年の名')).toBe(0);

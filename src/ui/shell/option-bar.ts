@@ -82,6 +82,8 @@ export interface OptionBarState {
   readonly target: OptionBarTarget;
   /** 次の一手（1fr）。null なら {@link idleNextStep}、それも null なら既定の案内文。 */
   readonly nextStep: string | null;
+  /** {@link nextStep} が操作への断りか。枠に入り切らない断りは、全文を地図の上に出す（`ClippedNotice.tsx`）。 */
+  readonly nextStepIsRefusal: boolean;
   /**
    * 断りも知らせも出ていないときの案内（B594）。`nextStep` とは別に持つのは、断りや頂点の印の知らせが
    * 引っ込んで `nextStep` が空へ戻ったときに、いまのツールの案内へ戻すため。
@@ -99,6 +101,7 @@ const EMPTY_STATE: OptionBarState = {
   toolName: null,
   target: NO_TARGET,
   nextStep: null,
+  nextStepIsRefusal: false,
   idleNextStep: null,
   nextStepActions: [],
   commit: [],
@@ -359,17 +362,24 @@ export class OptionBarStore {
    * 省略すると空になる ―― 前の断りのボタンが次の断りに残らないようにするためで、
    * 「消す契機を意味のあるイベントに限る」（教訓 5.12）と矛盾しない（文が変われば
    * ボタンも変わるのが正しい）。
+   *
+   * `isRefusal` は、文が操作への断りのときに真にする（{@link OptionBarState.nextStepIsRefusal}）。
    */
   setNextStep(
     nextStep: string | null,
     actions: readonly OptionBarAction[] = [],
     writer: unknown = null,
+    isRefusal = false,
   ): void {
     this.chromeWriter = writer;
-    if (this.state.nextStep === nextStep && actionsEqual(this.state.nextStepActions, actions)) {
+    if (
+      this.state.nextStep === nextStep &&
+      this.state.nextStepIsRefusal === isRefusal &&
+      actionsEqual(this.state.nextStepActions, actions)
+    ) {
       return;
     }
-    this.replace({ nextStep, nextStepActions: [...actions] });
+    this.replace({ nextStep, nextStepIsRefusal: isRefusal, nextStepActions: [...actions] });
   }
 
   /** 断りも知らせも出ていないときの案内（{@link OptionBarState.idleNextStep}）。null で既定へ戻す。 */

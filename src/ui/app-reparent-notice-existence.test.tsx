@@ -63,15 +63,15 @@ const aggregateRecords = (
     vertices: [],
   })));
 
-/** 1200 年で、`marks` を移す地物にして所属変更のダイアログを開く。一覧で `expanded` の下位領域を開いてから選ぶ。 */
-async function open(histories: readonly History[], marks: readonly string[], expanded?: string): Promise<AppBench> {
+/** 1200 年で、`marks` を移す地物にして所属変更のダイアログを開く。一覧で `expanded` の下位領域を順に開いてから選ぶ。 */
+async function open(histories: readonly History[], marks: readonly string[], ...expanded: readonly string[]): Promise<AppBench> {
   const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, {
     ...buildEmptyProject(),
     histories: [...histories],
   });
   await app.moveTo(1200);
   await app.click('mode-view');
-  if (expanded !== undefined) await app.click(`ledger-expand-${expanded}`);
+  for (const id of expanded) await app.click(`ledger-expand-${id}`);
   for (const id of marks) await app.click(`ledger-mark-${id}`);
   await app.click('tool-edit.reparent');
   await app.click('reparent-confirm');
@@ -107,6 +107,30 @@ function periods(root: DomainProject, name: string): (readonly [number, number |
 }
 const nameAndKind = (root: DomainProject, year: number): string[] =>
   featuresAt(root, timePointYear(year)).map((f) => `${f.attributes.name}:${f.kind}`);
+
+describe('B576: 所属変更の確認は、国と連邦がどの年にも存在しなくなることを言う', () => {
+  it.each([
+    ['記録も無くなるなら、1 つの文でまとめて言い、ほかの文では繰り返さない', undefined,
+      '集約地物「国・連邦」は下位領域がすべてなくなるため、どの年にも存在しなくなり、記録も同時に削除されます。', []],
+    ['より古い年に存在していれば、その年から存在しなくなるとだけ言う', 1000,
+      '「国・連邦」は下位領域をすべて失うため、この年から存在しなくなります。', [[1000, 1200]]],
+  ] as const)('%s', async (_title, older, line, left) => {
+    const app = await open([
+      leafRecords(X, '甲', [...(older === undefined ? [] : [[older, 1200, 'p'] as const]), [1200, NONE, 'p']]),
+      aggregateRecords('p', '国', [[older ?? 1200, NONE, 'q']]),
+      aggregateRecords('q', '連邦', [[older ?? 1200, NONE]]),
+    ], ['x'], 'q', 'p');
+    await app.click('reparent-parent-none');
+    const said = (await preview()).filter((text) => /国|連邦/.test(text));
+    expect(said).toEqual([line]);
+    const after = await confirm(app);
+    const names = new Set(after.histories.flatMap((h) => h.series.entries.flatMap((e) => e.anchor.snapshot.features.map((f) => f.attributes.name))));
+    for (const name of ['国', '連邦']) {
+      if (left.length === 0) expect(names.has(name)).toBe(false);
+      else expect(periods(after, name)).toEqual(left);
+    }
+  });
+});
 
 describe('B469: 所属変更の確認は、確定で実際に起きる存在・種類の変化を言う', () => {
   it('存在しない行き先の、さらに上位の存在しない集約地物も、存在し始めると言う', async () => {
@@ -260,6 +284,31 @@ describe('B469: 所属変更の確認は、確定で実際に起きる存在・�
     await app.click('reparent-parent-none');
     expect(app.text('reparent-preview')).toContain('「甲」はすでに最上位の地物です。');
     expect(app.has('reparent-detach-confirm')).toBe(false);
+  });
+
+  it.each([
+    { label: 'もともと最上位の地物だけなら言わない', records: [[1000, NONE]], marks: ['x'], said: false },
+    { label: '所属のある地物が 1 件でもあれば言う', records: [[1000, NONE]], marks: ['x', 'c'], said: true },
+    { label: 'この年だけ最上位の地物でも、より新しい年の所属が外れるなら言う', records: [[1000, NONE, 'late']], marks: ['x'], said: true },
+    { label: 'より新しい年の記録にある所属が残るなら言わない', records: [[1000, 1500], [1500, NONE, 'late']], marks: ['x'], said: false, kept: 'late' },
+  ] as const)('B469: 所属しなくなることは、所属が外れるときだけ言う: $label', async ({ records, marks, said, ...rest }) => {
+    const app = await open([
+      leafRecords(X, '甲', records),
+      leafRecords(C, '丙', [[1000, NONE, 'p']]),
+      leafRecords(Y, '乙', [[1000, NONE, 'late']]),
+      aggregateRecords('p', '国', [[1000, NONE]]),
+      aggregateRecords('late', '新しい国', [[1500, NONE]]),
+    ], marks, ...(marks.length > 1 ? ['p'] : []));
+    await app.click('reparent-parent-none');
+    await preview();
+    expect(app.has('reparent-detach-confirm')).toBe(said);
+    const after = await confirm(app);
+    const parentAt = (year: number, id: string): unknown =>
+      featuresAt(after, timePointYear(year)).find((f) => f.id === fid(id))?.parentId;
+    for (const id of marks) {
+      expect(parentAt(1200, id)).toBeUndefined();
+      expect(parentAt(1700, id)).toBe('kept' in rest ? rest.kept : undefined);
+    }
   });
 
   it('オプションバーの対象欄は、ダイアログで選んでいる行き先を言う', async () => {

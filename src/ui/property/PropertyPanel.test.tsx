@@ -104,7 +104,12 @@ const fB = asFeatureId('B');
 const vB1 = asVertexId('B-v1');
 
 function featureA(): Feature {
-  return createPointFeature(fA, createBasicAttributes('織田領', 1560, 1582), color, vA1);
+  return createLeafFeature(
+    fA,
+    createBasicAttributes('織田領', 1560, 1582),
+    color,
+    createShape([createTerritoryRing(asRingId('A-r1'), [vA1, asVertexId('A-v2'), asVertexId('A-v3')])]),
+  );
 }
 
 function featureB(): Feature {
@@ -113,8 +118,7 @@ function featureB(): Feature {
 
 // FR-20 area fixtures: a 面 (leaf) feature `L` whose single territory ring is a
 // unit square in world coordinates (0,0)-(1,1)-(1,0)... resolved through a vertex
-// lookup. Point / line features carry no shape, so only this leaf should show a
-// 面積 row.
+// lookup.
 const fL = asFeatureId('L');
 const vL1 = asVertexId('L-v1');
 const vL2 = asVertexId('L-v2');
@@ -843,7 +847,7 @@ describe('PropertyPanel — 存続期間は［保存］で確定する（B29 / H
     expect(screen.getByTestId('anchor-delete-impact-cascaded').textContent).toContain('記録も同時に削除されます');
   });
 
-  it('B255 の残り: 予告が「消しても記録が変わらない」と断ったら、板を開かずにその文をこの欄で言い、確定へ進めない', () => {
+  it('B255 の残り: 予告が「消しても記録が変わらない」と断ったら、板を開かずにその文を保存の列で言い、確定へ進めない', () => {
     const spy = intervalSpy({
       describeAnchorDelete: () => ({
         cascaded: [],
@@ -859,7 +863,7 @@ describe('PropertyPanel — 存続期間は［保存］で確定する（B29 / H
     );
     fireEvent.click(screen.getByTestId('anchor-interval-delete-a2'));
     expect(screen.queryByTestId('anchor-delete-impact')).not.toBeInTheDocument();
-    expect(screen.getByTestId('anchor-interval-message-a2')).toHaveTextContent(PROPERTY_TEXT.intervalDeleteChangesNothing('この年'));
+    expect(screen.getByTestId('save-message')).toHaveTextContent(PROPERTY_TEXT.intervalDeleteChangesNothing('この年'));
     expect(spy.immediate).toHaveLength(0);
   });
 
@@ -883,14 +887,30 @@ describe('PropertyPanel — 存続期間は［保存］で確定する（B29 / H
     expect(intents[0]!.anchorId).toBe('a2');
   });
 
-  it('削除が断られたら、その理由を歴史の錨の欄に出す（教訓 5.26）', () => {
+  it('削除が断られたら、その理由を、いつも見えている保存の列に出す（教訓 5.26・B735）', () => {
     const spy = intervalSpy({
       dispatchAnchorInterval: (_intent, { onRefused }) => onRefused('歴史の錨を削除できません: テスト拒否'),
     });
     renderPanelWithInterval(makeStore({ active: true }), spy.dispatch);
     fireEvent.click(screen.getByTestId('anchor-interval-delete-a1'));
     fireEvent.click(screen.getByTestId('anchor-delete-impact-confirm'));
-    expect(screen.getByTestId('anchor-interval-message-a1')).toHaveTextContent('テスト拒否');
+    expect(screen.getByTestId('save-message')).toHaveTextContent('テスト拒否');
+  });
+
+  it('B735: 別の歴史の錨を選ぶと削除の断りは取り下げ、保存の断りは残す', () => {
+    const spy = intervalSpy({
+      dispatchAnchorInterval: (_intent, { onRefused }) => onRefused('歴史の錨を削除できません: テスト拒否'),
+    });
+    renderPanelWithInterval(makeStore({ active: true }), spy.dispatch);
+    fireEvent.click(screen.getByTestId('anchor-interval-delete-a1'));
+    fireEvent.click(screen.getByTestId('anchor-delete-impact-confirm'));
+    expect(screen.getByTestId('save-message')).toHaveTextContent('テスト拒否');
+    fireEvent.click(screen.getByTestId('anchor-row-a2'));
+    expect(screen.queryByTestId('save-message')).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByTestId('anchor-interval-start-a2-year'), { target: { value: '' } });
+    fireEvent.click(screen.getByTestId('save-button'));
+    expect(screen.getByTestId('save-message')).toHaveTextContent('年を入力してください');
   });
 
   it('does NOT render the存続期間 editor without a wired dispatch (no dead control, 教訓 5.7)', () => {
@@ -1000,7 +1020,7 @@ describe('PropertyPanel — 面情報の面積表示 (FR-20 / FR-35)', () => {
     render(
       <PropertyPanel
         store={makeStore({ active: true })}
-        featureLookup={featureLookup}
+        featureLookup={{ featureAt: () => createPointFeature(fA, createBasicAttributes('港', 0, 0), color, vA1) }}
         anchorLookup={anchorLookup}
         editDispatch={{ dispatchEdit: () => {} }}
         calendar={cal}
