@@ -34,7 +34,8 @@ import { wrapLonDeg } from '../geo/longitude';
 import { isStrictEdgeSubdivision } from '../geo/strict-edge-subdivision';
 import { samePointAcrossSeam } from '../geo/seam';
 import { quantizedEqual } from '../geometry/index';
-import type { FeatureId, VertexId } from '../ids';
+import { QUANTIZE_SCALE } from '../geometry/quantize';
+import { stringTupleKey, type FeatureId, type VertexId } from '../ids';
 import { liesMidEdge, liesMidSegment } from '../knife/split-geometry';
 import type { FeatureHistory } from '../persistence/serialize';
 import { createShape, minRingVertexCount, withRingVertexIds, type Ring } from '../ring';
@@ -564,6 +565,8 @@ export function alignVertexNotation(
  *   利用者が足した頂点を引き継ぐときは `later` で後の錨だけを検査して書く。端が同じ錨を書き込み済みなら
  *   `laterMovedEdges` で、端を動かした後の錨に絞る。
  *
+ * - 辺 a–b を途中の頂点で分けて引く錨には、`scope` が `all` のときだけ入れる（{@link insertIntoDividedEdges}）。
+ *
  * - `finish` は、頂点を入れた後の写しの仕上げ（2 点の一周の輪に残った長い辺を割る。`shared-edge-insert.ts`）。
  *
  * どれかの頂点が T の時点の辺の途中に乗らない、または T の時点で辺 a–b の両端の体がどの錨にも無い（確かめられない）
@@ -656,10 +659,12 @@ export function insertCollinearVertex(
   };
   const laterEntry = (entry: AnchorEntry): boolean =>
     scope === 'laterMovedEdges' ? endsMovedLater(entry) : compare(entry.start, at, calendar) > 0;
+  const written = (next: readonly FeatureHistory[], leftover: Leftover): ShapeNeutralResult =>
+    ({ histories: next, applied: true, notApplied: NOT_APPLIED.None, leftover });
   if (scope !== 'all' && !histories.some(({ series }) =>
     series.entries.some((entry) => laterEntry(entry) && heldEdges(entry.anchor.snapshot, entry.start).length > 0),
   )) {
-    return { histories, applied: true, notApplied: NOT_APPLIED.None, leftover: LEFTOVER.None };
+    return written(histories, LEFTOVER.None);
   }
 
   // 同じ点の別の表記で記録にある体は、入れる体の表記へ全部揃えてから決める（B357）。入れる錨が無ければ
@@ -676,7 +681,7 @@ export function insertCollinearVertex(
   );
 
   /** 受け入れた錨のうち `into` が選ぶものへ頂点を入れる。 */
-  const rewriteAccepted = (into: (entry: AnchorEntry) => boolean) => {
+  const rewriteAccepted = (into: (entry: AnchorEntry) => boolean): Rewritten => {
     let leftover: Leftover = LEFTOVER.None;
     let changed = false;
     // 頂点が辺の線からわずかに外れて入った錨（斜めの辺で目盛りに丸めた頂点）。前の年の重なりを調べるのはこれだけ。
@@ -716,39 +721,8 @@ export function insertCollinearVertex(
     return { next, bent, region: region.box(), leftover, changed };
   };
   if (scope !== 'all') {
-    const rejected = new Set<AnchorEntry>();
-    const canRewrite = (entry: AnchorEntry): boolean => !rejected.has(entry) && laterEntry(entry);
-    let trial = rewriteAccepted(canRewrite);
-    while (trial.changed) {
-      const { next, bent, region, leftover } = trial;
-      // B383: 領土リングを新しく壊す錨には入れない（その年は T 字が残る）。
-      // 頂点が辺の線にちょうど乗る錨だけなら形は変わらないので調べない。
-      const ringBreaking =
-        bent.size === 0 ? new Set<AnchorEntry>() : ringHierarchyBreakingEntries(aligned, next, calendar);
-      if (
-        ringBreaking.size === 0 &&
-        breaksWithin(aligned, next, bent, region, calendar, (entry) => ({ start: entry.start })) === REWRITE_BREAK.None
-      ) {
-        return { histories: next, applied: true, notApplied: NOT_APPLIED.None, leftover };
-      }
-      for (const entry of ringBreaking) rejected.add(entry);
-      // 新しい食い違いが生じる期間の錨を外し、残りの組み合わせでも境が揃うかを確かめる。
-      const previousSize = rejected.size;
-      next.forEach((history, h) => {
-        if (history === aligned[h]) return;
-        history.series.entries.forEach((entry, e) => {
-          const old = aligned[h]!.series.entries[e]!;
-          if (entry === old) return;
-          const broken = breaksWithin(aligned, next, bent, region, calendar, (candidate) =>
-            candidate === entry ? { start: entry.start } : undefined,
-          );
-          if (broken !== REWRITE_BREAK.None) rejected.add(old);
-        });
-      });
-      if (rejected.size === previousSize) break;
-      trial = rewriteAccepted(canRewrite);
-    }
-    return { histories, applied: true, notApplied: NOT_APPLIED.None, leftover: trial.leftover };
+    const { next, leftover } = rewriteWithoutBreaks(aligned, rewriteAccepted, laterEntry, calendar);
+    return written(next ?? histories, leftover);
   }
   const everywhere = rewriteAccepted(() => true);
   // **端の動いた後の年の錨へ入れると、その年に新しい重なり・T 字ができるなら、そういう錨には入れない**（その年にだけ、同じ境を
@@ -784,10 +758,248 @@ export function insertCollinearVertex(
     trial = rewriteAccepted((entry) => baseInto(entry) && !ringRejected.has(entry));
   }
   const { next, bent, region, leftover, changed } = trial;
-  if (!changed) return { histories, applied: true, notApplied: NOT_APPLIED.None, leftover };
+  // 辺を途中の頂点で分けて引く錨へも入れる。
+  const withDivided = (whole: readonly FeatureHistory[]): readonly FeatureHistory[] =>
+    insertIntoDividedEdges(whole, holdersOfEdge(histories, edgeFrom, takes), edgeFrom, [ends.a, ends.b], vertices, calendar, takes);
+  if (!changed) return written(withDivided(histories), leftover);
   const earlier = earlierYearsBreak(aligned, next, bent, region, at, calendar);
   if (earlier !== NOT_APPLIED.None) return notApplied(earlier);
-  return { histories: next, applied: true, notApplied: NOT_APPLIED.None, leftover };
+  return written(withDivided(next), leftover);
+}
+
+/** 頂点を入れた後の履歴と、入れた錨の覚え書き（{@link insertCollinearVertex}・{@link insertIntoDividedEdges}）。 */
+interface Rewritten {
+  readonly next: readonly FeatureHistory[];
+  /** 頂点が辺の線からわずかに外れて入った錨。 */
+  readonly bent: ReadonlySet<AnchorEntry>;
+  /** 書き換えた辺と頂点の外接矩形。 */
+  readonly region: Box | undefined;
+  readonly leftover: Leftover;
+  readonly changed: boolean;
+}
+
+/**
+ * `candidate` の錨のうち、頂点を入れるとその錨の効く年に新しい重なり・T 字ができるものと、領土リングを新しく壊すもの
+ * （B383）を外して入れる。どれにも入れられなければ `next` は undefined。`rewrite` は選んだ錨へ入れた結果を返す。純関数。
+ */
+function rewriteWithoutBreaks(
+  before: readonly FeatureHistory[],
+  rewrite: (into: (entry: AnchorEntry) => boolean) => Rewritten,
+  candidate: (entry: AnchorEntry) => boolean,
+  calendar: Calendar,
+): { readonly next: readonly FeatureHistory[] | undefined; readonly leftover: Leftover } {
+  const rejected = new Set<AnchorEntry>();
+  const canRewrite = (entry: AnchorEntry): boolean => !rejected.has(entry) && candidate(entry);
+  let trial = rewrite(canRewrite);
+  while (trial.changed) {
+    const { next, bent, region, leftover } = trial;
+    // 頂点が辺の線にちょうど乗る錨だけなら形は変わらないので、領土リングは調べない。
+    const ringBreaking = bent.size === 0 ? new Set<AnchorEntry>() : ringHierarchyBreakingEntries(before, next, calendar);
+    if (
+      ringBreaking.size === 0 &&
+      breaksWithin(before, next, bent, region, calendar, (entry) => ({ start: entry.start })) === REWRITE_BREAK.None
+    ) {
+      return { next, leftover };
+    }
+    for (const entry of ringBreaking) rejected.add(entry);
+    // 新しい食い違いが生じる期間の錨を外し、残りの組み合わせでも境が揃うかを確かめる。
+    const previousSize = rejected.size;
+    next.forEach((history, h) => {
+      if (history === before[h]) return;
+      history.series.entries.forEach((entry, e) => {
+        const old = before[h]!.series.entries[e]!;
+        if (entry === old) return;
+        const broken = breaksWithin(before, next, bent, region, calendar, (one) =>
+          one === entry ? { start: entry.start } : undefined,
+        );
+        if (broken !== REWRITE_BREAK.None) rejected.add(old);
+      });
+    });
+    if (rejected.size === previousSize) break;
+    trial = rewrite(canRewrite);
+  }
+  return { next: undefined, leftover: trial.leftover };
+}
+
+/** どれかの錨で辺 a–b を引く地物。 */
+function holdersOfEdge(
+  histories: readonly FeatureHistory[],
+  edgeFrom: EdgeOverTime,
+  takes: (feature: Feature) => boolean,
+): ReadonlySet<FeatureId> {
+  const out = new Set<FeatureId>();
+  for (const { series } of histories) {
+    for (const { anchor: { snapshot }, start } of series.entries) {
+      const edge = edgeFrom(start);
+      if (!storeHoldsAny(snapshot.vertices, edge.a) || !storeHoldsAny(snapshot.vertices, edge.b)) continue;
+      for (const f of snapshot.features) {
+        if (!out.has(f.id) && takes(f) && hasUncutEdge(f, edge, NO_VERTICES, {}, snapshot.vertices)) out.add(f.id);
+      }
+    }
+  }
+  return out;
+}
+
+/** 途中の頂点で分かれた辺 1 本（両端の id）と、その途中に乗る頂点。 */
+interface DividedEdge {
+  readonly p: VertexId;
+  readonly q: VertexId;
+  readonly vertex: Vertex;
+}
+
+/**
+ * 頂点 `vertices` を、**辺 a–b を途中の頂点で分けて引く歴史の錨**へも入れる（B732）。境の一部をほかの面が削った年などは、
+ * a と b が続けて並ばないので、両端の id では辺が見つからない。その年の輪の辺を座標で探し、頂点が途中に乗り、
+ * 辺 a–b に沿うもの（{@link runsAlongEdge}。1 点で横切るだけの辺は除く）へ入れる。
+ *
+ * - 対象は、辺 a–b をどれかの錨で引く地物（`holders`）と、そこで見つけた分かれた辺を同じ両端の id で引く
+ *   もの（境を共有する隣）だけ。たまたま同じ線の上を通る、頂点を共有しない地物には入れない。
+ * - 頂点の id を別の座標で持つ錨と、それに年が重なる錨には入れない（{@link closeOverTime}。後の年に動く頂点）。
+ * - 入れるとその年に新しい重なり・T 字ができる錨と、領土リングを壊す錨には入れない（{@link rewriteWithoutBreaks}）。
+ *   辺 a–b をそのまま引く錨への挿入は、ここで外した錨の影響を受けない。
+ * - 分かれた辺の端のごく近くの頂点は入れない（{@link almostSameSpot}）。
+ * - 1〜2 点で世界を一周する輪は見ない（入れた後に長い辺を割る仕上げが要る）。
+ *
+ * 純関数。入れる錨が無ければ同じ値を返す。
+ */
+function insertIntoDividedEdges(
+  histories: readonly FeatureHistory[],
+  holders: ReadonlySet<FeatureId>,
+  edgeFrom: EdgeOverTime,
+  ends: readonly WorldCoordinate[],
+  vertices: readonly Vertex[],
+  calendar: Calendar,
+  takes: (feature: Feature) => boolean,
+): readonly FeatureHistory[] {
+  const entries = histories.flatMap(({ series }) => series.entries.map(({ anchor, start }) => ({ snap: anchor.snapshot, start })));
+  const endpoints = ends.map((coordinate) => ({ coordinate }));
+  const dividedIn = (feature: Feature, { vertices: store }: AnchorSnapshot, start: TimePoint): readonly DividedEdge[] => {
+    const out: DividedEdge[] = [];
+    // 辺 a–b をそのまま引く地物は、両端の id で探す挿入が決める（入れなかったなら理由がある）。
+    if (hasUncutEdge(feature, edgeFrom(start), NO_VERTICES)) return out;
+    for (const { ids, closed, circling = false } of vertexIdLists(feature)) {
+      if (circling && ids.length <= 2) continue;
+      const missing = vertices.filter((v) => !ids.includes(v.id));
+      if (missing.length === 0) continue;
+      const bodies = ids.map((id) => getVertex(store, id));
+      for (let i = 0; i < (closed ? ids.length : ids.length - 1); i += 1) {
+        const p = bodies[i];
+        const q = bodies[(i + 1) % ids.length];
+        if (p === undefined || q === undefined) continue;
+        for (const vertex of missing) {
+          const { lat } = vertex.coordinate;
+          if (lat < Math.min(p.coordinate.lat, q.coordinate.lat) - EDGE_LAT_SLACK) continue;
+          if (lat > Math.max(p.coordinate.lat, q.coordinate.lat) + EDGE_LAT_SLACK) continue;
+          if (!liesMidEdge(vertex.coordinate, p.coordinate, q.coordinate)) continue;
+          if (almostSameSpot(vertex, p) || almostSameSpot(vertex, q)) continue;
+          if (runsAlongEdge(vertex, endpoints, { start: p, end: q, way: undefined })) out.push({ p: p.id, q: q.id, vertex });
+        }
+      }
+    }
+    return out;
+  };
+
+  // 辺 a–b を引く地物から始め、見つけた分かれた辺を同じ両端で引く隣へ広げる。
+  const owners = new Set<FeatureId>();
+  const divided = new Map<AnchorSnapshot, DividedEdge[]>();
+  const pairs = new Set<string>();
+  let found = new Set(holders);
+  while (found.size > 0) {
+    for (const id of found) owners.add(id);
+    const fresh: DividedEdge[] = [];
+    const seen = new Set<AnchorSnapshot>();
+    for (const { snap, start } of entries) {
+      if (seen.has(snap)) continue;
+      seen.add(snap);
+      for (const f of snap.features) {
+        if (!found.has(f.id) || !takes(f)) continue;
+        for (const edge of dividedIn(f, snap, start)) {
+          divided.set(snap, [...(divided.get(snap) ?? []), edge]);
+          const key = stringTupleKey([String(edge.p), String(edge.q)].sort());
+          if (!pairs.has(key)) fresh.push(edge);
+          pairs.add(key);
+        }
+      }
+    }
+    found = new Set();
+    for (const { p, q } of fresh) {
+      const edge: CollinearEdge = { a: new Set([p]), b: new Set([q]) };
+      for (const { snap } of entries) {
+        if (!snap.vertices.byId.has(p) || !snap.vertices.byId.has(q)) continue;
+        for (const f of snap.features) if (!owners.has(f.id) && takes(f) && hasUncutEdge(f, edge, NO_VERTICES)) found.add(f.id);
+      }
+    }
+  }
+  if (divided.size === 0) return histories;
+
+  const perVertex = vertices.map((v) => {
+    const carries = (snap: AnchorSnapshot): boolean => divided.get(snap)?.some(({ vertex }) => vertex === v) === true;
+    return closeOverTime(
+      histories,
+      (snap) => carries(snap) || heldBodyDiffers(snap.vertices, v),
+      (snap) => carries(snap) && !heldBodyDiffers(snap.vertices, v),
+      calendar,
+    );
+  });
+  const rewrite = (into: (entry: AnchorEntry) => boolean): Rewritten => {
+    const bent = new Set<AnchorEntry>();
+    const region = new BoxBuilder();
+    let changed = false;
+    const next = histories.map((history, h) => {
+      let touched = false;
+      const rewritten = history.series.entries.map((entry, e) => {
+        const snap = entry.anchor.snapshot;
+        const edges = divided.get(snap)?.filter(({ vertex }) => perVertex[vertices.indexOf(vertex)]![h]![e] === true) ?? [];
+        if (edges.length === 0 || !into(entry)) return entry;
+        let out = snap;
+        const done = new Set<string>();
+        for (const { p, q } of edges) {
+          const key = stringTupleKey([String(p), String(q)].sort());
+          if (done.has(key)) continue;
+          done.add(key);
+          const seams = vertices
+            .filter((v) => edges.some((x) => x.vertex === v && ((x.p === p && x.q === q) || (x.p === q && x.q === p))))
+            .map((vertex) => ({ vertex, coordinate: vertex.coordinate }));
+          out = insertSeamsIntoSnapshot(
+            out, { a: new Set([p]), b: new Set([q]) }, NO_VERTICES, seams, (f) => owners.has(f.id) && takes(f),
+          );
+        }
+        if (out === snap) return entry;
+        touched = true;
+        const written = withEntrySnapshot(entry, out);
+        for (const { p, q, vertex } of edges) {
+          if (!exactlyOnLine(snap, [p, q, [], undefined], vertex)) bent.add(written);
+          for (const c of [getVertex(snap.vertices, p), getVertex(snap.vertices, q), vertex]) region.add(c?.coordinate);
+        }
+        return written;
+      });
+      if (!touched) return history;
+      changed = true;
+      return { featureId: history.featureId, series: { entries: rewritten } };
+    });
+    return { next, bent, region: region.box(), leftover: LEFTOVER.None, changed };
+  };
+  return rewriteWithoutBreaks(histories, rewrite, () => true, calendar).next ?? histories;
+}
+
+const NO_VERTICES: ReadonlySet<VertexId> = new Set();
+
+/** 目盛り 3 つ以内に並ぶ頂点。間へ入れると、目盛りほどの長さの辺ができる。 */
+const almostSameSpot = ({ coordinate: p }: Vertex, { coordinate: q }: Vertex): boolean =>
+  Math.max(Math.abs(wrapLonDeg(p.lon - q.lon)), Math.abs(p.lat - q.lat)) < 3.5 / QUANTIZE_SCALE;
+
+/** 緯度で辺を先にふるうときの余裕（度）。辺の途中の判定（`liesMidEdge`）の許容より十分に広い。 */
+const EDGE_LAT_SLACK = 1e-6;
+
+/** 辺の途中に乗る頂点 `vertex` から、隣の頂点 `neighbours` のどれかへの辺が、その辺に沿うか（1 点で触れるだけなら偽）。 */
+export function runsAlongEdge(
+  vertex: Vertex,
+  neighbours: readonly Pick<Vertex, 'coordinate'>[],
+  { start, end, way }: { readonly start: Vertex; readonly end: Vertex; readonly way: EdgeWay | undefined },
+): boolean {
+  return neighbours.some(({ coordinate }) =>
+    [start, end].some((v) => samePointAcrossSeam(v.coordinate, coordinate) || liesMidWay(v.coordinate, vertex.coordinate, coordinate, undefined)) ||
+    liesMidWay(coordinate, start.coordinate, end.coordinate, way));
 }
 
 /**

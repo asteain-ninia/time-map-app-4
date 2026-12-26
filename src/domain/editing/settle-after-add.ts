@@ -55,8 +55,8 @@ import {
   materializeDirectDomainOverTime,
   splitHistoryAt,
 } from '../promotion/materialize-over-time';
-import { shareDirectDomainCrossings } from '../promotion/direct-domain-crossings';
-import { priorRingsOf } from '../promotion/ring-identity';
+import { shareCornersOnBorder, shareDirectDomainCrossings } from '../promotion/direct-domain-crossings';
+import { ownRingsAround, ownRingsOf, priorRingsOf, ringsAt, ringsInOrder, type RingsAt } from '../promotion/ring-identity';
 import { buildLandShape, landOfShape, landsShareLand, shapeKeepsLand, subtractLand } from '../promotion/land';
 import type { Ring, Shape } from '../ring';
 import type { Calendar } from '../time/calendar';
@@ -187,12 +187,14 @@ interface CarveContext {
 /**
  * 直轄領の錨 `entry` を、その始まりの年の新しい面で削る。`mintedEarlier` は前の錨の削りで採番した頂点で、照合で
  * 最後に当てる（直轄領と新しい面の頂点が先。消えた点を辺へ戻す候補には入れない。辺の上に余計な点を足さない）。
+ * `otherYears` は、直轄領がほかの年に持つ輪（前の錨を削った結果も）。
  */
 function carveEntry(
   context: CarveContext,
   entry: AnchorEntry,
   ports: DirectDomainIdPorts,
   mintedEarlier: readonly Vertex[],
+  otherYears: readonly RingsAt[],
 ): CarveOutcome {
   const { root, parentId, childId, ddId, presence, calendar } = context;
   if (!inside(entry.start, presence, calendar)) return { kind: 'untouched' };
@@ -212,7 +214,8 @@ function carveEntry(
     ...referencedVertexBodies(child, state.store),
   ];
   const reuse = [...ddVertices, ...mintedEarlier];
-  const prior = priorRingsOf(dd.shape, (id) => getVertex(ddStore, id)?.coordinate);
+  // この錨の輪が先。削りで新しくできた輪は、ほかの年の同じ輪の id を使う（B683）。
+  const prior = ringsInOrder(priorRingsOf(dd.shape, ddStore.byId), ownRingsAround(otherYears, entry.start, calendar));
   const ddLand = landOfShape(dd.shape, ddStore);
   const childLand = landOfShape(child.shape, state.store);
   if (ddLand === undefined || childLand === undefined) return { kind: 'untouched' };
@@ -264,7 +267,7 @@ function shapeTimesThatChangeCarve(
     nextRingId: () => asRingId(mint('r')),
   };
   const keyOf = (entry: AnchorEntry): string => {
-    const outcome = carveEntry(context, entry, ports, []);
+    const outcome = carveEntry(context, entry, ports, [], []);
     if (outcome.kind !== 'carved') return outcome.kind;
     return builtDirectDomainShapeKey(outcome.shape, outcome.vertices, new Set(outcome.minted.map((v) => v.id)));
   };
@@ -348,8 +351,9 @@ function carveDirectDomains(
     // 同じ id を使う。錨ごとに採番し直すと、同じ交点が年によって別の id になり、板の削りが溶接した下位領域
     // （B198）は前の年の id を引いたまま、後の年の直轄領とは共有が切れた。
     const mintedEarlier: Vertex[] = [];
+    const ownRings: RingsAt[] = [...ownRingsOf(entries, ddId)];
     entries.forEach((entry, i) => {
-      const outcome = carveEntry(context, entry, ports, mintedEarlier);
+      const outcome = carveEntry(context, entry, ports, mintedEarlier, ownRings);
       if (outcome.kind === 'untouched') return;
       touched = true;
       if (outcome.kind === 'covered') {
@@ -358,6 +362,7 @@ function carveDirectDomains(
         return;
       }
       mintedEarlier.push(...outcome.minted);
+      ownRings.push(ringsAt(entry.start, outcome.shape, createVertexStore([...outcome.vertices]).byId));
       const snapshot = entry.anchor.snapshot;
       const kept = new Set(outcome.shape.rings.flatMap((ring) => ring.vertexIds));
       const released = releasedOf.get(ddId) ?? new Map<VertexId, Vertex>();
@@ -397,7 +402,11 @@ function carveDirectDomains(
     if (series !== undefined) histories.push({ featureId: ddId, series });
     mintedOf.set(ddId, new Set(mintedEarlier.map((v) => v.id)));
   }
-  if (!changed) return root;
+  const domains = root.histories.filter(isOwnDirectDomain).map((h) => h.featureId);
+  // 直轄領を削らず、上位領域の外から境に接するだけの面とも、境の角を共有する（1 人目の直轄領の組み立てと同じ。B729）。
+  const shareCorners = (from: DomainProject): DomainProject =>
+    domains.reduce((project, ddId) => shareCornersOnBorder(project, ddId, childId, calendar), from);
+  if (!changed) return shareCorners(root);
   // 削りで新しく採番した頂点（直轄領の辺と、はみ出した新しい面の辺の交点）を、新しい面の辺にも入れる（B324 の C-1。
   // 1 人目の直轄領を作る `materializeDirectDomainOverTime` と同じ 1 本）。削りで直轄領が引かなくなった頂点のうち、
   // 兄弟の下位領域がまだ引いていて新しい面の辺の途中に乗るもの（前に入れた交点）も、新しい面に入れる。
@@ -408,7 +417,7 @@ function carveDirectDomains(
       into: childId,
     });
   }
-  return carved;
+  return shareCorners(carved);
 }
 
 /**
