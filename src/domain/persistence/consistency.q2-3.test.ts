@@ -77,8 +77,8 @@ function area(
   return { feature, vertices };
 }
 
-function aggregate(id: string, childIds: readonly string[], optional: OptionalCommonFields = {}): Feature {
-  return createAggregateFeature(asFeatureId(id), createBasicAttributes(id, 1000, 1000), COLOR, childIds.map(asFeatureId), optional);
+function aggregate(id: string, optional: OptionalCommonFields = {}): Feature {
+  return createAggregateFeature(asFeatureId(id), createBasicAttributes(id, 1000, 1000), COLOR, optional);
 }
 
 function history(owner: string, spans: readonly (readonly [number, number | null, Feature, readonly Vertex[]])[]): FeatureHistory {
@@ -100,13 +100,13 @@ function project(histories: readonly FeatureHistory[]): DomainProject {
   return { ...b191Root(), histories };
 }
 
-/** 国 N だけを 1500 年に終わらせ、連合 U の記録は切っていない（U は 1500 年から下位領域の一覧が空の記録で続く）。 */
+/** 国 N だけを 1500 年に終わらせ、連合 U の記録は切っていない（U の記録は 1500 年から後も、下位領域の無いまま続く）。 */
 function unionNotCut(): DomainProject {
   const n = square('N', 0, 0, { parentId: asFeatureId('U') });
   return project([
     history('U', [
-      [1000, 1500, aggregate('U', ['N']), []],
-      [1500, null, aggregate('U', []), []],
+      [1000, 1500, aggregate('U'), []],
+      [1500, null, aggregate('U'), []],
     ]),
     history('N', [[1000, 1500, n.feature, n.vertices]]),
   ]);
@@ -117,7 +117,7 @@ function directDomainNotCut(): DomainProject {
   const d = square('D', 10, 0, { parentId: asFeatureId('P'), directDomain: true });
   const c = square('C', 0, 0, { parentId: asFeatureId('P') }, [d]);
   return project([
-    history('P', [[1100, 1500, aggregate('P', ['C', 'D']), []]]),
+    history('P', [[1100, 1500, aggregate('P'), []]]),
     history('C', [[1100, null, c.feature, c.vertices]]),
     history('D', [[1100, null, d.feature, d.vertices]]),
   ]);
@@ -143,8 +143,8 @@ describe('存在しない年は食い違いと言わない', () => {
     const c = square('C', 0, 0, { parentId: asFeatureId('P') }, [d]);
     const root = project([
       history('P', [
-        [1100, 1500, aggregate('P', ['C', 'D']), []],
-        [1600, null, aggregate('P', ['C', 'D']), []],
+        [1100, 1500, aggregate('P'), []],
+        [1600, null, aggregate('P'), []],
       ]),
       history('C', [[1100, null, c.feature, c.vertices]]),
       history('D', [[1100, null, d.feature, d.vertices]]),
@@ -157,7 +157,7 @@ describe('存在しない年は食い違いと言わない', () => {
     const d = square('D', 10, 0, { parentId: asFeatureId('P'), directDomain: true });
     const c = square('C', 0, 0, { parentId: asFeatureId('P') }, [d]);
     const root = project([
-      history('P', [[1500, null, aggregate('P', ['C', 'D']), []]]),
+      history('P', [[1500, null, aggregate('P'), []]]),
       history('C', [[1500, null, c.feature, c.vertices]]),
       history('D', [[1000, null, d.feature, d.vertices]]),
     ]);
@@ -169,10 +169,10 @@ describe('存在しない年は食い違いと言わない', () => {
     const k = square('K', 0, 0, { parentId: asFeatureId('S') });
     const l = square('L', 20, 0, { parentId: asFeatureId('P') });
     const root = project([
-      history('P', [[1000, null, aggregate('P', ['S', 'L']), []]]),
+      history('P', [[1000, null, aggregate('P'), []]]),
       history('S', [
-        [1000, 1200, aggregate('S', ['K'], { parentId: asFeatureId('P') }), []],
-        [1200, null, aggregate('S', [], { parentId: asFeatureId('P') }), []],
+        [1000, 1200, aggregate('S', { parentId: asFeatureId('P') }), []],
+        [1200, null, aggregate('S', { parentId: asFeatureId('P') }), []],
       ]),
       history('K', [[1000, 1200, k.feature, k.vertices]]),
       history('L', [[1000, null, l.feature, l.vertices]]),
@@ -184,7 +184,7 @@ describe('存在しない年は食い違いと言わない', () => {
 
 describe('どの年にも存在しない記録は、年を持たない 1 行で言う', () => {
   it('どの年にも下位領域の無い集約地物: 「そのまま残す」だけを出し、保存の前に聞く', () => {
-    const root = project([history('Q', [[1000, null, aggregate('Q', []), []]])]);
+    const root = project([history('Q', [[1000, null, aggregate('Q'), []]])]);
     expect(issues(root)).toEqual([`shape-preservation:${NEVER_EXISTS_DETAIL.Aggregate}@:Q`]);
     const row = checkConsistency(root, calendar).inconsistencies[0]!;
     const ctx = repairOptionsInContext(row, root, calendar);
@@ -203,7 +203,7 @@ describe('どの年にも存在しない記録は、年を持たない 1 行で�
     const d = square('D', 10, 0, { parentId: asFeatureId('P'), directDomain: true });
     const c = square('C', 0, 0, { parentId: asFeatureId('P') }, [d]);
     const root = project([
-      history('P', [[1500, null, aggregate('P', ['C']), []]]),
+      history('P', [[1500, null, aggregate('P'), []]]),
       history('C', [[1500, null, c.feature, c.vertices]]),
       history('D', [[1000, 1400, d.feature, d.vertices]]),
     ]);
@@ -247,8 +247,8 @@ describe('所属の誤りは、その年に存在しない地物の記録でも�
     const n = square('N', 0, 0, { parentId: asFeatureId('U') });
     const root = project([
       history('U', [
-        [1000, 1500, aggregate('U', ['N']), []],
-        [1500, null, aggregate('U', [], { parentId: asFeatureId('X') }), []],
+        [1000, 1500, aggregate('U'), []],
+        [1500, null, aggregate('U', { parentId: asFeatureId('X') }), []],
       ]),
       history('N', [[1000, 1500, n.feature, n.vertices]]),
     ]);
@@ -261,7 +261,7 @@ describe('所属の誤りは、その年に存在しない地物の記録でも�
   });
 
   it('どの年にも下位領域の無い集約地物が、どの年にも居ない上位領域を指す: 壊れた所属も言い、最上位にすると「どの年にも存在しない」だけが残る', () => {
-    const root = project([history('Z', [[1000, null, aggregate('Z', [], { parentId: asFeatureId('X') }), []]])]);
+    const root = project([history('Z', [[1000, null, aggregate('Z', { parentId: asFeatureId('X') }), []]])]);
     expect(issues(root)).toEqual([`shape-preservation:${NEVER_EXISTS_DETAIL.Aggregate}@:Z`, 'tree-topology:dangling-parent@1000:Z']);
     const row = checkConsistency(root, calendar).inconsistencies.find((i) => i.detail === 'dangling-parent')!;
     const done = repairAndRecheck(root, row, REPAIR_OPTION.DetachToTopLevel, calendar);
@@ -274,12 +274,12 @@ describe('所属の誤りは、その年に存在しない地物の記録でも�
     const d = square('D', 20, 0, { parentId: asFeatureId('B') });
     const root = project([
       history('A', [
-        [0, 1000, aggregate('A', ['C']), []],
-        [1000, null, aggregate('A', ['B'], { parentId: asFeatureId('B') }), []],
+        [0, 1000, aggregate('A'), []],
+        [1000, null, aggregate('A', { parentId: asFeatureId('B') }), []],
       ]),
       history('B', [
-        [0, 1000, aggregate('B', ['D']), []],
-        [1000, null, aggregate('B', ['A'], { parentId: asFeatureId('A') }), []],
+        [0, 1000, aggregate('B'), []],
+        [1000, null, aggregate('B', { parentId: asFeatureId('A') }), []],
       ]),
       history('C', [[0, 1000, c.feature, c.vertices]]),
       history('D', [[0, 1000, d.feature, d.vertices]]),

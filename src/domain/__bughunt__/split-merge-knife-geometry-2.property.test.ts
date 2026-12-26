@@ -137,7 +137,7 @@ describe('seed=21004 — merge candidate enumeration is sound (no vertical captu
             ),
           );
           features.push(
-            createAggregateFeature(aggId, createBasicAttributes('agg', -500, 500), COLOR, [gcId]),
+            createAggregateFeature(aggId, createBasicAttributes('agg', -500, 500), COLOR),
           );
 
           const targetIds = [standalone[0]!, standalone[1]!];
@@ -252,7 +252,7 @@ describe('seed=21004 — stateful: illegal merges are verified no-ops; legal ops
 // --- (X1) parentCreateWithTerminal ≡ the equivalent raw parentCreate ----------
 
 describe('seed=31002 — parentCreateWithTerminal builds the same forest as raw parentCreate', () => {
-  it('NewTop terminal: created aggregate is a root; childIds == [result]; ≡ parentCreate(spec, parentNone)', () => {
+  it('NewTop terminal: created aggregate is a root; direct children == [result]; ≡ parentCreate(spec, parentNone)', () => {
     fc.assert(
       fc.property(dim, dim, flags(), (w, h, f) => {
         const params = makeParams(w, h, f);
@@ -294,18 +294,15 @@ describe('seed=31002 — parentCreateWithTerminal builds the same forest as raw 
         // NewTop: the created aggregate is a root (no parent).
         expect(agg.parentId).toBeUndefined();
         expect(mp.createdIds).toContain(agg.id);
-        // The result leaf is parented to it; childIds == [result] (派生集約 = 子の和).
+        // The result leaf is parented to it, and is its only child (派生集約 = 子の和).
         const result = mp.nextFeatures.find((x) => x.id === mp.resultFeatureId);
         expect(result?.parentId).toBe(agg.id);
-        if (agg.kind === 'aggregate') expect([...agg.childIds]).toEqual([mp.resultFeatureId]);
 
-        // Forest validity: declared childIds == direct children, acyclic.
+        // Forest validity: acyclic.
         const forest = buildForest(mp.nextFeatures);
+        expect([...directChildIds(forest, agg.id)]).toEqual([mp.resultFeatureId]);
         for (const fe of mp.nextFeatures) {
           expect(walkToRoot(forest, fe.id).cyclic).toBe(false);
-          if (fe.kind === 'aggregate') {
-            expect([...fe.childIds].sort()).toEqual([...directChildIds(forest, fe.id)].sort());
-          }
           expect(fe.attributes.startYear).toBeLessThanOrEqual(fe.attributes.endYear);
         }
       }),
@@ -341,7 +338,6 @@ describe('seed=31002 — parentCreateWithTerminal builds the same forest as raw 
           existingTopId,
           createBasicAttributes('top', 0, 200),
           COLOR,
-          [],
         );
 
         // Build the SAME decision two ways and assert the resulting forests agree.
@@ -378,7 +374,7 @@ describe('seed=31002 — parentCreateWithTerminal builds the same forest as raw 
             resultParentIsMid: result.parentId === mid.id,
             midParentIsTop: mid.parentId === existingTopId,
             topChildIsMid:
-              top !== undefined && top.kind === 'aggregate' && top.childIds[0] === mid.id,
+              top !== undefined && directChildIds(forest, top.id)[0] === mid.id,
             walkAcyclic: !walk.cyclic,
             rootIsTop: !walk.cyclic && walk.rootId === existingTopId,
           };
@@ -1097,7 +1093,7 @@ describe('seed=31004 — leaf-only merge vertexRemap is sound (FR-95)', () => {
             ),
           );
           features.push(
-            createAggregateFeature(aggId, createBasicAttributes(`A${i}`, 0, 100), COLOR, [childId]),
+            createAggregateFeature(aggId, createBasicAttributes(`A${i}`, 0, 100), COLOR),
           );
         }
         const res = buildMergeProposal({

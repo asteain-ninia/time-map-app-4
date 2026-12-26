@@ -472,8 +472,8 @@ describe('B368 S2 — S2 の審査の材料: 前の年に重なり・前の版�
   const K = face('K', [['k0', 0, 0], ['a', 10, 0], ['b', 13, 7], ['k3', 0, 7]]);
   const N = face('N', [['a', 10, 0], ['n1', 20, 0], ['n2', 20, 7], ['b', 13, 7]]);
   const W1 = face('W', [['w0', 10, 0], ['w1', 20, 0], ['w2', 20, 7], ['w3', 13, 7]]);
-  const aggregateHistory = (id: string, children: readonly string[], from: number, end?: number): FeatureHistory => {
-    const agg = createAggregateFeature(asFeatureId(id), createBasicAttributes(id, 0, 9999), COLOR, children.map((x) => asFeatureId(x)));
+  const aggregateHistory = (id: string, from: number, end?: number): FeatureHistory => {
+    const agg = createAggregateFeature(asFeatureId(id), createBasicAttributes(id, 0, 9999), COLOR);
     return {
       featureId: asFeatureId(id),
       series: {
@@ -520,7 +520,7 @@ describe('B368 S2 — S2 の審査の材料: 前の年に重なり・前の版�
           history([[1100, N]]),
           history([[0, face('W', [['w0', 10, 0], ['w1', 20, 0], ['w2', 20, 7], ['w3', 13, 7]], 'P')]], 1000),
           history([[0, face('W2', [['x0', 20, 0], ['x1', 30, 0], ['x2', 30, 7], ['x3', 20, 7]], 'P')]], 1000),
-          aggregateHistory('P', ['W', 'W2'], 0, 1000),
+          aggregateHistory('P', 0, 1000),
         ]),
       op: (s) => s.split(1500, 'K', [c(-1, 2), c(12, 2)]),
     },
@@ -623,7 +623,7 @@ describe('B368 S2 — S2 の審査の材料: 前の年に重なり・前の版�
           history([[1100, N]]),
           history([[0, W1]], 1000),
           history([[0, directFace('D', [['w0', 15, 0], ['d1', 25, 0], ['d2', 25, 7], ['w3', 18, 7]], 'P')], [3000, Dfar]]),
-          aggregateHistory('P', ['D', 'S'], 3000),
+          aggregateHistory('P', 3000),
           history([[3000, S]]),
         ]),
       op: (s) => s.split(1500, 'K', [c(-1, 2), c(12, 2)]),
@@ -636,7 +636,7 @@ describe('B368 S2 — S2 の審査の材料: 前の年に重なり・前の版�
           history([[0, K]]),
           history([[1100, N]]),
           history([[0, directFace('D', [['x0', 10, 0], ['x1', 20, 0], ['x2', 20, 7], ['x3', 13, 7]], 'P')], [3000, Dfar]]),
-          aggregateHistory('P', ['D', 'S'], 3000),
+          aggregateHistory('P', 3000),
           history([[3000, S]]),
         ]),
       op: (s) => s.split(1500, 'K', [c(-1, 2), c(12, 2)]),
@@ -722,10 +722,10 @@ describe('B368 — 経路 3〜9: アプリが出し入れする頂点（3〜7）
     s.root = { ...s.root, histories: ended.histories };
     const dd = s.directDomain();
     expect(s.starts(dd)).toEqual([1000]);
-    expect(s.starts('P')).toEqual([1000, 1500]);
+    expect(s.starts('P')).toEqual([1000]);
     s.add(1000, face('C2', [['c20', 10, 5], ['c21', 20, 5], ['c22', 20, 15], ['c23', 10, 15]], 'P'), 'C1');
     expect(s.starts(dd)).toEqual([1000]);
-    expect(s.starts('P')).toEqual([1000, 1500]);
+    expect(s.starts('P')).toEqual([1000]);
     for (const lat of [5, 15]) {
       expect(s.idAt(1000, dd, 10, lat)).toBeDefined();
       expect(s.idAt(1000, dd, 10, lat)).toBe(s.idAt(1000, 'C1', 10, lat));
@@ -773,7 +773,7 @@ describe('B368 — 経路 3〜9: アプリが出し入れする頂点（3〜7）
     const D = face('D', [['a', 10, 0], ['d1', 20, 0], ['d2', 20, 10], ['b', 10, 10], ['m', 10, 5]], 'P');
     const K = face('K', [['k0', 0, 0], ['a', 10, 0], ['b', 10, 10], ['k3', 0, 10]], 'P');
     const X = face('X', [['x0', 8, 4], ['m', 10, 5], ['x2', 8, 6]]);
-    const parent = createAggregateFeature(asFeatureId('P'), createBasicAttributes('P', 0, 9999), COLOR, [D.feature.id, K.feature.id]);
+    const parent = createAggregateFeature(asFeatureId('P'), createBasicAttributes('P', 0, 9999), COLOR);
     const dd = { ...D.feature, directDomain: true as const };
     const parentHistory: FeatureHistory = {
       featureId: parent.id,

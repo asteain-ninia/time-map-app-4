@@ -69,7 +69,7 @@ function project(extraAnchor = true): DomainProject {
   const a = square('A', 0);
   const b = square('B', 10, undefined, [a]);
   const c = square('C', 40, 'P');
-  const p = createAggregateFeature(asFeatureId('P'), createBasicAttributes('P', 0, 9999), color, [c.feature.id]);
+  const p = createAggregateFeature(asFeatureId('P'), createBasicAttributes('P', 0, 9999), color);
   const hist = (id: string, entries: ReturnType<typeof entry>[]): FeatureHistory => ({
     featureId: asFeatureId(id),
     series: { entries },

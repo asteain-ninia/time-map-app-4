@@ -228,13 +228,13 @@ describe('所属変更で後の年に新しく作る直轄領の id', () => {
           featureId: P,
           series: {
             entries: [
-              entry('P', [createAggregateFeature(P, attrs('P'), color, [asFeatureId('C')])], [], 3000, 4000),
+              entry('P', [createAggregateFeature(P, attrs('P'), color)], [], 3000, 4000),
               entry('P', [pLater], wide, 4000, null),
             ],
           },
         },
         history('C', [withParent(c.feature, P)], c.vertices, 3000, 4000),
-        history(FIRST_DETERMINISTIC, [createAggregateFeature(G, attrs('G'), color, [asFeatureId('A')])], [], AT, null),
+        history(FIRST_DETERMINISTIC, [createAggregateFeature(G, attrs('G'), color)], [], AT, null),
         history('A', [withParent(a.feature, G)], a.vertices, AT, null),
       ],
     };
@@ -308,7 +308,7 @@ describe('所属変更で後の年に新しく作る直轄領の id', () => {
         history('P', [p.feature], p.vertices, 3000, null),
         history(
           FIRST_DETERMINISTIC,
-          [createAggregateFeature(G, createBasicAttributes('G', 0, 9999), color, [asFeatureId('A')])],
+          [createAggregateFeature(G, createBasicAttributes('G', 0, 9999), color)],
           [],
           AT,
           null,

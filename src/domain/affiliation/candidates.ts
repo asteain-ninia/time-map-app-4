@@ -164,9 +164,7 @@ export function destinationCandidateFeatures(
  * 作る上位領域なら、その置き場）と、そこから記録の所属を上へたどって当たる存在しない集約地物。行き先が存在する地物・
  * 最上位（undefined）なら、`existing` をそのまま返す（今までと同じ地物を渡す）。
  *
- * 並びは記録の断面の順のまま返す。提案は、下位領域の一覧（`childIds`）が渡した地物の所属の並びと違う集約地物を書き直す
- * （`hierarchy/child-lists.ts` の `resyncChildLists`）ので、足す集約地物を後ろへ回すと、その上の存在する上位領域に、並び
- * だけが違う歴史の錨が 1 本増える。渡さなかった存在しない集約地物（行き先の兄弟など）は、提案が一覧に書かれたまま残す。
+ * 並びは記録の断面の順のまま返す（下位領域の並びは、渡した地物の並びで決まる）。
  */
 export function featuresWithDestination(
   existing: readonly Feature[],

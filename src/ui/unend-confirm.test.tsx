@@ -10,12 +10,13 @@ import type { StoreApi } from 'zustand/vanilla';
 
 import { planEnding } from '../domain/affiliation/interval-edit';
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
+import type { Feature } from '../domain/feature';
 import type { FeatureId } from '../domain/ids';
 import type { DomainProject } from '../domain/persistence/index';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 
-import { createAnchorIntervalCommandForRoot, previewAnchorIntervalForRoot } from './consistency-interval-binding';
+import { previewAnchorIntervalForRoot } from './consistency-interval-binding';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
 import { featureByIdAt } from './live-lookup';
@@ -61,7 +62,7 @@ function parentAbsentWorld(): DomainProject {
     ...buildEmptyProject(),
     histories: [
       history('p', [
-        { year: 1000, end: 1400, features: [withName(aggregate('p', ['a', 'b']), 'ピー')], vertices: [] },
+        { year: 1000, end: 1400, features: [withName(aggregate('p'), 'ピー')], vertices: [] },
       ]),
       history('a', [{ year: 1000, end: 1500, features: [withName(a.feature, 'エー')], vertices: a.vertices }]),
       history('b', [{ year: 1000, end: 1400, features: [withName(b.feature, 'ビー')], vertices: b.vertices }]),
@@ -79,12 +80,12 @@ function laterParentWorld(): DomainProject {
     ...buildEmptyProject(),
     histories: [
       history('p', [
-        { year: 1000, features: [withName(aggregate('p', ['a', 'b']), 'ピー')], vertices: [] },
-        { year: 1500, features: [withName(aggregate('p', ['b']), 'ピー')], vertices: [] },
+        { year: 1000, features: [withName(aggregate('p'), 'ピー')], vertices: [] },
+        { year: 1500, features: [withName(aggregate('p'), 'ピー')], vertices: [] },
       ]),
       history('q', [
-        { year: 1000, features: [withName(aggregate('q', ['c']), 'キュー')], vertices: [] },
-        { year: 2000, features: [withName(aggregate('q', ['a', 'c']), 'キュー')], vertices: [] },
+        { year: 1000, features: [withName(aggregate('q'), 'キュー')], vertices: [] },
+        { year: 2000, features: [withName(aggregate('q'), 'キュー')], vertices: [] },
       ]),
       history('a', [
         { year: 1000, end: 1500, features: [withName(a.feature, 'エー')], vertices: a.vertices },
@@ -110,12 +111,12 @@ function originalParentEndsWorld(): DomainProject {
     ...buildEmptyProject(),
     histories: [
       history('p', [
-        { year: 1000, features: [withName(aggregate('p', ['a', 'b']), 'ピー')], vertices: [] },
-        { year: 1500, end: 1700, features: [withName(aggregate('p', ['b']), 'ピー')], vertices: [] },
+        { year: 1000, features: [withName(aggregate('p'), 'ピー')], vertices: [] },
+        { year: 1500, end: 1700, features: [withName(aggregate('p'), 'ピー')], vertices: [] },
       ]),
       history('q', [
-        { year: 1000, features: [withName(aggregate('q', ['c']), 'キュー')], vertices: [] },
-        { year: 2000, features: [withName(aggregate('q', ['a', 'c']), 'キュー')], vertices: [] },
+        { year: 1000, features: [withName(aggregate('q'), 'キュー')], vertices: [] },
+        { year: 2000, features: [withName(aggregate('q'), 'キュー')], vertices: [] },
       ]),
       history('a', [
         { year: 1000, end: 1500, features: [withName(a.feature, 'エー')], vertices: a.vertices },
@@ -140,11 +141,11 @@ function laterParentAbsentWorld(): DomainProject {
     ...buildEmptyProject(),
     histories: [
       history('p', [
-        { year: 1000, features: [withName(aggregate('p', ['a', 'b']), 'ピー')], vertices: [] },
-        { year: 1500, features: [withName(aggregate('p', ['b']), 'ピー')], vertices: [] },
+        { year: 1000, features: [withName(aggregate('p'), 'ピー')], vertices: [] },
+        { year: 1500, features: [withName(aggregate('p'), 'ピー')], vertices: [] },
       ]),
       history('q', [
-        { year: 2000, features: [withName(aggregate('q', ['a', 'c']), 'キュー')], vertices: [] },
+        { year: 2000, features: [withName(aggregate('q'), 'キュー')], vertices: [] },
       ]),
       history('a', [
         { year: 1000, end: 1500, features: [withName(a.feature, 'エー')], vertices: a.vertices },
@@ -170,7 +171,7 @@ function laterUnmarkedTopLevelWorld(): DomainProject {
     ...buildEmptyProject(),
     histories: [
       history('p', [
-        { year: 1000, end: 1500, features: [withName(aggregate('p', ['a', 'b', 'c']), 'ピー')], vertices: [] },
+        { year: 1000, end: 1500, features: [withName(aggregate('p'), 'ピー')], vertices: [] },
       ]),
       history('a', [
         { year: 1000, end: 1500, features: [withName(a.feature, 'エー')], vertices: a.vertices },
@@ -350,9 +351,9 @@ describe('終わりを延ばす確認の材料と、割って所属を書き換�
       ...buildEmptyProject(),
       histories: [
         history('p', [
-          { year: 1000, end: 1500, features: [withName(aggregate('p', ['a', 'b']), 'ピー')], vertices: [] },
+          { year: 1000, end: 1500, features: [withName(aggregate('p'), 'ピー')], vertices: [] },
         ]),
-        history('q', [{ year: 1000, features: [withName(aggregate('q', ['a']), 'キュー')], vertices: [] }]),
+        history('q', [{ year: 1000, features: [withName(aggregate('q'), 'キュー')], vertices: [] }]),
         history('a', [
           { year: 1000, features: [withName(a.feature, 'エー')], vertices: a.vertices },
           { year: 1600, features: [withName(aLater.feature, 'エー')], vertices: aLater.vertices },
@@ -376,7 +377,7 @@ describe('終わりを延ばす確認の材料と、割って所属を書き換�
         ...buildEmptyProject(),
         histories: [
           history('p', [
-            { year: 1000, end: 1500, features: [withName(aggregate('p', ['a', 'd']), 'ピー')], vertices: [] },
+            { year: 1000, end: 1500, features: [withName(aggregate('p'), 'ピー')], vertices: [] },
           ]),
           history('a', [{ year: 1000, features: [withName(a.feature, 'エー')], vertices: a.vertices }]),
           history('d', [
@@ -413,15 +414,10 @@ describe('終わりを延ばす確認の材料と、割って所属を書き換�
       .series.entries.map((e) => e.start.year);
     expect(starts).toContain(1500);
 
-    const built = createAnchorIntervalCommandForRoot(root, intent);
+    const built = previewAnchorIntervalForRoot(root, intent);
     if (!built.ok) throw new Error(`build:${built.reason.code}`);
-    const after = built.command.execute(root).state;
+    const after = built.finalState;
     expect(featureByIdAt(after, timePointYear(1600), fid('a'))?.parentId).toBe(fid('q'));
-    // 上位領域の下位領域の一覧も、延ばした期間はキューの側に揃う。
-    const q = featureByIdAt(after, timePointYear(1600), fid('q'));
-    expect(q?.kind === 'aggregate' ? q.childIds.map(String) : []).toContain('a');
-    const p = featureByIdAt(after, timePointYear(1600), fid('p'));
-    expect(p?.kind === 'aggregate' ? p.childIds.map(String) : []).not.toContain('a');
   });
 
   it('止める2材料: 不在の行は選んだ所属で数える（元の上位領域が途中で終わる形・逆形）', () => {
@@ -442,6 +438,29 @@ describe('終わりを延ばす確認の材料と、割って所属を書き換�
     );
   });
 
+  it.each([
+    ['下位領域', false],
+    ['直轄領', true],
+  ])('国の終わりの年ちょうどから最上位にある%sは、利用者の印が無くても「元に戻らない下位領域」に表示する', (_, direct) => {
+    const a = leafTile('a', 0, 0, 10, 10, 'p');
+    const free = leafTile('a', 0, 0, 10, 10);
+    const b = leafTile('b', 10, 0, 10, 10, 'p', [a]);
+    const under: Feature = direct ? { ...withName(a.feature, 'エー'), directDomain: true } : withName(a.feature, 'エー');
+    const root: DomainProject = {
+      ...buildEmptyProject(),
+      histories: [
+        history('p', [{ year: 1000, end: 1500, features: [withName(aggregate('p'), 'ピー')], vertices: [] }]),
+        history('a', [
+          { year: 1000, end: 1500, features: [under], vertices: a.vertices },
+          { year: 1500, features: [withName(free.feature, 'エー')], vertices: free.vertices },
+        ]),
+        history('b', [{ year: 1000, features: [withName(b.feature, 'ビー')], vertices: b.vertices }]),
+      ],
+    };
+    const lines = materialOf(root, 'p')?.groups.flatMap((g) => g.lines) ?? [];
+    expect(lines).toEqual(['下位領域「エー」は1500年以降、最上位にあるため、この地物の配下には戻りません']);
+  });
+
   it('軽い3: 後の記録が印なし最上位でも「早める」で延ばした期間に印が立ち、元の上位領域を戻しても書き戻らない', () => {
     const root = laterUnmarkedTopLevelWorld();
     const own = root.histories.find((h) => h.featureId === fid('a'))!;
@@ -453,9 +472,9 @@ describe('終わりを延ばす確認の材料と、割って所属を書き換�
       approvedUnend: true,
       restoreParentChoice: RESTORE_PARENT_CHOICE.Later,
     } as const;
-    const built = createAnchorIntervalCommandForRoot(root, intent);
+    const built = previewAnchorIntervalForRoot(root, intent);
     if (!built.ok) throw new Error(`build:${built.reason.code}`);
-    const after = built.command.execute(root).state;
+    const after = built.finalState;
     // 1500 年から始まるエーの錨は、利用者が板で選んだ最上位として印を持つ。
     const extended = featureByIdAt(after, timePointYear(1600), fid('a'));
     expect(extended?.parentId).toBeUndefined();
@@ -487,7 +506,7 @@ describe('直轄領を持つ国を終わらせる前の確認と、終わった�
   const world = (children: readonly ('a' | 'd')[], returnsAt?: number): DomainProject => {
     const a = leafTile('a', 0, 0, 10, 10, 'p');
     const d = leafTile('d', 10, 0, 10, 10, 'p', [a]);
-    const country = [withName(aggregate('p', [...children]), 'ピー')];
+    const country = [withName(aggregate('p'), 'ピー')];
     return {
       ...buildEmptyProject(),
       histories: [

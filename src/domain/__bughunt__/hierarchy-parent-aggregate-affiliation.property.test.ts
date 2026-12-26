@@ -46,7 +46,7 @@ import {
 // ===========================================================================
 
 describe(`affiliation — every invariant after every committed real command (seed=${SEED})`, () => {
-  it('forest validity / depth / 派生集約=子の和 / childIds sync / coord-finite / selection', () => {
+  it('forest validity / depth / 派生集約=子の和 / direct children sync / coord-finite / selection', () => {
     fc.assert(
       fc.property(
         validForestArb(),
@@ -304,7 +304,7 @@ describe(`affiliation — decorative periods never gate create→existing (seed=
 // ===========================================================================
 
 describe(`affiliation — heterogeneous-period invariants after every commit (seed=${SEED2})`, () => {
-  it('forest validity / depth / 派生集約=子の和 / childIds sync / coord-finite / selection', () => {
+  it('forest validity / depth / 派生集約=子の和 / direct children sync / coord-finite / selection', () => {
     fc.assert(
       fc.property(
         hetForestArb(),

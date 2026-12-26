@@ -311,6 +311,16 @@ export function absentAggregates(recorded: readonly Feature[]): readonly Feature
   return out;
 }
 
+/**
+ * 断面だけを見る検査（`validateHierarchy`）へ渡す地物。`features` のうち、下位領域の無い集約地物（とそれだけを下位領域に
+ * 持つ上位領域）は、記録には在るがその年に存在しないので外す。無ければ `features` のまま。直轄領は外さない（提案が受け取る
+ * 地物は画面の断面で、存在しない直轄領は載っていない）。
+ */
+export function standingInSlice(features: readonly Feature[]): readonly Feature[] {
+  const absent = new Set<Feature>(absentAggregates(features));
+  return absent.size === 0 ? features : features.filter((f) => !absent.has(f));
+}
+
 // --- 区間の形 -------------------------------------------------------------------
 
 /** 記録 1 つが効いている区間と、その記録の種類・所属。 */
@@ -676,9 +686,8 @@ export function existenceIntervals(index: ExistenceIndex, featureId: FeatureId):
 }
 
 /**
- * `at` の年に、記録の上で `parentId` を上位領域に指している地物（記録の並びの順。重複は除く）。集約地物の記録が持つ
- * 下位領域の一覧を所属から導いたもので、一覧と同じく、その年に存在しない下位領域も入る。`parentId` の記録がその年に
- * 集約地物かは見ない（一覧の代わりに読む呼び手が、集約地物の年に限って呼ぶ）。
+ * `at` の年に、記録の上で `parentId` を上位領域に指している地物（記録の並びの順。重複は除く）。その年に
+ * 存在しない下位領域も入る。`parentId` の記録がその年に集約地物かは見ない（呼び手が、集約地物の年に限って呼ぶ）。
  */
 export function recordedChildrenAt(index: ExistenceIndex, parentId: FeatureId, at: TimePoint): readonly FeatureId[] {
   const out = new Set<FeatureId>();
@@ -754,8 +763,6 @@ export interface LostExistence {
   readonly interval: TimeInterval;
   /** その後に最初に存在する年（再び現れなければ null）。 */
   readonly returnsAt: TimePoint | null;
-  /** 再び現れるとき、形を持つ末端地物の記録で現れるか。 */
-  readonly returnsAsLeaf: boolean;
 }
 
 /** 記録の前後での、1 つの地物の存在の差。 */
@@ -790,11 +797,7 @@ export function existenceDiff(
     const lost = goneIntervals.map((interval): LostExistence => {
       const end = interval.end;
       const back = end === null ? undefined : now.find((p) => compare(p.start, end, calendar) >= 0);
-      const returnsAt = back?.start ?? null;
-      const returnsAsLeaf =
-        returnsAt !== null &&
-        (after.spansOf.get(id) ?? []).some((s) => s.kind === FEATURE_KIND.Leaf && isWithin(returnsAt, s.interval.start, s.interval.end, calendar));
-      return { interval, returnsAt, returnsAsLeaf };
+      return { interval, returnsAt: back?.start ?? null };
     });
     out.push({ featureId: id, lost, gained, whole });
   }

@@ -37,15 +37,15 @@ function fixture(parentEnd = 2350, gap = true): DomainProject {
   return {
     histories: [
       history('A', gap ? [
-        entry('A', 2000, 2150, aggregate('A', ['AC'])),
-        entry('A', 2150, 2250, aggregate('A', [])),
-        entry('A', 2250, null, aggregate('A', ['AC'])),
-      ] : [entry('A', 2000, null, aggregate('A', ['AC']))]),
+        entry('A', 2000, 2150, aggregate('A')),
+        entry('A', 2150, 2250, aggregate('A')),
+        entry('A', 2250, null, aggregate('A')),
+      ] : [entry('A', 2000, null, aggregate('A'))]),
       history('AC', gap ? [
         entry('AC', 2000, 2150, ac.feature, ac.vertices),
         entry('AC', 2250, null, ac.feature, ac.vertices),
       ] : [entry('AC', 2000, null, ac.feature, ac.vertices)]),
-      history('P', [entry('P', 2000, parentEnd, aggregate('P', ['PC']))]),
+      history('P', [entry('P', 2000, parentEnd, aggregate('P'))]),
       history('PC', [entry('PC', 2000, parentEnd, pc.feature, pc.vertices)]),
     ],
     settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: false },

@@ -38,7 +38,7 @@ import { createLeafFeature, isTopLevelByUser, withKindLabel, type Feature } from
 import { existingSliceAt } from '../hierarchy/existence';
 import { validateHierarchy } from '../hierarchy/validate';
 import { createIdGeneratorState } from '../id-generator';
-import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
+import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
 import { checkConsistency } from '../persistence/consistency';
 import { parseManifest, PARSE_OUTCOME } from '../persistence';
 import { projectsEqual, serialize, type DomainProject, type FeatureHistory } from '../persistence/serialize';
@@ -92,7 +92,7 @@ function nationSeries(
   t: Record<string, Tile>,
   starts: readonly number[],
 ): FeatureHistory {
-  const features = [aggregate(id, kids), ...kids.map((k) => t[k]!.feature)];
+  const features = [aggregate(id), ...kids.map((k) => t[k]!.feature)];
   const vertices = kids.flatMap((k) => t[k]!.vertices);
   return {
     featureId: fid(id),
@@ -191,21 +191,13 @@ function kindAt(root: DomainProject, id: string, year: number): string | undefin
 }
 
 /**
- * その年に存在する上位領域の、存在する下位領域（その年に存在しなければ 'absent'）。記録に書かれた下位領域の一覧が所属と
- * 合うことは、読み込みの検査（`issues`）で見る。
+ * その年に存在する上位領域の、存在する下位領域（その年に存在しなければ 'absent'）。
  */
 function childIdsAt(root: DomainProject, id: string | FeatureId, year: number): string[] | 'absent' {
   const slice = standingAt(root, year);
   const self = typeof id === 'string' ? fid(id) : id;
   if (!slice.some((x) => x.id === self)) return 'absent';
   return slice.filter((x) => x.parentId === self).map((x) => String(x.id)).sort();
-}
-
-/** その年の記録に書かれた下位領域の一覧（記録が無ければ 'absent'）。 */
-function listedChildIdsAt(root: DomainProject, id: string, year: number): string[] | 'absent' {
-  const f = featuresAt(root, year).find((x) => x.id === fid(id));
-  if (f === undefined) return 'absent';
-  return f.kind === 'aggregate' ? f.childIds.map(String).sort() : [];
 }
 
 /** 確定の前 `before` はその年に存在し、後 `after` は存在しない集約地物（並べ替え済み）。 */
@@ -379,7 +371,7 @@ describe('B160: 引き継ぎの止まり方と、押す前の予告', () => {
               series: {
                 entries: [
                   { ...h.series.entries[0]!, end: y(3400) },
-                  createAnchorEntry(revived.anchor, y(3600), null),
+                  createAnchorEntry({ ...revived.anchor, id: asAnchorId('N-revived') }, y(3600), null),
                 ],
               },
             }
@@ -401,7 +393,6 @@ describe('B160: 引き継ぎの止まり方と、押す前の予告', () => {
     const plans = planParentCarry(root.histories, [fid('E'), fid('G')], { kind: CARRY_DESTINATION.Created }, y(3200), calendar);
     expect(plans.map((p) => [String(p.targetId), p.carried.map((t) => t.year), p.stopsAt?.year ?? null])).toEqual([
       ['E', [3500], 3700],
-      // N の子の並びを揃えて N の錨が 3700 年で割られても、G の自分の歴史の錨は割られない。
       ['G', [3500], 3800],
     ]);
     expect(createdAggregateEndsAt(plans, calendar)?.year).toBe(3800);
@@ -434,7 +425,7 @@ describe('行き先が後の年に居なくなる予告: 再び現れる年', ()
   function withGapInD(root: DomainProject): DomainProject {
     const t = tiles();
     const d1 = t.D1!;
-    const anchor = (s: number) => anchorOf(`anc-D-${s}`, [aggregate('D', ['D1']), d1.feature], d1.vertices);
+    const anchor = (s: number) => anchorOf(`anc-D-${s}`, [aggregate('D'), d1.feature], d1.vertices);
     const series: FeatureHistory = {
       featureId: fid('D'),
       series: { entries: [createAnchorEntry(anchor(0), y(0), y(3600)), createAnchorEntry(anchor(3800), y(3800), null)] },
@@ -468,7 +459,7 @@ function withNationD(root: DomainProject, starts: readonly number[], d1At: Recor
   const t = tiles();
   const entries = starts.map((s) => {
     const d1 = d1At[s] ?? t.D1!;
-    return createAnchorEntry(anchorOf(`anc-D-${s}`, [aggregate('D', ['D1']), d1.feature], d1.vertices), y(s), null);
+    return createAnchorEntry(anchorOf(`anc-D-${s}`, [aggregate('D'), d1.feature], d1.vertices), y(s), null);
   });
   const series: FeatureHistory = { featureId: fid('D'), series: { entries } };
   return aligned({ ...root, histories: root.histories.filter((h) => h.featureId !== fid('D1')).map((h) => (h.featureId === fid('D') ? series : h)) });
@@ -611,8 +602,8 @@ describe('上位領域が下位領域を全て失っても、後の年に末端�
       ...project(),
       histories: [
         ownSeries('N', [
-          [0, aggregate('N', ['P', 'Q']), []],
-          [3500, aggregate('N', ['P']), []],
+          [0, aggregate('N'), []],
+          [3500, aggregate('N'), []],
           [3600, n36.feature, n36.vertices],
         ]),
         ownSeries('P', [
@@ -622,8 +613,8 @@ describe('上位領域が下位領域を全て失っても、後の年に末端�
         ]),
         ownSeries('Q', [[0, q.feature, q.vertices, 3500]]),
         ownSeries('R', [
-          [0, aggregate('R', ['R1']), []],
-          [3600, aggregate('R', ['P', 'R1']), []],
+          [0, aggregate('R'), []],
+          [3600, aggregate('R'), []],
         ]),
         ownSeries('R1', [[0, r1.feature, r1.vertices]]),
         ...destination,
@@ -639,7 +630,7 @@ describe('上位領域が下位領域を全て失っても、後の年に末端�
     ]),
   ];
   const aggregateDestination = [
-    ownSeries('D', [[0, aggregate('D', ['D1']), []]]),
+    ownSeries('D', [[0, aggregate('D'), []]]),
     ownSeries('D1', [[0, d1.feature, d1.vertices]]),
   ];
 
@@ -678,8 +669,8 @@ describe('上位領域が下位領域を全て失っても、後の年に末端�
       ...project(),
       histories: [
         ownSeries('N', [
-          [0, aggregate('N', ['P']), []],
-          [3500, aggregate('N', ['P']), []],
+          [0, aggregate('N'), []],
+          [3500, aggregate('N'), []],
         ]),
         ownSeries('P', [[0, p.feature, p.vertices]]),
       ],
@@ -706,12 +697,12 @@ describe('所属変更の引き継ぎ: 後の年に行き先が移す地物の�
     const root = withHistories([
       ownSeries('A', [
         [0, a0.feature, a0.vertices],
-        [3400, aggregate('A', ['B', 'A2']), []],
+        [3400, aggregate('A'), []],
       ]),
       ownSeries('A2', [[3400, a2.feature, a2.vertices]]),
       ownSeries('B', [
-        [0, aggregate('B', ['C']), []],
-        [3400, aggregate('B', ['C'], 'A'), []],
+        [0, aggregate('B'), []],
+        [3400, aggregate('B', 'A'), []],
       ]),
       ownSeries('C', [[0, c.feature, c.vertices]]),
     ]);
@@ -734,7 +725,7 @@ describe('所属変更の引き継ぎ: 後の年に行き先が移す地物の�
     const root = withHistories([
       ownSeries('A', [
         [0, a0.feature, a0.vertices],
-        [3400, aggregate('A', ['B', 'A2']), []],
+        [3400, aggregate('A'), []],
       ]),
       ownSeries('A2', [[3400, a2.feature, a2.vertices]]),
       ownSeries('B', [
@@ -759,16 +750,16 @@ describe('所属変更の引き継ぎ: 後の年に行き先が移す地物の�
     const root = withHistories([
       ownSeries('A', [
         [0, a0.feature, a0.vertices],
-        [3300, aggregate('A', ['X']), []],
+        [3300, aggregate('A'), []],
       ]),
       ownSeries('X', [
-        [3300, aggregate('X', ['X1'], 'A'), []],
-        [3400, aggregate('X', ['B', 'X1'], 'A'), []],
+        [3300, aggregate('X', 'A'), []],
+        [3400, aggregate('X', 'A'), []],
       ]),
       ownSeries('X1', [[3300, x1.feature, x1.vertices]]),
       ownSeries('B', [
-        [0, aggregate('B', ['C']), []],
-        [3400, aggregate('B', ['C'], 'X'), []],
+        [0, aggregate('B'), []],
+        [3400, aggregate('B', 'X'), []],
       ]),
       ownSeries('C', [[0, c.feature, c.vertices]]),
     ]);
@@ -788,12 +779,12 @@ describe('所属変更の引き継ぎ: 後の年に行き先が移す地物の�
     const root = withHistories([
       ownSeries('A', [
         [0, a0.feature, a0.vertices],
-        [3400, aggregate('A', ['B', 'A2']), []],
+        [3400, aggregate('A'), []],
       ]),
       ownSeries('A2', [[3400, a2.feature, a2.vertices]]),
       ownSeries('B', [
-        [0, aggregate('B', ['C']), []],
-        [3400, aggregate('B', ['C'], 'A'), []],
+        [0, aggregate('B'), []],
+        [3400, aggregate('B', 'A'), []],
       ]),
       ownSeries('C', [[0, c.feature, c.vertices]]),
     ]);
@@ -838,10 +829,10 @@ describe('所属変更の引き継ぎ: 後の年に行き先が移す地物の�
     const root = withHistories([
       ownSeries('A', [
         [0, a0.feature, a0.vertices],
-        [3400, aggregate('A', ['A2']), []],
+        [3400, aggregate('A'), []],
       ]),
       ownSeries('A2', [[3400, a2.feature, a2.vertices]]),
-      ownSeries('B', [[0, aggregate('B', ['C']), []]]),
+      ownSeries('B', [[0, aggregate('B'), []]]),
       ownSeries('C', [[0, c.feature, c.vertices]]),
     ]);
     const plans = planParentCarry(root.histories, [fid('A')], toExisting('B'), y(3200), calendar);
@@ -874,7 +865,7 @@ describe('所属変更: 行き先が後の年に末端へ戻る記録を持つ',
       histories: [
         ownSeries('A', [[0, a.feature, a.vertices]]),
         ownSeries('B', [
-          [0, aggregate('B', ['C']), []],
+          [0, aggregate('B'), []],
           [3300, b33.feature, b33.vertices],
         ]),
         ownSeries('C', [[0, c.feature, c.vertices, 3300]]),
@@ -920,7 +911,7 @@ describe('所属変更: 行き先が後の年に末端へ戻る記録を持つ',
       histories: [
         ownSeries('A', [[0, a.feature, a.vertices]]),
         ownSeries('B', [
-          [0, aggregate('B', ['C']), []],
+          [0, aggregate('B'), []],
           [3300, b33.feature, b33.vertices.slice(0, 3)],
         ]),
         ownSeries('C', [[0, c.feature, c.vertices, 3300]]),
@@ -943,7 +934,7 @@ describe('所属変更: 行き先が後の年に末端へ戻る記録を持つ',
     const b33 = leafTile('B', 20, 0, 10, 10);
     return [
       ownSeries('B', [
-        [0, aggregate('B', ['X']), []],
+        [0, aggregate('B'), []],
         [3300, b33.feature, b33.vertices],
       ]),
       ownSeries('X', [[0, x.feature, x.vertices, 3300]]),
@@ -974,8 +965,8 @@ describe('所属変更: 行き先が後の年に末端へ戻る記録を持つ',
       ...project(),
       histories: [
         ownSeries('C', [
-          [0, aggregate('C', ['C1']), []],
-          [3200, aggregate('C', ['C1', 'Dd']), []],
+          [0, aggregate('C'), []],
+          [3200, aggregate('C'), []],
         ]),
         ownSeries('C1', [[0, c1.feature, c1.vertices]]),
         ownSeries('Dd', [[3200, ddFeature, dd.vertices]]),
@@ -1010,7 +1001,7 @@ describe('所属変更: 行き先が後の年に末端へ戻る記録を持つ',
         ownSeries('A', [[0, a.feature, a.vertices]]),
         ownSeries('B', [
           [0, bLeaf.feature, bLeaf.vertices],
-          [100, aggregate('B', ['X']), []],
+          [100, aggregate('B'), []],
           [3300, bLeaf.feature, bLeaf.vertices],
         ]),
         ownSeries('Z', [[50, z.feature, z.vertices, 100]]),
@@ -1112,7 +1103,7 @@ describe('B160 の審査の手直し: 途切れて再び現れる地物・上位
     const a = leafTile('A', 0, 0, 10, 10, 'N');
     const q = leafTile('Q', 10, 0, 10, 10, 'N', [a]);
     const d1 = leafTile('D1', 0, 40, 10, 10, 'D');
-    const both = [aggregate('N', ['A', 'Q']), a.feature, q.feature];
+    const both = [aggregate('N'), a.feature, q.feature];
     const root: DomainProject = aligned({
       histories: [
         {
@@ -1120,12 +1111,12 @@ describe('B160 の審査の手直し: 途切れて再び現れる地物・上位
           series: {
             entries: [
               entry('N', 0, both, [...a.vertices, ...q.vertices]),
-              entry('N', 100, [aggregate('N', ['Q']), q.feature], q.vertices),
+              entry('N', 100, [aggregate('N'), q.feature], q.vertices),
               entry('N', 200, both, [...a.vertices, ...q.vertices]),
             ],
           },
         },
-        { featureId: fid('D'), series: { entries: [entry('D', 0, [aggregate('D', ['D1']), d1.feature], d1.vertices)] } },
+        { featureId: fid('D'), series: { entries: [entry('D', 0, [aggregate('D'), d1.feature], d1.vertices)] } },
       ],
       settings,
       baseMap,
@@ -1147,20 +1138,20 @@ describe('B160 の審査の手直し: 途切れて再び現れる地物・上位
     const bR = leafTile('B', 10, 0, 10, 10, 'R', [a]);
     const d1 = leafTile('D1', 0, 40, 10, 10, 'D');
     const r1 = leafTile('R1', 0, 80, 10, 10, 'R');
-    const p = (kids: string[]) => aggregate('P', kids, 'G');
+    const p = () => aggregate('P', 'G');
     const root: DomainProject = aligned({
       histories: [
-        { featureId: fid('G'), series: { entries: [entry('G', 0, [aggregate('G', ['P'])], [])] } },
-        { featureId: fid('P'), series: { entries: [entry('P', 0, [p(['A', 'B'])], []), entry('P', 200, [p(['A'])], [])] } },
+        { featureId: fid('G'), series: { entries: [entry('G', 0, [aggregate('G')], [])] } },
+        { featureId: fid('P'), series: { entries: [entry('P', 0, [p()], []), entry('P', 200, [p()], [])] } },
         { featureId: fid('A'), series: { entries: [entry('A', 0, [a.feature], a.vertices)] } },
         { featureId: fid('B'), series: { entries: [entry('B', 0, [b.feature], b.vertices), entry('B', 200, [bR.feature], bR.vertices)] } },
-        { featureId: fid('D'), series: { entries: [entry('D', 0, [aggregate('D', ['D1']), d1.feature], d1.vertices)] } },
+        { featureId: fid('D'), series: { entries: [entry('D', 0, [aggregate('D'), d1.feature], d1.vertices)] } },
         {
           featureId: fid('R'),
           series: {
             entries: [
-              entry('R', 0, [aggregate('R', ['R1']), r1.feature], r1.vertices),
-              entry('R', 200, [aggregate('R', ['B', 'R1']), r1.feature], r1.vertices),
+              entry('R', 0, [aggregate('R'), r1.feature], r1.vertices),
+              entry('R', 200, [aggregate('R'), r1.feature], r1.vertices),
             ],
           },
         },
@@ -1185,15 +1176,15 @@ describe('B160 の審査の手直し: 途切れて再び現れる地物・上位
       histories: [
         {
           featureId: fid('H'),
-          series: { entries: [entry('H', 0, [aggregate('H', ['G']), aggregate('G', ['C'], 'H'), c.feature], c.vertices)] },
+          series: { entries: [entry('H', 0, [aggregate('H'), aggregate('G', 'H'), c.feature], c.vertices)] },
         },
         { featureId: fid('A'), series: { entries: [entry('A', 0, [a.feature], a.vertices), entry('A', 200, [aR.feature], aR.vertices)] } },
         {
           featureId: fid('R'),
           series: {
             entries: [
-              entry('R', 0, [aggregate('R', ['R1']), r1.feature], r1.vertices),
-              entry('R', 200, [aggregate('R', ['A', 'R1']), r1.feature], r1.vertices),
+              entry('R', 0, [aggregate('R'), r1.feature], r1.vertices),
+              entry('R', 200, [aggregate('R'), r1.feature], r1.vertices),
             ],
           },
         },
@@ -1259,7 +1250,6 @@ describe('B184: 利用者が所属変更で最上位にした記録は印で見�
   it('症状の出る入力: N の終わりを外すと Q・E・G は N の下へ戻るが、利用者が最上位にした P は戻らない', () => {
     const before = endHere(project(), 'N', 3400);
     const independent = reparent(before, ['P'], parentNone, 3200).next;
-    // 所属変更で N の記録は 3200 年で割れている（子の並びが変わる）ので、終わりを持つのは 3200 年からの片。
     const { root: after, restored } = setEndHere(independent, 'N', 3300, null);
     expect(restored).toEqual(['E', 'G', 'Q']);
     expect(parentAt(after, 'P', 3500)).toBeNull();
@@ -1336,16 +1326,16 @@ describe('所属変更の確定は、後の年に行き先が移す地物の下�
     const x1 = leafTile('X1', 0, 0, 10, 10, 'X');
     const c = leafTile('C', 20, 0, 10, 10, 'B');
     return withHistories([
-      ownSeries('F', [[0, aggregate('F', ['A']), []]]),
-      ownSeries('A', [[0, aggregate('A', ['X'], 'F'), []]]),
+      ownSeries('F', [[0, aggregate('F'), []]]),
+      ownSeries('A', [[0, aggregate('A', 'F'), []]]),
       ownSeries('X', [
-        [0, aggregate('X', ['X1'], 'A'), []],
-        [3400, aggregate('X', ['B', 'X1'], 'A'), []],
+        [0, aggregate('X', 'A'), []],
+        [3400, aggregate('X', 'A'), []],
       ]),
       ownSeries('X1', [[0, x1.feature, x1.vertices]]),
       ownSeries('B', [
-        [0, aggregate('B', ['C']), []],
-        [3400, aggregate('B', ['C'], 'X'), []],
+        [0, aggregate('B'), []],
+        [3400, aggregate('B', 'X'), []],
       ]),
       ownSeries('C', [[0, c.feature, c.vertices]]),
     ]);
@@ -1381,8 +1371,8 @@ describe('所属変更の確定は、後の年に行き先が移す地物の下�
         h.featureId !== fid('B')
           ? h
           : ownSeries('B', [
-              [0, nameless(aggregate('B', ['C'])), []],
-              [3400, aggregate('B', ['C'], 'X'), []],
+              [0, nameless(aggregate('B')), []],
+              [3400, aggregate('B', 'X'), []],
             ]),
       ),
     );
@@ -1413,11 +1403,10 @@ describe('所属変更の確定は、後の年に行き先が移す地物の下�
 });
 
 
-// 下位領域を全て失って自動で消える上位領域は、確定の年から、その年に効いていた記録が続く間だけ消える。
-// その下に居た地物（一緒に消える集約地物も）が後の年に記録を持つと、その年から再び現れ、消えた上位領域を
-// 指す（B229）。所有者の答え（2026-11-22）「下位領域が戻る年に、消えた上位領域も戻す」: 上位領域の側に
-// 後の記録があるかどうかで、つながりが残るかどうかを変えない。戻した上位領域の姿（名前・色・種別ラベル）は、
-// 編集の前にその年に効いていた記録のもの。
+// 下位領域を全て失った上位領域は、下位領域の居ない年だけ存在しない（記録は切らない）。その下に居た地物
+// （一緒に存在しなくなる集約地物も）が後の年に記録を持つと、その年から上位領域も再び存在する（B229）。所有者の答え（2026-11-22）「下位領域が戻る年に、消えた上位領域も戻す」: 上位領域の側に
+// 後の記録があるかどうかで、つながりが残るかどうかを変えない。戻った上位領域の姿（名前・色・種別ラベル）は、
+// その年に効いている記録のもの。
 describe('所属変更で空になって消えた上位領域は、下位領域が戻る年に戻る（B229）', () => {
   const withHistories = (histories: readonly FeatureHistory[]): DomainProject => aligned({ ...project(), histories });
   /** 3400 年から州 X の下へ入る国 B（郡 C）。 */
@@ -1425,8 +1414,8 @@ describe('所属変更で空になって消えた上位領域は、下位領域�
     const c = leafTile('C', 20, 0, 10, 10, 'B');
     return [
       ownSeries('B', [
-        [0, aggregate('B', ['C']), []],
-        [3400, aggregate('B', ['C'], 'X'), []],
+        [0, aggregate('B'), []],
+        [3400, aggregate('B', 'X'), []],
       ]),
       ownSeries('C', [[0, c.feature, c.vertices]]),
     ];
@@ -1436,8 +1425,8 @@ describe('所属変更で空になって消えた上位領域は、下位領域�
     const x1 = leafTile('X1', 0, 0, 10, 10, 'X');
     return [
       ownSeries('X', [
-        [0, aggregate('X', ['X1'], 'A'), []],
-        [3400, aggregate('X', ['B', 'X1'], 'A'), []],
+        [0, aggregate('X', 'A'), []],
+        [3400, aggregate('X', 'A'), []],
       ]),
       ownSeries('X1', [[0, x1.feature, x1.vertices]]),
     ];
@@ -1447,9 +1436,9 @@ describe('所属変更で空になって消えた上位領域は、下位領域�
    * `aRecordAt`: 国 A にその年の記録も置く（種別ラベルを「王国」に変える記録）。
    */
   function union(aRecordAt?: number): DomainProject {
-    const a = aggregate('A', ['X'], 'F');
+    const a = aggregate('A', 'F');
     return withHistories([
-      ownSeries('F', [[0, aggregate('F', ['A']), []]]),
+      ownSeries('F', [[0, aggregate('F'), []]]),
       ownSeries(
         'A',
         aRecordAt === undefined
@@ -1514,16 +1503,16 @@ describe('所属変更で空になって消えた上位領域は、下位領域�
 
   it('押す前の予告: その年から存在しなくなる集約地物は確定の後と同じで、計画はどれも 3400 年に戻ると言う', () => {
     const x1 = leafTile('X1', 0, 0, 10, 10, 'X');
-    const a = aggregate('A', ['X'], 'F');
+    const a = aggregate('A', 'F');
     const root = withHistories([
-      ownSeries('F', [[0, aggregate('F', ['A']), []]]),
+      ownSeries('F', [[0, aggregate('F'), []]]),
       {
         featureId: fid('A'),
         series: {
           entries: [
-            createAnchorEntry(anchorOf('anc-A-0', [a, aggregate('X', ['X1'], 'A'), x1.feature], x1.vertices), y(0), null),
+            createAnchorEntry(anchorOf('anc-A-0', [a, aggregate('X', 'A'), x1.feature], x1.vertices), y(0), null),
             createAnchorEntry(
-              anchorOf('anc-A-3400', [a, aggregate('X', ['B', 'X1'], 'A'), x1.feature], x1.vertices),
+              anchorOf('anc-A-3400', [a, aggregate('X', 'A'), x1.feature], x1.vertices),
               y(3400),
               null,
             ),
@@ -1565,22 +1554,22 @@ describe('所属変更で空になって消えた上位領域は、下位領域�
   });
 
   it('戻った下位領域がまた居なくなる年に、戻した上位領域も終わる（B が 3500 年に X を離れる）', () => {
-    const a = aggregate('A', ['X'], 'F');
+    const a = aggregate('A', 'F');
     const c = leafTile('C', 20, 0, 10, 10, 'B');
     const x1 = leafTile('X1', 0, 0, 10, 10, 'X');
     const root = withHistories([
-      ownSeries('F', [[0, aggregate('F', ['A']), []]]),
+      ownSeries('F', [[0, aggregate('F'), []]]),
       ownSeries('A', [[0, a, []]]),
       ownSeries('X', [
-        [0, aggregate('X', ['X1'], 'A'), []],
-        [3400, aggregate('X', ['B', 'X1'], 'A'), []],
-        [3500, aggregate('X', ['X1'], 'A'), []],
+        [0, aggregate('X', 'A'), []],
+        [3400, aggregate('X', 'A'), []],
+        [3500, aggregate('X', 'A'), []],
       ]),
       ownSeries('X1', [[0, x1.feature, x1.vertices]]),
       ownSeries('B', [
-        [0, aggregate('B', ['C']), []],
-        [3400, aggregate('B', ['C'], 'X'), []],
-        [3500, aggregate('B', ['C']), []],
+        [0, aggregate('B'), []],
+        [3400, aggregate('B', 'X'), []],
+        [3500, aggregate('B'), []],
       ]),
       ownSeries('C', [[0, c.feature, c.vertices]]),
     ]);
@@ -1600,16 +1589,16 @@ describe('所属変更で空になって消えた上位領域は、下位領域�
   });
 
   it('消えない上位領域の下へ戻る: 連合 F にほかの国 K が居れば F は消えず、A は 3400 年に F の下へ戻る。F の子の並びも年ごとに合う', () => {
-    const a = aggregate('A', ['X'], 'F');
+    const a = aggregate('A', 'F');
     const k1 = leafTile('K1', 40, 0, 10, 10, 'K');
-    const f = aggregate('F', ['A', 'K']);
+    const f = aggregate('F');
     const root = withHistories([
       ownSeries('F', [
         [0, f, []],
         [3300, withKindLabel(f, '連合'), []],
       ]),
       ownSeries('A', [[0, a, []]]),
-      ownSeries('K', [[0, aggregate('K', ['K1'], 'F'), []]]),
+      ownSeries('K', [[0, aggregate('K', 'F'), []]]),
       ownSeries('K1', [[0, k1.feature, k1.vertices]]),
       ...stateX(),
       ...nationB(),
@@ -1632,11 +1621,11 @@ describe('所属変更で空になって消えた上位領域は、下位領域�
     const k1 = leafTile('K1', 40, 0, 10, 10, 'K');
     const root = withHistories([
       ownSeries('F', [
-        [0, aggregate('F', ['A', 'K']), []],
-        [3300, aggregate('F', ['A']), []],
+        [0, aggregate('F'), []],
+        [3300, aggregate('F'), []],
       ]),
-      ownSeries('A', [[0, aggregate('A', ['X'], 'F'), []]]),
-      ownSeries('K', [[0, aggregate('K', ['K1'], 'F'), [], 3300]]),
+      ownSeries('A', [[0, aggregate('A', 'F'), []]]),
+      ownSeries('K', [[0, aggregate('K', 'F'), [], 3300]]),
       ownSeries('K1', [[0, k1.feature, k1.vertices, 3300]]),
       ...stateX(),
       ...nationB(),
@@ -1690,20 +1679,20 @@ describe('所属変更で空になって消えた上位領域は、下位領域�
     const d1 = leafTile('D1', 0, 40, 10, 10, 'D');
     const r1 = leafTile('R1', 0, 80, 10, 10, 'R');
     const root = withHistories([
-      ownSeries('F', [[0, aggregate('F', ['N']), []]]),
+      ownSeries('F', [[0, aggregate('F'), []]]),
       ownSeries('N', [
-        [0, aggregate('N', ['P'], 'F'), []],
+        [0, aggregate('N', 'F'), []],
         [3600, n36.feature, n36.vertices],
       ]),
       ownSeries('P', [
         [0, p.feature, p.vertices],
         [3600, p36.feature, p36.vertices],
       ]),
-      ownSeries('D', [[0, aggregate('D', ['D1']), []]]),
+      ownSeries('D', [[0, aggregate('D'), []]]),
       ownSeries('D1', [[0, d1.feature, d1.vertices]]),
       ownSeries('R', [
-        [0, aggregate('R', ['R1']), []],
-        [3600, aggregate('R', ['P', 'R1']), []],
+        [0, aggregate('R'), []],
+        [3600, aggregate('R'), []],
       ]),
       ownSeries('R1', [[0, r1.feature, r1.vertices]]),
     ]);
@@ -1743,7 +1732,7 @@ describe('所属変更で空になって消えた上位領域は、下位領域�
 });
 
 // GPT の静的審査（2026-11-22、枝 fix-empty-parent-later）の指摘 3・4 と、足したいと言われた形。
-describe('B229 の審査の手直し: 子の並びを揃える相手と、自動で消える地物の数え方', () => {
+describe('B229 の審査の手直し: 存在しなくなる上位領域の数え方', () => {
   const withHistories = (histories: readonly FeatureHistory[]): DomainProject => aligned({ ...project(), histories });
   /** 何件かの地物が同じ錨に居る系列（[年, その年の地物, 頂点, 終わりの年] の並び）。 */
   function sharedSeries(
@@ -1762,12 +1751,12 @@ describe('B229 の審査の手直し: 子の並びを揃える相手と、自動
   /** 行き先の国 D（州 D1）。 */
   function nationD(): FeatureHistory[] {
     const d1 = leafTile('D1', 0, 40, 10, 10, 'D');
-    return [ownSeries('D', [[0, aggregate('D', ['D1']), []]]), ownSeries('D1', [[0, d1.feature, d1.vertices]])];
+    return [ownSeries('D', [[0, aggregate('D'), []]]), ownSeries('D1', [[0, d1.feature, d1.vertices]])];
   }
   /** ほかの国 K（州 K1）。`parent` の下。 */
   function nationK(parent: string): FeatureHistory[] {
     const k1 = leafTile('K1', 20, 0, 10, 10, 'K');
-    return [ownSeries('K', [[0, aggregate('K', ['K1'], parent), []]]), ownSeries('K1', [[0, k1.feature, k1.vertices]])];
+    return [ownSeries('K', [[0, aggregate('K', parent), []]]), ownSeries('K1', [[0, k1.feature, k1.vertices]])];
   }
   const plansFor = (root: DomainProject, ids: readonly string[], dest: string, year: number) => {
     return planEmptiedParents(
@@ -1781,15 +1770,15 @@ describe('B229 の審査の手直し: 子の並びを揃える相手と、自動
 
   it('指摘 3: 国 A が 3000 年までだけ属していた連合 F は、3200 年に A が消えても子の並びが変わらない', () => {
     const p = leafTile('P', 0, 0, 10, 10, 'A');
-    const g = aggregate('G', ['F']);
+    const g = aggregate('G');
     const root = withHistories([
       sharedSeries('G', [
-        [0, [g, aggregate('F', ['A', 'K'], 'G')], []],
-        [3000, [g, aggregate('F', ['K'], 'G')], []],
+        [0, [g, aggregate('F', 'G')], []],
+        [3000, [g, aggregate('F', 'G')], []],
       ]),
       ownSeries('A', [
-        [0, aggregate('A', ['P'], 'F'), []],
-        [3000, aggregate('A', ['P']), []],
+        [0, aggregate('A', 'F'), []],
+        [3000, aggregate('A'), []],
       ]),
       ownSeries('P', [[0, p.feature, p.vertices]]),
       ...nationK('F'),
@@ -1810,11 +1799,11 @@ describe('B229 の審査の手直し: 子の並びを揃える相手と、自動
     const leafA = leafTile('A', 0, 0, 10, 10, 'F');
     const p = leafTile('P', 0, 0, 10, 10, 'A', [leafA]);
     const root = withHistories([
-      ownSeries('F', [[0, aggregate('F', ['A']), []]]),
+      ownSeries('F', [[0, aggregate('F'), []]]),
       ownSeries('A', [
         [0, leafA.feature, leafA.vertices],
-        [3300, aggregate('A', ['P'], 'F'), []],
-        [3500, aggregate('A', [], 'F'), []],
+        [3300, aggregate('A', 'F'), []],
+        [3500, aggregate('A', 'F'), []],
       ]),
       ownSeries('P', [[3300, p.feature, p.vertices, 3500]]),
       ...nationD(),
@@ -1825,7 +1814,7 @@ describe('B229 の審査の手直し: 子の並びを揃える相手と、自動
     const { next } = reparent(root, ['A'], parentExisting(fid('D')), 3200);
     for (const year of [3200, 3300, 3500]) {
       expect(rawParentAt(next, 'A', year)).toBe('D');
-      expect(listedChildIdsAt(next, 'D', year)).toEqual(['A', 'D1']);
+      expect(childIdsAt(next, 'D', year)).toEqual(year < 3500 ? ['A', 'D1'] : ['D1']);
       expect(childIdsAt(next, 'F', year)).toBe('absent');
     }
     // 3500 年からの A は下位領域が居ないので存在しない。その年の記録も D を指している。
@@ -1837,10 +1826,10 @@ describe('B229 の審査の手直し: 子の並びを揃える相手と、自動
 
   it('指摘 3 の対照: 切った区間に上位領域だった連合 F は、子の並びを揃える', () => {
     const p = leafTile('P', 0, 0, 10, 10, 'A');
-    const g = aggregate('G', ['F']);
+    const g = aggregate('G');
     const root = withHistories([
-      sharedSeries('G', [[0, [g, aggregate('F', ['A', 'K'], 'G')], []]]),
-      ownSeries('A', [[0, aggregate('A', ['P'], 'F'), []]]),
+      sharedSeries('G', [[0, [g, aggregate('F', 'G')], []]]),
+      ownSeries('A', [[0, aggregate('A', 'F'), []]]),
       ownSeries('P', [[0, p.feature, p.vertices]]),
       ...nationK('F'),
       ...nationD(),
@@ -1856,9 +1845,9 @@ describe('B229 の審査の手直し: 子の並びを揃える相手と、自動
   it('指摘 4: 記録の断面で作った提案も、もとから下位領域の無い Z の記録を触らない', () => {
     const p = leafTile('P', 0, 0, 10, 10, 'A');
     const q = leafTile('Q', 10, 0, 10, 10, 'A');
-    const z = aggregate('Z', []);
+    const z = aggregate('Z');
     const root = withHistories([
-      ownSeries('A', [[0, aggregate('A', ['P', 'Q']), []]]),
+      ownSeries('A', [[0, aggregate('A'), []]]),
       ownSeries('P', [[0, p.feature, p.vertices]]),
       ownSeries('Q', [[0, q.feature, q.vertices]]),
       ownSeries('Z', [
@@ -1887,7 +1876,7 @@ describe('B229 の審査の手直し: 子の並びを揃える相手と、自動
     const p = leafTile('P', 0, 0, 10, 10, 'A');
     const pR = leafTile('P', 0, 0, 10, 10, 'R');
     const r1 = leafTile('R1', 0, 80, 10, 10, 'R');
-    const a = aggregate('A', ['P']);
+    const a = aggregate('A');
     const root = withHistories([
       ownSeries('A', [
         [0, a, [], 3300],
@@ -1899,9 +1888,9 @@ describe('B229 の審査の手直し: 子の並びを揃える相手と、自動
         [3500, p.feature, p.vertices],
       ]),
       ownSeries('R', [
-        [0, aggregate('R', ['R1']), []],
-        [3300, aggregate('R', ['P', 'R1']), []],
-        [3500, aggregate('R', ['R1']), []],
+        [0, aggregate('R'), []],
+        [3300, aggregate('R'), []],
+        [3500, aggregate('R'), []],
       ]),
       ownSeries('R1', [[0, r1.feature, r1.vertices]]),
       ...nationD(),
@@ -1937,12 +1926,12 @@ describe('B229 の審査の手直し: 子の並びを揃える相手と、自動
     const root = withHistories([
       ownSeries('P', [
         [0, p.feature, p.vertices],
-        [3400, aggregate('P', ['A']), []],
+        [3400, aggregate('P'), []],
       ]),
       ownSeries('A', [
-        [0, aggregate('A', ['R']), []],
-        [3400, aggregate('A', ['R'], 'P'), []],
-        [3500, aggregate('A', ['R', 'S'], 'P'), []],
+        [0, aggregate('A'), []],
+        [3400, aggregate('A', 'P'), []],
+        [3500, aggregate('A', 'P'), []],
       ]),
       ownSeries('R', [[0, r.feature, r.vertices]]),
       ownSeries('S', [
@@ -1971,16 +1960,16 @@ describe('B229 の審査の手直し: 子の並びを揃える相手と、自動
     const x1 = leafTile('X1', 0, 0, 10, 10, 'X');
     const c = leafTile('C', 20, 0, 10, 10, 'B');
     const root = withHistories([
-      ownSeries('F', [[0, aggregate('F', ['A']), []]]),
-      ownSeries('A', [[0, aggregate('A', ['X'], 'F'), []]]),
+      ownSeries('F', [[0, aggregate('F'), []]]),
+      ownSeries('A', [[0, aggregate('A', 'F'), []]]),
       ownSeries('X', [
-        [0, aggregate('X', ['X1'], 'A'), []],
-        [3400, aggregate('X', ['B', 'X1'], 'A'), []],
+        [0, aggregate('X', 'A'), []],
+        [3400, aggregate('X', 'A'), []],
       ]),
       ownSeries('X1', [[0, x1.feature, x1.vertices]]),
       ownSeries('B', [
-        [0, aggregate('B', ['C']), []],
-        [3400, aggregate('B', ['C'], 'X'), []],
+        [0, aggregate('B'), []],
+        [3400, aggregate('B', 'X'), []],
       ]),
       ownSeries('C', [[0, c.feature, c.vertices]]),
     ]);
@@ -2007,41 +1996,5 @@ describe('B229 の審査の手直し: 子の並びを揃える相手と、自動
     expect(childIdsAt(next, 'A', 3400)).toEqual(['X', String(created)].sort());
     expect(issues(next)).toEqual([]);
     expect(issuesAfterReopen(next)).toEqual([]);
-  });
-});
-
-describe('所属変更: 前から食い違いのある記録の一覧は、確定の年より前の年では揃え直さない（B359）', () => {
-  it('B359: 行き先の一覧の食い違いは、移した年より前の年では直さない', () => {
-    // 連合 U（一覧は空）の下に州 C が居る食い違い。別の地物 X を 3200 年に U の下へ移す。
-    const c = leafTile('C', 0, 0, 10, 10, 'U');
-    const x = leafTile('X', 20, 0, 10, 10, undefined, [c]);
-    const root: DomainProject = {
-      histories: [
-        {
-          featureId: fid('U'),
-          series: { entries: [createAnchorEntry(anchorOf('anc-U-1000', [aggregate('U', [])], []), y(1000), null)] },
-        },
-        {
-          featureId: fid('C'),
-          series: { entries: [createAnchorEntry(anchorOf('anc-C-1000', [c.feature], c.vertices), y(1000), null)] },
-        },
-        {
-          featureId: fid('X'),
-          series: { entries: [createAnchorEntry(anchorOf('anc-X-1000', [x.feature], x.vertices), y(1000), null)] },
-        },
-      ],
-      settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
-      baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    };
-    expect(issues(root)).not.toEqual([]);
-    expect(listedChildIdsAt(root, 'U', 3100)).toEqual([]);
-    const { next } = reparent(root, ['X'], parentExisting(fid('U')), 3200);
-    // 移した年より前は書かれたまま。確定の年以後は全部の子を揃える。
-    expect(listedChildIdsAt(next, 'U', 3100)).toEqual([]);
-    expect(listedChildIdsAt(next, 'U', 3199)).toEqual([]);
-    expect(listedChildIdsAt(next, 'U', 3200)).toEqual(['C', 'X']);
-    expect(parentAt(next, 'X', 3200)).toBe('U');
-    // 前の年の食い違いは残る（直していない）。
-    expect(issues(next)).not.toEqual([]);
   });
 });

@@ -20,7 +20,7 @@ function material() {
   const root = fid('P');
   const children = ['A', 'B'];
   const features = [
-    createAggregateFeature(root, createBasicAttributes('P', 0, 1), color, children.map(fid)),
+    createAggregateFeature(root, createBasicAttributes('P', 0, 1), color),
     ...children.map((id) => createLeafFeature(
       fid(id), createBasicAttributes(id, 0, 1), color,
       createShape([createTerritoryRing(asRingId(id), [0, 1, 2, 3].map((i) => asVertexId(id + i)))]),

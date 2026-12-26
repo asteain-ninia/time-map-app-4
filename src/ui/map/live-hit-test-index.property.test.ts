@@ -184,10 +184,7 @@ const childB2 = leaf(
   ],
   AGG_ID,
 );
-const agg = createAggregateFeature(AGG_ID, createBasicAttributes('f-agg', 0, 0), color, [
-  childA2.feature.id,
-  childB2.feature.id,
-]);
+const agg = createAggregateFeature(AGG_ID, createBasicAttributes('f-agg', 0, 0), color);
 
 const ROOT: DomainRoot = [
   { feature: agg, vertices: [] },

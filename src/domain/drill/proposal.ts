@@ -51,6 +51,7 @@ import { isAlternationValid, type Shape } from '../ring';
 import type { VertexRemap } from '../shared-vertex';
 import { type Vertex, type VertexStore } from '../vertex';
 import { REUSE_ALWAYS, seedFromGroups, type VertexReuseCheck, type VertexSeed } from '../vertex-reuse';
+import { pointsOf } from '../world-ring/world-ring';
 import type { CirclingDrillGeometry, DrillGeometry } from './drill-geometry';
 
 // ---------------------------------------------------------------------------
@@ -229,9 +230,7 @@ export function assembleDrillProposal(input: AssembleAnyDrillInput): DrillEditPr
   // できた地物の領土リングでも同じ頂点 id になる。元の地物を先に組む（穴に触れない外周の頂点は元の id のまま）。
   const groups = groupVerticesByKey(target, store.byId);
   const circling = 'world' in geometry;
-  const newPoints = 'world' in geometry
-    ? geometry.world.newRegion.flatMap(({ outer, holes }) => [outer, ...holes].flatMap(({ points }) => points))
-    : geometry.newRegion.flat(2);
+  const newPoints = 'world' in geometry ? pointsOf(geometry.world.newRegion) : geometry.newRegion.flat(2);
   const newKeys = new Set<string>(newPoints.map(pieceCoordKey));
   const existing = buildDrillSeed(groups, newKeys, input.reusable ?? REUSE_ALWAYS);
   const pool = createVertexPool();

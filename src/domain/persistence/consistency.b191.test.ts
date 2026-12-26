@@ -2,7 +2,7 @@
 // 読み込みの検査と保存の前の検査に掛ける。材料は `hierarchy/fixtures-b191.ts`。
 //
 // 段階 B191-2 で緩めるのは「その年に存在しない上位領域を指す」の 1 つだけ。ほかの検査（どの年にも存在しない
-// 上位領域・所属の輪・上位領域が戻る年の下位領域の一覧の食い違い・どの年にも下位領域の無い集約地物・点情報と線情報の
+// 上位領域・所属の輪・どの年にも下位領域の無い集約地物・点情報と線情報の
 // 上位領域・上位領域がその年は末端地物である形）が一緒に緩まないことを、ここで固定する。どの材料も、全部の
 // 地物が自分の歴史の錨を持つ形で書く。上位領域が存在しない年の直轄領は、問 2 の段 Q2-3 から、その年に存在しない
 // だけと読む（`consistency.q2-3.test.ts`）。
@@ -73,8 +73,8 @@ function square(
   return { feature, vertices };
 }
 
-function aggregate(id: string, childIds: readonly string[], optional: OptionalCommonFields = {}): Feature {
-  return createAggregateFeature(asFeatureId(id), createBasicAttributes(id, 1000, 1000), COLOR, childIds.map(asFeatureId), optional);
+function aggregate(id: string, optional: OptionalCommonFields = {}): Feature {
+  return createAggregateFeature(asFeatureId(id), createBasicAttributes(id, 1000, 1000), COLOR, optional);
 }
 
 /** 自分の歴史の錨。`spans` は［始まり, 終わり］の組で、錨ごとに中身を変えられる。 */
@@ -125,20 +125,8 @@ describe('「その年に存在しない上位領域」を緩めても、ほか�
     expect(issues(p)).toContain('tree-topology:cycle@1100:A,B');
   });
 
-  it('上位領域が戻る年に、下位領域の一覧が実際の所属と食い違う', () => {
-    const c = square('C', 0, 0, { parentId: P });
-    const p = project([
-      history('P', [
-        [1100, 1500, aggregate('P', ['C']), []],
-        [1600, null, aggregate('P', []), []],
-      ]),
-      history('C', [[1100, null, c.feature, c.vertices]]),
-    ]);
-    expect(issues(p)).toContain('tree-topology:child-parent-mismatch@1600:P,C');
-  });
-
   it('どの年にも下位領域の無い集約地物', () => {
-    const p = project([history('P', [[1100, null, aggregate('P', []), []]])]);
+    const p = project([history('P', [[1100, null, aggregate('P'), []]])]);
     expect(issues(p)).toContain(`shape-preservation:${NEVER_EXISTS_DETAIL.Aggregate}@:P`);
   });
 
@@ -180,10 +168,10 @@ describe('読み込みの修復（B191-2）', () => {
   });
 
   it('どの年にも下位領域の無い集約地物の行: 集約地物の記録が無い年にだけ指す地物は下位領域と数えず、除外の方法を出さない', () => {
-    // Q の記録は [1000, 1100) だけで、下位領域の一覧は空。C は Q の記録が無い 1200 年から Q を指す（その年は最上位）。
+    // Q の記録は [1000, 1100) だけで、下位領域は無い。C は Q の記録が無い 1200 年から Q を指す（その年は最上位）。
     const c = square('C', 0, 0, { parentId: asFeatureId('Q') });
     const root = project([
-      history('Q', [[1000, 1100, aggregate('Q', []), []]]),
+      history('Q', [[1000, 1100, aggregate('Q'), []]]),
       history('C', [[1200, null, c.feature, c.vertices]]),
     ]);
     const row = rowOf(root, NEVER_EXISTS_DETAIL.Aggregate);

@@ -64,7 +64,7 @@ const face = leafTile('P', 10, 0, 10, 10, undefined, [a]);
 const b = leafTile('B', 10, 0, 10, 10, 'P', [a]);
 const x = leafTile('X', 20, 0, 10, 10, undefined, [face]);
 const always = (id: string, t: typeof a) => history(id, [{ year: 1000, features: [t.feature], vertices: t.vertices }]);
-const nation = () => history('M', [{ year: 1000, features: [aggregate('M', ['A'])], vertices: [] }]);
+const nation = () => history('M', [{ year: 1000, features: [aggregate('M')], vertices: [] }]);
 
 /** 国 M のただ 1 つの州 A が 1500 年に最上位へ移った記録に、`others` を足したもの。M は 1500 年から存在しない。 */
 function emptiedNation(others: DomainProject['histories']): DomainProject {
@@ -115,7 +115,7 @@ describe('下位領域が居なくなった後の年にも記録の残る国を�
   it('行き先が途中の年から 1 枚の面に戻る集約地物でも、国が存在しない年は 1 枚の面のまま', () => {
     const root = emptiedNation([
       history('P', [
-        { year: 1000, features: [aggregate('P', ['B'])], vertices: [] },
+        { year: 1000, features: [aggregate('P')], vertices: [] },
         { year: 1500, features: [face.feature], vertices: face.vertices },
       ]),
       history('B', [{ year: 1000, end: 1500, features: [b.feature], vertices: b.vertices }]),
@@ -160,9 +160,12 @@ describe('下位領域が居なくなった後の年にも記録の残る国を�
 
   it('App で移すと、国の 1500 年の記録を削除すると予告し、保存して開き直しても行き先は 1500 年から 1 枚の面のまま', async () => {
     const saved: ReturnType<typeof serialize>[] = [];
+    // 国の 1500 年の歴史の錨は、すぐ前と中身が同じ。移した後は 1200 年の記録と同じ中身になる。
+    const start = emptiedNation([always('P', face)]);
+    const twice = history('M', [1000, 1500].map((year) => ({ year, features: [aggregate('M')], vertices: [] })));
     const app = await mountApp(
       () => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,
-      emptiedNation([always('P', face)]),
+      { ...start, histories: start.histories.map((h) => (h.featureId === fid('M') ? twice : h)) },
       (bench) => {
         const capture = async ({ manifest }: Parameters<typeof bench.api.save>[0]) => {
           saved.push(manifest);

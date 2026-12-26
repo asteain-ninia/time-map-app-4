@@ -376,6 +376,31 @@ describe('半周以上の海岸線に足す点', () => {
 });
 
 describe('2 つの一周の輪に挟まれた土地の外周', () => {
+  const circle = (lat: number, side: 'north' | 'south'): WorldRing => circlingRing(points([0, lat], [120, lat], [-120, lat]), side);
+  const kindOfOnly = (area: WorldArea): string => area
+    .map(({ outer, holes }) => [outer, ...holes].flatMap((r) => (r.kind === 'circling' ? [r.poleSide] : [])).join('+'))
+    .filter((kind) => kind !== '').join();
+  it.each([
+    ['北', 60, 70, 80, 'north+north'], ['南', -85, -80, -70, 'south+south'],
+    ['赤道をまたぎ、北へ広い', -30, -10, 20, 'north+north'], ['赤道をまたぎ、南へ広い', -30, -20, 10, 'south+south'],
+  ] as const)('引き継ぐ外周が無い新しい片は、近い極の側を土地とする輪を外周にする。普通の穴が縁に接しても同じ（%s）', (_, coast, south, north, expected) => {
+    // 東西の端が重なる閉じた線で囲んだ帯状の土地。
+    const strip = land(ordinaryRing(points([-180, south], [-60, south], [60, south], [180, south], [180, north], [60, north], [-60, north], [-180, north])));
+    const middle = (south + north) / 2;
+    for (const hole of [
+      box(-70, middle - 1, 70, middle + 1), box(-70, south, 70, middle), box(-70, middle, 70, north),
+      box(-70, south - 2, 70, middle), box(-70, middle, 70, north + 2),
+    ]) {
+      expect(kindOfOnly(ok(combineWorldAreas('intersection', land(circle(coast, 'north'), hole), strip)))).toBe(expected);
+      const [west, east] = [box(-180, south, 0, north), box(0, south, 180, north)].map((r) => land(ordinaryRing(r.points.flatMap((p, i) => {
+        const q = r.points[(i + 1) % 4]!;
+        return Math.abs(p.lon - q.lon) < 1 ? [p] : [p, createCoordinate((p.lon + q.lon) / 2, p.lat)];
+      }))));
+      const cut = [west!, east!].map((half) => ok(combineWorldAreas('difference', half, land(hole))));
+      expect(kindOfOnly(ok(combineWorldAreas('union', cut[0]!, cut[1]!)))).toBe(expected);
+    }
+  });
+
   const [low, high] = [points([0, -30], [120, -30], [-120, -30]), points([0, 20], [120, 20], [-120, 20])];
   const bite = land(box(100, -40, 140, -20));
 
@@ -393,6 +418,15 @@ describe('2 つの一周の輪に挟まれた土地の外周', () => {
     // 引く側の外周は引き継ぎに数えない。
     const rest = ok(combineWorldAreas('difference', land(circlingRing(low, 'north')), land(circlingRing(high, 'north'))));
     expect(sorted(rest[0]!.outer.points)).toEqual(sorted(low));
+  });
+
+  it('外周と穴がどちらも一周の輪の土地へ、穴に接する土地を足しても、外周は変わらない', () => {
+    const notched = points([-180, -80], [-60, -80], [-60, -70], [30, -70], [30, -80], [60, -80]);
+    const sum = ok(combineWorldAreas('union',
+      land(circlingRing(points([-180, -40]), 'south'), circlingRing(notched, 'south')), land(box(-60, -80, 30, -70))));
+    expect(sum).toHaveLength(1);
+    expect(sum[0]!.outer).toMatchObject({ poleSide: 'south' });
+    expect(sorted(sum[0]!.outer.points)).toEqual(sorted(points([-180, -40])));
   });
 
   it('外周の点が 1 つも残らなくても、穴の点を引き継ぐほうは穴のまま', () => {

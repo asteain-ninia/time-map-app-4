@@ -62,7 +62,7 @@ describe('DetailPanels — 複数同時 / 個別ドラッグ / 個別閉じ (FR-
     const aggLookup: FeatureLookup = {
       featureAt: (id) =>
         id === aggId
-          ? createAggregateFeature(aggId, createBasicAttributes('連邦', 1, 2), color, [])
+          ? createAggregateFeature(aggId, createBasicAttributes('連邦', 1, 2), color)
           : null,
     };
     render(

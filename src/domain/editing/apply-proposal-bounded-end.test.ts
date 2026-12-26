@@ -267,7 +267,7 @@ const rows: readonly Row[] = [
     },
   },
   {
-    site: 'removeFeatureAtTime と rewriteFeatureSnapshotAtTime（結ぶ: 集約地物の子を結ぶ）',
+    site: 'removeFeatureAtTime（結ぶ: 集約地物の子を結ぶ）。結ぶ対象は結んだ年で終わり、ほかの年に生き返らない',
     run: () => {
       // 集約地物 P（[0, END)）の子 a・b・d（P の錨に並べて書き、どれも自分の歴史の錨を持つ形へ写す）。a と b を P の
       // 下のまま結ぶ。
@@ -275,7 +275,7 @@ const rows: readonly Row[] = [
       const b = square('b', ['sc1', 'b1', 'b2', 'sc2'], 10, 0);
       const d = square('d', ['d0', 'd1', 'd2', 'd3'], 50, 0);
       const children = [a, b, d].map((x) => withParentId(x.feature, asFeatureId('P')));
-      const agg = createAggregateFeature(asFeatureId('P'), createBasicAttributes('P', 0, 0), color, children.map((c) => c.id));
+      const agg = createAggregateFeature(asFeatureId('P'), createBasicAttributes('P', 0, 0), color);
       const all: Feature[] = [agg, ...children];
       const vertices = [...a.vertices, ...b.vertices, ...d.vertices];
       const root = projectOf(eachInOwnSeries([boundedHistory('P', all, vertices)], calendar));
@@ -288,7 +288,7 @@ const rows: readonly Row[] = [
         ids: makeIdPorts(),
       });
       if (built.status !== MERGE_STATUS.Proposal) throw new Error(JSON.stringify(built).slice(0, 300));
-      return { after: applyMergeProposal(root, toMergeEditProposal(built.proposal, timePointYear(EDIT)), calendar), owner: 'P' };
+      return { after: applyMergeProposal(root, toMergeEditProposal(built.proposal, timePointYear(EDIT)), calendar), owner: String(built.proposal.resultFeatureId) };
     },
   },
   {
@@ -296,7 +296,7 @@ const rows: readonly Row[] = [
     run: () => {
       const a = square('a', ['a0', 'a1', 'a2', 'a3'], 0, 0);
       const child = withParentId(a.feature, asFeatureId('P'));
-      const agg = createAggregateFeature(asFeatureId('P'), createBasicAttributes('P', 0, 0), color, [child.id, asFeatureId('b')]);
+      const agg = createAggregateFeature(asFeatureId('P'), createBasicAttributes('P', 0, 0), color);
       const b = square('b', ['b0', 'b1', 'b2', 'b3'], 20, 0);
       const bChild = withParentId(b.feature, asFeatureId('P'));
       const root = projectOf([

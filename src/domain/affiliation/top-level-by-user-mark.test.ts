@@ -66,7 +66,7 @@ describe('利用者が最上位にした印（topLevelByUser）', () => {
     });
     expect(leaf.parentId).toBe(P);
     expect('topLevelByUser' in leaf).toBe(false);
-    const agg = createAggregateFeature(asFeatureId('A'), createBasicAttributes('連邦', 0, 100), COLOR, [], {
+    const agg = createAggregateFeature(asFeatureId('A'), createBasicAttributes('連邦', 0, 100), COLOR, {
       parentId: P,
       topLevelByUser: true,
     });
@@ -74,19 +74,19 @@ describe('利用者が最上位にした印（topLevelByUser）', () => {
   });
 
   it('集約地物にも立つ（連邦を最上位へ）。末端→集約の作り直しと commonOptionalOf は印を運ぶ', () => {
-    const agg = createAggregateFeature(asFeatureId('A'), createBasicAttributes('連邦', 0, 100), COLOR, [], {
+    const agg = createAggregateFeature(asFeatureId('A'), createBasicAttributes('連邦', 0, 100), COLOR, {
       topLevelByUser: true,
     });
     expect(isTopLevelByUser(agg)).toBe(true);
     const chosen = withChosenParentId(squareLeaf('S', '州', 0, 0).feature, undefined);
     expect(commonOptionalOf(chosen).topLevelByUser).toBe(true);
-    expect(isTopLevelByUser(toShapelessAggregate(chosen, [asFeatureId('c')]))).toBe(true);
+    expect(isTopLevelByUser(toShapelessAggregate(chosen))).toBe(true);
     // 分け残しの印と一緒に運んでも、集約では分け残しの印だけが落ちる。
     const dd = createLeafFeature(asFeatureId('D'), createBasicAttributes('分け残し', 0, 100), COLOR, createShape(), {
       directDomain: true,
       topLevelByUser: true,
     });
-    const asAgg = toShapelessAggregate(dd, [asFeatureId('c')]);
+    const asAgg = toShapelessAggregate(dd);
     expect('directDomain' in asAgg).toBe(false);
     expect(isTopLevelByUser(asAgg)).toBe(true);
   });

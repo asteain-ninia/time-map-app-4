@@ -5,9 +5,8 @@
 //   （`subdivideLongEdges`）、形から面を組む関数（`buildDirectDomainShape`。輪の入れ子と頂点の使い回しを持つ）。
 // - 隣り合う面の境: 先に組んだ面の頂点を `buildDirectDomainShape` に渡し、座標の鍵（`vertexCoordKey`）が同じ点は
 //   同じ頂点 id を引かせる（共有頂点）。座標が同じでも id が違うと、アプリは隣の境として扱わない。
-// - 歴史の錨: 地物ごとに自分の歴史を持たせる（B58 の揃った形。錨には持ち主の地物だけが載る）。末端・点・線は
-//   錨 1 つ。集約地物は、下位領域の始まり・終わりの年ごとに錨を分け、各錨の下位領域の一覧をその年に居る
-//   下位領域にする。
+// - 歴史の錨: 地物ごとに自分の歴史を持たせる（B58 の揃った形。錨には持ち主の地物だけが載る）。末端・点・線・
+//   集約地物のどれも錨 1 つ。下位領域は、下位領域の側の所属（`parentId`）だけで決まる。
 // - 色: 面は自動配色の計画（`computeColorPlan`）でパレットの色にする（パレットに無い色だと、後の年で何かを
 //   消したときに塗り直されて錨が増える。現状.md の B178）。自動配色は同じ上位領域の下の隣だけを塗り分けるので、
 //   定義の `colorIndex` でパレットの何番目かを名指しできる（係争地の両側を塗り分けるため）。線情報と点情報は
@@ -303,33 +302,20 @@ function linePath(feature: Extract<SampleFeature, { kind: 'line' }>, collections
   return dedup;
 }
 
-/** 集約地物の存続期間を、下位領域の顔ぶれが同じ区間に分けたもの。`to` が無い区間は集約地物の終わりまで続く。 */
-interface AggregateSpan {
-  readonly from: number;
-  readonly to: number | undefined;
-  readonly children: FeatureId[];
-}
-
 /**
- * 集約地物の存続期間を、下位領域が始まる年・終わる年で区切る。どの区間にも下位領域が 1 つ以上要る
- * （下位領域の無い集約地物は、アプリが食い違いと言う）。
+ * 集約地物の存続期間のどの年にも、下位領域が 1 つ以上あることを確かめる（下位領域の無い年の集約地物は存在しない）。
+ * 下位領域の始まる年・終わる年で区切って見る。
  */
-function aggregateSpans(def: SampleDefinition, f: SampleFeature): AggregateSpan[] {
+function assertAggregateNeverEmpty(def: SampleDefinition, f: SampleFeature): void {
   const label = `${f.id}（${f.name}）`;
   const children = def.features.filter((c) => c.parent === f.id);
   const end = f.to ?? Number.POSITIVE_INFINITY;
-  const cuts = new Set<number>([f.from]);
-  for (const c of children) {
-    if (c.from > f.from && c.from < end) cuts.add(c.from);
-    if (c.to !== undefined && c.to > f.from && c.to < end) cuts.add(c.to);
+  const cuts = [f.from, ...children.flatMap((c) => (c.to === undefined ? [c.from] : [c.from, c.to]))];
+  for (const year of [...new Set(cuts)].filter((y) => y >= f.from && y < end).sort((a, b) => a - b)) {
+    if (!children.some((c) => c.from <= year && (c.to === undefined || c.to > year))) {
+      throw new SampleBuildError(`${label}: ${year} 年からの区間に下位領域が無い（集約地物の始まりは、いちばん早い下位領域の年に揃える）`);
+    }
   }
-  const starts = [...cuts].sort((a, b) => a - b);
-  return starts.map((from, i) => {
-    const next = starts[i + 1];
-    const alive = children.filter((c) => c.from <= from && (c.to === undefined || c.to > from)).map((c) => asFeatureId(c.id));
-    if (alive.length === 0) throw new SampleBuildError(`${label}: ${from} 年からの区間に下位領域が無い（集約地物の始まりは、いちばん早い下位領域の年に揃える）`);
-    return { from, to: next, children: alive };
-  });
 }
 
 /** 見本の定義と元データ（別名 → GeoJSON）から、プロジェクトを組み立てる。 */
@@ -360,7 +346,7 @@ export function buildSampleProject(def: SampleDefinition, collections: Collectio
       case 'aggregate': {
         const children = def.features.filter((c) => c.parent === f.id).map((c) => asFeatureId(c.id));
         if (children.length === 0) throw new SampleBuildError(`${label}: 下位領域の無い集約地物は作らない`);
-        feature = createAggregateFeature(id, attrs(f), AGGREGATE_COLOR, children);
+        feature = createAggregateFeature(id, attrs(f), AGGREGATE_COLOR);
         break;
       }
       case 'area': {
@@ -434,19 +420,7 @@ export function buildSampleProject(def: SampleDefinition, collections: Collectio
       feature = { ...feature, color: createColorInfo(true, p.fillColor, p.selectedColor, BORDER_COLOR) };
     }
     const end = f.to === undefined ? null : timePointYear(f.to);
-    if (feature.kind === FEATURE_KIND.Aggregate) {
-      // 集約地物は、下位領域の顔ぶれが変わる年ごとに錨を分ける（錨に載る下位領域の一覧が、その年に居る
-      // 下位領域と一致しないと、読み込みの検査が親子の食い違いを言う）。
-      const aggregate = feature;
-      const entries = aggregateSpans(def, f).map((span) =>
-        createAnchorEntry(
-          createAnchor(asAnchorId(`a-${f.id}-${span.from}`), createAnchorSnapshot([{ ...aggregate, childIds: span.children }], createVertexStore([]))),
-          timePointYear(span.from),
-          span.to === undefined ? end : timePointYear(span.to),
-        ),
-      );
-      return { featureId: feature.id, series: normalizeSeries(entries, calendar) };
-    }
+    if (feature.kind === FEATURE_KIND.Aggregate) assertAggregateNeverEmpty(def, f);
     const anchor = createAnchor(asAnchorId(`a-${f.id}-${f.from}`), createAnchorSnapshot([feature], createVertexStore(b.vertices)));
     const entry = createAnchorEntry(anchor, timePointYear(f.from), end);
     return { featureId: feature.id, series: normalizeSeries([entry], calendar) };

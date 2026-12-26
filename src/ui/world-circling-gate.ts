@@ -18,7 +18,7 @@ import { compare } from '../domain/time/normalized';
 import type { TimePoint } from '../domain/time/time-point';
 import { resolveWorldArea } from '../domain/world-ring/recorded-shape';
 import { combineWorldAreas } from '../domain/world-ring/world-area-ops';
-import { worldAreaLatRange, type WorldArea } from '../domain/world-ring/world-ring';
+import type { WorldArea } from '../domain/world-ring/world-ring';
 
 import { changedFeatureIdsAt } from './consistency-overlap-detector';
 import { featuresAt, verticesAt } from './live-lookup';
@@ -64,11 +64,6 @@ function yearStateOf(root: DomainProject, time: TimePoint): YearState {
     if (!areas.has(feature.id)) areas.set(feature.id, resolveWorldArea(feature.shape, verticesAt(root, time)));
     return areas.get(feature.id);
   };
-  const lats = new Map<WorldArea, ReturnType<typeof worldAreaLatRange>>();
-  const latsOf = (area: WorldArea): ReturnType<typeof worldAreaLatRange> => {
-    if (!lats.has(area)) lats.set(area, worldAreaLatRange(area));
-    return lats.get(area);
-  };
   return {
     byId,
     childrenOf,
@@ -78,11 +73,7 @@ function yearStateOf(root: DomainProject, time: TimePoint): YearState {
       if (fa?.kind !== FEATURE_KIND.Leaf || fb?.kind !== FEATURE_KIND.Leaf) return false;
       if (childrenOf.has(a) || childrenOf.has(b)) return false;
       const [areaA, areaB] = [areaOf(fa), areaOf(fb)];
-      if (areaA === undefined || areaB === undefined) return true;
-      // 面の数も頂点の数も多い記録では、交わりの計算に時間が掛かる。緯度の離れた相手は計算しない。
-      const [latsA, latsB] = [latsOf(areaA), latsOf(areaB)];
-      if (latsA !== undefined && latsB !== undefined && (latsA.south >= latsB.north || latsB.south >= latsA.north)) return false;
-      return worldOverlap(areaA, areaB) === undefined;
+      return areaA === undefined || areaB === undefined || worldOverlap(areaA, areaB) === undefined;
     },
   };
 }

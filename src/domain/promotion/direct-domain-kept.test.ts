@@ -1,8 +1,7 @@
 // B39 の手直しのうち、追加の後始末を戻したあとも **残したもの** を固定する（2026-10-04）。
 //
-//   1. 集約地物の下に面を足したとき、集約地物の下位領域の並び（`childIds`）を揃える
-//      （`syncAggregateChildrenAfterAdd`。集約地物も下位領域も自分の歴史の錨を持つ形。B58）。形も所属も変えない。
-//      後始末（集約化・分け残しの削り）とは切り離せる ―― 直轄領を持たない集約地物で確かめる。
+//   1. 集約地物の下に面を足したとき、上位領域の記録はどれも変わらない（下位領域は、足した面の側の所属だけで決まる）。
+//      直轄領を持たない集約地物で確かめる。
 //   2. 分け残しを作るとき、元の面の頂点 id を座標の一致で引き継ぐ（隣との共有を切らない。T 字 0）。
 //      所属変更（＝分け残しを作る経路）で確かめる。
 //   3. 集約地物が居なくなる区間では、印のある分け残しも一緒に居なくなる（最上位に残らない）。
@@ -28,8 +27,7 @@ import { existingSliceAt } from '../hierarchy/existence';
 import { getCalendar } from '../time/calendar';
 import { timePointYear, type TimePoint } from '../time/time-point';
 import type { DomainProject } from '../persistence/serialize';
-import { checkConsistency, INCONSISTENCY } from '../persistence/consistency';
-import { syncAggregateChildrenAfterAdd } from '../editing/parent-settle';
+import { checkConsistency } from '../persistence/consistency';
 import { applyAddProposal } from '../editing/apply-add-proposal';
 import {
   applyAffiliationProposal,
@@ -123,14 +121,14 @@ function reparentUnderLeaf(root: DomainProject, childId: FeatureId, parentId: Fe
 }
 
 describe('B39 の手直しのうち残したもの', () => {
-  it('直轄領を持たない集約地物の下に面を足すと、子の並びを揃える。形も所属も変えない', () => {
+  it('直轄領を持たない集約地物の下に面を足しても、上位領域の記録は変わらず、足した面が下位領域になる', () => {
     // 国 K の下に集約地物 P、P の下に A。どれも自分の歴史の錨を持つ（ファイルを開いた後の形）。
     const country = asFeatureId('K');
     const a = square('A', 0, 0, 40, 40, P);
-    const pAgg = createAggregateFeature(P, createBasicAttributes('P', 0, 3000), COLOR, [a.feature.id], {
+    const pAgg = createAggregateFeature(P, createBasicAttributes('P', 0, 3000), COLOR, {
       parentId: country,
     });
-    const k = createAggregateFeature(country, createBasicAttributes('国', 0, 3000), COLOR, [P]);
+    const k = createAggregateFeature(country, createBasicAttributes('国', 0, 3000), COLOR);
     const own = (id: FeatureId, features: readonly Feature[], vertices: readonly Vertex[]) => ({
       featureId: id,
       series: {
@@ -145,19 +143,12 @@ describe('B39 の手直しのうち残したもの', () => {
     };
     expect(checkConsistency(root, calendar).inconsistencies).toHaveLength(0);
     const b = square('B', 50, 0, 90, 40, P);
+    const before = root;
     root = add(root, b);
-    // 揃えなければ「子の並びの食い違い」が出る。
-    const kinds = checkConsistency(root, calendar).inconsistencies.map((i) => i.kind);
-    expect(kinds).toContain(INCONSISTENCY.TreeTopology);
-    const synced = syncAggregateChildrenAfterAdd(root, P, calendar);
-    const remaining = checkConsistency(synced, calendar).inconsistencies;
-    expect(remaining, JSON.stringify(remaining)).toHaveLength(0);
-    // 子の並びは A と B。形と所属は変わらず、歴史の本数も変わらない。
-    expect(synced.histories.map((h) => h.featureId)).toEqual(root.histories.map((h) => h.featureId));
-    const pAt0 = effectiveAt(synced, T0).features.find((f) => f.id === P);
-    expect(pAt0?.kind).toBe('aggregate');
-    if (pAt0?.kind === 'aggregate') expect([...pAt0.childIds].sort()).toEqual([a.feature.id, b.feature.id].sort());
-    expect(effectiveAt(synced, T0).features.find((f) => f.id === b.feature.id)).toEqual(b.feature);
+    expect(checkConsistency(root, calendar).inconsistencies).toHaveLength(0);
+    for (const h of before.histories) expect(root.histories.find((x) => x.featureId === h.featureId)).toBe(h);
+    const children = effectiveAt(root, T0).features.filter((f) => f.parentId === P);
+    expect(children).toEqual([a.feature, b.feature]);
   });
 
 
@@ -187,7 +178,7 @@ describe('B39 の手直しのうち残したもの', () => {
     expect(report.inconsistencies, JSON.stringify(report.inconsistencies)).toHaveLength(0);
   });
 
-  it('集約地物を「この年に終わった」にすると、印のある分け残しも一緒に終わる（昇格するのは本物の子だけ）', () => {
+  it('集約地物を「この年に終わった」にすると、印のある分け残しはその年から直轄領ではなくなる（最上位になる子に数えるのは本物の子だけ）', () => {
     let root = add(emptyProject(), square('P', 0, 0, 100, 100));
     root = add(root, square('C1', 10, 10, 30, 30));
     root = add(root, square('C2', 50, 10, 70, 30));

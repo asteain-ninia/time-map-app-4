@@ -3,23 +3,17 @@
 //
 // 末端地物が下位領域を得たときの変換そのものは、呼び出し側が組み立てる: 所属変更の編集案
 // (`affiliation/proposal.ts`) と、年ごとの作り替え (`materialize-over-time.ts`。読み込みの修復・追加の
-// 後始末・確定の作り替えが通る)。集約地物の自動消滅 (FR-41) と確定前の階層検証 (U08) も呼び出し側が行う。
+// 後始末・確定の作り替えが通る)。確定前の階層検証 (U08) も呼び出し側が行う。
 // 本 module は、その呼び出し側が使う部品を置く:
 //   - 直轄領の生成 (FR-37, `buildDirectDomainForLeaf`): 「元形状 − 下位領域の和」を U06 のラッパ経由で
 //     算出し、差分が空 (トレランス内面積ゼロ) でなければ 1 つの直轄領 末端地物を作る。差分が複数片なら
 //     1 直轄領の複数領土リング (飛び地)。直轄領を作る所はここ 1 か所 (教訓 5.29)。
 //   - 直轄領の形の鍵 (`directDomainShapeKey`): 作る直轄領が年をまたいで同じかを比べる。
-//   - 末端→集約遷移 (FR-36, `promoteFeature`): 元末端地物の同一性 (同一 ID) を保ったまま集約地物にする。
-//     名称・種別ラベル・属性・色を引き継ぎ、形状属性を破棄する (判別共用体: 集約地物に shape フィールドが
-//     存在しないため、型レベルで形状破棄が保証)。
 
 import { withName, type BasicAttributes } from '../attributes';
 import {
-  commonOptionalOf,
-  createAggregateFeature,
   createLeafFeature,
   referencedVertexBodies,
-  type AggregateFeature,
   type LeafFeature,
 } from '../feature';
 import { type GeoMultiPolygon } from '../geometry/index';
@@ -249,37 +243,6 @@ function directDomainReuseVertices(
     ...referencedVertexBodies(leaf, store),
     ...collectLeafShapeVertices(forest.byId, forest.childrenOf, store, childIds),
   ];
-}
-
-// ---------------------------------------------------------------------------
-// 末端→集約遷移の実体 (FR-36): 同一性保持・属性引き継ぎ・形状破棄
-// ---------------------------------------------------------------------------
-
-/**
- * 元末端地物を、その同一性 (同一 ID) を保ったまま集約地物へ遷移させる (FR-36)。名称・
- * 種別ラベル・作業メモと参照名 (FR-98)・属性・色・親 (上位領域参照) を引き継ぎ、形状属性 (Shape)
- * は破棄する。
- *
- * 形状破棄は判別共用体で型レベル保証される: AggregateFeature に `shape` フィールドが
- * 存在しないため、引き継ぎ漏れや形状残留は表現不能 (技術方針 2.1 / FR-35)。
- *
- * 引き継ぐ任意共有フィールド (kindLabel / parentId / detailDocument / referenceName) の組み立ては
- * `commonOptionalOf` (feature.ts, 単一真実源 教訓 5.29/5.30) へ委譲する。以前は
- * toShapelessAggregate と本関数が同じ分岐を重複実装しており、FR-98 detailDocument
- * 追加時に本経路だけ運搬漏れするサイレント損失 (昇格で文書が消える) を作り込めた —
- * 共有ヘルパ経由なら1経路だけ漏れる状態が表現不能になる。
- */
-export function promoteFeature(
-  leaf: LeafFeature,
-  childIds: readonly FeatureId[],
-): AggregateFeature {
-  return createAggregateFeature(
-    leaf.id,
-    leaf.attributes,
-    leaf.color,
-    childIds,
-    commonOptionalOf(leaf),
-  );
 }
 
 // ---------------------------------------------------------------------------

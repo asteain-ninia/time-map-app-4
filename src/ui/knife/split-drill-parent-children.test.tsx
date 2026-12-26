@@ -1,11 +1,10 @@
-// F7（バグ狩り hunt6a）— 集約地物の下位領域を分割・穴あけすると、新しく生まれた地物が上位領域の下位領域の
-// 一覧（`childIds`）に載らなかった。新しい地物は元の地物の上位領域を指す（`parentId` を写す。FR-44）のに、上位領域の
-// 側の一覧は書き換えなかったので、読み込みの検査が child-parent-mismatch と言い、開き直すと修復を聞かれた。
+// F7（バグ狩り hunt6a）— 集約地物の下位領域を分割・穴あけすると、新しく生まれた地物は元の地物の上位領域を指し（`parentId` を写す。FR-44）、
+// その上位領域の下位領域になる。
 //
 // 画面と同じ確定の束ね（分割は `createLiveKnifeBinding`、穴あけは `createLiveDrillBinding`、所属変更は
 // `createLiveAffiliationBinding`）で確定し、次を見る:
 //   - 確定のあと、読み込みの検査（`checkConsistency`）が何も言わない。
-//   - 新しい地物が、その年の上位領域の下位領域の一覧の末尾に載る（前からの一覧の順は変えない）。
+//   - 新しい地物が、その年の上位領域の下位領域に加わる（前からの下位領域の順は変えない）。
 //   - 取り消しで保存形式の文字列が確定の前と一致し、やり直しで確定の直後と一致する。
 //   - 保存 → 開き直しの後も検査が何も言わず、年ごとの姿が同じ。
 // 対照: 上位領域の無い面を分割しても、前から検査は何も言わない。
@@ -51,10 +50,11 @@ import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, type Vertex } from '../../domain/vertex';
 
 import { createLiveAffiliationBinding, createLiveDrillBinding, createLiveKnifeBinding } from '../consistency-binding';
-import { createAnchorIntervalCommandForRoot } from '../consistency-interval-binding';
+import { previewAnchorIntervalForRoot } from '../consistency-interval-binding';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { buildEndHereIntent, buildSetEndIntent, type AnchorIntervalEditIntent } from '../property/index';
 import { applyToEnd } from '../../test-support/apply-to-end';
+import { childIdsIn } from '../../domain/hierarchy/fixtures-existence';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -101,7 +101,7 @@ function countryWithStates(): DomainProject {
   const a = leafTile('A', 0, 0, 10, 10, 'P');
   const b = leafTile('B', 10, 0, 10, 10, 'P', [a]);
   return project([
-    hist('P', [[0, null, [aggregate('P', ['A', 'B'])], []]]),
+    hist('P', [[0, null, [aggregate('P')], []]]),
     hist('A', [[0, null, [a.feature], a.vertices]]),
     hist('B', [[0, null, [b.feature], b.vertices]]),
   ]);
@@ -123,18 +123,19 @@ function featureAt(root: DomainProject, id: string, year: number): Feature | und
   return featuresAt(root, Y(year)).find((f) => f.id === fid(id));
 }
 
-/** その年の集約地物 `id` の下位領域の一覧（集約地物でなければ undefined）。 */
+/** その年の集約地物 `id` の下位領域（集約地物でなければ undefined）。 */
 function childrenOf(root: DomainProject, id: string, year: number): string[] | undefined {
-  const f = featureAt(root, id, year);
-  return f?.kind === FEATURE_KIND.Aggregate ? f.childIds.map(String) : undefined;
+  if (featureAt(root, id, year)?.kind !== FEATURE_KIND.Aggregate) return undefined;
+  return childIdsIn(featuresAt(root, Y(year)), fid(id)).map(String);
 }
 
 /** その年の姿を 1 行で（`id<親`、集約地物は `id[子]`、直轄領は `(dd)`）。 */
 function pic(root: DomainProject, year: number): string {
-  return featuresAt(root, Y(year))
+  const features = featuresAt(root, Y(year));
+  return features
     .map((f) => {
       const p = f.parentId === undefined ? '' : `<${String(f.parentId)}`;
-      const c = f.kind === FEATURE_KIND.Aggregate ? `[${f.childIds.map(String).join(',')}]` : '';
+      const c = f.kind === FEATURE_KIND.Aggregate ? `[${childIdsIn(features, f.id).map(String).join(',')}]` : '';
       const dd = f.kind === FEATURE_KIND.Leaf && f.directDomain === true ? '(dd)' : '';
       return `${String(f.id)}${c}${p}${dd}`;
     })
@@ -296,24 +297,24 @@ function directDomainAt(root: DomainProject, year: number): string {
 
 // --- 単体 -------------------------------------------------------------------------------------
 
-describe('分割で生まれた地物は、上位領域の下位領域の一覧に載る（F7）', () => {
+describe('分割で生まれた地物は、上位領域の下位領域になる（F7）', () => {
   it('対照: 上位領域の無い面を分割しても、データ整合性チェックは何も言わない', () => {
     const done = split(flat(), 'A', 2000, 5);
     expectSettled(done, [0, 2000]);
     expect(featureAt(done.state, String(done.createdIds[0]), 2000)?.parentId).toBeUndefined();
   });
 
-  it('国 P（州 A・B）で州 A を分割すると、P の下位領域の一覧の末尾に新しい地物が載る', () => {
+  it('国 P（州 A・B）で州 A を分割すると、P の下位領域に新しい地物が加わる', () => {
     const done = split(countryWithStates(), 'A', 2000, 5);
     const piece = String(done.createdIds[0]);
     expect(featureAt(done.state, piece, 2000)?.parentId).toBe(fid('P'));
     expect(childrenOf(done.state, 'P', 2000)).toEqual(['A', 'B', piece]);
-    // 分割より前の年は、前の一覧のまま。
+    // 分割より前の年は、前のまま。
     expect(childrenOf(done.state, 'P', 1000)).toEqual(['A', 'B']);
     expectSettled(done, [1000, 2000]);
   });
 
-  it('所属変更で作った国（州が自分の錨を持つ）で州を分割すると、国の下位領域の一覧に載る', () => {
+  it('所属変更で作った国（州が自分の錨を持つ）で州を分割すると、国の下位領域になる', () => {
     const s = reparent(flat(), 1500, ['A'], parentExisting(fid('B')));
     const dd = directDomainAt(s, 1500);
     expect(childrenOf(s, 'B', 1500)).toEqual(['A', dd]);
@@ -324,7 +325,7 @@ describe('分割で生まれた地物は、上位領域の下位領域の一覧�
     expectSettled(done, [1500, 2000]);
   });
 
-  it('所属変更で作った国の直轄領を分割すると、国の下位領域の一覧に載る（新しい地物は直轄領にならない）', () => {
+  it('所属変更で作った国の直轄領を分割すると、国の下位領域になる（新しい地物は直轄領にならない）', () => {
     const s = reparent(flat(), 1500, ['A'], parentExisting(fid('B')));
     const dd = directDomainAt(s, 1500);
     const done = split(s, dd, 2000, 15);
@@ -335,7 +336,7 @@ describe('分割で生まれた地物は、上位領域の下位領域の一覧�
     expectSettled(done, [1500, 2000]);
   });
 
-  it('上位領域に後の年の錨があるとき、後の年の下位領域の一覧にも新しい地物が載る', () => {
+  it('上位領域に後の年の錨があるとき、後の年の下位領域にも新しい地物が加わる', () => {
     let s = reparent(flat(), 1500, ['A'], parentExisting(fid('B')));
     s = reparent(s, 3000, ['C'], parentExisting(fid('B')));
     const dd = directDomainAt(s, 1500);
@@ -349,9 +350,9 @@ describe('分割で生まれた地物は、上位領域の下位領域の一覧�
   });
 
   // 元の州が後の年に国の下に居なくなる形のうち、州が終わる形は下の B77 の単体が見る（新しい地物は終わらず、
-  // 国の一覧に残る）。州が別の上位領域の下で続く形でも、新しい地物は元の国を指し続ける（元の州に付いて
-  // 行かない）。下位領域の一覧は所属の写しなので、その年の国の一覧にも新しい地物が載る。
-  it('州が後の年に別の上位領域の下へ移っても、新しい地物はその年も元の国の下位領域の一覧に載る', () => {
+  // 国の下位領域に残る）。州が別の上位領域の下で続く形でも、新しい地物は元の国を指し続ける（元の州に付いて
+  // 行かない）。その年の国の下位領域にも新しい地物が入る。
+  it('州が後の年に別の上位領域の下へ移っても、新しい地物はその年も元の国の下位領域になる', () => {
     // 3000 年から、A は右半分の形で Q の下に居る（左半分の新しい地物と重ならない形にしておく）。
     const a = leafTile('A', 0, 0, 10, 10, 'P');
     const b = leafTile('B', 10, 0, 10, 10, 'P', [a]);
@@ -360,15 +361,15 @@ describe('分割で生まれた地物は、上位領域の下位領域の一覧�
     const aRight = { feature: { ...right.feature, id: fid('A') }, vertices: right.vertices };
     const root = project([
       hist('P', [
-        [0, null, [aggregate('P', ['A', 'B'])], []],
-        [3000, null, [aggregate('P', ['B'])], []],
+        [0, null, [aggregate('P')], []],
+        [3000, null, [aggregate('P')], []],
       ]),
       hist('A', [
         [0, null, [a.feature], a.vertices],
         [3000, null, [aRight.feature], aRight.vertices],
       ]),
       hist('B', [[0, null, [b.feature], b.vertices]]),
-      hist('Q', [[3000, null, [aggregate('Q', ['A'])], []]]),
+      hist('Q', [[3000, null, [aggregate('Q')], []]]),
     ]);
     expect(incons(root)).toEqual([]);
     const done = split(root, 'A', 2000, 5);
@@ -381,7 +382,7 @@ describe('分割で生まれた地物は、上位領域の下位領域の一覧�
     expectSettled(done, [2000, 3000]);
   });
 
-  it('国と州が後の年にも錨を持ち、分割で競合解決のダイアログが出ても、新しい地物を優先して解けば国の下位領域の一覧に載る', () => {
+  it('国と州が後の年にも錨を持ち、分割で競合解決のダイアログが出ても、新しい地物を優先して解けば国の下位領域になる', () => {
     // 国 P と州 A・B は、どれも 0 年と 3000 年に錨を持つ。A の 3000 年の形は西へ少し広げておく。
     // 分割前の形と幾何同一だと B77 の裁定（2026-12-22）で質問は出ず、新しい地物は 3000 年で終わるので、
     // ダイアログを解いた後の年の一覧を見られないため。2000 年に A を分割すると、3000 年の A は
@@ -391,8 +392,8 @@ describe('分割で生まれた地物は、上位領域の下位領域の一覧�
     const aLater = leafTile('A', -2, 0, 12, 10, 'P', [b]);
     const root = project([
       hist('P', [
-        [0, null, [aggregate('P', ['A', 'B'])], []],
-        [3000, null, [aggregate('P', ['A', 'B'])], []],
+        [0, null, [aggregate('P')], []],
+        [3000, null, [aggregate('P')], []],
       ]),
       hist('A', [
         [0, null, [a.feature], a.vertices],
@@ -412,13 +413,13 @@ describe('分割で生まれた地物は、上位領域の下位領域の一覧�
     expectSettled(done, [1000, 2000, 3000]);
   });
 
-  it('入れ子（連合 U ＞ 国 P ＞ 州 A）で州 A を分割すると、P の下位領域の一覧だけが変わる', () => {
+  it('入れ子（連合 U ＞ 国 P ＞ 州 A）で州 A を分割すると、P の下位領域だけが変わる', () => {
     const a = leafTile('A', 0, 0, 10, 10, 'P');
     const b = leafTile('B', 10, 0, 10, 10, 'P', [a]);
     const c = leafTile('C', 20, 0, 10, 10, 'U', [b]);
     const root = project([
-      hist('U', [[0, null, [aggregate('U', ['P', 'C'])], []]]),
-      hist('P', [[0, null, [aggregate('P', ['A', 'B'], 'U')], []]]),
+      hist('U', [[0, null, [aggregate('U')], []]]),
+      hist('P', [[0, null, [aggregate('P', 'U')], []]]),
       hist('A', [[0, null, [a.feature], a.vertices]]),
       hist('B', [[0, null, [b.feature], b.vertices]]),
       hist('C', [[0, null, [c.feature], c.vertices]]),
@@ -441,7 +442,7 @@ describe('分割で生まれた地物は、上位領域の下位領域の一覧�
     const a = leafTile('A', 0, 0, 10, 10, 'P');
     const b = leafTile('B', 10, 0, 10, 10, 'P', [a]);
     let root = project([
-      hist('P', [[0, null, [aggregate('P', ['A', 'B'])], []]]),
+      hist('P', [[0, null, [aggregate('P')], []]]),
       hist('A', [[0, null, [a.feature], a.vertices]]),
       hist('B', [[0, null, [b.feature], b.vertices]]),
     ]);
@@ -470,8 +471,8 @@ describe('分割で生まれた地物は、上位領域の下位領域の一覧�
   });
 });
 
-describe('穴あけで生まれた地物は、上位領域の下位領域の一覧に載る（F7）', () => {
-  it('国 P（州 A・B）で州 A の中に穴をあけると、P の下位領域の一覧の末尾に載る', () => {
+describe('穴あけで生まれた地物は、上位領域の下位領域になる（F7）', () => {
+  it('国 P（州 A・B）で州 A の中に穴をあけると、P の下位領域に加わる', () => {
     const done = drill(countryWithStates(), 'A', 2000, 2, 2);
     const hole = String(done.createdIds[0]);
     expect(featureAt(done.state, hole, 2000)?.parentId).toBe(fid('P'));
@@ -480,7 +481,7 @@ describe('穴あけで生まれた地物は、上位領域の下位領域の一�
     expectSettled(done, [1000, 2000]);
   });
 
-  it('所属変更で作った国（州が自分の錨を持つ）で州の中に穴をあけると、国の下位領域の一覧に載る', () => {
+  it('所属変更で作った国（州が自分の錨を持つ）で州の中に穴をあけると、国の下位領域になる', () => {
     const s = reparent(flat(), 1500, ['A'], parentExisting(fid('B')));
     const dd = directDomainAt(s, 1500);
     const done = drill(s, 'A', 2000, 2, 2);
@@ -515,9 +516,9 @@ function ownAnchorAt(root: DomainProject, id: string, year: number): AnchorId {
 
 /** 存続期間の欄の操作（画面と同じ組み立てと確定の手続き）。 */
 function editInterval(root: DomainProject, intent: AnchorIntervalEditIntent): DomainProject {
-  const built = createAnchorIntervalCommandForRoot(root, intent);
+  const built = previewAnchorIntervalForRoot(root, intent);
   if (!built.ok) throw new Error(`interval:${JSON.stringify(built.reason)}`);
-  return built.command.execute(root).state;
+  return built.finalState;
 }
 
 /** 「この年で終了する」。 */
@@ -601,7 +602,7 @@ describe('分割・穴あけで新しくできた地物は、元の地物の終�
       const a = leafTile('A', 0, 0, 10, 10, 'P');
       const b = leafTile('B', 10, 0, 10, 10, 'P', [a]);
       const root = project([
-        hist('P', [[0, 2500, [aggregate('P', ['A', 'B'])], []]]),
+        hist('P', [[0, 2500, [aggregate('P')], []]]),
         hist('A', [[0, 2500, [a.feature], a.vertices]]),
         hist('B', [[0, 2500, [b.feature], b.vertices]]),
       ]);
@@ -621,8 +622,8 @@ describe('分割・穴あけで新しくできた地物は、元の地物の終�
       const b = leafTile('B', 10, 0, 10, 10, 'P', [a]);
       const root = project([
         hist('P', [
-          [0, null, [aggregate('P', ['A', 'B'])], []],
-          [3000, null, [aggregate('P', ['B'])], []],
+          [0, null, [aggregate('P')], []],
+          [3000, null, [aggregate('P')], []],
         ]),
         hist('A', [[0, 3000, [a.feature], a.vertices]]),
         hist('B', [[0, null, [b.feature], b.vertices]]),
@@ -642,7 +643,7 @@ describe('分割・穴あけで新しくできた地物は、元の地物の終�
     it(`${label}: 国のただ 1 つの州（どちらも自分の歴史を持つ）を 1500 年に終わらせて国も存在しなくなった後、1300 年に${label}すると、新しくできた地物が続くので、国も 1500 年から先へ続く`, () => {
       const a = leafTile('A', 0, 0, 10, 10, 'P');
       let s = project([
-        hist('P', [[0, null, [aggregate('P', ['A'])], []]]),
+        hist('P', [[0, null, [aggregate('P')], []]]),
         hist('A', [[0, null, [a.feature], a.vertices]]),
       ]);
       expect(incons(s)).toEqual([]);
@@ -660,7 +661,7 @@ describe('分割・穴あけで新しくできた地物は、元の地物の終�
     it(`${label}: ただ 1 つの州が国と一緒に 1500 年に終わる（どちらの歴史の錨にも終わりが書いてある）とき、新しくできた地物は続くが、国は書いてある終了年に終わったまま`, () => {
       const a = leafTile('A', 0, 0, 10, 10, 'P');
       const root = project([
-        hist('P', [[0, 1500, [aggregate('P', ['A'])], []]]),
+        hist('P', [[0, 1500, [aggregate('P')], []]]),
         hist('A', [[0, 1500, [a.feature], a.vertices]]),
       ]);
       expect(incons(root)).toEqual([]);
@@ -690,7 +691,7 @@ describe('分割・穴あけで新しくできた地物は、元の地物の終�
     it(`${label}: ただ 1 つの州が終わった年より後へ国の終了年を延ばした後、前の年の州を${label}すると、延ばした期間の国は集約地物 ＋ 直轄領になり、新しくできた地物はその下位領域のまま`, () => {
       const a = leafTile('A', 0, 0, 10, 10, 'P');
       let s = project([
-        hist('P', [[0, null, [aggregate('P', ['A'])], []]]),
+        hist('P', [[0, null, [aggregate('P')], []]]),
         hist('A', [[0, null, [a.feature], a.vertices]]),
       ]);
       s = endHere(s, 'A', 1500);
@@ -736,7 +737,7 @@ describe('分割・穴あけで新しくできた地物は、元の地物の終�
             [0, null, [b.feature], b.vertices],
             [1500, null, [renamedLater(b.feature, '改名後の B')], b.vertices],
           ]),
-          hist('Q', [[1500, null, [aggregate('Q', ['A'])], []]]),
+          hist('Q', [[1500, null, [aggregate('Q')], []]]),
         ]),
         1000,
         ['A'],
@@ -768,7 +769,7 @@ describe('分割・穴あけで新しくできた地物は、元の地物の終�
       const pLeaf = leafTile('P', 0, 0, 10, 10);
       const root = project([
         hist('P', [
-          [0, 1500, [aggregate('P', ['A'])], []],
+          [0, 1500, [aggregate('P')], []],
           [1500, 1600, [pLeaf.feature], pLeaf.vertices.slice(0, 3)],
         ]),
         hist('A', [[0, 1500, [a.feature], a.vertices]]),

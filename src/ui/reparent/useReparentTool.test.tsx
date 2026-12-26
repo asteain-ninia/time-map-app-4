@@ -65,7 +65,7 @@ function squareLeaf(
 
 function agg(id: string, parent?: string): Feature {
   const optional = parent === undefined ? {} : { parentId: fid(parent) };
-  return createAggregateFeature(fid(id), createBasicAttributes(id, 0, 100), COLOR, [], optional);
+  return createAggregateFeature(fid(id), createBasicAttributes(id, 0, 100), COLOR, optional);
 }
 
 interface CommitProbe {

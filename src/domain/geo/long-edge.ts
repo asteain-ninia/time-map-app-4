@@ -186,6 +186,12 @@ function shortWayCells(cells: number): number {
   return cells - TURN_CELLS * Math.round(cells / TURN_CELLS);
 }
 
+/** 輪を短いほうでつないで 1 回りしたときの、経度のずれ（目盛りの整数）。普通の輪は 0、世界を一周する輪は ±1 周。 */
+function turnCells(coordinates: readonly WorldCoordinate[]): number {
+  const n = coordinates.length;
+  return coordinates.reduce((sum, c, i) => sum + shortWayCells(toCell(coordinates[(i + 1) % n]!.lon) - toCell(c.lon)), 0);
+}
+
 /** 輪 1 本（線情報は 1 本の列）の頂点の並び。`coordinates` は保存されている座標（経度は畳んだ値でよい）。 */
 export interface VertexRun<Id> {
   readonly ids: readonly Id[];
@@ -259,7 +265,15 @@ export function introducedLongEdgeStartIndexes<Id>(
   const n = before.ids.length;
   const m = after.ids.length;
   if (n === 0 || m < 2) return [];
-  if (hints.circling === true && Math.min(n, m) <= 2) return [];
+  if (hints.circling === true) {
+    if (Math.min(n, m) <= 2) return [];
+    // 土地の計算は一周の輪をいつも同じ向きに並べるので、逆向きに描かれた輪を削ると、頂点は同じでも並びの向きが替わる。
+    // 向きをそろえてから比べる。頂点の移動（`movedLonDeg`）は並びを替えない。
+    if (hints.movedLonDeg === undefined && turnCells(before.coordinates) * turnCells(after.coordinates) < 0) {
+      const reversed = { ids: [...before.ids].reverse(), coordinates: [...before.coordinates].reverse() };
+      return introducedLongEdgeStartIndexes(reversed, after, closed, hints);
+    }
+  }
 
   const beforeIndex = new Map<Id, number>();
   before.ids.forEach((id, i) => beforeIndex.set(id, i));

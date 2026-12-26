@@ -106,8 +106,8 @@ function project(histories: readonly FeatureHistory[]): DomainProject {
   };
 }
 
-const aggregateP = (childIds: readonly FeatureId[]) =>
-  createAggregateFeature(P, createBasicAttributes('P', 1000, 1000), AUTO, childIds);
+const aggregateP = () =>
+  createAggregateFeature(P, createBasicAttributes('P', 1000, 1000), AUTO);
 /** 形を持つ P: (0,0)-(40,40)。 */
 const leafP = () => rect('P', 'P', [0, 0, 40, 40], AUTO);
 /** 直轄領 D（P の南半分）。古い記録と、改名・色の変更・種別ラベルを付けた記録。 */
@@ -126,7 +126,7 @@ function parentAndRenamedDirectDomain(): FeatureHistory[] {
   return [
     {
       featureId: P,
-      series: { entries: [entry('P', [aggregateP([D])], [], 1000, 2500), entry('P', [p.feature], p.vertices, 2500, null)] },
+      series: { entries: [entry('P', [aggregateP()], [], 1000, 2500), entry('P', [p.feature], p.vertices, 2500, null)] },
     },
     {
       featureId: D,
@@ -225,7 +225,7 @@ describe('使い回す直轄領の新しい区間の名前・色', () => {
     const root = project([
       {
         featureId: P,
-        series: { entries: [entry('P', [p.feature], p.vertices, 1000, 2000), entry('P', [aggregateP([X, D])], [], 2000, null)] },
+        series: { entries: [entry('P', [p.feature], p.vertices, 1000, 2000), entry('P', [aggregateP()], [], 2000, null)] },
       },
       { featureId: X, series: { entries: [entry('X', [x.feature], x.vertices, 1000, null)] } },
       {
@@ -255,9 +255,9 @@ describe('使い回す直轄領の新しい区間の名前・色', () => {
         featureId: P,
         series: {
           entries: [
-            entry('P', [aggregateP([D])], [], 1000, 1500),
+            entry('P', [aggregateP()], [], 1000, 1500),
             entry('P', [p.feature], p.vertices, 1500, 3000),
-            entry('P', [aggregateP([D])], [], 3000, null),
+            entry('P', [aggregateP()], [], 3000, null),
           ],
         },
       },
@@ -364,9 +364,9 @@ describe('追加の後始末で、新しい面が直轄領の改名の後の記�
         featureId: P,
         series: {
           entries: [
-            entry('P', [aggregateP([D])], [], 1000, 2000),
-            entry('P', [aggregateP([D1])], [], 2000, 2250),
-            entry('P', [aggregateP([D])], [], 2250, 2500),
+            entry('P', [aggregateP()], [], 1000, 2000),
+            entry('P', [aggregateP()], [], 2000, 2250),
+            entry('P', [aggregateP()], [], 2250, 2500),
             entry('P', [p.feature], p.vertices, 2500, null),
           ],
         },
@@ -498,7 +498,7 @@ describe('所属変更: 行き先が確定の年に形を持つ末端（B219）'
     const withTwo: FeatureHistory[] = [
       {
         featureId: P,
-        series: { entries: [entry('P', [aggregateP([D1])], [], 500, 1000), ...pHistory!.series.entries] },
+        series: { entries: [entry('P', [aggregateP()], [], 500, 1000), ...pHistory!.series.entries] },
       },
       { featureId: D1, series: { entries: [entry('D1', [d1.feature], d1.vertices, 500, 1000)] } },
       dHistory!,
@@ -523,8 +523,8 @@ describe('所属変更: 行き先が確定の年に形を持つ末端（B219）'
 // B219 の審査（2 回目）で出た形。使い回す直轄領の選び方と、所属変更の画面で付けた名前の届け先。
 describe('使い回す直轄領の選び方と、付けた名前の届け先（B219 の審査）', () => {
   const Q = asFeatureId('Q');
-  const aggregateQ = (childIds: readonly FeatureId[]) =>
-    createAggregateFeature(Q, createBasicAttributes('Q', 1000, 1000), AUTO, childIds);
+  const aggregateQ = () =>
+    createAggregateFeature(Q, createBasicAttributes('Q', 1000, 1000), AUTO);
 
   /** 3000 年に最上位の X を P の下へ移す（名前を付けるなら `override`）。 */
   function reparentXAt3000(histories: readonly FeatureHistory[], override?: string): DomainProject {
@@ -574,7 +574,7 @@ describe('使い回す直轄領の選び方と、付けた名前の届け先（B
       return [
         p!,
         { featureId: D, series: { entries: [...d!.series.entries, entry('D', [movedD.feature], movedD.vertices, 3500, null)] } },
-        { featureId: Q, series: { entries: [entry('Q', [aggregateQ([D])], [], 3500, null)] } },
+        { featureId: Q, series: { entries: [entry('Q', [aggregateQ()], [], 3500, null)] } },
         { featureId: X, series: { entries: [entry('X', [x.feature], x.vertices, xStart, null)] } },
       ];
     }
@@ -675,8 +675,8 @@ describe('使い回す直轄領の選び方と、付けた名前の届け先（B
           featureId: P,
           series: {
             entries: [
-              entry('P', [aggregateP([D1])], [], 500, 1000),
-              entry('P', [aggregateP([D2])], [], 1000, 2500),
+              entry('P', [aggregateP()], [], 500, 1000),
+              entry('P', [aggregateP()], [], 1000, 2500),
               entry('P', [p.feature], p.vertices, 2500, null),
             ],
           },
@@ -690,7 +690,7 @@ describe('使い回す直轄領の選び方と、付けた名前の届け先（B
             ],
           },
         },
-        { featureId: Q, series: { entries: [entry('Q', [aggregateQ([D1])], [], 1000, 2000)] } },
+        { featureId: Q, series: { entries: [entry('Q', [aggregateQ()], [], 1000, 2000)] } },
         { featureId: D2, series: { entries: [entry('D2', [d2.feature], d2.vertices, 1000, 2500)] } },
         { featureId: X, series: { entries: [entry('X', [x.feature], x.vertices, 3000, null)] } },
       ];
@@ -729,9 +729,9 @@ describe('使い回す直轄領の選び方と、付けた名前の届け先（B
           featureId: P,
           series: {
             entries: [
-              entry('P', [aggregateP([D])], [], 1000, 2500),
+              entry('P', [aggregateP()], [], 1000, 2500),
               entry('P', [p.feature], p.vertices, 2500, 3400),
-              entry('P', [aggregateP([D])], [], 3400, 3600),
+              entry('P', [aggregateP()], [], 3400, 3600),
               entry('P', [p.feature], p.vertices, 3600, null),
             ],
           },
@@ -809,7 +809,7 @@ describe('使い回す直轄領の選び方と、付けた名前の届け先（B
       const d2Renamed = rect('D2', NEW_NAME, [0, 0, 40, 20], NEW_COLOR, { parentId: P, directDomain: true, directDomainNamedByUser: true, directDomainColorByUser: true });
       const x = faceX(xParent);
       const pEntries = withD1
-        ? [entry('P', [aggregateP([D1])], [], 500, 1000), entry('P', [p.feature], p.vertices, 1000, null)]
+        ? [entry('P', [aggregateP()], [], 500, 1000), entry('P', [p.feature], p.vertices, 1000, null)]
         : [entry('P', [p.feature], p.vertices, 1000, null)];
       return [
         { featureId: P, series: { entries: pEntries } },
@@ -824,7 +824,7 @@ describe('使い回す直轄領の選び方と、付けた名前の届け先（B
                   ],
                 },
               },
-              { featureId: Q, series: { entries: [entry('Q', [aggregateQ([D1])], [], 1000, 2000)] } },
+              { featureId: Q, series: { entries: [entry('Q', [aggregateQ()], [], 1000, 2000)] } },
             ]
           : []),
         {

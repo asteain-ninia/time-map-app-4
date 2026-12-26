@@ -7,7 +7,7 @@
 //   4. 確認の文の材料（`cascaded`）の地物・終わる年・再び現れる年・「記録も落ちる」・「どの年にも存在しなくなる」が、確定の
 //      前後の存在の差と一致する。
 // 続けて、最後の記録に終了年を書いて消す・最初の記録の開始年を動かして戻すと、どの地物の存在する区間も元に戻り、編集した
-// 地物のほかの系列は、下位領域の一覧の写しのほかは編集の前と同じになる（問 2 の段 Q2-7）。
+// 地物のほかの系列は、編集の前と同じになる（問 2 の段 Q2-7）。
 // 最初の計算は、毎回の区切りで画面へ譲って進めても、譲らずに進めたときと同じ結果になる（B490）。
 
 import fc from 'fast-check';
@@ -38,6 +38,7 @@ import {
   type AnchorIntervalEditIntent,
 } from './property/index';
 import type { ProgressRequest, StepRunnerOptions } from './shell/process-progress';
+import { recordsLeftWithoutExistence } from '../domain/hierarchy/fixtures-existence';
 
 /** 区切りのたびに譲った続き。検査が順に回す。 */
 const queued = vi.hoisted(() => [] as (() => void)[]);
@@ -113,11 +114,10 @@ const emptyAggregates = (root: DomainProject): ReadonlySet<FeatureId> => {
   ]));
   return new Set(neverExistingRecords(root.histories, CAL).map((r) => r.featureId).filter((id) => kinds.get(id) === true));
 };
-/** 直轄領 d の上位領域（国の番号 `hidden`）が、下位領域の居ない歴史の錨を持つか。 */
+/** 直轄領 d の上位領域（国の番号 `hidden`）の記録に、下位領域の居ない年があるか。 */
 const hasShell = (root: DomainProject, hidden: number): boolean =>
-  hidden > 0 && root.histories.some((h) => h.featureId === fid(COUNTRIES[hidden - 1]!) &&
-    h.series.entries.some((e) => e.anchor.snapshot.features.some((f) =>
-      f.kind === FEATURE_KIND.Aggregate && f.childIds.length === 0)));
+  hidden > 0 && recordsLeftWithoutExistence(root.histories, CAL).some((r) =>
+    r.detail === 'aggregate-no-children' && r.featureId === COUNTRIES[hidden - 1]);
 const problemKeys = (root: DomainProject): ReadonlySet<string> =>
   new Set(checkBeforeSave(root, CAL).map((p) => `${p.kind}:${String('featureId' in p ? p.featureId : '')}`));
 const issueKeys = (root: DomainProject): ReadonlySet<string> =>
@@ -151,12 +151,12 @@ function commit(root: DomainProject, intent: AnchorIntervalEditIntent, mint: () 
   return begun.ok && begun.result.status === PROCESS_STATUS.Committed ? begun.result.state : null;
 }
 
-/** 系列を、集約地物の下位領域の一覧を除いて書き出す。一覧だけが変わる年にできた歴史の錨は、前の歴史の錨へまとめる。 */
-function recordsBesidesLists(h: FeatureHistory): readonly string[] {
+/** 系列を書き出す。途切れずに続く同じ中身の歴史の錨は、前の歴史の錨へまとめる。 */
+function mergedRecords(h: FeatureHistory): readonly string[] {
   const out: { start: number; end: number | null; text: string }[] = [];
   h.series.entries.forEach((e, i, all) => {
     const text = JSON.stringify([
-      e.anchor.snapshot.features.map((f) => (f.kind === FEATURE_KIND.Aggregate ? { ...f, childIds: [] } : f)),
+      e.anchor.snapshot.features,
       [...e.anchor.snapshot.vertices.byId.values()],
     ]);
     const end = e.end?.year ?? all[i + 1]?.start.year ?? null;
@@ -311,9 +311,10 @@ describe('存続期間の編集の往復は、編集した地物のほかの記�
           : [buildChangeStartIntent(own.featureId, entry.anchor.id, at), buildChangeStartIntent(own.featureId, entry.anchor.id, entry.start)];
         if (trip === '終了年を書いて消す' ? entry.end !== null || at.year <= entry.start.year : at.year <= entry.start.year) return;
         const indexOf = (root: DomainProject) => existenceIndexOf(root.histories, CAL);
-        // 自分の下位領域が居ない年まで記録の続く国は、終了年・開始年の編集でその年が 1 枚の面になる（B74）ので数えない。
+        // 編集する歴史の錨が、自分の下位領域の居ない年も覆う国は、終了年・開始年の編集でその年が 1 枚の面になる（B74）ので数えない。
         const stay = existenceIntervals(indexOf(before), own.featureId);
-        if (trip === '終了年を書いて消す' ? stay.at(-1)?.end !== null : stay[0]?.start.year !== entry.start.year) return;
+        const until = entry.end?.year ?? own.series.entries[own.series.entries.indexOf(entry) + 1]?.start.year ?? Infinity;
+        if (!stay.some((s) => s.start.year <= entry.start.year && (s.end?.year ?? Infinity) >= until)) return;
         const middle = commit(before, there, mint);
         if (middle === null) return;
         if (existenceDiff(indexOf(before), indexOf(middle), before.histories.map((h) => h.featureId)).some((c) => c.featureId !== own.featureId)) counts.vanished += 1;
@@ -328,7 +329,7 @@ describe('存続期間の編集の往復は、編集した地物のほかの記�
           expect(existenceIntervals(indexOf(after), h.featureId)).toEqual(existenceIntervals(indexOf(before), h.featureId));
           if (h.featureId === own.featureId) continue;
           const found = after.histories.find((x) => x.featureId === h.featureId);
-          expect(found === undefined ? undefined : recordsBesidesLists(found)).toEqual(recordsBesidesLists(h));
+          expect(found === undefined ? undefined : mergedRecords(found)).toEqual(mergedRecords(h));
         }
         counts.done += 1;
       }),

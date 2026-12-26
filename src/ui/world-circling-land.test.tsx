@@ -224,7 +224,7 @@ describe('下位領域の居る年が変わったときの、直轄領の作り�
     const cap = face('A', CAP, 'north', inN);
     const below = face('B', ring('b', [[0, 40], [120, 40], [120, 60], [0, 60]]), undefined, inN);
     const app = new VanishApp(project([
-      hist('N', [{ year: 1000, features: [aggOf('N', ['A', 'B'])], vertices: [] }]),
+      hist('N', [{ year: 1000, features: [aggOf('N')], vertices: [] }]),
       ...rootOf(cap, below).histories,
     ]));
     expect(app.changeStart('N', 1000, 900)).toBe('committed');

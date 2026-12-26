@@ -168,7 +168,7 @@ describe('quietSliceTest: 後の切れ目を飛ばしてはいけない形', () 
     const pLeaf = leafTile('P', 50, 50, 5, 5);
     const p = history('P', [
       { year: 1000, features: [pLeaf.feature], vertices: pLeaf.vertices },
-      { year: 1100, features: [aggregate('P', ['D'])], vertices: [] },
+      { year: 1100, features: [aggregate('P')], vertices: [] },
     ]);
     const dTile = leafTile('D', 5, 0, 5, 5, 'P');
     if (dTile.feature.kind !== FEATURE_KIND.Leaf) throw new Error('leaf');
@@ -243,7 +243,7 @@ describe('quietSliceTest: 飛ばしてよい切れ目は調べ直さない', () 
   });
 
   it('所属のある遠くの地物が後の年で動いても、その年は調べ直さない', () => {
-    const q = history('Q', [{ year: 1000, features: [aggregate('Q', ['far'])], vertices: [] }]);
+    const q = history('Q', [{ year: 1000, features: [aggregate('Q')], vertices: [] }]);
     const far = tileHistory('far', [
       { year: 1000, x: 50, y: 50, parent: 'Q' },
       { year: 1100, x: 60, y: 50, parent: 'Q' },

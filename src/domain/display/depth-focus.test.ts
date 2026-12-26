@@ -55,10 +55,10 @@ function createVertexId(id: string, i: number, c: ReturnType<typeof createCoordi
   return { id: asVertexId(`v-${id}-${i}`), coordinate: c };
 }
 
-function agg(id: string, childIds: string[], parentId?: string): Feature {
+function agg(id: string, parentId?: string): Feature {
   return parentId === undefined
-    ? createAggregateFeature(fid(id), attrs(id), COLOR, childIds.map(fid))
-    : createAggregateFeature(fid(id), attrs(id), COLOR, childIds.map(fid), {
+    ? createAggregateFeature(fid(id), attrs(id), COLOR)
+    : createAggregateFeature(fid(id), attrs(id), COLOR, {
         parentId: fid(parentId),
       });
 }
@@ -67,11 +67,11 @@ function agg(id: string, childIds: string[], parentId?: string): Feature {
 //                  root2(0) -> leafC(1)
 function sampleForest(): Forest {
   return buildForest([
-    agg('root', ['mid']),
-    agg('mid', ['leafA', 'leafB'], 'root'),
+    agg('root'),
+    agg('mid', 'root'),
     leaf('leafA', 'mid'),
     leaf('leafB', 'mid'),
-    agg('root2', ['leafC']),
+    agg('root2'),
     leaf('leafC', 'root2'),
   ]);
 }
@@ -211,7 +211,7 @@ describe('verticalRegion (上位＋自身＋下位, 教訓 5.28)', () => {
   });
   it('does not loop forever on a cycle (returns a finite set)', () => {
     // a -> b -> a  (broken parent links form a cycle).
-    const forest = buildForest([agg('a', ['b'], 'b'), agg('b', ['a'], 'a')]);
+    const forest = buildForest([agg('a', 'b'), agg('b', 'a')]);
     const region = verticalRegion(forest, fid('a'));
     expect(region.has(fid('a'))).toBe(true);
     expect(region.size).toBeGreaterThan(0);

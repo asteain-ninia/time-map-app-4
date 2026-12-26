@@ -14,9 +14,9 @@ test('B355(5): 下位領域のない錨ではなく、地物が地図に戻る�
   const f = leafTile('f', 40, 0, 8, 8, 'n');
   const project = { ...buildEmptyProject(), histories: [
     history('n', [
-      { year: 800, end: 1000, features: [aggregate('n', ['a'])], vertices: [] },
-      { year: 1500, features: [aggregate('n', ['d'])], vertices: [] },
-      { year: 2000, features: [aggregate('n', ['d', 'f'])], vertices: [] },
+      { year: 800, end: 1000, features: [aggregate('n')], vertices: [] },
+      { year: 1500, features: [aggregate('n')], vertices: [] },
+      { year: 2000, features: [aggregate('n')], vertices: [] },
     ]),
     history('a', [{ year: 800, end: 1000, features: [a.feature], vertices: a.vertices }]),
     history('d', [

@@ -248,7 +248,7 @@ const worldArb: fc.Arbitrary<World> = fc
 
     const gId = asFeatureId('G');
     const gMake = (n: string): Feature[] => [
-      createAggregateFeature(gId, createBasicAttributes(`G@${n}`, 0, 3000), COLOR, [asFeatureId('C')]),
+      createAggregateFeature(gId, createBasicAttributes(`G@${n}`, 0, 3000), COLOR),
       leafOf('C', n, C_IDS, gId),
     ];
 

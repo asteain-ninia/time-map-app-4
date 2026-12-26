@@ -95,7 +95,7 @@ const dropNever = (row: RepairRow): RepairOptionId | undefined =>
 function reversedParent(extra: readonly FeatureHistory[] = []): DomainProject {
   return projectOf([
     history('P', [
-      [1200, null, aggregate('P', ['C', 'D'])],
+      [1200, null, aggregate('P')],
       [1000, 1200, p.feature, p.vertices],
     ]),
     history('C', [[1200, null, c.feature, c.vertices]]),

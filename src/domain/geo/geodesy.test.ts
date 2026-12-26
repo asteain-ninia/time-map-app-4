@@ -69,6 +69,33 @@ describe('unwrapLonSequence', () => {
     // 170 -> 179 -> -179 -> -170 unwraps to 170,179,181,190 (continuous).
     expect(unwrapLonSequence([170, 179, -179, -170])).toEqual([170, 179, 181, 190]);
   });
+  it('keeps the exact stored value when the adjacent gap is exactly 180', () => {
+    // The float difference of the two inputs is exactly 180, and the second input
+    // sits 1 ULP below first + 180. A gap of exactly 180 is within the bound, so
+    // the exact form (input + 0 turns) is kept bit-for-bit instead of the
+    // accumulated prev + step value 189.99999999999721.
+    const lons = [9.9999999999972, 189.9999999999972];
+    expect(lons[1]! - lons[0]!).toBe(180);
+    expect(unwrapLonSequence(lons)).toEqual(lons);
+  });
+  it('clamps a near-antipodal step whose exact gap spills past 180 by rounding', () => {
+    // The second step is exactly +180 (the (-180, 180] tie-break), but the exact
+    // form 359.999999999996 sits 180.00000000000003 from the previous unwrapped
+    // value 179.999999999996. The result is pulled 1 ULP toward the previous
+    // value — the closest float whose gap does not exceed 180 — and no further.
+    const out = unwrapLonSequence([0, 179.999999999996, 359.999999999996]);
+    expect(out).toEqual([0, 179.999999999996, 359.99999999999596]);
+    expect(out[2]! - out[1]!).toBeLessThanOrEqual(180);
+  });
+  it('does not pull further when the accumulated gap is exactly 180', () => {
+    // The exact form spills past 180 (input gap 180.00000000000003), so the
+    // accumulated value prev + 180 = 179.9999999999961 is used. Its gap to the
+    // previous value is exactly 180, which already meets the bound, so it is
+    // returned as-is rather than moved 1 ULP toward the previous value.
+    const out = unwrapLonSequence([-3.9e-12, 179.99999999999613]);
+    expect(out).toEqual([-3.9e-12, 179.9999999999961]);
+    expect(out[1]! - out[0]!).toBe(180);
+  });
 });
 
 // --- 惑星の形 -----------------------------------------------------------------
@@ -491,13 +518,30 @@ describe('flattening (FR-109): the ellipsoid of revolution', () => {
     const ring = [c(10, 45), c(10.001, 45), c(10.001, 45.001), c(10, 45.001)];
     expectRelClose(ringAreaKm2(ring, WGS84), expected, 1e-6);
   });
+  it('a ring with slanted edges on an ellipsoid is the ellipsoid area, not the sphere one', () => {
+    // 斜めの辺（緯度も経度も変わる辺）では、辺に沿った帯の面積の平均を数値積分で求める。
+    // 球の解析式で代用すると、扁平率 0.5 の三角形では約 4 倍（球の値そのもの）になる。
+    // 期待値は帯の面積の式を高精度で積分した値。緯線・経線だけの辺ではこの経路を通らない。
+    const flat = createGeoParams(40000, 0.5);
+    expectRelClose(ringAreaKm2([c(0, 0), c(10, 0), c(0, 10)], flat), 155109.0579436654, 1e-9);
+    expectRelClose(
+      ringAreaKm2([c(0, 0), c(20, 10), c(10, 30), c(-5, 15)], flat),
+      1327569.231491101,
+      1e-9,
+    );
+    expectRelClose(
+      ringAreaKm2([c(0, 0), c(10, 0), c(0, 10)], createGeoParams(40075, 0.0034)),
+      613876.2259145804,
+      1e-9,
+    );
+  });
   it('two points on the pole row (same pole, different longitude) are 0 apart', () => {
     // 審査の指摘: 扁平率 0.0034 で (−51.43, 90)→(51.43, 90) が半子午線（約 2 万 km）と出ていた。
     const oblate = createGeoParams(40075, 0.0034);
     for (const [lonA, lonB] of [[-51.43, 51.43], [0, 90], [-180, 180], [10, -170]] as const) {
-      expect(greatCircleDistanceKm(c(lonA, 90), c(lonB, 90), oblate)).toBeLessThan(1e-6);
-      expect(greatCircleDistanceKm(c(lonA, -90), c(lonB, -90), oblate)).toBeLessThan(1e-6);
-      expect(equirectangularDistanceKm(c(lonA, 90), c(lonB, 90), oblate)).toBeLessThan(1e-6);
+      expect(greatCircleDistanceKm(c(lonA, 90), c(lonB, 90), oblate)).toBe(0);
+      expect(greatCircleDistanceKm(c(lonA, -90), c(lonB, -90), oblate)).toBe(0);
+      expect(equirectangularDistanceKm(c(lonA, 90), c(lonB, 90), oblate)).toBe(0);
     }
   });
   it('two very close points on an ellipsoid are their tiny distance, not half a meridian', () => {

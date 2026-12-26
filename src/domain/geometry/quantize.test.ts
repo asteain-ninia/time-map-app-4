@@ -3,6 +3,7 @@ import fc from 'fast-check';
 
 import { createCoordinate, MAX_COORDINATE_MAGNITUDE } from '../coordinate';
 import {
+  isOnQuantizeGrid,
   QUANTIZE_SCALE,
   quantizeCoordinate,
   quantizeRing,
@@ -32,6 +33,25 @@ describe('quantize (R2 front-half, acceptance criterion 2)', () => {
     expect(quantizedEqual(a, b)).toBe(true);
   });
 
+  it('quantizeCoordinate itself rejects a non-finite axis even when construction was bypassed', () => {
+    // A plain object literal skips createCoordinate's guard, so this reaches
+    // quantizeCoordinate's own check; either axis alone must trip it.
+    expect(() => quantizeCoordinate({ lon: Number.NaN, lat: 0 })).toThrow(/quantizeCoordinate/);
+    expect(() => quantizeCoordinate({ lon: 0, lat: Infinity })).toThrow(/quantizeCoordinate/);
+  });
+
+  it('isOnQuantizeGrid requires both axes to sit on the grid', () => {
+    expect(isOnQuantizeGrid(createCoordinate(5, 5))).toBe(true);
+    expect(isOnQuantizeGrid(createCoordinate(5 + 6e-8, 5))).toBe(false);
+    expect(isOnQuantizeGrid(createCoordinate(5, 5 + 6e-8))).toBe(false);
+  });
+
+  it('quantizedEqual is false when only one axis snaps to the same cell', () => {
+    const a = createCoordinate(5, 5);
+    expect(quantizedEqual(a, createCoordinate(5, 6))).toBe(false);
+    expect(quantizedEqual(a, createCoordinate(6, 5))).toBe(false);
+  });
+
   it('removes zero-length edges created by snapping (consecutive duplicates)', () => {
     const ring = [
       createCoordinate(0, 0),
@@ -54,6 +74,19 @@ describe('quantize (R2 front-half, acceptance criterion 2)', () => {
       createCoordinate(0, 0), // explicit close -> removed (ring model is open)
     ];
     expect(quantizeRing(ring)).toHaveLength(3);
+  });
+
+  it('keeps a trailing vertex that only shares the first vertex latitude', () => {
+    const ring = [
+      createCoordinate(0, 0),
+      createCoordinate(10, 0),
+      createCoordinate(10, 10),
+      createCoordinate(0, 10),
+      createCoordinate(-5, 0), // same latitude as the first vertex, different longitude
+    ];
+    const q = quantizeRing(ring);
+    expect(q).toHaveLength(5);
+    expect(q[4]).toEqual(createCoordinate(-5, 0));
   });
 
   it('returns an empty ring for empty input (length-decided, lesson 5.18)', () => {

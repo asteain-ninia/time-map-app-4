@@ -39,7 +39,7 @@ const country = (order: 'H-D' | 'D-H' = 'H-D'): DomainRoot => {
   const domain = leafOf('D', D_RING, { parent: 'P', directDomain: true });
   const named = withAttributes(domain, withName(domain.attributes, defaultDirectDomainName('Pの名')));
   const d = hist('D', [{ year: 1000, features: [named], vertices: at(D_RING) }]);
-  const p = hist('P', [{ year: 1000, features: [aggOf('P', ['H', 'D'])], vertices: [] }]);
+  const p = hist('P', [{ year: 1000, features: [aggOf('P')], vertices: [] }]);
   return project(order === 'H-D' ? [p, h, d] : [d, h, p]);
 };
 const seriesOf = (root: DomainRoot, id: string) => root.histories.find((h) => h.featureId === F(id))?.series;
@@ -111,7 +111,7 @@ describe('上位領域の存続期間を編集しても、直轄領の記録は�
       histories: [
         ...base.histories.filter((h) => h.featureId !== F('P')),
         hist('P', [
-          { year: 1000, features: [aggOf('P', ['H', 'D'])], vertices: [] },
+          { year: 1000, features: [aggOf('P')], vertices: [] },
           { year: 1500, features: [], vertices: [] },
         ]),
       ],
@@ -133,7 +133,7 @@ describe('国が 1500 年から始まり、直轄領の記録は 1000 年から�
       ...base,
       histories: [
         ...base.histories.filter((h) => h.featureId === F('H')),
-        hist('P', [{ year: 1500, features: [aggOf('P', ['H', 'D'])], vertices: [] }]),
+        hist('P', [{ year: 1500, features: [aggOf('P')], vertices: [] }]),
         hist('D', [1000, 1500, 1800].map((year) => ({ year, features: [shape], vertices: at(D_RING) }))),
       ],
     };
@@ -211,9 +211,9 @@ describe('国が集約地物でない年に、直轄領だった土地へ面情�
         histories: [
           ...base.histories.filter((h) => h.featureId === F('D')),
           hist('P', [
-            { year: 1000, features: [aggOf('P', ['D'])], vertices: [] },
+            { year: 1000, features: [aggOf('P')], vertices: [] },
             { year: 1500, features: between, vertices: gone ? [] : verts([['pa', 50, 50], ['pb', 60, 50], ['pc', 60, 60], ['pd', 50, 60]]) },
-            { year: 2000, features: [aggOf('P', ['D'])], vertices: [] },
+            { year: 2000, features: [aggOf('P')], vertices: [] },
           ]),
         ],
       };

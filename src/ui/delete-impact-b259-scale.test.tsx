@@ -23,7 +23,7 @@ function material(mixed: boolean): DomainProject {
       history('P', [{
         year: 1000,
         ...(mixed ? { end: 1025 } : {}),
-        features: [aggregate('P', mixed ? ids.slice(0, 80) : ids)],
+        features: [aggregate('P')],
         vertices: [],
       }]),
       ...tiles.map((tile, i) => history(ids[i]!, Array.from({ length: 50 }, (_, k) => {
@@ -50,7 +50,7 @@ describe('B259: 5,001記録で実在する所属期間の集合を数える', ()
 
   it.each([false, true])('5,000前後の記録が2,500回の途切れに分かれても同じ州を一度だけ数える（後の所属記録のみ: %s）', (withLate) => {
     const c = leafTile('c', 0, 0, 1, 1, 'P');
-    const p = aggregate('P', ['c']);
+    const p = aggregate('P');
     const histories = [
       history('P', Array.from({ length: 2500 }, (_, i) => ({
         year: i * 2, end: i * 2 + 1, features: [p], vertices: [],

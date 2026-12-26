@@ -106,7 +106,6 @@ describe('parentCandidates (FR-77 / 教訓 5.3 / 5.18)', () => {
       asFeatureId('GONE'),
       createBasicAttributes('消えた国', 0, 100),
       color,
-      [],
     );
     const cands = parentCandidates([leaf('A')], () => true, [absent, leaf('B')]);
     expect(cands).toEqual([

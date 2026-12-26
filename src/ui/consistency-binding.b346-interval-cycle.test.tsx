@@ -97,7 +97,7 @@ function seriesOf(root: DomainRoot): string {
           .map(
             (e) =>
               `${String(e.start.year)}${e.end === null ? '' : `-${String(e.end.year)}`}{${e.anchor.snapshot.features
-                .map((f) => `${String(f.id)}${f.kind === 'aggregate' ? `[${f.childIds.map(String).join(',')}]` : ''}${f.parentId === undefined ? '' : `<${String(f.parentId)}`}`)
+                .map((f) => `${String(f.id)}${f.parentId === undefined ? '' : `<${String(f.parentId)}`}`)
                 .join(',')}}`,
           )
           .join(' ')}`,
@@ -226,13 +226,13 @@ describe('B346: 歴史の錨の削除・開始年の移動で、地物が互い�
 
 describe('B346: 終わりを外す・後ろへ延ばすで、戻した下位領域を通って輪になる編集を断る', () => {
   /**
-   * 2500 年に A を B の下へ、1000 年に F を A の下へ、1200 年に B を F の下へ移し、F を 2000 年に終わったことにした記録。
-   * 1200 年から 2000 年までは B ＜ F ＜ A、2500 年からは A ＜ B（F は居ない。B は 2000 年から上位領域なし）。F の終わりを
-   * 外すと、F は A の下に戻り、終わらせたときに上位領域なしにした B も F の下へ戻るので、2500 年から B ＜ F ＜ A ＜ B になる。
+   * 1000 年に F を A の下へ、1200 年に B を F の下へ移し、F を 2000 年に終わったことにした後、2500 年に A を B の下へ移した
+   * 記録。1200 年から 2000 年までは B ＜ F ＜ A、2500 年からは A ＜ B（F は居ないので B は最上位）。F の終わりを外すと、F は
+   * A の下に、B も F の下に戻るので、2500 年から B ＜ F ＜ A ＜ B になる。
    */
   function ended(): DomainRoot {
-    const moved = reparentAt(reparentAt(reparentAt(flat(), 2500, 'A', 'B'), 1000, 'F', 'A'), 1200, 'B', 'F');
-    return commitInterval(moved, buildEndHereIntent(fid('F'), anchorIdOf(moved, 'F', 1200), Y(2000)));
+    const moved = reparentAt(reparentAt(flat(), 1000, 'F', 'A'), 1200, 'B', 'F');
+    return reparentAt(commitInterval(moved, buildEndHereIntent(fid('F'), anchorIdOf(moved, 'F', 1200), Y(2000))), 2500, 'A', 'B');
   }
 
   it('見本の記録では、どの年でも所属は輪にならない', () => {
@@ -247,6 +247,13 @@ describe('B346: 終わりを外す・後ろへ延ばすで、戻した下位領�
   it('F の終わりを 3000 年へ延ばしても、同じ理由で断る', () => {
     const root = ended();
     expectRefusedAsParentBelowSelf(tryInterval(root, buildSetEndIntent(fid('F'), lastEndedAnchorIdOf(root, 'F'), Y(3000))), 2500, 'A');
+  });
+
+  it('B が 2500 年から独立していて輪にならない記録では、F の終わりを外せない理由として、元の下位領域 B がまだ居ることを言う', () => {
+    const moved = reparentAt(reparentAt(reparentAt(flat(), 2500, 'A', 'B'), 1000, 'F', 'A'), 1200, 'B', 'F');
+    const root = commitInterval(moved, buildEndHereIntent(fid('F'), anchorIdOf(moved, 'F', 1200), Y(2000)));
+    const tried = tryInterval(root, buildSetEndIntent(fid('F'), lastEndedAnchorIdOf(root, 'F'), null));
+    expect(tried.outcome === 'refused' ? tried.reason : tried.outcome).toEqual({ code: 'leafPeriodFormerChildrenPresent', featureIds: ['B'] });
   });
 
   it('F の終わりを 2400 年へ延ばすのは、A が B の下へ入る 2500 年より前までなので確定する', () => {

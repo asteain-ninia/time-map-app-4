@@ -124,7 +124,7 @@ function twoTopLevelLeaves(): DomainRoot {
 
 /** `project` に、下位領域の無い集約地物 `hollow`（記録はあるが、その年に存在しない）を足す。 */
 function withHollowAggregate(project: DomainRoot): DomainRoot {
-  const hollow = createAggregateFeature(asFeatureId('hollow'), createBasicAttributes('空の国', 1000, 1000), color, []);
+  const hollow = createAggregateFeature(asFeatureId('hollow'), createBasicAttributes('空の国', 1000, 1000), color);
   return applyAddProposal(project, {
     featureId: hollow.id,
     anchorTime: ANCHOR,

@@ -40,7 +40,6 @@ import type { RejectedResult } from '../domain/consistency/index';
 import type { WorldCoordinate } from '../domain/coordinate';
 import { sameRecordedShape } from '../domain/shape-record';
 import { sameOutline } from '../domain/editing/rewrite-breaks';
-import { ringEdgeSteps } from '../domain/editing/edge-way';
 import { vertexIdLists } from '../domain/editing/shape-neutral-vertex';
 import { FEATURE_KIND, type Feature, type LeafFeature, type LineFeature } from '../domain/feature';
 import { hasLongEdge, introducedLongEdgeStartIndexes, type IntroducedLongEdgeHints } from '../domain/geo/long-edge';
@@ -730,24 +729,14 @@ export function longEdgeViolationsIntroduced(
         if (coordinates === undefined || oldCoordinates === undefined) return false;
         // 形の変わらない輪は測らない（名前の変更や、隣の輪だけが変わった錨）。
         if (sameCoordinates(coordinates, oldCoordinates)) return false;
-        // 土地の計算で、世界を一周する輪が普通の輪に（またはその逆に）替わった。辺ごとの対応が無いので、結果だけを測る。
+        // 土地の計算か利用者の変換で、世界を一周する輪が普通の輪に（またはその逆に）替わった。辺ごとの対応が無いので、結果だけを測る。
         if (oldRun.circling !== circling) return !circling && hasLongEdge(unwrapRingClosed(coordinates), true);
-        const turned = circling && turnOf(ids, vertices) * turnOf(oldIds, prior.vertices) < 0;
-        const run = turned ? { ids: [...ids].reverse(), coordinates: [...coordinates].reverse() } : { ids, coordinates };
-        return introducedLongEdgeStartIndexes({ ids: oldIds, coordinates: oldCoordinates }, run, closed, { ...hints, circling }).length > 0;
+        return introducedLongEdgeStartIndexes({ ids: oldIds, coordinates: oldCoordinates }, { ids, coordinates }, closed, { ...hints, circling }).length > 0;
       });
       if (broken) out.push(gateViolation(feature, at, [], RING_BREAK.LongEdge, after.histories, calendar));
     }
   }
   return out;
-}
-
-/**
- * 一周の輪が、並びの順に回る向き（東へなら正、西へなら負、一周しないか読めなければ 0）。土地の計算は輪の回る向きを書き直すことがある。前の並びの道のりは回る向きで反対側を
- * 通るので、比べる前に向きをそろえる。
- */
-function turnOf(ids: readonly VertexId[], store: VertexStore): number {
-  return Math.sign((ringEdgeSteps(ids, true, store) ?? []).reduce((sum, step) => sum + step, 0));
 }
 
 /** 相手の環との関係が対称な（どちらの環の名で記録されてもよい）違反。 */

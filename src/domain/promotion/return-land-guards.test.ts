@@ -38,12 +38,11 @@ function material(opts: { second: boolean; carving?: boolean; badChild?: boolean
   const d1 = direct('D1', 0, opts.carving ? 20 : 10, opts.badDirect);
   const d2 = direct('D2', 21, 3);
   const x = leafTile('X', 26, 0, 4, 10, 'P');
-  const others = [...(opts.noDirect ? [] : ['D1']), ...(opts.second ? ['D2'] : []), 'X'];
   const withChild = (start: number) => history('C',[{ start, feature: opts.badChild ? emptyHole(c.feature) : c.feature, vertices: c.vertices }]);
   const parent = (childStart: number) => history('P', [
     ...(opts.noBase ? [] : [{start:0,end:100,feature:p.feature,vertices:p.vertices}]),
-    ...(childStart === 200 ? [{start:100,end:200,feature:aggregate('P',others),vertices:[]}] : []),
-    {start:childStart,feature:aggregate('P',[...others,'C']),vertices:[]},
+    ...(childStart === 200 ? [{start:100,end:200,feature:aggregate('P'),vertices:[]}] : []),
+    {start:childStart,feature:aggregate('P'),vertices:[]},
   ]);
   const rest = [...(opts.noDirect ? [] : [history('D1',[{start:100,feature:d1.feature,vertices:d1.vertices}])]),
     ...(opts.second ? [history('D2',[{start:100,feature:d2.feature,vertices:d2.vertices}])] : []),
@@ -131,8 +130,8 @@ describe('B380: 経度 180 度の継ぎ目をまたぐ国で、直轄領から�
     const dd = wrap(direct('D1', 170, 20));
     const c = wrap(leafTile('C', childWest, 0, childWidth, 10, 'P'));
     const parent = (childStart: number) => history('P', [
-      ...(childStart === 200 ? [{ start: 100, end: 200, feature: aggregate('P', ['D1']), vertices: [] }] : []),
-      { start: childStart, feature: aggregate('P', ['D1', 'C']), vertices: [] },
+      ...(childStart === 200 ? [{ start: 100, end: 200, feature: aggregate('P'), vertices: [] }] : []),
+      { start: childStart, feature: aggregate('P'), vertices: [] },
     ]);
     const rest = [history('D1', [{ start: 100, feature: dd.feature, vertices: dd.vertices }])];
     return {
@@ -186,28 +185,28 @@ describe('返す土地が年の途中で変わるとき、その年で直轄領�
     leafAreaAt(histories.filter((h) => h.featureId === fid('D')), year);
   const whole = leafTile('P', 0, 0, 30, 10);
   const base = { start: 0, end: 100, feature: whole.feature, vertices: whole.vertices };
-  const parentOf = (fromStart: boolean, id: string) => (fromStart
-    ? [history('P', [base, { start: 100, feature: aggregate('P', ['D', 'X', id]), vertices: [] }])]
+  const parentOf = (fromStart: boolean) => (fromStart
+    ? [history('P', [base, { start: 100, feature: aggregate('P'), vertices: [] }])]
     : [history('P', [
         base,
-        { start: 100, end: 200, feature: aggregate('P', ['D', 'X']), vertices: [] },
-        { start: 200, feature: aggregate('P', ['D', 'X', id]), vertices: [] },
+        { start: 100, end: 200, feature: aggregate('P'), vertices: [] },
+        { start: 200, feature: aggregate('P'), vertices: [] },
       ])]);
 
   it('居なくなった州の下の県の形が 150 年に変わっていれば、150 年で分かれる', () => {
     const x = rows('X', [{ start: 100, west: 26, width: 4 }], 'P');
-    const state = (start: number) => history('S', [{ start, feature: aggregate('S', ['K'], 'P'), vertices: [] }]);
-    const before = [...parentOf(true, 'S'), state(100), domain, x,
+    const state = (start: number) => history('S', [{ start, feature: aggregate('S', 'P'), vertices: [] }]);
+    const before = [...parentOf(true), state(100), domain, x,
       rows('K', [{ start: 100, west: 10, width: 5 }, { start: 150, west: 10, width: 10 }], 'S')];
-    const after = [...parentOf(false, 'S'), state(200), domain, x, rows('K', [{ start: 200, west: 10, width: 10 }], 'S')];
+    const after = [...parentOf(false), state(200), domain, x, rows('K', [{ start: 200, west: 10, width: 10 }], 'S')];
     const out = returnLandToParents(before, after, CAL);
     expect([120, 170, 200].map((year) => directDomainArea(out, year))).toEqual([150, 200, 100]);
   });
 
   it('残る州の形が 150 年に変わっていれば、150 年で分かれる', () => {
     const x = rows('X', [{ start: 100, west: 20, width: 10 }, { start: 150, west: 15, width: 15 }], 'P');
-    const before = [...parentOf(true, 'C'), domain, x, rows('C', [{ start: 100, west: 10, width: 10 }], 'P')];
-    const after = [...parentOf(false, 'C'), domain, x, rows('C', [{ start: 200, west: 10, width: 10 }], 'P')];
+    const before = [...parentOf(true), domain, x, rows('C', [{ start: 100, west: 10, width: 10 }], 'P')];
+    const after = [...parentOf(false), domain, x, rows('C', [{ start: 200, west: 10, width: 10 }], 'P')];
     const out = returnLandToParents(before, after, CAL);
     expect([120, 170, 200].map((year) => directDomainArea(out, year))).toEqual([200, 150, 100]);
   });

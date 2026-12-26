@@ -80,7 +80,7 @@ function parentAbsent(): DomainProject {
   const b = leafTile('b', 10, 0, 10, 10, 'p');
   const c = leafTile('c', 20, 0, 10, 10, 'p', [b]);
   return { ...buildEmptyProject(), histories: [
-    history('p', [{ year: 1000, end: 1200, features: [withName(aggregate('p', ['b', 'c']), 'ピー')], vertices: [] }]),
+    history('p', [{ year: 1000, end: 1200, features: [withName(aggregate('p'), 'ピー')], vertices: [] }]),
     history('b', [{ year: 1000, end: 1300, features: [withName(b.feature, 'ビー')], vertices: b.vertices }]),
     history('c', [{ year: 1000, end: 1200, features: [withName(c.feature, 'シー')], vertices: c.vertices }]),
   ] };

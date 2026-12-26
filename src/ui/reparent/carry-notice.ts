@@ -107,7 +107,7 @@ export function reparentCarryNotice(
 
 /**
  * `at` に `targetIds` を `destination` へ移すと、後の年に互いを上位領域にする記録になるので確定できない、という断りの文
- * （そうならなければ null）。確定の断り（`domain/affiliation/parent-cycle-refusal.ts`）と同じ計画・同じ文で、押す前に言う。
+ * （そうならなければ null）。`carryAcrossAbsence` は、ダイアログの「存在しない期間を越えて引き継ぐか」の選択。確定の断り（`domain/affiliation/parent-cycle-refusal.ts`）と同じ計画・同じ文で、押す前に言う。
  */
 export function reparentCycleNotice(
   histories: readonly FeatureHistory[],
@@ -116,10 +116,13 @@ export function reparentCycleNotice(
   destination: CarryDestination,
   at: TimePoint,
   calendar: Calendar,
+  carryAcrossAbsence?: CarryAcrossAbsence,
 ): string | null {
   const destinationId = existingDestinationOf(destination);
   if (destinationId === undefined) return null;
-  const cycle = firstParentCycle(planParentCarry(histories, targetIds, destination, at, calendar));
+  const cycle = firstParentCycle(
+    planParentCarry(histories, targetIds, destination, at, calendar, undefined, carryAcrossAbsence === undefined ? {} : { carryAcrossAbsence }),
+  );
   if (cycle === null) return null;
   const latest = lazyLatestNames(histories, calendar);
   const nameOf = (id: FeatureId): string => {

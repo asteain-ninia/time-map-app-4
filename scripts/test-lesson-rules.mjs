@@ -239,8 +239,6 @@ export const RAW_PARENT_ID_READ_FILES = {
   'src/ui/reparent/record-preview.ts': '試した提案で新設する段のIDをたどり、差分の直轄領の記録が指す上位領域の記録名を parentLookAt で読む。実効の親子や存在の断面は判定しない',
   'src/ui/property/unend-confirm.ts':
     '終わりを外す・延ばす前の確認の材料。記録どうしの所属の比較（後の記録・下位領域がこの地物を指すか・直轄領が指すか）と、指す上位領域が延ばした期間に存在するかの区間計算（existenceIntervals）で、年の断面の上位領域そのものは読まない。所属の言い方は記録の所属で引く（存在しない期間は「戻らない上位領域」の行で別に言う）',
-  'src/ui/consistency-resolution.ts':
-    '全域を失う年を切った後、上位領域の下位領域の一覧を揃えるため、削る面の記録が指す上位領域を年をまたいで拾う（一覧に写すのは記録の所属で、揃える側も記録同士で比べる）',
   'src/ui/consistency-interval-binding.ts':
     '終わりを延ばすときの所属の選び方を書き込む側。後の記録の所属（laterDifferentParentOf が記録から引いた値）を延ばした期間の錨へ書くので、生の値が正しい',
 };
@@ -338,81 +336,6 @@ export const PAST_EDIT_WRITE_FILES = {
   },
 };
 
-// ---- §5.44 下位領域は所属から導く（問 2 の段 Q2-13） ----
-
-/**
- * 集約地物に書かれた下位領域の一覧（`childIds`）を読んでよいファイルと、その読みの数。一覧は下位領域の側の所属の写しで、
- * 写しを記録から外す段（Q2-13b）で消える。下位領域が何かを決める所は `src/domain/hierarchy/existence.ts` の
- * `recordedChildrenAt`・`recordedChildrenWithin` で所属から導く。走査は `src/test-support/test-lesson-rules.test.ts`。
- * 名前で拾うので、同じ名前の欄を持つ別の型も当たる。読みが増えても減っても落ちるので、数と理由を実態に合わせる。
- */
-export const CHILD_LIST_READ_FILES = {
-  'src/domain/affiliation/absorb-repeated-anchors.ts': {
-    reads: 1,
-    why: 'すぐ前と中身が同じ歴史の錨を消すかの比べ（記録どうしの比べ。一覧だけが違う錨を消すと、残る錨の一覧が所属と食い違う）',
-  },
-  'src/domain/affiliation/interval-edit.ts': {
-    reads: 9,
-    why: '一覧を所属に揃える `syncAggregateChildIds` と、揃える相手と年を探す所（一覧の入れ替わった年・編集した地物を載せている上位領域）。所属を戻した下位領域の知らせの並び順 1 か所。中身の比べ（`recordContentKey`）で一覧を外すための欄の名前 1 か所',
-  },
-  'src/domain/affiliation/vanished-references.ts': {
-    reads: 2,
-    why: '消えた地物を一覧から外す（書く側）',
-  },
-  'src/domain/editing/apply-merge-proposal.ts': {
-    reads: 1,
-    why: '別の型: 合体で移る下位領域（`MergeAdoption`。所属から導いたもの）',
-  },
-  'src/domain/hierarchy/child-lists.ts': {
-    reads: 3,
-    why: '一覧を所属に揃える（提案の書く側）',
-  },
-  'src/domain/hierarchy/resolve-shape.ts': {
-    reads: 2,
-    why: '別の型: 形をたどる途中の下位領域（森から引いたもの）',
-  },
-  'src/domain/hierarchy/validate.ts': {
-    reads: 1,
-    why: '一覧と所属の食い違いを見つける（データ整合性チェック）',
-  },
-  'src/domain/merge/moved-records.ts': {
-    reads: 1,
-    why: '別の型: 合体で移る下位領域（`MergeAdoption`。所属から導いたもの）',
-  },
-  'src/domain/persistence/consistency.ts': {
-    reads: 2,
-    why: '断面の形の鍵（幾何の検査の使い回しを決めるだけで、検査の答えは変えない。鍵から外すと、同じ年の指摘の並び順が変わることがある）',
-  },
-  'src/domain/persistence/repair.ts': {
-    reads: 3,
-    why: '一覧を所属から作り直す修復（書く側）',
-  },
-  'src/domain/persistence/serialize.ts': {
-    reads: 4,
-    why: '保存・読み込みと、保存する中身の比べ',
-  },
-  'src/domain/promotion/return-land.ts': {
-    reads: 1,
-    why: '土地を集めるときに下位領域をたどる順だけ（同じ座標の別の頂点のどちらの id が残るかが、順で決まる。どの下位領域をたどるかは所属から導く）',
-  },
-  'src/domain/promotion/materialize-over-time.ts': {
-    reads: 4,
-    why: '別の型: 年ごとの下位領域（`ChildrenAt`。森から引いたもの）',
-  },
-  'src/ui/property/anchor-diff.ts': {
-    reads: 2,
-    why: '右の欄の歴史の錨の一覧で、すぐ前の錨と下位領域が違うかを言う。一覧だけが違う錨の見せ方ごと、段 Q2-13b で決め直す',
-  },
-  'src/ui/property/unend-confirm.ts': {
-    reads: 1,
-    why: '終わりを延ばす前の確認の行の並び順だけ（どの下位領域を出すかは所属から導く）',
-  },
-  'src/ui/same-records.ts': {
-    reads: 1,
-    why: '編集の前後の記録が同じかの比べ（一覧の並びの違いを外す）',
-  },
-};
-
 // ---- §5.114 その年に存在する地物は、記録から読み取る（問 2） ----
 
 /**
@@ -496,7 +419,7 @@ export const VIOLATION_LIMITS = {
   /** §5.64 テストの中で、要素を探す言葉に日本語を直書きしている所。 */
   textQueryLiterals: 204,
   /** §5.39 オブジェクトリテラルをドメイン型へキャストしている所。 */
-  domainLiteralCasts: 39,
+  domainLiteralCasts: 36,
 };
 
 // ---- §5.65 見た目のベースラインの置き場 ----

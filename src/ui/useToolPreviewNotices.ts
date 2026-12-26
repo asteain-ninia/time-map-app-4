@@ -249,9 +249,10 @@ export function useToolPreviewNotices(
       destination: CarryDestination,
       targetIds: readonly FeatureId[],
       features: readonly Feature[],
+      carryAcrossAbsence?: CarryAcrossAbsence,
     ): string | null => {
       const s = store.getState();
-      return reparentCycleNotice(s.domain.histories, features, targetIds, destination, s.currentTime, calendar);
+      return reparentCycleNotice(s.domain.histories, features, targetIds, destination, s.currentTime, calendar, carryAcrossAbsence);
     },
     [store, calendar],
   );

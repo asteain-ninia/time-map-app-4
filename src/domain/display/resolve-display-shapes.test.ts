@@ -67,7 +67,7 @@ function squareLeaf(id: string, vids: string[], parentId: string): Feature {
 
 function disjointForest(): Forest {
   return buildForest([
-    createAggregateFeature(fid('root'), attrs('root'), COLOR, [fid('sqA'), fid('sqB')]),
+    createAggregateFeature(fid('root'), attrs('root'), COLOR),
     squareLeaf('sqA', ['a0', 'a1', 'a2', 'a3'], 'root'),
     squareLeaf('sqB', ['b0', 'b1', 'b2', 'b3'], 'root'),
   ]);

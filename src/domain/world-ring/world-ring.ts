@@ -53,6 +53,10 @@ export interface WorldPiece {
 
 export type WorldArea = readonly WorldPiece[];
 
+/** 面の全部の輪の点。 */
+export const pointsOf = (area: WorldArea): WorldCoordinate[] =>
+  area.flatMap(({ outer, holes }) => [outer, ...holes].flatMap(({ points }) => points));
+
 export const ordinaryRing = (points: readonly WorldCoordinate[]): OrdinaryRing => ({
   kind: WORLD_RING_KIND.Ordinary,
   points,

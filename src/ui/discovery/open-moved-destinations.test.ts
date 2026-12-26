@@ -10,7 +10,7 @@ import { ancestorsOfMoved } from './open-moved-destinations';
 const x = withParentId(leafTile('x', 0, 0, 10, 10).feature, fid('p'));
 const y = withParentId(leafTile('y', 20, 0, 10, 10).feature, fid('r'));
 const top = leafTile('t', 40, 0, 10, 10).feature;
-const features = [x, y, top, aggregate('p', ['x'], 'q'), aggregate('q', ['p']), aggregate('r', ['y'])];
+const features = [x, y, top, aggregate('p', 'q'), aggregate('q'), aggregate('r')];
 
 describe('B589: 移した地物の祖先', () => {
   it('移した先の上位領域と、その祖先を返す（移した地物は含めない）', () => {

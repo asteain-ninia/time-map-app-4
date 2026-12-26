@@ -303,7 +303,6 @@ describe('live-lookup', () => {
       asFeatureId('agg'),
       createBasicAttributes('agg', 0, 0),
       color,
-      [childA.id, childB.id],
     );
     let root = withLeaf(emptyProject(), { feature: childA, vertices: a.vertices }, 1000);
     root = withLeaf(root, { feature: childB, vertices: b.vertices }, 1000);

@@ -15,7 +15,7 @@
 //   - jump to year 6000 (AFTER the new start) → the feature is SHOWN again.
 // A screenshot of the hidden state lands at screenshots/hb3-12-existence-period.png.
 //
-// This drives the REAL property-dispatch → createAnchorIntervalCommandForRoot → U09
+// This drives the REAL property-dispatch → createLiveIntervalBinding → U09
 // changeStart → store swap path (NOT a unit fake): the existence interval genuinely
 // moved, recorded as one undo unit.
 

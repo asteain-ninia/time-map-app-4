@@ -29,7 +29,6 @@ import { planMergeDirectDomain, type MergeDirectDomainPlan } from '../merge/resu
 import { planMergeResultSeries, shapeKey, type MergeSeriesPlan, type MergeSeriesRemap } from '../merge/result-series';
 import type { MergeTargetFate } from '../merge/later-anchors';
 import { moveMergeRecords } from '../merge/moved-records';
-import { parentsWithin, recordWindowAt } from '../affiliation/emptied-parents';
 import { dropVacatedAggregates, withAncestors } from '../affiliation/vacated-aggregates';
 import {
   cutDirectDomainsOf,
@@ -38,10 +37,7 @@ import {
 } from '../affiliation/direct-domain-records';
 import { repointParentWithin } from '../affiliation/interval-edit';
 import {
-  intersectIntervals,
-  mergeIntervals,
   subtractIntervals,
-  type TimeInterval,
 } from '../affiliation/series-intervals';
 import { AffiliationDirectDomainError } from '../affiliation/direct-domain-refusal';
 import { scrubReferencesToVanished } from '../affiliation/vanished-references';
@@ -66,7 +62,6 @@ import {
 } from './vertex-remap-snap';
 import {
   materializeDestinationDirectDomain,
-  syncChildIdsPartly,
 } from './parent-settle';
 import { withVertexRenameMarks, type VertexRename } from './rename-marks';
 import { vertexGroupsMovingTogether } from './vertex-track-follow';
@@ -278,7 +273,7 @@ function joinRepeatedResultEntries(
  *     from their containing anchor snapshot at `anchorTime` (their own history dropped
  *     when emptied, 片落とし禁止);
  *   - `survivedTouchedIds`: features that continue but had references repointed (a
- *     reparented child / an existing parent's childIds) — rewritten in place at
+ *     reparented child) — rewritten in place at
  *     `anchorTime` with their after-state.
  *
  * Each created / survived feature's after-state is taken from `snapshot.nextFeatures`
@@ -329,7 +324,7 @@ export function applyMergeProposal(
   let histories: readonly FeatureHistory[] = moved.after;
 
   // 2. Survived-but-touched features: rewrite each in place with its after-state
-  // (parentId / childIds repointed by the proposal), carrying the merge's vertices.
+  // (parentId repointed by the proposal), carrying the merge's vertices.
   for (const survivedId of snapshot.survivedTouchedIds) {
     const after = afterById.get(survivedId);
     if (after === undefined) continue; // defensive: lifecycle set out of sync.
@@ -428,56 +423,6 @@ export function applyMergeProposal(
   // なる（読み込みの検査の dangling-parent。保存も止まる）。それは最後の掃除（`scrubReferencesToVanished`）が、
   // 確定の年の前後を問わず外す。
 
-  // 7. **子の並びを、年ごとの実際の所属に揃える**（B160・B244 と同じ形）。
-  // - 結果地物と新しく作る上位領域、結果地物の上位領域は、確定の年以後、全部の子を揃える。確定の年より前の
-  //   一覧は書かれたまま残す（B359）。結果地物の下位領域が先に終わる・所属が変わる年から、その下位領域を外す（B244）。
-  // - 結ぶ対象の元の上位領域（確定の年の所属）は、結ぶ対象の出入りだけを揃える。範囲は、結ぶ対象が元の上位領域の
-  //   下に居なくなる区間（手順 0。結合で消える地物なら居なくなる区間。B243）と、確定の前に確定の年に効いていた元の
-  //   上位領域の記録の範囲（手順 2 が書き換えた範囲。区間を切る前の記録から取る）を合わせたもの。範囲の中で後の記録
-  //   から戻る年には載せ直す。
-  // ほかの子は書かれたまま残す（全部の子を揃えると、確定と関係の無い前からの食い違いまで書き換える）。
-  const resynced = new Set<FeatureId>();
-  for (const createdId of snapshot.createdIds) {
-    const created = afterById.get(createdId);
-    if (created?.kind === FEATURE_KIND.Aggregate) resynced.add(createdId);
-    if (created?.parentId !== undefined) resynced.add(created.parentId);
-  }
-  const partial = new Map<FeatureId, Map<FeatureId, readonly TimeInterval[]>>();
-  // 結合で消える地物は、結合の後も居る年（時間的飛び地を挟んで戻る錨。計画の `returning`）だけ、ほかの
-  // 上位領域と同じに揃える（居なくなる年の記録は手順 1 で切ってある）。結合の後も続く結ぶ対象（混在の結合の末端）は、
-  // 後の年に集約地物になって、結合で消える地物を下位領域に持つことがあるので、ほかの上位領域と同じに揃える。
-  const remainingOf = new Map<FeatureId, readonly TimeInterval[]>(
-    later.fates.map((fate) => [fate.featureId, later.returning.get(fate.featureId) ?? []]),
-  );
-  const syncChild = (parentId: FeatureId, childId: FeatureId, within: readonly TimeInterval[]): void => {
-    if (resynced.has(parentId)) return;
-    const remaining = remainingOf.get(parentId);
-    const range = remaining === undefined ? within : intersectIntervals(within, remaining, calendar);
-    if (range.length === 0) return;
-    partial.set(parentId, (partial.get(parentId) ?? new Map<FeatureId, readonly TimeInterval[]>()).set(childId, range));
-  };
-  for (const targetId of snapshot.targetIds) {
-    const oldParentId = featureRecordAtIn(root.histories, targetId, anchorTime, calendar)?.parentId;
-    if (oldParentId === undefined) continue;
-    // 手順 2 が書き換えた元の上位領域の記録の範囲（確定の前に確定の年に効いていた記録）と、結ぶ対象が居なくなる
-    // 区間を合わせる（時間的飛び地の後に戻る結ぶ対象は、その範囲の中で戻る年に載せ直す）。
-    const window = recordWindowAt(root.histories, oldParentId, anchorTime, calendar);
-    const within = mergeIntervals(
-      [...(later.leaving.get(targetId) ?? []), ...(window === undefined ? [] : [window])],
-      calendar,
-    );
-    syncChild(oldParentId, targetId, within);
-  }
-  // 結ぶ対象が、居なくなる区間の中の後の年の錨で指していた上位領域（3400 年に上位領域 Q の下へ入る郡 X）も、その区間の
-  // 分だけ結ぶ対象の出入りを揃える。
-  for (const targetId of snapshot.targetIds) {
-    const planned = later.leaving.get(targetId);
-    if (planned === undefined) continue;
-    for (const laterParentId of parentsWithin(root.histories, targetId, planned, calendar)) {
-      if (!partial.get(laterParentId)?.has(targetId)) syncChild(laterParentId, targetId, planned);
-    }
-  }
-  histories = syncChildIdsPartly(histories, resynced, partial, calendar, { notBefore: anchorTime });
   // 7b. **末端地物どうしの結合で、結果地物が後の年に下位領域を得るなら、その年から集約地物 ＋ 直轄領に作り替える**
   // （B262。手順 0c が、結合した年より後に消える地物の下へ加わる下位領域を結果地物の下へ移す）。置き場の作り替え
   // （手順 7c）と同じ 1 本 `materializeDestinationDirectDomain` を通す。結果地物は確定の年には末端地物なので、確定の年から

@@ -57,8 +57,8 @@ describe('全期間削除の予告は別の年の下位領域も名前で数え�
       ...buildEmptyProject(),
       histories: [
         history('p', [
-          { year: 1000, end: 2000, features: [withName(aggregate('p', ['a']), '親')], vertices: [] },
-          { year: 2000, end: 3000, features: [withName(aggregate('p', ['b', 'c']), '親')], vertices: [] },
+          { year: 1000, end: 2000, features: [withName(aggregate('p'), '親')], vertices: [] },
+          { year: 2000, end: 3000, features: [withName(aggregate('p'), '親')], vertices: [] },
           { year: 3000, features: [withName(p.feature, '親')], vertices: p.vertices },
         ]),
         history('a', [{ year: 1000, end: 2000, features: [withName(a.feature, '甲')], vertices: a.vertices }]),
@@ -124,7 +124,7 @@ it('合体で作った最上位の地物を同じ年に最上位へ指定して�
 
 it.each([1000,1200])('B466: 所属変更の年%iで新設・変更・除去の予告が実際の記録に一致する', async start => {
   const c=leafTile('c',0,0,10,10,'p');
-  const p=aggregate('p',['c']);
+  const p=aggregate('p');
   const app=await mount({...buildEmptyProject(),histories:[
     history('p',[{year:start,features:[p],vertices:[]}]),
     history('c',[{year:start,features:[c.feature],vertices:c.vertices}]),
@@ -167,7 +167,7 @@ it('Q25: 自動配色の追加記録も所属変更の確認に含める',async(
   const d=leafTile('d',30,0,10,10,undefined,[c]);
   const named=(feature:typeof a.feature,name:string)=>withName(withColor(feature,{...feature.color,autoColorEnabled:true}),name);
   const app=await mount({...buildEmptyProject(),histories:[
-    history('p',[{year:1000,features:[named(aggregate('p',['a','b']),'親')],vertices:[]}]),
+    history('p',[{year:1000,features:[named(aggregate('p'),'親')],vertices:[]}]),
     ...[a,b,c,d].map((tile,i)=>history(['a','b','c','d'][i]!,[{year:1000,features:[named(tile.feature,['甲','乙','丙','丁'][i]!)],vertices:tile.vertices}])),
   ]});
   await startEditing(app,1200);
@@ -185,7 +185,7 @@ it('Q25: 自動配色の追加記録も所属変更の確認に含める',async(
   const after=app.store.getState().domain;
   const added=after.histories.filter(h=>h.series.entries.some(e=>e.start.year===1200)&&
     !before.histories.find(old=>old.featureId===h.featureId)?.series.entries.some(e=>e.start.year===1200));
-  expect(added.map(h=>h.featureId).sort()).toEqual(['a','b','c','d','p']);
+  expect(added.map(h=>h.featureId).sort()).toEqual(['a','b','c','d']);
   for(const name of ['甲','乙','丙','丁','親']){
     expect(preview).toContain(`「${name}」`);
     expect(previewLines.filter(line=>line.startsWith('自動配色で、') && line.includes('1200年の記録を変更します。')).some(line=>line.includes(`「${name}」`))).toBe(false);
@@ -292,8 +292,8 @@ describe('B466: 直轄領の記録の本数は名前の扱いに従う', () => {
   it.each([
     { label: 'A 空欄・後年改名', rename: true, first: undefined, final: '', missing: '「新国 直轄領」に1500年の記録を作成します。' },
     { label: 'A 既定名・後年改名', rename: true, first: undefined, final: '旧国 直轄領', missing: '「新国 直轄領」に1500年の記録を作成します。' },
-    { label: 'B 空欄・後年統合', rename: false, first: '', final: '', missing: '「甲国 直轄領」から1800年の記録を削除します。' },
-    { label: 'C 同じ利用者名・後年統合', rename: false, first: '直', final: '直', missing: '「直」から1800年の記録を削除します。' },
+    { label: 'B 空欄・後年統合', rename: false, first: '', final: '', missing: '「甲国」・「甲国 直轄領」から1800年の記録を削除します。' },
+    { label: 'C 同じ利用者名・後年統合', rename: false, first: '直', final: '直', missing: '「甲国」・「直」から1800年の記録を削除します。' },
     { label: '新しい利用者名・後年改名', rename: true, first: undefined, final: '新しい直轄領', missing: undefined },
   ])('$label', async ({rename, first, final, missing}) => {
     const a = leafTile('a', 0, 0, 10, 10);

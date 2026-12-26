@@ -2,7 +2,7 @@
 //
 // アプリが通る入口は所属変更の編集案（`buildAffiliationProposalForTargets`）なので、末端地物 P の下へ地物を移す形を
 // そこへ渡し、「同じ id のまま集約地物になる・元の形 − 下位領域の和が直轄領になる・空になった集約地物が消える」を
-// 「入力 → 編集案 → 期待する結果」で確かめる。切り替えの部品（`promoteFeature`）と直轄領の名前の決まり
+// 「入力 → 編集案 → 期待する結果」で確かめる。切り替えの部品（`toShapelessAggregate`）と直轄領の名前の決まり
 // （`directDomainName`）は直接呼んで確かめる。
 
 import { describe, expect, it } from 'vitest';
@@ -24,6 +24,7 @@ import {
   type AggregateFeature,
   type Feature,
   type LeafFeature,
+  toShapelessAggregate,
 } from '../feature';
 import type { GeoMultiPolygon } from '../geometry/index';
 import { createShape, createTerritoryRing, RING_KIND } from '../ring';
@@ -36,8 +37,8 @@ import { resolveLeafShape, resolveFeatureArea } from '../hierarchy/resolve-shape
 import { areasEqualWithinTolerance } from '../hierarchy/fixtures-area-equality';
 import { validateHierarchy } from '../hierarchy/validate';
 
-import { promoteFeature } from './promote';
 import { defaultDirectDomainName, directDomainName } from './direct-domain';
+import { childIdsIn } from '../hierarchy/fixtures-existence';
 
 // --- factories --------------------------------------------------------------
 
@@ -174,27 +175,26 @@ describe('基準1 末端→集約遷移・属性引き継ぎ・形状破棄 (FR-
     expect(a.proposal.survivedTouchedIds).toEqual(expect.arrayContaining([P, asFeatureId('C')]));
   });
 
-  it('promoteFeature は同一 ID・属性・色・親・種別を保ち shape を持たない集約を返す', () => {
+  it('toShapelessAggregate は同一 ID・属性・色・親・種別を保ち shape を持たない集約を返す', () => {
     const { leaf } = rectLeaf('X', { lon0: 0, lat0: 0, lon1: 1, lat1: 1 }, '名', COLOR, 'PARENT');
     const withLabel: LeafFeature = { ...leaf, kindLabel: 'ラベル' };
-    const agg: AggregateFeature = promoteFeature(withLabel, [asFeatureId('c1')]);
+    const agg: AggregateFeature = toShapelessAggregate(withLabel);
     expect(agg.kind).toBe(FEATURE_KIND.Aggregate);
     expect(agg.id).toBe(asFeatureId('X'));
     expect(agg.parentId).toBe(asFeatureId('PARENT'));
     expect(agg.kindLabel).toBe('ラベル');
     expect(agg.attributes).toEqual(withLabel.attributes);
-    expect(agg.childIds).toEqual([asFeatureId('c1')]);
     expect('shape' in agg).toBe(false);
   });
 
-  it('promoteFeature は詳細文書 (FR-98) を昇格後も保持する (確定ドロップ地点の回帰)', () => {
+  it('toShapelessAggregate は詳細文書 (FR-98) を昇格後も保持する (確定ドロップ地点の回帰)', () => {
     // 昇格 (identity 保存の constructor 再構築) は kindLabel/parentId と同じ任意共有
     // フィールド運搬規律に乗らなければならない。文書を持つ leaf を昇格しても文書が
     // 消えないこと (教訓 5.7/5.17: サイレントなデータ損失の禁止)。
     const doc = '# 元末端の詳細文書\n\n昇格後も残る。';
     const { leaf } = rectLeaf('X', { lon0: 0, lat0: 0, lon1: 1, lat1: 1 }, '名', COLOR);
     const withDoc = withDetailDocument(leaf, doc);
-    const agg = promoteFeature(withDoc, [asFeatureId('c1')]);
+    const agg = toShapelessAggregate(withDoc);
     expect(agg.detailDocument).toBe(doc);
   });
 
@@ -331,25 +331,24 @@ describe('基準5 直轄領の既定名称・上書き (FR-37)', () => {
 });
 
 // ===========================================================================
-// 基準 6: 集約地物の全下位領域喪失による自動消滅 (FR-35 / FR-41)
+// 基準 6: 下位領域を全て失った集約地物は、その年に存在しない (FR-35 / FR-41)
 // ===========================================================================
 
-describe('基準6 全下位領域喪失による自動消滅 (FR-35/FR-41, 教訓5.6)', () => {
-  const aggregateOf = (id: string, childIds: readonly string[]): AggregateFeature =>
-    createAggregateFeature(asFeatureId(id), createBasicAttributes(id, 0, 100), COLOR, childIds.map(asFeatureId));
+describe('基準6 下位領域を全て失った集約地物は、その年に存在しない (FR-35/FR-41, 教訓5.6)', () => {
+  const aggregateOf = (id: string): AggregateFeature =>
+    createAggregateFeature(asFeatureId(id), createBasicAttributes(id, 0, 100), COLOR);
 
   it('ただ 1 つの下位領域を P に取られた集約地物は、記録に残り、その年に存在しない', () => {
     // 集約地物 G のただ 1 つの下位領域 C を、末端地物 P の下へ移す。P は集約地物になり、G は下位領域が居なくなる。
     const parent = rectLeaf('P', { lon0: 0, lat0: 0, lon1: 10, lat1: 10 }, 'P', COLOR);
     const child = rectLeaf('C', { lon0: 0, lat0: 0, lon1: 5, lat1: 10 }, 'C', COLOR2, 'G');
     const a = affiliate(
-      [parent.leaf, child.leaf, aggregateOf('G', ['C'])],
+      [parent.leaf, child.leaf, aggregateOf('G')],
       storeOf(parent.vertices, child.vertices),
       ['C'],
     );
     expect(absentAggregates(a.proposal.nextFeatures).map((f) => f.id)).toEqual([asFeatureId('G')]);
-    const g = feat(a.proposal.nextFeatures, 'G');
-    expect(g.kind === FEATURE_KIND.Aggregate ? g.childIds : undefined).toEqual([]);
+    expect(feat(a.proposal.nextFeatures, 'G').kind).toBe(FEATURE_KIND.Aggregate);
     expect(feat(a.proposal.nextFeatures, 'P').kind).toBe(FEATURE_KIND.Aggregate);
     expect(a.directDomain).toBeDefined();
   });
@@ -360,13 +359,12 @@ describe('基準6 全下位領域喪失による自動消滅 (FR-35/FR-41, 教�
     // C を取られても、G2 には K が残る。
     const k = rectLeaf('K', { lon0: 20, lat0: 0, lon1: 30, lat1: 10 }, 'K', COLOR2, 'G2');
     const a = affiliate(
-      [parent.leaf, child.leaf, aggregateOf('G2', ['C', 'K']), k.leaf],
+      [parent.leaf, child.leaf, aggregateOf('G2'), k.leaf],
       storeOf(parent.vertices, child.vertices, k.vertices),
       ['C'],
     );
     expect(absentAggregates(a.proposal.nextFeatures)).toEqual([]);
-    const g2 = feat(a.proposal.nextFeatures, 'G2');
-    expect(g2.kind === FEATURE_KIND.Aggregate ? g2.childIds : undefined).toEqual([asFeatureId('K')]);
+    expect(childIdsIn(a.proposal.nextFeatures, asFeatureId('G2'))).toEqual([asFeatureId('K')]);
   });
 });
 

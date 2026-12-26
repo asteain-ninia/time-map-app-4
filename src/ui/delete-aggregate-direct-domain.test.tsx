@@ -21,8 +21,8 @@ const V = verts([
 const ROOT: DomainRoot = project([
   hist('C', [
     { year: 0, features: [leafOf('C', ['c0', 'c1', 'c2', 'c3'])], vertices: V },
-    { year: 2000, features: [aggOf('C', ['D', 'E'])], vertices: [] },
-    { year: 3000, features: [aggOf('C', ['D'])], vertices: [] },
+    { year: 2000, features: [aggOf('C')], vertices: [] },
+    { year: 3000, features: [aggOf('C')], vertices: [] },
   ]),
   hist('D', [{ year: 2000, features: [leafOf('D', ['m0', 'c1', 'c2', 'm1'], { parent: 'C' })], vertices: V }]),
   hist('E', [
@@ -31,7 +31,7 @@ const ROOT: DomainRoot = project([
   ]),
   hist('Q', [
     { year: 0, features: [leafOf('Q', ['q0', 'q1', 'q2', 'q3'])], vertices: V },
-    { year: 3000, features: [aggOf('Q', ['E'])], vertices: [] },
+    { year: 3000, features: [aggOf('Q')], vertices: [] },
   ]),
 ]);
 

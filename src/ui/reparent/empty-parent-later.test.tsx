@@ -88,16 +88,16 @@ function union(): DomainProject {
   const c = leafTile('C', 20, 0, 10, 10, 'B');
   return {
     histories: [
-      own('F', [[0, aggregate('F', ['A']), []]]),
-      own('A', [[0, aggregate('A', ['X'], 'F'), []]]),
+      own('F', [[0, aggregate('F'), []]]),
+      own('A', [[0, aggregate('A', 'F'), []]]),
       own('X', [
-        [0, aggregate('X', ['X1'], 'A'), []],
-        [3400, aggregate('X', ['B', 'X1'], 'A'), []],
+        [0, aggregate('X', 'A'), []],
+        [3400, aggregate('X', 'A'), []],
       ]),
       own('X1', [[0, x1.feature, x1.vertices]]),
       own('B', [
-        [0, aggregate('B', ['C']), []],
-        [3400, aggregate('B', ['C'], 'X'), []],
+        [0, aggregate('B'), []],
+        [3400, aggregate('B', 'X'), []],
       ]),
       own('C', [[0, c.feature, c.vertices]]),
     ],
@@ -166,8 +166,8 @@ describe('所属変更: 空になって消えた上位領域は、下位領域�
     const c = leafTile('C', 0, 0, 10, 10, 'P');
     const root = project([
       own('P', [
-        [1100, aggregate('P', ['C']), [], 1500],
-        [1600, aggregate('P', ['C']), []],
+        [1100, aggregate('P'), [], 1500],
+        [1600, aggregate('P'), []],
       ]),
       own('C', [[1100, c.feature, c.vertices]]),
     ]);
@@ -189,9 +189,9 @@ describe('所属変更: 空になって消えた上位領域は、下位領域�
     const sInP = leafTile('S', 40, 0, 10, 10, 'P');
     const root = project([
       own('P', [
-        [1000, aggregate('P', ['A', 'B']), []],
-        [2000, aggregate('P', ['A']), []],
-        [2500, aggregate('P', ['A', 'S']), []],
+        [1000, aggregate('P'), []],
+        [2000, aggregate('P'), []],
+        [2500, aggregate('P'), []],
       ]),
       own('A', [[1000, a.feature, a.vertices]]),
       own('B', [[1000, b.feature, b.vertices, 2000]]),

@@ -103,12 +103,12 @@ export function worldOf(plan: Plan): DomainProject {
   COUNTRIES.forEach((name, k) => {
     histories.push(...runs(name, EPOCHS.map((_, e) =>
       recorded(k, e)
-        ? { features: [aggregate(name, childrenOf(k, e), unionOf(k, e) ? UNION : undefined)], vertices: [] }
+        ? { features: [aggregate(name, unionOf(k, e) ? UNION : undefined)], vertices: [] }
         : null), plan.merge));
   });
   histories.push(...runs(UNION, EPOCHS.map((_, e) => {
     const members = COUNTRIES.filter((_name, k) => unionOf(k, e));
-    return members.length === 0 ? null : { features: [aggregate(UNION, members)], vertices: [] };
+    return members.length === 0 ? null : { features: [aggregate(UNION)], vertices: [] };
   }), plan.merge));
   if (plan.hidden > 0) {
     const k = plan.hidden - 1;
@@ -121,16 +121,16 @@ export function worldOf(plan: Plan): DomainProject {
   }
   const w = leafTile('w', 160, 0, 8, 8);
   histories.push(history('w', [{ year: 1000, features: [w.feature], vertices: w.vertices }]));
-  histories.push(history('Z', [{ year: 1000, features: [aggregate('Z', [])], vertices: [] }]));
+  histories.push(history('Z', [{ year: 1000, features: [aggregate('Z')], vertices: [] }]));
   return { ...buildEmptyProject(), histories };
 }
 
-/** 直轄領の記録が指す上位領域と、それを下位領域の一覧に持つ、その上の集約地物。 */
+/** 直轄領の記録が指す上位領域と、その上の集約地物。 */
 export function pointedByDomains(root: DomainProject): ReadonlySet<FeatureId> {
   const features = root.histories.flatMap((h) => h.series.entries.flatMap((e) => [...e.anchor.snapshot.features]));
   const out = new Set(features.flatMap((f) => (isDirectDomainLeaf(f) && f.parentId !== undefined ? [f.parentId] : [])));
   for (const id of out) {
-    for (const f of features) if (f.kind === FEATURE_KIND.Aggregate && f.childIds.includes(id)) out.add(f.id);
+    for (const f of features) if (f.id === id && f.parentId !== undefined) out.add(f.parentId);
   }
   return out;
 }
