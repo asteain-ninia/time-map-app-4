@@ -387,6 +387,9 @@ export const PROPERTY_STRINGS = {
   directDomainInputColor: '色',
   directDomainInputsLost: (parentName: string, name: string, range: string, inputs: string): string =>
     `${FEATURE_NAME_TEXT.quoted(parentName)}は${range}末端地物に戻るため、直轄領${FEATURE_NAME_TEXT.quoted(name)}に設定した${inputs}は、その期間の分が削除されます`,
+  /** 直轄領がどの年にも存在しなくなり、記録ごと無くなるとき（B762）。 */
+  directDomainInputsLostWhole: (name: string, inputs: string): string =>
+    `直轄領${FEATURE_NAME_TEXT.quoted(name)}はどの年にも存在しなくなるため、設定した${inputs}も削除されます`,
   /** 状態行: 一緒に終わった後ろの記録の件数。 */
   endHereDoneTrimmed: (count: number): string =>
     `それより新しい記録 ${String(count)} 件も同時に終了しました。`,
