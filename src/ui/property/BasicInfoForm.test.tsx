@@ -22,8 +22,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 
 import { DECORATIVE_OPEN_END_YEAR, createBasicAttributes, createColorInfo } from '../../domain/attributes';
-import { createPointFeature, withKindLabel, type Feature } from '../../domain/feature';
-import { asFeatureId, asVertexId } from '../../domain/ids';
+import { createLeafFeature, createPointFeature, withKindLabel, type Feature } from '../../domain/feature';
+import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
+import { createShape, createTerritoryRing } from '../../domain/ring';
 
 import { BasicInfoForm } from './BasicInfoForm';
 import type { PropertyEditValues } from './contracts';
@@ -38,7 +39,12 @@ const vA1 = asVertexId('A-v1');
 
 function featureA(): Feature {
   return withKindLabel(
-    createPointFeature(fA, createBasicAttributes('織田領', 1560, 1582), color, vA1),
+    createLeafFeature(
+      fA,
+      createBasicAttributes('織田領', 1560, 1582),
+      color,
+      createShape([createTerritoryRing(asRingId('A-r1'), [vA1, asVertexId('A-v2'), asVertexId('A-v3')])]),
+    ),
     '国',
   );
 }

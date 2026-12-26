@@ -212,6 +212,13 @@ describe('下位領域を追加した国の直轄領でも、反映していな�
     expect(app.text('statusbar-result')).toContain(NOTICE_1200);
   });
 
+  it('直轄領の、1200 年に 2 つに分かれている穴を削除する', async () => {
+    const app = await open({ holes: [LAKE] }, { holes: [box(-18, 2, -12, 18), box(-8, 2, -2, 18)] }, STATE);
+    await remove(app, [50, 30], [-10, 10]);
+    expect([1100, 1200].flatMap((y) => ringsAt(app, y))).toEqual([2, 4]);
+    expect(app.text('statusbar-result')).toContain(NOTICE_1200);
+  });
+
   it('1200 年の直轄領に、別の場所の穴しか無ければ知らせない', async () => {
     const app = await open({ holes: [LAKE] }, { holes: [box(-50, 0, -30, 20)] }, STATE);
     await remove(app, [50, 30], [-10, 10]);

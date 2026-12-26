@@ -1,6 +1,7 @@
 // 右サイドバーのプロパティの編集を確定へ結ぶ hook 2 つ。素性・色・資料の保存と「この年に歴史の錨を作る」
 // （usePropertyEditDispatch）、存続期間の編集（useAnchorIntervalDispatch）。組み立て（App.tsx）が呼ぶ。
 
+import { lostDirectDomainInputs } from '../../domain/affiliation/direct-domain-inputs';
 import { aggregatesGoneBetween, visibleRestoredChildren } from '../../domain/affiliation/interval-edit';
 import {
   type AnchorIntervalEditDispatch,
@@ -38,7 +39,7 @@ import {
   type MutableRefObject,
   type SetStateAction,
 } from 'react';
-import { type UiCommandLabel, UI_COMMAND_LABEL } from '../shell/command-result';
+import { commandLabelJa, RESULT_STRINGS, type UiCommandLabel, UI_COMMAND_LABEL } from '../shell/command-result';
 import { createLiveEditBinding } from '../consistency-binding';
 import type { TimePoint } from '../../domain/time/time-point';
 import { absentSelectionAt, type SharedIdMint } from '../tool-bootstraps';
@@ -53,6 +54,7 @@ import { vanishesAt } from './draft-vanish-guard';
 import { activeHeldDrawingTarget, type HeldDrawingTarget } from '../shell/draft-selection';
 import { rejectionOfThrow } from '../rejection-of-throw';
 import { EditRefusedError } from './edit-refusal';
+import { directDomainInputLines, directDomainInputsGroup } from './direct-domain-inputs-impact';
 import { PROPERTY_TEXT } from './messages';
 import { featureDisplayNameIn } from '../../domain/editing/containing-history';
 import { featureDisplayName } from '../../domain/feature';
@@ -61,6 +63,7 @@ import { anchorCreatedText, propertySaveResultText } from './save-result';
 import {
   createLiveIntervalBinding,
   editRecordSteps,
+  recordEditCommandLabel,
   previewAnchorIntervalForRoot,
   rootAfterSteps,
   intervalChangeOf,
@@ -658,6 +661,8 @@ export function useAnchorIntervalDispatch({
         return false;
       }
       const { proposal, cascaded, restored, leafPeriods, recolored, recolorAt, undoLabelAt } = prepared;
+      const label = recordEditCommandLabel(steps);
+      const deleteDone = label === UI_COMMAND_LABEL.DeleteAnchor ? RESULT_STRINGS.done(commandLabelJa(label)) + SENTENCE_END : null;
       // **黙らない**（手直し 3 回目 / 締め D）: 存続期間の欄の編集で、下位領域を全て失った
       // 集約地物が一緒に終わったら、名前と年を状態行に出す。「この年で終了する」は
       // 呼び手（`commitEndHere`）が同じことを自分の文に含めるので、ここでは言わない。
@@ -703,7 +708,7 @@ export function useAnchorIntervalDispatch({
         // 末端地物にした区間（B74）・ほかの集約地物が一緒に終わった文を、
         // 決まった順に続ける（`intervalDoneStatus`）。ほかの集約地物は、押す前のダイアログと同じ材料から言う（終わる年・
         // どの年にも存在しなくなるか・再び現れる年。バグ狩り hunt6 の F4 の審査）。
-        return intervalDoneStatus(
+        const status = intervalDoneStatus(
           {
             restoredStatus,
             leafPeriods,
@@ -714,6 +719,8 @@ export function useAnchorIntervalDispatch({
           },
           calendar,
         );
+        // 影響の文はそのままに、錨の削除だけは存続期間の保存と別の名前で言う。
+        return status === null || deleteDone === null ? status : status.replace(PROPERTY_STRINGS.intervalChanged, deleteDone);
       };
       // 名前などを一緒に保存したときの、保存の文（その年に錨ができたか。B172）の材料。
       const savedAt = steps.findIndex((s) => !('op' in s));
@@ -876,11 +883,20 @@ export function useAnchorIntervalDispatch({
           });
           return;
         }
-        // ほかの集約地物がどの年にも存在しなくなるなら、確定の前に名前つきで言う（B374）。断られる保存は確定が理由を言う。
-        const others = whole.ok && steps.some((s) => 'op' in s)
+        // ほかの集約地物がどの年にも存在しなくなる（B374）・直轄領に付けた名前などが無くなる（B380）なら、確定の前に
+        // 名前つきで言う。断られる保存は確定が理由を言う。
+        const movesInterval = steps.some((s) => 'op' in s);
+        const others = whole.ok && movesInterval
           ? cascadedOthers(before.domain, whole.finalState, whole.cascaded, steps[0]!.featureId, calendar)
           : [];
-        if (others.some((c) => c.existsNowhere)) {
+        const directDomainLines = whole.ok && movesInterval
+          ? directDomainInputLines(
+              before.domain,
+              lostDirectDomainInputs(before.domain.histories, whole.finalState.histories, calendar),
+              calendar,
+            )
+          : [];
+        if (others.some((c) => c.existsNowhere) || directDomainLines.length > 0) {
           const { featureId } = steps[0]!;
           const target = featureByIdAt(before.domain, before.currentTime, featureId);
           ask(
@@ -895,6 +911,7 @@ export function useAnchorIntervalDispatch({
                   heading: PROPERTY_STRINGS.endHereImpactHeadingCascaded,
                   lines: cascadedImpactLines(cascadedImpactsOf(before.domain, others, calendar)),
                 },
+                directDomainInputsGroup(directDomainLines),
               ],
               confirmLabel: PROPERTY_STRINGS.intervalSaveConfirm,
               cancelLabel: PROPERTY_STRINGS.impactCancel,
@@ -919,6 +936,9 @@ export function useAnchorIntervalDispatch({
         }
         return {
           cascaded: cascadedImpactsOf(root, result.cascaded, calendar),
+          directDomainLines: directDomainInputLines(
+            root, lostDirectDomainInputs(root.histories, result.finalState.histories, calendar), calendar,
+          ),
           // 持ち主の載る錨が残らなければ確定は歴史ごと落とすので、その形は「どの年にも存在しなくなる」（H4）。
           outcome: anchorDeleteOutcomeAcross(
             root.histories,

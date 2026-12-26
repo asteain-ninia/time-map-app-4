@@ -17,6 +17,7 @@ import { AffiliationDirectDomainError } from '../affiliation/direct-domain-refus
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import {
   directDomainToReuse,
+  splitHistoryAt,
   tryMaterializeDirectDomainOverTime,
 } from '../promotion/materialize-over-time';
 import { existenceIndexOf, existenceIntervals } from '../hierarchy/existence';
@@ -47,22 +48,28 @@ export function cutEmptiedParents(
   return out;
 }
 
+/** 集約地物 1 件の、記録を切る区間（{@link planAbsentYearCuts}）。 */
+export interface AbsentYearCut {
+  readonly featureId: FeatureId;
+  readonly cuts: readonly TimeInterval[];
+}
+
 /**
- * 1 枚の面（末端地物）の記録を持つ `underId` を指す集約地物の記録のうち、その集約地物が存在しない年の分を切る。残すと、
+ * 1 枚の面（末端地物）の記録を持つ `underId` を指す集約地物の記録のうち、その集約地物が存在しない年の分を切る計画。残すと、
  * 直轄領の作り替え（`tryMaterializeDirectDomainOverTime`）が記録で下位領域を数えるので、存在しない集約地物のために、その年の
  * 1 枚の面を集約地物 ＋ 直轄領に作り替えてしまう。
  *
  * 切るのは、`underId` がその年に 1 枚の面のまま残る分だけ。直轄領でない下位領域がほかに存在する年は、`underId` はどのみち
  * 集約地物になるので、記録を残す（後で下位領域が戻れば、そこに存在する）。確定の前の記録 `before` でも存在せず、`underId` を
  * 指していた年の分も残す（この確定が触っていない記録）。前から存在しない年でも、この確定で `underId` の下へ移した分は切る。
- * 切るものが無ければ `histories` を返す。純粋。
+ * 確定と、合体（結合）のダイアログの予告（`merge/moved-records.ts`）が使う。純粋。
  */
-function cutAbsentYearsUnderLeaf(
+export function planAbsentYearCuts(
   before: readonly FeatureHistory[],
   histories: readonly FeatureHistory[],
   underId: FeatureId,
   calendar: Calendar,
-): readonly FeatureHistory[] {
+): readonly AbsentYearCut[] {
   const index = existenceIndexOf(histories, calendar);
   const was = existenceIndexOf(before, calendar);
   const pointing = new Map<FeatureId, TimeInterval[]>();
@@ -71,39 +78,49 @@ function cutAbsentYearsUnderLeaf(
     if (span.kind === FEATURE_KIND.Aggregate) pointing.set(childId, [...(pointing.get(childId) ?? []), span.interval]);
     else if (span.directDomainOf === undefined) occupied.push(span.interval);
   }
-  if (pointing.size === 0) return histories;
+  if (pointing.size === 0) return [];
   for (const [id, spans] of pointing) {
     occupied.push(...intersectIntervals(mergeIntervals(spans, calendar), existenceIntervals(index, id), calendar));
   }
   const leafYears = (index.spansOf.get(underId) ?? []).flatMap((s) => (s.kind === FEATURE_KIND.Leaf ? [s.interval] : []));
   const staysLeaf = subtractIntervals(mergeIntervals(leafYears, calendar), mergeIntervals(occupied, calendar), calendar);
-  if (staysLeaf.length === 0) return histories;
+  if (staysLeaf.length === 0) return [];
 
-  let out = histories;
-  for (const [id, spans] of pointing) {
+  return [...pointing].flatMap(([id, spans]) => {
     const pointedBefore = (was.spansOf.get(id) ?? []).flatMap((s) =>
       s.kind === FEATURE_KIND.Aggregate && s.parentId === underId ? [s.interval] : [],
     );
     const untouched = subtractIntervals(mergeIntervals(pointedBefore, calendar), existenceIntervals(was, id), calendar);
     const absent = subtractIntervals(mergeIntervals(spans, calendar), existenceIntervals(index, id), calendar);
     const cuts = subtractIntervals(intersectIntervals(staysLeaf, absent, calendar), untouched, calendar);
-    if (cuts.length === 0) continue;
-    out = out.flatMap((h) => {
-      if (h.featureId !== id) return [h];
-      const series = cutOwnedSeries(h.series, id, cuts, calendar);
-      return series === undefined ? [] : [{ featureId: id, series }];
-    });
-  }
-  return out;
+    return cuts.length === 0 ? [] : [{ featureId: id, cuts }];
+  });
+}
+
+/** {@link planAbsentYearCuts} の計画どおりに記録を切る。切るものが無ければ `histories` を返す。純粋。 */
+function cutAbsentYearsUnderLeaf(
+  before: readonly FeatureHistory[],
+  histories: readonly FeatureHistory[],
+  underId: FeatureId,
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  return planAbsentYearCuts(before, histories, underId, calendar).reduce(
+    (out, { featureId, cuts }) =>
+      out.flatMap((h) => {
+        if (h.featureId !== featureId) return [h];
+        const series = cutOwnedSeries(h.series, featureId, cuts, calendar);
+        return series === undefined ? [] : [{ featureId, series }];
+      }),
+    histories,
+  );
 }
 
 /** {@link materializeDestinationDirectDomain} の渡し方。 */
 interface DestinationDirectDomainOptions {
   /**
-   * 行き先が **確定の年に** 形を持つ末端で、この確定で初めて下位領域を得るか。真なら、子を持つ末端の全部の錨を
-   * 作り替え（確定の年の錨は確定の年より前に始まっていることが多いので、年で区切らない）、確定の年に集約地物に
-   * ならなければ提案と食い違っているので投げる。偽なら（確定の年は集約地物）、確定の年から後に始まる錨だけを見て、
-   * 末端へ戻る錨が無ければ何もしない。
+   * 行き先が **確定の年に** 形を持つ末端で、この確定で下位領域を得るか。真なら、確定の年をまたぐ行き先の錨をその年で
+   * 割ってから作り替え、確定の年に集約地物にならなければ提案と食い違っているので投げる。偽なら（確定の年は
+   * 集約地物）、確定の年から後に末端へ戻る錨が無ければ何もしない。
    */
   readonly promoted: boolean;
   /** 採番で避ける id（編集の前の全部の id。`MaterializeOverTimeOptions.avoidIds`）。 */
@@ -143,6 +160,9 @@ export function revertsToLeafFrom(
  *   保つ」。`directDomainToReuse` を編集の前の記録 `root.histories` に当てる）。`moving` は、いま移す地物。それが別の
  *   上位領域の直轄領だった（印を持つ）とき、使い回す相手に選ぶと、移す地物の形を行き先の残りの形で書き換えてしまう。
  *   結合では結合の主体を渡す（結合で消える直轄領を使い回さない）。
+ * - **作り替えるのは確定の年から後の錨だけ**（B359。所有者の原則「触っていない歴史の錨に影響を与えない」）。確定の年より
+ *   古い年の行き先が、下位領域の記録を前から持っていても（読み込みで「そのまま残す」を選んだ形）、その年の記録は
+ *   末端のまま書き換えない。形が解けるかも見ない。
  * - その年に存在しない集約地物のためには作り替えない。先に、その年の記録を切る（{@link cutAbsentYearsUnderLeaf}）。
  * - 作り替えられなければ（後の年の形が解けない・面積が保てない）、確定させない（形を持ったまま子を持つ末端を黙って
  *   確定しない）。どの年のどの地物の形かを持たせて投げ、画面の守りがその年と名前を入れた文の断りに変える
@@ -160,9 +180,12 @@ export function materializeDestinationDirectDomain(
 ): readonly FeatureHistory[] {
   if (!options.promoted && !revertsToLeafFrom(histories, destinationId, anchorTime, calendar)) return histories;
   const reused = directDomainToReuse(root.histories, destinationId, moving)?.featureId;
-  const current = cutAbsentYearsUnderLeaf(root.histories, histories, destinationId, calendar);
+  const cut = cutAbsentYearsUnderLeaf(root.histories, histories, destinationId, calendar);
+  const current = options.promoted
+    ? cut.map((h) => (h.featureId === destinationId ? splitHistoryAt(h, [anchorTime], calendar) : h))
+    : cut;
   const result = tryMaterializeDirectDomainOverTime(withHistories(root, current), destinationId, calendar, {
-    ...(options.promoted ? {} : { notBefore: anchorTime }),
+    notBefore: anchorTime,
     avoidIds: options.avoidIds,
     historiesBefore: root.histories,
     ...(reused === undefined ? {} : { reuseDirectDomainId: reused }),

@@ -69,6 +69,8 @@ export const UI_COMMAND_LABEL = {
   EditNote: 'editNote',
   /** 値を変えずに「この年に歴史の錨を作成」（Ctrl+K, 増分 2 の中身 3）。 */
   CreateAnchor: 'createAnchor',
+  /** 歴史の錨 1 本の削除（存続期間の保存とは別の操作）。 */
+  DeleteAnchor: 'deleteAnchor',
   /** 錨編集（歴史の錨の項目を、1 つ古い錨か 1 つ新しい錨から写す）。 */
   AnchorEdit: 'anchorEdit',
   /**
@@ -135,6 +137,7 @@ const COMMAND_LABEL_JA: Readonly<Record<string, string>> = {
   [UI_COMMAND_LABEL.EditColor]: COMMAND_LABEL_TEXT.editColor,
   [UI_COMMAND_LABEL.EditNote]: COMMAND_LABEL_TEXT.editNote,
   [UI_COMMAND_LABEL.CreateAnchor]: COMMAND_LABEL_TEXT.createAnchor,
+  [UI_COMMAND_LABEL.DeleteAnchor]: COMMAND_LABEL_TEXT.deleteAnchor,
   [UI_COMMAND_LABEL.AnchorEdit]: COMMAND_LABEL_TEXT.anchorEdit,
   // 輪郭の道具（増分 5 の手直し E3）。**「リング」は内部語**なので、§H.1 の第一表記
   // 「穴・飛び地」で言う。追加と削除を分けるのは、状態行が「何をしたか」を言う場所で

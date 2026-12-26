@@ -12,7 +12,7 @@ import { b191Root, B191_CHILD, B191_NEIGHBOUR, B191_PARENT } from '../../domain/
 import { existingSliceAt } from '../../domain/hierarchy/existence';
 import { parentNone, propertyInherit } from '../../domain/merge/decision';
 import { makeIdPorts, rectLeaf } from '../../domain/merge/fixtures';
-import { planMergeEmptiedParents } from '../../domain/merge/moved-records';
+import { planMergeParentChanges } from '../../domain/merge/moved-records';
 import { buildMergeProposal, MERGE_STATUS, mergeEndingTargets, toMergeEditProposal } from '../../domain/merge/proposal';
 import { checkConsistency, manifestToProject, parseManifest, PARSE_OUTCOME, projectsEqual, serialize } from '../../domain/persistence/index';
 import type { DomainProject } from '../../domain/persistence/index';
@@ -44,12 +44,12 @@ function planAndApply(root: DomainProject) {
   const features = slice.features;
   expect(features.find((f) => f.id === B191_PARENT)).toBeUndefined();
   expect(features.find((f) => f.id === B191_CHILD)?.parentId).toBe(B191_PARENT);
-  const plan = planMergeEmptiedParents(
+  const plan = planMergeParentChanges(
     root.histories,
     { targetIds: targets, endingIds: mergeEndingTargets(features, targets), gainingId: undefined },
     at,
     CAL,
-  );
+  ).emptied;
   const notice = mergeEmptiedNotice(root.histories, features, targets, undefined, at, CAL);
   const proposal = buildMergeProposal({
     features,

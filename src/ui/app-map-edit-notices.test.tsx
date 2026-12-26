@@ -149,8 +149,14 @@ it.each([1000,1200])('B466: 所属変更の年%iで新設・変更・除去の�
   const after=app.store.getState().domain;
   const actual=affiliationRecordPreview(before,after,CAL);
   expect(actual).not.toBeNull();
-  for(const line of actual ?? []) expect(preview).toContain(line);
-  if(start===1200) expect(preview).toContain('の記録を削除します');
+  // 上位領域がどの年にも存在しなくなるとき（1200 年から始まる記録しか無い）は、記録の削除もその 1 文で言い、「記録を削除します」を重ねない（B576）。
+  const gone='「agg-p」から1200年の記録を削除します。';
+  if(start===1200){
+    expect(actual).toContain(gone);
+    expect(preview).toContain('集約地物「agg-p」は下位領域がすべてなくなるため、どの年にも存在しなくなり、記録も同時に削除されます。');
+    expect(preview).not.toContain(gone);
+  }
+  for(const line of actual ?? []) if(line!==gone) expect(preview).toContain(line);
   expect(checkConsistency(after,CAL).inconsistencies).toEqual([]);
   await app.click('menu-edit');
   const undo=screen.getAllByRole('menuitem').find(item=>item.textContent?.startsWith(MENU_ITEM_LABELS[COMMAND_ID.EditUndo]));

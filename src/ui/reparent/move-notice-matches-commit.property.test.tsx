@@ -2,7 +2,7 @@
 // 削除）を、でたらめな記録（連合 ＞ 国 ＞ 州。国の空の記録・存在しない年の直轄領の記録を含む）に、画面と同じ束ねで当てる。
 // 確定のたびに次が成り立つ。
 //   1. 押す前の予告が数える「存在しなくなる集約地物」と区間が、確定の前後の存在の差と同じ（その年の分も、後の年の分も）。
-//      新しく作成した上位領域が最後に存在する年も、予告の年と同じ。
+//      新しく作成した上位領域が最後に存在する年も、予告の年と同じ。どの年にも存在しなくなるものと、その記録が残るかも同じ（B576）。
 //   2. 操作の年より前の年は、どの地物の姿も変わらない。
 //   3. データ整合性チェックと保存の前の確認が、確定の前に無かったことを言わない（土地の重なりも増えない）。
 //   4. 移す地物・元の上位領域・行き先のほかの集約地物の記録は変わらない。どの年にも存在しなくなったものだけが無くなる。
@@ -19,7 +19,13 @@ import { describe, it } from 'vitest';
 
 import { destinationCandidateFeatures, featuresWithDestination } from '../../domain/affiliation/candidates';
 import { parentCreate, parentExisting, parentNone, type ParentDecision } from '../../domain/affiliation/decision';
-import { emptiedPlansAfterVanish, planEmptiedParents } from '../../domain/affiliation/emptied-parents';
+import {
+  emptiedPlansAfterVanish,
+  NOWHERE_RECORD,
+  planEmptiedParents,
+  type EmptiedParentPlan,
+} from '../../domain/affiliation/emptied-parents';
+import { aggregatesGoneBetween } from '../../domain/affiliation/interval-edit';
 import {
   CARRY_DESTINATION,
   carryDestinationOfDecision,
@@ -169,6 +175,16 @@ function lostBetween(before: DomainProject, after: DomainProject, skip?: Feature
   return out;
 }
 
+/** 予告が言う、どの年にも存在しなくなる上位領域と、その記録の行く末。 */
+const nowhereSaid = (plans: readonly EmptiedParentPlan[]): string[] =>
+  plans.flatMap((p) => (p.nowhere === undefined ? [] : [`${String(p.featureId)}:${p.nowhere}`])).sort();
+
+/** 確定した後の知らせが言う、どの年にも存在しなくなった上位領域と、その記録の行く末。 */
+const nowhereDone = (before: DomainProject, after: DomainProject): string[] =>
+  aggregatesGoneBetween(before.histories, after.histories, null, CAL)
+    .map((c) => `${String(c.featureId)}:${c.whole ? NOWHERE_RECORD.Removed : NOWHERE_RECORD.Kept}`)
+    .sort();
+
 /**
  * 系列の歴史の錨ごとの「開始→終わり 地物^所属」。`without` の地物を指す所属は外して書く
  * （同じ中身が途切れずに続く錨は 1 つにまとめる）。
@@ -196,7 +212,7 @@ const complaints = (root: DomainProject): string[] => [
 
 describe('所属変更と形を無くす確定: 予告は確定と同じで、触っていない年と地物を変えない（問 2 の段 Q2-8）', () => {
   it('でたらめな記録に 1〜3 手を重ねても成り立つ', () => {
-    const seen = { moved: 0, vanished: 0, emptied: 0, undone: 0, created: 0, stayedFace: 0 };
+    const seen = { moved: 0, vanished: 0, emptied: 0, undone: 0, created: 0, stayedFace: 0, removed: 0, kept: 0 };
     fc.assert(
       fc.property(planArb, fc.array(opArb, { minLength: 1, maxLength: 3 }), (worldPlan, ops) => {
         let root = worldOf(worldPlan);
@@ -215,12 +231,14 @@ describe('所属変更と形を無くす確定: 予告は確定と同じで、�
             const trial = applyEditProposal(root, createEditProposal(target.id, at, snapshotForDeletedFeature(target.id)), CAL);
             const said = emptiedPlansAfterVanish(root.histories, () => trial.histories, target.id, at, CAL);
             expect(new Map(said.map((p) => [String(p.featureId), intervalsText(p.lost)])), `${label}: 予告`).toEqual(lost);
+            expect(nowhereSaid(said), `${label}: どの年にも存在しなくなる予告`).toEqual(nowhereDone(root, next));
           } else {
             seen.moved += 1;
             const destination = carryDestinationOfDecision(decision);
             const carry = planParentCarry(root.histories, [target.id], destination, at, CAL);
             const said = planEmptiedParents(root.histories, carry, destination, at, CAL);
             expect(new Map(said.map((p) => [String(p.featureId), intervalsText(p.lost)])), `${label}: 後の年の予告`).toEqual(lost);
+            expect(nowhereSaid(said), `${label}: どの年にも存在しなくなる予告`).toEqual(nowhereDone(root, next));
             // 新しく作成した上位領域が最後に存在する年は、予告の「下位領域がなくなる○年」と同じ（記録は終わらせない）。
             if (destination.kind === CARRY_DESTINATION.Created) {
               const known = new Set(root.histories.map((h) => h.featureId));
@@ -247,6 +265,7 @@ describe('所属変更と形を無くす確定: 予告は確定と同じで、�
             );
           }
           if (lost.size > 0) seen.emptied += 1;
+          for (const line of nowhereDone(root, next)) seen[line.endsWith(`:${NOWHERE_RECORD.Removed}`) ? 'removed' : 'kept'] += 1;
 
           // 2. 操作の年より前の年は変わらない。
           for (const year of YEARS) {
@@ -323,8 +342,36 @@ describe('所属変更と形を無くす確定: 予告は確定と同じで、�
     expect(seen.moved).toBeGreaterThan(200);
     expect(seen.vanished).toBeGreaterThan(40);
     expect(seen.emptied).toBeGreaterThan(40);
+    expect(seen.removed).toBeGreaterThan(5);
     expect(seen.undone).toBeGreaterThan(100);
     expect(seen.created).toBeGreaterThan(80);
     expect(seen.stayedFace).toBeGreaterThan(20);
+  });
+
+  // 記録が残る形は、でたらめな記録ではほとんど出ない。
+  it.each([
+    ['存在しない年の直轄領の記録に指されている国は、どの年にも存在しなくなるが、記録は残ると言う', 1, NOWHERE_RECORD.Kept],
+    ['どこからも指されていない国は、記録も無くなると言う', 0, NOWHERE_RECORD.Removed],
+  ] as const)('%s（B576）', (_title, hidden, record) => {
+    const none = { present: false, parent: 0, away: false };
+    const under = { present: true, parent: 1, away: false };
+    const root = worldOf({
+      stays: [[none, under, under, under, under], ...[1, 2, 3].map(() => [none, none, none, none, none])],
+      inUnion: [1, 2].map(() => [false, false, false, false, false]),
+      shells: [1, 2].map(() => [false, false, false, false, false]),
+      merge: true,
+      hidden,
+    });
+    const at = Y(1100);
+    const target = featuresAt(root, at).find((f) => String(f.id) === 'a')!;
+    const said = [`P:${record}`];
+
+    const top = { kind: CARRY_DESTINATION.Top } as const;
+    expect(nowhereSaid(planEmptiedParents(root.histories, planParentCarry(root.histories, [target.id], top, at, CAL), top, at, CAL))).toEqual(said);
+    expect(nowhereDone(root, commit(root, { at, target, decision: parentNone, intoLeaf: false })!)).toEqual(said);
+
+    const vanished = () => applyEditProposal(root, createEditProposal(target.id, at, snapshotForDeletedFeature(target.id)), CAL).histories;
+    expect(nowhereSaid(emptiedPlansAfterVanish(root.histories, vanished, target.id, at, CAL))).toEqual(said);
+    expect(nowhereDone(root, commit(root, { at, target, decision: null, intoLeaf: false })!)).toEqual(said);
   });
 });

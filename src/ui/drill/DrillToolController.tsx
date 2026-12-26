@@ -688,6 +688,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
           ? DRILL_STRINGS.mapLockedWhileNaming
           : DRILL_STRINGS.nextStepEnterProperties
         : drill.guide),
+    nextStepIsRefusal: drill.message !== null || (drillEntering && mapLockedHint),
     commit: drillCommit,
     extras: drillExtras,
   });

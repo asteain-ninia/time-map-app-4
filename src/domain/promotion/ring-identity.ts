@@ -52,7 +52,7 @@ export interface PriorRing {
   /** 引いている頂点の座標の鍵。世界の全部を囲む外周なら {@link WHOLE_WORLD_KEY} だけ。 */
   readonly keys: ReadonlySet<string>;
   /** ほかの年の輪なら、その輪が囲む所（読めなければ undefined）。囲む所が重なる輪だけが id を引き継ぐ。 */
-  readonly otherYear?: { readonly inside: () => Land | undefined };
+  readonly otherYear?: { readonly circling: boolean; readonly inside: () => Land | undefined };
   /** 先に当てる順（小さいほうが先。無ければ 0）。{@link ringsInOrder} が書く。 */
   readonly order?: number;
 }
@@ -81,7 +81,7 @@ export const ringsAt = (start: TimePoint, shape: Shape, vertices: ReadonlyMap<Ve
   rings: priorRingsOf(shape, vertices).map((prior, i) => {
     const { id, circlingSide, vertexIds } = shape.rings[i]!;
     const outline = createShape([createTerritoryRing(id, vertexIds, undefined, circlingSide)]);
-    return { ...prior, otherYear: { inside: () => landOfShape(outline, { byId: vertices }) } };
+    return { ...prior, otherYear: { circling: circlingSide !== undefined, inside: () => landOfShape(outline, { byId: vertices }) } };
   }),
 });
 
@@ -169,7 +169,12 @@ export function keepRingIds(raws: readonly RawRing[], prior: readonly PriorRing[
   for (const link of links) {
     const { id, otherYear } = prior[link.prior]!;
     if (kept.has(link.raw) || taken.has(id)) continue;
-    if (otherYear !== undefined && !link.same && !enclosesSameLand(raws[link.raw]!, otherYear.inside())) continue;
+    if (otherYear !== undefined) {
+      const ring = raws[link.raw]!;
+      // 頂点の組が同じ普通の輪は、囲む所も同じとみなす。一周の輪は、同じ頂点でも囲む極が反対のことがある。
+      const sameLand = link.same && ring.circling === undefined && !otherYear.circling;
+      if (!sameLand && !enclosesSameLand(ring, otherYear.inside())) continue;
+    }
     kept.set(link.raw, id);
     taken.add(id);
   }

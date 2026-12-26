@@ -240,6 +240,8 @@ export interface UseAddToolState {
   readonly draft: ShapeDraft | null;
   /** The Japanese rejection message (phase Rejected), else null. */
   readonly message: string | null;
+  /** {@link message} が断りか。上位領域の内側だと知らせる案内（まだ何も断っていない）だけが false。 */
+  readonly messageIsRefusal: boolean;
   /** Whether the current session can confirm its shape (FR-76 完了可否). */
   readonly canComplete: boolean;
   readonly saving: boolean;
@@ -365,6 +367,8 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
    * **無関係な操作で消さない**（K-7 / 教訓 5.12）。
    */
   const [messageSticky, setMessageSticky] = useState(false);
+  // カーソルの位置について最後に出した文が、断りでなく入れ子の案内か（{@link preview}）。
+  const [hoverIsGuide, setHoverIsGuide] = useState(false);
 
   // クリック 1 回ぶんの判断（吸着 → FR-29 の関門）を **状態更新関数の外**で済ませるための
   // 写し。断りの文を出すには「置けなかった」ことを状態更新の外へ伝える必要があるが、
@@ -459,6 +463,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       if (refusal !== null) {
         setMessage(refusal);
         setMessageSticky(false);
+        setHoverIsGuide(false);
         return;
       }
       setMessage(null);
@@ -498,6 +503,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       // それ以外の許可された内側では入れ子の予告を使う。
       const hoverNotice = refusal ?? (proximity === null && nestingIn !== undefined ? hoverName(nestingIn, true) : null);
       setMessage((currentMessage) => (messageSticky ? currentMessage : hoverNotice));
+      setHoverIsGuide(refusal === null);
       // 琥珀の輪と生のカーソル位置は別の表示（従来の表示契約）。
       setSession((s) => (s === null ? s : updatePreview(s, raw, previewSnap)));
     },
@@ -726,6 +732,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
     session,
     draft,
     message,
+    messageIsRefusal: message !== null && (messageSticky || !hoverIsGuide),
     canComplete,
     saving,
     progress,

@@ -138,6 +138,8 @@ export interface IntervalCommitHandlers {
 export interface AnchorDeleteDescription {
   readonly cascaded: readonly CascadedImpact[];
   readonly outcome: AnchorDeleteOutcome | null;
+  /** 上位領域が 1 枚の面に戻る年に無くなる、利用者が直轄領に付けた名前・色などの文（B380。`direct-domain-inputs-impact.ts`）。 */
+  readonly directDomainLines?: readonly string[];
   /**
    * 確定が必ず断る形（`interval-edit.ts` の `anchorDeleteRefusalMessage` が挙げる理由）なら、その断りの文。
    * 押す前の板は開かず、この文を出す（予告と確定が同じ答えを出す。教訓 5.26）。ほかの断りは今までどおり確定が言う。

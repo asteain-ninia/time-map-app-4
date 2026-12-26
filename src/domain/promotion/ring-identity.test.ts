@@ -113,6 +113,10 @@ describe('ほかの年の輪の id は、囲む所が重なる輪だけが引き
     const lower: Corner[] = [[0, 60], [120, 50], [-120, 50]];
     expect(kept(circling(lower, 'north'), otherYear(NORTH, 'north'))).toBe(true);
     expect(kept(circling(lower, 'south'), otherYear(NORTH, 'north'))).toBe(false);
+    // 頂点の組が全部同じでも、囲む極が反対なら別の土地。
+    expect(kept(circling(NORTH, 'north'), otherYear(NORTH, 'north'))).toBe(true);
+    expect(kept(circling(NORTH, 'south'), otherYear(NORTH, 'north'))).toBe(false);
+    expect(kept(circling(NORTH, 'north'), otherYear(NORTH, 'south'))).toBe(false);
   });
 
   it('日付変更線をまたぐ普通の輪: 角 1 つで接するだけなら引き継がず、重なれば引き継ぐ', () => {

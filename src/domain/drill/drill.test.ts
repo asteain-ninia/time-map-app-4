@@ -301,7 +301,7 @@ describe('assembleDrillProposal — 直接組み立て (頂点束ね・教訓5.2
       edgeCuts: [],
     };
     const { store } = unitSquare();
-    const proposal = assembleDrillProposal({ target: feature, store, geometry: geo, newProperties: NEW_PROPS, ids });
+    const proposal = assembleDrillProposal({ target: feature, store, geometry: geo, newProperties: NEW_PROPS, ids })!;
     // Vertices for both sides are bundled (片落とし禁止 / 教訓5.20): 外周の 4 つ（元の頂点）と、穴の縁の 4 つ。
     // 穴の縁の頂点は、元の地物の穴リングと新しくできた地物の領土リングが同じ ID で引く（B281）。
     expect(proposal.vertices).toHaveLength(8);

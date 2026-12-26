@@ -12,11 +12,13 @@
 //   - 所属変更の予告（{@link planEmptiedParents}）は、確定と同じ引き継ぎの計画どおりに、移す地物の記録の所属だけを
 //     行き先へ差し替えた記録を作り、確定の前の記録との存在の差を取る。幾何は回さない。確定の後の記録との存在の差と
 //     同じになる（`ui/reparent/move-notice-matches-commit.property.test.tsx`）。
-//   - 合体の予告（`merge/moved-records.ts` の `planMergeEmptiedParents`）は、確定と同じ 1 本で主体とその下位領域の記録を
+//   - 合体の予告（`merge/moved-records.ts` の `planMergeParentChanges`）は、確定と同じ 1 本で主体とその下位領域の記録を
 //     動かし、結果地物の代わりを足した記録との存在の差を取る。これも幾何は回さない。
 //   - 形を無くす確定の予告（{@link emptiedPlansAfterVanish}。`ui/vertex-delete.ts`）は、確定そのものを当てた記録との
 //     存在の差を取る。
-//   - どれも {@link emptiedPlansOfChanges} で計画の形にして、同じ文にする。
+//   - どれも {@link emptiedPlansBetween} で計画の形にして、同じ文にする。どの年にも存在しなくなる上位領域と、その記録が
+//     残るかは、確定と同じ片付け（`vacated-aggregates.ts`）を当てた記録から、確定した後の知らせと同じ関数
+//     （`interval-edit.ts` の `aggregatesGoneBetween`）で数える（B576）。
 // - **全部の年からの削除** も、上位領域の記録を切らない（`deletion/bundle.ts`）。消す前の影響の一覧は、確定と同じ
 //   結果の記録との存在の差から数える（`deletion/cascade.ts`）。
 // - **重なりの解決** で削る面が全域を失う年（`ui/consistency-resolution.ts` の `cutAdjustExistence`）だけは、まだ上位領域の
@@ -59,8 +61,9 @@ import {
   subtractIntervals,
   type TimeInterval,
 } from './series-intervals';
+import { aggregatesGoneBetween } from './interval-edit';
 import { existingDestinationOf, type CarryDestination, type ParentCarryPlan } from './parent-carry';
-import { withAncestors } from './vacated-aggregates';
+import { dropVacatedRecords, withAncestors } from './vacated-aggregates';
 
 /** 上位領域 1 件の、居なくなる区間（{@link planIntervalEmptiedParents}）。 */
 export interface EmptiedParentCut {
@@ -82,13 +85,57 @@ export interface EmptiedParentPlan {
    * 戻る形では、戻る年は区間の終わりより後）。
    */
   readonly returns: readonly TimePoint[];
+  /** 確定の後、どの年にも存在しなくなるもの（{@link NOWHERE_RECORD}）。どこかの年に存在するなら無い。 */
+  readonly nowhere?: NowhereRecord;
+}
+
+/** どの年にも存在しなくなる上位領域の記録の行く末。 */
+export const NOWHERE_RECORD = {
+  /** 記録も一緒に無くなる。 */
+  Removed: 'removed',
+  /** ほかの地物に影響が出るので、記録は残る（`vacated-aggregates.ts` の `dropVacatedAggregates`）。 */
+  Kept: 'kept',
+} as const;
+export type NowhereRecord = (typeof NOWHERE_RECORD)[keyof typeof NOWHERE_RECORD];
+
+/**
+ * 確定の前の記録 `before` と、確定の後の記録の見込み `predicted` の間で、地物 `ids` が存在しなくなる計画。押す前の予告は
+ * どれもこの 1 本を通す。`drop` は、確定がどの確定にも通る片付け（`settleVacatedAggregates`）の前に、自分で当てる片付け。
+ * 落とした地物を指す所属の掃除は、落ちる記録を変えず時間がかかるので当てない。
+ */
+export function emptiedPlansBetween(
+  before: readonly FeatureHistory[],
+  predicted: readonly FeatureHistory[],
+  ids: Iterable<FeatureId>,
+  at: TimePoint,
+  calendar: Calendar,
+  options: {
+    readonly index?: ExistenceIndex;
+    readonly drop?: (histories: readonly FeatureHistory[]) => readonly FeatureHistory[];
+  } = {},
+): readonly EmptiedParentPlan[] {
+  const index = options.index ?? existenceIndexOf(before, calendar);
+  const changes = existenceDiff(index, existenceIndexOf(predicted, calendar), ids);
+  const plans = emptiedPlansOfChanges(changes, at, calendar);
+  if (!changes.some((change) => change.whole)) return plans;
+  const settled = dropVacatedRecords(before, options.drop?.(predicted) ?? predicted, calendar);
+  const nowhere = new Map(
+    aggregatesGoneBetween(before, settled, null, calendar).map(({ featureId, whole }) => [
+      featureId,
+      whole ? NOWHERE_RECORD.Removed : NOWHERE_RECORD.Kept,
+    ]),
+  );
+  return plans.map((plan) => {
+    const record = nowhere.get(plan.featureId);
+    return record === undefined ? plan : { ...plan, nowhere: record };
+  });
 }
 
 /**
  * 確定の前後の存在の差 `changes`（`hierarchy/existence.ts` の `existenceDiff`）を、存在しなくなる区間を持つ地物ごとの
  * 計画の形にする。`at`（確定の年）から存在しなくなるものは `emptiedAtStart`。再び現れる年は、その区間の後・次の区間の
- * 前に存在し始める年だけ（存在しないまま次の区間に入るなら、戻ったことにならない）。{@link planEmptiedParents} と
- * {@link emptiedPlansAfterVanish} が、予告の文（`ui/reparent/carry-notice.ts` の `emptiedParentLines`）へ渡す形にする。
+ * 前に存在し始める年だけ（存在しないまま次の区間に入るなら、戻ったことにならない）。{@link emptiedPlansBetween} が
+ * 使い、予告の文（`ui/reparent/carry-notice.ts` の `emptiedParentLines`）へ渡す形にする。
  */
 export function emptiedPlansOfChanges(
   changes: readonly ExistenceChange[],
@@ -120,7 +167,8 @@ export function emptiedPlansOfChanges(
  * 上位領域（その上も）の計画。`before` は確定の前の記録、`afterOf` は確定（`editing/apply-proposal.ts` の
  * `applyEditProposal`）を当てた後の記録を返す関数で、その前後の存在の差（`existenceDiff`）から数える。見るのは、
  * 居なくなる区間（`at` に効いていた記録の間）にその地物が指していた上位領域と、どこかの年にその上位領域である地物
- * （下から順）。上位領域を指していない地物では、確定を当てずに空を返す。
+ * （下から順）。その地物自身は、ほかの年に上位領域の上位領域になっていても入れない（居なくなるのは、下位領域を失うから
+ * ではない）。上位領域を指していない地物では、確定を当てずに空を返す。
  */
 export function emptiedPlansAfterVanish(
   before: readonly FeatureHistory[],
@@ -134,11 +182,8 @@ export function emptiedPlansAfterVanish(
   if (window === undefined) return [];
   const left = parentsWithin(before, featureId, [window], calendar);
   if (left.length === 0) return [];
-  return emptiedPlansOfChanges(
-    existenceDiff(index, existenceIndexOf(afterOf(), calendar), withAncestors(index, left)),
-    at,
-    calendar,
-  );
+  const watched = [...withAncestors(index, left)].filter((id) => id !== featureId);
+  return emptiedPlansBetween(before, afterOf(), watched, at, calendar, { index });
 }
 
 /**
@@ -163,11 +208,7 @@ export function planEmptiedParents(
   const moved = recordsWithMovedParents(histories, carryPlans, existingDestinationOf(destination), at, calendar);
   if (moved === histories) return [];
   const index = existenceIndexOf(histories, calendar);
-  return emptiedPlansOfChanges(
-    existenceDiff(index, existenceIndexOf(moved, calendar), withAncestors(index, left)),
-    at,
-    calendar,
-  );
+  return emptiedPlansBetween(histories, moved, withAncestors(index, left), at, calendar, { index });
 }
 
 /**

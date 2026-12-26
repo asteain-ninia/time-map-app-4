@@ -49,6 +49,7 @@ export {
   type MovedTargetDropKind,
   type MovedTargetDrop,
   type MovedTargetPlan,
+  detachesAny,
   planMovedTargets,
 } from './moved-targets';
 
