@@ -847,7 +847,7 @@ describe('PropertyPanel — 存続期間は［保存］で確定する（B29 / H
     expect(screen.getByTestId('anchor-delete-impact-cascaded').textContent).toContain('記録も同時に削除されます');
   });
 
-  it('B255 の残り: 予告が「消しても記録が変わらない」と断ったら、板を開かずにその文を保存の列で言い、確定へ進めない', () => {
+  it('B255: 予告が「消しても記録が変わらない」と断ったら、板を開かずにその文を保存の列で言い、確定へ進めない', () => {
     const spy = intervalSpy({
       describeAnchorDelete: () => ({
         cascaded: [],

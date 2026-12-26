@@ -98,12 +98,13 @@ function createFakeApp(options: { env: Record<string, string>; args: string[] })
   const page = Object.assign(new EventEmitter(), {
     keyboard: { down: () => Promise.resolve(), up: () => Promise.resolve() },
     mouse: { down: () => Promise.resolve(), up: () => Promise.resolve(), move: () => Promise.resolve() },
-    evaluate: () => Promise.resolve({ localStorage: [], cookie: '' }),
+    // 初回ガイドを出す設定かを聞かれたら（`dismissFirstRunGuide`）、出さないと答える。
+    evaluate: (read: unknown) =>
+      Promise.resolve(String(read).includes('readAppPrefs') ? false : { localStorage: [], cookie: '' }),
     reload: () => Promise.resolve(),
     waitForSelector: () => Promise.resolve(),
     viewportSize: () => ({ width: 800, height: 600 }),
     isClosed: () => false,
-    // 初回ガイドは「出なかった」扱いにする。
     getByTestId: () => ({ waitFor: () => Promise.reject(new Error('出ない')), click: () => Promise.resolve() }),
   });
   const context = Object.assign(new EventEmitter(), {

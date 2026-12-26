@@ -105,6 +105,7 @@ describe('重なりを解決した後の状態行の文（B662）', () => {
       historyRef: { current: { undoStack: [] } },
       recordAddCommit: vi.fn(),
       recordCommit: vi.fn(() => ''),
+      askBeforeDraftOwnerVanishes: () => false,
       undoFrameLabelsRef: { current: { rename: vi.fn() } },
       statusMessageStoreRef: { current: { success, notice: vi.fn(), noticeAfter: vi.fn() } },
     } as unknown as ConflictHandlersDeps;

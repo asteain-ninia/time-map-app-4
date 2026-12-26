@@ -33,7 +33,7 @@ export const UNSAVED_CHOICE = {
 export type UnsavedChoice = (typeof UNSAVED_CHOICE)[keyof typeof UNSAVED_CHOICE];
 
 /**
- * 確認の目的。文書の入れ替え（開く・新規・ドロップ）と終了（B35 の残り）で、
+ * 確認の目的。文書の入れ替え（開く・新規・ドロップ）と終了で、
  * 数える下書きと判定は同じ 1 本を通し、文言だけを分ける。
  */
 export const GUARD_PURPOSE = {
