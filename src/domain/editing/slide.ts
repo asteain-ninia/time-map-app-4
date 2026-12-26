@@ -114,11 +114,8 @@ export interface ParentContainment {
   readonly additional?: readonly ParentContainment[];
 }
 
-/** The identifier of the boundary the vertex is sliding along (render highlight). */
-export interface SlideBoundary {
-  readonly featureId: string;
-  readonly edgeKey: string;
-}
+/** 頂点の動きを止めた境界の辺。地図で強調表示するため、両端の座標も持つ（FR-28）。 */
+export type SlideBoundary = BoundaryEdge;
 
 /**
  * The result of constraining one proposed move (受け入れ基準6 / 7). When there is
@@ -477,7 +474,7 @@ function constrainWithinParent(
         collided = true;
         const edge = nearestEdge(safePrefix, edges);
         if (edge !== undefined) {
-          boundaries.push({ featureId: edge.featureId, edgeKey: edge.edgeKey });
+          boundaries.push(edge);
         }
         pos = safePrefix;
       }
@@ -494,7 +491,7 @@ function constrainWithinParent(
     const remaining = sub(target, contactPoint);
     const tangent = tangentialComponent(remaining, contact.edge.a, contact.edge.b);
     collided = true;
-    boundaries.push({ featureId: contact.edge.featureId, edgeKey: contact.edge.edgeKey });
+    boundaries.push(contact.edge);
 
     // The contact point itself must be safe (contained AND outside other terminals)
     // before we accept advancing to it; if sliding INTO the parent boundary would seat
@@ -661,7 +658,7 @@ export function constrainSlide(input: SlideInput): SlideResult {
       const slid = slideAlongEdge(pos, motion, edge, edges, candidates, startInside);
       if (slid === undefined) break;
       collided = true;
-      boundaries.push({ featureId: edge.featureId, edgeKey: edge.edgeKey });
+      boundaries.push(edge);
       pos = slid;
       break;
     }
@@ -687,7 +684,7 @@ export function constrainSlide(input: SlideInput): SlideResult {
       }
       // 入り込む動きは、滑れずに留まっても当たったと言う。
       collided = true;
-      boundaries.push({ featureId: edge.featureId, edgeKey: edge.edgeKey });
+      boundaries.push(edge);
       pos = slideAlongEdge(pos, motion, edge, edges, candidates) ?? pos;
       break;
     }
@@ -707,7 +704,7 @@ export function constrainSlide(input: SlideInput): SlideResult {
     const remaining = sub(target, contactPoint);
     const tangent = tangentialComponent(remaining, contact.edge.a, contact.edge.b);
     collided = true;
-    boundaries.push({ featureId: contact.edge.featureId, edgeKey: contact.edge.edgeKey });
+    boundaries.push(contact.edge);
 
     // Slide tangentially, again projected onto the edge line so the slid point sits
     // exactly on the boundary (not a hair inside from residual FP normal error) before
@@ -1311,7 +1308,7 @@ export function constrainSetSlide(input: SetSlideInput): SetSlideResult {
 
   const boundaries: SlideBoundary[] = [...base.boundaries];
   if (blocker !== undefined) {
-    boundaries.push({ featureId: blocker.featureId, edgeKey: blocker.edgeKey });
+    boundaries.push(blocker);
   }
   return { position, boundaries, collided: true, delta: finalDelta, retracted: true };
 }

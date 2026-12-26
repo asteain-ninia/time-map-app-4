@@ -26,6 +26,7 @@ import { keyboardZoomCamera, type ZoomDirection } from '../keyboard-zoom';
 import { createRedrawScheduler } from '../redraw-scheduler';
 import { redrawWatch, redrawWatchChanged } from '../redraw-watch';
 import { withRubberBandLayer } from '../rubber-band';
+import { withSlideHighlightLayer } from '../slide-highlight';
 import { withCandidateHoverLayer } from '../candidate-hover';
 import { cameraForBounds, cameraForFit } from '../../../render';
 import type { Camera as RenderCamera, ZoomRange } from '../../../render/camera';
@@ -201,7 +202,7 @@ export function createMountRender(options: MountRenderOptions): MountRender {
     //
     // 増分 8A 修正: 候補一覧の行にカーソルが乗っている頂点のリングも追加する
     // （`withCandidateHoverLayer`）。
-    editHandles: withCandidateHoverLayer(() => transients.candidateHover, withRubberBandLayer(() => transients.rubberBand, (view) => {
+    editHandles: withCandidateHoverLayer(() => transients.candidateHover, withRubberBandLayer(() => transients.rubberBand, withSlideHighlightLayer(() => transients.liveEditSession, (view) => {
       const s = store.getState();
       // 増分 5b: 条件を「編集モードのとき」から「頂点を操作できるツールのとき」へ変更した（設計書
       // §C.3、実装計画 §5 の 5b）。モードの 3 ボタンが廃止されて `mode` がツールからの導出
@@ -285,7 +286,7 @@ export function createMountRender(options: MountRenderOptions): MountRender {
         undefined,
         view,
       );
-    })),
+    }))),
     // HB3-4 観測フック。編集モードでアクティブ地物のドラッグセッションが進行中であるときだけ真を
     // 返す。編集プレビューはツールオーバーレイではなく editHandles 層で合成されるため、
     // オーバーレイ由来のプレビュー数には含まれない。動作検証 E2E および `__E2E__` フックで
