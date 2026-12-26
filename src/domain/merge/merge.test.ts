@@ -11,6 +11,8 @@ import {
   MERGE_STATUS,
   buildMergeProposal,
   classifyMerge,
+  mergeEndingTargets,
+  mergeGainingParentId,
   toMergeEditProposal,
   type MergeProposal,
 } from './proposal';
@@ -32,7 +34,13 @@ import {
   propertyInherit,
   propertyNew,
 } from './decision';
-import { MSG_MERGE_TOO_FEW, MSG_MERGE_NOT_PRESENT } from './messages';
+import {
+  MSG_MERGE_INHERIT_SOURCE,
+  MSG_MERGE_LONG_EDGE,
+  MSG_MERGE_NOT_PRESENT,
+  MSG_MERGE_TOO_FEW,
+  MSG_MERGE_UNION_REJECTED,
+} from './messages';
 import { agg, fid, makeIdPorts, rectLeaf, storeOf, featuresOf, COLOR } from './fixtures';
 import { createBasicAttributes } from '../attributes';
 import { childIdsIn } from '../hierarchy/fixtures-existence';
@@ -501,5 +509,135 @@ describe('受け入れ基準 6: domain 純粋性・拒否時の状態不変', ()
     });
     expect(features.map((f) => f.id)).toEqual(snapshot);
     expect(vertices.byId.size).toBe(8);
+  });
+});
+
+describe('消える主体と置き場の数え方', () => {
+  it('末端地物だけの合体では全部、集約地物を含む合体では下位領域を持つものだけが消える', () => {
+    const a = rectLeaf('a', 0, 0, 10, 10);
+    const b = rectLeaf('b', 10, 0, 20, 10);
+    const child = rectLeaf('child', 0, 0, 5, 5, 0, 100, fid('agg1'));
+    const aggregate = agg('agg1');
+    const features = featuresOf([a, b, child], [aggregate]);
+    expect(mergeEndingTargets(features, [fid('a'), fid('b'), fid('a')])).toEqual([fid('a'), fid('b')]);
+    expect(mergeEndingTargets(features, [fid('agg1'), fid('a')])).toEqual([fid('agg1')]);
+    expect(mergeEndingTargets(features, [fid('agg1'), fid('agg1')])).toEqual([fid('agg1')]);
+  });
+
+  it('結果地物を下位領域に得る地物は、上位領域の決定の置き場を指す', () => {
+    expect(mergeGainingParentId(parentNone)).toBeUndefined();
+    expect(mergeGainingParentId(parentExisting(fid('top')))).toBe(fid('top'));
+    expect(mergeGainingParentId(parentCreate({ name: 'new-top' }, parentExisting(fid('top'))))).toBe(fid('top'));
+    expect(mergeGainingParentId(parentCreate({ name: 'new-top' }, parentNone))).toBeUndefined();
+  });
+});
+
+describe('提案の付随情報と拒否の種類', () => {
+  const twoLeaves = () => {
+    const a = rectLeaf('a', 0, 0, 10, 10);
+    const b = rectLeaf('b', 10, 0, 20, 10);
+    return { features: featuresOf([a, b]), vertices: storeOf(a, b) };
+  };
+
+  it('直轄領の名前は前後の空白を落として載せ、空白だけなら載せない。引き継ぎ元も載せる', () => {
+    const { features, vertices } = twoLeaves();
+    const named = proposalOf(
+      buildMergeProposal({
+        features,
+        vertices,
+        targetIds: [fid('a'), fid('b')],
+        parentDecision: parentNone,
+        propertyDecision: propertyInherit(fid('a')),
+        ids: makeIdPorts('n'),
+        directDomainNameOverride: '  直轄の名  ',
+      }),
+    );
+    expect(named.directDomainNameOverride).toBe('直轄の名');
+    expect(named.propertySourceId).toBe(fid('a'));
+
+    const blank = proposalOf(
+      buildMergeProposal({
+        features,
+        vertices,
+        targetIds: [fid('a'), fid('b')],
+        parentDecision: parentNone,
+        propertyDecision: propertyNew({ attributes: createBasicAttributes('m', 0, 100), color: COLOR }),
+        ids: makeIdPorts('b'),
+        directDomainNameOverride: '   ',
+      }),
+    );
+    expect(blank.directDomainNameOverride).toBeUndefined();
+    expect(blank.propertySourceId).toBeUndefined();
+  });
+
+  it('引き継ぎ元が切り口に居なければ、理由と引き継ぎ元を添えて断る', () => {
+    const { features, vertices } = twoLeaves();
+    const r = buildMergeProposal({
+      features,
+      vertices,
+      targetIds: [fid('a'), fid('b')],
+      parentDecision: parentNone,
+      propertyDecision: propertyInherit(fid('missing')),
+      ids: makeIdPorts(),
+    });
+    expect(r.status).toBe(MERGE_STATUS.Rejected);
+    if (r.status === MERGE_STATUS.Rejected) {
+      expect(r.kind).toBe('inherit-source');
+      expect(r.message).toBe(MSG_MERGE_INHERIT_SOURCE);
+      expect(r.detail).toEqual({ sourceId: fid('missing') });
+    }
+  });
+
+  it('経度180度以上の辺ができる和は、長い辺として断る', () => {
+    const wide = rectLeaf('wide', -170, -80, 10, 80);
+    const other = rectLeaf('other', 60, 5, 180, 10);
+    const r = buildMergeProposal({
+      features: featuresOf([wide, other]),
+      vertices: storeOf(wide, other),
+      targetIds: [fid('wide'), fid('other')],
+      parentDecision: parentNone,
+      propertyDecision: propertyNew({ attributes: createBasicAttributes('m', 0, 100), color: COLOR }),
+      ids: makeIdPorts(),
+    });
+    expect(r.status).toBe(MERGE_STATUS.Rejected);
+    if (r.status === MERGE_STATUS.Rejected) {
+      expect(r.kind).toBe('long-edge');
+      expect(r.message).toBe(MSG_MERGE_LONG_EDGE);
+      expect(r.detail).toEqual({ targetIds: [fid('wide'), fid('other')] });
+    }
+  });
+
+  it('頂点の体が無い末端地物の和は、和が作れないとして断る', () => {
+    const a = rectLeaf('a', 0, 0, 10, 10);
+    const b = rectLeaf('b', 10, 0, 20, 10);
+    const r = buildMergeProposal({
+      features: featuresOf([a, b]),
+      vertices: storeOf(a),
+      targetIds: [fid('a'), fid('b')],
+      parentDecision: parentNone,
+      propertyDecision: propertyNew({ attributes: createBasicAttributes('m', 0, 100), color: COLOR }),
+      ids: makeIdPorts(),
+    });
+    expect(r.status).toBe(MERGE_STATUS.Rejected);
+    if (r.status === MERGE_STATUS.Rejected) {
+      expect(r.kind).toBe('union-rejected');
+      expect(r.message).toBe(MSG_MERGE_UNION_REJECTED);
+    }
+  });
+
+  it('形を持たない集約地物どうしは、和が作れないとして断る', () => {
+    const r = buildMergeProposal({
+      features: featuresOf([], [agg('A'), agg('B')]),
+      vertices: storeOf(),
+      targetIds: [fid('A'), fid('B')],
+      parentDecision: parentNone,
+      propertyDecision: propertyNew({ attributes: createBasicAttributes('m', 0, 100), color: COLOR }),
+      ids: makeIdPorts(),
+    });
+    expect(r.status).toBe(MERGE_STATUS.Rejected);
+    if (r.status === MERGE_STATUS.Rejected) {
+      expect(r.kind).toBe('union-rejected');
+      expect(r.message).toBe(MSG_MERGE_UNION_REJECTED);
+    }
   });
 });

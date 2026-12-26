@@ -6,6 +6,7 @@
 // 純粋（I/O・時計・乱数なし）。
 
 import type { WorldCoordinate } from '../coordinate';
+import { finishProcessSteps } from '../finish-steps';
 import { FEATURE_KIND } from '../feature';
 import { referenceLonForMultiPolygon } from '../geo/seam';
 import { BOOLEAN_OP } from '../geometry/boolean-ops';
@@ -21,11 +22,12 @@ import { combineWorldAreas, normalizedWorldArea } from '../world-ring/world-area
 import {
   isCalculable,
   sameWorldLand,
-  shapeKeepsWorldLand,
-  subtractWorldLand,
+  shapeKeepsWorldLandSteps,
+  subtractWorldLandSteps,
   withoutPassingPoints,
   worldAreaOfPlanar,
   worldCommonDeg2,
+  worldLandDeg2,
   worldLandWithinRoundingOf,
   worldOverlap,
   worldPerimeter,
@@ -88,6 +90,22 @@ export function landsShareLand(a: Land, b: Land): boolean {
   return worldOverlap(worldOf(a), worldOf(b))?.length !== 0;
 }
 
+/**
+ * 土地の広さ（地図の平面の上の度の 2 乗。重なりは 1 度だけ数える）と、輪の長さの合計（度）。計算できなければ undefined。
+ *
+ * 平らな多角形のままの計算と、一周の輪が関わる計算は、極に触れる角の読み方が違う（後の計算は、両隣の経線に沿って極へ
+ * 下ろす）。角が経線にそろっていない面は、どちらの計算を通るかで広さが変わる。自分自身と重なる面も、2 つの広さが違う。
+ * 2 つの読み方で広さが合わない面は、広さを 1 つに決められないので undefined を返す。
+ */
+export function measureLand(land: Land): { readonly deg2: number; readonly perimeter: number } | undefined {
+  const area = worldOf(land);
+  const deg2 = worldLandDeg2(area);
+  if (deg2 === undefined) return undefined;
+  const perimeter = worldPerimeter(area);
+  if (land.kind === 'planar' && !areasMatchWithinRounding(deg2, netLonLatArea(land.shape), 2 * perimeter)) return undefined;
+  return { deg2, perimeter };
+}
+
 /** `lands` を合わせる。平らな多角形は `like` の連続の枠で足す。一周の輪があれば、足さずに並べる（計算はそのまま読める）。 */
 export function uniteLands(lands: readonly Land[], like: Land): Land | undefined {
   const planar = lands.flatMap((land) => (land.kind === 'planar' ? [land.shape] : []));
@@ -97,13 +115,21 @@ export function uniteLands(lands: readonly Land[], like: Land): Land | undefined
 }
 
 /** `subject` から `clip` を引く。`keepPoints` は {@link subtractAcrossSeam} に渡す（一周の側は、元の頂点を自分で戻す）。 */
-export function subtractLand(subject: Land, clip: Land, keepPoints: readonly WorldCoordinate[]): LandResult {
+export const subtractLand = (subject: Land, clip: Land, keepPoints: readonly WorldCoordinate[]): LandResult =>
+  finishProcessSteps(subtractLandSteps(subject, clip, keepPoints));
+
+/** {@link subtractLand} を、一周の輪が関わるときに集合演算 1 回ごとに区切って進める。 */
+export function* subtractLandSteps(
+  subject: Land,
+  clip: Land,
+  keepPoints: readonly WorldCoordinate[],
+): Generator<void, LandResult, void> {
   if (subject.kind === 'planar' && clip.kind === 'planar') {
     const cut = subtractAcrossSeam(subject.shape, clip.shape, keepPoints);
     if (cut.kind !== 'ok') return cut.kind === 'empty' ? EMPTY : REJECTED;
     return { kind: 'ok', land: { kind: 'planar', shape: cut.shape, area: cut.area } };
   }
-  const cut = subtractWorldLand(worldOf(subject), worldOf(clip));
+  const cut = yield* subtractWorldLandSteps(worldOf(subject), worldOf(clip));
   return cut.kind === 'ok' ? { kind: 'ok', land: { kind: 'world', shape: cut.area } } : cut;
 }
 
@@ -155,9 +181,14 @@ export const landWithin = (subject: Land, clip: Land): boolean =>
 
 /** 組み立てた形を読み直した土地が、計算の結果 `land` と合うか。 */
 export const shapeKeepsLand = (built: BuiltDirectDomainShape, land: Land): boolean =>
-  land.kind === 'planar'
+  finishProcessSteps(shapeKeepsLandSteps(built, land));
+
+/** {@link shapeKeepsLand} を、一周の輪が関わるときに集合演算 1 回ごとに区切って進める。 */
+export function* shapeKeepsLandSteps(built: BuiltDirectDomainShape, land: Land): Generator<void, boolean, void> {
+  return land.kind === 'planar'
     ? shapeKeepsArea(built.shape, built.vertices, land.area ?? netLonLatArea(land.shape))
-    : shapeKeepsWorldLand(built.shape, built.vertices, land.shape);
+    : yield* shapeKeepsWorldLandSteps(built.shape, built.vertices, land.shape);
+}
 
 // --- 地物の土地の見比べ ------------------------------------------------------
 
