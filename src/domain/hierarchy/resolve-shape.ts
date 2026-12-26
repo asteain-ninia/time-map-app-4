@@ -344,8 +344,8 @@ function unionInFrame(a: GeoMultiPolygon, b: GeoMultiPolygon): BooleanOpResult {
  * 先に同じ周へ揃える（基準は `a`、`a` が空なら `b`。{@link referenceLonForPair}）。断られたら集合演算の断りをそのまま返す。
  *
  * 集約地物の派生の形のうち下位領域の全体が経度を一周する形（上）がこの 1 本を通る。結合と直轄領の記録を作る和は、
- * B260 の `promotion/periodic-union.ts` で全ての面を1つの枠へ載せてから計算する。集約地物の描画に経度の継ぎ目の辺を
- * 新しく出さないため、派生する描画用の一周する形はここでは変更しない。
+ * B260 の `promotion/periodic-union.ts` で全ての面を1つの枠へ載せてから計算する。世界を一周する土地では、切り口の辺が
+ * 結果の両端に残る。地図に描くときは `world-ring/feature-world-area.ts` の `resolveDrawnArea` が切り口を消す。
  */
 export function unionPairAcrossSeam(a: GeoMultiPolygon, b: GeoMultiPolygon): BooleanOpResult {
   const ref = referenceLonForPair(a, b);

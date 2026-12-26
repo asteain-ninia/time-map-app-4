@@ -98,6 +98,36 @@ describe('一周の輪を持つ面をクリックする', () => {
   });
 });
 
+// B726: 普通の輪の州だけで世界を一周する国。州の境が 1 本だけ、国の輪郭線として描かれていた。
+describe('普通の輪の下位領域だけで世界を一周する集約地物', () => {
+  const STATES = [-180, -60, 60].map((west, i) => box(`t${String(i)}`, west, -20, west + 120, 40));
+  const root = project([one(aggOf('N')), ...STATES.map((points, i) => one(leafOf(`P${String(i)}`, points.map(([v]) => v), { parent: 'N' }), points))]);
+
+  it.each([0.7, 60.7, 180.7])('輪郭線は南北の海岸線だけで、帯の全部が塗られ、クリックで選べる（中心経度 %s 度）', (centerLon) => {
+    const features = buildCommittedFeatures(root, T, null, DEFAULT_DISPLAY_CONTROL);
+    const camera: Camera = { centerLon, centerLat: 0.013, zoom: 0.19 };
+    const { plain, draw } = rendererPair(VIEWPORT);
+    draw(camera, buildFeaturePrimitives(features, {
+      camera, viewport: VIEWPORT, sizes: DEFAULT_SCREEN_SIZES, thresholds: DEFAULT_LABEL_THRESHOLDS, lod: false,
+    }).filter((p) => p.kind === 'shape'));
+    const inland: string[] = [];
+    const wrong: string[] = [];
+    plain.cells.forEach((cell, i) => {
+      const at = screenToWorld({ x: (i % VIEWPORT.widthCss) + 0.5, y: Math.floor(i / VIEWPORT.widthCss) + 0.5 }, camera, VIEWPORT);
+      if (cell.includes('|stroke:') && at.lat > -8 && at.lat < 28) inland.push(`${at.lon.toFixed(1)},${at.lat.toFixed(1)}`);
+      const land = at.lat > -20 && at.lat < 40;
+      const hit = drawnAreaAt({ root, time: T, displayControl: DEFAULT_DISPLAY_CONTROL, wrap: { camera, viewport: VIEWPORT } }, at);
+      if (cell.includes('|fill:') !== land || (hit === 'N') !== land) wrong.push(`${at.lon.toFixed(1)},${at.lat.toFixed(1)}`);
+    });
+    expect(inland).toEqual([]);
+    expect(wrong).toEqual([]);
+  });
+
+  it('この地物へ移動する範囲は、経度は 1 周、緯度は帯の幅になる', () => {
+    expect(featureBoundsAt(root, T, F('N'))).toEqual({ minLon: -180, maxLon: 180, minLat: -20, maxLat: 40 });
+  });
+});
+
 describe('世界の全部の面', () => {
   const LAKE = box('w', 170, 20, -170, 40);
   /** 赤道より北と南。合わせると世界の全部になる。 */

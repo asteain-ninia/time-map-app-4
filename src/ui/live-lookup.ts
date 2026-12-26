@@ -517,17 +517,27 @@ export function leafAtPointIncludingBoundary(
   time: TimePoint,
   point: WorldCoordinate,
 ): LeafPointHit | null {
+  return leavesAtPointIncludingBoundary(root, time, point)[0] ?? null;
+}
+
+/**
+ * 点が内側か境界の上にある末端の全部を、{@link leafAtPointIncludingBoundary} が勝たせる順（後に描かれるものが先）で返す。
+ * 隣り合う国の境の上の点は、両方の国の境界の上にある。内側の当たりがあれば、いちばん上の 1 つだけを返す。
+ */
+export function leavesAtPointIncludingBoundary(
+  root: DomainProject,
+  time: TimePoint,
+  point: WorldCoordinate,
+): readonly LeafPointHit[] {
   const probes = probesAround(point);
   let inside: FeatureId | null = null;
-  let boundary: FeatureId | null = null;
+  const boundary: LeafPointHit[] = [];
   for (const leaf of leavesNear(root, time, probes)) {
     const at = leafBodyLocation(leaf, probes);
     if (at === 'inside') inside = leaf.featureId; // later leaf on top wins（描画順と同じ）
-    else if (at === 'boundary') boundary = leaf.featureId;
+    else if (at === 'boundary') boundary.unshift({ featureId: leaf.featureId, onBoundary: true });
   }
-  if (inside !== null) return { featureId: inside, onBoundary: false };
-  if (boundary !== null) return { featureId: boundary, onBoundary: true };
-  return null;
+  return inside === null ? boundary : [{ featureId: inside, onBoundary: false }];
 }
 
 /**

@@ -41,6 +41,7 @@ import {
   featureByIdAt,
   featuresAt,
   leafAtPointIncludingBoundary,
+  leavesAtPointIncludingBoundary,
   verticesAt,
 } from '../live-lookup';
 import { liveHitTestAt } from '../map/live-hit-test';
@@ -118,6 +119,8 @@ export interface AddSnapPorts {
    * 引いて先祖をたどり、**全部の点に共通するもの**を返す。全域を走査して面ごとに実領域を
    * 組み立てる（`resolveFeatureArea` を 776 回呼ぶ）必要はない。
    * 境界の上に載った点も「含まれる」に数える（親の角へ吸着した頂点は必ず境界に載る）。
+   * 隣り合う国の境の上の点は、両方の国に含まれると数える（B725）。全部の点が両方の国に含まれる形では、
+   * 後に描かれる国とその先祖を先に並べる。
    * **子を持っている面も数える**（末端でなくなっても、自分の形の中にあることは変わらない）。
    */
   readonly facesContaining: (
@@ -279,25 +282,21 @@ export function createAddSnapPorts(deps: AddSnapPortsDeps): AddSnapPorts {
     const parentOf = new Map<FeatureId, FeatureId | undefined>(
       features.map((f) => [f.id, effectiveParentId(f, present)]),
     );
-    let common: Set<FeatureId> | null = null;
-    // 1 点目の連なり（末端 → 先祖）を **並びの基準**にする。先頭がいちばん内側である。
-    let innermostFirst: readonly FeatureId[] = [];
-    for (const c of coordinates) {
-      const hit = leafAtPointIncludingBoundary(ctx.root, ctx.time, c);
-      if (hit === null) return []; // 1 点でもどの面にも入っていなければ、共通の親は無い。
-      const chain = selfAndAncestors(hit.featureId, parentOf);
-      if (common === null) {
-        common = new Set<FeatureId>(chain);
-        innermostFirst = chain;
-      } else {
-        const here = new Set<FeatureId>(chain);
-        for (const id of [...common]) if (!here.has(id)) common.delete(id);
-      }
-      if (common.size === 0) return [];
+    // 点ごとの、触れている末端の連なり（末端 → 先祖）。後に描かれる末端のものが先。
+    const chainsAt = (c: WorldCoordinate): FeatureId[][] =>
+      leavesAtPointIncludingBoundary(ctx.root, ctx.time, c).map((hit) => selfAndAncestors(hit.featureId, parentOf));
+    const first = chainsAt(coordinates[0]!);
+    const common = new Set<FeatureId>(first.flat());
+    for (const c of coordinates.slice(1)) {
+      if (common.size === 0) return []; // 1 点でもどの面にも入っていなければ、共通の親は無い。
+      const here = new Set<FeatureId>(chainsAt(c).flat());
+      for (const id of [...common]) if (!here.has(id)) common.delete(id);
     }
-    if (common === null) return [];
-    const inCommon = common;
-    return innermostFirst.filter((id) => inCommon.has(id));
+    // 連なりから共通でない面を除いた先頭が、その連なりのいちばん内側。ほかの連なりの途中にある面は、内側の面を持つ
+    // 連なりを先に並べてから出す。
+    const chains = first.map((chain) => chain.filter((id) => common.has(id))).filter((chain) => chain.length > 0);
+    const isInnermost = (id: FeatureId): boolean => chains.every((chain) => chain.indexOf(id) <= 0);
+    return [...new Set(chains.filter((chain) => isInnermost(chain[0]!)).flat())];
   };
 
   return {

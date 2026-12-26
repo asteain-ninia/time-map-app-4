@@ -15,7 +15,7 @@
 // 「U34 が選んだ丸め先」と「U19 が描く形状」が同一由来で一致する。
 //
 // ここでは和集合の計算や幾何データの生成を行わない（spec §やらないこと）。
-// `resolveFeatureArea` を唯一の形状取得元とし、戻り値の `area` を要素を統合せずそのまま渡すため、
+// `resolveFeatureArea` を通る `resolveDrawnArea`（世界を一周する土地だけを一周の輪郭に直す）を唯一の形状取得元とし、戻り値の `area` を要素を統合せずそのまま渡すため、
 // 飛び地（複数片）を欠落させない（教訓 5.1）。
 //
 // 純粋関数として動作する（受け入れ基準6）。forest、判定マップ、頂点ストアを読み取って新しいリストを
@@ -24,16 +24,11 @@
 import { FEATURE_KIND, type Feature, type LeafFeature } from '../feature';
 import { alignMultiPolygon } from '../geo/seam';
 import type { GeoMultiPolygon } from '../geometry/types';
-import {
-  resolveFeatureArea,
-  SHAPE_RESOLUTION_FAILURE,
-  type AreaUnionMemo,
-  type ShapeResolutionFailure,
-} from '../hierarchy/resolve-shape';
+import type { AreaUnionMemo, ShapeResolutionFailure } from '../hierarchy/resolve-shape';
 import { descendantIds, type Forest } from '../hierarchy/forest';
 import type { FeatureId, VertexId } from '../ids';
 import { getVertex, type Vertex, type VertexStore } from '../vertex';
-import { resolveFeatureWorldArea, wholeWorldOfFrame } from '../world-ring/feature-world-area';
+import { resolveDrawnArea } from '../world-ring/feature-world-area';
 import { oneTurnRings, type WorldArea } from '../world-ring/world-ring';
 
 import {
@@ -147,9 +142,8 @@ type DrawnShape = Pick<ResolvedDisplayShape, 'shape' | 'world'>;
  * 形状取得元を、描画と当たり判定に渡す形へ解決する。
  *
  * 日付変更線をまたぐリングが、範囲 [-180, 180) に収められて約 358° に広がる値にならないよう、経度を連続した値に
- * 直す（{@link unwrapShape}）。飛び地は片落とししない（教訓 5.1）。世界を一周する輪を持つ面は `resolveFeatureArea` が
- * 断るので、そのときだけ {@link resolveFeatureWorldArea} で計算する。それでも求められなければ、断りの理由を返す。
- * 普通の下位領域の和が地図の四角の全部になる集約地物も、世界の全部の面にする（{@link wholeWorldOfFrame}）。
+ * 直す（{@link unwrapShape}）。飛び地は片落とししない（教訓 5.1）。世界を一周するかと、使う土地は {@link resolveDrawnArea}
+ * が決める。求められなければ、断りの理由を返す。
  */
 function resolveDrawnShape(
   forest: Forest,
@@ -157,17 +151,12 @@ function resolveDrawnShape(
   geometrySourceId: FeatureId,
   unions: AreaUnionMemo | undefined,
 ): { readonly drawn: DrawnShape | undefined; readonly failure: ShapeResolutionFailure | undefined } {
-  const resolution = resolveFeatureArea(forest, store, geometrySourceId, unions);
-  if (resolution.status === 'ok') {
-    const whole = forest.byId.get(geometrySourceId)?.kind === FEATURE_KIND.Aggregate ? wholeWorldOfFrame(resolution.area) : undefined;
-    return { drawn: whole === undefined ? { shape: unwrapShape(resolution.area) } : { shape: oneTurnRings(whole), world: whole }, failure: undefined };
-  }
-  const world = resolution.reason.kind === SHAPE_RESOLUTION_FAILURE.WorldCircling
-    ? resolveFeatureWorldArea(forest, store, geometrySourceId, unions)
-    : undefined;
-  return world === undefined
-    ? { drawn: undefined, failure: resolution.reason }
-    : { drawn: { shape: oneTurnRings(world), world }, failure: undefined };
+  const drawn = resolveDrawnArea(forest, store, geometrySourceId, unions);
+  if (drawn.kind === 'failed') return { drawn: undefined, failure: drawn.reason };
+  return {
+    drawn: drawn.kind === 'planar' ? { shape: unwrapShape(drawn.area) } : { shape: oneTurnRings(drawn.area), world: drawn.area },
+    failure: undefined,
+  };
 }
 
 // --- 差分更新の形状解決キャッシュ（bughunt3） -------------------------------
@@ -336,7 +325,7 @@ function geometryEntryStillValid(
 /**
  * すべての描画可能な判定の幾何データを、U08 の単一の解決処理で取得する。
  * 省略された判定は除外する（受け入れ基準1）。残りの各判定では、下流の描画・当たり判定・ラベルと同じ
- * `resolveFeatureArea(forest, store, geometrySourceFor(decision))` を使い、
+ * `resolveDrawnArea(forest, store, geometrySourceFor(decision))` を使い、
  * 返された `area` を変更せず渡すことで複数片（飛び地）をすべて反映する（教訓 5.1）。
  * 純粋関数であり、新しい配列を作って返し、入力を変更しない。
  *

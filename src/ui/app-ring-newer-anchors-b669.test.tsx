@@ -1,14 +1,17 @@
 // B669: 穴・飛び地の追加・削除は、同じ地物のより新しい年の歴史の錨へ反映しない（所有者の裁定 2026-12-26）。反映して
 // いないことをステータスバーで知らせ、利用者は「ほかの錨から項目を写す」で反映できる。
-import { act, cleanup, fireEvent } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { withAutoColorEnabled } from '../domain/attributes';
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
+import { FEATURE_KIND } from '../domain/feature';
 import type { DomainProject } from '../domain/persistence';
 import { timePointYear } from '../domain/time/time-point';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
-import { featureByIdAt } from './live-lookup';
+import { hist, project as projectOf } from './fixtures-vanish-shape';
+import { box, face, N, type RingSpec } from './fixtures-world-circling';
+import { featureByIdAt, featuresAt } from './live-lookup';
 import { ANCHOR_EDIT_STRINGS } from './property/anchor-edit-strings';
 import { APP_STRINGS } from './shell/strings';
 
@@ -136,5 +139,93 @@ describe('穴・飛び地の変更が、より新しい年の歴史の錨に反�
     expect([1150, 1300].map((y) => rings(other, y))).toEqual([1, 1]);
     expect(other.text('statusbar-result')).not.toContain(NOTICE);
     expect(other.text('statusbar-result')).not.toBe('');
+  });
+});
+
+// B727: 直轄領の輪の番号は区間ごとに違い、動かした頂点も新しい番号になる。番号で同じ輪を探せない穴・飛び地は、土地で比べる。
+describe('下位領域を追加した国の直轄領でも、反映していないことを知らせる（B727）', () => {
+  type Rings = { readonly outer?: RingSpec; readonly holes?: readonly RingSpec[]; readonly more?: readonly RingSpec[] };
+  const LAKE = box(-20, 0, 0, 20);
+  /** 右下の角を (8,-5) へ動かした穴。 */
+  const MOVED_LAKE: RingSpec = { at: [[-20, 0], [8, -5], [0, 20], [-20, 20]] };
+  const STATE = [[20, 0], [40, 0], [40, 20], [20, 20]] as const;
+  const land = ({ outer = box(-60, -20, 60, 40), holes = [], more = [] }: Rings) => {
+    const { feature, vertices } = face('K', outer, holes, more);
+    return { features: [withName({ ...feature, color: withAutoColorEnabled(feature.color, false) }, '国')], vertices };
+  };
+
+  /** 国は 1000 年からあり、1200 年に形が変わる。`state` を渡すと、1100 年に国の下位領域を描く。1100 年で止まる。 */
+  async function open(older: Rings, newer: Rings, state?: readonly (readonly [number, number])[]): Promise<AppBench> {
+    const app = await mountApp(() => harness.stores.at(-1) as never, projectOf([
+      hist('K', [{ year: 1000, end: 1200, ...land(older) }, { year: 1200, ...land(newer) }]),
+    ]));
+    await app.click('mode-view');
+    await app.moveTo(1100);
+    if (state !== undefined) await addState(app, state);
+    return app;
+  }
+  async function addState(app: AppBench, points: readonly (readonly [number, number])[]): Promise<void> {
+    await app.click('tool-edit.select');
+    await app.click('tool-add.area');
+    for (const [lon, lat] of points) await app.tap('add-input-layer', lon, lat);
+    await app.click('add-complete');
+    act(() => { fireEvent.change(screen.getByTestId('add-name'), { target: { value: '州' } }); });
+    act(() => { fireEvent.change(screen.getByTestId('add-parent'), { target: { value: 'K' } }); });
+    await app.click('add-save');
+    await app.flush();
+  }
+  /** 国の土地 `target` を押してから、`ring` にある穴・飛び地を削除する。 */
+  async function remove(app: AppBench, target: readonly [number, number], ring: readonly [number, number]): Promise<void> {
+    await app.click('tool-edit.ring');
+    await app.click('ring-edit-submode');
+    await app.tap('ring-edit-input-layer', ...target);
+    await app.tap('ring-edit-input-layer', ...ring);
+    if (app.has('ring-delete-impact-confirm')) await app.click('ring-delete-impact-confirm');
+  }
+  /** その年の、国か直轄領の輪の数。 */
+  const ringsAt = (app: AppBench, year: number): number[] =>
+    featuresAt(app.store.getState().domain, timePointYear(year)).flatMap((f) =>
+      f.kind === FEATURE_KIND.Leaf && (f.directDomain === true || f.id === fid('K')) ? [f.shape.rings.length] : []);
+  const NOTICE_1200 = APP_STRINGS.ringEditNotInNewer('1100年', '1200年', 1, ANCHOR_EDIT_STRINGS.openButton);
+  const PLAIN = '［';
+
+  it.each([['下位領域が無い国', undefined, [1, 2]], ['直轄領', STATE, [2, 3]]] as const)('%sの、1200 年に角を動かしてある穴を削除する', async (_, state, counts) => {
+    const app = await open({ holes: [LAKE] }, { holes: [MOVED_LAKE] }, state);
+    await remove(app, [50, 30], [-10, 10]);
+    expect([1100, 1200].flatMap((y) => ringsAt(app, y))).toEqual(counts);
+    expect(app.text('statusbar-result')).toContain(NOTICE_1200);
+  });
+
+  it('直轄領の、1200 年に角を動かしてある飛び地を削除する', async () => {
+    const app = await open({ more: [box(80, 0, 100, 20)] }, { more: [{ at: [[80, 0], [108, -5], [100, 20], [80, 20]] }] }, STATE);
+    await remove(app, [50, 30], [90, 10]);
+    expect([1100, 1200].flatMap((y) => ringsAt(app, y))).toEqual([2, 3]);
+    expect(app.text('statusbar-result')).toContain(NOTICE_1200);
+  });
+
+  it('世界を一周する国の直轄領の、日付変更線をまたぐ穴を削除する', async () => {
+    const outer: RingSpec = { at: [[0, -20], [120, -20], [-120, -20]], side: N };
+    const seamLake = (corner: readonly [number, number]): RingSpec => ({ at: [[170, 0], corner, [-170, 20], [170, 20]] });
+    const app = await open({ outer, holes: [seamLake([-170, 0])] }, { outer, holes: [seamLake([-162, -5])] }, STATE);
+    await remove(app, [50, 30], [175, 10]);
+    expect([1100, 1200].flatMap((y) => ringsAt(app, y))).toEqual([2, 3]);
+    expect(app.text('statusbar-result')).toContain(NOTICE_1200);
+  });
+
+  it('1200 年の直轄領に、別の場所の穴しか無ければ知らせない', async () => {
+    const app = await open({ holes: [LAKE] }, { holes: [box(-50, 0, -30, 20)] }, STATE);
+    await remove(app, [50, 30], [-10, 10]);
+    expect([1100, 1200].flatMap((y) => ringsAt(app, y))).toEqual([2, 3]);
+    expect(app.text('statusbar-result')).not.toContain(PLAIN);
+  });
+
+  it('1200 年に同じ場所が国の別の下位領域の土地なら、直轄領がそこを含まなくても知らせない', async () => {
+    const app = await open({ holes: [LAKE] }, {}, STATE);
+    await app.moveTo(1200);
+    await addState(app, [[-24, -4], [4, -4], [4, 24], [-24, 24]]);
+    await app.moveTo(1100);
+    await remove(app, [50, 30], [-10, 10]);
+    expect([1100, 1200].flatMap((y) => ringsAt(app, y))).toEqual([2, 3]);
+    expect(app.text('statusbar-result')).not.toContain(PLAIN);
   });
 });
