@@ -257,7 +257,7 @@ function triangleWorld(): DomainProject['histories'] {
   return [land(triangle, 'サンカク'), land(C, 'シー')];
 }
 
-describe('B737: 面の追加・頂点の削除・外周の削除で、入力している地物が表示中の年に存在しなくなるとき', () => {
+describe('B737: 面の追加・移動・頂点の削除・外周の削除で、入力している地物が表示中の年に存在しなくなるとき', () => {
   /** c（経度 20〜30）を全部覆う面を描き、重なりの解決で新しい面を残す。 */
   async function drawOver(app: AppBench): Promise<void> {
     await app.click('tool-add.area');
@@ -288,6 +288,18 @@ describe('B737: 面の追加・頂点の削除・外周の削除で、入力し�
     await draftOn(app, fid('p'));
     await keepLeavesEverything(app, fid('p'), () => drawOver(app));
     await dropCommitsOnce(app, fid('p'), () => saveOver(app));
+  });
+
+  it('動かした先で全部覆われる前に確認し、戻れば動かす前の位置に残る', async () => {
+    const app = await mount(triangleWorld());
+    await draftOn(app, fid('t'));
+    await app.click('tool-edit.move');
+    const move = async () => {
+      await app.drag([67, 3], [27, 3]);
+      await resolve(app, 'サンカク');
+    };
+    await keepLeavesEverything(app, fid('t'), move);
+    await dropCommitsOnce(app, fid('t'), move);
   });
 
   it('頂点の削除で形が無くなる前に確認し、戻れば頂点の選択が残る', async () => {

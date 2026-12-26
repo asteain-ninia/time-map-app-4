@@ -132,4 +132,27 @@ describe('B738: 新しくできるはずの地物が、重なりの解決で全�
     expect(result(app)).toContain('重なりを解消しました');
     expect(result(app)).not.toContain('作成されませんでした');
   });
+
+  it('自動でできる直轄領が全部覆われたことは言わない', async () => {
+    const land40 = leafTile('q', 0, 0, 40, 40);
+    const app = await mount(land(land40, 'キュー'), land(leafTile('y', -5, -5, 50, 50), 'ワイ'));
+    await app.click('tool-add.area');
+    for (const [lon, lat] of [[5, 5], [5, 15], [15, 15], [15, 5]] as const) await app.tap('add-input-layer', lon, lat);
+    await app.click('add-complete');
+    act(() => { fireEvent.change(screen.getByTestId('add-parent'), { target: { value: 'q' } }); });
+    await app.flush();
+    await saveAs(app, NEW);
+    for (let round = 0; round < 3 && app.has('conflict-dialog'); round++) {
+      const kept = [...document.querySelectorAll<HTMLInputElement>('[data-testid="conflict-dialog"] input[data-testid^="policy-"]')]
+        .filter((input) => input.closest('label')?.textContent?.includes('ワイ') === true);
+      act(() => { for (const input of kept) fireEvent.click(input); });
+      await app.flush();
+      await app.click('conflict-apply');
+      await app.flush();
+    }
+    await waitFor(() => expect(app.has('conflict-dialog')).toBe(false));
+    expect(names(app)).toEqual(['q', 'y']);
+    expect(result(app)).toContain(NOTE);
+    expect(result(app)).not.toContain('直轄領は');
+  });
 });

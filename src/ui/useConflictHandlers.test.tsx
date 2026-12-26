@@ -90,7 +90,7 @@ describe('重なりを解決した後の状態行の文（B662）', () => {
 
   function committedWith(first: readonly Conflict[], answered: readonly Conflict[]): string | undefined {
     const before = { histories: [] };
-    const after = { histories: [{ featureId: asFeatureId('c1-a'), series: { entries: [{}] } }] };
+    const after = { histories: [{}] };
     const live = { domain: before, currentTime: timePointYear(1150), activeTool: null, selection: null };
     const success = vi.fn<(text: string) => void>();
     const conflictState = {

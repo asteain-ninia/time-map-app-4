@@ -14,27 +14,22 @@ import { formatTimePoint } from '../timeline/time-display';
 
 import { RESOLVED_STRINGS } from './strings';
 
-interface RecordedFeatures {
-  readonly histories: readonly { readonly featureId: FeatureId; readonly series: { readonly entries: readonly unknown[] } }[];
-}
-
 /**
- * 答えた重なりの地物のうち、確定の前には無く、確定した後もどの年にも無いものを言う文（B738）。無ければ空。
+ * 利用者が作ろうとした地物 `createdIds` のうち、確定した記録のどの年にも無いものを言う文（B738）。無ければ空。
  * 覆った側の頂点だけが記録に残ることがあり（B439）、そのときは「実行しました」だけだと、できたように読める。
+ * 直轄領は、確定が自動で作るものなので渡さない。
  */
 export function neverCreatedText(
+  createdIds: readonly FeatureId[],
   answered: readonly Conflict[],
-  before: RecordedFeatures,
-  after: RecordedFeatures,
+  after: {
+    readonly histories: readonly { readonly featureId: FeatureId; readonly series: { readonly entries: readonly unknown[] } }[];
+  },
 ): string {
-  const recorded = new Set([...before.histories, ...after.histories]
-    .filter((h) => h.series.entries.length > 0)
-    .map((h) => h.featureId));
-  const missing = new Map<FeatureId, string>();
-  for (const { a, b } of answered) {
-    for (const side of [a, b]) if (!recorded.has(side.featureId)) missing.set(side.featureId, side.displayName);
-  }
-  return missing.size === 0 ? '' : RESOLVED_STRINGS.neverCreated([...missing.values()]);
+  const names = createdIds
+    .filter((id) => !after.histories.some((h) => h.featureId === id && h.series.entries.length > 0))
+    .flatMap((id) => answered.flatMap(({ a, b }) => [a, b]).find((side) => side.featureId === id)?.displayName ?? []);
+  return names.length === 0 ? '' : RESOLVED_STRINGS.neverCreated(names);
 }
 
 /**

@@ -145,6 +145,8 @@ export interface ConflictPending {
    * 直接の確定と同じ入口（上位領域を整えられなかったら言う）を通すために使う。ほかの道具では無い。
    */
   readonly addedFeatureId?: FeatureId;
+  /** 追加・分割・穴あけ・結合で新しくできる地物。解決した後、どの年にも無ければ結果の文で言う（B738）。 */
+  readonly createdIds?: readonly FeatureId[];
 }
 
 /**
@@ -382,6 +384,7 @@ export function useConflictHandlers({
         preference: { featureId: proposal.featureId },
         // 板を通った確定も、追加の確定と同じ入口を通す。
         addedFeatureId: proposal.featureId,
+        createdIds: [proposal.featureId],
         ...(unperformed !== undefined ? { unperformedRequest: unperformed } : {}),
         ...(resumeDrawing !== undefined
           ? { resumeTool: { run: resumeDrawing, text: RESUMED_TEXT.drawing } }
@@ -406,6 +409,7 @@ export function useConflictHandlers({
         drawnShape: true,
         anchorTime: proposal.anchorTime,
         preference: { featureId: inheritorId },
+        createdIds: snapshot.newFeatures.map((f) => f.id),
         resumeTool: { run: resume, text: RESUMED_TEXT.drawing },
       });
     },
@@ -427,6 +431,7 @@ export function useConflictHandlers({
         anchorTime: proposal.anchorTime,
         preference: { featureId: proposal.snapshot.resultFeatureId },
         mergedAwayIds: proposal.snapshot.deletedIds,
+        createdIds: proposal.snapshot.createdIds,
         resumeTool: { run: resume, text: RESUMED_TEXT.tool },
       });
     },
@@ -512,6 +517,7 @@ export function useConflictHandlers({
         drawnShape: true,
         anchorTime: proposal.anchorTime,
         preference: { featureId: proposal.snapshot.newFeature.id },
+        createdIds: [proposal.snapshot.newFeature.id],
         resumeTool: { run: resume, text: RESUMED_TEXT.drawing },
       });
     },
@@ -552,7 +558,6 @@ export function useConflictHandlers({
         const s = store.getState();
         s.getUnshareSuppression().rename(s, movedRenames);
       }
-      const before = store.getState().domain;
       const topBefore = historyRef.current.undoStack.at(-1);
       let addNote: string | null = null;
       let gone: string;
@@ -600,7 +605,7 @@ export function useConflictHandlers({
           statusMessageStoreRef.current?.success(text);
           // `recordCommit` が結果に続けた、無くなった上位領域の文は上書きしたので、続け直す（B572・B573）。
           if (gone !== '') statusMessageStoreRef.current?.noticeAfter(gone);
-          const neverCreated = neverCreatedText(answered, before, result.state);
+          const neverCreated = neverCreatedText(conflictState.createdIds ?? [], answered, result.state);
           if (neverCreated !== '') statusMessageStoreRef.current?.noticeAfter(neverCreated);
         }
       }
