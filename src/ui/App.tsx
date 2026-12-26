@@ -3231,6 +3231,7 @@ export function App(): JSX.Element {
               drawSink={mergeDrawSink}
               mapCameraInput={mapCameraInput}
               optionBar={optionBarStore}
+              statusMessages={statusMessageStore}
               onCommitted={onMergeCommitted}
               askBeforeCommit={askBeforeToolCommit}
               onConflicts={onMergeConflicts}

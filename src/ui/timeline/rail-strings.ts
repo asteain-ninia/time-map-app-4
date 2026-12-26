@@ -205,4 +205,7 @@ export const RAIL_STRINGS = {
     `この地物は${at}には存在しないため、${at}で終了することはできません。`,
   menuReasonNoSelection: '地物を選択すると、その年に歴史の錨を作成できます。',
   menuReasonAnchorExists: 'すでにこの年に歴史の錨があります。',
+  /** 表示範囲がもう時間軸の右端に届いていて、幅を保ったまま右へ動かせない（全体を表示しているときを含む）。 */
+  menuReasonRightEndShown:
+    'すでに時間軸の右端まで表示しているため、表示範囲を移動できません。時間軸を拡大してから選択してください。',
 } as const;

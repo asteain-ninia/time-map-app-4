@@ -111,6 +111,7 @@ describe('composeRailMenu — 空白', () => {
       editable: true,
       hasSelection: true,
       anchorAtYear: false,
+      canScrollRight: true,
     });
     expect(ids(items)).toEqual([
       RAIL_MENU_ITEM.JumpHere,
@@ -126,7 +127,7 @@ describe('composeRailMenu — 空白', () => {
     [{ editable: true, hasSelection: false, anchorAtYear: false }, RAIL_STRINGS.menuReasonNoSelection],
     [{ editable: true, hasSelection: true, anchorAtYear: true }, RAIL_STRINGS.menuReasonAnchorExists],
   ])('「この年に歴史の錨を作成」が押せない局面は理由を言う（%o）', (facts, reason) => {
-    const items = composeRailMenu({ kind: 'empty', ...facts });
+    const items = composeRailMenu({ kind: 'empty', canScrollRight: true, ...facts });
     const create = items.find((i) => i.id === RAIL_MENU_ITEM.CreateAnchorHere)!;
     expect(create.enabled).toBe(false);
     expect(create.reason).toBe(reason);
@@ -134,5 +135,18 @@ describe('composeRailMenu — 空白', () => {
     expect(items.filter((i) => i.id !== RAIL_MENU_ITEM.CreateAnchorHere).every((i) => i.enabled)).toBe(
       true,
     );
+  });
+
+  it('表示範囲が右端に届いているときは、「左端にする」だけを理由つきで押せなくする（B624）', () => {
+    const items = composeRailMenu({
+      kind: 'empty',
+      editable: true,
+      hasSelection: true,
+      anchorAtYear: false,
+      canScrollRight: false,
+    });
+    const disabled = items.filter((i) => !i.enabled);
+    expect(ids(disabled)).toEqual([RAIL_MENU_ITEM.MakeLeftEdge]);
+    expect(disabled[0]!.reason).toBe(RAIL_STRINGS.menuReasonRightEndShown);
   });
 });
