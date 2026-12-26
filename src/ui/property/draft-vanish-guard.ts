@@ -22,8 +22,9 @@ export function vanishesAt(root: DomainRoot, after: DomainRoot, owner: FeatureId
 /**
  * `after` を当てると入力している地物が居なくなるなら、確認を出して真を返す。`commit` は、入力を捨てると答えたときに
  * 1 回だけ走り、記録したかを返す（偽なら入力を残す）。居なくならないなら何もせず偽を返すので、呼び手がそのまま続ける。
+ * `onKept` は、入力を残して `commit` を走らせないと決まったときに呼ぶ。
  */
-export type AskBeforeDraftOwnerVanishes = (after: DomainRoot, commit: () => boolean) => boolean;
+export type AskBeforeDraftOwnerVanishes = (after: DomainRoot, commit: () => boolean, onKept?: () => void) => boolean;
 
 export interface DraftVanishGuardDeps {
   readonly store: ReturnType<typeof createSessionStore<DomainRoot>>;
@@ -34,18 +35,20 @@ export interface DraftVanishGuardDeps {
 
 export function createDraftVanishGuard(deps: DraftVanishGuardDeps): AskBeforeDraftOwnerVanishes {
   const { store, propertyDraftStatus, statusMessageStore, calendar } = deps;
-  return (after, commit) => {
+  return (after, commit, onKept) => {
     const before = store.getState();
     const owner = propertyDraftStatus.get();
     if (owner === null || !vanishesAt(before.domain, after, owner, before.currentTime)) return false;
     return propertyDraftStatus.askBeforeChange(owner, commit, {
       keepDraftIfRefused: true,
-      validateBeforeDiscard: () => deferredIntentStillCurrent(
-        before,
-        store.getState(),
-        () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext),
-        calendar,
-      ),
+      onKept,
+      validateBeforeDiscard: () => {
+        let changed = false;
+        const current = deferredIntentStillCurrent(before, store.getState(), () => { changed = true; }, calendar);
+        if (!current) onKept?.();
+        if (changed) statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext);
+        return current;
+      },
     });
   };
 }

@@ -619,17 +619,17 @@ export function useConflictHandlers({
 
   const onConflictCommitted = useCallback(
     (result: ProcessResult<DomainRoot>, answered: readonly Conflict[]) => {
-      // 結合・所属変更で、入力している地物が居なくなるなら、直接の確定と同じく記録する前に聞く（B655）。先に確定を
-      // 押す前へ戻しておき、確定すると答えたときだけ記録するので、答えが［元の場所に戻る］なら対象も残る。
-      if (result.status === PROCESS_STATUS.Committed &&
-          (conflictState?.mergedAwayIds !== undefined || conflictState?.movedIds !== undefined)) {
+      // 入力している地物が居なくなるなら、どの操作でも記録する前に聞く（B655・B737）。答えるまで道具は止めたままにし、
+      // ［元の場所に戻る］なら確定を押す前へ戻す。先に戻すと、確定したときに、描いた点を捨てるかをもう 1 度聞く。
+      // 右サイドバーの［保存］は、入力そのものを記録するので聞かない。
+      if (result.status === PROCESS_STATUS.Committed && conflictState?.onCommitted === undefined) {
         const before = store.getState().domain;
         const commit = (): boolean => {
           recordResolved(result, answered);
           return store.getState().domain !== before;
         };
-        if (askBeforeDraftOwnerVanishes(result.state, commit)) {
-          closeWithoutRecording('cancelled');
+        if (askBeforeDraftOwnerVanishes(result.state, commit, () => { closeWithoutRecording('cancelled'); })) {
+          setConflictState(null);
           return;
         }
       }
