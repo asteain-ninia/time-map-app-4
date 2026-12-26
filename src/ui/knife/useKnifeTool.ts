@@ -235,12 +235,13 @@ function shapeKeyOf(feature: Feature, store: VertexStore): string {
   // 頂点 id は任意の文字列を許すので、区切りでつなぐと別の形が同じ鍵になりうる（B308）。
   // 輪・頂点・座標の境目が保たれる JSON の入れ子にする。
   return JSON.stringify(
-    feature.shape.rings.map((ring) =>
+    feature.shape.rings.map((ring) => [
+      ring.circlingSide ?? null,
       ring.vertexIds.map((id) => {
         const at = getVertex(store, id)?.coordinate;
         return [String(id), at?.lon ?? null, at?.lat ?? null];
       }),
-    ),
+    ]),
   );
 }
 

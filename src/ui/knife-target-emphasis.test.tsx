@@ -50,6 +50,8 @@ import { TOOL_ID } from './shell/tools';
 import type { DomainRoot } from './consistency-context';
 
 import { KnifeToolController, type KnifeDrawSink } from './knife/index';
+import { KNIFE_STRINGS } from './knife/strings';
+import { projectedHeldDrawingLoss } from './useToolHost';
 import type { ScreenToWorld } from './shell/tool-ports';
 
 import { applyAddProposal } from '../domain/editing/apply-add-proposal';
@@ -67,9 +69,9 @@ import { createShape, createTerritoryRing } from '../domain/ring';
 import { createVertex, type Vertex } from '../domain/vertex';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids';
 import { POINT_LOCATION, pointInPolygon } from '../domain/geometry/index';
-import type { GeoMultiPolygon } from '../domain/geometry/types';
 import type { AddSnapshot } from '../domain/add/index';
 import type { DrawPrimitive } from '../render/map-renderer';
+import type { TargetShape } from '../render/reaffiliation-batch';
 
 // --- Fixtures ---------------------------------------------------------------
 
@@ -207,8 +209,8 @@ function knifePorts(root: DomainRoot, isVisible: (id: FeatureId) => boolean = AL
 }
 
 /** `true` when `shape` contains the world point (穴透過 = the domain containment rule). */
-function contains(shape: GeoMultiPolygon | undefined, point: { lon: number; lat: number }): boolean {
-  if (shape === undefined) return false;
+function contains(shape: TargetShape | undefined, point: { lon: number; lat: number }): boolean {
+  if (shape === undefined || 'world' in shape) return false;
   return shape.some((polygon) => pointInPolygon(point, polygon) === POINT_LOCATION.Inside);
 }
 
@@ -375,6 +377,7 @@ function mountKnifeOver(root: DomainRoot): Harness {
       featureAtPoint={ports.featureAtPoint}
       resolveLeafShape={resolveLeafShape}
       drawSink={drawSink}
+      commitScheduler={(run) => run()}
     />,
   );
 
@@ -455,6 +458,51 @@ describe('W3-A ナイフ対象面強調 — 出所はツール自身のターゲ
       fireEvent.keyDown(window, { key: 'Escape' });
     });
     expect(lastEmphasis(h)).toHaveLength(0);
+    h.unmount();
+  });
+});
+
+describe('世界を一周する輪郭を持つ面を分ける（技術方針 §6.27）', () => {
+  /** 海岸線が北緯 40 度の、北極側の土地。`island` があれば、離れた土地も持つ。 */
+  function circlingRoot(island = false): DomainRoot {
+    const points = [[0, 40], [120, 40], [-120, 40], [10, 0], [20, 0], [20, 10]] as const;
+    const vertices = points.map(([lon, lat], i) => createVertex(asVertexId(`c${String(i)}`), { lon, lat }));
+    const ids = vertices.map((v) => v.id);
+    const rings = [createTerritoryRing(asRingId('r-cap'), ids.slice(0, 3), undefined, 'north')];
+    if (island) rings.push(createTerritoryRing(asRingId('r-isle'), ids.slice(3)));
+    const feature = createLeafFeature(asFeatureId('cap'), createBasicAttributes('cap', 0, 0), COLOR, createShape(rings));
+    return commit(emptyProject(), { feature, vertices: vertices.slice(0, island ? 6 : 3) });
+  }
+  const shapesOf = (h: Harness) =>
+    lastEmphasis(h).flatMap((p) => (p.kind === 'shape' ? [{ circling: p.world !== undefined, ranges: p.pieces.length }] : []));
+
+  it.each([false, true])('クリックで選ぶと強調され、分断線で切った片の下見と番号が出る（飛び地 %s）', (island) => {
+    const h = mountKnifeOver(circlingRoot(island));
+    activateKnife(h.store);
+    clickInput(-60, 60);
+    expect(h.store.getState().activeFeature).toBe(asFeatureId('cap'));
+    expect(shapesOf(h)).toEqual([{ circling: true, ranges: island ? 2 : 1 }]);
+
+    for (const [lon, lat] of [[10, 20], [10, 60], [50, 60], [50, 20]] as const) clickInput(lon, lat);
+    act(() => void fireEvent.keyDown(window, { key: 'Enter' }));
+    expect(shapesOf(h).map(({ circling }) => circling)).toEqual([true, true]);
+    expect((h.batches.at(-1) ?? []).filter((p) => p.kind === 'label')).toHaveLength(2);
+    // 飛び地のある面だけに、普通の面と同じ「2 つにまとまる」の案内を出す。
+    expect(screen.queryByTestId('knife-two-pieces-note')?.textContent).toBe(
+      island ? KNIFE_STRINGS.twoPiecesNote(KNIFE_STRINGS.twoPiecesReasonExclave) : undefined,
+    );
+    h.unmount();
+  });
+
+  it('時刻や表示が変わっても、対象の面が存在するあいだは手放さない', () => {
+    const root = circlingRoot();
+    const h = mountKnifeOver(root);
+    activateKnife(h.store);
+    clickInput(-60, 60);
+    act(() => h.store.getState().setCurrentTime(timePointYear(1100), 'numericJump'));
+    expect(shapesOf(h)).toHaveLength(1);
+    const state = h.store.getState();
+    expect(projectedHeldDrawingLoss(state, { tool: TOOL_ID.EditKnife, id: asFeatureId('cap') })).toBe(false);
     h.unmount();
   });
 });

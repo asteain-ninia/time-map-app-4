@@ -50,7 +50,6 @@ import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
 import type { EditProposal, ProcessResult } from '../../domain/consistency/index';
-import type { GeoMultiPolygon } from '../../domain/geometry/types';
 import type { FeatureId, ShapeToolIdPorts } from '../../domain/ids';
 import { timePointKey } from '../../domain/anchor-id';
 import { featureDisplayName } from '../../domain/feature';
@@ -71,6 +70,7 @@ import { formatAreaKm2 } from '../property/messages';
 
 import { buildKnifePrimitives, DEFAULT_KNIFE_STYLE, type KnifeStyle } from '../../render/knife-batch';
 import type { DrawPrimitive } from '../../render/map-renderer';
+import type { TargetShape } from '../../render/reaffiliation-batch';
 import { type MapCameraInput, NOOP_MAP_CAMERA_INPUT } from '../map/index';
 
 import type { SessionStore } from '../state/store';
@@ -342,7 +342,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
   // 隠した面は選んでいるあいだだけ描くので、引く関数は選択も読む（B134）。
   const liveActiveFeature = useStore(store, (s) => s.activeFeature);
   const knifeState = knife.state;
-  const targetShape = useMemo((): GeoMultiPolygon | undefined => {
+  const targetShape = useMemo((): TargetShape | undefined => {
     if (
       knifeState.phase === KNIFE_PHASE.Inactive ||
       knifeState.phase === KNIFE_PHASE.SelectingTarget
@@ -370,8 +370,10 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
   // 穴を差し引くので、穴だけを持つ面には注記を出さない。`splitsIntoManyPieces` は保存された
   // ままの経度を受けても経度をつないでから判定する（反証 2-4）。
   const twoPiecesReason = useMemo((): string | null => {
-    if (targetShape === undefined || targetShape.length === 0) return null;
-    if (splitsIntoManyPieces(targetShape)) return null;
+    if (targetShape === undefined) return null;
+    // 世界を一周する輪郭を持つ面は、外周が 1 つなら 3 つ以上にも分かれる。
+    if ('world' in targetShape) return targetShape.world.length > 1 ? KNIFE_STRINGS.twoPiecesReasonExclave : null;
+    if (targetShape.length === 0 || splitsIntoManyPieces(targetShape)) return null;
     // 1 多角形で 2 つにまとまるのは、外周が自分に接している（くびれで囲んだ入り江）面だけ。
     // これを「穴」と呼ぶのは今までどおり（言い換えは 8E の文言の総点検で）。
     return targetShape.length > 1

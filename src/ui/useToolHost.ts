@@ -6,7 +6,7 @@ import { createSessionStore, type SessionStore } from './state/store';
 import { alwaysDrawnIds } from './map/always-drawn';
 import { resolveDisplayFor } from './map/display-resolution-cache';
 import { isFeatureVisibleUnderFilter } from './map/filtered-display';
-import { featureByIdAt, leafShapeAt } from './live-lookup';
+import { featureByIdAt, leafTargetShapeAt } from './live-lookup';
 import type { HeldDrawingTarget } from './shell/draft-selection';
 import { TOOL_ID } from './shell/tools';
 import type { Camera, Viewport } from '../render';
@@ -58,7 +58,7 @@ export function projectedHeldDrawingLoss(
   held: HeldDrawingTarget,
 ): boolean {
   const targetMissing = held.tool === TOOL_ID.EditKnife
-    ? leafShapeAt(state.domain, state.currentTime, held.id) == null
+    ? leafTargetShapeAt(state.domain, state.currentTime, held.id) == null
     : featureByIdAt(state.domain, state.currentTime, held.id) === undefined;
   return targetMissing || !toolTargetDrawnAt(state, held.id);
 }
@@ -158,7 +158,7 @@ export function useToolHost({
         sharedMint,
         // W3-A: 対象取得は生リーフ (`leafAtPoint`) + FR-113 可視ゲート —
         // ring-edit / drill と同じ単一の取得規約 (HB3-16). 対象面強調も同じ live-lookup
-        // (`leafShapeAt`) 由来なので、取得と強調が食い違わない。
+        // (`leafTargetShapeAt`) 由来なので、取得と強調が食い違わない。
         isToolTargetDrawn,
       ),
     [store, sharedMint, isToolTargetDrawn],

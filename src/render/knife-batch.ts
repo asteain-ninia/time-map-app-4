@@ -26,7 +26,6 @@
 // 書かなくても、どの終了経路でもオーバーレイ・プレビュー・固定円が消える。
 
 import type { WorldCoordinate } from '../domain/coordinate';
-import type { GeoMultiPolygon } from '../domain/geometry/types';
 import {
   KNIFE_LINE_KIND,
   KNIFE_PHASE,
@@ -34,9 +33,12 @@ import {
   isOverlayVisible,
   summarizePieces,
   type KnifeState,
+  type SplitSide,
 } from '../domain/knife/index';
+import { oneTurnRings } from '../domain/world-ring/world-ring';
 
-import type { DrawPrimitive, PolygonShapePrimitive } from './map-renderer';
+import type { DrawPrimitive } from './map-renderer';
+import { targetShapePrimitive, type TargetShape } from './reaffiliation-batch';
 import type { WorldPoint } from './vtransform';
 
 // --- スタイル ---
@@ -140,20 +142,14 @@ function overlayPrimitive(style: KnifeStyle): DrawPrimitive {
  * 教訓 5.18 により、形状がない状態をそのまま扱う）。
  */
 function targetPrimitive(
-  shape: GeoMultiPolygon | undefined,
+  shape: TargetShape | undefined,
   style: KnifeStyle,
 ): DrawPrimitive | undefined {
-  if (shape === undefined || shape.length === 0) return undefined;
-  const pieces: PolygonShapePrimitive['pieces'] = shape.map((poly) =>
-    poly.map((ring) => ring.map(toWorldPoint)),
-  );
-  return {
-    kind: 'shape',
-    pieces,
+  return targetShapePrimitive(shape, {
     fill: style.targetFill,
     stroke: style.targetStroke,
     strokeWidthPx: style.targetStrokeWidthPx,
-  };
+  });
 }
 
 /** 配置済みの分断線の折れ線（2 点以上）。仮表示のスタイルで描く（FR-78）。 */
@@ -246,13 +242,13 @@ function fixedCirclePrimitive(
  * 番号と札の位置は、板の下見と共通の関数（`summarizePieces`）から取得する（教訓 5.29）。
  */
 function piecePreviewPrimitives(
-  pieces: readonly GeoMultiPolygon[],
+  pieces: readonly SplitSide[],
   inheritIndex: number,
   style: KnifeStyle,
 ): DrawPrimitive[] {
   const out: DrawPrimitive[] = [];
   let other = 0;
-  pieces.forEach((mp, i) => {
+  pieces.forEach(({ area, world }, i) => {
     let fill = style.inheritFill;
     if (i !== inheritIndex) {
       fill =
@@ -260,15 +256,11 @@ function piecePreviewPrimitives(
         style.inheritFill;
       other += 1;
     }
-    out.push({
-      kind: 'shape',
-      pieces: mp.map((poly) => poly.map((ring) => ring.map(toWorldPoint))),
-      fill,
-      stroke: style.pieceStroke,
-      strokeWidthPx: style.pieceStrokeWidthPx,
-    });
+    const shape = world === undefined ? area : { world, range: oneTurnRings(world) };
+    const drawn = targetShapePrimitive(shape, { fill, stroke: style.pieceStroke, strokeWidthPx: style.pieceStrokeWidthPx });
+    if (drawn !== undefined) out.push(drawn);
   });
-  for (const s of summarizePieces(pieces)) {
+  for (const s of summarizePieces(pieces.map(({ area }) => area))) {
     out.push({
       kind: 'label',
       at: toWorldPoint(s.labelPoint),
@@ -296,7 +288,7 @@ export interface KnifeBatchInput {
    * 選択した末端地物の解決済み形状。呼び出し側が U08 を使ってドメイン層から解決する（描画層から
    * ドメイン層へのインポートは許可されている）。対象未選択時は `undefined`。
    */
-  readonly targetShape: GeoMultiPolygon | undefined;
+  readonly targetShape: TargetShape | undefined;
   /** カメラのズーム値（度あたりの CSS px）。固定円の描画にだけ使用する唯一の変換用入力。 */
   readonly zoom: number;
 }
@@ -334,9 +326,7 @@ export function buildKnifePrimitives(
     state.phase === KNIFE_PHASE.ChoosingInheritor ||
     state.phase === KNIFE_PHASE.EnteringProperties
   ) {
-    const pieces = (
-      state.result.pieces ?? [state.result.sideA, state.result.sideB]
-    ).map((p) => p.area);
+    const pieces = state.result.pieces ?? [state.result.sideA, state.result.sideB];
     const inherit =
       state.phase === KNIFE_PHASE.ChoosingInheritor
         ? state.selectedIndex
