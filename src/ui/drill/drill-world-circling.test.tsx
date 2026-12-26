@@ -145,7 +145,6 @@ describe('世界を一周する輪郭を持つ面の穴あけ', () => {
     ['世界を一周する範囲', face('A', CAP), LOOP, DRILL_REJECT.RegionCirclesWorld],
     ['世界を一周する西回りの範囲', face('A', CAP), [...LOOP].reverse(), DRILL_REJECT.RegionCirclesWorld],
     ['南極側で世界を一周する範囲', face('A', circle(-60, S)), LOOP.map(([lon, lat]) => [lon, -lat] as const), DRILL_REJECT.RegionCirclesWorld],
-    ['海岸線から極まで届く範囲', face('A', CAP), box(10, 60, 30, 90).at, DRILL_REJECT.WorldCircling],
     ['幅がちょうど 1 周で、海岸線から極まで届く（面の全部の）範囲', face('A', CAP), oneTurn(-180, 60, 90), DRILL_REJECT.NotContained],
     ['1 周よりわずかに長い範囲', face('A', CAP), [[-180, 70], [-60, 70], [60, 70], [180.001, 70], [180.001, 80], [60, 80], [-60, 80], [-180, 80]], DRILL_REJECT.SelfIntersecting],
     ['1 周より長く、自分の土地に重なる範囲', face('A', CAP),

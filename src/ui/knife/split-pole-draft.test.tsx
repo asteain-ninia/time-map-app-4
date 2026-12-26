@@ -3,23 +3,26 @@
 //
 //   npx vitest run src/ui/knife/split-pole-draft.test.tsx
 
+import { render } from '@testing-library/react';
+import { createElement } from 'react';
 import { describe, expect, it } from 'vitest';
 
 import { createBasicAttributes } from '../../domain/attributes';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { createCoordinate, type WorldCoordinate } from '../../domain/coordinate';
 import type { LeafFeature } from '../../domain/feature';
+import { createGeoParams } from '../../domain/geo/geo-params';
 import { placedShortWay } from '../../domain/geo/long-edge';
 import { BOOLEAN_OP, isOk, settledIntersection } from '../../domain/geometry/boolean-ops';
 import { POINT_LOCATION } from '../../domain/geometry/predicates';
 import { resolveLeafShape } from '../../domain/hierarchy/resolve-shape';
 import { shapeCirclesWorld } from '../../domain/ring';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
-import { KNIFE_PHASE, type KnifeState, assembleSplitProposal, checkSplittable, createClosedKnifeLine, createInheritanceChoiceAt, createOpenKnifeLine, executeSplit, SPLIT_CHECK_STATUS, SPLIT_REJECT, toEditProposal } from '../../domain/knife/index';
+import { KNIFE_PHASE, type KnifeState, assembleSplitProposal, checkSplittable, confirmedArea, createClosedKnifeLine, createInheritanceChoiceAt, createOpenKnifeLine, executeSplit, largestPieceIndex, pieceAreasKm2, smallestPieceIndex, SPLIT_CHECK_STATUS, SPLIT_REJECT, toEditProposal } from '../../domain/knife/index';
 import { drawnCut } from '../../domain/knife/drawn-cut';
 import { combineWorldAreas } from '../../domain/world-ring/world-area-ops';
 import { sameWorldLand, worldAreaOfPlanar, worldOverlapDeg2 } from '../../domain/world-ring/world-land';
-import { developedArea, locateInWorldArea, oneTurnRings, ordinaryRing, worldAreaDeg2, type WorldArea } from '../../domain/world-ring/world-ring';
+import { developedArea, locateInWorldArea, oneTurnRings, ordinaryRing, worldAreaDeg2, worldAreaKm2, type WorldArea } from '../../domain/world-ring/world-ring';
 import { buildKnifePrimitives } from '../../render/knife-batch';
 import { createLiveKnifeBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
@@ -27,6 +30,7 @@ import { F, issues, project, Y } from '../fixtures-vanish-shape';
 import { box, circle, face, landAt, N, oneYear, piecesAt, type LonLat } from '../fixtures-world-circling';
 import { featureByIdAt, verticesAt } from '../live-lookup';
 import { editRejectionMessage } from '../ring-hierarchy-gate';
+import { InheritorModal } from './InheritorModal';
 
 const lineOf = (at: readonly LonLat[], closed: boolean) => {
   const points: WorldCoordinate[] = [];
@@ -88,6 +92,16 @@ function draftOf(root: DomainRoot, at: readonly LonLat[], closed: boolean) {
   const targetShape = shapeCirclesWorld(shape) ? { world, range: oneTurnRings(world) } : flat;
   return buildKnifePrimitives({ state, targetShape, zoom: 0 });
 }
+/** 残す面を選ぶ画面へ進んだときの、分割の結果と、地図に描く番号の位置。 */
+function choosing(root: DomainRoot, at: readonly LonLat[], closed: boolean) {
+  const line = lineOf(at, closed);
+  const result = executeSplit(featureByIdAt(root, Y(1000), F('A'))!, verticesAt(root, Y(1000)), line)!;
+  const labels = buildKnifePrimitives({
+    state: { phase: KNIFE_PHASE.ChoosingInheritor, targetId: F('A'), line, result, selectedIndex: 0 }, targetShape: undefined, zoom: 1,
+  }).flatMap((p) => (p.kind === 'label' ? [createCoordinate(p.at.lon, p.at.lat)] : []));
+  return { result, labels };
+}
+const GEO = createGeoParams(40000, 0);
 /** 平らな多角形どうしの重なり。 */
 const overlapOf = (land: WorldArea, loop: readonly WorldCoordinate[]): WorldArea => {
   const found = settledIntersection(developedArea(land, -180, 180), [[[...loop]]]);
@@ -150,6 +164,69 @@ describe.each(Object.entries(FACES))('%s を極に届く線で分ける', (name,
       });
     }
     expect(committed).toBeGreaterThan(50);
+  });
+
+  it('残す面を選ぶ画面の面積・番号の位置・大小は、確定した面のものになる', () => {
+    const pick = randomOf(21);
+    let committed = 0;
+    for (let i = 0; i < 300; i += 1) {
+      const closed = pick(2) === 0;
+      const line = randomLine(pick);
+      const at = closed ? line : line.map(([lon, lat], k) => [lon, k > 0 && k < line.length - 1 ? lat : pick(4) === 0 ? 95 : 43] as const);
+      const root = make();
+      const after = split(root, at, closed);
+      if (typeof after === 'string') continue;
+      committed += 1;
+      const lands = landsOf(after);
+      const areas = lands.map((land) => worldAreaKm2(land, GEO));
+      const total = areas.reduce((sum, area) => sum + area, 0);
+      const { result, labels } = choosing(root, at, closed);
+      pieceAreasKm2(result, GEO).forEach((shown, k) => expect(Math.abs(shown - areas[k]!) / total, JSON.stringify(at)).toBeLessThan(1e-9));
+      expect(areas[largestPieceIndex(result, GEO)]).toBeCloseTo(Math.max(...areas), 2);
+      expect(areas[smallestPieceIndex(result, GEO)]).toBeCloseTo(Math.min(...areas), 2);
+      expect(labels).toHaveLength(lands.length);
+      labels.forEach((p, k) => expect(locateInWorldArea(p, lands[k]!), JSON.stringify(at)).toBe(POINT_LOCATION.Inside));
+    }
+    expect(committed).toBeGreaterThan(100);
+  });
+});
+
+describe('残す面を選ぶ画面', () => {
+  // 線は (0,40) から (60,95) へ斜めに進む。確定すると、海岸線を横切る点の真上へ極まで届く。
+  const slanted: readonly LonLat[] = [[0, 40], [60, 95]];
+  const areasOf = (root: DomainRoot): number[] => landsOf(root).map((land) => worldAreaKm2(land, GEO));
+
+  it('極へ斜めに引いた線でも、確定した面の面積を表示する', () => {
+    const root = FACES.極に触れる普通の面();
+    const committed = areasOf(split(root, slanted, false) as DomainRoot);
+    const shown = pieceAreasKm2(choosing(root, slanted, false).result, GEO);
+    expect(shown.map(Math.round)).toEqual(committed.map(Math.round));
+  });
+
+  it('面の図と番号も、確定した形で描く', () => {
+    const root = FACES.極に触れる普通の面();
+    const { result, labels } = choosing(root, slanted, false);
+    const pieces = result.pieces!.map(confirmedArea);
+    const view = render(createElement(InheritorModal, {
+      pieces, smallestIndex: 0, selectedIndex: 0, onSelect: () => undefined, onConfirm: () => undefined, onCancel: () => undefined,
+    }));
+    const lands = landsOf(split(root, slanted, false) as DomainRoot);
+    lands.forEach((land, k) => {
+      expect(pieces[k]!.map((poly) => poly.map(keyOf))).toEqual(land.map(({ outer, holes }) => [outer, ...holes].map(({ points }) => keyOf(points))));
+      const tag = view.getByTestId(`knife-piece-tag-${String(k)}`);
+      expect([Number(tag.getAttribute('x')), -Number(tag.getAttribute('y'))]).toEqual([labels[k]!.lon, labels[k]!.lat]);
+    });
+    view.unmount();
+  });
+
+  it('いちばん大きい面と小さい面は、確定した面積で選ぶ', () => {
+    // 斜めの線のままだと東の片が大きく、真上へそろえると西の片が大きい。
+    const root = FACES.極に触れる普通の面();
+    const at: readonly LonLat[] = [[32, 40], [-41, 95]];
+    const committed = areasOf(split(root, at, false) as DomainRoot);
+    const { result } = choosing(root, at, false);
+    expect(largestPieceIndex(result, GEO)).toBe(committed.indexOf(Math.max(...committed)));
+    expect(smallestPieceIndex(result, GEO)).toBe(committed.indexOf(Math.min(...committed)));
   });
 });
 

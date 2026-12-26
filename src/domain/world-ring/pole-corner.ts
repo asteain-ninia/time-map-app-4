@@ -53,6 +53,13 @@ const sum = (values: readonly number[]): number => values.reduce((total, value) 
 const advanceAlong = (path: readonly WorldCoordinate[]): number =>
   sum(path.slice(1).map((to, i) => shortWay(path[i]!, to)));
 
+/** 極の点の並びが、`sweep` の向きへだけ進むか。行き先を越えて戻る並びは、進んだ合計だけでは見分けられない。 */
+const goesOneWay = (path: readonly WorldCoordinate[], sweep: number): boolean =>
+  path.slice(1).every((to, i) => {
+    const step = shortWay(path[i]!, to);
+    return step === 0 || Math.sign(step) === Math.sign(sweep);
+  });
+
 const sameMeridian = (a: WorldCoordinate, b: WorldCoordinate): boolean =>
   (toCell(a.lon) - toCell(b.lon)) % TURN_CELLS === 0;
 
@@ -153,7 +160,8 @@ function readCorners(points: readonly WorldCoordinate[]): CornerReading {
     const { run, before, after } = corner;
     const upright =
       sameMeridian(points[before]!, points[run[0]!]!) && sameMeridian(points[run[run.length - 1]!]!, points[after]!);
-    return upright && recorded[j] === sweeps[j] ? run : openedCorner(points, corner, sweeps[j]!);
+    const straight = upright && recorded[j] === sweeps[j] && goesOneWay(at(run), sweeps[j]!);
+    return straight ? run : openedCorner(points, corner, sweeps[j]!);
   });
   if (opened.every((run, j) => run === runs[j])) return { order: 'aligned' };
   return { order: chains.flatMap((chain, j) => [...chain, ...opened[j]!]) };
