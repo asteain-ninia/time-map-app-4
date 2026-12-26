@@ -5,6 +5,9 @@
 // hook select by key and the copy is testable (教訓 5.19 / 5.26 同一文言を UI とテスト
 // で共有). No component embeds a bare literal inline.
 
+import type { PoleSide } from '../../domain/ring';
+import { ADD_STRINGS, poleSideName } from '../add/strings';
+
 export const RING_EDIT_STRINGS = {
   /** Guide: pick the target face whose rings to edit (no face selected yet). */
   guideSelectTarget: '穴または飛び地を追加する面をクリックして選択してください。',
@@ -15,6 +18,9 @@ export const RING_EDIT_STRINGS = {
   guideDrawRingMore: (n: number): string => `あと ${String(n)} 点で確定できます。`,
   /** 確定できる点数になった後の案内。角括弧の中は `confirmRing` と同じ名前。 */
   guideDrawRingReady: '頂点を追加するか、［リングを確定］を押してください。',
+  /** 描いた輪が世界を一周するときの案内（FR-07）。`side` は内側（穴なら穴、飛び地なら土地）になる極の側。 */
+  guideDrawRingCircling: (hole: boolean, side: PoleSide): string =>
+    `一周（${poleSideName(side)}が${hole ? '穴' : '土地'}）。頂点を追加するか、［リングを確定］を押してください。`,
   // 「領土リング」は内部語である。画面の第一表記は §H.1 のとおり「外周／穴／飛び地」で、
   // 消せるのは穴と飛び地だけなので、その 2 つを名指しする（増分 5 の手直し E2）。
   /** Guide: pick the face whose ring to delete (delete sub-mode, no face chosen yet). */
@@ -85,6 +91,10 @@ export const RING_REJECT_MESSAGES = {
   // 「途中に点を打つ」という次の手をそのまま案内できる (文言も追加と同趣旨で揃える)。
   'long-edge':
     'この辺は世界を半周以上するため、保存できません（1 辺で経度 180 度以上）。途中に頂点を配置してください。',
+  // 世界を一周する輪郭（FR-07）を確定できない理由。
+  'pole-point': ADD_STRINGS.polePointRefused,
+  'same-longitude': ADD_STRINGS.sameLongitudeRefused,
+  'self-intersecting': '輪郭が自己交差しています。交差しない形状にしてください。',
   // 増分 3 の手直し 2 回目: 緯度 ±90 度の外（北極の上・南極の下）には場所が無い。
   // 追加の道具と同じ趣旨の文にする（画面の言い方を道具ごとに割らない）。
   'outside-world':

@@ -36,7 +36,6 @@ import {
   canCircleWorld,
   canConfirm,
   circleWorld,
-  circlingProblem,
   clearPreview,
   confirmShape,
   firstPointWithin,
@@ -66,6 +65,7 @@ import {
 } from '../../domain/add/index';
 import type { WorldCoordinate } from '../../domain/coordinate';
 import { isWorldLatitude } from '../../domain/geo/latitude';
+import { circlingProblem } from '../../domain/world-ring/circling-draft';
 import type { GridSpacingDeg } from '../../domain/basemap/grid';
 import { PROCESS_STATUS, type ProcessResult } from '../../domain/consistency/index';
 import type { NewFeatureProperties } from '../../domain/feature';
@@ -561,7 +561,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
     if (current === null || !canCircleWorld(current)) return;
     const circled = circleWorld(current);
     const reading = readCircling(circled);
-    const problem = reading === null ? null : circlingProblem(reading);
+    const problem = reading === null ? null : circlingProblem(reading.ring);
     setMessage(problem === null ? null : rejectionToMessage({ kind: problem }));
     setMessageSticky(problem !== null);
     if (problem === null) setSession(circled);

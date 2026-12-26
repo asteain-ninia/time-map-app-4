@@ -39,6 +39,7 @@ import {
   createShape,
   createTerritoryRing,
   RING_KIND,
+  type PoleSide,
   type Ring,
   type Shape,
   type TerritoryRing,
@@ -50,13 +51,15 @@ import {
   type RingValidationResult,
 } from '../ring-hierarchy';
 import { getVertex, setVertex, type Vertex, type VertexStore } from '../vertex';
+import { CIRCLING_PROBLEM, circlingProblem } from '../world-ring/circling-draft';
+import { circlingRing } from '../world-ring/world-ring';
 import {
   classifyFirstClick,
   isPointInSolidFill,
   RING_ADD_MODE,
   type RingAddMode,
 } from './auto-mode';
-import type { RingVertexShare } from './draft';
+import { MIN_RING_VERTICES, type RingPlacement, type RingVertexShare } from './draft';
 
 // ---------------------------------------------------------------------------
 // Shared injected ID minting (pure / deterministic; 教訓 5.20 / 5.37)
@@ -102,10 +105,11 @@ export const RING_REJECT = {
    * 同じ形を断っているので、ここで素通りさせると「追加では作れない形が穴 / 飛び地では
    * 作れる」という食い違いになる (増分 3 の手直し A5 / 教訓 5.29 単一真実源)。
    *
-   * 下書きの点は打つたびに短いほうへ置かれる (`placedShortWay`) ので、残るのはちょうど 180 度の辺と、
-   * 世界を一周する輪の閉じる辺だけである。
+   * 下書きの点は打つたびに短いほうへ置かれる (`placedShortWay`) ので、残るのはちょうど 180 度の辺だけである。
    */
   LongEdge: 'long-edge',
+  /** 世界を一周する輪郭を確定できない理由（面の追加と同じ）。 */
+  ...CIRCLING_PROBLEM,
 } as const;
 
 export type RingRejectKind = (typeof RING_REJECT)[keyof typeof RING_REJECT];
@@ -268,6 +272,28 @@ function parentDepthOf(shape: Shape, ring: Ring): number {
   return depth;
 }
 
+/** 1 点目 `point` から描く輪が、穴か飛び地かと、その輪を入れる一周の輪郭の側。 */
+export function ringPlacementAt(shape: Shape, store: VertexStore, point: WorldCoordinate): RingPlacement {
+  const mode = classifyFirstClick(shape, store, point);
+  const container = mode === RING_ADD_MODE.Hole
+    ? enclosingTerritoryFor(shape, store, point)
+    : enclosingHoleFor(shape, store, point);
+  return { mode, containerSide: container?.circlingSide ?? null };
+}
+
+/**
+ * 描いた輪そのものを確定できない理由。確定できるなら null。頂点を採番する前に断る（教訓 5.22 確定までの非破壊）。
+ * 経度の差が 180 度以上の辺（N-51、技術方針 §6.8）は、世界を一周する輪郭では、読むときに途中の点が足されている。
+ */
+function drawnRingProblem(
+  vertices: readonly WorldCoordinate[],
+  circlingSide: PoleSide | undefined,
+): RingRejectKind | null {
+  if (circlingSide !== undefined) return circlingProblem(circlingRing(vertices, circlingSide));
+  if (vertices.length < MIN_RING_VERTICES) return RING_REJECT.TooFewVertices;
+  return hasLongEdge(vertices, true) ? RING_REJECT.LongEdge : null;
+}
+
 /**
  * Add a HOLE ring to the target leaf (FR-22 穴作成モード / FR-23). The hole's parent
  * is the deepest territory whose solid contains the FIRST drafted vertex; the role
@@ -277,7 +303,8 @@ function parentDepthOf(shape: Shape, ring: Ring): number {
  * NO anchor (FR-23 受け入れ基準 2). Rejects with a structured reason on < 3 points,
  * no enclosing territory, or a hierarchy violation.
  *
- * `shares` は `vertices` と同じ順で、その点が吸着した既存の頂点（{@link mintRingVertices}）。
+ * `shares` は `vertices` と同じ順で、その点が吸着した既存の頂点（{@link mintRingVertices}）。`circlingSide` は、世界を
+ * 一周する穴の極の側（普通の穴なら渡さない）。
  */
 export function addHole(
   feature: LeafFeature,
@@ -285,17 +312,15 @@ export function addHole(
   store: VertexStore,
   ids: RingIdPorts,
   shares: readonly (RingVertexShare | null)[] = [],
+  circlingSide?: PoleSide,
 ): RingCommandResult {
-  if (vertices.length < 3) return reject(RING_REJECT.TooFewVertices);
-  const first = vertices[0];
-  if (first === undefined) return reject(RING_REJECT.TooFewVertices);
-  const parent = enclosingTerritoryFor(feature.shape, store, first);
-  // N-51 / 技術方針 §6.8: 保存できない形は頂点を採番する前に断る (教訓 5.22 確定までの非破壊)。
-  if (hasLongEdge(vertices, true)) return reject(RING_REJECT.LongEdge);
+  const problem = drawnRingProblem(vertices, circlingSide);
+  if (problem !== null) return reject(problem);
+  const parent = enclosingTerritoryFor(feature.shape, store, vertices[0]!);
   if (parent === undefined) return reject(RING_REJECT.NoEnclosingTerritory);
 
   const built = mintRingVertices(vertices, ids, shares, store);
-  const holeRing = createHoleRing(ids.nextRingId(), built.vertexIds, parent.id);
+  const holeRing = createHoleRing(ids.nextRingId(), built.vertexIds, parent.id, circlingSide);
   const shape = createShape([...feature.shape.rings, holeRing]);
   return commitIfValid(feature, shape, store, built);
 }
@@ -318,7 +343,7 @@ export function addHole(
  * feature and NO anchor (FR-23). Implemented and tested in its own right (教訓 2.10 —
  * neither member of the対概念 is skipped).
  *
- * `shares` は `vertices` と同じ順で、その点が吸着した既存の頂点（{@link mintRingVertices}）。
+ * `shares` と `circlingSide` は {@link addHole} と同じ。
  */
 export function addEnclave(
   feature: LeafFeature,
@@ -326,18 +351,13 @@ export function addEnclave(
   ids: RingIdPorts,
   store: VertexStore,
   shares: readonly (RingVertexShare | null)[] = [],
+  circlingSide?: PoleSide,
 ): RingCommandResult {
-  if (vertices.length < 3) return reject(RING_REJECT.TooFewVertices);
-  const first = vertices[0];
-  if (first === undefined) return reject(RING_REJECT.TooFewVertices);
-  const parentHole = enclosingHoleFor(feature.shape, store, first);
-  // N-51 / 技術方針 §6.8: 穴と同じ関門を飛び地にも通す (対概念を漏らさない — 教訓 2.10)。
-  if (hasLongEdge(vertices, true)) return reject(RING_REJECT.LongEdge);
+  const problem = drawnRingProblem(vertices, circlingSide);
+  if (problem !== null) return reject(problem);
+  const parentHole = enclosingHoleFor(feature.shape, store, vertices[0]!);
   const built = mintRingVertices(vertices, ids, shares, store);
-  const enclaveRing =
-    parentHole === undefined
-      ? createTerritoryRing(ids.nextRingId(), built.vertexIds)
-      : createTerritoryRing(ids.nextRingId(), built.vertexIds, parentHole.id);
+  const enclaveRing = createTerritoryRing(ids.nextRingId(), built.vertexIds, parentHole?.id, circlingSide);
   const shape = createShape([...feature.shape.rings, enclaveRing]);
   return commitIfValid(feature, shape, store, built);
 }
@@ -355,12 +375,13 @@ export function addRing(
   store: VertexStore,
   ids: RingIdPorts,
   shares: readonly (RingVertexShare | null)[] = [],
+  circlingSide?: PoleSide,
 ): RingCommandResult {
   switch (mode) {
     case RING_ADD_MODE.Hole:
-      return addHole(feature, vertices, store, ids, shares);
+      return addHole(feature, vertices, store, ids, shares, circlingSide);
     case RING_ADD_MODE.Enclave:
-      return addEnclave(feature, vertices, ids, store, shares);
+      return addEnclave(feature, vertices, ids, store, shares, circlingSide);
   }
 }
 

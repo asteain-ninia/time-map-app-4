@@ -154,7 +154,10 @@ function drawableCircling(session: AddSession): CirclingRing | null {
  * 世界を一周する輪郭の海岸線。閉じる辺を含めて 1 周を破線で描き、面情報の普通の輪郭の、置いた辺とクロージング線の
  * 代わりにする。1 周の両端は 360 度離れているので、周回の写しと続いて見える。
  */
-function circlingCoastPrimitive(ring: CirclingRing, style: AddStyle): DrawPrimitive {
+export function circlingCoastPrimitive(
+  ring: CirclingRing,
+  style: Pick<AddStyle, 'edgeWidthPx' | 'edgeStroke' | 'closingDashPx'>,
+): DrawPrimitive {
   return {
     kind: 'line',
     points: circlingCoast(ring, { first: 0, last: 0 }).map(toWorldPoint),
@@ -162,6 +165,12 @@ function circlingCoastPrimitive(ring: CirclingRing, style: AddStyle): DrawPrimit
     stroke: style.edgeStroke,
     dashPx: style.closingDashPx,
   };
+}
+
+/** 世界を一周する輪郭の、内側になる極の側の塗り。 */
+export function circlingFillPrimitive(ring: CirclingRing, fill: string): DrawPrimitive {
+  const area = [{ outer: ring, holes: [] }];
+  return { kind: 'shape', pieces: oneTurnRings(area), world: worldShapeOutline(area), fill };
 }
 
 /**
@@ -237,10 +246,7 @@ function draftFillPrimitives(session: AddSession, style: AddStyle): DrawPrimitiv
   if (session.tool !== ADD_TOOL_KIND.Face) return [];
   const settled = session.preview === null || (session.circledByUser && canCircleWorld(session));
   const circling = drawableCircling(settled ? session : placeVertex(session, session.preview!));
-  if (circling !== null) {
-    const area = [{ outer: circling, holes: [] }];
-    return [{ kind: 'shape', pieces: oneTurnRings(area), world: worldShapeOutline(area), fill: style.draftFill }];
-  }
+  if (circling !== null) return [circlingFillPrimitive(circling, style.draftFill)];
   const ring = placedToWorldPoints(session.vertices);
   if (session.preview !== null) {
     ring.push(toWorldPoint(placedShortWay(session.vertices.at(-1)?.coordinate, session.preview)));

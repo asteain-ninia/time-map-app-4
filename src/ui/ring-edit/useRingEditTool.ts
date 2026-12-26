@@ -38,24 +38,31 @@ import type { VertexStore } from '../../domain/vertex';
 import type { FeatureSnapshot, ReleaseOutcome } from '../../domain/editing/index';
 import { EDIT_REFUSAL, RELEASE_OUTCOME } from '../../domain/editing/index';
 import { isWorldLatitude } from '../../domain/geo/latitude';
+import { circlingProblem, firstPointWithin } from '../../domain/world-ring/circling-draft';
 import {
   RING_COMMAND_STATUS,
   RING_DELETE_OUTCOME,
+  MIN_RING_VERTICES,
   addRing,
-  classifyFirstClick,
+  canConfirm as canConfirmDraft,
+  circleRing,
   clearPreview as clearDraftPreview,
   ringEncloses,
   deleteHoleRing,
   deleteTerritoryRing,
+  flipRingSide,
   placeFirstVertex,
   placeVertex,
+  readRingCircling,
   resetDraft,
+  ringPlacementAt,
   setGridSnap,
   snapshotForDeletedFeature,
   snapshotForLeaf,
   startDraft,
   undoVertex,
   updatePreview,
+  RING_ADD_MODE,
   UNDO_RESULT,
   type RingAddDraft,
   type RingCommandResult,
@@ -108,9 +115,6 @@ export const RING_EDIT_SUBMODE = {
 } as const;
 
 export type RingEditSubMode = (typeof RING_EDIT_SUBMODE)[keyof typeof RING_EDIT_SUBMODE];
-
-/** 穴・飛び地を確定できる頂点の数。 */
-const MIN_RING_VERTICES = 3;
 
 /** The transient flow the chrome reads (mirrors the draft + sub-mode + verdicts). */
 export const RING_EDIT_FLOW = {
@@ -203,7 +207,7 @@ export interface UseRingEditToolState {
   readonly guide: string;
   /** A rejection / info message kept until a meaningful event (教訓 5.12). null = none. */
   readonly message: string | null;
-  /** Whether the add draft can confirm (≥3 vertices). */
+  /** Whether the add draft can confirm（3 点以上。利用者が一周と決めた輪は 1 点から）. */
   readonly canConfirm: boolean;
   /**
    * 確認待ちのリング削除（N-05 / 増分 7 の中身 7）。null なら確認は出ていない。
@@ -237,10 +241,21 @@ export interface UseRingEditToolActions {
    *
    * `suppressSnap` が真なら、既存の頂点への吸着をこのクリックだけ切る（`Ctrl` を押している間。［面を追加］と同じ）。
    * グリッドへの吸着は切らない。
+   *
+   * `reachDeg` は、世界を一周した輪の最初の点へ戻ったとみなす近さ（度）。その中では、点を足さずに輪を閉じる。
    */
-  handleClick(point: WorldCoordinate, featureIdAtPoint: FeatureId | null, suppressSnap?: boolean): void;
+  handleClick(
+    point: WorldCoordinate,
+    featureIdAtPoint: FeatureId | null,
+    suppressSnap?: boolean,
+    reachDeg?: number,
+  ): void;
   /** Update the cursor-follow preview (add draft; high-frequency, render-sink direct). 吸着の予告も同じ位置で出し直す。 */
-  updatePreview(point: WorldCoordinate, suppressSnap?: boolean): void;
+  updatePreview(point: WorldCoordinate, suppressSnap?: boolean, reachDeg?: number): void;
+  /** 頂点が 1〜2 個の輪を、世界を一周する輪郭にする（FR-07）。できない形なら理由を出し、何も変えない。 */
+  circleWorld(): void;
+  /** 一周の輪郭の内側を、反対の極の側にする。 */
+  flipCirclingSide(): void;
   /** ポインタが地図を出た: カーソルを追う仮の頂点と辺・吸着の予告を消す（B338）。地図へ戻れば次の {@link updatePreview} がまた出す。 */
   clearPreview(): void;
   /** 吸着の予告だけを消す（吸着の設定を変えた瞬間に呼ぶ。切ったのに予告が残らないようにする）。 */
@@ -533,8 +548,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
           // target face's shape at the current time (FR-57) via the SAME resolve store.
           // Classification uses the SNAPPED coordinate so the hole/enclave verdict and the
           // stored vertex agree (they must be one point, not raw-vs-snapped).
-          const mode = classifyFirstClick(leaf.shape, resolveStore(), coordinate);
-          return placeFirstVertex(base, coordinate, mode, share);
+          return placeFirstVertex(base, coordinate, ringPlacementAt(leaf.shape, resolveStore(), coordinate), share);
         }
         return placeVertex(base, coordinate, share);
       });
@@ -634,7 +648,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
   // never be picked. Splitting them makes 穴 / 飛び地 / 穴削除 / 飛び地削除 all reachable
   // with plain clicks, and matches the guide copy the tool already showed.
   const handleClick = useCallback(
-    (point: WorldCoordinate, featureIdAtPoint: FeatureId | null, suppressSnap = false) => {
+    (point: WorldCoordinate, featureIdAtPoint: FeatureId | null, suppressSnap = false, reachDeg = 0) => {
       if (!armed || conflictPaused) return;
       if (subMode === RING_EDIT_SUBMODE.Add) {
         if (draft === null) {
@@ -652,6 +666,10 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
           // The target vanished (time move / delete) — abandon the stale draft.
           setMessage(RING_REJECT_MESSAGES['target-not-found']);
           discard();
+          return;
+        }
+        if (!suppressSnap && firstPointWithin(draft.vertices, point, reachDeg) !== null) {
+          setMessage(null);
           return;
         }
         placeAddVertex(leaf, point, draft.shares, suppressSnap);
@@ -692,9 +710,14 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
   );
 
   const updatePreviewAction = useCallback(
-    (point: WorldCoordinate, suppressSnap = false) => {
+    (point: WorldCoordinate, suppressSnap = false, reachDeg = 0) => {
       // 止まっている間は置く点が無いので、下見を出さない。頂点を配置する局面でなければ、吸着先も引かない。
       if (conflictPaused || draft === null) return;
+      const first = suppressSnap ? null : firstPointWithin(draft.vertices, point, reachDeg);
+      if (first !== null) {
+        setDraft((d) => (d === null ? d : updatePreview(d, first)));
+        return;
+      }
       // 吸着の予告は、クリックしたときと同じ供給元・同じ条件で引く（予告と配置を食い違わせない）。
       const leaf = resolveTargetLeaf(draft.targetFeatureId);
       const proximity = leaf === undefined ? null : snapCandidateAt(leaf, point, draft.vertices.length, suppressSnap);
@@ -717,6 +740,19 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
     setMessage(null);
   }, []);
 
+  const circleWorld = useCallback(() => {
+    if (draft === null || conflictPaused) return;
+    const circled = circleRing(draft);
+    const reading = readRingCircling(circled);
+    const problem = reading === null ? null : circlingProblem(reading.ring);
+    setMessage(problem === null ? null : rejectMessage(problem));
+    if (problem === null) setDraft(circled);
+  }, [draft, conflictPaused]);
+
+  const flipCirclingSide = useCallback(() => {
+    setDraft((d) => (d === null ? d : flipRingSide(d)));
+  }, []);
+
   const confirm = useCallback(() => {
     if (draft === null || conflictPaused) return;
     const leaf = resolveTargetLeaf(draft.targetFeatureId);
@@ -728,13 +764,16 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
       setMessage(RING_REJECT_MESSAGES['too-few-vertices']);
       return;
     }
+    const circling = readRingCircling(draft);
+    const { vertices, shares } = circling ?? draft;
     const result: RingCommandResult = addRing(
       leaf,
       draft.mode,
-      draft.vertices,
+      vertices,
       resolveStore(),
       ids,
-      draft.shares,
+      shares,
+      circling?.ring.poleSide,
     );
     if (result.status === RING_COMMAND_STATUS.Rejected) {
       setMessage(rejectMessage(result.reason));
@@ -766,6 +805,10 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
         : RING_EDIT_STRINGS.guideSelectDeleteTarget;
     }
     if (draft === null) return RING_EDIT_STRINGS.guideSelectTarget;
+    const circling = readRingCircling(draft);
+    if (circling !== null) {
+      return RING_EDIT_STRINGS.guideDrawRingCircling(draft.mode === RING_ADD_MODE.Hole, circling.ring.poleSide);
+    }
     const placed = draft.vertices.length;
     if (placed === 0) return RING_EDIT_STRINGS.guideDrawRing;
     if (placed < MIN_RING_VERTICES) {
@@ -776,7 +819,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
 
   // 止まっている間は確定できない。これが偽なので、宿主が道具を構え直しても見張り
   // （`useDraftSwitchGuard`）は「捨てますか」を出さない（教訓 5.95）。
-  const canConfirm = !conflictPaused && draft !== null && draft.vertices.length >= MIN_RING_VERTICES;
+  const canConfirm = !conflictPaused && draft !== null && canConfirmDraft(draft);
 
   return {
     flow,
@@ -795,6 +838,8 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
     clearPreview,
     clearPreviewSnap,
     undoLastVertex,
+    circleWorld,
+    flipCirclingSide,
     setGridSnap: setGridSnapAction,
     confirm,
     discardDraftVertices,

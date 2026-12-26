@@ -83,6 +83,7 @@ import { clampToRange, formatThisTime, formatTimePoint } from '../timeline/time-
 import { useRowTimeMove } from '../timeline/useRowTimeMove';
 
 import { DELETE_TARGET_KIND } from '../../domain/deletion';
+import type { OutlineState } from '../../domain/world-ring/circling-shape';
 
 import { anchorRowsOf, type AnchorRow } from './anchor-diff';
 import { absentStateText, existenceLabelOf, upcomingEndText } from './existence-label';
@@ -137,6 +138,7 @@ import { saveFailureText } from './edit-refusal';
 import { PROPERTY_STRINGS, PROPERTY_TEXT, detailDocumentTooLongMessage, featureKindJaLabel } from './messages';
 import type { DeselectApproval, DraftChangeGuard, PropertyDraftStatusStore, SettingsDraftProbe } from './draft-status';
 import type { NameFieldFocusStore } from './name-focus';
+import type { OutlineEdit } from './outline-text';
 import { usePanelScroll } from './usePanelScroll';
 import {
   DISPLAY_KIND,
@@ -221,6 +223,10 @@ export interface PropertyPanelProps<S> {
    * ホストが測地の 1 本（`lineLengthKm`）から出す。線でなければ `undefined`。
    */
   readonly resolveLengthKm?: (featureId: FeatureId) => number | undefined;
+  /** 面の輪郭の種類（FR-07）。一周の輪郭とも、地図の端まで下ろした形とも違えば `undefined`。 */
+  readonly resolveOutline?: (featureId: FeatureId) => OutlineState | undefined;
+  /** ［反対側にする］［一周の輪郭に変換］の口。未配線ならボタンを出さない。 */
+  readonly onEditOutline?: (featureId: FeatureId, edit: OutlineEdit) => void;
   /**
    * 素性欄の中で「本物の板」が出ている間、そう名乗る口（司令塔の決定 (13)）。
    * いまは錨の削除の確認が使う。名乗らないと背後で Ctrl+Z / Delete が走る。
@@ -506,6 +512,12 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     }
     return resolveLengthKm(targetFeatureId);
   }, [targetFeatureId, resolveLengthKm, isLine]);
+
+  const { resolveOutline, onEditOutline } = props;
+  const outline = useMemo(
+    () => (targetFeatureId === null ? undefined : resolveOutline?.(targetFeatureId)),
+    [targetFeatureId, resolveOutline],
+  );
 
   /**
    * 上位領域（親）の表示名（現状.md B27 / 設計書 §C.6）。**引けないときは `undefined`**
@@ -1592,6 +1604,8 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
                 {...(props.paletteThemes ? { paletteThemes: props.paletteThemes } : {})}
                 {...(areaKm2 !== undefined ? { areaKm2 } : {})}
                 {...(lengthKm !== undefined ? { lengthKm } : {})}
+                outline={outline}
+                onEditOutline={onEditOutline && ((edit) => onEditOutline(feature.id, edit))}
                 {...(parentName !== undefined ? { parentName } : {})}
                 {...(existenceLabel !== undefined ? { existenceLabel } : {})}
                 {...(parentActions === null ? {} : parentActions)}

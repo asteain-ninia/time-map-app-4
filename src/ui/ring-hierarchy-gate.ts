@@ -719,10 +719,12 @@ export function longEdgeViolationsIntroduced(
     for (const feature of features) {
       const old = prior.features.find((f) => f.id === feature.id);
       if (old === undefined) continue;
-      const oldRuns = new Map(vertexRunsOf(old).map((r) => [r.key, r.ids]));
+      const oldRuns = new Map(vertexRunsOf(old).map((r) => [r.key, r]));
       const broken = vertexRunsOf(feature).some(({ key, ids, closed, circling }) => {
-        const oldIds = oldRuns.get(key);
-        if (oldIds === undefined) return false;
+        const oldRun = oldRuns.get(key);
+        // 普通の輪を一周の輪郭に変換した輪は、辺のつなぎ方が前と違うので比べない。正しく一周するかは、輪の傷の検査が見る。
+        if (oldRun === undefined || (circling && !oldRun.circling)) return false;
+        const oldIds = oldRun.ids;
         const coordinates = ringCoordinates(ids, vertices);
         const oldCoordinates = ringCoordinates(oldIds, prior.vertices);
         if (coordinates === undefined || oldCoordinates === undefined) return false;
