@@ -58,7 +58,7 @@ import type { TimePoint } from '../time/time-point';
 import { createVertexStore, type Vertex, type VertexStore } from '../vertex';
 
 import { defaultDirectDomainName } from './direct-domain';
-import { shareDirectDomainCrossings } from './direct-domain-crossings';
+import { shareCornersOnBorder, shareDirectDomainCrossings } from './direct-domain-crossings';
 import { parentLookAt, syncDirectDomainLooks } from './direct-domain-follow';
 import { findMidEdgeContact, stageMayComeFromMidEdge, type MidEdgeContact } from './mid-edge-contact';
 import {
@@ -837,10 +837,8 @@ export function tryMaterializeDirectDomainOverTime<P extends HistoriesHolder>(
   const synced = syncDirectDomainLooks(histories, [targetId], project.histories, calendar);
   // 下位領域の歴史の錨はほかの年にも続くので、ある年の交点が別の年の直轄領の辺の途中にも来る。そこにも入れる（入れない
   // と、その年の境が共有頂点でつながらず、丸めの分だけ重なる。B641）。
-  const settled = shareDirectDomainCrossings({ ...project, histories: synced }, ddId, minted, calendar, {
-    vertices: mintedEarlier,
-    into: ddId,
-  });
+  const crossed = shareDirectDomainCrossings({ ...project, histories: synced }, ddId, minted, calendar);
+  const settled = shareCornersOnBorder(crossed, ddId, descendantIdsEver(project, targetId), calendar);
 
   // 作り替えた後の土地 = 直轄領 ∪ 子 = 元の形 ∪ 子の和。前と同じであることを確かめる（土地の守りはここだけ。
   // 読み込みの検査は集約地物を前の末端の形と比べない）。比べるのは、下位領域の辺に交点を入れた後の、返す記録の

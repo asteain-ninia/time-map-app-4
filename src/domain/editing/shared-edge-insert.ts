@@ -438,10 +438,7 @@ export function shareAlongBorders<T extends readonly FeatureHistory[]>(
           if (i < 0 || !takes(ring.vertexIds[i]!, ring.vertexIds[(i + 1) % ring.vertexIds.length]!)) continue;
           const [start, end] = [getVertex(store, ring.vertexIds[i]!)!, getVertex(store, ring.vertexIds[(i + 1) % ring.vertexIds.length]!)!];
           const way = wayOfShortRingEdge(ring, i, store);
-          const alongBorder = neighbours.some(({ coordinate }) =>
-            [start, end].some((v) => samePointAcrossSeam(v.coordinate, coordinate) || liesMidWay(v.coordinate, vertex.coordinate, coordinate, undefined)) ||
-            liesMidWay(coordinate, start.coordinate, end.coordinate, way));
-          if (!alongBorder) continue;
+          if (!runsAlongEdge(vertex, neighbours, { start, end, way })) continue;
           const edge = { startVertexId: start.id, endVertexId: end.id, way };
           const next = insertVertexIntoAreaEdge(histories, edge, vertex, at, calendar, marks, mint);
           if (!breaksRingHierarchy(histories, next, calendar)) histories = next;
@@ -450,6 +447,17 @@ export function shareAlongBorders<T extends readonly FeatureHistory[]>(
     }
   }
   return histories;
+}
+
+/** 辺の途中に乗る頂点 `vertex` から、隣の頂点 `neighbours` のどれかへの辺が、その辺に沿うか（1 点で触れるだけなら偽）。 */
+export function runsAlongEdge(
+  vertex: Vertex,
+  neighbours: readonly Vertex[],
+  { start, end, way }: { readonly start: Vertex; readonly end: Vertex; readonly way: EdgeWay | undefined },
+): boolean {
+  return neighbours.some(({ coordinate }) =>
+    [start, end].some((v) => samePointAcrossSeam(v.coordinate, coordinate) || liesMidWay(v.coordinate, vertex.coordinate, coordinate, undefined)) ||
+    liesMidWay(coordinate, start.coordinate, end.coordinate, way));
 }
 
 /** 同じ辺に揃う複数の削りの角を一度に試し当てる（B198）。前の年に新しい重なり・T 字が

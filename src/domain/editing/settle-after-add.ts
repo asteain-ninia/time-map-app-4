@@ -55,7 +55,7 @@ import {
   materializeDirectDomainOverTime,
   splitHistoryAt,
 } from '../promotion/materialize-over-time';
-import { shareDirectDomainCrossings } from '../promotion/direct-domain-crossings';
+import { shareCornersOnBorder, shareDirectDomainCrossings } from '../promotion/direct-domain-crossings';
 import { priorRingsOf } from '../promotion/ring-identity';
 import { buildLandShape, landOfShape, landsShareLand, shapeKeepsLand, subtractLand } from '../promotion/land';
 import type { Ring, Shape } from '../ring';
@@ -397,7 +397,11 @@ function carveDirectDomains(
     if (series !== undefined) histories.push({ featureId: ddId, series });
     mintedOf.set(ddId, new Set(mintedEarlier.map((v) => v.id)));
   }
-  if (!changed) return root;
+  const domains = root.histories.filter(isOwnDirectDomain).map((h) => h.featureId);
+  // 直轄領を削らず、上位領域の外から境に接するだけの面とも、境の角を共有する（1 人目の直轄領の組み立てと同じ。B729）。
+  const shareCorners = (from: DomainProject): DomainProject =>
+    domains.reduce((project, ddId) => shareCornersOnBorder(project, ddId, new Set([childId]), calendar), from);
+  if (!changed) return shareCorners(root);
   // 削りで新しく採番した頂点（直轄領の辺と、はみ出した新しい面の辺の交点）を、新しい面の辺にも入れる（B324 の C-1。
   // 1 人目の直轄領を作る `materializeDirectDomainOverTime` と同じ 1 本）。削りで直轄領が引かなくなった頂点のうち、
   // 兄弟の下位領域がまだ引いていて新しい面の辺の途中に乗るもの（前に入れた交点）も、新しい面に入れる。
@@ -408,7 +412,7 @@ function carveDirectDomains(
       into: childId,
     });
   }
-  return carved;
+  return shareCorners(carved);
 }
 
 /**
