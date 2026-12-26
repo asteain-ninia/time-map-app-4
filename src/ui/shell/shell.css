@@ -1442,7 +1442,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 }
 
 .ledger__name[aria-pressed='true'] .ledger__qualifier {
-  color: #e6f0ff;
+  color: #fff;
 }
 
 .ledger__done {
@@ -1804,7 +1804,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 }
 
 .jump-palette__item[aria-pressed='true'] .jump-palette__item-note {
-  color: #e6f0ff;
+  color: #fff;
 }
 
 .jump-palette__empty,
