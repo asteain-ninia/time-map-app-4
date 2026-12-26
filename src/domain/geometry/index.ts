@@ -76,6 +76,7 @@ export {
   intersection,
   settledDifference,
   settledIntersection,
+  settledUnion,
   multiPolygonFromRing,
 } from './boolean-ops';
 
