@@ -267,6 +267,24 @@ describe('carryVertexDeleteIntoLaterAnchors（より新しい年の歴史の錨�
       expect(applyVertexDeleteCarry(joined, carriesOf(split, WEST, V))).toBe(joined);
     });
 
+    it('なくなった飛び地が、元の頂点を 1 つも引かない形に削られている錨でも、描き直した形として止まる（B670）', () => {
+      const all = [...SQUARE, ...verts([['e0', 50, 0], ['e1', 60, 0], ['e2', 60, 10], ['e3', 50, 10], ['n0', 55, 0], ['n1', 60, 5], ['n2', 55, 10], ['n3', 50, 5]])];
+      const EX = ['e0', 'e1', 'e2', 'e3'];
+      const whole = leaf([ring('r-out', ['a0', 'a1', 'a2', 'a3']), ring('r-ex', EX)]);
+      const trimmed = leaf([ring('r-out', ['a0', 'a1', 'a2', 'a3']), ring('r-new', ['n0', 'n1', 'n2', 'n3'])]);
+      const s = series([{ year: 1300, features: [trimmed], vertices: all }, { year: 1500, features: [whole], vertices: all }]);
+      expect(applyVertexDeleteCarry(s, carriesOf(whole, EX, all))).toBe(s);
+    });
+
+    it('穴の中の飛び地がなくなったとき、その飛び地が無い錨は、外周が囲んでいても止まらずに飛ばす', () => {
+      const all = [...SQUARE, ...verts([['h0', 2, 2], ['h1', 2, 18], ['h2', 18, 18], ['h3', 18, 2], ['n0', 5, 5], ['n1', 9, 5], ['n2', 5, 9]])];
+      const frame = [outer(['a0', 'a1', 'a2', 'a3']), hole('r-h', ['h0', 'h1', 'h2', 'h3'])];
+      const island = createTerritoryRing(asRingId('r-n'), ids(['n0', 'n1', 'n2']), asRingId('r-h'));
+      const [without, within] = [leaf(frame), leaf([...frame, island])];
+      const s = series([{ year: 1300, features: [without], vertices: all }, { year: 1500, features: [within], vertices: all }]);
+      expect(listsOf(applyVertexDeleteCarry(s, carriesOf(within, ['n0'], all)))[1]).toBe('1500: a0 a1 a2 a3 / h0 h1 h2 h3');
+    });
+
     it('その角を別の位置に持つ錨では止まり、その先の錨にも反映しない', () => {
       const split = leaf([ring('r-out', EAST), ring('r-new', WEST)]);
       const moved = V.map((v) => (v.id === asVertexId('a0') ? createVertex(v.id, { lon: -3, lat: -3 }) : v));

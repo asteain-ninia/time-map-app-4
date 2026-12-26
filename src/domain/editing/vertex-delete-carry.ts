@@ -76,6 +76,8 @@ export interface RemovedFromRing {
   readonly inside: () => Land | undefined;
   /** T の削除の後も、外した頂点を引いている輪。 */
   readonly stillCiting: ReadonlySet<RingId>;
+  /** T の削除の後の地物の、全部の輪。 */
+  readonly left: ReadonlySet<RingId>;
 }
 
 /** 輪 1 つの形: 頂点の番号と座標（体が引けない頂点は undefined）の並びと、世界を一周する輪なら内側の極。 */
@@ -128,16 +130,19 @@ const removedFrom = (ring: Ring, vertexIds: readonly VertexId[], beforeStore: Ve
   vertexIds,
   inside: () => insideOfRing(ring, beforeStore.byId),
   stillCiting: new Set(ringsCiting(after, vertexIds).map((r) => r.id)),
+  left: new Set(ringsOf(after).map((r) => r.id)),
 });
 
 /**
- * より新しい年の錨の地物 `feature` の輪のうち、T の輪 `from` とは id が違っても、同じ土地を囲むと読む輪（このモジュールの
- * 頭の決まり）。1 つの輪が分かれた片どうしが頂点で触れていると、2 つ以上になる。
+ * より新しい年の錨の輪 `rings` のうち、T の輪 `from` とは id が違っても、同じ土地を囲むと読む輪（このモジュールの頭の
+ * 決まり）。1 つの輪が分かれた片どうしが頂点で触れていると、2 つ以上になる。T で外した頂点を引いていない輪は、T の削除の
+ * 後には無い id の輪だけを見る（なくなった飛び地を囲む外周は、同じ土地の輪ではない）。
  */
-const ringsOnSameLand = (feature: Feature, from: RemovedFromRing, store: VertexStore): readonly RingId[] =>
-  ringsCiting(feature, from.vertexIds)
+const ringsOnSameLand = (rings: readonly Ring[], from: RemovedFromRing, store: VertexStore): readonly RingId[] =>
+  rings
     .filter((r) => {
       if (r.kind !== from.kind || from.stillCiting.has(r.id)) return false;
+      if (from.left.has(r.id) && !from.vertexIds.some((id) => r.vertexIds.includes(id))) return false;
       const [was, now] = [from.inside(), insideOfRing(r, store.byId)];
       return was !== undefined && now !== undefined && landsShareLand(was, now);
     })
@@ -193,7 +198,7 @@ function removeVertex(feature: Feature, carry: DeletedVertexCarry, store: Vertex
   const ringIds =
     from === undefined || ringsCiting(feature, [carry.id]).some((r) => r.id === from.id)
       ? [from?.id]
-      : ringsOnSameLand(feature, from, store);
+      : ringsOnSameLand(ringsCiting(feature, [carry.id]), from, store);
   const targets = ringIds.map((ringId) => ({ vertexId: carry.id, ...(ringId === undefined ? {} : { ringId }) }));
   let current = feature;
   for (const target of targets) {
@@ -231,7 +236,7 @@ function removeFromEntry(
       const result = deleteWholeRing(current, copy?.id ?? vanished.id);
       if (result === undefined) {
         // その輪がこの錨に無い。この錨は変えずに、次の錨へ進む。同じ土地を囲む別の id の輪があれば、描き直した形なので止まる。
-        if (ringsOnSameLand(current, vanished, snapshot.vertices).length > 0) carrying.delete(carry);
+        if (ringsOnSameLand(ringsOf(current), vanished, snapshot.vertices).length > 0) carrying.delete(carry);
         continue;
       }
       const removedIds = new Set(result.selection.removedRingIds);
