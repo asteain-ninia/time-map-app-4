@@ -19,7 +19,7 @@ import {
   parseBackupFileName,
   type BackupFileStat,
 } from '../io/backup';
-import { appPrefsWriteFailedMessage } from '../io/app-prefs';
+import { appPrefsWriteFailedMessage, type AppPrefsFileWriteResult } from '../io/app-prefs';
 import { loadTmapBytes } from '../io/load';
 import { saveTmap, type SaveEnv } from '../io/save';
 import { SHELL_IO_STRINGS } from '../io/strings';
@@ -256,7 +256,7 @@ export interface IpcDeps {
    */
   readonly readAppPrefs: () => Promise<AppPrefs>;
   /** 書き込みの成否を返す（増分 8D の手直し）。書き込めなかった設定値は有効にしない。 */
-  readonly writeAppPrefs: (patch: Partial<AppPrefs>) => Promise<AppPrefsWriteResult>;
+  readonly writeAppPrefs: (patch: Partial<AppPrefs>) => Promise<AppPrefsFileWriteResult>;
   /**
    * FR-107 終了確認ブリッジ: レンダラーから届く終了確認判定（{@link CloseVerdict} 形の生のペイ
    * ロード）を受け取る口である。合成ルートで終了ガードのハブ（`close-guard.ts`）に紐づける。
@@ -918,25 +918,36 @@ export async function handleWriteAppPrefs(
   deps: IpcDeps,
   patch: Partial<AppPrefs>,
 ): Promise<AppPrefsWriteResult> {
-  let result: AppPrefsWriteResult;
+  let result: AppPrefsFileWriteResult;
   try {
     result = await deps.writeAppPrefs(patch);
   } catch (error) {
-    result = {
-      ok: false,
-      prefs: await handleReadAppPrefs(deps),
-      message: appPrefsWriteFailedMessage(error),
-    };
+    result = { ok: false, prefs: await handleReadAppPrefs(deps), error };
   }
+  if (!result.ok) return prefsWriteFailed(deps, result.prefs, result.error);
   // 増分 8D: 自動保存の間隔と世代数は、書き込みと同時に適用する（設定の［適用］）。
   // 適用経路はここだけにする。レンダラーが別途 `configureAutoSave` を呼ぶ構成にすると、
   // 保存した値と適用中の値の経路が 2 つに分かれるためである。
   // 修正として、書き込みが成功し、かつ自動保存の 2 項目を更新した場合に限り適用する。
   // 初回ガイドの「今後表示しない」の変更で自動保存のタイマーを再設定しないようにするためである。
-  if (result.ok && touchesAutoSave(patch)) {
+  if (touchesAutoSave(patch)) {
     deps.applyAutoSaveConfig(autoSaveConfigOf(result.prefs));
   }
   return result;
+}
+
+/**
+ * 設定を書き込めなかったときの応答。画面には日本語の理由だけを返し、元のエラーの文は診断ログに残す
+ * （保存の {@link saveWriteFailed} と同じ形）。応答を遅らせないため、ログの書き込みは待たない。
+ */
+function prefsWriteFailed(deps: IpcDeps, prefs: AppPrefs, error: unknown): AppPrefsWriteResult {
+  void handleAppendLog(deps, {
+    level: 'error',
+    message: SHELL_MAIN_STRINGS.logPrefsWriteFailed,
+    recordedAtMs: deps.saveEnv.now(),
+    context: { cause: errorText(error) },
+  });
+  return { ok: false, prefs, message: appPrefsWriteFailedMessage(error) };
 }
 
 /**

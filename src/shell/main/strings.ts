@@ -43,4 +43,6 @@ export const SHELL_MAIN_STRINGS = {
 
   // --- 設定（ipc-handlers.ts） ---
   prefsWriteRefused: '設定を書き込めませんでした。',
+  /** 設定の書き込みに失敗したとき、元のエラーの文を添えて診断ログにだけ書く。 */
+  logPrefsWriteFailed: '設定の書き込みに失敗しました。',
 } as const;

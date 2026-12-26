@@ -97,4 +97,5 @@ export {
   writeAppPrefs,
   type AppPrefsFs,
   type AppPrefsEnv,
+  type AppPrefsFileWriteResult,
 } from './app-prefs';
