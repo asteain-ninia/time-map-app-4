@@ -1,0 +1,62 @@
+// 右サイドバー・時間軸・状態行の細かい見た目を、実際の画面の寸法で確かめる。
+// 単体（jsdom）は寸法を持たないので、切れ・重なり・折り返しはここで見る。
+
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
+
+import { expect, test, type Page } from '@playwright/test';
+
+import { history, leafTile } from '../src/domain/deletion/fixtures';
+import { serialize } from '../src/domain/persistence/index';
+import { buildTmap } from '../src/shell/io/tmap';
+import { buildEmptyProject } from '../src/ui/file-ops/save-context';
+
+import { jumpToYear, launchApp, leaveViewMode, loadProject, openPropertySection, resizeWindow } from './helpers';
+
+/** 紀元前 12000 年〜11000 年の歴史の錨と、一覧にスクロールバーが出る数の歴史の錨を持つ面 1 つ。 */
+async function openLongYears(page: Page): Promise<void> {
+  const a = leafTile('a', 0, 0, 20, 20);
+  const empty = buildEmptyProject();
+  const path = test.info().outputPath('long-years.gimoza');
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, buildTmap({
+    manifest: serialize({
+      ...empty,
+      uiSettings: { project: { ...empty.uiSettings!.project, timelineMinYear: -12000, timelineMaxYear: 13000 } },
+      histories: [
+        history('a', [
+          { year: -12000, end: -11000, features: [a.feature], vertices: a.vertices },
+          ...Array.from({ length: 30 }, (_, i) => (
+            { year: 1000 + i, end: 1001 + i, features: [a.feature], vertices: a.vertices }
+          )),
+        ]),
+      ],
+    }),
+    baseMapImage: new Uint8Array(),
+  }));
+  expect(await loadProject(page, path)).toBe('loaded');
+  await leaveViewMode(page);
+}
+
+async function selectA(page: Page): Promise<void> {
+  await page.getByTestId('feature-list-item-a').click();
+  await expect(page.getByTestId('property-title-name')).toBeVisible();
+}
+
+test('B940: 時間軸の左端の目盛りの字に、いまの年の縦線が重ならない', async () => {
+  const { app, page } = await launchApp();
+  try {
+    const gap = await page.evaluate(() => {
+      const axis = document.querySelector('[data-testid="rail-axis"]')!.getBoundingClientRect();
+      const label = document.querySelector('.rail__tick[data-align="left"] .rail__tick-label')!;
+      const range = document.createRange();
+      range.selectNodeContents(label);
+      return range.getBoundingClientRect().left - axis.left;
+    });
+    // いまの年が左端にあるとき、幅 2px の縦線は軸の左端から始まる。
+    await expect(page.getByLabel('時間軸スライダー')).toHaveValue('0');
+    expect(gap).toBeGreaterThanOrEqual(3);
+  } finally {
+    await app.close();
+  }
+});

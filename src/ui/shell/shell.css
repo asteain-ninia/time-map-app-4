@@ -2594,6 +2594,11 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   align-items: flex-start;
 }
 
+/* 左端のラベルは、同じ左端に来るいまの年の縦線（幅 2px）の右から書き始める（B940）。 */
+.rail__tick[data-align='left'] .rail__tick-label {
+  padding-left: 4px;
+}
+
 .rail__tick-mark {
   width: 1px;
   height: 5px;
