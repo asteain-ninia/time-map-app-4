@@ -6,7 +6,7 @@
 //
 //   npx vitest run src/domain/deletion/delete-prunes-vertices.test.ts
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createAnchor } from '../anchor';
 import { createAnchorEntry, resolveAt } from '../anchor-series';
@@ -154,5 +154,29 @@ describe('地物を消すと、誰も引かなくなった頂点の体も消え�
     const after = applyRepair(before, inc, REPAIR_OPTION.DropRingHierarchyFeature, calendar);
     expect(bodiesOf(after, 'F')).toEqual(['b1', 'b2', 's']);
     expect(bodiesOf(after, 'c')).toEqual(['c1', 'c2', 'x']);
+  });
+});
+
+describe('触らない錨（B177）', () => {
+  const survivor = (store: readonly Vertex[]) => {
+    const keep = historyOf('k', [leaf('k', undefined, ['k0', 'k1', 'k2'])], store);
+    const gone = historyOf('g', [leaf('g', undefined, ['g0', 'g1', 'g2'])], [body('g0', 0, 0), body('g1', 1, 0), body('g2', 0, 1)]);
+    return { keep, after: () => deleteFeatureFromHistories([gone, keep], fid('g'), calendar)?.histories[0] };
+  };
+  const cited = [body('k0', 5, 5), body('k1', 6, 5), body('k2', 5, 6)];
+
+  it('頂点の表が引く順のとおりなら、表を引き直さずに同じ系列を返す', () => {
+    const { keep, after } = survivor(cited);
+    const { byId } = keep.series.entries[0]!.anchor.snapshot.vertices;
+    const get = vi.spyOn(byId, 'get');
+    expect(after()).toBe(keep);
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it('誰も引かない頂点が最後にある表と、並びの違う表は、引く順の表にする', () => {
+    for (const store of [[...cited, body('orphan', 9, 9)], [...cited].reverse()]) {
+      const vertices = survivor(store).after()?.series.entries[0]?.anchor.snapshot.vertices;
+      expect([...(vertices?.byId.values() ?? [])]).toEqual(cited);
+    }
   });
 });

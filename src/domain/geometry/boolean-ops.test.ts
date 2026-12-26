@@ -14,6 +14,7 @@ import {
   multiPolygonFromRing,
   settledDifference,
   settledIntersection,
+  settledUnion,
   union,
 } from './boolean-ops';
 import { POINT_LOCATION, pointInPolygon } from './predicates';
@@ -388,6 +389,32 @@ describe('B311 差分で引く側の一直線の元頂点を戻す', () => {
         expect(ok(differenceWithClipBoundary(a, q, []))).toEqual(normal);
       }
     }
+  });
+});
+
+describe('settledUnion: union が断る形でも和を答える（B641）', () => {
+  const face = (points: readonly (readonly [lon: number, lat: number])[]): GeoMultiPolygon =>
+    [[points.map(([lon, lat]) => c(lon, lat))]];
+  const landOf = (mp: GeoMultiPolygon): number =>
+    mp.reduce((sum, [outer, ...holes]) =>
+      sum + holes.reduce((land, hole) => land - Math.abs(planarRingSignedAreaX2(hole)) / 2, Math.abs(planarRingSignedAreaX2(outer!)) / 2), 0);
+  // `state` の角 (3,0) は、`province` の辺の途中にちょうど乗る。辺には、別の年の国境との交点が入っている。
+  const state = face([[0, 0], [3, 0], [3, 11], [0, 11]]);
+  const province = face([[6, 4], [3.8823529, 1.1764706], [2.6666667, -0.4444444], [0, -4], [12, -2]]);
+
+  it('角が相手の辺に触れるだけの 2 つの面を、触れ合う 2 つの片にする', () => {
+    expect(isOk(union(state, province))).toBe(false);
+    const result = settledUnion(state, province);
+    if (!isOk(result)) throw new Error('和を作れない');
+    expect(result.result).toHaveLength(2);
+    expect(landOf(result.result)).toBeCloseTo(landOf(state) + landOf(province), 5);
+  });
+
+  it('もともと自分と交わる面は、直した和を返さずに断る', () => {
+    const bowtie = face([[20, 0], [27, 3], [27, 0], [20, 3]]);
+    const beside = [...state, ...bowtie];
+    expect(isOk(union(beside, province))).toBe(false);
+    expect(isOk(settledUnion(beside, province))).toBe(false);
   });
 });
 

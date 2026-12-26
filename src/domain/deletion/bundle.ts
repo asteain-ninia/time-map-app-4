@@ -21,7 +21,7 @@ import { createSeriesResolver, withEntrySnapshot, type AnchorEntry } from '../an
 import { cutDormantDirectDomainRecords } from '../affiliation/direct-domain-records';
 import { dropVacatedAggregates, withAncestors } from '../affiliation/vacated-aggregates';
 import { scrubFeatureReferences, scrubReferencesToVanished } from '../affiliation/vanished-references';
-import { pruneVertexStore, type Feature } from '../feature';
+import { pruneVertexStore, referencedVertexIds, type Feature } from '../feature';
 import type { DomainId, FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import {
@@ -109,12 +109,23 @@ export interface HistoryDeletionOutcome {
   readonly survived: ReadonlySet<DomainId>;
 }
 
+/** `vertices` が、`features` の引く頂点だけを、引く順に 1 度ずつ持つか。重複して引く地物では、同じ中身でも偽になりうる。 */
+function citesInStoreOrder(vertices: VertexStore, features: readonly Feature[]): boolean {
+  const ids = vertices.byId.keys();
+  for (const feature of features) {
+    for (const id of referencedVertexIds(feature)) if (ids.next().value !== id) return false;
+  }
+  return ids.next().done === true;
+}
+
 /**
  * 触らない錨。地物はそのままで、頂点の体だけを、地物が引くものにする（B40）。落とす頂点が無く並びも同じなら、
  * 元の錨をそのまま返す。
  */
 function entryWithPrunedVertices(entry: AnchorEntry): AnchorEntry {
   const { features, vertices } = entry.anchor.snapshot;
+  // ほとんどの錨はここで済む（頂点の表を組み直さない。B177）。
+  if (citesInStoreOrder(vertices, features)) return entry;
   const pruned = pruneVertexStore(vertices, features);
   if (pruned.byId.size === vertices.byId.size) {
     const kept = pruned.byId.keys();

@@ -19,15 +19,13 @@ import { subtractAcrossSeam } from './subtract-across-seam';
 
 vi.mock('../geometry/index', async (importOriginal) => {
   const real = await importOriginal<typeof import('../geometry/index')>();
-  return {
-    ...real,
-    // 差分だけが断る（和・共通部分はそのまま）。
-    difference: () => ({
-      status: real.BOOLEAN_OP_STATUS.Rejected,
-      op: real.BOOLEAN_OP.Difference,
-      violations: [],
-    }),
-  };
+  const refused = () => ({
+    status: real.BOOLEAN_OP_STATUS.Rejected,
+    op: real.BOOLEAN_OP.Difference,
+    violations: [],
+  });
+  // 差分だけが、組み直しも含めて断る（和・共通部分はそのまま）。
+  return { ...real, difference: refused, settledDifference: refused };
 });
 
 const c = createCoordinate;

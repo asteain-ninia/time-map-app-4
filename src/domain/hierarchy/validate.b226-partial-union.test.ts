@@ -15,8 +15,8 @@ import { mergePairwise } from './resolve-shape';
 const calls=vi.hoisted(()=>({n:0}));
 vi.mock('../geometry/boolean-ops',async(importOriginal)=>{
   const actual=await importOriginal<typeof import('../geometry/boolean-ops')>();
-  return {...actual,union:(a:GeoMultiPolygon,b:GeoMultiPolygon)=>{
-    calls.n++;return actual.union(a,b);
+  return {...actual,settledUnion:(a:GeoMultiPolygon,b:GeoMultiPolygon)=>{
+    calls.n++;return actual.settledUnion(a,b);
   }};
 });
 

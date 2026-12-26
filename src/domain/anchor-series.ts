@@ -508,10 +508,10 @@ function remember(
 // 後の年ごとに 1 本ずつ書く所（重なりの解決）で、書くたびに全部の錨を並べ直さずに済ませる。持つのは真偽だけ。
 const normalProofs = new WeakMap<readonly AnchorEntry[], WeakMap<Calendar, boolean>>();
 
-/** {@link normalizeSeries} を通しても何も変わらない、長い系列か。短い系列は確かめずに偽を返す。 */
+/** {@link normalizeSeries} を通しても何も変わらないか。短い系列の判定はその場限り。 */
 function isProvenNormal(entries: readonly AnchorEntry[], calendar: Calendar): boolean {
-  if (entries.length < ORDER_PROOF_MIN_ENTRIES) return false;
-  const known = normalProofs.get(entries)?.get(calendar);
+  const long = entries.length >= ORDER_PROOF_MIN_ENTRIES;
+  const known = long ? normalProofs.get(entries)?.get(calendar) : undefined;
   if (known !== undefined) return known;
   const starts = entries.map((e) => normalize(e.start, calendar));
   const normal =
@@ -528,8 +528,10 @@ function isProvenNormal(entries: readonly AnchorEntry[], calendar: Calendar): bo
         (next === undefined || compareNormalized(e, next) <= 0)
       );
     });
-  remember(normalProofs, entries, calendar, normal);
-  if (normal) remember(startOrders, entries, calendar, true);
+  if (long) {
+    remember(normalProofs, entries, calendar, normal);
+    if (normal) remember(startOrders, entries, calendar, true);
+  }
   return normal;
 }
 
@@ -587,7 +589,7 @@ export function resolveAt(
  * 並びの壊れた系列は undefined（呼び手が全部の錨を見る）。
  */
 export function positionAfter({ entries }: AnchorSeries, time: TimePoint, calendar: Calendar): number | undefined {
-  if (!isProvenNormal(entries, calendar)) return undefined;
+  if (entries.length < ORDER_PROOF_MIN_ENTRIES || !isProvenNormal(entries, calendar)) return undefined;
   return lastStartAtOrBefore((i) => normalize(entries[i]!.start, calendar), entries.length, normalize(time, calendar)) + 1;
 }
 
@@ -756,7 +758,7 @@ export function applyPastEdit(
 }
 
 /**
- * {@link applyPastEdit} の、正規化しても変わらないと分かっている長い系列の書き方。替わるのは `baseTime` の錨 1 本
+ * {@link applyPastEdit} の、正規化しても変わらないと分かっている系列の書き方。替わるのは `baseTime` の錨 1 本
  * （と、挿したときに終わりが切られる 1 つ前の錨）だけなので、並べ直さずに配列の写しへ書く。答えは、書いた後に
  * {@link normalizeSeries} を通したものと同じで、書いた後の系列も正規化しても変わらない。
  */
@@ -780,8 +782,10 @@ function editNormalSeries(
     next.splice(index + 1, 0, createAnchorEntry(anchor, baseTime, present ? olderEnds : null));
     if (present && olderEnds !== null) next[index] = withEntryEnd(older, baseTime);
   }
-  remember(normalProofs, next, calendar, true);
-  remember(startOrders, next, calendar, true);
+  if (next.length >= ORDER_PROOF_MIN_ENTRIES) {
+    remember(normalProofs, next, calendar, true);
+    remember(startOrders, next, calendar, true);
+  }
   return { entries: next };
 }
 
