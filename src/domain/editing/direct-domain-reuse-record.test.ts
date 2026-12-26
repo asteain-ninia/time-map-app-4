@@ -26,6 +26,7 @@ import {
   isDirectDomainLeaf,
   type Feature,
   type LeafFeature,
+  withLeafShape,
 } from '../feature';
 import { createIdGeneratorState } from '../id-generator';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
@@ -304,9 +305,18 @@ describe('使い回す直轄領の新しい区間の名前・色', () => {
 // 追加の後始末は、作り替える前に、既にある直轄領から新しい面を削る。新しい面が直轄領を覆い尽くす年の記録は
 // 無くなるので、その記録にだけあった改名と id を、作り替えが見失う形（GPT の審査）。
 describe('追加の後始末で、新しい面が直轄領の改名の後の記録を覆い尽くす', () => {
-  /** 2000 年に P の南半分（D と同じ形）へ X を描く。D の 2000〜2500 年の記録は無くなり、2500 年から北半分に現れる。 */
-  function settleCovering(): { readonly root: DomainProject; readonly settled: DomainProject } {
-    const x = rect('X', 'X', [0, 0, 40, 20], AUTO, { parentId: P });
+  /**
+   * 2000 年に P の南半分（D と同じ形）へ X を描く。D の 2000〜2500 年の記録は無くなり、2500 年から北半分に現れる。
+   * `splits` なら、X は北へ帯を伸ばし、北半分を東西に分ける。
+   */
+  function settleCovering(splits = false): { readonly root: DomainProject; readonly settled: DomainProject } {
+    const south = rect('X', 'X', [0, 0, 40, 20], AUTO, { parentId: P });
+    const strip = [[25, 20], [25, 40], [15, 40], [15, 20]].map(([lon, lat], i) => createVertex(asVertexId(`strip${String(i)}`), { lon: lon!, lat: lat! }));
+    const vertices = splits ? [...south.vertices.slice(0, 3), ...strip, south.vertices[3]!] : south.vertices;
+    const x = {
+      feature: withLeafShape(south.feature, createShape([createTerritoryRing(asRingId('r-X'), vertices.map((v) => v.id))])),
+      vertices,
+    };
     const [p] = parentAndRenamedDirectDomain();
     // 改名の後の記録の輪の id は、時刻 0 の採番が 1 つ目に出す形。
     const renamed = renamedD();
@@ -343,13 +353,24 @@ describe('追加の後始末で、新しい面が直轄領の改名の後の記�
   });
 
   it('2500 年からの区間に新しく振る輪の id は、同じ確定で消えた記録の id を使わない', () => {
-    const { root, settled } = settleCovering();
+    const { root, settled } = settleCovering(true);
     const d = featureAtYear(settled, D, 2500);
     expect(d?.kind).toBe('leaf');
     if (d?.kind !== 'leaf') return;
-    // 新しい区間の輪の id は、編集の前のどの id とも違う。
+    // 東西の片の片方は元の面の輪の id を引き継ぎ、もう片方の新しい id は、編集の前のどの id とも違う。
     const before = collectRawIds(root);
-    expect(d.shape.rings.map((r) => String(r.id)).filter((id) => before.has(id))).toEqual([]);
+    expect(d.shape.rings).toHaveLength(2);
+    expect(d.shape.rings.map((r) => String(r.id)).filter((id) => before.has(id))).toEqual(['r-P']);
+  });
+
+  it('2500 年からの区間は、角を共有するだけで別の土地を囲む 1500 年の輪の id を引き継がない（B683）', () => {
+    const { settled } = settleCovering();
+    const ringsAtYear = (year: number): string[] => {
+      const d = featureAtYear(settled, D, year);
+      return d?.kind === 'leaf' ? d.shape.rings.map((r) => String(r.id)) : [];
+    };
+    expect(ringsAtYear(1500)).toEqual(['r-D']);
+    expect(ringsAtYear(2500)).toEqual(['r-P']);
   });
 
   it('直轄領が 2 つあり、削った後に使い回す相手が変わっても、選んだ直轄領の消えた記録の改名を引く（GPT の審査）', () => {

@@ -434,7 +434,7 @@ export function applyResolutionAt(
       referencedVertexBodies(adjust, vertices),
       ...enclosingDirectDomains(byId, adjustId).map((dd) => referencedVertexBodies(dd, vertices)),
     ];
-    const prior = priorRingsOf(adjust.shape, (id) => getVertex(vertices, id)?.coordinate);
+    const prior = priorRingsOf(adjust.shape, vertices.byId);
     yield;
     const built = shapeFromLand(subtracted.land, nextVertexId, nextRingId, candidates, prior);
     if (built === undefined) return undefined;

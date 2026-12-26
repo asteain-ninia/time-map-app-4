@@ -247,7 +247,7 @@ export function assembleDrillProposal(input: AssembleAnyDrillInput): DrillEditPr
   const newKeys = new Set<string>(newPoints.map(pieceCoordKey));
   const existing = buildDrillSeed(groups, newKeys, input.reusable ?? REUSE_ALWAYS);
   const pool = createVertexPool();
-  const prior = priorRingsOf(target.shape, (id) => store.byId.get(id)?.coordinate);
+  const prior = priorRingsOf(target.shape, store.byId);
   const [builtHoled, builtNew] = 'world' in geometry
     ? [
         buildWorldPieceShape(geometry.world.holedOriginal, ids, pool, existing, prior),

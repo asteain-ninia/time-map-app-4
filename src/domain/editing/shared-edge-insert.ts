@@ -27,6 +27,7 @@ import {
   insertCollinearVertex,
   insertSeamsIntoSnapshot,
   liesMidWay,
+  runsAlongEdge,
   storeHoldsAny,
   vertexIdLists,
   type CollinearEdge,
@@ -37,6 +38,8 @@ import {
 import type { FeatureHistory } from '../persistence/serialize';
 import { anchorFor, snapshotOrEmpty, carryIntoLaterAnchors } from './anchor-write';
 import type { SnapMark } from '../snap-mark';
+
+export { runsAlongEdge };
 
 /**
  * 辺に足した頂点を、**同じ辺（両端の id が続けて並ぶ辺。向きは問わない）を引いている
@@ -438,10 +441,7 @@ export function shareAlongBorders<T extends readonly FeatureHistory[]>(
           if (i < 0 || !takes(ring.vertexIds[i]!, ring.vertexIds[(i + 1) % ring.vertexIds.length]!)) continue;
           const [start, end] = [getVertex(store, ring.vertexIds[i]!)!, getVertex(store, ring.vertexIds[(i + 1) % ring.vertexIds.length]!)!];
           const way = wayOfShortRingEdge(ring, i, store);
-          const alongBorder = neighbours.some(({ coordinate }) =>
-            [start, end].some((v) => samePointAcrossSeam(v.coordinate, coordinate) || liesMidWay(v.coordinate, vertex.coordinate, coordinate, undefined)) ||
-            liesMidWay(coordinate, start.coordinate, end.coordinate, way));
-          if (!alongBorder) continue;
+          if (!runsAlongEdge(vertex, neighbours, { start, end, way })) continue;
           const edge = { startVertexId: start.id, endVertexId: end.id, way };
           const next = insertVertexIntoAreaEdge(histories, edge, vertex, at, calendar, marks, mint);
           if (!breaksRingHierarchy(histories, next, calendar)) histories = next;
