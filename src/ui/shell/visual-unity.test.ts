@@ -359,6 +359,9 @@ describe('メニューの中身（教訓 5.105）', () => {
     const list = ruleBody('.menubar__items');
     expect(decl(list, 'position')).toBe('fixed');
     expect(decl(list, 'top')).toBe('var(--shell-appbar-h)');
+    // 項目の多いメニューが、低い窓の下へはみ出して押せなくならない。
+    expect(decl(list, 'max-height')).toBe('calc(100vh - var(--shell-appbar-h) - 4px)');
+    expect(decl(list, 'overflow-y')).toBe('auto');
   });
 });
 

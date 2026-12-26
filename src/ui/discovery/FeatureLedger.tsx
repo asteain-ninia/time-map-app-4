@@ -1780,8 +1780,11 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
           : {})}
         onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
         onKeyDown={(e) => {
-          // 通史では、見えている先頭の行へ移る。行の中の矢印は、行が先に受ける。
-          if (e.target === e.currentTarget) historyArrow(e, Math.ceil(e.currentTarget.scrollTop / LEDGER_ROW_HEIGHT) - 1);
+          // 通史では、↓ は全体が見えている先頭の行へ、↑ はそのすぐ上の行へ移る（途中で切れて見えている行があれば、
+          // その行）。行の中の矢印は、行が先に受ける。画面の拡大率による 1px 未満の端数は、行の境目とみなす。
+          if (e.target !== e.currentTarget) return;
+          const firstVisible = Math.max(0, Math.ceil((e.currentTarget.scrollTop - 1) / LEDGER_ROW_HEIGHT));
+          historyArrow(e, e.key === 'ArrowUp' ? firstVisible : firstVisible - 1);
         }}
       >
         <div

@@ -208,7 +208,7 @@ describe('残す面を選ぶ画面', () => {
     const { result, labels } = choosing(root, slanted, false);
     const pieces = result.pieces!.map(confirmedArea);
     const view = render(createElement(InheritorModal, {
-      pieces, smallestIndex: 0, selectedIndex: 0, onSelect: () => undefined, onConfirm: () => undefined, onCancel: () => undefined,
+      pieces, smallestIndex: 0, selectedIndex: 0, onSelect: () => undefined, onConfirm: () => undefined, onCancel: () => undefined, onBack: () => undefined,
     }));
     const lands = landsOf(split(root, slanted, false) as DomainRoot);
     lands.forEach((land, k) => {

@@ -703,6 +703,10 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 .menubar__items {
   position: fixed;
   top: var(--shell-appbar-h);
+  /* 「表示」は 20 行で約 570px あり、最小の窓（800×600）では下へはみ出す。中でスクロールする。 */
+  box-sizing: border-box;
+  max-height: calc(100vh - var(--shell-appbar-h) - 4px);
+  overflow-y: auto;
   list-style: none;
   margin: 0;
   padding: 4px 0;
