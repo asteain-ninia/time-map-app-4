@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 
 import type { CatalogEntry } from '../../../scripts/ui-text-catalog';
-import { buildSite, findSampleDir, OperationsSchema, screenNamesIn, type BuildInput } from './build';
+import { buildSite, findSampleDir, OperationsSchema, pageStills, screenNamesIn, type BuildInput } from './build';
 import { checkLinks, extractCssUrls, extractRefs, forbiddenRef, resolveExact, startServer } from './links';
 import { buildNameIndex, checkScreenNames, isKnownScreenName, loadRepoCatalog, visibleText } from './names';
 import { FONT_SWITCH, fillPlaceholders, markScreenNames, parseClock, relativeHref, renderLayout } from './render';
@@ -486,6 +486,21 @@ describe('組み立て', () => {
     expect(() => buildSite(input3)).toThrow('steps は動画のある節にだけ');
   });
 
+  it('ページの元が名指しする静止画を写し、無ければ失敗する', async () => {
+    const input = fixture();
+    put(input.siteDir, 'pages/rec.html', '<p>録画</p><img src="stills/page-a.png" alt="図">');
+    expect(() => buildSite(input)).toThrow('ページ pages/rec.html の静止画がありません');
+    put(input.stillDir, 'page-a.png', 'p');
+    const r = buildSite(input);
+    expect(r.files).toContain('stills/page-a.png');
+    const server = await startServer(input.outDir);
+    try {
+      expect((await checkLinks(input.outDir, server.origin, r.externalLinks)).problems).toEqual([]);
+    } finally {
+      await server.close();
+    }
+  });
+
   it('できている見本はリンク、無い見本は準備中。動画とファイルを写し、リンクが全部通る', async () => {
     const input = fixture();
     const r = buildSite(input);
@@ -650,6 +665,11 @@ describe('追跡しているページの元', () => {
         put(videoDir, `${s.video}.json`, logFor(s.steps ?? []));
       }
       if (s.still !== undefined) put(stillDir, s.still.file, '');
+    }
+    // ページの元が名指しする静止画も置く
+    const pagesDir = join(repoRoot, 'manual', 'site', 'pages');
+    for (const name of readdirSync(pagesDir)) {
+      for (const file of pageStills(readFileSync(join(pagesDir, name), 'utf8'))) put(stillDir, file, '');
     }
     const r = buildSite({
       siteDir: join(repoRoot, 'manual', 'site'),

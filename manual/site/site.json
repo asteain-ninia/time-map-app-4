@@ -6,6 +6,7 @@
     { "file": "recording.html", "nav": "録画について", "title": "録画について", "source": "pages/recording.html" },
     { "file": "samples.html", "nav": "見本の一覧", "title": "見本の一覧", "source": "pages/samples.html" },
     { "file": "operations.html", "nav": "操作", "title": "操作", "source": "pages/operations.html" },
+    { "file": "world-circling.html", "nav": "世界を一周する土地", "title": "世界を一周する土地", "source": "pages/world-circling.html" },
     { "file": "limits.html", "nav": "現在は表せない形", "title": "現在は表せない形", "source": "pages/limits.html" }
   ],
   "sampleListPage": "samples.html",
