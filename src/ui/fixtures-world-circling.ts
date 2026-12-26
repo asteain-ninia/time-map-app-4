@@ -41,6 +41,24 @@ export const N = 'north', S = 'south';
 export const circle = (lat: number, side: PoleSide): RingSpec => ({ at: [[0, lat], [120, lat], [-120, lat]], side });
 export const box = (west: number, south: number, east: number, north: number): RingSpec =>
   ({ at: [[west, south], [east, south], [east, north], [west, north]] });
+/** 斜めの海岸線に、辺か角で接する範囲（B660）。範囲の角は、海岸線の辺にちょうど乗るか、丸めで 1 目盛り未満ずれている。 */
+export const ALONG_COAST: readonly (readonly [string, Face, readonly LonLat[]])[] = [
+  [
+    '辺の途中から角まで沿う範囲',
+    face('A', { at: [[97, -47.5376], [145, -43.5845], [-163, -37], [-103, -34.4864], [-43, -38.2943], [17, -44]], side: S }),
+    [[396.10673, -65.88354], [481, -45.56105], [457, -47.5376]],
+  ],
+  [
+    '角が 1 つ辺に乗る範囲',
+    face('A', { at: [[77, -34], [177, -42.9333]], side: S }),
+    [[203, -42.03997], [149.68667, -77.22218], [168.74415, -45.33198]],
+  ],
+  [
+    '角が 1 つ、一周する穴の辺から 1 目盛り未満ずれた範囲',
+    face('A', { at: [[33.3, 33.8148], [43.3, 45]], side: N }, [{ at: [[0, 74.0926], [10, 79.0481]], side: N }]),
+    [[5.5087486, 76.8224604], [9.5785, 73.1466], [5.9686, 71.3577]],
+  ],
+];
 export const oneYear = (f: Face) => hist(String(f.feature.id), [{ year: 1000, features: [f.feature], vertices: f.vertices }]);
 export const landAt = (root: DomainRoot, id: string, year = 1000): WorldArea | undefined => {
   const f = featureByIdAt(root, Y(year), F(id));
