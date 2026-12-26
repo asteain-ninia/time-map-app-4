@@ -37,7 +37,7 @@ import { ADD_TOOL_KIND, type AddSnapshot } from '../../domain/add/index';
 import type { Camera, Viewport } from '../../render';
 import { DEFAULT_FILTER_STATE } from '../discovery/index';
 import type { DomainRoot } from '../consistency-context';
-import { F, project, Y } from '../fixtures-vanish-shape';
+import { aggOf, F, hist, project, Y } from '../fixtures-vanish-shape';
 import { box, circle, face, N, oneYear } from '../fixtures-world-circling';
 import { DEFAULT_DISPLAY_CONTROL } from '../state/session';
 
@@ -492,5 +492,53 @@ describe('createAddSnapPorts — 世界を一周する輪郭を持つ国の内�
     const ports = portsOf(A, child);
     expect(ports.terminalAt({ lon: -90, lat: 70 })).toBeNull();
     expect(ports.facesContaining([{ lon: 20, lat: 70 }])).toEqual([F('B'), F('A')]);
+  });
+});
+
+// B725: 隣の国との境の上の点は、両方の国の線の上にある。片方の国だけを見ると、もう片方の国の中に描いた形の既定が消える。
+describe('createAddSnapPorts — 隣の国との境の角を使って描いた形（B725）', () => {
+  type Points = readonly (readonly [number, number])[];
+  const LEFT = face('L', { at: [[-40, 0], [0, 0], [0, 30], [-40, 30]] });
+  const RIGHT = face('R', { at: [[0, 0], [40, 0], [40, 30], [0, 30]] });
+  const facesOf = (faces: readonly Parameters<typeof oneYear>[0][], points: Points, aggregates: readonly string[] = []) => {
+    const above = aggregates.map((id) => hist(id, [{ year: 1000, features: [aggOf(id)], vertices: [] }]));
+    const ctx: AddSnapContext = {
+      root: project([...above, ...faces.map(oneYear)]),
+      time: Y(1000),
+      displayControl: DEFAULT_DISPLAY_CONTROL,
+      filter: DEFAULT_FILTER_STATE,
+      snap: { enabled: true, vertex: true, tolerancePx: 12 },
+    };
+    return createAddSnapPorts({ readContext: () => ctx, readCamera: () => null })
+      .facesContaining(points.map(([lon, lat]) => ({ lon, lat })));
+  };
+  const IN_LEFT: Points = [[0, 0], [0, 30], [-20, 30], [-20, 0]];
+  const IN_RIGHT: Points = [[0, 0], [20, 0], [20, 30], [0, 30]];
+
+  it.each([['左国が先', [LEFT, RIGHT]], ['右国が先', [RIGHT, LEFT]]])('描いた側の国を返す（%s）', (_, faces) => {
+    expect(facesOf(faces, IN_LEFT)).toEqual([F('L')]);
+    expect(facesOf(faces, IN_RIGHT)).toEqual([F('R')]);
+    // 境の角を最後に置いても、内側の点が混ざっても同じ。
+    expect(facesOf(faces, [[-20, 30], [-20, 0], [0, 0], [0, 30]])).toEqual([F('L')]);
+    expect(facesOf(faces, [[0, 0], [0, 30], [-20, 15]])).toEqual([F('L')]);
+  });
+
+  it('両方の国に当てはまる形では、後に描かれる国を先に返す', () => {
+    const onBorder: Points = [[0, 0], [0, 10], [0, 30]];
+    expect(facesOf([LEFT, RIGHT], onBorder)).toEqual([F('R'), F('L')]);
+    expect(facesOf([RIGHT, LEFT], onBorder)).toEqual([F('L'), F('R')]);
+  });
+
+  it('両方の国にまたがる形では、どちらの国も返さない', () => {
+    expect(facesOf([LEFT, RIGHT], [[0, 0], [20, 0], [-20, 30]])).toEqual([]);
+  });
+
+  it('隣り合う州の境の角を使った形は、描いた側の州、上位領域の順に返す', () => {
+    const child = (id: string, west: number) =>
+      face(id, { at: [[west, 0], [west + 20, 0], [west + 20, 30], [west, 30]] }, [], [], { parent: 'P' });
+    const root = [child('A', -40), child('B', -20), RIGHT];
+    expect(facesOf(root, [[-20, 0], [-20, 30], [-30, 30], [-30, 0]], ['P'])).toEqual([F('A'), F('P')]);
+    // 2 つの州にまたがる形は、上位領域だけになる。右国との境の角を含んでも同じ。
+    expect(facesOf(root, [[0, 0], [0, 30], [-30, 15]], ['P'])).toEqual([F('P')]);
   });
 });
