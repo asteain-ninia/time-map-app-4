@@ -92,6 +92,11 @@ export interface UseMergeToolOptions<S> {
   /** Host commit handler (教訓 5.11): swap state + re-resolve selection to the result. */
   readonly onCommitted?: (result: ProcessResult<S>, snapshot: MergeProposal) => void;
   /**
+   * 記録する前に確認が要るなら、確認を出して真を返す（B655）。真なら対象を選んだまま確定を押す前へ戻り、答えが
+   * 確定なら `commit` が走る。
+   */
+  readonly askBeforeCommit?: (result: ProcessResult<S>, commit: () => void) => boolean;
+  /**
    * Host conflict handler (FR-62): open the conflict-resolution flow. `resume` は、重なりの解決を
    * やめたときに宿主が呼ぶ口（B491）。結合のダイアログの［キャンセル］（{@link UseMergeToolActions.cancelChoose}）
    * と同じ所、つまり対象を選んだままダイアログを開く前へ戻る。
@@ -235,6 +240,7 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
   const liveRevision = options.liveRevision;
   const resolveRecordedFeatures = options.resolveRecordedFeatures;
   const onCommitted = options.onCommitted;
+  const askBeforeCommit = options.askBeforeCommit;
   const onConflicts = options.onConflicts;
   const onCancelled = options.onCancelled;
 
@@ -419,21 +425,28 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
       const proposal: MergeProposal = result.proposal;
       const editProposal = toMergeEditProposal(proposal, at);
       const processResult = startProcess(editProposal);
+      // 確定を押す前へ戻る。対象とダイアログの選択は残す。
+      const resume = (): void => {
+        setFlow(MERGE_FLOW.Selecting);
+        setCarriedChoice({
+          parentDecision,
+          propertyDecision,
+          directDomainNameOverride: options?.directDomainNameOverride,
+        });
+      };
       switch (processResult.status) {
-        case PROCESS_STATUS.Committed:
-          onCommitted?.(processResult, editProposal.snapshot);
-          reset(MERGE_FLOW.Selecting); // re-arm fresh for another merge (教訓 5.2).
+        case PROCESS_STATUS.Committed: {
+          const commit = (): void => {
+            onCommitted?.(processResult, editProposal.snapshot);
+            reset(MERGE_FLOW.Selecting); // re-arm fresh for another merge (教訓 5.2).
+          };
+          if (askBeforeCommit?.(processResult, commit) === true) resume();
+          else commit();
           return;
+        }
         case PROCESS_STATUS.ConflictsPending:
           setFlow(MERGE_FLOW.ConflictPaused);
-          onConflicts?.(processResult, editProposal, () => {
-            setFlow(MERGE_FLOW.Selecting);
-            setCarriedChoice({
-              parentDecision,
-              propertyDecision,
-              directDomainNameOverride: options?.directDomainNameOverride,
-            });
-          });
+          onConflicts?.(processResult, editProposal, resume);
           return;
         case PROCESS_STATUS.Rejected:
           setMessage(processResult.message);
@@ -451,6 +464,7 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
       reusableVertex,
       startProcess,
       onCommitted,
+      askBeforeCommit,
       onConflicts,
       reset,
       refuseCommit,
