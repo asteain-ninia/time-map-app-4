@@ -1540,7 +1540,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
             <div className="property-panel__absent" data-testid="property-absent">
               <div className="property-panel__head" data-testid="property-panel-head">
                 <div className="property-panel__title">
-                  <span className="property-panel__name" data-testid="property-title-name">
+                  <span className="property-panel__name" data-testid="property-title-name" title={absentName}>
                     {absentName}
                   </span>
                 </div>
@@ -1577,7 +1577,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
                 1 行分も残らないときだけ、本文と一緒にスクロールする（`usePanelScroll`）。 */}
             <div className="property-panel__head" data-testid="property-panel-head">
               <div className="property-panel__title">
-                <span className="property-panel__name" data-testid="property-title-name">
+                <span className="property-panel__name" data-testid="property-title-name" title={shownName(feature)}>
                   {shownName(feature)}
                 </span>
                 <span className="property-panel__kind" data-testid="property-title-kind">
