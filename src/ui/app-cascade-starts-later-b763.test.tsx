@@ -69,12 +69,16 @@ describe('下位領域の最初の年が無くなって、上位領域が後の�
     expect(app.text('statusbar-result')).not.toContain('終了');
   });
 
-  it('開始年を後ろへ動かした保存の結果の文', async () => {
+  it('開始年を後ろへ動かした保存の、確認と結果の文', async () => {
     const app = await opened();
     act(() => {
       fireEvent.change(screen.getByTestId('anchor-interval-start-anchor-a-0-year'), { target: { value: '1100' } });
     });
     await app.click('save-button');
+    expect(app.text('interval-save-impact-cascaded')).toContain(
+      '集約地物「国」は下位領域がなくなるため、1000年からは存在しなくなり、1100年から始まります',
+    );
+    await app.click('interval-save-impact-confirm');
     expect([existsAt(app, 1050), existsAt(app, 1100)]).toEqual([false, true]);
     expect(app.text('statusbar-result')).toContain('下位領域がなくなった「国」は、1000年からは存在しなくなり、1100年から始まります。');
     expect(app.text('statusbar-result')).not.toContain('終了');

@@ -4891,6 +4891,9 @@ it('B355(5): 下位領域のない錨ではなく、地物が地図に戻る年�
   await app.click('anchor-interval-summary-anchor-d-1');
   fireEvent.change(screen.getByTestId('anchor-interval-start-anchor-d-1-year'), { target: { value: '2500' } });
   await app.click('save-button');
+  // n は 1500〜2000 年に存在しなくなるので、［保存］の前に確認が出る（B765）。
+  expect(app.text('interval-save-impact-cascaded')).toContain(PROPERTY_STRINGS.endHereImpactCascadedReturns('agg-n', '2000年'));
+  await app.click('interval-save-impact-confirm');
   expect(featureByIdAt(app.store.getState().domain, timePointYear(1500), fid('n'))).toBeUndefined();
   await app.moveTo(900);
   act(() => app.store.getState().setActiveFeature(fid('n')));
