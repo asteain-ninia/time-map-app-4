@@ -487,6 +487,20 @@ describe('直轄領と下位領域の境の途中に、前からある角が乗�
     expect(loadIssues(moved)).toEqual([]);
   });
 
+  // D も国の角 p1 を引き、C と重なる。先に D を追加し、C を残して D を削る。
+  it.each([
+    ['国の角の所で重なる', [['p1', 6, 0], ['d1', 9, 0], ['d2', 9, 3], ['d3', 6, 3]] as const],
+    ['国の角から離れた所で重なる', [['p1', 6, 0], ['d1', 5, 2], ['d2', 7, 4.5], ['d3', 7, 5], ['d4', 4, 5], ['d5', 4, 2]] as const],
+  ])('重なる兄弟を削った後も、残した下位領域と直轄領が国の角を共有する: %s', (_, corners) => {
+    const D = asFeatureId('D');
+    const one = addSnapped(project([history('P', 1000, parent)]), faceWithIds('D', corners, 1000, P), 1000, [['p1', 'P']]);
+    const s = addResolving(one, face('C', [[6, -3], [12, -3], [12, 5], [6, 5]], 1000, P), 1000, C, D);
+    const kept = at(s, 1000).find((f) => f.id === C) as LeafFeature;
+    expect(kept.shape.rings.flatMap((r) => r.vertexIds.map(String))).toContain('p1');
+    expect(seams(s)).toEqual([]);
+    expect(loadIssues(s)).toEqual([]);
+  });
+
   it('国の境が後の年に動いていても、2 人目の追加で直轄領との重なりのダイアログが出ない', () => {
     // 1800 年に国の角 p3 が動く。1700 年の境と D の辺の交点を目盛りへ丸めた分だけ、1800 年の直轄領と D が重なっていた。
     const shape = (corner: Corner): readonly Corner[] => [[3.5, 6.9], [-1.3, 9.1], [-6.7, -1.1], corner, [5.6, -7.4]];

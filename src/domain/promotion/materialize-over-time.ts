@@ -191,7 +191,7 @@ export function splitHistoryAt(
  * `targetId` の子孫（どこかの錨で `targetId` を上位領域と書く地物と、そのまた下位領域、…）の id。
  * 年を問わず全部の錨から集める（候補の年を拾うため。その年に本当に子孫かは `directChildrenAt` が見る）。
  */
-function descendantIdsEver(project: HistoriesHolder, targetId: FeatureId): ReadonlySet<FeatureId> {
+export function descendantIdsEver(project: HistoriesHolder, targetId: FeatureId): ReadonlySet<FeatureId> {
   const out = new Set<FeatureId>();
   let grew = true;
   while (grew) {
@@ -847,7 +847,7 @@ export function tryMaterializeDirectDomainOverTime<P extends HistoriesHolder>(
   // 下位領域の歴史の錨はほかの年にも続くので、ある年の交点が別の年の直轄領の辺の途中にも来る。そこにも入れる（入れない
   // と、その年の境が共有頂点でつながらず、丸めの分だけ重なる。B641）。
   const crossed = shareDirectDomainCrossings({ ...project, histories: synced }, ddId, minted, calendar);
-  const settled = shareCornersOnBorder(crossed, ddId, descendantIdsEver(project, targetId), calendar);
+  const settled = shareCornersOnBorder(crossed, ddId, targetId, calendar);
 
   // 作り替えた後の土地 = 直轄領 ∪ 子 = 元の形 ∪ 子の和。前と同じであることを確かめる（土地の守りはここだけ。
   // 読み込みの検査は集約地物を前の末端の形と比べない）。比べるのは、下位領域の辺に交点を入れた後の、返す記録の
