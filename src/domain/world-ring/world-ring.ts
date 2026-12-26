@@ -318,7 +318,7 @@ function locateCellInRing(point: WorldCoordinate, ring: WorldRing): PointLocatio
   const side = Math.abs(point.lat) !== POLE_LAT * QUANTIZE_SCALE
     ? undefined
     : point.lat > 0 ? POLE_SIDE.North : POLE_SIDE.South;
-  if (isWholeWorldRing(ring)) return POINT_LOCATION.Inside;
+  if (isWholeWorldRing(ring)) return Math.abs(point.lat) > POLE_LAT * QUANTIZE_SCALE ? POINT_LOCATION.Outside : POINT_LOCATION.Inside;
   if (ring.kind === WORLD_RING_KIND.Circling) {
     if (side !== undefined) return side === ring.poleSide ? POINT_LOCATION.Inside : POINT_LOCATION.Outside;
     const lon = ((((point.lon + HALF_TURN_CELLS) % TURN_CELLS) + TURN_CELLS) % TURN_CELLS) - HALF_TURN_CELLS;
@@ -509,11 +509,13 @@ export interface CoastLine {
 export interface CoastBand {
   readonly coast: GeoRing;
   readonly to: GeoRing | number;
+  /** `coast` が海岸線でなく地図の端の線（世界の全部）なら真。塗るだけで、線は引かない。 */
+  readonly unlined?: true;
 }
 
 /**
  * 1 片の描く形。帯と輪を 1 つの道にまとめて偶奇で塗ると、片の土地になる。線は、一周の輪では海岸線（帯の 2 本）、
- * 普通の輪では `lines` に引く。極の線と、ふさいだ経線は線に入らない。
+ * 普通の輪では `lines` に引く。極の線と、ふさいだ経線は線に入らない。世界の全部を囲む外周の帯（`unlined`）にも引かない。
  */
 export interface WorldPieceOutline {
   readonly bands: readonly CoastBand[];
@@ -555,6 +557,7 @@ export function worldPieceOutline({ outer, holes }: WorldPiece): WorldPieceOutli
     bands.push({
       coast: circlingCoast(circle, ONE_TURN),
       to: paired ? circlingCoast(next!, ONE_TURN) : poleLat(circle.poleSide),
+      ...(isWholeWorldRing(circle) ? { unlined: true as const } : {}),
     });
     if (paired) i += 1;
   }

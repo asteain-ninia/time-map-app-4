@@ -4,6 +4,7 @@
 // 断る。描画と当たり判定は、断られた地物だけをここで計算し直す。集約地物は、下にある形の全部の和になる。
 
 import { FEATURE_KIND } from '../feature';
+import { planarRingSignedAreaX2 } from '../geo/planar-area';
 import { commonLonFrame, foldedCoordinate, ringLonExtentCenter, unwrapRingClosed } from '../geo/seam';
 import { BOOLEAN_OP } from '../geometry/boolean-ops';
 import type { GeoMultiPolygon } from '../geometry/types';
@@ -13,7 +14,7 @@ import type { FeatureId } from '../ids';
 import type { VertexStore } from '../vertex';
 import { resolveWorldArea } from './recorded-shape';
 import { combineWorldAreas } from './world-area-ops';
-import { isReadableRing, isWholeWorldRing, ordinaryRing, WORLD_RING_KIND, type WorldArea } from './world-ring';
+import { isReadableRing, ordinaryRing, WHOLE_WORLD_RING, WORLD_RING_KIND, type WorldArea } from './world-ring';
 
 const isReadable = (area: WorldArea): boolean =>
   area.every(({ outer, holes }) => isReadableRing(outer) && holes.every(isReadableRing));
@@ -57,6 +58,20 @@ function joinedPlanar(areas: readonly WorldArea[], featureId: FeatureId, memo: A
   return sectors.flatMap((group) => join(group, undefined) ?? group);
 }
 
+/**
+ * 普通の下位領域を普通の集合演算で足した面 `area` の外周が、地図の四角と同じ広さなら、その外周を世界の全部に替えた面。
+ * 四角の辺は、地図の左右の端と極の線で、土地の境ではない。そうでなければ undefined。
+ */
+export function wholeWorldOfFrame(area: GeoMultiPolygon): WorldArea | undefined {
+  const frame = area.findIndex(([outer]) => Math.abs(Math.abs(planarRingSignedAreaX2(outer!)) - MAP_AREA_X2) < 1e-6);
+  return frame < 0
+    ? undefined
+    : worldOf(area).map((piece, i) => (i === frame ? { ...piece, outer: WHOLE_WORLD_RING } : piece));
+}
+
+/** 地図の四角（経度 360 度・緯度 180 度）の、平面の広さの 2 倍。 */
+const MAP_AREA_X2 = 2 * 360 * 180;
+
 /** `ids` の地物と、その下の全部の地物の形。1 つずつ計算の面に直し、足さずに並べる。読めない輪があれば undefined。 */
 export function leafWorldAreas(
   forest: Forest,
@@ -76,8 +91,8 @@ export function leafWorldAreas(
 }
 
 /**
- * 世界を一周する輪を持つ地物の面。地物自身の形と、その下の全部の地物の形を足す。輪が読めないか、和を書けない
- * （世界の全部が土地になる、など）ときは undefined。
+ * 世界を一周する輪を持つ地物の面。地物自身の形と、その下の全部の地物の形を足す。輪が読めないか、和を計算
+ * できないときは undefined。
  */
 export function resolveFeatureWorldArea(
   forest: Forest,
@@ -91,6 +106,6 @@ export function resolveFeatureWorldArea(
   const planar = areas.filter((area) => !isCircling(area));
   return mergePairwise([...circling, ...joinedPlanar(planar, featureId, memo)], (a, b) => {
     const sum = combineWorldAreas(BOOLEAN_OP.Union, a, b);
-    return sum.ok && !sum.area.some(({ outer }) => isWholeWorldRing(outer)) ? sum.area : undefined;
+    return sum.ok ? sum.area : undefined;
   });
 }

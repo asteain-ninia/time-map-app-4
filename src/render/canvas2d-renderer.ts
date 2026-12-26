@@ -602,9 +602,9 @@ export class Canvas2DMapRenderer implements MapRenderer {
         );
     const coasts: WorldPoint[][] = [];
     ctx.beginPath();
-    for (const { coast, to } of bands) {
+    for (const { coast, to, unlined } of bands) {
       const near = coastOf(coast);
-      coasts.push(near);
+      if (unlined !== true) coasts.push(near);
       let far: WorldPoint[];
       if (typeof to === 'number') far = [near[0]!, near[near.length - 1]!].map(({ lon }) => ({ lon, lat: to }));
       else {

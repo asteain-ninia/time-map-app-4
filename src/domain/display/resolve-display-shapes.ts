@@ -33,7 +33,7 @@ import {
 import { descendantIds, type Forest } from '../hierarchy/forest';
 import type { FeatureId, VertexId } from '../ids';
 import { getVertex, type Vertex, type VertexStore } from '../vertex';
-import { resolveFeatureWorldArea } from '../world-ring/feature-world-area';
+import { resolveFeatureWorldArea, wholeWorldOfFrame } from '../world-ring/feature-world-area';
 import { oneTurnRings, type WorldArea } from '../world-ring/world-ring';
 
 import {
@@ -149,6 +149,7 @@ type DrawnShape = Pick<ResolvedDisplayShape, 'shape' | 'world'>;
  * 日付変更線をまたぐリングが、範囲 [-180, 180) に収められて約 358° に広がる値にならないよう、経度を連続した値に
  * 直す（{@link unwrapShape}）。飛び地は片落とししない（教訓 5.1）。世界を一周する輪を持つ面は `resolveFeatureArea` が
  * 断るので、そのときだけ {@link resolveFeatureWorldArea} で計算する。それでも求められなければ、断りの理由を返す。
+ * 普通の下位領域の和が地図の四角の全部になる集約地物も、世界の全部の面にする（{@link wholeWorldOfFrame}）。
  */
 function resolveDrawnShape(
   forest: Forest,
@@ -157,7 +158,10 @@ function resolveDrawnShape(
   unions: AreaUnionMemo | undefined,
 ): { readonly drawn: DrawnShape | undefined; readonly failure: ShapeResolutionFailure | undefined } {
   const resolution = resolveFeatureArea(forest, store, geometrySourceId, unions);
-  if (resolution.status === 'ok') return { drawn: { shape: unwrapShape(resolution.area) }, failure: undefined };
+  if (resolution.status === 'ok') {
+    const whole = forest.byId.get(geometrySourceId)?.kind === FEATURE_KIND.Aggregate ? wholeWorldOfFrame(resolution.area) : undefined;
+    return { drawn: whole === undefined ? { shape: unwrapShape(resolution.area) } : { shape: oneTurnRings(whole), world: whole }, failure: undefined };
+  }
   const world = resolution.reason.kind === SHAPE_RESOLUTION_FAILURE.WorldCircling
     ? resolveFeatureWorldArea(forest, store, geometrySourceId, unions)
     : undefined;

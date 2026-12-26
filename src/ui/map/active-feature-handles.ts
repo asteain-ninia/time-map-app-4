@@ -57,7 +57,7 @@ import {
   FEATURE_HIGHLIGHT,
   classifyFeatureHighlights,
 } from '../../domain/selection';
-import { RING_KIND, type Ring } from '../../domain/ring';
+import { isWholeWorldOutline, RING_KIND, type Ring } from '../../domain/ring';
 import type { TimePoint } from '../../domain/time/time-point';
 import {
   createVertex,
@@ -341,6 +341,8 @@ function outlinePolylines(
     case FEATURE_KIND.Leaf: {
       for (const ring of feature.shape.rings) {
         if (ring.kind !== RING_KIND.Territory && ring.kind !== RING_KIND.Hole) continue;
+        // 世界の全部を囲む外周には、引く線が無い。
+        if (isWholeWorldOutline(ring)) continue;
         const points = resolveRing(ring.vertexIds, store);
         const around = circlingOutline(ring, points);
         if (around !== undefined) {
