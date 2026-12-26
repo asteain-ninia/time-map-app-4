@@ -8,11 +8,10 @@
 import { createAnchorSnapshot, type Anchor, type AnchorSnapshot } from '../anchor';
 import { applyPastEdit, resolveAt } from '../anchor-series';
 import { compare as compareTime } from '../time/normalized';
-import { resolveLeafShape } from '../hierarchy/resolve-shape';
-import { sameLandAcrossSeam } from '../promotion/subtract-across-seam';
+import { landOfShape, sameLand } from '../promotion/land';
 import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
-import { idToString, stringTupleKey, type FeatureId, type VertexId } from '../ids';
+import { asVertexId, idToString, stringTupleKey, type FeatureId, type RingId, type VertexId } from '../ids';
 import {
   FEATURE_KIND,
   pruneVertexStore,
@@ -28,14 +27,18 @@ import type { SplitSharedEdgeCut, SplitEditProposal } from '../knife/proposal';
 import { liesMidEdge } from '../knife/split-geometry';
 import { MSG_DRILL_OPERATION_NAME } from '../drill/messages';
 import type { DrillEditProposal } from '../drill/proposal';
+import type { Ring } from '../ring';
 import type { VertexRemap } from '../shared-vertex';
+import { ringEdgeWay, wayOfShortRingEdge, type EdgeWay } from './edge-way';
+import { insertVertexIntoAreaEdge, shortRingFinish } from './shared-edge-insert';
 import type { WorldCoordinate } from '../coordinate';
-import { samePointAcrossSeam } from '../geo/seam';
+import { anchorLonToRef, samePointAcrossSeam } from '../geo/seam';
 import {
   NOT_APPLIED,
   hasUncutEdge,
   insertCollinearVertex,
   insertSeamsIntoFeature,
+  liesMidWay,
   renameVertexAtSamePoint,
   storeHoldsAny,
   vertexIdLists,
@@ -50,7 +53,7 @@ import { repointThroughRemap } from './vertex-repoint';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { snapshotBreaksRingHierarchy } from './edge-insert-guards';
 import { renameInSnapMarks, type SnapMark } from '../snap-mark';
-import { collectRawIds } from '../promotion/materialize-over-time';
+import { collectRawIds, lazyMint } from '../promotion/materialize-over-time';
 import { findHistoryContainingIn } from './containing-history';
 import { featurePresence, insideAny } from '../affiliation/series-intervals';
 import {
@@ -177,6 +180,7 @@ function writeCarve(
     anchorTime,
     calendar,
     root.snapMarks,
+    lazyMint(root, new Set(vertices.map((v) => idToString(v.id)))),
   );
 
   // 0b. **新しくできた地物も引く角の付け替えを、同じ座標でその角を引く全部の年の歴史の錨へ、錨を挿さずに入れる**（B368 の
@@ -225,7 +229,7 @@ function writeCarve(
     if (at.kind !== 'present') return null;
     const base = at.entry.anchor.snapshot.features.find((f) => f.id === snapshot.inheritorFeatureId);
     if (base?.kind !== FEATURE_KIND.Leaf) return null;
-    const baseShape = resolveLeafShape(base.shape, at.entry.anchor.snapshot.vertices);
+    const baseShape = landOfShape(base.shape, at.entry.anchor.snapshot.vertices);
     if (baseShape === undefined) return null;
     const entries = found.history.series.entries;
     let identicalStart: TimePoint | null = null;
@@ -233,8 +237,8 @@ function writeCarve(
       if (compareTime(entry.start, anchorTime, calendar) <= 0) continue;
       const later = entry.anchor.snapshot.features.find((f) => f.id === snapshot.inheritorFeatureId);
       if (later?.kind !== FEATURE_KIND.Leaf) continue;
-      const shape = resolveLeafShape(later.shape, entry.anchor.snapshot.vertices);
-      if (shape !== undefined && sameLandAcrossSeam(baseShape, shape)) {
+      const shape = landOfShape(later.shape, entry.anchor.snapshot.vertices);
+      if (shape !== undefined && sameLand(baseShape, shape)) {
         identicalStart = entry.start;
         break;
       }
@@ -548,14 +552,14 @@ function carrySplitIntoLaterAnchors(
     for (const { group, edgeFrom, seamIds } of seamEdges) {
       const edge = edgeFrom(entry.start);
       const takes = features.some(
-        (f) => f.id !== inheritorId && hasUncutEdge(f, edge, seamIds, SPLIT_SEAM_HOLDERS),
+        (f) => f.id !== inheritorId && hasUncutEdge(f, edge, seamIds, SPLIT_SEAM_HOLDERS, store),
       );
       if (!takes) continue; // この錨はこの辺を引かない（B144: 飛ばして先へ）。
       const before = store;
       // 見つけた辺の両端（その輪が引く id）で、その錨の辺の上に乗る切り口だけを選ぶ（後ろの錨では端が動いていることが
       // ある。B145。同じ辺の切り口は 1 つずつ選ぶ。GPT の審査 1）。1 つも乗らない輪には入れない。
       const pick = (a: VertexId, b: VertexId): readonly SeamInsertion[] =>
-        seamsOnEdge(group.seams, before, a, b);
+        seamsOnEdge(group.seams, before, a, b, edge);
       let inserted = false;
       const next = features.map((f) => {
         if (f.id === inheritorId) return f;
@@ -711,11 +715,13 @@ function seamsOnEdge(
   store: VertexStore,
   a: VertexId,
   b: VertexId,
+  edge?: CollinearEdge,
 ): readonly SeamInsertion[] {
   const start = getVertex(store, a);
   const end = getVertex(store, b);
   if (start === undefined || end === undefined) return [];
-  return seams.filter((s) => liesMidEdge(s.coordinate, start.coordinate, end.coordinate));
+  const way = edge?.way === undefined || edge.a.has(a) ? edge?.way : { ...edge.way, eastward: !edge.way.eastward };
+  return seams.filter((s) => liesMidWay(s.coordinate, start.coordinate, end.coordinate, way));
 }
 
 /**
@@ -750,14 +756,31 @@ function insertSharedEdgeCutsOverTime(
   anchorTime: TimePoint,
   calendar: Calendar,
   marks: readonly SnapMark[] | undefined,
+  mint: (prefix: string) => string,
 ): { readonly histories: readonly FeatureHistory[]; readonly atAnchorOnly: readonly SharedEdgeCutGroup[] } {
   if (snapshot.sharedEdgeCuts.length === 0) return { histories, atAnchorOnly: [] };
   let result = histories;
   const atAnchorOnly: SharedEdgeCutGroup[] = [];
-  for (const group of groupSharedEdgeCuts(snapshot.sharedEdgeCuts, splitVertices)) {
-    const edgeFrom = cutEdgeOf(group, snapshot.vertexRemap, marks, anchorTime, calendar);
-    const seamIds = new Set(group.seams.map((s) => s.vertex.id));
-    if (!edgeHeldByAnother(result, group.featureId, edgeFrom, seamIds)) continue;
+  const target = cutTargetAt(histories, snapshot.inheritorFeatureId, anchorTime, calendar);
+  const groups = groupSharedEdgeCuts(snapshot.sharedEdgeCuts, splitVertices, (cut) => {
+    const ring = target?.ringOf(cut.ringId);
+    return ring === undefined ? undefined : wayOfShortRingEdge(ring, cut.edgeStartIndex, target!.store);
+  });
+  const edgeOf = (group: SharedEdgeCutGroup) => cutEdgeOf(group, snapshot.vertexRemap, marks, anchorTime, calendar);
+  const held = groups.filter((group) =>
+    edgeHeldByAnother(histories, group.featureId, edgeOf(group), new Set(group.seams.map((s) => s.vertex.id))));
+  // 2 点の一周の輪では、短いほうの辺に切り口が入ると、長いほうの辺を割る点も要る。先に入れて、輪が読める形を保つ。
+  const long = groups.filter((group) => group.way?.long === true && held.some(({ ringId }) => ringId === group.ringId));
+  for (const group of long.length === 0 ? held : [...long, ...held.filter((g) => !long.includes(g))]) {
+    if (group.way?.long !== true && heldByShortRing(result, group)) {
+      const ring = target?.ringOf(group.ringId);
+      const way = ring && ringEdgeWay(ring, group.edgeStartVertexId, group.edgeEndVertexId, target!.store);
+      if (way !== undefined) {
+        result = insertIntoShortRings(result, { ...group, way }, snapshot.vertexRemap, marks, target!.store, anchorTime, calendar, () => asVertexId(mint('v')));
+        continue;
+      }
+    }
+    const edgeFrom = edgeOf(group);
     const inserted = insertCollinearVertex(
       result,
       edgeFrom,
@@ -774,6 +797,71 @@ function insertSharedEdgeCutsOverTime(
   return { histories: result, atAnchorOnly };
 }
 
+/** 分ける前の、`at` の年の対象地物の輪と頂点。 */
+function cutTargetAt(
+  histories: readonly FeatureHistory[],
+  id: FeatureId,
+  at: TimePoint,
+  calendar: Calendar,
+): { readonly ringOf: (ringId: RingId) => Ring | undefined; readonly store: VertexStore } | undefined {
+  const owner = findHistoryContainingIn(histories, id, at, calendar);
+  const resolution = owner === undefined ? undefined : resolveAt(owner.history.series, at, calendar);
+  if (resolution?.kind !== 'present') return undefined;
+  const { features, vertices } = resolution.entry.anchor.snapshot;
+  const feature = features.find((f) => f.id === id);
+  if (feature?.kind !== FEATURE_KIND.Leaf) return undefined;
+  return { ringOf: (ringId) => feature.shape.rings.find((ring) => ring.id === ringId), store: vertices };
+}
+
+/** 切り口の辺の両端を、1〜2 点で世界を一周する輪がどれかの歴史の錨で引くか。 */
+function heldByShortRing(histories: readonly FeatureHistory[], group: SharedEdgeCutGroup): boolean {
+  return histories.some(({ series }) =>
+    series.entries.some(({ anchor }) =>
+      anchor.snapshot.features.some((f) =>
+        f.kind === FEATURE_KIND.Leaf &&
+        f.shape.rings.some(({ circlingSide, vertexIds }) =>
+          circlingSide !== undefined && vertexIds.length <= 2 &&
+          vertexIds.includes(group.edgeStartVertexId) && vertexIds.includes(group.edgeEndVertexId)))));
+}
+
+/**
+ * 2 点で世界を一周する輪も引く辺へ、切り口を 1 つずつ入れる。1 つ目で輪が 3 点になり、もう 1 本の長い辺を割る
+ * （{@link shortRingFinish}）。前の年へ入れられない切り口は、辺に足した頂点と同じ書き方（{@link insertVertexIntoAreaEdge}）で
+ * この年から入れる。
+ */
+function insertIntoShortRings(
+  histories: readonly FeatureHistory[],
+  group: SharedEdgeCutGroup & { readonly way: EdgeWay },
+  remap: VertexRemap,
+  marks: readonly SnapMark[] | undefined,
+  store: VertexStore,
+  at: TimePoint,
+  calendar: Calendar,
+  nextVertexId: () => VertexId,
+): readonly FeatureHistory[] {
+  const start = getVertex(store, group.edgeStartVertexId)!.coordinate;
+  const distance = ({ lon, lat }: WorldCoordinate): number => Math.hypot(anchorLonToRef(lon, start.lon) - start.lon, lat - start.lat);
+  const seams = [...group.seams].sort((p, q) => distance(p.coordinate) - distance(q.coordinate));
+  let result = histories;
+  let last = group.edgeStartVertexId;
+  let passed = endpointVariants(last, remap);
+  for (const { vertex } of seams) {
+    const edge: CollinearEdge = { a: passed, b: endpointVariants(group.edgeEndVertexId, remap), way: group.way };
+    const edgeFrom = edgeOverTime(marks, edge, at, calendar);
+    const inserted = insertCollinearVertex(
+      result, edgeFrom, [vertex], at, calendar, (f) => f.kind === FEATURE_KIND.Leaf, 'all',
+      shortRingFinish(result, edgeFrom, vertex.id, at, calendar, nextVertexId),
+    );
+    result = inserted.notApplied === NOT_APPLIED.EarlierOverlap || inserted.notApplied === NOT_APPLIED.EarlierTJunction
+      ? insertVertexIntoAreaEdge(
+          result, { startVertexId: last, endVertexId: group.edgeEndVertexId, way: group.way }, vertex, at, calendar, marks, nextVertexId)
+      : inserted.histories;
+    last = vertex.id;
+    passed = new Set([last, ...passed]);
+  }
+  return result;
+}
+
 /** 地物 `owner` のほかの面情報が、どれかの履歴のどれかの錨で辺 a–b（まだ切り口の入っていない辺）を引くか。 */
 function edgeHeldByAnother(
   histories: readonly FeatureHistory[],
@@ -786,7 +874,7 @@ function edgeHeldByAnother(
       const snap = entry.anchor.snapshot;
       const edge = edgeFrom(entry.start);
       if (!storeHoldsAny(snap.vertices, edge.a) || !storeHoldsAny(snap.vertices, edge.b)) return false;
-      return snap.features.some((f) => f.id !== owner && hasUncutEdge(f, edge, seamIds, SPLIT_SEAM_HOLDERS));
+      return snap.features.some((f) => f.id !== owner && hasUncutEdge(f, edge, seamIds, SPLIT_SEAM_HOLDERS, snap.vertices));
     }),
   );
 }
@@ -849,7 +937,7 @@ function insertSeamsIntoNeighbour(
   if (resolution.kind !== 'present') return history;
   const base = resolution.entry.anchor.snapshot;
   const hasNeighbourEdge = base.features.some(
-    (f) => f.id !== cutTargetId && hasUncutEdge(f, edge, seamIds, SPLIT_SEAM_HOLDERS),
+    (f) => f.id !== cutTargetId && hasUncutEdge(f, edge, seamIds, SPLIT_SEAM_HOLDERS, base.vertices),
   );
   if (!hasNeighbourEdge) return history;
 
@@ -873,8 +961,11 @@ function insertSeamsIntoNeighbour(
 /** All seam nodes that land on ONE original shared edge of ONE target feature. */
 interface SharedEdgeCutGroup {
   readonly featureId: FeatureId;
+  readonly ringId: RingId;
   readonly edgeStartVertexId: VertexId;
   readonly edgeEndVertexId: VertexId;
+  /** 1〜2 点で世界を一周する輪の辺の、始まりから終わりへの進み方。両端だけで決まる辺では undefined。 */
+  readonly way: EdgeWay | undefined;
   readonly seams: readonly SeamInsertion[];
 }
 
@@ -890,6 +981,7 @@ interface SharedEdgeCutGroup {
 function groupSharedEdgeCuts(
   cuts: readonly SplitSharedEdgeCut[],
   splitVertices: readonly Vertex[],
+  wayOf: (cut: SplitSharedEdgeCut) => EdgeWay | undefined,
 ): SharedEdgeCutGroup[] {
   const byKey = new Map<string, SharedEdgeCutGroup & { seams: SeamInsertion[] }>();
   const order: string[] = [];
@@ -911,13 +1003,18 @@ function groupSharedEdgeCuts(
       ? cut.edgeStartVertexId
       : cut.edgeEndVertexId;
     const hi = lo === cut.edgeStartVertexId ? cut.edgeEndVertexId : cut.edgeStartVertexId;
-    const key = stringTupleKey([idToString(cut.featureId), idToString(lo), idToString(hi)]);
+    // 2 点の一周の輪は同じ両端の辺を 2 本持つ。半周以上の辺は、始まりから東へ進むかで分ける。
+    const way = wayOf(cut);
+    const long = way?.long === true ? [String(way.eastward === (lo === cut.edgeStartVertexId))] : [];
+    const key = stringTupleKey([idToString(cut.featureId), idToString(lo), idToString(hi), ...long]);
     let group = byKey.get(key);
     if (group === undefined) {
       group = {
         featureId: cut.featureId,
+        ringId: cut.ringId,
         edgeStartVertexId: cut.edgeStartVertexId,
         edgeEndVertexId: cut.edgeEndVertexId,
+        way,
         seams: [],
       };
       byKey.set(key, group);
@@ -952,6 +1049,7 @@ function cutEdgeOf(
   const edge: CollinearEdge = {
     a: endpointVariants(group.edgeStartVertexId, remap),
     b: endpointVariants(group.edgeEndVertexId, remap),
+    way: group.way,
   };
   return edgeOverTime(marks, edge, anchorTime, calendar);
 }

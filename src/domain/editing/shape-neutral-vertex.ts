@@ -124,13 +124,15 @@ export function edgeIndexFor(
 /**
  * 並び `ids` の `index`（辺の始まり）のすぐ後へ、切り口の id を全部入れる。順は、辺の始まりの頂点（`store` から
  * 引く）からの距離の近い順。既に並びにある切り口は飛ばす（当て直しても同じ）。1 回で入れるので、同じ辺の途中に
- * 頂点が 2 つ以上乗っても、全部が正しい順で入る。純関数。
+ * 頂点が 2 つ以上乗っても、全部が正しい順で入る。半周以上の辺は短いほうの距離では並ばないので、`way`（始まりからの
+ * 進み方）の向きに進んだ経度で並べる。純関数。
  */
 export function spliceSeamsAfter(
   ids: readonly VertexId[],
   index: number,
   seams: readonly SeamInsertion[],
   store: VertexStore,
+  way?: EdgeWay,
 ): VertexId[] {
   const next = [...ids];
   const present = new Set(ids);
@@ -138,14 +140,13 @@ export function spliceSeamsAfter(
   if (toInsert.length === 0) return next;
   const startId = ids[index];
   const startV = startId === undefined ? undefined : getVertex(store, startId);
-  const ordered =
-    startV === undefined
-      ? toInsert // 始まりの座標が無い → 渡された順。
-      : [...toInsert].sort(
-          (p, q) =>
-            squaredDistance(startV.coordinate, p.coordinate) -
-            squaredDistance(startV.coordinate, q.coordinate),
-        );
+  const from = startV?.coordinate;
+  const far = (p: WorldCoordinate): number => {
+    if (from === undefined) return 0; // 始まりの座標が無い → 渡された順。
+    if (way?.long !== true) return squaredDistance(from, p);
+    return Math.abs(placedAlongLongWay(p, from, from, way).point.lon - from.lon);
+  };
+  const ordered = [...toInsert].sort((p, q) => far(p.coordinate) - far(q.coordinate));
   next.splice(index + 1, 0, ...ordered.map((s) => s.vertex.id));
   return next;
 }
@@ -256,7 +257,9 @@ export function insertSeamsIntoFeature(
     if (i < 0) return null;
     const { ids } = list;
     const chosen = options.pick === undefined ? seams : options.pick(ids[i]!, ids[(i + 1) % ids.length]!);
-    const next = spliceSeamsAfter(ids, i, chosen, store);
+    const { way } = edge;
+    const fromHere = way === undefined || edge.a.has(ids[i]!) ? way : { ...way, eastward: !way.eastward };
+    const next = spliceSeamsAfter(ids, i, chosen, store, fromHere);
     return next.length === ids.length ? null : next;
   };
   switch (feature.kind) {
