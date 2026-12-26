@@ -50,7 +50,7 @@ import { typedFieldsOf, type TypedFields } from '../add/add-draft-store';
 import type { AddProximityCandidate } from '../add/useAddTool';
 // 世界の外の断りは追加の道具と同じ文（画面の言い方を道具ごとに割らない。B143）。
 import { ADD_STRINGS, shapeRejectionMessage } from '../add/strings';
-import { isWorldLatitude } from '../../domain/geo/latitude';
+import { readOutlinePress } from '../../domain/world-ring/pole-press';
 import { closingEdgeCirclesWorld, placedShortWay } from '../../domain/geo/long-edge';
 import { continuousCorners, poleCornerProblem } from '../../domain/world-ring/pole-corner';
 
@@ -179,9 +179,9 @@ export interface UseDrillToolActions {
    * hit-test independent, so a vertex can sit in a hole void or outside the face
    * (the domain rejects an escaping region at save, not the click).
    */
-  handleClick(point: WorldCoordinate, featureIdAtPoint: FeatureId | null, suppressSnap?: boolean): void;
+  handleClick(point: WorldCoordinate, featureIdAtPoint: FeatureId | null, suppressSnap?: boolean, poleReach?: number): void;
   /** Update the cursor-follow preview (region draft). `suppressSnap` は、既存の頂点への吸着を切るか（`Ctrl`）。 */
-  updatePreview(point: WorldCoordinate, suppressSnap?: boolean): void;
+  updatePreview(point: WorldCoordinate, suppressSnap?: boolean, poleReach?: number): void;
   /** 吸着の予告だけを消す（吸着の設定を変えたとき）。 */
   clearPreviewSnap(): void;
   setGridSnap(gridSnap: boolean): void;
@@ -350,7 +350,7 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
   );
 
   const handleClick = useCallback(
-    (point: WorldCoordinate, featureIdAtPoint: FeatureId | null, suppressSnap = false) => {
+    (pressed: WorldCoordinate, featureIdAtPoint: FeatureId | null, suppressSnap = false, poleReach = 0) => {
       if (!armed || entering) return;
       // A target末端 is chosen ⇒ this click adds a region vertex; else it picks the target.
       if (targetId !== null) {
@@ -360,20 +360,15 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
           discard();
           return;
         }
-        // 配置する座標は、［面を追加］と同じ優先順の 1 本で決める: 近くの既存の頂点（FR-31）→ グリッド（FR-78）→ クリックした座標。
-        const proximity = snapCandidateAt(point, suppressSnap);
+        // 配置する座標は、［面を追加］と同じ優先順の 1 本で決める: 近くの既存の頂点（FR-31）→ 地図の端と外の極 →
+        // グリッド（FR-78）→ クリックした座標。
+        const { point, near: proximity } = readOutlinePress(pressed, poleReach, (at) => snapCandidateAt(at, suppressSnap));
         // 同じ輪が同じ頂点を 2 回引く形は作らない（FR-32。［面を追加］と同じ断り）。
         if (proximity !== null && usesVertex(proximity.vertexId)) {
           setMessage(ADD_STRINGS.snapAlreadyUsed);
           return;
         }
         const { coordinate } = resolveSnap({ raw: point, gridSnap, gridSpacing, proximity });
-        // **世界の外には置かない**（B143）。北極の上・南極の下には場所が無い。輪郭の道具・追加の
-        // 道具と同じく、切り詰めずに押したときに断る。グリッドは緯度も寄せるので、寄せた後の座標で見る。
-        if (!isWorldLatitude(coordinate.lat)) {
-          setMessage(ADD_STRINGS.outsideWorldRefused);
-          return;
-        }
         setPlaced((p) => [
           ...p,
           { at: placedShortWay(p.at(-1)?.at, coordinate), snappedTo: proximity?.vertexId ?? null },
@@ -399,9 +394,10 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
   );
 
   const updatePreview = useCallback(
-    (point: WorldCoordinate, suppressSnap = false) => {
+    (pressed: WorldCoordinate, suppressSnap = false, poleReach = 0) => {
+      const { point, near: proximity } = readOutlinePress(pressed, poleReach, (at) =>
+        targetId === null ? null : snapCandidateAt(at, suppressSnap));
       setPreview((p) => (p === point ? p : point));
-      const proximity = targetId === null ? null : snapCandidateAt(point, suppressSnap);
       setPreviewSnap(
         proximity === null
           ? null

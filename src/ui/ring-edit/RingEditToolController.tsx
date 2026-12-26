@@ -70,7 +70,7 @@ import { ImpactConfirmDialog } from '../shell/ImpactConfirmDialog';
 import { PROPERTY_STRINGS } from '../property/messages';
 import { RING_KIND, type RingKind } from '../../domain/ring';
 import { CirclingButton } from '../add/CirclingButton';
-import { snapReachDeg } from '../add/snap-reach';
+import { poleReachDeg, snapReachDeg } from '../add/snap-reach';
 import { SnapOptions } from '../add/SnapOptions';
 import { ADD_STRINGS, snapPreviewText } from '../add/strings';
 import type { AddProximityCandidate } from '../add/useAddTool';
@@ -668,6 +668,10 @@ export function RingEditToolController<S>(
     (x: number, y: number): number => snapReachDeg(screenToWorld, snapSettings.tolerancePx, x, y),
     [screenToWorld, snapSettings.tolerancePx],
   );
+  const poleReachDegAt = useCallback(
+    (e: Parameters<typeof poleReachDeg>[2]): number => poleReachDeg(screenToWorld, snapSettings, e),
+    [screenToWorld, snapSettings],
+  );
 
   // 地図の上にいる最後のカーソル。`Ctrl` だけを押し離ししたときに、同じ位置の予告を出し直す。
   const lastPointerRef = useRef<{ clientX: number; clientY: number; ctrlKey: boolean } | null>(null);
@@ -677,9 +681,9 @@ export function RingEditToolController<S>(
       if (e.button !== undefined && e.button !== 0) return;
       const world = screenToWorld(e.clientX, e.clientY);
       // `Ctrl` を押している間は既存の頂点への吸着を切る（［面を追加］と同じ。クリックのイベント自身から読む）。
-      ring.handleClick(world, featureAtPoint(world), e.ctrlKey === true, reachDegAt(e.clientX, e.clientY));
+      ring.handleClick(world, featureAtPoint(world), e.ctrlKey === true, reachDegAt(e.clientX, e.clientY), poleReachDegAt(e));
     },
-    [ring, screenToWorld, featureAtPoint, reachDegAt],
+    [ring, screenToWorld, featureAtPoint, reachDegAt, poleReachDegAt],
   );
 
   const onMapPointerMove = useCallback(
@@ -687,9 +691,9 @@ export function RingEditToolController<S>(
       const ctrlKey = e.ctrlKey === true;
       lastPointerRef.current = { clientX: e.clientX, clientY: e.clientY, ctrlKey };
       // Only meaningful while drafting; the hook ignores a preview with no draft.
-      ring.updatePreview(screenToWorld(e.clientX, e.clientY), ctrlKey, reachDegAt(e.clientX, e.clientY));
+      ring.updatePreview(screenToWorld(e.clientX, e.clientY), ctrlKey, reachDegAt(e.clientX, e.clientY), poleReachDegAt(e));
     },
-    [ring, screenToWorld, reachDegAt],
+    [ring, screenToWorld, reachDegAt, poleReachDegAt],
   );
 
   // **ポインタが地図を出たら、カーソルを追う仮の頂点と辺を消す**（B338。所有者の答え 2026-12-11 の問 23）。
@@ -710,6 +714,7 @@ export function RingEditToolController<S>(
         screenToWorld(last.clientX, last.clientY),
         ctrlKey,
         reachDegAt(last.clientX, last.clientY),
+        poleReachDegAt({ ...last, ctrlKey }),
       );
     },
     onMapPointerLeave,

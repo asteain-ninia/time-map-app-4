@@ -79,7 +79,7 @@ import { DRAFT_LOSS_CAUSE, useDraftTimeGate, type DraftLostHandler } from '../sh
 
 import { AddDraftStore, initialFieldsOf } from './add-draft-store';
 import { CirclingButton } from './CirclingButton';
-import { snapReachDeg } from './snap-reach';
+import { poleReachDeg, snapReachDeg } from './snap-reach';
 import { SnapOptions } from './SnapOptions';
 import { ADD_STRINGS, snapPreviewText, type SaveNavigationKind } from './strings';
 import { addToolKindFor } from './tool-kind';
@@ -861,6 +861,10 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     (x: number, y: number): number => snapReachDeg(screenToWorld, snapSettings.tolerancePx, x, y),
     [screenToWorld, snapSettings.tolerancePx],
   );
+  const poleReachDegAt = useCallback(
+    (e: Parameters<typeof poleReachDeg>[2]): number => poleReachDeg(screenToWorld, snapSettings, e),
+    [screenToWorld, snapSettings],
+  );
 
   const onMapPointerDown = useCallback(
     (e: { clientX: number; clientY: number; button?: number; ctrlKey?: boolean }) => {
@@ -882,9 +886,9 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
       if (armed && activeKind !== null) add.start(activeKind);
       // `Ctrl` を押している間は吸着を切る（設計書 §I.2 / C6）。押した瞬間の状態を
       // 打鍵の購読ではなくイベント自身から読むので、焦点がどこにあっても食い違わない。
-      add.placeAt(screenToWorld(e.clientX, e.clientY), e.ctrlKey === true, reachDegAt(e.clientX, e.clientY));
+      add.placeAt(screenToWorld(e.clientX, e.clientY), e.ctrlKey === true, reachDegAt(e.clientX, e.clientY), poleReachDegAt(e));
     },
-    [add.phase, add.placeAt, add.start, armed, activeKind, screenToWorld, reachDegAt],
+    [add.phase, add.placeAt, add.start, armed, activeKind, screenToWorld, reachDegAt, poleReachDegAt],
   );
 
   // **カーソル移動は 1 フレームに 1 回へまとめる**（増分 3 の手直し D9 / GPT #11 / B34）。
@@ -898,6 +902,8 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   screenToWorldRef.current = screenToWorld;
   const reachDegAtRef = useRef(reachDegAt);
   reachDegAtRef.current = reachDegAt;
+  const poleReachDegAtRef = useRef(poleReachDegAt);
+  poleReachDegAtRef.current = poleReachDegAt;
 
   const dropPendingPreview = useCallback(() => {
     if (moveFrameRef.current !== null) cancelAnimationFrame(moveFrameRef.current);
@@ -923,6 +929,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
         screenToWorldRef.current(pending.clientX, pending.clientY),
         pending.ctrlKey,
         reachDegAtRef.current(pending.clientX, pending.clientY),
+        poleReachDegAtRef.current(pending),
       );
     });
   }, []);

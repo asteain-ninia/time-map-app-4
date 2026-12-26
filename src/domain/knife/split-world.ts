@@ -10,7 +10,7 @@ import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import { anchorLonToRef, LONGITUDE_PERIOD, wholeTurnsOver } from '../geo/seam';
 import { BOOLEAN_OP, isOk, settledIntersection } from '../geometry/boolean-ops';
 import { locatePointInMultiPolygon, POINT_LOCATION, SEGMENT_RELATION, segmentsIntersect } from '../geometry/predicates';
-import { QUANTIZE_SCALE, quantizeCoordinate } from '../geometry/quantize';
+import { quantizeCoordinate } from '../geometry/quantize';
 import type { GeoMultiPolygon } from '../geometry/types';
 import { areasMatchWithinRounding } from '../promotion/subtract-across-seam';
 import { combineWorldAreas, divideWorldArea, normalizedWorldArea, WORLD_AREA_FAILURE } from '../world-ring/world-area-ops';
@@ -25,6 +25,7 @@ import {
   pointsOf,
   WORLD_RING_KIND,
   worldAreaDeg2,
+  type CirclingRing,
   type WorldArea,
   type WorldPiece,
 } from '../world-ring/world-ring';
@@ -55,11 +56,10 @@ const isOutside = (p: WorldCoordinate, area: WorldArea): boolean => locateInWorl
 const pointWithin = (piece: WorldPiece): WorldCoordinate =>
   isCircling(piece) ? circlingLabelPoint(piece) : (interiorPoint(oneTurnRings([piece])[0]!) ?? piece.outer.points[0]!);
 
-/** 目盛り 1 つ分（度）。 */
-const GRID = 1 / QUANTIZE_SCALE;
-/** 点が地図の上端か下端の外にあって、その側の極が土地か。極を越える線の意味は決まっていないので、切らない。 */
-const leavesMapOverLand = ({ lon, lat }: WorldCoordinate, area: WorldArea): boolean =>
-  Math.abs(lat) > POLE_LAT && !isOutside(createCoordinate(lon, Math.sign(lat) * (POLE_LAT - GRID)), area);
+/** 開いた線が、土地にある極を 2 度以上通るか。極は 1 つの点なので、そこで自分と触れる。 */
+const passesPoleTwice = (points: readonly WorldCoordinate[], area: WorldArea): boolean =>
+  [POLE_LAT, -POLE_LAT].some((pole) =>
+    points.filter(({ lat }, i) => lat === pole && points[i - 1]?.lat !== pole).length > 1 && !isOutside(createCoordinate(0, pole), area));
 
 /** 線の辺を、始点と終点の組で返す。 */
 const segmentsOf = (points: readonly WorldCoordinate[]): (readonly [WorldCoordinate, WorldCoordinate])[] =>
@@ -200,12 +200,25 @@ export function divideByLoop(area: WorldArea, points: readonly WorldCoordinate[]
   return { ok: true, pieces: [inside.area, outside.area] };
 }
 
+/**
+ * 面 `area` を、世界を一周する線の北側と南側（この順）に分ける。`north` は、北側を内側にした線の輪。片側に土地が無ければ
+ * `NotDivided`。線がどの土地も切らなくても、両側に土地があれば分ける。
+ */
+export function divideByCirclingLine(area: WorldArea, north: CirclingRing): WorldSplit {
+  const divided = divideWorldArea(area, north);
+  const parts = divided.ok || divided.reason !== WORLD_AREA_FAILURE.NotDivided ? divided : normalizedWorldArea(area);
+  if (!parts.ok) return failed(WORLD_SPLIT_FAILURE.Calculation);
+  const northOfLine: WorldArea = [{ outer: north, holes: [] }];
+  const isNorth = (piece: WorldPiece): boolean => locateInWorldArea(pointWithin(piece), northOfLine) === POINT_LOCATION.Inside;
+  const pieces = [parts.area.filter(isNorth), parts.area.filter((piece) => !isNorth(piece))];
+  return pieces.some((piece) => piece.length === 0) ? failed(WORLD_SPLIT_FAILURE.NotDivided) : { ok: true, pieces };
+}
+
 /** 面 `area` を分断線で分ける。`isLeft` は、点が開いた線を延ばした左側にあるか。 */
 export function divideCirclingFace(area: WorldArea, cut: WorldCut, isLeft: (p: WorldCoordinate) => boolean): WorldSplit {
   const { points, closed } = cut;
   if (closed) return divideByLoop(area, points);
-  if (points.some((p) => leavesMapOverLand(p, area))) return failed(WORLD_SPLIT_FAILURE.NotDivided);
-  if (crossesItselfInside(points, area)) return failed(WORLD_SPLIT_FAILURE.SelfCrossing);
+  if (passesPoleTwice(points, area) || crossesItselfInside(points, area)) return failed(WORLD_SPLIT_FAILURE.SelfCrossing);
   const endsOutside = isOutside(points[0]!, area) && isOutside(points[points.length - 1]!, area);
   if (area.length > 1) return endsOutside ? divideManyPieces(area, points, isLeft) : failed(WORLD_SPLIT_FAILURE.NotDivided);
   const divided = divideOnePiece(area[0]!, points);

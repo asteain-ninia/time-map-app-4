@@ -595,19 +595,17 @@ describe('useAddTool — 吸着と FR-29 の断り（増分 3 / C1）', () => {
     expect(result.current.message).toContain('内の領域になります');
   });
 
-  it('A6: 緯度 ±90 度の外には置けない（理由が文字で出る）', () => {
+  it('A6: 面では、緯度 ±90 度の外を押すと極の点になる', () => {
     const { result } = renderHook(() => useAddTool(withPorts({})));
     act(() => result.current.start(ADD_TOOL_KIND.Face));
     act(() => result.current.placeAt(C(0, 118))); // 地図セルの上端。状態行の座標は「—」
-    expect(result.current.session?.vertices).toHaveLength(0);
-    expect(result.current.message).toContain('世界の外');
-    // ±90 ちょうどは中（極そのものは場所である）。
-    act(() => result.current.placeAt(C(0, 90)));
     act(() => result.current.placeAt(C(1, -90)));
-    expect(result.current.session?.vertices).toHaveLength(2);
+    act(() => result.current.placeAt(C(1, -200)));
+    expect(result.current.session?.vertices.map((v) => v.coordinate)).toEqual([C(0, 90), C(1, -90), C(1, -90)]);
+    expect(result.current.message).toBeNull();
   });
 
-  it('A6: 点・線でも世界の外には置けない（面だけの規則ではない）', () => {
+  it('A6: 点・線は世界の外には置けない', () => {
     const { result } = renderHook(() => useAddTool(withPorts({})));
     act(() => result.current.start(ADD_TOOL_KIND.Point));
     act(() => result.current.placeAt(C(0, -122)));
@@ -641,10 +639,10 @@ describe('useAddTool — 吸着と FR-29 の断り（増分 3 / C1）', () => {
   });
 });
 
-// B143: 緯度 ±90° の外（北極の上・南極の下）には頂点を置かない。切り詰めずに断る（`domain/geo/latitude.ts`）。
-// 面・線・点のどれも同じ 1 本（`placeAt`）を通る。グリッドで寄せたあとの座標で見る。
+// B143: 線と点は、緯度 ±90° の外（北極の上・南極の下）を切り詰めずに断る（`domain/geo/latitude.ts`）。グリッドで
+// 寄せたあとの座標で見る。面は、地図の外を極と読む（`domain/world-ring/pole-press.ts`）。
 describe('世界の外には置かない（B143）', () => {
-  it.each([ADD_TOOL_KIND.Face, ADD_TOOL_KIND.Line, ADD_TOOL_KIND.Point])(
+  it.each([ADD_TOOL_KIND.Line, ADD_TOOL_KIND.Point])(
     '%s: 北緯 120 度・南緯 95 度は断って理由を言い、北緯 90 度ちょうどは置ける',
     (tool) => {
       const { result } = renderHook(() => useAddTool(makeOptions(() => committed)));
@@ -661,7 +659,7 @@ describe('世界の外には置かない（B143）', () => {
 
   it('グリッドで寄せたあとの座標で見る（寄せて外へ出れば断り、寄せて中へ入れば置く）', () => {
     const { result } = renderHook(() => useAddTool(makeOptions(() => committed)));
-    act(() => result.current.start(ADD_TOOL_KIND.Face));
+    act(() => result.current.start(ADD_TOOL_KIND.Line));
     act(() => result.current.toggleGridSnap(true));
     act(() => result.current.placeAt(C(0, 96)));
     expect(result.current.session?.vertices ?? []).toEqual([]);

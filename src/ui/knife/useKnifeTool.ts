@@ -48,6 +48,7 @@ import {
   idle,
   knifeGuideText,
   placeCutPoint,
+  circleCutLine,
   selectInheritor as selectInheritorTx,
   selectTarget as selectTargetTx,
   largestPieceIndex,
@@ -57,6 +58,9 @@ import {
   type KnifeState,
   type SplitEditProposal,
 } from '../../domain/knife/index';
+import { circlingCut } from '../../domain/knife/circling-cut';
+import { circlingProblem } from '../../domain/world-ring/circling-draft';
+import { shapeRejectionMessage } from '../add/strings';
 
 import { typedFieldsOf, type TypedFields } from '../add/add-draft-store';
 import { KNIFE_TARGET_GONE_MESSAGE, KNIFE_TOOL_TEXT } from './strings';
@@ -167,6 +171,8 @@ export interface UseKnifeToolActions {
   selectTarget(featureId: FeatureId): void;
   /** Place a cut-line vertex (FR-90). */
   placeCutPoint(point: WorldCoordinate): void;
+  /** 1〜2 点の分断線を、世界を一周する線にする。一周させられない線は、面の追加と同じ文で断る。 */
+  circleCutLine(): void;
   /** A click inside the固定円: closes the cut at ≥3 pts, else adds a vertex (FR-92). */
   clickInsideCircle(point: WorldCoordinate, insideCircle: boolean): void;
   /** 最後の頂点取り消し (FR-78). */
@@ -345,6 +351,15 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
   const clickInsideCircle = useCallback((point: WorldCoordinate, insideCircle: boolean) => {
     setState((s) => clickInsideCircleTx(s, point, insideCircle));
   }, []);
+
+  const circleCutLineAction = useCallback(() => {
+    const circled = circleCutLine(state);
+    if (circled === state || circled.phase !== KNIFE_PHASE.DrawingCut) return;
+    const ring = circlingCut(circled.line);
+    const problem = ring === null ? null : circlingProblem(ring);
+    setMessage(problem === null ? null : shapeRejectionMessage({ kind: problem }));
+    if (problem === null) setState(circled);
+  }, [state]);
 
   const undoCutPoint = useCallback(() => {
     setState((s) => undoLastCutPoint(s));
@@ -634,6 +649,7 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
     start,
     selectTarget,
     placeCutPoint: placeCutPointAction,
+    circleCutLine: circleCutLineAction,
     clickInsideCircle,
     undoCutPoint,
     confirmCut: confirmCutAction,

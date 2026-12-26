@@ -73,6 +73,7 @@ import { useAbsentTargetText, type DescribeAbsent } from '../shell/useAbsentTarg
 import { useLiveRevision } from '../shell/useLiveRevision';
 
 import { initialFieldsOf, type AddDraftPrompt, type AddDraftStore } from '../add/add-draft-store';
+import { poleReachDeg } from '../add/snap-reach';
 import { SnapOptions } from '../add/SnapOptions';
 import { ADD_STRINGS, snapPreviewText } from '../add/strings';
 import { ADD_TOOL_KIND, type ParentCandidate } from '../../domain/add/index';
@@ -797,9 +798,9 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
       }
       const world = screenToWorld(e.clientX, e.clientY);
       // `Ctrl` を押している間は既存の頂点への吸着を切る（［面を追加］と同じ。クリックのイベント自身から読む）。
-      drill.handleClick(world, featureAtPoint(world), e.ctrlKey === true);
+      drill.handleClick(world, featureAtPoint(world), e.ctrlKey === true, poleReachDeg(screenToWorld, snapSettings, e));
     },
-    [drill, drillEntering, screenToWorld, featureAtPoint],
+    [drill, drillEntering, screenToWorld, featureAtPoint, snapSettings],
   );
 
   const onMapPointerMove = useCallback(
@@ -807,9 +808,9 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
       if (drillEntering) return;
       const ctrlKey = e.ctrlKey === true;
       lastPointerRef.current = { clientX: e.clientX, clientY: e.clientY, ctrlKey };
-      drill.updatePreview(screenToWorld(e.clientX, e.clientY), ctrlKey);
+      drill.updatePreview(screenToWorld(e.clientX, e.clientY), ctrlKey, poleReachDeg(screenToWorld, snapSettings, e));
     },
-    [drill, drillEntering, screenToWorld],
+    [drill, drillEntering, screenToWorld, snapSettings],
   );
 
   // **ポインタが地図を出たら、カーソルを追う仮の頂点と辺を消す**（B338。所有者の答え 2026-12-11 の問 23）。
@@ -826,7 +827,11 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
       const last = lastPointerRef.current;
       if (last === null || last.ctrlKey === ctrlKey || drillGuard.pending !== null) return;
       lastPointerRef.current = { ...last, ctrlKey };
-      drill.updatePreview(screenToWorld(last.clientX, last.clientY), ctrlKey);
+      drill.updatePreview(
+        screenToWorld(last.clientX, last.clientY),
+        ctrlKey,
+        poleReachDeg(screenToWorld, snapSettings, { ...last, ctrlKey }),
+      );
     },
     onMapPointerLeave,
   );
