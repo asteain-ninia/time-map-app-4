@@ -13,6 +13,7 @@ import type { SaveResponse } from '../../shell/ipc/contract';
 import { buildFileCommandPorts, type FileOpsHost, type PreSaveGateResult } from './bridge';
 import { SAVE_OUTCOME } from './file-commands';
 import { buildEmptyProject } from './save-context';
+import { OVERWRITE_STRINGS } from './strings';
 
 function makeHost(opts: { gate?: () => Promise<PreSaveGateResult>; save?: () => Promise<SaveResponse> } = {}) {
   let documentGeneration = 0;
@@ -132,7 +133,8 @@ describe('保存の途中で例外になっても、知らせを出せる結末�
     const failed = await ports.save();
     expect(failed.kind).toBe(SAVE_OUTCOME.WriteFailed);
     if (failed.kind === SAVE_OUTCOME.WriteFailed) {
-      expect(failed.message).toContain('dialog unavailable');
+      // 例外の文は OS や Electron の英語なので、画面へ出す文に入れない（FR-115）。
+      expect(failed.message).toBe(OVERWRITE_STRINGS.failedUnknownReason);
     }
     expect(onSaved).not.toHaveBeenCalled();
     expect((await ports.save()).kind).toBe(SAVE_OUTCOME.Saved);

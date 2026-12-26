@@ -59,7 +59,12 @@
 //
 // 純粋性: React、ストア、Canvas に依存しない。常に新しい配列を生成し、入力を変更しない。
 
-import { FEATURE_KIND, type Feature, type FeatureKind } from '../../domain/feature';
+import {
+  FEATURE_KIND,
+  referencedVertexIds,
+  type Feature,
+  type FeatureKind,
+} from '../../domain/feature';
 import type { FeatureId, VertexId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/index';
 import type { TimePoint } from '../../domain/time/time-point';
@@ -989,6 +994,10 @@ export interface VerticesInRectangleInput {
    * 変わらない）。
    */
   readonly wrap?: { readonly camera: Camera; readonly viewport: Viewport } | undefined;
+  /** 選択中の地物。矩形内に頂点があれば、この地物の頂点を選ぶ。 */
+  readonly activeFeature?: FeatureId | null | undefined;
+  /** 頂点選択の持ち主。アクティブ地物の次に優先する。 */
+  readonly vertexOwner?: FeatureId | null | undefined;
 }
 
 /**
@@ -1004,10 +1013,11 @@ export interface VerticesInRectangleInput {
  * 頂点は選ばれない（描画 ⊇ ヒット）。
  *
  * 単一の所有地物（FR-81 / リデューサーの規約）: U22 の頂点選択は所有地物を 1 つしか持たないため、
- * この関数も 1 つだけ返す。矩形内に頂点を持つ最初の掴める所有地物を採用し（近接頂点の当たり判定と
- * 同じ先勝ちの規約）、その所有地物に含まれる頂点だけを返す。
- * 矩形内にある別の所有地物の頂点は無視するため、2 つの地物をまたいで囲んだ場合は最初の地物の頂点が
- * 選ばれる。
+ * この関数も 1 つだけ返す。アクティブ地物、頂点選択の持ち主、矩形内に頂点を持つ最初の掴める所有地物の
+ * 順に調べ、矩形内に頂点を持つ最初の地物を採用する（アクティブ地物を優先するのは、クリックの
+ * 当たり判定と同じ）。返すのは、その地物が参照する矩形内の頂点の全部である。`owners` は共有頂点に
+ * 持ち主を 1 つしか記録しないため、頂点を `owners` の持ち主で絞ると、境を共有する隣の面情報に
+ * 取られた頂点が抜ける。別の地物だけが参照する頂点は無視する。
  *
  * 矩形は世界座標の軸（経度・緯度）に沿う。2 点の最小・最大に対して、経度が `[min lon, max lon]`、
  * 緯度が `[min lat, max lat]`（境界を含む）の範囲にある頂点を内部とみなす。緯度は周回しない。
@@ -1063,28 +1073,46 @@ export function verticesInRectangle(
       : 0;
   const wrap = buildWrapFrame(input.wrap, boxCenterLon, boxHalfWidthPx + DEFAULT_HIT_RADIUS_PX);
 
-  // 矩形範囲選択で選ぶ単一の所有地物（FR-81）を決める。矩形内に頂点を持つ最初の掴める所有地物を
-  // 採用し、その所有地物の矩形内頂点だけを集める。緯度が矩形内にあり、かつ経度の ±360° のいずれかの
-  // 複製（レンダラーが描画し、クリックの当たり判定が掴むのと同じ周回）が矩形の経度範囲に入る頂点を
-  // 内部とみなす。
-  let owner: FeatureId | null = null;
-  const inside = new Set<VertexId>();
-  for (const [vertexId, featureId] of owners) {
+  // 緯度が矩形内にあり、かつ経度の ±360° のいずれかの複製（レンダラーが描画し、クリックの当たり判定が
+  // 掴むのと同じ周回）が矩形の経度範囲に入る頂点を内部とみなす。
+  const isInside = (vertexId: VertexId): boolean => {
     const v = getVertex(vertices, vertexId);
-    if (v === undefined) continue;
+    if (v === undefined) return false;
     const c = v.coordinate;
-    if (c.lat < latMin || c.lat > latMax) continue;
-    const offsets = drawnLonOffsets(c.lon, c.lon, wrap);
-    const lonInBox = offsets.some((off) => {
+    if (c.lat < latMin || c.lat > latMax) return false;
+    return drawnLonOffsets(c.lon, c.lon, wrap).some((off) => {
       const lon = c.lon + off;
       return lon >= lonMin && lon <= lonMax;
     });
-    if (!lonInBox) continue;
-    if (owner === null) owner = featureId;
-    if (featureId === owner) inside.add(vertexId);
+  };
+  const hitOf = (featureId: FeatureId): RectangleHit | null => {
+    const feature =
+      resolution.areaFeaturesById.get(featureId) ??
+      resolution.features.find((f) => f.id === featureId);
+    if (feature === undefined) return null;
+    const inside = new Set(referencedVertexIds(feature).filter(isInside));
+    return inside.size === 0 ? null : { ownerFeatureId: featureId, vertexIds: inside };
+  };
+
+  // アクティブ地物の頂点ハンドルは、集約表示で省略された末端地物でも描画される（クリックの手順 1 と
+  // 同じ）。頂点選択の持ち主は、自身の形状で描画されているときだけ優先する。
+  const { activeFeature, vertexOwner } = input;
+  const preferred = [
+    activeFeature,
+    vertexOwner != null && resolution.grabbable.has(vertexOwner) ? vertexOwner : null,
+  ];
+  for (const featureId of preferred) {
+    if (featureId == null) continue;
+    if (!isFeatureVisibleUnderFilter(resolution, input.filter ?? DEFAULT_FILTER_STATE, featureId)) {
+      continue;
+    }
+    const hit = hitOf(featureId);
+    if (hit !== null) return hit;
   }
-  if (owner === null || inside.size === 0) return null;
-  return { ownerFeatureId: owner, vertexIds: inside };
+  for (const [vertexId, featureId] of owners) {
+    if (isInside(vertexId)) return hitOf(featureId);
+  }
+  return null;
 }
 
 /**

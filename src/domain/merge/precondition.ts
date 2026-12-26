@@ -11,7 +11,8 @@
 //      開始年／終了年 (`attributes.startYear / endYear`) は読まない ―― あれは表示専用で、
 //      追加や分割が「いま見ている年」を書くだけの値なので、切った年より後の年では
 //      片が「存在しない」ことになってしまう (`docs/実装済み.md` の B135)。
-//   3. 互いに上位・下位関係にない: 対象集合の任意の 2 件が、対象時間において互いに
+//   3. 面情報である: 点情報・線情報は結合できない (FR-50)。
+//   4. 互いに上位・下位関係にない: 対象集合の任意の 2 件が、対象時間において互いに
 //      縦方向 (直接・間接の祖先/子孫) 関係にないこと。
 //
 // 開始前 (メニュー活性制御) と確定前 (コマンド確定) の両方が、本 module の単一述語
@@ -21,7 +22,7 @@
 // 縦方向関係判定は U08 forest の循環安全走査 (descendantIds; visited 集合) を経由する
 // ため、壊れた (循環参照) データでも無限ループせず有限終了する (教訓 5.28)。
 
-import type { Feature } from '../feature';
+import { FEATURE_KIND, type Feature } from '../feature';
 import { buildForest, descendantIds, type Forest } from '../hierarchy/forest';
 import type { FeatureId } from '../ids';
 
@@ -34,6 +35,8 @@ export const MERGE_REJECT = {
    * 消えた・終わった、または対象集合に無い ID を渡した場合がここへ落ちる。
    */
   NotPresentAtTime: 'not-present-at-time',
+  /** 対象に点情報・線情報が含まれている。 */
+  NotArea: 'not-area',
   /** 対象同士が縦方向 (上位下位) 関係にある。 */
   VerticalRelation: 'vertical-relation',
 } as const;
@@ -74,7 +77,8 @@ export function isVerticallyRelated(forest: Forest, a: FeatureId, b: FeatureId):
  * 判定順:
  *   1. 2 件未満 → TooFew。
  *   2. いずれかが対象時間の切り口 (`features`) に居ない → NotPresentAtTime。
- *   3. 任意の 2 件が縦方向関係 → VerticalRelation。
+ *   3. いずれかが点情報・線情報 → NotArea。
+ *   4. 任意の 2 件が縦方向関係 → VerticalRelation。
  *
  * `features` は対象時間の切り口 (その時間に存在する地物だけの集合。フルの集合を渡しては
  * いけない ―― 存在の判定はこの集合に居るかどうかだけで行う)。`targetIds` は結合対象
@@ -97,7 +101,15 @@ export function validateMergePreconditions(
     if (!forest.byId.has(id)) return illegal(MERGE_REJECT.NotPresentAtTime, [id]);
   }
 
-  // 2. 任意の 2 件が縦方向 (上位下位) 関係にないか。
+  // 2. 全対象が面情報か（地物一覧のチェックからは、点情報・線情報も対象に入る）。
+  for (const id of unique) {
+    const kind = forest.byId.get(id)?.kind;
+    if (kind === FEATURE_KIND.Point || kind === FEATURE_KIND.Line) {
+      return illegal(MERGE_REJECT.NotArea, [id]);
+    }
+  }
+
+  // 3. 任意の 2 件が縦方向 (上位下位) 関係にないか。
   for (let i = 0; i < unique.length; i += 1) {
     for (let j = i + 1; j < unique.length; j += 1) {
       const a = unique[i];

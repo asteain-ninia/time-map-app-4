@@ -8,6 +8,7 @@ import {
   DEFAULT_FILTER_STATE,
   emphasisActive,
   isFilterInert,
+  KIND_LABEL_TOGGLE,
   reconcileToLiveFeatures,
   setDepthThreshold,
   setEmphasizedDepth,
@@ -16,9 +17,11 @@ import {
   setFeatureEmphasized,
   setIndividualHidden,
   setKindEmphasized,
+  setKindLabelToggle,
   setKindVisible,
   setOpacity,
   type FilterState,
+  type KindLabelToggle,
 } from './filter-state';
 
 const A = asFeatureId('A');
@@ -41,6 +44,20 @@ describe('FilterState immutable updates (副作用なし, 教訓 5.41)', () => {
   it('setDepthThreshold / setOpacity update only their field', () => {
     expect(setDepthThreshold(DEFAULT_FILTER_STATE, 3).depthThreshold).toBe(3);
     expect(setOpacity(DEFAULT_FILTER_STATE, 0.2).opacity).toBe(0.2);
+  });
+
+  it('種別の［非表示］と［強調］は同時に入らず、［薄く表示］は両方と同居する（FR-113）', () => {
+    const label = '国';
+    const on = (state: FilterState, toggle: KindLabelToggle) => setKindLabelToggle(state, label, toggle, true);
+    const read = (state: FilterState) => [state.hiddenKindLabels, state.dimmedKindLabels, state.emphasizedKindLabels]
+      .map((labels) => labels.has(label));
+    const dimmed = on(DEFAULT_FILTER_STATE, KIND_LABEL_TOGGLE.Dim);
+    const hidden = on(dimmed, KIND_LABEL_TOGGLE.Hide);
+    expect(read(hidden)).toEqual([true, true, false]);
+    const emphasized = on(hidden, KIND_LABEL_TOGGLE.Emphasize);
+    expect(read(emphasized)).toEqual([false, true, true]);
+    expect(read(on(emphasized, KIND_LABEL_TOGGLE.Hide))).toEqual([true, true, false]);
+    expect(read(hidden)).toEqual([true, true, false]); // 元の値は変えない
   });
 
   it('setIndividualHidden records a per-feature override immutably', () => {
