@@ -37,10 +37,6 @@ export function sameVertexBody(a: Vertex | undefined, b: Vertex | undefined): bo
 
 // --- withXxx (every attribute covered: id, coordinate) ----------------------
 
-export function withVertexId(vertex: Vertex, id: VertexId): Vertex {
-  return { id, coordinate: vertex.coordinate };
-}
-
 export function withVertexCoordinate(
   vertex: Vertex,
   coordinate: WorldCoordinate,
@@ -130,12 +126,3 @@ export function setVertices(store: VertexStore, vertices: Iterable<Vertex>): Ver
   return byId === undefined ? store : { byId };
 }
 
-/** Remove a vertex by ID, returning a new store. */
-export function removeVertex(store: VertexStore, id: VertexId): VertexStore {
-  if (!store.byId.has(id)) {
-    return store;
-  }
-  const byId = new Map(store.byId);
-  byId.delete(id);
-  return { byId };
-}

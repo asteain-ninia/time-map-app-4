@@ -194,23 +194,6 @@ export function decideSharePairAtRelease(
 
 // --- attribute-only no-op (教訓5.24 baseline same source as form sync) --------
 
-/**
- * True iff a feature's after-state is structurally identical to its baseline,
- * used by the attribute-edit confirm path so an unchanged attribute commit makes
- * no history entry (受け入れ基準10). Compared on the COMPLETE feature value so a
- * partial check cannot let a real change slip (FR-59). Vertex bodies are compared
- * by the moved set being empty / coordinate-equal.
- */
-export function isFeatureUnchanged(baseline: Feature, candidate: Feature): boolean {
-  return shallowFeatureEqual(baseline, candidate);
-}
-
-function shallowFeatureEqual(a: Feature, b: Feature): boolean {
-  // Reference-equal is the fast path; otherwise compare the serialisable shape.
-  if (a === b) return true;
-  return JSON.stringify(a) === JSON.stringify(b);
-}
-
 // --- the RELEASE entry point (教訓5.7 完了トリガー) --------------------------
 
 export const RELEASE_OUTCOME = {

@@ -21,7 +21,6 @@ import {
   formatYear,
   fractionToTime,
   fromYearLabel,
-  generateTicks,
   granularityNote,
   timeToFraction,
   toNormalizedRange,
@@ -97,17 +96,6 @@ describe('tick interval selection', () => {
     expect(chooseYearTickInterval(10000, 10)).toBeGreaterThanOrEqual(1);
     expect(chooseYearTickInterval(100, 10)).toBe(10);
     expect(chooseYearTickInterval(5, 10)).toBe(1);
-  });
-
-  it('generates aligned ticks within the range', () => {
-    const ticks = generateTicks(0, 1000, cal, 10);
-    expect(ticks.length).toBeGreaterThan(0);
-    for (const t of ticks) {
-      expect(t.fraction).toBeGreaterThanOrEqual(0);
-      expect(t.fraction).toBeLessThanOrEqual(1);
-    }
-    // aligned to a round interval
-    expect(ticks[0]!.year % (ticks[1]!.year - ticks[0]!.year)).toBe(0);
   });
 });
 

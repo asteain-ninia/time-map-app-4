@@ -128,11 +128,6 @@ export function createShape(rings: readonly Ring[] = []): Shape {
   return { rings };
 }
 
-/** Lesson 5.18: emptiness is decided by length, not by a falsy short-circuit. */
-export function isShapeEmpty(shape: Shape): boolean {
-  return shape.rings.length === 0;
-}
-
 // --- withXxx for rings (every attribute covered) ----------------------------
 
 export function withTerritoryRingVertexIds(

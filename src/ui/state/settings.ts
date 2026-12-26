@@ -19,7 +19,6 @@ import {
   ZOOM_LIMIT_CEIL as DOMAIN_ZOOM_LIMIT_CEIL,
   ZOOM_LIMIT_FLOOR as DOMAIN_ZOOM_LIMIT_FLOOR,
 } from '../../domain/persistence/settings-constraints';
-import { DEFAULT_HISTORY_LIMIT } from '../../domain/command/history';
 import { DEFAULT_APP_PREFS } from '../../shell/ipc/contract';
 import { type TimePoint, timePointYear } from '../../domain/time/time-point';
 
@@ -118,7 +117,7 @@ export interface AppSettings {
    * Undo-stack depth limit (FR-74「アンドゥ履歴の上限は設定変更可」). The maximum number
    * of undo units the live history retains; on overflow the OLDEST is evicted
    * (domain/command/history withLimit / trimUndoStack). Default
-   * {@link DEFAULT_UNDO_STACK_SIZE} (== domain DEFAULT_HISTORY_LIMIT). A value < 1 is
+   * the domain DEFAULT_HISTORY_LIMIT. A value < 1 is
    * clamped to 1 by the history itself. An APP-wide setting (設定の「アプリ全体設定」の
    * タブにある): どのプロジェクトでも同じ上限で、変えてもプロジェクトは未保存にならない（1-3）。
    */
@@ -207,17 +206,10 @@ export function classifySettingKey(key: SettingKey): SettingsScope {
 // --- Defaults ---------------------------------------------------------------
 
 /**
- * FR-74 default undo-stack depth. Single-sourced to the domain history's
- * {@link DEFAULT_HISTORY_LIMIT} (== 100) so the UI default and the history default
- * can never drift (教訓 5.19 単一の真実源).
- */
-export const DEFAULT_UNDO_STACK_SIZE = DEFAULT_HISTORY_LIMIT;
-
-/**
  * FR-110 defaults: snap 50px, 60 FPS. Vertex-marker cap a conservative default.
  * 値の真実源はアプリ側の設定ファイルの既定（`DEFAULT_APP_PREFS`。ファイルが無い・壊れている
  * ときに主プロセスが返す値）。ここはそれを写すだけで、数を二度書かない（1-3）。取り消しの
- * 上限が `DEFAULT_UNDO_STACK_SIZE` と同じことは `app-settings-sync.test.ts` が見る。
+ * 上限が `DEFAULT_HISTORY_LIMIT` と同じことは `app-settings-sync.test.ts` が見る。
  */
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   snapDistancePx: DEFAULT_APP_PREFS.snapDistancePx,

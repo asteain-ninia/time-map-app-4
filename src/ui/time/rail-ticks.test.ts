@@ -1,7 +1,7 @@
 // レールの目盛り（設計書 §C.7 の (c)）を固定する。
 //
-// **目盛りと錨の印は同じ写像で置く**（`dayToPixel`）。既存の `generateTicks` は
-// 「範囲の年から年まで」を割り付ける形なので、レールを拡大して端が年の途中になると
+// **目盛りと錨の印は同じ写像で置く**（`dayToPixel`）。「範囲の年から
+// 年まで」を割り付ける形にすると、レールを拡大して端が年の途中になったときに
 // ずれる ―― 同じ軸の上に 2 つの写像が並ぶのを防ぐのがこの module の役目である。
 
 import { describe, expect, it } from 'vitest';
@@ -11,7 +11,7 @@ import { normalize } from '../../domain/time/normalized';
 import { timePointYear } from '../../domain/time/time-point';
 
 import { dayToPixel } from './anchor-lane';
-import { DAYS_PER_YEAR, railTicks, viewSpanYears } from './rail-ticks';
+import { railTicks } from './rail-ticks';
 import { viewFromTimePoints } from './timebar';
 
 const calendar = getCalendar('gregorian');
@@ -48,9 +48,3 @@ describe('railTicks', () => {
   });
 });
 
-describe('viewSpanYears', () => {
-  it('表示範囲の年の幅を返す（読み取り行の「◯年ぶん」の元）', () => {
-    expect(viewSpanYears(view(0, 10000, 1000))).toBeCloseTo(10000, 0);
-    expect(DAYS_PER_YEAR).toBeCloseTo(365.2425, 4);
-  });
-});

@@ -11,7 +11,6 @@ import {
   createLineFeature,
   createPointFeature,
   featureDisplayName,
-  featureKindLabel,
   isTopLevel,
   normalizeDetailDocument,
   normalizeReferenceName,
@@ -39,17 +38,6 @@ const color = createColorInfo(true, '#1', '#2', '#3');
 // Criteria 1, 2, 5, 6, 8.
 
 describe('feature discriminated union', () => {
-  it('exhaustive switch labels every variant', () => {
-    const point = createPointFeature(asFeatureId('p'), attrs, color, asVertexId('v'));
-    const line = createLineFeature(asFeatureId('l'), attrs, color, [asVertexId('v')]);
-    const leaf = createLeafFeature(asFeatureId('f'), attrs, color, createShape());
-    const agg = createAggregateFeature(asFeatureId('a'), attrs, color);
-    expect(featureKindLabel(point)).toBe('point');
-    expect(featureKindLabel(line)).toBe('line');
-    expect(featureKindLabel(leaf)).toBe('leaf');
-    expect(featureKindLabel(agg)).toBe('aggregate');
-  });
-
   it('集約地物は形も下位領域の一覧も持たない', () => {
     const agg = createAggregateFeature(asFeatureId('a'), attrs, color);
     expect('shape' in agg).toBe(false);

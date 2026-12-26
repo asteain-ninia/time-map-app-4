@@ -41,13 +41,13 @@ import { dirname, resolve } from 'node:path';
 import { test, expect, type Locator, type Page } from '@playwright/test';
 
 import {
-  answerDraftDiscardIfAsked,
   launchApp,
   leaveViewMode,
   armAddAreaTool,
   squareCorners,
   placeVertices,
   listedFeatureCount,
+  returnToViewModeRecording,
 } from '../helpers';
 import { assertClickable, maxFeasibleHalf, placeSquareScene } from './scene-layout';
 
@@ -143,22 +143,6 @@ async function activeFeature(page: Page): Promise<string> {
   return t;
 }
 
-async function goView(page: Page): Promise<void> {
-  const v = page.getByTestId('mode-view');
-  if ((await v.getAttribute('aria-pressed')) !== 'true') {
-    await v.click().catch(() => undefined);
-    // **鍵を閉じようとしたら「捨てますか」を聞かれることがある**（増分 5 の手直し
-    // 2 回目 / 設計書 §D.4.1 の 3）。答えるまで鍵は閉じず、板は背面を覆うので
-    // メニューにも手が届かない。この関数の役目は「読むだけへ行くこと」なので、
-    // 聞かれたら「捨てる」と答えて先へ進む（判定は共有ヘルパ 1 本を通す）。
-    await answerDraftDiscardIfAsked(page, 'yes');
-  }
-  await page
-    .getByTestId('add-input-layer')
-    .waitFor({ state: 'detached', timeout: 4000 })
-    .catch(() => record('overlay-stuck', 'add-input-layer still attached after returning to View'));
-}
-
 async function showSidebarTab(page: Page, key: 'events' | 'features' | 'properties'): Promise<void> {
   // HB6: 地物一覧 / 錨一覧 are unified into the「一覧」tab (現在時刻 = 旧地物一覧 /
   // 通史 = 旧錨一覧 のモードトグル). 'features' → 現在時刻, 'events' → 通史.
@@ -192,7 +176,7 @@ async function clickMenuCommand(
   options: { readonly unlocked?: boolean } = {},
 ): Promise<boolean> {
   if (options.unlocked === true) await leaveViewMode(page);
-  else await goView(page);
+  else await returnToViewModeRecording(page, record);
   await page.getByTestId(`menu-${menu}`).click();
   const items = page.getByTestId(`menu-items-${menu}`);
   if (!(await items.isVisible().catch(() => false))) {
@@ -444,7 +428,7 @@ test.describe('BUGHUNT R2 — conflict flow / zoom-limit / save-load / undo連�
       }
 
       // Cross-view parity after the conflict path.
-      await goView(page);
+      await returnToViewModeRecording(page, record);
       await showSidebarTab(page, 'features');
       const listAfterConflict = await featureListCount(page);
       const diagAfterConflict = await diagFeatureCount(page);
@@ -522,7 +506,7 @@ test.describe('BUGHUNT R2 — conflict flow / zoom-limit / save-load / undo連�
       // =====================================================================
       // 5. EXTREME ZOOM + PAN — wheel to the extremes, gate clamp every notch.
       // =====================================================================
-      await goView(page);
+      await returnToViewModeRecording(page, record);
       const layerBox = await inputLayer.boundingBox();
       const wx = layerBox ? layerBox.x + layerBox.width / 2 : cx;
       const wy = layerBox ? layerBox.y + layerBox.height / 2 : cy;
@@ -574,7 +558,7 @@ test.describe('BUGHUNT R2 — conflict flow / zoom-limit / save-load / undo連�
       if (unsavedBeforeSave !== 'あり') {
         record('dirty-not-set', `after edits unsaved=${unsavedBeforeSave} (expected あり)`);
       }
-      await goView(page);
+      await returnToViewModeRecording(page, record);
       await page.getByTestId('menu-file').click();
       const fileItems = page.getByTestId('menu-items-file');
       if (await fileItems.isVisible().catch(() => false)) {
@@ -603,7 +587,7 @@ test.describe('BUGHUNT R2 — conflict flow / zoom-limit / save-load / undo連�
       // =====================================================================
       // 4. TIME-MOVE + UNDO 連打 (rapid) — gate time + undo identity.
       // =====================================================================
-      await goView(page);
+      await returnToViewModeRecording(page, record);
       const fwd = page.getByRole('button', { name: '1年後へ進む' });
       const back = page.getByRole('button', { name: '1年前へ戻る' });
       const cur = page.getByTestId('timeline-current');
@@ -618,7 +602,7 @@ test.describe('BUGHUNT R2 — conflict flow / zoom-limit / save-load / undo連�
       await shot(page, 'time-roundtrip');
 
       // UNDO 連打 then REDO 連打; gate count identity.
-      await goView(page);
+      await returnToViewModeRecording(page, record);
       await showSidebarTab(page, 'features');
       const countBeforeUndo = await featureListCount(page);
       await leaveViewMode(page);
@@ -649,7 +633,7 @@ test.describe('BUGHUNT R2 — conflict flow / zoom-limit / save-load / undo連�
         await checkCamera(page, `redo-${i}`, clamp);
         await activeFeature(page);
       }
-      await goView(page);
+      await returnToViewModeRecording(page, record);
       await showSidebarTab(page, 'features');
       const countAfterRedo = await featureListCount(page);
       if (undos > 0 && undos === redos && countAfterRedo !== countBeforeUndo) {
@@ -662,7 +646,7 @@ test.describe('BUGHUNT R2 — conflict flow / zoom-limit / save-load / undo連�
       await shot(page, 'undo-redo-done');
 
       // Anchor ordering on the surviving selection.
-      await goView(page);
+      await returnToViewModeRecording(page, record);
       await showSidebarTab(page, 'features');
       const flist = page.locator('[data-testid^="feature-list-item-"]');
       if ((await flist.count()) > 0) {

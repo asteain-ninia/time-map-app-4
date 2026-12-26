@@ -46,7 +46,6 @@ export {
   clickPoint,
   updateHover,
   cancelDraft,
-  discardOnToolSwitch,
   clearSurvey,
   removeSurveyLine,
   restoreRemovedSurveyLine,

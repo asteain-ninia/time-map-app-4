@@ -67,14 +67,6 @@ export function withName(attrs: BasicAttributes, name: string): BasicAttributes 
   return { name, startYear: attrs.startYear, endYear: attrs.endYear };
 }
 
-export function withStartYear(attrs: BasicAttributes, startYear: Year): BasicAttributes {
-  return { name: attrs.name, startYear, endYear: attrs.endYear };
-}
-
-export function withEndYear(attrs: BasicAttributes, endYear: Year): BasicAttributes {
-  return { name: attrs.name, startYear: attrs.startYear, endYear };
-}
-
 // --- Color info (FR-97) -----------------------------------------------------
 
 /** A color token (e.g. '#rrggbb'). Kept as an opaque string at this layer. */
@@ -195,14 +187,3 @@ export function withSelectedColor(info: ColorInfo, selectedColor: Color): ColorI
   return { ...info, selectedColor };
 }
 
-export function withSelectedOpacity(info: ColorInfo, selectedOpacity: Opacity): ColorInfo {
-  return { ...info, selectedOpacity };
-}
-
-export function withBorderColor(info: ColorInfo, borderColor: Color): ColorInfo {
-  return { ...info, borderColor };
-}
-
-export function withPaletteTheme(info: ColorInfo, paletteTheme: PaletteTheme): ColorInfo {
-  return { ...info, paletteTheme };
-}

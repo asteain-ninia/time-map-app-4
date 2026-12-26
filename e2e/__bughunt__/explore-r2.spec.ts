@@ -25,13 +25,11 @@ import { dirname, resolve } from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 
 import {
-  answerDraftDiscardIfAsked,
   launchApp,
   leaveViewMode,
   enterEditMode,
-  armAddAreaTool,
-  squareCorners,
-  placeVertices,
+  returnToViewModeRecording,
+  commitSquareFaceRecording,
 } from '../helpers';
 import { placeSquareScene } from './scene-layout';
 
@@ -111,25 +109,7 @@ async function modeOf(page: Page): Promise<string> {
   return ((await page.getByTestId('app-mode').textContent()) ?? '').trim();
 }
 
-async function goView(page: Page): Promise<void> {
-  const v = page.getByTestId('mode-view');
-  if ((await v.getAttribute('aria-pressed')) !== 'true') {
-    await v.click().catch(() => undefined);
-    // **鍵を閉じようとしたら「捨てますか」を聞かれることがある**（増分 5 の手直し
-    // 2 回目 / 設計書 §D.4.1 の 3）。答えるまで鍵は閉じず、板は背面を覆うので
-    // メニューにも手が届かない。この関数の役目は「読むだけへ行くこと」なので、
-    // 聞かれたら「捨てる」と答えて先へ進む（判定は共有ヘルパ 1 本を通す）。
-    await answerDraftDiscardIfAsked(page, 'yes');
-  }
-  await page
-    .getByTestId('add-input-layer')
-    .waitFor({ state: 'detached', timeout: 4000 })
-    .catch(() => record('overlay-stuck', 'add-input-layer still attached after returning to View'));
-}
-
-// Commit one square face given a centre + half-size in screen px. Optionally pick
-// a parent (FR-77 aggregation). Returns the committed feature id ('' if it never
-// resolved). Records anomalies on the way.
+// 面を 1 つ確定し、選択中の地物の id を返す（選択が無ければ ''）。
 async function commitFace(
   page: Page,
   cx: number,
@@ -137,48 +117,7 @@ async function commitFace(
   half: number,
   parentIndex?: number,
 ): Promise<string> {
-  await armAddAreaTool(page);
-  await placeVertices(page, squareCorners(cx, cy, half));
-  const vc = page.getByTestId('add-vertex-count');
-  const vcText = (await vc.textContent())?.trim();
-  if (vcText !== '4') record('add-vertex-drop', `expected 4 vertices, got ${vcText}`);
-  const complete = page.getByTestId('add-complete');
-  await expect(complete).toBeEnabled();
-  await complete.click();
-  if (parentIndex !== undefined) {
-    const parentSel = page.getByTestId('add-parent');
-    if ((await parentSel.count()) > 0) {
-      try {
-        await parentSel.selectOption({ index: parentIndex });
-      } catch (e) {
-        record('parent-select-fail', String(e));
-      }
-    }
-  }
-  // A rejected add (self-intersection / containment violation) shows add-rejected.
-  if ((await page.getByTestId('add-rejected').count()) > 0) {
-    const m = ((await page.getByTestId('add-rejected').textContent()) ?? '').trim();
-    record('add-rejected', `add rejected before save: ${m}`);
-  }
-  await page.getByTestId('add-save').click();
-  // 追加の保存は 1 コマ遅れて走る（B39 の直しで進行表示を掛けた）。素性欄が閉じる（＝保存が
-  // 走り終えて、確定したか重なりの板で止まった）のを待ってから板の有無を見る。
-  await page
-    .getByTestId('add-property-form')
-    .waitFor({ state: 'detached', timeout: 8000 })
-    .catch(() => record('add-form-stuck', 'property form still open after save'));
-
-  // A commit that produces a terminal-vs-terminal overlap pauses on the U35
-  // conflict-resolution modal (FR-62). If it appeared, inspect its labels for the
-  // empty-name defect, then cancel so the exploration can continue (the backdrop
-  // otherwise intercepts ALL further pointer input).
-  await handleConflictModalIfPresent(page);
-
-  try {
-    await expect(page.getByTestId('app-active-feature')).toHaveText(/\S/, { timeout: 8000 });
-  } catch {
-    record('add-no-selection', 'active-feature empty after add commit');
-  }
+  await commitSquareFaceRecording(page, record, cx, cy, half, parentIndex, handleConflictModalIfPresent);
   return activeFeature(page);
 }
 
@@ -256,7 +195,7 @@ test.describe('BUGHUNT R2 — deeper user-like exploration of the live composite
         }
         if ((await modeOf(page)) !== 'edit') record('mode-marker-mismatch', `expected edit, got ${await modeOf(page)}`);
       }
-      await goView(page);
+      await returnToViewModeRecording(page, record);
       await shot(page, 'mode-cycle');
       await checkCamera(page, 'mode-cycle');
 
@@ -321,7 +260,7 @@ test.describe('BUGHUNT R2 — deeper user-like exploration of the live composite
       await shot(page, 'move-drag');
 
       // --- Time scrubbing to range edges + round-trip (FR-68) -------------------
-      await goView(page);
+      await returnToViewModeRecording(page, record);
       const current = page.getByTestId('timeline-current');
       await expect(current).toBeVisible();
       const t0 = (await current.textContent())?.trim() ?? '';
@@ -346,7 +285,7 @@ test.describe('BUGHUNT R2 — deeper user-like exploration of the live composite
       await shot(page, 'time-roundtrip');
 
       // --- Pan + zoom interleaving ---------------------------------------------
-      await goView(page);
+      await returnToViewModeRecording(page, record);
       const px0 = Number(await inputLayer.getAttribute('data-pan-x'));
       const py0 = Number(await inputLayer.getAttribute('data-pan-y'));
       const z0 = Number(await inputLayer.getAttribute('data-zoom'));
@@ -505,7 +444,7 @@ test.describe('BUGHUNT R2 — deeper user-like exploration of the live composite
       // --- File command reachability (no native dialog; assert hook presence) ---
       // The menu bar may not be present offscreen; just confirm the FileOps marker
       // path did not error and the shell is intact.
-      await goView(page);
+      await returnToViewModeRecording(page, record);
       await shot(page, 'final');
       await activeFeature(page);
       await checkCamera(page, 'final');

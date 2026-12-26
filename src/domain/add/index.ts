@@ -68,7 +68,6 @@ export {
   type ResolvedSnap,
   type SnapInput,
   resolveSnap,
-  isPlacementAllowed,
 } from './snap';
 
 export {
@@ -76,7 +75,6 @@ export {
   isFaceFeature,
   type ExistsAtTime,
   parentCandidates,
-  candidateIdSet,
 } from './parent-candidates';
 
 export {
