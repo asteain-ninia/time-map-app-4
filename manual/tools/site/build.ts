@@ -6,7 +6,8 @@
 //   - 見本ごとの入力 `manual/samples/<見本の id>/page.json`（無い見本は「準備中」）
 //   - 動画 `manual/dist/videos/<名前>.webm` と、その記録 `<名前>.json`（`npm run e2e:manual` が書く）。記録は
 //     手順の時刻を引くのに読むだけで、サイトへは写さない
-//   - 操作の章の静止画 `manual/dist/stills/<名前>.png`（同じく `npm run e2e:manual` が書く）
+//   - 静止画 `manual/dist/stills/<名前>.png`（同じく `npm run e2e:manual` が書く）。操作の章の節の `still` と、
+//     `pages/*.html` の `<img src="stills/<名前>.png">` が名指しする
 //   - 見本の前後の .gimoza（既定は生成器が書く `manual/out/`）
 // 出すもの: `manual/dist/site/`（追跡しない）。隣の一時のフォルダで組み立て、最後まで通ったら前のサイトと
 // 入れ替える（途中で止まったときは、前のサイトがそのまま残る）。
@@ -27,6 +28,7 @@ import { basename, dirname, join } from 'node:path';
 
 import { z } from 'zod';
 
+import { extractRefs } from './links';
 import {
   escapeHtml,
   fillPlaceholders,
@@ -190,7 +192,7 @@ export interface BuildInput {
   readonly samplesDir: string;
   /** 動画と、その記録（`<名前>.json`）の置き場（`manual/dist/videos`）。 */
   readonly videoDir: string;
-  /** 操作の章の静止画の置き場（`manual/dist/stills`）。 */
+  /** 静止画の置き場（`manual/dist/stills`）。 */
   readonly stillDir: string;
   /** 見本の前後の .gimoza の置き場（既定は `manual/out`）。 */
   readonly sampleFilesDir: string;
@@ -221,6 +223,11 @@ function readJson<T>(path: string, schema: z.ZodType<T>): T {
     throw new Error(`${path} の形が違います: ${parsed.error.issues.map((i) => `${i.path.join('.')} ${i.message}`).join(' / ')}`);
   }
   return parsed.data;
+}
+
+/** ページの元が名指しする静止画の名前（`<img src="stills/<名前>">`）。 */
+export function pageStills(source: string): string[] {
+  return extractRefs(source).flatMap(({ value }) => (value.startsWith('stills/') ? [value.slice('stills/'.length)] : []));
 }
 
 /** 一覧の 1 項目に当たる見本の置き場の名前（`01` なら `01-` で始まる置き場）。無ければ null。 */
@@ -549,6 +556,12 @@ function buildInto(input: BuildInput, outDir: string): BuildResult {
     'sample-ready': String(numbered.filter((it) => it.dir !== null).length),
   };
 
+  const copyStill = (file: string, where: string): void => {
+    const still = join(input.stillDir, file);
+    if (!existsSync(still)) throw new Error(`${where} の静止画がありません: ${still}`);
+    copyInto(outDir, `stills/${file}`, still, written);
+  };
+
   // 操作の章: 節の動画と静止画を写し、本文を `{{operations}}` に差し込む（ページはサイトの根に置く）。
   if (site.operations !== undefined) {
     const ops = readJson(join(input.siteDir, site.operations), OperationsSchema);
@@ -561,9 +574,7 @@ function buildInto(input: BuildInput, outDir: string): BuildResult {
         if (s.steps !== undefined) sectionSteps.set(s.id, timed(s.steps, s.video, `操作の章の節 ${s.id}`));
       }
       if (s.still !== undefined) {
-        const still = join(input.stillDir, s.still.file);
-        if (!existsSync(still)) throw new Error(`操作の章の節 ${s.id} の静止画がありません: ${still}`);
-        copyInto(outDir, `stills/${s.still.file}`, still, written);
+        copyStill(s.still.file, `操作の章の節 ${s.id}`);
       }
     }
     values['operations'] = renderOperations(ops, sectionSteps, site.recordingPage);
@@ -571,6 +582,7 @@ function buildInto(input: BuildInput, outDir: string): BuildResult {
 
   site.pages.forEach((p, i) => {
     const source = readFileSync(join(input.siteDir, p.source), 'utf8');
+    for (const file of pageStills(source)) copyStill(file, `ページ ${p.source}`);
     const prev = site.pages[i - 1];
     const next = site.pages[i + 1];
     const html = renderLayout({
