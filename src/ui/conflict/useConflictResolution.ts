@@ -96,6 +96,8 @@ export interface ConflictResolutionState<S> {
   readonly suggestedChanges: ReadonlySet<string>;
   /** The committed result when `phase === Committed` (the host closes + records). */
   readonly committed: ProcessResult<S> | null;
+  /** 確定の結果は出たが、記録する前に利用者へ見せる文（{@link UseConflictResolutionOptions.noticeBeforeCommit}）。無ければ null。 */
+  readonly commitNotice: readonly string[] | null;
 }
 
 /** 断られた後の次の手（B468）。 */
@@ -124,6 +126,10 @@ export interface ConflictResolutionActions {
   resetToResolving(): void;
   /** 未試行案を選択欄に置くのみ。確定は利用者の［適用］で行う。 */
   chooseUntried(): void;
+  /** `commitNotice` を見て確定する（止めていた結果を渡す）。 */
+  acceptCommit(): void;
+  /** `commitNotice` を見て選び直す。何も渡さず、選んだ残し方は残る。 */
+  reviseChoices(): void;
   /** Cancel: discard ALL draft state; no domain change (教訓 5.2 / 受け入れ基準 7). */
   cancel(): void;
 }
@@ -141,6 +147,8 @@ export interface UseConflictResolutionOptions<S> {
   readonly applyResolutionsWithProgress: ApplyResolutionsWithProgress<S>;
   /** 適用を押した時点で基準を捕捉する口。返った判定が偽なら結果を渡さない。 */
   readonly captureCurrent?: (() => () => boolean) | undefined;
+  /** 確定の結果を渡す前に利用者へ見せる文（無ければ空）。あれば、`acceptCommit` まで `onCommitted` を呼ばない（B576）。 */
+  readonly noticeBeforeCommit?: ((result: ProcessResult<S>) => readonly string[]) | undefined;
   /** Called when the user cancels (host abandons the paused edit). */
   readonly onCancel?: (() => void) | undefined;
   /**
@@ -199,7 +207,7 @@ function suggestAfterRejection(
 export function useConflictResolution<S>(
   options: UseConflictResolutionOptions<S>,
 ): UseConflictResolution<S> {
-  const { pending, applyResolutionsWithProgress, captureCurrent, onCancel, onCommitted } = options;
+  const { pending, applyResolutionsWithProgress, captureCurrent, noticeBeforeCommit, onCancel, onCommitted } = options;
 
   const [phase, setPhase] = useState<ModalPhase>(MODAL_PHASE.Resolving);
   const [conflicts, setConflicts] = useState<readonly Conflict[]>(pending.conflicts);
@@ -230,6 +238,12 @@ export function useConflictResolution<S>(
   const answered = useRef<{ readonly pending: ConflictsPendingResult<S>; readonly rows: Map<string, Conflict> } | null>(null);
   // 選択欄に置いた案。案が変えた行の印は、その行がまだ案のとおりに選ばれている間だけ出す（下の `suggestedChanges`）。
   const [placedSuggestion, setPlacedSuggestion] = useState<RetrySuggestion | null>(null);
+  // 記録する前の確認に答えるまで止めている結果。
+  const [held, setHeld] = useState<{
+    readonly notice: readonly string[];
+    readonly isCurrent: () => boolean;
+    readonly commit: () => void;
+  } | null>(null);
   const { busy, progress, run } = useProcessRun<S>();
   const pendingRef = useRef(pending);
   pendingRef.current = pending;
@@ -254,6 +268,7 @@ export function useConflictResolution<S>(
     if (phaseRef.current === MODAL_PHASE.Committed) return;
     // 適用が進んでいる間もやめられる（B490）。遅れて届いた結果は受け取らない。
     run.cancel();
+    setHeld(null);
     // Discard ALL transient state (教訓 5.2). No domain change (受け入れ基準 7).
     setDrafts(EMPTY_DRAFTS);
     setRetrySuggestion(null);
@@ -300,12 +315,20 @@ export function useConflictResolution<S>(
     setPhase(MODAL_PHASE.Resolving);
   }, [retrySuggestion, pending, run]);
 
+  /** 計算している間・確認に答える間に、止まっていた編集の前提が変わった。 */
+  const rejectAsStale = useCallback((): void => {
+    setRetrySuggestion(null);
+    setRejectionMessage(PROCESS_PROGRESS_STRINGS.staleResolve);
+    phaseRef.current = MODAL_PHASE.Rejected;
+    setPhase(MODAL_PHASE.Rejected);
+  }, []);
+
   const apply = useCallback(() => {
     // Hard gate: never split the apply; only fire while RESOLVING and when全件
     // resolved (受け入れ基準 5). Gating on phase stops a re-apply after the modal has
     // already committed / been rejected (the drafts are spent — 教訓 5.2).
     if (phase !== MODAL_PHASE.Resolving || phaseRef.current !== MODAL_PHASE.Resolving ||
-      conflictsRef.current !== conflicts || run.current !== null) return;
+      conflictsRef.current !== conflicts || run.current !== null || held !== null) return;
     if (!allConflictsResolved(conflicts, drafts) || conflicts.length === 0) return;
     const resolutions = toResolutions(conflicts, drafts);
     if (answered.current?.pending !== pending) answered.current = { pending, rows: new Map() };
@@ -326,21 +349,28 @@ export function useConflictResolution<S>(
     // 置いた案をそのまま［適用］したのでなければ、これが利用者の選び方。
     if (choices !== undefined && (history.own === null || !history.suggestionPlaced)) history.own = choices;
     history.suggestionPlaced = false;
+    const commit = (result: ProcessResult<S>): void => {
+      setRetrySuggestion(null);
+      retryHistory.current = null;
+      setDrafts(EMPTY_DRAFTS);
+      setRejectionMessage(null);
+      setCommitted(result);
+      phaseRef.current = MODAL_PHASE.Committed;
+      setPhase(MODAL_PHASE.Committed);
+      answered.current = null;
+      onCommitted?.(result, [...answeredRows.values()]);
+    };
+    const isCurrent = (): boolean => pendingRef.current === pending && (capturedCurrent?.() ?? true);
     const accept = (result: ProcessResult<S>): void => {
       // 結果が出たら、案が変えた行の印は役目を終える（断られたら、次の案が変える行を言い直す）。
       setPlacedSuggestion(null);
       switch (result.status) {
-        case PROCESS_STATUS.Committed:
-          setRetrySuggestion(null);
-          retryHistory.current = null;
-          setDrafts(EMPTY_DRAFTS);
-          setRejectionMessage(null);
-          setCommitted(result);
-          phaseRef.current = MODAL_PHASE.Committed;
-          setPhase(MODAL_PHASE.Committed);
-          answered.current = null;
-          onCommitted?.(result, [...answeredRows.values()]);
+        case PROCESS_STATUS.Committed: {
+          const notice = noticeBeforeCommit?.(result) ?? [];
+          if (notice.length === 0) commit(result);
+          else setHeld({ notice, isCurrent, commit: () => { commit(result); } });
           break;
+        }
         case PROCESS_STATUS.ConflictsPending:
           // 以前の行が蓄積される局面は、初期の行だけの組合せとして扱えない。
           history.available = false;
@@ -385,7 +415,7 @@ export function useConflictResolution<S>(
       }
     };
     run.start((request) => applyResolutionsWithProgress(resolutions, request), {
-      isCurrent: () => pendingRef.current === pending && (capturedCurrent?.() ?? true),
+      isCurrent,
       onFinished: (result) => {
         if (result !== undefined) {
           accept(result);
@@ -394,13 +424,18 @@ export function useConflictResolution<S>(
         // A stale result is not a resolution rejection. Keep the choices and trial
         // intact; leave the user in control of abandoning the paused edit.
         history.available = false;
-        setRetrySuggestion(null);
-        setRejectionMessage(PROCESS_PROGRESS_STRINGS.staleResolve);
-        phaseRef.current = MODAL_PHASE.Rejected;
-        setPhase(MODAL_PHASE.Rejected);
+        rejectAsStale();
       },
     });
-  }, [phase, conflicts, drafts, applyResolutionsWithProgress, pending, captureCurrent, onCommitted, options.allowRetryAlternatives, run]);
+  }, [phase, conflicts, drafts, applyResolutionsWithProgress, pending, captureCurrent, noticeBeforeCommit, onCommitted, options.allowRetryAlternatives, run, held, rejectAsStale]);
+
+  const acceptCommit = useCallback(() => {
+    if (held === null) return;
+    setHeld(null);
+    if (held.isCurrent()) held.commit();
+    else rejectAsStale();
+  }, [held, rejectAsStale]);
+  const reviseChoices = useCallback(() => { setHeld(null); }, []);
 
   const listVM = useMemo(() => buildConflictListVM(conflicts, drafts), [conflicts, drafts]);
   const suggestedChanges = useMemo((): ReadonlySet<string> => {
@@ -415,7 +450,7 @@ export function useConflictResolution<S>(
   // Apply-enable mirror of the `apply` gate: only while resolving, and全件揃ったとき
   // (受け入れ基準 5). A committed / rejected modal is never re-applicable (教訓 5.2).
   const canApply =
-    !busy && phase === MODAL_PHASE.Resolving &&
+    !busy && held === null && phase === MODAL_PHASE.Resolving &&
     conflicts.length > 0 &&
     allConflictsResolved(conflicts, drafts);
 
@@ -433,10 +468,13 @@ export function useConflictResolution<S>(
     retrySuggestion,
     suggestedChanges,
     committed,
+    commitNotice: held?.notice ?? null,
     choosePriority,
     apply,
     resetToResolving,
     chooseUntried,
+    acceptCommit,
+    reviseChoices,
     cancel,
   };
 }

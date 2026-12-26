@@ -1751,7 +1751,7 @@ describe('B395: 再び現れる地物に、戻らない下位領域を戻ると�
   });
 });
 
-describe('B266: 一緒に終わる国がほかの年に存在するかで、終わる年を言うか、記録も落とすと言うかを分ける', () => {
+describe('B266: 一緒に居なくなる国がほかの年に存在するかで、始まる年を言うか、記録も落とすと言うかを分ける', () => {
   it.each(['retained-prefix', 'whole-removal', 'later-return'] as const)('%s', async (mode) => {
     const f = leafTile('f', 0, 0, 8, 8);
     const child = leafTile('f', 0, 0, 8, 8, 'd');
@@ -1796,11 +1796,11 @@ describe('B266: 一緒に終わる国がほかの年に存在するかで、終�
     if (mode !== 'later-return') {
       expect(group).toContain(PROPERTY_STRINGS.endHereImpactCascadedWhole('国 D'));
     } else {
-      expect(group).toContain(PROPERTY_STRINGS.endHereImpactCascaded('国 D', '2000年'));
+      expect(group).not.toContain('終了します');
       expect(group).not.toContain('どの年にも存在しなくな');
     }
     if (mode === 'later-return') {
-      expect(group).toContain(PROPERTY_STRINGS.endHereImpactCascadedReturns('国 D', '3000年'));
+      expect(group).toContain(PROPERTY_STRINGS.endHereImpactCascadedStartsLater('国 D', '2000年', '3000年', false));
       expect(group).not.toContain('2600年');
     } else {
       expect(group).not.toContain('再び存在します');
@@ -1812,11 +1812,10 @@ describe('B266: 一緒に終わる国がほかの年に存在するかで、終�
     if (mode !== 'later-return') {
       expect(status).toContain(PROPERTY_STRINGS.endHereDoneCascadedWhole('国 D'));
     } else {
-      expect(status).toContain(PROPERTY_STRINGS.endHereDoneCascaded('国 D', '2000年'));
       expect(status).not.toContain('どの年にも存在しなくな');
     }
     if (mode === 'later-return') {
-      expect(status).toContain(PROPERTY_STRINGS.endHereDoneCascadedReturns('国 D', '3000年'));
+      expect(status).toContain(PROPERTY_STRINGS.endHereDoneCascadedStartsLater('国 D', '2000年', '3000年', false));
       expect(status).not.toContain('2600年');
     } else {
       expect(status).not.toContain('再び存在します');
@@ -4441,8 +4440,8 @@ describe('B374 audit nested effective existence', () => {
     }
     if (kind==='later-q') {
       const text=app.text('end-here-impact-cascaded');
-      expect.soft(text).toContain(PROPERTY_STRINGS.endHereImpactCascadedReturns('国 Q','1300年'));
-      expect.soft(text).not.toContain(PROPERTY_STRINGS.endHereImpactCascadedReturns('国 Q','1200年'));
+      expect.soft(text).toContain(PROPERTY_STRINGS.endHereImpactCascadedStartsLater('国 Q','1100年','1300年',false));
+      expect.soft(text).not.toContain(PROPERTY_STRINGS.endHereImpactCascadedStartsLater('国 Q','1100年','1200年',false));
     }
     await app.click('end-here-impact-confirm');
     const after=app.store.getState().domain;
@@ -4450,7 +4449,7 @@ describe('B374 audit nested effective existence', () => {
     expect(after.histories.some((h) => h.featureId === fid('q'))).toBe(kind !== 'xae');
     expect([exists(after,'q',1050),exists(after,'q',1100),exists(after,'q',1200),exists(after,'q',1300)]).toEqual([kind==='safe-early',false,false,kind==='later-q']);
     if (kind==='later-q') {
-      expect.soft(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.endHereDoneCascadedReturns('国 Q','1300年'));
+      expect.soft(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.endHereDoneCascadedStartsLater('国 Q','1100年','1300年',false));
     }
     const problems=checkConsistency(after,CAL).inconsistencies;
     expect(problems).toEqual([]);
@@ -4854,7 +4853,7 @@ it.each(['exact', 'pinned', 'unpinned', 'non-color', 'clean', 'stale'] as const)
   'B400: 設定の配色で素性の入力が消えるときだけ、記録より前に聞く (%s)', async (mode) => {
     const { PROJECT_FIELD_STRINGS } = await import('./settings/strings');
     const app = await mount(quietWorld());
-    const at = mode === 'pinned' || mode === 'unpinned' ? 1150 : 1100;
+    const at = mode === 'pinned' || mode === 'unpinned' || mode === 'stale' ? 1150 : 1100;
     await startEditing(app, at, 'g');
     if (mode === 'pinned') {
       await app.click('anchor-section-summary');
@@ -4879,14 +4878,15 @@ it.each(['exact', 'pinned', 'unpinned', 'non-color', 'clean', 'stale'] as const)
     if (mode !== 'clean') expect(nameInput()).toHaveValue('編集中');
 
     await app.click('settings-save');
-    const protectedSave = mode !== 'non-color' && mode !== 'clean';
+    // 歴史の錨がある年（exact）では編集対象が替わらず、入力した項目は残るので聞かない（B554）。
+    const protectedSave = mode === 'pinned' || mode === 'unpinned' || mode === 'stale';
     expect(app.has('settings-property-consent')).toBe(protectedSave);
     if (protectedSave) {
       expect(app.store.getState().domain).toBe(before);
       expect(app.text('app-can-undo')).toBe('0');
       expect(nameInput()).toHaveValue('編集中');
       expect(app.has('settings-dialog')).toBe(true);
-      if (mode === 'exact') {
+      if (mode === 'unpinned') {
         const keep = screen.getByTestId('settings-property-keep');
         expect(keep).toHaveFocus();
         fireEvent.keyDown(keep, { key: 'Tab', shiftKey: true });
@@ -4923,8 +4923,17 @@ it.each(['exact', 'pinned', 'unpinned', 'non-color', 'clean', 'stale'] as const)
     expect(app.text('app-can-undo')).toBe('1');
     expect(app.store.getState().activeFeature).toBe(fid('g'));
     expect(featureByIdAt(after, timePointYear(at), fid('g'))?.color.fillColor).toBe(mode === 'non-color' ? '#102030' : '#000000');
-    expect(nameInput()).toHaveValue(mode === 'non-color' ? '編集中' : 'ジー');
+    expect(nameInput()).toHaveValue(mode === 'non-color' || mode === 'exact' ? '編集中' : 'ジー');
     expect(app.has('draft-discard-confirm')).toBe(false);
+    if (mode === 'exact') {
+      // 触っていない色は新しい値に合い、続けて保存しても古い色へ戻らない。
+      const { STYLE_STRINGS } = await import('./property/style-section');
+      expect(screen.getByLabelText(STYLE_STRINGS.fillColorLabel)).toHaveValue('#000000');
+      await app.click('save-button');
+      const saved = featureByIdAt(app.store.getState().domain, timePointYear(at), fid('g'));
+      expect(saved?.attributes.name).toBe('編集中');
+      expect(saved?.color.fillColor).toBe('#000000');
+    }
     if (mode === 'pinned') {
       const anchors = after.histories.find((h) => h.featureId === fid('g'))?.series.entries;
       expect(anchors?.map((entry) => entry.anchor.id)).toEqual(['anchor-g-0', 'anchor:g@1150']);
@@ -4961,6 +4970,9 @@ it('B355(5): 下位領域のない錨ではなく、地物が地図に戻る年�
   await app.click('anchor-interval-summary-anchor-d-1');
   fireEvent.change(screen.getByTestId('anchor-interval-start-anchor-d-1-year'), { target: { value: '2500' } });
   await app.click('save-button');
+  // n は 1500〜2000 年に存在しなくなるので、［保存］の前に確認が出る（B765）。
+  expect(app.text('interval-save-impact-cascaded')).toContain(PROPERTY_STRINGS.endHereImpactCascadedReturns('agg-n', '2000年'));
+  await app.click('interval-save-impact-confirm');
   expect(featureByIdAt(app.store.getState().domain, timePointYear(1500), fid('n'))).toBeUndefined();
   await app.moveTo(900);
   act(() => app.store.getState().setActiveFeature(fid('n')));

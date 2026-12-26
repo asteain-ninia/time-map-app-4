@@ -773,12 +773,10 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     return {
       featureId: targetFeatureId,
       revision: replacementDraft,
-      wouldLose: (feature, series, time) => {
-        const anchorId = propertyEditorAnchorId(series, selectedAnchorId, time, calendar);
-        return seed.key !== propertyEditorKey(targetFeatureId, feature, series, selectedAnchorId, time, calendar) ||
-          !propertyDraftsEqual(seed.baseline, confirmedDraft(feature, series, anchorId), calendar);
-      },
-      // 種の値へ戻すだけでよい。編集対象か確定値が動いた次の描画で、下の枝が今の姿へ作り直す。
+      // 編集対象が替わらなければ、確定値が変わっても入力した項目は下の枝（`carryDraftOver`）で残る（B554）。
+      wouldLose: (feature, series, time) =>
+        seed.key !== propertyEditorKey(targetFeatureId, feature, series, selectedAnchorId, time, calendar),
+      // 種の値へ戻すだけでよい。編集対象が動いた次の描画で、下の枝が今の姿へ作り直す。
       discard: () => {
         setDraft(seed.baseline);
         setAutoColorWentManual(false);

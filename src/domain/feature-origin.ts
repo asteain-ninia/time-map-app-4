@@ -111,7 +111,9 @@ export function originEventsOf(
   calendar: Calendar,
 ): readonly OriginEvent[] {
   const { histories, origins = [] } = project;
-  const events: OriginEvent[] = [];
+  // B703: 手で書いた表に同じ結果の行・元の番号が重なっていても、読むときだけまとめる。
+  // 名前でなく番号で区別する。同名の別の地物や、年・操作・側が違う行は残す。
+  const groups: { side: OriginEvent['side']; kind: OriginKind; at: TimePoint; names: Map<FeatureId, string> }[] = [];
   for (const origin of origins) {
     const own = origin.featureId === id;
     if (!own && !origin.sources.some((s) => s.id === id)) continue;
@@ -119,15 +121,22 @@ export function originEventsOf(
     if (first === undefined) continue;
     const { kind } = origin;
     const { at } = first;
-    if (own) {
-      events.push({ side: 'result', kind, at, names: origin.sources.map((s) => sourceNameAt(histories, s, at, calendar)) });
-      continue;
+    const side = own ? 'result' : 'source';
+    let group = groups.find((g) => g.side === side && g.kind === kind && compare(g.at, at, calendar) === 0);
+    if (group === undefined) {
+      group = { side, kind, at, names: new Map() };
+      groups.push(group);
     }
-    const name = visibleFeatureName(first.feature) ?? '';
-    const same = events.findIndex((e) => e.side === 'source' && e.kind === kind && compare(e.at, at, calendar) === 0);
-    const found = events[same];
-    if (found === undefined) events.push({ side: 'source', kind, at, names: [name] });
-    else events[same] = { ...found, names: [...found.names, name] };
+    if (own) {
+      for (const source of origin.sources) {
+        // 元がもう存在しないときに使う控えも、最初に読んだものを保つ。
+        if (!group.names.has(source.id)) group.names.set(source.id, sourceNameAt(histories, source, at, calendar));
+      }
+    } else if (!group.names.has(origin.featureId)) {
+      group.names.set(origin.featureId, visibleFeatureName(first.feature) ?? '');
+    }
   }
-  return events.sort((a, b) => compare(a.at, b.at, calendar) || (a.side === b.side ? 0 : a.side === 'result' ? -1 : 1));
+  return groups
+    .sort((a, b) => compare(a.at, b.at, calendar) || (a.side === b.side ? 0 : a.side === 'result' ? -1 : 1))
+    .map(({ names, ...group }) => ({ ...group, names: [...names.values()] }));
 }

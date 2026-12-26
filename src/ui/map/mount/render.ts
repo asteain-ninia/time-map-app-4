@@ -15,7 +15,7 @@ import {
   buildFeatureMovePreviewPrimitives,
 } from '../active-feature-handles';
 import { buildCommittedFeatures } from '../committed-features';
-import { resolveDisplayFor } from '../display-resolution-cache';
+import { clearDisplayResolutionCache, resolveDisplayFor } from '../display-resolution-cache';
 import {
   allFeaturesBoundsAt,
   featureBoundsAt,
@@ -455,7 +455,14 @@ export function createMountRender(options: MountRenderOptions): MountRender {
     // getter が読む値はすべてこの集合に含めなければならないという不変条件も、
     // そこに 1 か所だけ記載されている（教訓 5.35 / 5.7）。
     let prevWatch = redrawWatch(store.getState());
+    let prevLoadNonce = store.getState().projectLoadNonce;
     unsubscribe = store.subscribe((s) => {
+      // 別の書類を開いたら、前の書類の形の控えを捨てる（B792）。控えは階層深度を戻したときに使い回す
+      // ため、いま使っていない地物の形も残すが、前の書類の形はもう使わない。
+      if (s.projectLoadNonce !== prevLoadNonce) {
+        prevLoadNonce = s.projectLoadNonce;
+        clearDisplayResolutionCache();
+      }
       // FR-110: 実行中に `renderFps` が変更された場合、フレームごとの描画予算を設定し直す。
       // 上限値はスケジューラの生成時に固定されるため、`setFps` は予算を再構築する。
       // この処理は直後の早期リターンの対象外である。`renderFps` だけが変更されたときは、
