@@ -1731,7 +1731,7 @@ describe('B266: 一緒に居なくなる国がほかの年に存在するかで�
       expect(group).not.toContain('どの年にも存在しなくな');
     }
     if (mode === 'later-return') {
-      expect(group).toContain(PROPERTY_STRINGS.endHereImpactCascadedStartsLater('国 D', '3000年', false));
+      expect(group).toContain(PROPERTY_STRINGS.endHereImpactCascadedStartsLater('国 D', '2000年', '3000年', false));
       expect(group).not.toContain('2600年');
     } else {
       expect(group).not.toContain('再び存在します');
@@ -1746,7 +1746,7 @@ describe('B266: 一緒に居なくなる国がほかの年に存在するかで�
       expect(status).not.toContain('どの年にも存在しなくな');
     }
     if (mode === 'later-return') {
-      expect(status).toContain(PROPERTY_STRINGS.endHereDoneCascadedStartsLater('国 D', '3000年', false));
+      expect(status).toContain(PROPERTY_STRINGS.endHereDoneCascadedStartsLater('国 D', '2000年', '3000年', false));
       expect(status).not.toContain('2600年');
     } else {
       expect(status).not.toContain('再び存在します');
@@ -4371,8 +4371,8 @@ describe('B374 audit nested effective existence', () => {
     }
     if (kind==='later-q') {
       const text=app.text('end-here-impact-cascaded');
-      expect.soft(text).toContain(PROPERTY_STRINGS.endHereImpactCascadedStartsLater('国 Q','1300年',false));
-      expect.soft(text).not.toContain(PROPERTY_STRINGS.endHereImpactCascadedStartsLater('国 Q','1200年',false));
+      expect.soft(text).toContain(PROPERTY_STRINGS.endHereImpactCascadedStartsLater('国 Q','1100年','1300年',false));
+      expect.soft(text).not.toContain(PROPERTY_STRINGS.endHereImpactCascadedStartsLater('国 Q','1100年','1200年',false));
     }
     await app.click('end-here-impact-confirm');
     const after=app.store.getState().domain;
@@ -4380,7 +4380,7 @@ describe('B374 audit nested effective existence', () => {
     expect(after.histories.some((h) => h.featureId === fid('q'))).toBe(kind !== 'xae');
     expect([exists(after,'q',1050),exists(after,'q',1100),exists(after,'q',1200),exists(after,'q',1300)]).toEqual([kind==='safe-early',false,false,kind==='later-q']);
     if (kind==='later-q') {
-      expect.soft(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.endHereDoneCascadedStartsLater('国 Q','1300年',false));
+      expect.soft(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.endHereDoneCascadedStartsLater('国 Q','1100年','1300年',false));
     }
     const problems=checkConsistency(after,CAL).inconsistencies;
     expect(problems).toEqual([]);

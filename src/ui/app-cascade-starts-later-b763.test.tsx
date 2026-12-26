@@ -61,11 +61,11 @@ describe('下位領域の最初の年が無くなって、上位領域が後の�
     await app.click('anchor-interval-delete-anchor-a-0');
     const lines = screen.queryByTestId('anchor-delete-impact-cascaded')?.querySelectorAll('li') ?? [];
     expect(Array.from(lines, (e) => e.textContent)).toEqual([
-      '集約地物「国」は下位領域がなくなる年には存在しなくなり、1200年から始まります',
+      '集約地物「国」は下位領域がなくなるため、1000年からは存在しなくなり、1200年から始まります',
     ]);
     await app.click('anchor-delete-impact-confirm');
     expect([existsAt(app, 1100), existsAt(app, 1200)]).toEqual([false, true]);
-    expect(app.text('statusbar-result')).toContain('「国」は下位領域がなくなった年には存在しなくなり、1200年から始まります。');
+    expect(app.text('statusbar-result')).toContain('下位領域がなくなった「国」は、1000年からは存在しなくなり、1200年から始まります。');
     expect(app.text('statusbar-result')).not.toContain('終了');
   });
 
@@ -76,7 +76,7 @@ describe('下位領域の最初の年が無くなって、上位領域が後の�
     });
     await app.click('save-button');
     expect([existsAt(app, 1050), existsAt(app, 1100)]).toEqual([false, true]);
-    expect(app.text('statusbar-result')).toContain('「国」は下位領域がなくなった年には存在しなくなり、1100年から始まります。');
+    expect(app.text('statusbar-result')).toContain('下位領域がなくなった「国」は、1000年からは存在しなくなり、1100年から始まります。');
     expect(app.text('statusbar-result')).not.toContain('終了');
   });
 });

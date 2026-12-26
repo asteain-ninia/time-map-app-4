@@ -94,7 +94,7 @@ export function cascadedImpactLines(cascaded: readonly CascadedImpact[]): readon
           : c.existsNowhere === true
             ? [PROPERTY_STRINGS.endHereImpactCascadedRecordKept(c.name)]
             : c.startsLater === true && c.returnsAt !== undefined
-              ? [PROPERTY_STRINGS.endHereImpactCascadedStartsLater(c.name, formatTimePoint(c.returnsAt), c.returnsAsLeaf === true)]
+              ? [PROPERTY_STRINGS.endHereImpactCascadedStartsLater(c.name, c.yearLabel, formatTimePoint(c.returnsAt), c.returnsAsLeaf === true)]
               : [
                 PROPERTY_STRINGS.endHereImpactCascaded(c.name, c.yearLabel),
                 ...(c.returnsAt === undefined
@@ -145,22 +145,22 @@ export function cascadedDoneStatus(cascaded: readonly CascadedImpact[], calendar
   const returning = cascaded
     .flatMap((c) =>
       !gone(c) && c.returnsAt !== undefined
-        ? [{ name: c.name, at: c.returnsAt, asLeaf: c.returnsAsLeaf === true, startsLater: c.startsLater === true }]
+        ? [{ name: c.name, at: c.returnsAt, asLeaf: c.returnsAsLeaf === true, lost: c.startsLater === true ? c.yearLabel : null }]
         : [],
     )
     .sort((a, b) => compare(a.at, b.at, calendar) || Number(a.asLeaf) - Number(b.asLeaf));
-  const groups = new Map<string, { readonly year: string; readonly asLeaf: boolean; readonly startsLater: boolean; readonly names: string[] }>();
+  const groups = new Map<string, { readonly year: string; readonly asLeaf: boolean; readonly lost: string | null; readonly names: string[] }>();
   for (const r of returning) {
     if (r.name === '') continue;
     const year = formatTimePoint(r.at);
-    const key = `${String(r.startsLater)} ${String(r.asLeaf)} ${year}`;
-    const group = groups.get(key) ?? { year, asLeaf: r.asLeaf, startsLater: r.startsLater, names: [] };
+    const key = `${r.lost ?? ''} ${String(r.asLeaf)} ${year}`;
+    const group = groups.get(key) ?? { year, asLeaf: r.asLeaf, lost: r.lost, names: [] };
     if (!group.names.includes(r.name)) group.names.push(r.name);
     groups.set(key, group);
   }
   const returns = [...groups.values()].map((g) =>
-    g.startsLater
-      ? PROPERTY_STRINGS.endHereDoneCascadedStartsLater(join(g.names), g.year, g.asLeaf)
+    g.lost !== null
+      ? PROPERTY_STRINGS.endHereDoneCascadedStartsLater(join(g.names), g.lost, g.year, g.asLeaf)
       : g.asLeaf
         ? PROPERTY_STRINGS.endHereDoneCascadedReturnsAsLeaf(join(g.names), g.year)
         : PROPERTY_STRINGS.endHereDoneCascadedReturns(join(g.names), g.year),
