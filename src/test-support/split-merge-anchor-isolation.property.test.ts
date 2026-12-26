@@ -710,6 +710,12 @@ describe('実際の分割・結合を前後する年に行う列', () => {
   }, 120000);
 });
 
+it('年の重ならない地物が同じ両端の id で引く辺にも、共有する境の頂点は入る', () => {
+  // 1000 年の A と、A が終わった後の結合の結果地物が、南の同じ辺を引く。最後の 1500 年の分割の切り口が A にも入る。
+  const steps = fc.sample(fc.array(stepArb, { minLength: 5, maxLength: 15 }), { seed: 61002, numRuns: 64 })[63]!;
+  expect(walk(steps, true).sharedBorder).toBeGreaterThan(0);
+});
+
 function parentsWorld(): Root {
   const root = rootOf(true);
   const parented = root.histories.map(h => h.featureId === fid('Z') ? h : {
