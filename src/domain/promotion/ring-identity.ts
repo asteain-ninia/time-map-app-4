@@ -28,7 +28,7 @@ import type { AnchorEntry } from '../anchor-series';
 import { FEATURE_KIND } from '../feature';
 import { planarRingSignedAreaX2 } from '../geo/planar-area';
 import type { FeatureId, RingId, VertexId } from '../ids';
-import { createShape, createTerritoryRing, isWholeWorldOutline, RING_KIND, type Shape } from '../ring';
+import { createShape, createTerritoryRing, isWholeWorldOutline, RING_KIND, type Ring, type Shape } from '../ring';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
@@ -75,13 +75,16 @@ export interface RingsAt {
   readonly rings: readonly PriorRing[];
 }
 
+/** 記録の輪 `ring` が囲む所。穴も、その中を答える。一周の輪は、内側の極までを含む。読めなければ undefined。 */
+export const insideOfRing = ({ id, vertexIds, circlingSide }: Ring, vertices: ReadonlyMap<VertexId, Vertex>): Land | undefined =>
+  landOfShape(createShape([createTerritoryRing(id, vertexIds, undefined, circlingSide)]), { byId: vertices });
+
 /** `start` に始まる記録の形 `shape` の輪を、ほかの年から見る形で返す。 */
 export const ringsAt = (start: TimePoint, shape: Shape, vertices: ReadonlyMap<VertexId, Vertex>): RingsAt => ({
   start,
   rings: priorRingsOf(shape, vertices).map((prior, i) => {
-    const { id, circlingSide, vertexIds } = shape.rings[i]!;
-    const outline = createShape([createTerritoryRing(id, vertexIds, undefined, circlingSide)]);
-    return { ...prior, otherYear: { circling: circlingSide !== undefined, inside: () => landOfShape(outline, { byId: vertices }) } };
+    const ring = shape.rings[i]!;
+    return { ...prior, otherYear: { circling: ring.circlingSide !== undefined, inside: () => insideOfRing(ring, vertices) } };
   }),
 });
 

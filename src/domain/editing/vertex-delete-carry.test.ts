@@ -88,8 +88,8 @@ describe('deleteVertices（頂点を順に削除する 1 本）', () => {
 
 describe('deletedVertexCarries（引き継ぎの材料）', () => {
   it('削除した頂点ごとに、T の直前の座標と外した輪を持つ', () => {
-    expect(carriesOf(square, ['a2'], SQUARE)).toEqual([
-      { id: asVertexId('a2'), before: { lon: 20, lat: 20 }, ringId: asRingId('r-out') },
+    expect(carriesOf(square, ['a2'], SQUARE)).toMatchObject([
+      { id: asVertexId('a2'), before: { lon: 20, lat: 20 }, ring: { id: asRingId('r-out'), stillCiting: new Set() } },
     ]);
   });
 
@@ -108,10 +108,10 @@ describe('輪がなくなる削除の材料（B670）', () => {
       hole('r-h', ['h0', 'h1', 'h2']),
     ]);
     // 中の飛び地の n0 だけを先に外し、その後で穴がなくなる。
-    expect(carriesOf(feature, ['a2', 'n0', 'h0', 'h1'], [...SQUARE, ...bodies])).toEqual([
-      { id: asVertexId('a2'), before: { lon: 20, lat: 20 }, ringId: asRingId('r-out') },
+    expect(carriesOf(feature, ['a2', 'n0', 'h0', 'h1'], [...SQUARE, ...bodies])).toMatchObject([
+      { id: asVertexId('a2'), before: { lon: 20, lat: 20 }, ring: { id: asRingId('r-out') } },
       {
-        vanishedRingId: asRingId('r-h'),
+        vanished: { id: asRingId('r-h') },
         before: new Map([
           [asRingId('r-n'), { points: bodies.slice(3).map((v) => ({ id: v.id, coordinate: v.coordinate })) }],
           [asRingId('r-h'), { points: bodies.slice(0, 3).map((v) => ({ id: v.id, coordinate: v.coordinate })) }],
@@ -208,6 +208,76 @@ describe('carryVertexDeleteIntoLaterAnchors（より新しい年の歴史の錨�
     expect(applyVertexDeleteCarry(s, carries)).toBe(s);
   });
 
+  describe('T で外した輪が頂点を引いていない錨では、同じ土地を囲む輪から外す（B684）', () => {
+    const ring = (id: string, list: readonly string[]): Ring => createTerritoryRing(asRingId(id), ids(list));
+    const V = [...SQUARE, ...verts([['b0', 8, 0], ['b3', 8, 20], ['c0', 12, 0], ['c3', 12, 20]])];
+    const WEST = ['a0', 'b0', 'b3', 'a3'];
+    const EAST = ['c0', 'a1', 'a2', 'c3'];
+    const later = (features: Feature): AnchorSeries => series([{ year: 1300, features: [features], vertices: V }]);
+
+    it('T で 2 つに分かれている土地の、新しい id の片の角を、分かれていない錨の輪からも外す', () => {
+      const split = leaf([ring('r-out', EAST), ring('r-new', WEST)]);
+      expect(listsOf(applyVertexDeleteCarry(later(square), carriesOf(split, ['a0'], V)))).toEqual(['1300: a1 a2 a3']);
+    });
+
+    it('T の分かれていない土地の角を、2 つに分かれている錨の、その角を持つ片からも外す', () => {
+      const split = leaf([ring('r-out', EAST), ring('r-new', WEST)]);
+      expect(listsOf(applyVertexDeleteCarry(later(split), carriesOf(square, ['a0'], V)))).toEqual(['1300: c0 a1 a2 c3 / b0 b3 a3']);
+    });
+
+    it('穴の片の角も同じ。同じ頂点を引く外周は変えない', () => {
+      const all = [...verts([['o0', -5, -5], ['o1', 25, -5], ['o2', 25, 25], ['o3', -5, 25]]), ...V];
+      const frame = outer(['o0', 'o1', 'o2', 'o3']);
+      const split = leaf([frame, hole('r-h', EAST), hole('r-new', WEST)]);
+      const whole = leaf([outer(['o0', 'a0', 'o1', 'o2', 'o3']), hole('r-h', ['a0', 'a1', 'a2', 'a3'])]);
+      const s = series([{ year: 1300, features: [whole], vertices: all }]);
+      expect(listsOf(applyVertexDeleteCarry(s, carriesOf(split, ['a0'], all)))).toEqual(['1300: o0 a0 o1 o2 o3 / a1 a2 a3']);
+    });
+
+    it('角を共有するだけで別の土地を囲む輪からは外さない', () => {
+      // T の土地は南半分、1300 年の土地は北半分で、境の両端 m1・m3 だけが同じ頂点である。
+      const halves = [...SQUARE, ...verts([['m1', 20, 10], ['m3', 0, 10]])];
+      const south = leaf([ring('r-south', ['a0', 'a1', 'm1', 'm3'])]);
+      const s = series([{ year: 1300, features: [leaf([ring('r-north', ['m3', 'm1', 'a2', 'a3'])])], vertices: halves }]);
+      expect(applyVertexDeleteCarry(s, carriesOf(south, ['m1'], halves))).toBe(s);
+    });
+
+    it('T の削除の後もその頂点を引いている輪からは、囲む土地が重なっていても外さない', () => {
+      // T では 2 つの片が a1 で触れていて、新しい id の片からだけ a1 を外す。1300 年の輪は、a1 を引いたままの片と同じ id。
+      const all = [...SQUARE, ...verts([['d1', 20, -20], ['d2', 40, -20], ['d3', 40, 0]])];
+      const touching = leaf([ring('r-new', ['a0', 'a1', 'a2', 'a3']), ring('r-out', ['a1', 'd1', 'd2', 'd3'])]);
+      const s = series([{ year: 1300, features: [leaf([ring('r-out', ['a0', 'a1', 'd1', 'd2', 'd3', 'a2', 'a3'])])], vertices: all }]);
+      expect(applyVertexDeleteCarry(s, carriesOf(touching, ['a1'], all))).toBe(s);
+    });
+
+    it('なくなった片は、id が違っても写しのままなら外し、同じ土地を囲む描き直した輪で止まる（B670）', () => {
+      const split = leaf([ring('r-out', EAST), ring('r-new', WEST)]);
+      const again = leaf([ring('r-out', EAST), ring('r-1300', WEST)]);
+      const redrawn = leaf([ring('r-out', EAST), ring('r-1500', ['a0', 'b0', 'a3'])]);
+      const s = series([
+        { year: 1300, features: [again], vertices: V },
+        { year: 1500, features: [redrawn], vertices: V },
+        { year: 1800, features: [again], vertices: V },
+      ]);
+      expect(listsOf(applyVertexDeleteCarry(s, carriesOf(split, WEST, V)))).toEqual([
+        '1300: c0 a1 a2 c3', '1500: c0 a1 a2 c3 / a0 b0 a3', '1800: c0 a1 a2 c3 / a0 b0 b3 a3',
+      ]);
+      // 分かれていない輪も、描き直した形と同じに扱う。
+      const joined = series([{ year: 1300, features: [leaf([ring('r-3', ['a0', 'a1', 'a2', 'a3'])])], vertices: V }, { year: 1800, features: [again], vertices: V }]);
+      expect(applyVertexDeleteCarry(joined, carriesOf(split, WEST, V))).toBe(joined);
+    });
+
+    it('その角を別の位置に持つ錨では止まり、その先の錨にも反映しない', () => {
+      const split = leaf([ring('r-out', EAST), ring('r-new', WEST)]);
+      const moved = V.map((v) => (v.id === asVertexId('a0') ? createVertex(v.id, { lon: -3, lat: -3 }) : v));
+      const s = series([
+        { year: 1300, features: [square], vertices: moved },
+        { year: 1500, features: [square], vertices: V },
+      ]);
+      expect(applyVertexDeleteCarry(s, carriesOf(split, ['a0'], V))).toBe(s);
+    });
+  });
+
   it('同じ写しのほかの地物が引いている頂点の体は残す', () => {
     const sibling = leaf([createTerritoryRing(asRingId('r-b'), ids(['a2', 'b1', 'b2']))], 'B');
     const all = [...SQUARE, ...verts([['b1', 30, 20], ['b2', 30, 30]])];
@@ -234,7 +304,7 @@ describe('carryVertexDeleteIntoLaterAnchors（より新しい年の歴史の錨�
     ]);
     // 画面の計画は、地物が頂点を引く順（外周、穴）に 2 回削除する。
     const carries = carriesOf(touching, ['s', 's'], V);
-    expect(carries.map((c) => ('ringId' in c ? String(c.ringId) : ''))).toEqual(['r-out', 'r-h']);
+    expect(carries.map((c) => ('ring' in c ? String(c.ring?.id) : ''))).toEqual(['r-out', 'r-h']);
     expect(listsOf(applyVertexDeleteCarry(s, carries))).toEqual([
       '1000: a0 s a2 a3 a4 / s h1 h2 h3',
       '1300: a0 a2 a3 a4 / h1 h2 h3',

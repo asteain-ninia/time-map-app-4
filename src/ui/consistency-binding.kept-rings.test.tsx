@@ -401,17 +401,82 @@ describe('輪が 2 つに分かれたとき（B682）', () => {
     expectSound(s);
   });
 
-  it('元からある片の角を 1 つ削除すると、id を持つ片の角なら、より新しい年にも反映する', () => {
-    const s = cut().remove(1250, ['m2']);
-    expect(s.rings(1250)).toContain('territory 18,0 18,40 40,0');
-    expect(s.rings(1300)).toContain('territory 0,0 0,40 40,0');
-  });
+  for (const [side, id, piece, whole] of [
+    ['元の id を持つ東', 'm2', 'territory 18,0 18,40 40,0', 'territory 0,0 0,40 40,0'],
+    ['新しい id の西', 'm0', 'territory 0,40 16,0 16,40', 'territory 0,40 40,0 40,40'],
+  ] as const) {
+    it(`${side}の片の角を 1 つ削除すると、分かれていないより新しい年の輪にも反映する（B684）`, () => {
+      const s = cut().remove(1250, [id]);
+      expect(s.rings(1200)).toEqual(expect.arrayContaining(EAST));
+      expect(s.rings(1250)).toContain(piece);
+      expect(s.rings(1300)).toContain(whole);
+      expectSound(s);
+    });
+  }
+
+  for (const id of ['m0', 'm2']) {
+    it(`分かれていない年に角 ${id} を削除すると、2 つに分かれている年の、その角を持つ片にも反映する（B684）`, () => {
+      const s = cut();
+      const other = s.rings(1200).filter((ring) => !ring.includes(id === 'm0' ? '0,0 0,40' : '40,40'));
+      s.remove(1100, [id]);
+      expect(s.rings(1200)).toEqual(expect.arrayContaining(other));
+      expect(s.rings(1200)).toContain(id === 'm0' ? 'territory 0,40 16,0 16,40' : 'territory 18,0 18,40 40,0');
+      expect(s.rings(1300)).toContain(id === 'm0' ? 'territory 0,40 40,0 40,40' : 'territory 0,0 0,40 40,0');
+      expectSound(s);
+    });
+  }
+});
+
+describe('分かれた形が、より新しい年の歴史の錨にも続くとき（B684）', () => {
+  // 1400 年に改名した記録を持つ A を、1200 年に追加した帯が東西に分ける。1200 年と 1400 年の記録は別々に組み直すので、
+  // 元の id を持たない西の片の id は、年ごとに違う。
+  const cut = (): Session => {
+    const plain = withLeafShape(A, createShape(A.shape.rings.filter((ring) => ring.id !== asRingId('r-hole'))));
+    const bodies = BODIES.filter((v) => !String(v.id).startsWith('h'));
+    return new Session(project([hist('A', [
+      { year: 1000, features: [plain], vertices: bodies },
+      { year: 1400, features: [withAttributes(plain, createBasicAttributes('後の名', 0, 9999))], vertices: bodies },
+    ])])).add('S', 1200, cornersOf([16, -5, 18, 45]));
+  };
+  const pieceOf = (s: Session, corner: string) => s.leafAt(1300)!.shape.rings.find((r) => r.vertexIds.includes(asVertexId(corner)))!;
+
+  for (const [side, corner] of [['西', 'm0'], ['東', 'm2']] as const) {
+    it(`${side}の片の角を 1 つ削除すると、より新しい年の同じ片にも反映する`, () => {
+      const s = cut();
+      const before = s.rings(1300);
+      expect(before).toHaveLength(3);
+      expect(s.rings(1500)).toEqual(before);
+      s.remove(1300, [corner]);
+      expect(s.rings(1300)).not.toEqual(before);
+      expect(s.rings(1500)).toEqual(s.rings(1300));
+      expectSound(s);
+    });
+
+    it(`${side}の片をまるごと削除すると、より新しい年の、写しのままの同じ片もなくなる`, () => {
+      const s = cut();
+      s.remove(1300, pieceOf(s, corner).vertexIds.map(String));
+      expect(s.rings(1300)).toHaveLength(2);
+      expect(s.rings(1500)).toEqual(s.rings(1300));
+      expectSound(s);
+    });
+
+    it(`${side}の片をまるごと削除しても、より新しい年に頂点を動かしてある同じ片は変えない`, () => {
+      const s = cut();
+      s.move('A', 1500, [...verticesAt(s.root, Y(1500)).byId.values()].filter((v) => s.leafAt(1500)!.shape.rings.some((r) => r.vertexIds.includes(v.id)))
+        .map((v) => (v.id === asVertexId(corner) ? createVertex(v.id, corner === 'm0' ? { lon: -2, lat: -2 } : { lon: 42, lat: 42 }) : v)));
+      const redrawn = s.rings(1500);
+      s.remove(1300, pieceOf(s, corner).vertexIds.map(String));
+      expect(s.rings(1400)).toEqual(s.rings(1300));
+      expect(s.rings(1500)).toEqual(redrawn);
+      expectSound(s);
+    });
+  }
 });
 
 describe('入力の順番を入れ替えても同じ地図になる（B682）', () => {
   // 削る面情報を 2 つと、削除する頂点を種から選び、3 つの操作の並べ替えの全部で、全部の年の地図を比べる。
-  // 輪が 2 つに分かれる形と、削除する頂点の両隣までの三角形に削る面情報が掛かる形は入れない（分かれた片の片方は新しい id
-  // になり、三角形に掛かる形は、削りでできた角のどれを残すかが順番で変わる）。まっすぐな辺の途中の頂点は比べない
+  // 削除する頂点の両隣までの三角形に、削る面情報が掛かる形は入れない（削りでできた角のどれを残すかが順番で変わる。輪が
+  // 2 つに分かれる形は、いつもこれに当たる）。まっすぐな辺の途中の頂点は比べない
   // （削りは、残す地物の辺にも、削った地物の角を頂点として入れる。土地は変わらない）。輪をまるごと削除するのは、
   // 削る面情報がその輪に掛からないときだけ（より新しい年から輪ごとなくすのは、写しのまま残っている輪だけ）。
   const PLACES: readonly (readonly Box[])[] = [
