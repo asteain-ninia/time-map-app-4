@@ -201,8 +201,9 @@ async function settle(app:AppBench,before:DomainProject,prefer:string):Promise<n
     }
     expect(groups.size).toBeGreaterThan(0);
     for(const group of groups.values()){
-      const choice=group.find(el=>el.dataset.testid?.endsWith('-'+prefer))??group[0]!;
-      act(()=>fireEvent.click(choice));await app.flush();
+      const choice=group.find(el=>el.dataset.testid?.endsWith('-'+prefer));
+      expect(choice, '希望する解決先 '+prefer+' が選択肢に無い: '+group.map(el=>el.dataset.testid).join(', ')).toBeDefined();
+      act(()=>fireEvent.click(choice!));await app.flush();
     }
     if(++rounds>8)throw Error('重なりが解決しない');
     await confirm(app,'conflict-apply');
