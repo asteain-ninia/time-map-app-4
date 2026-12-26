@@ -533,7 +533,8 @@ describe('確定した時点を指す文は、年の途中なら月日まで言�
   ])('値を変えていないときの保存の案内: %s', async (_label, at, words, label) => {
     const app = await editingAt(at);
     const note = `値が変更されていません。${words}に歴史の錨だけを作成する場合は、［${label}に錨を作成］を押してください。`;
-    expect(app.text('save-no-change-note')).toBe(note);
+    // 1 行に収まる短い文を出し、全文は title にある（B779）。
+    expect(app.text('save-no-change-note')).toBe('値が変更されていません。錨だけは作成できます。');
     expect(screen.getByTestId('save-no-change-note').title).toBe(note);
   });
 

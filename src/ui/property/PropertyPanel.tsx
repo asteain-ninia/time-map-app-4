@@ -637,8 +637,9 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
       ...(absence === null ? {} : { featureAbsence: absence }),
       calendar,
       snapshotSize: governing?.effectiveSize ?? null,
+      viewOnly: !canEdit(mode),
     });
-  }, [currentTime, governing, feature, calendar, existence]);
+  }, [currentTime, governing, feature, calendar, existence, mode]);
 
   // --- 下書き（名前・種別ラベル・参照名・見た目・作業メモ・存続期間、設計書 §C.6） ------
   const baseline = useMemo<PropertyDraft>(
@@ -784,12 +785,10 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     return {
       featureId: targetFeatureId,
       revision: replacementDraft,
-      wouldLose: (feature, series, time) => {
-        const anchorId = propertyEditorAnchorId(series, selectedAnchorId, time, calendar);
-        return seed.key !== propertyEditorKey(targetFeatureId, feature, series, selectedAnchorId, time, calendar) ||
-          !propertyDraftsEqual(seed.baseline, confirmedDraft(feature, series, anchorId), calendar);
-      },
-      // 種の値へ戻すだけでよい。編集対象か確定値が動いた次の描画で、下の枝が今の姿へ作り直す。
+      // 編集対象が替わらなければ、確定値が変わっても入力した項目は下の枝（`carryDraftOver`）で残る（B554）。
+      wouldLose: (feature, series, time) =>
+        seed.key !== propertyEditorKey(targetFeatureId, feature, series, selectedAnchorId, time, calendar),
+      // 種の値へ戻すだけでよい。編集対象が動いた次の描画で、下の枝が今の姿へ作り直す。
       discard: () => {
         setDraft(seed.baseline);
         setAutoColorWentManual(false);
@@ -1494,7 +1493,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
           }
         >
           {editPlan.kind === EDIT_PLAN_KIND.NewAnchor
-            ? EDIT_PLAN_STRINGS.noChangeNoteWithCreateAnchor(formatTimePoint(currentTime), formatThisTime(currentTime))
+            ? EDIT_PLAN_STRINGS.noChangeNoteCreatable
             : EDIT_PLAN_STRINGS.noChangeNote}
         </p>
       )}

@@ -1121,7 +1121,7 @@ describe('B583: 年の欄から年を移した後の打鍵', () => {
     expect(yearField()).toHaveValue(text);
   });
 
-  it('描いている途中の面の確認で止まったら欄に残り、［破棄する］で移ったら離れる', async () => {
+  it('描いている途中の面の確認に答えたら、［続ける］でも［破棄する］でも欄から離れる', async () => {
     const app = await mount(quietWorld());
     await startEditing(app, 1150);
     await app.click('tool-add.area');
@@ -1129,12 +1129,28 @@ describe('B583: 年の欄から年を移した後の打鍵', () => {
     await enterYear(app, '1200');
     await app.click('add-draft-discard-no');
     expect(app.store.getState().currentTime.year).toBe(1150);
-    expect(yearField()).toHaveFocus();
+    expect(document.body).toHaveFocus();
     expect(yearField()).toHaveValue('1200');
-    await app.key('Enter');
+    await enterYear(app, '1200');
     await app.click('add-draft-discard-yes');
     expect(app.store.getState().currentTime.year).toBe(1200);
     await expectShortcutsWork(app);
+  });
+
+  it('Enter で表示された確認は Esc 1 回で閉じ、続けて Ctrl+Z で頂点が 1 つ減る（B773）', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150);
+    await app.click('tool-add.area');
+    for (const [lon, lat] of [[30, 15], [35, 15], [35, 25]] as const) await app.tap('add-input-layer', lon, lat);
+    await enterYear(app, '1200');
+    expect(screen.getByTestId('add-draft-discard-confirm')).toHaveFocus();
+    await app.key('Escape');
+    expect(screen.queryByTestId('add-draft-discard-confirm')).toBeNull();
+    expect(app.store.getState().currentTime.year).toBe(1150);
+    expect(document.body).toHaveFocus();
+    expect(app.text('add-vertex-count')).toBe('3');
+    await app.key('z', { ctrlKey: true, code: 'KeyZ' });
+    expect(app.text('add-vertex-count')).toBe('2');
   });
 
   // 右サイドバーの確認は、年が移ってから出る（［元の場所に戻る］は元の年へ移り直す）。
@@ -4837,7 +4853,7 @@ it.each(['exact', 'pinned', 'unpinned', 'non-color', 'clean', 'stale'] as const)
   'B400: 設定の配色で素性の入力が消えるときだけ、記録より前に聞く (%s)', async (mode) => {
     const { PROJECT_FIELD_STRINGS } = await import('./settings/strings');
     const app = await mount(quietWorld());
-    const at = mode === 'pinned' || mode === 'unpinned' ? 1150 : 1100;
+    const at = mode === 'pinned' || mode === 'unpinned' || mode === 'stale' ? 1150 : 1100;
     await startEditing(app, at, 'g');
     if (mode === 'pinned') {
       await app.click('anchor-section-summary');
@@ -4862,14 +4878,15 @@ it.each(['exact', 'pinned', 'unpinned', 'non-color', 'clean', 'stale'] as const)
     if (mode !== 'clean') expect(nameInput()).toHaveValue('編集中');
 
     await app.click('settings-save');
-    const protectedSave = mode !== 'non-color' && mode !== 'clean';
+    // 歴史の錨がある年（exact）では編集対象が替わらず、入力した項目は残るので聞かない（B554）。
+    const protectedSave = mode === 'pinned' || mode === 'unpinned' || mode === 'stale';
     expect(app.has('settings-property-consent')).toBe(protectedSave);
     if (protectedSave) {
       expect(app.store.getState().domain).toBe(before);
       expect(app.text('app-can-undo')).toBe('0');
       expect(nameInput()).toHaveValue('編集中');
       expect(app.has('settings-dialog')).toBe(true);
-      if (mode === 'exact') {
+      if (mode === 'unpinned') {
         const keep = screen.getByTestId('settings-property-keep');
         expect(keep).toHaveFocus();
         fireEvent.keyDown(keep, { key: 'Tab', shiftKey: true });
@@ -4906,8 +4923,17 @@ it.each(['exact', 'pinned', 'unpinned', 'non-color', 'clean', 'stale'] as const)
     expect(app.text('app-can-undo')).toBe('1');
     expect(app.store.getState().activeFeature).toBe(fid('g'));
     expect(featureByIdAt(after, timePointYear(at), fid('g'))?.color.fillColor).toBe(mode === 'non-color' ? '#102030' : '#000000');
-    expect(nameInput()).toHaveValue(mode === 'non-color' ? '編集中' : 'ジー');
+    expect(nameInput()).toHaveValue(mode === 'non-color' || mode === 'exact' ? '編集中' : 'ジー');
     expect(app.has('draft-discard-confirm')).toBe(false);
+    if (mode === 'exact') {
+      // 触っていない色は新しい値に合い、続けて保存しても古い色へ戻らない。
+      const { STYLE_STRINGS } = await import('./property/style-section');
+      expect(screen.getByLabelText(STYLE_STRINGS.fillColorLabel)).toHaveValue('#000000');
+      await app.click('save-button');
+      const saved = featureByIdAt(app.store.getState().domain, timePointYear(at), fid('g'));
+      expect(saved?.attributes.name).toBe('編集中');
+      expect(saved?.color.fillColor).toBe('#000000');
+    }
     if (mode === 'pinned') {
       const anchors = after.histories.find((h) => h.featureId === fid('g'))?.series.entries;
       expect(anchors?.map((entry) => entry.anchor.id)).toEqual(['anchor-g-0', 'anchor:g@1150']);

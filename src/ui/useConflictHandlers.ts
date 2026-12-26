@@ -22,6 +22,7 @@ import type { NextTargetPreference } from '../domain/selection';
 import type { GeoMultiPolygon } from '../domain/geometry/types';
 import type { WorldArea } from '../domain/world-ring/world-ring';
 import type { TimePoint } from '../domain/time/time-point';
+import { getCalendar } from '../domain/time/calendar';
 import { timePointKey } from '../domain/anchor-id';
 import type { FeatureId, VertexId } from '../domain/ids';
 import type { DomainRoot } from './consistency-context';
@@ -43,6 +44,7 @@ import { RESOLVED_STRINGS, RESUMED_TEXT } from './conflict/strings';
 import { conflictResolvedMessage, neverCreatedText } from './conflict/resolved-message';
 import { addCommitStatusText } from './add-settle-note';
 import { sameRecords } from './same-records';
+import { goneByResolutionLines } from './property/end-here-impact';
 import { openMovedDestinationsInLedger } from './discovery/open-moved-destinations';
 import { ADD_STRINGS, type SaveNavigationKind } from './add/strings';
 import { RESULT_STRINGS, commandLabelJa } from './shell/command-result';
@@ -280,6 +282,8 @@ export interface ConflictHandlers {
   /** `answered` は、確定までに残す地物を選んだ全部の組（2 回目からの質問で答えた組も入る）。 */
   readonly onConflictCommitted: (result: ProcessResult<DomainRoot>, answered: readonly Conflict[]) => void;
   readonly onConflictCancel: () => void;
+  /** 選んだ結果で、どの年にも存在しなくなる上位領域の文（記録する前の確認に出す。B576）。 */
+  readonly goneByResolution: (result: ProcessResult<DomainRoot>) => readonly string[];
 }
 
 export function useConflictHandlers({
@@ -649,6 +653,14 @@ export function useConflictHandlers({
   );
 
   const onConflictCancel = useCallback(() => { closeWithoutRecording('cancelled'); }, [closeWithoutRecording]);
+  const goneByResolution = useCallback((result: ProcessResult<DomainRoot>): readonly string[] => {
+    if (result.status !== PROCESS_STATUS.Committed || conflictState === null) return [];
+    const { domain } = store.getState();
+    return goneByResolutionLines(
+      domain, conflictState.pending.trialState, result.state, conflictState.mergedAwayIds ?? [],
+      getCalendar(domain.settings.calendarId),
+    );
+  }, [conflictState, store]);
   return {
     onAddConflicts,
     onKnifeConflicts,
@@ -659,5 +671,6 @@ export function useConflictHandlers({
     shapesFor,
     onConflictCommitted,
     onConflictCancel,
+    goneByResolution,
   };
 }

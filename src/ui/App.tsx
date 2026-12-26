@@ -1404,7 +1404,14 @@ export function App(): JSX.Element {
         if (absent !== null) {
           statusMessageStore.stageMoveTrailer(
             moveTrailerKey(s.currentTime),
-            APP_STRINGS.selectionAbsentAtYear(absent.name, formatTimePoint(s.currentTime)),
+            absent.merged === undefined
+              ? APP_STRINGS.selectionAbsentAtYear(absent.name, formatTimePoint(s.currentTime))
+              : APP_STRINGS.selectionAbsentMerged(
+                  absent.merged.name,
+                  absent.merged.side,
+                  formatTimePoint(s.currentTime),
+                  formatTimePoint(absent.merged.at),
+                ),
             // 移動の続きで別の地物を選び直したら、もう本当ではない（地物一覧の年表の行など）。
             () => store.getState().activeFeature === s.activeFeature,
           );
@@ -2676,6 +2683,7 @@ export function App(): JSX.Element {
     onDrillConflicts,
     shapesFor,
     onConflictCommitted,
+    goneByResolution,
     onConflictCancel,
   } = useConflictHandlers({
     store,
@@ -3615,6 +3623,8 @@ export function App(): JSX.Element {
                 onSuppressGuide={() =>
                   store.getState().updateAppSetting('showConflictGuide', false)
                 }
+                noticeBeforeCommit={goneByResolution}
+                onNoticeModalChange={toolModalChange('conflict-vanish')}
                 onCommitted={onConflictCommitted}
                 onCancel={onConflictCancel}
               />

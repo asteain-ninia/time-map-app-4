@@ -402,7 +402,9 @@ export function OptionBar(props: OptionBarProps): JSX.Element {
           </span>
         )}
         {target.name !== null ? (
-          <span className="option-bar__target-name">{target.name}</span>
+          <span className="option-bar__target-name" title={target.name}>
+            {target.name}
+          </span>
         ) : (
           <span className="option-bar__muted">{OPTION_BAR_STRINGS.noTarget}</span>
         )}
