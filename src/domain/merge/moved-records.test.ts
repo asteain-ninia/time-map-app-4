@@ -276,4 +276,43 @@ describe('planMergeEmptiedParents: 結果地物の代わりの記録', () => {
     );
     expect(plan).toEqual([]);
   });
+
+  // 合体した集約地物 A の下位領域が 60 年に居なくなり、A がその年から 1 枚の面か
+  // 直轄領だけになる形。結果地物の下位領域も 60 年で居なくなるので、60 年からの
+  // 存在は代わりの直轄領だけが支える。これが無いと、置き場 P が 60 年に存在しなく
+  // なると間違って予告する。
+  for (const bAgg of [false, true])
+    for (const wholeLeaf of [true, false])
+      it(`下位領域が後の年に居なくなる集約地物との合体では置き場が存在しなくならない（相手は${bAgg ? '集約地物' : '末端地物'}、後の年は${wholeLeaf ? '1 枚の面' : '直轄領だけ'}）`, () => {
+        const a1 = leafTile('A1', 0, 0, 10, 10, 'A');
+        const aLeaf = leafTile('A', 0, 0, 10, 10, 'P');
+        const d = directDomainLeaf('D', 'A', 0);
+        const b1 = leafTile('B1', 10, 0, 10, 10, 'B', [a1]);
+        const b = leafTile('B', 10, 0, 10, 10, 'P');
+        const histories = [
+          own('A1', [[0, a1.feature, a1.vertices, 60]]),
+          wholeLeaf
+            ? own('A', [
+                [0, aggregate('A', 'P'), []],
+                [60, aLeaf.feature, aLeaf.vertices],
+              ])
+            : own('A', [[0, aggregate('A', 'P'), []]]),
+          ...(wholeLeaf ? [] : [own('D', [[60, d.feature, d.vertices]])]),
+          ...(bAgg
+            ? [own('B1', [[0, b1.feature, b1.vertices, 60]]), own('B', [[0, aggregate('B', 'P'), [], 60]])]
+            : [own('B', [[0, b.feature, b.vertices, 60]])]),
+          own('P', [[0, aggregate('P'), []]]),
+        ];
+        const plan = planMergeEmptiedParents(
+          histories,
+          {
+            targetIds: [fid('A'), fid('B')],
+            endingIds: bAgg ? [fid('A'), fid('B')] : [fid('A')],
+            gainingId: fid('P'),
+          },
+          Y(50),
+          calendar,
+        );
+        expect(plan).toEqual([]);
+      });
 });
