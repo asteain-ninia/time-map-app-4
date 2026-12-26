@@ -59,6 +59,7 @@ function makeMemoryEnv(): {
     remove: async (path) => {
       disk.delete(path);
     },
+    modifiedAt: async (path) => (disk.has(path) ? 500 : undefined),
   };
 
   const clock = 1000;
@@ -130,6 +131,49 @@ describe('repeated saves keep ≤ maxGenerations backups (受け入れ基準3)',
       .map((p) => p.slice(p.lastIndexOf('/') + 1))
       .filter((name) => backupKeyOf('world.gimoza', name) !== undefined);
     expect(backups.length).toBe(10);
+  });
+});
+
+describe('世代が 1 つも無いファイルを上書きするとき、上書き前の内容を世代に残す（B889）', () => {
+  const contents = { manifestJson: JSON.stringify(serialize(richValidProject())), baseMapImage: baseMap };
+  const OLD = new Uint8Array([9, 9]);
+  const generations = (disk: Map<string, Uint8Array>): string[] =>
+    [...disk.keys()].filter((p) => p.startsWith(`${TARGET}.bak.`)).sort();
+
+  it.each([
+    ['ファイルの更新時刻を世代の時刻にする', 500, 500],
+    ['更新時刻が未来なら、いまの時刻にして新しい世代より古く並べる', 9000, 1000],
+    ['更新時刻が読めない値なら、いまの時刻にする', 0, 1000],
+  ])('%s', async (_title, modifiedAtMs, expectedTs) => {
+    const { env, disk } = makeMemoryEnv();
+    disk.set(TARGET, OLD);
+    const aged = { ...env, backupFs: { ...env.backupFs, modifiedAt: async () => modifiedAtMs } };
+    // 世代数が最小の 2 でも、上書き前の内容といまの内容の 2 つが残る。
+    expect(await saveTmap(aged, TARGET, contents, 2)).toMatchObject({ ok: true, firstBackup: { ok: true } });
+    const [first, second, ...rest] = generations(disk);
+    expect(rest).toEqual([]);
+    expect(first).toBe(`${TARGET}.bak.${String(expectedTs).padStart(16, '0')}-0000`);
+    expect(disk.get(first!)).toEqual(OLD);
+    // いちばん新しい世代は、いまのファイルの複製である。
+    expect(disk.get(second!)).toEqual(disk.get(TARGET));
+  });
+
+  it('世代が 1 つでもあれば、上書き前の複製は作らない', async () => {
+    const { env, disk } = makeMemoryEnv();
+    await saveTmap(env, TARGET, contents, 10);
+    expect(generations(disk)).toHaveLength(1);
+    const again = await saveTmap(env, TARGET, contents, 10);
+    expect(again).toMatchObject({ ok: true, firstBackup: undefined });
+    expect(generations(disk)).toHaveLength(2);
+  });
+
+  it('上書きに失敗しても、元のファイルは変わらず、複製した世代は残る', async () => {
+    const { env, disk } = makeMemoryEnv();
+    disk.set(TARGET, OLD);
+    const failing = { ...env, atomicFs: { ...env.atomicFs, write: async () => { throw new Error('disk full'); } } };
+    expect(await saveTmap(failing, TARGET, contents, 10)).toMatchObject({ ok: false, firstBackup: { ok: true } });
+    expect(disk.get(TARGET)).toEqual(OLD);
+    expect(generations(disk).map((p) => disk.get(p))).toEqual([OLD]);
   });
 });
 

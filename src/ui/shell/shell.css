@@ -3924,6 +3924,17 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   font: inherit;
 }
 
+.rail__ymd-field input[aria-invalid='true'] {
+  border-color: #b3261e;
+}
+
+/* 月・日の誤り。「月日」の画面の中の 1 行で、時間軸の帯の高さは変えない。 */
+.rail__ymd-error {
+  flex: 1 0 100%;
+  font-size: var(--font-size-small);
+  color: #b3261e;
+}
+
 /* --- 影響ダイアログ（設計書 §A.3 / 増分 7 の中身 6・7）------------------------
    「消す前に何が起きるかを見せる」ための **方針中立の器**。地物の全錨削除・錨の削除・
    輪郭の削除・複数頂点の削除が同じ見た目で出る。板の作りはほかのモーダルと揃える。 */
