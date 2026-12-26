@@ -376,7 +376,8 @@ function checkCirclingDrill(
   const area = resolveWorldArea(leaf.shape, store);
   if (area === undefined) return rejection(DRILL_REJECT.Unresolvable);
   const points = unwrapRing([...region]).map(quantizeCoordinate);
-  if (closingEdgeCirclesWorld(points)) return rejection(DRILL_REJECT.RegionCirclesWorld);
+  // 途中にちょうど 180 度の辺がある範囲は、どちら回りか決まらない。頂点を足せば直るので、一周とは言わない。
+  if (!hasLongEdge(points, false) && closingEdgeCirclesWorld(points)) return rejection(DRILL_REJECT.RegionCirclesWorld);
   if (hasLongEdge(points, true)) return rejection(DRILL_REJECT.DrawnLongEdge);
   if (ringIsCollinear(points)) return rejection(DRILL_REJECT.NoArea);
   if (ringSelfIntersects(points) || ringOverlapsOwnWorldTurn(points)) return rejection(DRILL_REJECT.SelfIntersecting);
