@@ -72,10 +72,10 @@ function forestOf(): Forest {
 }
 
 // Spy on the boolean-union library through the module namespace. resolve-shape.ts
-// imports `union` as a live ESM binding, so a namespace spy intercepts its calls —
+// imports `settledUnion` as a live ESM binding, so a namespace spy intercepts its calls —
 // letting us count exactly when the expensive union work runs vs. is skipped.
 function spyOnUnion() {
-  return vi.spyOn(booleanOps, 'union');
+  return vi.spyOn(booleanOps, 'settledUnion');
 }
 
 describe('resolveDisplayShapes incremental geometry cache (bughunt3)', () => {

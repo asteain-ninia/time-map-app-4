@@ -283,6 +283,8 @@ export const UNFOLDED_COORDINATE_COMPARE_FILES = {
     '同じ番号の体の表記の割れ（同じ点だが表記が違う）を数える検査。同じ点かは samePointKey で先に分け、表記まで揃っているかだけを coordinatesEqual で問う',
   'src/domain/vertex-reuse.ts':
     '結合の結果地物が元の頂点の番号を使い回してよいかを、同じ id の体の記録が後ろの錨でも表記まで同じかで決める。表記が違うまま使い回すと、同じ年に同じ id の体の記録が割れる（B515）',
+  'src/domain/spatial/overlap.ts':
+    '経度をそろえる計算で座標が 1 つも変わらなかったかを問う（B819）。180 と -180 の違いは、そろえて変わったと読む',
   'src/domain/world-ring/world-land.ts':
     '土地の演算結果と読み直した記録の輪の表記が座標の末尾の桁まで一致した時だけ検算を省く。経度の表記や丸めが違えば省かない',
   'src/ui/map/edit-session-snapshot.ts':
