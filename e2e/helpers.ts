@@ -449,6 +449,8 @@ export async function armAddAreaTool(page: Page): Promise<void> {
   await expect(areaTool).toBeVisible();
   if ((await areaTool.getAttribute('aria-pressed')) === 'true') {
     await areaTool.click(); // deselect → 前のセッションを捨てる
+    // 確定をやめて作成中へ戻った面が残っていると、捨てるかを聞かれる。答えるまで画面を覆う。
+    await answerDraftDiscardIfAsked(page, 'yes');
   }
   await areaTool.click(); // select → 新しい描画セッション
   await expect(areaTool).toHaveAttribute('aria-pressed', 'true');

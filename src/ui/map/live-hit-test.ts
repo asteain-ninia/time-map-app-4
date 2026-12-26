@@ -1322,6 +1322,9 @@ export function liveHitTestAt(
   //
   // 受け入れ基準（頂点 → 地物）に従い、頂点優先（手順 1）は引き続きすべての本体より優先される。
   let bestBody: FeatureId | null = null;
+  // 点は線より後に描くので、同じ距離なら記録順にかかわらず点が手前になる（B702）。
+  // 距離が異なる場合と同種どうしの優先順は今までどおりとする。
+  let bestBodyIsPoint = false;
   bestDistSq = radiusSq;
   for (const f of features) {
     // FR-113: 非表示の点情報と線情報は描画されないため本体の候補から外し、その下にある表示中の
@@ -1334,6 +1337,7 @@ export function liveHitTestAt(
       if (d <= bestDistSq) {
         bestDistSq = d;
         bestBody = f.id;
+        bestBodyIsPoint = true;
       }
     } else if (f.kind === FEATURE_KIND.Line) {
       // 線情報の本体はその端点だけでなく各線分である（Codex P1）。
@@ -1395,9 +1399,10 @@ export function liveHitTestAt(
           for (const c of run) {
             const cur = toScreen({ lon: c.lon + off, lat: c.lat });
             const d = prev === null ? distSq(cur, point) : distToSegmentSq(point, prev, cur);
-            if (d <= bestDistSq) {
+            if (d < bestDistSq || (d === bestDistSq && !bestBodyIsPoint)) {
               bestDistSq = d;
               bestBody = f.id;
+              bestBodyIsPoint = false;
             }
             prev = cur;
           }
