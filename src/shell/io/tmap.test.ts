@@ -2,7 +2,7 @@
 // 往復できる。エントリパス規約が単一の真実源であること。添付画像の領域は持たない
 // （FR-98 の改定〔2026-11-03〕で地物の資料の本文は本アプリの外が正本になった）。
 
-import { strToU8, unzipSync, zipSync } from 'fflate';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
 import { serialize } from '../../domain/persistence/serialize';
@@ -161,6 +161,71 @@ describe('readTmap total-size cap (Sol review #2)', () => {
     if (res.ok) return;
     expect(res.reason).toBe('too-large');
     expect(res.message).toContain('合計');
+  });
+});
+
+describe('buildTmap が書く ZIP の形（B24）', () => {
+  /** 末尾の一覧から、エントリごとの値と、指す先にある前のヘッダーの値を読む。 */
+  function headersOf(zip: Uint8Array): {
+    name: string;
+    central: readonly number[];
+    local: readonly number[];
+    localSignature: number;
+  }[] {
+    const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
+    const end = zip.length - 22;
+    expect(view.getUint32(end, true)).toBe(0x06054b50);
+    const count = view.getUint16(end + 10, true);
+    let at = view.getUint32(end + 16, true);
+    expect(at + view.getUint32(end + 12, true)).toBe(end);
+    return Array.from({ length: count }, () => {
+      const nameLength = view.getUint16(at + 28, true);
+      const offset = view.getUint32(at + 42, true);
+      // CRC・圧縮後のサイズ・展開後のサイズ。
+      const values = (base: number): number[] => [0, 4, 8].map((d) => view.getUint32(base + d, true));
+      const header = {
+        name: strFromU8(zip.subarray(at + 46, at + 46 + nameLength)),
+        central: values(at + 16),
+        local: values(offset + 14),
+        localSignature: view.getUint32(offset, true),
+      };
+      at += 46 + nameLength;
+      return header;
+    });
+  }
+
+  it('CRC とサイズを、エントリの前のヘッダーと末尾の一覧の両方に書く', () => {
+    const manifest = { name: '出界の国々' };
+    const zip = buildTmap({ manifest, baseMapImage: strToU8('123456789') });
+    const headers = headersOf(zip);
+    expect(headers.map((h) => h.name)).toEqual([MANIFEST_ENTRY, BASEMAP_ENTRY]);
+    for (const h of headers) {
+      expect(h.localSignature).toBe(0x04034b50);
+      expect(h.local).toEqual(h.central);
+    }
+    // 展開後のサイズは文字数ではなく UTF-8 のバイト数である。
+    expect(headers[0]!.central[2]).toBe(strToU8(JSON.stringify(manifest)).length);
+    // CRC-32 の検査値（"123456789"）。
+    expect(headers[1]!.central[0]).toBe(0xcbf43926);
+    expect(headers[1]!.central[2]).toBe(9);
+  });
+
+  it('空の画像、日本語の名前、数 MB の画像を、欠けずに読み戻せる', () => {
+    const large = new Uint8Array(3_000_000);
+    for (let i = 0; i < large.length; i++) large[i] = (i * 2654435761) >>> 24;
+    const manifest = { histories: [], name: '𠮷野の国「出」' };
+    for (const baseMapImage of [new Uint8Array(), baseMap, large]) {
+      const res = readTmap(buildTmap({ manifest, baseMapImage }));
+      expect(res.ok).toBe(true);
+      if (!res.ok) return;
+      expect(res.contents.manifest).toEqual(manifest);
+      expect(Buffer.compare(res.contents.baseMapImage, baseMapImage)).toBe(0);
+    }
+  });
+
+  it('同じ入力からは同じバイト列を返す', () => {
+    const contents = { manifest: serialize(richValidProject()), baseMapImage: baseMap };
+    expect(buildTmap(contents)).toEqual(buildTmap(contents));
   });
 });
 

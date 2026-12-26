@@ -8,8 +8,8 @@
 // 純粋関数で構成され、Electron に依存しない（受け入れ基準7）。
 // `buildTmap` はマニフェストの値とベースマップ画像から ZIP バイト配列を組み立てる。
 // `readTmap` は ZIP バイト列を同じ要素に分解する。どちらも単一のエントリパス規約
-// （entry-paths.ts）を使う。ZIP の入出力には fflate の同期関数 `zipSync` と `unzipSync` を使う
-// （技術方針: ZIP入出力は fflate）。
+// （entry-paths.ts）を使う。書き込みは Node の zlib で圧縮して ZIP の形に並べ、読み込みは fflate の
+// 同期関数 `unzipSync` を使う（技術方針 2.12）。
 //
 // マニフェストは UTF-8 の JSON テキストとして格納し、ベースマップ画像はそのまま格納する。
 // 添付ファイルの領域は持たない。FR-98 の改定（2026-11-03）により、地物の資料は本アプリの外が
@@ -20,7 +20,9 @@
 // 行う（R8 / 受け入れ基準5）。このアダプターはバイト列とエントリの相互変換だけを扱い、
 // 構造の正当性はここでは保証しない。
 
-import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import { crc32, deflateRawSync } from 'node:zlib';
+
+import { strFromU8, strToU8, unzipSync } from 'fflate';
 
 import { BASEMAP_ENTRY, MANIFEST_ENTRY } from './entry-paths';
 import { SHELL_IO_STRINGS } from './strings';
@@ -81,18 +83,97 @@ export type ReadTmapResult =
       readonly message: string;
     };
 
+/** ZIP に入れる 1 エントリ。名前は ASCII だけである（entry-paths.ts）。 */
+interface TmapEntry {
+  readonly name: string;
+  readonly data: Uint8Array;
+}
+
+/** 圧縮はいちばん軽い段にする。重い段は時間が約 3 倍になり、ファイルは 1 割弱しか小さくならない（B24）。 */
+const DEFLATE_OPTIONS = { level: 1 } as const;
+
+/** マニフェストを先頭に並べる。`version` が先頭に来る順序は直列化処理によって保たれる。 */
+function tmapEntries(contents: TmapContents): readonly TmapEntry[] {
+  return [
+    { name: MANIFEST_ENTRY, data: strToU8(JSON.stringify(contents.manifest)) },
+    { name: BASEMAP_ENTRY, data: contents.baseMapImage },
+  ];
+}
+
+const LOCAL_HEADER_BYTES = 30;
+const CENTRAL_HEADER_BYTES = 46;
+const END_RECORD_BYTES = 22;
+/** 展開に必要な ZIP の版（2.0）。deflate を使うファイルの値である。 */
+const ZIP_VERSION = 20;
+const METHOD_DEFLATE = 8;
+/** エントリの日付は使わないので、ZIP で表せる最初の日（1980-01-01）に固定する。 */
+const DOS_DATE = (1 << 5) | 1;
+
+/**
+ * 圧縮済みのエントリを ZIP の形に並べる。CRC とサイズは、各エントリの前のヘッダーと末尾の一覧の
+ * 両方に書く。読み込み側は展開の前に一覧のサイズを見て上限を確認する（{@link readTmap}）。
+ * 展開後の合計は保存前に 1 GiB 以下と確認しているため（`validateSaveRequest`）、4 GiB を超える
+ * ファイルのための形式（ZIP64）は使わない。
+ */
+function packZip(entries: readonly TmapEntry[], deflated: readonly Uint8Array[]): Uint8Array {
+  const parts = entries.map(({ name, data }, i) => ({
+    name: strToU8(name),
+    crc: crc32(data),
+    size: data.length,
+    body: deflated[i]!,
+  }));
+  const total = parts.reduce(
+    (sum, { name, body }) =>
+      sum + LOCAL_HEADER_BYTES + CENTRAL_HEADER_BYTES + name.length * 2 + body.length,
+    END_RECORD_BYTES,
+  );
+  const out = new Uint8Array(total);
+  const view = new DataView(out.buffer);
+  /** 前のヘッダーと末尾の一覧に共通する 26 バイト（必要な版から付加情報の長さまで）。 */
+  const writeCommon = (at: number, part: (typeof parts)[number]): void => {
+    view.setUint16(at, ZIP_VERSION, true);
+    view.setUint16(at + 4, METHOD_DEFLATE, true);
+    view.setUint16(at + 8, DOS_DATE, true);
+    view.setUint32(at + 10, part.crc, true);
+    view.setUint32(at + 14, part.body.length, true);
+    view.setUint32(at + 18, part.size, true);
+    view.setUint16(at + 22, part.name.length, true);
+  };
+
+  let at = 0;
+  const offsets = parts.map((part) => {
+    const offset = at;
+    view.setUint32(at, 0x04034b50, true);
+    writeCommon(at + 4, part);
+    out.set(part.name, at + LOCAL_HEADER_BYTES);
+    out.set(part.body, at + LOCAL_HEADER_BYTES + part.name.length);
+    at += LOCAL_HEADER_BYTES + part.name.length + part.body.length;
+    return offset;
+  });
+  const centralStart = at;
+  parts.forEach((part, i) => {
+    view.setUint32(at, 0x02014b50, true);
+    view.setUint16(at + 4, ZIP_VERSION, true);
+    writeCommon(at + 6, part);
+    view.setUint32(at + 42, offsets[i]!, true);
+    out.set(part.name, at + CENTRAL_HEADER_BYTES);
+    at += CENTRAL_HEADER_BYTES + part.name.length;
+  });
+  view.setUint32(at, 0x06054b50, true);
+  view.setUint16(at + 8, parts.length, true);
+  view.setUint16(at + 10, parts.length, true);
+  view.setUint32(at + 12, at - centralStart, true);
+  view.setUint32(at + 16, centralStart, true);
+  return out;
+}
+
 /**
  * マニフェストとベースマップ画像から `.gimoza` の ZIP バイト配列を組み立てる（FR-103）。
- * マニフェストの JSON エントリを先頭に書き込む。`version` が先頭に来る順序は直列化処理によって
- * 保たれる。純粋関数であり、同じ入力からは同じバイト列を返す。
- * 圧縮はいちばん軽い段にする。保存の時間のほとんどが圧縮で、実データでは既定の段の約 3 分の 1 の時間で済み、
- * ファイルは 5〜7% しか大きくならない（B24）。
+ * 純粋関数であり、同じ入力からは同じバイト列を返す。
  */
 export function buildTmap(contents: TmapContents): Uint8Array {
-  return zipSync({
-    [MANIFEST_ENTRY]: strToU8(JSON.stringify(contents.manifest)),
-    [BASEMAP_ENTRY]: contents.baseMapImage,
-  }, { level: 1 });
+  const entries = tmapEntries(contents);
+  return packZip(entries, entries.map(({ data }) => deflateRawSync(data, DEFLATE_OPTIONS)));
 }
 
 /**
