@@ -29,6 +29,7 @@ import type { WorldCoordinate } from '../domain/coordinate';
 import {
   KNIFE_LINE_KIND,
   KNIFE_PHASE,
+  confirmedArea,
   isFixedCircleVisible,
   isOverlayVisible,
   summarizePieces,
@@ -36,7 +37,6 @@ import {
   type SplitSide,
 } from '../domain/knife/index';
 import { drawnCut } from '../domain/knife/drawn-cut';
-import { continuousCorners } from '../domain/world-ring/pole-corner';
 import { worldAreaOfPlanar } from '../domain/world-ring/world-land';
 import { oneTurnRings, type WorldArea } from '../domain/world-ring/world-ring';
 
@@ -251,7 +251,8 @@ function piecePreviewPrimitives(
 ): DrawPrimitive[] {
   const out: DrawPrimitive[] = [];
   let other = 0;
-  pieces.forEach(({ area, world }, i) => {
+  const areas = pieces.map(confirmedArea);
+  pieces.forEach(({ world }, i) => {
     let fill = style.inheritFill;
     if (i !== inheritIndex) {
       fill =
@@ -259,14 +260,11 @@ function piecePreviewPrimitives(
         style.inheritFill;
       other += 1;
     }
-    // 極に触れる角は、確定すると両隣の頂点の経線に沿う。普通の面の片は、ここでそろえてから描く。
-    const shape = world === undefined
-      ? area.map((poly) => poly.map((ring) => continuousCorners(ring)))
-      : { world, range: oneTurnRings(world) };
+    const shape = world === undefined ? areas[i]! : { world, range: oneTurnRings(world) };
     const drawn = targetShapePrimitive(shape, { fill, stroke: style.pieceStroke, strokeWidthPx: style.pieceStrokeWidthPx });
     if (drawn !== undefined) out.push(drawn);
   });
-  for (const s of summarizePieces(pieces.map(({ area }) => area))) {
+  for (const s of summarizePieces(areas)) {
     out.push({
       kind: 'label',
       at: toWorldPoint(s.labelPoint),

@@ -30,6 +30,7 @@ export {
   type SplitResult,
   checkSplittable,
   executeSplit,
+  confirmedArea,
   smallerSide,
   largestPieceIndex,
   smallestPieceIndex,
