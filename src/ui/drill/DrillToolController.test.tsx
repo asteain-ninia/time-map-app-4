@@ -697,27 +697,27 @@ describe('DrillToolController — 断りと対象欄はオプションバーが�
 // --- 妥当性検証拒否: a bad region surfaces the domain message and does NOT confirm ----
 
 describe('DrillToolController — rejection surfaces the domain message (教訓 5.22 / 5.26)', () => {
-  it('a region that escapes the target末端 is rejected with the domain Japanese文言', () => {
+  it('a region off the target末端 is rejected with the domain Japanese文言', () => {
     const h = mountDrill();
     activateDrill(h.store);
-    // Phase 1 picks the target; then place three vertices, one OUTSIDE the target
-    // ([25,25] is beyond [0,20]²) so the region is not contained → NotContained reject.
+    // Phase 1 picks the target; then place three vertices, all OUTSIDE the target ([0,20]²)
+    // so the region covers no land → NoLand reject.
     clickInput(5, 5); // phase 1: target selection only
-    clickInput(2, 2);
-    clickInput(10, 2);
+    clickInput(22, 2);
+    clickInput(30, 2);
     clickInput(25, 25); // outside the featureAtPoint gate does not matter — draft adds it
     fireEvent.click(screen.getByTestId('drill-confirm'));
     fireEvent.submit(screen.getByTestId('add-property-form'));
     // startProcess is NOT reached (drillRegion rejected before U13); a message shows.
     expect(h.startProcess).not.toHaveBeenCalled();
-    expect(screen.getByTestId('drill-message').textContent).toContain('内側');
+    expect(screen.getByTestId('drill-message').textContent).toContain('土地に重なるように');
     h.unmount();
   });
 
   it.each(['［戻って編集］', 'Esc'])('B616: 形の検証で断られても、%s で点と名前を残して形の描き直しへ戻り、直して保存できる', (how) => {
     const h = mountDrill();
     activateDrill(h.store);
-    for (const [x, y] of [[5, 5], [2, 2], [10, 2], [25, 25]] as const) clickInput(x, y);
+    for (const [x, y] of [[5, 5], [22, 2], [30, 2], [25, 25]] as const) clickInput(x, y);
     fireEvent.click(screen.getByTestId('drill-confirm'));
     fireEvent.change(screen.getByTestId('add-name'), { target: { value: '新領' } });
     fireEvent.submit(screen.getByTestId('add-property-form'));
@@ -728,7 +728,7 @@ describe('DrillToolController — rejection surfaces the domain message (教訓 
     expect(screen.getByTestId('drill-tool')).toHaveAttribute('data-flow', DRILL_FLOW.DrawingRegion);
     expect(screen.getByTestId('drill-vertex-count')).toHaveTextContent('3');
     // 断った理由は、直す手がかりなので残す。
-    expect(h.optionBar.get().nextStep).toContain('内側');
+    expect(h.optionBar.get().nextStep).toContain('土地に重なるように');
     fireEvent.click(screen.getByTestId('drill-undo'));
     clickInput(6, 10);
     fireEvent.click(screen.getByTestId('drill-confirm'));
@@ -1046,20 +1046,17 @@ describe('DrillToolController — 素性を入れている最終段階の幕（N
   });
 });
 
-// B143: 緯度 ±90° の外には頂点を置かない。輪郭の道具と同じく、押したときに断って理由を言う
-// （以前は黙って置き、保存のときに「対象の中に収まっていない」と違う理由で断っていた）。
-describe('DrillToolController — 世界の外（B143）', () => {
-  it('緯度 ±90 度の外を押しても頂点は増えず、理由が日本語で出る。90 度ちょうどは置ける', () => {
+// 地図の上の端より外は北極、下の端より外は南極と読む（面の輪郭・分断線と同じ。技術方針 §6.27）。
+describe('DrillToolController — 地図の端の外', () => {
+  it('緯度 ±90 度の外を押すと、極の頂点になる', () => {
     const h = mountDrill();
     activateDrill(h.store);
     clickInput(5, 5); // 対象を選ぶ（頂点は置かない）
     clickInput(5, 120);
-    expect(screen.getByTestId('drill-vertex-count').textContent).toBe('0');
-    expect(screen.getByTestId('drill-message').textContent).toContain('世界の外');
-    clickInput(5, -95);
-    expect(screen.getByTestId('drill-vertex-count').textContent).toBe('0');
-    clickInput(5, 90);
     expect(screen.getByTestId('drill-vertex-count').textContent).toBe('1');
+    clickInput(5, -95);
+    expect(screen.getByTestId('drill-vertex-count').textContent).toBe('2');
+    expect(screen.queryByTestId('drill-message')).toBeNull();
     h.unmount();
   });
 });

@@ -19,6 +19,9 @@ export function outlineText(outline: OutlineState): string {
   if (outline.kind === OUTLINE_KIND.WholeWorld) {
     return outline.holes > 0 ? OUTLINE_STRINGS.wholeWorldWithHoles(outline.holes) : OUTLINE_STRINGS.wholeWorld;
   }
+  if (outline.kind === OUTLINE_KIND.PoleSpan) {
+    return outline.narrow === null ? OUTLINE_STRINGS.poleSpanEven : ADD_STRINGS.poleSpanState(outline.narrow);
+  }
   if (outline.holes > 0) return OUTLINE_STRINGS.circlingWithHoles(outline.holes);
   const [side, other] = outline.sides;
   return side === undefined || other !== undefined ? OUTLINE_STRINGS.circlingBothSides : ADD_STRINGS.circlingState(side);

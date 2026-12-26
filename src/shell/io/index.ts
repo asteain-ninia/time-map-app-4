@@ -35,6 +35,7 @@ export {
   selectBackupsToDelete,
   nextSequence,
   runBackup,
+  backupBeforeFirstOverwrite,
   listBackupGenerations,
   describeBackups,
   countBackups,
@@ -96,4 +97,5 @@ export {
   writeAppPrefs,
   type AppPrefsFs,
   type AppPrefsEnv,
+  type AppPrefsFileWriteResult,
 } from './app-prefs';

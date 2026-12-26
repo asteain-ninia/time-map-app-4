@@ -109,7 +109,8 @@ export const STANDARD_MENUS: readonly MenuDef[] = [
     key: MENU_KEY.View,
     title: MENU_TITLES.view,
     items: [
-      item(COMMAND_ID.ViewToggleViewMode),
+      item(COMMAND_ID.ViewToggleViewMode, { key: 'l', ctrlOrMeta: true }),
+      item(COMMAND_ID.ViewFocusMenuBar, { key: 'F10' }),
       // 拡大: 表示ラベルは「Ctrl++」（formatShortcut が '=' を '+' として見せる = 慣用表記）。
       // ラベル通りの打鍵を **全配列で** 受けるため、shift 有無と '=' / '+' の 4 通りを別名
       // 登録する（HB-10 の redo と同じ extraShortcuts 機構 = 宣言の単一真実源, 教訓 5.33）:
@@ -136,6 +137,19 @@ export const STANDARD_MENUS: readonly MenuDef[] = [
       // focus guard only stands down for TEXT inputs (focus-guard.ts). Declared HERE so
       // it reaches the keymap AND the ショートカット一覧 from one source (教訓 5.33).
       item(COMMAND_ID.ViewFitAll, { key: 'Home', ctrlOrMeta: true }),
+      item(COMMAND_ID.ViewFitSelection, { key: 'f' }),
+      item(COMMAND_ID.ViewToggleGrid, { key: 'g' }),
+      // Shift+[ と Shift+] は、日本語配列でも US 配列でも `key` が `{`・`}` で届く。
+      item(
+        COMMAND_ID.ViewDepthDown,
+        { key: '[', shift: true },
+        [{ key: '{', shift: true }],
+      ),
+      item(
+        COMMAND_ID.ViewDepthUp,
+        { key: ']', shift: true },
+        [{ key: '}', shift: true }],
+      ),
       // 時間の 11 コマンド（増分 6 / 設計書 §I.2 の「時間」の群）。**現状は時間を
       // 動かす打鍵が 1 つも無い**（C8）。メニューは 5 つのままで（FR-111）、
       // 「見ている年を動かす」操作なので 表示 に置く。

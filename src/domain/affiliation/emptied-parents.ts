@@ -36,13 +36,14 @@
 
 import { createAnchorSnapshot } from '../anchor';
 import { effectiveEnd, resolveAt, withEntrySnapshot } from '../anchor-series';
-import { findHistoryContainingIn } from '../editing/containing-history';
-import { withChosenParentId } from '../feature';
+import { featureRecordAtIn, findHistoryContainingIn } from '../editing/containing-history';
+import { FEATURE_KIND, withChosenParentId } from '../feature';
 import {
   aggregateRecordIntervals,
   existenceDiff,
   existingChildIntervals,
   existenceIndexOf,
+  existenceIntervals,
   type ExistenceChange,
   type ExistenceIndex,
 } from '../hierarchy/existence';
@@ -87,6 +88,11 @@ export interface EmptiedParentPlan {
   readonly returns: readonly TimePoint[];
   /** 確定の後、どの年にも存在しなくなるもの（{@link NOWHERE_RECORD}）。どこかの年に存在するなら無い。 */
   readonly nowhere?: NowhereRecord;
+  /**
+   * 確定の後、`returns` の最初の年より前のどの年にも存在しないとき、その年（再び現れるのでなく、その年から始まる。
+   * B763）。`asLeaf` は、その年に形を持つ末端地物として現れるか。
+   */
+  readonly startsLater?: { readonly at: TimePoint; readonly asLeaf: boolean };
 }
 
 /** どの年にも存在しなくなる上位領域の記録の行く末。 */
@@ -115,8 +121,14 @@ export function emptiedPlansBetween(
   } = {},
 ): readonly EmptiedParentPlan[] {
   const index = options.index ?? existenceIndexOf(before, calendar);
-  const changes = existenceDiff(index, existenceIndexOf(predicted, calendar), ids);
-  const plans = emptiedPlansOfChanges(changes, at, calendar);
+  const after = existenceIndexOf(predicted, calendar);
+  const changes = existenceDiff(index, after, ids);
+  const plans = emptiedPlansOfChanges(changes, at, calendar).map((plan): EmptiedParentPlan => {
+    const start = existenceIntervals(after, plan.featureId)[0]?.start;
+    if (start === undefined || compare(start, plan.lost[0]!.start, calendar) <= 0) return plan;
+    const asLeaf = featureRecordAtIn(predicted, plan.featureId, start, calendar)?.kind === FEATURE_KIND.Leaf;
+    return { ...plan, startsLater: { at: start, asLeaf } };
+  });
   if (!changes.some((change) => change.whole)) return plans;
   const settled = dropVacatedRecords(before, options.drop?.(predicted) ?? predicted, calendar);
   const nowhere = new Map(

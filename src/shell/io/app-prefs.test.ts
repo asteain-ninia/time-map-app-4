@@ -56,7 +56,7 @@ function memoryFs(
         const text = decoder.decode(data);
         if (failWriteAfter !== undefined) {
           files.set(handle as string, text.slice(0, failWriteAfter));
-          throw new Error('ENOSPC: no space left on device');
+          throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
         }
         files.set(handle as string, text);
       },
@@ -184,7 +184,7 @@ describe('読み書き（失敗を例外にしない）', () => {
         atomic: {
           ...fs.atomic,
           open: async () => {
-            throw new Error('EACCES');
+            throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
           },
         },
       },
@@ -194,7 +194,7 @@ describe('読み書き（失敗を例外にしない）', () => {
     expect(result.ok).toBe(false);
     // 返す値は書こうとした値ではなく、いま効いている（ディスクの）値。
     expect(result.prefs).toEqual(DEFAULT_APP_PREFS);
-    if (!result.ok) expect(result.message).toContain('EACCES');
+    if (!result.ok) expect(result.error).toMatchObject({ code: 'EACCES', message: 'EACCES: permission denied' });
     // 覚え書きは残らない。
     await expect(readAppPrefs(env)).resolves.toEqual(DEFAULT_APP_PREFS);
   });
@@ -210,7 +210,7 @@ describe('読み書き（失敗を例外にしない）', () => {
     const failing: AppPrefsEnv = { fs: { ...memoryFs(Object.fromEntries(ok.files), 6) }, userDataDir: DIR };
     const result = await writeAppPrefs(failing, { autoSaveIntervalMinutes: 30 });
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.message).toContain('ENOSPC');
+    if (!result.ok) expect(result.error).toMatchObject({ code: 'ENOSPC' });
     // 設定ファイルは書く前のまま（「値は変えていません」が事実）。読み直しても世代数は 50 で、
     // 既定の 10 へは戻らない（戻ると次の保存で古い世代が確認なしに消える）。
     const fsAfter = failing.fs as ReturnType<typeof memoryFs>;

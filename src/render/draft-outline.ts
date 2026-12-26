@@ -23,14 +23,22 @@ export interface DraftOutline {
   readonly withCursor: Path;
 }
 
-/** `points` は連続の経度で置いた点、`cursor` は次に置く点。`closes` は、閉じて面になる形か（線情報なら偽）。 */
-export function draftOutline(points: Path, cursor: WorldCoordinate | null, closes = true): DraftOutline {
-  const placed = closes ? placedPaths(points) : asDrawn(points);
+/**
+ * `points` は連続の経度で置いた点、`cursor` は次に置く点。`closes` は、閉じて面になる形か（線情報なら偽）。`written` は、
+ * 置いた点の並びから、確定すると記録する並びを読む（面の追加だけが、土地の側を選ぶために渡す）。
+ */
+export function draftOutline(
+  points: Path,
+  cursor: WorldCoordinate | null,
+  closes = true,
+  written: (points: Path) => Path = (path) => path,
+): DraftOutline {
+  const placed = closes ? placedPaths(written(points)) : asDrawn(points);
   const next = cursor === null ? [] : [placedShortWay(points.at(-1), cursor)];
   return {
     ...placed,
     cursor: cursor === null ? [] : cursorPath(placed.placed.at(-1), cursor, closes),
-    withCursor: closes ? continuousCorners([...points, ...next]) : [...points, ...next],
+    withCursor: closes ? continuousCorners(written([...points, ...next])) : [...points, ...next],
   };
 }
 

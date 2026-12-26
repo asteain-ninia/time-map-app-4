@@ -18,6 +18,10 @@ import {
 const cal = getCalendar('gregorian');
 
 describe('speed -> days conversion (single multiplier application)', () => {
+  it('選べる倍率は 0.1・0.5・1・2・5・10（FR-69）', () => {
+    expect(PLAYBACK_SPEEDS).toEqual([0.1, 0.5, 1, 2, 5, 10]);
+  });
+
   it('1 倍 = 1 年/秒 (daysInYear days per real second)', () => {
     const year = 2001; // common year (365)
     expect(daysPerSecond(1, year, cal)).toBeCloseTo(daysInYear(cal, year), 9);

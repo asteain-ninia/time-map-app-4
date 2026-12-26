@@ -9,41 +9,46 @@
 // same `editable` judgment as the sidebar (教訓 5.13) — here, view-only renders
 // the document read-only; the edit form lives in the sidebar panel.
 
-import { visibleFeatureName, type Feature } from '../../domain/feature';
+import type { Feature } from '../../domain/feature';
 
 import { DraggablePanel } from '../shell/DraggablePanel';
 import type { Point } from '../shell/drag';
 
-import { PROPERTY_STRINGS, PROPERTY_TEXT, featureKindJaLabel } from './messages';
+import { ANCHOR_EDIT_STRINGS } from './anchor-edit-strings';
+import { shownFeatureName, type DetailValues } from './derived-values';
+import { PROPERTY_STRINGS, PROPERTY_TEXT, featureKindJaLabel, formatAreaKm2, formatLengthKm } from './messages';
+import { OUTLINE_STRINGS } from './outline-strings';
+import { outlineText } from './outline-text';
 
 export interface DetailPanelProps {
   readonly id: string;
   readonly feature: Feature;
   /** The作業メモ (plain text) for the feature ('' when none). */
   readonly detailDocument: string;
-  /**
-   * 「続く」の文（右の欄と同じ `existenceLabelOf` が錨の並びから作る。4 回目の 1-7）。
-   * 無ければ行ごと出さない（飾りの属性の開始年・終了年は出さない）。
-   */
-  readonly lifetimeLabel?: string | undefined;
+  /** 記録から計算した値（存続期間・上位領域・面積など。右サイドバーと同じ計算）。値の無い項目は行ごと出さない。 */
+  readonly values?: DetailValues | undefined;
   readonly initialPosition: Point;
   readonly zIndex: number;
   readonly onFocusPanel?: (id: string) => void;
   readonly onClose?: (id: string) => void;
 }
 
+/** 塗り色・選択時色の値。 */
+const colorText = (color: string, opacity: number): string =>
+  PROPERTY_TEXT.detailColor(color, ANCHOR_EDIT_STRINGS.opacity(opacity.toLocaleString('ja-JP')));
+
 export function DetailPanel(props: DetailPanelProps): JSX.Element {
   const {
     id,
     feature,
     detailDocument,
-    lifetimeLabel,
+    values,
     initialPosition,
     zIndex,
     onFocusPanel,
     onClose,
   } = props;
-  const shownName = visibleFeatureName(feature) ?? PROPERTY_STRINGS.unnamedFeature;
+  const shownName = shownFeatureName(feature);
 
   return (
     <DraggablePanel
@@ -78,16 +83,50 @@ export function DetailPanel(props: DetailPanelProps): JSX.Element {
               {feature.referenceName ?? PROPERTY_STRINGS.referenceNameNone}
             </dd>
             {/* 存続期間は錨の並びが決める（右の欄の「続く」と同じ文）。飾りの開始年・終了年は出さない。 */}
-            {lifetimeLabel !== undefined && (
+            {values?.lifetimeLabel !== undefined && (
               <>
                 <dt>{PROPERTY_STRINGS.existenceLabel}</dt>
-                <dd data-testid="detail-panel-existence">{lifetimeLabel}</dd>
+                <dd data-testid="detail-panel-existence">{values.lifetimeLabel}</dd>
+              </>
+            )}
+            {values?.parentName !== undefined && (
+              <>
+                <dt>{PROPERTY_STRINGS.parentLabel}</dt>
+                <dd data-testid="detail-panel-parent">{values.parentName ?? PROPERTY_STRINGS.parentNone}</dd>
+              </>
+            )}
+            {values?.lengthKm !== undefined && (
+              <>
+                <dt>{PROPERTY_STRINGS.lengthLabel}</dt>
+                <dd data-testid="detail-panel-length">{formatLengthKm(values.lengthKm)}</dd>
+              </>
+            )}
+            {values?.areaKm2 !== undefined && (
+              <>
+                <dt>{PROPERTY_STRINGS.areaLabel}</dt>
+                <dd data-testid="detail-panel-area">{formatAreaKm2(values.areaKm2)}</dd>
+              </>
+            )}
+            {values?.outline !== undefined && (
+              <>
+                <dt>{OUTLINE_STRINGS.label}</dt>
+                <dd data-testid="detail-panel-outline">{outlineText(values.outline)}</dd>
+              </>
+            )}
+            {values !== undefined && values.originLines.length > 0 && (
+              <>
+                <dt>{PROPERTY_STRINGS.originLabel}</dt>
+                {values.originLines.map((line, i) => (
+                  <dd key={i} data-testid="detail-panel-origin">{line}</dd>
+                ))}
               </>
             )}
             <dt>{PROPERTY_STRINGS.fillColorLabel}</dt>
-            <dd>{feature.color.fillColor}</dd>
+            <dd data-testid="detail-panel-fill-color">{colorText(feature.color.fillColor, feature.color.fillOpacity)}</dd>
             <dt>{PROPERTY_STRINGS.selectedColorLabel}</dt>
-            <dd>{feature.color.selectedColor}</dd>
+            <dd data-testid="detail-panel-selected-color">
+              {colorText(feature.color.selectedColor, feature.color.selectedOpacity)}
+            </dd>
             <dt>{PROPERTY_STRINGS.borderColorLabel}</dt>
             <dd>{feature.color.borderColor}</dd>
             <dt>{PROPERTY_STRINGS.autoColorLabel}</dt>

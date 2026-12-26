@@ -27,22 +27,9 @@ import { useCallback, useMemo } from 'react';
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
-import { resolveAt, type AnchorSeries } from '../../domain/anchor-series';
-import {
-  FEATURE_KIND,
-  featureDisplayName,
-  isDrawableLineVertexCount,
-  type Feature,
-} from '../../domain/feature';
-import { createGeoParams, type GeoParams } from '../../domain/geo/geo-params';
-import { lineLengthKm, multiPolygonAreaKm2 } from '../../domain/geo/geodesy';
-import { shapeCirclesWorld } from '../../domain/ring';
-import { outlineStateOf, type OutlineState } from '../../domain/world-ring/circling-shape';
-import { resolveDrawnArea } from '../../domain/world-ring/feature-world-area';
-import { shapeAreaKm2 } from '../../domain/world-ring/recorded-shape';
-import { worldAreaKm2 } from '../../domain/world-ring/world-ring';
-import { isMultiPolygonEmpty } from '../../domain/geometry/types';
-import { buildForest, directChildIds } from '../../domain/hierarchy/forest';
+import type { AnchorSeries } from '../../domain/anchor-series';
+import { featureDisplayName, type Feature } from '../../domain/feature';
+import { createGeoParams } from '../../domain/geo/geo-params';
 import type { AnchorId, FeatureId } from '../../domain/ids';
 import { originEventsOf } from '../../domain/feature-origin';
 import type { DomainProject } from '../../domain/persistence/index';
@@ -52,10 +39,8 @@ import {
 } from '../../domain/selection';
 import type { Calendar } from '../../domain/time/calendar';
 import type { TimePoint } from '../../domain/time/time-point';
-import type { WorldCoordinate } from '../../domain/coordinate';
-import { getVertex } from '../../domain/vertex';
 
-import { featureByIdAt, featuresAt, liveExistenceIndex, verticesAt } from '../live-lookup';
+import { featureByIdAt, featuresAt, liveExistenceIndex } from '../live-lookup';
 import { AddDraftForm } from '../add/AddPropertyForm';
 import type { AddDraftStore } from '../add/add-draft-store';
 import { FeatureLedger, type LedgerQuickEdit } from '../discovery/FeatureLedger';
@@ -65,6 +50,7 @@ import type { LedgerCommandStore } from '../discovery/ledger-commands';
 import type { LedgerFilterFocusStore } from '../discovery/ledger-focus';
 import { resolveDisplayFor } from '../map/display-resolution-cache';
 import { vertexOwnersUnderFilter } from '../map/filtered-display';
+import { featureAreaKm2At, featureLengthKmAt, featureOutlineAt } from '../property/derived-values';
 import type { OutlineEdit } from '../property/outline-text';
 import type { MoveTime, SessionStore } from '../state/store';
 import {
@@ -624,46 +610,7 @@ function PropertyPanelHost<S>(props: {
   // 穴2), turned into km² by the geodesy area kernel. A point / line, an unresolvable /
   // childless shape, or an unknown id yields `undefined` ⇒ the panel shows no 面積 row.
   const resolveAreaKm2 = useCallback((featureId: FeatureId): number | undefined => {
-    const geoParams: GeoParams = createGeoParams(equatorLengthKm, flattening);
-    const time = getTime();
-    const root = getRoot();
-    // ONE featuresAt scan per resolve (bughunt #6): the effective feature set is read
-    // once and reused both to identify the target's kind and to build the AREA forest —
-    // the previous two calls doubled the O(histories × anchors) scan every frame.
-    const effective = featuresAt(root, time);
-    const feature = effective.find((f) => f.id === featureId);
-    if (
-      feature === undefined ||
-      (feature.kind !== FEATURE_KIND.Leaf && feature.kind !== FEATURE_KIND.Aggregate)
-    ) {
-      // Point / line (no area) or an id not effective now → no row.
-      return undefined;
-    }
-    // Build the forest over the AREA features so an aggregate's child union resolves
-    // through the SAME U08 path the renderer uses (single truth source, 教訓 5.29).
-    const areaFeatures = effective.filter(
-      (f) => f.kind === FEATURE_KIND.Leaf || f.kind === FEATURE_KIND.Aggregate,
-    );
-    const forest = buildForest(areaFeatures);
-    const store = verticesAt(root, time);
-    // 世界を一周する輪を持つ面は平らな多角形に直せないので、記録された輪の種類ごとに測る（技術方針 §6.27）。
-    if (feature.kind === FEATURE_KIND.Leaf && shapeCirclesWorld(feature.shape) && directChildIds(forest, featureId).length === 0) {
-      const area = shapeAreaKm2(feature.shape, (id) => getVertex(store, id)?.coordinate, geoParams);
-      return area > 0 ? area : undefined;
-    }
-    const drawn = resolveDrawnArea(forest, store, featureId);
-    if (drawn.kind === 'world') return drawn.area.length === 0 ? undefined : worldAreaKm2(drawn.area, geoParams);
-    if (drawn.kind === 'failed' || isMultiPolygonEmpty(drawn.area)) {
-      // No area to show: either unresolvable (missing vertex / child / rejected union)
-      // OR resolved to an EMPTY multipolygon — a CHILDLESS aggregate (or one whose only
-      // children are point / line, filtered out above) resolves to status 'ok' + empty
-      // (resolveDrawnArea → planar EMPTY_MULTI_POLYGON). Both must yield `undefined` so the
-      // panel shows NO 面積 row rather than a fabricated '0.00 km²' — restoring parity with
-      // the map (which draws nothing for such a feature) and honouring the honest-stub
-      // contract (bughunt review 集約穴 / 教訓 5.7 / 5.26: no fabricated value).
-      return undefined;
-    }
-    return multiPolygonAreaKm2(drawn.area, geoParams);
+    return featureAreaKm2At(getRoot(), getTime(), featureId, createGeoParams(equatorLengthKm, flattening));
     // Deps = the exact area INPUTS (bughunt #6): the FR-109 geodesic settings + the
     // committed `domain` + the effective `currentTime`. When any moves, the closure —
     // and thus the panel's area-memo key — changes, so the area re-derives against the
@@ -682,40 +629,14 @@ function PropertyPanelHost<S>(props: {
    * 依存は面積とまったく同じ（FR-109 の設定 ＋ 確定ドメイン ＋ 現在時刻）。
    */
   const resolveLengthKm = useCallback(
-    (featureId: FeatureId): number | undefined => {
-      const geoParams: GeoParams = createGeoParams(equatorLengthKm, flattening);
-      const time = getTime();
-      const root = getRoot();
-      const feature = featureByIdAt(root, time, featureId);
-      if (feature === undefined || feature.kind !== FEATURE_KIND.Line) return undefined;
-      const store = verticesAt(root, time);
-      const points: WorldCoordinate[] = [];
-      for (const id of feature.vertexIds) {
-        const v = getVertex(store, id);
-        if (v === undefined) return undefined;
-        points.push(v.coordinate);
-      }
-      if (!isDrawableLineVertexCount(points.length)) return undefined;
-      return lineLengthKm(points, geoParams);
-    },
+    (featureId: FeatureId) =>
+      featureLengthKmAt(getRoot(), getTime(), featureId, createGeoParams(equatorLengthKm, flattening)),
     [getRoot, getTime, equatorLengthKm, flattening, domain, currentTime],
   );
 
   /** 面の輪郭の種類（FR-07）。下位領域を持つ面は、地図に出るのが下位領域の形なので出さない。 */
   const resolveOutline = useCallback(
-    (featureId: FeatureId): OutlineState | undefined => {
-      const [root, time] = [getRoot(), getTime()];
-      // 自分の歴史の錨だけを引く。ほとんどの面はここで終わるので、その年の全部の地物は集めない。
-      const series = root.histories.find((h) => h.featureId === featureId)?.series;
-      const governing = series && resolveAt(series, time, calendar);
-      if (governing?.kind !== 'present') return undefined;
-      const { features, vertices } = governing.entry.anchor.snapshot;
-      const feature = features.find((f) => f.id === featureId);
-      if (feature?.kind !== FEATURE_KIND.Leaf) return undefined;
-      const outline = outlineStateOf(feature.shape, (id) => getVertex(vertices, id)?.coordinate);
-      if (outline === null || directChildIds(buildForest(featuresAt(root, time)), featureId).length > 0) return undefined;
-      return outline;
-    },
+    (featureId: FeatureId) => featureOutlineAt(getRoot(), getTime(), featureId, calendar),
     [getRoot, getTime, calendar, domain, currentTime],
   );
 

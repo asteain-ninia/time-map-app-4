@@ -119,6 +119,7 @@ function renderModal(pieces: readonly GeoMultiPolygon[]): void {
       onSelect={() => {}}
       onConfirm={() => {}}
       onCancel={() => {}}
+      onBack={() => {}}
     />,
   );
 }

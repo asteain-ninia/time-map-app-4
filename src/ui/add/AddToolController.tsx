@@ -42,11 +42,13 @@ import {
   parentSelectableFor,
   parentSelection,
   readCircling,
+  readPoleSpan,
   type AddProposal,
   type AddIdPorts,
   type AddToolKind,
   type ParentCandidate,
 } from '../../domain/add/index';
+import { SAME_WIDTH } from '../../domain/world-ring/pole-span';
 import type { WorldCoordinate } from '../../domain/coordinate';
 import { timePointKey } from '../../domain/anchor-id';
 import { PROCESS_STATUS, type ProcessResult } from '../../domain/consistency/index';
@@ -79,7 +81,7 @@ import { DRAFT_LOSS_CAUSE, useDraftTimeGate, type DraftLostHandler } from '../sh
 
 import { AddDraftStore, initialFieldsOf } from './add-draft-store';
 import { CirclingButton } from './CirclingButton';
-import { snapReachDeg } from './snap-reach';
+import { poleReachDeg, snapReachDeg } from './snap-reach';
 import { SnapOptions } from './SnapOptions';
 import { ADD_STRINGS, snapPreviewText, type SaveNavigationKind } from './strings';
 import { addToolKindFor } from './tool-kind';
@@ -870,6 +872,10 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     (x: number, y: number): number => snapReachDeg(screenToWorld, snapSettings.tolerancePx, x, y),
     [screenToWorld, snapSettings.tolerancePx],
   );
+  const poleReachDegAt = useCallback(
+    (e: Parameters<typeof poleReachDeg>[2]): number => poleReachDeg(screenToWorld, snapSettings, e),
+    [screenToWorld, snapSettings],
+  );
 
   const onMapPointerDown = useCallback(
     (e: { clientX: number; clientY: number; button?: number; ctrlKey?: boolean }) => {
@@ -891,9 +897,9 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
       if (armed && activeKind !== null) add.start(activeKind);
       // `Ctrl` を押している間は吸着を切る（設計書 §I.2 / C6）。押した瞬間の状態を
       // 打鍵の購読ではなくイベント自身から読むので、焦点がどこにあっても食い違わない。
-      add.placeAt(screenToWorld(e.clientX, e.clientY), e.ctrlKey === true, reachDegAt(e.clientX, e.clientY));
+      add.placeAt(screenToWorld(e.clientX, e.clientY), e.ctrlKey === true, reachDegAt(e.clientX, e.clientY), poleReachDegAt(e));
     },
-    [add.phase, add.placeAt, add.start, armed, activeKind, screenToWorld, reachDegAt],
+    [add.phase, add.placeAt, add.start, armed, activeKind, screenToWorld, reachDegAt, poleReachDegAt],
   );
 
   // **カーソル移動は 1 フレームに 1 回へまとめる**（増分 3 の手直し D9 / GPT #11 / B34）。
@@ -907,6 +913,8 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   screenToWorldRef.current = screenToWorld;
   const reachDegAtRef = useRef(reachDegAt);
   reachDegAtRef.current = reachDegAt;
+  const poleReachDegAtRef = useRef(poleReachDegAt);
+  poleReachDegAtRef.current = poleReachDegAt;
 
   const dropPendingPreview = useCallback(() => {
     if (moveFrameRef.current !== null) cancelAnimationFrame(moveFrameRef.current);
@@ -932,6 +940,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
         screenToWorldRef.current(pending.clientX, pending.clientY),
         pending.ctrlKey,
         reachDegAtRef.current(pending.clientX, pending.clientY),
+        poleReachDegAtRef.current(pending),
       );
     });
   }, []);
@@ -1080,11 +1089,14 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   const inPropertyForm = add.phase === ADD_PHASE.PropertyForm;
   const draftVertexCount = add.draft?.vertices.length ?? 0;
   const session = add.session;
-  // 一周の輪郭なら、土地になる側。一周と決められる局面なら、そのボタンを出す。
-  const circlingSide = useMemo(
-    () => (session === null ? null : (readCircling(session)?.ring.poleSide ?? null)),
-    [session],
-  );
+  // 土地の側を選べる輪郭（一周の輪郭と、北極から南極まで届く面）なら、土地になっている側の文。
+  const landSide = useMemo(() => {
+    if (session === null) return null;
+    const side = readCircling(session)?.ring.poleSide;
+    if (side !== undefined) return ADD_STRINGS.circlingState(side);
+    const span = readPoleSpan(session);
+    return span === null || span === SAME_WIDTH ? null : ADD_STRINGS.poleSpanState(span.narrow);
+  }, [session]);
   useEffect(() => {
     if (optionBar === undefined || activeKind === null) return;
     optionBar.setToolName(toolNameFor(activeKind));
@@ -1093,11 +1105,8 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     // 出ていたので、**画面が実際の局面と食い違っていた**（もう打てないし、確定は済んでいる）。
     optionBar.setTarget(
       null,
-      circlingSide !== null
-        ? ADD_STRINGS.targetCircling(
-            inPropertyForm ? draftVertexCount : vertexCount,
-            ADD_STRINGS.circlingState(circlingSide),
-          )
+      landSide !== null
+        ? ADD_STRINGS.targetLandSide(inPropertyForm ? draftVertexCount : vertexCount, landSide)
         : inPropertyForm
           ? ADD_STRINGS.targetVerticesConfirmed(draftVertexCount)
           : ADD_STRINGS.targetVertices(vertexCount),
@@ -1105,7 +1114,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     optionBar.setNextStep(
       inPropertyForm
         ? (message ?? ADD_STRINGS.nextStepPropertyForm)
-        : nextStepFor(activeKind, vertexCount, circlingSide !== null, message, previewSharedId, featureNameOf),
+        : nextStepFor(activeKind, vertexCount, landSide !== null, message, previewSharedId, featureNameOf),
       [],
       null,
       messageIsRefusal,
@@ -1154,7 +1163,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     canComplete,
     completeShape,
     cancel,
-    circlingSide,
+    landSide,
   ]);
 
   // 設定欄に「記録する年」を出す（増分 3 の手直し C3 / W-2）。**何年の姿として記録されるかは
@@ -1188,19 +1197,19 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     );
   }, [optionBar, optionBarEpoch, activeKind, drawing, vertexCount, undo]);
 
-  // ［一周の輪郭にする］（点が 1〜2 個のとき）と［反対側にする］（一周の輪郭のとき）。確定欄は［閉じて確定］
+  // ［一周の輪郭にする］（点が 1〜2 個のとき）と［反対側にする］（土地の側を選べるとき）。確定欄は［閉じて確定］
   // ［キャンセル］で埋まっているので、［1 つ戻す］の隣に置く。
   const canCircle = session !== null && canCircleWorld(session);
   const circleWorldAction = add.circleWorld;
-  const flipSide = add.flipCirclingSide;
+  const flipSide = add.flipLandSide;
   useEffect(() => {
     if (optionBar === undefined || activeKind === null || !drawing) return;
-    if (circlingSide === null && !canCircle) return;
+    if (landSide === null && !canCircle) return;
     return optionBar.registerOptionSlot(
       'add-circling',
-      <CirclingButton circling={circlingSide !== null} idPrefix="add" onCircle={circleWorldAction} onFlip={flipSide} />,
+      <CirclingButton circling={landSide !== null} idPrefix="add" onCircle={circleWorldAction} onFlip={flipSide} />,
     );
-  }, [optionBar, optionBarEpoch, activeKind, drawing, circlingSide, canCircle, circleWorldAction, flipSide]);
+  }, [optionBar, optionBarEpoch, activeKind, drawing, landSide, canCircle, circleWorldAction, flipSide]);
 
   // --- 形の確定後の素性入力を右パネルへ渡す（N-15 / 設計書 §C.2 の 27）-----------
   //
@@ -1600,7 +1609,7 @@ function completeLabelFor(kind: AddToolKind): string {
 function nextStepFor(
   kind: AddToolKind,
   vertexCount: number,
-  circling: boolean,
+  choosesSide: boolean,
   message: string | null,
   previewSharedId: FeatureId | null,
   featureNameOf: ((featureId: FeatureId) => string | null) | undefined,
@@ -1609,7 +1618,7 @@ function nextStepFor(
   if (previewSharedId !== null) return snapPreviewText(featureNameOf?.(previewSharedId) ?? null);
   switch (kind) {
     case ADD_TOOL_KIND.Face:
-      if (circling) return ADD_STRINGS.nextStepCircling;
+      if (choosesSide) return ADD_STRINGS.nextStepLandSide;
       if (vertexCount === 0) return ADD_STRINGS.nextStepFaceEmpty;
       // 3 点そろうまでは閉じられないので、Enter を案内しない（押しても断られる）。
       if (vertexCount < MIN_FACE_VERTICES) {

@@ -9,7 +9,7 @@ import { POLE_SIDE } from '../ring';
 import { timePointYearMonthDay } from '../time/time-point';
 import { createVertexStore } from '../vertex';
 
-import { canCircleWorld, circleWorld, flipCirclingSide, firstPointWithin, readCircling } from './circling-draft';
+import { canCircleWorld, circleWorld, flipLandSide, firstPointWithin, readCircling } from './circling-draft';
 import { assembleAddProposal } from './proposal';
 import { ADD_TOOL_KIND, canConfirm, PARENT_UNSET, placeVertex, startSession, undoVertex, UNDO_RESULT, type AddSession } from './session';
 import { CONFIRM_STATUS, confirmShape, SHAPE_REJECT } from './shape-draft';
@@ -65,7 +65,7 @@ describe('面の作図から一周の輪郭を決める', () => {
   });
 
   it('点を全部取り消すと、一周の印と選んだ側が消える', () => {
-    const undone = undoVertex(flipCirclingSide(circleWorld(face([[20, -60]]))));
+    const undone = undoVertex(flipLandSide(circleWorld(face([[20, -60]]))));
     if (undone.kind !== UNDO_RESULT.Removed) throw new Error('unreachable');
     expect(undone.session).toEqual(startSession(ADD_TOOL_KIND.Face));
   });
@@ -78,15 +78,15 @@ describe('面の作図から一周の輪郭を決める', () => {
   });
 
   it('選んだ側は、点を足しても変わらない。もう一度押すと戻る', () => {
-    const flipped = flipCirclingSide(face(coast));
+    const flipped = flipLandSide(face(coast));
     expect(confirmed(flipped).circlingSide).toBe(POLE_SIDE.South);
     expect(confirmed(placeVertex(flipped, C(170, 60))).circlingSide).toBe(POLE_SIDE.South);
-    expect(confirmed(flipCirclingSide(flipped)).circlingSide).toBe(POLE_SIDE.North);
+    expect(confirmed(flipLandSide(flipped)).circlingSide).toBe(POLE_SIDE.North);
   });
 
   it('一周しない形では、反対側にする操作は何もしない', () => {
     const session = face([[0, 0], [10, 0], [10, 10]]);
-    expect(flipCirclingSide(session)).toBe(session);
+    expect(flipLandSide(session)).toBe(session);
   });
 
   it('最初の点に重ねた最後の点は記録しない', () => {
@@ -152,7 +152,7 @@ describe('一周の輪郭の追加の提案', () => {
     ['吸着先が別の周に記録されている点を含む輪',
       placeVertex(face(coast.slice(0, 5).map(([lon, lat]) => [lon + 360, lat])), C(510, 58), asFeatureId('g'), asVertexId('g1'), null, C(150, 58)),
       C(0, 90), C(0, -90)],
-    ['反対側にした海岸線', flipCirclingSide(face(coast)), C(0, -90), C(0, 90)],
+    ['反対側にした海岸線', flipLandSide(face(coast)), C(0, -90), C(0, 90)],
     ['半周の辺を割った輪', face([[-170, 60], [10, 70], [100, 60]]), C(0, 90), C(0, -90)],
     ['地図を 1 周送って描いた海岸線', face(coast.map(([lon, lat]) => [lon + 720, lat])), C(0, 90), C(0, -90)],
   ])('%s は、保存する座標から同じ土地を読み直せる', (_name, session, inside, outside) => {

@@ -128,6 +128,7 @@ function makeBackupFs(dir: FakeDir): BackupFsOps {
       dir.ops.push(`remove ${path}`);
       dir.files.delete(basename(path));
     },
+    modifiedAt: async (path) => (dir.files.has(basename(path)) ? 1 : undefined),
   };
 }
 

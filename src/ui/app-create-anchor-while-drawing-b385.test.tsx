@@ -12,6 +12,7 @@ import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
 import { ADD_STRINGS } from './add/strings';
 import { featureByIdAt } from './live-lookup';
+import { EDIT_PLAN_STRINGS } from './property/edit-plan-strings';
 import { COMMAND_LABEL_TEXT, RESULT_STRINGS } from './shell/command-result-strings';
 import { SENTENCE_END } from './shell/strings';
 
@@ -38,7 +39,7 @@ afterEach(() => {
 const YEAR = 1150;
 
 /** a（東経 0〜40 度）と b（東経 60〜100 度）が 1000 年からある世界を、1150 年で編集できる状態で開く。 */
-async function start(tool: string): Promise<AppBench> {
+async function start(tool?: string): Promise<AppBench> {
   const entry = (id: string, lon: number, name: string) => {
     const tile = leafTile(id, lon, 0, 40, 40);
     return { year: 1000, features: [withName(tile.feature, name)], vertices: tile.vertices };
@@ -50,7 +51,7 @@ async function start(tool: string): Promise<AppBench> {
   const app = await mountApp(() => harness.stores.at(-1) as never, project);
   await app.moveTo(YEAR);
   await app.click('mode-view');
-  await app.click(tool);
+  if (tool !== undefined) await app.click(tool);
   return app;
 }
 
@@ -149,5 +150,37 @@ describe('B385: 確認の出ない少ない点数の描画があるまま、一�
     act(() => { app.store.getState().setActiveFeature(fid('a')); });
     await app.flush();
     expect(resultText(app)).toBe(ADD_STRINGS.draftDiscarded(1));
+  });
+});
+
+describe('B385: 時間軸の右クリックで、別の年へ移って歴史の錨を作る', () => {
+  async function createFromTimeline(app: AppBench): Promise<void> {
+    act(() => { app.store.getState().setActiveFeature(fid('a')); });
+    await app.flush();
+    act(() => { fireEvent.contextMenu(screen.getByTestId('anchor-lane'), { clientX: 200 }); });
+    await app.flush();
+    const item = screen.getByTestId('context-menu').querySelector('[data-rail-item="createAnchorHere"]')!;
+    act(() => { fireEvent.click(item); });
+    await app.flush();
+  }
+
+  it('移った先の年に作る', async () => {
+    const app = await start();
+    await createFromTimeline(app);
+    expect(app.store.getState().currentTime).not.toEqual(timePointYear(YEAR));
+    expect(anchorCount(app, 'a')).toBe(2);
+  });
+
+  it('年を移る間に記録が替わったら、作らずに理由を知らせる', async () => {
+    const app = await start();
+    const stop = app.store.subscribe((state, previous) => {
+      if (state.currentTime === previous.currentTime) return;
+      stop();
+      app.store.setState((s) => ({ undoRedoNonce: s.undoRedoNonce + 1 }));
+    });
+    await createFromTimeline(app);
+    expect(app.store.getState().currentTime).not.toEqual(timePointYear(YEAR));
+    expect(anchorCount(app, 'a')).toBe(1);
+    expect(resultText(app)).toContain(EDIT_PLAN_STRINGS.createAnchorHereChangedContext);
   });
 });

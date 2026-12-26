@@ -17,6 +17,7 @@ import { DISPLAY_CONTROL_STRINGS } from '../shell/index';
 import { Tooltip } from '../shell/Tooltip';
 import { formatThisTime } from '../timeline/time-display';
 
+import { clampDepth, depthUpperLimit } from './depth-limit';
 import { GLOBAL_DEPTH_TEXT } from './strings';
 
 export interface GlobalDepthControlProps {
@@ -25,7 +26,7 @@ export interface GlobalDepthControlProps {
   /**
    * 現在のフォレストから導出できる最大深度（U08 `maxDerivedDepth`）。
    * データがすべて最上位のみの場合（現状のデーレ実データ）でも操作できる状態を保つため、
-   * スライダーの上限は `max(maxDepth, 1)` とする。N が `maxDepth` を超えても階層深度 ≤ N で全
+   * スライダーの上限は `max(maxDepth, 1)` とする（`depthUpperLimit`）。N が `maxDepth` を超えても階層深度 ≤ N で全
    * 展開となるだけで無害であり、コンポーネントが動作していることを確認できる。
    */
   readonly maxDepth: number;
@@ -60,9 +61,6 @@ export interface GlobalDepthControlProps {
   readonly onClearFocus: () => void;
 }
 
-/** コントロールを常に操作可能に保つためのスライダー上限の最小値（`maxDepth` の説明を参照）。 */
-const MIN_SLIDER_MAX = 1;
-
 export function GlobalDepthControl(props: GlobalDepthControlProps): JSX.Element {
   const {
     globalDepth,
@@ -79,10 +77,9 @@ export function GlobalDepthControl(props: GlobalDepthControlProps): JSX.Element 
     onClearFocus,
   } = props;
 
-  const sliderMax = Math.max(maxDepth, MIN_SLIDER_MAX);
-  const clampN = (n: number): number => Math.min(Math.max(0, Math.round(n)), sliderMax);
+  const sliderMax = depthUpperLimit(maxDepth);
   const setN = (n: number): void => {
-    const next = clampN(n);
+    const next = clampDepth(n, sliderMax);
     if (next !== globalDepth) onGlobalDepth(next);
   };
 

@@ -55,6 +55,7 @@ import { activeHeldDrawingTarget, type HeldDrawingTarget } from '../shell/draft-
 import { rejectionOfThrow } from '../rejection-of-throw';
 import { EditRefusedError } from './edit-refusal';
 import { directDomainInputLines, directDomainInputsGroup } from './direct-domain-inputs-impact';
+import { promotedChildrenGroup, promotedChildrenLines } from './promoted-children-impact';
 import { PROPERTY_TEXT } from './messages';
 import { featureDisplayNameIn } from '../../domain/editing/containing-history';
 import { featureDisplayName } from '../../domain/feature';
@@ -74,7 +75,7 @@ import { buildUnendConfirmation, extendedIntervalOf } from './unend-confirm';
 import { anchorDeleteOutcomeAcross } from './existence-status';
 import { createSessionStore } from '../state/store';
 import type { Calendar } from '../../domain/time/calendar';
-import type { ImpactConfirmDialogProps } from '../shell/ImpactConfirmDialog';
+import type { ImpactConfirmDialogProps, ImpactGroup } from '../shell/ImpactConfirmDialog';
 import type { StatusMessage, StatusMessageStore } from '../shell/status-message';
 import type { PropertyDraftStatusStore } from './draft-status';
 import { captureCurrentFor, type ConflictPending } from '../useConflictHandlers';
@@ -295,13 +296,14 @@ export function usePropertyEditDispatch({
         return;
       }
       const before = store.getState();
-      const { activeFeature, activeTool, projectLoadNonce } = before;
+      const { activeFeature, activeTool } = before;
       const create = (closeDrawingTool: boolean, discardedDraft?: string): void => {
         const commit = (): void => {
           const live = store.getState();
-          if (live.refuseEditDuringLoad() || !canEdit(live.mode) ||
-              live.projectLoadNonce !== projectLoadNonce || live.activeFeature !== activeFeature ||
-              compareTimePoints(live.currentTime, at, calendar) !== 0) return;
+          if (!canEdit(live.mode) || live.activeFeature !== activeFeature) return;
+          // 年の移動を挟む入口では、移った先の年（at）にいるのが正しい。
+          if (!deferredIntentStillCurrent({ ...before, currentTime: at }, live,
+            () => statusMessageStore.failure(EDIT_PLAN_STRINGS.createAnchorHereChangedContext), calendar)) return;
           const reason = createAnchorRefusalFor(featureId, at);
           if (reason !== null) {
             statusMessageStore.failure(reason);
@@ -468,11 +470,16 @@ interface IntervalQuestion {
   readonly approve: (choice?: string) => IntervalBoundaryIntent;
 }
 
-/** 終わりを外す・延ばす前の確認（復活裁定 3・4）。言うことが無い・空打ちが断る形なら null（断りは確定が言う）。 */
+/**
+ * 終わりを外す・延ばす前の確認（復活裁定 3・4）。言うことが無い・空打ちが断る形なら null（断りは確定が言う）。
+ * `savedRootOf` は、この操作を渡した内容に替えて［保存］の操作を全部当てた根。同じ［保存］で開始年も変えると、
+ * この操作だけを当てた根とは存在する年が違うので、確認の年はこちらから数える。断られる保存なら null。
+ */
 function unendQuestion(
   root: DomainRoot,
   intent: Extract<IntervalBoundaryIntent, { readonly op: typeof ANCHOR_INTERVAL_OP.SetEnd }>,
   calendar: Calendar,
+  savedRootOf: (approved: IntervalBoundaryIntent) => DomainRoot | null,
 ): IntervalQuestion | null {
   if (intent.approvedUnend === true) return null;
   const ownEntries = root.histories.find((h) => h.featureId === intent.featureId)?.series.entries;
@@ -487,6 +494,14 @@ function unendQuestion(
       })
     : null;
   if (preview === null || !preview.ok) return null;
+  const approve = (choice?: string): IntervalBoundaryIntent => ({
+    ...intent,
+    approvedUnend: true,
+    ...(choice === RESTORE_PARENT_CHOICE.Later || choice === RESTORE_PARENT_CHOICE.Original
+      ? { restoreParentChoice: choice }
+      : {}),
+  });
+  const originalRoot = savedRootOf(approve(RESTORE_PARENT_CHOICE.Original)) ?? preview.finalState;
   // 名前引きは空打ち結果ごとに作る（選択ごとの材料で空打ち結果が違うため）。
   const nameAtFor =
     (previewState: DomainRoot) =>
@@ -502,10 +517,10 @@ function unendQuestion(
     };
   const material = buildUnendConfirmation({
     histories: root.histories,
-    previewHistories: preview.finalState.histories,
+    previewHistories: originalRoot.histories,
     intent: { ...intent, restoreParentChoice: RESTORE_PARENT_CHOICE.Original },
     calendar,
-    nameAt: nameAtFor(preview.finalState),
+    nameAt: nameAtFor(originalRoot),
   });
   // 後の記録の所属を選ばせる形では、後の所属でも空打ちして材料を作り、
   // 選択肢ごとに持たせる。板は選んでいるほうの材料を出すので、文と確定が合う。
@@ -515,15 +530,18 @@ function unendQuestion(
   if (material !== null && choices !== undefined) {
     const laterIntent = { ...intent, restoreParentChoice: RESTORE_PARENT_CHOICE.Later };
     const laterPreview = previewAnchorIntervalForRoot(root, laterIntent);
-    const laterMaterial = laterPreview.ok
-      ? buildUnendConfirmation({
+    const laterRoot = laterPreview.ok
+      ? savedRootOf(approve(RESTORE_PARENT_CHOICE.Later)) ?? laterPreview.finalState
+      : null;
+    const laterMaterial = laterRoot === null
+      ? null
+      : buildUnendConfirmation({
           histories: root.histories,
-          previewHistories: laterPreview.finalState.histories,
+          previewHistories: laterRoot.histories,
           intent: laterIntent,
           calendar,
-          nameAt: nameAtFor(laterPreview.finalState),
-        })
-      : null;
+          nameAt: nameAtFor(laterRoot),
+        });
     choices = {
       ...choices,
       options: choices.options.map((option) =>
@@ -556,13 +574,7 @@ function unendQuestion(
       cancelLabel: PROPERTY_STRINGS.unendCancel,
       note: PROPERTY_STRINGS.impactUndoNote,
     },
-    approve: (choice) => ({
-      ...intent,
-      approvedUnend: true,
-      ...(choice === RESTORE_PARENT_CHOICE.Later || choice === RESTORE_PARENT_CHOICE.Original
-        ? { restoreParentChoice: choice }
-        : {}),
-    }),
+    approve,
   };
 }
 
@@ -862,42 +874,67 @@ export function useAnchorIntervalDispatch({
             },
           });
         };
-        // 確認が要る操作は、その操作の手前まで当てた根で材料を作り、1 枚ずつ聞く。答えを持たせて同じ保存を
-        // 最初からやり直すので、途中で取りやめれば何も確定しない。
-        for (const [k, original] of steps.entries()) {
-          if (!('op' in original)) continue;
-          const prior = rootBeforeStep(before.domain, steps, k);
+        // 操作の列 `applied` でほかの地物に起きることの一覧。下位領域が最上位になる（B761）・ほかの集約地物が一部の年か
+        // 全部の年に存在しなくなる（B374・B765）・直轄領に付けた名前などが無くなる（B380）。断られる保存は確定が理由を言う。
+        const impactGroupsOf = (applied: ReturnType<typeof editRecordSteps>): readonly ImpactGroup[] => {
+          if (!applied.ok || !steps.some((s) => 'op' in s)) return [];
+          const { featureId } = steps[0]!;
+          const others = cascadedOthers(before.domain, applied.finalState, applied.cascaded, featureId, calendar);
+          const lost = lostDirectDomainInputs(before.domain.histories, applied.finalState.histories, calendar);
+          return [
+            promotedChildrenGroup(promotedChildrenLines(before.domain, applied.finalState, featureId, calendar)),
+            {
+              testId: 'cascaded',
+              heading: PROPERTY_STRINGS.endHereImpactHeadingCascaded,
+              lines: cascadedImpactLines(cascadedImpactsOf(before.domain, others, calendar)),
+            },
+            directDomainInputsGroup(directDomainInputLines(before.domain, lost, calendar)),
+          ];
+        };
+        // 終わりを外す・延ばす確認が要るなら、その操作の手前まで当てた根で材料を作り、ほかの地物に起きることも同じ
+        // 確認で言う（1 回の［保存］で確認は 1 枚だけ。終わりの変更は 1 回の［保存］に 1 つ）。
+        const endAt = steps.findIndex((s) => 'op' in s && s.op === ANCHOR_INTERVAL_OP.SetEnd);
+        if (endAt >= 0) {
+          const prior = rootBeforeStep(before.domain, steps, endAt);
           if (!prior.ok) {
             handlers.onRefused(intervalRejectionMessage(prior.reason));
             return;
           }
-          const { root } = prior;
-          const step = stepOnAnchorAt(root, steps, k);
-          if (!('op' in step) || step.op !== ANCHOR_INTERVAL_OP.SetEnd) continue;
-          const question = unendQuestion(root, step, calendar);
-          if (question === null) continue;
-          ask(question.view, (choice) => {
-            anchorIntervalDispatchRef.current?.dispatchPropertySave(
-              steps.map((s, i) => (i === k ? question.approve(choice) : s)),
-              afterAsking,
+          const step = stepOnAnchorAt(prior.root, steps, endAt);
+          const savedRootOf = (approvedStep: IntervalBoundaryIntent): DomainRoot | null => {
+            const applied = editRecordSteps(before.domain, steps.map((s, i) => (i === endAt ? approvedStep : s)));
+            return applied.ok ? applied.finalState : null;
+          };
+          const question =
+            'op' in step && step.op === ANCHOR_INTERVAL_OP.SetEnd
+              ? unendQuestion(prior.root, step, calendar, savedRootOf)
+              : null;
+          if (question !== null) {
+            const { view, approve } = question;
+            const approved = (choice?: string): readonly PropertySaveStep[] =>
+              steps.map((s, i) => (i === endAt ? approve(choice) : s));
+            const withImpact = (groups: readonly ImpactGroup[], choice?: string): readonly ImpactGroup[] =>
+              [...groups, ...impactGroupsOf(editRecordSteps(before.domain, approved(choice)))];
+            ask(
+              view.choices === undefined
+                ? { ...view, groups: withImpact(view.groups) }
+                : {
+                    ...view,
+                    choices: {
+                      ...view.choices,
+                      options: view.choices.options.map((option) => ({
+                        ...option,
+                        groups: withImpact(option.groups ?? view.groups, option.value),
+                      })),
+                    },
+                  },
+              (choice) => { commitSteps(approved(choice), afterAsking); },
             );
-          });
-          return;
+            return;
+          }
         }
-        // ほかの集約地物がどの年にも存在しなくなる（B374）・直轄領に付けた名前などが無くなる（B380）なら、確定の前に
-        // 名前つきで言う。断られる保存は確定が理由を言う。
-        const movesInterval = steps.some((s) => 'op' in s);
-        const others = whole.ok && movesInterval
-          ? cascadedOthers(before.domain, whole.finalState, whole.cascaded, steps[0]!.featureId, calendar)
-          : [];
-        const directDomainLines = whole.ok && movesInterval
-          ? directDomainInputLines(
-              before.domain,
-              lostDirectDomainInputs(before.domain.histories, whole.finalState.histories, calendar),
-              calendar,
-            )
-          : [];
-        if (others.some((c) => c.existsNowhere) || directDomainLines.length > 0) {
+        const groups = impactGroupsOf(whole);
+        if (groups.some((g) => g.lines.length > 0)) {
           const { featureId } = steps[0]!;
           const target = featureByIdAt(before.domain, before.currentTime, featureId);
           ask(
@@ -906,14 +943,7 @@ export function useAnchorIntervalDispatch({
               title: PROPERTY_STRINGS.intervalSaveTitle(
                 target === undefined ? idToString(featureId) : featureDisplayName(target),
               ),
-              groups: [
-                {
-                  testId: 'cascaded',
-                  heading: PROPERTY_STRINGS.endHereImpactHeadingCascaded,
-                  lines: cascadedImpactLines(cascadedImpactsOf(before.domain, others, calendar)),
-                },
-                directDomainInputsGroup(directDomainLines),
-              ],
+              groups,
               confirmLabel: PROPERTY_STRINGS.intervalSaveConfirm,
               cancelLabel: PROPERTY_STRINGS.impactCancel,
               note: PROPERTY_STRINGS.impactUndoNote,
@@ -940,6 +970,7 @@ export function useAnchorIntervalDispatch({
           directDomainLines: directDomainInputLines(
             root, lostDirectDomainInputs(root.histories, result.finalState.histories, calendar), calendar,
           ),
+          promotedLines: promotedChildrenLines(root, result.finalState, intent.featureId, calendar),
           // 持ち主の載る錨が残らなければ確定は歴史ごと落とすので、その形は「どの年にも存在しなくなる」（H4）。
           outcome: anchorDeleteOutcomeAcross(
             root.histories,

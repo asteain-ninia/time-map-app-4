@@ -32,7 +32,7 @@ import {
 /** 原子的な書き込みの結果。呼び出し側が失敗を無視できないよう判別可能な共用体にする。 */
 export type AtomicWriteResult =
   | { readonly ok: true }
-  | { readonly ok: false; readonly message: string };
+  | { readonly ok: false; readonly error: unknown };
 
 /**
  * 原子的な書き込みに必要な最小限のファイルシステム用ポート。
@@ -168,6 +168,6 @@ export async function atomicWrite(
     } catch {
       // 一時ファイルが存在しない可能性があるため無視する。既存のファイルには影響しない。
     }
-    return { ok: false, message: error instanceof Error ? error.message : String(error) };
+    return { ok: false, error };
   }
 }

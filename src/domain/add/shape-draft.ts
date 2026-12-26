@@ -18,8 +18,9 @@ import { ringOverlapsOwnWorldTurn } from '../geometry/ring-flaws';
 import type { PoleSide } from '../ring';
 import { CIRCLING_PROBLEM, circlingProblem } from '../world-ring/circling-draft';
 import { continuousCorners, POLE_CORNER_PROBLEM, poleCornerProblem } from '../world-ring/pole-corner';
+import { SAME_WIDTH } from '../world-ring/pole-span';
 
-import { readCircling } from './circling-draft';
+import { readCircling, readPoleSpan } from './circling-draft';
 import {
   ADD_TOOL_KIND,
   minVerticesFor,
@@ -198,7 +199,11 @@ export function confirmShape(session: AddSession): ConfirmResult {
     return { status: CONFIRM_STATUS.Rejected, rejection: { kind: SHAPE_REJECT.RepeatedSharedLineVertex } };
   }
 
-  const drawn = session.vertices.map((v) => v.coordinate);
+  // 両方の極に触れる面は、土地の側を選んだ並びで確かめて記録する。
+  const span = readPoleSpan(session);
+  if (span === SAME_WIDTH) return { status: CONFIRM_STATUS.Rejected, rejection: { kind: SHAPE_REJECT.Unclosed } };
+  const vertices = span?.vertices ?? session.vertices;
+  const drawn = vertices.map((v) => v.coordinate);
   // 極に触れる角は、確定した形と同じにそろえてから確かめる。
   const ring = isClosedTool(session.tool) ? continuousCorners(drawn) : drawn;
   if (session.tool === ADD_TOOL_KIND.Face) {
@@ -213,7 +218,7 @@ export function confirmShape(session: AddSession): ConfirmResult {
     // 順番を逆にすると「交差しない形にしてください」という的外れな案内になる
     // （自己交差の判定は一直線も「交差」と答えるため）。
     // 吸着した点は吸着先の保存座標で格子上かを決める。測る輪は連続経度のまま。
-    const saved = session.vertices.map((v) => v.sharedVertexCoordinate ?? v.coordinate);
+    const saved = vertices.map((v) => v.sharedVertexCoordinate ?? v.coordinate);
     if (ringHasNoArea(saved, ring)) {
       return {
         status: CONFIRM_STATUS.Rejected,
@@ -244,7 +249,7 @@ export function confirmShape(session: AddSession): ConfirmResult {
 
   return {
     status: CONFIRM_STATUS.Ok,
-    draft: buildDraft(session.tool, session.vertices),
+    draft: buildDraft(session.tool, vertices),
   };
 }
 

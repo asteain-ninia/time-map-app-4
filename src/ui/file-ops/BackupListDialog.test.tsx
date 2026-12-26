@@ -3,7 +3,7 @@
 // 増分 8D の手直し: 基準が無いときは「無い」と言わず［元のファイルを選択…］を出す。地物数は
 // 後から埋まる（数えている間は「…」）。
 
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup } from '@testing-library/react';
 
@@ -21,6 +21,8 @@ const ENTRIES: BackupEntry[] = [
   { id: 'new', savedAtMs: at(14, 3), byteSize: 2_022_467, featureCount: 335, sourceName: 'w.gimoza' },
   { id: 'old', savedAtMs: at(13, 58), byteSize: 840_000, featureCount: null, sourceName: 'w.gimoza' },
 ];
+
+const NO_BASIS: BackupListing = { basis: 'none' };
 
 const listingOf = (entries: readonly BackupEntry[]): BackupListing => ({
   basis: 'file',
@@ -147,5 +149,22 @@ describe('BackupListDialog', () => {
       />,
     );
     expect(screen.getByTestId('backup-pick-source')).toBeDisabled();
+  });
+});
+
+describe('BackupListDialog — フォーカス（B879）', () => {
+  it('元のファイルを選んでいる間も、フォーカスが後ろの画面へ落ちず Esc で閉じられる', async () => {
+    const onChoose = vi.fn();
+    const dialog = (picking: boolean): JSX.Element => (
+      <BackupListDialog listing={NO_BASIS} onChoose={onChoose} onPickSource={() => undefined} picking={picking} />
+    );
+    const view = render(dialog(false));
+    expect(screen.getByTestId('backup-pick-source')).toHaveFocus();
+    // ブラウザは、押せなくなったボタンからフォーカスを外す（jsdom は外さないので、ここで外す）。
+    screen.getByTestId('backup-pick-source').blur();
+    view.rerender(dialog(true));
+    await waitFor(() => expect(screen.getByTestId('backup-modal-root')).toHaveFocus());
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(onChoose).toHaveBeenCalledWith(null);
   });
 });

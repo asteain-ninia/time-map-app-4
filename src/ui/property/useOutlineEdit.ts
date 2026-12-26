@@ -13,7 +13,10 @@ import type { PoleSide, Shape } from '../../domain/ring';
 import { compare } from '../../domain/time/normalized';
 import type { TimePoint } from '../../domain/time/time-point';
 import { getVertex, type VertexStore } from '../../domain/vertex';
-import { convertedToCircling, flippedCircling } from '../../domain/world-ring/circling-shape';
+import { convertedToCircling, flippedCircling, flippedPoleSpan, type ReshapedOutline } from '../../domain/world-ring/circling-shape';
+import { resolveWorldArea } from '../../domain/world-ring/recorded-shape';
+import { worldOverlapDeg2 } from '../../domain/world-ring/world-land';
+import { worldAreaDeg2 } from '../../domain/world-ring/world-ring';
 import { poleSideName } from '../add/strings';
 import { createLiveShapeEditBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
@@ -35,11 +38,21 @@ function editedShape(
   edit: OutlineEdit,
   leaf: LeafFeature,
   store: VertexStore,
+  nextVertexId: () => VertexId,
   prefers?: (id: VertexId) => boolean,
-): Shape | null {
-  return edit === OUTLINE_EDIT.Flip
-    ? flippedCircling(leaf.shape)
-    : convertedToCircling(leaf.shape, (id) => getVertex(store, id)?.coordinate, prefers);
+): ReshapedOutline | null {
+  const coordinateOf = (id: VertexId) => getVertex(store, id)?.coordinate;
+  const kept = edit === OUTLINE_EDIT.Flip ? flippedCircling(leaf.shape) : convertedToCircling(leaf.shape, coordinateOf, prefers);
+  if (kept !== null) return { shape: kept, vertices: [] };
+  return edit === OUTLINE_EDIT.Flip ? flippedPoleSpan(leaf.shape, coordinateOf, nextVertexId) : null;
+}
+
+/** `then` の土地が、`was` の土地と同じ側にあるか。極の側の記録が無い面は、半分より多く重なるかで見る。 */
+function onSameSide(was: LeafFeature, store: VertexStore, then: LeafFeature, thenStore: VertexStore): boolean {
+  if (sideOf(was.shape) !== undefined) return true;
+  const [before, after] = [resolveWorldArea(was.shape, store), resolveWorldArea(then.shape, thenStore)];
+  const overlap = before && after && worldOverlapDeg2(before, after);
+  return overlap === undefined || overlap > worldAreaDeg2(after!) / 2;
 }
 
 /** 同じ操作がまだ残っている、より新しい年の歴史の錨のこと。無ければ空文字。 */
@@ -49,7 +62,8 @@ function notInNewerText(root: DomainRoot, edit: OutlineEdit, leaf: LeafFeature, 
     if (compare(start, at, calendar) <= 0) return false;
     const then = snapshot.features.find((f) => f.id === leaf.id);
     return then?.kind === FEATURE_KIND.Leaf && sideOf(then.shape) === sideOf(leaf.shape) &&
-      editedShape(edit, then, snapshot.vertices) !== null;
+      editedShape(edit, then, snapshot.vertices, () => asVertexId('')) !== null &&
+      (edit !== OUTLINE_EDIT.Flip || onSameSide(leaf, verticesAt(root, at), then, snapshot.vertices));
   });
   return without.length === 0
     ? ''
@@ -83,20 +97,26 @@ export function useOutlineEdit(options: OutlineEditDeps): (featureId: FeatureId,
       const leaf = featureByIdAt(domain, at, featureId);
       if (leaf?.kind !== FEATURE_KIND.Leaf) return;
       const citedByOthers = new Set(featuresAt(domain, at).filter((f) => f.id !== featureId).flatMap(referencedVertexIds));
-      const shape = editedShape(edit, leaf, verticesAt(domain, at), (id) => citedByOthers.has(id));
-      if (shape === null) return;
+      const edited = editedShape(edit, leaf, verticesAt(domain, at), () => asVertexId(sharedMint('v')), (id) => citedByOthers.has(id));
+      if (edited === null) return;
+      const { shape, vertices } = edited;
       const year = formatTimePoint(at);
       const side = sideOf(shape);
-      const done = (edit === OUTLINE_EDIT.Flip && side !== undefined ? S.flipped(year, poleSideName(side)) : S.converted(year)) +
+      const did = edit === OUTLINE_EDIT.Convert ? S.converted(year)
+        : side === undefined ? S.flippedSpan(year) : S.flipped(year, poleSideName(side));
+      const done = did +
         notInNewerText(domain, edit, leaf, at, calendar);
       runAfterDrafts(deps, before, featureId, (discard) => confirmSidebarEdit(deps, {
         binding: bindings[edit],
-        proposal: createEditProposal(featureId, at, snapshotForLeaf(withLeafShape(leaf, shape), [])),
+        proposal: createEditProposal(featureId, at, {
+          ...snapshotForLeaf(withLeafShape(leaf, shape), vertices),
+          ...(edit === OUTLINE_EDIT.Flip ? { landFlipped: true } : {}),
+        }),
         done,
         doneSentence: done + S.sentenceEnd,
         discard,
       }));
     },
-    [store, calendar, deps, bindings],
+    [store, calendar, sharedMint, deps, bindings],
   );
 }
