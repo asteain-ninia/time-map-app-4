@@ -23,7 +23,7 @@
 
 import type { WorldCoordinate } from '../coordinate';
 import { planarRingSignedAreaX2 } from '../geo/planar-area';
-import { pointInCells, POINT_LOCATION, segmentRelation, SEGMENT_RELATION, type PointLocation } from './predicates';
+import { pointInCells, pointInPolygon, orientationSign, POINT_LOCATION, segmentRelation, SEGMENT_RELATION, type PointLocation } from './predicates';
 import { toCell } from './quantize';
 import type { GeoPolygon, GeoRing } from './types';
 
@@ -402,4 +402,115 @@ function windingOf({ cells }: CellRing): number {
     exact += BigInt(p.lon) * BigInt(q.lat) - BigInt(q.lon) * BigInt(p.lat);
   }
   return exact > 0n ? 1 : exact < 0n ? -1 : 0;
+}
+
+/**
+ * 格子の整数で表した輪の自己交差を、交点の度座標を構成せず厳密な関係だけで確認する。
+ * 正常な輪の証明用。隣り合う辺の端点共有だけを許す。
+ */
+export function cellOutlineIsSimple(ring: CellRing): boolean {
+  const n = ring.cells.length;
+  if (n < 3) return false;
+  return !anyEdgePair(ring, ring, (i, j) => {
+    if (i === j) return false;
+    const relation = segmentRelation(
+      ring.cells[i]!, ring.cells[(i + 1) % n]!,
+      ring.cells[j]!, ring.cells[(j + 1) % n]!,
+    ).relation;
+    const adjacent = Math.abs(i - j) === 1 || Math.abs(i - j) === n - 1;
+    return relation === SEGMENT_RELATION.Proper || relation === SEGMENT_RELATION.Collinear ||
+      (!adjacent && relation === SEGMENT_RELATION.Endpoint);
+  });
+}
+
+/** 単純外周の辞書順最小の頂点は凸である。その向きが読めない場合は証明を諦める。 */
+function outlineWindingInDegrees(ring: GeoRing): number {
+  let i = 0;
+  for (let j = 1; j < ring.length; j += 1) {
+    const p = ring[j]!, q = ring[i]!;
+    if (p.lon < q.lon || (p.lon === q.lon && p.lat < q.lat)) i = j;
+  }
+  return -orientationSign(ring[(i + ring.length - 1) % ring.length]!, ring[i]!, ring[(i + 1) % ring.length]!);
+}
+
+/**
+ * U06 と同じ格子へ丸めた、単純な外周2本についてだけ「正の積はない」と証明する。
+ * 格子と度の双方で、交点・内外が変わる可能性が無い形を残す。部分的に同じ斜辺や T 字は
+ * 従来の浮動小数点の積が格子以下の断片を返すことがあるため、ここでは省かない（B227）。
+ *
+ * 1. 接点が両方の完全に同じ端点か完全に同じ辺で、向きの符号も一致すること。
+ *    共有辺の内側が同じ側なら重なり得るので、積に戻す（同一の面もここで残る）。
+ * 2. 共有辺でない境界の各連続区間が相手の外側であること。境界を横切らないので、区間内の
+ *    相手の境界に触れない1頂点で判定できる。両端が接点の弦は証明対象にしない。
+ *
+ * 2つの単純外周に正の共通部分があれば、外周の一部が相手の内部を通るか、境界を同じ側の
+ * 内部とともに共有する。上記の双方を排除した場合だけ true。false は重なりの有無を決めず、
+ * 必ず従来の積を呼ぶ。呼び手は度と格子の両方で自己交差のない外周であることを確認済みとする。
+ */
+export function proveSimpleOutlinesSeparated(a: CellRing, b: CellRing, rawA: GeoRing, rawB: GeoRing): boolean {
+  if (rawA.length < 3 || rawB.length < 3 || rawA.length !== a.cells.length || rawB.length !== b.cells.length) {
+    return false;
+  }
+  const same = (p: WorldCoordinate, q: WorldCoordinate): boolean => p.lon === q.lon && p.lat === q.lat;
+  const windingA = windingOf(a), windingB = windingOf(b);
+  if (windingA === 0 || windingB === 0 ||
+    outlineWindingInDegrees(rawA) !== windingA || outlineWindingInDegrees(rawB) !== windingB) return false;
+
+  const contactA = new Set<number>(), contactB = new Set<number>();
+  const edgeA = new Set<number>(), edgeB = new Set<number>();
+  const uncertain = anyEdgePair(a, b, (i, j) => {
+    const ii = (i + 1) % a.cells.length, jj = (j + 1) % b.cells.length;
+    const p = a.cells[i]!, q = a.cells[ii]!, x = b.cells[j]!, y = b.cells[jj]!;
+    const pp = rawA[i]!, qq = rawA[ii]!, xx = rawB[j]!, yy = rawB[jj]!;
+    const cell = segmentRelation(p, q, x, y).relation;
+    const degree = segmentRelation(pp, qq, xx, yy).relation;
+    if (cell !== degree || cell === SEGMENT_RELATION.Proper) return true;
+    // 同じ端点で触れる辺の順序が丸めで逆転した場合にも証明しない。
+    if (orientationSign(p, q, x) !== orientationSign(pp, qq, xx) ||
+      orientationSign(p, q, y) !== orientationSign(pp, qq, yy) ||
+      orientationSign(x, y, p) !== orientationSign(xx, yy, pp) ||
+      orientationSign(x, y, q) !== orientationSign(xx, yy, qq)) return true;
+    if (cell === SEGMENT_RELATION.Collinear) {
+      const forward = same(pp, xx) && same(qq, yy), reverse = same(pp, yy) && same(qq, xx);
+      if ((!forward && !reverse) || windingA === windingB * (forward ? 1 : -1)) return true;
+      edgeA.add(i); edgeB.add(j);
+      contactA.add(i); contactA.add(ii); contactB.add(j); contactB.add(jj);
+      return false;
+    }
+    if (cell === SEGMENT_RELATION.Endpoint) {
+      if (same(pp, xx)) { contactA.add(i); contactB.add(j); return false; }
+      if (same(pp, yy)) { contactA.add(i); contactB.add(jj); return false; }
+      if (same(qq, xx)) { contactA.add(ii); contactB.add(j); return false; }
+      if (same(qq, yy)) { contactA.add(ii); contactB.add(jj); return false; }
+      return true;
+    }
+    return false;
+  });
+  if (uncertain || contactA.size === 0 || contactB.size === 0) return false;
+  return outlineRunsOutside(a, rawA, b, rawB, contactA, edgeA) &&
+    outlineRunsOutside(b, rawB, a, rawA, contactB, edgeB);
+}
+
+/** 接点を通過するまでは境界の内外は変わらない。複数の辺からなる区間を1回だけ調べる。 */
+function outlineRunsOutside(
+  own: CellRing,
+  raw: GeoRing,
+  other: CellRing,
+  rawOther: GeoRing,
+  contacts: ReadonlySet<number>,
+  sharedEdges: ReadonlySet<number>,
+): boolean {
+  let outsideKnown = false;
+  for (let i = 0; i < own.cells.length; i += 1) {
+    const j = (i + 1) % own.cells.length;
+    if (sharedEdges.has(i)) { outsideKnown = false; continue; }
+    if (contacts.has(i)) outsideKnown = false;
+    if (outsideKnown) continue;
+    if (contacts.has(i) && contacts.has(j)) return false;
+    const probe = contacts.has(i) ? j : i;
+    if (pointInCells(own.cells[probe]!, [other.cells]) !== POINT_LOCATION.Outside ||
+      pointInPolygon(raw[probe]!, [rawOther]) !== POINT_LOCATION.Outside) return false;
+    outsideKnown = true;
+  }
+  return true;
 }

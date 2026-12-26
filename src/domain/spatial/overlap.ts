@@ -28,7 +28,9 @@ import type { FeatureId } from '../ids';
 import { idToString } from '../ids';
 import { alignMultiPolygon, LONGITUDE_PERIOD, worldWrapReplicas, type WrapReplica } from '../geo/seam';
 import { isOk, overlapIsBelowGrid, settledIntersection } from '../geometry/boolean-ops';
-import { pointInPolygon, POINT_LOCATION } from '../geometry/index';
+import { pointInPolygon, POINT_LOCATION, isMultiPolygonValid } from '../geometry/index';
+import { quantizeMultiPolygon } from '../geometry/quantize';
+import { toCellPolygon, cellOutlineIsSimple, proveSimpleOutlinesSeparated, type CellPolygon } from '../geometry/ring-relation';
 import {
   EMPTY_MULTI_POLYGON,
   isMultiPolygonEmpty,
@@ -119,6 +121,8 @@ export interface DetectOptions {
    * 座標が同じ組では集合演算を呼び直さない。
    */
   readonly recall?: OverlapRecall;
+  /** 読み込みの整合性検査でだけ、同じ境の正常な単純外周について積なしの証明を試す（B227）。 */
+  readonly proveSharedBoundaryDisjoint?: boolean;
 }
 
 /**
@@ -345,6 +349,67 @@ function shapeReachesRect(mp: GeoMultiPolygon, r: BBox): boolean {
   return false;
 }
 
+// B227: 既存の積で結果が空の形だけを、共有境のより狭い証明で除く。
+// 1回の検出の中だけ量子化済みの外周を覚える。上限は速度・記憶量のためだけで、超える形は従来の積へ戻す。
+const PROOF_VERTEX_BUDGET = 250_000;
+interface EligibleOutline {
+  readonly cells: CellPolygon;
+  readonly quantized: GeoRing;
+  readonly keys: ReadonlySet<string>;
+  simple: boolean | undefined;
+}
+interface OutlineMemo {
+  readonly outlines: WeakMap<GeoMultiPolygon, EligibleOutline | null>;
+  vertices: number;
+}
+const pointKey = (p: WorldCoordinate): string => `${String(p.lon)},${String(p.lat)}`;
+
+function eligibleOutline(shape: GeoMultiPolygon, memo: OutlineMemo): EligibleOutline | null {
+  const known = memo.outlines.get(shape);
+  if (known !== undefined) return known;
+  let result: EligibleOutline | null = null;
+  try {
+    const polygon = shape.length === 1 ? shape[0] : undefined;
+    const ring = polygon?.length === 1 ? polygon[0] : undefined;
+    // 穴・複数片・輪がつぶれる形・極端な座標は従来の積に任せる。整数格子とその半分が厳密に表せる範囲。
+    if (ring !== undefined && ring.length >= 3 && ring.length + memo.vertices <= PROOF_VERTEX_BUDGET &&
+      ring.every(p => Math.abs(p.lon) <= 720 && Math.abs(p.lat) <= 90)) {
+      const quantized = quantizeMultiPolygon(shape)[0]![0]!;
+      if (quantized.length === ring.length) {
+        result = { cells: toCellPolygon([quantized]), quantized, keys: new Set(quantized.map(pointKey)), simple: undefined };
+        memo.vertices += quantized.length;
+      }
+    }
+  } catch { /* 不確かな形は旧処理で判定する。 */ }
+  memo.outlines.set(shape, result);
+  return result;
+}
+
+function isSimpleOutline(outline: EligibleOutline): boolean {
+  outline.simple ??= isMultiPolygonValid([[outline.quantized]]) && cellOutlineIsSimple(outline.cells[0]!);
+  return outline.simple;
+}
+
+function provenNoOverlap(a: GeoMultiPolygon, b: GeoMultiPolygon, memo: OutlineMemo): boolean {
+  const aa = eligibleOutline(a, memo);
+  if (aa === null) return false;
+  const bb = eligibleOutline(b, memo);
+  if (bb === null) return false;
+  try {
+    // 同じ頂点を持つ組にだけ絞る（速度のため）。単純な輪の検査はこの段階で1回だけ行う。
+    const small = aa.keys.size <= bb.keys.size ? aa : bb;
+    const large = small === aa ? bb : aa;
+    let shared = false;
+    for (const key of small.keys) {
+      if (large.keys.has(key)) { shared = true; break; }
+    }
+    if (!shared || !isSimpleOutline(aa) || !isSimpleOutline(bb)) return false;
+    return proveSimpleOutlinesSeparated(aa.cells[0]!, bb.cells[0]!, aa.quantized, bb.quantized);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * 与えられた末端地物の形状の中から、正の面積を持つ重なりをすべて検出する。
  * R-tree で候補を絞り込み、U05 の複製を使って日付変更線をまたぐ組も検出する。
@@ -375,6 +440,9 @@ export function* detectTerminalOverlapSteps(
   const seamTurns = options.seamTurns ?? DEFAULT_SEAM_TURNS;
   const counter = options.counter;
   const onlyInvolving = options.onlyInvolving;
+  const outlineMemo: OutlineMemo | undefined = options.proveSharedBoundaryDisjoint === true
+    ? { outlines: new WeakMap(), vertices: 0 }
+    : undefined;
 
   // 1. 配置候補を作成する。元の位置（turns 0）と、広がりのある形状に対する各周回の複製を追加する。
   //    turns 0 の複製は元の位置と重複するため、0 以外の周回だけを別候補として追加する。
@@ -461,6 +529,7 @@ export function* detectTerminalOverlapSteps(
         continue;
       }
 
+      if (outlineMemo !== undefined && provenNoOverlap(aShape, bShape, outlineMemo)) continue;
       const recalled = options.recall?.last.get(placementKey(a, b));
       let piece: GeoMultiPolygon | undefined;
       let belowGrid: boolean;
