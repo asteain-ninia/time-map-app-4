@@ -580,7 +580,7 @@ function detectTerminalOverlapPairs(
 ): OverlapPair[] {
   const forest = buildForest(features);
   const shapes = extractTerminalShapes(forest, vertices, cache);
-  return countedOverlaps(detectTerminalOverlaps(shapes));
+  return countedOverlaps(detectTerminalOverlaps(shapes, { proveDisjointBeforeKernel: true }));
 }
 
 /** 座標の目盛りより細い重なり（削っても丸めで残る。`OverlapPair.belowGrid`）を除いた、検査が挙げる重なり。 */
@@ -1085,7 +1085,7 @@ function computeSliceBasis(
   const terminalIds = new Set(terminals.map((t) => t.id));
   let overlaps: readonly OverlapPair[];
   if (base === undefined) {
-    overlaps = countedOverlaps(detectTerminalOverlaps(terminals));
+    overlaps = countedOverlaps(detectTerminalOverlaps(terminals, { proveDisjointBeforeKernel: true }));
   } else {
     const involved = new Set<FeatureId>();
     for (const id of terminalIds) {
@@ -1095,7 +1095,7 @@ function computeSliceBasis(
       (p) => terminalIds.has(p.a) && terminalIds.has(p.b) && !involved.has(p.a) && !involved.has(p.b),
     );
     const fresh =
-      involved.size === 0 ? [] : countedOverlaps(detectTerminalOverlaps(terminals, { onlyInvolving: involved }));
+      involved.size === 0 ? [] : countedOverlaps(detectTerminalOverlaps(terminals, { onlyInvolving: involved, proveDisjointBeforeKernel: true }));
     overlaps = [...kept, ...fresh];
   }
 
