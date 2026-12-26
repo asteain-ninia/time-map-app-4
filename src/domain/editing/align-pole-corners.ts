@@ -7,7 +7,7 @@
 //     行き先の経度が違うことがある。体を動かすと、残りの面情報と座標が食い違う。
 //   - 同じ場所の極の点は、同じ番号にする。もう記録にある番号を先に使い、無ければ 1 つだけ採番する。隣り合う面情報の境が、
 //     極でも共有頂点のままになる。
-//   - 極の点を経度の向きへ動かしても、国境は変わらない。動かしたためにそろわなくなった点は、前の座標へ戻す。
+//   - 極の点を経度の向きへ動かしても、国境は変わらない。動かしたためにそろわなくなった点は、前の頂点へ戻す。
 //
 // 純粋（I/O・時計・乱数なし）。
 
@@ -105,29 +105,52 @@ function withSnapshots(project: DomainProject, replaced: ReadonlyMap<AnchorEntry
   return { ...project, histories };
 }
 
-/** そろっていない輪の極の点のうち、この確定で極の上を動いた頂点を、前の座標へ戻す。 */
+/** そろっていない輪が、編集の前に、頂点 `i` の代わりに引いていた頂点。頂点の数か並びが変わった輪では、同じ番号の頂点だけを見る。 */
+function priorVertices({ changed, feature, ring }: PoleRing, calendar: Calendar): readonly (Vertex | undefined)[] {
+  const prior = snapshotAt(changed.priorHistory, changed.entry.start, calendar);
+  const old = leafIn(prior, feature.id)?.shape.rings.find((r) => r.id === ring.id);
+  if (prior === undefined || old === undefined) return [];
+  // 頂点の移動は、並びを変えずに番号だけを替える。
+  const renamedInPlace = old.vertexIds.length === ring.vertexIds.length && ring.vertexIds.every((id, i) =>
+    id === old.vertexIds[i] || (!old.vertexIds.includes(id) && !ring.vertexIds.includes(old.vertexIds[i]!)));
+  return ring.vertexIds.map((id, i) => {
+    const was = renamedInPlace ? old.vertexIds[i]! : id;
+    return old.vertexIds.includes(was) ? getVertex(prior.vertices, was) : undefined;
+  });
+}
+
+/** そろっていない輪の極の点のうち、この確定で極の上を動いた点を、編集の前の番号と座標へ戻す。 */
 function withPolePointsPutBack(
   before: DomainProject,
   after: DomainProject,
   rings: readonly PoleRing[],
   calendar: Calendar,
 ): DomainProject {
-  const poles = new Set(rings.flatMap(({ ring, points }) => ring.vertexIds.filter((_, i) => isPole(points[i]!))));
-  if (poles.size === 0) return after;
+  const back = new Map<VertexId, Vertex>();
+  for (const found of rings) {
+    priorVertices(found, calendar).forEach((was, i) => {
+      const now = found.points[i]!;
+      if (was === undefined || !isPole(now) || was.coordinate.lat !== now.lat) return;
+      if (vertexCoordKey(was.coordinate) !== vertexCoordKey(now)) back.set(found.ring.vertexIds[i]!, was);
+    });
+  }
+  if (back.size === 0) return after;
   const replaced = new Map<AnchorEntry, AnchorSnapshot>();
   for (const { entry } of changedAnchorEntries(before, after)) {
     const { features, vertices } = entry.anchor.snapshot;
-    const held = [...poles].filter((id) => hasVertex(vertices, id));
-    if (held.length === 0) continue;
-    const prior = before.histories.map((history) => snapshotAt(history, entry.start, calendar));
-    const back = held.flatMap((id): Vertex[] => {
-      const now = getVertex(vertices, id)!.coordinate;
-      const was = prior.map((snapshot) => snapshot && getVertex(snapshot.vertices, id)).find((v) => v !== undefined);
-      return was !== undefined && was.coordinate.lat === now.lat && vertexCoordKey(was.coordinate) !== vertexCoordKey(now)
-        ? [was]
-        : [];
+    const held = [...back].filter(([id, was]) => {
+      const other = id === was.id ? undefined : getVertex(vertices, was.id);
+      return hasVertex(vertices, id) && (other === undefined || vertexCoordKey(other.coordinate) === vertexCoordKey(was.coordinate));
     });
-    if (back.length > 0) replaced.set(entry, createAnchorSnapshot(features, setVertices(vertices, back)));
+    if (held.length === 0) continue;
+    const names = new Map(held.map(([id, was]) => [id, was.id]));
+    const renamed = features.map((feature) =>
+      feature.kind === FEATURE_KIND.Leaf && feature.shape.rings.some((ring) => ring.vertexIds.some((id) => names.has(id)))
+        ? withLeafShape(feature, createShape(feature.shape.rings.map((ring) =>
+            withRingVertexIds(ring, ring.vertexIds.map((id) => names.get(id) ?? id)))))
+        : feature);
+    const placed = setVertices(vertices, held.map(([, was]) => was));
+    replaced.set(entry, createAnchorSnapshot(renamed, pruneVertexStore(placed, renamed)));
   }
   return withSnapshots(after, replaced);
 }

@@ -78,7 +78,7 @@ import { type SpatialDetectorFor, detectAllOverlaps, introducedOverlapsDetector 
 import { applyResolutionAt, type StopOf } from './consistency-resolution';
 import { isVertexDivergence, vertexDivergencesIntroduced } from './vertex-divergence-gate';
 import { rejectionOfThrow } from './rejection-of-throw';
-import { sameRecords } from './same-records';
+import { sameShapes } from './same-records';
 import { worldCirclingViolationsIntroduced } from './world-circling-gate';
 import { runProcessSteps, type ProgressRequest } from './shell/process-progress';
 
@@ -269,7 +269,7 @@ function checkConstraints(resultState: DomainRoot): readonly unknown[] {
  * どの束ねも、重なりの無い確定も［適用］もここを通るので、束ねの側では何も渡さない。
  *
  * 極に触れる角は、案を当てた直後と、重なりの解決で 1 つ削るたびにそろえる（`alignPoleCorners`。技術方針 §6.27）。関門・
- * 重なりの検出・削りは、どれもそろった後の形を見る。そろえても読めない輪が残る確定と、そろえると編集の前と同じ記録になる
+ * 重なりの検出・削りは、どれもそろった後の形を見る。そろえても読めない輪が残る確定と、そろえると編集の前と同じ形になる
  * 確定（極の点だけの移動・削除）は断る。
  */
 export function bindPortsToProposal<Snapshot>(
@@ -302,7 +302,7 @@ export function bindPortsToProposal<Snapshot>(
       const violations = base.checkBeforeCommit?.(finalState, trialState) ?? [];
       if (violations.length > 0) return violations;
       const unaligned = unalignedPoleViolations(root, finalState);
-      if (unaligned.length > 0 || !cornersAligned || !sameRecords(root, finalState, false)) return unaligned;
+      if (unaligned.length > 0 || !cornersAligned || !sameShapes(root, finalState)) return unaligned;
       const edited = featureByIdAt(root, proposal.anchorTime, proposal.featureId);
       return edited === undefined
         ? []
