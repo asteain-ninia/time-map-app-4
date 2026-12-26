@@ -13,6 +13,7 @@ import { serialize, type FeatureHistory } from '../src/domain/persistence';
 import { createShape, createTerritoryRing, POLE_SIDE, type PoleSide } from '../src/domain/ring';
 import { createVertex } from '../src/domain/vertex';
 import { buildTmap } from '../src/shell/io/tmap';
+import { ADD_STRINGS } from '../src/ui/add/strings';
 import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { OUTLINE_STRINGS } from '../src/ui/property/outline-strings';
 import { enterEditMode, jumpToYear, launchApp, loadProject, returnToViewMode, worldToClient } from './helpers';
@@ -138,7 +139,7 @@ test('世界の全部の国を、閉じた線で分割し、一周する穴を�
     const expectSea = async (): Promise<void> => {
       await returnToViewMode(page);
       expect(await ownerAt([120, 0])).toBe(outer);
-      await expect(outline).toHaveText(OUTLINE_STRINGS.circlingWithHoles(1));
+      await expect(outline).toHaveText(ADD_STRINGS.circlingState(POLE_SIDE.South));
       expect(await ownerAt([0, -89.5])).toBe(outer);
       expect(await ownerAt([-10, 10])).toBe(inner);
       expect([outer, inner]).not.toContain(await ownerAt([60, 80]));
