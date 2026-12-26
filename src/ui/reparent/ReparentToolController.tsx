@@ -138,6 +138,8 @@ export interface ReparentToolControllerProps<S> {
    * 対象欄だけを押し込む。詳しくは下の押し込み effect の注記。
    */
   readonly optionBar?: OptionBarStore | undefined;
+  /** 記録する前に確認が要るなら、確認を出して真を返す（{@link useReparentTool}）。 */
+  readonly askBeforeCommit?: ((result: ProcessResult<S>, commit: () => void) => boolean) | undefined;
   /** Host commit handler (教訓 5.11): swap state + re-resolve selection to the target. */
   readonly onCommitted?:
     | ((
@@ -320,6 +322,7 @@ export function ReparentToolController<S>(
     startProcess,
     onCommitted,
     onCancelled: releaseToolOnCancel,
+    ...(props.askBeforeCommit ? { askBeforeCommit: props.askBeforeCommit } : {}),
     ...(resolveStore ? { resolveStore } : {}),
     ...(onConflicts ? { onConflicts } : {}),
   });
