@@ -75,6 +75,21 @@ describe('convertedToCircling — 地図の端まで下ろした形を一周の�
     expect(keptOf([[-180, -60], [180, -60], [180, -90], [-180, -90]])).toHaveLength(1);
   });
 
+  it('東の端をわずかに手前へ置いた形で、片方だけほかの地物が引くなら、そちらを残して 1 つにする', () => {
+    const points = DRAWN.map(([lon, lat]): Point => [lon === 180 ? 179.99999 : lon, lat]);
+    expect(keptOf(points, (id) => id === asVertexId('p3'))).toEqual(['p1', 'p2', 'p3']);
+    expect(keptOf(points, (id) => id === asVertexId('p0'))).toEqual(['p0', 'p1', 'p2']);
+  });
+
+  it('端に沿う頂点が同じ緯度で続いたら、そこから先は海岸線として残す', () => {
+    expect(keptOf([[-180, -60], [-60, -65], [60, -55], [180, -60], [180, -80], [180, -80], [180, -90], [-180, -90], [-180, -80], [-180, -80]]))
+      .toEqual(['p8', 'p9', 'p0', 'p1', 'p2', 'p3', 'p4']);
+  });
+
+  it('海岸線の頂点が 1 つだけ残る形も、1 点の一周の輪郭になる', () => {
+    expect(keptOf([[-180, -60], [180, -90], [-180, -90]])).toEqual(['p0']);
+  });
+
   it('穴も変換し、変換しない穴はそのまま残す', () => {
     const outer = faceOf(DRAWN);
     const inner: Point[] = [[-180, -80], [0, -80], [180, -80], [180, -90], [-180, -90]];
@@ -124,6 +139,16 @@ describe('flippedCircling — 土地になる側を反対にする', () => {
     expect(flipped.rings).toEqual([{ ...circling.rings[0]!, circlingSide: POLE_SIDE.North }]);
     expect(flippedCircling(flipped)).toEqual(circling);
     expect(outlineStateOf(circling, at)).toEqual({ kind: OUTLINE_KIND.Circling, sides: [POLE_SIDE.South], holes: 0, canFlip: true });
+  });
+
+  it('一周の領土に普通の穴だけがある形では、一周の穴の数は 0', () => {
+    const lakeAt = (id: VertexId): WorldCoordinate | undefined => {
+      const lake = ({ l0: [0, -70], l1: [5, -70], l2: [0, -72] } as const)[String(id)];
+      return lake === undefined ? at(id) : createCoordinate(lake[0], lake[1]);
+    };
+    const withLake = createShape([...circling.rings,
+      createHoleRing(asRingId('L'), ['l0', 'l1', 'l2'].map(asVertexId), asRingId('T'))]);
+    expect(outlineStateOf(withLake, lakeAt)).toEqual({ kind: OUTLINE_KIND.Circling, sides: [POLE_SIDE.South], holes: 0, canFlip: false });
   });
 
   it('普通の形と、ほかの輪もある形では反対にしない', () => {
