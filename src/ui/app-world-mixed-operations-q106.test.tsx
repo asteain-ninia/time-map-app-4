@@ -216,7 +216,8 @@ async function add(app:AppBench,m:Material):Promise<string>{
   await editingAt(app,y(1200));
   await app.click('tool-add.area');
   const west=m.west,east=west+m.width, south=m.sign*(m.latitude-12),north=m.sign*(m.latitude+12);
-  for(const [lon,lat] of [[west,south],[east,south],[east,north],[west,north]] as const)await app.tap('add-input-layer',foldLon(lon),lat);
+  // 他の面の内側へは、外から描き始めた頂点を配置できない（FR-29）。一周する国の内側の 2 点から描き始める。
+  for(const [lon,lat] of [[east,north],[west,north],[west,south],[east,south]] as const)await app.tap('add-input-layer',foldLon(lon),lat);
   await app.click('add-complete');
   await input(app,'add-name','Added');
   await confirm(app,'add-save');
@@ -362,7 +363,8 @@ async function drawChild(app:AppBench,sign:1|-1,lat:number,west:number,east:numb
   const before=root(app);
   await editingAt(app,y(1200));
   await app.click('tool-add.area');
-  for(const [lon,l] of [[west,sign*(lat-10)],[east,sign*(lat-10)],[east,sign*(lat+20)],[west,sign*(lat+20)]] as const)
+  // 直轄領の内側の 2 点から描き始める（FR-29）。
+  for(const [lon,l] of [[east,sign*(lat+20)],[west,sign*(lat+20)],[west,sign*(lat-10)],[east,sign*(lat-10)]] as const)
     await app.tap('add-input-layer',lon,l);
   await app.click('add-complete');
   await input(app,'add-name','Child');

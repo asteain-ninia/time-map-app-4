@@ -156,7 +156,7 @@ export function useToolHost({
         () => store.getState().domain,
         () => store.getState().currentTime,
         sharedMint,
-        // W3-A: 対象取得は生リーフ (`leafOrCirclingLeafAtPoint`) + FR-113 可視ゲート —
+        // W3-A: 対象取得は生リーフ (`leafAtPoint`) + FR-113 可視ゲート —
         // ring-edit / drill と同じ単一の取得規約 (HB3-16). 対象面強調も同じ live-lookup
         // (`leafTargetShapeAt`) 由来なので、取得と強調が食い違わない。
         isToolTargetDrawn,

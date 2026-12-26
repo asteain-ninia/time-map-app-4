@@ -385,7 +385,7 @@ describe('checkDrillable — 集合演算が消した一直線上の頂点を挿
       createCoordinate(-5, 7),
     ];
     const res = checkDrillable(feature, store, region);
-    if (res.status !== DRILL_CHECK_STATUS.Drillable) throw new Error(res.reason);
+    if (res.status !== DRILL_CHECK_STATUS.Drillable) throw new Error(res.status);
     expect(area(res.holedOriginal)).toBeCloseTo(340 * 10 - 40, 6);
     expect(area(res.newRegion)).toBeCloseTo(40, 6);
     const ids = drillProposalVertexIds(feature, store, region);
@@ -403,7 +403,7 @@ describe('checkDrillable — 集合演算が消した一直線上の頂点を挿
       createCoordinate(0, -87),
     ];
     const res = checkDrillable(feature, store, region);
-    if (res.status !== DRILL_CHECK_STATUS.Drillable) throw new Error(res.reason);
+    if (res.status !== DRILL_CHECK_STATUS.Drillable) throw new Error(res.status);
     expect(area(res.holedOriginal)).toBeCloseTo(POLAR_CAP_AREA - 1, 6);
     expect(area(res.newRegion)).toBeCloseTo(1, 6);
     const ids = drillProposalVertexIds(feature, store, region);
@@ -421,7 +421,7 @@ describe('checkDrillable — 集合演算が消した一直線上の頂点を挿
       createCoordinate(0, -87),
     ];
     const res = checkDrillable(feature, store, region);
-    if (res.status !== DRILL_CHECK_STATUS.Drillable) throw new Error(res.reason);
+    if (res.status !== DRILL_CHECK_STATUS.Drillable) throw new Error(res.status);
     for (const mp of [res.holedOriginal, res.newRegion]) {
       const has = mp.some((poly) => poly.some((ring) => ring.some((p) => p.lon === 0.5 && p.lat === -88)));
       expect(has).toBe(true);

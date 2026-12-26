@@ -18,8 +18,7 @@ export type ScreenToWorld = (clientX: number, clientY: number) => WorldCoordinat
 /**
  * Feature id under a world point (host hit-test; U22/U10). null = miss.
  *
- * 分ける・輪郭・穴あけ (HB3-16): an INDIVIDUAL leaf via `leafOrCirclingLeafAtPoint`
- * (分ける・輪郭) or `leafAtPoint` (穴あけ), not the drawn aggregate, so a child inside an aggregate is pickable.
+ * 分ける・輪郭・穴あけ (HB3-16): an INDIVIDUAL leaf via `leafAtPoint`, not the drawn aggregate, so a child inside an aggregate is pickable.
  * 結ぶ・所属変更: いま描かれている面情報を `drawnAreaAt` で選ぶ（要件定義書の原則 11）。深さ 0 なら国、
  * 深さを開けば州や直轄領。
  */
@@ -30,7 +29,7 @@ export type FeatureAtPoint = (point: WorldCoordinate) => FeatureId | null;
  * or undefined when it is absent / not a leaf.
  *
  * 分ける (W3-A): the shape feeds the 対象面強調. It is the SAME live-lookup source
- * {@link FeatureAtPoint} (`leafOrCirclingLeafAtPoint`) picks from, so 強調される形 ==
+ * {@link FeatureAtPoint} (`leafAtPoint`) picks from, so 強調される形 ==
  * クリックで取得した対象 == 実際に切られる形 (単一真実源, 教訓 5.29).
  */
 export type ResolveLeafShape = (featureId: FeatureId) => TargetShape | undefined;

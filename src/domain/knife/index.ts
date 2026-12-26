@@ -37,6 +37,8 @@ export {
   splitsIntoManyPieces,
 } from './split-geometry';
 
+export { splitRefusalText } from './refusal-text';
+
 export {
   PIECE_DIRECTION,
   type PieceDirection,

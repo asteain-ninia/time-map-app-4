@@ -64,6 +64,7 @@ import { ringEdgeSteps } from '../editing/edge-way';
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
 import { shapeCirclesWorld } from '../ring';
 import { samePointKey } from '../geo/seam';
+import { ringOverlapsOwnWorldTurn } from '../geometry/ring-flaws';
 import { resolveWorldArea } from '../world-ring/recorded-shape';
 import { isCalculable } from '../world-ring/world-land';
 import { edgeLonSteps, WORLD_RING_KIND, worldAreaKm2, type WorldArea } from '../world-ring/world-ring';
@@ -1435,6 +1436,7 @@ function checkCirclingSplit(leaf: LeafFeature, store: VertexStore, line: KnifeLi
   const points = snapCutLine(unwrapRing([...line.points]), closed);
   if (points.length < (closed ? 3 : 2)) return rejection(SPLIT_REJECT.DegenerateLine);
   if (hasLongEdge(points, closed)) return rejection(SPLIT_REJECT.DrawnLongEdge);
+  if (closed && ringOverlapsOwnWorldTurn(points)) return rejection(SPLIT_REJECT.SelfIntersectingCut);
   const center = ringLonExtentCenter(points);
   const { ring: blade } = openLineToClip(points, { minX: center - 180, maxX: center + 180, minY: -90, maxY: 90 });
   const leftIsInside = planarRingSignedAreaX2(blade) > 0;
@@ -1705,9 +1707,9 @@ export function computeEdgeCuts(
 
 /**
  * {@link computeEdgeCuts} の、世界を一周する輪郭を持つ面の版。1〜2 点で一周する輪は半周以上の辺を持つので、辺の進み方を
- * 読んで比べる。その辺を割る点も片の頂点なので、切り口と同じに隣へ渡る。
+ * 読んで比べる。その辺を割る点も片の頂点なので、切り口と同じに隣へ渡る。穴あけも同じ 1 本を使う。
  */
-function computeCirclingEdgeCuts(
+export function computeCirclingEdgeCuts(
   target: LeafFeature,
   store: VertexStore,
   pieces: readonly WorldArea[],
