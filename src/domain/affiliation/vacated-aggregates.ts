@@ -16,6 +16,7 @@ import {
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
+import { compare } from '../time/normalized';
 
 import { directDomainYearsOf, releaseDirectDomainWithin } from './direct-domain-records';
 import { changedHistoryIds, intersectIntervals, mergeIntervals, subtractIntervals, type TimeInterval } from './series-intervals';
@@ -52,7 +53,9 @@ export function settleVacatedAggregates(
  * 確定の前の記録 `before` では解散の年の地物として存在していた直轄領の記録が、確定の後 `after` では存在しないと読まれる
  * ようになった区間（上位領域の最初の続きだけが無くなり、残る続きがまだ始まっていない年になった形・上位領域の最後の
  * 集約地物の記録が 1 枚の面に戻った形）を、ふつうの最上位の地物として書く。その年に存在していた土地を黙って消さないため。
- * 無ければ `after` をそのまま返す。純粋。
+ * 上位領域の 1 枚の面の記録が延びて覆うようになった年は書かない（下位領域ができた年ちょうどに終わらせた上位領域の終わりを
+ * 外した形）。その年に下位領域が居れば、上位領域はこの後に集約地物へ作り替わり（`leaf-parent-settle.ts`）、直轄領は記録の
+ * まま直轄領に戻る。居なければ、直轄領の土地は上位領域の 1 枚の面に含まれる。無ければ `after` をそのまま返す。純粋。
  */
 export function keepReleasedDirectDomains(
   before: readonly FeatureHistory[],
@@ -65,8 +68,32 @@ export function keepReleasedDirectDomains(
     const { released } = directDomainReading(was, featureId);
     if (released.length === 0) return state;
     const vanished = intersectIntervals(released, directDomainReading(now, featureId).absent, calendar);
-    return vanished.length === 0 ? state : releaseDirectDomainWithin(state, featureId, vanished, calendar);
+    if (vanished.length === 0) return state;
+    const kept = subtractIntervals(vanished, returningParentYears(now, featureId), calendar);
+    return kept.length === 0 ? state : releaseDirectDomainWithin(state, featureId, kept, calendar);
   }, after);
+}
+
+/**
+ * 直轄領 `featureId` の指す上位領域の記録が 1 枚の面の年と、直轄領のほかの下位領域に指されたまま上位領域の記録が終わった
+ * 後の年（作り替えた後は、解散の年と読まれる）。
+ */
+function returningParentYears(index: ExistenceIndex, featureId: FeatureId): readonly TimeInterval[] {
+  const { calendar } = index;
+  return mergeIntervals((index.spansOf.get(featureId) ?? []).flatMap(({ interval, directDomainOf: parentId }) => {
+    if (parentId === undefined) return [];
+    const leaf = mergeIntervals(
+      (index.spansOf.get(parentId) ?? []).filter((s) => s.kind === FEATURE_KIND.Leaf).map((s) => s.interval), calendar,
+    );
+    const pointed = (index.pointingAt.get(parentId) ?? []).filter(({ span }) => span.directDomainOf === undefined).map(({ span }) => span.interval);
+    const both = intersectIntervals(leaf, mergeIntervals(pointed, calendar), calendar);
+    const recorded = mergeIntervals((index.spansOf.get(parentId) ?? []).map((s) => s.interval), calendar);
+    const after = recorded.flatMap(({ end }, i): TimeInterval[] =>
+      end !== null && both.some((iv) => iv.end !== null && compare(iv.end, end, calendar) === 0)
+        ? [{ start: end, end: recorded[i + 1]?.start ?? null }]
+        : []);
+    return intersectIntervals([interval], mergeIntervals([...leaf, ...after], calendar), calendar);
+  }), calendar);
 }
 
 /**
