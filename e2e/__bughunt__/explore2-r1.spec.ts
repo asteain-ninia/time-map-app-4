@@ -50,21 +50,13 @@ import {
   returnToViewModeRecording,
 } from '../helpers';
 import { assertClickable, maxFeasibleHalf, placeSquareScene } from './scene-layout';
+import { createExploration, showSidebarTab } from './explore-probes';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const shotDir = resolve(projectRoot, 'screenshots', '__bughunt__');
 mkdirSync(shotDir, { recursive: true });
 
-interface Anomaly {
-  readonly kind: string;
-  readonly detail: string;
-}
-
-const anomalies: Anomaly[] = [];
-function record(kind: string, detail: string): void {
-  anomalies.push({ kind, detail });
-  console.log(`BUGHUNT:${kind}: ${detail}`);
-}
+const { anomalies, record, activeFeature, attachListeners, checkAnchorOrdering } = createExploration();
 
 let shotN = 0;
 async function shot(page: Page, label: string): Promise<void> {
@@ -76,30 +68,6 @@ async function shot(page: Page, label: string): Promise<void> {
   } catch (e) {
     record('screenshot-fail', `${label}: ${String(e)}`);
   }
-}
-
-function attachListeners(page: Page): void {
-  page.on('console', (msg) => {
-    const type = msg.type();
-    const text = msg.text();
-    if (text.startsWith('BUGHUNT')) return; // our own scraping lines
-    if (type === 'error') {
-      record('console.error', text);
-    } else if (type === 'warning') {
-      if (/Warning:|React|Each child|deprecated|act\(/i.test(text)) {
-        record('react.warning', text);
-      } else {
-        record('console.warning', text);
-      }
-    }
-  });
-  page.on('pageerror', (err) => record('pageerror', `${err.name}: ${err.message}`));
-  page.on('crash', () => record('page.crash', 'renderer crashed'));
-  void page.addInitScript(() => {
-    window.addEventListener('unhandledrejection', (ev) => {
-      console.error(`UNHANDLED_REJECTION: ${String((ev as PromiseRejectionEvent).reason)}`);
-    });
-  });
 }
 
 // --- camera hooks: NaN/Infinity + clamp gate ---------------------------------
@@ -133,36 +101,6 @@ async function checkCamera(
       }
     }
   }
-}
-
-async function activeFeature(page: Page): Promise<string> {
-  const t = ((await page.getByTestId('app-active-feature').textContent()) ?? '').trim();
-  if (/NaN|undefined|null|Infinity/.test(t)) {
-    record('selection-malformed', `active-feature="${t}"`);
-  }
-  return t;
-}
-
-async function showSidebarTab(page: Page, key: 'events' | 'features' | 'properties'): Promise<void> {
-  // HB6: 地物一覧 / 錨一覧 are unified into the「一覧」tab (現在時刻 = 旧地物一覧 /
-  // 通史 = 旧錨一覧 のモードトグル). 'features' → 現在時刻, 'events' → 通史.
-  const tabKey = key === 'properties' ? 'properties' : 'list';
-  const tab = page.getByTestId(`sidebar-tab-${tabKey}`);
-  if (await tab.isVisible().catch(() => false)) {
-    await tab.click().catch(() => undefined);
-  }
-  if (key !== 'properties') {
-    const mode = page.getByTestId(key === 'features' ? 'list-mode-current' : 'list-mode-history');
-    if (await mode.isVisible().catch(() => false)) {
-      await mode.click().catch(() => undefined);
-    }
-  }
-}
-
-async function featureListCount(page: Page): Promise<number> {
-  // 増分 4: 台帳は仮想スクロールなので **行の DOM 数 != 件数**。件数の真実源は
-  // `unified-list-count` の表示で、共通ヘルパ 1 本に寄せてある（helpers.listedFeatureCount）。
-  return listedFeatureCount(page);
 }
 
 /**
@@ -239,30 +177,6 @@ async function diagUnsaved(page: Page): Promise<string> {
   await page.getByTestId('diagnostics-panel-close').click().catch(() => undefined);
   await page.keyboard.press('Escape').catch(() => undefined);
   return raw;
-}
-
-async function checkAnchorOrdering(page: Page, where: string): Promise<void> {
-  const rows = page.locator('[data-testid^="anchor-row-"]');
-  const n = await rows.count();
-  if (n === 0) return;
-  const starts: number[] = [];
-  for (let i = 0; i < n; i += 1) {
-    const txt = ((await rows.nth(i).textContent()) ?? '').trim();
-    if (/NaN|Infinity|undefined/.test(txt)) {
-      record('anchor-row-malformed', `${where}: anchor row ${i} text="${txt}"`);
-    }
-    const m = txt.match(/-?\d+/);
-    if (m) starts.push(Number(m[0]));
-  }
-  for (let i = 1; i < starts.length; i += 1) {
-    const prev = starts[i - 1];
-    const cur = starts[i];
-    if (prev === undefined || cur === undefined) continue;
-    if (cur < prev) {
-      record('anchor-order-violation', `${where}: anchor starts not ascending: ${prev} then ${cur}`);
-      break;
-    }
-  }
 }
 
 // Commit one square face given a centre + half-size. Returns true if it paused on
@@ -430,7 +344,7 @@ test.describe('BUGHUNT R2 — conflict flow / zoom-limit / save-load / undo連�
       // Cross-view parity after the conflict path.
       await returnToViewModeRecording(page, record);
       await showSidebarTab(page, 'features');
-      const listAfterConflict = await featureListCount(page);
+      const listAfterConflict = await listedFeatureCount(page);
       const diagAfterConflict = await diagFeatureCount(page);
       if (Number.isFinite(diagAfterConflict) && diagAfterConflict !== listAfterConflict) {
         record('view-count-mismatch-conflict', `feature-list=${listAfterConflict} diagnostics=${diagAfterConflict}`);
@@ -604,7 +518,7 @@ test.describe('BUGHUNT R2 — conflict flow / zoom-limit / save-load / undo連�
       // UNDO 連打 then REDO 連打; gate count identity.
       await returnToViewModeRecording(page, record);
       await showSidebarTab(page, 'features');
-      const countBeforeUndo = await featureListCount(page);
+      const countBeforeUndo = await listedFeatureCount(page);
       await leaveViewMode(page);
       const canUndo = page.getByTestId('app-can-undo');
       const canRedo = page.getByTestId('app-can-redo');
@@ -635,7 +549,7 @@ test.describe('BUGHUNT R2 — conflict flow / zoom-limit / save-load / undo連�
       }
       await returnToViewModeRecording(page, record);
       await showSidebarTab(page, 'features');
-      const countAfterRedo = await featureListCount(page);
+      const countAfterRedo = await listedFeatureCount(page);
       if (undos > 0 && undos === redos && countAfterRedo !== countBeforeUndo) {
         record('undo-redo-count-drift', `undo*${undos}∘redo*${redos}: count ${countBeforeUndo} -> ${countAfterRedo}`);
       }

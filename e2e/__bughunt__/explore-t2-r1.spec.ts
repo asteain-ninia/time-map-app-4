@@ -68,7 +68,6 @@ import { test, expect, type Page } from '@playwright/test';
 import {
   confirmReparentDialogIfOpen,
   launchApp,
-  leaveViewMode,
   returnToViewMode,
   armAddAreaTool,
   squareCorners,
@@ -78,20 +77,13 @@ import {
 } from '../helpers';
 import { SCENE_MARGIN, fitHalf, placeSquareScene, worldBand } from './scene-layout';
 import { commitExplorationFace } from './explore-add-flow';
+import { createExploration, type Anomaly } from './explore-probes';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const shotDir = resolve(projectRoot, 'screenshots', '__bughunt__');
 mkdirSync(shotDir, { recursive: true });
 
-interface Anomaly {
-  readonly kind: string;
-  readonly detail: string;
-}
-const anomalies: Anomaly[] = [];
-function record(kind: string, detail: string): void {
-  anomalies.push({ kind, detail });
-  console.log(`BUGHUNT:${kind}: ${detail}`);
-}
+const { anomalies, record, armEditTool, clearStuckModals } = createExploration();
 
 let shotN = 0;
 async function shot(page: Page, label: string): Promise<void> {
@@ -155,11 +147,6 @@ async function showSidebarTab(page: Page, key: 'events' | 'features' | 'properti
     if (await mode.isVisible().catch(() => false)) await mode.click().catch(() => undefined);
   }
 }
-async function featureListCount(page: Page): Promise<number> {
-  // 増分 4: 台帳は仮想スクロールなので **行の DOM 数 != 件数**。件数の真実源は
-  // `unified-list-count` の表示で、共通ヘルパ 1 本に寄せてある（helpers.listedFeatureCount）。
-  return listedFeatureCount(page);
-}
 async function clickMenuCommand(page: Page, menu: string, commandId: string): Promise<boolean> {
   await returnToViewMode(page);
   await page.getByTestId(`menu-${menu}`).click();
@@ -213,7 +200,7 @@ async function diagCurrentTime(page: Page): Promise<string> {
 async function checkParity(page: Page, where: string): Promise<number> {
   await returnToViewMode(page);
   await showSidebarTab(page, 'features');
-  const list = await featureListCount(page);
+  const list = await listedFeatureCount(page);
   const diag = await diagFeatureCount(page);
   if (Number.isFinite(diag) && diag !== list) {
     record('view-count-mismatch', `${where}: feature-list=${list} diagnostics=${diag}`);
@@ -239,35 +226,6 @@ async function checkAnchorOrdering(page: Page, where: string): Promise<void> {
     if (cur < prev) {
       record('anchor-order-violation', `${where}: starts not ascending: ${prev} then ${cur}`);
       break;
-    }
-  }
-}
-
-async function armEditTool(page: Page, tool: string): Promise<boolean> {
-  await leaveViewMode(page);
-  const btn = page.getByTestId(`tool-edit.${tool}`);
-  if (!(await btn.isVisible().catch(() => false))) {
-    record('edit-tool-missing', `tool-edit.${tool} not visible in the tool rail`);
-    return false;
-  }
-  if ((await btn.getAttribute('aria-pressed')) !== 'true') await btn.click();
-  await expect(btn).toHaveAttribute('aria-pressed', 'true');
-  return true;
-}
-
-async function clearStuckModals(page: Page, where: string): Promise<void> {
-  const modals: ReadonlyArray<readonly [string, string]> = [
-    ['conflict-modal-root', 'conflict-cancel'],
-    ['knife-inheritor-modal-root', 'knife-modal-cancel'],
-    ['add-property-form', 'add-form-cancel'],
-    ['repair-modal-root', 'repair-abort'],
-    ['unsaved-modal-root', 'unsaved-cancel'],
-  ];
-  for (const [root, cancel] of modals) {
-    if ((await page.getByTestId(root).count()) > 0) {
-      record('stuck-modal', `${where}: ${root} still present; dismissing`);
-      await page.getByTestId(cancel).click().catch(() => undefined);
-      await page.keyboard.press('Escape').catch(() => undefined);
     }
   }
 }
@@ -768,7 +726,7 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
       const listCount = async (): Promise<number> => {
         await returnToViewMode(page);
         await showSidebarTab(page, 'features');
-        return featureListCount(page);
+        return listedFeatureCount(page);
       };
       const canUndo = page.getByTestId('app-can-undo');
       const canRedo = page.getByTestId('app-can-redo');
@@ -831,7 +789,7 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
             const uBeforeUndo = await u();
             await page.keyboard.press('Control+z');
             await page.waitForTimeout(200);
-            const afterUndo = await featureListCount(page); // sidebar already on features
+            const afterUndo = await listedFeatureCount(page); // sidebar already on features
             const redoAvail = await r();
             rec('iso-merge-undo', `canUndo(before)=${uBeforeUndo} afterUndo count=${afterUndo} canRedo=${redoAvail}`);
             if (afterUndo !== afterSplit) {
@@ -842,7 +800,7 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
             }
             await page.keyboard.press('Control+y');
             await page.waitForTimeout(200);
-            const afterRedo = await featureListCount(page);
+            const afterRedo = await listedFeatureCount(page);
             rec('iso-merge-redo', `afterRedo count=${afterRedo} (merge result was ${afterMerge})`);
             if (afterRedo !== afterMerge) {
               rec('iso-merge-redo-count', `merge REDO did not reapply: expected ${afterMerge}, got ${afterRedo}`);
@@ -941,12 +899,12 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
             await armEditTool(page, 'select');
             await page.keyboard.press('Control+z');
             await page.waitForTimeout(200);
-            const afterRpUndo = await featureListCount(page);
+            const afterRpUndo = await listedFeatureCount(page);
             const redoAvail = await r();
             rec('iso-reparent-undo', `afterUndo=${afterRpUndo} canRedo=${redoAvail}`);
             await page.keyboard.press('Control+y');
             await page.waitForTimeout(200);
-            const afterRpRedo = await featureListCount(page);
+            const afterRpRedo = await listedFeatureCount(page);
             rec('iso-reparent-redo', `afterRedo=${afterRpRedo}`);
           } else {
             rec('iso-reparent-not-enabled', `confirm not enabled target="${tgt}" newParent="${np}"`);
@@ -989,7 +947,7 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
       const count = async (): Promise<number> => {
         await returnToViewMode(page);
         await showSidebarTab(page, 'features');
-        return featureListCount(page);
+        return listedFeatureCount(page);
       };
 
       // Commit two faces so we have undoable history.
@@ -1001,7 +959,7 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
       await armEditTool(page, 'select');
       await page.keyboard.press('Control+z'); // undo the 2nd commit
       await page.waitForTimeout(200);
-      const afterUndo = await featureListCount(page);
+      const afterUndo = await listedFeatureCount(page);
       const redoBeforeModal = await r();
       rec('mr-after-undo', `count=${afterUndo} canRedo=${redoBeforeModal}`);
       expect(redoBeforeModal).toBe('1');
@@ -1022,7 +980,7 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
       await armEditTool(page, 'select');
       await page.keyboard.press('Control+y');
       await page.waitForTimeout(200);
-      const afterRedo = await featureListCount(page);
+      const afterRedo = await listedFeatureCount(page);
       rec('mr-after-redo', `count=${afterRedo} (expected ${afterCommits})`);
       if (afterRedo !== afterCommits) {
         rec('mr-redo-failed-after-modal', `redo after diagnostics modal did NOT reapply: expected ${afterCommits}, got ${afterRedo}`);
