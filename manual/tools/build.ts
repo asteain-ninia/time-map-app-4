@@ -24,7 +24,7 @@
 
 import { createAnchor, createAnchorSnapshot } from '../../src/domain/anchor';
 import { createAnchorEntry, normalizeSeries } from '../../src/domain/anchor-series';
-import { createBasicAttributes, createColorInfo, DECORATIVE_OPEN_END_YEAR, type ColorInfo } from '../../src/domain/attributes';
+import { createBasicAttributes, createColorInfo, DECORATIVE_OPEN_END_YEAR, DEFAULT_NEW_FEATURE_FILL_OPACITY, withFillOpacity, type ColorInfo } from '../../src/domain/attributes';
 import { FULL_WORLD_META } from '../../src/domain/basemap/preset';
 import { buildAdjacencyFromLeaves } from '../../src/domain/coloring/adjacency-from-features';
 import { computeColorPlan } from '../../src/domain/coloring/auto-color';
@@ -63,6 +63,7 @@ import { getCalendar } from '../../src/domain/time/calendar';
 import { timePointYear } from '../../src/domain/time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../../src/domain/vertex';
 import { vertexCoordKey } from '../../src/domain/vertex-weld';
+import { convertedToCircling } from '../../src/domain/world-ring/circling-shape';
 import { REPLACED_BASEMAP_SOURCE } from '../../src/ui/file-ops/basemap-replace';
 import { buildEmptyProject } from '../../src/ui/file-ops/save-context';
 
@@ -75,6 +76,8 @@ import { linesOf, pointOf, polygonsOf, selectFeatures, type GeoJsonCollection, t
  * 地図の上で 1 m ほどの隙間になる。
  */
 export const FULL_WRAP_NUDGE_DEG = 1e-5;
+/** 全周する輪で、極からこの度の内にある頂点を極に置く（Natural Earth の 50m は南極点を南緯 89.998926 度と書く）。 */
+export const POLE_REACH_DEG = 0.01;
 
 /**
  * 見本の測地の値（地球）。アプリは面積・長さをこの値の楕円体の上で測る（扁平率 0 なので球）。見本の
@@ -85,6 +88,9 @@ export const EARTH_FLATTENING = 0;
 
 /** 面の線の色（追加の道具の既定と同じ。`src/ui/add/AddPropertyForm.tsx`）。 */
 const BORDER_COLOR = '#0d47a1';
+/** 面の色。塗りの不透明度は画面で追加・分割した面と同じにする（録画の途中で作った面だけ見え方が変わらないように）。 */
+const areaColor = (fill: string, selected = deriveSelectedColor(fill)): ColorInfo =>
+  withFillOpacity(createColorInfo(true, fill, selected, BORDER_COLOR), DEFAULT_NEW_FEATURE_FILL_OPACITY);
 /** 集約地物の既定の色（所属変更で新しい上位領域を作るときの既定と同じ。`src/domain/affiliation/proposal.ts`）。 */
 const AGGREGATE_COLOR: ColorInfo = createColorInfo(true, '#cccccc', '#ffaa00', '#666666');
 
@@ -151,11 +157,12 @@ function areaGeometry(feature: Extract<SampleFeature, { kind: 'area' }>, collect
   const label = `${feature.id}（${feature.name}）`;
   // 1 つの元が地物を 2 つ以上選んだとき（where の値の配列）は、地物ごとに和を取る（隣り合う州の境や、州の穴に
   // 入った州を消すため）。omit は元が選んだ多角形の全部に当てる。
-  const groups: LonLatPolygon[][] = feature.parts.flatMap((part) => {
+  const fromParts: LonLatPolygon[][] = (feature.parts ?? []).flatMap((part) => {
     const perFeature = selectFeatures(collectionOf(collections, part), part).map((f) => polygonsOf(f, label));
     const kept = new Set(omitPolygons(perFeature.flat(), part, label));
     return perFeature.map((polys) => polys.filter((p) => kept.has(p))).filter((polys) => polys.length > 0);
   });
+  const groups = feature.outline === undefined ? fromParts : [[[feature.outline]]];
   const all = groups.flat();
   const touchesPlus = all.some((p) => polygonLons(p).includes(180) && !polygonLons(p).includes(-180));
   const touchesMinus = all.some((p) => polygonLons(p).includes(-180) && !polygonLons(p).includes(180));
@@ -185,14 +192,19 @@ function areaGeometry(feature: Extract<SampleFeature, { kind: 'area' }>, collect
     if (pieces.length > 1) log.unioned.push(feature.id);
   }
 
-  // 全周する輪: +180 の頂点を西へずらす。
+  // 全周する輪: +180 の頂点を西へずらし、極のすぐ手前の頂点を極に置く。
   let nudged = false;
   mp = mp.map((poly) =>
     poly.map((ring) => {
       const lons = ring.map((c) => c.lon);
       if (!(Math.min(...lons) <= -180 && Math.max(...lons) >= 180)) return ring;
       nudged = true;
-      return ring.map((c) => (c.lon >= 180 ? createCoordinate(quantizeScalar(c.lon - FULL_WRAP_NUDGE_DEG), c.lat) : c));
+      return ring.map((c) =>
+        createCoordinate(
+          c.lon >= 180 ? quantizeScalar(c.lon - FULL_WRAP_NUDGE_DEG) : c.lon,
+          90 - Math.abs(c.lat) < POLE_REACH_DEG ? Math.sign(c.lat) * 90 : c.lat,
+        ),
+      );
     }),
   );
   if (nudged) log.nudged.push(feature.id);
@@ -329,7 +341,7 @@ export function buildSampleProject(def: SampleDefinition, collections: Collectio
 
   const attrs = (f: SampleFeature) => createBasicAttributes(f.name, f.from, f.to ?? DECORATIVE_OPEN_END_YEAR);
   // 面の仮の色（下で自動配色の計画か `colorIndex` の色に置き換える）。
-  const areaPlaceholder = createColorInfo(true, colorAtIndex(DEFAULT_PALETTE, 0), deriveSelectedColor(colorAtIndex(DEFAULT_PALETTE, 0)), BORDER_COLOR);
+  const areaPlaceholder = areaColor(colorAtIndex(DEFAULT_PALETTE, 0));
 
   for (const f of def.features) {
     const id = asFeatureId(f.id);
@@ -352,9 +364,13 @@ export function buildSampleProject(def: SampleDefinition, collections: Collectio
             throw new SampleBuildError(`${label}: 1 本の輪が同じ頂点を 2 回引く（同じ座標を 2 回通る輪。FR-32）`);
           }
         }
-        vertices = [...shape.vertices];
+        const coordinateById = new Map(shape.vertices.map((v) => [v.id, v.coordinate] as const));
+        // 地図の端と極まで下ろした輪（元データの南極大陸）は、画面の［一周の輪郭に変換］と同じ関数で海岸線だけにする。
+        const leafShape = convertedToCircling(shape.shape, (v) => coordinateById.get(v)) ?? shape.shape;
+        const cited = new Set(leafShape.rings.flatMap((r) => r.vertexIds));
+        vertices = shape.vertices.filter((v) => cited.has(v.id));
         areaVertices.push(...vertices);
-        feature = createLeafFeature(id, attrs(f), areaPlaceholder, shape.shape);
+        feature = createLeafFeature(id, attrs(f), areaPlaceholder, leafShape);
         break;
       }
       case 'point': {
@@ -408,10 +424,9 @@ export function buildSampleProject(def: SampleDefinition, collections: Collectio
     let feature = b.feature;
     const p = plan.get(feature.id);
     if ((f.kind === 'area' || f.kind === 'aggregate') && f.colorIndex !== undefined) {
-      const fill = colorAtIndex(DEFAULT_PALETTE, f.colorIndex);
-      feature = { ...feature, color: createColorInfo(true, fill, deriveSelectedColor(fill), BORDER_COLOR) };
+      feature = { ...feature, color: areaColor(colorAtIndex(DEFAULT_PALETTE, f.colorIndex)) };
     } else if (p !== undefined) {
-      feature = { ...feature, color: createColorInfo(true, p.fillColor, p.selectedColor, BORDER_COLOR) };
+      feature = { ...feature, color: areaColor(p.fillColor, p.selectedColor) };
     }
     const end = f.to === undefined ? null : timePointYear(f.to);
     if (feature.kind === FEATURE_KIND.Aggregate) assertAggregateStartsWithChild(def, f);
