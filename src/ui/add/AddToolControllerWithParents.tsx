@@ -30,7 +30,7 @@ export function AddToolControllerWithParents(
     AddToolControllerProps<DomainRoot>,
     | 'parentCandidates'
     | 'resolveProximity'
-    | 'terminalAt'
+    | 'terminalsAt'
     | 'vertexBodyOf'
     | 'featureNameOf'
     | 'facesContaining'
@@ -64,7 +64,7 @@ export function AddToolControllerWithParents(
       {...props}
       parentCandidates={candidates}
       resolveProximity={snapPorts.resolveProximity}
-      terminalAt={snapPorts.terminalAt}
+      terminalsAt={snapPorts.terminalsAt}
       vertexBodyOf={snapPorts.vertexBodyOf}
       featureNameOf={snapPorts.featureNameOf}
       facesContaining={snapPorts.facesContaining}

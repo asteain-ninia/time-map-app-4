@@ -1,6 +1,7 @@
 // 右サイドバーのプロパティの編集を確定へ結ぶ hook 2 つ。素性・色・資料の保存と「この年に歴史の錨を作る」
 // （usePropertyEditDispatch）、存続期間の編集（useAnchorIntervalDispatch）。組み立て（App.tsx）が呼ぶ。
 
+import { lostDirectDomainInputs } from '../../domain/affiliation/direct-domain-inputs';
 import { aggregatesGoneBetween, visibleRestoredChildren } from '../../domain/affiliation/interval-edit';
 import {
   type AnchorIntervalEditDispatch,
@@ -38,7 +39,7 @@ import {
   type MutableRefObject,
   type SetStateAction,
 } from 'react';
-import { type UiCommandLabel, UI_COMMAND_LABEL } from '../shell/command-result';
+import { commandLabelJa, RESULT_STRINGS, type UiCommandLabel, UI_COMMAND_LABEL } from '../shell/command-result';
 import { createLiveEditBinding } from '../consistency-binding';
 import type { TimePoint } from '../../domain/time/time-point';
 import { absentSelectionAt, type SharedIdMint } from '../tool-bootstraps';
@@ -49,9 +50,11 @@ import { type CommandRefusal, COMMAND_REFUSAL, COMMAND_ID, type CommandRegistry 
 import { canEdit } from '../shell/permissions';
 import { compare as compareTimePoints } from '../../domain/time/normalized';
 import { deferredIntentStillCurrent } from '../shell/deferred-intent';
-import { TOOL_ID } from '../shell/tools';
+import { vanishesAt } from './draft-vanish-guard';
+import { activeHeldDrawingTarget, type HeldDrawingTarget } from '../shell/draft-selection';
 import { rejectionOfThrow } from '../rejection-of-throw';
 import { EditRefusedError } from './edit-refusal';
+import { directDomainInputLines, directDomainInputsGroup } from './direct-domain-inputs-impact';
 import { PROPERTY_TEXT } from './messages';
 import { featureDisplayNameIn } from '../../domain/editing/containing-history';
 import { featureDisplayName } from '../../domain/feature';
@@ -60,6 +63,7 @@ import { anchorCreatedText, propertySaveResultText } from './save-result';
 import {
   createLiveIntervalBinding,
   editRecordSteps,
+  recordEditCommandLabel,
   previewAnchorIntervalForRoot,
   rootAfterSteps,
   intervalChangeOf,
@@ -71,7 +75,7 @@ import { anchorDeleteOutcomeAcross } from './existence-status';
 import { createSessionStore } from '../state/store';
 import type { Calendar } from '../../domain/time/calendar';
 import type { ImpactConfirmDialogProps } from '../shell/ImpactConfirmDialog';
-import type { StatusMessageStore } from '../shell/status-message';
+import type { StatusMessage, StatusMessageStore } from '../shell/status-message';
 import type { PropertyDraftStatusStore } from './draft-status';
 import { captureCurrentFor, type ConflictPending } from '../useConflictHandlers';
 import type { RecordCommand, RecordCommit } from '../commit-ports';
@@ -126,6 +130,10 @@ export interface PropertyEditDispatchDeps {
   readonly propertyDraftStatus: PropertyDraftStatusStore;
   readonly recordCommand: RecordCommand;
   readonly registry: CommandRegistry;
+  /** 作図の道具（輪郭・分割・穴あけ）が対象にしている地物。 */
+  readonly heldDrawingTarget: { readonly current: HeldDrawingTarget | null };
+  /** 確定の結果の文の控え。この描画で道具から届く破棄の知らせを、後ろへ続けるために置く。 */
+  readonly operationResultRef: MutableRefObject<StatusMessage | null>;
 }
 
 export interface PropertyEditDispatchHost {
@@ -148,6 +156,8 @@ export function usePropertyEditDispatch({
   propertyDraftStatus,
   recordCommand,
   registry,
+  heldDrawingTarget,
+  operationResultRef,
 }: PropertyEditDispatchDeps): PropertyEditDispatchHost {
   // HB3-14 — attribute editing. The U32 property form's SAVE assembled a
   // PropertyEditIntent and handed it to editDispatch, but the composition root passed
@@ -297,14 +307,18 @@ export function usePropertyEditDispatch({
             statusMessageStore.failure(reason);
             return;
           }
-          // 別の地物への移動が確定して初めて、元の作図道具を外す。
-          if (closeDrawingTool && live.activeTool === activeTool) live.setActiveTool(null);
+          // 別の地物への移動が確定して初めて、元の作図道具を外す。ツールバーで道具を解除したときと同じ扱いにして、
+          // 確認しない点数の描きかけも、破棄したことを知らせる。
+          if (closeDrawingTool && live.activeTool === activeTool) live.setActiveTool(null, undefined, 'toolbar');
           live.setActiveFeature(featureId);
           const root = store.getState().domain;
           createAnchorHere(featureId, editTimeOf(at));
           // 時間軸の入口は年移動の添え書きが保持する。ほかの入口は確定の文に続ける。
-          if (move === undefined && discardedDraft !== undefined && discardedDraft !== '' &&
-              store.getState().domain !== root) statusMessageStore.noticeAfter(discardedDraft);
+          if (move === undefined && store.getState().domain !== root) {
+            if (discardedDraft !== undefined && discardedDraft !== '') statusMessageStore.noticeAfter(discardedDraft);
+            // 確認の出ない少ない点数の描画は、この後の描画でツールが手放して知らせる。
+            operationResultRef.current = statusMessageStore.get();
+          }
         };
         if (move === undefined) commit();
         else setPendingAnchorMove(() => () => {
@@ -326,12 +340,11 @@ export function usePropertyEditDispatch({
         return false;
       };
       // 道具で「続ける」なら、この先へ進まず素性欄にも触れない。
-      let waitedForTool = false;
       store.getState().runAfterDraftSettled((discardedDraft) => {
-        // 関門が止めなければここは同期で走る。確認で作図を捨てた場合だけが対象。
-        const closeDrawingTool = waitedForTool && activeFeature !== featureId &&
-          (activeTool === TOOL_ID.EditRing || activeTool === TOOL_ID.EditKnife ||
-            activeTool === TOOL_ID.EditDrill);
+        // 作図の道具が別の地物を対象にしているなら、描きかけの有無によらず外す。残すと、選択は作った地物なのに、
+        // 続けて描いた形は元の対象に入る（B385）。
+        const held = activeHeldDrawingTarget(heldDrawingTarget.current, activeTool);
+        const closeDrawingTool = held !== null && held.id !== featureId;
         if (!stillValid()) return;
         const owner = propertyDraftStatus.get();
         if (owner !== null && propertyDraftStatus.askBeforeChange(owner, () => {
@@ -339,9 +352,8 @@ export function usePropertyEditDispatch({
         })) return;
         create(closeDrawingTool, discardedDraft);
       }, true, 'action');
-      waitedForTool = true;
     },
-    [store, createAnchorHere, statusMessageStore, createAnchorRefusalFor, propertyDraftStatus, calendar],
+    [store, createAnchorHere, statusMessageStore, createAnchorRefusalFor, propertyDraftStatus, calendar, heldDrawingTarget, operationResultRef],
   );
 
   /**
@@ -575,9 +587,8 @@ function refusingOnThrow<T>(onRefused: IntervalCommitHandlers['onRefused'], run:
 
 /** 歴史の錨を消すと、入力している地物 `owner` が、見ている年 `at` に存在しなくなるか（戻る先が無くなる）。 */
 function deleteLosesDraft(root: DomainRoot, intent: ImmediateIntervalIntent, owner: FeatureId, at: TimePoint): boolean {
-  if (featureByIdAt(root, at, owner) === undefined) return false;
   const preview = previewAnchorIntervalForRoot(root, intent);
-  return preview.ok && featureByIdAt(preview.finalState, at, owner) === undefined;
+  return preview.ok && vanishesAt(root, preview.finalState, owner, at);
 }
 
 export function useAnchorIntervalDispatch({
@@ -650,6 +661,8 @@ export function useAnchorIntervalDispatch({
         return false;
       }
       const { proposal, cascaded, restored, leafPeriods, recolored, recolorAt, undoLabelAt } = prepared;
+      const label = recordEditCommandLabel(steps);
+      const deleteDone = label === UI_COMMAND_LABEL.DeleteAnchor ? RESULT_STRINGS.done(commandLabelJa(label)) + SENTENCE_END : null;
       // **黙らない**（手直し 3 回目 / 締め D）: 存続期間の欄の編集で、下位領域を全て失った
       // 集約地物が一緒に終わったら、名前と年を状態行に出す。「この年で終了する」は
       // 呼び手（`commitEndHere`）が同じことを自分の文に含めるので、ここでは言わない。
@@ -695,7 +708,7 @@ export function useAnchorIntervalDispatch({
         // 末端地物にした区間（B74）・ほかの集約地物が一緒に終わった文を、
         // 決まった順に続ける（`intervalDoneStatus`）。ほかの集約地物は、押す前のダイアログと同じ材料から言う（終わる年・
         // どの年にも存在しなくなるか・再び現れる年。バグ狩り hunt6 の F4 の審査）。
-        return intervalDoneStatus(
+        const status = intervalDoneStatus(
           {
             restoredStatus,
             leafPeriods,
@@ -706,6 +719,8 @@ export function useAnchorIntervalDispatch({
           },
           calendar,
         );
+        // 影響の文はそのままに、錨の削除だけは存続期間の保存と別の名前で言う。
+        return status === null || deleteDone === null ? status : status.replace(PROPERTY_STRINGS.intervalChanged, deleteDone);
       };
       // 名前などを一緒に保存したときの、保存の文（その年に錨ができたか。B172）の材料。
       const savedAt = steps.findIndex((s) => !('op' in s));
@@ -731,10 +746,12 @@ export function useAnchorIntervalDispatch({
             anchorTime: recolorAt,
             preference: { featureId },
             recolored,
-            resolvedNote: (after) => {
+            resolvedNote: (after, done) => {
               const input = savedInput(after);
-              const created = input === null ? null : anchorCreatedText(input);
-              return `${created === null ? '' : `${created}${SENTENCE_END}`}${cascadeStatus(after, true) ?? ''}`;
+              const cascade = cascadeStatus(after, true);
+              if (input === null) return cascade ?? done;
+              const created = anchorCreatedText(input);
+              return `${done}${created === null ? '' : `${created}${SENTENCE_END}`}${cascade ?? ''}`;
             },
             ...(onCommitted === undefined ? {} : { onCommitted }),
           });
@@ -866,11 +883,20 @@ export function useAnchorIntervalDispatch({
           });
           return;
         }
-        // ほかの集約地物がどの年にも存在しなくなるなら、確定の前に名前つきで言う（B374）。断られる保存は確定が理由を言う。
-        const others = whole.ok && steps.some((s) => 'op' in s)
+        // ほかの集約地物がどの年にも存在しなくなる（B374）・直轄領に付けた名前などが無くなる（B380）なら、確定の前に
+        // 名前つきで言う。断られる保存は確定が理由を言う。
+        const movesInterval = steps.some((s) => 'op' in s);
+        const others = whole.ok && movesInterval
           ? cascadedOthers(before.domain, whole.finalState, whole.cascaded, steps[0]!.featureId, calendar)
           : [];
-        if (others.some((c) => c.existsNowhere)) {
+        const directDomainLines = whole.ok && movesInterval
+          ? directDomainInputLines(
+              before.domain,
+              lostDirectDomainInputs(before.domain.histories, whole.finalState.histories, calendar),
+              calendar,
+            )
+          : [];
+        if (others.some((c) => c.existsNowhere) || directDomainLines.length > 0) {
           const { featureId } = steps[0]!;
           const target = featureByIdAt(before.domain, before.currentTime, featureId);
           ask(
@@ -885,6 +911,7 @@ export function useAnchorIntervalDispatch({
                   heading: PROPERTY_STRINGS.endHereImpactHeadingCascaded,
                   lines: cascadedImpactLines(cascadedImpactsOf(before.domain, others, calendar)),
                 },
+                directDomainInputsGroup(directDomainLines),
               ],
               confirmLabel: PROPERTY_STRINGS.intervalSaveConfirm,
               cancelLabel: PROPERTY_STRINGS.impactCancel,
@@ -909,6 +936,9 @@ export function useAnchorIntervalDispatch({
         }
         return {
           cascaded: cascadedImpactsOf(root, result.cascaded, calendar),
+          directDomainLines: directDomainInputLines(
+            root, lostDirectDomainInputs(root.histories, result.finalState.histories, calendar), calendar,
+          ),
           // 持ち主の載る錨が残らなければ確定は歴史ごと落とすので、その形は「どの年にも存在しなくなる」（H4）。
           outcome: anchorDeleteOutcomeAcross(
             root.histories,

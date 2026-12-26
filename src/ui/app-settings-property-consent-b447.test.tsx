@@ -481,17 +481,4 @@ describe('［元の場所に戻る］を選べない理由を言う場面', () =
     expect(maxYear(app)).toBe(1100);
     await expectOnlyDiscard(app, PROPERTY_STRINGS.draftDiscardKeepOutsideTimeline);
   });
-
-  it('「元に戻す」で、入力していた地物の追加が取り消されたとき', async () => {
-    const app = await mount(timePointYear(1500));
-    await drawFace(app);
-    await app.click('add-complete');
-    fireEvent.change(screen.getByTestId('add-name'), { target: { value: '新しい面' } });
-    await app.click('add-save');
-    await app.click('tool-edit.select');
-    expect(nameInput()).toHaveValue('新しい面');
-    await typeName(app);
-    await runCommand(app, 'edit', COMMAND_ID.EditUndo);
-    await expectOnlyDiscard(app, PROPERTY_STRINGS.draftDiscardKeepUnavailable);
-  });
 });

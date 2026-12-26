@@ -69,9 +69,10 @@ function inspectRingFlaws(coordinates: readonly WorldCoordinate[], stopAtFirst: 
   const measured = quantizeRing(continuous);
   // どちらも predicates.ts の scanSelfCrossings を通る。確定では全組の数が要るが、
   // 読み込みの知らせでは実在する最初の組を見つければ答えは決まる。
+  // B643: 格子外の保存座標では、丸めた輪を従来どおり度で比べる（B409）。
   const crossings = stopAtFirst
-    ? (ringSelfIntersects(measured) ? 1 : 0)
-    : ringSelfCrossingCount(measured);
+    ? (ringSelfIntersects(measured, coordinates) ? 1 : 0)
+    : ringSelfCrossingCount(measured, coordinates);
   if (zeroLength === 0 && collinear === 0 && crossings === 0 && ringOverlapsOwnWorldTurn(measured)) {
     return { zeroLength, collinear, crossings: 1 };
   }

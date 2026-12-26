@@ -38,12 +38,11 @@ import { createGeoParams, type GeoParams } from '../../domain/geo/geo-params';
 import { lineLengthKm, multiPolygonAreaKm2 } from '../../domain/geo/geodesy';
 import { shapeCirclesWorld } from '../../domain/ring';
 import { outlineStateOf, type OutlineState } from '../../domain/world-ring/circling-shape';
-import { resolveFeatureWorldArea } from '../../domain/world-ring/feature-world-area';
+import { resolveDrawnArea } from '../../domain/world-ring/feature-world-area';
 import { shapeAreaKm2 } from '../../domain/world-ring/recorded-shape';
 import { worldAreaKm2 } from '../../domain/world-ring/world-ring';
 import { isMultiPolygonEmpty } from '../../domain/geometry/types';
 import { buildForest, directChildIds } from '../../domain/hierarchy/forest';
-import { resolveFeatureArea, SHAPE_RESOLUTION_FAILURE } from '../../domain/hierarchy/resolve-shape';
 import type { AnchorId, FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/index';
 import {
@@ -450,6 +449,7 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
         <AddDraftForm
           store={addDraft}
           autoColorDefault={() => store.getState().projectSettings.newAreaAutoColorDefault}
+          hasUnsavedInput={() => draftStatus.get() !== null}
         >
           {propertyPanel}
         </AddDraftForm>
@@ -513,7 +513,7 @@ function advanceBundleCursor<S>(deps: {
  * selection time. When those inputs hold, the reference is stable, so a re-render from
  * another source reuses the memoized area instead of re-resolving every frame.
  *
- * BOTH 末端 AND 集約 (bughunt review 穴2 / FR-35): the area is `resolveFeatureArea`
+ * BOTH 末端 AND 集約 (bughunt review 穴2 / FR-35): the area is `resolveDrawnArea`
  * (U08's single derived-shape resolution — a leaf's own shape OR an aggregate's child
  * union, the SAME source the map draws), converted to km² by the geodesy area kernel.
  * Point / line features and unresolvable / childless shapes yield `undefined` (no row).
@@ -618,7 +618,7 @@ function PropertyPanelHost<S>(props: {
   // inputs that did not move. The resolver still reads the root/time FRESH through
   // getRoot/getTime (never a stale capture, 教訓 5.6); the deps only gate the closure.
   //
-  // The area is the SINGLE derived-shape resolution `resolveFeatureArea` (a 末端's own
+  // The area is the SINGLE derived-shape resolution `resolveDrawnArea` (a 末端's own
   // shape OR an 集約's child union — the same source the map draws, 教訓 5.29 / FR-35
   // 穴2), turned into km² by the geodesy area kernel. A point / line, an unresolvable /
   // childless shape, or an unknown id yields `undefined` ⇒ the panel shows no 面積 row.
@@ -650,22 +650,19 @@ function PropertyPanelHost<S>(props: {
       const area = shapeAreaKm2(feature.shape, (id) => getVertex(store, id)?.coordinate, geoParams);
       return area > 0 ? area : undefined;
     }
-    const resolution = resolveFeatureArea(forest, store, featureId);
-    if (resolution.status === 'failed' && resolution.reason.kind === SHAPE_RESOLUTION_FAILURE.WorldCircling) {
-      const world = resolveFeatureWorldArea(forest, store, featureId);
-      return world === undefined || world.length === 0 ? undefined : worldAreaKm2(world, geoParams);
-    }
-    if (resolution.status === 'failed' || isMultiPolygonEmpty(resolution.area)) {
+    const drawn = resolveDrawnArea(forest, store, featureId);
+    if (drawn.kind === 'world') return drawn.area.length === 0 ? undefined : worldAreaKm2(drawn.area, geoParams);
+    if (drawn.kind === 'failed' || isMultiPolygonEmpty(drawn.area)) {
       // No area to show: either unresolvable (missing vertex / child / rejected union)
       // OR resolved to an EMPTY multipolygon — a CHILDLESS aggregate (or one whose only
       // children are point / line, filtered out above) resolves to status 'ok' + empty
-      // (resolveFeatureArea → ok(EMPTY_MULTI_POLYGON)). Both must yield `undefined` so the
+      // (resolveDrawnArea → planar EMPTY_MULTI_POLYGON). Both must yield `undefined` so the
       // panel shows NO 面積 row rather than a fabricated '0.00 km²' — restoring parity with
       // the map (which draws nothing for such a feature) and honouring the honest-stub
       // contract (bughunt review 集約穴 / 教訓 5.7 / 5.26: no fabricated value).
       return undefined;
     }
-    return multiPolygonAreaKm2(resolution.area, geoParams);
+    return multiPolygonAreaKm2(drawn.area, geoParams);
     // Deps = the exact area INPUTS (bughunt #6): the FR-109 geodesic settings + the
     // committed `domain` + the effective `currentTime`. When any moves, the closure —
     // and thus the panel's area-memo key — changes, so the area re-derives against the

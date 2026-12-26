@@ -289,8 +289,8 @@ async function operation(app:AppBench,op:Op,step:number):Promise<OpResult>{
         if(deleteButton.disabled)return false;
         await app.click('anchor-interval-delete-'+entry.anchor.id);
         if(!app.has('anchor-delete-impact-confirm')){
-          // B255/B74/B346 の既存の断りは、影響確認の板を開く前に欄で言う。
-          const refusal=app.text('anchor-interval-message-'+entry.anchor.id);
+          // B255/B74/B346 の既存の断りは、影響確認の板を開く前に保存の列で言う。
+          const refusal=app.text('save-message');
           expect(root(app)).toBe(before);
           expect(refusal).not.toBe('');
           return {refusal};

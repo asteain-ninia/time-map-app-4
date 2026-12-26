@@ -158,28 +158,11 @@ export interface PlacedVertex {
    */
   readonly sharedVertexId?: VertexId | null;
   /**
-   * この頂点が**どの末端地物の内側に落ちたか**（内側でなければ null）。FR-29 の判定に使う。
-   *
-   * **なぜ覚えておくのか**: FR-29 は「他の末端地物の内部には頂点を設置できない」だが、
-   * この製品には **入れ子（親の面の中に子の面を描く）** という正しい使い方がある
-   * （`spatial/terminals.ts`: 子を持つ面は末端でなくなるので、子が付いた瞬間に重なりは
-   * 排他違反でなくなる）。両者を見分ける手掛かりは **「打った頂点が全部その面の内側か」**
-   * である。全部内側なら入れ子を作っている。1 つでも外にあるのに別の面の内側へ入ったら、
-   * それは隣国の作図を誤って重ねた FR-29 の事故である。判定にはこの記録が要る。
+   * この頂点が触れている（内側か境界の上にある）末端地物の全部。どれにも触れていなければ付けない。FR-29 の判定
+   * （{@link terminalAroundAll}）に使う。隣り合う国の境の上の頂点は、両方の国に触れている（B725）。1 つだけを覚えると、
+   * もう片方の国の中に面を描けなくなり、国を作成した順と頂点を置く順で結果が変わる。
    */
-  readonly insideTerminalId?: FeatureId | null;
-  /**
-   * この頂点が **どの末端地物の境界（線）の上に載ったか**（載っていなければ null）。
-   * 増分 3 の手直し B1（所有者の裁定待ちの規則を、穴を塞いで追認したもの）。
-   *
-   * **なぜ内側とは別に持つのか**: FR-29 が断るのは「他の面の**内側**」だけで、境界の上は
-   * 断らない（隣どうしが角を共有するのは正しい使い方）。ところが入れ子の見分けは
-   * 「打った頂点が全部、同じ面の**内側または境界の上**か」なので、**断らない側の事実も
-   * 覚えておかないと判定できない**。親の角へ吸着した頂点は必ず境界の上に載るので、
-   * これが無いと「親の角に吸着した瞬間、入れ子と認めてもらえなくなる」
-   * （しかも打つ順で結果が変わる）。
-   */
-  readonly boundaryTerminalId?: FeatureId | null;
+  readonly touchingTerminalIds?: readonly FeatureId[];
   /**
    * 吸着先の頂点の **保存されている座標**（＝体）。{@link coordinate} は押した位置と同じ
    * 周回へ寄せてあるので、日付変更線をまたいで描いていると 360 度ちょうど食い違う。
@@ -195,40 +178,32 @@ export function placedVertex(
   coordinate: WorldCoordinate,
   sharedCandidateId?: FeatureId | null,
   sharedVertexId?: VertexId | null,
-  insideTerminalId?: FeatureId | null,
+  touchingTerminalIds?: readonly FeatureId[] | null,
   sharedVertexCoordinate?: WorldCoordinate | null,
-  boundaryTerminalId?: FeatureId | null,
 ): PlacedVertex {
   // 任意の項は **1 つずつ独立に**付ける。まとめて分岐させると、片方だけ渡した呼び出しが
   // 来たときにもう片方が黙って落ちる（「吸着したのに共有にならない」形で現れる）。
   let out: PlacedVertex = { coordinate };
   if (sharedCandidateId != null) out = { ...out, sharedCandidateId };
   if (sharedVertexId != null) out = { ...out, sharedVertexId };
-  if (insideTerminalId != null) out = { ...out, insideTerminalId };
+  if (touchingTerminalIds != null && touchingTerminalIds.length > 0) out = { ...out, touchingTerminalIds };
   if (sharedVertexCoordinate != null) out = { ...out, sharedVertexCoordinate };
-  if (boundaryTerminalId != null) out = { ...out, boundaryTerminalId };
   return out;
 }
 
 /**
- * その面を **まるごとその末端地物の中に描いているか**（＝入れ子を作っているか）。
+ * 置いた頂点の全部と、次の点が、どれも内側か境界の上にある末端地物（FR-29 の但し書き）。`touching` は次の点が触れている
+ * 末端地物で、2 つ以上が当てはまれば先頭のものを返す。頂点がまだ無ければ `touching` の先頭。無ければ undefined。
  *
- * 規則（司令塔の決定。**所有者が覆せる**。要件定義書 FR-29 の但し書き）:
- *
- * > 打った頂点が全部、**同じ末端の内側または境界の上**なら入れ子とみなす。
- *
- * 打った頂点が 1 つも無ければ真（これから内側に描き始めるところ）。1 つでも「その面の
- * 内側でも境界の上でもない場所」に打っていたら偽 ―― そのときに別の面の内側へ頂点を
- * 入れるのは、隣を描いていて誤って重ねた FR-29 の事故である。
- *
- * **境界の上を数える**のが増分 3 の手直し（B1）で塞いだ穴である。初版は内側だけを数えて
- * いたので、**親の角へ吸着した頂点**（必ず境界の上に載る）が入ると入れ子と認められず、
- * さらに **打つ順で結果が変わった**（境界の頂点を先に打つと通り、後から打つと断られる）。
+ * 返る末端地物があれば、その中に入れ子の面を描いているとみなして、内側にも頂点を置ける。1 つでも外にある頂点があるのに
+ * 内側へ置くのは、隣を描いていて誤って重ねる操作なので断る。
  */
-export function isNestingInside(session: AddSession, terminalId: FeatureId): boolean {
-  return session.vertices.every(
-    (v) => v.insideTerminalId === terminalId || v.boundaryTerminalId === terminalId,
-  );
+export function terminalAroundAll<T extends { readonly featureId: FeatureId }>(
+  session: AddSession,
+  touching: readonly T[],
+): T | undefined {
+  return touching.find(({ featureId }) =>
+    session.vertices.every((v) => v.touchingTerminalIds?.includes(featureId) === true));
 }
 
 // --- The whole add session --------------------------------------------------
@@ -333,18 +308,16 @@ export function placeVertex(
   coordinate: WorldCoordinate,
   sharedCandidateId?: FeatureId | null,
   sharedVertexId?: VertexId | null,
-  insideTerminalId?: FeatureId | null,
+  touchingTerminalIds?: readonly FeatureId[] | null,
   sharedVertexCoordinate?: WorldCoordinate | null,
-  boundaryTerminalId?: FeatureId | null,
 ): AddSession {
   const previous = session.tool === ADD_TOOL_KIND.Point ? undefined : session.vertices.at(-1)?.coordinate;
   const v = placedVertex(
     placedShortWay(previous, coordinate),
     sharedCandidateId,
     sharedVertexId,
-    insideTerminalId,
+    touchingTerminalIds,
     sharedVertexCoordinate,
-    boundaryTerminalId,
   );
   // 予告は「まだ置かれていない点」の話なので、置いた瞬間に捨てる（教訓 5.2: 一時状態は
   // 全経路で破棄する）。次のカーソル移動が新しい予告を入れる。

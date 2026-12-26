@@ -183,6 +183,33 @@ async function startElectron(options: LaunchOptions, childEnv: Record<string, st
 }
 
 /**
+ * 窓の中身の大きさを変え、レイアウトが落ち着くまで待つ。画面の倍率によっては、丸めで 1px ずれる
+ * （1366 を頼んで 1367 になる）。
+ */
+export async function resizeWindow(
+  app: ElectronApplication,
+  page: Page,
+  width: number,
+  height: number,
+): Promise<void> {
+  await app.evaluate(
+    ({ BrowserWindow }, size) => {
+      BrowserWindow.getAllWindows()[0]!.setContentSize(size.width, size.height);
+    },
+    { width, height },
+  );
+  await expect
+    .poll(() =>
+      page.evaluate(
+        (size) => Math.max(Math.abs(window.innerWidth - size.width), Math.abs(window.innerHeight - size.height)),
+        { width, height },
+      ),
+    )
+    .toBeLessThanOrEqual(1);
+  await page.waitForTimeout(250);
+}
+
+/**
  * 初回起動のガイドが出ていたら閉じる（冪等）。ガイド自身を見る spec は先に読むこと。
  *
  * **出るのを待ってから閉じる**（2026-09-07 の手直し）。ガイドを出すかどうかは

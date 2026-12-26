@@ -632,6 +632,7 @@ export function RingEditToolController<S>(
     active: ringArmedHoldsBar,
     slotId: 'ring-edit',
     nextStep: ring.message ?? snapHint ?? ring.guide,
+    nextStepIsRefusal: ring.message !== null,
     commit: ringCommit,
     extras: ringExtras,
   });

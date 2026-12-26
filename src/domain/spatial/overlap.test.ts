@@ -1155,6 +1155,11 @@ describe('区切って進める検出と、調べる組の絞り込み（B490）
     expect(step.value).toEqual(detectTerminalOverlaps(terminals, NO_SEAM));
   });
 
+  it('区切りごとに、調べる組の全部の数と、いま何組目かを返す', () => {
+    const progress = [...detectTerminalOverlapSteps(terminals, NO_SEAM)];
+    expect(progress).toEqual([1, 2, 3, 4, 5].map((current) => ({ current, total: 5 })));
+  });
+
   it('onlyPair が偽の組は調べず、残りの組の結果は変わらない', () => {
     const counter: PredicateCounter = { count: 0 };
     const only = detectTerminalOverlaps(terminals, { ...NO_SEAM, counter, onlyPair: (a, b) => a === id('a') && b === id('b') });

@@ -1519,7 +1519,8 @@ test.describe('増分 5 の手直し B4 — 最上位へは、何が起きるか
     //
     // **増分 7 で器が 3 択の作業ダイアログ 1 つに変わった**（設計書 §B.5）。押した部品が
     // 「最初に開く枝」を決めるので、［最上位へ］は **独立の枝が選ばれた状態**で開く。
-    // 何が起きるかを言う文（`reparent-detach-confirm`）はその枝の中に残っている。
+    // 何が起きるかは予告の欄が言う。描いただけの面にはもともと所属が無いので、所属しなくなるとは言わない
+    // （`reparent-detach-confirm` は所属のある地物のときだけ出る。inc7-structure が確かめる）。
     //
     // **わざと壊すなら**: `reparent-confirm-none` の `onClick` を `reparent.confirmNone()`
     // に戻すと、板が出ないままその場で確定してここが赤くなる。
@@ -1540,9 +1541,10 @@ test.describe('増分 5 の手直し B4 — 最上位へは、何が起きるか
       await expect(dialog).toHaveAttribute('role', 'dialog');
       await expect(dialog).toHaveAttribute('aria-modal', 'true');
       await expect(page.getByTestId('reparent-parent-none')).toBeChecked();
-      await expect(page.getByTestId('reparent-detach-confirm')).toContainText(
-        'どの上位領域にも所属しなくなります',
+      await expect(page.getByTestId('reparent-preview')).toContainText(
+        '1 件をどこにも所属しない状態（最上位）にします。',
       );
+      await expect(page.getByTestId('reparent-detach-confirm')).toHaveCount(0);
       // 板が出ているあいだは鍵盤の持ち主が「板」（＝背後で保存や削除が走らない）。
       await expect(page.getByTestId('app-focus-owner')).toHaveText('modal');
 

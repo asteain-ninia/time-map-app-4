@@ -6,7 +6,8 @@
 //
 // 純粋（I/O・時計・乱数なし）。
 
-import { createCoordinate, type WorldCoordinate } from '../coordinate';
+import { coordinatesEqual, createCoordinate, type WorldCoordinate } from '../coordinate';
+import { finishProcessSteps } from '../finish-steps';
 import { gridInteriorParameter } from '../geo/grid-edge';
 import { anchorLonToRef, LONGITUDE_PERIOD } from '../geo/seam';
 import { BOOLEAN_OP, difference, intersection, isOk, settledDifference, settledIntersection } from '../geometry/boolean-ops';
@@ -25,6 +26,7 @@ import {
   isReadableRing,
   operandArea,
   ordinaryRing,
+  WORLD_RING_KIND,
   worldAreaDeg2,
   worldAreaLatRange,
   type WorldArea,
@@ -104,6 +106,16 @@ export function worldCommonDeg2(a: WorldArea, b: WorldArea): number | undefined 
   return common === undefined ? undefined : netLonLatArea(common);
 }
 
+/**
+ * 計算に使える土地の広さ（地図の平面の上の度の 2 乗）。重なった片と、1 周ずれて重なる所は、1 度だけ数える。計算に使えないか、
+ * 計算できなければ undefined。
+ */
+export function worldLandDeg2(area: WorldArea): number | undefined {
+  if (!isCalculable(area)) return undefined;
+  const once = settledIntersection(oneWorldOperand(area), ONE_WORLD);
+  return isOk(once) ? netLonLatArea(once.result) : undefined;
+}
+
 export type WorldSubtraction =
   | { readonly kind: 'ok'; readonly area: WorldArea }
   | { readonly kind: 'empty' }
@@ -113,10 +125,16 @@ export type WorldSubtraction =
  * `subject` から `clip` を引く。`clip` の片どうしは、重なっていても接していてもよい。引けたことは、面 = 残り + 共通部分 で確かめる。残りが座標の丸めだけでできる細い片のときは、残りなしと
  * する（目盛りの上で潰れて輪にならない）。
  */
-export function subtractWorldLand(subject: WorldArea, clip: WorldArea): WorldSubtraction {
+export const subtractWorldLand = (subject: WorldArea, clip: WorldArea): WorldSubtraction =>
+  finishProcessSteps(subtractWorldLandSteps(subject, clip));
+
+/** {@link subtractWorldLand} を、集合演算 1 回ごとに区切って進める。 */
+export function* subtractWorldLandSteps(subject: WorldArea, clip: WorldArea): Generator<void, WorldSubtraction, void> {
   if (!isCalculable(subject) || !isCalculable(clip)) return { kind: 'rejected' };
   const whole = normalizedWorldArea(subject);
+  yield;
   const rest = combineWorldAreas(BOOLEAN_OP.Difference, subject, clip);
+  yield;
   const common = worldCommonDeg2(subject, clip);
   if (!whole.ok || common === undefined) return { kind: 'rejected' };
   if (!rest.ok) return { kind: worldLandWithinRoundingOf(subject, clip) ? 'empty' : 'rejected' };
@@ -178,10 +196,44 @@ export function worldLandWithinRoundingOf(subject: WorldArea, clip: WorldArea): 
 export const sameWorldLand = (a: WorldArea, b: WorldArea): boolean =>
   worldLandWithinRoundingOf(a, b) && worldLandWithinRoundingOf(b, a);
 
+/** 種類と極の側を含め、度の座標の巡回順が厳密に等しい輪か。始点が複数回出るときは、最初の対応だけ試し、
+ * 一致を証明できなければ従来の検算に任せる。丸め・経度の折り畳み・逆順への置き換えはしない。
+ */
+function sameRingExactly(a: WorldRing, b: WorldRing): boolean {
+  if (a.kind !== b.kind || a.points.length !== b.points.length) return false;
+  if (a.kind === WORLD_RING_KIND.Circling &&
+      (b.kind !== WORLD_RING_KIND.Circling || a.poleSide !== b.poleSide)) return false;
+  if (a.points.length === 0) return true;
+  const start = b.points.findIndex((p) => coordinatesEqual(a.points[0]!, p));
+  return start >= 0 && a.points.every((p, i) => coordinatesEqual(p, b.points[(start + i) % b.points.length]!));
+}
+
+/** 外周とそれに属する穴を片ごとに比べる。片や穴の並びが違うときにも検算を残す。 */
+function sameAreaExactly(a: WorldArea, b: WorldArea): boolean {
+  return a.length === b.length && a.every((piece, i) => {
+    const other = b[i]!;
+    return sameRingExactly(piece.outer, other.outer) &&
+      piece.holes.length === other.holes.length &&
+      piece.holes.every((hole, j) => sameRingExactly(hole, other.holes[j]!));
+  });
+}
+
 /** 記録の形を読み直した土地が、計算の結果 `area` と同じか。 */
-export function shapeKeepsWorldLand(shape: Shape, vertices: readonly Vertex[], area: WorldArea): boolean {
+export const shapeKeepsWorldLand = (shape: Shape, vertices: readonly Vertex[], area: WorldArea): boolean =>
+  finishProcessSteps(shapeKeepsWorldLandSteps(shape, vertices, area));
+
+/** {@link shapeKeepsWorldLand} を、片方向の見比べ（{@link sameWorldLand}）ごとに区切って進める。 */
+export function* shapeKeepsWorldLandSteps(
+  shape: Shape,
+  vertices: readonly Vertex[],
+  area: WorldArea,
+): Generator<void, boolean, void> {
   const recorded = resolveWorldArea(shape, createVertexStore(vertices));
-  return recorded !== undefined && isCalculable(recorded) && sameWorldLand(recorded, area);
+  if (recorded === undefined || !isCalculable(recorded)) return false;
+  if (sameAreaExactly(recorded, area)) return true;
+  if (!worldLandWithinRoundingOf(recorded, area)) return false;
+  yield;
+  return worldLandWithinRoundingOf(area, recorded);
 }
 
 /**

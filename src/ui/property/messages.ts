@@ -376,6 +376,11 @@ export const PROPERTY_STRINGS = {
   endHereImpactLaterAffiliation: (name: string, year: string): string =>
     `${year}からの${FEATURE_NAME_TEXT.quoted(name)}への所属も同時に終了します（${FEATURE_NAME_TEXT.quoted(name)}の下位領域から外れます）`,
   endHereImpactHeadingCascaded: '同時に終了するもの',
+  /** 上位領域が 1 枚の面に戻る年に無くなる、利用者が直轄領に付けた名前・色など（B380）。`range` は `anchorDeleteRange`。 */
+  directDomainInputsHeading: '直轄領から削除される内容',
+  directDomainInputColor: '色',
+  directDomainInputsLost: (parentName: string, name: string, range: string, inputs: string): string =>
+    `${FEATURE_NAME_TEXT.quoted(parentName)}は${range}末端地物に戻るため、直轄領${FEATURE_NAME_TEXT.quoted(name)}に設定した${inputs}は、その期間の分が削除されます`,
   /** 状態行: 一緒に終わった後ろの記録の件数。 */
   endHereDoneTrimmed: (count: number): string =>
     `それより新しい記録 ${String(count)} 件も同時に終了しました。`,

@@ -68,7 +68,7 @@ test.describe('B78 — 錨を消す前の板が、どの年にも存在しなく
       await page.getByTestId('anchor-delete-impact-confirm').click();
       await expect(page.getByTestId('anchor-delete-impact')).toHaveCount(0);
       await expect(page.locator('[role="status"]')).toContainText(
-        `存続期間を変更しました。下位領域がすべてなくなった「${FED}」は、どの年にも存在しなくなったため、記録も同時に削除しました。`,
+        `歴史の錨の削除を実行しました。下位領域がすべてなくなった「${FED}」は、どの年にも存在しなくなったため、記録も同時に削除しました。`,
       );
       expect(await countListed(page, FED)).toBe(0);
 

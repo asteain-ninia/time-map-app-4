@@ -353,10 +353,26 @@ async function undoRedo(app: AppBench, before: DomainProject): Promise<void> {
 
 const ALL = Object.entries(TOOLS);
 
+/** 重なりを解決して確定したとき、解消の文の前に出る操作名（B85）。 */
+const OPERATION: Readonly<Record<string, string>> = {
+  面の追加: '地物の追加',
+  面の移動: '地物の移動',
+  '面の移動（後の年にできた b と重なる）': '地物の移動',
+  頂点の移動: '頂点の移動',
+  辺からの頂点の追加: '頂点の追加',
+  頂点の削除: '頂点の削除',
+  飛び地の追加: '穴・飛び地の追加',
+  穴の削除: '穴・飛び地の削除',
+  分割: '分割',
+  穴あけ: '穴あけ',
+  所属変更: '所属変更',
+  '合体（結合）': '結合',
+};
+
 describe('重なりの解決で、国 N の最後の下位領域 b が消える', () => {
   it.each(ALL.flatMap(([name, c]) => (['empty', 'plain', 'domain'] as const).map((shell) => [name, shell, c] as const)))(
     '%s（%s）: 残った記録を片付け、無くなったことを 1 回だけ言う',
-    async (_name, shell, c) => {
+    async (name, shell, c) => {
       const app = await mount(c.world(shell), c.at);
       const before = rootOf(app);
       const broken = checkConsistency(before, CAL).inconsistencies.length;
@@ -366,6 +382,9 @@ describe('重なりの解決で、国 N の最後の下位領域 b が消える'
       expect(recordOf(after, 'b')).toBeUndefined();
       expect(recordOf(after, 'N') !== undefined).toBe(shell === 'domain');
       expect(statusOf(app)).toMatch(/の重なりを解消しました（\d+年）。下位領域/);
+      const operation = OPERATION[name];
+      expect(statusOf(app).startsWith(operation === undefined
+        ? '下位領域 1 件を移動しました。' : `${operation}を実行しました。`), statusOf(app)).toBe(true);
       expect(statusOf(app)).toContain(shell === 'domain' ? kept('国 N') : whole('国 N'));
       expect(statusOf(app).split('国 N')).toHaveLength(2);
       // 前からどの年にも存在しない国・関わりの無い面・隠れた直轄領には触らない。

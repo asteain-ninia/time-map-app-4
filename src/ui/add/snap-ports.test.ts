@@ -37,7 +37,7 @@ import { ADD_TOOL_KIND, type AddSnapshot } from '../../domain/add/index';
 import type { Camera, Viewport } from '../../render';
 import { DEFAULT_FILTER_STATE } from '../discovery/index';
 import type { DomainRoot } from '../consistency-context';
-import { F, project, Y } from '../fixtures-vanish-shape';
+import { aggOf, F, hist, project, Y } from '../fixtures-vanish-shape';
 import { box, circle, face, N, oneYear } from '../fixtures-world-circling';
 import { DEFAULT_DISPLAY_CONTROL } from '../state/session';
 
@@ -332,7 +332,7 @@ describe('createAddSnapPorts — FR-29 の末端判定', () => {
   it('子を持たない面の内側は「末端の内側」', () => {
     const root = commit(emptyProject(), squareLeaf('f-a', 'v-a', 0, 0, 4));
     const ports = portsFor(root, { centerLon: 2, centerLat: 2, zoom: 10 });
-    const hit = ports.terminalAt({ lon: 2, lat: 2 });
+    const [hit] = ports.terminalsAt({ lon: 2, lat: 2 });
     expect(hit?.featureId).toBe(asFeatureId('f-a'));
     // 材料の名前の欄は内部 id と同じなので、名前が無いものとして返す。
     expect(hit?.name).toBeNull();
@@ -344,7 +344,7 @@ describe('createAddSnapPorts — FR-29 の末端判定', () => {
     // ので、親の角へ吸着した瞬間に入れ子と認められなくなっていた（打つ順で結果が変わる）。
     const root = commit(emptyProject(), squareLeaf('f-a', 'v-a', 0, 0, 4));
     const ports = portsFor(root, { centerLon: 2, centerLat: 2, zoom: 10 });
-    const hit = ports.terminalAt({ lon: 0, lat: 0 });
+    const [hit] = ports.terminalsAt({ lon: 0, lat: 0 });
     expect(hit?.featureId).toBe(asFeatureId('f-a'));
     expect(hit?.onBoundary).toBe(true);
   });
@@ -396,10 +396,10 @@ describe('createAddSnapPorts — FR-29 の末端判定', () => {
     expect(ports.facesContaining([{ lon: 4, lat: 4 }, { lon: 50, lat: 50 }])).toEqual([]);
   });
 
-  it('どの面にも触れていない場所は null', () => {
+  it('どの面にも触れていない場所は空', () => {
     const root = commit(emptyProject(), squareLeaf('f-a', 'v-a', 0, 0, 4));
     const ports = portsFor(root, { centerLon: 2, centerLat: 2, zoom: 10 });
-    expect(ports.terminalAt({ lon: 50, lat: 50 })).toBeNull();
+    expect(ports.terminalsAt({ lon: 50, lat: 50 })).toEqual([]);
   });
 
   it('**子を持つ面の内側は塞がない**（排他検証と同じ定義＝子を持たない leaf）', () => {
@@ -413,15 +413,15 @@ describe('createAddSnapPorts — FR-29 の末端判定', () => {
     root = commit(root, child);
     const ports = portsFor(root, { centerLon: 5, centerLat: 5, zoom: 10 });
     // 親の内側だが子の外側の点。親は子を持つので末端ではない ⇒ 塞がない。
-    expect(ports.terminalAt({ lon: 8, lat: 8 })).toBeNull();
+    expect(ports.terminalsAt({ lon: 8, lat: 8 })).toEqual([]);
     // 子そのものの内側は末端なので塞ぐ。
-    expect(ports.terminalAt({ lon: 3, lat: 3 })?.featureId).toBe(asFeatureId('f-child'));
+    expect(ports.terminalsAt({ lon: 3, lat: 3 })[0]?.featureId).toBe(asFeatureId('f-child'));
   });
 
-  it('どの面の内側でもなければ null', () => {
+  it('どの面の内側でもなければ空', () => {
     const root = commit(emptyProject(), squareLeaf('f-a', 'v-a', 0, 0, 4));
     const ports = portsFor(root, { centerLon: 2, centerLat: 2, zoom: 10 });
-    expect(ports.terminalAt({ lon: 50, lat: 50 })).toBeNull();
+    expect(ports.terminalsAt({ lon: 50, lat: 50 })).toEqual([]);
   });
 });
 
@@ -472,11 +472,11 @@ describe('createAddSnapPorts — 世界を一周する輪郭を持つ国の内�
     ['土地の中', 10, 70, false], ['経度 180 度の近く', 179.9, 70, false], ['地図を 1 周送った所', 370, 70, false],
     ['海岸線の頂点', 120, 60, true], ['海岸線の辺', 50, 60, true], ['穴の縁', 50, 70, true],
   ])('%sは、国 A の内側か線の上と答える', (_, lon, lat, onBoundary) => {
-    expect(portsOf(A).terminalAt({ lon, lat })).toMatchObject({ featureId: F('A'), onBoundary });
+    expect(portsOf(A).terminalsAt({ lon, lat })).toMatchObject([{ featureId: F('A'), onBoundary }]);
   });
 
   it.each([['海', 10, 50], ['穴の中', 50, 75]])('%sでは、どの国の内側とも答えない', (_, lon, lat) => {
-    expect(portsOf(A).terminalAt({ lon, lat })).toBeNull();
+    expect(portsOf(A).terminalsAt({ lon, lat })).toEqual([]);
   });
 
   it('全部の頂点が内側か海岸線の上にある形は、国 A を上位領域の既定にする', () => {
@@ -490,7 +490,55 @@ describe('createAddSnapPorts — 世界を一周する輪郭を持つ国の内�
   it('下位領域を持つ国の、下位領域の無い所は塞がない', () => {
     const child = face('B', box(10, 65, 30, 75), [], [], { parent: 'A' });
     const ports = portsOf(A, child);
-    expect(ports.terminalAt({ lon: -90, lat: 70 })).toBeNull();
+    expect(ports.terminalsAt({ lon: -90, lat: 70 })).toEqual([]);
     expect(ports.facesContaining([{ lon: 20, lat: 70 }])).toEqual([F('B'), F('A')]);
+  });
+});
+
+// B725: 隣の国との境の上の点は、両方の国の線の上にある。片方の国だけを見ると、もう片方の国の中に描いた形の既定が消える。
+describe('createAddSnapPorts — 隣の国との境の角を使って描いた形（B725）', () => {
+  type Points = readonly (readonly [number, number])[];
+  const LEFT = face('L', { at: [[-40, 0], [0, 0], [0, 30], [-40, 30]] });
+  const RIGHT = face('R', { at: [[0, 0], [40, 0], [40, 30], [0, 30]] });
+  const facesOf = (faces: readonly Parameters<typeof oneYear>[0][], points: Points, aggregates: readonly string[] = []) => {
+    const above = aggregates.map((id) => hist(id, [{ year: 1000, features: [aggOf(id)], vertices: [] }]));
+    const ctx: AddSnapContext = {
+      root: project([...above, ...faces.map(oneYear)]),
+      time: Y(1000),
+      displayControl: DEFAULT_DISPLAY_CONTROL,
+      filter: DEFAULT_FILTER_STATE,
+      snap: { enabled: true, vertex: true, tolerancePx: 12 },
+    };
+    return createAddSnapPorts({ readContext: () => ctx, readCamera: () => null })
+      .facesContaining(points.map(([lon, lat]) => ({ lon, lat })));
+  };
+  const IN_LEFT: Points = [[0, 0], [0, 30], [-20, 30], [-20, 0]];
+  const IN_RIGHT: Points = [[0, 0], [20, 0], [20, 30], [0, 30]];
+
+  it.each([['左国が先', [LEFT, RIGHT]], ['右国が先', [RIGHT, LEFT]]])('描いた側の国を返す（%s）', (_, faces) => {
+    expect(facesOf(faces, IN_LEFT)).toEqual([F('L')]);
+    expect(facesOf(faces, IN_RIGHT)).toEqual([F('R')]);
+    // 境の角を最後に置いても、内側の点が混ざっても同じ。
+    expect(facesOf(faces, [[-20, 30], [-20, 0], [0, 0], [0, 30]])).toEqual([F('L')]);
+    expect(facesOf(faces, [[0, 0], [0, 30], [-20, 15]])).toEqual([F('L')]);
+  });
+
+  it('両方の国に当てはまる形では、後に描かれる国を先に返す', () => {
+    const onBorder: Points = [[0, 0], [0, 10], [0, 30]];
+    expect(facesOf([LEFT, RIGHT], onBorder)).toEqual([F('R'), F('L')]);
+    expect(facesOf([RIGHT, LEFT], onBorder)).toEqual([F('L'), F('R')]);
+  });
+
+  it('両方の国にまたがる形では、どちらの国も返さない', () => {
+    expect(facesOf([LEFT, RIGHT], [[0, 0], [20, 0], [-20, 30]])).toEqual([]);
+  });
+
+  it('隣り合う州の境の角を使った形は、描いた側の州、上位領域の順に返す', () => {
+    const child = (id: string, west: number) =>
+      face(id, { at: [[west, 0], [west + 20, 0], [west + 20, 30], [west, 30]] }, [], [], { parent: 'P' });
+    const root = [child('A', -40), child('B', -20), RIGHT];
+    expect(facesOf(root, [[-20, 0], [-20, 30], [-30, 30], [-30, 0]], ['P'])).toEqual([F('A'), F('P')]);
+    // 2 つの州にまたがる形は、上位領域だけになる。右国との境の角を含んでも同じ。
+    expect(facesOf(root, [[0, 0], [0, 30], [-30, 15]], ['P'])).toEqual([F('P')]);
   });
 });

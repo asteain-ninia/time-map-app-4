@@ -312,8 +312,11 @@ function candidateTimes(
   const times: TimePoint[] = [];
   for (const { featureId, run } of runs) {
     if (run.end !== null) times.push(run.end);
-    let aggregate = false;
     const own = firstOwnerHistories(histories).find((h) => h.featureId === featureId);
+    // 合体した年より古い錨で集約地物になっている主体も、下位領域の境目を見る。
+    let aggregate =
+      own !== undefined &&
+      recordInSeriesAt(own.series, featureId, run.start, calendar)?.feature.kind === FEATURE_KIND.Aggregate;
     for (const entry of own?.series.entries ?? []) {
       if (!insideAny(entry.start, [run], calendar)) continue;
       times.push(entry.start);
@@ -432,19 +435,36 @@ export function walkMergedLand(input: MergedLandInput):
   return { kind: 'ok', steps, remaps };
 }
 
-/** 末端地物どうしを `at` に合体した結果地物の、より新しい年の計画（先頭の決まり）。 */
-export function planMergeResultSeries(input: MergeSeriesInput): MergeSeriesPlan {
-  const { histories, at, calendar, first } = input;
-  const end = mergeResultEndAt(histories, input.targetIds, at, calendar);
-  const runs = [...new Set(input.targetIds)].flatMap((featureId) => {
+/** 土地を読まずに、結合した年から続く主体と形が変わりうる時点を読む。予告と確定は同じ候補を見る。 */
+function seriesTiming(
+  histories: readonly FeatureHistory[],
+  targetIds: readonly FeatureId[],
+  at: TimePoint,
+  calendar: Calendar,
+) {
+  const end = mergeResultEndAt(histories, targetIds, at, calendar);
+  const runs = [...new Set(targetIds)].flatMap((featureId) => {
     const run = mergeRunAt(histories, featureId, at, calendar);
     return run === undefined ? [] : [{ featureId, run }];
   });
+  // 結果地物の終わりは形を作る時点ではないが、予告に出るので候補からはまだ外さない。
+  const candidates = candidateTimes(histories, runs, at, calendar);
+  return { end, runs, candidates };
+}
+
+/** 末端地物どうしを `at` に合体した結果地物の、より新しい年の計画（先頭の決まり）。 */
+export function planMergeResultSeries(input: MergeSeriesInput): MergeSeriesPlan {
+  return planWithTiming(input, seriesTiming(input.histories, input.targetIds, input.at, input.calendar));
+}
+
+function planWithTiming(input: MergeSeriesInput, timing: ReturnType<typeof seriesTiming>): MergeSeriesPlan {
+  const { histories, at, calendar, first } = input;
+  const { end, runs, candidates } = timing;
   const landOf = createLandReader(histories, calendar, true);
   const landsAt = (t: TimePoint): readonly TargetLand[] =>
     runs.filter(({ run }) => insideAny(t, [run], calendar)).map(({ featureId }) => landOf(featureId, t));
   const walked = walkMergedLand({
-    times: candidateTimes(histories, runs, at, calendar).filter((t) => end === null || compare(t, end, calendar) < 0),
+    times: candidates.filter((t) => end === null || compare(t, end, calendar) < 0),
     landsAt,
     reusable: (t) => reusableAt(histories, t, calendar),
     start: { ...first, lands: landsAt(at) },
@@ -464,14 +484,19 @@ export function previewIds(): PieceIdPorts {
 
 /**
  * 末端地物どうしを `at` に合体する前の予告に使う計画（結合のダイアログ）。合体した年の形も確定と同じ 1 本で作ってから、
- * {@link planMergeResultSeries} に渡す。合体した年の形が作れなければ undefined（その断りは提案が言う）。
+ * {@link planMergeResultSeries} と同じ計画を作る。合体した年の形が作れなければ undefined（その断りは提案が言う）。
+ * 予告の文だけを求めるとき、より新しい候補の時点がなく、結果地物の終わりもなければ、形を作らず undefined を返す。
+ * 主体がまた現れるのは続きが終わる場合だけなので、その予告もない。消える錨の一覧は画面側が従来どおり数える。
  */
 export function previewMergeResultSeries(
   histories: readonly FeatureHistory[],
   targetIds: readonly FeatureId[],
   at: TimePoint,
   calendar: Calendar,
+  options: { readonly omitEmptyNotice?: boolean } = {},
 ): MergeSeriesPlan | undefined {
+  const timing = seriesTiming(histories, targetIds, at, calendar);
+  if (options.omitEmptyNotice === true && timing.candidates.length === 0 && timing.end === null) return undefined;
   const landOf = createLandReader(histories, calendar, true);
   const leaves = targetIds.flatMap((id) => landOf(id, at).leaves);
   // 合体した年の和が出した仮の番号と、より新しい時点の番号が重ならないように、口は 1 つを使い続ける。
@@ -483,5 +508,5 @@ export function previewMergeResultSeries(
     createMergeVertexReuseCheck(histories, at, calendar),
   );
   if (united.kind !== 'ok') return undefined;
-  return planMergeResultSeries({ histories, targetIds, at, calendar, first: united, ids: () => ids });
+  return planWithTiming({ histories, targetIds, at, calendar, first: united, ids: () => ids }, timing);
 }

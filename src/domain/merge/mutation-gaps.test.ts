@@ -1,18 +1,20 @@
-// 合体の部品（末端地物の和・和の使い回し）の変異検査で、広い範囲の検査でも生き残った境目を固定する。
+// 合体の部品（末端地物の和・和の使い回し・事前条件）の変異検査で、広い範囲の検査でも生き残った境目を固定する。
 import { describe, expect, it, vi } from 'vitest';
 
 import { createBasicAttributes } from '../attributes';
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import { createLeafFeature, type LeafFeature } from '../feature';
 import type { GeoMultiPolygon } from '../geometry/types';
+import { buildForest } from '../hierarchy/forest';
 import { asFeatureId, asRingId, asVertexId, type VertexId } from '../ids';
 import type { PeriodicUnion } from '../promotion/periodic-union';
-import { createHoleRing, createShape, createTerritoryRing, type Ring } from '../ring';
+import { createHoleRing, createShape, createTerritoryRing, POLE_SIDE, type Ring } from '../ring';
 import { createVertex, createVertexStore, type Vertex } from '../vertex';
 import { REUSE_ALWAYS } from '../vertex-reuse';
 
-import { COLOR, makeIdPorts } from './fixtures';
+import { agg, COLOR, featuresOf, fid, makeIdPorts, rectLeaf } from './fixtures';
 import { uniteLeafShapes } from './leaf-union';
+import { isVerticallyRelated, MERGE_REJECT, validateMergePreconditions } from './precondition';
 import { memoizeRecordUnion } from './record-union-memo';
 
 function leaf(
@@ -94,5 +96,47 @@ describe('memoizeRecordUnion の境目', () => {
     merge([area], []);
     merge([bigArea([600, 421])], []);
     expect(compute).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('uniteLeafShapes の一周する輪の断り', () => {
+  const circlingLeaf = (id: string, vertexIds: readonly VertexId[]): LeafFeature =>
+    createLeafFeature(
+      asFeatureId(id),
+      createBasicAttributes(id, 0, 100),
+      COLOR,
+      createShape([createTerritoryRing(asRingId(`${id}-r0`), vertexIds, undefined, POLE_SIDE.North)]),
+    );
+
+  it('読めない一周の輪（同じ経度の2点）を持つ末端地物は、例外でなく和を断る', () => {
+    const vertices = [
+      createVertex(asVertexId('a-v0'), createCoordinate(0, 60)),
+      createVertex(asVertexId('a-v1'), createCoordinate(0, 70)),
+    ];
+    const feature = circlingLeaf('a', vertices.map((v) => v.id));
+    const result = uniteLeafShapes([feature], createVertexStore(vertices), makeIdPorts(), REUSE_ALWAYS);
+    expect(result.kind).toBe('union-rejected');
+  });
+
+  it('頂点の体が無い一周の輪を持つ末端地物は、例外でなく和を断る', () => {
+    const feature = circlingLeaf('b', [asVertexId('b-v0'), asVertexId('b-v1')]);
+    const result = uniteLeafShapes([feature], createVertexStore([]), makeIdPorts(), REUSE_ALWAYS);
+    expect(result.kind).toBe('union-rejected');
+  });
+});
+
+describe('事前条件の縦方向関係の向き', () => {
+  it('同じ地物どうしは縦方向関係にある', () => {
+    const a = rectLeaf('a', 0, 0, 10, 10);
+    const forest = buildForest(featuresOf([a]));
+    expect(isVerticallyRelated(forest, fid('a'), fid('a'))).toBe(true);
+  });
+
+  it('下位領域を先に並べても縦方向関係として断る', () => {
+    const child = rectLeaf('child', 0, 0, 5, 5, 0, 100, fid('A'));
+    const features = featuresOf([child], [agg('A')]);
+    const v = validateMergePreconditions(features, [fid('child'), fid('A')]);
+    expect(v.ok).toBe(false);
+    if (!v.ok) expect(v.reason).toBe(MERGE_REJECT.VerticalRelation);
   });
 });

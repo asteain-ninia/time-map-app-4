@@ -36,6 +36,7 @@
 //   | 確認で［元の場所に戻る］を選んだ            | 入力した項目だけ残す | 出さない（ほかの項目は今の確定値に合わせる。戻った所の歴史の錨が替わっていれば、存続期間の入力は残らないと、確認の文で先に言う） |
 //   | 編集対象は同じまま確定値が変わる（取り消し／やり直し・ほかの歴史の錨の削除など） | 入力した項目だけ残す | 出さない（ほかの項目は今の確定値に合わせる） |
 //   | 取り消し／やり直しで編集対象の歴史の錨が替わる（錨を作った保存の取り消しなど） | 捨てる前に聞く | 出す（戻ると、変えた項目が残る。存続期間の入力は残らないと、確認の文で先に言う） |
+//   | 元に戻す・やり直す・結合・所属変更で、見ている年に地物が存在しなくなる | 捨てる前に聞く | 出す（記録を変える前。戻ると何も変わらない。B555・B655） |
 //   | ［保存］が断られた・確認や重なりの解決をやめた | そのまま残す  | 出さない |
 //   | 入力のある存続期間の歴史の錨を消す          | 捨てる前に聞く   | 出す（影響の確認の後、確定の前。B29） |
 //   | 歴史の錨を消すと、見ている年に地物が存在しなくなる | 捨てる前に聞く | 出す（同上。後では戻れない） |
@@ -670,8 +671,23 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   // 教訓 5.12: the save-failure / validation message is dedicated state. It is
   // cleared by ONLY four契機 — a same-operation re-save attempt, an explicit
   // dismiss, a妥当値での再保存成功, or 別の書類の読み込み・新規作成（B534）.
-  const [message, setMessage] = useState<string | null>(null);
-  useEffect(() => setMessage(null), [projectLoadNonce]);
+  // 値を箱に入れるのは、同じ文で続けて断られたときも、文の所まで送り直すため（B735）。
+  const [messageBox, setMessageBox] = useState<{ readonly text: string } | null>(null);
+  const message = messageBox?.text ?? null;
+  const setMessage = useCallback((text: string | null): void => setMessageBox(text === null ? null : { text }), []);
+  useEffect(() => setMessage(null), [setMessage, projectLoadNonce]);
+  // 低い窓では、文が増えた分だけ保存の列が見える範囲の外へ出ることがある。出したときに、文の所まで送る。
+  const messageRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (messageBox !== null) messageRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [messageBox]);
+  /** ［この錨を削除］の断り。取り下げるのは自分が出した文だけにし、保存の断りは残す。 */
+  const deleteRefusalRef = useRef<string | null>(null);
+  const showDeleteRefusal = useCallback((text: string | null): void => {
+    const shown = deleteRefusalRef.current;
+    deleteRefusalRef.current = text;
+    setMessageBox((current) => (text !== null ? { text } : current?.text === shown ? null : current));
+  }, []);
   // N-04: 打ちかけを捨てる前の確認。null なら確認は出ていない。
   const [pendingDiscard, setPendingDiscard] = useState<DraftOrigin | null>(null);
   // ［元の場所に戻る］と答えた戻り先。戻った最初の描画で、入力をいまの確定値の上へ移す。
@@ -1381,6 +1397,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
                 reading: intervalReading,
                 onDraftChange: changeInterval,
                 onDeleteAnchor: handleDeleteAnchor,
+                onDeleteRefusal: showDeleteRefusal,
                 ...(props.onEditAnchorItems ? { onEditItems: props.onEditAnchorItems } : {}),
                 // 開始・終了の確定値が変わったら、この欄の履歴だけを捨てる。残すと、元に戻した年が Ctrl+Z で戻る。
                 textHistoryKey: `${textHistory.key} ${JSON.stringify(seed.baseline.interval)}`,
@@ -1412,7 +1429,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   const saveBar = (
     <div className="property-panel__save-bar" data-testid="property-save-bar">
       {message !== null && (
-        <div className="basic-info__message" role="alert" data-testid="save-message">
+        <div className="basic-info__message" role="alert" data-testid="save-message" ref={messageRef}>
           <span>{message}</span>
           <button
             type="button"

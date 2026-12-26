@@ -63,7 +63,12 @@ import { TOOL_ID } from '../shell/tools';
 import { useToolKeydown } from '../shell/useToolKeydown';
 import { useDeferredCommit, type CommitScheduler } from '../shell/useDeferredCommit';
 
-import { REPARENT_CHOICE, ReparentOptionsDialog, type ReparentChoice } from './ReparentOptionsDialog';
+import {
+  REPARENT_CHOICE,
+  ReparentOptionsDialog,
+  type ReparentChoice,
+  type ReparentOptionsDialogProps,
+} from './ReparentOptionsDialog';
 
 import { REPARENT_STRINGS } from './strings';
 import { presentPreviewTrial, type RecordPreviewPresentation, type ReparentCommitOptions } from './preview-decision';
@@ -138,6 +143,8 @@ export interface ReparentToolControllerProps<S> {
    * 対象欄だけを押し込む。詳しくは下の押し込み effect の注記。
    */
   readonly optionBar?: OptionBarStore | undefined;
+  /** 記録する前に確認が要るなら、確認を出して真を返す（{@link useReparentTool}）。 */
+  readonly askBeforeCommit?: ((result: ProcessResult<S>, commit: () => void) => boolean) | undefined;
   /** Host commit handler (教訓 5.11): swap state + re-resolve selection to the target. */
   readonly onCommitted?:
     | ((
@@ -216,6 +223,8 @@ export interface ReparentToolControllerProps<S> {
         removedRecords?: ReadonlyMap<FeatureId, readonly TimePoint[]>,
       ) => readonly string[])
     | undefined;
+  /** 下位領域を全て失って、どの年にも存在しなくなる集約地物の予告（B576。板へ素通し）。 */
+  readonly nowhereNotice?: ReparentOptionsDialogProps['nowhereNotice'] | undefined;
   /** B466: 確定の試しを通った前後の根の記録を比較する口。 */
   readonly recordPreview?: ((before: S, trial: ReparentPreviewTrial<S>) => RecordPreviewPresentation | null) | undefined;
   /** 形だけ無い期間を越える所の知らせ（B389。ホストが根から作って渡す）。 */
@@ -320,6 +329,7 @@ export function ReparentToolController<S>(
     startProcess,
     onCommitted,
     onCancelled: releaseToolOnCancel,
+    ...(props.askBeforeCommit ? { askBeforeCommit: props.askBeforeCommit } : {}),
     ...(resolveStore ? { resolveStore } : {}),
     ...(onConflicts ? { onConflicts } : {}),
   });
@@ -825,6 +835,7 @@ export function ReparentToolController<S>(
     active: reparentArmedHoldsBar,
     slotId: 'reparent',
     nextStep: reparent.message ?? reparent.guide,
+    nextStepIsRefusal: reparent.message !== null,
     commit: reparentCommit,
     extras: reparentExtras,
   });
@@ -895,6 +906,7 @@ export function ReparentToolController<S>(
           {...(onModalChange ? { onModalChange } : {})}
           {...(props.parentAbsenceNotice ? { parentAbsenceNotice: props.parentAbsenceNotice } : {})}
           {...(props.carryNotice ? { carryNotice: props.carryNotice } : {})}
+          {...(props.nowhereNotice ? { nowhereNotice: props.nowhereNotice } : {})}
           {...(recordPreview ? { recordPreview: previewRecordChanges, recordPreviewRevision: previewRevision } : {})}
           {...(props.absenceCrossingNotice ? { absenceCrossingNotice: props.absenceCrossingNotice } : {})}
           {...(props.cycleNotice ? { cycleNotice: props.cycleNotice } : {})}

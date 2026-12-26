@@ -24,7 +24,7 @@ import { detectTerminalOverlaps, worldTerminal, type TerminalShape } from '../do
 import { alignMultiPolygon, anchorLonToRef, referenceLonForMultiPolygon, samePointAcrossSeam } from '../domain/geo/seam';
 import { createCoordinate, type WorldCoordinate } from '../domain/coordinate';
 import { gridInteriorParameter } from '../domain/geo/grid-edge';
-import { toCell } from '../domain/geometry/quantize';
+import { QUANTIZE_SCALE, toCell } from '../domain/geometry/quantize';
 import { locatePointInMultiPolygon, POINT_LOCATION, quantizeCoordinate } from '../domain/geometry/index';
 import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
 import { enclosingDirectDomains, nestRingsByContainment, type RawRing } from '../domain/promotion/direct-domain';
@@ -35,9 +35,11 @@ import { midEdgeIndexOnRing } from '../domain/promotion/mid-edge-contact';
 import {
   buildLandShape,
   landOfShape,
+  measureLand,
   sameLand,
-  shapeKeepsLand,
+  shapeKeepsLandSteps,
   subtractLand,
+  subtractLandSteps,
   type Land,
   type LandResult,
 } from '../domain/promotion/land';
@@ -316,7 +318,7 @@ export function applyResolutionAt(
     if (together === undefined) byAdjust.set(adjustId, (together = trimmedTogether(rows, adjustId, anchorTime) ?? null));
     return together ?? undefined;
   };
-  const trimAt = (
+  const trimAt = function* (
     state: DomainRoot,
     time: TimePoint,
     resolution: Resolution,
@@ -330,7 +332,7 @@ export function applyResolutionAt(
     stop: TimePoint | null = null,
     /** 重なりの検出が挙げた次の切れ目（どちらかの面の形が次に変わる年）。無ければ null。 */
     nextSlice: TimePoint | null = null,
-  ): DomainRoot | undefined => {
+  ): TrimSteps {
     if (nextVertexId === undefined || nextRingId === undefined) return undefined;
     const adjustId = resolution.adjustFeatureId;
     const features = featuresAt(state, time);
@@ -376,7 +378,8 @@ export function applyResolutionAt(
     // 途中の折り返しは残らない。溶接で置き換わった角の付け替え（`snapWeldedCorners`）と、削った面の角を優先した面に
     // 入れる処理（`shareTrimmedCorners`）が、同じときに共有をやめるのと同じ線（技術方針 §6.13）。存続期間の編集の
     // 確定は確定する形の輪の検査を通らないので、ここで見る。
-    const { restorable, subtracted } = subtractKept(adjust, adjustArea, vertices, priority, priorityArea, vertices, withheld);
+    yield;
+    const { restorable, subtracted } = yield* subtractKept(adjust, adjustArea, vertices, priority, priorityArea, vertices, withheld);
     if (subtracted.kind === 'empty') {
       // 全域を失う年だけを切る。止める年（重なりの期間の終わり等）か、次の錨の始まりか、その錨の
       // 効く終わりか、次の切れ目（優先した面の形が次に変わる年）のうち最も早い年まで居なくし、
@@ -432,10 +435,12 @@ export function applyResolutionAt(
       ...enclosingDirectDomains(byId, adjustId).map((dd) => referencedVertexBodies(dd, vertices)),
     ];
     const prior = priorRingsOf(adjust.shape, (id) => getVertex(vertices, id)?.coordinate);
+    yield;
     const built = shapeFromLand(subtracted.land, nextVertexId, nextRingId, candidates, prior);
     if (built === undefined) return undefined;
     // 保存して読み直した形の面積を確かめる。崩れた形を書くと偽の重なりが出て、やめるしかなくなる。
-    if (!shapeKeepsLand(built, subtracted.land)) return undefined;
+    if (!(yield* shapeKeepsLandSteps(built, subtracted.land))) return undefined;
+    yield;
 
     const trimmed: LeafFeature = withLeafShape(adjust, built.shape);
     // 削る面の自分の歴史の、その年の錨だけを書き換える（分割・穴あけの続く側と同じ 1 本。錨が既にその年に始まって
@@ -517,16 +522,17 @@ export function applyResolutionAt(
         }
         if (covered !== NOT_JUDGED) together.partial.add(timeKeyOf(time));
       }
-      let next = trimAt(source, time, resolution, inside, withheld, sliding, stop, nextSlice);
+      let next = yield* trimAt(source, time, resolution, inside, withheld, sliding, stop, nextSlice);
       // 壊れた輪を戻した形は、もう優先した面と重ならなくても採る。削り直せなければ、壊れた形へは戻さずに断る。
       if (unbroken === undefined && source !== work && (next === undefined || next === source)) {
         source = work;
-        next = trimAt(work, time, resolution, inside, withheld, sliding, stop, nextSlice);
+        next = yield* trimAt(work, time, resolution, inside, withheld, sliding, stop, nextSlice);
       }
       if (next === undefined) return undefined;
       // 削った面の角が優先した面の辺の途中に乗ったら、優先した面にも同じ頂点を入れて共有頂点にする（B198）。
       // 年ごとに入れるので、同じ解決で後の錨を削るときは、優先した面に入った頂点へ溶接する。
       if (next === work) continue;
+      yield;
       // 削りの切り口が、削る前に隣と共有していた辺の途中にできたら、その隣にも同じ頂点を入れる（B448・B440）。
       const bordered = shareCutBorderCorners(
         source, next, adjustId, new Set([resolution.priorityFeatureId]), time, newCornersOf(source, next, adjustId, time),
@@ -669,7 +675,7 @@ function trimmedTogether(
  * （{@link coveredTogetherAt}）が通る 1 本（開発ガイド §5.44）。打ち直す点の決め方は確定の削りの注記（B282・B310）。
  * `restorable` は、打ち直す候補にした残す面の頂点。
  */
-function subtractKept(
+function* subtractKept(
   adjust: LeafFeature,
   adjustArea: Land,
   adjustStore: VertexStore,
@@ -677,7 +683,7 @@ function subtractKept(
   keptArea: Land,
   keptStore: VertexStore,
   withheld: ReadonlySet<VertexId>,
-): { readonly restorable: readonly Vertex[]; readonly subtracted: LandResult } {
+): Generator<void, { readonly restorable: readonly Vertex[]; readonly subtracted: LandResult }, void> {
   const off = offRings(referencedVertexBodies(kept, keptStore), adjust, adjustStore);
   const restorable = off.provenance.filter((v) => !withheld.has(v.id));
   const adjustPoints = [
@@ -694,7 +700,7 @@ function subtractKept(
     };
   }
   // 一周の輪が関わる計算は、両方の面の一直線上の頂点を全部戻す。戻さないと決めた点と、外から触れているだけの点を除く。
-  const cut = subtractLand(adjustArea, keptArea, []);
+  const cut = yield* subtractLandSteps(adjustArea, keptArea, []);
   if (cut.kind !== 'ok' || cut.land.kind === 'planar') return { restorable, subtracted: cut };
   const shape = withoutPassingPoints(cut.land.shape, [...adjustPoints, ...restorable.map((v) => v.coordinate)]);
   return { restorable, subtracted: { kind: 'ok', land: { kind: 'world', shape } } };
@@ -712,10 +718,10 @@ interface TrialFace {
  * 確定の削りが断る形（読み直すと面積が変わる）と、書いた後の後始末が要る形（面積 0 の輪。
  * {@link dropNewlyZeroAreaRings}）は undefined。
  */
-function trialFace(
+function* trialFace(
   adjust: LeafFeature,
   land: Land,
-): TrialFace | undefined {
+): Generator<void, TrialFace | undefined, void> {
   let n = 0;
   const built = shapeFromLand(
     land,
@@ -724,12 +730,60 @@ function trialFace(
     [],
     [],
   );
-  if (built === undefined || !shapeKeepsLand(built, land)) return undefined;
+  if (built === undefined || !(yield* shapeKeepsLandSteps(built, land))) return undefined;
   const feature = withLeafShape(adjust, built.shape);
   const store = createVertexStore(built.vertices);
   if (zeroAreaRingKeys(feature, (id) => getVertex(store, id)?.coordinate).size > 0) return undefined;
   const area = landOfShape(feature.shape, store);
   return area === undefined ? undefined : { feature, store, area };
+}
+
+/**
+ * 引き算 1 回と、その結果を読み直す確かめで、広さが動きうる量の上限（輪の長さの合計 × 目盛りの幅の倍数）。
+ *
+ * 1 回の間に広さを見比べる確かめは、引き算の検算（面 = 残り + 共通部分）と、記録の形に直した前後の見比べ（両方向）の
+ * 3 つ。どれも、比べる 2 つの形の輪の長さの合計 × 1 目盛りまでの違いを通す。1 つの形の輪の長さは、削る面と残す側の面の
+ * 全部の輪の長さの合計 P を超えないので、合わせて 2P × 3 = 6P。ほかに、共通部分の点の丸めと、ここで広さを測るときの丸めが
+ * それぞれ 2P まである。合計の 10P より大きく取る。
+ */
+const GRID_SLACK_PER_CUT = 16;
+
+/**
+ * 残す側の面を全部引いても、削る面が必ず残ると言えるか（{@link coveredTogetherAt} が計算を省くための証明）。
+ *
+ * 引き算 1 回で減る広さは、引く面の広さと、丸めの上限（{@link GRID_SLACK_PER_CUT}）の和を超えない。だから、今残っている
+ * 広さが、まだ引いていない面の広さの合計と、全部の回の丸めの上限の和より大きければ、どの順番で引いても全部は無くならない。
+ * 引き算が「残りは丸めの幅の細い片だけ」と読んで残りなしとする広さも、その 1 回分の丸めの上限に収まる。
+ * 差がこの中に入るとき（ちょうど覆う・丸めの幅だけ足りない）は何も言えないので、引いて確かめる。
+ */
+interface LeftoverProof {
+  /** 削る面を全部引いた後にも必ず残るか。`rest` は途中の残り、`remaining` はまだ引いていない面の広さの合計。 */
+  readonly surelyLeft: (rest: Land, remaining: number) => boolean;
+  /** 残す側の面ごとの広さ。 */
+  readonly keptDeg2: readonly number[];
+}
+
+/** {@link LeftoverProof} を作る。広さを測れない面があれば undefined。残す側の面が多いと時間がかかるので、面ごとに区切る。 */
+function* leftoverProof(adjust: Land, kept: readonly Land[]): Generator<void, LeftoverProof | undefined, void> {
+  const own = measureLand(adjust);
+  if (own === undefined) return undefined;
+  let perimeter = own.perimeter;
+  const keptDeg2: number[] = [];
+  for (const land of kept) {
+    yield;
+    const measured = measureLand(land);
+    if (measured === undefined) return undefined;
+    perimeter += measured.perimeter;
+    keptDeg2.push(measured.deg2);
+  }
+  const slack = (GRID_SLACK_PER_CUT * perimeter * (kept.length + 1)) / QUANTIZE_SCALE;
+  return {
+    keptDeg2,
+    surelyLeft: (rest, remaining) => {
+      const deg2 = rest === adjust ? own.deg2 : measureLand(rest)?.deg2;
+      return deg2 !== undefined && deg2 > remaining + slack;
+    },
+  };
 }
 
 /** {@link coveredTogetherAt}・{@link coveredThroughRun} の「判定しない」（この行はその年に削るものが無い）。 */
@@ -748,15 +802,18 @@ const NOT_JUDGED = undefined;
  * 確定の削りが断る・後始末が要る形（引き算が計算できない、読み直すと面積が変わる、面積 0 の輪ができる、相手がその年に
  * 1 枚の面でない）は、覆われないと答えて 1 行ずつの削りへ任せる。その年に重なりが続いていない行（{@link holdsAt}）と、
  * その年に居ない相手・重なっていない相手は飛ばす。
+ *
+ * 残す側の面が多いと引き算の回数が増える（始め方を替えるので、最大で面の数の 2 乗）。広さだけで必ず残ると言えたら
+ * （{@link LeftoverProof}）、そこで覆われないと答える。区切りは面 1 枚ごと。
  */
-function coveredTogetherAt(
+function* coveredTogetherAt(
   state: DomainRoot,
   together: TrimmedTogether,
   adjustId: FeatureId,
   time: TimePoint,
   withheld: ReadonlySet<VertexId>,
   current?: Resolution,
-): boolean | typeof NOT_JUDGED {
+): Generator<void, boolean | typeof NOT_JUDGED, void> {
   const adjust = featureByIdAt(state, time, adjustId);
   if (adjust?.kind !== 'leaf') return NOT_JUDGED;
   const vertices = verticesAt(state, time);
@@ -768,29 +825,47 @@ function coveredTogetherAt(
     const keptArea = kept?.kind === 'leaf' ? landOfShape(kept.shape, vertices) : undefined;
     if (kept === undefined || keptArea === undefined || !meets(area, kept.id, keptArea)) return NOT_JUDGED;
   }
-  const others: { readonly feature: LeafFeature; readonly area: Land }[] = [];
+  const present: { readonly feature: LeafFeature; readonly area: Land }[] = [];
   for (const { conflict, resolution } of together.rows) {
     if (resolution.conflictId !== current?.conflictId && !holdsAt(conflict.time, time)) continue;
     const kept = featureByIdAt(state, time, resolution.priorityFeatureId);
     if (kept === undefined) continue;
     const keptArea = kept.kind === 'leaf' ? landOfShape(kept.shape, vertices) : undefined;
     if (kept.kind !== 'leaf' || keptArea === undefined) return false;
-    if (meets(area, kept.id, keptArea)) others.push({ feature: kept, area: keptArea });
+    present.push({ feature: kept, area: keptArea });
   }
-  const coveredFrom = (start: number): boolean => {
+  const proof = yield* leftoverProof(area, present.map((kept) => kept.area));
+  const total = (deg2: readonly number[]): number => deg2.reduce((sum, d) => sum + d, 0);
+  if (proof?.surelyLeft(area, total(proof.keptDeg2)) === true) return false;
+  const others: { readonly feature: LeafFeature; readonly area: Land; readonly deg2: number }[] = [];
+  for (const [i, kept] of present.entries()) {
+    yield;
+    if (meets(area, kept.feature.id, kept.area)) others.push({ ...kept, deg2: proof?.keptDeg2[i] ?? 0 });
+  }
+  /** `start` 番目から順に引いて、全部覆われるか。どの始め方でも必ず残ると分かれば `'left'`。 */
+  const coveredFrom = function* (start: number): Generator<void, boolean | 'left', void> {
     let rest: TrialFace = { feature: adjust, store: vertices, area };
+    let remaining = total(others.map((kept) => kept.deg2));
     for (let i = 0; i < others.length; i += 1) {
+      if (proof?.surelyLeft(rest.area, remaining) === true) return 'left';
+      yield;
       const kept = others[(start + i) % others.length]!;
+      remaining -= kept.deg2;
       if (!meets(rest.area, kept.feature.id, kept.area)) continue;
-      const { subtracted } = subtractKept(rest.feature, rest.area, rest.store, kept.feature, kept.area, vertices, withheld);
+      const { subtracted } = yield* subtractKept(rest.feature, rest.area, rest.store, kept.feature, kept.area, vertices, withheld);
       if (subtracted.kind === 'empty') return true;
-      const left = subtracted.kind === 'ok' ? trialFace(adjust, subtracted.land) : undefined;
+      const left = subtracted.kind === 'ok' ? yield* trialFace(adjust, subtracted.land) : undefined;
       if (left === undefined) return false;
       rest = left;
     }
-    return false;
+    return proof?.surelyLeft(rest.area, 0) === true ? 'left' : false;
   };
-  return others.some((_, start) => coveredFrom(start));
+  for (let start = 0; start < others.length; start += 1) {
+    const covered = yield* coveredFrom(start);
+    if (covered === 'left') return false;
+    if (covered) return true;
+  }
+  return false;
 }
 
 /** 合わせて全部覆われ続ける区間（{@link coveredThroughRun}）。 */
@@ -834,7 +909,7 @@ function* coveredThroughRun(
   const from = timeKeyOf(time);
   const until = run.until === null ? Infinity : timeKeyOf(run.until);
   for (const key of together.uncovered) if (key > from && key < until) return false;
-  const first = coveredTogetherAt(state, together, adjustId, time, withheld, current);
+  const first = yield* coveredTogetherAt(state, together, adjustId, time, withheld, current);
   if (first !== true) return first;
   const inside = new Map<number, TimePoint>();
   const add = (at: TimePoint): void => {
@@ -847,7 +922,7 @@ function* coveredThroughRun(
   const later = [...inside].sort(([a], [b]) => a - b);
   for (const [key, at] of later) {
     yield;
-    if (coveredTogetherAt(state, together, adjustId, at, withheld) !== true) {
+    if ((yield* coveredTogetherAt(state, together, adjustId, at, withheld)) !== true) {
       together.uncovered.add(key);
       return false;
     }

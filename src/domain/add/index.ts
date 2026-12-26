@@ -25,7 +25,7 @@ export {
   startSession,
   resetSession,
   placeVertex,
-  isNestingInside,
+  terminalAroundAll,
   updatePreview,
   clearPreview,
   UNDO_RESULT,

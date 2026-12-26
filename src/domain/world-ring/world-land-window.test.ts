@@ -112,4 +112,24 @@ describe('nearWindows', () => {
     const touching = ring([1, -5], [5, -5], [5, 5], [1, 5], [1, 1], [1, 0], [1, -1]);
     expect(nearWindows([[touching]], [[box(-1, -1, 1, 1)]])[0]![0]).toEqual(touching);
   });
+
+  it('相手の外接矩形から余白ちょうど離れた頂点は省かない', () => {
+    // 余白は 10 目盛り（1e-6 度）。ちょうどその距離の頂点が続いても、両端だけにはしない。
+    const exact = (lon: number, lat: number): WorldCoordinate => createCoordinate(lon, lat);
+    const east = [exact(5, -0.5), exact(1.000001, -0.5), exact(1.000001, 0), exact(1.000001, 0.5), exact(5, 0.5)];
+    const west = [exact(-5, -0.5), exact(-1.000001, -0.5), exact(-1.000001, 0), exact(-1.000001, 0.5), exact(-5, 0.5)];
+    const south = [exact(-0.5, -5), exact(-0.5, -1.000001), exact(0, -1.000001), exact(0.5, -1.000001), exact(0.5, -5)];
+    const north = [exact(-0.5, 5), exact(-0.5, 1.000001), exact(0, 1.000001), exact(0.5, 1.000001), exact(0.5, 5)];
+    for (const edge of [east, west, south, north]) {
+      expect(nearWindows([[edge]], [[box(-1, -1, 1, 1)]])).toEqual([[edge]]);
+    }
+  });
+
+  it('頂点が 3 つの片と穴は、相手の近くにあれば外さない', () => {
+    const triangle = ring([0, 0], [2, 0], [0, 2]);
+    expect(nearWindows([[triangle]], [[box(-1, -1, 1, 1)]])).toEqual([[triangle]]);
+    const withHole = nearWindows([[box(-20, -20, 20, 20), triangle]], [[box(-1, -1, 1, 1)]]);
+    expect(withHole[0]).toHaveLength(2);
+    expect(withHole[0]![1]).toBe(triangle);
+  });
 });

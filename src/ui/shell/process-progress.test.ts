@@ -33,6 +33,13 @@ describe('cooperative progress runner', () => {
     expect(f.queued).toEqual([]);
   });
 
+  it('重なりの計算では、断面の番号の後に、調べている組の番号と数を出す', () => {
+    const slice = { current: 1, total: 5 };
+    expect(processProgressText({ stage: 'detect', slice, part: 'overlaps', pairs: { current: 120, total: 846 } }))
+      .toContain('（断面 1/5、120/846組）');
+    expect(processProgressText({ stage: 'detect', slice, part: 'overlaps' })).toContain('（断面 1/5）');
+  });
+
   it('reports real stages, waits for each paint and delivers only the finished result', () => {
     const f = fixture();
     const stepRan = vi.fn();

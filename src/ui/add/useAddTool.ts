@@ -40,7 +40,7 @@ import {
   confirmShape,
   firstPointWithin,
   flipCirclingSide,
-  isNestingInside,
+  terminalAroundAll,
   placedVertex,
   placeVertex,
   readCircling,
@@ -151,20 +151,13 @@ export interface UseAddToolOptions<S> {
     | ((raw: WorldCoordinate, tool: AddToolKind) => AddProximityCandidate | null)
     | undefined;
   /**
-   * FR-29: その座標が **どの末端地物の内側か**（内側でなければ null）。U10 の当たり判定が
-   * 供給する。線・点には排他が無いので、フックが道具の種類で先に振り分ける（教訓 5.25）。
+   * FR-29: その座標が内側か境界の上にある末端地物の全部（内側のものが先）。U10 の当たり判定が供給する。線・点には
+   * 排他が無いので、フックが道具の種類で先に振り分ける（教訓 5.25）。
    *
-   * **真偽ではなく相手を返す**のは、可否の判定に相手の同一性が要るからである（増分 3）。
-   * 「他の末端の内側には置けない」を字面どおり全部塞ぐと、**親の面の中に子の面を描く**
-   * という正しい使い方まで塞がる（子が付いた瞬間に親は末端でなくなるので、その重なりは
-   * 排他違反ではない）。両者を見分けるには「打った頂点が全部**同じ**面の内側か」を見る
-   * 必要があり、そのためには相手が誰かを知らなければならない。名前も同じ 1 回の解決から
-   * 返すので、可否と文言が食い違いようがない（教訓 5.46）。
-   *
-   * 現状分析 C1 と設計書 §F.1 はこの口を `isInsideTerminal` と呼んでいる。真偽だけでは
-   * 上の判定ができないので、**名前を `terminalAt` に変えて相手を返す形にした**。
+   * 真偽ではなく相手を返すのは、面の中に最初の下位領域を描く操作を許すためである。置いた頂点の全部に共通する
+   * 末端地物があるかで見分ける（`terminalAroundAll`）。名前も同じ 1 回の解決から返す（教訓 5.46）。
    */
-  readonly terminalAt?: ((coordinate: WorldCoordinate) => AddTerminalHit | null) | undefined;
+  readonly terminalsAt?: ((coordinate: WorldCoordinate) => readonly AddTerminalHit[]) | undefined;
   /**
    * 既存の頂点の、いまの記録での座標（無ければ null）。打った後に記録が変わって（編集メニューの「元に戻す」など）、
    * 吸着先の頂点が消えた・動いたかを、保存のときに確かめる。渡さなければ確かめない。
@@ -233,7 +226,7 @@ function withLiveShares(
       const placedOn = v.sharedVertexCoordinate ?? v.coordinate;
       const body = vertexBodyOf(v.sharedVertexId);
       if (body !== null && body.lon === placedOn.lon && body.lat === placedOn.lat) return v;
-      return placedVertex(v.coordinate, null, null, v.insideTerminalId, null, v.boundaryTerminalId);
+      return placedVertex(v.coordinate, null, null, v.touchingTerminalIds);
     }),
   };
 }
@@ -248,6 +241,8 @@ export interface UseAddToolState {
   readonly draft: ShapeDraft | null;
   /** The Japanese rejection message (phase Rejected), else null. */
   readonly message: string | null;
+  /** {@link message} が断りか。上位領域の内側だと知らせる案内（まだ何も断っていない）だけが false。 */
+  readonly messageIsRefusal: boolean;
   /** Whether the current session can confirm its shape (FR-76 完了可否). */
   readonly canComplete: boolean;
   readonly saving: boolean;
@@ -345,7 +340,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
     onCommitted,
     onConflicts,
     resolveProximity,
-    terminalAt,
+    terminalsAt,
     vertexBodyOf,
   } = options;
 
@@ -374,6 +369,8 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
    * **無関係な操作で消さない**（K-7 / 教訓 5.12）。
    */
   const [messageSticky, setMessageSticky] = useState(false);
+  // カーソルの位置について最後に出した文が、断りでなく入れ子の案内か（{@link preview}）。
+  const [hoverIsGuide, setHoverIsGuide] = useState(false);
 
   // クリック 1 回ぶんの判断（吸着 → FR-29 の関門）を **状態更新関数の外**で済ませるための
   // 写し。断りの文を出すには「置けなかった」ことを状態更新の外へ伝える必要があるが、
@@ -442,22 +439,21 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
         : { point: raw, near: nearest(raw) };
       const resolved = resolveSnap({ raw: point, gridSnap: current.gridSnap, gridSpacing, proximity });
       if (blocksSharedVertexReuse(current, proximity?.vertexId ?? null)) {
-        return { point, resolved, proximity, inside: null, refusal: ADD_STRINGS.snapAlreadyUsed };
+        return { point, resolved, proximity, touching: [], nestingIn: undefined, refusal: ADD_STRINGS.snapAlreadyUsed };
       }
       if (!isWorldLatitude(resolved.coordinate.lat)) {
-        return { point, resolved, proximity, inside: null, refusal: ADD_STRINGS.outsideWorldRefused };
+        return { point, resolved, proximity, touching: [], nestingIn: undefined, refusal: ADD_STRINGS.outsideWorldRefused };
       }
-      const inside = current.tool === ADD_TOOL_KIND.Face
-        ? (terminalAt?.(proximity?.bodyCoordinate ?? resolved.coordinate) ?? null)
-        : null;
-      // 境界は断らない。入れ子の可否は全ての配置済み頂点と同じ末端かで決める。
-      const refusal = inside !== null && inside.onBoundary !== true &&
-        !isNestingInside(current, inside.featureId)
-        ? hoverName(inside, false)
-        : null;
-      return { point, resolved, proximity, inside, refusal };
+      const touching = current.tool === ADD_TOOL_KIND.Face
+        ? (terminalsAt?.(proximity?.bodyCoordinate ?? resolved.coordinate) ?? [])
+        : [];
+      // 境界は断らない。内側は、置いた頂点の全部とこの点に共通する末端地物があるときだけ許す。
+      const inside = touching.find((hit) => hit.onBoundary !== true);
+      const around = inside === undefined ? undefined : terminalAroundAll(current, touching);
+      const refusal = inside !== undefined && around === undefined ? hoverName(inside, false) : null;
+      return { point, resolved, proximity, touching, nestingIn: around, refusal };
     },
-    [gridSpacing, resolveProximity, terminalAt],
+    [gridSpacing, resolveProximity, terminalsAt],
   );
 
   const placeAt = useCallback(
@@ -469,13 +465,13 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
         setMessageSticky(false);
         return;
       }
-      const { resolved, proximity, inside, refusal } = resolvePlacement(current, raw, suppressSnap, poleReach);
+      const { resolved, proximity, touching, refusal } = resolvePlacement(current, raw, suppressSnap, poleReach);
       if (refusal !== null) {
         setMessage(refusal);
         setMessageSticky(false);
+        setHoverIsGuide(false);
         return;
       }
-      const onBoundary = inside?.onBoundary === true;
       setMessage(null);
       // 形が変わったので、以前の確定を断った文は次の場所の予告を遮らない。
       setMessageSticky(false);
@@ -487,9 +483,8 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
               resolved.coordinate,
               resolved.sharedCandidateId,
               proximity?.vertexId ?? null,
-              onBoundary ? null : (inside?.featureId ?? null),
+              touching.map((hit) => hit.featureId),
               proximity?.bodyCoordinate ?? null,
-              onBoundary ? (inside?.featureId ?? null) : null,
             ),
       );
     },
@@ -507,14 +502,14 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
         setSession((s) => (s === null ? s : updatePreview(s, first)));
         return;
       }
-      const { point, proximity, inside, refusal } = resolvePlacement(current, raw, suppressSnap, poleReach);
+      const { point, proximity, nestingIn, refusal } = resolvePlacement(current, raw, suppressSnap, poleReach);
       const previewSnap: PreviewSnap | null = proximity === null
         ? null : { coordinate: proximity.coordinate, sharedCandidateId: proximity.featureId };
       // 拒否は通常の吸着予告に優先。許可された共有頂点では従来どおり吸着予告、
       // それ以外の許可された内側では入れ子の予告を使う。
-      const hoverNotice = refusal ?? (proximity === null && inside !== null &&
-        inside.onBoundary !== true ? hoverName(inside, true) : null);
+      const hoverNotice = refusal ?? (proximity === null && nestingIn !== undefined ? hoverName(nestingIn, true) : null);
       setMessage((currentMessage) => (messageSticky ? currentMessage : hoverNotice));
+      setHoverIsGuide(refusal === null);
       // 琥珀の輪と生のカーソル位置は別の表示（従来の表示契約）。
       setSession((s) => (s === null ? s : updatePreview(s, point, previewSnap)));
     },
@@ -743,6 +738,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
     session,
     draft,
     message,
+    messageIsRefusal: message !== null && (messageSticky || !hoverIsGuide),
     canComplete,
     saving,
     progress,

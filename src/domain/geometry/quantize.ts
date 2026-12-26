@@ -50,6 +50,11 @@ export function toCell(degrees: number): number {
   return Math.round(degrees * QUANTIZE_SCALE);
 }
 
+/** 格子の整数で座標列を読む。点数と並びは変えない（途中の同一点も検査の対象）。 */
+export function toCellCoordinates(ring: GeoRing): GeoRing {
+  return ring.map(({ lon, lat }) => ({ lon: toCell(lon), lat: toCell(lat) }));
+}
+
 /** 1 つのスカラー値を座標の格子へ丸め、格子上の値を返す。 */
 export function quantizeScalar(value: number): number {
   // Math.round は .5 を +∞ 側へ丸める。この偏りは座標の格子の解像度では無視でき、

@@ -242,8 +242,8 @@ export interface AddToolControllerProps<S> {
   readonly facesContaining?: ((coordinates: readonly WorldCoordinate[]) => readonly FeatureId[]) | undefined;
   /** Nearest existing-vertex proximity resolver (FR-31; U10/U24). */
   readonly resolveProximity?: AddToolControllerOptionalPorts['resolveProximity'];
-  /** FR-29: その座標がどの末端地物の内側か（U10。可否も文言もこの 1 本から作る）。 */
-  readonly terminalAt?: AddToolControllerOptionalPorts['terminalAt'];
+  /** FR-29: その座標が内側か境界の上にある末端地物の全部（U10。可否も文言もこの 1 本から作る）。 */
+  readonly terminalsAt?: AddToolControllerOptionalPorts['terminalsAt'];
   /** 既存の頂点の、いまの記録での座標（無ければ null）。保存のときに吸着先を確かめる。 */
   readonly vertexBodyOf?: ((vertexId: VertexId) => WorldCoordinate | null) | undefined;
   /**
@@ -282,8 +282,8 @@ interface AddToolControllerOptionalPorts {
   readonly resolveProximity?:
     | ((raw: WorldCoordinate, tool: AddToolKind) => import('./useAddTool').AddProximityCandidate | null)
     | undefined;
-  readonly terminalAt?:
-    | ((coordinate: WorldCoordinate) => import('./useAddTool').AddTerminalHit | null)
+  readonly terminalsAt?:
+    | ((coordinate: WorldCoordinate) => readonly import('./useAddTool').AddTerminalHit[])
     | undefined;
 }
 
@@ -304,7 +304,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     parentCandidates,
     facesContaining,
     resolveProximity,
-    terminalAt,
+    terminalsAt,
     featureNameOf,
     optionBar,
     addDraft,
@@ -397,7 +397,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     onCommitted,
     onConflicts,
     ...(resolveProximity ? { resolveProximity } : {}),
-    ...(terminalAt ? { terminalAt } : {}),
+    ...(terminalsAt ? { terminalsAt } : {}),
     ...(props.vertexBodyOf ? { vertexBodyOf: props.vertexBodyOf } : {}),
   });
 
@@ -1069,6 +1069,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   const vertexCount = add.session?.vertices.length ?? 0;
   const previewSharedId = add.session?.previewSnap?.sharedCandidateId ?? null;
   const message = add.message;
+  const messageIsRefusal = add.messageIsRefusal;
   const canComplete = add.canComplete;
   const completeShape = add.completeShape;
   const cancel = add.cancel;
@@ -1103,6 +1104,9 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
       inPropertyForm
         ? (message ?? ADD_STRINGS.nextStepPropertyForm)
         : nextStepFor(activeKind, vertexCount, circlingSide !== null, message, previewSharedId, featureNameOf),
+      [],
+      null,
+      messageIsRefusal,
     );
     // **描いている最中だけ確定・やめるを出す**（地図の上に浮いていた頃は
     // `phase === Drawing` の中に置いてあった関門。帯へ移すときに落とさない）。
@@ -1142,6 +1146,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     draftVertexCount,
     vertexCount,
     message,
+    messageIsRefusal,
     previewSharedId,
     featureNameOf,
     canComplete,

@@ -147,9 +147,17 @@ describe('confirmShape (FR-76 minimum vertices)', () => {
 
   it.each([
     { label: '4 点', points: [[36.63, 24.52], [36.66, 24.79], [36.72, 25.33], [36.6400001, 24.61]] },
-    { label: '5 点', points: [[180.31, -57.1], [180.23, -57.4200001], [180.25, -57.34], [180.29, -57.18], [180.45, -56.54]] },
+    { label: '5 点', points: [[180.31, -57.1000001], [180.23, -57.4200001], [180.25, -57.34], [180.29, -57.18], [180.45, -56.54]] },
   ] as const)('B409: 一直線から 1 目盛りだけ外れた$labelは通る（一直線の判定が広すぎない）', ({ points }) => {
     expect(confirmShape(withVertices(ADD_TOOL_KIND.Face, points)).status).toBe(CONFIRM_STATUS.Ok);
+  });
+
+  it('B643: 面積はあっても、斜めの辺の途中を別の頂点が通る5点は自己交差として断る', () => {
+    // 元の B409 の5点は、D→E が A を通り、隣接する E→A とも重なっていた。
+    const points = [[180.31, -57.1], [180.23, -57.4200001], [180.25, -57.34], [180.29, -57.18], [180.45, -56.54]] as const;
+    expect(confirmShape(withVertices(ADD_TOOL_KIND.Face, points))).toMatchObject({
+      status: CONFIRM_STATUS.Rejected, rejection: { kind: SHAPE_REJECT.SelfIntersecting },
+    });
   });
 
   it('目盛りの外の点が倍精度の値でちょうど一直線に並ぶ形は「面積がありません」で断る（自己交差ではない）', () => {

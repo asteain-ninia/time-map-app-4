@@ -15,7 +15,6 @@ import { longEdgeStartIndexes, MAX_EDGE_LON_SPAN_DEG } from '../geo/long-edge';
 import { samePointAcrossSeam } from '../geo/seam';
 import { ringHasNoArea, ringSelfIntersects } from '../geometry/predicates';
 import { ringOverlapsOwnWorldTurn } from '../geometry/ring-flaws';
-import type { GeoRing } from '../geometry/types';
 import type { PoleSide } from '../ring';
 import { CIRCLING_PROBLEM, circlingProblem } from '../world-ring/circling-draft';
 import { continuousCorners, POLE_CORNER_PROBLEM, poleCornerProblem } from '../world-ring/pole-corner';
@@ -147,18 +146,6 @@ export function isClosedTool(kind: AddToolKind): boolean {
 // --- Validation -------------------------------------------------------------
 
 /**
- * 面積を囲めない形（全部の点が一直線）か。座標の整え方と判定は `ringHasNoArea` の 1 本に任せる。
- * 保存される座標は、吸着した点では吸着先の座標である（地図を 1 周送って描くと、置いた座標は
- * 「保存の経度 + 360」になる）。経度は作図中の連続した周のまま渡す。
- */
-function faceHasNoArea(vertices: readonly PlacedVertex[], ring: GeoRing): boolean {
-  return ringHasNoArea(
-    vertices.map((v) => v.sharedVertexCoordinate ?? v.coordinate),
-    ring,
-  );
-}
-
-/**
  * Validate & construct a {@link ShapeDraft} from a session's placed vertices
  * (spec §形状確定). Rules (FR-76 / FR-25):
  *   - point: exactly the (single) placed vertex; a point can never be "too few"
@@ -225,14 +212,16 @@ export function confirmShape(session: AddSession): ConfirmResult {
     // **一直線を先に見分ける**（D7）。一直線に並んだ点は自己交差ではないので、
     // 順番を逆にすると「交差しない形にしてください」という的外れな案内になる
     // （自己交差の判定は一直線も「交差」と答えるため）。
-    if (faceHasNoArea(session.vertices, ring)) {
+    // 吸着した点は吸着先の保存座標で格子上かを決める。測る輪は連続経度のまま。
+    const saved = session.vertices.map((v) => v.sharedVertexCoordinate ?? v.coordinate);
+    if (ringHasNoArea(saved, ring)) {
       return {
         status: CONFIRM_STATUS.Rejected,
         rejection: { kind: SHAPE_REJECT.NoArea },
       };
     }
     // 幅が 360 度を超えて、世界を 1 周ずらした自分と土地が重なる形も、自分と交わる形である（B664）。
-    if (ringSelfIntersects(ring) || ringOverlapsOwnWorldTurn(ring)) {
+    if (ringSelfIntersects(ring, saved) || ringOverlapsOwnWorldTurn(ring)) {
       return {
         status: CONFIRM_STATUS.Rejected,
         rejection: { kind: SHAPE_REJECT.SelfIntersecting },
