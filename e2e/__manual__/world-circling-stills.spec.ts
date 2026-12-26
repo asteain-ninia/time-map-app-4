@@ -197,6 +197,35 @@ scene('頂点 1 個で緯度の円にする', [], async (page) => {
   await still(page, 'circle');
 });
 
+scene('極まで届く国境線を描く', [COUNTRY_A], async (page) => {
+  await page.getByTestId('tool-add.area').click();
+  for (const point of COAST.slice(5, 8)) await clickAt(page, point);
+  await page.getByTestId('option-snap-button').click();
+  await page.getByTestId('add-grid-snap').check();
+  await page.getByTestId('option-snap-button').click();
+  await expect(page.getByTestId('option-snap-panel')).toBeHidden();
+  await clickAt(page, [10, -87]);
+  await expect(page.getByTestId('add-vertex-count')).toHaveText('4');
+  // 地図の外の余白へ離すと、世界の外には配置できないという案内が出る。右サイドバーへ離す。
+  await page.mouse.move(1140, 480);
+  await still(page, 'pole-line');
+  await page.getByTestId('add-complete').click();
+  await page.getByTestId('add-name').fill('国 B');
+  await page.getByTestId('add-parent').selectOption({ label: ADD_STRINGS.parentNone });
+  await page.getByTestId('add-save').click();
+  const dialog = page.getByTestId('conflict-dialog');
+  await dialog.getByRole('button', { name: GUIDE_STRINGS.close, exact: true }).click();
+  await dialog.getByRole('radio').nth(1).click();
+  await page.getByTestId('conflict-apply').click();
+  await expect(dialog).toHaveCount(0);
+  await page.getByTestId('tool-edit.select').click();
+  // 国 A と国 B の 2 行を見せる。
+  await setListHeight(page, 260);
+  await leaveTools(page);
+  await expect(page.locator('[data-testid^="feature-list-item-"]')).toHaveCount(2);
+  await still(page, 'pole-made');
+});
+
 scene('一周の穴をあける', [COUNTRY_A], async (page) => {
   await page.getByTestId('tool-edit.ring').click();
   await clickAt(page, [0, -58]);
