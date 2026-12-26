@@ -43,6 +43,8 @@ export interface RailViewBinding {
   readonly fitAll: () => void;
   /** 拡大されているか（＝全体表示ではないか）。 */
   readonly zoomed: boolean;
+  /** 表示範囲を、幅を保ったまま右へ動かせるか（右端に届いていれば偽）。 */
+  readonly canScrollRight: boolean;
   /** その時刻が表示範囲の外なら、見えるところまで寄せる。 */
   readonly revealTime: (time: TimePoint) => void;
   /** 現在時刻の画素位置（表示範囲の外なら端に寄せた値）。 */
@@ -204,6 +206,7 @@ export function useRailView<S>(
     scrollByPixels,
     fitAll,
     zoomed: window_ !== null,
+    canScrollRight: (view.max as number) < fullMax,
     revealTime,
     playheadPx,
     playheadOutside,
