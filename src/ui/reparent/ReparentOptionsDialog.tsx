@@ -60,7 +60,7 @@ import {
 } from './DirectDomainNameField';
 import { formatThisTime } from '../timeline/time-display';
 
-import type { ReparentNowhereNotice } from './carry-notice';
+import type { ReparentEmptiedNotice } from './carry-notice';
 import { ParentTreePicker } from './ParentTreePicker';
 import { REPARENT_STRINGS, REPARENT_TEXT } from './strings';
 import type { ReparentCarriedChoice } from './useReparentTool';
@@ -143,13 +143,13 @@ export interface ReparentOptionsDialogProps {
     carryAcrossAbsence?: CarryAcrossAbsence,
     removedRecords?: ReadonlyMap<FeatureId, readonly TimePoint[]>,
   ) => readonly string[];
-  /** 下位領域を全て失って、どの年にも存在しなくなる集約地物と、その文（B576。`carry-notice.ts`）。引数は `carryNotice` と同じ。 */
-  readonly nowhereNotice?: (
+  /** 下位領域を全て失って、どの年にも存在しなくなる・後の年から始まる集約地物と、その文（B576・B763。`carry-notice.ts`）。引数は `carryNotice` と同じ。 */
+  readonly emptiedNotice?: (
     destination: CarryDestination,
     targetIds: readonly FeatureId[],
     features: readonly Feature[],
     carryAcrossAbsence?: CarryAcrossAbsence,
-  ) => ReparentNowhereNotice;
+  ) => ReparentEmptiedNotice;
   /**
    * 引き継ぎが形だけ無い期間を越える所の知らせ（B389）。空でないときだけ
    * 「再び現れた後の所属」の選択を出す。年の計算は確定と同じ（ホストが渡す）。
@@ -471,25 +471,25 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     );
   }, [carryNotice, carryDestinationKey, cycleLine, movedIds, decisionFeatures, carryAcrossAbsence, removedRecords]);
 
-  const nowhereNotice = props.nowhereNotice;
-  const nowhere = useMemo<ReparentNowhereNotice | null>(() => {
-    if (nowhereNotice === undefined || carryDestinationKey === null || cycleLine !== null) return null;
-    return nowhereNotice(JSON.parse(carryDestinationKey) as CarryDestination, movedIds, decisionFeatures, carryAcrossAbsence);
-  }, [nowhereNotice, carryDestinationKey, cycleLine, movedIds, decisionFeatures, carryAcrossAbsence]);
+  const emptiedNotice = props.emptiedNotice;
+  const emptied = useMemo<ReparentEmptiedNotice | null>(() => {
+    if (emptiedNotice === undefined || carryDestinationKey === null || cycleLine !== null) return null;
+    return emptiedNotice(JSON.parse(carryDestinationKey) as CarryDestination, movedIds, decisionFeatures, carryAcrossAbsence);
+  }, [emptiedNotice, carryDestinationKey, cycleLine, movedIds, decisionFeatures, carryAcrossAbsence]);
   /**
    * この操作で **下位領域を全て失って、その年から存在しなくなる集約地物**（FR-35。反証 2-4）。
    * 解体（3 択の「最上位へ」）はこれが主経路なので、予告に出ないと「集約地物が黙って
    * 消えた」に見える。その年の存在の前後の差で、その年の地物と対象集合だけで決まるので板の中で数える。下位領域を失った
    * 集約地物の上位領域も、それで下位領域が居なくなれば含める。後の年の分と再び現れる年は `carry-notice.ts`（B229）。
-   * どの年にも存在しなくなるものは、`nowhereNotice` の文が言う。
+   * どの年にも存在しなくなるものと後の年から始まるものは、`emptiedNotice` の文が言う。
    */
   const autoRemoved = useMemo<readonly string[]>(
     () =>
       aggregatesAbsentAfterMove(decisionFeatures, movedIds, gainingId).flatMap((id) => {
         const feature = decisionFeatures.find((f) => f.id === id);
-        return feature === undefined || nowhere?.ids.has(id) === true ? [] : [featureDisplayName(feature)];
+        return feature === undefined || emptied?.ids.has(id) === true ? [] : [featureDisplayName(feature)];
       }),
-    [decisionFeatures, movedIds, gainingId, nowhere],
+    [decisionFeatures, movedIds, gainingId, emptied],
   );
 
   // 木と後の年の不在の説明も、名前だけを直した描画では数え直さない。
@@ -575,7 +575,7 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     if (autoRemoved.length > 0) {
       lines.push(REPARENT_STRINGS.previewAutoRemoved(autoRemoved.join(REPARENT_TEXT.nameSeparator), thisTime));
     }
-    if (nowhere !== null) lines.push(...nowhere.lines);
+    if (emptied !== null) lines.push(...emptied.lines);
     // 分け残し（直轄領）が生まれる枝（反証 2-5）。
     if (directDomain !== null) {
       const name = directDomainName.trim() || directDomain.defaultName;
@@ -617,7 +617,7 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     recordLines,
     outcome,
     autoRemoved,
-    nowhere,
+    emptied,
     directDomain,
     directDomainName,
     gainingId,

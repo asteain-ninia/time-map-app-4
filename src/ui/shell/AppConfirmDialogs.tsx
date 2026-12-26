@@ -194,6 +194,7 @@ export function AppConfirmDialogs({
             pendingRailAnchorDelete.description.cascaded,
             pendingRailAnchorDelete.description.outcome,
             pendingRailAnchorDelete.description.directDomainLines,
+            pendingRailAnchorDelete.description.promotedLines,
           )}
           onConfirm={() => {
             const target = pendingRailAnchorDelete;

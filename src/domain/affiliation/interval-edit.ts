@@ -312,6 +312,8 @@ export interface CascadedEnd {
   readonly returnsAt: TimePoint | null;
   /** 再び現れるときに、形を持つ末端地物として現れるか（集約地物が末端地物に戻る年。F4 の審査）。 */
   readonly returnsAsLeaf: boolean;
+  /** `returnsAt` より前のどの年にも存在しないか（終わって再び現れるのでなく、`returnsAt` から始まる。B763）。 */
+  readonly startsLater: boolean;
 }
 
 /**
@@ -1148,6 +1150,7 @@ function cascadedEnds(
         existsNowhere: visible.length === 0,
         returnsAt,
         returnsAsLeaf: returnsAt !== null && featureRecordAtIn(after, id, returnsAt, calendar)?.kind === FEATURE_KIND.Leaf,
+        startsLater: returnsAt !== null && next === 0,
       });
     }
     return result;
