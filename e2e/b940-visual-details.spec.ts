@@ -11,7 +11,14 @@ import { serialize } from '../src/domain/persistence/index';
 import { buildTmap } from '../src/shell/io/tmap';
 import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 
-import { jumpToYear, launchApp, leaveViewMode, loadProject, openPropertySection, resizeWindow } from './helpers';
+import {
+  jumpToYear,
+  launchApp,
+  leaveViewMode,
+  loadProject,
+  openPropertySection,
+  resizeWindow,
+} from './helpers';
 
 /** 紀元前 12000 年〜11000 年の歴史の錨と、一覧にスクロールバーが出る数の歴史の錨を持つ面 1 つ。 */
 async function openLongYears(page: Page): Promise<void> {
@@ -154,6 +161,23 @@ test('B946: ［表示▾］の画面は、見出しの上に区切り線を引�
     const filter = page.getByTestId('option-display-panel').getByTestId('display-filter');
     await expect(filter).toBeVisible();
     expect(await filter.evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe('0px');
+  } finally {
+    await app.close();
+  }
+});
+
+test('B947: 種別をまとめて設定する画面の説明は、左から書く', async () => {
+  const { app, page } = await launchApp();
+  try {
+    await openLongYears(page);
+    await jumpToYear(page, 1000);
+    await page.getByTestId('ledger-mark-a').click();
+    await page.getByTestId('feature-list-item-a').click({ button: 'right' });
+    await page.locator('[data-item-kind="bulkKindLabel"]').click();
+    const dialog = page.getByTestId('bulk-kind-dialog');
+    await expect(dialog).toBeVisible();
+    const aligns = await dialog.locator('p').evaluateAll((els) => els.map((el) => getComputedStyle(el).textAlign));
+    expect(aligns).toEqual(['start', 'start']);
   } finally {
     await app.close();
   }
