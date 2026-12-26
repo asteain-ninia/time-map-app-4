@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { WorldCoordinate } from '../coordinate';
 import { asRingId, asVertexId } from '../ids';
 import { createHoleRing, createShape, createTerritoryRing } from '../ring';
+import { WHOLE_WORLD_RING } from '../world-ring/world-ring';
 import type { RawRing } from './direct-domain';
 import { keepRingIds, priorRingsOf, type PriorRing } from './ring-identity';
 
@@ -63,6 +64,15 @@ describe('keepRingIds', () => {
 
   it('種類の違う輪の id と、頂点を 1 つも引き継がない輪の id は残さない', () => {
     expect(idsOf([raw('n1', HOLE), raw('n2', [[20, 20], [20, 25], [25, 25]], false)])).toEqual(['n1', 'n2']);
+  });
+
+  it('世界の全部を囲む外周は、元もその外周のときだけ id を残す', () => {
+    const whole: RawRing = { ...raw('n', []), circling: WHOLE_WORLD_RING };
+    const prior = (side?: 'north') =>
+      priorRingsOf(createShape([createTerritoryRing(asRingId('w'), side === undefined ? [asVertexId('lost')] : [], undefined, side)]), () => undefined);
+    expect(idsOf([whole], prior('north'))).toEqual(['w']);
+    expect(idsOf([whole], prior())).toEqual(['n']);
+    expect(idsOf([whole])).toEqual(['n']);
   });
 
   it('日付変更線の表し方（180 と -180）が違っても、同じ頂点と数える', () => {

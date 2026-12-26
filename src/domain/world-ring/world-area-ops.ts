@@ -284,7 +284,7 @@ const holds = (outer: WorldRing, inner: WorldRing): boolean =>
  * 計算の前の一周の輪。{@link southIsOuter} が、外周を引き継ぐ輪を選ぶのに使う。普通の輪は数えない。一周の輪が普通の穴や
  * 閉じた分断線の点を持っていても、元の外周や一周の穴を引き継いだことにはならない。
  */
-interface PriorRings {
+export interface PriorRings {
   readonly outers: readonly WorldRing[];
   readonly holes: readonly WorldRing[];
 }
@@ -300,7 +300,7 @@ const priorRingsOf = (area: WorldArea): PriorRings => ({
  * 引き継いだほうを外周にする（輪の番号の残し方 `promotion/ring-identity.ts` と同じ考え方）。同じ数なら、元の穴の頂点を
  * 多く引き継いだほうを穴にする。それでも決まらないときは、近い極の側を土地とする輪（赤道に近いほう）を外周にする。
  */
-function southIsOuter(south: WorldRing, north: WorldRing, prior: PriorRings): boolean {
+export function southIsOuter(south: WorldRing, north: WorldRing, prior: PriorRings): boolean {
   const inherited = (ring: WorldRing, from: readonly WorldRing[]): number => {
     const own = new Set(ring.points.map(pointKey));
     return Math.max(0, ...from.map(({ points }) => new Set(points.map(pointKey).filter((key) => own.has(key))).size));

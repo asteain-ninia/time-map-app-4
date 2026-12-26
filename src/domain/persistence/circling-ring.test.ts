@@ -85,13 +85,13 @@ describe('保存と読み込み', () => {
     expect(text.match(/circlingSide/g)).toHaveLength(3);
   });
 
-  it('知らない側と、点の無い一周の輪は受け付けない', () => {
-    const outcome = (change: (ring: Record<string, unknown>) => void): boolean => {
+  it('知らない側と、世界の全部を囲む外周でない点の無い一周の輪は受け付けない', () => {
+    const outcome = (change: (ring: Record<string, unknown>) => void, at = 0): boolean => {
       const manifest = JSON.parse(JSON.stringify(serialize(projectOf(...NESTED)))) as unknown;
       const firstRing = (value: unknown): Record<string, unknown> | undefined => {
         if (typeof value !== 'object' || value === null) return undefined;
         const { rings } = value as { rings?: Record<string, unknown>[] };
-        if (rings !== undefined) return rings[0];
+        if (rings !== undefined) return rings[at];
         for (const child of Object.values(value)) {
           const found = firstRing(child);
           if (found !== undefined) return found;
@@ -103,7 +103,40 @@ describe('保存と読み込み', () => {
     };
     expect(outcome(() => undefined)).toBe(true);
     expect(outcome((ring) => { ring.circlingSide = 'east'; })).toBe(false);
-    expect(outcome((ring) => { ring.vertexIds = []; })).toBe(false);
+    expect(outcome((ring) => { ring.vertexIds = []; })).toBe(true);
+    expect(outcome((ring) => { ring.vertexIds = []; ring.circlingSide = 'south'; })).toBe(false);
+    // 穴と、穴の中の飛び地。
+    expect(outcome((ring) => { ring.vertexIds = []; }, 1)).toBe(false);
+    expect(outcome((ring) => { ring.vertexIds = []; }, 2)).toBe(false);
+  });
+});
+
+describe('世界の全部（点が 0 個の外周）', () => {
+  const WHOLE: Spec = { id: 'w', points: [], side: 'north' };
+  const LAKE: Spec = { id: 'h', points: box(170, 20, -170, 30), holeOf: 'w' };
+  const PATCH: Spec = { id: 'p', points: box(-179, 22, -175, 28), inHole: 'h' };
+
+  it.each([['外周だけ', [WHOLE]], ['普通の穴と、その中の飛び地', [WHOLE, LAKE, PATCH]]] as const)(
+    '%s の記録に、検査の知らせも食い違いも無く、保存と開き直しで同じになる', (_, specs) => {
+      const project = projectOf(...specs);
+      expect(checkConsistency(project, CAL).inconsistencies).toEqual([]);
+      expect(detectTerritoryRingNotices(project.histories, CAL)).toEqual([]);
+      const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(project))));
+      if (!isParsed(parsed)) throw new Error('not parsed');
+      expect(projectsEqual(project, deserialize(parsed.manifest))).toBe(true);
+    });
+
+  it('輪が 1 本も無い形は、今までどおり形が無いと知らせる', () => {
+    expect(checkConsistency(projectOf(), CAL).inconsistencies.map((row) => row.detail)).toContain('leaf-empty-shape');
+  });
+
+  it('穴の重なりと、外周のほかの最上位の領土は、入れ子の違反として知らせる', () => {
+    const violations = (...specs: Spec[]) => {
+      const { feature, vertices } = record(...specs);
+      return validateRingHierarchy(feature.shape, createVertexStore(vertices)).violations.map((v) => v.kind);
+    };
+    expect(violations(WHOLE, LAKE, { id: 'h2', points: box(175, 25, -175, 35), holeOf: 'w' })).toEqual([RING_VIOLATION.SiblingsOverlap]);
+    expect(violations(WHOLE, { id: 'x', points: box(0, 0, 10, 10) })).toEqual([RING_VIOLATION.EnclavesOverlap]);
   });
 });
 
