@@ -91,3 +91,15 @@ describe('JumpPalette — 日本語変換中の Enter / Escape', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('JumpPalette — Tab（B881）', () => {
+  it('Tab と Shift+Tab は欄の中だけで回り、後ろの画面へ出ない', () => {
+    const { input } = renderPalette();
+    const close = screen.getByTestId('jump-palette-close');
+    expect(input).toHaveFocus();
+    expect(fireEvent.keyDown(input, { key: 'Tab', shiftKey: true })).toBe(false);
+    expect(close).toHaveFocus();
+    expect(fireEvent.keyDown(close, { key: 'Tab' })).toBe(false);
+    expect(input).toHaveFocus();
+  });
+});
