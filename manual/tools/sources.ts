@@ -56,6 +56,11 @@ export const DATASETS = {
   kuwait_neutral_zone_1922: tracked('kuwait-neutral-zone-1922.geojson', '536257356b065bd541ecaa11829fb92572266b91f07781117d1403c3f105484c'),
   /** 見本 15 のベルリンの壁の線（ベルリン州の 1989 年の壁の位置から。作り方は `berlin-wall.py`）。 */
   berlin_wall_1989: tracked('berlin-wall-1989.geojson', '78e2c721ffa37069164c849df648e144710d4edf6e8dabe3e6d57e776e684071'),
+  /**
+   * 見本 24 のエジプトとスーダン（境の 2 つの土地を除いた物）と、その 2 つの土地。Natural Earth の国の層と係争地の層
+   * から、境の頂点がそろうように組んだ。作り方は `egypt-sudan.py`。
+   */
+  egypt_sudan_1899: tracked('egypt-sudan-1899.geojson', '6333ccebae70fdaee4171269bdf735c64a1ffe83e5a92315c043cdbf7d214b88'),
   // 係争地の見本（20- から）が使う層。
   ne_10m_admin_0_disputed_areas: ne('ne_10m_admin_0_disputed_areas', '9cafef8b7dfb6b164dc58f218f981f4ace9f716f6c03795d4c62d1ac9f3d50f5'),
   ne_10m_admin_0_boundary_lines_land: ne('ne_10m_admin_0_boundary_lines_land', '74d9c16229c095fde65943a9919e337682f044bcebccb120764f38edf3b70f4a'),
