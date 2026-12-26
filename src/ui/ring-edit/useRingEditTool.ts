@@ -23,6 +23,7 @@ import { useCallback, useMemo, useState } from 'react';
 
 import type { WorldCoordinate } from '../../domain/coordinate';
 import type { GridSpacingDeg } from '../../domain/basemap/grid';
+import { POINT_LOCATION } from '../../domain/geometry/index';
 import { ADD_TOOL_KIND, resolveSnap, type AddToolKind } from '../../domain/add/index';
 import {
   PROCESS_STATUS,
@@ -39,6 +40,8 @@ import type { FeatureSnapshot, ReleaseOutcome } from '../../domain/editing/index
 import { EDIT_REFUSAL, RELEASE_OUTCOME } from '../../domain/editing/index';
 import { circlingProblem, firstPointWithin } from '../../domain/world-ring/circling-draft';
 import { readOutlinePress } from '../../domain/world-ring/pole-press';
+import { resolveWorldArea } from '../../domain/world-ring/recorded-shape';
+import { locateInWorldArea } from '../../domain/world-ring/world-ring';
 import {
   RING_COMMAND_STATUS,
   RING_DELETE_OUTCOME,
@@ -49,7 +52,9 @@ import {
   clearPreview as clearDraftPreview,
   ringEncloses,
   deleteHoleRing,
+  deleteOuterSea,
   deleteTerritoryRing,
+  outerCoastlines,
   flipRingSide,
   placeFirstVertex,
   placeVertex,
@@ -102,6 +107,8 @@ export type StartRingEditProcess<S> = (
  */
 export interface PendingRingDelete {
   readonly ringKind: RingKind;
+  /** 世界を一周する海岸線の外側の海を削除するとき、無くなる海岸線の数。穴・飛び地・外周の削除では 0。 */
+  readonly coastlines: number;
   /** 最後の外周か（真なら、この年からこの地物そのものが消える）。 */
   readonly lastTerritory: boolean;
   /** 「はい」と答えたときに確定へ流す写し。 */
@@ -326,6 +333,13 @@ function ringAtPoint(shape: Shape, store: VertexStore, point: WorldCoordinate): 
     }
   }
   return best;
+}
+
+/** `point` が、世界を一周する海岸線を持つ面の、海岸線の外側の海にあるか。海岸線の上は海に含めない。 */
+function isInOuterSea(shape: Shape, store: VertexStore, point: WorldCoordinate): boolean {
+  if (outerCoastlines(shape).length === 0) return false;
+  const land = resolveWorldArea(shape, store);
+  return land !== undefined && locateInWorldArea(point, land) === POINT_LOCATION.Outside;
 }
 
 // --- The hook ---------------------------------------------------------------
@@ -554,21 +568,24 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
     (leaf: LeafFeature, point: WorldCoordinate) => {
       const store = resolveStore();
       const ring = ringAtPoint(leaf.shape, store, point);
-      if (ring === undefined) {
+      if (ring === undefined && !isInOuterSea(leaf.shape, store, point)) {
         setMessage(RING_REJECT_MESSAGES['target-not-found']);
         return;
       }
       const outcome: RingDeleteOutcome =
-        ring.kind === RING_KIND.Hole
-          ? deleteHoleRing(leaf, ring.id, store)
-          : deleteTerritoryRing(leaf, ring.id, store);
+        ring === undefined
+          ? deleteOuterSea(leaf, store, ids.nextRingId)
+          : ring.kind === RING_KIND.Hole
+            ? deleteHoleRing(leaf, ring.id, store)
+            : deleteTerritoryRing(leaf, ring.id, store);
       switch (outcome.kind) {
         case RING_DELETE_OUTCOME.FeatureSurvives:
           // **消す前に確認する**（N-05 / 設計書 §A.3。増分 7 の中身 7）。旧版は押した
           // 瞬間に消えていた ―― 輪郭は形そのものなので、取り消せるとはいえ何が消えるかを
           // 言わずに消すのは削除の作法から外れている。
           setPendingDelete({
-            ringKind: ring.kind === RING_KIND.Hole ? RING_KIND.Hole : RING_KIND.Territory,
+            ringKind: ring?.kind === RING_KIND.Hole ? RING_KIND.Hole : RING_KIND.Territory,
+            coastlines: ring === undefined ? outerCoastlines(leaf.shape).length : 0,
             lastTerritory: false,
             snapshot: snapshotForLeaf(outcome.feature, []),
           });
@@ -577,6 +594,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
           // **最後の外周を消すと面ごと消える**（設計書 §A.3 が名指しした事前の文）。
           setPendingDelete({
             ringKind: RING_KIND.Territory,
+            coastlines: 0,
             lastTerritory: true,
             snapshot: snapshotForDeletedFeature(leaf.id),
           });
@@ -586,7 +604,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
           return;
       }
     },
-    [resolveStore],
+    [resolveStore, ids],
   );
 
   /** 確認に「はい」と答えた ―― ここで初めて確定へ流す。 */
@@ -791,11 +809,14 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
     return draft !== null ? RING_EDIT_FLOW.Drafting : RING_EDIT_FLOW.SelectingTarget;
   }, [armed, conflictPaused, subMode, draft, deleteTargetId]);
 
+  const deleteTarget = deleteTargetId === null ? undefined : resolveTargetLeaf(deleteTargetId);
+  const seaDeletable = deleteTarget !== undefined && outerCoastlines(deleteTarget.shape).length > 0;
   const guide = useMemo(() => {
     if (subMode === RING_EDIT_SUBMODE.Delete) {
-      return deleteTargetId !== null
-        ? RING_EDIT_STRINGS.guideDeleteRing
-        : RING_EDIT_STRINGS.guideSelectDeleteTarget;
+      if (deleteTargetId === null) return RING_EDIT_STRINGS.guideSelectDeleteTarget;
+      return seaDeletable
+        ? RING_EDIT_STRINGS.guideDeleteRingOrSea
+        : RING_EDIT_STRINGS.guideDeleteRing;
     }
     if (draft === null) return RING_EDIT_STRINGS.guideSelectTarget;
     const circling = readRingCircling(draft);
@@ -808,7 +829,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
       return RING_EDIT_STRINGS.guideDrawRingMore(MIN_RING_VERTICES - placed);
     }
     return RING_EDIT_STRINGS.guideDrawRingReady;
-  }, [subMode, draft, deleteTargetId]);
+  }, [subMode, draft, deleteTargetId, seaDeletable]);
 
   // 止まっている間は確定できない。これが偽なので、宿主が道具を構え直しても見張り
   // （`useDraftSwitchGuard`）は「捨てますか」を出さない（教訓 5.95）。

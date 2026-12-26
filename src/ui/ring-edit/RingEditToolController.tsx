@@ -772,9 +772,9 @@ export function RingEditToolController<S>(
         <ImpactConfirmDialog
           {...(props.onImpactModalChange ? { onModalChange: props.onImpactModalChange } : {})}
           testIdPrefix="ring-delete-impact"
-          title={PROPERTY_STRINGS.ringDeleteTitle(
-            ringKindLabel(ring.pendingDelete.ringKind),
-          )}
+          title={ring.pendingDelete.coastlines > 0
+            ? PROPERTY_STRINGS.seaDeleteTitle
+            : PROPERTY_STRINGS.ringDeleteTitle(ringKindLabel(ring.pendingDelete.ringKind))}
           groups={[
             {
               testId: 'gone',
@@ -794,9 +794,9 @@ export function RingEditToolController<S>(
                     ),
                   ]
                 : [
-                    PROPERTY_STRINGS.ringDeleteLineShape(
-                      ringKindLabel(ring.pendingDelete.ringKind),
-                    ),
+                    ring.pendingDelete.coastlines > 0
+                      ? PROPERTY_STRINGS.seaDeleteLineShape(ring.pendingDelete.coastlines)
+                      : PROPERTY_STRINGS.ringDeleteLineShape(ringKindLabel(ring.pendingDelete.ringKind)),
                   ],
             },
             // 下位領域を全て失って自動で消える上位領域（H2）。行が無ければ器は群を出さない。
@@ -809,7 +809,7 @@ export function RingEditToolController<S>(
                   : [],
             },
           ]}
-          confirmLabel={PROPERTY_STRINGS.ringDeleteConfirm}
+          confirmLabel={ring.pendingDelete.coastlines > 0 ? PROPERTY_STRINGS.seaDeleteConfirm : PROPERTY_STRINGS.ringDeleteConfirm}
           cancelLabel={PROPERTY_STRINGS.impactCancel}
           note={PROPERTY_STRINGS.impactUndoNote}
           onConfirm={() => ring.confirmPendingDelete()}

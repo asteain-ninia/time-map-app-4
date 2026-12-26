@@ -7,15 +7,16 @@ import { LONGITUDE_PERIOD, wholeTurnsOver } from '../../domain/geo/seam';
 import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import { buildForest } from '../../domain/hierarchy/forest';
 import type { FeatureId } from '../../domain/ids';
-import { createShape, createTerritoryRing, RING_KIND, type Ring } from '../../domain/ring';
+import { createShape, createTerritoryRing, isWholeWorldOutline, RING_KIND, type Ring } from '../../domain/ring';
 import { multiPolygonBBox } from '../../domain/spatial/bbox';
 import { compare } from '../../domain/time/normalized';
 import type { TimePoint } from '../../domain/time/time-point';
 import type { VertexStore } from '../../domain/vertex';
+import { oppositeSide } from '../../domain/world-ring/circling-draft';
 import { leafWorldAreas } from '../../domain/world-ring/feature-world-area';
 import { resolveWorldArea } from '../../domain/world-ring/recorded-shape';
 import { subtractWorldLand, worldAreaOfPlanar, worldOverlap } from '../../domain/world-ring/world-land';
-import { oneTurnRings, type WorldArea } from '../../domain/world-ring/world-ring';
+import { oneTurnRings, worldAreaDeg2, type WorldArea } from '../../domain/world-ring/world-ring';
 import { calendar, type DomainRoot } from '../consistency-context';
 import { featureByIdAt, featuresAt, verticesAt } from '../live-lookup';
 import { ANCHOR_EDIT_STRINGS } from '../property/anchor-edit-strings';
@@ -23,19 +24,37 @@ import { comparableCycle } from '../same-records';
 import { APP_STRINGS } from '../shell/strings';
 import { formatTimePoint } from '../timeline/time-display';
 
-/** 輪が形の中にあるか。重なりの解決は輪の番号を付け直すので、番号か頂点のつながりのどちらかが同じなら同じ輪とみなす。 */
+/**
+ * 輪が形の中にあるか。重なりの解決は輪の番号を付け直すので、番号か頂点のつながりのどちらかが同じなら同じ輪とみなす。
+ * 世界の全部の外周は、番号が同じでも海岸線と同じ輪とはみなさない。
+ */
 function holds(leaf: LeafFeature, ring: Ring): boolean {
   const cycle = comparableCycle(ring.vertexIds).join(' ');
-  return leaf.shape.rings.some((r) => r.id === ring.id || comparableCycle(r.vertexIds).join(' ') === cycle);
+  return leaf.shape.rings.some((r) =>
+    isWholeWorldOutline(r) === isWholeWorldOutline(ring) && (r.id === ring.id || comparableCycle(r.vertexIds).join(' ') === cycle));
 }
 
 /** 輪の番号が 2 つの記録で続いているか。直轄領を区間ごとに作り直した記録では、全部の輪の番号が変わる（B683）。 */
 const ringIdsCarried = (a: LeafFeature, b: LeafFeature): boolean =>
   a.shape.rings.some((ring) => b.shape.rings.some((other) => other.id === ring.id));
 
-/** 輪が囲む範囲（中の輪は見ない）。頂点を引けなければ undefined。 */
-const insideOf = (ring: Ring, vertices: VertexStore): WorldArea | undefined =>
-  resolveWorldArea(createShape([createTerritoryRing(ring.id, ring.vertexIds, undefined, ring.circlingSide)]), vertices);
+/** 輪が囲む範囲（中の輪は見ない）。`side` は、一周する輪の中とみなす極の側。頂点を引けなければ undefined。 */
+const insideOf = (ring: Ring, vertices: VertexStore, side = ring.circlingSide): WorldArea | undefined =>
+  resolveWorldArea(createShape([createTerritoryRing(ring.id, ring.vertexIds, undefined, side)]), vertices);
+
+/** 輪が海岸線になる海があるか。穴と、世界を一周する領土の輪にある。 */
+const bordersSea = (ring: Ring): boolean =>
+  ring.kind === RING_KIND.Hole || (ring.circlingSide !== undefined && !isWholeWorldOutline(ring));
+
+/** {@link bordersSea} の輪が海岸線になる海。穴はその中、一周する領土の輪は反対の極の側。 */
+const seaOf = (ring: Ring, vertices: VertexStore): WorldArea | undefined =>
+  insideOf(ring, vertices, ring.kind === RING_KIND.Hole || ring.circlingSide === undefined ? ring.circlingSide : oppositeSide(ring.circlingSide));
+
+/** 面の土地が広がったか。海を削除した確定では広がり、飛び地や外周を削除した確定では広がらない。 */
+function landGrew(was: LeafFeature, now: LeafFeature, before: VertexStore, after: VertexStore): boolean {
+  const [old, next] = [resolveWorldArea(was.shape, before), resolveWorldArea(now.shape, after)];
+  return old !== undefined && next !== undefined && worldAreaDeg2(next) > worldAreaDeg2(old);
+}
 
 /** 2 つの範囲の外接の矩形が重なるか。 */
 function boxesMeet(a: WorldArea, b: WorldArea): boolean {
@@ -46,24 +65,24 @@ function boxesMeet(a: WorldArea, b: WorldArea): boolean {
 }
 
 /**
- * 輪の番号が続いていない、より新しい年 `year` の形 `leaf` に、`at` で削除した輪 `ring` の土地が、穴のまま（飛び地なら
- * 土地のまま）残っているか。計算できなければ、残っていると答える。
+ * 輪の番号が続いていない、より新しい年 `year` の形 `leaf` に、`at` で削除した輪 `ring` の範囲が残っているか。`sea` なら
+ * 海を削除したので海のまま、そうでなければ土地のまま残っているかを見る。計算できなければ、残っていると答える。
  *
- * 穴は、削除した穴と重なる穴のうち、同じ国の下位領域の土地になっていない所が残っているかで決める。その年に下位領域が
- * ある所も直轄領の穴になるが、国の土地なので、穴が残っているとは言わない。
+ * 海は、削除した海と重なる海（穴の中と、世界を一周する海岸線の外側）のうち、同じ国の下位領域の土地になっていない所が
+ * 残っているかで決める。その年に下位領域がある所も直轄領の穴になるが、国の土地なので、海が残っているとは言わない。
  */
-function landRemains(root: DomainRoot, ring: Ring, at: { readonly before: DomainRoot; readonly time: TimePoint }, leaf: LeafFeature, year: TimePoint): boolean {
+function landRemains(root: DomainRoot, ring: Ring, sea: boolean, at: { readonly before: DomainRoot; readonly time: TimePoint }, leaf: LeafFeature, year: TimePoint): boolean {
   const vertices = verticesAt(root, year);
-  const removed = insideOf(ring, verticesAt(at.before, at.time));
+  const removed = (sea ? seaOf : insideOf)(ring, verticesAt(at.before, at.time));
   if (removed === undefined) return true;
-  if (ring.kind !== RING_KIND.Hole) {
+  if (!sea) {
     const land = resolveWorldArea(leaf.shape, vertices);
     return land === undefined || worldOverlap(removed, land)?.length !== 0;
   }
   let nation: readonly WorldArea[] | undefined;
-  return leaf.shape.rings.some((hole) => {
-    if (hole.kind !== RING_KIND.Hole) return false;
-    const inside = insideOf(hole, vertices);
+  return leaf.shape.rings.some((coast) => {
+    if (!bordersSea(coast)) return false;
+    const inside = seaOf(coast, vertices);
     const common = inside === undefined ? undefined : worldOverlap(removed, inside);
     if (common === undefined) return true;
     if (common.length === 0) return false;
@@ -71,12 +90,12 @@ function landRemains(root: DomainRoot, ring: Ring, at: { readonly before: Domain
       const forest = buildForest(featuresAt(root, year));
       nation = leafWorldAreas(forest, vertices, [effectiveParentId(leaf, forest.byId) ?? leaf.id]) ?? [];
     }
-    let sea = worldAreaOfPlanar(common);
+    let left = worldAreaOfPlanar(common);
     for (const land of nation) {
-      if (!boxesMeet(sea, land)) continue;
-      const rest = subtractWorldLand(sea, land);
+      if (!boxesMeet(left, land)) continue;
+      const rest = subtractWorldLand(left, land);
       if (rest.kind === 'empty') return false;
-      if (rest.kind === 'ok') sea = rest.area;
+      if (rest.kind === 'ok') left = rest.area;
     }
     return true;
   });
@@ -86,15 +105,17 @@ function landRemains(root: DomainRoot, ring: Ring, at: { readonly before: Domain
 export function ringEditNotInNewerText(before: DomainRoot, after: DomainRoot, featureId: FeatureId, at: TimePoint): string {
   const [was, now] = [featureByIdAt(before, at, featureId), featureByIdAt(after, at, featureId)];
   if (was?.kind !== FEATURE_KIND.Leaf || now?.kind !== FEATURE_KIND.Leaf) return '';
-  const added = now.shape.rings.filter((ring) => !holds(was, ring));
-  const removed = was.shape.rings.filter((ring) => !holds(now, ring));
+  // 点が 0 個の外周は、海を削除した結果なので、追加した輪に数えない。飛び地も、海と一緒に無くなったなら数えない。
+  const added = now.shape.rings.filter((ring) => !holds(was, ring) && !isWholeWorldOutline(ring));
+  const filled = landGrew(was, now, verticesAt(before, at), verticesAt(after, at));
+  const removed = was.shape.rings.filter((ring) => !holds(now, ring) && (!filled || bordersSea(ring)));
   const entries = after.histories.find((h) => h.featureId === featureId)?.series.entries ?? [];
   const without = entries.filter((entry) => {
     if (compare(entry.start, at, calendar) <= 0) return false;
     const leaf = entry.anchor.snapshot.features.find((f) => f.id === featureId);
     return leaf?.kind === FEATURE_KIND.Leaf &&
       (added.some((ring) => !holds(leaf, ring)) || removed.some((ring) =>
-        holds(leaf, ring) || (!ringIdsCarried(was, leaf) && landRemains(after, ring, { before, time: at }, leaf, entry.start))));
+        holds(leaf, ring) || (!ringIdsCarried(was, leaf) && landRemains(after, ring, filled || ring.kind === RING_KIND.Hole, { before, time: at }, leaf, entry.start))));
   });
   const first = without[0];
   return first === undefined

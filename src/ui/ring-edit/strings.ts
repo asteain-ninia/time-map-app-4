@@ -27,6 +27,8 @@ export const RING_EDIT_STRINGS = {
   guideSelectDeleteTarget: '穴または飛び地を削除する面をクリックして選択してください。',
   /** Guide in the delete sub-mode: click inside a ring to remove it. */
   guideDeleteRing: '削除したい穴または飛び地の内側をクリックしてください。',
+  /** 世界を一周する海岸線を持つ面での {@link guideDeleteRing}。海岸線の外側の海も削除できる。 */
+  guideDeleteRingOrSea: '削除したい穴・飛び地・海の内側をクリックしてください。',
   /**
    * The target-selection click missed every face (教訓 5.12: 無反応にしない). The
    * production hit-test is 穴透過, so the 面 must be picked on its SOLID fill — a
