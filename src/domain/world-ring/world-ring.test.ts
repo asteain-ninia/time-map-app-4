@@ -294,6 +294,13 @@ describe('6. 塗りの形と輪郭線', () => {
     expect(circlingLabelPoint(holed)).toEqual(at(10, 30));
     expect(locateInWorldArea(circlingLabelPoint(area[0]!), area)).toBe(Inside);
   });
+
+  it('名前は、経線に沿う海岸線のちょうど上には置かない', () => {
+    // 経度 0〜60 度だけ、海岸線が北緯 20 度まで下がる。測る経度 0 度は、縦の海岸線（北緯 20〜60 度）と重なる。
+    const notched = { outer: circlingRing(points([0, 60], [0, 20], [60, 20], [60, 60], [180, 60], [-120, 60]), 'north'), holes: [] };
+    expect(locateInWorldArea(at(0, 55), [notched])).toBe(Boundary);
+    expect(circlingLabelPoint(notched)).toEqual(at(10, 55));
+  });
 });
 
 describe('極の角の読み方', () => {
