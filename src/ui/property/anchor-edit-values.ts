@@ -1,5 +1,6 @@
 // 「ほかの錨から項目を写す」の表に出す、項目の値の短い言葉と、形の小さな図の材料。純粋。
 
+import { usesAreaStyle } from '../../domain/coloring';
 import { featureDisplayNameIn } from '../../domain/editing/containing-history';
 import { ANCHOR_EDIT_ITEM, type AnchorEditItem, type AnchorEditRecord } from '../../domain/editing/anchor-edit';
 import { FEATURE_KIND, referencedVertexIds } from '../../domain/feature';
@@ -69,7 +70,7 @@ export function anchorEditValueText(record: AnchorEditRecord, item: AnchorEditIt
     }
     case ANCHOR_EDIT_ITEM.Color:
       return [
-        feature.color.autoColorEnabled ? S.autoColor : S.manualColor,
+        ...(usesAreaStyle(feature.kind) ? [feature.color.autoColorEnabled ? S.autoColor : S.manualColor] : []),
         S.opacity(feature.color.fillOpacity.toLocaleString('ja-JP')),
       ].join(S.valueSeparator);
     case ANCHOR_EDIT_ITEM.Parent:

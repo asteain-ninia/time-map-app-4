@@ -118,8 +118,7 @@ function featureB(): Feature {
 
 // FR-20 area fixtures: a 面 (leaf) feature `L` whose single territory ring is a
 // unit square in world coordinates (0,0)-(1,1)-(1,0)... resolved through a vertex
-// lookup. Point / line features carry no shape, so only this leaf should show a
-// 面積 row.
+// lookup.
 const fL = asFeatureId('L');
 const vL1 = asVertexId('L-v1');
 const vL2 = asVertexId('L-v2');
@@ -1005,7 +1004,7 @@ describe('PropertyPanel — 面情報の面積表示 (FR-20 / FR-35)', () => {
     render(
       <PropertyPanel
         store={makeStore({ active: true })}
-        featureLookup={featureLookup}
+        featureLookup={{ featureAt: () => createPointFeature(fA, createBasicAttributes('港', 0, 0), color, vA1) }}
         anchorLookup={anchorLookup}
         editDispatch={{ dispatchEdit: () => {} }}
         calendar={cal}
