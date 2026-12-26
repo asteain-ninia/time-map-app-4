@@ -3744,7 +3744,7 @@ type OpenEditConflict = (
 // W3-A: the knife 対象面強調 no longer mirrors the store selection into React state.
 // The emphasis is resolved INSIDE KnifeToolController from the tool's OWN target
 // (`knife.state.targetId` → the host's `resolveLeafShape`), the same live-lookup the
-// 対象取得 (`leafOrCirclingLeafAtPoint`) picks from — one truth for「取得した対象」と「強調される形」
+// 対象取得 (`leafAtPoint`) picks from — one truth for「取得した対象」と「強調される形」
 // (教訓 5.29), and no App-level store.subscribe on the camera-hot path at all
 // (技術方針 2.3「camera は React 描画パスに乗せない」: the removed hook had to GUARD
 // against per-frame recomputes; the resolution now happens only when the tool's

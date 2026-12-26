@@ -3,6 +3,7 @@
 //
 //   npx vitest run src/ui/drill/drill-world-circling.test.tsx
 
+import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { createBasicAttributes } from '../../domain/attributes';
@@ -11,6 +12,7 @@ import { createCoordinate } from '../../domain/coordinate';
 import { DRILL_REJECT, DRILL_STATUS, drillRegion, toEditProposal } from '../../domain/drill/index';
 import type { LeafFeature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
+import { createVertexStore } from '../../domain/vertex';
 import { isCalculable, sameWorldLand } from '../../domain/world-ring/world-land';
 import { ordinaryRing, type WorldArea } from '../../domain/world-ring/world-ring';
 
@@ -22,6 +24,7 @@ import {
 } from '../fixtures-world-circling';
 import { featureByIdAt, verticesAt } from '../live-lookup';
 import { createDrillBootstrap, createSharedIdMint } from '../tool-bootstraps';
+import { DRILL_FLOW, useDrillTool } from './useDrillTool';
 
 /** `target` から範囲をくり抜いて、穴あけの判定と、通れば確定の手続きの結果を返す。新しい地物の番号は NEW1。 */
 function tryDrill(root: DomainRoot, target: string, region: readonly LonLat[], year = 1000) {
@@ -147,6 +150,41 @@ describe('世界を一周する輪郭を持つ面の穴あけ', () => {
     ['極へ斜めの辺で触れる飛び地のある面', face('A', CAP, [], [slanted]), INSIDE, DRILL_REJECT.WorldCircling],
   ] as const)('%sは、理由を言って断る', (_, a, region, reason) => {
     expect(tryDrill(project([oneYear(a)]), 'A', region)).toEqual({ reason });
+  });
+});
+
+describe('［穴あけを確定］を押した所での断り', () => {
+  const confirm = (target: Face, region: readonly LonLat[]) => {
+    const store = createVertexStore(target.vertices);
+    const { result } = renderHook(() => useDrillTool({
+      resolveFeature: () => target.feature,
+      resolveStore: () => store,
+      anchorTime: () => Y(1000),
+      ids: { nextFeatureId: () => asFeatureId('N'), nextVertexId: () => asVertexId('n'), nextRingId: () => asRingId('n') },
+      startProcess: () => { throw new Error('保存まで進まない'); },
+      onCommitted: () => undefined,
+    }));
+    act(() => { result.current.start(); });
+    act(() => { result.current.handleClick(createCoordinate(0, 0), target.feature.id); });
+    for (const [lon, lat] of region) act(() => { result.current.handleClick(createCoordinate(lon, lat), null); });
+    act(() => { result.current.confirmRegion(); });
+    return result.current;
+  };
+
+  it.each([
+    ['東回り', [[0, 70], [120, 70], [-120, 70]]], ['西回り', [[0, 70], [-120, 70], [120, 70]]],
+  ] as const)('%sで世界を一周する範囲は、名前の入力へ進まず、点を残して、代わりの方法を言う', (_, region) => {
+    const drill = confirm(face('A', CAP), region);
+    expect(drill.flow).toBe(DRILL_FLOW.DrawingRegion);
+    expect(drill.region).toHaveLength(3);
+    expect(drill.message).toContain('穴・飛び地ツール');
+  });
+
+  it('世界を一周しない範囲は、今までどおり名前の入力へ進む', () => {
+    for (const region of [INSIDE, oneTurn(-180, 70, 80)]) {
+      const drill = confirm(face('A', CAP), region);
+      expect([drill.flow, drill.message]).toEqual([DRILL_FLOW.EnteringProperties, null]);
+    }
   });
 });
 
