@@ -125,7 +125,6 @@ describe('一周の輪の形', () => {
 });
 
 describe('一周の輪を持つ面との重なり', () => {
-  const OVER = '世界を一周する輪郭を持つ面情報との重なりを計算できない';
   const ASKED = PROCESS_STATUS.ConflictsPending;
   const root = project([one(cap, CAP)]);
 
@@ -137,17 +136,22 @@ describe('一周の輪を持つ面との重なり', () => {
     }
   });
 
-  it('両方の極に触れる広い面は、内側が決まらず重なりを計算できないので断る', () => {
-    const both: Points = [['b0', -100, -90], ['b1', 0, -90], ['b2', 100, -90], ['b3', 100, 90], ['b4', 0, 90], ['b5', -100, 90]];
-    expect(add(root, plain('B', both), both)).toContain(OVER);
+  it('両方の極に触れる幅 200 度の面も、重なれば残す面を聞く', () => {
+    const both: Points = [
+      ['b0', -100, -90], ['b1', 0, -90], ['b2', 100, -90], ['e', 100, 0], ['b3', 100, 90], ['b4', 0, 90], ['b5', -100, 90], ['w', -100, 0],
+    ];
+    expect(add(root, plain('B', both), both)).toBe(ASKED);
+    const open = both.filter(([id]) => id !== 'e' && id !== 'w');
+    expect(add(root, plain('B', open), open)).toContain('極へ向かう経線が決まらない');
   });
 
-  it('極へ斜めの辺で触れる面は、一周の面との重なりを計算できないので断り、緯度の幅が離れていれば確定する', () => {
+  it('極の点を 1 つだけ描いた面は、両隣の経線に挟まれた土地で重なりを見る', () => {
     const slanted: Points = [['b0', 100, 90], ['b1', 10, 80], ['b2', -10, 80]];
-    // 経度 60 度・北緯 84 度の頂点は、平らな地図では三角の中にあり、極の読み方では外にある。
+    const beside: Points = [['b0', -100, 90], ['b1', 55, 80], ['b2', 65, 80]];
+    // 経度 60 度・北緯 84 度の頂点は、極の点を (100, 90) に描いた三角の中にあるが、経度 -10〜10 度の土地の外にある。
     const near: Points = [['a0', -120, 89.9999999], ['a1', -20, 89.9999999], ['a2', 20, 89.9999999], ['a3', 60, 84], ['a4', 120, 89.9999999]];
-    expect(add(project([one(circlingLeaf('A', near), near)]), plain('B', slanted), slanted)).toContain(OVER);
-    expect(add(project([one(plain('B', slanted), slanted)]), circlingLeaf('A', near), near)).toContain(OVER);
+    expect(add(project([one(circlingLeaf('A', near), near)]), plain('B', slanted), slanted)).toBe(PROCESS_STATUS.Committed);
+    expect(add(project([one(circlingLeaf('A', near), near)]), plain('B', beside), beside)).toBe(ASKED);
     const south: Points = [['a0', 0, -60], ['a1', 120, -60], ['a2', -120, -60]];
     expect(add(project([one(circlingLeaf('A', south, 'south'), south)]), plain('B', slanted), slanted)).toBe(PROCESS_STATUS.Committed);
     const straight: Points = [['b0', 55, 80], ['b1', 65, 80], ['b2', 65, 90], ['b3', 55, 90]];
@@ -226,26 +230,27 @@ describe('一周の輪を持つ面との重なり', () => {
 describe('一周の輪を持つ面が関わる直轄領', () => {
   const LAND = '直轄領を計算できない';
 
-  // 平らな地図では斜めの辺に見え、極の読み方では経線に沿って読まれるので、どちらで引いても隙間か重なりができる。
-  const SLANTED: Points = [['b0', 10, 70], ['b1', 20, 70], ['b2', 15, 90]];
+  /** 北極の点と南極の点が隣り合い、どの経線に沿うかが決まらない面。読み込んだ記録にだけある。 */
+  const POLE_TO_POLE: Points = [['b0', 10, -90], ['b1', 20, -90], ['b2', 20, 90], ['b3', 10, 90]];
 
-  it('下位領域が極へ斜めの辺で触れると、直轄領を計算できないので断る', () => {
-    expect(add(project([one(cap, CAP)]), plain('B', SLANTED, { parent: 'A' }), SLANTED)).toContain(LAND);
+  it('下位領域を極の点 1 つで描いても、直轄領を作って確定する', () => {
+    const tip: Points = [['b0', 10, 70], ['b1', 20, 70], ['b2', 15, 90]];
+    expect(add(project([one(cap, CAP)]), plain('B', tip, { parent: 'A' }), tip)).toBe(PROCESS_STATUS.Committed);
   });
 
   it('返す土地を計算できないときは、下位領域の開始を後ろへ動かすのを断る', () => {
     const domain = circlingLeaf('D', CAP, 'north', { parent: 'A', directDomain: true });
     const holed = withLeafShape(domain, createShape([
       ...domain.shape.rings,
-      createHoleRing(asRingId('r-hole'), SLANTED.map(([v]) => asVertexId(v)), asRingId('r-D')),
+      createHoleRing(asRingId('r-hole'), POLE_TO_POLE.map(([v]) => asVertexId(v)), asRingId('r-D')),
     ]));
     const app = new VanishApp(project([
       hist('A', [
         { year: 900, end: 1000, features: [cap], vertices: verts(CAP) },
         { year: 1000, features: [aggOf('A')], vertices: [] },
       ]),
-      one(holed, [...CAP, ...SLANTED]),
-      one(plain('B', SLANTED, { parent: 'A' }), SLANTED),
+      one(holed, [...CAP, ...POLE_TO_POLE]),
+      one(plain('B', POLE_TO_POLE, { parent: 'A' }), POLE_TO_POLE),
     ]));
     expect(app.changeStart('B', 1000, 1200)).toContain(LAND);
   });

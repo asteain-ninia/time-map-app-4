@@ -16,7 +16,7 @@ import { areasMatchWithinRounding, isRoundingSliver, netLonLatArea } from '../pr
 import type { Shape } from '../ring';
 import { createVertexStore, type Vertex } from '../vertex';
 import { vertexCoordKey } from '../vertex-weld';
-import { alignedCorners, isPole } from './pole-corner';
+import { isPole } from './pole-corner';
 import { resolveWorldArea } from './recorded-shape';
 import { combineWorldAreas, normalizedWorldArea } from './world-area-ops';
 import {
@@ -24,7 +24,6 @@ import {
   isReadableRing,
   operandArea,
   ordinaryRing,
-  WORLD_RING_KIND,
   worldAreaDeg2,
   worldAreaLatRange,
   type WorldArea,
@@ -34,13 +33,11 @@ import {
 const ringsOf = (area: WorldArea) => area.flatMap(({ outer, holes }) => [outer, ...holes]);
 
 /**
- * 計算に使ってよい面か。読めない輪を持つ面と、極に触れる角の辺が経線に沿わない面は使わない。後の面は、地図に描く形と
- * 計算で読む形が違うので、計算の結果と地図の間に隙間か重なりができる。
+ * 計算に使ってよい面か。読めない輪を持つ面は使わない。極に触れる角は、記録がそろっている（`editing/align-pole-corners.ts`）
+ * ので、地図に描く形と計算で読む形が同じになる。
  */
 export function isCalculable(area: WorldArea): boolean {
-  return ringsOf(area).every(
-    (ring) => isReadableRing(ring) && (ring.kind === WORLD_RING_KIND.Circling || alignedCorners(ring.points) === ring.points),
-  );
+  return ringsOf(area).every(isReadableRing);
 }
 
 /** 平らな多角形の面を、計算の面に直す。 */
@@ -115,8 +112,8 @@ function latRangeOf(area: WorldArea): ReturnType<typeof worldAreaLatRange> {
 
 /**
  * 2 つの土地の重なりを、西経 180 度から東経 180 度までの平らな多角形で返す。座標の丸めだけでできる細い片は除く。
- * 計算に使えない面（{@link isCalculable}）があるか、計算できなければ undefined。緯度の範囲が離れている相手とは、極に触れる
- * 角の読み方が 2 通りある面でも重ならないので、計算しない（頂点の多い面と多くの相手を比べるときの時間にも効く）。
+ * 計算に使えない面（{@link isCalculable}）があるか、計算できなければ undefined。緯度の範囲が離れている相手とは重ならないので、
+ * 計算しない（頂点の多い面と多くの相手を比べるときの時間にも効く）。
  */
 export function worldOverlap(a: WorldArea, b: WorldArea): GeoMultiPolygon | undefined {
   const [latsA, latsB] = [latRangeOf(a), latRangeOf(b)];
@@ -134,9 +131,6 @@ export function worldOverlapDeg2(a: WorldArea, b: WorldArea): number | undefined
 
 /**
  * `subject` の土地が、座標の丸めでできる細い片を除いて `clip` の中にあるか。計算できなければ偽。
- *
- * 極へ斜めの辺で触れる面も、両方を極の読み方（角へ続く辺は経線に沿う）で読んで比べる。偽にすると、同じ形どうしが
- * 「違う」になる。地図に描く形で比べる必要のある所は、先に {@link isCalculable} で断る。
  *
  * 輪にはたどり直さず、展開した多角形の差を 1 周分だけ見る。残るのが丸めの片だけのとき、片は目盛りの上で潰れて輪に
  * ならず、差が断られるので、断られたら組み直す計算（`settledDifference`）で引く。
