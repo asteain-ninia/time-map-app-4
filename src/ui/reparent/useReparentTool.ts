@@ -115,6 +115,11 @@ export interface UseReparentToolOptions<S> {
     source: ReparentTargetSource,
   ) => void;
   /**
+   * 記録する前に確認が要るなら、確認を出して真を返す（B655）。真なら対象と行き先を選んだまま確定を押す前へ戻り、
+   * 答えが確定なら `commit` が走る。
+   */
+  readonly askBeforeCommit?: (result: ProcessResult<S>, commit: () => void) => boolean;
+  /**
    * Host conflict handler (FR-62): open the conflict-resolution flow. `resume` は、重なりの解決を
    * やめたときに宿主が呼ぶ口（B491）。対象と行き先を選んだまま、確定を押す前へ戻る。
    */
@@ -303,6 +308,7 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
   const resolveRecordedFeatures = options.resolveRecordedFeatures;
   const liveRevision = options.liveRevision;
   const onCommitted = options.onCommitted;
+  const askBeforeCommit = options.askBeforeCommit;
   const onConflicts = options.onConflicts;
   const onCancelled = options.onCancelled;
 
@@ -552,24 +558,31 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
         return false;
       }
       const processResult = exact ? trial.result : startProcess(editProposal);
+      const resume = (): void => {
+        // 確定を押す前へ戻るので、同じ対象をもう一度確定できるようにする。
+        consumedTargets.current = null;
+        setFlow(REPARENT_FLOW.PickParent);
+        // 選んでいた行き先は、地図で選んだのと同じ所へ戻す（上の帯・地図の強調・ダイアログの初期値が付いてくる）。
+        // 新しく作る・最上位へのときは空にし、地図で行き先を選び直したら既存から選ぶ枝が開くようにする。
+        setPickedParentId(decision.kind === PARENT_DECISION.Existing ? decision.parentId : null);
+        setCarriedChoice({ decision, ...commitOptions });
+      };
       switch (processResult.status) {
-        case PROCESS_STATUS.Committed:
-          consumedTargets.current = targets;
-          onCommitted?.(processResult, editProposal.snapshot, source);
-          reset(REPARENT_FLOW.PickTarget); // re-arm fresh for another reparent (教訓 5.2).
+        case PROCESS_STATUS.Committed: {
+          const commit = (): void => {
+            consumedTargets.current = targets;
+            onCommitted?.(processResult, editProposal.snapshot, source);
+            reset(REPARENT_FLOW.PickTarget); // re-arm fresh for another reparent (教訓 5.2).
+          };
+          if (askBeforeCommit?.(processResult, commit) === true) resume();
+          else commit();
+          // 確認の画面が次の一手を持つときも、行き先のダイアログは畳む。
           return true;
+        }
         case PROCESS_STATUS.ConflictsPending:
           consumedTargets.current = targets;
           setFlow(REPARENT_FLOW.ConflictPaused);
-          onConflicts?.(processResult, editProposal, source, () => {
-            // 確定を押す前へ戻るので、同じ対象をもう一度確定できるようにする。
-            consumedTargets.current = null;
-            setFlow(REPARENT_FLOW.PickParent);
-            // 選んでいた行き先は、地図で選んだのと同じ所へ戻す（上の帯・地図の強調・ダイアログの初期値が付いてくる）。
-            // 新しく作る・最上位へのときは空にし、地図で行き先を選び直したら既存から選ぶ枝が開くようにする。
-            setPickedParentId(decision.kind === PARENT_DECISION.Existing ? decision.parentId : null);
-            setCarriedChoice({ decision, ...commitOptions });
-          });
+          onConflicts?.(processResult, editProposal, source, resume);
           // 競合の板が次の一手を持つので、3 択の板は畳んでよい。
           return true;
         case PROCESS_STATUS.Rejected:
@@ -584,6 +597,7 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
       anchorTime,
       startProcess,
       onCommitted,
+      askBeforeCommit,
       onConflicts,
       reset,
       refuseCommit,

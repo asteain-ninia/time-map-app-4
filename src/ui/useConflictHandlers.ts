@@ -26,6 +26,7 @@ import { timePointKey } from '../domain/anchor-id';
 import type { FeatureId, VertexId } from '../domain/ids';
 import type { DomainRoot } from './consistency-context';
 import type { RecordAddCommit, RecordCommit } from './commit-ports';
+import type { AskBeforeDraftOwnerVanishes } from './property/draft-vanish-guard';
 import { createSessionStore } from './state/store';
 import type { History } from '../domain/command/history';
 import type { UndoFrameLabels } from './state/undo-frame-label';
@@ -43,6 +44,8 @@ import { addCommitStatusText } from './add-settle-note';
 import { sameRecords } from './same-records';
 import { openMovedDestinationsInLedger } from './discovery/open-moved-destinations';
 import { ADD_STRINGS, type SaveNavigationKind } from './add/strings';
+import { RESULT_STRINGS, commandLabelJa } from './shell/command-result';
+import { SENTENCE_END } from './shell/strings';
 import type {
   AddBootstrap,
   DrillBootstrap,
@@ -83,8 +86,11 @@ export interface ConflictPending {
    * （`RecordCommitOptions`）。
    */
   readonly mergedAwayIds?: readonly FeatureId[];
-  /** 解決して確定したときに、解決の文の前に添える文（確定した根から作る）。 */
-  readonly resolvedNote?: (after: DomainRoot) => string;
+  /**
+   * 解決して確定したときに、解決の文の前に置く文（確定した根から作る）。省略すると `done`（「分割を実行しました。」）を
+   * 置く。渡すときは、重なりが無かったときの結果の文と揃え、`done` を置くか自分の文で言い換えるかを選ぶ（B85）。
+   */
+  readonly resolvedNote?: (after: DomainRoot, done: string) => string;
   /** 確定した命令がもう自動配色を含むか（右サイドバーの［保存］。記録するときに合わせ直さない）。 */
   readonly recolored?: boolean;
   /** 解決して確定したときだけ呼ぶ（右サイドバーの［保存］が、入力を確定済みとして扱い始める。B29）。 */
@@ -171,7 +177,7 @@ export interface EditConflictArgs {
   readonly featureId?: FeatureId | undefined;
   readonly vertexRenames?: ReadonlyMap<VertexId, VertexId> | undefined;
   readonly movedVertexRenames?: ReadonlyMap<VertexId, VertexId> | undefined;
-  readonly resolvedNote?: ((after: DomainRoot) => string) | undefined;
+  readonly resolvedNote?: ConflictPending['resolvedNote'] | undefined;
 }
 
 export function editConflictPending(args: EditConflictArgs): ConflictPending {
@@ -229,6 +235,7 @@ export interface ConflictHandlersDeps {
   readonly recordCommit: RecordCommit;
   readonly undoFrameLabelsRef: MutableRefObject<UndoFrameLabels<DomainRoot>>;
   readonly statusMessageStoreRef: MutableRefObject<StatusMessageStore | null>;
+  readonly askBeforeDraftOwnerVanishes: AskBeforeDraftOwnerVanishes;
 }
 
 export interface ConflictHandlers {
@@ -286,6 +293,7 @@ export function useConflictHandlers({
   recordCommit,
   undoFrameLabelsRef,
   statusMessageStoreRef,
+  askBeforeDraftOwnerVanishes,
 }: ConflictHandlersDeps): ConflictHandlers {
   // Re-arm the active tool after a paused-conflict modal closes, discarding any
   // transient tool draft (教訓 5.2 全経路で破棄) WHILE retaining the committed
@@ -478,7 +486,8 @@ export function useConflictHandlers({
           ? {
               preference: { featureId: fid },
               // より新しい年の歴史の錨へは反映しないことを、直接の確定と同じ文で言う（B669）。
-              resolvedNote: (after: DomainRoot) => ringEditNotInNewerText(before, after, fid, proposal.anchorTime),
+              resolvedNote: (after: DomainRoot, done: string) =>
+                done + ringEditNotInNewerText(before, after, fid, proposal.anchorTime),
             }
           : {}),
         // やめたら、確定を押す前の局面へ戻す（追加の道具と同じ考え。B491）。打った点は残る。
@@ -523,7 +532,7 @@ export function useConflictHandlers({
     else if (conflictState?.pausedTool === true) reArmActiveTool();
   }, [reArmActiveTool, announceUnperformedRequest, conflictState]);
 
-  const onConflictCommitted = useCallback(
+  const recordResolved = useCallback(
     (result: ProcessResult<DomainRoot>, answered: readonly Conflict[]) => {
       // 削った結果が元の記録と同じなら、元に戻すの 1 回として積まない（B519）。どの操作の［適用］もここを通る。
       if (result.status === PROCESS_STATUS.Committed && sameRecords(store.getState().domain, result.state, false)) {
@@ -573,15 +582,16 @@ export function useConflictHandlers({
         store.getState().replaceVertexSelection(clearOwner, []);
       }
       // 増分 8E（設計書 §E.1 の V13 ⑦）: **どの重なりを片付けたのか**を状態行に残す。
-      // `recordCommit` が出した「◯◯を行いました」（止まっていた操作の名前）を、こちらの
-      // 文で上書きする ―― 利用者が最後に答えたのは重なりの解決だからである。年は止まって
-      // いた編集の錨の年（重なりを見つけた年）を言う。状態行は時間では消えない（K-7）。
+      // `recordCommit` が出した「◯◯を実行しました」の後ろへ続ける形に組み直す ―― 止まっていた操作の名前が
+      // 消えると、何を確定したのかが読めない（B85）。年は重なりを見つけた年を言う。状態行は時間では消えない（K-7）。
       // 数えるのは答えた全部の組。止まったときの一覧（`pending.conflicts`）から作ると、2 回目からの質問で
       // 答えた組が抜ける（B662）。
       if (result.status === PROCESS_STATUS.Committed && conflictState !== null) {
         const resolvedText = conflictResolvedMessage(answered);
-        const resolved =
-          resolvedText === null ? null : `${conflictState.resolvedNote?.(result.state) ?? ''}${resolvedText}`;
+        const done = `${RESULT_STRINGS.done(commandLabelJa(result.command.label))}${SENTENCE_END}`;
+        // 上位領域を整えられなかった追加は、後ろの文が「地物を追加しました」から始まるので、操作の名前は置かない。
+        const head = addNote !== null ? '' : conflictState.resolvedNote?.(result.state, done) ?? done;
+        const resolved = resolvedText === null ? null : `${head}${resolvedText}`;
         // 上位領域を整えられなかった追加（B39）は、解消の文の後ろに文を区切って足す。解消の文が無くても言う
         // （組み立ては `add-settle-note.ts`。単体で固定）。
         const text = addCommitStatusText(resolved, addNote);
@@ -605,6 +615,27 @@ export function useConflictHandlers({
       if (conflictState?.pausedTool === true) reArmActiveTool();
     },
     [recordCommit, recordAddCommit, reArmActiveTool, announceUnperformedRequest, closeWithoutRecording, conflictState, store],
+  );
+
+  const onConflictCommitted = useCallback(
+    (result: ProcessResult<DomainRoot>, answered: readonly Conflict[]) => {
+      // 結合・所属変更で、入力している地物が居なくなるなら、直接の確定と同じく記録する前に聞く（B655）。先に確定を
+      // 押す前へ戻しておき、確定すると答えたときだけ記録するので、答えが［元の場所に戻る］なら対象も残る。
+      if (result.status === PROCESS_STATUS.Committed &&
+          (conflictState?.mergedAwayIds !== undefined || conflictState?.movedIds !== undefined)) {
+        const before = store.getState().domain;
+        const commit = (): boolean => {
+          recordResolved(result, answered);
+          return store.getState().domain !== before;
+        };
+        if (askBeforeDraftOwnerVanishes(result.state, commit)) {
+          closeWithoutRecording('cancelled');
+          return;
+        }
+      }
+      recordResolved(result, answered);
+    },
+    [recordResolved, closeWithoutRecording, askBeforeDraftOwnerVanishes, conflictState, store],
   );
 
   const onConflictCancel = useCallback(() => { closeWithoutRecording('cancelled'); }, [closeWithoutRecording]);

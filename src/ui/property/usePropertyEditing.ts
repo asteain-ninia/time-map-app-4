@@ -50,7 +50,8 @@ import { type CommandRefusal, COMMAND_REFUSAL, COMMAND_ID, type CommandRegistry 
 import { canEdit } from '../shell/permissions';
 import { compare as compareTimePoints } from '../../domain/time/normalized';
 import { deferredIntentStillCurrent } from '../shell/deferred-intent';
-import { TOOL_ID } from '../shell/tools';
+import { vanishesAt } from './draft-vanish-guard';
+import { activeHeldDrawingTarget, type HeldDrawingTarget } from '../shell/draft-selection';
 import { rejectionOfThrow } from '../rejection-of-throw';
 import { EditRefusedError } from './edit-refusal';
 import { directDomainInputLines, directDomainInputsGroup } from './direct-domain-inputs-impact';
@@ -73,7 +74,7 @@ import { anchorDeleteOutcomeAcross } from './existence-status';
 import { createSessionStore } from '../state/store';
 import type { Calendar } from '../../domain/time/calendar';
 import type { ImpactConfirmDialogProps } from '../shell/ImpactConfirmDialog';
-import type { StatusMessageStore } from '../shell/status-message';
+import type { StatusMessage, StatusMessageStore } from '../shell/status-message';
 import type { PropertyDraftStatusStore } from './draft-status';
 import { captureCurrentFor, type ConflictPending } from '../useConflictHandlers';
 import type { RecordCommand, RecordCommit } from '../commit-ports';
@@ -128,6 +129,10 @@ export interface PropertyEditDispatchDeps {
   readonly propertyDraftStatus: PropertyDraftStatusStore;
   readonly recordCommand: RecordCommand;
   readonly registry: CommandRegistry;
+  /** 作図の道具（輪郭・分割・穴あけ）が対象にしている地物。 */
+  readonly heldDrawingTarget: { readonly current: HeldDrawingTarget | null };
+  /** 確定の結果の文の控え。この描画で道具から届く破棄の知らせを、後ろへ続けるために置く。 */
+  readonly operationResultRef: MutableRefObject<StatusMessage | null>;
 }
 
 export interface PropertyEditDispatchHost {
@@ -150,6 +155,8 @@ export function usePropertyEditDispatch({
   propertyDraftStatus,
   recordCommand,
   registry,
+  heldDrawingTarget,
+  operationResultRef,
 }: PropertyEditDispatchDeps): PropertyEditDispatchHost {
   // HB3-14 — attribute editing. The U32 property form's SAVE assembled a
   // PropertyEditIntent and handed it to editDispatch, but the composition root passed
@@ -299,14 +306,18 @@ export function usePropertyEditDispatch({
             statusMessageStore.failure(reason);
             return;
           }
-          // 別の地物への移動が確定して初めて、元の作図道具を外す。
-          if (closeDrawingTool && live.activeTool === activeTool) live.setActiveTool(null);
+          // 別の地物への移動が確定して初めて、元の作図道具を外す。ツールバーで道具を解除したときと同じ扱いにして、
+          // 確認しない点数の描きかけも、破棄したことを知らせる。
+          if (closeDrawingTool && live.activeTool === activeTool) live.setActiveTool(null, undefined, 'toolbar');
           live.setActiveFeature(featureId);
           const root = store.getState().domain;
           createAnchorHere(featureId, editTimeOf(at));
           // 時間軸の入口は年移動の添え書きが保持する。ほかの入口は確定の文に続ける。
-          if (move === undefined && discardedDraft !== undefined && discardedDraft !== '' &&
-              store.getState().domain !== root) statusMessageStore.noticeAfter(discardedDraft);
+          if (move === undefined && store.getState().domain !== root) {
+            if (discardedDraft !== undefined && discardedDraft !== '') statusMessageStore.noticeAfter(discardedDraft);
+            // 確認の出ない少ない点数の描画は、この後の描画でツールが手放して知らせる。
+            operationResultRef.current = statusMessageStore.get();
+          }
         };
         if (move === undefined) commit();
         else setPendingAnchorMove(() => () => {
@@ -328,12 +339,11 @@ export function usePropertyEditDispatch({
         return false;
       };
       // 道具で「続ける」なら、この先へ進まず素性欄にも触れない。
-      let waitedForTool = false;
       store.getState().runAfterDraftSettled((discardedDraft) => {
-        // 関門が止めなければここは同期で走る。確認で作図を捨てた場合だけが対象。
-        const closeDrawingTool = waitedForTool && activeFeature !== featureId &&
-          (activeTool === TOOL_ID.EditRing || activeTool === TOOL_ID.EditKnife ||
-            activeTool === TOOL_ID.EditDrill);
+        // 作図の道具が別の地物を対象にしているなら、描きかけの有無によらず外す。残すと、選択は作った地物なのに、
+        // 続けて描いた形は元の対象に入る（B385）。
+        const held = activeHeldDrawingTarget(heldDrawingTarget.current, activeTool);
+        const closeDrawingTool = held !== null && held.id !== featureId;
         if (!stillValid()) return;
         const owner = propertyDraftStatus.get();
         if (owner !== null && propertyDraftStatus.askBeforeChange(owner, () => {
@@ -341,9 +351,8 @@ export function usePropertyEditDispatch({
         })) return;
         create(closeDrawingTool, discardedDraft);
       }, true, 'action');
-      waitedForTool = true;
     },
-    [store, createAnchorHere, statusMessageStore, createAnchorRefusalFor, propertyDraftStatus, calendar],
+    [store, createAnchorHere, statusMessageStore, createAnchorRefusalFor, propertyDraftStatus, calendar, heldDrawingTarget, operationResultRef],
   );
 
   /**
@@ -577,9 +586,8 @@ function refusingOnThrow<T>(onRefused: IntervalCommitHandlers['onRefused'], run:
 
 /** 歴史の錨を消すと、入力している地物 `owner` が、見ている年 `at` に存在しなくなるか（戻る先が無くなる）。 */
 function deleteLosesDraft(root: DomainRoot, intent: ImmediateIntervalIntent, owner: FeatureId, at: TimePoint): boolean {
-  if (featureByIdAt(root, at, owner) === undefined) return false;
   const preview = previewAnchorIntervalForRoot(root, intent);
-  return preview.ok && featureByIdAt(preview.finalState, at, owner) === undefined;
+  return preview.ok && vanishesAt(root, preview.finalState, owner, at);
 }
 
 export function useAnchorIntervalDispatch({
@@ -733,10 +741,12 @@ export function useAnchorIntervalDispatch({
             anchorTime: recolorAt,
             preference: { featureId },
             recolored,
-            resolvedNote: (after) => {
+            resolvedNote: (after, done) => {
               const input = savedInput(after);
-              const created = input === null ? null : anchorCreatedText(input);
-              return `${created === null ? '' : `${created}${SENTENCE_END}`}${cascadeStatus(after, true) ?? ''}`;
+              const cascade = cascadeStatus(after, true);
+              if (input === null) return cascade ?? done;
+              const created = anchorCreatedText(input);
+              return `${done}${created === null ? '' : `${created}${SENTENCE_END}`}${cascade ?? ''}`;
             },
             ...(onCommitted === undefined ? {} : { onCommitted }),
           });
