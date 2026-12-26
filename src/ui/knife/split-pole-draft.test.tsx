@@ -77,14 +77,15 @@ function randomLine(pick: (count: number) => number): LonLat[] {
   });
 }
 /** 線 `line` を描く途中の、仮の線。 */
-function drawnLine(root: DomainRoot, at: readonly LonLat[], closed: boolean): readonly WorldCoordinate[] {
+const drawnLine = (root: DomainRoot, at: readonly LonLat[], closed: boolean): readonly WorldCoordinate[] =>
+  draftOf(root, at, closed).flatMap((p) => (p.kind === 'line' ? [p.points.map(({ lon, lat }) => createCoordinate(lon, lat))] : []))[0]!;
+function draftOf(root: DomainRoot, at: readonly LonLat[], closed: boolean) {
   const state: KnifeState = { phase: KNIFE_PHASE.DrawingCut, targetId: F('A'), line: lineOf(at, closed) };
   const { shape } = featureByIdAt(root, Y(1000), F('A')) as LeafFeature;
   const world = landAt(root, 'A')!;
   const flat = resolveLeafShape(shape, verticesAt(root, Y(1000)));
   const targetShape = shapeCirclesWorld(shape) ? { world, range: oneTurnRings(world) } : flat;
-  const [first] = buildKnifePrimitives({ state, targetShape, zoom: 0 }).filter((p) => p.kind === 'line');
-  return first!.points.map(({ lon, lat }) => createCoordinate(lon, lat));
+  return buildKnifePrimitives({ state, targetShape, zoom: 0 });
 }
 /** 平らな多角形どうしの重なり。 */
 const overlapOf = (land: WorldArea, loop: readonly WorldCoordinate[]): WorldArea => {
@@ -151,9 +152,9 @@ describe.each(Object.entries(FACES))('%s を極に届く線で分ける', (name,
   });
 });
 
-it('極に触れる角を読めない片ができる線は、計算できないと断る', () => {
-  const reason = split(FACES.一周の面(), [[-30, 100], [0, 73], [40, 95], [30, 48]], true);
-  expect(reason).toBe(SPLIT_REJECT.WorldCircling);
+it('土地の点が 1 つだけで極へ延びる片ができる線は、確定しない', () => {
+  expect(split(FACES.一周の面(), [[-30, 100], [0, 73], [40, 95], [30, 48]], true)).toBe(SPLIT_REJECT.WorldCircling);
+  expect(split(FACES.極に触れる普通の面(), [[-10, 95], [-20, 83], [-40, 95]], true)).toContain('輪郭の面積がない');
 });
 
 describe('仮の線と片の下見', () => {
@@ -162,6 +163,8 @@ describe('仮の線と片の下見', () => {
   const square = [[10, 65], [30, 65], [30, 90], [10, 90]];
   it.each([['極の上の点', triangle], ['地図の外の点', outside]])('一周の面に%sを持つ閉じた線を掛けると、両隣の頂点からまっすぐ極へ届く', (_, at) => {
     expect(drawnLine(FACES.一周の面(), at, true).map(({ lon, lat }) => [lon, lat])).toEqual(square);
+    const fills = draftOf(FACES.一周の面(), at, true).flatMap((p) => (p.kind === 'polygon' ? [p.ring.map(({ lon, lat }) => [lon, lat])] : []));
+    expect(fills).toContainEqual(square);
   });
 
   it('片の下見は、確定した片と同じ所を塗る', () => {

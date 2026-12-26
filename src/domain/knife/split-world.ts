@@ -190,7 +190,7 @@ export function divideByLoop(area: WorldArea, points: readonly WorldCoordinate[]
   const outside = combineWorldAreas(BOOLEAN_OP.Difference, area, loop);
   const whole = normalizedWorldArea(area);
   if (!inside.ok || !outside.ok || !whole.ok) return failed(WORLD_SPLIT_FAILURE.Calculation);
-  // 地図の外まで描いた線は、極に触れる角を読めない片を作ることがある。
+  // 線が自分と交わる点などから極へ延びる片は、土地の点が 1 つだけになり、極の角をそろえると幅が無くなる。
   if (![inside.area, outside.area, loop].every(isCalculable)) return failed(WORLD_SPLIT_FAILURE.Calculation);
   const sum = worldAreaDeg2(inside.area) + worldAreaDeg2(outside.area);
   if (!areasMatchWithinRounding(worldAreaDeg2(whole.area), sum, worldPerimeter(area) + worldPerimeter(loop))) {
