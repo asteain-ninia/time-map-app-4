@@ -81,6 +81,10 @@ describe('B453: useToolKeydown',()=>{
     fireEvent.pointerDown(screen.getByTestId('edit'));
     key(file,'Enter');
     expect(other).toHaveBeenCalledOnce();
+    // メニューから開いた設定の画面を、マウスで閉じて戻ったとき。
+    fireEvent.pointerDown(document.body);
+    key(file,'Enter');
+    expect(other).toHaveBeenCalledTimes(2);
     key(file,'F10');
     other.mockClear();
     key(file,'Enter');

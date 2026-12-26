@@ -353,14 +353,18 @@ describe('設定を開いている間に確認が立ったら、設定の上に�
     expect(nameInput()).toHaveValue(TYPED);
   });
 
-  it('戻ると答えた後に配色を保存すると、設定の画面の中で聞く', async () => {
+  // 追加の自動配色で 1500 年に歴史の錨ができたので、配色を変えても編集対象は替わらない。
+  it('戻ると答えた後に配色を保存すると、聞かずに保存し、入力した項目は残る（B554）', async () => {
     const app = await confirmOverSettings();
     await app.click('draft-discard-confirm-cancel');
     const before = app.store.getState().domain;
     await app.click('settings-palette-add');
     await app.click('settings-save');
-    expect(app.has('settings-property-consent')).toBe(true);
-    expect(app.store.getState().domain).toBe(before);
+    expect(app.has('settings-property-consent')).toBe(false);
+    expect(app.has('settings-dialog')).toBe(false);
+    expect(app.has('draft-discard-confirm')).toBe(false);
+    expect(app.store.getState().domain).not.toBe(before);
+    expect(nameInput()).toHaveValue(TYPED);
   });
 });
 

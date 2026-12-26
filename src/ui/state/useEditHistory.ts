@@ -234,7 +234,7 @@ export function useEditHistory({
       const time = clampToRange(
         before.currentTime, timePointYear(next.timelineMinYear), timePointYear(next.timelineMaxYear), calendar,
       );
-      // 保存すると右サイドバーの入力が失われるか（年が範囲へ寄る・自動配色で姿が変わるか錨ができる）。
+      // 保存すると右サイドバーの入力が失われるか（年が範囲へ寄る・自動配色で歴史の錨ができる）。
       // 自動配色が動かなければ、設定の変更は地物に触らない。
       const losesDraft = (): boolean => {
         if (draft === null) return false;

@@ -396,6 +396,16 @@ describe('歴史の錨の削除', () => {
     act(() => { fireEvent.click(policy!); });
     await app.flush();
     await app.click('conflict-apply');
+    // 国 N が無くなるのは残す地物の選び方で決まるので、重なりの解決の画面が記録する前に言う（B576）。
+    if (keep === 'A') {
+      expect(rootOf(app)).toBe(before);
+      expect(app.text('conflict-vanish')).toContain(
+        extra === 'domain'
+          ? PROPERTY_STRINGS.endHereImpactCascadedRecordKept('国 N')
+          : PROPERTY_STRINGS.endHereImpactCascadedWhole('国 N'),
+      );
+      await app.click('conflict-vanish-confirm');
+    }
     await waitFor(() => expect(app.has('conflict-dialog')).toBe(false));
     const after = rootOf(app);
     const status = app.text('statusbar-result');
@@ -464,10 +474,19 @@ describe('右サイドバーの［保存］', () => {
     await undoRedo(app, before);
   });
 
-  it('国がほかの年に存在するなら、確認を出さずに保存する', async () => {
+  // 上位領域が一部の年にだけ存在しなくなることも、押す前に知らせる（要件定義書 §4.7 原則 13「上位領域がなくなる」。B765）。
+  it('国がほかの年に存在するなら、終了する年を確認で言い、やめれば入力が残る（原則 13）', async () => {
     const { app } = await opened(savingWorld(true), 1200, 'c');
+    const before = rootOf(app);
     await moveStart(app);
-    expect(app.has('interval-save-impact')).toBe(false);
+    expect(app.text('interval-save-impact-cascaded')).toContain(PROPERTY_STRINGS.endHereImpactCascaded('国 q', '1100年'));
+    expect(app.text('interval-save-impact-cascaded')).not.toContain('どの年にも');
+    await app.click('interval-save-impact-cancel');
+    expect(rootOf(app)).toBe(before);
+    expect((screen.getByTestId('anchor-interval-start-anchor-c-1-year') as HTMLInputElement).value).toBe('1100');
+
+    await app.click('save-button');
+    await app.click('interval-save-impact-confirm');
     const after = rootOf(app);
     expect([existsAt(after, 'q', 1075), existsAt(after, 'q', 1150)]).toEqual([true, false]);
   });

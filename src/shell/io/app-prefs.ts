@@ -26,6 +26,7 @@ import {
 
 import { atomicWrite, nodeFsOps, type FsOps } from './atomic';
 import { SHELL_IO_STRINGS } from './strings';
+import { knownWriteFailureReason } from './write-failure';
 
 import {
   AUTO_SAVE_INTERVAL_MINUTES_RANGE,
@@ -234,7 +235,7 @@ export async function writeAppPrefs(
       new TextEncoder().encode(`${JSON.stringify(next, null, 2)}\n`),
       env.fs.token(),
     );
-    if (!written.ok) throw new Error(written.message);
+    if (!written.ok) return { ok: false, prefs: current, message: appPrefsWriteFailedMessage(written.error) };
   } catch (error) {
     return {
       ok: false,
@@ -303,6 +304,6 @@ export function serialAppPrefsWriter(env: AppPrefsEnv): SerialAppPrefsWriter {
 
 /** 設定を書き込めなかったときの、画面表示用のエラーメッセージを作成する。 */
 export function appPrefsWriteFailedMessage(error: unknown): string {
-  const detail = error instanceof Error && error.message.length > 0 ? SHELL_IO_STRINGS.prefsWriteFailedDetail(error.message) : '';
-  return SHELL_IO_STRINGS.prefsWriteFailed(detail);
+  const reason = knownWriteFailureReason(error);
+  return SHELL_IO_STRINGS.prefsWriteFailed(reason === undefined ? '' : SHELL_IO_STRINGS.prefsWriteFailedDetail(reason));
 }

@@ -153,7 +153,7 @@ describe('atomicWrite failure paths preserve the existing file (受け入れ基�
     const result = await atomicWrite(makeFakeFs(rec, 'write'), TARGET, DATA, 'tok');
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.message).toContain('write failed');
+    expect(String(result.error)).toContain('write failed');
 
     // Existing target untouched (not overwritten / corrupted).
     expect(Array.from(rec.files.get(TARGET) ?? [])).toEqual(Array.from(existing));
