@@ -2,7 +2,8 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { isCommandId } from './commands';
+import { COMMAND_ID, isCommandId } from './commands';
+import { buildDefaultKeymap } from './default-keymap';
 import { MENU_KEY, STANDARD_MENUS } from './menu';
 import { TOOLTIPS } from './strings';
 import { MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH } from './window-config';
@@ -61,5 +62,24 @@ describe('メニュー項目には説明文がある（2026-09-06、2 回目の�
         expect(TOOLTIPS[item.commandId]).not.toBe(item.label);
       }
     }
+  });
+});
+
+describe('設計書 §I.2 のキー', () => {
+  it.each([
+    [{ key: 'F10', ctrlOrMeta: false, shift: false, alt: false }, COMMAND_ID.ViewFocusMenuBar],
+    [{ key: 'l', ctrlOrMeta: true, shift: false, alt: false }, COMMAND_ID.ViewToggleViewMode],
+    [{ key: 'f', ctrlOrMeta: false, shift: false, alt: false }, COMMAND_ID.ViewFitSelection],
+    [{ key: 'F', ctrlOrMeta: false, shift: true, alt: false }, COMMAND_ID.ToolsAddFace],
+    [{ key: 'g', ctrlOrMeta: false, shift: false, alt: false }, COMMAND_ID.ViewToggleGrid],
+    [{ key: 'g', ctrlOrMeta: true, shift: false, alt: false }, COMMAND_ID.TimeFocusYear],
+    [{ key: '[', ctrlOrMeta: false, shift: false, alt: false }, COMMAND_ID.TimePrevAnchor],
+    [{ key: ']', ctrlOrMeta: false, shift: false, alt: false }, COMMAND_ID.TimeNextAnchor],
+    [{ key: '[', ctrlOrMeta: false, shift: true, alt: false }, COMMAND_ID.ViewDepthDown],
+    [{ key: '{', ctrlOrMeta: false, shift: true, alt: false }, COMMAND_ID.ViewDepthDown],
+    [{ key: ']', ctrlOrMeta: false, shift: true, alt: false }, COMMAND_ID.ViewDepthUp],
+    [{ key: '}', ctrlOrMeta: false, shift: true, alt: false }, COMMAND_ID.ViewDepthUp],
+  ])('%j', (chord, id) => {
+    expect(buildDefaultKeymap().resolve(chord)).toBe(id);
   });
 });

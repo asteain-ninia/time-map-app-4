@@ -267,6 +267,19 @@ describe('OptionBar — 設定欄の畳み「≫」', () => {
     expect(panel).toContainElement(screen.getByTestId('option-slot-display'));
   });
 
+  it('「≫」のパネルは、日本語変換を取り消す Esc では閉じない（B882）', () => {
+    restoreWidths = stubWidths({ bar: 260, slot: 60, button: 30 });
+    const store = new OptionBarStore();
+    render(<OptionBar store={store} />);
+    withSlots(store, ['snap', 'depth', 'display']);
+    fireEvent.click(screen.getByTestId('option-bar-overflow'));
+    const panel = screen.getByTestId('option-bar-overflow-panel');
+    fireEvent.keyDown(panel, { key: 'Escape', isComposing: true });
+    expect(panel).not.toHaveAttribute('hidden');
+    fireEvent.keyDown(panel, { key: 'Escape' });
+    expect(panel).toHaveAttribute('hidden');
+  });
+
   it('「≫」の中の部品の中身が縮めば、顔ぶれが同じでも帯へ戻す（B103。閉じた板は閉じたまま）', () => {
     // 読み取りが測っている間は 400px で、先頭から全部「≫」へ入る。切ると 0px になる。
     const widths: Record<string, number> = { readout: 400, display: 60, grid: 80 };

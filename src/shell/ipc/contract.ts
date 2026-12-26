@@ -189,7 +189,8 @@ export interface SaveRequest {
 
 /** 保存（アトミック書き込み）の結果。失敗を明示できるよう判別共用体にしている。 */
 export type SaveResponse =
-  // `backupFailed` は保存には成功したがバックアップ世代を作成できなかった場合に付く（B612）。
+  // `backupFailed` は保存には成功したがバックアップ世代を作成できなかった場合に付く（B612）。バックアップの無い
+  // ファイルへ上書きする前の複製（B889）に失敗した場合も含む。
   // 作成に成功した場合は付かない。
   | { readonly ok: true; readonly path: string; readonly backupFailed?: true }
   // 利用者が保存ダイアログを閉じた場合。エラーでも成功でもない。

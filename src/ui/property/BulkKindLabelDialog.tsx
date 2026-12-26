@@ -67,7 +67,8 @@ export function BulkKindLabelDialog(props: BulkKindLabelDialogProps): JSX.Elemen
         onKeyDown={onKeyDown}
       >
         <h3 className="impact-confirm-dialog__title">{PROPERTY_STRINGS.bulkKindTitle(count)}</h3>
-        <p className="impact-confirm-dialog__note">{PROPERTY_STRINGS.bulkKindHint}</p>
+        <p className="impact-confirm-dialog__message">{PROPERTY_STRINGS.bulkKindHint}</p>
+        <p className="impact-confirm-dialog__message">{PROPERTY_STRINGS.bulkKindEmptyNote}</p>
         <input
           type="text"
           data-testid="bulk-kind-input"
@@ -76,7 +77,6 @@ export function BulkKindLabelDialog(props: BulkKindLabelDialogProps): JSX.Elemen
           value={kindLabel}
           onChange={(e) => setKindLabel(e.target.value)}
         />
-        <p className="impact-confirm-dialog__note">{PROPERTY_STRINGS.bulkKindEmptyNote}</p>
         {deferred.busy && (
           <p
             className="impact-confirm-dialog__note"

@@ -36,6 +36,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 
+import { isImeComposingKey } from '../ime-composition';
 import { OPTION_BAR_STRINGS } from './strings';
 import type { OptionBarSlot, OptionBarState, OptionBarStore } from './option-bar';
 
@@ -370,7 +371,7 @@ export function OptionBar(props: OptionBarProps): JSX.Element {
       closeOverflow();
     };
     const onKeyDown = (e: KeyboardEvent): void => {
-      if (e.key !== 'Escape') return;
+      if (e.key !== 'Escape' || isImeComposingKey(e, false)) return;
       e.stopPropagation();
       e.preventDefault();
       closeOverflow();

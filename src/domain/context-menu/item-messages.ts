@@ -37,6 +37,7 @@ export const CONTEXT_MENU_ITEM_MESSAGES = {
     '結合には 2 つ以上の対象が必要です。結合する地物を追加してください。',
   disabledMergeTargetNotMarked:
     'この地物は対象に含まれていません。「対象に追加」で追加すると結合できます。',
+  disabledFeatureAlreadyHidden: 'すでにこの地物は個別に非表示になっています。地物一覧の表示ボタンで解除できます。',
   disabledEmphasisFromOtherAxis:
     'この地物は種別または深さの強調によって既に強調されているため、個別の強調・解除では表示が変わりません。［表示 ▾］の［強調をすべて解除］で解除してください。',
   disabledAnchorAlreadyAtThisYear:

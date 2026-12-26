@@ -160,6 +160,40 @@ describe('存続期間の［保存］で、上位領域が一部の年に存在�
     expect(app.text('app-can-undo')).toBe('1');
   });
 
+  it('開始年を元の終了年より新しくして終了年を外すと、保存した後に存在する年だけを言う', async () => {
+    const app = await opened('a', 1100, [
+      group('N', '国', [1000, 1200], [1400, undefined]),
+      leaf('a', '州 a', [1000, 1200, 'N']),
+      leaf('b', '州 b', [1400, undefined, 'N']),
+    ]);
+    await enterYear(app, 'a-0', 'start', 1300);
+    await app.click('anchor-interval-end-anchor-a-0-clear');
+    await app.click('save-button');
+    expect(linesOf(`${UNEND}-unend-parent`)).toEqual([
+      '上位領域「国」は1300年から1400年まで存在しないため、この期間中は最上位として扱われます',
+    ]);
+    await app.click(`${UNEND}-confirm`);
+    expect(existsIn(app, 'a', [1100, 1299, 1300, 1400])).toEqual([false, false, true, true]);
+    expect(existsIn(app, 'N', [1100, 1300, 1400])).toEqual([false, false, true]);
+  });
+
+  it('下位領域が戻らない期間も、保存した後に存在する年だけを言う', async () => {
+    const app = await opened('N', 1100, [
+      group('N', '国', [1000, undefined]),
+      leaf('a', '州 a', [1000, 1200, 'N'], [1200, undefined]),
+      leaf('b', '州 b', [1000, undefined, 'N']),
+    ]);
+    await enterYear(app, 'N-0', 'end', 1200);
+    await app.click('save-button');
+    await app.click(`${SAVE}-confirm`);
+    await enterYear(app, 'N-0', 'start', 1300);
+    await app.click('anchor-interval-end-anchor-N-0-clear');
+    await app.click('save-button');
+    expect(linesOf(`${UNEND}-unend-children`)).toEqual([
+      '下位領域「州 a」は1300年以降、最上位にあるため、この地物の配下には戻りません',
+    ]);
+  });
+
   it('延ばした期間の所属を選ぶ確認では、選んだ所属の結果を言い、選んだとおりに確定する', async () => {
     const app = await opened('a', 1200, [
       group('N', '国', [1000, undefined]),
