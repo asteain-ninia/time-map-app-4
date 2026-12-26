@@ -724,7 +724,7 @@ export function longEdgeViolationsIntroduced(
  */
 export function unalignedPoleViolations(before: DomainProject, after: DomainProject): RingHierarchyGateViolation[] {
   const calendar = getCalendar(after.settings.calendarId);
-  return unalignedPoleRings(before, after, calendar).map(({ feature, at, flat }) =>
+  return unalignedPoleRings(before, after).map(({ feature, at, flat }) =>
     gateViolation(feature, at, [], flat ? RING_BREAK.NoArea : RING_BREAK.PoleCorner, after.histories, calendar));
 }
 

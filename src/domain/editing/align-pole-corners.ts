@@ -50,21 +50,25 @@ const leafIn = (snapshot: AnchorSnapshot | undefined, id: FeatureId): LeafFeatur
   return found?.kind === FEATURE_KIND.Leaf ? found : undefined;
 };
 
-/** 編集の前の同じ年の面情報に、番号の並びも座標も同じ輪があるか。 */
-function untouched({ changed, feature, ring }: Pick<PoleRing, 'changed' | 'feature' | 'ring'>, calendar: Calendar): boolean {
-  const prior = snapshotAt(changed.priorHistory, changed.entry.start, calendar);
+/**
+ * 編集の前の同じ地物のどれかの歴史の錨に、番号の並びも座標も同じ輪があるか。年は比べない。存続期間を伸ばす編集は、同じ形を
+ * 編集の前に存在しなかった年へ写す。
+ */
+function untouched({ changed, feature, ring }: Pick<PoleRing, 'changed' | 'feature' | 'ring'>): boolean {
   const { vertices } = changed.entry.anchor.snapshot;
-  return leafIn(prior, feature.id)?.shape.rings.some((old) =>
+  const sameBodies = (old: Ring, prior: AnchorSnapshot): boolean =>
     old.vertexIds.length === ring.vertexIds.length &&
     old.vertexIds.every((id, i) => {
       if (id !== ring.vertexIds[i]) return false;
-      const [was, now] = [getVertex(prior!.vertices, id), getVertex(vertices, id)];
+      const [was, now] = [getVertex(prior.vertices, id), getVertex(vertices, id)];
       return was !== undefined && now !== undefined && vertexCoordKey(was.coordinate) === vertexCoordKey(now.coordinate);
-    })) ?? false;
+    });
+  return changed.priorHistory?.series.entries.some(({ anchor: { snapshot } }) =>
+    leafIn(snapshot, feature.id)?.shape.rings.some((old) => sameBodies(old, snapshot))) ?? false;
 }
 
 /** 確定で変わった、極に触れる普通の輪のうち、そろっていないもの。世界を一周する輪は極に触れないので見ない。 */
-function unalignedRings(before: DomainProject, after: DomainProject, calendar: Calendar): PoleRing[] {
+function unalignedRings(before: DomainProject, after: DomainProject): PoleRing[] {
   const out: PoleRing[] = [];
   for (const changed of changedAnchorEntries(before, after)) {
     const { features, vertices } = changed.entry.anchor.snapshot;
@@ -79,7 +83,7 @@ function unalignedRings(before: DomainProject, after: DomainProject, calendar: C
         const points = touches ? ringCoordinates(ring.vertexIds, vertices) : undefined;
         if (points === undefined) continue;
         const order = alignedOrder(points);
-        if (order === 'aligned' || untouched({ changed, feature, ring }, calendar)) continue;
+        if (order === 'aligned' || untouched({ changed, feature, ring })) continue;
         out.push({ changed, feature, ring, points, order });
       }
     }
@@ -199,10 +203,10 @@ function vertexIdsOf(
  * 読み込みでは、記録の無い `before` を渡して全部の記録をそろえる。
  */
 export function alignPoleCorners(before: DomainProject, after: DomainProject, calendar: Calendar): DomainProject {
-  const first = unalignedRings(before, after, calendar);
+  const first = unalignedRings(before, after);
   if (first.length === 0) return after;
   const base = withPolePointsPutBack(before, after, first, calendar);
-  const rings = base === after ? first : unalignedRings(before, base, calendar);
+  const rings = base === after ? first : unalignedRings(before, base);
 
   const slots = new Map<string, Slot>();
   const planned = new Map<AnchorEntry, Map<Ring, PlannedVertex[]>>();
@@ -268,9 +272,8 @@ export function alignPoleCorners(before: DomainProject, after: DomainProject, ca
 export function unalignedPoleRings(
   before: DomainProject,
   after: DomainProject,
-  calendar: Calendar,
 ): readonly { readonly feature: LeafFeature; readonly at: TimePoint; readonly flat: boolean }[] {
-  return unalignedRings(before, after, calendar).map(({ feature, changed, points }) => ({
+  return unalignedRings(before, after).map(({ feature, changed, points }) => ({
     feature, at: changed.entry.start, flat: points.filter((p) => !isPole(p)).length < 2 && new Set(points.filter(isPole).map((p) => p.lat)).size === 1,
   }));
 }

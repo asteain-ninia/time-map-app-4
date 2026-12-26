@@ -73,11 +73,13 @@ describe('頂点の移動で、1 周先の自分と重なる面は確定しな�
     expect(issues(rig.root)).toEqual([]);
   });
 
-  it('地図の下端まで下ろした面の、海岸と下端の頂点は今までどおり動かせる', () => {
+  it('地図の下端まで下ろした面の海岸の頂点は動かせる。下端の途中の頂点だけを上げる移動は、同じ経線を往復する幅の無い切れ込みになるので断る', () => {
     const rig = rigOf(POLAR, 0);
     rig.use(Y(100), TOOL_ID.EditVertex, 'A');
     expect(rig.drag([0, -70], [2, -66])).toBe('committed');
-    expect(rig.drag([90, -90], [92, -88])).toBe('committed');
+    const before = rig.root;
+    expect(rig.drag([90, -90], [92, -88])).toContain(SELF_CROSS);
+    expect(rig.root).toBe(before);
   });
 
   it('日付変更線をまたぐ面の頂点は今までどおり動かせる', () => {

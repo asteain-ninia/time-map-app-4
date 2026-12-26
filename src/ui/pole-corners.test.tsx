@@ -14,7 +14,7 @@ import { getVertex } from '../domain/vertex';
 import { resolveWorldArea } from '../domain/world-ring/recorded-shape';
 import { worldAreaDeg2 } from '../domain/world-ring/world-ring';
 
-import { createLiveAddBinding, createLiveShapeEditBinding } from './consistency-binding';
+import { createLiveAddBinding, createLiveShapeEditBinding, createVertexDeleteBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
 import { VanishApp, Y, aggOf, calendar, hist, issues, leafOf, preSave, project, reopen, verts, type EntrySpec } from './fixtures-vanish-shape';
 import { featureByIdAt, featuresAt, verticesAt } from './live-lookup';
@@ -169,10 +169,8 @@ describe('頂点の移動', () => {
       expect(idAt(opened, a, lon, 90)).toBe(idAt(opened, b, lon, 90));
     }
     sound(opened);
-    const bodies = ringOf(opened, 'A').map(([lon, lat]): [string, number, number] =>
-      [idAt(opened, 'A', lon, lat)!, ...(lon === 120 && lat === 60 ? [100, 50] as const : [lon, lat] as const)]);
-    const root = committed(moving(opened, 'A', bodies));
-    expect(root.histories[2]).toEqual(opened.histories[2]);
+    const root = committed(moving(opened, 'A', [['y', 100, 50]]));
+    expect(root.histories[2]).toBe(opened.histories[2]);
     expect(ringOf(root, 'A')).toEqual([[0, 60], [100, 50], [100, 90], [0, 90]]);
     expect(idAt(root, 'A', 100, 90)).toBe(idAt(root, 'B', 100, 90));
     expect(deg2(root, 'A') + deg2(root, 'B')).toBeCloseTo((100 * 70) / 2 + (140 * 70) / 2, 6);
@@ -188,11 +186,29 @@ describe('頂点の移動', () => {
   });
 });
 
+describe('操作の順番', () => {
+  it('隣の面を足してから後の年の境を動かしても、動かしてから足しても、同じ形で同じ頂点を共有する', () => {
+    const start = project([one('W', WEST)]);
+    const drag = (root: DomainRoot): DomainRoot => committed(moving(root, 'W', [['m', 45, 60]], 1500));
+    const added = (root: DomainRoot): DomainRoot => committed(adding(root, EAST, 'E'));
+    for (const root of [drag(added(start)), added(drag(start))]) {
+      expect(ringOf(root, 'E', 1000)).toEqual([[30, 60], [70, 60], [70, 90], [30, 90]]);
+      expect(ringOf(root, 'W', 1500)).toEqual([[0, 60], [45, 60], [45, 90], [0, 90]]);
+      expect(ringOf(root, 'E', 1500)).toEqual([[45, 60], [70, 60], [70, 90], [45, 90]]);
+      expect(idAt(root, 'E', 45, 90, 1500)).toBe(idAt(root, 'W', 45, 90, 1500));
+      sound(root);
+    }
+  });
+});
+
 describe('頂点の削除', () => {
   it('極の点だけの削除は形が変わらないので断り、隣の頂点の削除では極の点が次の隣の真上へ移る', () => {
     const five: Points = [['w', 0, 60], ['m', 30, 50], ['n', 40, 70], ['p', 40, 90], ['q', 0, 90]];
     const app = new VanishApp(project([one('W', five)]));
-    expect(app.deleteVertices('W', 1000, ['p']).status).toContain('rejected');
+    const alone = createVertexDeleteBinding(access(app.root)).startProcess(createEditProposal(asFeatureId('W'), Y(1000), {
+      feature: plain('W', five.filter(([id]) => id !== 'p')), vertices: [],
+    }));
+    expect(outcome(alone)).toContain('北極・南極の頂点の位置は隣の頂点の経度で決まる');
     expect(app.deleteVertices('W', 1000, ['n']).status).toBe('committed');
     expect(ringOf(app.root, 'W')).toEqual([[0, 60], [30, 50], [30, 90], [0, 90]]);
     sound(app.root);
@@ -239,6 +255,8 @@ describe('読み込み', () => {
     // もとから読めない面は、ほかの所の編集を断る理由にしない。
     const app = project([...unreadable.histories, one('B', [['x', 60, 0], ['y', 70, 0], ['z', 60, 10]])]);
     expect(outcome(moving(app, 'B', [['x', 60, 0], ['y', 72, 0], ['z', 60, 10]]))).toBe('committed');
+    // 形を変えずに、存在していなかった年へ伸ばす編集も同じ。
+    expect(new VanishApp(app).changeStart('A', 1000, 900)).toBe('committed');
   });
 });
 
