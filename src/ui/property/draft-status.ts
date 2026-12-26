@@ -45,10 +45,30 @@ export type DraftChangeGuard = (
     readonly keepDraftIfRefused?: boolean;
     /** 答えの時点の照合。偽なら入力を残し、`proceed` も走らせない。 */
     readonly validateBeforeDiscard?: () => boolean;
-    /** ［元の場所に戻る］と答えたときに 1 回だけ走る。 */
+    /** 入力を残し、`proceed` を走らせないと決まったときに 1 回だけ走る（［元の場所に戻る］と答えた・別の確認が既に開いていた）。 */
     readonly onKept?: (() => void) | undefined;
   },
 ) => boolean;
+
+/**
+ * 入力している地物が確定で存在しなくなるときも、入力を破棄する確認を出さない理由。
+ * `recordsDraft` は入力そのものを記録する操作、`discardApproved` は破棄してよいと既に答えた操作。
+ */
+export type DraftSettledReason = 'recordsDraft' | 'discardApproved';
+
+/** 記録した後に入力を片づける口と、その理由。片方だけは書けない。 */
+export type DraftFollowUp =
+  | { readonly onCommitted?: undefined; readonly draftSettled?: undefined }
+  | {
+      /** 記録したときだけ呼ぶ。重なりの解決の画面で確定したときも呼ぶ。 */
+      readonly onCommitted: () => void;
+      readonly draftSettled: DraftSettledReason;
+    };
+
+/** 破棄してよいと答えたときに渡る `discard` を、確定の受け口の形にする。答えていなければ空。 */
+export function discardFollowUp(discard: (() => void) | undefined): DraftFollowUp {
+  return discard === undefined ? {} : { onCommitted: discard, draftSettled: 'discardApproved' };
+}
 
 /** 選択を外す前の確認に預ける手。`proceed` が偽を返したら、入力も選択も残す。 */
 export type DeselectApproval = {

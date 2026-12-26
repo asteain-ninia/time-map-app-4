@@ -26,6 +26,7 @@ import { timePointKey } from '../domain/anchor-id';
 import type { FeatureId, VertexId } from '../domain/ids';
 import type { DomainRoot } from './consistency-context';
 import type { RecordAddCommit, RecordCommit } from './commit-ports';
+import type { DraftFollowUp } from './property/draft-status';
 import type { AskBeforeDraftOwnerVanishes } from './property/draft-vanish-guard';
 import { createSessionStore } from './state/store';
 import type { History } from '../domain/command/history';
@@ -60,7 +61,7 @@ import type {
  * `applyResolutionsWithProgress` adapter is already bound to the paused proposal, so the modal
  * is generic over the domain root only (it never sees the snapshot type).
  */
-export interface ConflictPending {
+interface PausedConflict {
   readonly pending: ConflictsPendingResult<DomainRoot>;
   /** ［適用］を区切って進める口。進んでいる間も［キャンセル］と Esc で取りやめられる（B490）。 */
   readonly applyResolutionsWithProgress: ApplyResolutionsWithProgress<DomainRoot>;
@@ -93,8 +94,6 @@ export interface ConflictPending {
   readonly resolvedNote?: (after: DomainRoot, done: string) => string;
   /** 確定した命令がもう自動配色を含むか（右サイドバーの［保存］。記録するときに合わせ直さない）。 */
   readonly recolored?: boolean;
-  /** 解決して確定したときだけ呼ぶ（右サイドバーの［保存］が、入力を確定済みとして扱い始める。B29）。 */
-  readonly onCommitted?: () => void;
   /**
    * 追加の保存の進み具合の間に頼まれて、行わなかった操作（B489）。ダイアログが閉じたら、適用でも
    * キャンセルでも、結果の文の後ろへ続けて言う。
@@ -149,6 +148,9 @@ export interface ConflictPending {
   readonly createdIds?: readonly FeatureId[];
 }
 
+/** 止まっている確定と、記録した後に右サイドバーの入力を片づける口。 */
+export type ConflictPending = PausedConflict & DraftFollowUp;
+
 /**
  * 適用を押した時点で基準を捕捉し、その後の変化だけを古い扱いにする口。
  * 重なりの解決の画面を開く入口の全部で使う（B468: この口が無いと、断られた選び方を覚える案内が出ない）。
@@ -182,7 +184,7 @@ export interface EditConflictArgs {
   readonly resolvedNote?: ConflictPending['resolvedNote'] | undefined;
 }
 
-export function editConflictPending(args: EditConflictArgs): ConflictPending {
+export function editConflictPending(args: EditConflictArgs): PausedConflict {
   const { pending, applyResolutionsWithProgress, captureCurrent, anchorTime, featureId, vertexRenames, movedVertexRenames, resolvedNote } = args;
   return {
     pending,
@@ -629,8 +631,8 @@ export function useConflictHandlers({
     (result: ProcessResult<DomainRoot>, answered: readonly Conflict[]) => {
       // 入力している地物が居なくなるなら、どの操作でも記録する前に聞く（B655・B737）。答えるまで道具は止めたままにし、
       // ［元の場所に戻る］なら確定を押す前へ戻す。先に戻すと、確定したときに、描いた点を捨てるかをもう 1 度聞く。
-      // 右サイドバーの［保存］は、入力そのものを記録するので聞かない。
-      if (result.status === PROCESS_STATUS.Committed && conflictState?.onCommitted === undefined) {
+      // 入力そのものを記録する操作と、破棄してよいと既に答えた操作では聞かない（`DraftSettledReason`）。
+      if (result.status === PROCESS_STATUS.Committed && conflictState?.draftSettled === undefined) {
         const before = store.getState().domain;
         const commit = (): boolean => {
           recordResolved(result, answered);

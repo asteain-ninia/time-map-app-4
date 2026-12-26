@@ -8,7 +8,7 @@
 
 import { atomicWrite, type AtomicWriteResult, type FsOps } from './atomic';
 import { runBackup, type BackupFsOps, type BackupResult } from './backup';
-import { buildTmapAsync, type Deflate, type TmapContents } from './tmap';
+import { buildTmapAsync, type Deflate, type SerializedTmap } from './tmap';
 
 /**
  * {@link saveTmap} の結果型。保存パイプライン自体は `cancelled` を返さない（キャンセル判定は
@@ -50,7 +50,7 @@ export interface SaveEnv {
 export async function saveTmap(
   env: SaveEnv,
   targetPath: string,
-  contents: TmapContents,
+  contents: SerializedTmap,
   maxGenerations: number,
   /**
    * 削除してはいけない世代の絶対パス（増分 8D の手直し）。
@@ -59,7 +59,7 @@ export async function saveTmap(
    */
   protectedPaths: ReadonlySet<string> = new Set(),
 ): Promise<SaveTmapResult> {
-  // 圧縮は別スレッドで実行し、メインプロセスのイベントループを止めない（B24）。JSON への変換と
+  // 圧縮は別スレッドで実行し、メインプロセスのイベントループを止めない（B24）。バイト列への変換と
   // ZIP の組み立ては同期処理である。
   // この関数は、同じ保存先への呼び出しが重なったときの順番を守らない。保存を 1 本ずつ並べるのは、
   // 唯一の呼び出し元であるレンダラーの保存の列（`src/ui/file-ops/bridge.ts` の `saveChain`）である。

@@ -46,6 +46,16 @@ describe('ほかの面を全部除いた土地に収まる円', () => {
     expect(openDiscDeg2(box(0, 0, 10, 10), [holed])).toBe(0);
   });
 
+  it('輪の無い片と、頂点の無い輪は、無いものとして読む', () => {
+    const cover = [box(50, 0, 51, 1)];
+    for (const empty of [[], [[]], [[], []], [[[]]]] as GeoMultiPolygon[]) {
+      expect(openDisc(empty, [])).toEqual({ deg2: 0, perimeter: 0 });
+      expect(openDisc(empty, cover)).toEqual({ deg2: 0, perimeter: openDisc([], cover).perimeter });
+      expect(openDisc(box(0, 0, 10, 10), [empty])).toEqual(openDisc(box(0, 0, 10, 10), []));
+      expect(openDisc([...box(0, 0, 10, 10), ...empty], cover)).toEqual(openDisc(box(0, 0, 10, 10), cover));
+    }
+  });
+
   it('輪の長さの合計は、離れたほかの面と穴の分も数える', () => {
     expect(openDisc(box(0, 0, 10, 10), [box(50, 0, 51, 1)]).perimeter).toBeCloseTo(44);
   });
