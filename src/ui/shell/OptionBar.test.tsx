@@ -128,6 +128,14 @@ describe('OptionBar — 5 区画の器（K-3）', () => {
     expect(screen.getByTestId('option-bar-stage')).toHaveTextContent('手順 2/3');
     expect(screen.getByTestId('option-bar-target')).toHaveTextContent('南ケナ州 → 上位領域: ?');
   });
+
+  it('B775: 対象の名前の全文が title にもある（欄に収まらない名前も、カーソルを載せれば読める）', () => {
+    const store = new OptionBarStore();
+    render(<OptionBar store={store} />);
+    const name = '北東の州 → 上位領域: ベータ';
+    act(() => store.setTarget('手順 3/3', name));
+    expect(screen.getByText(name)).toHaveAttribute('title', name);
+  });
 });
 
 describe('OptionBar — 道具が押し込んだ内容が出る', () => {

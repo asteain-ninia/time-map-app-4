@@ -19,6 +19,9 @@
 // 別名を持つ（T-1: 役割で維持する ―― 「追加の下書きの確認」と「分断線の下書きの確認」は
 // 別の役割で、検査はどちらが出ているかを見分けられる必要がある）。
 
+import { useEffect, useRef } from 'react';
+
+import { useModalKeydown } from '../a11y/index';
 import { isImeComposingKey } from '../ime-composition';
 import { DRAFT_DISCARD_STRINGS } from './strings';
 
@@ -126,6 +129,8 @@ export interface DraftDiscardConfirmProps {
   readonly reason: DiscardReason;
   /** 打ちかけの頂点の数（文言に出す）。 */
   readonly vertexCount: number;
+  /** 形を確定した後に失うものの文（`DRAFT_DISCARD_STRINGS.held`）。点を打っている間は渡さない。 */
+  readonly held?: string | undefined;
   readonly onKeep: () => void;
   readonly onDiscard: () => void;
 }
@@ -135,8 +140,15 @@ export interface DraftDiscardConfirmProps {
  * クリックが下の入力ブリッジに届く（上の注記 1）。
  */
 export function DraftDiscardConfirm(props: DraftDiscardConfirmProps): JSX.Element {
-  const { idPrefix, reason, vertexCount, onKeep, onDiscard } = props;
+  const { idPrefix, reason, vertexCount, held, onKeep, onDiscard } = props;
   const titleId = `${idPrefix}-confirm-title`;
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  // 閉じても、フォーカスを元の部品へ戻さない。戻すと、年の欄から表示した確認の後は Enter・Ctrl+Z・ショートカットが
+  // 年の欄に取られ、穴・飛び地では Enter が元のボタンや一覧の行をもう一度押す（B773）。
+  const onKeyDown = useModalKeydown(dialogRef, onKeep, false, false);
+  useEffect(() => {
+    dialogRef.current?.focus();
+  }, []);
   return (
     <div className="draft-discard-modal-root" data-testid={`${idPrefix}-confirm-root`}>
       <div className="draft-discard-backdrop" data-testid={`${idPrefix}-confirm-backdrop`} />
@@ -146,12 +158,18 @@ export function DraftDiscardConfirm(props: DraftDiscardConfirmProps): JSX.Elemen
         aria-modal="true"
         aria-labelledby={titleId}
         data-testid={`${idPrefix}-confirm`}
+        tabIndex={-1}
+        ref={dialogRef}
+        onKeyDown={(e) => {
+          // Esc はツールが受ける。確認を表示した理由で答えが変わるため（{@link DISCARD_REASON}）。
+          if (e.key !== 'Escape') onKeyDown(e);
+        }}
       >
         <h3 className="draft-discard-dialog__title" id={titleId}>
           {DRAFT_DISCARD_STRINGS.title}
         </h3>
         <p className="draft-discard-dialog__body">
-          {DRAFT_DISCARD_STRINGS.message(vertexCount, reason)}
+          {DRAFT_DISCARD_STRINGS.message(vertexCount, reason, held)}
         </p>
         <div className="draft-discard-dialog__footer">
           <button type="button" data-testid={`${idPrefix}-no`} onClick={onKeep}>
@@ -183,6 +201,7 @@ export interface DraftGuardBoard {
 export function DraftGuardConfirm(props: {
   readonly idPrefix: string;
   readonly guard: DraftGuardBoard;
+  readonly held?: string | undefined;
 }): JSX.Element | null {
   const { guard } = props;
   if (guard.pending === null) return null;
@@ -191,6 +210,7 @@ export function DraftGuardConfirm(props: {
       idPrefix={props.idPrefix}
       reason={guard.pending}
       vertexCount={guard.vertexCount}
+      held={props.held}
       onKeep={guard.keep}
       onDiscard={guard.discard}
     />

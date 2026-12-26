@@ -35,6 +35,7 @@ import {
   type ProcessResult,
 } from '../../domain/consistency/index';
 import type { SplitEditProposal } from '../../domain/knife/index';
+import { SPLIT_REJECT_TEXT } from '../../domain/knife/messages';
 import type { GeoMultiPolygon } from '../../domain/geometry/types';
 import type { Command } from '../../domain/command/command';
 import { EMPTY_COMMAND_RESULT } from '../../domain/command/result';
@@ -342,7 +343,75 @@ describe('KnifeToolController — target select → cut → confirm (受け入�
     fireEvent.click(screen.getByTestId('knife-confirm-cut'));
     // No modal; a rejection message is shown (FR-90 / FR-115).
     expect(screen.queryByTestId('knife-inheritor-dialog')).not.toBeInTheDocument();
-    expect(screen.getByTestId('knife-message').textContent).toContain('面を横切るように');
+    expect(screen.getByTestId('knife-message')).toHaveTextContent(SPLIT_REJECT_TEXT.doesNotPierce);
+    h.unmount();
+  });
+
+  // 端が面の中や境界の上にある線は、延長すれば面を横切る形でも分割できない（FR-90）。
+  it.each([
+    ['面の中で終わる', 5],
+    ['境界の上で終わる', 10],
+  ])('B772: %s分断線を断る文は、延長で足りるとは言わず、面の外で描き終えるよう案内する', (_name, endLat) => {
+    const h = mountKnife();
+    activateKnife(h.store);
+    clickInput(5, 5);
+    clickInput(5, -5);
+    clickInput(5, endLat);
+    fireEvent.click(screen.getByTestId('knife-confirm-cut'));
+    const text = screen.getByTestId('knife-message').textContent;
+    expect(text).not.toContain('延長');
+    expect(text).toContain('面の外で描き終えてください');
+    // 案内のとおり、面の外で描き終えると分割できる。
+    fireEvent.click(screen.getByTestId('knife-undo'));
+    clickInput(5, 15);
+    fireEvent.click(screen.getByTestId('knife-confirm-cut'));
+    expect(screen.getByTestId('knife-inheritor-dialog')).toBeInTheDocument();
+    h.unmount();
+  });
+
+  it('B771: 断られた後に分断線の点を追加するか 1 つ戻すと、前の線を断った文は消える', () => {
+    const h = mountKnife();
+    activateKnife(h.store);
+    clickInput(5, 5);
+    clickInput(5, -5);
+    clickInput(5, 5); // 面の中で終わる線
+    const refuse = (): void => {
+      fireEvent.click(screen.getByTestId('knife-confirm-cut'));
+      expect(screen.getByTestId('knife-message')).toHaveTextContent(SPLIT_REJECT_TEXT.doesNotPierce);
+    };
+    refuse();
+    fireEvent.click(screen.getByTestId('knife-undo'));
+    expect(screen.queryByTestId('knife-message')).not.toBeInTheDocument();
+    clickInput(5, 5);
+    refuse();
+    clickInput(5, 15); // 面の外まで描いた
+    expect(screen.queryByTestId('knife-message')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('knife-confirm-cut'));
+    expect(screen.getByTestId('knife-inheritor-dialog')).toBeInTheDocument();
+    h.unmount();
+  });
+
+  it('B771: 断られた後に最初の点の円をクリックして線を閉じても、前の線を断った文は消える', () => {
+    const h = mountKnife();
+    activateKnife(h.store);
+    clickInput(5, 5);
+    for (const [x, y] of [[2, 2], [8, 2], [8, 8]] as const) clickInput(x, y);
+    fireEvent.click(screen.getByTestId('knife-confirm-cut'));
+    expect(screen.getByTestId('knife-message')).toHaveTextContent(SPLIT_REJECT_TEXT.doesNotPierce);
+    clickInput(2, 2);
+    expect(screen.queryByTestId('knife-message')).not.toBeInTheDocument();
+    h.unmount();
+  });
+
+  it('B771: 断られた閉じた分断線は、地図をクリックしても変わらないので、断りの文も残る', () => {
+    const h = mountKnife();
+    activateKnife(h.store);
+    clickInput(5, 5);
+    for (const [x, y] of [[20, 20], [30, 20], [30, 30], [20, 20]] as const) clickInput(x, y);
+    fireEvent.click(screen.getByTestId('knife-confirm-cut'));
+    const refusal = screen.getByTestId('knife-message').textContent;
+    clickInput(40, 40);
+    expect(screen.getByTestId('knife-message').textContent).toBe(refusal);
     h.unmount();
   });
 });

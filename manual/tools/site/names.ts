@@ -3,7 +3,7 @@
 // 文言の表は `npm run ui-text:catalog` と同じ目録（`scripts/ui-text-catalog.ts` の `buildCatalog`）から
 // 引く。名前は **まるごと** 1 つの文に一致しなければならない（「分割」と「✂ 分割」はどちらも表に
 // あるが、「割」は無い）。照合のしかたは巡回との突き合わせ（`scripts/ui-text-tour-match.ts`）と同じ:
-// 決まった文はそのまま、埋め込みのある関数は型（〔年〕などの札を任意の文字にした正規表現）で当てる。
+// 決まった文はそのまま、埋め込みのある関数は型（〔年〕の札は年、ほかの札は任意の文字にした正規表現）で当てる。
 // 決まった文字のかな・漢字が 2 文字未満の型（「〔名前〕」だけ等）は何にでも当たるので使わない。
 
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -41,6 +41,9 @@ export interface NameIndex {
   readonly patterns: readonly RegExp[];
 }
 
+/** 〔年〕の札に入る文字。アプリの `formatTimePoint` の書き方（「1950年」「紀元前667年」「1200年5月3日」）。 */
+const YEAR = '(?:紀元前)?\\d+年(?:\\d+月(?:\\d+日)?)?';
+
 export function buildNameIndex(catalog: Pick<Catalog, 'entries'>): NameIndex {
   const literals = new Set<string>();
   const patterns: RegExp[] = [];
@@ -48,7 +51,7 @@ export function buildNameIndex(catalog: Pick<Catalog, 'entries'>): NameIndex {
     if (entry.kind === 'text' && entry.text !== null) literals.add(normalize(entry.text));
     for (const s of entry.samples) literals.add(normalize(s));
     if (entry.kind === 'function') {
-      const re = patternRegex(entry);
+      const re = patternRegex(entry, (label) => (label === '年' ? YEAR : null));
       if (re !== null) patterns.push(new RegExp(`^(?:${re.source})$`));
     }
   }

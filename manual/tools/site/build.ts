@@ -61,6 +61,8 @@ const SiteSchema = z.object({
   sampleListPage: z.string(),
   /** 録画についてのページ（`pages` のどれか）。見本のページの動画の下から指す。 */
   recordingPage: z.string(),
+  /** 自分で試すときの合わせ方（`pages` のどれかと、その中の印。`intro.html#try`）。見本のページから指す。 */
+  tryPage: z.string(),
   /** 操作の章の節の並び（`manual/site/` の中のファイル）。ページの元の `{{operations}}` に差し込む。 */
   operations: z.string().optional(),
   assets: z.array(z.string().regex(/^[a-z0-9-]+\.[a-z]+$/)),
@@ -89,10 +91,14 @@ export interface TimedStep {
   readonly text: string;
 }
 
+/** ダウンロードのファイル。`file` は見本のファイルの置き場からのパス。 */
+const DownloadSchema = z.object({ label: z.string().min(1), file: z.string().min(1) });
+
 /**
  * 操作の章の節（`manual/site/operations.json`）。文は素の文字で書く（HTML は書けない）。
  * 動画のある節は手順に動画の時刻を書く。動画を録れない節（OS の窓を通る操作）は、`noVideo` に理由を書き、
  * 本物の画面の静止画（`still`。`manual/dist/stills/` の物）を添えられる。
+ * `downloads` は、章の全部の節で使う練習用のファイル（ページの元の `{{operations-downloads}}` に差し込む）。
  */
 export const OperationsSchema = z.object({
   sections: z
@@ -127,6 +133,7 @@ export const OperationsSchema = z.object({
         }),
     )
     .min(1),
+  downloads: z.array(DownloadSchema),
 });
 export type Operations = z.infer<typeof OperationsSchema>;
 
@@ -162,8 +169,8 @@ export const SamplePageSchema = z.object({
   video: z.string().regex(/^[a-z0-9-]+$/),
   /** 操作の手順（時刻の指し方は `stepSchema`）。 */
   steps: z.array(stepSchema).min(1),
-  /** 前後のファイル。`file` は見本のファイルの置き場からのパス。 */
-  downloads: z.array(z.object({ label: z.string().min(1), file: z.string().min(1) })),
+  /** 前後のファイル。 */
+  downloads: z.array(DownloadSchema),
   /** ダウンロードが無いときに、その理由として出す文。 */
   downloadsNote: z.string().optional(),
   /**
@@ -347,17 +354,23 @@ export function renderOperations(
   return `<ul class="toc">\n${toc}\n</ul>\n${sections}`;
 }
 
-/** 見本 1 本のページの本文。動画とファイルのリンクはこのページ（`samples/<id>.html`）からの相対。 */
+/** ダウンロードのリンクの並び。`href` は、置くページからの相対。 */
+function renderDownloads(downloads: readonly { label: string; href: string }[]): string {
+  return `<ul>\n${downloads.map((d) => `<li><a href="${escapeHtml(d.href)}" download>${escapeHtml(d.label)}</a></li>`).join('\n')}\n</ul>`;
+}
+
+/** 見本 1 本のページの本文。動画とファイルとほかのページのリンクはこのページ（`samples/<id>.html`）からの相対。 */
 export function renderSampleBody(
   page: SamplePage,
   steps: readonly TimedStep[],
   downloads: readonly { label: string; href: string }[],
   recordingHref: string,
+  tryHref: string,
 ): string {
   const files =
     downloads.length === 0
       ? `<p>${escapeHtml(page.downloadsNote ?? 'この見本には、ダウンロードできるファイルはありません。')}</p>`
-      : `<ul>\n${downloads.map((d) => `<li><a href="${escapeHtml(d.href)}" download>${escapeHtml(d.label)}</a></li>`).join('\n')}\n</ul>`;
+      : renderDownloads(downloads);
   const sources = page.sources
     .map((s) => {
       const link =
@@ -376,6 +389,7 @@ ${paragraphs(page.summary)}
 <section>
 <h2>開始時の状態</h2>
 ${paragraphs(page.start)}
+<p>ダウンロードしたファイルを開いた直後は、年・地図の位置・編集ロックがこの状態と異なることがあります。合わせ方は「<a href="${escapeHtml(tryHref)}">自分で試すとき</a>」を参照してください。</p>
 </section>
 <section>
 <h2>動画</h2>
@@ -562,6 +576,16 @@ function buildInto(input: BuildInput, outDir: string): BuildResult {
     copyInto(outDir, `stills/${file}`, still, written);
   };
 
+  /** 見本のファイルを `files/<置き場>/` へ写し、サイトの根からのパスを返す。 */
+  const copyDownloads = (items: readonly { label: string; file: string }[], dir: string, where: string): { label: string; rel: string }[] =>
+    items.map((d) => {
+      const from = join(input.sampleFilesDir, d.file);
+      if (!existsSync(from) || !statSync(from).isFile()) throw new Error(`${where}のファイルがありません: ${from}`);
+      const rel = `files/${dir}/${basename(d.file)}`;
+      copyInto(outDir, rel, from, written);
+      return { label: d.label, rel };
+    });
+
   // 操作の章: 節の動画と静止画を写し、本文を `{{operations}}` に差し込む（ページはサイトの根に置く）。
   if (site.operations !== undefined) {
     const ops = readJson(join(input.siteDir, site.operations), OperationsSchema);
@@ -577,6 +601,9 @@ function buildInto(input: BuildInput, outDir: string): BuildResult {
         copyStill(s.still.file, `操作の章の節 ${s.id}`);
       }
     }
+    values['operations-downloads'] = renderDownloads(
+      copyDownloads(ops.downloads, 'operations', '操作の章').map((d) => ({ label: d.label, href: d.rel })),
+    );
     values['operations'] = renderOperations(ops, sectionSteps, site.recordingPage);
   }
 
@@ -609,20 +636,14 @@ function buildInto(input: BuildInput, outDir: string): BuildResult {
     if (!existsSync(video)) throw new Error(`見本 ${dir} の動画がありません: ${video}`);
     copyInto(outDir, `videos/${page.video}.webm`, video, written);
     const steps = timed(page.steps, page.video, `見本 ${dir}`);
-    const downloads = page.downloads.map((d) => {
-      const from = join(input.sampleFilesDir, d.file);
-      if (!existsSync(from) || !statSync(from).isFile()) throw new Error(`見本 ${dir} のファイルがありません: ${from}`);
-      const rel = `files/${dir}/${basename(d.file)}`;
-      copyInto(outDir, rel, from, written);
-      return { label: d.label, href: relativeHref(path, rel) };
-    });
+    const downloads = copyDownloads(page.downloads, dir, `見本 ${dir} `).map((d) => ({ label: d.label, href: relativeHref(path, d.rel) }));
     const html = renderLayout({
       siteTitle: site.title,
       pageTitle: page.title,
       path,
       nav,
       current: listPage,
-      body: renderSampleBody(page, steps, downloads, relativeHref(path, site.recordingPage)),
+      body: renderSampleBody(page, steps, downloads, relativeHref(path, site.recordingPage), relativeHref(path, site.tryPage)),
       prev: { file: listPage, label: '見本の一覧' },
       next: null,
       stamp: input.stamp,
