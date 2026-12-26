@@ -9,6 +9,7 @@ import { defaultDirectDomainName } from '../../domain/promotion/direct-domain';
 import { parentLookAt } from '../../domain/promotion/direct-domain-follow';
 import { directDomainTemplateAt } from '../../domain/promotion/materialize-over-time';
 import type { ParentDecision } from '../../domain/affiliation/decision';
+import { aggregatesGoneBetween } from '../../domain/affiliation/interval-edit';
 import { PREVIEW_AGGREGATE_NAME, PREVIEW_DIRECT_DOMAIN_NAME, type ReparentCommitOptions, type RecordPreviewPresentation } from './preview-decision';
 import { maybeComposeAutoRecolor } from '../coloring/recolor-binding';
 import { reparentOutcome } from './outcome-preview';
@@ -50,6 +51,9 @@ export function affiliationRecordPresentation(
       ? {name:featureDisplayName(template),named:true}:{name:followingName,named:false};
     roles.set(roleKey(d.owner,d.at),{defaultLook,givenDefault:defaultDirectDomainName(parentAtStart),followingName});
   }
+  // どの年にも存在しなくなり、記録も無くなる集約地物は、ダイアログの別の文が言う（`carry-notice.ts` の `nowhereLines`）。
+  const vanished=new Set(aggregatesGoneBetween(before.histories,structural.histories,null,calendar)
+    .flatMap(c=>c.whole ? [c.featureId] : []));
   const records=(decision:ParentDecision,options:ReparentCommitOptions)=>{
     const names=new Map<FeatureId,string>();
     let current=decision;
@@ -70,7 +74,7 @@ export function affiliationRecordPresentation(
       }
       return actualLook(feature,owner);
     };
-    const structuralChanges = classify(first,look);
+    const structuralChanges = classify(first,look).filter(c=>c.kind!=='removed' || !vanished.has(c.owner));
     const added = new Set(structuralChanges.filter(c=>c.kind==='added').map(c=>roleKey(c.owner,c.at)));
     // 新設された錨の色がその確定の配色で変わっても、一つの記録を二度数えない。
     const colorChanges = classify(second,look,true)

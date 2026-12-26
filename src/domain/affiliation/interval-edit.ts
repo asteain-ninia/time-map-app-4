@@ -76,6 +76,7 @@ import {
 } from './direct-domain-records';
 import { dissolvedStayIn, endHereAt } from './dissolved-direct-domain';
 import { parentCycleByIntervalEdit } from './interval-parent-cycle';
+import { lostDirectDomainInputs, type LostDirectDomainInputs } from './direct-domain-inputs';
 import { settleLeafParentsAfterIntervalEdit } from './leaf-parent-settle';
 import {
   boundariesOf,
@@ -1180,6 +1181,8 @@ export interface EndingPlan {
   readonly trimmedLaterRecords: number;
   /** 下位領域を全て失って、その年から存在しなくなる集約地物（1-1）。 */
   readonly cascaded: readonly CascadedEnd[];
+  /** 上位領域が 1 枚の面に戻る年に無くなる、利用者が直轄領に付けた名前・色など（B380）。 */
+  readonly lostDirectDomainInputs: readonly LostDirectDomainInputs[];
   /**
    * 一緒に終わる後ろの記録の中にあった **別の上位領域への所属**（4 回目 #2。その上位領域は下位
    * 領域を 1 件失う）。`from` はその所属が始まっていた年。
@@ -1426,6 +1429,7 @@ export function planEnding(
     reappearsAt: reappears === undefined ? null : reappears.start,
     trimmedLaterRecords,
     cascaded: result.cascaded,
+    lostDirectDomainInputs: lostDirectDomainInputs(histories, result.histories, calendar),
     laterAffiliations: [...laterParents].map(([parentId, from]) => ({ parentId, from })),
     laterChildren,
     returningLaterChildCount: [...laterOnly].filter((id) => returning.has(id)).length,

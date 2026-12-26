@@ -17,7 +17,7 @@ import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 import { createVertex, type Vertex } from '../vertex';
 
-import { moveMergeRecords, planMergeEmptiedParents } from './moved-records';
+import { moveMergeRecords, planMergeParentChanges } from './moved-records';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -173,7 +173,7 @@ describe('moveMergeRecords: 解散の年の直轄領', () => {
   });
 });
 
-describe('planMergeEmptiedParents: 予告', () => {
+describe('planMergeParentChanges: 予告', () => {
   it('末端地物どうしを結んで結果を最上位に置くと、元の上位領域が合体の年から存在しなくなる', () => {
     const a = leafTile('A', 0, 0, 10, 10, 'P');
     const b = leafTile('B', 10, 0, 10, 10, 'P', [a]);
@@ -182,12 +182,12 @@ describe('planMergeEmptiedParents: 予告', () => {
       own('B', [[0, b.feature, b.vertices]]),
       own('P', [[0, aggregate('P'), []]]),
     ];
-    const plan = planMergeEmptiedParents(
+    const plan = planMergeParentChanges(
       histories,
       { targetIds: [fid('A'), fid('B')], endingIds: [fid('A'), fid('B')], gainingId: undefined },
       Y(50),
       calendar,
-    );
+    ).emptied;
     expect(plan).toEqual([
       { featureId: fid('P'), emptiedAtStart: true, lost: [{ start: Y(50), end: null }], returns: [] },
     ]);
@@ -201,12 +201,12 @@ describe('planMergeEmptiedParents: 予告', () => {
       own('B', [[0, b.feature, b.vertices, 60]]),
       own('P', [[0, aggregate('P'), []]]),
     ];
-    const plan = planMergeEmptiedParents(
+    const plan = planMergeParentChanges(
       histories,
       { targetIds: [fid('A'), fid('B')], endingIds: [fid('A'), fid('B')], gainingId: fid('P') },
       Y(50),
       calendar,
-    );
+    ).emptied;
     expect(plan).toEqual([]);
   });
 
@@ -223,12 +223,12 @@ describe('planMergeEmptiedParents: 予告', () => {
       own('P', [[0, aggregate('P'), []]]),
       own('G', [[0, aggregate('G'), []]]),
     ];
-    const plan = planMergeEmptiedParents(
+    const plan = planMergeParentChanges(
       histories,
       { targetIds: [fid('A'), fid('B')], endingIds: [fid('A'), fid('B')], gainingId: fid('G') },
       Y(50),
       calendar,
-    );
+    ).emptied;
     expect(plan).toEqual([
       { featureId: fid('P'), emptiedAtStart: true, lost: [{ start: Y(50), end: null }], returns: [] },
     ]);
@@ -245,19 +245,19 @@ describe('planMergeEmptiedParents: 予告', () => {
       own('A', [[0, aggregate('A', 'P'), []]]),
       own('P', [[0, aggregate('P'), []]]),
     ];
-    const plan = planMergeEmptiedParents(
+    const plan = planMergeParentChanges(
       histories,
       { targetIds: [fid('A'), fid('B')], endingIds: [fid('A')], gainingId: undefined },
       Y(50),
       calendar,
-    );
+    ).emptied;
     expect(plan).toEqual([
       { featureId: fid('P'), emptiedAtStart: true, lost: [{ start: Y(50), end: null }], returns: [] },
     ]);
   });
 });
 
-describe('planMergeEmptiedParents: 結果地物の代わりの記録', () => {
+describe('planMergeParentChanges: 結果地物の代わりの記録', () => {
   it('集約地物の記録が終わっても下位領域が続く合体では、置き場の上位領域は存在しなくならない', () => {
     const a1 = leafTile('A1', 0, 0, 10, 10, 'A');
     const b1 = leafTile('B1', 10, 0, 10, 10, 'B', [a1]);
@@ -268,12 +268,12 @@ describe('planMergeEmptiedParents: 結果地物の代わりの記録', () => {
       own('B', [[0, aggregate('B', 'P'), [], 60]]),
       own('P', [[0, aggregate('P'), []]]),
     ];
-    const plan = planMergeEmptiedParents(
+    const plan = planMergeParentChanges(
       histories,
       { targetIds: [fid('A'), fid('B')], endingIds: [fid('A'), fid('B')], gainingId: fid('P') },
       Y(50),
       calendar,
-    );
+    ).emptied;
     expect(plan).toEqual([]);
   });
 
@@ -303,7 +303,7 @@ describe('planMergeEmptiedParents: 結果地物の代わりの記録', () => {
             : [own('B', [[0, b.feature, b.vertices, 60]])]),
           own('P', [[0, aggregate('P'), []]]),
         ];
-        const plan = planMergeEmptiedParents(
+        const plan = planMergeParentChanges(
           histories,
           {
             targetIds: [fid('A'), fid('B')],
@@ -312,7 +312,7 @@ describe('planMergeEmptiedParents: 結果地物の代わりの記録', () => {
           },
           Y(50),
           calendar,
-        );
+        ).emptied;
         expect(plan).toEqual([]);
       });
 });

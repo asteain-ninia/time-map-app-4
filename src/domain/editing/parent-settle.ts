@@ -47,22 +47,28 @@ export function cutEmptiedParents(
   return out;
 }
 
+/** 集約地物 1 件の、記録を切る区間（{@link planAbsentYearCuts}）。 */
+export interface AbsentYearCut {
+  readonly featureId: FeatureId;
+  readonly cuts: readonly TimeInterval[];
+}
+
 /**
- * 1 枚の面（末端地物）の記録を持つ `underId` を指す集約地物の記録のうち、その集約地物が存在しない年の分を切る。残すと、
+ * 1 枚の面（末端地物）の記録を持つ `underId` を指す集約地物の記録のうち、その集約地物が存在しない年の分を切る計画。残すと、
  * 直轄領の作り替え（`tryMaterializeDirectDomainOverTime`）が記録で下位領域を数えるので、存在しない集約地物のために、その年の
  * 1 枚の面を集約地物 ＋ 直轄領に作り替えてしまう。
  *
  * 切るのは、`underId` がその年に 1 枚の面のまま残る分だけ。直轄領でない下位領域がほかに存在する年は、`underId` はどのみち
  * 集約地物になるので、記録を残す（後で下位領域が戻れば、そこに存在する）。確定の前の記録 `before` でも存在せず、`underId` を
  * 指していた年の分も残す（この確定が触っていない記録）。前から存在しない年でも、この確定で `underId` の下へ移した分は切る。
- * 切るものが無ければ `histories` を返す。純粋。
+ * 確定と、合体（結合）のダイアログの予告（`merge/moved-records.ts`）が使う。純粋。
  */
-function cutAbsentYearsUnderLeaf(
+export function planAbsentYearCuts(
   before: readonly FeatureHistory[],
   histories: readonly FeatureHistory[],
   underId: FeatureId,
   calendar: Calendar,
-): readonly FeatureHistory[] {
+): readonly AbsentYearCut[] {
   const index = existenceIndexOf(histories, calendar);
   const was = existenceIndexOf(before, calendar);
   const pointing = new Map<FeatureId, TimeInterval[]>();
@@ -71,30 +77,41 @@ function cutAbsentYearsUnderLeaf(
     if (span.kind === FEATURE_KIND.Aggregate) pointing.set(childId, [...(pointing.get(childId) ?? []), span.interval]);
     else if (span.directDomainOf === undefined) occupied.push(span.interval);
   }
-  if (pointing.size === 0) return histories;
+  if (pointing.size === 0) return [];
   for (const [id, spans] of pointing) {
     occupied.push(...intersectIntervals(mergeIntervals(spans, calendar), existenceIntervals(index, id), calendar));
   }
   const leafYears = (index.spansOf.get(underId) ?? []).flatMap((s) => (s.kind === FEATURE_KIND.Leaf ? [s.interval] : []));
   const staysLeaf = subtractIntervals(mergeIntervals(leafYears, calendar), mergeIntervals(occupied, calendar), calendar);
-  if (staysLeaf.length === 0) return histories;
+  if (staysLeaf.length === 0) return [];
 
-  let out = histories;
-  for (const [id, spans] of pointing) {
+  return [...pointing].flatMap(([id, spans]) => {
     const pointedBefore = (was.spansOf.get(id) ?? []).flatMap((s) =>
       s.kind === FEATURE_KIND.Aggregate && s.parentId === underId ? [s.interval] : [],
     );
     const untouched = subtractIntervals(mergeIntervals(pointedBefore, calendar), existenceIntervals(was, id), calendar);
     const absent = subtractIntervals(mergeIntervals(spans, calendar), existenceIntervals(index, id), calendar);
     const cuts = subtractIntervals(intersectIntervals(staysLeaf, absent, calendar), untouched, calendar);
-    if (cuts.length === 0) continue;
-    out = out.flatMap((h) => {
-      if (h.featureId !== id) return [h];
-      const series = cutOwnedSeries(h.series, id, cuts, calendar);
-      return series === undefined ? [] : [{ featureId: id, series }];
-    });
-  }
-  return out;
+    return cuts.length === 0 ? [] : [{ featureId: id, cuts }];
+  });
+}
+
+/** {@link planAbsentYearCuts} の計画どおりに記録を切る。切るものが無ければ `histories` を返す。純粋。 */
+function cutAbsentYearsUnderLeaf(
+  before: readonly FeatureHistory[],
+  histories: readonly FeatureHistory[],
+  underId: FeatureId,
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  return planAbsentYearCuts(before, histories, underId, calendar).reduce(
+    (out, { featureId, cuts }) =>
+      out.flatMap((h) => {
+        if (h.featureId !== featureId) return [h];
+        const series = cutOwnedSeries(h.series, featureId, cuts, calendar);
+        return series === undefined ? [] : [{ featureId, series }];
+      }),
+    histories,
+  );
 }
 
 /** {@link materializeDestinationDirectDomain} の渡し方。 */

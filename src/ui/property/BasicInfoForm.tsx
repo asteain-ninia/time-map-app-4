@@ -25,7 +25,7 @@ import { DECORATIVE_OPEN_END_YEAR } from '../../domain/attributes';
 import type { Feature } from '../../domain/feature';
 import { OUTLINE_KIND, type OutlineState } from '../../domain/world-ring/circling-shape';
 
-import type { PaletteThemeId } from '../../domain/coloring';
+import { usesAreaStyle, type PaletteThemeId } from '../../domain/coloring';
 
 import { useImeComposition } from '../ime-composition';
 import type { PropertyEditValues } from './contracts';
@@ -258,6 +258,8 @@ export function BasicInfoForm(props: BasicInfoFormProps): JSX.Element {
     () => props.paletteThemes ?? [feature.color.paletteTheme],
     [props.paletteThemes, feature.color.paletteTheme],
   );
+  // 点情報・線情報では、変えても地図に反映されない欄（境界色・自動配色・パレット）を出さない（B586）。
+  const areaStyle = usesAreaStyle(feature.kind);
   return (
     <section className="basic-info" data-testid="basic-info" data-text-history-key={props.textHistoryKey}>
       <h3>{PROPERTY_STRINGS.basicInfoTitle}</h3>
@@ -467,6 +469,7 @@ export function BasicInfoForm(props: BasicInfoFormProps): JSX.Element {
       */}
       <StyleSection
         values={styleValuesFromDraft(draft)}
+        areaStyle={areaStyle}
         paletteThemes={paletteThemes}
         sectionEnabled={editable}
         onChange={(raw) => {
@@ -492,20 +495,22 @@ export function BasicInfoForm(props: BasicInfoFormProps): JSX.Element {
         }}
       />
 
-      <fieldset className="basic-info__colors" disabled={!editable}>
-        <legend>{PROPERTY_STRINGS.colorSectionTitle}</legend>
+      {areaStyle && (
+        <fieldset className="basic-info__colors" disabled={!editable}>
+          <legend>{PROPERTY_STRINGS.colorSectionTitle}</legend>
 
-        <label className="basic-info__field">
-          <span>{PROPERTY_STRINGS.borderColorLabel}</span>
-          <input
-            type="text"
-            aria-label={PROPERTY_STRINGS.borderColorLabel}
-            value={draft.borderColor}
-            disabled={!editable}
-            onChange={(e) => onChange({ borderColor: e.target.value })}
-          />
-        </label>
-      </fieldset>
+          <label className="basic-info__field">
+            <span>{PROPERTY_STRINGS.borderColorLabel}</span>
+            <input
+              type="text"
+              aria-label={PROPERTY_STRINGS.borderColorLabel}
+              value={draft.borderColor}
+              disabled={!editable}
+              onChange={(e) => onChange({ borderColor: e.target.value })}
+            />
+          </label>
+        </fieldset>
+      )}
 
       {/*
         飾りの開始年／終了年（裁定 §N-5 の (A)）。**値は残す**（U-28「詳細パネルには
