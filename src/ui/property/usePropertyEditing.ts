@@ -103,13 +103,13 @@ function cascadedOthers(
 }
 
 /** {@link IntervalCommitHandlers} に、重なりの解決を通らずに記録したときの受け口を足したもの。 */
-export interface HostIntervalCommitHandlers extends IntervalCommitHandlers {
+export type HostIntervalCommitHandlers = IntervalCommitHandlers & {
   /**
    * 重なりの解決で止まらずに記録した。`onCommitted` の後に呼ぶ。重なりの解決で確定したときの文はその画面の側が
    * 出すので、「この年で終了する」は自分の成功の文をここでだけ出す。
    */
   readonly onRecorded?: () => void;
-}
+};
 
 /**
  * 合成ルートが持つ存続期間の編集の口（B131）。戻り値は、呼んだ実行の中で記録まで済んだか。断り・計算の途中・
@@ -642,7 +642,7 @@ export function useAnchorIntervalDispatch({
       handlers: HostIntervalCommitHandlers,
       edited?: ReturnType<typeof editRecordSteps>,
     ): boolean => refusingOnThrow(handlers.onRefused, () => {
-      const { onCommitted, onRecorded, onRefused } = handlers;
+      const { onCommitted, draftSettled, onRecorded, onRefused } = handlers;
       const root = store.getState().domain;
       const [{ featureId }] = steps as [(typeof steps)[number]];
       // 手続きの断り: 読み込みの間（B120）と、共有頂点の座標の食い違い（B131）。状態行でも言う。
@@ -754,7 +754,7 @@ export function useAnchorIntervalDispatch({
               const created = anchorCreatedText(input);
               return `${done}${created === null ? '' : `${created}${SENTENCE_END}`}${cascade ?? ''}`;
             },
-            ...(onCommitted === undefined ? {} : { onCommitted }),
+            ...(onCommitted === undefined ? {} : { onCommitted, draftSettled }),
           });
           return false;
         }
@@ -801,6 +801,7 @@ export function useAnchorIntervalDispatch({
             draftOwner,
             (discard) => commitSteps([intent], {
               onCommitted: discard,
+              draftSettled: 'discardApproved',
               onRefused: (message) => statusMessageStore.failure(message),
             }),
             {

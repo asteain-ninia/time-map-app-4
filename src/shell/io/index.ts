@@ -14,6 +14,7 @@ export {
   countManifestFeatures,
   type Deflate,
   type TmapContents,
+  type SerializedTmap,
   type ExtractedTmap,
   type ReadTmapResult,
 } from './tmap';
