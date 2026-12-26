@@ -144,6 +144,7 @@ describe('世界を一周する輪郭を持つ面の穴あけ', () => {
     ['1 周より長く、自分の土地に重なる範囲', face('A', CAP),
       [...[0, 100, 200, 300, 400].map((lon) => [lon, 65] as const), ...[400, 300, 200, 100, 0].map((lon) => [lon, 75] as const)], DRILL_REJECT.SelfIntersecting],
     ['ちょうど 180 度の辺を持つ範囲', face('A', CAP), [[0, 65], [180, 65], [90, 75]], DRILL_REJECT.DrawnLongEdge],
+    ['幅がちょうど 180 度の範囲', face('A', CAP), [[-90, 70], [90, 70], [90, 80], [-90, 80]], DRILL_REJECT.DrawnLongEdge],
     ['両側が一周する土地の、一周の穴をまたぐ範囲', face('A', ...BAND), box(10, 50, 30, 70).at, DRILL_REJECT.NotContained],
     ['一周の穴の中の範囲', face('A', ...BAND), INSIDE, DRILL_REJECT.NotContained],
     ['極へ斜めの辺で触れる範囲', face('A', CAP), [[10, 70], [20, 70], [15, 90]], DRILL_REJECT.WorldCircling],
