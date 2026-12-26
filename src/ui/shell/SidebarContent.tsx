@@ -27,7 +27,7 @@ import { useCallback, useMemo } from 'react';
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
-import type { AnchorSeries } from '../../domain/anchor-series';
+import { resolveAt, type AnchorSeries } from '../../domain/anchor-series';
 import {
   FEATURE_KIND,
   featureDisplayName,
@@ -37,6 +37,7 @@ import {
 import { createGeoParams, type GeoParams } from '../../domain/geo/geo-params';
 import { lineLengthKm, multiPolygonAreaKm2 } from '../../domain/geo/geodesy';
 import { shapeCirclesWorld } from '../../domain/ring';
+import { outlineStateOf, type OutlineState } from '../../domain/world-ring/circling-shape';
 import { shapeAreaKm2 } from '../../domain/world-ring/recorded-shape';
 import { isMultiPolygonEmpty } from '../../domain/geometry/types';
 import { buildForest, directChildIds } from '../../domain/hierarchy/forest';
@@ -62,6 +63,7 @@ import type { LedgerCommandStore } from '../discovery/ledger-commands';
 import type { LedgerFilterFocusStore } from '../discovery/ledger-focus';
 import { resolveDisplayFor } from '../map/display-resolution-cache';
 import { vertexOwnersUnderFilter } from '../map/filtered-display';
+import type { OutlineEdit } from '../property/outline-text';
 import type { MoveTime, SessionStore } from '../state/store';
 import {
   PropertyPanel,
@@ -164,6 +166,8 @@ export interface SidebarContentDeps<S> {
   readonly onCreateAnchorHere?: (featureId: FeatureId) => void;
   /** 歴史の錨にほかの錨の項目を写す確認の画面を開く口。 */
   readonly onEditAnchorItems?: (featureId: FeatureId, anchorId: AnchorId) => void;
+  /** 面の輪郭を変える口（［反対側にする］［一周の輪郭に変換］）。 */
+  readonly onEditOutline?: (featureId: FeatureId, edit: OutlineEdit) => void;
   /**
    * 増分 7（設計書 §A.3 / §C.6 / G-3）。素性欄から所属変更へ入る 3 つの口、
    * 「この年で終了する」（削除の入口 A）、その断りの理由、
@@ -262,6 +266,7 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
     onDeleteFeature,
     onCreateAnchorHere,
     onEditAnchorItems,
+    onEditOutline,
     onParentPick,
     onParentCreate,
     onParentClear,
@@ -362,6 +367,7 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
       {...(onDeleteFeature ? { onDeleteFeature } : {})}
       {...(onCreateAnchorHere ? { onCreateAnchorHere } : {})}
       {...(onEditAnchorItems ? { onEditAnchorItems } : {})}
+      {...(onEditOutline ? { onEditOutline } : {})}
       {...(onParentPick ? { onParentPick } : {})}
       {...(onParentCreate ? { onParentCreate } : {})}
       {...(onParentClear ? { onParentClear } : {})}
@@ -530,6 +536,8 @@ function PropertyPanelHost<S>(props: {
   readonly onCreateAnchorHere?: (featureId: FeatureId) => void;
   /** 歴史の錨にほかの錨の項目を写す確認の画面を開く口。 */
   readonly onEditAnchorItems?: (featureId: FeatureId, anchorId: AnchorId) => void;
+  /** 面の輪郭を変える口（［反対側にする］［一周の輪郭に変換］）。 */
+  readonly onEditOutline?: (featureId: FeatureId, edit: OutlineEdit) => void;
   /**
    * 増分 7（設計書 §A.3 / §C.6 / G-3）。素性欄から所属変更へ入る 3 つの口、
    * 「この年で終了する」（削除の入口 A）、その断りの理由、
@@ -549,7 +557,7 @@ function PropertyPanelHost<S>(props: {
   readonly onAdvanceBundle?: () => void;
   readonly statusMessages?: StatusMessageStore;
 }): JSX.Element {
-  const { store, getRoot, getTime } = props;
+  const { store, getRoot, getTime, calendar } = props;
   // Subscribe to the pieces that must re-derive the shown area: the FR-109 geodesic
   // settings and the committed domain (a shape edit swaps the domain reference).
   const equatorLengthKm = useStore(store, (s) => s.projectSettings.equatorLengthKm);
@@ -689,6 +697,24 @@ function PropertyPanelHost<S>(props: {
     [getRoot, getTime, equatorLengthKm, flattening, domain, currentTime],
   );
 
+  /** 面の輪郭の種類（FR-07）。下位領域を持つ面は、地図に出るのが下位領域の形なので出さない。 */
+  const resolveOutline = useCallback(
+    (featureId: FeatureId): OutlineState | undefined => {
+      const [root, time] = [getRoot(), getTime()];
+      // 自分の歴史の錨だけを引く。ほとんどの面はここで終わるので、その年の全部の地物は集めない。
+      const series = root.histories.find((h) => h.featureId === featureId)?.series;
+      const governing = series && resolveAt(series, time, calendar);
+      if (governing?.kind !== 'present') return undefined;
+      const { features, vertices } = governing.entry.anchor.snapshot;
+      const feature = features.find((f) => f.id === featureId);
+      if (feature?.kind !== FEATURE_KIND.Leaf) return undefined;
+      const outline = outlineStateOf(feature.shape, (id) => getVertex(vertices, id)?.coordinate);
+      if (outline === null || directChildIds(buildForest(featuresAt(root, time)), featureId).length > 0) return undefined;
+      return outline;
+    },
+    [getRoot, getTime, calendar, domain, currentTime],
+  );
+
   return (
     <PropertyPanel<S>
       store={props.store}
@@ -699,11 +725,13 @@ function PropertyPanelHost<S>(props: {
       ownerLookup={ownerLookup}
       resolveAreaKm2={resolveAreaKm2}
       resolveLengthKm={resolveLengthKm}
+      resolveOutline={resolveOutline}
       {...(props.anchorIntervalDispatch ? { anchorIntervalDispatch: props.anchorIntervalDispatch } : {})}
       {...(props.onOpenDetail ? { onOpenDetail: props.onOpenDetail } : {})}
       {...(props.onDeleteFeature ? { onDeleteFeature: props.onDeleteFeature } : {})}
       {...(props.onCreateAnchorHere ? { onCreateAnchorHere: props.onCreateAnchorHere } : {})}
       {...(props.onEditAnchorItems ? { onEditAnchorItems: props.onEditAnchorItems } : {})}
+      {...(props.onEditOutline ? { onEditOutline: props.onEditOutline } : {})}
       {...(props.onParentPick ? { onParentPick: props.onParentPick } : {})}
       {...(props.onParentCreate ? { onParentCreate: props.onParentCreate } : {})}
       {...(props.onParentClear ? { onParentClear: props.onParentClear } : {})}

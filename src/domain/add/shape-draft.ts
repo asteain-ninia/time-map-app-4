@@ -17,8 +17,9 @@ import { ringHasNoArea, ringSelfIntersects } from '../geometry/predicates';
 import { ringOverlapsOwnWorldTurn } from '../geometry/ring-flaws';
 import type { GeoRing } from '../geometry/types';
 import type { PoleSide } from '../ring';
+import { CIRCLING_PROBLEM, circlingProblem } from '../world-ring/circling-draft';
 
-import { CIRCLING_PROBLEM, circlingProblem, readCircling } from './circling-draft';
+import { readCircling } from './circling-draft';
 import {
   ADD_TOOL_KIND,
   minVerticesFor,
@@ -179,7 +180,7 @@ function faceHasNoArea(vertices: readonly PlacedVertex[], ring: GeoRing): boolea
 export function confirmShape(session: AddSession): ConfirmResult {
   const circling = readCircling(session);
   if (circling !== null) {
-    const kind = circlingProblem(circling);
+    const kind = circlingProblem(circling.ring);
     return kind === null
       ? {
           status: CONFIRM_STATUS.Ok,

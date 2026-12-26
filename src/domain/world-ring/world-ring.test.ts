@@ -12,6 +12,7 @@ import {
   ordinaryRing,
   worldAreaDeg2,
   worldAreaKm2,
+  worldAreaLatRange,
   circlingLabelPoint,
   developedArea,
   worldPieceOutline,
@@ -29,6 +30,19 @@ const { Inside, Outside, Boundary } = POINT_LOCATION;
 
 /** 途中で経度が戻る入り江のある海岸線（北が土地）。経度 30〜60 度で、緯度 50〜55 度の海が東へ入り込む。 */
 const BAY = points([-150, 40], [-50, 45], [60, 40], [60, 50], [20, 50], [20, 55], [70, 55], [150, 40]);
+
+describe('面の緯度の範囲', () => {
+  it('一周の外周は土地の側の極まで、普通の外周は頂点までを範囲にする', () => {
+    const lake = ordinaryRing(points([0, 60], [10, 60], [5, 70]));
+    expect(worldAreaLatRange(land(circlingRing(BAY, 'north'), lake))).toEqual({ south: 40, north: 90 });
+    expect(worldAreaLatRange(land(circlingRing(BAY, 'south')))).toEqual({ south: -90, north: 55 });
+    expect(worldAreaLatRange(land(lake))).toEqual({ south: 60, north: 70 });
+  });
+
+  it('読めない輪があれば答えない', () => {
+    expect(worldAreaLatRange(land(circlingRing(points([0, 60], [0, 70]), 'north')))).toBeUndefined();
+  });
+});
 
 describe('一周の輪郭の道のり', () => {
   it('1 点は緯度の円、2 点は短いほうで進んだ向きのまま戻る。極にいちばん近い点から始まる', () => {

@@ -30,7 +30,7 @@ describe('ring-add draft (FR-22 / FR-78)', () => {
 
   it('first click freezes the mode; ≥3 vertices makes it confirmable', () => {
     let d = startDraft(TARGET);
-    d = placeFirstVertex(d, coord(10, 10), RING_ADD_MODE.Hole);
+    d = placeFirstVertex(d, coord(10, 10), { mode: RING_ADD_MODE.Hole, containerSide: null });
     expect(d.mode).toBe(RING_ADD_MODE.Hole);
     d = placeVertex(d, coord(20, 10));
     expect(canConfirm(d)).toBe(false); // 2 < MIN_RING_VERTICES
@@ -41,7 +41,7 @@ describe('ring-add draft (FR-22 / FR-78)', () => {
 
   it('undo removes the last vertex; undoing the last one clears the mode', () => {
     let d = startDraft(TARGET);
-    d = placeFirstVertex(d, coord(10, 10), RING_ADD_MODE.Enclave);
+    d = placeFirstVertex(d, coord(10, 10), { mode: RING_ADD_MODE.Enclave, containerSide: null });
     d = placeVertex(d, coord(20, 10));
     const r1 = undoVertex(d);
     expect(r1.kind).toBe(UNDO_RESULT.Removed);
@@ -84,7 +84,7 @@ describe('ring-add draft (FR-22 / FR-78)', () => {
 
   it('吸着先の頂点の控えは、配置した頂点と同じ順で持ち、戻すと一緒に戻る（B671）', () => {
     const share = { vertexId: vid('x'), bodyCoordinate: coord(20, 10) };
-    let d = placeFirstVertex(startDraft(TARGET), coord(10, 10), RING_ADD_MODE.Enclave);
+    let d = placeFirstVertex(startDraft(TARGET), coord(10, 10), { mode: RING_ADD_MODE.Enclave, containerSide: null });
     d = placeVertex(d, coord(20, 10), share);
     d = placeVertex(d, coord(20, 20));
     expect(d.shares).toEqual([null, share, null]);
@@ -96,7 +96,7 @@ describe('ring-add draft (FR-22 / FR-78)', () => {
 
   it('吸着の予告は、カーソルの位置と一緒に入れ替わり、まとめて捨てられる（B671）', () => {
     const snap = { coordinate: coord(20, 10), featureId: fid('N'), vertexId: vid('x') };
-    let d = placeFirstVertex(startDraft(TARGET), coord(10, 10), RING_ADD_MODE.Enclave);
+    let d = placeFirstVertex(startDraft(TARGET), coord(10, 10), { mode: RING_ADD_MODE.Enclave, containerSide: null });
     d = updatePreview(d, coord(19, 9), snap);
     expect(d.previewSnap).toEqual(snap);
     expect(updatePreview(d, coord(30, 30)).previewSnap).toBeNull();

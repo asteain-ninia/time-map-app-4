@@ -22,6 +22,9 @@
 import type { WorldCoordinate } from '../coordinate';
 import { placedShortWay } from '../geo/long-edge';
 import type { FeatureId, VertexId } from '../ids';
+import type { PoleSide } from '../ring';
+import { canCircleDraft, oppositeSide, readCirclingDraft } from '../world-ring/circling-draft';
+import type { CirclingRing } from '../world-ring/world-ring';
 import { RING_ADD_MODE, type RingAddMode } from './auto-mode';
 
 /** The minimum placed-vertex count a ring needs before it can confirm (FR-22). */
@@ -36,7 +39,10 @@ export const MIN_RING_VERTICES = 3;
  *   - `shares`: `vertices` と同じ長さ・同じ順で、その点が吸着した既存の頂点（吸着していなければ null）,
  *   - `preview`: cursor-follow preview point, null until first hover,
  *   - `previewSnap`: カーソルの位置で配置すると吸着する既存の頂点（無ければ null）,
- *   - `gridSnap`: the grid-snap on/off draft (FR-78).
+ *   - `gridSnap`: the grid-snap on/off draft (FR-78),
+ *   - `circledByUser`: 点が 1〜2 個の輪を、利用者が一周の輪郭と決めたか（FR-07）,
+ *   - `circlingSide`: 一周の輪郭の内側が広がる極の側。決まっていなければ null で、近い極の側になる,
+ *   - `containerSide`: 描く輪を入れる輪が一周の輪郭なら、その内側の極の側。描く輪も一周するなら同じ側になる。
  *
  * Created ONLY by {@link startDraft}; discarded ONLY by {@link resetDraft}.
  */
@@ -48,7 +54,13 @@ export interface RingAddDraft {
   readonly preview: WorldCoordinate | null;
   readonly previewSnap: RingPreviewSnap | null;
   readonly gridSnap: boolean;
+  readonly circledByUser: boolean;
+  readonly circlingSide: PoleSide | null;
+  readonly containerSide: PoleSide | null;
 }
+
+/** 頂点が 1 つも無いときの、一周の輪郭に関わる値。 */
+const NOT_CIRCLING = { circledByUser: false, circlingSide: null, containerSide: null } as const;
 
 /**
  * 配置した点が吸着した既存の頂点（FR-31）。確定すると、足す輪はこの頂点を採番し直さずにそのまま引く
@@ -90,6 +102,7 @@ export function startDraft(targetFeatureId: FeatureId, gridSnap = false): RingAd
     preview: null,
     previewSnap: null,
     gridSnap,
+    ...NOT_CIRCLING,
   };
 }
 
@@ -104,9 +117,15 @@ export function resetDraft(): null {
   return null;
 }
 
+/** 1 点目で決まること: 穴か飛び地かと、描く輪を入れる輪の、一周の内側の極の側（`commands.ts` の `ringPlacementAt`）。 */
+export interface RingPlacement {
+  readonly mode: RingAddMode;
+  readonly containerSide: PoleSide | null;
+}
+
 /**
- * Place the FIRST vertex, classifying the mode from `mode` (computed by the caller
- * via {@link classifyFirstClick} against the target face's shape at the current
+ * Place the FIRST vertex, classifying the mode from `placement` (computed by the caller
+ * via `ringPlacementAt` against the target face's shape at the current
  * time). Valid only when the draft has no vertices yet; placing the first vertex
  * is the moment the hole/enclave decision is frozen (FR-22). Returns a new draft
  * carrying that mode and the single vertex. `share` は、その点が吸着した既存の頂点（無ければ null）。
@@ -114,10 +133,10 @@ export function resetDraft(): null {
 export function placeFirstVertex(
   draft: RingAddDraft,
   coordinate: WorldCoordinate,
-  mode: RingAddMode,
+  { mode, containerSide }: RingPlacement,
   share: RingVertexShare | null = null,
 ): RingAddDraft {
-  return { ...draft, mode, vertices: [coordinate], shares: [share] };
+  return { ...draft, mode, containerSide, vertices: [coordinate], shares: [share] };
 }
 
 /**
@@ -135,7 +154,12 @@ export function placeVertex(
   share: RingVertexShare | null = null,
 ): RingAddDraft {
   if (draft.vertices.length === 0) {
-    return placeFirstVertex(draft, coordinate, draft.mode ?? RING_ADD_MODE.Enclave, share);
+    return placeFirstVertex(
+      draft,
+      coordinate,
+      { mode: draft.mode ?? RING_ADD_MODE.Enclave, containerSide: draft.containerSide },
+      share,
+    );
   }
   return {
     ...draft,
@@ -202,7 +226,7 @@ export function undoVertex(draft: RingAddDraft): UndoResult {
   const shares = draft.shares.slice(0, -1);
   const next: RingAddDraft =
     vertices.length === 0
-      ? { ...draft, vertices, shares, mode: null }
+      ? { ...draft, vertices, shares, mode: null, ...NOT_CIRCLING }
       : { ...draft, vertices, shares };
   return { kind: UNDO_RESULT.Removed, draft: next };
 }
@@ -210,8 +234,54 @@ export function undoVertex(draft: RingAddDraft): UndoResult {
 /**
  * Whether the draft has enough vertices to confirm a ring (FR-22 最低 3 点). Also
  * gates the render layer's closing line (only meaningful once a ring is closable).
+ * 利用者が一周と決めた輪は 1 点から確定できる（FR-07）。
  * Decided by length (教訓 5.18).
  */
 export function canConfirm(draft: RingAddDraft): boolean {
-  return draft.vertices.length >= MIN_RING_VERTICES;
+  return draft.vertices.length >= (draft.circledByUser ? 1 : MIN_RING_VERTICES);
+}
+
+// --- 世界を一周する輪郭（FR-07） -----------------------------------------------
+
+/** 世界を一周する穴・飛び地の輪郭。`vertices` と `shares` は同じ順で、記録する点の並び。 */
+export interface RingCircling {
+  readonly vertices: readonly WorldCoordinate[];
+  readonly shares: readonly (RingVertexShare | null)[];
+  readonly ring: CirclingRing;
+}
+
+/** 作図中の輪が世界を一周するなら、その輪郭。一周しなければ null。 */
+export function readRingCircling(draft: RingAddDraft): RingCircling | null {
+  const reading = readCirclingDraft(
+    {
+      vertices: draft.vertices.map((coordinate, i) => ({ coordinate, share: draft.shares[i] ?? null })),
+      circledByUser: draft.circledByUser,
+      circlingSide: draft.containerSide ?? draft.circlingSide,
+    },
+    (coordinate) => ({ coordinate, share: null }),
+  );
+  return reading === null
+    ? null
+    : {
+        vertices: reading.vertices.map((v) => v.coordinate),
+        shares: reading.vertices.map((v) => v.share),
+        ring: reading.ring,
+      };
+}
+
+/** 利用者が一周と決めた輪にする。決められるのは頂点が 1〜2 個の間だけで、ほかはそのまま返す。 */
+export const circleRing = (draft: RingAddDraft): RingAddDraft =>
+  canCircleDraft(draft) ? { ...draft, circledByUser: true } : draft;
+
+/**
+ * 一周の輪郭の内側にする極の側を入れ替えられるか。一周の輪郭の中に描く輪は、反対の側では入れる輪の外へ広がるので、
+ * 側が 1 つに決まる。入れ替えられるのは、どの一周の輪郭の中にも無い飛び地だけである。
+ */
+export const canFlipRingSide = (draft: RingAddDraft): boolean =>
+  draft.mode === RING_ADD_MODE.Enclave && draft.containerSide === null && readRingCircling(draft) !== null;
+
+/** 内側を反対の極の側にする。入れ替えられない輪はそのまま返す。 */
+export function flipRingSide(draft: RingAddDraft): RingAddDraft {
+  const side = canFlipRingSide(draft) ? readRingCircling(draft)?.ring.poleSide : undefined;
+  return side === undefined ? draft : { ...draft, circlingSide: oppositeSide(side) };
 }

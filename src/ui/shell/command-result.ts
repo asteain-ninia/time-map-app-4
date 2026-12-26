@@ -98,6 +98,10 @@ export const UI_COMMAND_LABEL = {
   VertexAdd: 'vertexAdd',
   /** 選んだ頂点を **消した**とき（形が残る側。B138）。 */
   VertexDelete: 'vertexDelete',
+  /** 右サイドバーの［一周の輪郭に変換］。 */
+  OutlineConvert: 'outlineConvert',
+  /** 右サイドバーの［反対側にする］。 */
+  OutlineFlip: 'outlineFlip',
 } as const;
 
 export type UiCommandLabel = (typeof UI_COMMAND_LABEL)[keyof typeof UI_COMMAND_LABEL];
@@ -143,6 +147,8 @@ const COMMAND_LABEL_JA: Readonly<Record<string, string>> = {
   [UI_COMMAND_LABEL.FeatureMove]: COMMAND_LABEL_TEXT.featureMove,
   [UI_COMMAND_LABEL.VertexAdd]: COMMAND_LABEL_TEXT.vertexAdd,
   [UI_COMMAND_LABEL.VertexDelete]: COMMAND_LABEL_TEXT.vertexDelete,
+  [UI_COMMAND_LABEL.OutlineConvert]: COMMAND_LABEL_TEXT.outlineConvert,
+  [UI_COMMAND_LABEL.OutlineFlip]: COMMAND_LABEL_TEXT.outlineFlip,
   // --- ドメイン側の 1 か所（定数経由で鍵を取る。直書きすると値がずれて漏れる） ---
   [RECOLOR_COMMAND_LABEL]: COMMAND_LABEL_TEXT.domainRecolor,
 };
