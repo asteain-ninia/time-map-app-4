@@ -58,6 +58,15 @@ function confirm({ rings, vertices }: Face, draft: RingAddDraft) {
   return addRing(leaf('L', rings), draft.mode!, points, vertices, idPorts('n'), shares, circling?.ring.poleSide);
 }
 
+/** 世界の全部の国。`seas` は普通の穴の頂点。 */
+const whole = (...seas: readonly (readonly Point[])[]): Face => ({
+  rings: [
+    createTerritoryRing(rid('W'), [], undefined, North),
+    ...seas.map((points, i) => createHoleRing(rid(`S${String(i)}`), points.map((_, k) => vid(`s${String(i)}-${String(k)}`)), rid('W'))),
+  ],
+  vertices: store(...seas.flatMap((points, i) => points.map(([lon, lat], k) => [`s${String(i)}-${String(k)}`, lon, lat] as const))),
+});
+
 const COAST: readonly Point[] = [[-150, 62], [-90, 55], [-30, 66], [30, 50], [90, 64], [150, 58]];
 const reasonOf = (result: ReturnType<typeof confirm>): string => ('reason' in result ? result.reason : result.status);
 
@@ -129,6 +138,52 @@ describe('一周の穴', () => {
     const result = confirm(cap(), draw(cap(), [[0, 50], [20, 50], [10, 60]]));
     expect(result).toMatchObject({ status: RING_COMMAND_STATUS.Ok });
     expect(result.status === RING_COMMAND_STATUS.Ok && result.feature.shape.rings[1]).not.toHaveProperty('circlingSide');
+  });
+});
+
+describe('世界の全部の国に追加する一周の穴（B660）', () => {
+  const SEA: readonly Point[] = [[100, 0], [140, 0], [140, 30], [100, 30]];
+  const ringsOf = (result: ReturnType<typeof confirm>) =>
+    result.status === RING_COMMAND_STATUS.Ok
+      ? result.feature.shape.rings.map((r) => [r.kind, r.vertexIds.length, r.circlingSide, r.parentRingId])
+      : result.reason;
+
+  it.each([
+    ['北緯', 60, North, South],
+    ['南緯', -60, South, North],
+  ] as const)('%s 60 度の線は、近い極の側が穴になり、線が国の外周になる', (_, lat, hole, land) => {
+    const draft = circleRing(draw(whole(), [[10, lat]]));
+    expect(readRingCircling(draft)?.ring.poleSide).toBe(hole);
+    expect(ringsOf(confirm(whole(), draft))).toEqual([['territory', 1, land, undefined]]);
+  });
+
+  it('穴にする極の側を選べる', () => {
+    const draft = circleRing(draw(whole(), [[10, 60]]));
+    expect(canFlipRingSide(draft)).toBe(true);
+    expect(ringsOf(confirm(whole(), flipRingSide(draft)))).toEqual([['territory', 1, North, undefined]]);
+  });
+
+  it('普通の穴の海は、新しい外周の穴になる。海をまたぐ線と、海を中に含む側の穴は確定できない', () => {
+    const land = whole(SEA);
+    const result = confirm(land, circleRing(draw(land, [[10, 60]])));
+    expect(ringsOf(result)).toEqual([
+      ['hole', 4, undefined, expect.anything()],
+      ['territory', 1, South, undefined],
+    ]);
+    if (result.status === RING_COMMAND_STATUS.Ok) {
+      const [sea, outer] = result.feature.shape.rings;
+      expect(sea!.parentRingId).toBe(outer!.id);
+    }
+    expect(reasonOf(confirm(land, circleRing(draw(land, [[10, 20]]))))).toBe(RING_REJECT.HierarchyInvalid);
+    expect(reasonOf(confirm(land, flipRingSide(circleRing(draw(land, [[10, 60]])))))).toBe(RING_REJECT.HierarchyInvalid);
+  });
+
+  it('普通の国の中の穴では、側を選べない', () => {
+    const plain: Face = {
+      rings: [createTerritoryRing(rid('P'), ['p0', 'p1', 'p2'].map(vid))],
+      vertices: store(['p0', 0, 0], ['p1', 40, 0], ['p2', 20, 40]),
+    };
+    expect(canFlipRingSide(circleRing(draw(plain, [[20, 10]])))).toBe(false);
   });
 });
 
