@@ -4,7 +4,7 @@
 //   npx vitest run src/ui/feature-origin.test.tsx
 
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createBasicAttributes } from '../domain/attributes';
 import { PROCESS_STATUS, type ProcessResult } from '../domain/consistency/index';
@@ -21,18 +21,24 @@ import {
   executeSplit,
   toEditProposal as toSplitEdit,
 } from '../domain/knife/index';
-import type { DomainProject, FeatureHistory } from '../domain/persistence/index';
-import { projectsEqual } from '../domain/persistence/serialize';
+import { checkConsistency } from '../domain/persistence/consistency';
+import { PARSE_OUTCOME, type DomainProject, type FeatureHistory } from '../domain/persistence/index';
+import { manifestToProject, projectsEqual, serialize } from '../domain/persistence/serialize';
 import { collectRawIds } from '../domain/promotion/materialize-over-time';
+import { createVertexStore } from '../domain/vertex';
+import { loadTmapBytes } from '../shell/io/load';
+import { buildTmap } from '../shell/io/tmap';
 import { applyToEnd } from '../test-support/apply-to-end';
 
 import { createLiveDrillBinding, createLiveKnifeBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
 import { createDeleteFeatureCommandForRoot } from './delete-feature-command';
+import { openCommand } from './file-ops/file-commands';
+import { UNSAVED_CHOICE } from './file-ops/unsaved-guard';
 import { F, VanishApp, Y, calendar, preSave, project, reopen } from './fixtures-vanish-shape';
 import { circle, face, N, oneYear, type LonLat } from './fixtures-world-circling';
 import { featureByIdAt, verticesAt } from './live-lookup';
-import { box, commitMerge, endAt, hist, merge, move } from './merge/fixtures-merge-result-series';
+import { box, commitMerge, endAt, hist, merge, move, tryMerge } from './merge/fixtures-merge-result-series';
 import { OriginRow } from './property/OriginRow';
 import { ORIGIN_STRINGS } from './property/origin-strings';
 import { originText } from './property/origin-text';
@@ -151,6 +157,50 @@ describe('できた地物の元の記録', () => {
     expect(lines(again, 'B1')).toHaveLength(1);
     expect(lines(again, 'B1')).toEqual(lines(state, 'B1'));
     expect(lines(reopen(removed(state, 'B1')), 'A')).toEqual([]);
+  });
+
+  it('書いた .gimoza を画面の開く流れで開き、下位領域の記録を自動で移しても残る', async () => {
+    const { state } = split(land(country('A', 0), country('C', 10)), 'A', 1500, CUT, 'B');
+    // C の記録を A の歴史の錨の中へ置く。開くときに C の系列へ移される（自動の修復を通る）。
+    const c = state.histories.find((h) => h.featureId === F('C'))!.series.entries[0]!.anchor.snapshot;
+    const withC = (h: FeatureHistory): FeatureHistory => ({
+      ...h,
+      series: { entries: h.series.entries.map((e) => {
+        const { features, vertices } = e.anchor.snapshot;
+        const snapshot = {
+          features: [...features, ...c.features],
+          vertices: createVertexStore([...vertices.byId.values(), ...c.vertices.byId.values()]),
+        };
+        return { ...e, anchor: { ...e.anchor, snapshot } };
+      }) },
+    });
+    const file: DomainProject = {
+      ...state,
+      histories: state.histories.filter((h) => h.featureId !== F('C')).map((h) => (h.featureId === F('A') ? withC(h) : h)),
+    };
+    const loaded = loadTmapBytes('x.gimoza', buildTmap({ manifest: serialize(file), baseMapImage: new Uint8Array([1]) }));
+    if (!loaded.ok) throw new Error(loaded.reason);
+    const opened = { ok: true, path: 'x.gimoza', parse: { outcome: PARSE_OUTCOME.Ok, manifest: loaded.manifest } } as const;
+    const reflectProject = vi.fn();
+    const reportOwnSeriesMoved = vi.fn();
+    const unused = () => Promise.reject(new Error('使わない'));
+    await openCommand({
+      guard: { isDirty: () => false, promptUnsaved: () => Promise.resolve(UNSAVED_CHOICE.Cancel), save: () => Promise.resolve(true), settleSaves: () => Promise.resolve() },
+      save: unused, saveAs: unused, autoSave: unused, savePending: () => false,
+      load: () => Promise.resolve(opened), loadDropped: unused, listBackups: unused, openBackup: unused, endBackupChoice: () => {},
+      toProject: (parse) => manifestToProject(parse.manifest),
+      checkConsistency, calendar, promptRepair: unused, reflectProject, notify: () => {}, reportOwnSeriesMoved,
+    });
+    expect(reportOwnSeriesMoved).toHaveBeenCalledOnce();
+    const after = reflectProject.mock.calls[0]![0] as DomainProject;
+    expect(lines(after, 'B1')).toEqual(['1500年に「A国」から分割']);
+  });
+
+  it('対象の 1 つから名前を引き継ぐ合体でも、できた地物は新しい番号で、合体した年から読む', () => {
+    const { state } = committed(tryMerge(land(country('A', 0), country('C', 10)), 1500, ['A', 'C'], 'RES', undefined, 'A'));
+    expect(state.origins).toEqual([expect.objectContaining({ featureId: F('RES1') })]);
+    expect(lines(state, 'RES1')).toEqual(['1500年に「A国」と「C国」を結合']);
+    expect(lines(state, 'A')).toEqual(['1500年に結合して「A国」を作成']);
   });
 
   it('元に戻すと消え、やり直すと戻る（分割・合体）', () => {
