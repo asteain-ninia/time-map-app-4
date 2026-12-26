@@ -294,7 +294,7 @@ function sharedBorderVertices(before: Root, after: Root, year: number, untouched
   }
   return admitted;
 }
-/** `next` から、許した頂点 `ids` を抜いた記録。抜いた後が前の記録と同じなら、ほかには何も変わっていない。 */
+/** `next` から、許した頂点 `ids` を抜いた記録。抜いた頂点の並ぶ順と回数はここでは分からないので、{@link protectedShape} で確かめる。 */
 function withoutVertices(old: Entry, next: Entry, ids: ReadonlySet<VertexId>): Entry {
   const { features, vertices } = next.anchor.snapshot;
   return { ...next, anchor: { ...next.anchor, snapshot: { ...next.anchor.snapshot,
@@ -320,7 +320,9 @@ function compareProtected(before: Root, after: Root, year: number, untouched: Re
   for (const h of before.histories) {
     const n = afterById.get(h.featureId);
     if (untouched.has(h.featureId)) {
-      if (!same(beforeRaw.histories.find(x => x.featureId === h.featureId), afterRaw.histories.find(x => x.featureId === h.featureId))) {
+      const kept = same(beforeRaw.histories.find(x => x.featureId === h.featureId), afterRaw.histories.find(x => x.featureId === h.featureId)) &&
+        h.series.entries.every((e, i) => protectedShape(e, n!.series.entries[i]!, h.featureId));
+      if (!kept) {
         failures.push({ owner: h.featureId, start: h.series.entries[0]!.start.year, kind: 'unrelated' });
       }
       continue;
@@ -850,6 +852,8 @@ describe('関わらない地物に入ってよいのは、共有する境の途�
     ['ほかの角が目盛り 1 つずれる', 'N', moved(() => asVertexId('n2'), 10, 10.0000001)],
     ['共有しない辺へ入る', 'N', (e, leaf) => written(e, leaf, [asVertexId('p3'), asVertexId('p2'), asVertexId('n2'), cut(), asVertexId('n3')])],
     ['境の途中でない順に並ぶ', 'N', (e, leaf) => written(e, leaf, [cut(), asVertexId('p3'), asVertexId('p2'), asVertexId('n2'), asVertexId('n3')])],
+    ['共有しない辺にも 2 度目が並ぶ', 'N', (e, leaf) => written(e, leaf, [asVertexId('p3'), cut(), asVertexId('p2'), asVertexId('n2'), cut(), asVertexId('n3')])],
+    ['境の途中に続けて 2 度並ぶ', 'N', (e, leaf) => written(e, leaf, [asVertexId('p3'), cut(), cut(), asVertexId('p2'), asVertexId('n2'), asVertexId('n3')])],
     ['ほかの角が無くなる', 'N', (e, leaf) => written(e, leaf, leaf.shape.rings[0]!.vertexIds.filter(id => id !== asVertexId('n3')))],
     ['操作した年に誰も引かない頂点も入る', 'N', (e, leaf) => written(e, leaf, [asVertexId('p3'), asVertexId('extra'), ...leaf.shape.rings[0]!.vertexIds.slice(1)], [...e.anchor.snapshot.vertices.byId.values(), v('extra', 2, 5)])],
     ['名前が変わる', 'N', (e, leaf) => ({ ...e, anchor: { ...e.anchor, snapshot: { ...e.anchor.snapshot, features: [withAttributes(leaf, { ...leaf.attributes, name: 'wrong' })] } } })],
@@ -857,6 +861,15 @@ describe('関わらない地物に入ってよいのは、共有する境の途�
     ['境を共有する相手には入らない', 'S', (e, leaf) => written(e, leaf, leaf.shape.rings[0]!.vertexIds.filter(id => id !== cut()))],
   ])('%s記録は落ちる', (_, owner, f) => {
     expect(failing(edited(owner, f))).toContain('N:unrelated');
+  });
+  it('境の途中に 2 つ入るとき、並ぶ順が逆なら落ちる', () => {
+    const cuts = [v('k1', 3, 5), v('k2', 7, 5)];
+    const put = (root: Root, owner: string, year: number, ids: readonly string[]): Root => ({ ...root, histories: root.histories.map(h => h.featureId !== fid(owner) ? h : {
+      ...h, series: { entries: h.series.entries.map(e => e.start.year !== year ? e
+        : written(e, ownLeaf(e, h.featureId) as LeafFeature, ids.map(asVertexId), [...e.anchor.snapshot.vertices.byId.values(), ...cuts])) } }) });
+    const both = put(put(before, 'T', 1200, ['q3', 'k1', 'k2', 'q2', 't2', 't3']), 'S', 1000, ['p0', 'p1', 'p2', 'k2', 'k1', 'p3']);
+    expect(failing(put(both, 'N', 1000, ['p3', 'k1', 'k2', 'p2', 'n2', 'n3']))).toEqual([]);
+    expect(failing(put(both, 'N', 1000, ['p3', 'k2', 'k1', 'p2', 'n2', 'n3']))).toEqual(['N:unrelated']);
   });
   it('境を共有しない地物に、同じ線の上の頂点が入れば落ちる', () => {
     // T も同じ頂点を操作した年に引いていても、境を共有しない Z には入れない。
