@@ -21,7 +21,7 @@ import type { TimePoint } from '../../domain/time/time-point';
 import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../../domain/vertex';
 import { vertexCoordKey } from '../../domain/vertex-weld';
 import { featureByIdAt, featuresAt, verticesAt } from '../live-lookup';
-import { changedAnchorEntries } from '../ring-hierarchy-gate';
+import { changedAnchorEntries } from '../../domain/editing/changed-anchor-entries';
 import { sameLeafCoordinates, sameLeafShape } from '../same-records';
 import { APP_STRINGS } from '../shell/strings';
 import { formatTimePoint } from '../timeline/time-display';

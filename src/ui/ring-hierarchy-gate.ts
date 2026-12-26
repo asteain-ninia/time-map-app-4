@@ -39,6 +39,8 @@ import { resolveAt, type AnchorEntry } from '../domain/anchor-series';
 import type { RejectedResult } from '../domain/consistency/index';
 import type { WorldCoordinate } from '../domain/coordinate';
 import { sameRecordedShape } from '../domain/shape-record';
+import { unalignedPoleRings } from '../domain/editing/align-pole-corners';
+import { changedAnchorEntries } from '../domain/editing/changed-anchor-entries';
 import { sameOutline } from '../domain/editing/rewrite-breaks';
 import { vertexIdLists } from '../domain/editing/shape-neutral-vertex';
 import { FEATURE_KIND, type Feature, type LeafFeature, type LineFeature } from '../domain/feature';
@@ -100,6 +102,10 @@ export const RING_BREAK = {
   CirclingOverlap: 'circling-overlap',
   /** 世界を一周する輪を持つ面が関わり、直轄領を計算できない（`world-circling-gate.ts`）。 */
   CirclingDirectDomain: 'circling-direct-domain',
+  /** 極に触れる角を読めない（`world-ring/pole-corner.ts`。北極の点と南極の点が隣り合うなど）。 */
+  PoleCorner: 'pole-corner',
+  /** 極の点だけを動かすか削除して、そろえると編集の前と同じ記録になる。 */
+  PoleUnchanged: 'pole-unchanged',
 } as const;
 export type RingBreak = (typeof RING_BREAK)[keyof typeof RING_BREAK];
 
@@ -153,6 +159,8 @@ const BREAK_PHRASE: Readonly<Record<RingBreak, string>> = {
   [RING_BREAK.NotCircling]: RING_BREAK_PHRASE_TEXT.notCircling,
   [RING_BREAK.CirclingOverlap]: RING_BREAK_PHRASE_TEXT.circlingOverlap,
   [RING_BREAK.CirclingDirectDomain]: RING_BREAK_PHRASE_TEXT.circlingDirectDomain,
+  [RING_BREAK.PoleCorner]: RING_BREAK_PHRASE_TEXT.poleCorner,
+  [RING_BREAK.PoleUnchanged]: RING_BREAK_PHRASE_TEXT.poleUnchanged,
 };
 
 /** 画面に出す文（何が起きたか → なぜか → 次に何をするか。設計書 §H.5）。 */
@@ -169,35 +177,6 @@ function isLeaf(feature: { readonly kind: string }): feature is LeafFeature {
  */
 function hasRingRelations(feature: LeafFeature): boolean {
   return feature.shape.rings.length >= 2;
-}
-
-/**
- * `before` から `after` で **参照が変わった系列の、参照が変わった錨** `entry` を、`after` の系列の順・錨の順に、
- * 同じ地物の編集の前の系列 `priorHistory`（編集で生まれた系列なら undefined）と組にして返す。ドメインは不変なので、
- * 触っていない系列・錨は同じ参照のまま残る。確定の前の関門（入れ子・輪の傷）と、集約地物を動かしたときの
- * 削られた下位領域の数えが、確定の後の姿のどこを見るかをこの 1 本で決める。
- */
-export function changedAnchorEntries(
-  before: DomainProject,
-  after: DomainProject,
-): {
-  readonly history: FeatureHistory;
-  readonly priorHistory: FeatureHistory | undefined;
-  readonly entry: AnchorEntry;
-}[] {
-  if (before === after) return [];
-  const beforeById = new Map<FeatureId, FeatureHistory>();
-  for (const h of before.histories) beforeById.set(h.featureId, h);
-  const out: ReturnType<typeof changedAnchorEntries> = [];
-  for (const history of after.histories) {
-    const priorHistory = beforeById.get(history.featureId);
-    if (priorHistory === history) continue;
-    const priorAnchors = new Set(priorHistory?.series.entries.map((e) => e.anchor) ?? []);
-    for (const entry of history.series.entries) {
-      if (!priorAnchors.has(entry.anchor)) out.push({ history, priorHistory, entry });
-    }
-  }
-  return out;
 }
 
 /** 新しく壊れた面 1 つぶんの知らせ。呼び名は `named`（その年の姿）と、`histories` から引いた作成の年で作る。 */
@@ -739,6 +718,16 @@ export function longEdgeViolationsIntroduced(
   return out;
 }
 
+/**
+ * 極に触れる角をそろえた後も、そろっていない輪が残っている面情報（技術方針 §6.27）。空なら通す。編集の前から同じ輪があった
+ * ものは数えない。
+ */
+export function unalignedPoleViolations(before: DomainProject, after: DomainProject): RingHierarchyGateViolation[] {
+  const calendar = getCalendar(after.settings.calendarId);
+  return unalignedPoleRings(before, after).map(({ feature, at, flat }) =>
+    gateViolation(feature, at, [], flat ? RING_BREAK.NoArea : RING_BREAK.PoleCorner, after.histories, calendar));
+}
+
 /** 相手の環との関係が対称な（どちらの環の名で記録されてもよい）違反。 */
 function isSymmetric(kind: RingViolation['kind']): boolean {
   return kind === RING_VIOLATION.SiblingsOverlap || kind === RING_VIOLATION.EnclavesOverlap;
@@ -917,6 +906,8 @@ export function editRejectionMessage(rejected: RejectedResult): string {
   }
   const phrase = BREAK_PHRASE[first.breaks] ?? BREAK_PHRASE[RING_BREAK.Other];
   const where = RING_HIERARCHY_GATE_STRINGS.where(first.featureName, first.atLabel);
+  if (first.breaks === RING_BREAK.PoleCorner) return RING_HIERARCHY_GATE_STRINGS.refusedPoleCorner(phrase, where);
+  if (first.breaks === RING_BREAK.PoleUnchanged) return RING_HIERARCHY_GATE_STRINGS.refusedPoleUnchanged(phrase, where);
   if (first.operation === EDIT_OPERATION.DeleteVertex) {
     return (first.vertexCount ?? 1) > 1
       ? RING_HIERARCHY_GATE_STRINGS.refusedDeleteMany(phrase, where)

@@ -39,6 +39,7 @@ import type { MergeProposal } from '../domain/merge/index';
 import type { FeatureSnapshot } from '../domain/editing/index';
 import { applyEditProposal } from '../domain/editing/apply-proposal';
 import { applyAddProposal } from '../domain/editing/apply-add-proposal';
+import { alignPoleCorners } from '../domain/editing/align-pole-corners';
 import { applyAnchorEdit, type AnchorEditSnapshot } from '../domain/editing/apply-anchor-edit';
 import { applyDrillProposal, applySplitProposal } from '../domain/editing/apply-carve-proposal';
 import { applyMergeProposal } from '../domain/editing/apply-merge-proposal';
@@ -50,12 +51,14 @@ import { settleParentAfterAdd } from '../domain/editing/settle-after-add';
 import { compare as compareTime } from '../domain/time/normalized';
 import type { TimePoint } from '../domain/time/time-point';
 import { validate as validateTimePoint } from '../domain/time/validate';
-import { featureExistsAt } from './live-lookup';
+import { featureByIdAt, featureExistsAt } from './live-lookup';
 import { UI_COMMAND_LABEL, type UiCommandLabel } from './shell/command-result';
 import { createTerminalShapeCache, type TerminalShapeCache } from '../domain/spatial/index';
 import {
   EDIT_OPERATION,
   editRejectionMessage,
+  gateViolation,
+  RING_BREAK,
   resolutionRejectionMessage,
   bornRingLongEdgeViolations,
   isRingHierarchyRejection,
@@ -64,6 +67,7 @@ import {
   longEdgeViolationsIntroduced,
   ringShapeViolationsIntroduced,
   tagRejectionOperation,
+  unalignedPoleViolations,
   vertexRevisitViolationsIntroduced,
   type EditOperation,
   type LongEdgeHints,
@@ -74,6 +78,7 @@ import { type SpatialDetectorFor, detectAllOverlaps, introducedOverlapsDetector 
 import { applyResolutionAt, type StopOf } from './consistency-resolution';
 import { isVertexDivergence, vertexDivergencesIntroduced } from './vertex-divergence-gate';
 import { rejectionOfThrow } from './rejection-of-throw';
+import { sameRecords } from './same-records';
 import { worldCirclingViolationsIntroduced } from './world-circling-gate';
 import { runProcessSteps, type ProgressRequest } from './shell/process-progress';
 
@@ -262,6 +267,10 @@ function checkConstraints(resultState: DomainRoot): readonly unknown[] {
  * 確定の直前の片付けもここで足す: 確定で上位領域が下位領域を全て失い、どの年にも存在しなくなったら、残った空の記録も
  * 落とす（B374・B572・B574）。比べるのは確定の前の記録（試しの記録と比べると、確定の前から存在しない記録まで落とす）。
  * どの束ねも、重なりの無い確定も［適用］もここを通るので、束ねの側では何も渡さない。
+ *
+ * 極に触れる角は、案を当てた直後と、重なりの解決で 1 つ削るたびにそろえる（`alignPoleCorners`。技術方針 §6.27）。関門・
+ * 重なりの検出・削りは、どれもそろった後の形を見る。そろえても読めない輪が残る確定と、そろえると編集の前と同じ記録になる
+ * 確定（極の点だけの移動・削除）は断る。
  */
 export function bindPortsToProposal<Snapshot>(
   access: DomainRootAccess,
@@ -272,13 +281,39 @@ export function bindPortsToProposal<Snapshot>(
   stopOf?: StopOf,
 ): ConsistencyPorts<DomainRoot, Snapshot> {
   const detectSpatial = detector(access, proposal, spatialCache);
-  const applyResolution = applyResolutionAt(access, proposal.anchorTime, stopOf);
+  const trim = applyResolutionAt(access, proposal.anchorTime, stopOf);
+  const aligned = (state: DomainRoot): DomainRoot => alignPoleCorners(access.getRoot(), state, calendar);
+  const trimmed = (state: DomainRoot | undefined): DomainRoot | undefined => (state === undefined ? undefined : aligned(state));
+  let cornersAligned = false;
   return {
     ...base,
+    applyProposal: (current, p) => {
+      const applied = base.applyProposal(current, p);
+      const state = aligned(applied);
+      cornersAligned = state !== applied;
+      return state;
+    },
+    checkConstraints: (state) => {
+      const violations = base.checkConstraints(state);
+      return violations.length > 0 ? violations : unalignedPoleViolations(access.getRoot(), state);
+    },
+    checkBeforeCommit: (finalState, trialState) => {
+      const root = access.getRoot();
+      const violations = base.checkBeforeCommit?.(finalState, trialState) ?? [];
+      if (violations.length > 0) return violations;
+      const unaligned = unalignedPoleViolations(root, finalState);
+      if (unaligned.length > 0 || !cornersAligned || !sameRecords(root, finalState, false)) return unaligned;
+      const edited = featureByIdAt(root, proposal.anchorTime, proposal.featureId);
+      return edited === undefined
+        ? []
+        : [gateViolation(edited, proposal.anchorTime, [], RING_BREAK.PoleUnchanged, root.histories, calendar)];
+    },
     detectSpatial,
     ...(detectSpatial.steps === undefined ? {} : { detectSpatialSteps: detectSpatial.steps }),
-    applyResolution,
-    applyResolutionSteps: applyResolution.steps,
+    applyResolution: (...args) => trimmed(trim(...args)),
+    applyResolutionSteps: function* (...args) {
+      return trimmed(yield* trim.steps(...args));
+    },
     settleBeforeCommit: (baseline, finalState) => {
       const histories = settleVacatedAggregates(baseline.histories, finalState.histories, calendar);
       return histories === finalState.histories ? finalState : { ...finalState, histories };
@@ -505,7 +540,8 @@ export const createLiveAddBinding: CreateLiveAddBinding = (access) => {
     // 整える前に済む。整える側は、その割れた錨ごとに直轄領を作り直す。
     applyProposal: (current, proposal) =>
       settleParentAfterAdd(
-        applyAddProposal(current, proposal, calendar),
+        // 直轄領を、記録する形（極に触れる角をそろえた形）から作る。
+        alignPoleCorners(current, applyAddProposal(current, proposal, calendar), calendar),
         proposal.featureId,
         proposal.anchorTime,
         calendar,

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import { ringCirclesWorld } from '../geo/long-edge';
+import { POINT_LOCATION } from '../geometry/predicates';
 import { asVertexId } from '../ids';
 import { createVertexPool, pieceVertexIds } from '../piece-vertices';
 import { createVertex } from '../vertex';
@@ -159,14 +160,14 @@ describe('3. 和・差・積', () => {
       land(ordinaryRing([...points([west, 60], [east, 60]), pole]));
     const two = ok(combineWorldAreas('union', sector(0, 120), sector(120, -120)));
     expect(kinds(two)).toEqual(['ordinary']);
-    expect(all(two)).toContain(pole);
+    expect(sorted(all(two))).toEqual(sorted(points([0, 60], [120, 60], [-120, 60], [-120, 90], [120, 90], [0, 90])));
     expect(worldAreaDeg2(two)).toBeCloseTo(240 * 30, 9);
     const three = ok(combineWorldAreas('union', two, sector(-120, 0)));
     expect(kinds(three)).toEqual(['north']);
     expect(sorted(all(three))).toEqual(sorted(points([0, 60], [120, 60], [-120, 60])));
     const again = ok(combineWorldAreas('difference', three, sector(-120, 0)));
     expect(kinds(again)).toEqual(['ordinary']);
-    expect(all(again).filter((p) => p.lat === 90)).toHaveLength(1);
+    expect(sorted(all(again))).toEqual(sorted(all(two)));
     expect(worldAreaDeg2(again)).toBeCloseTo(240 * 30, 9);
   });
 
@@ -454,31 +455,62 @@ describe('2 つの一周の輪に挟まれた土地の外周', () => {
 });
 
 describe('極に触れる角', () => {
-  it('極の線に沿って書いた頂点は、演算の後に 1 つの角になる', () => {
+  it('極まで届く辺は、極の線の上の点の経度によらず、最後の点からまっすぐ極へ向かう', () => {
+    const upTo = (...poles: number[]): WorldArea =>
+      land(ordinaryRing(points([0, 60], [40, 60], ...poles.map((lon): Pair => [lon, 90]))));
+    for (const area of [upTo(10), upTo(170), upTo(-140), upTo(60, -20), upTo(40, 0), upTo(40, 160, -80, 0)]) {
+      expect(worldAreaDeg2(area)).toBeCloseTo(40 * 30, 9);
+      expect(cycle(all(ok(normalizedWorldArea(area))))).toBe(cycle(points([0, 60], [40, 60], [40, 90], [0, 90])));
+    }
+  });
+
+  it('極に触れる角は、演算の後に、両隣の経線の上の 2 点になる', () => {
     const slanted = land(ordinaryRing(points([0, 60], [120, 60], [100, 90], [20, 90])));
     expect(worldAreaDeg2(slanted)).toBeCloseTo(120 * 30, 9);
     const holed = ok(combineWorldAreas('difference', slanted, land(box(40, 50, 50, 55))));
-    expect(cycle(all(holed))).toBe(cycle(points([0, 60], [120, 60], [100, 90])));
+    expect(cycle(all(holed))).toBe(cycle(points([0, 60], [120, 60], [120, 90], [0, 90])));
     const upright = land(ordinaryRing(points([100, 90], [150, 90], [150, 40], [0, 40])));
     const common = ok(combineWorldAreas('intersection', slanted, upright));
-    expect(cycle(all(common))).toBe(cycle(points([0, 60], [120, 60], [100, 90])));
+    expect(cycle(all(common))).toBe(cycle(points([0, 60], [120, 60], [120, 90], [0, 90])));
     const wide = land(ordinaryRing(points([0, 60], [100, 60], [-160, 60], [-60, 60], [-60, 90], [0, 90])));
     expect(worldAreaDeg2(wide)).toBeCloseTo(300 * 30, 9);
     expect(worldAreaDeg2(ok(normalizedWorldArea(wide)))).toBeCloseTo(300 * 30, 9);
   });
 
-  it('両方の極に触れる形は、どちらの極でも幅が半周未満なら解き、半周以上なら断る', () => {
+  it('両方の極に触れる形は、幅が半周以上でも、極の線を進む向きの側を土地とする', () => {
     const between = (west: number, east: number): WorldArea =>
       land(ordinaryRing(points([west, -90], [east, 0], [0, 90], [west, 0])));
-    const narrow = ok(combineWorldAreas('union', between(0, 90), between(90, 170)));
-    expect(kinds(narrow)).toEqual(['ordinary']);
-    expect(worldAreaDeg2(narrow)).toBeCloseTo(170 * 180, 9);
-    const refused = { ok: false, reason: WORLD_AREA_FAILURE.BothPoleCorners };
-    expect(combineWorldAreas('union', between(0, 90), between(90, 180))).toEqual(refused);
-    expect(combineWorldAreas('union', between(0, 100), between(100, -100))).toEqual(refused);
-    // 北極での幅は 120 度、南極での幅は 240 度。
+    const sum = (...parts: WorldArea[]): WorldArea => parts.reduce((a, b) => ok(combineWorldAreas('union', a, b)));
+    for (const [area, width] of [
+      [sum(between(0, 90), between(90, 170)), 170],
+      [sum(between(0, 90), between(90, 180)), 180],
+      [sum(between(0, 100), between(100, -100)), 260],
+    ] as const) {
+      expect(kinds(area)).toEqual(['ordinary']);
+      expect(worldAreaDeg2(area)).toBeCloseTo(width * 180, 9);
+      const north = ok(combineWorldAreas('intersection', area, land(circlingRing(points([0, 40], [120, 40], [-120, 40]), 'north'))));
+      expect(worldAreaDeg2(north)).toBeCloseTo(width * 50, 9);
+    }
+  });
+
+  it('両方の極に触れる輪は、記録された極の点を順に短いほうでつないだ向きに読む。それで閉じなければ、両隣を短いほうでつなぐ', () => {
+    const faces = (north: Pair[], south: Pair[]): WorldArea =>
+      land(ordinaryRing(points([100, 0], ...north, [-100, 0], ...south)));
+    // 国境は経度 100 度と -100 度。極の点が経度 0 度の側にあれば幅 200 度、180 度の側にあれば幅 160 度。
+    expect(worldAreaDeg2(faces([[10, 90]], [[-20, -90]]))).toBeCloseTo(200 * 180, 9);
+    expect(worldAreaDeg2(faces([[170, 90]], [[-170, -90]]))).toBeCloseTo(160 * 180, 9);
+    // 北と南で側が違い、輪が閉じない。
+    expect(worldAreaDeg2(faces([[10, 90]], [[-170, -90]]))).toBeCloseTo(160 * 180, 9);
+    // 北極での幅は 120 度、南極での幅は 240 度。どちらのつなぎ方でも閉じない。
     const uneven = land(ordinaryRing(points([0, 90], [0, 10], [-60, -10], [0, -90], [180, -10], [120, 10])));
     expect(normalizedWorldArea(uneven)).toEqual({ ok: false, reason: WORLD_AREA_FAILURE.Unreadable });
+  });
+
+  it('同じ極に 2 度触れる輪は、極まで届く湾を除いた土地になる', () => {
+    const bay = land(ordinaryRing(points([0, 50], [100, 50], [100, 90], [60, 90], [60, 70], [40, 70], [40, 90], [0, 90])));
+    expect(worldAreaDeg2(bay)).toBeCloseTo(100 * 40 - 20 * 20, 9);
+    expect(worldAreaDeg2(ok(normalizedWorldArea(bay)))).toBeCloseTo(100 * 40 - 20 * 20, 9);
+    expect(locateInWorldArea(createCoordinate(50, 80), bay)).toBe(POINT_LOCATION.Outside);
   });
 
   it('種類は記録した値で決まる。短いほうでつなぐと一周と読める普通の輪も、普通のまま', () => {
@@ -497,7 +529,6 @@ describe('読めない輪と線', () => {
       circlingRing(points([0, 10], [10, 10], [10, 20]), 'north'),
       ordinaryRing(points([0, 10], [180, 20], [90, 30])),
       ordinaryRing(points([0, 10], [120, 10], [-120, 10])),
-      ordinaryRing(points([0, 90], [0, 10], [10, 10], [20, 90], [40, 10], [50, 10])),
       ordinaryRing(points([0, -90], [0, 90], [90, 0])),
     ];
     for (const ring of unreadable) {
@@ -526,10 +557,9 @@ describe('頂点の番号', () => {
     const old = new Set(bodies.map(({ id }) => id));
     expect(new Set(idsOf.flat().filter((id) => old.has(id)))).toEqual(old);
     expect(pool.vertices.filter(({ id }) => old.has(id)).every((body) => bodies.includes(body))).toBe(true);
-    // 新しい番号は、海岸線との交点 2 つと極の 1 つ。どちらの片も同じ番号を引く。
-    const fresh = idsOf.map((ids) => ids.filter((id) => !old.has(id)).sort());
-    expect(fresh[0]).toHaveLength(3);
-    expect(fresh[1]).toEqual(fresh[0]);
+    // 両方の片が引く新しい番号は、海岸線との交点 2 つと、その経線の上の極の 2 つ。
+    const fresh = idsOf.map((ids) => ids.filter((id) => !old.has(id)));
+    expect(fresh[0]!.filter((id) => fresh[1]!.includes(id))).toHaveLength(4);
   });
 
   it('1 点の輪郭も、元の番号を保つ', () => {
@@ -548,7 +578,7 @@ describe('4. 分割', () => {
     expect(kinds(pieces)).toEqual(['ordinary', 'ordinary']);
     expect(pieces.reduce((sum, piece) => sum + worldAreaDeg2([piece]), 0)).toBeCloseTo(worldAreaDeg2(cap), 4);
     const [a, b] = pieces.map((piece) => new Set(sorted(all([piece])))) as [Set<string>, Set<string>];
-    expect([...a].filter((key) => b.has(key))).toHaveLength(3);
+    expect([...a].filter((key) => b.has(key))).toHaveLength(4);
     const joined = ok(combineWorldAreas('union', [pieces[0]!], [pieces[1]!]));
     expect(kinds(joined)).toEqual(['north']);
     expect(worldAreaDeg2(joined)).toBeCloseTo(worldAreaDeg2(cap), 4);

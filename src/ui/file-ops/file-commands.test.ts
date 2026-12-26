@@ -32,6 +32,7 @@ vi.mock('./repair-flow', async (importActual) => {
   };
 });
 
+import { hist, leafOf, project, verts } from '../fixtures-vanish-shape';
 import { REPAIR_OUTCOME, type RepairChoices } from './repair-flow';
 import {
   dropLoadCommand,
@@ -777,6 +778,26 @@ async function expectAskedAsIs(project: DomainProject): Promise<void> {
   expect(reflectProject).not.toHaveBeenCalled();
   expect(reportOwnSeriesMoved).not.toHaveBeenCalled();
 }
+
+describe('開くときに、極に触れる輪郭をそろえる（技術方針 §6.27）', () => {
+  it('そろっていない輪があればそろえた形を反映し、修復したときと同じ扱いにする。無ければ記録を変えない', async () => {
+    const open = async (points: Parameters<typeof verts>[0]): Promise<{ readonly given: DomainProject; readonly call: readonly unknown[] }> => {
+      const given = project([hist('A', [{ year: 1000, features: [leafOf('A', points.map(([id]) => id))], vertices: verts(points) }])]);
+      const reflectProject = vi.fn();
+      await openCommand(makePorts({ toProject: () => given, checkConsistency: realCheckConsistency, reflectProject }));
+      expect(reflectProject).toHaveBeenCalledOnce();
+      return { given, call: reflectProject.mock.calls[0]! };
+    };
+    const slanted = await open([['a', 0, 60], ['b', 40, 60], ['c', 10, 90]]);
+    const [entry] = (slanted.call[0] as DomainProject).histories[0]!.series.entries;
+    expect([...entry!.anchor.snapshot.vertices.byId.values()].map(({ coordinate }) => [coordinate.lon, coordinate.lat]).sort())
+      .toEqual([[0, 60], [0, 90], [40, 60], [40, 90]]);
+    expect(slanted.call[2]).toEqual({ repaired: true });
+    const straight = await open([['a', 0, 60], ['b', 40, 60], ['c', 40, 90], ['d', 0, 90]]);
+    expect(straight.call[0]).toBe(straight.given);
+    expect(straight.call).toHaveLength(2);
+  });
+});
 
 describe('開くときに、上位領域の歴史の錨の中の下位領域の記録を揃える（B58。計画 §2 の案 C）', () => {
   it('修復のダイアログを出さずに揃えて反映し、修復したときと同じ扱いにして、件数を 1 回言う', async () => {

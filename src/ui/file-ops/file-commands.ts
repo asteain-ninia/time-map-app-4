@@ -16,6 +16,7 @@
 
 import type { Calendar } from '../../domain/time/calendar';
 import { finishProcessSteps } from '../../domain/consistency/index';
+import { alignPoleCorners } from '../../domain/editing/align-pole-corners';
 import { stringTupleKey } from '../../domain/ids';
 import {
   autoRepairOnLoad,
@@ -282,7 +283,10 @@ async function completeLoad(ports: FileCommandPorts, transport: LoadTransport, a
   // 揃えた中身はファイルと違うので、反映は修復したときと同じ扱い
   // （`repaired: true`。開いた直後は未保存の印を付けず、次の上書き保存で揃えた形を書く）。
   const auto = autoRepairOnLoad(ports.toProject(pre.parse), ports.calendar);
-  const project = auto.project;
+  // 極に触れる輪郭は、極の点を両隣の頂点の経線の上に置いた形で記録する（技術方針 §6.27）。そろっていない輪は、ここで
+  // 1 度だけそろえる。
+  const project = alignPoleCorners({ ...auto.project, histories: [] }, auto.project, ports.calendar);
+  const rewritten = project !== auto.project;
   const moved = auto.createdCount + auto.mergedCount;
   /**
    * 揃えた件数を言う（反映のあと、修復の知らせの後ろ）。揃えなかった形は、検査が置き場の行を修復のダイアログに
@@ -324,7 +328,7 @@ async function completeLoad(ports: FileCommandPorts, transport: LoadTransport, a
   if (step.kind === LOAD_STEP.ReflectDirect) {
     if (!authorized()) return;
     // 空レポートは正当値 (教訓 5.18): reflect without a repair dialog.
-    if (moved > 0) {
+    if (moved > 0 || rewritten) {
       ports.reflectProject(project, transport.ok ? transport.path : '', { repaired: true });
     } else {
       ports.reflectProject(project, transport.ok ? transport.path : '');

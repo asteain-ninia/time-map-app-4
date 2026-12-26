@@ -13,6 +13,7 @@ import {
   withoutPassingPoints,
   worldLandWithinRoundingOf,
   worldOverlap,
+  worldOverlapDeg2,
 } from './world-land';
 import { circlingRing, ordinaryRing, type WorldArea, type WorldRing } from './world-ring';
 
@@ -23,25 +24,50 @@ const land = (outer: WorldRing, ...holes: WorldRing[]): WorldArea => [{ outer, h
 const box = (west: number, south: number, east: number, north: number): WorldArea =>
   land(ordinaryRing(points([west, south], [east, south], [east, north], [west, north])));
 
-/** 極へ斜めの辺で触れる面。読めるが、計算には使えない（isCalculable が偽）。緯度は 10 度から北極まで。 */
-const poleDiagonal = (): WorldArea => land(ordinaryRing(points([0, 90], [10, 10], [20, 10])));
+/** 北極の点と南極の点が隣り合い、どの経線に沿うかが決まらない面。 */
+const poleToPole = (): WorldArea => land(ordinaryRing(points([0, 90], [0, -90], [40, -90], [40, 90])));
+/** 極の点が 1 つの面。土地は (10,10)(20,10)(20,90)(10,90)。 */
+const poleTip = (): WorldArea => land(ordinaryRing(points([0, 90], [10, 10], [20, 10])));
 
 describe('重なり', () => {
-  it('緯度がちょうど接している相手とは、計算に使えない面でも重なりなしと答える', () => {
-    // 接しているだけなら重なりは無い。極の読み方が 2 通りある面でも、緯度が重なっていなければ答えは変わらない。
-    expect(worldOverlap(poleDiagonal(), box(0, -20, 30, 10))).toEqual([]);
-    expect(worldOverlap(box(0, -20, 30, 10), poleDiagonal())).toEqual([]);
+  it('緯度がちょうど接している相手とは、重なりなしと答える', () => {
+    expect(worldOverlap(poleTip(), box(0, -20, 30, 10))).toEqual([]);
+    expect(worldOverlap(box(0, -20, 30, 10), poleTip())).toEqual([]);
   });
 
-  it('計算に使えない面と緯度が重なるときは、重なりを返さない', () => {
-    expect(worldOverlap(poleDiagonal(), box(0, 0, 30, 30))).toBeUndefined();
-    expect(worldOverlap(box(0, 0, 30, 30), poleDiagonal())).toBeUndefined();
+  it('極の点が 1 つの面との重なりは、両隣の経線に挟まれた土地で測る', () => {
+    expect(worldOverlapDeg2(poleTip(), box(0, 0, 30, 30))).toBe(10 * 20);
+    expect(worldOverlapDeg2(box(0, 0, 30, 30), poleTip())).toBe(10 * 20);
+  });
+
+  it('極へ向かう経線の決まらない面とは、重なりを答えない', () => {
+    expect(worldOverlap(poleToPole(), box(0, 0, 30, 30))).toBeUndefined();
+    expect(worldOverlap(box(0, 0, 30, 30), poleToPole())).toBeUndefined();
   });
 
   it('読めない輪を持つ面とは、重なりを答えない', () => {
     const unreadable = land(circlingRing(points([0, 60], [0, 70]), 'north'));
     expect(worldOverlap(unreadable, box(0, 0, 30, 30))).toBeUndefined();
     expect(worldOverlap(box(0, 0, 30, 30), unreadable)).toBeUndefined();
+  });
+});
+
+describe('両方の極に触れる面', () => {
+  /** 経度 `west` から東回りに `width` 度の、北極から南極までの土地。極の線には 90 度以下の間隔で点を並べる。 */
+  const lune = (west: number, width: number): WorldArea => {
+    const steps = Math.ceil(width / 90);
+    const along = (lat: number, k: number): Pair => [((west + (width * k) / steps + 540) % 360) - 180, lat];
+    const row = Array.from({ length: steps + 1 }, (_, k) => k);
+    return land(ordinaryRing(points(
+      ...row.map((k) => along(-90, k)), [along(0, steps)[0], 0],
+      ...[...row].reverse().map((k) => along(90, k)), [along(0, 0)[0], 0],
+    )));
+  };
+
+  it.each([160, 180, 200, 340])('幅 %i 度の面は、並びの示す側の土地と重なる', (width) => {
+    const cap = land(circlingRing(points([0, 40], [120, 40], [-120, 40]), 'north'));
+    expect(worldOverlapDeg2(lune(-100, width), cap)).toBeCloseTo(width * 50, 6);
+    expect(worldOverlapDeg2(cap, lune(-100, width))).toBeCloseTo(width * 50, 6);
   });
 });
 
