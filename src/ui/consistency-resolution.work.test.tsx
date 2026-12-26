@@ -5,7 +5,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const work = vi.hoisted(() => ({ times: 0, longitudes: 0 }));
+const work = vi.hoisted(() => ({ times: 0, longitudes: 0, vertexTables: 0 }));
 
 vi.mock('../domain/time/normalized', async (original) => {
   const real = await original<typeof import('../domain/time/normalized')>();
@@ -22,6 +22,17 @@ vi.mock('../domain/geo/seam', async (original) => {
     anchorLonToRef: (...args: Parameters<typeof real.anchorLonToRef>) => {
       work.longitudes += 1;
       return real.anchorLonToRef(...args);
+    },
+  };
+});
+vi.mock('../domain/hierarchy/existence', async (original) => {
+  const real = await original<typeof import('../domain/hierarchy/existence')>();
+  return {
+    ...real,
+    // `live-lookup.ts` の `verticesAt` が、その年の全部の頂点の表を組む所。
+    sliceVertexStore: (...args: Parameters<typeof real.sliceVertexStore>) => {
+      if (args[1] === undefined) work.vertexTables += 1;
+      return real.sliceVertexStore(...args);
     },
   };
 });
@@ -45,7 +56,7 @@ import { UI_COMMAND_LABEL } from './shell/command-result';
 
 const T = timePointYear(1000);
 
-interface Work { times: number; longitudes: number; trims: number; allTimes: number }
+interface Work { times: number; longitudes: number; trims: number; allTimes: number; vertexTables: number }
 
 /** `root` へ `proposal` を確定し、重なりは `keeps` の地物を残して解決する。いちばん重い区切りの仕事と、年を比べた数の合計を返す。 */
 async function applyCounting(
@@ -61,7 +72,7 @@ async function applyCounting(
   }, UI_COMMAND_LABEL.VertexMove);
   const first = binding.startProcess(proposal);
   if (first.status !== PROCESS_STATUS.ConflictsPending) throw new Error(first.status);
-  const most = { times: 0, longitudes: 0, trims: 0, allTimes: 0 };
+  const most = { times: 0, longitudes: 0, trims: 0, allTimes: 0, vertexTables: 0 };
   const closeStep = (): void => {
     most.allTimes += work.times;
     most.times = Math.max(most.times, work.times);
@@ -71,6 +82,7 @@ async function applyCounting(
   };
   work.times = 0;
   work.longitudes = 0;
+  work.vertexTables = 0;
   const result = await new Promise<ProcessResult<DomainRoot> | undefined>((onFinished) => {
     binding.applyResolutionsWithProgressFor(proposal)(
       first.conflicts.map((c) => {
@@ -88,6 +100,7 @@ async function applyCounting(
     );
   });
   closeStep();
+  most.vertexTables = work.vertexTables;
   expect(result?.status).toBe(PROCESS_STATUS.Committed);
   return most;
 }
@@ -164,6 +177,10 @@ describe('後の年に歴史の錨が多い面との重なりの解決', () => {
     expect(many.times / few.times).toBeLessThan(2.6);
     expect(many.longitudes / few.longitudes).toBeLessThan(2.6);
     expect(many.allTimes / few.allTimes).toBeLessThan(2.6);
+  });
+
+  it.each(['a', 'b'] as const)('%s を残すとき、その年の全部の頂点の表を、削る年ごとに組み直さない', async (keep) => {
+    expect((await resolve(60, keep)).vertexTables).toBeLessThan(10);
   });
 
   it('錨の多い面を削るときは、削る年ごとに区切る', async () => {
