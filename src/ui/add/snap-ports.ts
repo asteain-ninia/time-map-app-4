@@ -22,22 +22,26 @@
 // 可否と断り文の名前は、同じ 1 回の解決（`terminalsAt`）から作る（教訓 5.46）。
 
 import type { DomainProject } from '../../domain/persistence/index';
-import type { FeatureId, VertexId } from '../../domain/ids';
+import { asFeatureId, type FeatureId, type VertexId } from '../../domain/ids';
 import { snapRadiusPx } from '../../domain/editing/index';
 import { ADD_TOOL_KIND, type AddToolKind } from '../../domain/add/index';
-import { FEATURE_KIND, visibleFeatureName, type FeatureKind } from '../../domain/feature';
+import { FEATURE_KIND, visibleFeatureName, type Feature, type FeatureKind } from '../../domain/feature';
+import { ringHasNoArea } from '../../domain/geometry/index';
 import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import { HIT_KIND } from '../../domain/selection/index';
+import { detectTerminalOverlaps, type TerminalShape } from '../../domain/spatial/overlap';
+import { terminalShapeOf } from '../../domain/spatial/terminals';
 import type { TimePoint } from '../../domain/time/time-point';
 import { getVertex } from '../../domain/vertex';
 import type { Camera, Viewport } from '../../render';
 import { worldToScreen } from '../../render/vtransform';
 import { createCoordinate, type WorldCoordinate } from '../../domain/coordinate';
-import { LONGITUDE_PERIOD } from '../../domain/geo/seam';
+import { LONGITUDE_PERIOD, unwrapRingClosed } from '../../domain/geo/seam';
 
 import {
   featureByIdAt,
   featuresAt,
+  foldToCanonicalTurn,
   leavesAtPointIncludingBoundary,
   verticesAt,
 } from '../live-lookup';
@@ -117,6 +121,8 @@ export interface AddSnapPorts {
    * 隣り合う国の境の上の点は、両方の国に含まれると数える（B725）。全部の点が両方の国に含まれる形では、
    * 後に描かれる国とその先祖を先に並べる。
    * **子を持っている面も数える**（末端でなくなっても、自分の形の中にあることは変わらない）。
+   * ただし、描いた形の土地がその面の土地にまったく重ならないときは返さない（B743）。海岸の頂点だけを使って
+   * 湾を埋めた形は、全部の点が国の線の上にあるが、国の中にはない。
    */
   readonly facesContaining: (
     coordinates: readonly WorldCoordinate[],
@@ -287,7 +293,36 @@ export function createAddSnapPorts(deps: AddSnapPortsDeps): AddSnapPorts {
     // 連なりを先に並べてから出す。
     const chains = first.map((chain) => chain.filter((id) => common.has(id))).filter((chain) => chain.length > 0);
     const isInnermost = (id: FeatureId): boolean => chains.every((chain) => chain.indexOf(id) <= 0);
-    return [...new Set(chains.filter((chain) => isInnermost(chain[0]!)).flat())];
+    const containing = [...new Set(chains.filter((chain) => isInnermost(chain[0]!)).flat())];
+    if (containing.length === 0 || coordinates.length < 3 || ringHasNoArea(coordinates, unwrapRingClosed(coordinates))) {
+      return containing;
+    }
+    const overlapped = facesOverlapping(coordinates, containing, features, (id) => selfAndAncestors(id, parentOf));
+    return containing.filter((id) => overlapped.has(id));
+  };
+
+  /** `faces` のうち、自分か下位領域の土地が、描いた形の土地と重なるもの。線や角で接するだけの面は入れない。 */
+  const facesOverlapping = (
+    coordinates: readonly WorldCoordinate[],
+    faces: readonly FeatureId[],
+    features: readonly Feature[],
+    chainOf: (id: FeatureId) => readonly FeatureId[],
+  ): ReadonlySet<FeatureId> => {
+    const ctx = readContext();
+    const store = verticesAt(ctx.root, ctx.time);
+    const drawnId = asFeatureId('drawn-shape');
+    const wanted = new Set(faces);
+    const shapes: TerminalShape[] = [{ id: drawnId, shape: [[coordinates.map(foldToCanonicalTurn)]] }];
+    for (const feature of features) {
+      if (feature.kind !== FEATURE_KIND.Leaf || !chainOf(feature.id).some((id) => wanted.has(id))) continue;
+      const geometry = terminalShapeOf(feature.shape, store);
+      if (geometry !== undefined) shapes.push({ id: feature.id, ...geometry });
+    }
+    return new Set(
+      detectTerminalOverlaps(shapes, { onlyInvolving: new Set([drawnId]) })
+        .filter((pair) => pair.belowGrid !== true)
+        .flatMap((pair) => chainOf(pair.a === drawnId ? pair.b : pair.a)),
+    );
   };
 
   return {
