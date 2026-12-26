@@ -14,15 +14,29 @@
 // 頂点は id でなく座標の鍵（`vertexCoordKey`）で数える。組み直しでは、同じ点の頂点が別の地物の頂点に置き換わったり
 // （溶接）、新しい番号になったり（分割・穴あけ）するので、id で数えると引き継いだ頂点を見落とす。
 //
-// 地物が新しくできるとき（分割の新しい片など）には使わない。純粋。
+// 1 回の編集で同じ地物の年ごとの記録を組むときは、その地物がほかの年に持つ輪も渡す（{@link ringsInOrder}。B683）。
+// 削除は同じ地物の記録の間だけで反映するので、年ごとに別の id を付けると、同じ土地の輪が続いていても反映されない。
+// ほかの年の輪は、角を共有するだけで別の土地を囲むことがある（下位領域が移って、直轄領が南半分から北半分へ替わる形）。
+// その id を引き継ぐと、触っていない年の別の土地から頂点が消えるので、囲む所が重なる輪からだけ引き継ぐ。
+//
+// ほかの地物の輪の id を引き継ぐのは、1 枚の面が集約地物と直轄領に分かれるときと、その逆だけ。地物が新しくできるほかの
+// とき（分割の新しい片など）には使わない。輪の id は、どこでも地物ごとに引くので、2 つの地物が同じ id の輪を持ってよい。
+// 純粋。
 
-import type { WorldCoordinate } from '../coordinate';
+import type { AnchorEntry } from '../anchor-series';
+import { FEATURE_KIND } from '../feature';
 import { planarRingSignedAreaX2 } from '../geo/planar-area';
-import type { RingId, VertexId } from '../ids';
+import { isMultiPolygonEmpty, type GeoRing } from '../geometry/index';
+import type { FeatureId, RingId, VertexId } from '../ids';
 import { isWholeWorldOutline, RING_KIND, type Shape } from '../ring';
+import type { Calendar } from '../time/calendar';
+import { compare } from '../time/normalized';
+import type { TimePoint } from '../time/time-point';
+import type { Vertex } from '../vertex';
 import { vertexCoordKey } from '../vertex-weld';
 import { developedRing } from '../world-ring/world-ring';
 import type { RawRing } from './direct-domain';
+import { commonPartsInFrameOf } from './subtract-across-seam';
 
 /** 輪の内側の広さ（地図の平面の値の 2 倍）。一周の輪は、極の線までを内側に数える。 */
 export const ringSizeX2 = ({ coords, circling }: RawRing): number =>
@@ -37,42 +51,102 @@ export interface PriorRing {
   readonly isOuter: boolean;
   /** 引いている頂点の座標の鍵。世界の全部を囲む外周なら {@link WHOLE_WORLD_KEY} だけ。 */
   readonly keys: ReadonlySet<string>;
+  /** ほかの年の輪なら、その点の並び（一周の輪は undefined）。囲む所が重なる輪だけが id を引き継ぐ。 */
+  readonly otherYear?: { readonly points: GeoRing | undefined };
+  /** 先に当てる順（小さいほうが先。無ければ 0）。{@link ringsInOrder} が書く。 */
+  readonly order?: number;
 }
 
-/** 組み直す前の形 `shape` の輪。`coordinateOf` で座標の引けない頂点は数えない。 */
-export function priorRingsOf(
-  shape: Shape,
-  coordinateOf: (id: VertexId) => WorldCoordinate | undefined,
-): readonly PriorRing[] {
+/** 組み直す前の形 `shape` の輪。`vertices` に無い頂点は数えない。 */
+export function priorRingsOf(shape: Shape, vertices: ReadonlyMap<VertexId, Vertex>): readonly PriorRing[] {
   return shape.rings.map((ring) => {
     const keys = new Set<string>(isWholeWorldOutline(ring) ? [WHOLE_WORLD_KEY] : []);
     for (const id of ring.vertexIds) {
-      const at = coordinateOf(id);
+      const at = vertices.get(id)?.coordinate;
       if (at !== undefined) keys.add(vertexCoordKey(at));
     }
     return { id: ring.id, isOuter: ring.kind === RING_KIND.Territory, keys };
   });
 }
 
+/** 地物の自分の記録 1 つの、始まりと輪。 */
+export interface RingsAt {
+  readonly start: TimePoint;
+  readonly rings: readonly PriorRing[];
+}
+
+/** `start` に始まる記録の形 `shape` の輪を、ほかの年から見る形で返す。 */
+export const ringsAt = (start: TimePoint, shape: Shape, vertices: ReadonlyMap<VertexId, Vertex>): RingsAt => ({
+  start,
+  rings: priorRingsOf(shape, vertices).map((prior, i) => {
+    const { circlingSide, vertexIds } = shape.rings[i]!;
+    const points = circlingSide === undefined ? vertexIds.flatMap((id) => vertices.get(id)?.coordinate ?? []) : undefined;
+    return { ...prior, otherYear: { points } };
+  }),
+});
+
+/** 地物 `id` の自分の歴史の錨 `entries` のうち、面の記録の輪。 */
+export function ownRingsOf(entries: readonly AnchorEntry[], id: FeatureId): readonly RingsAt[] {
+  return entries.flatMap(({ start, anchor: { snapshot } }) => {
+    const own = snapshot.features.find((f) => f.id === id);
+    return own?.kind === FEATURE_KIND.Leaf ? [ringsAt(start, own.shape, snapshot.vertices.byId)] : [];
+  });
+}
+
+/**
+ * 地物の自分の記録 `records` の輪を、`at` に近い年から並べる: `at` 以前の記録を新しい順に、次に `at` より後の記録を古い順に。
+ * 始まりが同じ記録（この編集で組み直した記録と、その前の記録）は、並びで後のものが先。
+ */
+export function ownRingsAround(records: readonly RingsAt[], at: TimePoint, calendar: Calendar): readonly PriorRing[] {
+  const sorted = records
+    .map((record, i) => ({ record, i, late: compare(record.start, at, calendar) > 0 }))
+    .sort((a, b) => {
+      if (a.late !== b.late) return a.late ? 1 : -1;
+      const order = compare(a.record.start, b.record.start, calendar);
+      return (a.late ? order : -order) || b.i - a.i;
+    });
+  return sorted.flatMap(({ record }) => record.rings);
+}
+
+/**
+ * 組み直す前の輪の候補 `groups` を、前の組から先に当てる 1 つの並びにする。前の組の輪を引き継いだ輪は、後の組を見ない。
+ * 同じ id の輪が 2 つ以上あれば（同じ輪の、別の年の形）、先に出てきた 1 つだけを使う。
+ */
+export function ringsInOrder(...groups: readonly (readonly PriorRing[])[]): readonly PriorRing[] {
+  const seen = new Set<RingId>();
+  return groups.flatMap((rings, order) =>
+    rings.flatMap((ring) => {
+      if (seen.has(ring.id)) return [];
+      seen.add(ring.id);
+      return [{ ...ring, order }];
+    }),
+  );
+}
+
+/** 組み直した輪が、ほかの年の輪 `points` と重なる所を囲むか。一周の輪は極を囲むので、重なるとみなす。 */
+const enclosesSameLand = (ring: RawRing, points: GeoRing | undefined): boolean =>
+  ring.circling !== undefined || points === undefined ||
+  commonPartsInFrameOf([[ring.coords]], [[points]])?.some((common) => !isMultiPolygonEmpty(common)) !== false;
+
 /**
  * 組み直した輪 `raws`（どれも新しい id を持つ）に、組み直す前の輪 `prior` の id を残す（このモジュールの頭の決まり）。
  * 入れ子に組む前に掛けるので、親の輪の参照は付いてくる。並びは変えない。
  */
 export function keepRingIds(raws: readonly RawRing[], prior: readonly PriorRing[]): readonly RawRing[] {
-  const ringsAt = new Map<string, number[]>();
+  const priorAt = new Map<string, number[]>();
   prior.forEach(({ keys }, i) => {
     for (const key of keys) {
-      const list = ringsAt.get(key);
-      if (list === undefined) ringsAt.set(key, [i]);
+      const list = priorAt.get(key);
+      if (list === undefined) priorAt.set(key, [i]);
       else list.push(i);
     }
   });
-  const links: { raw: number; prior: number; same: boolean; shared: number; area: number; place: string }[] = [];
+  const links: { raw: number; prior: number; order: number; same: boolean; shared: number; area: number; place: string }[] = [];
   raws.forEach((ring, raw) => {
     const keys = new Set(ring.circling !== undefined && ring.coords.length === 0 ? [WHOLE_WORLD_KEY] : ring.coords.map(vertexCoordKey));
     const shared = new Map<number, number>();
     for (const key of keys) {
-      for (const i of ringsAt.get(key) ?? []) if (prior[i]!.isOuter === ring.isOuter) shared.set(i, (shared.get(i) ?? 0) + 1);
+      for (const i of priorAt.get(key) ?? []) if (prior[i]!.isOuter === ring.isOuter) shared.set(i, (shared.get(i) ?? 0) + 1);
     }
     if (shared.size === 0) return;
     const area = ringSizeX2(ring);
@@ -81,17 +155,18 @@ export function keepRingIds(raws: readonly RawRing[], prior: readonly PriorRing[
     for (const key of keys) if (place === '' || key < place) place = key;
     for (const [i, count] of shared) {
       const size = prior[i]!.keys.size;
-      links.push({ raw, prior: i, same: count === size && count === keys.size, shared: count, area, place });
+      links.push({ raw, prior: i, order: prior[i]!.order ?? 0, same: count === size && count === keys.size, shared: count, area, place });
     }
   });
   links.sort((a, b) =>
-    Number(b.same) - Number(a.same) || b.shared - a.shared || b.area - a.area ||
+    a.order - b.order || Number(b.same) - Number(a.same) || b.shared - a.shared || b.area - a.area ||
     (a.place < b.place ? -1 : a.place > b.place ? 1 : a.prior - b.prior));
   const kept = new Map<number, RingId>();
   const taken = new Set<RingId>();
   for (const link of links) {
-    const { id } = prior[link.prior]!;
+    const { id, otherYear } = prior[link.prior]!;
     if (kept.has(link.raw) || taken.has(id)) continue;
+    if (otherYear !== undefined && !link.same && !enclosesSameLand(raws[link.raw]!, otherYear.points)) continue;
     kept.set(link.raw, id);
     taken.add(id);
   }

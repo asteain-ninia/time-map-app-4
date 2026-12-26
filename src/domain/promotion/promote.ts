@@ -38,6 +38,7 @@ import {
   collectLeafShapeVertices,
   directDomainName,
 } from './direct-domain';
+import type { PriorRing } from './ring-identity';
 import { sameLandAcrossSeam, shapeKeepsArea, subtractAcrossSeam } from './subtract-across-seam';
 import { periodicUnion } from './periodic-union';
 import { anyLeafCircles, buildLandShape, shapeKeepsLand, type Land } from './land';
@@ -109,6 +110,8 @@ export function buildDirectDomainForLeaf(
    * 吸着した地物や、板で溶接した下位領域と、後の区間で共有が切れる（取り込み後の GPT の審査）。
    */
   earlierMinted: readonly Vertex[] = [],
+  /** 直轄領の輪に id を残す、組み直す前の輪（`ring-identity.ts`）。渡さなければ全部の輪が新しい id になる。 */
+  priorRings: readonly PriorRing[] = [],
 ): DirectDomainForLeafResult {
   // **元の面の頂点 id を座標の一致で引き継ぐ**（B39 の手直し 2 回目 / 検証 2-4。開発ガイドの
   // 「共有する点は 1 つの出どころから」）。分け残しの外周は元の面の外周そのものなので、新しく
@@ -143,7 +146,7 @@ export function buildDirectDomainForLeaf(
     if (rest.kind === 'empty') return { kind: 'empty' };
     if (rest.kind === 'rejected') return { kind: 'unresolved', stage: 'world-circling' };
     const land: Land = { kind: 'world', shape: rest.area };
-    const built = buildLandShape(land, ports, reuse);
+    const built = buildLandShape(land, ports, reuse, priorRings);
     return built === undefined || !shapeKeepsLand(built, land)
       ? { kind: 'unresolved', stage: 'world-circling' }
       : domain(built);
@@ -169,6 +172,7 @@ export function buildDirectDomainForLeaf(
       nextRingId: ports.nextRingId,
     },
     reuse,
+    priorRings,
   );
   if (built === undefined) return { kind: 'unresolved', stage: 'build' };
   // **保存して読み直した形の面積を検算する**（所属変更には面積の守りがここしか無い）。

@@ -246,7 +246,7 @@ describe('FR-37 直轄領 materialisation repair — single anchor', () => {
     expect(idsAfter.has(idToString(cId))).toBe(true);
   });
 
-  it('mints the 直轄領 feature/ring ids DISJOINT from every existing id; vertex ids are the original and child vertices reused at the same coordinate (no fresh vertex for a child fully inside)', () => {
+  it('直轄領の地物の id は新しく、外周の輪は元の面の輪の id を引き継ぎ（B683）、下位領域の所の穴の輪は新しい id。頂点は同じ座標にある元の面と下位領域の頂点を使い、中に収まる下位領域では新しく振らない', () => {
     const { project } = leafWithChildProject();
     const idsBefore = rawIds(project);
     // 元の頂点の座標（B39 の手直し 2 回目 / 検証 2-4: 分け残しは元の面の外周の頂点 id を座標の一致で
@@ -267,10 +267,11 @@ describe('FR-37 直轄領 materialisation repair — single anchor', () => {
     const ddHistory = repaired.histories.find((h) => !idsBefore.has(idToString(h.featureId)));
     expect(ddHistory).toBeDefined();
 
-    // The feature + ring ids the repair introduced are disjoint; vertex ids are either fresh or an
-    // original vertex reused at exactly the same coordinate.
-    const introduced = new Set<string>();
-    introduced.add(idToString(ddHistory!.featureId));
+    // 頂点は、新しい id か、同じ座標にある元の頂点。
+    const originalOutlines = new Set<string>();
+    for (const h of project.histories) for (const e of h.series.entries) for (const f of e.anchor.snapshot.features) {
+      if (inc.featureIds?.includes(f.id) === true && f.kind === 'leaf') for (const r of f.shape.rings) originalOutlines.add(idToString(r.id));
+    }
     let fresh = 0;
     for (const e of ddHistory!.series.entries) {
       for (const v of e.anchor.snapshot.vertices.byId.values()) {
@@ -280,13 +281,15 @@ describe('FR-37 直轄領 materialisation repair — single anchor', () => {
       }
       for (const f of e.anchor.snapshot.features) {
         if (f.kind === 'leaf') {
-          for (const r of f.shape.rings) introduced.add(idToString(r.id));
+          expect(f.shape.rings.map((r) => r.kind).sort()).toEqual(['hole', 'territory']);
+          for (const r of f.shape.rings) {
+            if (r.kind === 'territory') expect(originalOutlines.has(idToString(r.id))).toBe(true);
+            else expect(idsBefore.has(idToString(r.id))).toBe(false);
+          }
         }
       }
     }
-    expect(introduced.size).toBeGreaterThan(0);
     expect(fresh).toBe(0); // 子との境の角は子の頂点 id を引く（B192）。親の辺と子の辺の交点だけが新しい採番になる
-    for (const id of introduced) expect(idsBefore.has(id)).toBe(false);
   });
 
   it('is deterministic / idempotent (pure function of the input)', () => {

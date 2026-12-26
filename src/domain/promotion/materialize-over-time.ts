@@ -67,6 +67,7 @@ import {
   type DirectDomainMintPorts,
 } from './promote';
 import { landOfFeature, sameFeatureLand, type FeatureLand } from './land';
+import { ownRingsAround, ownRingsOf, priorRingsOf, ringsAt, ringsInOrder, type RingsAt } from './ring-identity';
 
 /**
  * 作り替えが読むプロジェクトの部分（記録と、採番で避ける番号を持つもの）。存続期間の編集は記録だけを持つので、
@@ -662,6 +663,12 @@ export function tryMaterializeDirectDomainOverTime<P extends HistoriesHolder>(
     nextFeatureId: () => asFeatureId(mint('f')),
   };
 
+  // 直轄領の輪の id は、直轄領が自分の記録でほかの年に持つ輪のものを先に残し（近い年から。{@link ownRingsAround}）、
+  // どれも引き継がない輪だけ、元の面の輪のものを使う（B683）。頂点の削除は、直轄領の記録の間だけで、同じ id の輪に反映する
+  // （`editing/vertex-delete-carry.ts`）。元の面の id を先にすると、作り替えない年に前からある直轄領の記録と id が違うとき、
+  // 同じ土地の輪が続いているのに反映されない。新しく作る直轄領では、どの区間も元の面の id になる。
+  const ownRings: RingsAt[] = existing === undefined ? [] : [...ownRingsOf(existing.series.entries, existing.featureId)];
+
   const promotions: LeafPromotion[] = [];
   const intervals: DirectDomainInterval[] = [];
   /** 作り替えた全部の区間（直轄領の要らない区間も含む）。使い回す直轄領の古い区間をここで抜く。 */
@@ -723,7 +730,8 @@ export function tryMaterializeDirectDomainOverTime<P extends HistoriesHolder>(
         const landBefore = landOfFeature(forest, store, targetId);
         if (landBefore === undefined) return failed('resolve', leaf);
 
-        const result = buildDirectDomainForLeaf(leaf, forest, childIds, store, ports, undefined, mintedEarlier);
+        const result = buildDirectDomainForLeaf(leaf, forest, childIds, store, ports, undefined, mintedEarlier,
+          ringsInOrder(ownRingsAround(ownRings, atTime, calendar), priorRingsOf(leaf.shape, store.byId)));
         // 差分が解けない → 何も書き換えない（元の形を黙って失わない）。
         if (result.kind === 'unresolved') return failed(result.stage, leaf);
 
@@ -752,6 +760,7 @@ export function tryMaterializeDirectDomainOverTime<P extends HistoriesHolder>(
             ...(namedByUser ? { directDomainNamedByUser: true as const } : {}),
           });
           newVertices = result.newVertices;
+          ownRings.push(ringsAt(atTime, directDomain.shape, createVertexStore([...newVertices]).byId));
         }
         // result.kind === 'empty' → 子が親を覆い尽くす → この区間には直轄領が要らない。
 

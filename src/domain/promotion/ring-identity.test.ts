@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { WorldCoordinate } from '../coordinate';
 import { asRingId, asVertexId } from '../ids';
 import { createHoleRing, createShape, createTerritoryRing } from '../ring';
+import { createVertex } from '../vertex';
 import { WHOLE_WORLD_RING } from '../world-ring/world-ring';
 import type { RawRing } from './direct-domain';
 import { keepRingIds, priorRingsOf, type PriorRing } from './ring-identity';
@@ -26,7 +27,7 @@ function priorOf(out: readonly Corner[] = OUT, hole: readonly Corner[] = HOLE): 
   return priorRingsOf(createShape([
     createTerritoryRing(asRingId('out'), ids.slice(0, out.length)),
     createHoleRing(asRingId('hole'), ids.slice(out.length), asRingId('out')),
-  ]), (id) => places.get(id));
+  ]), new Map([...places].map(([id, c]) => [id, createVertex(id, c)])));
 }
 const idsOf = (raws: readonly RawRing[], prior = priorOf()): string[] => keepRingIds(raws, prior).map((r) => String(r.id));
 
@@ -69,7 +70,7 @@ describe('keepRingIds', () => {
   it('世界の全部を囲む外周は、元もその外周のときだけ id を残す', () => {
     const whole: RawRing = { ...raw('n', []), circling: WHOLE_WORLD_RING };
     const prior = (side?: 'north') =>
-      priorRingsOf(createShape([createTerritoryRing(asRingId('w'), side === undefined ? [asVertexId('lost')] : [], undefined, side)]), () => undefined);
+      priorRingsOf(createShape([createTerritoryRing(asRingId('w'), side === undefined ? [asVertexId('lost')] : [], undefined, side)]), new Map());
     expect(idsOf([whole], prior('north'))).toEqual(['w']);
     expect(idsOf([whole], prior())).toEqual(['n']);
     expect(idsOf([whole])).toEqual(['n']);
