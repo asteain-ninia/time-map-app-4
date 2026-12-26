@@ -283,6 +283,32 @@ describe('B737: 面の追加・移動・頂点の削除・外周の削除で、�
     expect([...document.querySelectorAll('[role="alertdialog"]')]).toEqual([]);
   });
 
+  it('ほかの理由の確認が既に開いているときは、記録せずに、描いた頂点が残る所へ戻る', async () => {
+    const app = await mount([land(A, 'エー'), land(C, 'シー')]);
+    await draftOn(app, fid('c'));
+    const before = root(app);
+    await app.click('tool-add.area');
+    for (const [lon, lat] of [[20, 0], [30, 0], [30, 10], [20, 10]] as const) await app.tap('add-input-layer', lon, lat);
+    await app.click('add-complete');
+    act(() => { fireEvent.change(screen.getByTestId('add-parent'), { target: { value: '' } }); });
+    await app.flush();
+    await app.click('add-save');
+    await waitFor(() => expect(app.has('conflict-dialog')).toBe(true));
+    // 画面の操作では重ならない。選択が裏で替わった形を直接作る。
+    act(() => { app.store.getState().setActiveFeature(fid('a')); });
+    await app.flush();
+    expect(asked(app)).toBe(true);
+    await resolve(app, 'シー');
+    expect(root(app)).toBe(before);
+    expect(app.text('statusbar-result')).toContain('配置した頂点は残っています');
+    await app.click('draft-discard-confirm-cancel');
+    expect(nameField()).toHaveValue(DRAFT);
+    // 止まったままにならず、もう一度保存して重なりの解決へ進める。
+    await app.click('add-complete');
+    await app.click('add-save');
+    await waitFor(() => expect(app.has('conflict-dialog')).toBe(true));
+  });
+
   it('下位領域が全部覆われて居なくなる上位領域に入力があるときも確認する', async () => {
     const app = await mount([group('p', 'ピー'), land(C, 'シー', 'p')]);
     await draftOn(app, fid('p'));
