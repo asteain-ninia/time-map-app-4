@@ -12,9 +12,10 @@
 // 形の作り方:
 //   1. 写す年に存在する地物と頂点の表を作る。
 //   2. 下位領域の和を取る（`resolveFeatureArea`）。和は 1 つの連続の枠に揃え（`alignMultiPolygon`。§5.107・5.108）、
-//      集合演算が消した下位領域の角を辺へ戻し、経度 180 度以上の辺を刻む（`geo/long-edge.ts`）。
-//   3. 頂点と輪を作る（`buildDirectDomainShape`。使い回す頂点は渡さない ―― 時期が違うので下位領域と頂点を共有する
-//      理由が無く、食い違いの検査の種を増やさない）。組み立てた形を読み直して面積を確かめる（`shapeKeepsArea`）。
+//      集合演算が消した下位領域の角を辺へ戻し、経度 180 度以上の辺を刻む（`geo/long-edge.ts`）。世界を一周する輪が
+//      あれば、一周の輪を含む面の和を取る（`world-ring/feature-world-area.ts`）。
+//   3. 頂点と輪を作る（`buildLandShape`。使い回す頂点は渡さない ―― 時期が違うので下位領域と頂点を共有する
+//      理由が無く、食い違いの検査の種を増やさない）。組み立てた形を読み直して面積を確かめる（`shapeKeepsLand`）。
 //   4. 末端地物を組む。id・名前・種別ラベル・色・上位領域・作業メモ・参照名を全部写す（`commonOptionalOf`。§5.17）。
 //   5. 区間の境で系列を割り、区間の中の錨の集約地物を、その末端地物に置き換える（`splitSeriesAt`）。
 //
@@ -33,17 +34,20 @@ import { alignMultiPolygon } from '../geo/index';
 import { countLongEdgesInMultiPolygon, restoreDroppedPoints, subdivideLongEdges } from '../geo/long-edge';
 import { isMultiPolygonEmpty } from '../geometry/index';
 import { existingSliceAt, existenceIndexOf, existenceIntervals, sliceVertexStore } from '../hierarchy/existence';
-import { buildForest, descendantIds } from '../hierarchy/forest';
-import { resolveFeatureArea } from '../hierarchy/resolve-shape';
+import { buildForest, descendantIds, type Forest } from '../hierarchy/forest';
+import { resolveFeatureArea, SHAPE_RESOLUTION_FAILURE } from '../hierarchy/resolve-shape';
 import { asRingId, asVertexId, type FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
-import { buildDirectDomainShape, collectLeafShapeVertices } from '../promotion/direct-domain';
+import { collectLeafShapeVertices } from '../promotion/direct-domain';
 import { deterministicMint } from '../promotion/materialize-over-time';
-import { netLonLatArea, shapeKeepsArea } from '../promotion/subtract-across-seam';
+import { netLonLatArea } from '../promotion/subtract-across-seam';
+import { buildLandShape, shapeKeepsLand, type Land } from '../promotion/land';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
-import { createVertexStore } from '../vertex';
+import { createVertexStore, type VertexStore } from '../vertex';
+import { resolveFeatureWorldArea } from '../world-ring/feature-world-area';
+import { isCalculable } from '../world-ring/world-land';
 
 import { insideAny, intersectIntervals, splitSeriesAt, type TimeInterval } from './series-intervals';
 
@@ -112,6 +116,22 @@ function latestBoundaryBefore(
   return best;
 }
 
+/** 集約地物 `id` の下位領域の和を、保存できる形の土地で返す。解けない・土地が無い・保存できないなら undefined。 */
+function outlineOf(forest: Forest, store: VertexStore, id: FeatureId): Land | undefined {
+  const area = resolveFeatureArea(forest, store, id);
+  if (area.status !== 'ok') {
+    const circles = area.reason.kind === SHAPE_RESOLUTION_FAILURE.WorldCircling;
+    const world = circles ? resolveFeatureWorldArea(forest, store, id) : undefined;
+    return world === undefined || world.length === 0 || !isCalculable(world) ? undefined : { kind: 'world', shape: world };
+  }
+  if (isMultiPolygonEmpty(area.area)) return undefined;
+  const aligned = alignMultiPolygon(area.area);
+  const keepPoints = collectLeafShapeVertices(forest.byId, forest.childrenOf, store, [id]).map((v) => v.coordinate);
+  const shape = subdivideLongEdges(restoreDroppedPoints(aligned, keepPoints));
+  if (countLongEdgesInMultiPolygon(shape) > 0) return undefined;
+  return { kind: 'planar', shape, area: netLonLatArea(aligned) };
+}
+
 /**
  * 集約地物 `aggId`（自分の系列を持つ）の区間 `interval` を、`source` の側の年の下位領域を合わせた形の末端地物にする。
  * `interval` は下位領域の居ない区間であること（`interval-edit.ts` の `emptyAggregateIntervals` が返す区間の中）。
@@ -157,19 +177,13 @@ export function makeAggregateLeafPeriod(
   }
 
   // 2. 下位領域の和を、保存できる連続の形にする。
-  const area = resolveFeatureArea(forest, store, aggId);
-  if (area.status !== 'ok' || isMultiPolygonEmpty(area.area)) return unresolved;
-  const aligned = alignMultiPolygon(area.area);
-  const keepPoints = collectLeafShapeVertices(forest.byId, forest.childrenOf, store, [aggId]).map((v) => v.coordinate);
-  const outline = subdivideLongEdges(restoreDroppedPoints(aligned, keepPoints));
-  if (countLongEdgesInMultiPolygon(outline) > 0) return unresolved;
+  const outline = outlineOf(forest, store, aggId);
+  if (outline === undefined) return unresolved;
 
   // 3. 頂点と輪（下位領域の頂点は使い回さない）。読み直した面積を確かめる。
-  const built = buildDirectDomainShape(outline, {
-    nextVertexId: () => asVertexId(mint('v')),
-    nextRingId: () => asRingId(mint('r')),
-  });
-  if (built === undefined || !shapeKeepsArea(built.shape, built.vertices, netLonLatArea(aligned))) return unresolved;
+  const ids = { nextVertexId: () => asVertexId(mint('v')), nextRingId: () => asRingId(mint('r')) };
+  const built = buildLandShape(outline, ids, []);
+  if (built === undefined || !shapeKeepsLand(built, outline)) return unresolved;
 
   // 5. 区間の境で割ってから置き換える。
   const index = histories.findIndex((h) => h.featureId === aggId);

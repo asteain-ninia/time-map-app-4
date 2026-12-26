@@ -39,10 +39,8 @@ import {
   type LeafFeature,
   toShapelessAggregate,
 } from '../feature';
-import type { GeoMultiPolygon } from '../geometry/index';
 import { firstOwnerHistories, recordedSliceAt, sliceVertexStore } from '../hierarchy/existence';
 import { buildForest, directChildIds } from '../hierarchy/forest';
-import { resolveFeatureArea } from '../hierarchy/resolve-shape';
 import { createIdGeneratorState, nextRawId } from '../id-generator';
 import {
   asAnchorId,
@@ -68,7 +66,7 @@ import {
   directDomainShapeKey,
   type DirectDomainMintPorts,
 } from './promote';
-import { landWithinRoundingOf } from './subtract-across-seam';
+import { landOfFeature, sameFeatureLand, type FeatureLand } from './land';
 
 /**
  * 作り替えが読むプロジェクトの部分（記録と、採番で避ける番号を持つもの）。存続期間の編集は記録だけを持つので、
@@ -343,7 +341,7 @@ interface LeafPromotion {
 /** 作り替える前の、ある年の土地（元の形 ∪ 子の和）と、その年で断るときの答え。 */
 interface LandBefore<P extends HistoriesHolder> {
   readonly at: TimePoint;
-  readonly land: GeoMultiPolygon;
+  readonly land: FeatureLand;
   readonly failed: (stage: 'resolve' | 'area-mismatch') => MaterializeOverTimeResult<P>;
 }
 
@@ -722,8 +720,8 @@ export function tryMaterializeDirectDomainOverTime<P extends HistoriesHolder>(
         if (leaf === undefined || leaf.kind !== FEATURE_KIND.Leaf) return failed('resolve'); // 守り。
 
         // 作り替える前の面積: 子を持つ末端は「元の形 ∪ 子の和」に解ける（resolve-shape）。
-        const areaBefore = resolveFeatureArea(forest, store, targetId);
-        if (areaBefore.status !== 'ok') return failed('resolve', leaf);
+        const landBefore = landOfFeature(forest, store, targetId);
+        if (landBefore === undefined) return failed('resolve', leaf);
 
         const result = buildDirectDomainForLeaf(leaf, forest, childIds, store, ports, undefined, mintedEarlier);
         // 差分が解けない → 何も書き換えない（元の形を黙って失わない）。
@@ -757,7 +755,7 @@ export function tryMaterializeDirectDomainOverTime<P extends HistoriesHolder>(
         }
         // result.kind === 'empty' → 子が親を覆い尽くす → この区間には直轄領が要らない。
 
-        landsBefore.push({ at: atTime, land: areaBefore.area, failed: (stage) => failed(stage, leaf) });
+        landsBefore.push({ at: atTime, land: landBefore, failed: (stage) => failed(stage, leaf) });
 
         if (si === 0) promoted = toShapelessAggregate(leaf);
         built.push({ start: atTime, end: subEnd, directDomain, vertices: newVertices });
@@ -851,11 +849,9 @@ export function tryMaterializeDirectDomainOverTime<P extends HistoriesHolder>(
   // はみ出しが細片だけのとき同じ土地とする。
   for (const before of landsBefore) {
     const { features, store } = effectiveStateAt(settled, before.at, calendar);
-    const after = resolveFeatureArea(buildForest(features), store, targetId);
-    if (after.status !== 'ok') return before.failed('resolve');
-    if (!landWithinRoundingOf(before.land, after.area) || !landWithinRoundingOf(after.area, before.land)) {
-      return before.failed('area-mismatch');
-    }
+    const after = landOfFeature(buildForest(features), store, targetId);
+    if (after === undefined) return before.failed('resolve');
+    if (!sameFeatureLand(before.land, after)) return before.failed('area-mismatch');
   }
   return { kind: 'materialized', project: settled };
 }

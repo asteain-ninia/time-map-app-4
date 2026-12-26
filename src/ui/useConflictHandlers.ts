@@ -17,9 +17,10 @@ import {
   type EditProposal,
   type ProcessResult,
 } from '../domain/consistency/index';
-import { leafShapeAt } from './live-lookup';
+import { leafTargetShapeAt } from './live-lookup';
 import type { NextTargetPreference } from '../domain/selection';
 import type { GeoMultiPolygon } from '../domain/geometry/types';
+import type { WorldArea } from '../domain/world-ring/world-ring';
 import type { TimePoint } from '../domain/time/time-point';
 import { timePointKey } from '../domain/anchor-id';
 import type { FeatureId, VertexId } from '../domain/ids';
@@ -206,10 +207,10 @@ function shapeForConflictParticipant(
   root: DomainRoot,
   conflict: Conflict,
   featureId: FeatureId,
-): GeoMultiPolygon {
+): { readonly shape: GeoMultiPolygon; readonly world?: WorldArea } {
   const time = conflict.time.kind === 'point' ? conflict.time.at : conflict.time.from;
-  const shape = leafShapeAt(root, time, featureId);
-  return shape ?? conflict.overlap;
+  const shape = leafTargetShapeAt(root, time, featureId) ?? conflict.overlap;
+  return 'world' in shape ? { shape: shape.range, world: shape.world } : { shape };
 }
 
 /** {@link useConflictHandlers} が組み立て（App.tsx）から受け取るもの。 */
@@ -334,12 +335,18 @@ export function useConflictHandlers({
   // single truth source 教訓 5.6 / 5.29). `trialState` is always the live
   // DomainRoot the U13 binding threads through ProcessResult.
   const shapesFor = useCallback(
-    (conflict: Conflict, trialState: DomainRoot): ConflictShapes => ({
-      aFeatureId: conflict.a.featureId,
-      aShape: shapeForConflictParticipant(trialState, conflict, conflict.a.featureId),
-      bFeatureId: conflict.b.featureId,
-      bShape: shapeForConflictParticipant(trialState, conflict, conflict.b.featureId),
-    }),
+    (conflict: Conflict, trialState: DomainRoot): ConflictShapes => {
+      const a = shapeForConflictParticipant(trialState, conflict, conflict.a.featureId);
+      const b = shapeForConflictParticipant(trialState, conflict, conflict.b.featureId);
+      return {
+        aFeatureId: conflict.a.featureId,
+        aShape: a.shape,
+        ...(a.world === undefined ? {} : { aWorld: a.world }),
+        bFeatureId: conflict.b.featureId,
+        bShape: b.shape,
+        ...(b.world === undefined ? {} : { bWorld: b.world }),
+      };
+    },
     [],
   );
 

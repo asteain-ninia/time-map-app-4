@@ -34,11 +34,12 @@
 // 動かしたとき下位領域の境まで付いてくる）。採番した頂点は 1 つの座標しか持たない（前の区間の交点を同じ座標でだけ
 // 使い回す。`promote.ts` の `earlierMinted`）。
 
+import { wayOfShortRingEdge, type EdgeWay } from '../editing/edge-way';
 import { insertVertexIntoAreaEdge } from '../editing/shared-edge-insert';
 import { breaksRingHierarchy } from '../editing/edge-insert-guards';
 import { FEATURE_KIND, type Feature } from '../feature';
 import { buildForest, descendantIds } from '../hierarchy/forest';
-import { idToString, type FeatureId, type VertexId } from '../ids';
+import { asVertexId, idToString, type FeatureId, type VertexId } from '../ids';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import type { Ring } from '../ring';
 import type { Calendar } from '../time/calendar';
@@ -47,6 +48,7 @@ import type { TimePoint } from '../time/time-point';
 import { getVertex, type Vertex, type VertexStore } from '../vertex';
 
 import { existingSliceAt, sliceVertexStore } from '../hierarchy/existence';
+import { lazyMint } from './materialize-over-time';
 import { LAT_MARGIN_DEG, midEdgeIndexOnRing } from './mid-edge-contact';
 
 /**
@@ -107,7 +109,8 @@ export function withCrossingsOnEdges(
     const rings = f.shape.rings.map((ring) => {
       let next = ring;
       for (const v of crossings) {
-        const i = midEdgeIndexOnRing(v.coordinate, next, store);
+        // 1〜2 点で世界を一周する輪へ入れるには割る点の採番が要る。ここでは入れず、確定が入れる。
+        const i = wayOfShortRingEdge(next, 0, store) === undefined ? midEdgeIndexOnRing(v.coordinate, next, store) : -1;
         if (i >= 0) next = { ...next, vertexIds: [...next.vertexIds.slice(0, i + 1), v.id, ...next.vertexIds.slice(i + 1)] };
       }
       return next;
@@ -175,6 +178,7 @@ interface Crossing {
   readonly owner: FeatureId;
   readonly start: VertexId;
   readonly end: VertexId;
+  readonly way: EdgeWay | undefined;
 }
 
 /**
@@ -197,13 +201,15 @@ function shareAt(
     const found = findCrossing(slice.features, sliceVertexStore(slice), directDomainId, minted, released, tried);
     if (found === undefined) return histories;
     tried.add(crossingKey(found.vertex.id, found.owner));
+    const mint = lazyMint({ ...project, histories });
     const next = insertVertexIntoAreaEdge(
       histories,
-      { startVertexId: found.start, endVertexId: found.end },
+      { startVertexId: found.start, endVertexId: found.end, way: found.way },
       found.vertex,
       t,
       calendar,
       project.snapMarks,
+      () => asVertexId(mint('v')),
     );
     if (next.every((h, i) => h === histories[i])) continue;
     if (breaksRingHierarchy(histories, next, calendar)) continue;
@@ -263,7 +269,7 @@ function findCrossing(
         const i = midEdgeIndexOnRing(vertex.coordinate, ring, store);
         if (i < 0) continue;
         const ids = ring.vertexIds;
-        return { vertex, owner: f.id, start: ids[i]!, end: ids[(i + 1) % ids.length]! };
+        return { vertex, owner: f.id, start: ids[i]!, end: ids[(i + 1) % ids.length]!, way: wayOfShortRingEdge(ring, i, store) };
       }
     }
   }

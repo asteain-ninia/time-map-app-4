@@ -9,7 +9,7 @@ import { createBasicAttributes, createColorInfo } from '../attributes';
 import { aggregate, history } from '../deletion/fixtures';
 import { checkDrillable, DRILL_REJECT } from '../drill/drill-geometry';
 import { deleteLeafVertex } from '../editing/edit-ops';
-import { createLeafFeature, type LeafFeature } from '../feature';
+import { createLeafFeature, FEATURE_KIND, type LeafFeature } from '../feature';
 import { createGeoParams } from '../geo/geo-params';
 import { buildForest } from '../hierarchy/forest';
 import { leafShapePieces, resolveFeatureArea, resolveLeafShape, resolveShapePieces, SHAPE_RESOLUTION_FAILURE } from '../hierarchy/resolve-shape';
@@ -18,7 +18,6 @@ import { createIdGeneratorState } from '../id-generator';
 import { asFeatureId, asRingId, asVertexId } from '../ids';
 import { KNIFE_LINE_KIND } from '../knife/knife-line';
 import { checkSplittable, executeSplit, SPLIT_REJECT } from '../knife/split-geometry';
-import { uniteLeafShapes } from '../merge/leaf-union';
 import { walkMergedLand } from '../merge/result-series';
 import { checkConsistency } from '../persistence/consistency';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
@@ -27,7 +26,9 @@ import { addHole } from '../ring-edit/commands';
 import { createHoleRing, createShape, createTerritoryRing, type PoleSide } from '../ring';
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../vertex';
-import { circlingRingFlaws, resolveWorldArea, shapeAreaKm2, worldOverlapDeg2 } from './recorded-shape';
+import { worldAreaDeg2 } from './world-ring';
+import { circlingRingFlaws, resolveWorldArea, shapeAreaKm2 } from './recorded-shape';
+import { worldOverlapDeg2 } from './world-land';
 
 type Points = readonly (readonly [number, number])[];
 const GEO = createGeoParams(40_000, 0.003);
@@ -169,22 +170,33 @@ describe('まだ計算できない所は断る', () => {
     expect(hierarchy.violations).toEqual([]);
   });
 
-  it('分割・穴あけ・合体', () => {
+  it('分割・穴あけ', () => {
     const line = { kind: KNIFE_LINE_KIND.Open, points: [{ lon: 0, lat: 50 }, { lon: 90, lat: 70 }] };
     const split = checkSplittable(north.feature, north.store, line);
     expect('reason' in split && split.reason).toBe(SPLIT_REJECT.WorldCircling);
     expect(executeSplit(north.feature, north.store, line)).toBeUndefined();
     const drill = checkDrillable(north.feature, north.store, box(0, 70, 10, 80).map(([lon, lat]) => ({ lon, lat })));
     expect('reason' in drill && drill.reason).toBe(DRILL_REJECT.WorldCircling);
-    expect(uniteLeafShapes([north.feature, south.feature], storeOf(north, south), idPorts(), () => true).kind).toBe('world-circling');
   });
 
-  it('所属変更は、上位領域が一周でも下位領域が一周でも、同じ理由で断る', () => {
-    for (const [child, parent] of [[south, north], [north, south]] as const) {
-      const built = buildAffiliationProposal([child.feature, parent.feature], child.feature.id, parentExisting(parent.feature.id), {
-        idState: createIdGeneratorState(0, 0), now: () => 1, vertexStore: storeOf(north, south),
-      });
-      expect(built.status === 'rejected' && built.message).toBe(MSG_AFFILIATION_WORLD_CIRCLING);
+  const affiliate = (child: Face, parent: Face) =>
+    buildAffiliationProposal([child.feature, parent.feature], child.feature.id, parentExisting(parent.feature.id), {
+      idState: createIdGeneratorState(0, 0), now: () => 1, vertexStore: storeOf(child, parent),
+    });
+
+  it('所属変更は、極へ斜めの辺で触れる下位領域のときだけ断る', () => {
+    const slanted = affiliate(face('B', [[10, 70], [20, 70], [15, 90]]), north);
+    expect(slanted.status === 'rejected' && slanted.message).toBe(MSG_AFFILIATION_WORLD_CIRCLING);
+    for (const [child, parent, land] of [
+      [south, north, 360 * 30], [north, south, 100],
+      [face('B', box(10, 70, 20, 80)), north, 360 * 30 - 100],
+      [face('B', [[30, 75]], 'north'), north, 360 * 15],
+    ] as const) {
+      const built = affiliate(child, parent);
+      if (built.status === 'rejected') throw new Error(built.message);
+      const domain = built.proposal.nextFeatures.find((f): f is LeafFeature => f.kind === FEATURE_KIND.Leaf && f.directDomain === true)!;
+      const store = createVertexStore([...storeOf(child, parent).byId.values(), ...built.proposal.newVertices]);
+      expect(worldAreaDeg2(resolveWorldArea(domain.shape, store)!)).toBeCloseTo(land, 6);
     }
   });
 });
