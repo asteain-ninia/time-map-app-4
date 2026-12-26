@@ -1,41 +1,29 @@
-// マニュアルの録画で使う、線情報を地図で押す所の選び方・作業メモへの書き足し・「表示 ▾」の種別ごとの見え方。
-// 係争地の見本（20〜22）で作ったが、どれも見本に依らない汎用の部品。
+// マニュアルの録画で使う、面の内側の押す所の選び方・作業メモへの書き足し・「深さ ▾」・「表示 ▾」の種別ごとの見え方。
+// どれも見本に依らない汎用の部品。
 //
-//   - `clearLinePoint`（録画の外。`prepare` で使う）: 線情報の上で、ほかのどの頂点・辺の真ん中・ほかの線情報からも
-//     離れた点を、始まりのファイルから選ぶ。「選択」の道具は、鍵を開けていても頂点と辺の真ん中を掴まず、押した所の
-//     地物を選ぶ（B114。`e2e/b343-select-near-vertex.spec.ts` が、見本 20・21 の形を画素の間隔で写した材料で
-//     確かめている）。頂点を先に掴むのは［頂点］の道具だけである。元データの線は頂点が細かく、いちばん離れた点でも頂点まで数画素しか無い
-//     （西サハラの砂の壁で 4 画素）ので、［頂点］の道具では地図で線情報を選べない。
 //   - `deepInsidePoint`（録画の外）: 面情報の内側で、輪の辺からいちばん離れた点を選ぶ（地図で面を押す所）。
 //   - `showMemo`（録画の区間）: 作業メモの節を開いて、見出しが欄の上の端に来るまで送る（長い作業メモを見せる）。
 //   - `appendToMemo`（録画の区間）: 「選んだ地物」の作業メモの末尾に書き足す。`ctx.type` は欄の中身を全部選んでから
 //     打つので、元の文を残して足すときはこちらを使う（欄を押し、Ctrl+End で末尾へ動かしてから 1 文字ずつ打つ）。
+//   - `raiseDepthToOne`（録画の区間）: オプションバーの［深さ ▾］で、地図の深さを 0 から 1 にする。
 //   - `openDisplayMenu`・`toggleKindLabel`・`closeDisplayMenu`（録画の区間）: オプションバーの［表示 ▾］を開き、
 //     「種別ごとの見え方」の行の［非表示］［薄く表示］［強調］を押す。この見え方は保存されない（FR-113）。
 
 import { expect } from '@playwright/test';
 
 import { FEATURE_KIND } from '../../src/domain/feature';
-import type { VertexId } from '../../src/domain/ids';
 import type { DomainProject } from '../../src/domain/persistence/index';
 import { timePointYear } from '../../src/domain/time/time-point';
 import { FILTER_STRINGS } from '../../src/ui/discovery/strings';
+import { DISPLAY_CONTROL_STRINGS } from '../../src/ui/shell/strings';
 import { featuresAt, verticesAt } from '../../src/ui/live-lookup';
 import { PROPERTY_STRINGS } from '../../src/ui/property/messages';
 import type { WorldPos } from '../helpers';
 
 import type { ScenarioContext, StepOptions } from './recorder';
 
-/** 経緯度の矩形（地図に入っている所に絞るのに使う）。 */
-export interface LonLatBox {
-  readonly west: number;
-  readonly east: number;
-  readonly south: number;
-  readonly north: number;
-}
-
-/** {@link clearLinePoint} の結果。`clearanceDeg` は、いちばん近い邪魔物（頂点・辺の真ん中・ほかの線）までの度。 */
-export interface LinePick {
+/** {@link deepInsidePoint} の結果。`clearanceDeg` は、いちばん近い辺までの度。 */
+export interface InsidePick {
   readonly at: WorldPos;
   readonly clearanceDeg: number;
 }
@@ -51,61 +39,11 @@ function distanceToSegment(p: WorldPos, [a, b]: Segment): number {
 }
 
 /**
- * 録画の外: `year` 年の線情報 `lineId` の上で、押しても線そのものが選ばれる点を選ぶ。邪魔物は、その年のすべての
- * 頂点・すべての辺の真ん中（面の輪と線の道）・ほかの線情報の辺。候補は線の各辺の 2〜8 割の所で、`within` に入る
- * ものから、邪魔物までの距離がいちばん大きい点を返す。経度の 180 度のまたぎは見ない（係争地の見本では起きない）。
- */
-export function clearLinePoint(project: DomainProject, year: number, lineId: string, within: LonLatBox): LinePick {
-  const time = timePointYear(year);
-  const byId = verticesAt(project, time).byId;
-  const at = (id: VertexId): WorldPos => {
-    const v = byId.get(id);
-    if (v === undefined) throw new Error(`${String(year)} 年に頂点 ${String(id)} が無い`);
-    return v.coordinate;
-  };
-  const obstacles: WorldPos[] = [...byId.values()].map((v) => v.coordinate);
-  const otherLines: Segment[] = [];
-  let own: Segment[] | null = null;
-  const segmentsOf = (path: readonly WorldPos[], closed: boolean): Segment[] => {
-    const out: Segment[] = [];
-    for (let i = 0; i + 1 < path.length; i += 1) out.push([path[i]!, path[i + 1]!]);
-    if (closed && path.length > 2) out.push([path[path.length - 1]!, path[0]!]);
-    return out;
-  };
-  for (const f of featuresAt(project, time)) {
-    let segments: Segment[] = [];
-    if (f.kind === FEATURE_KIND.Leaf) {
-      segments = f.shape.rings.flatMap((r) => segmentsOf(r.vertexIds.map(at), true));
-    } else if (f.kind === FEATURE_KIND.Line) {
-      segments = segmentsOf(f.vertexIds.map(at), false);
-      if (String(f.id) === lineId) own = segments;
-      else otherLines.push(...segments);
-    }
-    for (const [a, b] of segments) obstacles.push({ lon: (a.lon + b.lon) / 2, lat: (a.lat + b.lat) / 2 });
-  }
-  if (own === null) throw new Error(`${String(year)} 年に線情報 ${lineId} が無い`);
-  const inside = (p: WorldPos) => p.lon > within.west && p.lon < within.east && p.lat > within.south && p.lat < within.north;
-  let best: LinePick | null = null;
-  for (const [a, b] of own as Segment[]) {
-    for (const t of [0.2, 0.3, 0.4, 0.6, 0.7, 0.8]) {
-      const p = { lon: a.lon + (b.lon - a.lon) * t, lat: a.lat + (b.lat - a.lat) * t };
-      if (!inside(p)) continue;
-      let clearance = Infinity;
-      for (const o of obstacles) clearance = Math.min(clearance, Math.hypot(p.lon - o.lon, p.lat - o.lat));
-      for (const s of otherLines) clearance = Math.min(clearance, distanceToSegment(p, s));
-      if (best === null || clearance > best.clearanceDeg) best = { at: p, clearanceDeg: clearance };
-    }
-  }
-  if (best === null) throw new Error(`線情報 ${lineId} の辺が、指定の矩形の中に無い`);
-  return best;
-}
-
-/**
  * 録画の外: `year` 年の面情報（末端地物）`leafId` の内側で、輪の辺からいちばん離れた点を選ぶ（輪の外接矩形を
  * 60×60 に刻んだ格子の点から。内側かどうかは輪の全部の辺との交差の数の偶奇で見る）。地図で面を押す所に使う。
  * `clearanceDeg` は、いちばん近い辺までの度。経度の 180 度のまたぎは見ない。
  */
-export function deepInsidePoint(project: DomainProject, year: number, leafId: string): LinePick {
+export function deepInsidePoint(project: DomainProject, year: number, leafId: string): InsidePick {
   const time = timePointYear(year);
   const byId = verticesAt(project, time).byId;
   const feature = featuresAt(project, time).find((f) => String(f.id) === leafId);
@@ -128,7 +66,7 @@ export function deepInsidePoint(project: DomainProject, year: number, leafId: st
     }
     return odd;
   };
-  let best: LinePick | null = null;
+  let best: InsidePick | null = null;
   const n = 60;
   for (let i = 1; i < n; i += 1) {
     for (let j = 1; j < n; j += 1) {
@@ -201,6 +139,23 @@ export async function showMemo(ctx: ScenarioContext, options?: StepOptions): Pro
     const after = await summary.boundingBox();
     if (after !== null && Math.abs(after.y - box.y) < 1) break; // 欄の一番下まで送った
   }
+}
+
+/**
+ * オプションバーの［深さ ▾］を開き、［＋］で地図の深さを 0 から 1 にして閉じる（下位領域が分かれて見える）。
+ * 動画の記録の名前は「深さを開く」「深さを 1 に」。
+ */
+export async function raiseDepthToOne(ctx: ScenarioContext): Promise<void> {
+  const { page } = ctx;
+  const button = page.getByTestId('option-depth-button');
+  await ctx.click(button, { label: '深さを開く' });
+  await expect(button).toHaveAttribute('aria-expanded', 'true');
+  await ctx.pause(500);
+  await ctx.click(page.getByRole('button', { name: DISPLAY_CONTROL_STRINGS.globalDepthUpLabel, exact: true }), { label: '深さを 1 に' });
+  await expect(page.getByTestId('global-depth-readout')).toContainText(`${DISPLAY_CONTROL_STRINGS.globalDepthLabel}: 1`);
+  await ctx.pause(800);
+  await ctx.click(button);
+  await expect(button).toHaveAttribute('aria-expanded', 'false');
 }
 
 /** オプションバーの［表示 ▾］を開く。 */

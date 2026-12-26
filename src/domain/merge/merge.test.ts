@@ -17,7 +17,7 @@ import {
   type MergeProposal,
 } from './proposal';
 import { timePointYear } from '../time/time-point';
-import { createLeafFeature, type Feature } from '../feature';
+import { createLeafFeature, createLineFeature, createPointFeature, type Feature } from '../feature';
 import { createShape, createTerritoryRing } from '../ring';
 import {
   MERGE_REJECT,
@@ -37,6 +37,7 @@ import {
 import {
   MSG_MERGE_INHERIT_SOURCE,
   MSG_MERGE_LONG_EDGE,
+  MSG_MERGE_NOT_AREA,
   MSG_MERGE_NOT_PRESENT,
   MSG_MERGE_TOO_FEW,
   MSG_MERGE_UNION_REJECTED,
@@ -316,6 +317,33 @@ describe('受け入れ基準 3: 事前条件 (開始前・確定前 同一述語
     const v = validateMergePreconditions(features, [fid('A'), fid('child')]);
     expect(v.ok).toBe(false);
     if (!v.ok) expect(v.reason).toBe(MERGE_REJECT.VerticalRelation);
+  });
+
+  it.each([
+    ['末端地物', [fid('a')]],
+    ['集約地物', [fid('A')]],
+  ] as const)('点情報・線情報は %s と一緒に選んでも結合できず、理由を返す（FR-50）', (_name, area) => {
+    const a = rectLeaf('a', 0, 0, 10, 10);
+    const child = rectLeaf('child', 20, 0, 30, 10, 0, 100, fid('A'));
+    const corner = (i: number): VertexId => child.vertices[i]!.id;
+    const point = createPointFeature(fid('p'), createBasicAttributes('p', 0, 100), COLOR, corner(0));
+    const line = createLineFeature(fid('l'), createBasicAttributes('l', 0, 100), COLOR, [corner(0), corner(1)]);
+    const features = [...featuresOf([a, child], [agg('A')]), point, line];
+    for (const other of [point.id, line.id]) {
+      const r = buildMergeProposal({
+        features,
+        vertices: storeOf(a, child),
+        targetIds: [...area, other],
+        parentDecision: parentNone,
+        propertyDecision: propertyNew({ attributes: createBasicAttributes('m', 0, 100), color: COLOR }),
+        ids: makeIdPorts(),
+      });
+      expect(r).toMatchObject({
+        status: MERGE_STATUS.Rejected,
+        kind: MERGE_REJECT.NotArea,
+        message: MSG_MERGE_NOT_AREA,
+      });
+    }
   });
 
   it('確定前検証も同一述語で走り、UI を経由しない直接 buildMergeProposal でも拒否し状態不変', () => {

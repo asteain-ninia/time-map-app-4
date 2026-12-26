@@ -11,7 +11,8 @@
 // 出し分け規約 (FR-96):
 //   共通 (点/線/面いずれでも): 削除・プロパティ編集・この年に歴史の錨を作成
 //   共有頂点を1つ以上含む    : 共有解除
-//   面情報(末端=leaf)        : 分割・所属変更・結合
+//   末端地物                 : 分割・所属変更・結合
+//   集約地物                 : 所属変更・結合
 //
 // CRITICAL discipline:
 //   - 教訓 5.13: a SINGLE permission flag (`canEdit`) gates the WHOLE function —
@@ -112,6 +113,8 @@ export interface ComposeInput {
    *     「強調をすべて解除」— the ONE action that does clear the 種別/深度 axis.
    */
   readonly axisEmphasisLookup: AxisEmphasisLookup;
+  /** B708: 個別非表示の上書きが既にあるか。出した項目が何も変えない状態を理由つきで断る。 */
+  readonly isIndividuallyHidden?: ((featureId: FeatureId) => boolean) | undefined;
   /**
    * いま見ている年に、対象の地物の錨が既にあるか（FR-57 / 設計書 §D.3）。「この年に歴史の錨を作成」
    * の有効・無効だけを決める、任意の入力である。
@@ -333,11 +336,15 @@ function mergeItemFor(featureId: FeatureId, marked: ReadonlySet<FeatureId>): Con
     : disabledItem(MENU_ITEM_KIND.Merge, DISABLE_REASON.MergeTargetNotMarked);
 }
 
-/** 面情報項目 for a LEAF target: 分割(末端限定)・所属変更・結合 (§4.4). */
-function leafFeatureItems(featureId: FeatureId, marked: ReadonlySet<FeatureId>): ContextMenuItem[] {
+/** 面情報の項目: 分割（末端地物だけ。FR-44）・所属変更・結合。点情報・線情報には何も出さない（FR-96）。 */
+function areaFeatureItems(
+  featureId: FeatureId,
+  kind: FeatureKind,
+  marked: ReadonlySet<FeatureId>,
+): ContextMenuItem[] {
+  if (kind !== FEATURE_KIND.Leaf && kind !== FEATURE_KIND.Aggregate) return [];
   return [
-    // 分割: leaf-only (FR-44, 教訓 5.25). Reached only on the leaf branch.
-    enabledItem(MENU_ITEM_KIND.Split),
+    ...(kind === FEATURE_KIND.Leaf ? [enabledItem(MENU_ITEM_KIND.Split)] : []),
     // 所属変更 (U28) — distinct concept/flow from結合 (教訓 5.27).
     enabledItem(MENU_ITEM_KIND.ChangeAffiliation),
     mergeItemFor(featureId, marked),
@@ -446,12 +453,9 @@ export function composeContextMenu(input: ComposeInput): ContextMenuModel | NoMe
         items.push(enabledItem(MENU_ITEM_KIND.EditProperties));
         // FR-57 / 設計書 §D.3: プロパティ編集の直後に「この年に歴史の錨を作成」。
         items.push(createAnchorHereItem(input.hasAnchorAtCurrentTime));
-        // 面情報項目: leaf(末端) ONLY (教訓 5.25). Aggregate gets NO 分割; its
-        // affiliation/merge出し分けは U28/U30 契約に委ねるため、ここでは leaf に限
-        // って面情報項目を出す (受け入れ基準 2).
-        if (target.featureKind === FEATURE_KIND.Leaf) {
-          items.push(...filterByTool(leafFeatureItems(target.featureId, marked), input.toolKind));
-        }
+        items.push(
+          ...filterByTool(areaFeatureItems(target.featureId, target.featureKind, marked), input.toolKind),
+        );
         // 共有解除: a Feature target ALWAYS names a resolvable owner (the active feature),
         // so unshare is owner-qualified — offered whenever a shared頂点 is in the selection.
         if (target.sharedVertexIds.size > 0) {
@@ -475,9 +479,12 @@ export function composeContextMenu(input: ComposeInput): ContextMenuModel | NoMe
           // FR-57 / 設計書 §D.3: プロパティ編集の直後に「この年に歴史の錨を作成」。対象が 1 つに
           // 定まっているここでは、プロパティ編集と同じ相手（単一の所有地物）に錨を足せる。
           items.push(createAnchorHereItem(input.hasAnchorAtCurrentTime));
-          if (target.ownerFeatureKind === FEATURE_KIND.Leaf) {
-            items.push(...filterByTool(leafFeatureItems(target.ownerFeatureId, marked), input.toolKind));
-          }
+          items.push(
+            ...filterByTool(
+              areaFeatureItems(target.ownerFeatureId, target.ownerFeatureKind, marked),
+              input.toolKind,
+            ),
+          );
           if (target.sharedVertexIds.size > 0) {
             items.push(enabledItem(MENU_ITEM_KIND.Unshare));
           }
@@ -524,7 +531,9 @@ export function composeContextMenu(input: ComposeInput): ContextMenuModel | NoMe
   }
 
   if (displayTargetId !== null) {
-    items.push(enabledItem(MENU_ITEM_KIND.HideFeature));
+    items.push(input.isIndividuallyHidden?.(displayTargetId) === true
+      ? disabledItem(MENU_ITEM_KIND.HideFeature, DISABLE_REASON.FeatureAlreadyHidden)
+      : enabledItem(MENU_ITEM_KIND.HideFeature));
     const emphasisItemKind = input.emphasizedFeatureIds.has(displayTargetId)
       ? MENU_ITEM_KIND.UnemphasizeFeature
       : MENU_ITEM_KIND.EmphasizeFeature;
@@ -556,14 +565,14 @@ export function composeContextMenu(input: ComposeInput): ContextMenuModel | NoMe
 /**
  * Tool-kind出し分け (FR-96 受け入れ基準 4). When the knife tool is already
  * active the user is mid-split, so the redundant 分割 launch item is dropped —
- * the offered set changes with the tool kind. Other tools keep the full leaf set.
+ * the offered set changes with the tool kind. Other tools keep the full set.
  */
 function filterByTool(
-  leafItems: readonly ContextMenuItem[],
+  areaItems: readonly ContextMenuItem[],
   toolKind: MenuToolKind,
 ): ContextMenuItem[] {
   if (toolKind === MENU_TOOL_KIND.Knife) {
-    return leafItems.filter((it) => it.kind !== MENU_ITEM_KIND.Split);
+    return areaItems.filter((it) => it.kind !== MENU_ITEM_KIND.Split);
   }
-  return [...leafItems];
+  return [...areaItems];
 }

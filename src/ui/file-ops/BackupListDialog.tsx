@@ -21,7 +21,7 @@ import { useCallback, useEffect, useRef } from 'react';
 
 import { DraggablePanel } from '../shell/DraggablePanel';
 import { formatTimestamp } from '../shell/status-format';
-import { useModalKeydown } from '../a11y/index';
+import { useKeepFocusInModal, useModalKeydown } from '../a11y/index';
 import { useModalRegistration } from '../a11y/useModalRegistration';
 import type { BackupEntry, BackupListing } from '../../shell/ipc/contract';
 import { BACKUP_LIST_STRINGS, BACKUP_LIST_TEXT } from './strings';
@@ -84,6 +84,8 @@ export function BackupListDialog(props: BackupListDialogProps): JSX.Element {
 
   const cancel = useCallback(() => onChoose(null), [onChoose]);
   const onKeyDown = useModalKeydown(rootRef, cancel);
+  // ［元のファイルを選択…］は選んでいる間は押せなくなり、フォーカスを失う。
+  useKeepFocusInModal(rootRef);
 
   // 開いたら焦点は先頭の行（いちばん新しい世代）へ。基準が無ければ［元のファイルを選択…］へ。
   // どちらも無ければ板そのものへ。元のファイルを選んで一覧が差し替わったときも同じ。

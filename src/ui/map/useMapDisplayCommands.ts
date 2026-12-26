@@ -1,0 +1,83 @@
+// 地図の見え方を変える命令（選択中の地物を中央に表示・グリッド・深さ）を、メニューとショートカットが読む命令の
+// 登録簿へ登録する hook。どれも画面に同じ働きの部品があり、同じ値を書く。`App.tsx` から 1 か所だけ呼ばれる。
+
+import { useEffect, type MutableRefObject } from 'react';
+
+import type { FeatureId } from '../../domain/ids';
+import type { DomainRoot } from '../consistency-context';
+import { featureByIdAt, featuresAt } from '../live-lookup';
+import { COMMAND_ID, type CommandRegistry } from '../shell/commands';
+import type { StatusMessageStore } from '../shell/status-message';
+import type { createSessionStore } from '../state/store';
+
+import { clampDepth, depthUpperLimit, maxDepthOf } from './depth-limit';
+import { VIEW_COMMAND_TEXT } from './strings';
+
+/** {@link useMapDisplayCommands} が `App.tsx` から受け取るもの。 */
+export interface MapDisplayCommandsDeps {
+  readonly registry: CommandRegistry;
+  readonly store: ReturnType<typeof createSessionStore<DomainRoot>>;
+  readonly statusMessages: StatusMessageStore;
+  readonly fitCameraToFeatureRef: MutableRefObject<((featureId: FeatureId) => boolean) | null>;
+  readonly focusCameraOnSelection: () => void;
+}
+
+export function useMapDisplayCommands({
+  registry,
+  store,
+  statusMessages,
+  fitCameraToFeatureRef,
+  focusCameraOnSelection,
+}: MapDisplayCommandsDeps): void {
+  useEffect(() => {
+    const fitSelection = (): void => {
+      const { activeFeature, domain, currentTime } = store.getState();
+      if (activeFeature === null) {
+        statusMessages.failure(VIEW_COMMAND_TEXT.fitNoSelection);
+        return;
+      }
+      if (featureByIdAt(domain, currentTime, activeFeature) === undefined) {
+        statusMessages.failure(VIEW_COMMAND_TEXT.fitAbsent);
+        return;
+      }
+      // 前に出した断りは、できるようになったら残さない。
+      const shown = statusMessages.get()?.text;
+      if (shown === VIEW_COMMAND_TEXT.fitNoSelection || shown === VIEW_COMMAND_TEXT.fitAbsent) {
+        statusMessages.clear();
+      }
+      focusCameraOnSelection();
+    };
+    const toggleGrid = (): void => {
+      const s = store.getState();
+      s.setGridVisibleOverride(!(s.gridVisibleOverride ?? s.projectSettings.gridVisible));
+    };
+    const stepDepth = (delta: 1 | -1): void => {
+      const s = store.getState();
+      const upper = depthUpperLimit(maxDepthOf(featuresAt(s.domain, s.currentTime)));
+      const before = s.displayControl.globalDepth;
+      // 「深さ ▾」の − ／ ＋ と同じく、端に達しているときは動かさない。
+      if (delta === -1 ? before <= 0 : before >= upper) {
+        statusMessages.failure(
+          delta === -1 ? VIEW_COMMAND_TEXT.depthAtMin : VIEW_COMMAND_TEXT.depthAtMax(before),
+        );
+        return;
+      }
+      const next = clampDepth(before + delta, upper);
+      s.setGlobalDepth(next);
+      statusMessages.success(VIEW_COMMAND_TEXT.depthChanged(next));
+    };
+    registry.register(COMMAND_ID.ViewFitSelection, {
+      run: fitSelection,
+      canRun: () => fitCameraToFeatureRef.current !== null,
+    });
+    registry.register(COMMAND_ID.ViewToggleGrid, { run: toggleGrid });
+    registry.register(COMMAND_ID.ViewDepthDown, { run: () => stepDepth(-1) });
+    registry.register(COMMAND_ID.ViewDepthUp, { run: () => stepDepth(1) });
+    return () => {
+      registry.unregister(COMMAND_ID.ViewFitSelection);
+      registry.unregister(COMMAND_ID.ViewToggleGrid);
+      registry.unregister(COMMAND_ID.ViewDepthDown);
+      registry.unregister(COMMAND_ID.ViewDepthUp);
+    };
+  }, [registry, store, statusMessages, fitCameraToFeatureRef, focusCameraOnSelection]);
+}

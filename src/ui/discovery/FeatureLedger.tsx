@@ -1779,6 +1779,13 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
           ? { 'aria-activedescendant': `ledger-row-${activeFeature as unknown as string}` }
           : {})}
         onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
+        onKeyDown={(e) => {
+          // 通史では、↓ は全体が見えている先頭の行へ、↑ はそのすぐ上の行へ移る（途中で切れて見えている行があれば、
+          // その行）。行の中の矢印は、行が先に受ける。画面の拡大率による 1px 未満の端数は、行の境目とみなす。
+          if (e.target !== e.currentTarget) return;
+          const firstVisible = Math.max(0, Math.ceil((e.currentTarget.scrollTop - 1) / LEDGER_ROW_HEIGHT));
+          historyArrow(e, e.key === 'ArrowUp' ? firstVisible : firstVisible - 1);
+        }}
       >
         <div
           className="ledger__spacer"
@@ -1800,6 +1807,8 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
                       className="ledger__name"
                       data-testid={`event-list-item-${row.anchorId}`}
                       data-history-row-index={win.startIndex + i}
+                      // Tab で止まるのは一覧の 1 か所だけにし、行へは矢印で移る（B170）。
+                      tabIndex={-1}
                       onKeyDown={(e) => historyArrow(e, win.startIndex + i)}
                       disabled={row.hidden}
                       {...(row.hidden
@@ -1819,7 +1828,8 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
                         );
                       }}
                     >
-                      <span className="ledger__name-text">{row.label}</span>
+                      {/* 省略された名前の全文（B942）。行の title は、押せない理由に使っている。 */}
+                      <span className="ledger__name-text" title={row.label}>{row.label}</span>
                     </button>
                   </div>
                 ))

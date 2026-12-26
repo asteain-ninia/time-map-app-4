@@ -585,8 +585,9 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       // 「道具」の三段をまとめて捨てていた（GPT #8）。
       //
       //   0. 「捨てますか」の板が出ている → まずそれに答える（下の注記）
-      //   1. 継承先を選ぶ板が出ている → 板を閉じる ＝ この作業をやめる
-      //      （階段の最上段は `modal`。`cancel` の意味と一致する）
+      //   1. 継承先を選ぶ板が出ている → 板だけを閉じて分断線へ戻る（点も対象も道具も保つ）。
+      //      板が開いている間の打鍵はここへ来ない（`toolKeyIgnored`）ので、板の側が
+      //      `knife.backToCut` を呼ぶ
       //   2. 素性を入力している → **対象を離す**段まで戻す（道具は持ったまま。
       //      欄に打ちかけがあれば 1 度聞く＝増分 5 の手直し 2 回目）
       //   3. 分断線の点列がある → **点列だけをまとめて捨てる**（対象も道具も保つ。
@@ -610,11 +611,6 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
         e.preventDefault();
         if (knifeGuard.pending === DISCARD_REASON.Escape) knifeGuard.discard();
         else knifeGuard.keep();
-        return;
-      }
-      if (knife.flow === KNIFE_FLOW.ChoosingInheritor) {
-        e.preventDefault();
-        knife.cancel();
         return;
       }
       // **素性を入力している局面**（決定 (5) で右パネルへ移った）。追加の道具と同じ
@@ -696,7 +692,6 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       knife.flow,
       knife.state,
       knife.targetId,
-      knife.cancel,
       knife.discardCutLine,
       knife.releaseTarget,
       knife.resumeFromRejected,
@@ -1319,6 +1314,7 @@ function KnifeToolChrome<S>(props: KnifeToolChromeProps<S>): JSX.Element | null 
           onSelect={(index) => knife.selectInheritor(index)}
           onConfirm={() => knife.confirmInheritor()}
           onCancel={() => knife.cancel()}
+          onBack={knife.backToCut}
         />
       )}
 

@@ -368,6 +368,8 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
           // ダラーと同じ対象集合。単一真実源）。
           filter: s.filter,
           wrap: { camera, viewport },
+          activeFeature: s.selection.activeFeature,
+          vertexOwner: s.selection.vertexOwner,
         },
         a,
         b,

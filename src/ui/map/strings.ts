@@ -107,6 +107,19 @@ export const VERTEX_CANDIDATE_ROW_TEXT = {
   label: (vertex: string, parts: string): string => `${vertex}（${parts}）`,
 } as const;
 
+/** 選択中の地物を中央に表示する操作と、深さを上げ下げする操作の結果（`useMapDisplayCommands.ts`）。 */
+export const VIEW_COMMAND_TEXT = {
+  fitNoSelection:
+    '地物を選択していないため、中央に表示できません。地図か地物一覧で地物を選択してください。',
+  fitAbsent:
+    '選択中の地物は表示中の年に存在しないため、中央に表示できません。存在する年へ移動してください。',
+  depthChanged: (depth: number): string => `深さを ${String(depth)} に変更しました。`,
+  depthAtMin:
+    '深さが下限の 0 のため、これ以上は下げられません。上げるには Shift+] を押してください。',
+  depthAtMax: (depth: number): string =>
+    `深さが表示中の年の上限（${String(depth)}）に達しているため、これ以上は上げられません。下げるには Shift+[ を押してください。`,
+} as const;
+
 /**
  * 拡大・縮小の上限・下限に達したときの通知文言（`zoom-limit-notice.ts`）。
  * 倍率の書式は呼び出し側で整える。

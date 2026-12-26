@@ -35,6 +35,7 @@ export class BasemapStaging {
   private saveRevision = 0;
   private readonly bytesByRef = new WeakMap<object, Uint8Array>();
   private currentBytes: () => Uint8Array | undefined = () => undefined;
+  private onUnusable: (bytes: Uint8Array) => void = () => {};
   private readonly listeners = new Set<() => void>();
 
   /** 置いたものが変わった（置いた・捨てた・取り出した）ときの合図を受ける。返す関数で外す。 */
@@ -104,6 +105,16 @@ export class BasemapStaging {
 
   readCurrentBytes(): Uint8Array | undefined {
     return this.currentBytes();
+  }
+
+  /** 描画が画像を読めずに同梱の地図へ替えたときの受け口（`FileOpsController` が結ぶ。B897）。 */
+  bindUnusable(listener: (bytes: Uint8Array) => void): void {
+    this.onUnusable = listener;
+  }
+
+  /** 描画の側から、読めなかった画像のバイトを伝える。 */
+  reportUnusable(bytes: Uint8Array): void {
+    this.onUnusable(bytes);
   }
 
   /** この背景地図の参照に対応する画像のバイトを覚える（同じバイトを共有する。写さない）。 */

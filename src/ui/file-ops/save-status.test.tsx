@@ -27,6 +27,7 @@ import {
   type TimeMapApi,
 } from '../../shell/ipc/contract';
 
+import { DiagnosticLogger } from '../discovery/log';
 import { createSessionStore, type SessionStore } from '../state/store';
 import { CommandRegistry, COMMAND_ID } from '../shell/commands';
 import { StatusMessageStore } from '../shell/status-message';
@@ -375,6 +376,24 @@ describe('保存の素性と結果をホストへ上げる（V12 の ①②③�
     await act(async () => { tick?.(); });
     await waitFor(() => expect(api.save).toHaveBeenCalledTimes(2));
     expect(statusMessages.get()).toBeNull();
+  });
+
+  it('保存の途中で例外が起きたら、画面には理由の代わりの文を出し、元の文は診断ログに残す', async () => {
+    const statusMessages = new StatusMessageStore();
+    const logger = new DiagnosticLogger();
+    const { registry } = await renderWithLoadedProject({ statusMessages, logger }, {
+      save: vi.fn(async (): Promise<SaveResponse> => { throw new Error('bridge is gone'); }),
+    });
+
+    await dispatchSaveConfirming(registry);
+
+    await waitFor(() => {
+      expect(statusMessages.get()?.text).toBe(OVERWRITE_STRINGS.failedWith(OVERWRITE_STRINGS.failedUnknownReason));
+    });
+    const [entry, ...rest] = logger.snapshot();
+    expect(rest).toEqual([]);
+    expect(entry).toMatchObject({ level: 'error', message: OVERWRITE_STRINGS.logException });
+    expect(entry?.context.cause).toContain('bridge is gone');
   });
 
   it('書き込みに失敗したら理由が状態行に出る（OS の警告ボックスではなく）', async () => {

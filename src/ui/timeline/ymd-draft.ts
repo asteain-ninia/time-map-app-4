@@ -155,6 +155,39 @@ export function parseYmdDraft(draft: YmdDraft, calendar: Calendar): YmdParseResu
   return { ok: true, point, granularity: 'yearMonthDay' };
 }
 
+/** 年・月・日のどの欄の誤りか。 */
+export type YmdField = 'year' | 'month' | 'day';
+
+/**
+ * 入力の途中で示す誤り（FR-67）。まだ打っていない欄（空欄・符号だけ）は、誤りにしない。確定するときの
+ * 断りは {@link parseYmdDraft} の答えをそのまま使う。
+ */
+export function ymdTypingError(
+  draft: YmdDraft,
+  calendar: Calendar,
+): { readonly field: YmdField; readonly message: string } | null {
+  const parsed = parseYmdDraft(draft, calendar);
+  if (parsed.ok) return null;
+  const message = ymdErrorMessage(parsed.error);
+  switch (parsed.error) {
+    case 'year-empty':
+    case 'month-empty':
+      return null;
+    case 'day-empty':
+      // 日を打つ前でも、月の誤りは示す。
+      return ymdTypingError({ ...draft, daySpecified: false }, calendar);
+    case 'year-not-integer':
+    case 'year-out-of-range':
+      return { field: 'year', message };
+    case 'month-not-integer':
+    case 'month-out-of-range':
+      return { field: 'month', message };
+    case 'day-not-integer':
+    case 'day-out-of-range':
+      return { field: 'day', message };
+  }
+}
+
 /**
  * Maps a draft error to a Japanese message (FR-115 日本語のみ). Messages are the
  * single source for the inline error text so display and tests agree.

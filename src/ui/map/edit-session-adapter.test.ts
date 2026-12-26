@@ -16,6 +16,7 @@ import {
   type EditSessionAdapterDeps,
   type SlideSnapNeighbours,
 } from './edit-session-adapter';
+import { touchedBoundaries, withSlideHighlightLayer } from './slide-highlight';
 import { NO_MODIFIERS, type PointerModifiers, type SelectionPort } from './ports';
 import {
   edgeHit,
@@ -545,6 +546,52 @@ describe('edit-mode drag runs the slide/snap light path through update() (受け
     expect(shownBeforeRelease).toEqual({ lon: 43, lat: 43 });
     expect(confirmed[0]?.preview).toEqual(shownBeforeRelease);
     expect(confirmed[0]?.snap?.vertexId).toBe(target);
+  });
+
+  it('FR-28: 止められている境界の辺を、触れている間だけ強調表示の線にする', () => {
+    const wall = { featureId: 'T', edgeKey: 'r:0', a: { lon: 20, lat: 0 }, b: { lon: 20, lat: 60 } };
+    const top = { featureId: 'T', edgeKey: 'r:1', a: { lon: 20, lat: 60 }, b: { lon: 40, lat: 60 } };
+    const right = { featureId: 'T', edgeKey: 'r:2', a: { lon: 40, lat: 60 }, b: { lon: 40, lat: 0 } };
+    const bottom = { featureId: 'T', edgeKey: 'r:3', a: { lon: 40, lat: 0 }, b: { lon: 20, lat: 0 } };
+    const edges = [wall, top, right, bottom];
+    let live: DragSession | null = null;
+    const { dispatcher } = setup(vertexHit(asFeatureId('L'), asVertexId('v0')), {
+      worldToScreen: (w) => ({ x: w.lon, y: w.lat }),
+      snapDistancePx: () => 0,
+      neighboursAt: () => ({
+        edges,
+        candidates: [{ featureId: 'T', polygon: [edges.map((e) => e.a)] }],
+        snapCandidates: [],
+      }),
+      onPreview: (s) => { live = s; },
+    });
+    const camera = { centerLon: 0, centerLat: 0, zoom: 1 };
+    const drawn = (): readonly unknown[] =>
+      withSlideHighlightLayer(() => live, () => [])({ camera, viewport: { widthCss: 100, heightCss: 100, devicePixelRatio: 1 } });
+
+    dispatcher.pointerDown(ptr(1, 10, 10));
+    dispatcher.pointerMove(ptr(1, 15, 20)); // まだ当たらない
+    expect(drawn()).toEqual([]);
+    dispatcher.pointerMove(ptr(1, 30, 30)); // 面情報 T の内部へ入ろうとした
+    expect(live!.preview.lon).toBeCloseTo(20, 6);
+    expect(drawn()).toEqual([expect.objectContaining({ kind: 'line', points: [wall.a, wall.b] })]);
+    dispatcher.pointerMove(ptr(1, 12, 30)); // 離れた
+    expect(drawn()).toEqual([]);
+    dispatcher.pointerMove(ptr(1, 30, 30));
+    dispatcher.pointerUp(ptr(1, 30, 30)); // 確定した後に残さない
+    expect(drawn()).toEqual([]);
+  });
+
+  it('FR-28: 途中で触れて離れた辺は強調せず、一緒に動く頂点が触れている辺は強調する', () => {
+    const edge = (key: string, lon: number) =>
+      ({ featureId: 'T', edgeKey: key, a: { lon, lat: 0 }, b: { lon, lat: 60 } });
+    const passed = edge('passed', 20);
+    const touchedByCompanion = edge('companion', 35);
+    // 主頂点は (30,30)、一緒に動く頂点は隣の周の (395,10)。同じ辺が 2 回来ても 1 回だけ返す。
+    expect(touchedBoundaries(
+      [passed, touchedByCompanion, touchedByCompanion],
+      [{ lon: 30, lat: 30 }, { lon: 395, lat: 10 }],
+    )).toEqual([touchedByCompanion]);
   });
 
   it('no near candidate leaves the session snap null (no spurious share)', () => {

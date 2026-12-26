@@ -263,9 +263,14 @@ export const MENU_ITEM_LABELS = {
   // 名前を 1 つにする**（鍵のボタン・メニュー・右クリック）。右クリックの
   // `map/MapContextMenu.tsx` は元からこの写像表を引いているので、置き場は 1 本のまま。
   'view.toggleViewMode': '閲覧のみ ⇄ 編集可能',
+  'view.focusMenuBar': 'メニューバーへ移動',
   'view.zoomIn': '拡大',
   'view.zoomOut': '縮小',
   'view.fitAll': '全体表示',
+  'view.fitSelection': '選択中の地物を中央に表示',
+  'view.toggleGrid': 'グリッド表示切替',
+  'view.depthDown': '深さを下げる',
+  'view.depthUp': '深さを上げる',
   // 時間の 11 コマンド（増分 6 / 設計書 §I.2 の「時間」の群）。
   'time.stepBack1': '1年前へ',
   'time.stepForward1': '1年後へ',
@@ -658,9 +663,15 @@ export const TOOLTIPS: Readonly<Record<string, string>> = {
   // 2 状態のどちらか一方ではなく、鍵が何を分けているかを言う）。
   'view.toggleViewMode':
     '閲覧のみと編集可能を切り替えます（閲覧のみの間は、地物やプロジェクトの設定を変更できません。閲覧・選択・年の移動はできます）',
+  'view.focusMenuBar':
+    'メニューバーにフォーカスします（矢印キーで選択し、Esc キーか F10 キーで元の場所へ戻ります）',
   'view.zoomIn': '地図を拡大します',
   'view.zoomOut': '地図を縮小します',
   'view.fitAll': '表示中の年に存在するすべての地物が収まる範囲を表示します',
+  'view.fitSelection': '選択中の地物の全体が収まる範囲を表示します',
+  'view.toggleGrid': 'グリッドの表示を切り替えます（保存される設定は変更されません）',
+  'view.depthDown': '個別に表示する階層を 1 つ減らし、それより下位は上位領域にまとめて表示します',
+  'view.depthUp': '個別に表示する階層を 1 つ増やし、より下位の領域まで表示します',
   // 時間の 11 コマンド（増分 6）。**ラベルの写しにしない** ―― 何が起きるかを言う。
   'time.stepBack1': '表示中の年を 1 年前へ移動します',
   'time.stepForward1': '表示中の年を 1 年後へ移動します',
