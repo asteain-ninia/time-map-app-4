@@ -274,4 +274,28 @@ describe('下位領域を持つ国', () => {
     expect(message.includes(prefix)).toBe(told);
     if (!told) expect(message).not.toContain('［');
   });
+
+  it('1500 年の海をほかの下位領域が埋めていれば、直轄領に同じ海岸線が残っていても知らせない', async () => {
+    const app = await openNation(INLAND, circle(20, N));
+    await app.click('tool-edit.select');
+    await app.moveTo(1500);
+    await app.click('tool-add.area');
+    await app.tap('add-input-layer', circle(20, N).at[0]![0], 20);
+    await app.click('add-circle-world');
+    await app.click('add-flip-circling-side');
+    await app.click('add-complete');
+    act(() => { fireEvent.change(screen.getByTestId('add-name'), { target: { value: '南の州' } }); });
+    act(() => { fireEvent.change(screen.getByTestId('add-parent'), { target: { value: 'K' } }); });
+    await app.click('add-save');
+    await app.flush();
+    expect(leavesAt(app, 1500)).toHaveLength(3);
+    await app.click('tool-edit.select');
+    await app.moveTo(1000);
+    expect(leavesAt(app)).toHaveLength(2);
+    const direct = idOf(app, true);
+    expect(ringsOf(app, direct, 1500)).toBe(ringsOf(app, direct));
+    await deleteSea(app, [150, 50], [100, -40]);
+    expect(areaOf(app, direct)).toBeCloseTo(WORLD - 800, 6);
+    expect(app.text('statusbar-result')).not.toContain(APP_STRINGS.ringEditNotInNewer('1000年', '1500年', 1, ANCHOR_EDIT_STRINGS.openButton));
+  });
 });
