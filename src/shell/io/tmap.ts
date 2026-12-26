@@ -85,13 +85,14 @@ export type ReadTmapResult =
  * マニフェストとベースマップ画像から `.gimoza` の ZIP バイト配列を組み立てる（FR-103）。
  * マニフェストの JSON エントリを先頭に書き込む。`version` が先頭に来る順序は直列化処理によって
  * 保たれる。純粋関数であり、同じ入力からは同じバイト列を返す。
- * ZIP の作成にはデフォルト設定の fflate `zipSync` を使う。
+ * 圧縮はいちばん軽い段にする。保存の時間のほとんどが圧縮で、実データでは既定の段の約 3 分の 1 の時間で済み、
+ * ファイルは 5〜7% しか大きくならない（B24）。
  */
 export function buildTmap(contents: TmapContents): Uint8Array {
   return zipSync({
     [MANIFEST_ENTRY]: strToU8(JSON.stringify(contents.manifest)),
     [BASEMAP_ENTRY]: contents.baseMapImage,
-  });
+  }, { level: 1 });
 }
 
 /**
