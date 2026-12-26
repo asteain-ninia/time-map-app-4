@@ -10,129 +10,174 @@
 //
 // 筋書き（`manual/samples/06-antarctica/scenario.md`）:
 //   準備（録画の外）: 始まりのファイルを作って一時の置き場で開き、1960 年を表示し、地図を南極大陸に寄せる。
-//   録画: 1960 年の姿 → ［次へ ▶］で 1961 年（南緯 60 度の線が現れる）→ 1960 年と行き来 → ［180度中心］
-//         → ［0度中心］→ 鍵を開ける → 地図で線を選ぶ → 作業メモに第 6 条の要点を打つ → ［1961年の錨を上書き保存］
-//         → 地図の何も無い所を押して選びを外す → ファイル → 名前を付けて保存。
-//   検査（録画の後）: 保存したファイルを読み直し、地物が 2 つのまま、線の錨が 1 本（1961 年から、終わり無し）で
-//         作業メモが打った文、1960 年の姿（大陸の形）が始まりのファイルと同じ、データ整合性チェックの食い違いが 0。
+//   録画: 1960 年の姿 → ［180度中心］→ ［0度中心］→ 1961 年へ → 鍵を開ける → ［▱ 面］で南緯 60 度に頂点を 1 つ置き、
+//         ［一周の輪郭にする］→ 確定・名前・保存 → 重なりの解決で南極大陸を残す → 一覧で 2 つを対象にし、
+//         ［⇄ 所属］で新しい上位領域「南極条約の適用範囲」を作る → 上位領域の作業メモに第 6 条の要点 → 深さ 1 →
+//         1960 年と 1961 年を行き来 → ファイル → 名前を付けて保存。
+//   検査（録画の後）: 保存したファイルを読み直し、適用範囲の下に 2 つの面があり、海の面の穴の縁が大陸の海岸線と同じ
+//         頂点を引くこと、1960 年の姿が始まりのファイルと同じこと、データ整合性チェックの食い違いが 0。
 //
-// 面積と長さは読ませない（筋書きの主題ではない。値は地球の上の値で、南極大陸は約 1,229 万 km²・南緯 60 度の線は約 20,037 km。`sample.json` の notes）。
-// 大陸の面は区間の中で選ばない。
+// 同じ操作の流れは `src/ui/manual-antarctic.test.tsx` が jsdom で通している。面積は読ませない（`sample.json` の notes）。
 
 import { expect } from '@playwright/test';
 
+import { FEATURE_KIND } from '../../src/domain/feature';
 import { asFeatureId } from '../../src/domain/ids';
+import { POLE_SIDE, RING_KIND, type Ring } from '../../src/domain/ring';
+import { timePointYear } from '../../src/domain/time/time-point';
+import { ADD_STRINGS } from '../../src/ui/add/strings';
+import { GUIDE_STRINGS } from '../../src/ui/conflict/strings';
+import { verticesAt } from '../../src/ui/live-lookup';
 import { LONGITUDE_SHIFT_TEXT } from '../../src/ui/map/strings';
 import { EDIT_PLAN_STRINGS } from '../../src/ui/property/edit-plan-strings';
-import { PROPERTY_STRINGS } from '../../src/ui/property/messages';
-import { propertyField } from './edit-steps';
+import { REPARENT_STRINGS } from '../../src/ui/reparent/strings';
+import { COMMAND_LABEL_TEXT, RESULT_STRINGS } from '../../src/ui/shell/command-result-strings';
+import { confirmReparent, featureIdInLedger, markInLedger, openReparentOptions, pickTool, revealInLedger } from './edit-steps';
+import { appendToMemo, raiseDepthToOne } from './memo-display';
 import { recordScenario } from './recorder';
 import {
+  anchorSpans,
+  childIdsAtYear,
   expectSampleFileClean,
   featuresAtYear,
   openSample,
   publishSampleFiles,
   readSavedSample,
   setListHeight,
-  vertexDigest,
+  topLevelIdsAtYear,
   yearDigest,
 } from './sample';
 import { saveAsFromMenu, stepYear, unlockEditing, yearText } from './steps';
 
 const SAMPLE_ID = '06-antarctica';
 const SAVED_FILE = '06-antarctica-after.gimoza';
-/** `sample.json` の地物の id と名前。 */
+/** `sample.json` の地物の id。 */
 const ANTARCTICA = asFeatureId('antarctica');
-const LINE = asFeatureId('treaty-60s');
-const LINE_NAME = '南緯 60 度';
-const LINE_KIND = '条約の適用範囲';
+/** 録画で作る 2 つの地物。 */
+const SEA = { name: '南緯 60 度より南の海と棚氷', kind: '海と棚氷' } as const;
+const REGION = { name: '南極条約の適用範囲', kind: '条約の適用範囲' } as const;
 const BEFORE = 1960;
 const AFTER = 1961;
-/** 作業メモに打つ文（`scenario.md` の手順 8）。 */
+/** 適用範囲の作業メモに打つ文（`scenario.md`）。 */
 const MEMO =
   '南極条約 第 6 条: 条約は南緯 60 度より南の地域（すべての棚氷を含む）に適用する。ただし、その地域の公海での各国の権利には影響しない。1959 年 12 月 1 日署名、1961 年 6 月 23 日発効。';
-/** 地図で線を押す点（東経 60 度。南極大陸の海岸は南緯 66 度ほどで、線から十分に離れている）。 */
-const ON_LINE = { lon: 60, lat: -60 } as const;
-/** 選びを外すために押す、何も無い所（南緯 45 度の海の上。線から 15 度北）。 */
-const EMPTY_SEA = { lon: 60, lat: -45 } as const;
+/** 円の頂点を置く所（グリッドの交点）。 */
+const ON_60S = { lon: 60, lat: -60 } as const;
 
 recordScenario(SAMPLE_ID, {
   savedFileName: SAVED_FILE,
   prepare: async (page, files) => {
     await openSample(page, files, { sampleId: SAMPLE_ID, year: BEFORE, frame: ANTARCTICA });
-    // 一覧は 2 行が見えれば足りる（175px では 1 行しか見えず、1961 年に現れる線の行が隠れた）。鍵を開けた後の
-    // 「選んだ地物」の欄を広くして、作業メモの欄が収まるようにする。
+    // 一覧は 3 行が見えれば足りる。「選んだ地物」の欄を広くして、作業メモの欄が収まるようにする。
     await setListHeight(page, 210);
   },
   act: async (ctx) => {
     const { page } = ctx;
-    const row = (id: string) => page.getByTestId(`feature-list-item-${id}`);
     const active = page.getByTestId('app-active-feature');
-    const panelBody = page.getByTestId('property-panel-body');
     const lonShift = page.getByTestId('longitude-shift');
     const readout = page.getByTestId('center-lon-readout');
 
-    // 1. 1960 年の姿。南極大陸の面だけがあり、南緯 60 度の線は無い。
+    // 1. 1960 年の姿。南極大陸の面だけがある。中心経度を 180 度にしても、極を含む面は切れない。
     ctx.mark('1960 年の姿');
-    await expect(row(ANTARCTICA)).toBeVisible();
-    await expect(row(LINE)).toHaveCount(0);
     await ctx.pause(2000);
-
-    // 2. ［次へ ▶］で 1961 年へ。線が現れる。1960 年と 1 回行き来して、現れる所をもう一度見せる。
-    await stepYear(ctx, 1, AFTER, { label: '1961 年へ' });
-    await expect(row(LINE)).toBeVisible();
-    await ctx.pause(2000);
-    await stepYear(ctx, -1, BEFORE, { label: '1960 年へ戻る' });
-    await expect(row(LINE)).toHaveCount(0);
-    await ctx.pause(1500);
-    await stepYear(ctx, 1, AFTER, { label: '1961 年へ進む' });
-    await expect(row(LINE)).toBeVisible();
-    await ctx.pause(1500);
-
-    // 3. 中心経度を 180 度にして、極を含む面と線が経度 180 度でつながって見えることを映す。0 度へ戻す。
     const pacific = lonShift.getByRole('button', { name: LONGITUDE_SHIFT_TEXT.presetPacific, exact: true });
     const prime = lonShift.getByRole('button', { name: LONGITUDE_SHIFT_TEXT.presetPrimeMeridian, exact: true });
-    await expect(pacific).toBeVisible();
     await ctx.click(pacific, { label: '180度中心' });
     await expect(readout).toHaveText(`${LONGITUDE_SHIFT_TEXT.readoutPrefix}180°`);
-    await ctx.pause(3000);
+    await ctx.pause(2500);
     await ctx.click(prime, { label: '0度中心' });
     await expect(readout).toHaveText(`${LONGITUDE_SHIFT_TEXT.readoutPrefix}0°`);
-    await ctx.pause(1200);
+    await ctx.pause(1000);
 
-    // 4. 鍵を開け、地図の南緯 60 度の線を押して選ぶ。
+    // 2. 1961 年へ進み、鍵を開ける。
+    await stepYear(ctx, 1, AFTER, { label: '1961 年へ' });
+    await ctx.pause(800);
     await unlockEditing(ctx, { label: '鍵を開ける' });
     await ctx.pause(600);
-    await ctx.click(await ctx.mapPoint(ON_LINE), { label: '地図で線を選ぶ' });
-    await expect(active).toHaveText(LINE);
-    await expect(propertyField(ctx, 'name')).toHaveValue(LINE_NAME);
-    await expect(propertyField(ctx, 'kindLabel')).toHaveValue(LINE_KIND);
+
+    // 3. ［▱ 面］で、グリッドに吸着させて南緯 60 度に頂点を 1 つ置き、一周の輪郭にする。
+    await pickTool(ctx, 'add.area', { label: '面の道具' });
+    const snapButton = page.getByTestId('option-snap-button');
+    await ctx.click(snapButton, { label: '吸着を開いてグリッドを入れる' });
+    const gridSnap = page.getByTestId('add-grid-snap');
+    await ctx.click(gridSnap);
+    await expect(gridSnap).toBeChecked();
+    await ctx.pause(700);
+    await ctx.click(snapButton);
+    await expect(gridSnap).toBeHidden();
+    await ctx.click(await ctx.mapPoint(ON_60S), { label: '南緯 60 度に頂点を 1 つ置く' });
+    await expect(page.getByTestId('add-vertex-count')).toHaveText('1');
+    await ctx.pause(1000);
+    await ctx.click(page.getByTestId('add-circle-world'), { label: '一周の輪郭にする' });
+    await expect(page.getByTestId('option-bar-target')).toContainText(ADD_STRINGS.circlingState(POLE_SIDE.South));
+    await ctx.pause(2000);
+    await ctx.click(page.getByTestId('add-complete'), { label: '閉じて確定' });
+    const form = page.getByTestId('add-property-form');
+    await expect(form).toBeVisible();
+    await ctx.type(page.getByTestId('add-name'), SEA.name, { label: '海と棚氷の名前' });
+    await ctx.type(page.getByTestId('add-kind-label'), SEA.kind);
+    await expect(page.getByTestId('add-parent').locator('option:checked')).toHaveText(ADD_STRINGS.parentNone);
+    await ctx.click(page.getByTestId('add-save'), { label: '海と棚氷を保存' });
+
+    // 4. 重なりの解決で南極大陸を残す。描いた面から大陸の部分が取り除かれる。
+    const dialog = page.getByTestId('conflict-dialog');
+    await expect(dialog).toBeVisible();
+    await ctx.pause(1200);
+    await ctx.click(dialog.getByRole('button', { name: GUIDE_STRINGS.close, exact: true }), { label: '使い方の案内を閉じる' });
+    await ctx.pause(800);
+    await ctx.click(dialog.locator(`[data-testid^="policy-"][data-testid$="-${ANTARCTICA}"]`), { label: '南極大陸を残す' });
+    await ctx.pause(2500);
+    await ctx.click(page.getByTestId('conflict-apply'), { label: '重なりの解決を適用' });
+    await expect(dialog).toHaveCount(0);
+    await expect(form).toHaveCount(0);
     await ctx.pause(1500);
 
-    // 5. 作業メモの欄を開いて、第 6 条の要点を打つ。
-    const memoSummary = page.getByTestId('detail-document-summary');
-    await ctx.scrollUntilVisible(memoSummary, panelBody, { label: '選んだ地物の欄を巻く' });
-    await ctx.click(memoSummary, { label: '作業メモを開く' });
-    const memo = page.getByTestId('detail-doc-textarea');
-    await expect(memo).toBeVisible();
-    await ctx.scrollUntilVisible(memo, panelBody);
-    await ctx.type(memo, MEMO, { label: '作業メモを打つ', delayMs: 45 });
-    await ctx.pause(800);
+    // 5. 2 つの面を対象にして、新しい上位領域「南極条約の適用範囲」の下へ入れる。
+    await pickTool(ctx, 'edit.select', { label: '選択の道具に戻す' });
+    await ctx.press('Escape');
+    await expect(active).toHaveText('');
+    const sea = await featureIdInLedger(ctx, SEA.name);
+    await markInLedger(ctx, ANTARCTICA, 1, { label: '2 つの面を対象にする' });
+    await markInLedger(ctx, sea, 2);
+    await ctx.pause(500);
+    await pickTool(ctx, 'edit.reparent', { label: '所属の道具' });
+    await openReparentOptions(ctx, { label: '所属変更を確定' });
+    await expect(page.getByTestId('reparent-options-title')).toHaveText(REPARENT_STRINGS.optionsTitleWithCount(2));
+    await ctx.click(page.getByTestId('reparent-parent-create'), { label: '新しい上位領域を作る' });
+    await ctx.type(page.getByTestId('reparent-parent-create-name'), REGION.name, { label: '適用範囲の名前' });
+    await ctx.type(page.getByTestId('reparent-parent-create-kind'), REGION.kind);
+    await expect(page.getByTestId('reparent-create-terminal-top')).toBeChecked();
+    await confirmReparent(ctx, [REPARENT_STRINGS.previewCreate(2, REGION.name)], { label: '下見を読んで確定', readMs: 2000 });
+    await expect(page.getByTestId('statusbar-result')).toContainText(RESULT_STRINGS.done(COMMAND_LABEL_TEXT.affiliation));
+    await ctx.pause(1500);
+    await pickTool(ctx, 'edit.select');
+    await ctx.press('Escape');
+    await expect(active).toHaveText('');
 
-    // 6. ［1961年の錨を上書き保存］。
+    // 6. 適用範囲を一覧で選び、作業メモに第 6 条の要点を打って、1961 年の錨に保存する。
+    const region = await featureIdInLedger(ctx, REGION.name);
+    await revealInLedger(ctx, region);
+    await ctx.click(page.getByTestId(`feature-list-item-${region}`), { label: '一覧で適用範囲を選ぶ' });
+    await expect(active).toHaveText(region);
+    await ctx.pause(1500);
+    await appendToMemo(ctx, MEMO, { label: '作業メモを打つ' });
+    await ctx.pause(800);
     const save = page.getByTestId('save-button');
     await expect(save).toHaveText(EDIT_PLAN_STRINGS.saveLabelOverwrite(yearText(AFTER)));
     await ctx.click(save, { label: '錨を上書き保存' });
     await expect(save).toBeDisabled();
-    await expect(page.getByTestId('detail-document-summary')).toHaveText(
-      PROPERTY_STRINGS.detailDocumentTitleWithLength(MEMO.length),
-    );
+    await ctx.pause(1500);
+    await ctx.press('Escape', { label: '選びを外す' });
+    await expect(active).toHaveText('');
     await ctx.pause(1500);
 
-    // 7. 地図の何も無い所を押して選びを外す。
-    await ctx.click(await ctx.mapPoint(EMPTY_SEA), { label: '選びを外す' });
-    await expect(active).toHaveText('');
-    await ctx.pause(800);
+    // 7. 深さ 1 で、適用範囲の中の大陸と海を分けて見せる。1960 年と行き来する。
+    await raiseDepthToOne(ctx);
+    await ctx.pause(2000);
+    await stepYear(ctx, -1, BEFORE, { label: '1960 年へ戻る' });
+    await ctx.pause(2000);
+    await stepYear(ctx, 1, AFTER, { label: '1961 年へ進む' });
+    await ctx.pause(2000);
 
     // 8. 保存する（ファイル → 名前を付けて保存）。
     await saveAsFromMenu(ctx, SAVED_FILE, { label: '名前を付けて保存' });
@@ -141,20 +186,31 @@ recordScenario(SAMPLE_ID, {
   verify: async (page, files) => {
     await expect(page.getByTestId('timeline-current')).toHaveText(yearText(AFTER));
     const { report, saved, pristine } = readSavedSample(files, SAMPLE_ID);
-    // データ整合性チェックの食い違い 0（ほか、アプリが開くときと同じ順の検査）。
     expectSampleFileClean(report);
-    // 地物は 2 つのまま。
-    expect(saved.histories.map((h) => String(h.featureId)).sort()).toEqual([ANTARCTICA, LINE].sort());
-    // 線の錨は 1 本で、1961 年から終わり無し。作業メモが打った文。
-    const line = saved.histories.find((h) => h.featureId === LINE);
-    expect(line?.series.entries.map((e) => [e.start.year, e.end])).toEqual([[AFTER, null]]);
-    const lineAt = featuresAtYear(saved, AFTER).find((f) => f.id === LINE);
-    expect(lineAt?.attributes.name).toBe(LINE_NAME);
-    expect(lineAt?.detailDocument, '作業メモ').toBe(MEMO);
-    // 大陸の錨も 1 本のまま。1960 年の姿（大陸の形）と 1961 年の頂点は始まりのファイルと同じ。
-    expect(saved.histories.find((h) => h.featureId === ANTARCTICA)?.series.entries).toHaveLength(1);
+    // 1961 年は 3 つ。最上位は適用範囲だけで、その下に大陸と海と棚氷。
+    const features = featuresAtYear(saved, AFTER);
+    const named = (name: string) => {
+      const found = features.find((f) => f.attributes.name === name);
+      if (found === undefined) throw new Error(`${yearText(AFTER)}に ${name} が無い`);
+      return found;
+    };
+    const region = named(REGION.name);
+    const sea = named(SEA.name);
+    const land = features.find((f) => f.id === ANTARCTICA);
+    expect(features).toHaveLength(3);
+    expect(topLevelIdsAtYear(saved, AFTER)).toEqual([String(region.id)]);
+    expect(childIdsAtYear(saved, AFTER, region.id)).toEqual([String(ANTARCTICA), String(sea.id)].sort());
+    expect([region.kind, region.kindLabel, region.detailDocument]).toEqual([FEATURE_KIND.Aggregate, REGION.kind, MEMO]);
+    for (const f of [region, sea]) expect(anchorSpans(saved, String(f.id))).toEqual([[AFTER, null]]);
+    // 海の面は南緯 60 度の円で、穴の縁は大陸と島の輪郭と同じ頂点を引く。
+    if (sea.kind !== FEATURE_KIND.Leaf || land?.kind !== FEATURE_KIND.Leaf) throw new Error('面ではない');
+    const outer = sea.shape.rings.filter((r) => r.kind === RING_KIND.Territory);
+    expect(outer.map((r) => [r.circlingSide, r.vertexIds.length])).toEqual([[POLE_SIDE.South, 1]]);
+    expect(verticesAt(saved, timePointYear(AFTER)).byId.get(outer[0]!.vertexIds[0]!)?.coordinate.lat).toBe(ON_60S.lat);
+    const ids = (rings: readonly Ring[]) => rings.flatMap((r) => r.vertexIds.map(String)).sort();
+    expect(ids(sea.shape.rings.filter((r) => r.kind === RING_KIND.Hole)), '海の穴の縁と大陸の輪郭').toEqual(ids(land.shape.rings));
+    // 1960 年の姿は始まりのファイルと同じ。
     expect(yearDigest(saved, BEFORE), `${yearText(BEFORE)}の姿が始まりのファイルと同じ`).toBe(yearDigest(pristine, BEFORE));
-    expect(vertexDigest(saved, AFTER), `${yearText(AFTER)}の頂点が始まりのファイルと同じ`).toBe(vertexDigest(pristine, AFTER));
   },
   // 通った回だけ、前後のファイルを manual/out/06-antarctica.gimoza と 06-antarctica-after.gimoza に写す。
   publish: (files) => {
