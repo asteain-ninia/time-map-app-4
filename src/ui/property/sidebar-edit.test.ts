@@ -89,7 +89,7 @@ describe('confirmSidebarEdit', () => {
 
     expect(confirmSidebarEdit(deps, editWith(discard))).toBe(false);
     expect(raw.setConflictState).toHaveBeenCalledTimes(1);
-    expect(raw.setConflictState.mock.calls[0]![0]).toMatchObject({ onCommitted: discard });
+    expect(raw.setConflictState.mock.calls[0]![0]).toMatchObject({ onCommitted: discard, draftSettled: 'discardApproved' });
     expect(discard).not.toHaveBeenCalled();
   });
 
@@ -100,6 +100,7 @@ describe('confirmSidebarEdit', () => {
 
     expect(confirmSidebarEdit(deps, editWith())).toBe(false);
     expect(raw.setConflictState.mock.calls[0]![0]).not.toHaveProperty('onCommitted');
+    expect(raw.setConflictState.mock.calls[0]![0]).not.toHaveProperty('draftSettled');
   });
 });
 

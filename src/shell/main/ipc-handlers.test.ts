@@ -866,6 +866,39 @@ describe('保存側 runtime validation (validateSaveRequest / Codex MED)', () =>
   });
 });
 
+describe('保存する内容の JSON への変換（B24）', () => {
+  it('検証と書き込みで 1 回だけ変換し、圧縮を待つ間に元の値が変わっても、検証した内容をそのまま書く', async () => {
+    const { deps, disk } = makeDeps();
+    deps.currentPath.set('/d/w.gimoza');
+    const req = makeSaveReq();
+    const expected: unknown = JSON.parse(JSON.stringify(req.manifest));
+    const stringify = vi.spyOn(JSON, 'stringify');
+    try {
+      const pending = handleSave(deps, req);
+      (req.manifest as { histories: unknown }).histories = '壊れた値';
+      expect((await pending).ok).toBe(true);
+      expect(stringify.mock.calls.filter(([value]) => value === req.manifest)).toHaveLength(1);
+    } finally {
+      stringify.mockRestore();
+    }
+    const written = [...disk.values()].map((bytes) => readTmap(bytes)).find((read) => read.ok);
+    expect(written).toMatchObject({ contents: { manifest: expected } });
+  });
+
+  it.each(['循環参照', 'undefined'] as const)('JSON にできない内容（%s）は、例外にせず断る', async (kind) => {
+    const { deps, disk, saveCalls } = makeDeps();
+    const cyclic: Record<string, unknown> = { ...makeSaveReq().manifest };
+    cyclic['self'] = cyclic;
+    const res = await handleSaveAs(deps, {
+      ...makeSaveReq(),
+      manifest: (kind === 'undefined' ? undefined : cyclic) as SaveRequest['manifest'],
+    });
+    expect(res).toEqual({ ok: false, reason: 'write-failed', message: SHELL_MAIN_STRINGS.saveDataInvalid });
+    expect(saveCalls).toHaveLength(0);
+    expect(disk.size).toBe(0);
+  });
+});
+
 describe('読込のサイズ上限 (stat 事前拒否 / Codex MED「巨大ファイルで main 停止」)', () => {
   it('上限超過の .gimoza は read 前に read-failed で拒否され readFile は呼ばれない', async () => {
     const { deps } = makeDeps({
@@ -944,11 +977,10 @@ describe('validateSaveRequest — Sol レビュー #4/#5 の是正', () => {
   it('#4: manifest の JSON バイト長がエントリ上限を超える保存は拒否 (WRITE⊆READ 対称)', () => {
     const req = makeSaveReq();
     // Inject a small cap: the fixture manifest's own JSON is far larger than 64B.
-    const message = validateSaveRequest(req, { maxEntryBytes: 64 });
-    expect(message).not.toBeNull();
-    expect(message).toContain('大きすぎる');
+    const result = validateSaveRequest(req, { maxEntryBytes: 64 });
+    expect(result).toEqual({ ok: false, message: expect.stringContaining('大きすぎる') });
     // With the real cap the same manifest passes (regression guard for legit saves).
-    expect(validateSaveRequest(req)).toBeNull();
+    expect(validateSaveRequest(req).ok).toBe(true);
   });
 });
 
@@ -961,14 +993,13 @@ describe('validateSaveRequest — Sol round-2 #2', () => {
     };
     // 背景地図（60）とマニフェストは、どちらも単独ではエントリ上限に収まるが、合計は上限を 1 超える。
     const manifestBytes = Buffer.byteLength(JSON.stringify(req.manifest), 'utf8');
-    const message = validateSaveRequest(req, {
+    const result = validateSaveRequest(req, {
       maxEntryBytes: 100_000,
       maxTotalBytes: manifestBytes + 59,
     });
-    expect(message).not.toBeNull();
-    expect(message).toContain('全体のサイズ');
+    expect(result).toEqual({ ok: false, message: expect.stringContaining('全体のサイズ') });
     // 実キャップでは同じ要求が通る(正当保存の非退行)。
-    expect(validateSaveRequest(req)).toBeNull();
+    expect(validateSaveRequest(req).ok).toBe(true);
   });
 });
 

@@ -36,6 +36,15 @@ export interface TmapContents {
   readonly baseMapImage: Uint8Array;
 }
 
+/**
+ * マニフェストを JSON の文字列に変換し終えた、書き込む直前の内容（B24）。
+ * 変換した文字列で大きさを検査し、同じ文字列をそのまま書く（`validateSaveRequest`）。
+ */
+export interface SerializedTmap {
+  readonly manifestJson: string;
+  readonly baseMapImage: Uint8Array;
+}
+
 /** {@link readTmap} が `.gimoza` のバイト列から取り出す内容。 */
 export interface ExtractedTmap {
   /** 検証前の生のマニフェスト。JSON を解析しただけの値である。 */
@@ -94,9 +103,9 @@ interface TmapEntry {
 const DEFLATE_OPTIONS = { level: 1 } as const;
 
 /** マニフェストを先頭に並べる。`version` が先頭に来る順序は直列化処理によって保たれる。 */
-function tmapEntries(contents: TmapContents): readonly TmapEntry[] {
+function tmapEntries(contents: SerializedTmap): readonly TmapEntry[] {
   return [
-    { name: MANIFEST_ENTRY, data: strToU8(JSON.stringify(contents.manifest)) },
+    { name: MANIFEST_ENTRY, data: strToU8(contents.manifestJson) },
     { name: BASEMAP_ENTRY, data: contents.baseMapImage },
   ];
 }
@@ -174,7 +183,8 @@ function packZip(entries: readonly TmapEntry[], deflated: readonly Uint8Array[])
  * 圧縮が終わるまで呼び出し側を止めるので、アプリの保存では {@link buildTmapAsync} を使う。
  */
 export function buildTmap(contents: TmapContents): Uint8Array {
-  const entries = tmapEntries(contents);
+  const { manifest, baseMapImage } = contents;
+  const entries = tmapEntries({ manifestJson: JSON.stringify(manifest), baseMapImage });
   return packZip(entries, entries.map(({ data }) => deflateRawSync(data, DEFLATE_OPTIONS)));
 }
 
@@ -187,11 +197,10 @@ const deflateRawAsync = promisify<Uint8Array, typeof DEFLATE_OPTIONS, Uint8Array
 export const deflateInThreadPool: Deflate = (data) => deflateRawAsync(data, DEFLATE_OPTIONS);
 
 /**
- * {@link buildTmap} と同じバイト列を、圧縮の間イベントループを止めずに組み立てる。
- * マニフェストは最初の待機より前に文字列へ変換するため、書く内容は呼び出した時点で決まる。
+ * {@link buildTmap} と同じバイト列を、変換済みの内容から、圧縮の間イベントループを止めずに組み立てる。
  */
 export async function buildTmapAsync(
-  contents: TmapContents,
+  contents: SerializedTmap,
   deflate: Deflate,
 ): Promise<Uint8Array> {
   const entries = tmapEntries(contents);
