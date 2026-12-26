@@ -39,10 +39,7 @@ export interface PieceIdPorts {
  * と頂点重複集約が world-turn ズレで取りこぼされないようにする。旧頂点は既に
  * representative なので正規化は恒等。
  *
- * 実装は U11 溶接キー {@link vertexCoordKey} へ委譲 (申し送り根治): 旧私設キーは
- * quantize が経度をちょうど +180 へ丸め上げるケースで非冪等 (179.99999996→"180,…" /
- * −180→"−180,…" が別キー) だった。三重 fold (normalize→quantize→normalize) の単一
- * 真実源に畳むことでシーム境界でも同一点が同一キーに落ちる。
+ * 実装は溶接の鍵 {@link vertexCoordKey} へ委譲する。
  */
 export function pieceCoordKey(c: WorldCoordinate): string {
   return vertexCoordKey(c);
