@@ -14,6 +14,7 @@ import { anchorStartsAt } from './property/save-result';
 import { monthDayLabel } from './timeline/time-display';
 import { type ContextMenuRequest, promoteHitToSelection } from './map/live-context-menu-port';
 import {
+  NO_MENU,
   type ContextMenuModel,
   type NoMenu,
   sharedLookupFromSet,
@@ -21,7 +22,7 @@ import {
 import { resolveDisplayFor } from './map/display-resolution-cache';
 import { composeMenuFor } from './map/context-menu-adapter';
 import { featureByIdAt, liveExistenceIndex } from './live-lookup';
-import { ownerLookupFromMap } from '../domain/selection';
+import { HIT_KIND, ownerLookupFromMap } from '../domain/selection';
 import {
   vertexOwnersUnderFilter,
   isEmphasizedByOtherAxisUnderFilter,
@@ -202,6 +203,9 @@ export function useContextMenuActions({
   //     FR-30 marker draws and the FR-33 unshare detaches — no drift, 教訓 5.29).
   const composeContextMenuFor = useCallback(
     (request: ContextMenuRequest): ContextMenuModel | NoMenu => {
+      // B706: 空白で既存の選択は動かさないが、その地物の操作も出さない (§I.3)。
+      // 表示操作と道具の確定・取り消しは MapContextMenu が別に載せる。
+      if (request.hit.kind === HIT_KIND.Empty) return NO_MENU;
       const s = store.getState();
       const resolution = resolveDisplayFor(s.domain, s.currentTime, s.displayControl);
       return composeMenuFor({
@@ -224,6 +228,7 @@ export function useContextMenuActions({
         // 「強調を解除」the menu offers — read from the SAME store slice the draw path
         // resolves emphasis from, at right-click time (never a stale capture, 教訓 5.6).
         emphasizedFeatureIds: s.filter.emphasizedIds,
+        isIndividuallyHidden: (fid) => s.filter.individual.get(fid)?.hidden === true,
         // ...and the 種別/深度軸 decides whether that item is ENABLED. The axis verdict comes
         // from the SAME FR-113 resolution the map paints (教訓 5.29 単一解決) with the
         // per-feature集合 factored out, so an axis-emphasized target gets the shown-but-
