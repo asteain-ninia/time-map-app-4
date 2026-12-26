@@ -50,9 +50,16 @@ export function isCalculable(area: WorldArea): boolean {
 /** 1 つの面を多くの相手と比べるので、面ごとに覚える。 */
 const calculable = new WeakMap<WorldArea, boolean>();
 
-/** 平らな多角形の面を、計算の面に直す。 */
-export const worldAreaOfPlanar = (shape: GeoMultiPolygon): WorldArea =>
-  shape.map(([outer, ...holes]) => ({ outer: ordinaryRing(outer!), holes: holes.map(ordinaryRing) }));
+/** 平らな多角形の面を、計算の面に直す。同じ多角形には同じ面を返すので、面ごとの控えが次の計算でも使える。 */
+export function worldAreaOfPlanar(shape: GeoMultiPolygon): WorldArea {
+  let area = planarAreas.get(shape);
+  if (area === undefined) {
+    area = shape.map(([outer, ...holes]) => ({ outer: ordinaryRing(outer!), holes: holes.map(ordinaryRing) }));
+    planarAreas.set(shape, area);
+  }
+  return area;
+}
+const planarAreas = new WeakMap<GeoMultiPolygon, WorldArea>();
 
 /** 面の輪の長さの合計（地図の平面の度）。 */
 export function worldPerimeter(area: WorldArea): number {
@@ -88,8 +95,19 @@ function oneWorldOperand(area: WorldArea): GeoMultiPolygon {
  * 集合演算の時間は頂点の数で決まるので、相手に届かない頂点を省いて渡す（{@link nearWindows}）。断られたら、省かない形で
  * 計算する。目盛りの整数で組み直す計算（`settledIntersection`）は、原点を面の範囲と最初の角から決めるので、省いた形では
  * 答えが変わりうる。
+ *
+ * 重なりの検出・削る前の確かめ・引いた後の検算が同じ 2 つの土地で計算するので、組ごとに覚える（B819）。面は書き替えない
+ * 値で、控えは 2 つの面のどちらかが使われなくなれば一緒に捨てる。
  */
 function commonInOneWorld(a: WorldArea, b: WorldArea): GeoMultiPolygon | undefined {
+  let byOther = commons.get(a);
+  if (byOther === undefined) commons.set(a, (byOther = new WeakMap()));
+  if (!byOther.has(b)) byOther.set(b, computeCommonInOneWorld(a, b));
+  return byOther.get(b);
+}
+const commons = new WeakMap<WorldArea, WeakMap<WorldArea, GeoMultiPolygon | undefined>>();
+
+function computeCommonInOneWorld(a: WorldArea, b: WorldArea): GeoMultiPolygon | undefined {
   const [whole, other] = [oneWorldOperand(a), oneWorldOperand(b)];
   const near = intersection(nearWindows(whole, other), nearWindows(other, whole));
   const common = isOk(near) ? near : settledIntersection(whole, other);
