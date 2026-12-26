@@ -94,14 +94,17 @@ export function letterCount(s: string): number {
   return (s.match(LETTER) ?? []).length;
 }
 
-/** 関数の型から正規表現を作る（決まった文字のかな・漢字が 2 文字未満なら null＝照合しない）。 */
-export function patternRegex(entry: CatalogEntry): RegExp | null {
+/**
+ * 関数の型から正規表現を作る（決まった文字のかな・漢字が 2 文字未満なら null＝照合しない）。
+ * 札（埋め込み）には任意の文字を当てる。`sourceFor` が札の名前に正規表現を返したときは、それを当てる。
+ */
+export function patternRegex(entry: CatalogEntry, sourceFor: (label: string) => string | null = () => null): RegExp | null {
   if (entry.pattern === null) return null;
   const fixed = entry.pattern.filter((p): p is string => typeof p === 'string').join('');
   if (letterCount(fixed) < 2) return null;
   const body = entry.pattern
     // 埋め込みは空でもよい（名前の無い地物は「」になる）
-    .map((p) => (typeof p === 'string' ? escapeRe(normalize(p)).replace(/ /g, '\\s*') : '[\\s\\S]*?'))
+    .map((p) => (typeof p === 'string' ? escapeRe(normalize(p)).replace(/ /g, '\\s*') : (sourceFor(p.label) ?? '[\\s\\S]*?')))
     .join('');
   try {
     return new RegExp(body, 'g');

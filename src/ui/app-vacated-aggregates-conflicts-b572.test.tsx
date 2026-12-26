@@ -321,9 +321,13 @@ async function mount(project: DomainProject, at: number): Promise<AppBench> {
   await app.click('mode-view');
   return app;
 }
-/** 全部の行で、`loser` でない方（`loser` を含まない行では先の方）を残して［適用］する。 */
-async function resolveAgainst(app: AppBench, loser: string): Promise<void> {
+/**
+ * 全部の行で、`loser` でない方（`loser` を含まない行では先の方）を残して［適用］する。無くなる上位領域の確認が出たら、
+ * まだ何も記録していないことを見てから確定し、確認が言った行を返す（出なければ null。B576）。
+ */
+async function resolveAgainst(app: AppBench, loser: string): Promise<readonly string[] | null> {
   await waitFor(() => expect(app.has('conflict-dialog'), app.text('statusbar-result')).toBe(true));
+  const before = rootOf(app);
   const inputs = [...document.querySelectorAll<HTMLInputElement>('[data-testid="conflict-dialog"] input[data-testid^="policy-"]')];
   for (const name of new Set(inputs.map((input) => input.name))) {
     const kept = inputs.find((input) => input.name === name && !input.dataset['testid']!.endsWith(`-${loser}`));
@@ -331,7 +335,13 @@ async function resolveAgainst(app: AppBench, loser: string): Promise<void> {
   }
   await app.flush();
   await app.click('conflict-apply');
+  await waitFor(() => expect(!app.has('conflict-dialog') || app.has('conflict-vanish'), app.text('conflict-dialog')).toBe(true));
+  if (!app.has('conflict-vanish')) return null;
+  expect(rootOf(app)).toBe(before);
+  const lines = [...screen.getByTestId('conflict-vanish').querySelectorAll('li')].map((li) => li.textContent ?? '');
+  await app.click('conflict-vanish-confirm');
   await waitFor(() => expect(app.has('conflict-dialog'), app.text('conflict-dialog')).toBe(false));
+  return lines;
 }
 const rootOf = (app: AppBench): DomainProject => app.store.getState().domain;
 const recordOf = (root: DomainProject, id: string): History | undefined => root.histories.find((h) => h.featureId === fid(id));
@@ -340,6 +350,9 @@ const never = (root: DomainProject): readonly string[] => neverExistingRecords(r
 const statusOf = (app: AppBench): string => app.text('statusbar-result');
 const whole = PROPERTY_STRINGS.endHereDoneCascadedWhole;
 const kept = PROPERTY_STRINGS.endHereDoneCascadedRecordKept;
+/** ［適用］の後、記録する前の確認が言う文（B576）。 */
+const askWhole = PROPERTY_STRINGS.endHereImpactCascadedWhole;
+const askKept = PROPERTY_STRINGS.endHereImpactCascadedRecordKept;
 
 async function undoRedo(app: AppBench, before: DomainProject): Promise<void> {
   const after = rootOf(app);
@@ -377,7 +390,7 @@ describe('重なりの解決で、国 N の最後の下位領域 b が消える'
       const before = rootOf(app);
       const broken = checkConsistency(before, CAL).inconsistencies.length;
       await c.run(app);
-      await resolveAgainst(app, 'b');
+      expect(await resolveAgainst(app, 'b')).toEqual([shell === 'domain' ? askKept('国 N') : askWhole('国 N')]);
       const after = rootOf(app);
       expect(recordOf(after, 'b')).toBeUndefined();
       expect(recordOf(after, 'N') !== undefined).toBe(shell === 'domain');
@@ -542,9 +555,36 @@ describe('言い方と範囲', () => {
     const app = await mount(move.world('empty'), move.at);
     const before = rootOf(app);
     await move.run(app);
-    await resolveAgainst(app, 'a');
+    expect(await resolveAgainst(app, 'a')).toBeNull();
     expect(recordOf(rootOf(app), 'N')).toBe(recordOf(before, 'N'));
     expect(statusOf(app)).not.toContain('国 N');
+  });
+
+  it.each(['button', 'escape'] as const)('無くなる確認で戻ると、何も記録せず、選び直して確定できる（%s。B576）', async (answer) => {
+    const app = await mount(move.world('empty'), move.at);
+    const before = rootOf(app);
+    await move.run(app);
+    await waitFor(() => expect(app.has('conflict-dialog')).toBe(true));
+    const choose = async (id: string): Promise<void> => {
+      fireEvent.click(document.querySelector(`[data-testid="conflict-dialog"] input[data-testid$="-${id}"]`)!);
+      await app.flush();
+      await app.click('conflict-apply');
+    };
+    await choose('a');
+    await waitFor(() => expect(app.has('conflict-vanish')).toBe(true));
+    if (answer === 'button') await app.click('conflict-vanish-cancel');
+    else await app.key('Escape');
+    expect(app.has('conflict-vanish')).toBe(false);
+    expect(app.has('conflict-dialog')).toBe(true);
+    expect(rootOf(app)).toBe(before);
+    expect(app.text('app-can-undo')).toBe('0');
+    // 選んだ残し方は残っている。
+    expect(document.querySelector('[data-testid="conflict-dialog"] input[data-testid$="-a"]')).toBeChecked();
+    expect(screen.getByTestId('conflict-apply')).not.toBeDisabled();
+    await choose('b');
+    await waitFor(() => expect(app.has('conflict-dialog')).toBe(false));
+    expect(recordOf(rootOf(app), 'N')).toBe(recordOf(before, 'N'));
+    expect(app.text('app-can-undo')).toBe('1');
   });
 
   it('N だけを持つ連合 R も続けて片付け、一緒に言う', async () => {
@@ -562,7 +602,7 @@ describe('言い方と範囲', () => {
     }, move.at);
     const before = rootOf(app);
     await move.run(app);
-    await resolveAgainst(app, 'b');
+    expect(await resolveAgainst(app, 'b')).toEqual([askWhole('国 N'), askWhole('国 R')]);
     const after = rootOf(app);
     expect([recordOf(after, 'N'), recordOf(after, 'R')]).toEqual([undefined, undefined]);
     expect(statusOf(app)).toContain(whole('国 N・国 R'));
@@ -584,7 +624,7 @@ describe('言い方と範囲', () => {
       ],
     }, move.at);
     await move.run(app);
-    await resolveAgainst(app, 'b');
+    expect(await resolveAgainst(app, 'b')).toBeNull();
     expect(recordOf(rootOf(app), 'N')).toBeDefined();
     expect(statusOf(app)).not.toContain('国 N');
   });
@@ -618,7 +658,8 @@ describe('言い方と範囲', () => {
     act(() => app.store.getState().setGlobalDepth(1));
     await app.flush();
     await TOOLS['所属変更']!.run(app);
-    await resolveAgainst(app, 'b');
+    // 国 Q が無くなることは、所属変更の確認の画面が先に言っている。
+    expect(await resolveAgainst(app, 'b')).toEqual([askWhole('国 N')]);
     expect(['Q', 'N'].map((id) => recordOf(rootOf(app), id))).toEqual([undefined, undefined]);
     expect(statusOf(app)).toContain(whole('国 Q・国 N'));
   });
