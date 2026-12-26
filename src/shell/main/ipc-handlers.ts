@@ -321,10 +321,10 @@ export function validateSaveRequest(req: SaveRequest, caps: ReadTmapCaps = {}): 
     return SHELL_MAIN_STRINGS.baseMapTooLarge;
   }
   let totalBytes = req.baseMapImage.length;
-  // manifest エントリの上限検査である（Sol review #4）。`buildTmap` が埋め込むのと同じ JSON バイト
+  // manifest エントリの上限検査である（Sol review #4）。`buildTmapAsync` が埋め込むのと同じ JSON バイト
   // 列（`strToU8(JSON.stringify(...))`）を基準に測る。`Buffer.byteLength` は実体のバッファを
   // 確保せずに UTF-8 バイト数を計算する。循環参照などで直列化できない manifest はここで例外を
-  // 投げるため、保存途中で `buildTmap` を落とさずに拒否する。
+  // 投げるため、保存途中で `buildTmapAsync` を落とさずに拒否する。
   let manifestBytes: number;
   try {
     manifestBytes = Buffer.byteLength(JSON.stringify(req.manifest), 'utf8');
