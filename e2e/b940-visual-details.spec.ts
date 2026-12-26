@@ -227,3 +227,17 @@ test('B948: 重なりの解決で、区切りの無い長い名前が、重な�
     await app.close();
   }
 });
+
+test('B941: 地物の絞り込みの欄にも、ほかの欄と同じフォーカスの枠が出る', async () => {
+  const { app, page } = await launchApp();
+  try {
+    const outline = (testId: string): Promise<string> =>
+      page.getByTestId(testId).evaluate((el) => getComputedStyle(el).outline);
+    await page.getByTestId('unified-list-filter').focus();
+    const filter = await outline('unified-list-filter');
+    await page.getByTestId('bundle-expression').focus();
+    expect(filter).toBe(await outline('bundle-expression'));
+  } finally {
+    await app.close();
+  }
+});
