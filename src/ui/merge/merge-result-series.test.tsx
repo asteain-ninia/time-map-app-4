@@ -585,13 +585,13 @@ describe('結合のダイアログの予告（確定と同じ計画から言う�
 describe('合わせた形を作れない時点', () => {
   const REFUSED = '1900年の「A」と「B」を合わせた形を作成できないため、結合できません。';
   it('その年と主体の名前を言って、合体を断る', () => {
-    // A は北緯 40 度から北の全部。1900 年に B がその南の全部へ広がり、合わせると世界の全部になる。
+    // 1900 年の B は、経度の同じ 2 点を一周の輪と書いた、読めない形である。
     const at = (n: string, lon: number, lat: number): Corner => [n, lon, lat];
     const coast = [at('a0', 0, 40), at('a1', 120, 40), at('a2', -120, 40)];
     const bRing = [at('a0', 0, 40), at('b1', 0, 10), at('b2', 80, 10)];
     const root = project([
       hist('A', [[1800, circling(area('A', [coast]), 'north')]]),
-      hist('B', [[1800, area('B', [bRing])], [1900, circling(area('B', [coast]), 'south')]]),
+      hist('B', [[1800, area('B', [bRing])], [1900, circling(area('B', [[at('c0', 0, 10), at('c1', 0, 20)]]), 'south')]]),
     ]);
     const result = tryMerge(root, 1867, ['A', 'B']);
     expect(result.status).toBe(PROCESS_STATUS.Rejected);

@@ -20,7 +20,7 @@ import { ringRevisitsCoordinate } from '../vertex-weld';
 import { resolveWorldArea } from '../world-ring/recorded-shape';
 import { normalizedWorldArea } from '../world-ring/world-area-ops';
 import { isCalculable, sameWorldLand } from '../world-ring/world-land';
-import { isWholeWorldRing, type WorldArea } from '../world-ring/world-ring';
+import type { WorldArea } from '../world-ring/world-ring';
 
 import { memoizeRecordUnion } from './record-union-memo';
 
@@ -37,7 +37,7 @@ export type LeafUnion =
       /** 旧→新の頂点の対応（FR-95）。座標の変わらない頂点は id をそのまま使うので、普通は空。和で消えた頂点は入らない。 */
       readonly remap: VertexRemap;
     }
-  | { readonly kind: 'long-edge' | 'union-rejected' | 'hierarchy' | 'whole-world' };
+  | { readonly kind: 'long-edge' | 'union-rejected' | 'hierarchy' };
 
 /** 末端地物群が引いている頂点（地物・輪の並びの順。同じ id は 1 度だけ。体の無い id は飛ばす）。 */
 function citedVertices(leaves: readonly LeafFeature[], store: VertexStore): ReadonlyMap<VertexId, Vertex> {
@@ -133,7 +133,6 @@ function uniteAroundWorld(
   }
   const united = normalizedWorldArea(areas.flat());
   if (!united.ok) return { kind: 'union-rejected' };
-  if (united.area.some(({ outer }) => isWholeWorldRing(outer))) return { kind: 'whole-world' };
   if (!sameWorldLand(united.area, areas.flat())) return { kind: 'union-rejected' };
   const cited = citedVertices(leaves, store);
   const pool = createVertexPool();
@@ -158,7 +157,7 @@ export function uniteLeafShapes(
   const planar = unitePlanar(leaves, store, ids, reusable);
   if (planar.kind === 'ok') return planar;
   const around = uniteAroundWorld(leaves, store, ids, reusable);
-  return around.kind === 'whole-world' || (around.kind === 'ok' && shapeCirclesWorld(around.shape)) ? around : planar;
+  return around.kind === 'ok' && shapeCirclesWorld(around.shape) ? around : planar;
 }
 
 /** 普通の輪だけの面を、平らな多角形で合わせる。 */

@@ -44,10 +44,6 @@ export const MSG_MERGE_UNION_REJECTED =
 export const MSG_MERGE_LONG_EDGE =
   '結合後の形が世界を半周以上するため、保存できません（1 辺で経度 180 度以上）。別の組み合わせで結合してください。';
 
-/** 結合後の土地に外周が無い（世界の全部か、普通の穴だけの形。技術方針 §6.27）。 */
-export const MSG_MERGE_WHOLE_WORLD =
-  '結合後の形に外周の輪郭が残らないため、結合できません。別の組み合わせで結合してください。';
-
 /** プロパティ引き継ぎ元の指定が不正。 */
 export const MSG_MERGE_INHERIT_SOURCE =
   '指定したプロパティ引き継ぎ元が結合対象に含まれていません。';
