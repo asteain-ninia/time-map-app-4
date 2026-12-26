@@ -66,7 +66,7 @@ import { createTerminalShapeCache, extractTerminalShape, extractTerminalShapes, 
 import { detectTerminalOverlaps, type OverlapPair, type TerminalShape } from '../spatial/overlap';
 import type { GeoMultiPolygon } from '../geometry/types';
 import { validateSeries } from '../anchor-series';
-import { finishProcessSteps } from '../consistency/orchestrator';
+import { finishProcessSteps } from '../finish-steps';
 import { validateRingHierarchy, type RingViolation } from '../ring-hierarchy';
 import type { FeatureId, RingId, VertexId } from '../ids';
 import { RING_KIND } from '../ring';

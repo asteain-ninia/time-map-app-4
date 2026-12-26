@@ -44,8 +44,8 @@ export {
   startProcessSteps,
   applyResolutionSteps,
   orderByPriority,
-  finishProcessSteps,
 } from './orchestrator';
+export { finishProcessSteps } from '../finish-steps';
 
 export {
   type DisplayNameLookup,
