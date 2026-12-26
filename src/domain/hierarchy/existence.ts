@@ -13,7 +13,9 @@
 //      (b) 上位領域の記録がその年に末端地物: 存在しない。
 //      (c) 上位領域の記録がその年に無く、直前の記録が集約地物で終わっている（**解散**の年）: 直轄領の印と所属を外した、
 //          ふつうの最上位の地物として存在する。記録は書き換えないので、上位領域の終わりを外せば直轄領に戻る。
-//          上位領域が後の年に戻れば、その年からまた (a) で読む。
+//          上位領域が後の年に戻れば、その年からまた (a) で読む。直前の記録が末端地物でも、その終わりの年ちょうどから
+//          直轄領の記録が始まるなら同じに読む（下位領域ができた年ちょうどに上位領域を終わらせた形。集約地物の記録は
+//          1 日も残らない。所有者の答え 2026-12-26、B674）。
 //      (d) それ以外（上位領域がまだ始まっていない年など）: 存在しない。
 //   4. 所属が輪になった壊れた記録では、輪の中の集約地物どうしは互いを支えない（輪の外から数えられる下位領域が
 //      無ければ存在しない）。2 を満たす最小の集まりを取るので、たどる順に依らない。
@@ -509,17 +511,31 @@ export function aggregateRecordIntervals(index: ExistenceIndex, id: FeatureId): 
 
 /**
  * 集約地物 `id` が解散している区間（決まり 3 の (c)）: 記録（種類によらない）が途切れている区間のうち、直前の記録が
- * 集約地物のもの。記録が後の年に戻らなければ終わり無し。
+ * 集約地物のものと、途切れの始まりの年ちょうどから `id` を指す直轄領の記録が始まるもの。記録が後の年に戻らなければ
+ * 終わり無し。直轄領の記録の始まりは、続く歴史の錨をつないで見る（途中で割っても答えは変わらない）。
  */
 export function dissolvedIntervalsOf(index: ExistenceIndex, id: FeatureId): readonly TimeInterval[] {
   const { calendar } = index;
   const spans = index.spansOf.get(id) ?? [];
   const recorded = mergeIntervals(spans.map((s) => s.interval), calendar);
   return recorded.flatMap(({ end }, i): TimeInterval[] => {
-    const endsAsAggregate = end !== null && spans.some((s) =>
+    if (end === null) return [];
+    const endsAsAggregate = spans.some((s) =>
       s.kind === FEATURE_KIND.Aggregate && s.interval.end !== null && compare(s.interval.end, end, calendar) === 0);
-    return endsAsAggregate ? [{ start: end, end: recorded[i + 1]?.start ?? null }] : [];
+    return endsAsAggregate || directDomainStartsAt(index, id, end) ? [{ start: end, end: recorded[i + 1]?.start ?? null }] : [];
   });
+}
+
+/** `parentId` を指す直轄領の記録（地物ごとに、続く歴史の錨をつないだもの）が、`at` ちょうどから始まるか。 */
+function directDomainStartsAt(index: ExistenceIndex, parentId: FeatureId, at: TimePoint): boolean {
+  const { calendar } = index;
+  const own = (index.pointingAt.get(parentId) ?? []).filter(({ span }) => span.directDomainOf === parentId);
+  const touches = (childId: FeatureId, on: (iv: TimeInterval) => TimePoint | null): boolean =>
+    own.some((o) => {
+      const edge = o.childId === childId ? on(o.span.interval) : null;
+      return edge !== null && compare(edge, at, calendar) === 0;
+    });
+  return own.some(({ childId }) => touches(childId, (iv) => iv.start) && !touches(childId, (iv) => iv.end));
 }
 
 /** 直轄領の記録の区間を、その年の読み方（決まり 3）ごとに分けたもの。 */
