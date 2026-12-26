@@ -348,6 +348,19 @@
   padding: 4px 0;
 }
 
+/* 分割・結合のつながり（B731）。長い名前は折り返す。 */
+.basic-info__origin ul {
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+  color: var(--c-text);
+  overflow-wrap: anywhere;
+}
+
+.basic-info__origin summary {
+  cursor: pointer;
+}
+
 .basic-info__colors {
   display: flex;
   flex-wrap: wrap;

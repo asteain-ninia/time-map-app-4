@@ -67,6 +67,7 @@ import { resolveAt, type AnchorEntry, type AnchorSeries } from '../../domain/anc
 import type { TimePoint } from '../../domain/time/time-point';
 import type { PaletteThemeId } from '../../domain/coloring';
 import { FEATURE_KIND, featureDisplayName, type Feature } from '../../domain/feature';
+import type { OriginEvent } from '../../domain/feature-origin';
 import { existenceIntervals } from '../../domain/hierarchy/existence';
 import { stringTupleKey, type AnchorId, type FeatureId } from '../../domain/ids';
 import { ownerLookupFromMap, type VertexOwnerLookup } from '../../domain/selection';
@@ -88,6 +89,8 @@ import type { OutlineState } from '../../domain/world-ring/circling-shape';
 
 import { anchorRowsOf, type AnchorRow } from './anchor-diff';
 import { absentStateText, existenceLabelOf, upcomingEndText } from './existence-label';
+import { originText } from './origin-text';
+import { OriginRow } from './OriginRow';
 import { useModalChannels } from '../a11y/index';
 
 import { AnchorSection, type StartEditorSignal } from './AnchorSection';
@@ -226,6 +229,8 @@ export interface PropertyPanelProps<S> {
   readonly resolveLengthKm?: (featureId: FeatureId) => number | undefined;
   /** 面の輪郭の種類（FR-07）。一周の輪郭とも、地図の端まで下ろした形とも違えば `undefined`。 */
   readonly resolveOutline?: (featureId: FeatureId) => OutlineState | undefined;
+  /** 分割・穴あけ・合体（結合）のつながりを引く口（ホストが `domain/feature-origin.ts` を繋ぐ）。 */
+  readonly resolveOrigins?: (featureId: FeatureId) => readonly OriginEvent[];
   /** ［反対側にする］［一周の輪郭に変換］の口。未配線ならボタンを出さない。 */
   readonly onEditOutline?: (featureId: FeatureId, edit: OutlineEdit) => void;
   /**
@@ -518,6 +523,12 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   const outline = useMemo(
     () => (targetFeatureId === null ? undefined : resolveOutline?.(targetFeatureId)),
     [targetFeatureId, resolveOutline],
+  );
+
+  const { resolveOrigins } = props;
+  const originLines = useMemo(
+    () => (targetFeatureId === null ? [] : (resolveOrigins?.(targetFeatureId) ?? []).map(originText)),
+    [targetFeatureId, resolveOrigins],
   );
 
   /**
@@ -1546,6 +1557,8 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
               <p className="property-panel__guidance" data-testid="end-here-state">
                 {absentState}
               </p>
+              {/* 結合で終わった地物は結合した年から存在しないので、どの地物になったかをここでも読めるようにする。 */}
+              <OriginRow lines={originLines} />
               {anchorSection}
             </div>
           </div>
@@ -1625,6 +1638,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
                 onEditOutline={onEditOutline && ((edit) => onEditOutline(feature.id, edit))}
                 {...(parentName !== undefined ? { parentName } : {})}
                 {...(existenceLabel !== undefined ? { existenceLabel } : {})}
+                originLines={originLines}
                 {...(parentActions === null ? {} : parentActions)}
                 {...(endHereAction === null ? {} : endHereAction)}
               />

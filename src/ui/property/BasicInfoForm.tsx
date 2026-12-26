@@ -32,6 +32,7 @@ import type { PropertyEditValues } from './contracts';
 import { PROPERTY_STRINGS, formatAreaKm2, formatLengthKm } from './messages';
 import { OUTLINE_STRINGS } from './outline-strings';
 import { OUTLINE_BUTTON, OUTLINE_EDIT, outlineText, type OutlineEdit } from './outline-text';
+import { OriginRow } from './OriginRow';
 import { StyleSection } from './StyleSection';
 import { styleOnAutoColorToggle } from './auto-color-off';
 import { type StyleValues } from './style-section';
@@ -72,6 +73,8 @@ export interface BasicInfoFormProps {
    * （裁定 §N-5 の (A)）。解決できないときは省く（値を捏造しない）。
    */
   readonly existenceLabel?: string;
+  /** 分割・穴あけ・合体（結合）のつながりの文（古い順。`origin-text.ts`）。空なら行ごと出さない。 */
+  readonly originLines?: readonly string[];
   /**
    * 上位領域（親）の表示名。無ければ `null`、引けなければ `undefined`（行を出さない）。
    * **値は表示だけで、変えるのは下の 3 ボタンである**（設計書 §C.6 の「保存の対象」:
@@ -424,6 +427,7 @@ export function BasicInfoForm(props: BasicInfoFormProps): JSX.Element {
           <output data-testid="existence-value">{existenceLabel}</output>
         </div>
       )}
+      <OriginRow lines={props.originLines ?? []} />
 
       {/*
         **削除の入口 A**（設計書 §A.3 / 増分 7 の中身 5）。「消す」と言われる操作の実体は
