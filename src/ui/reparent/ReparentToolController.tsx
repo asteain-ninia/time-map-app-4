@@ -825,6 +825,7 @@ export function ReparentToolController<S>(
     active: reparentArmedHoldsBar,
     slotId: 'reparent',
     nextStep: reparent.message ?? reparent.guide,
+    nextStepIsRefusal: reparent.message !== null,
     commit: reparentCommit,
     extras: reparentExtras,
   });

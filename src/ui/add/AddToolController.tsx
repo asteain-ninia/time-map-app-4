@@ -1096,6 +1096,9 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
       inPropertyForm
         ? (message ?? ADD_STRINGS.nextStepPropertyForm)
         : nextStepFor(activeKind, vertexCount, circlingSide !== null, message, previewSharedId, featureNameOf),
+      [],
+      null,
+      message !== null,
     );
     // **描いている最中だけ確定・やめるを出す**（地図の上に浮いていた頃は
     // `phase === Drawing` の中に置いてあった関門。帯へ移すときに落とさない）。

@@ -1092,6 +1092,8 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     // 出ていたころはそれで足りたが、いま欄は右パネルにある。断り（`message`）が
     // 出ているときは今までどおりそちらが最優先である。
     nextStep: knifeNextStep,
+    nextStepIsRefusal:
+      knife.message !== null || (mapLockedHint && enteringProperties && !saveBusy && !knifeDeferred.busy),
     commit: knifeCommit,
     extras: knifeExtras,
   });

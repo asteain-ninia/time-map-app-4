@@ -94,7 +94,8 @@ function LastResultStatus(props: { readonly store: StatusMessageStore }): JSX.El
       data-tone={message.tone}
       role="status"
     >
-      <span className="statusbar__result-text">{message.text}</span>
+      {/* 枠で切れても、指し示せば全文が読める。切れた断りの全文は地図の上にも出る（`ClippedNotice.tsx`）。 */}
+      <span className="statusbar__result-text" title={message.text}>{message.text}</span>
       {/* 結果に添えたボタン（増分 8C の手直し: 「測量の線を消しました［戻す］」）。
           **押したら焦点を手放す**（再手直し / 再検証 #3）。焦点が状態行に残ると、地図に焦点が
           あるときだけ効く打鍵（`U`。`shell/map-focus-scope.ts`）が、地図を押し直すまで黙って効かない。 */}

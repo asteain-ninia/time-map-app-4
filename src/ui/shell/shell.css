@@ -3160,6 +3160,32 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   border-top: none;
 }
 
+/* 帯の枠に入り切らない断りの全文（B734）。地図の上の端に重ね、押下は地図へ通す。帯の高さは変えない。
+ * 層は道具の入力ブリッジ（1）より上で、頂点の候補一覧（3）と同じ。後ろに並ぶ一覧のほうが手前に出る。 */
+.map-area__overlay > .clipped-notice {
+  pointer-events: none;
+}
+
+.clipped-notice {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  right: 8px;
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: min(640px, calc(100% - 16px));
+  margin: 0 auto;
+  padding: 6px 10px;
+  z-index: 3;
+  font-size: var(--font-size-body);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  color: var(--c-text);
+  background: rgb(255 255 255 / 92%);
+  border: 1px solid var(--c-border-strong);
+  border-radius: var(--radius);
+}
+
 /* #12 頂点の候補一覧（V9）。クリック位置の右下 8px。**一覧の矩形だけ**が押下を受ける。 */
 .vertex-candidates {
   position: absolute;

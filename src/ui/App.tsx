@@ -188,6 +188,7 @@ import { markedDrawInputs } from './discovery/marked-shapes';
 import { buildWindowTitle, fileNameOf } from './shell/status-format';
 import type { SaveStatus } from './file-ops/save-context';
 import { OptionBar } from './shell/OptionBar';
+import { ClippedNotice } from './shell/ClippedNotice';
 import { OptionBarStore, type OptionBarAction } from './shell/option-bar';
 import { PersistentOptionSlot } from './shell/PersistentOptionSlot';
 import {
@@ -1049,7 +1050,7 @@ export function App(): JSX.Element {
       statusMessageStore.failure(text);
       // **次の一手をボタンで置く**（増分 4 の手直し E1 / 設計書 §H.5）。文だけでは
       // 「では何をすればよいか」が残るので、断った側が 1 手を渡せる口を通す。
-      optionBarStore.setNextStep(text, actions);
+      optionBarStore.setNextStep(text, actions, null, true);
     },
     [statusMessageStore, optionBarStore],
   );
@@ -3181,6 +3182,8 @@ export function App(): JSX.Element {
             <MapViewControls<DomainRoot> store={store} registry={registry} />
             {/* 増分 8E（G-21 / §B.5 の台帳 #29）: ズームの上下限で断った理由を脇に出す。押せない。 */}
             <ZoomLimitNoteView<DomainRoot> store={store} noteStore={zoomLimitNoteStore} />
+            {/* 帯の枠に入り切らない断りの全文。押せない（B734）。 */}
+            <ClippedNotice optionBar={optionBarStore} status={statusMessageStore} />
             {/* 同 #12。押した位置の掴める距離に頂点が 2 つ以上あるときだけ出る一時部品。 */}
             <VertexCandidateList
               store={vertexCandidateStore}
