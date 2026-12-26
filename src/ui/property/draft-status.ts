@@ -20,7 +20,7 @@ import type { TimePoint } from '../../domain/time/time-point';
 export interface SettingsDraftProbe {
   readonly featureId: FeatureId;
   readonly revision: object;
-  /** 記録と時点がこうなると入力が失われるか（編集対象の地物・錨・年が替わる、または確定済みの姿が変わる）。 */
+  /** 記録と時点がこうなると入力が失われるか（編集対象の地物・錨・年が替わる）。確定済みの姿が変わるだけなら、入力した項目は残る。 */
   readonly wouldLose: (feature: Feature | null, series: AnchorSeries | null, time: TimePoint) => boolean;
   /**
    * 設定の画面で捨てると答えた入力を捨てる。記録が通った直後に、同じ操作の中で呼ぶ（描き直しが
