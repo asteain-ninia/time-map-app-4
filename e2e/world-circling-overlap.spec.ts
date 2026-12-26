@@ -67,7 +67,10 @@ test('一周の面に四角を重ねて四角を残し、2 つを結合して保
     await drawAs(page, SQUARE, '半島');
     await expect(page.getByTestId('conflict-dialog')).toBeVisible();
     await expect(page.getByTestId('conflict-rows').locator('li')).toHaveCount(1);
-    await page.getByTestId('policy-choice-option').filter({ hasText: '半島' }).click();
+    // 選択肢は 2 つで、一周の面でないほうが四角である。
+    const choices = page.getByTestId('policy-choice-option');
+    await expect(choices).toHaveCount(2);
+    await choices.filter({ hasNot: page.locator(`[data-testid$="-${north}"]`) }).click();
     await page.getByTestId('conflict-apply').click();
     await expect(page.getByTestId('conflict-dialog')).toHaveCount(0);
     const square = await activeFeature(page);
