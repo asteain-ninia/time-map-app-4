@@ -611,6 +611,31 @@ describe('B478: 共有解除後の吸着の抑えを履歴と一緒に戻す', (
     expect(h.ids('a')).toContain(h.old);
   });
 
+  it('B506: 短く動かして番号が替わった後に距離の外へ離しても、解除した年の抑えが解ける。取り消し・やり直しにも合う', async () => {
+    const h = await setup();
+    const at1300 = () => leafShapeAt(h.root(), timePointYear(1300), fid('a'))![0]![0];
+    await h.app.moveTo(1300);
+    await h.app.drag([0, 12], [-4, 10]);
+    await h.app.drag([-4, 10], [-14, 4]);
+    expect(at1300()).toContainEqual({ lon: -14, lat: 4 });
+    const outside = h.root();
+    // 離した手を取り消すと、解除した年の抑えも戻る。
+    await h.undo();
+    await h.app.moveTo(1150);
+    await h.checkDragged([0, 12], [-4, 10]);
+    await h.undo();
+    // やり直しは、この引きで履歴から消えているので、もう一度離してからやり直す。
+    await h.app.moveTo(1300);
+    await h.app.drag([-4, 10], [-14, 4]);
+    expect(h.root()).not.toBe(outside);
+    await h.undo();
+    await h.redo();
+    await h.app.moveTo(1150);
+    expect(h.ids('a')).not.toContain(h.old);
+    await h.app.drag([0, 12], [-4, 10]);
+    expect(h.ids('a')).toContain(h.old);
+  });
+
   it('取り消し・やり直しを複数回繰り返した根でも新しい番号の角への抑えが残る', async () => {
     const h = await setup();
     await h.checkDragged([0, 12], [-4, 10]);

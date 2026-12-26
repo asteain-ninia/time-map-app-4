@@ -205,6 +205,28 @@ describe('B506: 年を移っても、吸着の距離の外へ離すまでは抑�
     expect(s.read()).toEqual([from]);
   });
 
+  it.each(['解除した側', '元の相手側'] as const)(
+    '番号が替わった頂点（%s）を距離の外へ離すと、元の番号の抑えも解け、引きをやめれば全部戻る', (side) => {
+      const s = session();
+      const [old, counterpart] = side === '解除した側' ? [detached, from] : [from, detached];
+      const second = asVertexId('second');
+      const third = asVertexId('third');
+      s.moveTo(1300);
+      s.tracker.rename(s.store.getState(), new Map([[old, second]]));
+      s.tracker.rename(s.store.getState(), new Map([[second, third]]));
+      // 引きをやめたら、どの番号の抑えも戻る。
+      s.tracker.beginDrag(s.store.getState());
+      expect(s.read(third, 6)).toEqual([]);
+      s.tracker.settleDrag(s.store.getState(), false);
+      for (const id of [old, second, third]) expect(s.read(id)).toEqual([counterpart]);
+      // 離して確定したら、どの番号の抑えも解ける。
+      s.tracker.beginDrag(s.store.getState());
+      expect(s.read(third, 6)).toEqual([]);
+      s.tracker.settleDrag(s.store.getState(), true);
+      s.moveTo(1150);
+      for (const id of [old, second, third, counterpart]) expect(s.read(id)).toEqual([]);
+    });
+
   it('新しい年で頂点を動かして番号が替わっても、古い年に残る元の番号の抑えは残る', () => {
     const s = session();
     const moved = asVertexId('detached-moved');

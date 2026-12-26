@@ -26,7 +26,19 @@ export function createUnshareSuppression() {
   // 吸着し合わない頂点の組（向きなし）。解除した側と元の相手の組に加え、同じ相手から
   // 別々に解除した頂点どうしの組も持つ（同じ位置にあるので、放っておくと互いに
   // すぐ吸着し直す。B421）。
+  // 組は、番号が替わる前の元の番号で持つ（{@link originOf}）。
   const pairs = new Map<VertexId, Set<VertexId>>();
+  // 頂点を動かすと番号が替わるが、動かした年より古い年には元の番号の頂点が残る。どの番号も
+  // 同じ頂点として扱い、どの年で離しても組が 1 度に解けるようにする（B506）。番号の対応は
+  // 事実の記録で、組ではないので、取り消し・やり直しでは戻さない。
+  const origins = new Map<VertexId, VertexId>();
+  const namesByOrigin = new Map<VertexId, Set<VertexId>>();
+  const originOf = (id: VertexId): VertexId => origins.get(id) ?? id;
+  const namesOf = (origin: VertexId): readonly VertexId[] => [origin, ...(namesByOrigin.get(origin) ?? [])];
+  const forgetNames = (): void => {
+    origins.clear();
+    namesByOrigin.clear();
+  };
   // 取り消しで戻るのは確定済みの不変の根（U12 の state swap）。頂点番号もその根の時点へ
   // 戻るので、その根で効いていた組だけ戻す。履歴から捨てた根をメモが保持することはない。
   let rootSnapshots = new WeakMap<object, PairSnapshot>();
@@ -44,6 +56,7 @@ export function createUnshareSuppression() {
     if (previous !== undefined && sameEpoch(previous, epoch)) return;
     if (previous !== undefined && !sameSession(previous, epoch)) {
       rootSnapshots = new WeakMap();
+      forgetNames();
     }
     const { projectLoadNonce, undoRedoNonce } = epoch;
     previous = { projectLoadNonce, undoRedoNonce };
@@ -79,6 +92,7 @@ export function createUnshareSuppression() {
       rootSnapshots = new WeakMap();
       cachedSnapshot = undefined;
       pairs.clear();
+      forgetNames();
       liftedInDrag = [];
       dragEpoch = undefined;
     },
@@ -101,7 +115,9 @@ export function createUnshareSuppression() {
     },
     remember(epoch: Epoch, detachedPairs: readonly { readonly from: VertexId; readonly detached: VertexId }[]): void {
       alignEpoch(epoch);
-      for (const { from, detached } of detachedPairs) {
+      for (const pair of detachedPairs) {
+        const from = originOf(pair.from);
+        const detached = originOf(pair.detached);
         // 元の相手と既に組になっている頂点（同じ相手から先に解除した頂点など）は、
         // 同じ位置にあるので、新しく解除した頂点とも組にする。
         for (const other of [...(pairs.get(from) ?? [])]) link(detached, other);
@@ -109,22 +125,21 @@ export function createUnshareSuppression() {
       }
     },
     /**
-     * 頂点が新しい番号へ付け替わったとき（頂点の移動の確定）、新しい番号でも
-     * 同じ組にする。しないと、次にその頂点を引くときに抑えが効かず、元の相手へ
-     * すぐ吸着し直す。元の番号の組も残す（動かした年より古い年では、元の番号の
-     * 頂点が動かないまま残る。B506）。
+     * 頂点が新しい番号へ付け替わったとき（頂点の移動の確定）、新しい番号を元の
+     * 番号と同じ頂点として覚える。しないと、次にその頂点を引くときに抑えが効かず、
+     * 元の相手へすぐ吸着し直す。
      */
     rename(epoch: Epoch, renames: ReadonlyMap<VertexId, VertexId>): void {
       alignEpoch(epoch);
-      if (renames.size === 0 || pairs.size === 0) return;
-      const renamed = (id: VertexId): VertexId => renames.get(id) ?? id;
-      for (const [id, counterparts] of [...pairs]) {
-        for (const counterpart of [...counterparts]) {
-          link(renamed(id), renamed(counterpart));
-          link(id, renamed(counterpart));
-        }
+      for (const [id, to] of renames) {
+        const origin = originOf(id);
+        if (!pairs.has(origin) || originOf(to) === origin) continue;
+        namesByOrigin.get(originOf(to))?.delete(to);
+        origins.set(to, origin);
+        const names = namesByOrigin.get(origin);
+        if (names === undefined) namesByOrigin.set(origin, new Set([to]));
+        else names.add(to);
       }
-      liftedInDrag = liftedInDrag.map(([a, b]) => [renamed(a), renamed(b)]);
     },
     /** 頂点を引く操作の始まり。最中に解けた組を覚えて、確定しなかったら戻せるようにする。 */
     beginDrag(epoch: Epoch): void {
@@ -163,19 +178,21 @@ export function createUnshareSuppression() {
       if (previous === undefined) return [];
       alignEpoch(epoch);
       const suppressed: VertexId[] = [];
-      for (const counterpart of [...(pairs.get(dragged) ?? [])]) {
-        const body = positionOf(counterpart);
-        if (body === undefined) {
-          suppressed.push(counterpart);
-          continue;
-        }
-        const a = toScreen(position);
-        const b = toScreen({ ...body, lon: anchorLonToRef(body.lon, position.lon) });
-        if (shouldLiftSuppression(Math.hypot(a.x - b.x, a.y - b.y), radius)) {
-          unlink(dragged, counterpart);
-          if (dragEpoch !== undefined) liftedInDrag.push([dragged, counterpart]);
+      const origin = originOf(dragged);
+      const a = toScreen(position);
+      for (const counterpart of [...(pairs.get(origin) ?? [])]) {
+        const names = namesOf(counterpart);
+        // いまの年に居る番号の位置で測る。どれも居なければ、離れたとは言えないので抑えたままにする。
+        const bodies = names.map(positionOf).filter((body) => body !== undefined);
+        const left = bodies.length > 0 && bodies.every((body) => {
+          const b = toScreen({ ...body, lon: anchorLonToRef(body.lon, position.lon) });
+          return shouldLiftSuppression(Math.hypot(a.x - b.x, a.y - b.y), radius);
+        });
+        if (left) {
+          unlink(origin, counterpart);
+          if (dragEpoch !== undefined) liftedInDrag.push([origin, counterpart]);
         } else {
-          suppressed.push(counterpart);
+          suppressed.push(...names);
         }
       }
       return suppressed;
