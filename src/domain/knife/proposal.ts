@@ -250,7 +250,7 @@ export function assembleSplitProposal(input: AssembleSplitInput): SplitEditPropo
     if (built === undefined) throw new Error('split produced a circling piece that does not read back as its land');
     return built;
   };
-  const builtInherit = build(inheritSide, priorRingsOf(target.shape, (id) => store.get(id)?.coordinate));
+  const builtInherit = build(inheritSide, priorRingsOf(target.shape, store));
   const builtNews = newSides.map((side) => build(side));
 
   // 継承先: keep the original feature, swap only its shape (form change; FR-44).

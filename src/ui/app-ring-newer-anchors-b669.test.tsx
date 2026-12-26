@@ -142,7 +142,7 @@ describe('穴・飛び地の変更が、より新しい年の歴史の錨に反�
   });
 });
 
-// B727: 直轄領の輪の番号は区間ごとに違い、動かした頂点も新しい番号になる。番号で同じ輪を探せない穴・飛び地は、土地で比べる。
+// B727: 直轄領の穴は、その年に国のほかの下位領域が埋めていれば、穴のまま残っているとは言わない。
 describe('下位領域を追加した国の直轄領でも、反映していないことを知らせる（B727）', () => {
   type Rings = { readonly outer?: RingSpec; readonly holes?: readonly RingSpec[]; readonly more?: readonly RingSpec[] };
   const LAKE = box(-20, 0, 0, 20);
@@ -212,8 +212,25 @@ describe('下位領域を追加した国の直轄領でも、反映していな�
     expect(app.text('statusbar-result')).toContain(NOTICE_1200);
   });
 
+  it('直轄領の、1200 年に 2 つに分かれている穴を削除する', async () => {
+    const app = await open({ holes: [LAKE] }, { holes: [box(-18, 2, -12, 18), box(-8, 2, -2, 18)] }, STATE);
+    await remove(app, [50, 30], [-10, 10]);
+    expect([1100, 1200].flatMap((y) => ringsAt(app, y))).toEqual([2, 4]);
+    expect(app.text('statusbar-result')).toContain(NOTICE_1200);
+  });
+
   it('1200 年の直轄領に、別の場所の穴しか無ければ知らせない', async () => {
     const app = await open({ holes: [LAKE] }, { holes: [box(-50, 0, -30, 20)] }, STATE);
+    await remove(app, [50, 30], [-10, 10]);
+    expect([1100, 1200].flatMap((y) => ringsAt(app, y))).toEqual([2, 3]);
+    expect(app.text('statusbar-result')).not.toContain(PLAIN);
+  });
+
+  it('1200 年に、国の別の下位領域が穴をちょうど埋めているなら、直轄領の穴が同じ形で続いていても知らせない', async () => {
+    const app = await open({ holes: [LAKE] }, {}, STATE);
+    await app.moveTo(1200);
+    await addState(app, [[-20, 0], [0, 0], [0, 20], [-20, 20]]);
+    await app.moveTo(1100);
     await remove(app, [50, 30], [-10, 10]);
     expect([1100, 1200].flatMap((y) => ringsAt(app, y))).toEqual([2, 3]);
     expect(app.text('statusbar-result')).not.toContain(PLAIN);
