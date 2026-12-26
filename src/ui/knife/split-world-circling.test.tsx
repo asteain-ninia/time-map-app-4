@@ -6,23 +6,17 @@
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
-import { createBasicAttributes } from '../../domain/attributes';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { createCoordinate } from '../../domain/coordinate';
 import { createGeoParams } from '../../domain/geo/geo-params';
 import { referencedVertexIds, type LeafFeature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import {
-  assembleSplitProposal,
   checkSplittable,
-  createClosedKnifeLine,
-  createInheritanceChoiceAt,
-  createOpenKnifeLine,
   executeSplit,
   pieceAreasKm2,
   SPLIT_CHECK_STATUS,
   SPLIT_REJECT,
-  toEditProposal,
 } from '../../domain/knife/index';
 import { createVertexStore, getVertex } from '../../domain/vertex';
 import { resolveWorldArea, shapeAreaKm2 } from '../../domain/world-ring/recorded-shape';
@@ -30,52 +24,16 @@ import { sameWorldLand, worldOverlapDeg2 } from '../../domain/world-ring/world-l
 import type { WorldArea } from '../../domain/world-ring/world-ring';
 
 import { applyToEnd } from '../../test-support/apply-to-end';
-import { createLiveKnifeBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
 import { F, Y, aggOf, hist, issues, project, starts } from '../fixtures-vanish-shape';
 import {
   ALONG_COAST, box, circle, expectSound, face, idAt, kindsOf, landAt, N, oneYear, piecesAt, PLAIN, S, type Face, type Kinds, type LonLat, type RingSpec,
 } from '../fixtures-world-circling';
 import { featureByIdAt, featuresAt, verticesAt } from '../live-lookup';
+import { beginSplit, lineOf, split, trySplit } from './fixtures-split';
 import { useKnifeTool } from './useKnifeTool';
 
 const EARTH = createGeoParams(40_000, 1 / 300);
-
-const lineOf = (points: readonly LonLat[], closed = false) =>
-  (closed ? createClosedKnifeLine : createOpenKnifeLine)(points.map(([lon, lat]) => createCoordinate(lon, lat)));
-
-/** `target` を線で分ける確定の手続きを始める。新しい地物の番号は NEW1・NEW2…。 */
-function beginSplit(root: DomainRoot, target: string, points: readonly LonLat[], { closed = false, inherit = 0, year = 1000 } = {}) {
-  let n = 0;
-  let f = 0;
-  const ids = {
-    nextFeatureId: () => asFeatureId(`NEW${String((f += 1))}`),
-    nextVertexId: () => asVertexId(`new-v${String((n += 1))}`),
-    nextRingId: () => asRingId(`new-r${String((n += 1))}`),
-  };
-  const feature = featureByIdAt(root, Y(year), F(target)) as LeafFeature;
-  const store = verticesAt(root, Y(year));
-  const line = lineOf(points, closed);
-  const check = checkSplittable(feature, store, line);
-  if (check.status !== SPLIT_CHECK_STATUS.Splittable) throw new Error(`${check.reason}: ${check.message}`);
-  const proposal = assembleSplitProposal({
-    target: feature,
-    store: store.byId,
-    result: executeSplit(feature, store, line)!,
-    choice: createInheritanceChoiceAt(inherit),
-    nonInherited: { attributes: createBasicAttributes('新', 0, 9999), color: feature.color },
-    ids,
-  });
-  const binding = createLiveKnifeBinding({ getRoot: () => root, nextVertexId: ids.nextVertexId, nextRingId: ids.nextRingId });
-  const edit = toEditProposal(proposal, Y(year));
-  return { binding, edit, first: binding.startProcess(edit) };
-}
-const trySplit = (...args: Parameters<typeof beginSplit>) => beginSplit(...args).first;
-function split(...args: Parameters<typeof trySplit>): DomainRoot {
-  const result = trySplit(...args);
-  if (result.status !== PROCESS_STATUS.Committed) throw new Error(JSON.stringify(result).slice(0, 400));
-  return result.state;
-}
 
 describe('1〜2 点で一周する輪の辺を共有する、普通の面の分割（B660）', () => {
   const A = face('A', { at: [[0, 60], [100, 60]], side: N });
