@@ -42,6 +42,7 @@ import { createBasicAttributes, createColorInfo } from '../../domain/attributes'
 import {
   createAggregateFeature,
   createLeafFeature,
+  createLineFeature,
   withAttributes,
   type AggregateFeature,
   type LeafFeature,
@@ -912,6 +913,40 @@ describe('SidebarContent — 面積表示 (FR-20 / FR-35, bughunt review)', () =
 // rather than re-deriving it every frame during a time scrub / playback. The fix
 // (a) computes the effective feature set ONCE inside the resolver and (b) memoizes the
 // resolver so its reference — the panel's area-memo key — is stable when its inputs are.
+describe('SidebarContent — 線情報の長さ（FR-19）', () => {
+  it('選んだ線情報の長さを出し、赤道の長さ・扁平率・頂点の移動ですぐに変わる', () => {
+    const ends = (lat: number) => [[0, 0], [0, lat]].map(([lon, at], i) =>
+      createVertex(asVertexId(`road-${String(i)}`), { lon: lon!, lat: at! }));
+    const road = createLineFeature(
+      asFeatureId('road'), createBasicAttributes('街道', 1000, 1100), color, ends(90).map((v) => v.id));
+    const root = applyAddProposal(emptyProject(), createEditProposal(road.id, timePointYear(1000), {
+      feature: road, vertices: ends(90), sharedCandidateIds: new Map(),
+    }));
+    const { store } = renderWith(root);
+    const setting = (key: 'equatorLengthKm' | 'flattening', value: number) => {
+      act(() => { store.getState().updateProjectSetting(key, value); });
+    };
+    const shown = () => Number(screen.getByTestId('length-value').textContent!.replace(/[^0-9.]/g, ''));
+    setting('equatorLengthKm', 40_000);
+    setting('flattening', 0);
+    fireEvent.click(screen.getByTestId('feature-list-item-road'));
+    expect(shown()).toBeCloseTo(10_000, 1); // 球なら、赤道から極までは赤道の長さの 1/4
+    setting('equatorLengthKm', 20_000);
+    expect(shown()).toBeCloseTo(5_000, 1);
+    setting('flattening', 0.1);
+    expect(shown()).toBeGreaterThan(4_500);
+    expect(shown()).toBeLessThan(4_900);
+    setting('flattening', 0);
+    const next = applyEditProposal(
+      store.getState().domain,
+      createEditProposal(road.id, timePointYear(1000), { feature: road, vertices: ends(45) }),
+      calendar,
+    );
+    act(() => { store.getState().applyCommandResult(next, createCommandResult({ survived: [road.id] })); });
+    expect(shown()).toBeCloseTo(2_500, 1);
+  });
+});
+
 describe('SidebarContent — 面積 resolve is not recomputed per frame (FR-20 perf, bughunt #6)', () => {
   it('runs featuresAt ONCE per area resolve (no double scan) on a same-interval scrub', () => {
     const a = squareLeaf('f-a', '尾張国', 0, 0, 2);
