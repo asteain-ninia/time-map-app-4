@@ -313,6 +313,24 @@ describe('MenuBar: F10 でメニューバーへ移る（B170）', () => {
     });
   });
 
+  it('← → で隣のメニューへ移る間もフォーカスはメニューバーの中にあり、戻り先を忘れない', () => {
+    withOrigin((origin) => {
+      fireEvent.keyDown(file(), { key: 'ArrowDown' });
+      const bar = screen.getByTestId('menubar');
+      const cameFromInside: boolean[] = [];
+      const record = (e: FocusEvent): void =>
+        void cameFromInside.push(e.relatedTarget instanceof Node && bar.contains(e.relatedTarget));
+      bar.addEventListener('focus', record, true);
+      fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
+      bar.removeEventListener('focus', record, true);
+      expect(screen.getByTestId(`menu-items-${MENU_KEY.Edit}`)).toBeInTheDocument();
+      expect(cameFromInside.length).toBeGreaterThan(0);
+      expect(cameFromInside).not.toContain(false);
+      fireEvent.keyDown(document.activeElement!, { key: 'F10' });
+      expect(origin).toHaveFocus();
+    });
+  });
+
   it('マウスで開いたメニューの F10 は、閉じて上の段へ戻る', () => {
     setup();
     fireEvent.click(file());

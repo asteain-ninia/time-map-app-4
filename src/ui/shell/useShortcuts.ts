@@ -231,6 +231,13 @@ export function useShortcuts(options: UseShortcutsOptions): void {
           if (id !== undefined && (isShortcutBlockingSlider(editableTarget) || historyField !== null)) explainRefusal(id);
           return;
         }
+        const composingField = textFieldOf(e.target);
+        // 変換中の F10 は、半角英数への変換に使うキー。
+        if (id === COMMAND_ID.ViewFocusMenuBar && isImeComposingKey(e, composingField !== null && isComposingIn(composingField))) return;
+        if (e.repeat && id !== undefined && refusesKeyRepeat(id, suspended)) {
+          e.preventDefault();
+          return;
+        }
         const passResult = dispatchChord(chord, keymap, registry, mode);
         if (passResult !== DISPATCH_RESULT.Unbound) e.preventDefault();
         return;

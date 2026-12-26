@@ -46,6 +46,9 @@ export function MenuBar(props: MenuBarProps): JSX.Element {
   const [itemFocusReq, setItemFocusReq] = useState<{ which: 'first' | 'last'; n: number } | null>(null);
 
   const openWithFocus = (key: string, which: 'first' | 'last'): void => {
+    // 先に上の段へフォーカスを移す。開いていたメニューの項目は消えるので、置いたままだとフォーカスが
+    // 画面のどこにも無くなり、F10 で来る前の場所も忘れる。
+    focusTop(key);
     // 開いたままの同じメニューへ入るときも効くように、要求を毎回新しい値にする
     // （`openKey` が変わらないと effect が走らない）。
     setItemFocusReq((r) => ({ which, n: (r?.n ?? 0) + 1 }));

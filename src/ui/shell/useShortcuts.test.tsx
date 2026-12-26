@@ -588,6 +588,25 @@ describe('つまみに焦点がある間の断り（B404 の残り）', () => {
 });
 
 describe('F10（メニューバーへ移る。B170）', () => {
+  it.each([
+    ['変換中の印がある F10', { key: 'F10', isComposing: true }],
+    ['変換中の印だけが keyCode にある F10', { key: 'F10', keyCode: 229 }],
+    ['日本語入力が受けた打鍵', { key: 'Process', keyCode: 229 }],
+  ])('半角英数への変換には使わせる: %s', (_name, init) => {
+    const registry = new CommandRegistry();
+    const run = vi.fn();
+    registry.register(COMMAND_ID.ViewFocusMenuBar, { run });
+    renderHook(() => useShortcuts({ keymap: buildDefaultKeymap(), registry, mode: EDIT_MODE.View }));
+    const input = document.createElement('input');
+    document.body.appendChild(input);
+    try {
+      expect(fireEvent.keyDown(input, init)).toBe(true);
+      expect(run).not.toHaveBeenCalled();
+    } finally {
+      input.remove();
+    }
+  });
+
   it('文字の欄にフォーカスがあっても効く。Shift+F10 は別のキー', () => {
     const registry = new CommandRegistry();
     const run = vi.fn();
@@ -599,6 +618,9 @@ describe('F10（メニューバーへ移る。B170）', () => {
       expect(fireEvent.keyDown(input, { key: 'F10' })).toBe(false);
       expect(run).toHaveBeenCalledTimes(1);
       fireEvent.keyDown(input, { key: 'F10', shiftKey: true });
+      expect(run).toHaveBeenCalledTimes(1);
+      // 押し続けた F10 の繰り返しで、戻ったばかりのフォーカスをもう一度メニューバーへ移さない。
+      fireEvent.keyDown(input, { key: 'F10', repeat: true });
       expect(run).toHaveBeenCalledTimes(1);
     } finally {
       input.remove();
