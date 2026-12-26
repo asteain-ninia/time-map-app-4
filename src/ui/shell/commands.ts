@@ -47,6 +47,11 @@ export const COMMAND_ID = {
    * whole-project extent; with no features it returns to the FR-11 既定視点.
    */
   ViewFitAll: 'view.fitAll',
+  /** 選択中の地物を中央に表示（F）・グリッドの切り替え（G）・深さの上げ下げ。設計書 §I.2。実体は `useMapDisplayCommands`。 */
+  ViewFitSelection: 'view.fitSelection',
+  ViewToggleGrid: 'view.toggleGrid',
+  ViewDepthDown: 'view.depthDown',
+  ViewDepthUp: 'view.depthUp',
   /**
    * 時間の 11 コマンド（増分 6 / 設計書 §I.2 の「時間」の群）。**現状は時間を動かす
    * 打鍵が 1 つも無い**（C8）ので、ここでまとめて足す。

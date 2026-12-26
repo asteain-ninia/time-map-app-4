@@ -2162,3 +2162,91 @@ describe('増分 8B の手直し — 3 片でも［保存］で確定が走る',
     h.unmount();
   });
 });
+
+describe('B904: 引き継ぎ先を選ぶ画面の Escape は、画面だけを閉じる（設計書 §D.4）', () => {
+  function openInheritor(): void {
+    clickInput(5, 5);
+    clickInput(5, -5);
+    clickInput(5, 15);
+    fireEvent.click(screen.getByTestId('knife-confirm-cut'));
+  }
+  const flow = (): string | null => screen.getByTestId('knife-tool').getAttribute('data-flow');
+
+  const pressOnDialog = (): void => {
+    fireEvent.keyDown(screen.getByTestId('knife-inheritor-dialog'), { key: 'Escape' });
+  };
+
+  it('分断線・対象・ツールは残り、続けて押すと 1 段ずつ戻る', () => {
+    const h = mountKnife();
+    activateKnife(h.store);
+    openInheritor();
+    pressOnDialog();
+    expect(screen.queryByTestId('knife-inheritor-dialog')).not.toBeInTheDocument();
+    expect(flow()).toBe('drawing-cut');
+    expect(h.store.getState().activeTool).toBe(TOOL_ID.EditKnife);
+    expect(h.store.getState().activeFeature).toBe(TARGET_ID);
+    expect(screen.queryByTestId('knife-draft-discard-confirm')).not.toBeInTheDocument();
+    expect(screen.getByTestId('knife-confirm-cut')).toBeEnabled();
+
+    // 分断線を捨てる前に聞く → 分断線だけを捨てる → 対象を離す → 大域へ譲る。
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(screen.getByTestId('knife-draft-discard-confirm')).toBeInTheDocument();
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(flow()).toBe('drawing-cut');
+    expect(h.store.getState().activeFeature).toBe(TARGET_ID);
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(flow()).toBe('selecting-target');
+    expect(h.store.getState().activeTool).toBe(TOOL_ID.EditKnife);
+    const last = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true, bubbles: true });
+    act(() => {
+      document.body.dispatchEvent(last);
+    });
+    expect(last.defaultPrevented).toBe(false);
+    h.unmount();
+  });
+
+  it('押し続けた Escape では、画面を閉じた先へ進まない', () => {
+    const h = mountKnife();
+    activateKnife(h.store);
+    openInheritor();
+    pressOnDialog();
+    for (let i = 0; i < 5; i += 1) {
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape', repeat: true });
+    }
+    expect(flow()).toBe('drawing-cut');
+    expect(screen.queryByTestId('knife-draft-discard-confirm')).not.toBeInTheDocument();
+    h.unmount();
+  });
+
+  it('戻った分断線を直して確定し直せる。点を 1 つ戻すキーも効く', () => {
+    const h = mountKnife();
+    activateKnife(h.store);
+    openInheritor();
+    pressOnDialog();
+    fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true });
+    clickInput(6, 15);
+    fireEvent.click(screen.getByTestId('knife-confirm-cut'));
+    expect(screen.getByTestId('knife-inheritor-dialog')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('knife-confirm-inheritor'));
+    fireEvent.click(screen.getByTestId('add-save'));
+    expect(h.startProcess).toHaveBeenCalledTimes(1);
+    h.unmount();
+  });
+
+  it('保存を断られて戻った後なら、持ち越した名前も残る', () => {
+    const h = mountKnife(rejectedResult);
+    activateKnife(h.store);
+    openInheritor();
+    fireEvent.click(screen.getByTestId('knife-confirm-inheritor'));
+    fireEvent.change(screen.getByTestId('add-name'), { target: { value: '北アルラーク' } });
+    fireEvent.click(screen.getByTestId('add-save'));
+    expect(flow()).toBe('rejected');
+    fireEvent.keyDown(document.body, { key: 'Escape' }); // 分断線へ戻る
+    fireEvent.click(screen.getByTestId('knife-confirm-cut'));
+    pressOnDialog();
+    fireEvent.click(screen.getByTestId('knife-confirm-cut'));
+    fireEvent.click(screen.getByTestId('knife-confirm-inheritor'));
+    expect(screen.getByTestId('add-name')).toHaveValue('北アルラーク');
+    h.unmount();
+  });
+});

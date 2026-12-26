@@ -1,6 +1,7 @@
 // B434: 生成した実際の見本を App の配線に通す。jsdom のため、巻く位置・実マウス録画は別の検査。
+// 見本のファイル（`npm run manual:sample -- 20-kashmir`）が無ければ飛ばす。
 import { existsSync, readFileSync } from 'node:fs';
-import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 import { asFeatureId } from '../domain/ids';
@@ -11,8 +12,8 @@ import { timePointYear } from '../domain/time/time-point';
 import { loadTmapBytes } from '../shell/io/load';
 import { buildTmap } from '../shell/io/tmap';
 import { mountApp } from './fixtures-app-bench';
+import { FEATURE_KIND } from '../domain/feature';
 import { featureByIdAt, featuresAt, verticesAt } from './live-lookup';
-import { PROPERTY_STRINGS } from './property/messages';
 import type { SessionStore } from './state/store';
 
 const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
@@ -27,64 +28,96 @@ vi.mock('./state/store', async (importActual) => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const samplePath = 'manual/out/20-kashmir.gimoza';
-it.skipIf(!existsSync(samplePath))('20 カシミールの1972年・1984年の作業メモが保存され以前の年は変わらない', async () => {
+const y = timePointYear;
+const JAMMU = asFeatureId('jammu-kashmir'), AZAD = asFeatureId('azad-kashmir'), GILGIT = asFeatureId('gilgit-baltistan'), SIACHEN = asFeatureId('siachen');
+
+async function openSample() {
   const file = loadTmapBytes(samplePath, readFileSync(samplePath));
   if (!file.ok) throw new Error(file.reason);
   const original = manifestToProject(file.manifest);
   const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, original);
-  const y = timePointYear;
-  const line = asFeatureId('ceasefire-line'), siachen = asFeatureId('siachen');
-  const lineText = '1972-07-02 のシムラ協定で、停戦線を実効支配線と呼び替えた。';
+  return { file, original, app, root: () => app.store.getState().domain };
+}
+function ringIds(root: DomainProject, year: number, id: typeof JAMMU): readonly string[] {
+  const f = featureByIdAt(root, y(year), id);
+  if (f?.kind !== FEATURE_KIND.Leaf) throw new Error(`${id} が面ではない`);
+  return f.shape.rings.flatMap((r) => r.vertexIds.map(String));
+}
+
+it.skipIf(!existsSync(samplePath))('20 カシミールの1972年・1984年の作業メモが保存され以前の年は変わらない', async () => {
+  const { file, original, app, root } = await openSample();
+  const agreement = '1972-07-02 のシムラ協定で、停戦線は実効支配線に改称された。';
   const siachenText = '1984 年 4 月から、インド軍が氷河とサルトロ山脈の峠と高みを、パキスタン軍がサルトロ山脈のすぐ西の谷を押さえる。境は引かれていない。';
-  const write = async (id: typeof line, year: number, extra: string, label?: string) => {
-    await app.moveTo(year);
-    if (year === 1972) await app.click('mode-view');
+  const write = async (id: typeof JAMMU, year: number, extra: string) => {
     await app.click(`feature-list-item-${id}`);
     expect(app.text('app-active-feature')).toBe(id);
-    const field = screen.getByTestId('basic-info');
-    if (label !== undefined) {
-      act(() => {
-        fireEvent.change(within(field).getByLabelText(PROPERTY_STRINGS.nameLabel), { target: { value: label } });
-        fireEvent.change(within(field).getByLabelText(PROPERTY_STRINGS.kindLabelLabel), { target: { value: label } });
-      });
-    }
     const details = screen.getByTestId('detail-document-section') as HTMLDetailsElement;
     if (!details.open) await app.click('detail-document-summary');
     const memo = screen.getByTestId('detail-doc-textarea') as HTMLTextAreaElement;
     const initialMemo = memo.value;
-    act(() => fireEvent.change(memo, { target: { value: initialMemo + extra } }));
-    expect(memo.value).toBe(initialMemo + extra);
+    act(() => { fireEvent.change(memo, { target: { value: initialMemo + extra } }); });
     await app.click('save-button');
-    const result = featureByIdAt(app.store.getState().domain, y(year), id)!;
-    expect(result.detailDocument).toBe(initialMemo + extra);
-    if (label !== undefined) {
-      expect(result.attributes.name).toBe(label);
-      expect(result.kindLabel).toBe(label);
-    }
+    expect(featureByIdAt(root(), y(year), id)!.detailDocument).toBe(initialMemo + extra);
     expect((screen.getByTestId('save-button') as HTMLButtonElement).disabled).toBe(true);
     await app.key('Escape');
   };
-  await write(line,1972,lineText,'実効支配線');
-  await write(siachen,1984,siachenText);
-  const saved = app.store.getState().domain;
-  const starts = (id: typeof line) => saved.histories.find(h => h.featureId === id)?.series.entries.map(e => e.start.year);
-  expect(starts(line)).toEqual([1963,1972]);
-  expect(starts(siachen)).toEqual([1963,1984]);
-  const line1963=featureByIdAt(saved,y(1963),line);
-  const line1972=featureByIdAt(saved,y(1972),line);
-  if(line1963?.kind !== 'line' || line1972?.kind !== 'line') throw new Error('line expected');
-  expect(line1972.vertexIds).toEqual(line1963.vertexIds);
-  expect(line1972.vertexIds).toHaveLength(153);
-  const before = featuresAt(original,y(1963));
-  const after = featuresAt(saved,y(1963));
+  await app.moveTo(1972);
+  await app.click('mode-view');
+  for (const parent of ['india', 'pakistan']) if (screen.getByTestId(`ledger-row-${parent}`).getAttribute('aria-expanded') === 'false') await app.click(`ledger-expand-${parent}`);
+  for (const id of [JAMMU, AZAD, GILGIT]) await write(id, 1972, agreement);
+  await app.moveTo(1984);
+  await write(SIACHEN, 1984, siachenText);
+  const saved = root();
+  const starts = (id: typeof JAMMU) => saved.histories.find((h) => h.featureId === id)?.series.entries.map((e) => e.start.year);
+  for (const id of [JAMMU, AZAD, GILGIT]) expect(starts(id)).toEqual([1963, 1972]);
+  expect(starts(SIACHEN)).toEqual([1963, 1984]);
+  const before = featuresAt(original, y(1963));
+  const after = featuresAt(saved, y(1963));
   expect(after).toHaveLength(before.length);
-  for (const f of before) expect(featuresEqual(f,after.find(g=>g.id===f.id)!)).toBe(true);
-  expect(verticesAt(saved,y(1963)).byId).toEqual(verticesAt(original,y(1963)).byId);
-  expect(featureByIdAt(saved,y(1984),siachen)?.parentId).toBe(featureByIdAt(original,y(1984),siachen)?.parentId);
-  const bytes = buildTmap({ manifest: serialize(saved), baseMapImage: file.baseMapImage });
-  const reopened=loadTmapBytes('after.gimoza',bytes);
-  if(!reopened.ok)throw new Error(reopened.reason);
-  const restored=manifestToProject(reopened.manifest);
-  expect(projectsEqual(restored,saved)).toBe(true);
-  expect(checkConsistency(restored,getCalendar(restored.settings.calendarId)).ok).toBe(true);
+  for (const f of before) expect(featuresEqual(f, after.find((g) => g.id === f.id)!)).toBe(true);
+  for (const year of [1963, 1972, 1984]) expect(verticesAt(saved, y(year)).byId).toEqual(verticesAt(original, y(year)).byId);
+  expect(featureByIdAt(saved, y(1984), SIACHEN)?.parentId).toBeUndefined();
+  const reopened = loadTmapBytes('after.gimoza', buildTmap({ manifest: serialize(saved), baseMapImage: file.baseMapImage }));
+  if (!reopened.ok) throw new Error(reopened.reason);
+  const restored = manifestToProject(reopened.manifest);
+  expect(projectsEqual(restored, saved)).toBe(true);
+  expect(checkConsistency(restored, getCalendar(restored.settings.calendarId)).ok).toBe(true);
+}, 30_000);
+
+it.skipIf(!existsSync(samplePath))('20 カシミールの停戦線（2 つの面の境）の頂点を動かすと両側の面が一緒に変わり、元に戻せる', async () => {
+  const { original, app, root } = await openSample();
+  const from = [74.66493, 34.688323] as const;
+  const to = [74.68, 34.8] as const;
+  await app.moveTo(1963);
+  await app.click('mode-view');
+  await app.click('option-depth-button');
+  fireEvent.change(screen.getByTestId('global-depth-slider'), { target: { value: '1' } });
+  await app.click('option-depth-button');
+  // 録画と同じ、1 度あたり 300 画素ほどまで寄る。
+  const layer = screen.getByTestId('map-input-layer');
+  const hook = (window as unknown as { readonly __E2E__: { readonly screenToWorld: (x: number, y: number) => { readonly lon: number; readonly lat: number } } }).__E2E__;
+  const scale = () => 100 / (hook.screenToWorld(100, 0).lon - hook.screenToWorld(0, 0).lon);
+  for (let i = 0; i < 80 && scale() < 280; i += 1) {
+    const origin = hook.screenToWorld(0, 0);
+    act(() => { fireEvent.wheel(layer, { deltaY: -120, clientX: (from[0] - origin.lon) * scale(), clientY: (origin.lat - from[1]) * scale() }); });
+    await app.flush();
+  }
+  expect(scale()).toBeGreaterThan(280);
+  const near = (at: readonly [number, number], root_: DomainProject) =>
+    [...verticesAt(root_, y(1963)).byId.values()].filter((v) => Math.hypot(v.coordinate.lon - at[0], v.coordinate.lat - at[1]) < 0.001).map((v) => String(v.id));
+  const [vertex, ...rest] = near(from, original);
+  expect(rest).toEqual([]);
+  const holders = (root_: DomainProject, id: string) => [JAMMU, AZAD].map((f) => ringIds(root_, 1963, f).includes(id));
+  expect(holders(original, vertex!)).toEqual([true, true]);
+  await app.tap('map-input-layer', 74.85, 34.45);
+  expect(app.text('app-active-feature')).toBe(JAMMU);
+  await app.click('tool-edit.vertex');
+  await app.drag(from, to);
+  expect(app.has('conflict-modal-root')).toBe(false);
+  const moved = near(to, root());
+  expect(moved).toHaveLength(1);
+  expect(holders(root(), moved[0]!)).toEqual([true, true]);
+  expect(near(from, root())).toEqual([]);
+  await app.key('z', { ctrlKey: true, code: 'KeyZ' });
+  expect(projectsEqual(root(), original)).toBe(true);
 }, 30_000);

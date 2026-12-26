@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import { FEATURE_KIND, type Feature, type LeafFeature } from '../../src/domain/feature';
-import { existenceIndexOf, recordedChildrenAt } from '../../src/domain/hierarchy/existence';
+import { existenceIndexOf, existenceIntervals, recordedChildrenAt } from '../../src/domain/hierarchy/existence';
 import { asFeatureId, asVertexId } from '../../src/domain/ids';
 import { serialize, type DomainProject } from '../../src/domain/persistence/index';
+import { POLE_SIDE } from '../../src/domain/ring';
 import { getCalendar } from '../../src/domain/time/calendar';
 import { timePointYear } from '../../src/domain/time/time-point';
 import { createVertex, createVertexStore } from '../../src/domain/vertex';
@@ -134,8 +135,38 @@ describe('見本の生成器', () => {
     expect(log.stitched).toEqual(['r']);
     expect(log.nudged).toEqual(['ant']);
     expect(leaf(project, 'r').feature.shape.rings).toHaveLength(1);
+    // 全周する輪は、画面の［一周の輪郭に変換］と同じ、海岸線だけの一周の輪郭になる（地図の端の辺が無い）。
+    const ant = leaf(project, 'ant');
+    expect(ant.feature.shape.rings.map((r) => r.circlingSide)).toEqual([POLE_SIDE.South]);
+    const antLats = [...ant.history.series.entries[0]!.anchor.snapshot.vertices.byId.values()].map((v) => v.coordinate.lat);
+    expect(Math.min(...antLats)).toBeGreaterThanOrEqual(-72);
     const report = verifySampleBytes(bytesOf(project), project);
     expect(report.inconsistencies).toEqual([]);
+    expect(report.ok).toBe(true);
+  });
+
+  it('全周する輪の、極のすぐ手前の頂点を極に置く（Natural Earth の 50m は南極点を南緯 89.998926 度と書く）', () => {
+    const c = collection(polygonFeature('ANT', [[[-180, -70], [-90, -72], [0, -70], [90, -72], [180, -70], [180, -89.998926], [0, -89.998926], [-180, -89.998926]]]));
+    const { project } = buildSampleProject(def([area('ant', ['ANT'])]), { s: c });
+    expect(leaf(project, 'ant').feature.shape.rings.map((r) => r.circlingSide)).toEqual([POLE_SIDE.South]);
+    expect(verifySampleBytes(bytesOf(project), project).ok).toBe(true);
+  });
+
+  it('outline で、経線と緯線の区画を極まで書け、隣の区画と頂点を共有し、経度 180 度をまたげる', () => {
+    const zone = (id: string, west: number, east: number) => ({
+      kind: 'area', id, name: id, from: 1950, parent: 'all', outline: [[west, -90], [east, -90], [east, -60], [west, -60]],
+    });
+    const { project } = buildSampleProject(
+      def([{ kind: 'aggregate', id: 'all', name: '全体', from: 1950 }, zone('a', 45, 160), zone('b', 160, 210), zone('c', -150, -20), zone('d', -20, 45)]),
+      {},
+    );
+    const ids = (id: string) => leaf(project, id).feature.shape.rings[0]!.vertexIds;
+    for (const [x, y] of [['a', 'b'], ['b', 'c'], ['c', 'd'], ['d', 'a']] as const) {
+      expect(ids(x).filter((v) => ids(y).includes(v)), `${x} と ${y} の境の頂点`).toHaveLength(2);
+    }
+    const report = verifySampleBytes(bytesOf(project), project);
+    expect(report.inconsistencies).toEqual([]);
+    expect(report.topology).toEqual([]);
     expect(report.ok).toBe(true);
   });
 
@@ -207,9 +238,26 @@ describe('見本の生成器', () => {
     expect(report.ok).toBe(true);
   });
 
-  it('下位領域の居ない区間がある集約地物を断る', () => {
+  it('下位領域の居ない区間がある集約地物も、歴史の錨 1 本で書く。その区間だけ存在せず、読み直しても食い違い 0', () => {
+    const d = def([
+      { kind: 'aggregate', id: 'u', name: '連邦', from: 1950 },
+      area('a', ['A'], { parent: 'u', to: 1960 }),
+      area('b', ['B'], { parent: 'u', from: 1970, to: 1990 }),
+    ]);
+    const { project } = buildSampleProject(d, { s: TWO });
+    expect(project.histories.find((h) => h.featureId === 'u')!.series.entries).toHaveLength(1);
+    const index = existenceIndexOf(project.histories, getCalendar('gregorian'));
+    expect(existenceIntervals(index, asFeatureId('u'))).toEqual([
+      { start: timePointYear(1950), end: timePointYear(1960) },
+      { start: timePointYear(1970), end: timePointYear(1990) },
+    ]);
+    const report = verifySampleBytes(bytesOf(project), project);
+    expect(report).toMatchObject({ ok: true, inconsistencies: [], autoRealigned: 0, roundTripEqual: true });
+  });
+
+  it('いちばん早い下位領域より前に始まる集約地物を断る', () => {
     const d = def([{ kind: 'aggregate', id: 'u', name: '連邦', from: 1940 }, area('a', ['A'], { parent: 'u' })]);
-    expect(() => buildSampleProject(d, { s: TWO })).toThrow(/1940 年からの区間に下位領域が無い/);
+    expect(() => buildSampleProject(d, { s: TWO })).toThrow(/1940 年に下位領域が無い/);
   });
 
   it('自分と交わる輪を断る（アプリの読み込みの検査は見ない。B323）', () => {
@@ -233,6 +281,8 @@ describe('見本の生成器', () => {
 
   it('定義の誤りを読み込みで断る', () => {
     expect(() => def([area('a', ['A'], { parent: 'nope' })])).toThrow(/上位領域/);
+    expect(() => def([area('a', ['A'], { outline: square(0, 0, 1, 1) })])).toThrow(/outline と parts/);
+    expect(() => def([area('a', [], { parts: undefined })])).toThrow(/outline と parts/);
     expect(() =>
       parseSampleDefinition({ id: 't', title: 't', projectName: 't', timeline: { min: 0, max: 1 }, sources: { s: 'nope' }, features: [] }),
     ).toThrow(/元データの鍵/);

@@ -78,7 +78,8 @@ export class CursorPositionStore {
  *
  * 表示は 十進 (FR-16 の二形式のうち、ステータスバーの一行に収まる方) で、緯度→経度の
  * 並びは測量パネルと同じ。文字列そのものは coords-format の関数が作る — ここは
- * 「出すか出さないか」と連結だけを決める (新しい整形関数を作らない)。
+ * 「出すか出さないか」だけを決める (新しい整形関数を作らない)。緯度と経度を分けて返すのは、
+ * 狭い窓で状態行が 2 行に分けて出すため (B598)。
  *
  * OUT-OF-WORLD LATITUDE も非表示 (review fix): longitude is periodic and is folded by
  * `formatLonDecimal`, but latitude is NOT (FR-05) — and `screenToWorld` does not clamp
@@ -89,9 +90,11 @@ export class CursorPositionStore {
  * (clamping instead would paint a whole off-world band as「北緯 90.000000°」, equally
  * false). The poles themselves (±90) ARE the world and stay shown.
  */
-export function cursorCoordinateText(position: CursorWorldPosition): string | null {
+export function cursorCoordinateTexts(
+  position: CursorWorldPosition,
+): { readonly lat: string; readonly lon: string } | null {
   if (position === null) return null;
   if (!Number.isFinite(position.lat) || !Number.isFinite(position.lon)) return null;
   if (clampLat(position.lat) !== position.lat) return null;
-  return `${formatLatDecimal(position.lat)} ${formatLonDecimal(position.lon)}`;
+  return { lat: formatLatDecimal(position.lat), lon: formatLonDecimal(position.lon) };
 }

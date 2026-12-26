@@ -36,6 +36,8 @@ export const NO_REPEAT_COMMANDS: ReadonlySet<CommandId> = new Set<CommandId>([
   COMMAND_ID.ToolsSurvey,
   // 閲覧のみと編集可能の切り替え（Ctrl+L）。
   COMMAND_ID.ViewToggleViewMode,
+  // グリッドの表示の切り替え（G）。
+  COMMAND_ID.ViewToggleGrid,
   // F10 で元の場所へ戻った直後の繰り返しが、もう一度メニューバーへ移す。
   COMMAND_ID.ViewFocusMenuBar,
   // 道具の単一キーも押しっぱなしで繰り返さない（B65）。構えるだけなので繰り返しても

@@ -214,6 +214,8 @@ export interface UseKnifeToolActions {
    * 確定すると今の面の一部が消える（編集メニューの「元に戻す」は、プロパティを入れている間も押せる）。
    */
   recheckCut(): void;
+  /** 引き継ぎ先を選ぶ画面を閉じ、点と対象を残したまま分断線の引き直しへ戻る（Escape の 1 段）。 */
+  backToCut(): void;
   /** 保存が断られた局面から、点を残したまま分断線の引き直しへ戻る。打った名前・種別は持ち越す。 */
   resumeFromRejected(): void;
   /** 年の移動の［破棄する］。どの局面からでも、対象を掴んだまま空の分断線へ戻す（B112）。 */
@@ -597,6 +599,12 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
     setMessage(null);
   }, []);
 
+  // 片は確定し直したときに作り直すので、選びかけの引き継ぎ先は持ち越さない。
+  const backToCut = useCallback(() => {
+    setState(backToDrawing);
+    setMessage(null);
+  }, []);
+
   // 断られた理由の文は、直す手がかりなので残す。
   const resumeFromRejected = useCallback(() => {
     if (!rejected) return;
@@ -667,6 +675,7 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
     dropTarget,
     recheckCut,
     discardCutLine,
+    backToCut,
     resumeFromRejected,
     discardForTimeMove,
     releaseTarget,

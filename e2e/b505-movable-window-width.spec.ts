@@ -25,7 +25,7 @@ const SIZES = [
   { width: 800, height: 600 },
 ] as const;
 
-/** 中身の上限 520px と左右の余白 16px ずつ。 */
+/** 中身の上限 520px と左右の余白 16px ずつ。中身が窓より高いときの、縦のスクロールバーの幅は数えない。 */
 const MAX_WIDTH = 552;
 
 /** a と b の面を 1 枚ずつ持つファイル。`overlapping` なら重なり、開くと修復を聞かれる。 */
@@ -52,9 +52,10 @@ async function expectFits(page: Page): Promise<void> {
     const where = `${String(size.width)}x${String(size.height)}`;
     const fit = await page.locator('.draggable-panel').evaluate((el) => {
       const box = el.getBoundingClientRect();
+      const body = el.querySelector<HTMLElement>('.draggable-panel__body')!;
       const parts = Array.from(el.querySelectorAll<HTMLElement>('*'));
       return {
-        width: Math.round(box.width),
+        width: Math.round(box.width) - (body.offsetWidth - body.clientWidth),
         inWindow: box.left >= 0 && box.right <= window.innerWidth,
         outside: parts
           .filter((c) => c.getBoundingClientRect().right > box.right + 0.5)
