@@ -45,6 +45,7 @@ import {
   storeHoldsAny,
   vertexIdLists,
   edgeOverTime,
+  wayFrom,
   type CollinearEdge,
   type EdgeOverTime,
   type EdgeHolderOptions,
@@ -699,7 +700,7 @@ function seamsOnEdge(
   const start = getVertex(store, a);
   const end = getVertex(store, b);
   if (start === undefined || end === undefined) return [];
-  const way = edge?.way === undefined || edge.a.has(a) ? edge?.way : { ...edge.way, eastward: !edge.way.eastward };
+  const way = edge && wayFrom(edge, a);
   return seams.filter((s) => liesMidWay(s.coordinate, start.coordinate, end.coordinate, way));
 }
 
@@ -772,13 +773,13 @@ function insertSharedEdgeCutsOverTime(
   });
   const edgeOf = (group: SharedEdgeCutGroup) => cutEdgeOf(group, snapshot.vertexRemap, marks, anchorTime, calendar);
   let drawn = target !== undefined && groups.some(({ way }) => way !== undefined) ? drawnVertices(snapshot, target.feature) : undefined;
-  const splitEdges = groups.filter(({ way }) => way?.long === true).map((group) => edgeOf(group)(anchorTime));
-  const isSplitEdge = (p: VertexId, q: VertexId): boolean => splitEdges.some(({ a, b }) => (a.has(p) && b.has(q)) || (a.has(q) && b.has(p)));
-  // 割った点は、割った辺と両端の違う辺を持つ面とも共有する。相手へ先に入れる（元の地物の前の年へ先に入れると、相手の辺の
+  const cutEdges = groups.map((group) => edgeOf(group)(anchorTime));
+  const isCutEdge = (p: VertexId, q: VertexId): boolean => cutEdges.some(({ a, b }) => (a.has(p) && b.has(q)) || (a.has(q) && b.has(p)));
+  // 割った点は、切り口の乗る辺と両端の違う辺を持つ面とも共有する（両端の同じ辺には、下で切り口をまとめて入れる）。相手へ先に入れる（元の地物の前の年へ先に入れると、相手の辺の
   // 途中に乗る頂点が新しくできるので、部品が断る）。
   let result: readonly FeatureHistory[] = target === undefined || drawn === undefined
     ? histories
-    : shareAlongBorders(histories, carvedFaces(snapshot, target.feature), drawn, anchorTime, calendar, marks, mintVertex, (p, q) => !isSplitEdge(p, q));
+    : shareAlongBorders(histories, carvedFaces(snapshot, target.feature), drawn, anchorTime, calendar, marks, mintVertex, (p, q) => !isCutEdge(p, q));
   const splitsShared = result !== histories;
   const held = groups.filter((group) =>
     edgeHeldByAnother(histories, group.featureId, edgeOf(group), new Set(group.seams.map((s) => s.vertex.id))) ||

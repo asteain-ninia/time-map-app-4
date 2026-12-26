@@ -398,6 +398,54 @@ describe('半周以上の辺が関わる分割', () => {
     for (const id of piecesAt(root, 'A')) expect(idAt(root, id, [-180, 60])).toBe(cut);
   });
 
+  describe.each(['A', 'C'])('2 点の輪の辺が 2 本ともちょうど半周のとき（%s を分ける）', (target) => {
+    const other = target === 'A' ? 'C' : 'A';
+    const past = (lat: number): number => (target === 'A' ? lat : 120 - lat);
+    const line = (points: readonly LonLat[]): LonLat[] => points.map(([lon, lat]) => [lon, past(lat)]);
+    it.each([
+      ['片方の辺だけを切る線', [[5, 35], [-75, 60], [7, 80], [92, 80], [60, 60], [94, 35]]],
+      ['両方の辺を切る線', [[5, 35], [-75, 60], [7, 80], [92, 80], [65, 60], [94, 35]]],
+    ] as const)('%sで分けても、隣が切り口の頂点を共有する', (_, points) => {
+      for (const at of [[[-120, 60], [60, 60]], [[60, 60], [-120, 60]]] as const) {
+        for (const later of [false, true]) {
+          const before = project(both(at).map((f) => hist(String(f.feature.id), [
+            { year: 1000, features: [f.feature], vertices: f.vertices },
+            ...(later ? [{ year: 1500, features: [f.feature], vertices: f.vertices }] : []),
+          ])));
+          const root = split(before, target, line(points));
+          expectSound(root, before, target);
+          for (const id of piecesAt(root, target)) {
+            for (const v of referencedVertexIds(featureByIdAt(root, Y(1000), F(id))!)) {
+              const { lon, lat } = getVertex(verticesAt(root, Y(1000)), v)!.coordinate;
+              if (lat === 60) expect([lon, idAt(root, other, [lon, lat])]).toEqual([lon, String(v)]);
+            }
+          }
+          if (later) expect(sameWorldLand(landAt(root, other, 1500)!, landAt(before, other)!)).toBe(true);
+          expect(starts(root, other)).toEqual(starts(before, other));
+        }
+      }
+    });
+  });
+
+  it('分断線の角が普通の隣との境の上にもあるとき、隣が同じ辺の切り口を全部共有する', () => {
+    const land = box(-58, -64, -48, -53);
+    const before = project([
+      face('A', { at: [[175, -32], [-15, -35]], side: S }, [land]),
+      face('G', land),
+    ].map(oneYear));
+    const root = split(before, 'A', [[-100, -30], [-48, -58.5], [-64, -63], [0, -75]], { closed: true });
+    expectSound(root, before, 'A');
+    const store = verticesAt(root, Y(1000));
+    const onBorder = new Set(piecesAt(root, 'A').flatMap((id) => referencedVertexIds(featureByIdAt(root, Y(1000), F(id))!))
+      .filter((v) => {
+        const { lon, lat } = getVertex(store, v)!.coordinate;
+        return lon === -48 && lat > -64 && lat < -53;
+      }));
+    expect(onBorder.size).toBe(2);
+    const held = referencedVertexIds(featureByIdAt(root, Y(1000), F('G'))!);
+    for (const v of onBorder) expect(held).toContain(v);
+  });
+
   it('片が 2 点の輪で残る分割を、同じ境を持つ隣があっても、前の年の形を理由に断らない', () => {
     const before = project(both([[0, 31], [10, 38]]).map(oneYear));
     for (const year of [1000, 1600]) {
