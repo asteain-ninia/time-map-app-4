@@ -75,7 +75,7 @@ function project(histories: readonly FeatureHistory[]): DomainProject {
 const parentLeaf = box('P', 0, 40, 0, 40);
 const child = box('C', 5, 15, 5, 15, P);
 const childHistory: FeatureHistory = { featureId: C, series: { entries: [entry('C', 1000, [child.feature], child.vertices)] } };
-const aggregateP = createAggregateFeature(P, createBasicAttributes('P', 1000, 1000), COLOR, [C, DD]);
+const aggregateP = createAggregateFeature(P, createBasicAttributes('P', 1000, 1000), COLOR);
 
 describe('addParentNotSettledNote — 上位領域を整えられなかったかの判定', () => {
   it('描いた年に上位領域が形を持ったまま下位領域を持つ末端のまま → 1 文を返す', () => {

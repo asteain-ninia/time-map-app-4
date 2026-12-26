@@ -56,6 +56,7 @@ import { MERGE_OPTIONS_STRINGS } from './strings';
 import type { PropertyDecision } from '../../domain/merge/index';
 import type { DirectDomainPreview } from '../../domain/affiliation/preview';
 import { REPARENT_STRINGS } from '../reparent/strings';
+import { childIdsIn } from '../../domain/hierarchy/fixtures-existence';
 
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 const ANCHOR = timePointYear(1000);
@@ -122,7 +123,6 @@ function projectWithEligibleParent(): DomainRoot {
     asFeatureId('parentTop'),
     createBasicAttributes('親トップ', 500, 1500),
     color,
-    [asFeatureId('leaf-c')],
   );
   project = applyAddProposal(project, {
     featureId: parentTop.id,
@@ -139,7 +139,6 @@ function projectWithEligibleParent(): DomainRoot {
     asFeatureId('parentHollow'),
     createBasicAttributes('空の国', 500, 1500),
     color,
-    [],
   );
   project = applyAddProposal(project, {
     featureId: parentHollow.id,
@@ -340,10 +339,8 @@ describe('MergeOptionsDialog — FR-52 上位領域・属性継承元の選択�
     const proposal = h.lastProposal();
     expect(proposal).not.toBeNull();
     expect(resultFeature(proposal!).parentId).toBe(asFeatureId('parentHollow'));
-    // 置き場は、結果地物を下位領域の一覧に持つ。
-    expect(proposal!.snapshot.nextFeatures.find((f) => f.id === asFeatureId('parentHollow'))).toMatchObject({
-      childIds: [resultFeature(proposal!).id],
-    });
+    // 置き場の下位領域は、結果地物だけ。
+    expect(childIdsIn(proposal!.snapshot.nextFeatures, asFeatureId('parentHollow'))).toEqual([resultFeature(proposal!).id]);
     h.unmount();
   });
 

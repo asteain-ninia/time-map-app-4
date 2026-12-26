@@ -30,7 +30,7 @@ function history(owner: string, entries: readonly (readonly [number, Feature])[]
 
 describe('absenceParentName（居なくなる予告の行き先の名前）', () => {
   it('その年に居て名前が無ければ、別年の名前ではなく id', () => {
-    const named = aggregate('P', []);
+    const named = aggregate('P');
     const nameless: Feature = { ...named, attributes: { ...named.attributes, name: '' } };
     const histories = [history('P', [[1000, named], [1500, nameless]])];
     expect(absenceParentName(histories, fid('P'), Y(1600), calendar)).toBe('P');

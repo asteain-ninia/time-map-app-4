@@ -316,7 +316,7 @@ describe('B671: ［穴・飛び地］で配置する頂点は既存の頂点へ�
     const root: DomainProject = {
       ...buildEmptyProject(),
       histories: [
-        history('Z', [{ year: 1000, features: [plain(aggOf('Z', ['z1', 'zd']))], vertices: [] }]),
+        history('Z', [{ year: 1000, features: [plain(aggOf('Z'))], vertices: [] }]),
         history('z1', [{ year: 1000, features: [plain(z1)], vertices: bodies.slice(0, 4) }]),
         history('zd', [{ year: 1000, features: [plain(zd)], vertices: [bodies[1]!, bodies[4]!, bodies[5]!, bodies[2]!] }]),
         history('n', [{ year: 1000, features: [plain(n.feature)], vertices: [...n.vertices] }]),

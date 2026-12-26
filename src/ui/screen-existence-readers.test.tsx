@@ -50,12 +50,12 @@ const rootOf = (histories: readonly FeatureHistory[]): DomainProject => ({
 function chain(nEnd: number | null): DomainProject {
   const a = leafTile('A', 0, 0, 10, 10, 'N');
   return rootOf([
-    { featureId: U, series: { entries: [{ anchor: anchorOf('u-1000', [aggregate('U', ['N'])], []), start: y(1000), end: null }] } },
+    { featureId: U, series: { entries: [{ anchor: anchorOf('u-1000', [aggregate('U')], []), start: y(1000), end: null }] } },
     {
       featureId: N,
       series: {
         entries: [
-          { anchor: anchorOf('n-1000', [aggregate('N', ['A'], 'U')], []), start: y(1000), end: nEnd === null ? null : y(nEnd) },
+          { anchor: anchorOf('n-1000', [aggregate('N', 'U')], []), start: y(1000), end: nEnd === null ? null : y(nEnd) },
         ],
       },
     },
@@ -106,7 +106,7 @@ describe('切っていない記録でも、画面の読み手は地図と同じ�
     const E = fid('E');
     const root = rootOf([
       ...base.histories,
-      { featureId: E, series: { entries: [{ anchor: anchorOf('e-1000', [aggregate('E', [])], []), start: y(1000), end: null }] } },
+      { featureId: E, series: { entries: [{ anchor: anchorOf('e-1000', [aggregate('E')], []), start: y(1000), end: null }] } },
     ]);
     const store = createSessionStore<DomainProject>({ initialDomain: root, initial: { currentTime: y(1200), activeFeature: E } });
     const sidebar = buildSidebarContent<DomainProject>({
@@ -175,7 +175,7 @@ describe('切っていない記録でも、画面の読み手は地図と同じ�
   it('時間軸の錨の右クリックの「○年に終わったことにする」: 存在しない年の錨は、理由を分けて断る', () => {
     // U の歴史の錨を 1000 年と 1700 年の 2 本にする（1700 年の錨の年に、U は存在しない）。
     const base = chain(1500);
-    const u1700 = { anchor: anchorOf('u-1700', [aggregate('U', ['N'])], []), start: y(1700), end: null };
+    const u1700 = { anchor: anchorOf('u-1700', [aggregate('U')], []), start: y(1700), end: null };
     const root = rootOf(
       base.histories.map((h) => (h.featureId === U ? { featureId: U, series: { entries: [...h.series.entries, u1700] } } : h)),
     );
@@ -194,7 +194,7 @@ describe('切っていない記録でも、画面の読み手は地図と同じ�
     const base = chain(1500);
     const root = rootOf([
       ...base.histories,
-      { featureId: fid('E'), series: { entries: [{ anchor: anchorOf('e-1000', [aggregate('E', [])], []), start: y(1000), end: null }] } },
+      { featureId: fid('E'), series: { entries: [{ anchor: anchorOf('e-1000', [aggregate('E')], []), start: y(1000), end: null }] } },
     ]);
     const resolver = createLiveExistenceResolver(() => root);
     expect(resolver.featureExistsInAnyYear?.(U)).toBe(true);
@@ -228,7 +228,7 @@ describe('形が成り立たなくなって消える地物が再び現れる年�
         series: {
           entries: [
             ...bStarts.map((start, i) => ({
-              anchor: anchorOf(`b-${String(start)}`, [aggregate('B', ['A', 'D'])], []),
+              anchor: anchorOf(`b-${String(start)}`, [aggregate('B')], []),
               start: y(start),
               end: i === 0 && bEnd !== null ? y(bEnd) : null,
             })),
@@ -327,8 +327,8 @@ describe('歴史の錨を削除する前の確認は、削除の前から存在�
   it('下位領域が 1500 年に終わった連合 U の 1700 年の錨: 終了年の無い 1 つ前の記録を「終わっている」と言わない', () => {
     const a = leafTile('A', 0, 0, 10, 10, 'N');
     const root = rootOf([
-      { featureId: U, series: { entries: [anchorAt('u', 1000, [aggregate('U', ['N'])]), anchorAt('u', 1700, [aggregate('U', ['N'])])] } },
-      { featureId: N, series: { entries: [anchorAt('n', 1000, [aggregate('N', ['A'], 'U')])] } },
+      { featureId: U, series: { entries: [anchorAt('u', 1000, [aggregate('U')]), anchorAt('u', 1700, [aggregate('U')])] } },
+      { featureId: N, series: { entries: [anchorAt('n', 1000, [aggregate('N', 'U')])] } },
       { featureId: A, series: { entries: [{ anchor: anchorOf('a-1000', [a.feature], a.vertices), start: y(1000), end: y(1500) }] } },
     ]);
     expect(deleteLines(root, 'U', 1)).toEqual([PROPERTY_STRINGS.anchorDeleteLineUnchanged('1700年', noChildren)]);
@@ -349,7 +349,7 @@ describe('歴史の錨を削除する前の確認は、削除の前から存在�
         featureId: fid('B'),
         series: {
           entries: [
-            anchorAt('b', 0, [aggregate('B', ['A', 'D'])], 300),
+            anchorAt('b', 0, [aggregate('B')], 300),
             { anchor: anchorOf('b-300', [bLeaf.feature], bLeaf.vertices), start: y(300), end: null },
           ],
         },
@@ -363,7 +363,7 @@ describe('歴史の錨を削除する前の確認は、削除の前から存在�
   it('下位領域が 1200 年からの集約地物 P の 1100 年の錨（最初の錨ではない）: 「最初の記録なので」と言わない', () => {
     const c = leafTile('C', 0, 0, 10, 10, 'P');
     const root = rootOf([
-      { featureId: fid('P'), series: { entries: [anchorAt('p', 1000, [aggregate('P', ['C'])]), anchorAt('p', 1100, [aggregate('P', ['C'])])] } },
+      { featureId: fid('P'), series: { entries: [anchorAt('p', 1000, [aggregate('P')]), anchorAt('p', 1100, [aggregate('P')])] } },
       { featureId: fid('C'), series: { entries: [{ anchor: anchorOf('c-1200', [c.feature], c.vertices), start: y(1200), end: null }] } },
     ]);
     expect(deleteLines(root, 'P', 1)).toEqual([PROPERTY_STRINGS.anchorDeleteLineUnchanged('1100年', noChildren)]);
@@ -371,7 +371,7 @@ describe('歴史の錨を削除する前の確認は、削除の前から存在�
 
   it('下位領域を一度も持たない集約地物 E の 500 年の錨: 「どの年にも存在しなくなります」と言わない', () => {
     const root = rootOf([
-      { featureId: fid('E'), series: { entries: [anchorAt('e', 0, [aggregate('E', [])]), anchorAt('e', 500, [aggregate('E', [])])] } },
+      { featureId: fid('E'), series: { entries: [anchorAt('e', 0, [aggregate('E')]), anchorAt('e', 500, [aggregate('E')])] } },
     ]);
     expect(deleteLines(root, 'E', 1)).toEqual([PROPERTY_STRINGS.anchorDeleteLineUnchanged('500年', noChildren)]);
   });
@@ -391,8 +391,8 @@ describe('歴史の錨を削除する前の確認は、存在しなくなる理�
         featureId: P,
         series: {
           entries: [
-            { anchor: anchorOf('p-0', [aggregate('P', ['C'])], []), start: y(0), end: y(50) },
-            { anchor: anchorOf('p-100', [aggregate('P', ['D'])], []), start: y(100), end: null },
+            { anchor: anchorOf('p-0', [aggregate('P')], []), start: y(0), end: y(50) },
+            { anchor: anchorOf('p-100', [aggregate('P')], []), start: y(100), end: null },
           ],
         },
       },

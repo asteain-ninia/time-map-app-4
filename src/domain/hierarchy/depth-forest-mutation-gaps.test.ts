@@ -18,11 +18,11 @@ const ids = (list: readonly string[]): string[] => list.map(String);
 function tree(): Feature[] {
   return [
     leaf('B1', 'B'),
-    aggregate('P', ['A', 'B']),
+    aggregate('P'),
     leaf('A2', 'A'),
-    aggregate('A', ['A1', 'A2'], 'P'),
+    aggregate('A', 'P'),
     leaf('A1', 'A'),
-    aggregate('B', ['B1'], 'P'),
+    aggregate('B', 'P'),
   ];
 }
 
@@ -45,21 +45,21 @@ describe('子孫の一覧', () => {
 
   it('循環があっても有限で終わり、同じ地物を二度出さない', () => {
     // A の親は B、B の親は A。C は A の下。
-    const forest = buildForest([aggregate('A', ['B', 'C'], 'B'), aggregate('B', ['A'], 'A'), leaf('C', 'A')]);
+    const forest = buildForest([aggregate('A', 'B'), aggregate('B', 'A'), leaf('C', 'A')]);
     expect(ids(descendantIds(forest, fid('A')))).toEqual(['B', 'C']);
     expect(ids(descendantIds(forest, fid('B')))).toEqual(['A', 'C']);
     expect(ids(leafDescendantIds(forest, fid('A')))).toEqual(['C']);
   });
 
   it('自分を親に指す地物でも、自分自身は子孫に出ない', () => {
-    const forest = buildForest([aggregate('A', ['A', 'C'], 'A'), leaf('C', 'A')]);
+    const forest = buildForest([aggregate('A', 'A'), leaf('C', 'A')]);
     expect(ids(descendantIds(forest, fid('A')))).toEqual(['C']);
   });
 });
 
 describe('集約地物への絞り込み', () => {
   it('集約地物だけをそのまま返し、それ以外は undefined', () => {
-    const agg = aggregate('P', []);
+    const agg = aggregate('P');
     expect(asAggregate(agg)).toBe(agg);
     expect(asAggregate(leaf('L'))).toBeUndefined();
   });
@@ -81,10 +81,10 @@ describe('深さの一括計算', () => {
 
   it('循環の上と、循環からぶら下がる地物は深さ未定で、最大深さには数えない', () => {
     const features = [
-      aggregate('A', ['B'], 'B'),
-      aggregate('B', ['A'], 'A'),
+      aggregate('A', 'B'),
+      aggregate('B', 'A'),
       leaf('C', 'A'),
-      aggregate('R', ['S']),
+      aggregate('R'),
       leaf('S', 'R'),
     ];
     const forest = buildForest(features);
@@ -98,7 +98,7 @@ describe('深さの一括計算', () => {
   });
 
   it('断面に居ない親を指す地物は最上位として深さ0、その子は1', () => {
-    const forest = buildForest([leaf('C', 'P'), aggregate('P', ['C'], '居ない親')]);
+    const forest = buildForest([leaf('C', 'P'), aggregate('P', '居ない親')]);
     const depths = derivedDepths(forest);
     expect(depths.get(fid('P'))).toBe(0);
     expect(depths.get(fid('C'))).toBe(1);

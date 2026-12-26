@@ -35,6 +35,7 @@ import { deletionCascadeBetween, REMAINING_SIDE, type DeletionCascade } from './
 import { DELETE_VERDICT, type DeleteVerdict } from './eligibility';
 import { describeDeletionImpact } from './impact';
 import { aggregate, anchorOf, eachInOwnSeries, fid, history, leafTile } from './fixtures';
+import { childIdsIn } from '../hierarchy/fixtures-existence';
 
 const calendar = getCalendar('gregorian');
 const MOVE_YEAR = 1200;
@@ -51,7 +52,7 @@ function nestedRoot(): DomainProject {
     return {
       anchor: anchorOf(
         `anchor-P-${String(year)}`,
-        [aggregate('P', ['a', 'b', 'c']), a.feature, b.feature, c.feature],
+        [aggregate('P'), a.feature, b.feature, c.feature],
         [...a.vertices, ...b.vertices, ...c.vertices],
       ),
       start: timePointYear(year),
@@ -148,11 +149,11 @@ describe('削除は「その時刻の全系列の束」で掃除する', () => {
     const s = leafTile('s', 0, 0, 10, 10, 'C');
     const x = leafTile('X', 20, 0, 10, 10, 'U');
     const y = leafTile('Y', 40, 0, 10, 10, 'U');
-    const u = aggregate('U', ['C', 'X', 'Y']);
+    const u = aggregate('U');
     const histories = [
       history('U', [{ year: 1000, features: [u], vertices: [] }, { year: 1500, features: [u], vertices: [] }]),
-      history('C', [{ year: 1000, features: [aggregate('C', ['s'], 'U')], vertices: [] },
-        { year: 1500, features: [aggregate('C', [], 'U')], vertices: [] }]),
+      history('C', [{ year: 1000, features: [aggregate('C', 'U')], vertices: [] },
+        { year: 1500, features: [aggregate('C', 'U')], vertices: [] }]),
       history('s', [{ year: 1000, end: 1500, features: [s.feature], vertices: s.vertices }]),
       history('X', [{ year: 1000, features: [x.feature], vertices: x.vertices }]),
       history('Y', [{ year: 1000, features: [y.feature], vertices: y.vertices }]),
@@ -165,7 +166,7 @@ describe('削除は「その時刻の全系列の束」で掃除する', () => {
     const p = leafTile('p', 0, 0, 10, 10, 'A');
     const x = leafTile('X', 20, 0, 10, 10);
     const histories = [
-      history('A', [{ year: 1000, features: [aggregate('A', ['p'])], vertices: [] }, { year: 1500, features: [aggregate('A', [])], vertices: [] }]),
+      history('A', [{ year: 1000, features: [aggregate('A')], vertices: [] }, { year: 1500, features: [aggregate('A')], vertices: [] }]),
       history('p', [{ year: 1000, end: 1500, features: [p.feature], vertices: p.vertices }]),
       history('X', [{ year: 1000, features: [x.feature], vertices: x.vertices }]),
     ];
@@ -174,12 +175,12 @@ describe('削除は「その時刻の全系列の束」で掃除する', () => {
     expect(after?.histories.map((h) => h.featureId)).toEqual([fid('X')]);
   });
 
-  it('始まりの年には空で、後の年から下位領域を持つ連合の一覧が食い違っていても、関係の無い面の削除は断らない', () => {
+  it('始まりの年には空で、後の年から下位領域を持つ連合があっても、関係の無い面の削除は断らない', () => {
     const q = leafTile('q', 0, 0, 10, 10, 'M');
     const x = leafTile('X', 20, 0, 10, 10);
     const histories = [
-      history('W', [{ year: 1000, features: [aggregate('W', [])], vertices: [] }]),
-      history('M', [{ year: 1200, features: [aggregate('M', ['q'], 'W')], vertices: [] }]),
+      history('W', [{ year: 1000, features: [aggregate('W')], vertices: [] }]),
+      history('M', [{ year: 1200, features: [aggregate('M', 'W')], vertices: [] }]),
       history('q', [{ year: 1200, features: [q.feature], vertices: q.vertices }]),
       history('X', [{ year: 1000, features: [x.feature], vertices: x.vertices }]),
     ];
@@ -195,7 +196,7 @@ describe('削除は「その時刻の全系列の束」で掃除する', () => {
     const x = leafTile('X', 20, 0, 10, 10, 'U');
     const histories = [
       history('D', [{ year: 1000, end: 1400, features: [d], vertices: tile.vertices }]),
-      history('U', [{ year: 1500, features: [aggregate('U', ['X'])], vertices: [] }]),
+      history('U', [{ year: 1500, features: [aggregate('U')], vertices: [] }]),
       history('X', [{ year: 1500, features: [x.feature], vertices: x.vertices }]),
     ];
     // 前提: U の居ない 1000 年には、直轄領 D は存在しない。
@@ -312,7 +313,7 @@ describe('集約地物の記録を落とすのは、どの年にも子が居な�
         featureId: fid('F'),
         series: {
           entries: [
-            { anchor: anchorOf('anchor-F-1100', [aggregate('F', ['a', 'b'])], []), start: timePointYear(1100), end: null },
+            { anchor: anchorOf('anchor-F-1100', [aggregate('F')], []), start: timePointYear(1100), end: null },
           ],
         },
       },
@@ -359,8 +360,8 @@ describe('削除の影響: 一部の年からだけ消える集約地物を「�
         featureId: fid('F'),
         series: {
           entries: [
-            { anchor: anchorOf('anchor-F-1200', [aggregate('F', ['a', 'b'])], []), start: timePointYear(1200), end: null },
-            { anchor: anchorOf('anchor-F-1400', [aggregate('F', ['b'])], []), start: timePointYear(1400), end: null },
+            { anchor: anchorOf('anchor-F-1200', [aggregate('F')], []), start: timePointYear(1200), end: null },
+            { anchor: anchorOf('anchor-F-1400', [aggregate('F')], []), start: timePointYear(1400), end: null },
           ],
         },
       },
@@ -378,7 +379,7 @@ describe('削除の影響: 一部の年からだけ消える集約地物を「�
   });
 });
 
-it('一部の年から居なくなる集約地物は、上位領域の一覧に載ったまま、その年は存在する下位領域に数えない', () => {
+it('一部の年から居なくなる集約地物は、上位領域を指したまま、その年は存在する下位領域に数えない', () => {
   const a = leafTile('a', 0, 0, 10, 10, 'F');
   const b = leafTile('b', 10, 0, 10, 10, 'F', [a]);
   const c = leafTile('c', 20, 0, 10, 10, 'U', [b]);
@@ -386,10 +387,10 @@ it('一部の年から居なくなる集約地物は、上位領域の一覧に�
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
     histories: [
-      history('U', [{ year: 1000, features: [aggregate('U', ['F', 'c'])], vertices: [] }]),
+      history('U', [{ year: 1000, features: [aggregate('U')], vertices: [] }]),
       history('F', [
-        { year: 1000, features: [aggregate('F', ['a', 'b'], 'U')], vertices: [] },
-        { year: 1400, features: [aggregate('F', ['b'], 'U')], vertices: [] },
+        { year: 1000, features: [aggregate('F', 'U')], vertices: [] },
+        { year: 1400, features: [aggregate('F', 'U')], vertices: [] },
       ]),
       history('a', [{ year: 1000, end: 1400, features: [a.feature], vertices: a.vertices }]),
       history('b', [{ year: 1000, features: [b.feature], vertices: b.vertices }]),
@@ -398,10 +399,7 @@ it('一部の年から居なくなる集約地物は、上位領域の一覧に�
   };
   expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
   const after = deleteOrThrow(root, fid('b'));
-  const idsAt = (year: number) => {
-    const found = effectiveAt(after.histories, timePointYear(year)).features.find((f) => f.id === fid('U'));
-    return found?.kind === FEATURE_KIND.Aggregate ? found.childIds : undefined;
-  };
+  const idsAt = (year: number) => childIdsIn(effectiveAt(after.histories, timePointYear(year)).features, fid('U'));
   expect(idsAt(1300)).toEqual([fid('F'), fid('c')]);
   expect(idsAt(1500)).toEqual([fid('F'), fid('c')]);
   expect(existsIn(after.histories, 'F')).toEqual(['1000-1400']);
@@ -422,10 +420,10 @@ describe('B308: 持ち主と錨の id に区切りの文字が入っても別の
       end: null,
     });
     const histories: FeatureHistory[] = [
-      { featureId: fid('U'), series: { entries: [entry('anchor-U', [aggregate('U', ['P'])], [])] } },
+      { featureId: fid('U'), series: { entries: [entry('anchor-U', [aggregate('U')], [])] } },
       {
         featureId: fid('P'),
-        series: { entries: [entry('y\u0000z', [aggregate('P', ['A'], 'U')], [])] },
+        series: { entries: [entry('y\u0000z', [aggregate('P', 'U')], [])] },
       },
       { featureId: fid('A'), series: { entries: [entry('anchor-A', [a.feature], a.vertices)] } },
       {
@@ -440,7 +438,6 @@ describe('B308: 持ち主と錨の id に区切りの文字が入っても別の
       .flatMap((e) => e.anchor.snapshot.features)
       .find((f) => f.id === fid('U'));
     expect(u?.kind).toBe(FEATURE_KIND.Aggregate);
-    expect(u?.kind === FEATURE_KIND.Aggregate ? u.childIds : []).toEqual([fid('P')]);
     expect(out).toEqual(histories.filter((h) => h.featureId !== fid('T')));
   });
 });
@@ -453,17 +450,17 @@ describe('B294: 年によって別の上位領域の唯一の下位領域であ�
     const b = leafTile('B', 40, 0, 10, 10, 'Q');
     const histories = [
       history('U', [
-        { year: 1000, features: [aggregate('U', ['P'])], vertices: [] },
-        { year: 2000, features: [aggregate('U', ['P', 'Q'])], vertices: [] },
+        { year: 1000, features: [aggregate('U')], vertices: [] },
+        { year: 2000, features: [aggregate('U')], vertices: [] },
       ]),
       history('P', [
-        { year: 1000, features: [aggregate('P', ['T'], 'U')], vertices: [] },
-        { year: 2000, features: [aggregate('P', [], 'U')], vertices: [] },
-        { year: 3000, features: [aggregate('P', ['A'], 'U')], vertices: [] },
+        { year: 1000, features: [aggregate('P', 'U')], vertices: [] },
+        { year: 2000, features: [aggregate('P', 'U')], vertices: [] },
+        { year: 3000, features: [aggregate('P', 'U')], vertices: [] },
       ]),
       history('Q', [
-        { year: 2000, features: [aggregate('Q', ['T'], 'U')], vertices: [] },
-        { year: 3000, features: [aggregate('Q', ['B'], 'U')], vertices: [] },
+        { year: 2000, features: [aggregate('Q', 'U')], vertices: [] },
+        { year: 3000, features: [aggregate('Q', 'U')], vertices: [] },
       ]),
       history('T', [
         { year: 1000, end: 2000, features: [tP.feature], vertices: tP.vertices },
@@ -479,9 +476,8 @@ describe('B294: 年によって別の上位領域の唯一の下位領域であ�
 
     // どの年にも下位領域の無い集約地物が残っていない（読み込みの整合検査が何も言わない）。
     expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
-    // P・Q が戻る年には、U の一覧にも両方が戻っている。
-    const u = effectiveAt(after.histories, timePointYear(3500)).features.find((f) => f.id === fid('U'));
-    expect(u?.kind === FEATURE_KIND.Aggregate ? u.childIds : undefined).toEqual([fid('P'), fid('Q')]);
+    // P・Q が戻る年には、U の下位領域にも両方が戻っている。
+    expect(childIdsIn(effectiveAt(after.histories, timePointYear(3500)).features, fid('U'))).toEqual([fid('P'), fid('Q')]);
   });
 });
 
@@ -491,7 +487,7 @@ describe('B361: 同じ持ち主の系列が 2 本あるとき、削除の判定�
     const cSecond = leafTile('c', 20, 0, 10, 10, 'P');
     const z = leafTile('Z', 40, 0, 10, 10);
     const histories = [
-      history('P', [{ year: 1000, features: [aggregate('P', ['c'])], vertices: [] }]),
+      history('P', [{ year: 1000, features: [aggregate('P')], vertices: [] }]),
       history('c', [{ year: 1000, features: [cFirst.feature], vertices: cFirst.vertices }]),
       history('c', [{ year: 1000, features: [cSecond.feature], vertices: cSecond.vertices }]),
       history('Z', [{ year: 1000, features: [z.feature], vertices: z.vertices }]),

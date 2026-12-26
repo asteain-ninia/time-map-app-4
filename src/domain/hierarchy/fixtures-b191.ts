@@ -1,7 +1,7 @@
 // B191 の形の材料: 上位領域 P の記録が途切れて再び現れる（[1100, 1500) と [1600, 終わりなし]）中に、
 // 下位領域 C が 1100 年から終わりなしで居て、**所属を外していない 1 本の錨**で P を指す。
-// P と C は同じ 1100 年に始まる（P が C より先に始まると、その間の P は下位領域の一覧に居ない C を挙げる
-// 集約地物になり、上位領域の不在とは別の食い違いを持つ）。
+// P と C は同じ 1100 年に始まる（P が C より先に始まると、その間の P は下位領域の無い集約地物になり、
+// 上位領域の記録が無い年とは別に、存在しない年ができる）。
 //
 // 所有者の答え（`docs/ui-redesign/README.md` の A の表、2026-12-10 の B191）は「上位領域が存在しない年は、
 // 読む側で最上位と読む。錨は増やさない」。この材料は、その答えのとおりに書いた記録である。
@@ -11,7 +11,7 @@
 // B191-2）。読む側の関数と画面の部品に、この材料を直接渡して確かめる。
 //
 // 地物:
-//   - P: 集約地物（形を持たない）。下位領域の一覧は [C]。
+//   - P: 集約地物（形を持たない）。下位領域は C だけ。
 //   - C: P の下位領域の面。(10,10)-(20,20)。
 //   - D: 最上位の面。(20,10)-(30,20)。C と右の辺の 2 頂点（c1・c2）を共有する（自動配色の隣り合い）。
 
@@ -79,7 +79,7 @@ function historyOf(
 
 /** B191 の形（所属を外していない 1 本の錨）の根。 */
 export function b191Root(): DomainProject {
-  const p = createAggregateFeature(B191_PARENT, createBasicAttributes(B191_PARENT_NAME, 1000, 1000), COLOR, [B191_CHILD]);
+  const p = createAggregateFeature(B191_PARENT, createBasicAttributes(B191_PARENT_NAME, 1000, 1000), COLOR);
   const c = leafOf('C', C_VERTICES, B191_PARENT);
   const d = leafOf('D', D_VERTICES);
   return {

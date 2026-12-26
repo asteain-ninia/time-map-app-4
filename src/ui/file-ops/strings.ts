@@ -349,7 +349,6 @@ export const REPAIR_DETAIL_TEXT = {
   cycle: '上位領域をたどると循環しています。',
   danglingParent: '上位領域に指定された地物が、どの年にも存在しません。',
   directDomainNeverExists: '直轄領ですが、有効になる年の記録がありません（どの年にも存在しません）。',
-  childParentMismatch: '下位領域の一覧と、各地物が指定している上位領域が一致していません。',
   pointLineParent: '点情報または線情報が上位領域に指定されています。上位領域にできるのは面情報のみです。',
   duplicateId: '同じ地物が複数存在します。',
   leafEmptyShape: '地図上の形（点・線・面）がありません。',
@@ -390,11 +389,6 @@ export const INCONSISTENCY_LABEL_TEXT = {
   unsharedSeam: '共有頂点でつながっていない境界',
   brokenTerritoryRing: '壊れた領土リング',
   worldCirclingRing: '世界を一周する領土リング',
-} as const;
-
-/** 修復方法の文の言い換え（`repair-flow.ts` の `REPAIR_OPTION_TEXT_OVERRIDES`）。 */
-export const REPAIR_OPTION_OVERRIDE_TEXT = {
-  reconcileChildIds: '集約地物の下位領域の一覧を、各地物が指定している上位領域に合わせて作り直します。',
 } as const;
 
 /** 画面に出す言葉（教訓 5.19）。設計書 §F の G-10 の文に合わせる。 */

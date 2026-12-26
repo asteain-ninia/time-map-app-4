@@ -71,7 +71,7 @@ describe('削除の影響の一覧が、削除の後の記録を束ねるのは�
     const a = leafTile('a', 0, 0, 10, 10, 'agg');
     const b = leafTile('b', 10, 0, 10, 10, 'agg');
     const histories = ownSeriesOfSlices(calendar, {
-      features: [aggregate('agg', ['a', 'b']), a.feature, b.feature],
+      features: [aggregate('agg'), a.feature, b.feature],
       vertices: [...a.vertices, ...b.vertices],
     });
     const after = afterOf(histories, fid('agg'));

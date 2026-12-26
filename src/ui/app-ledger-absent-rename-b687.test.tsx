@@ -29,8 +29,8 @@ async function mount() {
   const b = leafTile('b', 30, 0, 10, 10, 'p');
   const root = { ...buildEmptyProject(), histories: [
     history('a', [{ year: 1000, end: 1200, features: [withName(a.feature, 'エー')], vertices: a.vertices }]),
-    history('p', [{ year: 1000, features: [withName(aggregate('p', ['b']), 'ピー')], vertices: [] },
-      { year: 1200, features: [withName(aggregate('p', []), 'ピー')], vertices: [] }]),
+    history('p', [{ year: 1000, features: [withName(aggregate('p'), 'ピー')], vertices: [] },
+      { year: 1200, features: [withName(aggregate('p'), 'ピー')], vertices: [] }]),
     history('b', [{ year: 1000, end: 1200, features: [withName(b.feature, 'ビー')], vertices: b.vertices }]),
   ] };
   const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, root);

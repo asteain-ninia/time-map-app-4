@@ -55,11 +55,11 @@ function domainTile(id: string, x: number, parent: string): FeatureHistory {
 /** 国 A（州 P・州 Q・「A 直轄領」D）、連合 U（Z）、最上位の W。どれも 0 年から。 */
 const ROOT: DomainProject = {
   histories: [
-    history(aggregate('A', ['P', 'Q', 'D'])),
+    history(aggregate('A')),
     tile('P', 0, 0, 'A'),
     tile('Q', 20, 0, 'A'),
     domainTile('D', 40, 'A'),
-    history(aggregate('U', ['Z'])),
+    history(aggregate('U')),
     tile('Z', 60, 0, 'U'),
     tile('W', 80, 0),
   ],
@@ -158,8 +158,8 @@ const parentAt = (root: DomainProject, id: string, year: number): string | null 
   return f === undefined ? '居ない' : f.parentId === undefined ? null : String(f.parentId);
 };
 const issues = (root: DomainProject): number => checkConsistency(root, calendar).inconsistencies.length;
-const A = aggregate('A', []).attributes.name;
-const U = aggregate('U', []).attributes.name;
+const A = aggregate('A').attributes.name;
+const U = aggregate('U').attributes.name;
 const P = leafTile('P', 0, 0, 10, 10).feature.attributes.name;
 
 describe('国を選んで所属を変えると、予告も確定も「国を残したまま行き先の下に入れる」になる', () => {

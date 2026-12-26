@@ -43,9 +43,9 @@ const leaf = (tile: ReturnType<typeof leafTile>, name: string, parent?: string):
       vertices: tile.vertices,
     },
   ]);
-const group = (id: string, name: string, children: readonly string[], parent?: string): History =>
+const group = (id: string, name: string, parent?: string): History =>
   history(id, [
-    { year: 1000, features: [withName(aggregate(id, children, parent), name)] satisfies Feature[], vertices: [] },
+    { year: 1000, features: [withName(aggregate(id, parent), name)] satisfies Feature[], vertices: [] },
   ]);
 
 /** 連邦 q ＞ 国 p ＞ 州 c、国 r ＞ 州 d・e、どこにも属さない x。一覧の行はどれも閉じている。 */
@@ -54,9 +54,9 @@ const WORLD: readonly History[] = [
   leaf(C, '丙', 'p'),
   leaf(D, '丁', 'r'),
   leaf(E, '戊', 'r'),
-  group('p', '国', ['c'], 'q'),
-  group('q', '連邦', ['p']),
-  group('r', '別の国', ['d', 'e']),
+  group('p', '国', 'q'),
+  group('q', '連邦'),
+  group('r', '別の国'),
 ];
 
 async function mount(): Promise<AppBench> {
@@ -155,7 +155,7 @@ describe('B589: 所属変更の後、地物一覧で移した先の上位領域�
     const b = leafTile('b', 30, 10, 5, 5);
     const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, {
       ...buildEmptyProject(),
-      histories: [leaf(p, '面'), leaf(x, '甲', 'g'), group('g', '元の国', ['x']), leaf(b, '乙')],
+      histories: [leaf(p, '面'), leaf(x, '甲', 'g'), group('g', '元の国'), leaf(b, '乙')],
     });
     if (app.has('repair-dialog')) await app.click('repair-apply');
     await app.moveTo(1200);

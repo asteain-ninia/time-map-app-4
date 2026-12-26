@@ -78,7 +78,6 @@ describe('computeHandles (FR-87 受け入れ基準1)', () => {
       fid('AGG'),
       createBasicAttributes('agg', 0, 100),
       createColorInfo(true, '#1', '#2', '#3'),
-      [fid('child')],
     );
     expect(computeHandles(agg, store())).toEqual(EMPTY_HANDLES);
   });

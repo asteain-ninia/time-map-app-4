@@ -63,7 +63,7 @@ function lodgedFile(): DomainProject {
             {
               anchor: anchorOf(
                 'anchor-P-150',
-                [withName(aggregate('P', ['a']), '国P'), withName(child.feature, '州A')],
+                [withName(aggregate('P'), '国P'), withName(child.feature, '州A')],
                 child.vertices,
               ),
               start: timePointYear(150),
@@ -194,7 +194,7 @@ function laterChildFile(extra: boolean): DomainProject {
         series: {
           entries: [
             rec('b', 1000, bLeaf.feature, '国 B', bLeaf.vertices),
-            rec('b', 1500, aggregate('b', extra ? ['a', 'bd', 'c'] : ['a', 'bd']), '国 B', []),
+            rec('b', 1500, aggregate('b'), '国 B', []),
           ],
         },
       },

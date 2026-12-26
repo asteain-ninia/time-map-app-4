@@ -95,10 +95,9 @@ function ringsOf(tile: number, holed: boolean): Ring[] {
 
 function resolveWorld(world: World, id: FeatureId, memo?: AreaUnionMemo) {
   const leafId = (tile: number) => asFeatureId(`f${tile}`);
-  const under = (nested: boolean) => world.tiles.filter((t) => world.nested.has(t) === nested).map(leafId);
   const features: Feature[] = [
-    createAggregateFeature(ROOT, attrs('root'), COLOR, [SUB, ...under(false)]),
-    createAggregateFeature(SUB, attrs('sub'), COLOR, under(true), { parentId: ROOT }),
+    createAggregateFeature(ROOT, attrs('root'), COLOR),
+    createAggregateFeature(SUB, attrs('sub'), COLOR, { parentId: ROOT }),
     ...world.tiles.map((t) =>
       createLeafFeature(leafId(t), attrs(`f${t}`), COLOR, createShape(ringsOf(t, world.holed.has(t))), {
         parentId: world.nested.has(t) ? SUB : ROOT,
@@ -218,7 +217,7 @@ describe('集約地物の形の途中結果の使い回し', () => {
 
   /** 横に並ぶ面 `count` 個。`moved` 番の右上の角だけを動かせる（角はどの面とも共有しない）。 */
   function row(count: number, moved = -1) {
-    const features: Feature[] = [createAggregateFeature(ROOT, attrs('root'), COLOR, [])];
+    const features: Feature[] = [createAggregateFeature(ROOT, attrs('root'), COLOR)];
     const vertices: Vertex[] = [];
     for (let i = 0; i < count; i += 1) {
       const corners = [[i, 0], [i + 1, 0], [i + 1, i === moved ? 1.5 : 1], [i, 1]] as const;

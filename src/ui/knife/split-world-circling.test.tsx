@@ -211,7 +211,7 @@ describe('世界を一周する輪郭を持つ面の分割', () => {
 
   it('上位領域の下位領域を分けると、新しくできた面も同じ上位領域に入る', () => {
     const a = face('A', CAP, [], [], { parent: 'P' });
-    const before = project([hist('P', [{ year: 1000, features: [aggOf('P', ['A'])], vertices: [] }]), oneYear(a)]);
+    const before = project([hist('P', [{ year: 1000, features: [aggOf('P')], vertices: [] }]), oneYear(a)]);
     const root = split(before, 'A', BAY);
     expect(featureByIdAt(root, Y(1000), F('NEW1'))?.parentId).toBe(F('P'));
     expect(issues(root)).toEqual([]);

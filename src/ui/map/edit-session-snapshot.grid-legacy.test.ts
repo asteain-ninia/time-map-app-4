@@ -80,7 +80,7 @@ describe('目盛りの外の吸着先へ複数の頂点を引く（審査 1）',
 describe('確定の前の長い辺の検査は、記録に入る体で見る（審査 2）', () => {
   // 国（集約地物）の下の州 L の三角形 A・B・C（直す前のファイルの体）。A と C は外の隣 N とも共有して動かない。
   function root(): DomainProject {
-    const country = createAggregateFeature(asFeatureId('国'), ATTRS, COLOR, [asFeatureId('L')]);
+    const country = createAggregateFeature(asFeatureId('国'), ATTRS, COLOR);
     const l = createLeafFeature(asFeatureId('L'), ATTRS, COLOR, ring('L-r', ['A', 'B', 'C']), {
       parentId: asFeatureId('国'),
     });

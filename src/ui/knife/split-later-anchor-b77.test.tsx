@@ -41,12 +41,11 @@ const leaf = (id: string, name: string, ids: readonly string[], parentId?: strin
     createShape([createTerritoryRing(asRingId(`${id}-r`), ids.map((x) => asVertexId(x)))]),
     parentId === undefined ? {} : { parentId: asFeatureId(parentId) },
   );
-const aggregate = (id: string, childIds: readonly string[]): Feature =>
+const aggregate = (id: string): Feature =>
   createAggregateFeature(
     asFeatureId(id),
     createBasicAttributes(id, 0, 9999),
     COLOR,
-    childIds.map((x) => asFeatureId(x)),
   );
 
 function history(
@@ -419,7 +418,7 @@ describe('B77: 優先されなかった側が全域を失う年（分割・穴�
     const nVertices = [vertex('n0', -1, -1), vertex('n1', 11, -1), vertex('n2', 11, 21), vertex('n3', -1, 21)];
     const root: DomainRoot = {
       histories: [
-        history('P', [[1000, aggregate('P', ['A']), []]]),
+        history('P', [[1000, aggregate('P'), []]]),
         history('A', [[1000, leaf('A', 'A', ['a0', 'a1', 'a2', 'a3'], 'P'), aVertices]]),
         history('N', [[1000, leaf('N', 'N', ['n0', 'n1', 'n2', 'n3']), nVertices]]),
       ],
@@ -440,7 +439,7 @@ describe('B77: 優先されなかった側が全域を失う年（分割・穴�
     const nVertices = [vertex('n0', -1, -1), vertex('n1', 11, -1), vertex('n2', 11, 21), vertex('n3', -1, 21)];
     const root: DomainRoot = {
       histories: [
-        history('P', [[1000, aggregate('P', ['A']), []]]),
+        history('P', [[1000, aggregate('P'), []]]),
         history('A', [[1000, leaf('A', 'A', ['a0', 'a1', 'a2', 'a3'], 'P'), aVertices]]),
         history('N', [[1500, leaf('N', 'N', ['n0', 'n1', 'n2', 'n3']), nVertices]]),
       ],
@@ -561,7 +560,7 @@ describe('B77: 優先されなかった側が全域を失う年（分割・穴�
   it('ただ 1 つの下位領域が覆われる期間だけ上位領域も存在せず、下位領域と一緒に戻る（B661）', () => {
     const root: DomainRoot = {
       histories: [
-        history('P', [[1000, aggregate('P', ['C']), []]]),
+        history('P', [[1000, aggregate('P'), []]]),
         history('C', [[1000, leaf('C', 'C', ringOf('c'), 'P'), box('c', 0, 0, 10, 20)]]),
         history('N', [
           [1500, leaf('N', 'N', ringOf('n')), box('n', -1, -1, 11, 21)],

@@ -185,7 +185,6 @@ describe('T 字探し（findMidEdgeContact）', () => {
       asFeatureId('G'),
       createBasicAttributes('G', 0, 0),
       COLOR,
-      [child.feature.id],
     );
     const underAggregate = leaf(
       'A',

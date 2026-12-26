@@ -133,10 +133,7 @@ function federation(extra: readonly FeatureHistory[] = [], snapMarks?: readonly 
         {
           year: 0,
           features: [
-            createAggregateFeature(asFeatureId('F'), createBasicAttributes('ローマ帝国', 0, 9999), COLOR, [
-              asFeatureId('a'),
-              asFeatureId('b'),
-            ]),
+            createAggregateFeature(asFeatureId('F'), createBasicAttributes('ローマ帝国', 0, 9999), COLOR),
           ],
           vertices: [],
         },
@@ -277,7 +274,7 @@ describe('末端地物にした区間へ集約地物の歴史の錨を広げる�
           year: 0,
           end: 500,
           features: [
-            createAggregateFeature(asFeatureId('F'), createBasicAttributes('ローマ帝国', 0, 9999), COLOR, [asFeatureId('a'), asFeatureId('b')]),
+            createAggregateFeature(asFeatureId('F'), createBasicAttributes('ローマ帝国', 0, 9999), COLOR),
           ],
           vertices: [],
         },

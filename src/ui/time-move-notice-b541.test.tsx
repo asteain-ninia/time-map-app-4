@@ -44,7 +44,7 @@ function world(): DomainProject {
         { year: 1200, features: [withName(a.feature, 'エー改')], vertices: a.vertices },
       ]),
       history('g', [{ year: 1100, end: 1400, features: [withName(g.feature, 'ジー')], vertices: g.vertices }]),
-      history('p', [{ year: 1000, features: [withName(aggregate('p', ['c']), 'ピー')], vertices: [] }]),
+      history('p', [{ year: 1000, features: [withName(aggregate('p'), 'ピー')], vertices: [] }]),
       history('c', [{ year: 1000, features: [withName(c.feature, 'シー')], vertices: c.vertices }]),
     ],
     settings: DEFAULT_SETTINGS,

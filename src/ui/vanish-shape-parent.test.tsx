@@ -1,6 +1,5 @@
 // H2（バグ狩り 6 回目）: 下位領域の形を無くす（頂点の削除で 3 点未満にする・穴・飛び地の道具で最後の外周を削除する）と、
-// その年から下位領域は居なくなるのに、上位領域の下位領域の一覧に残っていた。最後の下位領域なら、下位領域の無い
-// 上位領域も残っていた。確定は、居なくなった区間だけ一覧から外す。下位領域を全て失った上位領域は、記録を切らず、
+// その年から下位領域は居なくなる。下位領域を全て失った上位領域は、記録を切らず、
 // 下位領域が居ない間だけ存在しないと読む（FR-35。問 2 の段 Q2-8）。押す前の確認もそれを表示する。
 import { describe, expect, it } from 'vitest';
 
@@ -42,11 +41,11 @@ const lq = (p?: string) => leafOf('Q', ['q0', 'q1', 'q2'], p === undefined ? {} 
 /** 国 P（州 A・B）を P の錨に並べて書いた形（{@link aligned} が州ごとの歴史の錨へ写す）。 */
 const inP = (year: number) => ({
   year,
-  features: [aggOf('P', ['A', 'B']), la('P'), lb('P')],
+  features: [aggOf('P'), la('P'), lb('P')],
   vertices: [...A5(), ...Bx()],
 });
 /** 国 P（州 B だけ）を P の錨に並べて書いた形。 */
-const onlyB = (year: number) => ({ year, features: [aggOf('P', ['B']), lb('P')], vertices: [...S(), ...Bx()] });
+const onlyB = (year: number) => ({ year, features: [aggOf('P'), lb('P')], vertices: [...S(), ...Bx()] });
 /** 材料のプロジェクト。どの地物も自分の歴史の錨を持つ形（ファイルを開いた後の形。B58）にする。 */
 const aligned = (histories: Parameters<typeof project>[0]) => project(eachInOwnSeries(histories, calendar));
 const dropB = (app: VanishApp, year: number) =>
@@ -66,7 +65,7 @@ function expectClean(app: VanishApp, before: VanishApp['root']): void {
   expect(app.root).toBe(after);
 }
 
-describe('H2: 下位領域の形を無くすと、上位領域の下位領域の一覧から外れる', () => {
+describe('H2: 下位領域の形を無くすと、上位領域の下位領域でなくなる', () => {
   it('錨と錨の間の年（1200 年）に無くすと、後の錨（1500 年）で B が再び現れ、一覧にも戻る', () => {
     const app = new VanishApp(aligned([hist('P', [inP(1000), inP(1500)])]));
     const before = app.root;
@@ -89,7 +88,7 @@ describe('H2: 下位領域の形を無くすと、上位領域の下位領域の
   it('自分の歴史を持つ州 B（錨のある年の後で無くす）', () => {
     const app = new VanishApp(
       aligned([
-        hist('P', [{ year: 1000, features: [aggOf('P', ['A', 'B'])], vertices: [] }]),
+        hist('P', [{ year: 1000, features: [aggOf('P')], vertices: [] }]),
         hist('A', [{ year: 1000, features: [la('P')], vertices: A5() }]),
         hist('B', [{ year: 1000, features: [lb('P')], vertices: [...S(), ...Bx()] }]),
       ]),
@@ -106,7 +105,7 @@ describe('H2: 下位領域の形を無くすと、上位領域の下位領域の
   it('自分の歴史が錨 1 本の州 B を、その錨の年に無くす（B の歴史は残らない）', () => {
     const app = new VanishApp(
       aligned([
-        hist('P', [{ year: 1000, features: [aggOf('P', ['A', 'B'])], vertices: [] }]),
+        hist('P', [{ year: 1000, features: [aggOf('P')], vertices: [] }]),
         hist('A', [{ year: 1000, features: [la('P')], vertices: A5() }]),
         hist('B', [{ year: 1000, features: [lb('P')], vertices: [...S(), ...Bx()] }]),
       ]),
@@ -124,7 +123,7 @@ describe('H2: 下位領域の形を無くすと、上位領域の下位領域の
         hist('U', [
           {
             year: 1000,
-            features: [aggOf('U', ['P']), aggOf('P', ['A', 'B'], 'U'), la('P'), lb('P')],
+            features: [aggOf('U'), aggOf('P', 'U'), la('P'), lb('P')],
             vertices: [...A5(), ...Bx()],
           },
         ]),
@@ -147,7 +146,7 @@ describe('H2: 下位領域の形を無くすと、上位領域の下位領域の
           {
             year: 1000,
             features: [
-              aggOf('P', ['A', 'B']),
+              aggOf('P'),
               la('P'),
               leafOf('B', ['s0', 'b1', 'b2', 's1'], { parent: 'P', directDomain: true }),
             ],
@@ -184,7 +183,7 @@ describe('H2: 最後の下位領域を無くすと、上位領域はその年か
   it('自分の歴史を持つ州 B が唯一の下位領域', () => {
     const app = new VanishApp(
       aligned([
-        hist('P', [{ year: 1000, features: [aggOf('P', ['B'])], vertices: [] }]),
+        hist('P', [{ year: 1000, features: [aggOf('P')], vertices: [] }]),
         hist('B', [{ year: 1000, features: [lb('P')], vertices: [...S(), ...Bx()] }]),
       ]),
     );
@@ -203,7 +202,7 @@ describe('H2: 最後の下位領域を無くすと、上位領域はその年か
         hist('U', [
           {
             year: 1000,
-            features: [aggOf('U', ['P']), aggOf('P', ['B'], 'U'), lb('P')],
+            features: [aggOf('U'), aggOf('P', 'U'), lb('P')],
             vertices: [...S(), ...Bx()],
           },
         ]),
@@ -227,7 +226,7 @@ describe('H2: 最後の下位領域を無くすと、上位領域はその年か
         hist('U', [
           {
             year: 1000,
-            features: [aggOf('U', ['P', 'Q']), aggOf('P', ['B'], 'U'), lb('P'), lq('U')],
+            features: [aggOf('U'), aggOf('P', 'U'), lb('P'), lq('U')],
             vertices: [...S(), ...Bx(), ...Qx()],
           },
         ]),
@@ -251,7 +250,7 @@ describe('H2: 最後の下位領域を無くすと、上位領域はその年か
         hist('U', [
           {
             year: 1000,
-            features: [aggOf('U', ['P', 'Q']), aggOf('P', ['B'], 'U'), aggOf('Q', [], 'U'), lb('P')],
+            features: [aggOf('U'), aggOf('P', 'U'), aggOf('Q', 'U'), lb('P')],
             vertices: [...S(), ...Bx()],
           },
         ]),
@@ -289,7 +288,7 @@ describe('H2: 最後の下位領域を無くすと、上位領域はその年か
     // 2500 年に B の形を無くすと、P は 2500 年に消え、2501 年に戻り、3500 年からまた消える。
     const app = new VanishApp(
       aligned([
-        hist('P', [{ year: 1000, features: [aggOf('P', ['A', 'B'])], vertices: [] }]),
+        hist('P', [{ year: 1000, features: [aggOf('P')], vertices: [] }]),
         hist('A', [
           { year: 2501, features: [la('P')], vertices: A5() },
           { year: 3500, features: [la()], vertices: A5() },
@@ -317,8 +316,8 @@ describe('H2 の審査の指摘: 確定の年には兄弟が居るが、兄弟�
   /** 国 P（州 A・B。どれも自分の歴史を持つ）。`bLater` があれば B は 1800 年の錨も持つ。`inU` なら P は連合 U の下。 */
   const ownAB = (opts: { readonly bLater?: boolean; readonly inU?: boolean } = {}) =>
     aligned([
-      ...(opts.inU === true ? [hist('U', [{ year: 1000, features: [aggOf('U', ['P'])], vertices: [] }])] : []),
-      hist('P', [{ year: 1000, features: [aggOf('P', ['A', 'B'], opts.inU === true ? 'U' : undefined)], vertices: [] }]),
+      ...(opts.inU === true ? [hist('U', [{ year: 1000, features: [aggOf('U')], vertices: [] }])] : []),
+      hist('P', [{ year: 1000, features: [aggOf('P', opts.inU === true ? 'U' : undefined)], vertices: [] }]),
       hist('A', [{ year: 1000, features: [la('P')], vertices: A5() }]),
       hist('B', [
         { year: 1000, features: [lb('P')], vertices: [...S(), ...Bx()] },
@@ -377,10 +376,10 @@ describe('H2 の審査の指摘: 確定の年には兄弟が居るが、兄弟�
   });
 });
 
-describe('H4 の下位領域の形: 形を無くした州の前の錨を削除すると、上位領域の一覧からも外れる', () => {
+describe('H4 の下位領域の形: 形を無くした州の前の錨を削除すると、上位領域の下位領域でもなくなる', () => {
   const own = (children: readonly string[]) =>
     aligned([
-      hist('P', [{ year: 1000, features: [aggOf('P', children)], vertices: [] }]),
+      hist('P', [{ year: 1000, features: [aggOf('P')], vertices: [] }]),
       ...(children.includes('A') ? [hist('A', [{ year: 1000, features: [la('P')], vertices: A5() }])] : []),
       hist('B', [{ year: 1000, features: [lb('P')], vertices: [...S(), ...Bx()] }]),
     ]);
@@ -412,7 +411,7 @@ describe('形を無くして一緒に存在しなくなった上位領域は、�
   const nested = () =>
     aligned([
       hist('U', [
-        { year: 1000, features: [aggOf('U', ['P']), aggOf('P', ['B'], 'U'), lb('P')], vertices: [...S(), ...Bx()] },
+        { year: 1000, features: [aggOf('U'), aggOf('P', 'U'), lb('P')], vertices: [...S(), ...Bx()] },
       ]),
     ]);
 
@@ -420,7 +419,7 @@ describe('形を無くして一緒に存在しなくなった上位領域は、�
     const app = new VanishApp(nested());
     const before = app.root;
     dropB(app, 1200);
-    expect(starts(app.root, 'P')).toEqual(['1000', '1200']);
+    expect(starts(app.root, 'P')).toEqual(['1000']);
     expect(starts(app.root, 'U')).toEqual(['1000']);
     expect(existing(app.root, 1100)).toEqual(['B', 'P', 'U']);
     expect(existing(app.root, 1200)).toEqual([]);

@@ -154,10 +154,10 @@ function expectGone(root: DomainProject, n: FeatureId): void {
 describe('B381 結合の後、どの年にも存在しない上位領域を残さない', () => {
   it.each([false, true])('元の手の列で、N は 18 日だけ下位領域が無く存在しない。記録は切らない（確定の束ね %s）', (live) => {
     const { root, n } = prepare(live);
-    // 17 日に E、19 日から D を束ねる N。所属変更は、下位領域の居ない 18 日の N の記録を切らない（一覧だけが空になる）。
+    // 17 日に E、19 日から D を束ねる N。所属変更は、下位領域の居ない 18 日の N の記録を切らない（歴史の錨も増えない）。
     const entries = root.histories.find((h) => h.featureId === n)!.series.entries;
-    expect(entries.map((e) => e.start)).toEqual([day(17), day(18), day(19)]);
-    expect(entries.map((e) => e.end)).toEqual([null, null, null]);
+    expect(entries.map((e) => e.start)).toEqual([day(17)]);
+    expect(entries.map((e) => e.end)).toEqual([null]);
     expect(existenceIntervals(existenceIndexOf(root.histories, CAL), n)).toEqual([
       { start: day(17), end: day(18) },
       { start: day(19), end: null },
@@ -192,7 +192,7 @@ describe('B381 結合の後、どの年にも存在しない上位領域を残�
     await app.moveTo(500);
     await app.click('mode-view');
     const before = app.store.getState().domain;
-    expect(before.histories.find((h) => h.featureId === n)?.series.entries).toHaveLength(3);
+    expect(before.histories.find((h) => h.featureId === n)?.series.entries).toHaveLength(1);
     await app.click('tool-edit.merge');
     await app.tap('merge-input-layer', 5, 5);
     await app.tap('merge-input-layer', 15, 5);
@@ -270,23 +270,7 @@ describe('B381 結合の後始末はこれまでの形を守る', () => {
         )],
       },
     };
-    const histories = base.histories.map((h) => h.featureId !== n ? h : {
-      ...h,
-      series: {
-        entries: h.series.entries.map((e) => e.start.granularity !== 'yearMonthDay' || e.start.day !== 19 ? e : ({
-          ...e,
-          anchor: {
-            ...e.anchor,
-            snapshot: createAnchorSnapshot(e.anchor.snapshot.features.map((feature) =>
-              feature.kind === FEATURE_KIND.Aggregate
-                ? { ...feature, childIds: [...feature.childIds, fid('Z')] }
-                : feature,
-            ), e.anchor.snapshot.vertices),
-          },
-        })),
-      },
-    });
-    const input = { ...base, histories: [...histories, zHistory] };
+    const input = { ...base, histories: [...base.histories, zHistory] };
     expect(checkConsistency(input, CAL).inconsistencies).toEqual([]);
     const after = merge(input, true);
     expect(checkConsistency(after, CAL).inconsistencies).toEqual([]);
@@ -296,7 +280,7 @@ describe('B381 結合の後始末はこれまでの形を守る', () => {
 
   it('結合とは無関係の、前からどの年にも存在しない国の記録は消さない', () => {
     const { root, n } = prepare(false);
-    const old = history('U', [{ year: 0, end: 100, features: [aggregate('U', [])], vertices: [] }]);
+    const old = history('U', [{ year: 0, end: 100, features: [aggregate('U')], vertices: [] }]);
     const base = root;
     const input = { ...base, histories: [...base.histories, old] };
     expect(neverExistingRecords(input.histories, CAL).map((r) => r.featureId)).toEqual([fid('U')]);

@@ -48,12 +48,11 @@ function leafFromRing(
   return { feature, vertices };
 }
 
-function aggFeature(id: string, childIds: readonly string[]): Feature {
+function aggFeature(id: string): Feature {
   return createAggregateFeature(
     asFeatureId(id),
     createBasicAttributes(id, 0, 1),
     COLOR,
-    childIds.map(asFeatureId),
   );
 }
 
@@ -81,7 +80,7 @@ describe('U08 階層検証 — 世界シーム整列 (root cause A 横展開)', 
       ],
       'agg',
     );
-    const features = [aggFeature('agg', ['a', 'b']), a.feature, b.feature];
+    const features = [aggFeature('agg'), a.feature, b.feature];
     const store = createVertexStore([...a.vertices, ...b.vertices]);
     const forest = buildForest(features);
 
@@ -122,7 +121,7 @@ describe('U08 階層検証 — 世界シーム整列 (root cause A 横展開)', 
       ],
       'agg',
     );
-    const features = [aggFeature('agg', ['A', 'B']), a, b.feature];
+    const features = [aggFeature('agg'), a, b.feature];
     const store = createVertexStore([...outer, ...hole, ...b.vertices]);
     const forest = buildForest(features);
 
@@ -232,7 +231,7 @@ function checkWrapped(children: readonly WrapChild[]) {
       parentId: asFeatureId('AGG'),
     });
   });
-  features.push(aggFeature('AGG', children.map((k) => k.id)));
+  features.push(aggFeature('AGG'));
   return checkAggregateShapes(buildForest(features), createVertexStore(vertices));
 }
 

@@ -4,16 +4,15 @@
 // 確定の後始末（`editing/settle-after-add.ts`。B39）が共有する 1 本（開発ガイド §5.44）。2026-11-08 に
 // 修復の中から切り出した。中身は修復が 2026-10-04 に直した形のまま（B92・再検証 3-1）:
 //
-//   - 子の **集合が変わる年**（現れる年・居なくなる年・顔ぶれの入れ替わる年）で親（末端）の錨を割ってから、
-//     錨ごとに見る。親の錨の途中から居る子も見落とさず（1000 年に親・1100 年に子）、子の居なくなった年から
-//     後ろの片は元の末端のまま残る。子の **形だけ** が変わる年（吸着先と一緒に動く B154、名前の変更）では親を
-//     割らず、直轄領の区間だけを割る（B190。2026-11-08）。
+//   - 子の **居る・居ないが変わる年** で親（末端）の錨を割ってから、錨ごとに見る。親の錨の途中から居る子も見落とさず
+//     （1000 年に親・1100 年に子）、子の居なくなった年から後ろの片は元の末端のまま残る。子が居るあいだの顔ぶれや形が
+//     変わる年（吸着先と一緒に動く B154、名前の変更）では親を割らず、直轄領の形が変わる年に直轄領の区間だけを割る（B190）。
 //   - 直轄領の各区間の終わりは、親のその片が **実際に効いている終わり**（書かれた終わりと、親の次の錨の
 //     始まりの早いほう）。親の後ろの記録の上に古い直轄領が居残らない。
 //   - 形が解けない・面積が保てないときは、入力を **そのまま** 返す（壊すより残す。教訓 5.22）。
 //
 // 直轄領の形は promotion の `buildDirectDomainForLeaf`（元の形 − 子の和。元の頂点 id を座標の一致で引き継ぐ）、
-// 末端 → 集約地物の遷移は `promoteFeature` で作る。集合演算はここでは書かない。
+// 末端 → 集約地物の遷移は `toShapelessAggregate` で作る。集合演算はここでは書かない。
 //
 // 採番（教訓 5.37 / 5.20）: プロジェクトの全部の id を避ける決定的な採番（時刻は 0 で固定）なので、同じ入力から
 // 同じ出力になる（確定の試し当てが何度呼ばれても同じ id になる）。
@@ -38,6 +37,7 @@ import {
   pruneVertexStore,
   type Feature,
   type LeafFeature,
+  toShapelessAggregate,
 } from '../feature';
 import { firstOwnerHistories, recordedSliceAt, sliceVertexStore } from '../hierarchy/existence';
 import { buildForest, directChildIds } from '../hierarchy/forest';
@@ -64,7 +64,6 @@ import { findMidEdgeContact, stageMayComeFromMidEdge, type MidEdgeContact } from
 import {
   buildDirectDomainForLeaf,
   directDomainShapeKey,
-  promoteFeature,
   type DirectDomainMintPorts,
 } from './promote';
 import { landOfFeature, sameFeatureLand, type FeatureLand } from './land';
@@ -213,7 +212,7 @@ function descendantIdsEver(project: HistoriesHolder, targetId: FeatureId): Reado
 
 /**
  * `targetId` の子孫の記録の境目の年（子孫を載せる錨の **始まり** と **実際に効く終わり**）。
- * 子の集合や形が変わりうるのはこの年だけ。昇順で重複なし。純粋。
+ * 子の出入りや形が変わりうるのはこの年だけ。昇順で重複なし。純粋。
  *
  * 直接の子だけでなく孫以下の錨も見る（子が集約地物で孫の形だけが後の年で変わる形。候補が増えても、子の形の鍵
  * （`childShapeKey`）が同じ年では直轄領を割らないので、錨は増えない。GPT の審査 2026-11-08 の 1）。
@@ -248,8 +247,8 @@ interface ChildrenAt {
   readonly store: VertexStore;
   /** 階層の森が数える直接の子（親がその年に居るときだけ。直轄領を作るときに引く並び）。 */
   readonly childIds: readonly FeatureId[];
-  /** `targetId` を上位領域と書いている地物（親がその年に居なくても数える。集合の変わる年の判定に使う）。 */
-  readonly declaredChildIds: readonly FeatureId[];
+  /** `targetId` を上位領域と書いている地物（親がその年に居なくても数える。親の錨を割る年の判定に使う）が居るか。 */
+  readonly hasDeclaredChild: boolean;
 }
 
 function directChildrenAt(
@@ -264,20 +263,15 @@ function directChildrenAt(
   const features =
     excludeId === undefined ? state.features : state.features.filter((f) => f.id !== excludeId);
   const childIds = directChildIds(buildForest(features), targetId);
-  const declaredChildIds = features.filter((f) => f.id !== targetId && f.parentId === targetId).map((f) => f.id);
-  return { features, store: state.store, childIds, declaredChildIds };
-}
-
-/** 子の **集合** の鍵（id の並び。順序に依らない。区切り文字に依らない形で直列化する）。 */
-function childSetKey(childIds: readonly FeatureId[]): string {
-  return JSON.stringify(childIds.map(idToString).sort());
+  const hasDeclaredChild = features.some((f) => f.id !== targetId && f.parentId === targetId);
+  return { features, store: state.store, childIds, hasDeclaredChild };
 }
 
 /**
  * 子の **形** の鍵: その年の直接の子から作る直轄領の形（座標と、その点で引く頂点 id）。作る 1 本
  * （`buildDirectDomainForLeaf`）をそのまま通す `promote.ts` の `directDomainShapeKey` なので、この鍵が同じ年の間は
  * 直轄領の形も引く id も同じ。和の内側の継ぎ目の点が動くだけでは割らず（B200）、子の頂点の id だけが同じ座標で
- * 付け替わる年は割る（B205）。子の並びも作るときと同じ（並べ替えると、同じ座標に別 id の子の頂点があるとき、
+ * 付け替わる年は割る（B205）。子の順も作るときと同じ、記録の並びの順（並べ替えると、同じ座標に別 id の子の頂点があるとき、
  * 鍵と作る直轄領で勝つ id が違った。GPT の審査）。作れない形はその旨を鍵にする（作るときに失敗して入力をそのまま返す）。
  *
  * 後始末の手順 2（`editing/settle-after-add.ts` の `shapeTimesThatChangeCarve`）は、既にある直轄領を新しい面 1 つで
@@ -292,32 +286,30 @@ function childShapeKey(targetId: FeatureId, children: ChildrenAt): string {
 }
 
 /**
- * `targetId` が **末端として** 載っている錨を、`targetId` の **子の集合が変わる年** で割る（子が現れる年・
- * 居なくなる年・顔ぶれが入れ替わる年）。子の居る片だけが「子を持つ末端」として作り替えの対象になり、子の居なく
- * なった年から後ろの片は元の末端のまま残る（2026-10-04、B39 の戻しの再検証 3-1・2-1）。
+ * `targetId` が **末端として** 載っている錨を、`targetId` の **子の居る・居ないが変わる年** で割る。子の居る片だけが
+ * 「子を持つ末端」として作り替えの対象になり、子の居なくなった年から後ろの片は元の末端のまま残る（2026-10-04、B39 の戻しの
+ * 再検証 3-1・2-1）。
  *
- * 子の錨の境目でも **集合の変わらない年では割らない**（B190。子の形が変わる・名前が変わるだけの年で親の錨を
- * 割ると、利用者が置いていない錨が親の時間軸に増えた）。子の形が変わる年は直轄領の区間だけを割る
- * （{@link materializeDirectDomainOverTime} の主ループ）。`forced` は、直轄領の要る・要らないが片の途中で
- * 変わるとき（子が親を覆い尽くすようになる年）に、集約地物の子の並びを揃えるために割る年。純粋。
+ * 子が居るあいだは、顔ぶれ・形・名前が変わる年でも **割らない**（B190。親の錨を割ると、利用者が置いていない錨が親の
+ * 時間軸に増える。下位領域は下位領域の側の所属で決まるので、親の記録は顔ぶれで変わらない）。直轄領の形が変わる年は
+ * 直轄領の区間だけを割る（{@link tryMaterializeDirectDomainOverTime} の主ループ）。純粋。
  */
-function splitLeafAtChildSetChanges<P extends HistoriesHolder>(
+function splitLeafWhereChildrenComeAndGo<P extends HistoriesHolder>(
   project: P,
   targetId: FeatureId,
   excludeId: FeatureId | undefined,
   candidates: readonly TimePoint[],
-  forced: readonly TimePoint[],
   calendar: Calendar,
   inScope: (entry: AnchorEntry) => boolean,
 ): P {
-  const boundaries: TimePoint[] = [...forced];
-  // 比べるのは「`targetId` を上位領域と書いている地物」の集合。親の居ない年（親より前から居る子。修復の入力）でも
-  // 子を数え、親が現れる年を集合の変化と読み違えない（GPT の審査）。
-  let previousKey = childSetKey([]);
+  const boundaries: TimePoint[] = [];
+  // 「`targetId` を上位領域と書いている地物」で見る。親の居ない年（親より前から居る子。修復の入力）でも子を数え、
+  // 親が現れる年を子の出入りと読み違えない（GPT の審査）。
+  let hadChild = false;
   for (const t of candidates) {
-    const key = childSetKey(directChildrenAt(project, targetId, excludeId, t, calendar).declaredChildIds);
-    if (key !== previousKey) boundaries.push(t);
-    previousKey = key;
+    const hasChild = directChildrenAt(project, targetId, excludeId, t, calendar).hasDeclaredChild;
+    if (hasChild !== hadChild) boundaries.push(t);
+    hadChild = hasChild;
   }
   if (boundaries.length === 0) return project;
   const isLeafHere = (entry: AnchorEntry): boolean => {
@@ -556,19 +548,6 @@ export function materializeDirectDomainOverTime<P extends HistoriesHolder>(
   return result.kind === 'materialized' ? result.project : input;
 }
 
-/**
- * {@link materializeDirectDomainOverTime} と同じ 1 本で、作り替えられなかったときに **どの年のどの段で**
- * 止まったかを返す（所属変更の確定が、断る文に年と地物の名前を入れるのに使う）。
- */
-export function tryMaterializeDirectDomainOverTime<P extends HistoriesHolder>(
-  input: P,
-  targetId: FeatureId,
-  calendar: Calendar,
-  options: MaterializeOverTimeOptions = {},
-): MaterializeOverTimeResult<P> {
-  return materializeWithForcedSplits(input, targetId, calendar, options, []);
-}
-
 /** 使い回す直轄領の 1 本の記録と、その始まり。 */
 interface ReusedRecord {
   readonly start: TimePoint;
@@ -586,16 +565,14 @@ interface BuiltInterval {
 }
 
 /**
- * {@link materializeDirectDomainOverTime} の本体。`forced` は親の錨を追加で割る年（直轄領の要る・要らないが
- * 片の途中で変わるときだけ、その年を足してやり直す。足す年は入力の候補の年から取る有限個で、既に足した年では
- * やり直さないので、必ず止まる）。
+ * {@link materializeDirectDomainOverTime} と同じ 1 本で、作り替えられなかったときに **どの年のどの段で**
+ * 止まったかを返す（所属変更の確定が、断る文に年と地物の名前を入れるのに使う）。
  */
-function materializeWithForcedSplits<P extends HistoriesHolder>(
+export function tryMaterializeDirectDomainOverTime<P extends HistoriesHolder>(
   input: P,
   targetId: FeatureId,
   calendar: Calendar,
-  options: MaterializeOverTimeOptions,
-  forced: readonly TimePoint[],
+  options: MaterializeOverTimeOptions = {},
 ): MaterializeOverTimeResult<P> {
   // 使い回すのは、使い回してよい系列だけ（`staysDirectDomainOf`）。
   // 名指しされた系列も、渡した記録でもう一度確かめる。
@@ -647,7 +624,7 @@ function materializeWithForcedSplits<P extends HistoriesHolder>(
     );
   };
 
-  // 子の記録の境目の年のうち、子の集合が変わる年で親の錨を割る（B190）。
+  // 子の記録の境目の年のうち、子の居る・居ないが変わる年で親の錨を割る（B190）。
   const candidates = childBoundaryCandidates(input, targetId, calendar);
   const subCandidates = sortUniqueTimes([...candidates, ...reusedChangeStarts], calendar);
   const notBefore = options.notBefore;
@@ -657,7 +634,7 @@ function materializeWithForcedSplits<P extends HistoriesHolder>(
     within.some((iv) => intervalsOverlap(start, end, iv.start, iv.end, calendar));
   const inScope = (entry: AnchorEntry): boolean =>
     (notBefore === undefined || compare(entry.start, notBefore, calendar) >= 0) && overlapsWithin(entry.start, entry.end);
-  const project = splitLeafAtChildSetChanges(input, targetId, reusedId, candidates, forced, calendar, inScope);
+  const project = splitLeafWhereChildrenComeAndGo(input, targetId, reusedId, candidates, calendar, inScope);
 
   const mint = deterministicMint(project, options.avoidIds);
   // 1 つの末端につき直轄領の id は 1 つ（どの錨でも同じ id）。
@@ -689,8 +666,6 @@ function materializeWithForcedSplits<P extends HistoriesHolder>(
   const intervals: DirectDomainInterval[] = [];
   /** 作り替えた全部の区間（直轄領の要らない区間も含む）。使い回す直轄領の古い区間をここで抜く。 */
   const replaced: TimeInterval[] = [];
-  /** 直轄領の要る・要らないが片の途中で変わった年（親の錨をここで割ってやり直す）。 */
-  const extraForced: TimePoint[] = [];
   /** 作り替えた区間ごとの、作り替える前の `targetId` の土地。最後に、作り替えた後の土地と比べる。 */
   const landsBefore: LandBefore<P>[] = [];
 
@@ -708,7 +683,7 @@ function materializeWithForcedSplits<P extends HistoriesHolder>(
       if (first.childIds.length === 0) continue; // この錨では子を持たない。
 
       // 直轄領の区間は、親のこの片の中で **子の形が変わる年** でさらに割る（吸着先と一緒に動いて広がった子と、
-      // 描いた年の形で作った直轄領が重ならないように。B154・B190）。集合は片の中では変わらない（上で割った）。
+      // 描いた年の形で作った直轄領が重ならないように。B154・B190）。
       // 使い回す直轄領が名前・色などを変えた年でも割る（`reusedChangeStarts`）。
       const subStarts: TimePoint[] = [entry.start];
       let previousKey = childShapeKey(targetId, first);
@@ -721,7 +696,6 @@ function materializeWithForcedSplits<P extends HistoriesHolder>(
       }
 
       let promoted: Feature | undefined;
-      let firstKind: 'domain' | 'empty' | undefined;
       const built: BuiltInterval[] = [];
       for (let si = 0; si < subStarts.length; si += 1) {
         const atTime = subStarts[si]!;
@@ -755,7 +729,6 @@ function materializeWithForcedSplits<P extends HistoriesHolder>(
 
         let directDomain: LeafFeature | undefined;
         let newVertices: readonly Vertex[] = [];
-        let promotedChildIds: readonly FeatureId[] = childIds;
         if (result.kind === 'domain') {
           for (const v of result.newVertices) {
             if (!mintedIds.delete(v.id)) continue;
@@ -779,22 +752,12 @@ function materializeWithForcedSplits<P extends HistoriesHolder>(
             ...(namedByUser ? { directDomainNamedByUser: true as const } : {}),
           });
           newVertices = result.newVertices;
-          promotedChildIds = [...childIds, ddId];
         }
-        // result.kind === 'empty' → 子が親を覆い尽くす → 直轄領の要らない集約地物。
-
-        const promotedHere = promoteFeature(leaf, promotedChildIds);
+        // result.kind === 'empty' → 子が親を覆い尽くす → この区間には直轄領が要らない。
 
         landsBefore.push({ at: atTime, land: landBefore, failed: (stage) => failed(stage, leaf) });
 
-        // 片の中で直轄領の要る・要らないや子の顔ぶれが変わったら、集約地物の子の並びが 1 本の錨では表せない。
-        // その年で親の錨も割ってやり直す。
-        if (si === 0) {
-          promoted = promotedHere;
-          firstKind = result.kind;
-        } else if (result.kind !== firstKind || childSetKey(childIds) !== childSetKey(first.childIds)) {
-          extraForced.push(atTime);
-        }
+        if (si === 0) promoted = toShapelessAggregate(leaf);
         built.push({ start: atTime, end: subEnd, directDomain, vertices: newVertices });
       }
       if (promoted === undefined) {
@@ -810,11 +773,6 @@ function materializeWithForcedSplits<P extends HistoriesHolder>(
         intervals.push({ start: b.start, end: b.end, directDomain: b.directDomain, vertices: b.vertices });
       }
     }
-  }
-
-  const newForced = extraForced.filter((t) => !includesTime(forced, t, calendar));
-  if (newForced.length > 0) {
-    return materializeWithForcedSplits(input, targetId, calendar, options, [...forced, ...newForced]);
   }
 
   if (promotions.length === 0) return { kind: 'no-children' }; // どの錨でも子を持つ末端ではなかった。

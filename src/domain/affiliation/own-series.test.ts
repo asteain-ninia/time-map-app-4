@@ -76,7 +76,7 @@ function realShape(second: 'none' | 'rename' | 'same'): readonly FeatureHistory[
   const a = leafTile('a', 0, 0, 10, 10, 'agg');
   const b = leafTile('b', 10, 0, 10, 10, 'agg');
   const c = leafTile('c', 20, 0, 10, 10, 'agg');
-  const agg = aggregate('agg', ['a', 'b', 'c']);
+  const agg = aggregate('agg');
   const x = leafTile('X', 100, 0, 10, 10);
   const z = leafTile('Z', 200, 0, 10, 10);
   const vertices = [...a.vertices, ...b.vertices, ...c.vertices];
@@ -142,8 +142,8 @@ describe('liftRecordsToOwnSeries — 実データの形', () => {
   it('下位領域が途中で居なくなる年は、写しに終わりを打つ（途切れを残す）', () => {
     const a = leafTile('a', 0, 0, 10, 10, 'agg');
     const b = leafTile('b', 10, 0, 10, 10, 'agg');
-    const agg = aggregate('agg', ['a', 'b']);
-    const aggOnlyA = aggregate('agg', ['a']);
+    const agg = aggregate('agg');
+    const aggOnlyA = aggregate('agg');
     const before: FeatureHistory[] = [
       {
         featureId: fid('agg'),
@@ -162,8 +162,8 @@ describe('liftRecordsToOwnSeries — 実データの形', () => {
     expect(ownB.series.entries[0]!.end?.year).toBe(1200);
     expect(recordAt(histories, 'b', 1300)).toBeUndefined();
     expect(startsOf(historyOf(histories, 'a'))).toEqual([1000]);
-    // 集約地物は 1200 年と 1400 年に下位領域の一覧が変わったので、残る。
-    expect(startsOf(historyOf(histories, 'agg'))).toEqual([1000, 1200, 1400]);
+    // 下位領域の出入りは集約地物の記録に入らないので、集約地物は 1200 年にも 1400 年にも変わっていない。
+    expect(startsOf(historyOf(histories, 'agg'))).toEqual([1000]);
   });
 });
 

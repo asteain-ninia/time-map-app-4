@@ -1,11 +1,11 @@
-// どの年の錨にも居ない地物と、その地物への参照（上位領域としての所属と、集約地物の下位領域の一覧の載り）を扱う純関数。
+// どの年の錨にも居ない地物と、その地物への参照（上位領域としての所属）を扱う純関数。
 // 確定の後の掃除は {@link scrubReferencesToVanished}。
 //
 // 読み込みの検査（`persistence/consistency.ts`）と、確定の側（存続期間の編集 `interval-edit.ts` など）の両方から引く。
 
 import { createAnchorSnapshot } from '../anchor';
 import { withEntrySnapshot, type AnchorEntry } from '../anchor-series';
-import { FEATURE_KIND, withAggregateChildIds, withVanishedParentDetached, type Feature } from '../feature';
+import { withVanishedParentDetached, type Feature } from '../feature';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
@@ -27,26 +27,16 @@ export function featureIdsInAnyAnchor(histories: readonly FeatureHistory[]): Rea
 }
 
 /**
- * 消えた地物 `removed` への参照を、1 つの地物から両方向とも外す（教訓 5.21）。消えた地物を指す親を外し（直轄領なら
- * 直轄領の印も外す。B349。{@link withVanishedParentDetached}）、集約地物の下位領域の一覧からも消えた地物を外す。
+ * 消えた地物 `removed` を指す所属を、1 つの地物から外す（教訓 5.21）。直轄領なら
+ * 直轄領の印も外す（B349。{@link withVanishedParentDetached}）。
  * 変わらなければ同じ参照を返す。全部の年からの削除（`deletion/bundle.ts`）と {@link scrubReferences} が通る
  * 1 本（教訓 §5.44）。純粋。
  */
 export function scrubFeatureReferences(feature: Feature, removed: ReadonlySet<FeatureId>): Feature {
-  let next = feature;
-  if (next.parentId !== undefined && removed.has(next.parentId)) {
-    next = withVanishedParentDetached(next);
-  }
-  if (next.kind === FEATURE_KIND.Aggregate) {
-    const kept = next.childIds.filter((cid) => !removed.has(cid));
-    if (kept.length !== next.childIds.length) {
-      next = withAggregateChildIds(next, kept);
-    }
-  }
-  return next;
+  return feature.parentId !== undefined && removed.has(feature.parentId) ? withVanishedParentDetached(feature) : feature;
 }
 
-/** 消えた地物への参照を、残る地物から両方向とも外す（{@link scrubFeatureReferences}）。純粋。 */
+/** 消えた地物への参照を、残る地物から外す（{@link scrubFeatureReferences}）。純粋。 */
 export function scrubReferences(
   features: readonly Feature[],
   removed: ReadonlySet<FeatureId>,
@@ -71,8 +61,8 @@ function candidatesOfVanish(
 
 /**
  * 確定の前（`before`）にはどこかの年の錨に居て、確定の後（`after`）にはどの年の錨にも居ない地物への参照を、
- * `after` の全部の記録から外す（{@link scrubReferences}）。その地物を指す所属は外れ（その記録は最上位になる）、
- * 集約地物の下位領域の一覧からも外れる。消えた地物の直轄領は、印も外れてふつうの面になる（B349）。その地物が集約地物で
+ * `after` の全部の記録から外す（{@link scrubReferences}）。その地物を指す所属は外れる（その記録は最上位になる）。
+ * 消えた地物の直轄領は、印も外れてふつうの面になる（B349）。その地物が集約地物で
  * なかった年の直轄領の記録は、存在しなかった年に面が現れないように、先に切る（{@link cutDormantDirectDomainRecords}）。
  *
  * 上位領域がその年に存在しないだけなら、記録は上位領域を指したまま残り、読む側がその年は最上位と読む（B191。

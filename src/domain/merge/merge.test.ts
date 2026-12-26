@@ -35,6 +35,7 @@ import {
 import { MSG_MERGE_TOO_FEW, MSG_MERGE_NOT_PRESENT } from './messages';
 import { agg, fid, makeIdPorts, rectLeaf, storeOf, featuresOf, COLOR } from './fixtures';
 import { createBasicAttributes } from '../attributes';
+import { childIdsIn } from '../hierarchy/fixtures-existence';
 
 function proposalOf(r: ReturnType<typeof buildMergeProposal>): MergeProposal {
   if (r.status !== MERGE_STATUS.Proposal) throw new Error(`expected proposal, got ${JSON.stringify(r)}`);
@@ -46,7 +47,7 @@ describe('U30 種別判定 (FR-51, 教訓 5.6)', () => {
     const a = rectLeaf('a', 0, 0, 10, 10);
     const b = rectLeaf('b', 10, 0, 20, 10);
     const child = rectLeaf('child', 0, 0, 5, 5, 0, 100, fid('agg1'));
-    const aggregate = agg('agg1', ['child']);
+    const aggregate = agg('agg1');
     const features = featuresOf([a, b, child], [aggregate]);
     const forest = buildForest(features);
 
@@ -93,8 +94,8 @@ describe('受け入れ基準 1: 集約のみ結合', () => {
   it('2 集約を結合すると下位平坦化統合した 1 集約が新規生成、下位は同一性保持・上位付け替え、元集約は同一性終了', () => {
     const c1 = rectLeaf('c1', 0, 0, 5, 5, 0, 100, fid('A'));
     const c2 = rectLeaf('c2', 5, 0, 10, 5, 0, 100, fid('B'));
-    const A = agg('A', ['c1']);
-    const B = agg('B', ['c2']);
+    const A = agg('A');
+    const B = agg('B');
     const features = featuresOf([c1, c2], [A, B]);
     const vertices = storeOf(c1, c2);
     const r = buildMergeProposal({
@@ -125,10 +126,7 @@ describe('受け入れ基準 1: 集約のみ結合', () => {
     expect(c2Next?.parentId).toBe(p.resultFeatureId);
     expect(p.survivedTouchedIds).toContain(fid('c1'));
     expect(p.survivedTouchedIds).toContain(fid('c2'));
-    // 結果集約の childIds が同期されている。
-    if (result?.kind === 'aggregate') {
-      expect([...result.childIds].sort()).toEqual([fid('c1'), fid('c2')].sort());
-    }
+    expect(childIdsIn(p.nextFeatures, p.resultFeatureId)).toEqual([fid('c1'), fid('c2')]);
   });
 });
 
@@ -136,7 +134,7 @@ describe('受け入れ基準 1: 混在結合', () => {
   it('末端+集約を結合すると集約の下位に末端を加えた 1 集約が新規生成、加えた末端は同一性継続', () => {
     const child = rectLeaf('child', 0, 0, 5, 5, 0, 100, fid('A'));
     const leaf = rectLeaf('leaf', 5, 0, 10, 5);
-    const A = agg('A', ['child']);
+    const A = agg('A');
     const features = featuresOf([child, leaf], [A]);
     const vertices = storeOf(child, leaf);
     const r = buildMergeProposal({
@@ -162,10 +160,7 @@ describe('受け入れ基準 1: 混在結合', () => {
     // child も継続し結果集約へ付け替え。
     const childNext = p.nextFeatures.find((f) => f.id === fid('child'));
     expect(childNext?.parentId).toBe(p.resultFeatureId);
-    const result = p.nextFeatures.find((f) => f.id === p.resultFeatureId);
-    if (result?.kind === 'aggregate') {
-      expect([...result.childIds].sort()).toEqual([fid('child'), fid('leaf')].sort());
-    }
+    expect(childIdsIn(p.nextFeatures, p.resultFeatureId)).toEqual([fid('child'), fid('leaf')]);
   });
 });
 
@@ -173,7 +168,7 @@ describe('受け入れ基準 2: 上位領域・プロパティ決定 (FR-52)', (
   it('上位領域 3 択 (既存/新規/親なし) を受理する', () => {
     const a = rectLeaf('a', 0, 0, 10, 10);
     const b = rectLeaf('b', 10, 0, 20, 10);
-    const top = agg('top', [], 0, 100);
+    const top = agg('top', 0, 100);
     const features = featuresOf([a, b], [top]);
     const vertices = storeOf(a, b);
     const base = {
@@ -250,12 +245,12 @@ describe('受け入れ基準 2: 上位領域・プロパティ決定 (FR-52)', (
 
   it('親候補列挙は結合対象とその下位を除外し、切り口に居る候補を飾りの年で隠さない', () => {
     const child = rectLeaf('child', 0, 0, 5, 5, 0, 100, fid('A'));
-    const A = agg('A', ['child']);
+    const A = agg('A');
     const b = rectLeaf('b', 10, 0, 20, 10, 0, 100);
-    const top = agg('top', [], 0, 100);
+    const top = agg('top', 0, 100);
     // 飾りの開始年／終了年が結合対象と重ならない集約地物。切り口 (features) に居るので
     // その時間に存在する ―― 候補から隠してはいけない (B135: 飾りの年は読まない)。
-    const odd = agg('odd', [], -500, -400);
+    const odd = agg('odd', -500, -400);
     const features = featuresOf([child, b], [A, top, odd]);
 
     const candidates = allowedMergeParentCandidates(features, [fid('A'), fid('b')]);
@@ -308,7 +303,7 @@ describe('受け入れ基準 3: 事前条件 (開始前・確定前 同一述語
 
   it('縦方向 (上位下位) 関係にある対象は VerticalRelation で拒否', () => {
     const child = rectLeaf('child', 0, 0, 5, 5, 0, 100, fid('A'));
-    const A = agg('A', ['child']);
+    const A = agg('A');
     const features = featuresOf([child], [A]);
     const v = validateMergePreconditions(features, [fid('A'), fid('child')]);
     expect(v.ok).toBe(false);
@@ -358,8 +353,8 @@ describe('受け入れ基準 3: 事前条件 (開始前・確定前 同一述語
 
   it('縦方向関係判定は循環参照を含む壊れたデータでも有限終了する (教訓 5.28)', () => {
     // A→B→A の循環 (parentId が相互参照)。
-    const A = agg('A', ['B'], 0, 100, fid('B'));
-    const B = agg('B', ['A'], 0, 100, fid('A'));
+    const A = agg('A', 0, 100, fid('B'));
+    const B = agg('B', 0, 100, fid('A'));
     const c = rectLeaf('c', 0, 0, 5, 5);
     const features = featuresOf([c], [A, B]);
     // 無限ループせず判定が返ること (結果値は問わない)。

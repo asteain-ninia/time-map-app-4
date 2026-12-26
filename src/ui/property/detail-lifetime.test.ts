@@ -27,8 +27,8 @@ function subRegionWithOwnSeries(): DomainProject {
         featureId: fid('agg'),
         series: {
           entries: [
-            { anchor: anchorOf('agg-1000', [aggregate('agg', ['a', 'b'])], []), start: timePointYear(1000), end: timePointYear(2000) },
-            { anchor: anchorOf('agg-2000', [aggregate('agg', ['b'])], []), start: timePointYear(2000), end: null },
+            { anchor: anchorOf('agg-1000', [aggregate('agg')], []), start: timePointYear(1000), end: timePointYear(2000) },
+            { anchor: anchorOf('agg-2000', [aggregate('agg')], []), start: timePointYear(2000), end: null },
           ],
         },
       },

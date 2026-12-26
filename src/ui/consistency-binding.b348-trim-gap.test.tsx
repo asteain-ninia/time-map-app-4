@@ -93,7 +93,6 @@ const aggregateP = () =>
     asFeatureId('P'),
     createBasicAttributes('P', 0, 9999),
     COLOR,
-    FOUR.map(([id]) => asFeatureId(id)),
   );
 
 /**
@@ -252,7 +251,7 @@ describe('B348: 描いた面を優先して下位領域を削ると、集約地�
     const children = [tile('A', box(0, 10, 0, 10), 'P'), tile('D', box(0, 10, 10, 20), 'P'), tile('E', box(10, 20, 10, 20), 'P')];
     const early = tile('B', box(10, 20, 8, 10), 'P');
     const late = tile('B', box(10, 20, 0, 10), 'P');
-    const p = createAggregateFeature(asFeatureId('P'), createBasicAttributes('P', 0, 9999), COLOR, ['A', 'B', 'D', 'E'].map(asFeatureId));
+    const p = createAggregateFeature(asFeatureId('P'), createBasicAttributes('P', 0, 9999), COLOR);
     const root = project([
       history('P', [p], []),
       ...children.map((c) => history(String(c.feature.id), [c.feature], c.vertices)),

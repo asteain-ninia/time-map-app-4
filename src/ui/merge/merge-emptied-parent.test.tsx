@@ -42,6 +42,7 @@ import { createVertexStore, type Vertex } from '../../domain/vertex';
 import { createLiveMergeBinding } from '../consistency-binding';
 import { REPARENT_STRINGS } from '../reparent/strings';
 import { mergeEmptiedNotice } from './merge-emptied-notice';
+import { childIdsIn } from '../../domain/hierarchy/fixtures-existence';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -82,11 +83,11 @@ const y1 = leafTile('Y1', 10, 0, 10, 10, 'Y', [x1, c2]);
 /** 連合 F ＞ 国 A ＞ 州 X ＞ 郡 X1 と、国 B（郡 C・C2）。`replace` は差し替える系列、`later` は足す系列。 */
 function union(replace: readonly FeatureHistory[] = [], later: readonly FeatureHistory[] = []): DomainProject {
   const base = [
-    own('F', [[0, aggregate('F', ['A']), []]]),
-    own('A', [[0, aggregate('A', ['X'], 'F'), []]]),
-    own('X', [[0, aggregate('X', ['X1'], 'A'), []]]),
+    own('F', [[0, aggregate('F'), []]]),
+    own('A', [[0, aggregate('A', 'F'), []]]),
+    own('X', [[0, aggregate('X', 'A'), []]]),
     own('X1', [[0, x1.feature, x1.vertices]]),
-    own('B', [[0, aggregate('B', ['C', 'C2']), []]]),
+    own('B', [[0, aggregate('B'), []]]),
     own('C', [[0, c.feature, c.vertices]]),
     own('C2', [[0, c2.feature, c2.vertices]]),
   ];
@@ -99,12 +100,12 @@ function union(replace: readonly FeatureHistory[] = [], later: readonly FeatureH
 /** 連合 F ＞ 国 A ＞ 州 X ＞ 郡 X1 と、国 B（郡 C2・州 Y ＞ 郡 Y1）。 */
 function unionWithProvinceY(): DomainProject {
   return project([
-    own('F', [[0, aggregate('F', ['A']), []]]),
-    own('A', [[0, aggregate('A', ['X'], 'F'), []]]),
-    own('X', [[0, aggregate('X', ['X1'], 'A'), []]]),
+    own('F', [[0, aggregate('F'), []]]),
+    own('A', [[0, aggregate('A', 'F'), []]]),
+    own('X', [[0, aggregate('X', 'A'), []]]),
     own('X1', [[0, x1.feature, x1.vertices]]),
-    own('B', [[0, aggregate('B', ['C2', 'Y']), []]]),
-    own('Y', [[0, aggregate('Y', ['Y1'], 'B'), []]]),
+    own('B', [[0, aggregate('B'), []]]),
+    own('Y', [[0, aggregate('Y', 'B'), []]]),
     own('Y1', [[0, y1.feature, y1.vertices]]),
     own('C2', [[0, c2.feature, c2.vertices]]),
   ]);
@@ -214,8 +215,8 @@ describe('結ぶ: 下位領域を全て失った上位領域は、下位領域�
     const root = union(
       [
         own('X', [
-          [0, aggregate('X', ['X1'], 'A'), []],
-          [3400, aggregate('X', ['D', 'X1'], 'A'), []],
+          [0, aggregate('X', 'A'), []],
+          [3400, aggregate('X', 'A'), []],
         ]),
       ],
       [own('D', [[3400, d.feature, d.vertices]])],
@@ -332,26 +333,26 @@ function provinceMovesToY(withX2: boolean): DomainProject {
   const d = leafTile('D', 10, 0, 10, 10, 'Y', [x1]);
   const xRecords: Array<readonly [number, number | null, Feature, readonly Vertex[]]> = withX2
     ? [
-        [0, null, aggregate('X', ['X1', 'X2'], 'A'), []],
-        [3300, null, aggregate('X', ['X1'], 'A'), []],
-        [3400, null, aggregate('X', ['X1'], 'Y'), []],
+        [0, null, aggregate('X', 'A'), []],
+        [3300, null, aggregate('X', 'A'), []],
+        [3400, null, aggregate('X', 'Y'), []],
       ]
     : [
-        [0, null, aggregate('X', ['X1'], 'A'), []],
-        [3400, null, aggregate('X', ['X1'], 'Y'), []],
+        [0, null, aggregate('X', 'A'), []],
+        [3400, null, aggregate('X', 'Y'), []],
       ];
   return project([
     ownWithEnds('A', [
-      [0, null, aggregate('A', ['A2', 'X']), []],
-      [3400, null, aggregate('A', ['A2']), []],
+      [0, null, aggregate('A'), []],
+      [3400, null, aggregate('A'), []],
     ]),
     ownWithEnds('A2', [[0, null, a2.feature, a2.vertices]]),
     ownWithEnds('X', xRecords),
     ownWithEnds('X1', [[0, null, x1.feature, x1.vertices]]),
     ...(withX2 ? [ownWithEnds('X2', [[0, 3300, x2.feature, x2.vertices]])] : []),
     ownWithEnds('Y', [
-      [0, null, aggregate('Y', ['D']), []],
-      [3400, null, aggregate('Y', ['X']), []],
+      [0, null, aggregate('Y'), []],
+      [3400, null, aggregate('Y'), []],
     ]),
     ownWithEnds('D', [[0, 3400, d.feature, d.vertices]]),
   ]);
@@ -400,12 +401,12 @@ function provinceReturnsUnderP(dYear = 3300): DomainProject {
   const d = leafTile('D', 0, 40, 10, 10, 'X');
   return project([
     ownWithEnds('P', [
-      [0, null, aggregate('P', ['X', 'C', 'E']), []],
-      [3400, null, aggregate('P', ['X', 'C', 'E']), []],
+      [0, null, aggregate('P'), []],
+      [3400, null, aggregate('P'), []],
     ]),
     ownWithEnds('X', [
-      [0, null, aggregate('X', ['X1'], 'P'), []],
-      [dYear, null, aggregate('X', ['X1', 'D'], 'P'), []],
+      [0, null, aggregate('X', 'P'), []],
+      [dYear, null, aggregate('X', 'P'), []],
     ]),
     ownWithEnds('X1', [[0, null, x1.feature, x1.vertices]]),
     ownWithEnds('C', [[0, null, cP.feature, cP.vertices]]),
@@ -414,12 +415,10 @@ function provinceReturnsUnderP(dYear = 3300): DomainProject {
   ]);
 }
 
-/** `root` の `year` 年の、集約地物 `id` の子の並び（並びの順は問わないので並べ替える）。 */
-/** その年に存在する下位領域。上位領域の記録の一覧には、その年に存在しない地物も載る。 */
+/** その年に存在する下位領域（並べ替え済み）。 */
 function childIdsAt(root: DomainProject, id: string, year: number): string[] {
   const at = byIdAt(root, year);
-  const f = at.get(id);
-  return f?.kind === 'aggregate' ? f.childIds.map(String).filter((child) => at.has(child)).sort() : [];
+  return at.get(id)?.kind === 'aggregate' ? childIdsIn([...at.values()], fid(id)).map(String).sort() : [];
 }
 
 describe('結ぶ: 居ない区間を切った上位領域の上位領域は、その区間の分だけ子の並びを揃える', () => {
@@ -459,12 +458,12 @@ describe('結ぶ: 居ない区間を切った上位領域の上位領域は、�
     const d = leafTile('D', 0, 40, 10, 10, 'X');
     const root = project([
       ownWithEnds('A', [
-        [0, null, aggregate('A', ['X']), []],
-        [3300, null, aggregate('A', ['X', 'G']), []],
+        [0, null, aggregate('A'), []],
+        [3300, null, aggregate('A'), []],
       ]),
       ownWithEnds('X', [
-        [0, null, aggregate('X', ['X1'], 'A'), []],
-        [3400, null, aggregate('X', ['X1', 'D'], 'A'), []],
+        [0, null, aggregate('X', 'A'), []],
+        [3400, null, aggregate('X', 'A'), []],
       ]),
       ownWithEnds('X1', [[0, null, x1.feature, x1.vertices]]),
       ownWithEnds('C', [[0, null, cTop.feature, cTop.vertices]]),
@@ -492,16 +491,16 @@ describe('結ぶ: 結ぶ対象の元の上位領域は、確定の前にその�
     const d = leafTile('D', 0, 40, 10, 10, 'X');
     const x1Top = leafTile('X1', 0, 0, 10, 10, 'X');
     const root = project([
-      ownWithEnds('F', [[0, null, aggregate('F', ['A', 'C']), []]]),
+      ownWithEnds('F', [[0, null, aggregate('F'), []]]),
       ownWithEnds('A', [
-        [0, null, aggregate('A', ['G'], 'F'), []],
-        [3300, null, aggregate('A', ['X'], 'F'), []],
+        [0, null, aggregate('A', 'F'), []],
+        [3300, null, aggregate('A', 'F'), []],
       ]),
       ownWithEnds('G', [[0, 3300, g.feature, g.vertices]]),
       ownWithEnds('X', [
-        [0, null, aggregate('X', ['X1']), []],
-        [3300, null, aggregate('X', ['X1'], 'A'), []],
-        [3400, null, aggregate('X', ['X1', 'D'], 'A'), []],
+        [0, null, aggregate('X'), []],
+        [3300, null, aggregate('X', 'A'), []],
+        [3400, null, aggregate('X', 'A'), []],
       ]),
       ownWithEnds('X1', [[0, null, x1Top.feature, x1Top.vertices]]),
       ownWithEnds('C', [[0, null, cF.feature, cF.vertices]]),
@@ -605,8 +604,8 @@ describe('結ぶの板の予告: 自動で消える上位領域と再び現れ�
     const root = union(
       [
         own('X', [
-          [0, aggregate('X', ['X1'], 'A'), []],
-          [3400, aggregate('X', ['D', 'X1'], 'A'), []],
+          [0, aggregate('X', 'A'), []],
+          [3400, aggregate('X', 'A'), []],
         ]),
       ],
       [own('D', [[3400, d.feature, d.vertices]])],
@@ -647,8 +646,8 @@ describe('結ぶの板の予告: 自動で消える上位領域と再び現れ�
     const d = leafTile('D', 0, 40, 10, 10, 'X');
     const cTop = leafTile('C', 10, 0, 10, 10, undefined, [x1]);
     const root = project([
-      own('P', [[0, aggregate('P', ['X', 'E']), []]]),
-      own('X', [[0, aggregate('X', ['X1'], 'P'), []], [3500, aggregate('X', ['D'], 'P'), []]]),
+      own('P', [[0, aggregate('P'), []]]),
+      own('X', [[0, aggregate('X', 'P'), []], [3500, aggregate('X', 'P'), []]]),
       own('X1', [[0, x1.feature, x1.vertices]]),
       {
         featureId: fid('E'),
@@ -668,7 +667,7 @@ describe('結ぶの板の予告: 自動で消える上位領域と再び現れ�
 
   it('もともと下位領域を持たない集約地物の記録には触らず、予告でも言わない', () => {
     // 集約地物 H は下位領域を 1 件も持たない（前からどの年にも存在しない記録）。
-    const root = union([], [own('H', [[0, aggregate('H', []), []]])]);
+    const root = union([], [own('H', [[0, aggregate('H'), []]])]);
     expect(mergeEmptiedNotice(root.histories, featuresAt(root, 3200), targets, fid('B'), Y(3200), calendar)).toEqual([
       REPARENT_STRINGS.previewAutoRemoved('agg-X・agg-A・agg-F', 'この年'),
     ]);
@@ -695,7 +694,7 @@ function unionSharingPWithMovedC(): DomainProject {
         createAnchorEntry(
           anchorOf(
             'anc-F-0',
-            [aggregate('F', ['P', 'H']), aggregate('P', ['C', 'E'], 'F'), cP.feature, e.feature, h.feature],
+            [aggregate('F'), aggregate('P', 'F'), cP.feature, e.feature, h.feature],
             [...cP.vertices, ...e.vertices, ...h.vertices],
           ),
           Y(0),
@@ -754,7 +753,7 @@ describe('結ぶ: 結ぶ対象の元の上位領域（連合 F の下の国 P）
           createAnchorEntry(
             anchorOf(
               'anc-F-0',
-              [aggregate('F', ['P', 'H']), aggregate('P', ['C', 'E'], 'F'), e.feature, h.feature],
+              [aggregate('F'), aggregate('P', 'F'), e.feature, h.feature],
               [...e.vertices, ...h.vertices],
             ),
             Y(0),
@@ -796,7 +795,7 @@ describe('結ぶ: 結ぶ対象の元の上位領域（連合 F の下の国 P）
       series: {
         entries: [
           createAnchorEntry(
-            anchorOf('anc-F-0', [aggregate('F', ['P', 'X']), aggregate('P', ['C', 'E'], 'F'), e.feature], e.vertices),
+            anchorOf('anc-F-0', [aggregate('F'), aggregate('P', 'F'), e.feature], e.vertices),
             Y(0),
             null,
           ),
@@ -805,7 +804,7 @@ describe('結ぶ: 結ぶ対象の元の上位領域（連合 F の下の国 P）
     };
     const drawn = project([
       shared,
-      own('X', [[0, aggregate('X', ['X1'], 'F'), []]]),
+      own('X', [[0, aggregate('X', 'F'), []]]),
       own('X1', [[0, x1.feature, x1.vertices]]),
       own('C', [[0, cP.feature, cP.vertices]]),
       own('D', [[0, d.feature, d.vertices]]),
@@ -857,7 +856,7 @@ describe('結合: 時間的飛び地の後に戻る結合の主体の、元の�
       series: {
         entries: [
           createAnchorEntry(
-            anchorOf('anc-F-0', [aggregate('F', ['P', 'X']), aggregate('P', ['C', 'E'], 'F'), e.feature], e.vertices),
+            anchorOf('anc-F-0', [aggregate('F'), aggregate('P', 'F'), e.feature], e.vertices),
             Y(0),
             null,
           ),
@@ -866,7 +865,7 @@ describe('結合: 時間的飛び地の後に戻る結合の主体の、元の�
     };
     const drawn = project([
       shared,
-      own('X', [[0, aggregate('X', ['X1'], 'F'), []]]),
+      own('X', [[0, aggregate('X', 'F'), []]]),
       own('X1', [[0, x1.feature, x1.vertices]]),
       own('C', [[0, cP.feature, cP.vertices]]),
       own('D', [[0, d.feature, d.vertices]]),
@@ -910,7 +909,7 @@ describe('結合: B246 の例 1（前の結合が割った錨を、次の結合�
       series: {
         entries: [
           createAnchorEntry(
-            anchorOf('anc-F-0', [aggregate('F', ['P']), aggregate('P', ['C', 'E', 'Y'], 'F'), e.feature], e.vertices),
+            anchorOf('anc-F-0', [aggregate('F'), aggregate('P', 'F'), e.feature], e.vertices),
             Y(0),
             null,
           ),

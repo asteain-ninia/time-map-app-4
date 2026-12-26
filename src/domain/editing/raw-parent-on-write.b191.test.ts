@@ -34,6 +34,8 @@ import { timePointYear } from '../time/time-point';
 import { applyEditProposal } from './apply-proposal';
 import { applyDrillProposal, applySplitProposal } from './apply-carve-proposal';
 import { createGeoParams } from '../geo/geo-params';
+import { childIdsIn } from '../hierarchy/fixtures-existence';
+import { recordedSliceAt } from '../hierarchy/existence';
 
 /** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */
 const KNIFE_TEST_GEO = createGeoParams(40075, 0);
@@ -137,8 +139,7 @@ describe('書く所は生の所属を写す（B191 の D8）', () => {
     expect(next.histories.find((h) => h.featureId === piece)?.series.entries.map((e) => e.start.year)).toEqual([
       B191_ABSENT_YEAR,
     ]);
-    const parentReturned = featureAt(next, B191_RETURNED_YEAR, B191_PARENT);
-    expect(parentReturned?.kind === FEATURE_KIND.Aggregate ? parentReturned.childIds : []).toContain(piece);
+    expect(childIdsIn(recordedSliceAt(next.histories, timePointYear(B191_RETURNED_YEAR), calendar).features, B191_PARENT)).toContain(piece);
     expect(checkConsistency(next, calendar).inconsistencies).toEqual([]);
   });
 
@@ -162,15 +163,14 @@ describe('書く所は生の所属を写す（B191 の D8）', () => {
     expect(proposal.inheritedParentId).toBe(B191_PARENT);
     expect(proposal.newFeature.parentId).toBe(B191_PARENT);
 
-    // 確定しても、新しい地物の錨は 1550 年の 1 本で所属は P（B191-3）。P が戻る年の一覧に載り、検査は何も言わない。
+    // 確定しても、新しい地物の錨は 1550 年の 1 本で所属は P（B191-3）。P が戻る年にはその下位領域に数えられ、検査は何も言わない。
     const next = applyDrillProposal(b191Root(), toDrillEditProposal(proposal, ABSENT), calendar);
     const id = proposal.newFeature.id;
     expect(featureAt(next, B191_ABSENT_YEAR, id)?.parentId).toBe(B191_PARENT);
     expect(next.histories.find((h) => h.featureId === id)?.series.entries.map((e) => e.start.year)).toEqual([
       B191_ABSENT_YEAR,
     ]);
-    const parentReturned = featureAt(next, B191_RETURNED_YEAR, B191_PARENT);
-    expect(parentReturned?.kind === FEATURE_KIND.Aggregate ? parentReturned.childIds : []).toContain(id);
+    expect(childIdsIn(recordedSliceAt(next.histories, timePointYear(B191_RETURNED_YEAR), calendar).features, B191_PARENT)).toContain(id);
     expect(checkConsistency(next, calendar).inconsistencies).toEqual([]);
   });
 });

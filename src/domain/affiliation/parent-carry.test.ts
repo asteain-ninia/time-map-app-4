@@ -52,7 +52,7 @@ function history(id: string, records: readonly { start: TimePoint; end: TimePoin
   return {
     featureId: fid(id),
     series: { entries: records.map(({ start, end, parent }, i) =>
-      createAnchorEntry(anchorOf(`${id}-${String(i)}`, [aggregate(id, [], parent)], []), start, end)) },
+      createAnchorEntry(anchorOf(`${id}-${String(i)}`, [aggregate(id, parent)], []), start, end)) },
   };
 }
 
@@ -153,11 +153,11 @@ describe('B247: 所属先の最初の時点を探す判定', () => {
         series: {
           entries: [
             createAnchorEntry(
-              anchorOf('x-0', [aggregate('X', []), aggregate('G', [], 'X')], []),
+              anchorOf('x-0', [aggregate('X'), aggregate('G', 'X')], []),
               timePointYear(0),
               timePointYear(10),
             ),
-            createAnchorEntry(anchorOf('x-1', [aggregate('X', [])], []), timePointYear(30), null),
+            createAnchorEntry(anchorOf('x-1', [aggregate('X')], []), timePointYear(30), null),
           ],
         },
       },
@@ -262,7 +262,7 @@ describe('B389: 形だけ無い期間を越えるかどうかを選ぶ（復活�
         featureId: fid('A'),
         series: {
           entries: [
-            createAnchorEntry(anchorOf('a-1500', [aggregate('A', ['C'])], []), timePointYear(1500), null),
+            createAnchorEntry(anchorOf('a-1500', [aggregate('A')], []), timePointYear(1500), null),
           ],
         },
       },
@@ -341,7 +341,7 @@ describe('変異検査で残った境目（parent-carry）', () => {
         series: {
           entries: [
             createAnchorEntry(
-              anchorOf(`x${String(i)}`, [aggregate(`X${String(i)}`, []), aggregate('G', [], span.parent)], []),
+              anchorOf(`x${String(i)}`, [aggregate(`X${String(i)}`), aggregate('G', span.parent)], []),
               timePointYear(span.start),
               timePointYear(span.end),
             ),
@@ -387,7 +387,7 @@ describe('変異検査で残った境目（parent-carry）', () => {
         series: {
           entries: [
             createAnchorEntry(
-              anchorOf('x0', [aggregate('X0', []), aggregate('G', [], 'X')], []),
+              anchorOf('x0', [aggregate('X0'), aggregate('G', 'X')], []),
               timePointYear(0),
               timePointYear(10),
             ),
@@ -399,7 +399,7 @@ describe('変異検査で残った境目（parent-carry）', () => {
         series: {
           entries: [
             createAnchorEntry(
-              anchorOf('x1', [aggregate('X1', []), aggregate('G', [], 'A')], []),
+              anchorOf('x1', [aggregate('X1'), aggregate('G', 'A')], []),
               timePointYear(0),
               timePointYear(20),
             ),
@@ -421,7 +421,7 @@ describe('変異検査で残った境目（parent-carry）', () => {
         series: {
           entries: [
             createAnchorEntry(
-              anchorOf('x0', [aggregate('X0', []), aggregate('G', [], 'X')], []),
+              anchorOf('x0', [aggregate('X0'), aggregate('G', 'X')], []),
               timePointYear(0),
               timePointYear(10),
             ),
@@ -549,7 +549,7 @@ describe('変異検査で残った境目（parent-carry）', () => {
         featureId: fid('X'),
         series: {
           entries: [
-            createAnchorEntry(anchorOf('x-1000', [aggregate('X', []), tile.feature], tile.vertices), timePointYear(1000), null),
+            createAnchorEntry(anchorOf('x-1000', [aggregate('X'), tile.feature], tile.vertices), timePointYear(1000), null),
           ],
         },
       },
@@ -574,8 +574,8 @@ describe('変異検査で残った境目（parent-carry）', () => {
         featureId: fid('B'),
         series: {
           entries: [
-            createAnchorEntry(anchorOf('b-1500', [aggregate('B', ['D'])], []), timePointYear(1500), timePointYear(1700)),
-            createAnchorEntry(anchorOf('b-1900', [aggregate('B', ['D'])], []), timePointYear(1900), null),
+            createAnchorEntry(anchorOf('b-1500', [aggregate('B')], []), timePointYear(1500), timePointYear(1700)),
+            createAnchorEntry(anchorOf('b-1900', [aggregate('B')], []), timePointYear(1900), null),
           ],
         },
       },
@@ -629,7 +629,7 @@ describe('変異検査で残った境目（parent-carry）', () => {
       featureId: fid('A'),
       series: {
         entries: records.map(({ start, parent }, i) =>
-          createAnchorEntry(anchorOf(`a-${String(i)}`, [aggregate('A', ['C'], parent)], []), timePointYear(start), null),
+          createAnchorEntry(anchorOf(`a-${String(i)}`, [aggregate('A', parent)], []), timePointYear(start), null),
         ),
       },
     });
@@ -742,7 +742,7 @@ describe('変異検査で残った境目（parent-carry）', () => {
       {
         featureId: fid('A'),
         series: {
-          entries: [createAnchorEntry(anchorOf('a-1500', [aggregate('A', ['C'])], []), timePointYear(1500), null)],
+          entries: [createAnchorEntry(anchorOf('a-1500', [aggregate('A')], []), timePointYear(1500), null)],
         },
       },
       {
@@ -758,8 +758,8 @@ describe('変異検査で残った境目（parent-carry）', () => {
         featureId: fid('P'),
         series: {
           entries: [
-            createAnchorEntry(anchorOf('p-1500', [aggregate('P', ['Q'])], []), timePointYear(1500), timePointYear(2350)),
-            createAnchorEntry(anchorOf('p-2400', [aggregate('P', ['Q'])], []), timePointYear(2400), null),
+            createAnchorEntry(anchorOf('p-1500', [aggregate('P')], []), timePointYear(1500), timePointYear(2350)),
+            createAnchorEntry(anchorOf('p-2400', [aggregate('P')], []), timePointYear(2400), null),
           ],
         },
       },

@@ -54,6 +54,7 @@ import { createLiveMergeBinding } from '../consistency-binding';
 import { createAnchorIntervalCommandForRoot } from '../consistency-interval-binding';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { buildEndHereIntent, buildSetEndIntent, type AnchorIntervalEditIntent } from '../property/index';
+import { childIdsIn } from '../../domain/hierarchy/fixtures-existence';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -160,12 +161,10 @@ function rawParentAt(root: DomainProject, id: string, year: number): string | un
   return p === undefined ? undefined : String(p);
 }
 
-/** その年の集約地物 `id` の下位領域の一覧（集約地物でなければ undefined）。 */
+/** その年の集約地物 `id` の下位領域（集約地物でなければ undefined）。 */
 function childrenOf(root: DomainProject, id: string, year: number): string[] | undefined {
-  const f = featureAt(root, id, year);
-  return f?.kind === FEATURE_KIND.Aggregate
-    ? f.childIds.map(String).filter((child) => featureAt(root, child, year) !== undefined).sort()
-    : undefined;
+  if (featureAt(root, id, year)?.kind !== FEATURE_KIND.Aggregate) return undefined;
+  return childIdsIn(featuresAt(root, Y(year)), fid(id)).map(String).sort();
 }
 
 function incons(root: DomainProject): string[] {
@@ -175,10 +174,11 @@ function incons(root: DomainProject): string[] {
 }
 
 function pic(root: DomainProject, year: number): string {
-  return featuresAt(root, Y(year))
+  const features = featuresAt(root, Y(year));
+  return features
     .map((f) => {
       const p = f.parentId === undefined ? '' : `<${String(f.parentId)}`;
-      const c = f.kind === FEATURE_KIND.Aggregate ? `[${f.childIds.map(String).join(',')}]` : '';
+      const c = f.kind === FEATURE_KIND.Aggregate ? `[${childIdsIn(features, f.id).map(String).join(',')}]` : '';
       return `${String(f.id)}${c}${p}`;
     })
     .sort()
@@ -347,7 +347,7 @@ describe('時間的飛び地を持つ主体の合体（B77）', () => {
   });
 });
 
-describe('集約地物を含む合体: 結果地物の終わりと、下位領域・上位領域の一覧（B77）', () => {
+describe('集約地物を含む合体: 結果地物の終わりと、上位領域と下位領域（B77）', () => {
   /**
    * 国 N（州 P）と国 R（州 S）。どれも自分の歴史を持つ。`nEnd`・`rEnd` 年に国を「この年で終了する」で
    * 終わらせる（州はその年から最上位で続く。B139）。
@@ -358,9 +358,9 @@ describe('集約地物を含む合体: 結果地物の終わりと、下位領�
    */
   function twoCountries(nEnd: number | null, rEnd: number | null, under?: string): DomainProject {
     const hs: FeatureHistory[] = [
-      hist('N', [[0, null, [aggregate('N', ['P'], under)], []]]),
+      hist('N', [[0, null, [aggregate('N', under)], []]]),
       leafHist('P', 0, [[0, null]], 'N'),
-      hist('R', [[0, null, [aggregate('R', ['S'], under)], []]]),
+      hist('R', [[0, null, [aggregate('R', under)], []]]),
       leafHist('S', 10, [[0, null]], 'R'),
     ];
     let root = project(hs);
@@ -393,9 +393,9 @@ describe('集約地物を含む合体: 結果地物の終わりと、下位領�
 
   it('国 N の終わりを存続期間の欄で入れた形でも、州 P は 1500 年から最上位のまま（B77 の州 P）', () => {
     let root = project([
-      hist('N', [[0, null, [aggregate('N', ['P'])], []]]),
+      hist('N', [[0, null, [aggregate('N')], []]]),
       leafHist('P', 0, [[0, null]], 'N'),
-      hist('R', [[0, null, [aggregate('R', ['S'])], []]]),
+      hist('R', [[0, null, [aggregate('R')], []]]),
       leafHist('S', 10, [[0, null]], 'R'),
     ]);
     root = setEnd(root, 'N', 0, 1500);
@@ -414,10 +414,10 @@ describe('集約地物を含む合体: 結果地物の終わりと、下位領�
     // 州 Z は 1400 年まで最上位で、1400 年に N の下へ入る。N は 1500 年に終わり、P と Z はその年から最上位になる。
     const z = leafTile('Z', 0, 20, 10, 10);
     let root = project([
-      hist('N', [[0, null, [aggregate('N', ['P'])], []], [1400, null, [aggregate('N', ['P', 'Z'])], []]]),
+      hist('N', [[0, null, [aggregate('N')], []], [1400, null, [aggregate('N')], []]]),
       leafHist('P', 0, [[0, null]], 'N'),
       hist('Z', [[0, null, [z.feature], z.vertices], [1400, null, [{ ...z.feature, parentId: fid('N') }], z.vertices]]),
-      hist('R', [[0, null, [aggregate('R', ['S'])], []]]),
+      hist('R', [[0, null, [aggregate('R')], []]]),
       leafHist('S', 10, [[0, null]], 'R'),
     ]);
     root = endHere(root, 'N', 1500);
@@ -442,8 +442,8 @@ describe('集約地物を含む合体: 結果地物の終わりと、下位領�
     const root = project(
       eachInOwnSeries(
         [
-          hist('N', [[0, 1500, [aggregate('N', ['P']), p.feature], p.vertices]]),
-          hist('R', [[0, 1800, [aggregate('R', ['S']), s.feature], s.vertices]]),
+          hist('N', [[0, 1500, [aggregate('N'), p.feature], p.vertices]]),
+          hist('R', [[0, 1800, [aggregate('R'), s.feature], s.vertices]]),
         ],
         calendar,
       ),
@@ -458,7 +458,7 @@ describe('集約地物を含む合体: 結果地物の終わりと、下位領�
 
   it('混在（国 N と郡 L）: L に終わりが無ければ結果地物も終わらない。N の州は N が終わった年から最上位で、L は結果地物の下に居続ける', () => {
     let root = project([
-      hist('N', [[0, null, [aggregate('N', ['P'])], []]]),
+      hist('N', [[0, null, [aggregate('N')], []]]),
       leafHist('P', 0, [[0, null]], 'N'),
       leafHist('L', 10, [[0, null]]),
     ]);
@@ -474,7 +474,7 @@ describe('集約地物を含む合体: 結果地物の終わりと、下位領�
 
   it('混在（国 N と郡 L）で L が 1800 年に終わる: 結果地物は 1800 年で終わる', () => {
     let root = project([
-      hist('N', [[0, null, [aggregate('N', ['P'])], []]]),
+      hist('N', [[0, null, [aggregate('N')], []]]),
       leafHist('P', 0, [[0, null]], 'N'),
       leafHist('L', 10, [[0, null]]),
     ]);
@@ -485,9 +485,9 @@ describe('集約地物を含む合体: 結果地物の終わりと、下位領�
     expectSettled(done, [1300, 1500, 1800]);
   });
 
-  it('結果地物を連合 G の下に置く（G にはほかの下位領域 C が居る）: 結果地物が終わる年から G の一覧から外れ、G は続く', () => {
+  it('結果地物を連合 G の下に置く（G にはほかの下位領域 C が居る）: 結果地物が終わる年から G の下位領域でなくなり、G は続く', () => {
     let root = project([
-      hist('G', [[0, null, [aggregate('G', ['A', 'B', 'C'])], []]]),
+      hist('G', [[0, null, [aggregate('G')], []]]),
       leafHist('A', 0, [[0, null]], 'G'),
       leafHist('B', 10, [[0, null]], 'G'),
       leafHist('C', 20, [[0, null]], 'G'),
@@ -505,7 +505,7 @@ describe('集約地物を含む合体: 結果地物の終わりと、下位領�
 
   it('結果地物を連合 G の下に置き、結果地物が G の最後の下位領域なら、G は結果地物と同じ年に消える（FR-35）', () => {
     let root = project([
-      hist('G', [[0, null, [aggregate('G', ['A', 'B'])], []]]),
+      hist('G', [[0, null, [aggregate('G')], []]]),
       leafHist('A', 0, [[0, null]], 'G'),
       leafHist('B', 10, [[0, null]], 'G'),
     ]);
@@ -521,13 +521,13 @@ describe('集約地物を含む合体: 結果地物の終わりと、下位領�
 
   it('後の年に戻る国 N が、一緒に合体した国 R だけを下位領域に持つ年: N はその年から戻らず、下位領域の居ない年に 1 枚の面として現れもしない', () => {
     // N は 1500 年に州 C を持って戻り、C は 1700 年に終わる。1800 年に R が N の下へ入る。
-    const rAt = (year: number, parentId?: string): Rec => [year, null, [aggregate('R', ['S'], parentId)], []];
+    const rAt = (year: number, parentId?: string): Rec => [year, null, [aggregate('R', parentId)], []];
     const root = project([
       hist('N', [
-        [0, 1200, [aggregate('N', ['P'])], []],
-        [1500, null, [aggregate('N', ['C'])], []],
-        [1700, null, [aggregate('N', [])], []],
-        [1800, null, [aggregate('N', ['R'])], []],
+        [0, 1200, [aggregate('N')], []],
+        [1500, null, [aggregate('N')], []],
+        [1700, null, [aggregate('N')], []],
+        [1800, null, [aggregate('N')], []],
       ]),
       hist('R', [rAt(0), rAt(1800, 'N')]),
       leafHist('P', 0, [[0, 1200]], 'N'),
@@ -541,13 +541,13 @@ describe('集約地物を含む合体: 結果地物の終わりと、下位領�
     expectSettled(done, [1099, 1100, 1500, 1700, 1750, 1800]);
   });
 
-  it('国 N・R を連合 U の下で合体し、結果地物を U の下に置く: 結果地物が終わる年から U の一覧から外れる（U のほかの下位領域 V は続く）', () => {
+  it('国 N・R を連合 U の下で合体し、結果地物を U の下に置く: 結果地物が終わる年から U の下位領域でなくなる（U のほかの下位領域 V は続く）', () => {
     const v = leafTile('V', 40, 0, 10, 10, 'U');
     let root = project([
-      hist('U', [[0, null, [aggregate('U', ['N', 'R', 'V'])], []]]),
-      hist('N', [[0, null, [aggregate('N', ['P'], 'U')], []]]),
+      hist('U', [[0, null, [aggregate('U')], []]]),
+      hist('N', [[0, null, [aggregate('N', 'U')], []]]),
       leafHist('P', 0, [[0, null]], 'N'),
-      hist('R', [[0, null, [aggregate('R', ['S'], 'U')], []]]),
+      hist('R', [[0, null, [aggregate('R', 'U')], []]]),
       leafHist('S', 10, [[0, null]], 'R'),
       hist('V', [[0, null, [v.feature], v.vertices]]),
     ]);
@@ -574,7 +574,7 @@ describe('集約地物を含む合体: 結果地物の終わりと、下位領�
       let root = project([
         leafHist('A', 0, [[0, null]]),
         leafHist('B', 10, [[0, null]]),
-        hist('F', [[0, null, [aggregate('F', ['C'])], []]]),
+        hist('F', [[0, null, [aggregate('F')], []]]),
         leafHist('C', 40, [[0, null]], 'F'),
       ]);
       root = endHere(root, 'A', 1500);

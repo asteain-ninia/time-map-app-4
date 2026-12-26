@@ -64,7 +64,6 @@ describe('criterion 1: aggregates excluded from terminal extraction (FR-27)', ()
       asFeatureId('PARENT'),
       attrs,
       color,
-      [asFeatureId('CHILD')],
     );
     const forest = buildForest([parent, child.feature]);
     const store = storeOf(child.vertices);
@@ -84,7 +83,6 @@ describe('criterion 1: aggregates excluded from terminal extraction (FR-27)', ()
       asFeatureId('PARENT'),
       attrs,
       color,
-      [asFeatureId('CHILD')],
     );
     const outsider = leafSquare('OUTSIDER', 5, 0, 10);
 

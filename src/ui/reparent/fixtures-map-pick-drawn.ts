@@ -51,14 +51,14 @@ export function world(): DomainRoot {
   const town = createVertex(asVertexId('v-town'), createCoordinate(5, 5));
   const road = [createVertex(asVertexId('v-road-0'), createCoordinate(21, 5)), createVertex(asVertexId('v-road-1'), createCoordinate(29, 5))];
   return { ...buildEmptyProject(), histories: [
-    own(aggregate('A', ['P', 'Q', 'D'])),
+    own(aggregate('A')),
     history('P', [{ year: 0, end: P_END, features: [p.feature], vertices: p.vertices }]),
     tile('Q', 20, 'A'),
     domainTile('D', 40, 'A'),
-    own(aggregate('U', ['Z'])),
+    own(aggregate('U')),
     tile('Z', 60, 'U'),
     holedCountry(),
-    own(aggregate('T', ['S'])),
+    own(aggregate('T')),
     tile('S', 175, 'T'),
     tile('V', 110),
     tile('C', 130, 'V'),

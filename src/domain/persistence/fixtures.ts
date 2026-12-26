@@ -149,7 +149,6 @@ export function richValidProject(): DomainProject {
     asFeatureId('agg-1'),
     createBasicAttributes('連邦', 0, 100),
     COLOR,
-    [asFeatureId('leaf-a'), asFeatureId('leaf-b')],
   );
   // Re-parent the two leaves under the aggregate.
   const aChild = { ...a.feature, parentId: asFeatureId('agg-1') } as Feature;

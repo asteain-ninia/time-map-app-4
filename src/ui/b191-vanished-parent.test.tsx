@@ -74,7 +74,7 @@ function world(pSpans: readonly (readonly [number, number | null])[], renamedAt?
   const renamed = { ...c.feature, attributes: { ...c.feature.attributes, name: '改名した C' } };
   const q = leafTile('Q', 10, 0, 10, 10);
   return project([
-    hist('P', pSpans.map(([s, e]) => [s, e, [aggregate('P', ['C'])], []] as const)),
+    hist('P', pSpans.map(([s, e]) => [s, e, [aggregate('P')], []] as const)),
     hist('C', renamedAt === undefined ? [[1100, null, [c.feature], c.vertices]] : [
       [1100, null, [c.feature], c.vertices],
       [renamedAt, null, [renamed], c.vertices],
@@ -250,7 +250,7 @@ describe('B191: 上位領域がどの年からも消える操作で、記録が�
     const y = leafTile('Y', 0, 0, 10, 10, 'P');
     const z = leafTile('Z', 0, 0, 10, 10);
     return project([
-      hist('P', [[1000, null, [aggregate('P', ['Y'])], []]]),
+      hist('P', [[1000, null, [aggregate('P')], []]]),
       hist('Y', [[1000, null, [y.feature], y.vertices]]),
       hist('Z', [[1000, null, [z.feature], z.vertices]]),
     ]);

@@ -4,7 +4,7 @@
 // 単体（`vanish-shape-*.test.ts`）だけが使う。
 
 import { createAnchor } from '../domain/anchor';
-import { createAnchorEntry, resolveAt } from '../domain/anchor-series';
+import { createAnchorEntry } from '../domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import type { Command } from '../domain/command/command';
 import { PROCESS_STATUS, createEditProposal, type ProcessResult } from '../domain/consistency/index';
@@ -15,7 +15,7 @@ import {
   type Feature,
   type LeafFeature,
 } from '../domain/feature';
-import { existenceIndexOf, existenceIntervals, existingSliceAt } from '../domain/hierarchy/existence';
+import { existenceIndexOf, existenceIntervals, existingSliceAt, recordedSliceAt } from '../domain/hierarchy/existence';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type AnchorId, type FeatureId } from '../domain/ids';
 import { checkConsistency, type Inconsistency } from '../domain/persistence/consistency';
 import { PARSE_OUTCOME, parseManifest } from '../domain/persistence/boundary';
@@ -33,6 +33,7 @@ import type { DomainRoot } from './consistency-context';
 import { ANCHOR_INTERVAL_OP, type AnchorIntervalEditIntent } from './property/contracts';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { buildVertexDeletePlan } from './vertex-delete';
+import { childIdsIn } from '../domain/hierarchy/fixtures-existence';
 
 export const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -61,12 +62,11 @@ export function leafOf(
   );
 }
 
-export const aggOf = (id: string, children: readonly string[], parent?: string): Feature =>
+export const aggOf = (id: string, parent?: string): Feature =>
   createAggregateFeature(
     asFeatureId(id),
     createBasicAttributes(`${id}の名`, 0, 9999),
     COLOR,
-    children.map(asFeatureId),
     parent === undefined ? {} : { parentId: asFeatureId(parent) },
   );
 
@@ -140,15 +140,11 @@ export function starts(root: DomainRoot, owner: string): string[] | null {
 export const existing = (root: DomainRoot, year: number): string[] =>
   existingSliceAt(root.histories, Y(year), calendar).features.map((f) => String(f.id)).sort();
 
-/** その年の上位領域 `aggId` の記録に書かれた下位領域の一覧（集約地物の記録が無ければ null）。 */
+/** その年に、所属に上位領域 `aggId` を書いている記録の地物（集約地物の記録が無ければ null）。 */
 export function childIdsAt(root: DomainRoot, aggId: string, year: number): string[] | null {
-  for (const h of root.histories) {
-    const r = resolveAt(h.series, Y(year), calendar);
-    if (r.kind !== 'present') continue;
-    const f = r.entry.anchor.snapshot.features.find((x) => x.id === asFeatureId(aggId));
-    if (f !== undefined) return f.kind === FEATURE_KIND.Aggregate ? f.childIds.map(String) : null;
-  }
-  return null;
+  const { features } = recordedSliceAt(root.histories, Y(year), calendar);
+  if (!features.some((f) => f.id === asFeatureId(aggId) && f.kind === FEATURE_KIND.Aggregate)) return null;
+  return childIdsIn(features, asFeatureId(aggId)).map(String);
 }
 
 /** その地物が存在する区間（「開始-終わり」。終わりが無ければ開始だけ）。 */
@@ -158,15 +154,14 @@ export const existsIn = (root: DomainRoot, id: string): string[] =>
   );
 
 /**
- * その年に存在する上位領域 `aggId` の、存在する下位領域（一覧に書かれた順）。上位領域がその年に存在しなければ null。
- * 記録に書かれた一覧は {@link childIdsAt}。
+ * その年に存在する上位領域 `aggId` の、存在する下位領域。上位領域がその年に存在しなければ null。
+ * 記録の上の下位領域は {@link childIdsAt}。
  */
 export function standingChildIdsAt(root: DomainRoot, aggId: string, year: number): string[] | null {
   const features = existingSliceAt(root.histories, Y(year), calendar).features;
   const agg = features.find((f) => f.id === asFeatureId(aggId));
   if (agg === undefined || agg.kind !== FEATURE_KIND.Aggregate) return null;
-  const under = new Set(features.filter((f) => f.parentId === agg.id).map((f) => f.id));
-  return agg.childIds.filter((id) => under.has(id)).map(String);
+  return childIdsIn(features, agg.id).map(String);
 }
 
 /** 画面の真似: 根を 1 つ持ち、確定で取り消し単位を積む。 */

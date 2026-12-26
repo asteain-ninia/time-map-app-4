@@ -10,9 +10,9 @@
 //      しない＝教訓 5.20)。
 //   3. 確定前検証 (教訓 5.22/5.26): 循環・対象種別を {@link isLegalNewParent}
 //      と同一述語で検証し、違反すれば共有状態を一切変更せず拒否する。
-//   4. 親子張り替え (FR-35/41): 張り替えで下位領域を全て失った集約地物は、記録を消さず、
-//      下位領域の一覧だけを揃える。その年に存在しないことは読む側が決める (問 2 の段 Q2-8。
-//      `hierarchy/existence.ts`)。解体はこの読み方で成立する。
+//   4. 親子張り替え (FR-35/41): 張り替えで下位領域を全て失った集約地物も、記録は
+//      変えない。その年に存在しないことは読む側が決める (問 2 の段 Q2-8。`hierarchy/existence.ts`)。
+//     解体はこの読み方で成立する。
 //   5. 確定後整合性 (FR-94, 教訓 5.22): 確定前に U08 の階層整合性検証を、次の状態の
 //      **その年に存在する地物** に再実行し、違反すれば確定せず状態を破棄して拒否する。
 //
@@ -30,7 +30,7 @@ import {
   featureDisplayName,
   type Feature,
 } from '../feature';
-import { resyncChildLists, standingInSlice } from '../hierarchy/child-lists';
+import { standingInSlice } from '../hierarchy/existence';
 import { buildForest, directChildIds, hasChildren } from '../hierarchy/forest';
 import { validateHierarchy } from '../hierarchy/validate';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
@@ -305,14 +305,11 @@ function buildNewAggregate(
   endYear: number,
 ): Feature {
   const attrs = createBasicAttributes(spec.name, startYear, endYear);
-  // 集約地物の childIds は forest 走査では使われない (親子関係は parentId が単一真実源)
-  // が、型上の集約地物として childIds を持つ。下位領域はこの後 parentId 張り替えで
-  // 接続されるため、初期 childIds は空でよい (検証は forest 由来)。
+  // 下位領域は、この後の parentId の張り替えで接続する。
   return createAggregateFeature(
     id,
     attrs,
     DEFAULT_AGGREGATE_COLOR,
-    [],
     newFeatureOptional(parentId, spec.kindLabel),
   );
 }
@@ -441,8 +438,8 @@ export function buildAffiliationProposalForTargets(
     movedIds.includes(f.id) ? withChosenParentId(f, realized.parentId) : f,
   );
 
-  // 張り替えで下位領域を全て失った集約地物は、ここでは消さない（問 2 の段 Q2-8）。記録は下位領域の一覧だけが変わり、
-  // その年に存在しないことは読む側が決める。どの年にも存在しなくなった記録は、確定が最後に落とす
+  // 張り替えで下位領域を全て失った集約地物は、ここでは消さない（問 2 の段 Q2-8）。記録は変わらず、その年に
+  // 存在しないことは読む側が決める。どの年にも存在しなくなった記録は、確定が最後に落とす
   // （`vacated-aggregates.ts` の `dropVacatedAggregates`）。
 
   // FR-37 直轄領自動生成 (教訓 5.7 デッドコード結線)。張り替えの結果、形状持ち末端 (leaf)
@@ -454,17 +451,9 @@ export function buildAffiliationProposalForTargets(
   const dd = generateDirectDomains(reparented, realized.idState, options);
   if (dd.status === 'rejected') return dd.rejection;
 
-  // 末端→集約 transition + 集約地物 childIds の再同期 (FR-35, 報告 blocking 修正)。
-  // U28 内部検証は parentId を単一真実源とするため childIds 不整合でも素通りするが、
-  // persistence/serialize と deletion/eligibility は childIds を権威データとして同期
-  // 維持する不変条件を前提とする。最終 parentId 関係 (直轄領挿入後の確定状態) から:
-  //   (a) 子を得た非集約地物を、形状を持たない集約地物へ変換する (FR-35; 直轄領を子に
-  //       含めるので 派生集約=子の和=元形状∪子の和 が保たれ、元領域は直轄領として存続)。
-  //   (b) 全集約の childIds を実子へ再構築し、(c) 子を失った既存親集約から ID を除去。
-  //       その年に存在しない下位領域 (`features` に居ない) は、書かれたまま残す (`resyncChildLists`)。
-  // 判別は結果状態 (子を持つか) で行う (教訓 5.6)。
+  // 末端→集約 transition (FR-35)。子を得た非集約地物を、形状を持たない集約地物へ変換する (直轄領を子に含めるので
+  // 派生集約=子の和=元形状∪子の和 が保たれ、元領域は直轄領として存続)。判別は結果状態 (子を持つか) で行う (教訓 5.6)。
   const promoted = promoteParents(dd.features);
-  const synced = resyncChildLists(features, promoted.features);
 
   // 確定後整合性の再検証 (U08; 基準 5 / FR-94, 教訓 5.22/5.26)。違反すれば確定せず
   // 拒否。vertexStore を渡すと形状=和の検査 (和が作れるか) まで有効化される (基準 5 中核要件)。
@@ -482,7 +471,7 @@ export function buildAffiliationProposalForTargets(
   const crossings = dd.newVertices.filter((v) => options.vertexStore?.byId.has(v.id) !== true);
   // 検査するのは、次の状態のその年に存在する地物。下位領域を全て失った集約地物（とその上）は、記録には残るが、
   // その年に存在しないので検査に渡さない（渡すと、下位領域の無い集約地物として断る）。
-  const standing = standingInSlice(synced.inSlice);
+  const standing = standingInSlice(promoted.features);
   const inSlice =
     validationStore === undefined ? standing : withCrossingsOnEdges(standing, crossings, validationStore);
   const validation = validateHierarchy(inSlice, {
@@ -493,15 +482,13 @@ export function buildAffiliationProposalForTargets(
     return reject('hierarchy', MSG_AFFILIATION_HIERARCHY, validation.violations);
   }
 
-  // 通知対象 (存続側): 張り替えた対象 + childIds が同期で変化した集約 (旧親=子を失った側 /
-  // 新規・既存の新親=子を得た側)。新規生成 (直轄領・集約) は createdIds 側で通知する。
+  // 通知対象 (存続側): 張り替えた対象 + 下位領域を得て集約地物になった末端。新規生成 (直轄領・集約) は createdIds 側で通知する。
   const survivedTouched = new Set<FeatureId>(movedIds);
   for (const id of promoted.promotedIds) survivedTouched.add(id);
-  for (const id of synced.changedIds) survivedTouched.add(id);
 
   const proposal: AffiliationProposal = {
     targetIds: movedIds,
-    nextFeatures: synced.features,
+    nextFeatures: promoted.features,
     newVertices: dd.newVertices,
     createdIds: [...realized.createdIds, ...dd.createdDomainIds],
     survivedTouchedIds: [...survivedTouched],
@@ -536,7 +523,7 @@ type DirectDomainsResult =
 /**
  * 張り替え+sweep 後の状態で、下位領域を得た全ての形状持ち末端 (leaf/point/line だが実質
  * leaf) について FR-37 直轄領を生成し、子として挿入する (単一真実源 buildDirectDomainForLeaf,
- * 教訓 5.29)。生成した直轄領は次段の promoteParents が親の childIds に取り込み、親を
+ * 教訓 5.29)。親は次段の promoteParents が
  * 形状なし集約へ変換する。
  *
  * 判定は結果状態 (教訓 5.6): kind が非集約かつ直接子を持つ末端を対象とする。所属変更の 1
@@ -718,8 +705,7 @@ function validationVertexStore(
  * (generateDirectDomains が本関数の前に生成し子として挿入済み) として存続するため、形状破棄で
  * 領域は失われない: 変換後の派生集約=子の和=元形状∪子の和 となり、checkAggregateShapes の前提
  * (集約は形状なし) も満たす (退化ケース=子が親を完全被覆 では直轄領なしで子の和=元形状)。
- * 変換した地物 ID を promotedIds で返し、通知対象 (新親) に含める。既にある集約の childIds は
- * 次の `resyncChildLists` が揃える。
+ * 変換した地物 ID を promotedIds で返し、通知対象 (新親) に含める。
  */
 function promoteParents(features: readonly Feature[]): {
   readonly features: readonly Feature[];
@@ -730,7 +716,7 @@ function promoteParents(features: readonly Feature[]): {
   const next = features.map((f) => {
     if (f.kind === FEATURE_KIND.Aggregate || !hasChildren(forest, f.id)) return f;
     promotedIds.push(f.id);
-    return toShapelessAggregate(f, directChildIds(forest, f.id));
+    return toShapelessAggregate(f);
   });
   return { features: next, promotedIds };
 }

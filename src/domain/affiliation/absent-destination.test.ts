@@ -28,11 +28,11 @@ const ids = (features: readonly Feature[]): string[] => features.map((f) => Stri
 /** P（存在）＞ B（存在しない）＞ A（存在しない）。P の下の末端地物は L。離れた所に存在しない集約地物 Q。 */
 function nested(): { recorded: readonly Feature[]; existing: readonly Feature[]; absent: readonly Feature[] } {
   const recorded = [
-    aggregate('B', ['A'], 'P'),
-    aggregate('P', ['B', 'L']),
+    aggregate('B', 'P'),
+    aggregate('P'),
     leaf('L', 'P'),
-    aggregate('Q', []),
-    aggregate('A', [], 'B'),
+    aggregate('Q'),
+    aggregate('A', 'B'),
   ];
   return { recorded, existing: existingFeatures(recorded, NOT_DISSOLVED), absent: absentAggregates(recorded) };
 }
@@ -72,24 +72,23 @@ describe('確定と予告が読む地物（featuresWithDestination）', () => {
     expect(directChildIds(buildForest(features), fid('P'))).toEqual([fid('B'), fid('L')]);
   });
 
-  it('行き先の上まで読むので、その上の存在する上位領域の下位領域の一覧から、行き先へ続く地物が抜けない', () => {
+  it('行き先の上まで読むので、その上の存在する上位領域の下位領域から、行き先へ続く地物が抜けない', () => {
     const { recorded, existing, absent } = nested();
-    // 行き先 A だけを足すと、P の下位領域は L だけに見え、L を移すと P の一覧が空になる。
+    // 行き先 A だけを足すと、P の下位領域は L だけに見え、L を移すと P の下位領域が無くなる。
     const childrenOfP = (features: readonly Feature[]) => directChildIds(buildForest(features), fid('P'));
     expect(childrenOfP([...existing, ...absent.filter((f) => f.id === fid('A'))])).toEqual([fid('L')]);
     expect(childrenOfP(featuresWithDestination(existing, recorded, fid('A')))).toEqual([fid('B'), fid('L')]);
   });
 
-  it('返す地物は記録のまま（下位領域の一覧に、返さない存在しない集約地物が載っていても触らない）', () => {
-    // P（存在）＞ B（存在しない）＞ A・X（どちらも存在しない）。行き先は A。X は返さないが、B の一覧 [A, X] はそのまま
-    // （提案が、知らない下位領域を一覧に残す。`hierarchy/child-lists.ts`）。
+  it('返す地物は記録のまま（返さない、存在しない下位領域がほかにあっても触らない）', () => {
+    // P（存在）＞ B（存在しない）＞ A・X（どちらも存在しない）。行き先は A。X は返さないが、B の記録はそのまま。
     const recorded = [
-      aggregate('P', ['L', 'B']),
+      aggregate('P'),
       leaf('L', 'P'),
-      aggregate('B', ['A', 'X'], 'P'),
-      aggregate('A', ['Y'], 'B'),
-      aggregate('X', [], 'B'),
-      aggregate('Y', [], 'A'),
+      aggregate('B', 'P'),
+      aggregate('A', 'B'),
+      aggregate('X', 'B'),
+      aggregate('Y', 'A'),
     ];
     const features = featuresWithDestination(existingFeatures(recorded, NOT_DISSOLVED), recorded, fid('A'));
     expect(ids(features)).toEqual(['P', 'L', 'B', 'A']);
@@ -97,7 +96,7 @@ describe('確定と予告が読む地物（featuresWithDestination）', () => {
   });
 
   it('所属が輪になった存在しない集約地物でも止まる', () => {
-    const recorded = [aggregate('A', ['B'], 'B'), aggregate('B', ['A'], 'A'), leaf('x')];
+    const recorded = [aggregate('A', 'B'), aggregate('B', 'A'), leaf('x')];
     expect(ids(featuresWithDestination(existingFeatures(recorded, NOT_DISSOLVED), recorded, fid('A')))).toEqual(['A', 'B', 'x']);
   });
 });
@@ -105,7 +104,7 @@ describe('確定と予告が読む地物（featuresWithDestination）', () => {
 describe('候補として選べるかの答えは、母集団の森でも、確定が読む地物の森でも同じ（教訓 5.26）', () => {
   it('対象の下に居る存在しない集約地物は、どちらの森でも輪になると断る', () => {
     // 国 T（州 T1）の下に B、その下に A（B・A は存在しない）。T を結合の対象にして、結果地物を A の下には置けない。
-    const recorded = [aggregate('T', ['T1', 'B']), leaf('T1', 'T'), aggregate('B', ['A'], 'T'), aggregate('A', [], 'B')];
+    const recorded = [aggregate('T'), leaf('T1', 'T'), aggregate('B', 'T'), aggregate('A', 'B')];
     const existing = existingFeatures(recorded, NOT_DISSOLVED);
     const absent = absentAggregates(recorded);
     const cycle = { ok: false, reason: AFFILIATION_REJECT.Cycle };

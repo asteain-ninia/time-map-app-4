@@ -111,7 +111,7 @@ describe('受け入れ基準 7: プロパティ (集約のみ結合)', () => {
           );
           childLeaves.push({ feature: childFeature, vertices: child.vertices });
           aggregates.push(
-            createAggregateFeature(aggId, createBasicAttributes(`A${i}`, 0, 100), COLOR, [child.feature.id]),
+            createAggregateFeature(aggId, createBasicAttributes(`A${i}`, 0, 100), COLOR),
           );
         }
         const features = [...childLeaves.map((c) => c.feature), ...aggregates];
@@ -175,7 +175,7 @@ describe('受け入れ基準 7: プロパティ (混在結合は下位に末端�
           );
           allVerts.push(...child.vertices);
           features.push(
-            createAggregateFeature(aggId, createBasicAttributes(`A${i}`, 0, 100), COLOR, [child.feature.id]),
+            createAggregateFeature(aggId, createBasicAttributes(`A${i}`, 0, 100), COLOR),
           );
         }
         for (let i = 0; i < numLeaf; i += 1) {
@@ -225,9 +225,7 @@ describe('受け入れ基準 7: プロパティ (拒否時は状態完全一致)
           createShape([createTerritoryRing(asRingId('child-r0'), child.vertices.map((v) => v.id))]),
           { parentId: asFeatureId('A') },
         );
-        const A = createAggregateFeature(asFeatureId('A'), createBasicAttributes('A', 0, 100), COLOR, [
-          child.feature.id,
-        ]);
+        const A = createAggregateFeature(asFeatureId('A'), createBasicAttributes('A', 0, 100), COLOR);
         const features: Feature[] = [childWithParent, A];
         const vertices = createVertexStore(child.vertices);
         const before = features.map((f) => ({ id: f.id, parentId: f.parentId }));

@@ -28,7 +28,7 @@ const calendar = getCalendar('gregorian');
 function project(): DomainRoot {
   const a = leafTile('a', 0, 0, 10, 10, 'agg');
   const b = leafTile('b', 10, 0, 10, 10, 'agg', [a]);
-  const agg = aggregate('agg', ['a', 'b']);
+  const agg = aggregate('agg');
   const histories: readonly FeatureHistory[] = [
     {
       featureId: fid('agg'),

@@ -26,7 +26,6 @@ import {
   SEED2,
   SEED3,
   SEED4,
-  allFeatureIds,
   applyCmd,
   applyMixedCmd,
   applyStructCmd,
@@ -503,35 +502,6 @@ describe('bug hunt #2 / THIRD exploration (seed 26003) — new repair paths', ()
         }
       }),
       { seed: SEED3, numRuns: 900 },
-    );
-  });
-
-  it('child-parent-mismatch reconcile is NON-DESTRUCTIVE: every feature survives the repair', () => {
-    fc.assert(
-      fc.property(projectArb2(), fc.nat(), (project, pick) => {
-        const inj = corrupt3(project, 'child-parent-mismatch', pick);
-        if (inj === null) return;
-        const beforeIds = allFeatureIds(inj.project);
-        const fix = repairToFixpoint(inj.project);
-        if (!fix.converged) {
-          throw new Error(`child-parent-mismatch did not converge (stuck=${fix.stuck})`);
-        }
-        const afterIds = allFeatureIds(fix.project);
-        // The reconcile repair only rewrites childIds; it must NOT drop any feature.
-        for (const id of beforeIds) {
-          if (!afterIds.has(id)) {
-            throw new Error(
-              `feature ${id} was DROPPED by the (supposedly non-destructive) reconcile repair`,
-            );
-          }
-        }
-        if (afterIds.size !== beforeIds.size) {
-          throw new Error(
-            `reconcile changed the feature-id set size: ${beforeIds.size} → ${afterIds.size}`,
-          );
-        }
-      }),
-      { seed: SEED3, numRuns: 700 },
     );
   });
 

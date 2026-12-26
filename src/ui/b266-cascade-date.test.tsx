@@ -46,10 +46,10 @@ it.each(['mixed-year', 'mixed-day', 'ordinary-day'] as const)('B266 actual End H
   });
   const world: DomainProject = {
     histories: [
-      mixed ? own('F', [[at(1000), name(aggregate('F', ['D']), '地物 F'), []], [at(2000), name(target.feature, '地物 F'), target.vertices]])
+      mixed ? own('F', [[at(1000), name(aggregate('F'), '地物 F'), []], [at(2000), name(target.feature, '地物 F'), target.vertices]])
         : own('F', [[at(1000), name(target.feature, '地物 F'), target.vertices]]),
-      mixed ? own('D', [[at(1000), name(direct, '地物 D'), d.vertices], [at(2000), name(aggregate('D', ['F']), '地物 D'), []], [at(2500), name(aggregate('D', ['F', 'C']), '地物 D'), []]])
-        : own('D', [[at(1000), name(aggregate('D', ['F']), '地物 D'), []], [at(2500), name(aggregate('D', ['F', 'C']), '地物 D'), []]]),
+      mixed ? own('D', [[at(1000), name(direct, '地物 D'), d.vertices], [at(2000), name(aggregate('D'), '地物 D'), []], [at(2500), name(aggregate('D'), '地物 D'), []]])
+        : own('D', [[at(1000), name(aggregate('D'), '地物 D'), []], [at(2500), name(aggregate('D'), '地物 D'), []]]),
       own('C', [[at(2500), c.feature, c.vertices]]),
     ],
     settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP,
@@ -95,13 +95,13 @@ it('B266: 集約地物が一緒に終わる 2 区間の間に、末端地物と�
   const c = leafTile('C', 40, 40, 10, 10, 'D');
   const y = timePointYear;
   const dName = '地物 D';
-  const dAgg = name(aggregate('D', ['F']), dName);
+  const dAgg = name(aggregate('D'), dName);
   const world: DomainProject = {
     histories: [
       own('F', [[y(1000), f.feature, f.vertices], [y(2000), fTop.feature, fTop.vertices], [y(2100), f.feature, f.vertices]]),
       own('D', [
         [y(1000), dAgg, []], [y(2000), name(dLeaf.feature, dName), dLeaf.vertices],
-        [y(2100), dAgg, []], [y(2500), name(aggregate('D', ['F', 'C']), dName), []],
+        [y(2100), dAgg, []], [y(2500), name(aggregate('D'), dName), []],
       ]),
       own('C', [[y(2500), c.feature, c.vertices]]),
     ],
@@ -154,10 +154,10 @@ it.each(['no-return', 'return-as-direct-domain', 'empty-record-in-gap'] as const
         parentId: fid(parent), directDomain: true,
       });
     const dName = '地物 D';
-    const dAggregate = name(aggregate('D', ['F']), dName);
+    const dAggregate = name(aggregate('D'), dName);
     const dSeries = own('D', [
       [y(1000), dAggregate, []],
-      ...(emptyRecord ? [[y(2000), name(aggregate('D', []), dName), []] as const] : []),
+      ...(emptyRecord ? [[y(2000), name(aggregate('D'), dName), []] as const] : []),
       [y(3000), name(asDirect('F'), dName), d.vertices], [y(4000), dAggregate, []],
       ...(returns ? [[y(5000), name(asDirect('G'), dName), d.vertices] as const] : []),
     ]);
@@ -165,11 +165,11 @@ it.each(['no-return', 'return-as-direct-domain', 'empty-record-in-gap'] as const
       histories: [
         own('F', [
           [y(1000), f.feature, f.vertices], [y(2000), fTop.feature, fTop.vertices],
-          [y(3000), aggregate('F', ['D']), []], [y(4000), f.feature, f.vertices],
+          [y(3000), aggregate('F'), []], [y(4000), f.feature, f.vertices],
           ...(returns ? [[y(5000), fTop.feature, fTop.vertices] as const] : []),
         ]),
         { ...dSeries, series: { entries: dSeries.series.entries.map((entry, i) => i === 0 ? { ...entry, end: y(2000) } : entry) } },
-        ...(returns ? [own('G', [[y(5000), aggregate('G', ['D', 'H']), []]]), own('H', [[y(5000), h.feature, h.vertices]])] : []),
+        ...(returns ? [own('G', [[y(5000), aggregate('G'), []]]), own('H', [[y(5000), h.feature, h.vertices]])] : []),
       ],
       settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP,
     };
@@ -206,9 +206,8 @@ it.each(['no-return', 'return-as-direct-domain', 'empty-record-in-gap'] as const
       'aggregate', undefined, undefined, undefined, undefined, undefined, undefined, returns ? 'leaf' : undefined,
     ]);
     expect(after.histories.find(h => h.featureId === fid('D'))?.series.entries.map(entry => entry.start.year)).toEqual(
-      // 下位領域や上位領域が居なくなっても記録は切らない（その年に存在しないことは上で見た）。1333 年は、一覧から F が
-      // 外れる年（同じ中身の 2000 年の空の記録は、この年の記録にまとまる）。
-      [1000, 1333, 3000, 4000, ...(returns ? [5000] : [])],
+      // 下位領域や上位領域が居なくなっても記録は切らず、歴史の錨も増えない（その年に存在しないことは上で見た）。
+      [1000, ...(emptyRecord ? [2000] : []), 3000, 4000, ...(returns ? [5000] : [])],
     );
     if (returns) expect(dAt(after, 5000)?.parentId).toBe(fid('G'));
     expect(checkConsistency(after, CAL).inconsistencies).toEqual([]);

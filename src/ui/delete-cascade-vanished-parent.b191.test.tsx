@@ -121,7 +121,7 @@ describe('B191: 削除の連鎖でどの年からも消えた上位領域を、�
     const c = leafTile('C', 0, 0, 10, 10, undefined, [k]);
     const q = leafTile('Q', 10, 0, 10, 10, undefined, [c]);
     const root = project([
-      hist('P', [[1100, 1500, [aggregate('P', ['K'])], []]]),
+      hist('P', [[1100, 1500, [aggregate('P')], []]]),
       hist('K', [[1100, 1500, [k.feature], k.vertices]]),
       hist('C', [[1000, null, [c.feature], c.vertices]]),
       hist('Q', [[1000, null, [q.feature], q.vertices]]),

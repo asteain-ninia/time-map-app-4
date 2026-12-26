@@ -1,7 +1,6 @@
 // Q99: 錨編集を実際の画面から確定し、選んだ期間・記録・履歴・未保存入力を照合する。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { syncAggregateChildIds } from '../domain/affiliation/interval-edit';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { aggregate, fid, history, leafTile, type EntrySpec } from '../domain/deletion/fixtures';
 import { createLeafFeature, createLineFeature, createPointFeature, referencedVertexIds, type Feature } from '../domain/feature';
@@ -151,7 +150,7 @@ describe('Q99 anchor edits',()=>{
   const d=leafTile('d',0,0,20,20,'p');
   const dd=(name:string):Feature=>({...d.feature,attributes:{...d.feature.attributes,name},directDomain:true,color});
   const p=project([
-   history('p',[1000,1300,1500].map((year,i)=>({year,features:[{...withName(aggregate('p',['d']),['甲','乙','丙'][i]!),color}],vertices:[]}))),
+   history('p',[1000,1300,1500].map((year,i)=>({year,features:[{...withName(aggregate('p'),['甲','乙','丙'][i]!),color}],vertices:[]}))),
    history('d',[1000,1300,1500].map((year,i)=>({year,features:[dd(['甲 直轄領','乙 直轄領','丙 直轄領'][i]!)],vertices:d.vertices}))),
   ]);
   const app=await start(p,'p');
@@ -168,7 +167,7 @@ describe('Q99 anchor edits',()=>{
   const d=leafTile('d',0,0,20,20,'p');
   const dd=(name:string,custom=false):Feature=>({...d.feature,attributes:{...d.feature.attributes,name},directDomain:true,...(custom?{directDomainNamedByUser:true}:{}),color});
   const p=project([
-   history('p',[{year:1000,features:[{...withName(aggregate('p',['d']),'甲'),color}],vertices:[]}]),
+   history('p',[{year:1000,features:[{...withName(aggregate('p'),'甲'),color}],vertices:[]}]),
    history('d',[1000,1300,1500].map((year,i)=>({year,features:[dd(['王領','甲 直轄領','甲 直轄領'][i]!,i===0)],vertices:d.vertices}))),
   ]);
   const app=await start(p,'d');
@@ -184,12 +183,12 @@ describe('Q99 anchor edits',()=>{
   const a=leafTile('a',0,0,10,10,'p'),p=leafTile('p0',30,20,10,10,'p'),q=leafTile('q0',50,20,10,10,'q');
   const x=[
    history('a',[{year:1000,end:1100,features:[a.feature],vertices:a.vertices},{year:1300,end:1400,features:[{...a.feature,parentId:fid('q')}],vertices:a.vertices},{year:1500,features:[{...a.feature,parentId:fid('q')}],vertices:a.vertices}]),
-   history('p',[{year:1000,features:[aggregate('p',['a','p0'])],vertices:[]}]),
-   history('q',[{year:1000,features:[aggregate('q',['q0'])],vertices:[]}]),
+   history('p',[{year:1000,features:[aggregate('p')],vertices:[]}]),
+   history('q',[{year:1000,features:[aggregate('q')],vertices:[]}]),
    history('p0',[{year:1000,features:[p.feature],vertices:p.vertices}]),
    history('q0',[{year:1000,features:[q.feature],vertices:q.vertices}]),
   ];
-  const app=await start(project(syncAggregateChildIds(x,[fid('p'),fid('q')],cal)),'a');
+  const app=await start(project(x),'a');
   const before=root(app);
   await open(app,'a',1);
   await app.click('anchor-edit-parent-older');
@@ -275,7 +274,7 @@ describe('Q99 anchor edits',()=>{
   const d=leafTile('d',0,0,20,20,'p');
   const dd=(name:string,custom=false):Feature=>({...d.feature,attributes:{...d.feature.attributes,name},directDomain:true,...(custom?{directDomainNamedByUser:true}:{}),color});
   const p=project([
-   history('p',[{year:1000,end:1200,features:[{...withName(aggregate('p',['d']),'甲'),color}],vertices:[]},{year:1500,features:[{...withName(aggregate('p',['d']),'丙'),color}],vertices:[]}]),
+   history('p',[{year:1000,end:1200,features:[{...withName(aggregate('p'),'甲'),color}],vertices:[]},{year:1500,features:[{...withName(aggregate('p'),'丙'),color}],vertices:[]}]),
    history('d',[{year:1000,features:[dd('甲 直轄領')],vertices:d.vertices},{year:1300,features:[dd('旧領',true)],vertices:d.vertices},{year:1500,features:[dd('丙 直轄領')],vertices:d.vertices}]),
   ]);
   const app=await start(p,'d');
@@ -328,14 +327,14 @@ describe('Q99 anchor edits',()=>{
  it('copy parent of aggregate with child, descendants and out-of-period unchanged',async()=>{
   const a=leafTile('a',0,0,10,10,'m'),p=leafTile('p0',30,20,10,10,'p'),q=leafTile('q0',50,20,10,10,'q');
   const hs=[
-   history('m',[{year:1000,features:[aggregate('m',['a'],'p')],vertices:[]},{year:1300,features:[aggregate('m',['a'],'q')],vertices:[]},{year:1500,features:[aggregate('m',['a'],'q')],vertices:[]}]),
+   history('m',[{year:1000,features:[aggregate('m','p')],vertices:[]},{year:1300,features:[aggregate('m','q')],vertices:[]},{year:1500,features:[aggregate('m','q')],vertices:[]}]),
    history('a',[{year:1000,features:[a.feature],vertices:a.vertices}]),
-   history('p',[{year:1000,features:[aggregate('p',['m','p0'])],vertices:[]}]),
-   history('q',[{year:1000,features:[aggregate('q',['q0'])],vertices:[]}]),
+   history('p',[{year:1000,features:[aggregate('p')],vertices:[]}]),
+   history('q',[{year:1000,features:[aggregate('q')],vertices:[]}]),
    history('p0',[{year:1000,features:[p.feature],vertices:p.vertices}]),
    history('q0',[{year:1000,features:[q.feature],vertices:q.vertices}]),
   ];
-  const app=await start(project(syncAggregateChildIds(hs,[fid('m'),fid('p'),fid('q')],cal)),'m');
+  const app=await start(project(hs),'m');
   const before=root(app);
   await open(app,'m',1);await app.click('anchor-edit-parent-older');await app.click('anchor-edit-confirm');
   expect(featureByIdAt(root(app),y(1300),fid('m'))?.parentId).toBe(fid('p'));
@@ -346,11 +345,11 @@ describe('Q99 anchor edits',()=>{
   const a=leafTile('a',0,0,10,10,'p'),q=leafTile('q0',50,20,10,10,'q');
   const hs=[
    history('a',[{year:1000,features:[a.feature],vertices:a.vertices},{year:1300,features:[{...a.feature,parentId:fid('q')}],vertices:a.vertices},{year:1500,features:[{...a.feature,parentId:fid('q')}],vertices:a.vertices}]),
-   history('p',[{year:1000,features:[aggregate('p',['a'])],vertices:[]}]),
-   history('q',[{year:1000,features:[aggregate('q',['q0'])],vertices:[]}]),
+   history('p',[{year:1000,features:[aggregate('p')],vertices:[]}]),
+   history('q',[{year:1000,features:[aggregate('q')],vertices:[]}]),
    history('q0',[{year:1000,features:[q.feature],vertices:q.vertices}]),
   ];
-  const app=await start(project(syncAggregateChildIds(hs,[fid('p'),fid('q')],cal)),'a');
+  const app=await start(project(hs),'a');
   const before=root(app);
   expect(featureByIdAt(before,y(1300),fid('p'))).toBeUndefined();
   await open(app,'a',1);await app.click('anchor-edit-parent-older');await app.click('anchor-edit-confirm');
@@ -387,12 +386,12 @@ describe('Q99 anchor edits',()=>{
   const dd=(name:string):Feature=>({...d.feature,attributes:{...d.feature.attributes,name},directDomain:true,color});
   const normal={...d.feature,parentId:fid('q'),color};
   const hs=[
-   history('p',[{year:1000,end:1200,features:[{...withName(aggregate('p',['d']),'甲'),color}],vertices:[]}]),
+   history('p',[{year:1000,end:1200,features:[{...withName(aggregate('p'),'甲'),color}],vertices:[]}]),
    history('d',[{year:1000,features:[dd('甲 直轄領')],vertices:d.vertices},{year:1300,features:[dd('旧領')],vertices:d.vertices},{year:1500,features:[normal],vertices:d.vertices}]),
-   history('q',[{year:1000,features:[aggregate('q',['q0'])],vertices:[]}]),
+   history('q',[{year:1000,features:[aggregate('q')],vertices:[]}]),
    history('q0',[{year:1000,features:[q0.feature],vertices:q0.vertices}]),
   ];
-  const app=await start(project(syncAggregateChildIds(hs,[fid('p'),fid('q')],cal)),'d');
+  const app=await start(project(hs),'d');
   const before=root(app);
   const actual=featureByIdAt(before,y(1300),fid('d'));
   expect(actual?.directDomain).not.toBe(true);
@@ -410,10 +409,10 @@ describe('Q99 anchor edits',()=>{
   const a=leafTile('a',0,0,10,10),q0=leafTile('q0',50,20,10,10,'q');
   const hs=[
    history('a',[{year:1000,features:[a.feature],vertices:a.vertices},{year:1300,features:[a.feature],vertices:a.vertices},{year:1500,features:[{...a.feature,parentId:fid('q')}],vertices:a.vertices}]),
-   history('q',[{year:1000,features:[aggregate('q',['q0'])],vertices:[]}]),
+   history('q',[{year:1000,features:[aggregate('q')],vertices:[]},{year:1500,features:[aggregate('q')],vertices:[]}]),
    history('q0',[{year:1000,features:[q0.feature],vertices:q0.vertices}]),
   ];
-  const app=await start(project(syncAggregateChildIds(hs,[fid('q')],cal)),'a');
+  const app=await start(project(hs),'a');
   const before=root(app);
   await open(app,'a',1);await app.click('anchor-edit-parent-newer');await app.click('anchor-edit-confirm');
   expect(featureByIdAt(root(app),y(1300),fid('a'))?.parentId).toBe(fid('q'));
@@ -427,12 +426,12 @@ describe('Q99 anchor edits',()=>{
   const dd=(name:string):Feature=>({...d.feature,attributes:{...d.feature.attributes,name},directDomain:true,color});
   const normal={...d.feature,parentId:fid('q'),color};
   const hs=[
-   history('p',[{year:1000,end:1200,features:[{...withName(aggregate('p',['d']),'甲'),color}],vertices:[]},{year:1400,features:[{...withName(aggregate('p',['d']),'丙'),color}],vertices:[]}]),
+   history('p',[{year:1000,end:1200,features:[{...withName(aggregate('p'),'甲'),color}],vertices:[]},{year:1400,features:[{...withName(aggregate('p'),'丙'),color}],vertices:[]}]),
    history('d',[{year:1000,features:[dd('甲 直轄領')],vertices:d.vertices},{year:1300,features:[dd('旧領')],vertices:d.vertices},{year:1500,features:[normal],vertices:d.vertices}]),
-   history('q',[{year:1000,features:[aggregate('q',['q0'])],vertices:[]}]),
+   history('q',[{year:1000,features:[aggregate('q')],vertices:[]}]),
    history('q0',[{year:1000,features:[q0.feature],vertices:q0.vertices}]),
   ];
-  const app=await start(project(syncAggregateChildIds(hs,[fid('p'),fid('q')],cal)),'d');
+  const app=await start(project(hs),'d');
   const before=root(app);
   await open(app,'d',1);await app.click('anchor-edit-parent-newer');await app.click('anchor-edit-confirm');
   expect(featureByIdAt(root(app),y(1300),fid('d'))?.parentId).toBe(fid('q'));
@@ -445,12 +444,12 @@ describe('Q99 anchor edits',()=>{
   const dd=(name:string):Feature=>({...d.feature,attributes:{...d.feature.attributes,name},directDomain:true,color});
   const normal={...d.feature,parentId:fid('q'),color};
   const hs=[
-   history('p',[{year:1000,end:1200,features:[{...withName(aggregate('p',['d']),'甲'),color}],vertices:[]}]),
+   history('p',[{year:1000,end:1200,features:[{...withName(aggregate('p'),'甲'),color}],vertices:[]}]),
    history('d',[{year:1000,features:[dd('甲 直轄領')],vertices:d.vertices},{year:1300,features:[dd('旧領')],vertices:d.vertices},{year:1500,features:[normal],vertices:d.vertices},{year:1700,features:[normal],vertices:d.vertices}]),
-   history('q',[{year:1000,features:[aggregate('q',['q0'])],vertices:[]}]),
+   history('q',[{year:1000,features:[aggregate('q')],vertices:[]}]),
    history('q0',[{year:1000,features:[q0.feature],vertices:q0.vertices}]),
   ];
-  const app=await start(project(syncAggregateChildIds(hs,[fid('p'),fid('q')],cal)),'d',1500);
+  const app=await start(project(hs),'d',1500);
   const before=root(app);
   await open(app,'d',2);
   expect(screen.getByTestId('anchor-edit-parent-older')).toBeEnabled();

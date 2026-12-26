@@ -31,7 +31,7 @@ function base(): FeatureHistory[] {
   const s = leafTile('S', 0, 0, 10, 10, 'P', [pLeaf]);
   const d = leafTile('D', 10, 0, 10, 10, 'P', [pLeaf, s]);
   return [
-    hist('P', [entry('P', 1000, [pLeaf.feature], pLeaf.vertices), entry('P', 1200, [aggregate('P', ['S', 'D'])], [])]),
+    hist('P', [entry('P', 1000, [pLeaf.feature], pLeaf.vertices), entry('P', 1200, [aggregate('P')], [])]),
     hist('S', [entry('S', 1200, [s.feature], s.vertices)]),
     hist('D', [entry('D', 1200, [{ ...d.feature, directDomain: true as const }], d.vertices)]),
   ];
@@ -70,7 +70,7 @@ describe('B379: 直轄領だけが指す年は作らない', () => {
     const histories = [
       hist('P', [
         entry('P', 1000, [pLeaf.feature], pLeaf.vertices),
-        entry('P', 1200, [aggregate('P', ['S', 'D'])], []),
+        entry('P', 1200, [aggregate('P')], []),
         entry('P', 1400, [pLeaf.feature], pLeaf.vertices, 1500),
       ]),
       hist('S', [entry('S', 1200, [s.feature], s.vertices, 1300)]),

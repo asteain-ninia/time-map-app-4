@@ -19,7 +19,7 @@ function world(): ReturnType<typeof leafTile>['feature'][] {
   const a = leafTile('a', 0, 0, 10, 10, 'agg');
   const b = leafTile('b', 10, 0, 10, 10, 'agg');
   const lone = leafTile('lone', 40, 0, 10, 10);
-  return [aggregate('agg', ['a', 'b']), a.feature, b.feature, lone.feature];
+  return [aggregate('agg'), a.feature, b.feature, lone.feature];
 }
 
 describe('gainingParentId — 外から子を得る既存の地物', () => {

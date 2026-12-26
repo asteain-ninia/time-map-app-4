@@ -170,7 +170,7 @@ function lostBetween(before: DomainProject, after: DomainProject, skip?: Feature
 }
 
 /**
- * 系列の歴史の錨ごとの「開始→終わり 地物{下位領域の一覧}^所属」。`without` の地物を指す所属と一覧の載りは外して書く
+ * 系列の歴史の錨ごとの「開始→終わり 地物^所属」。`without` の地物を指す所属は外して書く
  * （同じ中身が途切れずに続く錨は 1 つにまとめる）。
  */
 function recordText(history: DomainProject['histories'][number], without: ReadonlySet<FeatureId>): string {
@@ -179,8 +179,7 @@ function recordText(history: DomainProject['histories'][number], without: Readon
     const to = e.end !== null ? e.end.year : (history.series.entries[i + 1]?.start.year ?? null);
     const text = e.anchor.snapshot.features
       .map((f) => {
-        const children = f.kind === FEATURE_KIND.Aggregate ? `{${f.childIds.filter((id) => !without.has(id)).join(',')}}` : '';
-        return `${String(f.id)}${children}^${f.parentId === undefined || without.has(f.parentId) ? '-' : String(f.parentId)}`;
+        return `${String(f.id)}^${f.parentId === undefined || without.has(f.parentId) ? '-' : String(f.parentId)}`;
       })
       .join('+');
     const last = rows.at(-1);

@@ -13,7 +13,7 @@ import { describe, expect, it } from 'vitest';
 
 import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import { createAnchorEntry, resolveAt } from '../../domain/anchor-series';
-import { parentExisting, parentNone, type ParentDecision } from '../../domain/affiliation/decision';
+import { parentNone, type ParentDecision } from '../../domain/affiliation/decision';
 import { createBasicAttributes } from '../../domain/attributes';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
@@ -34,6 +34,7 @@ import { timePointYear } from '../../domain/time/time-point';
 import { createVertexStore, type Vertex } from '../../domain/vertex';
 import { createLiveMergeBinding } from '../consistency-binding';
 import { mergeLaterNotice } from './merge-later-anchors-notice';
+import { childIdsIn } from '../../domain/hierarchy/fixtures-existence';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -101,11 +102,10 @@ function rawParentAt(root: DomainProject, year: number, id: string): string | un
   return p === undefined ? undefined : String(p);
 }
 
-/** その年に存在する下位領域。上位領域の記録の一覧には、その年に存在しない地物も載る。 */
+/** その年に存在する下位領域（並べ替え済み）。 */
 function childIdsAt(root: DomainProject, id: string, year: number): string[] {
   const at = byIdAt(root, year);
-  const f = at.get(id);
-  return f?.kind === 'aggregate' ? f.childIds.map(String).filter((child) => at.has(child)).sort() : [];
+  return at.get(id)?.kind === 'aggregate' ? childIdsIn([...at.values()], fid(id)).map(String).sort() : [];
 }
 
 function inconsistenciesOf(root: DomainProject): unknown[] {
@@ -165,9 +165,9 @@ function listedLaterAnchors(root: DomainProject, year: number, targetIds: readon
 const p = leafTile('P', 0, 0, 10, 10, 'N');
 const q = leafTile('Q', 10, 0, 10, 10, 'N', [p]);
 const s = leafTile('S', 20, 0, 10, 10, 'R', [q]);
-const nAgg = aggregate('N', ['P', 'Q']);
+const nAgg = aggregate('N');
 const nLater = renamed(nAgg, '後の N');
-const r0 = hist('R', [[0, null, [aggregate('R', ['S'])], []]]);
+const r0 = hist('R', [[0, null, [aggregate('R')], []]]);
 const s0 = hist('S', [[0, null, [s.feature], s.vertices]]);
 
 /** 国 N（州 P・Q）が 3500 年からの錨（名前を変えた）を持ち、州 P・Q もそれぞれ 3500 年からの錨（名前を変えた）を持つ。 */
@@ -249,8 +249,8 @@ describe('消える地物は結合した年で終わる: 消える地物の後�
   it('国 N が連合 U の下に居た形: U のほかの下位領域が 3300 年に終わると、U はその年から自動で消える（B243）', () => {
     const v = leafTile('V', 0, 40, 10, 10, 'U');
     const root = project([
-      hist('U', [[0, null, [aggregate('U', ['N', 'V'])], []], [3300, null, [aggregate('U', ['N'])], []]]),
-      hist('N', [[0, null, [aggregate('N', ['P', 'Q'], 'U')], []], [3500, null, [renamed(aggregate('N', ['P', 'Q'], 'U'), '後の N')], []]]),
+      hist('U', [[0, null, [aggregate('U')], []], [3300, null, [aggregate('U')], []]]),
+      hist('N', [[0, null, [aggregate('N', 'U')], []], [3500, null, [renamed(aggregate('N', 'U'), '後の N')], []]]),
       hist('V', [[0, 3300, [v.feature], v.vertices]]),
       hist('P', [[0, null, [p.feature], p.vertices]]),
       hist('Q', [[0, null, [q.feature], q.vertices]]),
@@ -268,9 +268,9 @@ describe('消える地物は結合した年で終わる: 消える地物の後�
 
   it('結果地物の下位領域が全部終わると、結果地物もその年から自動で消える（B244）', () => {
     const root = project([
-      hist('N', [[0, 3400, [aggregate('N', ['P'])], []]]),
+      hist('N', [[0, 3400, [aggregate('N')], []]]),
       hist('P', [[0, 3400, [p.feature], p.vertices]]),
-      hist('R', [[0, 3400, [aggregate('R', ['S'])], []]]),
+      hist('R', [[0, 3400, [aggregate('R')], []]]),
       hist('S', [[0, 3400, [s.feature], s.vertices]]),
     ]);
     expect(inconsistenciesOf(root)).toEqual([]);
@@ -286,10 +286,10 @@ describe('消える地物は結合した年で終わる: 消える地物の後�
     const d2 = leafTile('D2', 10, 0, 10, 10, 'Y', [d]);
     const e = leafTile('E', 20, 0, 10, 10, 'B', [d2]);
     const root = project([
-      hist('Y', [[0, null, [aggregate('Y', ['D', 'D2'])], []], [3400, null, [aggregate('Y', ['D2'])], []]]),
+      hist('Y', [[0, null, [aggregate('Y')], []], [3400, null, [aggregate('Y')], []]]),
       hist('D', [[0, 3400, [d.feature], d.vertices]]),
       hist('D2', [[0, null, [d2.feature], d2.vertices]]),
-      hist('B', [[0, null, [aggregate('B', ['E'])], []]]),
+      hist('B', [[0, null, [aggregate('B')], []]]),
       hist('E', [[0, null, [e.feature], e.vertices]]),
     ]);
     expect(inconsistenciesOf(root)).toEqual([]);
@@ -327,7 +327,7 @@ describe('消える地物は結合した年で終わる: 消える地物の後�
   it('結合した年より後に国 N へ加わる州 Z は、その年から結果地物の下に入る（B262）。N の 3500 年の錨は Z が加わったことだけが違うが、後の年の錨に数える（B261）', () => {
     const z = leafTile('Z', 0, 20, 10, 10, 'N');
     const root = project([
-      hist('N', [[0, null, [nAgg], []], [3500, null, [aggregate('N', ['P', 'Q', 'Z'])], []]]),
+      hist('N', [[0, null, [nAgg], []], [3500, null, [aggregate('N')], []]]),
       hist('P', [[0, null, [p.feature], p.vertices]]),
       hist('Q', [[0, null, [q.feature], q.vertices]]),
       hist('Z', [[3500, null, [z.feature], z.vertices]]),
@@ -365,7 +365,7 @@ describe('消える地物は結合した年で終わる: 消える地物の後�
     const z = leafTile('Z', 10, 20, 10, 10, 'N', [west]);
     const dd = (f: Feature): Feature => (f.kind === 'leaf' ? { ...f, directDomain: true as const } : f);
     const root = project([
-      hist('N', [[0, null, [aggregate('N', ['P', 'Q', 'ND'])], []], [3500, null, [aggregate('N', ['P', 'Q', 'ND', 'Z'])], []]]),
+      hist('N', [[0, null, [aggregate('N')], []], [3500, null, [aggregate('N')], []]]),
       hist('ND', [[0, null, [dd(wide.feature)], wide.vertices], [3500, null, [dd(west.feature)], west.vertices]]),
       hist('P', [[0, null, [p.feature], p.vertices]]),
       hist('Q', [[0, null, [q.feature], q.vertices]]),
@@ -385,7 +385,7 @@ describe('消える地物は結合した年で終わる: 消える地物の後�
     const zTop = leafTile('Z', 0, 20, 10, 10);
     const zInN = leafTile('Z', 0, 20, 10, 10, 'N');
     const root = project([
-      hist('N', [[0, null, [nAgg], []], [3500, null, [aggregate('N', ['P', 'Q', 'Z'])], []]]),
+      hist('N', [[0, null, [nAgg], []], [3500, null, [aggregate('N')], []]]),
       hist('P', [[0, null, [p.feature], p.vertices]]),
       hist('Q', [[0, null, [q.feature], q.vertices]]),
       hist('Z', [[0, null, [zTop.feature], zTop.vertices], [3500, null, [zInN.feature], zInN.vertices]]),
@@ -407,13 +407,13 @@ describe('消える地物は結合した年で終わる: 消える地物の後�
     const root = project([
       hist('N', [
         [0, null, [nAgg], []],
-        [3300, null, [aggregate('N', ['Q'])], []],
+        [3300, null, [aggregate('N')], []],
         [3400, null, [nAgg], []],
       ]),
       hist('M', [
-        [0, null, [aggregate('M', ['W'])], []],
-        [3300, null, [aggregate('M', ['W', 'P'])], []],
-        [3400, null, [aggregate('M', ['W'])], []],
+        [0, null, [aggregate('M')], []],
+        [3300, null, [aggregate('M')], []],
+        [3400, null, [aggregate('M')], []],
       ]),
       hist('W', [[0, null, [w.feature], w.vertices]]),
       hist('P', [
@@ -439,7 +439,7 @@ describe('消える地物は結合した年で終わる: 消える地物の後�
   it('時間的飛び地の後に戻る国 N に 3400 年に加わる州 Z は、N が終わる 3450 年まで結果地物の下に居て、N が戻る 3500 年から N の下（B262）', () => {
     const zTop = leafTile('Z', 0, 20, 10, 10);
     const zInN = leafTile('Z', 0, 20, 10, 10, 'N');
-    const nWithZ = aggregate('N', ['P', 'Q', 'Z']);
+    const nWithZ = aggregate('N');
     const root = project([
       hist('N', [
         [0, null, [nAgg], []],
@@ -475,7 +475,7 @@ describe('消える地物は結合した年で終わる: 消える地物の後�
     const dInL = leafTile('D', 0, 20, 10, 10, 'L');
     const ld = leafTile('LD', 0, 0, 10, 10, 'L', [l]);
     const root = project([
-      hist('L', [[0, null, [l.feature], l.vertices], [3500, null, [aggregate('L', ['LD', 'D'])], []]]),
+      hist('L', [[0, null, [l.feature], l.vertices], [3500, null, [aggregate('L')], []]]),
       hist('LD', [[3500, null, [{ ...ld.feature, directDomain: true as const }], ld.vertices]]),
       hist('M', [[0, null, [m.feature], m.vertices]]),
       hist('D', [[0, null, [dTop.feature], dTop.vertices], [3500, null, [dInL.feature], dInL.vertices]]),
@@ -507,9 +507,9 @@ describe('消える地物は結合した年で終わる: 消える地物の後�
     const root = project([
       hist('L', [
         [0, null, [l.feature], l.vertices],
-        [3100, null, [aggregate('L', ['LD', 'D'])], []],
+        [3100, null, [aggregate('L')], []],
         [3300, null, [l.feature], l.vertices],
-        [3500, null, [aggregate('L', ['LD', 'D2'])], []],
+        [3500, null, [aggregate('L')], []],
       ]),
       hist('LD', [[3100, 3300, [ld], l.vertices], [3500, null, [ld], l.vertices]]),
       hist('D', [
@@ -518,7 +518,7 @@ describe('消える地物は結合した年で終わる: 消える地物の後�
         [3300, null, [dTop.feature], dTop.vertices],
       ]),
       hist('D2', [[0, null, [d2Top.feature], d2Top.vertices], [3500, null, [d2InL.feature], d2InL.vertices]]),
-      hist('R', [[0, 3250, [aggregate('R', ['S'])], []]]),
+      hist('R', [[0, 3250, [aggregate('R')], []]]),
       hist('S', [[0, 3250, [s.feature], s.vertices]]),
     ]);
     expect(inconsistenciesOf(root)).toEqual([]);
@@ -563,15 +563,15 @@ describe('消える地物は結合した年で終わる: 消える地物の後�
     const sh = leafTile('S', 0, 0, 10, 10, 'R');
     const x1 = leafTile('X1', 10, 0, 10, 10, 'X', [sh]);
     const z = leafTile('Z', 30, 0, 10, 10, 'R');
-    const r = aggregate('R', ['S']);
-    const returningR = (child: string): Feature => renamed(aggregate('R', [child]), '後の国 R');
-    const x = aggregate('X', ['X1']);
+    const r = aggregate('R');
+    const returningR = (): Feature => renamed(aggregate('R'), '後の国 R');
+    const x = aggregate('X');
     const root = project([
       hist('R', [
         [0, 3300, [r], []],
-        [3500, 3600, [returningR('S')], []],
-        [3600, 3700, [returningR('X')], []],
-        [3700, null, [returningR('Z')], []],
+        [3500, 3600, [returningR()], []],
+        [3600, 3700, [returningR()], []],
+        [3700, null, [returningR()], []],
       ]),
       hist('S', [[0, 3300, [sh.feature], sh.vertices], [3500, 3600, [sh.feature], sh.vertices]]),
       hist('X', [[0, 3600, [x], []], [3600, 3700, [{ ...x, parentId: fid('R') }], []], [3700, null, [x], []]]),
@@ -608,8 +608,8 @@ describe('消える地物は結合した年で終わる: 消える地物の後�
     const ss = leafTile('S', 10, 0, 10, 10, 'R', [pp]);
     const ssTop = leafTile('S', 10, 0, 10, 10, undefined, [pp]);
     const root = project([
-      hist('N', [[0, 1350, [aggregate('N', ['P'])], []], [1400, 1500, [renamed(aggregate('N', ['P']), '後の N')], []]]),
-      hist('R', [[0, 1350, [aggregate('R', ['S'])], []], [1400, 1800, [renamed(aggregate('R', ['S']), '後の R')], []]]),
+      hist('N', [[0, 1350, [aggregate('N')], []], [1400, 1500, [renamed(aggregate('N'), '後の N')], []]]),
+      hist('R', [[0, 1350, [aggregate('R')], []], [1400, 1800, [renamed(aggregate('R'), '後の R')], []]]),
       hist('P', [[0, null, [pp.feature], pp.vertices], [1500, null, [ppTop.feature], ppTop.vertices]]),
       hist('S', [[0, null, [ss.feature], ss.vertices], [1800, null, [ssTop.feature], ssTop.vertices]]),
     ]);
@@ -667,12 +667,12 @@ describe('時間的飛び地の後に戻る結合の主体: 戻る年から、�
   it('国 N が連合 U の下に居た形: U はほかの下位領域が終わる 3300 年から居なくなり、N が戻る 3500 年に U も戻る', () => {
     // N は 3400 年に一度終わり（U もその年から居ない）、3500 年に戻る。合体で N が居なくなるのは 3200〜3400 年。
     const v = leafTile('V', 0, 40, 10, 10, 'U');
-    const nInU = aggregate('N', ['P', 'Q'], 'U');
+    const nInU = aggregate('N', 'U');
     const root = project([
       hist('U', [
-        [0, null, [aggregate('U', ['N', 'V'])], []],
-        [3300, 3400, [aggregate('U', ['N'])], []],
-        [3500, null, [aggregate('U', ['N'])], []],
+        [0, null, [aggregate('U')], []],
+        [3300, 3400, [aggregate('U')], []],
+        [3500, null, [aggregate('U')], []],
       ]),
       hist('N', [[0, 3400, [nInU], []], [3500, null, [renamed(nInU, '後の N')], []]]),
       hist('V', [[0, 3300, [v.feature], v.vertices]]),
@@ -729,7 +729,7 @@ describe('結合: 審査の指摘（消える地物が後の年の錨で指し�
     const e = leafTile('E', 0, 40, 10, 10, 'Q');
     const xLater = leafTile('Xb', 20, 40, 10, 10, 'Q');
     const root = project([
-      hist('Q', [[0, null, [aggregate('Q', ['E'])], []], [3400, null, [aggregate('Q', ['E', 'X'])], []]]),
+      hist('Q', [[0, null, [aggregate('Q')], []], [3400, null, [aggregate('Q')], []]]),
       hist('E', [[0, null, [e.feature], e.vertices]]),
       hist('X', [[0, null, [x.feature], x.vertices], [3400, null, [{ ...xLater.feature, id: fid('X') }], xLater.vertices]]),
       hist('D', [[0, null, [d.feature], d.vertices]]),
@@ -747,12 +747,12 @@ describe('結合: 審査の指摘（消える地物が後の年の錨で指し�
     const pN = leafTile('P', 0, 0, 10, 10, 'N');
     const sR = leafTile('S', 10, 0, 10, 10, 'R', [pN]);
     const root = project([
-      hist('N', [[0, 3300, [aggregate('N', ['P'])], []], [3400, null, [aggregate('N', ['P'], 'R')], []]]),
+      hist('N', [[0, 3300, [aggregate('N')], []], [3400, null, [aggregate('N', 'R')], []]]),
       hist('P', [[0, null, [pN.feature], pN.vertices]]),
       hist('R', [
-        [0, null, [aggregate('R', ['S'])], []],
-        [3400, 3450, [aggregate('R', ['S', 'N'])], []],
-        [3500, null, [renamed(aggregate('R', ['S', 'N']), '後の R')], []],
+        [0, null, [aggregate('R')], []],
+        [3400, 3450, [aggregate('R')], []],
+        [3500, null, [renamed(aggregate('R'), '後の R')], []],
       ]),
       hist('S', [[0, null, [sR.feature], sR.vertices]]),
     ]);
@@ -768,7 +768,7 @@ describe('結合: 審査の指摘（消える地物が後の年の錨で指し�
   });
 });
 
-describe('結合: 再審査の指摘（時間的飛び地を挟んで戻る結合の主体の下位領域の一覧）', () => {
+describe('結合: 再審査の指摘（時間的飛び地を挟んで戻る結合の主体の下位領域）', () => {
   it('国 R が 3500 年に戻り、3600 年に R の下の上位領域 Q が消えるなら、R の 3600 年の一覧からも Q を外す', () => {
     // 国 R（州 S）は 3300 年に一度終わり、3500 年に改名して S と戻る。3600 年に上位領域 Q が R の下に入り、国 X（郡 X1）が
     // Q の下へ入る。3200 年に隣り合う X と R を結合して最上位に置く。
@@ -776,13 +776,13 @@ describe('結合: 再審査の指摘（時間的飛び地を挟んで戻る結�
     const sR = leafTile('S', 10, 0, 10, 10, 'R', [x1]);
     const root = project([
       hist('R', [
-        [0, 3300, [aggregate('R', ['S'])], []],
-        [3500, null, [renamed(aggregate('R', ['S']), '後の R')], []],
-        [3600, null, [renamed(aggregate('R', ['S', 'Q']), '後の R')], []],
+        [0, 3300, [aggregate('R')], []],
+        [3500, null, [renamed(aggregate('R'), '後の R')], []],
+        [3600, null, [renamed(aggregate('R'), '後の R')], []],
       ]),
       hist('S', [[0, 3300, [sR.feature], sR.vertices], [3500, null, [sR.feature], sR.vertices]]),
-      hist('Q', [[3600, null, [aggregate('Q', ['X'], 'R')], []]]),
-      hist('X', [[0, null, [aggregate('X', ['X1'])], []], [3600, null, [aggregate('X', ['X1'], 'Q')], []]]),
+      hist('Q', [[3600, null, [aggregate('Q', 'R')], []]]),
+      hist('X', [[0, null, [aggregate('X')], []], [3600, null, [aggregate('X', 'Q')], []]]),
       hist('X1', [[0, null, [x1.feature], x1.vertices]]),
     ]);
     expect(inconsistenciesOf(root)).toEqual([]);
@@ -790,51 +790,5 @@ describe('結合: 再審査の指摘（時間的飛び地を挟んで戻る結�
     expect(inconsistenciesOf(next)).toEqual([]);
     expect(presentAt(next, 3600, ['R', 'Q', 'X'])).toEqual(['R']);
     expect(childIdsAt(next, 'R', 3600)).toEqual(['S']);
-  });
-});
-
-describe('結合: 前から食い違いのある記録の一覧は、合体した年より前の年では揃え直さない（B359）', () => {
-  it('B359: 置き場の一覧の食い違いは、合体した年より前の年では直さない', () => {
-    const c = leafTile('C', 0, 40, 10, 10, 'U');
-    const root = project([
-      hist('U', [[1000, null, [aggregate('U', [])], []]]),
-      hist('C', [[1000, null, [c.feature], c.vertices]]),
-      hist('N', [[1000, null, [aggregate('N', ['P'])], []]]),
-      hist('P', [[1000, null, [p.feature], p.vertices]]),
-      hist('R', [[1000, null, [aggregate('R', ['S'])], []]]),
-      hist('S', [[1000, null, [s.feature], s.vertices]]),
-    ]);
-    expect(inconsistenciesOf(root)).not.toEqual([]);
-    expect(childIdsAt(root, 'U', 3100)).toEqual([]);
-    const next = commitMerge(root, 3200, ['N', 'R'], parentExisting(fid('U'))).state;
-    // 合体した年より前は書かれたまま。確定の年以後は全部の子を揃える。
-    expect(childIdsAt(next, 'U', 3100)).toEqual([]);
-    expect(childIdsAt(next, 'U', 3199)).toEqual([]);
-    expect(childIdsAt(next, 'U', 3200)).toEqual(['C', 'RES1']);
-    expect(parentAt(next, 3200, 'RES1')).toBe('U');
-    // 前の年の食い違いは残る（直していない）。
-    expect(inconsistenciesOf(next)).not.toEqual([]);
-  });
-
-  it('B359: 下位領域を全部失った上位領域の、さらに上の一覧の食い違いは、合体した年より前の年では直さない', () => {
-    // 連合 W の一覧に国 U が載っていない食い違い。3200 年に U のただ 1 つの下位領域 N を R と合体すると
-    // U は下位領域を全部失って存在しなくなる。W の一覧は、合体した年より前では書かれたまま。
-    const v = leafTile('V', 0, 40, 10, 10, 'W');
-    const root = project([
-      hist('W', [[1000, null, [aggregate('W', ['V'])], []]]),
-      hist('V', [[1000, null, [v.feature], v.vertices]]),
-      hist('U', [[1000, null, [aggregate('U', ['N'], 'W')], []]]),
-      hist('N', [[1000, null, [aggregate('N', ['P'], 'U')], []]]),
-      hist('P', [[1000, null, [p.feature], p.vertices]]),
-      hist('R', [[1000, null, [aggregate('R', ['S'])], []]]),
-      hist('S', [[1000, null, [s.feature], s.vertices]]),
-    ]);
-    expect(inconsistenciesOf(root)).not.toEqual([]);
-    expect(childIdsAt(root, 'W', 3100)).toEqual(['V']);
-    const next = mergeAt(root, 3200, ['N', 'R']);
-    expect(childIdsAt(next, 'W', 3100)).toEqual(['V']);
-    expect(childIdsAt(next, 'W', 3200)).toEqual(['V']);
-    expect(childIdsAt(next, 'RES1', 3200)).toEqual(['P', 'S']);
-    expect(inconsistenciesOf(next)).not.toEqual([]);
   });
 });

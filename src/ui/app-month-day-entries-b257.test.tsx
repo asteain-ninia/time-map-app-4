@@ -68,10 +68,10 @@ function world(): DomainProject {
     histories: [
       history('a', [{ year, features: [withName(a.feature, 'エー')], vertices: a.vertices }]),
       history('b', [{ year, features: [withName(b.feature, 'ビー')], vertices: b.vertices }]),
-      history('p', [{ year, features: [withName(aggregate('p', ['c', 'd']), 'ピー')], vertices: [] }]),
+      history('p', [{ year, features: [withName(aggregate('p'), 'ピー')], vertices: [] }]),
       history('c', [{ year, features: [withName(c.feature, 'シー')], vertices: c.vertices }]),
       history('d', [{ year, features: [withName(d.feature, 'ディー')], vertices: d.vertices }]),
-      history('q', [{ year, features: [withName(aggregate('q', ['e']), 'キュー')], vertices: [] }]),
+      history('q', [{ year, features: [withName(aggregate('q'), 'キュー')], vertices: [] }]),
       history('e', [{ year, features: [withName(e.feature, 'イー')], vertices: e.vertices }]),
     ],
   };
@@ -433,8 +433,8 @@ describe('確定した時点を指す文は、年の途中なら月日まで言�
       histories: [
         ...base.histories,
         history('r', [
-          { year: -400, features: [withName(aggregate('r', []), 'アール')], vertices: [] },
-          { year: 1300, features: [withName(aggregate('r', ['f']), 'アール')], vertices: [] },
+          { year: -400, features: [withName(aggregate('r'), 'アール')], vertices: [] },
+          { year: 1300, features: [withName(aggregate('r'), 'アール')], vertices: [] },
         ]),
         history('f', [{ year: 1300, features: [withName(f.feature, 'エフ')], vertices: f.vertices }]),
       ],
@@ -548,17 +548,17 @@ describe('確定した時点を指す文は、年の途中なら月日まで言�
     expect(bodyText()).toContain(`${words}から同じ状態が継続することを記録しました`);
   });
 
-  it.each(CASES)('下位領域の出入りだけを記録した歴史の錨を削除できない理由: %s', async (_label, at, words) => {
+  it.each(CASES)('1 枚の面が下位領域を得た歴史の錨を削除できない理由: %s', async (_label, at, words) => {
     const app = await editingAt(at, null);
     await openReparent(app, [5, 35]);
-    await app.click('reparent-parent-none');
+    await app.click('reparent-parent-existing-pick-item-a');
     await waitFor(() => expect(screen.getByTestId('reparent-options-confirm')).not.toBeDisabled());
     await app.click('reparent-options-confirm');
     await waitFor(() => expect(app.has('reparent-options-dialog')).toBe(false));
     await app.click('tool-edit.select');
-    act(() => app.store.getState().setActiveFeature(fid('p')));
+    act(() => app.store.getState().setActiveFeature(fid('a')));
     await app.flush();
-    const id = app.store.getState().domain.histories.find((h) => h.featureId === fid('p'))!
+    const id = app.store.getState().domain.histories.find((h) => h.featureId === fid('a'))!
       .series.entries.find((e) => compare(e.start, at, CAL) === 0)!.anchor.id;
     await app.click(`anchor-row-${id}`);
     await app.click(`anchor-interval-delete-${id}`);

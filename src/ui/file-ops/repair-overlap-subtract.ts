@@ -6,7 +6,9 @@ import { collectRawIds, effectiveStateAt } from '../../domain/promotion/material
 import { detectTerminalOverlaps, terminalShapeOf, type OverlapPair, type TerminalShape } from '../../domain/spatial/index';
 import { distinctAnchorTimes } from '../../domain/persistence/consistency';
 import { referencedVertexBodies, referencedVertexIds, isDirectDomainLeaf, type Feature } from '../../domain/feature';
-import { liesMidEdge } from '../../domain/knife/split-geometry';
+import { wayOfShortRingEdge } from '../../domain/editing/edge-way';
+import { liesMidWay } from '../../domain/editing/shape-neutral-vertex';
+import type { Ring } from '../../domain/ring';
 import type { VertexStore } from '../../domain/vertex';
 import { landOfShape, landWithin, sameLand } from '../../domain/promotion/land';
 import { oneTurnRings } from '../../domain/world-ring/world-ring';
@@ -105,9 +107,11 @@ function active(request: SubtractRequest, time: TimePoint, calendar: Calendar): 
 /**
  * 輪に増えた頂点が、元の辺の途中にあるものだけか。元の頂点は元の順序のまま全部残り、その体も
  * 変わらないこと。削除・置き換え・並び替えは許さない。辺の上かは共有頂点を入れる側と同じ幅
- * （`liesMidEdge`）で見る。丸めた角は元の辺から目盛り未満ずれるため、ちょうど一直線では通らない。
+ * （`liesMidWay`）で見る。丸めた角は元の辺から目盛り未満ずれるため、ちょうど一直線では通らない。1〜2 点で世界を
+ * 一周する輪の辺は、輪の向きにたどる（半周以上の辺を割った点も、元の辺の途中にある）。
  */
-function ringOnlyGainedMidEdgeVertices(before: readonly VertexId[], after: readonly VertexId[], beforeStore: VertexStore, afterStore: VertexStore): boolean {
+function ringOnlyGainedMidEdgeVertices(ring: Ring, after: readonly VertexId[], beforeStore: VertexStore, afterStore: VertexStore): boolean {
+  const before = ring.vertexIds;
   if (before.length === 0) return after.length === 0;
   const beforeIds = new Set(before);
   for (const id of before) {
@@ -118,11 +122,12 @@ function ringOnlyGainedMidEdgeVertices(before: readonly VertexId[], after: reado
   for (const id of after) {
     if (next < before.length && id === before[next]) { next += 1; continue; }
     if (beforeIds.has(id)) return false;
-    const prev = afterStore.byId.get(before[(next - 1 + before.length) % before.length]!);
+    const edge = (next - 1 + before.length) % before.length;
+    const prev = afterStore.byId.get(before[edge]!);
     const following = afterStore.byId.get(before[next % before.length]!);
     const added = afterStore.byId.get(id);
     if (prev === undefined || following === undefined || added === undefined) return false;
-    if (!liesMidEdge(added.coordinate, prev.coordinate, following.coordinate)) return false;
+    if (!liesMidWay(added.coordinate, prev.coordinate, following.coordinate, wayOfShortRingEdge(ring, edge, beforeStore))) return false;
   }
   return next === before.length;
 }
@@ -154,7 +159,7 @@ function sameFeatureRecord(f: Feature, beforeStore: VertexStore, g: Feature, aft
   return f.shape.rings.every((ring, i) => {
     const next = g.shape.rings[i]!;
     return JSON.stringify({ ...ring, vertexIds: null }) === JSON.stringify({ ...next, vertexIds: null }) &&
-      ringOnlyGainedMidEdgeVertices(ring.vertexIds, next.vertexIds, beforeStore, afterStore);
+      ringOnlyGainedMidEdgeVertices(ring, next.vertexIds, beforeStore, afterStore);
   });
 }
 

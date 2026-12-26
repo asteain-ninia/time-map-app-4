@@ -80,10 +80,7 @@ describe('食い違いの断りの文の呼び名（B419）', () => {
         {
           year: 1000,
           features: [
-            createAggregateFeature(asFeatureId('C'), createBasicAttributes('Cの名', 0, 9999), COLOR, [
-              asFeatureId('D'),
-              asFeatureId('S'),
-            ]),
+            createAggregateFeature(asFeatureId('C'), createBasicAttributes('Cの名', 0, 9999), COLOR),
             leaf('D', D_IDS, 'C', true),
           ],
           vertices: bodies('d', box(0, 10, 0, 10), D_IDS),
@@ -122,10 +119,7 @@ describe('食い違いの断りの文の呼び名（B419）', () => {
         {
           year: 1000,
           features: [
-            createAggregateFeature(asFeatureId('C'), createBasicAttributes('', 0, 9999), COLOR, [
-              asFeatureId('D'),
-              asFeatureId('S'),
-            ]),
+            createAggregateFeature(asFeatureId('C'), createBasicAttributes('', 0, 9999), COLOR),
             leaf('D', D_IDS, 'C', true, ''),
           ],
           vertices: bodies('d', box(0, 10, 0, 10), D_IDS),
