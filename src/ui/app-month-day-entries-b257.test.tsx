@@ -563,7 +563,7 @@ describe('確定した時点を指す文は、年の途中なら月日まで言�
     await app.click(`anchor-row-${id}`);
     await app.click(`anchor-interval-delete-${id}`);
     expect(bodyText()).toContain(
-      `${words}の歴史の錨には下位領域の出入りが記録されているため、削除できません。`,
+      `${words}の歴史の錨は、削除しても同じ内容でまた作成されるため、削除できません。`,
     );
   });
 
