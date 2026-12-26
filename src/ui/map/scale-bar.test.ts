@@ -31,11 +31,18 @@ describe('chooseScaleBar', () => {
     expect([1, 2, 5]).toContain(Math.round(mantissa));
   });
 
+  it('目安の上限ちょうど（160px）の距離も選ぶ', () => {
+    // 赤道 36km なら 1 度 = 100m。16px/度では 1px = 6.25m で、1km がちょうど 160px。
+    expect(chooseScaleBar(16, 36)).toEqual({ pixels: 160, metres: 1000, label: '1 km' });
+  });
+
   it('読めない入力では **出さない**（「—」を描くと物差しとして嘘になる）', () => {
     expect(chooseScaleBar(0, EQUATOR_KM)).toBeNull();
     expect(chooseScaleBar(-1, EQUATOR_KM)).toBeNull();
     expect(chooseScaleBar(Number.NaN, EQUATOR_KM)).toBeNull();
     expect(chooseScaleBar(4, 0)).toBeNull();
+    // 極端に小さい倍率では 1px あたりの距離が溢れる。終わらなくならずに「出さない」へ倒す。
+    expect(chooseScaleBar(Number.MIN_VALUE, EQUATOR_KM)).toBeNull();
   });
 });
 

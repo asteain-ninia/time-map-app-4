@@ -37,6 +37,8 @@ import { ADD_TOOL_KIND, type AddSnapshot } from '../../domain/add/index';
 import type { Camera, Viewport } from '../../render';
 import { DEFAULT_FILTER_STATE } from '../discovery/index';
 import type { DomainRoot } from '../consistency-context';
+import { F, project, Y } from '../fixtures-vanish-shape';
+import { box, circle, face, N, oneYear } from '../fixtures-world-circling';
 import { DEFAULT_DISPLAY_CONTROL } from '../state/session';
 
 import { createAddSnapPorts, type AddSnapContext } from './snap-ports';
@@ -449,5 +451,46 @@ describe('createAddSnapPorts — その年に存在しない上位領域（B191�
 
   it('上位領域が戻った年は、下位領域 → 上位領域の順に返す', () => {
     expect(portsAt(B191_RETURNED_YEAR).facesContaining(insideC)).toEqual([B191_CHILD, B191_PARENT]);
+  });
+});
+
+describe('createAddSnapPorts — 世界を一周する輪郭を持つ国の内側（FR-07）', () => {
+  // 国 A は北緯 60 度より北の全部で、北緯 80 度までの範囲に普通の穴を 1 つ持つ。
+  const portsOf = (...faces: Parameters<typeof oneYear>[0][]) => {
+    const ctx: AddSnapContext = {
+      root: project(faces.map(oneYear)),
+      time: Y(1000),
+      displayControl: DEFAULT_DISPLAY_CONTROL,
+      filter: DEFAULT_FILTER_STATE,
+      snap: { enabled: true, vertex: true, tolerancePx: 12 },
+    };
+    return createAddSnapPorts({ readContext: () => ctx, readCamera: () => null });
+  };
+  const A = face('A', circle(60, N), [box(40, 70, 60, 80)]);
+
+  it.each([
+    ['土地の中', 10, 70, false], ['経度 180 度の近く', 179.9, 70, false], ['地図を 1 周送った所', 370, 70, false],
+    ['海岸線の頂点', 120, 60, true], ['海岸線の辺', 50, 60, true], ['穴の縁', 50, 70, true],
+  ])('%sは、国 A の内側か線の上と答える', (_, lon, lat, onBoundary) => {
+    expect(portsOf(A).terminalAt({ lon, lat })).toMatchObject({ featureId: F('A'), onBoundary });
+  });
+
+  it.each([['海', 10, 50], ['穴の中', 50, 75]])('%sでは、どの国の内側とも答えない', (_, lon, lat) => {
+    expect(portsOf(A).terminalAt({ lon, lat })).toBeNull();
+  });
+
+  it('全部の頂点が内側か海岸線の上にある形は、国 A を上位領域の既定にする', () => {
+    const at = (points: readonly (readonly [number, number])[]) =>
+      portsOf(A).facesContaining(points.map(([lon, lat]) => ({ lon, lat })));
+    expect(at([[10, 65], [30, 65], [20, 75]])).toEqual([F('A')]);
+    expect(at([[0, 60], [120, 60], [20, 75]])).toEqual([F('A')]);
+    expect(at([[10, 55], [30, 65], [20, 75]])).toEqual([]);
+  });
+
+  it('下位領域を持つ国の、下位領域の無い所は塞がない', () => {
+    const child = face('B', box(10, 65, 30, 75), [], [], { parent: 'A' });
+    const ports = portsOf(A, child);
+    expect(ports.terminalAt({ lon: -90, lat: 70 })).toBeNull();
+    expect(ports.facesContaining([{ lon: 20, lat: 70 }])).toEqual([F('B'), F('A')]);
   });
 });

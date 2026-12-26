@@ -90,13 +90,13 @@ const dropNever = (row: RepairRow): RepairOptionId | undefined =>
 
 /**
  * 国 P の歴史の錨の順が逆で、1200 年からの直轄領 D が、どの年にも存在しないと読まれるファイル。P の古いほうの記録は
- * 1 枚の面なので、D は「集約地物が終わった後に最上位で残る直轄領」とも読まれない。
+ * 1 枚の面で、D の始まりより古い 1100 年に終わるので、D は「上位領域が終わった後に最上位で残る直轄領」とも読まれない（B674）。
  */
 function reversedParent(extra: readonly FeatureHistory[] = []): DomainProject {
   return projectOf([
     history('P', [
       [1200, null, aggregate('P')],
-      [1000, 1200, p.feature, p.vertices],
+      [1000, 1100, p.feature, p.vertices],
     ]),
     history('C', [[1200, null, c.feature, c.vertices]]),
     history('D', [[1200, null, d.feature, d.vertices]]),

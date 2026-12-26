@@ -11,6 +11,7 @@ export {
   MIN_REGION_VERTICES,
   DRILL_CHECK_STATUS,
   type DrillGeometry,
+  type CirclingDrillGeometry,
   type DrillCheckResult,
   checkDrillable,
 } from './drill-geometry';

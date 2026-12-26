@@ -21,8 +21,8 @@ type LonLat = readonly [number, number];
 
 /** 北極を囲む海岸線。東へ一周する。 */
 const COAST: readonly LonLat[] = [[-150, 50], [-50, 55], [50, 50], [150, 55]];
-/** 海岸線をまたぐ四角。 */
-const SQUARE: readonly LonLat[] = [[-20, 20], [20, 20], [20, 70], [-20, 70]];
+/** 海岸線をまたぐ四角。外から描き始めた頂点は一周する面の内側に配置できない（FR-29）ので、内側の 2 点から描き始める。 */
+const SQUARE: readonly LonLat[] = [[20, 70], [-20, 70], [-20, 20], [20, 20]];
 
 const NEAR_POLE: LonLat = [40, 85];
 const IN_BOTH: LonLat = [5, 62];
