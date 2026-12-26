@@ -49,6 +49,16 @@ export function ringEdgeSteps(
 
 export const wayOfStep = (step: number): EdgeWay => ({ eastward: step > 0, long: Math.abs(step) >= HALF_TURN_CELLS });
 
+/**
+ * 輪 `ring` の `index` 番目の辺（i → i+1）の進み方。両端だけで決まる辺（普通の輪と 3 点以上の一周の輪）と、読めない輪は
+ * undefined。undefined の辺は、両端を短いほうでつなぐ。
+ */
+export function wayOfShortRingEdge(ring: Ring, index: number, store: VertexStore): EdgeWay | undefined {
+  if (ring.circlingSide === undefined || ring.vertexIds.length > 2) return undefined;
+  const step = ringEdgeSteps(ring.vertexIds, true, store)?.[index];
+  return step === undefined ? undefined : wayOfStep(step);
+}
+
 /** 輪 `ring` の、`start` から `end` へ続く辺の進み方。その辺が無いか、読めない輪なら undefined。 */
 export function ringEdgeWay(ring: Ring, start: VertexId, end: VertexId, store: VertexStore): EdgeWay | undefined {
   const ids = ring.vertexIds;

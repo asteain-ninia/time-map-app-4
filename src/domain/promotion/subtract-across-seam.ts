@@ -215,7 +215,7 @@ export function uniteAcrossSeam(pieces: readonly GeoMultiPolygon[], ref: number)
 const ROUNDING_SLIVER_WIDTH = 2 / QUANTIZE_SCALE;
 
 /** 多角形の全部の所が、座標の丸めで説明できる細さか（{@link isSliverPolygon}）。 */
-function isRoundingSliver(polygon: readonly GeoRing[]): boolean {
+export function isRoundingSliver(polygon: readonly GeoRing[]): boolean {
   return isSliverPolygon(polygon.map((ring) => ring.map((c) => [c.lon, c.lat] as const)), ROUNDING_SLIVER_WIDTH);
 }
 
@@ -339,6 +339,16 @@ export function commonPartsAcrossSeam(
     parts.push(common.result);
   }
   return parts;
+}
+
+/**
+ * `subject` と `clip` を `subject` の枠へ揃えて、共通部分を返す（{@link commonPartsAcrossSeam}）。2 つが重なるかは、
+ * 面積の差でなく、これが空かどうかで見る。面積の差で見ると、ごく小さい子（例: 1500 平方度の直轄領の中の
+ * 0.001×0.001 度）を「重ならない」と読む。
+ */
+export function commonPartsInFrameOf(subject: GeoMultiPolygon, clip: GeoMultiPolygon): GeoMultiPolygon[] | undefined {
+  const ref = referenceLonForMultiPolygon(subject);
+  return commonPartsAcrossSeam(alignMultiPolygon(subject, ref), alignMultiPolygon(clip, ref));
 }
 
 /**

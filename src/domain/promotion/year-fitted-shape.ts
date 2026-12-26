@@ -12,9 +12,10 @@
 
 import type { WorldCoordinate } from '../coordinate';
 import { anchorLonToRef, samePointAcrossSeam } from '../geo/seam';
+import { splitsAroundAdded } from '../editing/edge-way';
 import type { VertexId } from '../ids';
 import { liesMidEdge } from '../knife/split-geometry';
-import { createShape, withRingVertexIds, type Shape } from '../ring';
+import { createShape, withRingVertexIds, type Ring, type Shape } from '../ring';
 import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
 import { vertexCoordKey } from '../vertex-weld';
 
@@ -153,7 +154,9 @@ export function fitShapeToYear(
     }
   }
   if (added.size > 0) {
-    for (const ids of rings) if (insertMidEdge(ids, used, [...added.values()])) changed = true;
+    rings.forEach((ids, i) => {
+      if (insertMidEdge(recorded.shape.rings[i]!, ids, used, [...added.values()], vertexAt)) changed = true;
+    });
   }
   if (!changed) return { ...recorded, created };
   return {
@@ -171,6 +174,7 @@ export function shareNeighbourVertices(
   built: RecordedShape,
   neighbours: CitedVertices,
   directDomain: RecordedShape,
+  vertexAt: (place: WorldCoordinate) => Vertex,
 ): RecordedShape {
   const bodies = new Map(verticesOfShape(built).map((v) => [v.id, v]));
   const places = new Set([...bodies.values()].map((v) => vertexCoordKey(v.coordinate)));
@@ -178,15 +182,25 @@ export function shareNeighbourVertices(
   const rings = built.shape.rings.map((ring) => [...ring.vertexIds]);
   const onEdge = candidates.filter((v) => liesMidEdgeOfAny(v.coordinate, [built]) && !liesMidEdgeOfAny(v.coordinate, [directDomain]));
   if (onEdge.length === 0) return built;
-  for (const ids of rings) insertMidEdge(ids, bodies, onEdge);
+  rings.forEach((ids, i) => insertMidEdge(built.shape.rings[i]!, ids, bodies, onEdge, vertexAt));
   return {
     shape: createShape(built.shape.rings.map((ring, i) => withRingVertexIds(ring, rings[i]!))),
     store: createVertexStore([...bodies.values()]),
   };
 }
 
-/** 輪 `ids` の辺の途中に乗る `candidates` を、その辺へ入れる（`bodies` にも足す）。1 つでも入れたら真。 */
-function insertMidEdge(ids: VertexId[], bodies: Map<VertexId, Vertex>, candidates: readonly Vertex[]): boolean {
+/**
+ * 輪 `ring` の頂点の並び `ids` の、辺の途中に乗る `candidates` を、その辺へ入れる（`bodies` にも足す）。1 つでも入れたら
+ * 真。`vertexAt` は、1〜2 点で世界を一周する輪に残った半周以上の辺を割る点の頂点を返す。
+ */
+function insertMidEdge(
+  ring: Ring,
+  ids: VertexId[],
+  bodies: Map<VertexId, Vertex>,
+  candidates: readonly Vertex[],
+  vertexAt: (place: WorldCoordinate) => Vertex,
+): boolean {
+  if (ring.circlingSide !== undefined && ids.length < 3) return insertOnShortRing(ring, ids, bodies, candidates, vertexAt);
   const byLat = [...candidates].sort((a, b) => a.coordinate.lat - b.coordinate.lat);
   const firstAtOrAbove = (lat: number): number => {
     let lo = 0;
@@ -221,6 +235,35 @@ function insertMidEdge(ids: VertexId[], bodies: Map<VertexId, Vertex>, candidate
   if (out.length === ids.length) return false;
   ids.splice(0, ids.length, ...out);
   return true;
+}
+
+/**
+ * {@link insertMidEdge} の、1〜2 点で世界を一周する輪の分。1 つずつ入れ、残った半周以上の辺をそのつど割る
+ * （{@link splitsAroundAdded}）。割る点と同じ所に `candidates` の頂点があれば、それを使う。
+ */
+function insertOnShortRing(
+  ring: Ring,
+  ids: VertexId[],
+  bodies: Map<VertexId, Vertex>,
+  candidates: readonly Vertex[],
+  vertexAt: (place: WorldCoordinate) => Vertex,
+): boolean {
+  const before = ids.length;
+  for (const v of candidates) {
+    if (ids.includes(v.id)) continue;
+    const i = midEdgeIndexOnRing(v.coordinate, withRingVertexIds(ring, ids), createVertexStore([...bodies.values()]));
+    if (i < 0) continue;
+    ids.splice(i + 1, 0, v.id);
+    bodies.set(v.id, v);
+    const splits = splitsAroundAdded(ids, i + 1, true, createVertexStore([...bodies.values()]));
+    for (const split of [...splits].sort((p, q) => q.index - p.index)) {
+      const own = split.points.map((point) =>
+        candidates.find((w) => !ids.includes(w.id) && samePointAcrossSeam(w.coordinate, point)) ?? vertexAt(point));
+      for (const w of own) bodies.set(w.id, w);
+      ids.splice(split.index + 1, 0, ...own.map((w) => w.id));
+    }
+  }
+  return ids.length > before;
 }
 
 /** 辺 a→b に沿った位置（経度は a の周へ寄せる）。 */

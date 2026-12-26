@@ -33,10 +33,11 @@ import {
   detectTerminalOverlaps,
   detectTerminalOverlapSteps,
   seamContinuousShape,
+  terminalShapeOf,
   type OverlapPair,
   type OverlapRecall,
 } from '../domain/spatial/index';
-import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
+import { isRoundingSliver } from '../domain/promotion/subtract-across-seam';
 import { difference, isOk } from '../domain/geometry/index';
 import { isMultiPolygonEmpty, type GeoMultiPolygon } from '../domain/geometry/types';
 import {
@@ -351,7 +352,9 @@ export function introducedOverlapsDetector(committedCache: TerminalShapeCache): 
           if (was === undefined) return true;
           const grown = difference(pair.overlap, was.overlap);
           // 比べられないなら止める側へ倒す（重なりを黙って通さない）。
-          return !isOk(grown) || !isMultiPolygonEmpty(grown.result);
+          if (!isOk(grown)) return true;
+          // 一周の輪を持つ面が入る組は、2 つの重なりを別々に 1 周分へ切るので、同じ重なりでも丸めの片が残る。
+          return pair.world === true ? !grown.result.every(isRoundingSliver) : !isMultiPolygonEmpty(grown.result);
         });
         closeExcept(new Set(introduced.map((pair) => conflictIdFor(pair.a, pair.b))), time);
         for (const pair of introduced) {
@@ -490,8 +493,8 @@ function continuousBox(shape: GeoMultiPolygon): BBox | undefined {
 
 /** 面の形を囲む矩形（解決できなければ undefined。解決できない面は末端の形にならない）。 */
 function leafBox(leaf: LeafFeature, store: VertexStore): BBox | undefined {
-  const shape = resolveLeafShape(leaf.shape, store);
-  return shape === undefined ? undefined : continuousBox(shape);
+  const geometry = terminalShapeOf(leaf.shape, store);
+  return geometry === undefined ? undefined : continuousBox(geometry.shape);
 }
 
 /**

@@ -35,6 +35,8 @@ import {
   type GeoMultiPolygon,
   type GeoRing,
 } from '../geometry/types';
+import { worldAreaOfPlanar, worldOverlap } from '../world-ring/world-land';
+import type { WorldArea } from '../world-ring/world-ring';
 import { multiPolygonBBox, bboxesIntersect, type BBox } from './bbox';
 import { SpatialIndex, type IndexEntry } from './rtree';
 
@@ -43,6 +45,11 @@ export interface TerminalShape {
   readonly id: FeatureId;
   /** 評価済みの末端地物の形状（連続した経度のリング、U05）。 */
   readonly shape: GeoMultiPolygon;
+  /**
+   * 世界を一周する輪を持つ面の土地（技術方針 §6.27）。あれば重なりはこちらで計算し、`shape` は候補を絞る範囲にだけ
+   * 使う（`./terminals` の `terminalShapeOf`）。
+   */
+  readonly world?: WorldArea;
 }
 
 /** 検出した重なり 1 件。順序なしの ID の組と、重なり領域そのものを持つ。 */
@@ -74,6 +81,11 @@ export interface OverlapPair {
    * 通常の重なりとして数える。
    */
   readonly belowGrid?: true;
+  /**
+   * 世界を一周する輪を持つ面が入る組。`overlap` は西経 180 度から東経 180 度までの 1 周分で、座標の丸めだけでできる
+   * 細い片は入らない。
+   */
+  readonly world?: true;
 }
 
 /**
@@ -122,6 +134,8 @@ export interface OverlapRecall {
 interface RecalledOverlap {
   readonly a: GeoMultiPolygon;
   readonly b: GeoMultiPolygon;
+  readonly worldA: WorldArea | undefined;
+  readonly worldB: WorldArea | undefined;
   readonly piece: GeoMultiPolygon | undefined;
   /** `piece` が座標の格子より細い断片だけからなるか（{@link OverlapPair.belowGrid}）。 */
   readonly belowGrid: boolean;
@@ -217,6 +231,7 @@ interface Placement {
   /** ずらす前の、日付変更線について連続した形状。 */
   readonly base: GeoMultiPolygon;
   readonly bbox: BBox;
+  readonly world: WorldArea | undefined;
   /**
    * `base` を `turns` 周分ずらした形状。候補として最初に必要になったときに {@link placedShape} が
    * 生成する。
@@ -369,10 +384,10 @@ export function* detectTerminalOverlapSteps(
     // これにより、外接矩形とすべての ±360° の複製が、逆向きに折り返していないリングから生成される。
     const { shape, bbox } = seamContinuousShape(t.shape);
     if (bbox === undefined) continue; // 空の形状なので何とも重ならない。
-    placements.push({ id: t.id, turns: 0, base: shape, bbox, shape });
+    placements.push({ id: t.id, turns: 0, base: shape, bbox, world: t.world, shape });
     for (const turns of seamTurns) {
       if (turns === 0) continue;
-      placements.push({ id: t.id, turns, base: shape, bbox: shiftedBBox(bbox, turns), shape: undefined });
+      placements.push({ id: t.id, turns, base: shape, bbox: shiftedBBox(bbox, turns), world: t.world, shape: undefined });
     }
   }
 
@@ -425,6 +440,9 @@ export function* detectTerminalOverlapSteps(
         continue;
       }
       if (options.onlyPair?.(a.id, b.id) === false) continue;
+      // 一周の輪を持つ面が入る組は、全部の周を 1 回で計算する。
+      const circles = a.world !== undefined || b.world !== undefined;
+      if (circles && b.turns !== 0) continue;
       // 軽量な除外判定。検索は境界を含むため、外接矩形が実際に交差するか確認する。
       if (!bboxesIntersect(a.bbox, b.bbox)) continue;
 
@@ -446,14 +464,19 @@ export function* detectTerminalOverlapSteps(
       const recalled = options.recall?.last.get(placementKey(a, b));
       let piece: GeoMultiPolygon | undefined;
       let belowGrid: boolean;
-      if (recalled !== undefined && sameGeometry(recalled.a, aShape) && sameGeometry(recalled.b, bShape)) {
+      if (
+        recalled !== undefined && recalled.worldA === a.world && recalled.worldB === b.world &&
+        sameGeometry(recalled.a, aShape) && sameGeometry(recalled.b, bShape)
+      ) {
         ({ piece, belowGrid } = recalled);
       } else {
         yield;
         if (counter !== undefined) counter.count += 1;
-        piece = overlapArea(aShape, bShape);
-        belowGrid = piece !== undefined && overlapIsBelowGrid(aShape, bShape, piece);
-        options.recall?.last.set(placementKey(a, b), { a: aShape, b: bShape, piece, belowGrid });
+        piece = circles ? worldOverlapArea({ shape: aShape, world: a.world }, { shape: bShape, world: b.world }) : overlapArea(aShape, bShape);
+        belowGrid = !circles && piece !== undefined && overlapIsBelowGrid(aShape, bShape, piece);
+        options.recall?.last.set(placementKey(a, b), {
+          a: aShape, b: bShape, worldA: a.world, worldB: b.world, piece, belowGrid,
+        });
       }
       if (piece === undefined) continue; // 境界での接触または離れている状態なので重なりではない。
 
@@ -465,7 +488,7 @@ export function* detectTerminalOverlapSteps(
       accumulated.set(
         key,
         prior === undefined
-          ? makePair(a.id, b.id, piece, belowGrid)
+          ? { ...makePair(a.id, b.id, piece, belowGrid), ...(circles ? { world: true as const } : {}) }
           : makePair(prior.a, prior.b, [...prior.overlap, ...piece], prior.belowGrid === true && belowGrid),
       );
     }
@@ -490,6 +513,18 @@ function overlapArea(a: GeoMultiPolygon, b: GeoMultiPolygon): GeoMultiPolygon | 
   if (!isOk(res)) return undefined;
   if (isMultiPolygonEmpty(res.result)) return undefined;
   return res.result;
+}
+
+interface WorldOrPlanar {
+  readonly shape: GeoMultiPolygon;
+  readonly world?: WorldArea | undefined;
+}
+
+/** 一周の輪を持つ面が入る組の {@link overlapArea}。計算できない組は、確定の関門（`ui/world-circling-gate.ts`）が断る。 */
+function worldOverlapArea(a: WorldOrPlanar, b: WorldOrPlanar): GeoMultiPolygon | undefined {
+  const area = ({ shape, world }: WorldOrPlanar): WorldArea => world ?? worldAreaOfPlanar(shape);
+  const overlap = worldOverlap(area(a), area(b));
+  return overlap === undefined || isMultiPolygonEmpty(overlap) ? undefined : overlap;
 }
 
 /**
@@ -550,6 +585,12 @@ export function detectTerminalOverlapsNaive(
       const { shape: bShape, bbox: bBox } = seamContinuousShape(b.shape);
       if (bBox === undefined) continue;
       if (a.id === b.id) continue;
+      if (a.world !== undefined || b.world !== undefined) {
+        if (counter !== undefined) counter.count += 1;
+        const piece = worldOverlapArea(a, b);
+        if (piece !== undefined) reported.set(pairKey(a.id, b.id), { ...makePair(a.id, b.id, piece, false), world: true });
+        continue;
+      }
 
       // 元の位置の A を、元の位置の B および B のすべての ±360° の複製に対して判定する。
       let overlap: GeoMultiPolygon = EMPTY_MULTI_POLYGON;
