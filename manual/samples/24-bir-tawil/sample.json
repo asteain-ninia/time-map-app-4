@@ -63,8 +63,8 @@
       "url": "https://library.law.fsu.edu/Digital-Collections/LimitsinSeas/pdf/ibs018.pdf"
     },
     {
-      "claim": "行政上の境界の西の部分は、はじめビル・タウィールの西の端の山（ジェベル・バルタズガ）から 22 度線の北のコロスコまで延びていた。1907 年に、22 度線までに縮めた",
-      "source": "International Boundary Study No. 18: \"a straight line was drawn between Jebel Bartazuga to the south of the 22nd parallel and Korosko (Kurusku)\"、\"On June 16, 1907, a letter ... suggested that the western segment of the boundary be shortened to extend only as far as the 22nd parallel from Jebel Bartazuga.\"。バルタズガがビル・タウィールの西の端に当たることは、線の並びからの読み取り",
+      "claim": "行政上の境界の西の部分は、はじめ 22 度線の南のジェベル・バルタズガから、22 度線の北のコロスコまで延びていた。1907 年に、22 度線までに縮めた",
+      "source": "International Boundary Study No. 18: \"a straight line was drawn between Jebel Bartazuga to the south of the 22nd parallel and Korosko (Kurusku)\"、\"On June 16, 1907, a letter ... suggested that the western segment of the boundary be shortened to extend only as far as the 22nd parallel from Jebel Bartazuga.\"",
       "url": "https://library.law.fsu.edu/Digital-Collections/LimitsinSeas/pdf/ibs018.pdf"
     },
     {
@@ -105,7 +105,7 @@
   ],
   "notes": [
     "書き方の型: 国境は、面情報どうしの境（共有頂点）だけで示し、線情報は使わない。境が動く 2 つの土地をはじめから独立した面にし、年ごとの上位領域で、どちらの国の側かを書く。主張は種別と作業メモに書く。",
-    "上位領域は、実際に治めている国（実効支配）を表す。主権の判断ではない。ハラーイブは、1958 年に両国の主張がぶつかった後も 1990 年代までスーダンが治めていたと出典にあるので、最上位に移さず、スーダンの下のまま種別だけを「係争地」にする。",
+    "上位領域は、実際に治めている国（実効支配）を表す。主権の判断ではない。ハラーイブは、1958 年に両国の主張がぶつかった後も 1990 年代までスーダンが治めていたと出典にあるので、最上位に移さず、スーダンの下のまま種別だけを「係争地」にする。要確認: スーダンだけが治めていた期間。Wikipedia は「1992 年まで両国の共同の管理が続いた」と書き、カーネギーは「ムバラク政権の前までスーダンの支配の下にあった」と書く。International Boundary Study（1962 年）は、約半世紀のあいだスーダンの行政の下にあったと書く。",
     "ビル・タウィールを最上位（無主地）にする年は 1958 年にした。エジプトがスーダンに渡すとした年で、スーダンは受け入れなかった。エジプトの行政がいつ終わったかは、出典で確かめられなかった（要確認）。1962 年の International Boundary Study は、まだエジプトが治める土地として書く。",
     "主張の食い違いは、1956 年のスーダンの独立から始まるとする出典（Wikipedia）もある。日付のある文書で確かめられる 1958 年にした。",
     "ハラーイブをエジプトの下に移す年は 1995 年にした。1994 年にスーダンの部隊が全部追い出されたとする出典（カーネギー）は、1995 年 6 月にスーダンの警察がまだいたとする国連の文書と合わない。スーダンの部隊が全部引き上げたのは 2000 年 1 月で、1995〜2000 年は両方がいた時期になる。",

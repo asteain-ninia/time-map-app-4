@@ -88,6 +88,11 @@ const Y1958 = 1958;
 const Y1995 = 1995;
 /** 地図の真ん中と、地図に入れる幅・高さ（度）。2 つの土地は東経 33.2〜36.9 度・北緯 21.7〜23.1 度。 */
 const VIEW_CENTER = { lon: 35.05, lat: 22.4 } as const;
+/** 2 つの土地を囲む枠の、南西と北東の角。 */
+const LAND_CORNERS = [
+  { lon: 33.18, lat: 21.71 },
+  { lon: 36.9, lat: 23.14 },
+] as const;
 const VIEW_WIDTH_DEG = 5;
 const VIEW_HEIGHT_DEG = 3;
 
@@ -217,7 +222,13 @@ recordScenario(SAMPLE_ID, {
     await expect(active).toHaveText('');
     await ctx.pause(800);
 
-    // 6. 4 つの年を順に見比べる。
+    // 6. 4 つの年を順に見比べる。2 つの土地が地図に入っていることを確かめる（読むだけ）。
+    const box = await page.getByTestId('map-input-layer').boundingBox();
+    if (box === null) throw new Error('地図が無い');
+    for (const at of LAND_CORNERS) {
+      const p = await ctx.mapPoint(at);
+      expect(p.x > box.x && p.x < box.x + box.width && p.y > box.y && p.y < box.y + box.height, `${JSON.stringify(at)} が地図に入っている`).toBe(true);
+    }
     for (const year of [Y1899, Y1902, Y1958, Y1995]) {
       await jumpYear(ctx, year, { label: `見比べ: ${yearText(year)}` });
       await ctx.pause(2800);
