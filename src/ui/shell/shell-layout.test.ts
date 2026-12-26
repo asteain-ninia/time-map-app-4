@@ -818,3 +818,27 @@ describe('動かせる窓の幅（B505）', () => {
     expect(decl(ruleBody('.draggable-panel'), 'overflow-wrap')).toBe('anywhere');
   });
 });
+
+describe('選ばれている行の補助の字（B943）', () => {
+  /** WCAG のコントラスト比。色は `#rgb`・`#rrggbb`。 */
+  function contrast(a: string, b: string): number {
+    const luminance = (hex: string): number => {
+      const full = hex.length === 4 ? hex.replace(/[0-9a-f]/gi, (c) => c + c) : hex;
+      const [r, g, bl] = [1, 3, 5].map((i) => {
+        const v = parseInt(full.slice(i, i + 2), 16) / 255;
+        return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r! + 0.7152 * g! + 0.0722 * bl!;
+    };
+    const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+    return (hi! + 0.05) / (lo! + 0.05);
+  }
+
+  it.each([
+    ".ledger__name[aria-pressed='true'] .ledger__qualifier",
+    ".jump-palette__item[aria-pressed='true'] .jump-palette__item-note",
+  ])('%s は、青い地の上でコントラスト比 4.5 以上', (selector) => {
+    const accent = decl(ruleBody(':root'), '--c-accent')!;
+    expect(contrast(decl(ruleBody(selector), 'color')!, accent)).toBeGreaterThanOrEqual(4.5);
+  });
+});
