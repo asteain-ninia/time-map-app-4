@@ -55,6 +55,7 @@ import { timePointKey } from '../../domain/anchor-id';
 import { featureDisplayName } from '../../domain/feature';
 import { createGeoParams } from '../../domain/geo/geo-params';
 import { placedShortWay } from '../../domain/geo/long-edge';
+import { pressedPole } from '../../domain/world-ring/pole-press';
 import {
   KNIFE_LINE_KIND,
   KNIFE_PHASE,
@@ -67,6 +68,8 @@ import {
   summarizePieces,
   type SplitEditProposal,
 } from '../../domain/knife/index';
+import { canCircleCut, circlingCut } from '../../domain/knife/circling-cut';
+import { CirclingButton } from '../add/CirclingButton';
 import { formatAreaKm2 } from '../property/messages';
 
 import { buildKnifePrimitives, DEFAULT_KNIFE_STYLE, type KnifeStyle } from '../../render/knife-batch';
@@ -95,6 +98,7 @@ import type { DraftLostHandler } from '../shell/useDraftTimeGate';
 import { useDeferredCommit, type CommitScheduler } from '../shell/useDeferredCommit';
 
 import { initialFieldsOf, type AddDraftPrompt, type AddDraftStore } from '../add/add-draft-store';
+import { poleReachDeg } from '../add/snap-reach';
 import { ADD_STRINGS } from '../add/strings';
 import { ADD_TOOL_KIND, type ParentCandidate } from '../../domain/add/index';
 
@@ -266,6 +270,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
   // so a wheel notch re-renders只 this controller, not its siblings (二重真実源を
   // 作らない: the store camera stays the single zoom truth, 教訓 5.29).
   const zoom = useStore(store, (s) => s.camera.zoom);
+  const snapSettings = useStore(store, (s) => s.snapSettings);
 
   const onCommitted = props.onCommitted ?? NOOP_COMMITTED;
 
@@ -440,6 +445,9 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
   // **分断線 2 点が確認なしに消えていた**（増分 5 の手直し 2 回目）。
   const cutPoints =
     knife.state.phase === KNIFE_PHASE.DrawingCut ? knife.state.line.points.length : 0;
+  const cutClosed =
+    knife.state.phase === KNIFE_PHASE.DrawingCut &&
+    knife.state.line.kind === KNIFE_LINE_KIND.Closed;
   // 切った後の素性を持っている局面（入れている途中と、その保存が断られた後）。
   const cutHoldsProperties =
     knife.flow === KNIFE_FLOW.EnteringProperties || knife.flow === KNIFE_FLOW.Rejected;
@@ -448,8 +456,10 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     toolId: TOOL_ID.EditKnife,
     // 分断線は **2 点で確定できる**（1 本の線分になる）。それ未満は聞かずに捨てる。
     // 継承先を選ぶ・素性を入れる局面も、切った形と打った内容を失うので聞く（B406）。
+    // 1 点で一周した線も確定できる。
     asksOnToolSwitch:
       cutPoints >= 2 ||
+      cutClosed ||
       knife.flow === KNIFE_FLOW.ChoosingInheritor ||
       cutHoldsProperties,
     drawingIdentity: knife.state.phase === KNIFE_PHASE.DrawingCut ? knife.state.line.points : knife.state,
@@ -553,11 +563,8 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     knifeDeferred.run(() => confirmCut());
   }, [knifeDeferred, confirmCut]);
   // **分断線の点が足りないあいだは確定を押させない**（N-10「0 点でも押せる」）。開いた線は
-  // 2 点、閉じた線は 3 点（閉じられるのは 3 点からなので、閉じていれば常に足りている）。
+  // 2 点から。閉じた線は、閉じられた時点で常に足りている。
   // 理由は「次の一手」に出す（確定欄のすぐ左＝ボタンの脇）。
-  const cutClosed =
-    knife.state.phase === KNIFE_PHASE.DrawingCut &&
-    knife.state.line.kind === KNIFE_LINE_KIND.Closed;
   const cutTooShort = drawingCut && !cutClosed && cutPoints < MIN_POINTS_TO_CUT;
   const canConfirmCut = drawingCut && !cutTooShort && !knifeDeferred.busy;
 
@@ -648,7 +655,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       ) {
         e.preventDefault();
         // **確定できる点数（2 点以上）まで来ていたら 1 度聞く**（§D.4.1 の 3）。
-        if (knife.state.line.points.length >= 2) {
+        if (knife.state.line.points.length >= 2 || cutClosed) {
           knifeGuard.askOnEscape();
           return;
         }
@@ -885,13 +892,15 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
   //     screen-fixed radius of the FIRST point) route to clickInsideCircle (閉線確定 at
   //     ≥3 pts), else add a vertex. The overlay never steals this — the input layer
   //     sits above the map and forwards here while a knife session runs.
+  // 一周する分断線で分けられるのは、世界を一周する輪郭を持つ面である。
+  const targetCirclesWorld = targetShape !== undefined && 'world' in targetShape;
   const circleWorldRadius = useMemo(
     () => (zoom > 0 ? DEFAULT_KNIFE_STYLE.circleRadiusPx / zoom : Infinity),
     [zoom],
   );
 
   const onMapPointerDown = useCallback(
-    (e: { clientX: number; clientY: number; button?: number }) => {
+    (e: { clientX: number; clientY: number; button?: number; ctrlKey?: boolean }) => {
       if (e.button !== undefined && e.button !== 0) return;
       const s = knife.state;
       // N-13: 素性を入れている最終段階では、幕（入力の橋）が地図のクリックを受け止める
@@ -913,19 +922,22 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
         // world degrees via the equirectangular transform (same zoom for lon/lat).
         // 円は周ごとの写しにも描かれるので、押した所と、点を置く所（直前の点から短いほう）の両方で測る。
         const placed = placedShortWay(s.line.points.at(-1), world);
+        // 一周する線で分けられる面では、世界を回って戻った、最初の点の 1 周先でも閉じる。
+        const around = targetCirclesWorld ? [placedShortWay(first, world)] : [];
         const within =
           first !== undefined &&
-          [world, placed].some((p) => Math.hypot(first.lon - p.lon, first.lat - p.lat) <= circleWorldRadius);
+          [world, placed, ...around].some((p) => Math.hypot(first.lon - p.lon, first.lat - p.lat) <= circleWorldRadius);
         const insideCircle =
           within && shouldCloseOnCircleClick(s.line.points.length, true);
         if (first !== undefined && insideCircle) {
           knife.clickInsideCircle(world, true);
         } else {
-          knife.placeCutPoint(world);
+          // 地図の端と外は極の点になる（面の輪郭と同じ）。
+          knife.placeCutPoint(pressedPole(world, poleReachDeg(screenToWorld, snapSettings, e)) ?? world);
         }
       }
     },
-    [knife, screenToWorld, featureAtPoint, circleWorldRadius],
+    [knife, screenToWorld, featureAtPoint, circleWorldRadius, targetCirclesWorld, snapSettings],
   );
 
   // カメラの素通し（車輪と左以外のポインタ。左ボタンは道具の入力）。
@@ -1009,7 +1021,13 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       knife.resumeFromRejected,
     ],
   );
-  const knifeExtras = useMemo(
+  const cutLine = knife.state.phase === KNIFE_PHASE.DrawingCut ? knife.state.line : null;
+  const cutCirclesWorld = useMemo(
+    () => targetCirclesWorld && cutLine !== null && circlingCut(cutLine) !== null,
+    [targetCirclesWorld, cutLine],
+  );
+  const offersCircling = targetCirclesWorld && cutLine !== null && canCircleCut(cutLine);
+  const knifeUndoButton = useMemo(
     () =>
       drawingCut ? (
         <button
@@ -1025,6 +1043,15 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
         </button>
       ) : null,
     [drawingCut, knife.state, knife.undoCutPoint],
+  );
+  const knifeExtras = useMemo(
+    () => (
+      <>
+        {knifeUndoButton}
+        {offersCircling && <CirclingButton circling={false} idPrefix="knife" onCircle={knife.circleCutLine} />}
+      </>
+    ),
+    [knifeUndoButton, offersCircling, knife.circleCutLine],
   );
   // **帯へ押し込む条件は「店の真実（いま構えている道具）」と AND する**（手直し 3 回目）。
   // 道具の `flow` は自分の state なので、`activeTool` が外れてから畳まれるまで **1 コミット
@@ -1051,7 +1078,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       }`;
     }
     if (drawingCut) {
-      if (cutClosed) return KNIFE_STRINGS.nextStepClosed;
+      if (cutClosed) return cutCirclesWorld ? KNIFE_STRINGS.nextStepCircled : KNIFE_STRINGS.nextStepClosed;
       // 帯の欄は 1 行で末尾が切れるので、**大事な順**に前から置く:
       // 押せない理由 → 2 つにしか分かれないこと → いつもの案内。
       const reason = cutTooShort
@@ -1061,7 +1088,8 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
         twoPiecesReason === null
           ? ''
           : KNIFE_STRINGS.twoPiecesShort(twoPiecesReason);
-      return `${reason}${note}${knife.guide}`;
+      // 1 点目の後は、理由だけで次にすることが分かる。描き方の案内を足すと、1280px の窓で切れる。
+      return `${reason}${note}${cutPoints === 1 ? '' : knife.guide}`;
     }
     return knife.guide;
   }, [
@@ -1074,6 +1102,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     mapLockedHint,
     drawingCut,
     cutClosed,
+    cutCirclesWorld,
     cutTooShort,
     cutPoints,
     twoPiecesReason,

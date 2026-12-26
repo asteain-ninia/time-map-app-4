@@ -14,6 +14,7 @@ import { createShape, createTerritoryRing, POLE_SIDE } from '../src/domain/ring'
 import { createVertex } from '../src/domain/vertex';
 import { buildTmap } from '../src/shell/io/tmap';
 import { ADD_STRINGS } from '../src/ui/add/strings';
+import { KNIFE_STRINGS } from '../src/ui/knife/strings';
 import { RING_EDIT_STRINGS } from '../src/ui/ring-edit/strings';
 import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { enterEditMode, jumpToYear, launchApp, loadProject, worldToClient } from './helpers';
@@ -39,7 +40,7 @@ async function expectWholeGuide(page: Page, text: string): Promise<void> {
   expect(needed).toBeLessThanOrEqual(given!);
 }
 
-test('一周の国の中に描いた面は、その国が上位領域の既定になる。一周の線と範囲は、代わりの方法を言って断る', async () => {
+test('一周の国の中に描いた面は、その国が上位領域の既定になる。一周の分断線は北側と南側に分ける案内をし、一周の範囲の穴あけは、代わりの方法を言って断る', async () => {
   test.setTimeout(120_000);
   const file = test.info().outputPath('country.gimoza');
   const vertices = COAST.map(([lon, lat], i) => createVertex(asVertexId(`v${String(i)}`), { lon, lat }));
@@ -67,11 +68,15 @@ test('一周の国の中に描いた面は、その国が上位領域の既定�
       await expect(yes).toHaveCount(0);
     };
 
-    // 分割: 一周する閉じた線と、面の外まで届かない線。
+    // 分割: 1 点の円、一周する閉じた線、面の外まで届かない線。
     await page.getByTestId('tool-edit.knife').click();
-    await clickAt(page, [60, 60], ...LOOP, LOOP[0]!);
-    await page.getByTestId('knife-confirm-cut').click();
-    await expect(guide).toContainText('世界を一周する分断線では分割できません。');
+    await clickAt(page, [60, 60], [20, 60]);
+    await page.getByTestId('knife-circle-world').click();
+    await expect(guide).toContainText(KNIFE_STRINGS.nextStepCircled);
+    await expect(page.getByTestId('knife-confirm-cut')).toBeEnabled();
+    await discard();
+    await clickAt(page, ...LOOP, LOOP[0]!);
+    await expect(guide).toContainText(KNIFE_STRINGS.nextStepCircled);
     await page.screenshot({ path: test.info().outputPath('1-knife-loop.png') });
     await discard();
     await clickAt(page, [20, -20], [20, 60]);

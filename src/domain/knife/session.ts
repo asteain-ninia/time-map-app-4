@@ -15,9 +15,11 @@
 // 開始・確定・キャンセル・ツール切替・モード切替 — funnels through (教訓5.2 全経路で破棄).
 
 import type { FeatureId } from '../ids';
+import { canCircleCut } from './circling-cut';
 import {
   KNIFE_LINE_KIND,
   MIN_POINTS_TO_CLOSE,
+  createClosedKnifeLine,
   createOpenKnifeLine,
   shouldCloseOnCircleClick,
   withAppendedPoint,
@@ -138,11 +140,16 @@ export function placeCutPoint(state: KnifeState, point: WorldCoordinate): KnifeS
   return { ...state, line: withAppendedPoint(state.line, point) };
 }
 
+/** 1〜2 点の分断線を、世界を一周する線にする（［一周の輪郭にする］）。3 点からは、最初の点の円をクリックして閉じる。 */
+export function circleCutLine(state: KnifeState): KnifeState {
+  if (state.phase !== KNIFE_PHASE.DrawingCut || !canCircleCut(state.line)) return state;
+  return { ...state, line: createClosedKnifeLine(state.line.points) };
+}
+
 /**
  * 最後に置いた頂点を 1 つ取り消す (FR-78 共通機能). No-op unless in DrawingCut. If undo
- * drops a CLOSED line below the minimum needed to be closed (MIN_POINTS_TO_CLOSE),
- * the polygon can no longer exist, so the line reverts to OPEN — a 'closed' line
- * with <3 vertices is an unrepresentable inconsistent state (技術方針2.1).
+ * drops a CLOSED line below MIN_POINTS_TO_CLOSE, the line reverts to OPEN — 1〜2 点の
+ * 線が閉じているのは、利用者が {@link circleCutLine} で一周と決めたときだけである。
  */
 export function undoLastCutPoint(state: KnifeState): KnifeState {
   if (state.phase !== KNIFE_PHASE.DrawingCut) return state;

@@ -21,7 +21,7 @@
 //      difference may return MULTIPLE pieces (飛び地) — every piece is kept (片落とし
 //      禁止).
 //   2. 新独立末端地物の領土領域: intersection(target, region) — the region clipped to
-//      the target's interior, i.e. exactly the area carved out. Using the
+//      the target's land, i.e. exactly the area carved out. 範囲は海岸線や穴の縁をまたいでもよい。Using the
 //      intersection (not the raw region ring) guarantees 新地物の領土 == 元末端の穴
 //      within the U06 quantize tolerance (受け入れ基準5: 新地物と穴の対応).
 //
@@ -50,21 +50,27 @@ import {
 } from '../geometry/index';
 import { FEATURE_KIND, type Feature, type LeafFeature } from '../feature';
 import { isOnQuantizeGrid, QUANTIZE_SCALE, quantizeRing } from '../geometry/quantize';
-import { ringOverlapsOwnWorldTurn } from '../geometry/ring-flaws';
+import { ringCoordinates, ringFlaws, ringOverlapsOwnWorldTurn } from '../geometry/ring-flaws';
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
 import {
   alignFaceToDrawing,
+  checkSplittable,
   computeCirclingEdgeCuts,
   computeEdgeCuts,
   everyOuterRingHasMinVertices,
+  SPLIT_CHECK_STATUS,
+  SPLIT_REJECT,
   type EdgeCutPoint,
+  type SplitRejectKind,
 } from '../knife/split-geometry';
+import { createClosedKnifeLine } from '../knife/knife-line';
 import { divideByLoop, WORLD_SPLIT_FAILURE } from '../knife/split-world';
+import { isRoundingSliver } from '../promotion/subtract-across-seam';
 import { shapeCirclesWorld } from '../ring';
 import { type VertexStore } from '../vertex';
 import { resolveWorldArea } from '../world-ring/recorded-shape';
-import { isCalculable, worldLandWithinRoundingOf } from '../world-ring/world-land';
-import { locateInWorldArea, ordinaryRing, type WorldArea } from '../world-ring/world-ring';
+import { isCalculable, worldAreaOfPlanar, worldLandWithinRoundingOf } from '../world-ring/world-land';
+import { ordinaryRing, type WorldArea } from '../world-ring/world-ring';
 
 // ---------------------------------------------------------------------------
 // Discriminated 穴あけ可能検証結果 (spec §成果物「判別共用体」)
@@ -76,7 +82,7 @@ export const DRILL_REJECT = {
   /** The designated region has fewer than 3 vertices (受け入れ6). */
   DegenerateRegion: 'degenerate-region',
   /**
-   * 指定領域の点が全部一直線に並び、面積がない (B409)。自己交差や「内部に収まっていない」と案内しないよう、
+   * 指定領域の点が全部一直線に並び、面積がない (B409)。自己交差や「土地に重なっていない」と案内しないよう、
    * 面の追加と同じく先に見分ける。一直線の読み方は {@link flatRegionReject}。
    */
   NoArea: 'no-area',
@@ -88,8 +94,10 @@ export const DRILL_REJECT = {
   EdgeFoldsBack: 'edge-folds-back',
   /** The designated region self-intersects (受け入れ6). */
   SelfIntersecting: 'self-intersecting',
-  /** The region is not fully contained inside the target (crosses外周/はみ出す, 受け入れ6). */
-  NotContained: 'not-contained',
+  /** 範囲が、対象の土地のどこにも重ならない（海の中・穴の中・海岸線に外から接するだけ）。 */
+  NoLand: 'no-land',
+  /** 範囲が対象の土地の全部を覆い、残る面が無い。 */
+  WholeLand: 'whole-land',
   /** The boolean op produced an invalid / empty shape on either side (受け入れ6). */
   InvalidShape: 'invalid-shape',
   /**
@@ -142,7 +150,7 @@ export const MIN_REGION_VERTICES = 3;
 
 export const DRILL_CHECK_STATUS = {
   Drillable: 'drillable',
-  /** 世界を一周する輪を持つ面に穴をあけられる（{@link CirclingDrillGeometry}）。 */
+  /** 穴をあけられ、土地を {@link CirclingDrillGeometry} で持つ。世界を一周する輪を持つ面と、組み直して計算した普通の面。 */
   DrillableCircling: 'drillable-circling',
   NotDrillable: 'not-drillable',
 } as const;
@@ -163,7 +171,7 @@ export interface DrillGeometry {
   readonly edgeCuts: readonly EdgeCutPoint[];
 }
 
-/** {@link DrillGeometry} の、世界を一周する輪を持つ面の版。平らな多角形では書けないので、土地は `world` に持つ。 */
+/** {@link DrillGeometry} の、土地を `world` に持つ版。世界を一周する輪を持つ面は、平らな多角形では書けない。 */
 export interface CirclingDrillGeometry {
   readonly world: { readonly holedOriginal: WorldArea; readonly newRegion: WorldArea };
   readonly edgeCuts: readonly EdgeCutPoint[];
@@ -182,22 +190,12 @@ function rejection(reason: DrillRejectKind): DrillCheckResult {
 }
 
 // ---------------------------------------------------------------------------
-// Region containment (穴として成立する条件; U06 述語へ委譲, 教訓5.30)
+// Region containment (範囲が土地の中に収まっているか; U06 述語へ委譲, 教訓5.30)
 // ---------------------------------------------------------------------------
 
 /**
- * Is every vertex of `region` inside (or on the boundary of) the target's filled
- * area, AND does the region's representative interior point sit strictly inside?
- * 穴として成立する条件 (spec §やること): the region must be COMPLETELY contained in
- * the target's interior and not cross the外周境界 / はみ出す.
- *
- * We判定 by U06 `pointInPolygon` over every target piece (教訓5.1: all pieces). A
- * region vertex that lands OUTSIDE every piece means the region escapes the target
- * → not contained. A region vertex ON a boundary is allowed (touching, not crossing).
- * The authoritative non-crossing gate is the (region \ target) emptiness check in
- * {@link checkDrillable}: a vertex test alone cannot see an EDGE that leaves a
- * concave target (bughunt#4) — this cheap vertex test only short-circuits the
- * obviously-escaping case with the correct 包含されない message.
+ * 範囲の頂点が全部、対象の土地の中か境の上にあり、土地の中にも入るか（複数の片を全部見る。教訓5.1）。辺だけが海へ出る
+ * 形は見分けられないので、{@link carveWithin} が範囲と土地の差でも確かめる（bughunt#4）。
  */
 function regionContainedInTarget(
   region: readonly WorldCoordinate[],
@@ -207,11 +205,7 @@ function regionContainedInTarget(
   return region.every((p) => locate(p) !== POINT_LOCATION.Outside) && reachesInterior(region, locate);
 }
 
-/**
- * A region whose every vertex sits exactly on the boundary (no interior contact)
- * does not form a hole inside the face — require at least one strictly-inside
- * vertex OR an interior midpoint sample.
- */
+/** 範囲の頂点か、辺の中点が、1 つでも土地の中（境の上でない所）にあるか。 */
 function reachesInterior(
   region: readonly WorldCoordinate[],
   locate: (p: WorldCoordinate) => PointLocation,
@@ -221,6 +215,169 @@ function reachesInterior(
     const mid = { lon: (a.lon + b.lon) / 2, lat: (a.lat + b.lat) / 2 };
     return locate(a) === POINT_LOCATION.Inside || locate(mid) === POINT_LOCATION.Inside;
   });
+}
+
+/**
+ * 集合演算が断ったときの理由。不変条件の違反は、細い所の頂点が目盛りの上で重なるか交わったために出る。
+ * 違反の無い断りは計算ライブラリの例外で、原因は分からない。
+ */
+function failureOfOperation(...results: readonly BooleanOpResult[]): DrillRejectKind {
+  const thin = results.every((r) => r.status === BOOLEAN_OP_STATUS.Ok || r.violations.length > 0);
+  return thin ? DRILL_REJECT.TooThin : DRILL_REJECT.InvalidShape;
+}
+
+/** 面の輪郭が、もともと自分と交わっているか。 */
+export const outlineCrossesItself = ({ shape }: LeafFeature, store: VertexStore): boolean =>
+  shape.rings.some((ring) => {
+    const points = ringCoordinates(ring.vertexIds, store);
+    return points !== undefined && ringFlaws(points).crossings > 0;
+  });
+
+/** {@link carveWithin} の結果。`failure` は、続きの計算でも形が作れなかったときに言う理由。 */
+type WithinResult =
+  | (Pick<DrillGeometry, 'holedOriginal' | 'newRegion'> & { readonly ok: true })
+  | { readonly ok: false; readonly failure: DrillRejectKind };
+
+const notWithin = (failure: DrillRejectKind = DRILL_REJECT.InvalidShape): WithinResult => ({ ok: false, failure });
+
+/**
+ * 土地の中に収まる範囲（境に内側から接してもよい）で、穴のあいた面と、くり抜いた土地を求める。範囲が土地からはみ出すか、
+ * この計算で形が作れなければ、{@link carveAcrossBoundary} が続きを受け持つ。
+ */
+function carveWithin(
+  rawTargetMp: GeoMultiPolygon,
+  targetMp: GeoMultiPolygon,
+  region: readonly WorldCoordinate[],
+  regionPts: readonly WorldCoordinate[],
+): WithinResult {
+  // B367: 斜めの辺に格子上でちょうど重なる区間でも、倍精度の外積が 0 にならず、集合演算が
+  // 接した穴を返すことがある。両方の輪の辺に同じ点を先に挿し、重なる区間の端点を一致させる。
+  // 格子上の正確な細分だけを行う（許容幅で範囲を動かさない）。
+  // 内部完全包含 / 非交差の cheap pre-gate。格子外の旧座標へ扱いを広げない。
+  // 周を揃える前の座標で格子上かを確かめる。
+  const contained = regionContainedInTarget(regionPts, targetMp);
+  const targetPoints = targetMp.flat(2);
+  if (!contained && !(rawTargetMp.flat(2).every(isOnQuantizeGrid) && region.every(isOnQuantizeGrid))) {
+    return notWithin();
+  }
+  const alignedTarget = restoreDroppedPoints(targetMp, regionPts);
+  // 格子上の入力なら、同じ細分で斜辺の上の点を境界と確定できる場合だけ通す。
+  // 範囲のはみ出しは下の差演算でも必ず調べる。
+  if (!contained && !regionContainedInTarget(regionPts.map(quantizeCoordinate), quantizeMultiPolygon(alignedTarget))) {
+    return notWithin();
+  }
+  const clip = restoreDroppedPoints([[regionPts]], targetPoints);
+
+  // 内部完全包含の決定的検証 (bughunt#4): the vertex pre-gate above cannot see an
+  // EDGE that leaves the target — on a concave target every region vertex can sit
+  // inside while an edge crosses a notch (or the region swallows an existing hole).
+  // Such a region is not 完全包含 (受け入れ6), and drilling it would cut a notch into
+  // the outer boundary and split the new feature instead of forming a hole. The region
+  // is contained iff (region \ target) is empty under U06's quantization tolerance —
+  // a region that merely touches the boundary from inside leaves nothing behind.
+  const escaped = difference(clip, alignedTarget);
+  if (!isOk(escaped)) return notWithin(failureOfOperation(escaped));
+  if (!isMultiPolygonEmpty(escaped.result)) {
+    return notWithin();
+  }
+
+  // 1. 穴形成: 元末端 \ 指定領域 (片落とし禁止 — every piece kept, 教訓5.1).
+  const holed = difference(alignedTarget, clip);
+  // 2. 新領域: 元末端 ∩ 指定領域 (== the carved hole; guarantees 新地物==穴, 受け入れ5).
+  const carved = intersection(alignedTarget, clip);
+  if (!isOk(holed) || !isOk(carved)) return notWithin(failureOfOperation(holed, carved));
+
+  // 集合演算が消した一直線上の途中の頂点を、元の面と範囲の点から両方の面へ挿し直す（合体（結合）・分割と
+  // 同じ 1 本）。長い辺の有無によらず戻す。外周に触れない穴あけでも、外周の一直線上の共有頂点が消えると
+  // 隣との共有が切れる（B280）。南極点の行で世界を一周する面では、消えると長い辺になる（B273）。両方へ
+  // 戻すのは、穴の縁を共有するため。範囲の点は格子の上へ丸めて渡す（結果は格子の上にある）。
+  const [holedOriginal, newRegion] = restoreDroppedPointsAcross(
+    [holed.result, carved.result],
+    [...targetMp.flat(2), ...regionPts.map(quantizeCoordinate)],
+  ) as [GeoMultiPolygon, GeoMultiPolygon];
+
+  // Both sides must be non-empty: an empty carved region means the region did not
+  // overlap the interior; an empty holed-original means the region consumed the
+  // whole face (a drill must leave the original with a hole, not erase it).
+  if (newRegion.length === 0 || holedOriginal.length === 0) {
+    return notWithin();
+  }
+  return { ok: true, holedOriginal, newRegion };
+}
+
+/** 閉じた線の分割の断りを、穴あけの断りに直す。ほかは、できる形が不正である。 */
+const REASON_OF_SPLIT: Partial<Record<SplitRejectKind, DrillRejectKind>> = {
+  [SPLIT_REJECT.DegenerateLine]: DRILL_REJECT.DegenerateRegion,
+  [SPLIT_REJECT.DrawnLongEdge]: DRILL_REJECT.DrawnLongEdge,
+  [SPLIT_REJECT.LongEdge]: DRILL_REJECT.LongEdge,
+  [SPLIT_REJECT.RingRevisitsCoordinate]: DRILL_REJECT.RingRevisitsCoordinate,
+};
+
+/** 範囲が土地を 2 つに分けないときの理由。範囲は、土地の全部を覆うか、どこにも重ならないかのどちらかである。 */
+const undividedReason = (land: WorldArea, drawn: WorldArea): DrillRejectKind =>
+  worldLandWithinRoundingOf(land, drawn) ? DRILL_REJECT.WholeLand : DRILL_REJECT.NoLand;
+
+const drawnArea = (points: readonly WorldCoordinate[]): WorldArea => [{ outer: ordinaryRing(points), holes: [] }];
+
+/**
+ * 海岸線や穴の縁をまたぐ範囲で、土地の所だけをくり抜く。範囲を閉じた分断線として分割したときと同じ計算で、線の内側の土地を
+ * 新しい地物、外側を残る面にする。片の作り方・頂点の戻し方・断る形は分割の 1 本（{@link checkSplittable}）が決める。離れた
+ * 所に何か所できても、1 つの新しい地物である。どちらかの側が座標の丸めだけの細い片なら、分かれていないと数える。
+ *
+ * 範囲の辺が海岸線に丸めの幅で接していると、分割の計算は形を作れない（B648）。そのときは、組み直して求める
+ * {@link carveByLoop} で計算する。それでも作れなければ `failure` で断る。
+ */
+function carveAcrossBoundary(
+  leaf: LeafFeature,
+  store: VertexStore,
+  rawTargetMp: GeoMultiPolygon,
+  regionPts: readonly WorldCoordinate[],
+  refLon: number,
+  failure: DrillRejectKind,
+): DrillCheckResult {
+  const land = worldAreaOfPlanar(rawTargetMp);
+  const undivided = (): DrillCheckResult => rejection(undividedReason(land, drawnArea(regionPts)));
+  const split = checkSplittable(leaf, store, createClosedKnifeLine(regionPts));
+  if (split.status !== SPLIT_CHECK_STATUS.Splittable) {
+    if (split.reason === SPLIT_REJECT.DoesNotPierce || split.reason === SPLIT_REJECT.TooThin) return undivided();
+    const reason = REASON_OF_SPLIT[split.reason];
+    return reason === undefined
+      ? carveByLoop(leaf, store, land, regionPts.map(quantizeCoordinate), failure)
+      : rejection(reason);
+  }
+  const [newRegion, holedOriginal] = [split.sideA.area, split.sideB.area];
+  if (newRegion.every(isRoundingSliver) || holedOriginal.every(isRoundingSliver)) return undivided();
+  return {
+    status: DRILL_CHECK_STATUS.Drillable,
+    holedOriginal,
+    newRegion,
+    edgeCuts: computeEdgeCuts(leaf, store, [holedOriginal, newRegion], refLon),
+  };
+}
+
+/** 土地 `area` から範囲をくり抜く計算を、閉じた分断線での分割と同じ {@link divideByLoop} に任せる。計算できなければ `failure`。 */
+function carveByLoop(
+  leaf: LeafFeature,
+  store: VertexStore,
+  area: WorldArea,
+  points: readonly WorldCoordinate[],
+  failure: DrillRejectKind,
+): DrillCheckResult {
+  const drawn = drawnArea(points);
+  if (!isCalculable(area) || !isCalculable(drawn)) return rejection(failure);
+  const divided = divideByLoop(area, points);
+  if (!divided.ok) {
+    return rejection(divided.reason === WORLD_SPLIT_FAILURE.NotDivided ? undividedReason(area, drawn) : failure);
+  }
+  const [newRegion, holedOriginal] = divided.pieces as readonly [WorldArea, WorldArea];
+  // 残りか、くり抜いた所が、座標の丸めだけの細い片なら、分かれていない。
+  if (worldLandWithinRoundingOf(area, drawn)) return rejection(DRILL_REJECT.WholeLand);
+  if (worldLandWithinRoundingOf(newRegion, [])) return rejection(DRILL_REJECT.NoLand);
+  return {
+    status: DRILL_CHECK_STATUS.DrillableCircling,
+    world: { holedOriginal, newRegion },
+    edgeCuts: computeCirclingEdgeCuts(leaf, store, [holedOriginal, newRegion]),
+  };
 }
 
 /** 目盛りの外の点が線の上にあると読む、線からの距離の上限（目盛り）。丸めで動く幅より小さい差は、形として残せない。 */
@@ -264,15 +421,6 @@ function flatRegionReject(
   return foldsBack ? DRILL_REJECT.EdgeFoldsBack : undefined;
 }
 
-/**
- * 集合演算が断ったときの理由。不変条件の違反は、細い所の頂点が目盛りの上で重なるか交わったために出る。
- * 違反の無い断りは計算ライブラリの例外で、原因は分からない。
- */
-function rejectedOperation(...results: readonly BooleanOpResult[]): DrillCheckResult {
-  const thin = results.every((r) => r.status === BOOLEAN_OP_STATUS.Ok || r.violations.length > 0);
-  return rejection(thin ? DRILL_REJECT.TooThin : DRILL_REJECT.InvalidShape);
-}
-
 // ---------------------------------------------------------------------------
 // Public: 穴あけ可能検証 (spec §成果物 主関数: 妥当性検証 → 差演算 → 領域算出)
 // ---------------------------------------------------------------------------
@@ -282,7 +430,7 @@ function rejectedOperation(...results: readonly BooleanOpResult[]): DrillCheckRe
  * the holed-original + carved-region geometry (FR-45 / spec §成果物 主関数).
  *
  * Fixed order with early return (spec §公開する主関数): 集約拒否 → 退化/面積がない/折り返し/自己交差の拒否
- * → 形状解決 → 内部包含検証 → U06 差演算(穴形成) → U06 積演算(新領域) → 有効性検証.
+ * → 形状解決 → 土地との差と積（穴形成・新領域） → 有効性検証. 範囲は土地からはみ出してもよい。土地の所だけをくり抜く。
  * Returns a discriminated result carrying the geometry on success or a
  * machine-readable reason on failure (教訓5.26; the Japanese message is mapped in
  * `messages.ts`, so UI notification + tests share one source).
@@ -327,7 +475,7 @@ export function checkDrillable(
     return rejection(DRILL_REJECT.DrawnLongEdge);
   }
   const targetMp = alignFaceToDrawing(rawTargetMp, alignMultiPolygon(rawTargetMp, refLon), regionPts, true);
-  // **一直線と折り返しを先に見分ける** (B409・B384)。どちらも、自己交差や「内部に収まっていない」と言うと
+  // **一直線と折り返しを先に見分ける** (B409・B384)。どちらも、自己交差や「土地に重なっていない」と言うと
   // 何を直せばよいか分からない。
   const flat = flatRegionReject(region, regionPts);
   if (flat !== undefined) return rejection(flat);
@@ -335,58 +483,9 @@ export function checkDrillable(
     return rejection(DRILL_REJECT.SelfIntersecting);
   }
 
-  // B367: 斜めの辺に格子上でちょうど重なる区間でも、倍精度の外積が 0 にならず、集合演算が
-  // 接した穴を返すことがある。両方の輪の辺に同じ点を先に挿し、重なる区間の端点を一致させる。
-  // 格子上の正確な細分だけを行う（許容幅で範囲を動かさない）。
-  // 内部完全包含 / 非交差の cheap pre-gate。格子外の旧座標へ扱いを広げない。
-  // 周を揃える前の座標で格子上かを確かめる。
-  const contained = regionContainedInTarget(regionPts, targetMp);
-  const targetPoints = targetMp.flat(2);
-  if (!contained && !(rawTargetMp.flat(2).every(isOnQuantizeGrid) && region.every(isOnQuantizeGrid))) {
-    return rejection(DRILL_REJECT.NotContained);
-  }
-  const alignedTarget = restoreDroppedPoints(targetMp, regionPts);
-  // 格子上の入力なら、同じ細分で斜辺の上の点を境界と確定できる場合だけ通す。
-  // 範囲のはみ出しは下の差演算でも必ず調べる。
-  if (!contained && !regionContainedInTarget(regionPts.map(quantizeCoordinate), quantizeMultiPolygon(alignedTarget))) {
-    return rejection(DRILL_REJECT.NotContained);
-  }
-  const clip = restoreDroppedPoints([[regionPts]], targetPoints);
-
-  // 内部完全包含の決定的検証 (bughunt#4): the vertex pre-gate above cannot see an
-  // EDGE that leaves the target — on a concave target every region vertex can sit
-  // inside while an edge crosses a notch (or the region swallows an existing hole).
-  // Such a region is not 完全包含 (受け入れ6), and drilling it would cut a notch into
-  // the outer boundary and split the new feature instead of forming a hole. The region
-  // is contained iff (region \ target) is empty under U06's quantization tolerance —
-  // a region that merely touches the boundary from inside leaves nothing behind.
-  const escaped = difference(clip, alignedTarget);
-  if (!isOk(escaped)) return rejectedOperation(escaped);
-  if (!isMultiPolygonEmpty(escaped.result)) {
-    return rejection(DRILL_REJECT.NotContained);
-  }
-
-  // 1. 穴形成: 元末端 \ 指定領域 (片落とし禁止 — every piece kept, 教訓5.1).
-  const holed = difference(alignedTarget, clip);
-  // 2. 新領域: 元末端 ∩ 指定領域 (== the carved hole; guarantees 新地物==穴, 受け入れ5).
-  const carved = intersection(alignedTarget, clip);
-  if (!isOk(holed) || !isOk(carved)) return rejectedOperation(holed, carved);
-
-  // 集合演算が消した一直線上の途中の頂点を、元の面と範囲の点から両方の面へ挿し直す（合体（結合）・分割と
-  // 同じ 1 本）。長い辺の有無によらず戻す。外周に触れない穴あけでも、外周の一直線上の共有頂点が消えると
-  // 隣との共有が切れる（B280）。南極点の行で世界を一周する面では、消えると長い辺になる（B273）。両方へ
-  // 戻すのは、穴の縁を共有するため。範囲の点は格子の上へ丸めて渡す（結果は格子の上にある）。
-  const [holedOriginal, newRegion] = restoreDroppedPointsAcross(
-    [holed.result, carved.result],
-    [...targetMp.flat(2), ...regionPts.map(quantizeCoordinate)],
-  ) as [GeoMultiPolygon, GeoMultiPolygon];
-
-  // Both sides must be non-empty: an empty carved region means the region did not
-  // overlap the interior; an empty holed-original means the region consumed the
-  // whole face (a drill must leave the original with a hole, not erase it).
-  if (newRegion.length === 0 || holedOriginal.length === 0) {
-    return rejection(DRILL_REJECT.NotContained);
-  }
+  const within = carveWithin(rawTargetMp, targetMp, region, regionPts);
+  if (!within.ok) return carveAcrossBoundary(leaf, store, rawTargetMp, regionPts, refLon, within.failure);
+  const { holedOriginal, newRegion } = within;
 
   // 穴形成後の双方が最低 3 頂点で有効なポリゴンを成すこと (spec §やること).
   if (!everyOuterRingHasMinVertices(holedOriginal) || !everyOuterRingHasMinVertices(newRegion)) {
@@ -421,8 +520,7 @@ export function checkDrillable(
 }
 
 /**
- * {@link checkDrillable} の、世界を一周する輪を持つ面の版。範囲の断り方と順は普通の面と同じである。範囲の点を丸めて
- * できる細い片は、はみ出しと数えない。土地の計算は、閉じた分断線での分割と同じ {@link divideByLoop} に任せる。
+ * {@link checkDrillable} の、世界を一周する輪を持つ面の版。範囲の断り方と順は普通の面と同じで、はみ出した所はくり抜かない。
  */
 function checkCirclingDrill(
   leaf: LeafFeature,
@@ -439,21 +537,5 @@ function checkCirclingDrill(
   const flat = flatRegionReject(region, continuous);
   if (flat !== undefined) return rejection(flat);
   if (ringSelfIntersects(points) || ringOverlapsOwnWorldTurn(points)) return rejection(DRILL_REJECT.SelfIntersecting);
-  const drawn: WorldArea = [{ outer: ordinaryRing(points), holes: [] }];
-  if (!isCalculable(area) || !isCalculable(drawn)) return rejection(DRILL_REJECT.WorldCircling);
-  if (!worldLandWithinRoundingOf(drawn, area) || !reachesInterior(points, (p) => locateInWorldArea(p, area))) {
-    return rejection(DRILL_REJECT.NotContained);
-  }
-  const divided = divideByLoop(area, points);
-  if (!divided.ok) {
-    return rejection(
-      divided.reason === WORLD_SPLIT_FAILURE.NotDivided ? DRILL_REJECT.NotContained : DRILL_REJECT.WorldCircling,
-    );
-  }
-  const [newRegion, holedOriginal] = divided.pieces as readonly [WorldArea, WorldArea];
-  return {
-    status: DRILL_CHECK_STATUS.DrillableCircling,
-    world: { holedOriginal, newRegion },
-    edgeCuts: computeCirclingEdgeCuts(leaf, store, [holedOriginal, newRegion]),
-  };
+  return carveByLoop(leaf, store, area, points, DRILL_REJECT.WorldCircling);
 }

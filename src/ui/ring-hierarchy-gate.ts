@@ -657,7 +657,10 @@ export function bornRingLongEdgeViolations(
 }
 
 /** {@link longEdgeViolationsIntroduced} が、番号の変わった頂点と半周以上の移動を読むための手がかり。 */
-export type LongEdgeHints = IntroducedLongEdgeHints<VertexId>;
+export type LongEdgeHints = IntroducedLongEdgeHints<VertexId> & {
+  /** 土地の側を入れ替えた面情報。極の線を反対の向きに進むので、前の並びとは比べない。 */
+  readonly flipped?: FeatureId;
+};
 
 /**
  * `before`（編集の前）から `after`（確定しようとしている姿）で、**経度の差が 180 度以上の辺が新しくできた**
@@ -710,7 +713,8 @@ export function longEdgeViolationsIntroduced(
         // 形の変わらない輪は測らない（名前の変更や、隣の輪だけが変わった錨）。
         if (sameCoordinates(coordinates, oldCoordinates)) return false;
         // 土地の計算か利用者の変換で、世界を一周する輪が普通の輪に（またはその逆に）替わった。辺ごとの対応が無いので、結果だけを測る。
-        if (oldRun.circling !== circling) return !circling && hasLongEdge(unwrapRingClosed(coordinates), true);
+        // 北極から南極まで届く面の土地の側を入れ替えた輪も同じ。
+        if (oldRun.circling !== circling || hints.flipped === feature.id) return !circling && hasLongEdge(unwrapRingClosed(coordinates), true);
         return introducedLongEdgeStartIndexes({ ids: oldIds, coordinates: oldCoordinates }, { ids, coordinates }, closed, { ...hints, circling }).length > 0;
       });
       if (broken) out.push(gateViolation(feature, at, [], RING_BREAK.LongEdge, after.histories, calendar));

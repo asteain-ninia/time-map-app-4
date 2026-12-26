@@ -117,19 +117,17 @@ describe('checkDrillable — 妥当性検証 (受け入れ6 / 7)', () => {
     expect(res).toMatchObject({ reason: DRILL_REJECT.SelfIntersecting });
   });
 
-  it('外周境界をはみ出す指定領域は拒否される (受け入れ6)', () => {
+  it('外周境界をはみ出す指定領域は、土地の所だけをくり抜く', () => {
     const { feature, store } = unitSquare();
     const res = checkDrillable(feature, store, escapingRegion());
-    expect(res.status).toBe(DRILL_CHECK_STATUS.NotDrillable);
-    if (res.status === DRILL_CHECK_STATUS.NotDrillable) {
-      expect(res.reason).toBe(DRILL_REJECT.NotContained);
-    }
+    expect(res.status).toBe(DRILL_CHECK_STATUS.Drillable);
+    if (res.status !== DRILL_CHECK_STATUS.Drillable) return;
+    expect(area(res.newRegion)).toBeCloseTo(12, 6);
+    expect(area(res.holedOriginal)).toBeCloseTo(88, 6);
   });
 });
 
-// bughunt#4: 頂点が全て対象内部にあっても、辺が凹部(対象の外)を横切る指定領域は
-// 「完全包含」ではない。以前は頂点判定のみで通過し、穴の代わりに外周へ切り込みが入り、
-// 新地物は 2 片に分かれていた(受け入れ6 違反)。
+// 頂点が全て対象の内部にあっても、辺が凹部（対象の外）を横切る指定領域は土地からはみ出している（bughunt#4）。
 describe('checkDrillable — 辺が外周を横切る指定領域 (bughunt#4)', () => {
   // U 字形: 中央の凹部 x∈(3,7), y∈(3,10) は対象の外.
   const uShape = () =>
@@ -144,7 +142,7 @@ describe('checkDrillable — 辺が外周を横切る指定領域 (bughunt#4)', 
       createCoordinate(0, 10),
     ]);
 
-  it('両腕に頂点を置き凹部を跨ぐ指定領域は NotContained で拒否される', () => {
+  it('両腕に頂点を置き凹部を跨ぐ指定領域は、両腕の土地だけを 1 つの新しい地物にする', () => {
     const { feature, store } = uShape();
     const res = checkDrillable(feature, store, [
       createCoordinate(1, 5),
@@ -152,10 +150,11 @@ describe('checkDrillable — 辺が外周を横切る指定領域 (bughunt#4)', 
       createCoordinate(9, 8),
       createCoordinate(1, 8),
     ]);
-    expect(res.status).toBe(DRILL_CHECK_STATUS.NotDrillable);
-    if (res.status === DRILL_CHECK_STATUS.NotDrillable) {
-      expect(res.reason).toBe(DRILL_REJECT.NotContained);
-    }
+    expect(res.status).toBe(DRILL_CHECK_STATUS.Drillable);
+    if (res.status !== DRILL_CHECK_STATUS.Drillable) return;
+    expect(res.newRegion).toHaveLength(2);
+    expect(area(res.newRegion)).toBeCloseTo(12, 6);
+    expect(area(res.holedOriginal)).toBeCloseTo(60, 6);
   });
 
   it('同じ U 字の片腕に収まる指定領域は従来どおり穴あけできる', () => {
@@ -172,7 +171,7 @@ describe('checkDrillable — 辺が外周を横切る指定領域 (bughunt#4)', 
     expect(area(res.newRegion)).toBeCloseTo(8, 6);
   });
 
-  it('外周に内側から接するだけの指定領域は拒否されない', () => {
+  it('外周に内側から接するだけの指定領域は、その全部をくり抜く', () => {
     const { feature, store } = unitSquare();
     const res = checkDrillable(feature, store, [
       createCoordinate(0, 3),
@@ -180,7 +179,9 @@ describe('checkDrillable — 辺が外周を横切る指定領域 (bughunt#4)', 
       createCoordinate(4, 7),
       createCoordinate(0, 7),
     ]);
-    expect(res).not.toMatchObject({ reason: DRILL_REJECT.NotContained });
+    expect(res.status).toBe(DRILL_CHECK_STATUS.Drillable);
+    if (res.status !== DRILL_CHECK_STATUS.Drillable) return;
+    expect(area(res.newRegion)).toBeCloseTo(16, 6);
   });
 });
 

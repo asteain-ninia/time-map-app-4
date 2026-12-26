@@ -24,6 +24,7 @@ import type { WorldCoordinate } from '../coordinate';
 import { placedShortWay } from '../geo/long-edge';
 import type { FeatureId, VertexId } from '../ids';
 import type { PoleSide } from '../ring';
+import type { SpanSide } from '../world-ring/pole-span';
 
 // --- Add-tool kind (型・定数・ファクトリ経由; 教訓 5.19) ----------------------
 
@@ -246,6 +247,8 @@ export interface AddSession {
   readonly circledByUser: boolean;
   /** 利用者が［反対側にする］で選んだ土地の側。null なら近い極の側。一周の輪だけが読む。 */
   readonly circlingSide: PoleSide | null;
+  /** 利用者が［反対側にする］で選んだ土地の側。null なら狭いほう。両方の極に 1 度ずつ触れる面だけが読む。 */
+  readonly spanSide: SpanSide | null;
 }
 
 /**
@@ -275,6 +278,7 @@ export function startSession(tool: AddToolKind, gridSnap = false): AddSession {
     previewSnap: null,
     circledByUser: false,
     circlingSide: null,
+    spanSide: null,
   };
 }
 
@@ -388,7 +392,7 @@ export function undoVertex(session: AddSession): UndoResult {
   }
   const vertices = session.vertices.slice(0, -1);
   // 点を全部戻したら次に描くのは別の図形なので、一周の印と選んだ側も戻す。
-  const circling = vertices.length === 0 ? { circledByUser: false, circlingSide: null } : {};
+  const circling = vertices.length === 0 ? { circledByUser: false, circlingSide: null, spanSide: null } : {};
   return { kind: UNDO_RESULT.Removed, session: { ...session, vertices, ...circling } };
 }
 

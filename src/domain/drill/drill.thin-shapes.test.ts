@@ -5,7 +5,11 @@
 import { describe, expect, it } from 'vitest';
 
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
+import { withLeafShape, type LeafFeature } from '../feature';
+import { NO_FLAWS, ringCoordinates, ringFlaws } from '../geometry/ring-flaws';
+import { createShape } from '../ring';
 import { timePointYear } from '../time/time-point';
+import { createVertexStore, type VertexStore } from '../vertex';
 import { drillRegion } from './drill';
 import { DRILL_REJECT } from './drill-geometry';
 import { ATTRS, COLOR, freshIdPorts, squareLeaf } from './fixtures';
@@ -14,15 +18,19 @@ type Pt = readonly [number, number];
 const at = (points: readonly Pt[]): WorldCoordinate[] => points.map(([lon, lat]) => createCoordinate(lon, lat));
 const cells = (points: readonly Pt[]): Pt[] => points.map(([x, y]) => [x / 1e7, y / 1e7]);
 
-function outcome(face: readonly Pt[], region: readonly Pt[]): string {
-  const result = drillRegion({
-    target: squareLeaf('A', at(face)).feature,
-    store: squareLeaf('A', at(face)).store,
+const drill = (target: LeafFeature, store: VertexStore, region: readonly Pt[]) =>
+  drillRegion({
+    target,
+    store,
     region: at(region),
     editBaseTime: timePointYear(1000),
     newProperties: { attributes: ATTRS, color: COLOR },
     ids: freshIdPorts(),
   });
+
+function outcome(face: readonly Pt[], region: readonly Pt[]): string {
+  const { feature, store } = squareLeaf('A', at(face));
+  const result = drill(feature, store, region);
   return result.status === 'rejected' ? result.reason : result.status;
 }
 
@@ -39,8 +47,29 @@ describe('B384: 面か範囲に幅がほとんどない部分がある穴あけ'
     ['まっすぐな切れ込み', [[0, 0], [64465497, 0], [68600576, 74700589], [64465499, 0], [100000000, 0],
       [100000000, 100000000], [0, 100000000]],
     [[63935262.35, 75565460.98], [64465499, 0], [64472022.06, 76053867.11]]],
-  ] as const)('%sに範囲がかかると、頂点を分けずに、細い部分があると断る', (_, face, region) => {
-    expect(outcome(cells(face), cells(region))).toBe(DRILL_REJECT.TooThin);
+  ] as const)('%sに範囲がかかると、土地の所だけをくり抜き、穴の縁の頂点を全部共有する', (_, face, region) => {
+    const { feature, store } = squareLeaf('A', at(cells(face)));
+    const result = drill(feature, store, cells(region));
+    if (result.status !== 'drilled') throw new Error(result.reason);
+    const { holedShape, newFeature, vertices } = result.proposal;
+    const made = newFeature.shape.rings.flatMap((ring) => ring.vertexIds);
+    const holed = new Set(holedShape.rings.flatMap((ring) => ring.vertexIds));
+    expect(made.filter((id) => !holed.has(id))).toEqual([]);
+    const built = createVertexStore(vertices);
+    for (const ring of [...holedShape.rings, ...newFeature.shape.rings]) {
+      expect(ringFlaws(ringCoordinates(ring.vertexIds, built)!)).toEqual(NO_FLAWS);
+    }
+  });
+
+  it('斜めの境の途中の切り口が 1 目盛りずれて共有できないときは、頂点を分けずに断る', () => {
+    const main = squareLeaf('A', at([[40, 17], [13, 20], [0, -9], [24, -16]]));
+    const east = squareLeaf('B', at([[73, 7], [61, 9], [61, 5], [67, 0]]));
+    const north = squareLeaf('C', at([[32, 46], [25, 54], [16, 41], [29, 38]]));
+    const faces = [main, east, north];
+    const target = withLeafShape(main.feature, createShape(faces.flatMap(({ feature }) => feature.shape.rings)));
+    const store = createVertexStore(faces.flatMap((face) => [...face.store.byId.values()]));
+    const result = drill(target, store, [[73, 7], [34.3589758, 17.6267805], [64, 2.5]]);
+    expect(result).toMatchObject({ status: 'rejected', reason: DRILL_REJECT.TooThin });
   });
 
   it('切れ込みにかからない範囲は、今までどおり穴をあけられる', () => {

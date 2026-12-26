@@ -1,4 +1,5 @@
 // 作図中の輪を、世界を一周する輪郭にする・内側の極の側を入れ替えるボタン（FR-07）。面の追加と、穴・飛び地の追加が使う。
+// 分断線は、側を選ばずに一周させるだけなので、［一周の輪郭にする］だけを使う。
 
 import { ADD_STRINGS } from './strings';
 
@@ -8,7 +9,7 @@ export interface CirclingButtonProps {
   /** testid の頭（道具ごと）。 */
   readonly idPrefix: string;
   readonly onCircle: () => void;
-  readonly onFlip: () => void;
+  readonly onFlip?: () => void;
 }
 
 export function CirclingButton({ circling, idPrefix, onCircle, onFlip }: CirclingButtonProps): JSX.Element {

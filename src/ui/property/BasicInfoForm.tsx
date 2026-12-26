@@ -178,7 +178,8 @@ function OutlineRow(props: {
   const { outline, onEdit } = props;
   const edit = outline.kind === OUTLINE_KIND.MapFrame
     ? OUTLINE_EDIT.Convert
-    : outline.kind === OUTLINE_KIND.Circling && outline.canFlip ? OUTLINE_EDIT.Flip : null;
+    : outline.kind === OUTLINE_KIND.PoleSpan || (outline.kind === OUTLINE_KIND.Circling && outline.canFlip)
+      ? OUTLINE_EDIT.Flip : null;
   return (
     <div data-testid="outline-row">
       <div className="basic-info__field basic-info__field--readonly">
