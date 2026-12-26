@@ -74,6 +74,7 @@ import type { TimePoint } from '../../domain/time';
 import type { FeatureId, RingId, VertexId } from '../../domain/ids';
 import type { ScreenPoint } from '../../render';
 import type { EditSessionPort } from './ports';
+import { touchedBoundaries } from './slide-highlight';
 
 /**
  * 1 ドラッグフレーム分のエッジ滑りと吸着の軽量パスで使う、U10 で絞り込んだ近傍候補の集合。
@@ -275,6 +276,17 @@ export type EditSessionAdapterDeps<S> = (ReleaseProcess<S> | ReleaseProcessByToo
    */
   readonly neighboursAt?: (preview: WorldCoordinate, session: DragSession) => SlideSnapNeighbours;
 };
+
+/** いま動いている全部の頂点の位置。一緒に動く頂点は、主頂点と同じ量だけ動く（FR-80）。 */
+function movingPositions(
+  primary: WorldCoordinate,
+  movingSet: SlideSnapNeighbours['movingSet'],
+): readonly WorldCoordinate[] {
+  if (movingSet === undefined) return [primary];
+  const dLon = primary.lon - movingSet.primaryFrom.lon;
+  const dLat = primary.lat - movingSet.primaryFrom.lat;
+  return [primary, ...movingSet.companions.map((c) => ({ lon: c.from.lon + dLon, lat: c.from.lat + dLat }))];
+}
 
 /** 組み立てた提案を、`deps` で指定された方法で確定処理へ渡す。 */
 function startRelease<S>(
@@ -558,7 +570,7 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
     }
     return updateDrag(live, {
       preview: previewOut,
-      slide: { boundaries: slid.boundaries, collided: slid.collided },
+      slide: { boundaries: touchedBoundaries(slid.boundaries, movingPositions(previewOut, movingSet)), collided: slid.collided },
       snap,
     });
   }

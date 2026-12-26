@@ -26,13 +26,13 @@ import {
 
 import { atomicWrite, nodeFsOps, type FsOps } from './atomic';
 import { SHELL_IO_STRINGS } from './strings';
+import { knownWriteFailureReason } from './write-failure';
 
 import {
   AUTO_SAVE_INTERVAL_MINUTES_RANGE,
   BACKUP_GENERATIONS_RANGE,
   DEFAULT_APP_PREFS,
   type AppPrefs,
-  type AppPrefsWriteResult,
 } from '../ipc/contract';
 
 /** userData 直下に置く設定ファイルの名前。 */
@@ -208,6 +208,12 @@ export async function readAppPrefs(env: AppPrefsEnv): Promise<AppPrefs> {
   }
 }
 
+/** {@link writeAppPrefs} の結果。失敗のときは元のエラーを返し、画面の文と診断ログは呼び出し側が作る。 */
+export type AppPrefsFileWriteResult =
+  | { readonly ok: true; readonly prefs: AppPrefs }
+  /** `prefs` は、いまディスクにある値。 */
+  | { readonly ok: false; readonly prefs: AppPrefs; readonly error: unknown };
+
 /**
  * 部分更新を併合して設定ファイルに書き込む。例外は投げず、書き込みの成否を返す（増分 8D の
  * 手直し）。
@@ -221,7 +227,7 @@ export async function readAppPrefs(env: AppPrefsEnv): Promise<AppPrefs> {
 export async function writeAppPrefs(
   env: AppPrefsEnv,
   patch: Partial<AppPrefs>,
-): Promise<AppPrefsWriteResult> {
+): Promise<AppPrefsFileWriteResult> {
   const current = await readAppPrefs(env);
   const next = mergeAppPrefs(current, patch);
   const path = appPrefsPath(env.userDataDir);
@@ -234,13 +240,9 @@ export async function writeAppPrefs(
       new TextEncoder().encode(`${JSON.stringify(next, null, 2)}\n`),
       env.fs.token(),
     );
-    if (!written.ok) throw new Error(written.message);
+    if (!written.ok) return { ok: false, prefs: current, error: written.error };
   } catch (error) {
-    return {
-      ok: false,
-      prefs: current,
-      message: appPrefsWriteFailedMessage(error),
-    };
+    return { ok: false, prefs: current, error };
   }
   return { ok: true, prefs: next };
 }
@@ -256,7 +258,7 @@ export const APP_PREFS_QUIT_WAIT_MS = 2_000;
  * 前の書き込みが失敗しても次の書き込みは実行する。
  */
 export interface SerialAppPrefsWriter {
-  (patch: Partial<AppPrefs>): Promise<AppPrefsWriteResult>;
+  (patch: Partial<AppPrefs>): Promise<AppPrefsFileWriteResult>;
   readonly hasPending: () => boolean;
   /** 待機中に受けた書き込みも同じ上限内で待つ。false は時間切れ（書き込み成功の判定ではない）。 */
   readonly waitForIdle: () => Promise<boolean>;
@@ -265,7 +267,7 @@ export interface SerialAppPrefsWriter {
 export function serialAppPrefsWriter(env: AppPrefsEnv): SerialAppPrefsWriter {
   let tail: Promise<void> = Promise.resolve();
   let pending = 0;
-  const write = (patch: Partial<AppPrefs>): Promise<AppPrefsWriteResult> => {
+  const write = (patch: Partial<AppPrefs>): Promise<AppPrefsFileWriteResult> => {
     pending += 1;
     const run = tail.then(() => writeAppPrefs(env, patch));
     // 前の書き込みが例外でも列を止めず、未完了の数からは必ず外す。
@@ -303,6 +305,6 @@ export function serialAppPrefsWriter(env: AppPrefsEnv): SerialAppPrefsWriter {
 
 /** 設定を書き込めなかったときの、画面表示用のエラーメッセージを作成する。 */
 export function appPrefsWriteFailedMessage(error: unknown): string {
-  const detail = error instanceof Error && error.message.length > 0 ? SHELL_IO_STRINGS.prefsWriteFailedDetail(error.message) : '';
-  return SHELL_IO_STRINGS.prefsWriteFailed(detail);
+  const reason = knownWriteFailureReason(error);
+  return SHELL_IO_STRINGS.prefsWriteFailed(reason === undefined ? '' : SHELL_IO_STRINGS.prefsWriteFailedDetail(reason));
 }

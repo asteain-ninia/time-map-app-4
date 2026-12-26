@@ -22,6 +22,10 @@ export const MSG_MERGE_TOO_FEW =
 export const MSG_MERGE_NOT_PRESENT =
   '対象時間に存在しない面情報が含まれているため、結合できません。';
 
+/** 対象に点情報・線情報が含まれている。 */
+export const MSG_MERGE_NOT_AREA =
+  '点情報または線情報が含まれているため、結合できません。面情報だけを選択してください。';
+
 /** 対象同士が縦方向 (上位下位) 関係にある。 */
 export const MSG_MERGE_VERTICAL =
   '互いに上位・下位の関係にある面情報は結合できません。';
@@ -58,6 +62,8 @@ export function mergeRejectMessage(kind: MergeRejectKind): string {
       return MSG_MERGE_TOO_FEW;
     case MERGE_REJECT.NotPresentAtTime:
       return MSG_MERGE_NOT_PRESENT;
+    case MERGE_REJECT.NotArea:
+      return MSG_MERGE_NOT_AREA;
     case MERGE_REJECT.VerticalRelation:
       return MSG_MERGE_VERTICAL;
   }

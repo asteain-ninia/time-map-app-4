@@ -156,7 +156,10 @@
   font-weight: 600;
 }
 
+/* fieldset は既定で、折り返せない長い名前の幅まで広がる。0 にして、枠の中で折り返す（B948）。 */
 .conflict-row__policy {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
   border: none;
   margin: 6px 0 0;
   padding: 0;

@@ -1417,6 +1417,52 @@ describe('verticesInRectangle (FR-80 rubber-band)', () => {
     for (const v of hit!.vertexIds) expect(String(v).startsWith(ownerPrefix)).toBe(true);
   });
 
+  describe('境を共有する 2 つの面情報（FR-80）', () => {
+    // A = [0,10]×[0,10]、B = [10,20]×[0,10]。(10,0) と (10,10) は共有頂点である。
+    const vertex = (name: string, lon: number, lat: number) =>
+      createVertex(asVertexId(name), { lon, lat });
+    const shared = [vertex('s-0', 10, 0), vertex('s-1', 10, 10)] as const;
+    const leaf = (id: string, vertices: Vertex[]): { feature: Feature; vertices: Vertex[] } => ({
+      feature: createLeafFeature(
+        asFeatureId(id),
+        createBasicAttributes(id, 0, 0),
+        color,
+        createShape([createTerritoryRing(asRingId(`r-${id}`), vertices.map((v) => v.id))]),
+      ),
+      vertices,
+    });
+    const a = leaf('f-a', [vertex('a-0', 0, 0), shared[0], shared[1], vertex('a-1', 0, 10)]);
+    const b = leaf('f-b', [shared[0], vertex('b-0', 20, 0), vertex('b-1', 20, 10), shared[1]]);
+    const root = commit(commit(emptyProject(), a, 1000), b, 1000);
+    const around = (lon0: number, lon1: number) =>
+      [{ lon: lon0, lat: -1 }, { lon: lon1, lat: 11 }] as const;
+    const ids = (...names: string[]) => new Set(names.map(asVertexId));
+
+    it.each([
+      ['A', a, around(-1, 11), ids('a-0', 'a-1', 's-0', 's-1')],
+      ['B', b, around(9, 21), ids('b-0', 'b-1', 's-0', 's-1')],
+    ] as const)('選択中の %s を囲むと、共有頂点も含めてその面の頂点を選ぶ', (_name, own, box, expected) => {
+      const hit = verticesInRectangle(
+        { root, time, activeFeature: own.feature.id },
+        box[0],
+        box[1],
+      );
+      expect(hit).toEqual({ ownerFeatureId: own.feature.id, vertexIds: expected });
+    });
+
+    it('頂点選択の持ち主だけがあるときも、その地物の頂点を選ぶ（Shift で追加できる）', () => {
+      const [from, to] = around(9, 11);
+      const hit = verticesInRectangle({ root, time, vertexOwner: b.feature.id }, from, to);
+      expect(hit).toEqual({ ownerFeatureId: b.feature.id, vertexIds: ids('s-0', 's-1') });
+    });
+
+    it('選択中の地物の頂点が範囲に無ければ、範囲にある地物の頂点を選ぶ', () => {
+      const [from, to] = around(19, 21);
+      const hit = verticesInRectangle({ root, time, activeFeature: a.feature.id }, from, to);
+      expect(hit).toEqual({ ownerFeatureId: b.feature.id, vertexIds: ids('b-0', 'b-1') });
+    });
+  });
+
   // --- bughunt (敵対レビュー CONFIRMED): 矩形選択が ±360° ラップ複製を取りこぼす ------
   //
   // The renderer draws every vertex once per ±360° turn its longitude overlaps the view

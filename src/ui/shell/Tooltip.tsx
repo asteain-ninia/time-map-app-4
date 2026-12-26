@@ -43,10 +43,14 @@ export interface TooltipProps {
 const VIEWPORT_MARGIN = 4;
 /** 吹き出しとアンカーの隙間（px）。 */
 const ANCHOR_GAP = 4;
+/** 横の余白に合わせて狭めるときの、いちばん狭い幅（px）。これより狭いと、縦に長くなって読みにくい。 */
+const MIN_NARROWED_WIDTH = 160;
 
 interface BubblePosition {
   readonly left: number;
   readonly top: number;
+  /** 横の余白に収めるために狭めた幅。狭めないときは無い。 */
+  readonly maxWidth?: number;
 }
 
 interface Box {
@@ -67,8 +71,8 @@ const BESIDE_CONTAINER = {
 
 /**
  * メニューの項目（と道具のレールの道具）の吹き出しの位置。器の右 → 左 → 器の下の順に、窓に入る最初の場所へ置く。
- * どの場所も器の外なので、項目の文字を隠さない。器の下にも入らないときは窓の中へ寄せる
- * （器に重なるが、窓の外へ切れて読めないよりよい）。
+ * どの場所も器の外なので、項目の文字を隠さない。器の下にも入らないときは、左右の広いほうの余白の幅まで狭める。
+ * それも狭すぎるときは窓の中へ寄せる（器に重なるが、窓の外へ切れて読めないよりよい）。
  */
 export function bubbleBesideMenu(
   item: Box,
@@ -82,6 +86,18 @@ export function bubbleBesideMenu(
   if (right + bubble.width + VIEWPORT_MARGIN <= windowSize.width) return { left: right, top };
   const left = menu.left - ANCHOR_GAP - bubble.width;
   if (left >= VIEWPORT_MARGIN) return { left, top };
+  const roomRight = Math.floor(windowSize.width - VIEWPORT_MARGIN - right);
+  const roomLeft = Math.floor(menu.left - ANCHOR_GAP - VIEWPORT_MARGIN);
+  const room = Math.max(roomRight, roomLeft);
+  if (menu.bottom + ANCHOR_GAP > maxTop && room >= MIN_NARROWED_WIDTH) {
+    // 狭めると行が増える。増えた後の高さは、面積が同じ見込みに 1 行ぶんの余裕を足して見積もる。
+    const height = Math.ceil((bubble.width * bubble.height) / room) + bubble.height;
+    return {
+      left: roomRight >= roomLeft ? right : VIEWPORT_MARGIN,
+      top: Math.min(top, Math.max(VIEWPORT_MARGIN, windowSize.height - height - VIEWPORT_MARGIN)),
+      maxWidth: room,
+    };
+  }
   const maxLeft = Math.max(VIEWPORT_MARGIN, windowSize.width - bubble.width - VIEWPORT_MARGIN);
   return {
     left: Math.min(Math.max(menu.left, VIEWPORT_MARGIN), maxLeft),
@@ -115,7 +131,13 @@ export function Tooltip(props: TooltipProps): JSX.Element {
     const bubble = bubbleRef.current;
     if (anchor === null || bubble === null) return;
     const a = anchor.getBoundingClientRect();
+    // 開いている間に文が替わったときも、狭める前の大きさを測る。
+    const { maxWidth, whiteSpace } = bubble.style;
+    bubble.style.maxWidth = '';
+    bubble.style.whiteSpace = '';
     const b = bubble.getBoundingClientRect();
+    bubble.style.maxWidth = maxWidth;
+    bubble.style.whiteSpace = whiteSpace;
     const viewportWidth = window.innerWidth;
     const menu = placement === 'above' ? null : anchor.closest(BESIDE_CONTAINER[placement]);
     if (menu !== null) {
@@ -123,7 +145,11 @@ export function Tooltip(props: TooltipProps): JSX.Element {
         width: viewportWidth,
         height: window.innerHeight,
       });
-      setPosition((prev) => (prev !== null && prev.left === beside.left && prev.top === beside.top ? prev : beside));
+      setPosition((prev) =>
+        prev !== null && prev.left === beside.left && prev.top === beside.top && prev.maxWidth === beside.maxWidth
+          ? prev
+          : beside,
+      );
       return;
     }
     const maxLeft = Math.max(VIEWPORT_MARGIN, viewportWidth - b.width - VIEWPORT_MARGIN);
@@ -156,7 +182,13 @@ export function Tooltip(props: TooltipProps): JSX.Element {
         ref={bubbleRef}
         className="tooltip__bubble"
         data-testid="tooltip-bubble"
-        style={position === null ? undefined : { left: position.left, top: position.top }}
+        style={position === null ? undefined : {
+          left: position.left,
+          top: position.top,
+          ...(position.maxWidth === undefined
+            ? {}
+            : { maxWidth: position.maxWidth, boxSizing: 'border-box', whiteSpace: 'pre-wrap' }),
+        }}
       >
         {text}
       </span>

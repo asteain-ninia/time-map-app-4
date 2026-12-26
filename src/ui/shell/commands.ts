@@ -37,6 +37,8 @@ export const COMMAND_ID = {
   /** 表示中の時点に効いている、選択中の地物の歴史の錨に、隣の錨の項目を写す（錨編集）。 */
   EditAnchorItems: 'edit.anchorItems',
   ViewToggleViewMode: 'view.toggleViewMode',
+  /** メニューバーへフォーカスを移す（F10。設計書 §I.1）。実体は `MenuBar` が登録する。 */
+  ViewFocusMenuBar: 'view.focusMenuBar',
   ViewZoomIn: 'view.zoomIn',
   ViewZoomOut: 'view.zoomOut',
   /**

@@ -12,6 +12,7 @@ import {
   type DiagnosticLogRecord,
 } from '../ipc/contract';
 import { appPrefsWriteFailedMessage, mergeAppPrefs, parseAppPrefs } from './app-prefs';
+import { SHELL_IO_STRINGS } from './strings';
 import {
   appendDiagnosticLog,
   capDiagnosticLogLine,
@@ -55,16 +56,17 @@ describe('設定の範囲の上限ちょうど', () => {
 });
 
 describe('設定を書けなかったときの理由の文', () => {
-  it('Error でないもの・空の理由では、括弧の詳しい理由を付けない', () => {
-    for (const error of ['boom', null, undefined, 42, new Error('')]) {
+  it('理由を日本語で言えないときは、括弧の詳しい理由を付けない', () => {
+    for (const error of ['boom', null, undefined, 42, new Error(''), new Error('some English text')]) {
       const message = appPrefsWriteFailedMessage(error);
       expect(message).not.toContain('（');
       expect(message).toContain('設定をファイルに書き込めませんでした');
     }
   });
 
-  it('理由のある Error では括弧で添える', () => {
-    expect(appPrefsWriteFailedMessage(new Error('EACCES'))).toContain('（EACCES）');
+  it('OS のエラーコードがあれば、日本語の理由を括弧で添える', () => {
+    expect(appPrefsWriteFailedMessage(Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' })))
+      .toContain(`（${SHELL_IO_STRINGS.writeReasonDenied}）`);
   });
 });
 

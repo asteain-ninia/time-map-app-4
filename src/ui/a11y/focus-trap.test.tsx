@@ -205,3 +205,77 @@ describe('useKeepFocusInModal（焦点の引き戻し）', () => {
     expect(document.activeElement).toBe(screen.getByTestId('lower-dialog'));
   });
 });
+
+describe('useModalKeydown: 端に選択肢の組がある画面（B880）', () => {
+  function RadioHarness(props: { readonly checked: 'a' | 'b' | null; readonly atEnd?: boolean }): JSX.Element {
+    const ref = useRef<HTMLDivElement | null>(null);
+    const onKeyDown = useModalKeydown(ref, () => {});
+    const radios = (['a', 'b'] as const).map((v) => (
+      <input key={v} type="radio" name="g" data-testid={v} checked={props.checked === v} onChange={() => {}} />
+    ));
+    return (
+      <div role="dialog" tabIndex={-1} ref={ref} onKeyDown={onKeyDown}>
+        {props.atEnd !== true && radios}
+        <button type="button" data-testid="button">
+          x
+        </button>
+        {props.atEnd === true && radios}
+      </div>
+    );
+  }
+  const tabFrom = (id: string, shiftKey: boolean): boolean => {
+    const el = screen.getByTestId(id);
+    el.focus();
+    return fireEvent.keyDown(el, { key: 'Tab', shiftKey });
+  };
+
+  it('先頭の組で 2 番目を選んでいても、Shift+Tab は後ろの画面へ出ずに末尾へ回る', () => {
+    render(<RadioHarness checked="b" />);
+    expect(tabFrom('b', true)).toBe(false);
+    expect(screen.getByTestId('button')).toHaveFocus();
+  });
+
+  it('末尾から Tab で先頭の組へ回ると、選んでいるものにフォーカスする', () => {
+    render(<RadioHarness checked="b" />);
+    expect(tabFrom('button', false)).toBe(false);
+    expect(screen.getByTestId('b')).toHaveFocus();
+  });
+
+  it('末尾の組で 1 番目を選んでいるときの Tab は、先頭へ回る', () => {
+    render(<RadioHarness checked="a" atEnd />);
+    expect(tabFrom('a', false)).toBe(false);
+    expect(screen.getByTestId('button')).toHaveFocus();
+  });
+
+  it('どれも選んでいない組では、どの選択肢からでも端として回る', () => {
+    render(<RadioHarness checked={null} />);
+    expect(tabFrom('b', true)).toBe(false);
+    expect(screen.getByTestId('button')).toHaveFocus();
+  });
+});
+
+describe('useModalKeydown: 囲みごと押せなくなった部品（B880）', () => {
+  it('押せない囲みの中の部品を、端として数えない', () => {
+    function Harness2(): JSX.Element {
+      const ref = useRef<HTMLDivElement | null>(null);
+      const onKeyDown = useModalKeydown(ref, () => {});
+      return (
+        <div role="dialog" tabIndex={-1} ref={ref} onKeyDown={onKeyDown}>
+          <fieldset disabled>
+            <button type="button">押せない</button>
+          </fieldset>
+          <button type="button" data-testid="a">
+            a
+          </button>
+          <button type="button" data-testid="b">
+            b
+          </button>
+        </div>
+      );
+    }
+    render(<Harness2 />);
+    screen.getByTestId('a').focus();
+    expect(fireEvent.keyDown(screen.getByTestId('a'), { key: 'Tab', shiftKey: true })).toBe(false);
+    expect(screen.getByTestId('b')).toHaveFocus();
+  });
+});
