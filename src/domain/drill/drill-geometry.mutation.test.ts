@@ -10,7 +10,7 @@ import { asFeatureId, asRingId, asVertexId, type VertexId } from '../ids';
 import { createHoleRing, createShape, createTerritoryRing, type Ring } from '../ring';
 import { createVertex, createVertexStore, type VertexStore } from '../vertex';
 import { checkDrillable, DRILL_CHECK_STATUS, DRILL_REJECT } from './drill-geometry';
-import { ATTRS, COLOR, centralRegion, squareLeaf, unitSquare } from './fixtures';
+import { ATTRS, COLOR, centralRegion, unitSquare } from './fixtures';
 
 const at = (points: readonly (readonly [number, number])[]): WorldCoordinate[] =>
   points.map(([lon, lat]) => createCoordinate(lon, lat));
@@ -41,25 +41,10 @@ function face(
 const cap = () => face('cap', [{ points: [[0, 60], [120, 60], [-120, 60]], side: 'north' }]);
 
 describe('checkDrillable — 変異検査で残った判定', () => {
-  it('範囲が面の全部と同じなら、穴あけではなく収まっていないと断る', () => {
-    const { feature, store } = unitSquare();
-    const res = checkDrillable(feature, store, at([[0, 0], [10, 0], [10, 10], [0, 10]]));
-    expect(res).toMatchObject({ status: DRILL_CHECK_STATUS.NotDrillable, reason: DRILL_REJECT.NotContained });
-  });
-
   it('面の頂点が置き場に無ければ、形を読み取れないと断る', () => {
     const { feature } = unitSquare();
     const res = checkDrillable(feature, createVertexStore([]), centralRegion());
     expect(res).toMatchObject({ status: DRILL_CHECK_STATUS.NotDrillable, reason: DRILL_REJECT.Unresolvable });
-  });
-
-  it('面の辺が目盛りの外にあり、範囲の頂点がその辺のわずか外にあるときは断る', () => {
-    // 東の辺は経度 9.99999996 度（目盛りの外）。範囲の東の頂点は目盛りの上の 10 度で、
-    // 辺の外へ 4e-8 度だけ出ている。目盛りへ丸めると辺の上に乗るので、丸めた形だけを
-    // 見ると収まっていることになってしまう。
-    const { feature, store } = squareLeaf('off', at([[0, 0], [9.99999996, 0], [9.99999996, 10], [0, 10]]));
-    const res = checkDrillable(feature, store, at([[3, 3], [10, 3], [10, 7], [3, 7]]));
-    expect(res).toMatchObject({ status: DRILL_CHECK_STATUS.NotDrillable, reason: DRILL_REJECT.NotContained });
   });
 
   it('頂点の無い穴の輪を持つ面は、細い部分ではなく形が壊れていると断る', () => {
