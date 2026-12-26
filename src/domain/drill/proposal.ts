@@ -51,7 +51,7 @@ import { isAlternationValid, type Shape } from '../ring';
 import type { VertexRemap } from '../shared-vertex';
 import { type Vertex, type VertexStore } from '../vertex';
 import { REUSE_ALWAYS, seedFromGroups, type VertexReuseCheck, type VertexSeed } from '../vertex-reuse';
-import { isPole } from '../world-ring/pole-corner';
+import { isPoleLineFill } from '../world-ring/pole-corner';
 import { pointsOf } from '../world-ring/world-ring';
 import type { CirclingDrillGeometry, DrillGeometry } from './drill-geometry';
 
@@ -90,13 +90,12 @@ function buildDrillSeed(
 const NEAR_ORIGINAL_DEG = 1.5 / QUANTIZE_SCALE;
 
 /**
- * 極の線の途中の点（輪の両隣も極の点）。極は 1 つの点で、極の線は国境ではない。180 度未満の間隔でつなぐ点は、極の線が
- * 長いほうの形にだけできる（`world-ring/pole-corner.ts`）。国境の端の極の点は、片方の隣が極でないので入らない。
+ * 極の線の途中の点（{@link isPoleLineFill}）。
  */
 function poleLineFills(shapes: readonly Shape[], vertices: readonly Vertex[]): ReadonlySet<VertexId> {
-  const poles = new Set(vertices.filter(({ coordinate }) => isPole(coordinate)).map(({ id }) => id));
+  const at = new Map(vertices.map(({ id, coordinate }) => [id, coordinate]));
   return new Set(shapes.flatMap(({ rings }) => rings.flatMap(({ vertexIds }) => vertexIds.filter((id, i) =>
-    [id, vertexIds.at(i - 1)!, vertexIds[(i + 1) % vertexIds.length]!].every((at) => poles.has(at))))));
+    isPoleLineFill(at.get(vertexIds.at(i - 1)!)!, at.get(id)!, at.get(vertexIds[(i + 1) % vertexIds.length]!)!)))));
 }
 
 /**

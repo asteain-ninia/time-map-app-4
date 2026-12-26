@@ -207,6 +207,29 @@ describe('読み込みの検査: 継ぎ目を見る年', () => {
   });
 });
 
+describe('読み込みの検査: 極の線（B752）', () => {
+  // 甲（経度 -120〜`split`）と乙（`split`〜120）は、北緯 60 度から北極まで届く。丙は残りの全部で、輪が甲と乙の北も囲む。
+  // 丙の輪は、極の線を 180 度未満の間隔でつなぐために、経度 0 度に極の点を持つ。
+  const polar = (split: number, own: 'p' | 'x' = 'p'): DomainProject => {
+    const a: readonly Corner[] = [['w', -120, 60], ['s', split, 60], ['ps', split, 90], ['pw', -120, 90]];
+    const b: readonly Corner[] = [['s', split, 60], ['e', 120, 60], ['pe', 120, 90], ['ps', split, 90]];
+    const c: readonly Corner[] = [['w', -120, 60], ['s', split, 60], ['e', 120, 60], [`${own}e`, 120, 90], ['fill', 0, 90], ['pw', -120, 90]];
+    return project([standing('A', area('A', '甲国', a), a), standing('B', area('B', '乙国', b), b), standing('C', area('C', '丙国', c), c)]);
+  };
+
+  it('極の線の途中の点は、隣の国境の端の極の点と同じ場所にあっても、国境の頂点と数えない', () => {
+    expect(seams(polar(0))).toEqual([]);
+  });
+
+  it('隣の国境の端の極の点が、極の線の途中に乗っていても言わない', () => {
+    expect(seams(polar(10))).toEqual([]);
+  });
+
+  it('国境の端の極の点が同じ場所で別の頂点なら、今までどおり拾う', () => {
+    expect(seams(polar(0, 'x'))).toEqual([`${D.SameCoordinate}:B,C:乙国,丙国:${Y(0)}`]);
+  });
+});
+
 describe('読み込みの修復: 継ぎ目の行は知らせるだけ', () => {
   it('選択肢は「そのまま残す」1 つで、当てても記録を変えない', () => {
     const root = project([standing('A', area('A', '甲国', A), A), standing('B', area('B', '乙国', B_OWN_IDS), B_OWN_IDS)]);
