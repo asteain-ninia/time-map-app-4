@@ -739,10 +739,12 @@ export function useAnchorIntervalDispatch({
             anchorTime: recolorAt,
             preference: { featureId },
             recolored,
-            resolvedNote: (after) => {
+            resolvedNote: (after, done) => {
               const input = savedInput(after);
-              const created = input === null ? null : anchorCreatedText(input);
-              return `${created === null ? '' : `${created}${SENTENCE_END}`}${cascadeStatus(after, true) ?? ''}`;
+              const cascade = cascadeStatus(after, true);
+              if (input === null) return cascade ?? done;
+              const created = anchorCreatedText(input);
+              return `${done}${created === null ? '' : `${created}${SENTENCE_END}`}${cascade ?? ''}`;
             },
             ...(onCommitted === undefined ? {} : { onCommitted }),
           });

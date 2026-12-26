@@ -1763,7 +1763,7 @@ export function App(): JSX.Element {
       featureId: fid,
       vertexRenames,
       movedVertexRenames: proposal.snapshot.movedVertexRenames,
-      resolvedNote: (after) =>
+      resolvedNote: (after, done) =>
         editCommitNote(
           aggregateMove === undefined
             ? null
@@ -1774,7 +1774,7 @@ export function App(): JSX.Element {
                 aggregateMove.plan,
               ),
           resolvedVertexCarryForward(before, after, proposal),
-        ),
+        ) || done,
     }));
   };
 
@@ -2055,10 +2055,10 @@ export function App(): JSX.Element {
             // Survive vertex-delete only: stash the owner to clear on commit (HOLE-1).
             ...(clearVertexOwner !== undefined ? { clearVertexOwner } : {}),
             // より新しい年の記録にも効く削除は、解決して確定したときの文の前に、どの年まで効いたかを添える（B654）。
-            resolvedNote: (after) => {
+            resolvedNote: (after, done) => {
               const carried = carriedIn?.(after);
               return carried === undefined
-                ? ''
+                ? done
                 : APP_STRINGS.vertexDeleteCarriedForwardSentence(
                     formatTimePoint(carried.from),
                     formatTimePoint(carried.to),

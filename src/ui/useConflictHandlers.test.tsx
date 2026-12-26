@@ -8,6 +8,7 @@ import { PROCESS_STATUS, type Conflict } from '../domain/consistency/index';
 import { asFeatureId } from '../domain/ids';
 import { timePointYear, timePointYearMonthDay } from '../domain/time/time-point';
 import { RESOLVED_STRINGS } from './conflict/strings';
+import { UI_COMMAND_LABEL } from './shell/command-result';
 import { formatTimePoint } from './timeline/time-display';
 import {
   captureCurrentFor,
@@ -76,6 +77,8 @@ describe('移動の入口の重なり解決', () => {
 });
 
 describe('重なりを解決した後の状態行の文（B662）', () => {
+  /** 止まっていた操作の名前を先に言う（B85）。 */
+  const SPLIT_DONE = '分割を実行しました。';
   const conflict = (id: string, a: string, b: string, year: number): Conflict => ({
     id,
     kind: 'terminal-overlap',
@@ -107,7 +110,7 @@ describe('重なりを解決した後の状態行の文（B662）', () => {
     } as unknown as ConflictHandlersDeps;
     const { result } = renderHook(() => useConflictHandlers(deps));
     act(() => {
-      result.current.onConflictCommitted({ status: PROCESS_STATUS.Committed, state: after, command: {} } as never, answered);
+      result.current.onConflictCommitted({ status: PROCESS_STATUS.Committed, state: after, command: { label: UI_COMMAND_LABEL.Split } } as never, answered);
     });
     return success.mock.calls.at(-1)?.[0];
   }
@@ -116,14 +119,14 @@ describe('重なりを解決した後の状態行の文（B662）', () => {
     const c1 = conflict('c1', 'ピー 直轄領', 'ワイ', 1150);
     const c2 = conflict('c2', 'ワイ', 'ゼット', 1400);
     expect(committedWith([c1], [c1, c2])).toBe(
-      RESOLVED_STRINGS.many('ピー 直轄領', 'ワイ', 1, formatTimePoint(timePointYear(1150))),
+      SPLIT_DONE + RESOLVED_STRINGS.many('ピー 直轄領', 'ワイ', 1, formatTimePoint(timePointYear(1150))),
     );
   });
 
   it('1 回で確定したら、その回の組だけを言う', () => {
     const c1 = conflict('c1', 'ピー 直轄領', 'ワイ', 1150);
     expect(committedWith([c1], [c1])).toBe(
-      RESOLVED_STRINGS.one('ピー 直轄領', 'ワイ', formatTimePoint(timePointYear(1150))),
+      SPLIT_DONE + RESOLVED_STRINGS.one('ピー 直轄領', 'ワイ', formatTimePoint(timePointYear(1150))),
     );
   });
 });
