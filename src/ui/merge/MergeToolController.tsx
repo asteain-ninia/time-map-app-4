@@ -456,6 +456,7 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
     active: mergeArmedHoldsBar,
     slotId: 'merge',
     nextStep: merge.message ?? merge.guide,
+    nextStepIsRefusal: merge.message !== null,
     commit: mergeCommit,
     extras: mergeExtras,
   });

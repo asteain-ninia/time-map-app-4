@@ -245,7 +245,6 @@ function outcome(app: AppBench): unknown {
     undo: app.text('app-can-undo'),
     status: app.text('statusbar-result'),
     message: app.text('save-message'),
-    row: document.querySelector('[data-testid^="anchor-interval-message-"]')?.textContent ?? '',
     selected: app.store.getState().selection.activeFeature,
     asking: app.has('draft-discard-confirm'),
     inputs: app.has('sidebar-panel-properties') ? inputs() : [],

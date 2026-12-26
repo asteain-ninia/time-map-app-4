@@ -94,7 +94,8 @@ function LastResultStatus(props: { readonly store: StatusMessageStore }): JSX.El
       data-tone={message.tone}
       role="status"
     >
-      <span className="statusbar__result-text">{message.text}</span>
+      {/* 枠で切れても、指し示せば全文が読める。切れた断りの全文は地図の上にも出る（`ClippedNotice.tsx`）。 */}
+      <span className="statusbar__result-text" title={message.text}>{message.text}</span>
       {/* 結果に添えたボタン（増分 8C の手直し: 「測量の線を消しました［戻す］」）。
           **押したら焦点を手放す**（再手直し / 再検証 #3）。焦点が状態行に残ると、地図に焦点が
           あるときだけ効く打鍵（`U`。`shell/map-focus-scope.ts`）が、地図を押し直すまで黙って効かない。 */}
@@ -130,19 +131,18 @@ function undoText(undo: UndoStatus): string {
   return `${STATUS_STRINGS.undoAvailablePrefix}${undo.lastLabel}${STATUS_STRINGS.undoShortcutSuffix}`;
 }
 
-/** 最終保存枠の中身。自動保存が待機中・書けなかったなら、その断り書きも同じ枠に出す。 */
-function lastSavedText(
-  lastSavedAtMs: number | null,
-  autoSaveArmed: boolean,
-  autoSaveFailed: boolean,
-): string {
-  const saved =
-    lastSavedAtMs === null
-      ? STATUS_STRINGS.neverSaved
-      : `${STATUS_STRINGS.lastSavedPrefix}${formatClock(lastSavedAtMs)}`;
+/** 最終保存枠の、保存した時刻の文。 */
+function lastSavedText(lastSavedAtMs: number | null): string {
+  return lastSavedAtMs === null
+    ? STATUS_STRINGS.neverSaved
+    : `${STATUS_STRINGS.lastSavedPrefix}${formatClock(lastSavedAtMs)}`;
+}
+
+/** 自動保存が待機中・書けなかったときに、同じ枠に続ける断り書き。無ければ空文字。 */
+function autoSaveNote(autoSaveArmed: boolean, autoSaveFailed: boolean): string {
   const hold = autoSaveArmed ? '' : STATUS_STRINGS.autoSaveHold;
   const failed = autoSaveFailed ? STATUS_STRINGS.autoSaveFailed : '';
-  return `${saved}${hold}${failed}`;
+  return `${hold}${failed}`;
 }
 
 /** 最終保存枠の title（切れても全文が読めるよう、見えている文に理由を添える。B140）。 */
@@ -160,7 +160,8 @@ export function StatusBarContent<S>(props: StatusBarContentProps<S>): JSX.Elemen
   const displayedUndo = undoLocked ? STATUS_STRINGS.undoLocked : undoText(undo);
   const autoSaveArmed = props.autoSaveArmed ?? true;
   const autoSaveFailure = props.autoSaveFailure ?? null;
-  const savedText = lastSavedText(lastSavedAtMs, autoSaveArmed, autoSaveFailure !== null);
+  const savedText = lastSavedText(lastSavedAtMs);
+  const savedNote = autoSaveNote(autoSaveArmed, autoSaveFailure !== null);
 
   return (
     <>
@@ -190,9 +191,12 @@ export function StatusBarContent<S>(props: StatusBarContentProps<S>): JSX.Elemen
           data-testid="statusbar-last-saved"
           data-auto-save-armed={autoSaveArmed ? 'true' : 'false'}
           {...(autoSaveFailure === null ? {} : { 'data-tone': 'failure' })}
-          title={lastSavedTitle(savedText, autoSaveArmed, autoSaveFailure)}
+          title={lastSavedTitle(`${savedText}${savedNote}`, autoSaveArmed, autoSaveFailure)}
         >
-          {savedText}
+          <span className="statusbar__saved-text">
+            {savedText}
+            {savedNote !== '' && <span className="statusbar__saved-note">{savedNote}</span>}
+          </span>
         </span>
       </span>
     </>
