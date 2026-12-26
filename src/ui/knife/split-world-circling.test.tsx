@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { createBasicAttributes } from '../../domain/attributes';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { createCoordinate } from '../../domain/coordinate';
+import { createGeoParams } from '../../domain/geo/geo-params';
 import { FEATURE_KIND, referencedVertexIds, withLeafShape, type LeafFeature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import {
@@ -17,13 +18,14 @@ import {
   createInheritanceChoiceAt,
   createOpenKnifeLine,
   executeSplit,
+  pieceAreasKm2,
   SPLIT_CHECK_STATUS,
   SPLIT_REJECT,
   toEditProposal,
 } from '../../domain/knife/index';
 import { createHoleRing, createShape, createTerritoryRing, type PoleSide, type Ring } from '../../domain/ring';
 import { createVertexStore, getVertex, type Vertex } from '../../domain/vertex';
-import { resolveWorldArea } from '../../domain/world-ring/recorded-shape';
+import { resolveWorldArea, shapeAreaKm2 } from '../../domain/world-ring/recorded-shape';
 import { sameWorldLand, worldOverlapDeg2 } from '../../domain/world-ring/world-land';
 import type { WorldArea } from '../../domain/world-ring/world-ring';
 
@@ -33,6 +35,7 @@ import { F, Y, aggOf, hist, issues, leafOf, preSave, project, reopen, starts, ve
 import { featureByIdAt, featuresAt, verticesAt } from '../live-lookup';
 
 type LonLat = readonly [number, number];
+const EARTH = createGeoParams(40_000, 1 / 300);
 interface RingSpec {
   readonly at: readonly LonLat[];
   readonly side?: PoleSide;
@@ -174,6 +177,10 @@ describe('世界を一周する輪郭を持つ面の分割', () => {
     const pieces = checkSplittable(a.feature, createVertexStore(a.vertices), lineOf(line, closed));
     const inherit = pieces.status === SPLIT_CHECK_STATUS.Splittable
       ? pieces.pieces!.findIndex(({ world }) => world!.some(({ outer }) => outer.kind === 'circling')) : -1;
+    const store = createVertexStore(a.vertices);
+    const areas = pieceAreasKm2(executeSplit(a.feature, store, lineOf(line, closed))!, EARTH);
+    const whole = shapeAreaKm2(a.feature.shape, (id) => getVertex(store, id)?.coordinate, EARTH);
+    expect(areas.reduce((sum, km2) => sum + km2, 0) / whole).toBeCloseTo(1, 6);
     const root = split(before, 'A', line, { closed, inherit: Math.max(0, inherit) });
     expect(kindsOf(root, 'A')).toEqual(kinds);
     expectSound(root, before, 'A');

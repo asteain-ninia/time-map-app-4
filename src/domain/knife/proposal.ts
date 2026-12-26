@@ -247,7 +247,6 @@ export function assembleSplitProposal(input: AssembleSplitInput): SplitEditPropo
   const build = ({ area, world }: SplitSide, prior?: ReturnType<typeof priorRingsOf>): BuiltPieceShape => {
     if (world === undefined) return buildPieceShape(area, ids, pool, existing, prior);
     const built = buildWorldPieceShape(world, ids, pool, existing, prior);
-    // eslint-disable-next-line no-restricted-syntax -- 内部の不変条件が破れたときの開発者向けの例外（英語。画面の文言ではない）
     if (built === undefined) throw new Error('split produced a circling piece that does not read back as its land');
     return built;
   };
