@@ -1682,7 +1682,7 @@ describe('B395: 再び現れる地物に、戻らない下位領域を戻ると�
   });
 });
 
-describe('B266: 一緒に終わる国がほかの年に存在するかで、終わる年を言うか、記録も落とすと言うかを分ける', () => {
+describe('B266: 一緒に居なくなる国がほかの年に存在するかで、始まる年を言うか、記録も落とすと言うかを分ける', () => {
   it.each(['retained-prefix', 'whole-removal', 'later-return'] as const)('%s', async (mode) => {
     const f = leafTile('f', 0, 0, 8, 8);
     const child = leafTile('f', 0, 0, 8, 8, 'd');
@@ -1727,11 +1727,11 @@ describe('B266: 一緒に終わる国がほかの年に存在するかで、終�
     if (mode !== 'later-return') {
       expect(group).toContain(PROPERTY_STRINGS.endHereImpactCascadedWhole('国 D'));
     } else {
-      expect(group).toContain(PROPERTY_STRINGS.endHereImpactCascaded('国 D', '2000年'));
+      expect(group).not.toContain('終了します');
       expect(group).not.toContain('どの年にも存在しなくな');
     }
     if (mode === 'later-return') {
-      expect(group).toContain(PROPERTY_STRINGS.endHereImpactCascadedReturns('国 D', '3000年'));
+      expect(group).toContain(PROPERTY_STRINGS.endHereImpactCascadedStartsLater('国 D', '3000年', false));
       expect(group).not.toContain('2600年');
     } else {
       expect(group).not.toContain('再び存在します');
@@ -1743,11 +1743,10 @@ describe('B266: 一緒に終わる国がほかの年に存在するかで、終�
     if (mode !== 'later-return') {
       expect(status).toContain(PROPERTY_STRINGS.endHereDoneCascadedWhole('国 D'));
     } else {
-      expect(status).toContain(PROPERTY_STRINGS.endHereDoneCascaded('国 D', '2000年'));
       expect(status).not.toContain('どの年にも存在しなくな');
     }
     if (mode === 'later-return') {
-      expect(status).toContain(PROPERTY_STRINGS.endHereDoneCascadedReturns('国 D', '3000年'));
+      expect(status).toContain(PROPERTY_STRINGS.endHereDoneCascadedStartsLater('国 D', '3000年', false));
       expect(status).not.toContain('2600年');
     } else {
       expect(status).not.toContain('再び存在します');
@@ -4372,8 +4371,8 @@ describe('B374 audit nested effective existence', () => {
     }
     if (kind==='later-q') {
       const text=app.text('end-here-impact-cascaded');
-      expect.soft(text).toContain(PROPERTY_STRINGS.endHereImpactCascadedReturns('国 Q','1300年'));
-      expect.soft(text).not.toContain(PROPERTY_STRINGS.endHereImpactCascadedReturns('国 Q','1200年'));
+      expect.soft(text).toContain(PROPERTY_STRINGS.endHereImpactCascadedStartsLater('国 Q','1300年',false));
+      expect.soft(text).not.toContain(PROPERTY_STRINGS.endHereImpactCascadedStartsLater('国 Q','1200年',false));
     }
     await app.click('end-here-impact-confirm');
     const after=app.store.getState().domain;
@@ -4381,7 +4380,7 @@ describe('B374 audit nested effective existence', () => {
     expect(after.histories.some((h) => h.featureId === fid('q'))).toBe(kind !== 'xae');
     expect([exists(after,'q',1050),exists(after,'q',1100),exists(after,'q',1200),exists(after,'q',1300)]).toEqual([kind==='safe-early',false,false,kind==='later-q']);
     if (kind==='later-q') {
-      expect.soft(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.endHereDoneCascadedReturns('国 Q','1300年'));
+      expect.soft(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.endHereDoneCascadedStartsLater('国 Q','1300年',false));
     }
     const problems=checkConsistency(after,CAL).inconsistencies;
     expect(problems).toEqual([]);
