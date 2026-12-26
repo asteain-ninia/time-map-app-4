@@ -41,8 +41,8 @@ export interface NameIndex {
   readonly patterns: readonly RegExp[];
 }
 
-/** 〔年〕の札に入る文字（「1950年」「紀元前 667年」「1200年5月3日」）。 */
-const YEAR = '(?:紀元前\\s*)?\\d+年(?:\\d+月(?:\\d+日)?)?';
+/** 〔年〕の札に入る文字。アプリの `formatTimePoint` の書き方（「1950年」「紀元前667年」「1200年5月3日」）。 */
+const YEAR = '(?:紀元前)?\\d+年(?:\\d+月(?:\\d+日)?)?';
 
 export function buildNameIndex(catalog: Pick<Catalog, 'entries'>): NameIndex {
   const literals = new Set<string>();

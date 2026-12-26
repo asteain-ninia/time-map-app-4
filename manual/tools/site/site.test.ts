@@ -137,7 +137,7 @@ describe('画面の名前の突き合わせ', () => {
     expect(isKnownScreenName('1500年に錨を作成して保存する', index)).toBe(false);
     expect(isKnownScreenName('「なんでも」', index)).toBe(false);
     // 〔年〕の札には年だけを当てる。何でも当てると、別の文の古い言い方が通ってしまう
-    expect(isKnownScreenName('紀元前 667年に錨を作成して保存', index)).toBe(true);
+    expect(isKnownScreenName('紀元前667年に錨を作成して保存', index)).toBe(true);
     expect(isKnownScreenName('1500年3月2日に錨を作成して保存', index)).toBe(true);
     expect(isKnownScreenName('最上位に錨を作成して保存', index)).toBe(false);
   });
