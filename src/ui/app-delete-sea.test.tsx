@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 
 import { withAutoColorEnabled } from '../domain/attributes';
-import { FEATURE_KIND } from '../domain/feature';
+import { FEATURE_KIND, referencedVertexIds } from '../domain/feature';
 import { asFeatureId } from '../domain/ids';
 import { checkConsistency, serialize, type DomainProject } from '../domain/persistence/index';
 import { getCalendar } from '../domain/time/calendar';
@@ -186,9 +186,26 @@ describe('海の側にほかの国がある', () => {
 
   it('海の側の全部がほかの国なら、その国を残すと何も変わらない', async () => {
     const app = await open(withB(face('B', circle(20, S))));
+    const start = domainOf(app);
     await deleteSea(app, [0, 50], [100, -40]);
     await keep(app, 'B');
     expect([areaOf(app), areaOf(app, 'B')].map(Math.round)).toEqual([360 * 70, 360 * 110]);
+    expect(landAt(domainOf(app), 'A')).toEqual(landAt(start, 'A'));
+    if (domainOf(app) !== start) await expectKept(app, start);
+  });
+
+  it('海岸線の一部を共有するほかの国を残すと、共有する頂点を使った穴になる', async () => {
+    const app = await open(withB(face('B', box(0, -20, 120, 20))));
+    const start = domainOf(app);
+    const neighbour = featureByIdAt(start, timePointYear(1000), asFeatureId('B'))!;
+    await deleteSea(app, [0, 50], [-100, -40]);
+    await keep(app, 'B');
+    expect(ringsOf(app)).toBe('土地north0 穴4');
+    expect(areaOf(app)).toBeCloseTo(WORLD - 120 * 40, 6);
+    const [land, kept] = ['A', 'B'].map((id) => featureByIdAt(domainOf(app), timePointYear(1000), asFeatureId(id))!);
+    expect(kept).toEqual(neighbour);
+    expect(new Set(referencedVertexIds(land!))).toEqual(new Set(referencedVertexIds(neighbour)));
+    await expectKept(app, start);
   });
 });
 
