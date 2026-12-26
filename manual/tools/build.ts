@@ -9,7 +9,8 @@
 //   集約地物のどれも錨 1 つ。下位領域は、下位領域の側の所属（`parentId`）だけで決まる。
 // - 色: 面は自動配色の計画（`computeColorPlan`）でパレットの色にする（パレットに無い色だと、後の年で何かを
 //   消したときに塗り直されて錨が増える。現状.md の B178）。自動配色は同じ上位領域の下の隣だけを塗り分けるので、
-//   定義の `colorIndex` でパレットの何番目かを名指しできる（係争地の両側を塗り分けるため）。線情報と点情報は
+//   定義の `colorIndex` でパレットの何番目かを名指しできる（係争地の両側を塗り分けるため）。集約地物は決まった
+//   灰色で、同じく `colorIndex` で名指しできる（深さ 0 の地図で国を塗り分けるため）。線情報と点情報は
 //   全部決まった色（`LINE_POINT_FILL_COLOR` と `LINE_POINT_SELECTED_COLOR`。下絵のどの色からも浮く色）で、
 //   定義では名指ししない。
 // - プロジェクトの土台: 新規作成と同じ `buildEmptyProject`。下絵はベースマップの差し替えと同じ参照
@@ -84,7 +85,7 @@ export const EARTH_FLATTENING = 0;
 
 /** 面の線の色（追加の道具の既定と同じ。`src/ui/add/AddPropertyForm.tsx`）。 */
 const BORDER_COLOR = '#0d47a1';
-/** 集約地物の色（所属変更で新しい上位領域を作るときの既定と同じ。`src/domain/affiliation/proposal.ts`）。 */
+/** 集約地物の既定の色（所属変更で新しい上位領域を作るときの既定と同じ。`src/domain/affiliation/proposal.ts`）。 */
 const AGGREGATE_COLOR: ColorInfo = createColorInfo(true, '#cccccc', '#ffaa00', '#666666');
 
 /**
@@ -413,7 +414,7 @@ export function buildSampleProject(def: SampleDefinition, collections: Collectio
     const b = built.get(f.id)!;
     let feature = b.feature;
     const p = plan.get(feature.id);
-    if (f.kind === 'area' && f.colorIndex !== undefined) {
+    if ((f.kind === 'area' || f.kind === 'aggregate') && f.colorIndex !== undefined) {
       const fill = colorAtIndex(DEFAULT_PALETTE, f.colorIndex);
       feature = { ...feature, color: createColorInfo(true, fill, deriveSelectedColor(fill), BORDER_COLOR) };
     } else if (p !== undefined) {

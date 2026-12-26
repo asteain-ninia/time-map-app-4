@@ -90,7 +90,8 @@ export async function openReparentOptions(ctx: ScenarioContext, options?: StepOp
 }
 
 /**
- * 板の下見の文（`expectedPreview`）を、板をホイールで送って見せてから、［所属を変更］を押す。
+ * 板の下見の文（`expectedPreview`）を見せてから、［所属を変更］を押す。下見は確定の列のすぐ上に固定されていて、
+ * 選ぶ部分（`reparent-options-body`）を送っても動かないので、ホイールは回さない。
  * 板が閉じて、状態行に結果が出るまで確かめる。
  */
 export async function confirmReparent(
@@ -101,11 +102,10 @@ export async function confirmReparent(
   const { page } = ctx;
   const dialog = page.getByTestId('reparent-options-dialog');
   const preview = page.getByTestId('reparent-preview');
-  await ctx.scrollUntilVisible(preview, dialog, options);
+  if (options?.label !== undefined) ctx.mark(options.label);
   for (const line of expectedPreview) await expect(preview).toContainText(line);
   await ctx.pause(options?.readMs ?? 3000);
   const confirm = page.getByTestId('reparent-options-confirm');
-  await ctx.scrollUntilVisible(confirm, dialog);
   await ctx.click(confirm);
   await expect(dialog).toHaveCount(0);
 }

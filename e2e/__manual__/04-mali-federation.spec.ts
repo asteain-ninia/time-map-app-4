@@ -115,7 +115,7 @@ recordScenario(SAMPLE_ID, {
     await ctx.pause(1000);
     await pickTool(ctx, 'edit.reparent', { label: '所属の道具' });
     await ctx.pause(600);
-    const dialog = await openReparentOptions(ctx, { label: '所属変更を確定' });
+    await openReparentOptions(ctx, { label: '所属変更を確定' });
     await expect(page.getByTestId('reparent-options-title')).toHaveText(REPARENT_STRINGS.optionsTitleWithCount(2));
     await ctx.pause(1200);
     await ctx.click(page.getByTestId('reparent-parent-create'), { label: '新しい上位領域を作る' });
@@ -123,7 +123,7 @@ recordScenario(SAMPLE_ID, {
     await ctx.type(page.getByTestId('reparent-parent-create-kind'), FEDERATION_KIND, { label: '種別を打つ' });
     await ctx.click(page.getByTestId('reparent-create-terminal-under'), { label: '既存の上位領域の配下にする' });
     const terminalPick = page.getByTestId(`reparent-create-terminal-pick-item-${COMMUNAUTE}`);
-    await ctx.scrollUntilVisible(terminalPick, dialog);
+    await ctx.scrollUntilVisible(terminalPick, page.getByTestId('reparent-options-body'));
     await ctx.click(terminalPick, { label: 'フランス共同体を選ぶ' });
     await confirmReparent(ctx, [REPARENT_STRINGS.previewCreate(2, FEDERATION_NAME)], { label: '下見を読んで確定' });
     await expect(page.getByTestId('statusbar-result')).toContainText(RESULT_STRINGS.done(COMMAND_LABEL_TEXT.affiliation));

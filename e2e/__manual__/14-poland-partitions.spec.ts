@@ -217,7 +217,7 @@ async function moveInto(
   } else {
     await ctx.click(page.getByTestId('reparent-parent-existing'), { label: '既存の上位領域から選択' });
     const pick = page.getByTestId(`reparent-parent-existing-pick-item-${how.parentId}`);
-    await ctx.scrollUntilVisible(pick, page.getByTestId('reparent-options-dialog'));
+    await ctx.scrollUntilVisible(pick, page.getByTestId('reparent-options-body'));
     await ctx.click(pick, { label: `${target.name}を選ぶ` });
     const preview = [REPARENT_STRINGS.previewInto(1, target.name)];
     if (how.autoRemoved !== undefined) preview.push(REPARENT_STRINGS.previewAutoRemoved(how.autoRemoved, 'この年'));
