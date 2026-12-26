@@ -8,7 +8,14 @@ import { describe, expect, it } from 'vitest';
 import { serialize } from '../../domain/persistence/serialize';
 import { richValidProject } from '../../domain/persistence/fixtures';
 import { BASEMAP_ENTRY, MANIFEST_ENTRY } from './entry-paths';
-import { buildTmap, countFeaturesInTmap, countManifestFeatures, readTmap } from './tmap';
+import {
+  buildTmap,
+  buildTmapAsync,
+  countFeaturesInTmap,
+  countManifestFeatures,
+  deflateInThreadPool,
+  readTmap,
+} from './tmap';
 
 const baseMap = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]); // PNG-ish bytes
 
@@ -223,9 +230,18 @@ describe('buildTmap が書く ZIP の形（B24）', () => {
     }
   });
 
-  it('同じ入力からは同じバイト列を返す', () => {
+  it('同期でも別スレッドの圧縮でも、同じ入力からは同じバイト列を返す', async () => {
     const contents = { manifest: serialize(richValidProject()), baseMapImage: baseMap };
-    expect(buildTmap(contents)).toEqual(buildTmap(contents));
+    const expected = buildTmap(contents);
+    expect(buildTmap(contents)).toEqual(expected);
+    expect(await buildTmapAsync(contents, deflateInThreadPool)).toEqual(expected);
+  });
+
+  it('圧縮を待つ間にマニフェストを変えても、呼び出した時点の内容を書く', async () => {
+    const manifest = { name: '前' };
+    const pending = buildTmapAsync({ manifest, baseMapImage: baseMap }, deflateInThreadPool);
+    manifest.name = '後';
+    expect(readTmap(await pending)).toMatchObject({ ok: true, contents: { manifest: { name: '前' } } });
   });
 });
 

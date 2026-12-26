@@ -20,7 +20,8 @@
 // 行う（R8 / 受け入れ基準5）。このアダプターはバイト列とエントリの相互変換だけを扱い、
 // 構造の正当性はここでは保証しない。
 
-import { crc32, deflateRawSync } from 'node:zlib';
+import { promisify } from 'node:util';
+import { crc32, deflateRaw, deflateRawSync } from 'node:zlib';
 
 import { strFromU8, strToU8, unzipSync } from 'fflate';
 
@@ -89,7 +90,7 @@ interface TmapEntry {
   readonly data: Uint8Array;
 }
 
-/** 圧縮はいちばん軽い段にする。重い段は時間が約 3 倍になり、ファイルは 1 割弱しか小さくならない（B24）。 */
+/** 圧縮はいちばん軽い段にする。既定の段は時間が 2〜3 倍になり、ファイルは 1 割ほどしか小さくならない（B24）。 */
 const DEFLATE_OPTIONS = { level: 1 } as const;
 
 /** マニフェストを先頭に並べる。`version` が先頭に来る順序は直列化処理によって保たれる。 */
@@ -170,10 +171,31 @@ function packZip(entries: readonly TmapEntry[], deflated: readonly Uint8Array[])
 /**
  * マニフェストとベースマップ画像から `.gimoza` の ZIP バイト配列を組み立てる（FR-103）。
  * 純粋関数であり、同じ入力からは同じバイト列を返す。
+ * 圧縮が終わるまで呼び出し側を止めるので、アプリの保存では {@link buildTmapAsync} を使う。
  */
 export function buildTmap(contents: TmapContents): Uint8Array {
   const entries = tmapEntries(contents);
   return packZip(entries, entries.map(({ data }) => deflateRawSync(data, DEFLATE_OPTIONS)));
+}
+
+/** 1 エントリを圧縮する処理。テストで完了の時点を決めるために注入する。 */
+export type Deflate = (data: Uint8Array) => Promise<Uint8Array>;
+
+const deflateRawAsync = promisify<Uint8Array, typeof DEFLATE_OPTIONS, Uint8Array>(deflateRaw);
+
+/** zlib の別スレッドで圧縮する。圧縮している間も、呼び出し側のイベントループは止まらない。 */
+export const deflateInThreadPool: Deflate = (data) => deflateRawAsync(data, DEFLATE_OPTIONS);
+
+/**
+ * {@link buildTmap} と同じバイト列を、圧縮の間イベントループを止めずに組み立てる。
+ * マニフェストは最初の待機より前に文字列へ変換するため、書く内容は呼び出した時点で決まる。
+ */
+export async function buildTmapAsync(
+  contents: TmapContents,
+  deflate: Deflate,
+): Promise<Uint8Array> {
+  const entries = tmapEntries(contents);
+  return packZip(entries, await Promise.all(entries.map(({ data }) => deflate(data))));
 }
 
 /**

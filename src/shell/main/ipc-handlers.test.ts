@@ -9,7 +9,7 @@ import { serialize } from '../../domain/persistence/serialize';
 import { richValidProject } from '../../domain/persistence/fixtures';
 import { MAX_BASE_MAP_IMAGE_BYTES } from '../../domain/basemap/index';
 import { BASEMAP_ENTRY, MANIFEST_ENTRY } from '../io/entry-paths';
-import { buildTmap, readTmap } from '../io/tmap';
+import { buildTmap, deflateInThreadPool, readTmap } from '../io/tmap';
 import {
   DEFAULT_APP_PREFS,
   IPC_CHANNEL,
@@ -70,6 +70,7 @@ function makeDeps(overrides: Partial<IpcDeps> = {}): {
   const nameOf = (p: string): string => p.slice(p.lastIndexOf('/') + 1);
 
   const saveEnv: SaveEnv = {
+    deflate: deflateInThreadPool,
     atomicFs: {
       open: async (p) => {
         pendingPath = p;

@@ -7,9 +7,12 @@ export { MANIFEST_ENTRY, BASEMAP_ENTRY } from './entry-paths';
 
 export {
   buildTmap,
+  buildTmapAsync,
+  deflateInThreadPool,
   readTmap,
   countFeaturesInTmap,
   countManifestFeatures,
+  type Deflate,
   type TmapContents,
   type ExtractedTmap,
   type ReadTmapResult,
