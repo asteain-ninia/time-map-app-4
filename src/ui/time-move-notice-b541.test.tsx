@@ -115,12 +115,12 @@ describe('年を移った知らせ（B541）', () => {
     const app = await openMovedTo1200('g', root);
     await jumpByPalette(app, '1500');
     expect(result(app)).toBe(
-      `${RAIL_STRINGS.movedTo('1500年')}選択中の「ジー」（1400年に結合して終了）は1500年には存在しません（選択状態は維持しています）。`,
+      `${RAIL_STRINGS.movedTo('1500年')}選択中の結合前の「ジー」は1500年には存在しません（1400年に結合。選択状態は維持しています）。`,
     );
     await app.click('feature-list-item-m');
     await jumpByPalette(app, '1300');
     expect(result(app)).toBe(
-      `${RAIL_STRINGS.movedTo('1300年')}選択中の「ジー」（1400年に結合して作成）は1300年には存在しません（選択状態は維持しています）。`,
+      `${RAIL_STRINGS.movedTo('1300年')}選択中の結合後の「ジー」は1300年には存在しません（1400年に結合。選択状態は維持しています）。`,
     );
     // 同じ名前の地物が無い年では、名前だけで分かる。
     await jumpByPalette(app, '1050');

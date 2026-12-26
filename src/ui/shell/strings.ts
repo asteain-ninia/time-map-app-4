@@ -201,15 +201,17 @@ export const APP_STRINGS = {
    * 年を動かして、選んでいる地物がその年に存在しない（B26。選択は保つ）。地物には「居る／居ない」を
    * 使わず「存在しません」と言う（所有者の指摘）。移動の知らせの後ろへ続ける。
    */
-  selectionAbsentAtYear: (name: string | null, year: string, note = ''): string =>
+  selectionAbsentAtYear: (name: string | null, year: string): string =>
     name === null
       ? `選択中の地物は${year}には存在しません（選択状態は維持しています）。`
-      : `選択中の「${name}」${note}は${year}には存在しません（選択状態は維持しています）。`,
-  /** 上の文の `note`。表示中の年に、結合の相手や結果で同じ名前の地物が存在するとき、どちらを選択しているかを言う（B778）。 */
-  selectionAbsentMerged: {
-    result: (year: string): string => `（${year}に結合して作成）`,
-    source: (year: string): string => `（${year}に結合して終了）`,
-  },
+      : `選択中の「${name}」は${year}には存在しません（選択状態は維持しています）。`,
+  /**
+   * 上の文を、結合の前と後に同じ名前の地物があり、表示中の年にもう片方が存在するときに言う形（B778）。`side` は選択中の
+   * 地物が結合でできた（`result`）か、結合の元になった（`source`）か。窓の幅が 1280px でも「存在しません」まで見えるように、
+   * 結合の年は後ろに書く。
+   */
+  selectionAbsentMerged: (name: string, side: 'result' | 'source', year: string, mergedYear: string): string =>
+    `選択中の結合${side === 'result' ? '後' : '前'}の「${name}」は${year}には存在しません（${mergedYear}に結合。選択状態は維持しています）。`,
   /** 選んだまま存在しない年で削除を押したとき（B26）。 */
   deleteRefusedAbsent: (name: string | null, year: string): string =>
     name === null

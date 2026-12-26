@@ -181,7 +181,7 @@ export function createAddBootstrap<S>(getRoot: () => S, mint: SharedIdMint): Add
 // --- 選んだまま存在しない年（B26） --------------------------------------------
 
 /** 選んでいる地物が、結合でできた（`result`）か、結合の元になった（`source`）か。`at` は結合した時点。 */
-export type AbsentMerged = Pick<OriginEvent, 'side' | 'at'>;
+export type AbsentMerged = Pick<OriginEvent, 'side' | 'at'> & { readonly name: string };
 
 /**
  * 選んでいる地物が `at` の年に存在しなければ、その名前（無ければ null）を返す。存在するなら null。
@@ -204,7 +204,7 @@ export function absentSelectionAt(
   const merge = featuresAt(root, at).some((f) => featureDisplayName(f) === shown)
     ? originEventsOf(root, featureId, calendar).find((e) => e.kind === ORIGIN_KIND.Merge)
     : undefined;
-  return merge === undefined ? { name: shown } : { name: shown, merged: { side: merge.side, at: merge.at } };
+  return merge === undefined ? { name: shown } : { name: shown, merged: { name: shown, side: merge.side, at: merge.at } };
 }
 
 // --- The knife bootstrap (id ports + domain-lookup stubs + the U13 seam) -----
