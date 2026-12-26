@@ -166,6 +166,12 @@ export const APP_STRINGS = {
   /** 文の続きに置く形（{@link vertexDeleteCarriedForward} に句点を足す。重なりの解決の文の前に置く）。 */
   vertexDeleteCarriedForwardSentence: (from: string, to: string, count: number): string =>
     `${from}の頂点の削除を、${to}以降の記録 ${String(count)} 件にも反映しました。`,
+  /** 辺への頂点の追加が、より新しい年の歴史の錨にも効いたとき（{@link vertexCarriedForward} と同じ形）。 */
+  vertexAddCarriedForward: (from: string, to: string, count: number): string =>
+    `${from}の頂点の追加を、${to}以降の記録 ${String(count)} 件にも反映しました`,
+  /** 文の続きに置く形（{@link vertexAddCarriedForward} に句点を足す）。 */
+  vertexAddCarriedForwardSentence: (from: string, to: string, count: number): string =>
+    `${from}の頂点の追加を、${to}以降の記録 ${String(count)} 件にも反映しました。`,
   /** 頂点や面を引いている最中に、年を動かす操作が来たとき（押した年に記録するので効かない）。 */
   dragHoldsTime: 'ドラッグ中は年を移動できません。操作を終えてから年を移動してください。',
   /** 再生中に頂点や面を引き始めたとき。 */
