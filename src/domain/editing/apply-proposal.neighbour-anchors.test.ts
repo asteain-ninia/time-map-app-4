@@ -198,7 +198,7 @@ describe('分ける — 形の変わらない隣には錨を増やさない（B1
     // G は B を子に持ち、G の錨の中身は [G, B]。
     const gId = asFeatureId('G');
     const bChild = leaf('B', ['s1', 'b1', 'b2', 's2'], gId);
-    const g = createAggregateFeature(gId, createBasicAttributes('G国', 0, 3000), COLOR, [bChild.id]);
+    const g = createAggregateFeature(gId, createBasicAttributes('G国', 0, 3000), COLOR);
     const root = project([history('A', [A], A_V), history('G', [g, bChild], B_V)]);
     const { after } = splitAt(root, 'A', 1500, CORNER_CUT);
     expect(historyOf(after, 'G')).toBe(historyOf(root, 'G'));
@@ -231,7 +231,7 @@ describe('結ぶ — 形の変わらない隣には錨を増やさない（B136�
   it('隣を子に持つ集約地物の履歴も同じ値のまま', () => {
     const gId = asFeatureId('G');
     const cChild = leaf('C', ['a3', 's2', 'c2', 'c3'], gId);
-    const g = createAggregateFeature(gId, createBasicAttributes('G国', 0, 3000), COLOR, [cChild.id]);
+    const g = createAggregateFeature(gId, createBasicAttributes('G国', 0, 3000), COLOR);
     const root = project([history('A', [A2], A2_V), history('B', [B2], B2_V), history('G', [g, cChild], C_V)]);
     const { after } = mergeAt(root, ['A', 'B'], 1500);
     expect(historyOf(after, 'G')).toBe(historyOf(root, 'G'));
@@ -1046,17 +1046,17 @@ describe('結ぶ — 集約地物の中間の錨にその頂点を引く子が�
     const cChild = leaf('C', ['a3', 's2', 'c2', 'c3'], gId);
     const dChild = leaf('D', ['d0', 'd1', 'd2', 'd3'], gId);
     const D_V = [v('d0', 50, 50), v('d1', 60, 50), v('d2', 60, 60), v('d3', 50, 60)];
-    const gWith = (children: readonly Feature[]) =>
-      createAggregateFeature(gId, createBasicAttributes('G国', 0, 3000), COLOR, children.map((f) => f.id));
+    const gWith = () =>
+      createAggregateFeature(gId, createBasicAttributes('G国', 0, 3000), COLOR);
     const cMoved = [v('a3', 0, 10), v('s2', 12, 12), v('c2', 10, 20), v('c3', 0, 20)];
     const root = project([
       historyOver('A', [[0, [A], A_V]], 600),
       historyOver('B', [[0, [BH], BH_V]], 600),
       historyOfEntries('G', [
-        [0, 700, [gWith([cChild]), cChild], C_V],
-        [700, 900, [gWith([dChild]), dChild], D_V],
-        [900, 1000, [gWith([cChild]), cChild], C_V],
-        [1000, null, [gWith([cChild]), cChild], cMoved],
+        [0, 700, [gWith(), cChild], C_V],
+        [700, 900, [gWith(), dChild], D_V],
+        [900, 1000, [gWith(), cChild], C_V],
+        [1000, null, [gWith(), cChild], cMoved],
       ]),
     ]);
     const { proposal, after } = mergeAt(root, ['A', 'B'], 500);

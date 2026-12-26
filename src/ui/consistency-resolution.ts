@@ -14,8 +14,8 @@ import { liesMidWay } from '../domain/editing/shape-neutral-vertex';
 import { insertVertexIntoAreaEdge, tryInsertAreaVerticesTogether } from '../domain/editing/shared-edge-insert';
 import { breaksRingHierarchy, vertexMovesFrom } from '../domain/editing/edge-insert-guards';
 import { cutSeries, splitSeriesAt, type TimeInterval } from '../domain/affiliation/series-intervals';
-import { childrenToResyncAfterCut, planIntervalEmptiedParents } from '../domain/affiliation/emptied-parents';
-import { cutEmptiedParents, syncChildIdsPartly } from '../domain/editing/parent-settle';
+import { planIntervalEmptiedParents } from '../domain/affiliation/emptied-parents';
+import { cutEmptiedParents } from '../domain/editing/parent-settle';
 import { withoutOwnerlessHistory } from '../domain/editing/ownerless-history';
 import { scrubReferencesToVanished } from '../domain/affiliation/vanished-references';
 import { sameRecordedShape } from '../domain/shape-record';
@@ -384,8 +384,7 @@ export function applyResolutionAt(
       // その年に戻り、同じ解決がその年の優先した面で削り直す（まだ全部覆われていれば、また次まで切る）。
       // 次の切れ目を入れないと、優先した面が後の年に縮んでも、削る面は記録の終わりまで戻らない（B661）。
       // 切った結果どの年にも居なくなれば、持ち主の居ない歴史を残さない形で歴史ごと落とす。
-      // 上位領域の下位領域の一覧は、削る面の出入りだけを実際の所属に揃える。空になった
-      // 上位領域は、存続期間の編集・削除と同じ後始末で切る（下）。
+      // 上位領域の記録は書き換えない。空になった上位領域は、存続期間の編集・削除と同じ後始末で扱う（下）。
       if (stop !== null && compareTime(time, stop, calendar) >= 0) return state;
       const run = ownRunAt(state, adjustId, time, stop);
       if (run === undefined) return undefined;
@@ -1074,8 +1073,8 @@ function weldedCorners(
 
 /**
  * 削る面が区間 `lost` の間、全域を失って居なくなる形にする（B77 の空の道）。その区間だけ存在を
- * 切り、どの年にも居なくなれば持ち主の居ない歴史ごと落とし、空になった上位領域の後始末と、
- * 上位領域の下位領域一覧の同期まで行う。差分が空の年（`trimAt`）と、後追いで面積 0 になった
+ * 切り、どの年にも居なくなれば持ち主の居ない歴史ごと落とし、空になった上位領域の後始末まで
+ * 行う。差分が空の年（`trimAt`）と、後追いで面積 0 になった
  * リングを落としてリングが無くなった年（{@link dropNewlyZeroAreaRings}）の両方が通る 1 本。
  */
 function cutAdjustExistence(
@@ -1086,13 +1085,7 @@ function cutAdjustExistence(
 ): DomainRoot | undefined {
   const found = state.histories[index];
   if (found === undefined || found.featureId !== adjustId) return undefined;
-  const entries = found.series.entries;
   const series = cutSeries(found.series, adjustId, lost, calendar);
-  const parents = new Set<FeatureId>();
-  for (const entry of entries) {
-    const self = entry.anchor.snapshot.features.find((f) => f.id === adjustId);
-    if (self?.parentId !== undefined && self.parentId !== null) parents.add(self.parentId);
-  }
   // 空になった上位領域の後始末も通す（先読み審査の範囲3・止める指摘1）。唯一の下位領域が
   // 全域を失うと、下位領域の無い錨が残ってどの年にも存在しない国になる。計画は切る前の
   // 記録に当て、居なくなる区間は `lost` の範囲で数える（存続期間の編集と同じ計画）。
@@ -1101,15 +1094,6 @@ function cutAdjustExistence(
     i === index ? { featureId: adjustId, series } : h);
   histories = withoutOwnerlessHistory(histories, adjustId);
   histories = cutEmptiedParents(histories, plans, calendar);
-  const only = new Map<FeatureId, Map<FeatureId, readonly TimeInterval[] | null>>(
-    [...parents].map((parentId) => [parentId, new Map([[adjustId, null]])]),
-  );
-  for (const [aggregateId, children] of childrenToResyncAfterCut(state.histories, plans, calendar)) {
-    const childMap = only.get(aggregateId) ?? new Map<FeatureId, readonly TimeInterval[] | null>();
-    only.set(aggregateId, childMap);
-    for (const childId of children) childMap.set(childId, null);
-  }
-  histories = syncChildIdsPartly(histories, [], only, calendar);
   // 空になった上位領域がどの年からも消えたら、それを指す前の年の記録の所属を外す。
   // 外さないと壊れた参照（dangling-parent）が残り、保存が止まる（B191）。
   // 差分が空の年と、面積 0 のリングを落として無くなった年の両方がここを通る。

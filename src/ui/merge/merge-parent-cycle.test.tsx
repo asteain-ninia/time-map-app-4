@@ -81,25 +81,25 @@ const h1 = leafTile('H1', 50, 0, 10, 10, 'H');
  */
 function world(dUnder: number, dParent: 'Y' | 'H', dLeaves?: number): DomainProject {
   const dRecords: Record[] = [
-    [0, aggregate('D', ['D1']), []],
-    [dUnder, aggregate('D', ['D1'], dParent), []],
-    ...(dLeaves === undefined ? [] : ([[dLeaves, aggregate('D', ['D1']), []]] as const)),
+    [0, aggregate('D'), []],
+    [dUnder, aggregate('D', dParent), []],
+    ...(dLeaves === undefined ? [] : ([[dLeaves, aggregate('D'), []]] as const)),
   ];
-  const parentRecords = (id: 'Y' | 'H', children: readonly string[], parent?: string): Record[] => [
-    [0, aggregate(id, children, parent), []],
-    [dUnder, aggregate(id, [...children, 'D'], parent), []],
-    ...(dLeaves === undefined ? [] : ([[dLeaves, aggregate(id, children, parent), []]] as const)),
+  const parentRecords = (id: 'Y' | 'H', parent?: string): Record[] => [
+    [0, aggregate(id, parent), []],
+    [dUnder, aggregate(id, parent), []],
+    ...(dLeaves === undefined ? [] : ([[dLeaves, aggregate(id, parent), []]] as const)),
   ];
   return project([
-    own('A', [[0, aggregate('A', ['X']), []]]),
-    own('X', [[0, aggregate('X', ['Y'], 'A'), []]]),
-    dParent === 'Y' ? own('Y', parentRecords('Y', ['Y1'], 'X')) : own('Y', [[0, aggregate('Y', ['Y1'], 'X'), []]]),
+    own('A', [[0, aggregate('A'), []]]),
+    own('X', [[0, aggregate('X', 'A'), []]]),
+    dParent === 'Y' ? own('Y', parentRecords('Y', 'X')) : own('Y', [[0, aggregate('Y', 'X'), []]]),
     own('Y1', [[0, y1.feature, y1.vertices]]),
-    own('G', [[0, aggregate('G', ['G1']), []]]),
+    own('G', [[0, aggregate('G'), []]]),
     own('G1', [[0, g1.feature, g1.vertices]]),
     own('D', dRecords),
     own('D1', [[0, d1.feature, d1.vertices]]),
-    dParent === 'H' ? own('H', parentRecords('H', ['H1'])) : own('H', [[0, aggregate('H', ['H1']), []]]),
+    dParent === 'H' ? own('H', parentRecords('H')) : own('H', [[0, aggregate('H'), []]]),
     own('H1', [[0, h1.feature, h1.vertices]]),
   ]);
 }
@@ -164,7 +164,7 @@ describe('結合: 結果地物を置くと後の年に所属が輪になる上�
     // 3500 年までは J が存在しないので、J1 の記録はあっても地物と頂点は提案に入らない。
     const root = project([
       ...base.histories,
-      own('J', [[3500, aggregate('J', ['J1', 'J2']), []]]),
+      own('J', [[3500, aggregate('J'), []]]),
       own('J1', [[0, { ...direct.feature, directDomain: true }, direct.vertices]]),
       own('J2', [[3500, member.feature, member.vertices]]),
     ]);
@@ -196,8 +196,8 @@ describe('結合: 結果地物を置くと後の年に所属が輪になる上�
         h.featureId !== fid('D')
           ? h
           : own('D', [
-              [0, nameless(aggregate('D', ['D1'])), []],
-              [3400, aggregate('D', ['D1'], 'Y'), []],
+              [0, nameless(aggregate('D')), []],
+              [3400, aggregate('D', 'Y'), []],
             ]),
       ),
     );
@@ -291,7 +291,7 @@ describe('B301: 末端地物を行き先にする結合', () => {
     const histories = baseline.histories.map((h) => {
       if (h.featureId === fid('D')) return own('D', [
         [0, before.feature, before.vertices],
-        [3250, aggregate('D', ['D1'], 'Y'), []],
+        [3250, aggregate('D', 'Y'), []],
         [3300, after.feature, after.vertices],
       ]);
       if (h.featureId === fid('D1')) {
@@ -300,8 +300,8 @@ describe('B301: 末端地物を行き先にする結合', () => {
         return { ...original, series: { entries: [{ ...entry, end: Y(3300) }] } };
       }
       if (h.featureId === fid('X')) return own('X', [
-        [0, aggregate('X', ['Y'], 'A'), []],
-        [3300, aggregate('X', ['Y', 'D'], 'A'), []],
+        [0, aggregate('X', 'A'), []],
+        [3300, aggregate('X', 'A'), []],
       ]);
       return h;
     });
@@ -374,9 +374,9 @@ describe('B301: 末端地物を行き先にする結合', () => {
     const cd = leafTile('CD', 0, 0, 10, 10, 'C');
     const dLeaf = leafTile('D', 10, 0, 10, 10, undefined, [cLeaf]);
     const root = project([
-      own('N', [[0, aggregate('N', ['B']), []]]),
+      own('N', [[0, aggregate('N'), []]]),
       own('B', [[0, bInN.feature, bInN.vertices], [1000, bInC.feature, bInC.vertices]]),
-      own('C', [[0, cLeaf.feature, cLeaf.vertices], [1000, aggregate('C', ['CD', 'B']), []]]),
+      own('C', [[0, cLeaf.feature, cLeaf.vertices], [1000, aggregate('C'), []]]),
       own('CD', [[1000, { ...cd.feature, directDomain: true as const }, cd.vertices]]),
       own('D', [[0, dLeaf.feature, dLeaf.vertices]]),
     ]);

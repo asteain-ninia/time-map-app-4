@@ -1,4 +1,4 @@
-// B190: 子を持つ末端を集約地物 ＋ 直轄領に作り替えるとき、親（末端）の錨を割る年は「下位領域の集合が実際に
+// B190: 子を持つ末端を集約地物 ＋ 直轄領に作り替えるとき、親（末端）の錨を割る年は「下位領域の居る・居ないが
 // 変わる年」だけ。子の錨が後の年で割れていても（吸着先と一緒に動く B154、名前の変更）、親の時間軸に利用者が
 // 置いていない錨を増やさない。直轄領の区間は、子の形が変わる年でも割る（動いて広がった子と重ならない）。
 //
@@ -184,7 +184,7 @@ function withExistingDirectDomain(root: DomainProject): DomainProject {
     createShape([createTerritoryRing(asRingId('r-OLD'), vertices.map((v) => v.id))]),
     { parentId: P, directDomain: true },
   );
-  const aggregate = createAggregateFeature(P, createBasicAttributes('P', 100, 100), COLOR, [OLD]);
+  const aggregate = createAggregateFeature(P, createBasicAttributes('P', 100, 100), COLOR);
   const entry = (owner: string, features: readonly Feature[], store: readonly Vertex[]) =>
     createAnchorEntry(
       createAnchor(asAnchorId(`a-${owner}-100`), { features, vertices: createVertexStore(store) }),
@@ -208,7 +208,7 @@ const WAYS = [
   { name: '追加の後始末・直轄領が既にある', options: { reuseExistingDirectDomain: true }, prepare: withExistingDirectDomain },
 ] as const;
 
-describe.each(WAYS)('B190 — 親の錨を割る年は下位領域の集合が変わる年だけ（$name）', ({ options, prepare }) => {
+describe.each(WAYS)('B190 — 親の錨を割る年は下位領域の居る・居ないが変わる年だけ（$name）', ({ options, prepare }) => {
   it('子の錨が 1100 年で形だけ変わる（角が動いて広がる）: 親は 1000 年の 1 本のまま。直轄領は 1100 年でも割れ、その年の子の形で作られる', () => {
     const root = project([
       history('P', [{ year: 1000, face: parentP() }]),
@@ -253,7 +253,7 @@ describe.each(WAYS)('B190 — 親の錨を割る年は下位領域の集合が�
     expect(reloadIssues(s)).toEqual([]);
   });
 
-  it('1100 年に 2 人目の子が現れる（集合が変わる）: 親は 1000・1100 の 2 本、直轄領も 2 本', () => {
+  it('1100 年に 2 人目の子が現れる: 親は 1000 年の 1 本のまま、直轄領は 1000・1100 の 2 本', () => {
     const c2 = face('C2', 'C2', [['d0', 2, 2], ['d1', 8, 2], ['d2', 8, 8], ['d3', 2, 8]], P); // 36
     const root = project([
       history('P', [{ year: 1000, face: parentP() }]),
@@ -261,7 +261,7 @@ describe.each(WAYS)('B190 — 親の錨を割る年は下位領域の集合が�
       history('C2', [{ year: 1100, face: c2 }]),
     ]);
     const s = materializeDirectDomainOverTime(prepare(root), P, calendar, options);
-    expect(startsOf(s, P)).toEqual([1000, 1100]);
+    expect(startsOf(s, P)).toEqual([1000]);
     const dd = [...directDomainIds(s)][0]!;
     expect(startsOf(s, dd)).toEqual([1000, 1100]);
     expect(childrenOfAt(s, P, 1000)).toEqual(['C', 'P 直轄領'].sort());
@@ -272,7 +272,7 @@ describe.each(WAYS)('B190 — 親の錨を割る年は下位領域の集合が�
     expect(reloadIssues(s)).toEqual([]);
   });
 
-  it('子が 1200 年に居なくなる（集合が変わる）: 親は 1000・1200 の 2 本で、1200 年からは元の末端のまま。直轄領は［1000, 1200）の 1 本', () => {
+  it('子が 1200 年に居なくなる: 親は 1000・1200 の 2 本で、1200 年からは元の末端のまま。直轄領は［1000, 1200）の 1 本', () => {
     const root = project([
       history('P', [{ year: 1000, face: parentP() }]),
       history('C', [{ year: 1000, end: 1200, face: childAt([20, 20]) }]),
@@ -289,7 +289,7 @@ describe.each(WAYS)('B190 — 親の錨を割る年は下位領域の集合が�
     expect(reloadIssues(s)).toEqual([]);
   });
 
-  it('子の形が 1100 年から親を覆い尽くす（直轄領が要らなくなる）: 親はその年で割れ、1100 年からは直轄領の無い集約地物', () => {
+  it('子の形が 1100 年から親を覆い尽くす（直轄領が要らなくなる）: 親は 1000 年の 1 本のまま、1100 年からは直轄領の無い集約地物', () => {
     const covering = face('C', 'C', [['l1', 0, 0], ['c1', 40, 0], ['c2', 40, 40], ['c3', 0, 40]], P);
     const root = project([
       history('P', [{ year: 1000, face: parentP() }]),
@@ -299,7 +299,7 @@ describe.each(WAYS)('B190 — 親の錨を割る年は下位領域の集合が�
       ]),
     ]);
     const s = materializeDirectDomainOverTime(prepare(root), P, calendar, options);
-    expect(startsOf(s, P)).toEqual([1000, 1100]);
+    expect(startsOf(s, P)).toEqual([1000]);
     const dd = [...directDomainIds(s)][0]!;
     expect(startsOf(s, dd)).toEqual([1000]);
     expect(endsOf(s, dd)).toEqual([1100]);
@@ -413,7 +413,7 @@ describe('B190 — 既にある直轄領を使い回す（追加の後始末の�
       ]),
     ]);
     const s = materializeDirectDomainOverTime(root, P, calendar, reuse);
-    expect(startsOf(s, P)).toEqual([1000, 1100]);
+    expect(startsOf(s, P)).toEqual([1000]);
     expect(startsOf(s, D)).toEqual([1000]);
     expect(endsOf(s, D)).toEqual([1100]);
     expect(at(s, 1100).some((f) => f.id === D)).toBe(false);
@@ -431,12 +431,11 @@ describe('B190 — 既にある直轄領を使い回す（追加の後始末の�
 // 継ぎ目）が動いたら割る。
 
 /** 集約地物（親 P、子 childIds）を `years` の錨で持つ記録。 */
-function aggregateHistory(id: string, childIds: readonly string[], years: readonly number[]): FeatureHistory {
+function aggregateHistory(id: string, years: readonly number[]): FeatureHistory {
   const feature = createAggregateFeature(
     asFeatureId(id),
     createBasicAttributes(id, 1000, 1000),
     COLOR,
-    childIds.map((c) => asFeatureId(c)),
     { parentId: P },
   );
   return {
@@ -467,7 +466,7 @@ describe.each(WAYS)('B192 — 直轄領を割る年は、子孫の境の頂点�
       face('G', 'G', [['g0', 10, 10], ['g1', 20, 10], ['g3', ne[0], ne[1]], ['g2', 10, 20]], D);
     const root = project([
       history('P', [{ year: 1000, face: parentP() }]),
-      aggregateHistory('D', ['G'], [1000]),
+      aggregateHistory('D', [1000]),
       history('G', [
         { year: 1000, face: g([20, 20]) },
         { year: 1100, face: g([18, 18]) },
@@ -492,7 +491,7 @@ describe.each(WAYS)('B192 — 直轄領を割る年は、子孫の境の頂点�
     const b = (x: number) => face('B', 'B', [['j0', x, 10], ['b0', 30, 10], ['b1', 30, 20], ['j1', x, 20]], D);
     const root = project([
       history('P', [{ year: 1000, face: parentP() }]),
-      aggregateHistory('D', ['A', 'B'], [1000]),
+      aggregateHistory('D', [1000]),
       history('A', [
         { year: 1000, face: a(20) },
         { year: 1100, face: a(22) },
@@ -519,7 +518,7 @@ describe.each(WAYS)('B192 — 直轄領を割る年は、子孫の境の頂点�
     const g = (name: string) => face('G', name, [['g0', 10, 10], ['g1', 20, 10], ['g3', 20, 20], ['g2', 10, 20]], D);
     const root = project([
       history('P', [{ year: 1000, face: parentP() }]),
-      aggregateHistory('D', ['G'], [1000]),
+      aggregateHistory('D', [1000]),
       history('G', [
         { year: 1000, face: g('G') },
         { year: 1100, face: g('G2') },

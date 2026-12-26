@@ -1732,7 +1732,9 @@ export function computeCirclingEdgeCuts(
       const steps = edgeLonSteps(points, kind === WORLD_RING_KIND.Circling) ?? [];
       steps.forEach((step, i) => {
         const ends = [points[i]!, points[(i + 1) % points.length]!];
-        const key = `${ends.map(samePointKey).sort().join(' ')} ${String(Math.abs(step))}`;
+        // 同じ両端の辺が東回りと西回りの 2 本あるので、進みは鍵の小さいほうの端から測る。1 周する辺は向きを区別しない。
+        const [from, to] = [samePointKey(ends[0]!), samePointKey(ends[1]!)];
+        const key = from === to ? `${from} ${String(Math.abs(step))}` : from < to ? `${from} ${to} ${String(step)}` : `${to} ${from} ${String(-step)}`;
         const known = uses.get(key);
         if (known === undefined) uses.set(key, { count: 1, ends });
         else known.count += 1;

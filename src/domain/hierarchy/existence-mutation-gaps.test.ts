@@ -42,7 +42,7 @@ describe('existence-mutation-gaps: 再び現れる形', () => {
     // P は 500〜800 年は末端地物、1000 年からは集約地物。A が 1500〜1800 年に居ない間だけ P が消える。
     const pHistory = history('P', [
       { year: 500, end: 800, features: [pLeaf.feature], vertices: pLeaf.vertices },
-      { year: 1000, features: [aggregate('P', ['A'])], vertices: [] },
+      { year: 1000, features: [aggregate('P')], vertices: [] },
     ]);
     const before: FeatureHistory[] = [
       pHistory,
@@ -56,8 +56,8 @@ describe('existence-mutation-gaps: 再び現れる形', () => {
       ]),
     ];
     const [change] = existenceDiff(existenceIndexOf(before, CAL), existenceIndexOf(after, CAL), [fid('P')]);
-    expect(change!.lost.map((l) => [l.interval.start.year, l.interval.end?.year, l.returnsAt?.year, l.returnsAsLeaf]))
-      .toEqual([[1500, 1800, 1800, false]]);
+    expect(change!.lost.map((l) => [l.interval.start.year, l.interval.end?.year, l.returnsAt?.year]))
+      .toEqual([[1500, 1800, 1800]]);
   });
 });
 
@@ -67,8 +67,8 @@ describe('existence-mutation-gaps: 所属の輪', () => {
     const x = leafTile('x', 40, 0, 8, 8);
     const lInB = leafTile('L', 20, 0, 8, 8, 'B');
     const histories: FeatureHistory[] = [
-      history('A', [{ year: 1000, features: [aggregate('A', ['B'], 'B')], vertices: [] }]),
-      history('B', [{ year: 1000, features: [aggregate('B', ['A', 'L'], 'A')], vertices: [] }]),
+      history('A', [{ year: 1000, features: [aggregate('A', 'B')], vertices: [] }]),
+      history('B', [{ year: 1000, features: [aggregate('B', 'A')], vertices: [] }]),
       history('L', [{ year: 1200, features: [lInB.feature], vertices: lInB.vertices }]),
       // A の末端地物の記録は、ほかの系列の歴史の錨に載っている（1000〜1500 年）。
       history('x', [
@@ -87,7 +87,7 @@ describe('vacated-aggregates-mutation-gaps: 空の記録を落とす境目', () 
   /** before では e が Q の下に居て Q が存在し、after では e が離れて Q の空の記録だけが残る。 */
   const before: FeatureHistory[] = [
     history('e', [{ year: 1100, end: 1200, features: [eInQ.feature], vertices: eInQ.vertices }]),
-    history('Q', [{ year: 1100, end: 1200, features: [aggregate('Q', ['e'])], vertices: [] }]),
+    history('Q', [{ year: 1100, end: 1200, features: [aggregate('Q')], vertices: [] }]),
   ];
   const afterWith = (q: FeatureHistory, extra: readonly FeatureHistory[] = []): FeatureHistory[] => [
     // e は Q の記録の年には居らず、ほかの年に存在する。
@@ -95,7 +95,7 @@ describe('vacated-aggregates-mutation-gaps: 空の記録を落とす境目', () 
     q,
     ...extra,
   ];
-  const emptyQ = history('Q', [{ year: 1100, end: 1200, features: [aggregate('Q', ['e'])], vertices: [] }]);
+  const emptyQ = history('Q', [{ year: 1100, end: 1200, features: [aggregate('Q')], vertices: [] }]);
 
   it('候補でない上位領域の空の記録は落とさない', () => {
     expect(idsOf(dropVacatedAggregates(before, afterWith(emptyQ), [], CAL))).toEqual(['e', 'Q']);
@@ -109,7 +109,7 @@ describe('vacated-aggregates-mutation-gaps: 空の記録を落とす境目', () 
 
   it('自分の集約地物の記録だけが載っていない歴史の錨は、空の記録と数えない', () => {
     const twoFeatures = history('Q', [
-      { year: 1100, end: 1200, features: [aggregate('Q', ['e']), aggregate('R', [])], vertices: [] },
+      { year: 1100, end: 1200, features: [aggregate('Q'), aggregate('R')], vertices: [] },
     ]);
     expect(idsOf(dropVacatedAggregates(before, afterWith(twoFeatures), [fid('Q')], CAL))).toEqual(['e', 'Q']);
 
@@ -117,13 +117,13 @@ describe('vacated-aggregates-mutation-gaps: 空の記録を落とす境目', () 
       {
         year: 1100,
         end: 1200,
-        features: [aggregate('Q', ['e'])],
+        features: [aggregate('Q')],
         vertices: [createVertex(asVertexId('v-Q-0'), createCoordinate(0, 0))],
       },
     ]);
     expect(idsOf(dropVacatedAggregates(before, afterWith(withVertex), [fid('Q')], CAL))).toEqual(['e', 'Q']);
 
-    const otherId = history('Q', [{ year: 1100, end: 1200, features: [aggregate('R', [])], vertices: [] }]);
+    const otherId = history('Q', [{ year: 1100, end: 1200, features: [aggregate('R')], vertices: [] }]);
     expect(idsOf(dropVacatedAggregates(before, afterWith(otherId), [fid('Q')], CAL))).toEqual(['e', 'Q']);
 
     const leafRecord = history('Q', [
@@ -134,13 +134,13 @@ describe('vacated-aggregates-mutation-gaps: 空の記録を落とす境目', () 
 
   it('上位領域を指す地物がその年に存在すれば落とさず、どの年にも存在しなくても落とさない', () => {
     const c = leafTile('c', 20, 0, 8, 8, 'Q');
-    const listedExisting = history('Q', [{ year: 1100, end: 1200, features: [aggregate('Q', ['c'])], vertices: [] }]);
+    const listedExisting = history('Q', [{ year: 1100, end: 1200, features: [aggregate('Q')], vertices: [] }]);
     const cHistory = history('c', [{ year: 1100, end: 1200, features: [c.feature], vertices: c.vertices }]);
     expect(idsOf(dropVacatedAggregates(before, afterWith(listedExisting, [cHistory]), [fid('Q')], CAL)))
       .toEqual(['e', 'Q', 'c']);
 
     // c は空の集約地物の記録だけで、どの年にも存在しない。それでも Q を指す間は Q を落とさない。
-    const cEmpty = history('c', [{ year: 1100, end: 1200, features: [aggregate('c', [], 'Q')], vertices: [] }]);
+    const cEmpty = history('c', [{ year: 1100, end: 1200, features: [aggregate('c', 'Q')], vertices: [] }]);
     expect(idsOf(dropVacatedAggregates(before, afterWith(listedExisting, [cEmpty]), [fid('Q')], CAL)))
       .toEqual(['e', 'Q', 'c']);
   });

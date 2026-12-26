@@ -35,6 +35,7 @@ import {
   leafTile,
   ownSeriesOfSlices,
 } from './fixtures';
+import { childIdsIn } from '../hierarchy/fixtures-existence';
 
 const calendar = getCalendar('gregorian');
 
@@ -60,17 +61,16 @@ function judge(histories: readonly FeatureHistory[], id: FeatureId): DeleteVerdi
   return judgeDeletion(histories, deleteFeatureFromHistories(histories, id, calendar)?.histories ?? null, id, calendar);
 }
 
-// --- 対象の記録と、対象への参照（両方向。教訓 5.21） -----------------------------
+// --- 対象の記録と、対象への参照（教訓 5.21） -----------------------------
 
-describe('全部の年からの削除: 対象の記録を落とし、対象への参照を両方向とも外す（教訓 5.21）', () => {
-  it('下位領域 a を削除すると、a の記録が無くなり、上位領域の下位領域の一覧からも外れる', () => {
+describe('全部の年からの削除: 対象の記録を落とし、対象への参照を外す（教訓 5.21）', () => {
+  it('下位領域 a を削除すると、a の記録が無くなり、上位領域の下位領域は b だけになる', () => {
     // agg -> {a, b}
     const histories = ownSeriesOfSlices(calendar, aggregateOfTwoLeaves());
     const out = deleted(histories, 'a');
     const after = recorded(out.histories);
     expect(after.has(fid('a'))).toBe(false);
-    const agg = after.get(fid('agg'))?.[0];
-    expect(agg?.kind === 'aggregate' ? agg.childIds : undefined).toEqual([fid('b')]);
+    expect(childIdsIn([...after.values()].flat(), fid('agg'))).toEqual([fid('b')]);
     expect(out.deleted).toEqual(new Set([fid('a')]));
     expect(out.survived).toEqual(new Set([fid('agg'), fid('b')]));
   });
@@ -83,29 +83,17 @@ describe('全部の年からの削除: 対象の記録を落とし、対象へ�
     expect(after.get(fid('b'))?.[0]?.parentId).toBeUndefined();
   });
 
-  it('対象の存在しない年の記録からも、対象への参照を外す', () => {
-    // 1000 年: agg -> {a, b}。1100 年: a は居らず、b は agg を指したまま、agg の一覧にも a が残っている。
-    const first = aggregateOfTwoLeaves();
-    const b = first.features.find((f) => f.id === fid('b'))!;
-    const histories = ownSeriesOfSlices(calendar, first, { features: [aggregate('agg', ['a', 'b']), b], vertices: first.vertices });
-    const after = recorded(deleted(histories, 'a').histories);
-    for (const agg of after.get(fid('agg')) ?? []) {
-      expect(agg.kind === 'aggregate' ? agg.childIds : undefined).toEqual([fid('b')]);
-    }
-  });
-
   it('飛び地のように複数ある下位領域を 1 つずつ削除しても、残る下位領域の載りは落ちない（教訓 5.1）', () => {
     // agg -> {a, b, c}。a と c を削除すると b だけが残る。
     const a = leafTile('a', 0, 0, 10, 10, 'agg');
     const b = leafTile('b', 100, 0, 10, 10, 'agg');
     const c = leafTile('c', 200, 0, 10, 10, 'agg');
     const histories = ownSeriesOfSlices(calendar, {
-      features: [aggregate('agg', ['a', 'b', 'c']), a.feature, b.feature, c.feature],
+      features: [aggregate('agg'), a.feature, b.feature, c.feature],
       vertices: [...a.vertices, ...b.vertices, ...c.vertices],
     });
     const after = recorded(deleted(deleted(histories, 'a').histories, 'c').histories);
-    const agg = after.get(fid('agg'))?.[0];
-    expect(agg?.kind === 'aggregate' ? agg.childIds : undefined).toEqual([fid('b')]);
+    expect(childIdsIn([...after.values()].flat(), fid('agg'))).toEqual([fid('b')]);
   });
 
   it('対象がどの年にも居なければ、何もしない（null。教訓 5.24）', () => {
@@ -159,7 +147,7 @@ describe('全部の年からの削除: 下位領域を全て失った上位領�
     const a = leafTile('a', 0, 0, 10, 10, 'mid');
     const keep = leafTile('keep', 500, 0, 10, 10);
     const histories = ownSeriesOfSlices(calendar, {
-      features: [aggregate('top', ['mid']), aggregate('mid', ['a'], 'top'), a.feature, keep.feature],
+      features: [aggregate('top'), aggregate('mid', 'top'), a.feature, keep.feature],
       vertices: [...a.vertices, ...keep.vertices],
     });
     const out = deleted(histories, 'a');
@@ -172,7 +160,7 @@ describe('全部の年からの削除: 下位領域を全て失った上位領�
     // 1000 年: agg -> {a, b}。1100 年: agg -> {b}（a は居ない）。b を削除すると、agg は a の居る 1000 年代だけ存在する。
     const first = aggregateOfTwoLeaves();
     const b = first.features.find((f) => f.id === fid('b'))!;
-    const histories = ownSeriesOfSlices(calendar, first, { features: [aggregate('agg', ['b']), b], vertices: first.vertices });
+    const histories = ownSeriesOfSlices(calendar, first, { features: [aggregate('agg'), b], vertices: first.vertices });
     const out = deleted(histories, 'b');
     const starts = out.histories.find((h) => h.featureId === fid('agg'))?.series.entries.map((e) => [e.start.year, e.end]);
     expect(starts).toEqual([[1000, null], [1100, null]]);
@@ -209,8 +197,8 @@ describe('judgeDeletion（削除の判定。全部の年を通して見る。FR-
     // 1000 年: agg -> {a, b}。1100 年: agg -> {b}。b を削除すると、agg の 1100 年の記録は下位領域が無いまま残る。
     const histories = ownSeriesOfSlices(
       calendar,
-      { features: [aggregate('agg', ['a', 'b']), a.feature, b.feature], vertices: [...a.vertices, ...b.vertices] },
-      { features: [aggregate('agg', ['b']), b.feature], vertices: b.vertices },
+      { features: [aggregate('agg'), a.feature, b.feature], vertices: [...a.vertices, ...b.vertices] },
+      { features: [aggregate('agg'), b.feature], vertices: b.vertices },
     );
     expect(judge(histories, fid('b')).kind).toBe(DELETE_VERDICT.Allowed);
   });
@@ -231,7 +219,7 @@ describe('judgeDeletion（削除の判定。全部の年を通して見る。FR-
     const solo1 = leafTile('solo', 0, 0, 10, 10);
     const solo2 = leafTile('solo', 0, 0, 10, 10, 'agg2');
     const other2 = leafTile('other', 100, 0, 10, 10, 'agg2');
-    const agg2 = aggregate('agg2', ['solo', 'other']);
+    const agg2 = aggregate('agg2');
     const histories = ownSeriesOfSlices(
       calendar,
       { features: [solo1.feature], vertices: solo1.vertices },

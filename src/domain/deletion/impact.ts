@@ -17,9 +17,8 @@
 // `deletionCascadeBetween` が、削除の前後の存在の差として数える（B293）。
 
 import { intersectIntervals } from '../affiliation/series-intervals';
-import { FEATURE_KIND, referencedVertexIds, type Feature } from '../feature';
+import { FEATURE_KIND, referencedVertexIds } from '../feature';
 import { existenceIndexOf, existenceIntervals } from '../hierarchy/existence';
-import { buildForest, directChildIds } from '../hierarchy/forest';
 import type { FeatureId, VertexId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
@@ -120,13 +119,4 @@ export function describeDeletionImpact(
     promotedChildIds: [...promoted],
     verdict: judgeDeletion(before, after, targetId, calendar),
   };
-}
-
-/**
- * 「その年に、この地物の直接の下位領域は何件か」。影響ダイアログの見出し
- * （「下位領域 60 件（…）は、この地物の下位領域である年だけ、最上位になります」）の脇に、いま見ている年の件数を
- * 出すために使う。全錨の和（{@link DeletionImpact.promotedChildIds}）とは別物である。
- */
-export function directChildCountAt(features: readonly Feature[], targetId: FeatureId): number {
-  return directChildIds(buildForest(features), targetId).length;
 }

@@ -30,7 +30,7 @@ function world(border: number): DomainRoot {
   const one = (id: string, f: readonly Feature[], ...ids: string[]) =>
     hist(id, [{ year: 0, features: f, vertices: v.filter((x) => ids.includes(x.id)) }]);
   return project([
-    one('国', [createAggregateFeature(F('国'), attrs('国'), COLOR, [F('W')]), leafOf('W', ['w0', 'a', 'b'], { parent: '国' })], 'w0', 'a', 'b'),
+    one('国', [createAggregateFeature(F('国'), attrs('国'), COLOR), leafOf('W', ['w0', 'a', 'b'], { parent: '国' })], 'w0', 'a', 'b'),
     one('X', [leafOf('X', ['t', 'x2', 'x1'])], 't', 'x2', 'x1'),
     one('L', [createLineFeature(F('L'), attrs('L'), COLOR, ['l0', 'l1'].map(asVertexId))], 'l0', 'l1'),
     one('P', [createPointFeature(F('P'), attrs('P'), COLOR, asVertexId('p'))], 'p'),

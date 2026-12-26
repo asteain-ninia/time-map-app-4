@@ -62,8 +62,8 @@ function sameYearTwoPlaces(): DomainProject {
       featureId: fid('P'),
       series: {
         entries: [
-          { anchor: anchorOf('P-100', [aggregate('P', ['c'])], []), start: timePointYear(100), end: null },
-          { anchor: anchorOf('P-150', [aggregate('P', ['c']), other], c.vertices), start: timePointYear(150), end: null },
+          { anchor: anchorOf('P-100', [aggregate('P')], []), start: timePointYear(100), end: null },
+          { anchor: anchorOf('P-150', [aggregate('P'), other], c.vertices), start: timePointYear(150), end: null },
         ],
       },
     },
@@ -81,7 +81,7 @@ function orphanCarrier(): DomainProject {
       series: {
         entries: [
           {
-            anchor: anchorOf('P-100', [b.feature, a.feature, aggregate('P', ['a', 'b'])], [...b.vertices, ...a.vertices]),
+            anchor: anchorOf('P-100', [b.feature, a.feature, aggregate('P')], [...b.vertices, ...a.vertices]),
             start: timePointYear(100),
             end: null,
           },
@@ -248,7 +248,7 @@ describe('揃っていないファイルを開く流れで、記録を黙って�
     const a = leafTile('a', 0, 0, 10, 10, 'P');
     const b = leafTile('b', 10, 0, 10, 10, 'P', [a]);
     const bCopy = withAttributes(b.feature, createBasicAttributes('b の写し', 0, 1));
-    const P = withParentId(aggregate('P', ['a', 'b']), fid('ghost'));
+    const P = withParentId(aggregate('P'), fid('ghost'));
     const raw = projectOf([
       { featureId: fid('P'), series: { entries: [{ anchor: anchorOf('P-0', [P, a.feature, bCopy], [...a.vertices, ...b.vertices]), start: timePointYear(0), end: null }] } },
       { featureId: fid('b'), series: { entries: [{ anchor: anchorOf('b-0', [b.feature], b.vertices), start: timePointYear(0), end: null }] } },
@@ -291,7 +291,7 @@ describe('孤立した歴史で解けた重複と、まだ残る別の重複を�
       const raw = projectOf([
         ...sameYearTwoPlaces().histories, // 州 c の重複は O / V の統合とは関係しない。
         { featureId: fid('Q'), series: { entries: [
-          { anchor: anchorOf('Q-100', [aggregate('Q', ['a', 'b'])], []), start: timePointYear(100), end: null },
+          { anchor: anchorOf('Q-100', [aggregate('Q')], []), start: timePointYear(100), end: null },
         ] } },
         ...([['a', a], ['b', b], ['O', a], ['V', b]] as const).map(([id, tile]) => {
           return { featureId: fid(String(id)), series: { entries: [{
@@ -354,7 +354,7 @@ it.each([false, true])('B58 review: 頂点の欠けた歴史の除外で解け�
   });
   const copy = withAttributes(a.feature, createBasicAttributes('別の名前', 0, 1));
   const raw = projectOf([
-    { featureId: fid('Q'), series: { entries: [entry('Q100', 100, [aggregate('Q', ['a'])], [])] } },
+    { featureId: fid('Q'), series: { entries: [entry('Q100', 100, [aggregate('Q')], [])] } },
     { featureId: fid('a'), series: { entries: [entry('a100', 100, [a.feature], a.vertices)] } },
     { featureId: fid('P'), series: { entries: [
       entry('P100', 100, [broken.feature], [], 110),
@@ -513,7 +513,7 @@ describe('置き場より前の修復で解けた年ごとの行には、続け�
   it('持ち主の居ない歴史に下位領域の同じ記録の写しがある形: 既定のまま当てると下位領域は上位領域の下のまま', () => {
     const a = leafTile('a', 0, 0, 10, 10, 'P');
     const raw = projectOf([
-      { featureId: fid('P'), series: { entries: [{ anchor: anchorOf('P-100', [aggregate('P', ['a'])], []), start: timePointYear(100), end: null }] } },
+      { featureId: fid('P'), series: { entries: [{ anchor: anchorOf('P-100', [aggregate('P')], []), start: timePointYear(100), end: null }] } },
       { featureId: fid('a'), series: { entries: [{ anchor: anchorOf('a-100', [a.feature], a.vertices), start: timePointYear(100), end: null }] } },
       { featureId: fid('O'), series: { entries: [{ anchor: anchorOf('O-100', [a.feature], a.vertices), start: timePointYear(100), end: null }] } },
     ]);
@@ -531,8 +531,8 @@ describe('置き場より前の修復で解けた年ごとの行には、続け�
     const c = leafTile('c', 0, 0, 10, 10, 'P');
     const other: Feature = withAttributes(c.feature, createBasicAttributes('別の名前', 0, 1));
     const raw = projectOf([
-      { featureId: fid('P'), series: { entries: [{ anchor: anchorOf('P-100', [aggregate('P', ['c'])], []), start: timePointYear(100), end: null }] } },
-      { featureId: fid('P'), series: { entries: [{ anchor: anchorOf('P2-100', [aggregate('P', ['c']), other], c.vertices), start: timePointYear(100), end: null }] } },
+      { featureId: fid('P'), series: { entries: [{ anchor: anchorOf('P-100', [aggregate('P')], []), start: timePointYear(100), end: null }] } },
+      { featureId: fid('P'), series: { entries: [{ anchor: anchorOf('P2-100', [aggregate('P'), other], c.vertices), start: timePointYear(100), end: null }] } },
       { featureId: fid('c'), series: { entries: [{ anchor: anchorOf('c-100', [c.feature], c.vertices), start: timePointYear(100), end: null }] } },
     ]);
     const { result } = applyDefaults(raw, checkConsistency(raw, CAL));
@@ -544,8 +544,8 @@ describe('置き場より前の修復で解けた年ごとの行には、続け�
   it('2本目の歴史の下位領域の写しが頂点を欠く形: 頂点欠けの行は出ず、本物は上位領域の下のまま', () => {
     const c = leafTile('c', 0, 0, 10, 10, 'P');
     const raw = projectOf([
-      { featureId: fid('P'), series: { entries: [{ anchor: anchorOf('P-100', [aggregate('P', ['c'])], []), start: timePointYear(100), end: null }] } },
-      { featureId: fid('P'), series: { entries: [{ anchor: anchorOf('P2-100', [aggregate('P', ['c']), c.feature], []), start: timePointYear(100), end: null }] } },
+      { featureId: fid('P'), series: { entries: [{ anchor: anchorOf('P-100', [aggregate('P')], []), start: timePointYear(100), end: null }] } },
+      { featureId: fid('P'), series: { entries: [{ anchor: anchorOf('P2-100', [aggregate('P'), c.feature], []), start: timePointYear(100), end: null }] } },
       { featureId: fid('c'), series: { entries: [{ anchor: anchorOf('c-100', [c.feature], c.vertices), start: timePointYear(100), end: null }] } },
     ]);
     const { rows, result } = applyDefaults(raw, checkConsistency(raw, CAL));
@@ -559,7 +559,7 @@ describe('置き場より前の修復で解けた年ごとの行には、続け�
   it('持ち主の居ない歴史の下位領域の写しが頂点を欠く形: 写しごと消えた後の頂点欠けの行で本物を除外しない', () => {
     const a = leafTile('a', 0, 0, 10, 10, 'P');
     const raw = projectOf([
-      { featureId: fid('P'), series: { entries: [{ anchor: anchorOf('P-100', [aggregate('P', ['a'])], []), start: timePointYear(100), end: null }] } },
+      { featureId: fid('P'), series: { entries: [{ anchor: anchorOf('P-100', [aggregate('P')], []), start: timePointYear(100), end: null }] } },
       { featureId: fid('a'), series: { entries: [{ anchor: anchorOf('a-100', [a.feature], a.vertices), start: timePointYear(100), end: null }] } },
       { featureId: fid('O'), series: { entries: [{ anchor: anchorOf('O-100', [a.feature], []), start: timePointYear(100), end: null }] } },
     ]);

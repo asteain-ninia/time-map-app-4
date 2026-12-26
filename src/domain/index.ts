@@ -141,7 +141,6 @@ export {
   withPointVertexId,
   withLineVertexIds,
   withLeafShape,
-  withAggregateChildIds,
   featureKindLabel,
 } from './feature';
 
@@ -375,16 +374,12 @@ export {
 // pure, cycle-safe (教訓5.28). Boolean ops delegated to U06.
 export {
   type Forest,
-  HIERARCHY_ROLE,
-  type HierarchyRole,
   type ParentWalk,
   buildForest,
   directChildIds,
   hasChildren,
-  hierarchyRole,
   walkToRoot,
   descendantIds,
-  asAggregate,
   DEPTH_UNDEFINED,
   derivedDepth,
   derivedDepths,
@@ -736,7 +731,6 @@ export {
   isDeletable,
   type DeletionImpact,
   describeDeletionImpact,
-  directChildCountAt,
   REMAINING_SIDE,
   type RemainingSide,
   type PartlyRemovedAggregate,
@@ -813,8 +807,8 @@ export {
 
 // U28: 所属変更フロー (割譲/連邦化/独立/帰属/直轄化/自治化/解体・単一フロー,
 // FR-46〜49 / FR-94)。新上位領域の決定 (判別共用体), 許可候補算出 + 確定前検証 (同一
-// 述語, 教訓5.26), 編集案組み立て (対象展開・新規上位領域生成・中間階層挿入・自動消滅・
-// 参照掃除 U31 委譲・確定後整合性再検証 U08 委譲), 単一アンドゥ単位コマンド。全て pure。
+// 述語, 教訓5.26), 編集案組み立て (対象展開・新規上位領域生成・中間階層挿入・
+// 確定後整合性再検証 U08 委譲), 単一アンドゥ単位コマンド。全て pure。
 export {
   PARENT_DECISION,
   CREATE_TERMINAL,
@@ -875,7 +869,6 @@ export {
   type DirectDomainIdPorts,
   type BuiltDirectDomainShape,
   buildDirectDomainShape,
-  promoteFeature,
 } from './promotion/index';
 
 // U27: 穴あけによる新地物生成 (FR-45)。末端地物内部の指定領域を新しい独立した末端地物

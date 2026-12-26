@@ -200,5 +200,5 @@ export function sharedEdgePair(): {
 
 /** An aggregate feature (no shape) — used to assert集約は分割不可 (FR-44). */
 export function aggregate(featureId = 'agg'): AggregateFeature {
-  return createAggregateFeature(asFeatureId(featureId), ATTRS, COLOR, [fid('child')]);
+  return createAggregateFeature(asFeatureId(featureId), ATTRS, COLOR);
 }

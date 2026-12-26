@@ -81,7 +81,7 @@ function world(): DomainProject {
   const a = leaf('a', 'F', ['s', 'x', 'a1']);
   const b = leaf('b', 'F', ['s', 'b1', 'b2']);
   const c = leaf('c', undefined, ['x', 'c1', 'c2']);
-  const f = createAggregateFeature(fid('F'), ATTRS, COLOR, [fid('a'), fid('b')]);
+  const f = createAggregateFeature(fid('F'), ATTRS, COLOR);
   return {
     histories: [
       historyOf(

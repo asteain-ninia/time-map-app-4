@@ -126,7 +126,7 @@ describe('世界を一周する輪郭を持つ面の穴あけ', () => {
 
   it('上位領域の下位領域に穴をあけると、新しい地物も同じ上位領域に入る', () => {
     const a = face('A', CAP, [], [], { parent: 'P' });
-    const before = project([hist('P', [{ year: 1000, features: [aggOf('P', ['A'])], vertices: [] }]), oneYear(a)]);
+    const before = project([hist('P', [{ year: 1000, features: [aggOf('P')], vertices: [] }]), oneYear(a)]);
     const root = drill(before, 'A', INSIDE);
     expect(featureByIdAt(root, Y(1000), F('NEW1'))?.parentId).toBe(F('P'));
     expect(issues(root)).toEqual([]);
@@ -358,6 +358,20 @@ describe('海岸線を共有する隣の面', () => {
         }
       }
     }
+  });
+
+  it.each([1000, 1100])('1 点の輪の、角の真裏の点に接する範囲は、%d 年からの隣にもその点を入れる', (start) => {
+    const cap: RingSpec = { at: [[0, 70]], side: N };
+    const a = face('A', circle(40, N), [cap]);
+    const h = face('H', cap);
+    const before = project([oneYear(a), hist('H', [{ year: start, features: [h.feature], vertices: h.vertices }])]);
+    const root = drill(before, 'A', [[180, 70], [170, 60], [190, 60]]);
+    expect(issues(root)).toEqual([]);
+    const at = [-180, 70] as const;
+    expect(idAt(root, 'H', at, start)).toBeDefined();
+    expect(idAt(root, 'H', at, start)).toBe(idAt(root, 'A', at, start));
+    expect(idAt(root, 'NEW1', at, start)).toBe(idAt(root, 'A', at, start));
+    expect(sameWorldLand(landAt(root, 'H', start)!, landAt(before, 'H', start)!)).toBe(true);
   });
 });
 

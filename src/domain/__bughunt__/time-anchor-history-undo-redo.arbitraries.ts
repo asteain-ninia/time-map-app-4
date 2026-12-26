@@ -507,7 +507,7 @@ export const boundedActionArb: fc.Arbitrary<BoundedAction> = fc.oneof(
 // would not catch it. This suite drives anchors whose snapshots carry:
 //   - LEAF features with a real, alternation-valid ring forest (territory →
 //     hole → territory …), and
-//   - AGGREGATE features whose childIds reference present features (the
+//   - AGGREGATE features whose direct children reference present features (the
 //     "derived aggregate = the set of its children" forest invariant),
 // through the SAME real history operations, asserting after every step:
 //   - INV-1..INV-3, INV-5 on the series (single source of truth),
@@ -517,7 +517,7 @@ export const boundedActionArb: fc.Arbitrary<BoundedAction> = fc.oneof(
 //     snapshot, and no feature is its own parent / own child,
 //   - no NaN / Infinity in any coordinate / year scalar,
 //   - a FULL-FIDELITY save → JSON → load round-trip reproduces the rich
-//     snapshot verbatim (shapes, ring parents, childIds, vertices included).
+//     snapshot verbatim (shapes, ring parents, direct children, vertices included).
 // Metamorphic: undo∘execute == identity, full-undo == root, redo restores the
 // post-execute state — all over the rich snapshots.
 //
@@ -570,7 +570,7 @@ export function ringForestArb(tag: string): fc.Arbitrary<Shape> {
 }
 
 /** Build a rich snapshot: a leaf feature with a ring forest, plus an aggregate
- * feature whose childIds reference the leaf (derived-aggregate = children). All
+ * feature whose direct children reference the leaf (derived-aggregate = children). All
  * vertices referenced by the rings are present in the vertex store. */
 export function richSnapshotArb(idTag: string): fc.Arbitrary<AnchorSnapshot> {
   return fc
@@ -585,9 +585,9 @@ export function richSnapshotArb(idTag: string): fc.Arbitrary<AnchorSnapshot> {
       const leafId = asFeatureId(`${idTag}-leaf`);
       const aggId = asFeatureId(`${idTag}-agg`);
       const leaf = createLeafFeature(leafId, attrs, color, shape);
-      // Aggregate's childIds reference the present leaf — the forest invariant
+      // Aggregate's direct children reference the present leaf — the forest invariant
       // (derived aggregate == the set of its children) is satisfiable.
-      const agg = createAggregateFeature(aggId, attrs, color, [leafId]);
+      const agg = createAggregateFeature(aggId, attrs, color);
       // One vertex per ring-vertex id so every ring reference resolves.
       const verts = shape.rings.flatMap((r) =>
         r.vertexIds.map((vid, i) =>
@@ -645,9 +645,7 @@ export function expectRingHierarchyValid(s: AnchorSeries): void {
   }
 }
 
-/** Hierarchy forest: every aggregate childId resolves to a present feature in
- * the same snapshot, no aggregate lists itself as a child, and the feature
- * parent forest (parentId) has no dangling / self links. */
+/** Hierarchy forest: the feature parent forest (parentId) has no dangling / self links. */
 export function expectAggregateForestValid(s: AnchorSeries): void {
   for (const e of s.entries) {
     const features = e.anchor.snapshot.features;
@@ -657,26 +655,16 @@ export function expectAggregateForestValid(s: AnchorSeries): void {
         expect(featureIds.has(f.parentId)).toBe(true);
         expect(f.parentId).not.toBe(f.id);
       }
-      if (f.kind === 'aggregate') {
-        for (const childId of f.childIds) {
-          // Derived aggregate = the set of its children: each child must exist.
-          expect(featureIds.has(childId)).toBe(true);
-          expect(childId).not.toBe(f.id); // an aggregate is never its own child
-        }
-        // childIds carry no duplicates (a child counted twice would
-        // double-count in any derived aggregate area).
-        expect(new Set(f.childIds).size).toBe(f.childIds.length);
-      }
     }
   }
 }
 
-// --- full-fidelity save / load (rings + childIds + vertices) ----------------
+// --- full-fidelity save / load (rings + vertices) ----------------
 
 /** A faithful save→JSON→load that preserves the FULL feature objects (shape
- * rings, parentRingId, aggregate childIds, parentId) and the vertex store.
+ * rings, parentRingId, parentId) and the vertex store.
  * Unlike the point-only serializer above, this round-trips the whole snapshot,
- * so a dropped/reordered ring or childId or a lost parent link would surface as
+ * so a dropped/reordered ring or a lost parent link would surface as
  * a structural inequality rather than passing silently. */
 export function expectRichSaveLoadIdentity(s: AnchorSeries): void {
   const toPlain = (series: AnchorSeries) =>
@@ -760,7 +748,7 @@ export function applyRichEdit(s: AnchorSeries, op: EditOp): AnchorSeries | undef
       createHoleRing(hRid, hV, tRid),
     ]);
     const leaf = createLeafFeature(leafId, attrs, color, shape);
-    const agg = createAggregateFeature(aggId, attrs, color, [leafId]);
+    const agg = createAggregateFeature(aggId, attrs, color);
     const verts = [...tV, ...hV].map((vid, i) =>
       createVertex(vid, createCoordinate((op.seed + i) % 180, (op.seed + i) % 90)),
     );
@@ -1247,7 +1235,7 @@ export const mixedBoundedActionArb: fc.Arbitrary<MixedBoundedAction> = fc.oneof(
 //   (b) a SMALL undo-limit (1..3) so FR-74 trimming is the common case, with the
 //       production History checked against the same reference Model used by the
 //       24002/34002 suites — but now under RICH snapshots, so a trim/undo/redo
-//       bug that drops or reorders shape rings / aggregate childIds / parent
+//       bug that drops or reorders shape rings / aggregate direct children / parent
 //       links would surface as a model divergence AND a structural-invariant
 //       failure simultaneously; and
 //   (c) OFF-ANCHOR resolveAt probe-selection validity (expectProbeSelectionValid)
@@ -1839,7 +1827,7 @@ export function applyRichMixedEdit(s: AnchorSeries, op: MixedEditOp): AnchorSeri
       createHoleRing(hRid, hV, tRid),
     ]);
     const leaf = createLeafFeature(leafId, attrs, color, shape);
-    const agg = createAggregateFeature(aggId, attrs, color, [leafId]);
+    const agg = createAggregateFeature(aggId, attrs, color);
     const verts = [...tV, ...hV].map((vid, i) =>
       createVertex(vid, createCoordinate((op.seed + i) % 180, (op.seed + i) % 90)),
     );
@@ -1860,7 +1848,7 @@ export function applyRichMixedEdit(s: AnchorSeries, op: MixedEditOp): AnchorSeri
 
 /** Save→JSON→load the FULL rich series verbatim (no re-normalize), returning the
  * reloaded series. The faithful reload must reproduce the saved structure (rings,
- * parentRingId, aggregate childIds, parentId, vertices) exactly, so this is the
+ * parentRingId, aggregate direct children, parentId, vertices) exactly, so this is the
  * persistence round-trip exercised as a value transformation. */
 export function checkpointReload(s: AnchorSeries): AnchorSeries {
   const toPlain = (series: AnchorSeries) =>

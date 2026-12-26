@@ -145,12 +145,12 @@ function twoNations(): DomainProject {
   const b = leafTile('b', 10, 0, 10, 10, 'Q', [a]);
   return project([
     history('P', [
-      { year: 1000, features: [aggregate('P', ['a'])], vertices: [] },
-      { year: 1500, features: [aggregate('P', [])], vertices: [] },
+      { year: 1000, features: [aggregate('P')], vertices: [] },
+      { year: 1500, features: [aggregate('P')], vertices: [] },
     ]),
     history('Q', [
-      { year: 1000, features: [aggregate('Q', ['b'])], vertices: [] },
-      { year: 1500, features: [aggregate('Q', [])], vertices: [] },
+      { year: 1000, features: [aggregate('Q')], vertices: [] },
+      { year: 1500, features: [aggregate('Q')], vertices: [] },
     ]),
     history('a', [{ year: 1000, end: 1500, features: [a.feature], vertices: a.vertices }]),
     history('b', [{ year: 1000, end: 1500, features: [b.feature], vertices: b.vertices }]),
@@ -164,13 +164,13 @@ function nationsWithGap(): DomainProject {
   const d = leafTile('d', 30, 0, 10, 10, 'P');
   return project([
     history('P', [
-      { year: 1000, features: [aggregate('P', ['a'])], vertices: [] },
-      { year: 1400, features: [aggregate('P', [])], vertices: [] },
-      { year: 1600, features: [aggregate('P', ['d'])], vertices: [] },
+      { year: 1000, features: [aggregate('P')], vertices: [] },
+      { year: 1400, features: [aggregate('P')], vertices: [] },
+      { year: 1600, features: [aggregate('P')], vertices: [] },
     ]),
     history('Q', [
-      { year: 1000, features: [aggregate('Q', ['b'])], vertices: [] },
-      { year: 1400, features: [aggregate('Q', [])], vertices: [] },
+      { year: 1000, features: [aggregate('Q')], vertices: [] },
+      { year: 1400, features: [aggregate('Q')], vertices: [] },
     ]),
     history('a', [{ year: 1000, end: 1400, features: [a.feature], vertices: a.vertices }]),
     history('b', [{ year: 1000, end: 1400, features: [b.feature], vertices: b.vertices }]),
@@ -185,12 +185,12 @@ function unionLosesProvince(): DomainProject {
   const z = leafTile('z', 0, 20, 10, 10, 'P');
   const d = leafTile('d', 20, 20, 10, 10);
   return project([
-    history('U', [{ year: 1000, features: [aggregate('U', ['P'])], vertices: [] }]),
+    history('U', [{ year: 1000, features: [aggregate('U')], vertices: [] }]),
     history('P', [
-      { year: 1000, features: [aggregate('P', ['a', 'z'], 'U')], vertices: [] },
-      { year: 1150, features: [aggregate('P', ['a'], 'U')], vertices: [] },
+      { year: 1000, features: [aggregate('P', 'U')], vertices: [] },
+      { year: 1150, features: [aggregate('P', 'U')], vertices: [] },
     ]),
-    history('Q', [{ year: 1000, features: [aggregate('Q', ['b'])], vertices: [] }]),
+    history('Q', [{ year: 1000, features: [aggregate('Q')], vertices: [] }]),
     history('a', [{ year: 1000, features: [a.feature], vertices: a.vertices }]),
     history('b', [{ year: 1000, features: [b.feature], vertices: b.vertices }]),
     history('z', [{ year: 1000, end: 1150, features: [z.feature], vertices: z.vertices }]),
@@ -208,7 +208,7 @@ function nationWithDormantDomain(): DomainProject {
   const d = leafTile('d', 30, 0, 10, 10, 'Q');
   const domain: LeafFeature = { ...(d.feature as LeafFeature), directDomain: true };
   return project([
-    history('Q', [{ year: 1100, end: 1200, features: [aggregate('Q', ['c'])], vertices: [] }]),
+    history('Q', [{ year: 1100, end: 1200, features: [aggregate('Q')], vertices: [] }]),
     history('a', [{ year: 1000, features: [a.feature], vertices: a.vertices }]),
     history('c', [{ year: 1100, end: 1200, features: [c.feature], vertices: c.vertices }]),
     history('d', [
@@ -237,12 +237,12 @@ describe('合体で、どの年にも存在しなくなった上位領域', () =
     const domain: LeafFeature = { ...(d.feature as LeafFeature), directDomain: true };
     const before = project([
       history('P', [
-        { year: 1200, end: 1300, features: [aggregate('P', ['a'])], vertices: [] },
-        { year: 1400, features: [aggregate('P', ['N'])], vertices: [] },
+        { year: 1200, end: 1300, features: [aggregate('P')], vertices: [] },
+        { year: 1400, features: [aggregate('P')], vertices: [] },
       ]),
       history('N', [
-        { year: 1000, features: [aggregate('N', ['n'])], vertices: [] },
-        { year: 1400, features: [aggregate('N', ['n'], 'P')], vertices: [] },
+        { year: 1000, features: [aggregate('N')], vertices: [] },
+        { year: 1400, features: [aggregate('N', 'P')], vertices: [] },
       ]),
       history('a', [{ year: 1200, end: 1300, features: [a.feature], vertices: a.vertices }]),
       history('n', [{ year: 1000, features: [n.feature], vertices: n.vertices }]),
@@ -267,11 +267,11 @@ describe('結合のダイアログの予告', () => {
     const b = leafTile('b', 10, 0, 10, 10, undefined, [c]);
     const a = leafTile('a', 30, 0, 10, 10, 'Q');
     const before = project([
-      history('U', [{ year: 1000, features: [aggregate('U', ['Q'])], vertices: [] }]),
+      history('U', [{ year: 1000, features: [aggregate('U')], vertices: [] }]),
       history('Q', [
-        { year: 1000, features: [aggregate('Q', ['c'], 'U')], vertices: [] },
-        { year: 1250, features: [aggregate('Q', [], 'U')], vertices: [] },
-        { year: 1300, features: [aggregate('Q', ['a'], 'U')], vertices: [] },
+        { year: 1000, features: [aggregate('Q', 'U')], vertices: [] },
+        { year: 1250, features: [aggregate('Q', 'U')], vertices: [] },
+        { year: 1300, features: [aggregate('Q', 'U')], vertices: [] },
       ]),
       history('c', [{ year: 1000, end: 1250, features: [c.feature], vertices: c.vertices }]),
       history('b', [{ year: 1000, features: [b.feature], vertices: b.vertices }]),
@@ -292,16 +292,16 @@ describe('結合のダイアログの予告', () => {
     const e = leafTile('e', 30, 0, 10, 10, 'S');
     const before = project([
       history('U', [
-        { year: 1000, features: [aggregate('U', ['Q'])], vertices: [] },
-        { year: 1300, features: [aggregate('U', ['S'])], vertices: [] },
-        { year: 1400, features: [aggregate('U', ['Q'])], vertices: [] },
+        { year: 1000, features: [aggregate('U')], vertices: [] },
+        { year: 1300, features: [aggregate('U')], vertices: [] },
+        { year: 1400, features: [aggregate('U')], vertices: [] },
       ]),
       history('Q', [
-        { year: 1000, features: [aggregate('Q', ['c'], 'U')], vertices: [] },
-        { year: 1300, features: [aggregate('Q', ['c'])], vertices: [] },
-        { year: 1400, features: [aggregate('Q', ['c'], 'U')], vertices: [] },
+        { year: 1000, features: [aggregate('Q', 'U')], vertices: [] },
+        { year: 1300, features: [aggregate('Q')], vertices: [] },
+        { year: 1400, features: [aggregate('Q', 'U')], vertices: [] },
       ]),
-      history('S', [{ year: 1300, end: 1400, features: [aggregate('S', ['e'], 'U')], vertices: [] }]),
+      history('S', [{ year: 1300, end: 1400, features: [aggregate('S', 'U')], vertices: [] }]),
       history('c', [{ year: 1000, features: [c.feature], vertices: c.vertices }]),
       history('b', [{ year: 1000, features: [b.feature], vertices: b.vertices }]),
       history('e', [{ year: 1300, end: 1400, features: [e.feature], vertices: e.vertices }]),
@@ -323,7 +323,7 @@ describe('合体の前から下位領域の居ない年を持つ国が、末端�
     const a = leafTile('a', 0, 0, 10, 10, 'M', [p]);
     const c = leafTile('c', 20, 0, 10, 10, undefined, [p]);
     let before = project([
-      history('M', [{ year: 1000, features: [aggregate('M', ['a'])], vertices: [] }]),
+      history('M', [{ year: 1000, features: [aggregate('M')], vertices: [] }]),
       history('a', [{ year: 1000, features: [a.feature], vertices: a.vertices }]),
       history('p', [{ year: 1000, features: [p.feature], vertices: p.vertices }]),
       history('c', [{ year: 1000, features: [c.feature], vertices: c.vertices }]),

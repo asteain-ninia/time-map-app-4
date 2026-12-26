@@ -38,15 +38,6 @@ export const PERSISTENCE_MESSAGES = {
     `保存を中止しました: ${heads}。このまま保存すると、開き直したときに地物が失われます。直前の操作を Ctrl+Z で取り消してから保存してください。`,
 
   // --- 保存の前に聞く板の 1 行（pre-save.ts の preSaveConfirmLines） ---
-  /** 食い違っている下位領域の名前を並べるときの区切り。 */
-  preSaveRelatedSeparator: '・',
-  /** 食い違っている下位領域を並べるときの 1 件の呼び方（名前が空なら「名前のない地物」。B142）。 */
-  preSaveRelatedName: (name: string): string => (name.trim() === '' ? UNNAMED_FEATURE : name),
-  preSaveChildListMismatch: (name: string, year: string): string =>
-    `${quoted(name)}の下位領域の一覧が、${year}の実際の所属と一致していません`,
-  preSaveChildListMismatchWithRelated: (name: string, year: string, related: string): string =>
-    `${quoted(name)}の下位領域の一覧が、${year}の実際の所属と一致していません（${related}）`,
-  preSaveChildListMismatchRepair: ' → 次回開くときに、一覧を各年の実際の所属に合わせます',
   preSaveLeafWithChildren: (name: string, year: string): string =>
     `${quoted(name)}は、${year}に単独の面のまま下位領域を持っています → 次回開くときに、修復方法を確認します（既定では直轄領を作成し、下位領域と直轄領を集約する地物にします）`,
   /** 同じ形で、直轄領を作れない（読み込みの修復の既定が「そのまま残す」になる）とき。 */
@@ -64,8 +55,6 @@ export const PERSISTENCE_MESSAGES = {
   repairDropFeatureWithMissingVertex: '存在しない頂点を参照している地物を、すべての年の記録ごと読み込みから除外します。',
   repairDetachToTopLevel: '上位領域への参照を解除して、すべての年でこの地物を最上位に変更します。',
   repairDropTopologyFeature: '階層構造が壊れている地物を、すべての年の記録ごと読み込みから除外します。',
-  repairReconcileChildIds:
-    '集約地物の下位領域の一覧を、各地物が指定している上位領域に合わせて作り直します。',
   repairDropShapeRoleFeature: '形状の規則に違反している地物を、すべての年の記録ごと読み込みから除外します。',
   repairMaterializeDirectDomain:
     '直轄領（元の領域から下位領域を除いた部分）を生成して集約地物にし、元の領域を保持したまま修復します（地物は削除しません）。',

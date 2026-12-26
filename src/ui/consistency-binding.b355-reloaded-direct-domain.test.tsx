@@ -1,5 +1,5 @@
 // B355: 集約地物の開始年を往復させる、または形を無くした記録の開始年を後ろへ動かしてからその歴史の錨を削除すると、
-// 2 手目の後に下位領域の一覧が食い違っていた。上位領域が居なくなる年にも直轄領の記録は切らないので、上位領域が再び載る
+// 2 手目の後に直轄領が戻らなかった。上位領域が居なくなる年にも直轄領の記録は切らないので、上位領域が再び載る
 // 年には直轄領もそのまま居る（`interval-edit.ts` の `coreEdit`）。
 //
 // ここでは画面と同じ道（存続期間の編集の束ね `createLiveIntervalBinding`）で、2 手目の後に保存の前の確認も、開き直した
@@ -18,7 +18,7 @@ import { PROCESS_STATUS, createEditProposal } from '../domain/consistency/index'
 import { anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
 import { applyEditProposal } from '../domain/editing/apply-proposal';
 import { toAffiliationEditProposal } from '../domain/editing/apply-affiliation-proposal';
-import { FEATURE_KIND, isDirectDomainLeaf, type Feature } from '../domain/feature';
+import { isDirectDomainLeaf, type Feature } from '../domain/feature';
 import { createIdGeneratorState } from '../domain/id-generator';
 import { asRingId, asVertexId, type AnchorId, type FeatureId } from '../domain/ids';
 import { PARSE_OUTCOME, parseManifest } from '../domain/persistence/boundary';
@@ -121,14 +121,7 @@ function anchorIdOf(root: DomainRoot, id: string, year: number): AnchorId {
   return entry.anchor.id;
 }
 
-/** `year` 年の `id` の下位領域の一覧（記録に書かれた並び）。居なければ null。 */
-function listAt(root: DomainRoot, id: string, year: number): string[] | null {
-  const f = featuresAt(root, Y(year)).find((x) => x.id === fid(id));
-  if (f === undefined) return null;
-  return f.kind === FEATURE_KIND.Aggregate ? f.childIds.map(String).sort() : [];
-}
-
-/** `year` 年に `id` を所属に書いている地物（実際の下位領域）。 */
+/** `year` 年に `id` を所属に書いている地物（並べ替え済み）。 */
 function actualAt(root: DomainRoot, id: string, year: number): string[] {
   return featuresAt(root, Y(year))
     .filter((f) => f.parentId === fid(id))
@@ -139,7 +132,7 @@ function actualAt(root: DomainRoot, id: string, year: number): string[] {
 const issuesOf = (root: DomainRoot): unknown[] =>
   checkConsistency(root, calendar).inconsistencies.map((i) => [i.detail, i.featureIds.map(String), i.atTime?.year]);
 const preSaveOf = (root: DomainRoot): unknown[] =>
-  checkBeforeSave(root, calendar).map((p) => [p.kind, String(p.featureId), p.atTime?.year, p.relatedIds?.map(String)]);
+  checkBeforeSave(root, calendar).map((p) => [p.kind, String(p.featureId), p.atTime?.year]);
 
 /** 保存の前の確認も、開き直した後の読み込みの検査も何も言わない。 */
 function expectQuiet(root: DomainRoot): void {
@@ -158,9 +151,9 @@ describe('B355: 集約地物が再び載る年に、直轄領も戻る（画面�
     const root = material();
     expectQuiet(root);
     const dd = String(directDomainIdOf(root, 2500));
-    expect(listAt(root, 'B', 2500)).toEqual(['A', dd].sort());
-    expect(listAt(root, 'B', 2000)).toBeNull();
-    expect(listAt(root, 'B', 1000)).toEqual([]);
+    expect(actualAt(root, 'B', 2500)).toEqual(['A', dd].sort());
+    expect(featuresAt(root, Y(2000)).some((f) => f.id === fid('B'))).toBe(false);
+    expect(actualAt(root, 'B', 1000)).toEqual([]);
   });
 
   it('例 1: 集約地物の開始年を 3000 年へ動かしてから 2500 年へ戻すと、直轄領も 2500 年から居て、元の記録に戻る', () => {
@@ -174,7 +167,6 @@ describe('B355: 集約地物が再び載る年に、直轄領も戻る（画面�
     const back = commitInterval(moved, buildChangeStartIntent(fid('B'), anchorIdOf(moved, 'B', 3000), Y(2500)));
     expectQuiet(back);
     for (const year of [2500, 2600, 2999, 3000, 3500]) {
-      expect([year, listAt(back, 'B', year)]).toEqual([year, ['A', String(dd)].sort()]);
       expect([year, actualAt(back, 'B', year)]).toEqual([year, ['A', String(dd)].sort()]);
     }
     expect(projectsEqual(back, root)).toBe(true);
@@ -187,13 +179,12 @@ describe('B355: 集約地物が再び載る年に、直轄領も戻る（画面�
     const moved = commitInterval(root, buildChangeStartIntent(fid('B'), anchorIdOf(root, 'B', 3000), Y(2700)));
     expectQuiet(moved);
     expect(seriesOf(moved, dd)).toEqual(seriesOf(root, dd));
-    expect(listAt(moved, 'B', 2700)).toBeNull();
+    expect(featuresAt(moved, Y(2700)).some((f) => f.id === fid('B'))).toBe(false);
     // B が居なくなる年からは、記録はそのままで、ふつうの最上位の地物として居る。
     expect(featuresAt(moved, Y(2700)).filter((f) => f.id === dd).map((f) => [isDirectDomainLeaf(f), f.parentId])).toEqual([[false, undefined]]);
     const deleted = commitInterval(moved, buildDeleteAnchorIntent(fid('B'), anchorIdOf(moved, 'B', 2700)));
     expectQuiet(deleted);
     for (const year of [2500, 2699, 2700, 3000, 3500]) {
-      expect([year, listAt(deleted, 'B', year)]).toEqual([year, ['A', String(dd)].sort()]);
       expect([year, actualAt(deleted, 'B', year)]).toEqual([year, ['A', String(dd)].sort()]);
     }
   });

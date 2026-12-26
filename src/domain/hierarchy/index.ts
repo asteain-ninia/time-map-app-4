@@ -6,16 +6,12 @@
 
 export {
   type Forest,
-  HIERARCHY_ROLE,
-  type HierarchyRole,
   type ParentWalk,
   buildForest,
   directChildIds,
   hasChildren,
-  hierarchyRole,
   walkToRoot,
   descendantIds,
-  asAggregate,
 } from './forest';
 
 export { type PresentFeatureIds, effectiveParentId } from './effective-parent';
@@ -52,7 +48,6 @@ export {
   checkTopLevelEquivalence,
   checkCycles,
   checkDanglingParents,
-  checkChildParentAgreement,
   checkDuplicateIds,
   checkAggregateShapes,
   checkAggregateChildCounts,

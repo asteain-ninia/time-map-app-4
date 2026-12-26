@@ -220,7 +220,7 @@ export function useEndHere({
           ? featureDisplayName(atFeature)
           : (featureDisplayNameIn(s.domain.histories, featureId, at, calendar) ?? idToString(featureId));
       // **子への影響や後の年の記録が終わるときは板を出す**（決定 (2) / B672）。
-      // 数え上げは確定（`createAnchorIntervalCommandForRoot`）と同じ `editFeatureInterval`
+      // 数え上げは確定（`editIntervalState`）と同じ `editFeatureInterval`
       // を空打ちする `planEnding`（直接の子だけ）を通し
       // （教訓 5.26 / 5.29: 予告と確定で別の数え方を作らない）、そのうち **この年にこの地物の
       // 下位領域である**子だけを「この年から最上位になります」と言う（`planEnding` の `promoted`。

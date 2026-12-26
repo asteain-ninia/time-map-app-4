@@ -75,7 +75,7 @@ describe('世界を一周する輪郭を持つ面の強調', () => {
     createTerritoryRing(asRingId('r-A'), CAP.map(([v]) => asVertexId(v)), undefined, 'north'),
   ]));
   const root = project([
-    hist('N', [{ year: 1000, features: [aggOf('N', ['A', 'B'])], vertices: [] }]),
+    hist('N', [{ year: 1000, features: [aggOf('N')], vertices: [] }]),
     hist('A', [{ year: 1000, features: [cap], vertices: verts(CAP) }]),
     hist('B', [{ year: 1000, features: [leafOf('B', BOX.map(([v]) => v), inN)], vertices: verts(BOX) }]),
   ]);

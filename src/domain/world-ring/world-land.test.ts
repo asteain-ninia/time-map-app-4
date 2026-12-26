@@ -1,0 +1,113 @@
+// 世界を一周する輪が関わる土地の重なり・比較・辺の上の点の除去（技術方針 §6.27）。
+// 変異検査（2026-12-26）で生き残った分岐を、手計算で答えの分かる形で固定する。
+import { describe, expect, it } from 'vitest';
+
+import { createCoordinate, type WorldCoordinate } from '../coordinate';
+import { asRingId, asVertexId } from '../ids';
+import { createShape, createTerritoryRing } from '../ring';
+import { createVertex } from '../vertex';
+import {
+  sameWorldLand,
+  shapeKeepsWorldLand,
+  withoutPassingPoints,
+  worldLandWithinRoundingOf,
+  worldOverlap,
+} from './world-land';
+import { circlingRing, ordinaryRing, type WorldArea, type WorldRing } from './world-ring';
+
+type Pair = readonly [number, number];
+const at = (lon: number, lat: number): WorldCoordinate => createCoordinate(lon, lat);
+const points = (...list: Pair[]): WorldCoordinate[] => list.map(([lon, lat]) => at(lon, lat));
+const land = (outer: WorldRing, ...holes: WorldRing[]): WorldArea => [{ outer, holes }];
+const box = (west: number, south: number, east: number, north: number): WorldArea =>
+  land(ordinaryRing(points([west, south], [east, south], [east, north], [west, north])));
+
+/** 極へ斜めの辺で触れる面。読めるが、計算には使えない（isCalculable が偽）。緯度は 10 度から北極まで。 */
+const poleDiagonal = (): WorldArea => land(ordinaryRing(points([0, 90], [10, 10], [20, 10])));
+
+describe('重なり', () => {
+  it('緯度がちょうど接している相手とは、計算に使えない面でも重なりなしと答える', () => {
+    // 接しているだけなら重なりは無い。極の読み方が 2 通りある面でも、緯度が重なっていなければ答えは変わらない。
+    expect(worldOverlap(poleDiagonal(), box(0, -20, 30, 10))).toEqual([]);
+    expect(worldOverlap(box(0, -20, 30, 10), poleDiagonal())).toEqual([]);
+  });
+
+  it('計算に使えない面と緯度が重なるときは、重なりを返さない', () => {
+    expect(worldOverlap(poleDiagonal(), box(0, 0, 30, 30))).toBeUndefined();
+    expect(worldOverlap(box(0, 0, 30, 30), poleDiagonal())).toBeUndefined();
+  });
+
+  it('読めない輪を持つ面とは、重なりを答えない', () => {
+    const unreadable = land(circlingRing(points([0, 60], [0, 70]), 'north'));
+    expect(worldOverlap(unreadable, box(0, 0, 30, 30))).toBeUndefined();
+    expect(worldOverlap(box(0, 0, 30, 30), unreadable)).toBeUndefined();
+  });
+});
+
+describe('土地の比較', () => {
+  it('中にあるだけでは同じ土地ではない', () => {
+    const small = box(0, 0, 10, 10);
+    const big = box(-10, -10, 20, 20);
+    expect(worldLandWithinRoundingOf(small, big)).toBe(true);
+    expect(sameWorldLand(small, big)).toBe(false);
+    expect(sameWorldLand(big, small)).toBe(false);
+    expect(sameWorldLand(small, box(0, 0, 10, 10))).toBe(true);
+  });
+
+  it('丸めの細片より幅のある小さな土地は、面積が小さくても中にあるとは言わない', () => {
+    // 0.0001 度四方の土地は、自分と相手の周の長さから決まる面積の許容幅より小さいが、
+    // 座標の丸めでできる細片（幅 2 目盛り）よりずっと太い。
+    const tiny = box(50, 50, 50.0001, 50.0001);
+    expect(worldLandWithinRoundingOf(tiny, box(0, 0, 10, 10))).toBe(false);
+  });
+
+  it('記録の形を読み直した土地が計算の結果と違えば、元の土地を保てていない', () => {
+    const vertices = points([0, 0], [10, 0], [10, 10], [0, 10]).map((coordinate, i) =>
+      createVertex(asVertexId(`v${String(i)}`), coordinate),
+    );
+    const shape = createShape([createTerritoryRing(asRingId('outer'), vertices.map((v) => v.id))]);
+    expect(shapeKeepsWorldLand(shape, vertices, box(0, 0, 10, 10))).toBe(true);
+    expect(shapeKeepsWorldLand(shape, vertices, box(0, 0, 20, 20))).toBe(false);
+  });
+});
+
+describe('辺の上の点の除去', () => {
+  const outerPoints = (area: WorldArea): WorldCoordinate[] => [...area[0]!.outer.points];
+
+  it('並びの先頭にある点も、辺の上にあれば除く', () => {
+    const area = land(ordinaryRing(points([5, 0], [10, 0], [10, 10], [0, 10], [0, 0])));
+    expect(outerPoints(withoutPassingPoints(area, []))).toEqual(points([10, 0], [10, 10], [0, 10], [0, 0]));
+  });
+
+  it('除くと 3 点未満になる点は残す', () => {
+    const area = land(ordinaryRing(points([0, 0], [5, 0], [10, 0], [15, 0])));
+    expect(outerPoints(withoutPassingPoints(area, []))).toEqual(points([0, 0], [5, 0], [15, 0]));
+  });
+
+  it('残す点と、極の隣の点は除かない', () => {
+    const withMidpoint = land(ordinaryRing(points([0, 0], [5, 0], [10, 0], [10, 10], [0, 10])));
+    expect(outerPoints(withoutPassingPoints(withMidpoint, [at(5, 0)]))).toEqual(
+      points([0, 0], [5, 0], [10, 0], [10, 10], [0, 10]),
+    );
+    const meridian = land(ordinaryRing(points([0, 90], [0, 45], [0, 0], [10, 0], [10, 10])));
+    expect(outerPoints(withoutPassingPoints(meridian, []))).toEqual(
+      points([0, 90], [0, 45], [0, 0], [10, 0], [10, 10]),
+    );
+    const meridianBack = land(ordinaryRing(points([10, 10], [10, 0], [0, 0], [0, 45], [0, 90])));
+    expect(outerPoints(withoutPassingPoints(meridianBack, []))).toEqual(
+      points([10, 10], [10, 0], [0, 0], [0, 45], [0, 90]),
+    );
+  });
+
+  it('両隣がちょうど半周離れている点は、辺の上にあっても除かない', () => {
+    // 除くと半周の辺ができ、短いほうでつなぐ読み方が決まらなくなる。
+    const area = land(ordinaryRing(points([-90, 0], [0, 0], [90, 0], [90, 10], [-90, 10])));
+    expect(outerPoints(withoutPassingPoints(area, []))).toEqual(
+      points([-90, 0], [0, 0], [90, 0], [90, 10], [-90, 10]),
+    );
+    const back = land(ordinaryRing(points([90, 0], [0, 0], [-90, 0], [-90, 10], [90, 10])));
+    expect(outerPoints(withoutPassingPoints(back, []))).toEqual(
+      points([90, 0], [0, 0], [-90, 0], [-90, 10], [90, 10]),
+    );
+  });
+});

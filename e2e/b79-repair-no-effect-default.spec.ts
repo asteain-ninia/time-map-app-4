@@ -48,7 +48,6 @@ test.describe('B79 — 修復の板の既定に効かない方法を出さない
         shape: undefined, // 集約地物は形を持たない（JSON に書くときに落ちる）
         kind: 'aggregate',
         id: 'L',
-        childIds: [],
         attributes: { name: '子の居ない国', startYear: 0, endYear: 9999 },
       };
       manifest['histories'] = [

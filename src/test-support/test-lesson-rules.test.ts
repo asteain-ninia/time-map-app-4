@@ -22,7 +22,6 @@ import { describe, expect, it } from 'vitest';
 import { readSourceText } from './read-source-text';
 import {
   CAST_NOTE,
-  CHILD_LIST_READ_FILES,
   FIRST_VERTEX_PROBE_NOTE,
   PAST_EDIT_WRITE,
   PAST_EDIT_WRITE_FILES,
@@ -629,31 +628,6 @@ describe('§5.44 その年の上位領域は effectiveParentId で読む（B191�
       listed.filter((f) => !reading.includes(f)),
       'もう生の parentId を読んでいないファイルが一覧に残っている。scripts/test-lesson-rules.mjs の RAW_PARENT_ID_READ_FILES から外す',
     ).toEqual([]);
-  });
-});
-
-describe('§5.44 下位領域は所属から導き、書かれた一覧（childIds）で判断しない（問 2 の段 Q2-13）', () => {
-  const findChildListReads = (file: string, text: string): Finding[] => readsOfProperty('childIds', file, text);
-
-  it('走査の道具が一覧の読みを拾い、記録への写しのキーと、所属から導く読みを通す', () => {
-    const finds = (body: string): number => findChildListReads('src/domain/x.ts', body).length;
-    expect(finds(`for (const c of f.childIds) out.push(c);`)).toBe(1);
-    expect(finds(`const { childIds } = f;`)).toBe(1);
-    expect(finds(`const row = { ...f, childIds: kids };`)).toBe(0);
-    expect(finds(`for (const c of recordedChildrenAt(index, id, at)) out.push(c);`)).toBe(0);
-  });
-
-  it('src の本体で一覧を読む所が、一覧（数と理由つき）と一致する', () => {
-    const found = scan(
-      (f) => f.startsWith('src/') && !f.includes('/__bughunt__/') && !/\.test(-d)?\.tsx?$/.test(f) && !SCAN_FIXTURE_FILE_PATTERN.test(f),
-      findChildListReads,
-    );
-    const reads: Record<string, number> = {};
-    for (const f of found) reads[f.file] = (reads[f.file] ?? 0) + 1;
-    expect(
-      reads,
-      '下位領域は src/domain/hierarchy/existence.ts の recordedChildrenAt・recordedChildrenWithin（断面なら forest.ts の directChildIds）で所属から導く。一覧を揃える・保存する・食い違いを見つける所なら、scripts/test-lesson-rules.mjs の CHILD_LIST_READ_FILES の数と理由を直す（開発ガイド §5.44。問 2 の段 Q2-13）',
-    ).toEqual(Object.fromEntries(Object.entries(CHILD_LIST_READ_FILES).map(([file, { reads: n }]) => [file, n])));
   });
 });
 

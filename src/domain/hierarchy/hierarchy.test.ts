@@ -17,8 +17,6 @@ import {
   descendantIds,
   directChildIds,
   hasChildren,
-  hierarchyRole,
-  HIERARCHY_ROLE,
   walkToRoot,
 } from './forest';
 import {
@@ -33,7 +31,6 @@ import {
   aggregateChildVerdict,
   AGGREGATE_CHILD_VERDICT,
   checkAggregateShapes,
-  checkChildParentAgreement,
   checkCycles,
   checkDanglingParents,
   checkDuplicateIds,
@@ -72,10 +69,10 @@ function leafFromRect(
   return { feature, vertices };
 }
 
-function agg(id: string, childIds: string[], parentId?: string): Feature {
+function agg(id: string, parentId?: string): Feature {
   return parentId === undefined
-    ? createAggregateFeature(asFeatureId(id), attrs(id), COLOR, childIds.map(asFeatureId))
-    : createAggregateFeature(asFeatureId(id), attrs(id), COLOR, childIds.map(asFeatureId), {
+    ? createAggregateFeature(asFeatureId(id), attrs(id), COLOR)
+    : createAggregateFeature(asFeatureId(id), attrs(id), COLOR, {
         parentId: asFeatureId(parentId),
       });
 }
@@ -85,14 +82,14 @@ function agg(id: string, childIds: string[], parentId?: string): Feature {
 // =============================================================================
 describe('derived depth (FR-38)', () => {
   it('a root (no parent) has depth 0', () => {
-    const root = agg('a', []);
+    const root = agg('a');
     const forest = buildForest([root]);
     expect(derivedDepth(forest, root.id)).toBe(0);
   });
 
   it('a child depth is always parent + 1 across multiple nesting levels', () => {
-    const root = agg('a', ['b']);
-    const mid = agg('b', ['c'], 'a');
+    const root = agg('a');
+    const mid = agg('b', 'a');
     const leaf = leafFromRect('c', 0, 0, 1, 1, 'b').feature;
     const forest = buildForest([root, mid, leaf]);
     expect(derivedDepth(forest, asFeatureId('a'))).toBe(0);
@@ -103,24 +100,24 @@ describe('derived depth (FR-38)', () => {
   it('ignores any depth-like field on the feature and recomputes from parents', () => {
     // Features carry NO depth field by type; this asserts the value is derived
     // purely from the parent chain even if a feature were re-parented.
-    const root = agg('a', ['b']);
-    const child = agg('b', [], 'a');
+    const root = agg('a');
+    const child = agg('b', 'a');
     let forest = buildForest([root, child]);
     expect(derivedDepth(forest, asFeatureId('b'))).toBe(1);
     // Re-parent the child to a NEW deeper position; depth must follow the chain.
-    const mid = agg('m', ['b']);
+    const mid = agg('m');
     const reparented = withParentId(child, asFeatureId('m'));
-    const root2 = agg('a', []);
+    const root2 = agg('a');
     forest = buildForest([root2, mid, reparented]);
     expect(derivedDepth(forest, asFeatureId('b'))).toBe(1);
     expect(derivedDepth(forest, asFeatureId('m'))).toBe(0);
   });
 
   it('a forest with multiple trees allows different max depth per tree', () => {
-    const shallowRoot = agg('s', ['s1']);
+    const shallowRoot = agg('s');
     const s1 = leafFromRect('s1', 0, 0, 1, 1, 's').feature;
-    const deepRoot = agg('d', ['d1']);
-    const d1 = agg('d1', ['d2'], 'd');
+    const deepRoot = agg('d');
+    const d1 = agg('d1', 'd');
     const d2 = leafFromRect('d2', 0, 0, 1, 1, 'd1').feature;
     const forest = buildForest([shallowRoot, s1, deepRoot, d1, d2]);
     expect(derivedDepth(forest, asFeatureId('s1'))).toBe(1);
@@ -129,7 +126,7 @@ describe('derived depth (FR-38)', () => {
   });
 
   it('derivedDepths maps every feature', () => {
-    const root = agg('a', ['b']);
+    const root = agg('a');
     const child = leafFromRect('b', 0, 0, 1, 1, 'a').feature;
     const map = derivedDepths(buildForest([root, child]));
     expect(map.get(asFeatureId('a'))).toBe(0);
@@ -142,7 +139,7 @@ describe('derived depth (FR-38)', () => {
 // =============================================================================
 describe('top-level ⇔ no parent (FR-39 / FR-34)', () => {
   it('consistent data (flag true ∧ no parent, flag false ∧ parent) has no violation', () => {
-    const root = agg('a', ['b']);
+    const root = agg('a');
     const child = leafFromRect('b', 0, 0, 1, 1, 'a').feature;
     const forest = buildForest([root, child]);
     const flags = new Map<FeatureId, boolean>([
@@ -153,7 +150,7 @@ describe('top-level ⇔ no parent (FR-39 / FR-34)', () => {
   });
 
   it('detects flag true ∧ has parent, including the feature id', () => {
-    const root = agg('a', ['b']);
+    const root = agg('a');
     const child = leafFromRect('b', 0, 0, 1, 1, 'a').feature;
     const forest = buildForest([root, child]);
     const flags = new Map<FeatureId, boolean>([[asFeatureId('b'), true]]);
@@ -164,7 +161,7 @@ describe('top-level ⇔ no parent (FR-39 / FR-34)', () => {
   });
 
   it('detects flag false ∧ no parent, including the feature id', () => {
-    const root = agg('a', []);
+    const root = agg('a');
     const forest = buildForest([root]);
     const flags = new Map<FeatureId, boolean>([[asFeatureId('a'), false]]);
     const v = checkTopLevelEquivalence(forest, flags);
@@ -173,8 +170,8 @@ describe('top-level ⇔ no parent (FR-39 / FR-34)', () => {
   });
 
   it('accepts multiple roots in one forest', () => {
-    const r1 = agg('r1', []);
-    const r2 = agg('r2', []);
+    const r1 = agg('r1');
+    const r2 = agg('r2');
     const forest = buildForest([r1, r2]);
     expect(forest.rootIds).toEqual([asFeatureId('r1'), asFeatureId('r2')]);
     const flags = new Map<FeatureId, boolean>([
@@ -197,7 +194,7 @@ describe('aggregate shape = union of children (FR-35 / FR-39)', () => {
       features.push(tile.feature);
       vertices.push(...tile.vertices);
     }
-    features.push(agg(aggId, children.map((c) => c.id)));
+    features.push(agg(aggId));
     return { features, store: createVertexStore(vertices) };
   }
 
@@ -230,7 +227,7 @@ describe('aggregate shape = union of children (FR-35 / FR-39)', () => {
       features.push(t.feature);
       vertices.push(...t.vertices);
     }
-    features.push(agg(aggId, ['fb', 'ft', 'fl', 'fr']));
+    features.push(agg(aggId));
     return { features, store: createVertexStore(vertices) };
   }
 
@@ -287,7 +284,7 @@ describe('aggregate shape = union of children (FR-35 / FR-39)', () => {
       createShape([tRing, hRing]),
       { parentId: asFeatureId(aggId) },
     );
-    const aggregate = agg(aggId, ['lk-leaf']);
+    const aggregate = agg(aggId);
     return { features: [leaf, aggregate], store };
   }
 
@@ -369,7 +366,7 @@ describe('aggregate shape = union of children (FR-35 / FR-39)', () => {
   });
 
   it('defines the 0-children declared aggregate verdict (EmptyAggregate)', () => {
-    const empty = agg('e', []);
+    const empty = agg('e');
     const forest = buildForest([empty]);
     expect(aggregateChildVerdict(forest, empty)).toBe(AGGREGATE_CHILD_VERDICT.EmptyAggregate);
     // A leaf with no children is NotAggregate.
@@ -406,7 +403,7 @@ describe('aggregate shape = union of children (FR-35 / FR-39)', () => {
 
   it('reports ShapeUnresolved when a vertex is missing', () => {
     const tile = leafFromRect('c1', 0, 0, 10, 10, 'agg');
-    const aggregate = agg('agg', ['c1']);
+    const aggregate = agg('agg');
     // Store missing the leaf's vertices entirely.
     const store: VertexStore = createVertexStore([]);
     const forest = buildForest([tile.feature, aggregate]);
@@ -420,7 +417,7 @@ describe('aggregate shape = union of children (FR-35 / FR-39)', () => {
 // =============================================================================
 describe('cycle resilience (教訓5.28)', () => {
   it('self-parenting yields finite depth and is detected', () => {
-    const self = withParentId(agg('a', []), asFeatureId('a'));
+    const self = withParentId(agg('a'), asFeatureId('a'));
     const forest = buildForest([self]);
     // walkToRoot terminates with a cycle.
     const walk = walkToRoot(forest, asFeatureId('a'));
@@ -431,8 +428,8 @@ describe('cycle resilience (教訓5.28)', () => {
   });
 
   it('a 2-node cycle (A→B→A) is detected without infinite loop', () => {
-    const a = withParentId(agg('a', []), asFeatureId('b'));
-    const b = withParentId(agg('b', []), asFeatureId('a'));
+    const a = withParentId(agg('a'), asFeatureId('b'));
+    const b = withParentId(agg('b'), asFeatureId('a'));
     const forest = buildForest([a, b]);
     const cycles = checkCycles(forest);
     expect(cycles).toHaveLength(1); // one distinct cycle
@@ -447,10 +444,10 @@ describe('cycle resilience (教訓5.28)', () => {
     // themselves embed the separator. Cycle 1 = {a, 'b|c'}; cycle 2 = {'a|b', c}.
     // The old key `[...cycle].sort().join('|')` mapped BOTH to 'a|b|c', suppressing
     // the second cycle. They are structurally distinct and must each be reported.
-    const c1a = withParentId(agg('a', []), asFeatureId('b|c'));
-    const c1b = withParentId(agg('b|c', []), asFeatureId('a'));
-    const c2a = withParentId(agg('a|b', []), asFeatureId('c'));
-    const c2b = withParentId(agg('c', []), asFeatureId('a|b'));
+    const c1a = withParentId(agg('a'), asFeatureId('b|c'));
+    const c1b = withParentId(agg('b|c'), asFeatureId('a'));
+    const c2a = withParentId(agg('a|b'), asFeatureId('c'));
+    const c2b = withParentId(agg('c'), asFeatureId('a|b'));
     const forest = buildForest([c1a, c1b, c2a, c2b]);
 
     const cycles = checkCycles(forest).filter((v) => v.kind === HIERARCHY_VIOLATION.Cycle);
@@ -464,8 +461,8 @@ describe('cycle resilience (教訓5.28)', () => {
   });
 
   it('resolveFeatureArea is finite on a cycle', () => {
-    const a = withParentId(agg('a', ['b']), asFeatureId('b'));
-    const b = withParentId(agg('b', ['a']), asFeatureId('a'));
+    const a = withParentId(agg('a'), asFeatureId('b'));
+    const b = withParentId(agg('b'), asFeatureId('a'));
     const forest = buildForest([a, b]);
     const store = createVertexStore([]);
     expect(() => resolveFeatureArea(forest, store, asFeatureId('a'))).not.toThrow();
@@ -476,11 +473,11 @@ describe('cycle resilience (教訓5.28)', () => {
     // derivable root, so all must be DEPTH_UNDEFINED — exactly what the singular
     // derivedDepth (via walkToRoot) returns. The plural memoized path must NOT
     // treat the cycle's -1 sentinel as a legitimate "root parent = -1" base.
-    const a = withParentId(agg('a', []), asFeatureId('b'));
-    const b = withParentId(agg('b', []), asFeatureId('a'));
-    const c = withParentId(agg('c', []), asFeatureId('d'));
-    const d = withParentId(agg('d', []), asFeatureId('e'));
-    const e = withParentId(agg('e', []), asFeatureId('a'));
+    const a = withParentId(agg('a'), asFeatureId('b'));
+    const b = withParentId(agg('b'), asFeatureId('a'));
+    const c = withParentId(agg('c'), asFeatureId('d'));
+    const d = withParentId(agg('d'), asFeatureId('e'));
+    const e = withParentId(agg('e'), asFeatureId('a'));
 
     // Build the forest with the CYCLE members first (the order that previously
     // poisoned the memo and handed C/D/E bogus finite depths 2/1/0).
@@ -504,10 +501,10 @@ describe('cycle resilience (教訓5.28)', () => {
   });
 
   it('healthy trees in a forest with a cycle still validate (partial soundness)', () => {
-    const cyclicA = withParentId(agg('a', []), asFeatureId('b'));
-    const cyclicB = withParentId(agg('b', []), asFeatureId('a'));
+    const cyclicA = withParentId(agg('a'), asFeatureId('b'));
+    const cyclicB = withParentId(agg('b'), asFeatureId('a'));
     // A separate healthy tree.
-    const healthyRoot = agg('h', ['h1']);
+    const healthyRoot = agg('h');
     const healthy1 = leafFromRect('h1', 0, 0, 1, 1, 'h').feature;
     const forest = buildForest([cyclicA, cyclicB, healthyRoot, healthy1]);
     expect(derivedDepth(forest, asFeatureId('h1'))).toBe(1);
@@ -520,7 +517,7 @@ describe('cycle resilience (教訓5.28)', () => {
 // =============================================================================
 describe('purity and non-relevance (regression)', () => {
   it('validation does not mutate inputs and is deterministic', () => {
-    const root = agg('a', ['b']);
+    const root = agg('a');
     const child = leafFromRect('b', 0, 0, 1, 1, 'a').feature;
     const features = [root, child];
     const snapshot = JSON.stringify(features);
@@ -534,7 +531,7 @@ describe('purity and non-relevance (regression)', () => {
     const tile1 = leafFromRect('c1', 0, 0, 10, 10, 'agg');
     const tile2 = leafFromRect('c2', 10, 0, 10, 10, 'agg');
     const store = createVertexStore([...tile1.vertices, ...tile2.vertices]);
-    const aggregate = agg('agg', ['c1', 'c2']);
+    const aggregate = agg('agg');
     const features = [tile1.feature, tile2.feature, aggregate];
     const before = validateHierarchy(features, { vertexStore: store });
     // Attach a kindLabel to every feature.
@@ -547,7 +544,6 @@ describe('purity and non-relevance (regression)', () => {
     const pt = createPointFeature(asFeatureId('p'), attrs('p'), COLOR, asVertexId('vp'));
     const forest = buildForest([pt]);
     expect(hasChildren(forest, asFeatureId('p'))).toBe(false);
-    expect(hierarchyRole(forest, asFeatureId('p'))).toBe(HIERARCHY_ROLE.Leaf);
   });
 
   it('result-state classification: a declared leaf with children acts as aggregate role', () => {
@@ -556,12 +552,12 @@ describe('purity and non-relevance (regression)', () => {
     const parentLeaf = leafFromRect('pl', 0, 0, 10, 10).feature;
     const child = leafFromRect('ch', 0, 0, 5, 5, 'pl').feature;
     const forest = buildForest([parentLeaf, child]);
-    expect(hierarchyRole(forest, asFeatureId('pl'))).toBe(HIERARCHY_ROLE.Aggregate);
+    expect(hasChildren(forest, asFeatureId('pl'))).toBe(true);
     expect(directChildIds(forest, asFeatureId('pl'))).toEqual([asFeatureId('ch')]);
   });
 
   it('dangling parent links are detected', () => {
-    const orphan = agg('o', [], 'missing');
+    const orphan = agg('o', 'missing');
     const forest = buildForest([orphan]);
     const v = checkDanglingParents(forest);
     expect(v).toHaveLength(1);
@@ -574,11 +570,9 @@ describe('purity and non-relevance (regression)', () => {
     const ROOTS = 100;
     const PER = 50;
     for (let r = 0; r < ROOTS; r += 1) {
-      const childIds: string[] = [];
-      for (let c = 0; c < PER; c += 1) childIds.push(`f-${r}-${c}`);
-      features.push(agg(`root-${r}`, childIds));
+      features.push(agg(`root-${r}`));
       for (let c = 0; c < PER; c += 1) {
-        features.push(agg(`f-${r}-${c}`, [], `root-${r}`));
+        features.push(agg(`f-${r}-${c}`, `root-${r}`));
       }
     }
     expect(features.length).toBe(ROOTS + ROOTS * PER);
@@ -596,8 +590,8 @@ describe('purity and non-relevance (regression)', () => {
 // =============================================================================
 describe('duplicate FeatureIds (regression)', () => {
   it('detects a duplicate id and does not double-process it in the forest', () => {
-    const a = agg('dup', ['kid']);
-    const aDup = agg('dup', ['kid']); // same id, appears twice in the input.
+    const a = agg('dup');
+    const aDup = agg('dup'); // same id, appears twice in the input.
     const kid = leafFromRect('kid', 0, 0, 1, 1, 'dup').feature;
     const features = [a, aDup, kid];
 
@@ -627,9 +621,8 @@ describe('deep chain resolution (stack & depth, regression)', () => {
   function deepChain(n: number): { features: Feature[]; store: VertexStore; rootId: FeatureId } {
     const features: Feature[] = [];
     for (let i = 0; i < n; i++) {
-      const childId = i + 1 < n ? `agg-${i + 1}` : 'tip-leaf';
       const parentId = i === 0 ? undefined : `agg-${i - 1}`;
-      features.push(agg(`agg-${i}`, [childId], parentId));
+      features.push(agg(`agg-${i}`, parentId));
     }
     const tip = leafFromRect('tip-leaf', 0, 0, 1, 1, `agg-${n - 1}`);
     features.push(tip.feature);
@@ -659,96 +652,5 @@ describe('deep chain resolution (stack & depth, regression)', () => {
     expect(depths.get(asFeatureId('tip-leaf'))).toBe(5000);
     expect(maxDerivedDepth(forest)).toBe(5000);
     expect(elapsed).toBeLessThan(2000);
-  });
-});
-
-// =============================================================================
-// 7. childIds <=> parentId agreement (bug-hunt regression)
-// =============================================================================
-//
-// Regression for: "childIds vs parentId can diverge undetected". The hierarchy /
-// shape path derives children from `parentId` (directChildIds); the U31 deletion
-// path reads them from an aggregate's declared `childIds`. They are redundant
-// encodings of the SAME edge and MUST agree, but validation previously checked
-// neither against the other — so a manifest whose childIds and parentId disagreed
-// passed every structural/consistency check yet behaved differently between the
-// two paths. checkChildParentAgreement closes that gap.
-describe('childIds ⇔ parentId agreement (bug-hunt regression)', () => {
-  it('a consistent aggregate (childIds == parentId-derived children) is OK', () => {
-    const root = agg('a', ['b', 'c']);
-    const b = leafFromRect('b', 0, 0, 1, 1, 'a').feature;
-    const c = leafFromRect('c', 2, 0, 1, 1, 'a').feature;
-    const forest = buildForest([root, b, c]);
-    expect(checkChildParentAgreement(forest)).toEqual([]);
-  });
-
-  it('flags a declared childId whose feature does NOT parent back (phantom child)', () => {
-    // The aggregate declares `b` as a child, but `b.parentId` is absent: the
-    // deletion path (childIds) would treat b as a sub-region while the hierarchy
-    // path (parentId) would not. directChildIds(a) is empty; declared is [b].
-    const root = agg('a', ['b']);
-    const b = leafFromRect('b', 0, 0, 1, 1 /* no parentId */).feature;
-    const forest = buildForest([root, b]);
-    expect(directChildIds(forest, asFeatureId('a'))).toEqual([]);
-    const violations = checkChildParentAgreement(forest);
-    expect(violations).toHaveLength(1);
-    expect(violations[0]!.kind).toBe(HIERARCHY_VIOLATION.ChildParentMismatch);
-    expect(violations[0]!.featureIds).toEqual([asFeatureId('a'), asFeatureId('b')]);
-  });
-
-  it('flags a parentId-derived child the aggregate FAILED to declare (missing childId)', () => {
-    // `b.parentId === a` (so directChildIds(a) === [b]) but a.childIds is empty:
-    // the deletion sweep would never drop b from a's (empty) childIds.
-    const root = agg('a', [] /* declares nothing */);
-    const b = leafFromRect('b', 0, 0, 1, 1, 'a').feature;
-    const forest = buildForest([root, b]);
-    expect(directChildIds(forest, asFeatureId('a'))).toEqual([asFeatureId('b')]);
-    const violations = checkChildParentAgreement(forest);
-    expect(violations).toHaveLength(1);
-    expect(violations[0]!.featureIds).toEqual([asFeatureId('a'), asFeatureId('b')]);
-  });
-
-  it('flags a childId pointing at a different aggregate than the child parents to', () => {
-    // b.parentId === a1, but a2 (not a1) declares b in its childIds. Both
-    // aggregates are inconsistent: a1 omits b; a2 declares a phantom b.
-    const a1 = agg('a1', [] /* should list b */);
-    const a2 = agg('a2', ['b'] /* phantom: b parents to a1 */);
-    const b = leafFromRect('b', 0, 0, 1, 1, 'a1').feature;
-    const forest = buildForest([a1, a2, b]);
-    const violations = checkChildParentAgreement(forest);
-    expect(violations).toHaveLength(2);
-    const byId = new Map(violations.map((v) => [v.featureIds[0], v.featureIds]));
-    expect(byId.get(asFeatureId('a1'))).toEqual([asFeatureId('a1'), asFeatureId('b')]);
-    expect(byId.get(asFeatureId('a2'))).toEqual([asFeatureId('a2'), asFeatureId('b')]);
-  });
-
-  it('flags a duplicated declared childId even when parentId agrees', () => {
-    const root = agg('a', ['b', 'b']);
-    const b = leafFromRect('b', 0, 0, 1, 1, 'a').feature;
-    const forest = buildForest([root, b]);
-    const violations = checkChildParentAgreement(forest);
-    expect(violations).toHaveLength(1);
-    expect(violations[0]!.featureIds).toEqual([asFeatureId('a'), asFeatureId('b')]);
-  });
-
-  it('validateHierarchy surfaces the divergence (was previously OK)', () => {
-    // The whole point of the bug: structural + consistency validation passed.
-    const root = agg('a', ['b']);
-    const b = leafFromRect('b', 0, 0, 1, 1 /* no parentId */).feature;
-    const result = validateHierarchy([root, b]);
-    expect(result.ok).toBe(false);
-    expect(
-      result.violations.some((v) => v.kind === HIERARCHY_VIOLATION.ChildParentMismatch),
-    ).toBe(true);
-  });
-
-  it('does NOT flag an aggregate whose declared childIds order differs only by order? (order is part of the edge view)', () => {
-    // childIds order is significant for the deletion view but the AGREEMENT check
-    // is set-based: both sets are {b, c}, so no violation regardless of order.
-    const root = agg('a', ['c', 'b']);
-    const b = leafFromRect('b', 0, 0, 1, 1, 'a').feature;
-    const c = leafFromRect('c', 2, 0, 1, 1, 'a').feature;
-    const forest = buildForest([root, b, c]);
-    expect(checkChildParentAgreement(forest)).toEqual([]);
   });
 });

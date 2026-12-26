@@ -91,25 +91,25 @@ describe('決まり 1〜5（断面の形）', () => {
   });
 
   it('全部が存在する断面も、同じ配列をそのまま返す', () => {
-    const recorded = [aggregate('U', ['N']), aggregate('N', ['A'], 'U'), leaf('A', 'N')];
+    const recorded = [aggregate('U'), aggregate('N', 'U'), leaf('A', 'N')];
     expect(existingFeatures(recorded, NOT_DISSOLVED)).toBe(recorded);
   });
 
   it('下位領域の無い集約地物は存在しない', () => {
-    expect(ids(existingFeatures([aggregate('P', []), leaf('x')], NOT_DISSOLVED))).toEqual(['x']);
+    expect(ids(existingFeatures([aggregate('P'), leaf('x')], NOT_DISSOLVED))).toEqual(['x']);
   });
 
   it('入れ子: 下位領域が下位領域の無い集約地物だけなら、上位領域も存在しない（下から順に決まる）', () => {
-    expect(ids(existingFeatures([aggregate('U', ['N']), aggregate('N', [], 'U'), leaf('x')], NOT_DISSOLVED))).toEqual(['x']);
+    expect(ids(existingFeatures([aggregate('U'), aggregate('N', 'U'), leaf('x')], NOT_DISSOLVED))).toEqual(['x']);
     // 点情報・線情報の下位領域も数える（記録があれば）。
     const point = createPointFeature(fid('pt'), createBasicAttributes('pt', 0, 1), COLOR, asVertexId('v-pt'), {
       parentId: fid('N'),
     });
-    expect(ids(existingFeatures([aggregate('U', ['N']), aggregate('N', [], 'U'), point], NOT_DISSOLVED))).toEqual(['N', 'U', 'pt']);
+    expect(ids(existingFeatures([aggregate('U'), aggregate('N', 'U'), point], NOT_DISSOLVED))).toEqual(['N', 'U', 'pt']);
   });
 
   it('直轄領だけが残る集約地物は存在し、その直轄領も存在する', () => {
-    const recorded = [aggregate('B', ['D']), directDomain('D', 'B', 0).feature];
+    const recorded = [aggregate('B'), directDomain('D', 'B', 0).feature];
     expect(existingFeatures(recorded, NOT_DISSOLVED)).toBe(recorded);
   });
 
@@ -126,8 +126,8 @@ describe('決まり 1〜5（断面の形）', () => {
   });
 
   it('所属の輪: 輪の中の集約地物どうしは支え合わない。輪の外から数えられる下位領域があれば、たどる順に依らず全部存在する', () => {
-    const a = aggregate('A', ['B'], 'B');
-    const b = aggregate('B', ['A'], 'A');
+    const a = aggregate('A', 'B');
+    const b = aggregate('B', 'A');
     expect(ids(existingFeatures([a, b, leaf('x')], NOT_DISSOLVED))).toEqual(['x']);
     const under = leaf('X', 'A');
     for (const recorded of [
@@ -145,11 +145,11 @@ describe('存在しない集約地物（行き先の候補に出すもの。問 
 
   it('全部が存在する断面では空', () => {
     expect(absentAggregates([leaf('a')])).toEqual([]);
-    expect(absentAggregates([aggregate('N', ['A']), leaf('A', 'N')])).toEqual([]);
+    expect(absentAggregates([aggregate('N'), leaf('A', 'N')])).toEqual([]);
   });
 
   it('下位領域の無い集約地物と、その上の集約地物を、記録の並びの順に返す', () => {
-    const recorded = [aggregate('U', ['N']), leaf('x'), aggregate('N', [], 'U'), aggregate('P', ['A']), leaf('A', 'P')];
+    const recorded = [aggregate('U'), leaf('x'), aggregate('N', 'U'), aggregate('P'), leaf('A', 'P')];
     expect(absentAggregates(recorded).map((f) => String(f.id))).toEqual(['U', 'N']);
   });
 
@@ -158,10 +158,10 @@ describe('存在しない集約地物（行き先の候補に出すもの。問 
   });
 
   it('同じ id の記録が 2 つあれば先に見えた方だけを返し、同じ id の地物が存在するなら返さない', () => {
-    const first = aggregate('P', []);
-    expect(absentAggregates([first, aggregate('P', []), leaf('x')])).toEqual([first]);
+    const first = aggregate('P');
+    expect(absentAggregates([first, aggregate('P'), leaf('x')])).toEqual([first]);
     // 末端地物の記録と重なった壊れた記録: 末端地物として存在するので、存在しない集約地物とは言わない。
-    expect(absentAggregates([aggregate('P', []), leaf('P')])).toEqual([]);
+    expect(absentAggregates([aggregate('P'), leaf('P')])).toEqual([]);
   });
 
   it('存在する地物と合わせると、記録の断面の集約地物を取りこぼさない', () => {
@@ -185,7 +185,7 @@ describe('決まり 5: 存在しない直轄領の歴史の錨は、頂点も出
     const shared = a.vertices.find((v) => String(v.id).startsWith('v-D-'))!;
     const moved = a.vertices.map((v) => (v.id === shared.id ? createVertex(v.id, createCoordinate(v.coordinate.lon + 1, v.coordinate.lat + 1)) : v));
     const bLeaf = leafTile('B', 100, 0, 10, 10);
-    const hb = { featureId: fid('B'), series: { entries: [entryOf('B', 1500, [aggregate('B', ['A', 'D'])], [], 2000), entryOf('B', 2000, [bLeaf.feature], bLeaf.vertices)] } };
+    const hb = { featureId: fid('B'), series: { entries: [entryOf('B', 1500, [aggregate('B')], [], 2000), entryOf('B', 2000, [bLeaf.feature], bLeaf.vertices)] } };
     const ha = { featureId: fid('A'), series: { entries: [entryOf('A', 1500, [a.feature], a.vertices), entryOf('A', 2200, [a.feature], moved)] } };
     const hd = { featureId: fid('D'), series: { entries: [entryOf('D', 1500, [d.feature], d.vertices, 2500)] } };
     return order === 'A-then-D' ? [hb, ha, hd] : [hb, hd, ha];
@@ -219,7 +219,7 @@ function withDirectDomain(): readonly FeatureHistory[] {
   const d = directDomain('D', 'B', 0);
   const a = leafTile('A', 20, 0, 10, 10, 'B', [d]);
   return [
-    { featureId: fid('B'), series: { entries: [entryOf('B', 0, [leafB.feature], leafB.vertices), entryOf('B', 1500, [aggregate('B', ['A', 'D'])], [])] } },
+    { featureId: fid('B'), series: { entries: [entryOf('B', 0, [leafB.feature], leafB.vertices), entryOf('B', 1500, [aggregate('B')], [])] } },
     { featureId: fid('A'), series: { entries: [entryOf('A', 0, [topA.feature], topA.vertices), entryOf('A', 1500, [a.feature], a.vertices)] } },
     { featureId: fid('D'), series: { entries: [entryOf('D', 1500, [d.feature], d.vertices)] } },
   ];
@@ -229,8 +229,8 @@ function withDirectDomain(): readonly FeatureHistory[] {
 function chain(): readonly FeatureHistory[] {
   const a = leafTile('A', 0, 0, 10, 10, 'N');
   return [
-    { featureId: fid('U'), series: { entries: [entryOf('U', 1000, [aggregate('U', ['N'])], [])] } },
-    { featureId: fid('N'), series: { entries: [entryOf('N', 1000, [aggregate('N', ['A'], 'U')], [])] } },
+    { featureId: fid('U'), series: { entries: [entryOf('U', 1000, [aggregate('U')], [])] } },
+    { featureId: fid('N'), series: { entries: [entryOf('N', 1000, [aggregate('N', 'U')], [])] } },
     { featureId: fid('A'), series: { entries: [entryOf('A', 1000, [a.feature], a.vertices)] } },
   ];
 }
@@ -318,8 +318,8 @@ describe('記録はあるのに存在しない理由と、下位領域として�
     const b = leafTile('B', 0, 0, 20, 10);
     const histories: FeatureHistory[] = [
       { featureId: fid('B'), series: { entries: [
-        entryOf('B0', 1500, [aggregate('B', ['D'])], [], 1700),
-        entryOf('B1', 1900, [aggregate('B', ['D'])], []),
+        entryOf('B0', 1500, [aggregate('B')], [], 1700),
+        entryOf('B1', 1900, [aggregate('B')], []),
         entryOf('B2', 2000, [b.feature], b.vertices, 2100),
       ] } },
       { featureId: fid('D'), series: { entries: [entryOf('D', 1000, [d.feature], d.vertices)] } },
@@ -341,7 +341,7 @@ describe('記録はあるのに存在しない理由と、下位領域として�
   });
 });
 
-describe('記録の所属から導く下位領域（問 2 の段 Q2-13。書かれた一覧の代わりに読む）', () => {
+describe('記録の所属から導く下位領域（問 2 の段 Q2-13）', () => {
   const own = (id: string, start: number, end: number | null, feature: Feature, vertices: readonly Vertex[] = []): FeatureHistory => ({
     featureId: fid(id),
     series: { entries: [{ anchor: anchorOf(`${id}@${String(start)}`, [feature], vertices), start: timePointYear(start), end: end === null ? null : timePointYear(end) }] },
@@ -352,11 +352,11 @@ describe('記録の所属から導く下位領域（問 2 の段 Q2-13。書か�
   };
   // P の一覧はわざと空にする。答えは一覧でなく、指している側の記録から出る。
   const histories = [
-    own('P', 1000, 1500, aggregate('P', [])),
+    own('P', 1000, 1500, aggregate('P')),
     leafOf('b', 1000, 1200, 'P'),
     leafOf('a', 1100, null, 'P'),
     leafOf('q', 1000, null, 'Q'),
-    own('空の国', 1000, null, aggregate('空の国', [], 'P')),
+    own('空の国', 1000, null, aggregate('空の国', 'P')),
   ];
   const index = existenceIndexOf(histories, getCalendar('gregorian'));
   const at = (year: number) => recordedChildrenAt(index, fid('P'), timePointYear(year)).map(String);
@@ -389,11 +389,11 @@ describe('存在の差（existenceDiff）', () => {
     expect(existenceDiff(after, before, [fid('U')]).map((d) => [text(d.gained), d.lost.length])).toEqual([['1500-', 0]]);
   });
 
-  it('下位領域が戻る年に、上位領域は再び現れる。そのとき末端地物の記録なら末端地物として現れる', () => {
+  it('下位領域が戻る年に、上位領域も再び存在する', () => {
     const a = leafTile('A', 0, 0, 10, 10, 'P');
     const p = leafTile('P', 0, 0, 10, 10);
     const histories: FeatureHistory[] = [
-      { featureId: fid('P'), series: { entries: [entryOf('P', 1000, [aggregate('P', ['A'])], []), entryOf('P', 1800, [p.feature], p.vertices)] } },
+      { featureId: fid('P'), series: { entries: [entryOf('P', 1000, [aggregate('P')], []), entryOf('P', 1800, [p.feature], p.vertices)] } },
       { featureId: fid('A'), series: { entries: [entryOf('A', 1000, [a.feature], a.vertices, 1500)] } },
     ];
     const before = existenceIndexOf(
@@ -404,7 +404,6 @@ describe('存在の差（existenceDiff）', () => {
     const [u] = existenceDiff(before, after, [fid('P')]);
     expect(text(u!.lost.map((l) => l.interval))).toBe('1500-1800');
     expect(u!.lost[0]!.returnsAt?.year).toBe(1800);
-    expect(u!.lost[0]!.returnsAsLeaf).toBe(true);
     expect(u!.whole).toBe(false);
   });
 
@@ -455,7 +454,7 @@ function recordOf(id: string, plan: RecordPlan): Feature {
   const parentId = parent === undefined ? undefined : fid(parent);
   const attrs = createBasicAttributes(id, 0, 1);
   const tile = leafTile(id, 0, 0, 10, 10, parent);
-  if (plan.kind === 'aggregate') return aggregate(id, [], parent);
+  if (plan.kind === 'aggregate') return aggregate(id, parent);
   if (plan.kind === 'point') return createPointFeature(fid(id), attrs, COLOR, asVertexId(`v-${id}`), parentId === undefined ? {} : { parentId });
   if (plan.kind === 'directDomain' && tile.feature.kind === FEATURE_KIND.Leaf) {
     return createLeafFeature(fid(id), attrs, COLOR, tile.feature.shape, parentId === undefined ? { directDomain: true } : { parentId, directDomain: true });
@@ -512,7 +511,7 @@ describe('入れ替わった系列だけを見る判定（keepsRecordedPresence�
   const leaf = (...entries: FeatureHistory['series']['entries']): FeatureHistory => ({ featureId: fid('A'), series: { entries } });
   const base: FeatureHistory[] = [
     leaf(entryOf('A', 1000, [a.feature], a.vertices, 1500)),
-    { featureId: fid('P'), series: { entries: [entryOf('P', 1000, [aggregate('P', ['A'])], [])] } },
+    { featureId: fid('P'), series: { entries: [entryOf('P', 1000, [aggregate('P')], [])] } },
   ];
   const moved = leafTile('A', 50, 0, 10, 10, 'P');
 
@@ -533,7 +532,7 @@ describe('入れ替わった系列だけを見る判定（keepsRecordedPresence�
       replace(base, leaf(entryOf('A', 1000, [a.feature], a.vertices, 1200), entryOf('A', 1200, [], [], 1500))),
       replace(base, leaf(entryOf('A', 1000, [a.feature], a.vertices, 1400))),
       replace(base, leaf(entryOf('A', 1000, [a.feature], a.vertices, 1200), entryOf('A', 1200, [other.feature], other.vertices, 1500))),
-      replace(base, leaf(entryOf('A', 1000, [aggregate('A', [], 'P')], [], 1500))),
+      replace(base, leaf(entryOf('A', 1000, [aggregate('A', 'P')], [], 1500))),
     ]) expect(keepsRecordedPresence(base, after, calendar)).toBe(false);
   });
 
@@ -653,9 +652,9 @@ describe('単独で存在する地物の区間の覚え（B373）', () => {
   it('直轄領の記録は上位領域の記録が変われば新しい答えを読む', () => {
     const dd = directDomain('D','P',0).feature;
     const child = { featureId: fid('D'), series: { entries: [entryOf('D',1000,[dd],[],2000)] } };
-    const parent = { featureId: fid('P'), series: { entries: [entryOf('P',1000,[aggregate('P',['D'])],[],1500)] } };
+    const parent = { featureId: fid('P'), series: { entries: [entryOf('P',1000,[aggregate('P')],[],1500)] } };
     expect(text(existenceIntervals(existenceIndexOf([child,parent],calendar),fid('D')))).toBe('1000-2000');
-    const later = { ...parent, series: { entries: [entryOf('P',1400,[aggregate('P',['D'])],[],1800)] } };
+    const later = { ...parent, series: { entries: [entryOf('P',1400,[aggregate('P')],[],1800)] } };
     expect(text(existenceIntervals(existenceIndexOf([child,later],calendar),fid('D')))).toBe('1400-2000');
     expect(text(existenceIntervals(existenceIndexOf([child],calendar),fid('D')))).toBe('');
   });

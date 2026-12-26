@@ -144,7 +144,7 @@ describe('まだ計算できない所は断る', () => {
     expect(resolveLeafShape(north.feature.shape, north.store)).toBeUndefined();
     expect(resolveShapePieces(leafShapePieces(north.feature.shape)!, north.store)).toBeUndefined();
     expect(resolveShapePieces(leafShapePieces(south.feature.shape)!, south.store)).toHaveLength(1);
-    const parent = aggregate('N', ['A', 'B']);
+    const parent = aggregate('N');
     const child = (f: Face) => face(String(f.feature.id), f === north ? CIRCLE_60 : box(10, 40, 20, 50), f === north ? 'north' : undefined, undefined, 'N');
     const children = [child(north), child(south)];
     const forest = buildForest([parent, ...children.map((c) => c.feature)]);
@@ -158,7 +158,7 @@ describe('まだ計算できない所は断る', () => {
     const [a, b] = [face('A', CIRCLE_60, 'north', undefined, 'N'), face('B', box(10, 40, 20, 50), undefined, undefined, 'N')];
     const report = checkConsistency({
       histories: [
-        history('N', [{ year: 0, features: [aggregate('N', ['A', 'B'])], vertices: [] }]),
+        history('N', [{ year: 0, features: [aggregate('N')], vertices: [] }]),
         history('A', [{ year: 0, features: [a.feature], vertices: a.vertices }]),
         history('B', [{ year: 0, features: [b.feature], vertices: b.vertices }]),
       ],
@@ -166,7 +166,7 @@ describe('まだ計算できない所は断る', () => {
       baseMap: DEFAULT_BASEMAP,
     }, CAL);
     expect(report.inconsistencies).toEqual([]);
-    const hierarchy = validateHierarchy([aggregate('N', ['A', 'B']), a.feature, b.feature], { vertexStore: storeOf(a, b) });
+    const hierarchy = validateHierarchy([aggregate('N'), a.feature, b.feature], { vertexStore: storeOf(a, b) });
     expect(hierarchy.violations).toEqual([]);
   });
 

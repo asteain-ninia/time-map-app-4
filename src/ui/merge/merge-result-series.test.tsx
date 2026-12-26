@@ -39,6 +39,7 @@ import {
   type Drawn,
 } from './fixtures-merge-result-series';
 import { mergeLaterNotice } from './merge-later-anchors-notice';
+import { childIdsIn } from '../../domain/hierarchy/fixtures-existence';
 
 const one = (...drawn: readonly ReturnType<typeof box>[]): DomainProject =>
   project(drawn.map((d) => hist(String(d.feature.id), [[1800, d]])));
@@ -367,7 +368,7 @@ describe('続きの中で集約地物になる主体（仮決定 33）', () => {
     expect(result?.kind).toBe('aggregate');
     const own = directDomains(next, 2000, 'RES1');
     expect(own).toHaveLength(1);
-    expect(result?.kind === 'aggregate' ? [...result.childIds].map(String).sort() : []).toEqual([own[0], 'X'].sort());
+    expect(childIdsIn(effectiveStateAt(next, timeOf(2000), calendar).features, fid('RES1')).map(String).sort()).toEqual([own[0], 'X'].sort());
     expect(outlines(next, own[0]!)).toEqual(['2000→∞ [0,0 0,10 10,10 20,10 20,0 10,0]']);
     // 結果地物の歴史の錨は、末端地物の間と集約地物の間の 2 本だけ（下位領域の形の変化は、下位領域の記録にある）。
     expect(outlines(next, 'RES1').map((line) => line.split(' ')[0])).toEqual(['1867→2000', '2000→∞']);
@@ -390,7 +391,7 @@ describe('続きの中で集約地物になる主体（仮決定 33）', () => {
       const drawn = box(id, x, w);
       return { ...drawn, feature: { ...drawn.feature, parentId: fid('C') } };
     };
-    const country = { feature: createAggregateFeature(fid('C'), box('C', 0).feature.attributes, box('C', 0).feature.color, [fid('X'), fid('Y')]), vertices: [] };
+    const country = { feature: createAggregateFeature(fid('C'), box('C', 0).feature.attributes, box('C', 0).feature.color), vertices: [] };
     const root = project([
       hist('C', [[1800, box('C', 0)], [2000, country]]),
       hist('D', [[1800, box('D', 10), 1950]]),
@@ -402,8 +403,8 @@ describe('続きの中で集約地物になる主体（仮決定 33）', () => {
     expect(problems(next)).toEqual([]);
     expect(outlines(next, 'RES1').slice(0, 2)).toEqual(['1867→1950 [0,0 0,10 10,10 20,10 20,0 10,0]', '1950→2000 [0,0 0,10 10,10 10,0]']);
     for (const year of [2000, 2300]) {
-      const result = recordAt(next, 'RES1', year)?.feature;
-      expect(result?.kind === 'aggregate' ? result.childIds.map(String).sort() : []).toEqual(['X', 'Y']);
+      expect(recordAt(next, 'RES1', year)?.feature.kind).toBe('aggregate');
+      expect(childIdsIn(effectiveStateAt(next, timeOf(year), calendar).features, fid('RES1')).map(String).sort()).toEqual(['X', 'Y']);
       expect(directDomains(next, year, 'RES1')).toEqual([]);
     }
   });
@@ -413,12 +414,12 @@ describe('続きの中で集約地物になる主体（仮決定 33）', () => {
     const x = box('X', 40);
     const under = { ...x, feature: { ...x.feature, parentId: fid('C') } };
     const { attributes, color } = box('C', 0).feature;
-    const country = (children: readonly string[]) => ({
-      feature: createAggregateFeature(fid('C'), attributes, color, children.map(fid)),
+    const country = () => ({
+      feature: createAggregateFeature(fid('C'), attributes, color),
       vertices: [],
     });
     const root = project([
-      hist('C', [[1800, box('C', 0)], [2000, country(['X'])], [2100, country([])], [2200, country(['X'])]]),
+      hist('C', [[1800, box('C', 0)], [2000, country()], [2100, country()], [2200, country()]]),
       hist('D', [[1800, box('D', 10), 1950]]),
       hist('X', [[2000, under, 2100], [2200, under]]),
     ]);

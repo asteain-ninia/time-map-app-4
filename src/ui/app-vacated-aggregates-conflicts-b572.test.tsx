@@ -47,8 +47,8 @@ afterEach(() => {
 type Tile = ReturnType<typeof leafTile>;
 type History = DomainProject['histories'][number];
 
-const country = (id: string, children: readonly string[], parent?: string): Feature =>
-  withName(aggregate(id, children, parent), `国 ${id}`);
+const country = (id: string, parent?: string): Feature =>
+  withName(aggregate(id, parent), `国 ${id}`);
 const single = (tile: Tile, year: number): History =>
   history(String(tile.feature.id), [{ year, features: [tile.feature], vertices: tile.vertices }]);
 
@@ -64,8 +64,8 @@ function world(shell: Shell, year: number, near: Tile, others: readonly History[
   const b = shell === 'apart' ? leafTile('b', -60, -40, 2, 2) : near;
   const inN: Feature = { ...b.feature, parentId: fid('N') };
   const entries: EntrySpec[] = [
-    ...(shell === 'plain' ? [] : [{ year: 1050, features: [country('N', [])], vertices: [] }]),
-    { year, features: [country('N', ['b'])], vertices: [] },
+    ...(shell === 'plain' ? [] : [{ year: 1050, features: [country('N')], vertices: [] }]),
+    { year, features: [country('N')], vertices: [] },
   ];
   const d = leafTile('d', -60, 40, 5, 5);
   if (d.feature.kind !== FEATURE_KIND.Leaf) throw new Error('末端地物でない');
@@ -75,7 +75,7 @@ function world(shell: Shell, year: number, near: Tile, others: readonly History[
     ...others,
     history('b', [{ year, features: [inN], vertices: b.vertices }]),
     history('N', entries),
-    history('O', [{ year: 900, features: [country('O', [])], vertices: [] }]),
+    history('O', [{ year: 900, features: [country('O')], vertices: [] }]),
     single(leafTile('w', 100, 0, 8, 8), 900),
     ...(shell === 'domain' ? [history('d', [{ year: 1000, end: 1050, features: [domain], vertices: d.vertices }])] : []),
   ];
@@ -200,7 +200,7 @@ const TOOLS: Record<string, ToolCase> = {
   集約地物の移動: {
     world: (shell) => world(shell, 1200, leafTile('b', 32, 2, 4, 4), [
       single(leafTile('a', 0, 0, 10, 10, 'R'), 1000),
-      history('R', [{ year: 1000, features: [country('R', ['a'])], vertices: [] }]),
+      history('R', [{ year: 1000, features: [country('R')], vertices: [] }]),
     ]),
     at: 1200,
     run: async (app) => {
@@ -389,7 +389,7 @@ describe('重なりの解決で、国 N の最後の下位領域 b が消える'
   });
 });
 
-/** b を線・点に置き換える。N の空の歴史の錨と下位領域の一覧はそのまま。 */
+/** b を線・点に置き換える。N の歴史の錨はそのまま。 */
 const asLineOrPoint = (project: DomainProject, kind: 'line' | 'point'): DomainProject => ({
   ...project,
   histories: project.histories.map((h) => {
@@ -497,8 +497,8 @@ describe('国 N の下位領域そのものを、重なり無しで編集する'
         if (h.featureId === fid('b')) return placed(h, undefined);
         if (h.featureId !== fid('N')) return h;
         return history('N', [
-          { year: 900, features: [country('N', [])], vertices: [] },
-          { year: 1000, features: [country('N', [id])], vertices: [] },
+          { year: 900, features: [country('N')], vertices: [] },
+          { year: 1000, features: [country('N')], vertices: [] },
         ]);
       }),
     };
@@ -535,10 +535,10 @@ describe('言い方と範囲', () => {
       histories: [
         ...base.histories.filter((h) => h.featureId !== fid('N')),
         history('N', [
-          { year: 1050, features: [country('N', [], 'R')], vertices: [] },
-          { year: 1200, features: [country('N', ['b'], 'R')], vertices: [] },
+          { year: 1050, features: [country('N', 'R')], vertices: [] },
+          { year: 1200, features: [country('N', 'R')], vertices: [] },
         ]),
-        history('R', [{ year: 1050, features: [country('R', ['N'])], vertices: [] }]),
+        history('R', [{ year: 1050, features: [country('R')], vertices: [] }]),
       ],
     }, move.at);
     const before = rootOf(app);
@@ -559,8 +559,8 @@ describe('言い方と範囲', () => {
         ...base.histories.filter((h) => h.featureId !== fid('N')),
         history('j', [{ year: 900, end: 1000, features: [j.feature], vertices: j.vertices }]),
         history('N', [
-          { year: 900, end: 1000, features: [country('N', ['j'])], vertices: [] },
-          { year: 1200, features: [country('N', ['b'])], vertices: [] },
+          { year: 900, end: 1000, features: [country('N')], vertices: [] },
+          { year: 1200, features: [country('N')], vertices: [] },
         ]),
       ],
     }, move.at);
@@ -576,8 +576,8 @@ describe('言い方と範囲', () => {
     const app = await mount(world('empty', 1200, leafTile('b', 25, -5, 20, 20), [
       single(a, 1200),
       history('R', [
-        { year: 1050, features: [country('R', [])], vertices: [] },
-        { year: 1200, features: [country('R', ['a'])], vertices: [] },
+        { year: 1050, features: [country('R')], vertices: [] },
+        { year: 1200, features: [country('R')], vertices: [] },
       ]),
     ]), 1200);
     await select(app, 'R');
@@ -593,7 +593,7 @@ describe('言い方と範囲', () => {
     const app = await mount(world('empty', 1200, leafTile('b', 30, 10, 5, 5), [
       single(p, 1000),
       single(leafTile('x', -10, 0, 10, 40, 'Q', [p]), 1200),
-      history('Q', [{ year: 1200, features: [country('Q', ['x'])], vertices: [] }]),
+      history('Q', [{ year: 1200, features: [country('Q')], vertices: [] }]),
     ]), 1200);
     // 地図では描かれている地物が選ばれるので、国 Q の下位領域 x を押せる深さにする。
     act(() => app.store.getState().setGlobalDepth(1));
@@ -609,8 +609,8 @@ describe('言い方と範囲', () => {
     const a = leafTile('a', 0, 0, 10, 10, 'P');
     return world('empty', year, b, [
       single(a, 1000), single(leafTile('a2', 10, 0, 10, 10, 'Q', [a]), 1000),
-      history('P', [{ year: 1000, features: [country('P', ['a'])], vertices: [] }]),
-      history('Q', [{ year: 1000, features: [country('Q', ['a2'])], vertices: [] }]),
+      history('P', [{ year: 1000, features: [country('P')], vertices: [] }]),
+      history('Q', [{ year: 1000, features: [country('Q')], vertices: [] }]),
       ...others,
     ]);
   };

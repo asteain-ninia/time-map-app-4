@@ -1,6 +1,6 @@
 // 右サイドバーの「輪郭」の行（FR-07）。［一周の輪郭に変換］と［反対側にする］を App の画面から押して、確定・ほかの歴史の
 // 錨・隣の面・元に戻す・不整合の検査まで見る。
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 
@@ -213,14 +213,21 @@ describe('［反対側にする］', () => {
     expect(saved(domainOf(app))).toBe(before);
   });
 
-  it('反対側にほかの面があれば、重なりの解決を聞く。やめれば変えない', async () => {
+  it('反対側にほかの面があれば、残す面を聞く。やめると変えず、残す面を選ぶと重なりを除いて入れ替える', async () => {
     const other = hist('B', [{ year: 1000, features: [leafOf('B', ['b0', 'b1', 'b2'])], vertices: verts([['b0', 0, 0], ['b1', 20, 0], ['b2', 10, -20]]) }]);
     const app = await open(cap([other]));
     const before = domainOf(app);
     await app.click('outline-flip');
-    expect(app.has('conflict-dialog')).toBe(true);
     await app.click('conflict-cancel');
-    expect(app.has('conflict-dialog')).toBe(false);
     expect(domainOf(app)).toBe(before);
+
+    await app.click('outline-flip');
+    await app.click(within(screen.getByTestId('conflict-dialog')).getAllByTestId(/^policy-.*-B$/)[0]!.dataset.testid!);
+    await app.click('conflict-apply');
+    await vi.waitFor(() => expect(app.has('conflict-dialog')).toBe(false));
+    expect(ringsAt(domainOf(app), 1000).map((r) => [r.kind, r.circlingSide])).toEqual([['territory', POLE_SIDE.South], ['hole', undefined]]);
+    const neighbour = featureByIdAt(domainOf(app), timePointYear(1000), fid('B'));
+    expect(neighbour?.kind === FEATURE_KIND.Leaf && neighbour.shape.rings.map((r) => r.vertexIds)).toEqual([['b0', 'b1', 'b2']]);
+    expectClean(domainOf(app));
   });
 });

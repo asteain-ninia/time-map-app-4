@@ -31,10 +31,8 @@ import {
 import { deriveAnchorId } from '../anchor-id';
 import type { Feature } from '../feature';
 import {
-  FEATURE_KIND,
   pruneVertexStore,
   referencedVertexIds,
-  withAggregateChildIds,
   withVanishedParentDetached,
 } from '../feature';
 import {
@@ -47,14 +45,11 @@ import {
   recordsWithVanishedParent,
   scrubReferences,
 } from '../affiliation/vanished-references';
-import { syncAggregateChildIds } from '../affiliation/interval-edit';
-import { buildForest, directChildIds } from '../hierarchy/forest';
-import { HIERARCHY_VIOLATION } from '../hierarchy/validate';
 import { materializeDirectDomainOverTime } from '../promotion';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
-import { sameStringList, type FeatureId, type VertexId } from '../ids';
+import { type FeatureId, type VertexId } from '../ids';
 import { samePointAcrossSeam } from '../geo/seam';
 import { quantizedEqual } from '../geometry/index';
 import { createVertex, getVertex, type Vertex } from '../vertex';
@@ -79,8 +74,6 @@ export const REPAIR_OPTION = {
   DetachToTopLevel: 'detach-to-top-level',
   /** ツリー位相不整合 → 当該地物を除外する。 */
   DropTopologyFeature: 'drop-topology-feature',
-  /** 集約の childIds と parentId の乖離 → childIds を parentId から再構築する。 */
-  ReconcileChildIds: 'reconcile-child-ids',
   /** 形状保持規則違反 → 当該地物を除外する。 */
   DropShapeRoleFeature: 'drop-shape-role-feature',
   /**
@@ -157,8 +150,6 @@ const LABELS: Readonly<Record<RepairOptionId, string>> = {
     PERSISTENCE_MESSAGES.repairDropFeatureWithMissingVertex,
   [REPAIR_OPTION.DetachToTopLevel]: PERSISTENCE_MESSAGES.repairDetachToTopLevel,
   [REPAIR_OPTION.DropTopologyFeature]: PERSISTENCE_MESSAGES.repairDropTopologyFeature,
-  [REPAIR_OPTION.ReconcileChildIds]:
-    PERSISTENCE_MESSAGES.repairReconcileChildIds,
   [REPAIR_OPTION.DropShapeRoleFeature]: PERSISTENCE_MESSAGES.repairDropShapeRoleFeature,
   [REPAIR_OPTION.MaterializeDirectDomain]:
     PERSISTENCE_MESSAGES.repairMaterializeDirectDomain,
@@ -198,19 +189,8 @@ export function repairOptionsFor(inc: Inconsistency): RepairOption[] {
     case INCONSISTENCY.MissingVertexReference:
       return [opt(REPAIR_OPTION.DropFeatureWithMissingVertex)];
     case INCONSISTENCY.TreeTopology:
-      // A childIds⇔parentId divergence is repaired by REBUILDING childIds from the
-      // authoritative parent relation (the source of truth the whole hierarchy /
-      // shape path reads). Detach / drop are still offered as fallbacks. Other
-      // topology sub-causes (cycle / dangling-parent / top-level-flag) keep the
-      // original detach / drop options only. dangling-parent は、指す上位領域がどの年にも存在しない
-      // 形だけになった（その年だけ存在しない形は食い違いでない。B191）ので、全部の年で最上位にする。
-      if (inc.detail === HIERARCHY_VIOLATION.ChildParentMismatch) {
-        return [
-          opt(REPAIR_OPTION.ReconcileChildIds),
-          opt(REPAIR_OPTION.DetachToTopLevel),
-          opt(REPAIR_OPTION.DropTopologyFeature),
-        ];
-      }
+      // dangling-parent は、指す上位領域がどの年にも存在しない形だけになった（その年だけ存在しない形は食い違いで
+      // ない。B191）ので、全部の年で最上位にする。
       // どの年にも存在しない直轄領は、そのまま残すのを既定にする（記録を消さない）。最上位にする方法は出さない
       // （直轄領は上位領域の土地の残りで、最上位の直轄領は無い）。
       if (inc.detail === NEVER_EXISTS_DETAIL.DirectDomain) {
@@ -336,12 +316,9 @@ function dropFeatures(project: DomainProject, ids: readonly FeatureId[]): Domain
       series: {
         entries: h.series.entries.map((e) => {
           const before = e.anchor.snapshot;
-          // Remove the targets AND scrub them from every SURVIVOR's references in BOTH
-          // directions (教訓5.21): clear a parentId that points at a dropped feature
-          // (else a dangling 上位領域参照 remains) AND drop the id from any aggregate's
-          // childIds (else a dangling 下位領域参照 — the bug this repair previously
-          // manufactured). Removing the feature alone left both kinds of dangling
-          // reference behind, so the repaired project still failed validation.
+          // Remove the targets AND scrub them from every SURVIVOR's references (教訓5.21):
+          // clear a parentId that points at a dropped feature, else a dangling 上位領域参照
+          // remains and the repaired project still fails validation.
           const kept = before.features.filter((f) => !drop.has(f.id));
           // 地物を除いた錨では、除いた地物だけが引いていた頂点の体も一緒に除く（B40。削除と同じ
           // 規則）。地物を除いていない錨の表には触らない。
@@ -365,64 +342,14 @@ function dropFeatures(project: DomainProject, ids: readonly FeatureId[]): Domain
 }
 
 /**
- * Rebuild every aggregate's `childIds` from the authoritative parent relation so
- * the two encodings agree (FR-34 / U08 単一真実源). parentId is the source of truth the
- * whole hierarchy / shape path reads; childIds is the redundant view, so reconciling
- * means regenerating the view — never the other way (which could resurrect a child the
- * parent path already dropped). Pure.
- *
- * **時刻ごとに揃える**（増分 7 の手直し 2 回目 / バグ狩り §3）: 子が自分の系列を持つ
- * 集約地物（連邦化で束ねた・外から移した子）の子は、集約地物の錨の中には居ない。錨 1 枚
- * だけで子を数え直すと子の並びが空になり、時刻ごとの検査では食い違いが残ったまま
- * （修復しても「解消できなかった」）になっていた。自分の系列を持つ集約地物は、時刻ごとの
- * 実際の所属で揃える（`syncAggregateChildIds`。区間の途中で子が出入りすれば錨を割る）。
- * 自分の歴史を持たない集約地物（揃っていない記録で、ほかの地物の歴史の錨の中に書かれたもの）だけは、その錨の
- * 中で揃える。修復のダイアログでは置き場の行が先に揃えるので、この枝は、揃っていない記録を直接渡したとき
- * （保存と読み込みの探索の性質テスト）にだけ働く。
- */
-function reconcileChildIds(project: DomainProject, calendar: Calendar): DomainProject {
-  const owners = new Set<FeatureId>(project.histories.map((h) => h.featureId));
-  const perSnapshot = mapSnapshotFeatures(project, (features) => {
-    const forest = buildForest(features);
-    return features.map((f) => {
-      if (f.kind !== FEATURE_KIND.Aggregate || owners.has(f.id)) return f;
-      const derived = directChildIds(forest, f.id);
-      if (sameStringList(f.childIds, derived)) return f;
-      return withAggregateChildIds(f, [...derived]);
-    });
-  });
-  const aggregateOwners: FeatureId[] = [];
-  for (const h of perSnapshot.histories) {
-    const isAggregate = h.series.entries.some((e) =>
-      e.anchor.snapshot.features.some((f) => f.id === h.featureId && f.kind === FEATURE_KIND.Aggregate),
-    );
-    if (isAggregate) aggregateOwners.push(h.featureId);
-  }
-  return {
-    ...perSnapshot,
-    histories: syncAggregateChildIds(perSnapshot.histories, aggregateOwners, calendar),
-  };
-}
-
-/**
- * 対象の地物を全部の年で最上位にする（どの錨でも親参照を外す）。**親の側の子の並びからも、全部の錨で
- * 対象を外す**（2026-11-08 の 3 回目のバグ狩り 1-2）。親参照だけを外していたので、行の食い違いが
- * 直らず、もとは揃っていた年に「子の並びに載っているのに親を指していない」食い違いができていた。
- * 対象はどの年にも親を持たなくなるので、どの子の並びにも載らないのが正しい形で、時刻で割る必要は無い
- * （どの錨に書かれた子の並びも同じに扱える）。子の並びが空になる
- * 集約地物が出れば、再検証が新しい不整合として拾い、板は別の方法を選ばせる。純粋。
+ * 対象の地物を全部の年で最上位にする（どの錨でも親参照を外す）。対象が抜けて下位領域の居なくなる集約地物が出れば、
+ * 再検証が新しい不整合として拾い、修復のダイアログは別の方法を選ばせる。純粋。
  */
 function detachToTopLevel(project: DomainProject, ids: readonly FeatureId[]): DomainProject {
   const detach = new Set<FeatureId>(ids);
   return mapSnapshotFeatures(project, (features) =>
-    features.map((f) => {
-      // 全部の年で最上位にするので、直轄領ならもう直轄領ではない（印も外す。B349 と同じ 1 本）。
-      let next = detach.has(f.id) ? withVanishedParentDetached(f) : f;
-      if (next.kind === FEATURE_KIND.Aggregate && next.childIds.some((c) => detach.has(c))) {
-        next = withAggregateChildIds(next, next.childIds.filter((c) => !detach.has(c)));
-      }
-      return next;
-    }),
+    // 全部の年で最上位にするので、直轄領ならもう直轄領ではない（印も外す。B349 と同じ 1 本）。
+    features.map((f) => (detach.has(f.id) ? withVanishedParentDetached(f) : f)),
   );
 }
 
@@ -706,7 +633,7 @@ function dropOneOfPair(project: DomainProject, ids: readonly FeatureId[]): Domai
 //
 // SINGLE SOURCE OF TRUTH (教訓 5.29): the 直轄領 geometry is built by the promotion unit's
 // buildDirectDomainForLeaf (resolveLeafShape + 子の和 + seam 整列 差分 + buildDirectDomainShape)
-// and the leaf→aggregate transition by promoteFeature — this module re-implements NO boolean
+// and the leaf→aggregate transition by toShapelessAggregate — this module re-implements NO boolean
 // ops / no geometry.
 //
 // ID SAFETY (最重要, 教訓 5.37 / 5.20): every minted id (直轄領 feature/vertex/ring) comes from
@@ -812,7 +739,7 @@ export const AUTO_APPLY_REPAIR_OPTIONS: ReadonlySet<RepairOptionId> = new Set<Re
 
 /**
  * 系列の持ち主ではない地物を、その地物ごとの系列へ移す（B58）。**どの行に当てても、全部の系列を 1 度に
- * 揃える**（子の並びを揃える修復と同じく、プロジェクト全体に効く）。行ごとに写し元を絞ると、先に当てた行で
+ * 揃える**（プロジェクト全体に効く）。行ごとに写し元を絞ると、先に当てた行で
  * 捨てる記録が、後の行で起こす地物の錨に隠れて増えうる。本体は揃える関数 1 本（`liftRecordsToOwnSeries`）。
  * 純粋。
  */
@@ -1024,8 +951,6 @@ export function applyRepair(
       return project; // 記録を変えない（読み込みの流れが、この行を残したまま開く）。
     case REPAIR_OPTION.DetachToTopLevel:
       return detachToTopLevel(project, inc.featureIds);
-    case REPAIR_OPTION.ReconcileChildIds:
-      return reconcileChildIds(project, calendar);
     case REPAIR_OPTION.DropOverlappingFeature:
       return dropOneOfPair(project, inc.featureIds);
     case REPAIR_OPTION.NormalizeSeries:

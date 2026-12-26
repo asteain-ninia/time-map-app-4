@@ -13,7 +13,7 @@ import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import { createAggregateFeature, createLeafFeature, type Feature } from '../feature';
 import { wrapLonDeg } from '../geo/index';
-import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
+import { asFeatureId, asRingId, asVertexId } from '../ids';
 import { createHoleRing, createShape, createTerritoryRing, type Ring } from '../ring';
 import { createVertex, createVertexStore, type Vertex, type VertexStore } from '../vertex';
 
@@ -72,16 +72,11 @@ function scene(leaves: readonly LeafSpec[], aggs: readonly AggSpec[], order: 'ag
       k.parent === undefined ? {} : { parentId: asFeatureId(k.parent) },
     );
   });
-  const childrenOf = (id: string): FeatureId[] => [
-    ...leaves.filter((k) => k.parent === id).map((k) => asFeatureId(k.id)),
-    ...aggs.filter((a) => a.parent === id).map((a) => asFeatureId(a.id)),
-  ];
   const aggFeatures: Feature[] = aggs.map((a) =>
     createAggregateFeature(
       asFeatureId(a.id),
       createBasicAttributes(a.id, 0, 0),
       COLOR,
-      childrenOf(a.id),
       a.parent === undefined ? {} : { parentId: asFeatureId(a.parent) },
     ),
   );
@@ -470,11 +465,14 @@ describe('B226: 追加の控えの上限と形以外の検査', () => {
       expect(validateHierarchy(s.features, { vertexStore: s.store, aggregateShapeMemo: memo }).ok).toBe(true);
     }
     const s = make(0);
-    const features = s.features.map((f) => f.kind === 'aggregate' ? { ...f, childIds: [asFeatureId('a')] } : f);
+    const lost = createAggregateFeature(asFeatureId('lost'), createBasicAttributes('lost', 0, 0), COLOR, {
+      parentId: asFeatureId('gone'),
+    });
+    const features = [...s.features, lost];
     const result = validateHierarchy(features, { vertexStore: s.store, aggregateShapeMemo: memo });
     expect(memo.hits).toBe(1);
     expect(result).toEqual(validateHierarchy(features, { vertexStore: s.store }));
-    expect(result.violations).toContainEqual({ kind: HIERARCHY_VIOLATION.ChildParentMismatch, featureIds: [asFeatureId('p'), asFeatureId('b')] });
+    expect(result.violations).toContainEqual({ kind: HIERARCHY_VIOLATION.DanglingParent, featureIds: [asFeatureId('lost')] });
   });
 
   it('多くの集約地物が面を替えても、古い控えを際限なく残さない', () => {

@@ -94,7 +94,7 @@ function root(): DomainRoot {
         featureId: P,
         series: {
           entries: [
-            entry('P', [createAggregateFeature(P, createBasicAttributes('P', 1000, 1000), COLOR, [D])], [], 1000, 2500),
+            entry('P', [createAggregateFeature(P, createBasicAttributes('P', 1000, 1000), COLOR)], [], 1000, 2500),
             entry('P', [p.feature], p.vertices, 2500, null),
           ],
         },

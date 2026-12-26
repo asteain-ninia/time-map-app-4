@@ -184,7 +184,7 @@ describe('世界を一周する輪郭の結合', () => {
     const domain = face('D', circle(60, N), box(10, 70, 20, 80), { parent: 'P', directDomain: true });
     const b = face('B', box(0, 40, 120, 60));
     const root = merge(project([
-      hist('P', [{ year: 1000, features: [aggOf('P', ['C', 'D'])], vertices: [] }]),
+      hist('P', [{ year: 1000, features: [aggOf('P')], vertices: [] }]),
       oneYear(child), oneYear(domain), oneYear(b),
     ]), ['P', 'B']);
     expect(featureByIdAt(root, Y(1000), F('B'))?.parentId).toBe(F('RES'));
@@ -198,9 +198,9 @@ describe('世界を一周する輪郭の結合', () => {
     const b = face('B', box(0, 40, 120, 60), undefined, { parent: 'Q', directDomain: true });
     const other = face('E', box(0, 20, 120, 40), undefined, { parent: 'Q' });
     const root = merge(project([
-      hist('Q', [{ year: 1000, features: [aggOf('Q', ['E', 'B'])], vertices: [] }]),
+      hist('Q', [{ year: 1000, features: [aggOf('Q')], vertices: [] }]),
       oneYear(other),
-      hist('P', [{ year: 1000, features: [aggOf('P', ['C', 'D'])], vertices: [] }]),
+      hist('P', [{ year: 1000, features: [aggOf('P')], vertices: [] }]),
       oneYear(child), oneYear(domain), oneYear(b),
     ]), ['P', 'Q']);
     const domains = featuresAt(root, Y(1000)).filter((f) => f.kind === FEATURE_KIND.Leaf && f.directDomain === true);

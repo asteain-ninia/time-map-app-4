@@ -66,7 +66,7 @@ describe('B592: 説明は、巻き取る部分の外の、確定の列のすぐ�
   function world(): readonly Feature[] {
     const a = leafTile('a', 0, 0, 10, 10, 'agg');
     const lone = leafTile('lone', 40, 0, 10, 10);
-    return [aggregate('agg', ['a']), a.feature, lone.feature];
+    return [aggregate('agg'), a.feature, lone.feature];
   }
 
   it('選ぶ部分は巻き取る部分の中、説明・断り・確定の列はその後ろに並ぶ', () => {

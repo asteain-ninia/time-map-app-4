@@ -81,7 +81,7 @@ function fid(id: string): FeatureId {
 }
 
 /** 層の検査で子が指す集約地物 G（同じ年に居る上位領域）。 */
-const aggregateG = createAggregateFeature(fid('G'), createBasicAttributes('G', 0, 0), color, [fid('CHILD'), fid('S1'), fid('S2')]);
+const aggregateG = createAggregateFeature(fid('G'), createBasicAttributes('G', 0, 0), color);
 
 /** Undirected neighbour test over the built graph. */
 function adjacent(features: readonly Feature[], a: string, b: string): boolean {
@@ -136,7 +136,6 @@ describe('buildAdjacencyFromLeaves — shared-vertex co-citation (FR-101)', () =
       fid('G'),
       createBasicAttributes('G', 0, 0),
       color,
-      [fid('L')],
     );
     const g = buildAdjacencyFromLeaves([l, point, line, agg]);
     // Only the leaf is a node; the point/line sharing its vertices raise no edge.
@@ -326,7 +325,7 @@ describe('B177: 前後で末端地物の集合が等しいときの差分', () =
     let state=8185;
     const rnd=()=>((state=(Math.imul(state,1664525)+1013904223)>>>0)/4294967296);
     const make=(id:string)=>leaf(id,Array.from({length:3+Math.floor(rnd()*7)},()=>`v${String(Math.floor(rnd()*22))}`),[undefined,'G','H'][Math.floor(rnd()*3)]);
-    const aggH=createAggregateFeature(fid('H'),createBasicAttributes('H',0,0),color,[]);
+    const aggH=createAggregateFeature(fid('H'),createBasicAttributes('H',0,0),color);
     for(let run=0;run<1000;run++){
       const base=Array.from({length:5+Math.floor(rnd()*25)},(_,i)=>make(`f${String(i)}`));
       const changed=base.map(f=>rnd()<0.35?make(String(f.id)):f);

@@ -172,7 +172,7 @@ describe('分け残し（直轄領）はデータの印で見分ける（所有�
   it('分け残しが集約へ変わったら印は落ちる（集約は分け残しではない）', () => {
     const { features, ddId } = bornDirectDomain();
     const dd = features.find((f) => f.id === ddId)!;
-    const asAggregate = toShapelessAggregate(dd, [asFeatureId('child')]);
+    const asAggregate = toShapelessAggregate(dd);
     expect(asAggregate.directDomain).toBeUndefined();
     expect(isDirectDomainLeaf(asAggregate)).toBe(false);
   });

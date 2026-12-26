@@ -11,8 +11,7 @@
 // Nothing here mutates its inputs; everything is derived from the plain feature
 // set passed in. We never add a new domain type (spec §依存: U03 の型を入力に取る).
 
-import type { AggregateFeature, Feature } from '../feature';
-import { FEATURE_KIND } from '../feature';
+import type { Feature } from '../feature';
 import type { FeatureId } from '../ids';
 
 import { effectiveParentId } from './effective-parent';
@@ -39,8 +38,7 @@ export interface Forest {
  * Parent links are read through {@link effectiveParentId}: a `parentId` that does
  * not resolve to a feature of this slice is "no parent" (その年に存在しない上位領域は
  * 最上位と読む。B191。どの年にも居ない壊れた参照を言うのは検査の仕事). Children are
- * derived solely from parent links so the relation is consistent regardless of any
- * (ignored) aggregate `childIds` drift —単一真実源.
+ * derived solely from parent links (単一真実源。集約地物は下位領域の一覧を持たない).
  */
 export function buildForest(features: readonly Feature[]): Forest {
   const byId = new Map<FeatureId, Feature>();
@@ -91,20 +89,6 @@ export function directChildIds(forest: Forest, id: FeatureId): readonly FeatureI
  */
 export function hasChildren(forest: Forest, id: FeatureId): boolean {
   return directChildIds(forest, id).length > 0;
-}
-
-export const HIERARCHY_ROLE = {
-  /** No sub-regions: a terminal feature that owns its own shape. */
-  Leaf: 'leaf',
-  /** Has sub-regions: an aggregate whose shape is the union of children. */
-  Aggregate: 'aggregate',
-} as const;
-
-export type HierarchyRole = (typeof HIERARCHY_ROLE)[keyof typeof HIERARCHY_ROLE];
-
-/** Role from result state (下位領域の有無), NOT from the declared `kind`. */
-export function hierarchyRole(forest: Forest, id: FeatureId): HierarchyRole {
-  return hasChildren(forest, id) ? HIERARCHY_ROLE.Aggregate : HIERARCHY_ROLE.Leaf;
 }
 
 // --- cycle-safe parent-chain walk (教訓5.28) --------------------------------
@@ -185,9 +169,4 @@ export function descendantIds(forest: Forest, id: FeatureId): FeatureId[] {
 /** `id` の下の、下位領域を持たない地物の全部（末端まで。`id` 自身は含まない）。 */
 export function leafDescendantIds(forest: Forest, id: FeatureId): FeatureId[] {
   return descendantIds(forest, id).filter((d) => !hasChildren(forest, d));
-}
-
-/** Narrow a feature to the aggregate variant by declared `kind` (helper). */
-export function asAggregate(feature: Feature): AggregateFeature | undefined {
-  return feature.kind === FEATURE_KIND.Aggregate ? feature : undefined;
 }

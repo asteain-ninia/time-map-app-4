@@ -64,7 +64,7 @@ function fixture(direct=false,gap=false):Root{
     series('A',a),series('B',b),gap?history('T',years.map((year,i)=>({year,...(i===2?{}:{end:year+100}),features:[named(t.feature,'T@'+year)],vertices:t.vertices}))):series('T',t),
     direct?history('P1',years.map(year=>({year,features:[{...named(p1.feature,'P@'+year+' 直轄領'),directDomain:true}],vertices:p1.vertices}))):series('P1',p1),
     series('P2',p2),
-    history('P',years.map(year=>({year,features:[named(aggregate('P',['P1','P2']),'P@'+year)],vertices:[]}))),
+    history('P',years.map(year=>({year,features:[named(aggregate('P'),'P@'+year)],vertices:[]}))),
     history('OB',[{year:1000,end:1200,features:[named(ob.feature,'OB')],vertices:ob.vertices}]),
     history('OC',[
       {year:1000,features:[named(oc.feature,'OC')],vertices:oc.vertices},
@@ -72,13 +72,6 @@ function fixture(direct=false,gap=false):Root{
     ]),
     series('W',watch),series('W2',watch2),
   ]};
-}
-function noChildren(value:unknown):unknown {
-  if(Array.isArray(value))return value.map(noChildren);
-  if(value!==null&&typeof value==='object'){
-    return Object.fromEntries(Object.entries(value).filter(([key])=>key!=='childIds').map(([key,v])=>[key,noChildren(v)]));
-  }
-  return value;
 }
 function changePaths(a:unknown,b:unknown,key=''):string[]{
   if(Object.is(a,b))return [];
@@ -371,7 +364,6 @@ async function runSequence(seed:number,ops:readonly Op[],direct=false,resident=f
   expect(checkConsistency(root(app),cal).inconsistencies).toEqual([]);
   const membership=new Map(Object.entries(regions));
   const done:Kind[]=[];
-  const childOnly:string[]=[];
   const snapshots=[recorded(root(app))];
   let lastSaved:Extract<LoadResponse,{ok:true}>|undefined;
   let declines=0,noops=0,resolutions=0,conflictRounds=0,noopRounds=0;
@@ -406,12 +398,7 @@ async function runSequence(seed:number,ops:readonly Op[],direct=false,resident=f
       for(const h of before.histories){
         if(membership.get(h.featureId)===region)continue;
         const current=after.histories.find(a=>a.featureId===h.featureId);
-        const paths=changePaths(h,current);
-        // childIds の一覧だけは別班の変更対象なので、別に報告して他の差分と混同しない。
-        if(paths.length>0&&changePaths(noChildren(h),noChildren(current)).length===0){
-          childOnly.push(seed+':'+i+':'+h.featureId);continue;
-        }
-        expect(paths,'unrelated '+h.featureId).toEqual([]);
+        expect(changePaths(h,current),'unrelated '+h.featureId).toEqual([]);
       }
       await roundTrip(app,before,after);
       lastSaved=await saveZip(app,zip,after);
@@ -435,7 +422,7 @@ async function runSequence(seed:number,ops:readonly Op[],direct=false,resident=f
     expect(app.text('app-can-redo')).toBe('0');
     if(lastSaved!==undefined)await reopen(app,lastSaved,snapshots.at(-1)!);
   }
-  return {done,childOnly,attempted:ops.length,saves:zip.count,declines,noops,resolutions,conflictRounds,noopRounds,refusals,resident,gap};
+  return {done,attempted:ops.length,saves:zip.count,declines,noops,resolutions,conflictRounds,noopRounds,refusals,resident,gap};
 }
 // First known sequence, then fixed-seed operation/argument permutations.
 describe('Q102 実Appの5〜10手の混在列',()=>{
@@ -484,7 +471,7 @@ function extendedOperations(seed:number):Op[]{
   });
 }
 describe('Q102 反証と追加の境界例',()=>{
-  it('比較は別の地物の名前・頂点・開始年・錨の消失を拾い、childIdsだけを明示して分けられる',()=>{
+  it('比較は別の地物の名前・頂点・開始年・錨の消失を拾う',()=>{
     const manifest=recorded(fixture());
     const old=manifest.histories.find(h=>h.featureId==='W')!;
     const changed=structuredClone(old);
@@ -495,14 +482,6 @@ describe('Q102 反証と追加の境界例',()=>{
       '/entries/0/start/year','/entries/1/anchor/snapshot/features/0/attributes/name','/entries/2/anchor/snapshot/vertices/0/coordinate/lon',
     ]);
     expect(changePaths(old,undefined)).toEqual(['/']);
-    const parent=manifest.histories.find(h=>h.featureId==='P')!;
-    const copy=structuredClone(parent),feature=copy.entries[0]!.anchor.snapshot.features[0]!;
-    if(feature.kind!=='aggregate')throw Error('fixture parent not aggregate');
-    feature.childIds.reverse();
-    expect(changePaths(parent,copy).length).toBeGreaterThan(0);
-    expect(changePaths(noChildren(parent),noChildren(copy))).toEqual([]);
-    feature.attributes.name='unexpected';
-    expect(changePaths(noChildren(parent),noChildren(copy))).toContain('/entries/0/anchor/snapshot/features/0/attributes/name');
   });
 
   it('重なりを解決した結果の錨編集が無変更のときは履歴・記録を増やさない（探索種10258の2手）',async()=>{

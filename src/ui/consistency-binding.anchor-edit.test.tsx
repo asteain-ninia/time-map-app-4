@@ -31,15 +31,15 @@ interface Rec extends OptionalCommonFields {
   readonly name?: string;
   readonly color?: typeof color;
   readonly corners?: readonly Corner[];
-  readonly children?: readonly string[];
+  readonly aggregate?: true;
 }
 
 function history(id: string, records: readonly Rec[]): DomainRoot['histories'][number] {
   const entries: AnchorEntry[] = records.map((r) => {
-    const { year, end, name = id, color: c = color, corners = [], children, ...optional } = r;
+    const { year, end, name = id, color: c = color, corners = [], aggregate, ...optional } = r;
     const attrs = createBasicAttributes(name, 0, 9999);
-    const feature: Feature = children !== undefined
-      ? createAggregateFeature(asFeatureId(id), attrs, c, children.map(asFeatureId), optional)
+    const feature: Feature = aggregate === true
+      ? createAggregateFeature(asFeatureId(id), attrs, c, optional)
       : createLeafFeature(asFeatureId(id), attrs, c, createShape([
           createTerritoryRing(asRingId(`${id}-r`), corners.map(([v]) => asVertexId(v))),
         ]), optional);
@@ -141,7 +141,7 @@ describe('錨編集: 名前・色など', () => {
 
   it('上位領域の名前を写すと、直轄領の名前は選んだ錨の期間だけ付いて行く', () => {
     const withDirect = rootOf(
-      history('p', [{ year: 1000, name: '甲', children: ['d'] }, { year: 1300, name: '乙', children: ['d'] }, { year: 1500, name: '乙', children: ['d'] }]),
+      history('p', [{ year: 1000, name: '甲', aggregate: true }, { year: 1300, name: '乙', aggregate: true }, { year: 1500, name: '乙', aggregate: true }]),
       history('d', [
         { year: 1000, name: '甲 直轄領', corners: small, parentId: asFeatureId('p'), directDomain: true },
         { year: 1300, name: '乙 直轄領', corners: small, parentId: asFeatureId('p'), directDomain: true },
@@ -156,7 +156,7 @@ describe('錨編集: 名前・色など', () => {
   it('直轄領の名前を写しても、ほかの錨へ名前と印を運ばない', () => {
     const p = asFeatureId('p');
     const withDirect = rootOf(
-      history('p', [{ year: 1000, name: '甲', children: ['d'] }]),
+      history('p', [{ year: 1000, name: '甲', aggregate: true }]),
       history('d', [
         { year: 1000, name: '王領', corners: small, parentId: p, directDomain: true, directDomainNamedByUser: true },
         { year: 1300, name: '甲 直轄領', corners: small, parentId: p, directDomain: true },
@@ -241,7 +241,7 @@ describe('錨編集: 形', () => {
 
   it('集約地物には形の行が無く、集約地物だった錨の形は写せない', () => {
     const root = rootOf(
-      history('p', [{ year: 1000, children: ['k'] }, { year: 1300, corners: large }]),
+      history('p', [{ year: 1000, aggregate: true }, { year: 1300, corners: large }]),
       history('k', [{ year: 1000, corners: small, parentId: asFeatureId('p'), end: 1300 }]),
     );
     const series = root.histories[0]!.series;
@@ -256,7 +256,7 @@ describe('錨編集: 上位領域が終わった後の年の直轄領', () => {
   it('選んだ錨だけがふつうの地物になり、より新しい錨の記録は変わらない', () => {
     const p = asFeatureId('p');
     const root = rootOf(
-      history('p', [{ year: 1000, end: 1200, children: ['d'] }]),
+      history('p', [{ year: 1000, end: 1200, aggregate: true }]),
       history('d', [
         { year: 1000, name: 'p 直轄領', corners: small, parentId: p, directDomain: true },
         { year: 1300, name: '乙', corners: small, parentId: p, directDomain: true, directDomainNamedByUser: true },
@@ -285,8 +285,8 @@ describe('錨編集: 上位領域', () => {
     ]),
     history('k', [{ year: 1000, corners: other, parentId: p }]),
     history('l', [{ year: 1000, corners: third, parentId: q }]),
-    history('p', [{ year: 1000, children: ['x', 'k'] }, { year: 1300, children: ['k'] }, { year: 1700, children: ['x', 'k'] }]),
-    history('q', [{ year: 1000, children: ['l'] }, { year: 1300, children: ['l', 'x'] }, { year: 1700, children: ['l'] }].map((r) => ({ ...r, ...qRecord }))),
+    history('p', [{ year: 1000, aggregate: true }, { year: 1300, aggregate: true }, { year: 1700, aggregate: true }]),
+    history('q', [1000, 1300, 1700].map((year) => ({ year, aggregate: true as const, ...qRecord }))),
   );
 
   it('選んだ錨の期間だけ上位領域が変わり、錨は残る', () => {
@@ -311,7 +311,7 @@ describe('錨編集: 上位領域', () => {
     const root = rootOf(
       history('x', [{ year: 1000, corners: small }, { year: 1300, corners: small, parentId: p }]),
       history('k', [{ year: 1000, corners: other, parentId: p }]),
-      history('p', [{ year: 1000, children: ['k'] }, { year: 1300, children: ['k', 'x'] }]),
+      history('p', [{ year: 1000, aggregate: true }, { year: 1300, aggregate: true }]),
     );
     const after = committed(edit(root, 'x', 1300, { parent: 'older', name: 'older' }));
     expect(parentsOf(after, 'x')).toEqual([undefined, undefined]);
@@ -322,7 +322,7 @@ describe('錨編集: 上位領域', () => {
     const root = rootOf(
       history('x', [{ year: 1000, corners: small }, { year: 1300, corners: small, parentId: p }]),
       history('k', [{ year: 1300, corners: other, parentId: p }]),
-      history('p', [{ year: 1300, children: ['x', 'k'] }]),
+      history('p', [{ year: 1300, aggregate: true }]),
     );
     const result = edit(root, 'x', 1000, { parent: 'newer' });
     expect(result.status).toBe(PROCESS_STATUS.Rejected);
@@ -334,7 +334,7 @@ describe('錨編集: 上位領域', () => {
     const inside: readonly Corner[] = [['i1', 2, 2], ['i2', 6, 2], ['i3', 6, 6], ['i4', 2, 6]];
     const root = rootOf(
       history('x', [{ year: 1000, corners: inside, parentId: p }, { year: 1300, corners: small2 }, { year: 1500, corners: small2, name: 'y' }]),
-      history('p', [{ year: 1000, children: ['x', 'd'] }, { year: 1300, corners: large }]),
+      history('p', [{ year: 1000, aggregate: true }, { year: 1300, corners: large }]),
       history('d', [{ year: 1000, end: 1300, name: 'p 直轄領', corners: [['b', 10, 0], ['b2', 20, 0], ['c2', 20, 10], ['c', 10, 10]], parentId: p, directDomain: true }]),
     );
     const after = committed(edit(root, 'x', 1300, { parent: 'older', shape: 'older' }));
@@ -384,17 +384,12 @@ describe('錨編集: 選んだ錨のほかは変わらない（乱数の列）',
           ...(parent === undefined ? {} : { parentId: parent }),
         };
       })));
-      // 上位領域には、いつも居る下位領域を 1 つずつ持たせる。子の並びは年ごとの所属から作る。
+      // 上位領域には、いつも居る下位領域を 1 つずつ持たせる。
       const fixed = [
         history('kp', [{ year: 1000, corners: [['kp1', 50, 0], ['kp2', 55, 0], ['kp3', 55, 5]], parentId: p }]),
         history('kq', [{ year: 1000, corners: [['kq1', 60, 0], ['kq2', 65, 0], ['kq3', 65, 5]], parentId: q }]),
       ];
-      const childrenAt = (parent: string, year: number): string[] => [...leaves, ...fixed].filter((h) => {
-        const entry = h.series.entries.filter((e) => e.start.year <= year).at(-1);
-        return entry !== undefined && (entry.end === null || year < entry.end.year) && featureOf(entry).parentId === parent;
-      }).map((h) => String(h.featureId));
-      const starts = YEARS.flatMap((year) => [year, year + 50]);
-      const parents = [p, q].map((id) => history(id, starts.map((year) => ({ year, children: childrenAt(id, year) }))));
+      const parents = [p, q].map((id) => history(id, [{ year: 1000, aggregate: true }]));
       const root = rootOf(...leaves, ...fixed, ...parents);
       const target = leaves[which % leaves.length]!;
       const entry = target.series.entries[anchor % target.series.entries.length]!;

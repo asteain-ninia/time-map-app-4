@@ -36,7 +36,7 @@ import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear, timePointYearMonthDay, type TimePoint } from '../../domain/time/time-point';
 import { createVertexStore } from '../../domain/vertex';
 
-import { createAnchorIntervalCommandForRoot } from '../consistency-interval-binding';
+import { previewAnchorIntervalForRoot } from '../consistency-interval-binding';
 import { featureByIdAt } from '../live-lookup';
 import { formatTimePoint } from '../timeline/time-display';
 import { ymdErrorMessage } from '../timeline/ymd-draft';
@@ -50,6 +50,8 @@ import {
   intervalRejectionMessage,
 } from './interval-edit';
 import { PROPERTY_STRINGS } from './messages';
+import { childIdsIn } from '../../domain/hierarchy/fixtures-existence';
+import { recordedSliceAt } from '../../domain/hierarchy/existence';
 
 const PREFIX = PROPERTY_STRINGS.intervalEditFailedPrefix;
 
@@ -323,7 +325,7 @@ function nestedFile(): DomainProject {
         series: {
           entries: [
             {
-              anchor: anchorOf('anchor-P-1000', [aggregate('P', ['a', 'b']), a.feature, b.feature], [
+              anchor: anchorOf('anchor-P-1000', [aggregate('P'), a.feature, b.feature], [
                 ...a.vertices,
                 ...b.vertices,
               ]),
@@ -360,7 +362,7 @@ function lodgedFile(ownSpans: ReadonlyArray<readonly [number, number | null]>): 
         series: {
           entries: [
             {
-              anchor: anchorOf('anchor-P-150', [aggregate('P', ['a']), child.feature], child.vertices),
+              anchor: anchorOf('anchor-P-150', [aggregate('P'), child.feature], child.vertices),
               start: timePointYear(150),
               end: timePointYear(200),
             },
@@ -406,9 +408,9 @@ function pressEndHere(
       status.push(target.message);
       return false;
     }
-    const built = createAnchorIntervalCommandForRoot(root, buildEndHereIntent(id, target.entry.anchor.id, t));
+    const built = previewAnchorIntervalForRoot(root, buildEndHereIntent(id, target.entry.anchor.id, t));
     if (!built.ok) throw new Error(JSON.stringify(built.reason));
-    done.push(built.command.execute(root).state);
+    done.push(built.finalState);
     return true;
   };
   runEndHereGuarded(
@@ -431,10 +433,10 @@ function pressEndHere(
 
 const DRAFT_STATES: readonly DraftState[] = ['no-draft', 'draft-answered'];
 
-/** その年の集約地物 `id` の下位領域の一覧（集約地物でなければ undefined）。 */
+/** その年の集約地物 `id` の下位領域（集約地物でなければ undefined）。 */
 function childIdsAt(root: DomainProject, year: number, id: string): readonly FeatureId[] | undefined {
-  const f = featureByIdAt(root, timePointYear(year), fid(id));
-  return f?.kind === FEATURE_KIND.Aggregate ? f.childIds : undefined;
+  if (featureByIdAt(root, timePointYear(year), fid(id))?.kind !== FEATURE_KIND.Aggregate) return undefined;
+  return childIdsIn(recordedSliceAt(root.histories, timePointYear(year), CAL).features, fid(id));
 }
 
 describe('下位領域の「この年で終了する」（B58: 開くときに地物ごとの歴史の錨へ揃える）', () => {

@@ -424,9 +424,7 @@ function twoLeavesOneEnding(): DomainRoot {
 function aggregateWithChild(): DomainRoot {
   const a = rectLeaf('leaf-a', 'va', 0, 2);
   const child: LeafFeature = { ...a.feature, parentId: asFeatureId('agg') };
-  const agg = createAggregateFeature(asFeatureId('agg'), createBasicAttributes('agg', 1000, 1000), color, [
-    child.id,
-  ]);
+  const agg = createAggregateFeature(asFeatureId('agg'), createBasicAttributes('agg', 1000, 1000), color);
   return {
     ...emptyProject(),
     histories: [

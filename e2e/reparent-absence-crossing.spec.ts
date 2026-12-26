@@ -33,16 +33,16 @@ function writeProject(parentEnd?: number): string {
       ...buildEmptyProject(),
       histories: [
         history('s', [
-          { year: 1000, end: 1500, features: [aggregate('s', ['a'])], vertices: [] },
-          { year: 1500, end: 1800, features: [aggregate('s', [])], vertices: [] },
-          { year: 1800, features: [aggregate('s', ['a'])], vertices: [] },
+          { year: 1000, end: 1500, features: [aggregate('s')], vertices: [] },
+          { year: 1500, end: 1800, features: [aggregate('s')], vertices: [] },
+          { year: 1800, features: [aggregate('s')], vertices: [] },
         ]),
         history('a', [
           { year: 1000, end: 1500, features: [inside.feature], vertices: inside.vertices },
           { year: 1500, end: 1800, features: [alone.feature], vertices: alone.vertices },
           { year: 1800, features: [inside.feature], vertices: inside.vertices },
         ]),
-        history('w', [{ year: 1000, ...(parentEnd === undefined ? {} : { end: parentEnd }), features: [aggregate('w', ['e'])], vertices: [] }]),
+        history('w', [{ year: 1000, ...(parentEnd === undefined ? {} : { end: parentEnd }), features: [aggregate('w')], vertices: [] }]),
         history('e', [{ year: 1000, ...(parentEnd === undefined ? {} : { end: parentEnd }), features: [e.feature], vertices: e.vertices }]),
       ],
     }),

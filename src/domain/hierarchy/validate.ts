@@ -23,7 +23,7 @@
 //
 // 種別ラベル (kindLabel, FR-40) is never consulted — proven by a regression test.
 
-import { FEATURE_KIND, type Feature } from '../feature';
+import type { Feature } from '../feature';
 import { commonLonFrame, placeInLonFrame } from '../geo/index';
 import { isOk, union } from '../geometry/boolean-ops';
 import type { GeoMultiPolygon } from '../geometry/types';
@@ -38,6 +38,7 @@ import {
   type ShapeResolution,
   SHAPE_RESOLUTION_FAILURE,
 } from './resolve-shape';
+import { createValidationUnionMemo, mergePlacedAreasWithMemo, type ValidationUnionMemo } from './validation-union-memo';
 
 export const HIERARCHY_VIOLATION = {
   /** Explicit top-level flag disagrees with "has no parent" (FR-39). */
@@ -48,14 +49,6 @@ export const HIERARCHY_VIOLATION = {
   DanglingParent: 'dangling-parent',
   /** 集約地物と宣言された地物に、下位領域が 1 つも居ない（{@link checkAggregateChildCounts}）。 */
   AggregateShapeMismatch: 'aggregate-shape-mismatch',
-  /**
-   * An aggregate's DECLARED `childIds` set disagrees with the children derived
-   * from the parent relation (directChildIds). The two are redundant encodings of
-   * the SAME parent/child edge and MUST agree; when they drift the parentId-driven
-   * resolve/hierarchy path and the childIds-driven deletion path operate on
-   * different child sets (教訓5.30 単一真実源の破れ).
-   */
-  ChildParentMismatch: 'child-parent-mismatch',
   /** A shape could not be resolved (missing vertex/child, or union rejected). */
   ShapeUnresolved: 'shape-unresolved',
   /** Two or more features share the same FeatureId in the input set. */
@@ -198,83 +191,6 @@ export function checkDanglingParents(
   return out;
 }
 
-// --- 3b. declared childIds <=> parentId-derived children --------------------
-
-/**
- * Detect aggregates whose DECLARED `childIds` set diverges from the set of
- * children derived from the parent relation (`directChildIds`, which the whole
- * U08 hierarchy — buildForest / resolveFeatureArea / depth — is built on).
- *
- * `childIds` (an aggregate field) and `parentId` (every feature's parent link)
- * are two redundant encodings of the SAME edge. The hierarchy / shape path reads
- * children from `parentId`; `childIds` is a written copy that the commits keep in
- * sync (`syncAggregateChildIds`). This check catches a copy that drifted, by
- * requiring the two sets to be EQUAL (as sets — order is not significant) for
- * every aggregate.
- *
- * Both divergence directions are reported on the aggregate id:
- *   - a declared childId that does NOT parent back to the aggregate (or is absent
- *     from the set entirely) — a phantom / mis-parented declared child, and
- *   - a parentId-derived child that the aggregate does NOT declare — a child the
- *     deletion path would fail to sweep.
- * Duplicate declared childIds also count as a divergence (the declared multiset
- * cannot equal the de-duplicated derived set). Dangling declared childIds (no
- * such feature present) are a divergence too — they have no feature to parent
- * back. The aggregate id is reported once with every implicated child id.
- */
-export function checkChildParentAgreement(forest: Forest): HierarchyViolation[] {
-  const out: HierarchyViolation[] = [];
-  for (const id of forest.orderedIds) {
-    const feature = forest.byId.get(id);
-    if (feature === undefined || feature.kind !== FEATURE_KIND.Aggregate) continue;
-
-    const derived = directChildIds(forest, id);
-    const declared = feature.childIds;
-
-    const derivedSet = new Set<FeatureId>(derived);
-    // A declared id is BAD if it is duplicated, not present in the set, or its
-    // feature does not actually point back to this aggregate via parentId.
-    const seenDeclared = new Set<FeatureId>();
-    const mismatched = new Set<FeatureId>();
-    for (const childId of declared) {
-      if (seenDeclared.has(childId)) {
-        mismatched.add(childId); // duplicate declaration.
-        continue;
-      }
-      seenDeclared.add(childId);
-      if (!derivedSet.has(childId)) mismatched.add(childId);
-    }
-    // A derived child the aggregate failed to declare is equally a divergence.
-    for (const childId of derived) {
-      if (!seenDeclared.has(childId)) mismatched.add(childId);
-    }
-
-    if (mismatched.size > 0) {
-      // Report implicated child ids in a deterministic order (declared first in
-      // declaration order, then any derived-only ids in forest order).
-      const ordered: FeatureId[] = [];
-      const emitted = new Set<FeatureId>();
-      for (const childId of declared) {
-        if (mismatched.has(childId) && !emitted.has(childId)) {
-          emitted.add(childId);
-          ordered.push(childId);
-        }
-      }
-      for (const childId of derived) {
-        if (mismatched.has(childId) && !emitted.has(childId)) {
-          emitted.add(childId);
-          ordered.push(childId);
-        }
-      }
-      out.push({
-        kind: HIERARCHY_VIOLATION.ChildParentMismatch,
-        featureIds: [id, ...ordered],
-      });
-    }
-  }
-  return out;
-}
-
 // --- 4. 集約地物の形 = 直接の下位領域の和 (FR-35) ----------------------------------
 
 /**
@@ -313,7 +229,7 @@ export function checkAggregateShapes(
 
     let verdict: AggregateShapeVerdict;
     if (memo === undefined) {
-      verdict = aggregateShapeVerdict(forest, store, childIds, areaCache);
+      verdict = aggregateShapeVerdict(forest, store, id, childIds, areaCache);
     } else {
       const signature = signatures!.read(childIds);
       const remembered = memo.entries.get(id);
@@ -329,7 +245,10 @@ export function checkAggregateShapes(
           memo.hits += 1;
           memo.entries.set(id, older);
         } else {
-          verdict = aggregateShapeVerdict(forest, store, childIds, areaCache);
+          verdict = aggregateShapeVerdict(
+            forest, store, id, childIds, areaCache,
+            shouldRememberUnionParts(remembered?.signature, signature) ? memo.unions : undefined,
+          );
           memo.entries.set(id, { signature, verdict });
         }
         rememberPreviousFlat(memo, id, signature.kind === 'flat' ? remembered : undefined);
@@ -357,15 +276,17 @@ type AggregateShapeVerdict = (typeof AGGREGATE_SHAPE_VERDICT)[keyof typeof AGGRE
 function aggregateShapeVerdict(
   forest: Forest,
   store: VertexStore,
+  id: FeatureId,
   childIds: readonly FeatureId[],
   areaCache: Map<FeatureId, ShapeResolution>,
+  unions?: ValidationUnionMemo,
 ): AggregateShapeVerdict {
   const childAreas = resolveChildAreas(forest, store, childIds, areaCache);
   // 世界を一周する輪を持つ下位領域は、平らな和では確かめられないだけで、記録の壊れではない。
   if (childAreas === 'world-circling') return AGGREGATE_SHAPE_VERDICT.Resolved;
   if (childAreas === undefined) return AGGREGATE_SHAPE_VERDICT.Unresolved;
   const placed = placeInLonFrame(childAreas, commonLonFrame(childAreas));
-  return unionAll(placed) === undefined ? AGGREGATE_SHAPE_VERDICT.Unresolved : AGGREGATE_SHAPE_VERDICT.Resolved;
+  return unionAll(placed, id, unions) === undefined ? AGGREGATE_SHAPE_VERDICT.Unresolved : AGGREGATE_SHAPE_VERDICT.Resolved;
 }
 
 // --- 前の判定の使い回し --------------------------------------------------------
@@ -391,6 +312,28 @@ type AreaSignature =
   | FlatAreaSignature;
 
 type ShapeMemoEntry = { readonly signature: AreaSignature; readonly verdict: AggregateShapeVerdict };
+
+/**
+ * 初回や大幅に違う断面では、途中の和の控えを作る費用の方が無駄になりやすい。
+ * 直前と同じ並びの値（木なら共有された直下の控え）が 7/8 以上残るときだけ保持を試みる。
+ * これは性能上の選択にすぎず、和の答えを使い回せるかは配置後の両入力の完全一致で別に決める。
+ * 初回や差が大きいときも和の全検査は従来どおり行う。
+ */
+function shouldRememberUnionParts(before: AreaSignature | undefined, after: AreaSignature): boolean {
+  if (before === undefined || before.kind !== after.kind) return false;
+  const fewChanges = <T,>(a: readonly T[], b: readonly T[]): boolean => {
+    if (a.length !== b.length) return false;
+    const limit = Math.floor(a.length / 8);
+    let changed = 0;
+    for (let i = 0; i < a.length; i += 1) {
+      if (a[i] !== b[i] && ++changed > limit) return false;
+    }
+    return true;
+  };
+  return before.kind === 'flat' && after.kind === 'flat'
+    ? fewChanges(before.values, after.values)
+    : before.kind === 'tree' && after.kind === 'tree' && fewChanges(before.children, after.children);
+}
 type FlatShapeMemoEntry = { readonly signature: FlatAreaSignature; readonly verdict: AggregateShapeVerdict };
 
 // 追加の控えは全体で上限を設ける（直近の控えと木の共有は従来どおり）。上限を超えれば古い追加の控えを捨て、
@@ -407,11 +350,13 @@ export interface AggregateShapeMemo {
   /** 各集約地物の、直近以外の平らな控えを高々1つ。古いものから入れ替える。 */
   readonly previousFlat: Map<FeatureId, FlatShapeMemoEntry>;
   previousFlatValues: number;
+  /** 形全体が変わっても、同じ入力の途中の和は再利用できる（B226）。 */
+  readonly unions: ValidationUnionMemo;
 }
 
 /** 空の覚えを作る。使い回したい呼び出しの組（1 回の削除の判定など）ごとに 1 つ作る。 */
 export function createAggregateShapeMemo(): AggregateShapeMemo {
-  return { hits: 0, entries: new Map(), nodes: new Map(), previousFlat: new Map(), previousFlatValues: 0 };
+  return { hits: 0, entries: new Map(), nodes: new Map(), previousFlat: new Map(), previousFlatValues: 0, unions: createValidationUnionMemo() };
 }
 
 function forgetPreviousFlat(memo: AggregateShapeMemo, id: FeatureId): void {
@@ -644,11 +589,11 @@ function unionInFrame(a: GeoMultiPolygon, b: GeoMultiPolygon): GeoMultiPolygon |
  * 面は同じ枠に載っているので、組み方を変えても和は同じ領域になる（1 つずつ足す形との突き合わせは
  * `validate.reference.test.ts`）。
  */
-function unionAll(areas: readonly GeoMultiPolygon[]): GeoMultiPolygon | undefined {
+function unionAll(areas: readonly GeoMultiPolygon[], id: FeatureId, memo?: ValidationUnionMemo): GeoMultiPolygon | undefined {
   const only = areas[0];
   if (only === undefined) return [];
   if (areas.length === 1) return unionInFrame([], only);
-  return mergePairwise(areas, unionInFrame);
+  return memo === undefined ? mergePairwise(areas, unionInFrame) : mergePlacedAreasWithMemo(areas, id, unionInFrame, memo);
 }
 
 // --- 0-child aggregate verdict (FR-35, defined here, processed elsewhere) ----
@@ -656,7 +601,7 @@ function unionAll(areas: readonly GeoMultiPolygon[]): GeoMultiPolygon | undefine
 export const AGGREGATE_CHILD_VERDICT = {
   /** A declared aggregate with >= 1 child: a normal aggregate. */
   Aggregate: 'aggregate',
-  /** A declared aggregate with 0 children: invalid (its自動消滅 is owed elsewhere). */
+  /** A declared aggregate with 0 children: 存在しない地物として読む側が除く（`existence.ts`）ので、検査に渡れば違反。 */
   EmptyAggregate: 'empty-aggregate',
   /** Not a declared aggregate (point/line/leaf, or by result state a leaf). */
   NotAggregate: 'not-aggregate',
@@ -731,7 +676,6 @@ export function validateHierarchy(
     ...checkTopLevelEquivalence(forest, flags),
     ...checkCycles(forest),
     ...checkDanglingParents(forest, options.presentInSomeYear),
-    ...checkChildParentAgreement(forest),
   ];
   if (flagEmpty) {
     violations.push(...checkAggregateChildCounts(forest));

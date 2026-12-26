@@ -187,7 +187,7 @@ describe('B687: F2 を押したら、必ず入力欄が出る', () => {
   async function mountChild(): Promise<AppBench> {
     const c = leafTile('c', 0, 0, 10, 10, 'p');
     const app = await mount([
-      history('p', [{ year: 1000, features: [withName(aggregate('p', ['c']), '国')], vertices: [] }]),
+      history('p', [{ year: 1000, features: [withName(aggregate('p'), '国')], vertices: [] }]),
       history('c', [{ year: 1000, features: [withName(c.feature, '州')], vertices: c.vertices }]),
     ]);
     act(() => app.store.getState().setActiveFeature(asFeatureId('c')));

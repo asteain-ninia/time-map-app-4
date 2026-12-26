@@ -174,3 +174,8 @@ export function recordsLeftWithoutExistence(histories: readonly FeatureHistory[]
   }
   return out;
 }
+
+/** `features` の中で、所属に `parentId` を書いている地物の id（`features` の並びの順）。 */
+export function childIdsIn(features: readonly Feature[], parentId: FeatureId): readonly FeatureId[] {
+  return features.filter((f) => f.parentId === parentId).map((f) => f.id);
+}

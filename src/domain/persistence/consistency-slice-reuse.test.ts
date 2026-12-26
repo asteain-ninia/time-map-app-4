@@ -220,7 +220,6 @@ function aggregateSnapshot(id: string, parent: string | undefined): AnchorSnapsh
     asFeatureId(id),
     createBasicAttributes(`集${id}`, 0, 100),
     COLOR,
-    [],
     parent === undefined ? {} : { parentId: asFeatureId(parent) },
   );
   return createAnchorSnapshot([feature], createVertexStore([]));

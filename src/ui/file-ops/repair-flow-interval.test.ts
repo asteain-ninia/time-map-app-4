@@ -29,7 +29,7 @@ import type { FeatureHistory } from '../../domain/persistence/serialize';
 import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
-import { createAnchorIntervalCommandForRoot } from '../consistency-interval-binding';
+import { previewAnchorIntervalForRoot } from '../consistency-interval-binding';
 import { featuresAt } from '../live-lookup';
 import { buildChangeStartIntent } from '../property/index';
 
@@ -47,7 +47,7 @@ function federation(): DomainProject {
   const a = leafTile('a', 0, 0, 10, 10, 'F');
   const b = leafTile('b', 10, 0, 10, 10, 'F', [a]);
   return project([
-    { featureId: fid('F'), series: { entries: [{ anchor: anchorOf('anchor-F-1200', [aggregate('F', ['a', 'b'])], []), start: y(1200), end: null }] } },
+    { featureId: fid('F'), series: { entries: [{ anchor: anchorOf('anchor-F-1200', [aggregate('F')], []), start: y(1200), end: null }] } },
     { featureId: fid('a'), series: { entries: [{ anchor: anchorOf('anchor-a', [a.feature], a.vertices), start: y(1200), end: null }] } },
     { featureId: fid('b'), series: { entries: [{ anchor: anchorOf('anchor-b', [b.feature], b.vertices), start: y(1200), end: null }] } },
   ]);
@@ -95,12 +95,12 @@ function parentAt(p: DomainProject, id: string, year: number): string | null | u
 
 function changeStart(p: DomainProject, id: string, year: number): DomainProject {
   const own = p.histories.find((h) => h.featureId === fid(id))!;
-  const built = createAnchorIntervalCommandForRoot(
+  const built = previewAnchorIntervalForRoot(
     p,
     buildChangeStartIntent(fid(id) as FeatureId, own.series.entries[0]!.anchor.id, y(year)),
   );
   if (!built.ok) throw new Error(JSON.stringify(built.reason));
-  return built.command.execute(p).state;
+  return built.finalState;
 }
 
 describe('既定の修復で記録を全部の年から消さない（手直し 3 回目 1-2 / 再検証 #1）', () => {
@@ -125,13 +125,13 @@ describe('既定の修復で記録を全部の年から消さない（手直し 
     // 後ろへ動かす編集は所属を外す錨を書かない（B191 段階 4）ので、州の記録は F を
     // 指したまま。開始年を戻せばその期間も F の下に戻るだけで、末端地物にする区間に
     // 子が最上位で残る形（B74 の質問 b の断り）にはならない。
-    const back = createAnchorIntervalCommandForRoot(
+    const back = previewAnchorIntervalForRoot(
       later,
       buildChangeStartIntent(fid('F') as FeatureId, own.series.entries[0]!.anchor.id, y(1200)),
     );
     expect(back.ok).toBe(true);
     if (!back.ok) return;
-    const restored = back.command.execute(later).state;
+    const restored = back.finalState;
     expect(parentAt(restored, 'a', 1250)).toBe('F');
     expect(parentAt(restored, 'b', 1250)).toBe('F');
     expect(reopenWithDefaults(restored).outcome).toBe('clean');
@@ -151,8 +151,8 @@ describe('既定の修復で記録を全部の年から消さない（手直し 
         featureId: fid('F'),
         series: {
           entries: [
-            { anchor: anchorOf('anchor-F-1200', [aggregate('F', ['a'])], []), start: y(1200), end: null },
-            { anchor: anchorOf('anchor-F-1400', [aggregate('F', [])], []), start: y(1400), end: null },
+            { anchor: anchorOf('anchor-F-1200', [aggregate('F')], []), start: y(1200), end: null },
+            { anchor: anchorOf('anchor-F-1400', [aggregate('F')], []), start: y(1400), end: null },
           ],
         },
       },
@@ -169,7 +169,7 @@ describe('既定の修復で記録を全部の年から消さない（手直し 
     const a = leafTile('a', 0, 0, 10, 10, 'F');
     const b = leafTile('b', 10, 0, 10, 10, 'F', [a]);
     const old = project([
-      { featureId: fid('F'), series: { entries: [{ anchor: anchorOf('anchor-F-1200', [aggregate('F', ['a', 'b'])], []), start: y(1200), end: null }] } },
+      { featureId: fid('F'), series: { entries: [{ anchor: anchorOf('anchor-F-1200', [aggregate('F')], []), start: y(1200), end: null }] } },
       { featureId: fid('a'), series: { entries: [{ anchor: anchorOf('anchor-a', [a.feature], a.vertices), start: y(1100), end: null }] } },
       { featureId: fid('b'), series: { entries: [{ anchor: anchorOf('anchor-b', [b.feature], b.vertices), start: y(1200), end: null }] } },
     ]);
@@ -179,7 +179,7 @@ describe('既定の修復で記録を全部の年から消さない（手直し 
 
   it('一度も子を持たない集約地物は、既定の「そのまま残す」で記録を消さない（締め C）', () => {
     const lonely = project([
-      { featureId: fid('L'), series: { entries: [{ anchor: anchorOf('anchor-L', [aggregate('L', [])], []), start: y(1000), end: null }] } },
+      { featureId: fid('L'), series: { entries: [{ anchor: anchorOf('anchor-L', [aggregate('L')], []), start: y(1000), end: null }] } },
     ]);
     const done = reopenWithDefaults(lonely);
     expect(done.outcome).toBe(REPAIR_OUTCOME.Applied);
@@ -199,8 +199,8 @@ describe('既定の修復で記録を全部の年から消さない（手直し 
         featureId: fid('F'),
         series: {
           entries: [
-            { anchor: anchorOf('anchor-F-1000', [aggregate('F', ['a', 'b']), a.feature, b.feature], [...a.vertices, ...b.vertices]), start: y(1000), end: y(1300) },
-            { anchor: anchorOf('anchor-F-1500', [aggregate('F', []), aTop.feature, bTop.feature], [...aTop.vertices, ...bTop.vertices]), start: y(1500), end: null },
+            { anchor: anchorOf('anchor-F-1000', [aggregate('F'), a.feature, b.feature], [...a.vertices, ...b.vertices]), start: y(1000), end: y(1300) },
+            { anchor: anchorOf('anchor-F-1500', [aggregate('F'), aTop.feature, bTop.feature], [...aTop.vertices, ...bTop.vertices]), start: y(1500), end: null },
           ],
         },
       },
@@ -226,8 +226,8 @@ describe('既定の修復で記録を全部の年から消さない（手直し 
         featureId: fid('F'),
         series: {
           entries: [
-            { anchor: anchorOf('anchor-F-1000', [aggregate('F', ['a']), a.feature], a.vertices), start: y(1000), end: y(1300) },
-            { anchor: anchorOf('anchor-F-1500', [aggregate('F', []), c1500], c.vertices), start: y(1500), end: null },
+            { anchor: anchorOf('anchor-F-1000', [aggregate('F'), a.feature], a.vertices), start: y(1000), end: y(1300) },
+            { anchor: anchorOf('anchor-F-1500', [aggregate('F'), c1500], c.vertices), start: y(1500), end: null },
           ],
         },
       },

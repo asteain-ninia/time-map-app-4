@@ -87,7 +87,7 @@ describe('一周の輪の形', () => {
     const inN = { parent: 'N' };
     for (const root of [
       project([one(cap, CAP), one(plain('B', under), under)]),
-      project([hist('N', [{ year: 1000, features: [aggOf('N', ['A', 'B'])], vertices: [] }]),
+      project([hist('N', [{ year: 1000, features: [aggOf('N')], vertices: [] }]),
         one(circlingLeaf('A', CAP, 'north', inN), CAP), one(plain('B', under, inN), under)]),
     ]) {
       expect(issues(root)).toEqual([]);
@@ -140,6 +140,18 @@ describe('一周の輪を持つ面との重なり', () => {
   it('両方の極に触れる広い面は、内側が決まらず重なりを計算できないので断る', () => {
     const both: Points = [['b0', -100, -90], ['b1', 0, -90], ['b2', 100, -90], ['b3', 100, 90], ['b4', 0, 90], ['b5', -100, 90]];
     expect(add(root, plain('B', both), both)).toContain(OVER);
+  });
+
+  it('極へ斜めの辺で触れる面は、一周の面との重なりを計算できないので断り、緯度の幅が離れていれば確定する', () => {
+    const slanted: Points = [['b0', 100, 90], ['b1', 10, 80], ['b2', -10, 80]];
+    // 経度 60 度・北緯 84 度の頂点は、平らな地図では三角の中にあり、極の読み方では外にある。
+    const near: Points = [['a0', -120, 89.9999999], ['a1', -20, 89.9999999], ['a2', 20, 89.9999999], ['a3', 60, 84], ['a4', 120, 89.9999999]];
+    expect(add(project([one(circlingLeaf('A', near), near)]), plain('B', slanted), slanted)).toContain(OVER);
+    expect(add(project([one(plain('B', slanted), slanted)]), circlingLeaf('A', near), near)).toContain(OVER);
+    const south: Points = [['a0', 0, -60], ['a1', 120, -60], ['a2', -120, -60]];
+    expect(add(project([one(circlingLeaf('A', south, 'south'), south)]), plain('B', slanted), slanted)).toBe(PROCESS_STATUS.Committed);
+    const straight: Points = [['b0', 55, 80], ['b1', 65, 80], ['b2', 65, 90], ['b3', 55, 90]];
+    expect(add(project([one(circlingLeaf('A', near), near)]), plain('B', straight), straight)).toBe(ASKED);
   });
 
   it('追加した一周の面が普通の面と重なれば残す面を聞き、離れていれば確定する', () => {
@@ -230,7 +242,7 @@ describe('一周の輪を持つ面が関わる直轄領', () => {
     const app = new VanishApp(project([
       hist('A', [
         { year: 900, end: 1000, features: [cap], vertices: verts(CAP) },
-        { year: 1000, features: [aggOf('A', ['D', 'B'])], vertices: [] },
+        { year: 1000, features: [aggOf('A')], vertices: [] },
       ]),
       one(holed, [...CAP, ...SLANTED]),
       one(plain('B', SLANTED, { parent: 'A' }), SLANTED),
@@ -242,7 +254,7 @@ describe('一周の輪を持つ面が関わる直轄領', () => {
     const inside = boxOf('b', 10, 50, 20, 60);
     const domain = circlingLeaf('D', CAP, 'north', { parent: 'N', directDomain: true });
     const app = new VanishApp(project([
-      hist('N', [{ year: 1000, features: [aggOf('N', ['D', 'B'])], vertices: [] }]),
+      hist('N', [{ year: 1000, features: [aggOf('N')], vertices: [] }]),
       one(domain, CAP),
       one(plain('B', inside, { parent: 'N' }), inside),
     ]));

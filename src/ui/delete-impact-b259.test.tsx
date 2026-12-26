@@ -12,7 +12,7 @@ import { timePointYear as Y } from '../domain/time/time-point';
 import { forecastDeleteForRoot } from './delete-forecast';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
 import { caseOne, caseTwo, type FixtureEdits } from './fixtures-delete-impact-b259';
-import { createAnchorIntervalCommandForRoot } from './consistency-interval-binding';
+import { previewAnchorIntervalForRoot } from './consistency-interval-binding';
 import { createDeleteFeatureCommandForRoot } from './delete-feature-command';
 import { buildChangeStartIntent, buildEndHereIntent } from './property/interval-edit';
 import { PROPERTY_STRINGS } from './property/messages';
@@ -39,16 +39,16 @@ const liveEdits: FixtureEdits = {
   endAt: (root, id, at) => {
     const r = resolveAt(root.histories.find((h) => h.featureId === fid(id))!.series, Y(at), CAL);
     if (r.kind !== 'present') throw new Error('endAt absent');
-    const cmd = createAnchorIntervalCommandForRoot(root, buildEndHereIntent(fid(id), r.entry.anchor.id, Y(at)));
+    const cmd = previewAnchorIntervalForRoot(root, buildEndHereIntent(fid(id), r.entry.anchor.id, Y(at)));
     if (!cmd.ok) throw new Error(JSON.stringify(cmd.reason));
-    return cmd.command.execute(root).state;
+    return cmd.finalState;
   },
   shiftStart: (root, id, from, to) => {
     const r = resolveAt(root.histories.find((h) => h.featureId === fid(id))!.series, Y(from), CAL);
     if (r.kind !== 'present') throw new Error('shiftStart absent');
-    const cmd = createAnchorIntervalCommandForRoot(root, buildChangeStartIntent(fid(id), r.entry.anchor.id, Y(to)));
+    const cmd = previewAnchorIntervalForRoot(root, buildChangeStartIntent(fid(id), r.entry.anchor.id, Y(to)));
     if (!cmd.ok) throw new Error(JSON.stringify(cmd.reason));
-    return cmd.command.execute(root).state;
+    return cmd.finalState;
   },
   deleteAll: (root, id) => {
     const cmd = createDeleteFeatureCommandForRoot(root, fid(id));
@@ -126,9 +126,9 @@ describe('B259: 実在しない下位領域を削除の確認で数えない', (
     const cTop = leafTile('c', 10, 0, 10, 10, undefined, [d]);
     const root = rootOf([
       history('P', [
-        { year: 1000, features: [withName(aggregate('P', ['d']), '国P')], vertices: [] },
-        { year: 1200, features: [withName(aggregate('P', ['c', 'd']), '国P')], vertices: [] },
-        { year: 1400, features: [withName(aggregate('P', ['d']), '国P')], vertices: [] },
+        { year: 1000, features: [withName(aggregate('P'), '国P')], vertices: [] },
+        { year: 1200, features: [withName(aggregate('P'), '国P')], vertices: [] },
+        { year: 1400, features: [withName(aggregate('P'), '国P')], vertices: [] },
       ]),
       history('c', [
         { year: 1200, features: [withName(c.feature, '州c')], vertices: c.vertices },

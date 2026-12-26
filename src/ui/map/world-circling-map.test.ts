@@ -47,7 +47,7 @@ const NEAR = box('b', 170, 0, 190, 20);
 function world(aggregated: boolean): DomainRoot {
   const parent = aggregated ? 'N' : undefined;
   return project([
-    ...(aggregated ? [one(aggOf('N', ['A', 'B']))] : []),
+    ...(aggregated ? [one(aggOf('N'))] : []),
     one(circling('A', CAP, 'north', parent, { points: HOLE, side: 'north' }), [...CAP, ...HOLE]),
     one(circling('S', SOUTH, 'south'), SOUTH),
     one(leafOf('B', NEAR.map(([v]) => v), aggregated ? { parent: 'N' } : {}), NEAR),

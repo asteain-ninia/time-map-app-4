@@ -18,7 +18,7 @@ import { cutSeries, insideAny, intersectIntervals, mergeIntervals, type TimeInte
 import { withAncestors } from '../affiliation/vacated-aggregates';
 import { seriesCarriesOwner } from '../editing/ownerless-history';
 import { createAggregateFeature, createLeafFeature, FEATURE_KIND, type Feature } from '../feature';
-import { existenceDiff, existenceIndexOf, type ExistenceIndex } from '../hierarchy/existence';
+import { existenceDiff, existenceIndexOf } from '../hierarchy/existence';
 import { asAnchorId, asFeatureId, type FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import { createShape } from '../ring';
@@ -121,15 +121,15 @@ const PREVIEW_LAND_ID = asFeatureId('merge-notice-result-land');
  * **結合のダイアログの予告**: `at` に合体すると、下位領域を全て失って存在しなくなる上位領域（その上も。下から順）の計画。
  * 見るのは、主体と、どこかの年に主体の上位領域である地物。結合で消える主体は入れない（主体の行く末は `later-events.ts` が言う）。
  * 結合の後も続く結ぶ対象（混在の結合の末端）は、後の年に集約地物になって、結合で消える地物だけを下位領域に持つことがあるので、
- * 入れる。`histories` は確定の前の記録、`index` はその索引。
+ * 入れる。`histories` は確定の前の記録。
  */
 export function planMergeEmptiedParents(
   histories: readonly FeatureHistory[],
   move: Omit<MergeMove, 'resultId'>,
   at: TimePoint,
   calendar: Calendar,
-  index: ExistenceIndex = existenceIndexOf(histories, calendar),
 ): readonly EmptiedParentPlan[] {
+  const index = existenceIndexOf(histories, calendar);
   const ending = new Set<FeatureId>(move.endingIds);
   const watched = [...withAncestors(index, move.targetIds)].filter((id) => !ending.has(id));
   if (watched.length === 0) return [];
@@ -197,7 +197,7 @@ function resultStandIns(
     ),
     calendar,
   );
-  const result = createAggregateFeature(PREVIEW_RESULT_ID, attributes, color, [], under);
+  const result = createAggregateFeature(PREVIEW_RESULT_ID, attributes, color, under);
   const domain = createLeafFeature(PREVIEW_LAND_ID, attributes, color, shape, { parentId: PREVIEW_RESULT_ID });
   return [historyOf(result, [{ start: at, end: null }]), ...(land.length === 0 ? [] : [historyOf(domain, land)])];
 }

@@ -31,7 +31,7 @@ import { resolveAt } from '../anchor-series';
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
-import { createAggregateFeature, withAggregateChildIds, withParentId, type Feature } from '../feature';
+import { createAggregateFeature, withParentId, type Feature } from '../feature';
 import { asAnchorId, asFeatureId } from '../ids';
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090');
@@ -98,9 +98,7 @@ describe('読み込みの検査: 点情報・線情報を上位領域にして�
   it('「最上位にする」は全部の年で外すので、ほかの年の正しい所属も外れる（修復としては未解決と数える）', () => {
     const city = pointFeature('city', '都', 50, 50);
     const province = squareLeaf('prov', '州', 0, 0);
-    const nation = createAggregateFeature(asFeatureId('nation'), createBasicAttributes('国', 0, 100), COLOR, [
-      province.feature.id,
-    ]);
+    const nation = createAggregateFeature(asFeatureId('nation'), createBasicAttributes('国', 0, 100), COLOR);
     const provinceAt = (year: number, parentId: string) =>
       createAnchorEntry(
         createAnchor(
@@ -110,11 +108,11 @@ describe('読み込みの検査: 点情報・線情報を上位領域にして�
         timePointYear(year),
         null,
       );
-    const nationAt = (year: number, childIds: readonly string[]) =>
+    const nationAt = (year: number) =>
       createAnchorEntry(
         createAnchor(
           asAnchorId(`nation-anc-${String(year)}`),
-          createAnchorSnapshot([withAggregateChildIds(nation, childIds.map(asFeatureId))], createVertexStore([])),
+          createAnchorSnapshot([nation], createVertexStore([])),
         ),
         timePointYear(year),
         year === 0 ? timePointYear(100) : null,
@@ -123,7 +121,7 @@ describe('読み込みの検査: 点情報・線情報を上位領域にして�
     const root: DomainProject = {
       histories: [
         singleAnchorHistory('city', [city.feature], createVertexStore([city.vertex])),
-        { featureId: asFeatureId('nation'), series: { entries: [nationAt(0, ['prov'])] } },
+        { featureId: asFeatureId('nation'), series: { entries: [nationAt(0)] } },
         { featureId: asFeatureId('prov'), series: { entries: [provinceAt(0, 'nation'), provinceAt(100, 'city')] } },
       ],
       settings: DEFAULT_SETTINGS,

@@ -135,7 +135,6 @@ describe('buildCommittedFeatures', () => {
       asFeatureId('agg-1'),
       createBasicAttributes('連邦', 0, 100),
       aggColor,
-      [asFeatureId('leaf-a'), asFeatureId('leaf-b')],
     );
     const aChild = { ...a.feature, parentId: asFeatureId('agg-1') } as Feature;
     const bChild = { ...b.feature, parentId: asFeatureId('agg-1') } as Feature;
@@ -285,7 +284,6 @@ describe('buildCommittedFeatures', () => {
         asFeatureId('agg-1'),
         createBasicAttributes('共和国', 0, 100),
         aggColor,
-        [asFeatureId('leaf-a'), asFeatureId('leaf-b')],
       );
       const aChild = withParentId(a.feature, asFeatureId('agg-1'));
       const bChild = withParentId(b.feature, asFeatureId('agg-1'));
@@ -369,13 +367,11 @@ describe('必ず描く道筋の重ね順（設計書 §D.6 の規則 3）', () =
       asFeatureId('fc'),
       createBasicAttributes('共同体', 0, 100),
       createColorInfo(true, '#aaaaaa', '#bbbbbb', '#cccccc'),
-      [asFeatureId('mali')],
     );
     const mali = createAggregateFeature(
       asFeatureId('mali'),
       createBasicAttributes('連邦', 0, 100),
       createColorInfo(true, '#dddddd', '#eeeeee', '#ffffff'),
-      [asFeatureId('sen'), asFeatureId('sud')],
       { parentId: asFeatureId('fc') },
     );
     const senChild = withParentId(sen.feature, asFeatureId('mali'));

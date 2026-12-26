@@ -53,8 +53,7 @@ import {
   buildForest,
   descendantIds,
   directChildIds,
-  hierarchyRole,
-  HIERARCHY_ROLE,
+  hasChildren,
   walkToRoot,
 } from '../hierarchy/forest';
 import {
@@ -171,17 +170,16 @@ function buildValidForest(childCounts: readonly number[]): ModelState {
   const s = emptyState();
   childCounts.forEach((count, rootIdx) => {
     const baseY = rootIdx * 1000; // disjoint bands.
-    const childIds: FeatureId[] = [];
     const aggId = `f-pending-${rootIdx}`; // we set real parent below via aggregate creation
     // Build the aggregate id deterministically by making leaves parented to it.
     const realAggSuffix = freshId(s, 'agg');
     const realAggId = `f-${realAggSuffix}`;
     for (let c = 0; c < count; c += 1) {
-      childIds.push(makeLeaf(s, c * 10, baseY, 10, 10, realAggId));
+      makeLeaf(s, c * 10, baseY, 10, 10, realAggId);
     }
     // Create the aggregate feature with the predetermined id.
     const attrs = createBasicAttributes(realAggSuffix, 0, 1);
-    s.features.push(createAggregateFeature(asFeatureId(realAggId), attrs, COLOR, childIds));
+    s.features.push(createAggregateFeature(asFeatureId(realAggId), attrs, COLOR));
     void aggId;
   });
   return s;
@@ -249,11 +247,8 @@ function assertForestInvariants(s: ModelState): void {
     expect(allCoordsFinite(res.area)).toBe(true);
 
     const childIds = directChildIds(forest, f.id);
-    const role = hierarchyRole(forest, f.id);
-    if (childIds.length === 0) {
-      expect(role).toBe(HIERARCHY_ROLE.Leaf);
-    } else {
-      expect(role).toBe(HIERARCHY_ROLE.Aggregate);
+    expect(hasChildren(forest, f.id)).toBe(childIds.length > 0);
+    if (childIds.length > 0) {
       // The CENTRAL invariant: an aggregate's derived area is exactly the
       // union of its direct children's derived areas.
       const childAreas: GeoMultiPolygon[] = [];
@@ -437,18 +432,7 @@ function ensureNoEmptyAggregates(s: ModelState): void {
 function removeFeatureCascade(s: ModelState, id: FeatureId): void {
   const drop = subtreeIds(s, id);
   s.features = s.features.filter((f) => !drop.has(f.id));
-  // Also drop child references on aggregates and orphan handling: any aggregate
-  // that referenced a dropped child via childIds is rebuilt; parentId links to a
-  // dropped node would dangle, so re-root such features.
-  s.features = s.features.map((f) => {
-    if (f.kind === 'aggregate') {
-      const kept = f.childIds.filter((c) => !drop.has(c));
-      if (kept.length !== f.childIds.length) {
-        return { ...f, childIds: kept } as AggregateFeature;
-      }
-    }
-    return f;
-  });
+  // parentId links to a dropped node would dangle, so re-root such features.
   s.features = s.features.map((f) =>
     f.parentId !== undefined && drop.has(f.parentId) ? withParentId(f, undefined) : f,
   );
@@ -702,7 +686,7 @@ describe(`U08 violation detection — no false negative (seed=${SEED})`, () => {
 // 4. METAMORPHIC: serialize∘deserialize identity & undo identity.
 // ===========================================================================
 
-/** Structural snapshot equality over features (incl parentId, childIds, shape ids). */
+/** Structural snapshot equality over features (incl parentId, shape ids). */
 function featuresEqual(a: readonly Feature[], b: readonly Feature[]): boolean {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i += 1) {
@@ -711,12 +695,6 @@ function featuresEqual(a: readonly Feature[], b: readonly Feature[]): boolean {
     if (fa.kind !== fb.kind) return false;
     if (fa.id !== fb.id) return false;
     if (fa.parentId !== fb.parentId) return false;
-    if (fa.kind === 'aggregate' && fb.kind === 'aggregate') {
-      if (fa.childIds.length !== fb.childIds.length) return false;
-      for (let j = 0; j < fa.childIds.length; j += 1) {
-        if (fa.childIds[j] !== fb.childIds[j]) return false;
-      }
-    }
     if (fa.kind === 'leaf' && fb.kind === 'leaf') {
       if (fa.shape.rings.length !== fb.shape.rings.length) return false;
     }
@@ -908,8 +886,8 @@ function buildDeepForest(spec: DeepSpec): ModelState {
     const attrs = createBasicAttributes(`agg-${idx}`, 0, 1);
     const f =
       parentId === undefined
-        ? createAggregateFeature(ids[idx]!, attrs, COLOR, kids)
-        : createAggregateFeature(ids[idx]!, attrs, COLOR, kids, { parentId });
+        ? createAggregateFeature(ids[idx]!, attrs, COLOR)
+        : createAggregateFeature(ids[idx]!, attrs, COLOR, { parentId });
     s.features.push(f);
   }
   emit(0);
@@ -1050,12 +1028,11 @@ describe(`U08 deep / multi-level forests (seed=${SEED2})`, () => {
           ),
         );
         for (let i = depth - 2; i >= 0; i -= 1) {
-          const childId = ids[i + 1]!;
           const attrs = createBasicAttributes(`chain-${i}`, 0, 1);
           const f =
             i === 0
-              ? createAggregateFeature(ids[i]!, attrs, COLOR, [childId])
-              : createAggregateFeature(ids[i]!, attrs, COLOR, [childId], {
+              ? createAggregateFeature(ids[i]!, attrs, COLOR)
+              : createAggregateFeature(ids[i]!, attrs, COLOR, {
                   parentId: ids[i - 1]!,
                 });
           s.features.push(f);
@@ -1085,8 +1062,8 @@ describe(`U08 deep / multi-level forests (seed=${SEED2})`, () => {
 // Sections 1-5 drive a HAND-BUILT valid model: they never call the real U28
 // 所属変更 (affiliation) flow that actually re-parents features, generates new
 // intermediate aggregates, auto-prunes emptied aggregates, and re-syncs
-// childIds. THAT pipeline (buildAffiliationProposal / buildProposalForLeaves /
-// resyncChildLists / sweepAndPruneAnchor) is where parent/aggregate/union
+// direct children. THAT pipeline (buildAffiliationProposal / buildProposalForLeaves /
+// sweepAndPruneAnchor) is where parent/aggregate/union
 // bugs would actually live. Here we:
 //   - build a random valid forest,
 //   - apply a RANDOM SEQUENCE of real affiliation commands (existing/none/create),
@@ -1094,7 +1071,7 @@ describe(`U08 deep / multi-level forests (seed=${SEED2})`, () => {
 //   - after EVERY committed proposal assert every U08 invariant on nextFeatures:
 //       * forest valid (no cycle / dangling / duplicate / shape mismatch),
 //       * depth coherent, derived area finite, 派生集約 = 子の和,
-//       * childIds == parentId-derived children (single-source agreement),
+//       * children derived from parentId (single-source agreement),
 //       * selection stays valid (every survivedTouched / created id resolves),
 //   - metamorphic: save∘load (JSON round-trip) == identity over nextFeatures.
 // ===========================================================================
@@ -1116,7 +1093,6 @@ function assertFeatureSetInvariants(
     HIERARCHY_VIOLATION.DuplicateId,
     HIERARCHY_VIOLATION.AggregateShapeMismatch,
     HIERARCHY_VIOLATION.ShapeUnresolved,
-    HIERARCHY_VIOLATION.ChildParentMismatch,
   ];
   for (const kind of badKinds) {
     const hits = v.violations.filter((x) => x.kind === kind);
@@ -1175,13 +1151,6 @@ function assertFeatureSetInvariants(
         // DROPPED 元形状−子の和 from the map. FR-37 keeps the area AND the invariant.)
         expect(areasEqualWithinTolerance(res.area, u)).toBe(true);
       }
-    }
-
-    // (d) aggregate childIds == parentId-derived children (single-source).
-    if (f.kind === 'aggregate') {
-      const declared = [...f.childIds].sort();
-      const derived = [...childIds].sort();
-      expect(declared, `childIds drift on ${f.id}`).toEqual(derived);
     }
   }
 }
@@ -1456,7 +1425,6 @@ function buildDirectControlFixture(): { features: Feature[]; vstore: VertexStore
     aggId,
     createBasicAttributes('agg-1', 0, 1),
     COLOR,
-    [leaf2, leaf3],
   );
   return {
     features: [agg, l2.feature, l3.feature],

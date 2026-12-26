@@ -21,7 +21,7 @@ const calendar = getCalendar('gregorian');
 function nestedProject(years: readonly number[] = [1000]): readonly FeatureHistory[] {
   const a = leafTile('a', 0, 0, 10, 10, 'agg');
   const b = leafTile('b', 10, 0, 10, 10, 'agg');
-  const agg = aggregate('agg', ['a', 'b']);
+  const agg = aggregate('agg');
   const entries = years.map((year) => ({
     anchor: anchorOf(
       `anchor-agg-${year}`,
@@ -138,8 +138,8 @@ describe('materializeOwnSeries — 写し元で居ない年を残す（B160 の�
   it('写し元の錨の途中の年に居ない地物は、起こした系列でも居ない（途切れの終わりを打つ）。最後の写しの後に居なくなるなら、そこで終わる', () => {
     const a = leafTile('a', 0, 0, 10, 10, 'agg');
     const b = leafTile('b', 10, 0, 10, 10, 'agg');
-    const with2 = [aggregate('agg', ['a', 'b']), a.feature, b.feature];
-    const onlyB = [aggregate('agg', ['b']), b.feature];
+    const with2 = [aggregate('agg'), a.feature, b.feature];
+    const onlyB = [aggregate('agg'), b.feature];
     const entry = (year: number, features: typeof with2) => ({
       anchor: anchorOf(`anchor-agg-${year}`, features, [...a.vertices, ...b.vertices]),
       start: timePointYear(year),

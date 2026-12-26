@@ -1,8 +1,8 @@
 // 問 2 の段 Q2-11b: 下位領域が全部終わった上位領域の、右サイドバーと時間軸の見せ方（所有者の答え 2026-12-11。
 // `docs/ui-redesign/README.md` の「欄は空のまま」の行）。
 //
-// 記録は手で組まず、App を丸ごと描いて画面の操作（［○年で終了する］と終了年の欄）で作る。上位領域に、下位領域の一覧
-// だけが違う歴史の錨ができるかどうかには依らない（本数・id を期待に書かない）。
+// 記録は手で組まず、App を丸ごと描いて画面の操作（［○年で終了する］と終了年の欄）で作る。上位領域の
+// 歴史の錨の本数・id は期待に書かない。
 
 import { act, cleanup, fireEvent, renderHook, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -18,7 +18,7 @@ import { timePointYear } from '../domain/time/time-point';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
 import { featureByIdAt } from './live-lookup';
-import { PROPERTY_STRINGS, PROPERTY_TEXT } from './property/messages';
+import { PROPERTY_STRINGS } from './property/messages';
 import type { SessionStore } from './state/store';
 import { viewFromTimePoints } from './time/timebar';
 import { useAnchorLane } from './timeline/useAnchorLane';
@@ -55,7 +55,7 @@ function federation(year: number): DomainProject {
     histories: [
       history('A', [{ year, features: [withName(a.feature, '州 A')], vertices: a.vertices }]),
       history('B', [{ year, features: [withName(b.feature, '州 B')], vertices: b.vertices }]),
-      history('N', [{ year, features: [withName(aggregate('N', ['A', 'B']), '連邦')], vertices: [] }]),
+      history('N', [{ year, features: [withName(aggregate('N'), '連邦')], vertices: [] }]),
     ],
   };
 }
@@ -166,8 +166,7 @@ describe('下位領域が全部終わった上位領域の見せ方（問 2 の�
     );
   });
 
-  // 1500 年に下位領域の一覧だけが違う歴史の錨があるための動き。どうするかは所有者に聞く（`docs/現状.md` の B553）。
-  it('今の動き: 存在する年（1400 年）で選んで終了年に 1800 年を入力すると、次の歴史の錨をまたぐので保存できない', async () => {
+  it('存在する年（1400 年）で選んで終了年に 1800 年を入力しても、1500〜1800 年は 1 枚の面として続く', async () => {
     const app = await openForEdit(federation(1000));
     await endStates(app, ['A', 'B']);
     await app.moveTo(1400);
@@ -178,10 +177,13 @@ describe('下位領域が全部終わった上位領域の見せ方（問 2 の�
     act(() => {
       fireEvent.change(endField('-year'), { target: { value: '1800' } });
     });
-    const before = app.store.getState().domain;
     await app.click('save-button');
-    expect(app.store.getState().domain).toBe(before);
-    expect(screen.getByTestId('sidebar-panel-properties')).toHaveTextContent(PROPERTY_TEXT.intervalEndBeyondNextEnd);
+
+    const root = app.store.getState().domain;
+    expect(featureByIdAt(root, y(1400), FEDERATION)?.kind).toBe(FEATURE_KIND.Aggregate);
+    expect(featureByIdAt(root, y(1600), FEDERATION)?.kind).toBe(FEATURE_KIND.Leaf);
+    expect(featureByIdAt(root, y(1900), FEDERATION)).toBeUndefined();
+    expect(railOf(app).bands).toEqual([[day(1000), day(1800)]]);
   });
 });
 
@@ -194,10 +196,10 @@ describe('時間軸の左端から始まる歴史の錨が 1 つだけの上位�
       histories: [
         history('A', [{ year: start, features: [withName(a.feature, '州 A')], vertices: a.vertices }]),
         history('N', [
-          ...(start > 0 ? [{ year: 0, features: [withName(aggregate('N', [], 'U'), '国')], vertices: [] }] : []),
-          { year: start, features: [withName(aggregate('N', ['A'], 'U'), '国')], vertices: [] },
+          ...(start > 0 ? [{ year: 0, features: [withName(aggregate('N', 'U'), '国')], vertices: [] }] : []),
+          { year: start, features: [withName(aggregate('N', 'U'), '国')], vertices: [] },
         ]),
-        history('U', [{ year: 0, features: [withName(aggregate('U', ['N']), '連合')], vertices: [] }]),
+        history('U', [{ year: 0, features: [withName(aggregate('U'), '連合')], vertices: [] }]),
       ],
     };
   };

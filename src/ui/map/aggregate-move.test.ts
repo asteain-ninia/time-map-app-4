@@ -38,7 +38,7 @@ function body(id: string, lon: number, lat: number): Vertex {
 
 /** 国（集約）の下に州 2 つ。州 B は隣の国と頂点 s を共有する。 */
 function project(): DomainProject {
-  const country = createAggregateFeature(fid('国'), ATTRS, COLOR, [fid('州A'), fid('州B')]);
+  const country = createAggregateFeature(fid('国'), ATTRS, COLOR);
   const a = createLeafFeature(fid('州A'), ATTRS, COLOR, createShape([territory('ra', ['a0', 'a1', 'ab'])]), {
     parentId: fid('国'),
   });
