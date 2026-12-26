@@ -48,6 +48,7 @@ import {
   type PendingLoadEntry,
 } from './ipc-handlers';
 import { SHELL_MAIN_STRINGS } from './strings';
+import { SHELL_IO_STRINGS } from '../io/strings';
 import type { SaveEnv } from '../io/save';
 
 const baseMap = new Uint8Array([1, 2, 3]);
@@ -189,6 +190,38 @@ function makeDeps(overrides: Partial<IpcDeps> = {}): {
   };
   return { deps, disk, saveCalls };
 }
+
+describe('保存に失敗した理由は、OS の英語でなく日本語で返す（FR-115）', () => {
+  /** 本体の書き込みだけが、OS のエラーコード付きで失敗する環境。 */
+  function failingWrite(code: string | undefined, text: string) {
+    const made = makeDeps();
+    const { saveEnv } = made.deps;
+    const write = async (): Promise<void> => {
+      throw code === undefined ? new Error(text) : Object.assign(new Error(text), { code });
+    };
+    return { ...made, deps: { ...made.deps, saveEnv: { ...saveEnv, atomicFs: { ...saveEnv.atomicFs, write } } } };
+  }
+
+  it.each([
+    ['ENOSPC', 'ENOSPC: no space left on device, write', SHELL_IO_STRINGS.writeReasonNoSpace],
+    ['EACCES', "EACCES: permission denied, open '/d/new.gimoza'", SHELL_IO_STRINGS.writeReasonDenied],
+    ['EPERM', 'EPERM: operation not permitted, rename', SHELL_IO_STRINGS.writeReasonDenied],
+    ['EBUSY', 'EBUSY: resource busy or locked, rename', SHELL_IO_STRINGS.writeReasonDenied],
+    ['EROFS', 'EROFS: read-only file system, open', SHELL_IO_STRINGS.writeReasonReadOnly],
+    ['ENOENT', 'ENOENT: no such file or directory, open', SHELL_IO_STRINGS.writeReasonMissing],
+    [undefined, 'write made no progress', SHELL_IO_STRINGS.writeReasonOther],
+  ])('%s', async (code, text, reason) => {
+    const { deps } = failingWrite(code, text);
+    const res = await handleSave(deps, makeSaveReq());
+    expect(res).toEqual({ ok: false, reason: 'write-failed', message: `${reason}。` });
+    // 元の文は調べるときに要るので、診断ログに残す。
+    expect(deps.appendDiagnosticLog).toHaveBeenCalledWith(expect.objectContaining({
+      level: 'error',
+      message: SHELL_MAIN_STRINGS.logSaveFailed,
+      context: { cause: text },
+    }));
+  });
+});
 
 describe('B612: 保存はできてバックアップが作れなかったとき', () => {
   /** 保存先は書けるが、世代の写し（または古い世代の削除）だけが失敗する環境。 */
@@ -465,6 +498,7 @@ describe('handlers take shared args and return shared return types (受け入れ
     expect(res.ok).toBe(false);
     if (res.ok) return;
     expect(res.reason).toBe('write-failed');
+    expect(res.message).toBe(`${SHELL_IO_STRINGS.writeReasonOther}。`);
     expect(disk.size).toBe(0);
   });
 
@@ -1547,12 +1581,12 @@ describe('増分 8D: 自動保存の間隔・世代数はアプリ側の設定�
     // 書き込みの口そのものが例外でも、同じく失敗として返す（例外を描画プロセスへ投げない）。
     const throwing = makeDeps({
       writeAppPrefs: vi.fn(async () => {
-        throw new Error('EACCES');
+        throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
       }),
     });
     const thrown = await handleWriteAppPrefs(throwing.deps, { backupGenerations: 50 });
     expect(thrown.ok).toBe(false);
-    if (!thrown.ok) expect(thrown.message).toContain('EACCES');
+    if (!thrown.ok) expect(thrown.message).toBe(SHELL_IO_STRINGS.prefsWriteFailed(`（${SHELL_IO_STRINGS.writeReasonDenied}）`));
     expect(throwing.deps.applyAutoSaveConfig).not.toHaveBeenCalled();
   });
 

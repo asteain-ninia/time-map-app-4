@@ -27,7 +27,9 @@ export const SHELL_MAIN_STRINGS = {
   saveDataInvalid: '保存データの検証に失敗しました。お手数ですが開発者へ報告してください。',
   manifestTooLarge: 'プロジェクトデータが大きすぎるため保存できません。',
   projectTooLarge: 'プロジェクト全体のサイズが大きすぎるため保存できません。',
-  saveFailed: (detail: string): string => `保存に失敗しました: ${detail}`,
+  saveFailed: (reason: string): string => `${reason}。`,
+  /** 保存に失敗したとき、元のエラーの文を添えて診断ログにだけ書く。 */
+  logSaveFailed: '保存に失敗しました。',
 
   // --- 保存の後のバックアップ（ipc-handlers.ts。診断ログにだけ書く） ---
   logBackupNotCreated: '保存はできましたが、バックアップを作成できませんでした。',

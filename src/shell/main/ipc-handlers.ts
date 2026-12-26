@@ -22,6 +22,7 @@ import {
 import { appPrefsWriteFailedMessage } from '../io/app-prefs';
 import { loadTmapBytes } from '../io/load';
 import { saveTmap, type SaveEnv } from '../io/save';
+import { SHELL_IO_STRINGS } from '../io/strings';
 import {
   MAX_TMAP_BYTES,
   MAX_TMAP_ENTRY_BYTES,
@@ -29,6 +30,7 @@ import {
   type ReadTmapCaps,
   type SerializedTmap,
 } from '../io/tmap';
+import { errorText, knownWriteFailureReason } from '../io/write-failure';
 import {
   DEFAULT_APP_PREFS,
   IPC_CHANNEL,
@@ -388,6 +390,24 @@ function askSaveTarget(deps: IpcDeps): Promise<string | undefined> {
     : deps.dialog.showSaveDialog(restored);
 }
 
+/**
+ * 保存の失敗を応答に変える。画面には日本語の理由だけを渡し（FR-115）、元のエラーの文は診断ログに残す。
+ * 保存の応答を遅らせないため、ログの書き込みは待たない。
+ */
+function saveWriteFailed(deps: IpcDeps, error: unknown): SaveResponse {
+  void handleAppendLog(deps, {
+    level: 'error',
+    message: SHELL_MAIN_STRINGS.logSaveFailed,
+    recordedAtMs: deps.saveEnv.now(),
+    context: { cause: errorText(error) },
+  });
+  return {
+    ok: false,
+    reason: 'write-failed',
+    message: SHELL_MAIN_STRINGS.saveFailed(knownWriteFailureReason(error) ?? SHELL_IO_STRINGS.writeReasonOther),
+  };
+}
+
 async function runSave(
   deps: IpcDeps,
   knownTarget: string | undefined,
@@ -404,11 +424,7 @@ async function runSave(
   try {
     target = knownTarget ?? (await askSaveTarget(deps));
   } catch (error) {
-    return {
-      ok: false,
-      reason: 'write-failed',
-      message: SHELL_MAIN_STRINGS.saveFailed(error instanceof Error ? error.message : String(error)),
-    };
+    return saveWriteFailed(deps, error);
   }
   if (target === undefined) return { ok: false, reason: 'cancelled' };
   // 実行時の境界検証（Codex MED）: レンダラーから渡されたバイト列や manifest は信用せず、
@@ -435,11 +451,7 @@ async function runSave(
       protectedBackupPaths(deps),
     );
   } catch (error) {
-    return {
-      ok: false,
-      reason: 'write-failed',
-      message: SHELL_MAIN_STRINGS.saveFailed(error instanceof Error ? error.message : String(error)),
-    };
+    return saveWriteFailed(deps, error);
   }
   if (result.ok && deps.loadCommitCounter.get() === documentAtStart) {
     deps.currentPath.set(target);
@@ -447,7 +459,7 @@ async function runSave(
     // 以後の一覧は新しい保存先の世代を対象とし、「名前を付けて保存」の既定ファイル名も付けない。
     deps.restoredSource.set(undefined);
   }
-  if (!result.ok) return { ok: false, reason: 'write-failed', message: result.message };
+  if (!result.ok) return saveWriteFailed(deps, result.error);
   // 本体ファイルの書き込みは成功しているため、バックアップの失敗は保存の失敗として扱わない。
   // 失敗理由は診断ログに残し、新しい世代を作成できなかったときだけ画面へ通知する（B612）。
   // 保存応答を遅らせないため、ログの書き込み完了は待たず、書き込み失敗も無視する。
