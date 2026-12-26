@@ -393,6 +393,12 @@ describe('RingEditToolController — grid snap quantizes placed vertices (FR-78)
     return snapshot.vertices.map((v) => v.coordinate);
   }
 
+  it('B777: 吸着の切り替えは、右の表示の切り替え［グリッド］と違う名前で出る', () => {
+    const h = mountRing();
+    activateRing(h.store);
+    expect(screen.getByRole('checkbox', { name: 'グリッドに吸着' })).toBe(screen.getByTestId('ring-edit-gridsnap'));
+  });
+
   it('with grid snap ON the placed coordinates land on the graticule (quantized)', () => {
     const h = mountRing();
     // Fine 1° graticule so the snapped points are inside the solid fill (not degenerate).

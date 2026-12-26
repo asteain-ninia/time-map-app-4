@@ -154,7 +154,8 @@ export const BACKUP_SETTINGS_STRINGS = {
 
 /** App-wide field labels (FR-110). */
 export const APP_FIELD_STRINGS = {
-  snapDistancePx: '吸着の許容範囲 (px)',
+  /** 描くときの吸着の許容範囲は別にあり、オプションバーの「吸着 ▾」で決める。 */
+  snapDistancePx: '頂点を移動するときの吸着の許容範囲 (px)',
   renderFps: '描画更新頻度 (FPS)',
   vertexMarkerCap: '全頂点マーカー表示上限',
   undoStackSize: '「元に戻す」の履歴上限',
@@ -170,7 +171,7 @@ export const SETTINGS_REJECTION_TEXT = {
   gridVisibleType: 'グリッド表示は ON / OFF のいずれかで指定してください。',
   gridOpacityRange: 'グリッド不透明度は 0 以上 1 以下の数値で入力してください。',
   occupancyRange: '面情報ラベル表示閾値は 0 以上 1 以下の数値で入力してください。',
-  snapDistanceRange: '吸着の許容範囲は 0 以上の数値で入力してください。',
+  snapDistanceRange: '頂点を移動するときの吸着の許容範囲は 0 以上の数値で入力してください。',
   vertexMarkerCapRange: '全頂点マーカー表示上限は 0 以上の整数で入力してください。',
   undoStackSizeRange: '「元に戻す」の履歴上限は 1 以上の整数で入力してください。',
   notANumber: '数値を入力してください。',

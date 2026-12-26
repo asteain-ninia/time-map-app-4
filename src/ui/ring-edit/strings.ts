@@ -40,10 +40,10 @@ export const RING_EDIT_STRINGS = {
   /** 頂点取り消し (FR-78)。語は設計書 §C.4 の［1 つ戻す］に揃える（増分 5 の手直し E2）。 */
   undoVertex: '1 つ戻す',
   /**
-   * Grid snap toggle (FR-78)。画面の第一表記は §H.1 のとおり「グリッド」
-   * （追加の道具の `ADD_STRINGS.gridSnapLabel` が同じ 2 文字を出している）。
+   * Grid snap toggle (FR-78)。同じオプションバーの右に、グリッドの表示を切り替える［グリッド］があるので、
+   * 吸着のほうだと分かる名前にする（B777）。
    */
-  gridSnap: 'グリッド',
+  gridSnap: 'グリッドに吸着',
   /**
    * Cancel the whole ring-edit operation。確定欄（176px）の語は **5 道具とも「キャンセル」**に
    * 揃える（増分 5 の手直し E2。`ui/add/strings.ts` の `ADD_STRINGS.cancel` が先例）。
