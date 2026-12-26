@@ -1,4 +1,4 @@
-// U38 pure-logic tests: settings validation + defaults factory + draft diff.
+// U38 pure-logic tests: settings validation + defaults + draft diff.
 // Single-run under Vitest, no DOM (NFR 5.8 / 受け入れ基準 8). Boundary cases
 // (min=max year, FPS 0/1/60/61, equator 0/negative, opacity bounds) are covered
 // (開発ガイド 1.9 境界網羅).
@@ -15,13 +15,10 @@ import {
 import {
   changedAppKeys,
   changedProjectKeys,
-  isAppNoOp,
   isProjectNoOp,
 } from './diff';
 import {
   REJECTION,
-  defaultAppSettings,
-  defaultProjectSettings,
   validateAppSettings,
   validateProjectSettings,
 } from './validation';
@@ -42,28 +39,17 @@ function errorFields(
 }
 
 describe('defaults factory (受け入れ基準 4 / 5: 単一の真実源)', () => {
-  it('project defaults equal U16 defaults (same source)', () => {
-    expect(defaultProjectSettings()).toEqual(DEFAULT_PROJECT_SETTINGS);
-  });
-
   it('project defaults supply the spec timeline range 0〜10000 年 (FR-66, 受け入れ基準 4 / 5)', () => {
     // Pin the spec-mandated default directly, not only equality to the U16
     // constant, so the new-project initialisation entry never drifts from the
     // spec value (U38.md 行37・68・114・166・194, FR-66).
-    expect(defaultProjectSettings().timelineMinYear).toBe(0);
-    expect(defaultProjectSettings().timelineMaxYear).toBe(10000);
+    expect(DEFAULT_PROJECT_SETTINGS.timelineMinYear).toBe(0);
+    expect(DEFAULT_PROJECT_SETTINGS.timelineMaxYear).toBe(10000);
   });
 
-  it('app defaults equal U16 defaults (snap 50px, 60 FPS, FR-110)', () => {
-    expect(defaultAppSettings()).toEqual(DEFAULT_APP_SETTINGS);
-    expect(defaultAppSettings().snapDistancePx).toBe(50);
-    expect(defaultAppSettings().renderFps).toBe(60);
-  });
-
-  it('default factory returns a fresh customPalette array (no shared mutation)', () => {
-    const a = defaultProjectSettings();
-    const b = defaultProjectSettings();
-    expect(a.customPalette).not.toBe(b.customPalette);
+  it('app defaults are snap 50px and 60 FPS (FR-110)', () => {
+    expect(DEFAULT_APP_SETTINGS.snapDistancePx).toBe(50);
+    expect(DEFAULT_APP_SETTINGS.renderFps).toBe(60);
   });
 });
 
@@ -265,7 +251,7 @@ describe('draft→commit diff / no-op guard (教訓 5.24, 受け入れ基準 6)'
   });
 
   it('reports no changed app keys for an unchanged draft, only changed ones otherwise', () => {
-    expect(isAppNoOp(DEFAULT_APP_SETTINGS, DEFAULT_APP_SETTINGS)).toBe(true);
+    expect(changedAppKeys(DEFAULT_APP_SETTINGS, DEFAULT_APP_SETTINGS)).toEqual([]);
     expect(changedAppKeys(DEFAULT_APP_SETTINGS, appOf({ renderFps: 30 }))).toEqual(['renderFps']);
   });
 });

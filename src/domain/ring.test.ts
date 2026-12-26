@@ -5,7 +5,6 @@ import {
   createShape,
   createTerritoryRing,
   isAlternationValid,
-  isShapeEmpty,
   isTopLevelRing,
   withHoleRingParent,
   withHoleRingVertexIds,
@@ -30,11 +29,6 @@ describe('ring hierarchy', () => {
   it('nested territory (enclave) reports non-top-level', () => {
     const enclave = createTerritoryRing(asRingId('t2'), vids('x', 'y'), asRingId('h1'));
     expect(isTopLevelRing(enclave)).toBe(false);
-  });
-
-  it('isShapeEmpty uses length, not falsy short-circuit (lesson 5.18)', () => {
-    expect(isShapeEmpty(createShape())).toBe(true);
-    expect(isShapeEmpty(createShape([createTerritoryRing(asRingId('t1'), vids('a'))]))).toBe(false);
   });
 });
 

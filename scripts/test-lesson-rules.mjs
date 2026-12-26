@@ -269,7 +269,6 @@ export const UNFOLDED_COORDINATE_COMPARE_FILES = {
     '後の錨へ体を写す所。同じ id の体の記録を年の中で表記まで揃えるので、表記の違いも違いと読む（B344）',
   'src/domain/editing/vertex-carry-forward.ts':
     '記録の体が変わるか（ビット）を問う。表記だけが変わる移動も後ろの錨へ配って揃える（B344）',
-  'src/domain/geo/seam.ts': '連続の座標へ戻した輪どうしを ±360 度の写しで突き合わせる（畳んだ後では比べない）',
   'src/domain/geometry/predicates.ts':
     '長さ 0 の辺の数。連続の座標に戻した輪を渡す約束（`ui/ring-hierarchy-gate.ts` の `ringFlaws`・集合演算の出力）',
   'src/domain/knife/split-geometry.ts': '分ける線の切り口どうし・切り口と輪。面の基準の経度へ揃えた連続の座標で比べる',

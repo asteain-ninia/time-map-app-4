@@ -114,10 +114,3 @@ export function coordinatesEqual(a: WorldCoordinate, b: WorldCoordinate): boolea
 
 // --- withXxx (every attribute covered: lon, lat) ----------------------------
 
-export function withLon(coord: WorldCoordinate, lon: number): WorldCoordinate {
-  return createCoordinate(lon, coord.lat);
-}
-
-export function withLat(coord: WorldCoordinate, lat: number): WorldCoordinate {
-  return createCoordinate(coord.lon, lat);
-}

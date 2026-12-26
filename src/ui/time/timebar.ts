@@ -78,30 +78,6 @@ export function viewSpanDays(view: TimeBarView): number {
 }
 
 /**
- * Map a TimePoint to a screen position (px from the min edge). Clamped to
- * [0, pixelLength] so a time outside the window still yields a valid edge
- * position. Uses U02 normalize only (no UI day math).
- */
-export function timeToPixel(
-  time: TimePoint,
-  view: TimeBarView,
-  calendar: Calendar,
-): number {
-  return normalizedToPixel(normalize(time, calendar), view);
-}
-
-/** Map a normalized value to a clamped screen position (px from the min edge). */
-export function normalizedToPixel(value: Normalized, view: TimeBarView): number {
-  const span = viewSpanDays(view);
-  if (span <= 0) return 0;
-  const pos = ((value as number) - (view.min as number)) / span;
-  const px = pos * view.pixelLength;
-  if (px < 0) return 0;
-  if (px > view.pixelLength) return view.pixelLength;
-  return px;
-}
-
-/**
  * Map a screen position (px from the min edge) back to a COMPLETE TimePoint via
  * U02 denormalize (FR-70: スカラー位置→完全値). The result is always a concrete
  * y/m/d point, never a fractional year.

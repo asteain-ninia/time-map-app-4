@@ -361,9 +361,10 @@ export async function armVertexTool(page: Page): Promise<void> {
 /**
  * 鍵を閉める（＝読むだけへ戻る）。追加/ナイフの入力層 (地図セル全面の透明な層) が
  * 外れるのを best-effort で待つ — 残っていると以後のタイムライン・ツールバーの
- * クリックを奪う。待ちきれなくても失敗にはしない (探索用の spec は独自に記録する)。
+ * クリックを奪う。待ちきれなくても失敗にはせず、外れたかどうかを返す (探索用の spec は
+ * {@link returnToViewModeRecording} で記録する)。
  */
-export async function returnToViewMode(page: Page): Promise<void> {
+export async function returnToViewMode(page: Page): Promise<boolean> {
   const lock = page.getByTestId('mode-view');
   if ((await lock.getAttribute('aria-pressed')) !== 'true') {
     await lock.click().catch(() => undefined);
@@ -373,10 +374,22 @@ export async function returnToViewMode(page: Page): Promise<void> {
     // 聞かれたら「捨てる」と答えて先へ進む。
     await answerDraftDiscardIfAsked(page, 'yes');
   }
-  await page
+  return page
     .getByTestId('add-input-layer')
     .waitFor({ state: 'detached', timeout: 4000 })
-    .catch(() => undefined);
+    .then(
+      () => true,
+      () => false,
+    );
+}
+
+/** 探索用の spec が、見つけた異常を書き留める口。種類と中身を受け取り、投げない。 */
+export type RecordFinding = (kind: string, detail: string) => void;
+
+/** {@link returnToViewMode} と同じ。入力層が外れないときは、異常として書き留めて続ける。 */
+export async function returnToViewModeRecording(page: Page, record: RecordFinding): Promise<void> {
+  if (await returnToViewMode(page)) return;
+  record('overlay-stuck', 'add-input-layer still attached after returning to View');
 }
 
 /**
@@ -436,6 +449,8 @@ export async function armAddAreaTool(page: Page): Promise<void> {
   await expect(areaTool).toBeVisible();
   if ((await areaTool.getAttribute('aria-pressed')) === 'true') {
     await areaTool.click(); // deselect → 前のセッションを捨てる
+    // 確定をやめて作成中へ戻った面が残っていると、捨てるかを聞かれる。答えるまで画面を覆う。
+    await answerDraftDiscardIfAsked(page, 'yes');
   }
   await areaTool.click(); // select → 新しい描画セッション
   await expect(areaTool).toHaveAttribute('aria-pressed', 'true');
@@ -530,6 +545,119 @@ export async function commitSquareFace(
   opts: DrawFaceOptions = {},
 ): Promise<string> {
   return commitFace(page, squareCorners(cx, cy, half), opts);
+}
+
+/** 面を 1 つ確定しようとした結果（確定した・断られた・重なりの解決を求められた）。 */
+export type FaceOutcome = 'committed' | 'rejected' | 'conflict';
+
+/**
+ * 正方形の面を 1 つ確定する。うまくいかない所は異常として書き留め、結果を返す（探索用）。
+ * 上位領域は、候補の最後（いちばん新しく足した地物）を選べる。
+ */
+export async function tryCommitSquareFace(
+  page: Page,
+  record: RecordFinding,
+  cx: number,
+  cy: number,
+  half: number,
+  opts?: { readonly chooseLastParent?: boolean; readonly name?: string },
+): Promise<FaceOutcome> {
+  await armAddAreaTool(page);
+  await placeVertices(page, squareCorners(cx, cy, half));
+  const vcText = ((await page.getByTestId('add-vertex-count').textContent()) ?? '').trim();
+  if (vcText !== '4') record('add-vertex-drop', `expected 4 vertices, got ${vcText}`);
+  const complete = page.getByTestId('add-complete');
+  // 頂点が足りず「完了」が押せないときも、探索の全体は止めずにこの 1 枚だけをやめる。
+  if (!(await complete.isEnabled().catch(() => false))) {
+    record('add-complete-disabled', `complete disabled (vertices=${vcText}) at (${Math.round(cx)},${Math.round(cy)}); aborting this add`);
+    await page.getByTestId('add-cancel').click().catch(() => undefined);
+    return 'rejected';
+  }
+  await complete.click();
+  if ((await page.getByTestId('add-rejected').count()) > 0) {
+    const m = ((await page.getByTestId('add-rejected').textContent()) ?? '').trim();
+    record('add-rejected', `add rejected before save: ${m}`);
+    await page.getByTestId('add-rejected-dismiss').click().catch(() => undefined);
+    return 'rejected';
+  }
+  if (opts?.chooseLastParent) {
+    const parent = page.getByTestId('add-parent');
+    if ((await parent.count()) > 0) {
+      const optionVals = await parent.locator('option').evaluateAll((els) =>
+        (els as HTMLOptionElement[]).map((o) => o.value).filter((v) => v !== ''),
+      );
+      const last = optionVals[optionVals.length - 1];
+      if (last !== undefined) {
+        await parent.selectOption(last).catch(() => undefined);
+      } else {
+        record('add-parent-no-option', 'add-parent had no selectable (non-root) option');
+      }
+    } else {
+      record('add-parent-missing', 'add-parent select not present for a face add');
+    }
+  }
+  if (opts?.name !== undefined) {
+    await page.getByTestId('add-name').fill(opts.name).catch(() => undefined);
+  }
+  await page.getByTestId('add-save').click();
+  await page.waitForTimeout(180);
+  if ((await page.getByTestId('conflict-modal-root').count()) > 0) return 'conflict';
+  try {
+    await expect(page.getByTestId('app-active-feature')).toHaveText(/\S/, { timeout: 6000 });
+  } catch {
+    record('add-no-selection', 'active-feature empty after add commit (no conflict modal)');
+  }
+  return 'committed';
+}
+
+/**
+ * 正方形の面を 1 つ確定する。うまくいかない所は異常として書き留めて続ける（探索用）。
+ * 重なりの解決を求められたときの片付けは、呼び出し側が渡す。
+ */
+export async function commitSquareFaceRecording(
+  page: Page,
+  record: RecordFinding,
+  cx: number,
+  cy: number,
+  half: number,
+  parentIndex: number | undefined,
+  closeConflictIfOpen: (page: Page) => Promise<unknown>,
+): Promise<void> {
+  await armAddAreaTool(page);
+  await placeVertices(page, squareCorners(cx, cy, half));
+  const vc = page.getByTestId('add-vertex-count');
+  const vcText = (await vc.textContent())?.trim();
+  if (vcText !== '4') record('add-vertex-drop', `expected 4 vertices, got ${vcText}`);
+  const complete = page.getByTestId('add-complete');
+  await expect(complete).toBeEnabled();
+  await complete.click();
+  if (parentIndex !== undefined) {
+    const parentSel = page.getByTestId('add-parent');
+    if ((await parentSel.count()) > 0) {
+      try {
+        await parentSel.selectOption({ index: parentIndex });
+      } catch (e) {
+        record('parent-select-fail', String(e));
+      }
+    }
+  }
+  if ((await page.getByTestId('add-rejected').count()) > 0) {
+    const m = ((await page.getByTestId('add-rejected').textContent()) ?? '').trim();
+    record('add-rejected', `add rejected before save: ${m}`);
+  }
+  await page.getByTestId('add-save').click();
+  // 追加の保存は 1 コマ遅れて走る（B39 の直しで進行表示を掛けた）。素性欄が閉じる（＝保存が
+  // 走り終えて、確定したか重なりの板で止まった）のを待ってから板の有無を見る。
+  await page
+    .getByTestId('add-property-form')
+    .waitFor({ state: 'detached', timeout: 8000 })
+    .catch(() => record('add-form-stuck', 'property form still open after save'));
+  await closeConflictIfOpen(page);
+  try {
+    await expect(page.getByTestId('app-active-feature')).toHaveText(/\S/, { timeout: 8000 });
+  } catch {
+    record('add-no-selection', 'active-feature empty after add commit');
+  }
 }
 
 export interface CommittedFace {

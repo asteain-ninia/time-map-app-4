@@ -710,8 +710,9 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
       anchorAtYear:
         lane.governingSeries?.entries.some((e) => compare(e.start, at, t.calendar) === 0) ??
         false,
+      canScrollRight: rail.canScrollRight,
     });
-  }, [railMenu, editable, lane, t.calendar, railEndRefusal]);
+  }, [railMenu, editable, lane, t.calendar, railEndRefusal, rail.canScrollRight]);
   const onRailMenuSelect = useCallback(
     (id: RailMenuItemId) => {
       const request = railMenu;

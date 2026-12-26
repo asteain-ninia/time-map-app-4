@@ -54,8 +54,6 @@ export const SETTINGS_STRINGS = {
   save: '保存',
   /** Cancel button: discards all draft state (教訓 5.2). */
   cancel: 'キャンセル',
-  /** Close (×) button label. */
-  close: '閉じる',
 } as const;
 
 /** Project-specific field labels (FR-109). */

@@ -9,7 +9,7 @@ import { PROCESS_STATUS, createEditProposal, type ProcessResult } from '../domai
 import { FEATURE_KIND, isDirectDomainLeaf, withLeafShape, type LeafFeature } from '../domain/feature';
 import { asRingId, asVertexId } from '../domain/ids';
 import { sameWorldLand, worldOverlapDeg2 } from '../domain/world-ring/world-land';
-import { createShape, createTerritoryRing, type PoleSide } from '../domain/ring';
+import { createHoleRing, createShape, createTerritoryRing, type PoleSide } from '../domain/ring';
 import { createVertexStore } from '../domain/vertex';
 import { resolveWorldArea } from '../domain/world-ring/recorded-shape';
 import { worldAreaDeg2, type WorldArea } from '../domain/world-ring/world-ring';
@@ -209,6 +209,35 @@ describe('下位領域の居る年が変わったときの、直轄領の作り�
     for (const year of [1000, 1100, 1300]) expectTiles(app.root, landOf(parent), year);
     expect(kinds(domainOf(app.root, 1100))).toHaveLength(2);
     expect(kinds(domainOf(app.root, 1300))).toHaveLength(3);
+  });
+
+  // 直轄領の無い年は、普通の面と同じく、残る下位領域の外を空いたままにする（`domain/promotion/return-land.ts`）。
+  it.each([
+    ['普通の面', face('A', box('a', -40, 60, 40, 85))], ['一周の面', parent],
+  ] as const)('%s: ほかの下位領域が残る年に直轄領が居なくなる編集は確定し、残る面を変えない', (_, own) => {
+    const app = new VanishApp(add(rootOf(own), child('B', 10), 1100));
+    const domain = String(domainOf(app.root, 1100)!.id);
+    expect(app.changeStart(domain, 1100, 1300)).toBe('committed');
+    expect(leavesAt(app.root, 1100).map((f) => String(f.id))).toEqual(['B']);
+    for (const year of [1000, 1300]) expectTiles(app.root, landOf(own), year);
+  });
+
+  it.each([
+    ['普通の面', face('A', box('a', 0, 60, 90, 80)), box('b', 0, 60, 50, 80), box('c', 50, 60, 90, 80), undefined],
+    ['一周の面', parent, ring('b', [[0, 75], [120, 75], [-120, 75]]), CAP, 'north'],
+  ] as const)('%s: 直轄領の無い国で、下位領域の 1 つの開始年を新しい年へ動かせる', (_, own, first, second, side) => {
+    const rest = side === undefined
+      ? face('C', second, undefined, { parent: 'A' })
+      : { points: [...CAP, ...first], feature: withLeafShape(leafOf('C', CAP.map(([v]) => v), { parent: 'A' }), createShape([
+          createTerritoryRing(asRingId('r-C'), CAP.map(([v]) => asVertexId(v)), undefined, side),
+          createHoleRing(asRingId('h-C'), first.map(([v]) => asVertexId(v)), asRingId('r-C'), side),
+        ])) };
+    const root = add(add(rootOf(own), face('B', first, side, { parent: 'A' }), 1100), rest, 1100);
+    expect(domainOf(root, 1100)).toBeUndefined();
+    const app = new VanishApp(root);
+    expect(app.changeStart('B', 1100, 1300)).toBe('committed');
+    expect(leavesAt(app.root, 1100).map((f) => String(f.id))).toEqual(['C']);
+    expectTiles(app.root, landOf(own), 1300);
   });
 
   it('海岸線に接していた下位領域を返すと、海岸線に余りの頂点を残さない', () => {

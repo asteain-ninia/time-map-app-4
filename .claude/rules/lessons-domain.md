@@ -35,7 +35,7 @@ paths:
 - 確かめ方: `src/render/add-batch.test.ts`、`src/domain/add/session.test.ts`、`src/shell/io/backup.test.ts`（0 件で初回保存）、`e2e/grid-toggle.spec.ts`。個別の回帰のみで、書き方を止める lint は無い。
 
 ### 5.19 分岐識別子は型定義・定数・ファクトリを経由する
-- 正しい道: 種別・モード名・設定キーの分岐は型定義・定数・ファクトリを経由する（`defineCommandKind`、`HIT_KIND`、`FILTER_AXIS`、網羅確認は `assertNever`）。
+- 正しい道: 種別・モード名・設定キーの分岐は型定義・定数・ファクトリを経由する（`defineCommandKind`、`HIT_KIND`、網羅確認は `assertNever`）。
 - 誤った道の兆候: 表示文字列や生の文字列リテラルで分岐している（`label` で分岐など）。大文字小文字差で分岐が変わる。
 - 確かめ方: 新識別子を追加・改名したら、作成・表示・編集・保存・検索の全経路で同じ値を使うテストを置く。`src/ui/discovery/axes.test.ts`、`src/ui/map/context-menu-adapter.test.ts`、`src/ui/map/dispatch.test.ts`。
 

@@ -20,7 +20,6 @@ import {
 import {
   isYearAligned,
   timePointYear,
-  timePointYearMonthDay,
   type CompleteTimePoint,
   type TimePoint,
 } from '../../domain/time/time-point';
@@ -218,41 +217,6 @@ export function chooseYearTickInterval(spanYears: number, targetTicks: number): 
     if (candidate >= rough) return Math.max(1, Math.round(candidate));
   }
   return Math.max(1, Math.round(10 * magnitude));
-}
-
-/** A single tick: its astronomical year and its slider fraction. */
-export interface Tick {
-  readonly year: number;
-  readonly fraction: number;
-}
-
-/**
- * Generates evenly spaced year ticks across the range, each with its slider
- * fraction. Years are aligned to multiples of the chosen interval so labels are
- * round numbers. Tick positions come from U02 normalization (no UI day math).
- */
-export function generateTicks(
-  minYear: number,
-  maxYear: number,
-  calendar: Calendar,
-  targetTicks: number,
-): readonly Tick[] {
-  if (maxYear <= minYear) return [{ year: minYear, fraction: 0 }];
-  const interval = chooseYearTickInterval(maxYear - minYear, targetTicks);
-  const range = toNormalizedRange(
-    timePointYearMonthDay(minYear, 1, 1),
-    timePointYearMonthDay(maxYear, 1, 1),
-    calendar,
-  );
-  const ticks: Tick[] = [];
-  const first = Math.ceil(minYear / interval) * interval;
-  for (let y = first; y <= maxYear; y += interval) {
-    ticks.push({
-      year: y,
-      fraction: timeToFraction(timePointYearMonthDay(y, 1, 1), range, calendar),
-    });
-  }
-  return ticks;
 }
 
 // --- Range端 clamping for the current time ----------------------------------

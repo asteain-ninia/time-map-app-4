@@ -9,15 +9,10 @@ import {
   envelopeOfPeriods,
   DEFAULT_PALETTE_THEME_ID,
   withAutoColorEnabled,
-  withBorderColor,
-  withEndYear,
   withFillColor,
   withFillOpacity,
   withName,
-  withPaletteTheme,
   withSelectedColor,
-  withSelectedOpacity,
-  withStartYear,
   DEFAULT_NEW_FEATURE_FILL_OPACITY,
 } from './attributes';
 
@@ -34,8 +29,6 @@ describe('basic attributes (FR-97)', () => {
 
   it('withXxx covers every attribute immutably', () => {
     expect(withName(base, 'Roma')).toEqual({ name: 'Roma', startYear: -753, endYear: 476 });
-    expect(withStartYear(base, -700)).toEqual({ name: 'Rome', startYear: -700, endYear: 476 });
-    expect(withEndYear(base, 1453)).toEqual({ name: 'Rome', startYear: -753, endYear: 1453 });
     expect(base).toEqual({ name: 'Rome', startYear: -753, endYear: 476 });
   });
 });
@@ -53,9 +46,6 @@ describe('color info (FR-97)', () => {
     expect(withFillColor(c, '#abcdef').fillColor).toBe('#abcdef');
     expect(withFillOpacity(c, 0.4).fillOpacity).toBe(0.4);
     expect(withSelectedColor(c, '#abcdef').selectedColor).toBe('#abcdef');
-    expect(withSelectedOpacity(c, 0.6).selectedOpacity).toBe(0.6);
-    expect(withBorderColor(c, '#abcdef').borderColor).toBe('#abcdef');
-    expect(withPaletteTheme(c, 'warm').paletteTheme).toBe('warm');
     expect(c.fillColor).toBe('#111111');
   });
 
@@ -117,16 +107,12 @@ describe('color info (FR-97)', () => {
     expect(withAutoColorEnabled(themed, false).paletteTheme).toBe('warm');
     expect(withFillColor(themed, '#abcdef').paletteTheme).toBe('warm');
     expect(withSelectedColor(themed, '#abcdef').paletteTheme).toBe('warm');
-    expect(withBorderColor(themed, '#abcdef').paletteTheme).toBe('warm');
     // 透過度（アルファ）も同様に全 withXxx で保持される（教訓 5.17 全網羅）。
     expect(withAutoColorEnabled(themed, false).fillOpacity).toBe(0.3);
     expect(withFillColor(themed, '#abcdef').selectedOpacity).toBe(0.7);
-    expect(withPaletteTheme(themed, 'cool').fillOpacity).toBe(0.3);
-    expect(withBorderColor(themed, '#abcdef').selectedOpacity).toBe(0.7);
     // and the opacity-setters preserve everything else, including the palette.
     expect(withFillOpacity(themed, 0.9).paletteTheme).toBe('warm');
     expect(withFillOpacity(themed, 0.9).selectedOpacity).toBe(0.7);
-    expect(withSelectedOpacity(themed, 0.1).fillOpacity).toBe(0.3);
   });
 });
 

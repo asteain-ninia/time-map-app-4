@@ -14,6 +14,9 @@
 //    切り口・所属変更の断りと同じ 1 本（`knife/split-geometry.ts` の `liesMidEdge`。格子 2 つ分の幅。
 //    開発ガイド §5.44）。線情報は交わってよい（FR-29）ので見ない。
 //
+// 極の線（緯度 ±90 度に沿う辺）は国境ではない（`world-ring/pole-corner.ts`）。極の線の途中の点は 1 で、極の線に沿う辺は 2 で
+// 数えない。
+//
 // **どの年で見るか**: 全部の年。結果は 2 つの歴史の錨の組だけで決まる（頂点の座標はその錨の頂点表で引く）
 // ので、年ごとに地図を組み直さず、「同じ年に効いている錨の組」だけを 1 度ずつ調べる。効いている年は
 // 読み込みの検査と同じ時刻の切り方（`distinctAnchorTimes`）と同じ引き方（`resolveAt`）で決める。
@@ -37,6 +40,7 @@ import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
 import type { VertexStore } from '../vertex';
 import { vertexCoordKey } from '../vertex-weld';
+import { isPole, isPoleLineEdge, isPoleLineFill } from '../world-ring/pole-corner';
 import type { FeatureHistory } from './serialize';
 
 /** 境の継ぎ目の `detail`。修復の画面の文（`ui/file-ops/repair-flow.ts`）が同じ値で引く。 */
@@ -97,22 +101,30 @@ interface Cited {
   readonly ids: ReadonlySet<VertexId>;
   /** 引いている頂点の座標の鍵。 */
   readonly keys: ReadonlySet<string>;
+  /** 引いている頂点のうち、極の線の途中の点。 */
+  readonly fills: ReadonlySet<VertexId>;
 }
 
 function* citedBy(feature: Feature, store: VertexStore, pace: Pace): Steps<Cited> {
   const ids = new Set<VertexId>();
   const keyOf = new Map<VertexId, string>();
+  const fills = new Set<VertexId>();
+  const at = (id: VertexId): WorldCoordinate | undefined => store.byId.get(id)?.coordinate;
   for (const list of vertexLists(feature)) {
-    for (const id of list) {
+    for (const [i, id] of list.entries()) {
       if (pace.spend()) yield;
       if (ids.has(id)) continue;
       ids.add(id);
       const v = store.byId.get(id);
       // 体の無い頂点は「存在しない頂点参照」の担当。
-      if (v !== undefined) keyOf.set(id, vertexCoordKey(v.coordinate));
+      if (v === undefined) continue;
+      keyOf.set(id, vertexCoordKey(v.coordinate));
+      if (feature.kind !== FEATURE_KIND.Leaf || !isPole(v.coordinate)) continue;
+      const [before, after] = [at(list.at(i - 1)!), at(list[(i + 1) % list.length]!)];
+      if (before !== undefined && after !== undefined && isPoleLineFill(before, v.coordinate, after)) fills.add(id);
     }
   }
-  return { keyOf, ids, keys: new Set(keyOf.values()) };
+  return { keyOf, ids, keys: new Set(keyOf.values()), fills };
 }
 
 /** 調べる所を絞る範囲（`editing/rewrite-breaks.ts` の `areaAround`）。 */
@@ -252,6 +264,7 @@ function* detectSameCoordinate(items: readonly Item[], sink: FindingSink, pace: 
     const cited = yield* item.prepareCited();
     for (const [id, key] of cited.keyOf) {
       if (pace.spend()) yield;
+      if (cited.fills.has(id)) continue;
       const here = byKey.get(key);
       if (here === undefined) {
         byKey.set(key, { first: { item, id }, hasDifferentId: false });
@@ -338,7 +351,7 @@ function* detectTJunctions(items: readonly Item[], found: OnTJunction, pace: Pac
         if (pace.spend()) yield;
         const a = item.store.byId.get(list[k]!)?.coordinate;
         const b = item.store.byId.get(list[(k + 1) % n]!)?.coordinate;
-        if (a === undefined || b === undefined) continue;
+        if (a === undefined || b === undefined || isPoleLineEdge(a, b)) continue;
         let same: Map<string, Edge> | undefined;
         let position = '';
         if (near !== undefined) {

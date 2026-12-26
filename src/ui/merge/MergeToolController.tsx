@@ -42,7 +42,7 @@ import type { StoreApi } from 'zustand/vanilla';
 
 import type { EditProposal, ProcessResult } from '../../domain/consistency/index';
 import type { DirectDomainPreview } from '../../domain/affiliation/preview';
-import type { Feature } from '../../domain/feature';
+import { featureDisplayName, type Feature } from '../../domain/feature';
 import { stringTupleKey, type FeatureId, type ShapeToolIdPorts } from '../../domain/ids';
 import type { MergeProposal } from '../../domain/merge/index';
 import type { VertexReuseCheck } from '../../domain/vertex-reuse';
@@ -53,6 +53,7 @@ import { type MapCameraInput, NOOP_MAP_CAMERA_INPUT } from '../map/index';
 import type { SessionStore } from '../state/store';
 import { EDIT_MODE } from '../state/session';
 import type { OptionBarStore } from '../shell/option-bar';
+import type { StatusMessageStore } from '../shell/status-message';
 import { useToolBarChrome, useToolBarTarget } from '../shell/useToolBarChrome';
 import { EDIT_TOOL_STRINGS } from '../shell/strings';
 import { describeOptionBarTarget } from '../shell/ToolOptionBar';
@@ -157,6 +158,8 @@ export interface MergeToolControllerProps<S> {
    * だけを押し込む。詳しくは下の押し込み effect の注記。
    */
   readonly optionBar?: OptionBarStore | undefined;
+  /** ステータスバー。渡すと、地図で押した地物が対象から外れたことを知らせる（B638）。 */
+  readonly statusMessages?: StatusMessageStore | undefined;
   /** Host commit handler (教訓 5.11): swap state + re-resolve selection to the result. */
   readonly onCommitted?: ((result: ProcessResult<S>, snapshot: MergeProposal) => void) | undefined;
   /** 記録する前に確認が要るなら、確認を出して真を返す（{@link useMergeTool}）。 */
@@ -461,14 +464,24 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
     extras: mergeExtras,
   });
 
+  const statusMessages = props.statusMessages;
   const onMapPointerDown = useCallback(
     (e: { clientX: number; clientY: number; button?: number }) => {
       if (e.button !== undefined && e.button !== 0) return;
       const world = screenToWorld(e.clientX, e.clientY);
       const fid = featureAtPoint(world);
-      if (fid !== null) merge.toggleTarget(fid);
+      if (fid === null) return;
+      // 選んだ国の別の所を押しても外れる（B638）。気づけるように、外れたことを知らせる。
+      const feature = resolveFeatures().find((f) => f.id === fid);
+      const name = feature === undefined ? String(fid) : featureDisplayName(feature);
+      if (merge.targetIds.includes(fid)) {
+        statusMessages?.notice(MERGE_STRINGS.targetRemoved(name));
+      } else if (statusMessages?.get()?.text === MERGE_STRINGS.targetRemoved(name)) {
+        statusMessages.notice(MERGE_STRINGS.targetAdded(name));
+      }
+      merge.toggleTarget(fid);
     },
-    [merge, screenToWorld, featureAtPoint],
+    [merge, screenToWorld, featureAtPoint, resolveFeatures, statusMessages],
   );
 
   // カメラの素通し（車輪と左以外のポインタ。左ボタンは道具の入力）。
