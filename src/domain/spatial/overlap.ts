@@ -39,6 +39,7 @@ import { worldAreaOfPlanar, worldOverlap } from '../world-ring/world-land';
 import type { WorldArea } from '../world-ring/world-ring';
 import { multiPolygonBBox, bboxesIntersect, type BBox } from './bbox';
 import { SpatialIndex, type IndexEntry } from './rtree';
+import { createBoundaryDisjointProof } from './disjoint-boundaries';
 
 /** 排他判定に必要な項目だけに絞った末端地物の情報。 */
 export interface TerminalShape {
@@ -98,6 +99,8 @@ export interface PredicateCounter {
 }
 
 export interface DetectOptions {
+  /** 読み込み用: 境界から確実に離れる組だけ積を省く。 */
+  readonly proveDisjointBeforeKernel?: boolean;
   /**
    * 日付変更線用の複製に使う ±360° の周回オフセット。既定値の {-1, 0, +1}（西、元の位置、
    * 東）で両側の日付変更線をまたぐ隣接を網羅する。{0} のみを渡すと日付変更線の処理を無効にできる。
@@ -375,6 +378,7 @@ export function* detectTerminalOverlapSteps(
   const seamTurns = options.seamTurns ?? DEFAULT_SEAM_TURNS;
   const counter = options.counter;
   const onlyInvolving = options.onlyInvolving;
+  const proveDisjoint = options.proveDisjointBeforeKernel === true ? createBoundaryDisjointProof() : undefined;
 
   // 1. 配置候補を作成する。元の位置（turns 0）と、広がりのある形状に対する各周回の複製を追加する。
   //    turns 0 の複製は元の位置と重複するため、0 以外の周回だけを別候補として追加する。
@@ -470,6 +474,7 @@ export function* detectTerminalOverlapSteps(
       ) {
         ({ piece, belowGrid } = recalled);
       } else {
+        if (!circles && proveDisjoint?.(aShape,bShape) === true) continue;
         yield;
         if (counter !== undefined) counter.count += 1;
         piece = circles ? worldOverlapArea({ shape: aShape, world: a.world }, { shape: bShape, world: b.world }) : overlapArea(aShape, bShape);
