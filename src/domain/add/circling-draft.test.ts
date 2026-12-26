@@ -133,6 +133,10 @@ describe('最初の点に戻るクリック', () => {
     expect(firstPointWithin(face(coast), C(-140, 61), 2)).toBeNull();
   });
 
+  it('ちょうど 3 点で一周していても、届く範囲なら最初の点を返す', () => {
+    expect(firstPointWithin(face([[-150, 62], [-30, 66], [90, 64]]), C(-149, 61), 2)).toEqual(C(210, 62));
+  });
+
   it('一周していない形と、一周と決めた 1〜2 点では返さない', () => {
     expect(firstPointWithin(face([[0, 0], [10, 0], [10, 10]]), C(0, 0), 2)).toBeNull();
     expect(firstPointWithin(circleWorld(face([[0, 0]])), C(0, 0), 2)).toBeNull();

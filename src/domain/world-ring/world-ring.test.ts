@@ -5,6 +5,7 @@ import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import { createGeoParams, deriveBody } from '../geo/geo-params';
 import { locatePointInMultiPolygon, POINT_LOCATION } from '../geometry/predicates';
 import { RING_CONTAINMENT } from '../geometry/ring-relation';
+import { POLE_CORNER_PROBLEM, poleCornerProblem } from './pole-corner';
 import {
   circlingCourse,
   circlingRing,
@@ -267,6 +268,11 @@ describe('6. 塗りの形と輪郭線', () => {
     expect(rings[0]!.lines).toEqual([{ points: rings[0]!.points, closed: true }]);
   });
 
+  it('世界の全部の帯は、地図の端の線なので線を引かない印が付く', () => {
+    expect(worldPieceOutline({ outer: WHOLE_WORLD_RING, holes: [] }).bands[0]!.unlined).toBe(true);
+    expect(worldPieceOutline({ outer: circlingRing(points([0, 70]), 'north'), holes: [] }).bands[0]!.unlined).toBeUndefined();
+  });
+
   it('一周の穴が無ければ、帯は記録した極の側の端まで届く', () => {
     expect(worldPieceOutline({ outer: circlingRing(points([0, 70]), 'north'), holes: [] }).bands[0]!.to).toBe(90);
     expect(worldPieceOutline({ outer: circlingRing(points([0, 70]), 'south'), holes: [] }).bands[0]!.to).toBe(-90);
@@ -287,5 +293,13 @@ describe('6. 塗りの形と輪郭線', () => {
     };
     expect(circlingLabelPoint(holed)).toEqual(at(10, 30));
     expect(locateInWorldArea(circlingLabelPoint(area[0]!), area)).toBe(Inside);
+  });
+});
+
+describe('極の角の読み方', () => {
+  it('全部が同じ極の点の輪は、面積が無い。両極の点が混ざれば極どうしが隣り合う', () => {
+    expect(poleCornerProblem(points([0, 90], [10, 90], [20, 90]))).toBe(POLE_CORNER_PROBLEM.NoArea);
+    expect(poleCornerProblem(points([0, -90], [10, -90]))).toBe(POLE_CORNER_PROBLEM.NoArea);
+    expect(poleCornerProblem(points([0, 90], [10, -90]))).toBe(POLE_CORNER_PROBLEM.PolesAdjacent);
   });
 });
