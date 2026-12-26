@@ -39,7 +39,7 @@ import {
 import { createVertex, type Vertex, type VertexStore } from '../vertex';
 import { vertexCoordKey } from '../vertex-weld';
 import { MSG_DIRECT_DOMAIN_NAME_SUFFIX } from './messages';
-import { writtenCorners } from '../world-ring/pole-corner';
+import { alignedCorners } from '../world-ring/pole-corner';
 import {
   WORLD_RING_KIND,
   worldRingContainment,
@@ -292,7 +292,7 @@ export function nestPolygonRings(
 
 /**
  * {@link nestPolygonRings} の、世界を一周する輪を含む面の版。輪の種類と極の側を記録に書く。穴の親はその片の外周、
- * 飛び地の親はそれを収める穴。極に触れる普通の輪は、{@link writtenCorners} の並びで書く。書けない輪があれば undefined。
+ * 飛び地の親はそれを収める穴。極に触れる普通の輪は、{@link alignedCorners} の並びで書く。書けない輪があれば undefined。
  */
 export function nestWorldRings(
   area: WorldArea,
@@ -308,7 +308,7 @@ export function nestWorldRings(
     const outerAt = raws.length;
     for (const ring of [outer, ...holes]) {
       const circles = ring.kind === WORLD_RING_KIND.Circling;
-      const coords = circles ? ring.points : writtenCorners(ring.points);
+      const coords = circles ? ring.points : alignedCorners(ring.points);
       if (coords === undefined) return undefined;
       raws.push({
         id: nextRingId(),

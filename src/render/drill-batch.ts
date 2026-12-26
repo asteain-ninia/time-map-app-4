@@ -16,8 +16,8 @@
 // 書かずにオーバーレイが消える。
 
 import type { WorldCoordinate } from '../domain/coordinate';
-import { placedShortWay } from '../domain/geo/long-edge';
 
+import { draftOutline, type DraftOutline } from './draft-outline';
 import type { DrawPrimitive } from './map-renderer';
 import type { WorldPoint } from './vtransform';
 
@@ -65,8 +65,8 @@ function translucent(stroke: string): string {
 }
 
 /** 配置済みのすべての領域頂点のマーカー（仮スタイル）。 */
-function markerPrimitives(draft: DrillDraft, style: DrillStyle): DrawPrimitive[] {
-  return draft.region.map((c) => ({
+function markerPrimitives({ corners }: DraftOutline, style: DrillStyle): DrawPrimitive[] {
+  return corners.map((c) => ({
     kind: 'point',
     at: toWorldPoint(c),
     radiusPx: style.markerRadiusPx,
@@ -75,12 +75,12 @@ function markerPrimitives(draft: DrillDraft, style: DrillStyle): DrawPrimitive[]
 }
 
 /** 配置済みの領域頂点を順に結ぶ折れ線（頂点が 2 点以上のとき）。 */
-function placedEdgePrimitives(draft: DrillDraft, style: DrillStyle): DrawPrimitive[] {
-  if (draft.region.length < 2) return [];
+function placedEdgePrimitives({ placed }: DraftOutline, style: DrillStyle): DrawPrimitive[] {
+  if (placed.length < 2) return [];
   return [
     {
       kind: 'line',
-      points: draft.region.map(toWorldPoint),
+      points: placed.map(toWorldPoint),
       widthPx: style.edgeWidthPx,
       stroke: style.regionStroke,
     },
@@ -92,15 +92,14 @@ function placedEdgePrimitives(draft: DrillDraft, style: DrillStyle): DrawPrimiti
  * プレビューマーカーを返す。プレビュー辺は、配置済みの頂点が 1 点以上あり、
  * かつプレビュー点があるときだけ描く（教訓 5.18: 配置済みだが未ホバーのときは辺を描かない）。
  */
-function previewPrimitives(draft: DrillDraft, style: DrillStyle): DrawPrimitive[] {
-  if (draft.preview === null) return [];
-  const last = draft.region[draft.region.length - 1];
-  const at = placedShortWay(last, draft.preview);
+function previewPrimitives({ cursor }: DraftOutline, style: DrillStyle): DrawPrimitive[] {
+  const at = cursor.at(-1);
+  if (at === undefined) return [];
   const out: DrawPrimitive[] = [];
-  if (last !== undefined) {
+  if (cursor.length > 1) {
     out.push({
       kind: 'line',
-      points: [toWorldPoint(last), toWorldPoint(at)],
+      points: cursor.map(toWorldPoint),
       widthPx: style.previewWidthPx,
       stroke: style.regionStroke,
     });
@@ -119,15 +118,12 @@ function previewPrimitives(draft: DrillDraft, style: DrillStyle): DrawPrimitive[
  * 半透明）。1〜2 点でつぶれたループを作らないよう、閉じられる状態（頂点が 3 点
  * 以上）になったときだけ描く（教訓 5.18）。
  */
-function closingPrimitives(draft: DrillDraft, style: DrillStyle): DrawPrimitive[] {
-  if (draft.region.length < 3) return [];
-  const first = draft.region[0];
-  const last = draft.region[draft.region.length - 1];
-  if (first === undefined || last === undefined) return [];
+function closingPrimitives(draft: DrillDraft, { closing }: DraftOutline, style: DrillStyle): DrawPrimitive[] {
+  if (draft.region.length < 3 || closing.length < 2) return [];
   return [
     {
       kind: 'line',
-      points: [toWorldPoint(last), toWorldPoint(first)],
+      points: closing.map(toWorldPoint),
       widthPx: style.closingWidthPx,
       stroke: translucent(style.regionStroke),
     },
@@ -147,10 +143,11 @@ export function buildDrillPrimitives(
   style: DrillStyle = DEFAULT_DRILL_STYLE,
 ): DrawPrimitive[] {
   if (draft.region.length === 0) return [];
+  const outline = draftOutline(draft.region, draft.preview);
   return [
-    ...placedEdgePrimitives(draft, style),
-    ...closingPrimitives(draft, style),
-    ...previewPrimitives(draft, style),
-    ...markerPrimitives(draft, style),
+    ...placedEdgePrimitives(outline, style),
+    ...closingPrimitives(draft, outline, style),
+    ...previewPrimitives(outline, style),
+    ...markerPrimitives(outline, style),
   ];
 }

@@ -51,6 +51,7 @@ import { isAlternationValid, type Shape } from '../ring';
 import type { VertexRemap } from '../shared-vertex';
 import { type Vertex, type VertexStore } from '../vertex';
 import { REUSE_ALWAYS, seedFromGroups, type VertexReuseCheck, type VertexSeed } from '../vertex-reuse';
+import { isPole } from '../world-ring/pole-corner';
 import { pointsOf } from '../world-ring/world-ring';
 import type { CirclingDrillGeometry, DrillGeometry } from './drill-geometry';
 
@@ -89,14 +90,25 @@ function buildDrillSeed(
 const NEAR_ORIGINAL_DEG = 1.5 / QUANTIZE_SCALE;
 
 /**
+ * 極の線の途中の点（輪の両隣も極の点）。極は 1 つの点で、極の線は国境ではない。180 度未満の間隔でつなぐ点は、極の線が
+ * 長いほうの形にだけできる（`world-ring/pole-corner.ts`）。国境の端の極の点は、片方の隣が極でないので入らない。
+ */
+function poleLineFills(shapes: readonly Shape[], vertices: readonly Vertex[]): ReadonlySet<VertexId> {
+  const poles = new Set(vertices.filter(({ coordinate }) => isPole(coordinate)).map(({ id }) => id));
+  return new Set(shapes.flatMap(({ rings }) => rings.flatMap(({ vertexIds }) => vertexIds.filter((id, i) =>
+    [id, vertexIds.at(i - 1)!, vertexIds[(i + 1) % vertexIds.length]!].every((at) => poles.has(at))))));
+}
+
+/**
  * **穴の縁を 2 つの地物が同じ頂点で引いていること**を確かめる（教訓 §5.94: 共有する点は 1 つの出どころから作り、
  * 突き合わせる）。2 つの形は別々の集合演算の結果を同じ頂点の表に通して組むので、同じ点の座標が目盛り 1 つでも
  * 食い違うと、黙って別々の頂点になる。共有していない頂点があれば、その説明を返す。無ければ undefined。
  *
- * - 元の地物の形だけにある座標は、元の頂点（穴に触れない外周など）でなければならない。`cutsStayOnCoast`（世界を
+ * - 元の地物の形だけにある座標は、元の頂点（穴に触れない外周など）でなければならない。`circling`（世界を
  *   一周する輪を持つ面）では、範囲が接した 1〜2 点の輪の、残った半周以上の辺を割る点も認める。
  * - 新しくできた地物の形だけにある座標は、元の外周・穴の上の点（元の頂点か、元の辺の途中の切り口）でなければ
  *   ならない（範囲の辺が元の外周に沿う所。そこには元の地物の境が残らない）。
+ * - 世界を一周する輪を持つ面では、極の線の途中の点（{@link poleLineFills}）は突き合わせない。
  *
  * 「元の頂点か」は、鍵が同じか、元の頂点の体と目盛り 1 つの内で同じ点かで見る。体が量子化の目盛りの外にある
  * 元の頂点（B148 の直しより前に保存したファイル）は、目盛りのちょうど境にあると、集合演算を通った座標の鍵が
@@ -109,7 +121,7 @@ function unsharedHoleVertex(
   groups: ReadonlyMap<string, readonly Vertex[]>,
   sharedEdgeCuts: readonly SplitSharedEdgeCut[],
   vertices: readonly Vertex[],
-  cutsStayOnCoast: boolean,
+  circling: boolean,
 ): string | undefined {
   const cutKeys = new Set(sharedEdgeCuts.map((cut) => pieceCoordKey(cut.cutCoordinate)));
   let bodies: Map<VertexId, Vertex> | undefined;
@@ -130,12 +142,13 @@ function unsharedHoleVertex(
     }
     return false;
   };
+  const fills = circling ? poleLineFills([holed.shape, made.shape], vertices) : new Set<VertexId>();
   for (const [key, id] of holed.byCoord) {
-    if (made.byCoord.has(key) || atOriginal(key, id) || (cutsStayOnCoast && cutKeys.has(key))) continue;
+    if (made.byCoord.has(key) || atOriginal(key, id) || (circling && cutKeys.has(key)) || fills.has(id)) continue;
     return `a hole vertex at ${key} is not shared with the new feature`;
   }
   for (const [key, id] of made.byCoord) {
-    if (holed.byCoord.has(key) || cutKeys.has(key) || atOriginal(key, id)) continue;
+    if (holed.byCoord.has(key) || cutKeys.has(key) || atOriginal(key, id) || fills.has(id)) continue;
     return `a new-feature vertex at ${key} is not shared with the drilled feature`;
   }
   return undefined;

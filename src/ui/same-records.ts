@@ -3,13 +3,15 @@
 // 同じこの 1 本を通る。
 
 import { createAnchor, createAnchorSnapshot } from '../domain/anchor';
-import { effectiveEnd, type AnchorEntry } from '../domain/anchor-series';
+import { effectiveEnd, resolveAt, type AnchorEntry } from '../domain/anchor-series';
+import { changedAnchorEntries } from '../domain/editing/changed-anchor-entries';
 import { FEATURE_KIND, withLeafShape, type Feature, type LeafFeature } from '../domain/feature';
 import { asRingId, type RingId } from '../domain/ids';
 import type { FeatureHistory } from '../domain/persistence/index';
 import { projectsEqual } from '../domain/persistence/serialize';
 import { createHoleRing, createShape, createTerritoryRing, RING_KIND, type Shape } from '../domain/ring';
 import { sameRecordedShape } from '../domain/shape-record';
+import { normalize } from '../domain/time/normalized';
 import { getVertex, type VertexStore } from '../domain/vertex';
 import { calendar, type DomainRoot } from './consistency-context';
 
@@ -41,6 +43,35 @@ export function sameRecords(before: DomainRoot, after: DomainRoot, endsAsRead: b
       });
       return projectsEqual(only(a), only(b));
     });
+  });
+}
+
+/**
+ * 書き換わった歴史の錨のどの年でも、地物の中身・座標・存続期間が編集の前と同じか。{@link sameRecords} と違い、
+ * 歴史の錨が増えただけの確定と、頂点の番号だけが替わった確定も同じと読む。
+ */
+export function sameShapes(before: DomainRoot, after: DomainRoot): boolean {
+  if (before.histories.length !== after.histories.length) return false;
+  return changedAnchorEntries(before, after).every(({ entry, history, priorHistory }) => {
+    const found = priorHistory === undefined ? undefined : resolveAt(priorHistory.series, entry.start, calendar);
+    if (priorHistory === undefined || found?.kind !== 'present') return false;
+    const [was, now] = [found.entry.anchor.snapshot, entry.anchor.snapshot];
+    const endOf = (entries: readonly AnchorEntry[], at: AnchorEntry): number | null => {
+      const end = effectiveEnd(entries, entries.indexOf(at), calendar);
+      return end === null ? null : normalize(end, calendar);
+    };
+    const { entries } = history.series;
+    const next = entries[entries.indexOf(entry) + 1];
+    const end = endOf(entries, entry);
+    const continues = next !== undefined && end === normalize(next.start, calendar);
+    return (continues || end === endOf(priorHistory.series.entries, found.entry)) &&
+      was.features.length === now.features.length &&
+      now.features.every((feature) => {
+        const old = was.features.find((f) => f.id === feature.id);
+        if (old?.kind !== FEATURE_KIND.Leaf || feature.kind !== FEATURE_KIND.Leaf) return JSON.stringify(old) === JSON.stringify(feature);
+        return JSON.stringify({ ...old, shape: null }) === JSON.stringify({ ...feature, shape: null }) &&
+          sameLeafCoordinates(old, was.vertices, feature, now.vertices);
+      });
   });
 }
 

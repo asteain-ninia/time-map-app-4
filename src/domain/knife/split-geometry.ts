@@ -64,6 +64,8 @@ import { ringEdgeSteps } from '../editing/edge-way';
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
 import { shapeCirclesWorld } from '../ring';
 import { samePointKey } from '../geo/seam';
+import { ringOverlapsOwnWorldTurn } from '../geometry/ring-flaws';
+import { continuousCorners } from '../world-ring/pole-corner';
 import { resolveWorldArea } from '../world-ring/recorded-shape';
 import { isCalculable } from '../world-ring/world-land';
 import { edgeLonSteps, WORLD_RING_KIND, worldAreaKm2, type WorldArea } from '../world-ring/world-ring';
@@ -175,7 +177,8 @@ export interface SplitSide {
   readonly area: GeoMultiPolygon;
   /**
    * 世界を一周する輪郭を持つ面を分けた片の土地。あれば、形と面積はこちらから作る。`area` は、同じ土地を 1 周の範囲の
-   * 平らな多角形で書いたもので、下見と片の方角・番号の位置にだけ使う（範囲の端と極の線に沿う辺が入る）。
+   * 平らな多角形で書いたもので、下見と片の方角・番号の位置にだけ使う（範囲の端と極の線に沿う辺が入る）。画面に出すときは
+   * {@link confirmedArea} を通す。
    */
   readonly world?: WorldArea;
 }
@@ -1435,6 +1438,7 @@ function checkCirclingSplit(leaf: LeafFeature, store: VertexStore, line: KnifeLi
   const points = snapCutLine(unwrapRing([...line.points]), closed);
   if (points.length < (closed ? 3 : 2)) return rejection(SPLIT_REJECT.DegenerateLine);
   if (hasLongEdge(points, closed)) return rejection(SPLIT_REJECT.DrawnLongEdge);
+  if (closed && ringOverlapsOwnWorldTurn(points)) return rejection(SPLIT_REJECT.SelfIntersectingCut);
   const center = ringLonExtentCenter(points);
   const { ring: blade } = openLineToClip(points, { minX: center - 180, maxX: center + 180, minY: -90, maxY: 90 });
   const leftIsInside = planarRingSignedAreaX2(blade) > 0;
@@ -1803,6 +1807,14 @@ export function executeSplit(
 }
 
 /**
+ * 片の、確定する形の平らな多角形。普通の面の片は、極に触れる角を両隣の頂点の経線にそろえる（確定の `alignPoleCorners` と同じ
+ * 決まり。技術方針 §6.27）。残す面を選ぶ画面の図・番号・面積と、地図の下見に使う。記録は切ったままの `area` から作る。
+ */
+export function confirmedArea({ area, world }: SplitSide): GeoMultiPolygon {
+  return world === undefined ? area.map((poly) => poly.map((ring) => continuousCorners(ring))) : area;
+}
+
+/**
  * The area (km²) of every piece, in piece order, measured on the project's planet
  * (赤道長・扁平率, FR-109 / B325). The single place the split's piece sizes come from:
  * the inheritor dialog shows these numbers, and {@link smallestPieceIndex} /
@@ -1811,8 +1823,8 @@ export function executeSplit(
  */
 export function pieceAreasKm2(result: SplitResult, geoParams: GeoParams): number[] {
   const pieces = result.pieces ?? [result.sideA, result.sideB];
-  return pieces.map(({ area, world }) =>
-    world === undefined ? multiPolygonAreaKm2(area, geoParams) : worldAreaKm2(world, geoParams));
+  return pieces.map((piece) =>
+    piece.world === undefined ? multiPolygonAreaKm2(confirmedArea(piece), geoParams) : worldAreaKm2(piece.world, geoParams));
 }
 
 /**

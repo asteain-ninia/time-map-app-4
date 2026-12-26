@@ -107,6 +107,14 @@ describe('世界を一周する輪郭を持つ面の穴あけ', () => {
     expect(sameWorldLand(landAt(root, 'NEW1')!, drawn(region))).toBe(true);
   });
 
+  it.each([10, 15, 170])('極の経度 %d を押した範囲は、両隣の頂点からまっすぐ極へ届く範囲と同じ', (lon) => {
+    const before = project([oneYear(face('A', CAP))]);
+    const root = drill(before, 'A', [[10, 70], [20, 70], [lon, 90]]);
+    expect(kindsOf(root, 'A')).toEqual([[N, PLAIN], [PLAIN]]);
+    expectSound(root, before, 'A');
+    expect(sameWorldLand(landAt(root, 'NEW1')!, drawn(box(10, 70, 20, 90).at))).toBe(true);
+  });
+
   it('地図のクリックで一周の面を穴あけの対象に選べ、描いていない面は選べない', () => {
     const root = project([oneYear(face('A', ...BAND))]);
     const pick = (lon: number, lat: number, drawnOnMap = true) =>
@@ -133,21 +141,18 @@ describe('世界を一周する輪郭を持つ面の穴あけ', () => {
   });
 
   const LOOP: readonly LonLat[] = [[0, 70], [120, 70], [240, 70]];
-  const slanted: RingSpec = { at: [[10, -70], [20, -70], [15, -90]] };
   it.each([
     ['世界を一周する範囲', face('A', CAP), LOOP, DRILL_REJECT.RegionCirclesWorld],
     ['世界を一周する西回りの範囲', face('A', CAP), [...LOOP].reverse(), DRILL_REJECT.RegionCirclesWorld],
     ['南極側で世界を一周する範囲', face('A', circle(-60, S)), LOOP.map(([lon, lat]) => [lon, -lat] as const), DRILL_REJECT.RegionCirclesWorld],
-    ['海岸線から極まで届く範囲', face('A', CAP), box(10, 60, 30, 90).at, DRILL_REJECT.WorldCircling],
     ['幅がちょうど 1 周で、海岸線から極まで届く（面の全部の）範囲', face('A', CAP), oneTurn(-180, 60, 90), DRILL_REJECT.NotContained],
     ['1 周よりわずかに長い範囲', face('A', CAP), [[-180, 70], [-60, 70], [60, 70], [180.001, 70], [180.001, 80], [60, 80], [-60, 80], [-180, 80]], DRILL_REJECT.SelfIntersecting],
     ['1 周より長く、自分の土地に重なる範囲', face('A', CAP),
       [...[0, 100, 200, 300, 400].map((lon) => [lon, 65] as const), ...[400, 300, 200, 100, 0].map((lon) => [lon, 75] as const)], DRILL_REJECT.SelfIntersecting],
     ['ちょうど 180 度の辺を持つ範囲', face('A', CAP), [[0, 65], [180, 65], [90, 75]], DRILL_REJECT.DrawnLongEdge],
+    ['幅がちょうど 180 度の範囲', face('A', CAP), [[-90, 70], [90, 70], [90, 80], [-90, 80]], DRILL_REJECT.DrawnLongEdge],
     ['両側が一周する土地の、一周の穴をまたぐ範囲', face('A', ...BAND), box(10, 50, 30, 70).at, DRILL_REJECT.NotContained],
     ['一周の穴の中の範囲', face('A', ...BAND), INSIDE, DRILL_REJECT.NotContained],
-    ['極へ斜めの辺で触れる範囲', face('A', CAP), [[10, 70], [20, 70], [15, 90]], DRILL_REJECT.WorldCircling],
-    ['極へ斜めの辺で触れる飛び地のある面', face('A', CAP, [], [slanted]), INSIDE, DRILL_REJECT.WorldCircling],
   ] as const)('%sは、理由を言って断る', (_, a, region, reason) => {
     expect(tryDrill(project([oneYear(a)]), 'A', region)).toEqual({ reason });
   });

@@ -22,6 +22,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 
+import { ADD_STRINGS } from '../add/strings';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { createCoordinate } from '../../domain/coordinate';
 import {
@@ -536,17 +537,16 @@ describe('RingEditToolController — 保存できない長さの辺と、世界�
     h.unmount();
   });
 
-  it('どちら回りか決まらない極の頂点があれば、断りの理由を日本語で出す', () => {
+  it('北極と南極の頂点が隣り合えば、断りの理由を日本語で出す', () => {
     const h = mountRing();
     activateRing(h.store);
     selectTargetFace();
-    // 面の外から描き始めるので飛び地。配置した辺はどれも短いが、閉じる辺が 340 度になる。
     clickInput(-170, 50);
-    clickInput(0, 90);
-    clickInput(170, 50);
+    clickInput(-150, 90);
+    clickInput(-150, -90);
     fireEvent.click(screen.getByTestId('ring-edit-confirm'));
     expect(h.startProcess).not.toHaveBeenCalled();
-    expect(screen.getByTestId('ring-edit-message').textContent).toContain('極');
+    expect(screen.getByTestId('ring-edit-message').textContent).toBe(ADD_STRINGS.polesAdjacentRefused);
     h.unmount();
   });
 });

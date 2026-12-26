@@ -29,13 +29,13 @@ import {
   placeVertex,
   readCircling,
   type AddSession,
-  type PlacedVertex,
 } from '../domain/add/index';
 import type { WorldCoordinate } from '../domain/coordinate';
-import { placedShortWay } from '../domain/geo/long-edge';
 import { samePointAcrossSeam } from '../domain/geo/seam';
+import { isPole } from '../domain/world-ring/pole-corner';
 import { circlingCoast, isReadableRing, oneTurnRings, type CirclingRing } from '../domain/world-ring/world-ring';
 
+import { draftOutline, type DraftOutline } from './draft-outline';
 import { worldShapeOutline } from './feature-layer';
 import type { DrawPrimitive } from './map-renderer';
 import type { WorldPoint } from './vtransform';
@@ -109,20 +109,24 @@ function toWorldPoint(c: WorldCoordinate): WorldPoint {
   return { lon: c.lon, lat: c.lat };
 }
 
-function placedToWorldPoints(vertices: readonly PlacedVertex[]): WorldPoint[] {
-  return vertices.map((v) => toWorldPoint(v.coordinate));
+/**
+ * カーソルの場所。極に吸着する予告が出ているときは、その極の点と読む。ほかの吸着先は琥珀の輪だけで示し、線は
+ * カーソルの位置まで描く。
+ */
+export function draftCursor(preview: WorldCoordinate | null, snapped: WorldCoordinate | undefined): WorldCoordinate | null {
+  return preview !== null && snapped !== undefined && isPole(snapped) ? snapped : preview;
 }
 
 // --- 部位ごとの生成関数 -----------------------------------------------------
 
 /** 置いた全頂点の仮表示マーカーを生成する。 */
 function markerPrimitives(
-  vertices: readonly PlacedVertex[],
+  { corners }: DraftOutline,
   style: AddStyle,
 ): DrawPrimitive[] {
-  return vertices.map((v) => ({
+  return corners.map((corner) => ({
     kind: 'point',
-    at: toWorldPoint(v.coordinate),
+    at: toWorldPoint(corner),
     radiusPx: style.markerRadiusPx,
     fill: style.markerFill,
   }));
@@ -130,21 +134,21 @@ function markerPrimitives(
 
 /** 置いた頂点を順に結ぶポリラインを生成する（2 頂点以上）。 */
 function placedEdgePrimitives(
-  vertices: readonly PlacedVertex[],
+  { placed }: DraftOutline,
   style: AddStyle,
 ): DrawPrimitive[] {
-  if (vertices.length < 2) return [];
+  if (placed.length < 2) return [];
   return [
     {
       kind: 'line',
-      points: placedToWorldPoints(vertices),
+      points: placed.map(toWorldPoint),
       widthPx: style.edgeWidthPx,
       stroke: style.edgeStroke,
     },
   ];
 }
 
-/** 作図中の形が世界を一周する輪郭なら、その輪。一周しないか、まだ描けない並び（極に点があるなど）なら null。 */
+/** 作図中の形が世界を一周する輪郭なら、その輪。一周しないか、まだ描けない並びなら null。 */
 function drawableCircling(session: AddSession): CirclingRing | null {
   const ring = readCircling(session)?.ring;
   return ring !== undefined && isReadableRing(ring) ? ring : null;
@@ -179,21 +183,19 @@ export function circlingFillPrimitive(ring: CirclingRing, fill: string): DrawPri
  * 描くのは置いた頂点が 1 つ以上あり、かつ仮表示位置が存在するときだけとする（教訓 5.18）。
  * 頂点を置いた直後でホバーがまだない状態は、辺を描かない正常な中間状態である。
  */
-function previewPrimitives(session: AddSession, style: AddStyle): DrawPrimitive[] {
+function previewPrimitives(session: AddSession, { cursor }: DraftOutline, style: AddStyle): DrawPrimitive[] {
   if (session.tool === ADD_TOOL_KIND.Point) return [];
-  if (session.preview === null) return [];
-  const last = session.vertices[session.vertices.length - 1];
-  const at = placedShortWay(last?.coordinate, session.preview);
+  const at = cursor.at(-1);
+  if (at === undefined) return [];
   const out: DrawPrimitive[] = [];
-  if (last !== undefined) {
+  if (cursor.length > 1) {
     // N-51: 頂点を打つ前から赤くする。打ってから赤くなるのでは「途中に点を打ってください」の案内が
     // 手遅れになり、一度戻す手間がかかる。判定には確定時の検査と同じドメインの規則を 1 本だけ使う
     // （教訓 5.29）。
-    const tooLong =
-      longEdgeStartIndexes([last.coordinate, at], false).length > 0;
+    const tooLong = longEdgeStartIndexes(cursor, false).length > 0;
     out.push({
       kind: 'line',
-      points: [toWorldPoint(last.coordinate), toWorldPoint(at)],
+      points: cursor.map(toWorldPoint),
       widthPx: tooLong ? style.longEdgeWidthPx : style.previewWidthPx,
       stroke: tooLong ? style.longEdgeStroke : style.edgeStroke,
     });
@@ -213,16 +215,13 @@ function previewPrimitives(session: AddSession, style: AddStyle): DrawPrimitive[
  * 達したことを確認したときだけ描く。1〜2 点でつぶれたループを描かず、実際の辺になるときだけ
  * 描くためである（教訓 5.18）。
  */
-function closingPrimitives(session: AddSession, style: AddStyle): DrawPrimitive[] {
+function closingPrimitives(session: AddSession, { closing }: DraftOutline, style: AddStyle): DrawPrimitive[] {
   if (session.tool !== ADD_TOOL_KIND.Face) return [];
-  if (!canConfirm(session)) return [];
-  const first = session.vertices[0];
-  const last = session.vertices[session.vertices.length - 1];
-  if (first === undefined || last === undefined) return [];
+  if (!canConfirm(session) || closing.length < 2) return [];
   return [
     {
       kind: 'line',
-      points: [toWorldPoint(last.coordinate), toWorldPoint(first.coordinate)],
+      points: closing.map(toWorldPoint),
       widthPx: style.closingWidthPx,
       stroke: style.closingStroke,
       dashPx: style.closingDashPx,
@@ -242,17 +241,13 @@ function closingPrimitives(session: AddSession, style: AddStyle): DrawPrimitive[
  * 世界を一周する輪郭は、土地になる極の側を塗る。利用者が一周と決めた 1〜2 点の輪は、次の点を置くまで
  * 置いた点だけで決まっているので、カーソルの点を含めない。
  */
-function draftFillPrimitives(session: AddSession, style: AddStyle): DrawPrimitive[] {
+function draftFillPrimitives(session: AddSession, { withCursor }: DraftOutline, style: AddStyle): DrawPrimitive[] {
   if (session.tool !== ADD_TOOL_KIND.Face) return [];
   const settled = session.preview === null || (session.circledByUser && canCircleWorld(session));
   const circling = drawableCircling(settled ? session : placeVertex(session, session.preview!));
   if (circling !== null) return [circlingFillPrimitive(circling, style.draftFill)];
-  const ring = placedToWorldPoints(session.vertices);
-  if (session.preview !== null) {
-    ring.push(toWorldPoint(placedShortWay(session.vertices.at(-1)?.coordinate, session.preview)));
-  }
-  if (ring.length < 3) return [];
-  return [{ kind: 'polygon', ring, fill: style.draftFill }];
+  if (withCursor.length < 3) return [];
+  return [{ kind: 'polygon', ring: withCursor.map(toWorldPoint), fill: style.draftFill }];
 }
 
 /**
@@ -263,8 +258,11 @@ function draftFillPrimitives(session: AddSession, style: AddStyle): DrawPrimitiv
  * カーソル追従の仮表示辺は確定の対象外であるため、{@link previewPrimitives} が同じ規則で別に
  * 判定して打つ前から赤くする。
  */
-function longEdgePrimitives(session: AddSession, style: AddStyle): DrawPrimitive[] {
-  const coords = session.vertices.map((v) => v.coordinate);
+function longEdgePrimitives(
+  session: AddSession,
+  { corners: coords }: DraftOutline,
+  style: AddStyle,
+): DrawPrimitive[] {
   const closed = isClosedTool(session.tool);
   const indexes = longEdgeStartIndexes(coords, closed);
   const n = coords.length;
@@ -342,18 +340,23 @@ export function buildAddPrimitives(
 ): DrawPrimitive[] {
   if (session === null) return [];
   const circling = drawableCircling(session);
+  const outline = draftOutline(
+    session.vertices.map((v) => v.coordinate),
+    draftCursor(session.preview, session.previewSnap?.coordinate),
+    isClosedTool(session.tool),
+  );
   return [
     // N-15: いちばん下に、いま確定した場合の形の塗りを描く。
     // 線だけでは形が読み取りにくいためである。
-    ...draftFillPrimitives(session, style),
+    ...draftFillPrimitives(session, outline, style),
     ...(circling === null
-      ? [...placedEdgePrimitives(session.vertices, style), ...closingPrimitives(session, style)]
+      ? [...placedEdgePrimitives(outline, style), ...closingPrimitives(session, outline, style)]
       : [circlingCoastPrimitive(circling, style)]),
-    ...previewPrimitives(session, style),
+    ...previewPrimitives(session, outline, style),
     // N-51: 半周以上を渡る辺は上から赤で描き直して目立たせる。この状態の辺があると確定も止まる。
     // 一周する輪郭の半周以上の辺は、確定のときに点を足して割るので描かない。
-    ...(circling === null ? longEdgePrimitives(session, style) : []),
-    ...markerPrimitives(session.vertices, style),
+    ...(circling === null ? longEdgePrimitives(session, outline, style) : []),
+    ...markerPrimitives(outline, style),
     // 吸着の予告は最前面に描き、置かれる場所を隠さないようにする。
     ...snapRingPrimitives(session, circling !== null, style),
   ];

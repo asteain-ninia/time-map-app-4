@@ -170,23 +170,23 @@ describe('まだ計算できない所は断る', () => {
     expect(hierarchy.violations).toEqual([]);
   });
 
-  it('分割は、極へ斜めの辺で触れる輪があるときだけ断る', () => {
+  it('分割は、極へ向かう経線の決まらない輪があるときだけ断る', () => {
     const line = { kind: KNIFE_LINE_KIND.Closed, points: box(0, 70, 10, 80).map(([lon, lat]) => ({ lon, lat })) };
     expect(checkSplittable(north.feature, north.store, line).status).toBe('splittable');
-    const isle = face('C', [[10, -70], [20, -70], [15, -90]]);
-    const slanted = withLeafShape(north.feature, createShape([...north.feature.shape.rings, ...isle.feature.shape.rings]));
+    const isle = face('C', [[10, 90], [20, 90], [20, -90], [10, -90]]);
+    const unreadable = withLeafShape(north.feature, createShape([...north.feature.shape.rings, ...isle.feature.shape.rings]));
     const store = storeOf(north, isle);
-    const split = checkSplittable(slanted, store, line);
+    const split = checkSplittable(unreadable, store, line);
     expect('reason' in split && split.reason).toBe(SPLIT_REJECT.WorldCircling);
-    expect(executeSplit(slanted, store, line)).toBeUndefined();
+    expect(executeSplit(unreadable, store, line)).toBeUndefined();
   });
 
-  it('穴あけは、極へ斜めの辺で触れる輪があるときだけ断る', () => {
+  it('穴あけは、極へ向かう経線の決まらない輪があるときだけ断る', () => {
     const region = box(0, 70, 10, 80).map(([lon, lat]) => ({ lon, lat }));
     expect(checkDrillable(north.feature, north.store, region).status).toBe('drillable-circling');
-    const isle = face('C', [[10, -70], [20, -70], [15, -90]]);
-    const slanted = withLeafShape(north.feature, createShape([...north.feature.shape.rings, ...isle.feature.shape.rings]));
-    const drill = checkDrillable(slanted, storeOf(north, isle), region);
+    const isle = face('C', [[10, 90], [20, 90], [20, -90], [10, -90]]);
+    const unreadable = withLeafShape(north.feature, createShape([...north.feature.shape.rings, ...isle.feature.shape.rings]));
+    const drill = checkDrillable(unreadable, storeOf(north, isle), region);
     expect('reason' in drill && drill.reason).toBe(DRILL_REJECT.WorldCircling);
   });
 
@@ -195,9 +195,9 @@ describe('まだ計算できない所は断る', () => {
       idState: createIdGeneratorState(0, 0), now: () => 1, vertexStore: storeOf(child, parent),
     });
 
-  it('所属変更は、極へ斜めの辺で触れる下位領域のときだけ断る', () => {
-    const slanted = affiliate(face('B', [[10, 70], [20, 70], [15, 90]]), north);
-    expect(slanted.status === 'rejected' && slanted.message).toBe(MSG_AFFILIATION_WORLD_CIRCLING);
+  it('所属変更は、極へ向かう経線の決まらない下位領域のときだけ断る', () => {
+    const unreadable = affiliate(face('B', [[10, 90], [20, 90], [20, -90], [10, -90]]), north);
+    expect(unreadable.status === 'rejected' && unreadable.message).toBe(MSG_AFFILIATION_WORLD_CIRCLING);
     for (const [child, parent, land] of [
       [south, north, 360 * 30], [north, south, 100],
       [face('B', box(10, 70, 20, 80)), north, 360 * 30 - 100],

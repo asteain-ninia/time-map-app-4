@@ -59,6 +59,7 @@ import {
   KNIFE_LINE_KIND,
   KNIFE_PHASE,
   MIN_POINTS_TO_CUT,
+  confirmedArea,
   pieceAreasKm2,
   smallestPieceIndex,
   shouldCloseOnCircleClick,
@@ -823,7 +824,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
   const namedPiecesNote = useMemo((): string | null => {
     if (enteringResult === undefined) return null;
     const pieces = enteringResult.pieces ?? [enteringResult.sideA, enteringResult.sideB];
-    const named = summarizePieces(pieces.map((p) => p.area)).filter((_, i) => i !== inheritIndex);
+    const named = summarizePieces(pieces.map(confirmedArea)).filter((_, i) => i !== inheritIndex);
     const only = named.length === 1 ? named[0] : undefined;
     return KNIFE_STRINGS.namedPiecesNote(
       only === undefined
@@ -1258,7 +1259,7 @@ function KnifeToolChrome<S>(props: KnifeToolChromeProps<S>): JSX.Element | null 
               knife.state.result.sideA,
               knife.state.result.sideB,
             ]
-          ).map((piece) => piece.area)}
+          ).map(confirmedArea)}
           smallestIndex={props.smallestIndex ?? 0}
           selectedIndex={knife.state.selectedIndex}
           areas={props.pieceAreas}

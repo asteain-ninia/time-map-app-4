@@ -36,6 +36,12 @@ export const RING_HIERARCHY_GATE_STRINGS = {
     `この頂点を削除すると${phrase}ため、削除できません${where}。頂点は削除されていません。`,
   refusedDeleteMany: (phrase: string, where: string): string =>
     `選択した頂点を削除すると${phrase}ため、削除できません${where}。頂点は削除されていません。`,
+  /** 北極の点と南極の点が隣り合うとき。 */
+  refusedPolesAdjacent: (phrase: string, where: string): string =>
+    `${phrase}ため、変更を確定しませんでした${where}。北極と南極の間の辺に頂点を追加してから、もう一度操作してください。`,
+  /** 極の点だけを動かすか削除したとき。 */
+  refusedPoleUnchanged: (phrase: string, where: string): string =>
+    `${phrase}ため、変更を確定しませんでした${where}。形を変えるには、隣の頂点を移動または削除してください。`,
   /** 追加・分けるで作る形が壊れるとき（ふつうは、吸着した頂点が後の年に吸着先と一緒に動いた結果）。 */
   refusedCreate: (phrase: string, where: string): string =>
     `${phrase}ため、この形を確定しませんでした${where}。該当する年の頂点位置を確認し、形を修正してください。`,
@@ -69,6 +75,8 @@ export const RING_BREAK_PHRASE_TEXT = {
   notCircling: '世界を一周する輪郭が、世界を一周しなくなる',
   circlingOverlap: '世界を一周する輪郭を持つ面情報との重なりを計算できない',
   circlingDirectDomain: '世界を一周する輪郭を持つ面情報が関わり、直轄領を計算できない',
+  polesAdjacent: '北極の頂点と南極の頂点が隣り合い、極へ向かう経線が決まらない',
+  poleUnchanged: '北極・南極の頂点の位置は隣の頂点の経度で決まる',
 } as const;
 
 /** 名前のない地物を文の中で呼ぶ語（B142）。 */

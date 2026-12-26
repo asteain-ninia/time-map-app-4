@@ -79,6 +79,39 @@ export async function selectA(page: Page, at: readonly [number, number], tool: s
   await page.getByTestId(tool).click();
 }
 
+/**
+ * これから始まる計算を、最初に画面へ譲った所で止める。戻り値を呼ぶと続きが進む。
+ * 止めないと、計算の途中に届けたい操作が全部済む前に計算が終わることがある（速さに依る）。
+ * 計算全体が最初の譲り（120ms）より短くなると止まる所が無く、進みの表示が出ないまま落ちて知らせる。
+ * そのときは歴史の錨を増やす。
+ *
+ * 計算の続きは、描画の合図と 100ms の時間切れの両方に同じ関数を渡して頼まれる（`useDeferredCommit.ts`）。
+ */
+export async function pauseCalculation(page: Page): Promise<() => Promise<void>> {
+  await page.evaluate(() => {
+    const [timeout, frame] = [window.setTimeout, window.requestAnimationFrame];
+    const held = new Set<() => void>();
+    let lastFrame: unknown; // 最後に描画の合図へ渡された関数
+    window.requestAnimationFrame = (run) => {
+      lastFrame = run;
+      return frame.call(window, (time) => {
+        if (!held.has(run as () => void)) run(time);
+      });
+    };
+    window.setTimeout = ((run: () => void, ms?: number) => {
+      if (ms !== 100 || run !== lastFrame) return timeout.call(window, run, ms);
+      held.add(run);
+      return 0;
+    }) as typeof window.setTimeout;
+    window.addEventListener('e2e-resume-calculation', () => {
+      [window.setTimeout, window.requestAnimationFrame] = [timeout, frame];
+      for (const run of held) run();
+      held.clear();
+    }, { once: true });
+  });
+  return () => page.evaluate(() => { window.dispatchEvent(new Event('e2e-resume-calculation')); });
+}
+
 /** 描きかけを持たない操作ごとの、重なりの解決の画面が出るまでの手順。 */
 export const EDITS: readonly {
   readonly name: string;
