@@ -64,6 +64,7 @@ import { featuresAt, verticesAt } from '../live-lookup';
 import { createSessionStore, TIME_CHANGE_SOURCE } from '../state/store';
 import { formatAreaKm2 } from '../property/messages';
 import { AddDraftStore } from '../add/add-draft-store';
+import { LEDGER_ROW_HEIGHT } from '../discovery/ledger';
 import { LEDGER_STRINGS } from '../discovery/strings';
 import { ORIGIN_KIND } from '../../domain/feature-origin';
 import { ORIGIN_STRINGS } from '../property/origin-strings';
@@ -354,6 +355,38 @@ describe('SidebarContent — HB-3 wiring', () => {
     expect(filter).toHaveValue('記録');
   });
 
+  it('B170: 通史の一覧で Tab が止まるのは一覧の 1 か所だけで、そこから矢印で行へ移る', () => {
+    const a = squareLeaf('f-a', '記録・旧');
+    let root = withLeaf(emptyProject(), a, 1000);
+    root = renameLeafAt(root, a, '記録・新', 1100);
+    renderWith(root);
+    fireEvent.click(screen.getByTestId('list-mode-history'));
+    const scroller = screen.getByTestId('ledger-scroller');
+    const first = screen.getByTestId('event-list-item-anchor:f-a@1000');
+    const second = screen.getByTestId('event-list-item-anchor:f-a@1100');
+    expect(scroller.tabIndex).toBe(0);
+    expect([first.tabIndex, second.tabIndex]).toEqual([-1, -1]);
+
+    act(() => scroller.focus());
+    expect(fireEvent.keyDown(scroller, { key: 'ArrowDown' })).toBe(false);
+    expect(first).toHaveFocus();
+    fireEvent.keyDown(first, { key: 'ArrowDown' });
+    expect(second).toHaveFocus();
+  });
+
+  it('B170: 通史の一覧を送った後に一覧で ↓ を押すと、見えている先頭の行へ移る', () => {
+    let root = emptyProject();
+    for (let i = 0; i < 80; i += 1) root = withLeaf(root, squareLeaf(`f-${String(i)}`, `記録${String(i)}`, i % 40, 0), 1000 + i);
+    renderWith(root);
+    fireEvent.click(screen.getByTestId('list-mode-history'));
+    const scroller = screen.getByTestId('ledger-scroller');
+    scroller.scrollTop = LEDGER_ROW_HEIGHT * 40;
+    fireEvent.scroll(scroller);
+    act(() => scroller.focus());
+    fireEvent.keyDown(scroller, { key: 'ArrowDown' });
+    expect(document.activeElement?.getAttribute('data-history-row-index')).toBe('40');
+  });
+
   it('B170: 通史の絞り込みで変換中・修飾キー付き・結果なしなら焦点を移さない', () => {
     renderWith(withLeaf(emptyProject(), squareLeaf('f-a', '記録'), 1000));
     fireEvent.click(screen.getByTestId('list-mode-history'));
@@ -450,7 +483,7 @@ describe('SidebarContent — HB-3 wiring', () => {
     expect(screen.getByTestId(target)).toHaveFocus();
   });
 
-  it('B170: 通史の Tab と Enter は従来どおりで、時刻の関門を通る', async () => {
+  it('B170: 通史の行は矢印で移り、Tab は一覧の外へ出る。Enter は時刻の関門を通る', async () => {
     const a = squareLeaf('f-a', '記録・旧');
     const root = renameLeafAt(withLeaf(emptyProject(), a, 1000), a, '記録・新', 1100);
     const { store } = renderWith(root);
@@ -462,6 +495,9 @@ describe('SidebarContent — HB-3 wiring', () => {
     const second = screen.getByTestId('event-list-item-anchor:f-a@1100');
     act(() => first.focus());
     await keyboard.tab();
+    expect(second).not.toHaveFocus();
+    act(() => first.focus());
+    await keyboard.keyboard('{ArrowDown}');
     expect(second).toHaveFocus();
     expect(gate).not.toHaveBeenCalled();
 

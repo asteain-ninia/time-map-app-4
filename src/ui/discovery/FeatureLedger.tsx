@@ -1779,6 +1779,10 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
           ? { 'aria-activedescendant': `ledger-row-${activeFeature as unknown as string}` }
           : {})}
         onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
+        onKeyDown={(e) => {
+          // 通史では、見えている先頭の行へ移る。行の中の矢印は、行が先に受ける。
+          if (e.target === e.currentTarget) historyArrow(e, Math.ceil(e.currentTarget.scrollTop / LEDGER_ROW_HEIGHT) - 1);
+        }}
       >
         <div
           className="ledger__spacer"
@@ -1800,6 +1804,8 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
                       className="ledger__name"
                       data-testid={`event-list-item-${row.anchorId}`}
                       data-history-row-index={win.startIndex + i}
+                      // Tab で止まるのは一覧の 1 か所だけにし、行へは矢印で移る（B170）。
+                      tabIndex={-1}
                       onKeyDown={(e) => historyArrow(e, win.startIndex + i)}
                       disabled={row.hidden}
                       {...(row.hidden

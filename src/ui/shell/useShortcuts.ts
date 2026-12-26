@@ -104,6 +104,8 @@ export interface UseShortcutsOptions {
 const EDITABLE_PASSTHROUGH: ReadonlySet<CommandId> = new Set<CommandId>([
   COMMAND_ID.FileSave,
   COMMAND_ID.FileSaveAs,
+  // F10 は文字を打たないキーで、文字の欄の編集とは重ならない（B170）。
+  COMMAND_ID.ViewFocusMenuBar,
 ]);
 
 /**
@@ -227,6 +229,13 @@ export function useShortcuts(options: UseShortcutsOptions): void {
           // 保存のように欄でも通す打鍵が、外側（板・ダイアログ・道具）で止まる形。
           // つまみと、文字の欄の Ctrl+Z・Ctrl+Y では黙らず、外側の理由を言う。文字の欄のほかの打鍵では黙る。
           if (id !== undefined && (isShortcutBlockingSlider(editableTarget) || historyField !== null)) explainRefusal(id);
+          return;
+        }
+        const composingField = textFieldOf(e.target);
+        // 変換中の F10 は、半角英数への変換に使うキー。
+        if (id === COMMAND_ID.ViewFocusMenuBar && isImeComposingKey(e, composingField !== null && isComposingIn(composingField))) return;
+        if (e.repeat && id !== undefined && refusesKeyRepeat(id, suspended)) {
+          e.preventDefault();
           return;
         }
         const passResult = dispatchChord(chord, keymap, registry, mode);
