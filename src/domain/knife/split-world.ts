@@ -10,9 +10,10 @@ import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import { anchorLonToRef, LONGITUDE_PERIOD, wholeTurnsOver } from '../geo/seam';
 import { BOOLEAN_OP, isOk, settledIntersection } from '../geometry/boolean-ops';
 import { locatePointInMultiPolygon, POINT_LOCATION, SEGMENT_RELATION, segmentsIntersect } from '../geometry/predicates';
-import { quantizeCoordinate } from '../geometry/quantize';
+import { QUANTIZE_SCALE, quantizeCoordinate } from '../geometry/quantize';
 import type { GeoMultiPolygon } from '../geometry/types';
 import { combineWorldAreas, divideWorldArea, normalizedWorldArea, WORLD_AREA_FAILURE } from '../world-ring/world-area-ops';
+import { POLE_LAT } from '../world-ring/pole-corner';
 import { withoutPassingPoints } from '../world-ring/world-land';
 import {
   circlingLabelPoint,
@@ -52,6 +53,12 @@ const isOutside = (p: WorldCoordinate, area: WorldArea): boolean => locateInWorl
 /** 片の中の点。 */
 const pointWithin = (piece: WorldPiece): WorldCoordinate =>
   isCircling(piece) ? circlingLabelPoint(piece) : (interiorPoint(oneTurnRings([piece])[0]!) ?? piece.outer.points[0]!);
+
+/** 目盛り 1 つ分（度）。 */
+const GRID = 1 / QUANTIZE_SCALE;
+/** 点が地図の上端か下端の外にあって、その側の極が土地か。極を越える線の意味は決まっていないので、切らない。 */
+const leavesMapOverLand = ({ lon, lat }: WorldCoordinate, area: WorldArea): boolean =>
+  Math.abs(lat) > POLE_LAT && !isOutside(createCoordinate(lon, Math.sign(lat) * (POLE_LAT - GRID)), area);
 
 /** 線の辺を、始点と終点の組で返す。 */
 const segmentsOf = (points: readonly WorldCoordinate[]): (readonly [WorldCoordinate, WorldCoordinate])[] =>
@@ -182,6 +189,7 @@ export function divideCirclingFace(area: WorldArea, cut: WorldCut, isLeft: (p: W
     if (inside.area.length === 0 || outside.area.length === 0) return failed(WORLD_SPLIT_FAILURE.NotDivided);
     return { ok: true, pieces: [inside.area, outside.area] };
   }
+  if (points.some((p) => leavesMapOverLand(p, area))) return failed(WORLD_SPLIT_FAILURE.NotDivided);
   if (crossesItselfInside(points, area)) return failed(WORLD_SPLIT_FAILURE.SelfCrossing);
   const endsOutside = isOutside(points[0]!, area) && isOutside(points[points.length - 1]!, area);
   if (area.length > 1) return endsOutside ? divideManyPieces(area, points, isLeft) : failed(WORLD_SPLIT_FAILURE.NotDivided);

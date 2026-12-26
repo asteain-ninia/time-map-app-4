@@ -116,9 +116,9 @@ function expectSound(root: DomainRoot, before: DomainRoot, target: string): void
   expect(preSave(reopen(root))).toEqual([]);
 }
 /** 地物 `id` の輪の、場所ごとの頂点の番号。 */
-const idAt = (root: DomainRoot, id: string, [lon, lat]: LonLat): string | undefined => {
-  const store = verticesAt(root, Y(1000));
-  return referencedVertexIds(featureByIdAt(root, Y(1000), F(id))!).map((v) => getVertex(store, v)!)
+const idAt = (root: DomainRoot, id: string, [lon, lat]: LonLat, year = 1000): string | undefined => {
+  const store = verticesAt(root, Y(year));
+  return referencedVertexIds(featureByIdAt(root, Y(year), F(id))!).map((v) => getVertex(store, v)!)
     .filter(({ coordinate }) => coordinate.lon === lon && coordinate.lat === lat).map((v) => String(v.id))[0];
 };
 
@@ -225,6 +225,7 @@ describe('世界を一周する輪郭を持つ面の分割', () => {
     ['世界を一周する閉じた線', face('A', CAP), [[0, 70], [120, 70], [240, 70]], true, SPLIT_REJECT.DrawnLongEdge],
     ['世界を一周して始点の 1 周先まで続く開いた線', face('A', CAP), [[0, 70], [120, 70], [240, 70], [360, 70]], false, SPLIT_REJECT.SelfIntersectingCut],
     ['極に着いて終わる、経線に沿う線', face('A', CAP), [[0, 50], [0, 89.999999]], false, SPLIT_REJECT.DoesNotPierce],
+    ['極を越えて地図の外へ出る線', face('A', CAP), [[0, 50], [50, 95], [100, 50]], false, SPLIT_REJECT.DoesNotPierce],
   ] as const)('%sは、理由を言って断る', (_, a, line, closed, reason) => {
     const check = checkSplittable(a.feature, createVertexStore(a.vertices), lineOf(line, closed));
     expect(check.status !== SPLIT_CHECK_STATUS.Splittable && check.reason).toBe(reason);
@@ -268,6 +269,15 @@ describe('普通の面の分割との対応', () => {
     expect(outcome(circling, line, closed)).toEqual(outcome(plain, line, closed));
   });
 
+  it.each([
+    ['海から普通の穴までの線', [[20, 50], [20, 70]], both([box(15, 65, 25, 75)]), [1, 1], SPLIT_REJECT.DoesNotPierce],
+    ['飛び地だけを切る線', [[15, 15], [15, 35]], both([], ISLES), [2, 3], [1, 3]],
+    ['線の先に飛び地がある線', BAY, both([], [box(5, 20, 40, 30)]), [2, 3], [1, 2]],
+  ] as const)('%s: 普通の面は線を延ばして切り、一周の面は描いた範囲だけで切る', (_, line, [plain, circling], extended, drawn) => {
+    expect(outcome(plain, line, false)).toEqual(extended);
+    expect(outcome(circling, line, false)).toEqual(drawn);
+  });
+
   const later = (id: string, now: Face, after: Face) => hist(id, [
     { year: 1000, end: 1500, features: [now.feature], vertices: now.vertices },
     { year: 1500, features: [after.feature], vertices: after.vertices },
@@ -281,6 +291,45 @@ describe('普通の面の分割との対応', () => {
     };
     for (const [a, b] of [[plain, plain], [plain, moved.plain]] as const) {
       expect(statusOf(circling, a === b ? circling : moved.circling)).toEqual(statusOf(a, b));
+    }
+  });
+});
+
+describe('より新しい年の歴史の錨を持つ隣の面', () => {
+  const TWO: RingSpec = { at: [[0, 60], [100, 60]], side: N };
+  const FAR: readonly LonLat[] = [[-170, 50], [-170, 70], [-150, 70], [-150, 50]];
+  /** 1500 年の隣は、同じ形のままか、別の頂点で北へ退いた形。 */
+  const CASES: readonly (readonly [string, Face, Face, Face, readonly LonLat[], LonLat])[] = [
+    ['普通の面を分け、隣は 2 点の輪', face('B', box(0, 40, 100, 60)), face('A', TWO), face('A', { at: [[0, 65], [100, 65]], side: N }), [[50, 30], [50, 65]], [50, 60]],
+    ['2 点の輪を短いほうの辺で分け、隣は普通の面', face('A', TWO), face('B', box(0, 40, 100, 60)), face('B', box(0, 40, 100, 55)), BAY, [10, 60]],
+    ['2 点の輪を長いほうの辺で分け、隣は反対の極の側', face('A', TWO), face('C', { at: TWO.at, side: S }), face('C', { at: [[0, 55], [100, 55]], side: S }), FAR, [-170, 60]],
+    ['1 点の円を分け、隣は反対の極の側', face('A', { at: [[77, 60]], side: N }), face('C', { at: [[77, 60]], side: S }), face('C', { at: [[77, 55]], side: S }), FAR, [-170, 60]],
+    ['3 点の輪を分け、隣は普通の面', face('A', CAP), face('B', box(0, 40, 120, 60)), face('B', box(0, 40, 120, 55)), BAY, [10, 60]],
+  ];
+  it.each(CASES)('%s: 同じ形の年には同じ切り口の頂点が入り、離れた形の年は変わらない', (_, target, next, away, line, cut) => {
+    const id = String(target.feature.id);
+    const nextId = String(next.feature.id);
+    for (const after of [next, away]) {
+      for (const own of [
+        oneYear(target),
+        hist(id, [1000, 1500].map((year) => ({ year, features: [target.feature], vertices: target.vertices }))),
+      ]) {
+        const before = project([own, hist(nextId, [
+          { year: 1000, end: 1500, features: [next.feature], vertices: next.vertices },
+          { year: 1500, features: [after.feature], vertices: after.vertices },
+        ])]);
+        const root = split(before, id, line);
+        expectSound(root, before, id);
+        expect(idAt(root, id, cut)).toBeDefined();
+        for (const year of [1000, 1500]) {
+          const shared = year === 1000 || after === next;
+          const lands = piecesAt(root, id, year).map((piece) => landAt(root, piece, year)!);
+          expect(sameWorldLand(lands.flat(), landAt(before, id, year)!)).toBe(true);
+          expect(sameWorldLand(landAt(root, nextId, year)!, landAt(before, nextId, year)!)).toBe(true);
+          expect(idAt(root, nextId, cut, year)).toBe(shared ? idAt(root, id, cut) : undefined);
+          for (const piece of piecesAt(root, id, year)) expect(idAt(root, piece, cut, year)).toBe(idAt(root, id, cut));
+        }
+      }
     }
   });
 });
