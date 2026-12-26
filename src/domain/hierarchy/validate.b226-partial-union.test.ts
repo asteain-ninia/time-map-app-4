@@ -27,7 +27,7 @@ function scene(count:number,start=-100){
     const x=start+(i%16)*2,y=-20+Math.floor(i/16)*2;
     tiles.push(leafTile('C'+i,x,y,i%4===0?1:2,2,'P',tiles));
   }
-  const features=[aggregate('P',tiles.map(t=>String(t.feature.id))),...tiles.map(t=>t.feature)];
+  const features=[aggregate('P'),...tiles.map(t=>t.feature)];
   return {features,vertices:[...new Map(tiles.flatMap(t=>t.vertices).map(v=>[v.id,v])).values()]};
 }
 
@@ -81,7 +81,7 @@ describe('B226 集約の形が変わった年の途中の和',()=>{
 
   it('入れ子の木では、変わらない下の面の控えを共有して途中の和を使う',()=>{
     const {features,vertices}=scene(64);
-    const nested=[...features.map(f=>f.id===fid('P')?withParentId(f,fid('N')):f),aggregate('N',['P'])];
+    const nested=[...features.map(f=>f.id===fid('P')?withParentId(f,fid('N')):f),aggregate('N')];
     const vertex=vertices.find(v=>v.coordinate.lon===-90&&v.coordinate.lat===-18)!;
     const memo=createAggregateShapeMemo();
     for(const dx of [0,0.1]){

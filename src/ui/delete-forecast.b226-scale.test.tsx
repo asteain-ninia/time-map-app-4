@@ -48,7 +48,6 @@ type Variant='same'|'alternate'|'vary'|'sparse'|'sparse-one';
 const c=createColorInfo(false,'#123456','#456789','#6789AB');
 function material(groups:number, variant:Variant, years:number, cols=100, rows=50, nested=false):DomainProject {
   const groupOf=(x:number,y:number)=>groups===1?0:Math.floor(x/10)+Math.floor(y/10)*(cols/10);
-  const ids:Array<string[]> = Array.from({length:groups},()=>[]);
   const grids=Array.from({length:years},(_,k)=>{
     const offset=variant==='same'||variant==='sparse'||variant==='sparse-one'?0:variant==='alternate'?(k%2)*0.02:k*0.02;
     const vs=new Map<string,Vertex>();
@@ -62,7 +61,6 @@ function material(groups:number, variant:Variant, years:number, cols=100, rows=5
   const histories:FeatureHistory[]=[];
   for(let y=0;y<rows;y++)for(let x=0;x<cols;x++){
     const id='C-'+x+'-'+y, g=groupOf(x,y), parent='P-'+g;
-    ids[g]!.push(id);
     const vertexIds=[asVertexId('v-'+x+'-'+y),asVertexId('v-'+(x+1)+'-'+y),asVertexId('v-'+(x+1)+'-'+(y+1)),asVertexId('v-'+x+'-'+(y+1))];
     const shape=createShape([createTerritoryRing(asRingId('ring-'+id),vertexIds)]);
     histories.push({featureId:fid(id),series:{entries:grids.map((grid,k)=>{
@@ -71,11 +69,11 @@ function material(groups:number, variant:Variant, years:number, cols=100, rows=5
     })}});
   }
   for(let i=0;i<groups;i++){
-    const id='P-'+i, f=aggregate(id,ids[i]!,nested?'N':undefined);
+    const id='P-'+i, f=aggregate(id,nested?'N':undefined);
     histories.push({featureId:fid(id),series:{entries:grids.map((_,k)=>createAnchorEntry(anchorOf('a-'+id+'-'+k,[f],[]),timePointYear(1000+k*100),null))}});
   }
   if(nested){
-    const f=aggregate('N',ids.map((_,i)=>'P-'+i));
+    const f=aggregate('N');
     histories.push({featureId:fid('N'),series:{entries:grids.map((_,k)=>createAnchorEntry(anchorOf('a-N-'+k,[f],[]),timePointYear(1000+k*100),null))}});
   }
   return {settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP,histories};
@@ -110,7 +108,7 @@ describe('B226: 実際の削除影響一覧と途中の和',()=>{
     const bad=leafTile('bad',70,30,2,2,'other');
     const root:DomainProject={...base,histories:[
       ...base.histories,
-      history('other',[{year:1000,features:[aggregate('other',['bad'])],vertices:[]}]),
+      history('other',[{year:1000,features:[aggregate('other')],vertices:[]}]),
       history('bad',[{year:1000,features:[bad.feature],vertices:bad.vertices.slice(1)}]),
     ]};
     const old=measure(root,true),next=measure(root,false);
