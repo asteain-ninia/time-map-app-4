@@ -178,6 +178,25 @@ export function goneAggregatesStatus(
 }
 
 /**
+ * 重なりの解決の結果 `after` を記録する前に言う、どの年にも存在しなくなる集約地物の行（無ければ空。B576）。解決する前の
+ * 試しの記録 `trial` でもう無くなっているものは、止まっていた操作の確認が先に言っているので除く。`before`・`mergedAway` は
+ * {@link goneAggregatesStatus} と同じ。
+ */
+export function goneByResolutionLines(
+  before: DomainRoot,
+  trial: DomainRoot,
+  after: DomainRoot,
+  mergedAway: readonly FeatureId[],
+  calendar: Calendar,
+): readonly string[] {
+  const gone = aggregatesGoneBetween(before.histories, after.histories, null, calendar)
+    .filter((c) => !mergedAway.includes(c.featureId));
+  if (gone.length === 0) return [];
+  const already = new Set(aggregatesGoneBetween(before.histories, trial.histories, null, calendar).map((c) => c.featureId));
+  return cascadedImpactLines(cascadedImpactsOf(before, gone.filter((c) => !already.has(c.featureId)), calendar));
+}
+
+/**
  * 存続期間の編集で、編集した集約地物の延ばした期間のうち下位領域の居ない区間を末端地物にした文（区間ごとに 1 文。
  * 年の古い順。B74）。開始年を前へ動かした期間は下位領域ができた最初の年の形、終わりを外す・後ろへ延ばした期間は
  * 直前の形を写したと言い、形をどの年で直せるかまで言う。無ければ空文字。
