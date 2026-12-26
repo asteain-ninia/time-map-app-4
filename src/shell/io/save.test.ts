@@ -11,6 +11,7 @@ import type { BackupFsOps } from './backup';
 import { backupKeyOf } from './backup';
 import { loadTmapBytes } from './load';
 import { saveTmap, type SaveEnv } from './save';
+import { deflateInThreadPool } from './tmap';
 
 /** An in-memory disk: target + backup files all live in one Map. */
 function makeMemoryEnv(): {
@@ -63,6 +64,7 @@ function makeMemoryEnv(): {
   const clock = 1000;
   let counter = 0;
   const env: SaveEnv = {
+    deflate: deflateInThreadPool,
     atomicFs,
     backupFs,
     now: () => clock,
