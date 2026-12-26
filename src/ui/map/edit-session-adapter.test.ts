@@ -565,9 +565,9 @@ describe('edit-mode drag runs the slide/snap light path through update() (受け
       }),
       onPreview: (s) => { live = s; },
     });
-    const camera = { lon: 0, lat: 0, zoom: 1 };
+    const camera = { centerLon: 0, centerLat: 0, zoom: 1 };
     const drawn = (): readonly unknown[] =>
-      withSlideHighlightLayer(() => live, () => [])({ camera, viewport: { width: 100, height: 100 } });
+      withSlideHighlightLayer(() => live, () => [])({ camera, viewport: { widthCss: 100, heightCss: 100, devicePixelRatio: 1 } });
 
     dispatcher.pointerDown(ptr(1, 10, 10));
     dispatcher.pointerMove(ptr(1, 15, 20)); // まだ当たらない
