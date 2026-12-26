@@ -24,7 +24,7 @@ const outer = createTerritoryRing(asRingId('outer'), ids('w', 's', 'e', 'ne', 'n
 const hole = createHoleRing(asRingId('hole'), ids('s', 'h1', 'h2'), asRingId('outer'));
 
 const leaf = (id: string, rings: LeafFeature['shape']['rings']): LeafFeature =>
-  createLeafFeature(asFeatureId(id), createBasicAttributes(id, '', '国'), createColorInfo(true, '#102030', '#405060', '#708090'), createShape(rings));
+  createLeafFeature(asFeatureId(id), createBasicAttributes(id, 1000, 2000), createColorInfo(true, '#102030', '#405060', '#708090'), createShape(rings));
 
 describe('割った点を、同じ境を持つほかの面の辺に入れる', () => {
   it.each([
