@@ -38,7 +38,7 @@ import {
   type MutableRefObject,
   type SetStateAction,
 } from 'react';
-import { type UiCommandLabel, UI_COMMAND_LABEL } from '../shell/command-result';
+import { commandLabelJa, RESULT_STRINGS, type UiCommandLabel, UI_COMMAND_LABEL } from '../shell/command-result';
 import { createLiveEditBinding } from '../consistency-binding';
 import type { TimePoint } from '../../domain/time/time-point';
 import { absentSelectionAt, type SharedIdMint } from '../tool-bootstraps';
@@ -61,6 +61,7 @@ import { anchorCreatedText, propertySaveResultText } from './save-result';
 import {
   createLiveIntervalBinding,
   editRecordSteps,
+  recordEditCommandLabel,
   previewAnchorIntervalForRoot,
   rootAfterSteps,
   intervalChangeOf,
@@ -658,6 +659,8 @@ export function useAnchorIntervalDispatch({
         return false;
       }
       const { proposal, cascaded, restored, leafPeriods, recolored, recolorAt, undoLabelAt } = prepared;
+      const label = recordEditCommandLabel(steps);
+      const deleteDone = label === UI_COMMAND_LABEL.DeleteAnchor ? RESULT_STRINGS.done(commandLabelJa(label)) + SENTENCE_END : null;
       // **黙らない**（手直し 3 回目 / 締め D）: 存続期間の欄の編集で、下位領域を全て失った
       // 集約地物が一緒に終わったら、名前と年を状態行に出す。「この年で終了する」は
       // 呼び手（`commitEndHere`）が同じことを自分の文に含めるので、ここでは言わない。
@@ -703,7 +706,7 @@ export function useAnchorIntervalDispatch({
         // 末端地物にした区間（B74）・ほかの集約地物が一緒に終わった文を、
         // 決まった順に続ける（`intervalDoneStatus`）。ほかの集約地物は、押す前のダイアログと同じ材料から言う（終わる年・
         // どの年にも存在しなくなるか・再び現れる年。バグ狩り hunt6 の F4 の審査）。
-        return intervalDoneStatus(
+        const status = intervalDoneStatus(
           {
             restoredStatus,
             leafPeriods,
@@ -714,6 +717,8 @@ export function useAnchorIntervalDispatch({
           },
           calendar,
         );
+        // 影響の文はそのままに、錨の削除だけは存続期間の保存と別の名前で言う。
+        return status === null || deleteDone === null ? status : status.replace(PROPERTY_STRINGS.intervalChanged, deleteDone);
       };
       // 名前などを一緒に保存したときの、保存の文（その年に錨ができたか。B172）の材料。
       const savedAt = steps.findIndex((s) => !('op' in s));
