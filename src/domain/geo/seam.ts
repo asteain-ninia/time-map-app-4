@@ -50,9 +50,10 @@ export function normalizeCoordinate(coord: WorldCoordinate): WorldCoordinate {
  * ただし、元の頂点と同じ点に新しい id を作るときは {@link storedCoordinateOnBranchOf} を通す
  * （B344）。
  *
- * 経度を範囲 [-180, 180) に収めてから座標の格子に揃える。
- * 範囲に収める際の加減算は、格子上の値の末尾の桁をずらす（190.1234567 を収めると
- * -169.87654329999998 になる）ため、揃える処理を後にする。
+ * 座標の格子に揃えてから、範囲外の経度だけを範囲 [-180, 180) に収め、もう一度格子に揃える。
+ * 範囲に収める際の加減算は末尾の桁をずらす。先に揃えないと、格子のちょうど半分にある経度が隣の
+ * 格子点へ移り、同じ点の判定が `quantizedEqual` と食い違う（B356）。後でも揃えるのは、格子上の値も
+ * ずれるためである（190.1234567 を収めると -169.87654329999998 になる）。
  * すでに範囲内にある座標は折り返しの計算を通さない。加減算すると小数の端数が変わるためである。
  * 座標の格子に揃えた結果、179.99999996 は 180 に丸められるので、そのときだけ算術計算を使わずに -180
  * へ置き換える。すでに範囲内で座標の格子上にある座標は同じ値をそのまま返し、
@@ -67,7 +68,9 @@ export function normalizeCoordinate(coord: WorldCoordinate): WorldCoordinate {
  * 使う（教訓 5.107）。
  */
 export function storedCoordinate(coord: WorldCoordinate): WorldCoordinate {
-  const snapped = quantizeCoordinate(foldedCoordinate(coord));
+  const onGrid = quantizeCoordinate(coord);
+  const folded = foldedCoordinate(onGrid);
+  const snapped = folded === onGrid ? onGrid : quantizeCoordinate(folded);
   if (snapped.lon === 180) return createCoordinate(-180, snapped.lat);
   return snapped.lon === coord.lon && snapped.lat === coord.lat ? coord : snapped;
 }

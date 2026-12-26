@@ -28,22 +28,13 @@ import {
   placeVertices,
   returnToViewModeRecording,
 } from '../helpers';
+import { createExploration } from './explore-probes';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const shotDir = resolve(projectRoot, 'screenshots', '__bughunt__');
 mkdirSync(shotDir, { recursive: true });
 
-interface Anomaly {
-  readonly kind: string;
-  readonly detail: string;
-}
-
-const anomalies: Anomaly[] = [];
-function record(kind: string, detail: string): void {
-  anomalies.push({ kind, detail });
-   
-  console.log(`BUGHUNT:${kind}: ${detail}`);
-}
+const { anomalies, record, activeFeature } = createExploration();
 
 let shotN = 0;
 async function shot(page: Page, label: string): Promise<void> {
@@ -98,15 +89,6 @@ async function checkCamera(page: Page, where: string): Promise<void> {
       record('coord-nonfinite', `${where}: ${a}=${raw}`);
     }
   }
-}
-
-// Read the active-feature marker; record if it is a malformed value.
-async function activeFeature(page: Page): Promise<string> {
-  const t = ((await page.getByTestId('app-active-feature').textContent()) ?? '').trim();
-  if (/NaN|undefined|null|Infinity/.test(t)) {
-    record('selection-malformed', `active-feature="${t}"`);
-  }
-  return t;
 }
 
 // Commit one square face given a centre + half-size in screen px. Returns the

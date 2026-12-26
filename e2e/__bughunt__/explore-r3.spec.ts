@@ -32,22 +32,13 @@ import {
   returnToViewModeRecording,
   commitSquareFaceRecording,
 } from '../helpers';
+import { createExploration, showSidebarTab } from './explore-probes';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const shotDir = resolve(projectRoot, 'screenshots', '__bughunt__');
 mkdirSync(shotDir, { recursive: true });
 
-interface Anomaly {
-  readonly kind: string;
-  readonly detail: string;
-}
-
-const anomalies: Anomaly[] = [];
-function record(kind: string, detail: string): void {
-  anomalies.push({ kind, detail });
-
-  console.log(`BUGHUNT:${kind}: ${detail}`);
-}
+const { anomalies, record, activeFeature, attachListeners } = createExploration();
 
 let shotN = 0;
 async function shot(page: Page, label: string): Promise<void> {
@@ -61,31 +52,6 @@ async function shot(page: Page, label: string): Promise<void> {
   }
 }
 
-function attachListeners(page: Page): void {
-  page.on('console', (msg) => {
-    const type = msg.type();
-    const text = msg.text();
-    if (text.startsWith('BUGHUNT')) return; // our own scraping lines
-    if (type === 'error') {
-      record('console.error', text);
-    } else if (type === 'warning') {
-      if (/Warning:|React|Each child|deprecated|act\(/i.test(text)) {
-        record('react.warning', text);
-      } else {
-        record('console.warning', text);
-      }
-    }
-  });
-  page.on('pageerror', (err) => record('pageerror', `${err.name}: ${err.message}`));
-  page.on('crash', () => record('page.crash', 'renderer crashed'));
-  void page.addInitScript(() => {
-    window.addEventListener('unhandledrejection', (ev) => {
-
-      console.error(`UNHANDLED_REJECTION: ${String((ev as PromiseRejectionEvent).reason)}`);
-    });
-  });
-}
-
 // Gate the numeric camera hooks for non-finite values after every op.
 async function checkCamera(page: Page, where: string): Promise<void> {
   const layer = page.getByTestId('map-input-layer');
@@ -95,14 +61,6 @@ async function checkCamera(page: Page, where: string): Promise<void> {
     const v = Number(raw);
     if (!Number.isFinite(v)) record('coord-nonfinite', `${where}: ${a}=${raw}`);
   }
-}
-
-async function activeFeature(page: Page): Promise<string> {
-  const t = ((await page.getByTestId('app-active-feature').textContent()) ?? '').trim();
-  if (/NaN|undefined|null|Infinity/.test(t)) {
-    record('selection-malformed', `active-feature="${t}"`);
-  }
-  return t;
 }
 
 async function handleConflictModalIfPresent(page: Page): Promise<boolean> {
@@ -151,33 +109,6 @@ async function clickMenuCommand(page: Page, menu: string, commandId: string): Pr
   }
   await item.click();
   return true;
-}
-
-// Activate a sidebar tab so its tabpanel (otherwise `hidden`) becomes visible.
-// The sidebar defaults to the プロパティ tab, so 地物一覧 / イベント一覧 are hidden
-// until their tab is selected (Sidebar.tsx tabpanel hidden={active!==key}).
-async function showSidebarTab(page: Page, key: 'events' | 'features' | 'properties'): Promise<void> {
-  // HB6: 地物一覧 / 錨一覧 are unified into the「一覧」tab (現在時刻 = 旧地物一覧 /
-  // 通史 = 旧錨一覧 のモードトグル). 'features' → 現在時刻, 'events' → 通史.
-  const tabKey = key === 'properties' ? 'properties' : 'list';
-  const tab = page.getByTestId(`sidebar-tab-${tabKey}`);
-  if (await tab.isVisible().catch(() => false)) {
-    await tab.click().catch(() => undefined);
-  }
-  if (key !== 'properties') {
-    const mode = page.getByTestId(key === 'features' ? 'list-mode-current' : 'list-mode-history');
-    if (await mode.isVisible().catch(() => false)) {
-      await mode.click().catch(() => undefined);
-    }
-  }
-}
-
-// Count the rows in the 地物一覧 (feature-list). Empty list => 0. Assumes the
-// features tab is already active (call showSidebarTab(page,'features') first).
-async function featureListCount(page: Page): Promise<number> {
-  // 増分 4: 台帳は仮想スクロールなので **行の DOM 数 != 件数**。件数の真実源は
-  // `unified-list-count` の表示で、共通ヘルパ 1 本に寄せてある（helpers.listedFeatureCount）。
-  return listedFeatureCount(page);
 }
 
 test.describe('BUGHUNT R3 — cross-view invariants + settings clamp + search', () => {
@@ -239,7 +170,7 @@ test.describe('BUGHUNT R3 — cross-view invariants + settings clamp + search', 
 
       // --- Cross-view parity: 地物一覧 count == 診断情報 feature-count ----------
       await showSidebarTab(page, 'features');
-      const listCount = await featureListCount(page);
+      const listCount = await listedFeatureCount(page);
       if (await clickMenuCommand(page, 'help', 'help.diagnostics')) {
         await expect(page.getByTestId('diagnostics-panel')).toBeVisible();
         const diagRaw = ((await page.getByTestId('diagnostics-feature-count').textContent()) ?? '').trim();
@@ -432,7 +363,7 @@ test.describe('BUGHUNT R3 — cross-view invariants + settings clamp + search', 
       // --- Post-undo/redo cross-view parity re-check ---------------------------
       await returnToViewModeRecording(page, record);
       await showSidebarTab(page, 'features');
-      const listCount2 = await featureListCount(page);
+      const listCount2 = await listedFeatureCount(page);
       if (await clickMenuCommand(page, 'help', 'help.diagnostics')) {
         await expect(page.getByTestId('diagnostics-panel')).toBeVisible();
         const diagRaw2 = ((await page.getByTestId('diagnostics-feature-count').textContent()) ?? '').trim();
@@ -451,7 +382,6 @@ test.describe('BUGHUNT R3 — cross-view invariants + settings clamp + search', 
       await shot(page, 'final');
       await activeFeature(page);
       await checkCamera(page, 'final');
-
 
       console.log(`BUGHUNT_SUMMARY: ${JSON.stringify(anomalies)}`);
       await expect(page.getByTestId('app-shell')).toBeVisible();

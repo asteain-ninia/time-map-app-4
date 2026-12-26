@@ -17,11 +17,12 @@
 // so that when this module becomes the single source those three share its behaviour
 // is already correct — and so a future seam fix in the binding cannot silently mis-weld.
 
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { createCoordinate } from './coordinate';
-import { normalizeCoordinate } from './geo/seam';
-import { QUANTIZE_SCALE, quantizeCoordinate } from './geometry/quantize';
+import { normalizeCoordinate, samePointAcrossSeam } from './geo/seam';
+import { QUANTIZE_SCALE, quantizeCoordinate, quantizedEqual } from './geometry/quantize';
 import { asVertexId } from './ids';
 import { createVertex, type Vertex } from './vertex';
 import {
@@ -276,5 +277,39 @@ describe('ringRevisitsCoordinate — 1 つの輪が、畳むと同じ座標を 2
     const outer = ring([[-180, -60], [0, -60], [179, -60], [179, -90], [-180, -90]]);
     const hole = ring([[-180, -70], [0, -70], [180, -70], [180, -80], [0, -80], [-180, -80]]);
     expect(ringRevisitsCoordinate([[outer, hole]])).toBe(true);
+  });
+});
+
+// --- 「同じ点か」の答えは、溶接の鍵・samePointAcrossSeam・quantizedEqual で食い違わない（B356）----------------
+//
+// 目盛りのちょうど半分にある座標は、丸める前に経度を加減算すると、末尾の桁のずれで隣の目盛りへ移る。
+describe('同じ点かの答えは 1 つ（B356）', () => {
+  /** 半目盛り・目盛りの上・そのすぐ近くの経度を、1 周ずらした表記も混ぜて返す。 */
+  const lonArb = fc.tuple(
+    fc.oneof(fc.integer({ min: -3_600_000_010, max: 3_600_000_010 }), fc.constantFrom(-3_600_000_000, 3_600_000_000)),
+    fc.constantFrom(-1, 0, 1),
+  ).map(([halves, turns]) => halves / 2 / 1e7 + 360 * turns);
+
+  it('溶接の鍵が等しいことと samePointAcrossSeam は同じ', () => {
+    fc.assert(
+      fc.property(lonArb, fc.constantFrom(-1, 0, 1), (lon, cells) => {
+        const a = createCoordinate(lon, 1.00000005);
+        const b = createCoordinate(lon + cells * (GRID / 2), 1.00000005);
+        expect(vertexCoordKey(a) === vertexCoordKey(b)).toBe(samePointAcrossSeam(a, b));
+      }),
+      { numRuns: 3000 },
+    );
+  });
+
+  it('データ整合性チェックが同じ座標と読む組（quantizedEqual）は、いつも同じ点', () => {
+    fc.assert(
+      fc.property(lonArb, fc.constantFrom(-1, 0, 1), (lon, cells) => {
+        const a = createCoordinate(lon, 0);
+        const b = createCoordinate(lon + cells * (GRID / 2), 0);
+        if (quantizedEqual(a, b)) expect(samePointAcrossSeam(a, b)).toBe(true);
+      }),
+      { numRuns: 3000 },
+    );
+    expect(samePointAcrossSeam(createCoordinate(-180.00000005, 0), createCoordinate(-180, 0))).toBe(true);
   });
 });

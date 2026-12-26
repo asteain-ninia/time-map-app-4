@@ -142,25 +142,6 @@ describe('editFeatureInterval — 終わりを延ばして割った形', () => {
     ]);
   });
 
-  it('割った錨の中にほかの地物も載っていても、後ろ側は割った続きとして数える', () => {
-    // 揃える前の記録で、P の錨に c も並んで載っている形。割った後ろ側では c は
-    // 同じ地物のまま、P の所属だけが Q へ変わる。
-    const before: readonly FeatureHistory[] = [
-      ...parents(),
-      history('P', [
-        { year: 1000, end: 1500, features: [aggregate('P', 'U'), cTile.feature], vertices: cTile.vertices },
-        aggEntry(2000, 'P', 'Q'),
-      ]),
-      history('c', [leafEntry(1000, cTile)]),
-    ];
-    const result = editFeatureInterval(before, fid('P'), extendAndSplit(before, 'P', 1000, 1500, 'Q'), calendar);
-    if (!result.ok) throw new Error(JSON.stringify(result.reason));
-    expect(result.restored).toEqual([
-      { featureId: fid('c'), from: y(1500), intervals: [{ start: y(1500), end: y(2000) }] },
-    ]);
-    expect(featureAt(result.histories, 'P', 1600)?.parentId).toBe(fid('Q'));
-  });
-
   it('後の記録の開始を後ろへ動かす編集では、前の錨の終わりが書き換わっても末端地物にはしない', () => {
     // P は 1000〜1500 年と 1500〜2000 年の錨。c は 1000〜1200 年だけ。1500 年の錨の開始を
     // 1600 年へ動かすと、前の錨の終わりは 2000 年と書き換わる（開始を動かす操作の

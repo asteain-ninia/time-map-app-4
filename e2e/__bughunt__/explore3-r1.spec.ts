@@ -48,29 +48,25 @@ import { dirname, resolve } from 'node:path';
 
 import { test, expect, type Page } from '@playwright/test';
 
-import {
-  launchApp,
-  leaveViewMode,
-  returnToViewMode,
-  listedFeatureCount,
-  tryCommitSquareFace,
-} from '../helpers';
+import { launchApp, returnToViewMode, listedFeatureCount, tryCommitSquareFace } from '../helpers';
 import { SCENE_MARGIN, placeSquareScene, fitHalf } from './scene-layout';
+import { createExploration, showSidebarTab } from './explore-probes';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const shotDir = resolve(projectRoot, 'screenshots', '__bughunt__');
 mkdirSync(shotDir, { recursive: true });
 
-interface Anomaly {
-  readonly kind: string;
-  readonly detail: string;
-}
-
-const anomalies: Anomaly[] = [];
-function record(kind: string, detail: string): void {
-  anomalies.push({ kind, detail });
-  console.log(`BUGHUNT:${kind}: ${detail}`);
-}
+const {
+  anomalies,
+  record,
+  activeFeature,
+  attachListeners,
+  checkCamera,
+  checkAnchorOrdering,
+  armEditTool,
+  diagFeatureCount,
+  diagUnsaved,
+} = createExploration();
 
 let shotN = 0;
 async function shot(page: Page, label: string): Promise<void> {
@@ -82,148 +78,6 @@ async function shot(page: Page, label: string): Promise<void> {
   } catch (e) {
     record('screenshot-fail', `${label}: ${String(e)}`);
   }
-}
-
-function attachListeners(page: Page): void {
-  page.on('console', (msg) => {
-    const type = msg.type();
-    const text = msg.text();
-    if (text.startsWith('BUGHUNT')) return; // our own scraping lines
-    if (type === 'error') {
-      record('console.error', text);
-    } else if (type === 'warning') {
-      if (/Warning:|React|Each child|deprecated|act\(/i.test(text)) {
-        record('react.warning', text);
-      } else {
-        record('console.warning', text);
-      }
-    }
-  });
-  page.on('pageerror', (err) => record('pageerror', `${err.name}: ${err.message}`));
-  page.on('crash', () => record('page.crash', 'renderer crashed'));
-  void page.addInitScript(() => {
-    window.addEventListener('unhandledrejection', (ev) => {
-      console.error(`UNHANDLED_REJECTION: ${String((ev as PromiseRejectionEvent).reason)}`);
-    });
-  });
-}
-
-// --- camera hooks: NaN/Infinity gate -----------------------------------------
-async function checkCamera(page: Page, where: string): Promise<void> {
-  const layer = page.getByTestId('map-input-layer');
-  for (const a of ['data-pan-x', 'data-pan-y', 'data-zoom']) {
-    const raw = await layer.getAttribute(a).catch(() => null);
-    if (raw === null) continue;
-    const v = Number(raw);
-    if (!Number.isFinite(v)) record('coord-nonfinite', `${where}: ${a}=${raw}`);
-  }
-}
-
-async function activeFeature(page: Page): Promise<string> {
-  const t = ((await page.getByTestId('app-active-feature').textContent()) ?? '').trim();
-  if (/NaN|undefined|null|Infinity/.test(t)) {
-    record('selection-malformed', `active-feature="${t}"`);
-  }
-  return t;
-}
-
-async function showSidebarTab(page: Page, key: 'events' | 'features' | 'properties'): Promise<void> {
-  // HB6: 地物一覧 / 錨一覧 are unified into the「一覧」tab (現在時刻 = 旧地物一覧 /
-  // 通史 = 旧錨一覧 のモードトグル). 'features' → 現在時刻, 'events' → 通史.
-  const tabKey = key === 'properties' ? 'properties' : 'list';
-  const tab = page.getByTestId(`sidebar-tab-${tabKey}`);
-  if (await tab.isVisible().catch(() => false)) {
-    await tab.click().catch(() => undefined);
-  }
-  if (key !== 'properties') {
-    const mode = page.getByTestId(key === 'features' ? 'list-mode-current' : 'list-mode-history');
-    if (await mode.isVisible().catch(() => false)) {
-      await mode.click().catch(() => undefined);
-    }
-  }
-}
-
-async function featureListCount(page: Page): Promise<number> {
-  // 増分 4: 台帳は仮想スクロールなので **行の DOM 数 != 件数**。件数の真実源は
-  // `unified-list-count` の表示で、共通ヘルパ 1 本に寄せてある（helpers.listedFeatureCount）。
-  return listedFeatureCount(page);
-}
-
-async function clickMenuCommand(page: Page, menu: string, commandId: string): Promise<boolean> {
-  await returnToViewMode(page);
-  await page.getByTestId(`menu-${menu}`).click();
-  const items = page.getByTestId(`menu-items-${menu}`);
-  if (!(await items.isVisible().catch(() => false))) {
-    record('menu-not-open', `menu-${menu} did not open`);
-    return false;
-  }
-  const item = items.locator(`[data-command="${commandId}"]`);
-  if (!(await item.isVisible().catch(() => false))) {
-    record('menu-item-missing', `${commandId} not visible in menu-${menu}`);
-    return false;
-  }
-  if (!(await item.isEnabled().catch(() => false))) {
-    record('menu-item-disabled', `${commandId} is disabled (dead command?)`);
-    await page.getByTestId(`menu-${menu}`).click().catch(() => undefined);
-    return false;
-  }
-  await item.click();
-  return true;
-}
-
-async function diagFeatureCount(page: Page): Promise<number> {
-  if (!(await clickMenuCommand(page, 'help', 'help.diagnostics'))) return Number.NaN;
-  await expect(page.getByTestId('diagnostics-panel')).toBeVisible();
-  const raw = ((await page.getByTestId('diagnostics-feature-count').textContent()) ?? '').trim();
-  if (/NaN|Infinity|undefined/.test(raw)) record('diag-count-malformed', `feature-count="${raw}"`);
-  await page.getByTestId('diagnostics-panel-close').click().catch(() => undefined);
-  await page.keyboard.press('Escape').catch(() => undefined);
-  return Number(raw);
-}
-
-async function diagUnsaved(page: Page): Promise<string> {
-  if (!(await clickMenuCommand(page, 'help', 'help.diagnostics'))) return '?';
-  await expect(page.getByTestId('diagnostics-panel')).toBeVisible();
-  const raw = ((await page.getByTestId('diagnostics-unsaved').textContent()) ?? '').trim();
-  await page.getByTestId('diagnostics-panel-close').click().catch(() => undefined);
-  await page.keyboard.press('Escape').catch(() => undefined);
-  return raw;
-}
-
-async function checkAnchorOrdering(page: Page, where: string): Promise<void> {
-  const rows = page.locator('[data-testid^="anchor-row-"]');
-  const n = await rows.count();
-  if (n === 0) return;
-  const starts: number[] = [];
-  for (let i = 0; i < n; i += 1) {
-    const txt = ((await rows.nth(i).textContent()) ?? '').trim();
-    if (/NaN|Infinity|undefined/.test(txt)) {
-      record('anchor-row-malformed', `${where}: anchor row ${i} text="${txt}"`);
-    }
-    const m = txt.match(/-?\d+/);
-    if (m) starts.push(Number(m[0]));
-  }
-  for (let i = 1; i < starts.length; i += 1) {
-    const prev = starts[i - 1];
-    const cur = starts[i];
-    if (prev === undefined || cur === undefined) continue;
-    if (cur < prev) {
-      record('anchor-order-violation', `${where}: anchor starts not ascending: ${prev} then ${cur}`);
-      break;
-    }
-  }
-}
-
-async function armEditTool(page: Page, tool: string): Promise<boolean> {
-  await leaveViewMode(page);
-  const btn = page.getByTestId(`tool-edit.${tool}`);
-  if (!(await btn.isVisible().catch(() => false))) {
-    record('edit-tool-missing', `tool-edit.${tool} not visible in the tool rail`);
-    return false;
-  }
-  if ((await btn.getAttribute('aria-pressed')) !== 'true') await btn.click();
-  await expect(btn).toHaveAttribute('aria-pressed', 'true');
-  return true;
 }
 
 // Drive ONE knife split through a vertical piercing cut centred at (kx,ky).
@@ -292,7 +146,7 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
       // =====================================================================
       await returnToViewMode(page);
       await showSidebarTab(page, 'features');
-      const countBeforeNest = await featureListCount(page);
+      const countBeforeNest = await listedFeatureCount(page);
 
       // Root face (large, centred), then shrinking children each inside the prior.
       // 第7工程: the nest is placed from the LIVE box via the shared scene solver —
@@ -339,7 +193,7 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
         // Single-truth-source parity after EACH level.
         await returnToViewMode(page);
         await showSidebarTab(page, 'features');
-        const list = await featureListCount(page);
+        const list = await listedFeatureCount(page);
         const diag = await diagFeatureCount(page);
         if (Number.isFinite(diag) && diag !== list) {
           record('view-count-mismatch-nest', `level ${level}: feature-list=${list} diagnostics=${diag}`);
@@ -358,7 +212,7 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
       await showSidebarTab(page, 'properties');
       await checkAnchorOrdering(page, 'after-deep-nest');
 
-      const countAfterNest = await featureListCount(page);
+      const countAfterNest = await listedFeatureCount(page);
 
       // =====================================================================
       // B. CONSECUTIVE KNIFE SPLITS → MERGE (合体).
@@ -410,7 +264,7 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
 
       await returnToViewMode(page);
       await showSidebarTab(page, 'features');
-      const countBeforeSplit = await featureListCount(page);
+      const countBeforeSplit = await listedFeatureCount(page);
 
       let splitsDone = 0;
       if (await armEditTool(page, 'knife')) {
@@ -430,7 +284,7 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
 
           await returnToViewMode(page);
           await showSidebarTab(page, 'features');
-          const afterSplit1 = await featureListCount(page);
+          const afterSplit1 = await listedFeatureCount(page);
           if (r1 === 'split' && afterSplit1 !== countBeforeSplit + 1) {
             record('knife-split-1-count', `split#1 expected ${countBeforeSplit + 1}, got ${afterSplit1}`);
           }
@@ -486,7 +340,7 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
 
       await returnToViewMode(page);
       await showSidebarTab(page, 'features');
-      const countAfterSplits = await featureListCount(page);
+      const countAfterSplits = await listedFeatureCount(page);
       const diagAfterSplits = await diagFeatureCount(page);
       if (Number.isFinite(diagAfterSplits) && diagAfterSplits !== countAfterSplits) {
         record('view-count-mismatch-splits', `feature-list=${countAfterSplits} diagnostics=${diagAfterSplits}`);
@@ -535,7 +389,7 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
 
         await returnToViewMode(page);
         await showSidebarTab(page, 'features');
-        const countAfterMerge = await featureListCount(page);
+        const countAfterMerge = await listedFeatureCount(page);
         const diagAfterMerge = await diagFeatureCount(page);
         if (Number.isFinite(diagAfterMerge) && diagAfterMerge !== countAfterMerge) {
           record('view-count-mismatch-merge', `feature-list=${countAfterMerge} diagnostics=${diagAfterMerge}`);
@@ -630,7 +484,7 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
       // =====================================================================
       await returnToViewMode(page);
       await showSidebarTab(page, 'features');
-      const countBeforeGrid = await featureListCount(page);
+      const countBeforeGrid = await listedFeatureCount(page);
 
       // A 5×5 grid of small squares offset so none overlap (avoids the conflict
       // modal). Step bigger than 2*half. 第7工程: the grid lives in the LEFT band —
@@ -665,7 +519,7 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
 
       await returnToViewMode(page);
       await showSidebarTab(page, 'features');
-      const countAfterGrid = await featureListCount(page);
+      const countAfterGrid = await listedFeatureCount(page);
       const diagAfterGrid = await diagFeatureCount(page);
       if (Number.isFinite(diagAfterGrid) && diagAfterGrid !== countAfterGrid) {
         record('view-count-mismatch-grid', `feature-list=${countAfterGrid} diagnostics=${diagAfterGrid}`);
@@ -754,7 +608,7 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
       // Final parity + camera.
       await returnToViewMode(page);
       await showSidebarTab(page, 'features');
-      const finalList = await featureListCount(page);
+      const finalList = await listedFeatureCount(page);
       const finalDiag = await diagFeatureCount(page);
       if (Number.isFinite(finalDiag) && finalDiag !== finalList) {
         record('view-count-mismatch-final', `feature-list=${finalList} diagnostics=${finalDiag}`);

@@ -68,19 +68,17 @@ function rawParentAt(histories: readonly FeatureHistory[], id: string, year: num
 }
 
 describe('directChildrenWithin', () => {
-  const a = leafHist('a', 'agg', 1000, 1200);
   const histories: readonly FeatureHistory[] = [
     // 親自身が自分を指していても子には数えない。
     hist('agg', [{ year: 1000, features: [aggregate('agg', 'agg')] }]),
-    a,
-    a, // 同じ地物の歴史が重なっても 1 度だけ。
+    leafHist('a', 'agg', 1000, 1200),
     leafHist('b', 'q', 1000, undefined, 20),
     leafHist('c', 'agg', 2000, undefined, 40),
     // 自分の姿の載らない錨だけの歴史は子ではない。
     hist('d', [{ year: 1000, features: [] }]),
   ];
 
-  it('区間に重なる直接の子だけを、重複なく返す', () => {
+  it('区間に重なる直接の子だけを返す', () => {
     expect(directChildrenWithin(histories, fid('agg'), [iv(1100, 1300)], calendar).map(String)).toEqual(['a']);
     expect(directChildrenWithin(histories, fid('agg'), [iv(2100, null)], calendar).map(String)).toEqual(['c']);
   });

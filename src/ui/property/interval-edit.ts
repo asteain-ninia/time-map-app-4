@@ -77,11 +77,9 @@ export type EndHereTarget =
  * 終わった錨を渡していた（後者は確定が「終了は次の錨の開始より前に」と断っていた）。
  *
  * 記録は開くときに地物ごとの歴史の錨へ揃える（B58。`autoRepairOnLoad`）ので、その年に地物が存在すれば、
- * 自分の系列にその年に効いている錨がある。断りの文は次の順で決める。
- *   1. 自分の系列が無い・空、または存在するのに自分の系列に効いている錨が無い: 打つ錨が無い（読み込みの検査が
- *      空の系列を止め、開くときに揃えるので、普通は届かない）。
- *   2. 最初に存在する年より前: 始まる年（歴史の錨はあるのに存在しない年なら、その理由も）。
- *   3. 存在した年より後・途切れの中の年・どの年にも存在しない: 「その年にはもう存在しない」。
+ * 自分の系列にその年に効いている錨がある。存在しない年の断りの文は次の 2 つ。
+ *   1. 最初に存在する年より前: 始まる年（歴史の錨はあるのに存在しない年なら、その理由も）。
+ *   2. 存在した年より後・途切れの中の年・どの年にも存在しない: 「その年にはもう存在しない」。
  */
 export function endHereTargetOf(
   root: DomainProject,
@@ -90,14 +88,9 @@ export function endHereTargetOf(
   calendar: Calendar,
 ): EndHereTarget {
   const series = root.histories.find((h) => h.featureId === featureId)?.series;
-  if (series === undefined || series.entries.length === 0) {
-    return { kind: 'refused', message: PROPERTY_STRINGS.endHereNoOwnSeries };
-  }
-  if (featureByIdAt(root, at, featureId) !== undefined) {
+  if (series !== undefined && featureByIdAt(root, at, featureId) !== undefined) {
     const r = resolveAt(series, at, calendar);
-    return r.kind === 'present'
-      ? { kind: 'present', entry: r.entry }
-      : { kind: 'refused', message: PROPERTY_STRINGS.endHereNoOwnSeries };
+    if (r.kind === 'present') return { kind: 'present', entry: r.entry };
   }
   // 断りの文の年は、存在する区間から引く（最初に存在する年より前なら、その年を言う）。
   const status = existenceStatusAt(liveExistenceIndex(root, calendar), featureId, at);

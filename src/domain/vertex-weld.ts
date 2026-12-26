@@ -20,11 +20,8 @@
 // THE COORDINATE-IDENTITY RULE (no new epsilon — 単一真実源 / 教訓5.30)
 // -------------------------------------------------------------------
 // Two coordinates are "the same point" iff they land on the SAME U06 quantization
-// grid node after the longitude is folded to its representative branch:
-//     quantizeCoordinate(normalizeCoordinate(c))
-// This is byte-for-byte the rule `knife/proposal.ts`, `merge/proposal.ts` and
-// `drill/proposal.ts` each spell out locally as their private `coordKey`; this
-// module is the extracted, named statement of it. There is deliberately NO separate
+// grid node after the longitude is folded to its representative branch
+// (`samePointKey` in geo/seam.ts, the same rule as `samePointAcrossSeam`). There is deliberately NO separate
 // tolerance constant: `QUANTIZE_SCALE` (geometry/quantize.ts) is the ONE tolerance
 // of the system, and every boolean-op output is already snapped onto it.
 //   - The QUANTIZE half is load-bearing because a STORED vertex may sit OFF the grid
@@ -47,19 +44,17 @@
 // `checkConsistency` detects. This module trusts its inputs and does not re-validate
 // them (単一真実源: one consistency authority, not a second copy here).
 
-import { MAX_COORDINATE_MAGNITUDE, type WorldCoordinate } from './coordinate';
-import { wrapLonDeg } from './geo/longitude';
-import { storedCoordinate } from './geo/seam';
-import { quantizeScalar } from './geometry/quantize';
+import type { WorldCoordinate } from './coordinate';
+import { samePointKey, storedCoordinate } from './geo/seam';
 import type { GeoMultiPolygon } from './geometry/types';
 import type { VertexId } from './ids';
 import { createVertex, type Vertex } from './vertex';
 
 /**
- * The canonical coordinate-identity key: representative longitude, snapped to the
- * U06 quantization grid. Two coordinates weld together iff their keys are equal.
+ * The canonical coordinate-identity key ({@link samePointKey}): representative longitude,
+ * snapped to the U06 quantization grid. Two coordinates weld together iff their keys are equal.
  *
- * Signed zero cannot leak into the key: a template string writes `-0` as `"0"`.
+ * Signed zero cannot leak into the key: `createCoordinate` normalizes `-0` to `+0`, so `"-0,1"` is unreachable.
  *
  * Throws a `RangeError` on a non-finite coordinate — the same fail-loud stance
  * `normalizeCoordinate` / `quantizeCoordinate` already take (病的入力の落とし穴);
@@ -67,26 +62,7 @@ import { createVertex, type Vertex } from './vertex';
  * boundaries together.
  */
 export function vertexCoordKey(coord: WorldCoordinate): string {
-  // normalize → quantize → normalize AGAIN. The first normalize folds the ±360° seam
-  // onto the [-180,+180) representative; quantize snaps to the U06 grid; the SECOND
-  // normalize re-folds a longitude that quantization rounded UP to exactly +180 (a
-  // stored 179.99999996 snaps to 180) back onto its −180 representative. Without that
-  // re-fold the key is NON-idempotent across the seam — 179.99999996 → "180,…" while
-  // 180 / −180 → "−180,…" — so a boundary vertex and the grid node it snaps to would
-  // key differently and fail to weld (LOW-1). This reuses U04 `wrapLonDeg`'s single
-  // boundary convention (+180 → −180); NO new epsilon and no second tolerance.
-  //
-  // 2026-08-06 根治済: the private `coordKey` in knife / merge / drill (each unit's
-  // proposal.ts) now DELEGATES to this function — the latent seam non-idempotency
-  // they inherited (double fold without the trailing re-normalize) is folded into
-  // this single source, as this module anticipated.
-  //
-  // 同じ計算を数のまま行う。結合は、頂点の数と歴史の錨の数の積だけここを通るので、途中の座標を作らない（B537）。
-  const { lon, lat } = coord;
-  if (!Number.isFinite(lon) || !(Math.abs(lat) <= MAX_COORDINATE_MAGNITUDE)) {
-    throw new RangeError(`vertexCoordKey: coordinates must be finite and in range, got (${lon}, ${lat})`);
-  }
-  return `${wrapLonDeg(quantizeScalar(wrapLonDeg(lon)))},${quantizeScalar(lat)}`;
+  return samePointKey(coord);
 }
 
 /**

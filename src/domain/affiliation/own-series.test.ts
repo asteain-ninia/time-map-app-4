@@ -351,6 +351,31 @@ describe('liftRecordsToOwnSeries — 自分の系列とほかの錨に分かれ�
   });
 });
 
+describe('liftRecordsToOwnSeries — ほかの地物だけが載る自分の系列の錨', () => {
+  it('c の後の年の錨に、自分の系列を持つ g だけが載っていても、c も g もその年の記録が残る', () => {
+    // P の錨は 100 年から c を載せている。c の自分の系列は 100〜200 年に c、300 年の錨には c でなく g が載る。
+    const p = leafTile('P', 100, 0, 10, 10);
+    const c = leafTile('c', 0, 0, 10, 10);
+    const g = leafTile('g', 50, 0, 10, 10);
+    const before: FeatureHistory[] = [
+      { featureId: fid('P'), series: { entries: [entry('P-100', 100, [p.feature, c.feature], [...p.vertices, ...c.vertices])] } },
+      {
+        featureId: fid('c'),
+        series: {
+          entries: [entry('c-100', 100, [c.feature], c.vertices, 200), entry('c-300', 300, [renamed(g.feature, 'g-300')], g.vertices)],
+        },
+      },
+      { featureId: fid('g'), series: { entries: [entry('g-100', 100, [g.feature], g.vertices, 200)] } },
+    ];
+    const { histories, discarded } = liftRecordsToOwnSeries(before, CAL);
+    for (const year of [150, 350]) expect(recordAt(histories, 'c', year), `${String(year)} 年の c`).toBeDefined();
+    expect(recordAt(histories, 'g', 150)?.attributes.name).toBe('leaf-g');
+    expect(recordAt(histories, 'g', 350)?.attributes.name).toBe('g-300');
+    for (const h of histories) expect(guestIdsOf(h)).toEqual([]);
+    expect(discarded).toBe(0);
+  });
+});
+
 describe('liftRecordsToOwnSeries — もう一度揃えても何も変わらない', () => {
   it.each(['none', 'rename', 'same'] as const)('実データの形（%s）', (second) => {
     const once = liftRecordsToOwnSeries(realShape(second), CAL);

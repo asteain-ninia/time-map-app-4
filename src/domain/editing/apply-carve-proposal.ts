@@ -58,7 +58,7 @@ import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { snapshotBreaksRingHierarchy } from './edge-insert-guards';
 import { renameInSnapMarks, type SnapMark } from '../snap-mark';
 import { collectRawIds, lazyMint } from '../promotion/materialize-over-time';
-import { findHistoryContainingIn } from './containing-history';
+import { findHistoryIn } from './containing-history';
 import { featurePresence, insideAny } from '../affiliation/series-intervals';
 import {
   anchorFor,
@@ -239,7 +239,7 @@ function writeCarve(
   // 新しくできた地物が元の地物の居ない年をまたいで続く形にはしない。形同一の錨が無ければ、
   // 終了年があっても新しくできた地物は終わらない（上の B77 の決まりのまま）。
   const identicalLaterEnd = ((): TimePoint | null => {
-    const found = findHistoryContainingIn(root.histories, snapshot.inheritorFeatureId, anchorTime, calendar);
+    const found = findHistoryIn(root.histories, snapshot.inheritorFeatureId);
     if (found === undefined) return null;
     const at = resolveAt(found.history.series, anchorTime, calendar);
     if (at.kind !== 'present') return null;
@@ -388,7 +388,7 @@ function keepOriginalVertexIds(
   anchorTime: TimePoint,
   calendar: Calendar,
 ): CarveSnapshot {
-  const owner = findHistoryContainingIn(root.histories, snapshot.inheritorFeatureId, anchorTime, calendar);
+  const owner = findHistoryIn(root.histories, snapshot.inheritorFeatureId);
   const at = owner === undefined ? undefined : resolveAt(owner.history.series, anchorTime, calendar);
   if (at?.kind !== 'present') return snapshot;
   const store = at.entry.anchor.snapshot.vertices;
@@ -452,7 +452,7 @@ function renameCornersOverTime(
     snapshot.inheritorFeatureId,
   );
   // 付け替え先が、使い回した元の頂点（分ける前の元の地物が引いていた頂点）か、作り直した id か。
-  const owner = findHistoryContainingIn(histories, snapshot.inheritorFeatureId, anchorTime, calendar);
+  const owner = findHistoryIn(histories, snapshot.inheritorFeatureId);
   const at = owner === undefined ? undefined : resolveAt(owner.history.series, anchorTime, calendar);
   const reused = at?.kind === 'present' ? at.entry.anchor.snapshot.vertices.byId : undefined;
   let snapMarks = marks;
@@ -862,7 +862,7 @@ function cutTargetAt(
   at: TimePoint,
   calendar: Calendar,
 ): { readonly feature: LeafFeature; readonly ringOf: (ringId: RingId) => Ring | undefined; readonly store: VertexStore } | undefined {
-  const owner = findHistoryContainingIn(histories, id, at, calendar);
+  const owner = findHistoryIn(histories, id);
   const resolution = owner === undefined ? undefined : resolveAt(owner.history.series, at, calendar);
   if (resolution?.kind !== 'present') return undefined;
   const { features, vertices } = resolution.entry.anchor.snapshot;
