@@ -85,8 +85,8 @@ export const ADD_STRINGS = {
   toolNamePoint: '· 点を配置',
   /** 対象欄（240px）。`n` は打った頂点の数。 */
   targetVertices: (n: number): string => `頂点 ${n} 個（未確定）`,
-  /** 対象欄（240px）。一周の輪郭のとき。`state` は {@link circlingState} の文。 */
-  targetCircling: (n: number, state: string): string => `頂点 ${n} 個・${state}`,
+  /** 対象欄（240px）。土地の側を選べる輪郭のとき。`state` は {@link circlingState} か {@link poleSpanState} の文。 */
+  targetLandSide: (n: number, state: string): string => `頂点 ${n} 個・${state}`,
   /** 対象欄（240px）。形を確定したあと（素性を入力している局面）。 */
   targetVerticesConfirmed: (n: number): string => `頂点 ${n} 個（確定済み）`,
   /** 素性を入力している局面の「次の一手」（設計 S3-4）。 */
@@ -151,12 +151,14 @@ export const ADD_STRINGS = {
   // --- 世界を一周する輪郭（FR-07） ---
   /** 点が 1〜2 個のとき、一周の輪郭と決めるボタン。 */
   circleWorld: '一周の輪郭にする',
-  /** 一周の輪郭の、土地になる極の側を入れ替えるボタン。 */
+  /** 土地になる側を入れ替えるボタン。一周の輪郭と、北極から南極まで届く面で使う。 */
   flipCirclingSide: '反対側にする',
   /** 一周の輪郭と、土地になっている側。 */
   circlingState: (side: PoleSide): string => `一周（${poleSideName(side)}が土地）`,
-  /** 一周の輪郭を描いている間の案内。 */
-  nextStepCircling: '土地の側を確認し、Enter キーで閉じて確定します',
+  /** 北極から南極まで届く面と、土地になっている側。 */
+  poleSpanState: (narrow: boolean): string => `北極から南極まで（${narrow ? '狭い' : '広い'}ほうが土地）`,
+  /** 土地の側を選べる輪郭を描いている間の案内。 */
+  nextStepLandSide: '土地の側を確認し、Enter キーで閉じて確定します',
   /** 極に頂点がある一周の輪郭。 */
   polePointRefused:
     '北極か南極（緯度 90 度）に頂点があるため、一周の輪郭を確定できません。極の頂点を取り消してください。極を含む面でも、極に頂点を配置する必要はありません。',

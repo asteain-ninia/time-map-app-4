@@ -797,7 +797,7 @@ describe('世界を一周する輪郭（B660）', () => {
     expect(result.current.canComplete).toBe(false);
     act(() => result.current.circleWorld());
     expect(result.current.canComplete).toBe(true);
-    act(() => result.current.flipCirclingSide());
+    act(() => result.current.flipLandSide());
     act(() => result.current.completeShape());
     expect(result.current.draft).toMatchObject({ circlingSide: 'north', vertices: [{ coordinate: C(20, -60) }] });
   });

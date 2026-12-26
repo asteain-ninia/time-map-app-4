@@ -15,6 +15,10 @@ export const OUTLINE_STRINGS = {
   converted: (at: string): string => `${at}の形を一周の輪郭に変換しました`,
   /** `side` は「北極側」か「南極側」。 */
   flipped: (at: string, side: string): string => `${at}の土地を${side}にしました`,
+  /** 北極から南極まで届く面で、2 つの側が同じ広さのとき。 */
+  poleSpanEven: '北極から南極まで（両側が同じ広さ）',
+  /** 北極から南極まで届く面の土地を入れ替えた。 */
+  flippedSpan: (at: string): string => `${at}の土地を反対側にしました`,
   /** より新しい年の歴史の錨は変わらないこと。`button` は、その年でも使うボタンの文。 */
   notInNewer: (first: string, count: number, button: string): string =>
     `${first}以降の記録 ${String(count)} 件の輪郭は変わっていません。変えるには、その年に移動して［${button}］を押してください`,

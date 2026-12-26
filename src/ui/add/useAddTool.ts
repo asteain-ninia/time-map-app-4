@@ -39,7 +39,7 @@ import {
   clearPreview,
   confirmShape,
   firstPointWithin,
-  flipCirclingSide,
+  flipLandSide,
   terminalAroundAll,
   placedVertex,
   placeVertex,
@@ -280,8 +280,8 @@ export interface UseAddToolActions {
   preview(raw: WorldCoordinate, suppressSnap?: boolean, reachDeg?: number, poleReach?: number): void;
   /** 1〜2 点の形を、世界を一周する輪郭と決める。決められない置き方なら理由を出す。 */
   circleWorld(): void;
-  /** 一周の輪郭の土地を、反対の極の側にする。 */
-  flipCirclingSide(): void;
+  /** 一周の輪郭か、北極から南極まで届く面の土地を、反対側にする。 */
+  flipLandSide(): void;
   /**
    * 吸着の予告だけを消す（カーソルの位置はそのまま）。**吸着の設定を変えた瞬間**に呼ぶ:
    * 設定を切ったのに琥珀の輪が残り続けると「切ったのに効いている」と読める（そのときは
@@ -568,8 +568,8 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
     if (problem === null) setSession(circled);
   }, []);
 
-  const flipCirclingSideAction = useCallback(() => {
-    setSession((current) => (current === null ? current : flipCirclingSide(current)));
+  const flipLandSideAction = useCallback(() => {
+    setSession((current) => (current === null ? current : flipLandSide(current)));
   }, []);
 
   const chooseParent = useCallback((parent: ParentSelection, byUser = false) => {
@@ -752,7 +752,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
     cancel,
     toggleGridSnap,
     circleWorld: circleWorldAction,
-    flipCirclingSide: flipCirclingSideAction,
+    flipLandSide: flipLandSideAction,
     chooseParent,
     revalidateParentSelection,
     completeShape,

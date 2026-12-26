@@ -49,8 +49,8 @@ function shortWay(from: WorldCoordinate, to: WorldCoordinate): number {
 
 const sum = (values: readonly number[]): number => values.reduce((total, value) => total + value, 0);
 
-/** 並びの上を順に短いほうで進んだ合計。 */
-const advanceAlong = (path: readonly WorldCoordinate[]): number =>
+/** 並びの上を順に短いほうで進んだ合計（目盛りの整数。東が正）。ちょうど半周の辺があれば NaN。 */
+export const advanceAlong = (path: readonly WorldCoordinate[]): number =>
   sum(path.slice(1).map((to, i) => shortWay(path[i]!, to)));
 
 /** 極の点の並びが、`sweep` の向きへだけ進むか。行き先を越えて戻る並びは、進んだ合計だけでは見分けられない。 */
@@ -123,12 +123,18 @@ export function poleCornerProblem(points: readonly WorldCoordinate[]): PoleCorne
   return 'problem' in reading ? reading.problem : null;
 }
 
-function readCorners(points: readonly WorldCoordinate[]): CornerReading {
-  if (!points.some(isPole)) return { order: 'aligned' };
+/** 輪を極の点で切った列。`chains[j]` の次に `runs[j]` の極の点が並ぶ。値は元の並びの番号。 */
+export interface PoleChains {
+  readonly chains: readonly (readonly number[])[];
+  readonly runs: readonly (readonly number[])[];
+}
+
+/** 極の点を持つ輪を、極の点で切る。最初の列は、極の点の次の頂点から始まる。 */
+export function poleChainsOf(points: readonly WorldCoordinate[]): PoleChains | { readonly problem: PoleCornerProblem } {
   const n = points.length;
   const start = points.findIndex((p, i) => !isPole(p) && isPole(points[(i + n - 1) % n]!));
   if (start < 0) {
-    return unreadable(new Set(points.map((p) => p.lat)).size > 1 ? POLE_CORNER_PROBLEM.PolesAdjacent : POLE_CORNER_PROBLEM.NoArea);
+    return { problem: new Set(points.map((p) => p.lat)).size > 1 ? POLE_CORNER_PROBLEM.PolesAdjacent : POLE_CORNER_PROBLEM.NoArea };
   }
   const chains: number[][] = [];
   const runs: number[][] = [];
@@ -137,13 +143,21 @@ function readCorners(points: readonly WorldCoordinate[]): CornerReading {
     const previous = points[(i + n - 1) % n]!;
     if (isPole(points[i]!)) {
       if (!isPole(previous)) runs.push([]);
-      else if (previous.lat !== points[i]!.lat) return unreadable(POLE_CORNER_PROBLEM.PolesAdjacent);
+      else if (previous.lat !== points[i]!.lat) return { problem: POLE_CORNER_PROBLEM.PolesAdjacent };
       runs[runs.length - 1]!.push(i);
     } else {
       if (isPole(previous)) chains.push([]);
       chains[chains.length - 1]!.push(i);
     }
   }
+  return { chains, runs };
+}
+
+function readCorners(points: readonly WorldCoordinate[]): CornerReading {
+  if (!points.some(isPole)) return { order: 'aligned' };
+  const cut = poleChainsOf(points);
+  if ('problem' in cut) return unreadable(cut.problem);
+  const { chains, runs } = cut;
   if (sum(chains.map((chain) => chain.length)) + runs.length < 3) return unreadable(POLE_CORNER_PROBLEM.NoArea);
   const at = (indexes: readonly number[]): WorldCoordinate[] => indexes.map((i) => points[i]!);
   const coast = sum(chains.map((chain) => advanceAlong(at(chain))));
