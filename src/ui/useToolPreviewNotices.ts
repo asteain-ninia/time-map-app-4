@@ -24,6 +24,8 @@ import {
   reparentAbsenceCrossingLines,
   reparentCarryNotice,
   reparentCycleNotice,
+  reparentNowhereNotice,
+  type ReparentNowhereNotice,
 } from './reparent/carry-notice';
 import { featureDisplayNameIn, latestRecordedNames } from '../domain/editing/containing-history';
 import { idToString } from '../domain/ids';
@@ -47,6 +49,13 @@ export interface ToolPreviewNotices {
     carryAcrossAbsence?: CarryAcrossAbsence,
     removedRecords?: ReadonlyMap<FeatureId, readonly TimePoint[]>,
   ) => readonly string[];
+  /** 所属変更で、どの年にも存在しなくなる集約地物の予告（B576）。 */
+  readonly reparentNowhereNoticeOf: (
+    destination: CarryDestination,
+    targetIds: readonly FeatureId[],
+    features: readonly Feature[],
+    carryAcrossAbsence?: CarryAcrossAbsence,
+  ) => ReparentNowhereNotice;
   readonly reparentAbsenceCrossingNoticeOf: (
     destination: CarryDestination,
     targetIds: readonly FeatureId[],
@@ -136,7 +145,7 @@ export function useToolPreviewNotices(
 
   /**
    * 結ぶ対象を失って自動で消える上位領域と、それが再び現れる年の予告の文（結ぶの板が使う）。確定が
-   * 主体の記録を動かすのと同じ 1 本を通した記録との、存在の差から数える（`planMergeEmptiedParents`）。その年の地物は、
+   * 主体の記録を動かすのと同じ 1 本を通した記録との、存在の差から数える（`planMergeParentChanges`）。その年の地物は、
    * 結ぶの提案に渡すのと同じもの（その年に存在する地物に、置き場がその年に存在しない集約地物ならそれと上の存在しない
    * 集約地物を足す。`featuresWithDestination`）。
    */
@@ -223,6 +232,19 @@ export function useToolPreviewNotices(
     [store, calendar],
   );
 
+  const reparentNowhereNoticeOf = useCallback(
+    (
+      destination: CarryDestination,
+      targetIds: readonly FeatureId[],
+      features: readonly Feature[],
+      carryAcrossAbsence?: CarryAcrossAbsence,
+    ): ReparentNowhereNotice => {
+      const s = store.getState();
+      return reparentNowhereNotice(s.domain.histories, features, targetIds, destination, s.currentTime, calendar, carryAcrossAbsence);
+    },
+    [store, calendar],
+  );
+
   /** 形だけ無い期間を越える所の知らせ（B389。所属変更の板が選択を出すかどうか決める）。 */
   const reparentAbsenceCrossingNoticeOf = useCallback(
     (
@@ -298,6 +320,7 @@ export function useToolPreviewNotices(
     mergeEmptiedNoticeOf,
     mergeLaterNoticeOf,
     reparentCarryNoticeOf,
+    reparentNowhereNoticeOf,
     reparentAbsenceCrossingNoticeOf,
     reparentCycleNoticeOf,
     reusedDirectDomainNameOf,

@@ -24,6 +24,8 @@ import {
 
 export interface StyleSectionProps {
   readonly values: StyleValues;
+  /** 自動配色が効く地物か（`usesAreaStyle`）。偽なら自動配色とパレットの欄を出さない。 */
+  readonly areaStyle: boolean;
   /** Available palette themes for the dropdown (from settings, FR-109). */
   readonly paletteThemes: readonly PaletteThemeId[];
   /** Whether the whole section is interactive at all (e.g. edit mode + area). */
@@ -32,8 +34,8 @@ export interface StyleSectionProps {
 }
 
 export function StyleSection(props: StyleSectionProps): JSX.Element {
-  const { values, paletteThemes, sectionEnabled, onChange } = props;
-  const perms = resolveStylePermissions(values.autoColorEnabled);
+  const { values, areaStyle, paletteThemes, sectionEnabled, onChange } = props;
+  const perms = resolveStylePermissions(values.autoColorEnabled, areaStyle);
 
   // Color-value controls are editable only when the section is enabled AND the
   // single permission allows it (auto-color OFF). One gate, every color widget.
@@ -51,37 +53,39 @@ export function StyleSection(props: StyleSectionProps): JSX.Element {
     <details className="style-section" data-testid="style-section">
       <summary data-testid="style-section-summary">{STYLE_STRINGS.sectionTitle}</summary>
 
-      <label className="style-section__field">
-        <span>{STYLE_STRINGS.autoColorLabel}</span>
-        <input
-          type="checkbox"
-          aria-label={STYLE_STRINGS.autoColorLabel}
-          checked={values.autoColorEnabled}
-          disabled={!toggleEditable}
-          onChange={(e) => patch({ autoColorEnabled: e.target.checked })}
-        />
-      </label>
-
-      <label className="style-section__field">
-        <span>{STYLE_STRINGS.paletteLabel}</span>
-        <select
-          aria-label={STYLE_STRINGS.paletteLabel}
-          value={values.paletteTheme}
-          disabled={!paletteEditable}
-          onChange={(e) => patch({ paletteTheme: e.target.value })}
-        >
-          {paletteThemes.map((theme) => (
-            <option key={theme} value={theme}>
-              {theme}
-            </option>
-          ))}
-        </select>
-      </label>
-
-      {values.autoColorEnabled && (
-        <p className="style-section__notice" data-testid="auto-color-notice">
-          {STYLE_STRINGS.autoColorOnNotice}
-        </p>
+      {perms.autoColorShown && (
+        <>
+          <label className="style-section__field">
+            <span>{STYLE_STRINGS.autoColorLabel}</span>
+            <input
+              type="checkbox"
+              aria-label={STYLE_STRINGS.autoColorLabel}
+              checked={values.autoColorEnabled}
+              disabled={!toggleEditable}
+              onChange={(e) => patch({ autoColorEnabled: e.target.checked })}
+            />
+          </label>
+          <label className="style-section__field">
+            <span>{STYLE_STRINGS.paletteLabel}</span>
+            <select
+              aria-label={STYLE_STRINGS.paletteLabel}
+              value={values.paletteTheme}
+              disabled={!paletteEditable}
+              onChange={(e) => patch({ paletteTheme: e.target.value })}
+            >
+              {paletteThemes.map((theme) => (
+                <option key={theme} value={theme}>
+                  {theme}
+                </option>
+              ))}
+            </select>
+          </label>
+          {values.autoColorEnabled && (
+            <p className="style-section__notice" data-testid="auto-color-notice">
+              {STYLE_STRINGS.autoColorOnNotice}
+            </p>
+          )}
+        </>
       )}
 
       <fieldset className="style-section__color" disabled={!colorEditable}>

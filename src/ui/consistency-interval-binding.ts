@@ -493,8 +493,12 @@ interface MovedInterval {
   readonly after: DomainRoot;
 }
 
-/** 操作名。名前などと存続期間を一緒に保存したら「基本情報の変更」。 */
-function commandLabelOf(steps: readonly RecordEditStep[]): UiCommandLabel {
+/** 操作名。錨を消す単独の操作と存続期間の保存を区別する。名前などと一緒に保存したら「基本情報の変更」。 */
+export function recordEditCommandLabel(steps: readonly RecordEditStep[]): UiCommandLabel {
+  const [first] = steps;
+  if (steps.length === 1 && first !== undefined && 'op' in first && first.op === ANCHOR_INTERVAL_OP.Delete) {
+    return UI_COMMAND_LABEL.DeleteAnchor;
+  }
   return steps.every((s) => 'op' in s) ? UI_COMMAND_LABEL.Interval : UI_COMMAND_LABEL.Edit;
 }
 
@@ -802,7 +806,7 @@ export function rootAfterSteps(
 ): { readonly ok: true; readonly root: DomainRoot } | { readonly ok: false; readonly reason: IntervalRejectReason } {
   const edited = editRecordSteps(root, steps);
   if (!edited.ok) return edited;
-  const command = recordStepsCommand(root, edited, edited.finalState, edited.touched[0]!, commandLabelOf(steps));
+  const command = recordStepsCommand(root, edited, edited.finalState, edited.touched[0]!, recordEditCommandLabel(steps));
   const colored = edited.earlier.length > 0 ? command : maybeComposeAutoRecolor(command, root, edited.recolorAt);
   return { ok: true, root: colored.execute(root).state };
 }
@@ -940,7 +944,7 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
     makeCommand: (baseline, finalState, touched) =>
       recordStepsCommand(
         baseline, editedFrom(baseline, proposal.snapshot), finalState, proposal.featureId,
-        commandLabelOf(proposal.snapshot.steps), touched,
+        recordEditCommandLabel(proposal.snapshot.steps), touched,
       ),
   });
   const spatialCache = createTerminalShapeCache();

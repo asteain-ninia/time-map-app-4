@@ -2,6 +2,8 @@
 // the「スタイル」section (FR-102). Framework-free so it is unit-testable in node
 // (受け入れ基準5), with the React component (StyleSection.tsx) as a thin shell.
 //
+// 点情報・線情報には自動配色が効かないので、自動配色とパレットの欄を出さず、色の値はいつでも編集できる（B586）。
+//
 // The single permission rule (FR-102 / 教訓 5.13): color VALUE controls
 // (fill/selected pickers + transparency sliders) are editable IFF auto-color is
 // OFF. This is derived once via the domain's `colorValuesEditable`, then handed
@@ -37,12 +39,15 @@ export interface StylePermissions {
   readonly paletteSelectable: boolean;
   /** Auto-color checkbox toggleable (always true). */
   readonly autoColorToggleable: boolean;
+  /** 自動配色とパレットの欄を出すか（面情報だけ）。 */
+  readonly autoColorShown: boolean;
 }
 
-/** Resolve all style-control permissions from the auto-color flag (教訓 5.13). */
-export function resolveStylePermissions(autoColorEnabled: boolean): StylePermissions {
+/** Resolve all style-control permissions from the auto-color flag (教訓 5.13). `areaStyle` は `usesAreaStyle` の答え。 */
+export function resolveStylePermissions(autoColorEnabled: boolean, areaStyle: boolean): StylePermissions {
   return {
-    colorValuesEditable: colorValuesEditable(autoColorEnabled),
+    autoColorShown: areaStyle,
+    colorValuesEditable: !areaStyle || colorValuesEditable(autoColorEnabled),
     paletteSelectable: paletteSelectable(),
     autoColorToggleable: autoColorToggleable(),
   };

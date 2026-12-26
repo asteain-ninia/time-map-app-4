@@ -63,7 +63,12 @@ import { TOOL_ID } from '../shell/tools';
 import { useToolKeydown } from '../shell/useToolKeydown';
 import { useDeferredCommit, type CommitScheduler } from '../shell/useDeferredCommit';
 
-import { REPARENT_CHOICE, ReparentOptionsDialog, type ReparentChoice } from './ReparentOptionsDialog';
+import {
+  REPARENT_CHOICE,
+  ReparentOptionsDialog,
+  type ReparentChoice,
+  type ReparentOptionsDialogProps,
+} from './ReparentOptionsDialog';
 
 import { REPARENT_STRINGS } from './strings';
 import { presentPreviewTrial, type RecordPreviewPresentation, type ReparentCommitOptions } from './preview-decision';
@@ -218,6 +223,8 @@ export interface ReparentToolControllerProps<S> {
         removedRecords?: ReadonlyMap<FeatureId, readonly TimePoint[]>,
       ) => readonly string[])
     | undefined;
+  /** 下位領域を全て失って、どの年にも存在しなくなる集約地物の予告（B576。板へ素通し）。 */
+  readonly nowhereNotice?: ReparentOptionsDialogProps['nowhereNotice'] | undefined;
   /** B466: 確定の試しを通った前後の根の記録を比較する口。 */
   readonly recordPreview?: ((before: S, trial: ReparentPreviewTrial<S>) => RecordPreviewPresentation | null) | undefined;
   /** 形だけ無い期間を越える所の知らせ（B389。ホストが根から作って渡す）。 */
@@ -899,6 +906,7 @@ export function ReparentToolController<S>(
           {...(onModalChange ? { onModalChange } : {})}
           {...(props.parentAbsenceNotice ? { parentAbsenceNotice: props.parentAbsenceNotice } : {})}
           {...(props.carryNotice ? { carryNotice: props.carryNotice } : {})}
+          {...(props.nowhereNotice ? { nowhereNotice: props.nowhereNotice } : {})}
           {...(recordPreview ? { recordPreview: previewRecordChanges, recordPreviewRevision: previewRevision } : {})}
           {...(props.absenceCrossingNotice ? { absenceCrossingNotice: props.absenceCrossingNotice } : {})}
           {...(props.cycleNotice ? { cycleNotice: props.cycleNotice } : {})}

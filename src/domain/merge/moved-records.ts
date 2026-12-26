@@ -1,5 +1,5 @@
 // 合体（結合）の確定が、**消える主体と、結果地物の下へ移る地物の記録をどう動かすか** の 1 本。確定（`editing/apply-merge-proposal.ts`
-// の `applyMergeProposal`）が最初に通し、結合のダイアログの予告（{@link planMergeEmptiedParents}）も同じ 1 本を通す。
+// の `applyMergeProposal`）が最初に通し、結合のダイアログの予告（{@link planMergeParentChanges}）も同じ 1 本を通す。
 //
 // 下位領域を全て失った上位領域の記録は切らない。その年に存在しないことは読む側が決める（`hierarchy/existence.ts`。所有者の
 // 答え 2026-12-11「自動の消滅は記録せず、表示のたびに読み取る」）。予告は、動かした後の記録に結果地物の代わりを足して、確定の
@@ -11,14 +11,15 @@ import { createAnchorEntry } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { dissolvedStayAt, releaseDissolvedAt } from '../affiliation/dissolved-direct-domain';
 import { cutDormantRecordsOfMoved } from '../affiliation/direct-domain-records';
-import { emptiedPlansOfChanges, recordsWithMovedParents, type EmptiedParentPlan } from '../affiliation/emptied-parents';
+import { emptiedPlansBetween, NOWHERE_RECORD, recordsWithMovedParents, type EmptiedParentPlan } from '../affiliation/emptied-parents';
 import { repointParentWithin } from '../affiliation/interval-edit';
 import { applyParentCarry } from '../affiliation/parent-carry';
-import { cutSeries, insideAny, intersectIntervals, mergeIntervals, type TimeInterval } from '../affiliation/series-intervals';
-import { withAncestors } from '../affiliation/vacated-aggregates';
+import { cutSeries, insideAny, intersectIntervals, mergeIntervals, subtractIntervals, type TimeInterval } from '../affiliation/series-intervals';
+import { dropVacatedAggregates, withAncestors } from '../affiliation/vacated-aggregates';
 import { seriesCarriesOwner } from '../editing/ownerless-history';
+import { planAbsentYearCuts } from '../editing/parent-settle';
 import { createAggregateFeature, createLeafFeature, FEATURE_KIND, type Feature } from '../feature';
-import { existenceDiff, existenceIndexOf } from '../hierarchy/existence';
+import { aggregateRecordIntervals, existenceIndexOf, existenceIntervals } from '../hierarchy/existence';
 import { asAnchorId, asFeatureId, type FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import { createShape } from '../ring';
@@ -114,25 +115,70 @@ function cutMergeEndingTargets(
   return out;
 }
 
+/**
+ * 合体で下位領域を失って、どの年にも存在しなくなった上位領域（その上も）を、記録ごと落とす（B381。所属変更と同じ 1 本）。
+ * 確定の前に、記録の全部の年に存在していたものは、存在しなかった年の直轄領の記録に指されていても落とす（残すと、どの年にも
+ * 存在しない国の記録を保存の前の確認が指摘する）。確定の前から存在しない年の記録も持つものは、指されていれば残す（B381）。
+ * 確定（`editing/apply-merge-proposal.ts`）と予告（{@link planMergeParentChanges}）が使う。
+ */
+export function dropParentsVacatedByMerge(
+  before: readonly FeatureHistory[],
+  histories: readonly FeatureHistory[],
+  targetIds: readonly FeatureId[],
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  const was = existenceIndexOf(before, calendar);
+  const now = existenceIndexOf(histories, calendar);
+  const candidates = withAncestors(was, targetIds);
+  const alwaysExisted = [...candidates].filter(
+    (id) => subtractIntervals(aggregateRecordIntervals(now, id), existenceIntervals(was, id), calendar).length === 0,
+  );
+  return dropVacatedAggregates(
+    before,
+    dropVacatedAggregates(before, histories, alwaysExisted, calendar, { releaseDirectDomains: true }),
+    candidates,
+    calendar,
+  );
+}
+
 const PREVIEW_RESULT_ID = asFeatureId('merge-notice-result');
 const PREVIEW_LAND_ID = asFeatureId('merge-notice-result-land');
 
+/** 合体の確定で、記録が無くなる歴史の錨 1 つ。 */
+export interface RemovedRecord {
+  readonly feature: Feature;
+  readonly at: TimePoint;
+}
+
+/** 結合のダイアログの予告（{@link planMergeParentChanges}）。 */
+export interface MergeParentChanges {
+  /** 下位領域を全て失って存在しなくなる上位領域。 */
+  readonly emptied: readonly EmptiedParentPlan[];
+  /**
+   * 結果地物の下へ移る国などの、記録を削除する歴史の錨。結果地物が 1 枚の面のまま続く年に国が存在しなければ、確定は
+   * その年の国の記録を切る（`editing/parent-settle.ts` の `planAbsentYearCuts`）。どの年にも存在しなくなる地物は `emptied` が言う。
+   */
+  readonly removed: readonly RemovedRecord[];
+}
+
 /**
- * **結合のダイアログの予告**: `at` に合体すると、下位領域を全て失って存在しなくなる上位領域（その上も。下から順）の計画。
+ * **結合のダイアログの予告**: `at` に合体すると、下位領域を全て失って存在しなくなる上位領域（その上も。下から順）の計画と、
+ * 記録を削除する歴史の錨。
  * 見るのは、主体と、どこかの年に主体の上位領域である地物。結合で消える主体は入れない（主体の行く末は `later-events.ts` が言う）。
  * 結合の後も続く結ぶ対象（混在の結合の末端）は、後の年に集約地物になって、結合で消える地物だけを下位領域に持つことがあるので、
  * 入れる。`histories` は確定の前の記録。
  */
-export function planMergeEmptiedParents(
+export function planMergeParentChanges(
   histories: readonly FeatureHistory[],
   move: Omit<MergeMove, 'resultId'>,
   at: TimePoint,
   calendar: Calendar,
-): readonly EmptiedParentPlan[] {
+): MergeParentChanges {
   const index = existenceIndexOf(histories, calendar);
   const ending = new Set<FeatureId>(move.endingIds);
   const watched = [...withAncestors(index, move.targetIds)].filter((id) => !ending.has(id));
-  if (watched.length === 0) return [];
+  // 上位領域も下位領域も持ったことの無い主体だけなら、動く記録は主体のものだけ。
+  if (watched.length === 0 && move.targetIds.every((id) => !index.pointingAt.has(id))) return { emptied: [], removed: [] };
   const moved = moveMergeRecords(histories, { ...move, resultId: PREVIEW_RESULT_ID }, at, calendar);
   // 続く結ぶ対象の、確定の年の記録の所属（確定は、提案の姿で書く）。
   const settled = recordsWithMovedParents(moved.after, moved.later.carryPlans, PREVIEW_RESULT_ID, at, calendar);
@@ -142,7 +188,30 @@ export function planMergeEmptiedParents(
       after, [PREVIEW_RESULT_ID], move.gainingId, undefined, [{ start: moved.gainingReturnsAt, end: null }], calendar,
     );
   }
-  return emptiedPlansOfChanges(existenceDiff(index, existenceIndexOf(after, calendar), watched), at, calendar);
+  const emptied = watched.length === 0 ? [] : emptiedPlansBetween(histories, after, watched, at, calendar, {
+    index,
+    drop: (predicted) => dropParentsVacatedByMerge(moved.before, predicted, move.targetIds, calendar),
+  });
+  const vanished = new Set(emptied.flatMap((p) => (p.nowhere === NOWHERE_RECORD.Removed ? [p.featureId] : [])));
+  const removed = moved.later.adoptions.every((a) => a.childIds.length === 0)
+    ? []
+    : planAbsentYearCuts(histories, after, PREVIEW_RESULT_ID, calendar).flatMap(({ featureId, cuts }) =>
+        vanished.has(featureId) ? [] : recordsStartingIn(histories, featureId, cuts, calendar),
+      );
+  return { emptied, removed };
+}
+
+/** 地物 `id` の記録のうち、`intervals` の中で始まる歴史の錨のもの（古い順）。 */
+function recordsStartingIn(
+  histories: readonly FeatureHistory[],
+  id: FeatureId,
+  intervals: readonly TimeInterval[],
+  calendar: Calendar,
+): readonly RemovedRecord[] {
+  return (histories.find((h) => h.featureId === id)?.series.entries ?? []).flatMap(({ start, anchor }) => {
+    const feature = anchor.snapshot.features.find((f) => f.id === id);
+    return feature === undefined || !insideAny(start, intervals, calendar) ? [] : [{ feature, at: start }];
+  });
 }
 
 /**

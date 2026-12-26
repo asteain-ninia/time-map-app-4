@@ -28,8 +28,7 @@ import { MergeLaterShapeError } from '../merge/later-shape-refusal';
 import { planMergeDirectDomain, type MergeDirectDomainPlan } from '../merge/result-direct-domain';
 import { planMergeResultSeries, shapeKey, type MergeSeriesPlan, type MergeSeriesRemap } from '../merge/result-series';
 import type { MergeTargetFate } from '../merge/later-anchors';
-import { moveMergeRecords } from '../merge/moved-records';
-import { dropVacatedAggregates, withAncestors } from '../affiliation/vacated-aggregates';
+import { dropParentsVacatedByMerge, moveMergeRecords } from '../merge/moved-records';
 import {
   cutDirectDomainsOf,
   cutDormantDirectDomainRecords,
@@ -37,11 +36,9 @@ import {
 } from '../affiliation/direct-domain-records';
 import { repointParentWithin } from '../affiliation/interval-edit';
 import {
-  subtractIntervals,
 } from '../affiliation/series-intervals';
 import { AffiliationDirectDomainError } from '../affiliation/direct-domain-refusal';
 import { scrubReferencesToVanished } from '../affiliation/vanished-references';
-import { aggregateRecordIntervals, existenceIndexOf, existenceIntervals } from '../hierarchy/existence';
 import { firstTimeUnder } from '../affiliation/parent-carry';
 import { storeHoldsAny } from './shape-neutral-vertex';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
@@ -311,7 +308,7 @@ export function applyMergeProposal(
     topCreatedId = gainingId;
     gainingId = afterById.get(gainingId)?.parentId;
   }
-  // 0b・0c・1. 主体・その下位領域の記録を動かす。ダイアログの予告（`planMergeEmptiedParents`）と同じ 1 本。結合した年の
+  // 0b・0c・1. 主体・その下位領域の記録を動かす。ダイアログの予告（`planMergeParentChanges`）と同じ 1 本。結合した年の
   // 下位領域と続く結ぶ対象の、確定の年の記録（ここで結合した年に割った錨）は、手順 2 が提案の姿で書き直す。
   const moved = moveMergeRecords(
     current.histories,
@@ -526,17 +523,8 @@ export function applyMergeProposal(
   // 戻る年の記録は元の上位領域を指したままなので触らない。利用者が付けた名前・直した色の印のある側は守る。
   histories = syncDirectDomainLooks(histories, [snapshot.resultFeatureId], root.histories, calendar);
 
-  // 下位領域を失って、どの年にも存在しなくなった上位領域（その上も）は、記録ごと落とす（B381。所属変更と同じ 1 本）。
-  // 確定の前に、記録の全部の年に存在していたものは、存在しなかった年の直轄領の記録に指されていても落とす（残すと、どの年にも
-  // 存在しない国の記録を保存の前の確認が指摘する）。確定の前から存在しない年の記録も持つものは、指されていれば残す（B381）。
-  const was = existenceIndexOf(root.histories, calendar);
-  const now = existenceIndexOf(histories, calendar);
-  const candidates = withAncestors(was, snapshot.targetIds);
-  const alwaysExisted = [...candidates].filter(
-    (id) => subtractIntervals(aggregateRecordIntervals(now, id), existenceIntervals(was, id), calendar).length === 0,
-  );
-  histories = dropVacatedAggregates(root.histories, histories, alwaysExisted, calendar, { releaseDirectDomains: true });
-  histories = dropVacatedAggregates(root.histories, histories, candidates, calendar);
+  // 下位領域を失って、どの年にも存在しなくなった上位領域（その上も）は、記録ごと落とす（B381）。
+  histories = dropParentsVacatedByMerge(root.histories, histories, snapshot.targetIds, calendar);
   // どの年からも消えた上位領域・結んで消えた地物を、ほかの年の記録が指して残らないようにする（B191-3a）。
   histories = scrubReferencesToVanished(root.histories, histories, calendar);
   // 作り直した角の番号の付け替えを、書き置きにも残す。残さないと、後の年に動かした角の書き置きが元の番号を指した
