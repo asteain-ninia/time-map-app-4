@@ -136,6 +136,10 @@ describe('画面の名前の突き合わせ', () => {
     expect(isKnownScreenName('1500年に錨を作成して保存', index)).toBe(true);
     expect(isKnownScreenName('1500年に錨を作成して保存する', index)).toBe(false);
     expect(isKnownScreenName('「なんでも」', index)).toBe(false);
+    // 〔年〕の札には年だけを当てる。何でも当てると、別の文の古い言い方が通ってしまう
+    expect(isKnownScreenName('紀元前 667年に錨を作成して保存', index)).toBe(true);
+    expect(isKnownScreenName('1500年3月2日に錨を作成して保存', index)).toBe(true);
+    expect(isKnownScreenName('最上位に錨を作成して保存', index)).toBe(false);
   });
 
   it('全部のページから表に無い名前を拾う（スクリプトの中は見ない）', () => {
@@ -265,6 +269,7 @@ describe('組み立て', () => {
       ],
       sampleListPage: 'list.html',
       recordingPage: 'rec.html',
+      tryPage: 'rec.html#try',
       assets: ['style.css', 'site.js'],
     }));
     put(root, 'site/samples.json', JSON.stringify({
@@ -275,7 +280,7 @@ describe('組み立て', () => {
     }));
     put(root, 'site/pages/index.html', '<p>版 {{commit}}・{{sample-ready}} / {{sample-count}}</p><a href="list.html">一覧</a>');
     put(root, 'site/pages/list.html', '{{samples}}');
-    put(root, 'site/pages/rec.html', '<p>録画</p>');
+    put(root, 'site/pages/rec.html', '<p id="try">録画</p>');
     put(root, 'site/style.css', 'body{}');
     put(root, 'site/site.js', '');
     put(root, 'samples/01-some/page.json', JSON.stringify({
@@ -314,11 +319,12 @@ describe('組み立て', () => {
       pages: [...(site['pages'] as unknown[]), { file: 'ops.html', nav: '操作', title: '操作', source: 'pages/ops.html' }],
       operations: 'ops.json',
     }));
-    put(input.siteDir, 'pages/ops.html', '<p class="lead">操作</p>\n{{operations}}');
+    put(input.siteDir, 'pages/ops.html', '<p class="lead">操作</p>\n{{operations-downloads}}\n{{operations}}');
     put(input.siteDir, 'ops.json', JSON.stringify({ sections: [
       { id: 'draw', title: '描く', lead: ['面を描きます'], video: 'op-draw', steps: [{ at: '0:05', text: '［保存］を押す' }] },
       { id: 'image', title: '差し替え', lead: ['画像を選びます'], noVideo: 'OS の窓は録れません', still: { file: 'op-image.png', caption: '設定の画面' } },
-    ] }));
+    ], downloads: [{ label: '練習用のファイル', file: 'practice.gimoza' }] }));
+    put(input.sampleFilesDir, 'practice.gimoza', 'g');
     put(input.videoDir, 'op-draw.webm', 'v');
     put(input.stillDir, 'op-image.png', 'p');
     return input;
@@ -462,6 +468,9 @@ describe('組み立て', () => {
     expect(ops).toMatch(/<section id="draw">[\s\S]*src="videos\/op-draw\.webm"[\s\S]*data-seek="5"[\s\S]*<\/section>/);
     expect(ops).toMatch(/<section id="image">[\s\S]*OS の窓は録れません[\s\S]*src="stills\/op-image\.png"[\s\S]*<\/section>/);
     expect(ops).toContain('href="rec.html"');
+    // 練習用のファイルを、見本のファイルと同じ置き場から写して、ダウンロードのリンクを出す
+    expect(r.files).toContain('files/operations/practice.gimoza');
+    expect(ops).toContain('<a href="files/operations/practice.gimoza" download>練習用のファイル</a>');
     // 時刻を手で書いた手順（at）は、どこに何件あるかを返す
     expect(r.steps).toEqual({ total: 2, handTimed: new Map([['操作の章の節 draw', 1]]) });
     const server = await startServer(input.outDir);
@@ -479,6 +488,9 @@ describe('組み立て', () => {
     const input2 = withOperations();
     rmSync(join(input2.stillDir, 'op-image.png'));
     expect(() => buildSite(input2)).toThrow('静止画がありません');
+    const input4 = withOperations();
+    rmSync(join(input4.sampleFilesDir, 'practice.gimoza'));
+    expect(() => buildSite(input4)).toThrow('操作の章のファイルがありません');
     const input3 = withOperations();
     put(input3.siteDir, 'ops.json', JSON.stringify({ sections: [
       { id: 'x', title: 'x', lead: ['x'], noVideo: '録れない', steps: [{ at: '0:01', text: 'x' }] },
@@ -488,7 +500,7 @@ describe('組み立て', () => {
 
   it('ページの元が名指しする静止画を写し、無ければ失敗する', async () => {
     const input = fixture();
-    put(input.siteDir, 'pages/rec.html', '<p>録画</p><img src="stills/page-a.png" alt="図">');
+    put(input.siteDir, 'pages/rec.html', '<p id="try">録画</p><img src="stills/page-a.png" alt="図">');
     expect(() => buildSite(input)).toThrow('ページ pages/rec.html の静止画がありません');
     put(input.stillDir, 'page-a.png', 'p');
     const r = buildSite(input);
@@ -518,6 +530,8 @@ describe('組み立て', () => {
     expect(sample).toContain('<button type="button" class="seek" data-seek="3">0:03</button>');
     expect(r.steps).toEqual({ total: 1, handTimed: new Map() });
     expect(sample).toContain('href="../rec.html"');
+    // 「開始時の状態」に、自分で試すときの合わせ方へのリンクを出す
+    expect(sample).toMatch(/<h2>開始時の状態<\/h2>[\s\S]*href="\.\.\/rec\.html#try"[\s\S]*<h2>動画<\/h2>/);
     // 出典の URL は外へのリンクにし、置いたページと一緒に返す
     expect(sample).toContain('<a class="url" href="https://example.org/" rel="external noopener">https://example.org/</a>');
     expect(r.externalLinks).toEqual(new Map([['samples/01-some.html', ['https://example.org/']]]));
@@ -666,6 +680,7 @@ describe('追跡しているページの元', () => {
       }
       if (s.still !== undefined) put(stillDir, s.still.file, '');
     }
+    for (const d of ops.downloads) put(sampleFilesDir, d.file, '');
     // ページの元が名指しする静止画も置く
     const pagesDir = join(repoRoot, 'manual', 'site', 'pages');
     for (const name of readdirSync(pagesDir)) {
