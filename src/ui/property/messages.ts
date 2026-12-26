@@ -730,6 +730,8 @@ export const PROPERTY_TEXT = {
   detailKindLabel: '種別',
   /** 種別ラベルが付いていないとき（詳細のパネルの「種別」。4 回目の 1-7）。 */
   detailKindNone: 'なし',
+  /** 塗り色・選択時色の値。`opacity` は「不透明度 0.7」の形。 */
+  detailColor: (color: string, opacity: string): string => `${color}（${opacity}）`,
   detailYes: 'はい',
   detailNo: 'いいえ',
   /** 保存できなかったとき（`PropertyPanel.tsx`。`saveFailedPrefix` のうしろ）。 */

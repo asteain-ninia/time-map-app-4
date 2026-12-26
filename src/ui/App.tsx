@@ -238,7 +238,7 @@ import { launchMenuItem } from './context-menu-launch';
 import { maybeComposeAutoRecolor } from './coloring/recolor-binding';
 // (FR-109 follow-up) the undoable default-palette change command — routed through the
 // SAME recordCommand funnel so a palette change + its auto-recolor land as ONE undo unit.
-import { detailLifetimeLabel } from './property/detail-lifetime';
+import { createDetailValuesReader } from './property/derived-values';
 import { projectSettingsOfRoot } from './file-ops/ui-settings-bridge';
 import {
   HIT_KIND,
@@ -2703,6 +2703,7 @@ export function App(): JSX.Element {
   });
 
   const { detailPanels, setDetailPanels, onOpenDetail, detailFeatureLookup } = useDetailPanels(store);
+  const detailValuesOf = useMemo(() => createDetailValuesReader(store.getState, calendar), [store, calendar]);
 
   const {
     describeAbsentTarget,
@@ -3443,8 +3444,8 @@ export function App(): JSX.Element {
                   (f) => f.id === fid,
                 )?.detailDocument ?? ''
               }
-              // 4 回目の 1-7: 「続く」は右の欄と同じ文（存在する区間から）。飾りの開始年・終了年は出さない。
-              lifetimeLabelOf={(fid) => detailLifetimeLabel(store.getState().domain, fid, calendar)}
+              // 存続期間・上位領域・面積などは、右サイドバーと同じ計算から出す（FR-99）。
+              valuesOf={detailValuesOf}
               onClose={(id) => setDetailPanels((s) => closeDetailPanel(s, id))}
             />
             {/* HB-10 観測フック (Ctrl+Y redo の挙動 E2E): mirror the live undo/redo

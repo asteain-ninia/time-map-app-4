@@ -66,7 +66,7 @@ import type { StoreApi } from 'zustand/vanilla';
 import { resolveAt, type AnchorEntry, type AnchorSeries } from '../../domain/anchor-series';
 import type { TimePoint } from '../../domain/time/time-point';
 import type { PaletteThemeId } from '../../domain/coloring';
-import { FEATURE_KIND, featureDisplayName, type Feature } from '../../domain/feature';
+import { FEATURE_KIND, type Feature } from '../../domain/feature';
 import type { OriginEvent } from '../../domain/feature-origin';
 import { existenceIntervals } from '../../domain/hierarchy/existence';
 import { stringTupleKey, type AnchorId, type FeatureId } from '../../domain/ids';
@@ -89,6 +89,7 @@ import type { OutlineState } from '../../domain/world-ring/circling-shape';
 
 import { anchorRowsOf, type AnchorRow } from './anchor-diff';
 import { absentStateText, existenceLabelOf, upcomingEndText } from './existence-label';
+import { parentNameOf, shownFeatureName } from './derived-values';
 import { originText } from './origin-text';
 import { OriginRow } from './OriginRow';
 import { useModalChannels } from '../a11y/index';
@@ -263,16 +264,6 @@ export interface PropertyPanelProps<S> {
   readonly onAdvanceBundle?: () => void;
   /** 状態行。歴史の錨の行から年を動かせなかった理由を出す。 */
   readonly statusMessages?: StatusMessageStore;
-}
-
-/**
- * 画面に出す名前。`featureDisplayName` は名前が空のとき **内部 id** を返すので、
- * そのまま出すと確認の本文や見出しに `f-5-4` が出る（U-1 違反 / A4 (d)）。
- * 出口 1 か所で日本語へ落とす（教訓 5.51 の「出口で写像する」形）。
- */
-function shownName(feature: Feature): string {
-  const shown = featureDisplayName(feature);
-  return shown === String(feature.id) ? PROPERTY_STRINGS.unnamedFeature : shown;
 }
 
 /** 打ちかけの下書きが捨てられそうになったときに握っておく文脈（N-04）。 */
@@ -489,7 +480,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   const absentName = useMemo<string | null>(() => {
     if (feature !== null) return null;
     const found = featureSnapshotNear(displaySeries, targetFeatureId, currentTime, calendar);
-    return found === undefined ? null : shownName(found);
+    return found === undefined ? null : shownFeatureName(found);
   }, [feature, displaySeries, targetFeatureId, currentTime, calendar]);
 
   const anchorRows = useMemo<readonly AnchorRow[]>(() => {
@@ -539,10 +530,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
    */
   const parentName = useMemo<string | null | undefined>(() => {
     if (feature === null) return undefined;
-    const parentId = feature.parentId;
-    if (parentId === undefined) return null;
-    const parent = featureLookup.featureAt(parentId);
-    return parent === null ? null : shownName(parent);
+    return parentNameOf(feature, featureLookup.featureAt);
   }, [feature, featureLookup, currentTime, domain]);
 
   /**
@@ -554,7 +542,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   const resolveParentName = useCallback(
     (featureId: FeatureId): string | null => {
       const f = featureLookup.featureAt(featureId);
-      return f === null ? null : shownName(f);
+      return f === null ? null : shownFeatureName(f);
     },
     [featureLookup],
   );
@@ -653,7 +641,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
       featureId: targetFeatureId,
       selectedAnchorId,
       time: currentTime,
-      featureName: feature === null ? (absentName ?? PROPERTY_STRINGS.unnamedFeature) : shownName(feature),
+      featureName: feature === null ? (absentName ?? PROPERTY_STRINGS.unnamedFeature) : shownFeatureName(feature),
       absent: feature === null,
       projectLoadNonce,
     };
@@ -1580,7 +1568,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
             <div className="property-panel__head" data-testid="property-panel-head">
               <div className="property-panel__title">
                 <span className="property-panel__name" data-testid="property-title-name">
-                  {shownName(feature)}
+                  {shownFeatureName(feature)}
                 </span>
                 <span className="property-panel__kind" data-testid="property-title-kind">
                   {featureKindJaLabel(feature.kind)}
@@ -1676,7 +1664,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
                     onConfirm={onDeleteFeature}
                     refuseOpen={() => store.getState().refuseEditDuringLoad()}
                     editable={editable && pendingDiscard === null}
-                    featureName={shownName(feature)}
+                    featureName={shownFeatureName(feature)}
                     {...(props.resolveDeleteImpact === undefined
                       ? {}
                       : { resolveImpact: () => resolveDeleteImpactRef(feature.id) })}
