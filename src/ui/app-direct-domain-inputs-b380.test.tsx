@@ -142,6 +142,21 @@ describe('国が 1 枚の面に戻る年の、直轄領に付けた内容（B380
     expect(lookAt(app, 1200)).toEqual([FEATURE_KIND.Aggregate, '御料地']);
   });
 
+  it.each([[true, ['直轄領「御料地」はどの年にも存在しなくなるため、設定した名前・種別も削除されます']], [false, []]] as const)(
+    '国が 1 枚の面の年に「この年で終了する」で終わり、直轄領がどの年にも存在しなくなるときも言う（B762。利用者が付けた: %s）',
+    async (byUser, lines) => {
+      const app = await opened(byUser);
+      await app.moveTo(950);
+      act(() => app.store.getState().setActiveFeature(fid('P')));
+      await app.flush();
+      await app.click('end-here');
+      const items = screen.queryByTestId('end-here-impact-direct-domain-inputs')?.querySelectorAll('li') ?? [];
+      expect(Array.from(items, (e) => e.textContent)).toEqual(lines);
+      await app.click('end-here-impact-confirm');
+      expect(app.store.getState().domain.histories.some((h) => h.featureId === fid('d'))).toBe(false);
+    },
+  );
+
   it('自動の名前のままなら、開始年を動かす保存で確認を出さない', async () => {
     const app = await opened(false);
     await moveStart(app);
