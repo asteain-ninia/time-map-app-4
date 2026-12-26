@@ -18,7 +18,7 @@
 import { orient2d } from 'robust-predicates';
 
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
-import { isOnQuantizeGrid, QUANTIZE_SCALE, quantizeRing, quantizedEqual, toCell } from './quantize';
+import { isOnQuantizeGrid, QUANTIZE_SCALE, quantizeRing, quantizedEqual, toCellCoordinates } from './quantize';
 import type { GeoMultiPolygon, GeoPolygon, GeoRing } from './types';
 
 // --- point-in-polygon -------------------------------------------------------
@@ -496,24 +496,25 @@ function sortedRingEdges(ring: GeoRing): SweepEdge[] {
  * INTERNAL transient sort, not a spatial index: the U06 spec's「やらないこと」
  * (RBush による候補絞り込みは上位の責務) prohibits cross-shape candidate
  * narrowing, not an implementation detail inside one exact predicate. The exact
- * decision per pair is byte-identical to the naive scan (`segmentsIntersect`),
- * and the boolean result is order-independent, so behaviour is unchanged.
+ * decision per pair is independent of the enumeration order. B643: on-grid rings use the same
+ * cell-coordinate relation as ring-relation.ts; off-grid legacy rings retain
+ * the binary64 predicate. savedCoordinates may be supplied before seam alignment.
  *
  * Adjacent pairs are never lost to pruning: they share a vertex, so their lon
  * intervals always overlap and the lat reject (strict inequalities) cannot drop
  * a touching pair.
  */
-export function ringSelfIntersects(ring: GeoRing): boolean {
-  return scanSelfCrossings(ring, () => true);
+export function ringSelfIntersects(ring: GeoRing, savedCoordinates: GeoRing = ring): boolean {
+  return scanSelfCrossings(ring, savedCoordinates, () => true);
 }
 
 /**
  * 輪の中で交わっている辺の組の数（{@link ringSelfIntersects} が真と読む組を全部数える。判定は同じ 1 本）。
  * 「この編集で交差が増えたか」を比べるのに使う（もとから交差している輪の編集を止めない）。
  */
-export function ringSelfCrossingCount(ring: GeoRing): number {
+export function ringSelfCrossingCount(ring: GeoRing, savedCoordinates: GeoRing = ring): number {
   let count = 0;
-  scanSelfCrossings(ring, () => {
+  scanSelfCrossings(ring, savedCoordinates, () => {
     count += 1;
     return false;
   });
@@ -541,7 +542,7 @@ export function ringIsCollinear(ring: GeoRing): boolean {
   if (ring.length < 3) return true;
   // `cross` は数の組にしか依らないので、目盛りの整数もそのまま渡せる。
   const points: GeoRing = ring.every(isOnQuantizeGrid)
-    ? ring.map(({ lon, lat }) => ({ lon: toCell(lon), lat: toCell(lat) }))
+    ? toCellCoordinates(ring)
     : ring;
   const a = points[0]!;
   // 最初に見つかる「a と違う点」を通る直線を基準にする。1 つも無ければ全部同じ点である。
@@ -569,10 +570,14 @@ export function ringHasNoArea(
 }
 
 /** 交わる辺の組ごとに `found` を呼ぶ。`found` が真を返したらそこで止めて真を返す。 */
-function scanSelfCrossings(ring: GeoRing, found: () => boolean): boolean {
+function scanSelfCrossings(ring: GeoRing, savedCoordinates: GeoRing, found: () => boolean): boolean {
   const n = ring.length;
   if (n < 3) return false;
-  const edges = sortedRingEdges(ring);
+  // B643: 格子の上の座標はリング間の関係と同じ整数で比べる。周をそろえる前の
+  // 保存座標が格子外なら、古い頂点の位置を丸めて新しい接触を作らない。
+  const onGrid = savedCoordinates.every(isOnQuantizeGrid);
+  const points = onGrid ? toCellCoordinates(ring) : ring;
+  const edges = sortedRingEdges(points);
   const m = edges.length;
   for (let x = 0; x < m; x += 1) {
     const ea = edges[x];
@@ -591,14 +596,15 @@ function scanSelfCrossings(ring: GeoRing, found: () => boolean): boolean {
       // Edges that share a vertex: the consecutive pair and the wrap-around pair
       // joining the last edge to the first.
       const adjacent = j === i + 1 || (i === 0 && j === n - 1);
-      const a1 = ring[i];
-      const a2 = ring[(i + 1) % n];
-      const b1 = ring[j];
-      const b2 = ring[(j + 1) % n];
+      const a1 = points[i];
+      const a2 = points[(i + 1) % n];
+      const b1 = points[j];
+      const b2 = points[(j + 1) % n];
       if (a1 === undefined || a2 === undefined || b1 === undefined || b2 === undefined) {
         continue;
       }
-      const rel = segmentsIntersect(a1, a2, b1, b2).relation;
+      // 整数座標で交点そのものは求めない。ring-relation.ts と同じ述語。
+      const rel = (onGrid ? segmentRelation(a1, a2, b1, b2) : segmentsIntersect(a1, a2, b1, b2)).relation;
       if (adjacent) {
         // Adjacent edges legitimately meet at the shared vertex (endpoint). Only
         // a collinear overlap (edges fold back on each other) is a defect.

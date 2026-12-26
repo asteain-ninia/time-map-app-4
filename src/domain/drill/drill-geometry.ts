@@ -271,7 +271,7 @@ export function checkDrillable(
   if (ringIsCollinear(regionPts)) {
     return rejection(DRILL_REJECT.NoArea);
   }
-  if (ringSelfIntersects(regionPts)) {
+  if (ringSelfIntersects(regionPts, region)) {
     return rejection(DRILL_REJECT.SelfIntersecting);
   }
 
