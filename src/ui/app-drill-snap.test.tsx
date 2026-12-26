@@ -183,6 +183,19 @@ describe('［穴あけ］の頂点は既存の頂点へ吸着し、確定する�
   });
 });
 
+it.each([['隣が無い海岸', [A]], ['隣の国がある国境', [A, B]]])('%sの 2 つの頂点に吸着し、その外側をおおまかに囲むと、間の海岸線ごと土地の所だけを切り出す', async (_, tiles) => {
+  const app = await open(project([1000], ...tiles));
+  const before = domainOf(app);
+  await draw(app, [5, 5], [[15, 9], [39, 11], [60, 5], [60, 35], [37, 31], [15, 32]]);
+  const made = await save(app);
+  const root = domainOf(app);
+  const state = cornersOf(root, made);
+  expect(state).toMatchObject({ '38,10': 's1', '34,20': 's2', '38,30': 's3' });
+  expect(Object.keys(state)).toHaveLength(5);
+  expect(cornersOf(root, 'a')).toMatchObject({ '38,10': 's1', '38,30': 's3' });
+  if (tiles.length > 1) expect(historyOf(root, 'b')).toEqual(historyOf(before, 'b'));
+});
+
 describe('吸着の予告と、一時的な解除', () => {
   it('頂点の近くで吸着先の地物の名前を案内し、Ctrl を押している間と設定を切ったときは案内しない', async () => {
     const app = await open(project([1000], A, B));
