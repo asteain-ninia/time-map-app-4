@@ -23,7 +23,8 @@ import {
   type TimeInterval,
 } from '../../domain/affiliation/series-intervals';
 import type { AnchorSeries } from '../../domain/anchor-series';
-import type { Feature } from '../../domain/feature';
+import { featureRecordAtIn } from '../../domain/editing/containing-history';
+import { FEATURE_KIND, type Feature } from '../../domain/feature';
 import {
   existenceIndexOf,
   existenceIntervals,
@@ -155,7 +156,8 @@ export function featureSnapshotNear(
  *
  * - `previous-continues` … 消した年に存在し、1 つ前の記録の姿が続く。消す記録に終わりがあって、1 つ前の記録がそれを
  *   引き継ぐ（B175。所有者の裁定 2026-11-08）ときは `keptEnd` にその終わり。終わりの年が変わるときは `endChange` に
- *   前後の終わり。
+ *   前後の終わり。1 つ古い記録は 1 枚の面なのに、下位領域が居るので消した年からも集約地物のままなら `staysAggregate`
+ *   （形は続かない。B764）。
  * - `unchanged` … 消した年には削除の前から存在せず、削除しても存在する年が 1 つも変わらない。`cause` は、その年に
  *   歴史の錨があるのに存在しない理由（歴史の錨の無い年なら null）。
  * - `gone` … 削除の前はどこかの年に存在し、消すとどの年にも存在しなくなる（地物を載せている最後の錨を消した。
@@ -176,6 +178,7 @@ export type AnchorDeleteOutcome =
       readonly endChange: { readonly before: TimePoint | null; readonly after: TimePoint | null } | null;
       /** 消す記録に打たれていた終わりを、1 つ前の記録がそのまま引き継いだ（B175）。 */
       readonly keptEnd: TimePoint | null;
+      readonly staysAggregate?: true;
     }
   | { readonly kind: 'unchanged'; readonly cause: RecordedAbsenceCause | null }
   | { readonly kind: 'gone' }
@@ -216,10 +219,15 @@ export function anchorDeleteOutcomeAcross(
     const ownEnd = ownEntries.find((e) => compare(e.start, deletedStart, calendar) === 0)?.end ?? null;
     const kept =
       ownEnd !== null && now.endsAt !== null && compare(ownEnd, now.endsAt, calendar) === 0 ? ownEnd : null;
+    const older = ownEntries.filter((e) => compare(e.start, deletedStart, calendar) < 0).at(-1);
+    const staysAggregate =
+      older?.anchor.snapshot.features.find((f) => f.id === featureId)?.kind === FEATURE_KIND.Leaf &&
+      featureRecordAtIn(after, featureId, deletedStart, calendar)?.kind === FEATURE_KIND.Aggregate;
     return {
       kind: 'previous-continues',
       endChange: was.kind === 'present' && !same ? { before: beforeEnd, after: now.endsAt } : null,
       keptEnd: kept,
+      ...(staysAggregate ? { staysAggregate } : {}),
     };
   }
   // 消した年には存在しない。削除の前後で、存在する年がどう変わるかを比べる。

@@ -563,7 +563,9 @@ function anchorDeleteOutcomeLines(start: TimePoint, outcome: AnchorDeleteOutcome
       ];
     case 'previous-continues':
       return [
-        PROPERTY_STRINGS.anchorDeleteLineFallback(formatThisTime(start)),
+        outcome.staysAggregate === true
+          ? PROPERTY_STRINGS.anchorDeleteLineStaysAggregate(formatThisTime(start))
+          : PROPERTY_STRINGS.anchorDeleteLineFallback(formatThisTime(start)),
         // 消す記録の終わりは 1 つ前の記録が引き継ぐ（B175）。終わりの年が変わるときだけ前後を言う。
         ...(outcome.keptEnd !== null ? [PROPERTY_STRINGS.anchorDeleteLineEndKept(formatTimePoint(outcome.keptEnd))] : []),
         ...(outcome.endChange !== null
