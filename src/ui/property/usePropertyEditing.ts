@@ -295,13 +295,14 @@ export function usePropertyEditDispatch({
         return;
       }
       const before = store.getState();
-      const { activeFeature, activeTool, projectLoadNonce } = before;
+      const { activeFeature, activeTool } = before;
       const create = (closeDrawingTool: boolean, discardedDraft?: string): void => {
         const commit = (): void => {
           const live = store.getState();
-          if (live.refuseEditDuringLoad() || !canEdit(live.mode) ||
-              live.projectLoadNonce !== projectLoadNonce || live.activeFeature !== activeFeature ||
-              compareTimePoints(live.currentTime, at, calendar) !== 0) return;
+          if (!canEdit(live.mode) || live.activeFeature !== activeFeature) return;
+          // 年の移動を挟む入口では、移った先の年（at）にいるのが正しい。
+          if (!deferredIntentStillCurrent({ ...before, currentTime: at }, live,
+            () => statusMessageStore.failure(EDIT_PLAN_STRINGS.createAnchorHereChangedContext), calendar)) return;
           const reason = createAnchorRefusalFor(featureId, at);
           if (reason !== null) {
             statusMessageStore.failure(reason);
