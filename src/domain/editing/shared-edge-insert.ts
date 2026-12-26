@@ -10,12 +10,13 @@ import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import type { VertexId } from '../ids';
-import { FEATURE_KIND, referencedVertexIds, type Feature } from '../feature';
+import { FEATURE_KIND, referencedVertexIds, type Feature, type LeafFeature } from '../feature';
 import { createVertex, createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
 import type { WorldCoordinate } from '../coordinate';
 import { samePointAcrossSeam, samePointKey } from '../geo/seam';
-import { snapshotBreaksRingHierarchy, vertexMovesFrom } from './edge-insert-guards';
-import { addedIndexIn, splitLongEdgesAroundAdded, wayAroundAdded, type EdgeWay } from './edge-way';
+import { midEdgeIndexOnRing } from '../promotion/mid-edge-contact';
+import { breaksRingHierarchy, snapshotBreaksRingHierarchy, vertexMovesFrom } from './edge-insert-guards';
+import { addedIndexIn, splitLongEdgesAroundAdded, wayAroundAdded, wayOfShortRingEdge, type EdgeWay } from './edge-way';
 import {
   NOT_APPLIED,
   alignVertexNotation,
@@ -95,7 +96,7 @@ export function applyEdgeInsertToHistories(
   const edge = edgeFrom(anchorTime);
   const finish = around === undefined || nextVertexId === undefined
     ? (snap: AnchorSnapshot): AnchorSnapshot => snap
-    : longEdgeSplitter(edgeFrom, insertedId, nextVertexId);
+    : shortRingFinish(histories, edgeFrom, insertedId, anchorTime, calendar, nextVertexId);
   // 押した地物の輪には、もう頂点が入っている。確定がこの年に立てた歴史の錨だけを仕上げる。
   let pressedFinished = false;
   const aligned = alignVertexNotation(histories, [body]).map((history) => {
@@ -195,7 +196,7 @@ function longEdgeSplitter(
   edgeFrom: EdgeOverTime,
   added: VertexId,
   nextVertexId: () => VertexId,
-  known: ReadonlyMap<string, VertexId> = new Map(),
+  known: ReadonlyMap<string, VertexId>,
 ): (snap: AnchorSnapshot, start: TimePoint) => AnchorSnapshot {
   const splitIds = new Map(known);
   const splitIdAt = (point: WorldCoordinate): VertexId => {
@@ -247,7 +248,7 @@ function unmovingVerticesAt(
 }
 
 /** 1〜2 点で世界を一周する輪の辺へ頂点 `added` を入れた後の仕上げ（{@link longEdgeSplitter}）。`mint` は割る点の番号の採番。 */
-export function shortRingFinish(
+function shortRingFinish(
   histories: readonly FeatureHistory[],
   edgeFrom: EdgeOverTime,
   added: VertexId,
@@ -280,7 +281,8 @@ export function shortRingFinish(
  * ので、その年より後に別の点を持つ頂点（`vertexMovesFrom`）は今までどおり入れない（T 字のまま残す）。同じ点の
  * 別の表記だけなら、配る処理が表記を揃えるので入れる（B357）。
  *
- * 1〜2 点で世界を一周する輪の辺は、進み方 `edge.way` を渡す。入れた後に残った半周以上の辺は割る。`mint` は割る点の番号の採番。
+ * 1〜2 点で世界を一周する輪の辺は、進み方 `edge.way` を渡す。入れた後に残った半周以上の辺は割り、割った点は同じ境を
+ * 持つほかの面にも入れる（{@link shareSplitVertices}）。`mint` は割る点の番号の採番。
  *
  * 純関数。変化の無い履歴は同じ値を返す。
  */
@@ -292,6 +294,22 @@ export function insertVertexIntoAreaEdge(
   calendar: Calendar,
   marks?: readonly SnapMark[],
   mint?: () => VertexId,
+): FeatureHistory[] {
+  const inserted = insertIntoAreaEdge(histories, edge, vertex, anchorTime, calendar, marks, mint);
+  return edge.way === undefined || mint === undefined
+    ? inserted
+    : shareSplitVertices(histories, inserted, vertex.id, anchorTime, calendar, marks, mint);
+}
+
+/** 辺 1 本を持つ面情報へ入れる（{@link insertVertexIntoAreaEdge} の、割った点をほかの面へ入れる前まで）。 */
+function insertIntoAreaEdge(
+  histories: readonly FeatureHistory[],
+  edge: { readonly startVertexId: VertexId; readonly endVertexId: VertexId; readonly way?: EdgeWay | undefined },
+  vertex: Vertex,
+  anchorTime: TimePoint,
+  calendar: Calendar,
+  marks: readonly SnapMark[] | undefined,
+  mint: (() => VertexId) | undefined,
 ): FeatureHistory[] {
   const isArea = (f: Feature): boolean => f.kind === FEATURE_KIND.Leaf;
   const edgeFrom = edgeNamedAt(edge.startVertexId, edge.endVertexId, marks, anchorTime, calendar, edge.way);
@@ -318,6 +336,72 @@ export function insertVertexIntoAreaEdge(
     calendar,
     { takes: isArea, marks, way: edge.way, nextVertexId: edge.way === undefined ? undefined : mint },
   );
+}
+
+/** `at` の年の面情報と、その頂点の置き場。 */
+function leavesAt(
+  histories: readonly FeatureHistory[],
+  at: TimePoint,
+  calendar: Calendar,
+): readonly { readonly feature: LeafFeature; readonly store: VertexStore }[] {
+  return histories.flatMap(({ series }) => {
+    const resolution = resolveAt(series, at, calendar);
+    if (resolution.kind !== 'present') return [];
+    const { features, vertices } = resolution.entry.anchor.snapshot;
+    return features.flatMap((feature) => (feature.kind === FEATURE_KIND.Leaf ? [{ feature, store: vertices }] : []));
+  });
+}
+
+/**
+ * `before` から `after` への挿入で一周の輪に割り足した点（入れた頂点 `added` のほかに増えた頂点）を、`at` の年に同じ境を
+ * 持つほかの面の辺にも入れて、共有頂点にする。同じ境を両端の違う辺で持つ面には、辺の両端で探す挿入が届かない。
+ * 境を横切るだけの辺と、入れると領土リングが壊れる面には入れない。相手も 1〜2 点の一周の輪なら、そこで割った点を
+ * 続けて配る（点を入れた輪は 3 点以上になり、もう割らないので止まる）。
+ */
+export function shareSplitVertices<T extends readonly FeatureHistory[]>(
+  before: readonly FeatureHistory[],
+  after: T,
+  added: VertexId,
+  at: TimePoint,
+  calendar: Calendar,
+  marks: readonly SnapMark[] | undefined,
+  mint: () => VertexId,
+): T | FeatureHistory[] {
+  const cited = new Set(leavesAt(before.filter((h, i) => h !== after[i]), at, calendar).flatMap(({ feature }) => [...referencedVertexIds(feature)]));
+  /** 割った点 → その両隣（点の所の境の向き）。 */
+  const splits = new Map<VertexId, { readonly vertex: Vertex; readonly neighbours: readonly Vertex[] }>();
+  for (const { feature, store } of leavesAt(after.filter((h, i) => h !== before[i]), at, calendar)) {
+    for (const { vertexIds: ids } of feature.shape.rings) {
+      ids.forEach((id, i) => {
+        const vertex = getVertex(store, id);
+        if (id === added || cited.has(id) || vertex === undefined) return;
+        const neighbours = [ids[(i + ids.length - 1) % ids.length]!, ids[(i + 1) % ids.length]!].map((n) => getVertex(store, n));
+        splits.set(id, { vertex, neighbours: neighbours.filter((n) => n !== undefined) });
+      });
+    }
+  }
+  let histories: T | FeatureHistory[] = after;
+  for (const { vertex, neighbours } of splits.values()) {
+    for (const { featureId } of histories) {
+      const held = leavesAt(histories.filter((h) => h.featureId === featureId), at, calendar);
+      for (const { feature, store } of held) {
+        for (const ring of feature.shape.rings) {
+          const i = midEdgeIndexOnRing(vertex.coordinate, ring, store);
+          if (i < 0) continue;
+          const [start, end] = [getVertex(store, ring.vertexIds[i]!)!, getVertex(store, ring.vertexIds[(i + 1) % ring.vertexIds.length]!)!];
+          const way = wayOfShortRingEdge(ring, i, store);
+          const alongBorder = neighbours.some(({ coordinate }) =>
+            [start, end].some((v) => samePointAcrossSeam(v.coordinate, coordinate) || liesMidWay(v.coordinate, vertex.coordinate, coordinate, undefined)) ||
+            liesMidWay(coordinate, start.coordinate, end.coordinate, way));
+          if (!alongBorder) continue;
+          const edge = { startVertexId: start.id, endVertexId: end.id, way };
+          const next = insertVertexIntoAreaEdge(histories, edge, vertex, at, calendar, marks, mint);
+          if (!breaksRingHierarchy(histories, next, calendar)) histories = next;
+        }
+      }
+    }
+  }
+  return histories;
 }
 
 /** 同じ辺に揃う複数の削りの角を一度に試し当てる（B198）。前の年に新しい重なり・T 字が

@@ -21,7 +21,7 @@
 
 import { effectiveEnd, resolveAt } from '../anchor-series';
 import { wayOfShortRingEdge } from '../editing/edge-way';
-import { shortRingFinish } from '../editing/shared-edge-insert';
+import { shareSplitVertices, shortRingFinish } from '../editing/shared-edge-insert';
 import { breaksCollinearRewrite, dropCollinearVertex, insertCollinearVertex, type CollinearEdge } from '../editing/shape-neutral-vertex';
 import { FEATURE_KIND, isDirectDomainLeaf, referencedVertexIds, type Feature } from '../feature';
 import { asVertexId, type FeatureId, type VertexId } from '../ids';
@@ -98,7 +98,8 @@ export function dropReleasedDirectDomainVertices(
     // つながらない（進め役の判断 2026-12-13）。直轄領の一部の錨からだけ落とすと、優先した面に入れた頂点が、落とした
     // 年の直轄領の辺の途中に乗る逆向きの T 字になるので、どの錨からも落とさずに入れる。
     const held: CollinearEdge = { a: new Set([edge.a]), b: new Set([edge.b]), way: edge.way };
-    const shared = insertCollinearVertex(
+    const mintVertex = (): VertexId => asVertexId(mint('v'));
+    const inserted = insertCollinearVertex(
       histories,
       held,
       [vertex],
@@ -106,8 +107,11 @@ export function dropReleasedDirectDomainVertices(
       calendar,
       (f) => f.kind === FEATURE_KIND.Leaf,
       'all',
-      edge.way === undefined ? undefined : shortRingFinish(histories, () => held, id, time, calendar, () => asVertexId(mint('v'))),
+      edge.way === undefined ? undefined : shortRingFinish(histories, () => held, id, time, calendar, mintVertex),
     ).histories;
+    const shared = edge.way === undefined
+      ? inserted
+      : shareSplitVertices(histories, inserted, id, time, calendar, after.snapMarks, mintVertex);
     // 入れても優先した面の辺の途中に残る年があるなら、落とせた錨だけでも落とすほうを採る。
     const joined =
       (dropped === histories || !hangsOnPriority(shared, id, ofOwners, priorityId, calendar)) &&

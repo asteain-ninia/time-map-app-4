@@ -9,10 +9,11 @@ import { ADD_TOOL_KIND, CONFIRM_STATUS, PARENT_TOP_LEVEL, assembleAddProposal, c
 import { PROCESS_STATUS, createEditProposal, type Conflict, type ProcessResult } from '../domain/consistency/index';
 import { FEATURE_KIND, referencedVertexIds, withLeafShape, type LeafFeature } from '../domain/feature';
 import type { WorldCoordinate } from '../domain/coordinate';
-import { asFeatureId, asRingId, asVertexId, type VertexId } from '../domain/ids';
+import { unwrapRing } from '../domain/geo/seam';
+import { asFeatureId, asRingId, asVertexId } from '../domain/ids';
 import { liesMidSegment } from '../domain/knife/split-geometry';
 import { checkConsistency, type Inconsistency } from '../domain/persistence/index';
-import { createShape, createTerritoryRing, type PoleSide, type Ring } from '../domain/ring';
+import { createShape, createTerritoryRing, withRingVertexIds, type PoleSide, type Ring } from '../domain/ring';
 import { createVertexStore, getVertex, type VertexStore } from '../domain/vertex';
 import { resolveWorldArea } from '../domain/world-ring/recorded-shape';
 import { sameWorldLand, worldOverlapDeg2 } from '../domain/world-ring/world-land';
@@ -20,12 +21,13 @@ import { circlingCourse, circlingRing, worldAreaDeg2, type WorldArea } from '../
 import { applyToEnd } from '../test-support/apply-to-end';
 
 import { buildConflictPreview, PREVIEW_COLORS } from './conflict/preview';
-import { createLiveAddBinding } from './consistency-binding';
+import { createLiveAddBinding, createLiveEditBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
 import { buildRepairRows } from './file-ops/repair-flow';
 import { conflictShapesFor, subtractRepairPeriods } from './file-ops/repair-overlap-subtract';
 import { Y, calendar, hist, issues, leafOf, preSave, project, reopen, verts } from './fixtures-vanish-shape';
-import { featureByIdAt, verticesAt } from './live-lookup';
+import { featureByIdAt, featuresAt, verticesAt } from './live-lookup';
+import { UI_COMMAND_LABEL } from './shell/command-result';
 
 type Points = readonly (readonly [string, number, number])[];
 interface Face {
@@ -52,15 +54,26 @@ const landAt = (root: DomainRoot, id: string, year = 1000): WorldArea | undefine
 /** 点が輪の境の上（頂点か、辺の途中）にあるか。一周の輪は、土地の計算の並びで辺をたどる。 */
 const liesOnRing = (p: WorldCoordinate, ring: Ring, store: VertexStore): boolean => {
   const points = ring.vertexIds.map((id) => getVertex(store, id)!.coordinate);
-  const path = ring.circlingSide === undefined
-    ? points.map((q, i) => (i === 0 ? q : { lon: q.lon + 360 * Math.round((points[i - 1]!.lon - q.lon) / 360), lat: q.lat }))
-    : circlingCourse(circlingRing(points, ring.circlingSide))!;
-  const closed = ring.circlingSide === undefined ? [...path, path[0]!] : path;
-  return closed.slice(1).some((b, i) => {
-    const a = closed[i]!;
+  const path = ring.circlingSide === undefined ? unwrapRing([...points, points[0]!]) : circlingCourse(circlingRing(points, ring.circlingSide))!;
+  return path.slice(1).some((b, i) => {
+    const a = path[i]!;
     return [-720, -360, 0, 360, 720].some((turn) => liesMidSegment({ lon: p.lon + turn, lat: p.lat }, a, b));
   });
 };
+
+/** その年の、ほかの面の境の途中に乗っているのに、その面が引いていない頂点。 */
+function looseVertices(root: DomainRoot, year: number): string[] {
+  const store = verticesAt(root, Y(year));
+  const faces = featuresAt(root, Y(year)).filter((f): f is LeafFeature => f.kind === FEATURE_KIND.Leaf);
+  const cited = new Set(faces.flatMap((f) => [...referencedVertexIds(f)]));
+  return faces.flatMap((f) => [...cited]
+    .filter((id) => !referencedVertexIds(f).includes(id) &&
+      f.shape.rings.some((ring) => liesOnRing(getVertex(store, id)!.coordinate, ring, store)))
+    .map((id) => {
+      const { lon, lat } = getVertex(store, id)!.coordinate;
+      return `${String(f.id)} (${String(lon)}, ${String(lat)})`;
+    }));
+}
 
 let n = 0;
 const access = (root: DomainRoot) => ({
@@ -76,13 +89,16 @@ const begin = (root: DomainRoot, f: Face) => {
   return { binding, proposal, first: binding.startProcess(proposal) };
 };
 /** `f` を足し、出た重なりを全部 `keep` を残して解決する。 */
-function addKeeping(root: DomainRoot, f: Face, keep: string): DomainRoot {
+const addKeeping = (root: DomainRoot, f: Face, keep: string): DomainRoot => addKeepingAll(root, f, [keep]);
+/** {@link addKeeping} の、残す面が 2 つ以上のもの。先に書いた面を先に残す。 */
+function addKeepingAll(root: DomainRoot, f: Face, keep: readonly string[]): DomainRoot {
   const { binding, proposal, first } = begin(root, f);
   let result: ProcessResult<DomainRoot> = first;
   expect(result.status).toBe(PROCESS_STATUS.ConflictsPending);
   if (result.status === PROCESS_STATUS.ConflictsPending) {
     result = applyToEnd(binding, proposal)(result.conflicts.map(({ id, a, b }) => {
-      const [kept, cut] = String(a.featureId) === keep ? [a, b] : [b, a];
+      const rank = (id: string): number => (keep.includes(id) ? keep.indexOf(id) : keep.length);
+      const [kept, cut] = rank(String(a.featureId)) <= rank(String(b.featureId)) ? [a, b] : [b, a];
       return { conflictId: id, priorityFeatureId: kept.featureId, adjustFeatureId: cut.featureId };
     }));
   }
@@ -179,19 +195,43 @@ describe('重なりの解決のまわり', () => {
     const added = face('B', cut);
     const root = addKeeping(project([oneYear(old)]), added, 'A');
     expectSettled(root, old, added);
-    const [a, b] = ['A', 'B'].map((id) => {
-      const f = featureByIdAt(root, Y(1000), asFeatureId(id));
-      return f?.kind === FEATURE_KIND.Leaf ? f : undefined;
-    });
-    const store = verticesAt(root, Y(1000));
-    const cited = new Set(referencedVertexIds(a!));
-    const corners = b!.shape.rings.flatMap((ring) => ring.vertexIds);
-    expect(corners.filter((id) => cited.has(id)).length).toBeGreaterThan(1);
-    const loose = (ids: readonly VertexId[], face: LeafFeature) => ids.filter((id) =>
-      !referencedVertexIds(face).includes(id) &&
-      face.shape.rings.some((ring) => liesOnRing(getVertex(store, id)!.coordinate, ring, store)));
-    expect(loose(corners, a!)).toEqual([]);
-    expect(loose([...cited], b!)).toEqual([]);
+    const [a, b] = ['A', 'B'].map((id) => referencedVertexIds(featureByIdAt(root, Y(1000), asFeatureId(id))!));
+    expect(b!.filter((id) => a!.includes(id)).length).toBeGreaterThan(1);
+    expect(looseVertices(root, 1000)).toEqual([]);
+  });
+
+  // 残した 1〜2 点の輪に角を入れると、半周以上の辺を割る点も入る。その点は、同じ境を持つほかの面の辺の途中にも乗る。
+  it.each([
+    ['1 点の円', [[110, 60]], [[80, 55], [-160, 55], [-40, 55]]],
+    ['1 点の円と、高さの違う輪', [[110, 60]], [[80, 45], [-160, 54], [-40, 48]]],
+    ['2 点の輪', [[110, 60], [-60, 60]], [[80, 55], [-160, 55], [-40, 55]]],
+    ['1 点の円と 1 点の円', [[110, 60]], [[80, 55]]],
+    ['1 点の円と 2 点の輪', [[110, 60]], [[80, 55], [-90, 50]]],
+  ] as const)('%s を残して一周の面を足すと、割った点もまわりの面の全部が共有する', (_, points, ring) => {
+    const [A, C, X] = [face('A', points, 'north'), face('C', box(-70, 30, -30, 60)), face('X', ring, 'north')];
+    const before = project([oneYear(A), oneYear(C)]);
+    const root = addKeepingAll(before, X, ['A', 'C']);
+    const [a, c, x] = ['A', 'C', 'X'].map((id) => landAt(root, id)!);
+    expect(sameWorldLand(a!, landOf(A))).toBe(true);
+    expect(sameWorldLand(c!, landOf(C))).toBe(true);
+    expect(sameWorldLand([...a!, ...c!, ...x!], [...landOf(A), ...landOf(C), ...landOf(X)])).toBe(true);
+    expect(looseVertices(root, 1000).filter((at) => !looseVertices(before, 1000).includes(at))).toEqual([]);
+    expect(issues(root)).toEqual([]);
+  });
+
+  it('辺に頂点を足して割った点は、同じ場所にある隣の角を使う', () => {
+    const [A, N] = [face('A', [[0, 60], [-20, 60]], 'north'), face('N', box(175, 40, -175, 60))];
+    const added = { id: asVertexId('added'), coordinate: { lon: 10, lat: 60 } };
+    const [ring] = A.feature.shape.rings;
+    const feature = withLeafShape(A.feature, createShape([withRingVertexIds(ring!, [asVertexId('A0'), asVertexId('A1'), added.id])]));
+    const result = createLiveEditBinding(access(project([oneYear(A), oneYear(N)])), UI_COMMAND_LABEL.Edit).startProcess(
+      createEditProposal(feature.id, Y(1000), {
+        feature, vertices: [...verts(A.points), added],
+        edgeInsert: { startVertexId: asVertexId('A1'), endVertexId: asVertexId('A0'), vertexId: added.id },
+      }));
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
+    const after = featureByIdAt(result.state, Y(1000), asFeatureId('A'))!;
+    expect(referencedVertexIds(after)).toEqual(['A0', 'A1', 'N3', 'added']);
   });
 
   it('離れているか接するだけなら、何も聞かずに確定する', () => {
