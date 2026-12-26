@@ -1112,6 +1112,12 @@ function admissibleScale(
 const QUANTIZED_RETRY_RUNGS = 4;
 
 /**
+ * 止まる位置を目盛りへ丸めると斜めの辺の内側へわずかに入るとき、動かす向きの手前へ戻す量（目盛りの数）。
+ * 小さい順に試す。先に移動量を半分にすると、辺に届く所まで動けるのに、途中で止まって見える。
+ */
+const GRID_RETREAT_CELLS = [1, 4, 16, 64] as const;
+
+/**
  * Constrain a RIGID multi-vertex move (FR-80) so that EVERY moving vertex — not just the
  * grabbed one — honours FR-28 排他 and FR-89 親領域包含, without ever breaking the
  * 「同一ベクトル」 invariant.
@@ -1290,11 +1296,12 @@ export function constrainSetSlide(input: SetSlideInput): SetSlideResult {
   }
 
   let committed: ReturnType<typeof trialAt> | undefined;
-  let rungScale = scale;
-  for (let rung = 0; rung < QUANTIZED_RETRY_RUNGS; rung += 1) {
-    committed = legalTrial(rungScale);
+  const cell = 1 / (QUANTIZE_SCALE * Math.max(len(d), EPS));
+  const retreats = [0, ...GRID_RETREAT_CELLS].map((cells) => scale - cells * cell).filter((s) => s > 0);
+  const halvings = Array.from({ length: QUANTIZED_RETRY_RUNGS - 1 }, (_, i) => scale / 2 ** (i + 1));
+  for (const s of [...retreats, ...halvings]) {
+    committed = legalTrial(s);
     if (committed !== undefined) break;
-    rungScale /= 2;
   }
   const finalDelta = committed?.delta ?? { dLon: 0, dLat: 0 };
   const position = committed?.position ?? primaryOnPress;
