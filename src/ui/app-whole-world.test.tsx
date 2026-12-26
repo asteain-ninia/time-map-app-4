@@ -222,6 +222,25 @@ describe('［分割］', () => {
   });
 });
 
+describe('頂点を Delete キーで削除する', () => {
+  const TRIANGLE: RingSpec = { at: [[20, 0], [60, 0], [40, 30]] };
+  it.each([
+    ['四角の海の角を削除すると、海は三角になる', [SEA], [20, 0], '土地north0 穴3'],
+    ['三角の海の角を削除すると、海が無くなり、世界の全部に戻る', [TRIANGLE], [20, 0], '土地north0'],
+  ] as const)('%s', async (_, seas, corner, expected) => {
+    const whole = face('A', WHOLE, [...seas]);
+    const app = await open(twoYears(whole, whole));
+    const start = domainOf(app);
+    act(() => app.store.getState().setActiveFeature(fid('A')));
+    await app.click('tool-edit.vertex');
+    await app.tap('map-input-layer', corner[0], corner[1]);
+    await app.key('Delete', { code: 'Delete' });
+    await app.click('vertex-delete-impact-confirm');
+    expect([shapesAt(app), shapesAt(app, 1500)]).toEqual([[expected], [expected]]);
+    await expectKept(app, start);
+  });
+});
+
 it('海の角を動かしても、外周の無い国のままである', async () => {
   const app = await open(project([oneYear(face('A', WHOLE, [SEA]))]));
   const start = domainOf(app);
