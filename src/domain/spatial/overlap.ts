@@ -366,15 +366,21 @@ export function detectTerminalOverlaps(
   }
 }
 
+/** 調べる組の数と、いま何組目か（1 から数える）。±360° の複製は別の組と数える。 */
+export interface OverlapProgress {
+  readonly current: number;
+  readonly total: number;
+}
+
 /**
  * {@link detectTerminalOverlaps} を、集合演算 1 回ごとに区切って進めるジェネレーター版。
  * 大きな面では 1 つの年の切れ目だけで画面が止まって見えるため、確定の手続きはこの区切りで画面に
- * 処理を譲る。
+ * 処理を譲り、返された進みを表示する。
  */
 export function* detectTerminalOverlapSteps(
   terminals: readonly TerminalShape[],
   options: DetectOptions = {},
-): Generator<void, OverlapPair[], void> {
+): Generator<OverlapProgress, OverlapPair[], void> {
   const seamTurns = options.seamTurns ?? DEFAULT_SEAM_TURNS;
   const counter = options.counter;
   const onlyInvolving = options.onlyInvolving;
@@ -425,7 +431,8 @@ export function* detectTerminalOverlapSteps(
   // 残すと、別の周回の重なりが落ちてしまう（片落とし禁止、教訓 5.1）。
   // そのため、参照実装と同じく、同じ組の全配置候補から得られた空でない共通部分の断片をすべて
   // 蓄積し、各組を重なり領域全体とともに 1 回だけ返す（受け入れ基準 3「取りこぼさない」）。
-  const accumulated = new Map<string, OverlapPair>();
+  // 進みに全部の組の数を出せるように、外接矩形の届く組を先に並べ、並んだ順に判定する。
+  const candidatePairs: { readonly a: Placement; readonly b: Placement; readonly overlapBox: BBox }[] = [];
   for (const a of placements) {
     if (a.turns !== 0) continue; // 元の位置の配置候補だけを基点にする。
     const aKey = idToString(a.id);
@@ -449,54 +456,59 @@ export function* detectTerminalOverlapSteps(
       if (circles && b.turns !== 0) continue;
       // 軽量な除外判定。検索は境界を含むため、外接矩形が実際に交差するか確認する。
       if (!bboxesIntersect(a.bbox, b.bbox)) continue;
-
-      // コストの高い `polygon-clipping` 計算ライブラリの前に行う、正しさが保証された早期除外。
-      // A∩B は共通の外接矩形に含まれるため、どちらかの側がその矩形に届かなければ共通部分は確実に
-      // 空である（shapeReachesRect を参照）。この組を飛ばしても検出結果の出力は変わらず、
-      // 空の結果を返す計算ライブラリの呼び出しを避けられるだけである（完全不変）。
       const overlapBox = bboxOverlapRect(a.bbox, b.bbox);
       // B227: 共通部分を囲む外接矩形が線か点であれば、共通部分に正の面積は無い。
       // 座標の格子によるしきい値は設けず、幅と高さがともに正であれば、どんなに細くても従来どおり
       // U06 に判断を任せる。
       if (overlapBox.minX >= overlapBox.maxX || overlapBox.minY >= overlapBox.maxY) continue;
-      const aShape = placedShape(a);
-      const bShape = placedShape(b);
-      if (!shapeReachesRect(aShape, overlapBox) || !shapeReachesRect(bShape, overlapBox)) {
-        continue;
-      }
-
-      const recalled = options.recall?.last.get(placementKey(a, b));
-      let piece: GeoMultiPolygon | undefined;
-      let belowGrid: boolean;
-      if (
-        recalled !== undefined && recalled.worldA === a.world && recalled.worldB === b.world &&
-        sameGeometry(recalled.a, aShape) && sameGeometry(recalled.b, bShape)
-      ) {
-        ({ piece, belowGrid } = recalled);
-      } else {
-        if (!circles && proveDisjoint?.(aShape,bShape) === true) continue;
-        yield;
-        if (counter !== undefined) counter.count += 1;
-        piece = circles ? worldOverlapArea({ shape: aShape, world: a.world }, { shape: bShape, world: b.world }) : overlapArea(aShape, bShape);
-        belowGrid = !circles && piece !== undefined && overlapIsBelowGrid(aShape, bShape, piece);
-        options.recall?.last.set(placementKey(a, b), {
-          a: aShape, b: bShape, worldA: a.world, worldB: b.world, piece, belowGrid,
-        });
-      }
-      if (piece === undefined) continue; // 境界での接触または離れている状態なので重なりではない。
-
-      // この配置候補の断片を、組の累積中の重なり領域に追加する。
-      // B の各配置候補（元の位置と複製）がそれぞれの形状を寄与するため、どれ 1 つも落とさない
-      // （受け入れ基準 3 に基づく重なり領域全体の保持）。
-      const key = pairKey(a.id, b.id);
-      const prior = accumulated.get(key);
-      accumulated.set(
-        key,
-        prior === undefined
-          ? { ...makePair(a.id, b.id, piece, belowGrid), ...(circles ? { world: true as const } : {}) }
-          : makePair(prior.a, prior.b, [...prior.overlap, ...piece], prior.belowGrid === true && belowGrid),
-      );
+      candidatePairs.push({ a, b, overlapBox });
     }
+  }
+
+  const accumulated = new Map<string, OverlapPair>();
+  for (const [order, { a, b, overlapBox }] of candidatePairs.entries()) {
+    const circles = a.world !== undefined || b.world !== undefined;
+    const aShape = placedShape(a);
+    const bShape = placedShape(b);
+    // コストの高い `polygon-clipping` 計算ライブラリの前に行う、正しさが保証された早期除外。
+    // A∩B は共通の外接矩形に含まれるため、どちらかの側がその矩形に届かなければ共通部分は確実に
+    // 空である（shapeReachesRect を参照）。この組を飛ばしても検出結果の出力は変わらず、
+    // 空の結果を返す計算ライブラリの呼び出しを避けられるだけである（完全不変）。
+    if (!shapeReachesRect(aShape, overlapBox) || !shapeReachesRect(bShape, overlapBox)) {
+      continue;
+    }
+
+    const recalled = options.recall?.last.get(placementKey(a, b));
+    let piece: GeoMultiPolygon | undefined;
+    let belowGrid: boolean;
+    if (
+      recalled !== undefined && recalled.worldA === a.world && recalled.worldB === b.world &&
+      sameGeometry(recalled.a, aShape) && sameGeometry(recalled.b, bShape)
+    ) {
+      ({ piece, belowGrid } = recalled);
+    } else {
+      if (!circles && proveDisjoint?.(aShape,bShape) === true) continue;
+      yield { current: order + 1, total: candidatePairs.length };
+      if (counter !== undefined) counter.count += 1;
+      piece = circles ? worldOverlapArea({ shape: aShape, world: a.world }, { shape: bShape, world: b.world }) : overlapArea(aShape, bShape);
+      belowGrid = !circles && piece !== undefined && overlapIsBelowGrid(aShape, bShape, piece);
+      options.recall?.last.set(placementKey(a, b), {
+        a: aShape, b: bShape, worldA: a.world, worldB: b.world, piece, belowGrid,
+      });
+    }
+    if (piece === undefined) continue; // 境界での接触または離れている状態なので重なりではない。
+
+    // この配置候補の断片を、組の累積中の重なり領域に追加する。
+    // B の各配置候補（元の位置と複製）がそれぞれの形状を寄与するため、どれ 1 つも落とさない
+    // （受け入れ基準 3 に基づく重なり領域全体の保持）。
+    const key = pairKey(a.id, b.id);
+    const prior = accumulated.get(key);
+    accumulated.set(
+      key,
+      prior === undefined
+        ? { ...makePair(a.id, b.id, piece, belowGrid), ...(circles ? { world: true as const } : {}) }
+        : makePair(prior.a, prior.b, [...prior.overlap, ...piece], prior.belowGrid === true && belowGrid),
+    );
   }
 
   return [...accumulated.values()];

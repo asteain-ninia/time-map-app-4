@@ -22,6 +22,7 @@
 // applyResolution. Nothing is committed until every conflict is resolved AND a
 // re-detection over the adjusted state finds zero residual conflicts.
 
+import { finishProcessSteps } from '../finish-steps';
 import type { FeatureId } from '../ids';
 import {
   MSG_CONSTRAINT_VIOLATION,
@@ -207,14 +208,6 @@ function* trimSteps<S, Snapshot>(
     const step = steps.next();
     if (step.done === true) return step.value;
     yield progress;
-  }
-}
-
-/** 段の列を、譲らずに最後まで走らせる。 */
-export function finishProcessSteps<T>(steps: Generator<unknown, T, void>): T {
-  for (;;) {
-    const step = steps.next();
-    if (step.done) return step.value;
   }
 }
 

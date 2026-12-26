@@ -139,7 +139,7 @@ export function processProgressText(stage: ProcessProgress): string {
         : stage.part === 'shapes' ? strings.shapes
         : stage.part === 'compare' ? strings.compare : strings.overlaps;
       return stage.slice === undefined ? strings.detect(action)
-        : strings.slice(action, stage.slice.current, stage.slice.total);
+        : strings.slice(action, stage.slice.current, stage.slice.total, stage.pairs);
     }
     case 'trim': return strings.trim(stage.round, stage.current, stage.total);
     case 'final-check': return strings.finalCheck;

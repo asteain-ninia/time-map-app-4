@@ -7,6 +7,7 @@
 // 純粋（I/O・時計・乱数なし）。
 
 import { coordinatesEqual, createCoordinate, type WorldCoordinate } from '../coordinate';
+import { finishProcessSteps } from '../finish-steps';
 import { gridInteriorParameter } from '../geo/grid-edge';
 import { anchorLonToRef, LONGITUDE_PERIOD } from '../geo/seam';
 import { BOOLEAN_OP, difference, intersection, isOk, settledDifference, settledIntersection } from '../geometry/boolean-ops';
@@ -105,6 +106,16 @@ export function worldCommonDeg2(a: WorldArea, b: WorldArea): number | undefined 
   return common === undefined ? undefined : netLonLatArea(common);
 }
 
+/**
+ * 計算に使える土地の広さ（地図の平面の上の度の 2 乗）。重なった片と、1 周ずれて重なる所は、1 度だけ数える。計算に使えないか、
+ * 計算できなければ undefined。
+ */
+export function worldLandDeg2(area: WorldArea): number | undefined {
+  if (!isCalculable(area)) return undefined;
+  const once = settledIntersection(oneWorldOperand(area), ONE_WORLD);
+  return isOk(once) ? netLonLatArea(once.result) : undefined;
+}
+
 export type WorldSubtraction =
   | { readonly kind: 'ok'; readonly area: WorldArea }
   | { readonly kind: 'empty' }
@@ -114,10 +125,16 @@ export type WorldSubtraction =
  * `subject` から `clip` を引く。`clip` の片どうしは、重なっていても接していてもよい。引けたことは、面 = 残り + 共通部分 で確かめる。残りが座標の丸めだけでできる細い片のときは、残りなしと
  * する（目盛りの上で潰れて輪にならない）。
  */
-export function subtractWorldLand(subject: WorldArea, clip: WorldArea): WorldSubtraction {
+export const subtractWorldLand = (subject: WorldArea, clip: WorldArea): WorldSubtraction =>
+  finishProcessSteps(subtractWorldLandSteps(subject, clip));
+
+/** {@link subtractWorldLand} を、集合演算 1 回ごとに区切って進める。 */
+export function* subtractWorldLandSteps(subject: WorldArea, clip: WorldArea): Generator<void, WorldSubtraction, void> {
   if (!isCalculable(subject) || !isCalculable(clip)) return { kind: 'rejected' };
   const whole = normalizedWorldArea(subject);
+  yield;
   const rest = combineWorldAreas(BOOLEAN_OP.Difference, subject, clip);
+  yield;
   const common = worldCommonDeg2(subject, clip);
   if (!whole.ok || common === undefined) return { kind: 'rejected' };
   if (!rest.ok) return { kind: worldLandWithinRoundingOf(subject, clip) ? 'empty' : 'rejected' };
@@ -202,10 +219,21 @@ function sameAreaExactly(a: WorldArea, b: WorldArea): boolean {
 }
 
 /** 記録の形を読み直した土地が、計算の結果 `area` と同じか。 */
-export function shapeKeepsWorldLand(shape: Shape, vertices: readonly Vertex[], area: WorldArea): boolean {
+export const shapeKeepsWorldLand = (shape: Shape, vertices: readonly Vertex[], area: WorldArea): boolean =>
+  finishProcessSteps(shapeKeepsWorldLandSteps(shape, vertices, area));
+
+/** {@link shapeKeepsWorldLand} を、片方向の見比べ（{@link sameWorldLand}）ごとに区切って進める。 */
+export function* shapeKeepsWorldLandSteps(
+  shape: Shape,
+  vertices: readonly Vertex[],
+  area: WorldArea,
+): Generator<void, boolean, void> {
   const recorded = resolveWorldArea(shape, createVertexStore(vertices));
-  return recorded !== undefined && isCalculable(recorded) &&
-    ((sameAreaExactly(recorded, area) && isCalculable(area)) || sameWorldLand(recorded, area));
+  if (recorded === undefined || !isCalculable(recorded)) return false;
+  if (sameAreaExactly(recorded, area)) return true;
+  if (!worldLandWithinRoundingOf(recorded, area)) return false;
+  yield;
+  return worldLandWithinRoundingOf(area, recorded);
 }
 
 /**
