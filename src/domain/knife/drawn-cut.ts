@@ -87,7 +87,7 @@ function lastCrossing(from: WorldCoordinate, to: WorldCoordinate, coasts: readon
       for (const turn of wholeTurnsOver(Math.min(c.lon, d.lon), Math.max(c.lon, d.lon), west, east)) {
         const { point } = segmentsIntersect(from, to, createCoordinate(c.lon + turn, c.lat), createCoordinate(d.lon + turn, d.lat));
         if (point === undefined || beyond(point) || (point.lon === from.lon && point.lat === from.lat)) continue;
-        if (last === undefined || Math.abs(point.lat) > Math.abs(last.lat)) last = point;
+        if (last === undefined || Math.abs(to.lat - point.lat) < Math.abs(to.lat - last.lat)) last = point;
       }
     }
   }
