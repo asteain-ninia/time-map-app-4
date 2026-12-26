@@ -9,7 +9,7 @@ describe('B453: useToolBarChrome / useToolBarTarget',()=>{
   it('帯なし／構えていないときは押し込まず、構えた後の値と解除を読む',()=>{
     const bar=new OptionBarStore();
     const h=renderHook<number,{optionBar:OptionBarStore|undefined;active:boolean;step:string|null}>(({optionBar,active,step})=>{
-      useToolBarChrome({optionBar,active,slotId:'slot',nextStep:step,commit:confirm,extras:'補助'});
+      useToolBarChrome({optionBar,active,slotId:'slot',nextStep:step,nextStepIsRefusal:false,commit:confirm,extras:'補助'});
       useToolBarTarget({optionBar,active,stage:step,targetName:'地物'});
       return useOptionBarEpoch(optionBar);
     },{initialProps:{optionBar:undefined,active:true,step:'手順1'}});
@@ -31,7 +31,7 @@ describe('B453: useToolBarChrome / useToolBarTarget',()=>{
   it('持ち直しで消えた案内・確定・対象・設定欄を再度押し込む',()=>{
     const bar=new OptionBarStore();
     const h=renderHook(()=>{
-      useToolBarChrome({optionBar:bar,active:true,slotId:'slot',nextStep:'案内',commit:confirm,extras:'補助'});
+      useToolBarChrome({optionBar:bar,active:true,slotId:'slot',nextStep:'案内',nextStepIsRefusal:false,commit:confirm,extras:'補助'});
       useToolBarTarget({optionBar:bar,active:true,stage:'段階',targetName:'対象'});
       return useOptionBarEpoch(bar);
     });
@@ -45,7 +45,7 @@ describe('B453: useToolBarChrome / useToolBarTarget',()=>{
   it('同じ値でも書いた人が変わり、空の補助欄や確定欄を残さない',()=>{
     const bar=new OptionBarStore();
     const useBar=()=>{
-      useToolBarChrome({optionBar:bar,active:true,slotId:'same',nextStep:'同じ',commit:confirm,extras:'同じ'});
+      useToolBarChrome({optionBar:bar,active:true,slotId:'same',nextStep:'同じ',nextStepIsRefusal:false,commit:confirm,extras:'同じ'});
       useToolBarTarget({optionBar:bar,active:true,stage:'同じ',targetName:'同じ'});
     };
     const first=renderHook(useBar);
@@ -57,18 +57,18 @@ describe('B453: useToolBarChrome / useToolBarTarget',()=>{
     expect(bar.get()).toBe(snapshot);
     second.unmount();
     expect(bar.get()).toMatchObject({nextStep:null,target:{stage:null,name:null},commit:[],slots:[]});
-    const empty=renderHook(()=>useToolBarChrome({optionBar:bar,active:true,slotId:'same',nextStep:null,commit:[],extras:null}));
+    const empty=renderHook(()=>useToolBarChrome({optionBar:bar,active:true,slotId:'same',nextStep:null,nextStepIsRefusal:false,commit:[],extras:null}));
     expect(bar.get()).toMatchObject({nextStep:null,commit:[],slots:[]});
     empty.unmount();
   });
   it('古い道具の遅い解除は、同じ区画・同じslotIdに入れた次の道具を消さない',()=>{
     const bar=new OptionBarStore();
     const first=renderHook(()=>{
-      useToolBarChrome({optionBar:bar,active:true,slotId:'same',nextStep:'前',commit:confirm,extras:'前'});
+      useToolBarChrome({optionBar:bar,active:true,slotId:'same',nextStep:'前',nextStepIsRefusal:false,commit:confirm,extras:'前'});
       useToolBarTarget({optionBar:bar,active:true,stage:'前',targetName:'前'});
     });
     const second=renderHook(()=>{
-      useToolBarChrome({optionBar:bar,active:true,slotId:'same',nextStep:'後',commit:cancel,extras:'後'});
+      useToolBarChrome({optionBar:bar,active:true,slotId:'same',nextStep:'後',nextStepIsRefusal:false,commit:cancel,extras:'後'});
       useToolBarTarget({optionBar:bar,active:true,stage:'後',targetName:'後'});
     });
     first.unmount();

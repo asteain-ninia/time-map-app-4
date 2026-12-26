@@ -163,11 +163,11 @@ describe('状態行の寸法契約（K-3 と同じ規則, 設計書 §C.8）', (
     expect(decl(bar, 'overflow')).toBe('hidden');
   });
 
-  it('枠の幅は中身で動かない（座標 240 / 縮尺 160 / 直前の結果 1fr / 最終保存 160）', () => {
+  it('枠の幅は中身で動かない（座標 240 / 縮尺 160 / 直前の結果 1fr / 最終保存 176）', () => {
     expect(decl(ruleBody('.statusbar__frame--coords'), 'flex')).toBe('0 0 240px');
     expect(decl(ruleBody('.statusbar__frame--scale'), 'flex')).toBe('0 0 160px');
     expect(decl(ruleBody('.statusbar__frame--result'), 'flex')).toBe('1 1 auto');
-    expect(decl(ruleBody('.statusbar__frame--saved'), 'flex')).toBe('0 0 160px');
+    expect(decl(ruleBody('.statusbar__frame--saved'), 'flex')).toBe('0 0 176px');
   });
 
   it('取り消しの枠は 160px を下限に空きへ伸び、足りなければ直前の結果より先に縮む（B597）', () => {

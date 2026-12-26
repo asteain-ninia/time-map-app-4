@@ -57,6 +57,8 @@ export interface ToolBarChromeOptions {
    * その文がそのまま次の一手に置き換わる）。呼び出し側で解いてから渡す。
    */
   readonly nextStep: string | null;
+  /** {@link nextStep} が操作への断りか。枠に入り切らない断りは、全文を地図の上に出す。 */
+  readonly nextStepIsRefusal: boolean;
   /** 確定欄（176px）。［○○を確定］［キャンセル］の 2 つまで。 */
   readonly commit: readonly OptionBarCommitButton[];
   /** 設定欄へ差し込む残りの操作（［1 つ戻す］［クリア］など）。無ければ null。 */
@@ -64,7 +66,7 @@ export interface ToolBarChromeOptions {
 }
 
 export function useToolBarChrome(options: ToolBarChromeOptions): void {
-  const { optionBar, active, slotId, nextStep, commit, extras } = options;
+  const { optionBar, active, slotId, nextStep, nextStepIsRefusal, commit, extras } = options;
   // **器が持ち直されたら押し直す**（手直し 3 回目）。下の押し込みの依存に入っている。
   const epoch = useOptionBarEpoch(optionBar);
   // **書いた人の印**（手直し 3 回目）。空へ戻すのは自分が最後に書いたときだけにする。
@@ -100,7 +102,7 @@ export function useToolBarChrome(options: ToolBarChromeOptions): void {
   useEffect(() => {
     if (optionBar === undefined || !active) return;
     const writer = writerRef.current;
-    optionBar.setNextStep(nextStep, [], writer);
+    optionBar.setNextStep(nextStep, [], writer, nextStepIsRefusal);
     optionBar.setCommit(commit, writer);
     return () => {
       optionBar.clearChromeIfMine(writer);
@@ -111,7 +113,7 @@ export function useToolBarChrome(options: ToolBarChromeOptions): void {
     // **後片付けは「代」ではなく「書いた人」で守る**（手直し 3 回目）。押し直すように
     // なった結果、押し直した側は新しい代を覚えるので、そのあと降りたときの後片付けが
     // もう古くなく、次の持ち主の押し込みをまた踏み消した（手直し 2 回目の穴の再発）。
-  }, [optionBar, active, nextStep, commit, epoch]);
+  }, [optionBar, active, nextStep, nextStepIsRefusal, commit, epoch]);
 
   useEffect(() => {
     if (optionBar === undefined || !active || extras === null) return;

@@ -1,28 +1,9 @@
 // B598: 800×600 の窓でも、最初の案内が窓の中（右サイドバーの列の中）に収まり、編集ロックを隠さないことを実寸で確かめる。
 // 入り切らない手順は案内の中で巻き取り、題名と［閉じる］は見えたまま残る。
 // CSS の宣言は `src/ui/shell/shell-layout.test.ts` が固定し、ここは実窓で測る（jsdom は寸法を測れない）。
-import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 
-import { launchApp } from './helpers';
-
-async function resizeTo(app: ElectronApplication, page: Page, width: number, height: number): Promise<void> {
-  await app.evaluate(
-    ({ BrowserWindow }, size) => {
-      BrowserWindow.getAllWindows()[0]!.setContentSize(size.width, size.height);
-    },
-    { width, height },
-  );
-  await expect
-    .poll(() =>
-      page.evaluate(
-        // 画面の倍率によっては、丸めで 1px ずれる（1366 を頼んで 1367 になる）。
-        (size) => Math.max(Math.abs(window.innerWidth - size.width), Math.abs(window.innerHeight - size.height)),
-        { width, height },
-      ),
-    )
-    .toBeLessThanOrEqual(1);
-  await page.waitForTimeout(250);
-}
+import { launchApp, resizeWindow } from './helpers';
 
 interface Box {
   readonly top: number;
@@ -58,7 +39,7 @@ for (const size of [
   test(`B598: ${label} で、最初の案内は右サイドバーの列の中に収まり、編集ロックを隠さない`, async () => {
     const { app, page } = await launchApp({ keepFirstRunGuide: true });
     try {
-      await resizeTo(app, page, size.width, size.height);
+      await resizeWindow(app, page, size.width, size.height);
       const guide = page.getByTestId('first-run-guide');
       await expect(guide).toBeVisible();
 
