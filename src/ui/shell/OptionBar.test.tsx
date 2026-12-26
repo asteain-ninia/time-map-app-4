@@ -132,11 +132,9 @@ describe('OptionBar — 5 区画の器（K-3）', () => {
   it('B775: 対象の名前の全文が title にもある（欄に収まらない名前も、カーソルを載せれば読める）', () => {
     const store = new OptionBarStore();
     render(<OptionBar store={store} />);
-    act(() => store.setTarget('手順 3/3', '北東の州 → 上位領域: ベータ'));
-    expect(screen.getByText('北東の州 → 上位領域: ベータ')).toHaveAttribute(
-      'title',
-      '北東の州 → 上位領域: ベータ',
-    );
+    const name = '北東の州 → 上位領域: ベータ';
+    act(() => store.setTarget('手順 3/3', name));
+    expect(screen.getByText(name)).toHaveAttribute('title', name);
   });
 });
 
