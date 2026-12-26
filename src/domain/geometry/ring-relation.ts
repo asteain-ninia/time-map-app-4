@@ -24,7 +24,7 @@
 import type { WorldCoordinate } from '../coordinate';
 import { planarRingSignedAreaX2 } from '../geo/planar-area';
 import { pointInCells, POINT_LOCATION, segmentRelation, SEGMENT_RELATION, type PointLocation } from './predicates';
-import { toCell } from './quantize';
+import { toCellCoordinates } from './quantize';
 import type { GeoPolygon, GeoRing } from './types';
 
 /** 座標の格子の整数で表した範囲。 */
@@ -50,7 +50,7 @@ export interface CellRing {
 export type CellPolygon = readonly CellRing[];
 
 export function toCellRing(ring: GeoRing): CellRing {
-  return cellRingOf(ring.map(({ lon, lat }) => ({ lon: toCell(lon), lat: toCell(lat) })));
+  return cellRingOf(toCellCoordinates(ring));
 }
 
 export function toCellPolygon(polygon: GeoPolygon): CellPolygon {
