@@ -11,6 +11,7 @@
   ],
   "sampleListPage": "samples.html",
   "recordingPage": "recording.html",
+  "tryPage": "intro.html#try",
   "operations": "operations.json",
   "assets": ["style.css", "site.js", "asteain.woff"]
 }

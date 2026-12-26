@@ -132,6 +132,7 @@ function placeTabStart(openerChain: readonly HTMLElement[]): void {
 function useRestoreFocus(
   isOpen: () => boolean,
   rootOf: () => HTMLElement | null,
+  returnsToOpener = true,
 ): { readonly publishOpener: () => void } {
   /** 開いた所と、その祖先（近い順）。開いた所が消えても、残っている囲みが分かるように開いた時に控える。 */
   const openerChainRef = useRef<readonly HTMLElement[]>([]);
@@ -144,7 +145,7 @@ function useRestoreFocus(
   const restore = useCallback((requireUnmounted: boolean): void => {
     queueMicrotask(() => {
       if (requireUnmounted && mountedRef.current) return;
-      const chain = openerChainRef.current;
+      const chain = returnsToOpener ? openerChainRef.current : [];
       openerChainRef.current = [];
       const holdsFocus = (): boolean => document.activeElement !== null && document.activeElement !== document.body;
       if (holdsFocus()) return;
@@ -152,7 +153,7 @@ function useRestoreFocus(
       if (opener?.isConnected === true) opener.focus();
       if (!holdsFocus()) placeTabStart(chain);
     });
-  }, []);
+  }, [returnsToOpener]);
   // 毎回の描き直しのあとで、根が現れた／消えた瞬間を見る（常に載っている板にも効く）。
   useLayoutEffect(() => {
     const open = isOpen();
@@ -190,14 +191,20 @@ export function useRestoreFocusOnClose(
   );
 }
 
+/**
+ * `returnsToOpener` を偽にすると、閉じた後のフォーカスを開いた所へ戻さず、どの部品にも置かない（次の Tab は
+ * 地図から）。閉じた直後のキーを、開いた所の部品でなく地図のツールに届けたい画面で使う。
+ */
 export function useModalKeydown(
   rootRef: RefObject<HTMLElement>,
   onClose: () => void,
   excludeHidden = false,
+  returnsToOpener = true,
 ): (e: KeyboardEvent<HTMLElement>) => void {
   useRestoreFocus(
     () => rootRef.current !== null,
     () => rootRef.current,
+    returnsToOpener,
   );
   return useCallback(
     (e: KeyboardEvent<HTMLElement>) => {
