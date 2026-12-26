@@ -24,8 +24,8 @@ import {
   reparentAbsenceCrossingLines,
   reparentCarryNotice,
   reparentCycleNotice,
-  reparentNowhereNotice,
-  type ReparentNowhereNotice,
+  reparentEmptiedNotice,
+  type ReparentEmptiedNotice,
 } from './reparent/carry-notice';
 import { featureDisplayNameIn, latestRecordedNames } from '../domain/editing/containing-history';
 import { idToString } from '../domain/ids';
@@ -49,13 +49,13 @@ export interface ToolPreviewNotices {
     carryAcrossAbsence?: CarryAcrossAbsence,
     removedRecords?: ReadonlyMap<FeatureId, readonly TimePoint[]>,
   ) => readonly string[];
-  /** 所属変更で、どの年にも存在しなくなる集約地物の予告（B576）。 */
-  readonly reparentNowhereNoticeOf: (
+  /** 所属変更で、どの年にも存在しなくなる・後の年から始まる集約地物の予告（B576・B763）。 */
+  readonly reparentEmptiedNoticeOf: (
     destination: CarryDestination,
     targetIds: readonly FeatureId[],
     features: readonly Feature[],
     carryAcrossAbsence?: CarryAcrossAbsence,
-  ) => ReparentNowhereNotice;
+  ) => ReparentEmptiedNotice;
   readonly reparentAbsenceCrossingNoticeOf: (
     destination: CarryDestination,
     targetIds: readonly FeatureId[],
@@ -232,15 +232,15 @@ export function useToolPreviewNotices(
     [store, calendar],
   );
 
-  const reparentNowhereNoticeOf = useCallback(
+  const reparentEmptiedNoticeOf = useCallback(
     (
       destination: CarryDestination,
       targetIds: readonly FeatureId[],
       features: readonly Feature[],
       carryAcrossAbsence?: CarryAcrossAbsence,
-    ): ReparentNowhereNotice => {
+    ): ReparentEmptiedNotice => {
       const s = store.getState();
-      return reparentNowhereNotice(s.domain.histories, features, targetIds, destination, s.currentTime, calendar, carryAcrossAbsence);
+      return reparentEmptiedNotice(s.domain.histories, features, targetIds, destination, s.currentTime, calendar, carryAcrossAbsence);
     },
     [store, calendar],
   );
@@ -320,7 +320,7 @@ export function useToolPreviewNotices(
     mergeEmptiedNoticeOf,
     mergeLaterNoticeOf,
     reparentCarryNoticeOf,
-    reparentNowhereNoticeOf,
+    reparentEmptiedNoticeOf,
     reparentAbsenceCrossingNoticeOf,
     reparentCycleNoticeOf,
     reusedDirectDomainNameOf,

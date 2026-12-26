@@ -475,8 +475,7 @@ describe('形を無くして一緒に存在しなくなった上位領域は、�
     const before = app.root;
     expect(issues(before)).toEqual([]);
     expect(sliceDeleteEmptiedNotice(before, F('B'), Y(1000), calendar)).toEqual([
-      REPARENT_STRINGS.previewAutoRemoved('Pの名', 'この年'),
-      REPARENT_STRINGS.previewEmptiedReturns('Pの名', formatTimePoint(Y(1300))),
+      REPARENT_STRINGS.previewStartsLater('Pの名', formatTimePoint(Y(1000)), formatTimePoint(Y(1300)), false),
     ]);
     dropB(app, 1000);
     expect(existing(app.root, 1000)).toEqual([]);
