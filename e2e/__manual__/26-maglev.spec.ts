@@ -177,7 +177,7 @@ recordScenario(SAMPLE_ID, {
     await ctx.glide(from, { label: '名古屋の頂点に合わせる' });
     await expect(page.getByTestId('option-bar-next-step')).toContainText(ADD_STRINGS.snapPreview(TOKYO_NAGOYA.name));
     await ctx.pause(1200);
-    await ctx.click(from, { label: '名古屋から大阪まで順に押す' });
+    await ctx.click(from, { label: '名古屋から大阪まで順にクリック' });
     await expect(count).toHaveText('1');
     await ctx.click(await ctx.mapPoint(NARA));
     await expect(count).toHaveText('2');
