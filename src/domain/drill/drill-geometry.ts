@@ -62,7 +62,7 @@ import { shapeCirclesWorld } from '../ring';
 import { type VertexStore } from '../vertex';
 import { resolveWorldArea } from '../world-ring/recorded-shape';
 import { isCalculable, worldLandWithinRoundingOf } from '../world-ring/world-land';
-import { locateInWorldArea, ordinaryRing, type WorldArea } from '../world-ring/world-ring';
+import { locateInWorldArea, ordinaryRing, WORLD_RING_KIND, type WorldArea } from '../world-ring/world-ring';
 
 // ---------------------------------------------------------------------------
 // Discriminated 穴あけ可能検証結果 (spec §成果物「判別共用体」)
@@ -91,7 +91,7 @@ export const DRILL_REJECT = {
   Unresolvable: 'unresolvable',
   /** 世界を一周する輪を持つ面から、この範囲をくり抜く計算ができない（技術方針 §6.27）。 */
   WorldCircling: 'world-circling',
-  /** 世界を一周する輪を持つ面で、打った範囲も世界を一周する（閉じる辺が 180 度を超える）。 */
+  /** 世界を一周する輪を持つ面で、打った範囲も世界を一周する（閉じる辺が 180 度を超えるか、幅がちょうど 1 周）。 */
   RegionCirclesWorld: 'region-circles-world',
   /** An unexpected internal inconsistency (dependency returned an impossible value). */
   Internal: 'internal-error',
@@ -392,6 +392,8 @@ function checkCirclingDrill(
     );
   }
   const [newRegion, holedOriginal] = divided.pieces as readonly [WorldArea, WorldArea];
+  // 幅がちょうど 1 周の四角は、閉じる辺は短いが、東西の辺が重なって土地が一周する。
+  if (newRegion.some(({ outer }) => outer.kind === WORLD_RING_KIND.Circling)) return rejection(DRILL_REJECT.RegionCirclesWorld);
   return {
     status: DRILL_CHECK_STATUS.DrillableCircling,
     world: { holedOriginal, newRegion },

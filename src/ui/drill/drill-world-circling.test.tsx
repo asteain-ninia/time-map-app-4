@@ -125,11 +125,17 @@ describe('世界を一周する輪郭を持つ面の穴あけ', () => {
   });
 
   const LOOP: readonly LonLat[] = [[0, 70], [120, 70], [240, 70]];
+  const oneTurn = (north: number): LonLat[] =>
+    [...[-180, -60, 60, 180].map((lon) => [lon, 70] as const), ...[180, 60, -60, -180].map((lon) => [lon, north] as const)];
   const slanted: RingSpec = { at: [[10, -70], [20, -70], [15, -90]] };
   it.each([
     ['世界を一周する範囲', face('A', CAP), LOOP, DRILL_REJECT.RegionCirclesWorld],
     ['世界を一周する西回りの範囲', face('A', CAP), [...LOOP].reverse(), DRILL_REJECT.RegionCirclesWorld],
     ['南極側で世界を一周する範囲', face('A', circle(-60, S)), LOOP.map(([lon, lat]) => [lon, -lat] as const), DRILL_REJECT.RegionCirclesWorld],
+    ['極へ斜めの辺で触れる範囲', face('A', CAP), [[10, 70], [30, 70], [30, 90]], DRILL_REJECT.WorldCircling],
+    ['海岸線から極まで届く範囲', face('A', CAP), box(10, 60, 30, 90).at, DRILL_REJECT.WorldCircling],
+    ['幅がちょうど 1 周で、極まで届く範囲', face('A', CAP), oneTurn(90), DRILL_REJECT.RegionCirclesWorld],
+    ['幅がちょうど 1 周の範囲', face('A', CAP), oneTurn(80), DRILL_REJECT.RegionCirclesWorld],
     ['1 周より長く、自分の土地に重なる範囲', face('A', CAP),
       [...[0, 100, 200, 300, 400].map((lon) => [lon, 65] as const), ...[400, 300, 200, 100, 0].map((lon) => [lon, 75] as const)], DRILL_REJECT.SelfIntersecting],
     ['ちょうど 180 度の辺を持つ範囲', face('A', CAP), [[0, 65], [180, 65], [90, 75]], DRILL_REJECT.DrawnLongEdge],
