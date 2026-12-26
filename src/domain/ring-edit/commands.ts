@@ -27,6 +27,7 @@
 
 import { vertexOfPlacement } from '../add/proposal';
 import type { WorldCoordinate } from '../coordinate';
+import { canonicalWholeWorld } from '../editing/whole-world-outline';
 import { hasLongEdge } from '../geo/long-edge';
 import { samePointAcrossSeam } from '../geo/seam';
 import {
@@ -61,7 +62,7 @@ import {
   RING_ADD_MODE,
   type RingAddMode,
 } from './auto-mode';
-import { MIN_RING_VERTICES, type RingPlacement, type RingVertexShare } from './draft';
+import { EITHER_SIDE, MIN_RING_VERTICES, type RingPlacement, type RingVertexShare } from './draft';
 
 // ---------------------------------------------------------------------------
 // Shared injected ID minting (pure / deterministic; 教訓 5.20 / 5.37)
@@ -167,14 +168,19 @@ export function validateCandidate(shape: Shape, store: VertexStore): RingValidat
   return validateRingHierarchy(shape, store);
 }
 
-/** Apply the candidate shape to the leaf only if it passes U07 validation. */
+/**
+ * Apply the candidate shape to the leaf only if it passes U07 validation. 世界の全部の国に一周の穴を足した形は、その線を
+ * 外周にした書き方に直してから確かめる（技術方針 §6.27）。
+ */
 function commitIfValid(
   feature: LeafFeature,
-  shape: Shape,
+  drawn: Shape,
   store: VertexStore,
   ring: MintedRing,
 ): RingCommandResult {
-  const validation = validateCandidate(shape, withVertices(store, ring.vertices));
+  const vertices = withVertices(store, ring.vertices);
+  const shape = canonicalWholeWorld(drawn, (id) => getVertex(vertices, id)?.coordinate);
+  const validation = validateCandidate(shape, vertices);
   if (!validation.valid) return reject(RING_REJECT.HierarchyInvalid, validation);
   return ok(withLeafShape(feature, shape), ring);
 }
@@ -282,6 +288,7 @@ export function ringPlacementAt(shape: Shape, store: VertexStore, point: WorldCo
   const container = mode === RING_ADD_MODE.Hole
     ? enclosingTerritoryFor(shape, store, point)
     : enclosingHoleFor(shape, store, point);
+  if (container !== undefined && isWholeWorldOutline(container)) return { mode, containerSide: EITHER_SIDE };
   return { mode, containerSide: container?.circlingSide ?? null };
 }
 
@@ -322,8 +329,6 @@ export function addHole(
   if (problem !== null) return reject(problem);
   const parent = enclosingTerritoryFor(feature.shape, store, vertices[0]!);
   if (parent === undefined) return reject(RING_REJECT.NoEnclosingTerritory);
-  // 点の無い外周に一周の穴を入れた土地は、一周する外周 1 本で書く形と同じで、ここでは書き直さない（技術方針 §6.27）。
-  if (circlingSide !== undefined && isWholeWorldOutline(parent)) return reject(RING_REJECT.HierarchyInvalid);
 
   const built = mintRingVertices(vertices, ids, shares, store);
   const holeRing = createHoleRing(ids.nextRingId(), built.vertexIds, parent.id, circlingSide);

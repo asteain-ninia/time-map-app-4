@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 
 import { fid } from '../domain/deletion/fixtures';
-import { FEATURE_KIND } from '../domain/feature';
+import { FEATURE_KIND, referencedVertexIds } from '../domain/feature';
 import { checkConsistency, serialize, type DomainProject } from '../domain/persistence/index';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
@@ -13,7 +13,6 @@ import { mountApp, type AppBench } from './fixtures-app-bench';
 import { hist, project } from './fixtures-vanish-shape';
 import { box, circle, face, N, oneYear, S, type Face, type RingSpec } from './fixtures-world-circling';
 import { featuresAt } from './live-lookup';
-import { RING_REJECT_MESSAGES } from './ring-edit/strings';
 import type { SessionStore } from './state/store';
 
 const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
@@ -128,16 +127,59 @@ describe('［穴・飛び地］', () => {
   });
 
   it.each([
-    ['世界の全部', []],
-    ['海が穴だけの国', [SEA]],
-  ])('%sに一周の穴は追加できず、理由を出す', async (_, seas) => {
+    ['世界の全部', [], [10, 60], '土地south1'],
+    ['世界の全部（南）', [], [10, -60], '土地north1'],
+    ['海が穴だけの国', [SEA], [10, 60], '穴4 土地south1'],
+  ] as const)('%sに一周の穴を追加すると、その線が外周になる', async (_, seas, at, expected) => {
     const app = await open(project([oneYear(face('A', WHOLE, seas))]));
     const start = domainOf(app);
+    await draw(app, [0, -40], [at]);
+    await app.click('ring-edit-circle-world');
+    await app.click('ring-edit-confirm');
+    expect(shapesAt(app)).toEqual([expected]);
+    await expectKept(app, start);
+  });
+
+  it('2 本目の一周の穴を反対の極の側に追加し、削除できる', async () => {
+    const app = await open(project([oneYear(face('A', WHOLE))]));
+    const addCircle = async (at: Point): Promise<void> => {
+      await draw(app, [0, -40], [at]);
+      await app.click('ring-edit-circle-world');
+      await app.click('ring-edit-confirm');
+    };
+    await addCircle([10, 60]);
+    await app.click('tool-edit.select');
+    const start = domainOf(app);
+    await addCircle([10, -60]);
+    expect(shapesAt(app)).toEqual(['土地south1 穴south1']);
+    await expectKept(app, start);
+
+    const both = domainOf(app);
+    await app.moveTo(1000);
+    await app.click('mode-view');
+    await deleteRingAt(app, [0, -80]);
+    expect(shapesAt(app)).toEqual(['土地south1']);
+    await expectKept(app, both);
+  });
+
+  it('一周の穴を追加した後、その中に面を追加できる', async () => {
+    const app = await open(project([oneYear(face('A', WHOLE))]));
     await draw(app, [0, -40], [[10, 60]]);
     await app.click('ring-edit-circle-world');
     await app.click('ring-edit-confirm');
-    expect(app.text('ring-edit-message')).toBe(RING_REJECT_MESSAGES['hierarchy-invalid']);
-    expect(domainOf(app)).toBe(start);
+    const start = domainOf(app);
+
+    // 一周の線での分割と穴あけを断る文が案内する手順。
+    await app.click('tool-add.area');
+    await app.tap('add-input-layer', 10, 60);
+    await app.click('add-circle-world');
+    await app.click('add-complete');
+    fireEvent.change(screen.getByTestId('add-name'), { target: { value: '北' } });
+    await app.click('add-save');
+    expect(shapesAt(app).sort()).toEqual(['土地north1', '土地south1']);
+    const [a, b] = featuresAt(domainOf(app), timePointYear(1000));
+    expect(referencedVertexIds(a!)).toEqual(referencedVertexIds(b!));
+    await expectKept(app, start);
   });
 
   it('海の中に飛び地を追加できる', async () => {
