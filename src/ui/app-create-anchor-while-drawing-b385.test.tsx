@@ -10,7 +10,10 @@ import { CONTEXT_MENU_ITEM_MESSAGES } from '../domain/context-menu/item-messages
 
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { ADD_STRINGS } from './add/strings';
 import { featureByIdAt } from './live-lookup';
+import { COMMAND_LABEL_TEXT, RESULT_STRINGS } from './shell/command-result-strings';
+import { SENTENCE_END } from './shell/strings';
 
 const harness = vi.hoisted(() => ({ stores: [] as unknown[] }));
 vi.mock('./state/store', async (importActual) => {
@@ -60,6 +63,8 @@ async function createAnchorFromLedger(app: AppBench, id: string): Promise<void> 
   await app.flush();
 }
 
+/** ステータスバーの結果の文（閉じるボタンの × を除く）。 */
+const resultText = (app: AppBench) => app.text('statusbar-result').replace(/×$/, '');
 const activeTool = (app: AppBench) => app.store.getState().activeTool;
 const anchorCount = (app: AppBench, id: string): number =>
   app.store.getState().domain.histories.find((h) => h.featureId === fid(id))!.series.entries.length;
@@ -104,5 +109,31 @@ describe('B385: 道具が a を対象にしているときに、一覧で b に�
     await createAnchorFromLedger(app, 'b');
     expect(anchorCount(app, 'b')).toBe(2);
     expect(activeTool(app)).not.toBeNull();
+  });
+});
+
+describe('B385: 確認の出ない少ない点数の描画があるまま、一覧で b に歴史の錨を作る', () => {
+  it.each([
+    ['tool-add.area', 'add-input-layer', false, [120, 10]],
+    ['tool-add.line', 'add-input-layer', false, [120, 10]],
+    ...TOOLS.map(([tool, layer, point]) => [tool, layer, true, point] as const),
+  ] as const)('%s: 歴史の錨を作成したことと、頂点を破棄したことを並べて知らせる', async (tool, layer, takesTarget, [lon, lat]) => {
+    const app = await start(tool);
+    if (takesTarget) await app.tap(layer, 5, 35);
+    await app.tap(layer, lon, lat);
+    await createAnchorFromLedger(app, 'b');
+    expect(anchorCount(app, 'b')).toBe(2);
+    expect(resultText(app)).toBe(
+      RESULT_STRINGS.done(COMMAND_LABEL_TEXT.createAnchor) + SENTENCE_END + ADD_STRINGS.draftDiscarded(1),
+    );
+  });
+
+  it('後の操作で破棄した知らせには、歴史の錨の文を続けない', async () => {
+    const app = await start('tool-add.area');
+    await createAnchorFromLedger(app, 'b');
+    await app.tap('add-input-layer', 120, 10);
+    act(() => { app.store.getState().setActiveFeature(fid('a')); });
+    await app.flush();
+    expect(resultText(app)).toBe(ADD_STRINGS.draftDiscarded(1));
   });
 });

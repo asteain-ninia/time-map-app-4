@@ -72,7 +72,7 @@ import { anchorDeleteOutcomeAcross } from './existence-status';
 import { createSessionStore } from '../state/store';
 import type { Calendar } from '../../domain/time/calendar';
 import type { ImpactConfirmDialogProps } from '../shell/ImpactConfirmDialog';
-import type { StatusMessageStore } from '../shell/status-message';
+import type { StatusMessage, StatusMessageStore } from '../shell/status-message';
 import type { PropertyDraftStatusStore } from './draft-status';
 import { captureCurrentFor, type ConflictPending } from '../useConflictHandlers';
 import type { RecordCommand, RecordCommit } from '../commit-ports';
@@ -129,6 +129,8 @@ export interface PropertyEditDispatchDeps {
   readonly registry: CommandRegistry;
   /** 作図の道具（輪郭・分割・穴あけ）が対象にしている地物。 */
   readonly heldDrawingTarget: { readonly current: HeldDrawingTarget | null };
+  /** 確定の結果の文の控え。この描画で道具から届く破棄の知らせを、後ろへ続けるために置く。 */
+  readonly operationResultRef: MutableRefObject<StatusMessage | null>;
 }
 
 export interface PropertyEditDispatchHost {
@@ -152,6 +154,7 @@ export function usePropertyEditDispatch({
   recordCommand,
   registry,
   heldDrawingTarget,
+  operationResultRef,
 }: PropertyEditDispatchDeps): PropertyEditDispatchHost {
   // HB3-14 — attribute editing. The U32 property form's SAVE assembled a
   // PropertyEditIntent and handed it to editDispatch, but the composition root passed
@@ -308,8 +311,11 @@ export function usePropertyEditDispatch({
           const root = store.getState().domain;
           createAnchorHere(featureId, editTimeOf(at));
           // 時間軸の入口は年移動の添え書きが保持する。ほかの入口は確定の文に続ける。
-          if (move === undefined && discardedDraft !== undefined && discardedDraft !== '' &&
-              store.getState().domain !== root) statusMessageStore.noticeAfter(discardedDraft);
+          if (move === undefined && store.getState().domain !== root) {
+            if (discardedDraft !== undefined && discardedDraft !== '') statusMessageStore.noticeAfter(discardedDraft);
+            // 確認の出ない少ない点数の描画は、この後の描画でツールが手放して知らせる。
+            operationResultRef.current = statusMessageStore.get();
+          }
         };
         if (move === undefined) commit();
         else setPendingAnchorMove(() => () => {
@@ -344,7 +350,7 @@ export function usePropertyEditDispatch({
         create(closeDrawingTool, discardedDraft);
       }, true, 'action');
     },
-    [store, createAnchorHere, statusMessageStore, createAnchorRefusalFor, propertyDraftStatus, calendar, heldDrawingTarget],
+    [store, createAnchorHere, statusMessageStore, createAnchorRefusalFor, propertyDraftStatus, calendar, heldDrawingTarget, operationResultRef],
   );
 
   /**
