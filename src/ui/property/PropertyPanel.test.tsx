@@ -104,7 +104,12 @@ const fB = asFeatureId('B');
 const vB1 = asVertexId('B-v1');
 
 function featureA(): Feature {
-  return createPointFeature(fA, createBasicAttributes('織田領', 1560, 1582), color, vA1);
+  return createLeafFeature(
+    fA,
+    createBasicAttributes('織田領', 1560, 1582),
+    color,
+    createShape([createTerritoryRing(asRingId('A-r1'), [vA1, asVertexId('A-v2'), asVertexId('A-v3')])]),
+  );
 }
 
 function featureB(): Feature {
