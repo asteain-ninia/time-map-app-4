@@ -96,6 +96,10 @@ describe('一周の面を下に持つ集約地物の面', () => {
     expect(wholeWorldOfFrame([[island], [frame, lake]])).toEqual([
       { outer: ordinaryRing(island), holes: [] }, { outer: WHOLE_WORLD_RING, holes: [ordinaryRing(lake)] },
     ]);
+    // 四角の片が先頭にあっても替える。
+    expect(wholeWorldOfFrame([[frame, lake], [island]])).toEqual([
+      { outer: WHOLE_WORLD_RING, holes: [ordinaryRing(lake)] }, { outer: ordinaryRing(island), holes: [] },
+    ]);
     expect(wholeWorldOfFrame([[at(box(-180, -90, 179, 90))]])).toBeUndefined();
     expect(wholeWorldOfFrame([])).toBeUndefined();
   });
