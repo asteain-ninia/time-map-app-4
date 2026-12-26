@@ -27,6 +27,7 @@ import {
   insertCollinearVertex,
   insertSeamsIntoSnapshot,
   liesMidWay,
+  runsAlongEdge,
   storeHoldsAny,
   vertexIdLists,
   type CollinearEdge,
@@ -37,6 +38,8 @@ import {
 import type { FeatureHistory } from '../persistence/serialize';
 import { anchorFor, snapshotOrEmpty, carryIntoLaterAnchors } from './anchor-write';
 import type { SnapMark } from '../snap-mark';
+
+export { runsAlongEdge };
 
 /**
  * 辺に足した頂点を、**同じ辺（両端の id が続けて並ぶ辺。向きは問わない）を引いている
@@ -447,17 +450,6 @@ export function shareAlongBorders<T extends readonly FeatureHistory[]>(
     }
   }
   return histories;
-}
-
-/** 辺の途中に乗る頂点 `vertex` から、隣の頂点 `neighbours` のどれかへの辺が、その辺に沿うか（1 点で触れるだけなら偽）。 */
-export function runsAlongEdge(
-  vertex: Vertex,
-  neighbours: readonly Vertex[],
-  { start, end, way }: { readonly start: Vertex; readonly end: Vertex; readonly way: EdgeWay | undefined },
-): boolean {
-  return neighbours.some(({ coordinate }) =>
-    [start, end].some((v) => samePointAcrossSeam(v.coordinate, coordinate) || liesMidWay(v.coordinate, vertex.coordinate, coordinate, undefined)) ||
-    liesMidWay(coordinate, start.coordinate, end.coordinate, way));
 }
 
 /** 同じ辺に揃う複数の削りの角を一度に試し当てる（B198）。前の年に新しい重なり・T 字が
