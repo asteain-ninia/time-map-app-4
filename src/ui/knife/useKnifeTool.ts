@@ -340,11 +340,8 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
 
   /** 分断線を描き替える。線が変わったら、前の線を断った文を消す（変わらない操作では残す。教訓 5.12）。 */
   const redrawLine = useCallback((next: (s: KnifeState) => KnifeState) => {
-    setState((s) => {
-      const redrawn = next(s);
-      if (redrawn !== s) setMessage(null);
-      return redrawn;
-    });
+    if (next(stateRef.current) !== stateRef.current) setMessage(null);
+    setState(next);
   }, []);
 
   const placeCutPointAction = useCallback(
