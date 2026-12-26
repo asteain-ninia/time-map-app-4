@@ -574,7 +574,7 @@ function probesAround(point: WorldCoordinate): WorldCoordinate[] {
  * 丸ごとの回転数だけを引くので、緯度は触らず、経度も 1 周以内なら値が変わらない。
  * 有限でない値はそのまま返す（下流の `pointInPolygon` はどのみち当たらない）。
  */
-function foldToCanonicalTurn(point: WorldCoordinate): WorldCoordinate {
+export function foldToCanonicalTurn(point: WorldCoordinate): WorldCoordinate {
   if (!Number.isFinite(point.lon)) return point;
   const turns = Math.round(point.lon / LONGITUDE_PERIOD);
   if (turns === 0) return point;

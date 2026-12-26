@@ -43,6 +43,7 @@ import {
   resolvedVertexCarryForward,
   resolvedAggregateMoveResult,
   type AggregateMoveBlock,
+  type CarriedEdit,
 } from './map/aggregate-move';
 import { AppShell, SIDEBAR_SECTION, isEditingCommand } from './shell';
 import { buildSidebarContent } from './shell/SidebarContent';
@@ -1027,7 +1028,7 @@ export function App(): JSX.Element {
   const announceAggregateMovedRef = useRef<
     | ((
         plan: AggregateMovePlan,
-        carried: { readonly from: TimePoint; readonly to: TimePoint; readonly anchorCount: number } | null,
+        carried: CarriedEdit | null,
       ) => void)
     | null
   >(null);
@@ -1045,12 +1046,10 @@ export function App(): JSX.Element {
     else startEditProcessRef.current(binding, proposal, onFinished);
   }, []);
 
-  // 共有頂点の移動を「その年より後ろの記録へも反映した」ことを報せる口
+  // 頂点の移動・追加を「その年より後ろの記録へも反映した」ことを報せる口
   // （増分 3 の手直し 2 回目 / A1）。引き継ぎ自体は 1 回目で入れたが、**画面へ出す配線が
   // 無かった**ので、利用者から見ると「この年しか直っていない」と思い込むままだった。
-  const announceCarryForwardRef = useRef<
-    ((from: TimePoint, to: TimePoint, anchorCount: number) => void) | null
-  >(null);
+  const announceCarryForwardRef = useRef<((carried: CarriedEdit) => void) | null>(null);
 
   // The shared vertex-id minter, held behind a ref so the imperatively-created
   // edit-session port (built in `onMapMount`) can RESERVE a new vertex id for an
@@ -1517,12 +1516,9 @@ export function App(): JSX.Element {
 
   // 断りの理由を状態行の「直前の結果」へ（A5 / A6）。成功と同じ 1 つの枠に出す
   // （設計書 §H.5: 失敗も同じ場所。無反応にしない）。
-  announceCarryForwardRef.current = (
-    from: TimePoint,
-    to: TimePoint,
-    anchorCount: number,
-  ): void => {
-    announceResult(APP_STRINGS.vertexCarriedForward(formatTimePoint(from), formatTimePoint(to), anchorCount));
+  announceCarryForwardRef.current = ({ from, to, anchorCount, added }): void => {
+    const text = added === true ? APP_STRINGS.vertexAddCarriedForward : APP_STRINGS.vertexCarriedForward;
+    announceResult(text(formatTimePoint(from), formatTimePoint(to), anchorCount));
   };
 
   zoomCommandNoticeRef.current = (
@@ -3232,6 +3228,7 @@ export function App(): JSX.Element {
               drawSink={mergeDrawSink}
               mapCameraInput={mapCameraInput}
               optionBar={optionBarStore}
+              statusMessages={statusMessageStore}
               onCommitted={onMergeCommitted}
               askBeforeCommit={askBeforeToolCommit}
               onConflicts={onMergeConflicts}

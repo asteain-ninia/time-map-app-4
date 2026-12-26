@@ -7,7 +7,7 @@
 
 import { distinctAnchorTimes } from '../domain/persistence/consistency';
 import type { DomainProject, FeatureHistory } from '../domain/persistence/serialize';
-import { FEATURE_KIND, type Feature, type LeafFeature } from '../domain/feature';
+import { FEATURE_KIND, isDirectDomainLeaf, type Feature, type LeafFeature } from '../domain/feature';
 import { BOOLEAN_OP } from '../domain/geometry/boolean-ops';
 import { effectiveParentId } from '../domain/hierarchy/effective-parent';
 import type { FeatureId } from '../domain/ids';
@@ -81,7 +81,8 @@ function yearStateOf(root: DomainProject, time: TimePoint): YearState {
 /**
  * 年 `time` に居なくなった面 `lost` の土地のうち、上位領域 `parentId` の、それより前のいちばん遅い 1 枚の面の記録の中に
  * ある所が、その年のどの面にも入らずに残っているか（返す土地の決まりは `domain/promotion/return-land.ts`）。上位領域が
- * 前に 1 枚の面の記録を持たなければ、返す土地は無い。計算できなければ真。
+ * 前に 1 枚の面の記録を持たなければ、返す土地は無い。ほかの下位領域が残る年に、受け取る直轄領がちょうど 1 つ居なければ、
+ * 土地は返さない決まりなので、空いたままでよい。計算できなければ真。
  */
 function leavesGap(
   after: DomainProject,
@@ -93,6 +94,8 @@ function leavesGap(
   calendar: Calendar,
 ): boolean {
   if (lost.kind !== FEATURE_KIND.Leaf || was.childrenOf.has(lost.id)) return false;
+  const remaining = now.childrenOf.get(parentId) ?? [];
+  if (remaining.length > 0 && remaining.filter(isDirectDomainLeaf).length !== 1) return false;
   let base: WorldArea | undefined;
   for (const { anchor, start } of after.histories.find((h) => h.featureId === parentId)?.series.entries ?? []) {
     if (compare(start, time, calendar) >= 0) break;
