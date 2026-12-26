@@ -1,0 +1,187 @@
+// 極に届く分断線の、仮の線・片の下見と、確定した片（技術方針 §6.27）。仮の線の形は `drawnCut`、確定した片は画面と同じ
+// 束ねから取る。
+//
+//   npx vitest run src/ui/knife/split-pole-draft.test.tsx
+
+import { describe, expect, it } from 'vitest';
+
+import { createBasicAttributes } from '../../domain/attributes';
+import { PROCESS_STATUS } from '../../domain/consistency/index';
+import { createCoordinate, type WorldCoordinate } from '../../domain/coordinate';
+import type { LeafFeature } from '../../domain/feature';
+import { placedShortWay } from '../../domain/geo/long-edge';
+import { BOOLEAN_OP, isOk, settledIntersection } from '../../domain/geometry/boolean-ops';
+import { POINT_LOCATION } from '../../domain/geometry/predicates';
+import { resolveLeafShape } from '../../domain/hierarchy/resolve-shape';
+import { shapeCirclesWorld } from '../../domain/ring';
+import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
+import { KNIFE_PHASE, type KnifeState, assembleSplitProposal, checkSplittable, createClosedKnifeLine, createInheritanceChoiceAt, createOpenKnifeLine, executeSplit, SPLIT_CHECK_STATUS, SPLIT_REJECT, toEditProposal } from '../../domain/knife/index';
+import { combineWorldAreas } from '../../domain/world-ring/world-area-ops';
+import { sameWorldLand, worldAreaOfPlanar, worldOverlapDeg2 } from '../../domain/world-ring/world-land';
+import { developedArea, locateInWorldArea, oneTurnRings, ordinaryRing, worldAreaDeg2, type WorldArea } from '../../domain/world-ring/world-ring';
+import { buildKnifePrimitives } from '../../render/knife-batch';
+import { createLiveKnifeBinding } from '../consistency-binding';
+import type { DomainRoot } from '../consistency-context';
+import { F, issues, project, Y } from '../fixtures-vanish-shape';
+import { box, circle, face, landAt, N, oneYear, piecesAt, type LonLat } from '../fixtures-world-circling';
+import { featureByIdAt, verticesAt } from '../live-lookup';
+import { editRejectionMessage } from '../ring-hierarchy-gate';
+
+const lineOf = (at: readonly LonLat[], closed: boolean) => {
+  const points: WorldCoordinate[] = [];
+  for (const [lon, lat] of at) points.push(placedShortWay(points.at(-1), createCoordinate(lon, lat)));
+  return (closed ? createClosedKnifeLine : createOpenKnifeLine)(points);
+};
+/** 分けて確定する。分けられなければ理由。 */
+function split(root: DomainRoot, at: readonly LonLat[], closed: boolean): DomainRoot | string {
+  let n = 0;
+  const ids = {
+    nextFeatureId: () => asFeatureId(`NEW${String((n += 1))}`),
+    nextVertexId: () => asVertexId(`v-${String((n += 1))}`),
+    nextRingId: () => asRingId(`r-${String((n += 1))}`),
+  };
+  const target = featureByIdAt(root, Y(1000), F('A')) as LeafFeature;
+  const store = verticesAt(root, Y(1000));
+  const line = lineOf(at, closed);
+  const check = checkSplittable(target, store, line);
+  if (check.status !== SPLIT_CHECK_STATUS.Splittable) return check.reason;
+  const proposal = assembleSplitProposal({
+    target, store: store.byId, result: executeSplit(target, store, line)!, choice: createInheritanceChoiceAt(0),
+    nonInherited: { attributes: createBasicAttributes('新', 0, 9999), color: target.color }, ids,
+  });
+  const result = createLiveKnifeBinding({ getRoot: () => root, ...ids }).startProcess(toEditProposal(proposal, Y(1000)));
+  return result.status === PROCESS_STATUS.Committed ? result.state
+    : result.status === PROCESS_STATUS.Rejected ? editRejectionMessage(result) : result.status;
+}
+const FACES = {
+  一周の面: () => project([oneYear(face('A', circle(60, N)))]),
+  極に触れる普通の面: () => project([oneYear(face('A', { at: [[-85, 60], [-1, 58], [85, 60], [85, 90], [-1, 90], [-85, 90]] }))]),
+  極に触れない普通の面: () => project([oneYear(face('A', box(-85, 50, 85, 80)))]),
+};
+const landsOf = (root: DomainRoot): WorldArea[] => piecesAt(root, 'A').map((id) => landAt(root, id)!);
+
+function randomOf(seed: number): (count: number) => number {
+  let state = seed;
+  return (count) => {
+    state = (Math.imul(state, 1103515245) + 12345) & 0x7fffffff;
+    return Math.floor((state / 0x80000000) * count);
+  };
+}
+
+/** 地図の中・極の上・地図の外の点を混ぜた線。 */
+function randomLine(pick: (count: number) => number): LonLat[] {
+  let lon = pick(12) * 10 - 60;
+  return Array.from({ length: 3 + pick(3) }, () => {
+    lon += pick(8) * 10 - 30;
+    return [lon, pick(3) === 0 ? [90, 95, 100][pick(3)]! : 43 + pick(9) * 5] as const;
+  });
+}
+/** 線 `line` を描く途中の、仮の線。 */
+function drawnLine(root: DomainRoot, at: readonly LonLat[], closed: boolean): readonly WorldCoordinate[] {
+  const state: KnifeState = { phase: KNIFE_PHASE.DrawingCut, targetId: F('A'), line: lineOf(at, closed) };
+  const { shape } = featureByIdAt(root, Y(1000), F('A')) as LeafFeature;
+  const world = landAt(root, 'A')!;
+  const flat = resolveLeafShape(shape, verticesAt(root, Y(1000)));
+  const targetShape = shapeCirclesWorld(shape) ? { world, range: oneTurnRings(world) } : flat;
+  const [first] = buildKnifePrimitives({ state, targetShape, zoom: 0 }).filter((p) => p.kind === 'line');
+  return first!.points.map(({ lon, lat }) => createCoordinate(lon, lat));
+}
+/** 平らな多角形どうしの重なり。 */
+const overlapOf = (land: WorldArea, loop: readonly WorldCoordinate[]): WorldArea => {
+  const found = settledIntersection(developedArea(land, -180, 180), [[[...loop]]]);
+  if (!isOk(found)) throw new Error('計算できない');
+  return worldAreaOfPlanar(found.result);
+};
+
+describe.each(Object.entries(FACES))('%s を極に届く線で分ける', (name, make) => {
+  it('閉じた線の仮の囲みが、確定した片の 1 つになり、片どうしは境で合う', () => {
+    const pick = randomOf(5);
+    let committed = 0;
+    for (let i = 0; i < 300; i += 1) {
+      const at = randomLine(pick);
+      const root = make();
+      const after = split(root, at, true);
+      if (typeof after === 'string') continue;
+      committed += 1;
+      const land = landAt(root, 'A')!;
+      const drawn = drawnLine(root, at, true);
+      const inside = name === '一周の面'
+        ? combineWorldAreas(BOOLEAN_OP.Intersection, land, [{ outer: ordinaryRing(drawn), holes: [] }])
+        : { ok: true as const, area: overlapOf(land, drawn) };
+      const lands = landsOf(after);
+      expect(inside.ok && lands.some((piece) => sameWorldLand(piece, inside.area)), JSON.stringify(at)).toBe(true);
+      expect(lands.reduce((sum, piece) => sum + worldAreaDeg2(piece), 0)).toBeCloseTo(worldAreaDeg2(land), 3);
+      expect(worldOverlapDeg2(lands[0]!, lands[1]!)).toBeCloseTo(0, 3);
+      expect(issues(after)).toEqual([]);
+    }
+    expect(committed).toBeGreaterThan(150);
+  });
+
+  it('開いた線の仮の線は、確定した片の境になる', () => {
+    const pick = randomOf(9);
+    let committed = 0;
+    for (let i = 0; i < 300; i += 1) {
+      // 端が土地の中にある線は、端の側が境にならない。両端は面の外に置く。
+      const line = randomLine(pick);
+      const at = line.map(([lon, lat], k) => [lon, k > 0 && k < line.length - 1 ? lat : pick(4) === 0 ? 95 : 43] as const);
+      const root = make();
+      const after = split(root, at, false);
+      if (typeof after === 'string') continue;
+      committed += 1;
+      const lands = landsOf(after);
+      const pieceAt = (lon: number, lat: number): number =>
+        lands.findIndex((piece) => locateInWorldArea(createCoordinate(lon, lat), piece) === POINT_LOCATION.Inside);
+      const drawn = drawnLine(root, at, false);
+      drawn.slice(1).forEach((b, k) => {
+        const a = drawn[k]!;
+        if (Math.max(Math.abs(a.lat), Math.abs(b.lat)) > 90 || (a.lat === 90 && b.lat === 90) || (a.lon === b.lon && a.lat === b.lat)) return;
+        // 同じ経線を行って戻る所は、境にならない。
+        const upright = (lon: number): number => drawn.slice(1).filter((p, j) => p.lon === lon && drawn[j]!.lon === lon && p.lat !== drawn[j]!.lat).length;
+        if (a.lon === b.lon && upright(a.lon) > 1) return;
+        const length = Math.hypot(b.lon - a.lon, b.lat - a.lat);
+        for (const t of [0.03, 0.31, 0.52, 0.77, 0.97]) {
+          const side = (sign: number): number =>
+            pieceAt(a.lon + (b.lon - a.lon) * t - sign * (b.lat - a.lat) / length * 1e-4, a.lat + (b.lat - a.lat) * t + sign * (b.lon - a.lon) / length * 1e-4);
+          const [left, right] = [side(1), side(-1)];
+          if (left >= 0) expect(right, `${JSON.stringify(at)} の ${String(k)} 本目`).not.toBe(left);
+        }
+      });
+    }
+    expect(committed).toBeGreaterThan(50);
+  });
+});
+
+it('極に触れる角を読めない片ができる線は、計算できないと断る', () => {
+  const reason = split(FACES.一周の面(), [[-30, 100], [0, 73], [40, 95], [30, 48]], true);
+  expect(reason).toBe(SPLIT_REJECT.WorldCircling);
+});
+
+describe('仮の線と片の下見', () => {
+  const triangle: LonLat[] = [[10, 65], [30, 65], [20, 90]];
+  const outside: LonLat[] = [[10, 65], [30, 65], [40, 95], [0, 95]];
+  const square = [[10, 65], [30, 65], [30, 90], [10, 90]];
+  it.each([['極の上の点', triangle], ['地図の外の点', outside]])('一周の面に%sを持つ閉じた線を掛けると、両隣の頂点からまっすぐ極へ届く', (_, at) => {
+    expect(drawnLine(FACES.一周の面(), at, true).map(({ lon, lat }) => [lon, lat])).toEqual(square);
+  });
+
+  it('片の下見は、確定した片と同じ所を塗る', () => {
+    for (const make of Object.values(FACES)) {
+      for (const at of [triangle, outside]) {
+        const root = make();
+        const target = featureByIdAt(root, Y(1000), F('A')) as LeafFeature;
+        const result = executeSplit(target, verticesAt(root, Y(1000)), lineOf(at, true))!;
+        const shown = buildKnifePrimitives({
+          state: { phase: KNIFE_PHASE.ChoosingInheritor, targetId: F('A'), line: lineOf(at, true), result, selectedIndex: 0 },
+          targetShape: undefined, zoom: 1,
+        }).flatMap((p) => (p.kind === 'shape' ? [p.pieces] : []));
+        const after = split(root, at, true) as DomainRoot;
+        const rings = (area: WorldArea): string[] => area.flatMap(({ outer, holes }) => [outer, ...holes]).flatMap(({ kind, points }) => (kind === 'circling' ? [] : [keyOf(points)])).sort();
+        const small = (lists: string[][]): string[] => lists.sort((a, b) => a.join().length - b.join().length)[0]!;
+        expect(small(shown.map((pieces) => pieces.flatMap((poly) => poly.map(keyOf)).sort()))).toEqual(small(landsOf(after).map(rings).filter((r) => r.length > 0)));
+      }
+    }
+  });
+});
+/** 輪の頂点の集まり。 */
+const keyOf = (points: readonly { readonly lon: number; readonly lat: number }[]): string =>
+  points.map(({ lon, lat }) => `${String(lon)},${String(lat)}`).sort().join(' ');
