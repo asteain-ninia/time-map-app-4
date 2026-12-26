@@ -21,17 +21,17 @@ const work = vi.hoisted(() => ({ unions: 0, rejectLat: 45 }));
 vi.mock('../geometry/boolean-ops', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../geometry/boolean-ops')>();
   const { INVARIANT_VIOLATION } = await import('../geometry/invariants');
-  const union: typeof actual.union = (a, b) => {
+  const settledUnion: typeof actual.settledUnion = (a, b) => {
     work.unions += 1;
     const refused = [...a, ...b].some((piece) => piece.some((ring) => ring.some((p) => p.lat === work.rejectLat)));
-    if (!refused) return actual.union(a, b);
+    if (!refused) return actual.settledUnion(a, b);
     return {
       status: actual.BOOLEAN_OP_STATUS.Rejected,
       op: actual.BOOLEAN_OP.Union,
       violations: [{ kind: INVARIANT_VIOLATION.SelfIntersection, polygonIndex: a.length, ringIndex: b.length }],
     };
   };
-  return { ...actual, union };
+  return { ...actual, settledUnion };
 });
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090');

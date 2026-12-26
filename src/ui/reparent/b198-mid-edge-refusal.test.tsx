@@ -1,9 +1,9 @@
 // B198: 面情報の頂点が、別の面情報の辺の途中（相手の頂点の無い所）に乗っている形（T 字）のまま所属変更すると、
-// 直轄領を作れずに断られることがある。乗っている頂点は目盛りへ丸めた座標なので相手の辺からわずかに外れ、上位領域
-// から下位領域のぶんを引いた残りの面積が合わない。断りの文は、その原因（どの面情報の頂点が、どの面情報の頂点と
-// 頂点の間に乗っているか）と直し方（相手のその位置に頂点を足して共有頂点にする）を言う。
+// 直轄領を作れずに断られることがある。辺の上の点を目盛りへ丸めただけの頂点なら、直轄領を作って共有頂点にできる。
+// 頂点が目盛り 2〜3 つぶん相手から離れている形の一部は作れない。断りの文は、その原因（どの面情報の頂点が、どの面情報の
+// 頂点と頂点の間に乗っているか）と直し方（相手のその位置に頂点を足して共有頂点にする）を言う。
 //
-// 形は直接作る（王国の三角形の斜めの辺の途中に、東州の角 2 つが外から乗る）。確定は画面と同じ道（所属変更の提案
+// 形は直接作る（王国の三角形の斜めの辺の途中に、東州の角 2 つが外から乗るか、わずかに離れる）。確定は画面と同じ道（所属変更の提案
 // `buildAffiliationProposalForTargets` → 本物の束ね `createLiveAffiliationBinding`）を通す。
 //
 //   npx vitest run src/ui/reparent/b198-mid-edge-refusal.test.tsx
@@ -32,7 +32,9 @@ import { MSG_MERGE_OPERATION_NAME } from '../../domain/merge/messages';
 import { quantizeCoordinate } from '../../domain/geometry/quantize';
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../../domain/ids';
+import { buildForest } from '../../domain/hierarchy/forest';
 import { checkConsistency, type DomainProject, type FeatureHistory } from '../../domain/persistence/index';
+import { findMidEdgeContact } from '../../domain/promotion/mid-edge-contact';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
@@ -64,14 +66,25 @@ function face(id: string, name: string, corners: readonly (readonly [string, Wor
 
 const q = (lon: number, lat: number): WorldCoordinate => quantizeCoordinate({ lon, lat });
 
+/** 2 つの角が王国の外へ離れる量（度。目盛り 2〜3 つぶん）。 */
+const GAP: readonly [WorldCoordinate, WorldCoordinate] = [
+  { lon: 0, lat: 3e-7 },
+  { lon: 2e-7, lat: 1e-7 },
+];
+const NO_GAP: typeof GAP = [
+  { lon: 0, lat: 0 },
+  { lon: 0, lat: 0 },
+];
+
 /**
- * 斜めの辺 (7,0)–(0,3) の上の 2 点（辺に沿った割合 t1・t2、目盛りへ丸める）。`shared` なら王国も同じ id の頂点を
+ * 斜めの辺 (7,0)–(0,3) の上の 2 点（辺に沿った割合 t1・t2、目盛りへ丸める）から `gap` だけずらした点を角に持つ
+ * 東州と、その辺を持つ王国。`shared` なら王国も同じ id の頂点を
  * 辺の途中に持つ（共有頂点。文の言う直し方をした形）。
  */
-function tShape(t1: number, shared: boolean, tag: string): { kingdom: Face; province: Face } {
+function tShape(t1: number, shared: boolean, tag: string, gap = GAP): { kingdom: Face; province: Face } {
   const t2 = Math.min(0.97, t1 + 0.17);
-  const p1 = q(7 - 7 * t1, 3 * t1);
-  const p2 = q(7 - 7 * t2, 3 * t2);
+  const p1 = q(7 - 7 * t1 + gap[0].lon, 3 * t1 + gap[0].lat);
+  const p2 = q(7 - 7 * t2 + gap[1].lon, 3 * t2 + gap[1].lat);
   const kingdom = face('K', '王国', [
     [`k0${tag}`, q(0, 0)],
     [`k1${tag}`, q(7, 0)],
@@ -195,6 +208,21 @@ function mergeUnderKingdom(root: DomainProject, year: number, targetIds: readonl
 /** 斜めの辺に沿った 40 か所。 */
 const POSITIONS = Array.from({ length: 40 }, (_, i) => (i + 1) / 43);
 
+describe('頂点が相手の辺の上の点を目盛りへ丸めただけの所にあれば、所属変更で直轄領を作り、共有頂点にする（B641）', () => {
+  it('斜めの辺に沿ったどの位置でも確定し、不整合も、辺の途中に乗ったままの頂点も残らない', () => {
+    for (const t of POSITIONS) {
+      const { kingdom, province } = tShape(t, false, '', NO_GAP);
+      const result = reparent(project([history('K', [{ year: 1000, face: kingdom }]), history('C1', [{ year: 1000, face: province }])]), 1000);
+      expect(refusalOf(result)).toBeNull();
+      if ('proposalRefused' in result || result.status !== PROCESS_STATUS.Committed) continue;
+      expect(checkConsistency(result.state, calendar).inconsistencies).toEqual([]);
+      const features = featuresAt(result.state, 1000);
+      const direct = features.find((f): f is LeafFeature => f.kind === 'leaf' && f.id !== PROVINCE)!;
+      expect(findMidEdgeContact(direct, buildForest(features), [PROVINCE], createVertexStore(verticesAt(result.state, 1000)))).toBeUndefined();
+    }
+  });
+});
+
 describe('B198 — 頂点が相手の辺の途中に乗る形のまま所属変更すると、原因と直し方を言って断る', () => {
   it('確定の年にその形なら、断る文は「東州」の頂点が「王国」の頂点と頂点の間に乗っていると言う。共有頂点にすれば全部通る', () => {
     const refusals: string[] = [];
@@ -204,9 +232,7 @@ describe('B198 — 頂点が相手の辺の途中に乗る形のまま所属変�
       const result = reparent(project([history('K', [{ year: 1000, face: kingdom }]), history('C1', [{ year: 1000, face: province }])]), 1000);
       const refusal = refusalOf(result);
       if (refusal === null) {
-        // B409 で集合演算の出口が面積の無い細片を捨てるようになり、確定の
-        // 作り替えで面積が合わずに止まっていた形は、直轄領が正しく作れて
-        // 確定するようになった。確定した状態に不整合が無いことを固定する。
+        // 直轄領を作れた位置は確定する。確定した状態に不整合が無いことを固定する。
         if (!('proposalRefused' in result) && result.status === PROCESS_STATUS.Committed) {
           expect(checkConsistency(result.state, calendar).inconsistencies).toEqual([]);
         }
@@ -215,12 +241,11 @@ describe('B198 — 頂点が相手の辺の途中に乗る形のまま所属変�
       refusals.push(refusal);
       stages.add(refusalStageOf(result));
     }
-    // 直す前の文（面積が合わない、だけを言う）にはならない。断るのは提案の
-    // 段だけになった（確定の段は B409 の出口の直しで通るようになった）。
+    // 面積が合わない、だけを言う文にはならない。提案の段では作れ、確定の段の作り替えで断る。
     // 確定の年は画面に出ている年なので、年を言わず「○年へ行って」とも
     // 言わない（B198 の (2)）。
     expect(refusals.length).toBeGreaterThan(0);
-    expect(stages).toEqual(new Set(['proposal']));
+    expect(stages).toEqual(new Set(['commit']));
     expect(new Set(refusals)).toEqual(new Set([msgAffiliationMidEdgeVertex('東州', '王国')]));
     expect(refusals).not.toContain(MSG_AFFILIATION_REMAINDER_MISMATCH);
 
@@ -276,8 +301,8 @@ describe('B198 — 頂点が相手の辺の途中に乗る形のまま所属変�
       refusals.push(refusal);
       stages.add(refusalStageOf(result));
     }
-    // B409 の出口の直しで、断るのは提案の段だけになった（上の見本と同じ）。
-    expect(stages).toEqual(new Set(['proposal']));
+    // 断るのは確定の段（上の見本と同じ）。
+    expect(stages).toEqual(new Set(['commit']));
     expect(new Set(refusals)).toEqual(new Set([msgAffiliationMidEdgeVertex('東州', '王国')]));
   });
 
