@@ -312,7 +312,7 @@ export function useEndHere({
       // 控えは影響を承認した時点で取り直す（板の間に描き足した分も捨てる確認で聞く）。
       const before = store.getState();
       const willLoseDrawing = (live: typeof before): boolean => {
-        // B424 の残り: 追加の描きかけでは、見張りの基準（最後に選んでいた地物）へ選択が
+        // 追加の描きかけでは、見張りの基準（最後に選んでいた地物）へ選択が
         // 戻るだけなら押しのけと読まない。基準が空なら従来どおり押しのけになる。
         const displacedBySelection = selectionDisplacesDrawing(
           live.activeFeature,

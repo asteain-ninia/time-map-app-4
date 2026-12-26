@@ -67,7 +67,7 @@ export interface UseShortcutsOptions {
    */
   readonly editablePassthroughBlocked?: ReadonlySet<CommandId>;
   /**
-   * **止めている間に「効かなかった」ことを伝える口**（増分 3。現状.md B28 の第 2 の理由）。
+   * **止めている間に「効かなかった」ことを伝える口**（増分 3）。
    *
    * 止めているあいだ、割り当てのある打鍵は押しても何も起きず **理由も出ない**。増分 2 の
    * 手直しでコマンドに「断った理由を出す口」を足したが、リスナーごと降りている経路は
@@ -80,7 +80,7 @@ export interface UseShortcutsOptions {
    */
   readonly onSuspendedRefusal?: (id: CommandId, stroke: ToolKeyStroke) => void;
   /**
-   * **つまみに焦点があって止めた打鍵の理由を伝える口**（B404 の残り）。
+   * **つまみに焦点があって止めた打鍵の理由を伝える口**。
    *
    * 時間軸以外のつまみ（不透明度・深さ・表示・設定・経度シフト）に焦点がある間、
    * 割り当てのある打鍵は背後の地物を守るために止めるのが決まりだが、理由が
@@ -145,7 +145,7 @@ export function useShortcuts(options: UseShortcutsOptions): void {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
       const chord = keyChordFromEvent(e);
-      // **止めた打鍵の理由を言うか**（B141 / B404 の残り）。止めていなくても効かない
+      // **止めた打鍵の理由を言うか**（B141）。止めていなくても効かない
       // 打鍵（地図に焦点が無いときの `U`）には断りを出さない。押しっぱなしの
       // 繰り返しでは同じ断りを書き直さない。ほかの部品が既に受けた打鍵
       // （一覧の行の F2 など、preventDefault だけして流れてくるもの）は断らない
@@ -215,7 +215,7 @@ export function useShortcuts(options: UseShortcutsOptions): void {
               PRISTINE_EDITABLE_PASSTHROUGH.has(id) &&
               editablePassthroughBlocked?.has(id) !== true));
         if (!allowed) {
-          // つまみは打鍵を自分では受けないので、止めた理由を言う（B404 の残り）。
+          // つまみは打鍵を自分では受けないので、止めた理由を言う。
           // 文字の欄は文字編集が受けているので黙る。ただし戻す文字の無い Ctrl+Z・Ctrl+Y は、板やダイアログが
           // 止めている間ならその理由を言う。
           if (id !== undefined && (isShortcutBlockingSlider(editableTarget) || (historyField !== null && suspended))) {

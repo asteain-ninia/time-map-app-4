@@ -346,7 +346,7 @@ export interface SessionStoreState<S> {
    */
   readonly undoRedoNonce: number;
   /**
-   * ファイルの読み込みが動いているか（`docs/現状.md` の B120 の直し）。真の間は書類を変える操作を断る。
+   * ファイルの読み込みが動いているか（`docs/実装済み.md` の B120 の直し）。真の間は書類を変える操作を断る。
    * 反映の出口（{@link SessionStoreActions.reflectLoadedProject}）で同じ書き込みの中で偽に戻るので、
    * 反映のあとに走る処理は断られない。やめた・失敗したときは `FileOpsController` が戻す。
    */

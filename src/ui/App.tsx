@@ -736,11 +736,11 @@ export function App(): JSX.Element {
   const statusMessageStore = statusMessageStoreRef.current;
   // E2E 専用の合成データ投入口。状態行を消してから反映するため、状態行の置き場と一緒に渡す（B223）。
   useAppE2eHarness(store, statusMessageStore);
-  // 読むだけで止めた編集の打鍵の断り（B407 の残り）。元に戻す・この年に歴史の錨を作成は
+  // 読むだけで止めた編集の打鍵の断り。元に戻す・この年に歴史の錨を作成は
   // それぞれの文を持つので、文を持たない Delete・F2・Shift+F がこの共通の文を使う。
   // 止めた打鍵は何も変えていないので、直前の結果のボタンは残す。
-  // 鍵を開けたら、読むだけの断りの文は役目を終えるので残さない（B407 の残り。
-  // 結果の行は時間で消さない決まりだが、もう当てはまらない断りは別である）。
+  // 鍵を開けたら、読むだけの断りの文は役目を終えるので残さない
+  // （結果の行は時間で消さない決まりだが、もう当てはまらない断りは別である）。
   // ボタン付きでも同じ（付くボタンは測量の線の［戻す］だけで、鍵を開けるとその覚えも捨てられる）。
   // 測量の線そのものの文（「横の［戻す］で戻せます」等）は見張りが差し替えるので触らない。
   useEffect(
@@ -1361,6 +1361,8 @@ export function App(): JSX.Element {
   const propertyDraftStatusRef = useRef<PropertyDraftStatusStore | null>(null);
   propertyDraftStatusRef.current ??= new PropertyDraftStatusStore();
   const propertyDraftStatus = propertyDraftStatusRef.current;
+  // 名前などの欄か、選んだ地物の未確定の変更がある間は、最初の案内を出さない（［保存］を隠すため。B740）。
+  const guideYieldsTo = useMemo(() => [addDraftStore, propertyDraftStatus], [addDraftStore, propertyDraftStatus]);
   // 一覧のその場編集の打ちかけも、文書の入れ替え前の確認に入れる
   // （所有者の決まり 2026-12-20）。一覧とファイル操作で同じ 1 つを共有する。
   const ledgerDraftStatusRef = useRef<LedgerDraftStatusStore | null>(null);
@@ -3500,7 +3502,7 @@ export function App(): JSX.Element {
         overlay={
           <>
             {/* 初回起動のガイド 4 枚（FR-118 / 設計書 §H.3。増分 6）。地図には重ねない。 */}
-            <FirstRunGuide<DomainRoot> store={store} />
+            <FirstRunGuide<DomainRoot> store={store} pendingInputs={guideYieldsTo} />
             {/* Observability marker (回帰観点 E2E): mirrors the live selection truth
                 (store.selection.activeFeature) so a regression test can assert the
                 inheritor stays selected after a split (教訓 5.11). Hidden; it holds

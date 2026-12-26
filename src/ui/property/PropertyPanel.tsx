@@ -521,7 +521,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   );
 
   /**
-   * 上位領域（親）の表示名（現状.md B27 / 設計書 §C.6）。**引けないときは `undefined`**
+   * 上位領域（親）の表示名（`docs/実装済み.md` の B27 / 設計書 §C.6）。**引けないときは `undefined`**
    * にして行ごと出さない ―― 値を捏造しない（honest absence）。
    */
   const parentName = useMemo<string | null | undefined>(() => {
