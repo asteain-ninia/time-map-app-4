@@ -15,7 +15,7 @@ import {
   subtractIntervals,
   type TimeInterval,
 } from '../../domain/affiliation/series-intervals';
-import { FEATURE_KIND, isTopLevelByUser, type Feature } from '../../domain/feature';
+import { FEATURE_KIND, type Feature } from '../../domain/feature';
 import { directDomainReading, existenceIndexOf, existenceIntervals, recordedChildrenWithin } from '../../domain/hierarchy/existence';
 import type { FeatureId } from '../../domain/ids';
 import type { FeatureHistory } from '../../domain/persistence/serialize';
@@ -151,7 +151,7 @@ export function buildUnendConfirmation(args: {
     for (const childId of children) {
       const own = previewHistories.find((h) => h.featureId === childId);
       const sources = own !== undefined ? [own] : previewHistories;
-      const segments: { interval: TimeInterval; parentId: FeatureId | undefined; marked: boolean }[] = [];
+      const segments: { interval: TimeInterval; parentId: FeatureId | undefined }[] = [];
       for (const history of sources) {
         const childEntries = history.series.entries;
         childEntries.forEach((childEntry, i) => {
@@ -162,7 +162,7 @@ export function buildUnendConfirmation(args: {
             end: effectiveEnd(childEntries, i, calendar),
           };
           for (const interval of intersectIntervals([span], [extended], calendar)) {
-            segments.push({ interval, parentId: child.parentId, marked: isTopLevelByUser(child) });
+            segments.push({ interval, parentId: child.parentId });
           }
         });
       }
@@ -174,7 +174,6 @@ export function buildUnendConfirmation(args: {
         if (
           last !== undefined &&
           last.parentId === segment.parentId &&
-          last.marked === segment.marked &&
           last.interval.end !== null &&
           compare(last.interval.end, segment.interval.start, calendar) >= 0
         ) {
