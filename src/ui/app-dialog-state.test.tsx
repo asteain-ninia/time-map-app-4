@@ -1334,8 +1334,10 @@ describe('プロパティを入れている間の、編集メニューの「元�
     act(() => {
       fireEvent.change(document.querySelector('[data-testid="add-name"]')!, { target: { value: name } });
     });
+    const before = app.store.getState().domain;
     await app.click('add-save');
-    await wait();
+    await waitFor(() => expect(app.store.getState().domain).not.toBe(before), { timeout: 5000 });
+    await app.flush();
   };
   /** ビーを経度 `lon` の縦の線で切って、プロパティの入力まで進める。 */
   const cutAt = async (app: AppBench, lon: number): Promise<void> => {
