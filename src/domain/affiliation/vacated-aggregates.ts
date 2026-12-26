@@ -42,11 +42,18 @@ export function settleVacatedAggregates(
   calendar: Calendar,
 ): readonly FeatureHistory[] {
   if (before === after || keepsRecordedPresence(before, after, calendar)) return after;
+  return scrubReferencesToVanished(before, dropVacatedRecords(before, after, calendar), calendar);
+}
+
+/** {@link settleVacatedAggregates} の、記録を落とす所まで（落とした地物を指す所属は残る）。押す前の予告が、落ちる記録を数えるのに使う。 */
+export function dropVacatedRecords(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+  calendar: Calendar,
+): readonly FeatureHistory[] {
   const candidates = withAncestors(existenceIndexOf(before, calendar), changedHistoryIds(before, after));
   const kept = keepReleasedDirectDomains(before, after, calendar);
-  return scrubReferencesToVanished(
-    before, dropVacatedAggregates(before, dropVacatedDirectDomains(before, kept, calendar), candidates, calendar), calendar,
-  );
+  return dropVacatedAggregates(before, dropVacatedDirectDomains(before, kept, calendar), candidates, calendar);
 }
 
 /**

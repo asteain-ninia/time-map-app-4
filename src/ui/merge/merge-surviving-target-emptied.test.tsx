@@ -34,7 +34,7 @@ import type { DomainRoot } from '../consistency-context';
 import { createLiveIntervalBinding } from '../consistency-interval-binding';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { buildEndHereIntent, endHereTargetOf } from '../property/interval-edit';
-import { REPARENT_STRINGS, REPARENT_TEXT } from '../reparent/strings';
+import { REPARENT_STRINGS } from '../reparent/strings';
 
 import { mergeEmptiedNotice } from './merge-emptied-notice';
 
@@ -163,7 +163,8 @@ describe('混在の合体（結合）で続く結ぶ対象が、後の年に、�
     (fate) => {
       const { root } = world(fate);
       expect(notice(root)).toEqual([
-        REPARENT_STRINGS.previewEmptiedLater(['leaf-T', 'X'].join(REPARENT_TEXT.nameSeparator), '2500年'),
+        REPARENT_STRINGS.previewNowhere('X', true),
+        REPARENT_STRINGS.previewEmptiedLater('leaf-T', '2500年'),
       ]);
     },
   );

@@ -58,6 +58,9 @@ import { plannedLaterEvents, recordedLaterEvents, type RecordedLaterEvents } fro
 import { planMergeLaterEvents } from './later-events';
 import { MergeParentCycleError } from './parent-cycle-refusal';
 import { planMergeLater, planMergeTargetFates } from './later-anchors';
+import { NOWHERE_RECORD } from '../affiliation/emptied-parents';
+import { aggregatesGoneBetween } from '../affiliation/interval-edit';
+import { settleVacatedAggregates } from '../affiliation/vacated-aggregates';
 import { planMergeEmptiedParents } from './moved-records';
 import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal, type MergeProposal } from './proposal';
 
@@ -356,7 +359,7 @@ const hierarchyIssues = (root: DomainProject): string[] => [
 ];
 
 /** 予告の検査で見た例の数（`emptied` は、存在しなくなる上位領域があった例、`later` は、そのうち後の年にだけ存在しなくなるもの）。 */
-const noticed = { emptied: 0, later: 0, changed: 0, asLeaf: 0, ended: 0, end: 0, returns: 0, nothing: 0 };
+const noticed = { emptied: 0, removed: 0, kept: 0, later: 0, changed: 0, asLeaf: 0, ended: 0, end: 0, returns: 0, nothing: 0 };
 function countNoticed({ events, end, returns }: RecordedLaterEvents): void {
   if (events.some((e) => e.changed.some((c) => !c.endsWith('~')))) noticed.changed += 1;
   if (events.some((e) => e.changed.some((c) => c.endsWith('~')))) noticed.asLeaf += 1;
@@ -474,6 +477,17 @@ function violationsOf(seed: number): readonly string[] | null {
     JSON.stringify(items.map(([id, ivs]) => `${String(id)}:${ivs.map((iv) => `${String(iv.start.year)}-${iv.end === null ? '' : String(iv.end.year)}`).join(',')}`).sort());
   const saidLines = lines(said.map((p) => [p.featureId, p.lost]));
   const lostLines = lines(lost.map((c) => [c.featureId, c.lost.map((l) => l.interval)]));
+  // どの年にも存在しなくなる上位領域と、その記録が残るか（B576）。画面の確定は、この後にどの確定にも通る片付けを当てる。
+  const nowhereSaid = said.flatMap((p) => (p.nowhere === undefined ? [] : [`${String(p.featureId)}:${p.nowhere}`])).sort();
+  const nowhereDone = aggregatesGoneBetween(before.histories, settleVacatedAggregates(before.histories, after.histories, CAL), null, CAL)
+    .filter((c) => !deleted.has(String(c.featureId)))
+    .map((c) => `${String(c.featureId)}:${c.whole ? NOWHERE_RECORD.Removed : NOWHERE_RECORD.Kept}`)
+    .sort();
+  if (JSON.stringify(nowhereSaid) !== JSON.stringify(nowhereDone)) {
+    out.push(`どの年にも存在しなくなる上位領域の予告 ${JSON.stringify(nowhereSaid)} が、確定した記録 ${JSON.stringify(nowhereDone)} と違う`);
+  }
+  if (said.some((p) => p.nowhere === NOWHERE_RECORD.Removed)) noticed.removed += 1;
+  if (said.some((p) => p.nowhere === NOWHERE_RECORD.Kept)) noticed.kept += 1;
   if (said.length > 0) noticed.emptied += 1;
   if (said.some((p) => !p.emptiedAtStart)) noticed.later += 1;
   if (saidLines !== lostLines) out.push(`存在しなくなる上位領域の予告 ${saidLines} が、確定した記録 ${lostLines} と違う`);
@@ -521,7 +535,7 @@ describe('合体（結合）: 消える地物を上位領域に指す記録は�
     expect(checked).toBeGreaterThan(300);
     // 主体の終わりと、結果地物の終わりが、実際に出ている。
     // 直轄領の形の変化と主体の戻りは、この世界では少ない（`ui/merge/merge-result-direct-domain.property.test.tsx` が見る）。
-    for (const count of [noticed.ended, noticed.nothing, noticed.emptied, noticed.later]) expect(count).toBeGreaterThan(20);
+    for (const count of [noticed.ended, noticed.nothing, noticed.emptied, noticed.removed, noticed.later]) expect(count).toBeGreaterThan(20);
     expect(noticed.end).toBeGreaterThan(0);
   });
 });

@@ -5,7 +5,7 @@
 // 前の記録に当てる。存在しなくなる集約地物は、その計画どおりに所属を差し替えた記録との存在の差から数える
 // （`domain/affiliation/emptied-parents.ts` の `planEmptiedParents`。教訓 5.26 / 5.29）。ここは文にするだけ。純粋。
 
-import { planEmptiedParents, type EmptiedParentPlan } from '../../domain/affiliation/emptied-parents';
+import { NOWHERE_RECORD, planEmptiedParents, type EmptiedParentPlan } from '../../domain/affiliation/emptied-parents';
 import {
   createdAggregateEndsAt,
   existingDestinationOf,
@@ -23,9 +23,23 @@ import type { FeatureHistory } from '../../domain/persistence/serialize';
 import type { Calendar } from '../../domain/time/calendar';
 import { compare } from '../../domain/time/normalized';
 import type { TimePoint } from '../../domain/time/time-point';
-import { formatThatTime, formatTimePoint } from '../timeline/time-display';
+import { formatThatTime, formatThisTime, formatTimePoint } from '../timeline/time-display';
 
 import { REPARENT_STRINGS, REPARENT_TEXT } from './strings';
+
+/** 予告の文で地物を呼ぶ名前（その地物が存在しなくなる・再び存在する年を渡す）。 */
+type NameInYear = (id: FeatureId, year: TimePoint) => string;
+
+function nameInYearOf(histories: readonly FeatureHistory[], features: readonly Feature[], calendar: Calendar): NameInYear {
+  const latest = lazyLatestNames(histories, calendar);
+  return (id, year) => {
+    const feature = features.find((f) => f.id === id);
+    // 見ている年に居る地物は、その年の呼び方（名前が無ければ id）だけで呼ぶ（仮決定 74）。
+    // 消える年・再び現れる年の名前へ進まない。記録から引くのは見ている年に居ない地物だけ。
+    if (feature !== undefined) return featureDisplayName(feature);
+    return featureDisplayNameIn(histories, id, year, calendar, latest) ?? idToString(id);
+  };
+}
 
 /** 記録の最新の名前の表を、要るときに 1 回だけ作って使い回す（描くたびに全記録をなめない）。 */
 function lazyLatestNames(
@@ -136,14 +150,77 @@ export function reparentCycleNotice(
   return msgAffiliationParentCycle(formatTimePoint(cycle.at), nameOf(cycle.targetId), nameOf(destinationId));
 }
 
+/** 下位領域を全て失って、どの年にも存在しなくなる集約地物の文（記録が無くなるもの、記録が残るものの順。無ければ空。B576）。 */
+export function nowhereLines(
+  histories: readonly FeatureHistory[],
+  plans: readonly EmptiedParentPlan[],
+  features: readonly Feature[],
+  calendar: Calendar,
+): readonly string[] {
+  const nameOf = nameInYearOf(histories, features, calendar);
+  return [NOWHERE_RECORD.Removed, NOWHERE_RECORD.Kept].flatMap((record) => {
+    const names = plans.flatMap((p) => (p.nowhere === record ? [nameOf(p.featureId, p.lost[0]!.start)] : []));
+    return names.length === 0
+      ? []
+      : [REPARENT_STRINGS.previewNowhere([...new Set(names)].join(REPARENT_TEXT.nameSeparator), record === NOWHERE_RECORD.Removed)];
+  });
+}
+
+/**
+ * 下位領域を全て失う集約地物の予告の全部（合体（結合）と、形を無くす確定）。確定の年から存在しなくなるもの、どの年にも
+ * 存在しなくなるもの（{@link nowhereLines}）、後の年に存在しなくなる・再び存在するもの（{@link emptiedParentLines}）の順。
+ */
+export function emptiedNoticeLines(
+  histories: readonly FeatureHistory[],
+  plans: readonly EmptiedParentPlan[],
+  features: readonly Feature[],
+  at: TimePoint,
+  calendar: Calendar,
+): readonly string[] {
+  const now = plans.flatMap((plan) =>
+    plan.emptiedAtStart && plan.nowhere === undefined
+      ? features.filter((f) => f.id === plan.featureId).map(featureDisplayName)
+      : [],
+  );
+  return [
+    ...(now.length === 0 ? [] : [REPARENT_STRINGS.previewAutoRemoved(now.join(REPARENT_TEXT.nameSeparator), formatThisTime(at))]),
+    ...nowhereLines(histories, plans, features, calendar),
+    ...emptiedParentLines(histories, plans, features, at, calendar),
+  ];
+}
+
+/** 所属変更でどの年にも存在しなくなる集約地物（{@link reparentNowhereNotice}）。 */
+export interface ReparentNowhereNotice {
+  /** その集約地物。確定の年から存在しなくなる文では言わない。 */
+  readonly ids: ReadonlySet<FeatureId>;
+  readonly lines: readonly string[];
+}
+
+/** `at` に `targetIds` を `destination` へ移すと、どの年にも存在しなくなる集約地物と、その文（B576）。引数は {@link reparentCarryNotice} と同じ。 */
+export function reparentNowhereNotice(
+  histories: readonly FeatureHistory[],
+  features: readonly Feature[],
+  targetIds: readonly FeatureId[],
+  destination: CarryDestination,
+  at: TimePoint,
+  calendar: Calendar,
+  carryAcrossAbsence?: CarryAcrossAbsence,
+): ReparentNowhereNotice {
+  const carry = planParentCarry(histories, targetIds, destination, at, calendar, undefined, {
+    ...(carryAcrossAbsence === undefined ? {} : { carryAcrossAbsence }),
+  });
+  const plans = planEmptiedParents(histories, carry, destination, at, calendar).filter((p) => p.nowhere !== undefined);
+  return { ids: new Set(plans.map((p) => p.featureId)), lines: nowhereLines(histories, plans, features, calendar) };
+}
+
 /**
  * 下位領域を全て失う集約地物が、後の年に存在しなくなる・再び現れることを言う文（年と種類ごとに 1 文。古い順）。
  * `plans` は、確定の前後の存在の差から作った計画（所属変更の `planEmptiedParents`・合体（結合）の
  * `planMergeEmptiedParents`・形を無くす確定の `emptiedPlansAfterVanish`）。`features` は確定の年の地物
  * （名前を引く）、`at` は確定の年。
  *
- * 確定の年に存在しなくなること自体は呼び手が別の文で言う（所属変更・結ぶの板、形を無くす確認の同じ文）ので、
- * ここでは言わない。言うのは、確定の年には消えず後の年に消えるもの（B242。消える上位領域の
+ * 確定の年に存在しなくなること（所属変更の板と {@link emptiedNoticeLines}）と、どの年にも存在しなくなること
+ * （{@link nowhereLines}）は別の文で言うので、ここでは言わない。言うのは、確定の年には消えず後の年に消えるもの（B242。消える上位領域の
  * そのまた上位領域が、後の年の途中だけ下位領域を全て失う形）、一度戻ってまた消えるもの、再び現れる年
  * （区間が複数あればそのたび。B339）。
  */
@@ -157,6 +234,7 @@ export function emptiedParentLines(
   type Kind = 'later' | 'again' | 'returns';
   const events: { readonly featureId: FeatureId; readonly at: TimePoint; readonly kind: Kind }[] = [];
   for (const p of plans) {
+    if (p.nowhere !== undefined) continue;
     let disappeared = false;
     let previous = at;
     for (const iv of p.lost) {
@@ -172,14 +250,7 @@ export function emptiedParentLines(
     }
     for (const back of p.returns) events.push({ featureId: p.featureId, at: back, kind: 'returns' });
   }
-  const latest = lazyLatestNames(histories, calendar);
-  const nameOf = (id: FeatureId, year: TimePoint): string => {
-    const feature = features.find((f) => f.id === id);
-    // 見ている年に居る地物は、その年の呼び方（名前が無ければ id）だけで呼ぶ（仮決定 74）。
-    // 消える年・再び現れる年の名前へ進まない。記録から引くのは見ている年に居ない地物だけ。
-    if (feature !== undefined) return featureDisplayName(feature);
-    return featureDisplayNameIn(histories, id, year, calendar, latest) ?? idToString(id);
-  };
+  const nameOf = nameInYearOf(histories, features, calendar);
   const kindOrder: Record<Kind, number> = { later: 0, again: 1, returns: 2 };
   const sorted = [...events].sort(
     (a, b) => compare(a.at, b.at, calendar) || kindOrder[a.kind] - kindOrder[b.kind],

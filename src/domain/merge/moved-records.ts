@@ -11,14 +11,14 @@ import { createAnchorEntry } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { dissolvedStayAt, releaseDissolvedAt } from '../affiliation/dissolved-direct-domain';
 import { cutDormantRecordsOfMoved } from '../affiliation/direct-domain-records';
-import { emptiedPlansOfChanges, recordsWithMovedParents, type EmptiedParentPlan } from '../affiliation/emptied-parents';
+import { emptiedPlansBetween, recordsWithMovedParents, type EmptiedParentPlan } from '../affiliation/emptied-parents';
 import { repointParentWithin } from '../affiliation/interval-edit';
 import { applyParentCarry } from '../affiliation/parent-carry';
-import { cutSeries, insideAny, intersectIntervals, mergeIntervals, type TimeInterval } from '../affiliation/series-intervals';
-import { withAncestors } from '../affiliation/vacated-aggregates';
+import { cutSeries, insideAny, intersectIntervals, mergeIntervals, subtractIntervals, type TimeInterval } from '../affiliation/series-intervals';
+import { dropVacatedAggregates, withAncestors } from '../affiliation/vacated-aggregates';
 import { seriesCarriesOwner } from '../editing/ownerless-history';
 import { createAggregateFeature, createLeafFeature, FEATURE_KIND, type Feature } from '../feature';
-import { existenceDiff, existenceIndexOf } from '../hierarchy/existence';
+import { aggregateRecordIntervals, existenceIndexOf, existenceIntervals } from '../hierarchy/existence';
 import { asAnchorId, asFeatureId, type FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import { createShape } from '../ring';
@@ -114,6 +114,32 @@ function cutMergeEndingTargets(
   return out;
 }
 
+/**
+ * 合体で下位領域を失って、どの年にも存在しなくなった上位領域（その上も）を、記録ごと落とす（B381。所属変更と同じ 1 本）。
+ * 確定の前に、記録の全部の年に存在していたものは、存在しなかった年の直轄領の記録に指されていても落とす（残すと、どの年にも
+ * 存在しない国の記録を保存の前の確認が指摘する）。確定の前から存在しない年の記録も持つものは、指されていれば残す（B381）。
+ * 確定（`editing/apply-merge-proposal.ts`）と予告（{@link planMergeEmptiedParents}）が使う。
+ */
+export function dropParentsVacatedByMerge(
+  before: readonly FeatureHistory[],
+  histories: readonly FeatureHistory[],
+  targetIds: readonly FeatureId[],
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  const was = existenceIndexOf(before, calendar);
+  const now = existenceIndexOf(histories, calendar);
+  const candidates = withAncestors(was, targetIds);
+  const alwaysExisted = [...candidates].filter(
+    (id) => subtractIntervals(aggregateRecordIntervals(now, id), existenceIntervals(was, id), calendar).length === 0,
+  );
+  return dropVacatedAggregates(
+    before,
+    dropVacatedAggregates(before, histories, alwaysExisted, calendar, { releaseDirectDomains: true }),
+    candidates,
+    calendar,
+  );
+}
+
 const PREVIEW_RESULT_ID = asFeatureId('merge-notice-result');
 const PREVIEW_LAND_ID = asFeatureId('merge-notice-result-land');
 
@@ -142,7 +168,10 @@ export function planMergeEmptiedParents(
       after, [PREVIEW_RESULT_ID], move.gainingId, undefined, [{ start: moved.gainingReturnsAt, end: null }], calendar,
     );
   }
-  return emptiedPlansOfChanges(existenceDiff(index, existenceIndexOf(after, calendar), watched), at, calendar);
+  return emptiedPlansBetween(histories, after, watched, at, calendar, {
+    index,
+    drop: (predicted) => dropParentsVacatedByMerge(moved.before, predicted, move.targetIds, calendar),
+  });
 }
 
 /**
