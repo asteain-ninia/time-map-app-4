@@ -281,11 +281,29 @@ export async function featureIdInLedger(ctx: ScenarioContext, name: string): Pro
 /**
  * 穴あけ: 道具の［⊙ 穴あけ］を押し、面を選び（手順 2/3 になる）、輪の点を打って［穴あけを確定］を押す。
  * 新しい地物の名前と種別は続けて {@link nameNewFeature} で入れる。
+ *
+ * 輪の点は、近くにある面の頂点へ吸着する。外周の頂点のすぐ内側に点を置く輪では、`labels.snapOff` を渡して、点を打つ前に
+ * ［吸着］の［吸着する］のチェックを外す。
  */
-export async function drillHole(ctx: ScenarioContext, pick: WorldPos, points: readonly WorldPos[], labels: { readonly pick: string; readonly points: string }): Promise<void> {
+export async function drillHole(
+  ctx: ScenarioContext,
+  pick: WorldPos,
+  points: readonly WorldPos[],
+  labels: { readonly pick: string; readonly points: string; readonly snapOff?: string },
+): Promise<void> {
   await pickTool(ctx, 'edit.drill', { label: '穴あけの道具' });
   await ctx.click(await ctx.mapPoint(pick), { label: labels.pick });
   await expect(ctx.page.getByTestId('option-bar-stage')).toHaveText('手順 2/3');
+  if (labels.snapOff !== undefined) {
+    const snapButton = ctx.page.getByTestId('option-snap-button');
+    const enabled = ctx.page.getByTestId('snap-enabled');
+    await ctx.click(snapButton, { label: labels.snapOff });
+    await ctx.click(enabled);
+    await expect(enabled).not.toBeChecked();
+    await ctx.pause(800);
+    await ctx.click(snapButton);
+    await expect(enabled).toBeHidden();
+  }
   await clickMapPoints(ctx, points, labels.points);
   await ctx.pause(600);
   await ctx.click(ctx.page.getByTestId('drill-confirm'), { label: '穴あけを確定' });

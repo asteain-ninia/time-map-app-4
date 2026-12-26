@@ -200,11 +200,8 @@ scene('頂点 1 個で緯度の円にする', [], async (page) => {
 scene('極まで届く国境線を描く', [COUNTRY_A], async (page) => {
   await page.getByTestId('tool-add.area').click();
   for (const point of COAST.slice(5, 8)) await clickAt(page, point);
-  await page.getByTestId('option-snap-button').click();
-  await page.getByTestId('add-grid-snap').check();
-  await page.getByTestId('option-snap-button').click();
-  await expect(page.getByTestId('option-snap-panel')).toBeHidden();
-  await clickAt(page, [10, -87]);
+  // 地図の下端のすぐ近くは、南極と読まれる。
+  await clickAt(page, [10, -89]);
   await expect(page.getByTestId('add-vertex-count')).toHaveText('4');
   // 地図の外の余白へ離すと、カーソルを追う辺が極まで描かれる。右サイドバーへ離す。
   await page.mouse.move(1140, 480);
