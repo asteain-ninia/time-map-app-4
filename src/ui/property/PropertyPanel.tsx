@@ -289,6 +289,8 @@ interface DraftOrigin {
   readonly keepDraftIfRefused?: boolean | undefined;
   /** 返事の時点で確認する。偽なら入力を残し、続ける手も走らせない。 */
   readonly validateBeforeDiscard?: (() => boolean) | undefined;
+  /** ［元の場所に戻る］と答えたときに走らせる手。 */
+  readonly onKept?: (() => void) | undefined;
 }
 
 function propertyEditorAnchorId(
@@ -1040,6 +1042,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
         then: proceed,
         keepDraftIfRefused: options?.keepDraftIfRefused,
         validateBeforeDiscard: options?.validateBeforeDiscard,
+        onKept: options?.onKept,
       });
     }
     return true;
@@ -1090,6 +1093,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   const returnToDraftOrigin = useCallback(() => {
     const origin = pendingDiscard;
     setPendingDiscard(null);
+    origin?.onKept?.();
     if (origin === null || origin.projectLoadNonce !== projectLoadNonce) return;
     setResuming(origin);
     if (returnTime === undefined || origin.deselectApproval !== undefined) return;

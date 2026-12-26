@@ -1785,7 +1785,7 @@ export function App(): JSX.Element {
     () => createDraftVanishGuard({ store, propertyDraftStatus, statusMessageStore, calendar }),
     [store, propertyDraftStatus, statusMessageStore, calendar],
   );
-  /** 結合・所属変更の確定を、入力している地物が居なくなるなら記録の前に止める（B655）。 */
+  /** 重なりの無い確定を、入力している地物が居なくなるなら記録の前に止める（B655・B737）。 */
   const askBeforeToolCommit = useCallback(
     (result: ProcessResult<DomainRoot>, commit: () => void): boolean =>
       result.status === PROCESS_STATUS.Committed && askBeforeDraftOwnerVanishes(result.state, () => {
@@ -2040,8 +2040,11 @@ export function App(): JSX.Element {
         startProcess: (proposal, onFinished) => startEditProcess(vertexDeleteBinding, proposal, onFinished),
         // fr100: the vertex-delete proposal anchors at getTime() = currentTime, read
         // in the SAME synchronous run — the commit time IS the current time here.
-        recordCommit: (result, preference) =>
-          recordCommit(result, preference, store.getState().currentTime),
+        recordCommit: (result, preference) => {
+          const commit = () => { recordCommit(result, preference, store.getState().currentTime); };
+          // 形として成り立たず地物が居なくなる削除は、その地物に入力があれば記録の前に聞く（B737）。
+          if (!askBeforeToolCommit(result, commit)) commit();
+        },
         openConflict: (result, proposal, preference, clearVertexOwner, carriedIn) => {
           if (result.status !== PROCESS_STATUS.ConflictsPending) return;
           setConflictState({
@@ -2118,7 +2121,7 @@ export function App(): JSX.Element {
           ),
       });
     },
-    [store, recordCommit, startEditProcess, vertexDeleteBinding, featureNameOf, commitFeatureDelete, propertyDraftStatus, calendar, statusMessageStore, announceResult],
+    [store, recordCommit, askBeforeToolCommit, startEditProcess, vertexDeleteBinding, featureNameOf, commitFeatureDelete, propertyDraftStatus, calendar, statusMessageStore, announceResult],
   );
 
   /**
@@ -2661,6 +2664,11 @@ export function App(): JSX.Element {
     announceAfterResult,
     readCamera,
   });
+  /** 最後の外周を削除して地物が居なくなるときも、その地物に入力があれば記録の前に聞く（B737）。 */
+  const commitRingEdit = useCallback<typeof onRingEditCommitted>((result, snapshot) => {
+    const commit = () => { onRingEditCommitted(result, snapshot); };
+    if (!askBeforeToolCommit(result, commit)) commit();
+  }, [askBeforeToolCommit, onRingEditCommitted]);
 
   // U35 — the conflict-resolution modal seam. When add / knife confirmation pauses
   // (ConflictsPending) the controller's onConflicts hands us the pending result +
@@ -3421,7 +3429,7 @@ export function App(): JSX.Element {
               onSnapPopoverOpenChange={popoverOpenChange('snap')}
               drawSink={ringEditDrawSink}
               mapCameraInput={mapCameraInput}
-              onCommitted={onRingEditCommitted}
+              onCommitted={commitRingEdit}
               onConflicts={onRingEditConflicts}
               onDrawingChange={onRingDrawingChange}
               onUndoPointChange={setRingHasUndoPoint}

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// B555・B655: 右サイドバーに未確定の変更がある地物が、元に戻す・やり直す・結合・所属変更で表示中の年に存在しなく
-// なるときは、記録を変える前に確認を出す。［元の場所に戻る］なら、記録・入力・履歴・ツールの対象のどれも変わらない。
+// B555・B655・B737: 右サイドバーに未確定の変更がある地物が、元に戻す・やり直す・結合・所属変更・面の追加・移動・頂点や
+// 外周の削除で表示中の年に存在しなくなるときは、記録を変える前に確認を出す。［元の場所に戻る］なら、記録・入力・履歴・ツールの対象のどれも変わらない。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
@@ -178,11 +178,13 @@ async function confirmMerge(app: AppBench): Promise<void> {
   await app.click('merge-confirm');
   await app.click('merge-options-confirm');
 }
-async function resolve(app: AppBench): Promise<void> {
+/** 重なりを全部答える。`loser` を渡すと、名前がそれでない側を残す。 */
+async function resolve(app: AppBench, loser?: string): Promise<void> {
   await waitFor(() => expect(app.has('conflict-dialog')).toBe(true));
   const inputs = [...document.querySelectorAll<HTMLInputElement>('[data-testid="conflict-dialog"] input[data-testid^="policy-"]')];
   for (const name of new Set(inputs.map((input) => input.name))) {
-    act(() => { fireEvent.click(inputs.find((input) => input.name === name)!); });
+    act(() => { fireEvent.click(inputs.find((input) => input.name === name &&
+      (loser === undefined || input.closest('label')?.textContent?.includes(loser) === false))!); });
   }
   await app.flush();
   await app.click('conflict-apply');
@@ -239,5 +241,96 @@ describe('B655: 所属変更で、対象でない上位領域に入力があり�
     expect(featureByIdAt(root(app), timePointYear(YEAR), fid('x'))?.parentId).toBe(fid('q'));
     expect(app.text('app-can-undo')).toBe('1');
     expect([...app.store.getState().ledger.marked]).toEqual([]);
+  });
+});
+
+/** 三角形 t と、t の外の c。t は頂点を 1 個削除すると形が無くなる。 */
+function triangleWorld(): DomainProject['histories'] {
+  const tile = leafTile('t', 60, 0, 10, 10);
+  const shape = tile.feature.kind === 'leaf' ? tile.feature.shape : undefined;
+  if (shape === undefined || !('rings' in shape)) throw new Error('面の材料ではない');
+  const triangle = {
+    ...tile,
+    feature: { ...tile.feature, shape: { ...shape, rings: [{ ...shape.rings[0]!, vertexIds: shape.rings[0]!.vertexIds.slice(0, 3) }] } },
+    vertices: tile.vertices.slice(0, 3),
+  } as Tile;
+  return [land(triangle, 'サンカク'), land(C, 'シー')];
+}
+
+describe('B737: 面の追加・移動・頂点の削除・外周の削除で、入力している地物が表示中の年に存在しなくなるとき', () => {
+  /** c（経度 20〜30）を全部覆う面を描き、重なりの解決で新しい面を残す。 */
+  async function drawOver(app: AppBench): Promise<void> {
+    await app.click('tool-add.area');
+    for (const [lon, lat] of [[20, 0], [30, 0], [30, 10], [20, 10]] as const) await app.tap('add-input-layer', lon, lat);
+    await saveOver(app);
+  }
+  async function saveOver(app: AppBench): Promise<void> {
+    await app.click('add-complete');
+    act(() => { fireEvent.change(screen.getByTestId('add-parent'), { target: { value: '' } }); });
+    await app.flush();
+    await app.click('add-save');
+    await resolve(app, 'シー');
+  }
+
+  it('覆われる地物に入力があれば、記録する前に確認し、戻れば描いた頂点が残る', async () => {
+    const app = await mount([land(C, 'シー')]);
+    await draftOn(app, fid('c'));
+    await keepLeavesEverything(app, fid('c'), () => drawOver(app));
+    expect(app.text('statusbar-result')).toContain('配置した頂点は残っています');
+    await dropCommitsOnce(app, fid('c'), () => saveOver(app));
+    expect(app.text('app-can-undo')).toBe('1');
+    // 描いた頂点を捨てるかどうかの確認が、続けて出ない。
+    expect([...document.querySelectorAll('[role="alertdialog"]')]).toEqual([]);
+  });
+
+  it('下位領域が全部覆われて居なくなる上位領域に入力があるときも確認する', async () => {
+    const app = await mount([group('p', 'ピー'), land(C, 'シー', 'p')]);
+    await draftOn(app, fid('p'));
+    await keepLeavesEverything(app, fid('p'), () => drawOver(app));
+    await dropCommitsOnce(app, fid('p'), () => saveOver(app));
+  });
+
+  it('動かした先で全部覆われる前に確認し、戻れば動かす前の位置に残る', async () => {
+    const app = await mount(triangleWorld());
+    await draftOn(app, fid('t'));
+    await app.click('tool-edit.move');
+    const move = async () => {
+      await app.drag([67, 3], [27, 3]);
+      await resolve(app, 'サンカク');
+    };
+    await keepLeavesEverything(app, fid('t'), move);
+    await dropCommitsOnce(app, fid('t'), move);
+  });
+
+  it('頂点の削除で形が無くなる前に確認し、戻れば頂点の選択が残る', async () => {
+    const app = await mount(triangleWorld());
+    await draftOn(app, fid('t'));
+    await app.click('tool-edit.vertex');
+    const t = featureByIdAt(root(app), timePointYear(YEAR), fid('t'));
+    if (t?.kind !== 'leaf' || !('rings' in t.shape)) throw new Error('面ではない');
+    const vertex = t.shape.rings[0]!.vertexIds[0]!;
+    act(() => { app.store.getState().replaceVertexSelection(fid('t'), [vertex]); });
+    await app.flush();
+    const remove = async () => {
+      await app.key('Delete', { code: 'Delete' });
+      await app.click('vertex-delete-impact-confirm');
+    };
+    await keepLeavesEverything(app, fid('t'), remove);
+    expect([...app.store.getState().selection.vertexIds]).toEqual([vertex]);
+    await dropCommitsOnce(app, fid('t'), remove);
+  });
+
+  it('最後の外周を削除する前に確認する', async () => {
+    const app = await mount([land(A, 'エー'), land(C, 'シー')]);
+    await draftOn(app, fid('c'));
+    await app.click('tool-edit.ring');
+    await app.click('ring-edit-submode');
+    const remove = async () => {
+      await app.tap('ring-edit-input-layer', 25, 5);
+      if (!app.has('ring-delete-impact-confirm')) await app.tap('ring-edit-input-layer', 25, 5);
+      await app.click('ring-delete-impact-confirm');
+    };
+    await keepLeavesEverything(app, fid('c'), remove);
+    await dropCommitsOnce(app, fid('c'), remove);
   });
 });
