@@ -25,7 +25,7 @@ import { RING_CONTAINMENT } from '../geometry/ring-relation';
 import type { GeoMultiPolygon, GeoRing } from '../geometry/types';
 import { parentsByContainment } from '../promotion/direct-domain';
 import { POLE_SIDE } from '../ring';
-import { alongMeridian, isPole } from './pole-corner';
+import { alongMeridian, isPole, isPoleLineEdge } from './pole-corner';
 import {
   circlingCourse,
   circlingRing,
@@ -587,7 +587,7 @@ function lineEdges(line: DividingLine): Edge[] {
   for (let i = 0; i < count; i += 1) {
     const a = points[i]!;
     const b = points[(i + 1) % points.length]!;
-    if (isPole(a) && a.lat === b.lat) continue;
+    if (isPoleLineEdge(a, b)) continue;
     const ends = alongMeridian(a, b);
     if (ends === undefined) throw new Unwritable(WORLD_AREA_FAILURE.Unreadable);
     const from = cellOf(ends[0]);
