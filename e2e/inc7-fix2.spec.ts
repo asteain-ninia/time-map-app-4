@@ -174,30 +174,27 @@ test.describe('A-1 — 集約地物を終わらせても、子が後の年に移
   test('1700 年に外の国へ移した子は、王国を 1500 年で終わらせても 1700 年の親が外の国のまま', async () => {
     await withSavePath(async ({ page }, savePath) => {
       await nested(page, 3, [1000], 1700);
-      // 子 0 を 1700 年に外の国の下へ移す（親の系列にも 1700 年の記録が増える）。
+      // 子 0 を 1700 年に外の国の下へ移す（親の記録は変わらず、1700 年の歴史の錨もできない）。
       await markRow(page, childName(0), childId(0));
       await moveMarkedInto(page, OUTSIDER_ID);
       expect(await parentOf(page, childName(0), childId(0))).toBe(OUTSIDER_NAME);
 
-      // 1500 年に親を終わらせる。親の 1700 年の錨（所属変更が作った帳簿の記録）は途切れずに
-      // 続いているので一緒に終わる（親は 1700 年に再び現れない。下の 1700 年の検査）。この錨は子 0 が
-      // 抜けたことだけが前の錨と違い、「一緒に終わる後の年の錨」に 1 件と数える（B261。
-      // `recordChangeFlags`。実データの王国の単体と同じ形）。板の「終わるもの」も状態行も 1 件と言う。
+      // 1500 年に親を終わらせる。親の歴史の錨は 1000 年の 1 つだけなので、一緒に終わる後の年の歴史の錨は無い。
+      // 確認の「終了するもの」もステータスバーも、その件数を言わない。親は 1700 年に再び現れない（下の 1700 年の検査）。
       await jumpToYear(page, 1500);
       await selectRow(page, PARENT_NAME, PARENT_ID);
       await page.getByTestId('sidebar-tab-properties').click();
       await page.getByTestId('end-here').click();
       await expect(page.getByTestId('end-here-impact-ends')).toHaveText(
         PROPERTY_STRINGS.endHereImpactHeadingEnds +
-          PROPERTY_STRINGS.endHereImpactLineEnds('1500年') +
-          PROPERTY_STRINGS.endHereImpactTrimmed('1500年', 1),
+          PROPERTY_STRINGS.endHereImpactLineEnds('1500年'),
       );
       await expect(page.getByTestId('end-here-impact-promoted')).not.toContainText('再び存在します');
       await page.getByTestId('end-here-impact-confirm').click();
       await expect(page.getByTestId('end-here-impact')).toHaveCount(0);
       const done = page.getByTestId('statusbar-result');
       await expect(done).toContainText(PROPERTY_STRINGS.endHereDone(PARENT_NAME, '1500年'));
-      await expect(done).toContainText(PROPERTY_STRINGS.endHereDoneTrimmed(1));
+      await expect(done).not.toContainText(PROPERTY_STRINGS.endHereDoneTrimmed(1));
 
       // 1600 年: 子はどれも最上位。1700 年: 子 0 は外の国のまま、子 1 も最上位（親は戻らない）。
       await jumpToYear(page, 1600);
