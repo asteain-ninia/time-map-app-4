@@ -27,7 +27,9 @@ import { createSessionStore, TIME_CHANGE_SOURCE } from '../state/store';
 
 import { Timeline } from './Timeline';
 import { RAIL_STRINGS } from './rail-strings';
+import { YMD_ERROR_TEXT } from './strings';
 import { formatYear } from './time-display';
+import { ymdErrorMessage } from './ymd-draft';
 
 // **窓幅で畳む段は 1280px（既定の起動サイズ）に固定して測る**。jsdom の既定は 1024px で、
 // そこでは「ステップ単位」が「≫」の中へ畳まれる（＝ `hidden` なので role では引けない）。
@@ -265,6 +267,67 @@ describe('年の欄の断りと粒度（2026-09-07 の手直し）', () => {
       { target: { value: month } },
     );
   }
+
+  /** 欄が誤りを示しているか。 */
+  const invalid = (input: HTMLElement): boolean => input.getAttribute('aria-invalid') === 'true';
+  const field = (label: (title: string) => string): HTMLElement =>
+    screen.getByLabelText(label(RAIL_STRINGS.jumpFieldTitle));
+
+  it('年の誤りは、確定する前の入力中に示し、直すと消える（FR-67）', () => {
+    const { messages } = withStatus();
+    for (const [typed, message] of [
+      ['12a', YMD_ERROR_TEXT.notInteger],
+      ['99999999999', ymdErrorMessage('year-out-of-range')],
+    ] as const) {
+      fireEvent.change(yearInput(), { target: { value: typed } });
+      expect(invalid(yearInput())).toBe(true);
+      expect(yearInput().title).toBe(message);
+      expect(screen.getByRole('alert').textContent).toBe(message);
+      fireEvent.change(yearInput(), { target: { value: '12' } });
+      expect(invalid(yearInput())).toBe(false);
+      expect(screen.queryByRole('alert')).toBeNull();
+    }
+    // 状態行の直前の結果は、入力の途中では置き換えない。
+    expect(messages).toEqual([]);
+  });
+
+  it.each(['', '-', '2'])('入力の途中の「%s」は、年の誤りにしない', (typed) => {
+    withStatus();
+    fireEvent.change(yearInput(), { target: { value: typed } });
+    expect(invalid(yearInput())).toBe(false);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('日本語変換の間は判定せず、変換が終わったら判定する', () => {
+    withStatus();
+    fireEvent.compositionStart(yearInput());
+    fireEvent.change(yearInput(), { target: { value: 'あ' } });
+    expect(invalid(yearInput())).toBe(false);
+    fireEvent.compositionEnd(yearInput());
+    expect(invalid(yearInput())).toBe(true);
+  });
+
+  it('月と日の誤りは、その欄と「月日」の中の文で示す（FR-67）', () => {
+    withStatus();
+    enterMonth('');
+    expect(screen.queryByTestId('rail-ymd-error')).toBeNull();
+    fireEvent.change(field(RAIL_STRINGS.jumpFieldMonthLabel), { target: { value: '13' } });
+    expect(screen.getByTestId('rail-ymd-error')).toHaveTextContent(YMD_ERROR_TEXT.monthOutOfRange);
+    expect(invalid(field(RAIL_STRINGS.jumpFieldMonthLabel))).toBe(true);
+    expect(invalid(yearInput())).toBe(false);
+    // 日を指定に切り替えただけ（日はまだ空）でも、月の誤りは残る。
+    fireEvent.click(field(RAIL_STRINGS.jumpFieldDayUnsetLabel));
+    expect(invalid(field(RAIL_STRINGS.jumpFieldMonthLabel))).toBe(true);
+
+    fireEvent.change(field(RAIL_STRINGS.jumpFieldMonthLabel), { target: { value: '2' } });
+    fireEvent.change(field(RAIL_STRINGS.jumpFieldDayLabel), { target: { value: '30' } });
+    expect(screen.getByTestId('rail-ymd-error')).toHaveTextContent(YMD_ERROR_TEXT.dayOutOfRange);
+    expect(invalid(field(RAIL_STRINGS.jumpFieldDayLabel))).toBe(true);
+    expect(invalid(field(RAIL_STRINGS.jumpFieldMonthLabel))).toBe(false);
+    // 月を 3 月にすると、30 日は正しい日になる。
+    fireEvent.change(field(RAIL_STRINGS.jumpFieldMonthLabel), { target: { value: '3' } });
+    expect(screen.queryByTestId('rail-ymd-error')).toBeNull();
+  });
 
   it('月を先に入れてから年を打っても、見えている月で飛ぶ（2026-11-03 の所有者の裁定）', () => {
     // 旧版は「年の欄を触ったら年の粒度へ戻す」（決定 (5)）が、この打ちかけの中で入れた月まで

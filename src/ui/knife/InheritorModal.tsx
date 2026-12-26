@@ -18,8 +18,8 @@
 //
 // INPUT-LAYER DESIGN (教訓 5.14): a full-surface BACKDROP UNDER the dialog captures
 // pointer events so背面 (map / cut-line input) cannot be operated while the modal
-// is open; the dialog sits ABOVE it and its buttons receive input directly. Esc
-// cancels. This is the same layering the conflict modal uses.
+// is open; the dialog sits ABOVE it and its buttons receive input directly. Esc は
+// この画面だけを閉じて分断線へ戻る（［キャンセル］は分割をやめる）。
 
 import { useEffect, useRef } from 'react';
 
@@ -40,8 +40,10 @@ export interface InheritorModalProps {
   readonly onSelect: (index: number) => void;
   /** Confirm the highlighted継承先 (教訓 5.7 完了トリガー). */
   readonly onConfirm: () => void;
-  /** Cancel the whole knife operation (教訓 5.2). */
+  /** ［キャンセル］: 分割をやめてツールを終える (教訓 5.2). */
   readonly onCancel: () => void;
+  /** Escape: この画面だけを閉じ、引いた分断線へ戻る（設計書 §D.4 の 1 段）。 */
+  readonly onBack: () => void;
   /**
    * 片ごとの面積の文（素性欄と同じ丸め。V10 / N-09）。`pieces` と同じ並び。省略・null の
    * 片は面積を言わない（番号と方角だけで呼ぶ）。
@@ -117,7 +119,7 @@ function pathFor(mp: GeoMultiPolygon): string {
 const PREVIEW_PX = 200;
 
 export function InheritorModal(props: InheritorModalProps): JSX.Element {
-  const { pieces, smallestIndex, selectedIndex, onSelect, onConfirm, onCancel } = props;
+  const { pieces, smallestIndex, selectedIndex, onSelect, onConfirm, onCancel, onBack } = props;
   // 番号・方角・札の位置は地図の下見（render の knife-batch）と同じ 1 本から取る（教訓 5.29）。
   const summaries = summarizePieces(pieces);
   const labels = summaries.map((s, i) =>
@@ -130,9 +132,9 @@ export function InheritorModal(props: InheritorModalProps): JSX.Element {
   const selectedLabel = labels[selectedIndex] ?? labels[0] ?? '';
   const dialogRef = useRef<HTMLDivElement | null>(null);
 
-  // Esc cancels and Tab / Shift+Tab cycle inside the dialog (背面へ抜けない) — the
+  // Esc goes back and Tab / Shift+Tab cycle inside the dialog (背面へ抜けない) — the
   // shared trap (教訓 5.13 / 5.14).
-  const onKeyDown = useModalKeydown(dialogRef, onCancel);
+  const onKeyDown = useModalKeydown(dialogRef, onBack);
   // 焦点が画面の外（body）へ落ちたままにしない（範囲8・止める指摘）。
   useKeepFocusInModal(dialogRef);
 

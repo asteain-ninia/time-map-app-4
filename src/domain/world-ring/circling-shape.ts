@@ -17,12 +17,15 @@ import {
   isWholeWorldOutline,
   POLE_SIDE,
   RING_KIND,
+  withRingVertexIds,
   type PoleSide,
   type Ring,
   type Shape,
 } from '../ring';
+import { createVertex, type Vertex } from '../vertex';
 import { oppositeSide } from './circling-draft';
 import { isPole, POLE_LAT } from './pole-corner';
+import { recordedPoleSpan, type RecordedPoleSpan } from './pole-span';
 import { circlingRing, isReadableRing } from './world-ring';
 
 /**
@@ -119,13 +122,49 @@ export function flippedCircling(shape: Shape): Shape | null {
   return createShape([withContour(ring, ring.vertexIds, oppositeSide(ring.circlingSide))]);
 }
 
-export const OUTLINE_KIND = { Circling: 'circling', MapFrame: 'map-frame', WholeWorld: 'whole-world' } as const;
+/** 普通の領土 1 本だけの形が、北極から南極まで届くなら、その土地の側。ほかの輪があれば、反対側で収まらないので null。 */
+function poleSpanOf(shape: Shape, coordinateOf: CoordinateOf): RecordedPoleSpan | null {
+  const [ring, ...others] = shape.rings;
+  if (ring === undefined || others.length > 0 || ring.circlingSide !== undefined) return null;
+  const points = ring.vertexIds.flatMap((id) => coordinateOf(id) ?? []);
+  return points.length === ring.vertexIds.length ? recordedPoleSpan(points) : null;
+}
 
-/** 面の輪郭の種類。`null` は、一周とも、地図の端まで下ろした形とも違う普通の面。 */
+/** 作り変えた形と、そこで新しく置いた頂点。 */
+export interface ReshapedOutline {
+  readonly shape: Shape;
+  readonly vertices: readonly Vertex[];
+}
+
+/** 北極から南極まで届く面の、土地の側を反対にした形。2 本の線の頂点は変えず、極の頂点だけを置き直す。 */
+export function flippedPoleSpan(shape: Shape, coordinateOf: CoordinateOf, nextVertexId: () => VertexId): ReshapedOutline | null {
+  const span = poleSpanOf(shape, coordinateOf);
+  const [ring] = shape.rings;
+  if (span === null || ring === undefined) return null;
+  const vertices: Vertex[] = [];
+  const ids = span.flipped.map((point) => {
+    if (typeof point === 'number') return ring.vertexIds[point]!;
+    const vertex = createVertex(nextVertexId(), point);
+    vertices.push(vertex);
+    return vertex.id;
+  });
+  return { shape: createShape([withRingVertexIds(ring, ids)]), vertices };
+}
+
+export const OUTLINE_KIND = {
+  Circling: 'circling',
+  MapFrame: 'map-frame',
+  WholeWorld: 'whole-world',
+  PoleSpan: 'pole-span',
+} as const;
+
+/** 面の輪郭の種類。`null` は、輪郭の種類も土地の側も選べない普通の面。 */
 export type OutlineState =
   | { readonly kind: typeof OUTLINE_KIND.MapFrame }
   /** 外側の輪郭が無い面（世界の全部）。`holes` は穴の数。 */
   | { readonly kind: typeof OUTLINE_KIND.WholeWorld; readonly holes: number }
+  /** 北極から南極まで届く面。`narrow` は、狭いほうが土地か（両側が同じ広さなら null）。 */
+  | { readonly kind: typeof OUTLINE_KIND.PoleSpan; readonly narrow: boolean | null }
   | {
       readonly kind: typeof OUTLINE_KIND.Circling;
       /** 土地になる極の側。北極側と南極側に 1 つずつ領土を持つ面は 2 つ。 */
@@ -138,7 +177,10 @@ export type OutlineState =
 export function outlineStateOf(shape: Shape, coordinateOf: CoordinateOf): OutlineState | null {
   if (convertedToCircling(shape, coordinateOf) !== null) return { kind: OUTLINE_KIND.MapFrame };
   const circling = shape.rings.filter((ring) => ring.circlingSide !== undefined);
-  if (circling.length === 0) return null;
+  if (circling.length === 0) {
+    const span = poleSpanOf(shape, coordinateOf);
+    return span && { kind: OUTLINE_KIND.PoleSpan, narrow: span.narrow };
+  }
   const holes = shape.rings.filter((ring) => ring.kind === RING_KIND.Hole);
   if (circling.some(isWholeWorldOutline)) return { kind: OUTLINE_KIND.WholeWorld, holes: holes.length };
   return {

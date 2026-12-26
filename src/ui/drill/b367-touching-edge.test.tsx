@@ -75,10 +75,13 @@ it('日付変更線の両側で斜辺に沿っても長い辺を作らず、保�
   const pts=boundary.map(move),cut=region.map(move);
   verify(pts.map(wrap),cut.map(wrap),[[[pts[0]!,pts[1]!,cut[0]!,cut[2]!,cut[1]!,pts[2]!]]],false);
 });
-it('斜辺の外へ格子1点分出た範囲は従来どおり断る',()=>{
-  const {feature,store}=squareLeaf('A',boundary);
-  const outside=[c(15.4875001,14.8125),region[1]!,region[2]!];
-  expect(checkDrillable(feature,store,outside).status).toBe(DRILL_CHECK_STATUS.NotDrillable);
+it.each([['格子1点分',15.4875001],['格子より細かく',15.48750002]])('斜辺の外へ%s出た範囲は、土地の所だけをくり抜く',(_,lon)=>{
+  const {root,chk,live}=setup(boundary,[c(lon,14.8125),region[1]!,region[2]!]);
+  expect(area(chk.holedOriginal)+area(chk.newRegion)).toBeCloseTo(area([[boundary]]),6);
+  expect(area(chk.newRegion)).toBeCloseTo(area([[region]]),6);
+  expect(live.status).toBe(PROCESS_STATUS.Committed);if(live.status!==PROCESS_STATUS.Committed)throw Error(live.status);
+  expect(checkConsistency(live.state,CAL).inconsistencies).toEqual([]);
+  expect(live.command.undo(live.state).state).toBe(root);
 });
 it('隣と斜辺を共有している場合、切り口2点は3面で同じIDになり昔の境にも入る',()=>{
   const {feature,store}=squareLeaf('A',boundary);
@@ -101,12 +104,6 @@ it('隣と斜辺を共有している場合、切り口2点は3面で同じIDに
   expect(checkConsistency(live.state,CAL).inconsistencies).toEqual([]);
 });
 
-it('格子外の微小なはみ出しも丸めで有効にしない',()=>{
-  const {feature,store}=squareLeaf('A',boundary);
-  const outside=[c(15.48750002,14.8125),region[1]!,region[2]!];
-  expect(quantizeCoordinate(outside[0]!)).toEqual(region[0]);
-  expect(checkDrillable(feature,store,outside)).toMatchObject({status:DRILL_CHECK_STATUS.NotDrillable,reason:'not-contained'});
-});
 it('斜辺に1点だけ触る範囲は穴のまま、接した線として消さない',()=>{
   const cut=[region[0]!,c(14,14.8),region[2]!];
   const {root,chk,res,live}=setup(boundary,cut);

@@ -7,17 +7,19 @@
 // （受け入れ基準3: 自動保存は通常保存と同じアトミック書き込み経路を通る）。
 
 import { atomicWrite, type AtomicWriteResult, type FsOps } from './atomic';
-import { runBackup, type BackupFsOps, type BackupResult } from './backup';
+import { backupBeforeFirstOverwrite, runBackup, type BackupFsOps, type BackupResult } from './backup';
 import { buildTmapAsync, type Deflate, type SerializedTmap } from './tmap';
 
 /**
  * {@link saveTmap} の結果型。保存パイプライン自体は `cancelled` を返さない（キャンセル判定は
  * ハンドラ側のダイアログの責務）ため、IPC の `SaveResponse` より狭い。
- * 成功時はログ記録用にバックアップの結果も返す。
+ * 成功時はログ記録用にバックアップの結果も返す。`firstBackup` は、上書きの前に作った最初の世代の
+ * 結果で、作る必要が無かったときは `undefined` である（B889）。
  */
-export type SaveTmapResult =
+export type SaveTmapResult = { readonly firstBackup: BackupResult | undefined } & (
   | { readonly ok: true; readonly path: string; readonly backup: BackupResult }
-  | { readonly ok: false; readonly reason: 'write-failed'; readonly message: string };
+  | { readonly ok: false; readonly reason: 'write-failed'; readonly error: unknown }
+);
 
 /** 保存パイプラインが環境から受け取る注入可能な依存の一式。 */
 export interface SaveEnv {
@@ -42,7 +44,8 @@ export interface SaveEnv {
 /**
  * `contents` を `.gimoza` として `targetPath` に保存する。
  * ZIP を組み立ててアトミック書き込みを行い、その後に `maxGenerations` を上限としてタイムスタンプ
- * 付きの世代バックアップを作成する。書き込みに失敗した場合は既存ファイルに触れずに `ok:false` を
+ * 付きの世代バックアップを作成する。上書きするファイルに世代がまだ 1 つも無ければ、書き込みの前に
+ * いまの内容も世代として複製する（B889）。書き込みに失敗した場合は既存ファイルに触れずに `ok:false` を
  * 返す（`atomicWrite` の保証）。バックアップに失敗しても保存自体は失敗にしない。
  * 正本ファイルはすでに安全に書き込まれているためである。
  * バックアップの結果は呼び出し側でログに出せるよう `backup` に返す。
@@ -64,6 +67,15 @@ export async function saveTmap(
   // この関数は、同じ保存先への呼び出しが重なったときの順番を守らない。保存を 1 本ずつ並べるのは、
   // 唯一の呼び出し元であるレンダラーの保存の列（`src/ui/file-ops/bridge.ts` の `saveChain`）である。
   const zipBytes = await buildTmapAsync(contents, env.deflate);
+  const { dir, name } = env.splitPath(targetPath);
+  const firstBackup = await backupBeforeFirstOverwrite(
+    env.backupFs,
+    env.joinPath,
+    dir,
+    name,
+    env.now(),
+    maxGenerations,
+  );
   // 非同期で待機する。アトミック書き込みは `node:fs/promises` による非ブロッキング実装になったが、
   // リネームの前に fsync を実行する永続性保証は `atomicWrite` の内部で維持されている。
   const write: AtomicWriteResult = await atomicWrite(
@@ -73,10 +85,9 @@ export async function saveTmap(
     env.token(),
   );
   if (!write.ok) {
-    return { ok: false, reason: 'write-failed', message: write.message };
+    return { ok: false, reason: 'write-failed', error: write.error, firstBackup };
   }
 
-  const { dir, name } = env.splitPath(targetPath);
   // 保護する世代はファイル名だけで照合する（再検証 1-1）。
   // フォルダの文字列で比較すると、`E:/d` と `E:\d` のような区切り文字の書き方の違いだけで対象から
   // 外れていた。削除対象はもともと `name` の世代だけなので、別フォルダの同名世代を余分に
@@ -92,5 +103,5 @@ export async function saveTmap(
     maxGenerations,
     keep,
   );
-  return { ok: true, path: targetPath, backup };
+  return { ok: true, path: targetPath, backup, firstBackup };
 }

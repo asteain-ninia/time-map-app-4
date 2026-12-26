@@ -164,13 +164,15 @@ describe('composeContextMenu — 受け入れ基準 2: オブジェクト種類�
     expect(ks).toContain(MENU_ITEM_KIND.Merge);
   });
 
-  it('集約地物: 分割が出ない (末端限定, FR-44/FR-35, 教訓 5.25)', () => {
+  it('集約地物: 所属変更・結合は出て、分割は出ない (分割は末端限定, FR-44/FR-35, 教訓 5.25)', () => {
     const menu = asMenu(
       composeContextMenu(
         build({ activeFeature: fid('g'), kinds: new Map([[fid('g'), FEATURE_KIND.Aggregate]]) }),
       ),
     );
     expect(itemKinds(menu)).not.toContain(MENU_ITEM_KIND.Split);
+    expect(itemKinds(menu)).toContain(MENU_ITEM_KIND.ChangeAffiliation);
+    expect(itemKinds(menu)).toContain(MENU_ITEM_KIND.Merge);
     // 共通項目は集約でも出る。
     expect(itemKinds(menu)).toContain(MENU_ITEM_KIND.Delete);
   });

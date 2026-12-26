@@ -37,6 +37,8 @@ export const COMMAND_ID = {
   /** 表示中の時点に効いている、選択中の地物の歴史の錨に、隣の錨の項目を写す（錨編集）。 */
   EditAnchorItems: 'edit.anchorItems',
   ViewToggleViewMode: 'view.toggleViewMode',
+  /** メニューバーへフォーカスを移す（F10。設計書 §I.1）。実体は `MenuBar` が登録する。 */
+  ViewFocusMenuBar: 'view.focusMenuBar',
   ViewZoomIn: 'view.zoomIn',
   ViewZoomOut: 'view.zoomOut',
   /**
@@ -45,6 +47,11 @@ export const COMMAND_ID = {
    * whole-project extent; with no features it returns to the FR-11 既定視点.
    */
   ViewFitAll: 'view.fitAll',
+  /** 選択中の地物を中央に表示（F）・グリッドの切り替え（G）・深さの上げ下げ。設計書 §I.2。実体は `useMapDisplayCommands`。 */
+  ViewFitSelection: 'view.fitSelection',
+  ViewToggleGrid: 'view.toggleGrid',
+  ViewDepthDown: 'view.depthDown',
+  ViewDepthUp: 'view.depthUp',
   /**
    * 時間の 11 コマンド（増分 6 / 設計書 §I.2 の「時間」の群）。**現状は時間を動かす
    * 打鍵が 1 つも無い**（C8）ので、ここでまとめて足す。

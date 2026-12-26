@@ -13,7 +13,7 @@ import type { LeafFeature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { getVertex } from '../../domain/vertex';
 import { continuousCorners } from '../../domain/world-ring/pole-corner';
-import { sameWorldLand, worldOverlapDeg2 } from '../../domain/world-ring/world-land';
+import { sameWorldLand, worldCommonDeg2, worldOverlapDeg2 } from '../../domain/world-ring/world-land';
 import { ordinaryRing, worldAreaDeg2, type WorldArea } from '../../domain/world-ring/world-ring';
 
 import { applyToEnd } from '../../test-support/apply-to-end';
@@ -136,14 +136,18 @@ describe('海岸線から極まで届く範囲をくり抜く', () => {
   });
 });
 
-describe('まだくり抜けない範囲', () => {
+describe('海岸線や穴の縁をまたいで極まで届く範囲は、土地の所だけをくり抜く', () => {
   it.each([
-    ['海岸線をまたいで面の外から極まで', face('A', CAP), box(10, 50, 30, 90).at, DRILL_REJECT.NotContained],
-    ['極に触れる穴と重なる範囲', face('A', CAP, [box(20, 70, 50, 90)]), WEDGE, DRILL_REJECT.NotContained],
-    ['極に触れる普通の面の外から極まで', face('A', WIDE), box(10, 50, 30, 90).at, DRILL_REJECT.NotContained],
-    ['一周の穴の向こうの極まで', face('A', circle(40, N), [CAP]), box(10, 40, 30, 90).at, DRILL_REJECT.NotContained],
-  ] as const)('%sは、はみ出していると断る', (_, target, region, reason) => {
-    expect(outcome(project([oneYear(target)]), region)).toEqual({ reason });
+    ['海岸線をまたいで面の外から極まで', face('A', CAP), box(10, 50, 30, 90).at, 600],
+    ['極に触れる穴と重なる範囲', face('A', CAP, [box(20, 70, 50, 90)]), WEDGE, 400],
+    ['極に触れる普通の面の外から極まで', face('A', WIDE), box(10, 50, 30, 90).at, 600],
+    ['一周の穴の向こうの極まで', face('A', circle(40, N), [CAP]), box(10, 40, 30, 90).at, 400],
+  ] as const)('%s', (_, target, region, area) => {
+    const before = project([oneYear(target)]);
+    const root = drill(before, region);
+    expectSound(root, before, 'A');
+    expect(worldAreaDeg2(landAt(root, 'NEW1')!)).toBeCloseTo(area, 4);
+    expect(worldCommonDeg2(landAt(root, 'NEW1')!, landOf(region))).toBeCloseTo(area, 4);
   });
 });
 
@@ -200,7 +204,7 @@ describe('隣の面と、ほかの年', () => {
     const before = project([oneYear(face('A', CAP))]);
     const once = drill(before, WEDGE);
     const { reason } = { reason: undefined, ...outcome(once, WEDGE) };
-    expect(reason).toBe(DRILL_REJECT.NotContained);
+    expect(reason).toBe(DRILL_REJECT.NoLand);
     const twice = drill(once, box(30, 60, 80, 90).at, 1000, 'A', 'NEW2');
     expect(issues(twice)).toEqual([]);
     expect(sameWorldLand(['A', 'NEW1', 'NEW2'].flatMap((id) => landAt(twice, id)!), landAt(before, 'A')!)).toBe(true);

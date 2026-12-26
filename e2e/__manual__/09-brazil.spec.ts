@@ -11,6 +11,9 @@
 // 255 点）を、`manual/tools/thin.ts`（Douglas-Peucker。残すのは元の点だけなので、点は境の上にある）で間引く。
 // 進め役の方針で、1 本の分断線は面の外の両端を含めて 30 点まで、穴あけの輪も 30 点まで。間引いた線が面の外へ
 // はみ出さないこと（線分が面の輪と交わらないこと）は、準備で始まりのファイルに照らして確かめる。
+// 穴あけの点は、近くにある面の頂点へ吸着する（画面の 12 画素以内）。連邦直轄区の輪の点の 1 つは、ゴイアスの外周の頂点
+// （西経 47.302482 度・南緯 16.040054 度）から 5 画素しか離れていないので、穴あけの前に［吸着する］のチェックを外す。
+// 外さないと、その点が外周の頂点に重なり、輪が Natural Earth の境から外れる。
 // 分断線の端: 押す位置は経度・緯度から計算するので、点はほぼその座標ちょうどに打たれる。三つの州の境の点（面の
 // 外周の頂点で、隣の面と共有）をちょうど通る分断線で分割すると、隣の面との重なりが出て「空間的な重なりの解決」の
 // 画面が出た（アプリの不具合の疑い。報告に書いた）。そこで見本 03 と同じく、分断線は外周の頂点を通らず辺を横切る
@@ -236,7 +239,11 @@ recordScenario(SAMPLE_ID, {
     await ctx.click(selectTool, { label: '選択の道具' });
     await ctx.press('Escape');
     await moveMapTo(ctx, VIEW.federalDistrict.center, VIEW.federalDistrict.pxPerDeg, '連邦直轄区の辺りへ寄る');
-    await drillHole(ctx, PICK.goiasNearDf, DF_RING.points.map(asWorld), { pick: 'ゴイアスを選ぶ', points: '連邦直轄区の境の点を順に打つ' });
+    await drillHole(ctx, PICK.goiasNearDf, DF_RING.points.map(asWorld), {
+      pick: 'ゴイアスを選ぶ',
+      snapOff: '吸着を切る',
+      points: '連邦直轄区の境の点を順に打つ',
+    });
     await nameNewFeature(ctx, NEW_FEATURES.federalDistrict);
     await ctx.pause(1500);
 

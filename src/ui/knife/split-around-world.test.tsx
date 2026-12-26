@@ -1,0 +1,170 @@
+// 世界を一周する分断線で、一周の輪郭を持つ面を北側と南側に分ける（技術方針 §6.27）。
+//
+//   npx vitest run src/ui/knife/split-around-world.test.tsx
+
+import { describe, expect, it } from 'vitest';
+
+import { createCoordinate } from '../../domain/coordinate';
+import { createGeoParams } from '../../domain/geo/geo-params';
+import { placedShortWay } from '../../domain/geo/long-edge';
+import { checkSplittable, executeSplit, KNIFE_PHASE, pieceAreasKm2, SPLIT_CHECK_STATUS, SPLIT_REJECT } from '../../domain/knife/index';
+import { splitRefusalText } from '../../domain/knife/refusal-text';
+import { sameWorldLand } from '../../domain/world-ring/world-land';
+import { circlingRing, worldAreaKm2 } from '../../domain/world-ring/world-ring';
+import { buildKnifePrimitives } from '../../render/knife-batch';
+
+import type { DomainRoot } from '../consistency-context';
+import { F, Y, hist, project } from '../fixtures-vanish-shape';
+import { box, circle, expectSound, face, idAt, kindsOf, landAt, N, oneYear, piecesAt, PLAIN, S, type Face, type Kinds, type LonLat, type RingSpec } from '../fixtures-world-circling';
+import { featureByIdAt, verticesAt } from '../live-lookup';
+import { lineOf, split } from './fixtures-split';
+
+const GEO = createGeoParams(40_000, 0);
+const CLOSED = { closed: true } as const;
+const WHOLE: RingSpec = { at: [], side: N };
+const LOOP: readonly LonLat[] = [[-100, 50], [20, 55], [140, 48]];
+const checkOf = (root: DomainRoot, line: readonly LonLat[], closed = true) =>
+  checkSplittable(featureByIdAt(root, Y(1000), F('A'))!, verticesAt(root, Y(1000)), lineOf(line, closed));
+const refusal = (f: Face, line: readonly LonLat[], closed = true): readonly [string, string] => {
+  const check = checkOf(project([oneYear(f)]), line, closed);
+  if (check.status === SPLIT_CHECK_STATUS.Splittable) throw new Error('分けられた');
+  return [check.reason, splitRefusalText(f.feature, lineOf(line, closed), check)];
+};
+
+describe('一周する分断線で、北側と南側の 2 つに分かれる', () => {
+  const CASES: readonly (readonly [string, Face, readonly LonLat[], Kinds])[] = [
+    ['北極を囲む土地', face('A', circle(20, N)), LOOP, [[N], [N, S]]],
+    ['南極を囲む土地', face('A', circle(-20, S)), LOOP.map(([lon, lat]) => [lon, -lat] as const), [[N, S], [S]]],
+    ['両側が一周する土地', face('A', circle(20, N), [circle(75, N)]), LOOP, [[N, N], [N, S]]],
+    ['世界の全部', face('A', WHOLE), LOOP, [[N], [S]]],
+    ['海のある世界の全部', face('A', WHOLE, [box(-20, -10, 20, 10)]), LOOP, [[N], [PLAIN, S]]],
+    ['海岸線を 2 か所で横切る線', face('A', WHOLE, [box(-20, 40, 20, 60)]), LOOP, [[N], [S]]],
+    ['飛び地のある土地', face('A', circle(20, N), [], [box(0, -30, 30, 0)]), LOOP, [[N], [N, S, PLAIN]]],
+    ['1 点の円', face('A', circle(20, N)), [[30, 50]], [[N], [N, S]]],
+    ['2 点の線', face('A', circle(20, N)), [[30, 50], [100, 60]], [[N], [N, S]]],
+    ['西回りの線', face('A', circle(20, N)), [...LOOP].reverse(), [[N], [N, S]]],
+    ['1 周ずれた経度の線', face('A', circle(20, N)), LOOP.map(([lon, lat]) => [lon + 360, lat] as const), [[N], [N, S]]],
+    ['最初の点に重ねて終わる線', face('A', circle(20, N)), [...LOOP, [260, 50]], [[N], [N, S]]],
+    ['半周以上の辺がある線', face('A', circle(20, N)), [[0, 50], [180, 50], [270, 50]], [[N], [N, S]]],
+  ];
+  const outlines = (kinds: Kinds): number[] => kinds.map((k) => k.filter((side) => side !== undefined).length);
+  it.each(CASES)('%s', (_, a, line, kinds) => {
+    const before = project([oneYear(a)]);
+    for (const inherit of [0, 1]) {
+      const root = split(before, 'A', line, { ...CLOSED, inherit });
+      expectSound(root, before, 'A');
+      expect(piecesAt(root, 'A')).toHaveLength(2);
+      const got = outlines(kindsOf(root, 'A'));
+      expect(got.sort()).toEqual(outlines(kinds).sort());
+      // 残すほうに選んだ側が、元の面のままになる。0 番が北側、1 番が南側である。
+      const result = executeSplit(a.feature, verticesAt(before, Y(1000)), lineOf(line, true))!;
+      expect(sameWorldLand(result.pieces![inherit]!.world!, landAt(root, 'A')!)).toBe(true);
+    }
+  });
+
+  it('隣の面が海岸線を共有する所にも、切り口の頂点が入る', () => {
+    const west = face('A', { at: [[0, 20], [120, 70], [-120, 20]], side: N });
+    const before = project([oneYear(west), oneYear(face('B', { at: [[0, 20], [120, 70], [-120, 20]], side: S }))]);
+    const root = split(before, 'A', [[0, 45], [120, 45], [240, 45]], CLOSED);
+    expectSound(root, before, 'A');
+    for (const at of [[60, 45], [180, 45], [-180, 45]] as const) {
+      const shared = idAt(root, 'B', at);
+      if (at[0] === 60) expect(shared).toBeDefined();
+      for (const id of piecesAt(root, 'A')) expect(idAt(root, id, at)).toBe(shared);
+    }
+  });
+
+  it('より新しい年の歴史の錨は、分けた後も元の形のままである', () => {
+    const a = face('A', circle(20, N));
+    const before = project([hist('A', [1000, 1500].map((year) => ({ year, features: [a.feature], vertices: a.vertices })))]);
+    const root = split(before, 'A', LOOP, CLOSED);
+    expectSound(root, before, 'A');
+    expect(piecesAt(root, 'A', 1500)).toEqual(['A']);
+    expect(sameWorldLand(landAt(root, 'A', 1500)!, landAt(before, 'A')!)).toBe(true);
+  });
+});
+
+describe('分けられない線', () => {
+  it('片側に土地が無い線は、理由を言って断る', () => {
+    for (const [f, line] of [
+      [face('A', circle(60, N)), LOOP],
+      [face('A', circle(60, N)), [[0, -40]]],
+      [face('A', circle(20, N), [circle(40, N)]), LOOP],
+      [face('A', circle(50, N)), [[0, 50], [120, 50], [240, 50]]],
+    ] as const) {
+      const [reason, text] = refusal(f, line);
+      expect(reason).toBe(SPLIT_REJECT.DoesNotPierce);
+      expect(text).toContain('片側に');
+    }
+  });
+
+  it('自分と交わる線は断る', () => {
+    const [reason, text] = refusal(face('A', circle(20, N)), [[0, 50], [100, 50], [60, 70], [60, 30], [180, 50], [270, 50]]);
+    expect(reason).toBe(SPLIT_REJECT.SelfIntersectingCut);
+    expect(text).toContain('自己交差');
+  });
+
+  it('始点の 1 周先まで続く開いた線では、最初の点の円をクリックして閉じるように言う', () => {
+    const text = refusal(face('A', circle(20, N)), [[0, 50], [120, 50], [240, 50], [360, 50]], false)[1];
+    expect(text).toContain('最初の点の円をクリック');
+  });
+});
+
+describe('仮の線', () => {
+  const drawn = (line: readonly LonLat[]) => buildKnifePrimitives({
+    state: { phase: KNIFE_PHASE.DrawingCut, targetId: F('A'), line: lineOf(line, true) }, targetShape: undefined, zoom: 1,
+  });
+  it.each([['1 点の円', [[30, 50]]], ['2 点の線', [[30, 50], [100, 60]]], ['3 点の線', LOOP]] as const)('%sは、世界の端から端まで続く線で描き、内側を塗らない', (_, line) => {
+    const lines = drawn(line).flatMap((p) => (p.kind === 'line' ? [p.points] : []));
+    expect(lines).toHaveLength(1);
+    expect(Math.abs(lines[0]!.at(-1)!.lon - lines[0]![0]!.lon)).toBe(360);
+    expect(lines[0]!.at(-1)!.lat).toBe(lines[0]![0]!.lat);
+    expect(drawn(line).some((p) => p.kind === 'polygon' && p.ring.length === line.length && p.ring.every(({ lat }) => Math.abs(lat) < 90))).toBe(false);
+  });
+});
+
+describe('決まった種の乱数で作った面と、一周する分断線', () => {
+  it('分けた土地の合計が元と一致し、隣と重ならず、開き直しても同じ', () => {
+    let seed = 97;
+    const random = (): number => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 2 ** 32;
+    const at = (from: number, to: number): number => Math.round((from + (to - from) * random()) * 1e4) / 1e4;
+    const course = (n: number, from: number, to: number): LonLat[] => {
+      const lons = Array.from({ length: n }, (_, k) => at((k * 360) / n - 180, ((k + 0.45) * 360) / n - 180));
+      if (random() < 0.5) lons.reverse();
+      return lons.map((lon) => [lon, at(from, to)] as const);
+    };
+    const counts = { split: 0, refused: 0 };
+    for (let i = 0; i < 400; i += 1) {
+      const coast = course(1 + Math.floor(random() * 6), -30, 40);
+      const seas = random() < 0.5 ? [box(at(-60, -20), at(45, 55), at(0, 60), at(60, 80))] : [];
+      const faces = [
+        [face('A', { at: coast, side: N }, seas), face('B', { at: coast, side: S })],
+        [face('A', { at: coast, side: S }), face('B', { at: coast, side: N }, seas)],
+        [face('A', WHOLE, seas)],
+        [face('A', { at: coast, side: N }, [circle(85, N)], [box(0, -80, 40, -50)]), face('B', { at: circle(85, N).at, side: N })],
+      ][i % 4]!;
+      const before = project(faces.map(oneYear));
+      const points = course(1 + Math.floor(random() * 6), -60, 84).map(([lon, lat]) => createCoordinate(lon, lat));
+      const placed = points.reduce<typeof points>((out, p) => [...out, placedShortWay(out.at(-1), p)], []);
+      const line = placed.map(({ lon, lat }) => [lon, lat] as const);
+      const check = checkOf(before, line);
+      if (check.status !== SPLIT_CHECK_STATUS.Splittable) {
+        expect(check.reason, JSON.stringify(line)).toBe(SPLIT_REJECT.DoesNotPierce);
+        counts.refused += 1;
+        continue;
+      }
+      counts.split += 1;
+      const root = split(before, 'A', line, CLOSED);
+      expectSound(root, before, 'A');
+      expect(piecesAt(root, 'A')).toHaveLength(2);
+      const lands = piecesAt(root, 'A').map((id) => worldAreaKm2(landAt(root, id)!, GEO));
+      const store = verticesAt(before, Y(1000));
+      const target = featureByIdAt(before, Y(1000), F('A'))!;
+      pieceAreasKm2(executeSplit(target, store, lineOf(line, true))!, GEO).forEach((km2, k) => expect(km2 / lands[k]!).toBeCloseTo(1, 6));
+      if (seas.length === 0 && faces.length === 1) {
+        expect(sameWorldLand(landAt(root, 'A')!, [{ outer: circlingRing(points, N), holes: [] }])).toBe(true);
+      }
+    }
+    expect(counts.split).toBeGreaterThan(300);
+  }, 60_000);
+});
