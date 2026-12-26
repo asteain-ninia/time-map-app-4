@@ -1342,7 +1342,7 @@ describe('U23 手直し: 置く動作は、予約されたカーソル移動よ�
         }
       />,
     );
-    selectTool('tool-add.area');
+    selectTool('tool-add.line');
     clickMap(0, 0);
     // カーソルを動かして 1 フレーム分を予約したまま、緯度の外を押して断らせる。
     const layer = screen.getByTestId('add-input-layer');

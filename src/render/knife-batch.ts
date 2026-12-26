@@ -37,8 +37,7 @@ import {
   type SplitSide,
 } from '../domain/knife/index';
 import { drawnCut } from '../domain/knife/drawn-cut';
-import { worldAreaOfPlanar } from '../domain/world-ring/world-land';
-import { oneTurnRings, type WorldArea } from '../domain/world-ring/world-ring';
+import { oneTurnRings } from '../domain/world-ring/world-ring';
 
 import type { DrawPrimitive } from './map-renderer';
 import { targetShapePrimitive, type TargetShape } from './reaffiliation-batch';
@@ -346,9 +345,8 @@ export function buildKnifePrimitives(
   // 3/4/5. 分断線のプレビュー、固定円、マーカー（描画中のみ）。
   if (state.phase === KNIFE_PHASE.DrawingCut) {
     const points = state.line.points;
-    const land = (): WorldArea => (targetShape === undefined ? [] : 'world' in targetShape ? targetShape.world : worldAreaOfPlanar(targetShape));
     out.push(
-      ...cutLinePrimitives(drawnCut(state.line, land), state.line.kind === KNIFE_LINE_KIND.Closed, style),
+      ...cutLinePrimitives(drawnCut(state.line), state.line.kind === KNIFE_LINE_KIND.Closed, style),
     );
     // 分断線を閉じたら固定円は不要になる。N-10 に従い、閉じたことが画面上で分かるように円を消して
     // 囲みを塗る。

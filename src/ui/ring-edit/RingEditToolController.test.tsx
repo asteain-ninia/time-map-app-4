@@ -551,36 +551,16 @@ describe('RingEditToolController — 保存できない長さの辺と、世界�
   });
 });
 
-describe('RingEditToolController — 世界の外と、確定の関門の断り（増分 3 の手直し 2 回目）', () => {
-  it('緯度 ±90 度の外を押しても頂点は増えず、理由が日本語で出る', () => {
+describe('RingEditToolController — 地図の外と、確定の関門の断り（増分 3 の手直し 2 回目）', () => {
+  it('緯度 ±90 度の外を押すと、極の頂点になる', () => {
     const h = mountRing();
     activateRing(h.store);
     selectTargetFace();
-    clickInput(0, 120); // 北極の上（場所ではない）
-    expect(screen.getByTestId('ring-edit-vertex-count').textContent).toBe('0');
-    expect(screen.getByTestId('ring-edit-message').textContent).toContain('世界の外');
-    // ±90 ちょうどは中（極そのものは場所である）。
+    clickInput(0, 120);
+    expect(screen.getByTestId('ring-edit-vertex-count').textContent).toBe('1');
     clickInput(0, 90);
-    expect(screen.getByTestId('ring-edit-vertex-count').textContent).toBe('1');
-    h.unmount();
-  });
-
-  it('格子で寄せたあとの座標で見る: 北緯 94 度は 10 度の格子で 90 度へ寄るので置ける（B143 の手直し）', () => {
-    // 以前は寄せる前の緯度で断っていたので、追加の道具なら置ける点が輪郭では「世界の外」になった。
-    const h = mountRing();
-    act(() => h.store.getState().updateProjectSetting('gridSpacingDeg', 10));
-    activateRing(h.store);
-    act(() => {
-      fireEvent.click(screen.getByTestId('ring-edit-gridsnap'));
-    });
-    selectTargetFace();
-    clickInput(0, 94);
-    expect(screen.getByTestId('ring-edit-vertex-count').textContent).toBe('1');
-    expect(screen.queryByTestId('ring-edit-message')?.textContent ?? '').not.toContain('世界の外');
-    // 寄せても外なら断る（北緯 96 度 → 100 度）。
-    clickInput(10, 96);
-    expect(screen.getByTestId('ring-edit-vertex-count').textContent).toBe('1');
-    expect(screen.getByTestId('ring-edit-message').textContent).toContain('世界の外');
+    expect(screen.getByTestId('ring-edit-vertex-count').textContent).toBe('2');
+    expect(screen.queryByTestId('ring-edit-message')?.textContent ?? '').toBe('');
     h.unmount();
   });
 

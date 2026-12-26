@@ -55,6 +55,7 @@ import { timePointKey } from '../../domain/anchor-id';
 import { featureDisplayName } from '../../domain/feature';
 import { createGeoParams } from '../../domain/geo/geo-params';
 import { placedShortWay } from '../../domain/geo/long-edge';
+import { pressedPole } from '../../domain/world-ring/pole-press';
 import {
   KNIFE_LINE_KIND,
   KNIFE_PHASE,
@@ -95,6 +96,7 @@ import type { DraftLostHandler } from '../shell/useDraftTimeGate';
 import { useDeferredCommit, type CommitScheduler } from '../shell/useDeferredCommit';
 
 import { initialFieldsOf, type AddDraftPrompt, type AddDraftStore } from '../add/add-draft-store';
+import { poleReachDeg } from '../add/snap-reach';
 import { ADD_STRINGS } from '../add/strings';
 import { ADD_TOOL_KIND, type ParentCandidate } from '../../domain/add/index';
 
@@ -266,6 +268,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
   // so a wheel notch re-renders只 this controller, not its siblings (二重真実源を
   // 作らない: the store camera stays the single zoom truth, 教訓 5.29).
   const zoom = useStore(store, (s) => s.camera.zoom);
+  const snapSettings = useStore(store, (s) => s.snapSettings);
 
   const onCommitted = props.onCommitted ?? NOOP_COMMITTED;
 
@@ -896,7 +899,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
   );
 
   const onMapPointerDown = useCallback(
-    (e: { clientX: number; clientY: number; button?: number }) => {
+    (e: { clientX: number; clientY: number; button?: number; ctrlKey?: boolean }) => {
       if (e.button !== undefined && e.button !== 0) return;
       const s = knife.state;
       // N-13: 素性を入れている最終段階では、幕（入力の橋）が地図のクリックを受け止める
@@ -926,11 +929,12 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
         if (first !== undefined && insideCircle) {
           knife.clickInsideCircle(world, true);
         } else {
-          knife.placeCutPoint(world);
+          // 地図の端と外は極の点になる（面の輪郭と同じ）。
+          knife.placeCutPoint(pressedPole(world, poleReachDeg(screenToWorld, snapSettings, e)) ?? world);
         }
       }
     },
-    [knife, screenToWorld, featureAtPoint, circleWorldRadius],
+    [knife, screenToWorld, featureAtPoint, circleWorldRadius, snapSettings],
   );
 
   // カメラの素通し（車輪と左以外のポインタ。左ボタンは道具の入力）。

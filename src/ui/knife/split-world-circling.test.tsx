@@ -182,7 +182,6 @@ describe('世界を一周する輪郭を持つ面の分割', () => {
     ['世界を一周する閉じた線', face('A', CAP), [[0, 70], [120, 70], [240, 70]], true, SPLIT_REJECT.DrawnLongEdge],
     ['世界を一周して始点の 1 周先まで続く開いた線', face('A', CAP), [[0, 70], [120, 70], [240, 70], [360, 70]], false, SPLIT_REJECT.SelfIntersectingCut],
     ['極に着いて終わる、経線に沿う線', face('A', CAP), [[0, 50], [0, 89.999999]], false, SPLIT_REJECT.DoesNotPierce],
-    ['極を越えて地図の外へ出る線', face('A', CAP), [[0, 50], [50, 95], [100, 50]], false, SPLIT_REJECT.DoesNotPierce],
   ] as const)('%sは、理由を言って断る', (_, a, line, closed, reason) => {
     const check = checkSplittable(a.feature, createVertexStore(a.vertices), lineOf(line, closed));
     expect(check.status !== SPLIT_CHECK_STATUS.Splittable && check.reason).toBe(reason);

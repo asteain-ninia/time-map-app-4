@@ -206,7 +206,7 @@ scene('極まで届く国境線を描く', [COUNTRY_A], async (page) => {
   await expect(page.getByTestId('option-snap-panel')).toBeHidden();
   await clickAt(page, [10, -87]);
   await expect(page.getByTestId('add-vertex-count')).toHaveText('4');
-  // 地図の外の余白へ離すと、世界の外には配置できないという案内が出る。右サイドバーへ離す。
+  // 地図の外の余白へ離すと、カーソルを追う辺が極まで描かれる。右サイドバーへ離す。
   await page.mouse.move(1140, 480);
   await still(page, 'pole-line');
   await page.getByTestId('add-complete').click();
