@@ -39,6 +39,7 @@ import {
 import { PREVIEW_COLORS, type ConflictShapes } from './preview';
 import { PARTICIPANT_TAGS, swatchesIndistinguishable } from './participant-color';
 import { GuidePanel } from '../shell/GuidePanel';
+import { ImpactConfirmDialog } from '../shell/ImpactConfirmDialog';
 import { processProgressText } from '../shell/process-progress';
 import { MinimapPreview } from './MinimapPreview';
 import { ROW_STATE, type ResolutionDrafts } from './model';
@@ -49,6 +50,7 @@ import {
   GUIDE_STRINGS,
   POLICY_STRINGS,
   PREVIEW_STRINGS,
+  VANISH_STRINGS,
 } from './strings';
 
 /**
@@ -77,6 +79,13 @@ export interface ConflictResolutionModalProps<S> {
   readonly onSuppressGuide?: (() => void) | undefined;
   /** Called on cancel (host abandons the paused edit, no domain change). */
   readonly onCancel?: (() => void) | undefined;
+  /**
+   * 選んだ結果を記録する前に利用者へ見せる文（無ければ空）。あれば、この画面の上に確認を出し、［適用］と答えたときだけ
+   * `onCommitted` を呼ぶ（B576）。
+   */
+  readonly noticeBeforeCommit?: ((result: ProcessResult<S>) => readonly string[]) | undefined;
+  /** 記録の前の確認が出ている間、キーボードの持ち主を登録する。 */
+  readonly onNoticeModalChange?: ((open: boolean) => void) | undefined;
   /** Called on commit (host closes the modal + records the single undo unit). `answered` は答えた全部の組。 */
   readonly onCommitted?: ((result: ProcessResult<S>, answered: readonly Conflict[]) => void) | undefined;
   /**
@@ -117,6 +126,7 @@ export function ConflictResolutionModal<S>(
     allowRetryAlternatives: !props.repair,
     applyResolutionsWithProgress,
     captureCurrent: props.captureCurrent,
+    noticeBeforeCommit: props.noticeBeforeCommit,
     onCancel,
     onCommitted,
   });
@@ -415,6 +425,20 @@ export function ConflictResolutionModal<S>(
           </div>
         </footer>
       </div>
+
+      {/* 背面の覆いは重なりの解決の画面ごと覆う。画面の枠の中に置くと、枠の中しか覆わない。 */}
+      {resolution.commitNotice !== null && (
+        <ImpactConfirmDialog
+          testIdPrefix="conflict-vanish"
+          title={VANISH_STRINGS.title}
+          groups={[{ testId: 'aggregates', heading: VANISH_STRINGS.heading, lines: resolution.commitNotice }]}
+          confirmLabel={ACTION_STRINGS.apply}
+          cancelLabel={ACTION_STRINGS.retry}
+          onConfirm={resolution.acceptCommit}
+          onCancel={resolution.reviseChoices}
+          {...(props.onNoticeModalChange === undefined ? {} : { onModalChange: props.onNoticeModalChange })}
+        />
+      )}
     </div>
   );
 }

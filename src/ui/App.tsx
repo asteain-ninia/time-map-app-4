@@ -2680,6 +2680,7 @@ export function App(): JSX.Element {
     onDrillConflicts,
     shapesFor,
     onConflictCommitted,
+    goneByResolution,
     onConflictCancel,
   } = useConflictHandlers({
     store,
@@ -3618,6 +3619,8 @@ export function App(): JSX.Element {
                 onSuppressGuide={() =>
                   store.getState().updateAppSetting('showConflictGuide', false)
                 }
+                noticeBeforeCommit={goneByResolution}
+                onNoticeModalChange={toolModalChange('conflict-vanish')}
                 onCommitted={onConflictCommitted}
                 onCancel={onConflictCancel}
               />

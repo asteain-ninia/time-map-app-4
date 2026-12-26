@@ -172,6 +172,15 @@ export const ACTION_STRINGS = {
 } as const;
 
 /**
+ * 選んだ結果で上位領域がどの年にも存在しなくなるとき、記録する前に出す確認（B576）。どの上位領域かの文は、ほかのツールの
+ * 確認と同じ（`property/messages.ts` の `endHereImpactCascadedWhole`・`endHereImpactCascadedRecordKept`）。
+ */
+export const VANISH_STRINGS = {
+  title: '選択した内容で重なりを解決しますか',
+  heading: '存在しなくなる上位領域',
+} as const;
+
+/**
  * First-time guide (FR-118). Japanese only (FR-115).
  *
  * **形は共有の器（`shell/GuidePanel`）が持つ**（増分 6）。ここは「重なり解決の使い方」
