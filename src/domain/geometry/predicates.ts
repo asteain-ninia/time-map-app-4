@@ -79,6 +79,11 @@ function cross(a: WorldCoordinate, b: WorldCoordinate, c: WorldCoordinate): numb
   return Math.abs(fast) >= 2 ** -1000 ? fast : crossSmall(a, b, c, fast);
 }
 
+/** 辺と点の厳密な向きの符号。保存格子と度の両方を比べる確かめでも使う。 */
+export function orientationSign(a: WorldCoordinate, b: WorldCoordinate, c: WorldCoordinate): number {
+  return Math.sign(cross(a,b,c));
+}
+
 /** orient2d の返り値が極小のときの分。極小の座標が無ければ返り値のまま。 */
 function crossSmall(a: WorldCoordinate, b: WorldCoordinate, c: WorldCoordinate, fast: number): number {
   if (!orientationNeedsExact(a, b, c)) return fast;

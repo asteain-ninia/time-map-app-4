@@ -24,6 +24,7 @@
 // 計上」）。
 
 import type { WorldCoordinate } from '../coordinate';
+import { createDisjointProof } from './disjoint-before-kernel';
 import type { FeatureId } from '../ids';
 import { idToString } from '../ids';
 import { alignMultiPolygon, LONGITUDE_PERIOD, worldWrapReplicas, type WrapReplica } from '../geo/seam';
@@ -119,6 +120,8 @@ export interface DetectOptions {
    * 座標が同じ組では集合演算を呼び直さない。
    */
   readonly recall?: OverlapRecall;
+  /** 読み込み時の整合性検査でだけ、離れた片/厳密な支持線を積の前段で確かめる。 */
+  readonly proveDisjointBeforeKernel?: boolean;
 }
 
 /**
@@ -375,6 +378,7 @@ export function* detectTerminalOverlapSteps(
   const seamTurns = options.seamTurns ?? DEFAULT_SEAM_TURNS;
   const counter = options.counter;
   const onlyInvolving = options.onlyInvolving;
+  const disjoint = options.proveDisjointBeforeKernel === true ? createDisjointProof() : undefined;
 
   // 1. 配置候補を作成する。元の位置（turns 0）と、広がりのある形状に対する各周回の複製を追加する。
   //    turns 0 の複製は元の位置と重複するため、0 以外の周回だけを別候補として追加する。
@@ -461,6 +465,8 @@ export function* detectTerminalOverlapSteps(
         continue;
       }
 
+      // 一周する面は全周を使う専用経路なので省かない。確かめられない組は今までどおり。
+      if (!circles && disjoint?.(aShape, bShape) === true) continue;
       const recalled = options.recall?.last.get(placementKey(a, b));
       let piece: GeoMultiPolygon | undefined;
       let belowGrid: boolean;
