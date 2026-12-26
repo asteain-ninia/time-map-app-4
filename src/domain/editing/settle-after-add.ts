@@ -400,7 +400,7 @@ function carveDirectDomains(
   const domains = root.histories.filter(isOwnDirectDomain).map((h) => h.featureId);
   // 直轄領を削らず、上位領域の外から境に接するだけの面とも、境の角を共有する（1 人目の直轄領の組み立てと同じ。B729）。
   const shareCorners = (from: DomainProject): DomainProject =>
-    domains.reduce((project, ddId) => shareCornersOnBorder(project, ddId, new Set([childId]), calendar), from);
+    domains.reduce((project, ddId) => shareCornersOnBorder(project, ddId, childId, calendar), from);
   if (!changed) return shareCorners(root);
   // 削りで新しく採番した頂点（直轄領の辺と、はみ出した新しい面の辺の交点）を、新しい面の辺にも入れる（B324 の C-1。
   // 1 人目の直轄領を作る `materializeDirectDomainOverTime` と同じ 1 本）。削りで直轄領が引かなくなった頂点のうち、
