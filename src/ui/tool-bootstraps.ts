@@ -37,6 +37,7 @@ import { asFeatureId, asRingId, asVertexId, type ShapeToolIdPorts } from '../dom
 import { collectRawIds } from '../domain/promotion/materialize-over-time';
 import type { EditProposal } from '../domain/consistency/index';
 import type { AddSnapshot } from '../domain/add/index';
+import { compare } from '../domain/time/normalized';
 import type { TimePoint } from '../domain/time/time-point';
 import {
   createLiveAddBinding,
@@ -180,6 +181,18 @@ export function createAddBootstrap<S>(getRoot: () => S, mint: SharedIdMint): Add
 
 // --- 選んだまま存在しない年（B26） --------------------------------------------
 
+/**
+ * 地物が `at` の年に存在しない理由になる結合。できた時点より古い年なら、その地物ができた結合、新しい年なら、その地物を元に
+ * した結合のうち `at` に一番近いもの（結合でできた地物が、後の年にまた結合の元になることがある）。
+ */
+function mergeExplaining(events: readonly OriginEvent[], at: TimePoint, calendar: Calendar): OriginEvent | undefined {
+  const merges = events.filter((e) => e.kind === ORIGIN_KIND.Merge);
+  return (
+    merges.find((e) => e.side === 'result' && compare(at, e.at, calendar) < 0) ??
+    merges.filter((e) => e.side === 'source' && compare(e.at, at, calendar) <= 0).at(-1)
+  );
+}
+
 /** 選んでいる地物が、結合でできた（`result`）か、結合の元になった（`source`）か。`at` は結合した時点。 */
 export type AbsentMerged = Pick<OriginEvent, 'side' | 'at'> & { readonly name: string };
 
@@ -202,7 +215,7 @@ export function absentSelectionAt(
   const shown = near === undefined ? null : featureDisplayName(near);
   if (shown === null || shown === String(featureId)) return { name: null };
   const merge = featuresAt(root, at).some((f) => featureDisplayName(f) === shown)
-    ? originEventsOf(root, featureId, calendar).find((e) => e.kind === ORIGIN_KIND.Merge)
+    ? mergeExplaining(originEventsOf(root, featureId, calendar), at, calendar)
     : undefined;
   return merge === undefined ? { name: shown } : { name: shown, merged: { name: shown, side: merge.side, at: merge.at } };
 }
