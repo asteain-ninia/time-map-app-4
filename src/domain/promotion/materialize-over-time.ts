@@ -75,7 +75,7 @@ import { ownRingsAround, ownRingsOf, priorRingsOf, ringsAt, ringsInOrder, type R
  */
 export type HistoriesHolder = Pick<
   DomainProject,
-  'histories' | 'snapMarks' | 'selectionRenames' | 'bundles' | 'retiredFeatureIds'
+  'histories' | 'snapMarks' | 'selectionRenames' | 'bundles' | 'retiredFeatureIds' | 'origins'
 >;
 
 /** プロジェクトのどこかにある地物・頂点・輪の id と、別のものに付けてはいけない id を全部（採番で避ける）。 */
@@ -111,6 +111,12 @@ export function collectRawIds(project: HistoriesHolder): Set<string> {
     ids.add(idToString(m.ownerFeatureId));
     ids.add(idToString(m.from));
     ids.add(idToString(m.to));
+  }
+  // できた地物の元の記録も、すべての年から削除した地物の番号を持ち続ける。同じ番号を別の地物に付けると、その地物が
+  // 元の地物として出る（B731）。
+  for (const o of project.origins ?? []) {
+    ids.add(idToString(o.featureId));
+    for (const s of o.sources) ids.add(idToString(s.id));
   }
   // 作業リストは、削除した地物の番号も持ち続ける。同じ番号を別の地物に付けると、その地物が作業リストの一員として
   // 出る（B640）。開いている記録は無くなった番号の覚えを持ち、開く途中の記録は作業リストそのものを持つ。

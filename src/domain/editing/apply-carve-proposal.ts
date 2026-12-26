@@ -29,6 +29,7 @@ import { MSG_DRILL_OPERATION_NAME } from '../drill/messages';
 import type { DrillEditProposal } from '../drill/proposal';
 import type { Ring } from '../ring';
 import type { VertexRemap } from '../shared-vertex';
+import { ORIGIN_KIND, withOrigins, type OriginKind } from '../feature-origin';
 import { ringEdgeWay, wayOfShortRingEdge, type EdgeWay } from './edge-way';
 import { insertVertexIntoAreaEdge, shareAlongBorders, shareSplitVertices, unmovingVerticesAt, type StoredFace } from './shared-edge-insert';
 import type { WorldCoordinate } from '../coordinate';
@@ -111,6 +112,7 @@ export function applySplitProposal(
       vertexRemap: snapshot.vertexRemap,
       sharedEdgeCuts: snapshot.sharedEdgeCuts,
       operation: MSG_SPLIT_OPERATION_NAME,
+      originKind: ORIGIN_KIND.Split,
     },
     anchorTime,
     calendar,
@@ -137,6 +139,8 @@ interface CarveSnapshot {
   readonly sharedEdgeCuts: readonly SplitSharedEdgeCut[];
   /** 断りの文に入れる操作の名前（分割・穴あけ）。 */
   readonly operation: string;
+  /** 新しくできる地物の元の記録に書く操作（`feature-origin.ts`）。 */
+  readonly originKind: OriginKind;
 }
 
 /**
@@ -154,7 +158,16 @@ function applyCarve(
   anchorTime: TimePoint,
   calendar: Calendar,
 ): DomainProject {
-  return editDissolvedAt(root, proposed.inheritorFeatureId, anchorTime, calendar, (r) => writeCarve(r, proposed, anchorTime, calendar));
+  const { inheritorFeatureId, newFeatures, originKind } = proposed;
+  const carved = editDissolvedAt(root, inheritorFeatureId, anchorTime, calendar, (r) => writeCarve(r, proposed, anchorTime, calendar));
+  if (carved === root) return root;
+  return withOrigins(
+    root,
+    carved,
+    { kind: originKind, featureIds: newFeatures.map((f) => f.id), sourceIds: [inheritorFeatureId] },
+    anchorTime,
+    calendar,
+  );
 }
 
 function writeCarve(
@@ -1152,6 +1165,7 @@ export function applyDrillProposal(
       vertexRemap: snapshot.vertexRemap,
       sharedEdgeCuts: snapshot.sharedEdgeCuts,
       operation: MSG_DRILL_OPERATION_NAME,
+      originKind: ORIGIN_KIND.Drill,
     },
     anchorTime,
     calendar,
