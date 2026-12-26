@@ -295,6 +295,21 @@ describe('addHole / addEnclave — 1 辺で経度 180 度以上を渡るリン�
     }
   });
 
+  it('閉じる辺だけが 180 度でも断られる', () => {
+    const { feature, vertices } = squareLeaf();
+    // 置いた辺はどれも 60 度で、最後の頂点 (180) から先頭 (0) へ戻る閉じる辺だけが 180 度。
+    const res = addHole(
+      feature,
+      [coord(0, -50), coord(60, -40), coord(120, -50), coord(180, -40)],
+      vertices,
+      idPorts(),
+    );
+    expect(res.status).toBe(RING_COMMAND_STATUS.Rejected);
+    if (res.status === RING_COMMAND_STATUS.Rejected) {
+      expect(res.reason).toBe(RING_REJECT.LongEdge);
+    }
+  });
+
   it('日付変更線をまたぐ飛び地は断られない (誤爆防止)', () => {
     const { feature, vertices } = squareLeaf();
     // 画面は横に無限に続くので、日付変更線 (180 度) をまたいで描いたリングの経度は

@@ -104,5 +104,12 @@ describe('ring-add draft (FR-22 / FR-78)', () => {
     expect([cleared.preview, cleared.previewSnap]).toEqual([null, null]);
     expect(cleared.vertices).toEqual(d.vertices);
     expect(clearPreview(cleared)).toBe(cleared);
+    // 吸着の予告が無いときも、カーソルの位置だけを捨てる。
+    const previewOnly = clearPreview(updatePreview(d, coord(19, 9)));
+    expect([previewOnly.preview, previewOnly.previewSnap]).toEqual([null, null]);
+  });
+
+  it('grid-snap は、指定しなければ切れている', () => {
+    expect(startDraft(TARGET).gridSnap).toBe(false);
   });
 });

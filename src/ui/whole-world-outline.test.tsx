@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { canonicalWholeWorld, withCanonicalWholeWorld } from '../domain/editing/whole-world-outline';
 import { asRingId } from '../domain/ids';
-import { createShape, createTerritoryRing, type Shape } from '../domain/ring';
+import { createHoleRing, createShape, createTerritoryRing, type Shape } from '../domain/ring';
 import { validateRingHierarchy } from '../domain/ring-hierarchy';
 import { createVertexStore } from '../domain/vertex';
 import { resolveWorldArea } from '../domain/world-ring/recorded-shape';
@@ -62,11 +62,35 @@ describe('世界の全部の外周の書き方', () => {
     expect(rows(shape)).toEqual([['h0-A', 'territory', S, 3, undefined], ['e0-A', 'territory', N, 3, undefined]]);
   });
 
+  it('一周の穴が 2 本で赤道からの遠さが同じなら、南の穴の線を外周にする', () => {
+    const f = face('A', WHOLE, [circle(50, N), circle(-50, S)]);
+    expect(rows(canonical(f))).toEqual([
+      ['h0-A', 'hole', N, 3, 'h1-A'],
+      ['h1-A', 'territory', N, 3, undefined],
+    ]);
+  });
+
   it('読めない穴や、重なる一周の穴を持つ形は直さない', () => {
     const lost = face('A', WHOLE, [circle(50, N)]);
     expect(canonicalWholeWorld(shapeOf(lost), () => undefined)).toBe(shapeOf(lost));
+    // 頂点が 1 つだけ欠けて、残りが読めても直さない。
+    const missing = shapeOf(lost).rings[1]!.vertexIds[0]!;
+    expect(canonicalWholeWorld(shapeOf(lost), (id) => (id === missing ? undefined : storeOf(lost).byId.get(id)?.coordinate)))
+      .toBe(shapeOf(lost));
     const both = face('A', WHOLE, [circle(50, N), circle(60, N)]);
     expect(canonical(both)).toBe(shapeOf(both));
+    // 頂点が 0 個の一周の穴を持つ形も直さない。
+    const whole = face('A', WHOLE);
+    const empty = createShape([...shapeOf(whole).rings, createHoleRing(asRingId('h0-A'), [], shapeOf(whole).rings[0]!.id, N)]);
+    expect(canonicalWholeWorld(empty, () => undefined)).toBe(empty);
+  });
+
+  it('別の領土の一周の穴は、世界の全部の穴として書き替えない', () => {
+    const whole = face('A', WHOLE);
+    const other = face('B', box(0, 0, 10, 10), [circle(50, N)]);
+    const shape = createShape([...shapeOf(whole).rings, ...shapeOf(other).rings]);
+    const store = createVertexStore([...whole.vertices, ...other.vertices]);
+    expect(canonicalWholeWorld(shape, (id) => store.byId.get(id)?.coordinate)).toBe(shape);
   });
 
   it('記録の全部をそろえ、正しい記録は同じ参照のまま残す', () => {
