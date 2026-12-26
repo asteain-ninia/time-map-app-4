@@ -93,7 +93,7 @@ export function openDisc(
 ): { readonly deg2: number; readonly perimeter: number } {
   const ref = referenceLonForMultiPolygon(within);
   const aligned = alignMultiPolygon(within, ref);
-  const pieces = aligned.map((polygon) => polygon.map(outlineOf));
+  const pieces = aligned.filter((polygon) => polygon.length > 0).map((polygon) => polygon.map(outlineOf));
   const own = pieces.flat();
   let perimeter = own.reduce((sum, ring) => sum + perimeterOf(ring), 0);
   const [south, north] = [Math.min(...own.map((r) => r.south)), Math.max(...own.map((r) => r.north))];
@@ -114,8 +114,11 @@ export function openDisc(
     // 片ごとに、線を西から東へたどり、外周の中（own が奇数）にいて、覆う輪の数（covered）が 0 の区間を拾う。その片の穴も
     // 覆う輪として数える。全部の輪をまとめて数えると、穴が外周の外へ出ている壊れた記録で、面の外の穴の中を面の中と読む。
     for (const [outer, ...holes] of pieces) {
+      const crossings = crossingsAt(outer!, y);
+      // 線の掛からない片は、並べ直しても区間が無い（島の多い国では、ほとんどの片がこれに当たる）。
+      if (crossings.length === 0) continue;
       const marks = [
-        ...crossingsAt(outer!, y).map(({ x }) => ({ x, own: 1, covered: 0 })),
+        ...crossings.map(({ x }) => ({ x, own: 1, covered: 0 })),
         ...holes.flatMap((ring) => coverMarksAt(ring, y)),
         ...covers,
       ].sort((a, b) => a.x - b.x);

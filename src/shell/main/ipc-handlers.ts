@@ -27,6 +27,7 @@ import {
   MAX_TMAP_ENTRY_BYTES,
   MAX_TMAP_TOTAL_BYTES,
   type ReadTmapCaps,
+  type SerializedTmap,
 } from '../io/tmap';
 import {
   DEFAULT_APP_PREFS,
@@ -309,30 +310,38 @@ const FILE_TOO_LARGE_MSG = SHELL_MAIN_STRINGS.fileTooLarge(Math.floor(MAX_TMAP_B
  * - 3. 読み込み側と同じ Zod 境界（`parseManifest`）を manifest が通過すること。
  *   二度と開けない `.gimoza` を書き込まないようにするためである。
  *
- * 問題が無ければ `null` を返し、失敗時は日本語のエラーメッセージを返す。
+ * 問題が無ければ、検査した JSON の文字列を含む、書き込む内容を返す。呼び出し側は `req` を読み直さず、これを
+ * そのまま書く。変換が 1 回で済み、検査した内容と書く内容が食い違わない（B24）。失敗時は日本語の
+ * エラーメッセージを返す。
  * `caps` はテストから差し替え可能であり、本番では読み込み側の定数をそのまま使う。
  */
-export function validateSaveRequest(req: SaveRequest, caps: ReadTmapCaps = {}): string | null {
+export function validateSaveRequest(
+  req: SaveRequest,
+  caps: ReadTmapCaps = {},
+): { readonly ok: true; readonly contents: SerializedTmap } | { readonly ok: false; readonly message: string } {
+  const refuse = (message: string) => ({ ok: false, message }) as const;
   const maxEntry = caps.maxEntryBytes ?? MAX_TMAP_ENTRY_BYTES;
   const maxTotal = caps.maxTotalBytes ?? MAX_TMAP_TOTAL_BYTES;
-  if (typeof req !== 'object' || req === null) return SHELL_MAIN_STRINGS.saveRequestInvalid;
-  if (!(req.baseMapImage instanceof Uint8Array)) return SHELL_MAIN_STRINGS.saveRequestInvalid;
+  if (typeof req !== 'object' || req === null) return refuse(SHELL_MAIN_STRINGS.saveRequestInvalid);
+  if (!(req.baseMapImage instanceof Uint8Array)) return refuse(SHELL_MAIN_STRINGS.saveRequestInvalid);
   if (req.baseMapImage.length > maxEntry) {
-    return SHELL_MAIN_STRINGS.baseMapTooLarge;
+    return refuse(SHELL_MAIN_STRINGS.baseMapTooLarge);
   }
   let totalBytes = req.baseMapImage.length;
-  // manifest エントリの上限検査である（Sol review #4）。`buildTmapAsync` が埋め込むのと同じ JSON バイト
-  // 列（`strToU8(JSON.stringify(...))`）を基準に測る。`Buffer.byteLength` は実体のバッファを
-  // 確保せずに UTF-8 バイト数を計算する。循環参照などで直列化できない manifest はここで例外を
-  // 投げるため、保存途中で `buildTmapAsync` を落とさずに拒否する。
+  // manifest エントリの上限検査である（Sol review #4）。`buildTmapAsync` が埋め込む JSON の文字列そのものを
+  // 測る。`Buffer.byteLength` は実体のバッファを確保せずに UTF-8 バイト数を計算する。循環参照などで
+  // 直列化できない manifest は変換で例外になり、`undefined` は文字列にならず計測で例外になるので、
+  // どちらもここで拒否する。
+  let manifestJson: string;
   let manifestBytes: number;
   try {
-    manifestBytes = Buffer.byteLength(JSON.stringify(req.manifest), 'utf8');
+    manifestJson = JSON.stringify(req.manifest);
+    manifestBytes = Buffer.byteLength(manifestJson, 'utf8');
   } catch {
-    return SHELL_MAIN_STRINGS.saveDataInvalid;
+    return refuse(SHELL_MAIN_STRINGS.saveDataInvalid);
   }
   if (manifestBytes > maxEntry) {
-    return SHELL_MAIN_STRINGS.manifestTooLarge;
+    return refuse(SHELL_MAIN_STRINGS.manifestTooLarge);
   }
   // 展開後の合計バイト数も、読み込み側（`MAX_TMAP_TOTAL_BYTES`）と対称に検査する（Sol 2周目 #2）。
   // 各エントリが上限内でも合計が読み込み上限を超えると、保存できたのに二度と開けなくなる。
@@ -345,15 +354,15 @@ export function validateSaveRequest(req: SaveRequest, caps: ReadTmapCaps = {}): 
   // オーバーヘッド分を引いた別上限を設けるのは局所的すぎるため導入しない。
   totalBytes += manifestBytes;
   if (totalBytes > maxTotal) {
-    return SHELL_MAIN_STRINGS.projectTooLarge;
+    return refuse(SHELL_MAIN_STRINGS.projectTooLarge);
   }
   // WRITE⊆READ の対称性を守るため、読み込み側と同一の Zod 境界で検証する。
   // 利用者が二度と開けないファイルを書き込むより、ここで拒否する方が確実である（第6波 HIGH「自分の
   // 正当ファイルが二度と開けない」と同じ非対称クラスを防ぐ）。
   if (!isParsed(parseManifest(req.manifest))) {
-    return SHELL_MAIN_STRINGS.saveDataInvalid;
+    return refuse(SHELL_MAIN_STRINGS.saveDataInvalid);
   }
-  return null;
+  return { ok: true, contents: { manifestJson, baseMapImage: req.baseMapImage } };
 }
 
 // --- ハンドラの実装（単体テストから直接呼ぶため公開している） ---------------
@@ -405,8 +414,8 @@ async function runSave(
   // 実行時の境界検証（Codex MED）: レンダラーから渡されたバイト列や manifest は信用せず、
   // そのままアトミック書き込みへ渡さない。書き込み前に拒否することで、不正な要求からディスク上の
   // 既存ファイルとバックアップを保護する。
-  const invalid = validateSaveRequest(req);
-  if (invalid !== null) return { ok: false, reason: 'write-failed', message: invalid };
+  const checked = validateSaveRequest(req);
+  if (!checked.ok) return { ok: false, reason: 'write-failed', message: checked.message };
   // 保存パイプラインのファイル入出力は非同期（`node:fs/promises`）であり、保存中にメインプロセスの
   // イベントループを止めないよう `await` する（bughunt4）。
   // このハンドラは、アトミック書き込みとバックアップの完了後に結果を返す。
@@ -419,10 +428,7 @@ async function runSave(
     result = await saveTmap(
       deps.saveEnv,
       target,
-      {
-        manifest: req.manifest,
-        baseMapImage: req.baseMapImage,
-      },
+      checked.contents,
       deps.maxGenerations ?? DEFAULT_MAX_GENERATIONS,
       // 増分 8D の手直し: 「バックアップから開く」の一覧に表示中の世代は間引かない。
       // 未保存確認で「保存」を選んだとき、その保存処理が選択中の世代を削除していた（重 3）。

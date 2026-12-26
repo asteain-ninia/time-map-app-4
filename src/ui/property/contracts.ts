@@ -22,6 +22,7 @@ import type { ExistenceIndex } from '../../domain/hierarchy/existence';
 import type { AnchorId, FeatureId } from '../../domain/ids';
 import type { TimePoint } from '../../domain/time/time-point';
 
+import type { DraftFollowUp } from './draft-status';
 import type { CascadedImpact } from './end-here-impact';
 import type { AnchorDeleteOutcome } from './existence-status';
 
@@ -127,12 +128,10 @@ export interface AnchorIntervalEditDispatch {
  * 存続期間の編集の結果の受け口。確認・長い計算（B490）・重なりの解決で待つことがあるので、結果は戻り値や例外でなく
  * ここへ渡す。取りやめたときと、計算の間に記録や年が変わったときは、どれも呼ばない（呼び手は入力を残す）。
  */
-export interface IntervalCommitHandlers {
-  /** 記録した。重なりの解決の画面で確定したときも呼ぶ。 */
-  readonly onCommitted?: () => void;
+export type IntervalCommitHandlers = DraftFollowUp & {
   /** 断った。何も記録していない。`message` は理由の文。 */
   readonly onRefused: (message: string) => void;
-}
+};
 
 /** {@link AnchorIntervalEditDispatch.describeAnchorDelete} の結果。 */
 export interface AnchorDeleteDescription {
