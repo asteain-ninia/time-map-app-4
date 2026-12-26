@@ -60,8 +60,13 @@ import { planarRingSignedAreaX2 } from '../geo/planar-area';
 import type { GeoParams } from '../geo/geo-params';
 import { FEATURE_KIND, type Feature, type LeafFeature } from '../feature';
 import type { RingId, VertexId } from '../ids';
+import { ringEdgeSteps } from '../editing/edge-way';
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
 import { shapeCirclesWorld } from '../ring';
+import { samePointKey } from '../geo/seam';
+import { resolveWorldArea } from '../world-ring/recorded-shape';
+import { isCalculable } from '../world-ring/world-land';
+import { edgeLonSteps, WORLD_RING_KIND, worldAreaKm2, type WorldArea } from '../world-ring/world-ring';
 import { getVertex, type VertexStore } from '../vertex';
 import { multiPolygonBBox, type BBox } from '../spatial/bbox';
 import {
@@ -70,6 +75,7 @@ import {
   type KnifeLine,
 } from './knife-line';
 import { SPLIT_REJECT_TEXT } from './messages';
+import { divideCirclingFace, flatOneTurn, insideBlade, WORLD_SPLIT_FAILURE } from './split-world';
 
 // ---------------------------------------------------------------------------
 // Discriminated 分割可能検証結果 (spec §成果物「判別共用体」)
@@ -86,7 +92,7 @@ export const SPLIT_REJECT = {
   InvalidShape: 'invalid-shape',
   /** The target's shape could not be resolved (a vertex id is missing). */
   Unresolvable: 'unresolvable',
-  /** 対象面が、世界を一周する輪を持つ。この道具の計算は、まだこの輪を扱わない（技術方針 §6.27）。 */
+  /** 世界を一周する輪を持つ面を、この分断線で分ける計算ができない（`split-world.ts`。技術方針 §6.27）。 */
   WorldCircling: 'world-circling',
   /** The cut line itself is degenerate (empty / fewer than 2 points). */
   DegenerateLine: 'degenerate-line',
@@ -167,6 +173,11 @@ export const MIN_POLYGON_VERTICES = 3;
  */
 export interface SplitSide {
   readonly area: GeoMultiPolygon;
+  /**
+   * 世界を一周する輪郭を持つ面を分けた片の土地。あれば、形と面積はこちらから作る。`area` は、同じ土地を 1 周の範囲の
+   * 平らな多角形で書いたもので、下見と片の方角・番号の位置にだけ使う（範囲の端と極の線に沿う辺が入る）。
+   */
+  readonly world?: WorldArea;
 }
 
 /**
@@ -1211,7 +1222,7 @@ export function checkSplittable(
   }
 
   const leaf: LeafFeature = target;
-  if (shapeCirclesWorld(leaf.shape)) return rejection(SPLIT_REJECT.WorldCircling);
+  if (shapeCirclesWorld(leaf.shape)) return checkCirclingSplit(leaf, store, line);
   const resolvedMp = resolveLeafShape(leaf.shape, store);
   if (resolvedMp === undefined) {
     return rejection(SPLIT_REJECT.Unresolvable);
@@ -1407,6 +1418,31 @@ export function checkSplittable(
     sideB: sides[1]!,
     ...(cutsBeyondLine ? { cutsBeyondLine: true } : {}),
   };
+}
+
+const REASON_OF_WORLD_FAILURE = {
+  [WORLD_SPLIT_FAILURE.NotDivided]: SPLIT_REJECT.DoesNotPierce,
+  [WORLD_SPLIT_FAILURE.SelfCrossing]: SPLIT_REJECT.SelfIntersectingCut,
+  [WORLD_SPLIT_FAILURE.Calculation]: SPLIT_REJECT.WorldCircling,
+} as const;
+
+/** {@link checkSplittable} の、世界を一周する輪郭を持つ面の版。線の読み方と断りは普通の面と同じ。 */
+function checkCirclingSplit(leaf: LeafFeature, store: VertexStore, line: KnifeLine): SplitCheckResult {
+  const area = resolveWorldArea(leaf.shape, store);
+  if (area === undefined) return rejection(SPLIT_REJECT.Unresolvable);
+  if (!isCalculable(area)) return rejection(SPLIT_REJECT.WorldCircling);
+  const closed = line.kind === KNIFE_LINE_KIND.Closed;
+  const points = snapCutLine(unwrapRing([...line.points]), closed);
+  if (points.length < (closed ? 3 : 2)) return rejection(SPLIT_REJECT.DegenerateLine);
+  if (hasLongEdge(points, closed)) return rejection(SPLIT_REJECT.DrawnLongEdge);
+  const center = ringLonExtentCenter(points);
+  const { ring: blade } = openLineToClip(points, { minX: center - 180, maxX: center + 180, minY: -90, maxY: 90 });
+  const leftIsInside = planarRingSignedAreaX2(blade) > 0;
+  const isLeft = (p: WorldCoordinate): boolean => insideBlade(p, [[blade]], center) === leftIsInside;
+  const divided = divideCirclingFace(area, { points, closed }, isLeft);
+  if (!divided.ok) return rejection(REASON_OF_WORLD_FAILURE[divided.reason]);
+  const sides = divided.pieces.map((world): SplitSide => ({ area: flatOneTurn(world, center), world }));
+  return { status: SPLIT_CHECK_STATUS.Splittable, pieces: sides, sideA: sides[0]!, sideB: sides[1]! };
 }
 
 /**
@@ -1668,6 +1704,65 @@ export function computeEdgeCuts(
 }
 
 /**
+ * {@link computeEdgeCuts} の、世界を一周する輪郭を持つ面の版。1〜2 点で一周する輪は半周以上の辺を持つので、辺の進み方を
+ * 読んで比べる。その辺を割る点も片の頂点なので、切り口と同じに隣へ渡る。
+ */
+function computeCirclingEdgeCuts(
+  target: LeafFeature,
+  store: VertexStore,
+  pieces: readonly WorldArea[],
+): EdgeCutPoint[] {
+  const original = new Set<string>();
+  const edges = target.shape.rings.flatMap((ring) => {
+    const ids = ring.vertexIds;
+    const steps = ringEdgeSteps(ids, ring.circlingSide !== undefined, store) ?? [];
+    return steps.map((step, index) => {
+      const startId = ids[index]!;
+      const endId = ids[(index + 1) % ids.length]!;
+      const start = quantizeCoordinate(getVertex(store, startId)!.coordinate);
+      const end = createCoordinate(start.lon + step / QUANTIZE_SCALE, quantizeCoordinate(getVertex(store, endId)!.coordinate).lat);
+      original.add(samePointKey(start));
+      return { ringId: ring.id, index, startId, endId, start, end };
+    });
+  });
+  // 切り口の線の上の辺は両側の片が引く。引く片が 1 つだけの辺の端が、元の海岸線の上の点である。
+  const uses = new Map<string, { count: number; readonly ends: readonly WorldCoordinate[] }>();
+  for (const { outer, holes } of pieces.flat()) {
+    for (const { kind, points } of [outer, ...holes]) {
+      const steps = edgeLonSteps(points, kind === WORLD_RING_KIND.Circling) ?? [];
+      steps.forEach((step, i) => {
+        const ends = [points[i]!, points[(i + 1) % points.length]!];
+        // 同じ両端の辺が東回りと西回りの 2 本あるので、進みは鍵の小さいほうの端から測る。1 周する辺は向きを区別しない。
+        const [from, to] = [samePointKey(ends[0]!), samePointKey(ends[1]!)];
+        const key = from === to ? `${from} ${String(Math.abs(step))}` : from < to ? `${from} ${to} ${String(step)}` : `${to} ${from} ${String(-step)}`;
+        const known = uses.get(key);
+        if (known === undefined) uses.set(key, { count: 1, ends });
+        else known.count += 1;
+      });
+    }
+  }
+  const onCoast = new Map<string, WorldCoordinate>();
+  for (const { count, ends } of uses.values()) if (count === 1) for (const p of ends) onCoast.set(samePointKey(p), p);
+  const cuts: EdgeCutPoint[] = [];
+  for (const [key, raw] of onCoast) {
+    if (original.has(key)) continue;
+    const p = quantizeCoordinate(raw);
+    let best: { readonly edge: (typeof edges)[number]; readonly d2: number } | undefined;
+    for (const edge of edges) {
+      const [west, east] = [Math.min(edge.start.lon, edge.end.lon), Math.max(edge.start.lon, edge.end.lon)];
+      for (const turn of wholeTurnsOver(p.lon, p.lon, west - RING_SPOT_TOLERANCE, east + RING_SPOT_TOLERANCE)) {
+        const { d2, t } = pointSegmentDistance2(createCoordinate(p.lon + turn, p.lat), edge.start, edge.end);
+        if (t > 0 && t < 1 && d2 <= RING_SPOT_TOLERANCE ** 2 && d2 < (best?.d2 ?? Infinity)) best = { edge, d2 };
+      }
+    }
+    if (best === undefined) continue;
+    const { ringId, index, startId, endId } = best.edge;
+    cuts.push({ ringId, edgeStartIndex: index, edgeStartVertexId: startId, edgeEndVertexId: endId, coordinate: p });
+  }
+  return cuts;
+}
+
+/**
  * Execute the split, assuming `checkSplittable` already passed. Re-runs the same
  * validation (教訓5.26: コマンド確定前にも同じドメインサービスで再検証) and returns the
  * two sides + the共有辺途中切断点情報 (FR-95), or undefined when (re)validation fails
@@ -1686,7 +1781,9 @@ export function executeSplit(
   // checkSplittable (R3): the reference is the target's outer-ring branch.
   const pieces: readonly SplitSide[] = check.pieces ?? [check.sideA, check.sideB];
   let edgeCuts: readonly EdgeCutPoint[] = [];
-  if (target.kind === FEATURE_KIND.Leaf) {
+  if (target.kind === FEATURE_KIND.Leaf && shapeCirclesWorld(target.shape)) {
+    edgeCuts = computeCirclingEdgeCuts(target, store, pieces.map(({ world }) => world!));
+  } else if (target.kind === FEATURE_KIND.Leaf) {
     const resolvedMp = resolveLeafShape(target.shape, store);
     const refLon = resolvedMp === undefined ? 0 : referenceLonForMultiPolygon(resolvedMp);
     edgeCuts = computeEdgeCuts(
@@ -1714,7 +1811,8 @@ export function executeSplit(
  */
 export function pieceAreasKm2(result: SplitResult, geoParams: GeoParams): number[] {
   const pieces = result.pieces ?? [result.sideA, result.sideB];
-  return pieces.map((p) => multiPolygonAreaKm2(p.area, geoParams));
+  return pieces.map(({ area, world }) =>
+    world === undefined ? multiPolygonAreaKm2(area, geoParams) : worldAreaKm2(world, geoParams));
 }
 
 /**

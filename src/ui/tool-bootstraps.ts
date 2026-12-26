@@ -10,9 +10,9 @@ import {
   featuresAt,
   recordedFeaturesAt,
   verticesAt,
-  leafShapeAt,
   leafAtPoint,
   leafOrCirclingLeafAtPoint,
+  leafTargetShapeAt,
 } from './live-lookup';
 import { drawnAreaAt, type DrawnAreaAtPointInput } from './map/live-hit-test';
 import { UI_COMMAND_LABEL } from './shell/command-result';
@@ -256,7 +256,7 @@ export function createKnifeBootstrap(
     const root = getRoot();
     return createVertexReuseCheck(root.histories, getTime(), getCalendar(root.settings.calendarId), root.snapMarks);
   };
-  // W3-A: 対象面探索は INDIVIDUAL LEAF を拾う `leafAtPoint` — ring-edit
+  // W3-A: 対象面探索は INDIVIDUAL LEAF を拾う `leafOrCirclingLeafAtPoint` — ring-edit
   // / drill と同じ規約 (HB3-16 と同型). ナイフだけが表示解決の `drawnAreaAt` に残っていて、
   // 「取得した対象(描かれている集約体 id)」と「強調表示(生リーフ形状 leafShapeAt)」が別解決
   // = 二重真実源だった。既定の集約表示 (N=0) で症状が出る:
@@ -272,10 +272,10 @@ export function createKnifeBootstrap(
   // FR-113 (Codex F1): 個別非表示 / 種別オフ / 深度フィルタで隠れたリーフは対象から外す
   // (描画==ヒット==分割対象)。Read at call time (教訓 5.6 / 5.29)。
   const featureAtPoint: FeatureAtPoint = (point): FeatureId | null => {
-    const leafId = leafAtPoint(getRoot(), getTime(), point);
+    const leafId = leafOrCirclingLeafAtPoint(getRoot(), getTime(), point);
     return leafId !== null && isVisibleTarget(leafId) ? leafId : null;
   };
-  // 単一真実源: 対象取得 (`leafAtPoint`) と対象面強調 (`leafShapeAt`) は同じ live-lookup
+  // 単一真実源: 対象取得 (`leafOrCirclingLeafAtPoint`) と対象面強調 (`leafTargetShapeAt`) は同じ live-lookup
   // 由来なので、強調される形 == クリックで取得した対象 == 実際に切られる形。
   // W3-AB fix-forward: the SAME FR-113 gate `featureAtPoint` applies, so「取得できない形は
   // 強調もされない」— the emphasis and the acquisition share ONE visibility verdict, and a
@@ -283,7 +283,7 @@ export function createKnifeBootstrap(
   // 「対象が消えた」and returns to 対象選択).
   const resolveLeafShape: ResolveLeafShape = (featureId) =>
     isVisibleTarget(featureId)
-      ? (leafShapeAt(getRoot(), getTime(), featureId) ?? undefined)
+      ? leafTargetShapeAt(getRoot(), getTime(), featureId)
       : undefined;
 
   // U44 — the LIVE U13 binding for split. The proposal is ALREADY a U13

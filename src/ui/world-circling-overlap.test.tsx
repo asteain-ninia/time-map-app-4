@@ -172,6 +172,14 @@ const overlapRows = (root: DomainRoot): readonly Inconsistency[] =>
     .map((row) => row.inconsistency).filter((i) => i.timeRange !== undefined && i.featureIds.length === 2);
 
 describe('重なりの解決のまわり', () => {
+  it.each([
+    ['南極側の輪', face('A', [[0, -60], [120, -60], [-120, -60]], 'south'), box(10, -70, 20, -50)],
+    ['西回りに頂点が並ぶ輪', face('A', [[0, 60], [-120, 60], [120, 60]], 'north'), box(10, 50, 20, 70)],
+  ] as const)('%sを削っても、辺が長いとは読まない', (_, old, at) => {
+    const added = face('B', at);
+    expectSettled(addKeeping(project([oneYear(old)]), added, 'B'), added, old);
+  });
+
   it('切り口の頂点を、両方の面が共有する', () => {
     const added = face('B', box(10, 50, 20, 70));
     for (const keep of ['A', 'B']) {

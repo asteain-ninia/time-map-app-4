@@ -221,7 +221,7 @@ function longEdgeSplitter(
  * 割る点に使える、面情報の頂点（場所 → id）。`at` の年の頂点を先に使い、無ければほかの年の頂点を使う（同じ場所で割った
  * 点が、年ごとに別の番号にならないように）。別の歴史の錨で違う場所にある頂点は使わない。
  */
-function unmovingVerticesAt(
+export function unmovingVerticesAt(
   histories: readonly FeatureHistory[],
   at: TimePoint,
   calendar: Calendar,
@@ -264,11 +264,24 @@ export function shortRingFinish(
   return longEdgeSplitter(edgeFrom, added, mint, unmovingVerticesAt(histories, at, calendar));
 }
 
+/** 頂点を入れる面情報の辺。 */
+interface AreaEdge {
+  readonly startVertexId: VertexId;
+  readonly endVertexId: VertexId;
+  /** 始まりから終わりへの進み方。1〜2 点で世界を一周する輪の辺だけに要る。 */
+  readonly way?: EdgeWay | undefined;
+  /** 同じ辺を別の端の番号で引く記録も探すときの、始まりと終わりのほかの番号。 */
+  readonly otherStarts?: ReadonlySet<VertexId>;
+  readonly otherEnds?: ReadonlySet<VertexId>;
+}
+
 /**
- * 一直線に乗る頂点 `vertex` を、ほかの面情報の辺 a–b にも入れて共有頂点にする。通るのは 2 か所。
+ * 一直線に乗る頂点 `vertex` を、ほかの面情報の辺 a–b にも入れて共有頂点にする。通るのは 3 か所。
  * - 重なりのダイアログの削りで、削った面の角が優先した面の辺の途中に乗ったとき（B198。`ui/consistency-resolution.ts` の
  *   `shareTrimmedCorners`）。
  * - 直轄領を組み立てて採番した交点が、下位領域などの辺の途中に乗ったとき（B324 の C-1。`promotion/direct-domain-crossings.ts`）。
+ * - 分割の切り口が、2 点で世界を一周する輪の短いほうの辺に乗ったとき（`apply-carve-proposal.ts` の
+ *   `insertIntoShortRings`）。
  *
  * 入れ方は形を変えない頂点の部品（{@link insertCollinearVertex}。B368、所有者の答え 2026-12-11「歴史の錨を増やさない」）。
  * 辺 a–b を同じ座標で持つ全部の面情報の全部の歴史の錨（T より前の錨も、後ろの錨も）に入れ、歴史の錨は挿さない。
@@ -293,7 +306,7 @@ export function shortRingFinish(
  */
 export function insertVertexIntoAreaEdge(
   histories: readonly FeatureHistory[],
-  edge: { readonly startVertexId: VertexId; readonly endVertexId: VertexId; readonly way?: EdgeWay | undefined },
+  edge: AreaEdge,
   vertex: Vertex,
   anchorTime: TimePoint,
   calendar: Calendar,
@@ -303,13 +316,13 @@ export function insertVertexIntoAreaEdge(
   const inserted = insertIntoAreaEdge(histories, edge, vertex, anchorTime, calendar, marks, mint);
   return edge.way === undefined || mint === undefined
     ? inserted
-    : shareSplitVertices(histories, inserted, vertex.id, anchorTime, calendar, marks, mint);
+    : shareSplitVertices(histories, inserted, new Set([vertex.id]), anchorTime, calendar, marks, mint);
 }
 
 /** 辺 1 本を持つ面情報へ入れる（{@link insertVertexIntoAreaEdge} の、割った点をほかの面へ入れる前まで）。 */
 function insertIntoAreaEdge(
   histories: readonly FeatureHistory[],
-  edge: { readonly startVertexId: VertexId; readonly endVertexId: VertexId; readonly way?: EdgeWay | undefined },
+  edge: AreaEdge,
   vertex: Vertex,
   anchorTime: TimePoint,
   calendar: Calendar,
@@ -317,7 +330,11 @@ function insertIntoAreaEdge(
   mint: (() => VertexId) | undefined,
 ): FeatureHistory[] {
   const isArea = (f: Feature): boolean => f.kind === FEATURE_KIND.Leaf;
-  const edgeFrom = edgeNamedAt(edge.startVertexId, edge.endVertexId, marks, anchorTime, calendar, edge.way);
+  const edgeFrom = edgeOverTime(marks, {
+    a: new Set([edge.startVertexId, ...(edge.otherStarts ?? [])]),
+    b: new Set([edge.endVertexId, ...(edge.otherEnds ?? [])]),
+    way: edge.way,
+  }, anchorTime, calendar);
   const inserted = insertCollinearVertex(
     histories,
     edgeFrom,
@@ -343,12 +360,18 @@ function insertIntoAreaEdge(
   );
 }
 
-/** `at` の年の面情報と、その頂点の置き場。 */
+/** 面情報と、その頂点の置き場。 */
+export interface StoredFace {
+  readonly feature: LeafFeature;
+  readonly store: VertexStore;
+}
+
+/** `at` の年の面情報。 */
 function leavesAt(
   histories: readonly FeatureHistory[],
   at: TimePoint,
   calendar: Calendar,
-): readonly { readonly feature: LeafFeature; readonly store: VertexStore }[] {
+): readonly StoredFace[] {
   return histories.flatMap(({ series }) => {
     const resolution = resolveAt(series, at, calendar);
     if (resolution.kind !== 'present') return [];
@@ -358,41 +381,61 @@ function leavesAt(
 }
 
 /**
- * `before` から `after` への挿入で一周の輪に割り足した点（入れた頂点 `added` のほかに増えた頂点）を、`at` の年に同じ境を
- * 持つほかの面の辺にも入れて、共有頂点にする。同じ境を両端の違う辺で持つ面には、辺の両端で探す挿入が届かない。
- * 境を横切るだけの辺と、入れると領土リングが壊れる面には入れない。相手も 1〜2 点の一周の輪なら、そこで割った点を
- * 続けて配る（点を入れた輪は 3 点以上になり、もう割らないので止まる）。
+ * `before` から `after` への書き換えで一周の輪に割り足した点（増えた頂点のうち `drawn` でないもの）を、`at` の年に同じ境を
+ * 持つほかの面の辺にも入れて、共有頂点にする（{@link shareAlongBorders}）。
  */
 export function shareSplitVertices<T extends readonly FeatureHistory[]>(
   before: readonly FeatureHistory[],
   after: T,
-  added: VertexId,
+  drawn: ReadonlySet<VertexId>,
   at: TimePoint,
   calendar: Calendar,
   marks: readonly SnapMark[] | undefined,
   mint: () => VertexId,
 ): T | FeatureHistory[] {
-  const cited = new Set(leavesAt(before.filter((h, i) => h !== after[i]), at, calendar).flatMap(({ feature }) => [...referencedVertexIds(feature)]));
-  /** 割った点 → その両隣（点の所の境の向き）。 */
-  const splits = new Map<VertexId, { readonly vertex: Vertex; readonly neighbours: readonly Vertex[] }>();
-  for (const { feature, store } of leavesAt(after.filter((h, i) => h !== before[i]), at, calendar)) {
+  const cited = leavesAt(before.filter((h, i) => h !== after[i]), at, calendar).flatMap(({ feature }) => referencedVertexIds(feature));
+  const changed = leavesAt(after.filter((h, i) => h !== before[i]), at, calendar);
+  return shareAlongBorders(after, changed, new Set([...drawn, ...cited]), at, calendar, marks, mint);
+}
+
+/**
+ * 面 `faces` の頂点のうち `known` でないものを、`at` の年に同じ境を持つほかの面の辺にも入れる。同じ境を両端の違う辺で持つ
+ * 面には、辺の両端で探す挿入が届かない。境を横切るだけの辺には入れない。相手も 1〜2 点の一周の輪なら、そこで割った点を
+ * 続けて配る（点を入れた輪は 3 点以上になり、もう割らないので止まる）。入れると、その辺を持つどれかの面の領土リングが
+ * 壊れるなら、その辺への挿入は全体をやめる。`takes` が偽を返す辺（両端の番号）には入れない。
+ */
+export function shareAlongBorders<T extends readonly FeatureHistory[]>(
+  before: T,
+  faces: readonly StoredFace[],
+  known: ReadonlySet<VertexId>,
+  at: TimePoint,
+  calendar: Calendar,
+  marks: readonly SnapMark[] | undefined,
+  mint: () => VertexId,
+  takes: (start: VertexId, end: VertexId) => boolean = () => true,
+): T | FeatureHistory[] {
+  /** 割った点 → その両隣（点の所の境の向き）。穴や飛び地が割った点で外周に接すると、輪ごとに向きが違うので、全部の輪の分を持つ。 */
+  const splits = new Map<VertexId, { readonly vertex: Vertex; readonly neighbours: Vertex[] }>();
+  for (const { feature, store } of faces) {
     for (const { vertexIds: ids } of feature.shape.rings) {
       ids.forEach((id, i) => {
         const vertex = getVertex(store, id);
-        if (id === added || cited.has(id) || vertex === undefined) return;
+        if (known.has(id) || vertex === undefined) return;
         const neighbours = [ids[(i + ids.length - 1) % ids.length]!, ids[(i + 1) % ids.length]!].map((n) => getVertex(store, n));
-        splits.set(id, { vertex, neighbours: neighbours.filter((n) => n !== undefined) });
+        const split = splits.get(id) ?? { vertex, neighbours: [] };
+        split.neighbours.push(...neighbours.filter((n) => n !== undefined));
+        splits.set(id, split);
       });
     }
   }
-  let histories: T | FeatureHistory[] = after;
+  let histories: T | FeatureHistory[] = before;
   for (const { vertex, neighbours } of splits.values()) {
     for (const { featureId } of histories) {
       const held = leavesAt(histories.filter((h) => h.featureId === featureId), at, calendar);
       for (const { feature, store } of held) {
         for (const ring of feature.shape.rings) {
           const i = midEdgeIndexOnRing(vertex.coordinate, ring, store);
-          if (i < 0) continue;
+          if (i < 0 || !takes(ring.vertexIds[i]!, ring.vertexIds[(i + 1) % ring.vertexIds.length]!)) continue;
           const [start, end] = [getVertex(store, ring.vertexIds[i]!)!, getVertex(store, ring.vertexIds[(i + 1) % ring.vertexIds.length]!)!];
           const way = wayOfShortRingEdge(ring, i, store);
           const alongBorder = neighbours.some(({ coordinate }) =>

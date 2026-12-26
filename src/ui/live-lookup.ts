@@ -476,9 +476,9 @@ export function leafAtPoint(
 }
 
 /**
- * {@link leafAtPoint} と同じ答えに、世界を一周する輪郭を持つ面も加えたもの（穴・飛び地のツールの対象。FR-07）。
+ * {@link leafAtPoint} と同じ答えに、世界を一周する輪郭を持つ面も加えたもの（分割と、穴・飛び地のツールの対象。FR-07）。
  * 平らな多角形で書けない面は `leafAtPoint` の索引に載らないので、ここで輪の種類ごとに内外を見る。`leafAtPoint` を使う
- * ほかのツール（分割・穴あけ）は、一周する輪郭をまだ扱えない（技術方針 §6.27）。
+ * ほかのツール（穴あけ）は、一周する輪郭をまだ扱えない（技術方針 §6.27）。
  */
 export function leafOrCirclingLeafAtPoint(
   root: DomainProject,
@@ -566,9 +566,8 @@ function foldToCanonicalTurn(point: WorldCoordinate): WorldCoordinate {
 }
 
 /**
- * The resolved multipolygon shape of the leaf `featureId` at `time`, for the knife
- * target emphasis (its `resolveLeafShape` port) and, through `featureShapesAt`, the merge /
- * reparent ones, or undefined when it is absent / not a leaf.
+ * The resolved multipolygon shape of the leaf `featureId` at `time`, for the tools'
+ * target emphasis (through {@link leafTargetShapeAt}), or undefined when it is absent / not a leaf.
  *
  * SEAM CONTINUITY (bughunt #12 Fix B — 単一真実源, 技術方針 R3): `resolveLeafShape`
  * returns RAW stored representatives, so a leaf straddling the antimeridian comes back
@@ -595,7 +594,7 @@ export function leafShapeAt(
 }
 
 /**
- * 印を付けた地物と、結合・所属変更で選んだ地物を強調するための、末端地物の形。平らな多角形で書けない、世界を一周する
+ * 印を付けた地物と、結合・所属変更・分割で選んだ地物を強調するための、末端地物の形。平らな多角形で書けない、世界を一周する
  * 輪郭を持つ面も返す（{@link leafShapeAt} は返さない）。輪郭が読めなければ undefined。
  */
 export function leafTargetShapeAt(root: DomainProject, time: TimePoint, featureId: FeatureId): TargetShape | undefined {

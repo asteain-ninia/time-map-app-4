@@ -12,13 +12,15 @@ import { type WorldCoordinate } from './coordinate';
 import type { LeafFeature } from './feature';
 import type { GeoMultiPolygon } from './geometry/types';
 import type { RingId, VertexId } from './ids';
-import { nestPolygonRings } from './promotion/direct-domain';
+import { nestPolygonRings, nestWorldRings } from './promotion/direct-domain';
 import type { PriorRing } from './promotion/ring-identity';
 import { createShape, type Shape } from './ring';
 import type { VertexRemap } from './shared-vertex';
 import { createVertex, type Vertex } from './vertex';
 import { freshBodyCoordinate, type VertexSeed } from './vertex-reuse';
 import { vertexCoordKey } from './vertex-weld';
+import { shapeKeepsWorldLand } from './world-ring/world-land';
+import type { WorldArea } from './world-ring/world-ring';
 
 /** 片の輪を組むのに要る採番の口。 */
 export interface PieceIdPorts {
@@ -181,6 +183,28 @@ export function buildPieceShape(
   // (FR-24 / FR-91).
   const rings = nestPolygonRings(area, ids.nextRingId, mintRingVertices, prior);
   return { shape: createShape(rings), byCoord };
+}
+
+/**
+ * {@link buildPieceShape} の、世界を一周する輪を含む面の版。輪の種類と極の側は計算の結果が決める。書けない輪があるか、
+ * できた形を読み直した土地が `area` と違えば undefined。`pool` には、この片が引く頂点の体が全部入っている。
+ */
+export function buildWorldPieceShape(
+  area: WorldArea,
+  ids: PieceIdPorts,
+  pool: VertexPool,
+  existing: VertexSeed,
+  prior: readonly PriorRing[] = [],
+): BuiltPieceShape | undefined {
+  const byCoord = new Map<string, VertexId>();
+  const rings = nestWorldRings(
+    area,
+    ids.nextRingId,
+    (ring) => pieceVertexIds(ring, ids.nextVertexId, pool, existing, byCoord),
+    prior,
+  );
+  const shape = rings === undefined ? undefined : createShape(rings);
+  return shape !== undefined && shapeKeepsWorldLand(shape, pool.vertices, area) ? { shape, byCoord } : undefined;
 }
 
 /**

@@ -722,15 +722,14 @@ export function longEdgeViolationsIntroduced(
       const oldRuns = new Map(vertexRunsOf(old).map((r) => [r.key, r]));
       const broken = vertexRunsOf(feature).some(({ key, ids, closed, circling }) => {
         const oldRun = oldRuns.get(key);
-        // 普通の輪を一周の輪郭に変換した輪は、辺のつなぎ方が前と違うので比べない。正しく一周するかは、輪の傷の検査が見る。
-        if (oldRun === undefined || (circling && !oldRun.circling)) return false;
+        if (oldRun === undefined) return false;
         const oldIds = oldRun.ids;
         const coordinates = ringCoordinates(ids, vertices);
         const oldCoordinates = ringCoordinates(oldIds, prior.vertices);
         if (coordinates === undefined || oldCoordinates === undefined) return false;
         // 形の変わらない輪は測らない（名前の変更や、隣の輪だけが変わった錨）。
         if (sameCoordinates(coordinates, oldCoordinates)) return false;
-        // 土地の計算で、世界を一周する輪が普通の輪に（またはその逆に）替わった。辺ごとの対応が無いので、結果だけを測る。
+        // 土地の計算か利用者の変換で、世界を一周する輪が普通の輪に（またはその逆に）替わった。辺ごとの対応が無いので、結果だけを測る。
         if (oldRun.circling !== circling) return !circling && hasLongEdge(unwrapRingClosed(coordinates), true);
         return introducedLongEdgeStartIndexes({ ids: oldIds, coordinates: oldCoordinates }, { ids, coordinates }, closed, { ...hints, circling }).length > 0;
       });

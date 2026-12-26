@@ -9,7 +9,7 @@ import { createBasicAttributes, createColorInfo } from '../attributes';
 import { aggregate, history } from '../deletion/fixtures';
 import { checkDrillable, DRILL_REJECT } from '../drill/drill-geometry';
 import { deleteLeafVertex } from '../editing/edit-ops';
-import { createLeafFeature, FEATURE_KIND, type LeafFeature } from '../feature';
+import { createLeafFeature, FEATURE_KIND, withLeafShape, type LeafFeature } from '../feature';
 import { createGeoParams } from '../geo/geo-params';
 import { buildForest } from '../hierarchy/forest';
 import { leafShapePieces, resolveFeatureArea, resolveLeafShape, resolveShapePieces, SHAPE_RESOLUTION_FAILURE } from '../hierarchy/resolve-shape';
@@ -170,11 +170,18 @@ describe('まだ計算できない所は断る', () => {
     expect(hierarchy.violations).toEqual([]);
   });
 
-  it('分割・穴あけ', () => {
-    const line = { kind: KNIFE_LINE_KIND.Open, points: [{ lon: 0, lat: 50 }, { lon: 90, lat: 70 }] };
-    const split = checkSplittable(north.feature, north.store, line);
+  it('分割は、極へ斜めの辺で触れる輪があるときだけ断る', () => {
+    const line = { kind: KNIFE_LINE_KIND.Closed, points: box(0, 70, 10, 80).map(([lon, lat]) => ({ lon, lat })) };
+    expect(checkSplittable(north.feature, north.store, line).status).toBe('splittable');
+    const isle = face('C', [[10, -70], [20, -70], [15, -90]]);
+    const slanted = withLeafShape(north.feature, createShape([...north.feature.shape.rings, ...isle.feature.shape.rings]));
+    const store = storeOf(north, isle);
+    const split = checkSplittable(slanted, store, line);
     expect('reason' in split && split.reason).toBe(SPLIT_REJECT.WorldCircling);
-    expect(executeSplit(north.feature, north.store, line)).toBeUndefined();
+    expect(executeSplit(slanted, store, line)).toBeUndefined();
+  });
+
+  it('穴あけ', () => {
     const drill = checkDrillable(north.feature, north.store, box(0, 70, 10, 80).map(([lon, lat]) => ({ lon, lat })));
     expect('reason' in drill && drill.reason).toBe(DRILL_REJECT.WorldCircling);
   });

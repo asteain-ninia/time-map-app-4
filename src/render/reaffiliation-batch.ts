@@ -102,13 +102,13 @@ function toWorldPoint(c: { readonly lon: number; readonly lat: number }): WorldP
 }
 
 /**
- * 1 件分の強調用描画要素を作成する。解決済みのマルチポリゴン形状を指定スタイルの塗りと太い外周線で
+ * 1 件分の強調用描画要素を作成する（分割の対象の強調と、片の下見も使う）。解決済みのマルチポリゴン形状を指定スタイルの塗りと太い外周線で
  * 描く（FR-21 の even-odd 塗り）。`undefined` または空の形状の場合は描画要素を作らない。
  * 教訓 5.18 のとおり、形状の欠落は現在の歴上点で対象 ID の末端地物が存在しない場合などにおける
  * 「強調すべきものがない」という正当な状態である。世界を一周する輪郭を持つ面は、面の塗りと同じ描き方を使うので、
  * 外周線は海岸線にだけ引かれる。
  */
-function shapePrimitive(
+export function targetShapePrimitive(
   shape: TargetShape | undefined,
   style: TargetHighlightStyle,
 ): DrawPrimitive | undefined {
@@ -151,7 +151,7 @@ export function buildMergeHighlight(
 ): DrawPrimitive[] {
   const out: DrawPrimitive[] = [];
   for (const shape of input.targetShapes) {
-    const prim = shapePrimitive(shape, style);
+    const prim = targetShapePrimitive(shape, style);
     if (prim !== undefined) out.push(prim);
   }
   return out;
@@ -205,7 +205,7 @@ export function buildMarkedHighlight(
 ): DrawPrimitive[] {
   const out: DrawPrimitive[] = [];
   for (const shape of input.markedShapes) {
-    const prim = shapePrimitive(shape, style);
+    const prim = targetShapePrimitive(shape, style);
     if (prim !== undefined) out.push(prim);
   }
   // 点情報と線情報は面情報と同じ塗りでは描けないため、それぞれの描画要素で出力する（反証 1-2）。
@@ -231,11 +231,11 @@ export function buildReparentHighlight(
 ): DrawPrimitive[] {
   const out: DrawPrimitive[] = [];
   for (const shape of input.targetShapes) {
-    const target = shapePrimitive(shape, targetStyle);
+    const target = targetShapePrimitive(shape, targetStyle);
     if (target !== undefined) out.push(target);
   }
   for (const shape of input.newParentShapes) {
-    const parent = shapePrimitive(shape, parentStyle);
+    const parent = targetShapePrimitive(shape, parentStyle);
     if (parent !== undefined) out.push(parent);
   }
   return out;

@@ -124,13 +124,15 @@ export function edgeIndexFor(
 /**
  * 並び `ids` の `index`（辺の始まり）のすぐ後へ、切り口の id を全部入れる。順は、辺の始まりの頂点（`store` から
  * 引く）からの距離の近い順。既に並びにある切り口は飛ばす（当て直しても同じ）。1 回で入れるので、同じ辺の途中に
- * 頂点が 2 つ以上乗っても、全部が正しい順で入る。純関数。
+ * 頂点が 2 つ以上乗っても、全部が正しい順で入る。半周以上の辺は短いほうの距離では並ばないので、`way`（始まりからの
+ * 進み方）の向きに進んだ経度で並べる。純関数。
  */
 export function spliceSeamsAfter(
   ids: readonly VertexId[],
   index: number,
   seams: readonly SeamInsertion[],
   store: VertexStore,
+  way?: EdgeWay,
 ): VertexId[] {
   const next = [...ids];
   const present = new Set(ids);
@@ -138,14 +140,13 @@ export function spliceSeamsAfter(
   if (toInsert.length === 0) return next;
   const startId = ids[index];
   const startV = startId === undefined ? undefined : getVertex(store, startId);
-  const ordered =
-    startV === undefined
-      ? toInsert // 始まりの座標が無い → 渡された順。
-      : [...toInsert].sort(
-          (p, q) =>
-            squaredDistance(startV.coordinate, p.coordinate) -
-            squaredDistance(startV.coordinate, q.coordinate),
-        );
+  const from = startV?.coordinate;
+  const far = (p: WorldCoordinate): number => {
+    if (from === undefined) return 0; // 始まりの座標が無い → 渡された順。
+    if (way?.long !== true) return squaredDistance(from, p);
+    return Math.abs(placedAlongLongWay(p, from, from, way).point.lon - from.lon);
+  };
+  const ordered = [...toInsert].sort((p, q) => far(p.coordinate) - far(q.coordinate));
   next.splice(index + 1, 0, ...ordered.map((s) => s.vertex.id));
   return next;
 }
@@ -194,6 +195,9 @@ export interface SeamInsertOptions extends EdgeHolderOptions {
  *
  * 辺の進み方（`edge.way`）が分かっていれば、同じ向きの辺だけを返す。2 点の一周の輪は同じ両端の辺を 2 本持つので、
  * 向きで選ぶ。半周以上の辺は、同じ両端を短いほうでつなぐ辺とは別の辺なので、そちらには入れない。
+ *
+ * 2 本の辺がどちらもちょうど半周の輪は、先に片方の辺へ頂点を入れると 3 点以上になり、残った半周の辺の進み方を座標から
+ * 読めない。その輪で同じ両端を結ぶ辺は残った 1 本だけなので、それを返す。
  */
 function uncutEdgeIndexIn(
   { ids, closed, circling = false }: EdgeBearingList,
@@ -208,6 +212,7 @@ function uncutEdgeIndexIn(
   const pair = circling && ids.length === 2;
   if (found < 0 || way === undefined || store === undefined || ids.length === 1 || !(pair || way.long)) return found;
   const steps = ringEdgeSteps(ids, circling, store);
+  if (steps === undefined && !pair) return found;
   const matches = (i: number): boolean => {
     const step = steps?.[i] ?? 0;
     return step !== 0 && (step > 0) === (edge.a.has(ids[i]!) ? way.eastward : !way.eastward);
@@ -256,7 +261,7 @@ export function insertSeamsIntoFeature(
     if (i < 0) return null;
     const { ids } = list;
     const chosen = options.pick === undefined ? seams : options.pick(ids[i]!, ids[(i + 1) % ids.length]!);
-    const next = spliceSeamsAfter(ids, i, chosen, store);
+    const next = spliceSeamsAfter(ids, i, chosen, store, wayFrom(edge, ids[i]!));
     return next.length === ids.length ? null : next;
   };
   switch (feature.kind) {
@@ -382,7 +387,7 @@ function withoutOverlapping(
 type HeldEdge = readonly [VertexId, VertexId, readonly VertexId[], EdgeWay | undefined];
 
 /** 半周以上の辺 a → b の終わりと、その辺の経度の範囲へ移した点 p（連続の経度）。 */
-function placedAlongLongWay(
+export function placedAlongLongWay(
   p: WorldCoordinate,
   a: WorldCoordinate,
   b: WorldCoordinate,
@@ -411,6 +416,10 @@ export interface CollinearEdge {
   /** a から b への進み方。省けば、両端を短いほうでつなぐ辺。 */
   readonly way?: EdgeWay | undefined;
 }
+
+/** 辺 `edge` の、端 `start` からの進み方。 */
+export const wayFrom = ({ a, way }: CollinearEdge, start: VertexId): EdgeWay | undefined =>
+  way === undefined || a.has(start) ? way : { ...way, eastward: !way.eastward };
 
 /** 辺 a–b の両端の id を、錨の始まる年ごとに答える（{@link edgeOverTime}）。同じ組なら同じ値を返す。 */
 export type EdgeOverTime = (start: TimePoint) => CollinearEdge;
@@ -599,8 +608,14 @@ export function insertCollinearVertex(
         const { ids } = list;
         const i = uncutEdgeIndexIn(list, here, insertedIds, {}, snap.vertices);
         if (i < 0) continue;
-        const step = list.circling === true && ids.length <= 2 ? ringEdgeSteps(ids, true, snap.vertices)?.[i] : undefined;
-        out.push([ids[i]!, ids[(i + 1) % ids.length]!, ids, step === undefined ? undefined : wayOfStep(step)]);
+        // 3 点以上で進み方を読めない一周の輪は、片方の半周の辺に頂点を入れた途中の輪である（{@link uncutEdgeIndexIn}）。
+        const wayInCircling = (): EdgeWay | undefined => {
+          const step = ringEdgeSteps(ids, true, snap.vertices)?.[i];
+          if (ids.length > 2) return step === undefined ? wayFrom(here, ids[i]!) : undefined;
+          return step === undefined ? undefined : wayOfStep(step);
+        };
+        const way = list.circling === true ? wayInCircling() : undefined;
+        out.push([ids[i]!, ids[(i + 1) % ids.length]!, ids, way]);
       }
     }
     return out;

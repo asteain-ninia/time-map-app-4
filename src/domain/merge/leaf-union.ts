@@ -9,18 +9,17 @@ import type { LeafFeature } from '../feature';
 import type { GeoMultiPolygon } from '../geometry/types';
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
 import type { VertexId } from '../ids';
-import { buildPieceShape, buildRemap, createVertexPool, pieceCoordKey, pieceVertexIds, type PieceIdPorts } from '../piece-vertices';
+import { buildPieceShape, buildRemap, buildWorldPieceShape, createVertexPool, pieceCoordKey, type PieceIdPorts } from '../piece-vertices';
 import { periodicUnion, type PeriodicUnion } from '../promotion/periodic-union';
 import { netLonLatArea, sameLandAcrossSeam, shapeKeepsArea } from '../promotion/subtract-across-seam';
-import { nestWorldRings } from '../promotion/direct-domain';
-import { createShape, isAlternationValid, shapeCirclesWorld, type Shape } from '../ring';
+import { isAlternationValid, shapeCirclesWorld, type Shape } from '../ring';
 import type { VertexRemap } from '../shared-vertex';
 import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
 import { seedFromGroups, type VertexReuseCheck, type VertexSeed } from '../vertex-reuse';
 import { ringRevisitsCoordinate } from '../vertex-weld';
 import { resolveWorldArea } from '../world-ring/recorded-shape';
 import { normalizedWorldArea, WORLD_AREA_FAILURE } from '../world-ring/world-area-ops';
-import { isCalculable, sameWorldLand, shapeKeepsWorldLand } from '../world-ring/world-land';
+import { isCalculable, sameWorldLand } from '../world-ring/world-land';
 import type { WorldArea } from '../world-ring/world-ring';
 
 import { memoizeRecordUnion } from './record-union-memo';
@@ -137,13 +136,9 @@ function uniteAroundWorld(
   if (!sameWorldLand(united.area, areas.flat())) return { kind: 'union-rejected' };
   const cited = citedVertices(leaves, store);
   const pool = createVertexPool();
-  const byCoord = new Map<string, VertexId>();
-  const seed = buildExistingSeed(cited, reusable);
-  const rings = nestWorldRings(united.area, ids.nextRingId, (ring) =>
-    pieceVertexIds(ring, ids.nextVertexId, pool, seed, byCoord));
-  if (rings === undefined) return { kind: 'union-rejected' };
-  const shape = createShape(rings);
-  if (!shapeKeepsWorldLand(shape, pool.vertices, united.area)) return { kind: 'union-rejected' };
+  const built = buildWorldPieceShape(united.area, ids, pool, buildExistingSeed(cited, reusable));
+  if (built === undefined) return { kind: 'union-rejected' };
+  const { shape, byCoord } = built;
   if (!isAlternationValid(shape)) return { kind: 'hierarchy' };
   return { kind: 'ok', shape, vertices: pool.vertices, remap: buildRemap(cited, cited.keys(), [byCoord]) };
 }
