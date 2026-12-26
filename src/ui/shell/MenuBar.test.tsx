@@ -273,3 +273,62 @@ describe('MenuBar: すでに開いているメニューへ矢印で入る（GPT 
     expect(document.activeElement).toBe(items()[items().length - 1]);
   });
 });
+
+describe('MenuBar: F10 でメニューバーへ移る（B170）', () => {
+  const file = (): HTMLElement => screen.getByTestId(`menu-${MENU_KEY.File}`);
+  function withOrigin(run: (origin: HTMLButtonElement, registry: CommandRegistry) => void): void {
+    const { registry } = setup();
+    const origin = document.createElement('button');
+    document.body.appendChild(origin);
+    try {
+      origin.focus();
+      act(() => {
+        registry.dispatch(COMMAND_ID.ViewFocusMenuBar);
+      });
+      expect(file()).toHaveFocus();
+      run(origin, registry);
+    } finally {
+      origin.remove();
+    }
+  }
+
+  it('Esc で元の部品へ戻り、大域の選択解除へは渡さない', () => {
+    withOrigin((origin) => {
+      const behind = vi.fn();
+      window.addEventListener('keydown', behind);
+      fireEvent.keyDown(file(), { key: 'Escape' });
+      window.removeEventListener('keydown', behind);
+      expect(origin).toHaveFocus();
+      expect(behind).not.toHaveBeenCalled();
+    });
+  });
+
+  it('もう一度 F10 を押しても戻る。メニューを開いていれば閉じて戻る', () => {
+    withOrigin((origin) => {
+      fireEvent.keyDown(file(), { key: 'ArrowDown' });
+      expect(screen.getByTestId(`menu-items-${MENU_KEY.File}`)).toBeInTheDocument();
+      fireEvent.keyDown(document.activeElement!, { key: 'F10' });
+      expect(screen.queryByTestId(`menu-items-${MENU_KEY.File}`)).not.toBeInTheDocument();
+      expect(origin).toHaveFocus();
+    });
+  });
+
+  it('マウスで開いたメニューの F10 は、閉じて上の段へ戻る', () => {
+    setup();
+    fireEvent.click(file());
+    fireEvent.keyDown(file(), { key: 'ArrowDown' });
+    fireEvent.keyDown(document.activeElement!, { key: 'F10' });
+    expect(screen.queryByTestId(`menu-items-${MENU_KEY.File}`)).not.toBeInTheDocument();
+    expect(file()).toHaveFocus();
+  });
+
+  it('F10 で来ていなければ、閉じたメニューの上の Esc は今までどおり大域へ渡す', () => {
+    setup();
+    const behind = vi.fn();
+    window.addEventListener('keydown', behind);
+    file().focus();
+    fireEvent.keyDown(file(), { key: 'Escape' });
+    window.removeEventListener('keydown', behind);
+    expect(behind).toHaveBeenCalledTimes(1);
+  });
+});

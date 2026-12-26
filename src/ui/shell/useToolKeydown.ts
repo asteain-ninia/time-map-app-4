@@ -62,14 +62,14 @@ export interface UseToolKeydownOptions {
 export function useToolKeydown(options: UseToolKeydownOptions): void {
   const { active, confirmOpen, escapeInEditable, onEscape, onOtherKey, deps } =
     options;
-  /** マウスで押して、焦点が残っているボタン。Tab を押したら忘れる。 */
+  /** マウスで押して、焦点が残っているボタン。Tab か F10 を押したら忘れる。 */
   const clickedButton = useRef<Element | null>(null);
   useEffect(() => {
     const onPointerDown = (e: Event): void => {
       clickedButton.current = e.target instanceof Element ? e.target.closest('button') : null;
     };
     const onTab = (e: KeyboardEvent): void => {
-      if (e.key === 'Tab') clickedButton.current = null;
+      if (e.key === 'Tab' || e.key === 'F10') clickedButton.current = null;
     };
     window.addEventListener('pointerdown', onPointerDown, true);
     window.addEventListener('keydown', onTab, true);
@@ -110,6 +110,9 @@ export function useToolKeydown(options: UseToolKeydownOptions): void {
       if (e.key === 'Enter' && e.target instanceof Element) {
         const button = e.target.closest('.option-bar button');
         if (button !== null && button !== clickedButton.current) return;
+        // キーでメニューバーへ移ったときも同じ（メニューの項目をマウスで選ぶと、フォーカスは上の段のボタンに残る）。
+        const menuBar = e.target.closest('.menubar');
+        if (menuBar !== null && !menuBar.contains(clickedButton.current)) return;
       }
       onOtherKey?.(e);
     };

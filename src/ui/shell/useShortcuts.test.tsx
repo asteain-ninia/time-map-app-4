@@ -586,3 +586,22 @@ describe('つまみに焦点がある間の断り（B404 の残り）', () => {
     );
   });
 });
+
+describe('F10（メニューバーへ移る。B170）', () => {
+  it('文字の欄にフォーカスがあっても効く。Shift+F10 は別のキー', () => {
+    const registry = new CommandRegistry();
+    const run = vi.fn();
+    registry.register(COMMAND_ID.ViewFocusMenuBar, { run });
+    renderHook(() => useShortcuts({ keymap: buildDefaultKeymap(), registry, mode: EDIT_MODE.View }));
+    const input = document.createElement('input');
+    document.body.appendChild(input);
+    try {
+      expect(fireEvent.keyDown(input, { key: 'F10' })).toBe(false);
+      expect(run).toHaveBeenCalledTimes(1);
+      fireEvent.keyDown(input, { key: 'F10', shiftKey: true });
+      expect(run).toHaveBeenCalledTimes(1);
+    } finally {
+      input.remove();
+    }
+  });
+});

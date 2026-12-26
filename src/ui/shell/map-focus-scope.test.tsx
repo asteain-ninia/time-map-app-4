@@ -117,6 +117,7 @@ describe('refusesKeyRepeat — 押しっぱなしで繰り返さない規則の 
   it('測るはどちらの経路でも繰り返さず、取り消し・やり直しは道具が鍵盤を持つあいだだけ繰り返さない', () => {
     expect(refusesKeyRepeat(COMMAND_ID.ToolsSurvey, false)).toBe(true);
     expect(refusesKeyRepeat(COMMAND_ID.ToolsSurvey, true)).toBe(true);
+    expect(refusesKeyRepeat(COMMAND_ID.ViewToggleViewMode, false)).toBe(true);
     expect(refusesKeyRepeat(COMMAND_ID.EditUndo, false)).toBe(false);
     expect(refusesKeyRepeat(COMMAND_ID.EditUndo, true)).toBe(true);
     expect(refusesKeyRepeat(COMMAND_ID.EditRedo, true)).toBe(true);

@@ -54,6 +54,29 @@ export function MenuBar(props: MenuBarProps): JSX.Element {
   const focusTop = (key: string): void => {
     topRefs.current.get(key)?.focus();
   };
+  /** F10 で来る前にフォーカスのあった部品（どこにも無ければ `el` が null）。F10 で来ていなければ null。 */
+  const originRef = useRef<{ readonly el: HTMLElement | null } | null>(null);
+  useEffect(() => {
+    registry.register(COMMAND_ID.ViewFocusMenuBar, {
+      run: () => {
+        const active = document.activeElement;
+        if (rootRef.current?.contains(active) !== true) {
+          originRef.current = { el: active instanceof HTMLElement && active !== document.body ? active : null };
+        }
+        focusTop(STANDARD_MENUS[0]!.key);
+      },
+    });
+    return () => registry.unregister(COMMAND_ID.ViewFocusMenuBar);
+  }, [registry]);
+  /** メニューバーを離れて、F10 を押す前の所へ戻る。 */
+  const leaveToOrigin = (origin: { readonly el: HTMLElement | null }): void => {
+    originRef.current = null;
+    setOpenKey(null);
+    if (origin.el?.isConnected === true) origin.el.focus();
+    // 地図など、どの部品にもフォーカスが無い所から来たときは、同じ状態へ戻す（地図の単一キーが効く）。
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && rootRef.current?.contains(active) === true) active.blur();
+  };
   const enabledItems = (): HTMLButtonElement[] =>
     Array.from(
       rootRef.current?.querySelectorAll<HTMLButtonElement>('.menubar__item:not([disabled])') ?? [],
@@ -138,9 +161,27 @@ export function MenuBar(props: MenuBarProps): JSX.Element {
       onBlur={(e) => {
         // 焦点がメニューの外へ出たら閉じる（Tab で出ても開いたまま残さない）。
         const next = e.relatedTarget;
-        if (openKey !== null && next instanceof Node && !e.currentTarget.contains(next)) {
+        if (next instanceof Node && e.currentTarget.contains(next)) return;
+        originRef.current = null;
+        if (openKey !== null && next instanceof Node) setOpenKey(null);
+      }}
+      onKeyDown={(e) => {
+        if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+        const origin = originRef.current;
+        if (origin === null) {
+          // マウスか Tab で開いたメニューの F10 は、メニューを閉じて上の段へ戻る。
+          if (e.key !== 'F10' || openKey === null) return;
+          e.preventDefault();
+          e.stopPropagation();
+          focusTop(openKey);
           setOpenKey(null);
+          return;
         }
+        // 開いているメニューの Esc は、上の捕捉段が先に受けてメニューだけを閉じる。
+        if (e.key !== 'F10' && e.key !== 'Escape') return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (!e.repeat) leaveToOrigin(origin);
       }}
     >
       {STANDARD_MENUS.map((menu) => (

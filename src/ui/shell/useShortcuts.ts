@@ -104,6 +104,8 @@ export interface UseShortcutsOptions {
 const EDITABLE_PASSTHROUGH: ReadonlySet<CommandId> = new Set<CommandId>([
   COMMAND_ID.FileSave,
   COMMAND_ID.FileSaveAs,
+  // F10 は文字を打たないキーで、文字の欄の編集とは重ならない（B170）。
+  COMMAND_ID.ViewFocusMenuBar,
 ]);
 
 /**

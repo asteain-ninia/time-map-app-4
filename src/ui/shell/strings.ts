@@ -263,6 +263,7 @@ export const MENU_ITEM_LABELS = {
   // 名前を 1 つにする**（鍵のボタン・メニュー・右クリック）。右クリックの
   // `map/MapContextMenu.tsx` は元からこの写像表を引いているので、置き場は 1 本のまま。
   'view.toggleViewMode': '閲覧のみ ⇄ 編集可能',
+  'view.focusMenuBar': 'メニューバーへ移動',
   'view.zoomIn': '拡大',
   'view.zoomOut': '縮小',
   'view.fitAll': '全体表示',
@@ -658,6 +659,8 @@ export const TOOLTIPS: Readonly<Record<string, string>> = {
   // 2 状態のどちらか一方ではなく、鍵が何を分けているかを言う）。
   'view.toggleViewMode':
     '閲覧のみと編集可能を切り替えます（閲覧のみの間は、地物やプロジェクトの設定を変更できません。閲覧・選択・年の移動はできます）',
+  'view.focusMenuBar':
+    'メニューバーにフォーカスします（矢印キーで選択し、Esc キーか F10 キーで元の場所へ戻ります）',
   'view.zoomIn': '地図を拡大します',
   'view.zoomOut': '地図を縮小します',
   'view.fitAll': '表示中の年に存在するすべての地物が収まる範囲を表示します',

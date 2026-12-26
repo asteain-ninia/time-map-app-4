@@ -70,6 +70,22 @@ describe('B453: useToolKeydown',()=>{
     key(screen.getByTestId('tool'),'Enter');
     expect(other).toHaveBeenCalledTimes(1);
   });
+  it('キーで移ったメニューバーのボタンの Enter はボタンに渡し、マウスで押した後の Enter は道具が受ける',()=>{
+    const other=vi.fn();
+    render(<div className="menubar"><button data-testid="file">ファイル</button><button data-testid="edit">編集</button></div>);
+    renderHook(()=>useToolKeydown({active:true,confirmOpen:null,escapeInEditable:false,onEscape:vi.fn(),onOtherKey:other,deps:[]}));
+    const file=screen.getByTestId('file');
+    expect(key(file,'Enter').defaultPrevented).toBe(false);
+    expect(other).not.toHaveBeenCalled();
+    // メニューの項目をマウスで選ぶと、フォーカスは上の段のボタンに残る。
+    fireEvent.pointerDown(screen.getByTestId('edit'));
+    key(file,'Enter');
+    expect(other).toHaveBeenCalledOnce();
+    key(file,'F10');
+    other.mockClear();
+    key(file,'Enter');
+    expect(other).not.toHaveBeenCalled();
+  });
   it('自分の確認を毎回読み、他の板/メニュー/IME は関門ありなら落とす。nullとは別',()=>{
     let open=false;
     const escape=vi.fn(),other=vi.fn();

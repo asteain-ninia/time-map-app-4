@@ -34,6 +34,8 @@ export const NO_REPEAT_COMMANDS: ReadonlySet<CommandId> = new Set<CommandId>([
   // 道具まで降ろすと、戻ったばかりの対象が消える。道具の側の段は `useToolKeydown.ts` が同じ規則で止める。
   COMMAND_ID.EditDeselect,
   COMMAND_ID.ToolsSurvey,
+  // 閲覧のみと編集可能の切り替え（Ctrl+L）。
+  COMMAND_ID.ViewToggleViewMode,
   // 道具の単一キーも押しっぱなしで繰り返さない（B65）。構えるだけなので繰り返しても
   // 状態は変わらないが、描きかけを捨てる確認の板が出たあとに繰り返しが届く形を作らない。
   ...TOOL_KEY_COMMANDS.filter((c) => c.mapFocusOnly).map((c) => c.commandId),
