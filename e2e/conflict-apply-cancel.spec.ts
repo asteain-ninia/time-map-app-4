@@ -16,7 +16,7 @@ import {
   worldToClient,
   type ScreenPoint,
 } from './helpers';
-import { EDITS, writeProject } from './many-anchors';
+import { EDITS, pauseCalculation, writeProject } from './many-anchors';
 
 /** b の左半分に重なる面を描き、優先する側を選ぶ所まで進める。 */
 async function openConflict(page: Page): Promise<void> {
@@ -42,14 +42,18 @@ for (const how of ['キャンセルのボタン', 'Esc'] as const) {
       await openConflict(page);
       await expect(page.getByTestId('app-can-undo')).toHaveText('0');
       const cancel = (await page.getByTestId('conflict-cancel').boundingBox())!;
+      // 計算を最初の譲りで止めてから取りやめる。止めないと、進みの表示が見える間に
+      // クリックが届くかが計算の速さに依る。
+      const resume = await pauseCalculation(page);
       await page.getByTestId('conflict-apply').click();
-      await page.getByTestId('conflict-progress').waitFor({ state: 'visible' });
+      await expect(page.getByTestId('conflict-progress')).toBeVisible();
       if (how === 'Esc') await page.keyboard.press('Escape');
       else await page.mouse.click(cancel.x + cancel.width / 2, cancel.y + cancel.height / 2);
 
       await expect(page.getByTestId('conflict-dialog')).toHaveCount(0);
       await expect(page.getByTestId('statusbar-result')).toContainText(RESOLVED_STRINGS.cancelledBackToDrawing);
       await expect(page.getByTestId('add-vertex-count')).toHaveText('4');
+      await resume();
       // 残りの計算が最後まで走る形だと、この間に記録される。
       await page.waitForTimeout(2_000);
       await expect(page.getByTestId('app-can-undo')).toHaveText('0');
@@ -74,12 +78,16 @@ for (const edit of EDITS) {
       // b を残し、a を削る。
       await page.getByRole('radio', { name: /leaf-b/ }).first().check();
       const cancel = (await page.getByTestId('conflict-cancel').boundingBox())!;
+      // 計算を最初の譲りで止めてから取りやめる。止めないと、進みの表示が見える間に
+      // クリックが届くかが計算の速さに依る。
+      const resume = await pauseCalculation(page);
       await page.getByTestId('conflict-apply').click();
-      // 進み具合の表示は 0.2 秒ほどで消えるので待たない。計算が先に終わっていれば、下の「取りやめた」の知らせが出ずに落ちる。
+      await expect(page.getByTestId('conflict-progress')).toBeVisible();
       await page.mouse.click(cancel.x + cancel.width / 2, cancel.y + cancel.height / 2);
       await expect(dialog).toHaveCount(0);
       await expect(page.getByTestId('statusbar-result')).toContainText(RESOLVED_STRINGS.cancelled);
       await expect(page.getByTestId('app-active-feature')).toHaveText('a');
+      await resume();
       // 残りの計算が最後まで走る形だと、この間に記録される。
       await page.waitForTimeout(2_000);
       await expect(page.getByTestId('app-can-undo')).toHaveText('0');

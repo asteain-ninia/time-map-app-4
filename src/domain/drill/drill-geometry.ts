@@ -29,8 +29,8 @@
 // never re-orient (the proposal layer re-parents rings by containment, U06 predicate).
 
 import { type WorldCoordinate } from '../coordinate';
-import { alignMultiPolygon, referenceLonForMultiPolygon, unwrapRingAnchored } from '../geo/index';
-import { countLongEdgesInMultiPolygon, hasLongEdge, restoreDroppedPoints, restoreDroppedPointsAcross } from '../geo/long-edge';
+import { alignMultiPolygon, referenceLonForMultiPolygon, unwrapRing, unwrapRingAnchored } from '../geo/index';
+import { closingEdgeCirclesWorld, countLongEdgesInMultiPolygon, hasLongEdge, restoreDroppedPoints, restoreDroppedPointsAcross } from '../geo/long-edge';
 import { ringRevisitsCoordinate } from '../vertex-weld';
 import {
   difference,
@@ -44,13 +44,25 @@ import {
   ringIsCollinear,
   ringSelfIntersects,
   type GeoMultiPolygon,
+  type PointLocation,
 } from '../geometry/index';
 import { FEATURE_KIND, type Feature, type LeafFeature } from '../feature';
 import { isOnQuantizeGrid } from '../geometry/quantize';
+import { ringOverlapsOwnWorldTurn } from '../geometry/ring-flaws';
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
-import { alignFaceToDrawing, computeEdgeCuts, everyOuterRingHasMinVertices, type EdgeCutPoint } from '../knife/split-geometry';
+import {
+  alignFaceToDrawing,
+  computeCirclingEdgeCuts,
+  computeEdgeCuts,
+  everyOuterRingHasMinVertices,
+  type EdgeCutPoint,
+} from '../knife/split-geometry';
+import { divideByLoop, WORLD_SPLIT_FAILURE } from '../knife/split-world';
 import { shapeCirclesWorld } from '../ring';
 import { type VertexStore } from '../vertex';
+import { resolveWorldArea } from '../world-ring/recorded-shape';
+import { isCalculable, worldLandWithinRoundingOf } from '../world-ring/world-land';
+import { locateInWorldArea, ordinaryRing, type WorldArea } from '../world-ring/world-ring';
 
 // ---------------------------------------------------------------------------
 // Discriminated 穴あけ可能検証結果 (spec §成果物「判別共用体」)
@@ -77,8 +89,10 @@ export const DRILL_REJECT = {
   InvalidShape: 'invalid-shape',
   /** The target's shape could not be resolved (a vertex id is missing). */
   Unresolvable: 'unresolvable',
-  /** 対象面が、世界を一周する輪を持つ。この道具の計算は、まだこの輪を扱わない（技術方針 §6.27）。 */
+  /** 世界を一周する輪を持つ面から、この範囲をくり抜く計算ができない（技術方針 §6.27）。 */
   WorldCircling: 'world-circling',
+  /** 世界を一周する輪を持つ面で、打った範囲が一方向へ世界を一周する（閉じる辺が 180 度を超える）。 */
+  RegionCirclesWorld: 'region-circles-world',
   /** An unexpected internal inconsistency (dependency returned an impossible value). */
   Internal: 'internal-error',
   /**
@@ -116,6 +130,8 @@ export const MIN_REGION_VERTICES = 3;
 
 export const DRILL_CHECK_STATUS = {
   Drillable: 'drillable',
+  /** 世界を一周する輪を持つ面に穴をあけられる（{@link CirclingDrillGeometry}）。 */
+  DrillableCircling: 'drillable-circling',
   NotDrillable: 'not-drillable',
 } as const;
 
@@ -135,8 +151,15 @@ export interface DrillGeometry {
   readonly edgeCuts: readonly EdgeCutPoint[];
 }
 
+/** {@link DrillGeometry} の、世界を一周する輪を持つ面の版。平らな多角形では書けないので、土地は `world` に持つ。 */
+export interface CirclingDrillGeometry {
+  readonly world: { readonly holedOriginal: WorldArea; readonly newRegion: WorldArea };
+  readonly edgeCuts: readonly EdgeCutPoint[];
+}
+
 export type DrillCheckResult =
   | ({ readonly status: typeof DRILL_CHECK_STATUS.Drillable } & DrillGeometry)
+  | ({ readonly status: typeof DRILL_CHECK_STATUS.DrillableCircling } & CirclingDrillGeometry)
   | {
       readonly status: typeof DRILL_CHECK_STATUS.NotDrillable;
       readonly reason: DrillRejectKind;
@@ -168,24 +191,24 @@ function regionContainedInTarget(
   region: readonly WorldCoordinate[],
   targetMp: GeoMultiPolygon,
 ): boolean {
-  let anyStrictlyInside = false;
-  for (const p of region) {
-    const loc = locatePointInMultiPolygon(p, targetMp);
-    if (loc === POINT_LOCATION.Outside) return false;
-    if (loc === POINT_LOCATION.Inside) anyStrictlyInside = true;
-  }
-  // A region whose every vertex sits exactly on the boundary (no interior contact)
-  // does not form a hole inside the face — require at least one strictly-inside
-  // vertex OR an interior midpoint sample.
-  if (anyStrictlyInside) return true;
-  for (let i = 0; i < region.length; i += 1) {
-    const a = region[i];
-    const b = region[(i + 1) % region.length];
-    if (a === undefined || b === undefined) continue;
+  const locate = (p: WorldCoordinate): PointLocation => locatePointInMultiPolygon(p, targetMp);
+  return region.every((p) => locate(p) !== POINT_LOCATION.Outside) && reachesInterior(region, locate);
+}
+
+/**
+ * A region whose every vertex sits exactly on the boundary (no interior contact)
+ * does not form a hole inside the face — require at least one strictly-inside
+ * vertex OR an interior midpoint sample.
+ */
+function reachesInterior(
+  region: readonly WorldCoordinate[],
+  locate: (p: WorldCoordinate) => PointLocation,
+): boolean {
+  return region.some((a, i) => {
+    const b = region[(i + 1) % region.length]!;
     const mid = { lon: (a.lon + b.lon) / 2, lat: (a.lat + b.lat) / 2 };
-    if (locatePointInMultiPolygon(mid, targetMp) === POINT_LOCATION.Inside) return true;
-  }
-  return false;
+    return locate(a) === POINT_LOCATION.Inside || locate(mid) === POINT_LOCATION.Inside;
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -218,7 +241,7 @@ export function checkDrillable(
   }
 
   const leaf: LeafFeature = target;
-  if (shapeCirclesWorld(leaf.shape)) return rejection(DRILL_REJECT.WorldCircling);
+  if (shapeCirclesWorld(leaf.shape)) return checkCirclingDrill(leaf, store, region);
   const rawTargetMp = resolveLeafShape(leaf.shape, store);
   if (rawTargetMp === undefined) {
     return rejection(DRILL_REJECT.Unresolvable);
@@ -339,4 +362,39 @@ export function checkDrillable(
   const edgeCuts = computeEdgeCuts(leaf, store, [holedOriginal, newRegion], refLon);
 
   return { status: DRILL_CHECK_STATUS.Drillable, holedOriginal, newRegion, edgeCuts };
+}
+
+/**
+ * {@link checkDrillable} の、世界を一周する輪を持つ面の版。範囲の断り方と順は普通の面と同じである。範囲の点を丸めて
+ * できる細い片は、はみ出しと数えない。土地の計算は、閉じた分断線での分割と同じ {@link divideByLoop} に任せる。
+ */
+function checkCirclingDrill(
+  leaf: LeafFeature,
+  store: VertexStore,
+  region: readonly WorldCoordinate[],
+): DrillCheckResult {
+  const area = resolveWorldArea(leaf.shape, store);
+  if (area === undefined) return rejection(DRILL_REJECT.Unresolvable);
+  const points = unwrapRing([...region]).map(quantizeCoordinate);
+  if (closingEdgeCirclesWorld(points)) return rejection(DRILL_REJECT.RegionCirclesWorld);
+  if (hasLongEdge(points, true)) return rejection(DRILL_REJECT.DrawnLongEdge);
+  if (ringIsCollinear(points)) return rejection(DRILL_REJECT.NoArea);
+  if (ringSelfIntersects(points) || ringOverlapsOwnWorldTurn(points)) return rejection(DRILL_REJECT.SelfIntersecting);
+  const drawn: WorldArea = [{ outer: ordinaryRing(points), holes: [] }];
+  if (!isCalculable(area) || !isCalculable(drawn)) return rejection(DRILL_REJECT.WorldCircling);
+  if (!worldLandWithinRoundingOf(drawn, area) || !reachesInterior(points, (p) => locateInWorldArea(p, area))) {
+    return rejection(DRILL_REJECT.NotContained);
+  }
+  const divided = divideByLoop(area, points);
+  if (!divided.ok) {
+    return rejection(
+      divided.reason === WORLD_SPLIT_FAILURE.NotDivided ? DRILL_REJECT.NotContained : DRILL_REJECT.WorldCircling,
+    );
+  }
+  const [newRegion, holedOriginal] = divided.pieces as readonly [WorldArea, WorldArea];
+  return {
+    status: DRILL_CHECK_STATUS.DrillableCircling,
+    world: { holedOriginal, newRegion },
+    edgeCuts: computeCirclingEdgeCuts(leaf, store, [holedOriginal, newRegion]),
+  };
 }

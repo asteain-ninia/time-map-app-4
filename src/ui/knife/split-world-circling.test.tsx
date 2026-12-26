@@ -3,13 +3,14 @@
 //
 //   npx vitest run src/ui/knife/split-world-circling.test.tsx
 
+import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { createBasicAttributes } from '../../domain/attributes';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { createCoordinate } from '../../domain/coordinate';
 import { createGeoParams } from '../../domain/geo/geo-params';
-import { FEATURE_KIND, referencedVertexIds, withLeafShape, type LeafFeature } from '../../domain/feature';
+import { referencedVertexIds, type LeafFeature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import {
   assembleSplitProposal,
@@ -23,8 +24,7 @@ import {
   SPLIT_REJECT,
   toEditProposal,
 } from '../../domain/knife/index';
-import { createHoleRing, createShape, createTerritoryRing, type PoleSide, type Ring } from '../../domain/ring';
-import { createVertexStore, getVertex, type Vertex } from '../../domain/vertex';
+import { createVertexStore, getVertex } from '../../domain/vertex';
 import { resolveWorldArea, shapeAreaKm2 } from '../../domain/world-ring/recorded-shape';
 import { sameWorldLand, worldOverlapDeg2 } from '../../domain/world-ring/world-land';
 import type { WorldArea } from '../../domain/world-ring/world-ring';
@@ -32,43 +32,15 @@ import type { WorldArea } from '../../domain/world-ring/world-ring';
 import { applyToEnd } from '../../test-support/apply-to-end';
 import { createLiveKnifeBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
-import { F, Y, aggOf, hist, issues, leafOf, preSave, project, reopen, starts, verts } from '../fixtures-vanish-shape';
+import { F, Y, aggOf, hist, issues, project, starts } from '../fixtures-vanish-shape';
+import {
+  ALONG_COAST, box, circle, expectSound, face, idAt, kindsOf, landAt, N, oneYear, piecesAt, PLAIN, S, type Face, type Kinds, type LonLat, type RingSpec,
+} from '../fixtures-world-circling';
 import { featureByIdAt, featuresAt, verticesAt } from '../live-lookup';
+import { useKnifeTool } from './useKnifeTool';
 
-type LonLat = readonly [number, number];
 const EARTH = createGeoParams(40_000, 1 / 300);
-interface RingSpec {
-  readonly at: readonly LonLat[];
-  readonly side?: PoleSide;
-}
-interface Face {
-  readonly feature: LeafFeature;
-  readonly vertices: Vertex[];
-}
-/** 同じ場所の角は、どの面でも同じ頂点にする。 */
-const idOf = ([lon, lat]: LonLat): string => `v${String(lon)}/${String(lat)}`;
-/** 輪の 1 本目は外周で、`holes` は穴、`more` は飛び地。 */
-function face(id: string, outer: RingSpec, holes: readonly RingSpec[] = [], more: readonly RingSpec[] = [], opts: Parameters<typeof leafOf>[2] = {}): Face {
-  const ids = (ring: RingSpec) => ring.at.map((p) => asVertexId(idOf(p)));
-  const rings: Ring[] = [
-    createTerritoryRing(asRingId(`r-${id}`), ids(outer), undefined, outer.side),
-    ...holes.map((ring, i) => createHoleRing(asRingId(`h${String(i)}-${id}`), ids(ring), asRingId(`r-${id}`), ring.side)),
-    ...more.map((ring, i) => createTerritoryRing(asRingId(`e${String(i)}-${id}`), ids(ring), undefined, ring.side)),
-  ];
-  return {
-    feature: withLeafShape(leafOf(id, outer.at.map(idOf), opts), createShape(rings)),
-    vertices: verts([outer, ...holes, ...more].flatMap(({ at }) => at).map((p) => [idOf(p), p[0], p[1]] as const)),
-  };
-}
-const N = 'north', S = 'south';
-const circle = (lat: number, side: PoleSide): RingSpec => ({ at: [[0, lat], [120, lat], [-120, lat]], side });
-const box = (west: number, south: number, east: number, north: number): RingSpec =>
-  ({ at: [[west, south], [east, south], [east, north], [west, north]] });
-const oneYear = (f: Face) => hist(String(f.feature.id), [{ year: 1000, features: [f.feature], vertices: f.vertices }]);
-const landAt = (root: DomainRoot, id: string, year = 1000): WorldArea | undefined => {
-  const f = featureByIdAt(root, Y(year), F(id));
-  return f?.kind === FEATURE_KIND.Leaf ? resolveWorldArea(f.shape, verticesAt(root, Y(year))) : undefined;
-};
+
 const lineOf = (points: readonly LonLat[], closed = false) =>
   (closed ? createClosedKnifeLine : createOpenKnifeLine)(points.map(([lon, lat]) => createCoordinate(lon, lat)));
 
@@ -104,26 +76,6 @@ function split(...args: Parameters<typeof trySplit>): DomainRoot {
   if (result.status !== PROCESS_STATUS.Committed) throw new Error(JSON.stringify(result).slice(0, 400));
   return result.state;
 }
-const piecesAt = (root: DomainRoot, target: string, year = 1000): string[] =>
-  featuresAt(root, Y(year)).map((f) => String(f.id)).filter((id) => id === target || id.startsWith('NEW'));
-
-/** 片が重ならず、合わせると元の土地になり、記録に食い違いが無く、開き直しても同じである。 */
-function expectSound(root: DomainRoot, before: DomainRoot, target: string): void {
-  const lands = piecesAt(root, target).map((id) => landAt(root, id)!);
-  expect(sameWorldLand(lands.flat(), landAt(before, target)!)).toBe(true);
-  lands.forEach((a, i) => lands.slice(i + 1).forEach((b) => expect(worldOverlapDeg2(a, b)).toBeCloseTo(0, 6)));
-  for (const f of featuresAt(before, Y(1000))) {
-    if (String(f.id) !== target) expect(sameWorldLand(landAt(root, String(f.id))!, landAt(before, String(f.id))!)).toBe(true);
-  }
-  expect(issues(root)).toEqual([]);
-  expect(preSave(reopen(root))).toEqual([]);
-}
-/** 地物 `id` の輪の、場所ごとの頂点の番号。 */
-const idAt = (root: DomainRoot, id: string, [lon, lat]: LonLat, year = 1000): string | undefined => {
-  const store = verticesAt(root, Y(year));
-  return referencedVertexIds(featureByIdAt(root, Y(year), F(id))!).map((v) => getVertex(store, v)!)
-    .filter(({ coordinate }) => coordinate.lon === lon && coordinate.lat === lat).map((v) => String(v.id))[0];
-};
 
 describe('1〜2 点で一周する輪の辺を共有する、普通の面の分割（B660）', () => {
   const A = face('A', { at: [[0, 60], [100, 60]], side: N });
@@ -140,14 +92,21 @@ describe('1〜2 点で一周する輪の辺を共有する、普通の面の分�
   });
 });
 
-type Kinds = readonly (readonly (PoleSide | undefined)[])[];
-/** 片ごとの、輪が一周する側（普通の輪は undefined。後ろに並べる）。 */
-const kindsOf = (root: DomainRoot, target: string): Kinds =>
-  piecesAt(root, target).map((id) => {
-    const f = featureByIdAt(root, Y(1000), F(id));
-    return f?.kind === FEATURE_KIND.Leaf ? f.shape.rings.map((r) => r.circlingSide).sort() : [];
+describe('斜めの海岸線に沿う、閉じた分断線（B660）', () => {
+  it.each(ALONG_COAST)('%sを切り出せる', (_, a, line) => {
+    const before = project([oneYear(a)]);
+    const root = split(before, 'A', line, { closed: true });
+    expectSound(root, before, 'A');
+    expect(piecesAt(root, 'A')).toHaveLength(2);
   });
-const PLAIN = undefined;
+
+  it('土地の外側に沿う線は、土地が切れないと答える', () => {
+    const { feature, vertices } = face('A', { at: [[77, 36.1031], [-163, 40.9143], [-29, 49.3364]], side: N });
+    const line = lineOf([[197, 40.9143], [294.3140481, 47.0306332], [294.7371, 40.2994], [197.4231, 34.1831]], true);
+    expect(checkSplittable(feature, createVertexStore(vertices), line)).toMatchObject({ reason: SPLIT_REJECT.DoesNotPierce });
+  });
+});
+
 const CAP = circle(60, N);
 const BAY: readonly LonLat[] = [[10, 50], [10, 70], [30, 70], [30, 50]];
 const BAND = [circle(40, N), [circle(60, N)]] as const;
@@ -232,6 +191,60 @@ describe('世界を一周する輪郭を持つ面の分割', () => {
   ] as const)('%sは、理由を言って断る', (_, a, line, closed, reason) => {
     const check = checkSplittable(a.feature, createVertexStore(a.vertices), lineOf(line, closed));
     expect(check.status !== SPLIT_CHECK_STATUS.Splittable && check.reason).toBe(reason);
+  });
+});
+
+describe('世界を一周する輪郭を持つ面で、［分断線を確定］を押して断られたときの文', () => {
+  /** 画面と同じ手順で、面を選び、点を配置し、確定を押す。`close` は最初の点の円のクリック。 */
+  const refusal = (target: Face, points: readonly LonLat[], close: boolean): string | null => {
+    const store = createVertexStore(target.vertices);
+    const { result } = renderHook(() => useKnifeTool({
+      resolveFeature: () => target.feature,
+      resolveStore: () => store,
+      resolveGeoParams: () => EARTH,
+      anchorTime: () => Y(1000),
+      ids: { nextFeatureId: () => asFeatureId('N'), nextVertexId: () => asVertexId('n'), nextRingId: () => asRingId('n') },
+      startProcess: () => { throw new Error('確定まで進まない'); },
+      onCommitted: () => undefined,
+    }));
+    act(() => { result.current.start(); });
+    act(() => { result.current.selectTarget(target.feature.id); });
+    for (const [lon, lat] of points) act(() => { result.current.placeCutPoint(createCoordinate(lon, lat)); });
+    if (close) act(() => { result.current.clickInsideCircle(createCoordinate(points[0]![0], points[0]![1]), true); });
+    act(() => { result.current.confirmCut(); });
+    return result.current.message;
+  };
+  const A = face('A', CAP);
+  const PLAIN_FACE = face('A', box(0, 40, 100, 60));
+
+  it.each([
+    ['端が土地の中にある線', A, [[10, 50], [10, 70], [30, 70]]],
+    ['土地に触れない線', A, [[10, 10], [30, 10]]],
+    ['一周する土地を 1 回渡るだけの線', face('A', ...BAND), [[10, 30], [10, 70]]],
+  ] as const)('%sは、線を延ばす案内をせず、面の外まで描く案内をする', (_, target, points) => {
+    const text = refusal(target, points, false);
+    expect(text).not.toContain('延長');
+    expect(text).toContain('面の外まで');
+  });
+
+  it('一周の輪郭が 2 つある面では、別の所でも横切る必要があることを言う', () => {
+    expect(refusal(face('A', ...BAND), [[10, 30], [10, 70]], false)).toContain('2 か所');
+    expect(refusal(A, [[10, 10], [30, 10]], false)).not.toContain('2 か所');
+  });
+
+  it.each([
+    ['閉じた線', [[0, 70], [120, 70], [-120, 70]], true],
+    ['西回りの閉じた線', [[0, 70], [-120, 70], [120, 70]], true],
+    ['始点の 1 周先まで続く開いた線', [[0, 70], [120, 70], [-120, 70], [0, 70]], false],
+  ] as const)('世界を一周する%sは、穴を追加して面を作成する方法を言う', (_, points, close) => {
+    const text = refusal(A, points, close);
+    expect(text).toContain('世界を一周する分断線では分割できません。');
+    expect(text).toContain('穴・飛び地ツール');
+  });
+
+  it('普通の面と、一周しない線の自己交差は、今までの文のままである', () => {
+    expect(refusal(PLAIN_FACE, [[10, 10], [30, 10]], false)).toContain('延長した線');
+    expect(refusal(A, [[10, 50], [30, 80], [10, 80], [30, 50]], false)).toContain('自己交差');
   });
 });
 

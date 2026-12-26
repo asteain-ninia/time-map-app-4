@@ -22,6 +22,11 @@ describe('掴める距離', () => {
   it('世界全体表示の倍率は 360°×180° がちょうど収まる値', () => {
     expect(worldFitZoom(VIEW)).toBeCloseTo(FIT);
     expect(worldFitZoom({ widthCss: 0, heightCss: 600, devicePixelRatio: 1 })).toBe(0);
+    // 片方だけ測れていない場合も 0（負の倍率・NaN・他方から計算した倍率をそのまま返さない）。
+    expect(worldFitZoom({ widthCss: -360, heightCss: 600, devicePixelRatio: 1 })).toBe(0);
+    expect(worldFitZoom({ widthCss: 900, heightCss: -180, devicePixelRatio: 1 })).toBe(0);
+    expect(worldFitZoom({ widthCss: Number.NaN, heightCss: 600, devicePixelRatio: 1 })).toBe(0);
+    expect(worldFitZoom({ widthCss: 900, heightCss: Number.POSITIVE_INFINITY, devicePixelRatio: 1 })).toBe(0);
   });
 
   it('下限は旧来の 8px と同じ値で、全体表示から 64 倍までは下限のまま', () => {

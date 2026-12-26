@@ -32,8 +32,12 @@ import { FEATURE_KIND } from '../../domain/feature';
 import type { FeatureId, ShapeToolIdPorts } from '../../domain/ids';
 import type { VertexReuseCheck } from '../../domain/vertex-reuse';
 import {
+  checkDrillable,
+  DRILL_CHECK_STATUS,
+  DRILL_REJECT,
   DRILL_STATUS,
   drillRegion,
+  drillRejectMessage,
   toEditProposal as toDrillEditProposal,
   type DrillEditProposal,
 } from '../../domain/drill/index';
@@ -44,7 +48,7 @@ import { typedFieldsOf, type TypedFields } from '../add/add-draft-store';
 // 世界の外の断りは追加の道具と同じ文（画面の言い方を道具ごとに割らない。B143）。
 import { ADD_STRINGS, shapeRejectionMessage } from '../add/strings';
 import { isWorldLatitude } from '../../domain/geo/latitude';
-import { placedShortWay } from '../../domain/geo/long-edge';
+import { closingEdgeCirclesWorld, placedShortWay } from '../../domain/geo/long-edge';
 import { continuousCorners, poleCornerProblem } from '../../domain/world-ring/pole-corner';
 
 import type { ResolveFeature, ResolveVertexStore, ResolveAnchorTime } from '../shell/tool-ports';
@@ -348,12 +352,22 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
   // CONFIRM REGION trigger (教訓 5.7): advance to新地物プロパティ入力. The actual geometry
   // 妥当性検証 runs at `save` through drillRegion (教訓 5.26 確定前に同じサービスで検証),
   // so a too-small / invalid region surfaces its typed message there, not here.
+  // 世界を一周する範囲だけはここで断る。頂点を動かしても直らず、別のツールを使うことになるので、名前を入力させない。
   const confirmRegion = useCallback(() => {
     if (targetId === null || region.length < MIN_REGION_VERTICES) return;
+    const feature = resolveFeature(targetId);
+    const cut = continuousCorners(region);
+    if (feature !== undefined && closingEdgeCirclesWorld(cut)) {
+      const check = checkDrillable(feature, resolveStore(), cut);
+      if (check.status === DRILL_CHECK_STATUS.NotDrillable && check.reason === DRILL_REJECT.RegionCirclesWorld) {
+        setMessage(drillRejectMessage(check.reason));
+        return;
+      }
+    }
     setEntering(true);
     setPreview(null);
     setMessage(null);
-  }, [targetId, region.length]);
+  }, [targetId, region, resolveFeature, resolveStore]);
 
   // SAVE trigger (教訓 5.7): assemble the新地物プロパティ, run the pure U27 command
   // (妥当性検証 + U06 差/積 + 新地物生成 + 上位領域初期継承), adapt the DrillEditProposal to

@@ -39,6 +39,7 @@ import {
   backToDrawing,
   cancelKnife,
   checkSplittable,
+  splitRefusalText,
   clickInsideCircle as clickInsideCircleTx,
   confirmCut,
   confirmInheritor as confirmInheritorTx,
@@ -365,14 +366,14 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
       }
       const check = checkSplittable(feature, store, s.line);
       if (check.status !== SPLIT_CHECK_STATUS.Splittable) {
-        setMessage(check.message);
+        setMessage(splitRefusalText(feature, s.line, check));
         return s; // stay in DrawingCut (教訓 5.22).
       }
       const result = executeSplit(feature, store, s.line);
       if (result === undefined) {
         // Re-validation failed at execute time — surface a fresh message (教訓 5.26).
         const fresh = checkSplittable(feature, store, s.line);
-        setMessage(fresh.status === SPLIT_CHECK_STATUS.NotSplittable ? fresh.message : null);
+        setMessage(fresh.status === SPLIT_CHECK_STATUS.NotSplittable ? splitRefusalText(feature, s.line, fresh) : null);
         return s;
       }
       setMessage(null);

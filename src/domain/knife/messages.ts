@@ -52,6 +52,15 @@ export const SPLIT_REJECT_TEXT = {
     '面の東の端と西の端が同じ位置で重なっているため、この分断線では分割できません。頂点ツールで、重なっている頂点がなくなるように端の頂点をドラッグしてから、もう一度分割してください。',
 } as const;
 
+/** 世界を一周する輪郭を持つ面の分割を断る文（`refusal-text.ts` が引く）。 */
+export const CIRCLING_SPLIT_TEXT = {
+  notDivided: '分断線が対象面を横切っていないため、分割できません。面の外から描き始めて、面の外まで描いてください。',
+  notDividedBetweenOutlines:
+    '分断線で対象面が 2 つに分割されていません。面の外から描き始めて、面の外まで描いてください。向かい側の輪郭まで横切るときは、2 か所で横切ってください。',
+  lineCirclesWorld:
+    '世界を一周する分断線では分割できません。穴・飛び地ツールで一周する穴を追加し、その中に面を作成してください。',
+} as const;
+
 /**
  * The guide line for the current phase (FR-92). While drawing, the message
  * names how to confirm once the line can be confirmed (≥2, B594), and switches to the

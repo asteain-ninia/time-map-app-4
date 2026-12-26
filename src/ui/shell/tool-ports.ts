@@ -30,7 +30,7 @@ export type FeatureAtPoint = (point: WorldCoordinate) => FeatureId | null;
  * or undefined when it is absent / not a leaf.
  *
  * 分ける (W3-A): the shape feeds the 対象面強調. It is the SAME live-lookup source
- * {@link FeatureAtPoint} (`leafOrCirclingLeafAtPoint`) picks from, so 強調される形 ==
+ * {@link FeatureAtPoint} (`leafAtPoint`) picks from, so 強調される形 ==
  * クリックで取得した対象 == 実際に切られる形 (単一真実源, 教訓 5.29).
  */
 export type ResolveLeafShape = (featureId: FeatureId) => TargetShape | undefined;

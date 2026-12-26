@@ -70,8 +70,8 @@ export const ADD_STRINGS = {
   nextStepFace: 'もう 1 点配置するか、Enter キーで閉じて確定します',
   /** 面を描き始める前（頂点 0 個）の案内。 */
   nextStepFaceEmpty: '地図をクリックして頂点を配置します',
-  /** 面がまだ閉じられない（頂点 1〜2 個）ときの案内。`n` は足りない数。 */
-  nextStepFaceMore: (n: number): string => `あと ${String(n)} 点で閉じられます`,
+  /** 面がまだ閉じられない（頂点 1〜2 個）ときの案内。`n` は足りない数。「一周の輪郭」は隣の［一周の輪郭にする］のこと。1 行に収まる長さにする。 */
+  nextStepFaceMore: (n: number): string => `あと ${String(n)} 点か一周の輪郭で閉じる`,
   nextStepLine: 'Enter キーで確定します',
   /** 線がまだ確定できない（頂点 1 個）ときの案内。`n` は足りない数。 */
   nextStepLineMore: (n: number): string => `あと ${String(n)} 点で確定できます`,

@@ -12,9 +12,10 @@ import { BOOLEAN_OP, isOk, settledIntersection } from '../geometry/boolean-ops';
 import { locatePointInMultiPolygon, POINT_LOCATION, SEGMENT_RELATION, segmentsIntersect } from '../geometry/predicates';
 import { QUANTIZE_SCALE, quantizeCoordinate } from '../geometry/quantize';
 import type { GeoMultiPolygon } from '../geometry/types';
+import { areasMatchWithinRounding } from '../promotion/subtract-across-seam';
 import { combineWorldAreas, divideWorldArea, normalizedWorldArea, WORLD_AREA_FAILURE } from '../world-ring/world-area-ops';
 import { POLE_LAT } from '../world-ring/pole-corner';
-import { withoutPassingPoints } from '../world-ring/world-land';
+import { withoutPassingPoints, worldPerimeter } from '../world-ring/world-land';
 import {
   circlingLabelPoint,
   locateInWorldArea,
@@ -23,6 +24,7 @@ import {
   ordinaryRing,
   pointsOf,
   WORLD_RING_KIND,
+  worldAreaDeg2,
   type WorldArea,
   type WorldPiece,
 } from '../world-ring/world-ring';
@@ -172,22 +174,34 @@ function divideManyPieces(
     if (sides === undefined) return failed(WORLD_SPLIT_FAILURE.Calculation);
     divided.pieces.forEach((part, i) => (sides[i]! ? left : right).push(...part));
   }
+  // 切れた外周が 1 つでもあれば、`leftOfLine` は線の両側の片に左と右を同時に付けるので、左右のどちらも空にならない。
   if (left.length === 0) return failed(WORLD_SPLIT_FAILURE.NotDivided);
   for (const piece of whole) (isLeft(pointWithin(piece)) ? left : right).push(piece);
   return { ok: true, pieces: [left, right] };
 }
 
+/**
+ * 面 `area` を、普通の閉じた線の内側と外側（この順）に分ける。どちらかに土地が無ければ `NotDivided`。穴あけも使う。
+ * 差は組み直して求めることがあるので（`combineWorldAreas`）、内側と外側の広さの和が元の面と合うかを確かめる。
+ */
+export function divideByLoop(area: WorldArea, points: readonly WorldCoordinate[]): WorldSplit {
+  const loop: WorldArea = [{ outer: ordinaryRing(points), holes: [] }];
+  const inside = combineWorldAreas(BOOLEAN_OP.Intersection, area, loop);
+  const outside = combineWorldAreas(BOOLEAN_OP.Difference, area, loop);
+  const whole = normalizedWorldArea(area);
+  if (!inside.ok || !outside.ok || !whole.ok) return failed(WORLD_SPLIT_FAILURE.Calculation);
+  const sum = worldAreaDeg2(inside.area) + worldAreaDeg2(outside.area);
+  if (!areasMatchWithinRounding(worldAreaDeg2(whole.area), sum, worldPerimeter(area) + worldPerimeter(loop))) {
+    return failed(WORLD_SPLIT_FAILURE.Calculation);
+  }
+  if (inside.area.length === 0 || outside.area.length === 0) return failed(WORLD_SPLIT_FAILURE.NotDivided);
+  return { ok: true, pieces: [inside.area, outside.area] };
+}
+
 /** 面 `area` を分断線で分ける。`isLeft` は、点が開いた線を延ばした左側にあるか。 */
 export function divideCirclingFace(area: WorldArea, cut: WorldCut, isLeft: (p: WorldCoordinate) => boolean): WorldSplit {
   const { points, closed } = cut;
-  if (closed) {
-    const loop: WorldArea = [{ outer: ordinaryRing(points), holes: [] }];
-    const inside = combineWorldAreas(BOOLEAN_OP.Intersection, area, loop);
-    const outside = combineWorldAreas(BOOLEAN_OP.Difference, area, loop);
-    if (!inside.ok || !outside.ok) return failed(WORLD_SPLIT_FAILURE.Calculation);
-    if (inside.area.length === 0 || outside.area.length === 0) return failed(WORLD_SPLIT_FAILURE.NotDivided);
-    return { ok: true, pieces: [inside.area, outside.area] };
-  }
+  if (closed) return divideByLoop(area, points);
   if (points.some((p) => leavesMapOverLand(p, area))) return failed(WORLD_SPLIT_FAILURE.NotDivided);
   if (crossesItselfInside(points, area)) return failed(WORLD_SPLIT_FAILURE.SelfCrossing);
   const endsOutside = isOutside(points[0]!, area) && isOutside(points[points.length - 1]!, area);

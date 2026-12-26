@@ -126,7 +126,7 @@ function reject(reason: DrillRejectKind): DrillRejected {
 export function drillRegion(input: DrillInput): DrillResult {
   // Fixed order with early return (spec §公開する主関数).
   const check = checkDrillable(input.target, input.store, input.region);
-  if (check.status !== DRILL_CHECK_STATUS.Drillable) {
+  if (check.status === DRILL_CHECK_STATUS.NotDrillable) {
     return reject(check.reason);
   }
 
@@ -140,11 +140,12 @@ export function drillRegion(input: DrillInput): DrillResult {
   const proposal = assembleDrillProposal({
     target,
     store: input.store,
-    geometry: { holedOriginal: check.holedOriginal, newRegion: check.newRegion, edgeCuts: check.edgeCuts },
+    geometry: check,
     newProperties: input.newProperties,
     ids: input.ids,
     ...(input.reusable === undefined ? {} : { reusable: input.reusable }),
   });
+  if (proposal === undefined) return reject(DRILL_REJECT.WorldCircling);
 
   return {
     status: DRILL_STATUS.Drilled,
