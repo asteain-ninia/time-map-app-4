@@ -145,7 +145,9 @@ export function drillRegion(input: DrillInput): DrillResult {
     ids: input.ids,
     ...(input.reusable === undefined ? {} : { reusable: input.reusable }),
   });
-  if (proposal === undefined) return reject(DRILL_REJECT.WorldCircling);
+  if (proposal === undefined) {
+    return reject(check.status === DRILL_CHECK_STATUS.DrillableCircling ? DRILL_REJECT.WorldCircling : DRILL_REJECT.TooThin);
+  }
 
   return {
     status: DRILL_STATUS.Drilled,

@@ -22,12 +22,16 @@ export const DRILL_REJECT_MESSAGE: Readonly<Record<DrillRejectKind, string>> = {
   // と同じ趣旨。穴あけの指定領域は 4 点以上でも一直線になりうるので、点の数は言わない。
   [DRILL_REJECT.NoArea]:
     '指定領域の面積がありません（頂点が一直線上に並んでいます）。いずれかの頂点を移動して指定し直してください。',
+  [DRILL_REJECT.EdgeFoldsBack]:
+    '指定領域の辺が折り返して重なっています。折り返しの頂点を移動して指定し直してください。',
   [DRILL_REJECT.SelfIntersecting]:
     '指定領域が自己交差しています。交差しないように指定し直してください。',
   [DRILL_REJECT.NotContained]:
     '指定領域が末端地物の内部に収まっていません。外周境界の内側で指定してください。',
   [DRILL_REJECT.InvalidShape]:
     '穴あけ後の形状が不正になります。指定領域を変更してください。',
+  [DRILL_REJECT.TooThin]:
+    '面または指定領域に幅がほとんどない部分があるため、穴をあけられません。細い部分から離して指定し直してください。',
   [DRILL_REJECT.Unresolvable]:
     '対象面の形状を取得できませんでした。',
   [DRILL_REJECT.WorldCircling]:

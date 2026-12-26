@@ -33,6 +33,7 @@ import { alignMultiPolygon, referenceLonForMultiPolygon, unwrapRing, unwrapRingA
 import { closingEdgeCirclesWorld, countLongEdgesInMultiPolygon, hasLongEdge, restoreDroppedPoints, restoreDroppedPointsAcross } from '../geo/long-edge';
 import { ringRevisitsCoordinate } from '../vertex-weld';
 import {
+  BOOLEAN_OP_STATUS,
   difference,
   intersection,
   isMultiPolygonEmpty,
@@ -43,11 +44,12 @@ import {
   POINT_LOCATION,
   ringIsCollinear,
   ringSelfIntersects,
+  type BooleanOpResult,
   type GeoMultiPolygon,
   type PointLocation,
 } from '../geometry/index';
 import { FEATURE_KIND, type Feature, type LeafFeature } from '../feature';
-import { isOnQuantizeGrid } from '../geometry/quantize';
+import { isOnQuantizeGrid, QUANTIZE_SCALE, quantizeRing } from '../geometry/quantize';
 import { ringOverlapsOwnWorldTurn } from '../geometry/ring-flaws';
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
 import {
@@ -74,19 +76,27 @@ export const DRILL_REJECT = {
   /** The designated region has fewer than 3 vertices (受け入れ6). */
   DegenerateRegion: 'degenerate-region',
   /**
-   * 指定領域の点が全部一直線に並び、面積がない (B409 の残り)。目盛り (1e-7 度) の上で
-   * ちょうど一直線の組は倍精度の値ではわずかに外れるため、自己交差の判定を通り抜けて
-   * 「内部に収まっていない」と誤って案内していた。倍精度でもちょうど一直線の組は
-   * 「自己交差」と案内していた。面の追加の関門と同じく、一直線を先に見分けて
-   * 「面積がありません」と言う。
+   * 指定領域の点が全部一直線に並び、面積がない (B409)。自己交差や「内部に収まっていない」と案内しないよう、
+   * 面の追加と同じく先に見分ける。一直線の読み方は {@link flatRegionReject}。
    */
   NoArea: 'no-area',
+  /**
+   * 指定領域の辺が、描いた線の上を折り返して重なっている (B384)。画面で斜めの線の上を戻ると、点は倍精度の丸めだけ
+   * 線から外れ、目盛りへ丸めると幅が 1 目盛りほどの折り返しになる。集合演算は、くり抜いた形ではそれを取り除き、
+   * 穴の形では残すので、2 つの形の頂点が食い違う。通ったときは、目に見えない細い飛び地ができる。
+   */
+  EdgeFoldsBack: 'edge-folds-back',
   /** The designated region self-intersects (受け入れ6). */
   SelfIntersecting: 'self-intersecting',
   /** The region is not fully contained inside the target (crosses外周/はみ出す, 受け入れ6). */
   NotContained: 'not-contained',
   /** The boolean op produced an invalid / empty shape on either side (受け入れ6). */
   InvalidShape: 'invalid-shape',
+  /**
+   * 面・指定領域に幅が目盛り数個しかない部分があり、丸めで形が壊れるか、穴の縁を 2 つの地物が同じ頂点で引けない
+   * (B384)。目盛りの幅の切れ込みに範囲がかかる形など。別々の頂点のまま通さない（`proposal.ts` の `holeEdgeIsShared`）。
+   */
+  TooThin: 'too-thin',
   /** The target's shape could not be resolved (a vertex id is missing). */
   Unresolvable: 'unresolvable',
   /** 世界を一周する輪を持つ面から、この範囲をくり抜く計算ができない（技術方針 §6.27）。 */
@@ -211,6 +221,56 @@ function reachesInterior(
   });
 }
 
+/** 目盛りの外の点が線の上にあると読む、線からの距離の上限（目盛り）。丸めで動く幅より小さい差は、形として残せない。 */
+const ON_LINE_CELLS = 0.5;
+
+/** `p` から直線 `a`→`b` までの距離（目盛り）。`a` と `b` が同じ点なら、その点までの距離。 */
+function cellsFromLine(p: WorldCoordinate, a: WorldCoordinate, b: WorldCoordinate): number {
+  const [dx, dy, px, py] = [b.lon - a.lon, b.lat - a.lat, p.lon - a.lon, p.lat - a.lat];
+  const length = Math.hypot(dx, dy);
+  return QUANTIZE_SCALE * (length === 0 ? Math.hypot(px, py) : Math.abs(dx * py - dy * px) / length);
+}
+
+/**
+ * 指定領域そのものの、面積の無い形の断り。`continuous` は `region` を連続の経度に直した点。
+ *
+ * 地図で押した点は目盛りの上に無く、斜めの線の上に並べても倍精度の丸めだけ外れる。範囲の点は目盛りへ丸めて保存する
+ * ので、保存の頂点とは違い、丸めた幅で一直線を見る（B409）。全部の点が目盛りの上にある範囲は、1 目盛りの幅も保存できる
+ * 本物の幅なので、目盛りの上でちょうど一直線のときだけ断る。
+ */
+function flatRegionReject(
+  region: readonly WorldCoordinate[],
+  continuous: readonly WorldCoordinate[],
+): DrillRejectKind | undefined {
+  const rounded = quantizeRing(continuous);
+  if (ringIsCollinear(rounded)) return DRILL_REJECT.NoArea;
+  const onGrid = region.every(isOnQuantizeGrid);
+  const points = onGrid ? rounded : continuous;
+  const onLine = (p: WorldCoordinate, a: WorldCoordinate, b: WorldCoordinate): boolean =>
+    onGrid ? ringIsCollinear([p, a, b]) : cellsFromLine(p, a, b) <= ON_LINE_CELLS;
+  const distance = (a: WorldCoordinate, b: WorldCoordinate): number => Math.hypot(b.lon - a.lon, b.lat - a.lat);
+  const first = points[0]!;
+  const farthest = points.reduce((far, p) => (distance(first, p) > distance(first, far) ? p : far), first);
+  if (points.every((p) => onLine(p, first, farthest))) return DRILL_REJECT.NoArea;
+  const foldsBack = points.some((tip, i) => {
+    const a = points.at(i - 1)!;
+    const b = points[(i + 1) % points.length]!;
+    const sameWay = (a.lon - tip.lon) * (b.lon - tip.lon) + (a.lat - tip.lat) * (b.lat - tip.lat) > 0;
+    const [near, far] = distance(tip, a) < distance(tip, b) ? [a, b] : [b, a];
+    return sameWay && onLine(near, tip, far);
+  });
+  return foldsBack ? DRILL_REJECT.EdgeFoldsBack : undefined;
+}
+
+/**
+ * 集合演算が断ったときの理由。不変条件の違反は、細い所の頂点が目盛りの上で重なるか交わったために出る。
+ * 違反の無い断りは計算ライブラリの例外で、原因は分からない。
+ */
+function rejectedOperation(...results: readonly BooleanOpResult[]): DrillCheckResult {
+  const thin = results.every((r) => r.status === BOOLEAN_OP_STATUS.Ok || r.violations.length > 0);
+  return rejection(thin ? DRILL_REJECT.TooThin : DRILL_REJECT.InvalidShape);
+}
+
 // ---------------------------------------------------------------------------
 // Public: 穴あけ可能検証 (spec §成果物 主関数: 妥当性検証 → 差演算 → 領域算出)
 // ---------------------------------------------------------------------------
@@ -219,7 +279,7 @@ function reachesInterior(
  * Validate that `target` (a terminal leaf) can be drilled by `region` and compute
  * the holed-original + carved-region geometry (FR-45 / spec §成果物 主関数).
  *
- * Fixed order with early return (spec §公開する主関数): 集約拒否 → 退化/面積がない/自己交差の拒否
+ * Fixed order with early return (spec §公開する主関数): 集約拒否 → 退化/面積がない/折り返し/自己交差の拒否
  * → 形状解決 → 内部包含検証 → U06 差演算(穴形成) → U06 積演算(新領域) → 有効性検証.
  * Returns a discriminated result carrying the geometry on success or a
  * machine-readable reason on failure (教訓5.26; the Japanese message is mapped in
@@ -265,12 +325,10 @@ export function checkDrillable(
     return rejection(DRILL_REJECT.DrawnLongEdge);
   }
   const targetMp = alignFaceToDrawing(rawTargetMp, alignMultiPolygon(rawTargetMp, refLon), regionPts, true);
-  // **一直線を先に見分ける** (B409 の残り)。一直線に並んだ点は自己交差ではないし、
-  // 内部に収まっていないのでもない。判定は面の追加の関門と同じ `ringIsCollinear` の
-  // 1 本で、目盛りの上の点は目盛りの整数で、目盛りの外の点を含む組は倍精度の値で見る。
-  if (ringIsCollinear(regionPts)) {
-    return rejection(DRILL_REJECT.NoArea);
-  }
+  // **一直線と折り返しを先に見分ける** (B409・B384)。どちらも、自己交差や「内部に収まっていない」と言うと
+  // 何を直せばよいか分からない。
+  const flat = flatRegionReject(region, regionPts);
+  if (flat !== undefined) return rejection(flat);
   if (ringSelfIntersects(regionPts, region)) {
     return rejection(DRILL_REJECT.SelfIntersecting);
   }
@@ -301,9 +359,7 @@ export function checkDrillable(
   // is contained iff (region \ target) is empty under U06's quantization tolerance —
   // a region that merely touches the boundary from inside leaves nothing behind.
   const escaped = difference(clip, alignedTarget);
-  if (!isOk(escaped)) {
-    return rejection(DRILL_REJECT.InvalidShape);
-  }
+  if (!isOk(escaped)) return rejectedOperation(escaped);
   if (!isMultiPolygonEmpty(escaped.result)) {
     return rejection(DRILL_REJECT.NotContained);
   }
@@ -312,9 +368,7 @@ export function checkDrillable(
   const holed = difference(alignedTarget, clip);
   // 2. 新領域: 元末端 ∩ 指定領域 (== the carved hole; guarantees 新地物==穴, 受け入れ5).
   const carved = intersection(alignedTarget, clip);
-  if (!isOk(holed) || !isOk(carved)) {
-    return rejection(DRILL_REJECT.InvalidShape);
-  }
+  if (!isOk(holed) || !isOk(carved)) return rejectedOperation(holed, carved);
 
   // 集合演算が消した一直線上の途中の頂点を、元の面と範囲の点から両方の面へ挿し直す（合体（結合）・分割と
   // 同じ 1 本）。長い辺の有無によらず戻す。外周に触れない穴あけでも、外周の一直線上の共有頂点が消えると
@@ -375,11 +429,13 @@ function checkCirclingDrill(
 ): DrillCheckResult {
   const area = resolveWorldArea(leaf.shape, store);
   if (area === undefined) return rejection(DRILL_REJECT.Unresolvable);
-  const points = unwrapRing([...region]).map(quantizeCoordinate);
+  const continuous = unwrapRing([...region]);
+  const points = continuous.map(quantizeCoordinate);
   // 途中にちょうど 180 度の辺がある範囲は、どちら回りか決まらない。頂点を足せば直るので、一周とは言わない。
   if (!hasLongEdge(points, false) && closingEdgeCirclesWorld(points)) return rejection(DRILL_REJECT.RegionCirclesWorld);
   if (hasLongEdge(points, true)) return rejection(DRILL_REJECT.DrawnLongEdge);
-  if (ringIsCollinear(points)) return rejection(DRILL_REJECT.NoArea);
+  const flat = flatRegionReject(region, continuous);
+  if (flat !== undefined) return rejection(flat);
   if (ringSelfIntersects(points) || ringOverlapsOwnWorldTurn(points)) return rejection(DRILL_REJECT.SelfIntersecting);
   const drawn: WorldArea = [{ outer: ordinaryRing(points), holes: [] }];
   if (!isCalculable(area) || !isCalculable(drawn)) return rejection(DRILL_REJECT.WorldCircling);
