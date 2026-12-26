@@ -6,13 +6,11 @@
 // ログへ記録する (FR-115 / FR-117).
 //
 // 適用 (教訓 5.6「状態変化の検出は結果状態で判定する」/ 全経路網羅, 引用: 特定の入力経路
-// だけでゲートしない): window の 'error' と 'unhandledrejection' を両方購読し、加えて
-// イベントハンドラ・IPC・IO 呼び出しを安全に包む wrap* ヘルパーを提供して、想定される
-// 例外経路を列挙して網羅する。どの経路も同じ handleError を通すのでメッセージ/ログが
-// 経路間でドリフトしない。
+// だけでゲートしない): window の 'error' と 'unhandledrejection' を両方購読する。どちらも
+// 同じ handleError を通すのでメッセージ/ログが経路間でドリフトしない。
 //
 // install* は副作用 (addEventListener) を持つが、内部の変換は errors.handleError に委ね
-// 純粋に近い。テストは wrap* と onError コールバックで検証し、物理リスナ登録は薄く保つ
+// 純粋に近い。テストは onError コールバックで検証し、物理リスナ登録は薄く保つ
 // (教訓 5.41).
 
 import {
@@ -97,41 +95,3 @@ export function installGlobalErrorHandlers(
   };
 }
 
-/**
- * Wrap an event-handler so a thrown exception is funneled to the single error
- * path instead of escaping (教訓 5.6: the イベントハンドラ path is covered). The
- * wrapped handler returns undefined on error so the caller never sees the throw.
- */
-export function wrapEventHandler<A extends unknown[]>(
-  options: GlobalErrorHandlerOptions,
-  summary: string,
-  handler: (...args: A) => void,
-): (...args: A) => void {
-  return (...args: A) => {
-    try {
-      handler(...args);
-    } catch (cause) {
-      notify(options, ERROR_ORIGIN.Event, cause, summary);
-    }
-  };
-}
-
-/**
- * Wrap an async IPC/IO call so a rejection is funneled to the single error path
- * (教訓 5.6: the IPC / IO boundary paths are covered). On failure the returned
- * promise resolves to `undefined` (the notification is already shown/logged), so
- * the caller can branch on the value rather than catch.
- */
-export async function wrapAsyncBoundary<T>(
-  options: GlobalErrorHandlerOptions,
-  origin: typeof ERROR_ORIGIN.Ipc | typeof ERROR_ORIGIN.Io,
-  summary: string,
-  call: () => Promise<T>,
-): Promise<T | undefined> {
-  try {
-    return await call();
-  } catch (cause) {
-    notify(options, origin, cause, summary);
-    return undefined;
-  }
-}

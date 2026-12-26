@@ -13,7 +13,6 @@ export {
 
 export {
   type IndexEntry,
-  entryFromShape,
   SpatialIndex,
 } from './rtree';
 

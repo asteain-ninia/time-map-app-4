@@ -116,7 +116,7 @@ export {
   type ShortcutListEntry,
   listShortcutEntries,
 } from './menu';
-export { ALL_TOOLS, TOOL_ID, TOOL_KEY_COMMANDS, toolsForMode, toolBelongsToMode } from './tools';
+export { ALL_TOOLS, TOOL_ID, TOOL_KEY_COMMANDS } from './tools';
 export * from './strings';
 
 // --- map resize / drag model / z-order / window config ----------------------

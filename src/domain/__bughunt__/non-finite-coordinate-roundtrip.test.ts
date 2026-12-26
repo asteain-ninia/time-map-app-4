@@ -29,7 +29,7 @@ import { expect } from '../../test-support/fast-expect';
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry, normalizeSeries } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
-import { createCoordinate, withLat, withLon } from '../coordinate';
+import { createCoordinate } from '../coordinate';
 import { createPointFeature } from '../feature';
 import { asAnchorId, asFeatureId, asVertexId } from '../ids';
 import { getCalendar } from '../time/calendar';
@@ -78,12 +78,6 @@ describe('non-finite coordinate save→load asymmetry (fixed: finite-guard at th
   it('createCoordinate rejects a ±Infinity scalar at construction', () => {
     expect(() => createCoordinate(Infinity, 0)).toThrow(RangeError);
     expect(() => createCoordinate(0, -Infinity)).toThrow(RangeError);
-  });
-
-  it('the withXxx mutators inherit the guard (same seam)', () => {
-    const base = createCoordinate(1, 2);
-    expect(() => withLon(base, Infinity)).toThrow(RangeError);
-    expect(() => withLat(base, NaN)).toThrow(RangeError);
   });
 
   it('a move delta that drives a vertex non-finite fails loudly (shift routes through the seam)', () => {

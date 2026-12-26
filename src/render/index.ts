@@ -111,7 +111,6 @@ export {
   lodLevelForZoom,
   lodToleranceDeg,
   simplifyRing,
-  simplifyShape,
   pointLabelVisible,
   projectedLengthPx,
   lineLabelVisible,
@@ -133,7 +132,6 @@ export {
   type PresentationFor,
   toEvaluatedArea,
   toEvaluatedAreas,
-  evaluatedAreaId,
 } from './display-bridge';
 
 // U34 の表示パイプライン。ストアの表示制御入力（全体の階層深度 N / 個別の表示フォーカス M）を U19

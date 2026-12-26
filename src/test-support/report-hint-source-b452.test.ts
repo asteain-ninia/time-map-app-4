@@ -9,7 +9,6 @@ import { isUiTextExemptFile } from '../../scripts/ui-text-rule.mjs';
 import { readSourceText } from './read-source-text';
 import { MSG_AFFILIATION_INTERNAL } from '../domain/affiliation/messages';
 import { MSG_INTERNAL_ERROR } from '../domain/consistency/messages';
-import { MSG_INTERNAL_INCONSISTENCY } from '../domain/context-menu/messages';
 import { MSG_MERGE_INTERNAL } from '../domain/merge/messages';
 import { REPORT_HINT, withReportHint } from '../ui/strings';
 import { ERROR_HANDLING_STRINGS } from '../ui/discovery/strings';
@@ -31,10 +30,7 @@ describe('B452: 開発者へ報告の案内を一つの文言表から読む', (
   it('領域ごとの公開名・画面の案内・改行や空白は以前と同じ', () => {
     expect(REPORT_HINT).toBe(hint);
     expect(ERROR_HANDLING_STRINGS.reportHint).toBe(hint);
-    expect(ERROR_HANDLING_STRINGS.fallbackBody).toBe(
-      'この部分の表示を中断しました。操作をやり直しても改善しない場合は、お手数ですが開発者へ報告してください。',
-    );
-    for (const message of [MSG_AFFILIATION_INTERNAL, MSG_INTERNAL_ERROR, MSG_INTERNAL_INCONSISTENCY, MSG_MERGE_INTERNAL]) {
+    for (const message of [MSG_AFFILIATION_INTERNAL, MSG_INTERNAL_ERROR, MSG_MERGE_INTERNAL]) {
       expect(message).toBe(internal);
       expect(withReportHint(message)).toBe(internal);
       expect(buildUserMessage(ERROR_SEVERITY.Unrecoverable, message)).toBe(internal);

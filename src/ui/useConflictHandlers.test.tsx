@@ -88,7 +88,12 @@ describe('重なりを解決した後の状態行の文（B662）', () => {
     overlap: [],
   });
 
-  function committedWith(first: readonly Conflict[], answered: readonly Conflict[]): string | undefined {
+  function committedWith(
+    first: readonly Conflict[],
+    answered: readonly Conflict[],
+    followUp: Partial<Pick<ConflictPending, 'onCommitted' | 'draftSettled'>> = {},
+    askBeforeDraftOwnerVanishes = vi.fn(() => false),
+  ): string | undefined {
     const before = { histories: [] };
     const after = { histories: [{}] };
     const live = { domain: before, currentTime: timePointYear(1150), activeTool: null, selection: null };
@@ -97,6 +102,7 @@ describe('重なりを解決した後の状態行の文（B662）', () => {
       pending: { status: PROCESS_STATUS.ConflictsPending, conflicts: first, unresolvedConflictIds: [], trialState: before },
       pausedTool: false,
       drawnShape: false,
+      ...followUp,
     } as unknown as ConflictPending;
     const deps = {
       store: { getState: () => live },
@@ -105,7 +111,7 @@ describe('重なりを解決した後の状態行の文（B662）', () => {
       historyRef: { current: { undoStack: [] } },
       recordAddCommit: vi.fn(),
       recordCommit: vi.fn(() => ''),
-      askBeforeDraftOwnerVanishes: () => false,
+      askBeforeDraftOwnerVanishes,
       undoFrameLabelsRef: { current: { rename: vi.fn() } },
       statusMessageStoreRef: { current: { success, notice: vi.fn(), noticeAfter: vi.fn() } },
     } as unknown as ConflictHandlersDeps;
@@ -122,6 +128,20 @@ describe('重なりを解決した後の状態行の文（B662）', () => {
     expect(committedWith([c1], [c1, c2])).toBe(
       SPLIT_DONE + RESOLVED_STRINGS.many('ピー 直轄領', 'ワイ', 1, formatTimePoint(timePointYear(1150))),
     );
+  });
+
+  it('入力を破棄する確認を省くかは、記録した後の受け口の有無でなく、省く理由の有無で決める', () => {
+    const c1 = conflict('c1', 'ピー 直轄領', 'ワイ', 1150);
+    for (const [followUp, asks] of [
+      [{}, 1],
+      [{ onCommitted: vi.fn() }, 1],
+      [{ onCommitted: vi.fn(), draftSettled: 'recordsDraft' }, 0],
+      [{ onCommitted: vi.fn(), draftSettled: 'discardApproved' }, 0],
+    ] as const) {
+      const ask = vi.fn(() => false);
+      committedWith([c1], [c1], followUp, ask);
+      expect(ask).toHaveBeenCalledTimes(asks);
+    }
   });
 
   it('1 回で確定したら、その回の組だけを言う', () => {

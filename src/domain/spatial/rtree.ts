@@ -20,8 +20,6 @@
 import RBush from 'rbush';
 
 import type { BBox } from './bbox';
-import { multiPolygonBBox } from './bbox';
-import type { GeoMultiPolygon } from '../geometry/types';
 
 /**
  * インデックスに格納する 1 件の要素。外接矩形と、呼び出し側が扱う不透明な参照（地物 ID、
@@ -30,17 +28,6 @@ import type { GeoMultiPolygon } from '../geometry/types';
  */
 export interface IndexEntry<Ref> extends BBox {
   readonly ref: Ref;
-}
-
-/**
- * マルチポリゴン形状からインデックス要素を作成する。形状に広がりがない場合は `undefined` を返す。
- * 空の形状はどの検索矩形とも交差しないため、インデックスに挿入せず省いても候補集合は変わらない
- * （教訓 5.18）。
- */
-export function entryFromShape<Ref>(ref: Ref, shape: GeoMultiPolygon): IndexEntry<Ref> | undefined {
-  const box = multiPolygonBBox(shape);
-  if (box === undefined) return undefined;
-  return { ref, minX: box.minX, minY: box.minY, maxX: box.maxX, maxY: box.maxY };
 }
 
 /**

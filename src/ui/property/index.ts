@@ -80,8 +80,6 @@ export {
   ZOOM_STEP,
   viewFromTimePoints,
   viewSpanDays,
-  timeToPixel,
-  normalizedToPixel,
   pixelToTime,
   viewMinTime,
   viewMaxTime,

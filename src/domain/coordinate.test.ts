@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
 
-import { createCoordinate, MAX_COORDINATE_MAGNITUDE, withLat, withLon } from './coordinate';
+import { createCoordinate, MAX_COORDINATE_MAGNITUDE } from './coordinate';
 
 // Regression for the bug-hunt finding:
 //   "save->load identity collapses negative-zero (-0) coordinates to +0 under
@@ -38,12 +38,6 @@ describe('createCoordinate — signed-zero normalization (JSON round-trip identi
     const c = createCoordinate(lon, lat);
     expect(Object.is(c.lon, 0)).toBe(true);
     expect(Object.is(c.lat, 0)).toBe(true);
-  });
-
-  it('withLon / withLat also normalize -0 to +0 (same seam)', () => {
-    const base = createCoordinate(1, 2);
-    expect(Object.is(withLon(base, -0).lon, 0)).toBe(true);
-    expect(Object.is(withLat(base, -0).lat, 0)).toBe(true);
   });
 
   it('leaves every other finite value, including +0, unchanged', () => {

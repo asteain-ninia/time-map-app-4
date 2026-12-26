@@ -11,7 +11,6 @@ export const MAP_VIEW_CONTROL_STRINGS = {
   zoomIn: '地図を拡大',
   zoomOut: '地図を縮小',
   fitAll: '全体表示',
-  scaleLabel: '縮尺',
 } as const;
 
 /** グリッド表示切替で利用者に見える文言をすべて定義する（教訓 5.19: 表示文言は定数を経由する）。 */

@@ -1043,6 +1043,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   //
   // 確認は画面全体を覆うので、開いている間に利用者の次の操作は来ない。それでも開いている間に
   // 手が届いたら（先に出ていた別の確認の続きなど）、開いている確認を書き替えず、届いた手も進めない。
+  // 進めないことは `onKept` で頼んだ側へ知らせる（重なりの解決が、止めていた道具を戻せるように）。
   // 続きの側は、裏で書類・記録が替わったことを自分で見て先に断る（`deferred-intent.ts`）。
   const askBeforeChangeRef = useRef<DraftChangeGuard>(() => false);
   askBeforeChangeRef.current = (featureId, proceed, options) => {
@@ -1055,7 +1056,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
         validateBeforeDiscard: options?.validateBeforeDiscard,
         onKept: options?.onKept,
       });
-    }
+    } else options?.onKept?.();
     return true;
   };
   useEffect(() => {
@@ -1187,7 +1188,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
       setMessage(null);
       anchorIntervalDispatch.dispatchPropertySave(
         propertySaveSteps(intervalReading.intents, attributes, editPlan.kind === EDIT_PLAN_KIND.Overwrite),
-        { onCommitted: committed, onRefused: setMessage },
+        { onCommitted: committed, draftSettled: 'recordsDraft', onRefused: setMessage },
       );
       return;
     }

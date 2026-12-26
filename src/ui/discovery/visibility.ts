@@ -238,15 +238,3 @@ export function resolveVisible(
   return out;
 }
 
-/** The set of currently-visible feature ids (the search/draw母集合 keys). */
-export function visibleIdSet(
-  state: FilterState,
-  features: readonly FeatureDisplayMeta[],
-  presentAtTime: (id: FeatureId) => boolean,
-): Set<FeatureId> {
-  const ids = new Set<FeatureId>();
-  for (const r of resolveVisible(state, features, presentAtTime)) {
-    ids.add(r.featureId);
-  }
-  return ids;
-}

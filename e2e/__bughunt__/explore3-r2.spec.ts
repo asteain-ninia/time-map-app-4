@@ -62,10 +62,8 @@ import {
   launchApp,
   leaveViewMode,
   returnToViewMode,
-  armAddAreaTool,
-  squareCorners,
-  placeVertices,
   listedFeatureCount,
+  tryCommitSquareFace,
 } from '../helpers';
 import { SCENE_MARGIN, placeSquareScene, fitHalf } from './scene-layout';
 
@@ -238,63 +236,6 @@ async function checkAnchorOrdering(page: Page, where: string): Promise<void> {
   }
 }
 
-// Commit one square face. Optionally choose a parent (by the LAST option in the
-// add-parent select, i.e. the most-recently-added feature â†’ deep nesting) and a
-// name. Returns the outcome.
-async function commitFace(
-  page: Page,
-  cx: number,
-  cy: number,
-  half: number,
-  opts?: { readonly chooseLastParent?: boolean; readonly name?: string },
-): Promise<'committed' | 'rejected' | 'conflict'> {
-  await armAddAreaTool(page);
-  await placeVertices(page, squareCorners(cx, cy, half));
-  const vcText = ((await page.getByTestId('add-vertex-count').textContent()) ?? '').trim();
-  if (vcText !== '4') record('add-vertex-drop', `expected 4 vertices, got ${vcText}`);
-  const complete = page.getByTestId('add-complete');
-  if (!(await complete.isEnabled().catch(() => false))) {
-    record('add-complete-disabled', `complete disabled (vertices=${vcText}) at (${Math.round(cx)},${Math.round(cy)}); aborting this add`);
-    await page.getByTestId('add-cancel').click().catch(() => undefined);
-    return 'rejected';
-  }
-  await complete.click();
-  if ((await page.getByTestId('add-rejected').count()) > 0) {
-    const m = ((await page.getByTestId('add-rejected').textContent()) ?? '').trim();
-    record('add-rejected', `add rejected before save: ${m}`);
-    await page.getByTestId('add-rejected-dismiss').click().catch(() => undefined);
-    return 'rejected';
-  }
-  if (opts?.chooseLastParent) {
-    const parent = page.getByTestId('add-parent');
-    if ((await parent.count()) > 0) {
-      const optionVals = await parent.locator('option').evaluateAll((els) =>
-        (els as HTMLOptionElement[]).map((o) => o.value).filter((v) => v !== ''),
-      );
-      const last = optionVals[optionVals.length - 1];
-      if (last !== undefined) {
-        await parent.selectOption(last).catch(() => undefined);
-      } else {
-        record('add-parent-no-option', 'add-parent had no selectable (non-root) option');
-      }
-    } else {
-      record('add-parent-missing', 'add-parent select not present for a face add');
-    }
-  }
-  if (opts?.name !== undefined) {
-    await page.getByTestId('add-name').fill(opts.name).catch(() => undefined);
-  }
-  await page.getByTestId('add-save').click();
-  await page.waitForTimeout(180);
-  if ((await page.getByTestId('conflict-modal-root').count()) > 0) return 'conflict';
-  try {
-    await expect(page.getByTestId('app-active-feature')).toHaveText(/\S/, { timeout: 6000 });
-  } catch {
-    record('add-no-selection', 'active-feature empty after add commit (no conflict modal)');
-  }
-  return 'committed';
-}
-
 async function armEditTool(page: Page, tool: string): Promise<boolean> {
   await leaveViewMode(page);
   const btn = page.getByTestId(`tool-edit.${tool}`);
@@ -425,7 +366,7 @@ test.describe('BUGHUNT R3-2 â€” deep-nest reparent / nested vertex-edit / splitÃ
       let half = nestHalf;
       let level = 0;
       for (; level < DEPTH; level += 1) {
-        const res = await commitFace(page, ncx, ncy, half, {
+        const res = await tryCommitSquareFace(page, record, ncx, ncy, half, {
           chooseLastParent: level > 0,
           name: `nest-L${level}`,
         });
@@ -566,7 +507,7 @@ test.describe('BUGHUNT R3-2 â€” deep-nest reparent / nested vertex-edit / splitÃ
       });
       const sx = splitScene.cx;
       const sy = splitScene.cy;
-      const baseRes = await commitFace(page, sx, sy, sHalf, { name: 'split-base' });
+      const baseRes = await tryCommitSquareFace(page, record, sx, sy, sHalf, { name: 'split-base' });
       if (baseRes === 'conflict') await page.getByTestId('conflict-cancel').click().catch(() => undefined);
       if (baseRes !== 'committed') {
         record('split-base-not-committed', `split-base outcome=${baseRes} â€” knife/merge phase cannot run`);
@@ -773,7 +714,7 @@ test.describe('BUGHUNT R3-2 â€” deep-nest reparent / nested vertex-edit / splitÃ
         for (let c = 0; c < COLS; c += 1) {
           const gxc = gx0 + c * STEP;
           const gyc = gy0 + r * STEP;
-          const res = await commitFace(page, gxc, gyc, HALF, { name: `grid-${r}-${c}` });
+          const res = await tryCommitSquareFace(page, record, gxc, gyc, HALF, { name: `grid-${r}-${c}` });
           if (res === 'committed') placed += 1;
           else if (res === 'conflict') {
             gridConflicts += 1;

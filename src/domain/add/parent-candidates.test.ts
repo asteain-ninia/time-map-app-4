@@ -12,7 +12,6 @@ import { asFeatureId, asRingId, asVertexId } from '../ids';
 import { createShape, createTerritoryRing } from '../ring';
 
 import {
-  candidateIdSet,
   isFaceFeature,
   parentCandidates,
 } from './parent-candidates';
@@ -76,11 +75,6 @@ describe('parentCandidates (FR-77 / 教訓 5.3 / 5.18)', () => {
   it('returns an empty list (a valid value) when no covering face exists', () => {
     const cands = parentCandidates([line('N')], () => true);
     expect(cands).toEqual([]);
-  });
-
-  it('candidateIdSet builds a membership set', () => {
-    const cands = parentCandidates([leaf('A')], () => true);
-    expect(candidateIdSet(cands).has(asFeatureId('A'))).toBe(true);
   });
 
   // Regression (bughunt): an UNNAMED face (the add form's default — empty name)

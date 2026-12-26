@@ -77,7 +77,6 @@ export {
   settledDifference,
   settledIntersection,
   multiPolygonFromRing,
-  multiPolygonFromPolygon,
 } from './boolean-ops';
 
 export { isSliverPolygon } from './sliver';
