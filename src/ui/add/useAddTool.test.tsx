@@ -813,9 +813,9 @@ describe('世界を一周する輪郭（B660）', () => {
     expect(result.current.message).toBe(ADD_STRINGS.sameLongitudeRefused);
   });
 
-  it('極に頂点がある一周の輪郭は、理由を出して作図に留まる', () => {
-    const result = drawing([C(-150, 70), C(-30, 90), C(90, 75)]);
-    act(() => result.current.completeShape());
+  it('極に置いた 1 点は一周の輪郭にできず、理由を出して作図に留まる', () => {
+    const result = drawing([C(-30, 90)]);
+    act(() => result.current.circleWorld());
     expect(result.current.message).toBe(ADD_STRINGS.polePointRefused);
     expect(result.current.phase).toBe(ADD_PHASE.Drawing);
   });

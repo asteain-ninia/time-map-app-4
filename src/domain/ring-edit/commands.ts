@@ -52,6 +52,7 @@ import {
 } from '../ring-hierarchy';
 import { getVertex, setVertex, type Vertex, type VertexStore } from '../vertex';
 import { CIRCLING_PROBLEM, circlingProblem } from '../world-ring/circling-draft';
+import { continuousCorners, POLE_CORNER_PROBLEM, poleCornerProblem } from '../world-ring/pole-corner';
 import { circlingRing } from '../world-ring/world-ring';
 import {
   classifyFirstClick,
@@ -88,6 +89,8 @@ export const RING_COMMAND_STATUS = {
 } as const;
 
 export const RING_REJECT = {
+  /** 極に触れる輪を読めない理由（面の追加と同じ）。 */
+  ...POLE_CORNER_PROBLEM,
   /** Fewer than 3 vertices were supplied for a new ring (FR-22). */
   TooFewVertices: 'too-few-vertices',
   /** The first click could not be located inside any territory (no parent for a hole). */
@@ -291,7 +294,7 @@ function drawnRingProblem(
 ): RingRejectKind | null {
   if (circlingSide !== undefined) return circlingProblem(circlingRing(vertices, circlingSide));
   if (vertices.length < MIN_RING_VERTICES) return RING_REJECT.TooFewVertices;
-  return hasLongEdge(vertices, true) ? RING_REJECT.LongEdge : null;
+  return poleCornerProblem(vertices) ?? (hasLongEdge(continuousCorners(vertices), true) ? RING_REJECT.LongEdge : null);
 }
 
 /**

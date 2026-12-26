@@ -46,9 +46,10 @@ import { DRILL_STRINGS } from './strings';
 import { withReportHint } from '../strings';
 import { typedFieldsOf, type TypedFields } from '../add/add-draft-store';
 // 世界の外の断りは追加の道具と同じ文（画面の言い方を道具ごとに割らない。B143）。
-import { ADD_STRINGS } from '../add/strings';
+import { ADD_STRINGS, shapeRejectionMessage } from '../add/strings';
 import { isWorldLatitude } from '../../domain/geo/latitude';
 import { closingEdgeCirclesWorld, placedShortWay } from '../../domain/geo/long-edge';
+import { continuousCorners, poleCornerProblem } from '../../domain/world-ring/pole-corner';
 
 import type { ResolveFeature, ResolveVertexStore, ResolveAnchorTime } from '../shell/tool-ports';
 
@@ -355,8 +356,9 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
   const confirmRegion = useCallback(() => {
     if (targetId === null || region.length < MIN_REGION_VERTICES) return;
     const feature = resolveFeature(targetId);
-    if (feature !== undefined && closingEdgeCirclesWorld(region)) {
-      const check = checkDrillable(feature, resolveStore(), region);
+    const cut = continuousCorners(region);
+    if (feature !== undefined && closingEdgeCirclesWorld(cut)) {
+      const check = checkDrillable(feature, resolveStore(), cut);
       if (check.status === DRILL_CHECK_STATUS.NotDrillable && check.reason === DRILL_REJECT.RegionCirclesWorld) {
         setMessage(drillRejectMessage(check.reason));
         return;
@@ -386,22 +388,30 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
           ? { attributes: props.attributes, color: props.color }
           : { attributes: props.attributes, color: props.color, kindLabel: props.kindLabel };
 
+      // 描いた範囲を断る。直すのは描いた形なので、確定の手続きに断られたときと同じ段へ移し、［戻って編集］と
+      // Esc で点と名前を残して描き直しへ戻れるようにする（B616）。何も記録しない（教訓 5.22）。
+      const refuse = (reason: string): void => {
+        setRejected(true);
+        setCarriedFields(typedFieldsOf(props));
+        setMessage(reason);
+      };
+      const poleProblem = poleCornerProblem(region);
+      if (poleProblem !== null) {
+        refuse(shapeRejectionMessage({ kind: poleProblem }));
+        return;
+      }
       const drilled = drillRegion({
         target: feature,
         store,
-        region,
+        region: continuousCorners(region),
         editBaseTime: anchorTime(),
         newProperties,
         ids,
         ...(reusableVertex === undefined ? {} : { reusable: reusableVertex() }),
       });
       if (drilled.status === DRILL_STATUS.Rejected) {
-        // 妥当性検証拒否: surface the domain's Japanese文言 (教訓 5.26); nothing is recorded
-        // (教訓 5.22). 直すのは描いた形なので、確定の手続きに断られたときと同じ段へ移し、［戻って編集］と
-        // Esc で点と名前を残して描き直しへ戻れるようにする（B616）。
-        setRejected(true);
-        setCarriedFields(typedFieldsOf(props));
-        setMessage(drilled.message);
+        // 妥当性検証拒否: surface the domain's Japanese文言 (教訓 5.26).
+        refuse(drilled.message);
         return;
       }
 

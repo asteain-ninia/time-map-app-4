@@ -15,7 +15,7 @@ import type { GeoMultiPolygon } from '../geometry/types';
 import { areasMatchWithinRounding } from '../promotion/subtract-across-seam';
 import { combineWorldAreas, divideWorldArea, normalizedWorldArea, WORLD_AREA_FAILURE } from '../world-ring/world-area-ops';
 import { POLE_LAT } from '../world-ring/pole-corner';
-import { withoutPassingPoints, worldPerimeter } from '../world-ring/world-land';
+import { isCalculable, withoutPassingPoints, worldPerimeter } from '../world-ring/world-land';
 import {
   circlingLabelPoint,
   locateInWorldArea,
@@ -190,6 +190,8 @@ export function divideByLoop(area: WorldArea, points: readonly WorldCoordinate[]
   const outside = combineWorldAreas(BOOLEAN_OP.Difference, area, loop);
   const whole = normalizedWorldArea(area);
   if (!inside.ok || !outside.ok || !whole.ok) return failed(WORLD_SPLIT_FAILURE.Calculation);
+  // 線が自分と交わる点などから極へ延びる片は、土地の点が 1 つだけになり、極の角をそろえると幅が無くなる。
+  if (![inside.area, outside.area, loop].every(isCalculable)) return failed(WORLD_SPLIT_FAILURE.Calculation);
   const sum = worldAreaDeg2(inside.area) + worldAreaDeg2(outside.area);
   if (!areasMatchWithinRounding(worldAreaDeg2(whole.area), sum, worldPerimeter(area) + worldPerimeter(loop))) {
     return failed(WORLD_SPLIT_FAILURE.Calculation);

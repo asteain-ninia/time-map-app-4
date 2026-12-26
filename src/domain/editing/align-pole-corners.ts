@@ -7,26 +7,27 @@
 //     行き先の経度が違うことがある。体を動かすと、残りの面情報と座標が食い違う。
 //   - 同じ場所の極の点は、同じ番号にする。もう記録にある番号を先に使い、無ければ 1 つだけ採番する。隣り合う面情報の境が、
 //     極でも共有頂点のままになる。
-//   - 極の点を経度の向きへ動かしても、国境は変わらない。動かしたためにそろわなくなった点は、前の座標へ戻す。
+//   - 極の点を経度の向きへ動かしても、国境は変わらない。動かしたためにそろわなくなった点は、前の頂点へ戻す。
 //
 // 純粋（I/O・時計・乱数なし）。
 
 import { createAnchorSnapshot, type AnchorSnapshot } from '../anchor';
 import { effectiveEnd, resolveAt, withEntrySnapshot, type AnchorEntry } from '../anchor-series';
 import type { WorldCoordinate } from '../coordinate';
-import { FEATURE_KIND, pruneVertexStore, withLeafShape, type LeafFeature } from '../feature';
+import { FEATURE_KIND, pruneVertexStore, withLeafShape, type Feature, type LeafFeature } from '../feature';
 import { foldedCoordinate } from '../geo/seam';
+import { quantizeCoordinate } from '../geometry/quantize';
 import { ringCoordinates } from '../geometry/ring-flaws';
-import { asVertexId, type FeatureId, type VertexId } from '../ids';
+import { asVertexId, stringTupleKey, type FeatureId, type VertexId } from '../ids';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { lazyMint } from '../promotion/materialize-over-time';
 import { createShape, withRingVertexIds, type Ring } from '../ring';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
-import { createVertex, getVertex, hasVertex, setVertex, setVertices, type Vertex } from '../vertex';
+import { createVertex, getVertex, hasVertex, setVertex, setVertices, type Vertex, type VertexStore } from '../vertex';
 import { vertexCoordKey } from '../vertex-weld';
-import { alignedOrder, isPole } from '../world-ring/pole-corner';
+import { alignedOrder, isPole, poleCornerProblem, type PoleCornerProblem } from '../world-ring/pole-corner';
 import { changedAnchorEntries, type ChangedAnchorEntry } from './changed-anchor-entries';
 
 /** 確定で変わった、極に触れる普通の輪 1 つ。 */
@@ -105,29 +106,52 @@ function withSnapshots(project: DomainProject, replaced: ReadonlyMap<AnchorEntry
   return { ...project, histories };
 }
 
-/** そろっていない輪の極の点のうち、この確定で極の上を動いた頂点を、前の座標へ戻す。 */
+/** そろっていない輪が、編集の前に、頂点 `i` の代わりに引いていた頂点。頂点の数か並びが変わった輪では、同じ番号の頂点だけを見る。 */
+function priorVertices({ changed, feature, ring }: PoleRing, calendar: Calendar): readonly (Vertex | undefined)[] {
+  const prior = snapshotAt(changed.priorHistory, changed.entry.start, calendar);
+  const old = leafIn(prior, feature.id)?.shape.rings.find((r) => r.id === ring.id);
+  if (prior === undefined || old === undefined) return [];
+  // 頂点の移動は、並びを変えずに番号だけを替える。
+  const renamedInPlace = old.vertexIds.length === ring.vertexIds.length && ring.vertexIds.every((id, i) =>
+    id === old.vertexIds[i] || (!old.vertexIds.includes(id) && !ring.vertexIds.includes(old.vertexIds[i]!)));
+  return ring.vertexIds.map((id, i) => {
+    const was = renamedInPlace ? old.vertexIds[i]! : id;
+    return old.vertexIds.includes(was) ? getVertex(prior.vertices, was) : undefined;
+  });
+}
+
+/** そろっていない輪の極の点のうち、この確定で極の上を動いた点を、編集の前の番号と座標へ戻す。 */
 function withPolePointsPutBack(
   before: DomainProject,
   after: DomainProject,
   rings: readonly PoleRing[],
   calendar: Calendar,
 ): DomainProject {
-  const poles = new Set(rings.flatMap(({ ring, points }) => ring.vertexIds.filter((_, i) => isPole(points[i]!))));
-  if (poles.size === 0) return after;
+  const back = new Map<VertexId, Vertex>();
+  for (const found of rings) {
+    priorVertices(found, calendar).forEach((was, i) => {
+      const now = found.points[i]!;
+      if (was === undefined || !isPole(now) || was.coordinate.lat !== now.lat) return;
+      if (vertexCoordKey(was.coordinate) !== vertexCoordKey(now)) back.set(found.ring.vertexIds[i]!, was);
+    });
+  }
+  if (back.size === 0) return after;
   const replaced = new Map<AnchorEntry, AnchorSnapshot>();
   for (const { entry } of changedAnchorEntries(before, after)) {
     const { features, vertices } = entry.anchor.snapshot;
-    const held = [...poles].filter((id) => hasVertex(vertices, id));
-    if (held.length === 0) continue;
-    const prior = before.histories.map((history) => snapshotAt(history, entry.start, calendar));
-    const back = held.flatMap((id): Vertex[] => {
-      const now = getVertex(vertices, id)!.coordinate;
-      const was = prior.map((snapshot) => snapshot && getVertex(snapshot.vertices, id)).find((v) => v !== undefined);
-      return was !== undefined && was.coordinate.lat === now.lat && vertexCoordKey(was.coordinate) !== vertexCoordKey(now)
-        ? [was]
-        : [];
+    const held = [...back].filter(([id, was]) => {
+      const other = id === was.id ? undefined : getVertex(vertices, was.id);
+      return hasVertex(vertices, id) && (other === undefined || vertexCoordKey(other.coordinate) === vertexCoordKey(was.coordinate));
     });
-    if (back.length > 0) replaced.set(entry, createAnchorSnapshot(features, setVertices(vertices, back)));
+    if (held.length === 0) continue;
+    const names = new Map(held.map(([id, was]) => [id, was.id]));
+    const renamed = features.map((feature) =>
+      feature.kind === FEATURE_KIND.Leaf && feature.shape.rings.some((ring) => ring.vertexIds.some((id) => names.has(id)))
+        ? withLeafShape(feature, createShape(feature.shape.rings.map((ring) =>
+            withRingVertexIds(ring, ring.vertexIds.map((id) => names.get(id) ?? id)))))
+        : feature);
+    const placed = setVertices(vertices, held.map(([, was]) => was));
+    replaced.set(entry, createAnchorSnapshot(renamed, pruneVertexStore(placed, renamed)));
   }
   return withSnapshots(after, replaced);
 }
@@ -266,14 +290,57 @@ export function alignPoleCorners(before: DomainProject, after: DomainProject, ca
 }
 
 /**
- * `before` から `after` で書き換わった記録に残っている、そろっていない輪を持つ面情報と、その年。`flat` は、片方の
- * 極だけに触れ、ほかの頂点が 1 つ以下の、土地に幅が無い輪。
+ * `before` から `after` で書き換わった記録に残っている、そろっていない輪を持つ面情報と、その年と、読めない
+ * 理由。
  */
 export function unalignedPoleRings(
   before: DomainProject,
   after: DomainProject,
-): readonly { readonly feature: LeafFeature; readonly at: TimePoint; readonly flat: boolean }[] {
-  return unalignedRings(before, after).map(({ feature, changed, points }) => ({
-    feature, at: changed.entry.start, flat: points.filter((p) => !isPole(p)).length < 2 && new Set(points.filter(isPole).map((p) => p.lat)).size === 1,
-  }));
+): readonly { readonly feature: LeafFeature; readonly at: TimePoint; readonly problem: PoleCornerProblem }[] {
+  return unalignedRings(before, after).flatMap(({ feature, changed, points }) => {
+    const problem = poleCornerProblem(points);
+    return problem === null ? [] : [{ feature, at: changed.entry.start, problem }];
+  });
+}
+
+/**
+ * 頂点を動かしている途中の形 `feature`（座標は `vertices`）を、確定と同じ決まりでそろえる。`before` は動かす前の座標。
+ * 極に触れない輪と、もうそろっている輪だけなら、渡されたものをそのまま返す。読めない輪は触らない。新しく置く極の点は、
+ * 使われなくなった極の頂点の番号を先に使い、足りない分だけ、描画の中だけで使う番号にする。
+ */
+export function alignedPreview(
+  feature: Feature,
+  vertices: VertexStore,
+  before: VertexStore,
+): { readonly feature: Feature; readonly vertices: VertexStore } {
+  if (feature.kind !== FEATURE_KIND.Leaf) return { feature, vertices };
+  const placed: Vertex[] = [];
+  const rings = feature.shape.rings.map((ring): Ring => {
+    const { vertexIds } = ring;
+    if (ring.circlingSide !== undefined) return ring;
+    const drawn = ringCoordinates(vertexIds, vertices)?.map(quantizeCoordinate);
+    if (drawn === undefined || !drawn.some(isPole) || alignedOrder(drawn) === 'aligned') return ring;
+    // 極の上を動いた点は、確定と同じく前の座標で読む。
+    const points = drawn.map((now, i) => {
+      const was = isPole(now) ? getVertex(before, vertexIds[i]!)?.coordinate : undefined;
+      return was?.lat === now.lat ? was : now;
+    });
+    points.forEach((point, i) => {
+      if (point !== drawn[i]) placed.push(createVertex(vertexIds[i]!, point));
+    });
+    const order = alignedOrder(points);
+    if (order === undefined || order === 'aligned') return ring;
+    const kept = new Set(order);
+    const spare = vertexIds.filter((id, i) =>
+      !kept.has(i) && feature.shape.rings.every((other) => other === ring || !other.vertexIds.includes(id)));
+    return withRingVertexIds(ring, order.map((point, i) => {
+      if (typeof point === 'number') return vertexIds[point]!;
+      const id = spare.shift() ?? asVertexId(stringTupleKey([ring.id, String(i)]));
+      placed.push(createVertex(id, foldedCoordinate(point)));
+      return id;
+    }));
+  });
+  return placed.length === 0
+    ? { feature, vertices }
+    : { feature: withLeafShape(feature, createShape(rings)), vertices: setVertices(vertices, placed) };
 }
