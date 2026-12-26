@@ -312,8 +312,11 @@ function candidateTimes(
   const times: TimePoint[] = [];
   for (const { featureId, run } of runs) {
     if (run.end !== null) times.push(run.end);
-    let aggregate = false;
     const own = firstOwnerHistories(histories).find((h) => h.featureId === featureId);
+    // 合体した年より古い錨で集約地物になっている主体も、下位領域の境目を見る。
+    let aggregate =
+      own !== undefined &&
+      recordInSeriesAt(own.series, featureId, run.start, calendar)?.feature.kind === FEATURE_KIND.Aggregate;
     for (const entry of own?.series.entries ?? []) {
       if (!insideAny(entry.start, [run], calendar)) continue;
       times.push(entry.start);
