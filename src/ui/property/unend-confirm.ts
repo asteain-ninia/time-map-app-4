@@ -3,7 +3,7 @@
 // 終わりを延ばすと、終わらせたときに最上位になった下位領域は元の所属へ戻るし、直轄領も
 // 戻る。逆に、上位領域がその期間に居なければ最上位のまま、下位領域が別の所属へ移って
 // いれば戻らない。後の記録の所属が違えば、延ばした期間の所属を選ばせる。
-// 材料は確定と同じ空打ち（`previewAnchorIntervalForRoot`）の結果から数えるので、板の文と
+// 材料は、同じ［保存］の操作を全部当てた空打ちの結果から数えるので、板の文と
 // 確定の結果が食い違わない。後の記録の所属を選ばせる形では、選択ごとに空打ちして材料を
 // 作り、選んでいるほうの材料を板に出す（「戻らない上位領域」も選んだ所属で数える）。
 // 材料が 1 つも無ければ null（通常の操作で毎回止めない）。
@@ -128,14 +128,13 @@ export function buildUnendConfirmation(args: {
       ? later.parentId
       : self?.parentId;
 
+  // 延ばした期間のうち、保存した後にこの地物が存在する区間。同じ［保存］で開始年を新しくすると短くなる。
+  const kept = intersectIntervals([extended], existenceIntervals(previewIndex, intent.featureId), calendar);
+
   // a. 戻らない上位領域: 選んだ所属の指す上位領域が延ばした期間の一部で存在しない。
   const parentLines: string[] = [];
   if (chosenParentId !== undefined) {
-    const absent = intersectIntervals(
-      subtractIntervals([extended], existenceIntervals(previewIndex, chosenParentId), calendar),
-      existenceIntervals(previewIndex, intent.featureId),
-      calendar,
-    );
+    const absent = subtractIntervals(kept, existenceIntervals(previewIndex, chosenParentId), calendar);
     for (const interval of absent) {
       parentLines.push(
         PROPERTY_STRINGS.unendParentAbsent(nameAt(chosenParentId, interval.start), rangeText(interval)),
@@ -161,7 +160,7 @@ export function buildUnendConfirmation(args: {
             start: childEntry.start,
             end: effectiveEnd(childEntries, i, calendar),
           };
-          for (const interval of intersectIntervals([span], [extended], calendar)) {
+          for (const interval of intersectIntervals([span], kept, calendar)) {
             segments.push({ interval, parentId: child.parentId });
           }
         });

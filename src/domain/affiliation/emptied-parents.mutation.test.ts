@@ -119,6 +119,24 @@ describe('形を無くす確定の予告', () => {
     ]);
   });
 
+  it('より古いどの年にも存在しなくなるなら、始まる年と現れ方を持つ（B763）', () => {
+    const [a, p] = [leafTile('A', 0, 0, 10, 10, 'P'), leafTile('P', 0, 0, 10, 10)];
+    const parent = (from: number) =>
+      history('P', [
+        { year: from, features: [aggregate('P')], vertices: [] },
+        { year: 1200, features: [p.feature], vertices: p.vertices },
+      ]);
+    const child = (from: number) => history('A', [{ year: from, end: 1200, features: [a.feature], vertices: a.vertices }]);
+    const plansFrom = (from: number) =>
+      emptiedPlansAfterVanish(
+        [parent(from), child(from)],
+        () => (from === 1000 ? [parent(from)] : [parent(from), history('A', [{ year: from, end: 1000, features: [a.feature], vertices: a.vertices }])]),
+        fid('A'), Y(1000), CAL,
+      );
+    expect(plansFrom(1000).map((plan) => plan.startsLater)).toEqual([{ at: Y(1200), asLeaf: true }]);
+    expect(plansFrom(900).map((plan) => plan.startsLater)).toEqual([undefined]);
+  });
+
   it('上位領域を指していない地物では確定を当てずに空を返す', () => {
     const a = leafTile('A', 0, 0, 10, 10);
     const before = [history('A', [{ year: 1000, features: [a.feature], vertices: a.vertices }])];

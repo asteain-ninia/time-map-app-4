@@ -144,7 +144,7 @@ export function reappearsAfterSliceDelete(
  * 6 回目の H2）。頂点の削除と穴・飛び地の道具の最後の外周の削除の確認が、「一緒に消えるもの」の後に出す。文は
  * 所属変更・結ぶの板と同じ 2 つ（「…は下位領域をすべて失うため、この年から存在しなくなります。」と、後の年に下位領域が
  * 戻るなら「存在しなくなる…は、○年から再び存在します。」）。どの年にも存在しなくなる上位領域は、代わりにそのことと、
- * 記録が残るかを言う（B576）。確定の年には存在し続け、後の年に下位領域を全て失う上位領域
+ * 記録が残るかを言う（B576）。より古いどの年にも存在しなくなるものは、始まる年を 1 つの文で言う（B763）。確定の年には存在し続け、後の年に下位領域を全て失う上位領域
  * （兄弟が先に居なくなっている形）は、「この年で終了する」の板と同じ文で、その年と、戻る年を言う
  * （`cascadedImpactLines`）。確定の年に存在しなくなるものが一度戻ってまた存在しなくなる年と、戻る年は全部言う（B339）。
  *
@@ -169,7 +169,7 @@ export function sliceDeleteEmptiedNotice(
   );
   if (plans.length === 0) return [];
   const features = featuresAt(root, at);
-  const saidLater = (p: EmptiedParentPlan): boolean => !p.emptiedAtStart && p.nowhere === undefined;
+  const saidLater = (p: EmptiedParentPlan): boolean => !p.emptiedAtStart && p.nowhere === undefined && p.startsLater === undefined;
   // 後の年にだけ居なくなる上位領域。名前はその区間の始まりの年の姿、戻る年は計画の戻る年（区間の終わりとは
   // 限らない。編集の前から居ない年を挟んで戻る形・別の地物が下に入って戻る形）。
   const later: CascadedImpact[] = plans.flatMap((p) =>
