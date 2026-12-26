@@ -63,7 +63,6 @@ describe('存在の差を計画の形にする', () => {
   const lost = (start: number, end: number | null, returnsAt: number | null) => ({
     interval: iv(start, end),
     returnsAt: returnsAt === null ? null : Y(returnsAt),
-    returnsAsLeaf: false,
   });
 
   it('存在しなくなる区間が無ければ計画は無い', () => {
@@ -240,20 +239,24 @@ describe('移す地物の所属だけを差し替えた記録', () => {
   });
 });
 
+/** 居なくなる区間だけの形。 */
+const cutShape = (cuts: ReturnType<typeof planIntervalEmptiedParents>) =>
+  cuts.map((c) => [String(c.featureId), c.lost.map((iv) => [iv.start.year, iv.end?.year ?? null])]);
+
 describe('区間で居なくなる地物の上位領域の計画', () => {
-  it('唯一の下位領域が居ない区間だけ上位領域が居なくなり、戻る年が並ぶ', () => {
+  it('唯一の下位領域が居ない区間だけ上位領域が居なくなる', () => {
     const plans = planIntervalEmptiedParents(parentAndLeaf(), fid('A'), [iv(1100, 1200)], CAL);
-    expect(planShape(plans)).toEqual([['P', false, [[1100, 1200]], [1200]]]);
+    expect(cutShape(plans)).toEqual([['P', [[1100, 1200]]]]);
   });
 
-  it('居なくなる区間が複数あれば、そのたびに戻る年が並ぶ', () => {
+  it('居なくなる区間が複数あれば、区間ごとに並ぶ', () => {
     const plans = planIntervalEmptiedParents(parentAndLeaf(), fid('A'), [iv(1100, 1200), iv(1300, 1400)], CAL);
-    expect(planShape(plans)).toEqual([['P', false, [[1100, 1200], [1300, 1400]], [1200, 1400]]]);
+    expect(cutShape(plans)).toEqual([['P', [[1100, 1200], [1300, 1400]]]]);
   });
 
-  it('戻らない区間では戻る年は並ばない', () => {
+  it('戻らない区間は終わりを持たない', () => {
     const plans = planIntervalEmptiedParents(parentAndLeaf(), fid('A'), [iv(1100, null)], CAL);
-    expect(planShape(plans)).toEqual([['P', false, [[1100, null]], []]]);
+    expect(cutShape(plans)).toEqual([['P', [[1100, null]]]]);
   });
 
   it('居なくなる区間が無い、または上位領域が居なければ空を返す', () => {
@@ -277,9 +280,9 @@ describe('区間で居なくなる地物の上位領域の計画', () => {
       history('T', [{ year: 1000, features: [aggregate('T')], vertices: [] }]),
     ];
     const plans = planIntervalEmptiedParents(histories, fid('A'), [iv(1000, 1200)], CAL);
-    expect(planShape(plans)).toEqual([
-      ['T', false, [[1000, 1200]], [1200]],
-      ['B', false, [[1100, 1200]], [1200]],
+    expect(cutShape(plans)).toEqual([
+      ['T', [[1000, 1200]]],
+      ['B', [[1100, 1200]]],
     ]);
   });
 
@@ -293,7 +296,7 @@ describe('区間で居なくなる地物の上位領域の計画', () => {
     ];
     // B が 1150 年まで居るので、P が居なくなるのは 1150〜1200 年だけ。
     const plans = planIntervalEmptiedParents(histories, fid('A'), [iv(1100, 1200)], CAL);
-    expect(planShape(plans)).toEqual([['P', false, [[1150, 1200]], [1200]]]);
+    expect(cutShape(plans)).toEqual([['P', [[1150, 1200]]]]);
   });
 });
 

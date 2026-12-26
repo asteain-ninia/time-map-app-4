@@ -18,7 +18,7 @@ import { createVertex } from '../domain/vertex';
 import { netLonLatArea } from '../domain/promotion/subtract-across-seam';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear, timePointYearMonth, timePointYearMonthDay } from '../domain/time/time-point';
-import { createAnchorIntervalCommandForRoot, previewAnchorIntervalForRoot } from './consistency-interval-binding';
+import { previewAnchorIntervalForRoot } from './consistency-interval-binding';
 import { LEDGER_STRINGS } from './discovery/strings';
 import { buildEmptyProject } from './file-ops/save-context';
 import { REPAIR_STRINGS, UNSAVED_STRINGS } from './file-ops/strings';
@@ -1672,9 +1672,9 @@ describe('B395: 再び現れる地物に、戻らない下位領域を戻ると�
     await app.click('end-here-impact-confirm');
     const after = app.store.getState().domain;
     const anchorId = before.histories.find((h) => h.featureId === fid('p'))!.series.entries[1]!.anchor.id;
-    const built = createAnchorIntervalCommandForRoot(before, buildEndHereIntent(fid('p'), anchorId, timePointYear(1200)));
+    const built = previewAnchorIntervalForRoot(before, buildEndHereIntent(fid('p'), anchorId, timePointYear(1200)));
     if (!built.ok) throw new Error(built.reason.code);
-    expect(serialize(after)).toEqual(serialize(built.command.execute(before).state));
+    expect(serialize(after)).toEqual(serialize(built.finalState));
     expect(featureByIdAt(after, timePointYear(1500), fid('p'))).toBeUndefined();
     expect(featureByIdAt(after, timePointYear(1600), fid('t'))?.parentId).toBe(fid(returns ? 'p' : 'q'));
     expect(featureByIdAt(after, timePointYear(1600), fid('u'))?.parentId).toBe(fid('p'));
@@ -1849,16 +1849,12 @@ describe('B374: 終了で実効の存続期間をすべて消さない', () => {
       const intent = buildEndHereIntent(fid('p'), target.anchor.id, target.start);
       const refused = { ok: false, reason: { code: 'endHereNoSurvivingPeriod' } };
       const preview = previewAnchorIntervalForRoot(before, intent);
-      const built = createAnchorIntervalCommandForRoot(before, intent);
       if (mode === 'empty-prefix') {
         expect(preview).toEqual(refused);
-        expect(built).toEqual(refused);
       } else {
         expect(preview.ok).toBe(true);
-        expect(built.ok).toBe(true);
-        if (!built.ok || !preview.ok) return;
-        const changed = built.command.execute(before).state;
-        expect(serialize(changed)).toEqual(serialize(preview.finalState));
+        if (!preview.ok) return;
+        const changed = preview.finalState;
         expect(changed.histories.some((h) => h.featureId === fid('p'))).toBe(false);
         expect(checkConsistency(changed,CAL).inconsistencies).toEqual([]);
       }
@@ -4344,12 +4340,9 @@ describe('B374 audit nested effective existence', () => {
       const entry = before.histories.find(h=>h.featureId===fid('p'))!.series.entries[1]!;
       const intent = buildEndHereIntent(fid('p'),entry.anchor.id,entry.start);
       const preview=previewAnchorIntervalForRoot(before,intent);
-      const built=createAnchorIntervalCommandForRoot(before,intent);
-      if (!preview.ok || !built.ok) throw new Error('組み立てが断った');
-      for (const after of [preview.finalState, built.command.execute(before).state]) {
-        expect(after.histories.map((h) => h.featureId)).not.toContain(fid('q'));
-        expect(checkConsistency(after, CAL).inconsistencies).toEqual([]);
-      }
+      if (!preview.ok) throw new Error('組み立てが断った');
+      expect(preview.finalState.histories.map((h) => h.featureId)).not.toContain(fid('q'));
+      expect(checkConsistency(preview.finalState, CAL).inconsistencies).toEqual([]);
       return;
     }
     let item: HTMLButtonElement;

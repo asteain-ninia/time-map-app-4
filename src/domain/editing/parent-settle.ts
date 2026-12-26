@@ -9,7 +9,7 @@ import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
 import { idToString, type FeatureId } from '../ids';
 import { FEATURE_KIND, featureDisplayName, type LeafFeature } from '../feature';
-import type { EmptiedParentPlan } from '../affiliation/emptied-parents';
+import type { EmptiedParentCut } from '../affiliation/emptied-parents';
 import { cutOwnedSeries } from '../affiliation/direct-domain-records';
 import { intersectIntervals, mergeIntervals, subtractIntervals, type TimeInterval } from '../affiliation/series-intervals';
 import { dropVacatedAggregates, withAncestors } from '../affiliation/vacated-aggregates';
@@ -31,11 +31,11 @@ import { withHistories } from './anchor-write';
  */
 export function cutEmptiedParents(
   histories: readonly FeatureHistory[],
-  plans: readonly EmptiedParentPlan[],
+  cuts: readonly EmptiedParentCut[],
   calendar: Calendar,
 ): readonly FeatureHistory[] {
   let out = histories;
-  for (const { featureId: cutId, lost } of plans) {
+  for (const { featureId: cutId, lost } of cuts) {
     const index = out.findIndex((h) => h.featureId === cutId);
     const own = index >= 0 ? out[index] : undefined;
     if (own === undefined) continue;

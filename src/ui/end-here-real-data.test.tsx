@@ -36,7 +36,7 @@ import { createVertexStore, type Vertex } from '../domain/vertex';
 import { autoRepairOnLoad } from '../domain/persistence/repair';
 import { loadTmapBytes } from '../shell/io/load';
 
-import { createAnchorIntervalCommandForRoot } from './consistency-interval-binding';
+import { previewAnchorIntervalForRoot } from './consistency-interval-binding';
 import { buildEndHereIntent } from './property/index';
 
 const REAL_DATA_FILE = 'derle-world-full-2026-08-16.gimoza';
@@ -101,12 +101,12 @@ describe.skipIf(!existsSync(realPath))('実データ — 王国を終わらせ�
     expect(plan?.laterChildren).toEqual([]);
     const effective = resolveAt(kingHistory.series, timePointYear(1500), calendar);
     if (effective.kind !== 'present') throw new Error('王国が 1500 年に居ない');
-    const built = createAnchorIntervalCommandForRoot(
+    const built = previewAnchorIntervalForRoot(
       moved,
       buildEndHereIntent(king!.id, effective.entry.anchor.id, timePointYear(1500)),
     );
     if (!built.ok) throw new Error(JSON.stringify(built.reason));
-    const ended = built.command.execute(moved).state;
+    const ended = built.finalState;
 
     // 1700 年の親はハルナ君主国のまま。1600 年は最上位。王国は 1700 年にも居ない（再び現れない）。
     // 復活裁定 5 のとおり、王国が居ない年の記録の parentId は王国を指したまま残り、実効の所属が

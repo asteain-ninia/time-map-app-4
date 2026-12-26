@@ -16,7 +16,7 @@ import type { DomainProject } from '../domain/persistence/index';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 
-import { createAnchorIntervalCommandForRoot, previewAnchorIntervalForRoot } from './consistency-interval-binding';
+import { previewAnchorIntervalForRoot } from './consistency-interval-binding';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
 import { featureByIdAt } from './live-lookup';
@@ -414,9 +414,9 @@ describe('終わりを延ばす確認の材料と、割って所属を書き換�
       .series.entries.map((e) => e.start.year);
     expect(starts).toContain(1500);
 
-    const built = createAnchorIntervalCommandForRoot(root, intent);
+    const built = previewAnchorIntervalForRoot(root, intent);
     if (!built.ok) throw new Error(`build:${built.reason.code}`);
-    const after = built.command.execute(root).state;
+    const after = built.finalState;
     expect(featureByIdAt(after, timePointYear(1600), fid('a'))?.parentId).toBe(fid('q'));
   });
 
@@ -472,9 +472,9 @@ describe('終わりを延ばす確認の材料と、割って所属を書き換�
       approvedUnend: true,
       restoreParentChoice: RESTORE_PARENT_CHOICE.Later,
     } as const;
-    const built = createAnchorIntervalCommandForRoot(root, intent);
+    const built = previewAnchorIntervalForRoot(root, intent);
     if (!built.ok) throw new Error(`build:${built.reason.code}`);
-    const after = built.command.execute(root).state;
+    const after = built.finalState;
     // 1500 年から始まるエーの錨は、利用者が板で選んだ最上位として印を持つ。
     const extended = featureByIdAt(after, timePointYear(1600), fid('a'));
     expect(extended?.parentId).toBeUndefined();

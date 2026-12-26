@@ -389,7 +389,7 @@ describe('存在の差（existenceDiff）', () => {
     expect(existenceDiff(after, before, [fid('U')]).map((d) => [text(d.gained), d.lost.length])).toEqual([['1500-', 0]]);
   });
 
-  it('下位領域が戻る年に、上位領域は再び現れる。そのとき末端地物の記録なら末端地物として現れる', () => {
+  it('下位領域が戻る年に、上位領域も再び存在する', () => {
     const a = leafTile('A', 0, 0, 10, 10, 'P');
     const p = leafTile('P', 0, 0, 10, 10);
     const histories: FeatureHistory[] = [
@@ -404,7 +404,6 @@ describe('存在の差（existenceDiff）', () => {
     const [u] = existenceDiff(before, after, [fid('P')]);
     expect(text(u!.lost.map((l) => l.interval))).toBe('1500-1800');
     expect(u!.lost[0]!.returnsAt?.year).toBe(1800);
-    expect(u!.lost[0]!.returnsAsLeaf).toBe(true);
     expect(u!.whole).toBe(false);
   });
 

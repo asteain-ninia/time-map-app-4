@@ -5,9 +5,8 @@
 // （`endHereTargetOf`）・選んでいる印（`featureExistsInAnyYear`）・「続く」の行（`detailLifetimeLabel`。右の欄と同じ文）。
 // 時間軸の存在の帯は、「続く」の行と同じ区間から描く。
 //
-// 今の確定は自動の消滅を記録へ書く（記録を切る）ので、断面から落ちる地物（データ整合性チェックが言う形。
-// `domain/hierarchy/fixtures-existence.ts` の `unexplainedSliceDifferences` が説明する）を除けば、「続く」の行は記録の
-// 区間から作った文と同じになる。
+// 記録があるのに断面から落ちる地物（`domain/hierarchy/fixtures-existence.ts` の `unexplainedSliceDifferences` が説明する）を
+// 除けば、「続く」の行は記録の区間から作った文と同じになる。
 
 import { featurePresence } from '../domain/affiliation/series-intervals';
 import { featuresDroppedSomewhere } from '../domain/hierarchy/fixtures-existence';

@@ -36,7 +36,7 @@ import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear, timePointYearMonthDay, type TimePoint } from '../../domain/time/time-point';
 import { createVertexStore } from '../../domain/vertex';
 
-import { createAnchorIntervalCommandForRoot } from '../consistency-interval-binding';
+import { previewAnchorIntervalForRoot } from '../consistency-interval-binding';
 import { featureByIdAt } from '../live-lookup';
 import { formatTimePoint } from '../timeline/time-display';
 import { ymdErrorMessage } from '../timeline/ymd-draft';
@@ -408,9 +408,9 @@ function pressEndHere(
       status.push(target.message);
       return false;
     }
-    const built = createAnchorIntervalCommandForRoot(root, buildEndHereIntent(id, target.entry.anchor.id, t));
+    const built = previewAnchorIntervalForRoot(root, buildEndHereIntent(id, target.entry.anchor.id, t));
     if (!built.ok) throw new Error(JSON.stringify(built.reason));
-    done.push(built.command.execute(root).state);
+    done.push(built.finalState);
     return true;
   };
   runEndHereGuarded(

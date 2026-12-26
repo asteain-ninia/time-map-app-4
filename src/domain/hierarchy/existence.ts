@@ -763,8 +763,6 @@ export interface LostExistence {
   readonly interval: TimeInterval;
   /** その後に最初に存在する年（再び現れなければ null）。 */
   readonly returnsAt: TimePoint | null;
-  /** 再び現れるとき、形を持つ末端地物の記録で現れるか。 */
-  readonly returnsAsLeaf: boolean;
 }
 
 /** 記録の前後での、1 つの地物の存在の差。 */
@@ -799,11 +797,7 @@ export function existenceDiff(
     const lost = goneIntervals.map((interval): LostExistence => {
       const end = interval.end;
       const back = end === null ? undefined : now.find((p) => compare(p.start, end, calendar) >= 0);
-      const returnsAt = back?.start ?? null;
-      const returnsAsLeaf =
-        returnsAt !== null &&
-        (after.spansOf.get(id) ?? []).some((s) => s.kind === FEATURE_KIND.Leaf && isWithin(returnsAt, s.interval.start, s.interval.end, calendar));
-      return { interval, returnsAt, returnsAsLeaf };
+      return { interval, returnsAt: back?.start ?? null };
     });
     out.push({ featureId: id, lost, gained, whole });
   }

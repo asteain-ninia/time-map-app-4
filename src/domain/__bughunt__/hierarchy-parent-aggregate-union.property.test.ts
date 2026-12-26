@@ -53,8 +53,7 @@ import {
   buildForest,
   descendantIds,
   directChildIds,
-  hierarchyRole,
-  HIERARCHY_ROLE,
+  hasChildren,
   walkToRoot,
 } from '../hierarchy/forest';
 import {
@@ -248,11 +247,8 @@ function assertForestInvariants(s: ModelState): void {
     expect(allCoordsFinite(res.area)).toBe(true);
 
     const childIds = directChildIds(forest, f.id);
-    const role = hierarchyRole(forest, f.id);
-    if (childIds.length === 0) {
-      expect(role).toBe(HIERARCHY_ROLE.Leaf);
-    } else {
-      expect(role).toBe(HIERARCHY_ROLE.Aggregate);
+    expect(hasChildren(forest, f.id)).toBe(childIds.length > 0);
+    if (childIds.length > 0) {
       // The CENTRAL invariant: an aggregate's derived area is exactly the
       // union of its direct children's derived areas.
       const childAreas: GeoMultiPolygon[] = [];

@@ -393,7 +393,6 @@ describe('B160: 引き継ぎの止まり方と、押す前の予告', () => {
     const plans = planParentCarry(root.histories, [fid('E'), fid('G')], { kind: CARRY_DESTINATION.Created }, y(3200), calendar);
     expect(plans.map((p) => [String(p.targetId), p.carried.map((t) => t.year), p.stopsAt?.year ?? null])).toEqual([
       ['E', [3500], 3700],
-      // N の子の並びを揃えて N の錨が 3700 年で割られても、G の自分の歴史の錨は割られない。
       ['G', [3500], 3800],
     ]);
     expect(createdAggregateEndsAt(plans, calendar)?.year).toBe(3800);
@@ -1251,7 +1250,6 @@ describe('B184: 利用者が所属変更で最上位にした記録は印で見�
   it('症状の出る入力: N の終わりを外すと Q・E・G は N の下へ戻るが、利用者が最上位にした P は戻らない', () => {
     const before = endHere(project(), 'N', 3400);
     const independent = reparent(before, ['P'], parentNone, 3200).next;
-    // 所属変更で N の記録は 3200 年で割れている（子の並びが変わる）ので、終わりを持つのは 3200 年からの片。
     const { root: after, restored } = setEndHere(independent, 'N', 3300, null);
     expect(restored).toEqual(['E', 'G', 'Q']);
     expect(parentAt(after, 'P', 3500)).toBeNull();
@@ -1405,11 +1403,10 @@ describe('所属変更の確定は、後の年に行き先が移す地物の下�
 });
 
 
-// 下位領域を全て失って自動で消える上位領域は、確定の年から、その年に効いていた記録が続く間だけ消える。
-// その下に居た地物（一緒に消える集約地物も）が後の年に記録を持つと、その年から再び現れ、消えた上位領域を
-// 指す（B229）。所有者の答え（2026-11-22）「下位領域が戻る年に、消えた上位領域も戻す」: 上位領域の側に
-// 後の記録があるかどうかで、つながりが残るかどうかを変えない。戻した上位領域の姿（名前・色・種別ラベル）は、
-// 編集の前にその年に効いていた記録のもの。
+// 下位領域を全て失った上位領域は、下位領域の居ない年だけ存在しない（記録は切らない）。その下に居た地物
+// （一緒に存在しなくなる集約地物も）が後の年に記録を持つと、その年から上位領域も再び存在する（B229）。所有者の答え（2026-11-22）「下位領域が戻る年に、消えた上位領域も戻す」: 上位領域の側に
+// 後の記録があるかどうかで、つながりが残るかどうかを変えない。戻った上位領域の姿（名前・色・種別ラベル）は、
+// その年に効いている記録のもの。
 describe('所属変更で空になって消えた上位領域は、下位領域が戻る年に戻る（B229）', () => {
   const withHistories = (histories: readonly FeatureHistory[]): DomainProject => aligned({ ...project(), histories });
   /** 3400 年から州 X の下へ入る国 B（郡 C）。 */
@@ -1735,7 +1732,7 @@ describe('所属変更で空になって消えた上位領域は、下位領域�
 });
 
 // GPT の静的審査（2026-11-22、枝 fix-empty-parent-later）の指摘 3・4 と、足したいと言われた形。
-describe('B229 の審査の手直し: 子の並びを揃える相手と、自動で消える地物の数え方', () => {
+describe('B229 の審査の手直し: 存在しなくなる上位領域の数え方', () => {
   const withHistories = (histories: readonly FeatureHistory[]): DomainProject => aligned({ ...project(), histories });
   /** 何件かの地物が同じ錨に居る系列（[年, その年の地物, 頂点, 終わりの年] の並び）。 */
   function sharedSeries(

@@ -56,8 +56,8 @@ describe('existence-mutation-gaps: 再び現れる形', () => {
       ]),
     ];
     const [change] = existenceDiff(existenceIndexOf(before, CAL), existenceIndexOf(after, CAL), [fid('P')]);
-    expect(change!.lost.map((l) => [l.interval.start.year, l.interval.end?.year, l.returnsAt?.year, l.returnsAsLeaf]))
-      .toEqual([[1500, 1800, 1800, false]]);
+    expect(change!.lost.map((l) => [l.interval.start.year, l.interval.end?.year, l.returnsAt?.year]))
+      .toEqual([[1500, 1800, 1800]]);
   });
 });
 

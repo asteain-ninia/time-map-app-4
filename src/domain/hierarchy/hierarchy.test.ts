@@ -17,8 +17,6 @@ import {
   descendantIds,
   directChildIds,
   hasChildren,
-  hierarchyRole,
-  HIERARCHY_ROLE,
   walkToRoot,
 } from './forest';
 import {
@@ -546,7 +544,6 @@ describe('purity and non-relevance (regression)', () => {
     const pt = createPointFeature(asFeatureId('p'), attrs('p'), COLOR, asVertexId('vp'));
     const forest = buildForest([pt]);
     expect(hasChildren(forest, asFeatureId('p'))).toBe(false);
-    expect(hierarchyRole(forest, asFeatureId('p'))).toBe(HIERARCHY_ROLE.Leaf);
   });
 
   it('result-state classification: a declared leaf with children acts as aggregate role', () => {
@@ -555,7 +552,7 @@ describe('purity and non-relevance (regression)', () => {
     const parentLeaf = leafFromRect('pl', 0, 0, 10, 10).feature;
     const child = leafFromRect('ch', 0, 0, 5, 5, 'pl').feature;
     const forest = buildForest([parentLeaf, child]);
-    expect(hierarchyRole(forest, asFeatureId('pl'))).toBe(HIERARCHY_ROLE.Aggregate);
+    expect(hasChildren(forest, asFeatureId('pl'))).toBe(true);
     expect(directChildIds(forest, asFeatureId('pl'))).toEqual([asFeatureId('ch')]);
   });
 

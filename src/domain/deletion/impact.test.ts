@@ -16,7 +16,7 @@ import { timePointYear, type TimePoint } from '../time/time-point';
 import { deleteFeatureFromHistories } from './bundle';
 import { DELETE_VERDICT } from './eligibility';
 import { aggregate, fid, leafTile, ownSeriesOfSlices } from './fixtures';
-import { describeDeletionImpact, directChildCountAt } from './impact';
+import { describeDeletionImpact } from './impact';
 
 const calendar = getCalendar('gregorian');
 
@@ -79,16 +79,5 @@ describe('describeDeletionImpact — 削除の影響を数える（設計書 §A
 
     expect(impact.verdict.kind).toBe(DELETE_VERDICT.Rejected);
     expect(impact.ownAnchorStarts).toEqual([]);
-  });
-});
-
-describe('directChildCountAt — その年の直接の下位領域の数', () => {
-  it('集約地物の直接の子だけを数える（孫は数えない）', () => {
-    const a = leafTile('a', 0, 0, 10, 10, 'agg');
-    const b = leafTile('b', 10, 0, 10, 10, 'agg');
-    const agg = aggregate('agg');
-
-    expect(directChildCountAt([agg, a.feature, b.feature], fid('agg'))).toBe(2);
-    expect(directChildCountAt([agg, a.feature, b.feature], fid('a'))).toBe(0);
   });
 });

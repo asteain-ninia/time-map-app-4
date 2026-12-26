@@ -601,7 +601,7 @@ function unionAll(areas: readonly GeoMultiPolygon[], id: FeatureId, memo?: Valid
 export const AGGREGATE_CHILD_VERDICT = {
   /** A declared aggregate with >= 1 child: a normal aggregate. */
   Aggregate: 'aggregate',
-  /** A declared aggregate with 0 children: invalid (its自動消滅 is owed elsewhere). */
+  /** A declared aggregate with 0 children: 存在しない地物として読む側が除く（`existence.ts`）ので、検査に渡れば違反。 */
   EmptyAggregate: 'empty-aggregate',
   /** Not a declared aggregate (point/line/leaf, or by result state a leaf). */
   NotAggregate: 'not-aggregate',
