@@ -19,6 +19,9 @@
 // 別名を持つ（T-1: 役割で維持する ―― 「追加の下書きの確認」と「分断線の下書きの確認」は
 // 別の役割で、検査はどちらが出ているかを見分けられる必要がある）。
 
+import { useEffect, useRef } from 'react';
+
+import { useModalKeydown } from '../a11y/index';
 import { isImeComposingKey } from '../ime-composition';
 import { DRAFT_DISCARD_STRINGS } from './strings';
 
@@ -139,6 +142,13 @@ export interface DraftDiscardConfirmProps {
 export function DraftDiscardConfirm(props: DraftDiscardConfirmProps): JSX.Element {
   const { idPrefix, reason, vertexCount, held, onKeep, onDiscard } = props;
   const titleId = `${idPrefix}-confirm-title`;
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  // 閉じても、フォーカスを元の部品へ戻さない。戻すと、年の欄から表示した確認の後は Enter・Ctrl+Z・ショートカットが
+  // 年の欄に取られ、穴・飛び地では Enter が元のボタンや一覧の行をもう一度押す（B773）。
+  const onKeyDown = useModalKeydown(dialogRef, onKeep, false, false);
+  useEffect(() => {
+    dialogRef.current?.focus();
+  }, []);
   return (
     <div className="draft-discard-modal-root" data-testid={`${idPrefix}-confirm-root`}>
       <div className="draft-discard-backdrop" data-testid={`${idPrefix}-confirm-backdrop`} />
@@ -148,6 +158,12 @@ export function DraftDiscardConfirm(props: DraftDiscardConfirmProps): JSX.Elemen
         aria-modal="true"
         aria-labelledby={titleId}
         data-testid={`${idPrefix}-confirm`}
+        tabIndex={-1}
+        ref={dialogRef}
+        onKeyDown={(e) => {
+          // Esc はツールが受ける。確認を表示した理由で答えが変わるため（{@link DISCARD_REASON}）。
+          if (e.key !== 'Escape') onKeyDown(e);
+        }}
       >
         <h3 className="draft-discard-dialog__title" id={titleId}>
           {DRAFT_DISCARD_STRINGS.title}

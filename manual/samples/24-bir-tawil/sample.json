@@ -1,0 +1,119 @@
+{
+  "id": "24-bir-tawil",
+  "title": "エジプトとスーダンの境（1899 年）",
+  "projectName": "見本 24 ビル・タウィールとハラーイブ",
+  "timeline": { "min": 1890, "max": 2010 },
+  "zoomMax": 1000,
+  "sources": { "es": "egypt_sudan_1899" },
+  "features": [
+    { "kind": "aggregate", "id": "egypt", "name": "エジプト", "from": 1899, "colorIndex": 1 },
+    {
+      "kind": "area",
+      "id": "egypt-main",
+      "name": "エジプト本土",
+      "kindLabel": "本土",
+      "parent": "egypt",
+      "from": 1899,
+      "colorIndex": 1,
+      "parts": [{ "source": "es", "where": { "name": "egypt" } }]
+    },
+    {
+      "kind": "area",
+      "id": "halaib",
+      "name": "ハラーイブ・トライアングル",
+      "kindLabel": "区域",
+      "parent": "egypt",
+      "from": 1899,
+      "memo": "北緯 22 度線の北にある、紅海に面した土地。1899 年の境界ではエジプト側、1902 年の行政上の境界ではスーダン側になる。",
+      "colorIndex": 5,
+      "parts": [{ "source": "es", "where": { "name": "halaib" } }]
+    },
+    { "kind": "aggregate", "id": "sudan", "name": "スーダン", "from": 1899, "colorIndex": 4 },
+    {
+      "kind": "area",
+      "id": "sudan-main",
+      "name": "スーダン本土",
+      "kindLabel": "本土",
+      "parent": "sudan",
+      "from": 1899,
+      "colorIndex": 4,
+      "parts": [{ "source": "es", "where": { "name": "sudan" } }]
+    },
+    {
+      "kind": "area",
+      "id": "bir-tawil",
+      "name": "ビル・タウィール",
+      "kindLabel": "区域",
+      "parent": "sudan",
+      "from": 1899,
+      "memo": "北緯 22 度線の南にある内陸の土地。1899 年の境界ではスーダン側、1902 年の行政上の境界ではエジプト側になる。",
+      "colorIndex": 3,
+      "parts": [{ "source": "es", "where": { "name": "bir-tawil" } }]
+    }
+  ],
+  "references": [
+    {
+      "claim": "1899 年 1 月 19 日のイギリスとエジプトの協定は、スーダンを北緯 22 度線より南の土地と定めた。同じ年の 3 月 26 日に、ナイル川沿いのワディ・ハルファの突出部（22 度線の北）がスーダンに移った",
+      "source": "米国国務省 International Boundary Study No. 18（1962-07-27）: \"The word 'Soudan' in this Agreement means all the territories south of the 22nd parallel of latitude ...\"、\"Additional changes to the Agreement of 1899 transferred a small salient of land along the Nile from Egypt to the Sudan on March 26, 1899\"",
+      "url": "https://library.law.fsu.edu/Digital-Collections/LimitsinSeas/pdf/ibs018.pdf"
+    },
+    {
+      "claim": "行政上の境界は、エジプトの内務大臣の 1902 年 7 月 25 日の省令で作られ、11 月 4 日の布告で効力を持った。遊牧の部族の土地を分けずに治めるための線で、22 度線の北の土地をスーダンが、南の土地をエジプトが治めた",
+      "source": "International Boundary Study No. 18: \"The administrative boundary was first created by an arrete on July 25, 1902, and activated by a decree on November 4, 1902, both by the Egyptian Minister of the Interior.\"、\"1) north of the 22nd parallel and adjacent to the Red Sea where an area is administered by the Sudan and 2) immediately west of the first area and south of the 22nd parallel where an area is administered by the United Arab Republic\"。Wikipedia 英語版「Bir Tawil」は、イギリスが引いたと書く（\"On 4 November 1902, the UK drew a separate 'administrative boundary'\"）",
+      "url": "https://library.law.fsu.edu/Digital-Collections/LimitsinSeas/pdf/ibs018.pdf"
+    },
+    {
+      "claim": "行政上の境界の西の部分は、はじめ 22 度線の南のジェベル・バルタズガから、22 度線の北のコロスコまで延びていた。1907 年に、22 度線までに縮めた",
+      "source": "International Boundary Study No. 18: \"a straight line was drawn between Jebel Bartazuga to the south of the 22nd parallel and Korosko (Kurusku)\"、\"On June 16, 1907, a letter ... suggested that the western segment of the boundary be shortened to extend only as far as the 22nd parallel from Jebel Bartazuga.\"",
+      "url": "https://library.law.fsu.edu/Digital-Collections/LimitsinSeas/pdf/ibs018.pdf"
+    },
+    {
+      "claim": "1956 年にスーダンが独立した。1958 年 2 月 1 日にエジプトが、22 度線の北の土地を全部エジプトの行政に戻すよう求め、代わりに南の土地をスーダンに渡すとした。スーダンは受け入れなかった。エジプトは部隊を送り、同じ月に引き上げた",
+      "source": "International Boundary Study No. 18: \"the Egyptian Government on February 1, 1958, sent a note to the Sudanese Government requesting the return of all territory north of the 22nd parallel to Egyptian administration. In return Egypt would reciprocate by turning over the Egyptian administered territory south of the 22nd parallel to Sudanese administration.\"。Wikipedia 英語版「Halaib Triangle」: \"sent troops into the disputed region\"、\"but withdrew them the same month\"",
+      "url": "https://library.law.fsu.edu/Digital-Collections/LimitsinSeas/pdf/ibs018.pdf"
+    },
+    {
+      "claim": "エジプトは 1899 年の境界を、スーダンは 1902 年の境界を主張する。そのため、ハラーイブは両国が主張し、ビル・タウィールはどちらも主張しない",
+      "source": "Wikipedia 英語版「Bir Tawil」: \"Egypt asserts the political boundary, and Sudan asserts the administrative boundary, with the result that the Halaib Triangle is claimed by both and Bir Tawil by neither.\"。カーネギー国際平和基金（2021 年）: \"Egypt's recognition of the 1899 boundary precludes it from recognizing Bir al-Tawil as Egyptian, while Sudan's recognition of the Fahmy boundary precludes it from recognizing Bir al-Tawil as Sudanese.\"",
+      "url": "https://en.wikipedia.org/wiki/Bir_Tawil"
+    },
+    {
+      "claim": "ハラーイブは、1990 年代までスーダンが治め、選挙も行った。その後エジプトが支配した。年は出典で違う: 1994 年（カーネギー）、1995 年にスーダンの警察と役人を追い出した（Wikipedia が引く Dzurek と Schofield）、2000 年 1 月にスーダンが部隊を引き上げた（Wikipedia）",
+      "source": "カーネギー国際平和基金（2021 年）: \"Until the Mubarak presidency, the territory was under Sudanese control. However, following repeated clashes, Egyptian forces seized land there, and in 1994 they expelled the remaining Sudanese forces and took complete control of the triangle.\"。Wikipedia 英語版「Halaib Triangle」（Dzurek と Schofield, Parting the Red Sea, 2001 を引く）: \"strengthened its control of the Halaib Triangle, expelling Sudanese police and other officials\"、\"In January 2000, Sudan withdrew its forces from the area\"、\"joint control of the area remained in effect until 1992\"",
+      "url": "https://carnegieendowment.org/research/2021/01/the-egypt-sudan-border-a-story-of-unfulfilled-promise?lang=en"
+    },
+    {
+      "claim": "1995 年 6 月 27 日の時点で、ハラーイブの町・アブ・ラマド・シャラティーンなどに、まだスーダンの警察がいた（スーダンの側の説明）",
+      "source": "国連安全保障理事会の文書 S/1995/544（1995-07-06、スーダンの書簡）: \"At 2000 hours on 27 June 1995, the Egyptian forces made an armed attack on the Abu Ramad police station\"、\"the commander of the Halaib garrison\"",
+      "url": "https://digitallibrary.un.org/record/184182/files/S_1995_544-EN.pdf"
+    },
+    {
+      "claim": "ビル・タウィールは約 2,060 km²、ハラーイブは約 20,580 km²（約 18,000 km² とする出典もある）",
+      "source": "Wikipedia 英語版「Bir Tawil」: \"is a 2,060 km2 ... area of land\"。同「Halaib Triangle」: \"measures 20,580 square kilometres\"、\"The Sudan-administered territory comprised about 18,000 km2\"",
+      "url": "https://en.wikipedia.org/wiki/Halaib_Triangle"
+    },
+    {
+      "claim": "ビル・タウィールは、どの国も主張しない数少ない土地の 1 つ。唯一ではない: 南極のマリーバードランドも、どの国も主張しない",
+      "source": "Wikipedia 英語版「Bir Tawil」: \"Bir Tawil is one of the few land areas of the world not claimed by any recognised state.\"。同「Marie Byrd Land」: \"It is by far the largest single unclaimed territory on Earth\"。同「Terra nullius」は、クロアチアとセルビアの境のドナウ川の西岸の 4 か所（ゴルニャ・シガなど）も挙げる（クロアチアは無主地ではないとする）。同「Egypt–Sudan border」には \"the only non-polar piece of land not claimed by any country\" とあるが、その文に出典が付いていない",
+      "url": "https://en.wikipedia.org/wiki/Marie_Byrd_Land"
+    },
+    {
+      "claim": "地図の形の出典: Natural Earth v5.1.2 の ne_10m_admin_0_countries（EGY・SDN・SDS）と ne_10m_admin_0_disputed_areas（B93 ハラーイブ・B94 ビル・タウィール）から、manual/tools/egypt-sudan.py で組んだ",
+      "source": "Natural Earth v5.1.2（manual/元データ.md）",
+      "url": "https://github.com/nvkelso/natural-earth-vector/tree/v5.1.2/geojson"
+    }
+  ],
+  "notes": [
+    "書き方の型: 国境は、面情報どうしの境（共有頂点）だけで示し、線情報は使わない。境が動く 2 つの土地をはじめから独立した面にし、年ごとの上位領域で、どちらの国の側かを書く。主張は種別と作業メモに書く。",
+    "上位領域は、実際に治めている国（実効支配）を表す。主権の判断ではない。ハラーイブは、1958 年に両国の主張がぶつかった後も 1990 年代までスーダンが治めていたと出典にあるので、最上位に移さず、スーダンの下のまま種別だけを「係争地」にする。要確認: スーダンだけが治めていた期間。Wikipedia は「1992 年まで両国の共同の管理が続いた」と書き、カーネギーは「ムバラク政権の前までスーダンの支配の下にあった」と書く。International Boundary Study（1962 年）は、約半世紀のあいだスーダンの行政の下にあったと書く。",
+    "ビル・タウィールを最上位（無主地）にする年は 1958 年にした。エジプトがスーダンに渡すとした年で、スーダンは受け入れなかった。エジプトの行政がいつ終わったかは、出典で確かめられなかった（要確認）。1962 年の International Boundary Study は、まだエジプトが治める土地として書く。",
+    "主張の食い違いは、1956 年のスーダンの独立から始まるとする出典（Wikipedia）もある。日付のある文書で確かめられる 1958 年にした。",
+    "ハラーイブをエジプトの下に移す年は 1995 年にした。1994 年にスーダンの部隊が全部追い出されたとする出典（カーネギー）は、1995 年 6 月にスーダンの警察がまだいたとする国連の文書と合わない。スーダンの部隊が全部引き上げたのは 2000 年 1 月で、1995〜2000 年は両方がいた時期になる。",
+    "ビル・タウィールの形は、今の Natural Earth の形。1902〜1907 年は行政上の境界の西の部分がもっと北まで延びていたが、その範囲は描かない。",
+    "国の形は今の形で、1899 年の国境とは違う所がある。例えばスーダンの北西の角（サラ三角地帯）は 1934 年までスーダンの側だった（International Boundary Study No. 18）。ほかの所は確かめていない（要確認）。スーダンは、2011 年に分かれた南スーダンを合わせた形にし、時間軸は 2010 年までにした。",
+    "エジプトとスーダンの種別は空欄にした。スーダンは 1956 年までイギリスとエジプトの共同統治で、エジプトの国の形も何度か変わったが、この見本では扱わない。",
+    "Natural Earth の国の層と係争地の層は、そのまま並べると、エジプトとハラーイブが重なり、縁に細い隙間も残る。egypt-sudan.py で、2 つの土地の縁の頂点を両側の面が引くように組んだ。",
+    "この見本の面の面積は、ハラーイブが約 18,250 km²、ビル・タウィールが約 2,030 km²。",
+    "色: 深さ 0 の地図で 2 つの国の境が見えるように、エジプトとスーダン（集約地物）の色も定義の colorIndex で別にした。"
+  ]
+}
