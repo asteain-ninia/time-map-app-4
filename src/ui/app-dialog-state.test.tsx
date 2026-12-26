@@ -942,15 +942,11 @@ describe('B392: 存続期間の変更を元に戻す枠', () => {
 
   it('集約地物の終わりを延ばしても、下位領域の名前で元に戻すとは言わない', async () => {
     const child = leafTile('l', 0, 0, 10, 10, 'p');
-    const rootChild = leafTile('l', 0, 0, 10, 10);
     const world: DomainProject = {
       ...buildEmptyProject(),
       histories: [
         history('p', [{ year: 1000, end: 1500, features: [withName(aggregate('p'), '国 P')], vertices: [] }]),
-        history('l', [
-          { year: 1000, end: 1500, features: [withName(child.feature, '州 L')], vertices: child.vertices },
-          { year: 1500, features: [withName(rootChild.feature, '州 L')], vertices: rootChild.vertices },
-        ]),
+        history('l', [{ year: 1000, features: [withName(child.feature, '州 L')], vertices: child.vertices }]),
       ],
     };
     expect(checkConsistency(world, CAL).inconsistencies).toEqual([]);
@@ -966,8 +962,8 @@ describe('B392: 存続期間の変更を元に戻す枠', () => {
     expect(after).not.toBe(before);
     expect(after.histories.find((h) => h.featureId === fid('p'))?.series.entries[0]?.end?.year).toBe(1700);
     expect(checkConsistency(after, CAL).inconsistencies).toEqual([]);
-    expect(featureByIdAt(before, timePointYear(1600), fid('l'))?.parentId).toBeUndefined();
-    expect(featureByIdAt(after, timePointYear(1600), fid('l'))?.parentId).toBe(fid('p'));
+    expect(featureByIdAt(before, timePointYear(1600), fid('p'))).toBeUndefined();
+    expect(featureByIdAt(after, timePointYear(1600), fid('p'))).toBeDefined();
     expect(featureByIdAt(after, timePointYear(1700), fid('p'))).toBeUndefined();
     const expected = '存続期間の変更';
     const frame = () => screen.getByTestId('statusbar-undo').getAttribute('title');

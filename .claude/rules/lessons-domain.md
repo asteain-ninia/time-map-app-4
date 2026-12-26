@@ -111,7 +111,7 @@ paths:
 - 確かめ方: `src/domain/editing/carry-forward.ts`・`carry-forward.test.ts`、`src/domain/editing/apply-proposal.test.ts`「兄弟を 2000 年で直したあと 1000 年で改名すると…」。予告は `src/ui/property/PropertyPanel.tsx` の `carryPreview` と `PropertyPanel.test.tsx`（A1 / A6）、`e2e/anchor-edit-time.spec.ts`。
 
 ### 5.89 時刻に区間を持つ記録を書き換えるときは、区間の境目で割り、意図した区間の外を触らない ―― 「その年より後の全部」と「その区間」は違う
-- 正しい道: 書き換える区間を先に求め（例: 編集の前はあり、後は無くなる区間）、境目で錨を割ってから中の錨だけを書き換える（`src/domain/affiliation/interval-edit.ts` の `setParentWithin`。後ろの片は前の片の終わりを引き継ぐ）。判定は区間の中のすべての境目の時刻で行う（`src/domain/hierarchy/existence.ts`）。検査は読み込みと同じ時刻の切り方で実行する（`checkHierarchyOverTime`）。
+- 正しい道: 書き換える区間を先に求め（例: 編集の前はあり、後は無くなる区間）、境目で錨を割ってから中の錨だけを書き換える（`src/domain/affiliation/interval-edit.ts` の `repointParentWithin`。後ろの片は前の片の終わりを引き継ぐ）。判定は区間の中のすべての境目の時刻で行う（`src/domain/hierarchy/existence.ts`）。検査は読み込みと同じ時刻の切り方で実行する（`checkHierarchyOverTime`）。
 - 誤った道の兆候: 「ある年より後の錨を全部」や「錨の始まりの時刻の姿だけ」で判定・適用する。実例: 1500 年で終わらせたら 1700 年の別の親の所属まで外れて殻が現れる／区間の途中から子が入る集約地物が無関係の削除で系列ごと消える／親の存否を全部の年の和で見てその年に存在しない親を通す／`applyPastEdit` の挿入が前の錨の終わりを引き継がず地物が終わりを越えて続く（B76。今は引き継ぐ）／重なりの解決で全部覆われた面の存在を切る区間の終わりを、切る面の記録の境目（次の歴史の錨・その終わり）と重なりの期間の終わりだけから選び、相手の面の形が変わる年を入れていなかったので、相手が縮んだ後も記録の終わりまで存在しないままになった（B661。区間の境目は、書き換える記録の側だけでなく、その区間を決めている相手の記録の側の変わり目も入れる）。5.21 と同型。
 - 確かめ方: 単体に「後の年に別の記録がある」「区間の途中で他の系列が変わる」「終わりのある錨の途中」の 3 形を入れる（`src/domain/affiliation/interval-edit.test.ts`）。保存して開き直し修復の板が表示されないこと（`e2e/inc7-fix2.spec.ts`）。
 

@@ -116,9 +116,9 @@ export interface FeatureCommon {
    *   - 上位領域が終わった・消えた・その年に居ないので帳簿として所属を外した（「○年に終わった
    *     ことにする」B139、削除の昇格、所属変更・結ぶで親の居ない年を外す B135、読み込みの修復の
    *     「最上位にする」、面の中に描いた面の後始末）―― 印は立たない。
-   * 印を読む所は 2 つ: 終わらせた上位領域の終わりを外す・後ろへ延ばしたときに下位領域を戻す判定
-   * （`affiliation/interval-edit.ts` の `setParentWithin`。印のある記録は戻さない）と、所属変更の
-   * 後の記録への引き継ぎ（`affiliation/parent-carry.ts`。印のある記録で止める）。
+   * 印を読む所は 3 つ: 所属変更の後の記録への引き継ぎ（`affiliation/parent-carry.ts`。印のある記録で止める）、中身の
+   * 変わる歴史の錨の見分け（`affiliation/interval-edit.ts` の `recordChangeFlags`）、所属変更で動かす地物の見分け
+   * （`affiliation/moved-targets.ts`）。
    *
    * 立てる所は {@link withChosenParentId}（所属変更の確定とその後の記録への引き継ぎ、
    * 終わりを延ばす確認で「後の記録の所属へ早める（最上位）」を選んだとき）だけ。
@@ -377,7 +377,7 @@ export function newFeatureOptional(
 /**
  * この最上位の記録は **利用者が所属変更で最上位にしたもの**か（{@link FeatureCommon.topLevelByUser}）。
  * 偽なら、最上位であっても「上位領域が終わった・消えたので帳簿として外した」か、初めから最上位の記録。
- * 上位領域を持つ記録では常に偽。読む所は `setParentWithin`（戻す判定）と `planParentCarry`（引き継ぎ）。
+ * 上位領域を持つ記録では常に偽。読む所は {@link FeatureCommon.topLevelByUser} にある。
  */
 export function isTopLevelByUser(feature: Feature): boolean {
   return feature.parentId === undefined && feature.topLevelByUser === true;

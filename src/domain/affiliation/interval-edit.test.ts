@@ -608,7 +608,7 @@ describe('手直し 4 回目 — どの年にも子が居なくなる集約地�
     expect(planEnding(histories, fid('a'), y(2000), calendar)?.trimmedLaterRecords).toBe(0);
   });
 
-  it('下位領域が全部終わって存在しなくなった年の歴史の錨（前の版が書いたもの）も、一緒に終わる後ろの記録に数えない。その年に改名していれば数える', () => {
+  it('下位領域が全部終わって存在しなくなった年の、中身が同じ歴史の錨も、一緒に終わる後ろの記録に数えない。その年に改名していれば数える', () => {
     const a = leafTile('a', 0, 0, 10, 10, 'F');
     const world = (later: Feature): readonly FeatureHistory[] => [
       { featureId: fid('F'), series: { entries: [entryOf('F', 1000, [aggregate('F')], []), entryOf('F', 1500, [later], [])] } },
@@ -835,9 +835,7 @@ describe('editFeatureInterval — 終わらせた集約地物の終わりを外�
 
   // --- B184: 終わらせたあとで利用者が所属変更で「最上位へ」にした下位領域は戻さない（所有者の答え 2026-11-08「よくある」） ---
   //
-  // 段階 4 以前の旧記録では、終わらせたときに最上位になった記録と、利用者が最上位にした記録は、どちらも
-  // 親が無い形で同じだったので、「利用者が最上位にした」印（`topLevelByUser`。所属変更の確定と後の記録への
-  // 引き継ぎが書く）で見分ける。段階 4 以後は終わらせても指したままなので、印つき最上位だけが戻らない。
+  // 上位領域を終わらせても下位領域の記録は上位領域を指したままなので、記録で最上位になっている下位領域は戻らない。
 
   /** 終わらせたあとで、利用者が `id` を `fromYear` 以降の記録で「最上位へ」にした形（所属変更が書く印つきの記録）。 */
   function chosenTopFrom(histories: readonly FeatureHistory[], id: string, fromYear: number): readonly FeatureHistory[] {
@@ -940,21 +938,17 @@ describe('B191 段階 4 — 上位領域が居ない年のために所属を外�
     expect(allIssues(result.histories)).toEqual([]);
   });
 
-  it('旧記録（所属を外す錨が書かれた形）から終わりを外すと、印なし最上位の子が書き戻って戻る', () => {
+  it('終わりの年ちょうどから最上位になる下位領域は、利用者の印が無くても、終わりを外したときに記録が変わらない（B720）', () => {
     const ended = endAt(nested(), 'agg', 1500);
     if (!ended.ok) throw new Error('rejected');
-    // 段階 4 以前の記録: 終わらせた 1500 年から a・b の所属が外れた錨が書かれている（印なし）。
-    const old = withParentFrom(withParentFrom(ended.histories, 'a', 1500, undefined), 'b', 1500, undefined);
-    expect(rawParentAt(old, 'a', 1600)).toBeNull();
-    const result = setEndAt(old, 'agg', 1000, null);
+    const released = withParentFrom(ended.histories, 'a', 1500, undefined);
+    expect(rawParentAt(released, 'a', 1600)).toBeNull();
+    const result = setEndAt(released, 'agg', 1000, null);
     if (!result.ok) throw new Error('rejected');
-    expect(result.restored.map((r) => [String(r.featureId), r.from.year])).toEqual([
-      ['a', 1500],
-      ['b', 1500],
-    ]);
-    expect(rawParentAt(result.histories, 'a', 1600)).toBe('agg');
-    expect(parentAt(result.histories, 'b', 3000)).toBe('agg');
-    expect(childIdsAt(result.histories, 'agg', 1600)).toEqual(['a', 'b']);
+    expect(result.restored.map((r) => [String(r.featureId), r.from.year])).toEqual([['b', 1500]]);
+    const seriesOfA = (histories: readonly FeatureHistory[]) => histories.find((h) => h.featureId === fid('a'));
+    expect(seriesOfA(result.histories)).toEqual(seriesOfA(released));
+    expect(childIdsAt(result.histories, 'agg', 1600)).toEqual(['b']);
     expect(allIssues(result.histories)).toEqual([]);
   });
 
