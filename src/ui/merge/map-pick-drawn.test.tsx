@@ -22,6 +22,7 @@ import { featuresAt } from '../live-lookup';
 import { AT, P_END, world } from '../reparent/fixtures-map-pick-drawn';
 import { OptionBar } from '../shell/OptionBar';
 import { OptionBarStore } from '../shell/option-bar';
+import { StatusMessageStore } from '../shell/status-message';
 import { TOOL_ID } from '../shell/tools';
 import { EDIT_MODE } from '../state/session';
 import { createSessionStore, TIME_CHANGE_SOURCE } from '../state/store';
@@ -40,6 +41,7 @@ function mount(options: { readonly marked?: readonly string[]; readonly centerLo
   });
   const mint = createSharedIdMint(() => store.getState().domain);
   const optionBar = new OptionBarStore();
+  const statusMessages = new StatusMessageStore();
   let highlight: readonly DrawPrimitive[] = [];
   const hits: (string | null)[] = [];
   const drawSink = { drawHighlight: (primitives: readonly DrawPrimitive[]) => { highlight = primitives; } };
@@ -81,6 +83,7 @@ function mount(options: { readonly marked?: readonly string[]; readonly centerLo
           resolveShapes={b.resolveShapes}
           drawSink={drawSink}
           optionBar={optionBar}
+          statusMessages={statusMessages}
           onCommitted={onMergeCommitted}
           {...(marked ? { markedFeatureIds: marked } : {})}
         />
@@ -97,6 +100,9 @@ function mount(options: { readonly marked?: readonly string[]; readonly centerLo
     store,
     moveTo,
     text,
+    /** ステータスバーの文。何も出ていなければ null。 */
+    status: () => statusMessages.get()?.text ?? null,
+    announce: (message: string): void => statusMessages.success(message),
     highlight: () => highlight,
     /** 押すたびに、押した所で選ばれた地物の id。何も選ばれなければ null。 */
     hits,
@@ -195,6 +201,36 @@ describe('深さ 0: 国の土地を押すと、国が選ばれる', () => {
     h.expectPicked('U');
     expect(h.text('option-bar-target')).toBe(one);
     expect(screen.getByTestId('merge-confirm')).toBeDisabled();
+  });
+});
+
+describe('B638: 対象から外れたことをステータスバーで知らせる', () => {
+  it('外れた国の名前を言う。対象に加えただけなら何も言わない', () => {
+    const h = mount();
+    h.click(AT.Z);
+    h.click(AT.P);
+    expect(h.status()).toBeNull();
+    h.click(AT.Q);
+    h.expectPicked('U');
+    expect(h.status()).toBe('「agg-A」を対象から外しました。');
+  });
+
+  it('外した国をまた対象に加えると、外したという文は残らない', () => {
+    const h = mount();
+    h.click(AT.P);
+    h.click(AT.Q);
+    h.click(AT.P);
+    h.expectPicked('A');
+    expect(h.status()).toBe('「agg-A」を対象に追加しました。');
+  });
+
+  it('外した後に別の操作の結果が出ていれば、対象に加えてもその文を消さない', () => {
+    const h = mount();
+    h.click(AT.P);
+    h.click(AT.Q);
+    h.announce('別の操作の結果');
+    h.click(AT.P);
+    expect(h.status()).toBe('別の操作の結果');
   });
 });
 

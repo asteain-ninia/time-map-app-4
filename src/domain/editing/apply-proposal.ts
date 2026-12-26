@@ -819,8 +819,35 @@ export function reportVertexDeleteCarry(
   calendar: Calendar,
   stillChanged: (featureId: FeatureId, start: TimePoint) => boolean = () => true,
 ): VertexCarryForwardReport {
-  const { snapshot, anchorTime } = proposal;
+  const { snapshot } = proposal;
   if (snapshot.vertexDelete === undefined || snapshot.deletedFeatureId !== undefined) return NO_VERTEX_CARRY_FORWARD;
+  return reportNewerRecordsWritten(root, proposal, calendar, stillChanged);
+}
+
+/**
+ * 辺への頂点の追加が、**いま見ている年より新しい年の記録を何件書き換えるか**（B741）。状態行の「1100年の頂点の追加を、
+ * 1300年以降の記録 1 件にも反映しました」の材料。辺の両端が続けて並ぶ、より新しい年の記録には同じ頂点が入る
+ * （`shared-edge-insert.ts`）。追加した頂点の番号は編集の前の記録に無いので、{@link reportVertexCarryForward} では数えられない。
+ * 数え方は {@link reportVertexDeleteCarry} と同じ。
+ */
+export function reportVertexAddCarry(
+  root: DomainProject,
+  proposal: EditProposal<FeatureSnapshot>,
+  calendar: Calendar,
+  stillChanged: (featureId: FeatureId, start: TimePoint) => boolean = () => true,
+): VertexCarryForwardReport {
+  if (proposal.snapshot.edgeInsert === undefined) return NO_VERTEX_CARRY_FORWARD;
+  return reportNewerRecordsWritten(root, proposal, calendar, stillChanged);
+}
+
+/** 確定（{@link applyEditProposal}）を編集の前の `root` に当てて、写しが変わる、`anchorTime` より新しい年の歴史の錨を数える。 */
+function reportNewerRecordsWritten(
+  root: DomainProject,
+  proposal: EditProposal<FeatureSnapshot>,
+  calendar: Calendar,
+  stillChanged: (featureId: FeatureId, start: TimePoint) => boolean,
+): VertexCarryForwardReport {
+  const { anchorTime } = proposal;
   const after = applyEditProposal(root, proposal, calendar);
   const priorById = new Map(root.histories.map((h) => [h.featureId, h]));
   let anchorCount = 0;
@@ -839,7 +866,7 @@ export function reportVertexDeleteCarry(
   return { anchorCount, firstStart };
 }
 
-/** {@link reportVertexCarryForward}・{@link reportVertexDeleteCarry} の結果。 */
+/** {@link reportVertexCarryForward}・{@link reportVertexDeleteCarry}・{@link reportVertexAddCarry} の結果。 */
 export interface VertexCarryForwardReport {
   /** 書き換わる錨の数（全履歴の合計）。0 なら「この年より後ろには触らない」。 */
   readonly anchorCount: number;

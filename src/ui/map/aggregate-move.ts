@@ -8,7 +8,7 @@
 // 古い計画を返すことはない（読み方は `live-lookup.ts` のキャッシュと同じである）。
 
 import type { EditProposal } from '../../domain/consistency/index';
-import { applyEditProposal, reportVertexCarryForward } from '../../domain/editing/apply-proposal';
+import { applyEditProposal, reportVertexAddCarry, reportVertexCarryForward } from '../../domain/editing/apply-proposal';
 import type { FeatureSnapshot } from '../../domain/editing/edit-flow';
 import { planAggregateMove, type AggregateMovePlan } from '../../domain/editing/move';
 import { FEATURE_KIND, referencedVertexIds } from '../../domain/feature';
@@ -244,14 +244,44 @@ function ringOnlyGainsMidEdge(
   return p === 0;
 }
 
-/** 重なりの解決で元の輪郭に戻った錨を、移動が反映された件数から外す（B689）。 */
+/** ドラッグの確定が、より新しい年の記録にも反映したこと。`added` は、辺への頂点の追加（それ以外は移動）。 */
+export interface CarriedEdit {
+  readonly from: TimePoint;
+  readonly to: TimePoint;
+  readonly anchorCount: number;
+  readonly added?: true;
+}
+
+/** 確定する提案が、より新しい年の記録を何件書き換えるか。`before` は編集の前の記録。0 件なら null。 */
+export function carriedEditOf(
+  before: DomainProject,
+  proposal: EditProposal<FeatureSnapshot>,
+  stillChanged?: (featureId: FeatureId, start: TimePoint) => boolean,
+): CarriedEdit | null {
+  const added = proposal.snapshot.edgeInsert !== undefined;
+  const report = (added ? reportVertexAddCarry : reportVertexCarryForward)(
+    before,
+    proposal,
+    getCalendar(before.settings.calendarId),
+    stillChanged,
+  );
+  if (report.anchorCount === 0 || report.firstStart === null) return null;
+  return {
+    from: proposal.anchorTime,
+    to: report.firstStart,
+    anchorCount: report.anchorCount,
+    ...(added ? { added } : {}),
+  };
+}
+
+/** 重なりの解決で元の輪郭に戻った錨を、移動・追加が反映された件数から外す（B689）。 */
 export function resolvedVertexCarryForward(
   before: DomainProject,
   after: DomainProject,
   proposal: EditProposal<FeatureSnapshot>,
-): { from: TimePoint; to: TimePoint; anchorCount: number } | null {
+): CarriedEdit | null {
   const explicitTopologyEdit = proposal.snapshot.sharePair !== undefined || proposal.snapshot.edgeInsert !== undefined;
-  const report = reportVertexCarryForward(before, proposal, getCalendar(before.settings.calendarId), (id, at) => {
+  return carriedEditOf(before, proposal, (id, at) => {
     const [was, now] = [featureByIdAt(before, at, id), featureByIdAt(after, at, id)];
     if (was?.kind !== FEATURE_KIND.Leaf || now?.kind !== FEATURE_KIND.Leaf) return true;
     const prior = verticesAt(before, at);
@@ -262,9 +292,6 @@ export function resolvedVertexCarryForward(
       ? !sameLeafShape(was, prior, now, next)
       : !sameLeafCoordinates(was, prior, now, next);
   });
-  return report.anchorCount > 0 && report.firstStart !== null
-    ? { from: proposal.anchorTime, to: report.firstStart, anchorCount: report.anchorCount }
-    : null;
 }
 
 /**
@@ -274,7 +301,7 @@ export function resolvedVertexCarryForward(
  */
 export function editCommitNote(
   aggregate: AggregateMoveResult | null,
-  carried: { readonly from: TimePoint; readonly to: TimePoint; readonly anchorCount: number } | null,
+  carried: CarriedEdit | null,
 ): string {
   const parts: string[] = [];
   if (aggregate !== null) {
@@ -283,7 +310,7 @@ export function editCommitNote(
   }
   if (carried !== null) {
     parts.push(
-      APP_STRINGS.vertexCarriedForwardSentence(
+      (carried.added === true ? APP_STRINGS.vertexAddCarriedForwardSentence : APP_STRINGS.vertexCarriedForwardSentence)(
         formatTimePoint(carried.from),
         formatTimePoint(carried.to),
         carried.anchorCount,

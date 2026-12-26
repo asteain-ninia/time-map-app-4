@@ -20,7 +20,7 @@ import {
 import { TOOL_ID, toolShowsVertexHandles } from '../../shell/tools';
 import { EDIT_MODE, type EditMode, type ToolId } from '../../state/session';
 import type { AggregateMovePlan } from '../../../domain/editing/move';
-import { aggregateMoveAt, aggregateMoveBlock, type AggregateMoveBlock } from '../aggregate-move';
+import { aggregateMoveAt, aggregateMoveBlock, carriedEditOf, type AggregateMoveBlock, type CarriedEdit } from '../aggregate-move';
 import type { HitResult } from '../../../domain/selection';
 import { createEditSessionPort } from '../edit-session-adapter';
 import {
@@ -79,10 +79,8 @@ import {
   snapRadiusPx,
   vertexRenamesOfSnapshot,
 } from '../../../domain/editing/index';
-import { reportVertexCarryForward } from '../../../domain/editing/apply-proposal';
 import { surveyLinesAt } from '../../../domain/survey/index';
 import { FEATURE_KIND } from '../../../domain/feature';
-import { getCalendar } from '../../../domain/time/calendar';
 import type { FeatureId, RingId, VertexId } from '../../../domain/ids';
 import {
   HIT_KIND,
@@ -100,9 +98,6 @@ import type { MountDomainRoot, MountStore, MountTransients } from './shared';
  * 機能させるために設ける。フレームごとに現在のズーム倍率で世界座標の単位に変換する。
  */
 const SLIDE_LOOKAHEAD_PX = 8;
-
-/** この合成処理で使う暦設定（`ui/live-lookup.ts` と共通）。 */
-const MOUNT_CALENDAR = getCalendar('gregorian');
 
 /** `recordCommitRef` が持つ確定ハンドラの型（App.tsx 側の宣言と同型）。 */
 type RecordCommit = (
@@ -165,19 +160,17 @@ export interface MountHitTestOptions {
   readonly announceAggregateMovedRef?: MutableRefObject<
     | ((
         plan: AggregateMovePlan,
-        carried: { readonly from: TimePoint; readonly to: TimePoint; readonly anchorCount: number } | null,
+        carried: CarriedEdit | null,
       ) => void)
     | null
   >;
   /**
-   * 共有頂点の移動を、その年より新しい年の記録へも反映したことを画面へ表示する関数（増分 3 の手直し
+   * 頂点の移動と辺への頂点の追加を、その年より新しい年の記録へも反映したことを画面へ表示する関数（増分 3 の手直し
    * 2 回目 / A1）。1 回目の手直しで引き継ぎ処理自体は実装したが、画面へ通知する接続が無かったため、
    * 利用者からは「この年しか直っていない」と誤認される状態だった。
    * これは現状分析 C1 と同じ「実装はあるが呼ばれない」型の欠陥である。
    */
-  readonly announceCarryForwardRef?: MutableRefObject<
-    ((from: TimePoint, to: TimePoint, anchorCount: number) => void) | null
-  >;
+  readonly announceCarryForwardRef?: MutableRefObject<((carried: CarriedEdit) => void) | null>;
   /**
    * 確定処理（U13）が編集を拒否したときに、理由を画面へ表示する関数（増分 8E / G-14）。
    * 穴や飛び地の形状を壊す編集はここで拒否される。App.tsx が設定する。
@@ -615,11 +608,7 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
       if (outcome.result.status !== PROCESS_STATUS.Committed) return;
       // A1 の通知: 記録する前のプロジェクトに対して、この移動がより新しい年の記録を何本
       // 書き換えるかを数える。判定には `applyEditProposal` と同じ処理を使う。
-      const carried = reportVertexCarryForward(
-        store.getState().domain,
-        outcome.proposal,
-        MOUNT_CALENDAR,
-      );
+      const carried = carriedEditOf(store.getState().domain, outcome.proposal);
       const featureId =
         outcome.proposal.snapshot.feature?.id ??
         outcome.proposal.snapshot.deletedFeatureId;
@@ -647,27 +636,12 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
       // これはドラッグ確定が押下時または解放時に解決した、実際の確定時刻である。
       recordCommitRef.current?.(outcome.result, preference, outcome.proposal.anchorTime);
       if (aggregateMove !== undefined) {
-        options.announceAggregateMovedRef?.current?.(
-          aggregateMove.plan,
-          carried.anchorCount > 0 && carried.firstStart !== null
-            ? {
-                from: outcome.proposal.anchorTime,
-                to: carried.firstStart,
-                anchorCount: carried.anchorCount,
-              }
-            : null,
-        );
+        options.announceAggregateMovedRef?.current?.(aggregateMove.plan, carried);
         return;
       }
       // 記録の後に通知を上書きする。「頂点の移動を行いました」よりも、実際に何が起きたかを正確に
       // 伝えられるためである。0 本の場合は何も追加しない。
-      if (carried.anchorCount > 0 && carried.firstStart !== null) {
-        options.announceCarryForwardRef?.current?.(
-          outcome.proposal.anchorTime,
-          carried.firstStart,
-          carried.anchorCount,
-        );
-      }
+      if (carried !== null) options.announceCarryForwardRef?.current?.(carried);
     },
     // HB3-4: セッションの状態遷移（開始、各移動、離し、キャンセル）のたびに現在のセッションを
     // 受け取る。一時的な描画状態として保持してフレーム描画を予約し、ドラッグ中の頂点や地物を

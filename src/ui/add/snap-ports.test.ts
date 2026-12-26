@@ -541,4 +541,38 @@ describe('createAddSnapPorts — 隣の国との境の角を使って描いた�
     // 2 つの州にまたがる形は、上位領域だけになる。右国との境の角を含んでも同じ。
     expect(facesOf(root, [[0, 0], [0, 30], [-30, 15]], ['P'])).toEqual([F('P')]);
   });
+
+  // B743: 置いた点が全部その国の線の上にあっても、湾を埋める形は国の土地に重ならない。
+  describe('海岸の頂点だけを使って湾を埋めた形（B743）', () => {
+    /** 北へ開いた湾 (10,10)-(20,30) を持つ国。`east` だけ東へずらす。 */
+    const bayCountry = (id: string, east = 0, parent?: string) =>
+      face(id, { at: [[0, 0], [30, 0], [30, 30], [20, 30], [20, 10], [10, 10], [10, 30], [0, 30]].map(([x, y]) => [x! + east, y!] as const) },
+        [], [], parent === undefined ? {} : { parent });
+    const BAY: Points = [[10, 10], [20, 10], [20, 30], [10, 30]];
+
+    it('湾を埋めた形には、その国もその上位領域も返さない', () => {
+      expect(facesOf([bayCountry('C')], BAY)).toEqual([]);
+      expect(facesOf([bayCountry('C', 0, 'P')], BAY, ['P'])).toEqual([]);
+    });
+
+    it('経度 180 度の線をまたぐ湾でも返さない', () => {
+      const across = BAY.map(([x, y]) => [x + 165 > 180 ? x + 165 - 360 : x + 165, y] as const);
+      expect(facesOf([bayCountry('C', 165)], across)).toEqual([]);
+      // 地図を 2 周送って描いた形も、同じ場所の形として扱う。
+      const inLand: Points = [[2, 2], [28, 2], [28, 8], [2, 8]];
+      expect(facesOf([bayCountry('C')], BAY.map(([x, y]) => [x + 720, y] as const))).toEqual([]);
+      expect(facesOf([bayCountry('C')], inLand.map(([x, y]) => [x + 720, y] as const))).toEqual([F('C')]);
+    });
+
+    it('国の土地に一部でも重なる形には、今までどおりその国を返す', () => {
+      expect(facesOf([bayCountry('C')], [[10, 10], [15, 5], [20, 10], [20, 30], [10, 30]])).toEqual([F('C')]);
+    });
+
+    it('頂点の触れていない州にだけ重なる形には、上位領域だけを返す', () => {
+      const bay = face('B', { at: [[10, 10], [20, 10], [20, 30], [10, 30]] }, [], [], { parent: 'P' });
+      const inner = face('B', { at: [[12, 12], [18, 12], [18, 28], [12, 28]] }, [], [], { parent: 'P' });
+      expect(facesOf([bayCountry('C', 0, 'P'), bay], BAY, ['P'])).toEqual([F('B'), F('P')]);
+      expect(facesOf([bayCountry('C', 0, 'P'), inner], BAY, ['P'])).toEqual([F('P')]);
+    });
+  });
 });
