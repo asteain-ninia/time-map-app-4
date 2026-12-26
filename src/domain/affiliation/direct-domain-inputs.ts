@@ -1,6 +1,8 @@
-// 直轄領の記録と一緒に無くなる **利用者の入力**（名前・色・種別ラベル・作業メモ・参照名）を数える 1 本（B380・B762）。下位領域の開始年をより新しい年へ動かす・歴史の錨を削除すると、その年の上位領域は 1 枚の面に
-// 戻り、直轄領の記録は落ちる（`promotion/return-land.ts`）。上位領域が 1 枚の面の年に終わると、
-// その後の直轄領はどの年にも存在しなくなり、系列ごと落ちる（`vacated-aggregates.ts` の `dropVacatedDirectDomains`）。押す前の確認が、確定と同じ空打ちの前後の記録を渡して使う。純粋。
+// 直轄領の記録と一緒に無くなる **利用者の入力**（名前・色・種別ラベル・作業メモ・参照名）を数える 1 本（B380・B762）。
+// 下位領域の開始年をより新しい年へ動かす・歴史の錨を削除すると、その年の上位領域は 1 枚の面に戻り、直轄領の記録は
+// 落ちる（`promotion/return-land.ts`）。上位領域が 1 枚の面の年に終わると、その後の直轄領はどの年にも存在しなくなり、
+// 系列ごと落ちる（`vacated-aggregates.ts` の `dropVacatedDirectDomains`）。押す前の確認が、確定と同じ空打ちの前後の
+// 記録を渡して使う。純粋。
 
 import { effectiveEnd } from '../anchor-series';
 import { FEATURE_KIND, isDirectDomainLeaf, type Feature } from '../feature';
