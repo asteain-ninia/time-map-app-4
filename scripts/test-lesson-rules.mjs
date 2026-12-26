@@ -259,6 +259,8 @@ export const UNFOLDED_COORDINATE_COMPARES = ['quantizedEqual', 'coordinatesEqual
 export const UNFOLDED_COORDINATE_COMPARE_FILES = {
   'src/domain/editing/drag-session.ts':
     'ポインタを押した位置と今の位置（どちらも画面から取った連続の座標）。記録の体どうしの比べではない',
+  'src/domain/editing/deferred-trim-corners.ts':
+    '削りの後置付け替えを番号だけの変更に限るため、元の体と付け替え先・共通辺の端の体が記録の表記まで同じかを問う（B739）。境の長さがあるかは samePointAcrossSeam で読む',
   'src/domain/editing/shape-neutral-vertex.ts':
     '形を変えない頂点の部品。入れる前に同じ点の体の表記を揃えたか・揃えた後も記録が割れるかを問う所と、付け替え・落とす所で、同じ年に同じ id の体の記録が割れるかを問う（B357・B368）',
   'src/domain/editing/later-bodies.ts':
@@ -381,6 +383,7 @@ export const RAW_RESOLVE_AT_FILES = {
     '確定の前後の記録どうしを比べる（後の年の切れ目で、錨の変わる履歴の地物の形と所属が前の切れ目と同じか）',
   'src/ui/file-ops/FileOpsController.tsx': '保存の前の確認の文に出す名前を、その年の記録から引く（記録の食い違いを言う文）',
   'src/ui/property/PropertyPanel.tsx': '右の欄の歴史の錨の一覧で、その年に効いている錨に印を付ける（記録そのものを見せる）',
+  'src/ui/property/edit-plan.ts': '「閲覧のみ」のとき、その年に効いている歴史の錨の開始年を言う（存在する年でだけ引く）',
   'src/ui/property/interval-edit.ts':
     '［○年で終了する］で終わりを書く錨を引く（書く側）。押せるかは、その年に存在するか（featureByIdAt）で決める',
   'src/ui/ring-hierarchy-gate.ts': '編集の前のその年の面を、編集した地物の自分の歴史の錨から引く（記録どうしの比べ）',

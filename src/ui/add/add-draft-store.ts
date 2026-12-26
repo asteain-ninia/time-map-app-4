@@ -14,7 +14,7 @@
 // 「いま入力を待っている」ことだけを押し込み、素性欄の側がそれを購読する。
 //
 // **持つのは「入力を待っているか」だけ**である。名前や種別ラベルの下書きはフォームの中
-// （React の state）に閉じている。ここへ入れると 1 文字打つたびに購読者が再レンダーする。
+// （React の state）に閉じている。`prompt` へ入れると 1 文字打つたびに購読者が再レンダーする。
 
 import type { AddToolKind, ParentCandidate } from '../../domain/add/index';
 import { timePointKey } from '../../domain/anchor-id';
@@ -117,7 +117,17 @@ export class AddDraftStore {
   private readonly listeners = new Set<AddDraftListener>();
 
   private fieldsIdentity = {};
-  readonly fieldsChanged = (): void => { this.fieldsIdentity = {}; };
+  /** 名前の欄のいまの中身。欄が変わるたびに覚えるだけで、購読者には知らせない。 */
+  private name = '';
+  readonly fieldsChanged = (name: string): void => {
+    this.fieldsIdentity = {};
+    this.name = name;
+  };
+
+  /** 名前の欄に入力されている名前（前後の空白は除く。未入力なら空文字）。破棄の確認の文に使う（B774）。 */
+  typedName(): string {
+    return this.name.trim();
+  }
 
   readReplacementFields(): object | null {
     return this.prompt === null ? null : this.fieldsIdentity;

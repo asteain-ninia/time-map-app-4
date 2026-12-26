@@ -92,7 +92,7 @@ describe('SettingsDialog rendering (FR-109 / FR-110, 受け入れ基準 3)', () 
     const store = makeStore();
     render(<SettingsDialog store={portFrom(store)} canEdit onClose={() => {}} />);
     fireEvent.click(screen.getByTestId('settings-tab-app'));
-    expect(screen.getByLabelText('吸着の許容範囲 (px)')).toBeInTheDocument();
+    expect(screen.getByLabelText('頂点を移動するときの吸着の許容範囲 (px)')).toBeInTheDocument();
     expect(screen.getByLabelText('描画更新頻度 (FPS)')).toBeInTheDocument();
     expect(screen.getByLabelText('全頂点マーカー表示上限')).toBeInTheDocument();
   });
@@ -187,7 +187,7 @@ describe('confirm routes to the correct scope (受け入れ基準 3 / 教訓 5.3
     render(<SettingsDialog store={portFrom(store)} canEdit onClose={() => {}} />);
 
     fireEvent.click(screen.getByTestId('settings-tab-app'));
-    fireEvent.change(screen.getByLabelText('吸着の許容範囲 (px)'), { target: { value: '80' } });
+    fireEvent.change(screen.getByLabelText('頂点を移動するときの吸着の許容範囲 (px)'), { target: { value: '80' } });
     fireEvent.click(screen.getByTestId('settings-save'));
 
     const s = store.getState();
@@ -739,7 +739,7 @@ describe('K-6「読むだけ」ではプロジェクト設定に触れない（�
     render(<SettingsDialog store={portFrom(store)} canEdit={false} onClose={() => {}} />);
     fireEvent.click(screen.getByTestId('settings-tab-app'));
     for (const label of [
-      '吸着の許容範囲 (px)',
+      '頂点を移動するときの吸着の許容範囲 (px)',
       '描画更新頻度 (FPS)',
       '全頂点マーカー表示上限',
       '「元に戻す」の履歴上限',

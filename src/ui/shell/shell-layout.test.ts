@@ -102,9 +102,11 @@ describe('オプションバーの寸法契約（K-3, 設計書 §C.4 / §B.4）
     expect(decl(bar, 'overflow')).toBe('hidden');
   });
 
-  it('固定幅の 3 区画は中身の有無で外寸が変わり得ない（対象欄は 0 件でも 240px）', () => {
+  it('固定幅の 3 区画は中身の有無で外寸が変わり得ない（対象欄の幅は窓幅だけで決まる。B775）', () => {
     expect(decl(ruleBody('.option-bar__tool'), 'flex')).toBe('0 0 112px');
-    expect(decl(ruleBody('.option-bar__target'), 'flex')).toBe('0 0 240px');
+    expect(decl(ruleBody('.option-bar__target'), 'flex')).toBe(
+      '0 0 clamp(240px, calc(240px + (100vw - 1366px) * 0.5), 440px)',
+    );
     expect(decl(ruleBody('.option-bar__commit'), 'flex')).toBe('0 0 176px');
   });
 
