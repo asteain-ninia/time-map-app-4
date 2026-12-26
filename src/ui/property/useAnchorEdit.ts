@@ -1,9 +1,9 @@
 // 「ほかの錨から項目を写す」（錨編集）を、画面の入口（右サイドバー・時間軸の右クリック・編集メニュー）から確定まで結ぶ hook。
 // 入口はどれも {@link AnchorEditHost.requestAnchorEdit} を通り、可否と理由は {@link refusalFor} 1 か所で決める。
 
-import { useCallback, useEffect, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
-import { createEditProposal, PROCESS_STATUS, type ProcessResult } from '../../domain/consistency/index';
+import { createEditProposal } from '../../domain/consistency/index';
 import {
   ANCHOR_EDIT_ITEMS,
   anchorEditTable,
@@ -14,38 +14,20 @@ import type { AnchorEditSnapshot } from '../../domain/editing/apply-anchor-edit'
 import { createGeoParams } from '../../domain/geo/geo-params';
 import { asRingId, asVertexId, type AnchorId, type FeatureId } from '../../domain/ids';
 import { resolveAt } from '../../domain/anchor-series';
-import type { Calendar } from '../../domain/time/calendar';
-import type { RecordCommit } from '../commit-ports';
 import { createLiveAnchorEditBinding } from '../consistency-binding';
-import type { DomainRoot } from '../consistency-context';
-import type { StartEditProcess } from '../EditProcessHost';
-import { rejectionOfThrow } from '../rejection-of-throw';
 import { COMMAND_ID, COMMAND_REFUSAL, type CommandRegistry } from '../shell/commands';
-import { deferredIntentStillCurrent } from '../shell/deferred-intent';
 import { canEdit } from '../shell/permissions';
-import { readProjectDrawing } from '../shell/project-drawing';
-import type { StatusMessageStore } from '../shell/status-message';
-import { DEFERRED_INTENT_CHANGED } from '../shell/strings';
-import type { createSessionStore } from '../state/store';
 import { formatThisTime, formatTimePoint } from '../timeline/time-display';
 import type { SharedIdMint } from '../tool-bootstraps';
-import { captureCurrentFor, editConflictPending, type ConflictPending } from '../useConflictHandlers';
 
 import { ANCHOR_EDIT_STRINGS as S } from './anchor-edit-strings';
 import type { AnchorEditValueContext } from './anchor-edit-values';
-import type { PropertyDraftStatusStore } from './draft-status';
 import { PROPERTY_TEXT } from './messages';
+import { confirmSidebarEdit, runAfterDrafts, type SidebarEditDeps } from './sidebar-edit';
 
-export interface AnchorEditDeps {
-  readonly store: ReturnType<typeof createSessionStore<DomainRoot>>;
-  readonly calendar: Calendar;
+export interface AnchorEditDeps extends SidebarEditDeps {
   readonly sharedMint: SharedIdMint;
   readonly registry: CommandRegistry;
-  readonly statusMessageStore: StatusMessageStore;
-  readonly propertyDraftStatus: PropertyDraftStatusStore;
-  readonly recordCommit: RecordCommit;
-  readonly startEditProcess: StartEditProcess;
-  readonly setConflictState: Dispatch<SetStateAction<ConflictPending | null>>;
 }
 
 export interface PendingAnchorEdit {
@@ -91,49 +73,9 @@ export function useAnchorEdit({
     [store, sharedMint],
   );
 
-  const commit = useCallback(
-    (featureId: FeatureId, anchorId: AnchorId, table: AnchorEditTable, choices: AnchorEditChoices, discard?: () => void): boolean => {
-      const root = store.getState().domain;
-      const at = table.target.entry.start;
-      const snapshot: AnchorEditSnapshot = { anchorId, choices, mintTime: Date.now() };
-      const proposal = createEditProposal(featureId, at, snapshot);
-      const settle = (result: ProcessResult<DomainRoot>): boolean => {
-        if (result.status === PROCESS_STATUS.Rejected) {
-          statusMessageStore.failure(result.message);
-          return false;
-        }
-        if (result.status === PROCESS_STATUS.ConflictsPending) {
-          setConflictState({
-            ...editConflictPending({
-              pending: result,
-              applyResolutionsWithProgress: binding.applyResolutionsWithProgressFor(proposal),
-              captureCurrent: captureCurrentFor(store),
-              anchorTime: at,
-              featureId,
-              resolvedNote: () => S.doneSentence(formatTimePoint(at), itemNames(choices)),
-            }),
-            ...(discard === undefined ? {} : { onCommitted: discard }),
-          });
-          return false;
-        }
-        const gone = recordCommit(result, { featureId }, at);
-        if (store.getState().domain === root) return false;
-        statusMessageStore.success(S.done(formatTimePoint(at), itemNames(choices)));
-        if (gone !== '') statusMessageStore.noticeAfter(gone);
-        discard?.();
-        return true;
-      };
-      let recorded = false;
-      try {
-        startEditProcess(binding, proposal, (result) => {
-          if (result !== undefined) recorded = settle(result);
-        });
-      } catch (err) {
-        statusMessageStore.failure(rejectionOfThrow(err).message);
-      }
-      return recorded;
-    },
-    [store, binding, recordCommit, startEditProcess, setConflictState, statusMessageStore],
+  const deps = useMemo<SidebarEditDeps>(
+    () => ({ store, calendar, statusMessageStore, propertyDraftStatus, recordCommit, startEditProcess, setConflictState }),
+    [store, calendar, statusMessageStore, propertyDraftStatus, recordCommit, startEditProcess, setConflictState],
   );
 
   const requestAnchorEdit = useCallback(
@@ -152,28 +94,25 @@ export function useAnchorEdit({
         return;
       }
       const { equatorLengthKm, flattening } = before.projectSettings;
-      const validate = (): boolean =>
-        deferredIntentStillCurrent(before, store.getState(), () => statusMessageStore.failure(DEFERRED_INTENT_CHANGED), calendar);
       setPending({
         table,
         context: { histories: before.domain.histories, calendar, geoParams: createGeoParams(equatorLengthKm, flattening) },
         // 影響を選んでから、作成中の形・右サイドバーの入力を破棄してよいかを確認する（「この年で終了する」と同じ順。B385）。
         confirm: (choices) => {
           setPending(null);
-          const askProperty = (): void => {
-            if (!validate()) return;
-            const run = (discard?: () => void): boolean => commit(featureId, anchorId, table, choices, discard);
-            const asked = propertyDraftStatus.askBeforeChange(
-              propertyDraftStatus.get() ?? featureId, run, { keepDraftIfRefused: true, validateBeforeDiscard: validate },
-            );
-            if (!asked) run();
-          };
-          if (readProjectDrawing(store) === null) askProperty();
-          else before.runAfterDraftSettled(askProperty, true, 'action');
+          const at = table.target.entry.start;
+          const [start, items] = [formatTimePoint(at), itemNames(choices)];
+          runAfterDrafts(deps, before, featureId, (discard) => confirmSidebarEdit(deps, {
+            binding,
+            proposal: createEditProposal<AnchorEditSnapshot>(featureId, at, { anchorId, choices, mintTime: Date.now() }),
+            done: S.done(start, items),
+            doneSentence: S.doneSentence(start, items),
+            discard,
+          }));
         },
       });
     },
-    [store, calendar, statusMessageStore, propertyDraftStatus, commit],
+    [store, calendar, statusMessageStore, binding, deps],
   );
 
   // 編集メニューのコマンド。表示中の時点に効いている、選択中の地物の歴史の錨を対象にする。

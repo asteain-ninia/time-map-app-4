@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createBasicAttributes, createColorInfo } from '../attributes';
+import { CIRCLING_PROBLEM } from '../world-ring/circling-draft';
 import { resolveWorldArea } from '../world-ring/recorded-shape';
 import { isReadableRing, locateInWorldArea } from '../world-ring/world-ring';
 import { asFeatureId, asRingId, asVertexId } from '../ids';
@@ -8,7 +9,7 @@ import { POLE_SIDE } from '../ring';
 import { timePointYearMonthDay } from '../time/time-point';
 import { createVertexStore } from '../vertex';
 
-import { canCircleWorld, circleWorld, CIRCLING_PROBLEM, flipCirclingSide, firstPointWithin, readCircling } from './circling-draft';
+import { canCircleWorld, circleWorld, flipCirclingSide, firstPointWithin, readCircling } from './circling-draft';
 import { assembleAddProposal } from './proposal';
 import { ADD_TOOL_KIND, canConfirm, PARENT_UNSET, placeVertex, startSession, undoVertex, UNDO_RESULT, type AddSession } from './session';
 import { CONFIRM_STATUS, confirmShape, SHAPE_REJECT } from './shape-draft';

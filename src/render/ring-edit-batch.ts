@@ -18,14 +18,23 @@
 
 import type { WorldCoordinate } from '../domain/coordinate';
 import { placedShortWay } from '../domain/geo/long-edge';
+import { samePointAcrossSeam } from '../domain/geo/seam';
 import {
   RING_ADD_MODE,
   canConfirm,
+  readRingCircling,
   type RingAddDraft,
   type RingAddMode,
 } from '../domain/ring-edit/index';
+import { isReadableRing, type CirclingRing } from '../domain/world-ring/world-ring';
 
-import { DEFAULT_ADD_STYLE, snapRingPrimitive, type SnapRingStyle } from './add-batch';
+import {
+  circlingCoastPrimitive,
+  circlingFillPrimitive,
+  DEFAULT_ADD_STYLE,
+  snapRingPrimitive,
+  type SnapRingStyle,
+} from './add-batch';
 import type { DrawPrimitive } from './map-renderer';
 import type { WorldPoint } from './vtransform';
 
@@ -158,6 +167,37 @@ function closingPrimitives(draft: RingAddDraft, style: RingEditStyle): DrawPrimi
   ];
 }
 
+/** 作成中の輪が世界を一周する輪郭なら、その輪。一周しないか、まだ描けない並び（極に点があるなど）なら null。 */
+function drawableCircling(draft: RingAddDraft): CirclingRing | null {
+  const ring = readRingCircling(draft)?.ring;
+  return ring !== undefined && isReadableRing(ring) ? ring : null;
+}
+
+/**
+ * 世界を一周する輪郭の、1 周の破線。飛び地では、土地になる側も薄く塗る。穴の側は、穴を入れる輪と同じに決まるので
+ * 塗らない。
+ */
+function circlingPrimitives(ring: CirclingRing, draft: RingAddDraft, style: RingEditStyle): DrawPrimitive[] {
+  const edgeStroke = accentStroke(draft.mode, style);
+  return [
+    ...(draft.mode === RING_ADD_MODE.Enclave ? [circlingFillPrimitive(ring, `${edgeStroke}29`)] : []),
+    circlingCoastPrimitive(ring, {
+      edgeStroke,
+      edgeWidthPx: style.edgeWidthPx,
+      closingDashPx: DEFAULT_ADD_STYLE.closingDashPx,
+    }),
+  ];
+}
+
+/** 吸着の予告。世界を一周した輪の最初の点へ戻ったときも、そこを押すと輪が閉じることを同じ輪で示す。 */
+function snapRingPrimitives(draft: RingAddDraft, circled: boolean, style: RingEditStyle): DrawPrimitive[] {
+  if (draft.previewSnap !== null) return [snapRingPrimitive(draft.previewSnap.coordinate, style)];
+  const [first] = draft.vertices;
+  return circled && draft.preview !== null && first !== undefined && samePointAcrossSeam(draft.preview, first)
+    ? [snapRingPrimitive(draft.preview, style)]
+    : [];
+}
+
 // --- 作成中の形全体の描画バッチ ---------------------------------------------
 
 /**
@@ -165,6 +205,7 @@ function closingPrimitives(draft: RingAddDraft, style: RingEditStyle): DrawPrimi
  * 順序は配置済みの辺、半透明のクロージング線、カーソル追従のプレビュー用の辺とマーカー、
  * 配置済み頂点のマーカー、吸着の予告（琥珀の輪。吸着先の既存の頂点があるときだけ）である。作成中の形が `null`（リング追加が進行中でない状態）のときは、
  * falsy な値で処理を飛ばさず、有効な空のフレームとして `[]` を返す（教訓 5.18）。
+ * 世界を一周する輪郭（FR-07）では、置いた辺とクロージング線の代わりに 1 周の破線を描く。
  * サイズはすべて画面座標で固定する（FR-17）。座標変換と日付変更線をまたぐ複製は U17 が行う
  * （FR-07）。
  */
@@ -173,12 +214,14 @@ export function buildRingEditPrimitives(
   style: RingEditStyle = DEFAULT_RING_EDIT_STYLE,
 ): DrawPrimitive[] {
   if (draft === null) return [];
+  const circling = drawableCircling(draft);
   return [
-    ...placedEdgePrimitives(draft, style),
-    ...closingPrimitives(draft, style),
+    ...(circling === null
+      ? [...placedEdgePrimitives(draft, style), ...closingPrimitives(draft, style)]
+      : circlingPrimitives(circling, draft, style)),
     ...previewPrimitives(draft, style),
     ...markerPrimitives(draft, style),
     // 吸着の予告は最前面に描き、配置される場所を隠さないようにする（地物の追加と同じ）。
-    ...(draft.previewSnap === null ? [] : [snapRingPrimitive(draft.previewSnap.coordinate, style)]),
+    ...snapRingPrimitives(draft, circling !== null, style),
   ];
 }

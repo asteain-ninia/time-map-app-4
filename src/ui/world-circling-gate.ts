@@ -14,6 +14,7 @@ import { getCalendar } from '../domain/time/calendar';
 import { compare } from '../domain/time/normalized';
 import type { TimePoint } from '../domain/time/time-point';
 import { resolveWorldArea, worldOverlapDeg2 } from '../domain/world-ring/recorded-shape';
+import { worldAreaLatRange, type WorldArea } from '../domain/world-ring/world-ring';
 
 import { changedFeatureIdsAt } from './consistency-overlap-detector';
 import { featuresAt, verticesAt } from './live-lookup';
@@ -52,10 +53,15 @@ function yearStateOf(root: DomainProject, time: TimePoint): YearState {
     if (list === undefined) childrenOf.set(parentId, [f]);
     else list.push(f);
   }
-  const areas = new Map<FeatureId, ReturnType<typeof resolveWorldArea>>();
-  const areaOf = (feature: LeafFeature): ReturnType<typeof resolveWorldArea> => {
-    if (!areas.has(feature.id)) areas.set(feature.id, resolveWorldArea(feature.shape, verticesAt(root, time)));
-    return areas.get(feature.id);
+  const areas = new Map<FeatureId, { readonly area: WorldArea | undefined; readonly lats: ReturnType<typeof worldAreaLatRange> }>();
+  const areaOf = (feature: LeafFeature) => {
+    let found = areas.get(feature.id);
+    if (found === undefined) {
+      const area = resolveWorldArea(feature.shape, verticesAt(root, time));
+      found = { area, lats: area && worldAreaLatRange(area) };
+      areas.set(feature.id, found);
+    }
+    return found;
   };
   return {
     byId,
@@ -64,8 +70,10 @@ function yearStateOf(root: DomainProject, time: TimePoint): YearState {
       const [fa, fb] = [byId.get(a), byId.get(b)];
       if (fa?.kind !== FEATURE_KIND.Leaf || fb?.kind !== FEATURE_KIND.Leaf) return 0;
       if (childrenOf.has(a) || childrenOf.has(b)) return 0;
-      const [areaA, areaB] = [areaOf(fa), areaOf(fb)];
+      const [{ area: areaA, lats: latsA }, { area: areaB, lats: latsB }] = [areaOf(fa), areaOf(fb)];
       if (areaA === undefined || areaB === undefined) return Infinity;
+      // 面の数も頂点の数も多い記録では、交わりの計算に時間が掛かる。緯度の離れた相手は計算しない。
+      if (latsA !== undefined && latsB !== undefined && (latsA.south >= latsB.north || latsB.south >= latsA.north)) return 0;
       return worldOverlapDeg2(areaA, areaB) ?? Infinity;
     },
   };
@@ -136,7 +144,8 @@ export function worldCirclingViolationsIntroduced(
       const others = circles(feature) ? [...now.byId.values()] : circling;
       for (const other of others) {
         if (other.id === id) continue;
-        if (now.overlap(id, other.id) > was.overlap(id, other.id)) return refuse(feature, RING_BREAK.CirclingOverlap);
+        const overlap = now.overlap(id, other.id);
+        if (overlap > 0 && overlap > was.overlap(id, other.id)) return refuse(feature, RING_BREAK.CirclingOverlap);
       }
     }
   }

@@ -302,6 +302,7 @@ import {
 import { EDIT_PLAN_STRINGS } from './property/edit-plan-strings';
 import type { AnchorEntry } from '../domain/anchor-series';
 import { useAnchorEdit } from './property/useAnchorEdit';
+import { useOutlineEdit } from './property/useOutlineEdit';
 import { useEndHere } from './property/useEndHere';
 import { useContextMenuActions } from './useContextMenuActions';
 import { useEditHistory, useUndoRedoCommands } from './state/useEditHistory';
@@ -2871,6 +2872,16 @@ export function App(): JSX.Element {
     setConflictState,
   });
   const { requestAnchorEdit } = anchorEdit;
+  const editOutline = useOutlineEdit({
+    store,
+    calendar,
+    sharedMint,
+    statusMessageStore,
+    propertyDraftStatus,
+    recordCommit,
+    startEditProcess,
+    setConflictState,
+  });
   const requestRailAnchorItemsEdit = useCallback(
     (entry: AnchorEntry): void => {
       const featureId = store.getState().selection.activeFeature;
@@ -2917,6 +2928,7 @@ export function App(): JSX.Element {
         // 頃合いの差で食い違うのを防ぐ）。
         onCreateAnchorHere: requestCreateAnchorHere,
         onEditAnchorItems: requestAnchorEdit,
+        onEditOutline: editOutline,
         // 素性欄の中の板（錨の削除の確認）も鍵盤の持ち主として名乗る（決定 (13)）。
         onPropertyModalChange: toolModalChange('anchor-delete-impact'),
         // 項目 6: 時刻レールの右クリック「この錨の開始年を変える」の受け口。
@@ -2955,6 +2967,7 @@ export function App(): JSX.Element {
       store,
       requestCreateAnchorHere,
       requestAnchorEdit,
+      editOutline,
       calendar,
       onOpenDetail,
       propertyEditDispatch,

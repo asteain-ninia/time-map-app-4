@@ -78,6 +78,8 @@ import { useDraftGate } from '../shell/useDraftGate';
 import { DRAFT_LOSS_CAUSE, useDraftTimeGate, type DraftLostHandler } from '../shell/useDraftTimeGate';
 
 import { AddDraftStore, initialFieldsOf } from './add-draft-store';
+import { CirclingButton } from './CirclingButton';
+import { snapReachDeg } from './snap-reach';
 import { SnapOptions } from './SnapOptions';
 import { ADD_STRINGS, snapPreviewText, type SaveNavigationKind } from './strings';
 import { addToolKindFor } from './tool-kind';
@@ -855,10 +857,8 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   // Ctrlだけが変わってもこの位置の予告を解き直す。
   const lastPointerRef = useRef<typeof pendingMoveRef.current>(null);
 
-  /** 吸着の許容範囲（px）を、その場所の度に直したもの。一周した輪の最初の点へ戻ったかを、これで決める。 */
   const reachDegAt = useCallback(
-    (x: number, y: number): number =>
-      Math.abs(screenToWorld(x + snapSettings.tolerancePx, y).lon - screenToWorld(x, y).lon),
+    (x: number, y: number): number => snapReachDeg(screenToWorld, snapSettings.tolerancePx, x, y),
     [screenToWorld, snapSettings.tolerancePx],
   );
 
@@ -1182,14 +1182,9 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   useEffect(() => {
     if (optionBar === undefined || activeKind === null || !drawing) return;
     if (circlingSide === null && !canCircle) return;
-    const button = circlingSide === null
-      ? { testId: 'add-circle-world', label: ADD_STRINGS.circleWorld, onClick: circleWorldAction }
-      : { testId: 'add-flip-circling-side', label: ADD_STRINGS.flipCirclingSide, onClick: flipSide };
     return optionBar.registerOptionSlot(
       'add-circling',
-      <button type="button" className="option-bar__commit-button" data-testid={button.testId} onClick={button.onClick}>
-        {button.label}
-      </button>,
+      <CirclingButton circling={circlingSide !== null} idPrefix="add" onCircle={circleWorldAction} onFlip={flipSide} />,
     );
   }, [optionBar, optionBarEpoch, activeKind, drawing, circlingSide, canCircle, circleWorldAction, flipSide]);
 

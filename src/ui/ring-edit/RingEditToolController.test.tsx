@@ -520,20 +520,33 @@ describe('RingEditToolController — ring delete (FR-24)', () => {
 
 // --- 世界を一周するリング (N-51 / 技術方針 §6.8) -----------------
 
-describe('RingEditToolController — 保存できない長さの辺は画面で断る (N-51)', () => {
-  it('世界を一周するリングを確定すると、断りの理由が日本語で出る', () => {
+describe('RingEditToolController — 保存できない長さの辺と、世界を一周するリング', () => {
+  it('閉じる辺がちょうど 180 度のリングは、途中に頂点を配置するよう案内して断る (N-51)', () => {
     const h = mountRing();
     activateRing(h.store);
     selectTargetFace();
-    // 面の外から描き始めるので飛び地。打った辺はどれも短いが、閉じる辺が 340 度になる ――
-    // 短いほうへつなぐ点が無く、保存できないので、確定させずに理由を出す。
-    clickInput(-170, 50);
+    // 面の外から描き始めるので飛び地。どちら回りか決まらないので、一周とも読まない。
+    clickInput(-90, 50);
     clickInput(0, 70);
-    clickInput(170, 50);
+    clickInput(90, 50);
     fireEvent.click(screen.getByTestId('ring-edit-confirm'));
     expect(h.startProcess).not.toHaveBeenCalled();
     expect(screen.getByTestId('ring-edit-message').textContent).toContain('世界を半周以上');
     expect(screen.getByTestId('ring-edit-message').textContent).toContain('途中に頂点を配置して');
+    h.unmount();
+  });
+
+  it('どちら回りか決まらない極の頂点があれば、断りの理由を日本語で出す', () => {
+    const h = mountRing();
+    activateRing(h.store);
+    selectTargetFace();
+    // 面の外から描き始めるので飛び地。配置した辺はどれも短いが、閉じる辺が 340 度になる。
+    clickInput(-170, 50);
+    clickInput(0, 90);
+    clickInput(170, 50);
+    fireEvent.click(screen.getByTestId('ring-edit-confirm'));
+    expect(h.startProcess).not.toHaveBeenCalled();
+    expect(screen.getByTestId('ring-edit-message').textContent).toContain('極');
     h.unmount();
   });
 });

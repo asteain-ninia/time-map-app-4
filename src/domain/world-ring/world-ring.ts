@@ -343,6 +343,23 @@ export function locateInWorldArea(point: WorldCoordinate, area: WorldArea): Poin
   return locateCell({ lon: toCell(point.lon), lat: toCell(point.lat) }, area);
 }
 
+/** 面の緯度の範囲（度）。一周の外周は、土地の側の極まで届く。読めない輪があれば undefined。 */
+export function worldAreaLatRange(area: WorldArea): { readonly south: number; readonly north: number } | undefined {
+  let south = Infinity;
+  let north = -Infinity;
+  for (const { outer, holes } of area) {
+    if (![outer, ...holes].every(isReadableRing)) return undefined;
+    for (const { lat } of outer.points) {
+      south = Math.min(south, lat);
+      north = Math.max(north, lat);
+    }
+    if (outer.kind === WORLD_RING_KIND.Ordinary) continue;
+    if (outer.poleSide === POLE_SIDE.North) north = POLE_LAT;
+    else south = -POLE_LAT;
+  }
+  return { south, north };
+}
+
 // --- 2. 面積 ----------------------------------------------------------------
 
 function sumRings(area: WorldArea, measure: (ring: GeoRing) => number): number {

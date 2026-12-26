@@ -12,6 +12,7 @@ import {
   verticesAt,
   leafShapeAt,
   leafAtPoint,
+  leafOrCirclingLeafAtPoint,
 } from './live-lookup';
 import { drawnAreaAt, type DrawnAreaAtPointInput } from './map/live-hit-test';
 import { UI_COMMAND_LABEL } from './shell/command-result';
@@ -356,7 +357,7 @@ export function createRingEditBootstrap(
   // FR-113 (Codex F1): reject an FR-113-hidden leaf so a 個別非表示 / 種別オフ / 深度 leaf
   // is never a ring-edit target (raw-leaf picking preserved; only visibility layered on).
   const featureAtPoint: FeatureAtPoint = (point): FeatureId | null => {
-    const leafId = leafAtPoint(getRoot(), getTime(), point);
+    const leafId = leafOrCirclingLeafAtPoint(getRoot(), getTime(), point);
     return leafId !== null && isVisibleTarget(leafId) ? leafId : null;
   };
 

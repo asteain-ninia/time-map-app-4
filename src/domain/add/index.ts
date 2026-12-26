@@ -38,10 +38,8 @@ export {
 } from './session';
 
 export {
-  type CirclingReading,
   canCircleWorld,
   readCircling,
-  circlingProblem,
   circleWorld,
   flipCirclingSide,
   firstPointWithin,
