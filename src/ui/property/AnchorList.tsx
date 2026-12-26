@@ -41,6 +41,7 @@ import { YearMonthDayInput } from '../timeline/YearMonthDayInput';
 import { diffSentence, featureInSnapshot, type AnchorRow } from './anchor-diff';
 import type { AnchorDeleteDescription, AnchorIntervalEditIntent, ImmediateIntervalIntent } from './contracts';
 import { ANCHOR_EDIT_STRINGS } from './anchor-edit-strings';
+import { directDomainInputsGroup } from './direct-domain-inputs-impact';
 import { cascadedImpactLines, type CascadedImpact } from './end-here-impact';
 import type { AnchorDeleteOutcome } from './existence-status';
 import type { IntervalDraft, IntervalReading } from './interval-draft';
@@ -482,6 +483,7 @@ export function anchorDeleteImpactView(
   start: TimePoint,
   cascaded: readonly CascadedImpact[] = [],
   outcome: AnchorDeleteOutcome | null = null,
+  directDomainLines: readonly string[] = [],
 ): {
   readonly title: string;
   readonly groups: readonly ImpactGroup[];
@@ -506,6 +508,7 @@ export function anchorDeleteImpactView(
         heading: PROPERTY_STRINGS.endHereImpactHeadingCascaded,
         lines: cascadedImpactLines(cascaded),
       },
+      directDomainInputsGroup(directDomainLines),
     ],
     confirmLabel: PROPERTY_STRINGS.anchorDeleteConfirm,
     cancelLabel: PROPERTY_STRINGS.impactCancel,
@@ -731,7 +734,9 @@ function AnchorIntervalEditor(props: {
       {confirmingDelete !== null && (
         <ImpactConfirmDialog
           testIdPrefix="anchor-delete-impact"
-          {...anchorDeleteImpactView(entry.start, confirmingDelete.cascaded, confirmingDelete.outcome)}
+          {...anchorDeleteImpactView(
+            entry.start, confirmingDelete.cascaded, confirmingDelete.outcome, confirmingDelete.directDomainLines,
+          )}
           onConfirm={() => {
             setConfirmingDelete(null);
             setMessage(null);

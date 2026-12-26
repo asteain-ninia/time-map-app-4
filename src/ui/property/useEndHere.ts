@@ -29,6 +29,7 @@ import { featureDisplayNameIn } from '../../domain/editing/containing-history';
 import { featureByIdAt } from '../live-lookup';
 import type { HostAnchorIntervalDispatch } from './usePropertyEditing';
 import { formatTimePoint, monthDayLabel } from '../timeline/time-display';
+import { directDomainInputLines } from './direct-domain-inputs-impact';
 import { PROPERTY_TEXT } from './messages';
 import type { AnchorEntry } from '../../domain/anchor-series';
 import { runEndHereGuarded } from './end-here-guard';
@@ -234,6 +235,7 @@ export function useEndHere({
       const plan = planEnding(s.domain.histories, featureId, at, calendar);
       const promoted = plan?.promoted ?? [];
       const cascaded = cascadedImpactsOf(s.domain, plan?.cascaded ?? [], calendar);
+      const directDomainLines = directDomainInputLines(s.domain, plan?.lostDirectDomainInputs ?? [], calendar);
       // 切り詰める後ろの記録の中の、別の上位領域への所属（4 回目 #2）。その上位領域の下位領域が
       // 変わるので、押す前の板を出す（締め D）。
       const laterAffiliations = (plan?.laterAffiliations ?? []).map((a) => {
@@ -250,7 +252,7 @@ export function useEndHere({
       const releasedDirectDomains = plan?.releasedDirectDomains ?? [];
       // B672: 自分の後の年の記録だけが終わる場合も、押す前の板で件数を伝える。
       const trimmedCount = plan?.trimmedLaterRecords ?? 0;
-      if (trimmedCount === 0 && [promoted, releasedDirectDomains, cascaded, laterAffiliations, laterChildren].every((group) => group.length === 0)) {
+      if (trimmedCount === 0 && [promoted, releasedDirectDomains, cascaded, directDomainLines, laterAffiliations, laterChildren].every((group) => group.length === 0)) {
         return { name, view: null };
       }
       const nameThen = (id: FeatureId, when: TimePoint): string => {
@@ -272,6 +274,7 @@ export function useEndHere({
           returningPromotedCount: plan?.returningPromotedCount ?? 0,
           trimmedCount,
           cascaded,
+          directDomainLines,
           laterAffiliations,
           // 終わらせる年にはまだ居ないこともあるので、下位領域になるはずだった年の名前で言う。
           laterChildren: laterChildren.map((c) => ({ name: nameThen(c.featureId, c.from), yearLabel: formatTimePoint(c.from) })),
