@@ -3,6 +3,7 @@
 import type { WorldCoordinate } from '../coordinate';
 import { orientationSign, pointInCells, POINT_LOCATION } from '../geometry/predicates';
 import { quantizeScalar, QUANTIZE_SCALE, toCell } from '../geometry/quantize';
+import { cellBoxesTouch, cellRingStrictlyContains, ringContainment, RING_CONTAINMENT, type CellRing } from '../geometry/ring-relation';
 import type { GeoMultiPolygon, GeoPolygon, GeoRing } from '../geometry/types';
 
 interface Point {
@@ -21,6 +22,7 @@ interface Edge {
 interface Ring {
   readonly points: readonly Point[];
   readonly cells: GeoRing;
+  readonly relationRing: CellRing;
   readonly landLeft: boolean;
   readonly edges: readonly Edge[];
   readonly width: number;
@@ -145,10 +147,20 @@ function makeRing(ring: GeoRing, hole: boolean, budget: { left: number; }): Ring
     width = Math.max(width, bounds.maxX - bounds.minX);
   }
   edges.sort((a, b) => a.minX - b.minX);
-  const result: Ring = { points, cells: points.map(p => p.cell), landLeft: (side < 0) !== hole, edges, width };
+  const cells = points.map(p => p.cell);
+  const box = boxOf(points);
+  const relationRing: CellRing = { cells, box: { west: box.minX, east: box.maxX, south: box.minY, north: box.maxY } };
+  const result: Ring = { points, cells, relationRing, landLeft: (side < 0) !== hole, edges, width };
   if (!scan(result, result, (a, b) =>
     Math.abs(a.i - b.i) === 1 || Math.abs(a.i - b.i) === n - 1 || strictlySeparated(a, b), budget, true)) return undefined;
   return result;
+}
+function ringsAreOutside(a: Ring, b: Ring): boolean {
+  const x = a.relationRing, y = b.relationRing;
+  if (x.box === undefined || y.box === undefined) return false;
+  return !cellBoxesTouch(x.box, y.box) || (
+    ringContainment(x, y) === RING_CONTAINMENT.Outside &&
+    ringContainment(y, x) === RING_CONTAINMENT.Outside);
 }
 function makePolygon(poly: GeoPolygon, budget: { left: number; }): Polygon | undefined {
   if (poly.length === 0 || poly.length > MAX_RINGS) return undefined;
@@ -157,9 +169,9 @@ function makePolygon(poly: GeoPolygon, budget: { left: number; }): Polygon | und
     const ring = makeRing(poly[i]!, i !== 0, budget);
     if (ring === undefined) return undefined;
     for (const prev of rings) if (!scan(prev, ring, strictlySeparated, budget)) return undefined;
-    if (i !== 0 && (pointInCells(ring.cells[0]!, [rings[0]!.cells]) !== POINT_LOCATION.Inside ||
-      rings.slice(1).some(other => pointInCells(ring.cells[0]!, [other.cells]) !== POINT_LOCATION.Outside ||
-        pointInCells(other.cells[0]!, [ring.cells]) !== POINT_LOCATION.Outside))) return undefined;
+    // 境界の余裕を確かめた後も、輪の包含は接点を含めて扱う共通の判定を引く（§5.44）。
+    if (i !== 0 && (!cellRingStrictlyContains(rings[0]!.relationRing, ring.relationRing) ||
+      rings.slice(1).some(other => !ringsAreOutside(other, ring)))) return undefined;
     rings.push(ring);
   }
   return { rings, cells: rings.map(r => r.cells), box: boxOf(rings[0]!.points) };

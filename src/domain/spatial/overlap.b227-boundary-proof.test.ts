@@ -62,6 +62,15 @@ describe('B227: 境界の走査で確実に離れた積を省く', () => {
       expect(result.actual).toHaveLength(1); expect(result.candidate).toBe(1);
     }
   });
+  it('穴の入れ子は退避し、外接矩形だけ重なる別々の穴は退避しない', () => {
+    const big = tilt(rect(.5, .5, 3, 3)), small = tilt(rect(1, 1, 1, 1));
+    for (const holes of [[big, small], [small, big], [[...big].reverse(), [...small].reverse()]]) {
+      expect(compare(pair([[left, ...holes]], shape(right))).candidate).toBe(1);
+    }
+    const a = tilt(ring([[.5, .5], [3.5, .5], [.5, 3.5]]));
+    const b = tilt(ring([[3.5, 3.5], [3.5, 1.5], [1.5, 3.5]]));
+    expect(compare(pair([[left, a, b]], shape(right)))).toEqual({ actual: [], stock: 1, candidate: 0 });
+  });
   it('複数片は全てを確認し、途中や最後の片に重なりがあれば積を残す', () => {
     const a: GeoMultiPolygon = [[rect(0, 0, 2, 2)], [rect(6, 6, 2, 2)]];
     const b: GeoMultiPolygon = [[rect(0, 6, 2, 2)], [rect(6, 0, 2, 2)]];
