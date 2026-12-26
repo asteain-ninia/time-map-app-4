@@ -18,6 +18,7 @@ import {
   loadProject,
   openPropertySection,
   resizeWindow,
+  worldToClient,
 } from './helpers';
 
 /** 紀元前 12000 年〜11000 年の歴史の錨と、一覧にスクロールバーが出る数の歴史の錨を持つ面 1 つ。 */
@@ -178,6 +179,50 @@ test('B947: 種別をまとめて設定する画面の説明は、左から書�
     await expect(dialog).toBeVisible();
     const aligns = await dialog.locator('p').evaluateAll((els) => els.map((el) => getComputedStyle(el).textAlign));
     expect(aligns).toEqual(['start', 'start']);
+  } finally {
+    await app.close();
+  }
+});
+
+test('B948: 重なりの解決で、区切りの無い長い名前が、重なり 1 件の枠の中で折り返す', async () => {
+  const { app, page } = await launchApp();
+  try {
+    await resizeWindow(app, page, 800, 600);
+    const named = (id: string, x: number): ReturnType<typeof leafTile> => {
+      const tile = leafTile(id, x, 0, 20, 20);
+      const attributes = { ...tile.feature.attributes, name: `${'Abcdefghij'.repeat(8)}${id}` };
+      return { ...tile, feature: { ...tile.feature, attributes } };
+    };
+    const [a, b] = [named('a', -30), named('b', 10)];
+    const path = test.info().outputPath('long-names.gimoza');
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, buildTmap({
+      manifest: serialize({
+        ...buildEmptyProject(),
+        histories: [a, b].map((t, i) => history(['a', 'b'][i]!, [{ year: 0, features: [t.feature], vertices: t.vertices }])),
+      }),
+      baseMapImage: new Uint8Array(),
+    }));
+    expect(await loadProject(page, path)).toBe('loaded');
+    await leaveViewMode(page);
+    await page.getByTestId('feature-list-item-b').click();
+    await page.getByTestId('tool-edit.move').click();
+    const from = await worldToClient(page, { lon: 20, lat: 10 });
+    const to = await worldToClient(page, { lon: -10, lat: 12 });
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 8 });
+    await page.mouse.up();
+    await expect(page.getByTestId('conflict-dialog')).toBeVisible();
+    const over = await page.locator('.conflict-row__policy').first().evaluate((policy) => {
+      const row = policy.closest('.conflict-row')!.getBoundingClientRect();
+      return Math.max(...Array.from(policy.querySelectorAll('*'), (el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return Math.max(...Array.from(range.getClientRects(), (r) => r.right)) - row.right;
+      }));
+    });
+    expect(over).toBeLessThanOrEqual(0);
   } finally {
     await app.close();
   }
