@@ -64,18 +64,6 @@ export {
   dispatchMenuItem,
 } from './dispatch';
 
-// Rejection-message bridging (FR-115 / FR-117, 教訓 5.12).
-export {
-  type RejectionNotice,
-  MSG_INTERNAL_INCONSISTENCY,
-  flowRejection,
-  internalInconsistency,
-  disableReasonMessage,
-} from './messages';
+// 押せない項目の理由の文 (FR-115).
+export { disableReasonMessage } from './messages';
 
-// Structure-change → U22 selection re-resolution bridge (受け入れ基準 12, 教訓 5.11).
-export {
-  type ReresolveBridge,
-  nextTargetPreferenceFor,
-  bridgeReresolve,
-} from './reresolve-bridge';

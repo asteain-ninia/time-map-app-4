@@ -8,7 +8,6 @@
 
 // axes (FR-113 / FR-34 / FR-38)
 export {
-  FILTER_AXIS,
   FEATURE_KIND_AXIS,
   type FeatureKindAxis,
   ALL_FEATURE_KIND_AXES,
@@ -51,7 +50,6 @@ export {
   resolveFeatureDisplay,
   isEmphasizedByOtherAxis,
   resolveVisible,
-  visibleIdSet,
   HIDDEN_REASON,
   type HiddenReason,
   hiddenReasonOf,
@@ -116,8 +114,6 @@ export {
   type ErrorEventTarget,
   type GlobalErrorHandlerOptions,
   installGlobalErrorHandlers,
-  wrapEventHandler,
-  wrapAsyncBoundary,
 } from './global-handlers';
 
 // production wiring for the global handlers (FR-117, 教訓 5.7)

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import {
   ERROR_ORIGIN,
@@ -6,8 +6,6 @@ import {
 } from './errors';
 import {
   installGlobalErrorHandlers,
-  wrapAsyncBoundary,
-  wrapEventHandler,
   type ErrorEventTarget,
   type GlobalErrorHandlerOptions,
 } from './global-handlers';
@@ -67,40 +65,3 @@ describe('installGlobalErrorHandlers (全経路網羅, 教訓 5.6)', () => {
   });
 });
 
-describe('wrapEventHandler (イベントハンドラ経路)', () => {
-  it('funnels a thrown handler error to the single path and does not rethrow', () => {
-    const opts = options();
-    const handler = wrapEventHandler(opts, 'click', () => {
-      throw new Error('handler boom');
-    });
-    expect(() => handler()).not.toThrow();
-    expect(opts.notifications).toHaveLength(1);
-    expect(opts.notifications[0]?.origin).toBe(ERROR_ORIGIN.Event);
-  });
-
-  it('passes through a successful handler without notifying', () => {
-    const opts = options();
-    const spy = vi.fn();
-    wrapEventHandler(opts, 'click', spy)('arg');
-    expect(spy).toHaveBeenCalledWith('arg');
-    expect(opts.notifications).toHaveLength(0);
-  });
-});
-
-describe('wrapAsyncBoundary (IPC / IO 経路)', () => {
-  it('returns the value on success', async () => {
-    const opts = options();
-    const value = await wrapAsyncBoundary(opts, ERROR_ORIGIN.Ipc, 'save', async () => 7);
-    expect(value).toBe(7);
-    expect(opts.notifications).toHaveLength(0);
-  });
-
-  it('catches a rejection, notifies and resolves undefined', async () => {
-    const opts = options();
-    const value = await wrapAsyncBoundary(opts, ERROR_ORIGIN.Io, 'load', async () => {
-      throw new Error('io boom');
-    });
-    expect(value).toBeUndefined();
-    expect(opts.notifications[0]?.origin).toBe(ERROR_ORIGIN.Io);
-  });
-});

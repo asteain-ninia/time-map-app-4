@@ -3,12 +3,6 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { basemapNotice } from './messages';
-import {
-  BASEMAP_FALLBACK_REASON,
-  BASEMAP_OUTCOME,
-  type BasemapDecision,
-} from './format';
 import {
   DISPLAYED_BASEMAP,
   FULL_WORLD_META,
@@ -47,38 +41,3 @@ describe('resolveDisplayedBasemap (受け入れ基準 1)', () => {
   });
 });
 
-describe('basemapNotice (日本語, 教訓 5.26)', () => {
-  const adopted: BasemapDecision = {
-    outcome: BASEMAP_OUTCOME.Adopted,
-    source: 's',
-    dimensions: { widthPx: 2, heightPx: 1 },
-    registerCopy: true,
-  };
-  const corrected: BasemapDecision = {
-    outcome: BASEMAP_OUTCOME.CorrectedAndAdopted,
-    source: 's',
-    dimensions: { widthPx: 2, heightPx: 1 },
-    registerCopy: true,
-  };
-  const fallbackUncorrectable: BasemapDecision = {
-    outcome: BASEMAP_OUTCOME.FallbackToPreset,
-    reason: BASEMAP_FALLBACK_REASON.Uncorrectable,
-    registerCopy: false,
-  };
-  const fallbackInvalid: BasemapDecision = {
-    outcome: BASEMAP_OUTCOME.FallbackToPreset,
-    reason: BASEMAP_FALLBACK_REASON.InvalidImage,
-    registerCopy: false,
-  };
-
-  it('each outcome yields a non-empty 日本語 notice', () => {
-    for (const d of [adopted, corrected, fallbackUncorrectable, fallbackInvalid]) {
-      expect(basemapNotice(d).length).toBeGreaterThan(0);
-    }
-  });
-
-  it('fallback notices mention プリセット', () => {
-    expect(basemapNotice(fallbackUncorrectable)).toContain('プリセット');
-    expect(basemapNotice(fallbackInvalid)).toContain('プリセット');
-  });
-});

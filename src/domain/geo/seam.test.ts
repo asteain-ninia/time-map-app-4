@@ -3,12 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { coordinatesEqual, createCoordinate } from '../coordinate';
 import {
   LONGITUDE_PERIOD,
-  isRepresentativeRing,
   maxAdjacentLonGap,
   normalizeCoordinate,
-  rewrapReplicas,
   rewrapRing,
-  ringsShareVertexAcrossSeam,
   unwrapRing,
   worldWrapReplicas,
 } from './seam';
@@ -141,45 +138,9 @@ describe('worldWrapReplicas', () => {
   it('an empty turns list yields no replicas (a valid result, not an error)', () => {
     expect(worldWrapReplicas(ring([1, 1]), [])).toEqual([]);
   });
-
-  it('rewrapReplicas folds every piece back (no piece dropped, lesson 5.1)', () => {
-    const r = ring([170, 0], [175, 1]);
-    const folded = rewrapReplicas(worldWrapReplicas(r, [-1, 0, 1]));
-    expect(folded).toHaveLength(3);
-    for (const piece of folded) {
-      expect(isRepresentativeRing(piece)).toBe(true);
-    }
-  });
 });
 
-// --- Criterion 5: minimal seam-overlap wiring -------------------------------
-
-describe('ringsShareVertexAcrossSeam', () => {
-  it('detects a shared vertex when both rings already coincide (identity replica)', () => {
-    const a = ring([179, 10], [178, 11]);
-    const b = ring([179, 10], [-179, 12]);
-    expect(ringsShareVertexAcrossSeam(a, b)).toBe(true);
-  });
-
-  it('detects a vertex that only coincides after a ±360° world-turn (replicas are load-bearing)', () => {
-    // `a` crosses the seam, so it unwraps into continuous lons [179, 181]: its
-    // second vertex lives at +181 in continuous space. `b` stores that same point
-    // in representative form as -179. They coincide ONLY when b is shifted +1 turn
-    // (-179 + 360 = 181); with no shift there is no shared continuous vertex.
-    const a = ring([179, 10], [-179, 10]);
-    const b = ring([-179, 10]);
-    // Without the ±360° replicas the world-turn is invisible and they look apart.
-    expect(ringsShareVertexAcrossSeam(a, b, [0])).toBe(false);
-    // The +1 replica aligns them in the common continuous coordinate system.
-    expect(ringsShareVertexAcrossSeam(a, b, [-1, 0, 1])).toBe(true);
-  });
-
-  it('reports no overlap when no vertex coincides under any shift', () => {
-    const a = ring([10, 10], [20, 20]);
-    const b = ring([100, 30], [-100, 40]);
-    expect(ringsShareVertexAcrossSeam(a, b)).toBe(false);
-  });
-
+describe('LONGITUDE_PERIOD', () => {
   it('uses LONGITUDE_PERIOD = 360 as its single constant', () => {
     expect(LONGITUDE_PERIOD).toBe(360);
   });

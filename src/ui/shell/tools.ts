@@ -38,20 +38,6 @@ const ADD_MODE_TOOLS: readonly ToolId[] = [
   TOOL_ID.AddArea,
 ];
 
-/** The tools shown in 編集モード, in toolbar order. */
-const EDIT_MODE_TOOLS: readonly ToolId[] = [
-  TOOL_ID.EditSelect,
-  TOOL_ID.EditVertex,
-  TOOL_ID.EditMove,
-  TOOL_ID.EditKnife,
-  TOOL_ID.EditReparent,
-  TOOL_ID.EditMerge,
-  TOOL_ID.EditRing,
-  TOOL_ID.EditDrill,
-];
-
-const NO_TOOLS: readonly ToolId[] = [];
-
 // --- 道具は 1 段（増分 5b / 設計書 §C.3）------------------------------------------
 //
 // **裁定 1（2026-09-03）**: モードの 3 ボタンを廃し、鍵 1 個＋道具の 1 段にする。
@@ -201,32 +187,6 @@ export function toolPansFromEmptyPress(tool: ToolId | null): boolean {
  */
 export function toolPansFromFeaturePress(tool: ToolId | null): boolean {
   return isSelectTool(tool);
-}
-
-/**
- * The tools available for a mode (FR-75). View mode shows no editing tools
- * (it is the display-only permission state). The mapping is the single source
- * the toolbar reads from; adding a tool means editing only this table.
- */
-export function toolsForMode(mode: EditMode): readonly ToolId[] {
-  switch (mode) {
-    case EDIT_MODE.Add:
-      return ADD_MODE_TOOLS;
-    case EDIT_MODE.Edit:
-      return EDIT_MODE_TOOLS;
-    case EDIT_MODE.View:
-      return NO_TOOLS;
-    default: {
-      // Exhaustiveness: a new mode must extend this table (教訓 5.19).
-      const _never: never = mode;
-      return _never;
-    }
-  }
-}
-
-/** True if the tool belongs to the given mode's tool set. */
-export function toolBelongsToMode(tool: ToolId, mode: EditMode): boolean {
-  return toolsForMode(mode).includes(tool);
 }
 
 // --- 編集道具の日本語名（オプションバーの 112px の区画。設計書 §C.4）-------------

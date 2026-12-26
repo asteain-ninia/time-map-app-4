@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  hasVisibleText,
   stripInvisible,
   stripInvisibleThenTrim,
 } from './text';
@@ -29,14 +28,3 @@ describe('stripInvisibleThenTrim', () => {
   });
 });
 
-describe('hasVisibleText', () => {
-  it('is false when only invisible / whitespace remains', () => {
-    expect(hasVisibleText('​﻿')).toBe(false);
-    expect(hasVisibleText('   ')).toBe(false);
-    expect(hasVisibleText('')).toBe(false);
-  });
-
-  it('is true when a visible glyph survives', () => {
-    expect(hasVisibleText(' ​a ')).toBe(true);
-  });
-});

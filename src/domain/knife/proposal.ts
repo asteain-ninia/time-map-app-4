@@ -42,7 +42,7 @@ import {
 import type { TimePoint } from '../time/time-point';
 import type { FeatureId, RingId, VertexId, ShapeToolIdPorts } from '../ids';
 import { isAlternationValid, isWholeWorldOutline, minRingVertexCount, type Shape } from '../ring';
-import { containerKey, type SharedEdgeCutSpec, type VertexRemap } from '../shared-vertex';
+import { type VertexRemap } from '../shared-vertex';
 import { type Vertex } from '../vertex';
 import { REUSE_ALWAYS, seedFromGroups, type VertexReuseCheck, type VertexSeed } from '../vertex-reuse';
 import type { EdgeCutPoint, SplitResult, SplitSide } from './split-geometry';
@@ -350,95 +350,6 @@ function collectVertexIds(target: LeafFeature): ReadonlySet<VertexId> {
  */
 export function inheritorFeature(target: LeafFeature, proposal: SplitEditProposal): LeafFeature {
   return withLeafShape(target, proposal.inheritorShape);
-}
-
-// ---------------------------------------------------------------------------
-// U11 wiring — resolve共有辺途中切断点 → SharedEdgeCutSpec (FR-95, §実装方針6)
-// ---------------------------------------------------------------------------
-
-/**
- * Resolve a partner edge for a cut: given the primary edge's two endpoint vertex
- * ids, find the container key + edge-start index of ANOTHER container whose
- * consecutive pair cites the SAME two vertex ids (in either order) — i.e. the
- * 共有辺 (shared edge) on the partner feature. Returns undefined when no partner
- * shares the edge (the cut edge is not shared; no U11 insertion is needed).
- *
- * The container vertexId lists are supplied by the host from the U11 state (this
- * unit does not own that state — 過少共有 5.30). Pure.
- */
-export type EdgeContainerLists = ReadonlyMap<string, readonly VertexId[]>;
-
-interface PartnerEdge {
-  readonly containerKey: string;
-  readonly edgeStart: number;
-}
-
-/**
- * Whether a container key names a RING (`ring:<feature>:<ring>`, the key format of
- * {@link containerKey}). A split cuts an area, and an area's vertices are shared with
- * areas only (FR-30: 共有頂点を作れるのは面情報どうしと線情報どうしだけ), so only another
- * ring can be the partner of a cut edge; a line path never is.
- */
-function isRingContainerKey(key: string): boolean {
-  return key.startsWith('ring:');
-}
-
-function findPartnerEdge(
-  primaryKey: string,
-  startVid: VertexId,
-  endVid: VertexId,
-  containers: EdgeContainerLists,
-): PartnerEdge | undefined {
-  for (const [key, ids] of containers) {
-    if (key === primaryKey || !isRingContainerKey(key)) continue;
-    const n = ids.length;
-    // A closed ring has edges 0..n-1 (the n-1↔0 closing edge is real).
-    for (let i = 0; i < n; i += 1) {
-      const a = ids[i];
-      const b = ids[(i + 1) % n];
-      if (a === undefined || b === undefined) continue;
-      if ((a === startVid && b === endVid) || (a === endVid && b === startVid)) {
-        return { containerKey: key, edgeStart: i };
-      }
-    }
-  }
-  return undefined;
-}
-
-/**
- * Turn the proposal's共有辺途中切断点 into U11 {@link SharedEdgeCutSpec}s (FR-95 /
- * §実装方針6). For each cut, the primary container is the ring on the target leaf
- * (`ring:<featureId>:<ringId>`, matching U11's {@link containerKey}); the partner
- * edge is resolved from `containers` (the host's U11 container vertexId lists) by
- * matching the cut edge's two endpoint vertex ids. Cuts whose edge is NOT shared
- * (no partner) yield no spec — they need no共有相手 insertion. Both-side契約 is固定
- * by test (§5.34).
- */
-export function toSharedEdgeCutSpecs(
-  proposal: SplitEditProposal,
-  containers: EdgeContainerLists,
-): SharedEdgeCutSpec[] {
-  const specs: SharedEdgeCutSpec[] = [];
-  for (const cut of proposal.sharedEdgeCuts) {
-    const primaryKey = containerKey({
-      kind: 'ring',
-      featureId: cut.featureId,
-      ringId: cut.ringId,
-    });
-    const partner = findPartnerEdge(
-      primaryKey,
-      cut.edgeStartVertexId,
-      cut.edgeEndVertexId,
-      containers,
-    );
-    if (partner === undefined) continue; // edge not shared → no partner insertion.
-    specs.push({
-      primary: { containerKey: primaryKey, edgeStart: cut.edgeStartIndex },
-      partner,
-      cutCoordinate: cut.cutCoordinate,
-    });
-  }
-  return specs;
 }
 
 // ---------------------------------------------------------------------------
