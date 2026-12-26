@@ -37,6 +37,8 @@ import {
   useReportUndoPoint,
 } from '../shell/useToolReports';
 import { useTargetPromotion } from '../shell/useTargetPromotion';
+import { useControlKeyWatch } from '../shell/useControlKeyWatch';
+import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
 import type { EditProposal, ProcessResult } from '../../domain/consistency/index';
@@ -44,11 +46,13 @@ import type { FeatureId, ShapeToolIdPorts } from '../../domain/ids';
 import type { DrillEditProposal } from '../../domain/drill/index';
 import type { VertexReuseCheck } from '../../domain/vertex-reuse';
 import { timePointKey } from '../../domain/anchor-id';
+import { coerceGridSpacing } from '../../domain/basemap/grid';
 
 import { buildDrillPrimitives, type DrillStyle } from '../../render/drill-batch';
 import type { DrawPrimitive } from '../../render/map-renderer';
 import { type MapCameraInput, NOOP_MAP_CAMERA_INPUT } from '../map/index';
 
+import type { SnapSettings } from '../state/session';
 import type { SessionStore } from '../state/store';
 import { TOOL_ID } from '../shell/tools';
 import { useToolKeydown } from '../shell/useToolKeydown';
@@ -69,7 +73,8 @@ import { useAbsentTargetText, type DescribeAbsent } from '../shell/useAbsentTarg
 import { useLiveRevision } from '../shell/useLiveRevision';
 
 import { initialFieldsOf, type AddDraftPrompt, type AddDraftStore } from '../add/add-draft-store';
-import { ADD_STRINGS } from '../add/strings';
+import { SnapOptions } from '../add/SnapOptions';
+import { ADD_STRINGS, snapPreviewText } from '../add/strings';
 import { ADD_TOOL_KIND, type ParentCandidate } from '../../domain/add/index';
 
 import { DRILL_STRINGS } from './strings';
@@ -77,6 +82,7 @@ import {
   DRILL_FLOW,
   useDrillTool,
   type StartDrillProcess,
+  type UseDrillToolOptions,
 } from './useDrillTool';
 
 // --- Injected ports (the layer-crossing contracts; 教訓 5.33) ----------------
@@ -116,6 +122,12 @@ export interface DrillToolControllerProps<S> {
   readonly screenToWorld: ScreenToWorld;
   /** Feature id under a world point (host hit-test, individual leaf). */
   readonly featureAtPoint: FeatureAtPoint;
+  /** 配置する頂点の近くにある既存の頂点を引く口（［面を追加］と同じ `ui/add/snap-ports.ts`）。渡さなければ頂点へは吸着しない。 */
+  readonly resolveProximity?: UseDrillToolOptions<S>['resolveProximity'];
+  /** 地物の表示名（吸着の予告「「◯◯」の頂点に合わせます」に使う）。 */
+  readonly featureNameOf?: ((featureId: FeatureId) => string | null) | undefined;
+  /** 「吸着」の設定のパネルの開閉を伝える口（［面を追加］と同じ）。 */
+  readonly onSnapPopoverOpenChange?: ((open: boolean) => void) | undefined;
   /** The provisional drill render sink (U17). Defaults to a no-op. */
   readonly drawSink?: DrillDrawSink | undefined;
   /** Forward camera-only events (wheel + non-left pointer) to the live dispatcher. */
@@ -233,7 +245,10 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
     store.getState().setActiveTool(null);
   }, [unpromoteOwnTarget, store]);
 
+  const gridSpacing = coerceGridSpacing(useStore(store, (s) => s.projectSettings.gridSpacingDeg));
   const drill = useDrillTool<S>({
+    gridSpacing,
+    resolveProximity: props.resolveProximity,
     resolveFeature,
     resolveStore,
     anchorTime,
@@ -340,9 +355,12 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
   // (FR-45). An empty region yields [] so the overlay vanishes on reset (教訓 5.2).
   useEffect(() => {
     drawSink.drawDrill(
-      buildDrillPrimitives({ region: drill.region, preview: drill.preview }, style),
+      buildDrillPrimitives(
+        { region: drill.region, preview: drill.preview, previewSnap: drill.previewSnap?.coordinate ?? null },
+        style,
+      ),
     );
-  }, [drill.region, drill.preview, drawSink, style]);
+  }, [drill.region, drill.preview, drill.previewSnap, drawSink, style]);
 
   // N-13: 素性を入れている間に地図（幕）が押されたか（押されたら次の一手で理由を言う）。
   // 局面を離れたら忘れる（下の effect）。
@@ -653,20 +671,62 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
   // 最初から「分断線を引いている間だけ」出しており、追加の道具も同じ理由で素性入力中は
   // ［1 つ戻す］を出さない ―― ここだけ常時出ていた。確定が断られた段でも同じで、押すと断った理由が
   // 消える（B617）。
+  //
+  // 「吸着」の設定は［面を追加］と同じ店の設定・同じパネルである。設定を変えたら、その場で予告を捨てる（切ったのに
+  // 印が残ると「切ったのに効いている」と読める。教訓 5.5）。
+  const snapSettings = useStore(store, (s) => s.snapSettings);
+  const clearPreviewSnap = drill.clearPreviewSnap;
+  const setSnapSettings = useCallback(
+    (patch: Partial<SnapSettings>): void => {
+      store.getState().setSnapSettings(patch);
+      clearPreviewSnap();
+    },
+    [store, clearPreviewSnap],
+  );
+  const onSnapPopoverOpenChange = props.onSnapPopoverOpenChange;
   const drillExtras = useMemo(
     () =>
       drillEntering || drillRejected ? null : (
-        <button
-          type="button"
-          data-testid="drill-undo"
-          disabled={drill.region.length === 0}
-          onClick={() => drill.undoLastVertex()}
-        >
-          {DRILL_STRINGS.undoVertex}
-        </button>
+        <>
+          <button
+            type="button"
+            data-testid="drill-undo"
+            disabled={drill.region.length === 0}
+            onClick={() => drill.undoLastVertex()}
+          >
+            {DRILL_STRINGS.undoVertex}
+          </button>
+          <SnapOptions
+            settings={snapSettings}
+            onChange={setSnapSettings}
+            gridSnap={drill.gridSnap}
+            onGridSnapChange={drill.setGridSnap}
+            closeKey={TOOL_ID.EditDrill}
+            {...(onSnapPopoverOpenChange ? { onOpenChange: onSnapPopoverOpenChange } : {})}
+          />
+        </>
       ),
-    [drillEntering, drillRejected, drill.region, drill.undoLastVertex],
+    [
+      drillEntering,
+      drillRejected,
+      drill.region,
+      drill.undoLastVertex,
+      drill.gridSnap,
+      drill.setGridSnap,
+      snapSettings,
+      setSnapSettings,
+      onSnapPopoverOpenChange,
+    ],
   );
+  // 吸着の予告（「次の一手」欄）。断りの文があればそちらを出す（［面を追加］と同じ優先順）。
+  const previewSnap = drill.previewSnap;
+  const featureNameOf = props.featureNameOf;
+  const snapHint =
+    previewSnap === null
+      ? null
+      : previewSnap.used
+        ? ADD_STRINGS.snapAlreadyUsed
+        : snapPreviewText(featureNameOf?.(previewSnap.featureId) ?? null);
   // **帯へ押し込む条件は「店の真実（いま構えている道具）」と AND する**（手直し 3 回目）。
   // 道具の `flow` は自分の state なので、`activeTool` が外れてから畳まれるまで **1 コミット
   // 遅れる**。その 1 コミットのあいだに押し直すと、**降りたばかりの道具が次の持ち主の
@@ -687,7 +747,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
         ? mapLockedHint
           ? DRILL_STRINGS.mapLockedWhileNaming
           : DRILL_STRINGS.nextStepEnterProperties
-        : drill.guide),
+        : (snapHint ?? drill.guide)),
     commit: drillCommit,
     extras: drillExtras,
   });
@@ -722,8 +782,11 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
     targetName: drillTargetName,
   });
 
+  // 地図の上にある最後のカーソル。`Ctrl` だけを押し離ししたときに、同じ位置の予告を出し直す。
+  const lastPointerRef = useRef<{ clientX: number; clientY: number; ctrlKey: boolean } | null>(null);
+
   const onMapPointerDown = useCallback(
-    (e: { clientX: number; clientY: number; button?: number }) => {
+    (e: { clientX: number; clientY: number; button?: number; ctrlKey?: boolean }) => {
       if (e.button !== undefined && e.button !== 0) return;
       // N-13（増分 8B の手直し）: 素性を入れている最終段階では、幕（入力の橋）が地図の
       // クリックを受け止めるだけで何もしない ―― 背後の地物を選んだり動かしたりさせない。
@@ -733,15 +796,18 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
         return;
       }
       const world = screenToWorld(e.clientX, e.clientY);
-      drill.handleClick(world, featureAtPoint(world));
+      // `Ctrl` を押している間は既存の頂点への吸着を切る（［面を追加］と同じ。クリックのイベント自身から読む）。
+      drill.handleClick(world, featureAtPoint(world), e.ctrlKey === true);
     },
     [drill, drillEntering, screenToWorld, featureAtPoint],
   );
 
   const onMapPointerMove = useCallback(
-    (e: { clientX: number; clientY: number }) => {
+    (e: { clientX: number; clientY: number; ctrlKey?: boolean }) => {
       if (drillEntering) return;
-      drill.updatePreview(screenToWorld(e.clientX, e.clientY));
+      const ctrlKey = e.ctrlKey === true;
+      lastPointerRef.current = { clientX: e.clientX, clientY: e.clientY, ctrlKey };
+      drill.updatePreview(screenToWorld(e.clientX, e.clientY), ctrlKey);
     },
     [drill, drillEntering, screenToWorld],
   );
@@ -749,8 +815,21 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
   // **ポインタが地図を出たら、カーソルを追う仮の頂点と辺を消す**（B338。所有者の答え 2026-12-11 の問 23）。
   // 地図へ戻れば次の移動がまた出す。置いた頂点は残る。
   const onMapPointerLeave = useCallback(() => {
+    lastPointerRef.current = null;
     drill.clearPreview();
   }, [drill]);
+
+  // カーソルを動かさずに `Ctrl` を押し離ししたら、同じ位置の予告を出し直す。確認の画面が出ている間は待つ。
+  useControlKeyWatch(
+    drill.flow === DRILL_FLOW.DrawingRegion,
+    (ctrlKey) => {
+      const last = lastPointerRef.current;
+      if (last === null || last.ctrlKey === ctrlKey || drillGuard.pending !== null) return;
+      lastPointerRef.current = { ...last, ctrlKey };
+      drill.updatePreview(screenToWorld(last.clientX, last.clientY), ctrlKey);
+    },
+    onMapPointerLeave,
+  );
 
   // カメラの素通し（車輪と左以外のポインタ。左ボタンは道具の入力）。
   const {

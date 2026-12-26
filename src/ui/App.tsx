@@ -3425,6 +3425,9 @@ export function App(): JSX.Element {
               anchorTime={() => store.getState().currentTime}
               screenToWorld={screenToWorld}
               featureAtPoint={drillBootstrap.featureAtPoint}
+              resolveProximity={snapPorts.resolveProximity}
+              featureNameOf={snapPorts.featureNameOf}
+              onSnapPopoverOpenChange={popoverOpenChange('snap')}
               drawSink={drillDrawSink}
               mapCameraInput={mapCameraInput}
               addDraft={addDraftStore}

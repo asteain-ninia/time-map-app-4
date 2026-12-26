@@ -21,7 +21,7 @@
 import { type WorldCoordinate } from '../coordinate';
 import type { Feature, LeafFeature, NewFeatureProperties } from '../feature';
 import { FEATURE_KIND } from '../feature';
-import type { FeatureId, ShapeToolIdPorts } from '../ids';
+import type { FeatureId, ShapeToolIdPorts, VertexId } from '../ids';
 import { shapeCirclesWorld } from '../ring';
 import type { TimePoint } from '../time/time-point';
 import type { VertexStore } from '../vertex';
@@ -56,6 +56,8 @@ export interface DrillInput {
   readonly store: VertexStore;
   /** The designated region to carve (a closed ring of ≥3 vertices). */
   readonly region: readonly WorldCoordinate[];
+  /** 範囲の点が吸着した既存の頂点（FR-30）。2 つの形にその位置の頂点があれば、同じ頂点を引く。 */
+  readonly snappedVertexIds?: readonly VertexId[];
   /** 編集基準時刻 = 現在選択時刻 (FR-57); the anchor time the edit confirms at. */
   readonly editBaseTime: TimePoint;
   /** The new feature's initial properties (name / color / kindLabel). */
@@ -144,6 +146,7 @@ export function drillRegion(input: DrillInput): DrillResult {
     geometry: check,
     newProperties: input.newProperties,
     ids: input.ids,
+    ...(input.snappedVertexIds === undefined ? {} : { snappedVertexIds: input.snappedVertexIds }),
     ...(input.reusable === undefined ? {} : { reusable: input.reusable }),
   });
   if (proposal === undefined) {

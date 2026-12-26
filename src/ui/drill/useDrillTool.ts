@@ -29,7 +29,9 @@ import {
 } from '../../domain/consistency/index';
 import type { LeafFeature, NewFeatureProperties } from '../../domain/feature';
 import { FEATURE_KIND } from '../../domain/feature';
-import type { FeatureId, ShapeToolIdPorts } from '../../domain/ids';
+import type { FeatureId, ShapeToolIdPorts, VertexId } from '../../domain/ids';
+import { ADD_TOOL_KIND, resolveSnap, type AddToolKind } from '../../domain/add/index';
+import { DEFAULT_GRID_SPACING_DEG, type GridSpacingDeg } from '../../domain/basemap/grid';
 import type { VertexReuseCheck } from '../../domain/vertex-reuse';
 import {
   checkDrillable,
@@ -45,6 +47,7 @@ import {
 import { DRILL_STRINGS } from './strings';
 import { withReportHint } from '../strings';
 import { typedFieldsOf, type TypedFields } from '../add/add-draft-store';
+import type { AddProximityCandidate } from '../add/useAddTool';
 // 世界の外の断りは追加の道具と同じ文（画面の言い方を道具ごとに割らない。B143）。
 import { ADD_STRINGS, shapeRejectionMessage } from '../add/strings';
 import { isWorldLatitude } from '../../domain/geo/latitude';
@@ -76,6 +79,10 @@ export interface UseDrillToolOptions<S> {
    * id は使い回さない。`createVertexReuseCheck`。分割の道具と同じ）。省略時は常に使い回す。
    */
   readonly reusableVertex?: () => VertexReuseCheck;
+  /** グリッドへの吸着（FR-78）の間隔。［面を追加］と同じプロジェクトの設定から読む。省略すると既定の間隔。 */
+  readonly gridSpacing?: GridSpacingDeg | undefined;
+  /** FR-31: 許容の距離の中にある既存の頂点（無ければ null）。供給元は［面を追加］と同じ。省略すると頂点へは吸着しない。 */
+  readonly resolveProximity?: ((raw: WorldCoordinate, tool: AddToolKind) => AddProximityCandidate | null) | undefined;
   readonly startProcess: StartDrillProcess<S>;
   /** Commit handler (教訓 5.11): host swaps state + re-resolves selection. */
   readonly onCommitted: (result: ProcessResult<S>, snapshot: DrillEditProposal) => void;
@@ -117,6 +124,19 @@ export const DRILL_FLOW = {
 
 export type DrillFlow = (typeof DRILL_FLOW)[keyof typeof DRILL_FLOW];
 
+/** 配置した点。既存の頂点へ吸着した点は、その頂点の番号も持つ（確定すると同じ頂点を引く。FR-30）。 */
+interface RegionPoint {
+  readonly at: WorldCoordinate;
+  readonly snappedTo: VertexId | null;
+}
+
+/** 吸着の予告。`used` は、この範囲でもう使った頂点か（クリックすると断られる）。 */
+export interface DrillPreviewSnap {
+  readonly coordinate: WorldCoordinate;
+  readonly featureId: FeatureId;
+  readonly used: boolean;
+}
+
 export interface UseDrillToolState {
   readonly flow: DrillFlow;
   /** The chosen target末端 id (null while still選択中). */
@@ -125,6 +145,10 @@ export interface UseDrillToolState {
   readonly region: readonly WorldCoordinate[];
   /** The cursor-follow preview point (null when idle / no draft). */
   readonly preview: WorldCoordinate | null;
+  /** クリックすると吸着する既存の頂点（無ければ null）。 */
+  readonly previewSnap: DrillPreviewSnap | null;
+  /** グリッドへの吸着が入っているか。利用者の好みなので、範囲を捨てても保つ（輪郭の道具と同じ）。 */
+  readonly gridSnap: boolean;
   /** The per-state Japanese guide (FR-92). */
   readonly guide: string;
   /** A rejection / info message kept until a meaningful event (教訓 5.12). null = none. */
@@ -155,9 +179,12 @@ export interface UseDrillToolActions {
    * hit-test independent, so a vertex can sit in a hole void or outside the face
    * (the domain rejects an escaping region at save, not the click).
    */
-  handleClick(point: WorldCoordinate, featureIdAtPoint: FeatureId | null): void;
-  /** Update the cursor-follow preview (region draft). */
-  updatePreview(point: WorldCoordinate): void;
+  handleClick(point: WorldCoordinate, featureIdAtPoint: FeatureId | null, suppressSnap?: boolean): void;
+  /** Update the cursor-follow preview (region draft). `suppressSnap` は、既存の頂点への吸着を切るか（`Ctrl`）。 */
+  updatePreview(point: WorldCoordinate, suppressSnap?: boolean): void;
+  /** 吸着の予告だけを消す（吸着の設定を変えたとき）。 */
+  clearPreviewSnap(): void;
+  setGridSnap(gridSnap: boolean): void;
   /** ポインタが地図を出た: カーソルを追う仮の頂点と辺を消す（B338）。地図へ戻れば次の {@link updatePreview} がまた出す。 */
   clearPreview(): void;
   /** 最後の頂点を取り消す (FR-78). */
@@ -196,6 +223,8 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
     anchorTime,
     ids,
     reusableVertex,
+    gridSpacing = DEFAULT_GRID_SPACING_DEG,
+    resolveProximity,
     startProcess,
     onCommitted,
     onConflicts,
@@ -205,8 +234,11 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
 
   const [armed, setArmed] = useState(false);
   const [targetId, setTargetId] = useState<FeatureId | null>(null);
-  const [region, setRegion] = useState<readonly WorldCoordinate[]>([]);
+  const [placed, setPlaced] = useState<readonly RegionPoint[]>([]);
+  const region = useMemo(() => placed.map(({ at }) => at), [placed]);
   const [preview, setPreview] = useState<WorldCoordinate | null>(null);
+  const [previewSnap, setPreviewSnap] = useState<DrillPreviewSnap | null>(null);
+  const [gridSnap, setGridSnap] = useState(false);
   const [entering, setEntering] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [conflictPaused, setConflictPaused] = useState(false);
@@ -222,15 +254,23 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
   // the region draft, the preview, the message and any U13 outcome flag together;
   // `armed` (tool-active) is kept unless a full stop is requested (start / cancel /
   // resetForSwitch set it explicitly).
+  const clearPreview = useCallback(() => {
+    setPreview(null);
+    setPreviewSnap(null);
+  }, []);
+  const clearPreviewSnap = useCallback(() => {
+    setPreviewSnap(null);
+  }, []);
+
   const discard = useCallback(() => {
     setTargetId(null);
-    setRegion([]);
-    setPreview(null);
+    setPlaced([]);
+    clearPreview();
     setEntering(false);
     setMessage(null);
     setConflictPaused(false);
     setRejected(false);
-  }, []);
+  }, [clearPreview]);
 
   const start = useCallback(() => {
     setArmed(true);
@@ -256,10 +296,10 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
 
   /** 1 段目: くり抜く形の頂点列だけをまとめて捨て、対象は掴んだままにする。 */
   const discardRegion = useCallback(() => {
-    setRegion([]);
-    setPreview(null);
+    setPlaced([]);
+    clearPreview();
     setMessage(null);
-  }, []);
+  }, [clearPreview]);
 
   /**
    * 年の移動の［破棄する］（B112）。どの局面からでも、対象を掴んだまま空の形へ戻す。Escape の
@@ -267,12 +307,12 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
    * 居なければ、手放すのは宿主の見張りの持ち場。
    */
   const discardForTimeMove = useCallback(() => {
-    setRegion([]);
-    setPreview(null);
+    setPlaced([]);
+    clearPreview();
     setEntering(false);
     setRejected(false);
     setMessage(null);
-  }, []);
+  }, [clearPreview]);
 
   // 断られた理由の文は、直す手がかりなので残す。
   const resumeFromRejected = useCallback(() => {
@@ -298,8 +338,19 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
     [resolveFeature],
   );
 
+  /** その位置で配置すると吸着する既存の頂点（無ければ null）。予告と配置が同じこの 1 本で引く。対象の面自身の頂点も候補になる。 */
+  const snapCandidateAt = useCallback(
+    (point: WorldCoordinate, suppressSnap: boolean): AddProximityCandidate | null =>
+      suppressSnap ? null : (resolveProximity?.(point, ADD_TOOL_KIND.Face) ?? null),
+    [resolveProximity],
+  );
+  const usesVertex = useCallback(
+    (vertexId: VertexId): boolean => placed.some(({ snappedTo }) => snappedTo === vertexId),
+    [placed],
+  );
+
   const handleClick = useCallback(
-    (point: WorldCoordinate, featureIdAtPoint: FeatureId | null) => {
+    (point: WorldCoordinate, featureIdAtPoint: FeatureId | null, suppressSnap = false) => {
       if (!armed || entering) return;
       // A target末端 is chosen ⇒ this click adds a region vertex; else it picks the target.
       if (targetId !== null) {
@@ -309,14 +360,25 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
           discard();
           return;
         }
+        // 配置する座標は、［面を追加］と同じ優先順の 1 本で決める: 近くの既存の頂点（FR-31）→ グリッド（FR-78）→ クリックした座標。
+        const proximity = snapCandidateAt(point, suppressSnap);
+        // 同じ輪が同じ頂点を 2 回引く形は作らない（FR-32。［面を追加］と同じ断り）。
+        if (proximity !== null && usesVertex(proximity.vertexId)) {
+          setMessage(ADD_STRINGS.snapAlreadyUsed);
+          return;
+        }
+        const { coordinate } = resolveSnap({ raw: point, gridSnap, gridSpacing, proximity });
         // **世界の外には置かない**（B143）。北極の上・南極の下には場所が無い。輪郭の道具・追加の
-        // 道具と同じく、切り詰めずに押したときに断る。以前は黙って置き、保存のときに「対象の中に
-        // 収まっていない」と違う理由で断っていた。
-        if (!isWorldLatitude(point.lat)) {
+        // 道具と同じく、切り詰めずに押したときに断る。グリッドは緯度も寄せるので、寄せた後の座標で見る。
+        if (!isWorldLatitude(coordinate.lat)) {
           setMessage(ADD_STRINGS.outsideWorldRefused);
           return;
         }
-        setRegion((r) => [...r, placedShortWay(r.at(-1), point)]);
+        setPlaced((p) => [
+          ...p,
+          { at: placedShortWay(p.at(-1)?.at, coordinate), snappedTo: proximity?.vertexId ?? null },
+        ]);
+        clearPreviewSnap();
         setMessage(null);
         return;
       }
@@ -329,25 +391,31 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
       // Phase 1 (N725-2): the selection click picks the face and places NO vertex —
       // the region starts empty and every vertex is an explicit phase-2 click.
       setTargetId(featureIdAtPoint);
-      setRegion([]);
+      setPlaced([]);
       setMessage(null);
       onTargetSelected?.(featureIdAtPoint);
     },
-    [armed, entering, targetId, resolveTargetLeaf, discard, onTargetSelected],
+    [armed, entering, targetId, resolveTargetLeaf, discard, onTargetSelected, snapCandidateAt, usesVertex, gridSnap, gridSpacing, clearPreviewSnap],
   );
 
-  const updatePreview = useCallback((point: WorldCoordinate) => {
-    setPreview((p) => (p === point ? p : point));
-  }, []);
-
-  const clearPreview = useCallback(() => {
-    setPreview(null);
-  }, []);
+  const updatePreview = useCallback(
+    (point: WorldCoordinate, suppressSnap = false) => {
+      setPreview((p) => (p === point ? p : point));
+      const proximity = targetId === null ? null : snapCandidateAt(point, suppressSnap);
+      setPreviewSnap(
+        proximity === null
+          ? null
+          : { coordinate: proximity.coordinate, featureId: proximity.featureId, used: usesVertex(proximity.vertexId) },
+      );
+    },
+    [targetId, snapCandidateAt, usesVertex],
+  );
 
   const undoLastVertex = useCallback(() => {
-    setRegion((r) => r.slice(0, -1));
+    setPlaced((p) => p.slice(0, -1));
+    clearPreviewSnap();
     setMessage(null);
-  }, []);
+  }, [clearPreviewSnap]);
 
   // CONFIRM REGION trigger (教訓 5.7): advance to新地物プロパティ入力. The actual geometry
   // 妥当性検証 runs at `save` through drillRegion (教訓 5.26 確定前に同じサービスで検証),
@@ -365,9 +433,9 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
       }
     }
     setEntering(true);
-    setPreview(null);
+    clearPreview();
     setMessage(null);
-  }, [targetId, region, resolveFeature, resolveStore]);
+  }, [targetId, region, resolveFeature, resolveStore, clearPreview]);
 
   // SAVE trigger (教訓 5.7): assemble the新地物プロパティ, run the pure U27 command
   // (妥当性検証 + U06 差/積 + 新地物生成 + 上位領域初期継承), adapt the DrillEditProposal to
@@ -404,6 +472,7 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
         target: feature,
         store,
         region: continuousCorners(region),
+        snappedVertexIds: placed.flatMap(({ snappedTo }) => (snappedTo === null ? [] : [snappedTo])),
         editBaseTime: anchorTime(),
         newProperties,
         ids,
@@ -456,6 +525,7 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
       resolveFeature,
       resolveStore,
       region,
+      placed,
       anchorTime,
       ids,
       reusableVertex,
@@ -492,6 +562,8 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
     targetId,
     region,
     preview,
+    previewSnap,
+    gridSnap,
     guide,
     message,
     carriedFields,
@@ -501,6 +573,8 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
     handleClick,
     updatePreview,
     clearPreview,
+    clearPreviewSnap,
+    setGridSnap,
     undoLastVertex,
     confirmRegion,
     save,

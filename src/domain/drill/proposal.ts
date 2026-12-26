@@ -60,6 +60,25 @@ import type { CirclingDrillGeometry, DrillGeometry } from './drill-geometry';
 // ---------------------------------------------------------------------------
 
 /**
+ * 元の地物の頂点 `groups` に、範囲の点が吸着した既存の頂点を足す（元の地物が同じ位置に頂点を持たないときだけ）。吸着した
+ * 頂点も元の頂点と同じ判定で使い回すので、使い回せなければ、その頂点を引く隣の面も新しい頂点へ付け替わる。
+ */
+function withSnappedVertices(
+  groups: ReadonlyMap<string, readonly Vertex[]>,
+  snapped: readonly VertexId[],
+  store: VertexStore,
+): ReadonlyMap<string, readonly Vertex[]> {
+  const out = new Map(groups);
+  for (const id of snapped) {
+    const vertex = store.byId.get(id);
+    if (vertex === undefined) continue;
+    const key = pieceCoordKey(vertex.coordinate);
+    if (!out.has(key)) out.set(key, [vertex]);
+  }
+  return out;
+}
+
+/**
  * 穴あけの 2 つの形（穴のあいた元の地物・新しくできた地物）を組むときの種。
  *
  * - **元の地物だけが引く頂点**（新しくできた地物の形に出てこない座標。穴に触れない外周など）は、元の頂点の id と
@@ -207,6 +226,8 @@ export interface AssembleDrillInput {
   /** The new feature's initial properties (from U23's add入力フロー). */
   readonly newProperties: NewFeatureProperties;
   readonly ids: ShapeToolIdPorts;
+  /** 範囲の点が吸着した既存の頂点（{@link withSnappedVertices}）。 */
+  readonly snappedVertexIds?: readonly VertexId[];
   /**
    * 元の頂点を新しくできた地物が使い回してよいかの判定（`createVertexReuseCheck`。後ろの錨に出てくる id は使い
    * 回さない）。省略時は常に使い回す（後の錨が無い場面・テスト用）。
@@ -245,7 +266,8 @@ export function assembleDrillProposal(input: AssembleAnyDrillInput): DrillEditPr
   const onWorld = 'world' in geometry;
   const newPoints = 'world' in geometry ? pointsOf(geometry.world.newRegion) : geometry.newRegion.flat(2);
   const newKeys = new Set<string>(newPoints.map(pieceCoordKey));
-  const existing = buildDrillSeed(groups, newKeys, input.reusable ?? REUSE_ALWAYS);
+  const corners = withSnappedVertices(groups, input.snappedVertexIds ?? [], store);
+  const existing = buildDrillSeed(corners, newKeys, input.reusable ?? REUSE_ALWAYS);
   const pool = createVertexPool();
   const prior = priorRingsOf(target.shape, (id) => store.byId.get(id)?.coordinate);
   const [builtHoled, builtNew] = 'world' in geometry
@@ -262,7 +284,7 @@ export function assembleDrillProposal(input: AssembleAnyDrillInput): DrillEditPr
   // 新しくできた地物も引く元の頂点のうち、新しい id にしたものの対応（分割と同じ材料）。元の地物だけが引く
   // 頂点は id を変えないので、対応に入れない。
   const sharedOldIds: VertexId[] = [];
-  for (const [key, vertices] of groups) if (newKeys.has(key)) for (const v of vertices) sharedOldIds.push(v.id);
+  for (const [key, vertices] of corners) if (newKeys.has(key)) for (const v of vertices) sharedOldIds.push(v.id);
   const vertexRemap = buildRemap(store.byId, sharedOldIds, [builtHoled.byCoord, builtNew.byCoord]);
   const sharedEdgeCuts = geometry.edgeCuts.map((cut) => toSplitSharedEdgeCut(target.id, cut));
   const unshared = unsharedHoleVertex(builtHoled, builtNew, groups, sharedEdgeCuts, pool.vertices, onWorld);
