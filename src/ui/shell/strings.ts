@@ -459,7 +459,8 @@ export const OPTION_BAR_STRINGS = {
 export const DRAFT_DISCARD_STRINGS = {
   title: '未確定の変更を破棄しますか',
   /**
-   * 板の本文。`n` は打ちかけの頂点の数。
+   * 板の本文。`n` は打ちかけの頂点の数。`held` は、形を確定した後に失うものの文（下の `held`。B774）で、
+   * あるときは頂点の数の代わりに言う。
    *
    * **`n` が 0 のときは頂点の話をしない。** ナイフ・穴あけの素性入力のように、
    * 失われるのが「打った頂点」ではなく「打ちかけの入力」である局面があるためで、
@@ -468,9 +469,10 @@ export const DRAFT_DISCARD_STRINGS = {
   message: (
     n: number,
     reason: 'escape' | 'time' | 'select' | 'tool' | 'action' | 'lock',
+    held = '',
   ): string => {
     const head =
-      n > 0 ? `作成中の頂点が ${String(n)} 個あります。` : '入力中の内容があります。';
+      held !== '' ? held : n > 0 ? `作成中の頂点が ${String(n)} 個あります。` : '入力中の内容があります。';
     switch (reason) {
       case 'time':
         return `${head}表示中の年を変更すると破棄されます（配置した頂点は表示中の年のものです）。破棄しますか？`;
@@ -486,6 +488,13 @@ export const DRAFT_DISCARD_STRINGS = {
         return `${head}破棄しますか？`;
     }
   },
+  /** 形を確定した後に失うもの。`shape` は下の 4 つのどれか、`typed` は名前か種別を入力したか、`name` は入力した名前。 */
+  held: (shape: string, typed: boolean, name: string): string =>
+    `${shape}${typed ? `と、入力中の内容${name === '' ? '' : `（名前「${name}」）`}` : ''}があります。`,
+  heldShape: (n: number): string => `作成中の形（頂点 ${String(n)} 個）`,
+  heldPoint: '作成中の点',
+  heldCut: (n: number): string => `作成中の分断線（頂点 ${String(n)} 個）`,
+  heldRegion: (n: number): string => `くり抜く形（頂点 ${String(n)} 個）`,
   yes: '破棄する',
   no: '続ける',
   /** 捨てたことの報せ（状態行の「直前の結果」）。 */

@@ -110,7 +110,8 @@ describe('AddDraftStore の打ちかけの同一性（readReplacementFields）',
     expect(before).not.toBeNull();
     expect(store.readReplacementFields()).toBe(before);
 
-    store.fieldsChanged();
+    store.fieldsChanged(' ガンマ ');
+    expect(store.typedName()).toBe('ガンマ');
     const after = store.readReplacementFields();
     expect(after).not.toBeNull();
     expect(after).not.toBe(before);
