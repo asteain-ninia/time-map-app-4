@@ -27,7 +27,7 @@ import { quantizeCoordinate, QUANTIZE_SCALE, toCell } from '../geometry/quantize
 import { landsOverlap, RING_CONTAINMENT, ringContainment, toCellRing, type CellRing, type RingContainment } from '../geometry/ring-relation';
 import type { GeoMultiPolygon, GeoPolygon, GeoRing } from '../geometry/types';
 import { POLE_SIDE, type PoleSide, type Ring } from '../ring';
-import { developedCorners, isPole, POLE_LAT, shiftTurns } from './pole-corner';
+import { developedCorners, isPole, isPoleLineEdge, POLE_LAT, shiftTurns } from './pole-corner';
 
 export const WORLD_RING_KIND = { Ordinary: 'ordinary', Circling: 'circling' } as const;
 
@@ -525,7 +525,7 @@ export interface WorldPieceOutline {
 /** 普通の輪の、極の線に沿う辺を除いた輪郭線。 */
 function ordinaryCoast(ring: GeoRing): CoastLine[] {
   const n = ring.length;
-  const alongPole = (i: number): boolean => isPole(ring[i]!) && ring[i]!.lat === ring[(i + 1) % n]!.lat;
+  const alongPole = (i: number): boolean => isPoleLineEdge(ring[i]!, ring[(i + 1) % n]!);
   const first = ring.findIndex((_, i) => alongPole(i));
   if (first < 0) return [{ points: ring, closed: true }];
   const lines: WorldCoordinate[][] = [[]];

@@ -225,7 +225,7 @@ describe('下位領域の居る年が変わったときの、直轄領の作り�
   it.each([
     ['普通の面', face('A', box('a', 0, 60, 90, 80)), box('b', 0, 60, 50, 80), box('c', 50, 60, 90, 80), undefined],
     ['一周の面', parent, ring('b', [[0, 75], [120, 75], [-120, 75]]), CAP, 'north'],
-  ] as const)('%s: 直轄領の無い国で、下位領域の 1 つの開始年を後ろへ動かせる', (_, own, first, second, side) => {
+  ] as const)('%s: 直轄領の無い国で、下位領域の 1 つの開始年を新しい年へ動かせる', (_, own, first, second, side) => {
     const rest = side === undefined
       ? face('C', second, undefined, { parent: 'A' })
       : { points: [...CAP, ...first], feature: withLeafShape(leafOf('C', CAP.map(([v]) => v), { parent: 'A' }), createShape([
