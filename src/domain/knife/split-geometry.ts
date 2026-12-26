@@ -1705,9 +1705,9 @@ export function computeEdgeCuts(
 
 /**
  * {@link computeEdgeCuts} の、世界を一周する輪郭を持つ面の版。1〜2 点で一周する輪は半周以上の辺を持つので、辺の進み方を
- * 読んで比べる。その辺を割る点も片の頂点なので、切り口と同じに隣へ渡る。
+ * 読んで比べる。その辺を割る点も片の頂点なので、切り口と同じに隣へ渡る。穴あけも同じ 1 本を使う。
  */
-function computeCirclingEdgeCuts(
+export function computeCirclingEdgeCuts(
   target: LeafFeature,
   store: VertexStore,
   pieces: readonly WorldArea[],

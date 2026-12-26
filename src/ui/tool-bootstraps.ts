@@ -10,7 +10,6 @@ import {
   featuresAt,
   recordedFeaturesAt,
   verticesAt,
-  leafAtPoint,
   leafOrCirclingLeafAtPoint,
   leafTargetShapeAt,
 } from './live-lookup';
@@ -481,7 +480,7 @@ export function createDrillBootstrap(
   };
   // FR-113 (Codex F1): reject an FR-113-hidden leaf as a drill target (raw-leaf preserved).
   const featureAtPoint: FeatureAtPoint = (point): FeatureId | null => {
-    const leafId = leafAtPoint(getRoot(), getTime(), point);
+    const leafId = leafOrCirclingLeafAtPoint(getRoot(), getTime(), point);
     return leafId !== null && isVisibleTarget(leafId) ? leafId : null;
   };
 

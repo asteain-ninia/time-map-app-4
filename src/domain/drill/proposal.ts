@@ -39,6 +39,7 @@ import { priorRingsOf } from '../promotion/ring-identity';
 import {
   buildPieceShape,
   buildRemap,
+  buildWorldPieceShape,
   createVertexPool,
   groupVerticesByKey,
   pieceCoordKey,
@@ -50,7 +51,7 @@ import { isAlternationValid, type Shape } from '../ring';
 import type { VertexRemap } from '../shared-vertex';
 import { type Vertex, type VertexStore } from '../vertex';
 import { REUSE_ALWAYS, seedFromGroups, type VertexReuseCheck, type VertexSeed } from '../vertex-reuse';
-import { type DrillGeometry } from './drill-geometry';
+import type { CirclingDrillGeometry, DrillGeometry } from './drill-geometry';
 
 // ---------------------------------------------------------------------------
 // 形を組むときの種（元の頂点のどれを、id と体のまま使うか）
@@ -83,15 +84,16 @@ function buildDrillSeed(
   return { reuse, originals: groups };
 }
 
-/** 元の頂点の座標と、目盛り 1 つの内で同じ点か（{@link assertHoleSeamShared} の「元の頂点か」の判定）。 */
+/** 元の頂点の座標と、目盛り 1 つの内で同じ点か（{@link unsharedHoleVertex} の「元の頂点か」の判定）。 */
 const NEAR_ORIGINAL_DEG = 1.5 / QUANTIZE_SCALE;
 
 /**
  * **穴の縁を 2 つの地物が同じ頂点で引いていること**を確かめる（教訓 §5.94: 共有する点は 1 つの出どころから作り、
- * 突き合わせに失敗したら投げる）。2 つの形は別々の集合演算の結果を同じ頂点の表に通して組むので、同じ点の座標が
- * 目盛り 1 つでも食い違うと、黙って別々の頂点になる。投げれば、検査では落ち、本番では確定を断る。
+ * 突き合わせる）。2 つの形は別々の集合演算の結果を同じ頂点の表に通して組むので、同じ点の座標が目盛り 1 つでも
+ * 食い違うと、黙って別々の頂点になる。共有していない頂点があれば、その説明を返す。無ければ undefined。
  *
- * - 元の地物の形だけにある座標は、元の頂点（穴に触れない外周など）でなければならない。
+ * - 元の地物の形だけにある座標は、元の頂点（穴に触れない外周など）でなければならない。`cutsStayOnCoast`（世界を
+ *   一周する輪を持つ面）では、範囲が接した 1〜2 点の輪の、残った半周以上の辺を割る点も認める。
  * - 新しくできた地物の形だけにある座標は、元の外周・穴の上の点（元の頂点か、元の辺の途中の切り口）でなければ
  *   ならない（範囲の辺が元の外周に沿う所。そこには元の地物の境が残らない）。
  *
@@ -100,13 +102,14 @@ const NEAR_ORIGINAL_DEG = 1.5 / QUANTIZE_SCALE;
  * 元の頂点の鍵と隣の目盛りに分かれることがある。その頂点は穴の縁ではなく元の外周の点なので、断らない（形を
  * 組む側は、この頂点を今までどおり新しい頂点に作り直す）。
  */
-function assertHoleSeamShared(
+function unsharedHoleVertex(
   holed: BuiltPieceShape,
   made: BuiltPieceShape,
   groups: ReadonlyMap<string, readonly Vertex[]>,
   sharedEdgeCuts: readonly SplitSharedEdgeCut[],
   vertices: readonly Vertex[],
-): void {
+  cutsStayOnCoast: boolean,
+): string | undefined {
   const cutKeys = new Set(sharedEdgeCuts.map((cut) => pieceCoordKey(cut.cutCoordinate)));
   let bodies: Map<VertexId, Vertex> | undefined;
   const atOriginal = (key: string, id: VertexId): boolean => {
@@ -127,13 +130,14 @@ function assertHoleSeamShared(
     return false;
   };
   for (const [key, id] of holed.byCoord) {
-    if (made.byCoord.has(key) || atOriginal(key, id)) continue;
-    throw new Error(`drill: a hole vertex at ${key} is not shared with the new feature (B281)`);
+    if (made.byCoord.has(key) || atOriginal(key, id) || (cutsStayOnCoast && cutKeys.has(key))) continue;
+    return `a hole vertex at ${key} is not shared with the new feature`;
   }
   for (const [key, id] of made.byCoord) {
     if (holed.byCoord.has(key) || cutKeys.has(key) || atOriginal(key, id)) continue;
-    throw new Error(`drill: a new-feature vertex at ${key} is not shared with the drilled feature (B281)`);
+    return `a new-feature vertex at ${key} is not shared with the drilled feature`;
   }
+  return undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -196,6 +200,10 @@ export interface AssembleDrillInput {
   readonly reusable?: VertexReuseCheck;
 }
 
+type AssembleAnyDrillInput = Omit<AssembleDrillInput, 'geometry'> & {
+  readonly geometry: DrillGeometry | CirclingDrillGeometry;
+};
+
 /**
  * Assemble the {@link DrillEditProposal} (spec §成果物 主関数). The holed side rebuilds
  * the ORIGINAL feature's shape (same id / parent / attributes / anchors continue —
@@ -208,20 +216,36 @@ export interface AssembleDrillInput {
  * original's `parentId`. When the original is top-level (parentId absent), the new
  * feature is top-level too — we treat "親なし" as an explicit state (教訓5.18), never
  * a falsy short-circuit, so「最上位⇔親なし」(FR-39) holds for the new feature.
+ *
+ * 世界を一周する輪を持つ面では、計算の結果を記録に書けないか、穴の縁を共有できなければ undefined を返す（穴あけを断る）。
+ * 普通の面で共有できないのは作りの誤りなので、投げる。
  */
-export function assembleDrillProposal(input: AssembleDrillInput): DrillEditProposal {
+export function assembleDrillProposal(input: AssembleDrillInput): DrillEditProposal;
+export function assembleDrillProposal(input: AssembleAnyDrillInput): DrillEditProposal | undefined;
+export function assembleDrillProposal(input: AssembleAnyDrillInput): DrillEditProposal | undefined {
   const { target, store, geometry, newProperties, ids } = input;
 
   // 2 つの形を、1 つの頂点の表から組む（分割の片と同じ 1 本）。穴の縁の座標は、元の地物の穴リングでも新しく
   // できた地物の領土リングでも同じ頂点 id になる。元の地物を先に組む（穴に触れない外周の頂点は元の id のまま）。
   const groups = groupVerticesByKey(target, store.byId);
-  const newKeys = new Set<string>(geometry.newRegion.flat(2).map(pieceCoordKey));
+  const circling = 'world' in geometry;
+  const newPoints = 'world' in geometry
+    ? geometry.world.newRegion.flatMap(({ outer, holes }) => [outer, ...holes].flatMap(({ points }) => points))
+    : geometry.newRegion.flat(2);
+  const newKeys = new Set<string>(newPoints.map(pieceCoordKey));
   const existing = buildDrillSeed(groups, newKeys, input.reusable ?? REUSE_ALWAYS);
   const pool = createVertexPool();
-  const builtHoled = buildPieceShape(
-    geometry.holedOriginal, ids, pool, existing, priorRingsOf(target.shape, (id) => store.byId.get(id)?.coordinate),
-  );
-  const builtNew = buildPieceShape(geometry.newRegion, ids, pool, existing);
+  const prior = priorRingsOf(target.shape, (id) => store.byId.get(id)?.coordinate);
+  const [builtHoled, builtNew] = 'world' in geometry
+    ? [
+        buildWorldPieceShape(geometry.world.holedOriginal, ids, pool, existing, prior),
+        buildWorldPieceShape(geometry.world.newRegion, ids, pool, existing),
+      ]
+    : [
+        buildPieceShape(geometry.holedOriginal, ids, pool, existing, prior),
+        buildPieceShape(geometry.newRegion, ids, pool, existing),
+      ];
+  if (builtHoled === undefined || builtNew === undefined) return undefined;
 
   // 新しくできた地物も引く元の頂点のうち、新しい id にしたものの対応（分割と同じ材料）。元の地物だけが引く
   // 頂点は id を変えないので、対応に入れない。
@@ -229,7 +253,11 @@ export function assembleDrillProposal(input: AssembleDrillInput): DrillEditPropo
   for (const [key, vertices] of groups) if (newKeys.has(key)) for (const v of vertices) sharedOldIds.push(v.id);
   const vertexRemap = buildRemap(store.byId, sharedOldIds, [builtHoled.byCoord, builtNew.byCoord]);
   const sharedEdgeCuts = geometry.edgeCuts.map((cut) => toSplitSharedEdgeCut(target.id, cut));
-  assertHoleSeamShared(builtHoled, builtNew, groups, sharedEdgeCuts, pool.vertices);
+  const unshared = unsharedHoleVertex(builtHoled, builtNew, groups, sharedEdgeCuts, pool.vertices, circling);
+  if (unshared !== undefined) {
+    if (circling) return undefined;
+    throw new Error(`drill: ${unshared} (B281)`);
+  }
 
   // 上位領域の初期継承 (FR-45): the new feature's parent == the original's parent.
   // 記録の生の所属を写す（その年に上位領域が存在しなくても。B191 の計画の D8。

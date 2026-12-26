@@ -181,8 +181,12 @@ describe('まだ計算できない所は断る', () => {
     expect(executeSplit(slanted, store, line)).toBeUndefined();
   });
 
-  it('穴あけ', () => {
-    const drill = checkDrillable(north.feature, north.store, box(0, 70, 10, 80).map(([lon, lat]) => ({ lon, lat })));
+  it('穴あけは、極へ斜めの辺で触れる輪があるときだけ断る', () => {
+    const region = box(0, 70, 10, 80).map(([lon, lat]) => ({ lon, lat }));
+    expect(checkDrillable(north.feature, north.store, region).status).toBe('drillable-circling');
+    const isle = face('C', [[10, -70], [20, -70], [15, -90]]);
+    const slanted = withLeafShape(north.feature, createShape([...north.feature.shape.rings, ...isle.feature.shape.rings]));
+    const drill = checkDrillable(slanted, storeOf(north, isle), region);
     expect('reason' in drill && drill.reason).toBe(DRILL_REJECT.WorldCircling);
   });
 

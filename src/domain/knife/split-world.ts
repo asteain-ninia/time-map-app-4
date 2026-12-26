@@ -178,17 +178,20 @@ function divideManyPieces(
   return { ok: true, pieces: [left, right] };
 }
 
+/** 面 `area` を、普通の閉じた線の内側と外側（この順）に分ける。どちらかに土地が無ければ `NotDivided`。穴あけも使う。 */
+export function divideByLoop(area: WorldArea, points: readonly WorldCoordinate[]): WorldSplit {
+  const loop: WorldArea = [{ outer: ordinaryRing(points), holes: [] }];
+  const inside = combineWorldAreas(BOOLEAN_OP.Intersection, area, loop);
+  const outside = combineWorldAreas(BOOLEAN_OP.Difference, area, loop);
+  if (!inside.ok || !outside.ok) return failed(WORLD_SPLIT_FAILURE.Calculation);
+  if (inside.area.length === 0 || outside.area.length === 0) return failed(WORLD_SPLIT_FAILURE.NotDivided);
+  return { ok: true, pieces: [inside.area, outside.area] };
+}
+
 /** 面 `area` を分断線で分ける。`isLeft` は、点が開いた線を延ばした左側にあるか。 */
 export function divideCirclingFace(area: WorldArea, cut: WorldCut, isLeft: (p: WorldCoordinate) => boolean): WorldSplit {
   const { points, closed } = cut;
-  if (closed) {
-    const loop: WorldArea = [{ outer: ordinaryRing(points), holes: [] }];
-    const inside = combineWorldAreas(BOOLEAN_OP.Intersection, area, loop);
-    const outside = combineWorldAreas(BOOLEAN_OP.Difference, area, loop);
-    if (!inside.ok || !outside.ok) return failed(WORLD_SPLIT_FAILURE.Calculation);
-    if (inside.area.length === 0 || outside.area.length === 0) return failed(WORLD_SPLIT_FAILURE.NotDivided);
-    return { ok: true, pieces: [inside.area, outside.area] };
-  }
+  if (closed) return divideByLoop(area, points);
   if (points.some((p) => leavesMapOverLand(p, area))) return failed(WORLD_SPLIT_FAILURE.NotDivided);
   if (crossesItselfInside(points, area)) return failed(WORLD_SPLIT_FAILURE.SelfCrossing);
   const endsOutside = isOutside(points[0]!, area) && isOutside(points[points.length - 1]!, area);

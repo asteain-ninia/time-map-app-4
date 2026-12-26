@@ -9,7 +9,7 @@ import { createBasicAttributes } from '../../domain/attributes';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { createCoordinate } from '../../domain/coordinate';
 import { createGeoParams } from '../../domain/geo/geo-params';
-import { FEATURE_KIND, referencedVertexIds, withLeafShape, type LeafFeature } from '../../domain/feature';
+import type { LeafFeature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import {
   assembleSplitProposal,
@@ -23,51 +23,20 @@ import {
   SPLIT_REJECT,
   toEditProposal,
 } from '../../domain/knife/index';
-import { createHoleRing, createShape, createTerritoryRing, type PoleSide, type Ring } from '../../domain/ring';
-import { createVertexStore, getVertex, type Vertex } from '../../domain/vertex';
-import { resolveWorldArea, shapeAreaKm2 } from '../../domain/world-ring/recorded-shape';
-import { sameWorldLand, worldOverlapDeg2 } from '../../domain/world-ring/world-land';
-import type { WorldArea } from '../../domain/world-ring/world-ring';
+import { createVertexStore, getVertex } from '../../domain/vertex';
+import { shapeAreaKm2 } from '../../domain/world-ring/recorded-shape';
+import { sameWorldLand } from '../../domain/world-ring/world-land';
 
 import { createLiveKnifeBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
-import { F, Y, aggOf, hist, issues, leafOf, preSave, project, reopen, starts, verts } from '../fixtures-vanish-shape';
-import { featureByIdAt, featuresAt, verticesAt } from '../live-lookup';
+import { F, Y, aggOf, hist, issues, project, starts } from '../fixtures-vanish-shape';
+import {
+  box, circle, expectSound, face, idAt, kindsOf, landAt, N, oneYear, piecesAt, PLAIN, S, type Face, type Kinds, type LonLat, type RingSpec,
+} from '../fixtures-world-circling';
+import { featureByIdAt, verticesAt } from '../live-lookup';
 
-type LonLat = readonly [number, number];
 const EARTH = createGeoParams(40_000, 1 / 300);
-interface RingSpec {
-  readonly at: readonly LonLat[];
-  readonly side?: PoleSide;
-}
-interface Face {
-  readonly feature: LeafFeature;
-  readonly vertices: Vertex[];
-}
-/** 同じ場所の角は、どの面でも同じ頂点にする。 */
-const idOf = ([lon, lat]: LonLat): string => `v${String(lon)}/${String(lat)}`;
-/** 輪の 1 本目は外周で、`holes` は穴、`more` は飛び地。 */
-function face(id: string, outer: RingSpec, holes: readonly RingSpec[] = [], more: readonly RingSpec[] = [], opts: Parameters<typeof leafOf>[2] = {}): Face {
-  const ids = (ring: RingSpec) => ring.at.map((p) => asVertexId(idOf(p)));
-  const rings: Ring[] = [
-    createTerritoryRing(asRingId(`r-${id}`), ids(outer), undefined, outer.side),
-    ...holes.map((ring, i) => createHoleRing(asRingId(`h${String(i)}-${id}`), ids(ring), asRingId(`r-${id}`), ring.side)),
-    ...more.map((ring, i) => createTerritoryRing(asRingId(`e${String(i)}-${id}`), ids(ring), undefined, ring.side)),
-  ];
-  return {
-    feature: withLeafShape(leafOf(id, outer.at.map(idOf), opts), createShape(rings)),
-    vertices: verts([outer, ...holes, ...more].flatMap(({ at }) => at).map((p) => [idOf(p), p[0], p[1]] as const)),
-  };
-}
-const N = 'north', S = 'south';
-const circle = (lat: number, side: PoleSide): RingSpec => ({ at: [[0, lat], [120, lat], [-120, lat]], side });
-const box = (west: number, south: number, east: number, north: number): RingSpec =>
-  ({ at: [[west, south], [east, south], [east, north], [west, north]] });
-const oneYear = (f: Face) => hist(String(f.feature.id), [{ year: 1000, features: [f.feature], vertices: f.vertices }]);
-const landAt = (root: DomainRoot, id: string, year = 1000): WorldArea | undefined => {
-  const f = featureByIdAt(root, Y(year), F(id));
-  return f?.kind === FEATURE_KIND.Leaf ? resolveWorldArea(f.shape, verticesAt(root, Y(year))) : undefined;
-};
+
 const lineOf = (points: readonly LonLat[], closed = false) =>
   (closed ? createClosedKnifeLine : createOpenKnifeLine)(points.map(([lon, lat]) => createCoordinate(lon, lat)));
 
@@ -101,26 +70,6 @@ function split(...args: Parameters<typeof trySplit>): DomainRoot {
   if (result.status !== PROCESS_STATUS.Committed) throw new Error(JSON.stringify(result).slice(0, 400));
   return result.state;
 }
-const piecesAt = (root: DomainRoot, target: string, year = 1000): string[] =>
-  featuresAt(root, Y(year)).map((f) => String(f.id)).filter((id) => id === target || id.startsWith('NEW'));
-
-/** 片が重ならず、合わせると元の土地になり、記録に食い違いが無く、開き直しても同じである。 */
-function expectSound(root: DomainRoot, before: DomainRoot, target: string): void {
-  const lands = piecesAt(root, target).map((id) => landAt(root, id)!);
-  expect(sameWorldLand(lands.flat(), landAt(before, target)!)).toBe(true);
-  lands.forEach((a, i) => lands.slice(i + 1).forEach((b) => expect(worldOverlapDeg2(a, b)).toBeCloseTo(0, 6)));
-  for (const f of featuresAt(before, Y(1000))) {
-    if (String(f.id) !== target) expect(sameWorldLand(landAt(root, String(f.id))!, landAt(before, String(f.id))!)).toBe(true);
-  }
-  expect(issues(root)).toEqual([]);
-  expect(preSave(reopen(root))).toEqual([]);
-}
-/** 地物 `id` の輪の、場所ごとの頂点の番号。 */
-const idAt = (root: DomainRoot, id: string, [lon, lat]: LonLat, year = 1000): string | undefined => {
-  const store = verticesAt(root, Y(year));
-  return referencedVertexIds(featureByIdAt(root, Y(year), F(id))!).map((v) => getVertex(store, v)!)
-    .filter(({ coordinate }) => coordinate.lon === lon && coordinate.lat === lat).map((v) => String(v.id))[0];
-};
 
 describe('1〜2 点で一周する輪の辺を共有する、普通の面の分割（B660）', () => {
   const A = face('A', { at: [[0, 60], [100, 60]], side: N });
@@ -137,14 +86,6 @@ describe('1〜2 点で一周する輪の辺を共有する、普通の面の分�
   });
 });
 
-type Kinds = readonly (readonly (PoleSide | undefined)[])[];
-/** 片ごとの、輪が一周する側（普通の輪は undefined。後ろに並べる）。 */
-const kindsOf = (root: DomainRoot, target: string): Kinds =>
-  piecesAt(root, target).map((id) => {
-    const f = featureByIdAt(root, Y(1000), F(id));
-    return f?.kind === FEATURE_KIND.Leaf ? f.shape.rings.map((r) => r.circlingSide).sort() : [];
-  });
-const PLAIN = undefined;
 const CAP = circle(60, N);
 const BAY: readonly LonLat[] = [[10, 50], [10, 70], [30, 70], [30, 50]];
 const BAND = [circle(40, N), [circle(60, N)]] as const;

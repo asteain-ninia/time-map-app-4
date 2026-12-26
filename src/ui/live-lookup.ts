@@ -476,9 +476,8 @@ export function leafAtPoint(
 }
 
 /**
- * {@link leafAtPoint} と同じ答えに、世界を一周する輪郭を持つ面も加えたもの（分割と、穴・飛び地のツールの対象。FR-07）。
- * 平らな多角形で書けない面は `leafAtPoint` の索引に載らないので、ここで輪の種類ごとに内外を見る。`leafAtPoint` を使う
- * ほかのツール（穴あけ）は、一周する輪郭をまだ扱えない（技術方針 §6.27）。
+ * {@link leafAtPoint} と同じ答えに、世界を一周する輪郭を持つ面も加えたもの（分割・穴あけと、穴・飛び地のツールの対象。FR-07）。
+ * 平らな多角形で書けない面は `leafAtPoint` の索引に載らないので、ここで輪の種類ごとに内外を見る（技術方針 §6.27）。
  */
 export function leafOrCirclingLeafAtPoint(
   root: DomainProject,

@@ -1,0 +1,78 @@
+// 世界を一周する輪郭を持つ面情報を、分割・穴あけで 2 つ以上の地物に分ける検査の部品（技術方針 §6.27）。
+import { expect } from 'vitest';
+
+import { FEATURE_KIND, referencedVertexIds, withLeafShape, type LeafFeature } from '../domain/feature';
+import { asRingId, asVertexId } from '../domain/ids';
+import { createHoleRing, createShape, createTerritoryRing, type PoleSide, type Ring } from '../domain/ring';
+import { getVertex, type Vertex } from '../domain/vertex';
+import { resolveWorldArea } from '../domain/world-ring/recorded-shape';
+import { sameWorldLand, worldOverlapDeg2 } from '../domain/world-ring/world-land';
+import type { WorldArea } from '../domain/world-ring/world-ring';
+
+import type { DomainRoot } from './consistency-context';
+import { F, Y, hist, issues, leafOf, preSave, reopen, verts } from './fixtures-vanish-shape';
+import { featureByIdAt, featuresAt, verticesAt } from './live-lookup';
+
+export type LonLat = readonly [number, number];
+export interface RingSpec {
+  readonly at: readonly LonLat[];
+  readonly side?: PoleSide;
+}
+export interface Face {
+  readonly feature: LeafFeature;
+  readonly vertices: Vertex[];
+}
+/** 同じ場所の角は、どの面でも同じ頂点にする。 */
+const idOf = ([lon, lat]: LonLat): string => `v${String(lon)}/${String(lat)}`;
+/** 輪の 1 本目は外周で、`holes` は穴、`more` は飛び地。 */
+export function face(id: string, outer: RingSpec, holes: readonly RingSpec[] = [], more: readonly RingSpec[] = [], opts: Parameters<typeof leafOf>[2] = {}): Face {
+  const ids = (ring: RingSpec) => ring.at.map((p) => asVertexId(idOf(p)));
+  const rings: Ring[] = [
+    createTerritoryRing(asRingId(`r-${id}`), ids(outer), undefined, outer.side),
+    ...holes.map((ring, i) => createHoleRing(asRingId(`h${String(i)}-${id}`), ids(ring), asRingId(`r-${id}`), ring.side)),
+    ...more.map((ring, i) => createTerritoryRing(asRingId(`e${String(i)}-${id}`), ids(ring), undefined, ring.side)),
+  ];
+  return {
+    feature: withLeafShape(leafOf(id, outer.at.map(idOf), opts), createShape(rings)),
+    vertices: verts([outer, ...holes, ...more].flatMap(({ at }) => at).map((p) => [idOf(p), p[0], p[1]] as const)),
+  };
+}
+export const N = 'north', S = 'south';
+export const circle = (lat: number, side: PoleSide): RingSpec => ({ at: [[0, lat], [120, lat], [-120, lat]], side });
+export const box = (west: number, south: number, east: number, north: number): RingSpec =>
+  ({ at: [[west, south], [east, south], [east, north], [west, north]] });
+export const oneYear = (f: Face) => hist(String(f.feature.id), [{ year: 1000, features: [f.feature], vertices: f.vertices }]);
+export const landAt = (root: DomainRoot, id: string, year = 1000): WorldArea | undefined => {
+  const f = featureByIdAt(root, Y(year), F(id));
+  return f?.kind === FEATURE_KIND.Leaf ? resolveWorldArea(f.shape, verticesAt(root, Y(year))) : undefined;
+};
+
+export const piecesAt = (root: DomainRoot, target: string, year = 1000): string[] =>
+  featuresAt(root, Y(year)).map((f) => String(f.id)).filter((id) => id === target || id.startsWith('NEW'));
+
+/** 片が重ならず、合わせると元の土地になり、記録に食い違いが無く、開き直しても同じである。 */
+export function expectSound(root: DomainRoot, before: DomainRoot, target: string): void {
+  const lands = piecesAt(root, target).map((id) => landAt(root, id)!);
+  expect(sameWorldLand(lands.flat(), landAt(before, target)!)).toBe(true);
+  lands.forEach((a, i) => lands.slice(i + 1).forEach((b) => expect(worldOverlapDeg2(a, b)).toBeCloseTo(0, 6)));
+  for (const f of featuresAt(before, Y(1000))) {
+    if (String(f.id) !== target) expect(sameWorldLand(landAt(root, String(f.id))!, landAt(before, String(f.id))!)).toBe(true);
+  }
+  expect(issues(root)).toEqual([]);
+  expect(preSave(reopen(root))).toEqual([]);
+}
+/** 地物 `id` の輪の、場所ごとの頂点の番号。 */
+export const idAt = (root: DomainRoot, id: string, [lon, lat]: LonLat, year = 1000): string | undefined => {
+  const store = verticesAt(root, Y(year));
+  return referencedVertexIds(featureByIdAt(root, Y(year), F(id))!).map((v) => getVertex(store, v)!)
+    .filter(({ coordinate }) => coordinate.lon === lon && coordinate.lat === lat).map((v) => String(v.id))[0];
+};
+
+export type Kinds = readonly (readonly (PoleSide | undefined)[])[];
+/** 片ごとの、輪が一周する側（普通の輪は undefined。後ろに並べる）。 */
+export const kindsOf = (root: DomainRoot, target: string): Kinds =>
+  piecesAt(root, target).map((id) => {
+    const f = featureByIdAt(root, Y(1000), F(id));
+    return f?.kind === FEATURE_KIND.Leaf ? f.shape.rings.map((r) => r.circlingSide).sort() : [];
+  });
+export const PLAIN = undefined;
