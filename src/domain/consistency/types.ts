@@ -267,7 +267,7 @@ export type SpatialCheckResult = readonly Conflict[];
 /** 現在の計算の段。件数はその段で実際に数えられる単位だけを持つ（全体の進捗率ではない）。 */
 export type ProcessProgress =
   | { readonly stage: 'prepare' | 'time' | 'constraints' | 'final-check' | 'command' }
-  | { readonly stage: 'detect'; readonly slice?: { readonly current: number; readonly total: number }; readonly part?: 'scope' | 'shapes' | 'overlaps' | 'compare' }
+  | { readonly stage: 'detect'; readonly slice?: { readonly current: number; readonly total: number }; readonly part?: 'scope' | 'shapes' | 'overlaps' | 'compare'; readonly pairs?: { readonly current: number; readonly total: number } }
   | { readonly stage: 'trim'; readonly round: number; readonly current: number; readonly total: number };
 
 export type ProcessSteps<T> = Generator<ProcessProgress, T, void>;
