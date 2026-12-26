@@ -91,3 +91,30 @@ test('B598: 狭い窓でも、状態行のカーソルの緯度と経度が最�
     await app.close();
   }
 });
+
+test('B944: 歴史の錨の行は、年が長くても「編集対象」の札が最後まで読める', async () => {
+  const { app, page } = await launchApp();
+  try {
+    await openLongYears(page);
+    await jumpToYear(page, -12000);
+    await selectA(page);
+    await openPropertySection(page, 'anchor-section');
+    const badge = page.getByTestId('anchor-edit-badge');
+    await badge.scrollIntoViewIfNeeded();
+    const row = await badge.evaluate((el) => {
+      const button = el.closest('button')!;
+      const end = button.querySelector<HTMLElement>('.anchor-list__end')!;
+      return {
+        // 行の内側の余白（6px）を残して収まる。はみ出した分は行の端で切られる。
+        rest: button.getBoundingClientRect().right - el.getBoundingClientRect().right,
+        endTitle: end.title,
+        endText: end.textContent,
+      };
+    });
+    expect(row.rest).toBeGreaterThanOrEqual(6);
+    // 省略される終わりの年は、吹き出しで全部読める。
+    expect(row.endTitle).toBe(row.endText);
+  } finally {
+    await app.close();
+  }
+});

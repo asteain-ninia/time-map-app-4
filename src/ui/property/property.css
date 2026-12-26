@@ -527,9 +527,9 @@
 }
 
 /* 差分の文（「名前が変わった: A → B」）。行を押し広げないよう min-width: 0 を忘れない
- * （教訓 5.50）。 */
+ * （教訓 5.50）。行が足りないときは、終わりの年より先にこの文を縮める。 */
 .anchor-list__diff {
-  flex: 1 1 auto;
+  flex: 1 1000000 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -537,8 +537,13 @@
   color: var(--c-text-muted);
 }
 
+/* 終わりの年。年が長くて行に入りきらないときだけ省略し、開始の年と「編集対象」の札は縮めない（B944）。 */
 .anchor-list__end {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--c-text-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -553,6 +558,7 @@
 }
 
 .anchor-list__time {
+  flex: none;
   font-variant-numeric: tabular-nums;
 }
 
@@ -561,6 +567,7 @@
 }
 
 .anchor-list__badge {
+  flex: none;
   margin-left: auto;
   font-size: var(--font-size-small);
   color: var(--c-accent-text);
