@@ -19,7 +19,7 @@ import { cutEmptiedParents } from '../domain/editing/parent-settle';
 import { withoutOwnerlessHistory } from '../domain/editing/ownerless-history';
 import { scrubReferencesToVanished } from '../domain/affiliation/vanished-references';
 import { sameRecordedShape } from '../domain/shape-record';
-import { featureByIdAt, featuresAt, verticesAt } from './live-lookup';
+import { featureByIdAt, featuresAt, vertexBodiesAt, verticesAt, verticesOfAt } from './live-lookup';
 import { detectTerminalOverlaps, worldTerminal, type TerminalShape } from '../domain/spatial/index';
 import { alignMultiPolygon, anchorLonToRef, referenceLonForMultiPolygon, samePointAcrossSeam } from '../domain/geo/seam';
 import { createCoordinate, type WorldCoordinate } from '../domain/coordinate';
@@ -336,7 +336,6 @@ export function applyResolutionAt(
     if (nextVertexId === undefined || nextRingId === undefined) return undefined;
     const adjustId = resolution.adjustFeatureId;
     const features = featuresAt(state, time);
-    const vertices = verticesAt(state, time);
     // Index the effective-feature list ONCE into a Map for O(1) lookups: this
     // closure is invoked up to maxRounds × #conflicts times in the convergence
     // loop (orchestrator U06), and the previous two Array.find scans were each
@@ -351,6 +350,8 @@ export function applyResolutionAt(
     if (adjust === undefined) return state;
     if (priority === undefined) return optional ? state : undefined;
     if (adjust.kind !== 'leaf' || priority.kind !== 'leaf') return optional ? state : undefined;
+    const directDomains = enclosingDirectDomains(byId, adjustId);
+    const vertices = verticesOfAt(state, time, [adjust, priority, ...directDomains]);
 
     const adjustArea = landOfShape(adjust.shape, vertices);
     const priorityArea = landOfShape(priority.shape, vertices);
@@ -432,7 +433,7 @@ export function applyResolutionAt(
     const candidates = [
       referencedVertexBodies(priority, vertices).filter((v) => !parting.has(v.id)),
       referencedVertexBodies(adjust, vertices),
-      ...enclosingDirectDomains(byId, adjustId).map((dd) => referencedVertexBodies(dd, vertices)),
+      ...directDomains.map((dd) => referencedVertexBodies(dd, vertices)),
     ];
     const prior = priorRingsOf(adjust.shape, vertices.byId);
     yield;
@@ -547,7 +548,7 @@ export function applyResolutionAt(
           const beforePriorityIds = new Set(referencedVertexIds(beforePriority));
           const beforeAdjustIds = new Set(referencedVertexIds(beforeAdjust));
           const afterPriorityIds = new Set(referencedVertexIds(afterPriority));
-          const store = verticesAt(shared, time);
+          const store = verticesOfAt(shared, time, [afterAdjust]);
           // B282: 前から優先面にあった一直線の中点を削った面にも戻したときに限る。
           // 元から曲がった角の後追いは、所有者が選んだ従来の記録を維持する。
           for (const ring of afterAdjust.shape.rings) {
@@ -816,7 +817,9 @@ function* coveredTogetherAt(
 ): Generator<void, boolean | typeof NOT_JUDGED, void> {
   const adjust = featureByIdAt(state, time, adjustId);
   if (adjust?.kind !== 'leaf') return NOT_JUDGED;
-  const vertices = verticesAt(state, time);
+  const vertices = verticesOfAt(state, time, [
+    adjust, ...together.rows.flatMap(({ resolution }) => featureByIdAt(state, time, resolution.priorityFeatureId) ?? []),
+  ]);
   const area = landOfShape(adjust.shape, vertices);
   if (area === undefined) return NOT_JUDGED;
   const meets = (rest: Land, id: FeatureId, kept: Land): boolean => landsMeet(adjustId, rest, id, kept);
@@ -976,10 +979,9 @@ function settleCoveredBorders(
   const keptIds = new Set(together.rows.map((row) => row.resolution.priorityFeatureId));
   let work = cut;
   for (const time of years) {
-    const store = verticesAt(work, time);
     const corners = [...keptIds].flatMap((id) => {
       const kept = featureByIdAt(work, time, id);
-      return kept?.kind === 'leaf' ? referencedVertexBodies(kept, store) : [];
+      return kept?.kind === 'leaf' ? referencedVertexBodies(kept, verticesOfAt(work, time, [kept])) : [];
     });
     work = shareCutBorderCorners(before, work, adjustId, keptIds, time, corners);
     for (const id of keptIds) work = dropReleasedDirectDomainVertices(before, work, adjustId, id, time, calendar);
@@ -1418,7 +1420,7 @@ function shareTrimmedCorners(
   const initial = featureByIdAt(trimmed, time, adjustId);
   const other = featureByIdAt(trimmed, time, priorityId);
   if (old?.kind !== 'leaf' || initial?.kind !== 'leaf' || other?.kind !== 'leaf') return trimmed;
-  const oldStore = verticesAt(before, time), initialStore = verticesAt(trimmed, time);
+  const oldStore = verticesOfAt(before, time, [old]), initialStore = verticesOfAt(trimmed, time, [initial, other]);
   const oldLand = landOfShape(old.shape, oldStore);
   if (oldLand === undefined) return trimmed;
   const ref = oldLand.kind === 'planar' ? referenceLonForMultiPolygon(oldLand.shape) : 0;
@@ -1512,7 +1514,7 @@ function shareTrimmedCorners(
   const breaksDifference=(before:DomainRoot,after:DomainRoot,edge:{startVertexId:VertexId;endVertexId:VertexId}):boolean=>{
     const shapeOf=(root:DomainRoot,id:FeatureId)=>{
       const feature=featureByIdAt(root,time,id);
-      return feature?.kind==='leaf'?shapeAndBoxOf(feature,verticesAt(root,time)):undefined;
+      return feature?.kind==='leaf'?shapeAndBoxOf(feature,verticesOfAt(root,time,[feature])):undefined;
     };
     const priorityBeforeEntry=shapeOf(before,priorityId);
     const priorityAfterEntry=shapeOf(after,priorityId);
@@ -1521,7 +1523,7 @@ function shareTrimmedCorners(
     // 重なっている面の判定は角を入れる前の優先面で行う（先読み審査・止める指摘3）。
     // 入れた後の面で調べると、共通部分を計算できない組が「重なり無し」になり、
     // 守るべき面が試行から外れて、続く削りが断られる形が残る。
-    const beforeStore=verticesAt(before,time);
+    const beforeStore=vertexBodiesAt(before,time,[edge.startVertexId,edge.endVertexId]);
     const start=getVertex(beforeStore,edge.startVertexId),end=getVertex(beforeStore,edge.endVertexId);
     if(priorityBefore===undefined||priorityAfter===undefined||start===undefined||end===undefined)return false;
     firstPriorityShape??=priorityBefore;
@@ -1598,8 +1600,8 @@ function insertCornersIntoEdgesOf(
   for (;;) {
     const target = featureByIdAt(work, time, targetId);
     if (target?.kind !== 'leaf') return work;
-    const store = verticesAt(work, time);
     const cited = new Set(referencedVertexIds(target));
+    const store = vertexBodiesAt(work, time, [...cited, ...corners]);
     let found: { start: VertexId; end: VertexId; way: EdgeWay | undefined; vertices: Vertex[] } | undefined;
     search: for (const id of corners) {
       if (cited.has(id) || tried.has(id)) continue;
@@ -1656,7 +1658,7 @@ function newCornersOf(before: DomainRoot, trimmed: DomainRoot, adjustId: Feature
   const now = featureByIdAt(trimmed, time, adjustId);
   if (old?.kind !== 'leaf' || now?.kind !== 'leaf') return [];
   const oldIds = new Set(referencedVertexIds(old));
-  return referencedVertexBodies(now, verticesAt(trimmed, time)).filter((v) => !oldIds.has(v.id));
+  return referencedVertexBodies(now, verticesOfAt(trimmed, time, [now])).filter((v) => !oldIds.has(v.id));
 }
 
 /**
@@ -1695,7 +1697,7 @@ function shareCutBorderCorners(
   if (old?.kind !== 'leaf' || corners.length === 0) return trimmed;
   // 削る前の辺ごとに、その途中に乗る切り口を集める。頂点の多い面を遅くしないよう、切り口の緯度の幅に掛からない辺は
   // 先に落とす（緯度は周をまたがない）。
-  const oldStore = verticesAt(before, time);
+  const oldStore = verticesOfAt(before, time, [old]);
   const south = Math.min(...corners.map((c) => c.coordinate.lat)) - OFF_RINGS_LAT_SLACK;
   const north = Math.max(...corners.map((c) => c.coordinate.lat)) + OFF_RINGS_LAT_SLACK;
   const cuts: { a: Vertex; b: Vertex; way: EdgeWay | undefined; corners: Vertex[] }[] = [];
