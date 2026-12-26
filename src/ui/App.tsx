@@ -304,6 +304,7 @@ import { createDraftVanishGuard } from './property/draft-vanish-guard';
 import { useViewCommands } from './shell/useViewCommands';
 import { setShellLocked } from './shell/useShell';
 import { useFocusCamera } from './map/useFocusCamera';
+import { useMapDisplayCommands } from './map/useMapDisplayCommands';
 import {
   AppConfirmDialogs,
   type PendingFeatureDelete,
@@ -2821,6 +2822,13 @@ export function App(): JSX.Element {
     announceResult,
     addDrawing,
     toolHoldsDraftRef,
+  });
+  useMapDisplayCommands({
+    registry,
+    store,
+    statusMessages: statusMessageStore,
+    fitCameraToFeatureRef,
+    focusCameraOnSelection,
   });
 
   // HB-3 ROOT FIX — mount the three sidebar sections (プロパティ / 地物一覧 / イベント

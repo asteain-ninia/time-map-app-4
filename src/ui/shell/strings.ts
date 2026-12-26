@@ -267,6 +267,10 @@ export const MENU_ITEM_LABELS = {
   'view.zoomIn': '拡大',
   'view.zoomOut': '縮小',
   'view.fitAll': '全体表示',
+  'view.fitSelection': '選択中の地物を中央に表示',
+  'view.toggleGrid': 'グリッド表示切替',
+  'view.depthDown': '深さを下げる',
+  'view.depthUp': '深さを上げる',
   // 時間の 11 コマンド（増分 6 / 設計書 §I.2 の「時間」の群）。
   'time.stepBack1': '1年前へ',
   'time.stepForward1': '1年後へ',
@@ -664,6 +668,10 @@ export const TOOLTIPS: Readonly<Record<string, string>> = {
   'view.zoomIn': '地図を拡大します',
   'view.zoomOut': '地図を縮小します',
   'view.fitAll': '表示中の年に存在するすべての地物が収まる範囲を表示します',
+  'view.fitSelection': '選択中の地物の全体が収まる範囲を表示します',
+  'view.toggleGrid': 'グリッドの表示を切り替えます（保存される設定は変更されません）',
+  'view.depthDown': '個別に表示する階層を 1 つ減らし、それより下位は上位領域にまとめて表示します',
+  'view.depthUp': '個別に表示する階層を 1 つ増やし、より下位の領域まで表示します',
   // 時間の 11 コマンド（増分 6）。**ラベルの写しにしない** ―― 何が起きるかを言う。
   'time.stepBack1': '表示中の年を 1 年前へ移動します',
   'time.stepForward1': '表示中の年を 1 年後へ移動します',

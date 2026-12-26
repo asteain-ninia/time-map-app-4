@@ -6,9 +6,7 @@ import { resolveFocusTarget } from './focus-target';
 import { createSessionStore } from '../state/store';
 import { featuresAt } from '../live-lookup';
 import { GlobalDepthControl } from './index';
-import { buildForest } from '../../domain/hierarchy/forest';
-import { maxDerivedDepth } from '../../domain/hierarchy/depth';
-import { FEATURE_KIND } from '../../domain/feature';
+import { maxDepthOf } from './depth-limit';
 import type { DomainRoot } from '../consistency-context';
 
 /**
@@ -27,7 +25,7 @@ import type { DomainRoot } from '../consistency-context';
  * 変更しない。
  *
  * スライダーの上限は、現在の歴上点で有効な面情報から成る実際の階層構造に対する最大の導出可能な深度
- * （U08 の maxDerivedDepth）である。したがって実際の階層が上限に反映される。
+ * （{@link maxDepthOf}）である。したがって実際の階層が上限に反映される。
  * 個別フォーカスは現在の選択中地物を対象とする（FR-43「選択中地物」）。
  */
 export function GlobalDepthPanel(props: {
@@ -42,12 +40,10 @@ export function GlobalDepthPanel(props: {
   // スライダーの上限。現在の歴上点における実際の面情報の階層から導出できる最大の深度（FR-42 /
   // FR-38）。`(domain, currentTime)` をキーにキャッシュする。
   // 構造や時間の変更では再導出されるが、深度やフォーカスだけの変更では再導出されない（教訓 5.3）。
-  const maxDepth = useMemo(() => {
-    const areas = featuresAt(domain, currentTime).filter(
-      (f) => f.kind === FEATURE_KIND.Leaf || f.kind === FEATURE_KIND.Aggregate,
-    );
-    return maxDerivedDepth(buildForest(areas));
-  }, [domain, currentTime]);
+  const maxDepth = useMemo(
+    () => maxDepthOf(featuresAt(domain, currentTime)),
+    [domain, currentTime],
+  );
 
   // The focus target's short label (name→id fallback), or null when nothing is selected.
   const focusTarget = useMemo(
