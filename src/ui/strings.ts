@@ -36,9 +36,9 @@ export const RING_HIERARCHY_GATE_STRINGS = {
     `この頂点を削除すると${phrase}ため、削除できません${where}。頂点は削除されていません。`,
   refusedDeleteMany: (phrase: string, where: string): string =>
     `選択した頂点を削除すると${phrase}ため、削除できません${where}。頂点は削除されていません。`,
-  /** 極に触れる角を読めないとき。どの操作でも、間に頂点を置けば確定できる。 */
-  refusedPoleCorner: (phrase: string, where: string): string =>
-    `${phrase}ため、変更を確定しませんでした${where}。北極と南極の間の辺に頂点を追加し、経度の差が 180 度未満の辺でつないでください。`,
+  /** 北極の点と南極の点が隣り合うとき。 */
+  refusedPolesAdjacent: (phrase: string, where: string): string =>
+    `${phrase}ため、変更を確定しませんでした${where}。北極と南極の間の辺に頂点を追加してから、もう一度操作してください。`,
   /** 極の点だけを動かすか削除したとき。 */
   refusedPoleUnchanged: (phrase: string, where: string): string =>
     `${phrase}ため、変更を確定しませんでした${where}。形を変えるには、隣の頂点を移動または削除してください。`,
@@ -75,7 +75,7 @@ export const RING_BREAK_PHRASE_TEXT = {
   notCircling: '世界を一周する輪郭が、世界を一周しなくなる',
   circlingOverlap: '世界を一周する輪郭を持つ面情報との重なりを計算できない',
   circlingDirectDomain: '世界を一周する輪郭を持つ面情報が関わり、直轄領を計算できない',
-  poleCorner: '北極か南極に触れる輪郭の、極へ向かう経線が決まらない',
+  polesAdjacent: '北極の頂点と南極の頂点が隣り合い、極へ向かう経線が決まらない',
   poleUnchanged: '北極・南極の頂点の位置は隣の頂点の経度で決まる',
 } as const;
 

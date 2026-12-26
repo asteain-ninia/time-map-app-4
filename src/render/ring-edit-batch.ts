@@ -17,7 +17,6 @@
 // これにより、消去処理を書かなくてもリセット経路すべてでオーバーレイが自動的に消える。
 
 import type { WorldCoordinate } from '../domain/coordinate';
-import { placedShortWay } from '../domain/geo/long-edge';
 import { samePointAcrossSeam } from '../domain/geo/seam';
 import {
   RING_ADD_MODE,
@@ -32,9 +31,11 @@ import {
   circlingCoastPrimitive,
   circlingFillPrimitive,
   DEFAULT_ADD_STYLE,
+  draftCursor,
   snapRingPrimitive,
   type SnapRingStyle,
 } from './add-batch';
+import { draftOutline, type DraftOutline } from './draft-outline';
 import type { DrawPrimitive } from './map-renderer';
 import type { WorldPoint } from './vtransform';
 
@@ -97,9 +98,9 @@ function translucent(stroke: string): string {
 // --- 部品ごとの描画要素生成（add-batch.ts と同じ構成） ----------------------
 
 /** 配置済みの全頂点のマーカーを生成する。仮表示スタイルとモードごとの強調色を使う。 */
-function markerPrimitives(draft: RingAddDraft, style: RingEditStyle): DrawPrimitive[] {
+function markerPrimitives(draft: RingAddDraft, { corners }: DraftOutline, style: RingEditStyle): DrawPrimitive[] {
   const fill = accentStroke(draft.mode, style);
-  return draft.vertices.map((c) => ({
+  return corners.map((c) => ({
     kind: 'point',
     at: toWorldPoint(c),
     radiusPx: style.markerRadiusPx,
@@ -108,12 +109,12 @@ function markerPrimitives(draft: RingAddDraft, style: RingEditStyle): DrawPrimit
 }
 
 /** 配置済みの頂点を順に結ぶ折れ線を生成する。頂点が 2 点以上のときに描画する。 */
-function placedEdgePrimitives(draft: RingAddDraft, style: RingEditStyle): DrawPrimitive[] {
-  if (draft.vertices.length < 2) return [];
+function placedEdgePrimitives(draft: RingAddDraft, { placed }: DraftOutline, style: RingEditStyle): DrawPrimitive[] {
+  if (placed.length < 2) return [];
   return [
     {
       kind: 'line',
-      points: draft.vertices.map(toWorldPoint),
+      points: placed.map(toWorldPoint),
       widthPx: style.edgeWidthPx,
       stroke: accentStroke(draft.mode, style),
     },
@@ -125,15 +126,14 @@ function placedEdgePrimitives(draft: RingAddDraft, style: RingEditStyle): DrawPr
  * 辺は配置済み頂点が 1 点以上あり、かつプレビュー点があるときだけ描画する（教訓 5.18: 配置済みだが
  * ホバー前の状態では辺を描画しない）。
  */
-function previewPrimitives(draft: RingAddDraft, style: RingEditStyle): DrawPrimitive[] {
-  if (draft.preview === null) return [];
-  const last = draft.vertices[draft.vertices.length - 1];
-  const at = placedShortWay(last, draft.preview);
+function previewPrimitives(draft: RingAddDraft, { cursor }: DraftOutline, style: RingEditStyle): DrawPrimitive[] {
+  const at = cursor.at(-1);
+  if (at === undefined) return [];
   const out: DrawPrimitive[] = [];
-  if (last !== undefined) {
+  if (cursor.length > 1) {
     out.push({
       kind: 'line',
-      points: [toWorldPoint(last), toWorldPoint(at)],
+      points: cursor.map(toWorldPoint),
       widthPx: style.previewWidthPx,
       stroke: accentStroke(draft.mode, style),
     });
@@ -152,22 +152,19 @@ function previewPrimitives(draft: RingAddDraft, style: RingEditStyle): DrawPrimi
  * 半透明）。{@link canConfirm} により頂点が 3 点以上でリングを閉じられるときだけ描画し、
  * 1〜2 点でつぶれたループを描画しないようにする（教訓 5.18）。
  */
-function closingPrimitives(draft: RingAddDraft, style: RingEditStyle): DrawPrimitive[] {
-  if (!canConfirm(draft)) return [];
-  const first = draft.vertices[0];
-  const last = draft.vertices[draft.vertices.length - 1];
-  if (first === undefined || last === undefined) return [];
+function closingPrimitives(draft: RingAddDraft, { closing }: DraftOutline, style: RingEditStyle): DrawPrimitive[] {
+  if (!canConfirm(draft) || closing.length < 2) return [];
   return [
     {
       kind: 'line',
-      points: [toWorldPoint(last), toWorldPoint(first)],
+      points: closing.map(toWorldPoint),
       widthPx: style.closingWidthPx,
       stroke: translucent(accentStroke(draft.mode, style)),
     },
   ];
 }
 
-/** 作成中の輪が世界を一周する輪郭なら、その輪。一周しないか、まだ描けない並び（極に点があるなど）なら null。 */
+/** 作成中の輪が世界を一周する輪郭なら、その輪。一周しないか、まだ描けない並びなら null。 */
 function drawableCircling(draft: RingAddDraft): CirclingRing | null {
   const ring = readRingCircling(draft)?.ring;
   return ring !== undefined && isReadableRing(ring) ? ring : null;
@@ -215,12 +212,13 @@ export function buildRingEditPrimitives(
 ): DrawPrimitive[] {
   if (draft === null) return [];
   const circling = drawableCircling(draft);
+  const outline = draftOutline(draft.vertices, draftCursor(draft.preview, draft.previewSnap?.coordinate));
   return [
     ...(circling === null
-      ? [...placedEdgePrimitives(draft, style), ...closingPrimitives(draft, style)]
+      ? [...placedEdgePrimitives(draft, outline, style), ...closingPrimitives(draft, outline, style)]
       : circlingPrimitives(circling, draft, style)),
-    ...previewPrimitives(draft, style),
-    ...markerPrimitives(draft, style),
+    ...previewPrimitives(draft, outline, style),
+    ...markerPrimitives(draft, outline, style),
     // 吸着の予告は最前面に描き、配置される場所を隠さないようにする（地物の追加と同じ）。
     ...snapRingPrimitives(draft, circling !== null, style),
   ];

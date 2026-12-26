@@ -22,6 +22,7 @@ import type { Command } from '../domain/command/command';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { FEATURE_KIND, createLineFeature, type Feature } from '../domain/feature';
 import { asRingId, asVertexId, type VertexId } from '../domain/ids';
+import type { DragSession } from '../domain/editing/drag-session';
 import type { FeatureHistory } from '../domain/persistence/serialize';
 import type { TimePoint } from '../domain/time/time-point';
 import { worldToScreen, type Camera, type Viewport } from '../render';
@@ -83,6 +84,10 @@ export interface EditRig {
   readonly selectVertices: (owner: string, ids: readonly string[]) => void;
   /** `from` を押して `to` で離す。途中に `steps` 回の移動を挟む。 */
   readonly drag: (from: At, to: At, steps?: number) => RigOutcome;
+  /** 最後の {@link drag} の、離す直前の状態。頂点も地物もつかんでいなければ null。 */
+  readonly dragged: DragSession | null;
+  /** 選んでいる頂点。 */
+  readonly selected: ReadonlySet<VertexId>;
   readonly click: (at: At) => RigOutcome;
   /** 頂点の削除（画面の［削除］と同じ `runEditDelete` と束ね）。 */
   readonly deleteVertices: (owner: string, at: TimePoint, ids: readonly string[]) => RigOutcome;
@@ -106,6 +111,7 @@ export function createEditRig(histories: readonly FeatureHistory[], options: Edi
   const mint = createSharedIdMint(rootOf);
   const commands: Command<DomainRoot>[] = [];
   let outcome: RigOutcome = 'none';
+  let dragged: DragSession | null = null;
   const transients: MountTransients = {
     liveEditSession: null,
     scheduleEditPreviewRedraw: () => {},
@@ -118,11 +124,11 @@ export function createEditRig(histories: readonly FeatureHistory[], options: Edi
     transients,
     nextVertexIdRef: ref(() => asVertexId(mint('v'))),
     nextRingIdRef: ref(() => asRingId(mint('r'))),
-    recordCommitRef: ref((result) => {
+    recordCommitRef: ref((result, preference) => {
       if (result.status !== PROCESS_STATUS.Committed) return;
       commands.push(result.command);
       outcome = 'committed';
-      store.setState({ domain: result.state });
+      store.getState().applyCommandResult(result.state, result.command.execute(rootOf()).result, preference);
     }),
     announceEditRefusalRef: ref((reason) => {
       outcome = `refused:${reason}`;
@@ -171,6 +177,12 @@ export function createEditRig(histories: readonly FeatureHistory[], options: Edi
     get root() {
       return rootOf();
     },
+    get dragged() {
+      return dragged;
+    },
+    get selected() {
+      return store.getState().selection.vertexIds;
+    },
     commands,
     use(at, tool, selected) {
       store.setState({ mode: EDIT_MODE.Edit, activeTool: tool, currentTime: at });
@@ -201,6 +213,7 @@ export function createEditRig(histories: readonly FeatureHistory[], options: Edi
         const t = i / steps;
         dispatcher.pointerMove(pointer([from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t]));
       }
+      dragged = transients.liveEditSession;
       dispatcher.pointerUp(pointer(to));
       return outcome;
     },
