@@ -20,7 +20,7 @@ import { vertexCoordKey } from '../vertex-weld';
 import { nearWindows } from './near-windows';
 import { isPole } from './pole-corner';
 import { resolveWorldArea } from './recorded-shape';
-import { combineWorldAreas, normalizedWorldArea } from './world-area-ops';
+import { combineWorldAreasSteps, normalizedWorldAreaSteps } from './world-area-ops';
 import {
   developedRing,
   isReadableRing,
@@ -146,12 +146,12 @@ export type WorldSubtraction =
 export const subtractWorldLand = (subject: WorldArea, clip: WorldArea): WorldSubtraction =>
   finishProcessSteps(subtractWorldLandSteps(subject, clip));
 
-/** {@link subtractWorldLand} を、集合演算 1 回ごとに区切って進める。 */
+/** {@link subtractWorldLand} を、集合演算 1 回ごとと、その前後の組み立てごとに区切って進める。 */
 export function* subtractWorldLandSteps(subject: WorldArea, clip: WorldArea): Generator<void, WorldSubtraction, void> {
   if (!isCalculable(subject) || !isCalculable(clip)) return { kind: 'rejected' };
-  const whole = normalizedWorldArea(subject);
+  const whole = yield* normalizedWorldAreaSteps(subject);
   yield;
-  const rest = combineWorldAreas(BOOLEAN_OP.Difference, subject, clip);
+  const rest = yield* combineWorldAreasSteps(BOOLEAN_OP.Difference, subject, clip);
   yield;
   const common = worldCommonDeg2(subject, clip);
   if (!whole.ok || common === undefined) return { kind: 'rejected' };

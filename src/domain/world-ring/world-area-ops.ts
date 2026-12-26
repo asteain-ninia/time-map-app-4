@@ -13,6 +13,7 @@
 // 純粋（I/O・時計・乱数なし）。
 
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
+import { finishProcessSteps } from '../finish-steps';
 import { gridInteriorParameter } from '../geo/grid-edge';
 import { longEdgeSplitPoints, longEdgeStartIndexes } from '../geo/long-edge';
 import { planarRingSignedAreaX2 } from '../geo/planar-area';
@@ -525,46 +526,69 @@ const SETTLED = { [BOOLEAN_OP.Difference]: settledDifference, [BOOLEAN_OP.Inters
  * 目盛りへの丸めで 1 目盛り未満だけ内か外へずれると、接点に 1 目盛り未満の隙間や細い片ができて断られるためである。
  * 差を使う側は広さを検算する。
  */
-export function combineWorldAreas(op: BooleanOp, a: WorldArea, b: WorldArea): WorldAreaResult {
-  return attempt(() => {
-    const originals = [...pointsOf(a), ...pointsOf(b)];
-    const along = pointsAlong(originals);
-    const operands = [a, b].map((area) => withPointsOnEdges(operandArea(area, DEVELOPED.west, DEVELOPED.east), along));
-    const direct = KERNEL[op](operands[0]!, operands[1]!);
-    const calculated = isOk(direct) || op === BOOLEAN_OP.Union ? direct : SETTLED[op](operands[0]!, operands[1]!);
-    if (!isOk(calculated)) return undefined;
-    if (calculated.result.length === 0) return [];
-    const edges = boundaryEdges(calculated.result, along, false);
-    // 引く側の外周は、残る土地の外周ではない。
-    const prior = priorRingsOf(op === BOOLEAN_OP.Difference ? a : [...a, ...b]);
-    if (edges.length > 0) {
-      // 交点を目盛りへ丸めると、その交点と一直線の上の元の頂点が 1 目盛り未満ずれ、ちょうど乗る点だけでは周の写しが
-      // そろわないことがある。輪につながらないときだけ、1 目盛り以内の点も戻す。
-      return areaFromEdges(edges, originals, prior) ??
-        areaFromEdges(withoutOpposites(boundaryEdges(calculated.result, along, true)), originals, prior);
-    }
-    // 境界が 1 本も無い 1 周は、全部が土地か、全部が海（展開の端に余りだけが残った空の結果）。
-    const probe = createCoordinate(WINDOW_WEST + LONGITUDE_PERIOD / 2, 0);
-    if (locatePointInMultiPolygon(probe, calculated.result) === POINT_LOCATION.Outside) return [];
-    return [{ outer: WHOLE_WORLD_RING, holes: [] }];
-  });
+export const combineWorldAreas = (op: BooleanOp, a: WorldArea, b: WorldArea): WorldAreaResult =>
+  finishProcessSteps(combineWorldAreasSteps(op, a, b));
+
+/** {@link combineWorldAreas} を、展開・集合演算・縁の取り出し・組み立てに区切って進める。 */
+export function* combineWorldAreasSteps(op: BooleanOp, a: WorldArea, b: WorldArea): Generator<void, WorldAreaResult, void> {
+  try {
+    return written(yield* combineSteps(op, a, b));
+  } catch (error) {
+    return refusalOf(error);
+  }
+}
+
+function* combineSteps(op: BooleanOp, a: WorldArea, b: WorldArea): Generator<void, WorldArea | undefined, void> {
+  const originals = [...pointsOf(a), ...pointsOf(b)];
+  const along = pointsAlong(originals);
+  const operands = [a, b].map((area) => withPointsOnEdges(operandArea(area, DEVELOPED.west, DEVELOPED.east), along));
+  yield;
+  const direct = KERNEL[op](operands[0]!, operands[1]!);
+  const calculated = isOk(direct) || op === BOOLEAN_OP.Union ? direct : SETTLED[op](operands[0]!, operands[1]!);
+  if (!isOk(calculated)) return undefined;
+  if (calculated.result.length === 0) return [];
+  yield;
+  const edges = boundaryEdges(calculated.result, along, false);
+  yield;
+  // 引く側の外周は、残る土地の外周ではない。
+  const prior = priorRingsOf(op === BOOLEAN_OP.Difference ? a : [...a, ...b]);
+  if (edges.length > 0) {
+    // 交点を目盛りへ丸めると、その交点と一直線の上の元の頂点が 1 目盛り未満ずれ、ちょうど乗る点だけでは周の写しが
+    // そろわないことがある。輪につながらないときだけ、1 目盛り以内の点も戻す。
+    return areaFromEdges(edges, originals, prior) ??
+      areaFromEdges(withoutOpposites(boundaryEdges(calculated.result, along, true)), originals, prior);
+  }
+  // 境界が 1 本も無い 1 周は、全部が土地か、全部が海（展開の端に余りだけが残った空の結果）。
+  const probe = createCoordinate(WINDOW_WEST + LONGITUDE_PERIOD / 2, 0);
+  if (locatePointInMultiPolygon(probe, calculated.result) === POINT_LOCATION.Outside) return [];
+  return [{ outer: WHOLE_WORLD_RING, holes: [] }];
+}
+
+const written = (area: WorldArea | undefined): WorldAreaResult =>
+  area === undefined ? failed(WORLD_AREA_FAILURE.Calculation) : { ok: true, area };
+
+/** 計算の途中で投げた例外を断りに直す。このモジュールの例外でなければ、そのまま投げる。 */
+function refusalOf(error: unknown): WorldAreaResult {
+  if (error instanceof Unwritable) return failed(error.reason);
+  if (error instanceof UnreadableRingError) return failed(WORLD_AREA_FAILURE.Unreadable);
+  throw error;
 }
 
 function attempt(build: () => WorldArea | undefined): WorldAreaResult {
   try {
-    const area = build();
-    return area === undefined ? failed(WORLD_AREA_FAILURE.Calculation) : { ok: true, area };
+    return written(build());
   } catch (error) {
-    if (error instanceof Unwritable) return failed(error.reason);
-    if (error instanceof UnreadableRingError) return failed(WORLD_AREA_FAILURE.Unreadable);
-    throw error;
+    return refusalOf(error);
   }
 }
 
 /** 面を集合演算に 1 度通して揃える。東西の端に同じ点を 2 つ持つ普通の輪（B665）は、一周の輪郭になる。 */
-export function normalizedWorldArea(area: WorldArea): WorldAreaResult {
-  return combineWorldAreas(BOOLEAN_OP.Union, area, []);
-}
+export const normalizedWorldArea = (area: WorldArea): WorldAreaResult =>
+  finishProcessSteps(normalizedWorldAreaSteps(area));
+
+/** {@link normalizedWorldArea} を、{@link combineWorldAreasSteps} と同じ所で区切って進める。 */
+export const normalizedWorldAreaSteps = (area: WorldArea): Generator<void, WorldAreaResult, void> =>
+  combineWorldAreasSteps(BOOLEAN_OP.Union, area, []);
 
 // --- 4. 分割 -----------------------------------------------------------------
 

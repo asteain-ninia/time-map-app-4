@@ -5,7 +5,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const work = vi.hoisted(() => ({ times: 0, longitudes: 0, vertexTables: 0 }));
+const work = vi.hoisted(() => ({ times: 0, longitudes: 0, vertexTables: 0, cuts: 0 }));
 
 vi.mock('../domain/time/normalized', async (original) => {
   const real = await original<typeof import('../domain/time/normalized')>();
@@ -22,6 +22,16 @@ vi.mock('../domain/geo/seam', async (original) => {
     anchorLonToRef: (...args: Parameters<typeof real.anchorLonToRef>) => {
       work.longitudes += 1;
       return real.anchorLonToRef(...args);
+    },
+  };
+});
+vi.mock('../domain/promotion/subtract-across-seam', async (original) => {
+  const real = await original<typeof import('../domain/promotion/subtract-across-seam')>();
+  return {
+    ...real,
+    subtractAcrossSeam: (...args: Parameters<typeof real.subtractAcrossSeam>) => {
+      work.cuts += 1;
+      return real.subtractAcrossSeam(...args);
     },
   };
 });
@@ -199,5 +209,33 @@ describe('後の年に歴史の錨が多い面との重なりの解決', () => {
     expect(many.times / few.times).toBeLessThan(2.6);
     expect(many.longitudes).toBeLessThanOrEqual(few.longitudes * 2.6);
     expect(many.allTimes / few.allTimes).toBeLessThan(2.6);
+  });
+});
+
+describe('1 本の辺に多くの隣が並ぶ面', () => {
+  /** 上の辺が緯線に沿う a を、その辺に並ぶ `count` 枚の上へ置き、a を残して解決する。引き算の数を返す。 */
+  const cutsAmong = async (count: number): Promise<number> => {
+    clearLiveLookupCache();
+    const a = leafTile('a', -70, -10, 140, 10);
+    const away = leafTile('a', -70, 20, 140, 10);
+    const root: DomainRoot = {
+      ...buildEmptyProject(),
+      histories: [
+        history('a', [{ year: 900, features: [away.feature], vertices: away.vertices }]),
+        ...Array.from({ length: count }, (_, i) => {
+          const tile = leafTile(`b${String(i)}`, -70 + (i * 140) / count, -5, 105 / count, 10);
+          return history(`b${String(i)}`, [{ year: 900, features: [tile.feature], vertices: tile.vertices }]);
+        }),
+      ],
+    };
+    const proposal = createEditProposal(fid('a'), T, buildSnapshot({ feature: a.feature, vertices: a.vertices }));
+    work.cuts = 0;
+    await applyCounting(root, proposal, (id) => id === 'a');
+    return work.cuts;
+  };
+
+  it('引き算は、隣 1 枚に 1 回だけ', async () => {
+    expect(await cutsAmong(16)).toBe(16);
+    expect(await cutsAmong(32)).toBe(32);
   });
 });

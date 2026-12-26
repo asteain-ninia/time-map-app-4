@@ -369,10 +369,18 @@ function resolveAlignedPair(
 
 const isCircling = (ring: Ring): boolean => ring.circlingSide !== undefined;
 
-/** 輪を、球の上で比べる輪郭に直す。頂点の引けない輪なら undefined。 */
-function worldRingIn(ring: Ring, store: VertexStore): WorldRing | undefined {
-  const points = ringCoordinates(ring.vertexIds, store);
-  return points === undefined ? undefined : worldRingOf(ring, points);
+/** 輪を、球の上で比べる輪郭に 1 度だけ直す。頂点の引けない輪なら undefined。 */
+type WorldRingResolver = (ring: Ring) => WorldRing | undefined;
+
+function createWorldRingResolver(store: VertexStore): WorldRingResolver {
+  const resolved = new Map<Ring, WorldRing | undefined>();
+  return (ring) => {
+    if (!resolved.has(ring)) {
+      const points = ringCoordinates(ring.vertexIds, store);
+      resolved.set(ring, points === undefined ? undefined : worldRingOf(ring, points));
+    }
+    return resolved.get(ring);
+  };
 }
 
 /**
@@ -386,11 +394,11 @@ function worldRingIn(ring: Ring, store: VertexStore): WorldRing | undefined {
 function containmentIn(
   parent: Ring,
   child: Ring,
-  store: VertexStore,
+  worldRingIn: WorldRingResolver,
   resolve: RingResolver,
 ): RingContainment | undefined {
   if (isCircling(parent) || isCircling(child)) {
-    const [outer, inner] = [worldRingIn(parent, store), worldRingIn(child, store)];
+    const [outer, inner] = [worldRingIn(parent), worldRingIn(child)];
     if (outer === undefined || inner === undefined) return undefined;
     if (isCircling(parent) && !isReadableRing(outer)) return undefined;
     if (isCircling(child) && !isReadableRing(inner) && child.kind === RING_KIND.Territory) return undefined;
@@ -451,6 +459,7 @@ export function validateGeometry(
   const violations: RingViolation[] = [];
   const applyBboxReject = options?.exhaustive !== true;
   const resolve = createRingResolver(store);
+  const worldRingIn = createWorldRingResolver(store);
 
   // (a) child containment + non-crossing of parent, for EVERY ring that has a parent.
   //
@@ -473,7 +482,7 @@ export function validateGeometry(
     // Resolve the pair in a SHARED world turn: the parent is the reference and the
     // child is aligned to it, so a child whose vertex list merely starts on the
     // opposite seam side from the parent is not judged ~360° away (R3 fix).
-    const containment = containmentIn(parent, ring, store, resolve);
+    const containment = containmentIn(parent, ring, worldRingIn, resolve);
     if (containment === undefined || containment === RING_CONTAINMENT.Within) continue;
     const kinds =
       ring.kind === RING_KIND.Hole
@@ -489,7 +498,7 @@ export function validateGeometry(
   //     and check each unordered pair within a group.
   const groups = groupBySharedParent(shape);
   for (const group of groups) {
-    checkGroupPairsNonOverlap(group, store, resolve, violations, applyBboxReject, options?.overlapKernelCounter);
+    checkGroupPairsNonOverlap(group, worldRingIn, resolve, violations, applyBboxReject, options?.overlapKernelCounter);
   }
 
   return result(violations);
@@ -537,7 +546,7 @@ function groupBySharedParent(shape: Shape): readonly (readonly Ring[])[] {
  * 1 件で、どの位置で重なっても同じ 1 件にする。 */
 function checkGroupPairsNonOverlap(
   group: readonly Ring[],
-  store: VertexStore,
+  worldRingIn: WorldRingResolver,
   resolve: RingResolver,
   out: RingViolation[],
   applyBboxReject: boolean,
@@ -551,7 +560,7 @@ function checkGroupPairsNonOverlap(
       const rj = group[j];
       if (rj === undefined) continue;
       if (isCircling(ri) || isCircling(rj)) {
-        const [wi, wj] = [worldRingIn(ri, store), worldRingIn(rj, store)];
+        const [wi, wj] = [worldRingIn(ri), worldRingIn(rj)];
         if (wi === undefined || wj === undefined || !isReadableRing(wi) || !isReadableRing(wj)) continue;
         if (worldRingsOverlap(wi, wj)) {
           out.push(violation(topLevelI ? RING_VIOLATION.EnclavesOverlap : RING_VIOLATION.SiblingsOverlap, ri.id, rj.id));

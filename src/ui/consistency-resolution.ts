@@ -1430,6 +1430,41 @@ function subtractTrialOk(subject:GeoMultiPolygon,clip:GeoMultiPolygon):boolean{
   return ok;
 }
 
+/** 辺の途中へ入れた頂点。`along` は、辺が沿う軸。 */
+interface AxisInsert { readonly along:'lon'|'lat'; readonly at:number }
+/**
+ * `after` が、`before` の緯線か経線に沿う辺の途中へ、その線にちょうど乗る頂点を入れただけの形なら、入れた頂点を返す。
+ * 斜めの辺へ入れた頂点は目盛りへ丸めた分だけ辺を曲げるので、1 つでもあれば undefined。180 度以上の辺と経度 180 度を
+ * またぐ辺も、連続の経度への直し方が変わりうるので undefined。
+ */
+function axisInserts(before:GeoMultiPolygon,after:GeoMultiPolygon):AxisInsert[]|undefined{
+  const inserts:AxisInsert[]=[];
+  const same=(a:WorldCoordinate,b:WorldCoordinate)=>a.lon===b.lon&&a.lat===b.lat;
+  const between=(v:number,a:number,b:number)=>(a<v&&v<b)||(b<v&&v<a);
+  if(before.length!==after.length)return undefined;
+  for(const [p,poly] of before.entries()){
+    if(poly.length!==after[p]!.length)return undefined;
+    for(const [r,ring] of poly.entries()){
+      const next=after[p]![r]!;
+      let i=0;
+      for(const point of next){
+        if(i<ring.length&&same(point,ring[i]!)){i++;continue;}
+        if(i===0)return undefined;
+        const a=ring[i-1]!,b=ring[i%ring.length]!;
+        if(a.lat===b.lat&&point.lat===a.lat&&between(point.lon,a.lon,b.lon)&&Math.abs(a.lon-b.lon)<180)inserts.push({along:'lon',at:point.lon});
+        else if(a.lon===b.lon&&point.lon===a.lon&&between(point.lat,a.lat,b.lat))inserts.push({along:'lat',at:point.lat});
+        else return undefined;
+      }
+      if(i<ring.length)return undefined;
+    }
+  }
+  return inserts;
+}
+/** 入れた頂点が、どれも `box` の範囲の外にあるか。 */
+const insertsOutside=(inserts:readonly AxisInsert[],box:ShapeBox):boolean=>inserts.every(({along,at})=>along==='lat'
+  ?at<box.minLat-OFF_RINGS_LAT_SLACK||at>box.maxLat+OFF_RINGS_LAT_SLACK
+  :[-720,-360,0,360,720].every(turn=>at+turn<box.minLon-OFF_RINGS_LAT_SLACK||at+turn>box.maxLon+OFF_RINGS_LAT_SLACK));
+
 /**
  * 削りで生まれた共通の境の途中の角を共有する（B198 のウ・エ）。候補は2経路ある。
  * 削る前からあった角は、削った面の隣の頂点まで優先した面の辺に沿い、その区間が削る前の
@@ -1582,18 +1617,27 @@ function* shareTrimmedCorners(
     // 角の共有を見送ると重なりが残って確定全体が落ちる（材料Eの3枚目だけ
     // 先にある方を優先する形）。守るのは重なっている第三の面だけである。
     const near=others.filter(other=>other.id!==adjustId&&boxesMeet(other.box,box));
-    const unknown=near.filter(other=>!overlapsPriority.has(other.id));
-    if(unknown.length>0){
-      const found=new Set(detectTerminalOverlaps(
-        [{id:priorityId,shape:firstPriorityShape},...unknown.map(other=>({id:other.id,shape:other.shape}))],
-        {onlyInvolving:new Set([priorityId])},
-      ).map(pair=>pair.a===priorityId?pair.b:pair.a));
-      for(const other of unknown)overlapsPriority.set(other.id,found.has(other.id));
-    }
+    const overlaps=(other:{id:FeatureId;shape:GeoMultiPolygon}):boolean=>{
+      let known=overlapsPriority.get(other.id);
+      if(known===undefined){
+        known=detectTerminalOverlaps([{id:priorityId,shape:firstPriorityShape!},{id:other.id,shape:other.shape}]).length>0;
+        overlapsPriority.set(other.id,known);
+      }
+      return known;
+    };
+    // 緯線か経線に沿う辺の途中へ、相手の範囲の外で頂点を入れても、相手との引き算は変わらない: 沿う線と相手の辺の
+    // 交点は、相手の辺と線の位置だけで決まり、線をどこで分けたかによらない。入れる前と後の答えが同じなので、
+    // その相手は試さない（B454。同じ辺に並ぶ隣の数の 2 乗で増えていた計算の大半）。
+    const inserts=axisInserts(priorityBefore,priorityAfter);
     for(const other of near){
+      if(inserts!==undefined&&insertsOutside(inserts,other.box))continue;
+      // 前に試した相手は、前の削りで重なっていた面なので、今回も試すことになる見込みが
+      // 高い。重なりを調べる前に試し、引ければ終える。見送るのは「引けなくなり、かつ重なっている」ときだけなので、
+      // 調べる順は答えを変えない。
+      if(subtractTrialCache.has(other.shape)&&subtractTrialOk(other.shape,priorityAfter))continue;
       // 優先した面と実際に重なっていない面は試さない（B454）。重なっている第三の面との
       // 試行（材料Fの保護）は残る。
-      if(overlapsPriority.get(other.id)!==true)continue;
+      if(!overlaps(other))continue;
       // 試すのは「ほかの面から優先した面を引く」向きだけにする（先読み審査の
       // 範囲8c・止める指摘1）。逆向き（優先した面からほかの面を引く）は、この
       // 解決では使わない引き算なのに、それが計算できないだけで角の共有を

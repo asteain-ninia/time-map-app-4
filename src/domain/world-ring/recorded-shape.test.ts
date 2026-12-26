@@ -250,3 +250,39 @@ describe('輪を作り直しても、極の側を保つ', () => {
     expect(outside.status).toBe('rejected');
   });
 });
+
+describe('resolveWorldArea が、続けて読む同じ土地に同じ面を返す', () => {
+  const read = (f: Face) => resolveWorldArea(f.feature.shape, f.store);
+  /** 頂点の体も輪も作り直した、同じ土地。 */
+  const cap = (lat: number, side: PoleSide = 'north', id = 'A') =>
+    face(id, [[0, lat], [120, lat], [-120, lat]], side, { points: box(0, 80, 10, 85) });
+
+  it('番号が違っても、輪の種類・並び・座標が全部同じなら同じ面を返す', () => {
+    expect(read(cap(60, 'north', 'B'))).toBe(read(cap(60)));
+  });
+
+  it('座標・始点・極の側・穴のどれかが違えば別の面を返す', () => {
+    const base = read(cap(60));
+    const others = [
+      cap(60.0000001),
+      face('A', [[120, 60], [-120, 60], [0, 60]], 'north', { points: box(0, 80, 10, 85) }),
+      face('A', CIRCLE_60, 'north', { points: box(0, 80, 10, 84) }),
+      face('A', CIRCLE_60, 'north'),
+      face('A', CIRCLE_60, 'south'),
+    ];
+    for (const other of others) {
+      const area = read(other);
+      expect(area).not.toBe(base);
+      expect(area).not.toEqual(base);
+    }
+    expect(read(face('A', CIRCLE_60, 'south'))).not.toEqual(read(face('A', CIRCLE_60, 'north')));
+  });
+
+  it('覚えるのは最近の 8 面だけ', () => {
+    const first = read(cap(60));
+    for (let i = 1; i <= 7; i += 1) read(cap(60 + i));
+    expect(read(cap(60))).toBe(first);
+    for (let i = 1; i <= 8; i += 1) read(cap(50 + i));
+    expect(read(cap(60))).not.toBe(first);
+  });
+});

@@ -131,7 +131,22 @@ export function edgeLonSteps(points: readonly WorldCoordinate[], circling: boole
  * 連続の経度で返す。始点の経度は [-180, 180) にある。辺の進み方と読めない形は {@link circlingSteps} の決まりによる。
  * 世界の全部は、反対の極の線の 1 周分にする。`side` の極までふさぐと、世界の全部の四角になる。
  */
-export function circlingCourse(ring: CirclingRing, side: PoleSide = ring.poleSide): WorldCoordinate[] | undefined {
+export function circlingCourse(ring: CirclingRing, side: PoleSide = ring.poleSide): readonly WorldCoordinate[] | undefined {
+  let bySide = courses.get(ring);
+  if (bySide === undefined) courses.set(ring, (bySide = new Map()));
+  if (!bySide.has(side)) {
+    const course = computeCirclingCourse(ring, side);
+    bySide.set(side, course === undefined ? undefined : Object.freeze(course));
+  }
+  return bySide.get(side);
+}
+/**
+ * 輪と極の側ごとの {@link circlingCourse}。読めるかの確かめ・範囲・展開がそれぞれ同じ道のりを使う。輪は書き替えない値で、
+ * 控えは輪が使われなくなれば一緒に捨てる。
+ */
+const courses = new WeakMap<CirclingRing, Map<PoleSide, readonly WorldCoordinate[] | undefined>>();
+
+function computeCirclingCourse(ring: CirclingRing, side: PoleSide): WorldCoordinate[] | undefined {
   const points = ring.points.map(quantizeCoordinate);
   const steps = circlingSteps(points);
   if (steps === undefined) return undefined;
@@ -176,7 +191,7 @@ export interface TurnRange {
 const ONE_TURN: TurnRange = { first: 0, last: 0 };
 
 /** {@link circlingCourse} を、西から東への向きに揃えたもの。始点の経度は [-180, 180) にある。 */
-function eastwardCourse(ring: CirclingRing, side: PoleSide): WorldCoordinate[] {
+function eastwardCourse(ring: CirclingRing, side: PoleSide): readonly WorldCoordinate[] {
   const course = circlingCourse(ring, side);
   if (course === undefined) throw new UnreadableRingError('unreadable circling ring');
   return course[course.length - 1]!.lon > course[0]!.lon ? course : shiftTurns([...course].reverse(), 1);
@@ -492,6 +507,8 @@ export function worldRingsOverlap(a: WorldRing, b: WorldRing): boolean {
   if (a.kind !== WORLD_RING_KIND.Circling && b.kind === WORLD_RING_KIND.Circling) return worldRingsOverlap(b, a);
   const ringB = toCellRing(developedRing(b));
   const [west, east] = [ringB.box!.west / QUANTIZE_SCALE, ringB.box!.east / QUANTIZE_SCALE];
+  // 海岸線の展開は輪ごとに覚えたものを使う。多くの島と比べるとき、島ごとに海岸線の全部を展開し直さない。
+  if (a.kind === WORLD_RING_KIND.Circling) return landsOverlap([wideCellsOf(a, west, east)], [ringB]);
   return developedPiece({ outer: a, holes: [] }, west, east).some((copy) => landsOverlap(copy.map(toCellRing), [ringB]));
 }
 

@@ -303,3 +303,12 @@ describe('極の角の読み方', () => {
     expect(poleCornerProblem(points([0, 90], [10, -90]))).toBe(POLE_CORNER_PROBLEM.PolesAdjacent);
   });
 });
+
+describe('一周の輪の道のりの控え', () => {
+  it('同じ輪は 1 度だけ計算し、世界の全部は極の側ごとに分けて覚える', () => {
+    const coast = circlingRing(BAY, 'north');
+    expect(circlingCourse(coast)).toBe(circlingCourse(coast));
+    expect(Object.isFrozen(circlingCourse(coast))).toBe(true);
+    expect(circlingCourse(WHOLE_WORLD_RING, 'north')).not.toEqual(circlingCourse(WHOLE_WORLD_RING, 'south'));
+  });
+});

@@ -118,11 +118,51 @@ function libMultiPolygonToGeo(mp: LibMultiPolygon): GeoMultiPolygon {
 
 // --- パイプライン -----------------------------------------------------------
 
+interface LibBox {
+  readonly minX: number;
+  readonly minY: number;
+  readonly maxX: number;
+  readonly maxY: number;
+}
+
+/** 外接矩形。頂点の無いリングがあれば undefined。 */
+function boxOf(mp: LibMultiPolygon): LibBox | undefined {
+  let [minX, minY, maxX, maxY] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const poly of mp) {
+    for (const ring of poly) {
+      if (ring.length === 0) return undefined;
+      for (const [x, y] of ring) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  return { minX, minY, maxX, maxY };
+}
+
+/**
+ * 外接矩形が離れているか。計算ライブラリは同じ条件で空の共通部分を返すが、その前に全部の辺を並べるので、
+ * 頂点の多い面では先に見分けたほうが速い。頂点の無いリングがあれば、ライブラリに断らせるために偽を返す。
+ */
+function boxesApart(a: LibMultiPolygon, b: LibMultiPolygon): boolean {
+  const [p, q] = [boxOf(a), boxOf(b)];
+  if (p === undefined || q === undefined) return false;
+  return p.maxX < q.minX || q.maxX < p.minX || p.maxY < q.minY || q.maxY < p.minY;
+}
+
 function runKernel(
   op: BooleanOp,
   subjectLib: LibMultiPolygon,
   clipLib: LibMultiPolygon,
 ): LibMultiPolygon {
+  if (op === BOOLEAN_OP.Intersection) {
+    if (boxesApart(subjectLib, clipLib)) return [];
+  } else if (clipLib.length === 0) {
+    // 引数が 1 つでも結果は同じ。空の引数を渡すと、ライブラリの中で例外が 1 度起き、その分だけ遅い。
+    return polygonClipping.union(subjectLib);
+  }
   switch (op) {
     case BOOLEAN_OP.Union:
       return polygonClipping.union(subjectLib, clipLib);
