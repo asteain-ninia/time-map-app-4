@@ -420,6 +420,15 @@ describe('2 つの一周の輪に挟まれた土地の外周', () => {
     expect(sorted(rest[0]!.outer.points)).toEqual(sorted(low));
   });
 
+  it('外周と穴がどちらも一周の輪の土地へ、穴に接する土地を足しても、外周は変わらない', () => {
+    const notched = points([-180, -80], [-60, -80], [-60, -70], [30, -70], [30, -80], [60, -80]);
+    const sum = ok(combineWorldAreas('union',
+      land(circlingRing(points([-180, -40]), 'south'), circlingRing(notched, 'south')), land(box(-60, -80, 30, -70))));
+    expect(sum).toHaveLength(1);
+    expect(sum[0]!.outer).toMatchObject({ poleSide: 'south' });
+    expect(sorted(sum[0]!.outer.points)).toEqual(sorted(points([-180, -40])));
+  });
+
   it('外周の点が 1 つも残らなくても、穴の点を引き継ぐほうは穴のまま', () => {
     const area = land(circlingRing(points([0, -30]), 'north'), circlingRing(points([0, 20]), 'north'));
     const cut = ok(combineWorldAreas('difference', area, land(box(-10, -40, 10, -20))));
