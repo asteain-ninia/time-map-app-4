@@ -320,7 +320,7 @@ export function setLeafIndexEnabledForTest(enabled: boolean): void {
 
 /**
  * 末端の形の **どこに** 押した点があるか。索引の道と全走査の道、{@link leafAtPoint} と
- * {@link leafAtPointIncludingBoundary} が掛ける判定はこの 1 本である（教訓 5.30 単一判定）。
+ * {@link leavesAtPointIncludingBoundary} が掛ける判定はこの 1 本である（教訓 5.30 単一判定）。
  *
  * ±360 度の `probes` のどれかが、どれかの破片の真に内側にあれば `'inside'`（穴の中や穴の縁は
  * 内側でない。`pointInPolygon` が穴を見る）。内側が無く、境界の上（リングの頂点や辺にちょうど
@@ -380,7 +380,7 @@ function leafCandidates(hitIndex: LeafHitIndex, probes: readonly WorldCoordinate
 
 /**
  * 押した点の近くの末端を、描く順（後のものほど上）に並べる。{@link leafAtPoint} と
- * {@link leafAtPointIncludingBoundary} はこの並びに {@link leafBodyLocation} を掛け、後の当たりを勝たせる。
+ * {@link leavesAtPointIncludingBoundary} はこの並びに {@link leafBodyLocation} を掛ける。
  *
  * 索引の道（本番）は、`probes` のどれかが外接矩形に入る末端だけを返す（当たりうる末端の上位集合を、
  * 全走査と同じ順で）。索引を切った道（{@link setLeafIndexEnabledForTest} のテストだけ）は、その年の末端の
@@ -499,30 +499,17 @@ export function leafAtPoint(
   return hit;
 }
 
-/** {@link leafAtPointIncludingBoundary} の結果。`onBoundary` が真なら「線の上」である。 */
+/** {@link leavesAtPointIncludingBoundary} の 1 件。`onBoundary` が真なら「線の上」である。 */
 export interface LeafPointHit {
   readonly featureId: FeatureId;
   readonly onBoundary: boolean;
 }
 
 /**
- * {@link leafAtPoint} と同じ探し方で、**境界の上も当たりとして返す**（増分 3 の手直し B1）。
+ * 点が内側か境界の上にある末端の全部。{@link leafAtPoint} と同じ探し方（索引・±360 度の複製・押した点の折り返し）を通る。
  *
- * 内側の当たりが 1 つでもあればそちらが勝つ（`onBoundary: false`）。内側がどこにも無く、
- * 境界の上に載っている末端があればそれを返す（`onBoundary: true`）。どちらも無ければ null。
- * 索引・±360 度の複製・押した点の折り返しは `leafAtPoint` と**同じ 1 本**を通る。
- */
-export function leafAtPointIncludingBoundary(
-  root: DomainProject,
-  time: TimePoint,
-  point: WorldCoordinate,
-): LeafPointHit | null {
-  return leavesAtPointIncludingBoundary(root, time, point)[0] ?? null;
-}
-
-/**
- * 点が内側か境界の上にある末端の全部を、{@link leafAtPointIncludingBoundary} が勝たせる順（後に描かれるものが先）で返す。
- * 隣り合う国の境の上の点は、両方の国の境界の上にある。内側の当たりがあれば、いちばん上の 1 つだけを返す。
+ * 内側のものを先に、境界の上のものを後に並べ、それぞれ後に描かれるものを先にする。隣り合う国の境の上の点は、両方の国の
+ * 境界の上にある（B725）。どれにも触れていなければ空。
  */
 export function leavesAtPointIncludingBoundary(
   root: DomainProject,
@@ -530,14 +517,15 @@ export function leavesAtPointIncludingBoundary(
   point: WorldCoordinate,
 ): readonly LeafPointHit[] {
   const probes = probesAround(point);
-  let inside: FeatureId | null = null;
+  const inside: LeafPointHit[] = [];
   const boundary: LeafPointHit[] = [];
   for (const leaf of leavesNear(root, time, probes)) {
+    const { featureId } = leaf;
     const at = leafBodyLocation(leaf, probes);
-    if (at === 'inside') inside = leaf.featureId; // later leaf on top wins（描画順と同じ）
-    else if (at === 'boundary') boundary.unshift({ featureId: leaf.featureId, onBoundary: true });
+    if (at === 'inside') inside.unshift({ featureId, onBoundary: false });
+    else if (at === 'boundary') boundary.unshift({ featureId, onBoundary: true });
   }
-  return inside === null ? boundary : [{ featureId: inside, onBoundary: false }];
+  return [...inside, ...boundary];
 }
 
 /**

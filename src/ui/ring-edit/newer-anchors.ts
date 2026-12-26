@@ -4,6 +4,7 @@
 
 import { FEATURE_KIND, type LeafFeature } from '../../domain/feature';
 import { LONGITUDE_PERIOD, wholeTurnsOver } from '../../domain/geo/seam';
+import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import { buildForest } from '../../domain/hierarchy/forest';
 import type { FeatureId } from '../../domain/ids';
 import { createShape, createTerritoryRing, RING_KIND, type Ring } from '../../domain/ring';
@@ -66,7 +67,10 @@ function landRemains(root: DomainRoot, ring: Ring, at: { readonly before: Domain
     const common = inside === undefined ? undefined : worldOverlap(removed, inside);
     if (common === undefined) return true;
     if (common.length === 0) return false;
-    nation ??= leafWorldAreas(buildForest(featuresAt(root, year)), vertices, [leaf.parentId ?? leaf.id]) ?? [];
+    if (nation === undefined) {
+      const forest = buildForest(featuresAt(root, year));
+      nation = leafWorldAreas(forest, vertices, [effectiveParentId(leaf, forest.byId) ?? leaf.id]) ?? [];
+    }
     let sea = worldAreaOfPlanar(common);
     for (const land of nation) {
       if (!boxesMeet(sea, land)) continue;
