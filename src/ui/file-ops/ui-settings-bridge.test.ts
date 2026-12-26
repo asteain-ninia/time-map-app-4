@@ -9,7 +9,8 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { DEFAULT_APP_SETTINGS, DEFAULT_PROJECT_SETTINGS } from '../state/settings';
+import type { UiSettings } from '../../domain/persistence/index';
+import { DEFAULT_APP_SETTINGS, DEFAULT_PROJECT_SETTINGS, type ProjectSettings } from '../state/settings';
 
 import { fromPersistedUiSettings, toPersistedUiSettings } from './ui-settings-bridge';
 
@@ -28,6 +29,37 @@ describe('ui-settings bridge — gridVisible persistence (FR-13)', () => {
       const live = fromPersistedUiSettings(persisted);
       expect(live.gridVisible).toBe(gridVisible);
     }
+  });
+});
+
+// 新しい項目を片方の写しにだけ足すと型では落ちないことがある（取り違えも同じ）ため、値で確かめる。
+describe('ui-settings bridge — プロジェクト設定の全項目が保存と読み込みで変わらない（FR-103・FR-109）', () => {
+  const changed: ProjectSettings = {
+    projectName: '出界',
+    projectDescription: '説明の文',
+    equatorLengthKm: 32_000,
+    flattening: 0.01,
+    timelineMinYear: -500,
+    timelineMaxYear: 2_500,
+    gridVisible: !DEFAULT_PROJECT_SETTINGS.gridVisible,
+    gridSpacingDeg: 7,
+    gridColor: '#123456',
+    gridOpacity: 0.37,
+    baseMapId: 'another-map',
+    areaLabelOccupancyThreshold: 0.11,
+    newAreaAutoColorDefault: !DEFAULT_PROJECT_SETTINGS.newAreaAutoColorDefault,
+    defaultPaletteTheme: 'another-theme',
+    customPalette: ['#010203', '#040506'],
+    zoomMin: 0.5,
+    zoomMax: 900,
+  };
+
+  it('どの項目も、既定と違う値がそのまま戻る', () => {
+    for (const key of Object.keys(DEFAULT_PROJECT_SETTINGS) as (keyof ProjectSettings)[]) {
+      expect(changed[key], key).not.toEqual(DEFAULT_PROJECT_SETTINGS[key]);
+    }
+    const saved = JSON.parse(JSON.stringify(toPersistedUiSettings(changed))) as UiSettings;
+    expect(fromPersistedUiSettings(saved)).toEqual(changed);
   });
 });
 

@@ -3,8 +3,9 @@
 
 /// <reference types="@testing-library/jest-dom" />
 
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { createStore } from 'zustand/vanilla';
 
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import {
@@ -14,17 +15,23 @@ import {
   type Feature,
 } from '../../domain/feature';
 import { asFeatureId, asVertexId, type FeatureId } from '../../domain/ids';
+import { OUTLINE_KIND } from '../../domain/world-ring/circling-shape';
 
 import type { FeatureLookup } from './contracts';
+import type { DetailValues } from './derived-values';
 import { DetailPanels } from './DetailPanels';
 import {
   type DetailPanelsState,
   openPanel,
   panelIdFor,
 } from './detail-panels';
-import { PROPERTY_STRINGS, PROPERTY_TEXT } from './messages';
+import { PROPERTY_STRINGS, PROPERTY_TEXT, formatAreaKm2, formatLengthKm } from './messages';
+import { OUTLINE_STRINGS } from './outline-strings';
 
 const color = createColorInfo(true, '#111111', '#222222', '#333333');
+const NO_VALUES: DetailValues = {
+  lifetimeLabel: undefined, parentName: undefined, areaKm2: undefined, lengthKm: undefined, outline: undefined, originLines: [],
+};
 const fA = asFeatureId('A');
 const fB = asFeatureId('B');
 
@@ -219,7 +226,7 @@ describe('DetailPanels — 存続期間と種別は右の欄と同じ真実源�
   });
   const renderPanel = (
     kindLabel: string | undefined,
-    lifetimeLabelOf?: (id: FeatureId) => string | undefined,
+    lifetimeLabel?: string,
   ): void => {
     render(
       <DetailPanels
@@ -227,27 +234,86 @@ describe('DetailPanels — 存続期間と種別は右の欄と同じ真実源�
         featureLookup={lookupWith(kindLabel)}
         detailDocumentOf={() => ''}
         onClose={() => {}}
-        {...(lifetimeLabelOf !== undefined ? { lifetimeLabelOf } : {})}
+        {...(lifetimeLabel === undefined ? {} : { valuesOf: () => ({ ...NO_VALUES, lifetimeLabel }) })}
       />,
     );
   };
 
   it('「続く」に錨の存続期間を出し、飾りの属性（0 年・9999 年）は出さない', () => {
-    renderPanel('海岸線まで国境界', () => '0年 → 3000年');
+    renderPanel('海岸線まで国境界', '0年 → 3000年');
     expect(screen.getByTestId('detail-panel-existence')).toHaveTextContent('0年 → 3000年');
     expect(screen.queryByText(PROPERTY_STRINGS.endYearLabel)).toBeNull();
     expect(screen.queryByText(/9999/)).toBeNull();
   });
 
   it('「種別」は利用者が付けた種別ラベルを出す（無ければ「なし」）', () => {
-    renderPanel('海岸線まで国境界', () => '0年 → 継続中');
+    renderPanel('海岸線まで国境界', '0年 → 継続中');
     expect(screen.getByTestId('detail-panel-kind-label')).toHaveTextContent('海岸線まで国境界');
   });
 
   it('種別ラベルが無いときは「なし」', () => {
-    renderPanel(undefined, () => '0年 → 継続中');
+    renderPanel(undefined, '0年 → 継続中');
     expect(screen.getByTestId('detail-panel-kind-label')).toHaveTextContent(
       PROPERTY_TEXT.detailKindNone,
     );
+  });
+});
+
+describe('DetailPanels — 右サイドバーと同じ項目を出す（FR-99・B891）', () => {
+  const open = openPanel({ panels: [] }, fA, { x: 40, y: 40 });
+  const show = (values: Partial<DetailValues>, opacity: readonly [number, number] = [0.7, 1]): void => {
+    const shaded = createColorInfo(true, '#111111', '#222222', '#333333', undefined, ...opacity);
+    const feature = createPointFeature(fA, createBasicAttributes('城A', 1, 2), shaded, asVertexId('A-v'));
+    render(
+      <DetailPanels
+        state={open}
+        featureLookup={{ featureAt: () => feature }}
+        detailDocumentOf={() => ''}
+        onClose={() => {}}
+        valuesOf={() => ({ ...NO_VALUES, ...values })}
+      />,
+    );
+  };
+
+  it('塗り色と選択時色に、不透明度を添える', () => {
+    show({}, [0.7, 0.45]);
+    expect(screen.getByTestId('detail-panel-fill-color')).toHaveTextContent('#111111（不透明度 0.7）');
+    expect(screen.getByTestId('detail-panel-selected-color')).toHaveTextContent('#222222（不透明度 0.45）');
+  });
+
+  it('上位領域の名前を出し、最上位なら「最上位」と出す', () => {
+    show({ parentName: '連邦' });
+    expect(screen.getByTestId('detail-panel-parent')).toHaveTextContent('連邦');
+    cleanup();
+    show({ parentName: null });
+    expect(screen.getByTestId('detail-panel-parent')).toHaveTextContent(PROPERTY_STRINGS.parentNone);
+  });
+
+  it('面積・長さ・輪郭・分割と結合を右サイドバーと同じ表記で出し、値の無い行は出さない', () => {
+    show({ areaKm2: 1234.5, outline: { kind: OUTLINE_KIND.MapFrame }, originLines: ['1500年に「B」から分割'] });
+    expect(screen.getByTestId('detail-panel-area')).toHaveTextContent(formatAreaKm2(1234.5));
+    expect(screen.getByTestId('detail-panel-outline')).toHaveTextContent(OUTLINE_STRINGS.mapFrame);
+    expect(screen.getByTestId('detail-panel-origin')).toHaveTextContent('1500年に「B」から分割');
+    expect(screen.queryByTestId('detail-panel-length')).toBeNull();
+    cleanup();
+    show({ lengthKm: 678.9 });
+    expect(screen.getByTestId('detail-panel-length')).toHaveTextContent(formatLengthKm(678.9));
+    for (const absent of ['area', 'outline', 'origin']) expect(screen.queryByTestId(`detail-panel-${absent}`)).toBeNull();
+  });
+
+  it('地球の大きさの設定が変わったら、開いたままのパネルを描き直す', () => {
+    const store = createStore(() => ({ currentTime: 1, domain: 1, projectSettings: { size: 1 } }));
+    render(
+      <DetailPanels
+        state={open}
+        featureLookup={featureLookup}
+        detailDocumentOf={() => ''}
+        onClose={() => {}}
+        liveStore={store}
+        valuesOf={() => ({ ...NO_VALUES, areaKm2: store.getState().projectSettings.size })}
+      />,
+    );
+    act(() => { store.setState({ projectSettings: { size: 2 } }); });
+    expect(screen.getByTestId('detail-panel-area')).toHaveTextContent(formatAreaKm2(2));
   });
 });

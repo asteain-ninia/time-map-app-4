@@ -343,6 +343,12 @@ export const PROPERTY_STRINGS = {
     names === ''
       ? `下位領域 ${String(count)} 件は、${thisTime}から最上位になります`
       : `下位領域 ${String(count)} 件（${names}）は、${thisTime}から最上位になります`,
+  /**
+   * 歴史の錨の削除・存続期間の保存で最上位になる下位領域（B761）。`range` は `anchorDeleteRange`。もともとその区間の始まりから
+   * 下位領域になる地物も数えるので、「○年から最上位になる」とは言わない。
+   */
+  promotedChildren: (count: number, names: string, range: string): string =>
+    `下位領域 ${String(count)} 件（${names}）は、${range}、この地物の下位領域から外れて最上位になります`,
   /** 直轄領は、上位領域が終わった年からふつうの最上位の地物として残る。`returns` は、上位領域が戻って直轄領に戻る年。 */
   endHereImpactDirectDomainStays: (name: string, thisTime: string, returns: string | null): string =>
     `直轄領${FEATURE_NAME_TEXT.quoted(name)}は、${thisTime}から最上位の地物として残ります${returns === null ? '' : `（${returns}から直轄領に戻ります）`}`,
@@ -368,6 +374,9 @@ export const PROPERTY_STRINGS = {
   /** 同じく、戻る年に形を持つ末端地物として現れる（F4 の審査 3）。 */
   endHereImpactCascadedReturnsAsLeaf: (name: string, year: string): string =>
     `同時に終了する${aggregateName(name)}は、${year}から末端地物として再び存在します`,
+  /** `lost` 年から存在しなくなり、それより前にも存在しないので、`year` 年から始まる集約地物（B763）。`asLeaf` は、その年に末端地物として現れるか。 */
+  endHereImpactCascadedStartsLater: (name: string, lost: string, year: string, asLeaf: boolean): string =>
+    `${aggregateName(name)}は下位領域がなくなるため、${lost}からは存在しなくなり、${year}から${asLeaf ? '末端地物として' : ''}始まります`,
   /** 下位領域を全て失ってどの年にも存在しなくなり、記録も一緒に落ちる集約地物（B374）。 */
   endHereImpactCascadedWhole: (name: string): string =>
     `${aggregateName(name)}は下位領域がすべてなくなるため、どの年にも存在しなくなり、記録も同時に削除されます`,
@@ -383,6 +392,9 @@ export const PROPERTY_STRINGS = {
   directDomainInputColor: '色',
   directDomainInputsLost: (parentName: string, name: string, range: string, inputs: string): string =>
     `${FEATURE_NAME_TEXT.quoted(parentName)}は${range}末端地物に戻るため、直轄領${FEATURE_NAME_TEXT.quoted(name)}に設定した${inputs}は、その期間の分が削除されます`,
+  /** 直轄領がどの年にも存在しなくなり、記録ごと無くなるとき（B762）。 */
+  directDomainInputsLostWhole: (name: string, inputs: string): string =>
+    `直轄領${FEATURE_NAME_TEXT.quoted(name)}はどの年にも存在しなくなるため、設定した${inputs}も削除されます`,
   /** 状態行: 一緒に終わった後ろの記録の件数。 */
   endHereDoneTrimmed: (count: number): string =>
     `それより新しい記録 ${String(count)} 件も同時に終了しました。`,
@@ -448,6 +460,9 @@ export const PROPERTY_STRINGS = {
   /** 同じく、戻る年に形を持つ末端地物として現れる（F4 の審査 3）。 */
   endHereDoneCascadedReturnsAsLeaf: (names: string, year: string): string =>
     `同時に終了した「${names}」は、${year}から末端地物として再び存在します。`,
+  /** 状態行: `lost` 年から存在しなくなり、それより前にも存在しないので、`year` 年から始まる集約地物（B763）。 */
+  endHereDoneCascadedStartsLater: (names: string, lost: string, year: string, asLeaf: boolean): string =>
+    `下位領域がなくなった「${names}」は、${lost}からは存在しなくなり、${year}から${asLeaf ? '末端地物として' : ''}始まります。`,
   /** 状態行: どの年にも存在しなくなり、記録も一緒に落ちた集約地物（B374）。 */
   endHereDoneCascadedWhole: (names: string): string =>
     `下位領域がすべてなくなった「${names}」は、どの年にも存在しなくなったため、記録も同時に削除しました。`,
@@ -539,6 +554,9 @@ export const PROPERTY_STRINGS = {
     `${start}から始まる、この地物の状態の記録が 1 件削除されます`,
   anchorDeleteLineFallback: (at: string): string =>
     `${at}からは、1 つ前の記録の状態が継続します（形・名前・種別・上位領域）`,
+  /** 1 つ古い記録は 1 枚の面だが、下位領域が居るので、消しても集約地物のまま続くとき（B764）。 */
+  anchorDeleteLineStaysAggregate: (at: string): string =>
+    `${at}からも下位領域を持つ集約地物のままで、名前・種別・上位領域は 1 つ古い記録の内容になります（土地の外形は下位領域から決まります）`,
   /**
    * 最初の錨を消すとき（バグ狩り 2026-11-08 の 4 回目 1-3）。1 つ前の記録が無いので、次の記録の年まで
    * 存在しなくなる（FR-54: 最初の錨の開始が存在の始まり）。
@@ -730,6 +748,8 @@ export const PROPERTY_TEXT = {
   detailKindLabel: '種別',
   /** 種別ラベルが付いていないとき（詳細のパネルの「種別」。4 回目の 1-7）。 */
   detailKindNone: 'なし',
+  /** 塗り色・選択時色の値。`opacity` は「不透明度 0.7」の形。 */
+  detailColor: (color: string, opacity: string): string => `${color}（${opacity}）`,
   detailYes: 'はい',
   detailNo: 'いいえ',
   /** 保存できなかったとき（`PropertyPanel.tsx`。`saveFailedPrefix` のうしろ）。 */

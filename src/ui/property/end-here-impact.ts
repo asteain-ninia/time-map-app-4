@@ -42,6 +42,8 @@ export interface CascadedImpact {
   readonly returnsAt?: TimePoint;
   /** 再び現れるときに形を持つ末端地物として現れるか（F4 の審査 3）。 */
   readonly returnsAsLeaf?: boolean;
+  /** 再び現れるのでなく、`returnsAt` から始まるか（それより前のどの年にも存在しない。B763）。 */
+  readonly startsLater?: boolean;
 }
 
 /**
@@ -58,7 +60,7 @@ export function cascadedImpactsFrom(
     yearLabel: formatTimePoint(c.at),
     whole: c.whole,
     existsNowhere: c.existsNowhere,
-    ...(c.returnsAt === null ? {} : { returnsAt: c.returnsAt, returnsAsLeaf: c.returnsAsLeaf }),
+    ...(c.returnsAt === null ? {} : { returnsAt: c.returnsAt, returnsAsLeaf: c.returnsAsLeaf, startsLater: c.startsLater }),
   }));
 }
 
@@ -91,16 +93,18 @@ export function cascadedImpactLines(cascaded: readonly CascadedImpact[]): readon
           ? [PROPERTY_STRINGS.endHereImpactCascadedWhole(c.name)]
           : c.existsNowhere === true
             ? [PROPERTY_STRINGS.endHereImpactCascadedRecordKept(c.name)]
-            : [
-              PROPERTY_STRINGS.endHereImpactCascaded(c.name, c.yearLabel),
-              ...(c.returnsAt === undefined
-                ? []
-                : [
-                    c.returnsAsLeaf === true
-                      ? PROPERTY_STRINGS.endHereImpactCascadedReturnsAsLeaf(c.name, formatTimePoint(c.returnsAt))
-                      : PROPERTY_STRINGS.endHereImpactCascadedReturns(c.name, formatTimePoint(c.returnsAt)),
-                  ]),
-            ],
+            : c.startsLater === true && c.returnsAt !== undefined
+              ? [PROPERTY_STRINGS.endHereImpactCascadedStartsLater(c.name, c.yearLabel, formatTimePoint(c.returnsAt), c.returnsAsLeaf === true)]
+              : [
+                PROPERTY_STRINGS.endHereImpactCascaded(c.name, c.yearLabel),
+                ...(c.returnsAt === undefined
+                  ? []
+                  : [
+                      c.returnsAsLeaf === true
+                        ? PROPERTY_STRINGS.endHereImpactCascadedReturnsAsLeaf(c.name, formatTimePoint(c.returnsAt))
+                        : PROPERTY_STRINGS.endHereImpactCascadedReturns(c.name, formatTimePoint(c.returnsAt)),
+                    ]),
+              ],
       ),
     ),
   ];
@@ -122,14 +126,14 @@ function namesBy<T>(items: readonly T[], key: (item: T) => string | null, name: 
 
 /**
  * 確定した後の画面の一番下の行に続ける、一緒に終わった集約地物の文（終わる年ごと・記録も落ちるもの・
- * 再び現れる年と現れ方ごと）。押す前のダイアログと同じ材料（{@link cascadedImpactsFrom}）から作る。名前の引けないものは
+ * 後の年から始まる年ごと・再び現れる年と現れ方ごと）。押す前のダイアログと同じ材料（{@link cascadedImpactsFrom}）から作る。名前の引けないものは
  * 言わない。無ければ空文字（F4 の審査 2・3）。再び現れる文は、入力の順と現れ方によらず戻る年の古い順（同じ年なら
  * 集約地物として現れる文が先。F4 の再審査）。
  */
 export function cascadedDoneStatus(cascaded: readonly CascadedImpact[], calendar: Calendar): string {
   const join = (names: readonly string[]): string => names.join(PROPERTY_TEXT.nameSeparator);
   const gone = (c: CascadedImpact): boolean => c.whole === true || c.existsNowhere === true;
-  const ends = namesBy(cascaded, (c) => (gone(c) ? null : c.yearLabel), (c) => c.name).map(([year, names]) =>
+  const ends = namesBy(cascaded, (c) => (gone(c) || c.startsLater === true ? null : c.yearLabel), (c) => c.name).map(([year, names]) =>
     PROPERTY_STRINGS.endHereDoneCascaded(join(names), year),
   );
   const whole = namesBy(cascaded, (c) => (c.whole === true ? '' : null), (c) => c.name).map(([, names]) =>
@@ -141,23 +145,25 @@ export function cascadedDoneStatus(cascaded: readonly CascadedImpact[], calendar
   const returning = cascaded
     .flatMap((c) =>
       !gone(c) && c.returnsAt !== undefined
-        ? [{ name: c.name, at: c.returnsAt, asLeaf: c.returnsAsLeaf === true }]
+        ? [{ name: c.name, at: c.returnsAt, asLeaf: c.returnsAsLeaf === true, lost: c.startsLater === true ? c.yearLabel : null }]
         : [],
     )
     .sort((a, b) => compare(a.at, b.at, calendar) || Number(a.asLeaf) - Number(b.asLeaf));
-  const groups = new Map<string, { readonly year: string; readonly asLeaf: boolean; readonly names: string[] }>();
+  const groups = new Map<string, { readonly year: string; readonly asLeaf: boolean; readonly lost: string | null; readonly names: string[] }>();
   for (const r of returning) {
     if (r.name === '') continue;
     const year = formatTimePoint(r.at);
-    const key = `${String(r.asLeaf)} ${year}`;
-    const group = groups.get(key) ?? { year, asLeaf: r.asLeaf, names: [] };
+    const key = `${r.lost ?? ''} ${String(r.asLeaf)} ${year}`;
+    const group = groups.get(key) ?? { year, asLeaf: r.asLeaf, lost: r.lost, names: [] };
     if (!group.names.includes(r.name)) group.names.push(r.name);
     groups.set(key, group);
   }
   const returns = [...groups.values()].map((g) =>
-    g.asLeaf
-      ? PROPERTY_STRINGS.endHereDoneCascadedReturnsAsLeaf(join(g.names), g.year)
-      : PROPERTY_STRINGS.endHereDoneCascadedReturns(join(g.names), g.year),
+    g.lost !== null
+      ? PROPERTY_STRINGS.endHereDoneCascadedStartsLater(join(g.names), g.lost, g.year, g.asLeaf)
+      : g.asLeaf
+        ? PROPERTY_STRINGS.endHereDoneCascadedReturnsAsLeaf(join(g.names), g.year)
+        : PROPERTY_STRINGS.endHereDoneCascadedReturns(join(g.names), g.year),
   );
   return [...ends, ...whole, ...recordKept, ...returns].join('');
 }

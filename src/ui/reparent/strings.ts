@@ -223,6 +223,9 @@ export const REPARENT_STRINGS = {
   /** 下位領域を全て失って、どの年にも存在しなくなる集約地物（B576）。存続期間の編集の確認と同じ文。 */
   previewNowhere: (names: string, recordRemoved: boolean): string =>
     `${(recordRemoved ? PROPERTY_STRINGS.endHereImpactCascadedWhole : PROPERTY_STRINGS.endHereImpactCascadedRecordKept)(names)}。`,
+  /** 下位領域を全て失って、より古いどの年にも存在しなくなり、`year` 年から始まる集約地物（B763）。存続期間の編集の確認と同じ文。 */
+  previewStartsLater: (names: string, lost: string, year: string, asLeaf: boolean): string =>
+    `${PROPERTY_STRINGS.endHereImpactCascadedStartsLater(names, lost, year, asLeaf)}。`,
   /**
    * 自動で消える集約地物が、下位領域が戻る後の年に再び現れる（B229。所有者の答え 2026-11-22「下位領域が
    * 戻る年に、消えた上位領域も戻す」）。年ごとに 1 文。

@@ -132,6 +132,28 @@ async function delRing(app: AppBench, point: readonly [number, number]) {
   await app.click('ring-delete-impact-confirm');
 }
 
+describe('設定した履歴の件数は、使っている途中の履歴にも効く（FR-74）', () => {
+  it('件数を減らすと古い操作から戻せなくなり、増やすとまた貯まる', async () => {
+    const app = await start('none');
+    await app.click('tool-edit.vertex');
+    await app.tap('map-input-layer', 40, 40);
+    await app.drag([40, 40], [36, 36]);
+    await app.drag([36, 36], [34, 34]);
+    await app.drag([34, 34], [32, 32]);
+    const corner = () => shapes(app, 1150)[0]!.split(' ')[2];
+    expect(corner()).toBe('32,32');
+    act(() => { app.store.getState().updateAppSetting('undoStackSize', 2); });
+    for (let i = 0; i < 3; i += 1) await shortcut(app, 'z');
+    expect(corner()).toBe('36,36'); // 1 回目の操作は履歴から外れた
+    act(() => { app.store.getState().updateAppSetting('undoStackSize', 3); });
+    await app.drag([36, 36], [35, 35]);
+    await app.drag([35, 35], [34, 34]);
+    await app.drag([34, 34], [33, 33]);
+    for (let i = 0; i < 4; i += 1) await shortcut(app, 'z');
+    expect(corner()).toBe('36,36');
+  });
+});
+
 describe('B529: 記録と表示の取り消し・やり直し', () => {
   for (const later of ['carry', 'stop'] as const) {
     for (const year of [1000, 1150, 1300]) {

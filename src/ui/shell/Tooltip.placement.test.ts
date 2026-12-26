@@ -28,11 +28,25 @@ describe('bubbleBesideMenu', () => {
     expect(placed.left).toBe(96);
   });
 
-  it('左右に入らず器の下にも入らなければ、窓の中へ寄せる', () => {
-    // 窓 800×600、器は左右 300〜500・下端 580、吹き出し 700×40。器の下なら下端 624 で窓を越える。
-    const lowMenu = { left: 300, right: 500, top: 300, bottom: 580 };
+  it('左右に入らず器の下にも入らなければ、左右の広いほうの幅まで狭めて横に置く', () => {
+    const tall = { left: 100, right: 420, top: 32, bottom: 590 };
+    const placed = bubbleBesideMenu({ ...item, left: 100, right: 420 }, tall, { width: 432, height: 20 }, windowSize);
+    expect(placed).toEqual({ left: 424, top: 66, maxWidth: 372 });
+    // 下のほうの項目では、狭めて増えた行も窓の中に収まる高さへ上げる。
+    const last = bubbleBesideMenu(
+      { left: 100, right: 420, top: 560, bottom: 588 }, tall, { width: 432, height: 20 }, windowSize,
+    );
+    expect(last.top + 40).toBeLessThanOrEqual(windowSize.height);
+    const nearRight = { left: 440, right: 760, top: 32, bottom: 590 };
+    expect(bubbleBesideMenu({ ...item, left: 440, right: 760 }, nearRight, { width: 500, height: 20 }, windowSize))
+      .toEqual({ left: 4, top: 66, maxWidth: 432 });
+  });
+
+  it('横の余白も狭すぎるときは、窓の中へ寄せる', () => {
+    // 窓 800×600、器は左右 150〜650・下端 580、吹き出し 700×40。器の下なら下端 624 で窓を越える。
+    const lowMenu = { left: 150, right: 650, top: 300, bottom: 580 };
     const placed = bubbleBesideMenu(
-      { left: 300, right: 500, top: 540, bottom: 570 },
+      { left: 150, right: 650, top: 540, bottom: 570 },
       lowMenu,
       { width: 700, height: 40 },
       windowSize,

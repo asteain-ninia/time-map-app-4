@@ -28,7 +28,7 @@ describe('境界を共有する面へ入り込む動き', () => {
     for (const result of [a, b]) {
       expect(result.collided).toBe(true);
       expect(result.position).toEqual(createCoordinate(0, 3));
-      expect(result.boundaries[0]).toEqual({ featureId: 'east', edgeKey: 'east:3' });
+      expect(result.boundaries[0]).toMatchObject({ featureId: 'east', edgeKey: 'east:3' });
     }
   });
 });

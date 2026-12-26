@@ -42,6 +42,7 @@ import { diffSentence, featureInSnapshot, type AnchorRow } from './anchor-diff';
 import type { AnchorDeleteDescription, AnchorIntervalEditIntent, ImmediateIntervalIntent } from './contracts';
 import { ANCHOR_EDIT_STRINGS } from './anchor-edit-strings';
 import { directDomainInputsGroup } from './direct-domain-inputs-impact';
+import { promotedChildrenGroup } from './promoted-children-impact';
 import { cascadedImpactLines, type CascadedImpact } from './end-here-impact';
 import type { AnchorDeleteOutcome } from './existence-status';
 import type { IntervalDraft, IntervalReading } from './interval-draft';
@@ -420,7 +421,10 @@ export function AnchorList(props: AnchorListProps): JSX.Element {
                   {sentenceFor(indexInDataset)}
                 </span>
                 {entry.end !== null && (
-                  <span className="anchor-list__end">
+                  <span
+                    className="anchor-list__end"
+                    title={PROPERTY_STRINGS.anchorEndsAt(formatTimePoint(entry.end))}
+                  >
                     {PROPERTY_STRINGS.anchorEndsAt(formatTimePoint(entry.end))}
                   </span>
                 )}
@@ -486,6 +490,7 @@ export function anchorDeleteImpactView(
   cascaded: readonly CascadedImpact[] = [],
   outcome: AnchorDeleteOutcome | null = null,
   directDomainLines: readonly string[] = [],
+  promotedLines: readonly string[] = [],
 ): {
   readonly title: string;
   readonly groups: readonly ImpactGroup[];
@@ -504,6 +509,7 @@ export function anchorDeleteImpactView(
           ...anchorDeleteOutcomeLines(start, outcome),
         ],
       },
+      promotedChildrenGroup(promotedLines),
       // 下位領域を全て失う集約地物が一緒に終わる・どの年にも存在しなくなるときは、押す前に言う（B78）。
       {
         testId: 'cascaded',
@@ -560,7 +566,9 @@ function anchorDeleteOutcomeLines(start: TimePoint, outcome: AnchorDeleteOutcome
       ];
     case 'previous-continues':
       return [
-        PROPERTY_STRINGS.anchorDeleteLineFallback(formatThisTime(start)),
+        outcome.staysAggregate === true
+          ? PROPERTY_STRINGS.anchorDeleteLineStaysAggregate(formatThisTime(start))
+          : PROPERTY_STRINGS.anchorDeleteLineFallback(formatThisTime(start)),
         // 消す記録の終わりは 1 つ前の記録が引き継ぐ（B175）。終わりの年が変わるときだけ前後を言う。
         ...(outcome.keptEnd !== null ? [PROPERTY_STRINGS.anchorDeleteLineEndKept(formatTimePoint(outcome.keptEnd))] : []),
         ...(outcome.endChange !== null
@@ -747,6 +755,7 @@ function AnchorIntervalEditor(props: {
           testIdPrefix="anchor-delete-impact"
           {...anchorDeleteImpactView(
             entry.start, confirmingDelete.cascaded, confirmingDelete.outcome, confirmingDelete.directDomainLines,
+            confirmingDelete.promotedLines,
           )}
           onConfirm={() => {
             setConfirmingDelete(null);

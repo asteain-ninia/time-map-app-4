@@ -13,7 +13,7 @@
 
 import { useSyncExternalStore } from 'react';
 
-import { cursorCoordinateText, type CursorPositionStore } from './cursor-position';
+import { cursorCoordinateTexts, type CursorPositionStore } from './cursor-position';
 import { STATUS_STRINGS } from './strings';
 
 export interface CursorCoordinateStatusProps {
@@ -27,8 +27,8 @@ export function CursorCoordinateStatus(props: CursorCoordinateStatusProps): JSX.
     () => store.get(),
     () => null,
   );
-  const text = cursorCoordinateText(position);
-  if (text === null) {
+  const texts = cursorCoordinateTexts(position);
+  if (texts === null) {
     return (
       <span className="statusbar__muted" data-testid="statusbar-cursor-coords">
         {STATUS_STRINGS.coordsAway}
@@ -37,7 +37,8 @@ export function CursorCoordinateStatus(props: CursorCoordinateStatusProps): JSX.
   }
   return (
     <span className="statusbar__coords" data-testid="statusbar-cursor-coords">
-      {text}
+      <span className="statusbar__coords-part">{texts.lat}</span>{' '}
+      <span className="statusbar__coords-part">{texts.lon}</span>
     </span>
   );
 }
