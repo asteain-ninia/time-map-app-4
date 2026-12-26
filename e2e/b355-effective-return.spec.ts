@@ -44,6 +44,12 @@ test('B355(5): 下位領域のない錨ではなく、地物が地図に戻る�
     await page.getByTestId('anchor-interval-summary-anchor-d-1').click();
     await page.getByTestId('anchor-interval-start-anchor-d-1-year').fill('2500');
     await page.getByTestId('save-button').click();
+    // n は 1500〜2000 年に存在しなくなるので、［保存］の前に確認が出る（B765）。
+    const impact = page.getByTestId('interval-save-impact-cascaded');
+    await expect(impact).toContainText(PROPERTY_STRINGS.endHereImpactCascaded('agg-n', '1500年'));
+    await expect(impact).toContainText(PROPERTY_STRINGS.endHereImpactCascadedReturns('agg-n', '2000年'));
+    await page.getByTestId('interval-save-impact-confirm').click();
+    await expect(page.getByTestId('interval-save-impact')).toHaveCount(0);
     await jumpToYear(page, 1500);
     await page.getByTestId('sidebar-tab-list').click();
     await expect(page.getByTestId('feature-list-item-n')).toHaveCount(0);
