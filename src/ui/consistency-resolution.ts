@@ -1494,25 +1494,23 @@ function* shareTrimmedCorners(
   // 丸めで元の輪からわずかに外れた点も新しい境の根拠にしない。穴も飛び地も含む元の面の内側だけを見る。
   const off = new Set(offRings(probes.map(p=>p.midpoint),old,oldStore).exactRestore);
   // 角を入れる辺は、切り口のもう一端も乗る辺にする。優先した面の細い先の近くでは、1 つの角が左右どちらの辺にも乗るので、
-  // 位置だけでは決まらない。左右の交点が同じ目盛りに丸まった角は、両方の辺の切り口の端なので、辺を 2 つ持つ。
+  // 位置だけでは決まらない。左右の交点が同じ目盛りに丸まった角や、先から数目盛りの所の角は、当てはまる辺を全部持つ。
   const destinations = new Map<VertexId, Destination[]>();
   const assign = (vertex: Vertex, neighbors: readonly Vertex[]) => {
+    const found = destinations.get(vertex.id) ?? [];
     for (const ring of other.shape.rings) {
       const ids = ring.vertexIds;
-      const i = midEdgeIndexOnRing(vertex.coordinate, ring, initialStore, j => {
-        const a = getVertex(initialStore, ids[j]!), b = getVertex(initialStore, ids[(j + 1) % ids.length]!);
+      // 最初の 1 本で止めずに輪の全部の辺を見るので、いつも偽を返す。
+      midEdgeIndexOnRing(vertex.coordinate, ring, initialStore, j => {
+        const start = ids[j]!, end = ids[(j + 1) % ids.length]!;
+        const a = getVertex(initialStore, start), b = getVertex(initialStore, end);
         const way = wayOfShortRingEdge(ring, j, initialStore);
-        return a !== undefined && b !== undefined &&
-          neighbors.some(n => contains(n.coordinate, a.coordinate, b.coordinate, way));
+        if (a !== undefined && b !== undefined && !found.some(e => e.start === start && e.end === end) &&
+            neighbors.some(n => contains(n.coordinate, a.coordinate, b.coordinate, way))) found.push({ start, end, way });
+        return false;
       });
-      if (i < 0) continue;
-      const start = ids[i]!, end = ids[(i + 1) % ids.length]!;
-      const found = destinations.get(vertex.id);
-      const edge = { start, end, way: wayOfShortRingEdge(ring, i, initialStore) };
-      if (found === undefined) destinations.set(vertex.id, [edge]);
-      else if (!found.some(e => e.start === start && e.end === end)) found.push(edge);
-      return;
     }
+    if (found.length > 0) destinations.set(vertex.id, found);
   };
   for(const {midpoint,ends} of probes){
     if(!off.has(midpoint)||!wasInside(midpoint.coordinate))continue;
@@ -1606,7 +1604,7 @@ function* shareTrimmedCorners(
     }
     return false;
   };
-  // 1 つ目の辺に入れると優先した面の輪が壊れる角は、2 つ目の辺に入れる。先に入れた頂点は、その辺の新しい端になる。
+  // ある辺に入れると優先した面の輪が壊れる角は、次の辺に入れる。先に入れた頂点は、その辺の新しい端になる。
   // 1〜2 点で世界を一周する輪では、角と一緒に、半周以上の辺を割る点も入る。その点も辺の新しい端なので、位置で見分ける。
   const chosen = new Map<VertexId, Destination>();
   const edgeOf = (a: Vertex, b: Vertex, id: VertexId) => {
@@ -1619,20 +1617,27 @@ function* shareTrimmedCorners(
       return edge.way !== undefined && liesMidWay(end.coordinate, start, last, edge.way);
     });
   };
+  const anchorsOf = (root: DomainRoot) => root.histories.find((h) => h.featureId === priorityId)?.series.entries.length;
   let work = trimmed;
-  for (let turn = 0; ; turn += 1) {
-    const now = turn === 0 ? other : featureByIdAt(work, time, priorityId);
-    if (now === undefined) return work;
-    const cited = new Set(referencedVertexIds(now));
-    const corners = new Set<VertexId>();
-    for (const [id, edges] of destinations) {
-      const edge = edges[turn];
-      if (edge === undefined || cited.has(id)) continue;
-      chosen.set(id, edge);
-      corners.add(id);
+  for (;;) {
+    const anchors = anchorsOf(work);
+    for (let turn = 0; ; turn += 1) {
+      const now = work === trimmed ? other : featureByIdAt(work, time, priorityId);
+      if (now === undefined) return work;
+      const cited = new Set(referencedVertexIds(now));
+      const corners = new Set<VertexId>();
+      for (const [id, edges] of destinations) {
+        const edge = edges[turn];
+        if (edge === undefined || cited.has(id)) continue;
+        chosen.set(id, edge);
+        corners.add(id);
+      }
+      if (corners.size === 0) break;
+      work = yield* insertCornersIntoEdgesOf(work, priorityId, corners, time, { edgeOf, breaks: breaksDifference, togetherAtTime: true });
     }
-    if (corners.size === 0) return work;
-    work = yield* insertCornersIntoEdgesOf(work, priorityId, corners, time, { edgeOf, breaks: breaksDifference, togetherAtTime: true });
+    // 角を入れるうちに、優先した面のより新しい年に歴史の錨ができることがある。年によって座標の違う角は、その錨にだけ
+    // 入るので、できる前に試した角をもう一度試す。
+    if (anchorsOf(work) === anchors) return work;
   }
 }
 

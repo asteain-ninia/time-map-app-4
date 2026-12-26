@@ -28,7 +28,7 @@ const ADDED_CORNERS: readonly Corner[] = [
 ];
 // B を残すと、上限まで削っても目盛りより細い重なりが 1 組残る。
 const UNFINISHED_CORNERS: readonly Corner[] = [
-  ['b0', 106.9737718, 7.8588697], ['b1', 106.4791558, 12.7768312], ['b2', 106.4791566, 12.7768277],
+  ['b0', 106.9737715, 7.8588699], ['b1', 106.985301, 14.1719172], ['b2', 106.9853011, 14.1719173],
 ];
 const OLD = asFeatureId('A');
 const ADDED = asFeatureId('B');
