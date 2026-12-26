@@ -45,6 +45,8 @@ export type DraftChangeGuard = (
     readonly keepDraftIfRefused?: boolean;
     /** 答えの時点の照合。偽なら入力を残し、`proceed` も走らせない。 */
     readonly validateBeforeDiscard?: () => boolean;
+    /** ［元の場所に戻る］と答えたときに 1 回だけ走る。 */
+    readonly onKept?: (() => void) | undefined;
   },
 ) => boolean;
 
