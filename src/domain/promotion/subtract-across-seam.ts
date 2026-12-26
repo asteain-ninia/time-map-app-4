@@ -126,8 +126,8 @@ export function subtractAcrossSeam(
   const restored = clipBoundaryPoints !== undefined && clipBoundaryPoints.length > 0
     ? differenceWithClipBoundary(alignedSubject, replicatedClip, clipBoundaryPoints)
     : undefined;
-  // 丸めで壊れた差の救済（B463 と、下の B457 の組み直し）は、形の確定を行う競合解決だけが使う。B198 の共有候補の
-  // 試し引き等は厳密なまま。
+  // 丸めで壊れた差の救済（B463 と、下の B457 の組み直し）は、形の確定を行う競合解決と、直轄領の作成（B641）が使う。
+  // B198 の共有候補の試し引き等は厳密なまま。
   const trimming = options?.allowCollapsedTrimTriangle === true;
   const addsUp = (rest: GeoMultiPolygon): boolean =>
     differenceAddsUp(alignedSubject, alignedClip, rest, trimming ? settledIntersection : intersection);
@@ -250,7 +250,9 @@ function onlyRoundingSliverOutsideByVertices(
   margin: number,
 ): boolean {
   const replicated = replicateAcrossSeam(clip, subject);
-  const common = intersection(subject, replicated);
+  // 別の年の交点が加わった辺は、差と同じく共通部分も度単位では輪を閉じられない
+  // ことがある。面積の検算に限り、目盛りの整数で計算し直した共通部分も使う。
+  const common = settledIntersection(subject, replicated);
   if (!isOk(common)) return false;
   if (!areasMatchWithinRounding(netLonLatArea(subject), netLonLatArea(common.result), margin)) return false;
   for (const poly of subject) {

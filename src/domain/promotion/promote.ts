@@ -156,11 +156,14 @@ export function buildDirectDomainForLeaf(
   if (originalShape === undefined) return { kind: 'unresolved', stage: 'original' };
   const childUnion = unionChildAreas(forest, vertices, childIds);
   if (childUnion === undefined) return { kind: 'unresolved', stage: 'children' };
-  // 子を全部の周で引き、引けたことを確かめ、集合演算が消した点を打ち直す（B108・B105）。
+  // 子を全部の周で引き、引けたことを確かめ、集合演算が消した点を打ち直す（B108・B105）。子の角が親の斜めの辺に
+  // ほとんど接する所には、目盛りより細い片ができて差が断られる。そのときは、重なりの解決と同じく組み直して引く（B641）。
   const subtracted = subtractAcrossSeam(
     originalShape,
     childUnion,
     ownVertices.map((v) => v.coordinate),
+    undefined,
+    { allowCollapsedTrimTriangle: true },
   );
   if (subtracted.kind === 'rejected') return { kind: 'unresolved', stage: subtracted.stage };
   // 差分が空 (U06 トレランス内面積ゼロ) → 直轄領を生成しない (退化ガード)。

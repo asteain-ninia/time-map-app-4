@@ -19,9 +19,9 @@ vi.mock('../geometry/boolean-ops', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../geometry/boolean-ops')>();
   return {
     ...actual,
-    union: (a: Parameters<typeof actual.union>[0], b: Parameters<typeof actual.union>[1]) => {
+    settledUnion: (a: Parameters<typeof actual.settledUnion>[0], b: Parameters<typeof actual.settledUnion>[1]) => {
       work.unions += 1;
-      return actual.union(a, b);
+      return actual.settledUnion(a, b);
     },
   };
 });
