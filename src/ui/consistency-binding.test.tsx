@@ -3223,6 +3223,28 @@ describe('形を変える確定の関門（FR-32。自己交差と長さ 0 の�
     expect(verticesAt(after, YEAR).byId.get(b.id)?.coordinate).toEqual(b.coordinate);
   });
 
+  it.each([
+    ['同じ頂点を 2 度続けて引く角だけを動かす', ['a'], [0, 1], PROCESS_STATUS.Committed],
+    ['線の全体を動かす', ['a', 'b', 'd'], [0, 1], PROCESS_STATUS.Committed],
+    ['動かした角が隣の角に重なる', ['a'], [2, 0], PROCESS_STATUS.Rejected],
+  ] as const)('B420: 同じ頂点が 2 度続く線の角を、番号を付け替えて動かす: %s', (_case, moved, [dLon, dLat], status) => {
+    const bodies = new Map([['a', [0, 0]], ['b', [2, 0]], ['d', [10, 0]]] as const);
+    const vertices = [...bodies].map(([id, [lon, lat]]) => body(id, lon, lat));
+    const line = createLineFeature(
+      asFeatureId('line'), createBasicAttributes('線', 0, 9999), color, ['a', 'a', 'b', 'd'].map(asVertexId),
+    );
+    const root = { ...emptyProject(), histories: [historyOf([line], vertices)] };
+    const snapshot: FeatureSnapshot = {
+      feature: line,
+      vertices: moved.map((id) => body(`${id}-moved`, bodies.get(id)![0] + dLon, bodies.get(id)![1] + dLat)),
+      movedVertexRenames: new Map(moved.map((id) => [asVertexId(id), asVertexId(`${id}-moved`)])),
+    };
+    const result = createLiveShapeEditBinding(access(root), UI_COMMAND_LABEL.FeatureMove).startProcess(
+      createEditProposal(line.id, YEAR, snapshot),
+    );
+    expect(result.status, result.status === PROCESS_STATUS.Rejected ? editRejectionMessage(result) : undefined).toBe(status);
+  });
+
   it('もとから交差している面の名前を直すのは止めない', () => {
     const face = leafOf('面', ['a', 'b', 'c', 'd']);
     const root: DomainRoot = {
