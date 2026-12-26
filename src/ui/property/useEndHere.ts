@@ -47,7 +47,7 @@ import { createSessionStore } from '../state/store';
 import type { DomainRoot } from '../consistency-context';
 import type { Calendar } from '../../domain/time/calendar';
 import type { StatusMessage, StatusMessageStore } from '../shell/status-message';
-import type { PropertyDraftStatusStore } from './draft-status';
+import { discardFollowUp, type PropertyDraftStatusStore } from './draft-status';
 import type { ToolId } from '../state/session';
 
 /** {@link useEndHere} が組み立て（App.tsx）から受け取るもの。 */
@@ -106,10 +106,10 @@ export function useEndHere({
    *
    * ここは終わりを打つ本体（板を通った後も、板を出さない地物も、ここ 1 本を通る）。
    * `at` は **押した瞬間の年**（板が出ているあいだに年が動くことは無いが、控えた値で打つ）。
-   * `onCommitted` は記録したときだけ呼ぶ。戻り値は、呼んだ実行の中で記録まで済んだか。
+   * `discard` は、入力を破棄してよいと答えたときに渡る。記録したときだけ呼ぶ。戻り値は、呼んだ実行の中で記録まで済んだか。
    */
   const commitEndHere = useCallback(
-    (featureId: FeatureId, at: TimePoint, name: string, discardedDraft?: string, onCommitted?: () => void): boolean => {
+    (featureId: FeatureId, at: TimePoint, name: string, discardedDraft?: string, discard?: () => void): boolean => {
       const s = store.getState();
       // いまの年に効いている、この地物自身の錨。押す前の板（`planEnding`）と同じ `resolveAt` で引く
       // （教訓 §5.44）。下位領域も自分の歴史の錨を持つ（開くときに揃える。B58）ので、終わりはこの地物の
@@ -154,7 +154,7 @@ export function useEndHere({
       return anchorIntervalDispatchRef.current?.dispatchAnchorInterval(
         buildEndHereIntent(featureId, entry.anchor.id, at),
         {
-          ...(onCommitted === undefined ? {} : { onCommitted }),
+          ...discardFollowUp(discard),
           onRecorded,
           onRefused: (message) => statusMessageStore.failure(message),
         },

@@ -1176,7 +1176,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
       setMessage(null);
       anchorIntervalDispatch.dispatchPropertySave(
         propertySaveSteps(intervalReading.intents, attributes, editPlan.kind === EDIT_PLAN_KIND.Overwrite),
-        { onCommitted: committed, onRefused: setMessage },
+        { onCommitted: committed, draftSettled: 'recordsDraft', onRefused: setMessage },
       );
       return;
     }
