@@ -143,9 +143,9 @@ export const ADD_STRINGS = {
   /** 一周の輪郭と、土地になっている側。 */
   circlingState: (side: PoleSide): string => `一周（${poleSideName(side)}が土地）`,
   /** 北極から南極まで届く面と、土地になっている側。 */
-  poleSpanState: (narrow: boolean): string => `北極から南極まで（${narrow ? '狭い' : '広い'}ほうが土地）`,
-  /** 土地の側を選べる輪郭を描いている間の案内。 */
-  nextStepLandSide: '土地の側を確認し、Enter キーで確定します',
+  poleSpanState: (narrow: boolean): string => `両極まで（${narrow ? '狭い' : '広い'}ほうが土地）`,
+  /** 土地の側を選べる輪郭を描いている間の案内。隣に［反対側にする］が並ぶので、窓の幅が 1280px のとき使えるのは 160px である。 */
+  nextStepLandSide: '土地の側を確認して確定',
   /** 極に頂点がある一周の輪郭。 */
   polePointRefused:
     '北極か南極（緯度 90 度）に頂点があるため、一周の輪郭を確定できません。極の頂点を取り消してください。極を含む面でも、極に頂点を配置する必要はありません。',
