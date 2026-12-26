@@ -16,7 +16,7 @@ import { ordinaryRing, type WorldArea } from '../../domain/world-ring/world-ring
 
 import { createLiveDrillBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
-import { F, Y, aggOf, hist, issues, project, starts } from '../fixtures-vanish-shape';
+import { F, Y, aggOf, hist, issues, project, reopen, starts } from '../fixtures-vanish-shape';
 import {
   box, circle, expectSound, face, idAt, kindsOf, landAt, N, oneYear, piecesAt, PLAIN, S, type Face, type Kinds, type LonLat, type RingSpec,
 } from '../fixtures-world-circling';
@@ -58,6 +58,11 @@ const TWO: RingSpec = { at: [[0, 60], [100, 60]], side: N };
 const BAND = [circle(40, N), [circle(60, N)]] as const;
 const INSIDE = box(10, 65, 30, 75).at;
 const TOUCHING = box(10, 60, 30, 70).at;
+/** 経度 `west` から東へちょうど 1 周し、同じ経線を通って戻る範囲。東西の端は重なる。 */
+const oneTurn = (west: number, from: number, to: number): LonLat[] => {
+  const lons = [0, 90, 180, 270, 360].map((step) => west + step);
+  return [...lons.map((lon) => [lon, from] as const), ...lons.reverse().map((lon) => [lon, to] as const)];
+};
 
 describe('世界を一周する輪郭を持つ面の穴あけ', () => {
   const CASES: readonly (readonly [string, Face, readonly LonLat[], Kinds])[] = [
@@ -125,16 +130,14 @@ describe('世界を一周する輪郭を持つ面の穴あけ', () => {
   });
 
   const LOOP: readonly LonLat[] = [[0, 70], [120, 70], [240, 70]];
-  const oneTurn = (north: number): LonLat[] =>
-    [...[-180, -60, 60, 180].map((lon) => [lon, 70] as const), ...[180, 60, -60, -180].map((lon) => [lon, north] as const)];
   const slanted: RingSpec = { at: [[10, -70], [20, -70], [15, -90]] };
   it.each([
     ['世界を一周する範囲', face('A', CAP), LOOP, DRILL_REJECT.RegionCirclesWorld],
     ['世界を一周する西回りの範囲', face('A', CAP), [...LOOP].reverse(), DRILL_REJECT.RegionCirclesWorld],
     ['南極側で世界を一周する範囲', face('A', circle(-60, S)), LOOP.map(([lon, lat]) => [lon, -lat] as const), DRILL_REJECT.RegionCirclesWorld],
     ['海岸線から極まで届く範囲', face('A', CAP), box(10, 60, 30, 90).at, DRILL_REJECT.WorldCircling],
-    ['幅がちょうど 1 周で、極まで届く範囲', face('A', CAP), oneTurn(90), DRILL_REJECT.RegionCirclesWorld],
-    ['幅がちょうど 1 周の範囲', face('A', CAP), oneTurn(80), DRILL_REJECT.RegionCirclesWorld],
+    ['幅がちょうど 1 周で、海岸線から極まで届く（面の全部の）範囲', face('A', CAP), oneTurn(-180, 60, 90), DRILL_REJECT.NotContained],
+    ['1 周よりわずかに長い範囲', face('A', CAP), [[-180, 70], [-60, 70], [60, 70], [180.001, 70], [180.001, 80], [60, 80], [-60, 80], [-180, 80]], DRILL_REJECT.SelfIntersecting],
     ['1 周より長く、自分の土地に重なる範囲', face('A', CAP),
       [...[0, 100, 200, 300, 400].map((lon) => [lon, 65] as const), ...[400, 300, 200, 100, 0].map((lon) => [lon, 75] as const)], DRILL_REJECT.SelfIntersecting],
     ['ちょうど 180 度の辺を持つ範囲', face('A', CAP), [[0, 65], [180, 65], [90, 75]], DRILL_REJECT.DrawnLongEdge],
@@ -211,6 +214,72 @@ describe('普通の面の穴あけとの対応', () => {
     const [plain, circling] = [face('A', wide), face('A', CAP)];
     expect(statusOf(circling, circling)).toEqual(statusOf(plain, plain));
     expect(statusOf(circling, moved.circling)).toEqual(statusOf(plain, moved.plain));
+  });
+});
+
+describe('幅がちょうど 1 周の範囲', () => {
+  const FACES: readonly (readonly [string, RingSpec])[] = [
+    ['3 点の輪', CAP], ['1 点の円', ONE], ['2 点の輪', TWO],
+    ['南極側の 3 点の輪', circle(-60, S)], ['南極側の 1 点の円', { at: [[77, -60]], side: S }], ['南極側の 2 点の輪', { at: [[0, -60], [100, -60]], side: S }],
+  ];
+  const CASES = FACES.flatMap(([name, coast]) => [-180, 0].flatMap((west) => ([[70, 80], [70, 90], [60, 70]] as const).map(
+    ([from, to]) => [name, west, from, to, coast] as const,
+  )));
+  /** 地物ごとの、一周する輪の数。くり抜く帯の両側に一周の輪ができ、普通の輪はできない。 */
+  const ringCounts = (root: DomainRoot): number[] => kindsOf(root, 'A').map((rings) => {
+    expect(rings).not.toContain(PLAIN);
+    return rings.length;
+  });
+  it.each(CASES)('%s、始まりの経度 %d、緯度 %d〜%d', (_, west, from, to, coast) => {
+    const sign = coast.side === S ? -1 : 1;
+    const before = project([oneYear(face('A', coast))]);
+    const region = oneTurn(west, from, to).map(([lon, lat]) => [lon, lat * sign] as const);
+    const root = drill(before, 'A', region);
+    expect(ringCounts(root)).toEqual(to === 90 ? [2, 1] : from === 60 ? [1, 2] : [3, 2]);
+    expectSound(root, before, 'A');
+    expect(isCalculable(landAt(root, 'A')!) && isCalculable(landAt(root, 'NEW1')!)).toBe(true);
+    for (const id of ['A', 'NEW1']) expect(sameWorldLand(landAt(reopen(root), id)!, landAt(root, id)!)).toBe(true);
+    // 内側の縁の頂点は、くり抜いた面と残りの面が共有する。
+    for (const edge of [from, to].filter((lat) => lat !== 60 && lat !== 90)) {
+      for (const lon of [-180, -90, 0, 90]) {
+        expect(idAt(root, 'NEW1', [lon, edge * sign])).toBeDefined();
+        expect(idAt(root, 'A', [lon, edge * sign])).toBe(idAt(root, 'NEW1', [lon, edge * sign]));
+      }
+    }
+  });
+
+  it('東西の端の緯度がずれて、端の一部だけが重なる範囲も、土地は正しい', () => {
+    const before = project([oneYear(face('A', CAP))]);
+    const root = drill(before, 'A', [[-180, 70], [-60, 70], [60, 70], [180, 72], [180, 80], [60, 80], [-60, 80], [-180, 80]]);
+    expect(ringCounts(root)).toEqual([3, 2]);
+    expectSound(root, before, 'A');
+  });
+
+  const BAND_ONE = face('A', { at: [[7, 40]], side: N }, [ONE]);
+  const NEIGHBOURS: readonly (readonly [string, Face, Face, Face, number, number, number])[] = [
+    ['3 点の輪の南の隣', face('A', CAP), face('B', circle(30, N), [circle(60, N)]), face('B', circle(30, N), [circle(55, N)]), 60, 60, 70],
+    ['1 点の円の南の隣', face('A', ONE), face('B', { at: [[7, 30]], side: N }, [ONE]), face('B', { at: [[7, 30]], side: N }, [{ at: [[77, 55]], side: N }]), 60, 60, 70],
+    ['南の隣が普通の面', face('A', CAP), face('B', box(0, 40, 120, 60)), face('B', box(0, 40, 120, 55)), 60, 60, 70],
+    ['一周の穴の中の面', face('A', ...BAND), face('B', CAP), face('B', circle(65, N)), 60, 50, 60],
+    ['1 点の一周の穴の中の面', BAND_ONE, face('B', ONE), face('B', { at: [[77, 65]], side: N }), 60, 50, 60],
+  ];
+  it.each(NEIGHBOURS)('%s: 接する海岸線の切り口が、同じ形の年にだけ入る', (_, target, next, away, coast, from, to) => {
+    for (const after of [next, away]) {
+      const before = project([
+        hist('A', [1000, 1500].map((year) => ({ year, features: [target.feature], vertices: target.vertices }))),
+        hist('B', [{ year: 1000, end: 1500, features: [next.feature], vertices: next.vertices }, { year: 1500, features: [after.feature], vertices: after.vertices }]),
+      ]);
+      const root = drill(before, 'A', oneTurn(-180, from, to));
+      expectSound(root, before, 'A');
+      for (const year of [1000, 1500]) {
+        const lands = piecesAt(root, 'A', year).map((piece) => landAt(root, piece, year)!);
+        expect(sameWorldLand(lands.flat(), landAt(before, 'A', year)!)).toBe(true);
+        expect(sameWorldLand(landAt(root, 'B', year)!, landAt(before, 'B', year)!)).toBe(true);
+        // 経度 90 度の切り口は、どの隣の辺の途中にも乗る。
+        expect(idAt(root, 'NEW1', [90, coast])).toBeDefined();
+        expect(idAt(root, 'B', [90, coast], year)).toBe(year === 1000 || after === next ? idAt(root, 'NEW1', [90, coast]) : undefined);
+      }
+    }
   });
 });
 
