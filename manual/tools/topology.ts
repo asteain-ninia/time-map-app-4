@@ -19,6 +19,8 @@ import { getCalendar } from '../../src/domain/time/calendar';
 import { timePointYear, type TimePoint } from '../../src/domain/time/time-point';
 import type { Vertex, VertexStore } from '../../src/domain/vertex';
 import { vertexCoordKey } from '../../src/domain/vertex-weld';
+import { circlingCourse, circlingRing, developedRing } from '../../src/domain/world-ring/world-ring';
+import type { PoleSide } from '../../src/domain/ring';
 
 export const TOPOLOGY_PROBLEM = {
   SameCoordinateDifferentId: 'same-coordinate-different-id',
@@ -94,14 +96,14 @@ function checkSlice(present: readonly Present[], year: number): TopologyProblem[
 
   for (const { feature, store } of present) {
     const fid = feature.id as string;
-    const lists: { ids: readonly VertexId[]; closed: boolean }[] =
+    const lists: { ids: readonly VertexId[]; closed: boolean; circlingSide?: PoleSide | undefined }[] =
       feature.kind === FEATURE_KIND.Leaf
-        ? feature.shape.rings.map((r) => ({ ids: r.vertexIds, closed: true }))
+        ? feature.shape.rings.map((r) => ({ ids: r.vertexIds, closed: true, circlingSide: r.circlingSide }))
         : feature.kind === FEATURE_KIND.Line
           ? [{ ids: feature.vertexIds, closed: false }]
           : [];
     const group = feature.kind === FEATURE_KIND.Leaf ? idsByKey.area : idsByKey.line;
-    for (const { ids, closed } of lists) {
+    for (const { ids, closed, circlingSide } of lists) {
       if (new Set(ids).size !== ids.length) push(TOPOLOGY_PROBLEM.RepeatedVertex, [fid], '同じ頂点を 2 回引く');
       const verts: Vertex[] = [];
       for (const id of ids) {
@@ -117,11 +119,15 @@ function checkSlice(present: readonly Present[], year: number): TopologyProblem[
         m.set(v.id, fid);
       }
       if (!closed || verts.length !== ids.length) continue;
-      const ring = unwrapRing(verts.map((v) => v.coordinate));
+      const points = verts.map((v) => v.coordinate);
+      // 世界を一周する輪は、極までふさいだ四角で交差を見て、辺は海岸線の道だけを見る（極と地図の端には辺が無い）。
+      const circling = circlingSide === undefined ? undefined : circlingRing(points, circlingSide);
+      const ring = circling === undefined ? unwrapRing(points) : developedRing(circling);
       if (ringHasZeroLengthEdge(ring)) push(TOPOLOGY_PROBLEM.ZeroLengthEdge, [fid], '長さ 0 の辺');
       if (ringSelfIntersects(ring)) push(TOPOLOGY_PROBLEM.SelfIntersection, [fid], '自分と交わる輪');
-      ring.forEach((a, i) => {
-        const b = ring[(i + 1) % ring.length]!;
+      const path = circling === undefined ? [...ring, ring[0]!] : (circlingCourse(circling) ?? []);
+      path.slice(1).forEach((b, i) => {
+        const a = path[i]!;
         edges.push({ fid, ax: toInt(a.lon), ay: toInt(a.lat), bx: toInt(b.lon), by: toInt(b.lat) });
       });
       for (const v of verts) {

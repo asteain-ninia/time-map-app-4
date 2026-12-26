@@ -58,6 +58,8 @@ export {
   type RingDeleteOutcome,
   deleteHoleRing,
   deleteTerritoryRing,
+  deleteOuterSea,
+  outerCoastlines,
 } from './commands';
 
 export {

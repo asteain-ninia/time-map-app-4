@@ -33,7 +33,7 @@ function def(features: unknown[]) {
     title: 't',
     projectName: 't',
     timeline: { min: 1900, max: 2000 },
-    sources: { s: 'ne_10m_admin_0_boundary_lines_land' },
+    sources: { s: 'berlin_wall_1989' },
     features,
   });
 }

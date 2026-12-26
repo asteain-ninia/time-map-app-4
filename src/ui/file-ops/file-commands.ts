@@ -16,11 +16,8 @@
 
 import type { Calendar } from '../../domain/time/calendar';
 import { finishProcessSteps } from '../../domain/consistency/index';
-import { alignPoleCorners } from '../../domain/editing/align-pole-corners';
-import { withCanonicalWholeWorld } from '../../domain/editing/whole-world-outline';
 import { stringTupleKey } from '../../domain/ids';
 import {
-  autoRepairOnLoad,
   detectTerritoryRingNotices,
   detectUnsharedSeamInconsistencySteps,
   INCONSISTENCY,
@@ -31,6 +28,7 @@ import {
 import type { TimePoint } from '../../domain/time/time-point';
 import type { BackupListing } from '../../shell/ipc/contract';
 
+import { alignOpenedProject } from './align-opened-project';
 import { UNSAVED_STRINGS } from './strings';
 import {
   classifyLoad,
@@ -283,13 +281,7 @@ async function completeLoad(ports: FileCommandPorts, transport: LoadTransport, a
   // 歴史が変わる形は当てず、入力のまま進む。その形は検査が置き場の行を言うので、修復のダイアログで聞く）。
   // 揃えた中身はファイルと違うので、反映は修復したときと同じ扱い
   // （`repaired: true`。開いた直後は未保存の印を付けず、次の上書き保存で揃えた形を書く）。
-  const auto = autoRepairOnLoad(ports.toProject(pre.parse), ports.calendar);
-  // 極に触れる輪郭は、極の点を両隣の頂点の経線の上に置いた形で記録する（技術方針 §6.27）。そろっていない輪は、ここで
-  // 1 度だけそろえる。世界の全部を囲む外周の書き方（`whole-world-outline.ts`）も同じ。
-  const outlined = withCanonicalWholeWorld(auto.project);
-  const project = alignPoleCorners({ ...outlined, histories: [] }, outlined, ports.calendar);
-  const rewritten = project !== auto.project;
-  const moved = auto.createdCount + auto.mergedCount;
+  const { project, rewritten, moved } = alignOpenedProject(ports.toProject(pre.parse), ports.calendar);
   /**
    * 揃えた件数を言う（反映のあと、修復の知らせの後ろ）。揃えなかった形は、検査が置き場の行を修復のダイアログに
    * 出して揃えるので、反映する中身にほかの地物の歴史の錨の中の記録は残らない。

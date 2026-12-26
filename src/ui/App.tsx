@@ -238,7 +238,7 @@ import { launchMenuItem } from './context-menu-launch';
 import { maybeComposeAutoRecolor } from './coloring/recolor-binding';
 // (FR-109 follow-up) the undoable default-palette change command — routed through the
 // SAME recordCommand funnel so a palette change + its auto-recolor land as ONE undo unit.
-import { detailLifetimeLabel } from './property/detail-lifetime';
+import { createDetailValuesReader } from './property/derived-values';
 import { projectSettingsOfRoot } from './file-ops/ui-settings-bridge';
 import {
   HIT_KIND,
@@ -304,6 +304,7 @@ import { createDraftVanishGuard } from './property/draft-vanish-guard';
 import { useViewCommands } from './shell/useViewCommands';
 import { setShellLocked } from './shell/useShell';
 import { useFocusCamera } from './map/useFocusCamera';
+import { useMapDisplayCommands } from './map/useMapDisplayCommands';
 import {
   AppConfirmDialogs,
   type PendingFeatureDelete,
@@ -2704,6 +2705,7 @@ export function App(): JSX.Element {
   });
 
   const { detailPanels, setDetailPanels, onOpenDetail, detailFeatureLookup } = useDetailPanels(store);
+  const detailValuesOf = useMemo(() => createDetailValuesReader(store.getState, calendar), [store, calendar]);
 
   const {
     describeAbsentTarget,
@@ -2822,6 +2824,13 @@ export function App(): JSX.Element {
     announceResult,
     addDrawing,
     toolHoldsDraftRef,
+  });
+  useMapDisplayCommands({
+    registry,
+    store,
+    statusMessages: statusMessageStore,
+    fitCameraToFeatureRef,
+    focusCameraOnSelection,
   });
 
   // HB-3 ROOT FIX — mount the three sidebar sections (プロパティ / 地物一覧 / イベント
@@ -3353,6 +3362,9 @@ export function App(): JSX.Element {
               anchorTime={() => store.getState().currentTime}
               screenToWorld={screenToWorld}
               featureAtPoint={drillBootstrap.featureAtPoint}
+              resolveProximity={snapPorts.resolveProximity}
+              featureNameOf={snapPorts.featureNameOf}
+              onSnapPopoverOpenChange={popoverOpenChange('snap')}
               drawSink={drillDrawSink}
               mapCameraInput={mapCameraInput}
               addDraft={addDraftStore}
@@ -3444,8 +3456,8 @@ export function App(): JSX.Element {
                   (f) => f.id === fid,
                 )?.detailDocument ?? ''
               }
-              // 4 回目の 1-7: 「続く」は右の欄と同じ文（存在する区間から）。飾りの開始年・終了年は出さない。
-              lifetimeLabelOf={(fid) => detailLifetimeLabel(store.getState().domain, fid, calendar)}
+              // 存続期間・上位領域・面積などは、右サイドバーと同じ計算から出す（FR-99）。
+              valuesOf={detailValuesOf}
               onClose={(id) => setDetailPanels((s) => closeDetailPanel(s, id))}
             />
             {/* HB-10 観測フック (Ctrl+Y redo の挙動 E2E): mirror the live undo/redo
@@ -3583,6 +3595,7 @@ export function App(): JSX.Element {
               onPreSaveModalChange={toolModalChange('pre-save')}
               onSaveStatusChange={setSaveStatus}
               statusMessages={statusMessageStore}
+              logger={logger}
             />
             {/* 第6工程 NOTE: the six TOOL controllers (add / knife / merge / reparent /
                 ring-edit / drill) moved to the map-anchored `mapOverlay` slot above —

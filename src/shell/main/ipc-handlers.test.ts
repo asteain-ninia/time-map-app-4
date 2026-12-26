@@ -105,6 +105,7 @@ function makeDeps(overrides: Partial<IpcDeps> = {}): {
       remove: async (p) => {
         disk.delete(p);
       },
+      modifiedAt: async (p) => (disk.has(p) ? 500 : undefined),
     },
     now: () => 1000,
     token: () => 'tok',
@@ -252,6 +253,35 @@ describe('B612: 保存はできてバックアップが作れなかったとき'
     expect(deps.appendDiagnosticLog).toHaveBeenCalledWith(expect.objectContaining({
       message: SHELL_MAIN_STRINGS.logBackupNotPruned,
       context: { cause: 'EBUSY' },
+    }));
+  });
+
+  it('上書き前のファイルを複製できなくても上書きし、作れなかったことを応答と診断ログに残す（B889）', async () => {
+    const made = makeDeps();
+    const { saveEnv } = made.deps;
+    let copies = 0;
+    const deps = {
+      ...made.deps,
+      saveEnv: {
+        ...saveEnv,
+        backupFs: {
+          ...saveEnv.backupFs,
+          copyFile: async (from: string, to: string): Promise<void> => {
+            copies += 1;
+            if (copies === 1) throw new Error('ENOSPC');
+            await saveEnv.backupFs.copyFile(from, to);
+          },
+        },
+      },
+    };
+    made.disk.set('/d/new.gimoza', new Uint8Array([1]));
+    expect(await handleSave(deps, makeSaveReq())).toEqual({ ok: true, path: '/d/new.gimoza', backupFailed: true });
+    expect(made.disk.get('/d/new.gimoza')).not.toEqual(new Uint8Array([1]));
+    expect(deps.appendDiagnosticLog).toHaveBeenCalledTimes(1);
+    expect(deps.appendDiagnosticLog).toHaveBeenCalledWith(expect.objectContaining({
+      level: 'warning',
+      message: SHELL_MAIN_STRINGS.logFirstBackupNotCreated,
+      context: { cause: 'ENOSPC' },
     }));
   });
 
@@ -1567,16 +1597,28 @@ describe('増分 8D: 自動保存の間隔・世代数はアプリ側の設定�
   });
 
   it('書けなかったら ok: false と理由を返し、自動保存へは効かせない（再起動で食い違わない）', async () => {
+    const error = Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' });
+    // 元のエラーの文は、画面へ返す理由には入れず、診断ログにだけ残す（FR-115・FR-117）。
+    const expectLogged = (deps: IpcDeps, cause: string): void => {
+      expect(deps.appendDiagnosticLog).toHaveBeenCalledTimes(1);
+      expect(deps.appendDiagnosticLog).toHaveBeenCalledWith({
+        level: 'error',
+        message: SHELL_MAIN_STRINGS.logPrefsWriteFailed,
+        recordedAtMs: 1000,
+        context: { cause },
+      });
+    };
     const { deps } = makeDeps({
-      writeAppPrefs: vi.fn(async () => ({
-        ok: false as const,
-        prefs: DEFAULT_APP_PREFS,
-        message: '設定をファイルに書き込めませんでした。値は変更していません。',
-      })),
+      writeAppPrefs: vi.fn(async () => ({ ok: false as const, prefs: DEFAULT_APP_PREFS, error })),
     });
     const result = await handleWriteAppPrefs(deps, { backupGenerations: 50 });
-    expect(result).toMatchObject({ ok: false, prefs: DEFAULT_APP_PREFS });
+    expect(result).toEqual({
+      ok: false,
+      prefs: DEFAULT_APP_PREFS,
+      message: SHELL_IO_STRINGS.prefsWriteFailed(`（${SHELL_IO_STRINGS.writeReasonNoSpace}）`),
+    });
     expect(deps.applyAutoSaveConfig).not.toHaveBeenCalled();
+    expectLogged(deps, error.message);
 
     // 書き込みの口そのものが例外でも、同じく失敗として返す（例外を描画プロセスへ投げない）。
     const throwing = makeDeps({
@@ -1588,6 +1630,7 @@ describe('増分 8D: 自動保存の間隔・世代数はアプリ側の設定�
     expect(thrown.ok).toBe(false);
     if (!thrown.ok) expect(thrown.message).toBe(SHELL_IO_STRINGS.prefsWriteFailed(`（${SHELL_IO_STRINGS.writeReasonDenied}）`));
     expect(throwing.deps.applyAutoSaveConfig).not.toHaveBeenCalled();
+    expectLogged(throwing.deps, 'EACCES: permission denied');
   });
 
   it('初回ガイドの印だけを書いたときは、自動保存の時計を掛け直さない', async () => {

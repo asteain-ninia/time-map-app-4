@@ -26,8 +26,10 @@ import {
   canConfirm,
   isClosedTool,
   longEdgeStartIndexes,
+  placedVertex,
   placeVertex,
   readCircling,
+  writtenVertices,
   type AddSession,
 } from '../domain/add/index';
 import type { WorldCoordinate } from '../domain/coordinate';
@@ -344,6 +346,7 @@ export function buildAddPrimitives(
     session.vertices.map((v) => v.coordinate),
     draftCursor(session.preview, session.previewSnap?.coordinate),
     isClosedTool(session.tool),
+    (points) => writtenVertices({ ...session, vertices: points.map((p) => placedVertex(p)) }).map((v) => v.coordinate),
   );
   return [
     // N-15: いちばん下に、いま確定した場合の形の塗りを描く。

@@ -74,6 +74,7 @@ export {
   cancelKnife,
   selectTarget,
   placeCutPoint,
+  circleCutLine,
   undoLastCutPoint,
   clickInsideCircle,
   confirmCut,
