@@ -663,7 +663,6 @@ export function differenceWithClipBoundary(
   return runBooleanOp(BOOLEAN_OP.Difference, a, b, false, allowed);
 }
 
-
 /** 共通部分（A ∩ B）を求める。互いに離れた複数片になることがあり、すべての片を返す。 */
 export function intersection(a: GeoMultiPolygon, b: GeoMultiPolygon): BooleanOpResult {
   return runBooleanOp(BOOLEAN_OP.Intersection, a, b);
@@ -981,7 +980,3 @@ export function multiPolygonFromRing(ring: GeoRing): GeoMultiPolygon {
   return [[ring]];
 }
 
-/** 外周リングと穴リングを、単一片のマルチポリゴンに変換する補助関数。 */
-export function multiPolygonFromPolygon(outer: GeoRing, ...holes: GeoRing[]): GeoMultiPolygon {
-  return [[outer, ...holes]];
-}

@@ -8,27 +8,13 @@
 //   - 階層深度軸 (面情報の派生値である階層深度。最上位=0、子=親+1。FR-38)
 //   - 個別地物軸 (FeatureId 単位)
 //
-// 適用 (教訓 5.19): 軸・種別・しきい値の各識別子は本モジュールの定数 (FILTER_AXIS /
-// FEATURE_KIND_AXIS) を経由してのみ参照し、作成・表示・検索・無効化の全経路で同じ値を
+// 適用 (教訓 5.19): 軸・種別・しきい値の各識別子は本モジュールの定数
+// (FEATURE_KIND_AXIS) を経由してのみ参照し、作成・表示・検索・無効化の全経路で同じ値を
 // 使う。ここに新軸を足すときも同じ定数を起点にする。
 //
 // この軸定義はドメインの真実 (地物データ) ではなくセッション固有の表示状態の語彙である。
 // 階層深度そのものは依存ユニットの単一算出 (U08 派生深度) に委ねて再実装しない
 // (単一の真実源)。本モジュールは「どの軸で束ねるか」だけを宣言する。
-
-/**
- * The filter axes (FR-113). A feature's visibility is decided by combining ALL
- * three axes through ONE resolution (visibility.ts). The strings are an
- * implementation detail; code branches on these constants (教訓 5.19).
- */
-export const FILTER_AXIS = {
-  /** 地物種別軸: point / line / area visibility toggles. */
-  Kind: 'kind',
-  /** 階層深度軸: show features whose derived depth is at or below a threshold. */
-  Depth: 'depth',
-  /** 個別地物軸: per-feature override by FeatureId. */
-  Individual: 'individual',
-} as const;
 
 /**
  * The 地物種別 sub-axis values (FR-113: 点情報 / 線情報 / 面情報). This is the

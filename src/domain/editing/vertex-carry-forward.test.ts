@@ -541,3 +541,23 @@ describe('付け替え方式の引き継ぎ（頂点不変化の後半）', () =
     expect(report.notationSplits).toEqual([]);
   });
 });
+
+describe('より新しい年の錨が無い系列では、動かした頂点の一覧を読まない', () => {
+  // 全部の系列をここへ通すので、系列ごとに一覧を読むと、頂点の多い面の移動で画面が止まる。
+  it('確定の年までしか錨が無ければ 1 つも読まず、同じ系列を返す', () => {
+    const project = seedAdd(emptyProject(), sharedTriangle('a', 'a1', 'a2', 0), 1000);
+    const series = project.histories[0]!.series;
+    let reads = 0;
+    const carries = new Proxy([{ id: SHARED, before: OLD, after: NEW }], {
+      get(target, key, receiver) {
+        if (typeof key === 'string' && /^\d+$/.test(key)) reads += 1;
+        return Reflect.get(target, key, receiver) as unknown;
+      },
+    });
+    expect(applyVertexCarryForward(series, timePointYear(1000), carries, calendar)).toBe(series);
+    expect(reads).toBe(0);
+    // より古い年を動かせば、1000 年の錨が書き換わる。
+    expect(applyVertexCarryForward(series, timePointYear(500), carries, calendar)).not.toBe(series);
+    expect(reads).toBeGreaterThan(0);
+  });
+});

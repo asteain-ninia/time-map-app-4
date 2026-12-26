@@ -1,4 +1,4 @@
-// U15: 保存パイプライン。`buildTmap`、アトミック書き込み、バックアップを連結する（FR-103 / NFR 5.3
+// U15: 保存パイプライン。`buildTmapAsync`、アトミック書き込み、バックアップを連結する（FR-103 / NFR 5.3
 // / FR-108 / 受け入れ基準1,2,3）。Electron には依存しない。
 // ファイルシステムポート、時計、一意トークンといった副作用のある依存をすべて注入するため、
 // Electron なしで保存処理全体を単体テストできる（受け入れ基準7）。
@@ -8,7 +8,7 @@
 
 import { atomicWrite, type AtomicWriteResult, type FsOps } from './atomic';
 import { runBackup, type BackupFsOps, type BackupResult } from './backup';
-import { buildTmap, type TmapContents } from './tmap';
+import { buildTmapAsync, type Deflate, type SerializedTmap } from './tmap';
 
 /**
  * {@link saveTmap} の結果型。保存パイプライン自体は `cancelled` を返さない（キャンセル判定は
@@ -21,6 +21,8 @@ export type SaveTmapResult =
 
 /** 保存パイプラインが環境から受け取る注入可能な依存の一式。 */
 export interface SaveEnv {
+  /** ZIP に入れるエントリの圧縮。本番は zlib の別スレッドで実行する。 */
+  readonly deflate: Deflate;
   /**
    * アトミック書き込み用のファイルシステムポート。一時ファイル作成、fsync、リネームの順で実行する。
    */
@@ -48,7 +50,7 @@ export interface SaveEnv {
 export async function saveTmap(
   env: SaveEnv,
   targetPath: string,
-  contents: TmapContents,
+  contents: SerializedTmap,
   maxGenerations: number,
   /**
    * 削除してはいけない世代の絶対パス（増分 8D の手直し）。
@@ -57,12 +59,11 @@ export async function saveTmap(
    */
   protectedPaths: ReadonlySet<string> = new Set(),
 ): Promise<SaveTmapResult> {
-  // `buildTmap`（fflate の `zipSync`）は依然として同期処理である。
-  // CPU 負荷の処理で I/O ではないため、低速なディスクやネットワークドライブで待ちになることはなく、
-  // 通常のプロジェクトサイズなら高速である。bughunt4 の修正対象は、低速ドライブやネットワーク
-  // ドライブ上でメインプロセスのイベントループを止める原因となっていた、後続の fsync・リネーム・
-  // コピーの I/O である。
-  const zipBytes = buildTmap(contents);
+  // 圧縮は別スレッドで実行し、メインプロセスのイベントループを止めない（B24）。バイト列への変換と
+  // ZIP の組み立ては同期処理である。
+  // この関数は、同じ保存先への呼び出しが重なったときの順番を守らない。保存を 1 本ずつ並べるのは、
+  // 唯一の呼び出し元であるレンダラーの保存の列（`src/ui/file-ops/bridge.ts` の `saveChain`）である。
+  const zipBytes = await buildTmapAsync(contents, env.deflate);
   // 非同期で待機する。アトミック書き込みは `node:fs/promises` による非ブロッキング実装になったが、
   // リネームの前に fsync を実行する永続性保証は `atomicWrite` の内部で維持されている。
   const write: AtomicWriteResult = await atomicWrite(

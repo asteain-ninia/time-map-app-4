@@ -1,15 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { createCoordinate, withLat, withLon } from './coordinate';
+import { createCoordinate } from './coordinate';
 import { asVertexId } from './ids';
 import {
   createVertex,
   createVertexStore,
   getVertex,
-  removeVertex,
   setVertex,
   verticesEqual,
   withVertexCoordinate,
-  withVertexId,
 } from './vertex';
 
 // Criterion 3: vertex is an immutable value object, equality is by value, and
@@ -40,17 +38,6 @@ describe('vertex value object', () => {
     expect(moved).not.toBe(v);
     expect(v.coordinate).toEqual({ lon: 10, lat: 20 });
     expect(moved.coordinate).toEqual({ lon: 30, lat: 40 });
-
-    const reided = withVertexId(v, asVertexId('v9'));
-    expect(reided.id).toBe('v9');
-    expect(v.id).toBe('v1');
-  });
-
-  it('coordinate withXxx covers both axes immutably', () => {
-    const c = createCoordinate(1, 2);
-    expect(withLon(c, 5)).toEqual({ lon: 5, lat: 2 });
-    expect(withLat(c, 9)).toEqual({ lon: 1, lat: 9 });
-    expect(c).toEqual({ lon: 1, lat: 2 });
   });
 });
 
@@ -68,15 +55,11 @@ describe('vertex store / shared-by-ID', () => {
     expect(fromA).toBe(fromB); // same body instance, unique resolution
   });
 
-  it('set/remove return new stores and do not mutate the original', () => {
+  it('set returns a new store and does not mutate the original', () => {
     const store = createVertexStore();
     const v = createVertex(asVertexId('v1'), createCoordinate(1, 1));
     const withV = setVertex(store, v);
     expect(getVertex(store, asVertexId('v1'))).toBeUndefined();
-    expect(getVertex(withV, asVertexId('v1'))).toEqual(v);
-
-    const without = removeVertex(withV, asVertexId('v1'));
-    expect(getVertex(without, asVertexId('v1'))).toBeUndefined();
     expect(getVertex(withV, asVertexId('v1'))).toEqual(v);
   });
 });

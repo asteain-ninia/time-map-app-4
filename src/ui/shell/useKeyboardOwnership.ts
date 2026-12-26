@@ -328,7 +328,7 @@ export interface KeyboardOwnership {
   /** 打ちかけの無い欄でも大域へ通さないコマンド（B405。`useShortcuts` の同名の口へ渡す）。 */
   readonly editablePassthroughBlocked: ReadonlySet<CommandId> | undefined;
   readonly onSuspendedShortcut: (id: CommandId, stroke: ToolKeyStroke) => void;
-  /** つまみに焦点があって止めた打鍵の理由を出す（B404 の残り）。 */
+  /** つまみに焦点があって止めた打鍵の理由を出す。 */
   readonly onSliderShortcut: (id: CommandId) => void;
   readonly setMenuBarOpen: Dispatch<SetStateAction<boolean>>;
   readonly setRailMenuOpen: Dispatch<SetStateAction<boolean>>;
@@ -477,7 +477,7 @@ export function useKeyboardOwnership({
       ? BLOCKED_WHILE_TOOL_OWNS_KEYBOARD
       : undefined;
   /**
-   * **止めている間に押された打鍵の理由を出す**（増分 3。現状.md B28 の第 2 の理由 /
+   * **止めている間に押された打鍵の理由を出す**（増分 3。
    * 「打ちかけの確認中に Ctrl+K を押したとき、止まるだけでなく理由を出す」）。
    *
    * ダイアログ・板・道具の下書きが鍵盤を持っているときに渡す（`explainsRefusal`）。何を言うか、
@@ -507,7 +507,7 @@ export function useKeyboardOwnership({
     [statusMessageStore],
   );
   /**
-   * **つまみに焦点があって止めた打鍵の理由を出す**（B404 の残り）。
+   * **つまみに焦点があって止めた打鍵の理由を出す**。
    *
    * 止めるのは決まりどおり（触っているつもりで背後の地物が消える事故を防ぐ）で、
    * 理由が出ないことだけが残っていた。出口は Escape で焦点を外すこと。

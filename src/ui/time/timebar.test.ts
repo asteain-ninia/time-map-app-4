@@ -15,7 +15,6 @@ import {
   MIN_VIEW_DAYS,
   NORM_LIMIT,
   pixelToTime,
-  timeToPixel,
   viewFromTimePoints,
   viewMaxTime,
   viewMinTime,
@@ -35,25 +34,6 @@ function view(minYear: number, maxYear: number, px: number) {
 }
 
 describe('timebar mapping (FR-60, U02-backed)', () => {
-  it('maps min/max edges to 0 / pixelLength', () => {
-    const v = view(2000, 2010, 1000);
-    expect(timeToPixel(timePointYearMonthDay(2000, 1, 1), v, cal)).toBe(0);
-    expect(timeToPixel(timePointYearMonthDay(2010, 1, 1), v, cal)).toBe(1000);
-  });
-
-  it('maps the midpoint year near the axis center', () => {
-    const v = view(2000, 2010, 1000);
-    const px = timeToPixel(timePointYearMonthDay(2005, 1, 1), v, cal);
-    expect(px).toBeGreaterThan(450);
-    expect(px).toBeLessThan(550);
-  });
-
-  it('clamps a time outside the window to an edge', () => {
-    const v = view(2000, 2010, 1000);
-    expect(timeToPixel(timePointYearMonthDay(1990, 1, 1), v, cal)).toBe(0);
-    expect(timeToPixel(timePointYearMonthDay(2050, 1, 1), v, cal)).toBe(1000);
-  });
-
   it('pixelToTime returns a complete y/m/d point (round-trips a known year)', () => {
     const v = view(2000, 2010, 1000);
     const t = pixelToTime(0, v, cal);

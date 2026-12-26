@@ -331,7 +331,7 @@ interface SortedStarts {
 }
 
 /**
- * 記録 1 式ごとの始まり一覧の覚え（B247 の残り）。同じ記録で判定を繰り返す側（所属変更の
+ * 記録 1 式ごとの始まり一覧の覚え。同じ記録で判定を繰り返す側（所属変更の
  * 予告・引き継ぎの計画・存続期間の編集）が、全部の系列の始まりを毎回並べ直さない。
  * 記録は書き換えずに新しい配列で置き換える決まりなので、配列の同一性を鍵にできる
  * （親の移り変わりの覚えと同じ作法）。
@@ -374,7 +374,7 @@ export function recordStarts(histories: readonly FeatureHistory[], calendar: Cal
  * `applyMergeProposal`。B217）と、存続期間の編集が輪になる編集を断る守り（`interval-parent-cycle.ts`。B346）が
  * 同じ 1 本を使う（教訓 §5.44）。`starts` を省くと全部の系列の記録の始まりを見るが、一覧は
  * 下に居る区間が見つかったときにだけ作り（記録 1 式ごとに覚える）、関係の無い記録が何件
- * あっても走査しない（B247 の残り）。候補の並びを渡すと、その並びの順で最初に当たるものを
+ * あっても走査しない。候補の並びを渡すと、その並びの順で最初に当たるものを
  * 返す。空の配列を渡すと、後の記録の始まりは見ず `from` の時点だけを判定する。
  */
 export function firstTimeUnder(
@@ -427,7 +427,7 @@ export function firstTimeUnder(
   if (isUnderAt(timelines, featureId, ancestorId, fromIndexDay)) return from;
 
   if (starts === undefined && calendar === index.calendar) {
-    // B247 の残り: 全部の系列の始まりが候補のときは、始まりを 1 つずつ走査せず、
+    // 全部の系列の始まりが候補のときは、始まりを 1 つずつ走査せず、
     // `from` の後の区間（たどる地物の親が変わらない間。区間 `s` は `boundaries[s - 1]`
     // から `boundaries[s]`、無ければ果てまで）を古い順に判定する。下に居る区間が
     // 見つかったときにだけ始まりの一覧（記録 1 式ごとに覚えたもの）を二分探索し、

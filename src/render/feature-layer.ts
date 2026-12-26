@@ -32,7 +32,7 @@
 
 import { LONGITUDE_PERIOD } from '../domain/geo/seam';
 import { isDrawableLineVertexCount } from '../domain/feature';
-import type { GeoMultiPolygon, GeoPolygon, GeoRing } from '../domain/geometry/types';
+import type { GeoMultiPolygon, GeoRing } from '../domain/geometry/types';
 import {
   circlingLabelPoint,
   WORLD_RING_KIND,
@@ -490,18 +490,6 @@ export function simplifyRing(ring: GeoRing, toleranceDeg: number): GeoRing {
     return ring;
   }
   return kept;
-}
-
-/** 指定した許容誤差で片のすべてのリングを簡略化する。穴リングも含む。 */
-function simplifyPiece(piece: GeoPolygon, toleranceDeg: number): GeoPolygon {
-  if (toleranceDeg <= 0) return piece;
-  return piece.map((ring) => simplifyRing(ring, toleranceDeg));
-}
-
-/** LOD のため形状のすべての片を簡略化する。片が削除されることはない（教訓 5.1）。 */
-export function simplifyShape(shape: GeoMultiPolygon, toleranceDeg: number): GeoMultiPolygon {
-  if (toleranceDeg <= 0) return shape;
-  return shape.map((piece) => simplifyPiece(piece, toleranceDeg));
 }
 
 // --- ラベル表示の判定（種別ごと、FR-86） ------------------------------------

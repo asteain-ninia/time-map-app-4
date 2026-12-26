@@ -29,7 +29,6 @@ const sharedVerticesNote = (count: number): string =>
  * ウィンドウタイトルは動かないので、名前を変えるときは index.html も一緒に直すこと。
  */
 export const APP_STRINGS = {
-  title: 'gimoza',
   /**
    * B39: 面の中に下位領域を描いたのに、上位領域をその場で集約地物 ＋ 直轄領に整えられなかったとき
    * （形が解けない・面積が保てない）。何が起きたか → 次に何が起きるか（設計書 §H.5）。
@@ -100,7 +99,7 @@ export const APP_STRINGS = {
   shortcutBusyTool: (label: string): string =>
     `「${label}」は現在使用できません。ツールの作業中です。確定するか Esc キーで中止してから、もう一度実行してください。`,
   /**
-   * つまみに焦点があるあいだの断り（B404 の残り）。止めるのは決まりどおりで、
+   * つまみに焦点があるあいだの断り。止めるのは決まりどおりで、
    * 出口は Escape で焦点を外すこと（つまみからは Escape で抜けられる）。
    */
   shortcutBusySlider: (label: string): string =>
@@ -139,9 +138,6 @@ export const APP_STRINGS = {
   markSubtreeEmpty: 'この地物には、表示中の年に下位領域が存在しません。',
   /** 集約地物の全下位領域へ印を付けた（増分 7 の中身 3）。 */
   markSubtreeDone: (count: number): string => `下位領域 ${String(count)} 件にチェックを入れました。`,
-  /** 印を付けた／外した（増分 7 / 設計書 §D.5）。 */
-  markCount: (count: number): string =>
-    count === 0 ? '対象のチェックをすべて解除しました。' : `対象 ${String(count)} 件`,
   /** 時刻を動かしてその年に居なくなった印を外した（Fable #5 / 決定 (10)）。 */
   /** ［動かす］で集約地物を引いたのに、その年に下位領域が 1 つも居ないとき。 */
   moveAggregateNoLeaves: 'この集約地物には、表示中の年に移動できる下位領域が存在しないため、変更は記録されていません。',
@@ -301,7 +297,7 @@ export const MENU_ITEM_LABELS = {
 // `MODE_LABELS`（追加モード／編集モード／表示専用）は増分 5 の手直し E1 で **消した**。
 // モードの 3 ボタンは鍵 1 個（下の {@link LOCK_LABELS}）に置き換わったので、この 3 語は
 // 画面のどこからも参照されていなかった ―― 画面に出ない文言を定数表へ残すと、次に読む
-// 人が「まだそういうボタンがある」と読んでしまう（`docs/現状.md` B38）。
+// 人が「まだそういうボタンがある」と読んでしまう。
 
 /**
  * 編集ロック（閲覧のみ ⇄ 編集可能）の文言（増分 5b / 設計書 §C.1 の 4 / §H.1）。
@@ -315,14 +311,7 @@ export const LOCK_LABELS = {
   locked: '🔒 閲覧のみ',
   /** 鍵が開いている（＝直せる）ときにボタンへ出る文字。押すと閉じる。 */
   unlocked: '🔓 編集可能',
-  /**
-   * **画面には出さない。** 鍵にはツールチップも `title` も付けない（設計書 §H.2 /
-   * HB-16: ホバーの泡が押下を邪魔していた＝ユーザー決定 2026-06-21）。この 2 つは
-   * **メニューの吹き出しの言い方を揃えるための元**として残してある（`TOOLTIPS` の
-   * 「読むだけ ⇄ 直せる」がここを引く）。使い先が無くなったら消すこと。
-   */
-  lockedHint: '現在は閲覧のみです。押すと編集可能になります。',
-  unlockedHint: '現在は編集可能です。押すと閲覧のみになります。',
+  // 鍵にはツールチップも `title` も付けない（設計書 §H.2 / HB-16: ホバーの泡が押下を邪魔していた）。
 } as const;
 
 /**
@@ -376,13 +365,13 @@ export const STATUS_STRINGS = {
   undoUnavailable: '元に戻す: 不可',
   undoLocked: '元に戻す: 閲覧のみ',
   historyViewOnly: '現在は「閲覧のみ」です。元に戻す・やり直すには編集ロックを解除してください。',
-  /** 読むだけでも、戻す物・やり直す物が無ければ鍵の案内はしない（B407 の残り）。 */
+  /** 読むだけでも、戻す物・やり直す物が無ければ鍵の案内はしない。 */
   undoNothing: '元に戻せる操作はありません。',
   redoNothing: 'やり直せる操作はありません。',
   /** 測量の線の［戻す］が見えている間のやり直し。［戻す］と取り違えないよう分けて言う。 */
   redoViewOnlyWithSurveyRestore:
     'やり直すには編集ロックを解除してください。測量の線だけは、横の［戻す］で戻せます。',
-  /** 読むだけのときに編集の打鍵（Delete・F2・Shift+F など）を断る文（B407 の残り）。 */
+  /** 読むだけのときに編集の打鍵（Delete・F2・Shift+F など）を断る文。 */
   viewOnlyRefusal: '現在は「閲覧のみ」です。編集するには編集ロックを解除してください。',
   undoAvailable: '元に戻す: 可 Ctrl+Z',
   undoAvailablePrefix: '元に戻せます: ',
@@ -450,7 +439,7 @@ export const OPTION_BAR_STRINGS = {
  * **道具ごとに書き分けない。** 確定できる点数まで来ている下書きを捨てる前の確認は、
  * 面・線・点（追加）でも 分ける・輪郭・穴あけ（点列を打つ 3 道具）でも同じ問いなので、
  * 文言も器も 1 本にする（道具ごとに書くと必ず割れる＝N-27 の「確定ボタンが 6 通りに
- * 割れた」と同じ形）。`ui/add/strings.ts` の `discardConfirm*` はここを参照している。
+ * 割れた」と同じ形）。
  *
  * `reason` は **何が起きて聞いているか**。§D.4.1 の 4 が言うとおり、Escape の答え方も
  * ここで分かれる（外で起きたことなら「このままにする」、利用者自身の Escape なら「破棄する」）。
@@ -581,7 +570,7 @@ export const EDIT_TOOL_STRINGS = {
  *
  * **増分 4 で大半がここから消えた。** 一覧の文言（空状態・見出し・絞り込み・件数・
  * モードの名前・通史の行）は、一覧そのものが `ui/discovery` へ移ったので
- * `LEDGER_STRINGS` が持つ（画面に出ない文言を定数表へ残さない＝`docs/現状.md` B38）。
+ * `LEDGER_STRINGS` が持つ（画面に出ない文言を定数表へ残さない）。
  * ここに残るのは、素性欄まわりで **shell 側が出す** 2 つだけである。
  */
 export const SIDEBAR_CONTENT_STRINGS = {
@@ -597,11 +586,9 @@ export const SIDEBAR_CONTENT_STRINGS = {
  * All Japanese, centralised here (FR-115); no inline literals (教訓 5.19).
  */
 export const DISPLAY_CONTROL_STRINGS = {
-  /** Section title for the depth-focus controls in the sidebar/view menu. */
   // 用語は設計書 §H.1 に合わせる（2026-09-05、増分 4 の手直し F3）:
   // 階層深度 → 深さ／個別フォーカス・深掘り → 上位領域と下位領域だけを表示／
   // 縦方向領域 → 出さない。**内部語をそのまま画面へ出さない**（U-1 / N-30）。
-  sectionTitle: '深さの表示',
   /** Global depth slider label (FR-42). */
   globalDepthLabel: '深さ',
   /** Hint shown beside the global depth slider. */
@@ -650,8 +637,8 @@ export const TOOLTIPS: Readonly<Record<string, string>> = {
   'edit.redo': '取り消した操作をやり直します',
   'edit.delete': '選択中の地物を削除します',
   'edit.deselect': '地物と頂点の選択を解除します',
-  // 増分 5 の手直し E1: 「閲覧専用」は鍵の語ではない。鍵の {@link LOCK_LABELS} の
-  // `lockedHint` / `unlockedHint` と同じ言い方に揃える（メニューは押す前の静的な説明なので、
+  // 増分 5 の手直し E1: 「閲覧専用」は鍵の語ではない。鍵の {@link LOCK_LABELS} と
+  // 同じ言い方に揃える（メニューは押す前の静的な説明なので、
   // 2 状態のどちらか一方ではなく、鍵が何を分けているかを言う）。
   'view.toggleViewMode':
     '閲覧のみと編集可能を切り替えます（閲覧のみの間は、地物やプロジェクトの設定を変更できません。閲覧・選択・年の移動はできます）',

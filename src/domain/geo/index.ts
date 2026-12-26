@@ -43,8 +43,6 @@ export {
   rewrapRing,
   maxAdjacentLonGap,
   worldWrapReplicas,
-  rewrapReplicas,
-  ringsShareVertexAcrossSeam,
   anchorLonToRef,
   wholeTurnsOver,
   unwrapRingAnchored,

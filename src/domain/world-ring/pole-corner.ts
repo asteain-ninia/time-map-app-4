@@ -23,6 +23,16 @@ const HALF_TURN_CELLS = TURN_CELLS / 2;
 
 export const isPole = (point: WorldCoordinate): boolean => Math.abs(point.lat) === POLE_LAT;
 
+/** 辺 `a`→`b` が極の線に沿うか。極は 1 つの点なので、極の線は国境ではない。 */
+export const isPoleLineEdge = (a: WorldCoordinate, b: WorldCoordinate): boolean => isPole(a) && a.lat === b.lat;
+
+/**
+ * 極の線の途中の点か（輪の両隣 `before`・`after` も同じ極の点）。180 度未満の間隔でつなぐ点は、極の線が長いほうの形にだけ
+ * できる。国境の端の極の点は、片方の隣が極でないので入らない。
+ */
+export const isPoleLineFill = (before: WorldCoordinate, at: WorldCoordinate, after: WorldCoordinate): boolean =>
+  isPoleLineEdge(before, at) && isPoleLineEdge(at, after);
+
 /** 経度を `turns` 周ずらす。目盛りの上の値は、ずらしても目盛りの上に残す。 */
 export function shiftTurns(points: readonly WorldCoordinate[], turns: number): WorldCoordinate[] {
   return points.map((p) => createCoordinate(quantizeScalar(p.lon + turns * LONGITUDE_PERIOD), p.lat));

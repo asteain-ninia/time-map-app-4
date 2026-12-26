@@ -184,7 +184,7 @@ export function useEditHistory({
       refreshUndoRedoEnabled();
       // D1: 全編集経路がここを通るので、結果もここから 1 回だけ出す。`Command.label`
       // （内部の英語）は `commandLabelJa` の写像表で出口 1 か所で日本語にする
-      // （開発ガイド §5.51 / 現状.md B7）。対象の名前を運ぶのは別の作業なので、
+      // （開発ガイド §5.51 / `docs/実装済み.md` の B7）。対象の名前を運ぶのは別の作業なので、
       // 名前を知っている呼び出し元（削除）だけが直後に自分の文言で上書きする。
       announceResult(RESULT_STRINGS.done(commandLabelJa(wrapped.label)));
       return true;

@@ -69,6 +69,17 @@ describe('辺が途中の頂点で分かれた歴史の錨へも頂点を入れ�
     expect(idsOf(insert([old], [m], 1700).histories, 'E', 1000)).toContain('m');
   });
 
+  it('より古い年に同じ境を別の id の長い辺で引いていても、その年の隣と一緒に入る', () => {
+    // 1000 年の E は、同じ西の境を (0,-5)–(0,20) の 1 本の辺で引き、W と共有する。W は 1200 年には存在しない。
+    const [s, t] = [v('s', 0, -5), v('t', 0, 20)];
+    const old = hist('E', [1000, [s, t, v('c0', 10, 20), v('d0', 10, -5)]], [1200, [a, b, c, d]]);
+    const w = hist('W', [1000, [s, t, v('w1', -5, 20), v('w0', -5, -5)]], [1100, [v('x0', -9, 0), v('x1', -8, 0), v('x2', -8, 1)]]);
+    const r = insert([old, w], [m]);
+    expect(idsOf(r.histories, 'E', 1000)).toEqual(['s', 'm', 't', 'c0', 'd0']);
+    expect(idsOf(r.histories, 'W', 1000)).toEqual(['s', 'm', 't', 'w1', 'w0']);
+    expect(r.histories[1]!.series.entries[1]).toBe(w.series.entries[1]);
+  });
+
   it('分かれた辺を同じ頂点で引く隣にも入る', () => {
     const w = hist('W', [1600, [a, n0, v('w1', -5, 8), v('w0', -5, 0)]]);
     const r = insert([E, w], [m]);

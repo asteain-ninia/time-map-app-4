@@ -847,7 +847,7 @@ describe('PropertyPanel — 存続期間は［保存］で確定する（B29 / H
     expect(screen.getByTestId('anchor-delete-impact-cascaded').textContent).toContain('記録も同時に削除されます');
   });
 
-  it('B255 の残り: 予告が「消しても記録が変わらない」と断ったら、板を開かずにその文を保存の列で言い、確定へ進めない', () => {
+  it('B255: 予告が「消しても記録が変わらない」と断ったら、板を開かずにその文を保存の列で言い、確定へ進めない', () => {
     const spy = intervalSpy({
       describeAnchorDelete: () => ({
         cascaded: [],
@@ -1726,15 +1726,19 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
       fireEvent.change(input, { target: { value: '打ちかけ' } });
       const first = vi.fn();
       const second = vi.fn(() => true);
+      const [firstKept, secondKept] = [vi.fn(), vi.fn()];
       act(() => {
-        expect(draftStatus.askBeforeChange(fA, first)).toBe(true);
+        expect(draftStatus.askBeforeChange(fA, first, { onKept: firstKept })).toBe(true);
       });
       act(() => {
-        if (late === 'change') expect(draftStatus.askBeforeChange(fA, second)).toBe(true);
+        if (late === 'change') expect(draftStatus.askBeforeChange(fA, second, { onKept: secondKept })).toBe(true);
         else expect(draftStatus.askBeforeDeselect(fA, { proceed: second })).toBe(true);
       });
       expect(screen.getAllByTestId('draft-discard-confirm')).toHaveLength(1);
+      // 進めないことを、頼んだ側へその場で知らせる。知らせないと、止めて待っている側が待ち続ける。
+      expect(secondKept).toHaveBeenCalledTimes(late === 'change' ? 1 : 0);
       fireEvent.click(screen.getByTestId('draft-discard-confirm-confirm'));
+      expect(firstKept).not.toHaveBeenCalled();
       expect(first).toHaveBeenCalledTimes(1);
       expect(second).not.toHaveBeenCalled();
     });

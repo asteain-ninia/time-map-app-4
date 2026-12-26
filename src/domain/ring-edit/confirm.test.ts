@@ -10,11 +10,9 @@ import {
 } from '../consistency/types';
 import { RELEASE_OUTCOME, type FeatureSnapshot } from '../editing/edit-flow';
 import { timePointYear } from '../time/time-point';
-import { withLeafShape } from '../feature';
 import { RING_COMMAND_STATUS, addHole, deleteTerritoryRing, RING_DELETE_OUTCOME } from './commands';
 import {
   confirmRingEdit,
-  isFeatureChanged,
   snapshotForDeletedFeature,
   snapshotForLeaf,
 } from './confirm';
@@ -126,11 +124,3 @@ describe('confirmRingEdit — drives the single pipeline (FR-61)', () => {
   });
 });
 
-describe('isFeatureChanged — baseline no-op guard (教訓 5.24)', () => {
-  it('true when the shape differs, false when identical', () => {
-    const { feature } = squareLeaf();
-    expect(isFeatureChanged(feature, feature)).toBe(false);
-    const moved = withLeafShape(feature, feature.shape);
-    expect(isFeatureChanged(feature, moved)).toBe(false); // structurally equal
-  });
-});

@@ -45,10 +45,7 @@ export const FILTER_STRINGS = {
   depthLabel: '深さで表示',
   depthHint:
     '指定した深さまでの面情報のみ表示します（最上位=0、子は親+1）。空欄ですべての深さを表示します。',
-  depthExample: '例: 「2」を指定すると深さ 0〜2 の面情報だけが表示されます。',
   // 個別地物軸 (FR-113)
-  individualHideLabel: 'この地物を非表示',
-  individualHint: '選んだ地物だけを個別に非表示にできます。',
   /** 「個別非表示 n 件を全て再表示」button label (n = 現在の個別非表示件数). */
   showAllHiddenLabel: (count: number): string => `個別非表示 ${count} 件をすべて再表示`,
   // 不透明度 (FR-113)
@@ -56,13 +53,8 @@ export const FILTER_STRINGS = {
   opacityHint:
     '表示中の地物の不透明度を0〜1で調整します（1で不透明、0で透明）。',
   // 強調 (FR-113)
-  emphasizeLabel: '強調表示',
   emphasizeHint:
     '指定した種別・深さ・地物を強調し、それ以外を薄く表示します。一時的な表示のみであり、保存される外観は変更しません。',
-  /** 右クリック「強調を解除」/ 個別地物の強調解除 (対象1件). */
-  emphasizeClearLabel: '強調を解除',
-  /** 右クリック「この地物を強調」(individualHideLabel と対称の個別地物操作). */
-  emphasizeFeatureLabel: 'この地物を強調',
   /** パネルの種別強調トグル群 (kindGroupLabel と対称). */
   emphasizeKindGroupLabel: '強調する種類',
   /** 可視軸の 1 行（「点情報を出す」）。 */
@@ -117,8 +109,8 @@ export const FILTER_STRINGS = {
 // 検索モーダルの文言（`SEARCH_STRINGS`）は **2026-09-05 の増分 4 の手直しで消した**。
 //
 // 増分 4 で「地物を検索」は一覧の絞り込み欄へ統合され（E-6）、モーダルは画面から
-// 無くなった。文言だけが残っていて、しかも中身は古い例（種別ラベルが「都市」＝
-// `docs/現状.md` B45）だったので、**画面に出ないのに用語の食い違いとして数えられる**
+// 無くなった。文言だけが残っていて、しかも中身は古い例（種別ラベルが「都市」）
+// だったので、**画面に出ないのに用語の食い違いとして数えられる**
 // 状態になっていた。到達できない文言は消す（開発ガイド §2.11 の裏面）。
 //
 // 探す規則そのもの（`search.ts` / `adapters.ts`）は残してある ―― 説明・属性値で
@@ -140,21 +132,14 @@ export const VALIDATION_STRINGS = {
 export const ERROR_HANDLING_STRINGS = {
   /** The boundary error-boundary fallback title. */
   fallbackTitle: '表示中に問題が発生しました',
-  /** The boundary error-boundary fallback body (recovery guidance). */
-  fallbackBody:
-    `この部分の表示を中断しました。操作をやり直しても改善しない場合は、${REPORT_HINT}`,
   /** Suffix appended to unrecoverable/unexpected errors (FR-115). */
   reportHint: REPORT_HINT,
-  /** Prefix for a recoverable (user-actionable) error. */
-  recoverablePrefix: '入力内容を確認してください: ',
   /** Generic unexpected-error lead-in (FR-117). */
   unexpectedLead: '予期しないエラーが発生しました。',
 } as const;
 
 /** Diagnostics-view labels (FR-117 診断情報). */
 export const DIAGNOSTICS_STRINGS = {
-  /** Menu/command label (ヘルプメニュー). */
-  commandLabel: '診断情報を表示',
   panelTitle: '診断情報',
   help:
     'アプリ内部のエラーログとアプリ概況を表示します。情報は端末内にのみ記録され、外部へ送信されません。',
@@ -162,10 +147,7 @@ export const DIAGNOSTICS_STRINGS = {
   summarySectionTitle: 'アプリ概況',
   emptyLog: '記録されたエラーはありません。',
   /** Column / field labels for a log entry. */
-  fieldRecordedAt: '記録時刻（実時間）',
   fieldContextTime: '操作時の作中時刻',
-  fieldLevel: '種別',
-  fieldMessage: 'メッセージ',
   fieldContext: '操作時の状況',
   fieldCause: '原因',
   /** Note about privacy (FR-117 / FR-02). */
@@ -371,7 +353,6 @@ export const BUNDLE_STRINGS = {
   /** 空の式は何にでも当たるので断る（手直し B11）。 */
   emptyExpression:
     '式が空です。空の式はすべての地物に一致するため、条件を入力してください。',
-  allDone: 'この作業リストはすべて編集済みです。',
   /** まだ選べない既定（配線が揃っていない束の形）。 */
   presetUnavailable: (label: string): string => `${label}（現在は使用できません）`,
   /** 束に残っているが、いまの年には居ないメンバー（手直し G2）。 */

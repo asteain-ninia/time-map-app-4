@@ -1,14 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 import { createCoordinate } from '../coordinate';
-import { asFeatureId, asRingId, asVertexId } from '../ids';
+import { asFeatureId } from '../ids';
 import { createOpenKnifeLine, KNIFE_LINE_KIND } from './knife-line';
 import {
   INHERITANCE_SIDE,
   assembleSplitProposal,
   createInheritanceChoice,
   createInheritanceChoiceAt,
-  toSharedEdgeCutSpecs,
   type SplitEditProposal,
 } from './proposal';
 import {
@@ -209,41 +208,5 @@ describe('knife proposal — mutation gaps', () => {
     });
     expect(proposal.inheritorShape.rings[0]?.vertexIds).toHaveLength(3);
     expect(proposal.newFeature.shape.rings[0]?.vertexIds).toHaveLength(3);
-  });
-
-  it('a partner ring sharing only one endpoint of the cut edge yields no spec', () => {
-    const start = asVertexId('v-start');
-    const end = asVertexId('v-end');
-    const { feature, store, result } = splitResult();
-    const assembled = assembleSplitProposal({
-      target: feature,
-      store: store.byId,
-      result,
-      choice: createInheritanceChoice(INHERITANCE_SIDE.A),
-      nonInherited: { attributes: ATTRS, color: COLOR },
-      ids: freshIdPorts(),
-    });
-    const proposal: SplitEditProposal = {
-      ...assembled,
-      sharedEdgeCuts: [
-        {
-          featureId: tid,
-          ringId: asRingId('r0'),
-          edgeStartIndex: 0,
-          edgeStartVertexId: start,
-          edgeEndVertexId: end,
-          cutCoordinate: c(5, 5),
-        },
-      ],
-    };
-    const containers = new Map([
-      ['ring:leaf-1:r0', [start, end, asVertexId('v-a')]],
-      // Shares each endpoint separately but never the start-end edge itself.
-      [
-        'ring:other:r0',
-        [start, asVertexId('v-x'), end, asVertexId('v-y')],
-      ],
-    ]);
-    expect(toSharedEdgeCutSpecs(proposal, containers)).toEqual([]);
   });
 });

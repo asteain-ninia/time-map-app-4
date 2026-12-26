@@ -71,8 +71,6 @@ export const SURVEY_STRINGS = {
   legendGreatCircle: '地球上の最短経路（破線）',
   /** The clear-all button label (FR-15). */
   clearLabel: '測量結果をクリア',
-  /** Panel heading for the measurement readout. */
-  panelTitle: '測量',
   /** Equirectangular distance row label (FR-14). */
   equirectangularLabel: '正距円筒距離',
   /** Great-circle distance row label (FR-14). */

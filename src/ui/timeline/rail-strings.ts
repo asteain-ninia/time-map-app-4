@@ -66,8 +66,6 @@ export const RAIL_STRINGS = {
   ticksUnit: '単位: 年',
   /** つまみ（目盛り行そのもの）の読み上げ名。**既存の名前を変えない**（T-1）。 */
   sliderLabel: '時間軸スライダー',
-  /** 再生ヘッドの読み上げ名。 */
-  playheadLabel: '現在の年',
 
   // --- 操作列（(d)） ---
   /** 送りの読み上げ名。**単位（年・月・日）に追従する**（2026-09-07 の手直し）。 */
@@ -177,7 +175,6 @@ export const RAIL_STRINGS = {
   /** 「1200年付近・12 件」。 */
   bundleTitle: (year: string, count: number): string =>
     `${year}付近・${String(count)} 件`,
-  bundleOpenList: 'この範囲の歴史の錨を一覧表示',
   bundleClose: '閉じる',
 
   // --- 右クリック（設計書 §I.3 の「時刻レールの錨の印」「時刻レールの空白」） ---
@@ -208,4 +205,7 @@ export const RAIL_STRINGS = {
     `この地物は${at}には存在しないため、${at}で終了することはできません。`,
   menuReasonNoSelection: '地物を選択すると、その年に歴史の錨を作成できます。',
   menuReasonAnchorExists: 'すでにこの年に歴史の錨があります。',
+  /** 表示範囲がもう時間軸の右端に届いていて、幅を保ったまま右へ動かせない（全体を表示しているときを含む）。 */
+  menuReasonRightEndShown:
+    'すでに時間軸の右端まで表示しているため、表示範囲を移動できません。時間軸を拡大してから選択してください。',
 } as const;

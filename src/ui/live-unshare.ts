@@ -25,8 +25,8 @@
 // SELECTION RE-RESOLUTION (受け入れ基準 12, 教訓 5.11):
 //   The owner's selection is REMAPPED onto the new `v'` ids: `v'` is `created`, the owner
 //   feature `survived`, and the preference {owner → new ids} promotes them. The
-//   reresolve-bridge cannot name the minted ids from the intent, so this launcher builds
-//   the preference itself (see reresolve-bridge.ts's Unshare note).
+//   minted ids cannot be named from the intent, so this launcher builds the preference
+//   itself.
 //
 // UNDO ATOMICITY (design gate — U13 は複数 feature を1提案で受けない):
 //   `EditProposal`/`createEditProposal` key on ONE `featureId` + ONE

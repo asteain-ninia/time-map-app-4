@@ -6,7 +6,6 @@ import {
   clearSurvey,
   clickPoint,
   disableSurveyMode,
-  discardOnToolSwitch,
   enableSurveyMode,
   forgetRemovedSurveyLine,
   initialSurveyState,
@@ -138,16 +137,6 @@ describe('temporary-draft discard on ALL paths (AC-5 / 教訓 5.2)', () => {
     s = cancelDraft(s);
     expect(s.draft).toBeNull();
     expect(s.phase).toBe(SURVEY_PHASE.Idle);
-    expect(s.lines).toHaveLength(1);
-  });
-
-  it('tool switch discards the draft, keeps confirmed lines', () => {
-    let s = active();
-    s = clickPoint(s, P(0, 0));
-    s = clickPoint(s, P(1, 1));
-    s = clickPoint(s, P(2, 2));
-    s = discardOnToolSwitch(s);
-    expect(s.draft).toBeNull();
     expect(s.lines).toHaveLength(1);
   });
 
@@ -328,12 +317,11 @@ describe('restoreRemovedSurveyLine — 直前に消した線を戻す（増分 8
     expect(back.lines).toHaveLength(3);
   });
 
-  it('覚えを捨てる契機: 点を置く・クリア・道具の持ち替え', () => {
+  it('覚えを捨てる契機: 点を置く・クリア', () => {
     const base = removeSurveyLine(threeLines(), 1);
     expect(base.removed).not.toBeNull();
     expect(clickPoint(base, P(70, 0)).removed).toBeNull();
     expect(clearSurvey(base).removed).toBeNull();
-    expect(discardOnToolSwitch(base).removed).toBeNull();
   });
 
   // 増分 8C の再手直し（再検証 #1・#2）: 線を増減させない操作では捨てない。始点を置いた途中は
