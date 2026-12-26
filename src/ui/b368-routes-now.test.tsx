@@ -456,9 +456,21 @@ describe('B368 S2 — 斜めの辺の切り口: 前の年へ入れると重な�
     expect(s.reloadIssues()).toEqual([]);
   });
 
-  it('穴あけ V1: 斜めの辺の上に範囲の点をちょうど置くことはできない（辺の線の上の浮動小数の点は「内部に収まっていない」と断られ、わずかに内側の点は切り口にならない）。内側の点では隣も前の年の錨も触らず、重なりもできない', () => {
+  it('穴あけ V1: 斜めの辺の上の点は、分割と同じ切り口になる（N に 1500 年の錨が立ち、前の年に重なりができない）', () => {
     const s = cases[0]!.make();
-    expect(() => s.drill(1500, 'K', [c(10 + 6 / 7, 2), c(8, 3), c(8, 1)])).toThrow(/穴あけできない/);
+    const before = s.overlaps();
+    s.drill(1500, 'K', [c(10 + 6 / 7, 2), c(8, 3), c(8, 1)]);
+    expect(s.overlaps()).toEqual(before);
+    expect(s.reloadIssues()).toEqual([]);
+    expect(s.starts('N')).toEqual([1100, 1500]);
+    const cut = s.idAt(1500, 'N', 10.8571429, 2);
+    expect(cut).toBeDefined();
+    expect(s.idAt(1500, 'K', 10.8571429, 2)).toBe(cut);
+    expect(s.idAt(0, 'K', 10.8571429, 2)).toBeUndefined();
+  });
+
+  it('穴あけ V1: 斜めの辺のわずかに内側の点は切り口にならず、隣も前の年の錨も触らず、重なりもできない', () => {
+    const s = cases[0]!.make();
     const before = s.overlaps();
     s.drill(1500, 'K', [c(10.8571428, 2), c(8, 3), c(8, 1)]);
     expect(s.starts('N')).toEqual([1100]);

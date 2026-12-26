@@ -22,6 +22,7 @@ import { type WorldCoordinate } from '../coordinate';
 import type { Feature, LeafFeature, NewFeatureProperties } from '../feature';
 import { FEATURE_KIND } from '../feature';
 import type { FeatureId, ShapeToolIdPorts } from '../ids';
+import { shapeCirclesWorld } from '../ring';
 import type { TimePoint } from '../time/time-point';
 import type { VertexStore } from '../vertex';
 import type { VertexReuseCheck } from '../vertex-reuse';
@@ -145,7 +146,9 @@ export function drillRegion(input: DrillInput): DrillResult {
     ids: input.ids,
     ...(input.reusable === undefined ? {} : { reusable: input.reusable }),
   });
-  if (proposal === undefined) return reject(DRILL_REJECT.WorldCircling);
+  if (proposal === undefined) {
+    return reject(shapeCirclesWorld(target.shape) ? DRILL_REJECT.WorldCircling : DRILL_REJECT.InvalidShape);
+  }
 
   return {
     status: DRILL_STATUS.Drilled,

@@ -22,6 +22,9 @@ import { FEATURE_KIND, type LeafFeature } from '../domain/feature';
 import { storedCoordinate } from '../domain/geo/seam';
 import { asFeatureId, asRingId, asVertexId } from '../domain/ids';
 import { addRing, placeFirstVertex, placeVertex, RING_ADD_MODE, RING_COMMAND_STATUS, ringPlacementAt, snapshotForLeaf, startDraft, type RingAddDraft } from '../domain/ring-edit/index';
+import { resolveWorldArea } from '../domain/world-ring/recorded-shape';
+import { worldLandWithinRoundingOf } from '../domain/world-ring/world-land';
+import { ordinaryRing, type WorldArea } from '../domain/world-ring/world-ring';
 import { buildAddPrimitives } from '../render/add-batch';
 import { buildDrillPrimitives } from '../render/drill-batch';
 import type { DrawPrimitive } from '../render/map-renderer';
@@ -117,7 +120,7 @@ function addRingTo(root: DomainRoot, at: readonly LonLat[]): Drawn {
     createEditProposal(target.id, Y(1000), snapshotForLeaf(added.feature, added.vertices, added.reusedVertices))));
   return { drawn, result: typeof next === 'string' ? `×確定: ${next}` : ringsOf(next, 'T').at(-1)! };
 }
-/** 範囲をくり抜いて新しい面にする。画面のツールの操作を通す。 */
+/** 範囲をくり抜いて新しい面にする。画面のツールの操作を通す。面からはみ出す範囲は、くり抜いた形が仮の線と違うので比べない。 */
 function drill(root: DomainRoot, at: readonly LonLat[]): Drawn {
   const outcomes: ProcessResult<DomainRoot>[] = [];
   const { result: tool, unmount } = renderHook(() => useDrillTool<DomainRoot>({
@@ -134,12 +137,15 @@ function drill(root: DomainRoot, at: readonly LonLat[]): Drawn {
   act(() => tool.current.handleClick(createCoordinate(0, 0), asFeatureId('T')));
   for (const [lon, lat] of at) act(() => tool.current.handleClick(createCoordinate(lon, lat), null));
   const drawn = outlineOf(buildDrillPrimitives({ region: tool.current.region, preview: null }));
+  const land = resolveWorldArea(targetOf(root).shape, verticesAt(root, Y(1000)))!;
+  const region: WorldArea = [{ outer: ordinaryRing(tool.current.region), holes: [] }];
   act(() => tool.current.confirmRegion());
   act(() => tool.current.save({ attributes: createBasicAttributes('新', 0, 9999), color: targetOf(root).color }));
   const { message } = tool.current;
   unmount();
   const [outcome] = outcomes;
   if (outcome?.status !== PROCESS_STATUS.Committed) return { drawn, result: `×${String(message)}` };
+  if (!worldLandWithinRoundingOf(region, land)) return { drawn, result: '×面の外' };
   return { drawn, result: ringsOf(outcome.state, 'NEW').join('|') };
 }
 

@@ -24,8 +24,10 @@ export const DRILL_REJECT_MESSAGE: Readonly<Record<DrillRejectKind, string>> = {
     '指定領域の面積がありません（頂点が一直線上に並んでいます）。いずれかの頂点を移動して指定し直してください。',
   [DRILL_REJECT.SelfIntersecting]:
     '指定領域が自己交差しています。交差しないように指定し直してください。',
-  [DRILL_REJECT.NotContained]:
-    '指定領域が末端地物の内部に収まっていません。外周境界の内側で指定してください。',
+  [DRILL_REJECT.NoLand]:
+    '指定領域が末端地物の土地に重なっていないため、穴をあけられません。土地に重なるように指定し直してください。',
+  [DRILL_REJECT.WholeLand]:
+    '指定領域が末端地物の土地をすべて覆っているため、穴をあけられません。土地の一部が残るように指定し直してください。',
   [DRILL_REJECT.InvalidShape]:
     '穴あけ後の形状が不正になります。指定領域を変更してください。',
   [DRILL_REJECT.Unresolvable]:
