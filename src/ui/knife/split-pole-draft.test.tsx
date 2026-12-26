@@ -26,7 +26,7 @@ import { buildKnifePrimitives } from '../../render/knife-batch';
 import { createLiveKnifeBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
 import { F, issues, project, Y } from '../fixtures-vanish-shape';
-import { box, circle, face, landAt, N, oneYear, S, piecesAt, type LonLat } from '../fixtures-world-circling';
+import { box, circle, face, landAt, N, oneYear, piecesAt, type LonLat } from '../fixtures-world-circling';
 import { featureByIdAt, verticesAt } from '../live-lookup';
 import { editRejectionMessage } from '../ring-hierarchy-gate';
 import { InheritorModal } from './InheritorModal';
