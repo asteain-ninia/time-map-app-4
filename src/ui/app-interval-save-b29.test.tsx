@@ -630,7 +630,7 @@ describe('B29: 重なりの解決', () => {
     await app.click('conflict-apply');
     expect(app.has('conflict-dialog')).toBe(false);
     expect(app.has('draft-discard-confirm')).toBe(false);
-    expect(app.text('statusbar-result')).toMatch(/^この年に歴史の錨を作成しました。改名したビーとシーの重なりを解消しました/);
+    expect(app.text('statusbar-result')).toMatch(/^基本情報の変更を実行しました。この年に歴史の錨を作成しました。改名したビーとシーの重なりを解消しました/);
     expect(nameAt(app, 1350)).toBe(NEW_NAME);
     expect(app.text('app-can-undo')).toBe('1');
     act(() => app.store.getState().setActiveFeature(fid('c')));
