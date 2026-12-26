@@ -830,6 +830,28 @@ describe('SidebarContent — 面積表示 (FR-20 / FR-35, bughunt review)', () =
     expect(shownFor(root, 'agg')).toBeCloseTo(alone, 6);
   });
 
+  it('普通の輪の下位領域だけで世界を一周する集約地物の面積は、下位領域の面積の合計になる（B726）', () => {
+    const agg = createAggregateFeature(asFeatureId('agg'), createBasicAttributes('帯', 1000, 1100), color);
+    let root = emptyProject();
+    const states = [-180, -60, 60].map((west) => {
+      const id = `state${String(west)}`;
+      const vertices = [[west, -20], [west + 120, -20], [west + 120, 40], [west, 40]].map(([lon, lat], i) =>
+        createVertex(asVertexId(`${id}-${String(i)}`), { lon: lon!, lat: lat! }));
+      const feature: LeafFeature = {
+        ...squareLeaf(id, id, 0, 0, 2).feature,
+        parentId: agg.id,
+        shape: createShape([createTerritoryRing(asRingId(`${id}-r`), vertices.map((v) => v.id), undefined)]),
+      };
+      root = withLeaf(root, { feature, vertices }, 1000);
+      return asFeatureId(id);
+    });
+    root = applyAddProposal(root, createEditProposal(agg.id, timePointYear(1000), { feature: agg, vertices: [], sharedCandidateIds: new Map() }));
+    const { store } = renderWith(root);
+    act(() => { store.getState().setActiveFeature(agg.id); });
+    const shown = Number(screen.getByTestId('area-value').textContent!.replace(/[^0-9.]/g, ''));
+    expect(shown / states.reduce((sum, id) => sum + expectedAreaKm2(store, id), 0)).toBeCloseTo(1, 6);
+  });
+
   it('shows NO 面積 row for a CHILDLESS 集約 — no fabricated 0 (集約穴)', () => {
     // A childless aggregate (or one whose only children are point / line) resolves via
     // resolveFeatureArea to status 'ok' + EMPTY_MULTI_POLYGON, so the km² kernel would
