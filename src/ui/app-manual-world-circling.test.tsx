@@ -6,7 +6,7 @@ import { act, cleanup, fireEvent } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 
-import { FEATURE_KIND } from '../domain/feature';
+import { FEATURE_KIND, referencedVertexIds } from '../domain/feature';
 import { checkConsistency, type DomainProject } from '../domain/persistence/index';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
@@ -77,11 +77,11 @@ async function reader(heading: string, faces: readonly Face[] = []) {
 }
 /** 南極大陸のような海岸線（頂点 8 個）。 */
 const COAST: LonLat[] = [[-160, -65], [-115, -70], [-70, -62], [-25, -72], [20, -66], [65, -64], [110, -65], [155, -68]];
-/** 「国 A」という名前の国。 */
-const countryA = (outer: RingSpec, seas: readonly RingSpec[] = []): Face => {
-  const f = face('A', outer, seas);
-  return { ...f, feature: { ...f.feature, attributes: { ...f.feature.attributes, name: '国 A' } } };
+const country = (name: string, outer: RingSpec, seas: readonly RingSpec[] = []): Face => {
+  const f = face(name, outer, seas);
+  return { ...f, feature: { ...f.feature, attributes: { ...f.feature.attributes, name } } };
 };
+const countryA = (outer: RingSpec, seas: readonly RingSpec[] = []): Face => country('国 A', outer, seas);
 const SEA = box(20, 0, 60, 30);
 
 describe('マニュアルの「世界を一周する土地」を、書いてあるとおりに実行する', () => {
@@ -293,6 +293,69 @@ describe('マニュアルの「世界を一周する土地」を、書いてあ�
     expect(r.lands()).toEqual(['国 A: 土地south4']);
     r.clean();
   });
+
+  it('頂点 2 個でも一周の輪郭にできる', async () => {
+    const r = await reader('頂点 1 個か 2 個で作成する');
+    await r.press('▱ 面');
+    await r.tap([30, 70], [120, 60]);
+    await r.press('一周の輪郭にする', '閉じて確定', '保存');
+    expect(r.lands()).toEqual([expect.stringContaining('土地north2')]);
+    r.clean();
+  });
+
+  it('反対にした土地がほかの面情報と重なると、重なりの解決の画面が開く', async () => {
+    const r = await reader('土地の側を反対にする', [countryA(circle(20, N)), country('国 C', box(-20, -40, 20, -10))]);
+    await r.tap([10, 60]);
+    await r.press('反対側にする');
+    await vi.waitFor(() => { r.sees('重なりの解決'); });
+  });
+
+  it('穴の側に、頂点を共有する別の国を作成する', async () => {
+    const r = await reader('帯状に世界を一周する地物の作り方',
+      [countryA(circle(-20, S), [{ at: [[-120, -60], [0, -62], [120, -60]], side: S }])]);
+    await r.press('▱ 面');
+    await r.tap([-120, -60], [0, -62], [120, -60]);
+    await r.app.click('add-complete');
+    await r.app.click('add-save');
+    const [a, b] = featuresAt(r.app.store.getState().domain, timePointYear(1000)).map((f) => new Set<string>(referencedVertexIds(f)));
+    expect([...b!].filter((id) => a!.has(id))).toHaveLength(3);
+    r.clean();
+  });
+
+  it('海にほかの国があるときに海を削除すると、重なりの解決の画面が開く', async () => {
+    const r = await reader('海を削除する', [countryA(circle(20, N)), country('国 C', box(-20, -40, 20, -10))]);
+    await r.press('◎ 穴・飛び地', '穴・飛び地を削除');
+    await r.tap([0, 50], [-90, -40]);
+    await r.press('この海を削除');
+    await vi.waitFor(() => { r.sees('重なりの解決'); });
+  });
+
+  it('東西の両端で接する 2 つの国を結合すると、世界を一周する 1 つの面になる', async () => {
+    const r = await reader('結合', [
+      countryA({ at: [[-180, -30], [-90, -30], [0, -30], [0, 30], [-90, 30], [-180, 30]] }),
+      country('国 C', { at: [[0, -30], [90, -30], [-180, -30], [-180, 30], [90, 30], [0, 30]] }),
+    ]);
+    await r.press('∪ 結合');
+    await r.tap([-90, 0], [90, 0]);
+    await r.press('結合を確定', '結合を実行');
+    await vi.waitFor(() => { expect(r.lands(), r.app.text('statusbar-result')).toHaveLength(1); });
+    expect(r.lands()[0]).toMatch(/(north|south)/);
+    r.clean();
+  });
+
+  it('世界を一周する穴がある面は、穴を通って海へ出る 1 本の分断線で分割する', async () => {
+    const r = await reader('分割', [countryA(circle(20, N), [circle(70, N)])]);
+    await r.press('✂ 分割');
+    await r.tap([10, 50], [-20, 0], [-20, 80], [60, 80], [60, 0]);
+    await r.press('分断線を確定');
+    await vi.waitFor(() => named('引き継ぎ先を確定'));
+    await r.press('引き継ぎ先を確定');
+    await vi.waitFor(() => field('名前'));
+    await r.type('名前', '国 B');
+    await r.press('保存');
+    await vi.waitFor(() => { expect(r.lands()).toHaveLength(2); });
+    r.clean();
+  });
 });
 
 describe('マニュアルの「できないこと」は、画面でも断られ、次にすることが分かる', () => {
@@ -336,6 +399,10 @@ describe('マニュアルの「できないこと」は、画面でも断られ�
     await r.app.click('add-complete');
     expect(r.app.has('add-name')).toBe(false);
     expect(next()).toContain('頂点を少しずら');
+    await r.press('1 つ戻す');
+    await r.tap([70, 0]);
+    await r.app.click('add-complete');
+    expect(r.app.has('add-name')).toBe(true);
   });
 
   const cut = async (tool: string, confirm: string, outer: RingSpec, ...points: LonLat[]): Promise<string> => {

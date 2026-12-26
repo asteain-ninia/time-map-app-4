@@ -7,6 +7,7 @@ import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 
+import { CONTEXT_MENU_ITEM_MESSAGES } from '../domain/context-menu/item-messages';
 import { eachInOwnSeries, history, leafTile } from '../domain/deletion/fixtures';
 import type { DomainProject } from '../domain/persistence/index';
 import { getCalendar } from '../domain/time/calendar';
@@ -408,6 +409,8 @@ describe('マニュアルの操作の章を、書いてあるとおりに実行�
     expect(focused()).toBe('ファイル');
     await r.key('下矢印キー', 'ArrowDown');
     expect(focused()).toContain('新規作成');
+    await r.key('左右の矢印キー', 'ArrowRight');
+    expect(focused()).not.toContain('新規作成');
     await r.key('F10 キー', 'F10');
     expect(document.activeElement).toBe(home);
 
@@ -418,8 +421,8 @@ describe('マニュアルの操作の章を、書いてあるとおりに実行�
     expect(r.app.text('app-active-feature')).not.toBe('');
     await r.key('Shift+F10 キー', 'F10', { shiftKey: true });
     // 閲覧のみなので、編集する項目は無い。
-    expect(r.app.text('context-menu')).toContain('この地物を非表示');
-    expect(r.app.text('context-menu')).not.toContain('プロパティ編集');
+    expect(r.app.text('context-menu')).toContain(CONTEXT_MENU_ITEM_MESSAGES.hideFeature);
+    expect(r.app.text('context-menu')).not.toContain(CONTEXT_MENU_ITEM_MESSAGES.editProperties);
     await r.app.key('Escape');
     act(() => (document.activeElement as HTMLElement | null)?.blur());
 
@@ -445,10 +448,10 @@ describe('マニュアルの操作の章を、書いてあるとおりに実行�
       return menu;
     };
     act(() => { fireEvent.click(named('全体')); });
-    expect(await menuAt('map-input-layer', 80, 40)).toContain('プロパティ編集');
+    expect(await menuAt('map-input-layer', 80, 40)).toContain(CONTEXT_MENU_ITEM_MESSAGES.editProperties);
     expect(r.app.text('app-active-feature')).toBe('slovakia');
     r.other('空いている場所を右クリック');
-    expect(await menuAt('map-input-layer', -60, 0)).not.toContain('プロパティ編集');
+    expect(await menuAt('map-input-layer', -60, 0)).not.toContain(CONTEXT_MENU_ITEM_MESSAGES.editProperties);
     expect(r.app.text('app-active-feature')).toBe('slovakia');
     r.other('図形を描いている途中で右クリック');
     await r.app.click('tool-add.area');
