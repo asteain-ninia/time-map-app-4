@@ -826,3 +826,61 @@ describe('予告と直轄領の名前: 合体のダイアログは、所属変�
     for (const y of [2000, 3000, 4000]) expect(at(after, y, dd!)?.attributes.name).toBe(nameBefore);
   });
 });
+
+describe('B359: 確定の年より古い年から下位領域の記録を持つ末端地物を置き場にしても、古い年の記録は変わらない', () => {
+  const x = leafTile('X', 45, 5, 5, 5, 'P');
+  const y = leafTile('Y', 80, 0, 5, 5, 'G');
+  /** 確定の年より古い年に効く、地物ごとの記録（始まり・種類・所属・頂点の番号）。 */
+  const recordsBefore = (root: DomainProject, year: number) =>
+    Object.fromEntries(
+      root.histories.map((h) => [
+        String(h.featureId),
+        h.series.entries
+          .filter((e) => e.start.year < year)
+          .map((e) => [
+            e.start.year,
+            e.anchor.snapshot.features.map((f) => [f.kind, f.parentId, f.kind === 'leaf' ? f.shape.rings.map((r) => r.vertexIds) : null]),
+          ]),
+      ]).filter(([, records]) => (records as unknown[]).length > 0),
+    );
+  const worlds = {
+    '食い違いのある記録（読み込みで「そのまま残す」を選んだ形）': () =>
+      project([...base().histories, hist('X', [[500, null, [x.feature], x.vertices]])]),
+    '存在しない年の国の記録だけが置き場を指す、食い違いの無い記録': () =>
+      project([
+        ...base().histories,
+        hist('G', [[500, 4000, [aggregate('G', 'P')], []], [4000, null, [aggregate('G')], []]]),
+        hist('Y', [[4000, null, [y.feature], y.vertices]]),
+      ]),
+  };
+  const operations = {
+    合体: (root: DomainProject) => commitMerge(root, 3000, ['A', 'B'], parentExisting(fid('P'))).state,
+    所属変更: (root: DomainProject) => reparentAt(root, 3000, ['A'], 'P'),
+  };
+  for (const [world, build] of Object.entries(worlds)) {
+    it.each(Object.entries(operations))(`${world}: %s`, (_name, run) => {
+      const before = build();
+      const known = inconsistenciesOf(before);
+      const after = run(before);
+      expect(recordsBefore(after, 3000)).toEqual(recordsBefore(before, 3000));
+      expect(kindAt(after, 2999, 'P')).toBe('leaf');
+      expect(directDomainsAt(after, 2999, 'P')).toEqual([]);
+      expect(kindAt(after, 3000, 'P')).toBe('aggregate');
+      expect(directDomainsAt(after, 3000, 'P')).toHaveLength(1);
+      // 確定の年より古い年の食い違いは、前からのものだけが残る。
+      expect(inconsistenciesOf(after).filter((i) => !known.some((k) => JSON.stringify(k) === JSON.stringify(i)))).toEqual([]);
+    });
+  }
+
+  it('確定の年より古い年の形から直轄領を作れなくても、その年を理由に断らない', () => {
+    // 2000 年までの P は記録が頂点を 1 つ失っていて（壊れた記録）、500 年から 2000 年まで X を下位領域に持つ。
+    const before = project([
+      ...base().histories.filter((h) => String(h.featureId) !== 'P'),
+      hist('P', [[0, null, [p.feature], p.vertices.slice(0, 3)], [2000, null, [p.feature], p.vertices]]),
+      hist('X', [[500, 2000, [x.feature], x.vertices]]),
+    ]);
+    const after = reparentAt(before, 3000, ['A'], 'P');
+    expect(recordsBefore(after, 3000)).toEqual(recordsBefore(before, 3000));
+    expect(kindAt(after, 3000, 'P')).toBe('aggregate');
+  });
+});
