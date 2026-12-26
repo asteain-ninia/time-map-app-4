@@ -14,17 +14,18 @@
 import { createAnchorSnapshot, type AnchorSnapshot } from '../anchor';
 import { effectiveEnd, resolveAt, withEntrySnapshot, type AnchorEntry } from '../anchor-series';
 import type { WorldCoordinate } from '../coordinate';
-import { FEATURE_KIND, pruneVertexStore, withLeafShape, type LeafFeature } from '../feature';
+import { FEATURE_KIND, pruneVertexStore, withLeafShape, type Feature, type LeafFeature } from '../feature';
 import { foldedCoordinate } from '../geo/seam';
+import { quantizeCoordinate } from '../geometry/quantize';
 import { ringCoordinates } from '../geometry/ring-flaws';
-import { asVertexId, type FeatureId, type VertexId } from '../ids';
+import { asVertexId, stringTupleKey, type FeatureId, type VertexId } from '../ids';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { lazyMint } from '../promotion/materialize-over-time';
 import { createShape, withRingVertexIds, type Ring } from '../ring';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
-import { createVertex, getVertex, hasVertex, setVertex, setVertices, type Vertex } from '../vertex';
+import { createVertex, getVertex, hasVertex, setVertex, setVertices, type Vertex, type VertexStore } from '../vertex';
 import { vertexCoordKey } from '../vertex-weld';
 import { alignedOrder, isPole } from '../world-ring/pole-corner';
 import { changedAnchorEntries, type ChangedAnchorEntry } from './changed-anchor-entries';
@@ -299,4 +300,46 @@ export function unalignedPoleRings(
   return unalignedRings(before, after).map(({ feature, changed, points }) => ({
     feature, at: changed.entry.start, flat: points.filter((p) => !isPole(p)).length < 2 && new Set(points.filter(isPole).map((p) => p.lat)).size === 1,
   }));
+}
+
+/**
+ * 頂点を動かしている途中の形 `feature`（座標は `vertices`）を、確定と同じ決まりでそろえる。`before` は動かす前の座標。
+ * 極に触れない輪と、もうそろっている輪だけなら、渡されたものをそのまま返す。読めない輪は触らない。新しく置く極の点は、
+ * 使われなくなった極の頂点の番号を先に使い、足りない分だけ、描画の中だけで使う番号にする。
+ */
+export function alignedPreview(
+  feature: Feature,
+  vertices: VertexStore,
+  before: VertexStore,
+): { readonly feature: Feature; readonly vertices: VertexStore } {
+  if (feature.kind !== FEATURE_KIND.Leaf) return { feature, vertices };
+  const placed: Vertex[] = [];
+  const rings = feature.shape.rings.map((ring): Ring => {
+    const { vertexIds } = ring;
+    if (ring.circlingSide !== undefined) return ring;
+    const drawn = ringCoordinates(vertexIds, vertices)?.map(quantizeCoordinate);
+    if (drawn === undefined || !drawn.some(isPole) || alignedOrder(drawn) === 'aligned') return ring;
+    // 極の上を動いた点は、確定と同じく前の座標で読む。
+    const points = drawn.map((now, i) => {
+      const was = isPole(now) ? getVertex(before, vertexIds[i]!)?.coordinate : undefined;
+      return was?.lat === now.lat ? was : now;
+    });
+    points.forEach((point, i) => {
+      if (point !== drawn[i]) placed.push(createVertex(vertexIds[i]!, point));
+    });
+    const order = alignedOrder(points);
+    if (order === undefined || order === 'aligned') return ring;
+    const kept = new Set(order);
+    const spare = vertexIds.filter((id, i) =>
+      !kept.has(i) && feature.shape.rings.every((other) => other === ring || !other.vertexIds.includes(id)));
+    return withRingVertexIds(ring, order.map((point, i) => {
+      if (typeof point === 'number') return vertexIds[point]!;
+      const id = spare.shift() ?? asVertexId(stringTupleKey([ring.id, String(i)]));
+      placed.push(createVertex(id, foldedCoordinate(point)));
+      return id;
+    }));
+  });
+  return placed.length === 0
+    ? { feature, vertices }
+    : { feature: withLeafShape(feature, createShape(rings)), vertices: setVertices(vertices, placed) };
 }

@@ -13,7 +13,7 @@
 
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import { foldedCoordinate, LONGITUDE_PERIOD, unwrapRingClosed } from '../geo/seam';
-import { hasLongEdge, longEdgeSplitPoints } from '../geo/long-edge';
+import { hasLongEdge, longEdgeSplitPoints, placedShortWay } from '../geo/long-edge';
 import { quantizeCoordinate, QUANTIZE_SCALE, quantizeScalar, toCell } from '../geometry/quantize';
 import type { GeoRing } from '../geometry/types';
 
@@ -133,6 +133,17 @@ export function alignedCorners(points: readonly WorldCoordinate[]): readonly Wor
   const order = alignedOrder(points);
   if (order === 'aligned') return points;
   return order?.map((point) => (typeof point === 'number' ? points[point]! : point));
+}
+
+/**
+ * 連続の経度で書かれた輪（作図中・移動中の形）を、極に触れる角がそろった連続の輪にする。極に触れない輪、もうそろっている輪、
+ * 読めない輪は、同じ参照を返す。
+ */
+export function continuousCorners<P extends readonly WorldCoordinate[]>(points: P): P | WorldCoordinate[] {
+  const order = alignedOrder(points);
+  if (order === undefined || order === 'aligned') return points;
+  let previous: WorldCoordinate | undefined;
+  return order.map((point) => (previous = placedShortWay(previous, typeof point === 'number' ? points[point]! : point)));
 }
 
 /**
