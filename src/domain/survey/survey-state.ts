@@ -249,15 +249,6 @@ export function cancelDraft(state: SurveyState): SurveyState {
   return withDraftDiscarded(state);
 }
 
-/**
- * 測量モード内のツールやサブツール切り替え時のリセット処理を行う（教訓 5.2）。
- * 取りやめと同様に作成中の形だけを破棄し、確定済みの線は残す。
- * ツールの切り替えであるため、削除した線の記録も破棄する（増分 8C の手直し）。
- */
-export function discardOnToolSwitch(state: SurveyState): SurveyState {
-  return forgetRemovedSurveyLine(withDraftDiscarded(state));
-}
-
 // --- クリア（両方の状態枠を空にする） ---------------------------------------
 
 /**

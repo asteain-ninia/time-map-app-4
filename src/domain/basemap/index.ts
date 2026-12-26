@@ -29,8 +29,6 @@ export {
   decideBasemapReplacement,
 } from './format';
 
-export { basemapNotice } from './messages';
-
 export {
   PRESET_BASEMAP_ID,
   type EquirectangularMeta,

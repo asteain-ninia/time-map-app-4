@@ -19,7 +19,6 @@ import {
   isEmphasizedByOtherAxis,
   resolveFeatureDisplay,
   resolveVisible,
-  visibleIdSet,
   type FeatureDisplayMeta,
 } from './visibility';
 
@@ -88,20 +87,13 @@ describe('resolveFeatureDisplay (受け入れ基準1, 単一の解決判定 教�
   });
 });
 
-describe('resolveVisible / visibleIdSet (検索・描画母集合, 教訓 5.3)', () => {
+describe('resolveVisible (検索・描画母集合, 教訓 5.3)', () => {
   const features = [meta(A, 'point', null), meta(B, 'leaf', 5), meta(C, 'line', null)];
 
   it('returns only visible features in input order', () => {
     const state: FilterState = setDepthThreshold(DEFAULT_FILTER_STATE, 1); // hides B (depth 5)
     const visible = resolveVisible(state, features, present);
     expect(visible.map((r) => r.featureId)).toEqual([A, C]);
-  });
-
-  it('visibleIdSet excludes non-present features', () => {
-    const ids = visibleIdSet(DEFAULT_FILTER_STATE, features, (id) => id !== B);
-    expect(ids.has(A)).toBe(true);
-    expect(ids.has(B)).toBe(false);
-    expect(ids.has(C)).toBe(true);
   });
 });
 

@@ -27,8 +27,6 @@ import {
 import {
   type AppSettings,
   type ProjectSettings,
-  DEFAULT_APP_SETTINGS,
-  DEFAULT_PROJECT_SETTINGS,
   MAX_RENDER_FPS,
   MIN_RENDER_FPS,
 } from '../state/settings';
@@ -46,21 +44,6 @@ import { MAX_YEAR, isPersistedYear } from '../../domain/time/validate';
 import { APP_FIELD_STRINGS, PROJECT_FIELD_STRINGS, SETTINGS_REJECTION_TEXT } from './strings';
 
 // --- Defaults factory (新規プロジェクト初期化の入口, 受け入れ基準 5) ----------
-
-/**
- * The default PROJECT settings used to initialise a new project (受け入れ基準 5).
- * Re-exports U16's single default constant so the new-project path (U39), the
- * dialog's initial display and the tests all share ONE value (教訓 5.19 / 5.36).
- * Returns a frozen copy each call so a caller cannot mutate the shared default.
- */
-export function defaultProjectSettings(): ProjectSettings {
-  return { ...DEFAULT_PROJECT_SETTINGS, customPalette: [...DEFAULT_PROJECT_SETTINGS.customPalette] };
-}
-
-/** The default APP settings (FR-110 defaults: snap 50px, 60 FPS). Single source. */
-export function defaultAppSettings(): AppSettings {
-  return { ...DEFAULT_APP_SETTINGS };
-}
 
 // --- Validation result (教訓 5.26: テスト可能な戻り値 + 拒否理由) --------------
 

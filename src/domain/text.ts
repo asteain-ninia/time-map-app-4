@@ -32,7 +32,3 @@ export function stripInvisibleThenTrim(input: string): string {
   return stripInvisible(input).trim();
 }
 
-/** True iff a visible (non-whitespace, non-invisible) glyph survives. */
-export function hasVisibleText(input: string): boolean {
-  return stripInvisibleThenTrim(input).length > 0;
-}

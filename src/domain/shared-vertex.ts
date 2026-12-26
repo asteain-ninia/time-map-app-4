@@ -21,7 +21,6 @@
 // marker, the unshare menu and command, the four-colour adjacency) uses that one
 // derivation (ドリフト防止 / 教訓5.30 過少共有の戒め).
 
-import type { WorldCoordinate } from './coordinate';
 import { samePointAcrossSeam } from './geo/seam';
 import { nextRawId, type IdGeneratorState, type TimeSource } from './id-generator';
 import { asVertexId, type DomainId, type FeatureId, type VertexId } from './ids';
@@ -448,22 +447,6 @@ export function shouldLiftSuppression(
 
 /** A mapping from an old vertex id to its successor (after split/merge). */
 export type VertexRemap = ReadonlyMap<VertexId, VertexId>;
-
-/**
- * §4.7 shared-edge mid cut: a cut line crosses a shared edge (both endpoints
- * shared, with a corresponding edge on the partner feature) partway along it.
- * The cut point goes on this feature's edge AND on the partner's corresponding
- * edge as ONE shared vertex. The coordinate is computed by the caller (geometry /
- * ratio position).
- */
-export interface SharedEdgeCutSpec {
-  /** The container + edge (position i -> i+1) on the primary feature. */
-  readonly primary: { readonly containerKey: string; readonly edgeStart: number };
-  /** The container + edge on the partner feature. */
-  readonly partner: { readonly containerKey: string; readonly edgeStart: number };
-  /** Quantize-aligned cut-point coordinate (same for both, by FR-95). */
-  readonly cutCoordinate: WorldCoordinate;
-}
 
 // ---------------------------------------------------------------------------
 // Message helpers (拒否理由を通知用メッセージとテスト戻り値の両方で; §4.4).

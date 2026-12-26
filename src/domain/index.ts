@@ -14,7 +14,6 @@ export { assertNever } from './assert-never';
 export {
   stripInvisible,
   stripInvisibleThenTrim,
-  hasVisibleText,
 } from './text';
 
 export {
@@ -43,8 +42,6 @@ export {
   type WorldCoordinate,
   createCoordinate,
   coordinatesEqual,
-  withLon,
-  withLat,
 } from './coordinate';
 
 export {
@@ -52,14 +49,12 @@ export {
   type VertexStore,
   createVertex,
   verticesEqual,
-  withVertexId,
   withVertexCoordinate,
   createVertexStore,
   getVertex,
   hasVertex,
   setVertex,
   setVertices,
-  removeVertex,
 } from './vertex';
 
 export {
@@ -75,7 +70,6 @@ export {
   createTerritoryRing,
   createHoleRing,
   createShape,
-  isShapeEmpty,
   withTerritoryRingVertexIds,
   withTerritoryRingParent,
   withHoleRingVertexIds,
@@ -98,17 +92,12 @@ export {
   createBasicAttributes,
   basicAttributesEqual,
   withName,
-  withStartYear,
-  withEndYear,
   createColorInfo,
   colorInfoEqual,
   withAutoColorEnabled,
   withFillColor,
   withFillOpacity,
   withSelectedColor,
-  withSelectedOpacity,
-  withBorderColor,
-  withPaletteTheme,
 } from './attributes';
 
 export {
@@ -141,7 +130,6 @@ export {
   withPointVertexId,
   withLineVertexIds,
   withLeafShape,
-  featureKindLabel,
 } from './feature';
 
 export {
@@ -264,8 +252,6 @@ export {
   rewrapRing,
   maxAdjacentLonGap,
   worldWrapReplicas,
-  rewrapReplicas,
-  ringsShareVertexAcrossSeam,
 } from './geo/index';
 
 // U06: geometric predicates, coordinate quantization (R2), and the boolean-op
@@ -308,7 +294,6 @@ export {
   difference,
   intersection,
   multiPolygonFromRing,
-  multiPolygonFromPolygon,
 } from './geometry/index';
 
 // U07: ring-hierarchy invariants (FR-24 alternation), geometric validation
@@ -366,7 +351,6 @@ export {
   snapshotForLeaf,
   snapshotForDeletedFeature,
   confirmRingEdit,
-  isFeatureChanged,
 } from './ring-edit/index';
 
 // U08: feature tree hierarchy model + derived depth + invariant validation
@@ -463,7 +447,6 @@ export {
   unshareReference,
   shouldLiftSuppression,
   type VertexRemap,
-  type SharedEdgeCutSpec,
 } from './shared-vertex';
 
 // U10: spatial index (RBush wrapper) + terminal-pair exclusion detection
@@ -476,7 +459,6 @@ export {
   ringBBox,
   multiPolygonBBox,
   type IndexEntry,
-  entryFromShape,
   SpatialIndex,
   type TerminalShape,
   type OverlapPair,
@@ -512,7 +494,6 @@ export {
   type BasemapFallbackReason,
   type BasemapDecision,
   decideBasemapReplacement,
-  basemapNotice,
   PRESET_BASEMAP_ID,
   type EquirectangularMeta,
   FULL_WORLD_META,
@@ -713,7 +694,6 @@ export {
   type ReleaseInput,
   decideSharePairAtRelease,
   vertexRenamesOfSnapshot,
-  isFeatureUnchanged,
   confirmRelease,
   buildSnapshot,
 } from './editing/index';
@@ -980,9 +960,6 @@ export {
   type DispatchResult,
   isBlocked,
   dispatchMenuItem,
-  type ReresolveBridge as ContextMenuReresolveBridge,
-  nextTargetPreferenceFor as contextMenuNextTargetPreferenceFor,
-  bridgeReresolve as contextMenuBridgeReresolve,
 } from './context-menu/index';
 
 // U33: area style attributes & automatic four-color assignment (FR-100/101/102).

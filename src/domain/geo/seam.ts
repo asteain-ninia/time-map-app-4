@@ -17,7 +17,7 @@
 // すべての関数は純粋関数である。入力を変更せず新しい値を返し（教訓 5.17）、
 // 同じ入力に対して常に同じ出力を返す。
 
-import { coordinatesEqual, createCoordinate, type WorldCoordinate } from '../coordinate';
+import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import { ringStrictlyContains } from '../geometry/ring-relation';
 import { quantizeCoordinate, quantizeScalar } from '../geometry/quantize';
 import { unwrapClosedLonSequence, unwrapLonSequence, wrapLonDeg } from './longitude';
@@ -331,54 +331,6 @@ export function worldWrapReplicas(
   turns: readonly number[] = [-1, 0, 1],
 ): WrapReplica[] {
   return turns.map((t) => ({ turns: t, ring: shiftRing(ring, t) }));
-}
-
-/**
- * {@link worldWrapReplicas} と対になる後処理。すべての複製のリングを範囲 [-180, 180) に収め直す。
- * 断片を捨てずにすべての複製を処理し（教訓 5.1）、入力順のまま複製ごとに 1 つのリングを返す。
- */
-export function rewrapReplicas(replicas: readonly WrapReplica[]): WorldCoordinate[][] {
-  return replicas.map((r) => rewrapRing(r.ring));
-}
-
-/**
- * ±360° の複製を使って共通の連続した座標系に揃えたとき、2 つのリングが頂点を共有するかを判定する。
- * 日付変更線をまたいで重なるかを調べる最小構成の処理であり、契約テスト（基準 5）で外部の日付変更線
- * 処理を使わずこのモジュールの関数だけで判定できることを確認するために使う。
- *
- * 座標の整列を連続した空間で行うことが、周回処理の要点である（技術方針 R3）。
- * まず各リングの経度をそれぞれ連続した値に直す。次に `a` を固定し、連続化した `b` の各 ±360° 複製
- * （指定した `turns` ごと）と突き合わせる。`a` の頂点と複製の頂点は、連続した座標が等しいときに
- * 一致とみなす。たとえば +179 付近と -181 付近に保存された頂点（1 周分だけ離れた同じ点）は、
- * +1 の複製を介して同じ頂点として認識される。
- *
- * 重要な点として、複製を範囲 [-180, 180) に収め直してから比較してはならない。
- * 折り返しは 360° 周期のため、すべての k について `rewrap(shift(x, k·360)) === rewrap(x)` が
- * 成り立ち、すべての複製が 1 つのリングに潰れて ±360° のオフセットが無効（デッド
- * コード）になるからである。ずらした後の連続した座標どうしを比較することでオフセットが意味を持ち、
- * 日付変更線をまたぐ入力では `turns` を変えると結果も変わる。
- *
- * 最初に一致する連続座標の頂点が見つかった時点で true を返す。
- */
-export function ringsShareVertexAcrossSeam(
-  a: readonly WorldCoordinate[],
-  b: readonly WorldCoordinate[],
-  turns: readonly number[] = [-1, 0, 1],
-): boolean {
-  const baseA = unwrapRing(a);
-  const baseB = unwrapRing(b);
-  // 連続化した `b` の ±360° 複製を作る。折り返さず連続した空間のまま比較することで、
-  // 周回オフセットが実際に座標をずらすようにする。
-  for (const replica of worldWrapReplicas(baseB, turns)) {
-    for (const ca of baseA) {
-      for (const cb of replica.ring) {
-        if (coordinatesEqual(ca, cb)) {
-          return true;
-        }
-      }
-    }
-  }
-  return false;
 }
 
 // リングをまたぐ周回の整列は、ここだけで定義する（監査の根本原因 A）。

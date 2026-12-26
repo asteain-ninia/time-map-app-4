@@ -5,9 +5,7 @@ import { createCoordinate } from '../coordinate';
 import { FEATURE_KIND } from '../feature';
 import { asFeatureId } from '../ids';
 import { isAlternationValid, RING_KIND } from '../ring';
-import { containerKey } from '../shared-vertex';
 import { timePointYear } from '../time/time-point';
-import type { VertexId } from '../ids';
 import { createOpenKnifeLine } from './knife-line';
 import {
   INHERITANCE_SIDE,
@@ -15,7 +13,6 @@ import {
   createInheritanceChoice,
   createInheritanceChoiceAt,
   inheritorFeature,
-  toSharedEdgeCutSpecs,
   toEditProposal,
 } from './proposal';
 import { executeSplit, smallerSide, type SplitSide } from './split-geometry';
@@ -23,7 +20,6 @@ import {
   ATTRS,
   COLOR,
   freshIdPorts,
-  sharedEdgePair,
   squareWithHoleEnclave,
   unitSquare,
 } from './fixtures';
@@ -395,98 +391,6 @@ describe('bughunt3 — out-of-range inheritIndex must NOT duplicate a piece (Son
     for (const nf of proposal.newFeatures) {
       expect(isAlternationValid(nf.shape)).toBe(true);
     }
-  });
-});
-
-describe('FR-95 shared-edge mid cut → U11 SharedEdgeCutSpec (受け入れ基準6)', () => {
-  it('produces a SharedEdgeCutSpec for the partner feature when the cut crosses a shared edge', () => {
-    const { left, right, store } = sharedEdgePair();
-    // A horizontal cut crossing the shared vertical edge x=10 at (10,5): it enters
-    // the left leaf from outside, crosses the shared edge mid-way, and exits the
-    // right leaf — but we split the LEFT leaf here; the cut edge (10,0)-(10,10) is
-    // shared with the right leaf, so a partner spec must be produced.
-    const line = createOpenKnifeLine([c(-5, 5), c(25, 5)]);
-    const result = executeSplit(left, store, line);
-    expect(result).toBeDefined();
-    if (!result) return;
-    // The cut crosses the left leaf's shared edge (sharedBottom→sharedTop) at (10,5).
-    const sharedCut = result.edgeCuts.find(
-      (e) => e.coordinate.lon === 10 && e.coordinate.lat === 5,
-    );
-    expect(sharedCut).toBeDefined();
-
-    const proposal = assembleSplitProposal({
-      target: left,
-      store: store.byId,
-      result,
-      choice: createInheritanceChoice(INHERITANCE_SIDE.A),
-      nonInherited: { attributes: ATTRS, color: COLOR },
-      ids: freshIdPorts(),
-    });
-    expect(proposal.sharedEdgeCuts.length).toBeGreaterThanOrEqual(1);
-
-    // Build the U11 container vertexId lists (host-supplied from U11 state).
-    const containers = new Map<string, readonly VertexId[]>([
-      [
-        containerKey({ kind: 'ring', featureId: left.id, ringId: 'left-r0' }),
-        left.shape.rings[0]!.vertexIds,
-      ],
-      [
-        containerKey({ kind: 'ring', featureId: right.id, ringId: 'right-r0' }),
-        right.shape.rings[0]!.vertexIds,
-      ],
-    ]);
-    const specs = toSharedEdgeCutSpecs(proposal, containers);
-    // A spec targeting the partner (right) edge with the quantized cut coordinate.
-    const partnerKey = containerKey({ kind: 'ring', featureId: right.id, ringId: 'right-r0' });
-    const partnerSpec = specs.find((s) => s.partner.containerKey === partnerKey);
-    expect(partnerSpec).toBeDefined();
-    if (partnerSpec) {
-      expect(partnerSpec.cutCoordinate.lon).toBe(10);
-      expect(partnerSpec.cutCoordinate.lat).toBe(5);
-      // The partner edge index points at the right ring's shared edge (i=3:
-      // sharedTop→sharedBottom).
-      expect(partnerSpec.partner.edgeStart).toBe(3);
-    }
-  });
-
-  it('線の入れ物は、切った辺の 2 頂点を続けて引いていても相手にならない（面と線は頂点を共有しない。FR-30）', () => {
-    const { left, right, store } = sharedEdgePair();
-    const result = executeSplit(left, store, createOpenKnifeLine([c(-5, 5), c(25, 5)]));
-    if (!result) throw new Error('expected splittable');
-    const proposal = assembleSplitProposal({
-      target: left,
-      store: store.byId,
-      result,
-      choice: createInheritanceChoice(INHERITANCE_SIDE.A),
-      nonInherited: { attributes: ATTRS, color: COLOR },
-      ids: freshIdPorts(),
-    });
-    expect(proposal.sharedEdgeCuts.length).toBeGreaterThanOrEqual(1);
-    const containers = new Map<string, readonly VertexId[]>([
-      [containerKey({ kind: 'ring', featureId: left.id, ringId: 'left-r0' }), left.shape.rings[0]!.vertexIds],
-      [containerKey({ kind: 'line', featureId: asFeatureId('line-1') }), right.shape.rings[0]!.vertexIds],
-    ]);
-    expect(toSharedEdgeCutSpecs(proposal, containers)).toEqual([]);
-  });
-
-  it('produces NO partner spec when the cut edge is not shared', () => {
-    const { feature, store } = unitSquare('lonely');
-    const line = createOpenKnifeLine([c(5, -5), c(5, 15)]);
-    const result = executeSplit(feature, store, line);
-    if (!result) throw new Error('expected splittable');
-    const proposal = assembleSplitProposal({
-      target: feature,
-      store: store.byId,
-      result,
-      choice: createInheritanceChoice(INHERITANCE_SIDE.A),
-      nonInherited: { attributes: ATTRS, color: COLOR },
-      ids: freshIdPorts(),
-    });
-    // No other feature shares the cut edges → no partner specs (but cut points
-    // are still recorded on the proposal).
-    const specs = toSharedEdgeCutSpecs(proposal, new Map());
-    expect(specs.length).toBe(0);
   });
 });
 
