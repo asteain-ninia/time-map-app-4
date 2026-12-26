@@ -70,7 +70,7 @@ const N1: DisplayControlInput = { globalDepth: 1, focus: { originId: null, depth
 function hierProject(): DomainProject {
   const a = squareLeaf('leaf-a', 'A国', 0, 0, 10);
   const b = squareLeaf('leaf-b', 'B国', 30, 0, 10);
-  const agg = createAggregateFeature(AGG, createBasicAttributes('連邦', 0, 100), COLOR, [LEAF_A, LEAF_B]);
+  const agg = createAggregateFeature(AGG, createBasicAttributes('連邦', 0, 100), COLOR);
   const aChild = { ...a.feature, parentId: AGG } as Feature;
   const bChild = { ...b.feature, parentId: AGG } as Feature;
   const aggVerts = createVertexStore([...a.vertices, ...b.vertices]);

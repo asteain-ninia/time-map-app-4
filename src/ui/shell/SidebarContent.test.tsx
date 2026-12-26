@@ -754,7 +754,6 @@ describe('SidebarContent — 面積表示 (FR-20 / FR-35, bughunt review)', () =
       asFeatureId('agg'),
       createBasicAttributes('尾張＋三河', 1000, 1100),
       color,
-      [childA.id, childB.id],
     );
     let root = withLeaf(emptyProject(), { feature: childA, vertices: a.vertices }, 1000);
     root = withLeaf(root, { feature: childB, vertices: b.vertices }, 1000);
@@ -811,8 +810,7 @@ describe('SidebarContent — 面積表示 (FR-20 / FR-35, bughunt review)', () =
     const aggregate: AggregateFeature = createAggregateFeature(
       asFeatureId('agg-empty'),
       createBasicAttributes('空集約', 1000, 1100),
-      color,
-      [], // no children → empty derived shape
+      color, // no children → empty derived shape
     );
     const root = applyAddProposal(
       emptyProject(),

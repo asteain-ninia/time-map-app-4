@@ -630,7 +630,7 @@ describe('競合解決で削った面情報の角を相手の角に揃えたら�
       createShape([createTerritoryRing(asRingId('r-DD'), ['a1', 'c1', 'c2', 'd'].map((id) => asVertexId(id)))]),
       { parentId: P, directDomain: true },
     );
-    const pAgg = createAggregateFeature(P, createBasicAttributes('P', 0, 9999), COLOR, [asFeatureId('A'), asFeatureId('DD')]);
+    const pAgg = createAggregateFeature(P, createBasicAttributes('P', 0, 9999), COLOR);
     const root = project([
       history('P', 0, { feature: pAgg, vertices: [] }),
       history('A', 0, { feature: aChild, vertices: A.vertices }),

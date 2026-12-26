@@ -45,7 +45,7 @@ interface Tile {
 type Spec = Omit<EntrySpec, 'year' | 'end'>;
 
 const of = (tile: Tile): Spec => ({ features: [tile.feature], vertices: tile.vertices });
-const agg = (id: string, kids: readonly string[], parent?: string): Spec => ({ features: [aggregate(id, kids, parent)], vertices: [] });
+const agg = (id: string, parent?: string): Spec => ({ features: [aggregate(id, parent)], vertices: [] });
 /** 横 `x`〜`x + w`・縦 0〜8 の面。同じ位置の角は `shareWith` の頂点を使う。 */
 const tile = (id: string, x: number, w: number, parent?: string, shareWith: readonly Tile[] = []): Tile =>
   leafTile(id, x, 0, w, 8, parent, shareWith);
@@ -127,11 +127,11 @@ function areaAt(root: DomainRoot, id: string, year: number): number {
   return netLonLatArea(land);
 }
 
-/** 地物 `id` の記録: 歴史の錨ごとの「始まりの年→終わりの年 種類{下位領域}」。 */
+/** 地物 `id` の記録: 歴史の錨ごとの「始まりの年→終わりの年 種類」。 */
 function recordsOf(root: DomainRoot, id: string): string[] {
   return (root.histories.find((h) => h.featureId === fid(id))?.series.entries ?? []).map((e) => {
     const self = e.anchor.snapshot.features.find((f) => f.id === fid(id));
-    const body = self === undefined ? '空' : self.kind === FEATURE_KIND.Aggregate ? `{${[...self.childIds].sort().join(',')}}` : String(self.kind);
+    const body = self === undefined ? '空' : self.kind === FEATURE_KIND.Aggregate ? '集約' : String(self.kind);
     return `${String(e.start.year)}→${e.end === null ? '' : String(e.end.year)} ${body}`;
   });
 }
@@ -152,8 +152,8 @@ describe('連合＞国＞州で、州の開始年を後ろへ動かして国が�
     const b = tile('b', 0, 20, 'Q', [u]);
     return world(
       history('b', bEntries?.(b, u) ?? [{ year: 1000, ...of(b) }]),
-      history('Q', [{ year: 1000, ...agg('Q', ['b'], 'U') }]),
-      history('U', [{ year: 900, ...of(u) }, { year: 1000, ...agg('U', ['Q']) }]),
+      history('Q', [{ year: 1000, ...agg('Q', 'U') }]),
+      history('U', [{ year: 900, ...of(u) }, { year: 1000, ...agg('U') }]),
     );
   }
 
@@ -163,9 +163,9 @@ describe('連合＞国＞州で、州の開始年を後ろへ動かして国が�
     expect(screenAt(after, 1100)).toEqual({ U: 'leaf^-' });
     expect(areaAt(after, 'U', 1100)).toBe(160);
     expect(screenAt(after, 1250)).toEqual({ U: 'aggregate^-', Q: 'aggregate^U', b: 'leaf^Q' });
-    expect(recordsOf(after, 'U').map((r) => r.replace(/^(\d+)→\d* /, '$1 '))).toEqual(['900 leaf', '1000 leaf', '1200 {Q}']);
+    expect(recordsOf(after, 'U').map((r) => r.replace(/^(\d+)→\d* /, '$1 '))).toEqual(['900 leaf', '1000 leaf', '1200 集約']);
     // 1 枚の面の連合を、存在しない国の記録が指したまま残らない（最初から 1200 年に描いたのと同じ記録）。
-    expect(recordsOf(after, 'Q')).toEqual(['1200→ {b}']);
+    expect(recordsOf(after, 'Q')).toEqual(['1200→ 集約']);
     expect(complaints(after)).toEqual([]);
   });
 
@@ -174,16 +174,16 @@ describe('連合＞国＞州で、州の開始年を後ろへ動かして国が�
     const u = tile('U', 0, 20);
     const start = world(
       history('b', [{ year: 1000, ...of(tile('b', 0, 20, 'Q', [u])) }]),
-      history('Q', [{ year: 1000, ...agg('Q', ['b'], 'U') }, { year: 1100, ...agg('Q', ['b'], 'M') }, { year: 1300, ...agg('Q', ['b'], 'U') }]),
-      history('M', [{ year: 1100, end: 1300, ...agg('M', ['Q'], 'U') }]),
-      history('U', [{ year: 900, ...of(u) }, { year: 1000, ...agg('U', ['Q']) }, { year: 1100, ...agg('U', ['M']) }, { year: 1300, ...agg('U', ['Q']) }]),
+      history('Q', [{ year: 1000, ...agg('Q', 'U') }, { year: 1100, ...agg('Q', 'M') }, { year: 1300, ...agg('Q', 'U') }]),
+      history('M', [{ year: 1100, end: 1300, ...agg('M', 'U') }]),
+      history('U', [{ year: 900, ...of(u) }, { year: 1000, ...agg('U') }, { year: 1100, ...agg('U') }, { year: 1300, ...agg('U') }]),
     );
     expect(complaints(start)).toEqual([]);
     const after = startAt(start, 'b', 1000, 1200);
     expect(screenAt(after, 1050)).toEqual({ U: 'leaf^-' });
     expect(screenAt(after, 1150)).toEqual({ U: 'leaf^-' });
-    expect(recordsOf(after, 'Q')).toEqual(['1200→ {b}', '1300→ {b}']);
-    expect(recordsOf(after, 'M')).toEqual(['1200→1300 {Q}']);
+    expect(recordsOf(after, 'Q')).toEqual(['1200→ 集約', '1300→ 集約']);
+    expect(recordsOf(after, 'M')).toEqual(['1200→1300 集約']);
     expect(complaints(after)).toEqual([]);
   });
 
@@ -202,15 +202,15 @@ describe('連合＞国＞州で、州の開始年を後ろへ動かして国が�
     const f = directDomain('f', 8, 12, 'U', [u, b]);
     const start = world(
       history('b', [{ year: 1000, ...of(b) }]),
-      history('Q', [{ year: 1000, ...agg('Q', ['b'], 'U') }]),
+      history('Q', [{ year: 1000, ...agg('Q', 'U') }]),
       history('f', [{ year: 1000, ...of(f) }]),
-      history('U', [{ year: 900, ...of(u) }, { year: 1000, ...agg('U', ['f', 'Q']) }]),
+      history('U', [{ year: 900, ...of(u) }, { year: 1000, ...agg('U') }]),
     );
     const after = startAt(start, 'b', 1000, 1200);
     expect(screenAt(after, 1100)).toEqual({ U: 'leaf^-' });
     expect(areaAt(after, 'U', 1100)).toBe(160);
     expect(recordsOf(after, 'f')).toEqual(['1200→ leaf']);
-    expect(recordsOf(after, 'Q')).toEqual(['1200→ {b}']);
+    expect(recordsOf(after, 'Q')).toEqual(['1200→ 集約']);
     expect(screenAt(after, 1250)).toEqual({ U: 'aggregate^-', Q: 'aggregate^U', b: 'leaf^Q', f: 'leaf*^U' });
     expect(complaints(after)).toEqual([]);
   });
@@ -223,17 +223,17 @@ describe('連合＞国＞州で、州の開始年を後ろへ動かして国が�
     const start = world(
       history('b', [{ year: 1000, ...of(b) }]),
       history('g', [{ year: 1000, ...of(g) }]),
-      history('Q', [{ year: 1000, ...agg('Q', ['b'], 'U') }]),
-      history('R', [{ year: 1000, ...agg('R', ['g'], 'U') }]),
+      history('Q', [{ year: 1000, ...agg('Q', 'U') }]),
+      history('R', [{ year: 1000, ...agg('R', 'U') }]),
       history('f', [{ year: 1000, ...of(f) }]),
-      history('U', [{ year: 900, ...of(u) }, { year: 1000, ...agg('U', ['f', 'Q', 'R']) }]),
+      history('U', [{ year: 900, ...of(u) }, { year: 1000, ...agg('U') }]),
     );
     const after = startAt(start, 'b', 1000, 1200);
     expect(screenAt(after, 1100)).toEqual({ U: 'aggregate^-', R: 'aggregate^U', g: 'leaf^R', f: 'leaf*^U' });
     expect(areaAt(after, 'f', 1100)).toBe(128);
     expect(areaAt(after, 'f', 1250)).toBe(64);
     // 連合は集約地物のままなので、国の記録は切らない（その年に存在しないことは読む側が決める）。
-    expect(recordsOf(after, 'Q')).toEqual(['1000→ {}', '1200→ {b}']);
+    expect(recordsOf(after, 'Q')).toEqual(['1000→ 集約']);
     expect(complaints(after)).toEqual([]);
     // 戻すと国も戻り、延びてきた州の所を連合の直轄領から引く（重なりを聞かない）。
     const back = startAt(after, 'b', 1200, 1000);
@@ -246,16 +246,16 @@ describe('連合＞国＞州で、州の開始年を後ろへ動かして国が�
     const b = tile('b', 0, 20, 'Q', [w]);
     const start = world(
       history('b', [{ year: 1000, ...of(b) }]),
-      history('Q', [{ year: 1000, ...agg('Q', ['b'], 'U') }]),
-      history('U', [{ year: 1000, ...agg('U', ['Q'], 'W') }]),
-      history('W', [{ year: 900, ...of(w) }, { year: 1000, ...agg('W', ['U']) }]),
+      history('Q', [{ year: 1000, ...agg('Q', 'U') }]),
+      history('U', [{ year: 1000, ...agg('U', 'W') }]),
+      history('W', [{ year: 900, ...of(w) }, { year: 1000, ...agg('W') }]),
     );
     const after = startAt(start, 'b', 1000, 1200);
     expect(screenAt(after, 1100)).toEqual({ W: 'leaf^-' });
     expect(areaAt(after, 'W', 1100)).toBe(160);
     // 連邦を指す連合の記録と、その連合を指す国の記録を、存在しない年の分だけ切る。
-    expect(recordsOf(after, 'U')).toEqual(['1200→ {Q}']);
-    expect(recordsOf(after, 'Q')).toEqual(['1200→ {b}']);
+    expect(recordsOf(after, 'U')).toEqual(['1200→ 集約']);
+    expect(recordsOf(after, 'Q')).toEqual(['1200→ 集約']);
     expect(screenAt(after, 1250)).toEqual({ W: 'aggregate^-', U: 'aggregate^W', Q: 'aggregate^U', b: 'leaf^Q' });
     expect(complaints(after)).toEqual([]);
   });
@@ -267,13 +267,13 @@ describe('連合＞国＞州で、州の開始年を後ろへ動かして国が�
     const b = tile('b', 0, 20, 'Q', [u]);
     const start = world(
       history('b', [{ year: 1000, ...of(b) }]),
-      history('Q', [{ year: 900, ...of(q) }, { year: 1000, ...agg('Q', ['b'], 'U') }]),
-      history('U', [{ year: 800, ...of(u) }, { year: 900, ...agg('U', ['Q']) }]),
+      history('Q', [{ year: 900, ...of(q) }, { year: 1000, ...agg('Q', 'U') }]),
+      history('U', [{ year: 800, ...of(u) }, { year: 900, ...agg('U') }]),
     );
     const after = startAt(start, 'b', 1000, 1200);
     expect(screenAt(after, 1100)).toEqual({ U: 'aggregate^-', Q: 'leaf^U' });
     expect(areaAt(after, 'Q', 1100)).toBe(160);
-    expect(recordsOf(after, 'U')).toEqual(['800→ leaf', '900→ {Q}']);
+    expect(recordsOf(after, 'U')).toEqual(['800→ leaf', '900→ 集約']);
     expect(complaints(after)).toEqual([]);
   });
 
@@ -281,7 +281,7 @@ describe('連合＞国＞州で、州の開始年を後ろへ動かして国が�
     const start = union();
     const ended = endHere(start, 'b', 1000, 1200);
     expect(screenAt(ended, 1250)).toEqual({});
-    expect(recordsOf(ended, 'U')).toEqual(['900→ leaf', '1000→ {Q}']);
+    expect(recordsOf(ended, 'U')).toEqual(['900→ leaf', '1000→ 集約']);
     const back = endAt(ended, 'b', 1000, null);
     expect(allScreens(back)).toEqual(allScreens(start));
     expect(complaints(back)).toEqual([]);
@@ -297,7 +297,7 @@ describe('上位領域が終わった後の年に、ふつうの面として残�
     return world(
       history('e', [{ year: 1000, ...of(e) }]),
       history('d', [{ year: 1000, ...of(d) }]),
-      history('Q', [...(withLeaf ? [{ year: 900, ...of(q) }] : []), { year: 1000, ...agg('Q', ['d', 'e']) }]),
+      history('Q', [...(withLeaf ? [{ year: 900, ...of(q) }] : []), { year: 1000, ...agg('Q') }]),
     );
   }
 
@@ -358,7 +358,7 @@ describe('上位領域が終わった後の年に、ふつうの面として残�
       history('c', [{ year: 1400, ...of(c) }]),
       history('e', [{ year: 1200, ...of(e) }]),
       history('g', [{ year: 1000, end: 1100, ...of(g) }]),
-      history('Q', [{ year: 1000, end: 1100, ...agg('Q', ['g', 'd']) }, { year: 1200, ...agg('Q', ['e', 'd']) }, { year: 1400, ...agg('Q', ['e', 'd', 'c']) }]),
+      history('Q', [{ year: 1000, end: 1100, ...agg('Q') }, { year: 1200, ...agg('Q') }, { year: 1400, ...agg('Q') }]),
       history('d', [{ year: 1000, ...of(d) }]),
     );
     expect(screenAt(start, 1150)).toEqual({ d: 'leaf^-' });
@@ -379,21 +379,21 @@ describe('この編集が触っていない集約地物の記録が連合を指�
     const c = tile('c', 20, 20, 'Q', [u, a]);
     return world(
       history('U', [{ year: 900, ...of(u) }, ...uEntries]),
-      history('P', [{ year: 1000, ...agg('P', ['a'], 'U') }]),
-      history('Q', [qShell, { year: 1300, ...agg('Q', ['c'], 'U') }]),
+      history('P', [{ year: 1000, ...agg('P', 'U') }]),
+      history('Q', [qShell, { year: 1300, ...agg('Q', 'U') }]),
       history('a', [{ year: 1000, ...of(a) }]),
       history('c', [{ year: 1300, ...of(c) }]),
     );
   }
 
   it('国 Q の州の無い記録が 1000〜1300 年に連合を指す: 州 a の開始年を 1200 年にしても Q の記録は変わらず、その年の連合は存在しない。開始年を戻すと元に戻る', () => {
-    const start = union({ year: 1000, ...agg('Q', [], 'U') }, [{ year: 1000, ...agg('U', ['P', 'Q']) }]);
+    const start = union({ year: 1000, ...agg('Q', 'U') }, [{ year: 1000, ...agg('U') }]);
     expect(complaints(start)).toEqual([]);
     const after = startAt(start, 'a', 1000, 1200);
     expect(recordsOf(after, 'Q')).toEqual(recordsOf(start, 'Q'));
     expect(recordsOf(after, 'U')).toEqual(recordsOf(start, 'U'));
-    // 国 P の記録も切らない（下位領域の一覧だけが、州の居る年に合わせて分かれる）。
-    expect(recordsOf(after, 'P')).toEqual(['1000→ {}', '1200→ {a}']);
+    // 国 P の記録も切らない。
+    expect(recordsOf(after, 'P')).toEqual(['1000→ 集約']);
     expect(screenAt(after, 950)).toEqual({ U: 'leaf^-' });
     expect(screenAt(after, 1100)).toEqual({});
     expect(screenAt(after, 1250)).toEqual({ U: 'aggregate^-', P: 'aggregate^U', a: 'leaf^P' });
@@ -407,17 +407,17 @@ describe('この編集が触っていない集約地物の記録が連合を指�
 
   it('国 Q の州の無い記録が 1000〜1150 年だけ連合を指す: 1000〜1150 年の連合は存在せず、どの記録も指していない 1150〜1200 年だけ 1 枚の面に戻る', () => {
     const start = union(
-      { year: 1000, end: 1150, ...agg('Q', [], 'U') },
-      [{ year: 1000, ...agg('U', ['P', 'Q']) }, { year: 1150, ...agg('U', ['P']) }, { year: 1300, ...agg('U', ['P', 'Q']) }],
+      { year: 1000, end: 1150, ...agg('Q', 'U') },
+      [{ year: 1000, ...agg('U') }, { year: 1150, ...agg('U') }, { year: 1300, ...agg('U') }],
     );
     expect(complaints(start)).toEqual([]);
     const after = startAt(start, 'a', 1000, 1200);
-    expect(recordsOf(after, 'Q')).toEqual(['1000→1150 {}', '1300→ {c}']);
+    expect(recordsOf(after, 'Q')).toEqual(['1000→1150 集約', '1300→ 集約']);
     expect(screenAt(after, 1100)).toEqual({});
     expect(screenAt(after, 1175)).toEqual({ U: 'leaf^-' });
     expect(areaAt(after, 'U', 1175)).toBe(320);
     // 1 枚の面に戻した年だけ、この編集で存在しなくなった国 P の記録を切る。
-    expect(recordsOf(after, 'P')).toEqual(['1000→1150 {}', '1200→ {a}']);
+    expect(recordsOf(after, 'P')).toEqual(['1000→1150 集約', '1200→ 集約']);
     expect(complaints(after)).toEqual([]);
   });
 
@@ -426,16 +426,16 @@ describe('この編集が触っていない集約地物の記録が連合を指�
     const a = tile('a', 0, 20, 'P', [u]);
     const c = tile('c', 20, 20, 'Q', [u, a]);
     const start = world(
-      history('U', [{ year: 900, ...of(u) }, { year: 1000, ...agg('U', ['P', 'Q', 'dU']) }, { year: 1150, ...agg('U', ['P', 'dU']) }, { year: 1300, ...agg('U', ['P', 'Q', 'dU']) }]),
-      history('P', [{ year: 1000, ...agg('P', ['a'], 'U') }]),
-      history('Q', [{ year: 1000, end: 1150, ...agg('Q', [], 'U') }, { year: 1300, ...agg('Q', ['c'], 'U') }]),
+      history('U', [{ year: 900, ...of(u) }, { year: 1000, ...agg('U') }, { year: 1150, ...agg('U') }, { year: 1300, ...agg('U') }]),
+      history('P', [{ year: 1000, ...agg('P', 'U') }]),
+      history('Q', [{ year: 1000, end: 1150, ...agg('Q', 'U') }, { year: 1300, ...agg('Q', 'U') }]),
       history('a', [{ year: 1000, ...of(a) }]),
       history('dU', [{ year: 1000, ...of(directDomain('dU', 20, 40, 'U', [u, a])) }, { year: 1300, ...of(directDomain('dU', 40, 20, 'U', [u, c])) }]),
       history('c', [{ year: 1300, ...of(c) }]),
     );
     expect(complaints(start)).toEqual([]);
     const after = startAt(start, 'a', 1000, 1200);
-    expect(recordsOf(after, 'Q')).toEqual(['1000→1150 {}', '1300→ {c}']);
+    expect(recordsOf(after, 'Q')).toEqual(['1000→1150 集約', '1300→ 集約']);
     expect(screenAt(after, 1100)).toEqual({ U: 'aggregate^-', dU: 'leaf*^U' });
     expect(areaAt(after, 'dU', 1100)).toBe(480);
     expect(screenAt(after, 1175)).toEqual({ U: 'leaf^-' });
@@ -446,9 +446,9 @@ describe('この編集が触っていない集約地物の記録が連合を指�
   it('州 a が後の年に移る先の国 M の、州の無い記録が連合を指す形でも、M の記録は切らない。開始年を戻すと元に戻る', () => {
     const u = tile('U', 0, 40);
     const start = world(
-      history('U', [{ year: 900, ...of(u) }, { year: 1000, ...agg('U', ['P', 'M']) }, { year: 1300, ...agg('U', ['M']) }]),
-      history('P', [{ year: 1000, end: 1300, ...agg('P', ['a'], 'U') }]),
-      history('M', [{ year: 1000, ...agg('M', [], 'U') }, { year: 1300, ...agg('M', ['a'], 'U') }]),
+      history('U', [{ year: 900, ...of(u) }, { year: 1000, ...agg('U') }, { year: 1300, ...agg('U') }]),
+      history('P', [{ year: 1000, end: 1300, ...agg('P', 'U') }]),
+      history('M', [{ year: 1000, ...agg('M', 'U') }, { year: 1300, ...agg('M', 'U') }]),
       history('a', [{ year: 1000, ...of(tile('a', 0, 40, 'P', [u])) }, { year: 1300, ...of(tile('a', 0, 40, 'M', [u])) }]),
     );
     expect(complaints(start)).toEqual([]);
@@ -465,16 +465,16 @@ describe('この編集が触っていない集約地物の記録が連合を指�
     const u = tile('U', 0, 40);
     const a = tile('a', 0, 20, 'P', [u]);
     const start = world(
-      history('U', [{ year: 900, ...of(u) }, { year: 1000, ...agg('U', ['P']) }]),
-      history('P', [{ year: 1000, ...agg('P', ['a', 'R'], 'U') }]),
-      history('R', [{ year: 1000, ...agg('R', [], 'P') }, { year: 1300, ...agg('R', ['r'], 'P') }]),
+      history('U', [{ year: 900, ...of(u) }, { year: 1000, ...agg('U') }]),
+      history('P', [{ year: 1000, ...agg('P', 'U') }]),
+      history('R', [{ year: 1000, ...agg('R', 'P') }, { year: 1300, ...agg('R', 'P') }]),
       history('a', [{ year: 1000, ...of(tile('a', 0, 40, 'P', [u])) }, { year: 1300, ...of(a) }]),
       history('r', [{ year: 1300, ...of(tile('r', 20, 20, 'R', [u, a])) }]),
     );
     expect(complaints(start)).toEqual([]);
     const after = startAt(start, 'a', 1000, 1200);
     expect(screenAt(after, 1100)).toEqual({ U: 'leaf^-' });
-    expect(recordsOf(after, 'P')).toEqual(['1200→ {R,a}']);
+    expect(recordsOf(after, 'P')).toEqual(['1200→ 集約']);
     expect(recordsOf(after, 'R')).toEqual(recordsOf(start, 'R'));
     expect(complaints(after)).toEqual([]);
   });

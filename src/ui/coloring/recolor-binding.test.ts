@@ -383,9 +383,9 @@ describe('maybeComposeAutoRecolor — 前グラフの短絡（B177）', () => {
     const a = leafFeature('A', ['s1','a2','a3'], color(true,'#000000'));
     const b = leafFeature('B', ['s1','b2','b3'], color(true,'#000000'));
     const c = withParentId(leafFeature('C', ['c1','c2','c3'], color(true,'#000000')), asFeatureId('G'));
-    const parent = (ids: string[]) => createAggregateFeature(asFeatureId('G'), createBasicAttributes('G',0,0),color(false,'#111111'),ids.map(asFeatureId));
-    const baseline = rootWith([historyAt(a,['s1','a2','a3']),historyAt(b,['s1','b2','b3']),historyAt(c,['c1','c2','c3']),historyAt(parent(['C']),[])]);
-    const after = rootWith([historyAt(withParentId(a,asFeatureId('G')),['s1','a2','a3']),historyAt(b,['s1','b2','b3']),historyAt(c,['c1','c2','c3']),historyAt(parent(['A','C']),[])]);
+    const parent = () => createAggregateFeature(asFeatureId('G'), createBasicAttributes('G',0,0),color(false,'#111111'));
+    const baseline = rootWith([historyAt(a,['s1','a2','a3']),historyAt(b,['s1','b2','b3']),historyAt(c,['c1','c2','c3']),historyAt(parent(),[])]);
+    const after = rootWith([historyAt(withParentId(a,asFeatureId('G')),['s1','a2','a3']),historyAt(b,['s1','b2','b3']),historyAt(c,['c1','c2','c3']),historyAt(parent(),[])]);
     const spy = vi.spyOn(adjacencyModule, 'buildAdjacencyFromLeaves');
     try {
       const cmd = maybeComposeAutoRecolor(swapCommand(baseline,after),baseline,T);

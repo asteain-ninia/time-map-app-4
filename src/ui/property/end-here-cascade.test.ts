@@ -49,6 +49,7 @@ import { featuresAt, verticesAt } from '../live-lookup';
 import { cascadedDoneStatus, cascadedImpactLines, cascadedImpactsFrom } from './end-here-impact';
 import { buildChangeStartIntent, buildDeleteAnchorIntent, buildEndHereIntent, buildSetEndIntent, endHereTargetOf } from './interval-edit';
 import { applyToEnd } from '../../test-support/apply-to-end';
+import { childIdsIn } from '../../domain/hierarchy/fixtures-existence';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -313,10 +314,10 @@ describe('F4 下位領域を終わらせると、上位領域は下位領域が�
     const r = leafTile('R', 10, 0, 10, 10, 'N', [a]);
     const v = leafTile('V', 20, 0, 10, 10, 'U', [r]);
     const s = project([
-      own('U', [[0, [aggregate('U', ['N', 'V'])], []]]),
+      own('U', [[0, [aggregate('U')], []]]),
       own('N', [
-        [0, [aggregate('N', ['A'], 'U')], []],
-        [2000, [aggregate('N', ['A', 'R'], 'U')], []],
+        [0, [aggregate('N', 'U')], []],
+        [2000, [aggregate('N', 'U')], []],
       ]),
       own('V', [[0, [v.feature], v.vertices]]),
       own('A', [[0, [a.feature], a.vertices]]),
@@ -432,10 +433,10 @@ describe('F4 の形で終わらせた後に、終わりを外す（2026-11-08 �
   function lone(shapelessFrom?: number): DomainProject {
     const a = leafTile('A', 0, 0, 10, 10, 'N');
     return project([
-      own('U', [[1000, [aggregate('U', ['N'])], []]]),
+      own('U', [[1000, [aggregate('U')], []]]),
       own('N', [
-        [1000, [aggregate('N', ['A'], 'U')], []],
-        ...(shapelessFrom === undefined ? [] : [[shapelessFrom, [aggregate('N', [], 'U')], []] as const]),
+        [1000, [aggregate('N', 'U')], []],
+        ...(shapelessFrom === undefined ? [] : [[shapelessFrom, [aggregate('N', 'U')], []] as const]),
       ]),
       own('A', [[1000, [a.feature], a.vertices], ...(shapelessFrom === undefined ? [] : [[shapelessFrom, [], []] as const])]),
     ]);
@@ -476,13 +477,13 @@ describe('F4 の形で終わらせた後に、終わりを外す（2026-11-08 �
     const b1 = leafTile('B1', 20, 0, 10, 10, 'B');
     const a2 = leafTile('A2', 0, 0, 10, 10, 'A');
     const s = project([
-      own('U', [[0, [aggregate('U', ['A', 'B'])], []]]),
+      own('U', [[0, [aggregate('U')], []]]),
       own('A', [
-        [0, [aggregate('A', ['A1'], 'U')], []],
-        [1300, [aggregate('A', [], 'U')], []],
-        [1600, [aggregate('A', ['A2'], 'U')], []],
+        [0, [aggregate('A', 'U')], []],
+        [1300, [aggregate('A', 'U')], []],
+        [1600, [aggregate('A', 'U')], []],
       ]),
-      own('B', [[0, [aggregate('B', ['B1'], 'U')], []]]),
+      own('B', [[0, [aggregate('B', 'U')], []]]),
       { featureId: fid('A1'), series: { entries: [createAnchorEntry(anchorOf('anc-A1-0', [a1.feature], a1.vertices), Y(0), Y(1300))] } },
       own('A2', [[1600, [a2.feature], a2.vertices]]),
       own('B1', [[0, [b1.feature], b1.vertices]]),
@@ -510,7 +511,7 @@ describe('F4 の形で終わらせた後に、終わりを外す（2026-11-08 �
   it('下位領域の居なくなった国の終了年に年を書くと、その年まで 1 枚の面になる。その土地に別の地物 X が置かれていれば、競合解決のダイアログで止まる', () => {
     const ended = live(lone(), buildEndHereIntent(fid('A'), lone().histories[2]!.series.entries[0]!.anchor.id, Y(1500))).state;
     const lastOfN = ended.histories.find((h) => h.featureId === fid('N'))!.series.entries.at(-1)!;
-    expect([lastOfN.start.year, lastOfN.end]).toEqual([1500, null]);
+    expect([lastOfN.start.year, lastOfN.end]).toEqual([1000, null]);
     const intent = buildSetEndIntent(fid('N'), lastOfN.anchor.id, Y(1800));
 
     const extended = live(ended, intent);
@@ -724,10 +725,11 @@ describe('F8 終わらせる地物の直轄領は、その地物を指してい�
 // なり、直轄領だった土地がどの地物のものでもなくなる。所有者の裁定（2026-11-08。終わりを外すと、終わらせる前の姿に
 // 戻る）のとおり戻る。上位領域を終わらせても直轄領の記録は切らず、上位領域の居ない年には存在しないと読む。
 
-/** その年の姿（id・上位領域・下位領域の一覧・直轄領の印）。終わらせる前と、終わりを外した後を比べる。 */
+/** その年の姿（id・上位領域・下位領域・直轄領の印）。終わらせる前と、終わりを外した後を比べる。 */
 function picture(root: DomainProject, year: number): string {
-  return featuresAt(root, Y(year))
-    .map((f) => `${String(f.id)}${f.kind === 'aggregate' ? `[${f.childIds.map(String).sort().join(',')}]` : ''}<${String(f.parentId ?? '')}${f.kind === 'leaf' && f.directDomain === true ? '(dd)' : ''}`)
+  const features = featuresAt(root, Y(year));
+  return features
+    .map((f) => `${String(f.id)}${f.kind === 'aggregate' ? `[${childIdsIn(features, f.id).map(String).sort().join(',')}]` : ''}<${String(f.parentId ?? '')}${f.kind === 'leaf' && f.directDomain === true ? '(dd)' : ''}`)
     .sort()
     .join(' ');
 }
@@ -964,9 +966,9 @@ describe('B288 終わらせる前のダイアログの「この年から最上�
 
   it('州 C は 1500 年には国 Q の下に居て、2000 年に P へ移る。P を 1500 年で終わらせると、最上位になるのは A・B（C は Q の下のまま）', () => {
     let s = reparent(flat(), 1000, ['A', 'B'], parentCreate({ name: 'P' }, parentNone));
-    const p = idOf(s, 1000, (f) => f.kind === 'aggregate' && isNewAggregate(f) && f.childIds.includes(fid('A')));
+    const p = idOf(s, 1000, (f) => isNewAggregate(f) && childIdsIn(featuresAt(s, Y(1000)), f.id).includes(fid('A')));
     s = reparent(s, 1000, ['C', 'F'], parentCreate({ name: 'Q' }, parentNone));
-    const q = idOf(s, 1000, (f) => f.kind === 'aggregate' && isNewAggregate(f) && f.childIds.includes(fid('C')));
+    const q = idOf(s, 1000, (f) => isNewAggregate(f) && childIdsIn(featuresAt(s, Y(1000)), f.id).includes(fid('C')));
     s = reparent(s, 2000, ['C'], parentExisting(fid(p)));
     expect(incons(s)).toEqual([]);
 
@@ -1051,7 +1053,7 @@ describe('B191 終わらせる地物の下位領域により新しい年にな�
     let s = reparent(flat(), 1000, ['B'], parentCreate({ name: 'P' }, parentNone));
     const p = idOf(s, 1000, isNewAggregate);
     s = reparent(s, 1000, ['A', 'C'], parentCreate({ name: 'Q' }, parentNone));
-    const q = idOf(s, 1000, (f) => f.kind === 'aggregate' && f.childIds.includes(fid('A')));
+    const q = idOf(s, 1000, (f) => childIdsIn(featuresAt(s, Y(1000)), f.id).includes(fid('A')));
     s = reparent(s, 1500, ['A'], parentExisting(fid(p)));
     s = reparent(s, 2000, ['A'], parentExisting(fid('D')));
     expect(incons(s)).toEqual([]);
@@ -1070,7 +1072,7 @@ describe('B191 終わらせる地物の下位領域により新しい年にな�
     const cTop = leafTile('C', 10, 0, 10, 10, undefined, [a]);
     const cIn = leafTile('C', 10, 0, 10, 10, 'P', [a]);
     const s = project([
-      own('P', [[0, [aggregate('P', ['A'])], []], [1500, [aggregate('P', ['A', 'C'])], []]]),
+      own('P', [[0, [aggregate('P')], []], [1500, [aggregate('P')], []]]),
       own('A', [
         [0, [a.feature], a.vertices],
         [1400, [{ ...a.feature, attributes: { ...a.feature.attributes, name: '後の A' } }], a.vertices],
@@ -1099,7 +1101,7 @@ describe('B191 終わらせる地物の下位領域により新しい年にな�
     const a = leafTile('A', 10, 0, 10, 10, 'P');
     const c = leafTile('C', 0, 0, 10, 10, 'P', [a]);
     const s = project([
-      own('P', [[0, [aggregate('P', ['C'])], []], [1500, [aggregate('P', ['A', 'C'])], []]]),
+      own('P', [[0, [aggregate('P')], []], [1500, [aggregate('P')], []]]),
       own('A', [[1500, [a.feature], a.vertices]]),
       own('C', [[0, [c.feature], c.vertices]]),
     ]);
@@ -1128,12 +1130,12 @@ describe('B191 終わらせる地物の下位領域により新しい年にな�
     const cIn = leafTile('C', 10, 0, 10, 10, 'P', [a]);
     const dTop = leafTile('D', 20, 0, 10, 10, undefined, [cIn]);
     const dIn = leafTile('D', 20, 0, 10, 10, 'P', [cIn]);
-    const entry = (start: number, end: number | null, children: readonly string[]) =>
-      createAnchorEntry(anchorOf(`anc-P-${String(start)}`, [aggregate('P', children)], []), Y(start), end === null ? null : Y(end));
+    const entry = (start: number, end: number | null) =>
+      createAnchorEntry(anchorOf(`anc-P-${String(start)}`, [aggregate('P')], []), Y(start), end === null ? null : Y(end));
     const s = project([
       {
         featureId: fid('P'),
-        series: { entries: [entry(0, null, ['A']), entry(1500, 1600, ['A', 'C']), entry(1700, null, ['A', 'C']), entry(1800, null, ['A', 'C', 'D'])] },
+        series: { entries: [entry(0, null), entry(1500, 1600), entry(1700, null), entry(1800, null)] },
       },
       own('A', [[0, [a.feature], a.vertices]]),
       own('C', [[0, [cTop.feature], cTop.vertices], [1500, [cIn.feature], cIn.vertices]]),

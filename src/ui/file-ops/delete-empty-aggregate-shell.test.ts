@@ -41,7 +41,6 @@ import {
   buildSetEndIntent,
 } from '../property/index';
 
-import { REPAIR_OUTCOME, applyChosenRepairs, buildRepairRows, defaultRepairChoices } from './repair-flow';
 
 const CAL = getCalendar('gregorian');
 const y = timePointYear;
@@ -56,7 +55,7 @@ function own(): DomainProject {
   });
   return {
     histories: [
-      e('F', [aggregate('F', ['a', 'b', 'c'])], []),
+      e('F', [aggregate('F')], []),
       e('a', [a.feature], a.vertices),
       e('b', [b.feature], b.vertices),
       e('c', [c.feature], c.vertices),
@@ -161,7 +160,7 @@ function oldFile(): DomainProject {
   const b = leafTile('b', 10, 0, 10, 10, 'F');
   return {
     histories: [
-      { featureId: fid('F'), series: { entries: [{ anchor: anchorOf('anchor-F', [aggregate('F', ['a', 'b'])], []), start: y(1200), end: null }] } },
+      { featureId: fid('F'), series: { entries: [{ anchor: anchorOf('anchor-F', [aggregate('F')], []), start: y(1200), end: null }] } },
       { featureId: fid('a'), series: { entries: [{ anchor: anchorOf('anchor-a', [a.feature], a.vertices), start: y(1200), end: y(1400) }] } },
       { featureId: fid('b'), series: { entries: [{ anchor: anchorOf('anchor-b', [b.feature], b.vertices), start: y(1200), end: null }] } },
     ],
@@ -186,20 +185,6 @@ describe('削除で子の居ない殻を残さない（B73）', () => {
     expect([...noChildRows(deleted)]).toEqual(['F@1400']);
     expect(featuresAt(deleted, y(1300)).map((f) => String(f.id))).toEqual(['F', 'a']);
     expect(featuresAt(deleted, y(1400))).toEqual([]);
-  });
-
-  it('古いファイルの形も、開くときの既定の修復を通すと、消したあと殻が残らず開き直して検査が何も言わない', () => {
-    const p = oldFile();
-    const rows = buildRepairRows(checkConsistency(p, CAL), { project: p, calendar: CAL });
-    expect(rows.length).toBeGreaterThan(0);
-    const applied = applyChosenRepairs(p, rows, defaultRepairChoices(rows), CAL);
-    expect(applied.outcome).toBe(REPAIR_OUTCOME.Applied);
-    if (applied.outcome !== REPAIR_OUTCOME.Applied) return;
-    const done = deleteFeatureFromHistories(applied.project.histories, fid('b'), CAL)!;
-    const deleted: DomainProject = { ...applied.project, histories: done.histories };
-    const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(deleted))) as unknown);
-    if (parsed.outcome !== PARSE_OUTCOME.Ok) throw new Error(parsed.outcome);
-    expect(checkConsistency(manifestToProject(parsed.manifest), CAL).inconsistencies).toEqual([]);
   });
 
   it('存続期間の編集と所属の変更を重ねたあとで消しても、殻が残らない', () => {

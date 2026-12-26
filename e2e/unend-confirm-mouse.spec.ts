@@ -38,7 +38,7 @@ function parentAbsentWorld(): readonly FeatureHistory[] {
   const a = leafTile('a', -20, -20, 20, 40, 'p');
   const b = leafTile('b', 0, -20, 20, 40, 'p', [a]);
   return [
-    history('p', [{ year: 1000, end: 1400, features: [aggregate('p', ['a', 'b'])], vertices: [] }]),
+    history('p', [{ year: 1000, end: 1400, features: [aggregate('p')], vertices: [] }]),
     history('a', [{ year: 1000, end: 1500, features: [a.feature], vertices: a.vertices }]),
     history('b', [{ year: 1000, end: 1400, features: [b.feature], vertices: b.vertices }]),
   ];
@@ -52,12 +52,12 @@ function laterParentWorld(): readonly FeatureHistory[] {
   const c = leafTile('c', 20, -20, 20, 40, 'q', [b]);
   return [
     history('p', [
-      { year: 1000, features: [aggregate('p', ['a', 'b'])], vertices: [] },
-      { year: 1500, features: [aggregate('p', ['b'])], vertices: [] },
+      { year: 1000, features: [aggregate('p')], vertices: [] },
+      { year: 1500, features: [aggregate('p')], vertices: [] },
     ]),
     history('q', [
-      { year: 1000, features: [aggregate('q', ['c'])], vertices: [] },
-      { year: 2000, features: [aggregate('q', ['a', 'c'])], vertices: [] },
+      { year: 1000, features: [aggregate('q')], vertices: [] },
+      { year: 2000, features: [aggregate('q')], vertices: [] },
     ]),
     history('a', [
       { year: 1000, end: 1500, features: [a.feature], vertices: a.vertices },

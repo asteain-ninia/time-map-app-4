@@ -160,10 +160,7 @@ describe('U08 — a parent leaf keeps its own footprint after gaining a child', 
     const vs = store();
     // root is a pure aggregate (createAggregateFeature: no shape field).
     const forest = buildForest([
-      createAggregateFeature(asFeatureId('root'), attrs('root'), COLOR, [
-        asFeatureId('a'),
-        asFeatureId('b'),
-      ]),
+      createAggregateFeature(asFeatureId('root'), attrs('root'), COLOR),
       squareLeaf('a', ['p0', 'p1', 'p2', 'p3'], 'root'),
       squareLeaf('b', ['c0', 'c1', 'c2', 'c3'], 'root'),
     ]);

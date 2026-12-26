@@ -42,7 +42,7 @@ const latsOf = (area: WorldArea): number[] => area[0]!.outer.points.map((p) => p
 describe('一周の面を下に持つ集約地物の面', () => {
   it('一周の面と、それに接する普通の下位領域を足し、間の境は残らない', () => {
     const area = areaOf('N', [face('A', CIRCLE_60, 'north', 'N'), face('B', [[0, 60], [0, 40], [120, 40], [120, 60]], undefined, 'N')],
-      aggregate('N', ['A', 'B']))!;
+      aggregate('N'))!;
     expect(area).toHaveLength(1);
     expect(area[0]!.outer.kind).toBe(WORLD_RING_KIND.Circling);
     expect(area[0]!.holes).toEqual([]);
@@ -52,7 +52,7 @@ describe('一周の面を下に持つ集約地物の面', () => {
 
   it('離れた普通の下位領域と、下の下の地物も入る', () => {
     const faces = [face('A', CIRCLE_60, 'north', 'M'), face('B', box(170, 0, 190, 10), undefined, 'M'), face('C', box(0, 0, 10, 10), undefined, 'N')];
-    const area = areaOf('N', faces, aggregate('M', ['A', 'B'], 'N'), aggregate('N', ['M', 'C']))!;
+    const area = areaOf('N', faces, aggregate('M', 'N'), aggregate('N'))!;
     expect(area).toHaveLength(3);
     expect([locate(area, -175, 5), locate(area, 5, 5), locate(area, 20, 5), locate(area, 20, 70)]).toEqual([Inside, Inside, Outside, Inside]);
   });
@@ -60,19 +60,19 @@ describe('一周の面を下に持つ集約地物の面', () => {
   it('普通の下位領域が、並ぶと世界を一周するときも、海岸線は外側の円だけになる', () => {
     const around = [-180, -120, -60, 0, 60, 120].map((west, i) => face(`P${String(i)}`, box(west, 40, west + 60, 60), undefined, 'N'));
     const faces = [face('A', CIRCLE_60, 'north', 'N'), ...around];
-    const area = areaOf('N', faces, aggregate('N', faces.map((f) => String(f.feature.id))))!;
+    const area = areaOf('N', faces, aggregate('N'))!;
     expect(area).toHaveLength(1);
     expect(area[0]!.holes).toEqual([]);
     expect(new Set(latsOf(area))).toEqual(new Set([40]));
     // 普通の下位領域だけの輪を、別の集約地物を通して足しても同じになる。
     const nested = [faces[0]!, ...around.map((_, i) => face(`P${String(i)}`, box(-180 + i * 60, 40, -120 + i * 60, 60), undefined, 'M'))];
-    const viaM = areaOf('N', nested, aggregate('M', around.map((f) => String(f.feature.id)), 'N'), aggregate('N', ['A', 'M']))!;
+    const viaM = areaOf('N', nested, aggregate('M', 'N'), aggregate('N'))!;
     expect(new Set(latsOf(viaM))).toEqual(new Set([40]));
   });
 
   it('地図の上の端まで描いた普通の下位領域も足せる', () => {
     const edge: Points = [[0, 70], [90, 70], [180, 70], [180, 90], [90, 90], [0, 90]];
-    const area = areaOf('N', [face('A', [[5, -60]], 'south', 'N'), face('B', edge, undefined, 'N')], aggregate('N', ['A', 'B']))!;
+    const area = areaOf('N', [face('A', [[5, -60]], 'south', 'N'), face('B', edge, undefined, 'N')], aggregate('N'))!;
     expect(area).toHaveLength(2);
     expect([locate(area, 90, 80), locate(area, -90, 80), locate(area, -90, -80)]).toEqual([Inside, Outside, Inside]);
   });
@@ -84,7 +84,7 @@ describe('一周の面を下に持つ集約地物の面', () => {
 
   it('世界の全部が土地になる和と、読めない輪は、求めない', () => {
     const whole = [face('A', [[0, 0]], 'north', 'N'), face('B', [[0, 0]], 'south', 'N')];
-    expect(areaOf('N', whole, aggregate('N', ['A', 'B']))).toBeUndefined();
+    expect(areaOf('N', whole, aggregate('N'))).toBeUndefined();
     expect(areaOf('A', [face('A', box(0, 0, 10, 10), 'north')])).toBeUndefined();
   });
 });
@@ -110,7 +110,7 @@ describe('表示の形への組み込み', () => {
   it('変わらない面は、同じ参照を返す', () => {
     const cache = createDisplayShapeCache();
     const faces = [face('A', CIRCLE_60, 'north', 'N'), face('B', box(0, 0, 10, 10), undefined, 'N')];
-    const rest = [aggregate('N', ['A', 'B'])];
+    const rest = [aggregate('N')];
     const forest = forestOf(faces, ...rest);
     const first = resolveDisplayShapes(forest, storeOf(faces), buildDisplayDecisions({ forest, globalThreshold: 0 }), cache).shapes[0]!;
     const again = resolveDisplayShapes(buildForest([...forest.byId.values()]), storeOf(faces), buildDisplayDecisions({ forest, globalThreshold: 0 }), cache).shapes[0]!;

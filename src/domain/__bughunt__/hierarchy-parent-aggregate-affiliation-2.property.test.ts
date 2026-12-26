@@ -597,14 +597,14 @@ describe(`affiliation — cycle attempts are always rejected (seed=${SEED4})`, (
 // §17. save∘load JSON identity over the 3-level committed set.
 //
 // Distinct from §8 (shallow het model): here a 3-level model with nested
-// aggregates is driven, then JSON round-tripped. childIds ORDER, derived areas,
+// aggregates is driven, then JSON round-tripped. direct children ORDER, derived areas,
 // and derived DEPTHS must all survive the round-trip byte-for-byte / value-for-
 // value. Nested aggregates exercise the round-trip of an aggregate whose own
 // children are aggregates (the depth-2 case §8 cannot reach).
 // ===========================================================================
 
-describe(`affiliation — deep save∘load identity (childIds order + depths) (seed=${SEED4})`, () => {
-  it('JSON round-trip preserves features, childIds order, derived areas AND depths', () => {
+describe(`affiliation — deep save∘load identity (depths) (seed=${SEED4})`, () => {
+  it('JSON round-trip preserves features, derived areas AND depths', () => {
     fc.assert(
       fc.property(
         deepForestArb(),
@@ -627,15 +627,6 @@ describe(`affiliation — deep save∘load identity (childIds order + depths) (s
           const d0 = derivedDepths(f0);
           const d1 = derivedDepths(f1);
           for (const f of st.features) {
-            // childIds order preserved for aggregates (featuresEqual checks set/
-            // length; here we additionally pin ORDER explicitly).
-            if (f.kind === 'aggregate') {
-              const reF = parsed.find((g) => g.id === f.id);
-              expect(reF?.kind).toBe('aggregate');
-              if (reF?.kind === 'aggregate') {
-                expect(reF.childIds, `childIds order drift on ${f.id}`).toEqual(f.childIds);
-              }
-            }
             // derived depth preserved.
             expect(d1.get(f.id), `depth drift on ${f.id}`).toBe(d0.get(f.id));
             // derived area preserved.

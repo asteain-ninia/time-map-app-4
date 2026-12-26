@@ -215,10 +215,7 @@ let ROOT: DomainRoot = [overlapLow, overlapHigh, far, wrapLeaf, seamLeaf, holed,
 ROOT = applyAddProposal(
   ROOT,
   createEditProposal(AGG_ID, time, {
-    feature: createAggregateFeature(AGG_ID, createBasicAttributes('f-agg', 0, 0), color, [
-      childA.feature.id,
-      childB.feature.id,
-    ]),
+    feature: createAggregateFeature(AGG_ID, createBasicAttributes('f-agg', 0, 0), color),
     vertices: [],
     sharedCandidateIds: new Map(),
   }),

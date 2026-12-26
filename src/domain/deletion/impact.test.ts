@@ -30,7 +30,7 @@ describe('describeDeletionImpact — 削除の影響を数える（設計書 §A
   it('集約地物を消すと、下位領域が「最上位へ移るもの」として全部挙がる', () => {
     const a = leafTile('a', 0, 0, 10, 10, 'agg');
     const b = leafTile('b', 10, 0, 10, 10, 'agg');
-    const agg = aggregate('agg', ['a', 'b']);
+    const agg = aggregate('agg');
     const histories = ownSeriesOfSlices(calendar, { features: [agg, a.feature, b.feature], vertices: [...a.vertices, ...b.vertices] });
 
     const impact = impactOf(histories, fid('agg'), [timePointYear(0)]);
@@ -57,8 +57,8 @@ describe('describeDeletionImpact — 削除の影響を数える（設計書 §A
   it('全部の年を横断して数える（ある年にだけ子が居る場合も落とさない）', () => {
     const a = leafTile('a', 0, 0, 10, 10, 'agg');
     const b = leafTile('b', 10, 0, 10, 10, 'agg');
-    const aggOnlyA = aggregate('agg', ['a']);
-    const aggBoth = aggregate('agg', ['a', 'b']);
+    const aggOnlyA = aggregate('agg');
+    const aggBoth = aggregate('agg');
     const histories = ownSeriesOfSlices(
       calendar,
       { features: [aggOnlyA, a.feature], vertices: a.vertices },
@@ -86,7 +86,7 @@ describe('directChildCountAt — その年の直接の下位領域の数', () =>
   it('集約地物の直接の子だけを数える（孫は数えない）', () => {
     const a = leafTile('a', 0, 0, 10, 10, 'agg');
     const b = leafTile('b', 10, 0, 10, 10, 'agg');
-    const agg = aggregate('agg', ['a', 'b']);
+    const agg = aggregate('agg');
 
     expect(directChildCountAt([agg, a.feature, b.feature], fid('agg'))).toBe(2);
     expect(directChildCountAt([agg, a.feature, b.feature], fid('a'))).toBe(0);

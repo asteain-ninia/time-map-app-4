@@ -368,7 +368,7 @@ describe('面の移動: 削った面は、重なりの終わる年で元の形�
   });
 
   it('集約地物の下位領域を削る: 下位領域の系列を重なりの終わる年で割り、その年からは動かした形', () => {
-    const g = createAggregateFeature(asFeatureId('G'), createBasicAttributes('Gの名', 0, 9999), COLOR, [asFeatureId('A')]);
+    const g = createAggregateFeature(asFeatureId('G'), createBasicAttributes('Gの名', 0, 9999), COLOR);
     // G の錨に A を並べて書き、A の自分の歴史の錨へ写す（ファイルを開いた後の形。B58）。
     const root = project(eachInOwnSeries([
       {

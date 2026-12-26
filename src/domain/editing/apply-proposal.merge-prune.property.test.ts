@@ -217,7 +217,6 @@ describe('A5 merge snapshot prune — folding aggregate children (step-1 delete 
       aggId,
       createBasicAttributes('agg', 0, 1000),
       color,
-      [childA.id, childB.id],
     );
 
     const store = createVertexStore([...va, ...vb]);
@@ -276,7 +275,6 @@ describe('A5 merge snapshot prune — aggregate-only merge (step-2 survived rewr
         aggId,
         createBasicAttributes(`${tag}-agg`, 0, 1000),
         color,
-        [child.id],
       );
       return { features: [child, aggregate], vertices: verts, aggId };
     }

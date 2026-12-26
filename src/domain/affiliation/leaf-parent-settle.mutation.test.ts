@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { createBasicAttributes } from '../attributes';
 import { aggregate, anchorOf, fid, leafTile } from '../deletion/fixtures';
 import { FEATURE_KIND, type Feature } from '../feature';
+import { recordedSliceAt } from '../hierarchy/existence';
+import { childIdsIn } from '../hierarchy/fixtures-existence';
 import type { FeatureHistory } from '../persistence/serialize';
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
@@ -34,6 +36,11 @@ function hist(id: string, entries: ReturnType<typeof entry>[]): FeatureHistory {
 function historiesOf(r: LeafParentSettleResult): readonly FeatureHistory[] {
   if (!r.ok) throw new Error(`断られた: ${JSON.stringify(r.reason)}`);
   return r.histories;
+}
+
+/** その年の記録で `id` を上位領域に指している地物。 */
+function childrenAt(r: LeafParentSettleResult, id: string, year: number) {
+  return childIdsIn(recordedSliceAt(historiesOf(r), y(year), calendar).features, fid(id));
 }
 
 function entriesOf(r: LeafParentSettleResult, id: string) {
@@ -70,7 +77,7 @@ function aggregateStartMovedLater(
   const d = leafTile('D', 10, 0, 10, 10, 'P', [p, s]);
   const snap = pLeafSnapshot ? pLeafSnapshot(p, s) : { features: [p.feature], vertices: p.vertices };
   const before = [
-    hist('P', [entry('P', 1000, snap.features, snap.vertices), entry('P', 1200, [aggregate('P', ['S', 'D'])], [])]),
+    hist('P', [entry('P', 1000, snap.features, snap.vertices), entry('P', 1200, [aggregate('P')], [])]),
     hist('S', [entry('S', 1200, [s.feature], s.vertices, 1250)]),
     hist('D', [entry('D', 1200, [{ ...d.feature, directDomain: true as const }], d.vertices)]),
     ...extra,
@@ -78,7 +85,7 @@ function aggregateStartMovedLater(
   const after = [
     hist('P', [
       entry('P', 1000, snap.features, snap.vertices),
-      entry('P', 1300, [aggregate('P', ['S', 'D'])], [], null, 'anchor-P-1200'),
+      entry('P', 1300, [aggregate('P')], [], null, 'anchor-P-1200'),
     ]),
     before[1]!,
     before[2]!,
@@ -97,7 +104,7 @@ function movedAnchorDuplicatesSplit(sAnchorId?: string, leafEnd: number | null =
   const d = leafTile('D', 10, 0, 10, 10, 'P', [p, s]);
   const attrs = createBasicAttributes('P国', 0, 1);
   const pLeaf = { ...p.feature, attributes: attrs };
-  const pAgg = { ...aggregate('P', ['S', 'D']), attributes: attrs, color: p.feature.color };
+  const pAgg = { ...aggregate('P'), attributes: attrs, color: p.feature.color };
   const before = [
     hist('P', [entry('P', 1000, [pLeaf], p.vertices, leafEnd), entry('P', 1200, [pAgg], [])]),
     hist('S', [entry('S', 1200, [s.feature], s.vertices)]),
@@ -130,7 +137,7 @@ function twoDirectDomainsCreated(extraAfter: readonly FeatureHistory[] = []): Le
   const before = [
     hist('P', [
       entry('P', 1000, [p.feature], p.vertices),
-      entry('P', 1200, [aggregate('P', ['S', 'D'])], []),
+      entry('P', 1200, [aggregate('P')], []),
       entry('P', 1400, [p.feature], p.vertices, 1500),
     ]),
     hist('S', [entry('S', 1200, [s.feature], s.vertices, 1300)]),
@@ -140,7 +147,7 @@ function twoDirectDomainsCreated(extraAfter: readonly FeatureHistory[] = []): Le
   const after = [
     hist('P', [
       before[0]!.series.entries[0]!,
-      entry('P', 1350, [aggregate('P', ['S', 'D'])], [], null, 'anchor-P-1200'),
+      entry('P', 1350, [aggregate('P')], [], null, 'anchor-P-1200'),
       before[0]!.series.entries[2]!,
     ]),
     before[1]!,
@@ -158,7 +165,7 @@ describe('存続期間の編集でできた末端の上位領域の後始末', (
     expect(pEntries.map((e) => e.start.year)).toEqual([1000, 1100]);
     const agg = pEntries[1]!.anchor.snapshot.features.find((f) => f.id === fid('P'));
     expect(agg?.kind).toBe(FEATURE_KIND.Aggregate);
-    if (agg?.kind === FEATURE_KIND.Aggregate) expect(agg.childIds).toContain(fid('S'));
+    expect(childrenAt(r, 'P', 1100)).toContain(fid('S'));
     const dd = historiesOf(r).find((h) => h.featureId !== fid('P') && h.featureId !== fid('S'));
     expect(dd?.series.entries[0]?.start.year).toBe(1100);
     expect(dd?.series.entries[0]?.anchor.snapshot.features[0]?.parentId).toBe(fid('P'));
@@ -174,12 +181,13 @@ describe('存続期間の編集でできた末端の上位領域の後始末', (
   it('直轄領が編集の前後とも記録を持つ年は上位領域だけを集約地物へ戻し、直轄領の記録を残す', () => {
     const r = aggregateStartMovedLater();
     const pEntries = entriesOf(r, 'P');
-    expect(pEntries.map((e) => e.start.year)).toEqual([1000, 1200, 1250, 1300]);
+    expect(pEntries.map((e) => e.start.year)).toEqual([1000, 1200, 1300]);
     expect(
       pEntries.map((e) => e.anchor.snapshot.features.find((f) => f.id === fid('P'))?.kind),
-    ).toEqual([FEATURE_KIND.Leaf, FEATURE_KIND.Aggregate, FEATURE_KIND.Aggregate, FEATURE_KIND.Aggregate]);
-    const agg1200 = pEntries[1]!.anchor.snapshot.features.find((f) => f.id === fid('P'));
-    if (agg1200?.kind === FEATURE_KIND.Aggregate) expect(agg1200.childIds).toEqual([fid('S'), fid('D')]);
+    ).toEqual([FEATURE_KIND.Leaf, FEATURE_KIND.Aggregate, FEATURE_KIND.Aggregate]);
+    expect(childrenAt(r, 'P', 1200)).toEqual([fid('S'), fid('D')]);
+    // 州 S が終わる 1250 年からは直轄領だけになるが、P の歴史の錨は増えない。
+    expect(childrenAt(r, 'P', 1250)).toEqual([fid('D')]);
     // 直轄領 D の記録は作り直されず、元の錨のまま。
     expect(entriesOf(r, 'D').map((e) => e.anchor.id)).toEqual(['anchor-D-1200']);
   });
@@ -207,8 +215,8 @@ describe('存続期間の編集でできた末端の上位領域の後始末', (
     const before = [
       hist('P', [
         entry('P', 1000, [p.feature], p.vertices),
-        entry('P', 1200, [aggregate('P', ['S', 'D'])], []),
-        entry('P', 1250, [aggregate('P', ['S', 'D'])], []),
+        entry('P', 1200, [aggregate('P')], []),
+        entry('P', 1250, [aggregate('P')], []),
       ]),
       hist('S', [entry('S', 1200, [s.feature], s.vertices)]),
       hist('D', [entry('D', 1200, [{ ...d.feature, directDomain: true as const }], d.vertices)]),
@@ -217,8 +225,8 @@ describe('存続期間の編集でできた末端の上位領域の後始末', (
     const after = [
       hist('P', [
         entry('P', 1000, [p.feature], p.vertices),
-        entry('P', 1300, [aggregate('P', ['S', 'D'])], [], null, 'anchor-P-1200'),
-        entry('P', 1400, [aggregate('P', ['S', 'D'])], [], null, 'anchor-P-1250'),
+        entry('P', 1300, [aggregate('P')], [], null, 'anchor-P-1200'),
+        entry('P', 1400, [aggregate('P')], [], null, 'anchor-P-1250'),
       ]),
       before[1]!,
       before[2]!,
@@ -286,7 +294,7 @@ describe('存続期間の編集でできた末端の上位領域の後始末', (
     const d = leafTile('D', 10, 0, 10, 10, 'P', [p, s]);
     const attrs = createBasicAttributes('P国', 0, 1);
     const pLeaf = { ...p.feature, attributes: attrs };
-    const pAgg = { ...aggregate('P', ['S', 'D']), attributes: attrs, color: p.feature.color };
+    const pAgg = { ...aggregate('P'), attributes: attrs, color: p.feature.color };
     const before = [
       hist('P', [entry('P', 1000, [pLeaf], p.vertices), entry('P', 1200, [pAgg], [])]),
       hist('S', [entry('S', 1200, [s.feature], s.vertices)]),
@@ -325,7 +333,7 @@ describe('存続期間の編集でできた末端の上位領域の後始末', (
     const d = leafTile('D', 10, 0, 10, 10, 'P', [p, s]);
     const e = leafTile('E', 10, 0, 10, 10, 'P', [p, s]);
     const before = [
-      hist('P', [entry('P', 1000, [p.feature], p.vertices), entry('P', 1200, [aggregate('P', ['S', 'D'])], [])]),
+      hist('P', [entry('P', 1000, [p.feature], p.vertices), entry('P', 1200, [aggregate('P')], [])]),
       hist('S', [entry('S', 1200, [s.feature], s.vertices, 1400)]),
       hist('D', [entry('D', 1200, [{ ...d.feature, directDomain: true as const }], d.vertices, 1300)]),
       hist('E', [entry('E', 1350, [{ ...e.feature, directDomain: true as const }], e.vertices, 1500)]),
@@ -333,7 +341,7 @@ describe('存続期間の編集でできた末端の上位領域の後始末', (
     const after = [
       hist('P', [
         entry('P', 1000, [p.feature], p.vertices),
-        entry('P', 1500, [aggregate('P', ['S', 'D'])], [], null, 'anchor-P-1200'),
+        entry('P', 1500, [aggregate('P')], [], null, 'anchor-P-1200'),
       ]),
       before[1]!,
       before[2]!,
@@ -347,7 +355,7 @@ describe('存続期間の編集でできた末端の上位領域の後始末', (
   });
 
   it('自分自身を指す集約地物の写しは、直轄領が 2 つ居る年を隠さない', () => {
-    const rHist = hist('R', [entry('R', 1300, [aggregate('P', [], 'P')], [], 1350)]);
+    const rHist = hist('R', [entry('R', 1300, [aggregate('P', 'P')], [], 1350)]);
     const r = twoDirectDomainsCreated([rHist]);
     expect(r.ok).toBe(false);
     if (r.ok || r.reason.code !== 'parentLeafWithChildren') throw new Error(`断り方が違う: ${JSON.stringify(r)}`);
@@ -364,7 +372,7 @@ describe('存続期間の編集でできた末端の上位領域の後始末', (
     ]);
     const r = aggregateStartMovedLater([eHist]);
     expect(r.ok).toBe(true);
-    expect(entriesOf(r, 'P').map((en) => en.start.year)).toEqual([1000, 1200, 1250, 1300]);
+    expect(entriesOf(r, 'P').map((en) => en.start.year)).toEqual([1000, 1200, 1300]);
   });
 
   it('作り替えでは既存の直轄領を使い回す', () => {
@@ -373,7 +381,7 @@ describe('存続期間の編集でできた末端の上位領域の後始末', (
     const s = leafTile('S', 0, 0, 10, 10, 'P', [p]);
     const d = leafTile('D', 10, 0, 10, 10, 'P', [p, s]);
     const before = [
-      hist('P', [entry('P', 1000, [p.feature], p.vertices), entry('P', 1300, [aggregate('P', ['S', 'D'])], [])]),
+      hist('P', [entry('P', 1000, [p.feature], p.vertices), entry('P', 1300, [aggregate('P')], [])]),
       hist('S', [entry('S', 1300, [s.feature], s.vertices)]),
       hist('D', [entry('D', 1300, [{ ...d.feature, directDomain: true as const }], d.vertices)]),
     ];

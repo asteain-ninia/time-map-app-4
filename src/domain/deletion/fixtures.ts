@@ -75,13 +75,12 @@ export function leafTile(
 /** An aggregate over the given child ids, optional parent. */
 export function aggregate(
   id: string,
-  childIds: readonly string[],
   parentId?: string,
 ): Feature {
   const attrs = createBasicAttributes(`agg-${id}`, 0, 1);
   return parentId === undefined
-    ? createAggregateFeature(asFeatureId(id), attrs, COLOR, childIds.map(asFeatureId))
-    : createAggregateFeature(asFeatureId(id), attrs, COLOR, childIds.map(asFeatureId), {
+    ? createAggregateFeature(asFeatureId(id), attrs, COLOR)
+    : createAggregateFeature(asFeatureId(id), attrs, COLOR, {
         parentId: asFeatureId(parentId),
       });
 }
@@ -104,7 +103,7 @@ export function anchorOf(
 export function aggregateOfTwoLeaves(): { features: Feature[]; vertices: Vertex[] } {
   const a = leafTile('a', 0, 0, 10, 10, 'agg');
   const b = leafTile('b', 10, 0, 10, 10, 'agg');
-  const agg = aggregate('agg', ['a', 'b']);
+  const agg = aggregate('agg');
   return { features: [agg, a.feature, b.feature], vertices: [...a.vertices, ...b.vertices] };
 }
 
@@ -119,15 +118,13 @@ export function aggregateRingWithCenter(): {
   centerId: FeatureId;
 } {
   const tiles: { feature: Feature; vertices: Vertex[] }[] = [];
-  const childIds: string[] = [];
   for (let row = 0; row < 3; row += 1) {
     for (let col = 0; col < 3; col += 1) {
       const id = row === 1 && col === 1 ? 'center' : `t-${col}-${row}`;
-      childIds.push(id);
       tiles.push(leafTile(id, col * 10, row * 10, 10, 10, 'agg'));
     }
   }
-  const agg = aggregate('agg', childIds);
+  const agg = aggregate('agg');
   const features: Feature[] = [agg, ...tiles.map((t) => t.feature)];
   const vertices: Vertex[] = tiles.flatMap((t) => t.vertices);
   return { features, vertices, aggId: asFeatureId('agg'), centerId: asFeatureId('center') };
@@ -227,8 +224,7 @@ export function randomHistories(seed: number): FeatureHistory[] {
     // まれに、錨ごとに種別が入れ替わる（壊れたデータ）。
     const asAggregate = next() < 0.05 ? !isAggregate[index] : isAggregate[index];
     if (asAggregate === true) {
-      const children = names.filter((n) => n !== name && next() < 0.4);
-      return { feature: aggregate(name, children, parent), vertices: [] };
+      return { feature: aggregate(name, parent), vertices: [] };
     }
     const tile = leafTile(name, index * 20, 0, 10 + Math.floor(next() * 3), 10, parent);
     return { feature: tile.feature, vertices: tile.vertices };

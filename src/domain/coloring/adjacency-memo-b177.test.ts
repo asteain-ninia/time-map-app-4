@@ -16,7 +16,7 @@ function leaf(id: string, ids: string[], parent?: string, circling?: 'north' | '
     createShape([createTerritoryRing(asRingId('r-' + id), ids.map(v), undefined, circling)]),
     parent === undefined ? {} : { parentId: f(parent) });
 }
-const group = (id: string) => createAggregateFeature(f(id), createBasicAttributes(id, 0, 0), color, []);
+const group = (id: string) => createAggregateFeature(f(id), createBasicAttributes(id, 0, 0), color);
 const point = (id: string) => createPointFeature(f(id), createBasicAttributes(id, 0, 0), color, v('point-' + id));
 type Transition = ReturnType<ReturnType<typeof createLeafAdjacencyMemo>>;
 function compare(before: readonly Feature[], after: readonly Feature[], actual: Transition) {

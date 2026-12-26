@@ -662,7 +662,6 @@ function aggregateWithChildren(
     parentId,
     createBasicAttributes(`集約${id}`, 0, 100),
     COLOR,
-    [childAId, childBId],
   );
   return {
     features: [aggregate, childA, childB],

@@ -61,7 +61,7 @@ function parentAbsentWorld(): DomainProject {
     ...buildEmptyProject(),
     histories: [
       history('p', [
-        { year: 1000, end: 1400, features: [withName(aggregate('p', ['a', 'b']), 'ピー')], vertices: [] },
+        { year: 1000, end: 1400, features: [withName(aggregate('p'), 'ピー')], vertices: [] },
       ]),
       history('a', [{ year: 1000, end: 1500, features: [withName(a.feature, 'エー')], vertices: a.vertices }]),
       history('b', [{ year: 1000, end: 1400, features: [withName(b.feature, 'ビー')], vertices: b.vertices }]),
@@ -79,12 +79,12 @@ function laterParentWorld(): DomainProject {
     ...buildEmptyProject(),
     histories: [
       history('p', [
-        { year: 1000, features: [withName(aggregate('p', ['a', 'b']), 'ピー')], vertices: [] },
-        { year: 1500, features: [withName(aggregate('p', ['b']), 'ピー')], vertices: [] },
+        { year: 1000, features: [withName(aggregate('p'), 'ピー')], vertices: [] },
+        { year: 1500, features: [withName(aggregate('p'), 'ピー')], vertices: [] },
       ]),
       history('q', [
-        { year: 1000, features: [withName(aggregate('q', ['c']), 'キュー')], vertices: [] },
-        { year: 2000, features: [withName(aggregate('q', ['a', 'c']), 'キュー')], vertices: [] },
+        { year: 1000, features: [withName(aggregate('q'), 'キュー')], vertices: [] },
+        { year: 2000, features: [withName(aggregate('q'), 'キュー')], vertices: [] },
       ]),
       history('a', [
         { year: 1000, end: 1500, features: [withName(a.feature, 'エー')], vertices: a.vertices },
@@ -110,12 +110,12 @@ function originalParentEndsWorld(): DomainProject {
     ...buildEmptyProject(),
     histories: [
       history('p', [
-        { year: 1000, features: [withName(aggregate('p', ['a', 'b']), 'ピー')], vertices: [] },
-        { year: 1500, end: 1700, features: [withName(aggregate('p', ['b']), 'ピー')], vertices: [] },
+        { year: 1000, features: [withName(aggregate('p'), 'ピー')], vertices: [] },
+        { year: 1500, end: 1700, features: [withName(aggregate('p'), 'ピー')], vertices: [] },
       ]),
       history('q', [
-        { year: 1000, features: [withName(aggregate('q', ['c']), 'キュー')], vertices: [] },
-        { year: 2000, features: [withName(aggregate('q', ['a', 'c']), 'キュー')], vertices: [] },
+        { year: 1000, features: [withName(aggregate('q'), 'キュー')], vertices: [] },
+        { year: 2000, features: [withName(aggregate('q'), 'キュー')], vertices: [] },
       ]),
       history('a', [
         { year: 1000, end: 1500, features: [withName(a.feature, 'エー')], vertices: a.vertices },
@@ -140,11 +140,11 @@ function laterParentAbsentWorld(): DomainProject {
     ...buildEmptyProject(),
     histories: [
       history('p', [
-        { year: 1000, features: [withName(aggregate('p', ['a', 'b']), 'ピー')], vertices: [] },
-        { year: 1500, features: [withName(aggregate('p', ['b']), 'ピー')], vertices: [] },
+        { year: 1000, features: [withName(aggregate('p'), 'ピー')], vertices: [] },
+        { year: 1500, features: [withName(aggregate('p'), 'ピー')], vertices: [] },
       ]),
       history('q', [
-        { year: 2000, features: [withName(aggregate('q', ['a', 'c']), 'キュー')], vertices: [] },
+        { year: 2000, features: [withName(aggregate('q'), 'キュー')], vertices: [] },
       ]),
       history('a', [
         { year: 1000, end: 1500, features: [withName(a.feature, 'エー')], vertices: a.vertices },
@@ -170,7 +170,7 @@ function laterUnmarkedTopLevelWorld(): DomainProject {
     ...buildEmptyProject(),
     histories: [
       history('p', [
-        { year: 1000, end: 1500, features: [withName(aggregate('p', ['a', 'b', 'c']), 'ピー')], vertices: [] },
+        { year: 1000, end: 1500, features: [withName(aggregate('p'), 'ピー')], vertices: [] },
       ]),
       history('a', [
         { year: 1000, end: 1500, features: [withName(a.feature, 'エー')], vertices: a.vertices },
@@ -350,9 +350,9 @@ describe('終わりを延ばす確認の材料と、割って所属を書き換�
       ...buildEmptyProject(),
       histories: [
         history('p', [
-          { year: 1000, end: 1500, features: [withName(aggregate('p', ['a', 'b']), 'ピー')], vertices: [] },
+          { year: 1000, end: 1500, features: [withName(aggregate('p'), 'ピー')], vertices: [] },
         ]),
-        history('q', [{ year: 1000, features: [withName(aggregate('q', ['a']), 'キュー')], vertices: [] }]),
+        history('q', [{ year: 1000, features: [withName(aggregate('q'), 'キュー')], vertices: [] }]),
         history('a', [
           { year: 1000, features: [withName(a.feature, 'エー')], vertices: a.vertices },
           { year: 1600, features: [withName(aLater.feature, 'エー')], vertices: aLater.vertices },
@@ -376,7 +376,7 @@ describe('終わりを延ばす確認の材料と、割って所属を書き換�
         ...buildEmptyProject(),
         histories: [
           history('p', [
-            { year: 1000, end: 1500, features: [withName(aggregate('p', ['a', 'd']), 'ピー')], vertices: [] },
+            { year: 1000, end: 1500, features: [withName(aggregate('p'), 'ピー')], vertices: [] },
           ]),
           history('a', [{ year: 1000, features: [withName(a.feature, 'エー')], vertices: a.vertices }]),
           history('d', [
@@ -417,11 +417,6 @@ describe('終わりを延ばす確認の材料と、割って所属を書き換�
     if (!built.ok) throw new Error(`build:${built.reason.code}`);
     const after = built.command.execute(root).state;
     expect(featureByIdAt(after, timePointYear(1600), fid('a'))?.parentId).toBe(fid('q'));
-    // 上位領域の下位領域の一覧も、延ばした期間はキューの側に揃う。
-    const q = featureByIdAt(after, timePointYear(1600), fid('q'));
-    expect(q?.kind === 'aggregate' ? q.childIds.map(String) : []).toContain('a');
-    const p = featureByIdAt(after, timePointYear(1600), fid('p'));
-    expect(p?.kind === 'aggregate' ? p.childIds.map(String) : []).not.toContain('a');
   });
 
   it('止める2材料: 不在の行は選んだ所属で数える（元の上位領域が途中で終わる形・逆形）', () => {
@@ -487,7 +482,7 @@ describe('直轄領を持つ国を終わらせる前の確認と、終わった�
   const world = (children: readonly ('a' | 'd')[], returnsAt?: number): DomainProject => {
     const a = leafTile('a', 0, 0, 10, 10, 'p');
     const d = leafTile('d', 10, 0, 10, 10, 'p', [a]);
-    const country = [withName(aggregate('p', [...children]), 'ピー')];
+    const country = [withName(aggregate('p'), 'ピー')];
     return {
       ...buildEmptyProject(),
       histories: [

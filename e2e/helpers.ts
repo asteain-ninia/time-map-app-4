@@ -1171,14 +1171,14 @@ export const MAP_CELL_PARTS: readonly string[] = [
 /**
  * **集約地物 1 件と、その下位領域 `childCount` 件**の合成データを載せる
  * （増分 7 の手直し A / 司令塔の決定 (1)(2)）。実データの「デーレ共和国 60 州」を開いて揃えた
- * 後と同じ形で、どれも自分の系列を持つ。錨は `years` のぶんだけ並ぶ。`parentStartsAt` を渡すと、集約地物の
- * 最初の歴史の錨だけがその年から始まる（下位領域の居ない年ができる。`buildSyntheticNestedProject` の任意の入力）。
+ * 後と同じ形で、どれも自分の系列を持つ。錨は `years` のぶんだけ並ぶ。`leafParentFrom` を渡すと、その年から
+ * `years[0]` まで、集約地物は下位領域を持ったままの 1 枚の面になる（`buildSyntheticNestedProject` の任意の入力）。
  */
 export async function loadSyntheticNested(
   page: Page,
   childCount: number,
   years?: readonly number[],
-  options?: { readonly parentStartsAt?: number },
+  options?: { readonly leafParentFrom?: number },
 ): Promise<void> {
   await page.waitForFunction(
     () =>
@@ -1195,7 +1195,7 @@ export async function loadSyntheticNested(
             loadSyntheticNested?: (
               count: number,
               years?: readonly number[],
-              options?: { readonly parentStartsAt?: number },
+              options?: { readonly leafParentFrom?: number },
             ) => void;
           };
         }
@@ -1429,14 +1429,12 @@ export async function openVertexCandidatesOnTinySquare(
 /**
  * **保存の前の確認の板**（設計書 §B.5 の台帳 #27。増分 7 の手直し 2 回目）を開く。本体の取り込みで、
  * 台帳の K-2 走査（`inc5-shell.spec.ts`）と「板 × 打鍵」（`inc7-fix-ui.spec.ts`）に載せるために足した。
- * 年をまたぐ所属の食い違い（900〜1000 年は、下位領域の一覧に載る地物がまだ居ない連邦）を、合成データで直接
- * 載せる（`parentStartsAt`）。連邦の開始年を前へ動かすだけでは、延ばした期間が末端地物になるので作れない（B74）。
- * 同じ地物が末端地物として居た年へ集約地物の歴史の錨を広げる編集も断る（B74 の直し残し 6-d）ので、画面の編集では
- * この形を作れない（画面でまだ作れる下位領域を持つ末端地物（B252）は別の形で、保存の前の確認が聞かない。B256）。
+ * 1 枚の面のまま下位領域を持つ連邦（900〜1000 年）を、合成データで直接載せる（`leafParentFrom`）。画面の編集では、
+ * 確定が集約地物と直轄領に作り替えるので、この形を作れない。
  * そのうえで Ctrl+S を押す。板は **行き先を決める前** に出るので、保存の行き先の差し替えは要らない。
  */
 export async function openPreSaveBoard(page: Page): Promise<void> {
-  await loadSyntheticNested(page, 2, [1000], { parentStartsAt: 900 });
+  await loadSyntheticNested(page, 2, [1000], { leafParentFrom: 900 });
   await enterEditMode(page);
   await jumpToYear(page, 900);
   await page.getByTestId('sidebar-tab-list').click();

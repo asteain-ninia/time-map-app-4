@@ -29,7 +29,7 @@ import { createIdGeneratorState } from '../id-generator';
 import { parentNone, propertyNew } from '../merge/decision';
 import { COLOR, makeIdPorts } from '../merge/fixtures';
 import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../merge/proposal';
-import { recordsLeftWithoutExistence } from '../hierarchy/fixtures-existence';
+import { recordsLeftWithoutExistence, childIdsIn } from '../hierarchy/fixtures-existence';
 import { checkConsistency } from '../persistence/consistency';
 import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
 import type { DomainProject, FeatureHistory } from '../persistence/index';
@@ -150,10 +150,10 @@ describe('合体で消える地物の後の年の直轄領（B345）', () => {
     expect(at(2000).find((f) => f.id === fid('E'))?.parentId).toBe(fid(resultId));
     // 結果地物は 1200 年から末端地物、2000 年から集約地物で、結果地物の形から作った直轄領と E を下位領域に持つ。
     expect(at(1999).find((f) => f.id === fid(resultId))?.kind).toBe(FEATURE_KIND.Leaf);
-    const result = at(2000).find((f) => f.id === fid(resultId));
+    expect(at(2000).find((f) => f.id === fid(resultId))?.kind).toBe(FEATURE_KIND.Aggregate);
     const ownDirectDomain = directDomainAt(after, 2000, resultId);
     expect(ownDirectDomain).toBeDefined();
-    expect(result?.kind === FEATURE_KIND.Aggregate ? [...result.childIds].map(String).sort() : []).toEqual(
+    expect(childIdsIn(at(2000), fid(resultId)).map(String).sort()).toEqual(
       [String(ownDirectDomain?.id), 'E'].sort(),
     );
   });

@@ -27,7 +27,6 @@ function resolveChain(order: readonly number[]) {
       asFeatureId('agg'),
       createBasicAttributes('agg', 0, 1),
       COLOR,
-      order.map((i) => asFeatureId(`c${i}`)),
     ),
   ];
   const vertices: Vertex[] = [];

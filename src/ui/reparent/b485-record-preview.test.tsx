@@ -20,7 +20,7 @@ const calendar=getCalendar('gregorian');
 const a=leafTile('a',0,0,10,10,'agg'), b=leafTile('b',20,0,10,10,'agg'), lone=leafTile('lone',40,0,10,10);
 const other=leafTile('other',60,0,10,10);
 const old:DomainProject={...buildEmptyProject(),histories:[
-  history('agg',[{year:1000,features:[aggregate('agg',['a','b'])],vertices:[]}]),
+  history('agg',[{year:1000,features:[aggregate('agg')],vertices:[]}]),
   history('a',[{year:1000,features:[a.feature],vertices:a.vertices}]),
   history('b',[{year:1000,features:[b.feature],vertices:b.vertices}]),
   history('lone',[{year:1000,features:[lone.feature],vertices:lone.vertices}]),
@@ -28,20 +28,20 @@ const old:DomainProject={...buildEmptyProject(),histories:[
 ]};
 const future=leafTile('future',-40,0,10,10,'gone');
 const absent={...old,histories:[...old.histories,
-  history('gone',[{year:1000,features:[aggregate('gone',['future'])],vertices:[]}]),
+  history('gone',[{year:1000,features:[aggregate('gone')],vertices:[]}]),
   history('future',[{year:1300,features:[future.feature],vertices:future.vertices}]),
 ]};
 const cases=[
-  {label:'既存の集約',world:old,year:1200,target:fid('lone'),placement:fid('agg'),name:'agg-agg'},
-  {label:'面の置き場',world:old,year:1200,target:fid('a'),placement:fid('lone'),name:'leaf-lone'},
-  {label:'元の上位領域そのもの',world:old,year:1200,target:fid('a'),placement:fid('agg'),name:'agg-agg'},
-  {label:'その年に存在しない集約',world:absent,year:1200,target:fid('lone'),placement:fid('gone'),name:'agg-gone'},
+  {label:'既存の集約',world:old,year:1200,target:fid('lone'),placement:fid('agg'),name:'agg-agg',recorded:false},
+  {label:'面の置き場',world:old,year:1200,target:fid('a'),placement:fid('lone'),name:'leaf-lone',recorded:true},
+  {label:'元の上位領域そのもの',world:old,year:1200,target:fid('a'),placement:fid('agg'),name:'agg-agg',recorded:false},
+  {label:'その年に存在しない集約',world:absent,year:1200,target:fid('lone'),placement:fid('gone'),name:'agg-gone',recorded:false},
 ];
 const recordLines=(): string[]=>Array.from(screen.getByTestId('reparent-preview').querySelectorAll('li'),li=>li.textContent??'')
   .filter(line=>/年の記録を(作成|変更)します/.test(line));
 
 describe('B485: 確定の試しから作る名前入力前の置き場の予告',()=>{
-  it.each(cases)('$label',async({world,year,target,placement,name})=>{
+  it.each(cases)('$label',async({world,year,target,placement,name,recorded})=>{
     const at=timePointYear(year), live=createLiveAffiliationBinding({getRoot:()=>world});
     const {result}=renderHook(()=>useReparentTool<DomainProject>({
       resolveFeatures:()=>featuresAt(world,at),
@@ -65,21 +65,21 @@ describe('B485: 確定の試しから作る名前入力前の置き場の予告'
     />);
     fireEvent.click(screen.getByTestId('reparent-create-terminal-under'));
     fireEvent.click(screen.getByTestId(`reparent-create-terminal-pick-item-${placement}`));
-    await waitFor(()=>expect(recordLines().join('\n')).toContain(`「${name}」`));
+    await waitFor(()=>expect(recordLines().join('\n')).toContain('新しい上位領域'));
     const before=recordLines().filter(line=>line.includes(`${year}年`)).join('\n');
-    expect(before.split(`「${name}」`).length-1).toBe(1);
+    // 集約地物の置き場は、下位領域が増えても記録が変わらないので予告に出ない。1 枚の面の置き場は集約地物に変わる。
+    expect(before.split(`「${name}」`).length-1).toBe(recorded?1:0);
     expect(before).toContain('新しい上位領域');
     expect(screen.getByTestId('reparent-preview')).not.toHaveTextContent('__B466_PREVIEW_');
     expect(screen.getByTestId('reparent-options-confirm')).toBeDisabled();
     fireEvent.change(screen.getByTestId('reparent-parent-create-name'),{target:{value:'南部州'}});
     await waitFor(()=>expect(screen.getByTestId('reparent-options-confirm')).not.toBeDisabled());
     expect(recordLines().join('\n')).toContain('「南部州」');
-    expect(recordLines().join('\n')).toContain(`「${name}」`);
+    expect(recordLines().join('\n').includes(`「${name}」`)).toBe(recorded);
     expect(recordLines().join('\n')).not.toContain('新しい上位領域');
     fireEvent.click(screen.getByTestId('reparent-create-terminal-top'));
     await waitFor(()=>expect(screen.getByTestId('reparent-preview')).not.toHaveTextContent(REPARENT_STRINGS.previewRecordsChecking));
-    // 元の上位領域自身なら最上位への移動で変わるので、単に置き場を選んだ場合だけ消える。
-    if(target!==fid('a')||placement!==fid('agg')) expect(recordLines().join('\n')).not.toContain(`「${name}」`);
+    expect(recordLines().join('\n')).not.toContain(`「${name}」`);
   });
 });
 

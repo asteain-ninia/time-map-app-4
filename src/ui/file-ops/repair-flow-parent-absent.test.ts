@@ -69,7 +69,7 @@ describe('修復の板: 上位領域にかかわる行', () => {
     });
     const project = {
       histories: [
-        { featureId: fid('P'), series: { entries: [{ anchor: anchorOf('anchor-P', [aggregate('P', ['C'])], []), start: timePointYear(1500), end: null }] } },
+        { featureId: fid('P'), series: { entries: [{ anchor: anchorOf('anchor-P', [aggregate('P')], []), start: timePointYear(1500), end: null }] } },
         { featureId: fid('C'), series: { entries: [{ anchor: anchorOf('anchor-C', [c.feature], c.vertices), start: timePointYear(1500), end: null }] } },
         { featureId: fid('D'), series: { entries: [{ anchor: anchorOf('anchor-D', [dd], d.vertices), start: timePointYear(1000), end: timePointYear(1400) }] } },
       ],

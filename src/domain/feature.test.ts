@@ -2,7 +2,6 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { createBasicAttributes, createColorInfo } from './attributes';
 import { asFeatureId, asRingId, asVertexId } from './ids';
-import { promoteFeature } from './promotion/promote';
 import { createShape, createTerritoryRing } from './ring';
 import {
   FEATURE_KIND,
@@ -20,7 +19,6 @@ import {
   pruneVertexStore,
   referencedVertexIds,
   toShapelessAggregate,
-  withAggregateChildIds,
   withAttributes,
   withColor,
   withDetailDocument,
@@ -45,17 +43,17 @@ describe('feature discriminated union', () => {
     const point = createPointFeature(asFeatureId('p'), attrs, color, asVertexId('v'));
     const line = createLineFeature(asFeatureId('l'), attrs, color, [asVertexId('v')]);
     const leaf = createLeafFeature(asFeatureId('f'), attrs, color, createShape());
-    const agg = createAggregateFeature(asFeatureId('a'), attrs, color, []);
+    const agg = createAggregateFeature(asFeatureId('a'), attrs, color);
     expect(featureKindLabel(point)).toBe('point');
     expect(featureKindLabel(line)).toBe('line');
     expect(featureKindLabel(leaf)).toBe('leaf');
     expect(featureKindLabel(agg)).toBe('aggregate');
   });
 
-  it('aggregate carries only child refs (no shape field at runtime)', () => {
-    const agg = createAggregateFeature(asFeatureId('a'), attrs, color, [asFeatureId('c')]);
+  it('集約地物は形も下位領域の一覧も持たない', () => {
+    const agg = createAggregateFeature(asFeatureId('a'), attrs, color);
     expect('shape' in agg).toBe(false);
-    expect(agg.childIds).toEqual(['c']);
+    expect('childIds' in agg).toBe(false);
   });
 
   it('every variant carries basic attributes and color (FR-97)', () => {
@@ -131,8 +129,6 @@ describe('feature withXxx coverage', () => {
     const shaped = withLeafShape(leaf, createShape([createTerritoryRing(asRingId('r'), [])]));
     expect(shaped.shape.rings).toHaveLength(1);
 
-    const agg = createAggregateFeature(asFeatureId('a'), attrs, color, []);
-    expect(withAggregateChildIds(agg, [asFeatureId('c')]).childIds).toEqual(['c']);
   });
 
   it('kindLabel (FR-40) is optional and clearable', () => {
@@ -253,25 +249,16 @@ describe('detailDocument (FR-98) — 作業メモは kindLabel と同型の任�
       }),
       doc,
     );
-    const agg = toShapelessAggregate(leaf, [asFeatureId('c')]);
+    const agg = toShapelessAggregate(leaf);
     expect(agg.detailDocument).toBe(doc);
     expect(agg.kindLabel).toBe('王国');
     expect(agg.parentId).toBe(asFeatureId('p'));
   });
 
-  it('promoteFeature carries the document across 昇格 (FR-98 MUST, confirmed drop site)', () => {
-    const leaf = withDetailDocument(
-      createLeafFeature(asFeatureId('f'), attrs, color, createShape()),
-      doc,
-    );
-    const agg = promoteFeature(leaf, [asFeatureId('c')]);
-    expect(agg.detailDocument).toBe(doc);
-  });
-
   it('property: EVERY identity-preserving with系/遷移 application preserves detailDocument', () => {
     // 機械検出 (教訓 5.7/5.17): the document must ride through ANY sequence of
     // identity-preserving feature rebuilds — spread-based with系 AND the
-    // constructor-based aggregate transitions (toShapelessAggregate / promoteFeature).
+    // constructor-based aggregate transitions (toShapelessAggregate).
     const otherAttrs = createBasicAttributes('改名', 1, 99);
     const otherColor = createColorInfo(false, '#a', '#b', '#c');
     const someShape = createShape([createTerritoryRing(asRingId('r'), [])]);
@@ -283,11 +270,7 @@ describe('detailDocument (FR-98) — 作業メモは kindLabel と同型の任�
       (f) => withAttributes(f, otherAttrs),
       (f) => withColor(f, otherColor),
       (f) => (f.kind === FEATURE_KIND.Leaf ? withLeafShape(f, someShape) : f),
-      (f) =>
-        f.kind === FEATURE_KIND.Aggregate
-          ? withAggregateChildIds(f, [asFeatureId('c2')])
-          : toShapelessAggregate(f, [asFeatureId('c1')]),
-      (f) => (f.kind === FEATURE_KIND.Leaf ? promoteFeature(f, [asFeatureId('c1')]) : f),
+      (f) => toShapelessAggregate(f),
     ];
     fc.assert(
       fc.property(
@@ -350,11 +333,7 @@ describe('referenceName (FR-98) — 参照名は 1 件の任意共有フィー�
       (f) => withDetailDocument(f, 'メモ'),
       (f) => withDetailDocument(f, undefined),
       (f) => withAttributes(f, createBasicAttributes('改名', 1, 99)),
-      (f) =>
-        f.kind === FEATURE_KIND.Aggregate
-          ? withAggregateChildIds(f, [asFeatureId('c2')])
-          : toShapelessAggregate(f, [asFeatureId('c1')]),
-      (f) => (f.kind === FEATURE_KIND.Leaf ? promoteFeature(f, [asFeatureId('c1')]) : f),
+      (f) => toShapelessAggregate(f),
     ];
     fc.assert(
       fc.property(
@@ -378,7 +357,7 @@ describe('referencedVertexIds — every id a feature cites', () => {
   it('point cites its single vertex, aggregate cites none', () => {
     const point = createPointFeature(asFeatureId('p'), attrs, color, asVertexId('v'));
     expect(referencedVertexIds(point)).toEqual([asVertexId('v')]);
-    expect(referencedVertexIds(createAggregateFeature(asFeatureId('a'), attrs, color, []))).toEqual([]);
+    expect(referencedVertexIds(createAggregateFeature(asFeatureId('a'), attrs, color))).toEqual([]);
   });
 
   it('line cites its ordered path; leaf cites every ring vertex', () => {

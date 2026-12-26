@@ -47,7 +47,7 @@ function world(): readonly Feature[] {
   const a = leafTile('a', 0, 0, 10, 10, 'agg');
   const b = leafTile('b', 10, 0, 10, 10, 'agg');
   const lone = leafTile('lone', 40, 0, 10, 10);
-  return [aggregate('agg', ['a', 'b']), a.feature, b.feature, lone.feature];
+  return [aggregate('agg'), a.feature, b.feature, lone.feature];
 }
 
 function mount(
@@ -371,7 +371,7 @@ describe('ReparentOptionsDialog — ほかの年の直轄領を使い回す（B2
 describe('ReparentOptionsDialog — 予告文と洗い直し（中身 2b / V6・V7・V8）', () => {
   it('件数と行き先を言う（「3 件をまとめて『エテ連邦』の下に入れます」の形）', () => {
     mount({
-      features: [...world(), aggregate('union', ['u']), leafTile('u', 60, 0, 10, 10, 'union').feature],
+      features: [...world(), aggregate('union'), leafTile('u', 60, 0, 10, 10, 'union').feature],
       plan: {
         movedIds: [asFeatureId('a'), asFeatureId('b'), asFeatureId('lone')],
         dropped: [],
@@ -509,8 +509,8 @@ describe('ReparentOptionsDialog — 親が後の年に居なくなる予告（B1
         ]),
         history('S', [{ year: 1000, features: [support.feature], vertices: support.vertices }]),
         history('Q', [
-          { year: 1000, features: [aggregate('Q', ['S'])], vertices: [] },
-          ...(mode === 'other-parent' ? [{ year: 1450, features: [aggregate('Q', ['S', 'T'])], vertices: [] }] : []),
+          { year: 1000, features: [aggregate('Q')], vertices: [] },
+          ...(mode === 'other-parent' ? [{ year: 1450, features: [aggregate('Q')], vertices: [] }] : []),
         ]),
       ] };
       expect(checkConsistency(root, getCalendar('gregorian')).inconsistencies).toEqual([]);
@@ -606,7 +606,7 @@ describe('ReparentOptionsDialog — 後の記録への引き継ぎの予告（B1
 describe('ReparentOptionsDialog — 自動で消える集約地物の予告（B229 の審査）', () => {
   /** 国 agg（州 a・b）、下位領域の無い集約地物 hollow、独立した面 lone。 */
   function worldWithHollow(): readonly Feature[] {
-    return [...world(), aggregate('hollow', [])];
+    return [...world(), aggregate('hollow')];
   }
 
   it('下位領域を全て失う集約地物だけを表示し、もともと下位領域を持たない集約地物は表示しない（記録を変更しない）', () => {
@@ -640,9 +640,9 @@ describe('ReparentOptionsDialog — その年に存在しない集約地物を�
    * `gone` の下。
    */
   const recorded = (): readonly Feature[] => [
-    aggregate('gone', ['gone-inner']),
+    aggregate('gone'),
     ...existing,
-    aggregate('gone-inner', [], 'gone'),
+    aggregate('gone-inner', 'gone'),
   ];
 
   it('候補の木に添え書き付きで出る。存在する地物の行には添え書きが付かない', () => {

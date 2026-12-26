@@ -38,7 +38,7 @@ function world(): DomainProject {
   const a = leafTile('A', 10, 0, 10, 10, 'B', [tile]);
   const l = leafTile('L', 40, 0, 10, 10);
   return {
-    histories: [own(aggregate('B', ['A', 'D']), []), own(a.feature, a.vertices), own(d, tile.vertices), own(l.feature, l.vertices)],
+    histories: [own(aggregate('B'), []), own(a.feature, a.vertices), own(d, tile.vertices), own(l.feature, l.vertices)],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,
   };

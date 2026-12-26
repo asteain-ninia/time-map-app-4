@@ -69,7 +69,7 @@ export function missingRingCase(r: Ring): string {
 
 // --- Criterion 2: aggregate has no shape ------------------------------------
 
-const agg: AggregateFeature = createAggregateFeature(asFeatureId('a'), attrs, color, []);
+const agg: AggregateFeature = createAggregateFeature(asFeatureId('a'), attrs, color);
 
 // @ts-expect-error - AggregateFeature has no `shape` property (FR-35).
 export const aggShape = agg.shape;
@@ -81,7 +81,6 @@ export const aggWithShape: AggregateFeature = {
   id: asFeatureId('a'),
   attributes: attrs,
   color,
-  childIds: [],
   // @ts-expect-error - `shape` is not a valid AggregateFeature field (FR-35).
   shape: { rings: [] },
 };

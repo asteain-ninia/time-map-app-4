@@ -100,5 +100,5 @@ export function bowTieRegion(): WorldCoordinate[] {
 
 /** An aggregate feature (no shape) — used to assert 集約は穴あけ不可 (FR-35 / 受け入れ7). */
 export function aggregate(featureId = 'agg'): AggregateFeature {
-  return createAggregateFeature(asFeatureId(featureId), ATTRS, COLOR, [fid('child')]);
+  return createAggregateFeature(asFeatureId(featureId), ATTRS, COLOR);
 }

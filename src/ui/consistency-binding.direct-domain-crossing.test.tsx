@@ -482,7 +482,7 @@ it('B388 review: 覆い尽くした直轄領の空の歴史を残さない', () 
   const mark = (id:string, year:number, features:readonly Feature[]) =>
     createAnchorEntry(createAnchor(asAnchorId(id),{features,vertices:createVertexStore([])}),Y(year));
   const base = project([
-    {featureId:p,series:{entries:[mark('p-1000',1000,[aggregate('P',['A','D'])]),mark('p-1500',1500,[aggregate('P',['A'])])]}},
+    {featureId:p,series:{entries:[mark('p-1000',1000,[aggregate('P')]),mark('p-1500',1500,[aggregate('P')])]}},
     history('A',1000,a),
     {featureId:d.feature.id,series:{entries:[rows[0]!,mark('d-1500',1500,[])]}},
   ]);

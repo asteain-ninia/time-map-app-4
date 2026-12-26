@@ -79,13 +79,13 @@ describe('existenceStatusAt', () => {
 describe('歴史の錨はあるのに存在しない年は、理由を付けて答える（問 2 の段 Q2-2）', () => {
   const a = leafTile('A', 0, 0, 10, 10, 'N');
   const chain = (nEnd: number | null): readonly FeatureHistory[] => [
-    { featureId: fid('U'), series: { entries: [{ anchor: anchorOf('u-1000', [aggregate('U', ['N'])], []), start: timePointYear(1000), end: null }] } },
+    { featureId: fid('U'), series: { entries: [{ anchor: anchorOf('u-1000', [aggregate('U')], []), start: timePointYear(1000), end: null }] } },
     {
       featureId: fid('N'),
       series: {
         entries: [
           {
-            anchor: anchorOf('n-1000', [aggregate('N', ['A'], 'U')], []),
+            anchor: anchorOf('n-1000', [aggregate('N', 'U')], []),
             start: timePointYear(1000),
             end: nEnd === null ? null : timePointYear(nEnd),
           },
@@ -134,13 +134,13 @@ describe('歴史の錨はあるのに存在しない年は、理由を付けて�
   it('下位領域がまだ無い年・後で戻る年も、理由と年を言う', () => {
     // U の歴史の錨は 800 年から。N は 1000〜1500 年と 1800 年〜。
     const histories: readonly FeatureHistory[] = [
-      { featureId: fid('U'), series: { entries: [{ anchor: anchorOf('u-800', [aggregate('U', ['N'])], []), start: timePointYear(800), end: null }] } },
+      { featureId: fid('U'), series: { entries: [{ anchor: anchorOf('u-800', [aggregate('U')], []), start: timePointYear(800), end: null }] } },
       {
         featureId: fid('N'),
         series: {
           entries: [
-            { anchor: anchorOf('n-1000', [aggregate('N', ['A'], 'U')], []), start: timePointYear(1000), end: timePointYear(1500) },
-            { anchor: anchorOf('n-1800', [aggregate('N', ['A'], 'U')], []), start: timePointYear(1800), end: null },
+            { anchor: anchorOf('n-1000', [aggregate('N', 'U')], []), start: timePointYear(1000), end: timePointYear(1500) },
+            { anchor: anchorOf('n-1800', [aggregate('N', 'U')], []), start: timePointYear(1800), end: null },
           ],
         },
       },
@@ -161,7 +161,7 @@ describe('歴史の錨はあるのに存在しない年は、理由を付けて�
 
   it('どの年にも下位領域の無い集約地物は、どの年にも存在しないと言う', () => {
     const index = indexOf([
-      { featureId: fid('E'), series: { entries: [{ anchor: anchorOf('e-1000', [aggregate('E', [])], []), start: timePointYear(1000), end: null }] } },
+      { featureId: fid('E'), series: { entries: [{ anchor: anchorOf('e-1000', [aggregate('E')], []), start: timePointYear(1000), end: null }] } },
     ]);
     const inside = existenceStatusAt(index, fid('E'), timePointYear(1200));
     expect(inside).toEqual({ kind: 'never', cause: 'no-children' });
@@ -190,7 +190,7 @@ describe('歴史の錨はあるのに存在しない年は、理由を付けて�
         featureId: fid('B'),
         series: {
           entries: [
-            { anchor: anchorOf('b-1500', [aggregate('B', ['A', 'D'])], []), start: timePointYear(1500), end: timePointYear(2000) },
+            { anchor: anchorOf('b-1500', [aggregate('B')], []), start: timePointYear(1500), end: timePointYear(2000) },
             ...(leafAgain ? [{ anchor: anchorOf('b-2000', [again.feature], again.vertices), start: timePointYear(2000), end: null }] : []),
           ],
         },
@@ -353,9 +353,9 @@ describe('anchorDeleteOutcomeAcross は、削除の前後の存在する年を�
     const c2 = leafTile('C2', 40, 0, 10, 10, 'B2');
     const plainB = leafTile('B', 60, 0, 10, 10);
     const histories: readonly FeatureHistory[] = [
-      { featureId: fid('B'), series: { entries: [at('b', 0, [aggregate('B', ['C', 'D'])], [], 300), at('b', 300, [plainB.feature], plainB.vertices)] } },
+      { featureId: fid('B'), series: { entries: [at('b', 0, [aggregate('B')], [], 300), at('b', 300, [plainB.feature], plainB.vertices)] } },
       { featureId: fid('C'), series: { entries: [at('c', 0, [c.feature], c.vertices, 300)] } },
-      { featureId: fid('B2'), series: { entries: [at('b2', 400, [aggregate('B2', ['C2', 'D'])], [])] } },
+      { featureId: fid('B2'), series: { entries: [at('b2', 400, [aggregate('B2')], [])] } },
       { featureId: fid('C2'), series: { entries: [at('c2', 400, [c2.feature], c2.vertices)] } },
       { featureId: fid('D'), series: { entries: [at('d', 0, [viaB.feature], viaB.vertices), at('d', 400, [viaB2.feature], viaB2.vertices)] } },
     ];
@@ -373,7 +373,7 @@ describe('anchorDeleteOutcomeAcross は、削除の前後の存在する年を�
     const c0 = leafTile('C0', 0, 0, 10, 10, 'P');
     const c = leafTile('C', 20, 0, 10, 10, 'P');
     const histories: readonly FeatureHistory[] = [
-      { featureId: fid('P'), series: { entries: [at('p', 1000, [aggregate('P', ['C0'])], [], 1050), at('p', 1100, [aggregate('P', ['C'])], [])] } },
+      { featureId: fid('P'), series: { entries: [at('p', 1000, [aggregate('P')], [], 1050), at('p', 1100, [aggregate('P')], [])] } },
       { featureId: fid('C0'), series: { entries: [at('c0', 1000, [c0.feature], c0.vertices, 1020)] } },
       { featureId: fid('C'), series: { entries: [at('c', 1200, [c.feature], c.vertices)] } },
     ];

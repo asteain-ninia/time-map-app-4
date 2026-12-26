@@ -19,7 +19,7 @@ import { PROCESS_STATUS, createEditProposal } from '../domain/consistency/index'
 import { aggregate, anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
 import { toAffiliationEditProposal } from '../domain/editing/apply-affiliation-proposal';
 import { createAnchor, createAnchorSnapshot } from '../domain/anchor';
-import { FEATURE_KIND, createLeafFeature, isDirectDomainLeaf, withAggregateChildIds, withLeafShape, type Feature } from '../domain/feature';
+import { FEATURE_KIND, createLeafFeature, isDirectDomainLeaf, withLeafShape, type Feature } from '../domain/feature';
 import { alignMultiPolygon, storedCoordinate } from '../domain/geo/index';
 import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
 import { createIdGeneratorState } from '../domain/id-generator';
@@ -192,28 +192,6 @@ function lookAt(root: DomainRoot, id: string, year: number): { kind: string | un
   };
 }
 
-/** 集約地物の下位領域の一覧を並べ直した記録（並びの違いを違いと読まない）。 */
-function childOrderFree(root: DomainRoot): DomainRoot {
-  return {
-    ...root,
-    histories: root.histories.map((h) => ({
-      featureId: h.featureId,
-      series: {
-        entries: h.series.entries.map((e) => ({
-          ...e,
-          anchor: createAnchor(
-            e.anchor.id,
-            createAnchorSnapshot(
-              e.anchor.snapshot.features.map((f) => (f.kind === FEATURE_KIND.Aggregate ? withAggregateChildIds(f, [...f.childIds].sort()) : f)),
-              e.anchor.snapshot.vertices,
-            ),
-          ),
-        })),
-      },
-    })),
-  };
-}
-
 /** すぐ前と同じ中身の歴史の錨を全部まとめた記録（年ごとの中身だけを比べる）。 */
 function withoutRepeats(root: DomainRoot): DomainRoot {
   return {
@@ -326,7 +304,7 @@ describe('問 2 の段 Q2-12b: 州が居なくなった前の側の年の土地�
     const k = leafTile('K', 30, 0, 10, 10, 'P');
     // 読み込める記録: P は初めから集約地物。C が居なくなる年にも、別の州 K と直轄領 D が残る。
     const before = reopened(shell([
-      hist('P', 1200, [aggregate('P', ['D', 'C', 'K'])], []),
+      hist('P', 1200, [aggregate('P')], []),
       hist('D', 1200, [d], rest.vertices),
       hist('C', 1200, [c.feature], c.vertices),
       hist('K', 1200, [k.feature], k.vertices),
@@ -437,7 +415,7 @@ describe('問 2 の段 Q2-12b: 州が居なくなった前の側の年の土地�
         series: {
           entries: [
             createAnchorEntry(anchorOf('anc-P-1000', [p.feature], p.vertices), Y(1000), Y(1100)),
-            createAnchorEntry(anchorOf('anc-P-1150', [aggregate('P', ['C', 'dd'])], []), Y(1150), null),
+            createAnchorEntry(anchorOf('anc-P-1150', [aggregate('P')], []), Y(1150), null),
           ],
         },
       },
@@ -527,8 +505,7 @@ describe('問 2 の段 Q2-12b: 州が居なくなった前の側の年の土地�
     drawn = addPoly(drawn, 'D', square(25, 25, 10), 1200, 'P');
     const later = startAt(drawn, 'C', 1200, 1300);
     const back = startAt(later, 'C', 1300, 1200);
-    // 下位領域の一覧の並びだけは揃え直しの順になる（中身は同じ）。
-    expect(projectsEqual(childOrderFree(withoutRepeats(back)), childOrderFree(drawn))).toBe(true);
+    expect(projectsEqual(withoutRepeats(back), drawn)).toBe(true);
   });
 
   it('州の開始年を、国が集約地物の年へ前へ動かすと、その年の直轄領から州の所を引く（面の中に描いたときと同じ。重なりを聞かない）', () => {
@@ -571,7 +548,7 @@ describe('問 2 の段 Q2-12b: 州が居なくなった前の側の年の土地�
         series: {
           entries: [
             createAnchorEntry(anchorOf('anc-P-1000', [p.feature], p.vertices), Y(1000), null),
-            createAnchorEntry(anchorOf('anc-P-1200', [aggregate('P', ['X', 'Y', 'dd'])], []), Y(1200), null),
+            createAnchorEntry(anchorOf('anc-P-1200', [aggregate('P')], []), Y(1200), null),
           ],
         },
       },
@@ -849,19 +826,19 @@ describe('すぐ前と中身が同じになった歴史の錨を消す（所有�
   });
 
   it('利用者が国に作った歴史の錨も、州の開始年を後ろへ動かして中身が同じになれば消える', () => {
-    const root = createAnchorHere(withTwoProvinces(), 'P', 1250);
+    const root = createAnchorHere(addPoly(country(), 'C', square(10, 10, 10), 1200, 'P'), 'P', 1250);
     const after = startAt(root, 'C', 1200, 1300);
-    expect(anchorYears(root, 'P')).toEqual([1000, 1100, 1200, 1250]);
-    expect(anchorYears(after, 'P')).toEqual([1000, 1100, 1300]);
+    expect(anchorYears(root, 'P')).toEqual([1000, 1200, 1250]);
+    expect(anchorYears(after, 'P')).toEqual([1000, 1300]);
     expect(complaints(after)).toEqual([]);
   });
 
   it('次の錨の始まりと同じ年の明示の終わりは存続期間の端でないので、中身が同じになった錨と一緒に消える', () => {
-    const made = createAnchorHere(withTwoProvinces(), 'P', 1250);
+    const made = createAnchorHere(addPoly(country(), 'C', square(10, 10, 10), 1200, 'P'), 'P', 1250);
     const root = commitInterval(made, { featureId: fid('P'), anchorId: anchorIdOf(made, 'P', 1200), op: ANCHOR_INTERVAL_OP.SetEnd, newEnd: Y(1250) });
     expect(anchorsOf(root, 'P')).toContainEqual([String(anchorIdOf(root, 'P', 1200)), 1200, 1250]);
     const after = startAt(root, 'C', 1200, 1300);
-    expect(anchorYears(after, 'P')).toEqual([1000, 1100, 1300]);
+    expect(anchorYears(after, 'P')).toEqual([1000, 1300]);
     expect(complaints(after)).toEqual([]);
   });
 
@@ -885,7 +862,7 @@ describe('すぐ前と中身が同じになった歴史の錨を消す（所有�
     const whole = country();
     const ended = commitInterval(whole, { featureId: fid('P'), anchorId: anchorIdOf(whole, 'P', 1000), op: ANCHOR_INTERVAL_OP.SetEnd, newEnd: Y(1400) });
     const after = startAt(addPoly(ended, 'C', square(10, 10, 10), 1200, 'P'), 'C', 1200, 1300);
-    expect(anchorsOf(after, 'P').map((a) => (a as unknown[]).slice(1))).toEqual([[1000, undefined], [1300, 1400]]);
+    expect(anchorsOf(after, 'P').map((a) => (a as unknown[]).slice(1))).toEqual([[1000, 1300], [1300, 1400]]);
   });
 
   it('終わりのある国で州の開始年を後ろへ動かして戻すと、同じ中身の歴史の錨は残らず、国の終わりの年は変わらない（B370 の残り）', () => {
@@ -893,17 +870,17 @@ describe('すぐ前と中身が同じになった歴史の錨を消す（所有�
     const ended = commitInterval(whole, { featureId: fid('P'), anchorId: anchorIdOf(whole, 'P', 1000), op: ANCHOR_INTERVAL_OP.SetEnd, newEnd: Y(1400) });
     const moved = startAt(addPoly(ended, 'C', square(10, 10, 10), 1200, 'P'), 'C', 1200, 1300);
     const back = startAt(moved, 'C', 1300, 1200);
-    expect(anchorsOf(back, 'P').map((a) => (a as unknown[]).slice(1))).toEqual([[1000, undefined], [1200, 1400]]);
+    expect(anchorsOf(back, 'P').map((a) => (a as unknown[]).slice(1))).toEqual([[1000, 1200], [1200, 1400]]);
     expect(complaints(back)).toEqual([]);
   });
 
-  it('州の終わりを付けてから外すと、国に付いた終わりの年の歴史の錨も消える', () => {
+  it('州の終わりを付けても外しても、国に歴史の錨は増えない', () => {
     const root = withTwoProvinces();
     const setEnd = (r: DomainRoot, newEnd: ReturnType<typeof Y> | null): DomainRoot =>
       commitInterval(r, { featureId: fid('C'), anchorId: anchorIdOf(r, 'C', 1200), op: ANCHOR_INTERVAL_OP.SetEnd, newEnd });
     const ended = setEnd(root, Y(1300));
-    expect(anchorYears(ended, 'P')).toEqual([1000, 1100, 1200, 1300]);
-    expect(anchorYears(setEnd(ended, null), 'P')).toEqual([1000, 1100, 1200]);
+    expect(anchorYears(ended, 'P')).toEqual([1000, 1100]);
+    expect(anchorYears(setEnd(ended, null), 'P')).toEqual([1000, 1100]);
   });
 
   it('編集した地物自身も、間の歴史の錨を削除して隣どうしが同じ中身になれば、後ろの錨は消える。途切れの後の錨は残る', () => {
@@ -1024,7 +1001,7 @@ describe('書き換えた地物の一覧', () => {
     expect(lookAt(after, 'P', 1150).directDomains).toEqual([]);
     expect(after.histories.some(h => h.featureId === fid(dd))).toBe(false);
     expect(complaints(after)).toEqual([]);
-    const touched = ['C', 'P', dd].sort();
+    const touched = ['C', dd].sort();
     const said = { touched, created: [], deleted: [dd] };
     expect(reportedBy(drawn, intent)).toEqual([said, { touched, created: [dd], deleted: [] }, said]);
   });
@@ -1074,7 +1051,7 @@ describe('B380 返った土地の新しい角の共有', () => {
     const root = shell([
       { featureId: fid('P'), series: { entries: [
         createAnchorEntry(anchorOf('anc-P-1000', [p.feature], p.vertices), Y(1000), null),
-        createAnchorEntry(anchorOf('anc-P-1200', [aggregate('P', ['C', 'D', 'dd'])], []), Y(1200), null),
+        createAnchorEntry(anchorOf('anc-P-1200', [aggregate('P')], []), Y(1200), null),
       ] } },
       hist('Q', 1000, [q.feature], q.vertices),
       hist('C', 1200, [c.feature], c.vertices),
@@ -1111,8 +1088,8 @@ describe('B380 返った土地の新しい角の共有', () => {
     const laterDD = { ...dd, shape: laterWest.feature.shape };
     const root = shell([
       { featureId: fid('P'), series: { entries: [
-        createAnchorEntry(anchorOf('anc-P-1200', [aggregate('P', ['D', 'dd'])], []), Y(1200), null),
-        createAnchorEntry(anchorOf('anc-P-1300', [aggregate('P', ['C', 'D', 'dd'])], []), Y(1300), null),
+        createAnchorEntry(anchorOf('anc-P-1200', [aggregate('P')], []), Y(1200), null),
+        createAnchorEntry(anchorOf('anc-P-1300', [aggregate('P')], []), Y(1300), null),
       ] } },
       hist('D', 1200, [d.feature], d.vertices),
       hist('C', 1300, [c.feature], c.vertices),

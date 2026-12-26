@@ -54,12 +54,12 @@ const leafRecords = (
 const aggregateRecords = (
   id: string,
   name: string,
-  records: readonly (readonly [year: number, end: number | undefined, children: readonly string[], parent?: string])[],
+  records: readonly (readonly [year: number, end: number | undefined, parent?: string])[],
 ): History =>
-  history(id, records.map(([year, end, children, parent]) => ({
+  history(id, records.map(([year, end, parent]) => ({
     year,
     ...(end === undefined ? {} : { end }),
-    features: [withName(aggregate(id, children, parent), name)] satisfies Feature[],
+    features: [withName(aggregate(id, parent), name)] satisfies Feature[],
     vertices: [],
   })));
 
@@ -113,8 +113,8 @@ describe('B469: 所属変更の確認は、確定で実際に起きる存在・�
     const app = await open([
       leafRecords(X, '甲', [[1000, NONE]]),
       leafRecords(C, '丙', [[1000, 1100, 'p']]),
-      aggregateRecords('p', '国', [[1000, 1100, ['c'], 'q'], [1100, NONE, [], 'q']]),
-      aggregateRecords('q', '連邦', [[1000, NONE, ['p']]]),
+      aggregateRecords('p', '国', [[1000, 1100, 'q'], [1100, NONE, 'q']]),
+      aggregateRecords('q', '連邦', [[1000, NONE]]),
     ], ['x']);
     await app.click('reparent-parent-existing-pick-expand-q');
     await under(app);
@@ -129,9 +129,9 @@ describe('B469: 所属変更の確認は、確定で実際に起きる存在・�
   it('存在し始めた行き先が、移す地物の所属が戻る年に再び存在しなくなると言う', async () => {
     const app = await open([
       leafRecords(X, '甲', [[1000, 1500], [1500, NONE, 'r']]),
-      aggregateRecords('r', '別', [[1500, NONE, ['x']]]),
+      aggregateRecords('r', '別', [[1500, NONE]]),
       leafRecords(C, '丙', [[1000, 1100, 'p']]),
-      aggregateRecords('p', '国', [[1000, 1100, ['c']], [1100, NONE, []]]),
+      aggregateRecords('p', '国', [[1000, 1100], [1100, NONE]]),
     ], ['x']);
     await under(app);
     expect(await preview()).toContain('「国」は、1500年から再び存在しなくなります。');
@@ -142,7 +142,7 @@ describe('B469: 所属変更の確認は、確定で実際に起きる存在・�
     const app = await open([
       leafRecords(X, '甲', [[1000, NONE]]),
       leafRecords(C, '丙', [[1000, 2000, 'p']]),
-      aggregateRecords('p', '国', [[1000, 2000, ['c']], [2000, NONE, []]]),
+      aggregateRecords('p', '国', [[1000, 2000], [2000, NONE]]),
     ], ['x']);
     await create(app, 'p');
     expect(await preview()).toContain('「国」は、確定すると、2000年以降も存在し続けます。');
@@ -153,7 +153,7 @@ describe('B469: 所属変更の確認は、確定で実際に起きる存在・�
     const app = await open([
       leafRecords(X, '甲', [[1000, NONE]]),
       leafRecords(C, '丙', [[1000, 2000, 'p']]),
-      aggregateRecords('p', '国', [[1000, 2000, ['c']]]),
+      aggregateRecords('p', '国', [[1000, 2000]]),
     ], ['x']);
     await create(app, 'p');
     expect((await preview()).some((line) => line.startsWith('上位領域「国」は2000年で終了して存在しなくなるため'))).toBe(true);
@@ -165,7 +165,7 @@ describe('B469: 所属変更の確認は、確定で実際に起きる存在・�
   it('新しい上位領域が途中だけ存在しなくなるなら言う', async () => {
     const app = await open([
       leafRecords(X, '甲', [[1000, 1500, 'm'], [2000, NONE, 'm']]),
-      aggregateRecords('m', '群', [[1000, 1500, ['x']], [1500, 2000, []], [2000, NONE, ['x']]]),
+      aggregateRecords('m', '群', [[1000, 1500], [1500, 2000], [2000, NONE]]),
     ], ['m']);
     await create(app);
     await app.click('reparent-absence-carry');
@@ -180,7 +180,7 @@ describe('B469: 所属変更の確認は、確定で実際に起きる存在・�
       leafRecords(X, '甲', [[1000, NONE]]),
       leafRecords(C, '丙', [[1000, 1500, 'p']]),
       history('p', [
-        { year: 1000, end: 1500, features: [withName(aggregate('p', ['c']), '国')], vertices: [] },
+        { year: 1000, end: 1500, features: [withName(aggregate('p'), '国')], vertices: [] },
         { year: 1500, features: [withName(P.feature, '国')], vertices: P.vertices },
       ]),
     ], ['x']);
@@ -202,7 +202,7 @@ describe('B469: 所属変更の確認は、確定で実際に起きる存在・�
     const app = await open([
       history('x', [{ year: 1000, features: [{ ...withName(withParentId(X.feature, fid('p')), '国 直轄領'), directDomain: true }], vertices: X.vertices }]),
       leafRecords(C, '丙', [[1000, NONE, 'p']]),
-      aggregateRecords('p', '国', [[1000, NONE, ['x', 'c']]]),
+      aggregateRecords('p', '国', [[1000, NONE]]),
     ], ['x'], 'p');
     await app.click('reparent-parent-none');
     const lines = await preview();
@@ -216,7 +216,7 @@ describe('B469: 所属変更の確認は、確定で実際に起きる存在・�
     const app = await open([
       leafRecords(X, '甲', [[1000, NONE, 'p']]),
       leafRecords(Y, '乙', [[1000, NONE, 'p']]),
-      aggregateRecords('p', '国', [[1000, NONE, ['x', 'y']]]),
+      aggregateRecords('p', '国', [[1000, NONE]]),
     ], ['x', 'y'], 'p');
     await app.click('reparent-parent-none');
     const lines = await preview();
@@ -239,7 +239,7 @@ describe('B469: 所属変更の確認は、確定で実際に起きる存在・�
         { year: 1700, features: [withName(Y.feature, third)], vertices: Y.vertices },
       ]),
       leafRecords(C, '丙', [[1000, NONE, 'p']]),
-      aggregateRecords('p', '国', [[1000, NONE, ['c']]]),
+      aggregateRecords('p', '国', [[1000, NONE]]),
     ], ['y']);
     await under(app);
     const lines = await preview();
@@ -266,7 +266,7 @@ describe('B469: 所属変更の確認は、確定で実際に起きる存在・�
     const app = await open([
       leafRecords(X, '甲', [[1000, NONE]]),
       leafRecords(C, '丙', [[1000, NONE, 'p']]),
-      aggregateRecords('p', '国', [[1000, NONE, ['c']]]),
+      aggregateRecords('p', '国', [[1000, NONE]]),
     ], ['x']);
     const target = (): string => app.text('option-bar-target');
     expect(target()).toContain('甲（末端地物） → 上位領域: ?');
@@ -283,9 +283,9 @@ describe('B469: 所属変更の確認は、確定で実際に起きる存在・�
   it('移す地物の所属が置き場の終わりより前に戻るなら、置き場が終わるとは言わない', async () => {
     const app = await open([
       leafRecords(X, '甲', [[1000, 1500], [1500, NONE, 'r']]),
-      aggregateRecords('r', '別', [[1500, NONE, ['x']]]),
+      aggregateRecords('r', '別', [[1500, NONE]]),
       leafRecords(C, '丙', [[1000, 2000, 'p']]),
-      aggregateRecords('p', '国', [[1000, 2000, ['c']]]),
+      aggregateRecords('p', '国', [[1000, 2000]]),
     ], ['x']);
     await create(app, 'p');
     const lines = await preview();
@@ -299,13 +299,13 @@ describe('B469: 所属変更の確認は、確定で実際に起きる存在・�
   it('移す地物ごとに所属の変わる範囲が違えば、どの地物の話かを言う', async () => {
     const app = await open([
       leafRecords(X, '甲', [[1000, 1500], [1500, NONE, 'r']]),
-      aggregateRecords('r', '別', [[1500, NONE, ['x']]]),
+      aggregateRecords('r', '別', [[1500, NONE]]),
       history('y', [
         { year: 1000, end: 1500, features: [withName(Y.feature, '乙')], vertices: Y.vertices },
         { year: 1500, features: [withName(Y.feature, '新乙')], vertices: Y.vertices },
       ]),
       leafRecords(C, '丙', [[1000, NONE, 'p']]),
-      aggregateRecords('p', '国', [[1000, NONE, ['c']]]),
+      aggregateRecords('p', '国', [[1000, NONE]]),
     ], ['x', 'y']);
     await under(app);
     const lines = await preview();

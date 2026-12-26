@@ -378,9 +378,9 @@ describe('B39 — 面の中に下位領域を描いて確定すると、その�
     const dVertices = box(20, 40, 0, 40).map(([lon, lat], i) => createVertex(asVertexId(`d${String(i)}`), { lon, lat }));
     const dUnder = (parent: FeatureId) =>
       createLeafFeature(D, createBasicAttributes('P 直轄領', 1100, 1100), COLOR, dShape, { parentId: parent, directDomain: true });
-    const pAgg = (children: readonly FeatureId[]) =>
-      createAggregateFeature(P, createBasicAttributes('P', 1000, 1000), COLOR, children);
-    const qAgg = createAggregateFeature(Q, createBasicAttributes('Q', 1400, 1400), COLOR, [D]);
+    const pAgg = () =>
+      createAggregateFeature(P, createBasicAttributes('P', 1000, 1000), COLOR);
+    const qAgg = createAggregateFeature(Q, createBasicAttributes('Q', 1400, 1400), COLOR);
     const ent = (owner: string, year: number, features: readonly Feature[], vertices: readonly Vertex[], end?: number) =>
       createAnchorEntry(
         createAnchor(asAnchorId(`a-${owner}-${String(year)}`), { features, vertices: createVertexStore(vertices) }),
@@ -393,8 +393,8 @@ describe('B39 — 面の中に下位領域を描いて確定すると、その�
         series: {
           entries: [
             ent('P', 1000, [pA.feature], pA.vertices, 1100),
-            ent('P', 1100, [pAgg([C1, D])], [], 1400),
-            ent('P', 1400, [pAgg([C1])], [], 1500),
+            ent('P', 1100, [pAgg()], [], 1400),
+            ent('P', 1400, [pAgg()], [], 1500),
             ent('P', 1500, [pB.feature], pB.vertices),
           ],
         },
@@ -436,7 +436,7 @@ describe('B39 — 面の中に下位領域を描いて確定すると、その�
   it('上位領域の下に居る末端の中に描く（上位領域も末端も自分の歴史の錨を持つ。開いた後の実データの州の形）。検査は何も言わない', () => {
     const G = asFeatureId('G');
     const p = face('P', PARENT_BOX, 0, G);
-    const g = createAggregateFeature(G, createBasicAttributes('G', 0, 0), COLOR, [P]);
+    const g = createAggregateFeature(G, createBasicAttributes('G', 0, 0), COLOR);
     const root0 = project([
       {
         featureId: G,

@@ -43,7 +43,7 @@ function project(): DomainProject {
       series: {
         entries: [
           {
-            anchor: anchorOf('anchor-P-1000', [aggregate('P', ['c', 'd'])], []),
+            anchor: anchorOf('anchor-P-1000', [aggregate('P')], []),
             start: timePointYear(1000),
             end: timePointYear(1100),
           },
@@ -66,7 +66,7 @@ function project(): DomainProject {
     {
       featureId: asFeatureId('Q'),
       series: {
-        entries: [{ anchor: anchorOf('anchor-Q-1200', [aggregate('Q', ['c', 'e'])], []), start: timePointYear(1200), end: null }],
+        entries: [{ anchor: anchorOf('anchor-Q-1200', [aggregate('Q')], []), start: timePointYear(1200), end: null }],
       },
     },
     {

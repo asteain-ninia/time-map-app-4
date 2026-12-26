@@ -17,7 +17,6 @@ import {
 } from '../../domain/affiliation/series-intervals';
 import { FEATURE_KIND, isTopLevelByUser, type Feature } from '../../domain/feature';
 import { directDomainReading, existenceIndexOf, existenceIntervals, recordedChildrenWithin } from '../../domain/hierarchy/existence';
-import { orderedLike } from '../../domain/hierarchy/child-lists';
 import type { FeatureId } from '../../domain/ids';
 import type { FeatureHistory } from '../../domain/persistence/serialize';
 import type { Calendar } from '../../domain/time/calendar';
@@ -150,8 +149,7 @@ export function buildUnendConfirmation(args: {
   const childLines: string[] = [];
   if (self?.kind === FEATURE_KIND.Aggregate) {
     const children = recordedChildrenWithin(beforeIndex, intent.featureId, [{ start: entry.start, end: extended.start }]);
-    // 行の順だけは、書かれた一覧の順に合わせる。
-    for (const childId of orderedLike(children, self.childIds)) {
+    for (const childId of children) {
       const own = previewHistories.find((h) => h.featureId === childId);
       const sources = own !== undefined ? [own] : previewHistories;
       const segments: { interval: TimeInterval; parentId: FeatureId | undefined; marked: boolean }[] = [];

@@ -88,10 +88,7 @@ const project = (
   baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
 });
 
-const G = createAggregateFeature(asFeatureId('G'), createBasicAttributes('G', 0, 9999), COLOR, [
-  asFeatureId('州1'),
-  asFeatureId('州2'),
-]);
+const G = createAggregateFeature(asFeatureId('G'), createBasicAttributes('G', 0, 9999), COLOR);
 const S1 = leaf('州1', 'G', ['a', 'b', 'c']);
 const S2 = leaf('州2', 'G', ['d', 'e', 's']);
 
@@ -279,7 +276,7 @@ describe('重なりの解決が、前の年の錨の角も相手の角へ付け�
       hist(createLeafFeature(asFeatureId(id), createBasicAttributes(id, 0, 9999), COLOR, ring(`r-${id}`, ids)), ids, [0]);
     const P = ['d', 'p1', 'p2', 'q1'];
     const Q = ['o3', 'd', 'q1', 'q2'];
-    const nation = createAggregateFeature(asFeatureId('国'), createBasicAttributes('国', 0, 9999), COLOR, [asFeatureId('P'), asFeatureId('Q')]);
+    const nation = createAggregateFeature(asFeatureId('国'), createBasicAttributes('国', 0, 9999), COLOR);
     const root: DomainProject = {
       ...project([]),
       histories: [
@@ -342,10 +339,7 @@ describe('削りでできた角が、引く前の頂点の座標にたまたま�
     featureId: asFeatureId(owner),
     series: { entries: [createAnchorEntry(createAnchor(asAnchorId(`a-${owner}`), { features, vertices: createVertexStore(vertices) }), at)] },
   });
-  const g = createAggregateFeature(asFeatureId('G'), createBasicAttributes('G', 0, 9999), COLOR, [
-    asFeatureId('A'),
-    asFeatureId('C'),
-  ]);
+  const g = createAggregateFeature(asFeatureId('G'), createBasicAttributes('G', 0, 9999), COLOR);
   const a = leaf('A', 'G', ['p0', 'd', 'p1', 'w']);
   const c = leaf('C', 'G', ['c0', 'c1', 'c2', 'c3']);
   const b = createLeafFeature(asFeatureId('B'), createBasicAttributes('B', 0, 9999), COLOR, ring('r-B', ['p0', 'b1', 'b2', 'p1', 'e']));

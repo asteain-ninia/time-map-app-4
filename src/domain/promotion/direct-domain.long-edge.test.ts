@@ -291,11 +291,7 @@ describe('B105 幅いっぱいの面の分け残し', () => {
       ...child2.vertices,
     ]);
     // 分け残しに子を 1 つ足した形の集約地物: 分け残し（2 つの穴になる前の形）+ 子 1 + 子 2。
-    const aggregate = createAggregateFeature(P, parent.feature.attributes, COLOR, [
-      dd.id,
-      C,
-      child2.feature.id,
-    ]);
+    const aggregate = createAggregateFeature(P, parent.feature.attributes, COLOR);
     const features: Feature[] = [
       aggregate,
       { ...dd, parentId: P },

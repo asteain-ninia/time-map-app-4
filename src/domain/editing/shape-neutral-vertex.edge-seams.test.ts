@@ -78,7 +78,7 @@ describe('hasUncutEdge — 頂点を入れる先になる辺を持つか', () =>
 
   it('点情報と集約地物は辺を持たない', () => {
     expect(hasUncutEdge(createPointFeature(asFeatureId('P'), ATTRS, COLOR, vid('a')), EDGE, idSet('m1'))).toBe(false);
-    expect(hasUncutEdge(createAggregateFeature(asFeatureId('G'), ATTRS, COLOR, []), EDGE, idSet('m1'))).toBe(false);
+    expect(hasUncutEdge(createAggregateFeature(asFeatureId('G'), ATTRS, COLOR), EDGE, idSet('m1'))).toBe(false);
   });
 
   it('areasOnly なら線情報は相手にしない（分割の切り口。FR-30）', () => {
@@ -131,7 +131,7 @@ describe('insertSeamsIntoFeature — 辺の途中へ頂点を入れる', () => {
       area('F', ['a', 'c', 'b', 'd']),
       line('L', ['b', 'c', 'a']),
       createPointFeature(asFeatureId('P'), ATTRS, COLOR, vid('a')),
-      createAggregateFeature(asFeatureId('G'), ATTRS, COLOR, []),
+      createAggregateFeature(asFeatureId('G'), ATTRS, COLOR),
     ]) {
       expect(insertSeamsIntoFeature(f, EDGE, idSet('m1'), seams, STORE)).toBe(f);
     }

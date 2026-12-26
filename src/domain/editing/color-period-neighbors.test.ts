@@ -41,7 +41,7 @@ function leaf(id: string, ring: readonly string[], fill: string, options: { pare
   );
 }
 const aggregate = (id: string): Feature =>
-  createAggregateFeature(fid(id), createBasicAttributes(id, 0, 0), createColorInfo(false, '#000000', '#000000', '#0d0d0d'), []);
+  createAggregateFeature(fid(id), createBasicAttributes(id, 0, 0), createColorInfo(false, '#000000', '#000000', '#0d0d0d'));
 
 type Span = readonly [start: number, end: number | null, feature: Feature];
 function hist(...spans: readonly Span[]): FeatureHistory {

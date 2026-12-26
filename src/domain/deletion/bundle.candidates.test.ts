@@ -19,6 +19,9 @@ import { getCalendar } from '../time/calendar';
 
 import { deleteFeatureFromHistories } from './bundle';
 import { aggregate, fid, history, leafTile, randomHistories } from './fixtures';
+import { childIdsIn } from '../hierarchy/fixtures-existence';
+import { timePointYear } from '../time/time-point';
+import { recordedSliceAt } from '../hierarchy/existence';
 
 const calendar = getCalendar('gregorian');
 
@@ -104,20 +107,20 @@ const SCENES: Record<string, () => FeatureHistory[]> = {
   '最上位の面だけ（錨が複数）': () => [plainLeaf('T', 0, [1000, 1100]), ...bystanders()],
 
   '連鎖: ただ 1 件の子を消すと集約地物が消え、その上の集約地物も消える（2 段）': () => [
-    history('G', [{ year: 1000, features: [aggregate('G', ['F'])], vertices: [] }]),
-    history('F', [{ year: 1000, features: [aggregate('F', ['a'], 'G')], vertices: [] }]),
+    history('G', [{ year: 1000, features: [aggregate('G')], vertices: [] }]),
+    history('F', [{ year: 1000, features: [aggregate('F', 'G')], vertices: [] }]),
     plainLeaf('a', 0, [1000, 1200], 'F'),
     ...bystanders(),
   ],
 
   '対象と関係の無い、もとから子の居ない集約地物': () => [
     plainLeaf('T', 0, [1000]),
-    history('E', [{ year: 1000, features: [aggregate('E', [])], vertices: [] }]),
+    history('E', [{ year: 1000, features: [aggregate('E')], vertices: [] }]),
     ...bystanders(),
   ],
 
   '始まりの年には子が居らず、区間の途中から子が入る集約地物': () => [
-    history('F', [{ year: 1100, features: [aggregate('F', ['a', 'b'])], vertices: [] }]),
+    history('F', [{ year: 1100, features: [aggregate('F')], vertices: [] }]),
     history('a', [
       { year: 1000, features: [leafTile('a', 0, 0, 10, 10).feature], vertices: leafTile('a', 0, 0, 10, 10).vertices },
       { year: 1200, features: [leafTile('a', 0, 0, 10, 10, 'F').feature], vertices: leafTile('a', 0, 0, 10, 10).vertices },
@@ -133,8 +136,8 @@ const SCENES: Record<string, () => FeatureHistory[]> = {
     const a = leafTile('a', 0, 0, 10, 10, 'F');
     return [
       history('F', [
-        { year: 1200, features: [aggregate('F', ['a', 'b'])], vertices: [] },
-        { year: 1400, features: [aggregate('F', ['b'])], vertices: [] },
+        { year: 1200, features: [aggregate('F')], vertices: [] },
+        { year: 1400, features: [aggregate('F')], vertices: [] },
       ]),
       history('a', [{ year: 1200, end: 1400, features: [a.feature], vertices: a.vertices }]),
       plainLeaf('b', 10, [1200], 'F'),
@@ -145,7 +148,7 @@ const SCENES: Record<string, () => FeatureHistory[]> = {
   '同じ id の地物が 2 つの系列にある（片方は親つき、片方は最上位）': () => {
     const inside = leafTile('d', 0, 0, 10, 10, 'P');
     return [
-      history('P', [{ year: 1000, features: [aggregate('P', ['d']), inside.feature], vertices: inside.vertices }]),
+      history('P', [{ year: 1000, features: [aggregate('P'), inside.feature], vertices: inside.vertices }]),
       plainLeaf('d', 0, [1000, 1100]),
       ...bystanders(),
     ];
@@ -161,7 +164,7 @@ const SCENES: Record<string, () => FeatureHistory[]> = {
         { year: 1000, features: [k1.feature], vertices: k1.vertices },
         { year: 1000, features: [k2.feature], vertices: k2.vertices },
       ]),
-      history('F', [{ year: 1000, features: [aggregate('F', ['c'])], vertices: [] }]),
+      history('F', [{ year: 1000, features: [aggregate('F')], vertices: [] }]),
       history('c', [
         { year: 1000, features: [c1.feature], vertices: c1.vertices },
         { year: 1000, features: [c2.feature], vertices: c2.vertices },
@@ -229,7 +232,7 @@ describe('削除の答えを値で固定する', () => {
 
   it('ただ 1 件の子を消すと集約地物も消え、関係の無い面は残る', () => {
     const histories = [
-      history('F', [{ year: 1000, features: [aggregate('F', ['T'])], vertices: [] }]),
+      history('F', [{ year: 1000, features: [aggregate('F')], vertices: [] }]),
       plainLeaf('T', 0, [1000], 'F'),
       plainLeaf('S', 40, [1000]),
     ];
@@ -252,9 +255,10 @@ describe('削除の答えを値で固定する', () => {
     const out = deleteFeatureFromHistories(scene, fid('b'), calendar)!;
     const f = out.histories.find((h) => h.featureId === fid('F'))!;
     expect(f.series.entries.map(({ start, end }) => [start.year, end])).toEqual([[1200, null], [1400, null]]);
-    expect(
-      f.series.entries.map((e) => e.anchor.snapshot.features.map((x) => (x.kind === 'aggregate' ? x.childIds : null))),
-    ).toEqual([[[fid('a')]], [[]]]);
+    expect([1200, 1400].map((year) => childIdsIn(recordedSliceAt(out.histories, timePointYear(year), calendar).features, fid('F')))).toEqual([
+      [fid('a')],
+      [],
+    ]);
   });
 
   it('もとから子の居ない集約地物の記録には触らない', () => {

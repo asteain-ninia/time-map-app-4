@@ -43,6 +43,8 @@ import { EDIT_MODE } from './state/session';
 import { TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
 import { RAIL_STRINGS } from './timeline/rail-strings';
 import { formatTimePoint } from './timeline/time-display';
+import { childIdsIn } from '../domain/hierarchy/fixtures-existence';
+import { recordedSliceAt } from '../domain/hierarchy/existence';
 
 const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
 vi.mock('./state/store', async (importActual) => {
@@ -92,7 +94,7 @@ function quietWorld(): DomainProject {
           {
             year: 1000,
             features: [
-              withName(aggregate('p', ['e', 'f']), 'ピー'),
+              withName(aggregate('p'), 'ピー'),
               withName(e.feature, 'イー'),
               withName(f.feature, 'エフ'),
             ],
@@ -406,7 +408,7 @@ describe('右サイドバーの入力を捨てる前の確認は画面全体を�
   });
 });
 
-describe('B370: 下位領域の一覧だけの錨の開始を動かす', () => {
+describe('B370: すぐ前の歴史の錨と中身が同じ歴史の錨の開始を動かす', () => {
   const priorYear = timePointYear(1000);
   const changeYear = timePointYear(1500);
   it.each(['same-date', 'earlier', 'later', 'rename'] as const)(
@@ -417,12 +419,12 @@ describe('B370: 下位領域の一覧だけの錨の開始を動かす', () => {
       const c = leafTile('C', 40, 0, 8, 8, 'Q');
       const app = await mount({ ...buildEmptyProject(), histories: [
         history('P', [
-          { year: 1000, features: [aggregate('P', ['A','B'])], vertices: [] },
-          { year: 1500, features: [kind === 'rename' ? withName(aggregate('P', ['B']), '改名 P') : aggregate('P', ['B'])], vertices: [] },
+          { year: 1000, features: [aggregate('P')], vertices: [] },
+          { year: 1500, features: [kind === 'rename' ? withName(aggregate('P'), '改名 P') : aggregate('P')], vertices: [] },
         ]),
         history('Q', [
-          { year: 1000, features: [aggregate('Q', ['C'])], vertices: [] },
-          { year: 1500, features: [aggregate('Q', ['C','A'])], vertices: [] },
+          { year: 1000, features: [aggregate('Q')], vertices: [] },
+          { year: 1500, features: [aggregate('Q')], vertices: [] },
         ]),
         history('A', [{ year: 1000, features: [a.feature], vertices: a.vertices }, { year: 1500, features: [aAfter.feature], vertices: aAfter.vertices }]),
         history('B', [{ year: 1000, features: [b.feature], vertices: b.vertices }]),
@@ -443,9 +445,10 @@ describe('B370: 下位領域の一覧だけの錨の開始を動かす', () => {
       const undo = app.text('app-can-undo');
       await app.click('save-button');
       const after = app.store.getState().domain;
-      if (kind === 'rename') {
+      if (kind !== 'same-date') {
         expect(after).not.toBe(before);
-        expect(featureByIdAt(after, timePointYear(1300), fid('P'))?.attributes.name).toBe('改名 P');
+        expect(after.histories.find((h) => h.featureId === fid('P'))?.series.entries.map((e) => e.start)).toEqual([priorYear, timePointYear(year)]);
+        if (kind === 'rename') expect(featureByIdAt(after, timePointYear(1300), fid('P'))?.attributes.name).toBe('改名 P');
         expect(app.text('app-can-undo')).not.toBe(undo);
         expect(checkConsistency(after, CAL).inconsistencies).toEqual([]);
         return;
@@ -453,13 +456,9 @@ describe('B370: 下位領域の一覧だけの錨の開始を動かす', () => {
       expect(after).toBe(before);
       expect(after.histories.find((h) => h.featureId === fid('P'))?.series.entries.map((e) => e.start)).toEqual([priorYear, changeYear]);
       expect(app.text('app-can-undo')).toBe(undo);
-      if (kind === 'same-date') {
-        // 同じ年を打っただけなら変更なしのまま。保存は押せない。
-        expect(screen.getByTestId('save-button')).toHaveProperty('disabled', true);
-        expect(app.has('save-message')).toBe(false);
-      } else {
-        expect(app.text('save-message')).toContain('開始年を変更しても各時点の記録は変わらないため、開始年を変更しませんでした。');
-      }
+      // 同じ年を打っただけなら変更なしのまま。保存は押せない。
+      expect(screen.getByTestId('save-button')).toHaveProperty('disabled', true);
+      expect(app.has('save-message')).toBe(false);
     },
   );
 });
@@ -947,7 +946,7 @@ describe('B392: 存続期間の変更を元に戻す枠', () => {
     const world: DomainProject = {
       ...buildEmptyProject(),
       histories: [
-        history('p', [{ year: 1000, end: 1500, features: [withName(aggregate('p', ['l']), '国 P')], vertices: [] }]),
+        history('p', [{ year: 1000, end: 1500, features: [withName(aggregate('p'), '国 P')], vertices: [] }]),
         history('l', [
           { year: 1000, end: 1500, features: [withName(child.feature, '州 L')], vertices: child.vertices },
           { year: 1500, features: [withName(rootChild.feature, '州 L')], vertices: rootChild.vertices },
@@ -1622,14 +1621,14 @@ describe('B395: 再び現れる地物に、戻らない下位領域を戻ると�
       ...buildEmptyProject(),
       histories: [
         history('p', [
-          { year: 1000, features: [aggregate('p', ['t'])], vertices: [] },
-          { year: 1200, end: 1300, features: [aggregate('p', ['t'])], vertices: [] },
+          { year: 1000, features: [aggregate('p')], vertices: [] },
+          { year: 1200, end: 1300, features: [aggregate('p')], vertices: [] },
           { year: 1400, features: [], vertices: [] },
-          { year: 1600, features: [aggregate('p', returns ? ['t', 'u'] : ['u'])], vertices: [] },
+          { year: 1600, features: [aggregate('p')], vertices: [] },
         ]),
         history('q', [
-          { year: 1000, features: [aggregate('q', ['v'])], vertices: [] },
-          ...(!returns ? [{ year: 1600, features: [aggregate('q', ['v', 't'])], vertices: [] }] : []),
+          { year: 1000, features: [aggregate('q')], vertices: [] },
+          ...(!returns ? [{ year: 1600, features: [aggregate('q')], vertices: [] }] : []),
         ]),
         history('t', [
           { year: 1000, features: [t.feature], vertices: t.vertices },
@@ -1690,7 +1689,7 @@ describe('B266: 一緒に終わる国がほかの年に存在するかで、終�
     const f = leafTile('f', 0, 0, 8, 8);
     const child = leafTile('f', 0, 0, 8, 8, 'd');
     const g = leafTile('g', 20, 0, 8, 8, 'd');
-    const d = (children: readonly string[]) => withName(aggregate('d', children), '国 D');
+    const d = () => withName(aggregate('d'), '国 D');
     const root: DomainProject = {
       ...buildEmptyProject(),
       histories: [
@@ -1699,11 +1698,11 @@ describe('B266: 一緒に終わる国がほかの年に存在するかで、終�
           { year: 2000, ...(mode === 'later-return' ? { end: 2500 } : {}), features: [withName(child.feature, '州 F')], vertices: child.vertices },
         ]),
         history('d', [
-          ...(mode === 'whole-removal' ? [] : [{ year: 1000, features: [d([])], vertices: [] }]),
-          { year: 2000, ...(mode === 'later-return' ? { end: 2500 } : {}), features: [d(['f'])], vertices: [] },
+          ...(mode === 'whole-removal' ? [] : [{ year: 1000, features: [d()], vertices: [] }]),
+          { year: 2000, ...(mode === 'later-return' ? { end: 2500 } : {}), features: [d()], vertices: [] },
           ...(mode === 'later-return' ? [
-            { year: 2600, features: [d([])], vertices: [] },
-            { year: 3000, features: [d(['g'])], vertices: [] },
+            { year: 2600, features: [d()], vertices: [] },
+            { year: 3000, features: [d()], vertices: [] },
           ] : []),
         ]),
         ...(mode === 'later-return' ? [history('g', [{ year: 3000, features: [g.feature], vertices: g.vertices }])] : []),
@@ -1757,11 +1756,11 @@ describe('B266: 一緒に終わる国がほかの年に存在するかで、終�
     }
     const own = after.histories.find(h => h.featureId === fid('d'));
     expect(own?.series.entries.map(entry => entry.start.year)).toEqual(
-      mode === 'later-return' ? [1000, 2600, 3000] : undefined,
+      mode === 'later-return' ? [1000, 2000, 2600, 3000] : undefined,
     );
     if (own !== undefined) {
-      expect(own.series.entries[0]?.anchor.snapshot.features).toEqual([d([])]);
-      expect(own.series.entries[0]?.end).toEqual(timePointYear(2500));
+      expect(own.series.entries[0]?.anchor.snapshot.features).toEqual([d()]);
+      expect(own.series.entries[1]?.end).toEqual(timePointYear(2500));
     }
     expect(featureByIdAt(after, timePointYear(1000), fid('d'))).toBeUndefined();
     expect(featureByIdAt(after, timePointYear(2000), fid('d'))).toBeUndefined();
@@ -1823,9 +1822,9 @@ describe('B374: 終了で実効の存続期間をすべて消さない', () => {
     const w=leafTile('w',60,0,8,8);
     const fixture={...buildEmptyProject(),histories:[
       history('p',[
-        {year:1000,features:mode==='ownerless-prefix'?[]:[aggregate('p',mode==='earlier'?['s']:[])],vertices:[]},
-        {year:1100,...(mode === 'later' ? { end: 1250 } : {}),features:[aggregate('p',['t'])],vertices:[]},
-        ...(mode==='later'?[{year:1300,features:[aggregate('p',['s'])],vertices:[]}]:[]),
+        {year:1000,features:mode==='ownerless-prefix'?[]:[aggregate('p')],vertices:[]},
+        {year:1100,...(mode === 'later' ? { end: 1250 } : {}),features:[aggregate('p')],vertices:[]},
+        ...(mode==='later'?[{year:1300,features:[aggregate('p')],vertices:[]}]:[]),
       ]),
       history('t',[{year:1100,...(mode === 'later' ? { end: 1250 } : {}),features:[t.feature],vertices:t.vertices}]),
       history('w',[{year:900,features:[w.feature],vertices:w.vertices}]),
@@ -1996,11 +1995,11 @@ describe('B336: 空の錨は再び現れる時点に数えない', () => {
       {
         year: 1000,
         end: 2000,
-        features: [mode === 'leaf-empty' ? p.feature : aggregate('p', ['t'])],
+        features: [mode === 'leaf-empty' ? p.feature : aggregate('p')],
         vertices: mode === 'leaf-empty' ? p.vertices : [],
       },
       { year: 3000, features: [], vertices: [] },
-      ...(mode === 'aggregate-later-shape' ? [{ year: 3100, features: [aggregate('p', ['t'])], vertices: [] }] : []),
+      ...(mode === 'aggregate-later-shape' ? [{ year: 3100, features: [aggregate('p')], vertices: [] }] : []),
     ]);
     const root: DomainProject = {
       ...buildEmptyProject(),
@@ -2936,7 +2935,7 @@ it('B430の残り: 影響の確認の間に描き足した分も、承認後の�
     histories: eachInOwnSeries([
       history('p', [{
         year: 1000,
-        features: [withName(aggregate('p', ['e']), 'ピー'), withName(e.feature, 'イー')],
+        features: [withName(aggregate('p'), 'ピー'), withName(e.feature, 'イー')],
         vertices: e.vertices,
       }]),
     ], CAL),
@@ -2981,7 +2980,7 @@ it('B385: 影響の確認が道具・右の欄より先で、取り消せば全�
     histories: eachInOwnSeries([
       history('p', [{
         year: 1000,
-        features: [withName(aggregate('p', ['e']), 'ピー'), withName(e.feature, 'イー')],
+        features: [withName(aggregate('p'), 'ピー'), withName(e.feature, 'イー')],
         vertices: e.vertices,
       }]),
     ], CAL),
@@ -3036,7 +3035,7 @@ function pBundlesOnlyEWorld(): DomainProject {
     histories: eachInOwnSeries([
       history('p', [{
         year: 1000,
-        features: [withName(aggregate('p', ['e']), 'ピー'), withName(e.feature, 'イー')],
+        features: [withName(aggregate('p'), 'ピー'), withName(e.feature, 'イー')],
         vertices: e.vertices,
       }]),
     ], CAL),
@@ -3840,8 +3839,8 @@ describe('B399: 錨の削除の確定でも、その時点の上位領域の名�
     };
     const root = { ...buildEmptyProject(), histories: [
       timed('p', [
-        ...(mode === 'fallback' ? [] : [{ year: 2900, features: [withName(aggregate('p', ['b']), '旧名')], vertices: [] }]),
-        { year: 3000, features: [withName(aggregate('p', ['f']), '新名')], vertices: [] },
+        ...(mode === 'fallback' ? [] : [{ year: 2900, features: [withName(aggregate('p'), '旧名')], vertices: [] }]),
+        { year: 3000, features: [withName(aggregate('p'), '新名')], vertices: [] },
       ], mode === 'fallback' ? [{ start: at }] : [{ start: early }, { start: at }]),
       ...(mode === 'fallback' ? [] : [timed('b', [
         { year: 2900, features: [sibling.feature], vertices: sibling.vertices },
@@ -3877,8 +3876,8 @@ it.each([
     ...buildEmptyProject(),
     histories: [
       history('p', [
-        { year: 1000, end: 1500, features: [withName(aggregate('p', ['a']), '国 P')], vertices: [] },
-        ...(returns ? [{ year: 2000, features: [withName(aggregate('p', ['a']), '国 P')], vertices: [] }] : []),
+        { year: 1000, end: 1500, features: [withName(aggregate('p'), '国 P')], vertices: [] },
+        ...(returns ? [{ year: 2000, features: [withName(aggregate('p'), '国 P')], vertices: [] }] : []),
       ]),
       history('a', [
         { year: 1000, end: 1500, features: [child.feature], vertices: child.vertices },
@@ -3922,7 +3921,7 @@ describe('B58: 読み込みの構造修復だけで解けた重複の行を当�
     async (source) => {
       const a = leafTile('a', 0, 0, 8, 8, 'p');
       const b = leafTile('b', 20, 0, 8, 8, 'p');
-      const p = withName(aggregate('p', ['a', 'b']), '国 P');
+      const p = withName(aggregate('p'), '国 P');
       const owned = withName(a.feature, '州 A の正本');
       const guest = source === 'orphan' || source === 'drop-orphan' ? owned : withName(a.feature, '州 A の別版');
       const raw: DomainProject = {
@@ -3974,7 +3973,7 @@ describe('B58: 読み込みの構造修復だけで解けた重複の行を当�
         expect(child?.parentId).toBe(fid('p'));
         const parent = featureByIdAt(loaded, at, fid('p'));
         expect(parent?.kind).toBe('aggregate');
-        if (parent?.kind === 'aggregate') expect(parent.childIds).toEqual([fid('a'), fid('b')]);
+        expect(childIdsIn(recordedSliceAt(loaded.histories, at, CAL).features, fid('p'))).toEqual([fid('a'), fid('b')]);
       }
 
       await app.drop(loaded);
@@ -4106,7 +4105,7 @@ describe('B58: 前の修復で解けた重なりから地物を消さない', ()
       history('r', [{year:100, features:[r.feature], vertices:[...r.vertices,...b.vertices.slice(0,1)]}]),
       ...(live ? [history('q', [{year:150, features:[q.feature], vertices:q.vertices.slice(1)}])] : []),
       ...(scenario === 'placement' ? [
-        history('p', [{year:100, features:[aggregate('p',['c'])], vertices:[]},{year:125, features:[aggregate('p',['c']),withName(c.feature,'別の版')], vertices:c.vertices}]),
+        history('p', [{year:100, features:[aggregate('p')], vertices:[]},{year:125, features:[aggregate('p'),withName(c.feature,'別の版')], vertices:c.vertices}]),
         history('c', [{year:100, features:[withName(c.feature,'正本')], vertices:c.vertices}]),
       ] : []),
     ]};
@@ -4162,9 +4161,9 @@ describe('B381: 所属変更で最後の州が去った国を開き直す', () =
       ...buildEmptyProject(), histories: [
         history('p', [
           ...(support === 'earlier-leaf' ? [{ year: 900, features: [pastP.feature], vertices: pastP.vertices }] : []),
-          {year:1000, features:[aggregate('p',support==='earlier'?['u']:[])], vertices:[]},
-          {year:1100, ...(support === 'later-domain' ? { end: 1300 } : {}), features:[aggregate('p',['t'])], vertices:[]},
-          ...(support==='later'?[{year:1300, features:[aggregate('p',['t','u'])], vertices:[]}]:[]),
+          {year:1000, features:[aggregate('p')], vertices:[]},
+          {year:1100, ...(support === 'later-domain' ? { end: 1300 } : {}), features:[aggregate('p')], vertices:[]},
+          ...(support==='later'?[{year:1300, features:[aggregate('p')], vertices:[]}]:[]),
         ]),
         history('t', [{year:1100, ...(support === 'later-domain' ? { end: 1300 } : {}), features:[t.feature],vertices:t.vertices}]),
         history('q', [{year:hiddenYear === null ? 1000 : 900,features:[q.feature],vertices:q.vertices}]),
@@ -4178,7 +4177,7 @@ describe('B381: 所属変更で最後の州が去った国を開き直す', () =
         ...(support !== 'earlier' && support !== 'later' ? [] : [history('u',[support==='earlier'
           ? {year:1000,end:1100,features:[u.feature],vertices:u.vertices}
           : {year:1300,features:[u.feature],vertices:u.vertices}])]),
-        ...(support === 'unrelated-empty' ? [history('n', [{ year: 900, features: [aggregate('n', [])], vertices: [] }])] : []),
+        ...(support === 'unrelated-empty' ? [history('n', [{ year: 900, features: [aggregate('n')], vertices: [] }])] : []),
       ],
     };
     const capturedManifests: ReturnType<typeof serialize>[] = [];
@@ -4312,18 +4311,18 @@ describe('B374 audit nested effective existence', () => {
     const t = leafTile('t', 0, 0, 8, 8, 'p');
     const j = leafTile('j', 20, 0, 8, 8, 'q');
     const w = leafTile('w', 60, 0, 8, 8);
-    const p = (children: readonly string[]) => ({ ...aggregate('p', children), parentId: fid('q') });
-    const q = (children: readonly string[]) => withName(aggregate('q', children), '国 Q');
+    const p = () => ({ ...aggregate('p'), parentId: fid('q') });
+    const q = () => withName(aggregate('q'), '国 Q');
     const fixture: DomainProject = {...buildEmptyProject(), histories:[
       history('p',[
         { year: 1000, features: [], vertices: [] },
-        { year: 1100, features: [p(['t'])], vertices: [] },
-        { year: 1200, ...(kind === 'later-q' ? {end:1300} : {}), features: [p([])], vertices: [] },
+        { year: 1100, features: [p()], vertices: [] },
+        { year: 1200, ...(kind === 'later-q' ? {end:1300} : {}), features: [p()], vertices: [] },
       ]),
       history('q',[
-        ...(kind === 'safe-early' ? [{ year: 900, end: 1100, features: [q(['j'])], vertices: [] }] : []),
-        { year: 1100, features: [q(['p'])], vertices: [] },
-        ...(kind === 'later-q' ? [{ year: 1300, features: [q(['j'])], vertices: [] }] : []),
+        ...(kind === 'safe-early' ? [{ year: 900, end: 1100, features: [q()], vertices: [] }] : []),
+        { year: 1100, features: [q()], vertices: [] },
+        ...(kind === 'later-q' ? [{ year: 1300, features: [q()], vertices: [] }] : []),
       ]),
       history('t',[{year:1100,end:1200,features:[t.feature],vertices:t.vertices}]),
       ...(kind === 'xae' ? [] : [history('j',[{year:kind==='later-q'?1300:900,...(kind==='safe-early'?{end:1100}:{}),features:[j.feature],vertices:j.vertices}])]),
@@ -4885,9 +4884,9 @@ it('B355(5): 下位領域のない錨ではなく、地物が地図に戻る年�
   const f = leafTile('f', 40, 0, 8, 8, 'n');
   const app = await mount({ ...buildEmptyProject(), histories: [
     history('n', [
-      { year: 800, end: 1000, features: [aggregate('n', ['a'])], vertices: [] },
-      { year: 1500, features: [aggregate('n', ['d'])], vertices: [] },
-      { year: 2000, features: [aggregate('n', ['d', 'f'])], vertices: [] },
+      { year: 800, end: 1000, features: [aggregate('n')], vertices: [] },
+      { year: 1500, features: [aggregate('n')], vertices: [] },
+      { year: 2000, features: [aggregate('n')], vertices: [] },
     ]),
     history('a', [{ year: 800, end: 1000, features: [a.feature], vertices: a.vertices }]),
     history('d', [
@@ -5215,8 +5214,8 @@ describe('B385 第6便・結果の通知', () => {
 it('B245: 旧いFの錨に書かれた子を読み込みの揃えで移し、終了の板は2件を言う', async () => {
   const e=leafTile('e',0,0,10,10,'p'),c=leafTile('c',20,0,10,10,'p'),q=leafTile('q',40,0,10,10,'f');
   const root: DomainProject={...buildEmptyProject(),histories:[
-    history('f',[{year:1000,features:[withName(aggregate('f',['p','q']),'連合'),withName(e.feature,'イー'),withName(q.feature,'キュー')],vertices:[...e.vertices,...q.vertices]}]),
-    history('p',[{year:1000,features:[withName(aggregate('p',['e','c'],'f'),'ピー')],vertices:[]}]),
+    history('f',[{year:1000,features:[withName(aggregate('f'),'連合'),withName(e.feature,'イー'),withName(q.feature,'キュー')],vertices:[...e.vertices,...q.vertices]}]),
+    history('p',[{year:1000,features:[withName(aggregate('p','f'),'ピー')],vertices:[]}]),
     history('c',[{year:1000,features:[withName(c.feature,'シー')],vertices:c.vertices}]),
   ]};
   const app=await mount(root);

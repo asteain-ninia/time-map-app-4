@@ -58,8 +58,8 @@ const tileOf = (id: string, tile: Tile, starts = times, end: TimePoint | null = 
     start, i === starts.length - 1 ? end : null,
   )) },
 });
-const group = (id: string, children: readonly string[], parent?: string) =>
-  tileOf(id, { feature: aggregate(id, children, parent), vertices: [] });
+const group = (id: string, parent?: string) =>
+  tileOf(id, { feature: aggregate(id, parent), vertices: [] });
 
 /** 連合 U → 国 N → 州 P → 郡 C/E。U は直轄領 UD も持つ。
  * G/J は1000年には下位が居て、1200年には存在せず、1300年に戻る。記録は空の集約として残る。
@@ -80,10 +80,10 @@ function fixture(): DomainProject {
       createAnchorEntry(anchorOf('anchor-' + id + '-1', [named(tile.feature,id+'@1')],tile.vertices),y(1300),null),
     ]},
   });
-  const absent = (id: string, child: string): FeatureHistory => ({
+  const absent = (id: string): FeatureHistory => ({
     featureId: fid(id),
     series: { entries: [y(1000), y(1100), y(1300)].map((start,i) => createAnchorEntry(
-      anchorOf('anchor-'+id+'-'+i,[named(aggregate(id,i === 1 ? [] : [child],'U'),id+'@'+i)],[]),start,null,
+      anchorOf('anchor-'+id+'-'+i,[named(aggregate(id,'U'),id+'@'+i)],[]),start,null,
     )) },
   });
   const ringTile = (id: string, rings: readonly { name: string; points: readonly Point[]; hole?: string; parent?: string }[]): Tile => {
@@ -116,12 +116,12 @@ function fixture(): DomainProject {
   const datedC:FeatureHistory={...cHistory,series:{entries:cHistory.series.entries.map((e,i)=>i===0?createAnchorEntry(e.anchor,e.start,feb):e)}};
   const udHistory = tileOf('UD',ud);
   // 直轄領の名前は上位領域の名前と一緒に決まる形を材料にする。
-  const coalition = group('U',['N','UD','G','J']);
+  const coalition = group('U');
   const direct: FeatureHistory = {...udHistory,series:{entries:udHistory.series.entries.map((entry,i) =>
     createAnchorEntry(anchorOf('anchor-UD-'+i,[named(ud.feature,'U@'+i+' 直轄領')],ud.vertices),entry.start,entry.end))}};
   return {...buildEmptyProject(),histories:[
-    coalition,group('N',['P'],'U'),group('P',['C','E'],'N'),datedC,tileOf('E',e),direct,
-    absent('G','GL'),absent('J','JL'),gap('GL',gl),gap('JL',jl),h,tileOf('M1',m1),tileOf('M2',m2),
+    coalition,group('N','U'),group('P','N'),datedC,tileOf('E',e),direct,
+    absent('G'),absent('J'),gap('GL',gl),gap('JL',jl),h,tileOf('M1',m1),tileOf('M2',m2),
     tileOf('OB',ob,[y(1000)],y(1200)),
     {featureId:fid('OC'),series:{entries:[
       createAnchorEntry(anchorOf('anchor-OC-0',[named(oc.feature,'OC@0')],oc.vertices),y(1000),null),
@@ -136,8 +136,6 @@ const record = (p: DomainProject): Manifest => structuredClone(serialize(p));
 const row = (p: DomainProject,id: string) => p.histories.find(h => h.featureId === fid(id))!;
 const entry = (manifest: Manifest,id: string,anchor: string) =>
   manifest.histories.find(h => h.featureId === id)?.entries.find(e => e.anchor.id === anchor);
-const withoutChildren = (v: unknown): unknown => Array.isArray(v) ? v.map(withoutChildren) :
-  v !== null && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([k]) => k !== 'childIds').map(([k,x])=>[k,withoutChildren(x)])) : v;
 
 async function menu(app: AppBench,which: 'edit'|'file',command: keyof typeof MENU_ITEM_LABELS): Promise<void> {
   await app.click('menu-'+which);
@@ -357,7 +355,7 @@ async function operation(app: AppBench,op: Op,index:number): Promise<Outcome> {
  * 名前だけの写しと日だけの移動では、触れた項目と FR-58 の直前の終了だけを除いて同じ区域も照合する。
  * 形・所属・削除・U13 では、頂点追加や所属の繰り越しが許される（FR-55 の例外、原則3/4）ため断定しない。
  */
-function verifyAnchorScope(before: Manifest,after: Manifest,p: Proof,childOnly:(id:string)=>void): number {
+function verifyAnchorScope(before: Manifest,after: Manifest,p: Proof): number {
   const original=entry(before,p.id,p.anchor), next=entry(after,p.id,p.anchor);
   expect(original).toBeDefined();expect(next).toBeDefined();
   const expected=structuredClone(original!);
@@ -367,8 +365,7 @@ function verifyAnchorScope(before: Manifest,after: Manifest,p: Proof,childOnly:(
     if(expected.start.granularity!=='yearMonthDay') throw Error('月日付きの材料ではない');
     expected.start.day=p.day!;
   }
-  expect(withoutChildren(next), '選んだ錨の選んだ項目だけ').toEqual(withoutChildren(expected));
-  if(JSON.stringify(next)!==JSON.stringify(expected)) childOnly(p.id+'/'+p.anchor);
+  expect(next, '選んだ錨の選んだ項目だけ').toEqual(expected);
   let checked=0;
   const own=before.histories.find(h=>h.featureId===p.id)!;
   const i=own.entries.findIndex(e=>e.anchor.id===p.anchor);
@@ -386,8 +383,7 @@ function verifyAnchorScope(before: Manifest,after: Manifest,p: Proof,childOnly:(
           allowed.end=actual!.end;
         }
       }
-      expect(withoutChildren(actual), '未接触錨 '+h.featureId+'/'+e.anchor.id).toEqual(withoutChildren(allowed));
-      if(JSON.stringify(actual)!==JSON.stringify(allowed)) childOnly(h.featureId+'/'+e.anchor.id);
+      expect(actual, '未接触錨 '+h.featureId+'/'+e.anchor.id).toEqual(allowed);
       checked++;
     }
   }
@@ -442,7 +438,7 @@ async function runSequence(seed: number,ops: readonly Op[]){
   expect(record(root(app))).toEqual(record(base));
   expect(checkConsistency(root(app),cal).inconsistencies).toEqual([]);
   const known=new Map(base.histories.map(h=>[String(h.featureId),regionFor(h.featureId)]));
-  const done:Kind[]=[], childOnly:string[]=[];
+  const done:Kind[]=[];
   let noops=0,rounds=0,anchorChecks=0,noopRounds=0,dateRefusals=0;
   for(const [i,op] of ops.entries()){
     const before=record(root(app)), undoBefore=app.text('app-can-undo');
@@ -460,22 +456,19 @@ async function runSequence(seed: number,ops: readonly Op[]){
       expect(after).not.toEqual(before);
       done.push(op.kind);rounds+=result.rounds;
       expect(checkConsistency(root(app),cal).inconsistencies,'整合性').toEqual([]);
-      if(result.proof!==undefined&&result.rounds===0) anchorChecks+=verifyAnchorScope(before,after,result.proof,id=>childOnly.push(seed+':'+i+':'+id));
+      if(result.proof!==undefined&&result.rounds===0) anchorChecks+=verifyAnchorScope(before,after,result.proof);
       for(const h of after.histories) if(!known.has(h.featureId)){
         expect(['split','merge']).toContain(op.kind);known.set(h.featureId,result.region);
       }
       for(const h of before.histories){
         if(related(result.region,h.featureId,known)) continue;
         const current=after.histories.find(a=>a.featureId===h.featureId);
-        if(JSON.stringify(h)!==JSON.stringify(current)&&JSON.stringify(withoutChildren(h))===JSON.stringify(withoutChildren(current))){
-          childOnly.push(seed+':'+i+':'+h.featureId);continue;
-        }
         expect(current,'unrelated '+h.featureId).toEqual(h);
       }
       await roundTrip(app,zip,before,after);
     }catch(error){throw Error('seed='+seed+' step='+i+' '+JSON.stringify(op)+' done='+JSON.stringify(done)+': '+String(error),{cause:error});}
   }
-  return {done,attempted:ops.length,saves:zip.count,rounds,noops,noopRounds,dateRefusals,anchorChecks,childOnly};
+  return {done,attempted:ops.length,saves:zip.count,rounds,noops,noopRounds,dateRefusals,anchorChecks};
 }
 
 function sequence(seed:number):Op[]{

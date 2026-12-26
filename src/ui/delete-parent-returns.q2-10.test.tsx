@@ -43,7 +43,7 @@ function federation(): DomainProject {
   const b = leafTile('b', 10, 0, 10, 10, 'F', [a]);
   const x = leafTile('X', 100, 0, 10, 10);
   return project([
-    history('F', [{ year: 1000, features: [aggregate('F', ['a', 'b'])], vertices: [] }]),
+    history('F', [{ year: 1000, features: [aggregate('F')], vertices: [] }]),
     history('a', [{ year: 1000, features: [a.feature], vertices: a.vertices }]),
     history('b', [{ year: 1000, features: [b.feature], vertices: b.vertices }]),
     history('X', [{ year: 1000, features: [x.feature], vertices: x.vertices }]),
@@ -159,8 +159,8 @@ describe('全部の年からの削除の後に、終わらせた州の終了年�
     const a = leafTile('a', 0, 0, 10, 10, 'F');
     const b = leafTile('b', 10, 0, 10, 10, 'F', [a]);
     const root = project([
-      history('U', [{ year: 1000, features: [aggregate('U', ['F'])], vertices: [] }]),
-      history('F', [{ year: 1000, features: [aggregate('F', ['a', 'b'], 'U')], vertices: [] }]),
+      history('U', [{ year: 1000, features: [aggregate('U')], vertices: [] }]),
+      history('F', [{ year: 1000, features: [aggregate('F', 'U')], vertices: [] }]),
       history('a', [{ year: 1000, features: [a.feature], vertices: a.vertices }]),
       history('b', [{ year: 1000, features: [b.feature], vertices: b.vertices }]),
     ]);

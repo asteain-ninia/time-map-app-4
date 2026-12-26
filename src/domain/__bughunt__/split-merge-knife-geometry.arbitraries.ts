@@ -10,7 +10,7 @@
 //   - resulting multi-polygon is non-self-crossing + holes contained
 //     (isMultiPolygonValid),
 //   - no NaN / Infinity in any produced coordinate,
-//   - hierarchy forest validity (aggregate childIds == direct children set),
+//   - hierarchy forest validity (aggregate direct children per parentId),
 //   - anchor / period ordering (startYear <= endYear) preserved,
 //   - area preservation (split sides sum == whole filled area).
 //
@@ -40,7 +40,7 @@ import { createAggregateFeature, createLeafFeature, type LeafFeature } from '../
 import { asFeatureId, asRingId, asVertexId } from '../ids';
 import { createHoleRing, createShape, createTerritoryRing, isAlternationValid, type Ring } from '../ring';
 import { createVertex, createVertexStore, type Vertex, type VertexStore } from '../vertex';
-import { buildForest, directChildIds } from '../hierarchy/forest';
+import { buildForest } from '../hierarchy/forest';
 import { isMultiPolygonValid, type GeoMultiPolygon, union, isOk } from '../geometry/index';
 import { createOpenKnifeLine } from '../knife/knife-line';
 import { SPLIT_CHECK_STATUS, checkSplittable, executeSplit, smallestPieceIndex, type SplitSide } from '../knife/split-geometry';
@@ -59,7 +59,7 @@ import type { Feature } from '../feature';
 import { serialize, manifestToProject, type DomainProject, type FeatureHistory, type ProjectSettings, type BaseMapReference } from '../persistence/serialize';
 import { parseManifest, isParsed } from '../persistence/boundary';
 import { type AnchorSeries } from '../anchor-series';
-import { withParentId as withParentId21003, withAggregateChildIds } from '../feature';
+import { withParentId as withParentId21003 } from '../feature';
 import type { FeatureId } from '../ids';
 import { quantizeCoordinate as quantizeCoordinate31004 } from '../geometry/index';
 import { normalizeCoordinate as normalizeCoordinate31004 } from '../geo/index';
@@ -540,8 +540,8 @@ export const cmd1004Arb: fc.Arbitrary<Cmd1004> = fc.oneof(
 //
 //   (P3) parentCreate / parentExisting merge decisions — realizeParent's
 //        Create / Existing branches (~L445-462) are likewise untouched. A
-//        parentCreate merge must yield a NEW aggregate whose childIds contain
-//        the result leaf and whose forest direct-children == declared childIds.
+//        parentCreate merge must yield a NEW aggregate whose direct children contain
+//        the result leaf.
 //
 // Plus a fresh STATEFUL model whose SPLIT randomly chooses the inheritance side
 // and whose cut is HORIZONTAL or VERTICAL (a new cut orientation), with the full
@@ -765,9 +765,9 @@ export const anchorCmdArb: fc.Arbitrary<AnchorCmd> = fc.oneof(
 //        snapshot. No earlier stateful model carried aggregates, so this is the
 //        first time the forest invariant runs as the forest mutates.
 //
-//   (M5) parentExisting childIds-sync + persistence: a LeafOnly merge UNDER an
-//        existing aggregate must sync that aggregate's declared childIds to the
-//        result leaf (single source of truth = parentId) AND that non-empty childIds
+//   (M5) parentExisting + persistence: a LeafOnly merge UNDER an
+//        existing aggregate must make the result leaf that aggregate's direct child
+//        (single source of truth = parentId) AND the non-empty direct children
 //        must survive the REAL serialize → parseManifest boundary (the defect the
 //        round-2 report pinned made it round-trip as []). Exercised with the leaf
 //        world carried through worldToProject's real U14 path.
@@ -780,22 +780,8 @@ export const SEED_21003 = 21003;
 export const RUNS_21003 = 400;
 
 /**
- * Re-sync every aggregate's declared childIds to the parentId relation (single
- * source of truth = parentId), mirroring merge/proposal's resyncChildLists so
- * the forest-stateful model never leaves a manually-reparented aggregate desynced.
- */
-export function syncForestChildIds(features: readonly Feature[]): Feature[] {
-  const forest = buildForest(features);
-  return features.map((f) => {
-    if (f.kind !== 'aggregate') return f;
-    const desired = directChildIds(forest, f.id);
-    return withAggregateChildIds(f, desired);
-  });
-}
-
-/**
  * Build a DomainProject from a FULL feature list (leaves AND aggregates) so the
- * real U14 persistence path round-trips an aggregate's childIds verbatim. Every
+ * real U14 persistence path round-trips an aggregate's direct children verbatim. Every
  * feature gets a two-entry history whose anchor snapshot holds the WHOLE feature
  * set + store (the same convention as worldToProject, generalized past leaves).
  */
@@ -869,12 +855,6 @@ export function checkForestWorldInvariants(world: ForestWorld): void {
   for (const fe of world.features) {
     // Acyclic parent chain (no feature is its own ancestor).
     expect(walkToRoot(forest, fe.id).cyclic).toBe(false);
-    // 派生集約 = 子の和: every aggregate's declared childIds == its forest direct children.
-    if (fe.kind === 'aggregate') {
-      const declared = [...fe.childIds].sort();
-      const actual = [...directChildIds(forest, fe.id)].sort();
-      expect(declared).toEqual(actual);
-    }
     // Period ordering on every feature.
     expect(fe.attributes.startYear).toBeLessThanOrEqual(fe.attributes.endYear);
   }
@@ -906,7 +886,6 @@ export function checkForestWorldInvariants(world: ForestWorld): void {
       id: f.id,
       parentId: f.parentId,
       kind: f.kind,
-      childIds: f.kind === 'aggregate' ? f.childIds : undefined,
       shape: f.kind === 'leaf' ? f.shape : undefined,
     })),
     vertices: [...world.store.byId.values()],
@@ -950,12 +929,8 @@ export function forestSplit(world: ForestWorld, cmd: { leafPick: number; frac: n
   const inheritor = withLeafShape(leaf, proposal.inheritorShape);
   const nextFeatures = world.features.map((f) => (f.id === leaf.id ? inheritor : f));
   nextFeatures.push(proposal.newFeature);
-  // The new leaf inherits the original's parent, so the parent aggregate now has an
-  // extra direct child. The host (U13 applyProposal) re-syncs aggregate childIds to
-  // the parentId relation; mirror that here so the forest invariant stays exact.
-  const synced = syncForestChildIds(nextFeatures);
   const nextStore = createVertexStore([...world.store.byId.values(), ...proposal.vertices]);
-  return { features: synced, store: nextStore };
+  return { features: nextFeatures, store: nextStore };
 }
 
 /** Re-point a randomly picked feature to be a top-level root (parentId removed). */
@@ -965,9 +940,7 @@ export function forestReparentTop(world: ForestWorld, cmd: { pick: number }): Fo
   if (target.parentId === undefined) return world; // already top-level → no-op.
   const reparented = withParentId21003(target, undefined);
   const nextFeatures = world.features.map((f) => (f.id === target.id ? reparented : f));
-  // Re-sync aggregate childIds to the new parent relation (single source = parentId).
-  const synced = syncForestChildIds(nextFeatures);
-  return { features: synced, store: world.store };
+  return { features: nextFeatures, store: world.store };
 }
 
 /** Merge two leaves under a (possibly existing) aggregate, keeping the forest valid. */
@@ -1031,9 +1004,7 @@ export function initialForestWorld(): ForestWorld {
     rightHole: true,
   });
   const childLeaf = withParentId21003(feature, aggId) as LeafFeature;
-  const agg = createAggregateFeature(aggId, createBasicAttributes('rootA', 0, 100), COLOR, [
-    feature.id,
-  ]);
+  const agg = createAggregateFeature(aggId, createBasicAttributes('rootA', 0, 100), COLOR);
   return { features: [childLeaf, agg], store };
 }
 
@@ -1076,7 +1047,6 @@ export function featureWorldSnapshot(features: readonly Feature[], store: Vertex
       id: f.id,
       kind: f.kind,
       parentId: f.parentId,
-      childIds: f.kind === 'aggregate' ? f.childIds : undefined,
       shape: f.kind === 'leaf' ? f.shape : undefined,
       attributes: f.attributes,
     })),

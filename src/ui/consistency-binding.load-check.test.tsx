@@ -195,8 +195,8 @@ function citedAt(root: DomainRoot, owner: string, name: string, year: number): r
     return `${String(id)}@${String(c?.lon)},${String(c?.lat)}`;
   });
 }
-const aggregate = (id: string, children: readonly string[]) =>
-  createAggregateFeature(asFeatureId(id), createBasicAttributes(id, 0, 9999), COLOR, children.map(asFeatureId));
+const aggregate = (id: string) =>
+  createAggregateFeature(asFeatureId(id), createBasicAttributes(id, 0, 9999), COLOR);
 
 describe('継ぎ目をまたぐ面を遠いと読まない', () => {
   /** 1500 年から現れる、継ぎ目をまたぐ面。保存の座標では経度の幅が [-170, 170] に見える。 */
@@ -216,7 +216,7 @@ describe('継ぎ目をまたぐ面を遠いと読まない', () => {
 
   it('集約地物の移動でも同じ', () => {
     const root = project([
-      history('G', [{ year: 1000, features: [aggregate('G', ['A'])], vertices: [] }]),
+      history('G', [{ year: 1000, features: [aggregate('G')], vertices: [] }]),
       history('A', [{ year: 1000, features: [leaf('A', 4, 'G')], vertices: bodies('a', box(140, 142, 1, 3)) }]),
       history('B', [{ year: 1500, features: [leaf('B')], vertices: seamFace }]),
     ]);
@@ -288,7 +288,7 @@ describe('解決で共有した頂点の相手が、後の年で動く', () => {
 
   it('集約地物の移動でも同じ', () => {
     const root = project([
-      history('G', [{ year: 1000, features: [aggregate('G', ['A'])], vertices: [] }]),
+      history('G', [{ year: 1000, features: [aggregate('G')], vertices: [] }]),
       history('A', [{ year: 1000, features: [leaf('A', 4, 'G')], vertices: a() }]),
       history('B', [
         { year: 1500, features: [leaf('B')], vertices: b() },

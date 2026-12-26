@@ -2,8 +2,7 @@
 //
 // **何が壊れていたか。** 所属変更の確定は、移す地物と元・行き先の上位領域を確定の年の記録だけで
 // 書き換えていた（`applyPastEdit`）。移す地物の書き換えはその地物の **次の記録** の手前までしか
-// 効かないのに、行き先の上位領域の子の並びはその先も残るので、次の記録の年から「親は元のまま／
-// 行き先の一覧には載っている」と食い違い、保存の前の確認と開き直しの検査が止めていた。実データでは
+// 効かないので、次の記録の年から元の上位領域の下へ戻っていた。実データでは
 // 「この国は 3400 年に滅びる」と先に決めてから、その前の年の割譲・自治化を足していく、ごく普通の
 // 順で起きる（3400 年の「終わったことにする」で、州は 3400 年から最上位の記録を持つ）。
 //
@@ -37,8 +36,8 @@
 //     互いを上位領域にする輪ができる（提案の段の循環の検査は確定の年しか見ない）。記録の始まりの年
 //     だけでなく、その記録が効いている間のどの年でも見る。
 //
-// **確定の年の記録が効いている間に行き先が移す地物の下へ入るなら、止める所が無い**（孫の出入りでは移す地物の歴史の錨は
-// 割れない）。その最初の年を計画に持たせ（{@link ParentCarryPlan.cycleAt}）、確定は年と名前を言って断る
+// **確定の年の記録が効いていて引き継ぎが届く間に行き先が移す地物の下へ入るなら、止める所が無い**（下位領域の出入りでは
+// 移す地物の歴史の錨は増えない）。その最初の年を計画に持たせ（{@link ParentCarryPlan.cycleAt}）、確定は年と名前を言って断る
 // （`parent-cycle-refusal.ts`）。
 //
 // **行き先が末端か集約地物かでは止めない。** 行き先が確定の年に形を持つ末端（FR-37 の直轄領を生む形。州を持たない
@@ -49,8 +48,7 @@
 // 2026-11-22「具体的な例で使いやすい方を確かめて決める」。例は
 // `editing/apply-proposal.later-records.test.ts` の「行き先が形を持つ末端」）。
 //
-// 止まった先は記録どおり。行き先の子の並びは確定の側（`applyAffiliationProposal`）が、各年の
-// 実際の所属に揃える。押す前の板の予告（`ui/reparent`）と確定は、同じ {@link planParentCarry} を
+// 止まった先は記録どおり。押す前の板の予告（`ui/reparent`）と確定は、同じ {@link planParentCarry} を
 // 確定の前の記録に当てて数える（教訓 5.26 / 5.29: 予告と確定で別の数え方を作らない）。
 //
 // 純粋（I/O・時計・乱数なし）。時刻の比べは `compare` 1 本（教訓 5.16）。
@@ -159,7 +157,8 @@ export interface ParentCarryPlan {
   /** 引き継ぎが止まる記録の始まり（そこから先は記録どおり）。止まらなければ null。 */
   readonly stopsAt: TimePoint | null;
   /**
-   * 確定の年に効いている記録が続く間に、行き先（新しく作る上位領域なら、その置き場）が移す地物の下に居る最初の年。
+   * 確定の年に効いている記録が続く間（引き継ぎが {@link stopsAt} で止まるなら、その手前まで）に、行き先（新しく作る
+   * 上位領域なら、その置き場）が移す地物の下に居る最初の年。
    * 無ければ null。あれば、移すと互いを上位領域にする記録になるので確定しない（先頭の注記）。
    */
   readonly cycleAt: TimePoint | null;
@@ -495,7 +494,7 @@ export function planParentCarry(
       ? null
       : (dissolvedStayIn(existence, destinationId, at)?.stopsAt ?? null);
   /**
-   * `entries[i]` が効いている間（`from` から後）に、行き先が `targetId` の下に居る最初の年。居なければ null。下位領域を
+   * `entries[i]` が効いている間（`from` から後。`stopsAt` を渡せばその手前まで）に、行き先が `targetId` の下に居る最初の年。居なければ null。下位領域を
    * 持てるのは集約地物だけなので、その記録で移す地物が集約地物のときだけ調べる（普通の州の記録では何も走らない）。
    */
   const destinationUnderTarget = (
@@ -503,13 +502,15 @@ export function planParentCarry(
     entries: readonly AnchorEntry[],
     i: number,
     from: TimePoint,
+    stopsAt: TimePoint | null = null,
   ): TimePoint | null => {
     if (destinationId === undefined) return null;
     const entry = entries[i]!;
     const selfHere = entry.anchor.snapshot.features.find((f) => f.id === targetId);
     if (selfHere?.kind !== FEATURE_KIND.Aggregate) return null;
     const end = effectiveEnd(entries, i, calendar);
-    return firstTimeUnder(histories, destinationId, targetId, from, end, calendar, undefined, existence);
+    const until = stopsAt !== null && (end === null || compare(stopsAt, end, calendar) < 0) ? stopsAt : end;
+    return firstTimeUnder(histories, destinationId, targetId, from, until, calendar, undefined, existence);
   };
 
   const plans: ParentCarryPlan[] = [];
@@ -602,7 +603,7 @@ export function planParentCarry(
       presence,
       calendar,
     );
-    const cycleAt = destinationUnderTarget(targetId, entries, index, at);
+    const cycleAt = destinationUnderTarget(targetId, entries, index, at, effectiveStopsAt);
     plans.push({
       targetId,
       oldParentId,

@@ -63,6 +63,8 @@ import { mergeDirectDomainPreview } from './merge-direct-domain-notice';
 import { useMergeTool } from './useMergeTool';
 import { directDomainPreviewLine } from '../reparent/DirectDomainNameField';
 import { defaultDirectDomainName } from '../../domain/promotion/direct-domain';
+import { childIdsIn } from '../../domain/hierarchy/fixtures-existence';
+import { recordedSliceAt } from '../../domain/hierarchy/existence';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -111,8 +113,8 @@ function rawParentAt(root: DomainProject, year: number, id: string): string | un
 }
 
 function childIdsAt(root: DomainProject, year: number, id: string): string[] {
-  const f = at(root, year, id);
-  return f?.kind === 'aggregate' ? f.childIds.map(String).sort() : [];
+  if (at(root, year, id)?.kind !== 'aggregate') return [];
+  return childIdsIn(recordedSliceAt(root.histories, Y(year), calendar).features, fid(id)).map(String).sort();
 }
 
 /** その年に `parentId` の下に居る直轄領の id。 */
@@ -448,7 +450,7 @@ describe('形 5: P が既に別の上位領域 Q の下位領域（入れ子に�
     const pq = leafTile('P', 40, 0, 20, 20, 'Q');
     const sq = leafTile('S', 60, 0, 10, 20, 'Q', [pq]);
     const after = placeAndCompare(hist('P', [[0, null, [pq.feature], pq.vertices]]), [
-      hist('Q', [[0, null, [aggregate('Q', ['P', 'S'])], []]]),
+      hist('Q', [[0, null, [aggregate('Q')], []]]),
       hist('S', [[0, null, [sq.feature], sq.vertices]]),
     ]);
     expect(parentAt(after, 3000, 'P')).toBe('Q');
@@ -553,7 +555,7 @@ describe('形 6: 混在の結合（集約地物と末端地物）で、置き場
   it('国 N（州 n1・n2）と末端地物 A を合体して K の下に置く → 結果地物は集約地物、K は集約地物と直轄領', () => {
     const aLeaf = leafTile('A', 20, 0, 10, 10, undefined, [n2]);
     const before = project([
-      hist('N', [[0, null, [aggregate('N', ['n1', 'n2'])], []]]),
+      hist('N', [[0, null, [aggregate('N')], []]]),
       hist('n1', [[0, null, [n1.feature], n1.vertices]]),
       hist('n2', [[0, null, [n2.feature], n2.vertices]]),
       hist('A', [[0, null, [aLeaf.feature], aLeaf.vertices]]),
@@ -579,7 +581,7 @@ describe('形 6 の続き: 結果地物（集約地物）の下位領域が後�
     const ends = (tile: ReturnType<typeof leafTile>, id: string): FeatureHistory => hist(id, [[0, 3400, [tile.feature], tile.vertices]]);
     const aLeaf = leafTile('A', 20, 0, 10, 10, undefined, [n2]);
     const before = project([
-      hist('N', [[0, 3400, [aggregate('N', ['n1', 'n2'])], []]]),
+      hist('N', [[0, 3400, [aggregate('N')], []]]),
       ends(n1, 'n1'),
       ends(n2, 'n2'),
       ends(aLeaf, 'A'),
@@ -658,12 +660,12 @@ describe('結果地物に終わりがある（B77。結合の主体が全部あ�
 describe('形 7: 結合で消える地物に後の年の錨があり（B218）、置き場に末端地物を選ぶ', () => {
   /** 国 N（州 n1・n2）が 3500 年からの錨（名前を変えた）を持つ。`nEnd` を渡すと、N はその年に一度終わる（3500 年まで時間的飛び地）。 */
   function nWithLater(nEnd: number | null = null): DomainProject {
-    const nAgg = aggregate('N', ['n1', 'n2']);
+    const nAgg = aggregate('N');
     return project([
       hist('N', [[0, nEnd, [nAgg], []], [3500, null, [{ ...nAgg, attributes: { ...nAgg.attributes, name: '後の N' } }], []]]),
       hist('n1', [[0, null, [n1.feature], n1.vertices]]),
       hist('n2', [[0, null, [n2.feature], n2.vertices]]),
-      hist('R', [[0, null, [aggregate('R', ['s1'])], []]]),
+      hist('R', [[0, null, [aggregate('R')], []]]),
       hist('s1', [[0, null, [s1.feature], s1.vertices]]),
       hist('K', [[0, null, [k.feature], k.vertices]]),
     ]);
@@ -699,7 +701,7 @@ describe('形 7: 結合で消える地物に後の年の錨があり（B218）�
 
   it('N も R も 3300 年に一度終わり 3500 年に戻る: 結果地物は 3300 年に終わり、K はその年から元の末端地物に戻る', () => {
     const base0 = nWithLater(3300);
-    const rAgg = aggregate('R', ['s1']);
+    const rAgg = aggregate('R');
     const before = project([
       ...base0.histories.filter((h) => String(h.featureId) !== 'R'),
       hist('R', [[0, 3300, [rAgg], []], [3500, null, [{ ...rAgg, attributes: { ...rAgg.attributes, name: '後の R' } }], []]]),
@@ -723,7 +725,7 @@ describe('予告と直轄領の名前: 合体のダイアログは、所属変�
 
   /** P は 1000〜2500 年に集約地物（直轄領 D「王領」だけ）、2500 年から形を持つ末端。A・B は最上位。 */
   function pWithOldDirectDomain(): DomainProject {
-    const pAgg = aggregate('P', ['D']);
+    const pAgg = aggregate('P');
     const d = leafTile('D', 40, 0, 20, 20, 'P');
     const dFeature = createLeafFeature(
       fid('D'),

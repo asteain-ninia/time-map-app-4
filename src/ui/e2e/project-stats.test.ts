@@ -65,7 +65,6 @@ function sampleProject(): DomainProject {
     asFeatureId('parent'),
     createBasicAttributes('デーレ共和国', 0, 9999),
     color,
-    [asFeatureId('child-a'), asFeatureId('child-b')],
   );
   const point = createPointFeature(
     asFeatureId('point'),

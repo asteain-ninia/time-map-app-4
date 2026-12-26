@@ -273,14 +273,12 @@ test.describe('#2 帳簿のために割られた記録のせいで、終わら�
 });
 
 test.describe('自動保存 — 年をまたぐ食い違いを聞かずに書いたファイルも、開き直しの既定の修復で記録が消えない', () => {
-  test('下位領域がまだ居ない年のある連邦を自動保存で書き、開き直して既定の修復を当てても、連邦と州の所属が残る', async () => {
+  test('1 枚の面のまま下位領域を持つ年のある連邦を自動保存で書き、開き直して既定の修復を当てても、連邦と州の所属が残る', async () => {
     await withSavePath(async ({ app, page }, savePath) => {
-      // 900〜1000 年は、下位領域の一覧に載る州がまだ居ない連邦（年をまたぐ食い違い）。合成データで直接載せる。
-      // 連邦の開始年を前へ動かすだけでは、延ばした期間が末端地物になるので作れない（B74。`b74-leaf-period.spec.ts`）。
-      // 同じ地物が末端地物として居た年へ集約地物の歴史の錨を広げる編集も断る（B74 の直し残し 6-d）ので、画面の編集では
-      // 作れない（画面でまだ作れる下位領域を持つ末端地物（B252）は別の形で、保存の前の確認が聞かない。B256）。
+      // 900〜1000 年は、1 枚の面のまま下位領域を持つ連邦。画面の編集では、確定が集約地物と直轄領に作り替えるので
+      // 作れない。合成データで直接載せる。
       // いったん手で保存する（保存の前の板で「このまま保存する」を選ぶ。名前を付けて保存を通るので、自動保存が動ける）。
-      await loadSyntheticNested(page, 3, [1000], { parentStartsAt: 900 });
+      await loadSyntheticNested(page, 3, [1000], { leafParentFrom: 900 });
       await enterEditMode(page);
       await jumpToYear(page, 1000);
       await blurToLedger(page);
@@ -301,7 +299,7 @@ test.describe('自動保存 — 年をまたぐ食い違いを聞かずに書い
       await expect.poll(() => statSync(savePath).mtimeMs, { timeout: 20_000 }).toBeGreaterThan(firstWrite);
       await expect(page.getByTestId('pre-save-dialog')).toHaveCount(0);
 
-      // 開き直し → 既定の修復（子の居ない区間だけ連邦を無くす）→ 1000 年からの連邦と所属は残る。
+      // 開き直し → 既定の修復（1 枚の面を、下位領域を集約する地物にする）→ 1000 年からの連邦と所属は残る。
       // 直す前の既定は「読み込みから除外」で、連邦が全部の年から消えていた（再検証 #1 の 3）。
       expect(await reopenWithDefaultRepairs(page, savePath)).toBe('loaded');
       await enterEditMode(page);

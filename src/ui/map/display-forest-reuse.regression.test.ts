@@ -82,7 +82,7 @@ function largeMaterial() {
     ...[...vertical(x, y)].reverse().slice(0, -1),
   ], parent);
   const children = Array.from({ length: 63 }, (_, i) => tile(i % 9, Math.floor(i / 9), `child-${i}`, 'P'));
-  const aggregate = createAggregateFeature(fid('P'), createBasicAttributes('P', 1000, 3000), color, children.map((p) => p.feature.id));
+  const aggregate = createAggregateFeature(fid('P'), createBasicAttributes('P', 1000, 3000), color);
   const adjacent = tile(-1, 0, 'M');
   const unrelated = Array.from({ length: 710 }, (_, i) => leaf(`far-${i}`,
     Array.from({ length: 64 }, (_, j) => {

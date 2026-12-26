@@ -61,12 +61,12 @@ function faces(
   };
 }
 
-const country = (id: string, children: readonly string[]): FeatureHistory => ({
+const country = (id: string): FeatureHistory => ({
   featureId: asFeatureId(id),
   series: {
     entries: [createAnchorEntry(
       createAnchor(asAnchorId(`${id}-1000`), createAnchorSnapshot(
-        [createAggregateFeature(asFeatureId(id), createBasicAttributes(id, 0, 9999), COLOR, children.map((c) => asFeatureId(c)))],
+        [createAggregateFeature(asFeatureId(id), createBasicAttributes(id, 0, 9999), COLOR)],
         createVertexStore([]),
       )),
       timePointYear(1000),
@@ -151,7 +151,7 @@ describe('残す側の地物が、同じ回の先の削りで、より新しい�
   // 削ると、K1 は K2 の頂点 vm を引く。vm は、K2 が引かなくなった後の 1800 年に、ゼットの記録で別の点へ動く。K1 は
   // それに付いて行き、1800 年からは X の土地の一部を覆わない。X を削る組の重なりは、1800 年には変わらない。
   const root = rootOf(
-    country('Q', ['K2', 'X']),
+    country('Q'),
     faces('K1', [[1000, [[0, 0], [24, 0], [24, 20], [14, 20], [14, 5, 'b'], [10, 5, 'a'], [10, 20], [0, 20]]]]),
     faces('K2', [
       [1000, [[10, 5, 'a'], [14, 5, 'b'], [14, 8, 'vm'], [14, 10, 'p'], [14, 12, 'r'], [10, 12]]],
@@ -248,8 +248,8 @@ describe('合わせて覆って存在を切った後の、直轄領との境（B
   // 合わせて X を覆い、北の辺が D の南の辺と重なる。X だけが引いていた D の角 c は K1 の辺、g は K2 の辺の途中に乗る。
   const D: readonly Corner[] = [[0, 10], [5, 10, 'c'], [25, 10, 'g'], [30, 10], [30, 20], [0, 20]];
   const worldOf = (domainYears: readonly number[]): DomainRoot => rootOf(
-    country('P', ['X', 'D']),
-    country('Q', ['K1', 'K2']),
+    country('P'),
+    country('Q'),
     faces('X', [[1000, [[5, 2], [25, 2], [25, 10, 'g'], [5, 10, 'c']]]], 'P'),
     faces('D', domainYears.map((year) => [year, D] as const), 'P', true),
     faces('K1', [[1000, [[0, -10], [15, -10, 'm'], [15, 0, 'n'], [0, 0]]]], 'Q'),
@@ -316,7 +316,7 @@ describe('残す側が合わせて全部覆い続ける形を、種から作る�
     const X: Corner[] = [[west, 40 + south], [east, 40 + south], [east, 50, 'g'], [west, 50, 'c']];
     const D: Corner[] = [[0, 50], [west, 50, 'c'], [east, 50, 'g'], [30, 50], [30, 60], [0, 60]];
     const root = rootOf(
-      country('P', ['X', 'D']),
+      country('P'),
       ...ids.map((id) => faces(id, records.get(id)!)),
       faces('X', [[1000, X]], 'P'),
       faces('D', next() < 0.5 ? [[1000, D]] : [[1000, D], [1500, D]], 'P', true),

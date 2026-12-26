@@ -338,7 +338,6 @@ function hierarchyShiftOverTimeProject(): DomainProject {
     aggId,
     createBasicAttributes('連合', 0, 100),
     TEST_COLOR,
-    [c.feature.id],
   );
   const verts = createVertexStore(c.vertices);
   const anchorTop = createAnchor(
@@ -383,7 +382,6 @@ function parentedRoot(): DomainProject {
     aggId,
     createBasicAttributes('連合', 0, 100),
     TEST_COLOR,
-    [c.feature.id],
   );
   return {
     histories: [
@@ -409,7 +407,6 @@ function sharedVertexProject(): DomainProject {
     aggId,
     createBasicAttributes('連合D', 0, 100),
     TEST_COLOR,
-    [d.feature.id],
   );
   const e0 = createVertex(asVertexId('leaf-e-0'), createCoordinate(30, 0));
   const e1 = createVertex(asVertexId('leaf-e-1'), createCoordinate(30, 10));

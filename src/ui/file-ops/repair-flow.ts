@@ -54,7 +54,6 @@ import {
   INCONSISTENCY_LABEL_TEXT,
   REPAIR_DETAIL_TEXT,
   REPAIR_FLOW_TEXT,
-  REPAIR_OPTION_OVERRIDE_TEXT,
   REPAIR_OPTION_TEXT,
 } from './strings';
 
@@ -234,7 +233,6 @@ const DETAIL_TEXT: Readonly<Record<string, string>> = {
   'top-level-mismatch': REPAIR_DETAIL_TEXT.topLevelMismatch,
   cycle: REPAIR_DETAIL_TEXT.cycle,
   'dangling-parent': REPAIR_DETAIL_TEXT.danglingParent,
-  'child-parent-mismatch': REPAIR_DETAIL_TEXT.childParentMismatch,
   [HIERARCHY_DETAIL_POINT_LINE_PARENT]: REPAIR_DETAIL_TEXT.pointLineParent,
   [NEVER_EXISTS_DETAIL.DirectDomain]: REPAIR_DETAIL_TEXT.directDomainNeverExists,
   'duplicate-id': REPAIR_DETAIL_TEXT.duplicateId,
@@ -254,12 +252,8 @@ const DETAIL_TEXT: Readonly<Record<string, string>> = {
 };
 
 /**
- * 修復方法の **画面の文**（増分 8D / N-22）。ふだんは U14 の文（`option.label`）をそのまま
- * 使う。**内部の項目名（`childIds` / `parentId`）を含む文だけを画面側で言い換える**。
- *
- * 全部の方法の写像を UI に持たない（`Record<RepairOptionId, string>` にしない）のは、
- * 修復方法の一覧が U14 の側で増えたり並び替わったりしても、画面が型で壊れないようにする
- * ため ―― 言い換えが要るものだけを部分的に持つ。
+ * 修復方法の **画面の文**（増分 8D / N-22）。ふだんは U14 の文（`option.label`）をそのまま使い、対象の名前や件数を
+ * 言う方法だけを画面側で組み立てる。
  */
 export function repairOptionText(
   option: RepairOption,
@@ -286,15 +280,11 @@ export function repairOptionText(
       return REPAIR_OPTION_TEXT.dropOverlapTarget(repairTargetLabel(info, sameName));
     }
   }
-  return REPAIR_OPTION_TEXT_OVERRIDES[option.id] ?? option.label;
+  return option.label;
 }
 
 /** 件数つきの方法の文（{@link repairOptionText}）。 */
 export { REPAIR_OPTION_TEXT };
-
-const REPAIR_OPTION_TEXT_OVERRIDES: Partial<Record<RepairOptionId, string>> = {
-  [REPAIR_OPTION.ReconcileChildIds]: REPAIR_OPTION_OVERRIDE_TEXT.reconcileChildIds,
-};
 
 /**
  * どの行も **最初の方法を選んだ状態**から始める（増分 8D / 設計書 §E.1 の V14 の手順 (b)）。

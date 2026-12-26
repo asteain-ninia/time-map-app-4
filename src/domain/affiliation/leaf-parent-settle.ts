@@ -39,19 +39,18 @@ import {
   FEATURE_KIND,
   pruneVertexStore,
   type LeafFeature,
+  toShapelessAggregate,
 } from '../feature';
 import { idToString, type FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import { directDomainToReuse, splitHistoryAt, tryMaterializeDirectDomainOverTime } from '../promotion/materialize-over-time';
 import { featureDisplayNameIn, featureRecordAtIn } from '../editing/containing-history';
-import { promoteFeature } from '../promotion/promote';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 
 import { anchorRecordKey } from './absorb-repeated-anchors';
 import { directDomainIntervalsOf } from './direct-domain-records';
-import { syncAggregateChildIds } from './interval-edit';
 import {
   boundariesOf,
   changedHistories,
@@ -218,8 +217,7 @@ function newlyLeafWithChildren(
 }
 
 /**
- * 上位領域 `parentId` の、区間 `kept` の中の末端地物の記録を、集約地物の記録にする（区間の端で割る）。下位領域の一覧は、
- * 年ごとの実際の所属に揃える（`syncAggregateChildIds`。下位領域の出入りする年で割る）。直轄領の記録はそのまま使う。
+ * 上位領域 `parentId` の、区間 `kept` の中の末端地物の記録を、集約地物の記録にする（区間の端で割る）。直轄領の記録はそのまま使う。
  *
  * 上位領域の、集約地物に変わった年の歴史の錨を削除する・その開始年を後ろへ動かすと、前の末端地物の記録が、直轄領が記録を
  * 持つ年を覆う。その年の直轄領は、上位領域が集約地物になったときに作られ、その後に利用者が形を直していることもある（隣の
@@ -244,7 +242,7 @@ function promoteParentWithin(
     const self = entry.anchor.snapshot.features.find((f): f is LeafFeature => f.id === parentId && f.kind === FEATURE_KIND.Leaf);
     if (self === undefined || !insideAny(entry.start, kept, calendar)) return entry;
     changed = true;
-    const features = entry.anchor.snapshot.features.map((f) => (f.id === parentId ? promoteFeature(self, []) : f));
+    const features = entry.anchor.snapshot.features.map((f) => (f.id === parentId ? toShapelessAggregate(self) : f));
     return {
       anchor: createAnchor(entry.anchor.id, createAnchorSnapshot(features, pruneVertexStore(entry.anchor.snapshot.vertices, features))),
       start: entry.start,
@@ -252,8 +250,7 @@ function promoteParentWithin(
     };
   });
   if (!changed) return histories;
-  const next = histories.map((h, i) => (i === index ? { featureId: parentId, series: { entries } } : h));
-  return syncAggregateChildIds(next, [parentId], calendar);
+  return histories.map((h, i) => (i === index ? { featureId: parentId, series: { entries } } : h));
 }
 
 /**

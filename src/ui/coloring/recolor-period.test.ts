@@ -108,7 +108,7 @@ describe('色が効く期間に隣り合う面の色も避ける', () => {
 
   it('別の階層の面（上位領域が違う面）は、途中から始まっても避けない。上位領域が存在しない期間は同じ階層として避ける', () => {
     const country = createAggregateFeature(
-      asFeatureId('P'), createBasicAttributes('P', 0, 0), createColorInfo(false, RED, RED, '#0d0d0d'), [asFeatureId('N')],
+      asFeatureId('P'), createBasicAttributes('P', 0, 0), createColorInfo(false, RED, RED, '#0d0d0d'),
     );
     const child = hist([300, null, leaf('N', EAST_RING, BLUE, true, 'P')]);
     const inCountry = project([hist([300, null, country]), child]);
