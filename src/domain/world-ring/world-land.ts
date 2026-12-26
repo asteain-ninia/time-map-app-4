@@ -13,6 +13,7 @@ import { anchorLonToRef, LONGITUDE_PERIOD } from '../geo/seam';
 import { BOOLEAN_OP, difference, intersection, isOk, settledDifference, settledIntersection } from '../geometry/boolean-ops';
 import { toCell } from '../geometry/quantize';
 import { EMPTY_MULTI_POLYGON, type GeoMultiPolygon } from '../geometry/types';
+import { ringHasOneCellWidth } from '../knife/closed-split-width';
 import { areasMatchWithinRounding, isRoundingSliver, netLonLatArea } from '../promotion/subtract-across-seam';
 import type { Shape } from '../ring';
 import { createVertexStore, type Vertex } from '../vertex';
@@ -49,6 +50,10 @@ export function isCalculable(area: WorldArea): boolean {
 }
 /** 1 つの面を多くの相手と比べるので、面ごとに覚える。 */
 const calculable = new WeakMap<WorldArea, boolean>();
+
+/** 幅が 1 目盛り以上ある片があるか。一周する外周を持つ片は、幅を調べずにあるとする。 */
+export const hasOneCellWidth = (area: WorldArea): boolean =>
+  area.some(({ outer }) => outer.kind === WORLD_RING_KIND.Circling || ringHasOneCellWidth(developedRing(outer)));
 
 /** 平らな多角形の面を、計算の面に直す。 */
 export const worldAreaOfPlanar = (shape: GeoMultiPolygon): WorldArea =>
@@ -123,7 +128,7 @@ export type WorldSubtraction =
 
 /**
  * `subject` から `clip` を引く。`clip` の片どうしは、重なっていても接していてもよい。引けたことは、面 = 残り + 共通部分 で確かめる。残りが座標の丸めだけでできる細い片のときは、残りなしと
- * する（目盛りの上で潰れて輪にならない）。
+ * する（目盛りの上で潰れて輪にならないか、幅が 1 目盛りに満たない）。
  */
 export const subtractWorldLand = (subject: WorldArea, clip: WorldArea): WorldSubtraction =>
   finishProcessSteps(subtractWorldLandSteps(subject, clip));
@@ -141,7 +146,9 @@ export function* subtractWorldLandSteps(subject: WorldArea, clip: WorldArea): Ge
   const margin = worldPerimeter(subject) + worldPerimeter(clip);
   const sum = worldAreaDeg2(rest.area) + common;
   if (!areasMatchWithinRounding(worldAreaDeg2(whole.area), sum, margin)) return { kind: 'rejected' };
-  return rest.area.length === 0 ? { kind: 'empty' } : { kind: 'ok', area: rest.area };
+  if (rest.area.length === 0) return { kind: 'empty' };
+  // 普通の面の引き算（`subtractAcrossSeam`）と同じ決まり（B921）。
+  return !hasOneCellWidth(rest.area) && hasOneCellWidth(subject) ? { kind: 'empty' } : { kind: 'ok', area: rest.area };
 }
 
 /** 面ごとの緯度の範囲の控え。1 つの面を、多くの相手と比べる。 */
