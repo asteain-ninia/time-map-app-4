@@ -1494,7 +1494,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
           }
         >
           {editPlan.kind === EDIT_PLAN_KIND.NewAnchor
-            ? EDIT_PLAN_STRINGS.noChangeNoteWithCreateAnchor(formatTimePoint(currentTime), formatThisTime(currentTime))
+            ? EDIT_PLAN_STRINGS.noChangeNoteCreatable
             : EDIT_PLAN_STRINGS.noChangeNote}
         </p>
       )}

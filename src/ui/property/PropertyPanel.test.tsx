@@ -2060,7 +2060,8 @@ describe('PropertyPanel — 保存の効く範囲を押す前に見せる（A1 /
     renderCarry(1000);
     expect(screen.getByTestId('save-button')).toBeDisabled();
     expect(screen.getByTestId('save-no-change-note')).toHaveTextContent('値が変更されていません');
-    expect(screen.getByTestId('save-no-change-note')).toHaveTextContent('1000年に錨を作成');
+    expect(screen.getByTestId('save-no-change-note')).toHaveTextContent('錨だけは作成できます。');
+    expect(screen.getByTestId('save-no-change-note').title).toContain('1000年に錨を作成');
   });
 
   it('値を変えていないだけの知らせは、誤りの赤い段落（save-reason）にしない（B597）', () => {
@@ -2072,7 +2073,7 @@ describe('PropertyPanel — 保存の効く範囲を押す前に見せる（A1 /
     renderCarry(2000);
     expect(screen.getByTestId('save-button')).toBeDisabled();
     expect(screen.getByTestId('save-no-change-note')).toHaveTextContent('値が変更されていません。');
-    expect(screen.getByTestId('save-no-change-note')).not.toHaveTextContent('錨を作成');
+    expect(screen.getByTestId('save-no-change-note')).not.toHaveTextContent('作成');
   });
 });
 

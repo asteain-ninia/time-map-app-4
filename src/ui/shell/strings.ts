@@ -623,7 +623,7 @@ export const DISPLAY_CONTROL_STRINGS = {
    * the 上部バー's occupied width cannot depend on the selection (a selection-driven
    * re-wrap of the menu-bar row used to shift the whole map cell 28px).
    */
-  focusNoTargetLabel: '地物を選択すると使用できます',
+  focusNoTargetLabel: '地物の選択が必要です',
   /** Title/hint for the disabled 深掘り button (why it is disabled). */
   focusNoTargetHint: '地物を選択すると、その上位領域と下位領域だけを別の深さで表示できます',
   /** 選んだ地物が、いま見ている年に存在しないとき（名前の代わりに言う。1-9）。 */

@@ -64,6 +64,8 @@ export const EDIT_PLAN_STRINGS = {
   effectRangeUntil: (year: string): string => `この状態は${year}まで続きます。`,
   /** 値が変わっていないのに保存を押させない（A6 / GPT#6）。 */
   noChangeNote: '値が変更されていません。',
+  /** 値を変えていなくても、すぐ下の［○年に錨を作成］は押せるときの文。1 行に収まる長さにする。全文は次の項目が title で言う（B779）。 */
+  noChangeNoteCreatable: '値が変更されていません。錨だけは作成できます。',
   noChangeNoteWithCreateAnchor: (year: string, thisTime: string): string =>
     `値が変更されていません。${thisTime}に歴史の錨だけを作成する場合は、［${year}に錨を作成］を押してください。`,
 } as const;
