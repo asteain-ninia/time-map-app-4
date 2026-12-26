@@ -27,6 +27,7 @@ import { POLE_SIDE, RING_KIND, type Ring } from '../../src/domain/ring';
 import { timePointYear } from '../../src/domain/time/time-point';
 import { ADD_STRINGS } from '../../src/ui/add/strings';
 import { GUIDE_STRINGS } from '../../src/ui/conflict/strings';
+import { LEDGER_STRINGS } from '../../src/ui/discovery/strings';
 import { verticesAt } from '../../src/ui/live-lookup';
 import { LONGITUDE_SHIFT_TEXT } from '../../src/ui/map/strings';
 import { EDIT_PLAN_STRINGS } from '../../src/ui/property/edit-plan-strings';
@@ -136,9 +137,10 @@ recordScenario(SAMPLE_ID, {
     await pickTool(ctx, 'edit.select', { label: '選択の道具に戻す' });
     await ctx.press('Escape');
     await expect(active).toHaveText('');
-    const sea = await featureIdInLedger(ctx, SEA.name);
     await markInLedger(ctx, ANTARCTICA, 1, { label: '2 つの面を対象にする' });
-    await markInLedger(ctx, sea, 2);
+    // 窓の高さが 800px だと、1 つ目を対象にした後の一覧に行がほとんど見えないので、残りはボタンでまとめて対象にする。
+    await ctx.click(page.getByRole('button', { name: LEDGER_STRINGS.markAllVisible, exact: true }));
+    await expect(page.getByTestId('ledger-marked-count')).toHaveText(LEDGER_STRINGS.markedCount(2));
     await ctx.pause(500);
     await pickTool(ctx, 'edit.reparent', { label: '所属の道具' });
     await openReparentOptions(ctx, { label: '所属変更を確定' });

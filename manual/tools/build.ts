@@ -9,7 +9,8 @@
 //   集約地物のどれも錨 1 つ。下位領域は、下位領域の側の所属（`parentId`）だけで決まる。
 // - 色: 面は自動配色の計画（`computeColorPlan`）でパレットの色にする（パレットに無い色だと、後の年で何かを
 //   消したときに塗り直されて錨が増える。現状.md の B178）。自動配色は同じ上位領域の下の隣だけを塗り分けるので、
-//   定義の `colorIndex` でパレットの何番目かを名指しできる（係争地の両側を塗り分けるため）。線情報と点情報は
+//   定義の `colorIndex` でパレットの何番目かを名指しできる（係争地の両側を塗り分けるため）。集約地物は決まった
+//   灰色で、同じく `colorIndex` で名指しできる（深さ 0 の地図で国を塗り分けるため）。線情報と点情報は
 //   全部決まった色（`LINE_POINT_FILL_COLOR` と `LINE_POINT_SELECTED_COLOR`。下絵のどの色からも浮く色）で、
 //   定義では名指ししない。
 // - プロジェクトの土台: 新規作成と同じ `buildEmptyProject`。下絵はベースマップの差し替えと同じ参照
@@ -23,7 +24,7 @@
 
 import { createAnchor, createAnchorSnapshot } from '../../src/domain/anchor';
 import { createAnchorEntry, normalizeSeries } from '../../src/domain/anchor-series';
-import { createBasicAttributes, createColorInfo, DECORATIVE_OPEN_END_YEAR, type ColorInfo } from '../../src/domain/attributes';
+import { createBasicAttributes, createColorInfo, DECORATIVE_OPEN_END_YEAR, DEFAULT_NEW_FEATURE_FILL_OPACITY, withFillOpacity, type ColorInfo } from '../../src/domain/attributes';
 import { FULL_WORLD_META } from '../../src/domain/basemap/preset';
 import { buildAdjacencyFromLeaves } from '../../src/domain/coloring/adjacency-from-features';
 import { computeColorPlan } from '../../src/domain/coloring/auto-color';
@@ -87,7 +88,10 @@ export const EARTH_FLATTENING = 0;
 
 /** 面の線の色（追加の道具の既定と同じ。`src/ui/add/AddPropertyForm.tsx`）。 */
 const BORDER_COLOR = '#0d47a1';
-/** 集約地物の色（所属変更で新しい上位領域を作るときの既定と同じ。`src/domain/affiliation/proposal.ts`）。 */
+/** 面の色。塗りの不透明度は画面で追加・分割した面と同じにする（録画の途中で作った面だけ見え方が変わらないように）。 */
+const areaColor = (fill: string, selected = deriveSelectedColor(fill)): ColorInfo =>
+  withFillOpacity(createColorInfo(true, fill, selected, BORDER_COLOR), DEFAULT_NEW_FEATURE_FILL_OPACITY);
+/** 集約地物の既定の色（所属変更で新しい上位領域を作るときの既定と同じ。`src/domain/affiliation/proposal.ts`）。 */
 const AGGREGATE_COLOR: ColorInfo = createColorInfo(true, '#cccccc', '#ffaa00', '#666666');
 
 /**
@@ -344,7 +348,7 @@ export function buildSampleProject(def: SampleDefinition, collections: Collectio
 
   const attrs = (f: SampleFeature) => createBasicAttributes(f.name, f.from, f.to ?? DECORATIVE_OPEN_END_YEAR);
   // 面の仮の色（下で自動配色の計画か `colorIndex` の色に置き換える）。
-  const areaPlaceholder = createColorInfo(true, colorAtIndex(DEFAULT_PALETTE, 0), deriveSelectedColor(colorAtIndex(DEFAULT_PALETTE, 0)), BORDER_COLOR);
+  const areaPlaceholder = areaColor(colorAtIndex(DEFAULT_PALETTE, 0));
 
   for (const f of def.features) {
     const id = asFeatureId(f.id);
@@ -426,11 +430,10 @@ export function buildSampleProject(def: SampleDefinition, collections: Collectio
     const b = built.get(f.id)!;
     let feature = b.feature;
     const p = plan.get(feature.id);
-    if (f.kind === 'area' && f.colorIndex !== undefined) {
-      const fill = colorAtIndex(DEFAULT_PALETTE, f.colorIndex);
-      feature = { ...feature, color: createColorInfo(true, fill, deriveSelectedColor(fill), BORDER_COLOR) };
+    if ((f.kind === 'area' || f.kind === 'aggregate') && f.colorIndex !== undefined) {
+      feature = { ...feature, color: areaColor(colorAtIndex(DEFAULT_PALETTE, f.colorIndex)) };
     } else if (p !== undefined) {
-      feature = { ...feature, color: createColorInfo(true, p.fillColor, p.selectedColor, BORDER_COLOR) };
+      feature = { ...feature, color: areaColor(p.fillColor, p.selectedColor) };
     }
     const end = f.to === undefined ? null : timePointYear(f.to);
     if (feature.kind === FEATURE_KIND.Aggregate) assertAggregateNeverEmpty(def, f);

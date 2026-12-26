@@ -85,7 +85,8 @@ export interface AddPropertyFormProps {
   readonly note?: string | null;
   /** 打ちかけの有無が変わったら呼ぶ（`AddDraftPrompt.onDirtyChange`）。 */
   readonly onDirtyChange?: (dirty: boolean) => void;
-  readonly onFieldsChange?: () => void;
+  /** 欄の中身が変わった知らせ。`name` は名前の欄の中身。 */
+  readonly onFieldsChange?: (name: string) => void;
   /** 名前・種別の欄の最初の中身（`AddDraftPrompt.initialName`。省略時は空）。開いた後は変えても追わない。 */
   readonly initialName?: string;
   readonly initialKindLabel?: string;
@@ -137,7 +138,7 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
 
   const onFieldsChange = props.onFieldsChange;
   useLayoutEffect(() => {
-    onFieldsChange?.();
+    onFieldsChange?.(name);
   }, [name, kindLabel, parentValue, onFieldsChange]);
 
   const submit = (): void => {

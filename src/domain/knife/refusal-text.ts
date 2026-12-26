@@ -34,7 +34,7 @@ export function splitRefusalText(target: Feature, line: KnifeLine, refused: Spli
       if (lineCirclesWorld(line)) return CIRCLING_SPLIT_TEXT.lineCirclesWorld;
       if (target.shape.rings.some(isWholeWorldOutline)) return CIRCLING_SPLIT_TEXT.notDividedWholeWorld;
       const outlines = target.shape.rings.filter((ring) => ring.circlingSide !== undefined).length;
-      return outlines > 1 ? CIRCLING_SPLIT_TEXT.notDividedBetweenOutlines : CIRCLING_SPLIT_TEXT.notDivided;
+      return outlines > 1 ? CIRCLING_SPLIT_TEXT.notDividedBetweenOutlines : refused.message;
     }
     default:
       return refused.message;

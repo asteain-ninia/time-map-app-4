@@ -222,7 +222,7 @@ test.describe('増分 2 — 編集時刻は「いま見ている年」に効く'
       // のに黙って何もしなかった（A6 / GPT#6）。いまは押せなくして、代わりの一手を出す。
       await expect(page.getByTestId('save-button')).toBeDisabled();
       await expect(page.getByTestId('save-no-change-note')).toContainText('値が変更されていません');
-      await expect(page.getByTestId('save-no-change-note')).toContainText('1500年に錨を作成');
+      await expect(page.getByTestId('save-no-change-note')).toHaveAttribute('title', /1500年に錨を作成/);
       expect(await anchorRowCount(page)).toBe(1);
 
       // 素性欄の入口が出ている（現在時刻に錨が無いときだけ）。

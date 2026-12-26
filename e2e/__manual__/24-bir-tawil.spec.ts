@@ -1,0 +1,289 @@
+// マニュアルの見本 24「ビル・タウィールとハラーイブ・トライアングル」の録画（手本は `23-hans-island.spec.ts`）。
+//
+// 録り直しは 2 行（下絵や `manual/samples/24-bir-tawil/sample.json` を替えた後も同じ。始まりのファイルは
+// 録るたびに生成器で作り直す）:
+//   npm run build
+//   npm run e2e:manual -- e2e/__manual__/24-bir-tawil.spec.ts
+// 見直し用の 2 秒おきの静止画も欲しければ、2 行目の前に `MANUAL_STILLS=1` を付ける。
+// 出力は `manual/dist/videos/24-bir-tawil.webm` と動画の記録 `24-bir-tawil.json`、前後のファイル
+// `manual/out/24-bir-tawil.gimoza` と `24-bir-tawil-after.gimoza`。サイトは続けて `npm run manual:site`。
+// 検査は、2 つの土地の地球の上の面積を標準出力に書く（見本のページに書く数）。
+//
+// 線情報は使わない。国境は面情報の境だけで示し、2 つの土地の上位領域を年ごとに変えて、境の移り変わりを見せる。
+//
+// 筋書き（`manual/samples/24-bir-tawil/scenario.md`）:
+//   準備（録画の外）: 始まりのファイルを開き、1899 年を表示し、2 つの土地の周りに寄せ、鍵を開ける。表示の深さは 0。
+//   録画: 1899 年の姿 → 一覧でエジプトとスーダンの下を開く → 1902 年へ、ビル・タウィールをエジプトの下へ、
+//         ハラーイブをスーダンの下へ → 1958 年へ、ハラーイブの種別を「係争地」にして作業メモに書き足す →
+//         ビル・タウィールを最上位へ移し、種別を「無主地」にして作業メモに書き足す → 1995 年へ、ハラーイブを
+//         エジプトの下へ → 1899・1902・1958・1995 年を順に見比べる → ファイル → 名前を付けて保存。
+//   検査（録画の後）: 保存したファイルを読み直し、筋書きの「保存したファイルで確かめること」を見る。
+
+import { expect } from '@playwright/test';
+
+import { FEATURE_KIND, type Feature } from '../../src/domain/feature';
+import { createGeoParams } from '../../src/domain/geo/geo-params';
+import { asFeatureId } from '../../src/domain/ids';
+import type { DomainProject } from '../../src/domain/persistence/index';
+import { timePointYear } from '../../src/domain/time/time-point';
+import { shapeAreaKm2 } from '../../src/domain/world-ring/recorded-shape';
+import { verticesAt } from '../../src/ui/live-lookup';
+import { EDIT_PLAN_STRINGS } from '../../src/ui/property/edit-plan-strings';
+import { REPARENT_STRINGS } from '../../src/ui/reparent/strings';
+import { COMMAND_LABEL_TEXT, RESULT_STRINGS } from '../../src/ui/shell/command-result-strings';
+import { leaveViewMode } from '../helpers';
+import {
+  confirmReparent,
+  expandInLedger,
+  markInLedger,
+  openReparentOptions,
+  pickTool,
+  propertyField,
+  saveProperty,
+  typeIntoProperty,
+} from './edit-steps';
+import { appendToMemo } from './memo-display';
+import { recordScenario, type ScenarioContext } from './recorder';
+import {
+  anchorSpans,
+  childIdsAtYear,
+  expectSampleFileClean,
+  featureAtYear,
+  frameMapAt,
+  openSample,
+  publishSampleFiles,
+  readSavedSample,
+  setListHeight,
+  shapeDigest,
+  topLevelIdsAtYear,
+  yearDigest,
+} from './sample';
+import { jumpYear, saveAsFromMenu, yearText } from './steps';
+
+const SAMPLE_ID = '24-bir-tawil';
+const SAVED_FILE = '24-bir-tawil-after.gimoza';
+/** `sample.json` の地物の id と名前・種別。 */
+const EGYPT = asFeatureId('egypt');
+const EGYPT_NAME = 'エジプト';
+const EGYPT_MAIN = asFeatureId('egypt-main');
+const SUDAN = asFeatureId('sudan');
+const SUDAN_NAME = 'スーダン';
+const SUDAN_MAIN = asFeatureId('sudan-main');
+const HALAIB = asFeatureId('halaib');
+const BIR_TAWIL = asFeatureId('bir-tawil');
+const ZONE_KIND = '区域';
+/** 録画の中で付ける種別と、作業メモの末尾に書き足す文。 */
+const DISPUTED = {
+  kind: '係争地',
+  memo: 'エジプトは 1899 年の境界を、スーダンは 1902 年の境界を主張するため、両国が領有を主張する。',
+} as const;
+const UNCLAIMED = {
+  kind: '無主地',
+  memo: 'エジプトは 1899 年の境界を、スーダンは 1902 年の境界を主張するため、どちらの国も領有を主張しない。',
+} as const;
+/** 協定の境界・行政上の境界・主張の食い違い・エジプトの支配の年。 */
+const Y1899 = 1899;
+const Y1902 = 1902;
+const Y1958 = 1958;
+const Y1995 = 1995;
+/** 地図の真ん中と、地図に入れる幅・高さ（度）。2 つの土地は東経 33.2〜36.9 度・北緯 21.7〜23.1 度。 */
+const VIEW_CENTER = { lon: 35.05, lat: 22.4 } as const;
+/** 2 つの土地を囲む枠の、南西と北東の角。 */
+const LAND_CORNERS = [
+  { lon: 33.18, lat: 21.71 },
+  { lon: 36.9, lat: 23.14 },
+] as const;
+const VIEW_WIDTH_DEG = 5;
+const VIEW_HEIGHT_DEG = 3;
+
+/** 一覧で地物に印を付け、［所属変更を確定］で「所属を変更」の画面を開く（ツールが［⇄ 所属］でなければ替える）。 */
+async function openReparentOf(ctx: ScenarioContext, id: string, name: string, year: number): Promise<void> {
+  const suffix = `（${name}・${yearText(year)}）`;
+  await markInLedger(ctx, id, 1, { label: `印を付ける${suffix}` });
+  await ctx.pause(500);
+  if ((await ctx.page.getByTestId('tool-edit.reparent').getAttribute('aria-pressed')) !== 'true') {
+    await pickTool(ctx, 'edit.reparent', { label: `所属の道具${suffix}` });
+    await ctx.pause(500);
+  }
+  await openReparentOptions(ctx, { label: `所属変更を確定${suffix}` });
+  await expect(ctx.page.getByTestId('reparent-parent-existing')).toBeChecked();
+  await ctx.pause(800);
+}
+
+/** 所属変更が済んだこと（ステータスバーの結果と、移した地物が選ばれたままであること）を確かめる。 */
+async function expectMoved(ctx: ScenarioContext, id: string): Promise<void> {
+  await expect(ctx.page.getByTestId('statusbar-result')).toContainText(RESULT_STRINGS.done(COMMAND_LABEL_TEXT.affiliation));
+  await expect(ctx.page.getByTestId('app-active-feature')).toHaveText(id);
+  await ctx.pause(1500);
+}
+
+/** 一覧で印を付けた地物を、既存の上位領域の下へ移す。 */
+async function moveUnder(ctx: ScenarioContext, id: string, name: string, parentId: string, parentName: string, year: number): Promise<void> {
+  await openReparentOf(ctx, id, name, year);
+  await ctx.click(ctx.page.getByTestId(`reparent-parent-existing-pick-item-${parentId}`), {
+    label: `${parentName}を選ぶ（${yearText(year)}）`,
+  });
+  await confirmReparent(ctx, [REPARENT_STRINGS.previewInto(1, parentName)], { label: `下見を読んで確定（${name}・${yearText(year)}）` });
+  await expectMoved(ctx, id);
+}
+
+/** その年のその面の面積（km²。アプリの面積の欄と同じ関数・同じ設定）。 */
+function areaKm2(project: DomainProject, year: number, feature: Feature): number {
+  if (feature.kind !== FEATURE_KIND.Leaf) throw new Error(`${String(feature.id)} が面ではない`);
+  const settings = project.uiSettings?.project;
+  if (settings === undefined) throw new Error('設定が無い');
+  const store = verticesAt(project, timePointYear(year)).byId;
+  return shapeAreaKm2(feature.shape, (id) => store.get(id)?.coordinate, createGeoParams(settings.equatorLengthKm, settings.flattening));
+}
+
+recordScenario(SAMPLE_ID, {
+  savedFileName: SAVED_FILE,
+  prepare: async (page, files) => {
+    await openSample(page, files, { sampleId: SAMPLE_ID, year: Y1899 });
+    const map = await page.getByTestId('map-input-layer').boundingBox();
+    if (map === null) throw new Error('地図が無い');
+    await frameMapAt(page, VIEW_CENTER, Math.min(map.width / VIEW_WIDTH_DEG, map.height / VIEW_HEIGHT_DEG));
+    // 一覧は 6 行。「選んだ地物」の欄も要るので、半分ずつにする。
+    await setListHeight(page, 240);
+    // 筋書きの準備のとおり、鍵は録画の前に開ける。
+    await leaveViewMode(page);
+    await expect(page.getByTestId('app-active-feature')).toHaveText('');
+  },
+  act: async (ctx) => {
+    const { page } = ctx;
+    const active = page.getByTestId('app-active-feature');
+    const panelBody = page.getByTestId('property-panel-body');
+    const parentValue = page.getByTestId('parent-value');
+
+    // 1. 1899 年の姿。境は北緯 22 度線。一覧で 2 つの国の下を開き、2 つの土地がどちらの下にあるかを見せる。
+    ctx.mark(`${yearText(Y1899)}の姿`);
+    await ctx.pause(2500);
+    await expandInLedger(ctx, EGYPT, { label: '一覧でエジプトの下を開く' });
+    await ctx.pause(600);
+    await expandInLedger(ctx, SUDAN, { label: '一覧でスーダンの下を開く' });
+    await ctx.pause(2000);
+
+    // 2. 1902 年: 行政上の境界。2 つの土地の上位領域を入れ替える。
+    await jumpYear(ctx, Y1902, { label: `${yearText(Y1902)}へ` });
+    await ctx.pause(1000);
+    await moveUnder(ctx, BIR_TAWIL, 'ビル・タウィール', EGYPT, EGYPT_NAME, Y1902);
+    await moveUnder(ctx, HALAIB, 'ハラーイブ', SUDAN, SUDAN_NAME, Y1902);
+    await pickTool(ctx, 'edit.select', { label: `選択の道具に戻す（${yearText(Y1902)}）` });
+    await expect(active).toHaveText(HALAIB);
+    await ctx.pause(800);
+
+    // 3. 1958 年: 主張の食い違い。ハラーイブは選ばれたまま。スーダンの下のまま、種別と作業メモだけを変える。
+    await jumpYear(ctx, Y1958, { label: `${yearText(Y1958)}へ` });
+    await expect(active).toHaveText(HALAIB);
+    await ctx.pause(800);
+    await ctx.scrollUntilVisible(page.getByTestId('parent-row'), panelBody, { label: 'ハラーイブの上位領域を見せる' });
+    await expect(parentValue).toHaveText(SUDAN_NAME);
+    await ctx.pause(1500);
+    await typeIntoProperty(ctx, 'kindLabel', DISPUTED.kind, { label: '種別を係争地に' });
+    await ctx.pause(500);
+    await appendToMemo(ctx, DISPUTED.memo, { label: 'ハラーイブの作業メモに書き足す' });
+    await ctx.pause(1500);
+    await saveProperty(ctx, EDIT_PLAN_STRINGS.saveLabelNewAnchor(yearText(Y1958)), RESULT_STRINGS.done(COMMAND_LABEL_TEXT.edit), {
+      label: 'ハラーイブを保存',
+    });
+    await ctx.pause(1500);
+
+    // 4. 1958 年: ビル・タウィールを最上位へ移し、種別と作業メモを変える（所属変更で 1958 年の錨ができている）。
+    await openReparentOf(ctx, BIR_TAWIL, 'ビル・タウィール', Y1958);
+    await ctx.click(page.getByTestId('reparent-parent-none'), { label: '最上位へ' });
+    await expect(page.getByTestId('reparent-detach-confirm')).toBeVisible();
+    await confirmReparent(ctx, [REPARENT_STRINGS.previewNone(1)], { label: `下見を読んで確定（ビル・タウィール・${yearText(Y1958)}）` });
+    await expectMoved(ctx, BIR_TAWIL);
+    await pickTool(ctx, 'edit.select', { label: `選択の道具に戻す（${yearText(Y1958)}）` });
+    await expect(active).toHaveText(BIR_TAWIL);
+    await expect(propertyField(ctx, 'kindLabel')).toHaveValue(ZONE_KIND);
+    await typeIntoProperty(ctx, 'kindLabel', UNCLAIMED.kind, { label: '種別を無主地に' });
+    await ctx.pause(500);
+    await appendToMemo(ctx, UNCLAIMED.memo, { label: 'ビル・タウィールの作業メモに書き足す' });
+    await ctx.pause(1500);
+    await saveProperty(ctx, EDIT_PLAN_STRINGS.saveLabelOverwrite(yearText(Y1958)), RESULT_STRINGS.done(COMMAND_LABEL_TEXT.edit), {
+      label: 'ビル・タウィールを保存',
+    });
+    await ctx.pause(1000);
+    await ctx.press('Escape', { label: '選びを外す' });
+    await expect(active).toHaveText('');
+    await ctx.pause(2000);
+
+    // 5. 1995 年: エジプトがハラーイブの支配を強める。上位領域だけを変え、種別は「係争地」のまま。
+    await jumpYear(ctx, Y1995, { label: `${yearText(Y1995)}へ` });
+    await ctx.pause(1000);
+    await moveUnder(ctx, HALAIB, 'ハラーイブ', EGYPT, EGYPT_NAME, Y1995);
+    await pickTool(ctx, 'edit.select', { label: `選択の道具に戻す（${yearText(Y1995)}）` });
+    await expect(active).toHaveText(HALAIB);
+    await ctx.scrollUntilVisible(propertyField(ctx, 'kindLabel'), panelBody, { label: '種別は係争地のまま' });
+    await expect(propertyField(ctx, 'kindLabel')).toHaveValue(DISPUTED.kind);
+    await ctx.pause(2000);
+    await ctx.press('Escape', { label: '選びを外す' });
+    await expect(active).toHaveText('');
+    await ctx.pause(800);
+
+    // 6. 4 つの年を順に見比べる。2 つの土地が地図に入っていることを確かめる（読むだけ）。
+    const box = await page.getByTestId('map-input-layer').boundingBox();
+    if (box === null) throw new Error('地図が無い');
+    for (const at of LAND_CORNERS) {
+      const p = await ctx.mapPoint(at);
+      expect(p.x > box.x && p.x < box.x + box.width && p.y > box.y && p.y < box.y + box.height, `${JSON.stringify(at)} が地図に入っている`).toBe(true);
+    }
+    for (const year of [Y1899, Y1902, Y1958, Y1995]) {
+      await jumpYear(ctx, year, { label: `見比べ: ${yearText(year)}` });
+      await ctx.pause(2800);
+    }
+
+    // 7. 保存する（ファイル → 名前を付けて保存）。
+    await saveAsFromMenu(ctx, SAVED_FILE, { label: '名前を付けて保存' });
+    await ctx.pause(2500);
+  },
+  verify: async (page, files) => {
+    await expect(page.getByTestId('timeline-current')).toHaveText(yearText(Y1995));
+    const { report, saved, pristine } = readSavedSample(files, SAMPLE_ID);
+    // 1. データ整合性チェックの食い違い 0（ほか、アプリが開くときと同じ順の検査。形の検査も 0 件）。
+    expectSampleFileClean(report);
+    // 2. 地物は 6 つのまま。線情報は無い。
+    expect(saved.histories.map((h) => String(h.featureId)).sort()).toEqual([EGYPT, EGYPT_MAIN, SUDAN, SUDAN_MAIN, HALAIB, BIR_TAWIL].map(String).sort());
+    const kinds = saved.histories.flatMap((h) => h.series.entries.flatMap((e) => e.anchor.snapshot.features.map((f) => f.kind)));
+    expect(kinds, '線情報を使わない').not.toContain(FEATURE_KIND.Line);
+    // 3. 2 つの土地の歴史の錨の年。
+    expect(anchorSpans(saved, HALAIB).map(([start]) => start), 'ハラーイブの錨の開始の年').toEqual([Y1899, Y1902, Y1958, Y1995]);
+    expect(anchorSpans(saved, BIR_TAWIL).map(([start]) => start), 'ビル・タウィールの錨の開始の年').toEqual([Y1899, Y1902, Y1958]);
+    // 4. 年ごとの上位領域と種別。区間の終わりの年も見る。
+    const underEgypt = (year: number) => childIdsAtYear(saved, year, EGYPT);
+    const underSudan = (year: number) => childIdsAtYear(saved, year, SUDAN);
+    const sorted = (...ids: string[]) => ids.map(String).sort();
+    for (const [years, egypt, sudan, halaibKind, birTawilKind] of [
+      [[Y1899, Y1902 - 1], sorted(EGYPT_MAIN, HALAIB), sorted(SUDAN_MAIN, BIR_TAWIL), ZONE_KIND, ZONE_KIND],
+      [[Y1902, Y1958 - 1], sorted(EGYPT_MAIN, BIR_TAWIL), sorted(SUDAN_MAIN, HALAIB), ZONE_KIND, ZONE_KIND],
+      [[Y1958, Y1995 - 1], sorted(EGYPT_MAIN), sorted(SUDAN_MAIN, HALAIB), DISPUTED.kind, UNCLAIMED.kind],
+      [[Y1995], sorted(EGYPT_MAIN, HALAIB), sorted(SUDAN_MAIN), DISPUTED.kind, UNCLAIMED.kind],
+    ] as const) {
+      for (const year of years) {
+        expect(underEgypt(year), `${yearText(year)}のエジプトの下位領域`).toEqual(egypt);
+        expect(underSudan(year), `${yearText(year)}のスーダンの下位領域`).toEqual(sudan);
+        expect(featureAtYear(saved, year, HALAIB).kindLabel, `${yearText(year)}のハラーイブの種別`).toBe(halaibKind);
+        expect(featureAtYear(saved, year, BIR_TAWIL).kindLabel, `${yearText(year)}のビル・タウィールの種別`).toBe(birTawilKind);
+        expect(topLevelIdsAtYear(saved, year)).toEqual(year < Y1958 ? sorted(EGYPT, SUDAN) : sorted(EGYPT, SUDAN, BIR_TAWIL));
+      }
+    }
+    // 5. 作業メモは、1957 年までは元の文、1958 年からは元の文＋書き足した文。
+    for (const [id, addition] of [[HALAIB, DISPUTED.memo], [BIR_TAWIL, UNCLAIMED.memo]] as const) {
+      const original = featureAtYear(pristine, Y1899, id).detailDocument ?? '';
+      expect(featureAtYear(saved, Y1958 - 1, id).detailDocument).toBe(original);
+      expect(featureAtYear(saved, Y1995, id).detailDocument).toBe(original + addition);
+    }
+    // 6. 1899 年は始まりのファイルと同じ。形は、どの年も始まりのファイルと同じ。
+    expect(yearDigest(saved, Y1899), '1899 年の姿が始まりのファイルと同じ').toBe(yearDigest(pristine, Y1899));
+    for (const year of [Y1902, Y1958, Y1995]) {
+      expect(shapeDigest(saved, year), `${yearText(year)}の形が始まりのファイルと同じ`).toBe(shapeDigest(pristine, year));
+    }
+    const km2 = (id: string) => areaKm2(saved, Y1995, featureAtYear(saved, Y1995, id)).toFixed(0);
+    console.log(`[24-bir-tawil] 地球の上の面積: ハラーイブ ${km2(HALAIB)} km²、ビル・タウィール ${km2(BIR_TAWIL)} km²`);
+  },
+  // 通った回だけ、前後のファイルを manual/out/24-bir-tawil.gimoza と 24-bir-tawil-after.gimoza に写す。
+  publish: (files) => {
+    publishSampleFiles(files, SAMPLE_ID);
+  },
+});
