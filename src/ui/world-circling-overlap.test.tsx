@@ -23,7 +23,7 @@ import { buildConflictPreview, PREVIEW_COLORS } from './conflict/preview';
 import { createLiveAddBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
 import { buildRepairRows } from './file-ops/repair-flow';
-import { conflictShapesFor } from './file-ops/repair-overlap-subtract';
+import { conflictShapesFor, subtractRepairPeriods } from './file-ops/repair-overlap-subtract';
 import { Y, calendar, hist, issues, leafOf, preSave, project, reopen, verts } from './fixtures-vanish-shape';
 import { featureByIdAt, verticesAt } from './live-lookup';
 
@@ -272,6 +272,34 @@ describe('重なりの解決のまわり', () => {
       ]), oneYear(square)]);
       const ranges = overlapRows(root).map((i) => [i.timeRange?.start.year, i.timeRange?.end?.year]);
       expect(ranges).toEqual([before === 75 ? [1600, undefined] : [1000, 1600]]);
+    }
+  });
+});
+
+// 1〜2 点の一周の輪は半周以上の辺を持つ。残した輪の辺の途中へ角と割り足す点が入っても、期間の外の記録は変わらない。
+describe('読み込みの修復で重なりを取り除く', () => {
+  const X = face('X', box(0, 30, 20, 60));
+  it.each([
+    ['1 点の円', [[-100, 50]]],
+    ['2 点の輪の長い辺', [[-100, 50], [-30, 50]]],
+    ['2 点の輪の短い辺', [[-60, 50], [100, 50]]],
+    ['真裏どうしに近い 2 点の輪', [[-100, 50], [60, 50]]],
+    ['傾いた 2 点の輪', [[-100, 50], [100, 45]]],
+    ['3 点の輪', [[0, 50], [120, 50], [-120, 50]]],
+  ] as const)('%s: 後の年に現れる面と重なるとき、どちらを削っても取り除ける', (_, points) => {
+    const A = face('A', points, 'north');
+    const root = project([oneYear(A), oneYear(X, 1100)]);
+    for (const [adjust, kept, cut] of [['A', X, A], ['X', A, X]] as const) {
+      const requests = overlapRows(root).map((inconsistency) => ({ inconsistency, choice: { adjust: asFeatureId(adjust) } }));
+      expect(requests).toHaveLength(1);
+      const result = subtractRepairPeriods(root, requests, calendar);
+      if (result.kind !== 'ok') throw new Error(`${adjust}: ${result.reason}`);
+      expect(sameWorldLand(landAt(result.project, 'A', 1000)!, landOf(A))).toBe(true);
+      const [k, c] = [kept, cut].map((f) => landAt(result.project, String(f.feature.id), 1100)!);
+      expect(sameWorldLand(k!, landOf(kept))).toBe(true);
+      expect(worldOverlapDeg2(k!, c!)).toBe(0);
+      expect(sameWorldLand([...k!, ...c!], [...landOf(kept), ...landOf(cut)])).toBe(true);
+      expect(issues(result.project)).toEqual([]);
     }
   });
 });
