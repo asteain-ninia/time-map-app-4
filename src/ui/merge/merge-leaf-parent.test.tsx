@@ -828,6 +828,7 @@ describe('予告と直轄領の名前: 合体のダイアログは、所属変�
 });
 
 describe('B359: 確定の年より古い年から下位領域の記録を持つ末端地物を置き場にしても、古い年の記録は変わらない', () => {
+  // どちらの記録も、データ整合性チェックが食い違いを言う。読み込みで「そのまま残す」を選んだファイルにだけある。
   const x = leafTile('X', 45, 5, 5, 5, 'P');
   const y = leafTile('Y', 80, 0, 5, 5, 'G');
   /** 確定の年より古い年に効く、地物ごとの記録（始まり・種類・所属・頂点の番号）。 */
@@ -844,9 +845,9 @@ describe('B359: 確定の年より古い年から下位領域の記録を持つ�
       ]).filter(([, records]) => (records as unknown[]).length > 0),
     );
   const worlds = {
-    '食い違いのある記録（読み込みで「そのまま残す」を選んだ形）': () =>
+    '州が置き場を指す記録': () =>
       project([...base().histories, hist('X', [[500, null, [x.feature], x.vertices]])]),
-    '存在しない年の国の記録だけが置き場を指す、食い違いの無い記録': () =>
+    '存在しない年の国の記録だけが置き場を指す記録': () =>
       project([
         ...base().histories,
         hist('G', [[500, 4000, [aggregate('G', 'P')], []], [4000, null, [aggregate('G')], []]]),
@@ -861,6 +862,7 @@ describe('B359: 確定の年より古い年から下位領域の記録を持つ�
     it.each(Object.entries(operations))(`${world}: %s`, (_name, run) => {
       const before = build();
       const known = inconsistenciesOf(before);
+      expect(known).toEqual([['leaf-with-children', ['P'], 500]]);
       const after = run(before);
       expect(recordsBefore(after, 3000)).toEqual(recordsBefore(before, 3000));
       expect(kindAt(after, 2999, 'P')).toBe('leaf');
