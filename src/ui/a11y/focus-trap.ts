@@ -45,7 +45,11 @@ function radioGroupOf(el: HTMLElement, focusables: readonly HTMLElement[]): read
 export function wrapTabInside(e: KeyboardEvent<HTMLElement>, root: HTMLElement, excludeHidden = false): void {
   if (e.key !== 'Tab') return;
   const focusables = focusablesOf(root).filter((el) => !excludeHidden || el.closest('[hidden]') === null);
-  if (focusables.length === 0) return;
+  if (focusables.length === 0) {
+    // 書き込みを待つ間など、押せる部品が 1 つも無いときも、後ろの画面へは出さない。
+    e.preventDefault();
+    return;
+  }
   const first = radioGroupOf(focusables[0]!, focusables);
   const last = radioGroupOf(focusables[focusables.length - 1]!, focusables);
   const checkedOf = (group: readonly HTMLElement[]): HTMLElement | undefined =>
