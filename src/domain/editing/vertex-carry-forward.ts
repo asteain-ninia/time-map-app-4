@@ -224,25 +224,28 @@ function walkVertexCarryForward(
   visit: (entry: AnchorEntry, applicable: readonly MovedVertexCarry[]) => void,
 ): void {
   if (carries.length === 0) return;
-  const carrying = new Map<VertexId, MovedVertexCarry>(carries.map((c) => [c.id, c]));
+  // 表は、より新しい年の錨がある系列でだけ作る。全部の系列をここへ通すので、頂点の多い面の移動では表を作る時間が
+  // 確定の計算の区切り 1 つの長さをほぼ決める。
+  let carrying: Map<VertexId, MovedVertexCarry> | undefined;
 
   entries.forEach((entry, i) => {
     // 「T より後ろ」だけ。T ちょうどの錨は移動そのものが書いている。
     if (compare(entry.start, baseTime, calendar) <= 0) return;
     const applicable: MovedVertexCarry[] = [];
+    const left = (carrying ??= new Map(carries.map((c) => [c.id, c])));
     // この錨が持っていない頂点は見ない。動いたわけではないので、後の錨へ進む。
-    forEachHeldVertex(entry.anchor.snapshot.vertices, carrying, (carry, held) => {
+    forEachHeldVertex(entry.anchor.snapshot.vertices, left, (carry, held) => {
       if (!heldUnmoved(held.coordinate, carry.before)) {
         // **ここでその頂点が本当に動いている。** 意図しない巻き戻しではなく記録された歴史
         // なので、この錨は書き換えない。旧座標に戻る年があれば、その先で再開するので材料は残す。
-        if (carry.snapTo !== undefined || carry.resumeAt === undefined) carrying.delete(carry.id);
+        if (carry.snapTo !== undefined || carry.resumeAt === undefined) left.delete(carry.id);
         return;
       }
       if (carry.snapTo !== undefined) {
         const { features } = entry.anchor.snapshot;
         // 同じ輪・線が吸着先も引く錨で止める。付け替えられない旧番号の体は決して動かさない。
         if (features.some((f) => collapsesOnRepoint(f, carry.id, carry.snapTo!.id))) {
-          carrying.delete(carry.id);
+          left.delete(carry.id);
           return;
         }
         if (!features.some((f) => referencedVertexIds(f).includes(carry.id))) return;
@@ -252,7 +255,7 @@ function walkVertexCarryForward(
       // 食い違っていた座標が旧座標から新座標に変わるだけ）。
       if (carry.until !== undefined && compare(entry.start, carry.until, calendar) >= 0) {
         if (carry.resumeAt === undefined) {
-          carrying.delete(carry.id);
+          left.delete(carry.id);
           return;
         }
         const end = effectiveEnd(entries, i, calendar);

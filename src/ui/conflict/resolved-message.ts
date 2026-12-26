@@ -9,9 +9,28 @@
 // （`Conflict` の `displayName`。名前が空なら「名前のない面（…年に作成）」＝N-18）を使う。
 
 import type { Conflict } from '../../domain/consistency/index';
+import type { FeatureId } from '../../domain/ids';
 import { formatTimePoint } from '../timeline/time-display';
 
 import { RESOLVED_STRINGS } from './strings';
+
+/**
+ * 利用者が作ろうとした地物 `createdIds` のうち、確定した記録のどの年にも無いものを言う文（B738）。無ければ空。
+ * 覆った側の頂点だけが記録に残ることがあり（B439）、そのときは「実行しました」だけだと、できたように読める。
+ * 直轄領は、確定が自動で作るものなので渡さない。
+ */
+export function neverCreatedText(
+  createdIds: readonly FeatureId[],
+  answered: readonly Conflict[],
+  after: {
+    readonly histories: readonly { readonly featureId: FeatureId; readonly series: { readonly entries: readonly unknown[] } }[];
+  },
+): string {
+  const names = createdIds
+    .filter((id) => !after.histories.some((h) => h.featureId === id && h.series.entries.length > 0))
+    .flatMap((id) => answered.flatMap(({ a, b }) => [a, b]).find((side) => side.featureId === id)?.displayName ?? []);
+  return names.length === 0 ? '' : RESOLVED_STRINGS.neverCreated(names);
+}
 
 /**
  * 解消した重なりの一覧から状態行の文を作る。年は最初の 1 件の重なりの年（後の年にだけ重なったなら

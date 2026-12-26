@@ -348,6 +348,19 @@
   padding: 4px 0;
 }
 
+/* 分割・結合のつながり（B731）。長い名前は折り返す。 */
+.basic-info__origin ul {
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+  color: var(--c-text);
+  overflow-wrap: anywhere;
+}
+
+.basic-info__origin summary {
+  cursor: pointer;
+}
+
 .basic-info__colors {
   display: flex;
   flex-wrap: wrap;
@@ -739,7 +752,7 @@
   cursor: pointer;
 }
 
-/* --- 上位領域（親）の欄（増分 4 / 現状.md B27 / 設計書 §C.6）------------------
+/* --- 上位領域（親）の欄（増分 4 / `docs/実装済み.md` の B27 / 設計書 §C.6）------------------
  *
  * **2 行にする**（値の行とボタンの行）。内容幅 264px に「ラベル 64 ＋ 入力 200」と
  * 3 つのボタンを同居させると物理的に入らない。ボタン行は 88＋88＋80 ＝ 256px で収まる。 */
