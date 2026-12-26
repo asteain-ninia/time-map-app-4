@@ -53,6 +53,7 @@ import { EDIT_MODE } from '../state/session';
 import { type MoveTime, type SessionStore } from '../state/store';
 import { formatThisTime, formatTimePoint } from '../timeline/time-display';
 import { useRowTimeMove } from '../timeline/useRowTimeMove';
+import { useLatestHandler } from '../use-latest-handler';
 
 import {
   BUNDLE_KIND,
@@ -803,7 +804,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
    * 行だけを描くが、印は絞り込みの結果すべてに掛ける）。選んでいるから残しているだけの行は結果ではないので、
    * 相手にしない（B162）。
    */
-  const markAllVisible = useCallback(
+  const markAllVisible = useLatestHandler(
     (on: boolean): void => {
       const ids = built.rows.filter((r) => !r.keptForSelection).map((r) => r.featureId);
       if (ids.length === 0) return;
@@ -820,7 +821,6 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
           : LEDGER_STRINGS.markAllVisibleCleared(ids.length),
       );
     },
-    [built.rows, store, onResult],
   );
   const win = ledgerWindow(rowCount, scrollTop, viewportHeight);
   /** 編集中の行の添字。編集していないか、一覧に行が無ければ負。 */
@@ -944,12 +944,15 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
   };
 
   // --- 選ぶ -------------------------------------------------------------------
-  const selectFeature = useCallback(
+  //
+  // 描画ごとに変わる値を読むハンドラーは、この部品では `useCallback` でなく `useLatestHandler` で作る。
+  // `useCallback` を並べると、前の描画の行が一覧を使うたびに残り続ける（B791）。
+  // 確認の答えを待つ選択も、答えた時点の中身で動く（道具を捨てると視点を合わせる可否が変わる）。
+  const selectFeature = useLatestHandler(
     (featureId: FeatureId): void => {
       store.getState().setActiveFeature(featureId);
       onFocusFeatureCamera?.(featureId);
     },
-    [store, onFocusFeatureCamera],
   );
 
   const moveToHistoryRow = useRowTimeMove(
@@ -959,35 +962,27 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     onMoveTime,
   );
 
-  // 道具を捨てると視点を合わせる可否が変わる。確認を終えた時点の関数を使う。
-  const selectFeatureRef = useRef(selectFeature);
-  useLayoutEffect(() => {
-    selectFeatureRef.current = selectFeature;
-  }, [selectFeature]);
-
   // 行・束の送り・束を作った直後の選択は、どれも同じ確認を通す（B385）。
   // 束だけ素通りすると、右の欄や道具の打ちかけが聞かれずに消える。
   // 確認の間は選択も束のカーソルも動かさず、答えの後にまとめて動かす。
-  const selectWithGate = useCallback(
+  const selectWithGate = useLatestHandler(
     (featureId: FeatureId, proceedSelection?: () => void): void => {
       const before = store.getState();
-      const proceed = proceedSelection ?? (() => selectFeatureRef.current(featureId));
+      const proceed = proceedSelection ?? (() => selectFeature(featureId));
       const validate = (): boolean => deferredIntentStillCurrent(
         before, store.getState(), () => onRefusal?.(DEFERRED_INTENT_CHANGED),
         getCalendar(getRoot().settings.calendarId),
       );
       if (!askBeforeRowSelect?.(featureId, proceed, validate)) proceed();
     },
-    [askBeforeRowSelect, store, getRoot, onRefusal],
   );
 
-  const selectRow = useCallback(
+  const selectRow = useLatestHandler(
     (featureId: FeatureId): void => selectWithGate(featureId),
-    [selectWithGate],
   );
 
   /** 束のカーソルを `at` に置き、その地物を選び、視点を合わせ、名前欄へ焦点を入れる。 */
-  const goToBundleIndex = useCallback(
+  const goToBundleIndex = useLatestHandler(
     (at: number, notice?: BundleNotice | null): void => {
       const s = store.getState();
       const b = s.ledger.bundle;
@@ -998,13 +993,12 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
         member.featureId,
         () => {
           store.getState().setBundleCursor(at);
-          selectFeatureRef.current(member.featureId);
+          selectFeature(member.featureId);
           if (notice !== undefined) setNotice(notice);
           onFocusNameField?.();
         },
       );
     },
-    [store, selectWithGate, onFocusNameField],
   );
 
   // **閉じた親の下に居る地物を選んだら、親を開いて行を出す**（手直し B2）。
@@ -1017,13 +1011,12 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
   // 行を利用者が閉じたときや、取り消し・年の移動で閉じた上位領域の下へ移ったときに、ここが開き直す。
   // 所属変更で移した先は、確定の処理が開く（`open-moved-destinations.ts`）。
   const expandedForRef = useRef<string | null>(null);
-  const openPathTo = useCallback(
+  const openPathTo = useLatestHandler(
     (featureId: FeatureId): void => {
       const walk = walkToRoot(forest, featureId);
       const chain = walk.cyclic ? walk.cycle : walk.chain;
       store.getState().expandLedgerPath(chain.filter((id) => id !== featureId));
     },
-    [forest, store],
   );
   const onlyUnfinishedShown = ledger.onlyUnfinished && bundle !== null;
   useEffect(() => {
@@ -1073,7 +1066,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
   }, [activeFeature, built.rows, isHistory]);
 
   // --- 束を作る ---------------------------------------------------------------
-  const bundleSource = useCallback((): BundleSource => {
+  const bundleSource = useLatestHandler((): BundleSource => {
     const root = getRoot();
     const time = getTime();
     // 「手で印を付けたもの」の集合（`markedFeatures`）は **増分 7 で作った**。
@@ -1110,9 +1103,9 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
       family,
       marked,
     };
-  }, [getRoot, getTime, ledgerFeatures, currentById, forest, store, ledger.marked]);
+  });
 
-  const makeBundle = useCallback((): void => {
+  const makeBundle = useLatestHandler((): void => {
     const preset = BUNDLE_PRESETS.find((p) => p.id === presetId);
     const kind = preset?.kind ?? BUNDLE_KIND.Expression;
     // **空の式で全件のまとまりを作らせない**（手直し B11）。空の正規表現は何にでも
@@ -1165,22 +1158,11 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
       member.featureId,
       () => {
         store.getState().setBundleCursor(first);
-        selectFeatureRef.current(member.featureId);
+        selectFeature(member.featureId);
         onFocusNameField?.();
       },
     );
-  }, [
-    presetId,
-    expressionDraft,
-    bundleSource,
-    store,
-    currentOf,
-    memberAvailable,
-    selectWithGate,
-    onFocusNameField,
-    onRefusal,
-    onResult,
-  ]);
+  });
 
   // 一覧の行を選んだら、その地物が束に居ればカーソルもそこへ合わせる。
   useEffect(() => {
@@ -1234,7 +1216,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
   //
   // **素性欄の Enter とまったく同じ規則（`stepIndex`）を通す**（手直し B11）。ここに
   // 別の進み方を書くと、同じ「次へ」が 2 通りになって食い違う（教訓 5.29）。
-  const stepBundle = useCallback(
+  const stepBundle = useLatestHandler(
     (delta: number): void => {
       const b = store.getState().ledger.bundle;
       if (b === null) return;
@@ -1252,7 +1234,6 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
       // 知らせも選択と一緒に、確認の答えの後へ寄せる（やめたら出さない）。
       goToBundleIndex(at, notice);
     },
-    [store, doneIds, memberAvailable, goToBundleIndex],
   );
 
   // --- その場編集 -------------------------------------------------------------
@@ -1287,7 +1268,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
       ?.focus(options);
   }, []);
 
-  const startEdit = useCallback(
+  const startEdit = useLatestHandler(
     (featureId: FeatureId, field: 'name' | 'kindLabel'): void => {
       if (!editable) {
         // **読むだけでも同じ理由を出す**（手直し B11）。黙って何も起きないと、
@@ -1328,18 +1309,6 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
         value: initialValue,
       });
     },
-    [
-      editable,
-      onRefusal,
-      unlockAction,
-      store,
-      getRoot,
-      getTime,
-      built.rows,
-      currentById,
-      openPathTo,
-      focusEditInput,
-    ],
   );
 
   // **打ちかけを文書の入れ替え前の確認へ入れる**（所有者の決まり 2026-12-20）。
@@ -1401,7 +1370,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     onRefusal?.(LEDGER_STRINGS.editDiscardedContextChanged);
   }, [editing, currentTime, mode, activeTool, editingIndex, onRefusal]);
 
-  const commitEdit = useCallback(
+  const commitEdit = useLatestHandler(
     (featureId: FeatureId, field: 'name' | 'kindLabel', value: string): void => {
       const unchanged = value === editingRef.current?.initialValue;
       setEditing(null);
@@ -1428,7 +1397,6 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
       if (refusal !== null) onRefusal?.(refusal);
       else onRefusal?.(null);
     },
-    [editable, onQuickEdit, onRefusal, unlockAction],
   );
 
   // --- 鍵盤（設計書 §I.2 / 手直し B8）----------------------------------------
@@ -1438,14 +1406,13 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
   // 行のボタンではなく **スクロールの器**に置き、`aria-activedescendant` で
   // 「いまどの行に居るか」を伝える（器は消えないので、送った先の行が窓の外でも
   // 続けて打鍵できる）。
-  const moveTo = useCallback(
+  const moveTo = useLatestHandler(
     (index: number): void => {
       const row = built.rows[index];
       if (row === undefined) return;
       scrollerRef.current?.focus();
       selectRow(row.featureId);
     },
-    [built.rows, selectRow],
   );
 
   /** その場の欄を Enter／Esc で閉じたら一覧へ焦点を戻す（欄が消えて焦点が失われない。1-8）。 */
@@ -1456,7 +1423,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     });
   }, []);
 
-  const onListKeyDown = useCallback(
+  const onListKeyDown = useLatestHandler(
     (e: React.KeyboardEvent<HTMLDivElement>): void => {
       // **入力欄の中では、器の鍵盤を働かせない**（2026-09-06、2 回目の手直し D-2）。
       //
@@ -1558,7 +1525,6 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
           return;
       }
     },
-    [built.rows, isHistory, moveTo, selectRow, startEdit, store, editable, onRowContextMenu],
   );
 
   // メニュー・ショートカットからの指図（Alt+↑ / Alt+↓ / F2）。
@@ -1583,7 +1549,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
   }, [commands, stepBundle, startEdit, store]);
 
   // --- 👁 / 🚫 ---------------------------------------------------------------
-  const onEye = useCallback(
+  const onEye = useLatestHandler(
     (row: LedgerRow): void => {
       const action = eyeActionOf(row.hiddenReason, row.kindLabel);
       const s = store.getState();
@@ -1607,7 +1573,6 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
           return;
       }
     },
-    [store, onRefusal, onResult],
   );
 
   const total = isHistory ? historyRows.total : built.totalCount;
