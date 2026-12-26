@@ -11,8 +11,8 @@
 // import it. It is pure (no React, no store) — callers pass the root + time.
 
 import type { Feature, LeafFeature } from '../domain/feature';
-import { FEATURE_KIND } from '../domain/feature';
-import type { FeatureId } from '../domain/ids';
+import { FEATURE_KIND, referencedVertexIds } from '../domain/feature';
+import type { FeatureId, VertexId } from '../domain/ids';
 import type { DomainProject } from '../domain/persistence/index';
 import { getCalendar, type Calendar } from '../domain/time/calendar';
 import {
@@ -23,6 +23,7 @@ import {
 } from '../domain/time/time-point';
 import type { VertexStore } from '../domain/vertex';
 import {
+  createSliceVertexReader,
   existenceIndexOf,
   existingSlice,
   firstOwnerHistories,
@@ -144,6 +145,7 @@ function createLookupMemo<T>(
 const recordedMemo = createLookupMemo((root, time) => recordedSliceAt(firstOwnerHistories(root.histories), time, calendar));
 const sliceMemo = createLookupMemo((root, time) => existingSlice(recordedMemo.lookup(root, time)));
 const verticesMemo = createLookupMemo((root, time) => sliceVertexStore(sliceMemo.lookup(root, time)));
+const vertexReader = createSliceVertexReader();
 
 // 存在する区間の索引（`hierarchy/existence.ts` の `existenceIndexOf`）は、記録 1 式（`root.histories` の配列）ごとに
 // 1 回だけ作る。地物ごとの区間の覚えは索引の物に付くので、右の欄・時間軸・押す前の確認が同じ記録で何度引いても、
@@ -432,6 +434,19 @@ export function verticesAt(root: DomainProject, time: TimePoint): VertexStore {
 }
 
 /**
+ * {@link verticesAt} の表のうち、頂点 `ids` だけ（体は同じ）。確定の途中で書くたびに替わる根から、面の数枚だけを読むときに
+ * 使う（全部の頂点の表を組み直さない）。
+ */
+export function vertexBodiesAt(root: DomainProject, time: TimePoint, ids: Iterable<VertexId>): VertexStore {
+  return vertexReader.read(sliceMemo.lookup(root, time), ids);
+}
+
+/** {@link vertexBodiesAt} で、地物 `features` が引く頂点だけを読む。 */
+export function verticesOfAt(root: DomainProject, time: TimePoint, features: readonly Feature[]): VertexStore {
+  return vertexBodiesAt(root, time, features.flatMap((feature) => referencedVertexIds(feature)));
+}
+
+/**
  * その年の記録の断面の地物（その年に効いている歴史の錨に載っている地物の全部。系列の順）。`featuresAt` に出ない
  * 「その年に存在しない集約地物」（記録はあるが下位領域が居ない）を含む。所属変更と合体の行き先の候補と、その確定が
  * 読む地物を作るのにだけ使う（`hierarchy/existence.ts` の `absentAggregates`、`affiliation/candidates.ts` の
@@ -451,6 +466,7 @@ export function clearLiveLookupCache(): void {
   recordedMemo.clear();
   sliceMemo.clear();
   verticesMemo.clear();
+  vertexReader.clear();
   leafIndexMemo.clear();
 }
 
