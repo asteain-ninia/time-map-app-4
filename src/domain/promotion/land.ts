@@ -25,6 +25,7 @@ import {
   subtractWorldLand,
   withoutPassingPoints,
   worldAreaOfPlanar,
+  worldCommonDeg2,
   worldLandWithinRoundingOf,
   worldOverlap,
   worldPerimeter,
@@ -122,9 +123,9 @@ export function mergeLand(
   const added = limit === undefined ? normalizedWorldArea(extra) : combineWorldAreas(BOOLEAN_OP.Intersection, extra, limit);
   if (!added.ok) return REJECTED;
   const merged = combineWorldAreas(BOOLEAN_OP.Union, own, added.area);
-  const overlap = combineWorldAreas(BOOLEAN_OP.Intersection, own, added.area);
-  if (!merged.ok || !overlap.ok) return REJECTED;
-  const expected = worldAreaDeg2(own) + worldAreaDeg2(added.area) - worldAreaDeg2(overlap.area);
+  const overlap = worldCommonDeg2(own, added.area);
+  if (!merged.ok || overlap === undefined) return REJECTED;
+  const expected = worldAreaDeg2(own) + worldAreaDeg2(added.area) - overlap;
   const margin = worldPerimeter(own) + worldPerimeter(added.area);
   return areasMatchWithinRounding(worldAreaDeg2(merged.area), expected, margin)
     ? { kind: 'ok', land: { kind: 'world', shape: withoutPassingPoints(merged.area, keepPoints) } }

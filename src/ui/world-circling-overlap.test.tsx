@@ -283,6 +283,23 @@ describe('重なりの解決のまわり', () => {
     expectSettled(addKeeping(first.state, added, 'A'), old, added);
   });
 
+  // 先に重ねた面の、目盛りに丸めた境に沿って次の面を重ねると、共通部分は輪に書けない細い片になるが、差は書ける。
+  it.each([
+    ['南側・1 点', [[-80, 4]], 'south'],
+    ['南側・3 点', [[-80, 4.3], [90, 4.3], [-175, 4.3]], 'south'],
+    ['南側・1 点（別の緯度）', [[-80, 4.3]], 'south'],
+  ] as const)('重ねた面に接する面を続けて重ねても、差が計算できれば確定する（%s）', (_, points, side) => {
+    const triangles = [[[2.2, 0.7], [4.2, 7.7], [0.5, 3.8]], [[2.2, 0.7], [4.2, 7.7], [1.3, 7.1]], [[4.2, 7.7], [0.5, 3.8], [8.4, 3.3]]] as const;
+    let root = project([oneYear(face('A', points, side))]);
+    triangles.forEach((triangle, i) => {
+      const added = face(`N${String(i)}`, triangle);
+      root = addKeeping(root, added, `N${String(i)}`);
+      expect(sameWorldLand(landAt(root, `N${String(i)}`)!, landOf(added))).toBe(true);
+      expect(worldOverlapDeg2(landAt(root, 'A')!, landOf(added))).toBe(0);
+    });
+    expect(issues(root)).toEqual([]);
+  });
+
   it('全部覆われた面は、その年から存在しなくなる', () => {
     const root = addKeeping(project([oneYear(CAP)]), face('B', [[0, 50]], 'north'), 'B');
     expect(landAt(root, 'A')).toBeUndefined();

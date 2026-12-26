@@ -58,6 +58,28 @@ export function worldPerimeter(area: WorldArea): number {
   return total;
 }
 
+/** 世界の 1 周分。 */
+const ONE_WORLD: GeoMultiPolygon = [[[
+  createCoordinate(-180, -90), createCoordinate(180, -90), createCoordinate(180, 90), createCoordinate(-180, 90),
+]]];
+
+/** 計算に使える 2 つの土地の共通部分を、西経 180 度から東経 180 度までの平らな多角形で返す。計算できなければ undefined。 */
+function commonInOneWorld(a: WorldArea, b: WorldArea): GeoMultiPolygon | undefined {
+  const [west, east] = [-LONGITUDE_PERIOD / 2, LONGITUDE_PERIOD / 2];
+  const common = settledIntersection(operandArea(a, west, east), operandArea(b, west, east));
+  const once = isOk(common) ? settledIntersection(common.result, ONE_WORLD) : common;
+  return isOk(once) ? once.result : undefined;
+}
+
+/**
+ * 計算に使える 2 つの土地の、共通部分の広さ（地図の平面の上の度の 2 乗）。計算できなければ undefined。土地の計算の検算に
+ * 使うので、丸めだけの細い片も数える。輪にはたどらないので、輪に書けない細い片が混ざっても測れる。
+ */
+export function worldCommonDeg2(a: WorldArea, b: WorldArea): number | undefined {
+  const common = commonInOneWorld(a, b);
+  return common === undefined ? undefined : netLonLatArea(common);
+}
+
 export type WorldSubtraction =
   | { readonly kind: 'ok'; readonly area: WorldArea }
   | { readonly kind: 'empty' }
@@ -71,18 +93,13 @@ export function subtractWorldLand(subject: WorldArea, clip: WorldArea): WorldSub
   if (!isCalculable(subject) || !isCalculable(clip)) return { kind: 'rejected' };
   const whole = normalizedWorldArea(subject);
   const rest = combineWorldAreas(BOOLEAN_OP.Difference, subject, clip);
-  const common = combineWorldAreas(BOOLEAN_OP.Intersection, subject, clip);
-  if (!whole.ok || !rest.ok || !common.ok) return { kind: 'rejected' };
+  const common = worldCommonDeg2(subject, clip);
+  if (!whole.ok || !rest.ok || common === undefined) return { kind: 'rejected' };
   const margin = worldPerimeter(subject) + worldPerimeter(clip);
-  const sum = worldAreaDeg2(rest.area) + worldAreaDeg2(common.area);
+  const sum = worldAreaDeg2(rest.area) + common;
   if (!areasMatchWithinRounding(worldAreaDeg2(whole.area), sum, margin)) return { kind: 'rejected' };
   return rest.area.length === 0 ? { kind: 'empty' } : { kind: 'ok', area: rest.area };
 }
-
-/** 世界の 1 周分。 */
-const ONE_WORLD: GeoMultiPolygon = [[[
-  createCoordinate(-180, -90), createCoordinate(180, -90), createCoordinate(180, 90), createCoordinate(-180, 90),
-]]];
 
 /** 読める輪だけを持つ面の、緯度の範囲（南, 北）。 */
 function latitudeRange(area: WorldArea): readonly [number, number] {
@@ -105,10 +122,7 @@ export function worldOverlap(a: WorldArea, b: WorldArea): GeoMultiPolygon | unde
     const [[southA, northA], [southB, northB]] = [latitudeRange(a), latitudeRange(b)];
     return northA <= southB || northB <= southA ? EMPTY_MULTI_POLYGON : undefined;
   }
-  const [west, east] = [-LONGITUDE_PERIOD / 2, LONGITUDE_PERIOD / 2];
-  const common = settledIntersection(operandArea(a, west, east), operandArea(b, west, east));
-  const once = isOk(common) ? settledIntersection(common.result, ONE_WORLD) : common;
-  return isOk(once) ? once.result.filter((polygon) => !isRoundingSliver(polygon)) : undefined;
+  return commonInOneWorld(a, b)?.filter((polygon) => !isRoundingSliver(polygon));
 }
 
 /** 2 つの土地の重なりの広さ（地図の平面の上の度の 2 乗）。計算できなければ undefined。 */

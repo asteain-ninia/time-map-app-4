@@ -248,7 +248,7 @@ function unmovingVerticesAt(
 }
 
 /** 1〜2 点で世界を一周する輪の辺へ頂点 `added` を入れた後の仕上げ（{@link longEdgeSplitter}）。`mint` は割る点の番号の採番。 */
-function shortRingFinish(
+export function shortRingFinish(
   histories: readonly FeatureHistory[],
   edgeFrom: EdgeOverTime,
   added: VertexId,
