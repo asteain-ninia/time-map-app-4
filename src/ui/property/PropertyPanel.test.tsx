@@ -1489,6 +1489,12 @@ describe('増分 2 — 編集時刻バッジと保存ボタンの文言が行き
     expect(screen.getByTestId('edit-time-badge-note')).toHaveTextContent('歴史の錨を新しく作成します');
   });
 
+  it('B776: 「閲覧のみ」のときは、編集・作成すると言わない', () => {
+    renderPanel(makeStore({ active: true, mode: 'view' }));
+    fireEvent.click(screen.getByTestId('anchor-row-a1')); // 1560 へ同期
+    expect(screen.getByTestId('edit-time-badge-note')).toHaveTextContent('1560年の歴史の錨を表示しています');
+  });
+
   it('③月日つきの時点 ⇒ その日に新しく作ると書いてあり、その時点のまま渡す（B257）', () => {
     const intents: PropertyEditIntent[] = [];
     const at = timePointYearMonthDay(5080, 12, 31);
@@ -2058,7 +2064,8 @@ describe('PropertyPanel — 保存の効く範囲を押す前に見せる（A1 /
     renderCarry(1000);
     expect(screen.getByTestId('save-button')).toBeDisabled();
     expect(screen.getByTestId('save-no-change-note')).toHaveTextContent('値が変更されていません');
-    expect(screen.getByTestId('save-no-change-note')).toHaveTextContent('1000年に錨を作成');
+    expect(screen.getByTestId('save-no-change-note')).toHaveTextContent('錨だけは作成できます。');
+    expect(screen.getByTestId('save-no-change-note').title).toContain('1000年に錨を作成');
   });
 
   it('値を変えていないだけの知らせは、誤りの赤い段落（save-reason）にしない（B597）', () => {
@@ -2070,7 +2077,7 @@ describe('PropertyPanel — 保存の効く範囲を押す前に見せる（A1 /
     renderCarry(2000);
     expect(screen.getByTestId('save-button')).toBeDisabled();
     expect(screen.getByTestId('save-no-change-note')).toHaveTextContent('値が変更されていません。');
-    expect(screen.getByTestId('save-no-change-note')).not.toHaveTextContent('錨を作成');
+    expect(screen.getByTestId('save-no-change-note')).not.toHaveTextContent('作成');
   });
 });
 

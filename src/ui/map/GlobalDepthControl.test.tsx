@@ -86,7 +86,7 @@ describe('GlobalDepthControl — 個別フォーカス (FR-43, 常設・disabled
     expect(screen.getByTestId('depth-focus')).toBeInTheDocument();
     const apply = screen.getByTestId('depth-focus-apply');
     expect(apply).toBeDisabled();
-    expect(apply).toHaveTextContent('地物を選択すると使用できます');
+    expect(apply).toHaveTextContent('地物の選択が必要です');
     expect(screen.getByTestId('depth-focus-depth')).toBeDisabled();
     expect(screen.getByTestId('depth-focus-emphasize')).toBeDisabled();
     expect(screen.getByTestId('depth-focus-clear')).toBeDisabled();

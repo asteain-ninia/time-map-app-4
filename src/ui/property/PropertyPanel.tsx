@@ -637,8 +637,9 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
       ...(absence === null ? {} : { featureAbsence: absence }),
       calendar,
       snapshotSize: governing?.effectiveSize ?? null,
+      viewOnly: !canEdit(mode),
     });
-  }, [currentTime, governing, feature, calendar, existence]);
+  }, [currentTime, governing, feature, calendar, existence, mode]);
 
   // --- 下書き（名前・種別ラベル・参照名・見た目・作業メモ・存続期間、設計書 §C.6） ------
   const baseline = useMemo<PropertyDraft>(
@@ -1494,7 +1495,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
           }
         >
           {editPlan.kind === EDIT_PLAN_KIND.NewAnchor
-            ? EDIT_PLAN_STRINGS.noChangeNoteWithCreateAnchor(formatTimePoint(currentTime), formatThisTime(currentTime))
+            ? EDIT_PLAN_STRINGS.noChangeNoteCreatable
             : EDIT_PLAN_STRINGS.noChangeNote}
         </p>
       )}
