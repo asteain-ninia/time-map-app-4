@@ -20,7 +20,7 @@ import { createLiveDrillBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
 import { F, Y, aggOf, hist, issues, project, reopen, starts } from '../fixtures-vanish-shape';
 import {
-  box, circle, expectSound, face, idAt, kindsOf, landAt, N, oneYear, piecesAt, PLAIN, S, type Face, type Kinds, type LonLat, type RingSpec,
+  ALONG_COAST, box, circle, expectSound, face, idAt, kindsOf, landAt, N, oneYear, piecesAt, PLAIN, S, type Face, type Kinds, type LonLat, type RingSpec,
 } from '../fixtures-world-circling';
 import { featureByIdAt, verticesAt } from '../live-lookup';
 import { createDrillBootstrap, createSharedIdMint } from '../tool-bootstraps';
@@ -372,6 +372,15 @@ describe('海岸線を共有する隣の面', () => {
     expect(idAt(root, 'H', at, start)).toBe(idAt(root, 'A', at, start));
     expect(idAt(root, 'NEW1', at, start)).toBe(idAt(root, 'A', at, start));
     expect(sameWorldLand(landAt(root, 'H', start)!, landAt(before, 'H', start)!)).toBe(true);
+  });
+});
+
+describe('斜めの海岸線に沿う範囲（B660）', () => {
+  it.each(ALONG_COAST)('%sをくり抜ける', (_, a, region) => {
+    const before = project([oneYear(a)]);
+    const root = drill(before, 'A', region);
+    expectSound(root, before, 'A');
+    expect(sameWorldLand(landAt(root, 'NEW1')!, drawn(region))).toBe(true);
   });
 });
 

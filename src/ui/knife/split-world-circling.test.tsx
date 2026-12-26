@@ -34,7 +34,7 @@ import { createLiveKnifeBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
 import { F, Y, aggOf, hist, issues, project, starts } from '../fixtures-vanish-shape';
 import {
-  box, circle, expectSound, face, idAt, kindsOf, landAt, N, oneYear, piecesAt, PLAIN, S, type Face, type Kinds, type LonLat, type RingSpec,
+  ALONG_COAST, box, circle, expectSound, face, idAt, kindsOf, landAt, N, oneYear, piecesAt, PLAIN, S, type Face, type Kinds, type LonLat, type RingSpec,
 } from '../fixtures-world-circling';
 import { featureByIdAt, featuresAt, verticesAt } from '../live-lookup';
 import { useKnifeTool } from './useKnifeTool';
@@ -89,6 +89,21 @@ describe('1〜2 点で一周する輪の辺を共有する、普通の面の分�
     expect(idAt(root, 'A', cut)).toBeDefined();
     expect(piecesAt(root, 'B').map((id) => idAt(root, id, cut)).filter((id) => id !== undefined))
       .toContain(idAt(root, 'A', cut));
+  });
+});
+
+describe('斜めの海岸線に沿う、閉じた分断線（B660）', () => {
+  it.each(ALONG_COAST)('%sを切り出せる', (_, a, line) => {
+    const before = project([oneYear(a)]);
+    const root = split(before, 'A', line, { closed: true });
+    expectSound(root, before, 'A');
+    expect(piecesAt(root, 'A')).toHaveLength(2);
+  });
+
+  it('土地の外側に沿う線は、土地が切れないと答える', () => {
+    const { feature, vertices } = face('A', { at: [[77, 36.1031], [-163, 40.9143], [-29, 49.3364]], side: N });
+    const line = lineOf([[197, 40.9143], [294.3140481, 47.0306332], [294.7371, 40.2994], [197.4231, 34.1831]], true);
+    expect(checkSplittable(feature, createVertexStore(vertices), line)).toMatchObject({ reason: SPLIT_REJECT.DoesNotPierce });
   });
 });
 

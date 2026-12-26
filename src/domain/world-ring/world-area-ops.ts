@@ -17,7 +17,7 @@ import { gridInteriorParameter } from '../geo/grid-edge';
 import { longEdgeSplitPoints, longEdgeStartIndexes } from '../geo/long-edge';
 import { planarRingSignedAreaX2 } from '../geo/planar-area';
 import { LONGITUDE_PERIOD, samePointKey, storedCoordinate } from '../geo/seam';
-import { BOOLEAN_OP, difference, intersection, isOk, union, type BooleanOp } from '../geometry/boolean-ops';
+import { BOOLEAN_OP, difference, intersection, isOk, settledDifference, settledIntersection, union, type BooleanOp } from '../geometry/boolean-ops';
 import { insertBoundaryVertices } from '../geometry/insert-boundary-vertices';
 import { locatePointInMultiPolygon, POINT_LOCATION, segmentRelation, SEGMENT_RELATION, segmentsIntersect } from '../geometry/predicates';
 import { quantizeCoordinate, QUANTIZE_SCALE, toCell } from '../geometry/quantize';
@@ -473,6 +473,16 @@ function boundaryEdges(area: GeoMultiPolygon, along: PointsAlong, near: boolean)
   return matchedEnds(edges);
 }
 
+/**
+ * 辺の途中に、目盛りの上でちょうど乗る相手の頂点を挿す。斜めの辺に相手の辺か角が接する所は、挿さないと集合演算が
+ * 倍精度の誤差で接していないと読む。普通の面の穴あけ（B367）と同じそろえ方で、許容幅は無い。`restoreDroppedPoints` は、
+ * 1 つの輪に同じ点を 1 周分しか戻さないので、何周分も展開した輪には使えない。
+ */
+function withPointsOnEdges(area: GeoMultiPolygon, along: PointsAlong): GeoMultiPolygon {
+  return area.map((polygon) => polygon.map((ring) => ring.flatMap((p, i) =>
+    [p, ...along({ from: cellOf(p), to: cellOf(ring[(i + 1) % ring.length]!) }, false).map(degreesOf)])));
+}
+
 /** 周の写しごとに交点の丸めが 1 目盛り違うと、辺の終点と次の辺の始点がずれる。隣の目盛りにある始点へ合わせる。 */
 function matchedEnds(edges: readonly Edge[]): Edge[] {
   const starts = new Set(edges.map(({ from }) => nodeOf(from)));
@@ -505,20 +515,25 @@ const KERNEL = {
   [BOOLEAN_OP.Intersection]: intersection,
 } as const;
 
+const SETTLED = { [BOOLEAN_OP.Difference]: settledDifference, [BOOLEAN_OP.Intersection]: settledIntersection } as const;
+
 /**
  * 2 つの面の和・差・積。結果の輪は、一周するかどうかで種類が決まる。元の頂点は、座標の実体のまま結果に残る。
  * 集合演算が消した一直線上の元の頂点も戻す。
+ *
+ * 差と積は、集合演算が断ったら目盛りの整数で組み直す（`settledDifference`・`settledIntersection`）。角が斜めの海岸線に接し、
+ * 目盛りへの丸めで 1 目盛り未満だけ内か外へずれると、接点に 1 目盛り未満の隙間や細い片ができて断られるためである。
+ * 差を使う側は広さを検算する。
  */
 export function combineWorldAreas(op: BooleanOp, a: WorldArea, b: WorldArea): WorldAreaResult {
   return attempt(() => {
-    const calculated = KERNEL[op](
-      operandArea(a, DEVELOPED.west, DEVELOPED.east),
-      operandArea(b, DEVELOPED.west, DEVELOPED.east),
-    );
-    if (!isOk(calculated)) return undefined;
-    if (calculated.result.length === 0) return [];
     const originals = [...pointsOf(a), ...pointsOf(b)];
     const along = pointsAlong(originals);
+    const operands = [a, b].map((area) => withPointsOnEdges(operandArea(area, DEVELOPED.west, DEVELOPED.east), along));
+    const direct = KERNEL[op](operands[0]!, operands[1]!);
+    const calculated = isOk(direct) || op === BOOLEAN_OP.Union ? direct : SETTLED[op](operands[0]!, operands[1]!);
+    if (!isOk(calculated)) return undefined;
+    if (calculated.result.length === 0) return [];
     const edges = boundaryEdges(calculated.result, along, false);
     // 引く側の外周は、残る土地の外周ではない。
     const prior = priorRingsOf(op === BOOLEAN_OP.Difference ? a : [...a, ...b]);
