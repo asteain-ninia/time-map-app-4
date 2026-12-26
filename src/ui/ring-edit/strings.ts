@@ -15,7 +15,7 @@ export const RING_EDIT_STRINGS = {
   guideDrawRing:
     '頂点をクリックして配置（面の内側なら穴、外側なら飛び地。3 点以上で確定できます）',
   /** 1〜2 点置いた後の案内。`n` は足りない数。「一周の輪郭」は隣の［一周の輪郭にする］のこと。1 行に収まる長さにする。 */
-  guideDrawRingMore: (n: number): string => `あと ${String(n)} 点か一周の輪郭で確定できます`,
+  guideDrawRingMore: (n: number): string => `あと ${String(n)} 点か一周の輪郭で閉じる`,
   /** 確定できる点数になった後の案内。角括弧の中は `confirmRing` と同じ名前。 */
   guideDrawRingReady: '頂点を追加するか、［リングを確定］を押してください。',
   /** 描いた輪が世界を一周するときの案内（FR-07）。`side` は内側（穴なら穴、飛び地なら土地）になる極の側。 */
