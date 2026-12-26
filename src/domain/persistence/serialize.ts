@@ -62,6 +62,7 @@ import {
 } from '../ring';
 import type { TimePoint } from '../time/time-point';
 import type { SnapMark } from '../snap-mark';
+import type { FeatureOrigin } from '../feature-origin';
 import { createVertex, createVertexStore, type Vertex, type VertexStore } from '../vertex';
 import {
   SCHEMA_VERSION,
@@ -169,6 +170,8 @@ export interface DomainProject {
   readonly snapMarks?: readonly SnapMark[];
   /** 共有解除の選択用。吸着の後追い・形の付け替えには使わない。 */
   readonly selectionRenames?: readonly SelectionRename[];
+  /** 分割・穴あけ・合体（結合）でできた地物の元（`domain/feature-origin.ts`）。無ければ節そのものを書かない。 */
+  readonly origins?: readonly FeatureOrigin[];
   /**
    * 記録から無くなり、作業リストにだけ残った地物の番号（`persistence/retired-ids.ts`）。採番が避けるためだけに持つ。**保存しない**
    * （ファイルに残るのは作業リストの番号だけで、開くときに作り直す）ので、記録の同一性（{@link projectsEqual}）にも入れない。
@@ -409,9 +412,15 @@ export function serialize(project: DomainProject): Manifest {
   const withMarks = project.snapMarks === undefined || project.snapMarks.length === 0
     ? withBundles
     : { ...withBundles, snapMarks: project.snapMarks.map(serializeSnapMark) };
-  return project.selectionRenames === undefined || project.selectionRenames.length === 0
+  const withOrigins = project.origins === undefined || project.origins.length === 0
     ? withMarks
-    : { ...withMarks, selectionRenames: project.selectionRenames.map(m => ({
+    : { ...withMarks, origins: project.origins.map((o) => ({
+      featureId: idToString(o.featureId), kind: o.kind,
+      sources: o.sources.map((s) => ({ id: idToString(s.id), name: s.name })),
+    })) };
+  return project.selectionRenames === undefined || project.selectionRenames.length === 0
+    ? withOrigins
+    : { ...withOrigins, selectionRenames: project.selectionRenames.map(m => ({
       ownerFeatureId: idToString(m.ownerFeatureId), at: serializeTimePoint(m.at),
       from: idToString(m.from), to: idToString(m.to),
     })) };
@@ -623,9 +632,15 @@ export function deserialize(manifest: Manifest): DomainProject {
   const withMarks = manifest.snapMarks === undefined
     ? withBundles
     : { ...withBundles, snapMarks: manifest.snapMarks.map(deserializeSnapMark) };
-  return manifest.selectionRenames === undefined || manifest.selectionRenames.length === 0
+  const withOrigins = manifest.origins === undefined || manifest.origins.length === 0
     ? withMarks
-    : { ...withMarks, selectionRenames: manifest.selectionRenames.map(m => ({
+    : { ...withMarks, origins: manifest.origins.map((o) => ({
+      featureId: asFeatureId(o.featureId), kind: o.kind,
+      sources: o.sources.map((s) => ({ id: asFeatureId(s.id), name: s.name })),
+    })) };
+  return manifest.selectionRenames === undefined || manifest.selectionRenames.length === 0
+    ? withOrigins
+    : { ...withOrigins, selectionRenames: manifest.selectionRenames.map(m => ({
       ownerFeatureId: asFeatureId(m.ownerFeatureId), at: toTimePoint(m.at),
       from: asVertexId(m.from), to: asVertexId(m.to),
     })) };
@@ -839,7 +854,8 @@ export function projectsEqual(a: DomainProject, b: DomainProject): boolean {
     baseMapsEqual(a.baseMap, b.baseMap) &&
     uiSettingsEqual(a.uiSettings, b.uiSettings) &&
     snapMarksEqual(a.snapMarks ?? [], b.snapMarks ?? []) &&
-    selectionRenamesEqual(a.selectionRenames ?? [], b.selectionRenames ?? [])
+    selectionRenamesEqual(a.selectionRenames ?? [], b.selectionRenames ?? []) &&
+    originsEqual(a.origins ?? [], b.origins ?? [])
   );
 }
 
@@ -851,6 +867,14 @@ function snapMarksEqual(a: readonly SnapMark[], b: readonly SnapMark[]): boolean
       if (m.trackedBefore !== n.trackedBefore) return false;
     } else if (!timePointsEqual(m.trackedBefore, n.trackedBefore)) return false;
     return m.from === n.from && m.to === n.to && timePointsEqual(m.at, n.at);
+  });
+}
+
+function originsEqual(a: readonly FeatureOrigin[], b: readonly FeatureOrigin[]): boolean {
+  return a.length === b.length && a.every((o, i) => {
+    const n = b[i]!;
+    return o.featureId === n.featureId && o.kind === n.kind && o.sources.length === n.sources.length &&
+      o.sources.every((s, k) => s.id === n.sources[k]!.id && s.name === n.sources[k]!.name);
   });
 }
 

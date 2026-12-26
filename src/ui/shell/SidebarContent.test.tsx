@@ -65,6 +65,8 @@ import { createSessionStore, TIME_CHANGE_SOURCE } from '../state/store';
 import { formatAreaKm2 } from '../property/messages';
 import { AddDraftStore } from '../add/add-draft-store';
 import { LEDGER_STRINGS } from '../discovery/strings';
+import { ORIGIN_KIND } from '../../domain/feature-origin';
+import { ORIGIN_STRINGS } from '../property/origin-strings';
 import { PropertyDraftStatusStore } from '../property/draft-status';
 import { PropertyDraftConfirm } from '../property/PropertyDraftConfirm';
 import { Sidebar } from './Sidebar';
@@ -250,6 +252,29 @@ describe('SidebarContent — HB-3 wiring', () => {
     // host) is now visible INSIDE the properties panel.
     const panel = screen.getByTestId('sidebar-panel-properties');
     expect(within(panel).getByTestId('basic-info')).toBeInTheDocument();
+  });
+
+  it('B731: 分割でできた地物を選ぶと、元の地物と年を右サイドバーに出す。記録の無い地物には出さない', () => {
+    let root = withLeaf(emptyProject(), squareLeaf('f-a', '織田領'), 1000);
+    root = withLeaf(root, squareLeaf('f-b', '徳川領', 10), 1050);
+    root = withLeaf(root, squareLeaf('f-c', '武田領', 20), 1000);
+    root = {
+      ...root,
+      origins: [{
+        featureId: asFeatureId('f-b'),
+        kind: ORIGIN_KIND.Split,
+        sources: [{ id: asFeatureId('f-a'), name: '織田領' }],
+      }],
+    };
+    const { store } = renderWith(root);
+    act(() => store.getState().setCurrentTime(timePointYear(1060), TIME_CHANGE_SOURCE.NumericJump));
+    fireEvent.click(screen.getByTestId('feature-list-item-f-b'));
+    expect(screen.getByTestId('origin-line')).toHaveTextContent(
+      ORIGIN_STRINGS.phrase.result.split('1050年', '「織田領」'),
+    );
+    fireEvent.click(screen.getByTestId('feature-list-item-f-c'));
+    expect(screen.getByTestId('basic-info')).toBeInTheDocument();
+    expect(screen.queryByTestId('origin-row')).not.toBeInTheDocument();
   });
 
   it('shows the empty-state guidance when there are no features / events (both modes)', () => {
