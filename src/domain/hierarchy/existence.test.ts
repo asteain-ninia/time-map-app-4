@@ -33,6 +33,7 @@ import {
   absentAggregates,
   aggregateRecordIntervals,
   countedAsChildIntervals,
+  createSliceVertexReader,
   directDomainReading,
   existenceDiff,
   existenceIndexOf,
@@ -791,5 +792,31 @@ describe('断面どうしの差から、引く頂点の体が違うかもしれ�
         for (const id of some.byId.keys()) expect(wanted.has(id)).toBe(true);
       }),
     );
+  });
+});
+
+describe('断面から頂点を id で引く（createSliceVertexReader）', () => {
+  // 頂点の表を使い回す断面（1 つだけ差し替え・順番の入れ替え・取り除き）を続けて読み、前の断面の体が混じらないことを見る。
+  it('続けて読むどの断面でも、全部の頂点の表から引いた体と同じ', () => {
+    const vertexArb = fc.record({ id: fc.integer({ min: 0, max: 7 }), lon: fc.integer({ min: 0, max: 5 }) });
+    const storesArb = fc.array(
+      fc.array(vertexArb, { maxLength: 5 }).map((list) =>
+        createVertexStore(list.map((v) => createVertex(asVertexId(`v${String(v.id)}`), createCoordinate(v.lon, 0))))),
+      { minLength: 1, maxLength: 8 },
+    );
+    const ids = Array.from({ length: 9 }, (_, i) => asVertexId(`v${String(i)}`));
+    fc.assert(fc.property(storesArb, fc.array(fc.array(fc.nat(7), { maxLength: 6 }), { minLength: 1, maxLength: 12 }), (stores, picks) => {
+      const reader = createSliceVertexReader();
+      for (const pick of picks) {
+        const slice: Slice = {
+          entries: pick.map((k, i) => ({ ownerId: fid(`o${String(i)}`), features: [], vertices: stores[k % stores.length]! })),
+          features: [],
+          isDissolved: NOT_DISSOLVED,
+        };
+        const all = sliceVertexStore(slice);
+        const read = reader.read(slice, ids);
+        for (const id of ids) expect(read.byId.get(id)).toBe(all.byId.get(id));
+      }
+    }));
   });
 });
