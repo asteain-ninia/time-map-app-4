@@ -485,6 +485,22 @@ export function settleParentAfterAdd(
 }
 
 /**
+ * 重なりの解決を当てた後の記録 `root` で、足した面 `childId` の上位領域が末端のまま残っている年があれば、もう一度
+ * 後始末をする。残っていなければ `root` をそのまま返す（B930）。
+ */
+export function settleParentAfterResolution(
+  root: DomainProject,
+  childId: FeatureId,
+  at: TimePoint,
+  calendar: Calendar,
+): DomainProject {
+  const parentId = featureRecordAtIn(root.histories, childId, at, calendar)?.parentId;
+  return parentId === undefined || !parentLeftLeafWithChildren(root, parentId, calendar)
+    ? root
+    : settleParentAfterAdd(root, childId, at, calendar);
+}
+
+/**
  * 解散の年の直轄領 `ownerId` の中に描いた面の後始末。その年の `ownerId` はふつうの最上位の地物なので、ふつうの面の中に
  * 描いたときと同じく、`ownerId` を集約地物 ＋ 直轄領に作り替える。`ownerId` がまた直轄領の記録で存在する年 `stopsAt` からは、
  * 新しい面をその上位領域の下位領域にして、`ownerId` から引く（直轄領の中に描いたときと同じ）。
