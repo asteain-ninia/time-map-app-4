@@ -307,6 +307,7 @@ import { useOutlineEdit } from './property/useOutlineEdit';
 import { useEndHere } from './property/useEndHere';
 import { useContextMenuActions } from './useContextMenuActions';
 import { useEditHistory, useUndoRedoCommands } from './state/useEditHistory';
+import { createDraftVanishGuard } from './property/draft-vanish-guard';
 import { useViewCommands } from './shell/useViewCommands';
 import { setShellLocked } from './shell/useShell';
 import { useFocusCamera } from './map/useFocusCamera';
@@ -835,17 +836,17 @@ export function App(): JSX.Element {
   // 打ちかけを黙って消さない（設計書 §D.4.1 / §H.5 の「直前の結果」）。
   // 下書きを捨てた文（続いて対象を手放したら、同じ文の後ろへ続ける。B134）。
   const selectionDiscardNoticeRef = useRef<string | null>(null);
-  // 終了の確定で選択が動いたら、その描画で部品から届く破棄の知らせを確定結果に続ける（B385）。
-  const endHereResultRef = useRef<StatusMessage | null>(null);
+  // 終了・歴史の錨の作成の確定で選択が動いたら、その描画で部品から届く破棄の知らせを確定結果に続ける（B385）。
+  const operationResultRef = useRef<StatusMessage | null>(null);
   // 全年削除で道具が同じ面を手放す描画では、削除を知らせた文を残す（B423）。
   const deleteResultRef = useRef<DeleteToolResult | null>(null);
   const onToolDraftDiscarded = useCallback(
     (count: number) => {
       const text = ADD_STRINGS.draftDiscarded(count);
-      const endHereResult = endHereResultRef.current;
-      if (endHereResult !== null && statusMessageStore.get() === endHereResult) {
+      const operationResult = operationResultRef.current;
+      if (operationResult !== null && statusMessageStore.get() === operationResult) {
         statusMessageStore.noticeAfter(text);
-        endHereResultRef.current = statusMessageStore.get();
+        operationResultRef.current = statusMessageStore.get();
       } else {
         statusMessageStore.notice(text);
       }
@@ -939,9 +940,9 @@ export function App(): JSX.Element {
       }
       const text = hidden ? APP_STRINGS.toolTargetReleasedHidden : goneText;
       const shown = result?.text;
-      if (endHereResultRef.current !== null && result === endHereResultRef.current) {
+      if (operationResultRef.current !== null && result === operationResultRef.current) {
         statusMessageStore.noticeAfter(text);
-        endHereResultRef.current = statusMessageStore.get();
+        operationResultRef.current = statusMessageStore.get();
       } else if (hidden && shown !== undefined && shown === selectionDiscardNoticeRef.current) {
         // 一覧で選んで下書きを捨てた直後なら、捨てたことが読めるように同じ文の後ろへ続ける。
         statusMessageStore.notice(`${shown}${text}`);
@@ -1763,7 +1764,7 @@ export function App(): JSX.Element {
       featureId: fid,
       vertexRenames,
       movedVertexRenames: proposal.snapshot.movedVertexRenames,
-      resolvedNote: (after) =>
+      resolvedNote: (after, done) =>
         editCommitNote(
           aggregateMove === undefined
             ? null
@@ -1774,11 +1775,26 @@ export function App(): JSX.Element {
                 aggregateMove.plan,
               ),
           resolvedVertexCarryForward(before, after, proposal),
-        ),
+        ) || done,
     }));
   };
 
+  const askBeforeDraftOwnerVanishes = useMemo(
+    () => createDraftVanishGuard({ store, propertyDraftStatus, statusMessageStore, calendar }),
+    [store, propertyDraftStatus, statusMessageStore, calendar],
+  );
+  /** 結合・所属変更の確定を、入力している地物が居なくなるなら記録の前に止める（B655）。 */
+  const askBeforeToolCommit = useCallback(
+    (result: ProcessResult<DomainRoot>, commit: () => void): boolean =>
+      result.status === PROCESS_STATUS.Committed && askBeforeDraftOwnerVanishes(result.state, () => {
+        const before = store.getState().domain;
+        commit();
+        return store.getState().domain !== before;
+      }),
+    [store, askBeforeDraftOwnerVanishes],
+  );
   useUndoRedoCommands({
+    askBeforeDraftOwnerVanishes,
     historyRef,
     lastCommittedDomainRef,
     store,
@@ -2040,10 +2056,10 @@ export function App(): JSX.Element {
             // Survive vertex-delete only: stash the owner to clear on commit (HOLE-1).
             ...(clearVertexOwner !== undefined ? { clearVertexOwner } : {}),
             // より新しい年の記録にも効く削除は、解決して確定したときの文の前に、どの年まで効いたかを添える（B654）。
-            resolvedNote: (after) => {
+            resolvedNote: (after, done) => {
               const carried = carriedIn?.(after);
               return carried === undefined
-                ? ''
+                ? done
                 : APP_STRINGS.vertexDeleteCarriedForwardSentence(
                     formatTimePoint(carried.from),
                     formatTimePoint(carried.to),
@@ -2309,7 +2325,7 @@ export function App(): JSX.Element {
     calendar,
     statusMessageStore,
     anchorIntervalDispatchRef,
-    endHereResultRef,
+    operationResultRef,
     focusPropertyTab,
     propertyDraftStatus,
     endHereDrawingTarget,
@@ -2782,6 +2798,7 @@ export function App(): JSX.Element {
     recordCommit,
     undoFrameLabelsRef,
     statusMessageStoreRef,
+    askBeforeDraftOwnerVanishes,
   });
 
   const { detailPanels, setDetailPanels, onOpenDetail, detailFeatureLookup } = useDetailPanels(store);
@@ -2800,6 +2817,8 @@ export function App(): JSX.Element {
     propertyDraftStatus,
     recordCommand,
     registry,
+    heldDrawingTarget: endHereDrawingTarget,
+    operationResultRef,
   });
 
   // --- 増分 4: 探す口を 1 本にする（E-6）と「検索して移動」（設計書 §C.2 の 26）---
@@ -3315,6 +3334,7 @@ export function App(): JSX.Element {
               mapCameraInput={mapCameraInput}
               optionBar={optionBarStore}
               onCommitted={onMergeCommitted}
+              askBeforeCommit={askBeforeToolCommit}
               onConflicts={onMergeConflicts}
               onDrawingChange={setMergeDrawing}
               onModalChange={toolModalChange('merge')}
@@ -3346,6 +3366,7 @@ export function App(): JSX.Element {
               mapCameraInput={mapCameraInput}
               optionBar={optionBarStore}
               onCommitted={onReparentCommitted}
+              askBeforeCommit={askBeforeToolCommit}
               onConflicts={onReparentConflicts}
               onDrawingChange={setReparentDrawing}
               onModalChange={toolModalChange('reparent')}
@@ -3681,7 +3702,7 @@ export function App(): JSX.Element {
               onDrawingChange={setSurveyDrafting}
             />
             {/* B385・B423: 道具が破棄・対象解除を知らせた後に控えを消す。 */}
-            <ToolResultCleanup store={store} endHereRef={endHereResultRef} deleteRef={deleteResultRef} />
+            <ToolResultCleanup store={store} operationRef={operationResultRef} deleteRef={deleteResultRef} />
             <EditProcessHost store={store} statusMessageStore={statusMessageStore} startRef={startEditProcessRef} />
             {/* U35 — conflict-resolution modal (FR-62 / FR-63). Mounted only while a
                 confirmation is paused; it sits ABOVE the tool input layers and takes
@@ -3718,16 +3739,16 @@ interface DeleteToolResult {
 }
 
 // 購読はここに閉じ、選択や記録が変わるたびに App 全体を描き直さない。
-function ToolResultCleanup({ store, endHereRef, deleteRef }: {
+function ToolResultCleanup({ store, operationRef, deleteRef }: {
   readonly store: ReturnType<typeof createSessionStore<DomainRoot>>;
-  readonly endHereRef: React.MutableRefObject<StatusMessage | null>;
+  readonly operationRef: React.MutableRefObject<StatusMessage | null>;
   readonly deleteRef: React.MutableRefObject<DeleteToolResult | null>;
 }): null {
   const activeFeature = useStore(store, (s) => s.activeFeature);
   const domain = useStore(store, (s) => s.domain);
   useEffect(() => {
-    endHereRef.current = null;
-  }, [activeFeature, domain, endHereRef]);
+    operationRef.current = null;
+  }, [activeFeature, domain, operationRef]);
   useEffect(() => {
     deleteRef.current = null;
   }, [domain, deleteRef]);
