@@ -18,6 +18,7 @@ import { featureByIdAt, featuresAt } from './live-lookup';
 import { ANCHOR_EDIT_STRINGS } from './property/anchor-edit-strings';
 import { PROPERTY_STRINGS } from './property/messages';
 import { RING_EDIT_STRINGS, RING_REJECT_MESSAGES } from './ring-edit/strings';
+import { COMMAND_LABEL_TEXT } from './shell/command-result-strings';
 import { APP_STRINGS } from './shell/strings';
 import type { SessionStore } from './state/store';
 
@@ -110,6 +111,7 @@ describe('海の側をクリックすると、海を削除する', () => {
     expect(domainOf(app)).toBe(start);
     await app.tap('ring-edit-input-layer', at[0], at[1]);
     await app.click('ring-delete-impact-confirm');
+    expect(app.text('statusbar-result')).toContain(COMMAND_LABEL_TEXT.ringDelete);
     expect(ringsOf(app)).toBe(rings);
     expect(areaOf(app)).toBeCloseTo(WORLD - sea, 6);
     await expectKept(app, start);

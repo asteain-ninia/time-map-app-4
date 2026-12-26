@@ -38,6 +38,7 @@ import { collectRawIds } from '../domain/promotion/materialize-over-time';
 import type { EditProposal } from '../domain/consistency/index';
 import type { AddSnapshot } from '../domain/add/index';
 import { compare } from '../domain/time/normalized';
+import { isWholeWorldOutline, type Ring } from '../domain/ring';
 import type { TimePoint } from '../domain/time/time-point';
 import {
   createLiveAddBinding,
@@ -408,10 +409,10 @@ export function createRingEditBootstrap(
   // 追加の断りは、追加ツール・分割と同じ「この形を確定しませんでした（「○○」の△年の形）…」にする（B671）。
   const liveAdd = createLiveShapeEditBinding(access, UI_COMMAND_LABEL.RingAdd, true);
   const liveDelete = createLiveShapeEditBinding(access, UI_COMMAND_LABEL.RingDelete);
-  /** その地物がいま持っている環の数（引けなければ 0）。 */
-  const ringCountOf = (root: DomainRoot, featureId: FeatureId): number => {
+  /** その地物がいま持っている環（引けなければ空）。 */
+  const ringsNow = (root: DomainRoot, featureId: FeatureId): readonly Ring[] => {
     const f = featureByIdAt(root, getTime(), featureId);
-    return f !== undefined && f.kind === FEATURE_KIND.Leaf ? f.shape.rings.length : 0;
+    return f !== undefined && f.kind === FEATURE_KIND.Leaf ? f.shape.rings : [];
   };
   const bindingFor = (
     snapshot: RingFeatureSnapshot,
@@ -421,7 +422,10 @@ export function createRingEditBootstrap(
     if (snapshot.deletedFeatureId !== undefined) return liveDelete;
     const after = snapshot.feature;
     if (after === undefined || after.kind !== FEATURE_KIND.Leaf) return liveAdd;
-    return after.shape.rings.length >= ringCountOf(getRoot(), after.id) ? liveAdd : liveDelete;
+    const before = ringsNow(getRoot(), after.id);
+    // 一周する海を削除すると、海岸線の輪が世界の全部の外周に替わるので、輪の数は減らないことがある。
+    if (after.shape.rings.some(isWholeWorldOutline) && !before.some(isWholeWorldOutline)) return liveDelete;
+    return after.shape.rings.length >= before.length ? liveAdd : liveDelete;
   };
   // The hook's StartRingEditProcess is the confirm entry: assemble the ONE complete-
   // state proposal (snapshot) and drive U24→U13. add / delete are always a real change
