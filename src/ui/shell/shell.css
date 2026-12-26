@@ -3786,12 +3786,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   gap: 8px;
 }
 
-/* FR-113 表示制御フィルタ (U41) — a display-control section in the 一覧 slot. Styled to
-   match the sidebar chrome (design tokens) so it reads as one panel, not a bolt-on. */
+/* FR-113 表示制御フィルタ (U41)。［表示▾］の画面の中身のすべて。 */
 .display-filter {
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--c-border);
   display: flex;
   flex-direction: column;
   gap: 8px;

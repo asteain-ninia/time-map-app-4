@@ -146,3 +146,15 @@ test('B945: スタイルのチェック欄が欠けず、「不透明度」が 1
     await app.close();
   }
 });
+
+test('B946: ［表示▾］の画面は、見出しの上に区切り線を引かない', async () => {
+  const { app, page } = await launchApp();
+  try {
+    await page.getByTestId('option-display-button').click();
+    const filter = page.getByTestId('option-display-panel').getByTestId('display-filter');
+    await expect(filter).toBeVisible();
+    expect(await filter.evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe('0px');
+  } finally {
+    await app.close();
+  }
+});
