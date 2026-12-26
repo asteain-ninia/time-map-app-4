@@ -1,0 +1,89 @@
+// 国などの上位領域が 1 枚の面に戻る年に、直轄領の記録と一緒に無くなる **利用者の入力**（名前・色・種別ラベル・作業メモ・
+// 参照名）を数える 1 本（B380）。下位領域の開始年をより新しい年へ動かす・歴史の錨を削除すると、その年の上位領域は 1 枚の面に
+// 戻り、直轄領の記録は落ちる（`promotion/return-land.ts`）。押す前の確認が、確定と同じ空打ちの前後の記録を渡して使う。純粋。
+
+import { effectiveEnd } from '../anchor-series';
+import { FEATURE_KIND, isDirectDomainLeaf, type Feature } from '../feature';
+import { directDomainReading, existenceIndexOf, existenceIntervals, type ExistenceIndex } from '../hierarchy/existence';
+import type { FeatureId } from '../ids';
+import type { FeatureHistory } from '../persistence/serialize';
+import type { Calendar } from '../time/calendar';
+
+import { intersectIntervals, mergeIntervals, subtractIntervals, type TimeInterval } from './series-intervals';
+
+/** 利用者が直轄領に付けられる入力（言う順）。 */
+export const DIRECT_DOMAIN_INPUT = {
+  Name: 'name',
+  Color: 'color',
+  KindLabel: 'kindLabel',
+  DetailDocument: 'detailDocument',
+  ReferenceName: 'referenceName',
+} as const;
+export type DirectDomainInput = (typeof DIRECT_DOMAIN_INPUT)[keyof typeof DIRECT_DOMAIN_INPUT];
+
+/** 直轄領 1 件の、無くなる入力とその区間。 */
+export interface LostDirectDomainInputs {
+  /** その区間の直轄領の姿（名前を引く）。 */
+  readonly directDomain: Feature;
+  /** 1 枚の面に戻る上位領域。 */
+  readonly ownerId: FeatureId;
+  /** 上位領域が 1 枚の面に戻る区間（古い順）。 */
+  readonly intervals: readonly TimeInterval[];
+  readonly inputs: readonly DirectDomainInput[];
+}
+
+/**
+ * 利用者が直轄領 `feature` に付けた入力。名前と色は、上位領域に合わせて自動で付くので、利用者が付けた印のあるものだけ
+ * （`promotion/direct-domain-follow.ts`）。種別ラベル・作業メモ・参照名は自動では付かないので、あれば利用者の入力。
+ */
+function userInputsOf(feature: Feature): readonly DirectDomainInput[] {
+  return [
+    ...(feature.directDomainNamedByUser === true ? [DIRECT_DOMAIN_INPUT.Name] : []),
+    ...(feature.directDomainColorByUser === true ? [DIRECT_DOMAIN_INPUT.Color] : []),
+    ...(feature.kindLabel === undefined ? [] : [DIRECT_DOMAIN_INPUT.KindLabel]),
+    ...(feature.detailDocument === undefined ? [] : [DIRECT_DOMAIN_INPUT.DetailDocument]),
+    ...(feature.referenceName === undefined ? [] : [DIRECT_DOMAIN_INPUT.ReferenceName]),
+  ];
+}
+
+/**
+ * 確定の前の記録 `before` では直轄領として存在し、後の記録 `after` では、上位領域が 1 枚の面になって直轄領が存在しない年の、
+ * 利用者の入力。直轄領・上位領域・無くなる入力・名前が同じ区間は 1 件にまとめる（古い順）。無ければ空。
+ */
+export function lostDirectDomainInputs(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+  calendar: Calendar,
+): readonly LostDirectDomainInputs[] {
+  const kept = new Set(after);
+  let indexes: { readonly was: ExistenceIndex; readonly now: ExistenceIndex } | undefined;
+  return before.flatMap((history) => {
+    if (kept.has(history)) return [];
+    const { featureId: id, series } = history;
+    const found = new Map<string, LostDirectDomainInputs>();
+    series.entries.forEach((entry, i) => {
+      const own = entry.anchor.snapshot.features.find((f) => f.id === id);
+      if (own === undefined || !isDirectDomainLeaf(own) || own.parentId === undefined) return;
+      const inputs = userInputsOf(own);
+      if (inputs.length === 0) return;
+      indexes ??= { was: existenceIndexOf(before, calendar), now: existenceIndexOf(after, calendar) };
+      const { was, now } = indexes;
+      const record: TimeInterval = { start: entry.start, end: effectiveEnd(series.entries, i, calendar) };
+      const present = intersectIntervals([record], directDomainReading(was, id, own.parentId).attached, calendar);
+      const face = mergeIntervals(
+        (now.spansOf.get(own.parentId) ?? []).flatMap((s) => (s.kind === FEATURE_KIND.Leaf ? [s.interval] : [])), calendar,
+      );
+      const lost = subtractIntervals(intersectIntervals(present, face, calendar), existenceIntervals(now, id), calendar);
+      if (lost.length === 0) return;
+      const key = JSON.stringify([own.parentId, own.attributes.name, inputs]);
+      const same = found.get(key);
+      found.set(key, {
+        directDomain: same?.directDomain ?? own,
+        ownerId: own.parentId,
+        inputs,
+        intervals: mergeIntervals([...(same?.intervals ?? []), ...lost], calendar),
+      });
+    });
+    return [...found.values()];
+  });
+}

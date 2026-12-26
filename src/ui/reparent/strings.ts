@@ -4,6 +4,7 @@
 // embeds bare literals in JSX (教訓 5.19) and the copy is a single source.
 
 // 地物の名前を文へ差し込む形（名前が空ならカギ括弧を付けずに「名前のない地物」。B142）。
+import { PROPERTY_STRINGS } from '../property/messages';
 import { FEATURE_NAME_TEXT } from '../strings';
 
 /** 年を 2 つまで並べ、それより多ければ「ほか n 件」（素性の欄の引き継ぎの予告と同じ作法）。 */
@@ -227,6 +228,9 @@ export const REPARENT_STRINGS = {
   /** 下位領域を全て失って、その年から存在しなくなる集約地物（解体の主経路。反証 2-4）。記録は切らない。 */
   previewAutoRemoved: (names: string, thisTime: string): string =>
     `「${names}」は下位領域をすべて失うため、${thisTime}から存在しなくなります。`,
+  /** 下位領域を全て失って、どの年にも存在しなくなる集約地物（B576）。存続期間の編集の確認と同じ文。 */
+  previewNowhere: (names: string, recordRemoved: boolean): string =>
+    `${(recordRemoved ? PROPERTY_STRINGS.endHereImpactCascadedWhole : PROPERTY_STRINGS.endHereImpactCascadedRecordKept)(names)}。`,
   /**
    * 自動で消える集約地物が、下位領域が戻る後の年に再び現れる（B229。所有者の答え 2026-11-22「下位領域が
    * 戻る年に、消えた上位領域も戻す」）。年ごとに 1 文。

@@ -447,9 +447,12 @@ describe('形を無くして一緒に存在しなくなった上位領域は、�
     expectClean(app, before);
   });
 
-  it('ただ 1 つの州の、ただ 1 本の歴史の錨の年に形を無くすと、国と連合の記録も無くなる', () => {
+  it('ただ 1 つの州の、ただ 1 本の歴史の錨の年に形を無くすと、国と連合の記録も無くなる。確認はそれを言う（B576）', () => {
     const app = new VanishApp(nested());
     const before = app.root;
+    expect(sliceDeleteEmptiedNotice(before, F('B'), Y(1000), calendar)).toEqual([
+      '集約地物「Pの名・Uの名」は下位領域がすべてなくなるため、どの年にも存在しなくなり、記録も同時に削除されます。',
+    ]);
     dropB(app, 1000);
     expect(app.root.histories).toEqual([]);
     expectClean(app, before);

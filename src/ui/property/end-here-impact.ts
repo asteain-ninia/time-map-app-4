@@ -25,6 +25,7 @@ import type { ImpactGroup } from '../shell/ImpactConfirmDialog';
 import { formatThatTime, formatThisTime, formatTimePoint } from '../timeline/time-display';
 
 import { summarizeNames } from './delete-impact';
+import { directDomainInputsGroup } from './direct-domain-inputs-impact';
 import { PROPERTY_STRINGS, PROPERTY_TEXT } from './messages';
 
 /** 一緒に終わる集約地物 1 件（名前と年。`whole` はどの年にも存在しなくなり、記録も落ちるもの）。 */
@@ -251,6 +252,8 @@ export function buildEndHereImpactView(input: {
    * 下位領域が居なくなって記録も落ちるもの（4 回目 #1）。
    */
   readonly cascaded?: readonly CascadedImpact[];
+  /** 上位領域が 1 枚の面に戻る年に無くなる、利用者が直轄領に付けた名前・色などの文（B380）。 */
+  readonly directDomainLines?: readonly string[];
   /** 一緒に終わる後ろの記録の中の、別の上位領域への所属（名前と年。4 回目 #2）。 */
   readonly laterAffiliations?: readonly { readonly name: string; readonly yearLabel: string }[];
   /** より新しい年にこの地物の下位領域になるはずの地物（その年の名前と年。年の古い順。B191）。 */
@@ -335,6 +338,7 @@ export function buildEndHereImpactView(input: {
         heading: PROPERTY_STRINGS.endHereImpactHeadingCascaded,
         lines: cascadedImpactLines(cascaded),
       },
+      directDomainInputsGroup(input.directDomainLines ?? []),
     ],
     // 実行ボタンは **素性欄のボタンと同じ文**（「1500年に終わったことにする」）。押した
     // 部品と、出る板と、起きることが 1 本の線でつながる。

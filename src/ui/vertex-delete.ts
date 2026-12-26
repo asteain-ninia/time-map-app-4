@@ -16,7 +16,7 @@
 // 最低の点数（普通の輪 3・世界を一周する輪 1）を割るとリング削除 U07 / 領土0で面削除 / 点は点情報削除 — all decided by deleteVertex,
 // edit-ops.ts). Pure: the caller passes the live root + time + selection.
 
-import { emptiedPlansAfterVanish } from '../domain/affiliation/emptied-parents';
+import { emptiedPlansAfterVanish, type EmptiedParentPlan } from '../domain/affiliation/emptied-parents';
 import { intersectIntervals } from '../domain/affiliation/series-intervals';
 import { applyEditProposal, reportVertexDeleteCarry } from '../domain/editing/apply-proposal';
 import { deleteVertices } from '../domain/editing/index';
@@ -34,9 +34,8 @@ import { featureByIdAt, featuresAt, liveExistenceIndex, verticesAt } from './liv
 import { sameLeafShape } from './same-records';
 import { APP_STRINGS } from './shell/strings';
 import { cascadedImpactLines, type CascadedImpact } from './property/end-here-impact';
-import { emptiedParentLines } from './reparent/carry-notice';
-import { REPARENT_STRINGS, REPARENT_TEXT } from './reparent/strings';
-import { formatThisTime, formatTimePoint } from './timeline/time-display';
+import { emptiedNoticeLines } from './reparent/carry-notice';
+import { formatTimePoint } from './timeline/time-display';
 import {
   createEditProposal,
   PROCESS_STATUS,
@@ -144,7 +143,8 @@ export function reappearsAfterSliceDelete(
  * **形が成り立たなくなってその年から地物が消えるとき、下位領域を全て失って存在しなくなる上位領域の予告**（バグ狩り
  * 6 回目の H2）。頂点の削除と穴・飛び地の道具の最後の外周の削除の確認が、「一緒に消えるもの」の後に出す。文は
  * 所属変更・結ぶの板と同じ 2 つ（「…は下位領域をすべて失うため、この年から存在しなくなります。」と、後の年に下位領域が
- * 戻るなら「存在しなくなる…は、○年から再び存在します。」）。確定の年には存在し続け、後の年に下位領域を全て失う上位領域
+ * 戻るなら「存在しなくなる…は、○年から再び存在します。」）。どの年にも存在しなくなる上位領域は、代わりにそのことと、
+ * 記録が残るかを言う（B576）。確定の年には存在し続け、後の年に下位領域を全て失う上位領域
  * （兄弟が先に居なくなっている形）は、「この年で終了する」の板と同じ文で、その年と、戻る年を言う
  * （`cascadedImpactLines`）。確定の年に存在しなくなるものが一度戻ってまた存在しなくなる年と、戻る年は全部言う（B339）。
  *
@@ -169,15 +169,11 @@ export function sliceDeleteEmptiedNotice(
   );
   if (plans.length === 0) return [];
   const features = featuresAt(root, at);
-  const names = plans.flatMap((p) => {
-    if (!p.emptiedAtStart) return [];
-    const feature = features.find((f) => f.id === p.featureId);
-    return feature === undefined ? [] : [featureDisplayName(feature)];
-  });
+  const saidLater = (p: EmptiedParentPlan): boolean => !p.emptiedAtStart && p.nowhere === undefined;
   // 後の年にだけ居なくなる上位領域。名前はその区間の始まりの年の姿、戻る年は計画の戻る年（区間の終わりとは
   // 限らない。編集の前から居ない年を挟んで戻る形・別の地物が下に入って戻る形）。
   const later: CascadedImpact[] = plans.flatMap((p) =>
-    p.emptiedAtStart
+    !saidLater(p)
       ? []
       : p.lost.flatMap((iv, i) => {
           const feature = featureByIdAt(root, iv.start, p.featureId);
@@ -199,14 +195,7 @@ export function sliceDeleteEmptiedNotice(
         }),
   );
   return [
-    ...(names.length === 0 ? [] : [REPARENT_STRINGS.previewAutoRemoved(names.join(REPARENT_TEXT.nameSeparator), formatThisTime(at))]),
-    ...emptiedParentLines(
-      root.histories,
-      plans.filter((p) => p.emptiedAtStart),
-      features,
-      at,
-      calendar,
-    ),
+    ...emptiedNoticeLines(root.histories, plans.filter((p) => !saidLater(p)), features, at, calendar),
     ...cascadedImpactLines(later),
   ];
 }

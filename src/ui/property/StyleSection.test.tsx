@@ -27,6 +27,7 @@ function renderSection(overrides: Partial<StyleValues> = {}, sectionEnabled = tr
   render(
     <StyleSection
       values={values}
+      areaStyle
       paletteThemes={['default', 'warm', 'cool']}
       sectionEnabled={sectionEnabled}
       onChange={onChange}

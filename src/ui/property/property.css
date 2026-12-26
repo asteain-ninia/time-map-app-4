@@ -571,10 +571,28 @@
   user-select: none;
 }
 
-/* FR-70: 開始/終了 use the shared YearMonthDayInput (年月日粒度). Give each a little
-   breathing room; the field/input layout itself is owned by the .ymd-input styles. */
+/* 開始と終了の年月日の欄（`YearMonthDayInput`。FR-70）。「月」の文字・入力欄・ボタンは 1 組で並べ、欄の幅が
+   足りないときは組ごと次の行へ送る（B591）。 */
 .anchor-interval .ymd-input {
   margin-top: 6px;
+}
+
+.ymd-input__fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.ymd-input__field {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.ymd-input__field input {
+  box-sizing: border-box;
+  width: 60px;
 }
 
 .anchor-interval__hint {
@@ -650,11 +668,6 @@
   margin-right: 4px;
   border: 1px solid var(--c-border-strong);
   vertical-align: -2px;
-}
-
-.anchor-interval__message {
-  margin: 6px 0 0;
-  color: var(--c-danger, #c0392b);
 }
 
 /* --- 詳細パネル（フローティング） ----------------------------------------- */
