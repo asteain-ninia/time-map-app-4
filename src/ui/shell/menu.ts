@@ -109,7 +109,8 @@ export const STANDARD_MENUS: readonly MenuDef[] = [
     key: MENU_KEY.View,
     title: MENU_TITLES.view,
     items: [
-      item(COMMAND_ID.ViewToggleViewMode),
+      item(COMMAND_ID.ViewToggleViewMode, { key: 'l', ctrlOrMeta: true }),
+      item(COMMAND_ID.ViewFocusMenuBar, { key: 'F10' }),
       // 拡大: 表示ラベルは「Ctrl++」（formatShortcut が '=' を '+' として見せる = 慣用表記）。
       // ラベル通りの打鍵を **全配列で** 受けるため、shift 有無と '=' / '+' の 4 通りを別名
       // 登録する（HB-10 の redo と同じ extraShortcuts 機構 = 宣言の単一真実源, 教訓 5.33）:

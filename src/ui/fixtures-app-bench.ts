@@ -254,7 +254,7 @@ export async function mountApp(
 }
 
 /** 地理座標 → 画面の位置。レンダラの逆変換は経度・緯度ごとに 1 次なので、2 点から引く。 */
-function clientOf(lon: number, lat: number): { readonly clientX: number; readonly clientY: number } {
+export function clientOf(lon: number, lat: number): { readonly clientX: number; readonly clientY: number } {
   const hook = (window as unknown as {
     readonly __E2E__: {
       readonly screenToWorld: (x: number, y: number) => { readonly lon: number; readonly lat: number };

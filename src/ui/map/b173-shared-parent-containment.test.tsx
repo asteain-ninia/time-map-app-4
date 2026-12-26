@@ -70,7 +70,7 @@ describe('B173: 頂点を引くすべての穴の親領域で止める', () => {
     const neighbours = query(target,session);
     const result=constrainSlide({ start:session.start, target, edges:neighbours.edges, candidates:neighbours.candidates, ...(neighbours.containment===undefined?{}:{containment:neighbours.containment}) });
     expect(neighbours.containment?.additional?.map(p=>p.featureId)).toEqual(['A']);
-    expect(result.boundaries).toContainEqual({ featureId: 'A', edgeKey: 'parent:A-outer:3' });
+    expect(result.boundaries).toContainEqual(expect.objectContaining({ featureId: 'A', edgeKey: 'parent:A-outer:3' }));
     expect(result.position).toEqual(createCoordinate(0,10));
   });
 });

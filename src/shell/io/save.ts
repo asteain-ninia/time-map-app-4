@@ -17,7 +17,7 @@ import { buildTmapAsync, type Deflate, type SerializedTmap } from './tmap';
  */
 export type SaveTmapResult =
   | { readonly ok: true; readonly path: string; readonly backup: BackupResult }
-  | { readonly ok: false; readonly reason: 'write-failed'; readonly message: string };
+  | { readonly ok: false; readonly reason: 'write-failed'; readonly error: unknown };
 
 /** 保存パイプラインが環境から受け取る注入可能な依存の一式。 */
 export interface SaveEnv {
@@ -73,7 +73,7 @@ export async function saveTmap(
     env.token(),
   );
   if (!write.ok) {
-    return { ok: false, reason: 'write-failed', message: write.message };
+    return { ok: false, reason: 'write-failed', error: write.error };
   }
 
   const { dir, name } = env.splitPath(targetPath);

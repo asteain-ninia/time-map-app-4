@@ -21,9 +21,48 @@ import { isImeComposingKey } from '../ime-composition';
 const FOCUSABLE_SELECTOR =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-/** Collect the dialog's focusable elements in DOM order (the Tab ring). */
+/** Collect the dialog's focusable elements in DOM order (the Tab ring). 囲み（`fieldset`）ごと押せない部品は除く。 */
 function focusablesOf(root: HTMLElement): HTMLElement[] {
-  return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
+  return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter((el) => !el.matches(':disabled'));
+}
+
+/** `el` と同じ組の選択肢（ラジオボタン）。組でなければ `el` だけ。 */
+function radioGroupOf(el: HTMLElement, focusables: readonly HTMLElement[]): readonly HTMLElement[] {
+  if (!(el instanceof HTMLInputElement) || el.type !== 'radio' || el.name === '') return [el];
+  return focusables.filter(
+    (other) =>
+      other instanceof HTMLInputElement && other.type === 'radio' && other.name === el.name && other.form === el.form,
+  );
+}
+
+/**
+ * 端の部品で押した Tab・Shift+Tab を、`root` の反対の端へ回す。途中の部品ではブラウザに任せる。
+ *
+ * 選択肢の組は、ブラウザの Tab では組ごとに 1 か所しか止まらない。組が端にあるときは、組のどれに
+ * フォーカスがあっても端として扱う（文書の並びの先頭・末尾とだけ比べると、2 番目を選んでいる組からの
+ * Shift+Tab が後ろの画面へ出る。B880）。
+ */
+export function wrapTabInside(e: KeyboardEvent<HTMLElement>, root: HTMLElement, excludeHidden = false): void {
+  if (e.key !== 'Tab') return;
+  const focusables = focusablesOf(root).filter((el) => !excludeHidden || el.closest('[hidden]') === null);
+  if (focusables.length === 0) {
+    // 書き込みを待つ間など、押せる部品が 1 つも無いときも、後ろの画面へは出さない。
+    e.preventDefault();
+    return;
+  }
+  const first = radioGroupOf(focusables[0]!, focusables);
+  const last = radioGroupOf(focusables[focusables.length - 1]!, focusables);
+  const checkedOf = (group: readonly HTMLElement[]): HTMLElement | undefined =>
+    group.find((el) => el instanceof HTMLInputElement && el.checked);
+  const active = document.activeElement as HTMLElement;
+  // On mount the ROOT (tabIndex=-1) holds focus, so it is NOT in `focusables`.
+  // Without this branch the first key being Shift+Tab (or Tab) would fall through
+  // to the browser default and escape to the背面. When focus is the root, pull it
+  // into the ring: Tab→first, Shift+Tab→last (bughunt review #4).
+  if (active !== root && !(e.shiftKey ? first : last).includes(active)) return;
+  e.preventDefault();
+  if (e.shiftKey) (checkedOf(last) ?? last[last.length - 1]!).focus();
+  else (checkedOf(first) ?? first[0]!).focus();
 }
 
 /**
@@ -190,28 +229,7 @@ export function useModalKeydown(
         if (!e.repeat) onClose();
         return;
       }
-      if (e.key !== 'Tab') return;
-      const root = rootRef.current;
-      if (root === null) return;
-      const focusables = focusablesOf(root).filter((el) => !excludeHidden || el.closest('[hidden]') === null);
-      if (focusables.length === 0) return;
-      const first = focusables[0]!;
-      const last = focusables[focusables.length - 1]!;
-      const active = document.activeElement;
-      // On mount the ROOT (tabIndex=-1) holds focus, so it is NOT in `focusables`.
-      // Without this branch the first key being Shift+Tab (or Tab) would fall through
-      // to the browser default and escape to the背面. When focus is the root, pull it
-      // into the ring: Tab→first, Shift+Tab→last (bughunt review #4).
-      if (active === root) {
-        e.preventDefault();
-        (e.shiftKey ? last : first).focus();
-      } else if (e.shiftKey && active === first) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && active === last) {
-        e.preventDefault();
-        first.focus();
-      }
+      if (rootRef.current !== null) wrapTabInside(e, rootRef.current, excludeHidden);
     },
     [rootRef, onClose, excludeHidden],
   );

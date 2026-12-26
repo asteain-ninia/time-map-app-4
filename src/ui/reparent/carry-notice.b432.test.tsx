@@ -13,7 +13,7 @@ import type { FeatureHistory } from '../../domain/persistence/serialize';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 
-import { emptiedParentLines, reparentCycleNotice } from './carry-notice';
+import { emptiedNoticeLines, emptiedParentLines, reparentCycleNotice } from './carry-notice';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -100,6 +100,27 @@ describe('emptiedParentLines（再び現れる年の予告）', () => {
       '存在しなくなる「leaf-B」は、1200年から再び存在します。',
       '「leaf-A・leaf-C」は下位領域をすべて失うため、1400年から存在しなくなります。',
       '「leaf-B」は再び下位領域をすべて失うため、1400年から存在しなくなります。',
+    ]);
+  });
+
+  it('後の年から始まる集約地物は、始まる年を 1 つの文で言い、その後にまた消える年は今までどおり言う（B763）', () => {
+    const lines = emptiedNoticeLines(
+      [aggHistory('P', aggregate('P'))],
+      [{
+        featureId: fid('P'),
+        emptiedAtStart: true,
+        lost: [{ start: Y(1000), end: Y(1200) }, { start: Y(1400), end: Y(1500) }],
+        returns: [Y(1200), Y(1500)],
+        startsLater: { at: Y(1200), asLeaf: true },
+      }],
+      [aggregate('P')],
+      Y(1000),
+      calendar,
+    );
+    expect(lines).toEqual([
+      '集約地物「agg-P」は下位領域がなくなるため、1000年からは存在しなくなり、1200年から末端地物として始まります。',
+      '「agg-P」は再び下位領域をすべて失うため、1400年から存在しなくなります。',
+      '存在しなくなる「agg-P」は、1500年から再び存在します。',
     ]);
   });
 

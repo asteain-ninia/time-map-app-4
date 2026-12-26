@@ -277,13 +277,8 @@ export function buildFileCommandPorts(host: FileOpsHost): FileCommandPorts {
       // ここで WriteFailed に変える。例外のまま返すと手動保存・名前を付けて保存は
       // 失敗の知らせを出さずに終わり、自動保存だけが受け止める形になっていた。
       .catch(
-        (error: unknown): SaveOutcome => ({
-          kind: SAVE_OUTCOME.WriteFailed,
-          message:
-            error instanceof Error && error.message !== ''
-              ? error.message
-              : OVERWRITE_STRINGS.failedUnknownReason,
-        }),
+        // 例外の文は英語なので、画面へ出す文に入れない（FR-115）。
+        (): SaveOutcome => ({ kind: SAVE_OUTCOME.WriteFailed, message: OVERWRITE_STRINGS.failedUnknownReason }),
       )
       .finally(() => {
         savesPending -= 1;
