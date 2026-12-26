@@ -167,7 +167,8 @@ export function emptiedPlansOfChanges(
  * 上位領域（その上も）の計画。`before` は確定の前の記録、`afterOf` は確定（`editing/apply-proposal.ts` の
  * `applyEditProposal`）を当てた後の記録を返す関数で、その前後の存在の差（`existenceDiff`）から数える。見るのは、
  * 居なくなる区間（`at` に効いていた記録の間）にその地物が指していた上位領域と、どこかの年にその上位領域である地物
- * （下から順）。上位領域を指していない地物では、確定を当てずに空を返す。
+ * （下から順）。その地物自身は、ほかの年に上位領域の上位領域になっていても入れない（居なくなるのは、下位領域を失うから
+ * ではない）。上位領域を指していない地物では、確定を当てずに空を返す。
  */
 export function emptiedPlansAfterVanish(
   before: readonly FeatureHistory[],
@@ -181,7 +182,8 @@ export function emptiedPlansAfterVanish(
   if (window === undefined) return [];
   const left = parentsWithin(before, featureId, [window], calendar);
   if (left.length === 0) return [];
-  return emptiedPlansBetween(before, afterOf(), withAncestors(index, left), at, calendar, { index });
+  const watched = [...withAncestors(index, left)].filter((id) => id !== featureId);
+  return emptiedPlansBetween(before, afterOf(), watched, at, calendar, { index });
 }
 
 /**
