@@ -329,7 +329,6 @@
 
 .basic-info__field input,
 .basic-info__field textarea,
-.style-section__field input,
 .style-section__field select {
   font: inherit;
   padding: 4px 6px;
@@ -413,6 +412,12 @@
   min-width: 0;
 }
 
+/* 見出しは折り返さず、縮むのはスライダーのほうにする（B945）。 */
+.style-section__opacity > span {
+  flex: none;
+  white-space: nowrap;
+}
+
 /* スライダーは既定幅（約 129px）を持つので、min-width: 0 を付けないと縮まない。 */
 .style-section__opacity input[type='range'] {
   flex: 1 1 auto;
@@ -422,7 +427,6 @@
 
 .basic-info__field input,
 .basic-info__field textarea,
-.style-section__field input,
 .style-section__field select {
   min-width: 0;
   max-width: 100%;

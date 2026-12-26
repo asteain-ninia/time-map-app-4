@@ -118,3 +118,31 @@ test('B944: 歴史の錨の行は、年が長くても「編集対象」の札�
     await app.close();
   }
 });
+
+test('B945: スタイルのチェック欄が欠けず、「不透明度」が 1 行に収まる', async () => {
+  const { app, page } = await launchApp();
+  try {
+    await openLongYears(page);
+    await jumpToYear(page, 1000);
+    await selectA(page);
+    await openPropertySection(page, 'style-section');
+    const style = await page.getByTestId('style-section').evaluate((section) => {
+      const box = section.querySelector<HTMLElement>('input[type="checkbox"]')!;
+      return {
+        // チェック欄は、透明な 4px の枠の内側だけを描く（shell.css）。
+        checkboxBorder: getComputedStyle(box).borderLeftWidth,
+        checkboxInk: box.getBoundingClientRect().left + 4 - section.getBoundingClientRect().left,
+        opacityLines: Array.from(section.querySelectorAll('.style-section__opacity > span')).map((el) => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          return range.getClientRects().length;
+        }),
+      };
+    });
+    expect(style.checkboxBorder).toBe('4px');
+    expect(style.checkboxInk).toBeGreaterThanOrEqual(0);
+    expect(style.opacityLines).toEqual([1, 1]);
+  } finally {
+    await app.close();
+  }
+});
