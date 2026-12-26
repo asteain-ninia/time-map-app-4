@@ -504,6 +504,11 @@ export interface MaterializeOverTimeOptions {
    */
   readonly historiesBefore?: readonly FeatureHistory[];
   /**
+   * **同じ確定で先に採番した、直轄領と下位領域の境の交点**。同じ座標に交点ができる年は、採番せずにこの頂点を使う
+   * （同じ交点が年によって別の頂点にならないように。B514）。
+   */
+  readonly crossingsBefore?: readonly Vertex[];
+  /**
    * **この作り替えが新しく書く直轄領の区間のうち、`from` 以後に始まるものの名前**（所属変更のダイアログで付けた名前。
    * B219）。使い回す直轄領の記録から取った名前・提案の型の名前・既定名称より勝つ。区間の外にある編集の前からの錨は
    * 書き換えない（後の年の改名を消さない。B219 の審査 3 回目の 1）。新しく書く区間どうしでは、区間ごとの既定名称
@@ -658,7 +663,7 @@ export function tryMaterializeDirectDomainOverTime<P extends HistoriesHolder>(
   // 区間を作る順（親の錨の古い順・小区間の古い順）に、前の区間で採番した頂点を後の区間へ渡す（同じ交点を同じ id に
   // する。`buildDirectDomainForLeaf` の `earlierMinted`）。`mintedIds` は採番したがまだ渡していない頂点の id。
   const mintedIds = new Set<VertexId>();
-  const mintedEarlier: Vertex[] = [];
+  const mintedEarlier: Vertex[] = [...(options.crossingsBefore ?? [])];
   const ports: DirectDomainMintPorts = {
     nextVertexId: () => {
       const id = asVertexId(mint('v'));

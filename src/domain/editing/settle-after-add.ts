@@ -288,15 +288,16 @@ function shapeTimesThatChangeCarve(
  * 割る年は、新しい面の居る年の境目と、新しい面の形が変わる年（{@link childShapeChangeTimes}）のうち削った結果が
  * 変わる年（{@link shapeTimesThatChangeCarve}）。
  * 削れない形（差分が解けない・面積が合わない）の錨は触らない（重なりが残り、確定の重なりの板に出る）。
+ * `minted` は、削りで新しく採番した頂点。
  */
 function carveDirectDomains(
   root: DomainProject,
   parentId: FeatureId,
   childId: FeatureId,
   calendar: Calendar,
-): DomainProject {
+): { readonly root: DomainProject; readonly minted: readonly Vertex[] } {
   const presence = featurePresence(root.histories, childId, calendar);
-  if (presence.length === 0) return root;
+  if (presence.length === 0) return { root, minted: [] };
   const presenceBoundaries: TimePoint[] = [];
   for (const iv of presence) {
     presenceBoundaries.push(iv.start);
@@ -314,7 +315,7 @@ function carveDirectDomains(
         (f) => f.id === h.featureId && isDirectDomainLeaf(f) && f.parentId === parentId,
       ),
     );
-  if (!root.histories.some(isOwnDirectDomain)) return root;
+  if (!root.histories.some(isOwnDirectDomain)) return { root, minted: [] };
 
   const mint = deterministicMint(root);
   const ports: DirectDomainIdPorts = {
@@ -327,7 +328,7 @@ function carveDirectDomains(
    * 直轄領ごとの、削りで新しく採番した頂点と、削りで引かなくなった頂点（どちらも、新しい面の辺の途中に乗るものを
    * あとで新しい面にも入れる。`shareDirectDomainCrossings`）。
    */
-  const mintedOf = new Map<FeatureId, ReadonlySet<VertexId>>();
+  const mintedOf = new Map<FeatureId, readonly Vertex[]>();
   const releasedOf = new Map<FeatureId, Map<VertexId, Vertex>>();
   for (const original of root.histories) {
     if (!isOwnDirectDomain(original)) {
@@ -400,24 +401,24 @@ function carveDirectDomains(
     const series = cutOwnedSeries({ entries }, ddId, cuts, calendar);
     // 全部の年で覆い尽くされたら、直轄領の系列ごと無くす（中身の無い錨だけでは系列を持てない）。
     if (series !== undefined) histories.push({ featureId: ddId, series });
-    mintedOf.set(ddId, new Set(mintedEarlier.map((v) => v.id)));
+    mintedOf.set(ddId, mintedEarlier);
   }
   const domains = root.histories.filter(isOwnDirectDomain).map((h) => h.featureId);
   // 直轄領を削らず、上位領域の外から境に接するだけの面とも、境の角を共有する（1 人目の直轄領の組み立てと同じ。B729）。
   const shareCorners = (from: DomainProject): DomainProject =>
     domains.reduce((project, ddId) => shareCornersOnBorder(project, ddId, childId, calendar), from);
-  if (!changed) return shareCorners(root);
+  if (!changed) return { root: shareCorners(root), minted: [] };
   // 削りで新しく採番した頂点（直轄領の辺と、はみ出した新しい面の辺の交点）を、新しい面の辺にも入れる（B324 の C-1。
   // 1 人目の直轄領を作る `materializeDirectDomainOverTime` と同じ 1 本）。削りで直轄領が引かなくなった頂点のうち、
   // 兄弟の下位領域がまだ引いていて新しい面の辺の途中に乗るもの（前に入れた交点）も、新しい面に入れる。
   let carved: DomainProject = { ...root, histories };
   for (const [ddId, minted] of mintedOf) {
-    carved = shareDirectDomainCrossings(carved, ddId, minted, calendar, {
+    carved = shareDirectDomainCrossings(carved, ddId, new Set(minted.map((v) => v.id)), calendar, {
       vertices: [...(releasedOf.get(ddId)?.values() ?? [])],
       into: childId,
     });
   }
-  return shareCorners(carved);
+  return { root: shareCorners(carved), minted: [...mintedOf.values()].flat() };
 }
 
 /**
@@ -511,19 +512,18 @@ function carveAndMaterialize(
   parentId: FeatureId,
   calendar: Calendar,
 ): DomainProject {
-  let current = root;
   // 2. 既にある直轄領から削る。新しい面が覆い尽くす年の直轄領の記録は、ここで無くなる。手順 3 が、その記録に
   // あった改名を見失わず、その記録の id を新しい輪・頂点に振らないように、削る前の系列と id を取っておく。
-  const historiesBefore = current.histories;
-  const idsBefore = collectRawIds(current);
-  current = carveDirectDomains(current, parentId, childId, calendar);
+  const historiesBefore = root.histories;
+  const idsBefore = collectRawIds(root);
+  const carved = carveDirectDomains(root, parentId, childId, calendar);
   // 3. 子を持つ末端の年を、集約地物 ＋ 直轄領に作り替える（直轄領は使い回す）。
-  current = materializeDirectDomainOverTime(current, parentId, calendar, {
+  // 上位領域が存在しない年も、新しい面の所属は上位領域のまま書く（その年は読む側で最上位と読む。B191。所有者の
+  // 答え 2026-12-10「錨は増やさない」）。
+  return materializeDirectDomainOverTime(carved.root, parentId, calendar, {
     reuseExistingDirectDomain: true,
     avoidIds: idsBefore,
     historiesBefore,
+    crossingsBefore: carved.minted,
   });
-  // 上位領域が存在しない年も、新しい面の所属は上位領域のまま書く（その年は読む側で最上位と読む。B191。所有者の
-  // 答え 2026-12-10「錨は増やさない」）。
-  return current;
 }
