@@ -652,11 +652,6 @@
   vertical-align: -2px;
 }
 
-.anchor-interval__message {
-  margin: 6px 0 0;
-  color: var(--c-danger, #c0392b);
-}
-
 /* --- 詳細パネル（フローティング） ----------------------------------------- */
 .detail-panel {
   /* 動かせる窓の幅の上限は、修復・未保存の確認と同じ（`file-ops.css`）。 */

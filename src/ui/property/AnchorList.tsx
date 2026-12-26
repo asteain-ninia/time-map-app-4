@@ -108,6 +108,8 @@ export interface IntervalEditing {
   readonly onDraftChange: (next: IntervalDraft) => void;
   /** 確認の後に錨を消す。断られたら理由の文を `onRefused` へ渡す（長い計算では後から届く）。 */
   readonly onDeleteAnchor: (intent: ImmediateIntervalIntent, onRefused: (message: string) => void) => void;
+  /** ［この錨を削除］が断られた理由を、いつも見えている保存の列に出す。null は、出した理由を取り下げる。 */
+  readonly onDeleteRefusal: (message: string | null) => void;
   /** 開始・終了の欄に入力した文字の履歴の印。変わったら履歴を捨てる（名前などの欄の印とは別の値）。 */
   readonly textHistoryKey: string;
   /** この錨にほかの錨の項目を写す確認の画面を開く。未配線ならボタンを出さない。 */
@@ -619,7 +621,7 @@ function AnchorIntervalEditor(props: {
   readonly openStartSignal?: number;
 }): JSX.Element {
   const { entry, editing, soleAnchor, onModalChange } = props;
-  const { featureId, draft, reading, onDraftChange } = editing;
+  const { featureId, draft, reading, onDraftChange, onDeleteRefusal } = editing;
   const anchorId = entry.anchor.id;
 
   // 「この錨の開始年を変える」（設計書 §I.3 の時刻レールの右クリック）。欄を開いて、
@@ -650,7 +652,16 @@ function AnchorIntervalEditor(props: {
     if (changedAtMount && intervalRef.current !== null) openWithAncestors(intervalRef.current);
   }, [changedAtMount]);
 
-  const [message, setMessage] = useState<string | null>(null);
+  // 断りはこの歴史の錨についての文なので、欄が閉じる（別の錨を選ぶ・別の地物を選ぶ）ときに取り下げる。長い計算の
+  // 後で届いた断りも、そのときには出さない。
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      onDeleteRefusal(null);
+    };
+  }, [onDeleteRefusal]);
   /**
    * **錨を消す前に確認する**（N-05 / 設計書 §A.3 の「同じ器を錨の削除にも使う」。
    * 増分 7 の中身 7）。旧版は押した瞬間に消えていた ―― 錨は「その年からの姿」の
@@ -710,9 +721,9 @@ function AnchorIntervalEditor(props: {
             outcome: null,
           };
           // 確定が必ず断る歴史の錨（消しても記録が変わらない B255 の残り・下位領域の無い集約地物になる B74・上位領域が
-          // この地物の下に居ることになる B346）は、板を開かずに、確定と同じ断りの文をこの欄で言う。
+          // この地物の下に居ることになる B346）は、板を開かずに、確定と同じ断りの文を出す。
           if (description.refusal !== undefined) {
-            setMessage(description.refusal);
+            onDeleteRefusal(description.refusal);
             return;
           }
           setConfirmingDelete(description);
@@ -734,23 +745,16 @@ function AnchorIntervalEditor(props: {
           {...anchorDeleteImpactView(entry.start, confirmingDelete.cascaded, confirmingDelete.outcome)}
           onConfirm={() => {
             setConfirmingDelete(null);
-            setMessage(null);
-            editing.onDeleteAnchor(buildDeleteAnchorIntent(featureId, anchorId), setMessage);
+            onDeleteRefusal(null);
+            editing.onDeleteAnchor(buildDeleteAnchorIntent(featureId, anchorId), (message) => {
+              if (mountedRef.current) onDeleteRefusal(message);
+            });
           }}
           onCancel={() => setConfirmingDelete(null)}
           {...(onModalChange ? { onModalChange } : {})}
         />
       )}
 
-      {message !== null && (
-        <p
-          className="anchor-interval__message"
-          role="alert"
-          data-testid={`anchor-interval-message-${anchorId}`}
-        >
-          {message}
-        </p>
-      )}
     </details>
   );
 }

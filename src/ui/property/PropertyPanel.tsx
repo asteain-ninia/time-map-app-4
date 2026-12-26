@@ -670,8 +670,23 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   // 教訓 5.12: the save-failure / validation message is dedicated state. It is
   // cleared by ONLY four契機 — a same-operation re-save attempt, an explicit
   // dismiss, a妥当値での再保存成功, or 別の書類の読み込み・新規作成（B534）.
-  const [message, setMessage] = useState<string | null>(null);
-  useEffect(() => setMessage(null), [projectLoadNonce]);
+  // 値を箱に入れるのは、同じ文で続けて断られたときも、文の所まで送り直すため（B735）。
+  const [messageBox, setMessageBox] = useState<{ readonly text: string } | null>(null);
+  const message = messageBox?.text ?? null;
+  const setMessage = useCallback((text: string | null): void => setMessageBox(text === null ? null : { text }), []);
+  useEffect(() => setMessage(null), [setMessage, projectLoadNonce]);
+  // 低い窓では、文が増えた分だけ保存の列が見える範囲の外へ出ることがある。出したときに、文の所まで送る。
+  const messageRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (messageBox !== null) messageRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [messageBox]);
+  /** ［この錨を削除］の断り。取り下げるのは自分が出した文だけにし、保存の断りは残す。 */
+  const deleteRefusalRef = useRef<string | null>(null);
+  const showDeleteRefusal = useCallback((text: string | null): void => {
+    const shown = deleteRefusalRef.current;
+    deleteRefusalRef.current = text;
+    setMessageBox((current) => (text !== null ? { text } : current?.text === shown ? null : current));
+  }, []);
   // N-04: 打ちかけを捨てる前の確認。null なら確認は出ていない。
   const [pendingDiscard, setPendingDiscard] = useState<DraftOrigin | null>(null);
   // ［元の場所に戻る］と答えた戻り先。戻った最初の描画で、入力をいまの確定値の上へ移す。
@@ -1381,6 +1396,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
                 reading: intervalReading,
                 onDraftChange: changeInterval,
                 onDeleteAnchor: handleDeleteAnchor,
+                onDeleteRefusal: showDeleteRefusal,
                 ...(props.onEditAnchorItems ? { onEditItems: props.onEditAnchorItems } : {}),
                 // 開始・終了の確定値が変わったら、この欄の履歴だけを捨てる。残すと、元に戻した年が Ctrl+Z で戻る。
                 textHistoryKey: `${textHistory.key} ${JSON.stringify(seed.baseline.interval)}`,
@@ -1412,7 +1428,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   const saveBar = (
     <div className="property-panel__save-bar" data-testid="property-save-bar">
       {message !== null && (
-        <div className="basic-info__message" role="alert" data-testid="save-message">
+        <div className="basic-info__message" role="alert" data-testid="save-message" ref={messageRef}>
           <span>{message}</span>
           <button
             type="button"
