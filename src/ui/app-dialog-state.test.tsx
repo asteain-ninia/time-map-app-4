@@ -600,6 +600,17 @@ describe('B478: 共有解除後の吸着の抑えを履歴と一緒に戻す', (
     await h.checkDragged([0, 12], [-3, 10]);
   });
 
+  it('B506: 新しい年で吸着の距離の外へ離して確定すると、解除した年でも普通に吸着できる', async () => {
+    const h = await setup();
+    await h.app.moveTo(1300);
+    await h.app.drag([0, 12], [-10, 6]);
+    expect(leafShapeAt(h.root(), timePointYear(1300), fid('a'))![0]![0]).toContainEqual({ lon: -10, lat: 6 });
+    await h.app.moveTo(1150);
+    expect(h.ids('a')).not.toContain(h.old);
+    await h.app.drag([0, 12], [-4, 10]);
+    expect(h.ids('a')).toContain(h.old);
+  });
+
   it('取り消し・やり直しを複数回繰り返した根でも新しい番号の角への抑えが残る', async () => {
     const h = await setup();
     await h.checkDragged([0, 12], [-4, 10]);

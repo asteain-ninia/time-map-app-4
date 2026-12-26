@@ -89,6 +89,7 @@ export function usePlayback<S>(
     // Discard the transient accumulator so the next play starts clean (教訓 5.2).
     accumulatorRef.current = INITIAL_PLAYBACK_ACCUMULATOR;
     preciseTimeRef.current = null;
+    shownTimeRef.current = null;
   }, [clearTimer]);
 
   const stopIfRunning = useCallback((): boolean => {
@@ -118,6 +119,7 @@ export function usePlayback<S>(
     }
     accumulatorRef.current = INITIAL_PLAYBACK_ACCUMULATOR;
     preciseTimeRef.current = null;
+    shownTimeRef.current = null;
     setIsPlaying(true);
     timerRef.current = setInterval(() => {
       const state = store.getState();
@@ -153,6 +155,7 @@ export function usePlayback<S>(
         setIsPlaying(false);
         accumulatorRef.current = INITIAL_PLAYBACK_ACCUMULATOR;
         preciseTimeRef.current = null;
+        shownTimeRef.current = null;
         notifyEdgeRef.current?.({
           kind: 'reached-end',
           edge: direction < 0 ? state.timelineMin : state.timelineMax,
