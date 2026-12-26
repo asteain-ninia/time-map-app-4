@@ -24,6 +24,7 @@ import { detectTerminalOverlaps, worldTerminal, type TerminalShape } from '../do
 import { alignMultiPolygon, anchorLonToRef, referenceLonForMultiPolygon, samePointAcrossSeam } from '../domain/geo/seam';
 import { createCoordinate, type WorldCoordinate } from '../domain/coordinate';
 import { gridInteriorParameter } from '../domain/geo/grid-edge';
+import { openDisc } from '../domain/geometry/open-disc';
 import { QUANTIZE_SCALE, toCell } from '../domain/geometry/quantize';
 import { locatePointInMultiPolygon, POINT_LOCATION, quantizeCoordinate } from '../domain/geometry/index';
 import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
@@ -750,6 +751,22 @@ function* trialFace(
  */
 const GRID_SLACK_PER_CUT = 16;
 
+/** 輪の長さの合計が `perimeter` の面どうしで、`cuts` 枚を全部引く間に広さが動きうる量の上限。 */
+const slackOfCuts = (perimeter: number, cuts: number): number => (GRID_SLACK_PER_CUT * perimeter * (cuts + 1)) / QUANTIZE_SCALE;
+
+/**
+ * 残す側のどの面とも重ならない円が削る面の中にあり、その広さが丸めの上限の和より大きいか。大きければ、どの順番で引いても
+ * その円の土地は無くならないので、全部は覆われない。残す側の面が削る面の外へ広がっていて広さの合計では決まらないときも、
+ * 自分と交わる輪郭の面が混じって広さを測れないときも、ここで決まる。一周の輪を持つ面があれば調べない。
+ */
+function keepsOpenDisc(adjust: Land, kept: readonly Land[]): boolean {
+  if (adjust.kind !== 'planar') return false;
+  const planar = kept.flatMap((land) => (land.kind === 'planar' ? [land.shape] : []));
+  if (planar.length < kept.length) return false;
+  const { deg2, perimeter } = openDisc(adjust.shape, planar);
+  return deg2 > slackOfCuts(perimeter, kept.length);
+}
+
 /**
  * 残す側の面を全部引いても、削る面が必ず残ると言えるか（{@link coveredTogetherAt} が計算を省くための証明）。
  *
@@ -778,7 +795,7 @@ function* leftoverProof(adjust: Land, kept: readonly Land[]): Generator<void, Le
     perimeter += measured.perimeter;
     keptDeg2.push(measured.deg2);
   }
-  const slack = (GRID_SLACK_PER_CUT * perimeter * (kept.length + 1)) / QUANTIZE_SCALE;
+  const slack = slackOfCuts(perimeter, kept.length);
   return {
     keptDeg2,
     surelyLeft: (rest, remaining) => {
@@ -838,6 +855,8 @@ function* coveredTogetherAt(
     if (kept.kind !== 'leaf' || keptArea === undefined) return false;
     present.push({ feature: kept, area: keptArea });
   }
+  yield;
+  if (keepsOpenDisc(area, present.map((kept) => kept.area))) return false;
   const proof = yield* leftoverProof(area, present.map((kept) => kept.area));
   const total = (deg2: readonly number[]): number => deg2.reduce((sum, d) => sum + d, 0);
   if (proof?.surelyLeft(area, total(proof.keptDeg2)) === true) return false;
