@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { FEATURE_KIND, type Feature, type LeafFeature } from '../../src/domain/feature';
-import { existenceIndexOf, recordedChildrenAt } from '../../src/domain/hierarchy/existence';
+import { existenceIndexOf, existenceIntervals, recordedChildrenAt } from '../../src/domain/hierarchy/existence';
 import { asFeatureId, asVertexId } from '../../src/domain/ids';
 import { serialize, type DomainProject } from '../../src/domain/persistence/index';
 import { getCalendar } from '../../src/domain/time/calendar';
@@ -207,9 +207,26 @@ describe('見本の生成器', () => {
     expect(report.ok).toBe(true);
   });
 
-  it('下位領域の居ない区間がある集約地物を断る', () => {
+  it('下位領域の居ない区間がある集約地物も、歴史の錨 1 本で書く。その区間だけ存在せず、読み直しても食い違い 0', () => {
+    const d = def([
+      { kind: 'aggregate', id: 'u', name: '連邦', from: 1950 },
+      area('a', ['A'], { parent: 'u', to: 1960 }),
+      area('b', ['B'], { parent: 'u', from: 1970, to: 1990 }),
+    ]);
+    const { project } = buildSampleProject(d, { s: TWO });
+    expect(project.histories.find((h) => h.featureId === 'u')!.series.entries).toHaveLength(1);
+    const index = existenceIndexOf(project.histories, getCalendar('gregorian'));
+    expect(existenceIntervals(index, asFeatureId('u'))).toEqual([
+      { start: timePointYear(1950), end: timePointYear(1960) },
+      { start: timePointYear(1970), end: timePointYear(1990) },
+    ]);
+    const report = verifySampleBytes(bytesOf(project), project);
+    expect(report).toMatchObject({ ok: true, inconsistencies: [], autoRealigned: 0, roundTripEqual: true });
+  });
+
+  it('いちばん早い下位領域より前に始まる集約地物を断る', () => {
     const d = def([{ kind: 'aggregate', id: 'u', name: '連邦', from: 1940 }, area('a', ['A'], { parent: 'u' })]);
-    expect(() => buildSampleProject(d, { s: TWO })).toThrow(/1940 年からの区間に下位領域が無い/);
+    expect(() => buildSampleProject(d, { s: TWO })).toThrow(/1940 年に下位領域が無い/);
   });
 
   it('自分と交わる輪を断る（アプリの読み込みの検査は見ない。B323）', () => {
