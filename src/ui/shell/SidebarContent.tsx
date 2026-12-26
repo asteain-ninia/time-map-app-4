@@ -44,6 +44,7 @@ import { worldAreaKm2 } from '../../domain/world-ring/world-ring';
 import { isMultiPolygonEmpty } from '../../domain/geometry/types';
 import { buildForest, directChildIds } from '../../domain/hierarchy/forest';
 import type { AnchorId, FeatureId } from '../../domain/ids';
+import { originEventsOf } from '../../domain/feature-origin';
 import type { DomainProject } from '../../domain/persistence/index';
 import {
   ownerLookupFromMap,
@@ -718,6 +719,12 @@ function PropertyPanelHost<S>(props: {
     [getRoot, getTime, calendar, domain, currentTime],
   );
 
+  // 記録を引き直すのは確定した記録が替わったときだけ（年を動かしても、読む文は変わらない）。
+  const resolveOrigins = useCallback(
+    (featureId: FeatureId) => originEventsOf(getRoot(), featureId, calendar),
+    [getRoot, calendar, domain],
+  );
+
   return (
     <PropertyPanel<S>
       store={props.store}
@@ -729,6 +736,7 @@ function PropertyPanelHost<S>(props: {
       resolveAreaKm2={resolveAreaKm2}
       resolveLengthKm={resolveLengthKm}
       resolveOutline={resolveOutline}
+      resolveOrigins={resolveOrigins}
       {...(props.anchorIntervalDispatch ? { anchorIntervalDispatch: props.anchorIntervalDispatch } : {})}
       {...(props.onOpenDetail ? { onOpenDetail: props.onOpenDetail } : {})}
       {...(props.onDeleteFeature ? { onDeleteFeature: props.onDeleteFeature } : {})}

@@ -73,6 +73,8 @@ export const PROPERTY_STRINGS = {
   existenceOpenEnd: '継続中',
   /** 存続期間に穴があるときの区切り（「0年 → 2000年、3000年 → 継続中」）。 */
   existenceRunSeparator: '、',
+  /** 分割・穴あけ・合体（結合）のつながりを読む行（B731）。無い地物には行ごと出さない。 */
+  originLabel: '分割・結合',
   startYearLabel: '開始年',
   endYearLabel: '終了年',
   /** 畳んだ「詳しい属性」。飾りの開始年・終了年をここへ下ろした（裁定 §N-5 の (A)）。 */
