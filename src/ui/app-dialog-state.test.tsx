@@ -574,6 +574,32 @@ describe('B478: 共有解除後の吸着の抑えを履歴と一緒に戻す', (
     await h.checkDragged([0, 12], [-4, 10]);
   });
 
+  it('B506: 別の年へ移って戻った後、同じ角を短く引いても元の相手へ吸着し直さない', async () => {
+    const h = await setup();
+    await h.app.moveTo(1300);
+    await h.app.moveTo(1150);
+    await h.checkDragged([0, 12], [-4, 10]);
+  });
+
+  it('B506: 別の年へ移ってから引きを取り消した後も、元の相手へ吸着し直さない', async () => {
+    const h = await setup();
+    await h.checkDragged([0, 12], [-4, 10]);
+    await h.app.moveTo(1300);
+    await h.undo();
+    expect(h.root()).toBe(h.detached);
+    await h.app.moveTo(1150);
+    await h.checkDragged([0, 12], [-4, 10]);
+  });
+
+  it('B506: 新しい年で同じ角を動かして番号が替わっても、解除した年へ戻れば抑えが残る', async () => {
+    const h = await setup();
+    await h.app.moveTo(1300);
+    await h.app.drag([0, 12], [-4, 10]);
+    expect(leafShapeAt(h.root(), timePointYear(1300), fid('a'))![0]![0]).toContainEqual({ lon: -4, lat: 10 });
+    await h.app.moveTo(1150);
+    await h.checkDragged([0, 12], [-3, 10]);
+  });
+
   it('取り消し・やり直しを複数回繰り返した根でも新しい番号の角への抑えが残る', async () => {
     const h = await setup();
     await h.checkDragged([0, 12], [-4, 10]);
@@ -663,15 +689,6 @@ describe('B478: 共有解除後の吸着の抑えを履歴と一緒に戻す', (
     expect(h.ids('b')).not.toContain(detachedId);
     expect(leafShapeAt(h.root(), state.currentTime, fid('b'))![0]![0]).toContainEqual({ lon: 4, lat: 10 });
     expect(checkConsistency(h.root(), CAL).ok).toBe(true);
-  });
-
-  it('年を行き来して同じ根へ戻っても前の年の抑えを復活させない', async () => {
-    const h = await setup();
-    await h.app.moveTo(1200);
-    await h.app.moveTo(1150);
-    expect(h.root()).toBe(h.detached);
-    await h.app.drag([0, 12], [-4, 10]);
-    expect(h.ids('a')).toContain(h.old);
   });
 });
 

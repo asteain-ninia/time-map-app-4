@@ -1,7 +1,7 @@
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { asVertexId } from '../../domain/ids';
 import { timePointYear } from '../../domain/time/time-point';
-import { createSessionStore } from './store';
+import { createSessionStore, TIME_CHANGE_SOURCE } from './store';
 
 it('B421: former id only; inclusive distance, seam alignment, then normal snapping', () => {
   const store = createSessionStore({ initialDomain: {} });
@@ -13,7 +13,7 @@ it('B421: former id only; inclusive distance, seam alignment, then normal snappi
   const from = asVertexId('formerly-shared');
   const detached = asVertexId('detached');
   const other = asVertexId('other');
-  const epoch = { currentTime: timePointYear(1150), projectLoadNonce: 0, undoRedoNonce: 0 };
+  const epoch = { projectLoadNonce: 0, undoRedoNonce: 0 };
   tracker.remember(epoch, [{ from, detached }]);
   const read = (id: typeof from, lon: number, state = epoch, scope = tracker) =>
     scope.targets(state, id, { lon, lat: 0 }, 5,
@@ -27,8 +27,6 @@ it('B421: former id only; inclusive distance, seam alignment, then normal snappi
   expect(read(detached, 180, { ...epoch, undoRedoNonce: 1 })).toEqual([]);
   tracker.remember(epoch, [{ from, detached }]);
   expect(read(detached, 180, { ...epoch, projectLoadNonce: 1 })).toEqual([]);
-  tracker.remember(epoch, [{ from, detached }]);
-  expect(read(detached, 180, { ...epoch, currentTime: timePointYear(1151) })).toEqual([]);
   expect(store.getState().getUnshareSuppression()).toBe(tracker);
   observe();
 });
@@ -36,7 +34,7 @@ it('B421: former id only; inclusive distance, seam alignment, then normal snappi
 it('B421: dragging the former side is suppressed too, per pair', () => {
   const store = createSessionStore({ initialDomain: {} });
   const tracker = store.getState().getUnshareSuppression();
-  const epoch = { currentTime: timePointYear(1150), projectLoadNonce: 0, undoRedoNonce: 0 };
+  const epoch = { projectLoadNonce: 0, undoRedoNonce: 0 };
   const from = asVertexId('former');
   const detached = asVertexId('detached-a');
   const detached2 = asVertexId('detached-b');
@@ -69,7 +67,7 @@ it('B421: dragging the former side is suppressed too, per pair', () => {
 it('B421: a vertex that is detached in one pair and former in another sees both', () => {
   const store = createSessionStore({ initialDomain: {} });
   const tracker = store.getState().getUnshareSuppression();
-  const epoch = { currentTime: timePointYear(1150), projectLoadNonce: 0, undoRedoNonce: 0 };
+  const epoch = { projectLoadNonce: 0, undoRedoNonce: 0 };
   const a = asVertexId('a');
   const b = asVertexId('b');
   const c = asVertexId('c');
@@ -83,7 +81,7 @@ it('B421: a vertex that is detached in one pair and former in another sees both'
 it('B421: 吸着の距離の外へ出てから取り消した引きでは、抑えが戻る', () => {
   const store = createSessionStore({ initialDomain: {} });
   const tracker = store.getState().getUnshareSuppression();
-  const epoch = { currentTime: timePointYear(1150), projectLoadNonce: 0, undoRedoNonce: 0 };
+  const epoch = { projectLoadNonce: 0, undoRedoNonce: 0 };
   const from = asVertexId('former');
   const detached = asVertexId('detached');
   const read = (lon: number) =>
@@ -100,18 +98,12 @@ it('B421: 吸着の距離の外へ出てから取り消した引きでは、抑�
   expect(read(6)).toEqual([]);
   tracker.settleDrag(epoch, true);
   expect(read(1)).toEqual([]);
-  // 年が変わってから取り消しても、前の年の抑えはよみがえらない。
-  tracker.remember(epoch, [{ from, detached }]);
-  tracker.beginDrag(epoch);
-  expect(read(6)).toEqual([]);
-  tracker.settleDrag({ ...epoch, currentTime: timePointYear(1151) }, false);
-  expect(read(1)).toEqual([]);
 });
 
 it('B421: 同じ頂点から別々に解除した 2 つの頂点どうしも吸着し合わない', () => {
   const store = createSessionStore({ initialDomain: {} });
   const tracker = store.getState().getUnshareSuppression();
-  const epoch = { currentTime: timePointYear(1150), projectLoadNonce: 0, undoRedoNonce: 0 };
+  const epoch = { projectLoadNonce: 0, undoRedoNonce: 0 };
   const from = asVertexId('former');
   const detachedA = asVertexId('detached-a');
   const detachedB = asVertexId('detached-b');
@@ -128,7 +120,7 @@ it('B421: 同じ頂点から別々に解除した 2 つの頂点どうしも吸�
 it('B421: 組の相手の位置が取れないときは抑えたままにする', () => {
   const store = createSessionStore({ initialDomain: {} });
   const tracker = store.getState().getUnshareSuppression();
-  const epoch = { currentTime: timePointYear(1150), projectLoadNonce: 0, undoRedoNonce: 0 };
+  const epoch = { projectLoadNonce: 0, undoRedoNonce: 0 };
   const from = asVertexId('former');
   const detached = asVertexId('detached');
   tracker.remember(epoch, [{ from, detached }]);
@@ -142,7 +134,7 @@ it('B421: 組の相手の位置が取れないときは抑えたままにする'
 it('頂点が新しい番号へ付け替わったら、抑えの組も付け替わる（頂点不変化）', () => {
   const store = createSessionStore({ initialDomain: {} });
   const tracker = store.getState().getUnshareSuppression();
-  const epoch = { currentTime: timePointYear(1150), projectLoadNonce: 0, undoRedoNonce: 0 };
+  const epoch = { projectLoadNonce: 0, undoRedoNonce: 0 };
   const from = asVertexId('former');
   const detached = asVertexId('detached');
   const moved = asVertexId('detached-moved');
@@ -152,8 +144,9 @@ it('頂点が新しい番号へ付け替わったら、抑えの組も付け替�
     tracker.targets(epoch, id, { lon: 1, lat: 0 }, 5,
       (p) => ({ x: p.lon, y: p.lat }), () => ({ lon: 0, lat: 0 }));
   expect(read(moved)).toEqual([from]);
-  expect(read(from)).toEqual([moved]);
-  expect(read(detached)).toEqual([]);
+  // 元の番号の組も残る（動かした年より古い年に、元の番号の頂点が残る。B506）。
+  expect(read(from)).toEqual([detached, moved]);
+  expect(read(detached)).toEqual([from]);
 });
 
 
@@ -173,4 +166,53 @@ it('B478: 読み込みで同じ根・同じ年へ戻っても履歴の控えを�
   // 同じ根の控えを明示的に戻す経路でも、以前の書類の組は復活しない。
   tracker.restoreForRoot(store.getState(), root);
   expect(read()).toEqual([]);
+});
+
+describe('B506: 年を移っても、吸着の距離の外へ離すまでは抑えを保つ', () => {
+  const from = asVertexId('former');
+  const detached = asVertexId('detached');
+  function session(root: object = {}) {
+    const store = createSessionStore<object>({ initialDomain: root });
+    const tracker = store.getState().getUnshareSuppression();
+    const moveTo = (year: number): void =>
+      store.getState().setCurrentTime(timePointYear(year), TIME_CHANGE_SOURCE.NumericJump);
+    const read = (id = detached, lon = 1) => tracker.targets(store.getState(), id, { lon, lat: 0 }, 5,
+      (p) => ({ x: p.lon, y: p.lat }), () => ({ lon: 0, lat: 0 }));
+    moveTo(1150);
+    tracker.remember(store.getState(), [{ from, detached }]);
+    tracker.checkpoint(store.getState(), root);
+    return { store, tracker, moveTo, read };
+  }
+
+  it('別の年へ移っても、戻っても、解除した頂点と元の相手は吸着し合わない', () => {
+    const s = session();
+    s.moveTo(1300);
+    expect(s.read()).toEqual([from]);
+    s.moveTo(1150);
+    expect(s.read()).toEqual([from]);
+    expect(s.read(from)).toEqual([detached]);
+    // 吸着の距離の外へ離せば、今までどおり解ける。
+    expect(s.read(detached, 6)).toEqual([]);
+    expect(s.read()).toEqual([]);
+  });
+
+  it('別の年へ移ってから取り消し・やり直しで戻った記録でも、その記録の抑えを戻す', () => {
+    const root = { tag: 'unshared' };
+    const s = session(root);
+    s.moveTo(1300);
+    s.tracker.restoreForRoot({ projectLoadNonce: 0, undoRedoNonce: 1 }, { tag: 'before' });
+    s.tracker.restoreForRoot(s.store.getState(), root);
+    expect(s.read()).toEqual([from]);
+  });
+
+  it('新しい年で頂点を動かして番号が替わっても、古い年に残る元の番号の抑えは残る', () => {
+    const s = session();
+    const moved = asVertexId('detached-moved');
+    s.moveTo(1300);
+    s.tracker.rename(s.store.getState(), new Map([[detached, moved]]));
+    expect(s.read(moved)).toEqual([from]);
+    s.moveTo(1150);
+    expect(s.read()).toEqual([from]);
+    expect(s.read(from)).toEqual(expect.arrayContaining([detached, moved]));
+  });
 });

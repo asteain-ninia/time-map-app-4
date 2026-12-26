@@ -2,13 +2,9 @@ import { anchorLonToRef } from '../geo/seam';
 import type { WorldCoordinate } from '../coordinate';
 import type { VertexId } from '../ids';
 import { shouldLiftSuppression } from '../shared-vertex';
-import type { Calendar } from '../time/calendar';
-import { compare } from '../time/normalized';
-import type { TimePoint } from '../time/time-point';
 import type { WorldToScreen } from './snap';
 
 interface Epoch {
-  readonly currentTime: TimePoint;
   readonly projectLoadNonce: number;
   readonly undoRedoNonce: number;
 }
@@ -18,11 +14,12 @@ function isRoot(root: unknown): root is object {
   return typeof root === 'object' && root !== null;
 }
 
-/** 一つの編集セッションだけが持つメモ。文書に書かず、変更を描画へ通知しない。 */
-export function createUnshareSuppression(calendar: Calendar) {
-  // 時点は値で比べる。表示中の時点の歴史の錨の行を押すと、同じ時点の別のオブジェクトが入る（B619）。
-  const sameSession = (a: Epoch, b: Epoch): boolean =>
-    compare(a.currentTime, b.currentTime, calendar) === 0 && a.projectLoadNonce === b.projectLoadNonce;
+/**
+ * 一つの編集セッションだけが持つメモ。文書に書かず、変更を描画へ通知しない。
+ * 抑えが解けるのは、吸着の距離の外へ離したときだけ（FR-33）。年を移っても保つ（B506）。
+ */
+export function createUnshareSuppression() {
+  const sameSession = (a: Epoch, b: Epoch): boolean => a.projectLoadNonce === b.projectLoadNonce;
   const sameEpoch = (a: Epoch, b: Epoch): boolean =>
     sameSession(a, b) && a.undoRedoNonce === b.undoRedoNonce;
   let previous: Epoch | undefined;
@@ -48,8 +45,8 @@ export function createUnshareSuppression(calendar: Calendar) {
     if (previous !== undefined && !sameSession(previous, epoch)) {
       rootSnapshots = new WeakMap();
     }
-    const { currentTime, projectLoadNonce, undoRedoNonce } = epoch;
-    previous = { currentTime, projectLoadNonce, undoRedoNonce };
+    const { projectLoadNonce, undoRedoNonce } = epoch;
+    previous = { projectLoadNonce, undoRedoNonce };
     pairs.clear();
     cachedSnapshot = undefined;
     liftedInDrag = [];
@@ -76,7 +73,7 @@ export function createUnshareSuppression(calendar: Calendar) {
     }
   };
   return {
-    /** 年・書類の変更では、同じ根へ戻っても前のセッションの覚えを復活させない。 */
+    /** 書類の変更では、同じ根へ戻っても前のセッションの覚えを復活させない。 */
     reset(): void {
       previous = undefined;
       rootSnapshots = new WeakMap();
@@ -112,40 +109,34 @@ export function createUnshareSuppression(calendar: Calendar) {
       }
     },
     /**
-     * 頂点が新しい番号へ付け替わったとき（頂点の移動の確定）、組の番号も
-     * 付け替える。付け替えないと、次にその頂点を引くときに抑えが効かず、
-     * 元の相手へすぐ吸着し直す。引いている最中に解けた組も一緒に替える。
+     * 頂点が新しい番号へ付け替わったとき（頂点の移動の確定）、新しい番号でも
+     * 同じ組にする。しないと、次にその頂点を引くときに抑えが効かず、元の相手へ
+     * すぐ吸着し直す。元の番号の組も残す（動かした年より古い年では、元の番号の
+     * 頂点が動かないまま残る。B506）。
      */
     rename(epoch: Epoch, renames: ReadonlyMap<VertexId, VertexId>): void {
       alignEpoch(epoch);
       if (renames.size === 0 || pairs.size === 0) return;
       const renamed = (id: VertexId): VertexId => renames.get(id) ?? id;
-      const next = new Map<VertexId, Set<VertexId>>();
-      for (const [id, counterparts] of pairs) {
-        const key = renamed(id);
-        const set = next.get(key) ?? new Set<VertexId>();
-        for (const counterpart of counterparts) {
-          const to = renamed(counterpart);
-          if (to !== key) set.add(to);
+      for (const [id, counterparts] of [...pairs]) {
+        for (const counterpart of [...counterparts]) {
+          link(renamed(id), renamed(counterpart));
+          link(id, renamed(counterpart));
         }
-        if (set.size > 0) next.set(key, set);
       }
-      pairs.clear();
-      for (const [id, counterparts] of next) pairs.set(id, counterparts);
-      cachedSnapshot = undefined;
       liftedInDrag = liftedInDrag.map(([a, b]) => [renamed(a), renamed(b)]);
     },
     /** 頂点を引く操作の始まり。最中に解けた組を覚えて、確定しなかったら戻せるようにする。 */
     beginDrag(epoch: Epoch): void {
       alignEpoch(epoch);
-      const { currentTime, projectLoadNonce, undoRedoNonce } = epoch;
-      dragEpoch = { currentTime, projectLoadNonce, undoRedoNonce };
+      const { projectLoadNonce, undoRedoNonce } = epoch;
+      dragEpoch = { projectLoadNonce, undoRedoNonce };
       liftedInDrag = [];
     },
     /**
      * 引く操作の終わり。確定した引きでは解けた組はそのまま解けたままにし、確定
      * しなかった引き（取り消し・クリック・拒否・競合の板でやめる等）では戻す。
-     * 年や文書が変わっていたら、前の組はよみがえらせない。
+     * 文書が変わっていたら、前の組はよみがえらせない。
      */
     settleDrag(epoch: Epoch, committed: boolean): void {
       if (dragEpoch === undefined) return;
