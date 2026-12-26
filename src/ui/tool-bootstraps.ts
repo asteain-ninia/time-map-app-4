@@ -26,6 +26,7 @@ import type {
 } from './shell/tool-ports';
 import { featureShapesAt } from './discovery/marked-shapes';
 import { FEATURE_KIND, featureDisplayName } from '../domain/feature';
+import { ORIGIN_KIND, originEventsOf, type OriginEvent } from '../domain/feature-origin';
 import {
   createIdGeneratorState,
   nextRawId,
@@ -36,6 +37,7 @@ import { asFeatureId, asRingId, asVertexId, type ShapeToolIdPorts } from '../dom
 import { collectRawIds } from '../domain/promotion/materialize-over-time';
 import type { EditProposal } from '../domain/consistency/index';
 import type { AddSnapshot } from '../domain/add/index';
+import { compare } from '../domain/time/normalized';
 import type { TimePoint } from '../domain/time/time-point';
 import {
   createLiveAddBinding,
@@ -180,21 +182,42 @@ export function createAddBootstrap<S>(getRoot: () => S, mint: SharedIdMint): Add
 // --- 選んだまま存在しない年（B26） --------------------------------------------
 
 /**
+ * 地物が `at` の年に存在しない理由になる結合。できた時点より古い年なら、その地物ができた結合、新しい年なら、その地物を元に
+ * した結合のうち `at` に一番近いもの（結合でできた地物が、後の年にまた結合の元になることがある）。
+ */
+function mergeExplaining(events: readonly OriginEvent[], at: TimePoint, calendar: Calendar): OriginEvent | undefined {
+  const merges = events.filter((e) => e.kind === ORIGIN_KIND.Merge);
+  return (
+    merges.find((e) => e.side === 'result' && compare(at, e.at, calendar) < 0) ??
+    merges.filter((e) => e.side === 'source' && compare(e.at, at, calendar) <= 0).at(-1)
+  );
+}
+
+/** 選んでいる地物が、結合でできた（`result`）か、結合の元になった（`source`）か。`at` は結合した時点。 */
+export type AbsentMerged = Pick<OriginEvent, 'side' | 'at'> & { readonly name: string };
+
+/**
  * 選んでいる地物が `at` の年に存在しなければ、その名前（無ければ null）を返す。存在するなら null。
  * 名前は素性欄の見出しと同じ 1 本（`featureSnapshotNear`）で、その年より前の最後の姿から引く。
+ * `merged` は、`at` の年に同じ名前の別の地物が存在するときの見分け（B778）。結合でできた地物と元の地物は、
+ * 名前が同じになりやすい。結合の記録が無ければ付けない。
  */
 export function absentSelectionAt(
   root: DomainRoot,
   featureId: FeatureId | null,
   at: TimePoint,
   calendar: Calendar,
-): { readonly name: string | null } | null {
+): { readonly name: string | null; readonly merged?: AbsentMerged } | null {
   if (featureId === null) return null;
   if (featureByIdAt(root, at, featureId) !== undefined) return null;
   const governing = resolveGoverningSeries(root, featureId, at, calendar);
   const near = featureSnapshotNear(governing?.series ?? null, featureId, at, calendar);
   const shown = near === undefined ? null : featureDisplayName(near);
-  return { name: shown === null || shown === String(featureId) ? null : shown };
+  if (shown === null || shown === String(featureId)) return { name: null };
+  const merge = featuresAt(root, at).some((f) => featureDisplayName(f) === shown)
+    ? mergeExplaining(originEventsOf(root, featureId, calendar), at, calendar)
+    : undefined;
+  return merge === undefined ? { name: shown } : { name: shown, merged: { name: shown, side: merge.side, at: merge.at } };
 }
 
 // --- The knife bootstrap (id ports + domain-lookup stubs + the U13 seam) -----

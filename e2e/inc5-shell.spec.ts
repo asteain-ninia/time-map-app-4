@@ -53,6 +53,7 @@ import {
   squareCorners,
   openPreSaveBoard,
 } from './helpers';
+import { DRAFT_DISCARD_STRINGS } from '../src/ui/shell/strings';
 
 interface Rect {
   readonly x: number;
@@ -2384,10 +2385,9 @@ test.describe('手直し 3 回目 (3)(4) — 素性入力の局面は、聞き�
     }
   });
 
-  test('素性入力中の Escape で出る板の文は、分けると穴あけで同じ', async () => {
-    // 局面が同じなら同じ文（設計書 §H の文言の作法）。旧版はナイフが「打ちかけの入力が
-    // あります。」、穴あけが「描きかけの頂点が 3 個あります。」で、穴あけだけ **失われる
-    // のが頂点だと読める**文になっていた（実際に失われるのは打ちかけの名前である）。
+  test('素性入力中の Escape で出る板の文は、分けると穴あけで同じ形で、失うものを両方言う', async () => {
+    // 局面が同じなら同じ形の文（設計書 §H の文言の作法）。失うのは描いた線・形と、入力した名前の
+    // 両方なので、どちらも言う（B774）。違うのは、描いたものの呼び名だけである。
     const { app, page } = await launchApp();
     try {
       const { cx, cy } = await commitOneFace(page);
@@ -2416,8 +2416,12 @@ test.describe('手直し 3 回目 (3)(4) — 素性入力の局面は、聞き�
         await page.getByTestId(`${DISCARD_PREFIX[tool]!}-yes`).click();
         await expect(confirm).toHaveCount(0);
       }
-      expect(messages[0], '素性入力の板の文が道具で違う').toBe(messages[1]);
-      expect(messages[0]).toContain('入力中の内容があります');
+      expect(messages[0]).toContain(
+        DRAFT_DISCARD_STRINGS.message(0, 'escape', DRAFT_DISCARD_STRINGS.held(DRAFT_DISCARD_STRINGS.heldCut(2), true, '打ちかけ')),
+      );
+      expect(messages[1]).toContain(
+        DRAFT_DISCARD_STRINGS.message(0, 'escape', DRAFT_DISCARD_STRINGS.held(DRAFT_DISCARD_STRINGS.heldRegion(3), true, '打ちかけ')),
+      );
     } finally {
       await app.close();
     }

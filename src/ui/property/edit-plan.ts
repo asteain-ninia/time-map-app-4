@@ -14,7 +14,7 @@
 // **「年ちょうど」は粒度ではなく値で見る**: 1573年1月1日 は、年の始まりを指しているので、新しい
 // 歴史の錨は「1573年」と書く（{@link editTimeOf}）。
 
-import type { AnchorSeries } from '../../domain/anchor-series';
+import { resolveAt, type AnchorSeries } from '../../domain/anchor-series';
 import type { Calendar } from '../../domain/time/calendar';
 import { compare } from '../../domain/time/normalized';
 import { isYearAligned, timePointYear, type TimePoint } from '../../domain/time/time-point';
@@ -113,6 +113,8 @@ export interface EditPlanInput {
   readonly calendar: Calendar;
   /** 新しい錨を作るときに増える量の材料。無ければ概算を出さない（数字を捏造しない）。 */
   readonly snapshotSize?: AnchorSnapshotSize | null;
+  /** 「閲覧のみ」か。真なら `badgeNote` は、編集の行き先ではなく、表示している歴史の錨を言う（B776）。 */
+  readonly viewOnly?: boolean;
 }
 
 export interface EditPlan {
@@ -213,6 +215,14 @@ export function saveEffectOf(
   };
 }
 
+/** 「閲覧のみ」のときのバッジの右。その時点に効いている歴史の錨の開始年を言う。 */
+function viewingNote(series: AnchorSeries | null, at: TimePoint, calendar: Calendar): string {
+  const shown = series === null ? null : resolveAt(series, at, calendar);
+  return EDIT_PLAN_STRINGS.noteViewing(
+    shown?.kind === 'present' ? formatTimePoint(editTimeOf(shown.entry.start)) : null,
+  );
+}
+
 /** 保存の行き先を決める（設計書 §D.3 の表そのもの）。 */
 export function decideEditPlan(input: EditPlanInput): EditPlan {
   const { currentTime, series, featurePresent, calendar } = input;
@@ -245,6 +255,8 @@ export function decideEditPlan(input: EditPlanInput): EditPlan {
     };
   }
 
+  const viewing = input.viewOnly === true ? viewingNote(series, currentTime, calendar) : null;
+
   // (2) 現在時刻ちょうどに錨がある ⇒ 上書き。applyPastEdit は開始の一致で錨を引き当てるので、
   // 「1200年7月」と「1200年7月1日」のように書き方だけが違っても、同じ錨に当たる。
   if (hasAnchorStartingAt(series, currentTime, calendar)) {
@@ -253,7 +265,7 @@ export function decideEditPlan(input: EditPlanInput): EditPlan {
       savable: true,
       editTime,
       badgeTime: timeLabel,
-      badgeNote: EDIT_PLAN_STRINGS.noteOverwrite(timeLabel),
+      badgeNote: viewing ?? EDIT_PLAN_STRINGS.noteOverwrite(timeLabel),
       saveLabel: EDIT_PLAN_STRINGS.saveLabelOverwrite(timeLabel),
       reason: null,
       estimatedBytes: null,
@@ -269,9 +281,10 @@ export function decideEditPlan(input: EditPlanInput): EditPlan {
     editTime,
     badgeTime: timeLabel,
     badgeNote:
-      estimatedBytes === null
+      viewing ??
+      (estimatedBytes === null
         ? EDIT_PLAN_STRINGS.noteNewAnchor
-        : EDIT_PLAN_STRINGS.noteNewAnchorWithCost(formatApproximateBytes(estimatedBytes)),
+        : EDIT_PLAN_STRINGS.noteNewAnchorWithCost(formatApproximateBytes(estimatedBytes))),
     saveLabel: EDIT_PLAN_STRINGS.saveLabelNewAnchor(timeLabel),
     reason: null,
     estimatedBytes,
