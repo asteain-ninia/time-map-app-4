@@ -1825,7 +1825,8 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
                         );
                       }}
                     >
-                      <span className="ledger__name-text">{row.label}</span>
+                      {/* 省略された名前の全文（B942）。行の title は、押せない理由に使っている。 */}
+                      <span className="ledger__name-text" title={row.label}>{row.label}</span>
                     </button>
                   </div>
                 ))

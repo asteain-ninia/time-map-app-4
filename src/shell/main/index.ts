@@ -529,6 +529,14 @@ function buildSaveEnv(): SaveEnv {
       remove: async (path) => {
         await rm(path, { force: true });
       },
+      modifiedAt: async (path) => {
+        try {
+          return (await stat(path)).mtimeMs;
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+          throw error;
+        }
+      },
     },
     now: () => Date.now(),
     token: () => randomUUID(),

@@ -1,0 +1,145 @@
+// マニュアルの見本 22 と 06 の筋書きを、App の配線に通す。22 は極まで届く分断線での分割、06 は南緯 60 度の円の面と、
+// 重なりの解決・所属変更。22 の始まりは `manual/samples/22-antarctic-claims/sample.json` から組む（元データの層を
+// 使わない見本なので、取り寄せが要らない）。06 の大陸は小さく作る。地図の縮尺と実マウスの操作は録画が確かめる。
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import type { StoreApi } from 'zustand/vanilla';
+
+import claims from '../../manual/samples/22-antarctic-claims/sample.json';
+import { buildSampleProject } from '../../manual/tools/build';
+import { parseSampleDefinition } from '../../manual/tools/definition';
+import { checkSampleTopology } from '../../manual/tools/topology';
+import { FEATURE_KIND } from '../domain/feature';
+import { checkConsistency, type DomainProject } from '../domain/persistence';
+import { POLE_SIDE } from '../domain/ring';
+import { getCalendar } from '../domain/time/calendar';
+import { timePointYear } from '../domain/time/time-point';
+import { mountApp, type AppBench } from './fixtures-app-bench';
+import { featuresAt, verticesAt } from './live-lookup';
+import type { SessionStore } from './state/store';
+
+const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
+vi.mock('./state/store', async (importActual) => {
+  const actual = await importActual<typeof import('./state/store')>();
+  return { ...actual, createSessionStore: (options: never) => {
+    const store = actual.createSessionStore(options); captured.stores.push(store); return store;
+  } };
+});
+afterEach(() => { cleanup(); vi.restoreAllMocks(); captured.stores.length = 0; });
+
+const open = (definition: unknown): Promise<AppBench> =>
+  mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, buildSampleProject(parseSampleDefinition(definition), {}).project);
+const rootOf = (app: AppBench): DomainProject => app.store.getState().domain;
+function expectClean(root: DomainProject): void {
+  expect(checkConsistency(root, getCalendar('gregorian')).inconsistencies).toEqual([]);
+  expect(checkSampleTopology(root)).toEqual([]);
+}
+async function saveNew(app: AppBench, name: string): Promise<void> {
+  fireEvent.change(await screen.findByTestId('add-name'), { target: { value: name } });
+  await app.click('add-save');
+}
+
+/** その年の面の、名前 → 西の端と東の端（経度。整数に丸める）。 */
+function zones(root: DomainProject, year: number): Record<string, readonly [number, number]> {
+  const at = timePointYear(year);
+  const byId = verticesAt(root, at).byId;
+  return Object.fromEntries(featuresAt(root, at).flatMap((f) => {
+    if (f.kind !== FEATURE_KIND.Leaf) return [];
+    const lons = f.shape.rings.flatMap((r) => r.vertexIds.map((v) => Math.round(byId.get(v)!.coordinate.lon)));
+    return [[f.attributes.name, [Math.min(...lons), Math.max(...lons)] as const]];
+  }));
+}
+
+it('見本 22: 1940 年と 1946 年に、主張の重なる所の区画を極まで切り分けられる', async () => {
+  const app = await open(claims);
+  await app.click('option-depth-button');
+  fireEvent.change(screen.getByTestId('global-depth-slider'), { target: { value: '1' } });
+  await app.click('option-depth-button');
+  await app.moveTo(1940);
+  await app.click('mode-view');
+  // 年・分断線の経度・残す側の経度・新しい片の名前（録画と同じ順）。
+  for (const [year, lon, keep, name] of [
+    [1940, -90, -120, 'チリ'],
+    [1940, -53, -40, '英国・チリ'],
+    [1946, -74, -77, '3 か国'],
+    [1946, -25, -22, '英国・アルゼンチン'],
+  ] as const) {
+    await app.moveTo(year);
+    await app.click('tool-edit.select');
+    await app.click('tool-edit.knife');
+    await app.tap('knife-input-layer', keep, -75);
+    await app.tap('knife-input-layer', lon, -55);
+    await app.tap('knife-input-layer', lon, -92);
+    await app.click('knife-confirm-cut');
+    await waitFor(() => expect(app.has('knife-confirm-inheritor')).toBe(true));
+    // 片は西から東の順に並ぶ。残す側が西なら 0 番。
+    await app.click(`knife-choose-${keep < lon ? '0' : '1'}`);
+    await app.click('knife-confirm-inheritor');
+    await saveNew(app, name);
+    await waitFor(() => expect(app.has('add-property-form')).toBe(false));
+    expect(app.has('conflict-modal-root')).toBe(false);
+  }
+  const unchanged = {
+    'ニュージーランドが主張する区画': [-150, 160],
+    'ノルウェーが主張する区画': [-20, 45],
+    'オーストラリアが主張する区画（西）': [45, 136],
+    'フランスが主張する区画': [136, 142],
+    'オーストラリアが主張する区画（東）': [142, 160],
+  };
+  const [none, britain] = ['どの国も主張していない区画', '英国が主張する区画'];
+  expect(zones(rootOf(app), 1939)).toEqual({ ...unchanged, [none]: [-150, -80], [britain]: [-80, -20] });
+  expect(zones(rootOf(app), 1940)).toEqual({ ...unchanged, [none]: [-150, -90], チリ: [-90, -80], '英国・チリ': [-80, -53], [britain]: [-53, -20] });
+  expect(zones(rootOf(app), 1946)).toEqual({
+    ...unchanged, [none]: [-150, -90], チリ: [-90, -80], '英国・チリ': [-80, -74], '3 か国': [-74, -53], '英国・アルゼンチン': [-53, -25], [britain]: [-25, -20],
+  });
+  // 新しい片も、範囲の全体を表す上位領域の下に入る。
+  const leaves = featuresAt(rootOf(app), timePointYear(1946)).filter((f) => f.kind === FEATURE_KIND.Leaf);
+  expect(new Set(leaves.map((f) => String(f.parentId)))).toEqual(new Set(['antarctic-region']));
+  expectClean(rootOf(app));
+}, 60_000);
+
+it('見本 06: 南緯 60 度の円で描いた面から大陸を除き、2 つを合わせた適用範囲を上位領域にできる', async () => {
+  const app = await open({
+    id: 't', title: 't', projectName: 't', timeline: { min: 1900, max: 2000 }, sources: {},
+    features: [{
+      kind: 'area', id: 'antarctica', name: '南極大陸', from: 1900,
+      outline: [[-180, -78], [-120, -73], [-60, -65], [0, -70], [60, -67], [120, -67], [180, -78], [180, -90], [-180, -90]],
+    }],
+  });
+  await app.moveTo(1961);
+  await app.click('mode-view');
+  await app.click('tool-add.area');
+  await app.tap('add-input-layer', 20, -60);
+  await app.click('add-circle-world');
+  await app.click('add-complete');
+  await saveNew(app, '海と棚氷');
+  await waitFor(() => expect(app.has('conflict-dialog')).toBe(true));
+  fireEvent.click(document.querySelector<HTMLElement>('[data-testid^="policy-"][data-testid$="-antarctica"]')!);
+  await app.flush();
+  await app.click('conflict-apply');
+  await waitFor(() => expect(app.has('conflict-dialog')).toBe(false));
+  await app.click('tool-edit.select');
+  await app.key('Escape');
+  const at = timePointYear(1961);
+  for (const f of featuresAt(rootOf(app), at)) await app.click(`ledger-mark-${String(f.id)}`);
+  await app.click('tool-edit.reparent');
+  await app.click('reparent-confirm');
+  await app.click('reparent-parent-create');
+  fireEvent.change(screen.getByTestId('reparent-parent-create-name'), { target: { value: '適用範囲' } });
+  await waitFor(() => expect(screen.getByTestId<HTMLButtonElement>('reparent-options-confirm').disabled).toBe(false));
+  await app.click('reparent-options-confirm');
+  await waitFor(() => expect(app.has('reparent-options-dialog')).toBe(false));
+
+  const features = featuresAt(rootOf(app), at);
+  const byName = (name: string) => features.find((f) => f.attributes.name === name)!;
+  const [land, sea, region] = [byName('南極大陸'), byName('海と棚氷'), byName('適用範囲')];
+  expect(features).toHaveLength(3);
+  expect(region.kind).toBe(FEATURE_KIND.Aggregate);
+  expect([land.parentId, sea.parentId]).toEqual([region.id, region.id]);
+  if (land.kind !== FEATURE_KIND.Leaf || sea.kind !== FEATURE_KIND.Leaf) throw new Error('面ではない');
+  // 大陸は、地図の端の辺が無い一周の輪郭のまま。海の面の穴の縁は、大陸の海岸線と同じ頂点を引く。
+  expect(land.shape.rings.map((r) => r.circlingSide)).toEqual([POLE_SIDE.South]);
+  expect(new Set(sea.shape.rings[1]!.vertexIds)).toEqual(new Set(land.shape.rings[0]!.vertexIds));
+  expect(featuresAt(rootOf(app), timePointYear(1960)).map((f) => f.parentId)).toEqual([undefined]);
+  expectClean(rootOf(app));
+}, 60_000);
