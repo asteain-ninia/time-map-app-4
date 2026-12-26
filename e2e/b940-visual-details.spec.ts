@@ -10,6 +10,7 @@ import { history, leafTile } from '../src/domain/deletion/fixtures';
 import { serialize } from '../src/domain/persistence/index';
 import { buildTmap } from '../src/shell/io/tmap';
 import { buildEmptyProject } from '../src/ui/file-ops/save-context';
+import { RAIL_STRINGS } from '../src/ui/timeline/rail-strings';
 
 import {
   jumpToYear,
@@ -62,7 +63,7 @@ test('B940: 時間軸の左端の目盛りの字に、いまの年の縦線が�
       return range.getBoundingClientRect().left - axis.left;
     });
     // いまの年が左端にあるとき、幅 2px の縦線は軸の左端から始まる。
-    await expect(page.getByLabel('時間軸スライダー')).toHaveValue('0');
+    await expect(page.getByLabel(RAIL_STRINGS.sliderLabel)).toHaveValue('0');
     expect(gap).toBeGreaterThanOrEqual(3);
   } finally {
     await app.close();
