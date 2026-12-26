@@ -47,8 +47,13 @@ const areaSchema = z
   .object({
     kind: z.literal('area'),
     ...common,
-    /** 面の元。2 つ以上なら和を 1 つの面にする（その間の境は消える）。 */
-    parts: z.array(partSchema).min(1),
+    /** 面の元。2 つ以上なら和を 1 つの面にする（その間の境は消える）。`outline` とどちらか一方だけを書く。 */
+    parts: z.array(partSchema).min(1).optional(),
+    /**
+     * 外周の経度・緯度の列（最初の点は繰り返さない）。経線と緯線で決まる区画など、元データの層が無い面に使う。
+     * 経度は連続の値で書く（160 → 210 は日付変更線をまたいで東へ 50 度）。
+     */
+    outline: z.array(lonLat).min(3).optional(),
     /**
      * 塗りの色をパレットの何番目にするか（0 から）。書かなければ自動配色の計画の色。
      * 自動配色は同じ上位領域の下の隣どうしだけを塗り分けるので、上位領域の違う隣（係争地の両側など）を
@@ -138,6 +143,9 @@ export const sampleDefinitionSchema = z
       }
       if (f.kind === 'line' && (f.path === undefined) === (f.parts === undefined)) {
         ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['features', i], message: '線は path と parts のどちらか一方だけを書く' });
+      }
+      if (f.kind === 'area' && (f.outline === undefined) === (f.parts === undefined)) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['features', i], message: '面は outline と parts のどちらか一方だけを書く' });
       }
       const parts =
         f.kind === 'area' || f.kind === 'line' ? (f.parts ?? []) : f.kind === 'point' && !Array.isArray(f.at) ? [f.at] : [];

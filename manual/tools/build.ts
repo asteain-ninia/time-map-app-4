@@ -62,6 +62,7 @@ import { getCalendar } from '../../src/domain/time/calendar';
 import { timePointYear } from '../../src/domain/time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../../src/domain/vertex';
 import { vertexCoordKey } from '../../src/domain/vertex-weld';
+import { convertedToCircling } from '../../src/domain/world-ring/circling-shape';
 import { REPLACED_BASEMAP_SOURCE } from '../../src/ui/file-ops/basemap-replace';
 import { buildEmptyProject } from '../../src/ui/file-ops/save-context';
 
@@ -74,6 +75,8 @@ import { linesOf, pointOf, polygonsOf, selectFeatures, type GeoJsonCollection, t
  * 地図の上で 1 m ほどの隙間になる。
  */
 export const FULL_WRAP_NUDGE_DEG = 1e-5;
+/** 全周する輪で、極からこの度の内にある頂点を極に置く（Natural Earth の 50m は南極点を南緯 89.998926 度と書く）。 */
+export const POLE_REACH_DEG = 0.01;
 
 /**
  * 見本の測地の値（地球）。アプリは面積・長さをこの値の楕円体の上で測る（扁平率 0 なので球）。見本の
@@ -150,11 +153,12 @@ function areaGeometry(feature: Extract<SampleFeature, { kind: 'area' }>, collect
   const label = `${feature.id}（${feature.name}）`;
   // 1 つの元が地物を 2 つ以上選んだとき（where の値の配列）は、地物ごとに和を取る（隣り合う州の境や、州の穴に
   // 入った州を消すため）。omit は元が選んだ多角形の全部に当てる。
-  const groups: LonLatPolygon[][] = feature.parts.flatMap((part) => {
+  const fromParts: LonLatPolygon[][] = (feature.parts ?? []).flatMap((part) => {
     const perFeature = selectFeatures(collectionOf(collections, part), part).map((f) => polygonsOf(f, label));
     const kept = new Set(omitPolygons(perFeature.flat(), part, label));
     return perFeature.map((polys) => polys.filter((p) => kept.has(p))).filter((polys) => polys.length > 0);
   });
+  const groups = feature.outline === undefined ? fromParts : [[[feature.outline]]];
   const all = groups.flat();
   const touchesPlus = all.some((p) => polygonLons(p).includes(180) && !polygonLons(p).includes(-180));
   const touchesMinus = all.some((p) => polygonLons(p).includes(-180) && !polygonLons(p).includes(180));
@@ -184,14 +188,19 @@ function areaGeometry(feature: Extract<SampleFeature, { kind: 'area' }>, collect
     if (pieces.length > 1) log.unioned.push(feature.id);
   }
 
-  // 全周する輪: +180 の頂点を西へずらす。
+  // 全周する輪: +180 の頂点を西へずらし、極のすぐ手前の頂点を極に置く。
   let nudged = false;
   mp = mp.map((poly) =>
     poly.map((ring) => {
       const lons = ring.map((c) => c.lon);
       if (!(Math.min(...lons) <= -180 && Math.max(...lons) >= 180)) return ring;
       nudged = true;
-      return ring.map((c) => (c.lon >= 180 ? createCoordinate(quantizeScalar(c.lon - FULL_WRAP_NUDGE_DEG), c.lat) : c));
+      return ring.map((c) =>
+        createCoordinate(
+          c.lon >= 180 ? quantizeScalar(c.lon - FULL_WRAP_NUDGE_DEG) : c.lon,
+          90 - Math.abs(c.lat) < POLE_REACH_DEG ? Math.sign(c.lat) * 90 : c.lat,
+        ),
+      );
     }),
   );
   if (nudged) log.nudged.push(feature.id);
@@ -358,9 +367,13 @@ export function buildSampleProject(def: SampleDefinition, collections: Collectio
             throw new SampleBuildError(`${label}: 1 本の輪が同じ頂点を 2 回引く（同じ座標を 2 回通る輪。FR-32）`);
           }
         }
-        vertices = [...shape.vertices];
+        const coordinateById = new Map(shape.vertices.map((v) => [v.id, v.coordinate] as const));
+        // 地図の端と極まで下ろした輪（元データの南極大陸）は、画面の［一周の輪郭に変換］と同じ関数で海岸線だけにする。
+        const leafShape = convertedToCircling(shape.shape, (v) => coordinateById.get(v)) ?? shape.shape;
+        const cited = new Set(leafShape.rings.flatMap((r) => r.vertexIds));
+        vertices = shape.vertices.filter((v) => cited.has(v.id));
         areaVertices.push(...vertices);
-        feature = createLeafFeature(id, attrs(f), areaPlaceholder, shape.shape);
+        feature = createLeafFeature(id, attrs(f), areaPlaceholder, leafShape);
         break;
       }
       case 'point': {
