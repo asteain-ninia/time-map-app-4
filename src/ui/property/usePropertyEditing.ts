@@ -75,7 +75,7 @@ import { buildUnendConfirmation, extendedIntervalOf } from './unend-confirm';
 import { anchorDeleteOutcomeAcross } from './existence-status';
 import { createSessionStore } from '../state/store';
 import type { Calendar } from '../../domain/time/calendar';
-import type { ImpactConfirmDialogProps } from '../shell/ImpactConfirmDialog';
+import type { ImpactConfirmDialogProps, ImpactGroup } from '../shell/ImpactConfirmDialog';
 import type { StatusMessage, StatusMessageStore } from '../shell/status-message';
 import type { PropertyDraftStatusStore } from './draft-status';
 import { captureCurrentFor, type ConflictPending } from '../useConflictHandlers';
@@ -863,45 +863,61 @@ export function useAnchorIntervalDispatch({
             },
           });
         };
-        // 確認が要る操作は、その操作の手前まで当てた根で材料を作り、1 枚ずつ聞く。答えを持たせて同じ保存を
-        // 最初からやり直すので、途中で取りやめれば何も確定しない。
-        for (const [k, original] of steps.entries()) {
-          if (!('op' in original)) continue;
-          const prior = rootBeforeStep(before.domain, steps, k);
+        // 操作の列 `applied` でほかの地物に起きることの一覧。下位領域が最上位になる（B761）・ほかの集約地物が一部の年か
+        // 全部の年に存在しなくなる（B374・B765）・直轄領に付けた名前などが無くなる（B380）。断られる保存は確定が理由を言う。
+        const impactGroupsOf = (applied: ReturnType<typeof editRecordSteps>): readonly ImpactGroup[] => {
+          if (!applied.ok || !steps.some((s) => 'op' in s)) return [];
+          const { featureId } = steps[0]!;
+          const others = cascadedOthers(before.domain, applied.finalState, applied.cascaded, featureId, calendar);
+          const lost = lostDirectDomainInputs(before.domain.histories, applied.finalState.histories, calendar);
+          return [
+            promotedChildrenGroup(promotedChildrenLines(before.domain, applied.finalState, featureId, calendar)),
+            {
+              testId: 'cascaded',
+              heading: PROPERTY_STRINGS.endHereImpactHeadingCascaded,
+              lines: cascadedImpactLines(cascadedImpactsOf(before.domain, others, calendar)),
+            },
+            directDomainInputsGroup(directDomainInputLines(before.domain, lost, calendar)),
+          ];
+        };
+        // 終わりを外す・延ばす確認が要るなら、その操作の手前まで当てた根で材料を作り、ほかの地物に起きることも同じ
+        // 確認で言う（1 回の［保存］で確認は 1 枚だけ。終わりの変更は 1 回の［保存］に 1 つ）。
+        const endAt = steps.findIndex((s) => 'op' in s && s.op === ANCHOR_INTERVAL_OP.SetEnd);
+        if (endAt >= 0) {
+          const prior = rootBeforeStep(before.domain, steps, endAt);
           if (!prior.ok) {
             handlers.onRefused(intervalRejectionMessage(prior.reason));
             return;
           }
-          const { root } = prior;
-          const step = stepOnAnchorAt(root, steps, k);
-          if (!('op' in step) || step.op !== ANCHOR_INTERVAL_OP.SetEnd) continue;
-          const question = unendQuestion(root, step, calendar);
-          if (question === null) continue;
-          ask(question.view, (choice) => {
-            anchorIntervalDispatchRef.current?.dispatchPropertySave(
-              steps.map((s, i) => (i === k ? question.approve(choice) : s)),
-              afterAsking,
+          const step = stepOnAnchorAt(prior.root, steps, endAt);
+          const question =
+            'op' in step && step.op === ANCHOR_INTERVAL_OP.SetEnd ? unendQuestion(prior.root, step, calendar) : null;
+          if (question !== null) {
+            const { view, approve } = question;
+            const approved = (choice?: string): readonly PropertySaveStep[] =>
+              steps.map((s, i) => (i === endAt ? approve(choice) : s));
+            const withImpact = (groups: readonly ImpactGroup[], choice?: string): readonly ImpactGroup[] =>
+              [...groups, ...impactGroupsOf(editRecordSteps(before.domain, approved(choice)))];
+            ask(
+              view.choices === undefined
+                ? { ...view, groups: withImpact(view.groups) }
+                : {
+                    ...view,
+                    choices: {
+                      ...view.choices,
+                      options: view.choices.options.map((option) => ({
+                        ...option,
+                        groups: withImpact(option.groups ?? view.groups, option.value),
+                      })),
+                    },
+                  },
+              (choice) => { commitSteps(approved(choice), afterAsking); },
             );
-          });
-          return;
+            return;
+          }
         }
-        // 下位領域が最上位になる（B761）・ほかの集約地物がどの年にも存在しなくなる（B374）・直轄領に付けた名前などが無くなる
-        // （B380）なら、確定の前に名前つきで言う。断られる保存は確定が理由を言う。
-        const movesInterval = steps.some((s) => 'op' in s);
-        const others = whole.ok && movesInterval
-          ? cascadedOthers(before.domain, whole.finalState, whole.cascaded, steps[0]!.featureId, calendar)
-          : [];
-        const directDomainLines = whole.ok && movesInterval
-          ? directDomainInputLines(
-              before.domain,
-              lostDirectDomainInputs(before.domain.histories, whole.finalState.histories, calendar),
-              calendar,
-            )
-          : [];
-        const promotedLines = whole.ok && movesInterval
-          ? promotedChildrenLines(before.domain, whole.finalState, steps[0]!.featureId, calendar)
-          : [];
-        if (promotedLines.length > 0 || others.some((c) => c.existsNowhere) || directDomainLines.length > 0) {
+        const groups = impactGroupsOf(whole);
+        if (groups.some((g) => g.lines.length > 0)) {
           const { featureId } = steps[0]!;
           const target = featureByIdAt(before.domain, before.currentTime, featureId);
           ask(
@@ -910,15 +926,7 @@ export function useAnchorIntervalDispatch({
               title: PROPERTY_STRINGS.intervalSaveTitle(
                 target === undefined ? idToString(featureId) : featureDisplayName(target),
               ),
-              groups: [
-                promotedChildrenGroup(promotedLines),
-                {
-                  testId: 'cascaded',
-                  heading: PROPERTY_STRINGS.endHereImpactHeadingCascaded,
-                  lines: cascadedImpactLines(cascadedImpactsOf(before.domain, others, calendar)),
-                },
-                directDomainInputsGroup(directDomainLines),
-              ],
+              groups,
               confirmLabel: PROPERTY_STRINGS.intervalSaveConfirm,
               cancelLabel: PROPERTY_STRINGS.impactCancel,
               note: PROPERTY_STRINGS.impactUndoNote,
