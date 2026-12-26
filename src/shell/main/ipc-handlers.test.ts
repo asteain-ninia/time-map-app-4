@@ -105,6 +105,7 @@ function makeDeps(overrides: Partial<IpcDeps> = {}): {
       remove: async (p) => {
         disk.delete(p);
       },
+      modifiedAt: async (p) => (disk.has(p) ? 500 : undefined),
     },
     now: () => 1000,
     token: () => 'tok',
@@ -252,6 +253,35 @@ describe('B612: 保存はできてバックアップが作れなかったとき'
     expect(deps.appendDiagnosticLog).toHaveBeenCalledWith(expect.objectContaining({
       message: SHELL_MAIN_STRINGS.logBackupNotPruned,
       context: { cause: 'EBUSY' },
+    }));
+  });
+
+  it('上書き前のファイルを複製できなくても上書きし、作れなかったことを応答と診断ログに残す（B889）', async () => {
+    const made = makeDeps();
+    const { saveEnv } = made.deps;
+    let copies = 0;
+    const deps = {
+      ...made.deps,
+      saveEnv: {
+        ...saveEnv,
+        backupFs: {
+          ...saveEnv.backupFs,
+          copyFile: async (from: string, to: string): Promise<void> => {
+            copies += 1;
+            if (copies === 1) throw new Error('ENOSPC');
+            await saveEnv.backupFs.copyFile(from, to);
+          },
+        },
+      },
+    };
+    made.disk.set('/d/new.gimoza', new Uint8Array([1]));
+    expect(await handleSave(deps, makeSaveReq())).toEqual({ ok: true, path: '/d/new.gimoza', backupFailed: true });
+    expect(made.disk.get('/d/new.gimoza')).not.toEqual(new Uint8Array([1]));
+    expect(deps.appendDiagnosticLog).toHaveBeenCalledTimes(1);
+    expect(deps.appendDiagnosticLog).toHaveBeenCalledWith(expect.objectContaining({
+      level: 'warning',
+      message: SHELL_MAIN_STRINGS.logFirstBackupNotCreated,
+      context: { cause: 'ENOSPC' },
     }));
   });
 

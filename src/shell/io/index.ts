@@ -35,6 +35,7 @@ export {
   selectBackupsToDelete,
   nextSequence,
   runBackup,
+  backupBeforeFirstOverwrite,
   listBackupGenerations,
   describeBackups,
   countBackups,

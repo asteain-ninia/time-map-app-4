@@ -459,19 +459,28 @@ async function runSave(
     // 以後の一覧は新しい保存先の世代を対象とし、「名前を付けて保存」の既定ファイル名も付けない。
     deps.restoredSource.set(undefined);
   }
+  const { firstBackup } = result;
+  const firstBackupFailed = firstBackup?.ok === false;
+  if (firstBackupFailed) logBackupFailure(deps, SHELL_MAIN_STRINGS.logFirstBackupNotCreated, firstBackup.message);
   if (!result.ok) return saveWriteFailed(deps, result.error);
   // 本体ファイルの書き込みは成功しているため、バックアップの失敗は保存の失敗として扱わない。
-  // 失敗理由は診断ログに残し、新しい世代を作成できなかったときだけ画面へ通知する（B612）。
-  // 保存応答を遅らせないため、ログの書き込み完了は待たず、書き込み失敗も無視する。
+  // 失敗理由は診断ログに残し、世代を作成できなかったときだけ画面へ通知する（B612・B889）。
   const { backup } = result;
-  if (backup.ok) return { ok: true, path: result.path };
-  void handleAppendLog(deps, {
-    level: 'warning',
-    message: backup.created ? SHELL_MAIN_STRINGS.logBackupNotPruned : SHELL_MAIN_STRINGS.logBackupNotCreated,
-    recordedAtMs: deps.saveEnv.now(),
-    context: { cause: backup.message },
-  });
-  return backup.created ? { ok: true, path: result.path } : { ok: true, path: result.path, backupFailed: true };
+  if (!backup.ok) {
+    logBackupFailure(
+      deps,
+      backup.created ? SHELL_MAIN_STRINGS.logBackupNotPruned : SHELL_MAIN_STRINGS.logBackupNotCreated,
+      backup.message,
+    );
+  }
+  return firstBackupFailed || (!backup.ok && !backup.created)
+    ? { ok: true, path: result.path, backupFailed: true }
+    : { ok: true, path: result.path };
+}
+
+/** 保存の応答を遅らせないため、ログの書き込み完了は待たず、書き込み失敗も無視する。 */
+function logBackupFailure(deps: IpcDeps, message: string, cause: string): void {
+  void handleAppendLog(deps, { level: 'warning', message, recordedAtMs: deps.saveEnv.now(), context: { cause } });
 }
 
 /** ダイアログを開いてファイルを読み込み、Zod の境界検証を通す（FR-105）。 */
