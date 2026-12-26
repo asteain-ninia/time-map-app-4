@@ -341,6 +341,12 @@ export const PROPERTY_STRINGS = {
     names === ''
       ? `下位領域 ${String(count)} 件は、${thisTime}から最上位になります`
       : `下位領域 ${String(count)} 件（${names}）は、${thisTime}から最上位になります`,
+  /**
+   * 歴史の錨の削除・存続期間の保存で最上位になる下位領域（B761）。`range` は `anchorDeleteRange`。もともとその区間の始まりから
+   * 下位領域になる地物も数えるので、「○年から最上位になる」とは言わない。
+   */
+  promotedChildren: (count: number, names: string, range: string): string =>
+    `下位領域 ${String(count)} 件（${names}）は、${range}、この地物の下位領域から外れて最上位になります`,
   /** 直轄領は、上位領域が終わった年からふつうの最上位の地物として残る。`returns` は、上位領域が戻って直轄領に戻る年。 */
   endHereImpactDirectDomainStays: (name: string, thisTime: string, returns: string | null): string =>
     `直轄領${FEATURE_NAME_TEXT.quoted(name)}は、${thisTime}から最上位の地物として残ります${returns === null ? '' : `（${returns}から直轄領に戻ります）`}`,

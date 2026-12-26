@@ -55,6 +55,7 @@ import { activeHeldDrawingTarget, type HeldDrawingTarget } from '../shell/draft-
 import { rejectionOfThrow } from '../rejection-of-throw';
 import { EditRefusedError } from './edit-refusal';
 import { directDomainInputLines, directDomainInputsGroup } from './direct-domain-inputs-impact';
+import { promotedChildrenGroup, promotedChildrenLines } from './promoted-children-impact';
 import { PROPERTY_TEXT } from './messages';
 import { featureDisplayNameIn } from '../../domain/editing/containing-history';
 import { featureDisplayName } from '../../domain/feature';
@@ -883,8 +884,8 @@ export function useAnchorIntervalDispatch({
           });
           return;
         }
-        // ほかの集約地物がどの年にも存在しなくなる（B374）・直轄領に付けた名前などが無くなる（B380）なら、確定の前に
-        // 名前つきで言う。断られる保存は確定が理由を言う。
+        // 下位領域が最上位になる（B761）・ほかの集約地物がどの年にも存在しなくなる（B374）・直轄領に付けた名前などが無くなる
+        // （B380）なら、確定の前に名前つきで言う。断られる保存は確定が理由を言う。
         const movesInterval = steps.some((s) => 'op' in s);
         const others = whole.ok && movesInterval
           ? cascadedOthers(before.domain, whole.finalState, whole.cascaded, steps[0]!.featureId, calendar)
@@ -896,7 +897,10 @@ export function useAnchorIntervalDispatch({
               calendar,
             )
           : [];
-        if (others.some((c) => c.existsNowhere) || directDomainLines.length > 0) {
+        const promotedLines = whole.ok && movesInterval
+          ? promotedChildrenLines(before.domain, whole.finalState, steps[0]!.featureId, calendar)
+          : [];
+        if (promotedLines.length > 0 || others.some((c) => c.existsNowhere) || directDomainLines.length > 0) {
           const { featureId } = steps[0]!;
           const target = featureByIdAt(before.domain, before.currentTime, featureId);
           ask(
@@ -906,6 +910,7 @@ export function useAnchorIntervalDispatch({
                 target === undefined ? idToString(featureId) : featureDisplayName(target),
               ),
               groups: [
+                promotedChildrenGroup(promotedLines),
                 {
                   testId: 'cascaded',
                   heading: PROPERTY_STRINGS.endHereImpactHeadingCascaded,
@@ -939,6 +944,7 @@ export function useAnchorIntervalDispatch({
           directDomainLines: directDomainInputLines(
             root, lostDirectDomainInputs(root.histories, result.finalState.histories, calendar), calendar,
           ),
+          promotedLines: promotedChildrenLines(root, result.finalState, intent.featureId, calendar),
           // 持ち主の載る錨が残らなければ確定は歴史ごと落とすので、その形は「どの年にも存在しなくなる」（H4）。
           outcome: anchorDeleteOutcomeAcross(
             root.histories,
