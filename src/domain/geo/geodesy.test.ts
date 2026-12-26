@@ -69,6 +69,33 @@ describe('unwrapLonSequence', () => {
     // 170 -> 179 -> -179 -> -170 unwraps to 170,179,181,190 (continuous).
     expect(unwrapLonSequence([170, 179, -179, -170])).toEqual([170, 179, 181, 190]);
   });
+  it('keeps the exact stored value when the adjacent gap is exactly 180', () => {
+    // The float difference of the two inputs is exactly 180, and the second input
+    // sits 1 ULP below first + 180. A gap of exactly 180 is within the bound, so
+    // the exact form (input + 0 turns) is kept bit-for-bit instead of the
+    // accumulated prev + step value 189.99999999999721.
+    const lons = [9.9999999999972, 189.9999999999972];
+    expect(lons[1]! - lons[0]!).toBe(180);
+    expect(unwrapLonSequence(lons)).toEqual(lons);
+  });
+  it('clamps a near-antipodal step whose exact gap spills past 180 by rounding', () => {
+    // The second step is exactly +180 (the (-180, 180] tie-break), but the exact
+    // form 359.999999999996 sits 180.00000000000003 from the previous unwrapped
+    // value 179.999999999996. The result is pulled 1 ULP toward the previous
+    // value — the closest float whose gap does not exceed 180 — and no further.
+    const out = unwrapLonSequence([0, 179.999999999996, 359.999999999996]);
+    expect(out).toEqual([0, 179.999999999996, 359.99999999999596]);
+    expect(out[2]! - out[1]!).toBeLessThanOrEqual(180);
+  });
+  it('does not pull further when the accumulated gap is exactly 180', () => {
+    // The exact form spills past 180 (input gap 180.00000000000003), so the
+    // accumulated value prev + 180 = 179.9999999999961 is used. Its gap to the
+    // previous value is exactly 180, which already meets the bound, so it is
+    // returned as-is rather than moved 1 ULP toward the previous value.
+    const out = unwrapLonSequence([-3.9e-12, 179.99999999999613]);
+    expect(out).toEqual([-3.9e-12, 179.9999999999961]);
+    expect(out[1]! - out[0]!).toBe(180);
+  });
 });
 
 // --- 惑星の形 -----------------------------------------------------------------

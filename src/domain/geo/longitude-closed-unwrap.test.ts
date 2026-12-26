@@ -170,6 +170,15 @@ describe('unwrapClosedLonSequence (O(n) rotation search)', () => {
     }
   });
 
+  it('keeps the earliest rotation when the span improvement is exactly SPAN_EPSILON', () => {
+    // Rotation 0 spans 190.00000099999999748 (prefix sums 0, 170, 190.00000099999999748);
+    // rotation 1 spans exactly 190, an improvement of exactly SPAN_EPSILON in float
+    // arithmetic (190 === 190.00000099999999748 - 1e-6). Only a strictly larger
+    // improvement replaces the earliest rotation, so rotation 0 is kept and the
+    // first vertex stays at 0 instead of shifting a whole turn to 360.
+    expect(unwrapClosedLonSequence([0, 170, -169.999999])).toEqual([0, 170, 190.000001]);
+  });
+
   it('makes a seam-crossing ring continuous across every edge (closing edge included)', () => {
     // A quad straddling the antimeridian, stored as representatives with an unlucky
     // start vertex: the closed unwrap must bound EVERY edge (incl. last→first) by 180°.
@@ -247,6 +256,29 @@ describe('unwrapClosedLonSequence extreme-longitude fallback', () => {
     const below = CLOSED_UNWRAP_EXACT_SEARCH_THRESHOLD / 2;
     const ringBelow = [below, below + 40, below + 80, below + 40 - 360];
     expect(unwrapClosedLonSequence(ringBelow)).toEqual(referenceClosed(ringBelow));
+  });
+
+  it('picks the minimal-span rotation for an extreme ring whose steps wind a full turn', () => {
+    // Steps are +170, +170, +20 (total +360: the ring winds once around the pole
+    // in longitude). Rotation spans are 340, 190, 190, so rotation 1 wins and the
+    // first vertex is shifted a whole turn. The open unwrap would keep it at
+    // 3000000000, and measuring a rotation with the closing vertex appended
+    // (span 360 for every rotation) would also keep rotation 0.
+    const ring = [3000000000, 3000000170, 2999999980];
+    expect(unwrapClosedLonSequence(ring)).toEqual([3000000360, 3000000170, 3000000340]);
+    expect(unwrapClosedLonSequence(ring)).toEqual(referenceClosed(ring));
+  });
+
+  it('keeps the earliest rotation in the fallback when the improvement is exactly SPAN_EPSILON', () => {
+    // The first vertex is just beyond the threshold and congruent to 190 (mod 360),
+    // so this routes to the exhaustive search. Rotation 1 unwraps to
+    // [0, 170, 190.000001, 190] (span 190.000001); rotation 2 to
+    // [170, 190.000001, 190, 360] (span exactly 190). The improvement is exactly
+    // SPAN_EPSILON, so the earliest minimal rotation (1) is kept and the second
+    // vertex stays at 0 instead of shifting a whole turn to 360.
+    const ring = [CLOSED_UNWRAP_EXACT_SEARCH_THRESHOLD + 62, 0, 170, -169.999999];
+    expect(unwrapClosedLonSequence(ring)).toEqual([190, 0, 170, 190.000001]);
+    expect(unwrapClosedLonSequence(ring)).toEqual(referenceClosed(ring));
   });
 
   it('routes non-finite longitudes to the fallback (same garbage-in behaviour as the old code)', () => {
