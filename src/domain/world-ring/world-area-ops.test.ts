@@ -21,6 +21,7 @@ import {
   isReadableRing,
   locateInWorldArea,
   ordinaryRing,
+  WHOLE_WORLD_RING,
   worldAreaDeg2,
   worldRingContainment,
   type WorldArea,
@@ -171,13 +172,68 @@ describe('3. 和・差・積', () => {
     expect(worldAreaDeg2(again)).toBeCloseTo(240 * 30, 9);
   });
 
-  it('土地を外から囲む輪郭が残らない結果は、書けないと答える', () => {
-    const north = land(circlingRing(points([0, 10]), 'north'));
-    const south = land(circlingRing(points([0, 20]), 'south'));
-    expect(combineWorldAreas('union', north, south)).toEqual({ ok: false, reason: WORLD_AREA_FAILURE.NoOuterRing });
-    const holed = ok(combineWorldAreas('difference', north, land(box(0, 5, 30, 40))));
-    const far = ok(combineWorldAreas('difference', south, land(box(0, 5, 30, 40))));
-    expect(combineWorldAreas('union', holed, far)).toEqual({ ok: false, reason: WORLD_AREA_FAILURE.NoOuterRing });
+});
+
+describe('世界の全部と、海が普通の穴だけの形', () => {
+  const north = land(circlingRing(points([0, 10]), 'north'));
+  const south = land(circlingRing(points([0, 20]), 'south'));
+  const equator = points([0, 0], [120, 0], [-120, 0]);
+  const whole = land(WHOLE_WORLD_RING);
+  const { Inside, Outside } = POINT_LOCATION;
+
+  it('線が 1 本も残らない和は、点が 0 個の一周の外周 1 本になる', () => {
+    expect(ok(combineWorldAreas('union', north, south))).toEqual(whole);
+    expect(ok(combineWorldAreas('union', land(circlingRing(equator, 'north')), land(circlingRing(equator, 'south'))))).toEqual(whole);
+    expect(ok(normalizedWorldArea(whole))).toEqual(whole);
+    // 極の側の欄が南でも同じ土地で、結果はいつも北と書く。
+    expect(ok(normalizedWorldArea(land(circlingRing([], 'south'))))).toEqual(whole);
+  });
+
+  it('海が普通の穴だけの形は、点が 0 個の外周と穴になる', () => {
+    const lake = box(0, 5, 30, 40);
+    const holed = ok(combineWorldAreas('difference', north, land(lake)));
+    const rest = ok(combineWorldAreas('difference', south, land(lake)));
+    const both = ok(combineWorldAreas('union', holed, rest));
+    expect(both).toHaveLength(1);
+    expect([both[0]!.outer, both[0]!.holes.length]).toEqual([WHOLE_WORLD_RING, 1]);
+    expect(worldAreaDeg2(both)).toBeCloseTo(360 * 180 - 30 * 35, 9);
+    // 間の国が北極側と南極側をつなぐ形（設計の例 A2）。
+    const caps = [...land(circlingRing(points([-60, 40], [60, 40], [180, 40]), 'north')), ...land(circlingRing(points([-60, -40], [60, -40], [180, -40]), 'south'))];
+    const joined = ok(combineWorldAreas('union', caps, land(box(-60, -40, 60, 40))));
+    expect([joined.length, joined[0]!.outer, joined[0]!.holes.length]).toEqual([1, WHOLE_WORLD_RING, 1]);
+    expect(worldAreaDeg2(joined)).toBeCloseTo(360 * 180 - 240 * 80, 9);
+  });
+
+  it('穴の中に島があっても、島と世界の外周を別の片にする', () => {
+    const island = land(box(10, 15, 20, 25));
+    const sea = ok(combineWorldAreas('difference', whole, land(box(0, 5, 30, 40))));
+    const result = ok(combineWorldAreas('union', sea, island));
+    expect(result.map(({ outer, holes }) => [outer.points.length, holes.length]).sort()).toEqual([[0, 1], [4, 0]]);
+    expect([[15, 20], [5, 20], [180, 0], [0, 90]].map(([lon, lat]) => locateInWorldArea(createCoordinate(lon!, lat!), result)))
+      .toEqual([Inside, Outside, Inside, Inside]);
+    // 島の中の湖は、世界の外周でなく島の穴になる。
+    const pond = ok(combineWorldAreas('difference', result, land(box(13, 18, 16, 22))));
+    expect(pond.map(({ outer, holes }) => [outer.points.length, holes.length]).sort()).toEqual([[0, 1], [4, 1]]);
+  });
+
+  it('引くと、残った線が外周になり、点が 0 個の外周は残らない', () => {
+    const rest = ok(combineWorldAreas('difference', whole, land(circlingRing(points([0, 40], [120, 40], [-120, 40]), 'north'))));
+    expect(rest).toHaveLength(1);
+    expect([kinds(rest), all(rest).length]).toEqual([['south'], 3]);
+    // 極まで届く範囲を引いても、残りは世界の外周と、極に触れる穴。
+    const wedge = ok(combineWorldAreas('difference', whole, land(ordinaryRing(points([0, 50], [40, 50], [40, 90], [0, 90])))));
+    expect([wedge.length, wedge[0]!.outer, wedge[0]!.holes.length]).toEqual([1, WHOLE_WORLD_RING, 1]);
+    expect(worldAreaDeg2(wedge)).toBeCloseTo(360 * 180 - 1600, 9);
+    expect(ok(combineWorldAreas('difference', whole, whole))).toEqual([]);
+    expect(ok(combineWorldAreas('intersection', whole, north))).toEqual(ok(normalizedWorldArea(north)));
+  });
+
+  it('閉じた線と一周する線で分けられ、開いた線では分かれない', () => {
+    const inner = points([-20, -10], [20, -10], [20, 10], [-20, 10]);
+    const closed = ok(divideWorldArea(whole, { points: inner, closed: true }));
+    expect(closed.map(({ outer, holes }) => [outer.points.length, holes.length]).sort()).toEqual([[0, 1], [4, 0]]);
+    expect(ok(divideWorldArea(whole, circlingRing(equator, 'north'))).flatMap((piece) => kinds([piece])).sort()).toEqual(['north', 'south']);
+    expect(divideWorldArea(whole, { points: inner, closed: false })).toEqual({ ok: false, reason: WORLD_AREA_FAILURE.NotDivided });
   });
 });
 

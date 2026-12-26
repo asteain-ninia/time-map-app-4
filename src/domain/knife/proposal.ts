@@ -41,7 +41,7 @@ import {
 } from '../piece-vertices';
 import type { TimePoint } from '../time/time-point';
 import type { FeatureId, RingId, VertexId, ShapeToolIdPorts } from '../ids';
-import { isAlternationValid, minRingVertexCount, type Shape } from '../ring';
+import { isAlternationValid, isWholeWorldOutline, minRingVertexCount, type Shape } from '../ring';
 import { containerKey, type SharedEdgeCutSpec, type VertexRemap } from '../shared-vertex';
 import { type Vertex } from '../vertex';
 import { REUSE_ALWAYS, seedFromGroups, type VertexReuseCheck, type VertexSeed } from '../vertex-reuse';
@@ -109,8 +109,8 @@ function buildExistingSeed(
 }
 
 /**
- * True iff EVERY ring of `shape` has at least {@link minRingVertexCount} (3; 一周の輪は 1)
- * vertices — the same最低 3 頂点 invariant the geometry layer enforces on its boolean
+ * True iff EVERY ring of `shape` has at least {@link minRingVertexCount} (3; 一周の輪は 1。
+ * 世界の全部を囲む外周は 0) vertices — the same最低 3 頂点 invariant the geometry layer enforces on its boolean
  * output (split-geometry `everyOuterRingHasMinVertices` + U06 `checkRing` /
  * INVARIANT_VIOLATION.TooFewVertices).
  *
@@ -131,7 +131,7 @@ function buildExistingSeed(
  */
 function everyRingHasMinVertices(shape: Shape): boolean {
   for (const ring of shape.rings) {
-    if (ring.vertexIds.length < minRingVertexCount(ring)) return false;
+    if (ring.vertexIds.length < minRingVertexCount(ring) && !isWholeWorldOutline(ring)) return false;
   }
   return true;
 }
@@ -290,7 +290,7 @@ export function assembleSplitProposal(input: AssembleSplitInput): SplitEditPropo
   }
 
   // FR-44 最低 3 頂点 / 教訓5.26: every ring (outer AND hole, every piece) must clear the
-  // ≥3 頂点 invariant（一周の輪は 1 点から）. Re-assert the same invariant the geometry layer enforces so a degenerate ring fails loudly here rather than committing a
+  // ≥3 頂点 invariant（一周の輪は 1 点から、世界の全部を囲む外周は 0 点）. Re-assert the same invariant the geometry layer enforces so a degenerate ring fails loudly here rather than committing a
   // phantom territory into a Shape.
   if (
     !everyRingHasMinVertices(inheritorShape) ||

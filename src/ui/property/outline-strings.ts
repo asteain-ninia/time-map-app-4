@@ -5,6 +5,9 @@ export const OUTLINE_STRINGS = {
   label: '輪郭',
   /** 地図の端まで下ろした形。 */
   mapFrame: 'ふつうの輪郭',
+  /** 外側の輪郭が無く、世界の全部が土地の面。 */
+  wholeWorld: 'なし（世界の全部が土地）',
+  wholeWorldWithHoles: (count: number): string => `外側はなし・穴 ${String(count)} つ`,
   convert: '一周の輪郭に変換',
   /** 北極側と南極側に 1 つずつ領土を持つ面。 */
   circlingBothSides: '一周（北極側と南極側が土地）',

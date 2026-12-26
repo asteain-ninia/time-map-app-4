@@ -12,8 +12,8 @@ import { SHAPE_RESOLUTION_FAILURE } from '../hierarchy/resolve-shape';
 import { asFeatureId, asRingId, asVertexId } from '../ids';
 import { createShape, createTerritoryRing, type PoleSide } from '../ring';
 import { createVertex, createVertexStore, type Vertex } from '../vertex';
-import { resolveFeatureWorldArea } from './feature-world-area';
-import { locateInWorldArea, WORLD_RING_KIND, type WorldArea } from './world-ring';
+import { resolveFeatureWorldArea, wholeWorldOfFrame } from './feature-world-area';
+import { locateInWorldArea, ordinaryRing, WHOLE_WORLD_RING, WORLD_RING_KIND, type WorldArea } from './world-ring';
 
 type Points = readonly (readonly [number, number])[];
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090');
@@ -82,9 +82,25 @@ describe('一周の面を下に持つ集約地物の面', () => {
     expect([locate(area, 5, 5), locate(area, 5, 80)]).toEqual([Inside, Inside]);
   });
 
-  it('世界の全部が土地になる和と、読めない輪は、求めない', () => {
-    const whole = [face('A', [[0, 0]], 'north', 'N'), face('B', [[0, 0]], 'south', 'N')];
-    expect(areaOf('N', whole, aggregate('N'))).toBeUndefined();
+  it('世界の全部が土地になる和は、点が 0 個の外周 1 つになる', () => {
+    const halves = [face('A', [[0, 0]], 'north', 'N'), face('B', [[0, 0]], 'south', 'N')];
+    expect(areaOf('N', halves, aggregate('N'))).toEqual([{ outer: WHOLE_WORLD_RING, holes: [] }]);
+    const alone = [face('A', [], 'north', 'N'), face('B', box(0, 0, 10, 10), undefined, 'N')];
+    expect(areaOf('N', alone, aggregate('N'))).toEqual([{ outer: WHOLE_WORLD_RING, holes: [] }]);
+  });
+
+  it('普通の面の和の外周が地図の四角と同じ広さなら、世界の全部に替える', () => {
+    const at = (points: Points) => points.map(([lon, lat]) => createCoordinate(lon, lat));
+    const frame = at([[-173, -90], [-53, -90], [67, -90], [187, -90], [187, 90], [67, 90], [-53, 90], [-173, 90]]);
+    const [lake, island] = [at(box(0, 0, 30, 30)), at(box(10, 10, 20, 20))];
+    expect(wholeWorldOfFrame([[island], [frame, lake]])).toEqual([
+      { outer: ordinaryRing(island), holes: [] }, { outer: WHOLE_WORLD_RING, holes: [ordinaryRing(lake)] },
+    ]);
+    expect(wholeWorldOfFrame([[at(box(-180, -90, 179, 90))]])).toBeUndefined();
+    expect(wholeWorldOfFrame([])).toBeUndefined();
+  });
+
+  it('読めない輪は、求めない', () => {
     expect(areaOf('A', [face('A', box(0, 0, 10, 10), 'north')])).toBeUndefined();
   });
 });

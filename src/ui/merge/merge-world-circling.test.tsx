@@ -11,7 +11,6 @@ import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { FEATURE_KIND, referencedVertexIds, withLeafShape, type LeafFeature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { PROPERTY_DECISION } from '../../domain/merge/decision';
-import { MSG_MERGE_WHOLE_WORLD } from '../../domain/merge/messages';
 import { buildMergeProposal, MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/index';
 import { createHoleRing, createShape, createTerritoryRing, type PoleSide, type Ring } from '../../domain/ring';
 import { createVertexStore, getVertex, type Vertex } from '../../domain/vertex';
@@ -47,6 +46,11 @@ function face(id: string, outer: RingSpec, hole?: RingSpec, opts: Parameters<typ
 const circle = (lat: number, side: PoleSide): RingSpec => ({ at: [[0, lat], [120, lat], [-120, lat]], side });
 const box = (west: number, south: number, east: number, north: number): RingSpec =>
   ({ at: [[west, south], [east, south], [east, north], [west, north]] });
+/** 南極から北極まで届く、経度 `west`〜`east` の面。 */
+const sector = (west: number, east: number): RingSpec =>
+  ({ at: [[west, -90], [east, -90], [east, 0], [east, 90], [west, 90], [west, 0]] });
+/** 経度 ±60 度に角を持つ緯度の円。 */
+const circleWith = (lat: number, side: PoleSide): RingSpec => ({ at: [[-60, lat], [60, lat], [170, lat], [-170, lat]], side });
 const landOf = (f: Face): WorldArea => resolveWorldArea(f.feature.shape, createVertexStore(f.vertices))!;
 const oneYear = (f: Face) => hist(String(f.feature.id), [{ year: 1000, features: [f.feature], vertices: f.vertices }]);
 const landAt = (root: DomainRoot, id: string, year = 1000): WorldArea | undefined => {
@@ -54,11 +58,11 @@ const landAt = (root: DomainRoot, id: string, year = 1000): WorldArea | undefine
   return f?.kind === FEATURE_KIND.Leaf ? resolveWorldArea(f.shape, verticesAt(root, Y(year))) : undefined;
 };
 
-function mergeProposal(root: DomainRoot, targets: readonly string[]) {
+function mergeProposal(root: DomainRoot, targets: readonly string[], result: string) {
   let n = 0;
   const next = (prefix: string) => `${prefix}${String((n += 1))}`;
   const ids = {
-    nextFeatureId: () => asFeatureId('RES'),
+    nextFeatureId: () => asFeatureId(result),
     nextVertexId: () => asVertexId(next('new-v')),
     nextRingId: () => asRingId(next('new-r')),
   };
@@ -74,13 +78,13 @@ function mergeProposal(root: DomainRoot, targets: readonly string[]) {
     ids,
   }) };
 }
-function merge(root: DomainRoot, targets: readonly string[]): DomainRoot {
-  const { ids, built } = mergeProposal(root, targets);
+function merge(root: DomainRoot, targets: readonly string[], result = 'RES'): DomainRoot {
+  const { ids, built } = mergeProposal(root, targets, result);
   if (built.status !== MERGE_STATUS.Proposal) throw new Error(JSON.stringify(built));
-  const result = createLiveMergeBinding({ getRoot: () => root, nextVertexId: ids.nextVertexId, nextRingId: ids.nextRingId })
+  const committed = createLiveMergeBinding({ getRoot: () => root, nextVertexId: ids.nextVertexId, nextRingId: ids.nextRingId })
     .startProcess(toMergeEditProposal(built.proposal, Y(1000)));
-  if (result.status !== PROCESS_STATUS.Committed) throw new Error(JSON.stringify(result).slice(0, 400));
-  return result.state;
+  if (committed.status !== PROCESS_STATUS.Committed) throw new Error(JSON.stringify(committed).slice(0, 400));
+  return committed.state;
 }
 const ringsOf = (root: DomainRoot, year = 1000) => {
   const f = featureByIdAt(root, Y(year), F('RES'));
@@ -107,6 +111,22 @@ const CASES: readonly (readonly [string, readonly Face[], readonly (readonly [st
     face('A', box(-120, 0, 0, 10)),
     face('B', { at: [[0, 0], [120, 0], [-120, 0], [-120, 10], [120, 10], [0, 10]] }),
   ], [[T, N], [H, N]]],
+  ['赤道より北と南で世界の全部', [face('A', circle(0, N)), face('B', circle(0, S))], [[T, N]]],
+  ['点の数の違う線で接する北と南', [face('A', { at: [[30, 60]], side: N }), face('B', circle(60, S))], [[T, N]]],
+  ['両極の側と間の普通の面で、海が普通の穴 1 つだけになる', [
+    face('A', circleWith(40, N)), face('B', circleWith(-40, S)), face('C', box(-60, -40, 60, 40)),
+  ], [[T, N], [H, PLAIN]]],
+  ['間の面 2 枚で、海が 2 つに分かれる', [
+    face('A', circleWith(40, N)), face('B', circleWith(-40, S)), face('C', box(-60, -40, 60, 40)), face('D', box(170, -40, -170, 40)),
+  ], [[T, N], [H, PLAIN], [H, PLAIN]]],
+  ['海が 1 つの世界の全部と、その海を埋める面', [face('A', { at: [], side: N }, box(170, -10, -170, 10)), face('B', box(170, -10, -170, 10))], [[T, N]]],
+  ['世界の全部の海の中の島', [face('A', { at: [], side: N }, box(0, 0, 40, 40)), face('B', box(10, 10, 20, 20))], [[T, N], [H, PLAIN], [T, PLAIN]]],
+  ['両方の極まで届く普通の面 3 枚で世界の全部', [
+    face('A', sector(-120, 0)), face('B', sector(0, 120)), face('C', sector(120, -120)),
+  ], [[T, N]]],
+  ['経度 180 度で分かれる、両方の極まで届く普通の面 3 枚で世界の全部', [
+    face('A', sector(-180, -60)), face('B', sector(-60, 60)), face('C', sector(60, -180)),
+  ], [[T, N]]],
   ['極まで届く普通の面 3 枚で極を囲む', [face('A', box(-120, 60, 0, 90)), face('B', box(0, 60, 120, 90)), face('C', box(120, 60, -120, 90))], [[T, N]]],
 ];
 
@@ -127,15 +147,37 @@ describe('世界を一周する輪郭の結合', () => {
     expect(preSave(reopen(root))).toEqual([]);
   });
 
-  it('外周の無い形（世界の全部、海が穴だけの形）になる結合は、理由を言って断る', () => {
-    for (const faces of [
-      [CAP, face('B', circle(60, S))],
-      [CAP, face('B', circle(60, S), box(10, 0, 20, 10))],
-      [CAP, face('B', circle(-60, S)), face('C', box(10, -60, 20, 60))],
-    ]) {
-      const { built } = mergeProposal(project(faces.map(oneYear)), faces.map((f) => String(f.feature.id)));
-      expect(built.status === MERGE_STATUS.Rejected && built.message).toBe(MSG_MERGE_WHOLE_WORLD);
-    }
+  it('結合した世界の全部の面を、さらに結合できる', () => {
+    const faces = [face('A', circle(0, N)), face('B', circle(0, S), box(10, -20, 20, -10)), face('C', box(10, -20, 20, -10))];
+    const first = merge(project(faces.map(oneYear)), ['A', 'B']);
+    expect([...ringsOf(first)!]).toEqual([[T, N], [H, PLAIN]]);
+    const again = merge(reopen(first), ['RES', 'C'], 'RES2');
+    expect(landAt(again, 'RES2')).toEqual([{ outer: { kind: 'circling', points: [], poleSide: N }, holes: [] }]);
+    expect(issues(again)).toEqual([]);
+  });
+
+  it('後の年にだけ世界の全部になり、その後も同じ輪の番号を使う', () => {
+    const lake = box(10, -20, 20, -10);
+    const [open, dry, wet] = [face('B', circle(-60, S)), face('B', circle(0, S)), face('B', circle(0, S), lake)];
+    const root = merge(project([
+      oneYear(face('A', circle(0, N))),
+      hist('B', [
+        { year: 1000, end: 1500, features: [open.feature], vertices: open.vertices },
+        { year: 1500, end: 1800, features: [dry.feature], vertices: dry.vertices },
+        { year: 1800, features: [wet.feature], vertices: wet.vertices },
+      ]),
+    ]), ['A', 'B']);
+    expect([[...ringsOf(root, 1000)!].sort(), ringsOf(root, 1500), ringsOf(root, 1800)])
+      .toEqual([[[T, N], [T, S]], [[T, N]], [[T, N], [H, PLAIN]]]);
+    const outerAt = (year: number) => {
+      const f = featureByIdAt(root, Y(year), F('RES'));
+      return f?.kind === FEATURE_KIND.Leaf ? f.shape.rings[0]!.id : undefined;
+    };
+    expect(outerAt(1800)).toBe(outerAt(1500));
+    expect(outerAt(1500)).not.toBe(outerAt(1000));
+    expect(sameWorldLand(landAt(root, 'RES', 1800)!, [...landOf(face('A', circle(0, N))), ...landOf(wet)])).toBe(true);
+    expect(issues(root)).toEqual([]);
+    expect(preSave(reopen(root))).toEqual([]);
   });
 
   it('境の頂点を引く隣の面とは、結合の後も同じ頂点を共有する', () => {

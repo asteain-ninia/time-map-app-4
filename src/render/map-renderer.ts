@@ -115,6 +115,8 @@ export interface WorldShapeOutline {
   readonly bands: readonly {
     readonly coast: readonly WorldPoint[];
     readonly to: readonly WorldPoint[] | number;
+    /** 真なら、`coast` は地図の端の線（世界の全部を囲む外周）で、枠線を引かない。 */
+    readonly unlined?: true;
   }[];
   /** 閉じた輪。周の揃え方によらず、画面に掛かる周の全部に描く。 */
   readonly rings: readonly (readonly WorldPoint[])[];

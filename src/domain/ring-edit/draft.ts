@@ -42,7 +42,7 @@ export const MIN_RING_VERTICES = 3;
  *   - `gridSnap`: the grid-snap on/off draft (FR-78),
  *   - `circledByUser`: 点が 1〜2 個の輪を、利用者が一周の輪郭と決めたか（FR-07）,
  *   - `circlingSide`: 一周の輪郭の内側が広がる極の側。決まっていなければ null で、近い極の側になる,
- *   - `containerSide`: 描く輪を入れる輪が一周の輪郭なら、その内側の極の側。描く輪も一周するなら同じ側になる。
+ *   - `containerSide`: 描く輪を入れる輪の {@link ContainerSide}。
  *
  * Created ONLY by {@link startDraft}; discarded ONLY by {@link resetDraft}.
  */
@@ -56,8 +56,17 @@ export interface RingAddDraft {
   readonly gridSnap: boolean;
   readonly circledByUser: boolean;
   readonly circlingSide: PoleSide | null;
-  readonly containerSide: PoleSide | null;
+  readonly containerSide: ContainerSide;
 }
+
+/** 世界の全部を囲む外周の中。どちらの極の側へ広がる輪も入る。 */
+export const EITHER_SIDE = 'either';
+
+/**
+ * 描く輪を入れる輪の、内側の極の側。描く輪も一周するなら、同じ側になる。{@link EITHER_SIDE} なら利用者が選ぶ。
+ * 一周の輪郭の中でなければ null。
+ */
+export type ContainerSide = PoleSide | typeof EITHER_SIDE | null;
 
 /** 頂点が 1 つも無いときの、一周の輪郭に関わる値。 */
 const NOT_CIRCLING = { circledByUser: false, circlingSide: null, containerSide: null } as const;
@@ -120,7 +129,7 @@ export function resetDraft(): null {
 /** 1 点目で決まること: 穴か飛び地かと、描く輪を入れる輪の、一周の内側の極の側（`commands.ts` の `ringPlacementAt`）。 */
 export interface RingPlacement {
   readonly mode: RingAddMode;
-  readonly containerSide: PoleSide | null;
+  readonly containerSide: ContainerSide;
 }
 
 /**
@@ -256,7 +265,7 @@ export function readRingCircling(draft: RingAddDraft): RingCircling | null {
     {
       vertices: draft.vertices.map((coordinate, i) => ({ coordinate, share: draft.shares[i] ?? null })),
       circledByUser: draft.circledByUser,
-      circlingSide: draft.containerSide ?? draft.circlingSide,
+      circlingSide: draft.containerSide === EITHER_SIDE ? draft.circlingSide : (draft.containerSide ?? draft.circlingSide),
     },
     (coordinate) => ({ coordinate, share: null }),
   );
@@ -275,10 +284,11 @@ export const circleRing = (draft: RingAddDraft): RingAddDraft =>
 
 /**
  * 一周の輪郭の内側にする極の側を入れ替えられるか。一周の輪郭の中に描く輪は、反対の側では入れる輪の外へ広がるので、
- * 側が 1 つに決まる。入れ替えられるのは、どの一周の輪郭の中にも無い飛び地だけである。
+ * 側が 1 つに決まる。入れ替えられるのは、どの一周の輪郭の中にも無い飛び地と、世界の全部の中の穴だけである。
  */
 export const canFlipRingSide = (draft: RingAddDraft): boolean =>
-  draft.mode === RING_ADD_MODE.Enclave && draft.containerSide === null && readRingCircling(draft) !== null;
+  (draft.containerSide === EITHER_SIDE || (draft.mode === RING_ADD_MODE.Enclave && draft.containerSide === null)) &&
+  readRingCircling(draft) !== null;
 
 /** 内側を反対の極の側にする。入れ替えられない輪はそのまま返す。 */
 export function flipRingSide(draft: RingAddDraft): RingAddDraft {

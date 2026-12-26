@@ -18,6 +18,7 @@ import {
   worldPieceOutline,
   worldRingContainment,
   worldRingsOverlap,
+  WHOLE_WORLD_RING,
   type WorldArea,
   type WorldRing,
 } from './world-ring';
@@ -39,8 +40,50 @@ describe('面の緯度の範囲', () => {
     expect(worldAreaLatRange(land(lake))).toEqual({ south: 60, north: 70 });
   });
 
+  it('世界の全部は、北極から南極までを範囲にする', () => {
+    expect(worldAreaLatRange(land(WHOLE_WORLD_RING))).toEqual({ south: -90, north: 90 });
+    expect(worldAreaLatRange(land(WHOLE_WORLD_RING, ordinaryRing(points([0, 60], [10, 60], [5, 70]))))).toEqual({ south: -90, north: 90 });
+  });
+
   it('読めない輪があれば答えない', () => {
     expect(worldAreaLatRange(land(circlingRing(points([0, 60], [0, 70]), 'north')))).toBeUndefined();
+  });
+});
+
+describe('世界の全部（点が 0 個の一周の外周）', () => {
+  const lake = ordinaryRing(points([-30, -10], [30, -10], [30, 10], [-30, 10]));
+  /** 日付変更線をまたぐ海。 */
+  const far = ordinaryRing(points([170, 40], [-170, 40], [-170, 60], [170, 60]));
+
+  it('極・経度 180 度・どこも土地の中で、穴だけが外になる', () => {
+    const spots = points([0, 90], [70, -90], [180, 0], [-180, 50], [0, 0], [123, -45]);
+    expect(spots.map((p) => locateInWorldArea(p, land(WHOLE_WORLD_RING)))).toEqual(spots.map(() => Inside));
+    expect(spots.map((p) => locateInWorldArea(p, land(WHOLE_WORLD_RING, lake, far)))).toEqual(
+      [Inside, Inside, Inside, Outside, Outside, Inside]);
+    expect(locateInWorldArea(at(30, 0), land(WHOLE_WORLD_RING, lake))).toBe(Boundary);
+  });
+
+  it('面積は世界の全部で、穴の分だけ減る', () => {
+    expect(worldAreaDeg2(land(WHOLE_WORLD_RING))).toBeCloseTo(360 * 180, 9);
+    expect(worldAreaDeg2(land(WHOLE_WORLD_RING, lake, far))).toBeCloseTo(360 * 180 - 1200 - 400, 9);
+    const planet = createGeoParams(40075, 1 / 298.257);
+    const half = worldAreaKm2(land(circlingRing(points([0, 0]), 'north')), planet);
+    expect(worldAreaKm2(land(WHOLE_WORLD_RING), planet) / half).toBeCloseTo(2, 9);
+  });
+
+  it('どの輪も収め、どの輪にも収まらない', () => {
+    const rings = [lake, far, circlingRing(points([0, 60]), 'north'), circlingRing(points([0, 60]), 'south'), circlingRing(BAY, 'north')];
+    for (const ring of rings) {
+      expect(worldRingContainment(WHOLE_WORLD_RING, ring)).toBe('within');
+      expect(worldRingContainment(ring, WHOLE_WORLD_RING)).toBe('outside');
+      expect([worldRingsOverlap(WHOLE_WORLD_RING, ring), worldRingsOverlap(ring, WHOLE_WORLD_RING)]).toEqual([true, true]);
+    }
+  });
+
+  it('名前は経度 0 度・赤道に置き、穴があれば、穴の縁を避けた土地の中に置く', () => {
+    expect(circlingLabelPoint({ outer: WHOLE_WORLD_RING, holes: [] })).toEqual(at(0, 0));
+    const label = circlingLabelPoint({ outer: WHOLE_WORLD_RING, holes: [lake] });
+    expect([label, locateInWorldArea(label, land(WHOLE_WORLD_RING, lake))]).toEqual([at(40, 0), Inside]);
   });
 });
 
@@ -58,7 +101,6 @@ describe('一周の輪郭の道のり', () => {
     expect(circlingCourse(circlingRing(points([0, 10], [0, 20]), 'north'))).toBeUndefined();
     expect(circlingCourse(circlingRing(points([0, 10], [180, 20], [-90, 10]), 'north'))).toBeUndefined();
     expect(circlingCourse(circlingRing(points([0, 60], [120, 90], [-120, 60]), 'north'))).toBeUndefined();
-    expect(circlingCourse(circlingRing([], 'north'))).toBeUndefined();
   });
 
   it('ちょうど 180 度離れた 2 点は、緯度が違っても東回りに 1 周する', () => {

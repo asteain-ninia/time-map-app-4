@@ -31,7 +31,7 @@ import { asRingId, asVertexId, type FeatureId, type RingId, type VertexId } from
 import type { FeatureHistory } from '../persistence/serialize';
 import { pieceCoordKey, type PieceIdPorts } from '../piece-vertices';
 import { childBoundaryCandidates } from '../promotion/materialize-over-time';
-import { createShape, RING_KIND, createHoleRing, createTerritoryRing, type Ring, type Shape } from '../ring';
+import { createShape, isWholeWorldOutline, RING_KIND, createHoleRing, createTerritoryRing, type Ring, type Shape } from '../ring';
 import type { VertexRemap } from '../shared-vertex';
 import type { Calendar } from '../time/calendar';
 import { compare, sortUniqueTimes } from '../time/normalized';
@@ -159,6 +159,7 @@ function withRingIds(shape: Shape, idOf: (ring: Ring) => RingId): Shape {
 
 /**
  * `next` の輪のうち、結果地物の 1 つ前の形 `previous` の輪と同じ種類で頂点を共有するものに、その輪の番号を使う（1 本ずつ）。
+ * 頂点を持たない世界の全部の外周は、前の形の外周も世界の全部なら同じ番号にする。
  * 輪の番号が年ごとに替わると、画面で選んでいる角がその年をまたぐと外れる。
  */
 function ringIdsFromPreviousYear(previous: Shape, next: Shape): Shape {
@@ -172,6 +173,7 @@ function ringIdsFromPreviousYear(previous: Shape, next: Shape): Shape {
   }
   const used = new Set<RingId>();
   return withRingIds(next, (ring) => {
+    if (isWholeWorldOutline(ring)) return previous.rings.find(isWholeWorldOutline)?.id ?? ring.id;
     for (const id of ring.vertexIds) {
       const hit = ringOf.get(id)?.find((r) => r.kind === ring.kind && !used.has(r.id));
       if (hit === undefined) continue;

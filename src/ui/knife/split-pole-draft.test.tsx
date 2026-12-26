@@ -19,6 +19,7 @@ import { resolveLeafShape } from '../../domain/hierarchy/resolve-shape';
 import { shapeCirclesWorld } from '../../domain/ring';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { KNIFE_PHASE, type KnifeState, assembleSplitProposal, checkSplittable, confirmedArea, createClosedKnifeLine, createInheritanceChoiceAt, createOpenKnifeLine, executeSplit, largestPieceIndex, pieceAreasKm2, smallestPieceIndex, SPLIT_CHECK_STATUS, SPLIT_REJECT, toEditProposal } from '../../domain/knife/index';
+import { drawnCut } from '../../domain/knife/drawn-cut';
 import { combineWorldAreas } from '../../domain/world-ring/world-area-ops';
 import { sameWorldLand, worldAreaOfPlanar, worldOverlapDeg2 } from '../../domain/world-ring/world-land';
 import { developedArea, locateInWorldArea, oneTurnRings, ordinaryRing, worldAreaDeg2, worldAreaKm2, type WorldArea } from '../../domain/world-ring/world-ring';
@@ -235,6 +236,16 @@ it('土地の点が 1 つだけで極へ延びる片ができる線は、確定�
 });
 
 describe('仮の線と片の下見', () => {
+  it.each([1, -1])('赤道の反対側から極（向き %i）へ引いた線は、極までの間で最後に横切る海岸線から、まっすぐ極へ届く', (toward) => {
+    const flip = (at: readonly LonLat[]): WorldCoordinate[] => at.map(([lon, lat]) => createCoordinate(lon, lat * toward));
+    const land: WorldArea = [
+      { outer: ordinaryRing(flip([[-10, 50], [30, 50], [30, 90], [-10, 90]])), holes: [] },
+      { outer: ordinaryRing(flip([[-50, -90], [-20, -90], [-20, -70], [-50, -70]])), holes: [] },
+    ];
+    const line = createOpenKnifeLine(flip([[-40, -85], [20, 95]]));
+    expect(drawnCut(line, () => land)).toEqual(flip([[-40, -85], [5, 50], [5, 90]]));
+  });
+
   const triangle: LonLat[] = [[10, 65], [30, 65], [20, 90]];
   const outside: LonLat[] = [[10, 65], [30, 65], [40, 95], [0, 95]];
   const square = [[10, 65], [30, 65], [30, 90], [10, 90]];

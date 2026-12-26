@@ -9,6 +9,7 @@
 //     1 つの輪だけが持つ。同じ元の輪を 2 つ以上の輪が引き継いだら、頂点を多く引き継いだほう、同数なら面積の大きいほうが
 //     持ち、残りは新しい id のまま。
 //   - 元の輪の頂点を 1 つも引き継がない輪は、新しい id のまま。
+//   - 世界の全部を囲む外周は頂点を持たないので、元もその外周のときだけ、変わらない輪と数える。
 //
 // 頂点は id でなく座標の鍵（`vertexCoordKey`）で数える。組み直しでは、同じ点の頂点が別の地物の頂点に置き換わったり
 // （溶接）、新しい番号になったり（分割・穴あけ）するので、id で数えると引き継いだ頂点を見落とす。
@@ -18,7 +19,7 @@
 import type { WorldCoordinate } from '../coordinate';
 import { planarRingSignedAreaX2 } from '../geo/planar-area';
 import type { RingId, VertexId } from '../ids';
-import { RING_KIND, type Shape } from '../ring';
+import { isWholeWorldOutline, RING_KIND, type Shape } from '../ring';
 import { vertexCoordKey } from '../vertex-weld';
 import { developedRing } from '../world-ring/world-ring';
 import type { RawRing } from './direct-domain';
@@ -27,11 +28,14 @@ import type { RawRing } from './direct-domain';
 export const ringSizeX2 = ({ coords, circling }: RawRing): number =>
   Math.abs(planarRingSignedAreaX2(circling === undefined ? coords : developedRing(circling)));
 
+/** 世界の全部を囲む外周を、頂点の代わりに見分ける鍵。座標の鍵とは重ならない。 */
+const WHOLE_WORLD_KEY = 'whole-world';
+
 /** 組み直す前の輪 1 つ。 */
 export interface PriorRing {
   readonly id: RingId;
   readonly isOuter: boolean;
-  /** 引いている頂点の座標の鍵。 */
+  /** 引いている頂点の座標の鍵。世界の全部を囲む外周なら {@link WHOLE_WORLD_KEY} だけ。 */
   readonly keys: ReadonlySet<string>;
 }
 
@@ -41,7 +45,7 @@ export function priorRingsOf(
   coordinateOf: (id: VertexId) => WorldCoordinate | undefined,
 ): readonly PriorRing[] {
   return shape.rings.map((ring) => {
-    const keys = new Set<string>();
+    const keys = new Set<string>(isWholeWorldOutline(ring) ? [WHOLE_WORLD_KEY] : []);
     for (const id of ring.vertexIds) {
       const at = coordinateOf(id);
       if (at !== undefined) keys.add(vertexCoordKey(at));
@@ -65,7 +69,7 @@ export function keepRingIds(raws: readonly RawRing[], prior: readonly PriorRing[
   });
   const links: { raw: number; prior: number; same: boolean; shared: number; area: number; place: string }[] = [];
   raws.forEach((ring, raw) => {
-    const keys = new Set(ring.coords.map(vertexCoordKey));
+    const keys = new Set(ring.circling !== undefined && ring.coords.length === 0 ? [WHOLE_WORLD_KEY] : ring.coords.map(vertexCoordKey));
     const shared = new Map<number, number>();
     for (const key of keys) {
       for (const i of ringsAt.get(key) ?? []) if (prior[i]!.isOuter === ring.isOuter) shared.set(i, (shared.get(i) ?? 0) + 1);
