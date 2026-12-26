@@ -38,10 +38,12 @@ import { createGeoParams, type GeoParams } from '../../domain/geo/geo-params';
 import { lineLengthKm, multiPolygonAreaKm2 } from '../../domain/geo/geodesy';
 import { shapeCirclesWorld } from '../../domain/ring';
 import { outlineStateOf, type OutlineState } from '../../domain/world-ring/circling-shape';
+import { resolveFeatureWorldArea } from '../../domain/world-ring/feature-world-area';
 import { shapeAreaKm2 } from '../../domain/world-ring/recorded-shape';
+import { worldAreaKm2 } from '../../domain/world-ring/world-ring';
 import { isMultiPolygonEmpty } from '../../domain/geometry/types';
 import { buildForest, directChildIds } from '../../domain/hierarchy/forest';
-import { resolveFeatureArea } from '../../domain/hierarchy/resolve-shape';
+import { resolveFeatureArea, SHAPE_RESOLUTION_FAILURE } from '../../domain/hierarchy/resolve-shape';
 import type { AnchorId, FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/index';
 import {
@@ -649,6 +651,10 @@ function PropertyPanelHost<S>(props: {
       return area > 0 ? area : undefined;
     }
     const resolution = resolveFeatureArea(forest, store, featureId);
+    if (resolution.status === 'failed' && resolution.reason.kind === SHAPE_RESOLUTION_FAILURE.WorldCircling) {
+      const world = resolveFeatureWorldArea(forest, store, featureId);
+      return world === undefined || world.length === 0 ? undefined : worldAreaKm2(world, geoParams);
+    }
     if (resolution.status === 'failed' || isMultiPolygonEmpty(resolution.area)) {
       // No area to show: either unresolvable (missing vertex / child / rejected union)
       // OR resolved to an EMPTY multipolygon — a CHILDLESS aggregate (or one whose only

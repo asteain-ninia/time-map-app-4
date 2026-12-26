@@ -84,8 +84,7 @@ export type WorldSubtraction =
   | { readonly kind: 'rejected' };
 
 /**
- * `subject` から `clip` を引く。`clip` の片どうしは、重なっていても接していてもよい（和を先に作ると、世界の全部になって
- * 書けないことがある）。引けたことは、面 = 残り + 共通部分 で確かめる。残りが座標の丸めだけでできる細い片のときは、残りなしと
+ * `subject` から `clip` を引く。`clip` の片どうしは、重なっていても接していてもよい。引けたことは、面 = 残り + 共通部分 で確かめる。残りが座標の丸めだけでできる細い片のときは、残りなしと
  * する（目盛りの上で潰れて輪にならない）。
  */
 export function subtractWorldLand(subject: WorldArea, clip: WorldArea): WorldSubtraction {

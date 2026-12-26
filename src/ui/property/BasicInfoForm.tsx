@@ -173,7 +173,9 @@ function OutlineRow(props: {
   readonly onEdit: ((edit: OutlineEdit) => void) | undefined;
 }): JSX.Element {
   const { outline, onEdit } = props;
-  const edit = outline.kind === OUTLINE_KIND.MapFrame ? OUTLINE_EDIT.Convert : outline.canFlip ? OUTLINE_EDIT.Flip : null;
+  const edit = outline.kind === OUTLINE_KIND.MapFrame
+    ? OUTLINE_EDIT.Convert
+    : outline.kind === OUTLINE_KIND.Circling && outline.canFlip ? OUTLINE_EDIT.Flip : null;
   return (
     <div data-testid="outline-row">
       <div className="basic-info__field basic-info__field--readonly">

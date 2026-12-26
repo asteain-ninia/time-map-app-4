@@ -27,7 +27,7 @@ import { z } from 'zod';
 
 import { MAX_COORDINATE_MAGNITUDE } from '../coordinate';
 import { MAX_DETAIL_DOCUMENT_LENGTH } from '../feature';
-import { minRingVertexCount, POLE_SIDE } from '../ring';
+import { POLE_SIDE } from '../ring';
 import { getCalendar } from '../time/calendar';
 import { timePointYear, timePointYearMonth, timePointYearMonthDay, type TimePoint } from '../time/time-point';
 import { MAX_YEAR, validate as validateTimePoint } from '../time/validate';
@@ -228,13 +228,15 @@ export const shapeSchema = z
       'duplicate ring id in shape',
       ctx,
     );
-    // 一周の輪郭は 1 点から。普通の輪郭の点の不足は、読み込みを止めずに知らせる（`detectTerritoryRingNotices`）。
+    // 点の無い一周の輪郭は、世界の全部を囲む外周だけ。普通の輪郭の点の不足は、読み込みを止めずに知らせる
+    // （`detectTerritoryRingNotices`）。
     shape.rings.forEach((ring, i) => {
-      if (ring.circlingSide === undefined || ring.vertexIds.length >= minRingVertexCount(ring)) return;
+      if (ring.circlingSide === undefined || ring.vertexIds.length > 0) return;
+      if (ring.kind === 'territory' && ring.parentRingId === undefined && ring.circlingSide === POLE_SIDE.North) return;
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['rings', i, 'vertexIds'],
-        message: `circling ring needs at least ${String(minRingVertexCount(ring))} vertex: ${ring.id}`,
+        message: `only a top-level north territory ring may circle the world without vertices: ${ring.id}`,
       });
     });
   });

@@ -14,6 +14,7 @@ import {
   createShape,
   createTerritoryRing,
   isTopLevelRing,
+  isWholeWorldOutline,
   POLE_SIDE,
   RING_KIND,
   type PoleSide,
@@ -108,18 +109,23 @@ export function convertedToCircling(
   return converted ? createShape(rings) : null;
 }
 
-/** 土地になる側を反対にした形。輪が一周の領土 1 本だけの形でなければ null（ほかの輪が外周に収まらなくなる）。 */
+/**
+ * 土地になる側を反対にした形。輪が一周の領土 1 本だけの形でなければ null（ほかの輪が外周に収まらなくなる）。世界の全部の
+ * 反対は土地が無いので、これも null。
+ */
 export function flippedCircling(shape: Shape): Shape | null {
   const [ring, ...others] = shape.rings;
-  if (ring?.circlingSide === undefined || others.length > 0) return null;
+  if (ring?.circlingSide === undefined || others.length > 0 || isWholeWorldOutline(ring)) return null;
   return createShape([withContour(ring, ring.vertexIds, oppositeSide(ring.circlingSide))]);
 }
 
-export const OUTLINE_KIND = { Circling: 'circling', MapFrame: 'map-frame' } as const;
+export const OUTLINE_KIND = { Circling: 'circling', MapFrame: 'map-frame', WholeWorld: 'whole-world' } as const;
 
 /** 面の輪郭の種類。`null` は、一周とも、地図の端まで下ろした形とも違う普通の面。 */
 export type OutlineState =
   | { readonly kind: typeof OUTLINE_KIND.MapFrame }
+  /** 外側の輪郭が無い面（世界の全部）。`holes` は穴の数。 */
+  | { readonly kind: typeof OUTLINE_KIND.WholeWorld; readonly holes: number }
   | {
       readonly kind: typeof OUTLINE_KIND.Circling;
       /** 土地になる極の側。北極側と南極側に 1 つずつ領土を持つ面は 2 つ。 */
@@ -134,6 +140,7 @@ export function outlineStateOf(shape: Shape, coordinateOf: CoordinateOf): Outlin
   const circling = shape.rings.filter((ring) => ring.circlingSide !== undefined);
   if (circling.length === 0) return null;
   const holes = shape.rings.filter((ring) => ring.kind === RING_KIND.Hole);
+  if (circling.some(isWholeWorldOutline)) return { kind: OUTLINE_KIND.WholeWorld, holes: holes.length };
   return {
     kind: OUTLINE_KIND.Circling,
     sides: [...new Set(circling.filter(isTopLevelRing).map((ring) => ring.circlingSide!))],

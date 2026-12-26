@@ -24,6 +24,7 @@ import {
   developedArea,
   worldRingContainment,
   worldRingsOverlap,
+  WHOLE_WORLD_RING,
   type WorldArea,
   type WorldRing,
 } from './world-ring';
@@ -147,7 +148,7 @@ const { Inside } = POINT_LOCATION;
 describe('種を固定した乱数の形', () => {
   it('和・差・積: 点の内外が論理の答えと一致し、面積の和が合い、増える頂点は交点だけ（6 点以上の海岸線）', () => {
     const planet = createGeoParams(40000, 0.003);
-    const seen = { union: 0, difference: 0, intersection: 0, circling: 0, ordinary: 0, noOuter: 0 };
+    const seen = { union: 0, difference: 0, intersection: 0, circling: 0, ordinary: 0, whole: 0 };
     for (let seed = 1; seed <= 400; seed += 1) {
       const random = seeded(seed);
       const a = shape(random);
@@ -161,12 +162,9 @@ describe('種を固定した乱数の形', () => {
       const km2: Record<string, number> = {};
       for (const op of ['union', 'difference', 'intersection'] as const) {
         const result = combineWorldAreas(op, a, b);
-        if (!result.ok) {
-          expect(result.reason, `seed ${String(seed)} ${op}`).toBe(WORLD_AREA_FAILURE.NoOuterRing);
-          seen.noOuter += 1;
-          continue;
-        }
+        if (!result.ok) throw new Error(`seed ${String(seed)} ${op} ${result.reason}`);
         seen[op] += 1;
+        if (result.area.some(({ outer }) => outer === WHOLE_WORLD_RING)) seen.whole += 1;
         area[op] = worldAreaDeg2(result.area);
         km2[op] = worldAreaKm2(result.area, planet);
         for (const ring of rings(result.area)) seen[ring.kind] += 1;
@@ -215,10 +213,7 @@ describe('種を固定した乱数の形', () => {
       for (const op of ['union', 'difference', 'intersection'] as const) {
         const result = combineWorldAreas(op, lune, other);
         const note = `seed ${String(seed)} ${op}`;
-        if (!result.ok) {
-          expect(result.reason, note).toBe(WORLD_AREA_FAILURE.NoOuterRing);
-          continue;
-        }
+        if (!result.ok) throw new Error(`${note} ${result.reason}`);
         seen[op] += 1;
         areas[op] = worldAreaDeg2(result.area);
         for (const p of samples(random, 40)) {
@@ -400,7 +395,7 @@ const withMiddles = (random: Random, points: readonly WorldCoordinate[]): WorldC
 /** `area` の頂点に 1 点で接する緯度の円、海岸の一部を共有する隣、同じ輪、一直線の点を持つ普通の輪のどれか。 */
 function partnerOf(random: Random, area: WorldArea): Partner {
   const pick = random();
-  const own = rings(area);
+  const own = rings(area).filter(({ points }) => points.length > 0);
   const ring = own[Math.floor(random() * own.length)]!;
   const start = Math.floor(random() * ring.points.length);
   const from = ring.points[start]!;
@@ -446,17 +441,14 @@ describe('海岸を使い回して続ける演算', () => {
         const op = (['union', 'difference', 'difference', 'intersection'] as const)[Math.floor(random() * 4)]!;
         const note = `seed ${String(seed)} 段${String(step)} ${op} ${other.kind}`;
         const result = combineWorldAreas(op, area, other.area);
-        if (!result.ok) {
-          expect(result.reason, note).toBe(WORLD_AREA_FAILURE.NoOuterRing);
-          break;
-        }
+        if (!result.ok) throw new Error(`${note} ${result.reason}`);
         expected = probes.map((p, i) => {
           const second = other.has(p);
           return op === 'union' ? expected[i]! || second : op === 'difference' ? expected[i]! && !second : expected[i]! && second;
         });
         expect(probes.map((p) => locateInWorldArea(p, result.area) === Inside), note).toEqual(expected);
         seen[other.kind] += 1;
-        if (result.area.length === 0) break;
+        if (vertices(result.area).length === 0) break;
         area = result.area;
         const touching = vertices(area)[Math.floor(random() * vertices(area).length)]!;
         const pieces = divideWorldArea(area, circlingRing([touching], 'north'));
@@ -554,7 +546,7 @@ function connected(cells: Cells, wall: (row: number, column: number, way: 'east'
   return groups;
 }
 
-/** 北極と南極の両方を中に含むつながりがあるか。その土地には、外から囲む輪郭が無い。 */
+/** 北極と南極の両方を中に含むつながりがあるか。その土地の外周は、点が 0 個になる。 */
 const holdsBothPoles = (groups: readonly number[][]): boolean =>
   groups.some((group) => {
     const own = new Set(group);
@@ -586,12 +578,10 @@ describe('升目にそろえた乱数の形', () => {
         const note = `seed ${String(seed)} 段${String(step)} ${op}`;
         const groups = connected(next, () => false);
         const result = combineWorldAreas(op, area, other.area);
-        if (!result.ok) {
-          expect([result.reason, holdsBothPoles(groups)], note).toEqual([WORLD_AREA_FAILURE.NoOuterRing, true]);
-          seen.bothPoles += 1;
-          break;
-        }
-        expect(holdsBothPoles(groups), note).toBe(false);
+        if (!result.ok) throw new Error(`${note} ${result.reason}`);
+        const whole = rings(result.area).filter(({ points }) => points.length === 0);
+        expect(whole, note).toEqual(holdsBothPoles(groups) ? [WHOLE_WORLD_RING] : []);
+        seen.bothPoles += whole.length;
         expect(result.area, note).toHaveLength(groups.length);
         expectCells(result.area, next, note);
         for (const ring of rings(result.area)) if (ring.kind === 'circling') seen.circling += 1;
@@ -601,6 +591,7 @@ describe('升目にそろえた乱数の形', () => {
     }
     if (process.env.SHOW_COUNTS) console.log(JSON.stringify(seen));
     expect(seen.circling).toBeGreaterThan(200);
+    expect(seen.bothPoles).toBeGreaterThan(50);
   }, 60_000);
 
   it('升目の線での分割は、線を通らずに行けるつながりごとの片になる', () => {
@@ -610,10 +601,7 @@ describe('升目にそろえた乱数の形', () => {
       const first = gridShape(random);
       const second = gridShape(random);
       const both = combineWorldAreas('union', first.area, second.area);
-      if (!both.ok) {
-        expect(both.reason, `seed ${String(seed)}`).toBe(WORLD_AREA_FAILURE.NoOuterRing);
-        continue;
-      }
+      if (!both.ok) throw new Error(`seed ${String(seed)} ${both.reason}`);
       const cells = first.cells.map((row, r) => row.map((filled, c) => filled || second.cells[r]![c]!));
       // 升目の辺を伝う線。極に着いたら、別の経線を下りる。
       const walls = new Set<string>();

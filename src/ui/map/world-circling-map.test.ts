@@ -98,6 +98,82 @@ describe('一周の輪を持つ面をクリックする', () => {
   });
 });
 
+describe('世界の全部の面', () => {
+  const LAKE = box('w', 170, 20, -170, 40);
+  /** 赤道より北と南。合わせると世界の全部になる。 */
+  const [UPPER, LOWER]: readonly Points[] = [[['e0', 0, 0]], [['f0', 0, 0]]];
+  const TILES = [-180, -60, 60].map((west, i) => box(`t${String(i)}`, west, -90, west + 120, 90));
+  const cases: Record<string, { readonly root: DomainRoot; readonly id: string; readonly sea?: boolean }> = {
+    '輪郭が 1 本も無い国': { root: project([one(circling('A', [], 'north'))]), id: 'A' },
+    '海が普通の穴だけの国': { root: project([one(circling('A', [], 'north', undefined, { points: LAKE }), LAKE)]), id: 'A', sea: true },
+    '下位領域の和が世界の全部になる集約地物': {
+      root: project([one(aggOf('N')), one(circling('A', UPPER!, 'north', 'N'), UPPER), one(circling('B', LOWER!, 'south', 'N'), LOWER)]),
+      id: 'N',
+    },
+    '普通の下位領域の和が世界の全部になる集約地物': {
+      root: project([one(aggOf('N')), ...TILES.map((points, i) => one(leafOf(`P${String(i)}`, points.map(([v]) => v), { parent: 'N' }), points))]),
+      id: 'N',
+    },
+  };
+
+  it.each(Object.entries(cases))('%s は、極も経度 180 度も含めて、海のほかの全部が塗られ、クリックで選べる', (_, { root, id, sea = false }) => {
+    const features = buildCommittedFeatures(root, T, null, DEFAULT_DISPLAY_CONTROL);
+    expect(features.filter((f) => f.kind === 'area').map((f) => f.id)).toEqual([id]);
+    for (const centerLon of [0.7, 180.7, 500.7]) {
+      const camera: Camera = { centerLon, centerLat: 0.013, zoom: 0.19 };
+      const { plain, draw } = rendererPair(VIEWPORT);
+      draw(camera, buildFeaturePrimitives(features, {
+        camera, viewport: VIEWPORT, sizes: DEFAULT_SCREEN_SIZES, thresholds: DEFAULT_LABEL_THRESHOLDS, lod: false,
+      }).filter((p) => p.kind === 'shape'));
+      const wrong: string[] = [];
+      for (let y = 0; y < VIEWPORT.heightCss; y += 1) {
+        for (let x = 0; x < VIEWPORT.widthCss; x += 1) {
+          const at = screenToWorld({ x: x + 0.5, y: y + 0.5 }, camera, VIEWPORT);
+          const lon = (((at.lon % 360) + 360) % 360);
+          const land = Math.abs(at.lat) <= 90 && !(sea && lon > 170 && lon < 190 && at.lat > 20 && at.lat < 40);
+          const hit = drawnAreaAt({ root, time: T, displayControl: DEFAULT_DISPLAY_CONTROL, wrap: { camera, viewport: VIEWPORT } }, at);
+          const cell = plain.cells[y * VIEWPORT.widthCss + x]!;
+          if (cell.includes('|fill:') !== land || (hit === id) !== land) wrong.push(`${at.lon.toFixed(1)},${at.lat.toFixed(1)} ${String(hit)} 「${cell}」`);
+        }
+      }
+      expect(wrong).toEqual([]);
+    }
+    const at = (lon: number, lat: number) => drawnAreaAt({ root, time: T, displayControl: DEFAULT_DISPLAY_CONTROL }, { lon, lat });
+    expect([at(0, 90), at(77, 90), at(-180, 90), at(0, -90), at(180, 0), at(-180, 0), at(0, 0)]).toEqual(Array(7).fill(id));
+    expect(featureBoundsAt(root, T, F(id))).toEqual({ minLon: -180, maxLon: 180, minLat: -90, maxLat: 90 });
+    expect(allFeaturesBoundsAt(root, T)).toEqual({ minLon: -180, maxLon: 180, minLat: -90, maxLat: 90 });
+  });
+
+  it('地図の端に枠線を引かない。海の縁には引く', () => {
+    const strokes = (name: string): string[] => {
+      const { root } = cases[name]!;
+      const camera: Camera = { centerLon: 180.7, centerLat: 0.013, zoom: 0.19 };
+      const { plain, draw } = rendererPair(VIEWPORT);
+      draw(camera, buildFeaturePrimitives(buildCommittedFeatures(root, T, null, DEFAULT_DISPLAY_CONTROL), {
+        camera, viewport: VIEWPORT, sizes: DEFAULT_SCREEN_SIZES, thresholds: DEFAULT_LABEL_THRESHOLDS, lod: false,
+      }).filter((p) => p.kind === 'shape'));
+      return plain.cells.flatMap((cell, i) => {
+        if (!cell.includes('|stroke:')) return [];
+        const { lat } = screenToWorld({ x: (i % VIEWPORT.widthCss) + 0.5, y: Math.floor(i / VIEWPORT.widthCss) + 0.5 }, camera, VIEWPORT);
+        return lat > 12 && lat < 48 ? ['海'] : [lat.toFixed(1)];
+      });
+    };
+    expect(strokes('輪郭が 1 本も無い国')).toEqual([]);
+    expect(strokes('下位領域の和が世界の全部になる集約地物')).toEqual([]);
+    expect(strokes('普通の下位領域の和が世界の全部になる集約地物')).toEqual([]);
+    expect(new Set(strokes('海が普通の穴だけの国'))).toEqual(new Set(['海']));
+  });
+
+  it('頂点の印と輪郭は、海の分だけを出す', () => {
+    const plain = circling('A', [], 'north');
+    expect(computeHandles(plain, createVertexStore([]))).toMatchObject({ vertices: [], edges: [] });
+    expect(buildContextOutlinePrimitives(plain, createVertexStore([]))).toEqual([]);
+    const sea = circling('A', [], 'north', undefined, { points: LAKE });
+    expect(computeHandles(sea, createVertexStore(verts(LAKE))).vertices).toHaveLength(4);
+    expect(buildContextOutlinePrimitives(sea, createVertexStore(verts(LAKE)))).toHaveLength(1);
+  });
+});
+
 describe('一周の輪を持つ面を、確定した地図の入口から描く', () => {
   const camera: Camera = { centerLon: 0, centerLat: 0.013, zoom: 0.19 };
 

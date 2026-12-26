@@ -59,7 +59,19 @@ export interface HoleRing extends RingContour {
 
 export type Ring = TerritoryRing | HoleRing;
 
-/** 輪が要る最低の頂点の数。一周の輪郭は 1 点から（1 点なら、その緯度の円）。 */
+/**
+ * 世界の全部を囲む外周か。海岸線が 1 本も無いので、頂点を持たない一周の輪で書く。最上位の領土で、極の側は北と書く
+ * （どちらの側と書いても同じ土地なので、1 通りにする。`editing/whole-world-outline.ts`）。
+ */
+export function isWholeWorldOutline(ring: Ring): boolean {
+  return ring.kind === RING_KIND.Territory && ring.parentRingId === undefined &&
+    ring.circlingSide === POLE_SIDE.North && ring.vertexIds.length === 0;
+}
+
+/**
+ * 頂点を減らした後の輪に要る、最低の頂点の数。一周の輪郭は 1 点から（1 点なら、その緯度の円）。頂点を消した輪を
+ * 世界の全部（{@link isWholeWorldOutline}）と読まないので、0 にはならない。
+ */
 export function minRingVertexCount(ring: { readonly circlingSide?: PoleSide | undefined }): number {
   return ring.circlingSide === undefined ? 3 : 1;
 }

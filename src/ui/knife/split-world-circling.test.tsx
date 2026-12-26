@@ -107,6 +107,34 @@ describe('斜めの海岸線に沿う、閉じた分断線（B660）', () => {
   });
 });
 
+describe('世界の全部の面の分割（B660）', () => {
+  const WHOLE: RingSpec = { at: [], side: N };
+  const LAKE = box(100, 0, 140, 30);
+  const reasonOf = (a: Face, points: readonly LonLat[], closed: boolean) => {
+    const check = checkSplittable(a.feature, createVertexStore(a.vertices), lineOf(points, closed));
+    return check.status === SPLIT_CHECK_STATUS.Splittable ? 'splittable' : check.reason;
+  };
+
+  it.each([
+    ['閉じた線', [], [[-20, 0], [20, 0], [20, 30], [-20, 30]], true],
+    ['海を囲む線', [LAKE], [[90, -10], [150, -10], [150, 40], [90, 40]], true],
+    ['海の岸にかかる線', [LAKE], [[90, -10], [110, -10], [110, 10], [90, 10]], true],
+    ['海の岸から岸への開いた線', [LAKE], [[105, 5], [120, -30], [135, 5]], false],
+  ] as const)('%sは、残る片に外周が無いので断る', (_, holes, line, closed) => {
+    expect(reasonOf(face('A', WHOLE, [...holes]), line, closed)).toBe(SPLIT_REJECT.WorldCircling);
+  });
+
+  it('世界を一周する帯を囲む線では、分けられる', () => {
+    const band: readonly LonLat[] = [
+      [-180, -40], [-60, -40], [60, -40], [180, -40], [180, 40], [60, 40], [-60, 40], [-180, 40],
+    ];
+    const before = project([oneYear(face('A', WHOLE))]);
+    const root = split(before, 'A', band, { closed: true });
+    expectSound(root, before, 'A');
+    expect(piecesAt(root, 'A')).toHaveLength(2);
+  });
+});
+
 const CAP = circle(60, N);
 const BAY: readonly LonLat[] = [[10, 50], [10, 70], [30, 70], [30, 50]];
 const BAND = [circle(40, N), [circle(60, N)]] as const;

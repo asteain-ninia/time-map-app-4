@@ -68,7 +68,7 @@ import { ringOverlapsOwnWorldTurn } from '../geometry/ring-flaws';
 import { continuousCorners } from '../world-ring/pole-corner';
 import { resolveWorldArea } from '../world-ring/recorded-shape';
 import { isCalculable } from '../world-ring/world-land';
-import { edgeLonSteps, WORLD_RING_KIND, worldAreaKm2, type WorldArea } from '../world-ring/world-ring';
+import { edgeLonSteps, isWholeWorldRing, WORLD_RING_KIND, worldAreaKm2, type WorldArea } from '../world-ring/world-ring';
 import { getVertex, type VertexStore } from '../vertex';
 import { multiPolygonBBox, type BBox } from '../spatial/bbox';
 import {
@@ -1445,6 +1445,10 @@ function checkCirclingSplit(leaf: LeafFeature, store: VertexStore, line: KnifeLi
   const isLeft = (p: WorldCoordinate): boolean => insideBlade(p, [[blade]], center) === leftIsInside;
   const divided = divideCirclingFace(area, { points, closed }, isLeft);
   if (!divided.ok) return rejection(REASON_OF_WORLD_FAILURE[divided.reason]);
+  // 片の輪は新しい頂点を割り当てて組むので、点の無い外周が残る片は作れない（B660）。
+  if (divided.pieces.some((piece) => piece.some(({ outer }) => isWholeWorldRing(outer)))) {
+    return rejection(SPLIT_REJECT.WorldCircling);
+  }
   const sides = divided.pieces.map((world): SplitSide => ({ area: flatOneTurn(world, center), world }));
   return { status: SPLIT_CHECK_STATUS.Splittable, pieces: sides, sideA: sides[0]!, sideB: sides[1]! };
 }

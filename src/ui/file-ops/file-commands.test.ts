@@ -33,6 +33,7 @@ vi.mock('./repair-flow', async (importActual) => {
 });
 
 import { hist, leafOf, project, verts } from '../fixtures-vanish-shape';
+import { box, circle, face, landAt, oneYear } from '../fixtures-world-circling';
 import { REPAIR_OUTCOME, type RepairChoices } from './repair-flow';
 import {
   dropLoadCommand,
@@ -796,6 +797,27 @@ describe('開くときに、極に触れる輪郭をそろえる（技術方針 
     const straight = await open([['a', 0, 60], ['b', 40, 60], ['c', 40, 90], ['d', 0, 90]]);
     expect(straight.call[0]).toBe(straight.given);
     expect(straight.call).toHaveLength(2);
+  });
+});
+
+describe('開くときに、世界の全部を囲む外周の書き方をそろえる（技術方針 §6.27）', () => {
+  it('一周の穴を持つ形は、その線を外周にして反映する。正しい形は記録を変えない', async () => {
+    const open = async (...holes: Parameters<typeof face>[2] & object): Promise<{ readonly given: DomainProject; readonly call: readonly unknown[] }> => {
+      const given = project([oneYear(face('A', { at: [], side: 'north' }, holes))]);
+      const reflectProject = vi.fn();
+      const promptRepair = vi.fn(() => Promise.resolve(null));
+      await openCommand(makePorts({ toProject: () => given, checkConsistency: realCheckConsistency, reflectProject, promptRepair }));
+      expect(promptRepair).not.toHaveBeenCalled();
+      return { given, call: reflectProject.mock.calls[0]! };
+    };
+    const { call } = await open(circle(50, 'north'));
+    const land = landAt(call[0] as Parameters<typeof landAt>[0], 'A')!;
+    expect(land.map(({ outer, holes }) => [outer.points.length, holes.length])).toEqual([[3, 0]]);
+    expect(call[2]).toEqual({ repaired: true });
+    for (const right of [await open(), await open(box(0, 0, 10, 10))]) {
+      expect(right.call[0]).toBe(right.given);
+      expect(right.call).toHaveLength(2);
+    }
   });
 });
 

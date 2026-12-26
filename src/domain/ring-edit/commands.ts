@@ -38,6 +38,7 @@ import {
   createHoleRing,
   createShape,
   createTerritoryRing,
+  isWholeWorldOutline,
   RING_KIND,
   type PoleSide,
   type Ring,
@@ -321,6 +322,8 @@ export function addHole(
   if (problem !== null) return reject(problem);
   const parent = enclosingTerritoryFor(feature.shape, store, vertices[0]!);
   if (parent === undefined) return reject(RING_REJECT.NoEnclosingTerritory);
+  // 点の無い外周に一周の穴を入れた土地は、一周する外周 1 本で書く形と同じで、ここでは書き直さない（技術方針 §6.27）。
+  if (circlingSide !== undefined && isWholeWorldOutline(parent)) return reject(RING_REJECT.HierarchyInvalid);
 
   const built = mintRingVertices(vertices, ids, shares, store);
   const holeRing = createHoleRing(ids.nextRingId(), built.vertexIds, parent.id, circlingSide);

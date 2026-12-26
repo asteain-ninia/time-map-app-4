@@ -136,6 +136,14 @@ describe('flippedCircling — 土地になる側を反対にする', () => {
     expect(outlineStateOf(circling, at)).toEqual({ kind: OUTLINE_KIND.Circling, sides: [POLE_SIDE.South], holes: 0, canFlip: true });
   });
 
+  it('世界の全部の面は、土地の側を持たず、反対にもできない', () => {
+    const whole = createTerritoryRing(asRingId('T'), [], undefined, POLE_SIDE.North);
+    const lake = createHoleRing(asRingId('H'), ['a', 'b', 'c'].map(asVertexId), asRingId('T'));
+    expect(outlineStateOf(createShape([whole]), at)).toEqual({ kind: OUTLINE_KIND.WholeWorld, holes: 0 });
+    expect(outlineStateOf(createShape([whole, lake]), at)).toEqual({ kind: OUTLINE_KIND.WholeWorld, holes: 1 });
+    expect(flippedCircling(createShape([whole]))).toBeNull();
+  });
+
   it('一周の領土に普通の穴だけがある形では、一周の穴の数は 0', () => {
     const lakeAt = (id: VertexId): WorldCoordinate | undefined => {
       const lake = ({ l0: [0, -70], l1: [5, -70], l2: [0, -72] } as const)[String(id)];

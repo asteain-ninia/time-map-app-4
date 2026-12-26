@@ -17,6 +17,7 @@
 import type { Calendar } from '../../domain/time/calendar';
 import { finishProcessSteps } from '../../domain/consistency/index';
 import { alignPoleCorners } from '../../domain/editing/align-pole-corners';
+import { withCanonicalWholeWorld } from '../../domain/editing/whole-world-outline';
 import { stringTupleKey } from '../../domain/ids';
 import {
   autoRepairOnLoad,
@@ -284,8 +285,9 @@ async function completeLoad(ports: FileCommandPorts, transport: LoadTransport, a
   // （`repaired: true`。開いた直後は未保存の印を付けず、次の上書き保存で揃えた形を書く）。
   const auto = autoRepairOnLoad(ports.toProject(pre.parse), ports.calendar);
   // 極に触れる輪郭は、極の点を両隣の頂点の経線の上に置いた形で記録する（技術方針 §6.27）。そろっていない輪は、ここで
-  // 1 度だけそろえる。
-  const project = alignPoleCorners({ ...auto.project, histories: [] }, auto.project, ports.calendar);
+  // 1 度だけそろえる。世界の全部を囲む外周の書き方（`whole-world-outline.ts`）も同じ。
+  const outlined = withCanonicalWholeWorld(auto.project);
+  const project = alignPoleCorners({ ...outlined, histories: [] }, outlined, ports.calendar);
   const rewritten = project !== auto.project;
   const moved = auto.createdCount + auto.mergedCount;
   /**
