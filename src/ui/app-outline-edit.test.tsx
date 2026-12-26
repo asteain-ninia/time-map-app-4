@@ -125,6 +125,25 @@ describe('［一周の輪郭に変換］', () => {
     expectClean(domainOf(app));
   });
 
+  it('より新しい歴史の錨の形がもう変換できない形なら、変わっていないとは言わない', async () => {
+    const frame = leafOf('A', FRAME.map(([id]) => id));
+    const inland = leafOf('A', ['t0', 't1', 't2']);
+    const app = await open(project([
+      hist('A', [
+        { year: 1000, end: 1500, features: [frame], vertices: verts(FRAME) },
+        { year: 1500, features: [inland], vertices: verts([['t0', -60, -40], ['t1', 60, -40], ['t2', 0, -20]]) },
+      ]),
+      hist('B', [{ year: 1000, features: [leafOf('B', [...NEIGHBOUR])], vertices: verts([['n', 60, -55], ['e', 180, -60], ['b', 120, -20]]) }]),
+    ]));
+    const newer = entriesOf(domainOf(app), 'A')[1];
+    await app.click('outline-convert');
+    expect(ringsAt(domainOf(app), 1000)[0]!.circlingSide).toBe(POLE_SIDE.South);
+    expect(entriesOf(domainOf(app), 'A')[1]).toBe(newer);
+    expect(app.text('statusbar-result')).toContain(OUTLINE_STRINGS.converted('1000年'));
+    expect(app.text('statusbar-result')).not.toContain('変わっていません');
+    expectClean(domainOf(app));
+  });
+
   it('歴史の錨の途中の年では、その年から先だけを変換する', async () => {
     const app = await open(antarctic([1000, 1500]), 1200);
     const before = entriesOf(domainOf(app), 'A');
@@ -211,6 +230,27 @@ describe('［反対側にする］', () => {
     expectClean(domainOf(app));
     await app.key('z', { ctrlKey: true, code: 'KeyZ' });
     expect(saved(domainOf(app))).toBe(before);
+  });
+
+  it('より新しい歴史の錨がもう反対側の土地なら、変わっていないとは言わない', async () => {
+    const capAt = (side: typeof POLE_SIDE.North | typeof POLE_SIDE.South) => withLeafShape(
+      leafOf('A', ['a0', 'a1', 'a2']),
+      createShape([createTerritoryRing(asRingId('T'), ['a0', 'a1', 'a2'].map(asVertexId), undefined, side)]),
+    );
+    const points = verts([['a0', -120, 30], ['a1', 0, 30], ['a2', 120, 30]]);
+    const app = await open(project([
+      hist('A', [
+        { year: 1000, end: 1500, features: [capAt(POLE_SIDE.North)], vertices: points },
+        { year: 1500, features: [capAt(POLE_SIDE.South)], vertices: points },
+      ]),
+    ]));
+    const newer = entriesOf(domainOf(app), 'A')[1];
+    await app.click('outline-flip');
+    expect(ringsAt(domainOf(app), 1000)[0]!.circlingSide).toBe(POLE_SIDE.South);
+    expect(entriesOf(domainOf(app), 'A')[1]).toBe(newer);
+    expect(app.text('statusbar-result')).toContain(OUTLINE_STRINGS.flipped('1000年', '南極側'));
+    expect(app.text('statusbar-result')).not.toContain('変わっていません');
+    expectClean(domainOf(app));
   });
 
   it('反対側にほかの面があれば、残す面を聞く。やめると変えず、残す面を選ぶと重なりを除いて入れ替える', async () => {
