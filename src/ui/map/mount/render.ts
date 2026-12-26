@@ -56,7 +56,7 @@ export interface MountRenderOptions {
    * 設定で選択され、［保存］待ちのベースマップを保持する参照（B180）。
    * 保持している間は、それを地図に表示する。状態が変わったら再描画する。
    */
-  readonly basemapStaging: Pick<BasemapStaging, 'peek' | 'subscribe'>;
+  readonly basemapStaging: Pick<BasemapStaging, 'peek' | 'subscribe' | 'reportUnusable'>;
   /** HB5-3 歴史の錨を起点とする視点合わせ関数を格納する参照。 */
   readonly fitCameraToFeatureRef: MutableRefObject<((featureId: FeatureId) => boolean) | null>;
   /** 全体表示関数を格納する参照。 */
@@ -324,6 +324,7 @@ export function createMountRender(options: MountRenderOptions): MountRender {
         baseMapImageRef.current,
         basemapStaging.peek(),
       ),
+    onBaseMapUnusable: (bytes) => basemapStaging.reportUnusable(bytes),
   });
   rendererRef.current = ports;
   // B180: 保持中のベースマップが変わったら（選択・破棄・確定による取り出し）再描画する。

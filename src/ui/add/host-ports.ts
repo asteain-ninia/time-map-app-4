@@ -69,8 +69,8 @@ export interface BaseMapInput {
 
 /**
  * Decode GUARD-ACCEPTED base-map image bytes to a paintable image, or null when
- * undecodable (the caller then silently falls back to the preset — 既存規約
- * 読込失敗→プリセット). `mimeType` is the guard's sniffed MIME (PNG/JPEG allow-list),
+ * undecodable (the caller then falls back to the preset — 既存規約 読込失敗→プリセット —
+ * and reports it through `onBaseMapUnusable`). `mimeType` is the guard's sniffed MIME (PNG/JPEG allow-list),
  * stamped onto the decode Blob explicitly. The injection seam the host結線 test drives
  * with a fake decoder (jsdom has no real `createImageBitmap`).
  */
@@ -261,10 +261,15 @@ export interface CreateAddHostPortsOptions {
    */
   readonly baseMap: () => BaseMapInput;
   /**
+   * 利用者の画像を検査で断ったか復号できず、同梱の地図に替えたことを、バイト列ごとに 1 回だけ知らせる（B897）。
+   * バイト列が空のときは知らせない。
+   */
+  readonly onBaseMapUnusable?: (bytes: Uint8Array) => void;
+  /**
    * Decode GUARD-ACCEPTED base-map image BYTES to a paintable image (injection seam
    * for tests, S7). Defaults to {@link decodeBaseMapBitmap} (`createImageBitmap` on an
    * in-memory Blob with the sniffed MIME — CSP-safe, see its doc). Resolves null on an
-   * undecodable image → silent preset fallback (既存規約). Injected by the host結線
+   * undecodable image → preset fallback (既存規約), reported through `onBaseMapUnusable`. Injected by the host結線
    * test with a fake decoder because jsdom has no real `createImageBitmap`.
    */
   readonly decodeBaseMapImage?: DecodeBaseMapImage;
@@ -900,6 +905,13 @@ export function createAddHostPorts(
     return promise;
   };
 
+  const unusableReported = new WeakSet<Uint8Array>();
+  const reportUnusable = (bytes: Uint8Array): void => {
+    if (disposed || unusableReported.has(bytes)) return;
+    unusableReported.add(bytes);
+    options.onBaseMapUnusable?.(bytes);
+  };
+
   // S7 — resolve the desired base map to a paintable image + the meta to paint it at.
   // A USER map decodes the retained bytes at the project's stored meta; on a decode
   // failure it FALLS BACK to the preset (silent — 既存規約 読込失敗→プリセット). The
@@ -917,7 +929,8 @@ export function createAddHostPorts(
     if (desired.resolved.kind === DISPLAYED_BASEMAP.User && desired.mimeType !== null) {
       const decoded = await decodeUserBytes(desired.input.bytes, desired.mimeType);
       if (decoded !== null) return { image: decoded, meta: desired.input.meta };
-      // decode failed → fall through to the preset (silent fallback).
+      // 復号できなかった → 同梱の地図へ替える。
+      reportUnusable(desired.input.bytes);
     }
     return { image: await loadPreset(), meta: PRESET_BASEMAP_META };
   };
@@ -944,6 +957,14 @@ export function createAddHostPorts(
   const ensureBaseMap = (): void => {
     const read = options.baseMap;
     const desired = desiredBaseMap(read);
+    // 検査で断った画像は、すでに同梱の地図を描いていれば下で何もせずに戻るので、その前に知らせる。
+    if (
+      desired.input.bytes.length > 0 &&
+      desired.resolved.kind !== DISPLAYED_BASEMAP.User &&
+      resolveDisplayedBasemap(desired.input.source, true).kind === DISPLAYED_BASEMAP.User
+    ) {
+      reportUnusable(desired.input.bytes);
+    }
     // Already painted, or a resolution for this exact display is in flight → no-op.
     if (desired.key === baseAppliedKey || desired.key === basePendingKey) return;
     basePendingKey = desired.key;

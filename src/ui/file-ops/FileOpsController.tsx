@@ -496,6 +496,8 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     ref: store.getState().domain.baseMap,
     bytes: loadedAssetsRef.current.baseMapImage,
   });
+  // 開いたファイルの画像のバイト列。読めないことを知らせたら空にする（B897）。
+  const openedBaseMapRef = useRef<Uint8Array | null>(null);
   const resetLoadedAssets = useCallback(() => {
     loadedAssetsRef.current = { baseMapImage: new Uint8Array() };
   }, []);
@@ -582,6 +584,17 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   useEffect(() => {
     // 設定の確定が、差し替える前の背景地図の参照へ「いまのバイト」を結び付けるのに使う読み口。
     staging.bindCurrentBytes(() => loadedAssetsRef.current.baseMapImage);
+    // B897: 開いたファイルの画像が読めずに同梱の地図へ替わったら、1 回だけ知らせる。設定で選んだ画像は、選んだときに
+    // 断るのでここでは言わない。開く途中の描画からも届くので、修復などの知らせが出たあとへ回し、後ろへ続ける。
+    staging.bindUnusable((bytes) => {
+      if (openedBaseMapRef.current !== bytes) return;
+      openedBaseMapRef.current = null;
+      const opened = documentGenRef.current;
+      queueMicrotask(() => {
+        if (!mountedRef.current || documentGenRef.current !== opened) return;
+        statusMessagesRef.current?.noticeAfterKeepingAction(REPAIR_STRINGS.baseMapUnusable);
+      });
+    });
     // 根の背景地図の参照が変わったら（差し替えの確定・取り消し・やり直し）、その参照に結んだバイトへ
     // 保存用・表示用を合わせる。結んでいない参照（読み込み・新規）は何もしない（そちらは読み込みの
     // 流れが自分で合わせる）。
@@ -646,6 +659,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     }
     pendingAssetsRef.current = null;
     loadedAssetsRef.current = staged;
+    openedBaseMapRef.current = staged.baseMapImage;
     // S7: display the loaded PROJECT base-map image (feature-aligned) instead of the
     // preset. Forwards the SAME bytes reference retained above (no copy); the renderer
     // host decodes it once and paints it under the grid. Empty bytes (a project saved

@@ -227,6 +227,8 @@ export const REPAIR_STRINGS = {
   /** B324: 確認板では聞かず、開いた後に件数だけ知らせる。 */
   unsharedSeams: (count: number): string =>
     `${INCONSISTENCY_LABEL_TEXT.unsharedSeam} ${String(count)} 件をそのまま残しました。`,
+  /** B897: ファイルのベースマップの画像が壊れていて、同梱の地図に替わった。 */
+  baseMapUnusable: 'ファイルに保存されているベースマップを読み込めないため、アプリに同梱の地図を表示しています。',
   brokenTerritoryRings: (count: number): string =>
     `${INCONSISTENCY_LABEL_TEXT.brokenTerritoryRing} ${String(count)} 件をそのまま残しました。`,
   /** B660: 世界を一周する領土リングを持つ形の呼び方（「「南極大陸」の1900年の形」）。名前が空なら「名前のない地物」。 */
