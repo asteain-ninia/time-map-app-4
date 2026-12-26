@@ -682,7 +682,7 @@ function effectiveEntry(
  * `absent`, and the caller supplies a fresh full state.
  *
  * The new entry **inherits the END of the entry effective at `baseTime`**
- * (増分 7 の手直し 2 回目 / `docs/現状.md` B76). Before, it inherited NO end, which is
+ * (増分 7 の手直し 2 回目 / `docs/実装済み.md` の B76). Before, it inherited NO end, which is
  * only right when the effective entry is bounded by the next anchor's start: when the
  * effective entry carries its OWN end (the feature stops existing at e.g. 1500), the
  * inserted entry (e.g. at 1300) ran open-ended, so normalization cut the old entry at

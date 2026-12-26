@@ -477,7 +477,7 @@ export function useKeyboardOwnership({
       ? BLOCKED_WHILE_TOOL_OWNS_KEYBOARD
       : undefined;
   /**
-   * **止めている間に押された打鍵の理由を出す**（増分 3。現状.md B28 の第 2 の理由 /
+   * **止めている間に押された打鍵の理由を出す**（増分 3。`docs/実装済み.md` の B28 の第 2 の理由 /
    * 「打ちかけの確認中に Ctrl+K を押したとき、止まるだけでなく理由を出す」）。
    *
    * ダイアログ・板・道具の下書きが鍵盤を持っているときに渡す（`explainsRefusal`）。何を言うか、

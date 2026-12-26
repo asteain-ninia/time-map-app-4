@@ -67,7 +67,7 @@ export interface UseShortcutsOptions {
    */
   readonly editablePassthroughBlocked?: ReadonlySet<CommandId>;
   /**
-   * **止めている間に「効かなかった」ことを伝える口**（増分 3。現状.md B28 の第 2 の理由）。
+   * **止めている間に「効かなかった」ことを伝える口**（増分 3。`docs/実装済み.md` の B28 の第 2 の理由）。
    *
    * 止めているあいだ、割り当てのある打鍵は押しても何も起きず **理由も出ない**。増分 2 の
    * 手直しでコマンドに「断った理由を出す口」を足したが、リスナーごと降りている経路は
