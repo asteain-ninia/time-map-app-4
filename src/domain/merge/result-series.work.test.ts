@@ -54,8 +54,17 @@ describe('時点ごとの形の比べ', () => {
   });
 
   it('同じ記録が続く時点は、鍵を作らずに飛ばす', () => {
-    const land = moved(0, 0);
-    expect(walk([land, { ...land }, { ...land }])).toEqual({ steps: [[0, 1]], keys: 0 });
+    // 番号込みの鍵は、頂点の経度を文字列に書き出す。
+    let written = 0;
+    const land = landOf(base.vertices.map((v) => createVertex(v.id, {
+      get lon() {
+        written += 1;
+        return v.coordinate.lon;
+      },
+      lat: v.coordinate.lat,
+    })));
+    expect(walk([land, { ...land }, { ...land }]).steps).toEqual([[0, 1]]);
+    expect(written).toBe(0);
   });
 
   it('緯度の和が同じでも、東西へ動いた形・番号だけが替わった形・書き直した同じ形を見分ける', () => {
