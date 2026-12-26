@@ -55,7 +55,7 @@ export function windowRevealAction(flags: HeadlessFlags): WindowRevealAction {
 
 /**
  * 親プロセスが終了したら自身も終了するかどうかを返す。`./parent-watch` で使う判定である
- * （`docs/現状.md` の B122）。Playwright が駆動する `E2E_TEST` のときだけ真にする。
+ * （`docs/実装済み.md` の B122）。Playwright が駆動する `E2E_TEST` のときだけ真にする。
  * スモークテストは自身で終了し、`E2E_OFFSCREEN` は本番の表示を確かめる起動なので、監視は設けない。
  */
 export function shouldWatchParentProcess(flags: HeadlessFlags): boolean {

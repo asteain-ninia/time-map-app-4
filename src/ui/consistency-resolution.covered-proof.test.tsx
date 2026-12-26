@@ -4,7 +4,7 @@
 // 広さだけで必ず残ると言えるときは引かない。時間ではなく、引き算の回数で見る。
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const work = vi.hoisted(() => ({ differences: 0 }));
+const work = vi.hoisted(() => ({ differences: 0, planarCuts: 0 }));
 vi.mock('../domain/world-ring/world-area-ops', async (original) => {
   const real = await original<typeof import('../domain/world-ring/world-area-ops')>();
   return {
@@ -12,6 +12,17 @@ vi.mock('../domain/world-ring/world-area-ops', async (original) => {
     combineWorldAreas: (...args: Parameters<typeof real.combineWorldAreas>) => {
       if (args[0] === 'difference') work.differences += 1;
       return real.combineWorldAreas(...args);
+    },
+  };
+});
+
+vi.mock('../domain/promotion/subtract-across-seam', async (original) => {
+  const real = await original<typeof import('../domain/promotion/subtract-across-seam')>();
+  return {
+    ...real,
+    subtractAcrossSeam: (...args: Parameters<typeof real.subtractAcrossSeam>) => {
+      work.planarCuts += 1;
+      return real.subtractAcrossSeam(...args);
     },
   };
 });
@@ -67,6 +78,7 @@ const sectors = (south = 60, north = 90): RingSpec[] =>
 describe('合わせて全部覆われるかの判定の、引き算の回数', () => {
   beforeEach(() => {
     work.differences = 0;
+    work.planarCuts = 0;
   });
 
   // 残りがいつも一周の輪郭を持つように、極までは届かせない。
@@ -82,6 +94,17 @@ describe('合わせて全部覆われるかの判定の、引き算の回数', (
     expect(remains(trimAll(circle(60, N), kept).root)).toBe(true);
     expect(work.differences).toBeGreaterThan(kept.length);
     expect(work.differences).toBeLessThanOrEqual(2 * kept.length);
+  });
+
+  // 残す側の面は南へ長くはみ出すので、広さの合計は削る面より広い。10 枚目の所が空いている。
+  const strips = (): RingSpec[] => Array.from({ length: 9 }, (_, i) => box(i * 4, -30, i * 4 + 4, 10));
+  it.each([
+    ['', []],
+    ['（自分と交わる輪郭で、広さを測れない面が混じる）', [{ at: [[0, -30], [4, -30], [4, 5], [2, 5], [2, -5], [6, -5], [6, 2], [0, 2]] }]],
+  ] as const)('平らな面どうしで、どの面とも重ならない所が広く残るなら、判定では 1 度も引かない%s', (_name, crossed) => {
+    const kept: RingSpec[] = [...strips(), ...crossed.map((k) => ({ at: k.at.map(([x, y]) => [x, y] as const) }))];
+    expect(remains(trimAll(box(0, 0, 40, 10), kept).root)).toBe(true);
+    expect(work.planarCuts).toBeLessThanOrEqual(kept.length);
   });
 
   it('判定の途中で、残す側の面 1 枚ごとに区切る', () => {

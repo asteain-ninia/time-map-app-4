@@ -109,7 +109,7 @@ export interface DisplayResolution {
    * `vertexIds`）。対象は {@link grabbable} に含まれる地物に限定され、共有頂点では最初に見つかった
    * 所有地物が優先される。リアルタイムの当たり判定の頂点近接判定が走査するのは、
    * このマップそのものである。表示の絞り込みは考慮しないため、絞り込みが有効なときは
-   * `filtered-display.ts` の `visibleVertexOwners` で所有地物を選び直す（現状.md B42）。
+   * `filtered-display.ts` の `visibleVertexOwners` で所有地物を選び直す（`docs/実装済み.md` の B42）。
    *
    * ここに置く理由（bughunt3、ポインターイベントごとの O(n·v) マップ再構築）: このマップは
    * `(features, grabbable, vertices)` の純粋関数であり、これら 3 つも

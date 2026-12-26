@@ -52,12 +52,29 @@ function baseProject(): DomainProject {
         to: asVertexId('v-to'),
       },
     ],
+    origins: [{ featureId: asFeatureId('leaf-a'), kind: 'merge', sources: [{ id: asFeatureId('s-1'), name: 'い' }] }],
   };
 }
 
 describe('projectsEqual は欄ごとの違いを見る', () => {
   it('同じ中身なら等しい（比べが常に「違う」になっていない）', () => {
     expect(projectsEqual(baseProject(), baseProject())).toBe(true);
+  });
+
+  it('できた地物の元の記録の各欄の違い', () => {
+    const base = baseProject();
+    const origin = base.origins![0]!;
+    const source = origin.sources[0]!;
+    for (const origins of [
+      [],
+      [{ ...origin, featureId: asFeatureId('leaf-b') }],
+      [{ ...origin, kind: 'split' as const }],
+      [{ ...origin, sources: [source, source] }],
+      [{ ...origin, sources: [{ ...source, id: asFeatureId('s-2') }] }],
+      [{ ...origin, sources: [{ ...source, name: 'ろ' }] }],
+    ]) {
+      expect(projectsEqual(base, { ...base, origins })).toBe(false);
+    }
   });
 
   it('プロジェクト設定の各欄の違い', () => {
