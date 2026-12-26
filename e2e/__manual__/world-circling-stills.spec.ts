@@ -237,6 +237,27 @@ scene('一周の穴をあける', [COUNTRY_A], async (page) => {
   await still(page, 'band');
 });
 
+scene('世界の全部を 1 つの国にする', [], async (page) => {
+  await page.getByTestId('tool-add.area').click();
+  for (const name of ['国 A', '国 B']) {
+    await clickAt(page, [20, 0]);
+    await page.getByTestId('add-circle-world').click();
+    // 赤道では北極側が土地になる。国 B は南極側にする。
+    if (name === '国 B') await page.getByTestId('option-bar').getByRole('button', { name: ADD_STRINGS.flipCirclingSide, exact: true }).click();
+    await page.getByTestId('add-complete').click();
+    await saveNew(page, name);
+  }
+  await page.getByTestId('tool-edit.merge').click();
+  await clickAt(page, [40, 50]);
+  await clickAt(page, [40, -50]);
+  await page.getByTestId('merge-confirm').click();
+  await page.getByTestId('merge-options-confirm').click();
+  await expect(page.getByTestId('merge-options-dialog')).toHaveCount(0);
+  await select(page, [0, 40]);
+  await showOutlineRow(page, OUTLINE_STRINGS.wholeWorld);
+  await still(page, 'whole');
+});
+
 scene('昔の描き方の面を変換する', [{ id: 'A', name: '国 A', points: FRAME }], async (page) => {
   // 地図の端に置いた辺が見えるように、経度 180 度を真ん中にする。
   await page.getByRole('button', { name: LONGITUDE_SHIFT_TEXT.presetPacific }).click();
