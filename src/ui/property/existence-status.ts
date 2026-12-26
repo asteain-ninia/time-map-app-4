@@ -18,14 +18,15 @@
 // （教訓 5.29）。純粋。
 
 import {
+  insideAny,
   mergeIntervals,
   subtractIntervals,
   type TimeInterval,
 } from '../../domain/affiliation/series-intervals';
 import type { AnchorSeries } from '../../domain/anchor-series';
-import { featureRecordAtIn } from '../../domain/editing/containing-history';
 import { FEATURE_KIND, type Feature } from '../../domain/feature';
 import {
+  aggregateRecordIntervals,
   existenceIndexOf,
   existenceIntervals,
   recordedAbsenceCauseAt,
@@ -222,7 +223,7 @@ export function anchorDeleteOutcomeAcross(
     const older = ownEntries.filter((e) => compare(e.start, deletedStart, calendar) < 0).at(-1);
     const staysAggregate =
       older?.anchor.snapshot.features.find((f) => f.id === featureId)?.kind === FEATURE_KIND.Leaf &&
-      featureRecordAtIn(after, featureId, deletedStart, calendar)?.kind === FEATURE_KIND.Aggregate;
+      insideAny(deletedStart, aggregateRecordIntervals(afterIndex, featureId), calendar);
     return {
       kind: 'previous-continues',
       endChange: was.kind === 'present' && !same ? { before: beforeEnd, after: now.endsAt } : null,
