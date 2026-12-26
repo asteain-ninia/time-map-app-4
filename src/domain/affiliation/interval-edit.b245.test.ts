@@ -18,10 +18,10 @@ function legacy(future=false): DomainProject {
   const q=leafTile('Q',40,0,10,10,'F');
   const eLater=withParentId(e.feature,fid('F'));
   return {settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP,histories:[
-    history('F',[{year:1000,features:[aggregate('F',['P','Q']),e.feature,q.feature],vertices:[...e.vertices,...q.vertices]},
-      ...(future?[{year:4000,features:[aggregate('F',['P','Q','E']),eLater,q.feature],vertices:[...e.vertices,...q.vertices]}]:[])]),
-    history('P',[{year:1000,features:[aggregate('P',['E','C'],'F')],vertices:[]},
-      ...(future?[{year:4000,features:[aggregate('P',['C'],'F')],vertices:[]}]:[])]),
+    history('F',[{year:1000,features:[aggregate('F'),e.feature,q.feature],vertices:[...e.vertices,...q.vertices]},
+      ...(future?[{year:4000,features:[aggregate('F'),eLater,q.feature],vertices:[...e.vertices,...q.vertices]}]:[])]),
+    history('P',[{year:1000,features:[aggregate('P','F')],vertices:[]},
+      ...(future?[{year:4000,features:[aggregate('P','F')],vertices:[]}]:[])]),
     history('C',[{year:1000,features:[c.feature],vertices:c.vertices}]),
   ]};
 }
@@ -80,17 +80,17 @@ it('B245: ほかの系列に居る直轄領は最上位になるが、直轄領�
   const p=legacy();const dd=leafTile('DD',60,0,10,10,'P');if(dd.feature.kind!==FEATURE_KIND.Leaf)throw Error('leaf');
   const direct=createLeafFeature(dd.feature.id,dd.feature.attributes,dd.feature.color,dd.feature.shape,{parentId:fid('P'),directDomain:true});
   const e=leafTile('E',0,0,10,10,'P'),c=leafTile('C',20,0,10,10,'P'),q=leafTile('Q',40,0,10,10,'F');
-  const root={...p,histories:[history('F',[{year:1000,features:[aggregate('F',['P','Q']),e.feature,q.feature,direct],vertices:[...e.vertices,...q.vertices,...dd.vertices]}]),history('P',[{year:1000,features:[aggregate('P',['E','C','DD'],'F')],vertices:[]}]),history('C',[{year:1000,features:[c.feature],vertices:c.vertices}])]};
+  const root={...p,histories:[history('F',[{year:1000,features:[aggregate('F'),e.feature,q.feature,direct],vertices:[...e.vertices,...q.vertices,...dd.vertices]}]),history('P',[{year:1000,features:[aggregate('P','F')],vertices:[]}]),history('C',[{year:1000,features:[c.feature],vertices:c.vertices}])]};
   const r=end(root,3500);expect(ids(r.promoted)).toEqual(['C','E']);expect(parent(r.root,'DD',3500)).toBe('top');
   const plan=planEnding(root.histories,fid('P'),Y(3500),CAL)!;expect(ids(plan.promoted)).toEqual(['C','E']);expect(plan.releasedDirectDomains).toEqual([{featureId:fid('DD'),returnsAt:null}]);
 });
 it('B245 負の対照: 終了の区間に重ならない後の別系列の子は数えない',()=>{
   const p=legacy(true),e=leafTile('E',0,0,10,10,'F'),q=leafTile('Q',40,0,10,10,'F'),c=leafTile('C',20,0,10,10,'P');
-  const root={...p,histories:[history('F',[{year:1000,features:[aggregate('F',['E','P','Q']),e.feature,q.feature],vertices:[...e.vertices,...q.vertices]},{year:4000,features:[aggregate('F',['P','Q']),withParentId(e.feature,fid('P')),q.feature],vertices:[...e.vertices,...q.vertices]}]),history('P',[{year:1000,features:[aggregate('P',['C'],'F')],vertices:[]},{year:4000,features:[aggregate('P',['C','E'],'F')],vertices:[]}]),history('C',[{year:1000,features:[c.feature],vertices:c.vertices}])]};
+  const root={...p,histories:[history('F',[{year:1000,features:[aggregate('F'),e.feature,q.feature],vertices:[...e.vertices,...q.vertices]},{year:4000,features:[aggregate('F'),withParentId(e.feature,fid('P')),q.feature],vertices:[...e.vertices,...q.vertices]}]),history('P',[{year:1000,features:[aggregate('P','F')],vertices:[]},{year:4000,features:[aggregate('P','F')],vertices:[]}]),history('C',[{year:1000,features:[c.feature],vertices:c.vertices}])]};
   const r=end(root,3500,true);expect(ids(r.promoted)).toEqual(['C']);expect(parent(r.root,'E',3500)).toBe('F');expect(parent(r.root,'E',4000)).toBe('P');
 });
 it('B245: 旧い材料で入れ物のFが存在しなくなっても、Fの錨にいるEは残り、最上位になる数に入る',()=>{
   const p=legacy(),e=leafTile('E',0,0,10,10,'P'),c=leafTile('C',20,0,10,10,'P');
-  const root={...p,histories:[history('F',[{year:1000,features:[aggregate('F',['P']),e.feature],vertices:e.vertices}]),history('P',[{year:1000,features:[aggregate('P',['C','E'],'F')],vertices:[]}]),history('C',[{year:1000,features:[c.feature],vertices:c.vertices}])]};
+  const root={...p,histories:[history('F',[{year:1000,features:[aggregate('F'),e.feature],vertices:e.vertices}]),history('P',[{year:1000,features:[aggregate('P','F')],vertices:[]}]),history('C',[{year:1000,features:[c.feature],vertices:c.vertices}])]};
   const r=end(root,3500);expect(parent(r.root,'F',3500)).toBe('absent');expect(parent(r.root,'E',3500)).toBe('top');expect(ids(r.promoted)).toEqual(['C','E']);
 });

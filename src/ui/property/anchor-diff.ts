@@ -93,6 +93,7 @@ export function featureInSnapshot(
  * リング ID・親リング・一周の側・リングの境界（頂点の並び）**を見る（B1 / GPT#3）。
  * 旧版は「参照している頂点 id の平らな並び」しか見ていなかったので、
  * 「同じ頂点で外周を 2 本に分けた」「穴を親リングごと付け替えた」を取りこぼした。
+ * 集約地物は自分の形を持たず、下位領域の出入りは下位領域の側の記録なので、集約地物の行には何も言わない。
  */
 function shapeStructureChanged(before: Feature, after: Feature): boolean {
   if (before.kind !== after.kind) return true;
@@ -112,18 +113,6 @@ function shapeStructureChanged(before: Feature, after: Feature): boolean {
       for (let j = 0; j < br.vertexIds.length; j += 1) {
         if (br.vertexIds[j] !== ar.vertexIds[j]) return true;
       }
-    }
-    return false;
-  }
-  if (before.kind === FEATURE_KIND.Aggregate && after.kind === FEATURE_KIND.Aggregate) {
-    // 集約地物は自分の形を持たない。子の顔ぶれが変われば「形が変わった」と読む。
-    // 並び順だけの違いは中身の変わる記録に数えない決まり（B261。`recordChangeFlags` と同じ見分け方）なので、
-    // 重複を除いた顔ぶれで比べる。
-    const beforeChildren = new Set(before.childIds);
-    const afterChildren = new Set(after.childIds);
-    if (beforeChildren.size !== afterChildren.size) return true;
-    for (const childId of beforeChildren) {
-      if (!afterChildren.has(childId)) return true;
     }
     return false;
   }

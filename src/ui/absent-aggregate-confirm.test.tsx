@@ -52,14 +52,14 @@ function vacancy(multiple: boolean, bounded = false, remove = true, aLongitude =
   const end = bounded ? { end: 2800 } : {};
   const app = new VanishApp(project([
     hist('P', [
-      { year: 1000, features: [aggOf('P', multiple ? ['R', 'Q', 'S'] : ['R', 'S'])], vertices: [] },
-      ...(bounded ? [{ year: 2800, features: [aggOf('P', ['S'])], vertices: [] }] : []),
+      { year: 1000, features: [aggOf('P')], vertices: [] },
+      ...(bounded ? [{ year: 2800, features: [aggOf('P')], vertices: [] }] : []),
     ]),
     hist('R', [
-      { year: 1000, features: [aggOf('R', ['F'], 'P')], vertices: [] },
-      ...(remove ? [{ year: 1500, features: [aggOf('R', [], 'P')], vertices: [] }] : []),
-      { year: 2500, ...(remove ? {} : end), features: [aggOf('R', remove ? ['G'] : ['F', 'G'], 'P')], vertices: [] },
-      ...(remove ? [{ year: 2700, ...end, features: [aggOf('R', ['F', 'G'], 'P')], vertices: [] }] : []),
+      { year: 1000, features: [aggOf('R', 'P')], vertices: [] },
+      ...(remove ? [{ year: 1500, features: [aggOf('R', 'P')], vertices: [] }] : []),
+      { year: 2500, ...(remove ? {} : end), features: [aggOf('R', 'P')], vertices: [] },
+      ...(remove ? [{ year: 2700, ...end, features: [aggOf('R', 'P')], vertices: [] }] : []),
     ]),
     hist('F', remove
       ? [
@@ -73,10 +73,10 @@ function vacancy(multiple: boolean, bounded = false, remove = true, aLongitude =
     hist('G', [{ year: 2500, ...end, features: [g.feature], vertices: g.vertices }]),
     ...(multiple ? [
       hist('Q', [
-        { year: 1000, features: [aggOf('Q', ['H'], 'P')], vertices: [] },
-        ...(remove ? [{ year: 1500, features: [aggOf('Q', [], 'P')], vertices: [] }] : []),
-        { year: 2500, features: [aggOf('Q', remove ? ['J'] : ['H', 'J'], 'P')], vertices: [] },
-        ...(remove ? [{ year: 2700, features: [aggOf('Q', ['H', 'J'], 'P')], vertices: [] }] : []),
+        { year: 1000, features: [aggOf('Q', 'P')], vertices: [] },
+        ...(remove ? [{ year: 1500, features: [aggOf('Q', 'P')], vertices: [] }] : []),
+        { year: 2500, features: [aggOf('Q', 'P')], vertices: [] },
+        ...(remove ? [{ year: 2700, features: [aggOf('Q', 'P')], vertices: [] }] : []),
       ]),
       hist('H', remove
         ? [
@@ -327,7 +327,7 @@ function drawAndEditMaterial() {
 it('面の追加から画面と同じ確定処理で作った材料では、国が存在しない年ができても連合に余計な歴史の錨を作らない', () => {
   const { root, p, pStartsBefore } = drawAndEditMaterial();
   // 最後の外周の削除（1500 年）も、2000 年の歴史の錨の削除も、国 R・Q の記録を切らない（2500 年まで、記録はあるが
-  // 存在しない）。連合 P の下位領域の一覧は変わらないので、P の錨は増えない。
+  // 存在しない）。連合 P の記録は変わらないので、P の錨は増えない。
   expect(pStartsBefore).toEqual(['1000']);
   expect(starts(root, String(p)), '連合 P の歴史の錨').toEqual(['1000']);
 });

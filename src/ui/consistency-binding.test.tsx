@@ -1340,7 +1340,7 @@ describe('createDeleteFeatureCommandForRoot (bughunt2 — U31 全錨削除 over 
     };
     const parentHistory = {
       featureId: fid('parent'), series: { entries: [{
-        anchor: anchorOf('old-parent', [aggregate('parent', dropParent ? ['child'] : ['child', 'sibling'])], []),
+        anchor: anchorOf('old-parent', [aggregate('parent')], []),
         start: zero, end: dropParent ? end : null,
       }] },
     };
@@ -1356,7 +1356,7 @@ describe('createDeleteFeatureCommandForRoot (bughunt2 — U31 全錨削除 over 
     const command = createDeleteFeatureCommandForRoot(root, target);
     if (command === null) throw new Error('削除の命令が無い');
     const step = execute(createHistory(root), command);
-    expect(step.result.touched).toEqual(new Set([target, other]));
+    expect(step.result.touched).toEqual(new Set(dropParent ? [target, other] : [target]));
     const labels = createUndoFrameLabels<DomainRoot>();
     labels.remember(command, soleTouchedFeatureName(step.result.touched, root, step.history.state, view));
     expect(labels.frameLabel(step.history, false)).toBe('地物の削除');
@@ -1464,7 +1464,7 @@ describe('createDeleteFeatureCommandForRoot (bughunt2 — U31 全錨削除 over 
       histories: [
         {
           featureId: fid('P'),
-          series: { entries: [{ anchor: anchorOf('anchor-P', [aggregate('P', ['b'])], []), start: at, end: null }] },
+          series: { entries: [{ anchor: anchorOf('anchor-P', [aggregate('P')], []), start: at, end: null }] },
         },
         {
           featureId: fid('b'),
@@ -1472,7 +1472,7 @@ describe('createDeleteFeatureCommandForRoot (bughunt2 — U31 全錨削除 over 
         },
         {
           featureId: fid('Q'),
-          series: { entries: [{ anchor: anchorOf('anchor-Q', [aggregate('Q', ['a'])], []), start: at, end: null }] },
+          series: { entries: [{ anchor: anchorOf('anchor-Q', [aggregate('Q')], []), start: at, end: null }] },
         },
         {
           featureId: fid('a'),
@@ -1666,7 +1666,7 @@ describe('createAnchorIntervalCommandForRoot (HB3-12 — 存続期間編集 over
           series: {
             entries: [
               createAnchorEntry(
-                anchorOf('anchor-P', [aggregate('P', ['a'])], []),
+                anchorOf('anchor-P', [aggregate('P')], []),
                 timePointYear(1000),
                 timePointYear(1500),
               ),
@@ -2828,9 +2828,7 @@ describe('形を変える確定の関門（FR-32。自己交差と長さ 0 の�
 
   /** 前の担当が再現した形: 州の輪郭の凹みの点 s を隣の国と共有する。s は動かないので、引くと輪が裏返る。 */
   function notchedCountry(): { root: DomainRoot; country: ReturnType<typeof createAggregateFeature> } {
-    const country = createAggregateFeature(asFeatureId('国'), createBasicAttributes('国', 0, 9999), color, [
-      asFeatureId('州'),
-    ]);
+    const country = createAggregateFeature(asFeatureId('国'), createBasicAttributes('国', 0, 9999), color);
     const state = leafOf('州', ['a', 'c', 'd', 's', 'e'], '国');
     const neighbour = leafOf('隣', ['s', 'n1', 'n2']);
     return {

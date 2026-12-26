@@ -56,7 +56,7 @@ export function caseOne(newStart: number, edits: FixtureEdits = domainEdits): { 
   const start = rootOf([
     history('P', [
       { year: 1000, features: [withName(p.feature, '国P')], vertices: p.vertices },
-      { year: 1200, features: [withName(aggregate('P', ['c']), '国P')], vertices: [] },
+      { year: 1200, features: [withName(aggregate('P'), '国P')], vertices: [] },
     ]),
     history('c', [{ year: 1200, features: [withName(c.feature, '州c')], vertices: c.vertices }]),
   ]);
@@ -72,12 +72,12 @@ export function caseTwo(edits: FixtureEdits = domainEdits): { initial: DomainPro
   const r = leafTile('r', 20, 0, 10, 10, 'U', [b]);
   const start = rootOf([
     history('U', [
-      { year: 1000, features: [withName(aggregate('U', ['r']), '連合U')], vertices: [] },
-      { year: 1400, features: [withName(aggregate('U', ['Q', 'r']), '連合U')], vertices: [] },
+      { year: 1000, features: [withName(aggregate('U'), '連合U')], vertices: [] },
+      { year: 1400, features: [withName(aggregate('U'), '連合U')], vertices: [] },
     ]),
     history('Q', [
-      { year: 1000, features: [withName(aggregate('Q', ['a', 'b']), '国Q')], vertices: [] },
-      { year: 1400, features: [withName(aggregate('Q', ['a', 'b'], 'U'), '国Q')], vertices: [] },
+      { year: 1000, features: [withName(aggregate('Q'), '国Q')], vertices: [] },
+      { year: 1400, features: [withName(aggregate('Q', 'U'), '国Q')], vertices: [] },
     ]),
     history('a', [{ year: 1000, features: [a.feature], vertices: a.vertices }]),
     history('b', [{ year: 1000, features: [b.feature], vertices: b.vertices }]),

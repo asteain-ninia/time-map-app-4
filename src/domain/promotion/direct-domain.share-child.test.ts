@@ -153,7 +153,7 @@ describe('B192 直轄領の子との境の頂点は、子の頂点 id を引く'
     const parent = leafOf('P', box(0, 0, 40, 40));
     const grand = leafOf('G', box(10, 10, 20, 20), D);
     // D は孫 G を 1 つ持つ集約地物（形は G から導く）。
-    const aggregate = createAggregateFeature(D, createBasicAttributes('D', 0, 0), COLOR, [grand.feature.id], {
+    const aggregate = createAggregateFeature(D, createBasicAttributes('D', 0, 0), COLOR, {
       parentId: P,
     });
     const store = createVertexStore([...parent.vertices, ...grand.vertices]);

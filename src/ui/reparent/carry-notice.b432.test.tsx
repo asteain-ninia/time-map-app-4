@@ -47,7 +47,7 @@ describe('reparentCycleNotice（所属の輪の予告）', () => {
   it('行き先がその年の地物に居なくても、記録の名前で言う（空の名前・id を出さない）', () => {
     // T を D の下へ移すと、1500 年から D が T の下に入る記録と輪になる。
     const histories = [
-      aggHistory('T', aggregate('T', ['C'])),
+      aggHistory('T', aggregate('T')),
       history('C', [[1000, leafTile('C', 0, 0, 10, 10, 'T')]]),
       history('D', [
         [1000, leafTile('D', 20, 0, 10, 10)],
@@ -55,7 +55,7 @@ describe('reparentCycleNotice（所属の輪の予告）', () => {
       ]),
     ];
     // その年の地物には T と C しか渡さない（行き先 D が居ない形）。
-    const features = [aggregate('T', ['C']), leafTile('C', 0, 0, 10, 10, 'T').feature];
+    const features = [aggregate('T'), leafTile('C', 0, 0, 10, 10, 'T').feature];
     const line = reparentCycleNotice(
       histories,
       features,
@@ -119,7 +119,7 @@ describe('emptiedParentLines（再び現れる年の予告）', () => {
 describe('名前の無い地物の予告（仮決定 74）', () => {
   it('輪になる年に居て名前の無い行き先は、別年の名前ではなく id で言う', () => {
     const histories = [
-      aggHistory('T', aggregate('T', ['C'])),
+      aggHistory('T', aggregate('T')),
       history('C', [[1000, leafTile('C', 0, 0, 10, 10, 'T')]]),
       {
         featureId: fid('D'),
@@ -136,7 +136,7 @@ describe('名前の無い地物の予告（仮決定 74）', () => {
       },
     ];
     const features = [
-      aggregate('T', ['C']),
+      aggregate('T'),
       leafTile('C', 0, 0, 10, 10, 'T').feature,
       nameless(leafTile('D', 20, 0, 10, 10).feature),
     ];
@@ -177,7 +177,7 @@ describe('名前の無い地物の予告（仮決定 74）', () => {
 
   it('見ている年に名前が無く、輪になる年に名前がある行き先も id で言う（後の年の名前へ進まない）', () => {
     const histories = [
-      aggHistory('T', aggregate('T', ['C'])),
+      aggHistory('T', aggregate('T')),
       history('C', [[1000, leafTile('C', 0, 0, 10, 10, 'T')]]),
       {
         featureId: fid('D'),
@@ -190,7 +190,7 @@ describe('名前の無い地物の予告（仮決定 74）', () => {
       },
     ];
     const features = [
-      aggregate('T', ['C']),
+      aggregate('T'),
       leafTile('C', 0, 0, 10, 10, 'T').feature,
       nameless(leafTile('D', 20, 0, 10, 10).feature),
     ];

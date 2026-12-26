@@ -368,7 +368,7 @@ describe('隣の地物との関係は、確定した年とより新しい年で�
   it('上位領域の下の直轄領と共有する角も同じ。直轄領の記録は 1 本も変わらない', () => {
     const P = leafOf('H', ['h0', 'q', 'd', 'p', 'h3'], { parent: 'N' });
     const DD = leafOf('D', ['q', 'd1', 'd2', 'p', 'd'], { parent: 'N', directDomain: true });
-    const N = aggOf('N', ['H', 'D']);
+    const N = aggOf('N');
     const base = project([
       hist('N', [{ year: 1000, features: [N], vertices: [] }]),
       hist('H', [{ year: 1000, features: [P], vertices: V }, { year: 1300, features: [renamed(P, '後の州')], vertices: V }]),
@@ -390,7 +390,7 @@ describe('隣の地物との関係は、確定した年とより新しい年で�
     const P = leafOf('H', ['h0', 'q', 'd', 'p', 'h3'], { parent: 'N' });
     const DD = leafOf('D', ['q', 'd1', 'd2', 'p', 'd'], { parent: 'N', directDomain: true });
     const base = project([
-      hist('N', [{ year: 1000, features: [aggOf('N', ['H', 'D'])], vertices: [] }]),
+      hist('N', [{ year: 1000, features: [aggOf('N')], vertices: [] }]),
       hist('H', [{ year: 1000, features: [P], vertices: V }, { year: 1300, features: [renamed(P, '後の州')], vertices: V }]),
       hist('D', [{ year: 1000, features: [DD], vertices: V }, { year: 1300, features: [DD], vertices: V }]),
     ]);

@@ -49,7 +49,7 @@ describe('B521: 地物・全体表示の範囲',()=>{
   expectExtent(allFeaturesBoundsAt(r,T),170+shift,190+shift,-20,24);
  });
  it('集約の別々の子が日付変更線を挟む場合も20度へ寄る',()=>{
-  const agg=createAggregateFeature(asFeatureId('p'),createBasicAttributes('p',1000,2000),color,[asFeatureId('a'),asFeatureId('b')]);
+  const agg=createAggregateFeature(asFeatureId('p'),createBasicAttributes('p',1000,2000),color);
   const r=root(leaf('a',[rect(170,178)],'p'),leaf('b',[rect(182,190)],'p'),history('p',[{year:1000,features:[agg],vertices:[]}]))
   expectExtent(featureBoundsAt(r,T,agg.id),170,190,-20,20);
   expectExtent(allFeaturesBoundsAt(r,T),170,190,-20,20);

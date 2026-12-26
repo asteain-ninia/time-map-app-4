@@ -122,7 +122,7 @@ describe('B521: 複数の外周を持つ地物へ寄る', () => {
       ...buildEmptyProject(), histories: [
         history('a',[{year:1000,features:[a.feature],vertices:a.vertices}]),
         history('b',[{year:1000,features:[b.feature],vertices:b.vertices}]),
-        history('p',[{year:1000,features:[aggregate('p',['a','b'])],vertices:[]}]),
+        history('p',[{year:1000,features:[aggregate('p')],vertices:[]}]),
       ],
     });
     await app.moveTo(1200);

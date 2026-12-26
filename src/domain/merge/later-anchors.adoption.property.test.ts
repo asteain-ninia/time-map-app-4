@@ -9,7 +9,7 @@
 //   1. 合体した年より前の年は、何も変わらない。ただし、合体でどの年からも消えた地物への参照の
 //      掃除（B191 段階 3a `scrubReferencesToVanished`）だけは除く: 消えた地物を指したまま残すと
 //      壊れた参照（dangling-parent）になるので外すしかなく、その地物がその年に居なかった
-//      （実効では最上位・一覧の写しだけ。下位領域の無い国の空の記録があるだけの年も入る）範囲では
+//      （実効では最上位。下位領域の無い国の空の記録があるだけの年も入る）範囲では
 //      実効の姿は変わらない。消えた地物がその年に居た記録まで外れたら、それは違反として数える。
 //   2. 合体の前に消える地物を指していて、その年が消える地物の居なくなる区間の中なら、結果地物を指す
 //      直轄領は、番号が替わることがあるので、結果地物の直轄領がちょうど 1 つ居ることを見る（末端地物どうしの合体では、
@@ -119,10 +119,10 @@ function buildWorld(r: () => number): DomainProject {
   const uKids: string[] = [];
   for (const [id, kids, parent] of aggregates) {
     if (kids.length === 0) continue;
-    histories.push(ownHistory(aggregate(id, kids, parent), [], renameAt()));
+    histories.push(ownHistory(aggregate(id, parent), [], renameAt()));
     if (parent === 'U') uKids.push(id);
   }
-  if (uKids.length > 0) histories.push(ownHistory(aggregate('U', uKids), [], renameAt()));
+  if (uKids.length > 0) histories.push(ownHistory(aggregate('U'), [], renameAt()));
   return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
 }
 
@@ -312,7 +312,7 @@ function boundaryYears(...roots: readonly DomainProject[]): number[] {
 const parentOf = (f: Feature | undefined): string | null => (f?.parentId === undefined ? null : String(f.parentId));
 
 /**
- * 地物の記録の要約（種類・上位領域・下位領域の一覧・直轄領の印・名前・形の頂点）。合体した年より前の年の比べに使う。
+ * 地物の記録の要約（種類・上位領域・直轄領の印・名前・形の頂点）。合体した年より前の年の比べに使う。
  * `scrub` を渡すと、合体でどの年からも消えた地物（`vanished`）への参照のうち、その年に居なかった
  * （`present` に無い）ものだけを外した姿を返す（B191 段階 3a の掃除。実効の姿は変わらない範囲）。
  * 消えた上位領域を外すときは直轄領の印も外れる（掃除の決まり）。
@@ -325,14 +325,9 @@ function summaryOf(
   const parent = parentOf(f);
   const scrubbedParent =
     scrub !== undefined && parent !== null && scrub.vanished.has(parent) && !scrub.present.has(parent);
-  const childIds =
-    f.kind === FEATURE_KIND.Aggregate
-      ? f.childIds.map(String).filter((cid) => scrub === undefined || !scrub.vanished.has(cid) || scrub.present.has(cid))
-      : [];
   return JSON.stringify([
     f.kind,
     scrubbedParent ? null : parent,
-    childIds,
     isDirectDomainLeaf(f) && !scrubbedParent,
     f.attributes.name,
     f.kind === FEATURE_KIND.Leaf ? f.shape.rings.map((ring) => ring.vertexIds.map(String)) : [],
@@ -345,7 +340,6 @@ function summaryOf(
  * （問 2 の段 Q2-3。その年に存在しないだけ）ので、今の合体がそれを切ることは記録で直接見る。
  */
 const HIERARCHY_DETAILS: ReadonlySet<string> = new Set([
-  'child-parent-mismatch',
   'leaf-with-children',
   'dangling-parent',
   'cycle',

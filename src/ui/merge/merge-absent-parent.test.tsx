@@ -14,7 +14,7 @@ import { MSG_AFFILIATION_CYCLE } from '../../domain/affiliation/messages';
 import { PROCESS_STATUS, type ProcessResult } from '../../domain/consistency/index';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import type { Feature } from '../../domain/feature';
-import { absentAggregates } from '../../domain/hierarchy/existence';
+import { absentAggregates, recordedSliceAt } from '../../domain/hierarchy/existence';
 import { asFeatureId, asRingId, asVertexId, type ShapeToolIdPorts } from '../../domain/ids';
 import { propertyInherit } from '../../domain/merge/index';
 import { checkHierarchyOverTime } from '../../domain/persistence/consistency';
@@ -38,6 +38,7 @@ import { featuresAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
 import { mergeParentAbsenceNotice } from '../shell/parent-absence-notice';
 
 import { MERGE_FLOW, useMergeTool } from './useMergeTool';
+import { childIdsIn } from '../../domain/hierarchy/fixtures-existence';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -68,8 +69,8 @@ function lonePair(): DomainProject {
   return project([
     own('A', [[1900, a.feature, a.vertices]]),
     own('B', [[1900, b.feature, b.vertices]]),
-    own('R', [[1900, aggregate('R', []), []]]),
-    own('Q', [[1900, aggregate('Q', []), []]]),
+    own('R', [[1900, aggregate('R'), []]]),
+    own('Q', [[1900, aggregate('Q'), []]]),
   ]);
 }
 
@@ -81,12 +82,12 @@ function nestedUnderTarget(): DomainProject {
   const t1 = leafTile('T1', 0, 0, 10, 10, 'T');
   const u1 = leafTile('U1', 10, 0, 10, 10, 'U', [t1]);
   return project([
-    own('T', [[1900, aggregate('T', ['T1', 'B']), []]]),
-    own('U', [[1900, aggregate('U', ['U1']), []]]),
+    own('T', [[1900, aggregate('T'), []]]),
+    own('U', [[1900, aggregate('U'), []]]),
     own('T1', [[1900, t1.feature, t1.vertices]]),
     own('U1', [[1900, u1.feature, u1.vertices]]),
-    own('B', [[1900, aggregate('B', ['A'], 'T'), []]]),
-    own('A', [[1900, aggregate('A', [], 'B'), []]]),
+    own('B', [[1900, aggregate('B', 'T'), []]]),
+    own('A', [[1900, aggregate('A', 'B'), []]]),
   ]);
 }
 
@@ -102,9 +103,9 @@ function union(): DomainProject {
   const s3 = leafTile('S3', 20, 20, 10, 10, 'P', [s2]);
   return project([
     ...[a, b, s, s2, s3].map((t) => own(String(t.feature.id), [[1900, t.feature, t.vertices]])),
-    own('P', [[1900, aggregate('P', ['R', 'Q', 'S', 'S2', 'S3']), []]]),
-    own('R', [[1900, aggregate('R', [], 'P'), []]]),
-    own('Q', [[1900, aggregate('Q', [], 'P'), []]]),
+    own('P', [[1900, aggregate('P'), []]]),
+    own('R', [[1900, aggregate('R', 'P'), []]]),
+    own('Q', [[1900, aggregate('Q', 'P'), []]]),
   ]);
 }
 
@@ -210,8 +211,7 @@ describe('合体（結合）: その年に存在しない集約地物を結果�
     expect(idsAt(next, 1949)).not.toContain('R');
     const result = featuresAt(next, Y(1950)).find((f) => String(f.id).startsWith('RES'));
     expect(result?.parentId).toBe(fid('R'));
-    const r = featuresAt(next, Y(1950)).find((f) => f.id === fid('R'));
-    expect(r?.kind === 'aggregate' ? r.childIds : null).toEqual([result?.id]);
+    expect(childIdsIn(featuresAt(next, Y(1950)), fid('R'))).toEqual([result?.id]);
     // 選んでいない存在しない集約地物 Q の記録は変わらない。
     expect(next.histories.find((h) => h.featureId === fid('Q'))).toBe(qBefore);
     expect(idsAt(next, 1950)).not.toContain('Q');
@@ -235,7 +235,7 @@ describe('合体（結合）: その年に存在しない集約地物を結果�
 });
 
 // 審査の指摘（2026-12-13）。所属変更と同じ形（`reparent/absent-destination.test.tsx`）。
-describe('合体（結合）: 連合の下に居る、その年に存在しない国は、連合の下位領域の一覧に残る', () => {
+describe('合体（結合）: 連合の下に居る、その年に存在しない国は、連合を指したまま残る', () => {
   const historyOf = (r: DomainProject, id: string) => r.histories.find((h) => h.featureId === fid(id));
 
   it.each([
@@ -254,12 +254,13 @@ describe('合体（結合）: 連合の下に居る、その年に存在しな�
     expect(tool.last()?.status).toBe(PROCESS_STATUS.Committed);
     const next = tool.state();
     expectNoNewComplaints(root, next);
-    const p = featuresAt(next, Y(1950)).find((f) => f.id === fid('P'));
-    const childIds = p?.kind === 'aggregate' ? p.childIds.map((c) => String(c).replace(/^RES.*/, 'RES')).sort() : null;
+    const childIds = childIdsIn(recordedSliceAt(next.histories, Y(1950), calendar).features, fid('P'))
+      .map((c) => String(c).replace(/^RES.*/, 'RES'))
+      .sort();
     expect(childIds).toEqual(expected);
     expect(historyOf(next, 'Q')).toBe(historyOf(root, 'Q'));
-    // 出入りの無い連合には、歴史の錨が増えない。
-    if (expected.length === 5 && !expected.includes('RES' as never)) expect(historyOf(next, 'P')).toBe(historyOf(root, 'P'));
+    // 下位領域が出入りしても、連合には歴史の錨が増えない。
+    expect(historyOf(next, 'P')).toBe(historyOf(root, 'P'));
   });
 });
 
@@ -280,7 +281,7 @@ describe('合体（結合）: 置き場が後の年に終わる予告は、結�
       until('A', a.feature, a.vertices, 2300),
       until('B', b.feature, b.vertices, bEnd),
       until('C', c.feature, c.vertices, null),
-      until('R', aggregate('R', ['C']), [], parentEnd),
+      until('R', aggregate('R'), [], parentEnd),
     ]);
   }
   const noticeOf = (root: DomainProject): string | null =>
@@ -330,8 +331,8 @@ describe('合体（結合）: 置き場が後の年に終わる予告は、結�
         },
       },
       entry('C', c.feature, c.vertices, 1000, null),
-      entry('R', aggregate('R', ['C']), [], 1000, 2350),
-      entry('Q', aggregate('Q', ['B']), [], 1000, null),
+      entry('R', aggregate('R'), [], 1000, 2350),
+      entry('Q', aggregate('Q'), [], 1000, null),
     ]);
     const notice = mergeParentAbsenceNotice(root.histories, fid('R'), 'R の名', Y(2100), [fid('A'), fid('B')], calendar);
     expect(notice).toContain('2350年で終了して');

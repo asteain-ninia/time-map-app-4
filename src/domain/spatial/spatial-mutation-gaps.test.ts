@@ -76,9 +76,7 @@ describe('extractTerminalShape は1件だけ末端の形を取り出す', () => 
 
   it('子を持つ集約は、子の形から面積が導けても undefined', () => {
     const child = leafSquare('CHILD', asFeatureId('PARENT'));
-    const parent = createAggregateFeature(asFeatureId('PARENT'), attrs, color, [
-      asFeatureId('CHILD'),
-    ]);
+    const parent = createAggregateFeature(asFeatureId('PARENT'), attrs, color);
     const forest = buildForest([parent, child.feature]);
     const store = createVertexStore(child.vertices);
     expect(extractTerminalShape(forest, store, asFeatureId('PARENT'))).toBeUndefined();

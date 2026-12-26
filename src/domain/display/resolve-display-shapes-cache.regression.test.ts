@@ -65,7 +65,7 @@ function squareLeaf(id: string, vids: string[], parentId: string): Feature {
 
 function forestOf(): Forest {
   return buildForest([
-    createAggregateFeature(fid('root'), attrs('root'), COLOR, [fid('sqA'), fid('sqB')]),
+    createAggregateFeature(fid('root'), attrs('root'), COLOR),
     squareLeaf('sqA', ['a0', 'a1', 'a2', 'a3'], 'root'),
     squareLeaf('sqB', ['b0', 'b1', 'b2', 'b3'], 'root'),
   ]);
@@ -157,7 +157,7 @@ describe('resolveDisplayShapes incremental geometry cache (bughunt3)', () => {
     // subtree-snapshot reference check — which still validates and reuses the cached
     // geometry (the feature/vertex objects are unchanged), skipping the boolean union.
     const features = [
-      createAggregateFeature(fid('root'), attrs('root'), COLOR, [fid('sqA'), fid('sqB')]),
+      createAggregateFeature(fid('root'), attrs('root'), COLOR),
       squareLeaf('sqA', ['a0', 'a1', 'a2', 'a3'], 'root'),
       squareLeaf('sqB', ['b0', 'b1', 'b2', 'b3'], 'root'),
     ];
@@ -225,7 +225,7 @@ describe('resolveDisplayShapes incremental geometry cache (bughunt3)', () => {
         createVertex(asVertexId(`${id}${i}`), createCoordinate(lon + x, y)));
     const ids = ['a', 'b', 'c', 'd'];
     const forest = buildForest([
-      createAggregateFeature(fid('root'), attrs('root'), COLOR, ids.map(fid)),
+      createAggregateFeature(fid('root'), attrs('root'), COLOR),
       ...ids.map((id) => squareLeaf(id, [0, 1, 2, 3].map((i) => `${id}${i}`), 'root')),
     ]);
     const storeWith = (height: number) =>

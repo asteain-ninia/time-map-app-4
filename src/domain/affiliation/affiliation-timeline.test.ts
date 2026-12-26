@@ -28,7 +28,7 @@ function histories(): readonly FeatureHistory[] {
   const c = createLeafFeature(asFeatureId('C'), createBasicAttributes('C', 0, 9999), color, createShape([ring]), {
     parentId: asFeatureId('P'),
   });
-  const p = createAggregateFeature(asFeatureId('P'), createBasicAttributes('P', 0, 9999), color, [c.id]);
+  const p = createAggregateFeature(asFeatureId('P'), createBasicAttributes('P', 0, 9999), color);
   const a = createLeafFeature(asFeatureId('A'), createBasicAttributes('A', 0, 9999), color, createShape([ring]));
   const aUnderP = createLeafFeature(asFeatureId('A'), createBasicAttributes('A', 0, 9999), color, createShape([ring]), {
     parentId: asFeatureId('P'),

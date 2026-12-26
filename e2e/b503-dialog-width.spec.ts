@@ -46,8 +46,8 @@ function writeProject(name: string): string {
       manifest: serialize({
         ...buildEmptyProject(),
         histories: [
-          history('s', [{ year: 1000, features: [named(aggregate('s', ['a']))], vertices: [] }]),
-          history('w', [{ year: 1000, features: [named(aggregate('w', ['e']))], vertices: [] }]),
+          history('s', [{ year: 1000, features: [named(aggregate('s'))], vertices: [] }]),
+          history('w', [{ year: 1000, features: [named(aggregate('w'))], vertices: [] }]),
           ...leaves.map((l) =>
             history(l.feature.id, [{ year: 1000, features: [named(l.feature)], vertices: l.vertices }]),
           ),

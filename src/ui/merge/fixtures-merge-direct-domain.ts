@@ -189,8 +189,7 @@ export function directDomainWorld(seed: number): DirectDomainWorld | undefined {
         };
         write(directDomainId, from, end, { ...land, feature });
       }
-      const children = [...states.map((t) => `${country}s${String(t)}`), ...(own.length > 0 ? [directDomainId] : [])];
-      write(country, from, end, { feature: named(aggregate(country, children), name), vertices: [] });
+      write(country, from, end, { feature: named(aggregate(country), name), vertices: [] });
     });
   }
   write('N', 0, undefined, drawn('N', [18, 19, 20], ''));

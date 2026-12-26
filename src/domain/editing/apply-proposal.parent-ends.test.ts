@@ -41,6 +41,7 @@ import { createVertex, createVertexStore, type Vertex } from '../vertex';
 
 import { applyMergeProposal } from './apply-merge-proposal';
 import { applyAffiliationProposal, toAffiliationEditProposal } from './apply-affiliation-proposal';
+import { childIdsIn } from '../hierarchy/fixtures-existence';
 
 const calendar = getCalendar('gregorian');
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -102,7 +103,7 @@ function project(): DomainProject {
   const a = square('A', 0);
   const b = square('B', 10, undefined, [a]); // A と辺を接する（結ぶ用）
   const c = square('C', 40, 'P');
-  const p = createAggregateFeature(asFeatureId('P'), createBasicAttributes('P', 0, 9999), color, [c.feature.id]);
+  const p = createAggregateFeature(asFeatureId('P'), createBasicAttributes('P', 0, 9999), color);
   return {
     histories: [
       history('A', [a.feature], a.vertices, 3000, null),
@@ -129,10 +130,10 @@ function projectWithNestedParent(): DomainProject {
   const a = square('A', 0);
   const b = square('B', 10, undefined, [a]);
   const c = square('C', 40, 'P');
-  const p = createAggregateFeature(asFeatureId('P'), createBasicAttributes('P', 0, 9999), color, [c.feature.id], {
+  const p = createAggregateFeature(asFeatureId('P'), createBasicAttributes('P', 0, 9999), color, {
     parentId: asFeatureId('G'),
   });
-  const g = createAggregateFeature(asFeatureId('G'), createBasicAttributes('G', 0, 9999), color, [p.id]);
+  const g = createAggregateFeature(asFeatureId('G'), createBasicAttributes('G', 0, 9999), color);
   const snapshot = (tag: string) =>
     createAnchor(asAnchorId(`G-anc-${tag}`), createAnchorSnapshot([g, p, c.feature], createVertexStore(c.vertices)));
   return {
@@ -164,9 +165,8 @@ function projectWithNestedParent(): DomainProject {
 }
 
 function childIdsAt(root: DomainProject, id: FeatureId, year: number): readonly FeatureId[] | 'absent' {
-  const f = featuresAtYear(root, year).find((x) => x.id === id);
-  if (f === undefined) return 'absent';
-  return f.kind === 'aggregate' ? f.childIds : [];
+  const features = featuresAtYear(root, year);
+  return features.some((x) => x.id === id) ? childIdsIn(features, id) : 'absent';
 }
 
 /** `year` の切り口（錨を引いて、その年に居る地物）。 */
@@ -218,9 +218,6 @@ describe('親が後の年に終わる相手への所属変更・結ぶ', () => {
     // 親が終わった年から、A は最上位（居なくなった親を指したままにしない）。
     expect(parentAt(next, asFeatureId('A'), PARENT_END)).toBeUndefined();
     expect(parentAt(next, asFeatureId('A'), 3700)).toBeUndefined();
-    // 親の子の並びにも A が載る（親が居る年だけ）。
-    const p = featuresAtYear(next, AT).find((f) => f.id === asFeatureId('P'));
-    expect(p?.kind === 'aggregate' && p.childIds.includes(asFeatureId('A'))).toBe(true);
     // 3000〜3500 年の所属（最上位）は変わらない。
     expect(parentAt(next, asFeatureId('A'), 3200)).toBeUndefined();
     // 親が終わる年に、所属を外す歴史の錨はできない（B191-3）。
@@ -328,15 +325,11 @@ describe('親が途切れて再び現れ、しかも親が祖父の下に居る'
 // 新しく届かないかの見張り）。P は [3400, 3600) と [3700, 無期限)、下位領域 X・Y・C は 3400 年から無期限で P を指す。
 // P の居ない 3650 年に X と Y を結ぶ（上位領域なし）。
 describe('上位領域が存在しない年に、その下位領域どうしを結ぶ（B191）', () => {
-  it('P が戻る年の下位領域の一覧には結んで消えた X・Y が載らず、C だけが載る。検査は何も言わない', () => {
+  it('P が戻る年の下位領域は C だけで、結んで消えた X・Y は入らない。検査は何も言わない', () => {
     const x = square('X', 0, 'P');
     const y = square('Y', 10, 'P', [x]);
     const c = square('C', 40, 'P');
-    const p = createAggregateFeature(asFeatureId('P'), createBasicAttributes('P', 0, 9999), color, [
-      asFeatureId('X'),
-      asFeatureId('Y'),
-      asFeatureId('C'),
-    ]);
+    const p = createAggregateFeature(asFeatureId('P'), createBasicAttributes('P', 0, 9999), color);
     const base = project();
     const root: DomainProject = {
       ...base,
@@ -628,7 +621,7 @@ describe('親が後の年に居なくなる予告は、移した後の親の存�
   function uncutParent(cEnd: number | null): DomainProject {
     const root = project();
     const c = square('C', 40, 'P');
-    const p = createAggregateFeature(asFeatureId('P'), createBasicAttributes('P', 0, 9999), color, [c.feature.id]);
+    const p = createAggregateFeature(asFeatureId('P'), createBasicAttributes('P', 0, 9999), color);
     return {
       ...root,
       histories: root.histories.map((h) =>

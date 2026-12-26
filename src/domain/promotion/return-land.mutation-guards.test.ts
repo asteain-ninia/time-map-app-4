@@ -23,8 +23,8 @@ describe('土地の前側の区間を探すときに系列が無い', () => {
     const x = leafTile('X', 0, 0, 5, 5, 'P');
     const c = leafTile('C', 10, 0, 5, 5, 'P');
     const existing = history(x.feature, x.vertices);
-    const without = [history(aggregate('P', ['X'])), existing];
-    const withChild = [history(aggregate('P', ['X', 'C'])), existing, history(c.feature, c.vertices)];
+    const without = [history(aggregate('P')), existing];
+    const withChild = [history(aggregate('P')), existing, history(c.feature, c.vertices)];
     expect(returnLandToParents(without, withChild, CAL)).toBe(withChild);
     expect(carveLandFromParents(without, withChild, CAL)).toBe(withChild);
   });
@@ -32,14 +32,14 @@ describe('土地の前側の区間を探すときに系列が無い', () => {
     const x = leafTile('X', 0, 0, 5, 5, 'P');
     const c = leafTile('C', 10, 0, 5, 5, 'P');
     const existing = history(x.feature, x.vertices);
-    const without = [history(aggregate('P', ['X'])), existing];
-    const withChild = [history(aggregate('P', ['X', 'C'])), existing, history(c.feature, c.vertices)];
+    const without = [history(aggregate('P')), existing];
+    const withChild = [history(aggregate('P')), existing, history(c.feature, c.vertices)];
     expect(returnLandToParents(withChild, without, CAL)).toBe(without);
     expect(carveLandFromParents(withChild, without, CAL)).toBe(without);
   });
 });
 
-it.each([false, true])('移動前の州の系列がなくなっても、返す区間を扱える（壊れた所属の輪=%s）', cyclic => {
+it('移動前の州の系列がなくなっても、返す区間を扱える', () => {
   const x = leafTile('X', 26, 0, 4, 10, 'P');
   const old = leafTile('L', 10, 0, 10, 10, 'C');
   const later = leafTile('M', 10, 0, 10, 10, 'C');
@@ -52,16 +52,16 @@ it.each([false, true])('移動前の州の系列がなくなっても、返す�
       timePointYear(from), end === null ? null : timePointYear(end));
   const root = (f: string, entries: ReturnType<typeof row>[]): FeatureHistory => ({ featureId: fid(f), series: { entries } });
   const before = [
-    root('P', [row(base.feature, 0, 100, base.vertices), row(aggregate('P', ['D','X','C']), 100, null)]),
-    root('C', [row({ ...aggregate('C', cyclic ? ['C', 'L'] : ['L']), parentId: fid('P') }, 100, 200), row({ ...aggregate('C', ['M']), parentId: fid('P') }, 200, null)]),
+    root('P', [row(base.feature, 0, 100, base.vertices), row(aggregate('P'), 100, null)]),
+    root('C', [row({ ...aggregate('C'), parentId: fid('P') }, 100, 200), row({ ...aggregate('C'), parentId: fid('P') }, 200, null)]),
     root('L', [row(old.feature, 100, 200, old.vertices)]),
     root('M', [row(later.feature, 200, null, later.vertices)]),
     root('D', [row(d, 100, null, d0.vertices)]),
     root('X', [row(x.feature, 100, null, x.vertices)]),
   ];
   const after = [
-    root('P', [row(base.feature, 0, 100, base.vertices), row(aggregate('P', ['D','X']), 100, 200), row(aggregate('P', ['D','X','C']), 200, null)]),
-    root('C', [row({ ...aggregate('C', ['M']), parentId: fid('P') }, 200, null)]),
+    root('P', [row(base.feature, 0, 100, base.vertices), row(aggregate('P'), 100, 200), row(aggregate('P'), 200, null)]),
+    root('C', [row({ ...aggregate('C'), parentId: fid('P') }, 200, null)]),
     before[3]!, before[4]!, before[5]!,
   ];
   const out = returnLandToParents(before, after, CAL);
@@ -89,11 +89,11 @@ it('前へ延ばした州と直轄領が重ならないなら、同じ形の記�
   const d = leafTile('D', 0, 0, 10, 10, 'P');
   if (d.feature.kind !== 'leaf') throw new Error('not a leaf');
   const dd = history({ ...d.feature, directDomain: true as const }, d.vertices);
-  const p = (children: string[]) => aggregate('P', children);
+  const p = () => aggregate('P');
   const parent = (start: number): FeatureHistory => ({
     featureId: fid('P'), series: { entries: [
-      ...(start === 200 ? [createAnchorEntry(createAnchor(asAnchorId('P-100'), createAnchorSnapshot([p(['D'])], createVertexStore())), timePointYear(100), timePointYear(200))] : []),
-      createAnchorEntry(createAnchor(asAnchorId('P-child'), createAnchorSnapshot([p(['D','C'])], createVertexStore())), timePointYear(start)),
+      ...(start === 200 ? [createAnchorEntry(createAnchor(asAnchorId('P-100'), createAnchorSnapshot([p()], createVertexStore())), timePointYear(100), timePointYear(200))] : []),
+      createAnchorEntry(createAnchor(asAnchorId('P-child'), createAnchorSnapshot([p()], createVertexStore())), timePointYear(start)),
     ] },
   });
   const child = (start:number): FeatureHistory => {
@@ -118,8 +118,8 @@ it('返した土地が元の国の全面と一致するなら、その年の体�
   const parent = (start: number): FeatureHistory => ({
     featureId:fid('P'), series: { entries: [
       row(base.feature, 0, 100, base.vertices),
-      ...(start === 200 ? [row(aggregate('P', ['D']), 100, 200)] : []),
-      row(aggregate('P', ['D','C']), start,null),
+      ...(start === 200 ? [row(aggregate('P'), 100, 200)] : []),
+      row(aggregate('P'), start,null),
     ] },
   });
   const child = (start: number): FeatureHistory => ({

@@ -117,7 +117,7 @@ it('直轄領を削る側として初期選択するのは差し引きの板を�
     const leaf = createLeafFeature(f.id, f.attributes, f.color, f.shape, { parentId: asFeatureId('P'), directDomain: true });
     return { ...e, anchor: createAnchor(e.anchor.id, createAnchorSnapshot([leaf], e.anchor.snapshot.vertices)) };
   });
-  const parent = createAggregateFeature(asFeatureId('P'), createBasicAttributes('P', 0, 0), createColorInfo(true, '#111111', '#222222', '#333333'), [source.featureId]);
+  const parent = createAggregateFeature(asFeatureId('P'), createBasicAttributes('P', 0, 0), createColorInfo(true, '#111111', '#222222', '#333333'));
   const parentHistory = { featureId: parent.id, series: { entries: [createAnchorEntry(createAnchor(asAnchorId('parent'), createAnchorSnapshot([parent], createVertexStore([]))), timePointYear(1000), null)] } };
   const project = { ...root, histories: [root.histories[0]!, { ...source, series: { entries } }, parentHistory] };
   const report = checkConsistency(project, CAL);

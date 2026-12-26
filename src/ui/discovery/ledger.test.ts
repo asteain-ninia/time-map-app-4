@@ -542,7 +542,7 @@ describe('台帳 — 集約地物も行になる', () => {
       lf('c', 'アアウェン州', 'agg'),
     ];
     const forest = buildForest([
-      createAggregateFeature(id('agg'), attrs, color, [id('c')]),
+      createAggregateFeature(id('agg'), attrs, color),
       createLeafFeature(id('c'), attrs, color, createShape(), { parentId: id('agg') }),
     ]);
     const result = buildLedgerRows({

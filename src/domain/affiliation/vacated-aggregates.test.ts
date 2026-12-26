@@ -34,8 +34,8 @@ describe('歴史の錨の削除で最後の下位領域を失った上位領域'
       { year: 1100, end: 1200, features: [inQ.feature], vertices: inQ.vertices },
     ]),
     history('Q', [
-      { year: 1000, features: [aggregate('Q', [])], vertices: [] },
-      { year: 1100, end: 1200, features: [aggregate('Q', ['e'])], vertices: [] },
+      { year: 1000, features: [aggregate('Q')], vertices: [] },
+      { year: 1100, end: 1200, features: [aggregate('Q')], vertices: [] },
     ]),
     ...(domain === null ? [] : [history('d', [
       { ...domain, features: [{ ...d.feature, directDomain: true as const }], vertices: d.vertices },
@@ -52,7 +52,7 @@ describe('歴史の錨の削除で最後の下位領域を失った上位領域'
     const before = world({ year: 900, end: 1000 });
     expect(spans(before, 'd')).toEqual([]);
     const edited = withoutAnchor(before, 'e', 1);
-    expect(recordOf(edited.histories, 'Q')?.series.entries.map((x) => [x.start.year, x.end?.year])).toEqual([[1000, 1200]]);
+    expect(recordOf(edited.histories, 'Q')?.series.entries.map((x) => [x.start.year, x.end?.year])).toEqual([[1000, undefined], [1100, 1200]]);
     expect(spans(edited.histories, 'd')).toEqual([]);
     expect(recordOf(edited.histories, 'd')).toEqual(recordOf(before, 'd'));
     expect(edited.cascaded.map((c) => [String(c.featureId), c.whole, c.existsNowhere])).toEqual([['Q', false, true]]);
@@ -75,12 +75,12 @@ describe('歴史の錨の削除で最後の下位領域を失った上位領域'
     expect(spans(before, 'd')).toEqual([[1200, null]]);
     const edited = withoutAnchor(before, 'e', 1);
     expect(spans(edited.histories, 'd')).toEqual([[1200, null]]);
-    expect(recordOf(edited.histories, 'Q')?.series.entries.map((x) => [x.start.year, x.end?.year])).toEqual([[1000, 1200]]);
+    expect(recordOf(edited.histories, 'Q')?.series.entries.map((x) => [x.start.year, x.end?.year])).toEqual([[1000, undefined], [1100, 1200]]);
     expect(recordOf(edited.histories, 'd')).toEqual(recordOf(before, 'd'));
   });
 });
 
-it('下位領域の一覧に、その年には存在せずほかの年に存在する国が残っていても、連合の記録を落とす', () => {
+it('その年には存在せずほかの年に存在する国が連合を上位領域に指していても、連合の記録を落とす', () => {
   // Q は 1300 年に a を持って連合 U の下にいて、1400 年からは b を持って最上位。a の 1300 年の歴史の錨を消すと、Q は
   // 1300〜1400 年に存在しなくなり、U はどの年にも存在しなくなる。
   const a = leafTile('a', 0, 0, 8, 8);
@@ -93,10 +93,10 @@ it('下位領域の一覧に、その年には存在せずほかの年に存在�
     ]),
     history('b', [{ year: 1400, features: [b.feature], vertices: b.vertices }]),
     history('Q', [
-      { year: 1300, features: [aggregate('Q', ['a'], 'U')], vertices: [] },
-      { year: 1400, features: [aggregate('Q', ['b'])], vertices: [] },
+      { year: 1300, features: [aggregate('Q', 'U')], vertices: [] },
+      { year: 1400, features: [aggregate('Q')], vertices: [] },
     ]),
-    history('U', [{ year: 1300, end: 1400, features: [aggregate('U', ['Q'])], vertices: [] }]),
+    history('U', [{ year: 1300, end: 1400, features: [aggregate('U')], vertices: [] }]),
   ];
   const { histories } = withoutAnchor(before, 'a', 1);
   expect(recordOf(histories, 'U')).toBeUndefined();

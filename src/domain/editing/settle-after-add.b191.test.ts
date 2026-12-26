@@ -23,6 +23,7 @@ import { timePointYear, type TimePoint } from '../time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../vertex';
 
 import { settleParentAfterAdd } from './settle-after-add';
+import { childIdsIn } from '../hierarchy/fixtures-existence';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -125,9 +126,9 @@ describe('途切れて再び現れる上位領域の中に下位領域を描く�
       [1100, 1500],
       [1600, null],
     ]);
-    // 上位領域が戻る 1600 年の記録の下位領域の一覧に C が載る。
-    const p1650 = at(next, 1650).find((f) => f.id === P);
-    expect(p1650?.kind === FEATURE_KIND.Aggregate ? p1650.childIds : []).toContain(C);
+    // 上位領域が戻る 1600 年から、C はその下位領域に数えられる。
+    expect(at(next, 1650).find((f) => f.id === P)?.kind).toBe(FEATURE_KIND.Aggregate);
+    expect(childIdsIn(at(next, 1650), P)).toContain(C);
     expect(problems(next)).toEqual([]);
   });
 });

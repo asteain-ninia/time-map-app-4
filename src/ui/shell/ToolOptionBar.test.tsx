@@ -51,7 +51,6 @@ const NORTH: Feature = createAggregateFeature(
   asFeatureId('f-north'),
   createBasicAttributes('正統ノル王国', 1000, 1100),
   color,
-  [],
 );
 
 /** 点情報 1 件（辺を持たない）。 */

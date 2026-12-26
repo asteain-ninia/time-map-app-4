@@ -53,9 +53,9 @@ function unionAndRival(): DomainProject {
   const b = leafTile('b', 20, 0, 10, 10, 'P');
   const c = leafTile('c', 40, 0, 10, 10, 'Q');
   return project([
-    history('U', [{ year: 1000, features: [aggregate('U', ['P'])], vertices: [] }]),
-    history('P', [{ year: 1000, features: [aggregate('P', ['a', 'b'], 'U')], vertices: [] }]),
-    history('Q', [{ year: 1000, features: [aggregate('Q', ['c'])], vertices: [] }]),
+    history('U', [{ year: 1000, features: [aggregate('U')], vertices: [] }]),
+    history('P', [{ year: 1000, features: [aggregate('P', 'U')], vertices: [] }]),
+    history('Q', [{ year: 1000, features: [aggregate('Q')], vertices: [] }]),
     history('a', [{ year: 1000, features: [a.feature], vertices: a.vertices }]),
     history('b', [{ year: 1000, features: [b.feature], vertices: b.vertices }]),
     history('c', [{ year: 1000, features: [c.feature], vertices: c.vertices }]),
@@ -102,7 +102,7 @@ function expectClean(root: DomainProject): void {
   expect(projectsEqual(reopened, root)).toBe(true);
 }
 
-/** 下位領域の一覧の写しを除いた、その地物の記録（歴史の錨ごとの「開始-終わり:種類^所属」）。 */
+/** その地物の記録（歴史の錨ごとの「開始-終わり:種類^所属」）。 */
 function recordsOf(root: DomainProject, id: string): string[] {
   const h = root.histories.find((x) => x.featureId === fid(id));
   return (h?.series.entries ?? []).map((e) => {

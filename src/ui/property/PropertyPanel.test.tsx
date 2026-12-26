@@ -1839,7 +1839,7 @@ describe('下位領域の右の欄は、下位領域の歴史の錨を出す（�
         createAnchor(
           asAnchorId(`parent-${String(year)}`),
           createAnchorSnapshot(
-            [createAggregateFeature(fParent, createBasicAttributes(name, 0, 9999), color, [fChild])],
+            [createAggregateFeature(fParent, createBasicAttributes(name, 0, 9999), color)],
             createVertexStore([]),
           ),
         ),

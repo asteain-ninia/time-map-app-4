@@ -40,7 +40,7 @@ function historyOf(owner: string, features: Parameters<typeof anchorOf>[1], vert
 describe('checkBeforeSave — 開き直すと地物が失われる形を保存前に見つける', () => {
   it('素直な企画は止めない', () => {
     const a = leafTile('a', 0, 0, 10, 10, 'agg');
-    const agg = aggregate('agg', ['a']);
+    const agg = aggregate('agg');
     const project = projectOf([historyOf('agg', [agg, a.feature], a.vertices)]);
     expect(checkBeforeSave(project, calendar)).toEqual([]);
     expect(preSaveBlockMessage(checkBeforeSave(project, calendar), () => undefined)).toBeNull();
@@ -83,7 +83,7 @@ describe('checkBeforeSave — 開き直すと地物が失われる形を保存�
 
   it('同じ年に親が居れば何も言わない', () => {
     const a = leafTile('a', 0, 0, 10, 10, 'agg');
-    const agg = aggregate('agg', ['a']);
+    const agg = aggregate('agg');
     const project = projectOf([
       {
         featureId: fid('agg'),
@@ -101,7 +101,7 @@ describe('checkBeforeSave — 開き直すと地物が失われる形を保存�
   it('親が **別の年にだけ** 居る（その年は存在しない）なら、止めも聞きもしない（その年は最上位と読む。B191）', () => {
     // 親 agg は 1200 年から。子 a は 1000 年から agg を指している（1000〜1200 年は居ない親）。
     const a = leafTile('a', 0, 0, 10, 10, 'agg');
-    const agg = aggregate('agg', ['a']);
+    const agg = aggregate('agg');
     const project = projectOf([
       {
         featureId: fid('agg'),
@@ -114,37 +114,6 @@ describe('checkBeforeSave — 開き直すと地物が失われる形を保存�
       historyOf('a', [a.feature], a.vertices),
     ]);
     expect(checkBeforeSave(project, calendar)).toEqual([]);
-  });
-
-  it('集約地物の下位領域の一覧がその年の所属と食い違うなら聞く（子が先に終わった形。バグ狩り §3）', () => {
-    // a は [1000, 1200) だけ居るのに、agg の子の並びは 1000 年からずっと a を載せている。
-    const a = leafTile('a', 0, 0, 10, 10, 'agg');
-    const b = leafTile('b', 10, 0, 10, 10, 'agg');
-    const agg = aggregate('agg', ['a', 'b']);
-    const project = projectOf([
-      {
-        featureId: fid('agg'),
-        series: {
-          entries: [
-            { anchor: anchorOf('anchor-agg-1000', [agg], []), start: timePointYear(1000), end: null },
-          ],
-        },
-      },
-      {
-        featureId: fid('a'),
-        series: {
-          entries: [
-            { anchor: anchorOf('anchor-a', [a.feature], a.vertices), start: timePointYear(1000), end: timePointYear(1200) },
-          ],
-        },
-      },
-      historyOf('b', [b.feature], b.vertices),
-    ]);
-    const problems = checkBeforeSave(project, calendar);
-    expect(problems.map((p) => [p.kind, p.featureId, p.atTime?.year])).toEqual([
-      [PRE_SAVE_PROBLEM.ChildListMismatch, fid('agg'), 1200],
-    ]);
-    expect(problems.some(isBlockingPreSaveProblem)).toBe(false);
   });
 
   it('どの年にも居ない親は、年をまたぐ食い違いとしては重ねて出さない（止める側だけ）', () => {
@@ -183,7 +152,7 @@ describe('preSaveConfirmLines — 次に開いたときの直し方を、実際�
     const lonely = projectOf([
       {
         featureId: fid('L'),
-        series: { entries: [{ anchor: anchorOf('anchor-L', [aggregate('L', [])], []), start: timePointYear(1000), end: null }] },
+        series: { entries: [{ anchor: anchorOf('anchor-L', [aggregate('L')], []), start: timePointYear(1000), end: null }] },
       },
     ]);
     const problems = checkBeforeSave(lonely, calendar);
@@ -203,8 +172,8 @@ describe('preSaveConfirmLines — 次に開いたときの直し方を、実際�
         featureId: fid('F'),
         series: {
           entries: [
-            { anchor: anchorOf('anchor-F-1000', [aggregate('F', ['a'])], []), start: timePointYear(1000), end: null },
-            { anchor: anchorOf('anchor-F-1300', [aggregate('F', [])], []), start: timePointYear(1300), end: null },
+            { anchor: anchorOf('anchor-F-1000', [aggregate('F')], []), start: timePointYear(1000), end: null },
+            { anchor: anchorOf('anchor-F-1300', [aggregate('F')], []), start: timePointYear(1300), end: null },
           ],
         },
       },
@@ -222,7 +191,7 @@ describe('preSaveConfirmLines — 名前のない地物（B142）', () => {
     const lonely = projectOf([
       {
         featureId: fid('L'),
-        series: { entries: [{ anchor: anchorOf('anchor-L', [aggregate('L', [])], []), start: timePointYear(1000), end: null }] },
+        series: { entries: [{ anchor: anchorOf('anchor-L', [aggregate('L')], []), start: timePointYear(1000), end: null }] },
       },
     ]);
     const problems = checkBeforeSave(lonely, calendar);

@@ -46,8 +46,8 @@ afterEach(() => {
 
 const y = timePointYear;
 const under = (feature: Feature, parent: string): Feature => ({ ...feature, parentId: fid(parent) });
-const country = (id: string, children: readonly string[], parent?: string): Feature =>
-  withName(aggregate(id, children, parent), `国 ${id}`);
+const country = (id: string, parent?: string): Feature =>
+  withName(aggregate(id, parent), `国 ${id}`);
 
 /** 遠くにいて、どの操作にも関わらない地物。 */
 const bystander = () => {
@@ -82,7 +82,7 @@ function endingWorld(kind: 'aggregate' | 'leaf', extra: 'none' | 'above' | 'surv
   const t = leafTile('t', 0, 0, 8, 8, 'p');
   const shape = leafTile('p', 0, 0, 8, 8);
   const j = leafTile('j', 20, 0, 8, 8, 'q');
-  const p = kind === 'aggregate' ? country('p', ['t']) : withName(shape.feature, '国 p');
+  const p = kind === 'aggregate' ? country('p') : withName(shape.feature, '国 p');
   const vertices = kind === 'aggregate' ? [] : shape.vertices;
   const top = extra === 'above' ? 'r' : undefined;
   return project(
@@ -91,14 +91,14 @@ function endingWorld(kind: 'aggregate' | 'leaf', extra: 'none' | 'above' | 'surv
       { year: 1100, features: [under(p, 'q')], vertices },
     ]),
     history('q', [
-      ...(extra === 'survives' ? [{ year: 900, end: 1000, features: [country('q', ['j'])], vertices: [] }] : []),
-      { year: 1050, features: [country('q', [], top)], vertices: [] },
-      { year: 1100, features: [country('q', ['p'], top)], vertices: [] },
+      ...(extra === 'survives' ? [{ year: 900, end: 1000, features: [country('q')], vertices: [] }] : []),
+      { year: 1050, features: [country('q', top)], vertices: [] },
+      { year: 1100, features: [country('q', top)], vertices: [] },
     ]),
     ...(kind === 'aggregate' ? [history('t', [{ year: 1000, features: [t.feature], vertices: t.vertices }])] : []),
-    ...(extra === 'above' ? [history('r', [{ year: 1050, features: [country('r', ['q'])], vertices: [] }])] : []),
+    ...(extra === 'above' ? [history('r', [{ year: 1050, features: [country('r')], vertices: [] }])] : []),
     ...(extra === 'survives' ? [history('j', [{ year: 900, end: 1000, features: [j.feature], vertices: j.vertices }])] : []),
-    ...(extra === 'empty' ? [history('n', [{ year: 900, features: [country('n', [])], vertices: [] }])] : []),
+    ...(extra === 'empty' ? [history('n', [{ year: 900, features: [country('n')], vertices: [] }])] : []),
     ...(extra === 'domain' ? [hiddenDomain('q', 1000, 1050)] : []),
   );
 }
@@ -126,8 +126,8 @@ function gapWorld(gap: boolean): DomainProject {
       { year: 2500, features: [under(c.feature, 'N')], vertices: c.vertices },
     ]),
     history('N', [
-      { year: 1000, features: [country('N', ['A'])], vertices: [] },
-      { year: 2500, features: [country('N', ['A', 'C'])], vertices: [] },
+      { year: 1000, features: [country('N')], vertices: [] },
+      { year: 2500, features: [country('N')], vertices: [] },
     ]),
   );
 }
@@ -147,8 +147,8 @@ function overlapWorld(extra: 'none' | 'domain' = 'none'): DomainProject {
     ]),
     history('B', [{ year: 1200, features: [b.feature], vertices: b.vertices }]),
     history('N', [
-      { year: 1050, features: [country('N', [])], vertices: [] },
-      { year: 1200, features: [country('N', ['B'])], vertices: [] },
+      { year: 1050, features: [country('N')], vertices: [] },
+      { year: 1200, features: [country('N')], vertices: [] },
     ]),
     ...(extra === 'domain' ? [hiddenDomain('N', 1000, 1050)] : []),
   );
@@ -431,8 +431,8 @@ describe('右サイドバーの［保存］', () => {
         { year: 1000, features: [withName(inQ.feature, '州 c')], vertices: inQ.vertices },
         { year: 1200, features: [withName(inR.feature, '州 c')], vertices: inR.vertices },
       ]),
-      history('q', [{ year: survives ? 1050 : 1100, end: 1200, features: [country('q', ['c'])], vertices: [] }]),
-      history('r', [{ year: 1200, features: [country('r', ['c'])], vertices: [] }]),
+      history('q', [{ year: survives ? 1050 : 1100, end: 1200, features: [country('q')], vertices: [] }]),
+      history('r', [{ year: 1200, features: [country('r')], vertices: [] }]),
     );
   };
   const moveStart = async (app: AppBench): Promise<void> => {

@@ -149,7 +149,7 @@ it('B368 — 前の年の重なりは存在する地物の断面で検査する'
   const changed=make('A',leaf('A',ids('a0 a1 m a2 a3')),[...av,v('m',12,5)]);
   const n=make('N',leaf('N',ids('n0 n1 n2 n3')),[v('n0',10.5,4),v('n1',14,4),v('n2',14,6),v('n3',10.5,6)],0,1000);
   const d=make('D',createLeafFeature(asFeatureId('D'),createBasicAttributes('D',0,9999),COLOR,createShape([createTerritoryRing(asRingId('r-D'),ids('n0 d1 d2 n3'))]),{parentId:asFeatureId('P'),directDomain:true}),[v('n0',13,4),v('d1',16,4),v('d2',16,6),v('n3',13,6)]);
-  const p=make('P',createAggregateFeature(asFeatureId('P'),createBasicAttributes('P',0,9999),COLOR,[asFeatureId('D')]),[],2000);
+  const p=make('P',createAggregateFeature(asFeatureId('P'),createBasicAttributes('P',0,9999),COLOR),[],2000);
   const histories=[a,n,d,p];
   expect(checkConsistency({settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP,histories},CAL).inconsistencies).toEqual([]);
   const scope={spans:[{start:year(0),end:year(1000),bent:true}],changed:new Set([asFeatureId('A')]),region:undefined};

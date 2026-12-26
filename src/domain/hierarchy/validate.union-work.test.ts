@@ -36,7 +36,6 @@ const COLOR = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 function scattered(count: number): { features: Feature[]; vertices: Vertex[] } {
   const features: Feature[] = [];
   const vertices: Vertex[] = [];
-  const childIds = [];
   for (let i = 0; i < count; i += 1) {
     const lon = -170 + (i % 20) * 3;
     const lat = -60 + Math.floor(i / 20) * 3;
@@ -49,7 +48,6 @@ function scattered(count: number): { features: Feature[]; vertices: Vertex[] } {
     const own = corners.map((q, j) => createVertex(asVertexId(`v${String(i)}-${String(j)}`), q));
     vertices.push(...own);
     const id = asFeatureId(`leaf${String(i)}`);
-    childIds.push(id);
     features.push(
       createLeafFeature(
         id,
@@ -60,7 +58,7 @@ function scattered(count: number): { features: Feature[]; vertices: Vertex[] } {
       ),
     );
   }
-  features.push(createAggregateFeature(asFeatureId('agg'), createBasicAttributes('agg', 0, 0), COLOR, childIds));
+  features.push(createAggregateFeature(asFeatureId('agg'), createBasicAttributes('agg', 0, 0), COLOR));
   return { features, vertices };
 }
 

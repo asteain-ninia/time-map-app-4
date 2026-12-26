@@ -65,7 +65,7 @@ describe('createVertexReuseCheck', () => {
       createShape([createTerritoryRing(asRingId('C-r'), [asVertexId('p'), asVertexId('x'), asVertexId('y')])]),
       { parentId: gId },
     );
-    const g = createAggregateFeature(gId, createBasicAttributes('G', 0, 3000), COLOR, [child.id]);
+    const g = createAggregateFeature(gId, createBasicAttributes('G', 0, 3000), COLOR);
     // 1000 年の錨の体の表には p が無い（壊れた記録）が、子の輪が p を引く。
     const histories = [{ series: series([[0, [v('p', 1, 1)]], [1000, [v('x', 0, 0), v('y', 1, 0)], [g, child]]]) }];
     const check = createVertexReuseCheck(histories, timePointYear(500), CAL);

@@ -5,21 +5,36 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { HIERARCHY_VIOLATION } from '../hierarchy/validate';
+import { anchorOf, fid, leafTile } from '../deletion/fixtures';
 import { asFeatureId } from '../ids';
-import { INCONSISTENCY, type Inconsistency } from './consistency';
-import { CAL, richValidProject } from './fixtures';
+import { timePointYear } from '../time/time-point';
+import { INCONSISTENCY, SHAPE_DETAIL_LEAF_WITH_CHILDREN, type Inconsistency } from './consistency';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from './fixtures';
 import { PERSISTENCE_MESSAGES } from './messages';
 import { REPAIR_OPTION, repairOptionsInContext } from './repair';
+import type { DomainProject } from './serialize';
 
-const project = richValidProject();
+const land = leafTile('land', 0, 0, 20, 20);
+const town = leafTile('town', 0, 0, 10, 10, 'land');
 
-/** 子の一覧と親の食い違い: [子の一覧を揃える, 最上位にする, 除外する]。 */
-const topology: Inconsistency = {
-  kind: INCONSISTENCY.TreeTopology,
-  detail: HIERARCHY_VIOLATION.ChildParentMismatch,
-  featureIds: [asFeatureId('agg-1')],
-  featureNames: ['連邦'],
+/** 1 枚の面 land が、その中の town を下位領域に持つ（直轄領を作れる形）。 */
+const project: DomainProject = {
+  histories: [land, town].map((t) => ({
+    featureId: t.feature.id,
+    series: {
+      entries: [{ anchor: anchorOf(`anchor-${String(t.feature.id)}`, [t.feature], t.vertices), start: timePointYear(1000), end: null }],
+    },
+  })),
+  settings: DEFAULT_SETTINGS,
+  baseMap: DEFAULT_BASEMAP,
+};
+
+/** 下位領域を持つ末端地物: [直轄領を作る, そのまま残す, 除外する]。 */
+const leafWithChildren: Inconsistency = {
+  kind: INCONSISTENCY.ShapePreservation,
+  detail: SHAPE_DETAIL_LEAF_WITH_CHILDREN,
+  featureIds: [fid('land')],
+  featureNames: ['land'],
 };
 
 /** 重なり: [そのまま残す, 一方を除外する]。 */
@@ -31,45 +46,45 @@ const overlap: Inconsistency = {
 
 describe('前回試した方法の並べ替え', () => {
   it('試した方法が無ければ、並びも理由の1行も付けない', () => {
-    const result = repairOptionsInContext(topology, project, CAL);
+    const result = repairOptionsInContext(leafWithChildren, project, CAL);
     expect(result.options.map((o) => o.id)).toEqual([
-      REPAIR_OPTION.ReconcileChildIds,
-      REPAIR_OPTION.DetachToTopLevel,
-      REPAIR_OPTION.DropTopologyFeature,
+      REPAIR_OPTION.MaterializeDirectDomain,
+      REPAIR_OPTION.KeepLeafWithChildren,
+      REPAIR_OPTION.DropShapeRoleFeature,
     ]);
     expect(result.note).toBeUndefined();
   });
 
   it('この行に無い方法を試したことにしても、並びは変えない', () => {
-    const result = repairOptionsInContext(topology, project, CAL, [REPAIR_OPTION.KeepOverlap]);
+    const result = repairOptionsInContext(leafWithChildren, project, CAL, [REPAIR_OPTION.KeepOverlap]);
     expect(result.options.map((o) => o.id)).toEqual([
-      REPAIR_OPTION.ReconcileChildIds,
-      REPAIR_OPTION.DetachToTopLevel,
-      REPAIR_OPTION.DropTopologyFeature,
+      REPAIR_OPTION.MaterializeDirectDomain,
+      REPAIR_OPTION.KeepLeafWithChildren,
+      REPAIR_OPTION.DropShapeRoleFeature,
     ]);
     expect(result.note).toBeUndefined();
   });
 
   it('試した方法は未試行の後ろへ回し、除外は最後のままにする', () => {
-    const result = repairOptionsInContext(topology, project, CAL, [
-      REPAIR_OPTION.ReconcileChildIds,
+    const result = repairOptionsInContext(leafWithChildren, project, CAL, [
+      REPAIR_OPTION.MaterializeDirectDomain,
     ]);
     expect(result.options.map((o) => o.id)).toEqual([
-      REPAIR_OPTION.DetachToTopLevel,
-      REPAIR_OPTION.ReconcileChildIds,
-      REPAIR_OPTION.DropTopologyFeature,
+      REPAIR_OPTION.KeepLeafWithChildren,
+      REPAIR_OPTION.MaterializeDirectDomain,
+      REPAIR_OPTION.DropShapeRoleFeature,
     ]);
     expect(result.note).toBe(PERSISTENCE_MESSAGES.repairTriedMovedNote);
   });
 
   it('除外の方法を試していても、既定には繰り上げない', () => {
-    const result = repairOptionsInContext(topology, project, CAL, [
-      REPAIR_OPTION.DropTopologyFeature,
+    const result = repairOptionsInContext(leafWithChildren, project, CAL, [
+      REPAIR_OPTION.DropShapeRoleFeature,
     ]);
     expect(result.options.map((o) => o.id)).toEqual([
-      REPAIR_OPTION.ReconcileChildIds,
-      REPAIR_OPTION.DetachToTopLevel,
-      REPAIR_OPTION.DropTopologyFeature,
+      REPAIR_OPTION.MaterializeDirectDomain,
+      REPAIR_OPTION.KeepLeafWithChildren,
+      REPAIR_OPTION.DropShapeRoleFeature,
     ]);
     expect(result.note).toBe(PERSISTENCE_MESSAGES.repairTriedMovedNote);
   });

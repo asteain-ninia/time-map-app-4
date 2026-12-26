@@ -70,12 +70,12 @@ const domainOf = (parent: string) => {
   const { features, vertices } = state('D', { parent, directDomain: true });
   return { features: features.map((f) => withAttributes(f, withName(f.attributes, defaultDirectDomainName(`${parent}の名`)))), vertices };
 };
-const country = (children: readonly string[], id = 'P') => ({ features: [aggOf(id, children)], vertices: [] });
+const country = (id = 'P') => ({ features: [aggOf(id)], vertices: [] });
 
 /** P は 1000〜1700 年。`returns` なら 1900 年に戻る。 */
 const world = (returns: boolean): DomainRoot =>
   project([
-    hist('P', [{ year: 1000, end: 1700, ...country(['H', 'D']) }, ...(returns ? [{ year: 1900, ...country(['H', 'D']) }] : [])]),
+    hist('P', [{ year: 1000, end: 1700, ...country() }, ...(returns ? [{ year: 1900, ...country() }] : [])]),
     hist('H', [{ year: 0, ...state('H', { parent: 'P' }) }]),
     hist('D', [{ year: 1000, ...domainOf('P') }]),
     hist('W', [{ year: 0, ...state('W') }]),
@@ -358,7 +358,7 @@ describe('直した中身が止まる年は、直轄領の記録の途切れた�
 
   it.each(TOUCHES)('%s: 国が終わっている間に直轄領が 1850 年に終わって 1880 年に戻るなら、1880 年からの記録は直轄領のまま変わらない', (_name, op) => {
     const before = project([
-      hist('P', [{ year: 1000, end: 1700, ...country(['H', 'D']) }, { year: 1900, ...country(['H', 'D']) }]),
+      hist('P', [{ year: 1000, end: 1700, ...country() }, { year: 1900, ...country() }]),
       hist('D', [{ year: 1000, end: 1850, ...domainOf('P') }, { year: 1880, ...domainOf('P') }]),
       ...others,
     ]);
@@ -400,8 +400,8 @@ describe('直した中身が止まる年は、直轄領の記録の途切れた�
 
   /** D は P（1000〜1700 年）の直轄領で、1900 年から国 Q の直轄領。`back` なら P も 2100 年に戻る（D は Q のまま）。 */
   const handedOver = (back: boolean) => project([
-    hist('P', [{ year: 1000, end: 1700, ...country(['H', 'D']) }, ...(back ? [{ year: 2100, ...country(['H']) }] : [])]),
-    hist('Q', [{ year: 1900, ...country(['D', 'W'], 'Q') }]),
+    hist('P', [{ year: 1000, end: 1700, ...country() }, ...(back ? [{ year: 2100, ...country() }] : [])]),
+    hist('Q', [{ year: 1900, ...country('Q') }]),
     hist('D', [{ year: 1000, ...domainOf('P') }, { year: 1900, ...domainOf('Q') }]),
     others[0]!,
     hist('W', [{ year: 0, ...state('W', { parent: 'Q' }) }]),
@@ -462,7 +462,7 @@ describe('国の側の編集で、国が終わった後の年に居た土地は�
 
   it('国の終わりを延ばす・外すと、国と同じ年に終わっていた直轄領も一緒に続く。違う年に終わらせた直轄領は続かない', () => {
     const withEnd = (end: number) => project([
-      hist('P', [{ year: 1000, end: 1700, ...country(['H', 'D']) }]),
+      hist('P', [{ year: 1000, end: 1700, ...country() }]),
       hist('H', [{ year: 0, ...state('H', { parent: 'P' }) }]),
       hist('D', [{ year: 1000, end, ...domainOf('P') }]),
     ]);
@@ -476,7 +476,7 @@ describe('国の側の編集で、国が終わった後の年に居た土地は�
 describe('存在しない年の直轄領の記録は、直轄領の歴史の錨や存続期間の編集で現れない', () => {
   it('直轄領を国より新しい年に終わらせてから終わりを延ばす・外しても、国が終わった年から途切れずに居る', () => {
     const start = endHere(project([
-      hist('P', [{ year: 1000, ...country(['H', 'D']) }]),
+      hist('P', [{ year: 1000, ...country() }]),
       hist('H', [{ year: 0, ...state('H', { parent: 'P' }) }]),
       hist('D', [{ year: 1000, ...domainOf('P') }]),
     ]), 'D', 1000, 2500);
@@ -508,8 +508,8 @@ describe('存在しない年の直轄領の記録は、直轄領の歴史の錨�
    * `gap` は 200 年からの P: 終わっている（解散）か、1 枚の面か。
    */
   const twoCountries = (gap: 'ended' | 'leaf') => project([
-    hist('P', [{ year: 100, end: 200, ...country(['D', 'A']) }, ...(gap === 'leaf' ? [{ year: 200, ...plain('P', 50) }] : [])]),
-    hist('Q', [{ year: 300, end: 400, ...country(['D', 'B'], 'Q') }]),
+    hist('P', [{ year: 100, end: 200, ...country() }, ...(gap === 'leaf' ? [{ year: 200, ...plain('P', 50) }] : [])]),
+    hist('Q', [{ year: 300, end: 400, ...country('Q') }]),
     hist('A', [{ year: 100, end: 200, ...seat('A', 'P', 60) }]),
     hist('B', [{ year: 300, end: 400, ...seat('B', 'Q', 70) }]),
     hist('D', [{ year: 100, ...domainOf('P') }, { year: 200, ...domainOf('P') }, { year: 300, end: 400, ...domainOf('Q') }]),
@@ -528,11 +528,11 @@ describe('存在しない年の直轄領の記録は、直轄領の歴史の錨�
   /** P は 100〜200 年と 300〜400 年、Q は 200〜300 年に集約地物。D の 200 年の記録は P、300 年の記録は Q を指す。 */
   const crossing = (gap: 'ended' | 'leaf') => project([
     hist('P', [
-      { year: 100, end: 200, ...country(['D', 'A']) },
+      { year: 100, end: 200, ...country() },
       ...(gap === 'leaf' ? [{ year: 200, ...plain('P', 50) }] : []),
-      { year: 300, end: 400, ...country(['A']) },
+      { year: 300, end: 400, ...country() },
     ]),
-    hist('Q', [{ year: 200, end: 300, ...country(['B'], 'Q') }, ...(gap === 'leaf' ? [{ year: 300, ...plain('Q', 80) }] : [])]),
+    hist('Q', [{ year: 200, end: 300, ...country('Q') }, ...(gap === 'leaf' ? [{ year: 300, ...plain('Q', 80) }] : [])]),
     hist('A', [{ year: 100, ...seat('A', 'P', 60) }]),
     hist('B', [{ year: 200, end: 300, ...seat('B', 'Q', 70) }]),
     hist('D', [{ year: 100, ...domainOf('P') }, { year: 200, ...domainOf('P') }, { year: 300, end: 400, ...domainOf('Q') }]),
@@ -553,8 +553,8 @@ describe('存在しない年の直轄領の記録は、直轄領の歴史の錨�
     // D の記録は 1500 年と 1800 年から。P は 1600 年まで集約地物（not-yet は 5000 年から）。
     const root = project([
       hist('P', gap === 'not-yet'
-        ? [{ year: 5000, ...country(['A', 'D']) }]
-        : [{ year: 1000, end: 1600, ...country(['A', 'D']) }, ...(gap === 'leaf' ? [{ year: 1600, ...plain('P', 50) }] : [])]),
+        ? [{ year: 5000, ...country() }]
+        : [{ year: 1000, end: 1600, ...country() }, ...(gap === 'leaf' ? [{ year: 1600, ...plain('P', 50) }] : [])]),
       hist('A', [{ year: 1000, ...seat('A', 'P', 60) }]),
       hist('D', [{ year: 1500, end: 1650, ...domainOf('P') }, { year: 1800, ...domainOf('P') }]),
     ]);
@@ -574,7 +574,7 @@ describe('存在しない年の直轄領の記録は、直轄領の歴史の錨�
 
   it('まだ始まっていない国の直轄領の歴史の錨の開始年を、存在しない年の中へ動かすと、その年からだけ現れ、触っていない古い歴史の錨は現れない', () => {
     const root = project([
-      hist('P', [{ year: 1000, end: 2000, ...country(['A', 'D']) }]),
+      hist('P', [{ year: 1000, end: 2000, ...country() }]),
       hist('A', [{ year: 1000, ...seat('A', 'P', 60) }]),
       hist('D', [{ year: 500, ...domainOf('P') }, { year: 1000, end: 2000, ...domainOf('P') }]),
     ]);
@@ -589,7 +589,7 @@ describe('存在しない年の直轄領の記録は、直轄領の歴史の錨�
 
   it('1 枚の面に戻った国の年に直轄領を描いた面で削っても、国がまた直轄領を持つ年の重なりは同じ解決で消える', () => {
     const root = project([
-      hist('P', [{ year: 1000, end: 2000, ...country(['A', 'D']) }, { year: 2000, end: 2500, ...plain('P', 50) }, { year: 2500, ...country(['A', 'D']) }]),
+      hist('P', [{ year: 1000, end: 2000, ...country() }, { year: 2000, end: 2500, ...plain('P', 50) }, { year: 2500, ...country() }]),
       hist('A', [{ year: 1000, end: 2000, ...seat('A', 'P', 60) }, { year: 2500, ...seat('A', 'P', 60) }]),
       hist('D', [{ year: 1000, ...domainOf('P') }]),
     ]);
@@ -601,7 +601,7 @@ describe('存在しない年の直轄領の記録は、直轄領の歴史の錨�
 
   it('国の記録の種類だけが集約地物から 1 枚の面へ変わっても、国が終わった後に居た土地は最上位の地物として残る', () => {
     const before = [
-      hist('P', [{ year: 1000, end: 2000, ...country(['A', 'D']) }]),
+      hist('P', [{ year: 1000, end: 2000, ...country() }]),
       hist('D', [{ year: 1000, ...domainOf('P') }]),
     ];
     const after = [hist('P', [{ year: 1000, end: 2000, ...plain('P', 50) }]), before[1]!];
@@ -612,8 +612,8 @@ describe('存在しない年の直轄領の記録は、直轄領の歴史の錨�
   it('重なりの解決で直轄領を削るとき、存在しない年の別の国を指す記録までは削らない', () => {
     // D は 100 年から P の直轄領、200 年から Q を指す記録。P は 200 年に終わり、Q は 300 年から。200〜300 年の D は居ない。
     const root = project([
-      hist('P', [{ year: 100, end: 200, ...country(['D', 'A']) }]),
-      hist('Q', [{ year: 300, ...country(['D', 'B'], 'Q') }]),
+      hist('P', [{ year: 100, end: 200, ...country() }]),
+      hist('Q', [{ year: 300, ...country('Q') }]),
       hist('A', [{ year: 100, ...seat('A', 'P', 60) }]),
       hist('B', [{ year: 300, ...seat('B', 'Q', 70) }]),
       hist('D', [{ year: 100, ...domainOf('P') }, { year: 200, ...domainOf('Q') }]),
@@ -628,8 +628,8 @@ describe('存在しない年の直轄領の記録は、直轄領の歴史の錨�
   it('後の記録が別の国を指すとき、直轄領の削除や終わりが、その記録まで削らない', () => {
     // D は 100 年から P の直轄領、300 年から Q を指す記録。P は 200 年で終わり、Q は 300 年から。
     const root = project([
-      hist('P', [{ year: 100, end: 200, ...country(['D', 'A']) }]),
-      hist('Q', [{ year: 300, ...country(['D', 'B'], 'Q') }]),
+      hist('P', [{ year: 100, end: 200, ...country() }]),
+      hist('Q', [{ year: 300, ...country('Q') }]),
       hist('A', [{ year: 100, ...seat('A', 'P', 60) }]),
       hist('B', [{ year: 300, ...seat('B', 'Q', 70) }]),
       hist('D', [{ year: 100, ...domainOf('P') }, { year: 300, ...domainOf('Q') }]),
@@ -710,8 +710,8 @@ describe('最上位の地物として残った直轄領を 2 回以上直して�
 
   it('別の国の直轄領になる年の手前で、2 回目も止まる', () => {
     const before = project([
-      hist('P', [{ year: 1000, end: 1700, ...country(['H', 'D']) }]),
-      hist('Q', [{ year: 1900, ...country(['D', 'W'], 'Q') }]),
+      hist('P', [{ year: 1000, end: 1700, ...country() }]),
+      hist('Q', [{ year: 1900, ...country('Q') }]),
       hist('D', [{ year: 1000, ...domainOf('P') }, { year: 1900, ...domainOf('Q') }]),
       hist('H', [{ year: 0, ...state('H', { parent: 'P' }) }]),
       hist('W', [{ year: 0, ...state('W', { parent: 'Q' }) }]),
@@ -733,7 +733,7 @@ describe('最上位の地物として残った直轄領を 2 回以上直して�
   it.each([
     // D は 0 年からふつうの最上位の地物で、1900 年から国 Q の直轄領の記録。D が直轄領として指す国は、どの年にも解散していない。
     ['指す国がどの年にも解散していない', () => project([
-      hist('Q', [{ year: 1900, ...country(['H', 'D'], 'Q') }]),
+      hist('Q', [{ year: 1900, ...country('Q') }]),
       hist('H', [{ year: 0, ...state('H', { parent: 'Q' }) }]),
       hist('D', [{ year: 0, ...state('D') }, { year: 1900, ...domainOf('Q') }]),
       hist('W', [{ year: 0, ...state('W') }]),
@@ -741,7 +741,7 @@ describe('最上位の地物として残った直轄領を 2 回以上直して�
     // D は 0 年からふつうの最上位の地物で、1900 年から国 P の直轄領の記録。P は 1700〜1900 年に解散しているが、D の印の無い記録は
     // 解散より前から続いている（解散の年に直してできた記録ではない）。
     ['指す国は編集の年に解散しているが、印の無い記録は解散の前から続いている', () => project([
-      hist('P', [{ year: 1000, end: 1700, ...country(['H']) }, { year: 1900, ...country(['H', 'D']) }]),
+      hist('P', [{ year: 1000, end: 1700, ...country() }, { year: 1900, ...country() }]),
       hist('H', [{ year: 0, ...state('H', { parent: 'P' }) }]),
       hist('D', [{ year: 0, ...state('D') }, { year: 1900, ...domainOf('P') }]),
       hist('W', [{ year: 0, ...state('W') }]),
@@ -759,8 +759,8 @@ describe('最上位の地物として残った直轄領を 2 回以上直して�
   it('国の居る年に外へ移した直轄領（印の無い記録が、解散より前の年から続く）には、止まる年を答えない', () => {
     // D は P の直轄領（1000〜1500 年）、ふつうの最上位の地物（1500〜1900 年）、Q の直轄領（1900 年〜）。P は 1700 年に終わる。
     const root = project([
-      hist('P', [{ year: 1000, ...country(['H', 'D']) }, { year: 1500, end: 1700, ...country(['H']) }]),
-      hist('Q', [{ year: 1900, ...country(['D', 'W'], 'Q') }]),
+      hist('P', [{ year: 1000, ...country() }, { year: 1500, end: 1700, ...country() }]),
+      hist('Q', [{ year: 1900, ...country('Q') }]),
       hist('H', [{ year: 0, ...state('H', { parent: 'P' }) }]),
       hist('D', [{ year: 1000, ...domainOf('P') }, { year: 1500, ...state('D') }, { year: 1900, ...domainOf('Q') }]),
       hist('W', [{ year: 0, ...state('W', { parent: 'Q' }) }]),
@@ -1082,7 +1082,7 @@ describe('最上位の地物として残った直轄領への編集を、でた�
     {
       name: '直轄領が 1850 年に終わって 1880 年に戻る',
       make: () => project([
-        hist('P', [{ year: 1000, end: 1700, ...country(['H', 'D']) }, { year: 1900, ...country(['H', 'D']) }]),
+        hist('P', [{ year: 1000, end: 1700, ...country() }, { year: 1900, ...country() }]),
         hist('H', [{ year: 0, ...state('H', { parent: 'P' }) }]),
         hist('D', [{ year: 1000, end: 1850, ...domainOf('P') }, { year: 1880, ...domainOf('P') }]),
         hist('W', [{ year: 0, ...state('W') }]),

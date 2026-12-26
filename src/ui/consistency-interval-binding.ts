@@ -279,9 +279,8 @@ function editIntervalState(
     return { ok: false, reason: edited.reason ?? { code: 'anchorNotFound', id: intent.anchorId } };
   }
   // **編集の結果の記録が、編集の前と同じなら断る**（教訓 5.24。何も変わらない手を取り消しの 1 手として積まない）。
-  // 集約地物の、下位領域の一覧だけが 1 つ前と違う歴史の錨（所属変更が一覧を変えるために作った歴史の錨）を消すと、
-  // 1 つ前の歴史の錨が延びるが、その年からの一覧を実際の所属に揃える（B255）ので、同じ年に同じ中身の歴史の錨が
-  // またでき、記録は消す前と同じになる。押す前の空打ちも確定もこの 1 本を通るので、予告と確定が同じ答えを出す。
+  // 例えば、末端地物が下位領域を得た年の歴史の錨（集約地物）を消すと、1 つ前の末端地物の歴史の錨が延びるが、
+  // 下位領域が居る年は集約地物に作り替えるので、同じ年に同じ中身の歴史の錨がまたでき、記録は消す前と同じになる。押す前の空打ちも確定もこの 1 本を通るので、予告と確定が同じ答えを出す。
   const endsAsRead = intent.op === ANCHOR_INTERVAL_OP.ChangeStart || intent.op === ANCHOR_INTERVAL_OP.Delete;
   if (sameRecords(root, { ...root, histories: edited.histories }, endsAsRead)) {
     if (intent.op === ANCHOR_INTERVAL_OP.ChangeStart) {
@@ -337,12 +336,8 @@ export function createAnchorIntervalCommandForRoot(
   root: DomainRoot,
   intent: AnchorIntervalEditIntent,
 ): AnchorIntervalCommandResult {
-  // 記録の置き場（司令塔の決定 (2)）と所属の記録（増分 7 の手直し 2 回目）:
-  // 存続期間を動かして地物が **居なくなる区間**では、
-  //   - その区間の中だけ、この地物を指している直接の子の親を外す（区間の外・別の親を指す
-  //     錨は触らない。孫は外さない）、
-  //   - この地物の親の子の並びを時刻ごとの実際の所属に揃える（揃えないと、アプリが
-  //     書いたファイルを開き直すと `child-parent-mismatch` で修復を聞かれていた）。
+  // 存続期間を動かして地物が居なくなる区間でも、この地物を指す下位領域の所属は書き換えない（その年は読む側で
+  // 最上位と読む。B191）。上位領域の記録も増やさない（下位領域は、下位領域の側の所属だけで決まる）。
   // 押す前の影響の板（`App.endFeatureHere`）も同じ `editFeatureInterval` で数える。
   const edited = editIntervalState(root, intent);
   if (!edited.ok) return edited;
@@ -589,8 +584,8 @@ type ChangeStartIntent = Extract<AnchorIntervalEditIntent, { op: typeof ANCHOR_I
 
 /**
  * `steps[k]` を、その直前の根 `before` に当てる形にしたもの。手前で開始を動かした歴史の錨が `before` に無ければ、
- * 動かした先の時点に効いている歴史の錨へ当てる。無くなるのは、下位領域の一覧がそろっていない集約地物で、動かした後に
- * 一覧をそろえると、1 つ古い歴史の錨と同じ中身になってまとまるとき。
+ * 動かした先の時点に効いている歴史の錨へ当てる。無くなるのは、動かした後に、1 つ古い歴史の錨と同じ中身になって
+ * まとまるとき。
  */
 export function stepOnAnchorAt(
   before: DomainRoot,

@@ -10,7 +10,7 @@ import { aggregate, anchorOf, eachInOwnSeries, fid, leafTile } from '../deletion
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 
-import { checkConsistency, INCONSISTENCY } from './consistency';
+import { INCONSISTENCY, type Inconsistency } from './consistency';
 import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from './fixtures';
 import { REPAIR_OPTION } from './repair';
 import { repairAndRecheck } from './fixtures-repair';
@@ -55,7 +55,7 @@ function aggregateWithChildren(): DomainProject {
             {
               anchor: anchorOf(
                 'agg-1000',
-                [aggregate('agg', ['a', 'b', 'x']), aggregate('a', ['a1'], 'agg'), a1.feature, b.feature],
+                [aggregate('agg'), aggregate('a', 'agg'), a1.feature, b.feature],
                 [...a1.vertices, ...b.vertices],
               ),
               start: timePointYear(1000),
@@ -77,13 +77,9 @@ function aggregateWithChildren(): DomainProject {
 describe('除外の修復は、行に出した地物だけを消す（下位領域を道連れにしない。バグ狩り 1-1）', () => {
   it('階層が壊れている地物を除外: 下位領域と孫は残り、直接の子は最上位になる', () => {
     const project = aggregateWithChildren();
-    const inc = checkConsistency(project, CAL).inconsistencies.find(
-      (i) => i.kind === INCONSISTENCY.TreeTopology && i.detail === 'child-parent-mismatch',
-    );
-    expect(inc).toBeDefined();
-    expect(inc!.featureIds.map(String)).toEqual(['agg', 'x']);
+    const inc: Inconsistency = { kind: INCONSISTENCY.TreeTopology, featureIds: [fid('agg'), fid('x')], featureNames: [] };
 
-    const applied = repairAndRecheck(project, inc!, REPAIR_OPTION.DropTopologyFeature, CAL);
+    const applied = repairAndRecheck(project, inc, REPAIR_OPTION.DropTopologyFeature, CAL);
     // 消えたのは行の対象（agg と x）だけ。
     expect(featureIdsOf(applied.project)).toEqual(['a', 'a1', 'b']);
     expect(applied.resolved).toBe(true);

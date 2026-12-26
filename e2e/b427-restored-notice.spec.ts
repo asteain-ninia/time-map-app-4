@@ -19,14 +19,14 @@ test('B427: 上位領域を延ばした後、下位領域が実際に戻る年�
   const x = leafTile('x', 60, 0, 10, 10, 'g');
   const base = [
     history('g', [
-      { year: 800, features: [aggregate('g', ['n', 'x'])], vertices: [] },
-      { year: 1000, features: [aggregate('g', ['x'])], vertices: [] },
-      { year: 1500, features: [aggregate('g', ['n', 'x'])], vertices: [] },
+      { year: 800, features: [aggregate('g')], vertices: [] },
+      { year: 1000, features: [aggregate('g')], vertices: [] },
+      { year: 1500, features: [aggregate('g')], vertices: [] },
     ]),
     history('n', [
-      { year: 800, end: 1000, features: [aggregate('n', ['a'], 'g')], vertices: [] },
-      { year: 1500, features: [aggregate('n', ['d'], 'g')], vertices: [] },
-      { year: 2000, features: [aggregate('n', ['d', 'f'], 'g')], vertices: [] },
+      { year: 800, end: 1000, features: [aggregate('n', 'g')], vertices: [] },
+      { year: 1500, features: [aggregate('n', 'g')], vertices: [] },
+      { year: 2000, features: [aggregate('n', 'g')], vertices: [] },
     ]),
     history('a', [{ year: 800, end: 1000, features: [a.feature], vertices: a.vertices }]),
     history('d', [{ year: 1000, features: [], vertices: [] }, { year: 1500, features: [d.feature], vertices: d.vertices }]),

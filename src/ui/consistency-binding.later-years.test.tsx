@@ -166,7 +166,7 @@ describe('後の年にだけ生じる重なり', () => {
   });
 
   it('集約地物の移動でも同じ', () => {
-    const country = createAggregateFeature(asFeatureId('G'), createBasicAttributes('G', 0, 9999), COLOR, [asFeatureId('A')]);
+    const country = createAggregateFeature(asFeatureId('G'), createBasicAttributes('G', 0, 9999), COLOR);
     const root = project([
       history('G', [{ year: 1000, features: [country, leaf('A', 'G')], vertices: square('a', 0) }]),
       history('X', [{ year: 1500, features: [leaf('X')], vertices: square('x', 10) }]),

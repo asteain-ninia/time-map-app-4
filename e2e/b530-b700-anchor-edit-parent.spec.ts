@@ -3,12 +3,10 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 
-import { syncAggregateChildIds } from '../src/domain/affiliation/interval-edit';
 import { createColorInfo } from '../src/domain/attributes';
 import { aggregate, fid, history, leafTile } from '../src/domain/deletion/fixtures';
 import type { Feature } from '../src/domain/feature';
 import { serialize } from '../src/domain/persistence';
-import { getCalendar } from '../src/domain/time/calendar';
 import { buildTmap } from '../src/shell/io/tmap';
 import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
@@ -21,18 +19,22 @@ function world(released: boolean) {
   const old: Feature = released ? { ...a.feature, directDomain: true, color } : { ...a.feature, color };
   const normal = { ...a.feature, parentId: fid('q'), color };
   const histories = [
-    ...(released ? [history('p', [{ year: 1000, end: 1200, features: [aggregate('p', ['a'])], vertices: [] }])] : []),
+    ...(released ? [history('p', [{ year: 1000, end: 1200, features: [aggregate('p')], vertices: [] }])] : []),
     history('a', [
       { year: 1000, features: [old], vertices: a.vertices },
       { year: 1300, features: [old], vertices: a.vertices },
       { year: 1500, features: [normal], vertices: a.vertices },
     ]),
-    history('q', [{ year: 1000, features: [aggregate('q', ['q0'])], vertices: [] }]),
+    // 1500 年にも、中身の変わらない歴史の錨を置く（利用者が作った歴史の錨は、中身が同じでも残す）。
+    history('q', [
+      { year: 1000, features: [aggregate('q')], vertices: [] },
+      { year: 1500, features: [aggregate('q')], vertices: [] },
+    ]),
     history('q0', [{ year: 1000, features: [q0.feature], vertices: q0.vertices }]),
   ];
   return {
     ...buildEmptyProject(),
-    histories: syncAggregateChildIds(histories, [fid('p'), fid('q')], getCalendar('gregorian')),
+    histories,
   };
 }
 
@@ -75,7 +77,7 @@ for (const released of [true, false]) {
       await page.keyboard.press('Control+y');
       await expect(parent).toHaveText('agg-q');
 
-      // 行き先 q の 1500 年にできていた歴史の錨を吸収しない。
+      // 行き先 q の 1500 年の歴史の錨は、触っていないのでそのまま残る。
       await jumpToYear(page, 1500);
       await select(page, 'q');
       await expect(page.getByTestId(`anchor-row-${formerQ.anchor.id}`)).toBeVisible();

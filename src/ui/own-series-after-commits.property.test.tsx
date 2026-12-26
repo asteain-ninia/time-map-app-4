@@ -16,8 +16,8 @@
 // 束ねを通るもの以外は、画面の関門（時刻・制約・重なり）を通さずに当てるので、画面が断る形も混ざる（調べる範囲は広い側）。
 // 提案の組み立てが断った操作は飛ばし、確定が投げた操作（画面では「内部エラー」の断り）も飛ばして数える。
 //
-// あわせて、どの確定も「上位領域と下位領域の一覧の食い違い」（データ整合性チェックの
-// child-parent-mismatch）を新しく作らないことも見る（B360・B369 の再計測で、削除と
+// あわせて、どの確定もデータ整合性チェックの
+// 食い違いを新しく作らないことも見る（B360・B369 の再計測で、削除と
 // 上位領域の下に描いて重なりを解く追加のどちらでも再現しなかった形を、回帰として固定する）。
 // 違反は、読み込みの検出（`detectRecordsOutsideOwnSeries`）と、錨ごとの直接の確かめ（持ち主の居ない歴史でも見る）
 // の 2 つで見る。あわせて、同じ地物の歴史が 2 本にならないこと（読み込みの検査の「持ち主の重複」の形）も見る。
@@ -49,7 +49,7 @@ import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal as toS
 import { executeSplit, largestPieceIndex } from '../domain/knife/split-geometry';
 import { propertyInherit } from '../domain/merge/decision';
 import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../domain/merge/proposal';
-import { checkConsistency, detectRecordsOutsideOwnSeries } from '../domain/persistence/consistency';
+import { detectRecordsOutsideOwnSeries } from '../domain/persistence/consistency';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../domain/persistence/fixtures';
 import type { DomainProject, FeatureHistory } from '../domain/persistence/serialize';
 import { collectRawIds, effectiveStateAt } from '../domain/promotion/materialize-over-time';
@@ -155,7 +155,7 @@ function buildWorld(plan: WorldPlan): DomainProject {
   ];
   aggs.forEach(([id, kids, parent, family], k) => {
     if (kids.length === 0) return;
-    histories.push(ownHistory(aggregate(id, kids, parent), [], plan.renameLater[COLS * ROWS + k] === true, familyEnd(family)));
+    histories.push(ownHistory(aggregate(id, parent), [], plan.renameLater[COLS * ROWS + k] === true, familyEnd(family)));
   });
   return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
 }
@@ -463,7 +463,7 @@ function applyOp(root: DomainProject, op: Op, ids: Minter): DomainProject | null
       const featureId = ids.nextFeatureId();
       // B369 の形: 描いた面を既にある上位領域の下に置いて重ねる（重なった相手の上位領域、
       // 無ければその年の集約地物のどれか）。相手の上位領域でも、その年に記録が無ければ選ばない。画面の
-      // 上位領域の候補に出ず、選ぶと後の年に上位領域と下位領域の一覧の食い違いが残る。
+      // 上位領域の候補に出ず、選べない。
       const trimParentId = (aggregates.find((g) => g.id === host.parentId) ?? pick(aggregates, op.b))?.id;
       const feature = createLeafFeature(
         featureId,
@@ -578,16 +578,6 @@ function firstDuplicateHistory(histories: readonly FeatureHistory[]): string | n
   return null;
 }
 
-/** その記録にある「上位領域と下位領域の一覧の食い違い」の集合（地物の組と年）。 */
-function childParentMismatches(root: DomainProject): Set<string> {
-  const out = new Set<string>();
-  for (const i of checkConsistency(root, CAL).inconsistencies) {
-    if (i.detail !== 'child-parent-mismatch') continue;
-    out.add(`${i.featureIds.map(String).join(',')}@${i.atTime === undefined ? '?' : JSON.stringify(i.atTime)}`);
-  }
-  return out;
-}
-
 describe('揃えた形から今の全部の確定を重ねても、置き場は 1 通りのまま（性質）', () => {
   it('どの確定の後も、置き場の違反の検出が 0 件で、どの錨にも持ち主だけが載り、同じ地物の歴史は 1 本', () => {
     // 検査が空回りしていないことを数える（操作の種類ごとに、確定まで進んだ回数と、確定が投げた回数）。
@@ -600,7 +590,6 @@ describe('揃えた形から今の全部の確定を重ねても、置き場は 
         expect(firstGuest(root.histories)).toBeNull();
         expect(firstDuplicateHistory(root.histories)).toBeNull();
         const ids = idMinter();
-        let mismatchesBefore = childParentMismatches(root);
         for (const op of ops) {
           let next: DomainProject | null;
           try {
@@ -612,12 +601,6 @@ describe('揃えた形から今の全部の確定を重ねても、置き場は 
           }
           if (next === null || next === root) continue;
           applied.set(op.kind, (applied.get(op.kind) ?? 0) + 1);
-          const mismatchesAfter = childParentMismatches(next);
-          expect(
-            [...mismatchesAfter].filter((k) => !mismatchesBefore.has(k)),
-            `${op.kind} が一覧の食い違いを新しく作った`,
-          ).toEqual([]);
-          mismatchesBefore = mismatchesAfter;
           root = next;
           expect(detectRecordsOutsideOwnSeries(root.histories), op.kind).toEqual([]);
           expect(firstGuest(root.histories), op.kind).toBeNull();

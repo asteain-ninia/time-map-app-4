@@ -61,11 +61,11 @@ function lastGrandchildEndsInJuly(): DomainProject {
   return {
     ...buildEmptyProject(),
     histories: [
-      history('a', [{ year: 1000, features: [withName(aggregate('a', ['mid']), '旧名')], vertices: [] }]),
+      history('a', [{ year: 1000, features: [withName(aggregate('a'), '旧名')], vertices: [] }]),
       at(
         history('mid', [
-          { year: 1000, features: [aggregate('mid', ['child'], 'a')], vertices: [] },
-          { year: 1200, features: [aggregate('mid', [], 'a')], vertices: [] },
+          { year: 1000, features: [aggregate('mid', 'a')], vertices: [] },
+          { year: 1200, features: [aggregate('mid', 'a')], vertices: [] },
         ]),
         (entry, i) => (i === 1 ? { ...entry, start: JULY_15 } : entry),
       ),

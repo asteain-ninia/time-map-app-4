@@ -11,7 +11,6 @@ import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 
 import {
-  childrenToResyncAfterCut,
   emptiedPlansAfterVanish,
   emptiedPlansOfChanges,
   parentsWithin,
@@ -35,7 +34,7 @@ const planShape = (plans: readonly EmptiedParentPlan[]) =>
 function parentAndLeaf(): FeatureHistory[] {
   const a = leafTile('A', 0, 0, 10, 10, 'P');
   return [
-    history('P', [{ year: 1000, features: [aggregate('P', ['A'])], vertices: [] }]),
+    history('P', [{ year: 1000, features: [aggregate('P')], vertices: [] }]),
     history('A', [{ year: 1000, features: [a.feature], vertices: a.vertices }]),
   ];
 }
@@ -164,7 +163,7 @@ describe('所属変更の予告', () => {
   it('移す地物の所属が既に行き先と同じなら空を返す', () => {
     const a = leafTile('A', 0, 0, 10, 10, 'Q');
     const histories: FeatureHistory[] = [
-      history('P', [{ year: 1000, features: [aggregate('P', ['A'])], vertices: [] }]),
+      history('P', [{ year: 1000, features: [aggregate('P')], vertices: [] }]),
       history('A', [{ year: 1000, features: [a.feature], vertices: a.vertices }]),
     ];
     const plans = planEmptiedParents(
@@ -274,8 +273,8 @@ describe('区間で居なくなる地物の上位領域の計画', () => {
         { year: 1000, features: [aUnderT.feature], vertices: aUnderT.vertices },
         { year: 1100, features: [aUnderB.feature], vertices: aUnderB.vertices },
       ]),
-      history('B', [{ year: 1100, features: [aggregate('B', ['A'], 'T')], vertices: [] }]),
-      history('T', [{ year: 1000, features: [aggregate('T', ['A', 'B'])], vertices: [] }]),
+      history('B', [{ year: 1100, features: [aggregate('B', 'T')], vertices: [] }]),
+      history('T', [{ year: 1000, features: [aggregate('T')], vertices: [] }]),
     ];
     const plans = planIntervalEmptiedParents(histories, fid('A'), [iv(1000, 1200)], CAL);
     expect(planShape(plans)).toEqual([
@@ -288,7 +287,7 @@ describe('区間で居なくなる地物の上位領域の計画', () => {
     const a = leafTile('A', 0, 0, 10, 10, 'P');
     const b = leafTile('B', 20, 0, 10, 10, 'P');
     const histories: FeatureHistory[] = [
-      history('P', [{ year: 1000, features: [aggregate('P', ['A', 'B'])], vertices: [] }]),
+      history('P', [{ year: 1000, features: [aggregate('P')], vertices: [] }]),
       history('A', [{ year: 1000, features: [a.feature], vertices: a.vertices }]),
       history('B', [{ year: 1000, end: 1150, features: [b.feature], vertices: b.vertices }]),
     ];
@@ -354,40 +353,5 @@ describe('区間の中で指していた上位領域', () => {
       ]),
     ];
     expect(parentsWithin(histories, fid('A'), [iv(1000, 1600)], CAL)).toEqual([]);
-  });
-});
-
-describe('切った区間に上位領域だった組', () => {
-  it('切った区間と重なる年に指していた上位領域と、切った下位領域の組だけを返す', () => {
-    const leaf = (id: string, x: number, parent?: string) => leafTile(id, x, 0, 10, 10, parent);
-    const a = leaf('A', 0, 'P');
-    const b = leaf('B', 20, 'P');
-    const c = leaf('C', 40, 'P');
-    const d = leaf('D', 60);
-    const e = leaf('E', 80, 'Q');
-    const histories: FeatureHistory[] = [
-      history('A', [
-        { year: 1000, features: [a.feature], vertices: a.vertices },
-        { year: 1050, features: [a.feature], vertices: a.vertices },
-      ]),
-      history('B', [{ year: 1000, features: [b.feature], vertices: b.vertices }]),
-      history('C', [{ year: 1000, features: [c.feature], vertices: c.vertices }]),
-      history('D', [{ year: 1000, features: [d.feature], vertices: d.vertices }]),
-      history('E', [{ year: 2000, features: [e.feature], vertices: e.vertices }]),
-    ];
-    const plans: EmptiedParentPlan[] = ['A', 'B', 'D', 'E'].map((id) => ({
-      featureId: fid(id),
-      emptiedAtStart: false,
-      lost: [iv(1100, 1200)],
-      returns: [],
-    }));
-    const out = childrenToResyncAfterCut(histories, plans, CAL);
-    expect([...out].map(([parent, children]) => [String(parent), [...children].map(String).sort()])).toEqual([
-      ['P', ['A', 'B']],
-    ]);
-  });
-
-  it('計画が無ければ空を返す', () => {
-    expect(childrenToResyncAfterCut(parentAndLeaf(), [], CAL)).toEqual(new Map());
   });
 });

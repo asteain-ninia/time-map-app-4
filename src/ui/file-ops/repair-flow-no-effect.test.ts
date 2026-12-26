@@ -25,6 +25,7 @@ import {
   type DomainProject,
   type Inconsistency,
 } from '../../domain/persistence/index';
+import { SHAPE_DETAIL_LEAF_WITH_CHILDREN } from '../../domain/persistence/consistency';
 import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
 import type { FeatureHistory } from '../../domain/persistence/serialize';
 import { getCalendar } from '../../domain/time/calendar';
@@ -56,7 +57,7 @@ function lonely(): DomainProject {
   return project([
     {
       featureId: fid('L'),
-      series: { entries: [{ anchor: anchorOf('anchor-L', [aggregate('L', [])], []), start: y(1000), end: null }] },
+      series: { entries: [{ anchor: anchorOf('anchor-L', [aggregate('L')], []), start: y(1000), end: null }] },
     },
   ]);
 }
@@ -131,8 +132,8 @@ describe('効かない方法を既定にしない（B79）', () => {
         featureId: fid('a'),
         series: {
           entries: [
-            { anchor: anchorOf('anchor-a', [a.feature, aggregate('R', ['a'])], a.vertices), start: y(1000), end: y(1200) },
-            { anchor: anchorOf('anchor-a2', [aggregate('R', [])], []), start: y(1200), end: null },
+            { anchor: anchorOf('anchor-a', [a.feature, aggregate('R')], a.vertices), start: y(1000), end: y(1200) },
+            { anchor: anchorOf('anchor-a2', [aggregate('R')], []), start: y(1200), end: null },
           ],
         },
       },
@@ -147,8 +148,8 @@ describe('効かない方法を既定にしない（B79）', () => {
         featureId: fid('F'),
         series: {
           entries: [
-            { anchor: anchorOf('anchor-F-1200', [aggregate('F', ['a'])], []), start: y(1200), end: null },
-            { anchor: anchorOf('anchor-F-1400', [aggregate('F', [])], []), start: y(1400), end: null },
+            { anchor: anchorOf('anchor-F-1200', [aggregate('F')], []), start: y(1200), end: null },
+            { anchor: anchorOf('anchor-F-1400', [aggregate('F')], []), start: y(1400), end: null },
           ],
         },
       },
@@ -178,21 +179,35 @@ describe('出直した板で、いま効かなかった方法を既定にしな�
     featureNames: [],
     detail,
   });
+  // 1 枚の面 c・d が、それぞれの中の 1 枚を下位領域に持つ（直轄領を作れる形）。
+  const leavesWithChildren = project(
+    [
+      leafTile('c', 0, 0, 20, 20),
+      leafTile('c1', 0, 0, 10, 10, 'c'),
+      leafTile('d', 30, 0, 20, 20),
+      leafTile('d1', 30, 0, 10, 10, 'd'),
+    ].map((t) => ({
+      featureId: t.feature.id,
+      series: {
+        entries: [{ anchor: anchorOf(`anchor-${String(t.feature.id)}`, [t.feature], t.vertices), start: y(1000), end: null }],
+      },
+    })),
+  );
 
   it('前回選んだ方法は先頭から外れ、次の方法が既定になる。理由の 1 行が出る', () => {
-    const target = inc(HIERARCHY_VIOLATION.ChildParentMismatch);
+    const target: Inconsistency = { ...inc(SHAPE_DETAIL_LEAF_WITH_CHILDREN), kind: INCONSISTENCY.ShapePreservation };
     const rows = buildRepairRows(
       { ok: false, inconsistencies: [target] },
       {
-        project: project([]),
+        project: leavesWithChildren,
         calendar: CAL,
-        tried: [{ inconsistency: target, optionId: REPAIR_OPTION.ReconcileChildIds }],
+        tried: [{ inconsistency: target, optionId: REPAIR_OPTION.MaterializeDirectDomain }],
       },
     );
     expect(rows[0]!.options.map((o) => o.id)).toEqual([
-      REPAIR_OPTION.DetachToTopLevel,
-      REPAIR_OPTION.ReconcileChildIds,
-      REPAIR_OPTION.DropTopologyFeature,
+      REPAIR_OPTION.KeepLeafWithChildren,
+      REPAIR_OPTION.MaterializeDirectDomain,
+      REPAIR_OPTION.DropShapeRoleFeature,
     ]);
     expect(rows[0]!.note).toBeTruthy();
   });
@@ -215,17 +230,17 @@ describe('出直した板で、いま効かなかった方法を既定にしな�
   });
 
   it('別の地物の行には効かない', () => {
-    const target = inc(HIERARCHY_VIOLATION.ChildParentMismatch);
+    const target: Inconsistency = { ...inc(SHAPE_DETAIL_LEAF_WITH_CHILDREN), kind: INCONSISTENCY.ShapePreservation };
     const other: Inconsistency = { ...target, featureIds: [fid('d')] };
     const rows = buildRepairRows(
       { ok: false, inconsistencies: [other] },
       {
-        project: project([]),
+        project: leavesWithChildren,
         calendar: CAL,
-        tried: [{ inconsistency: target, optionId: REPAIR_OPTION.ReconcileChildIds }],
+        tried: [{ inconsistency: target, optionId: REPAIR_OPTION.MaterializeDirectDomain }],
       },
     );
-    expect(rows[0]!.options[0]!.id).toBe(REPAIR_OPTION.ReconcileChildIds);
+    expect(rows[0]!.options[0]!.id).toBe(REPAIR_OPTION.MaterializeDirectDomain);
     expect(rows[0]!.note).toBeUndefined();
   });
 

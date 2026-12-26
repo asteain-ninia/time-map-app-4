@@ -622,13 +622,13 @@ function parentsWorld(): Root {
       } },
     })) },
   });
-  const makeParent = (id: string, children: string[]): FeatureHistory => ({
+  const makeParent = (id: string): FeatureHistory => ({
     featureId: fid(id),
     series: { entries: years.map(year => createAnchorEntry(anchorOf(id+'@'+year, [
-      withAttributes(aggregate(id, children), createBasicAttributes(id+'@'+year, 0, 1)),
+      withAttributes(aggregate(id), createBasicAttributes(id+'@'+year, 0, 1)),
     ], []), y(year), null)) },
   });
-  return { ...root, histories: [...parented, makeParent('P',['A','B']),makeParent('Q',['C'])] };
+  return { ...root, histories: [...parented, makeParent('P'),makeParent('Q')] };
 }
 describe('集約を含む結合でも過去の所属と後年の名前を残す', () => {
   it.each([false,true])('混在=%s', mixed => {

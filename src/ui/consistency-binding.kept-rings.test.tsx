@@ -256,7 +256,7 @@ describe('組み直された直轄領にも、輪の id を残す（B682）', ()
     const under = { parentId: asFeatureId('N') };
     const domain = createLeafFeature(A.id, A.attributes, A.color, A.shape, { ...under, directDomain: true });
     return new Session(project([
-      hist('N', [{ year: 1000, features: [aggOf('N', ['A', 'X'])], vertices: [] }]),
+      hist('N', [{ year: 1000, features: [aggOf('N')], vertices: [] }]),
       hist('A', [{ year: 1000, features: [domain], vertices: BODIES }]),
       hist('X', [{ year: 1000, features: [leafOf('X', ['X0', 'X1', 'X2', 'X3'], { parent: 'N' })], vertices: verts([['X0', 80, 0], ['X1', 90, 0], ['X2', 90, 10], ['X3', 80, 10]]) }]),
     ]));

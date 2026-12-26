@@ -79,10 +79,10 @@ function expectClean(root: DomainProject): void {
 
 describe('B496 消える上位領域の、そのまた上位領域', () => {
   // 連合 U は 2000 年から記録があるが、国 P がその下に入るのは 2500 年。P の下位領域は t だけ。
-  const union = (extra: readonly FeatureHistory[] = [], late: readonly string[] = ['P']): DomainProject =>
+  const union = (extra: readonly FeatureHistory[] = []): DomainProject =>
     project([
-      agg('U', [{ year: 2000, f: aggregate('U', []) }, { year: 2500, f: aggregate('U', late) }]),
-      agg('P', [{ year: 2000, f: aggregate('P', ['t']) }, { year: 2500, f: aggregate('P', ['t'], 'U') }]),
+      agg('U', [{ year: 2000, f: aggregate('U') }, { year: 2500, f: aggregate('U') }]),
+      agg('P', [{ year: 2000, f: aggregate('P') }, { year: 2500, f: aggregate('P', 'U') }]),
       leaf('t', [{ year: 2000, tile: t('P') }]),
       leaf('s', [{ year: 1000, tile: s() }]),
       ...extra,
@@ -103,7 +103,7 @@ describe('B496 消える上位領域の、そのまた上位領域', () => {
 
   it('対照: 連合に別の下位領域が居る年があれば、連合を残す', () => {
     const far = leafTile('x', 40, 0, 8, 8, 'U');
-    const root = union([leaf('x', [{ year: 2500, tile: far }])], ['P', 'x']);
+    const root = union([leaf('x', [{ year: 2500, tile: far }])]);
     expectClean(root);
     const after = reparent(root, 2000, ['t'], parentNone);
     expect(owns(after, 'P')).toBe(false);
@@ -112,7 +112,7 @@ describe('B496 消える上位領域の、そのまた上位領域', () => {
   });
 
   it('対照: 前からどの年にも存在しない記録は、所属変更の片付けで消さない', () => {
-    const shell = agg('E', [{ year: 0, end: 100, f: aggregate('E', []) }]);
+    const shell = agg('E', [{ year: 0, end: 100, f: aggregate('E') }]);
     const after = reparent(union([shell]), 2000, ['t'], parentNone);
     expect(after.histories).toContain(shell);
   });
@@ -121,12 +121,12 @@ describe('B496 消える上位領域の、そのまた上位領域', () => {
   it.each([1, 2])('合体（結合）: 国と一緒に、その %s 段上の連合まで消える', (levels) => {
     const root = project([
       agg('N', [
-        { year: 1500, f: aggregate('N', []) },
-        { year: 2000, f: aggregate('N', [], 'V') },
-        { year: 2200, f: aggregate('N', ['t'], 'V') },
+        { year: 1500, f: aggregate('N') },
+        { year: 2000, f: aggregate('N', 'V') },
+        { year: 2200, f: aggregate('N', 'V') },
       ]),
-      agg('V', [{ year: 2000, f: levels === 1 ? aggregate('V', ['N']) : aggregate('V', ['N'], 'W') }]),
-      ...(levels === 1 ? [] : [agg('W', [{ year: 2000, f: aggregate('W', ['V']) }])]),
+      agg('V', [{ year: 2000, f: levels === 1 ? aggregate('V') : aggregate('V', 'W') }]),
+      ...(levels === 1 ? [] : [agg('W', [{ year: 2000, f: aggregate('W') }])]),
       leaf('t', [{ year: 1000, end: 2200, tile: t() }, { year: 2200, tile: t('N') }]),
       leaf('s', [{ year: 1000, tile: s() }]),
     ]);
@@ -142,8 +142,8 @@ describe('B496 消える上位領域の、そのまた上位領域', () => {
   ])('%s（重複は修復の仕事）', (_name, duplicated) => {
     const twin = leaf('P', [{ year: 0, tile: leafTile('P', 40, 0, 8, 8) }]);
     const extra = duplicated ? [twin] : [];
-    const before = [agg('P', [{ year: 2000, f: aggregate('P', ['t']) }]), leaf('t', [{ year: 2000, tile: t('P') }]), ...extra];
-    const after = [agg('P', [{ year: 2000, f: aggregate('P', []) }]), leaf('t', [{ year: 2000, tile: t() }]), ...extra];
+    const before = [agg('P', [{ year: 2000, f: aggregate('P') }]), leaf('t', [{ year: 2000, tile: t('P') }]), ...extra];
+    const after = [agg('P', [{ year: 2000, f: aggregate('P') }]), leaf('t', [{ year: 2000, tile: t() }]), ...extra];
     const kept = dropVacatedAggregates(before, after, [fid('P')], CAL).filter((h) => h.featureId === fid('P'));
     expect(kept).toHaveLength(duplicated ? 2 : 0);
   });

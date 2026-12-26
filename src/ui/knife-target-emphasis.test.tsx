@@ -144,7 +144,6 @@ function trueAggregateRoot(): {
     aggId,
     createBasicAttributes('agg', 0, 0),
     COLOR,
-    [childA.feature.id, childB.feature.id],
   );
   let root = commit(emptyProject(), { feature: agg, vertices: [] });
   root = commit(root, { feature: withParentId(childA.feature, aggId), vertices: childA.vertices });

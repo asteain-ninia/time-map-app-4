@@ -309,7 +309,6 @@ export function generateSyntheticProject(
         asFeatureId(id),
         createBasicAttributes(id, 0, 3000),
         STYLE,
-        freeChildren.map((c) => asFeatureId(c)),
       );
       histories.push(multiAnchorHistory(id, [aggregate], createVertexStore([]), anchors));
     }

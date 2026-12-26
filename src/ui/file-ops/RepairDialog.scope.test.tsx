@@ -36,8 +36,8 @@ it.each([REPAIR_OPTION.DropTopologyFeature, REPAIR_OPTION.DetachToTopLevel])(
         ]),
         history('sibling', [{ year: 1000, features: [sibling.feature], vertices: sibling.vertices }]),
         history('parent', [
-          { year: 1000, end: 1500, features: [aggregate('parent', ['child', 'sibling'])], vertices: [] },
-          { year: 1500, features: [aggregate('parent', ['sibling'])], vertices: [] },
+          { year: 1000, end: 1500, features: [aggregate('parent')], vertices: [] },
+          { year: 1500, features: [aggregate('parent')], vertices: [] },
         ]),
       ],
     };

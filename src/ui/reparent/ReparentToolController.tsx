@@ -232,6 +232,7 @@ export interface ReparentToolControllerProps<S> {
         destination: CarryDestination,
         targetIds: readonly FeatureId[],
         features: readonly Feature[],
+        carryAcrossAbsence?: CarryAcrossAbsence,
       ) => string | null)
     | undefined;
   /**

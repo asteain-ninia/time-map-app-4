@@ -126,7 +126,7 @@ function anchorYears(root: DomainProject, owner: string): number[] {
 
 /** 国（集約）の錨に州 A が居候し、州 B は自分の系列、隣は州 B と頂点 s を共有する。 */
 function nestedProject(): DomainProject {
-  const country = createAggregateFeature(fid('国'), ATTRS, COLOR, [fid('州A'), fid('州B')]);
+  const country = createAggregateFeature(fid('国'), ATTRS, COLOR);
   const a = leaf('州A', '国', ['a0', 'a1', 'ab']);
   const b = leaf('州B', '国', ['ab', 'b1', 's']);
   const neighbour = leaf('隣', undefined, ['s', 'n1', 'n2']);
@@ -172,7 +172,7 @@ describe('集約地物を動かす確定', () => {
   });
 
   it('下位領域が全部自分の系列を持つなら、集約地物の系列は 1 本も増えない', () => {
-    const country = createAggregateFeature(fid('国'), ATTRS, COLOR, [fid('州')]);
+    const country = createAggregateFeature(fid('国'), ATTRS, COLOR);
     const before = project([
       history('国', [{ year: 900, features: [country], vertices: [] }]),
       history('州', [
@@ -206,7 +206,7 @@ describe('集約地物を動かす確定', () => {
   });
 
   it('後の年に本当に動いた頂点は、その年の記録を壊さない', () => {
-    const country = createAggregateFeature(fid('国'), ATTRS, COLOR, [fid('州A')]);
+    const country = createAggregateFeature(fid('国'), ATTRS, COLOR);
     const a = leaf('州A', '国', ['a', 'b', 'c']);
     const before = project([
       history('国', [
@@ -268,7 +268,7 @@ describe('後の年の引き継ぎは、同じ頂点の座標を履歴の間で�
     ]);
 
   it('集約地物: A が 1500 年に外して 2000 年に引き直す頂点も、B と同じ座標になる', () => {
-    const country = createAggregateFeature(fid('G'), ATTRS, COLOR, [fid('A'), fid('B')]);
+    const country = createAggregateFeature(fid('G'), ATTRS, COLOR);
     const before = project([
       history('G', [{ year: 1000, features: [country], vertices: [] }]),
       aHistory('G'),
@@ -443,7 +443,7 @@ describe('集約地物の移動と付け替え対応（頂点不変化を集約�
   });
 
   it('後の年に本当に動いた頂点は、その年の記録を旧番号のまま壊さない', () => {
-    const country = createAggregateFeature(fid('国'), ATTRS, COLOR, [fid('州A')]);
+    const country = createAggregateFeature(fid('国'), ATTRS, COLOR);
     const a = leaf('州A', '国', ['a', 'b', 'c']);
     const before = project([
       history('国', [
