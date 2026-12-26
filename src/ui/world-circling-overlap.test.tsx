@@ -234,6 +234,19 @@ describe('重なりの解決のまわり', () => {
     expect(referencedVertexIds(after)).toEqual(['A0', 'A1', 'N3', 'added']);
   });
 
+  it('同じ場所で割った点は、別の年に割っても同じ番号になる', () => {
+    const [C, D, X] = [face('C', box(100, 30, 140, 70)), face('D', box(100, 30, 140, 70)), face('X', [[30, 50]], 'north')];
+    const before = project([hist('C', [{ year: 1000, end: 1400, features: [C.feature], vertices: verts(C.points) }]), oneYear(D, 1400)]);
+    const root = addKeepingAll(before, X, ['C', 'X']);
+    const splitAt = (year: number): string[] => {
+      const store = verticesAt(root, Y(year));
+      return referencedVertexIds(featureByIdAt(root, Y(year), asFeatureId('X'))!).filter((id) => getVertex(store, id)!.coordinate.lon === -95);
+    };
+    expect(splitAt(1000)).toHaveLength(1);
+    expect(splitAt(1400)).toEqual(splitAt(1000));
+    expect(issues(root)).toEqual([]);
+  });
+
   it('離れているか接するだけなら、何も聞かずに確定する', () => {
     for (const lonLats of [box(10, 40, 20, 50), box(10, 50, 20, 60), box(170, 30, -170, 60)]) {
       expect(begin(project([oneYear(CAP)]), face('B', lonLats)).first.status).toBe(PROCESS_STATUS.Committed);

@@ -217,7 +217,10 @@ function longEdgeSplitter(
   };
 }
 
-/** 割る点に使える、`at` の年の面情報の頂点（場所 → id）。別の歴史の錨で違う場所にある頂点は使わない。 */
+/**
+ * 割る点に使える、面情報の頂点（場所 → id）。`at` の年の頂点を先に使い、無ければほかの年の頂点を使う（同じ場所で割った
+ * 点が、年ごとに別の番号にならないように）。別の歴史の錨で違う場所にある頂点は使わない。
+ */
 function unmovingVerticesAt(
   histories: readonly FeatureHistory[],
   at: TimePoint,
@@ -232,11 +235,13 @@ function unmovingVerticesAt(
       }
     }
   }
-  const out = new Map<string, VertexId>();
-  for (const { series } of histories) {
+  const inForce = histories.flatMap(({ series }) => {
     const resolution = resolveAt(series, at, calendar);
-    if (resolution.kind !== 'present') continue;
-    for (const feature of resolution.entry.anchor.snapshot.features) {
+    return resolution.kind === 'present' ? [resolution.entry] : [];
+  });
+  const out = new Map<string, VertexId>();
+  for (const { anchor } of [...inForce, ...histories.flatMap(({ series }) => series.entries)]) {
+    for (const feature of anchor.snapshot.features) {
       if (feature.kind !== FEATURE_KIND.Leaf) continue;
       for (const id of referencedVertexIds(feature)) {
         const place = placeOf.get(id);
