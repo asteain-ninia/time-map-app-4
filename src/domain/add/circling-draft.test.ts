@@ -112,7 +112,6 @@ describe('面の作図から一周の輪郭を決める', () => {
   });
 
   it.each([
-    ['極に頂点がある', face([[-150, 70], [-30, 90], [90, 75]]), CIRCLING_PROBLEM.PolePoint],
     ['極に置いた 1 点', circleWorld(face([[0, 90]])), CIRCLING_PROBLEM.PolePoint],
     ['2 点の経度が同じ', circleWorld(face([[20, 40], [20, 60]])), CIRCLING_PROBLEM.SameLongitude],
     ['世界を 2 周する', face([0, 90, 180, 270, 360, 450, 540, 630].map((lon) => [lon, 40 + lon / 30])), CIRCLING_PROBLEM.SelfIntersecting],
@@ -120,6 +119,11 @@ describe('面の作図から一周の輪郭を決める', () => {
   ])('%s 形は、理由を分けて断る', (_name, session, kind) => {
     expect(rejectedKind(session)).toBe(kind);
   });
+});
+
+it('3 点以上の並びに極の点があれば、一周の輪郭と読まない（極へまっすぐ向かって閉じる）', () => {
+  expect(readCircling(face([[-150, 70], [-30, 90], [90, 75]]))).toBeNull();
+  expect(firstPointWithin(face([[-150, 70], [-30, 90], [90, 75]]), C(-150, 70), 2)).toBeNull();
 });
 
 describe('最初の点に戻るクリック', () => {

@@ -857,7 +857,7 @@ function worldParts(area: WorldArea, toleranceDeg: number): WorldParts {
   const parts: WorldParts = {
     outline: {
       bands: outlines.flatMap(({ bands }) =>
-        bands.map(({ coast, to }) => ({ coast: simple(coast), to: typeof to === 'number' ? to : simple(to) })),
+        bands.map((band) => ({ ...band, coast: simple(band.coast), to: typeof band.to === 'number' ? band.to : simple(band.to) })),
       ),
       rings: rings.map(({ drawn }) => drawn),
       lines: rings.flatMap(({ lines }) => lines),

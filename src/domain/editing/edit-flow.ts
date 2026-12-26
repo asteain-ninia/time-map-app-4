@@ -29,6 +29,7 @@ import type { WorldCoordinate } from '../coordinate';
 import { coordinatesEqual } from '../coordinate';
 import { isWorldLatitude } from '../geo/latitude';
 import { introducedLongEdgeStartIndexes, MAX_EDGE_LON_SPAN_DEG } from '../geo/long-edge';
+import { isPole } from '../world-ring/pole-corner';
 import { dragDelta, EDIT_TOOL, isNoOp, type DragSession } from './drag-session';
 import type { SnapDecision } from './snap';
 
@@ -338,7 +339,11 @@ function longEdgeAfterMove(
       ring.closed,
       { previousIdOf, movedLonDeg: dLon, circling: ring.circling === true },
     );
-    if (introduced.length > 0) return true;
+    // 極に触れる辺は、確定で隣の頂点の真上へ移る（`align-pole-corners.ts`）ので、動かした分の長さは残らない。
+    const measured = ring.closed && ring.circling !== true
+      ? introduced.filter((i) => !isPole(after[i]!) && !isPole(after[(i + 1) % n]!))
+      : introduced;
+    if (measured.length > 0) return true;
   }
   return false;
 }

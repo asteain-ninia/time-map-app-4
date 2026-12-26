@@ -29,13 +29,16 @@ import type { WorldCoordinate } from '../domain/coordinate';
 import {
   KNIFE_LINE_KIND,
   KNIFE_PHASE,
+  confirmedArea,
   isFixedCircleVisible,
   isOverlayVisible,
   summarizePieces,
   type KnifeState,
   type SplitSide,
 } from '../domain/knife/index';
-import { oneTurnRings } from '../domain/world-ring/world-ring';
+import { drawnCut } from '../domain/knife/drawn-cut';
+import { worldAreaOfPlanar } from '../domain/world-ring/world-land';
+import { oneTurnRings, type WorldArea } from '../domain/world-ring/world-ring';
 
 import type { DrawPrimitive } from './map-renderer';
 import { targetShapePrimitive, type TargetShape } from './reaffiliation-batch';
@@ -152,7 +155,7 @@ function targetPrimitive(
   });
 }
 
-/** 配置済みの分断線の折れ線（2 点以上）。仮表示のスタイルで描く（FR-78）。 */
+/** 分断線の折れ線（2 点以上）。`points` は切り口の通る線。仮表示のスタイルで描く（FR-78）。 */
 function cutLinePrimitives(
   points: readonly WorldCoordinate[],
   closed: boolean,
@@ -248,7 +251,8 @@ function piecePreviewPrimitives(
 ): DrawPrimitive[] {
   const out: DrawPrimitive[] = [];
   let other = 0;
-  pieces.forEach(({ area, world }, i) => {
+  const areas = pieces.map(confirmedArea);
+  pieces.forEach(({ world }, i) => {
     let fill = style.inheritFill;
     if (i !== inheritIndex) {
       fill =
@@ -256,11 +260,11 @@ function piecePreviewPrimitives(
         style.inheritFill;
       other += 1;
     }
-    const shape = world === undefined ? area : { world, range: oneTurnRings(world) };
+    const shape = world === undefined ? areas[i]! : { world, range: oneTurnRings(world) };
     const drawn = targetShapePrimitive(shape, { fill, stroke: style.pieceStroke, strokeWidthPx: style.pieceStrokeWidthPx });
     if (drawn !== undefined) out.push(drawn);
   });
-  for (const s of summarizePieces(pieces.map(({ area }) => area))) {
+  for (const s of summarizePieces(areas)) {
     out.push({
       kind: 'label',
       at: toWorldPoint(s.labelPoint),
@@ -342,8 +346,9 @@ export function buildKnifePrimitives(
   // 3/4/5. 分断線のプレビュー、固定円、マーカー（描画中のみ）。
   if (state.phase === KNIFE_PHASE.DrawingCut) {
     const points = state.line.points;
+    const land = (): WorldArea => (targetShape === undefined ? [] : 'world' in targetShape ? targetShape.world : worldAreaOfPlanar(targetShape));
     out.push(
-      ...cutLinePrimitives(points, state.line.kind === KNIFE_LINE_KIND.Closed, style),
+      ...cutLinePrimitives(drawnCut(state.line, land), state.line.kind === KNIFE_LINE_KIND.Closed, style),
     );
     // 分断線を閉じたら固定円は不要になる。N-10 に従い、閉じたことが画面上で分かるように円を消して
     // 囲みを塗る。

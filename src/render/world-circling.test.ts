@@ -13,6 +13,7 @@ import {
   locateInWorldArea,
   oneTurnRings,
   ordinaryRing,
+  WHOLE_WORLD_RING,
   WORLD_RING_KIND,
   type WorldArea,
   type WorldRing,
@@ -74,6 +75,14 @@ const CASES: Record<string, Case> = {
     ],
     coast: [BAY_COAST, circleAt(70), closed(HOLE), closed([[-30, 75], [30, 75], [30, 82], [-30, 82]]), circleAt(86)],
   },
+  '世界の全部': { area: [piece(WHOLE_WORLD_RING)], coast: [] },
+  '世界の全部・経度 180 度をまたぐ海と、その中の島': {
+    area: [
+      piece(WHOLE_WORLD_RING, ordinaryRing(points([170, 58], [-170, 58], [-170, 63], [170, 63])), ordinaryRing(points([-30, -75], [30, -75], [30, -20], [-30, -20]))),
+      piece(ordinaryRing(points([-10, -60], [10, -60], [10, -40], [-10, -40]))),
+    ],
+    coast: [closed(HOLE), closed([[-30, -75], [30, -75], [30, -20], [-30, -20]]), closed([[-10, -60], [10, -60], [10, -40], [-10, -40]])],
+  },
   '南側へ広い土地': { area: [piece(circlingRing(points([0, 20]), 'south'), circlingRing(points([9, -70]), 'south'))], coast: [circleAt(20), circleAt(-70)] },
 };
 
@@ -85,8 +94,10 @@ const feature = (area: WorldArea): EvaluatedArea => ({
 });
 const primitives = (area: WorldArea, camera: Camera, lod: boolean): DrawPrimitive[] =>
   buildFeaturePrimitives([feature(area)], { camera, viewport: VIEWPORT, sizes: SIZES, thresholds: DEFAULT_LABEL_THRESHOLDS, lod });
-const coastLats = (area: WorldArea): number[] =>
-  area.flatMap(({ outer, holes }) => [outer, ...holes].flatMap((ring) => ring.points.map((p) => p.lat)));
+const coastLats = (area: WorldArea): number[] => {
+  const lats = area.flatMap(({ outer, holes }) => [outer, ...holes].flatMap((ring) => ring.points.map((p) => p.lat)));
+  return lats.length === 0 ? [0] : lats;
+};
 
 function camerasFor(area: WorldArea): Camera[] {
   const out: Camera[] = [];

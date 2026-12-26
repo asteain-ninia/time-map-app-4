@@ -317,11 +317,12 @@ describe('confirmShape — 世界を一周する形（B660）', () => {
     });
   });
 
-  it('地図の下端へ下ろしたが、下端の行に途中の点が無い輪は、極に頂点がある形として断る', () => {
+  it('地図の下端へ下ろしたが、下端の行に途中の点が無い輪も、普通の輪郭として確定する', () => {
     const r = confirmShape(withVertices(ADD_TOOL_KIND.Face, [
       [-180, -70], [-90, -70], [0, -70], [90, -70], [179.9, -70], [179.9, -90], [-180, -90],
     ]));
-    expect(r).toMatchObject({ rejection: { kind: SHAPE_REJECT.PolePoint } });
+    expect(r.status).toBe(CONFIRM_STATUS.Ok);
+    expect(r).not.toHaveProperty('draft.circlingSide');
   });
 
   it('地図の下端まで下ろし、下端の行を途中の点で戻る面は確定できる', () => {

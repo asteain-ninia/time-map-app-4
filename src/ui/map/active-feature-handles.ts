@@ -40,6 +40,7 @@ import {
   movingVertexIds,
   type DragSession,
 } from '../../domain/editing/drag-session';
+import { alignedPreview } from '../../domain/editing/align-pole-corners';
 import { ringEdgeWay, splitLongEdgesAroundAdded } from '../../domain/editing/edge-way';
 import { addVertexToLine } from '../../domain/editing/edit-ops';
 import { moveDraggedVertexSet, moveFeatureVertices, moveVertexSet } from '../../domain/editing/move';
@@ -57,7 +58,7 @@ import {
   FEATURE_HIGHLIGHT,
   classifyFeatureHighlights,
 } from '../../domain/selection';
-import { RING_KIND, type Ring } from '../../domain/ring';
+import { isWholeWorldOutline, RING_KIND, type Ring } from '../../domain/ring';
 import type { TimePoint } from '../../domain/time/time-point';
 import {
   createVertex,
@@ -241,6 +242,20 @@ function withPreviewSplits(
     : { feature: split.feature, vertices: setVertices(vertices, split.vertices) };
 }
 
+/**
+ * ドラッグ中に描画する形。頂点を動かした（足した）形に、確定で加わる変更（残った半周以上の辺の分割と、極に触れる角を
+ * そろえること）を済ませて返す。`drawn` は頂点を足した後の地物、`vertices` は動かす前の頂点表。
+ */
+function draggedShape(
+  drawn: Feature,
+  vertices: VertexStore,
+  session: DragSession,
+  pressed: PressedEdge | undefined,
+): { readonly feature: Feature; readonly vertices: VertexStore } {
+  const split = withPreviewSplits(drawn, previewVertexStore(drawn, vertices, session), session, pressed);
+  return alignedPreview(split.feature, split.vertices, vertices);
+}
+
 function committedFeature(resolution: DisplayResolution, id: FeatureId): Feature | undefined {
   return resolution.areaFeaturesById.get(id) ?? resolution.features.find((f) => f.id === id);
 }
@@ -341,6 +356,8 @@ function outlinePolylines(
     case FEATURE_KIND.Leaf: {
       for (const ring of feature.shape.rings) {
         if (ring.kind !== RING_KIND.Territory && ring.kind !== RING_KIND.Hole) continue;
+        // 世界の全部を囲む外周には、引く線が無い。
+        if (isWholeWorldOutline(ring)) continue;
         const points = resolveRing(ring.vertexIds, store);
         const around = circlingOutline(ring, points);
         if (around !== undefined) {
@@ -708,12 +725,7 @@ export function buildActiveFeatureHandlePrimitives(
     for (const neighbour of edgeAddNeighbourFeatures(resolution, session, pressed)) {
       if (neighbour.id === contextOwner) continue;
       if (!isFeatureVisibleUnderFilter(resolution, filter, neighbour.id)) continue;
-      const preview = withPreviewSplits(
-        neighbour,
-        previewVertexStore(neighbour, resolution.vertices, session),
-        session,
-        pressed,
-      );
+      const preview = draggedShape(neighbour, resolution.vertices, session, pressed);
       out.push(...buildEditPreviewPrimitives(preview.feature, preview.vertices, previewStyle));
     }
   }
@@ -752,11 +764,8 @@ export function buildFeatureMovePreviewPrimitives(
   }
   const committed = committedFeature(resolution, activeFeature);
   if (committed === undefined) return [];
-  return buildEditPreviewPrimitives(
-    committed,
-    previewVertexStore(committed, resolution.vertices, session),
-    previewStyle,
-  );
+  const preview = draggedShape(committed, resolution.vertices, session, undefined);
+  return buildEditPreviewPrimitives(preview.feature, preview.vertices, previewStyle);
 }
 
 /**
@@ -779,7 +788,10 @@ function aggregateMovePreviewPrimitives(
   const delta = dragDelta(session);
   const store = setVertices(vertices, moveVertexSet(plan.movingVertexIds, vertices, delta));
   const out: DrawPrimitive[] = [];
-  for (const leaf of plan.leaves) out.push(...buildEditPreviewPrimitives(leaf, store, previewStyle));
+  for (const leaf of plan.leaves) {
+    const preview = alignedPreview(leaf, store, vertices);
+    out.push(...buildEditPreviewPrimitives(preview.feature, preview.vertices, previewStyle));
+  }
   if (plan.fixedVertexIds.length <= fixedMarkerCap) {
     for (const id of plan.fixedVertexIds) {
       const body = getVertex(vertices, id);
@@ -962,12 +974,7 @@ function featureHandleParts(
   const { feature, vertices: previewStore } =
     live === null
       ? { feature: committed, vertices }
-      : withPreviewSplits(
-          previewFeature(committed, live, vertices, pressed),
-          previewVertexStore(committed, vertices, live),
-          live,
-          pressed,
-        );
+      : draggedShape(previewFeature(committed, live, vertices, pressed), vertices, live, pressed);
 
   // `computeHandles` は集約地物（自身に形状を持たない、FR-35）に対して `EMPTY_HANDLES` を返し、
   // 末端地物・点情報・線情報に対しては実際のハンドルを返す。

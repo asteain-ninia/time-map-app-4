@@ -802,6 +802,34 @@ describe('SidebarContent — 面積表示 (FR-20 / FR-35, bughunt review)', () =
     expect(shown / sphere).toBeLessThan(1.01);
   });
 
+  it('世界の全部の面と、下位領域の和が世界の全部になる集約地物に、同じ世界の全部の面積を表示する', () => {
+    const half = (id: string, side: 'north' | 'south', points: readonly number[], parentId?: string) => {
+      const vertices = points.map((lon) => createVertex(asVertexId(`${id}-${String(lon)}`), { lon, lat: 0 }));
+      const feature: LeafFeature = {
+        ...squareLeaf(id, id, 0, 0, 2).feature,
+        shape: createShape([createTerritoryRing(asRingId(`${id}-r`), vertices.map((v) => v.id), undefined, side)]),
+        ...(parentId === undefined ? {} : { parentId: asFeatureId(parentId) }),
+      };
+      return { feature, vertices };
+    };
+    const shownFor = (root: Parameters<typeof renderWith>[0], id: string): number => {
+      const { store, unmount } = renderWith(root);
+      act(() => { store.getState().setActiveFeature(asFeatureId(id)); });
+      const shown = Number(screen.getByTestId('area-value').textContent!.replace(/[^0-9.]/g, ''));
+      const { equatorLengthKm } = store.getState().projectSettings;
+      unmount();
+      return shown / (equatorLengthKm ** 2 / Math.PI);
+    };
+    const alone = shownFor(withLeaf(emptyProject(), half('whole', 'north', []), 1000), 'whole');
+    expect(alone).toBeGreaterThan(0.99);
+    expect(alone).toBeLessThan(1.01);
+    const agg = createAggregateFeature(asFeatureId('agg'), createBasicAttributes('世界', 1000, 1100), color);
+    let root = withLeaf(emptyProject(), half('n', 'north', [0], 'agg'), 1000);
+    root = withLeaf(root, half('s', 'south', [10], 'agg'), 1000);
+    root = applyAddProposal(root, createEditProposal(agg.id, timePointYear(1000), { feature: agg, vertices: [], sharedCandidateIds: new Map() }));
+    expect(shownFor(root, 'agg')).toBeCloseTo(alone, 6);
+  });
+
   it('shows NO 面積 row for a CHILDLESS 集約 — no fabricated 0 (集約穴)', () => {
     // A childless aggregate (or one whose only children are point / line) resolves via
     // resolveFeatureArea to status 'ok' + EMPTY_MULTI_POLYGON, so the km² kernel would

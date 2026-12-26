@@ -80,6 +80,7 @@ import { expandBBox, multiPolygonBBox, type BBox } from '../../domain/spatial/bb
 import { SpatialIndex, type IndexEntry } from '../../domain/spatial/rtree';
 import { complete, completeEquals, type CompleteTimePoint } from '../../domain/time/time-point';
 import { featuresAt, verticesAt } from '../live-lookup';
+import { continuousCorners } from '../../domain/world-ring/pole-corner';
 import { circlingWalls, type WallVertexIds } from './circling-walls';
 
 /** 近傍クエリが参照する実行中のドメインコンテキストである。フレームごとに最新の状態を読む。 */
@@ -449,16 +450,17 @@ function containmentFor(
   // 移動量全体を反映した `polygon` は、レイを走査しない主頂点の第 1 段階の constrainSlide 用に
   // 残す。呼び出し側の座標枠は個々の頂点を基準にしており、集合スライドでは主頂点の押下時の複製と
   // 確定済みの複製を区別して扱う。
+  // 親の輪が極に触れるときは、どちらの形も、確定と同じく極の頂点を隣の頂点の真上へ移してから見る。
   const committedRing = parentRing;
   const movingMask = parent.vertexIds.map((vid) => moving.has(vid));
   const regionAtScaledDelta = (offset: { lon: number; lat: number }): GeoPolygon => [
-    committedRing.map((c, i) =>
+    continuousCorners(committedRing.map((c, i) =>
       movingMask[i] === true ? { lon: c.lon + offset.lon, lat: c.lat + offset.lat } : c,
-    ),
+    )),
   ];
   return {
     featureId: feature.id,
-    polygon,
+    polygon: polygon.map(continuousCorners),
     edges,
     regionAtScaledDelta,
   };

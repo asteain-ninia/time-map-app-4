@@ -30,6 +30,8 @@ type VertexLookup = (vertexId: Ring['vertexIds'][number]) => WorldCoordinate | u
 function recordedRingAreaKm2(ring: Ring, resolve: VertexLookup, geoParams: GeoParams): number {
   const points = ring.vertexIds.map(resolve).filter((c): c is WorldCoordinate => c !== undefined);
   if (ring.circlingSide === undefined) return ringAreaKm2(points, geoParams);
+  // 頂点が 1 つも引けない輪を、世界の全部（点が 0 個の輪）と読まない。
+  if (points.length === 0 && ring.vertexIds.length > 0) return 0;
   const outer = circlingRing(points, ring.circlingSide);
   return isReadableRing(outer) ? worldAreaKm2([{ outer, holes: [] }], geoParams) : 0;
 }
