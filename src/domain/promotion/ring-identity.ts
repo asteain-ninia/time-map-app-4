@@ -17,7 +17,8 @@
 // 1 回の編集で同じ地物の年ごとの記録を組むときは、その地物がほかの年に持つ輪も渡す（{@link ringsInOrder}。B683）。
 // 削除は同じ地物の記録の間だけで反映するので、年ごとに別の id を付けると、同じ土地の輪が続いていても反映されない。
 // ほかの年の輪は、角を共有するだけで別の土地を囲むことがある（下位領域が移って、直轄領が南半分から北半分へ替わる形）。
-// その id を引き継ぐと、触っていない年の別の土地から頂点が消えるので、囲む所が重なる輪からだけ引き継ぐ。
+// その id を引き継ぐと、触っていない年の別の土地から頂点が消えるので、囲む所が重なる輪からだけ引き継ぐ。世界を一周する輪は、
+// 内側の極までを囲む所とする。
 //
 // ほかの地物の輪の id を引き継ぐのは、1 枚の面が集約地物と直轄領に分かれるときと、その逆だけ。地物が新しくできるほかの
 // とき（分割の新しい片など）には使わない。輪の id は、どこでも地物ごとに引くので、2 つの地物が同じ id の輪を持ってよい。
@@ -26,9 +27,8 @@
 import type { AnchorEntry } from '../anchor-series';
 import { FEATURE_KIND } from '../feature';
 import { planarRingSignedAreaX2 } from '../geo/planar-area';
-import { isMultiPolygonEmpty, type GeoRing } from '../geometry/index';
 import type { FeatureId, RingId, VertexId } from '../ids';
-import { isWholeWorldOutline, RING_KIND, type Shape } from '../ring';
+import { createShape, createTerritoryRing, isWholeWorldOutline, RING_KIND, type Shape } from '../ring';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
@@ -36,7 +36,7 @@ import type { Vertex } from '../vertex';
 import { vertexCoordKey } from '../vertex-weld';
 import { developedRing } from '../world-ring/world-ring';
 import type { RawRing } from './direct-domain';
-import { commonPartsInFrameOf } from './subtract-across-seam';
+import { landOfShape, landsShareLand, type Land } from './land';
 
 /** 輪の内側の広さ（地図の平面の値の 2 倍）。一周の輪は、極の線までを内側に数える。 */
 export const ringSizeX2 = ({ coords, circling }: RawRing): number =>
@@ -51,8 +51,8 @@ export interface PriorRing {
   readonly isOuter: boolean;
   /** 引いている頂点の座標の鍵。世界の全部を囲む外周なら {@link WHOLE_WORLD_KEY} だけ。 */
   readonly keys: ReadonlySet<string>;
-  /** ほかの年の輪なら、その点の並び（一周の輪は undefined）。囲む所が重なる輪だけが id を引き継ぐ。 */
-  readonly otherYear?: { readonly points: GeoRing | undefined };
+  /** ほかの年の輪なら、その輪が囲む所（読めなければ undefined）。囲む所が重なる輪だけが id を引き継ぐ。 */
+  readonly otherYear?: { readonly inside: () => Land | undefined };
   /** 先に当てる順（小さいほうが先。無ければ 0）。{@link ringsInOrder} が書く。 */
   readonly order?: number;
 }
@@ -79,9 +79,9 @@ export interface RingsAt {
 export const ringsAt = (start: TimePoint, shape: Shape, vertices: ReadonlyMap<VertexId, Vertex>): RingsAt => ({
   start,
   rings: priorRingsOf(shape, vertices).map((prior, i) => {
-    const { circlingSide, vertexIds } = shape.rings[i]!;
-    const points = circlingSide === undefined ? vertexIds.flatMap((id) => vertices.get(id)?.coordinate ?? []) : undefined;
-    return { ...prior, otherYear: { points } };
+    const { id, circlingSide, vertexIds } = shape.rings[i]!;
+    const outline = createShape([createTerritoryRing(id, vertexIds, undefined, circlingSide)]);
+    return { ...prior, otherYear: { inside: () => landOfShape(outline, { byId: vertices }) } };
   }),
 });
 
@@ -123,10 +123,13 @@ export function ringsInOrder(...groups: readonly (readonly PriorRing[])[]): read
   );
 }
 
-/** 組み直した輪が、ほかの年の輪 `points` と重なる所を囲むか。一周の輪は極を囲むので、重なるとみなす。 */
-const enclosesSameLand = (ring: RawRing, points: GeoRing | undefined): boolean =>
-  ring.circling !== undefined || points === undefined ||
-  commonPartsInFrameOf([[ring.coords]], [[points]])?.some((common) => !isMultiPolygonEmpty(common)) !== false;
+/** 組み直した輪が囲む所。一周の輪は、内側の極までを含む。 */
+const insideOf = ({ coords, circling }: RawRing): Land =>
+  circling === undefined ? { kind: 'planar', shape: [[coords]] } : { kind: 'world', shape: [{ outer: circling, holes: [] }] };
+
+/** 組み直した輪が、ほかの年の輪が囲む所 `other` と重なる所を囲むか。`other` が読めなければ、重ならないと答える。 */
+const enclosesSameLand = (ring: RawRing, other: Land | undefined): boolean =>
+  other !== undefined && landsShareLand(insideOf(ring), other);
 
 /**
  * 組み直した輪 `raws`（どれも新しい id を持つ）に、組み直す前の輪 `prior` の id を残す（このモジュールの頭の決まり）。
@@ -166,7 +169,7 @@ export function keepRingIds(raws: readonly RawRing[], prior: readonly PriorRing[
   for (const link of links) {
     const { id, otherYear } = prior[link.prior]!;
     if (kept.has(link.raw) || taken.has(id)) continue;
-    if (otherYear !== undefined && !link.same && !enclosesSameLand(raws[link.raw]!, otherYear.points)) continue;
+    if (otherYear !== undefined && !link.same && !enclosesSameLand(raws[link.raw]!, otherYear.inside())) continue;
     kept.set(link.raw, id);
     taken.add(id);
   }
