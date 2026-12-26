@@ -97,6 +97,8 @@ export const DRILL_REJECT = {
    * (B384)。目盛りの幅の切れ込みに範囲がかかる形など。別々の頂点のまま通さない（`proposal.ts` の `holeEdgeIsShared`）。
    */
   TooThin: 'too-thin',
+  /** 対象の面の輪郭がもともと自分と交わっている（ファイルにある壊れた輪。B323）。`TooThin` の原因がこれのとき。 */
+  TargetSelfIntersecting: 'target-self-intersecting',
   /** The target's shape could not be resolved (a vertex id is missing). */
   Unresolvable: 'unresolvable',
   /** 世界を一周する輪を持つ面から、この範囲をくり抜く計算ができない（技術方針 §6.27）。 */

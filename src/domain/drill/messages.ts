@@ -30,8 +30,10 @@ export const DRILL_REJECT_MESSAGE: Readonly<Record<DrillRejectKind, string>> = {
     '指定領域が末端地物の内部に収まっていません。外周境界の内側で指定してください。',
   [DRILL_REJECT.InvalidShape]:
     '穴あけ後の形状が不正になります。指定領域を変更してください。',
+  [DRILL_REJECT.TargetSelfIntersecting]:
+    '対象の末端地物の輪郭が自分自身と交わっているため、穴をあけられません。頂点ツールで交わりを直してから、もう一度穴をあけてください。',
   [DRILL_REJECT.TooThin]:
-    '面または指定領域に幅がほとんどない部分があるため、穴をあけられません。細い部分から離して指定し直してください。',
+    '末端地物または指定領域に幅がほとんどない部分があるため、穴をあけられません。細い部分から離して指定し直してください。',
   [DRILL_REJECT.Unresolvable]:
     '対象面の形状を取得できませんでした。',
   [DRILL_REJECT.WorldCircling]:

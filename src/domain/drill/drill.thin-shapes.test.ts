@@ -61,6 +61,11 @@ describe('B384: 面か範囲に幅がほとんどない部分がある穴あけ'
     expect(outcome(SQUARE, [[2, 2], [6, 2], [4, 2], [3, 5]])).toBe(DRILL_REJECT.EdgeFoldsBack);
   });
 
+  it('輪郭がもともと自分と交わる面は、細さでなく、その交わりを理由に断る', () => {
+    const face: Pt[] = [[0, 0], [20, 0], [20, 20], [10, 20], [9, 21], [10, 21], [9, 20], [0, 20]];
+    expect(outcome(face, [[3, 2], [6, 2], [5, 4]])).toBe(DRILL_REJECT.TargetSelfIntersecting);
+  });
+
   it('鋭い角でも、折り返しでなければ断らない', () => {
     expect(outcome(SQUARE, [[2, 2], [8, 2], [2, 2.00001]])).toBe('drilled');
   });
