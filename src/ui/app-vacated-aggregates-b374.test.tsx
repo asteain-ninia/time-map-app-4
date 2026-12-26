@@ -396,6 +396,16 @@ describe('歴史の錨の削除', () => {
     act(() => { fireEvent.click(policy!); });
     await app.flush();
     await app.click('conflict-apply');
+    // 国 N が無くなるのは残す地物の選び方で決まるので、重なりの解決の画面が記録する前に言う（B576）。
+    if (keep === 'A') {
+      expect(rootOf(app)).toBe(before);
+      expect(app.text('conflict-vanish')).toContain(
+        extra === 'domain'
+          ? PROPERTY_STRINGS.endHereImpactCascadedRecordKept('国 N')
+          : PROPERTY_STRINGS.endHereImpactCascadedWhole('国 N'),
+      );
+      await app.click('conflict-vanish-confirm');
+    }
     await waitFor(() => expect(app.has('conflict-dialog')).toBe(false));
     const after = rootOf(app);
     const status = app.text('statusbar-result');
