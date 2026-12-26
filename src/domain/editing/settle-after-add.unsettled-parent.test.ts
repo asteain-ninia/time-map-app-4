@@ -50,27 +50,23 @@ const hist = (id: string, records: readonly Rec[]): FeatureHistory => ({
 
 describe('描いた年に国を作り替えられなくても、後の年の国の下位領域に、描いた州が入る', () => {
   it('1100 年に州 C を描く。国 P は 1100 年には 1 枚の面のまま、1300 年からの一覧には C が載る', () => {
-    // P は三角。1300 年からは州 D と E（P を縦に分けた 2 つ）を束ねる。C は P の斜めの辺に外から接し、目盛りに丸めた角が
-    // 辺の線にちょうど乗らないので、1100 年の P の直轄領は組み立てられない。
+    // 1300 年からの P は州 D と E を束ねる。それより前の P は、輪郭の頂点の 1 つが記録に無い壊れた形なので、
+    // 1100 年の P の直轄領は組み立てられない。
     const P = asFeatureId('P');
     const C = asFeatureId('C');
+    const broken = area(1000, 'P', [['lost', 0, 0], ['p1', 7, 0], ['p2', 0, 3]], undefined, 1300);
     const root = {
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
       histories: [
         hist('P', [
-          area(1000, 'P', [['p0', 0, 0], ['p1', 7, 0], ['p2', 0, 3]], undefined, 1300),
+          { ...broken, vertices: broken.vertices.slice(1) },
           { start: 1300, feature: createAggregateFeature(P, attrs('P'), COLOR), vertices: [] },
         ]),
         hist('D', [area(1300, 'D', [['p0', 0, 0], ['d1', 2, 0], ['p2', 0, 3]], 'P')]),
         hist('E', [area(1300, 'E', [['d1', 2, 0], ['p1', 7, 0], ['p2', 0, 3]], 'P')]),
         hist('C', [
-          area(
-            1100,
-            'C',
-            [['c0', 6.8372093, 0.0697674], ['c1', 9.8372093, 3.0697674], ['c2', 8.6472093, 3.5797674], ['c3', 5.6472093, 0.5797674]],
-            'P',
-          ),
+          area(1100, 'C', [['c0', 6, -1], ['c1', 9, -1], ['c2', 9, 1], ['c3', 6, 1]], 'P'),
         ]),
       ],
     };

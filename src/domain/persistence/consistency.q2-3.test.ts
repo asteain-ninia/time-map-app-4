@@ -306,9 +306,9 @@ describe('保存の前の確認は、下位領域を持つ末端地物も聞く�
   });
 
   it('直轄領を作れない形なら、読み込みの修復の既定と同じく「そのまま残します」と言う', () => {
-    // 州 C は国 P の斜めの辺に外から接する。目盛りに丸めた C の角は辺の線にちょうど乗らず、直轄領を組み立てられない。
+    // 州 C は国 P の斜めの辺のすぐ外にあり、辺から目盛り 2〜3 つぶん離れている。直轄領を組み立てられない。
     const p = area('P', [[0, 0], [7, 0], [0, 3]]);
-    const c = area('C', [[6.8372093, 0.0697674], [9.8372093, 3.0697674], [8.6472093, 3.5797674], [5.6472093, 0.5797674]], { parentId: asFeatureId('P') });
+    const c = area('C', [[6.8372093, 0.0697676], [9.8372093, 3.0697676], [8.6472094, 3.5797677], [5.6472094, 0.5797677]], { parentId: asFeatureId('P') });
     const root = project([history('P', [[1100, null, p.feature, p.vertices]]), history('C', [[1100, null, c.feature, c.vertices]])]);
     const inc = checkConsistency(root, calendar).inconsistencies.find((i) => i.detail === 'leaf-with-children')!;
     expect(repairOptionsInContext(inc, root, calendar).options[0]?.id).toBe(REPAIR_OPTION.KeepLeafWithChildren);

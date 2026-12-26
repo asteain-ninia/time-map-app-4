@@ -25,7 +25,7 @@ import { timePointYear, timePointYearMonth, type TimePoint } from './time/time-p
 
 const CAL = getCalendar('gregorian');
 
-/** 書いた系列の全部を並べ直す書き方（短い系列と、壊れた系列が通る道と同じ決まり）。 */
+/** 書いた系列の全部を並べ直す書き方（壊れた系列が通る道と同じ決まり）。 */
 function editByNormalizing(series: AnchorSeries, at: TimePoint, make: (r: Resolution) => ReturnType<typeof makeAnchor>): AnchorSeries {
   const existing = series.entries.map((e) => compare(e.start, at, CAL) === 0).lastIndexOf(true);
   const target = series.entries[existing];
@@ -78,7 +78,29 @@ const editsArb = fc.array(
   { minLength: 1, maxLength: 12 },
 );
 
-describe('applyPastEdit の長い系列の書き方', () => {
+describe('applyPastEdit の系列の書き方', () => {
+  it('錨 10 本の正常な系列を並べ直さずに更新し、並びの判定を持ち越さない', () => {
+    let reads = 0;
+    const entries = Array.from({ length: 10 }, (_, i) => {
+      const entry = createAnchorEntry(makeAnchor(i), timePointYear(i * 2));
+      return { ...entry, get start() { reads += 1; return entry.start; } };
+    });
+    const edit = (year: number) => {
+      const at = timePointYear(year);
+      const make = () => makeAnchor(15);
+      reads = 0;
+      const actual = applyPastEdit({ entries }, at, make, CAL);
+      const work = reads;
+      expect(actual).toEqual(editByNormalizing({ entries }, at, make));
+      expect(Object.isFrozen(actual.entries)).toBe(false);
+      return work;
+    };
+    expect(edit(0)).toBeLessThan(2 * entries.length);
+    expect(edit(5)).toBeLessThan(2 * entries.length);
+    entries.reverse();
+    edit(4);
+  });
+
   it('系列の全部を並べ直した結果と同じで、触らない錨は同じ物のまま、渡した系列は変わらない', () => {
     let fast = 0;
     let slow = 0;

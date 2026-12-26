@@ -68,7 +68,7 @@ export function directDomainIntervalsIn(
     if (end !== null && compare(entry.start, end, calendar) >= 0) return;
     out.push({ start: entry.start, end });
   });
-  return mergeIntervals(out, calendar);
+  return out.length === 0 ? out : mergeIntervals(out, calendar);
 }
 
 /**
@@ -157,8 +157,33 @@ export function cutDirectDomainsOf(
   intervals: readonly TimeInterval[],
   calendar: Calendar,
 ): readonly FeatureHistory[] {
+  return cutMarkedDomains(histories, parentId, calendar, () => intervals);
+}
+
+/**
+ * `parentId` の直轄領として居る系列ごとに、`select` が選んだ区間を切る（`only` を渡すと、その地物だけ）。系列は並びを 1 度だけ
+ * 見て読む（5,000 件で、地物ごとに並びの頭から探し直すと 0.1 秒を超える。B177）。同じ持ち主の系列が 2 本ある壊れた記録では、
+ * 2 本目の番にも、切った後の並びにある先の系列を見る（{@link cutDirectDomainWithin} が切る系列と同じ）。
+ */
+function cutMarkedDomains(
+  histories: readonly FeatureHistory[],
+  parentId: FeatureId,
+  calendar: Calendar,
+  select: (marked: readonly TimeInterval[], id: FeatureId, current: readonly FeatureHistory[]) => readonly TimeInterval[],
+  only?: FeatureId,
+): readonly FeatureHistory[] {
   let out = histories;
-  for (const { featureId: id } of histories) if (id !== parentId) out = cutDirectDomainWithin(out, id, parentId, intervals, calendar);
+  const seen = new Set<FeatureId>();
+  for (const { featureId: id, series } of histories) {
+    if (id === parentId || (only !== undefined && id !== only)) continue;
+    const marked = seen.has(id)
+      ? directDomainIntervalsOf(out, id, parentId, calendar)
+      : directDomainIntervalsIn(series, id, parentId, calendar);
+    seen.add(id);
+    if (marked.length === 0) continue;
+    const cuts = select(marked, id, out);
+    if (cuts.length > 0) out = cutDirectDomainWithin(out, id, parentId, cuts, calendar);
+  }
   return out;
 }
 
@@ -175,20 +200,18 @@ export function cutDormantDirectDomainRecords(
   calendar: Calendar,
   only?: FeatureId,
 ): readonly FeatureHistory[] {
-  const live = directDomainYearsOf(existenceIndexOf(before, calendar), parentId);
-  let out = after;
-  for (const { featureId: id } of after) {
-    if (id === parentId || (only !== undefined && id !== only)) continue;
-    const marked = directDomainIntervalsOf(out, id, parentId, calendar);
+  let years: readonly TimeInterval[] | undefined;
+  return cutMarkedDomains(after, parentId, calendar, (marked, id, out) => {
+    const live = years ??= directDomainYearsOf(existenceIndexOf(before, calendar), parentId);
     const dormant = subtractIntervals(marked, live, calendar);
+    if (dormant.length === 0) return [];
     // 居た年の記録が、先にほかの上位領域へ付け替わっていることがあるので、前の記録でも見る。
-    const existsElsewhere = (): boolean =>
+    const existsElsewhere =
       intersectIntervals(marked, live, calendar).length > 0 ||
       subtractIntervals(featurePresence(out, id, calendar), dormant, calendar).length > 0 ||
       existenceIntervals(existenceIndexOf(before, calendar), id).length > 0;
-    if (dormant.length > 0 && existsElsewhere()) out = cutDirectDomainWithin(out, id, parentId, dormant, calendar);
-  }
-  return out;
+    return existsElsewhere ? dormant : [];
+  }, only);
 }
 
 /**

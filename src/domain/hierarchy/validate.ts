@@ -25,7 +25,7 @@
 
 import type { Feature } from '../feature';
 import { commonLonFrame, placeInLonFrame } from '../geo/index';
-import { isOk, union } from '../geometry/boolean-ops';
+import { isOk, settledUnion } from '../geometry/boolean-ops';
 import type { GeoMultiPolygon } from '../geometry/types';
 import type { FeatureId } from '../ids';
 import type { VertexStore } from '../vertex';
@@ -574,7 +574,7 @@ function resolveChildAreas(
 }
 
 function unionInFrame(a: GeoMultiPolygon, b: GeoMultiPolygon): GeoMultiPolygon | undefined {
-  const merged = union(a, b);
+  const merged = settledUnion(a, b);
   return isOk(merged) ? merged.result : undefined;
 }
 
