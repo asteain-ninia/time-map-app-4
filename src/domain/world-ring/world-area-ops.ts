@@ -25,7 +25,7 @@ import { RING_CONTAINMENT } from '../geometry/ring-relation';
 import type { GeoMultiPolygon, GeoRing } from '../geometry/types';
 import { parentsByContainment } from '../promotion/direct-domain';
 import { POLE_SIDE } from '../ring';
-import { alongMeridian, cornersAreReadable, isPole, mergedPoleCorners } from './pole-corner';
+import { alongMeridian, isPole } from './pole-corner';
 import {
   circlingCourse,
   circlingRing,
@@ -48,8 +48,6 @@ export const WORLD_AREA_FAILURE = {
   Calculation: 'calculation',
   /** 結果に、土地を外から囲む輪郭が無い（世界の全部が土地か、海が普通の穴だけの形）。 */
   NoOuterRing: 'no-outer-ring',
-  /** 両方の極に角を持つ半周以上の形。点の並びだけでは、内側がどちらか決まらない（./pole-corner）。 */
-  BothPoleCorners: 'both-pole-corners',
   /** 渡された輪か線が読めない（一周の輪が一周しない、ちょうど 180 度の辺でどちら回りか決まらない、など）。 */
   Unreadable: 'unreadable',
   /** 線が面を 2 つ以上に分けない（分割だけ）。 */
@@ -228,7 +226,6 @@ function courseOf(edges: readonly Edge[]): Course | undefined {
   const first = ordered[0]!.from;
   let lon = first.lon;
   const cells: Cell[] = [];
-  const sweeps: number[] = [];
   ordered.forEach(({ from, to }, i) => {
     cells.push({ lon, lat: from.lat });
     lon += to.lon - from.lon;
@@ -236,15 +233,8 @@ function courseOf(edges: readonly Edge[]): Course | undefined {
     // 極に着いた。次に出る経度まで、土地の側の極の線に沿って進む。最初の極へ戻る分は輪を閉じる辺が受け持つ。
     cells.push({ lon, lat: to.lat });
     const next = ordered[i + 1]?.from.lon;
-    if (next === undefined) {
-      sweeps.push(first.lon - lon);
-      return;
-    }
-    const step = to.lat > 0 ? -modTurn(lon - next) : modTurn(next - lon);
-    sweeps.push(step);
-    lon += step;
+    if (next !== undefined) lon += to.lat > 0 ? -modTurn(lon - next) : modTurn(next - lon);
   });
-  if (!cornersAreReadable(sweeps)) throw new Unwritable(WORLD_AREA_FAILURE.BothPoleCorners);
   if (poleAt < 0 && advance !== 0) {
     // 1 周ちょうどの列。終わりの点も含める。
     cells.push({ lon, lat: first.lat });
@@ -272,9 +262,11 @@ function circlingLoop({ points, turns }: Course, stored: Stored): Loop {
 
 function ordinaryLoop({ points }: Course, stored: Stored): Loop {
   const bounds = signedArea(points.map(cellOf)) > 0;
-  const written = mergedPoleCorners(fillLongEdges(points, true)).map(stored);
+  // 極に触れる角は、両隣の経線の上の極の点に開いたまま書く（./pole-corner のそろった並び）。
+  const written = fillLongEdges(points, true).map((p) => (isPole(p) ? storedCoordinate(p) : stored(p)));
   // 1 目盛りしか離れていない 2 本の長い辺は、割る点が同じ目盛りへ丸まる。同じ頂点を 2 度参照する輪は書けない。
-  if (new Set(written.map(pointKey)).size < written.length) throw new Unwritable(WORLD_AREA_FAILURE.Calculation);
+  const coast = written.filter((p) => !isPole(p));
+  if (new Set(coast.map(pointKey)).size < coast.length) throw new Unwritable(WORLD_AREA_FAILURE.Calculation);
   return { ring: ordinaryRing(written), bounds };
 }
 

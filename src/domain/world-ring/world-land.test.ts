@@ -12,6 +12,7 @@ import {
   withoutPassingPoints,
   worldLandWithinRoundingOf,
   worldOverlap,
+  worldOverlapDeg2,
 } from './world-land';
 import { circlingRing, ordinaryRing, type WorldArea, type WorldRing } from './world-ring';
 
@@ -41,6 +42,25 @@ describe('重なり', () => {
     const unreadable = land(circlingRing(points([0, 60], [0, 70]), 'north'));
     expect(worldOverlap(unreadable, box(0, 0, 30, 30))).toBeUndefined();
     expect(worldOverlap(box(0, 0, 30, 30), unreadable)).toBeUndefined();
+  });
+});
+
+describe('両方の極に触れる面', () => {
+  /** 経度 `west` から東回りに `width` 度の、北極から南極までの土地。極の線には 90 度以下の間隔で点を並べる。 */
+  const lune = (west: number, width: number): WorldArea => {
+    const steps = Math.ceil(width / 90);
+    const along = (lat: number, k: number): Pair => [((west + (width * k) / steps + 540) % 360) - 180, lat];
+    const row = Array.from({ length: steps + 1 }, (_, k) => k);
+    return land(ordinaryRing(points(
+      ...row.map((k) => along(-90, k)), [along(0, steps)[0], 0],
+      ...[...row].reverse().map((k) => along(90, k)), [along(0, 0)[0], 0],
+    )));
+  };
+
+  it.each([160, 180, 200, 340])('幅 %i 度の面は、並びの示す側の土地と重なる', (width) => {
+    const cap = land(circlingRing(points([0, 40], [120, 40], [-120, 40]), 'north'));
+    expect(worldOverlapDeg2(lune(-100, width), cap)).toBeCloseTo(width * 50, 6);
+    expect(worldOverlapDeg2(cap, lune(-100, width))).toBeCloseTo(width * 50, 6);
   });
 });
 

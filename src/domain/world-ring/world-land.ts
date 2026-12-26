@@ -16,7 +16,7 @@ import { areasMatchWithinRounding, isRoundingSliver, netLonLatArea } from '../pr
 import type { Shape } from '../ring';
 import { createVertexStore, type Vertex } from '../vertex';
 import { vertexCoordKey } from '../vertex-weld';
-import { cornersFollowMeridians, isPole } from './pole-corner';
+import { alignedCorners, isPole } from './pole-corner';
 import { resolveWorldArea } from './recorded-shape';
 import { combineWorldAreas, normalizedWorldArea } from './world-area-ops';
 import {
@@ -39,7 +39,7 @@ const ringsOf = (area: WorldArea) => area.flatMap(({ outer, holes }) => [outer, 
  */
 export function isCalculable(area: WorldArea): boolean {
   return ringsOf(area).every(
-    (ring) => isReadableRing(ring) && (ring.kind === WORLD_RING_KIND.Circling || cornersFollowMeridians(ring.points)),
+    (ring) => isReadableRing(ring) && (ring.kind === WORLD_RING_KIND.Circling || alignedCorners(ring.points) === ring.points),
   );
 }
 
