@@ -35,6 +35,7 @@ import {
   seamContinuousShape,
   terminalShapeOf,
   type OverlapPair,
+  type OverlapProgress,
   type OverlapRecall,
 } from '../domain/spatial/index';
 import { isRoundingSliver } from '../domain/promotion/subtract-across-seam';
@@ -390,12 +391,15 @@ export function introducedOverlapsDetector(committedCache: TerminalShapeCache): 
   };
 }
 
-/** 名前の無い区切りの列を、進みの段 `progress` の列として進める。 */
-function* reportEach<T>(steps: Generator<void, T, void>, progress: ProcessProgress): ProcessSteps<T> {
+/** 重なりの計算の区切りの列を、進みの段 `progress` に、調べている組の番号を足した列として進める。 */
+function* reportEach<T>(
+  steps: Generator<OverlapProgress, T, void>,
+  progress: Extract<ProcessProgress, { readonly stage: 'detect' }>,
+): ProcessSteps<T> {
   for (;;) {
     const step = steps.next();
     if (step.done === true) return step.value;
-    yield progress;
+    yield { ...progress, pairs: step.value };
   }
 }
 
@@ -436,7 +440,7 @@ function* overlapsAtSlice(
   involved: ReadonlySet<FeatureId>,
   previous: SliceOverlaps | undefined,
   recall: OverlapRecall,
-): Generator<void, SliceOverlaps, void> {
+): Generator<OverlapProgress, SliceOverlaps, void> {
   const shapes = new Map(terminals.map((t) => [t.id, t.shape]));
   const changed = new Set<FeatureId>();
   if (previous !== undefined) {

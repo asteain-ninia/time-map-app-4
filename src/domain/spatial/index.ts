@@ -26,6 +26,7 @@ export {
   createOverlapRecall,
   detectTerminalOverlaps,
   detectTerminalOverlapSteps,
+  type OverlapProgress,
   detectTerminalOverlapsNaive,
   seamContinuousShape,
 } from './overlap';

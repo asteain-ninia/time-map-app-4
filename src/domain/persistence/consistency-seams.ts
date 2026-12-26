@@ -26,7 +26,7 @@
 
 import type { AnchorEntry } from '../anchor-series';
 import { resolveAt } from '../anchor-series';
-import { finishProcessSteps } from '../consistency/orchestrator';
+import { finishProcessSteps } from '../finish-steps';
 import type { WorldCoordinate } from '../coordinate';
 import { FEATURE_KIND, visibleFeatureName, type Feature } from '../feature';
 import { anchorLonToRef, normalizeCoordinate } from '../geo/seam';

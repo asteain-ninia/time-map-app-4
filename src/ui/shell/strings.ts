@@ -805,7 +805,9 @@ export const PROCESS_PROGRESS_STRINGS = {
   compare: '確定済みの重なりと比較しています',
   overlaps: '重なりを確認しています',
   detect: (action: string): string => `${action}…`,
-  slice: (action: string, current: number, total: number): string => `${action}（断面 ${current}/${total}）…`,
+  /** `pairs` は、その断面で重なりを調べる地物の組の番号と数。 */
+  slice: (action: string, current: number, total: number, pairs?: { readonly current: number; readonly total: number }): string =>
+    `${action}（断面 ${current}/${total}${pairs === undefined ? '' : `、${pairs.current}/${pairs.total}組`}）…`,
   trim: (round: number, current: number, total: number): string => `重なりを解消しています（${round}巡目 ${current}/${total}件）…`,
   finalCheck: '確定する形の整合性を確認しています…',
   command: '記録の準備をしています…',
