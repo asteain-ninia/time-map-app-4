@@ -12,7 +12,7 @@ import { createShape, createTerritoryRing } from '../src/domain/ring';
 import { createVertex } from '../src/domain/vertex';
 import { buildTmap } from '../src/shell/io/tmap';
 import { buildEmptyProject } from '../src/ui/file-ops/save-context';
-import { armVertexTool, committedVertices, jumpToYear, launchApp, leaveViewMode, loadProject, worldToClient } from './helpers';
+import { armVertexTool, committedVertices, jumpToYear, launchApp, leaveViewMode, loadProject, openDepthOptions, worldToClient } from './helpers';
 
 type Corner = readonly [string, number, number];
 const WEST: Corner = ['v0/0', 0, 0], EAST: Corner = ['v40/0', 40, 0];
@@ -58,7 +58,10 @@ test('B739: 両年の切り口を同じ頂点にして、その角を動かす�
   try {
     expect(await loadProject(page, writeMaterial())).toBe('loaded');
     await jumpToYear(page, 1200); await leaveViewMode(page);
+    await openDepthOptions(page);
     await page.getByTestId('global-depth-slider').fill('1');
+    await page.keyboard.press('Escape');
+    await page.getByTestId('ledger-expand-K').click();
     await page.getByTestId('feature-list-item-' + DD).click();
     await expect(page.getByTestId('app-active-feature')).toHaveText(DD);
     await armVertexTool(page);
