@@ -306,6 +306,7 @@ import { useOutlineEdit } from './property/useOutlineEdit';
 import { useEndHere } from './property/useEndHere';
 import { useContextMenuActions } from './useContextMenuActions';
 import { useEditHistory, useUndoRedoCommands } from './state/useEditHistory';
+import { createDraftVanishGuard } from './property/draft-vanish-guard';
 import { useViewCommands } from './shell/useViewCommands';
 import { setShellLocked } from './shell/useShell';
 import { useFocusCamera } from './map/useFocusCamera';
@@ -1777,7 +1778,22 @@ export function App(): JSX.Element {
     }));
   };
 
+  const askBeforeDraftOwnerVanishes = useMemo(
+    () => createDraftVanishGuard({ store, propertyDraftStatus, statusMessageStore, calendar }),
+    [store, propertyDraftStatus, statusMessageStore, calendar],
+  );
+  /** 結合・所属変更の確定を、入力している地物が居なくなるなら記録の前に止める（B655）。 */
+  const askBeforeToolCommit = useCallback(
+    (result: ProcessResult<DomainRoot>, commit: () => void): boolean =>
+      result.status === PROCESS_STATUS.Committed && askBeforeDraftOwnerVanishes(result.state, () => {
+        const before = store.getState().domain;
+        commit();
+        return store.getState().domain !== before;
+      }),
+    [store, askBeforeDraftOwnerVanishes],
+  );
   useUndoRedoCommands({
+    askBeforeDraftOwnerVanishes,
     historyRef,
     lastCommittedDomainRef,
     store,
@@ -2781,6 +2797,7 @@ export function App(): JSX.Element {
     recordCommit,
     undoFrameLabelsRef,
     statusMessageStoreRef,
+    askBeforeDraftOwnerVanishes,
   });
 
   const { detailPanels, setDetailPanels, onOpenDetail, detailFeatureLookup } = useDetailPanels(store);
@@ -3313,6 +3330,7 @@ export function App(): JSX.Element {
               mapCameraInput={mapCameraInput}
               optionBar={optionBarStore}
               onCommitted={onMergeCommitted}
+              askBeforeCommit={askBeforeToolCommit}
               onConflicts={onMergeConflicts}
               onDrawingChange={setMergeDrawing}
               onModalChange={toolModalChange('merge')}
@@ -3344,6 +3362,7 @@ export function App(): JSX.Element {
               mapCameraInput={mapCameraInput}
               optionBar={optionBarStore}
               onCommitted={onReparentCommitted}
+              askBeforeCommit={askBeforeToolCommit}
               onConflicts={onReparentConflicts}
               onDrawingChange={setReparentDrawing}
               onModalChange={toolModalChange('reparent')}

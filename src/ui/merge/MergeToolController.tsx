@@ -159,6 +159,8 @@ export interface MergeToolControllerProps<S> {
   readonly optionBar?: OptionBarStore | undefined;
   /** Host commit handler (教訓 5.11): swap state + re-resolve selection to the result. */
   readonly onCommitted?: ((result: ProcessResult<S>, snapshot: MergeProposal) => void) | undefined;
+  /** 記録する前に確認が要るなら、確認を出して真を返す（{@link useMergeTool}）。 */
+  readonly askBeforeCommit?: ((result: ProcessResult<S>, commit: () => void) => boolean) | undefined;
   /** Host conflict handler (FR-62): open the conflict-resolution flow. */
   readonly onConflicts?:
     | ((result: ProcessResult<S>, proposal: EditProposal<MergeProposal>, resume: () => void) => void)
@@ -251,6 +253,7 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
     startProcess,
     onCommitted,
     onCancelled: releaseToolOnCancel,
+    ...(props.askBeforeCommit ? { askBeforeCommit: props.askBeforeCommit } : {}),
     ...(onConflicts ? { onConflicts } : {}),
   });
 

@@ -49,6 +49,7 @@ import { type CommandRefusal, COMMAND_REFUSAL, COMMAND_ID, type CommandRegistry 
 import { canEdit } from '../shell/permissions';
 import { compare as compareTimePoints } from '../../domain/time/normalized';
 import { deferredIntentStillCurrent } from '../shell/deferred-intent';
+import { vanishesAt } from './draft-vanish-guard';
 import { activeHeldDrawingTarget, type HeldDrawingTarget } from '../shell/draft-selection';
 import { rejectionOfThrow } from '../rejection-of-throw';
 import { EditRefusedError } from './edit-refusal';
@@ -577,9 +578,8 @@ function refusingOnThrow<T>(onRefused: IntervalCommitHandlers['onRefused'], run:
 
 /** 歴史の錨を消すと、入力している地物 `owner` が、見ている年 `at` に存在しなくなるか（戻る先が無くなる）。 */
 function deleteLosesDraft(root: DomainRoot, intent: ImmediateIntervalIntent, owner: FeatureId, at: TimePoint): boolean {
-  if (featureByIdAt(root, at, owner) === undefined) return false;
   const preview = previewAnchorIntervalForRoot(root, intent);
-  return preview.ok && featureByIdAt(preview.finalState, at, owner) === undefined;
+  return preview.ok && vanishesAt(root, preview.finalState, owner, at);
 }
 
 export function useAnchorIntervalDispatch({

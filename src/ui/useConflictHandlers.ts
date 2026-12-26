@@ -26,6 +26,7 @@ import { timePointKey } from '../domain/anchor-id';
 import type { FeatureId, VertexId } from '../domain/ids';
 import type { DomainRoot } from './consistency-context';
 import type { RecordAddCommit, RecordCommit } from './commit-ports';
+import type { AskBeforeDraftOwnerVanishes } from './property/draft-vanish-guard';
 import { createSessionStore } from './state/store';
 import type { History } from '../domain/command/history';
 import type { UndoFrameLabels } from './state/undo-frame-label';
@@ -229,6 +230,7 @@ export interface ConflictHandlersDeps {
   readonly recordCommit: RecordCommit;
   readonly undoFrameLabelsRef: MutableRefObject<UndoFrameLabels<DomainRoot>>;
   readonly statusMessageStoreRef: MutableRefObject<StatusMessageStore | null>;
+  readonly askBeforeDraftOwnerVanishes: AskBeforeDraftOwnerVanishes;
 }
 
 export interface ConflictHandlers {
@@ -286,6 +288,7 @@ export function useConflictHandlers({
   recordCommit,
   undoFrameLabelsRef,
   statusMessageStoreRef,
+  askBeforeDraftOwnerVanishes,
 }: ConflictHandlersDeps): ConflictHandlers {
   // Re-arm the active tool after a paused-conflict modal closes, discarding any
   // transient tool draft (教訓 5.2 全経路で破棄) WHILE retaining the committed
@@ -523,7 +526,7 @@ export function useConflictHandlers({
     else if (conflictState?.pausedTool === true) reArmActiveTool();
   }, [reArmActiveTool, announceUnperformedRequest, conflictState]);
 
-  const onConflictCommitted = useCallback(
+  const recordResolved = useCallback(
     (result: ProcessResult<DomainRoot>, answered: readonly Conflict[]) => {
       // 削った結果が元の記録と同じなら、元に戻すの 1 回として積まない（B519）。どの操作の［適用］もここを通る。
       if (result.status === PROCESS_STATUS.Committed && sameRecords(store.getState().domain, result.state, false)) {
@@ -605,6 +608,27 @@ export function useConflictHandlers({
       if (conflictState?.pausedTool === true) reArmActiveTool();
     },
     [recordCommit, recordAddCommit, reArmActiveTool, announceUnperformedRequest, closeWithoutRecording, conflictState, store],
+  );
+
+  const onConflictCommitted = useCallback(
+    (result: ProcessResult<DomainRoot>, answered: readonly Conflict[]) => {
+      // 結合・所属変更で、入力している地物が居なくなるなら、直接の確定と同じく記録する前に聞く（B655）。先に確定を
+      // 押す前へ戻しておき、確定すると答えたときだけ記録するので、答えが［元の場所に戻る］なら対象も残る。
+      if (result.status === PROCESS_STATUS.Committed &&
+          (conflictState?.mergedAwayIds !== undefined || conflictState?.movedIds !== undefined)) {
+        const before = store.getState().domain;
+        const commit = (): boolean => {
+          recordResolved(result, answered);
+          return store.getState().domain !== before;
+        };
+        if (askBeforeDraftOwnerVanishes(result.state, commit)) {
+          closeWithoutRecording('cancelled');
+          return;
+        }
+      }
+      recordResolved(result, answered);
+    },
+    [recordResolved, closeWithoutRecording, askBeforeDraftOwnerVanishes, conflictState, store],
   );
 
   const onConflictCancel = useCallback(() => { closeWithoutRecording('cancelled'); }, [closeWithoutRecording]);
