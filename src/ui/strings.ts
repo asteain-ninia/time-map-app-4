@@ -21,10 +21,7 @@ export const RING_HIERARCHY_GATE_STRINGS = {
   /** 世界を一周する輪が一周しなくなる移動。 */
   refusedMoveNotCircling: (phrase: string, where: string): string =>
     `${phrase}ため、変更を確定しませんでした${where}。世界を一周する形のまま移動してください。`,
-  /** 世界を一周する輪を持つ面との重なりができる移動。 */
-  refusedMoveOverlap: (phrase: string, where: string): string =>
-    `${phrase}ため、変更を確定しませんでした${where}。重ならない位置まで移動してください。`,
-  /** 位置を変えても確定できない移動（直轄領を計算できない形）。次にできることを言わない。 */
+  /** 位置を変えても確定できるとは限らない移動（重なりか直轄領を計算できない形）。次にできることを言わない。 */
   refusedMoveAnywhere: (phrase: string, where: string): string =>
     `${phrase}ため、変更を確定しませんでした${where}。`,
   refusedLineMove: (phrase: string, where: string): string =>
@@ -70,7 +67,7 @@ export const RING_BREAK_PHRASE_TEXT = {
   // 画面の操作でこの形になるのは、東の端と西の端が同じ位置で重なる面から直轄領を作るとき（B665）。
   vertexRevisit: '面の東の端と西の端が同じ位置で重なるなどして、輪郭が同じ頂点を 2 回通る',
   notCircling: '世界を一周する輪郭が、世界を一周しなくなる',
-  circlingOverlap: '世界を一周する輪郭を持つ面情報と重なる',
+  circlingOverlap: '世界を一周する輪郭を持つ面情報との重なりを計算できない',
   circlingDirectDomain: '世界を一周する輪郭を持つ面情報が関わり、直轄領を計算できない',
 } as const;
 

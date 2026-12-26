@@ -16,8 +16,18 @@
 import type { FeatureId } from '../../domain/ids';
 import type { GeoMultiPolygon } from '../../domain/geometry/types';
 import { alignMultiPolygon } from '../../domain/geo/seam';
+import { BOOLEAN_OP } from '../../domain/geometry/boolean-ops';
 import { subtractAcrossSeam } from '../../domain/promotion/subtract-across-seam';
-import { boundsOfAreaParts, coverWorldBounds } from '../map/circular-bounds';
+import { combineWorldAreas } from '../../domain/world-ring/world-area-ops';
+import { subtractWorldLand, worldAreaOfPlanar } from '../../domain/world-ring/world-land';
+import {
+  circlingLabelPoint,
+  oneTurnRings,
+  worldAreaDeg2,
+  WORLD_RING_KIND,
+  type WorldArea,
+} from '../../domain/world-ring/world-ring';
+import { boundsOfAreaParts, boundsOfWorldParts, coverWorldBounds } from '../map/circular-bounds';
 import type { Conflict } from '../../domain/consistency/index';
 import type { Camera, Viewport } from '../../render/camera';
 import type { DrawPrimitive } from '../../render/map-renderer';
@@ -47,9 +57,20 @@ import {
 export interface ConflictShapes {
   readonly aFeatureId: FeatureId;
   readonly aShape: GeoMultiPolygon;
+  /** 世界を一周する輪を持つ面なら、その土地。描くのも引くのもこちらを使い、`aShape` は輪を 1 周分だけ開いた範囲。 */
+  readonly aWorld?: WorldArea;
   readonly bFeatureId: FeatureId;
   readonly bShape: GeoMultiPolygon;
+  readonly bWorld?: WorldArea;
 }
+
+/** 下見に描く土地 1 つ。 */
+interface PreviewFace {
+  readonly shape: GeoMultiPolygon;
+  readonly world?: WorldArea | undefined;
+}
+const worldFace = (world: WorldArea): PreviewFace => ({ shape: oneTurnRings(world), world });
+const worldOf = ({ shape, world }: PreviewFace): WorldArea => world ?? worldAreaOfPlanar(shape);
 
 // --- preview colour roles (描き分け, FR-63 / 教訓 5.30 過剰共有の戒め) --------
 //
@@ -119,8 +140,11 @@ export function conflictBounds(
   shapes: ConflictShapes,
   overlap: GeoMultiPolygon,
 ): WorldRect {
-  return continuousConflictBounds(continuousPreviewShape(shapes.aShape), continuousPreviewShape(shapes.bShape), overlap);
+  return facesBounds([continuousFace(shapes.aShape, shapes.aWorld), continuousFace(shapes.bShape, shapes.bWorld), { shape: overlap }]);
 }
+
+const continuousFace = (shape: GeoMultiPolygon, world: WorldArea | undefined): PreviewFace =>
+  world === undefined ? { shape: continuousPreviewShape(shape) } : { shape, world };
 
 /**
  * 通常の解決は連続した末端形状を渡すが、読み込みの修復は記録の経度をそのまま渡す。
@@ -131,8 +155,8 @@ function continuousPreviewShape(shape: GeoMultiPolygon): GeoMultiPolygon {
   return shape.map((piece) => alignMultiPolygon([piece])[0]!);
 }
 
-function continuousConflictBounds(a: GeoMultiPolygon, b: GeoMultiPolygon, overlap: GeoMultiPolygon): WorldRect {
-  return coverWorldBounds([...boundsOfAreaParts(a), ...boundsOfAreaParts(b), ...boundsOfAreaParts(overlap)])
+function facesBounds(faces: readonly PreviewFace[]): WorldRect {
+  return coverWorldBounds(faces.flatMap(({ shape, world }) => (world === undefined ? boundsOfAreaParts(shape) : boundsOfWorldParts(world))))
     ?? { minLon: -0.5, minLat: -0.5, maxLon: 0.5, maxLat: 0.5 };
 }
 
@@ -153,6 +177,23 @@ export function remainingArea(
   if (result.kind === 'ok') return result.shape;
   if (result.kind === 'empty') return [];
   return continuousPreviewShape(adjustShape);
+}
+
+/** 削る面 `adjust` の残り。一周の輪を持つ面が入る組は、確定と同じ計算（`world-ring/world-land.ts`）で引く。 */
+function remainingFace(adjust: PreviewFace, priority: PreviewFace): PreviewFace {
+  if (adjust.world === undefined && priority.world === undefined) {
+    return { shape: remainingArea(adjust.shape, priority.shape) };
+  }
+  const cut = subtractWorldLand(worldOf(adjust), worldOf(priority));
+  if (cut.kind === 'empty') return { shape: [] };
+  return cut.kind === 'ok' ? worldFace(cut.area) : adjust;
+}
+
+/** 重なりの土地。一周の輪を持つ面が入る組は、周の境目で切れない輪に直す（直せなければ検出した形のまま）。 */
+function overlapFace(conflict: Conflict, a: PreviewFace, b: PreviewFace): PreviewFace {
+  if (a.world === undefined && b.world === undefined) return { shape: conflict.overlap };
+  const common = combineWorldAreas(BOOLEAN_OP.Intersection, worldOf(a), worldOf(b));
+  return common.ok ? worldFace(common.area) : { shape: conflict.overlap };
 }
 
 // --- the preview build (the single entry point) -----------------------------
@@ -209,9 +250,12 @@ export function buildConflictPreview(
 ): ConflictPreview {
   const colors = options.colors ?? PREVIEW_COLORS;
   const sizes = options.sizes ?? DEFAULT_SCREEN_SIZES;
-  const aShape = continuousPreviewShape(shapes.aShape);
-  const bShape = continuousPreviewShape(shapes.bShape);
-  const bounds = continuousConflictBounds(aShape, bShape, conflict.overlap);
+  const a: PreviewFace = { shape: shapes.aShape, world: shapes.aWorld };
+  const b: PreviewFace = { shape: shapes.bShape, world: shapes.bWorld };
+  const aFace = continuousFace(shapes.aShape, shapes.aWorld);
+  const bFace = continuousFace(shapes.bShape, shapes.bWorld);
+  const overlap = overlapFace(conflict, a, b);
+  const bounds = facesBounds([aFace, bFace, overlap]);
   const camera = fitCameraToRect(bounds, options.viewport);
   const buildOpts: BuildOptions = {
     camera,
@@ -224,34 +268,32 @@ export function buildConflictPreview(
 
   const areas: EvaluatedArea[] = [];
   const { priorityFeatureId } = options;
-  let remainingA: GeoMultiPolygon | undefined;
-  let remainingB: GeoMultiPolygon | undefined;
+  let remainingA: PreviewFace | undefined;
+  let remainingB: PreviewFace | undefined;
 
   if (priorityFeatureId === undefined) {
     // No choice yet: show both features neutral + the overlap highlighted.
-    areas.push(area('a', aShape, colors.neutral));
-    areas.push(area('b', bShape, colors.neutral));
-    areas.push(area('overlap', conflict.overlap, colors.overlap));
+    areas.push(area('a', aFace, colors.neutral));
+    areas.push(area('b', bFace, colors.neutral));
+    areas.push(area('overlap', overlap, colors.overlap));
   } else {
     const keepA = priorityFeatureId === shapes.aFeatureId;
-    const priorityShape = keepA ? aShape : bShape;
-    const remaining = keepA
-      ? remainingArea(shapes.bShape, shapes.aShape)
-      : remainingArea(shapes.aShape, shapes.bShape);
+    const priority = keepA ? aFace : bFace;
+    const remaining = keepA ? remainingFace(b, a) : remainingFace(a, b);
     if (keepA) remainingB = remaining;
     else remainingA = remaining;
     // Priority drawn first (kept whole), then the adjusted-remaining, then the
     // overlap (the削られる領域) on top so it reads as "this part is removed".
-    areas.push(area('priority', priorityShape, colors.priority));
+    areas.push(area('priority', priority, colors.priority));
     areas.push(area('remaining', remaining, colors.remaining));
-    areas.push(area('overlap', conflict.overlap, colors.overlap));
+    areas.push(area('overlap', overlap, colors.overlap));
   }
 
   const primitives = buildFeaturePrimitives(areas, buildOpts);
   if (options.tags === undefined) return { camera, primitives };
   const tagLabels: DrawPrimitive[] = [
-    tagLabel(options.tags.a, remainingA ?? remainingArea(shapes.aShape, shapes.bShape), aShape),
-    tagLabel(options.tags.b, remainingB ?? remainingArea(shapes.bShape, shapes.aShape), bShape),
+    tagLabel(options.tags.a, remainingA ?? remainingFace(a, b), aFace),
+    tagLabel(options.tags.b, remainingB ?? remainingFace(b, a), bFace),
   ].filter((p): p is DrawPrimitive => p !== undefined);
   return { camera, primitives: [...primitives, ...tagLabels] };
 }
@@ -273,20 +315,33 @@ function largestOuterRing(shape: GeoMultiPolygon): GeoMultiPolygon[number][numbe
   return best;
 }
 
+/** 札を置く点: いちばん大きい片の中ほど。片が無ければ undefined。 */
+function tagPoint({ shape, world }: PreviewFace): { readonly lon: number; readonly lat: number } | undefined {
+  if (world === undefined) {
+    const ring = largestOuterRing(shape);
+    return ring === undefined ? undefined : ringCentroid(ring);
+  }
+  if (world.length === 0) return undefined;
+  const largest = world.reduce((best, piece) => (worldAreaDeg2([piece]) > worldAreaDeg2([best]) ? piece : best));
+  return largest.outer.kind === WORLD_RING_KIND.Circling
+    ? circlingLabelPoint(largest)
+    : ringCentroid(oneTurnRings([largest])[0]![0]!);
+}
+
 /**
  * 番号札 1 枚。置き場所は、その面の **重なっていない部分** のいちばん大きい片の中ほど
  * （頂点の平均）。重なっていない部分が無ければ（相手にすっぽり入っている）面そのものの中ほど。
  */
 function tagLabel(
   text: string,
-  ownPart: GeoMultiPolygon,
-  whole: GeoMultiPolygon,
+  ownPart: PreviewFace,
+  whole: PreviewFace,
 ): DrawPrimitive | undefined {
-  const ring = largestOuterRing(ownPart) ?? largestOuterRing(whole);
-  if (ring === undefined) return undefined;
+  const at = tagPoint(ownPart) ?? tagPoint(whole);
+  if (at === undefined) return undefined;
   return {
     kind: 'label',
-    at: ringCentroid(ring),
+    at,
     text,
     fontPx: PREVIEW_TAG_STYLE.fontPx,
     fill: PREVIEW_TAG_STYLE.fill,
@@ -295,6 +350,6 @@ function tagLabel(
 }
 
 /** Build one evaluated area draw-item (label off; selected styling unused). */
-function area(id: string, shape: GeoMultiPolygon, fill: string): EvaluatedArea {
-  return { kind: 'area', id, shape, style: styleOf(fill), label: '', selected: false };
+function area(id: string, { shape, world }: PreviewFace, fill: string): EvaluatedArea {
+  return { kind: 'area', id, shape, ...(world === undefined ? {} : { world }), style: styleOf(fill), label: '', selected: false };
 }

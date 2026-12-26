@@ -18,7 +18,7 @@ import {
 } from '../feature';
 import { type GeoMultiPolygon } from '../geometry/index';
 import type { Forest } from '../hierarchy/forest';
-import { resolveFeatureArea, resolveLeafShape, SHAPE_RESOLUTION_FAILURE } from '../hierarchy/resolve-shape';
+import { resolveFeatureArea, resolveLeafShape } from '../hierarchy/resolve-shape';
 import {
   asFeatureId,
   asRingId,
@@ -27,8 +27,11 @@ import {
   type RingId,
   type VertexId,
 } from '../ids';
-import { shapeCirclesWorld } from '../ring';
+import type { Shape } from '../ring';
 import { createVertexStore, type Vertex, type VertexStore } from '../vertex';
+import { leafWorldAreas } from '../world-ring/feature-world-area';
+import { resolveWorldArea } from '../world-ring/recorded-shape';
+import { subtractWorldLand } from '../world-ring/world-land';
 import {
   buildDirectDomainShape,
   builtDirectDomainShapeKey,
@@ -37,6 +40,7 @@ import {
 } from './direct-domain';
 import { sameLandAcrossSeam, shapeKeepsArea, subtractAcrossSeam } from './subtract-across-seam';
 import { periodicUnion } from './periodic-union';
+import { anyLeafCircles, buildLandShape, shapeKeepsLand, type Land } from './land';
 
 // ---------------------------------------------------------------------------
 // 直轄領生成コア (FR-37) — 所属変更の編集案と年ごとの作り替えの単一真実源 (教訓 5.29)
@@ -57,16 +61,14 @@ export type DirectDomainForLeafResult =
       readonly directDomain: LeafFeature;
       /** 直轄領が参照する新規頂点 (呼び出し側が頂点ストアへマージする)。 */
       readonly newVertices: readonly Vertex[];
-      /** 解決済みの元形状 (呼び出し側の後続検査で再利用; 二重解決回避)。 */
-      readonly originalShape: GeoMultiPolygon;
     }
-  | { readonly kind: 'empty'; readonly originalShape: GeoMultiPolygon }
+  | { readonly kind: 'empty' }
   | {
       readonly kind: 'unresolved';
       /**
        * `long-edge`: 打ち直しても経度 180 度以上の辺が残った。
        * `area-mismatch`: 長い辺は無いが、保存して読み直した形の面積が差分の結果と合わない。
-       * `world-circling`: 元の形か下位領域が、世界を一周する輪を持つ（引き算は、まだこの輪を扱わない）。
+       * `world-circling`: 元の形か下位領域が世界を一周する輪を持ち、残りの土地を計算できないか、記録に書けない。
        * どちらも確定すると形が黙って変わるので、呼び出し側は確定を断る（B105）。`diff` は集合演算が
        * 断った場合、`add-up` は 面 = 差分 + 共通部分 が合わない場合（B108。面積の話なので
        * `area-mismatch` と同じ文で断る）。
@@ -108,15 +110,6 @@ export function buildDirectDomainForLeaf(
    */
   earlierMinted: readonly Vertex[] = [],
 ): DirectDomainForLeafResult {
-  const originalShape = resolveLeafShape(leaf.shape, vertices);
-  if (originalShape === undefined) {
-    return { kind: 'unresolved', stage: shapeCirclesWorld(leaf.shape) ? 'world-circling' : 'original' };
-  }
-
-  const childUnion = unionChildAreas(forest, vertices, childIds);
-  if (childUnion === undefined) return { kind: 'unresolved', stage: 'children' };
-  if (childUnion === 'world-circling') return { kind: 'unresolved', stage: 'world-circling' };
-
   // **元の面の頂点 id を座標の一致で引き継ぐ**（B39 の手直し 2 回目 / 検証 2-4。開発ガイドの
   // 「共有する点は 1 つの出どころから」）。分け残しの外周は元の面の外周そのものなので、新しく
   // 採番すると、元の面と境を共有していた隣との共有が黙って切れる（座標は同じなので検査も
@@ -128,6 +121,38 @@ export function buildDirectDomainForLeaf(
   // 元の面の id が勝つ（隣との共有を切らない）。親の辺と子の辺の交点（はみ出した子。B193）は
   // どちらの頂点でもないので、今までどおり新しく採番する。
   const ownVertices = directDomainReuseVertices(leaf, forest, vertices, childIds);
+  const reuse = [...ownVertices, ...earlierMinted];
+  const domain = (built: { readonly shape: Shape; readonly vertices: readonly Vertex[] }): DirectDomainForLeafResult => {
+    const look = directDomainLookOf(leaf, nameOverride);
+    // 直轄領は新集約地物 (= leaf.id) の下位領域。
+    // **分け残しの印をここで立てる**（所有者の裁定 2026-09-07: 名前でなくデータの印で
+    // 見分ける）。直轄領を生む経路（所属変更・読み込みの修復・追加の後始末）はすべてこの関数を
+    // 通るので、印を立てる所はここ 1 か所である。名前は上書きされても印は残る。
+    const directDomain = createLeafFeature(ports.nextFeatureId(), look.attributes, look.color, built.shape, {
+      parentId: leaf.id,
+      directDomain: true,
+    });
+    return { kind: 'domain', directDomain, newVertices: built.vertices };
+  };
+
+  if (anyLeafCircles(forest, [leaf.id, ...childIds])) {
+    const own = resolveWorldArea(leaf.shape, vertices);
+    const children = leafWorldAreas(forest, vertices, childIds);
+    if (own === undefined || children === undefined) return { kind: 'unresolved', stage: 'world-circling' };
+    const rest = subtractWorldLand(own, children.flat());
+    if (rest.kind === 'empty') return { kind: 'empty' };
+    if (rest.kind === 'rejected') return { kind: 'unresolved', stage: 'world-circling' };
+    const land: Land = { kind: 'world', shape: rest.area };
+    const built = buildLandShape(land, ports, reuse);
+    return built === undefined || !shapeKeepsLand(built, land)
+      ? { kind: 'unresolved', stage: 'world-circling' }
+      : domain(built);
+  }
+
+  const originalShape = resolveLeafShape(leaf.shape, vertices);
+  if (originalShape === undefined) return { kind: 'unresolved', stage: 'original' };
+  const childUnion = unionChildAreas(forest, vertices, childIds);
+  if (childUnion === undefined) return { kind: 'unresolved', stage: 'children' };
   // 子を全部の周で引き、引けたことを確かめ、集合演算が消した点を打ち直す（B108・B105）。
   const subtracted = subtractAcrossSeam(
     originalShape,
@@ -136,14 +161,14 @@ export function buildDirectDomainForLeaf(
   );
   if (subtracted.kind === 'rejected') return { kind: 'unresolved', stage: subtracted.stage };
   // 差分が空 (U06 トレランス内面積ゼロ) → 直轄領を生成しない (退化ガード)。
-  if (subtracted.kind === 'empty') return { kind: 'empty', originalShape };
+  if (subtracted.kind === 'empty') return { kind: 'empty' };
   const built = buildDirectDomainShape(
     subtracted.shape,
     {
       nextVertexId: ports.nextVertexId,
       nextRingId: ports.nextRingId,
     },
-    [...ownVertices, ...earlierMinted],
+    reuse,
   );
   if (built === undefined) return { kind: 'unresolved', stage: 'build' };
   // **保存して読み直した形の面積を検算する**（所属変更には面積の守りがここしか無い）。
@@ -151,17 +176,7 @@ export function buildDirectDomainForLeaf(
   if (!shapeKeepsArea(built.shape, built.vertices, subtracted.area) || recorded === undefined || !sameLandAcrossSeam(recorded, subtracted.shape)) {
     return { kind: 'unresolved', stage: 'area-mismatch' };
   }
-
-  const look = directDomainLookOf(leaf, nameOverride);
-  // 直轄領は新集約地物 (= leaf.id) の下位領域。
-  // **分け残しの印をここで立てる**（所有者の裁定 2026-09-07: 名前でなくデータの印で
-  // 見分ける）。直轄領を生む経路（所属変更・読み込みの修復・追加の後始末）はすべてこの関数を
-  // 通るので、印を立てる所はここ 1 か所である。名前は上書きされても印は残る。
-  const directDomain = createLeafFeature(ports.nextFeatureId(), look.attributes, look.color, built.shape, {
-    parentId: leaf.id,
-    directDomain: true,
-  });
-  return { kind: 'domain', directDomain, newVertices: built.vertices, originalShape };
+  return domain(built);
 }
 
 /**
@@ -239,13 +254,11 @@ function unionChildAreas(
   forest: Forest,
   store: VertexStore,
   childIds: readonly FeatureId[],
-): GeoMultiPolygon | 'world-circling' | undefined {
+): GeoMultiPolygon | undefined {
   const areas: GeoMultiPolygon[] = [];
   for (const cid of childIds) {
     const res = resolveFeatureArea(forest, store, cid);
-    if (res.status !== 'ok') {
-      return res.reason.kind === SHAPE_RESOLUTION_FAILURE.WorldCircling ? 'world-circling' : undefined;
-    }
+    if (res.status !== 'ok') return undefined;
     areas.push(res.area);
   }
   const merged = periodicUnion(areas, [], 'calculation');

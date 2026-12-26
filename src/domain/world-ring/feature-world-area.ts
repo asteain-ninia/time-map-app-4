@@ -57,6 +57,24 @@ function joinedPlanar(areas: readonly WorldArea[], featureId: FeatureId, memo: A
   return sectors.flatMap((group) => join(group, undefined) ?? group);
 }
 
+/** `ids` の地物と、その下の全部の地物の形。1 つずつ計算の面に直し、足さずに並べる。読めない輪があれば undefined。 */
+export function leafWorldAreas(
+  forest: Forest,
+  store: VertexStore,
+  ids: readonly FeatureId[],
+): readonly WorldArea[] | undefined {
+  const out: WorldArea[] = [];
+  for (const id of ids.flatMap((top) => [top, ...descendantIds(forest, top)])) {
+    const feature = forest.byId.get(id);
+    if (feature === undefined) return undefined;
+    if (feature.kind !== FEATURE_KIND.Leaf) continue;
+    const area = resolveWorldArea(feature.shape, store);
+    if (area === undefined || !isReadable(area)) return undefined;
+    if (area.length > 0) out.push(area);
+  }
+  return out;
+}
+
 /**
  * 世界を一周する輪を持つ地物の面。地物自身の形と、その下の全部の地物の形を足す。輪が読めないか、和を書けない
  * （世界の全部が土地になる、など）ときは undefined。
@@ -67,16 +85,10 @@ export function resolveFeatureWorldArea(
   featureId: FeatureId,
   memo?: AreaUnionMemo,
 ): WorldArea | undefined {
-  const circling: WorldArea[] = [];
-  const planar: WorldArea[] = [];
-  for (const id of [featureId, ...descendantIds(forest, featureId)]) {
-    const feature = forest.byId.get(id);
-    if (feature === undefined) return undefined;
-    if (feature.kind !== FEATURE_KIND.Leaf) continue;
-    const area = resolveWorldArea(feature.shape, store);
-    if (area === undefined || !isReadable(area)) return undefined;
-    if (area.length > 0) (isCircling(area) ? circling : planar).push(area);
-  }
+  const areas = leafWorldAreas(forest, store, [featureId]);
+  if (areas === undefined) return undefined;
+  const circling = areas.filter(isCircling);
+  const planar = areas.filter((area) => !isCircling(area));
   return mergePairwise([...circling, ...joinedPlanar(planar, featureId, memo)], (a, b) => {
     const sum = combineWorldAreas(BOOLEAN_OP.Union, a, b);
     return sum.ok ? sum.area : undefined;

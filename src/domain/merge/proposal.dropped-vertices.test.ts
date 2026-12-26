@@ -15,7 +15,6 @@ import { createShape, createTerritoryRing } from '../ring';
 import { createVertex, createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
 import { parentNone, propertyNew } from './decision';
 import { COLOR, fid, makeIdPorts } from './fixtures';
-import { MSG_MERGE_LONG_EDGE } from './messages';
 import { MERGE_STATUS, buildMergeProposal, type MergeProposal } from './proposal';
 
 const v = (id: string, lon: number, lat: number): Vertex =>
@@ -66,16 +65,17 @@ function idAt(features: readonly Feature[], store: VertexStore, id: string, lon:
   });
 }
 
-describe('合体（結合）— 畳むと同じ輪に同じ座標が 2 回出る和（経度をちょうど一周する帯）は断る（GPT の審査）', () => {
+describe('合体（結合）— 畳むと同じ輪に同じ座標が 2 回出る和（経度をちょうど一周する和）は、一周の輪 2 本で書く（GPT の審査）', () => {
   // A は経度 −120〜0°、B は 0〜240°（上下の辺の 120° に途中の頂点。240° は保存では −120° なので、
   // B は A の西の 2 角へも吸着している）。どちらも各辺が 180 度未満で、検査を通る。A・B の和は −120〜240°
-  // の帯で、上下の辺の途中の頂点を戻すと長い辺は無くなる。ところが −120° と 240° は畳むと同じ座標なので、
-  // そのまま組み立てると外周が同じ頂点を 2 回引く（FR-32 に反する）。帯は 1 つの輪で表せないので断る。
+  // の範囲で、上下の辺の途中の頂点を戻すと長い辺は無くなる。ところが −120° と 240° は畳むと同じ座標なので、
+  // そのまま組み立てると外周が同じ頂点を 2 回引く（FR-32 に反する）。1 つの普通の輪では表せないので、世界を一周する
+  // 外周と穴の 2 本で書く（技術方針 §6.27）。
   const W = [v('a0', -120, 0), v('a1', 0, 0), v('a2', 0, 10), v('a3', -120, 10), v('b1', 120, 0), v('b2', 120, 10)];
   const WA = leaf('A', ['a0', 'a1', 'a2', 'a3']);
   const WB = leaf('B', ['a1', 'b1', 'a0', 'a3', 'b2', 'a2']);
 
-  it('長い辺と同じ理由・同じ文で断る', () => {
+  it('外周と穴の 2 本とも一周の輪になり、どの頂点も 1 回だけ引く', () => {
     const r = buildMergeProposal({
       features: [WA, WB],
       vertices: createVertexStore(W),
@@ -84,10 +84,12 @@ describe('合体（結合）— 畳むと同じ輪に同じ座標が 2 回出る
       propertyDecision: propertyNew({ attributes: createBasicAttributes('AB', 0, 100), color: COLOR }),
       ids: makeIdPorts(),
     });
-    expect(r.status).toBe(MERGE_STATUS.Rejected);
-    if (r.status !== MERGE_STATUS.Rejected) return;
-    expect(r.kind).toBe('long-edge');
-    expect(r.message).toBe(MSG_MERGE_LONG_EDGE);
+    const result = r.status === MERGE_STATUS.Proposal
+      ? r.proposal.nextFeatures.find((f) => f.id === r.proposal.resultFeatureId)
+      : undefined;
+    const rings = result?.kind === 'leaf' ? result.shape.rings : [];
+    expect(rings.map((ring) => [ring.kind, ring.circlingSide])).toEqual([['territory', 'north'], ['hole', 'north']]);
+    expect(rings.flatMap((ring) => ring.vertexIds.map(String)).sort()).toEqual(['a0', 'a1', 'a2', 'a3', 'b1', 'b2']);
   });
 
   function mergeOf(features: readonly Feature[], vertices: readonly Vertex[], targets: readonly string[]) {
