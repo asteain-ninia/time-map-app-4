@@ -10,7 +10,7 @@ import {
   featuresAt,
   recordedFeaturesAt,
   verticesAt,
-  leafOrCirclingLeafAtPoint,
+  leafAtPoint,
   leafTargetShapeAt,
 } from './live-lookup';
 import { drawnAreaAt, type DrawnAreaAtPointInput } from './map/live-hit-test';
@@ -255,7 +255,7 @@ export function createKnifeBootstrap(
     const root = getRoot();
     return createVertexReuseCheck(root.histories, getTime(), getCalendar(root.settings.calendarId), root.snapMarks);
   };
-  // W3-A: 対象面探索は INDIVIDUAL LEAF を拾う `leafOrCirclingLeafAtPoint` — ring-edit
+  // W3-A: 対象面探索は INDIVIDUAL LEAF を拾う `leafAtPoint` — ring-edit
   // / drill と同じ規約 (HB3-16 と同型). ナイフだけが表示解決の `drawnAreaAt` に残っていて、
   // 「取得した対象(描かれている集約体 id)」と「強調表示(生リーフ形状 leafShapeAt)」が別解決
   // = 二重真実源だった。既定の集約表示 (N=0) で症状が出る:
@@ -271,10 +271,10 @@ export function createKnifeBootstrap(
   // FR-113 (Codex F1): 個別非表示 / 種別オフ / 深度フィルタで隠れたリーフは対象から外す
   // (描画==ヒット==分割対象)。Read at call time (教訓 5.6 / 5.29)。
   const featureAtPoint: FeatureAtPoint = (point): FeatureId | null => {
-    const leafId = leafOrCirclingLeafAtPoint(getRoot(), getTime(), point);
+    const leafId = leafAtPoint(getRoot(), getTime(), point);
     return leafId !== null && isVisibleTarget(leafId) ? leafId : null;
   };
-  // 単一真実源: 対象取得 (`leafOrCirclingLeafAtPoint`) と対象面強調 (`leafTargetShapeAt`) は同じ live-lookup
+  // 単一真実源: 対象取得 (`leafAtPoint`) と対象面強調 (`leafTargetShapeAt`) は同じ live-lookup
   // 由来なので、強調される形 == クリックで取得した対象 == 実際に切られる形。
   // W3-AB fix-forward: the SAME FR-113 gate `featureAtPoint` applies, so「取得できない形は
   // 強調もされない」— the emphasis and the acquisition share ONE visibility verdict, and a
@@ -356,7 +356,7 @@ export function createRingEditBootstrap(
   // FR-113 (Codex F1): reject an FR-113-hidden leaf so a 個別非表示 / 種別オフ / 深度 leaf
   // is never a ring-edit target (raw-leaf picking preserved; only visibility layered on).
   const featureAtPoint: FeatureAtPoint = (point): FeatureId | null => {
-    const leafId = leafOrCirclingLeafAtPoint(getRoot(), getTime(), point);
+    const leafId = leafAtPoint(getRoot(), getTime(), point);
     return leafId !== null && isVisibleTarget(leafId) ? leafId : null;
   };
 
@@ -480,7 +480,7 @@ export function createDrillBootstrap(
   };
   // FR-113 (Codex F1): reject an FR-113-hidden leaf as a drill target (raw-leaf preserved).
   const featureAtPoint: FeatureAtPoint = (point): FeatureId | null => {
-    const leafId = leafOrCirclingLeafAtPoint(getRoot(), getTime(), point);
+    const leafId = leafAtPoint(getRoot(), getTime(), point);
     return leafId !== null && isVisibleTarget(leafId) ? leafId : null;
   };
 

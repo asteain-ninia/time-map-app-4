@@ -33,7 +33,7 @@ export const DRILL_REJECT_MESSAGE: Readonly<Record<DrillRejectKind, string>> = {
   [DRILL_REJECT.WorldCircling]:
     '世界を一周する輪郭を持つ面情報の穴あけを計算できませんでした。指定領域を変更してください。',
   [DRILL_REJECT.RegionCirclesWorld]:
-    '指定領域が世界を一周しているため、穴をあけられません。世界を一周しない領域を指定してください。',
+    '指定領域が世界を一周しているため、穴をあけられません。穴・飛び地ツールで一周する穴を追加し、その中に面を作成してください。',
   [DRILL_REJECT.Internal]:
     '内部エラーが発生しました。開発者へ報告してください。',
   // 長いのは穴あけ後の形の辺で、指定領域の途中に点を打っても直らない。取れる次の手は「別の場所に穴をあける」。

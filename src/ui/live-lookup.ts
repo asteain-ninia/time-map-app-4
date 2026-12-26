@@ -39,9 +39,8 @@ import type { GeoMultiPolygon } from '../domain/geometry/types';
 import { multiPolygonBBox, type BBox } from '../domain/spatial/bbox';
 import { SpatialIndex, type IndexEntry } from '../domain/spatial/rtree';
 import { shapeCirclesWorld } from '../domain/ring';
-import { isPointInSolidFill } from '../domain/ring-edit/index';
 import { resolveWorldArea } from '../domain/world-ring/recorded-shape';
-import { isReadableRing, oneTurnRings } from '../domain/world-ring/world-ring';
+import { isReadableRing, locateInWorldArea, oneTurnRings, type WorldArea } from '../domain/world-ring/world-ring';
 import type { TargetShape } from '../render/reaffiliation-batch';
 
 /** The active calendar (gregorian — matches the rest of the composite). */
@@ -204,11 +203,14 @@ export function liveExistenceIndex(root: DomainProject, forCalendar: Calendar = 
 // inside a leaf polygon is within that polygon's bbox ⊆ the leaf's bbox, so no reachable
 // leaf is ever dropped (描画 ⊇ ヒット); the exact test then decides.
 
-/** 当たり判定に掛ける末端 1 つ: id と、{@link resolveAlignedLeafShape} で解いた形。 */
-interface LeafBody {
-  readonly featureId: FeatureId;
-  readonly shape: GeoMultiPolygon;
-}
+/**
+ * 当たり判定に掛ける末端 1 つ: id と形。形は {@link resolveAlignedLeafShape} で解いたもので、世界を一周する輪郭を持つ面
+ * （平らな多角形で書けない。技術方針 §6.27）だけは `world` に輪の種類つきで持つ。
+ */
+type LeafBody = { readonly featureId: FeatureId } & (
+  | { readonly shape: GeoMultiPolygon }
+  | { readonly world: WorldArea }
+);
 
 /**
  * One indexed leaf body: its id, PRE-RESOLVED shape (the `resolveLeafShape` output the
@@ -217,9 +219,7 @@ interface LeafBody {
  * containment TIE resolves to the SAME leaf the full scan's later-wins keeps (最前面
  * タイブレーク — a later leaf drawn on top wins).
  */
-interface IndexedLeaf extends LeafBody {
-  readonly order: number;
-}
+type IndexedLeaf = LeafBody & { readonly order: number };
 
 /** The per-(root, time) broad-phase index over the raw leaf bodies. */
 interface LeafHitIndex {
@@ -257,6 +257,25 @@ function resolveAlignedLeafShape(
   return resolved.map((polygon) => alignMultiPolygon([polygon])[0]!);
 }
 
+/** 面を当たり判定に掛ける形へ解く。頂点が欠けた面と、輪郭を読めない面は undefined。 */
+function leafBodyOf({ id, shape }: LeafFeature, vertices: VertexStore): LeafBody | undefined {
+  if (shapeCirclesWorld(shape)) {
+    const world = readableWorldArea(shape, vertices);
+    return world && { featureId: id, world };
+  }
+  const aligned = resolveAlignedLeafShape(shape, vertices);
+  return aligned && { featureId: id, shape: aligned };
+}
+
+/** 世界を一周する輪郭を持つ面の土地。読めない輪があれば undefined。 */
+function readableWorldArea(shape: LeafFeature['shape'], vertices: VertexStore): WorldArea | undefined {
+  const world = resolveWorldArea(shape, vertices);
+  return world?.every(({ outer, holes }) => [outer, ...holes].every(isReadableRing)) === true ? world : undefined;
+}
+
+/** 索引に入れる外接矩形。一周する面は、どの経度でも候補にする。 */
+const WHOLE_MAP: BBox = { minX: -180, maxX: 180, minY: -90, maxY: 90 };
+
 /** Build the leaf-body index for `(root, time)` — one `resolveLeafShape` sweep + bboxes. */
 function buildLeafHitIndex(root: DomainProject, time: TimePoint): LeafHitIndex {
   const vertices = verticesAt(root, time);
@@ -268,12 +287,12 @@ function buildLeafHitIndex(root: DomainProject, time: TimePoint): LeafHitIndex {
   let order = 0;
   for (const f of featuresAt(root, time)) {
     if (f.kind !== FEATURE_KIND.Leaf) continue;
-    const shape = resolveAlignedLeafShape(f.shape, vertices);
-    if (shape !== undefined) {
-      const box = multiPolygonBBox(shape);
+    const body = leafBodyOf(f, vertices);
+    if (body !== undefined) {
+      const box = 'world' in body ? WHOLE_MAP : multiPolygonBBox(body.shape);
       if (box !== undefined) {
         entries.push({
-          ref: { featureId: f.id, shape, order },
+          ref: { ...body, order },
           minX: box.minX,
           minY: box.minY,
           maxX: box.maxX,
@@ -313,11 +332,16 @@ export function setLeafIndexEnabledForTest(enabled: boolean): void {
  * **吸着した瞬間に入れ子と認めてもらえなくなる**（打つ順で結果が変わる欠陥）。
  */
 function leafBodyLocation(
-  shape: GeoMultiPolygon,
+  body: LeafBody,
   probes: readonly WorldCoordinate[],
 ): 'inside' | 'boundary' | null {
+  if ('world' in body) {
+    // 一周する輪はどの周の経度でも同じ答えなので、1 点だけを見る。
+    const at = locateInWorldArea(probes[0]!, body.world);
+    return at === POINT_LOCATION.Inside ? 'inside' : at === POINT_LOCATION.Boundary ? 'boundary' : null;
+  }
   let boundary = false;
-  for (const polygon of shape) {
+  for (const polygon of body.shape) {
     for (const p of probes) {
       const at = pointInPolygon(p, polygon);
       if (at === POINT_LOCATION.Inside) return 'inside'; // 内側が最優先。
@@ -373,8 +397,8 @@ function leavesNear(
   const out: LeafBody[] = [];
   for (const f of featuresAt(root, time)) {
     if (f.kind !== FEATURE_KIND.Leaf) continue;
-    const shape = resolveAlignedLeafShape(f.shape, vertices);
-    if (shape !== undefined) out.push({ featureId: f.id, shape });
+    const body = leafBodyOf(f, vertices);
+    if (body !== undefined) out.push(body);
   }
   return out;
 }
@@ -457,7 +481,7 @@ export function featureExistsAt(root: DomainProject, time: TimePoint, featureId:
  * (FR-44 / 教訓 5.25), so aggregates / points / lines are skipped here — the
  * geometry path never sees a non-leaf. The domain `pointInPolygon` predicate is
  * the single containment rule (穴透過 honoured); a point on a hole edge or inside
- * a hole is NOT a hit.
+ * a hole is NOT a hit. 世界を一周する輪郭を持つ面（FR-07）も同じように当たる。
  *
  * Iteration order: later histories win on overlap (drawn-on-top wins), matching
  * the paint order; a tie is rare because terminal overlaps are conflicts.
@@ -470,28 +494,7 @@ export function leafAtPoint(
   const probes = probesAround(point);
   let hit: FeatureId | null = null;
   for (const leaf of leavesNear(root, time, probes)) {
-    if (leafBodyLocation(leaf.shape, probes) === 'inside') hit = leaf.featureId; // later leaf on top wins
-  }
-  return hit;
-}
-
-/**
- * {@link leafAtPoint} と同じ答えに、世界を一周する輪郭を持つ面も加えたもの（分割・穴あけと、穴・飛び地のツールの対象。FR-07）。
- * 平らな多角形で書けない面は `leafAtPoint` の索引に載らないので、ここで輪の種類ごとに内外を見る（技術方針 §6.27）。
- */
-export function leafOrCirclingLeafAtPoint(
-  root: DomainProject,
-  time: TimePoint,
-  point: WorldCoordinate,
-): FeatureId | null {
-  const plain = leafAtPoint(root, time, point);
-  let hit: FeatureId | null = null;
-  for (const f of featuresAt(root, time)) {
-    if (f.kind !== FEATURE_KIND.Leaf) continue;
-    // 後の面ほど上に描かれるので、後の当たりが勝つ。
-    if (f.id === plain || (shapeCirclesWorld(f.shape) && isPointInSolidFill(f.shape, verticesAt(root, time), point))) {
-      hit = f.id;
-    }
+    if (leafBodyLocation(leaf, probes) === 'inside') hit = leaf.featureId; // later leaf on top wins
   }
   return hit;
 }
@@ -518,7 +521,7 @@ export function leafAtPointIncludingBoundary(
   let inside: FeatureId | null = null;
   let boundary: FeatureId | null = null;
   for (const leaf of leavesNear(root, time, probes)) {
-    const at = leafBodyLocation(leaf.shape, probes);
+    const at = leafBodyLocation(leaf, probes);
     if (at === 'inside') inside = leaf.featureId; // later leaf on top wins（描画順と同じ）
     else if (at === 'boundary') boundary = leaf.featureId;
   }
@@ -600,8 +603,6 @@ export function leafTargetShapeAt(root: DomainProject, time: TimePoint, featureI
   const feature = featureByIdAt(root, time, featureId);
   if (feature === undefined || feature.kind !== FEATURE_KIND.Leaf) return undefined;
   if (!shapeCirclesWorld(feature.shape)) return leafShapeAt(root, time, featureId);
-  const world = resolveWorldArea(feature.shape, verticesAt(root, time));
-  return world?.every(({ outer, holes }) => [outer, ...holes].every(isReadableRing)) === true
-    ? { world, range: oneTurnRings(world) }
-    : undefined;
+  const world = readableWorldArea(feature.shape, verticesAt(root, time));
+  return world && { world, range: oneTurnRings(world) };
 }

@@ -3,6 +3,7 @@
 //
 //   npx vitest run src/ui/knife/split-world-circling.test.tsx
 
+import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { createBasicAttributes } from '../../domain/attributes';
@@ -34,6 +35,7 @@ import {
   box, circle, expectSound, face, idAt, kindsOf, landAt, N, oneYear, piecesAt, PLAIN, S, type Face, type Kinds, type LonLat, type RingSpec,
 } from '../fixtures-world-circling';
 import { featureByIdAt, verticesAt } from '../live-lookup';
+import { useKnifeTool } from './useKnifeTool';
 
 const EARTH = createGeoParams(40_000, 1 / 300);
 
@@ -170,6 +172,60 @@ describe('世界を一周する輪郭を持つ面の分割', () => {
   ] as const)('%sは、理由を言って断る', (_, a, line, closed, reason) => {
     const check = checkSplittable(a.feature, createVertexStore(a.vertices), lineOf(line, closed));
     expect(check.status !== SPLIT_CHECK_STATUS.Splittable && check.reason).toBe(reason);
+  });
+});
+
+describe('世界を一周する輪郭を持つ面で、［分断線を確定］を押して断られたときの文', () => {
+  /** 画面と同じ手順で、面を選び、点を配置し、確定を押す。`close` は最初の点の円のクリック。 */
+  const refusal = (target: Face, points: readonly LonLat[], close: boolean): string | null => {
+    const store = createVertexStore(target.vertices);
+    const { result } = renderHook(() => useKnifeTool({
+      resolveFeature: () => target.feature,
+      resolveStore: () => store,
+      resolveGeoParams: () => EARTH,
+      anchorTime: () => Y(1000),
+      ids: { nextFeatureId: () => asFeatureId('N'), nextVertexId: () => asVertexId('n'), nextRingId: () => asRingId('n') },
+      startProcess: () => { throw new Error('確定まで進まない'); },
+      onCommitted: () => undefined,
+    }));
+    act(() => { result.current.start(); });
+    act(() => { result.current.selectTarget(target.feature.id); });
+    for (const [lon, lat] of points) act(() => { result.current.placeCutPoint(createCoordinate(lon, lat)); });
+    if (close) act(() => { result.current.clickInsideCircle(createCoordinate(points[0]![0], points[0]![1]), true); });
+    act(() => { result.current.confirmCut(); });
+    return result.current.message;
+  };
+  const A = face('A', CAP);
+  const PLAIN_FACE = face('A', box(0, 40, 100, 60));
+
+  it.each([
+    ['端が土地の中にある線', A, [[10, 50], [10, 70], [30, 70]]],
+    ['土地に触れない線', A, [[10, 10], [30, 10]]],
+    ['一周する土地を 1 回渡るだけの線', face('A', ...BAND), [[10, 30], [10, 70]]],
+  ] as const)('%sは、線を延ばす案内をせず、面の外まで描く案内をする', (_, target, points) => {
+    const text = refusal(target, points, false);
+    expect(text).not.toContain('延長');
+    expect(text).toContain('面の外まで');
+  });
+
+  it('一周の輪郭が 2 つある面では、別の所でも横切る必要があることを言う', () => {
+    expect(refusal(face('A', ...BAND), [[10, 30], [10, 70]], false)).toContain('2 か所');
+    expect(refusal(A, [[10, 10], [30, 10]], false)).not.toContain('2 か所');
+  });
+
+  it.each([
+    ['閉じた線', [[0, 70], [120, 70], [-120, 70]], true],
+    ['西回りの閉じた線', [[0, 70], [-120, 70], [120, 70]], true],
+    ['始点の 1 周先まで続く開いた線', [[0, 70], [120, 70], [-120, 70], [0, 70]], false],
+  ] as const)('世界を一周する%sは、穴を追加して面を作成する方法を言う', (_, points, close) => {
+    const text = refusal(A, points, close);
+    expect(text).toContain('世界を一周する分断線では分割できません。');
+    expect(text).toContain('穴・飛び地ツール');
+  });
+
+  it('普通の面と、一周しない線の自己交差は、今までの文のままである', () => {
+    expect(refusal(PLAIN_FACE, [[10, 10], [30, 10]], false)).toContain('延長した線');
+    expect(refusal(A, [[10, 50], [30, 80], [10, 80], [30, 50]], false)).toContain('自己交差');
   });
 });
 

@@ -32,10 +32,11 @@ import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import {
   createAggregateFeature,
   createLeafFeature,
+  withLeafShape,
   withParentId,
   type LeafFeature,
 } from '../domain/feature';
-import { createShape, createTerritoryRing, createHoleRing } from '../domain/ring';
+import { createShape, createTerritoryRing, createHoleRing, POLE_SIDE } from '../domain/ring';
 import { createVertex, type Vertex } from '../domain/vertex';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids';
 import type { AddSnapshot } from '../domain/add/index';
@@ -207,7 +208,16 @@ const childB = polyLeaf(
   AGG_ID,
 );
 
-let ROOT: DomainRoot = [overlapLow, overlapHigh, far, wrapLeaf, seamLeaf, holed, childA, childB].reduce(
+// 北緯 45 度より北の全部。世界を一周する輪郭（FR-07）は、平らな多角形で書けない。
+const circlingBase = polyLeaf('f-circling', 'vCW', [[0, 45], [120, 45], [-120, 45]]);
+const circling = {
+  ...circlingBase,
+  feature: withLeafShape(circlingBase.feature, createShape([
+    createTerritoryRing(asRingId('r-f-circling'), circlingBase.vertices.map((v) => v.id), undefined, POLE_SIDE.North),
+  ])),
+};
+
+let ROOT: DomainRoot = [overlapLow, overlapHigh, far, wrapLeaf, seamLeaf, holed, childA, childB, circling].reduce(
   commit,
   emptyProject(),
 );
@@ -277,6 +287,8 @@ describe('leafAtPoint broad-phase index ≡ full scan (S3d)', () => {
       { lon: 36, lat: 32 }, // childB (aggregate child)
       { lon: 34, lat: 32 }, // shared edge of the two children
       { lon: 100, lat: 40 }, // empty space
+      { lon: -170, lat: 48 }, // circling: 土地の中
+      { lon: 60, lat: 45 }, // circling: 海岸線の上
     ];
     for (const base of keyPoints) {
       for (const k of [-2, -1, 0, 1, 2]) {
@@ -299,6 +311,9 @@ describe('leafAtPoint broad-phase index ≡ full scan (S3d)', () => {
     // Aggregate children resolve to the INDIVIDUAL leaves (distinct ids).
     expect(leafAtPoint(ROOT, time, { lon: 32, lat: 32 })).toBe(childA.feature.id);
     expect(leafAtPoint(ROOT, time, { lon: 36, lat: 32 })).toBe(childB.feature.id);
+    // 世界を一周する輪郭を持つ面は、どの経度でも、どの周でも当たる。海岸線の上は当たらない。
+    for (const lon of [0, 179.9, -170, 550]) expect(leafAtPoint(ROOT, time, { lon, lat: 48 })).toBe(circling.feature.id);
+    expect(leafAtPoint(ROOT, time, { lon: 60, lat: 45 })).toBeNull();
     // Empty space clears.
     expect(leafAtPoint(ROOT, time, { lon: 100, lat: 40 })).toBeNull();
   });
