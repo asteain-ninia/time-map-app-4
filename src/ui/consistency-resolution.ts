@@ -1508,8 +1508,9 @@ function* shareTrimmedCorners(
       if (i < 0) continue;
       const start = ids[i]!, end = ids[(i + 1) % ids.length]!;
       const found = destinations.get(vertex.id);
-      if (found === undefined) destinations.set(vertex.id, [{ start, end }]);
-      else if (!found.some(e => e.start === start && e.end === end)) found.push({ start, end });
+      const edge = { start, end, way: wayOfShortRingEdge(ring, i, initialStore) };
+      if (found === undefined) destinations.set(vertex.id, [edge]);
+      else if (!found.some(e => e.start === start && e.end === end)) found.push(edge);
       return;
     }
   };
@@ -1606,12 +1607,16 @@ function* shareTrimmedCorners(
     return false;
   };
   // 1 つ目の辺に入れると優先した面の輪が壊れる角は、2 つ目の辺に入れる。先に入れた頂点は、その辺の新しい端になる。
+  // 1〜2 点で世界を一周する輪では、角と一緒に、半周以上の辺を割る点も入る。その点も辺の新しい端なので、位置で見分ける。
   const chosen = new Map<VertexId, Destination>();
   const edgeOf = (a: Vertex, b: Vertex, id: VertexId) => {
     const edge = chosen.get(id)!;
-    return [a.id, b.id].every(end => {
-      const cut = chosen.get(end);
-      return end === edge.start || end === edge.end || (cut?.start === edge.start && cut.end === edge.end);
+    const start = getVertex(initialStore, edge.start)!.coordinate, last = getVertex(initialStore, edge.end)!.coordinate;
+    return [a, b].every(end => {
+      if (end.id === edge.start || end.id === edge.end) return true;
+      const cut = chosen.get(end.id);
+      if (cut !== undefined) return cut.start === edge.start && cut.end === edge.end;
+      return edge.way !== undefined && liesMidWay(end.coordinate, start, last, edge.way);
     });
   };
   let work = trimmed;
@@ -1635,6 +1640,8 @@ function* shareTrimmedCorners(
 interface Destination {
   readonly start: VertexId;
   readonly end: VertexId;
+  /** 1〜2 点で世界を一周する輪の辺の進み方。ほかの輪では無い。 */
+  readonly way: EdgeWay | undefined;
 }
 
 /**
