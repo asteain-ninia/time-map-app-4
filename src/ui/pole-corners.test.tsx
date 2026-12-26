@@ -260,6 +260,40 @@ describe('読み込み', () => {
   });
 });
 
+describe('極の線の上を行って戻る並び', () => {
+  const BACK: Points = [['a', 0, 60], ['b', 0, 90], ['c', 170, 90], ['d', -170, 90], ['e', 40, 90], ['f', 40, 60]];
+
+  it('行き先を越えて戻る極の点は、まっすぐ並べ直して記録する', () => {
+    const root = committed(adding(project([]), BACK));
+    expect(ringOf(root, 'A').sort()).toEqual([...STRAIGHT].sort());
+    expect([idAt(root, 'A', 0, 90), idAt(root, 'A', 40, 90)]).toEqual(['b', 'e']);
+    sound(root);
+    const south = committed(adding(project([]), BACK.map(([id, lon, lat]) => [id, lon, -lat] as const)));
+    expect(deg2(south, 'A')).toBe(40 * 30);
+  });
+
+  it('読み込みではそろえ、ほかの面の編集では書き換えない', () => {
+    const before = project([one('A', BACK), one('B', [['x', 0, 0], ['y', 10, 0], ['z', 0, 10]])]);
+    const opened = openedFrom(before);
+    expect(ringOf(opened, 'A').sort()).toEqual([...STRAIGHT].sort());
+    expect(opened.histories[1]).toBe(before.histories[1]);
+    expect(openedFrom(opened)).toBe(opened);
+    expect(committed(moving(before, 'B', [['x', 0, 0], ['y', 12, 0], ['z', 0, 10]])).histories[0]).toBe(before.histories[0]);
+  });
+
+  it('途中の点が一方向に並ぶ記録は、幅によらず同じ参照のまま返す', () => {
+    for (const width of [40, 150, 200, 300, 360]) {
+      const lons = Array.from({ length: Math.ceil(width / 50) + 1 }, (_, i) => Math.min(i * 50, width) - 180);
+      const points: Points = [
+        ...lons.map((lon, i) => [`s${String(i)}`, lon, 60] as const),
+        ...[...lons].reverse().map((lon, i) => [`p${String(i)}`, lon, 90] as const),
+      ];
+      const straight = project([one('A', points)]);
+      expect(openedFrom(straight), String(width)).toBe(straight);
+    }
+  });
+});
+
 describe('そろっていない記録', () => {
   const SLANTED: Points = [['a', 0, 60], ['b', 40, 60], ['c', 10, 90]];
 

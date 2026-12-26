@@ -207,11 +207,16 @@ describe('極に点がある輪郭の読み方', () => {
     ['北極と南極が隣り合う', [[0, 90], [20, -90], [60, 0]], 'poles', [[0, 90], [10, 5], [20, -90], [60, 0]]],
     ['世界を一周して閉じない', [[0, 10], [90, 10], [-180, 90], [180, 20], [270, 20], [-180, -90]], 'turn',
       [[0, 10], [90, 10], [-180, 90], [180, 20], [270, 20]]],
+    ['幅がちょうど半周の', [[0, 60], [0, 90], [180, 90], [180, 60]], 'long', [[0, 60], [0, 90], [180, 90], [180, 60], [90, 60]]],
   ] as const)('%s形は、面・穴・穴あけで同じ理由を言い、案内のとおりにすると確定できる', (_, at, why, followed) => {
-    const message = why === 'poles' ? ADD_STRINGS.polesAdjacentRefused : ADD_STRINGS.polesUnclosedRefused;
-    expect(addFace(at).result).toBe(`×${message}`);
-    expect(addRingTo(wide(), at).result).toBe(`×poles-${why === 'poles' ? 'adjacent' : 'unclosed'}`);
-    expect(drill(wide(), at).result).toBe(`×${message}`);
+    const [message, reason] = {
+      poles: [ADD_STRINGS.polesAdjacentRefused, 'poles-adjacent'],
+      turn: [ADD_STRINGS.polesUnclosedRefused, 'poles-unclosed'],
+      long: [ADD_STRINGS.longEdgeRefused, 'long-edge'],
+    }[why];
+    expect(addFace(at).result).toBe(`×${message!}`);
+    expect(addRingTo(wide(), at).result).toBe(`×${reason!}`);
+    expect(drill(wide(), at).result).toBe(`×${message!}`);
     const { drawn, result } = addFace(followed);
     expect(result).toBe(drawn);
   });
