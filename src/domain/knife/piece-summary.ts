@@ -117,7 +117,7 @@ function centroidOf(mp: GeoMultiPolygon): WorldCoordinate | undefined {
  * 多角形の内側に必ず入る札の位置。重心が内側ならそれ、外れる（凹んだ形）なら、外接矩形を
  * 横に 8 等分した 7 本の水平線のうち、多角形の中を通るいちばん長い区間の中点。
  */
-function interiorPoint(poly: GeoPolygon): WorldCoordinate | undefined {
+export function interiorPoint(poly: GeoPolygon): WorldCoordinate | undefined {
   const c = centroidOf([poly]);
   if (c !== undefined && pointInPolygon(c, poly) === POINT_LOCATION.Inside) return c;
   const b = multiPolygonBBox([poly]);

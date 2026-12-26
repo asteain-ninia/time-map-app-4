@@ -31,18 +31,21 @@ import {
 } from '../feature';
 import { createEditProposal, type EditProposal } from '../consistency/index';
 import { priorRingsOf } from '../promotion/ring-identity';
-import { buildPieceShape, buildRemap, createVertexPool, groupVerticesByKey } from '../piece-vertices';
+import {
+  buildPieceShape,
+  buildRemap,
+  buildWorldPieceShape,
+  createVertexPool,
+  groupVerticesByKey,
+  type BuiltPieceShape,
+} from '../piece-vertices';
 import type { TimePoint } from '../time/time-point';
 import type { FeatureId, RingId, VertexId, ShapeToolIdPorts } from '../ids';
-import { isAlternationValid, type Shape } from '../ring';
+import { isAlternationValid, minRingVertexCount, type Shape } from '../ring';
 import { containerKey, type SharedEdgeCutSpec, type VertexRemap } from '../shared-vertex';
 import { type Vertex } from '../vertex';
 import { REUSE_ALWAYS, seedFromGroups, type VertexReuseCheck, type VertexSeed } from '../vertex-reuse';
-import {
-  MIN_POLYGON_VERTICES,
-  type EdgeCutPoint,
-  type SplitResult,
-} from './split-geometry';
+import type { EdgeCutPoint, SplitResult, SplitSide } from './split-geometry';
 
 // ---------------------------------------------------------------------------
 // 継承先選択 (spec §成果物 InheritanceChoice 相当)
@@ -106,7 +109,7 @@ function buildExistingSeed(
 }
 
 /**
- * True iff EVERY ring of `shape` has at least {@link MIN_POLYGON_VERTICES} (3)
+ * True iff EVERY ring of `shape` has at least {@link minRingVertexCount} (3; 一周の輪は 1)
  * vertices — the same最低 3 頂点 invariant the geometry layer enforces on its boolean
  * output (split-geometry `everyOuterRingHasMinVertices` + U06 `checkRing` /
  * INVARIANT_VIOLATION.TooFewVertices).
@@ -119,7 +122,7 @@ function buildExistingSeed(
  * to a TOP-LEVEL territory (a phantom, area≈0 piece) rather than dropped or
  * rejected — and {@link isAlternationValid} cannot catch it because a parentless
  * territory is a structurally valid alternation. We therefore re-assert the ≥3
- * 頂点 invariant at the proposal gate (单一真实源 with MIN_POLYGON_VERTICES) so such a
+ * 頂点 invariant at the proposal gate so such a
  * ring fails LOUDLY instead of committing a phantom territory into a Shape. Under
  * the production pipeline (executeSplit → checkSplittable → U06 boolean ops) the
  * R2 defense already rejects degenerate rings upstream, so this guard never fires
@@ -128,7 +131,7 @@ function buildExistingSeed(
  */
 function everyRingHasMinVertices(shape: Shape): boolean {
   for (const ring of shape.rings) {
-    if (ring.vertexIds.length < MIN_POLYGON_VERTICES) return false;
+    if (ring.vertexIds.length < minRingVertexCount(ring)) return false;
   }
   return true;
 }
@@ -241,10 +244,15 @@ export function assembleSplitProposal(input: AssembleSplitInput): SplitEditPropo
   // 出てくる頂点は除く（GPT の審査の指摘。`reusable`）。
   const pool = createVertexPool();
   const existing = buildExistingSeed(target, store, input.reusable ?? REUSE_ALWAYS);
-  const builtInherit = buildPieceShape(
-    inheritSide.area, ids, pool, existing, priorRingsOf(target.shape, (id) => store.get(id)?.coordinate),
-  );
-  const builtNews = newSides.map((side) => buildPieceShape(side.area, ids, pool, existing));
+  const build = ({ area, world }: SplitSide, prior?: ReturnType<typeof priorRingsOf>): BuiltPieceShape => {
+    if (world === undefined) return buildPieceShape(area, ids, pool, existing, prior);
+    const built = buildWorldPieceShape(world, ids, pool, existing, prior);
+    // eslint-disable-next-line no-restricted-syntax -- 内部の不変条件が破れたときの開発者向けの例外（英語。画面の文言ではない）
+    if (built === undefined) throw new Error('split produced a circling piece that does not read back as its land');
+    return built;
+  };
+  const builtInherit = build(inheritSide, priorRingsOf(target.shape, (id) => store.get(id)?.coordinate));
+  const builtNews = newSides.map((side) => build(side));
 
   // 継承先: keep the original feature, swap only its shape (form change; FR-44).
   const inheritorShape = builtInherit.shape;
@@ -283,8 +291,7 @@ export function assembleSplitProposal(input: AssembleSplitInput): SplitEditPropo
   }
 
   // FR-44 最低 3 頂点 / 教訓5.26: every ring (outer AND hole, every piece) must clear the
-  // ≥3 頂点 invariant. Re-assert the same invariant the geometry layer enforces (単一真実源
-  // MIN_POLYGON_VERTICES) so a degenerate ring fails loudly here rather than committing a
+  // ≥3 頂点 invariant（一周の輪は 1 点から）. Re-assert the same invariant the geometry layer enforces so a degenerate ring fails loudly here rather than committing a
   // phantom territory into a Shape.
   if (
     !everyRingHasMinVertices(inheritorShape) ||
