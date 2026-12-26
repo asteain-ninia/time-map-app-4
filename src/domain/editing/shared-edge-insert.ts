@@ -414,15 +414,17 @@ export function shareAlongBorders<T extends readonly FeatureHistory[]>(
   mint: () => VertexId,
   takes: (start: VertexId, end: VertexId) => boolean = () => true,
 ): T | FeatureHistory[] {
-  /** 割った点 → その両隣（点の所の境の向き）。同じ点を引く輪は、割った同じ境を持つので、どの輪から読んでも向きは同じ。 */
-  const splits = new Map<VertexId, { readonly vertex: Vertex; readonly neighbours: readonly Vertex[] }>();
+  /** 割った点 → その両隣（点の所の境の向き）。穴や飛び地が割った点で外周に接すると、輪ごとに向きが違うので、全部の輪の分を持つ。 */
+  const splits = new Map<VertexId, { readonly vertex: Vertex; readonly neighbours: Vertex[] }>();
   for (const { feature, store } of faces) {
     for (const { vertexIds: ids } of feature.shape.rings) {
       ids.forEach((id, i) => {
         const vertex = getVertex(store, id);
         if (known.has(id) || vertex === undefined) return;
         const neighbours = [ids[(i + ids.length - 1) % ids.length]!, ids[(i + 1) % ids.length]!].map((n) => getVertex(store, n));
-        splits.set(id, { vertex, neighbours: neighbours.filter((n) => n !== undefined) });
+        const split = splits.get(id) ?? { vertex, neighbours: [] };
+        split.neighbours.push(...neighbours.filter((n) => n !== undefined));
+        splits.set(id, split);
       });
     }
   }
