@@ -36,6 +36,7 @@ import {
   type KnifeState,
   type SplitSide,
 } from '../domain/knife/index';
+import { drawnCirclingCut } from '../domain/knife/circling-cut';
 import { drawnCut } from '../domain/knife/drawn-cut';
 import { oneTurnRings } from '../domain/world-ring/world-ring';
 
@@ -160,11 +161,14 @@ function cutLinePrimitives(
   closed: boolean,
   style: KnifeStyle,
 ): DrawPrimitive[] {
-  if (points.length < 2) return [];
+  // 世界を一周する線は、囲む内側が無いので、端から端まで続く線だけを描く。
+  const around = closed ? drawnCirclingCut({ kind: KNIFE_LINE_KIND.Closed, points }) : null;
+  const path = around ?? points;
+  if (path.length < 2) return [];
   const out: DrawPrimitive[] = [
     {
       kind: 'line',
-      points: points.map(toWorldPoint),
+      points: path.map(toWorldPoint),
       widthPx: style.cutWidthPx,
       stroke: style.cutStroke,
     },
@@ -172,7 +176,7 @@ function cutLinePrimitives(
   // 閉じた分断線では、囲まれた領域を線の下に塗りつぶし、閉じる辺も分断線と同じ実線で描く（N-10:
   // 従来の半透明の細い辺では見落としやすかったため、閉じたことが画面上で明確に分かるようにする）。
   // 開いた分断線では閉じる辺を描かない。
-  if (closed) {
+  if (closed && around === null) {
     const first = points[0];
     const last = points[points.length - 1];
     if (first !== undefined && last !== undefined) {

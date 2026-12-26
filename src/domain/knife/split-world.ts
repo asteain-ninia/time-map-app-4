@@ -25,6 +25,7 @@ import {
   pointsOf,
   WORLD_RING_KIND,
   worldAreaDeg2,
+  type CirclingRing,
   type WorldArea,
   type WorldPiece,
 } from '../world-ring/world-ring';
@@ -197,6 +198,20 @@ export function divideByLoop(area: WorldArea, points: readonly WorldCoordinate[]
   }
   if (inside.area.length === 0 || outside.area.length === 0) return failed(WORLD_SPLIT_FAILURE.NotDivided);
   return { ok: true, pieces: [inside.area, outside.area] };
+}
+
+/**
+ * 面 `area` を、世界を一周する線の北側と南側（この順）に分ける。`north` は、北側を内側にした線の輪。片側に土地が無ければ
+ * `NotDivided`。線がどの土地も切らなくても、両側に土地があれば分ける。
+ */
+export function divideByCirclingLine(area: WorldArea, north: CirclingRing): WorldSplit {
+  const divided = divideWorldArea(area, north);
+  const parts = divided.ok || divided.reason !== WORLD_AREA_FAILURE.NotDivided ? divided : normalizedWorldArea(area);
+  if (!parts.ok) return failed(WORLD_SPLIT_FAILURE.Calculation);
+  const northOfLine: WorldArea = [{ outer: north, holes: [] }];
+  const isNorth = (piece: WorldPiece): boolean => locateInWorldArea(pointWithin(piece), northOfLine) === POINT_LOCATION.Inside;
+  const pieces = [parts.area.filter(isNorth), parts.area.filter((piece) => !isNorth(piece))];
+  return pieces.some((piece) => piece.length === 0) ? failed(WORLD_SPLIT_FAILURE.NotDivided) : { ok: true, pieces };
 }
 
 /** 面 `area` を分断線で分ける。`isLeft` は、点が開いた線を延ばした左側にあるか。 */

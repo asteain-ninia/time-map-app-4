@@ -179,7 +179,6 @@ describe('世界を一周する輪郭を持つ面の分割', () => {
     ['端が土地の中にある線', face('A', CAP), [[10, 50], [10, 70], [30, 70]], false, SPLIT_REJECT.DoesNotPierce],
     ['土地に触れない線', face('A', CAP), [[10, 10], [30, 10]], false, SPLIT_REJECT.DoesNotPierce],
     ['土地の中で自分と交わる線', face('A', CAP), [[10, 50], [30, 80], [10, 80], [30, 50]], false, SPLIT_REJECT.SelfIntersectingCut],
-    ['世界を一周する閉じた線', face('A', CAP), [[0, 70], [120, 70], [240, 70]], true, SPLIT_REJECT.DrawnLongEdge],
     ['世界を一周して始点の 1 周先まで続く開いた線', face('A', CAP), [[0, 70], [120, 70], [240, 70], [360, 70]], false, SPLIT_REJECT.SelfIntersectingCut],
     ['極に着いて終わる、経線に沿う線', face('A', CAP), [[0, 50], [0, 89.999999]], false, SPLIT_REJECT.DoesNotPierce],
   ] as const)('%sは、理由を言って断る', (_, a, line, closed, reason) => {
@@ -225,16 +224,6 @@ describe('世界を一周する輪郭を持つ面で、［分断線を確定］�
   it('一周の輪郭が 2 つある面では、描き始めた側の外まで戻る必要があることを言う', () => {
     expect(refusal(face('A', ...BAND), [[10, 30], [10, 70]], false)).toContain('描き始めた側の外まで戻る');
     expect(refusal(A, [[10, 10], [30, 10]], false)).not.toContain('描き始めた側');
-  });
-
-  it.each([
-    ['閉じた線', [[0, 70], [120, 70], [-120, 70]], true],
-    ['西回りの閉じた線', [[0, 70], [-120, 70], [120, 70]], true],
-    ['始点の 1 周先まで続く開いた線', [[0, 70], [120, 70], [-120, 70], [0, 70]], false],
-  ] as const)('世界を一周する%sは、穴を追加して面を作成する方法を言う', (_, points, close) => {
-    const text = refusal(A, points, close);
-    expect(text).toContain('世界を一周する分断線では分割できません。');
-    expect(text).toContain('穴・飛び地ツール');
   });
 
   it('案内のとおり、描き始めた側の外まで戻る線なら、輪郭が 2 つある面も分けられる', () => {
