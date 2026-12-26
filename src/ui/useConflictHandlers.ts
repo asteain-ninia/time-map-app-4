@@ -39,7 +39,7 @@ import { REPARENT_TARGET_SOURCE, type ReparentTargetSource } from './reparent/us
 import type { FeatureSnapshot as RingFeatureSnapshot } from '../domain/editing/index';
 import type { DrillEditProposal } from '../domain/drill/index';
 import { RESOLVED_STRINGS, RESUMED_TEXT } from './conflict/strings';
-import { conflictResolvedMessage } from './conflict/resolved-message';
+import { conflictResolvedMessage, neverCreatedText } from './conflict/resolved-message';
 import { addCommitStatusText } from './add-settle-note';
 import { sameRecords } from './same-records';
 import { openMovedDestinationsInLedger } from './discovery/open-moved-destinations';
@@ -552,6 +552,7 @@ export function useConflictHandlers({
         const s = store.getState();
         s.getUnshareSuppression().rename(s, movedRenames);
       }
+      const before = store.getState().domain;
       const topBefore = historyRef.current.undoStack.at(-1);
       let addNote: string | null = null;
       let gone: string;
@@ -599,6 +600,8 @@ export function useConflictHandlers({
           statusMessageStoreRef.current?.success(text);
           // `recordCommit` が結果に続けた、無くなった上位領域の文は上書きしたので、続け直す（B572・B573）。
           if (gone !== '') statusMessageStoreRef.current?.noticeAfter(gone);
+          const neverCreated = neverCreatedText(answered, before, result.state);
+          if (neverCreated !== '') statusMessageStoreRef.current?.noticeAfter(neverCreated);
         }
       }
       announceUnperformedRequest(conflictState);
