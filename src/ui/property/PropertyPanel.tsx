@@ -294,6 +294,8 @@ interface DraftOrigin {
   readonly keepDraftIfRefused?: boolean | undefined;
   /** 返事の時点で確認する。偽なら入力を残し、続ける手も走らせない。 */
   readonly validateBeforeDiscard?: (() => boolean) | undefined;
+  /** ［元の場所に戻る］と答えたときに走らせる手。 */
+  readonly onKept?: (() => void) | undefined;
 }
 
 function propertyEditorAnchorId(
@@ -532,7 +534,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   );
 
   /**
-   * 上位領域（親）の表示名（現状.md B27 / 設計書 §C.6）。**引けないときは `undefined`**
+   * 上位領域（親）の表示名（`docs/実装済み.md` の B27 / 設計書 §C.6）。**引けないときは `undefined`**
    * にして行ごと出さない ―― 値を捏造しない（honest absence）。
    */
   const parentName = useMemo<string | null | undefined>(() => {
@@ -1051,6 +1053,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
         then: proceed,
         keepDraftIfRefused: options?.keepDraftIfRefused,
         validateBeforeDiscard: options?.validateBeforeDiscard,
+        onKept: options?.onKept,
       });
     }
     return true;
@@ -1101,6 +1104,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   const returnToDraftOrigin = useCallback(() => {
     const origin = pendingDiscard;
     setPendingDiscard(null);
+    origin?.onKept?.();
     if (origin === null || origin.projectLoadNonce !== projectLoadNonce) return;
     setResuming(origin);
     if (returnTime === undefined || origin.deselectApproval !== undefined) return;

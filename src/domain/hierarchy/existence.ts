@@ -147,6 +147,67 @@ export function sliceVertexStore(slice: Slice, only?: Iterable<Feature>): Vertex
   return createVertexStore(all);
 }
 
+/** 使い回す索引が、いまの断面の頂点の数の何倍まで前の断面の頂点を抱えてよいか。超えたら作り直す。 */
+const VERTEX_INDEX_KEEP = 2;
+
+/**
+ * 断面から、頂点を id で引く。答えは {@link sliceVertexStore} の表から同じ id を引いたものと同じ（系列の順で後勝ち）。
+ *
+ * 確定の途中では、歴史の錨が 1 つ替わるたびに新しい断面ができ、面 1 枚の頂点を読むために全部の頂点の表を組み直すと、
+ * 頂点の多い地図では書くたびに時間が掛かる。「どの頂点の表がこの id を持つか」の索引を断面をまたいで使い回し、初めて見る
+ * 頂点の表だけを足す。頂点の表は書き換わらず、索引は表そのもので引き、いまの断面に載っていない表は読み飛ばすので、
+ * 前の断面の体は返らない。
+ */
+export function createSliceVertexReader(): {
+  readonly read: (slice: Slice, ids: Iterable<VertexId>) => VertexStore;
+  readonly clear: () => void;
+} {
+  const holders = new Map<VertexId, VertexStore[]>();
+  const known = new Set<VertexStore>();
+  let held = 0;
+  const clear = (): void => {
+    holders.clear();
+    known.clear();
+    held = 0;
+  };
+  const learn = (store: VertexStore): void => {
+    known.add(store);
+    held += store.byId.size;
+    for (const v of store.byId.values()) {
+      const stores = holders.get(v.id);
+      if (stores === undefined) holders.set(v.id, [store]);
+      else stores.push(store);
+    }
+  };
+  return {
+    clear,
+    read(slice, ids) {
+      const order = new Map<VertexStore, number>();
+      let size = 0;
+      slice.entries.forEach((e, i) => {
+        order.set(e.vertices, i);
+        size += e.vertices.byId.size;
+        if (!known.has(e.vertices)) learn(e.vertices);
+      });
+      if (held > VERTEX_INDEX_KEEP * size) {
+        clear();
+        for (const store of order.keys()) learn(store);
+      }
+      const found: Vertex[] = [];
+      for (const id of new Set(ids)) {
+        let last = -1;
+        let body: Vertex | undefined;
+        for (const store of holders.get(id) ?? []) {
+          const at = order.get(store) ?? -1;
+          if (at > last) [last, body] = [at, store.byId.get(id)];
+        }
+        if (body !== undefined) found.push(body);
+      }
+      return createVertexStore(found);
+    },
+  };
+}
+
 /**
  * 断面 `to` の地物のうち、引く頂点の体が断面 `from` と違うかもしれないもの（違わないものを入れることはあるが、違う
  * ものを漏らさない。体は値で比べる）。2 つの断面の同じ系列の順が違って決められなければ undefined（呼び手は全部を違うと読む）。
