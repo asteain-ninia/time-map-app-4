@@ -8,34 +8,30 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { formatLatDecimal, formatLonDecimal } from '../../domain/survey/coords-format';
 
-import { CursorPositionStore, cursorCoordinateText } from './cursor-position';
+import { CursorPositionStore, cursorCoordinateTexts } from './cursor-position';
 
-describe('cursorCoordinateText (表示条件)', () => {
+describe('cursorCoordinateTexts (表示条件)', () => {
   it('returns null when the cursor is not over the map (地図外は非表示)', () => {
-    expect(cursorCoordinateText(null)).toBeNull();
+    expect(cursorCoordinateTexts(null)).toBeNull();
   });
 
   it('delegates entirely to the survey 十進 formatters (新しい整形関数を作らない)', () => {
-    const text = cursorCoordinateText({ lon: 139.75, lat: 35.6894 });
-    expect(text).not.toBeNull();
-    expect(text).toContain(formatLatDecimal(35.6894));
-    expect(text).toContain(formatLonDecimal(139.75));
-    // 緯度が先、経度が後 (測量パネルと同じ並び).
-    expect(text!.indexOf(formatLatDecimal(35.6894))).toBeLessThan(
-      text!.indexOf(formatLonDecimal(139.75)),
-    );
+    expect(cursorCoordinateTexts({ lon: 139.75, lat: 35.6894 })).toEqual({
+      lat: formatLatDecimal(35.6894),
+      lon: formatLonDecimal(139.75),
+    });
   });
 
   it('folds a continuous longitude scalar through the SAME representative fold', () => {
     // +360 turn from an infinite-scroll pan must display identically (U04 fold).
-    expect(cursorCoordinateText({ lon: 10 + 360, lat: 5 })).toBe(
-      cursorCoordinateText({ lon: 10, lat: 5 }),
+    expect(cursorCoordinateTexts({ lon: 10 + 360, lat: 5 })).toEqual(
+      cursorCoordinateTexts({ lon: 10, lat: 5 }),
     );
   });
 
   it('returns null for a non-finite coordinate (病的入力は非表示)', () => {
-    expect(cursorCoordinateText({ lon: Number.NaN, lat: 5 })).toBeNull();
-    expect(cursorCoordinateText({ lon: 5, lat: Number.POSITIVE_INFINITY })).toBeNull();
+    expect(cursorCoordinateTexts({ lon: Number.NaN, lat: 5 })).toBeNull();
+    expect(cursorCoordinateTexts({ lon: 5, lat: Number.POSITIVE_INFINITY })).toBeNull();
   });
 
   // Review fix: latitude is NOT periodic (FR-05), so screenToWorld happily returns a
@@ -43,13 +39,13 @@ describe('cursorCoordinateText (表示条件)', () => {
   // 100 px/deg and the top edge of a 600px map is lat 92). 北緯 92° does not exist —
   // showing it would make the always-on readout claim a geography that has none.
   it('returns null for a latitude outside the world (極を越えた画面位置は非表示)', () => {
-    expect(cursorCoordinateText({ lon: 0, lat: 92 })).toBeNull();
-    expect(cursorCoordinateText({ lon: 0, lat: -90.5 })).toBeNull();
+    expect(cursorCoordinateTexts({ lon: 0, lat: 92 })).toBeNull();
+    expect(cursorCoordinateTexts({ lon: 0, lat: -90.5 })).toBeNull();
   });
 
   it('still shows the poles themselves (±90° は世界の内側)', () => {
-    expect(cursorCoordinateText({ lon: 0, lat: 90 })).not.toBeNull();
-    expect(cursorCoordinateText({ lon: 0, lat: -90 })).not.toBeNull();
+    expect(cursorCoordinateTexts({ lon: 0, lat: 90 })).not.toBeNull();
+    expect(cursorCoordinateTexts({ lon: 0, lat: -90 })).not.toBeNull();
   });
 });
 

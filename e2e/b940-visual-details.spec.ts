@@ -60,3 +60,34 @@ test('B940: 時間軸の左端の目盛りの字に、いまの年の縦線が�
     await app.close();
   }
 });
+
+test('B598: 狭い窓でも、状態行のカーソルの緯度と経度が最後の桁まで読める', async () => {
+  const { app, page } = await launchApp();
+  try {
+    for (const [width, height] of [[800, 600], [1024, 700], [1280, 720]] as const) {
+      await resizeWindow(app, page, width, height);
+      const map = (await page.getByTestId('map-area').boundingBox())!;
+      await page.mouse.move(map.x + 40, map.y + map.height * 0.3);
+      await page.mouse.move(map.x + 12, map.y + map.height * 0.3);
+      const coords = page.getByTestId('statusbar-cursor-coords');
+      await expect(coords).toContainText('経');
+      const fit = await coords.evaluate((el) => {
+        const frame = el.closest('.statusbar__frame')!.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const text = range.getBoundingClientRect();
+        return {
+          right: frame.right - text.right,
+          top: text.top - frame.top,
+          bottom: frame.bottom - text.bottom,
+        };
+      });
+      expect(fit.right, `${String(width)}px の右`).toBeGreaterThanOrEqual(0);
+      // 測れるのは字の箱（行の高さ 13px より少し背が高い）なので、上下 1px のはみ出しは字に掛からない。
+      expect(fit.top, `${String(width)}px の上`).toBeGreaterThanOrEqual(-1);
+      expect(fit.bottom, `${String(width)}px の下`).toBeGreaterThanOrEqual(-1);
+    }
+  } finally {
+    await app.close();
+  }
+});
