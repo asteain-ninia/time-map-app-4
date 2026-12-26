@@ -103,14 +103,20 @@ function crossSmall(a: WorldCoordinate, b: WorldCoordinate, c: WorldCoordinate, 
  * has no interior, so any on-edge point is `boundary` and everything else is
  * `outside`.
  *
- * `bySign` は、辺のどちら側かを割り算の式でなく向きの符号で決める（{@link pointInCells}）。
+ * `bySign` は、辺のどちら側かを割り算の式でなく向きの符号で決める（{@link pointInCells}）。`edgesFor` を渡すと、それが
+ * 選んだ辺だけを見る。
  */
-function locateInRing(point: WorldCoordinate, ring: GeoRing, bySign = false): PointLocation {
+function locateInRing(point: WorldCoordinate, ring: GeoRing, bySign: boolean, edgesFor?: EdgesFor): PointLocation {
   const n = ring.length;
   if (n === 0) return POINT_LOCATION.Outside;
 
   let inside = false;
-  for (let i = 0, j = n - 1; i < n; j = i, i += 1) {
+  const chosen = edgesFor?.(ring, point);
+  const count = chosen?.length ?? n;
+  for (let k = 0; k < count; k += 1) {
+    // 辺は、頂点 j から次の頂点 i まで。
+    const j = chosen === undefined ? k : chosen[k]!;
+    const i = j + 1 === n ? 0 : j + 1;
     const a = ring[i];
     const b = ring[j];
     if (a === undefined || b === undefined) continue;
@@ -154,16 +160,21 @@ export function pointInPolygon(point: WorldCoordinate, polygon: GeoPolygon): Poi
 /**
  * {@link pointInPolygon} の、目盛りの整数（とその半分）で受ける形。辺のどちら側かも向きの符号で決めるので、答えに
  * 丸めが入らない。割り算の式は、桁の大きい目盛りの整数では辺の近くの点を反対側と読むことがある。
+ *
+ * 頂点の多いリングでは、`edgesFor` で見る辺を絞れる。答えは変わらない。
  */
-export function pointInCells(point: WorldCoordinate, polygon: GeoPolygon): PointLocation {
-  return locateInPolygon(point, polygon, true);
+export function pointInCells(point: WorldCoordinate, polygon: GeoPolygon, edgesFor?: EdgesFor): PointLocation {
+  return locateInPolygon(point, polygon, true, edgesFor);
 }
 
-function locateInPolygon(point: WorldCoordinate, polygon: GeoPolygon, bySign: boolean): PointLocation {
+/** 点の上を通るか、点から東への半直線と交わりうる辺の番号（始点の頂点の番号）の全部。undefined なら全部の辺を見る。 */
+type EdgesFor = (ring: GeoRing, point: WorldCoordinate) => readonly number[] | undefined;
+
+function locateInPolygon(point: WorldCoordinate, polygon: GeoPolygon, bySign: boolean, edgesFor?: EdgesFor): PointLocation {
   const outer = polygon[0];
   if (outer === undefined) return POINT_LOCATION.Outside;
 
-  const outerLoc = locateInRing(point, outer, bySign);
+  const outerLoc = locateInRing(point, outer, bySign, edgesFor);
   if (outerLoc !== POINT_LOCATION.Inside) {
     // On the outer boundary => boundary; outside the outer ring => outside.
     return outerLoc;
@@ -172,7 +183,7 @@ function locateInPolygon(point: WorldCoordinate, polygon: GeoPolygon, bySign: bo
   for (let i = 1; i < polygon.length; i += 1) {
     const hole = polygon[i];
     if (hole === undefined) continue;
-    const holeLoc = locateInRing(point, hole, bySign);
+    const holeLoc = locateInRing(point, hole, bySign, edgesFor);
     if (holeLoc === POINT_LOCATION.Boundary) return POINT_LOCATION.Boundary;
     if (holeLoc === POINT_LOCATION.Inside) return POINT_LOCATION.Outside;
   }

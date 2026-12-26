@@ -23,7 +23,7 @@
 // 組は (min id, max id) の順に正規化して 1 回だけ報告し、二重に数えない（spec §注意点「ペアの二重
 // 計上」）。
 
-import type { WorldCoordinate } from '../coordinate';
+import { coordinatesEqual, type WorldCoordinate } from '../coordinate';
 import type { FeatureId } from '../ids';
 import { idToString } from '../ids';
 import { alignMultiPolygon, LONGITUDE_PERIOD, worldWrapReplicas, type WrapReplica } from '../geo/seam';
@@ -201,7 +201,9 @@ export function seamContinuousShape(shape: GeoMultiPolygon): SeamContinuousShape
   const known = continuousShapes.get(shape);
   if (known !== undefined) return known;
   const aligned = alignMultiPolygon(shape) as GeoMultiPolygon;
-  const made: SeamContinuousShape = { shape: aligned, bbox: multiPolygonBBox(aligned) };
+  // そろえても点が動かなければ、元の形状を使う（形状ごとのキャッシュが、ほかの計算と共有できる。B819）。
+  const moved = aligned.some((polygon, i) => polygon.some((ring, j) => ring.some((p, k) => !coordinatesEqual(p, shape[i]![j]![k]!))));
+  const made: SeamContinuousShape = { shape: moved ? aligned : shape, bbox: multiPolygonBBox(aligned) };
   continuousShapes.set(shape, made);
   return made;
 }

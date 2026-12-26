@@ -10,7 +10,7 @@
 
 import { alignMultiPolygon, referenceLonForMultiPolygon } from '../geo/index';
 import { subdivideLongEdges } from '../geo/long-edge';
-import { isOk, union } from '../geometry/boolean-ops';
+import { isOk, settledUnion } from '../geometry/boolean-ops';
 import type { GeoMultiPolygon } from '../geometry/types';
 import type { VertexStore } from '../vertex';
 
@@ -20,7 +20,7 @@ import { HIERARCHY_VIOLATION, type HierarchyViolation } from './validate';
 
 function naiveUnion(a: GeoMultiPolygon, b: GeoMultiPolygon): GeoMultiPolygon | undefined {
   const ref = a.length > 0 ? referenceLonForMultiPolygon(a) : referenceLonForMultiPolygon(b);
-  const merged = union(alignMultiPolygon(a, ref), alignMultiPolygon(b, ref));
+  const merged = settledUnion(alignMultiPolygon(a, ref), alignMultiPolygon(b, ref));
   return isOk(merged) ? subdivideLongEdges(merged.result) : undefined;
 }
 

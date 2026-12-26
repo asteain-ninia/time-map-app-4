@@ -33,8 +33,8 @@ vi.mock('./state/store',async(importActual)=>{
 afterEach(()=>{cleanup();vi.restoreAllMocks();work.stores.length=0;work.stock=false;});
 vi.mock('../domain/geometry/boolean-ops',async(importActual)=>{
   const actual=await importActual<typeof import('../domain/geometry/boolean-ops')>();
-  return {...actual,union:(a:GeoMultiPolygon,b:GeoMultiPolygon)=>{
-    work.unions++;return actual.union(a,b);
+  return {...actual,settledUnion:(a:GeoMultiPolygon,b:GeoMultiPolygon)=>{
+    work.unions++;return actual.settledUnion(a,b);
   }};
 });
 vi.mock('../domain/hierarchy/validation-union-memo',async(importActual)=>{

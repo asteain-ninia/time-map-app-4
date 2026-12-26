@@ -32,6 +32,8 @@ import {
   type InvariantViolation,
 } from './invariants';
 import {
+  locatePointInMultiPolygon,
+  POINT_LOCATION,
   ringHasZeroLengthEdge,
   ringIsCollinear,
   SEGMENT_RELATION,
@@ -715,7 +717,72 @@ export function settledDifference(a: GeoMultiPolygon, b: GeoMultiPolygon): Boole
 }
 
 /**
- * {@link settledIntersection} と {@link settledDifference} の本体である。
+ * {@link union} が拒否する形状であっても和集合（A ∪ B）を求める。下位領域を合わせて上位領域の形状を作る演算だけが
+ * 使う（B641）。`union` が成功した形状では、その結果をそのまま返す。
+ *
+ * 片方の角がもう片方の斜めの辺に触れる所では、辺を途中で分けた計算の誤差で、2 つの面がその角でつながった
+ * 1 本のリングになり、同じ頂点を 2 度通るために拒否される。座標の格子上の整数で計算し直すと、角で触れる別々の片になる。
+ *
+ * 入力の面がもともと不変条件を満たさないときは、拒否のまま返す。壊れた形状を直した和で隠さない。
+ * 結果の面積が、2 つの面積の和から共通部分を引いた値と合わないときも拒否する。
+ */
+export function settledUnion(a: GeoMultiPolygon, b: GeoMultiPolygon): BooleanOpResult {
+  const direct = union(a, b);
+  if (isOk(direct)) return direct;
+  let operands: readonly GeoMultiPolygon[];
+  try {
+    operands = [a, b].map(quantizeMultiPolygon);
+  } catch {
+    return direct; // 非数の座標またはオーバーフロー。
+  }
+  if (operands.some((mp) => checkMultiPolygonInvariants(mp).length > 0)) return direct;
+  // 度単位のままの共通部分は試さない。`union` が拒否した形状では、計算ライブラリが数秒かけて例外を投げることがある。
+  const settled = settle(BOOLEAN_OP.Union, a, b);
+  const common = settle(BOOLEAN_OP.Intersection, a, b);
+  if (!isOk(settled) || !isOk(common)) return direct;
+  // 頂点を 1 格子動かしても、面積の変化は「周の長さ × 格子間隔」を超えない。
+  const [before, overlap, after] = [operands.flat(), common.result, settled.result].map(landAndPerimeter);
+  const lost = before!.land - overlap!.land - after!.land;
+  const sameLand = Math.abs(lost) <= before!.perimeter / QUANTIZE_SCALE;
+  return sameLand && coversVertices(settled.result, operands.flat()) ? settled : direct;
+}
+
+/**
+ * `area` が、`parts` のすべての頂点を中か境界の近く（座標の格子 2 つ分以内）に持つか。組み直した和と共通部分は、
+ * 計算ライブラリの同じ誤りで同じ片をそろって見落とすことがあり、面積の比較だけでは気付けない。
+ */
+function coversVertices(area: GeoMultiPolygon, parts: GeoMultiPolygon): boolean {
+  const key = (p: WorldCoordinate): string => `${String(toCell(p.lon))},${String(toCell(p.lat))}`;
+  const kept = new Set(area.flat(2).map(key));
+  const nearBoundary = (p: WorldCoordinate): boolean =>
+    area.some((poly) => poly.some((ring) => ring.some((a, i) => {
+      const b = ring[(i + 1) % ring.length]!;
+      const [dx, dy, x, y] = [b.lon - a.lon, b.lat - a.lat, p.lon - a.lon, p.lat - a.lat];
+      const at = Math.min(1, Math.max(0, (x * dx + y * dy) / (dx * dx + dy * dy)));
+      return Math.hypot(x - at * dx, y - at * dy) <= 2 / QUANTIZE_SCALE;
+    })));
+  return parts.flat(2).every((p) =>
+    kept.has(key(p)) || locatePointInMultiPolygon(p, area) !== POINT_LOCATION.Outside || nearBoundary(p));
+}
+
+/** 面の土地の面積（外周から穴を引く。度の 2 乗）と、リングの長さの合計（度）。片どうしの重なりは重ねて数える。 */
+function landAndPerimeter(mp: GeoMultiPolygon): { readonly land: number; readonly perimeter: number } {
+  let land = 0;
+  let perimeter = 0;
+  for (const poly of mp) {
+    poly.forEach((ring, index) => {
+      land += (Math.abs(planarRingSignedAreaX2(ring)) / 2) * (index === 0 ? 1 : -1);
+      ring.forEach((p, i) => {
+        const q = ring[(i + 1) % ring.length]!;
+        perimeter += Math.hypot(q.lon - p.lon, q.lat - p.lat);
+      });
+    });
+  }
+  return { land, perimeter };
+}
+
+/**
+ * {@link settledIntersection}・{@link settledDifference}・{@link settledUnion} の本体である。
  * 座標の格子上の整数で計算し、丸めた形状が検査を通るまで組み直す。
  *
  * 計算ライブラリは原点の置き方によって辺の追跡の仕方が変わり、同じ形状でも例外を投げる場合と
@@ -724,7 +791,7 @@ export function settledDifference(a: GeoMultiPolygon, b: GeoMultiPolygon): Boole
  * 形状が見つかった）。再構成の上限回数まで収まらなかった場合は、原点を変更せずに拒否を返す。
  */
 function settle(
-  op: typeof BOOLEAN_OP.Intersection | typeof BOOLEAN_OP.Difference,
+  op: BooleanOp,
   a: GeoMultiPolygon,
   b: GeoMultiPolygon,
 ): BooleanOpResult {
@@ -752,7 +819,7 @@ function settle(
  * 計算ライブラリの例外はそのまま投げる。
  */
 function settleAround(
-  op: typeof BOOLEAN_OP.Intersection | typeof BOOLEAN_OP.Difference,
+  op: BooleanOp,
   subject: GeoMultiPolygon,
   clip: GeoMultiPolygon,
   origin: Cell,

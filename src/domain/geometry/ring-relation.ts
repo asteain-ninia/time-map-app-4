@@ -88,64 +88,94 @@ export function cellBoxesTouch(a: CellBox, b: CellBox): boolean {
 
 // --- 2 つのリングの辺の組 ---------------------------------------------------
 
-interface SweepEdge {
-  readonly side: 0 | 1;
-  readonly index: number;
-  readonly min: number;
-  readonly max: number;
-  readonly crossMin: number;
-  readonly crossMax: number;
+/** 連続する辺（始点が `from` 以上 `until` 未満）をまとめた外接矩形。辺が多ければ、前半と後半に分けて持つ。 */
+interface EdgeBlock extends CellBox {
+  readonly from: number;
+  readonly until: number;
+  readonly halves: readonly [EdgeBlock, EdgeBlock] | undefined;
+}
+
+/** これより辺の少ないリングは、まとめずに順に見る。 */
+const MIN_BLOCK_EDGES = 16;
+
+function edgeBox(cells: GeoRing, i: number): CellBox {
+  const p = cells[i]!;
+  const q = cells[(i + 1) % cells.length]!;
+  return {
+    west: Math.min(p.lon, q.lon),
+    east: Math.max(p.lon, q.lon),
+    south: Math.min(p.lat, q.lat),
+    north: Math.max(p.lat, q.lat),
+  };
+}
+
+function edgeBlock(cells: GeoRing, from: number, until: number): EdgeBlock {
+  const mid = Math.floor((from + until) / 2);
+  const halves = until - from > MIN_BLOCK_EDGES / 2 ? ([edgeBlock(cells, from, mid), edgeBlock(cells, mid, until)] as const) : undefined;
+  let { west, east, south, north } = halves?.[0] ?? edgeBox(cells, from);
+  const include = (box: CellBox): void => {
+    west = Math.min(west, box.west);
+    east = Math.max(east, box.east);
+    south = Math.min(south, box.south);
+    north = Math.max(north, box.north);
+  };
+  if (halves !== undefined) include(halves[1]);
+  else for (let i = from + 1; i < until; i += 1) include(edgeBox(cells, i));
+  return { from, until, halves, west, east, south, north };
+}
+
+/**
+ * 頂点の配列ごとの {@link EdgeBlock}。海岸線を多くの島と比べるとき、島ごとに海岸の全部を見ずに済ませる（B819）。配列が
+ * 使われなくなれば一緒に捨てる。覚えた後に書き替えると古い答えになるので、配列を凍らせて、書き替えを例外にする。
+ */
+const edgeBlocks = new WeakMap<GeoRing, EdgeBlock>();
+
+function edgeBlocksOf(cells: GeoRing): EdgeBlock {
+  let root = edgeBlocks.get(cells);
+  if (root === undefined) {
+    Object.freeze(cells);
+    root = edgeBlock(cells, 0, cells.length);
+    edgeBlocks.set(cells, root);
+  }
+  return root;
+}
+
+/** 外接矩形が `box` に重なるか接する辺の番号を、小さい順に `visit` に渡す。`visit` が真を返したら打ち切り、真を返す。 */
+function anyEdgeNear(cells: GeoRing, box: CellBox, visit: (index: number) => boolean): boolean {
+  const scan = (from: number, until: number): boolean => {
+    for (let i = from; i < until; i += 1) if (cellBoxesTouch(edgeBox(cells, i), box) && visit(i)) return true;
+    return false;
+  };
+  const search = (block: EdgeBlock): boolean => {
+    if (!cellBoxesTouch(block, box)) return false;
+    return block.halves === undefined ? scan(block.from, block.until) : search(block.halves[0]) || search(block.halves[1]);
+  };
+  return cells.length <= MIN_BLOCK_EDGES ? scan(0, cells.length) : search(edgeBlocksOf(cells));
+}
+
+/** 点の上を通るか、点から東への半直線と交わりうる辺の番号。辺の少ないリングでは undefined（全部の辺を見る）。 */
+function edgesEastOf(cells: GeoRing, { lon, lat }: WorldCoordinate): readonly number[] | undefined {
+  if (cells.length <= MIN_BLOCK_EDGES) return undefined;
+  const found: number[] = [];
+  anyEdgeNear(cells, { west: lon, east: Infinity, south: lat, north: lat }, (i) => {
+    found.push(i);
+    return false;
+  });
+  return found;
 }
 
 /**
  * 外接矩形が重なるか接する辺の組（`a` の辺と `b` の辺）を列挙し、それぞれの辺のインデックスを
  * `visit` に渡す。`visit` が真を返した時点で走査を打ち切り、真を返す。
  * 外接矩形が離れた辺同士は点を共有しないため、スキップしても結果は変わらない。
- *
- * まず相手のリングの外接矩形に触れない辺を除外する。これにより、大きなリングと小さな穴の組でも
- * 大きなリングの頂点数に比例する時間で処理できる。残った辺を 1 つの軸の順に並べて走査する。
- * 軸は {@link ringSelfIntersects} と同様に、辺の重なりが少ないほうを選ぶ。
+ * 渡す順は決めない（頂点の少ないリングの辺の順になる）。
  */
 function anyEdgePair(a: CellRing, b: CellRing, visit: (i: number, j: number) => boolean): boolean {
   if (a.box === undefined || b.box === undefined || !cellBoxesTouch(a.box, b.box)) return false;
-  const near: { side: 0 | 1; index: number; box: CellBox }[] = [];
-  let lonSum = 0;
-  let latSum = 0;
-  const collect = (side: 0 | 1, { cells }: CellRing, other: CellBox): void => {
-    for (let index = 0; index < cells.length; index += 1) {
-      const p = cells[index]!;
-      const q = cells[(index + 1) % cells.length]!;
-      const box: CellBox = {
-        west: Math.min(p.lon, q.lon),
-        east: Math.max(p.lon, q.lon),
-        south: Math.min(p.lat, q.lat),
-        north: Math.max(p.lat, q.lat),
-      };
-      if (!cellBoxesTouch(box, other)) continue;
-      near.push({ side, index, box });
-      lonSum += box.east - box.west;
-      latSum += box.north - box.south;
-    }
-  };
-  collect(0, a, b.box);
-  collect(1, b, a.box);
-  const lonSpan = Math.min(a.box.east, b.box.east) - Math.max(a.box.west, b.box.west);
-  const latSpan = Math.min(a.box.north, b.box.north) - Math.max(a.box.south, b.box.south);
-  const byLat = latSum * lonSpan < lonSum * latSpan;
-  const edges = near.map(({ side, index, box }): SweepEdge =>
-    byLat
-      ? { side, index, min: box.south, max: box.north, crossMin: box.west, crossMax: box.east }
-      : { side, index, min: box.west, max: box.east, crossMin: box.south, crossMax: box.north },
-  );
-  edges.sort((x, y) => x.min - y.min);
-  for (let x = 0; x < edges.length; x += 1) {
-    const ex = edges[x]!;
-    for (let y = x + 1; y < edges.length; y += 1) {
-      const ey = edges[y]!;
-      if (ey.min > ex.max) break;
-      if (ey.side === ex.side || ey.crossMin > ex.crossMax || ey.crossMax < ex.crossMin) continue;
-      if (ex.side === 0 ? visit(ex.index, ey.index) : visit(ey.index, ex.index)) return true;
-    }
+  const swap = a.cells.length > b.cells.length;
+  const [short, long] = swap ? [b, a] : [a, b];
+  for (let i = 0; i < short.cells.length; i += 1) {
+    if (anyEdgeNear(long.cells, edgeBox(short.cells, i), (j) => (swap ? visit(j, i) : visit(i, j)))) return true;
   }
   return false;
 }
@@ -216,11 +246,16 @@ function passageThrough(
   // 現在の区間が位置する側。境界上から始まる区間では undefined に戻し、区間の中点で判定し直す。
   let side: PointLocation | undefined;
   const enter = (point: WorldCoordinate): boolean => {
-    side = pointInCells(point, polygonCells);
+    side = pointInCells(point, polygonCells, edgesEastOf);
     if (side === POINT_LOCATION.Inside) seen.inside = true;
     if (side === POINT_LOCATION.Outside) seen.outside = true;
     return side === stopAt;
   };
+  if (contacts.size === 0) {
+    // 接点が無ければ、境界の全部が始点と同じ側にある。
+    if (cells.length > 0) enter(cells[0]!);
+    return { crosses: false, ...seen };
+  }
   for (let i = 0; i < cells.length; i += 1) {
     const h1 = cells[i]!;
     const h2 = cells[(i + 1) % cells.length]!;
@@ -363,9 +398,8 @@ function outlineEntersLand(outline: CellRing, land: CellPolygon): boolean {
 export function sharesEdgeOnSameSide(a: CellRing, b: CellRing): boolean {
   // 反時計回り（+1）では各有向辺の左側、時計回り（-1）では右側が内部になる。
   // 面積 0 のリングは内部側を持たない。
-  const sideA = windingOf(a);
-  const sideB = windingOf(b);
-  if (sideA === 0 || sideB === 0) return false;
+  // 向きを求めるには全部の頂点を見るので、重なる辺が見つかってから求める。
+  let sides: readonly [number, number] | undefined;
   return anyEdgePair(a, b, (i, j) => {
     const a1 = a.cells[i]!;
     const a2 = a.cells[(i + 1) % a.cells.length]!;
@@ -374,7 +408,8 @@ export function sharesEdgeOnSameSide(a: CellRing, b: CellRing): boolean {
     if (segmentRelation(a1, a2, b1, b2).relation !== SEGMENT_RELATION.Collinear) return false;
     // 2 本の辺は平行である。内積の符号から、共有線上で同じ向き（+）か逆向き（-）かが分かる。
     const sameDirection = (a2.lon - a1.lon) * (b2.lon - b1.lon) + (a2.lat - a1.lat) * (b2.lat - b1.lat) >= 0 ? 1 : -1;
-    return sideA === sideB * sameDirection;
+    sides ??= [windingOf(a), windingOf(b)];
+    return sides[0] !== 0 && sides[0] === sides[1] * sameDirection;
   });
 }
 

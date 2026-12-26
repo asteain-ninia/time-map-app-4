@@ -24,7 +24,7 @@ import {
   referenceLonForPair,
 } from '../geo/index';
 import { subdivideLongEdges } from '../geo/long-edge';
-import { union, BOOLEAN_OP_STATUS, type BooleanOpResult } from '../geometry/boolean-ops';
+import { settledUnion, BOOLEAN_OP_STATUS, type BooleanOpResult } from '../geometry/boolean-ops';
 import type { InvariantViolation as GeoInvariantViolation } from '../geometry/invariants';
 import { EMPTY_MULTI_POLYGON, type GeoMultiPolygon, type GeoRing } from '../geometry/types';
 import type { FeatureId } from '../ids';
@@ -334,7 +334,7 @@ export function unionAreasPairwise(
  * 1 本の辺を持ちうる）。
  */
 function unionInFrame(a: GeoMultiPolygon, b: GeoMultiPolygon): BooleanOpResult {
-  const result = union(a, b);
+  const result = settledUnion(a, b);
   if (result.status === BOOLEAN_OP_STATUS.Rejected) return result;
   return { status: BOOLEAN_OP_STATUS.Ok, result: subdivideLongEdges(result.result) };
 }
@@ -349,7 +349,7 @@ function unionInFrame(a: GeoMultiPolygon, b: GeoMultiPolygon): BooleanOpResult {
  */
 export function unionPairAcrossSeam(a: GeoMultiPolygon, b: GeoMultiPolygon): BooleanOpResult {
   const ref = referenceLonForPair(a, b);
-  const result = union(alignMultiPolygon(a, ref), alignMultiPolygon(b, ref));
+  const result = settledUnion(alignMultiPolygon(a, ref), alignMultiPolygon(b, ref));
   if (result.status === BOOLEAN_OP_STATUS.Rejected) return result;
   // 派生の形の長い辺を刻む（B105）。集合演算は一直線上の点を消すので、幅の広い面の和は
   // 経度 180 度以上の 1 本の辺を持ちうる。そのまま次の整列や画面へ渡すと別の形になる。
