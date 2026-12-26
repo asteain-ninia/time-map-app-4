@@ -689,6 +689,7 @@ function longEdgeHintsOf(snapshot: FeatureSnapshot): LongEdgeHints {
   return {
     previousIdOf,
     ...(snapshot.movedLonDeg === undefined ? {} : { movedLonDeg: snapshot.movedLonDeg }),
+    ...(snapshot.landFlipped === true && snapshot.feature !== undefined ? { flipped: snapshot.feature.id } : {}),
     ...(pair === undefined || landing === undefined
       ? {}
       : { snapped: { id: pair.target, previousId: pair.dragged, landing } }),

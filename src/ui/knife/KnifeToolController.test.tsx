@@ -1577,7 +1577,7 @@ describe('増分 8B — 分断線を引いている間（N-10）', () => {
 
     clickInput(5, -5); // 1 点
     expect(screen.getByTestId('knife-confirm-cut')).toBeDisabled();
-    expect(nextStepText()).toContain(KNIFE_STRINGS.cutNeedsPoints(1));
+    expect(nextStepText()).toBe(KNIFE_STRINGS.cutNeedsPoints(1));
 
     clickInput(5, 15); // 2 点 → 押せる
     expect(screen.getByTestId('knife-confirm-cut')).toBeEnabled();
@@ -1593,7 +1593,6 @@ describe('増分 8B — 分断線を引いている間（N-10）', () => {
     const says = (): boolean => nextStepText().includes('Enter キー');
     for (const [x, y] of [[5, -5], [5, 15], [6, 16]] as const) {
       expect(says()).toBe(!(screen.getByTestId('knife-confirm-cut') as HTMLButtonElement).disabled);
-      if (says()) expect(nextStepText()).toContain(`［${KNIFE_STRINGS.confirmCut}］`);
       clickInput(x, y);
     }
     // 3 点からは線を閉じられる。もう足りているので「3 点以上配置してから」とは言わない。

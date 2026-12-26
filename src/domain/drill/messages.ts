@@ -26,8 +26,10 @@ export const DRILL_REJECT_MESSAGE: Readonly<Record<DrillRejectKind, string>> = {
     '指定領域の辺が折り返して重なっています。折り返しの頂点を移動して指定し直してください。',
   [DRILL_REJECT.SelfIntersecting]:
     '指定領域が自己交差しています。交差しないように指定し直してください。',
-  [DRILL_REJECT.NotContained]:
-    '指定領域が末端地物の内部に収まっていません。外周境界の内側で指定してください。',
+  [DRILL_REJECT.NoLand]:
+    '指定領域が末端地物の土地に重なっていないため、穴をあけられません。土地に重なるように指定し直してください。',
+  [DRILL_REJECT.WholeLand]:
+    '指定領域が末端地物の土地をすべて覆っているため、穴をあけられません。土地の一部が残るように指定し直してください。',
   [DRILL_REJECT.InvalidShape]:
     '穴あけ後の形状が不正になります。指定領域を変更してください。',
   [DRILL_REJECT.TargetSelfIntersecting]:
@@ -39,7 +41,7 @@ export const DRILL_REJECT_MESSAGE: Readonly<Record<DrillRejectKind, string>> = {
   [DRILL_REJECT.WorldCircling]:
     '世界を一周する輪郭を持つ面情報の穴あけを計算できませんでした。指定領域を変更してください。',
   [DRILL_REJECT.RegionCirclesWorld]:
-    '指定領域が世界を一周しているため、穴をあけられません。穴・飛び地ツールで一周する穴を追加し、その中に面を作成してください。',
+    '指定領域が世界を一周しているため、穴をあけられません。分割ツールで、世界を一周する分断線を描いて分割してください。',
   [DRILL_REJECT.Internal]:
     '内部エラーが発生しました。開発者へ報告してください。',
   // 長いのは穴あけ後の形の辺で、指定領域の途中に点を打っても直らない。取れる次の手は「別の場所に穴をあける」。
