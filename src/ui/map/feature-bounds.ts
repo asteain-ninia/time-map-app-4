@@ -13,13 +13,12 @@
 import { FEATURE_KIND, type Feature } from '../../domain/feature';
 import { alignMultiPolygon, LONGITUDE_PERIOD, unwrapRing } from '../../domain/geo/seam';
 import { isMultiPolygonEmpty } from '../../domain/geometry/types';
-import { buildForest, type Forest } from '../../domain/hierarchy/forest';
-import { resolveFeatureArea, SHAPE_RESOLUTION_FAILURE } from '../../domain/hierarchy/resolve-shape';
+import { buildForest } from '../../domain/hierarchy/forest';
 import type { FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/index';
 import { shapeCirclesWorld } from '../../domain/ring';
 import type { TimePoint } from '../../domain/time/time-point';
-import { resolveFeatureWorldArea } from '../../domain/world-ring/feature-world-area';
+import { resolveDrawnArea, resolveFeatureWorldArea } from '../../domain/world-ring/feature-world-area';
 import type { WorldCoordinate } from '../../domain/coordinate';
 import type { WorldBounds } from '../../render';
 
@@ -33,7 +32,7 @@ import { boundsOfAreaParts, boundsOfCoords, boundsOfWorldParts, coverWorldBounds
  * or its geometry is unresolvable / empty (an absent id, a missing vertex, a
  * childless aggregate). Point → its vertex; line → its resolved vertices joined the short way; leaf →
  * its aligned resolved shape; aggregate → the U08 child-union area (aligned). 世界を一周する輪を持つ面は、地図に描くのと
- * 同じ `resolveFeatureWorldArea` の土地の範囲（経度は 1 周、緯度は塗りの端まで）。
+ * 同じ土地の範囲（経度は 1 周、緯度は塗りの端まで）。
  */
 export function featureBoundsAt(
   root: DomainProject,
@@ -63,8 +62,6 @@ function boundsPartsOfFeature(
   features: readonly Feature[],
 ): WorldBounds[] {
   const featureId = feature.id;
-  const worldParts = (forest: Forest): WorldBounds[] =>
-    boundsOfWorldParts(resolveFeatureWorldArea(forest, verticesAt(root, time), featureId) ?? []);
   switch (feature.kind) {
     case FEATURE_KIND.Point: {
       const vertex = verticesAt(root, time).byId.get(feature.vertexId);
@@ -85,23 +82,21 @@ function boundsPartsOfFeature(
       // leafShapeAt aligns each piece to a continuous run (反子午線を短い方で).
       const shape = leafShapeAt(root, time, featureId);
       if (shape !== undefined) return boundsOfAreaParts(shape);
-      return shapeCirclesWorld(feature.shape) ? worldParts(buildForest([feature])) : [];
+      return shapeCirclesWorld(feature.shape)
+        ? boundsOfWorldParts(resolveFeatureWorldArea(buildForest([feature]), verticesAt(root, time), featureId) ?? [])
+        : [];
     }
     case FEATURE_KIND.Aggregate: {
-      // The derived area = U08 union of children (the SAME source the map draws).
+      // The derived area = union of children, resolved by the SAME single function the map draws.
       const areaFeatures = features.filter(
         (f) => f.kind === FEATURE_KIND.Leaf || f.kind === FEATURE_KIND.Aggregate,
       );
       const forest = buildForest(areaFeatures);
-      const resolution = resolveFeatureArea(forest, verticesAt(root, time), featureId);
-      if (resolution.status === 'failed' && resolution.reason.kind === SHAPE_RESOLUTION_FAILURE.WorldCircling) {
-        return worldParts(forest);
-      }
-      if (resolution.status === 'failed' || isMultiPolygonEmpty(resolution.area)) {
-        return [];
-      }
+      const drawn = resolveDrawnArea(forest, verticesAt(root, time), featureId);
+      if (drawn.kind === 'world') return boundsOfWorldParts(drawn.area);
+      if (drawn.kind === 'failed' || isMultiPolygonEmpty(drawn.area)) return [];
       // Per-piece align to a continuous run (parity with leafShapeAt / the display path).
-      const aligned = resolution.area.map((polygon) => alignMultiPolygon([polygon])[0]!);
+      const aligned = drawn.area.map((polygon) => alignMultiPolygon([polygon])[0]!);
       return boundsOfAreaParts(aligned);
     }
     default:

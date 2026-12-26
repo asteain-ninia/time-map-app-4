@@ -8,7 +8,7 @@ import { buildDisplayDecisions, createDisplayShapeCache, resolveDisplayShapes } 
 import { createLeafFeature, type Feature } from '../feature';
 import { POINT_LOCATION } from '../geometry/predicates';
 import { buildForest } from '../hierarchy/forest';
-import { SHAPE_RESOLUTION_FAILURE } from '../hierarchy/resolve-shape';
+import { resolveFeatureArea, SHAPE_RESOLUTION_FAILURE } from '../hierarchy/resolve-shape';
 import { asFeatureId, asRingId, asVertexId } from '../ids';
 import { createShape, createTerritoryRing, type PoleSide } from '../ring';
 import { createVertex, createVertexStore, type Vertex } from '../vertex';
@@ -136,6 +136,52 @@ describe('表示の形への組み込み', () => {
     const again = resolveDisplayShapes(buildForest([...forest.byId.values()]), storeOf(faces), buildDisplayDecisions({ forest, globalThreshold: 0 }), cache).shapes[0]!;
     expect(again.world).toBe(first.world);
     expect(again.shape).toBe(first.shape);
+  });
+
+  describe('普通の輪だけの下位領域を持つ集約地物（B726）', () => {
+    /** 1 つ目が先頭の並びと、その逆の並びで、集約地物 N の描く形を求める。 */
+    const both = (faces: readonly Face[]) => [faces, [...faces].reverse()].map((order) => {
+      const { cached, plain } = shown(order, [aggregate('N')]);
+      expect(cached).toEqual(plain);
+      return cached.shapes[0]!;
+    });
+    const kindsOf = (area: WorldArea) => area.map(({ outer, holes }) => [outer, ...holes].map((r) => r.kind));
+    const keysOf = (area: WorldArea) => new Set(area.flatMap(({ outer, holes }) => [outer, ...holes])
+      .flatMap((r) => r.points).map((p) => `${String(((p.lon % 360) + 360) % 360)},${String(p.lat)}`));
+
+    it('合わせると世界を一周する帯は、外側の 2 本の海岸線だけになり、州の境は残らない', () => {
+      const south: Points = [[0, 20], [50, 12], [100, 22], [150, 10], [-150, 15], [-100, 25], [-50, 10]];
+      const north: Points = [[-30, 55], [-90, 65], [-150, 55], [150, 60], [90, 52], [30, 62]];
+      const faces = [face('D', [...south, ...north], undefined, 'N'), face('C', [[-50, 10], [0, 20], [30, 62], [-30, 55]], undefined, 'N')];
+      for (const { world } of both(faces)) {
+        expect(kindsOf(world!)).toEqual([[WORLD_RING_KIND.Circling, WORLD_RING_KIND.Circling]]);
+        expect(keysOf(world!)).toEqual(keysOf([{ outer: ordinaryRing([...south, ...north].map(([lon, lat]) => createCoordinate(lon, lat))), holes: [] }]));
+        expect([locate(world!, -25, 40), locate(world!, 180, 40), locate(world!, 0, 5), locate(world!, 0, 80)]).toEqual([Inside, Inside, Outside, Outside]);
+      }
+    });
+
+    it.each([
+      ['境の途中に隣の角が乗る帯', [box(-180, 0, -60, 40), box(-60, 0, 60, 20), box(-60, 20, 60, 40), box(60, -10, 180, 50)], [[WORLD_RING_KIND.Circling, WORLD_RING_KIND.Circling]]],
+      ['極を囲む扇形', [box(-180, 60, -60, 90), box(-60, 60, 60, 90), box(60, 60, 180, 90)], [[WORLD_RING_KIND.Circling]]],
+      ['経度 180 度と極に接する海を除いた世界の全部',
+        [box(-180, -90, -60, 0), box(-60, -90, 60, 0), box(60, -90, 180, 0), box(-150, 0, -60, 90), box(-60, 0, 60, 90), box(60, 0, 180, 90)],
+        [[WORLD_RING_KIND.Circling, WORLD_RING_KIND.Ordinary]]],
+    ])('%sは、一周の輪郭になる', (_, areas, kinds) => {
+      const faces = areas.map((points, i) => face(`P${String(i)}`, points, undefined, 'N'));
+      for (const { world } of both(faces)) expect(kindsOf(world!)).toEqual(kinds);
+    });
+
+    it.each([
+      ['経度の一部だけにある国', [box(0, 0, 60, 40), box(60, 0, 120, 40)]],
+      ['一周するには 1 度足りない国', [box(-180, 0, -60, 40), box(-60, 0, 60, 40), box(60, 0, 179, 40)]],
+      ['全部の経度に島があるが、つながっていない国', [box(-180, 0, -60, 40), box(-60, 0, 60, 40), box(60, 0, 170, 40), box(150, 50, 200, 60)]],
+    ])('%sは、平面の和のまま変わらない', (_, areas) => {
+      const faces = areas.map((points, i) => face(`P${String(i)}`, points, undefined, 'N'));
+      const planar = resolveFeatureArea(forestOf(faces, aggregate('N')), storeOf(faces), asFeatureId('N'));
+      const { cached } = shown(faces, [aggregate('N')]);
+      expect(cached.shapes[0]!.shape).toEqual(planar.status === 'ok' ? planar.area : undefined);
+      expect('world' in cached.shapes[0]!).toBe(false);
+    });
   });
 
   it('求められない面は、断りの理由つきで描く対象から外す', () => {
