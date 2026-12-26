@@ -222,7 +222,7 @@ scene('州を追加する', [COUNTRY_A], async (page) => {
   await page.getByTestId('tool-add.area').click();
   for (const point of [[-60, -52], [-20, -58], [0, -72], [-50, -74], [-80, -62]] as const) await clickAt(page, point);
   await page.getByTestId('add-complete').click();
-  await page.getByTestId('add-parent').selectOption('A');
+  await expect(page.getByTestId('add-parent')).toHaveValue('A');
   await saveNew(page, '州 1');
   await page.getByTestId('tool-edit.select').click();
   // 国 A・州 1・直轄領の 3 行を見せる。
