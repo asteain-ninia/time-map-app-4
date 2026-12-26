@@ -172,6 +172,7 @@ function divideManyPieces(
     if (sides === undefined) return failed(WORLD_SPLIT_FAILURE.Calculation);
     divided.pieces.forEach((part, i) => (sides[i]! ? left : right).push(...part));
   }
+  // 切れた外周が 1 つでもあれば、`leftOfLine` は線の両側の片に左と右を同時に付けるので、左右のどちらも空にならない。
   if (left.length === 0) return failed(WORLD_SPLIT_FAILURE.NotDivided);
   for (const piece of whole) (isLeft(pointWithin(piece)) ? left : right).push(piece);
   return { ok: true, pieces: [left, right] };
