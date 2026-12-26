@@ -52,14 +52,15 @@ async function openSample() {
     }
     expect(scale()).toBeGreaterThanOrEqual(pxPerDeg);
   };
+  const yearInput = () => screen.getByLabelText(RAIL_STRINGS.jumpFieldYearLabel(RAIL_STRINGS.jumpFieldTitle), { exact: true });
   /** 時間軸の年の入力欄に打って［ジャンプ］を押す。 */
   const jump = async (text: string) => {
-    act(() => { fireEvent.change(screen.getByLabelText(RAIL_STRINGS.jumpFieldYearLabel(RAIL_STRINGS.jumpFieldTitle), { exact: true }), { target: { value: text } }); });
+    act(() => { fireEvent.change(yearInput(), { target: { value: text } }); });
     act(() => { fireEvent.click(screen.getByRole('button', { name: RAIL_STRINGS.jumpLabel })); });
     await app.flush();
     return app.text('timeline-current');
   };
-  return { file, original, app, zoomTo, jump, root: () => app.store.getState().domain };
+  return { file, original, app, zoomTo, jump, yearInput, root: () => app.store.getState().domain };
 }
 
 function lineAt(root: DomainProject, year: number, id: string) {
@@ -76,7 +77,15 @@ function expectLine(root: DomainProject, year: number, points: readonly At[]) {
 }
 
 it.skipIf(!existsSync(samplePath))('25 紀元前の年は負の数で移動でき、紀元前1年と1年の間に0年がある', async () => {
-  const { jump } = await openSample();
+  const { app, jump, yearInput } = await openSample();
+  // 年の入力欄で「-」を打っても、地図は縮小しない（「-」は地図の縮小のキーでもある）。
+  const zoom = () => screen.getByTestId('map-input-layer').getAttribute('data-zoom');
+  const before = zoom();
+  expect(before).not.toBeNull();
+  yearInput().focus();
+  expect(fireEvent.keyDown(yearInput(), { key: '-', code: 'Minus' }), '「-」の入力が止められていない').toBe(true);
+  await app.flush();
+  expect(zoom()).toBe(before);
   expect(await jump('-312')).toBe('紀元前312年');
   expect(await jump('－291')).toBe('紀元前291年');
   expect(await jump('-1')).toBe('紀元前1年');
@@ -114,9 +123,11 @@ it.skipIf(!existsSync(samplePath))('25 端の頂点を次の町へ動かし、�
   await app.drag(middle(VENUSIA, BRUNDISIUM), TARENTUM);
 
   // トラヤヌス街道: 両端をアッピア街道の頂点の上に配置すると、同じ頂点を使う。
-  await jump('109');
   await app.key('Escape');
-  await zoomTo([16.4, 41.0], 190);
+  expect(app.text('app-active-feature')).toBe('');
+  await jump('109');
+  // 録画の縮尺（200）の許容の下の端。カヌシウムの頂点がウェヌシアの頂点に吸着しないこと。
+  await zoomTo([16.4, 41.0], 167);
   await app.click('tool-add.line');
   for (const p of [BENEVENTUM, CANUSIUM, BARIUM, BRUNDISIUM]) await app.tap('add-input-layer', p[0], p[1]);
   await app.click('add-complete');
@@ -139,4 +150,50 @@ it.skipIf(!existsSync(samplePath))('25 端の頂点を次の町へ動かし、�
   const restored = manifestToProject(reopened.manifest);
   expect(projectsEqual(restored, saved)).toBe(true);
   expect(checkConsistency(restored, getCalendar(restored.settings.calendarId)).ok).toBe(true);
+}, 30_000);
+
+const MOVED: At = [14.2, 40.8];
+const at0 = (root: DomainProject, year: number, id: string, index: number) => lineAt(root, year, id)!.at(index)!.at;
+
+// 現状.md の B899。線を端から延ばす操作ができたら、延ばした年にも反映されるはずなので書き替える。
+it.skipIf(!existsSync(samplePath))('25 1 本の線を延ばした後、古い年で元の端の頂点を移動しても、延ばした年の形には反映されない', async () => {
+  const { app, zoomTo, jump, root } = await openSample();
+  await app.click('mode-view');
+  await zoomTo([15.2, 41.1], 130);
+  await jump('-291');
+  await app.tap('map-input-layer', ...middle(ROME, TARRACINA));
+  await app.click('tool-edit.vertex');
+  await app.drag(CAPUA, VENUSIA);
+  await app.drag(middle(FORMIAE, VENUSIA), CAPUA);
+  await jump('-312');
+  await app.drag(CAPUA, MOVED);
+  expect(at0(root(), -312, APPIA, 3)).toEqual(MOVED);
+  expect(Math.hypot(at0(root(), -291, APPIA, 3)[0] - CAPUA[0], at0(root(), -291, APPIA, 3)[1] - CAPUA[1])).toBeLessThan(0.001);
+}, 30_000);
+
+it.skipIf(!existsSync(samplePath))('25 区間を別の線にして端の頂点を共有すると、1 回で元に戻せて、古い年での端の移動が延ばした区間にも反映される', async () => {
+  const { original, app, zoomTo, jump, root } = await openSample();
+  await app.click('mode-view');
+  await zoomTo([15.2, 41.1], 130);
+  await jump('-291');
+  await app.click('tool-add.line');
+  for (const p of [CAPUA, BENEVENTUM, VENUSIA]) await app.tap('add-input-layer', p[0], p[1]);
+  await app.click('add-complete');
+  await app.click('add-save');
+  const section = app.text('app-active-feature');
+  const added = root();
+  expect(lineAt(added, -292, section)).toBeUndefined();
+  expect(lineAt(added, -291, section)![0]!.id).toBe(lineAt(added, -291, APPIA)![3]!.id);
+  await app.key('z', { ctrlKey: true, code: 'KeyZ' });
+  expect(projectsEqual(root(), original)).toBe(true);
+  await app.key('y', { ctrlKey: true, code: 'KeyY' });
+  expect(projectsEqual(root(), added)).toBe(true);
+  await jump('-312');
+  await app.click('tool-edit.select');
+  await app.tap('map-input-layer', ...middle(ROME, TARRACINA));
+  expect(app.text('app-active-feature')).toBe(APPIA);
+  await app.click('tool-edit.vertex');
+  await app.drag(CAPUA, MOVED);
+  expect(at0(root(), -312, APPIA, 3)).toEqual(MOVED);
+  expect(at0(root(), -291, section, 0)).toEqual(MOVED);
 }, 30_000);
