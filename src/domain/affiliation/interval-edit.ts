@@ -247,7 +247,7 @@ function aggregateIntervalsOf(series: AnchorSeries, featureId: FeatureId, calend
 
 /**
  * 存続期間の編集で、集約地物 `featureId` の歴史の錨が、編集の前には集約地物として居なかった年（末端地物の期間・
- * 居なかった年）へ広がり、そこに下位領域が 1 件も居ない区間（B74 の直し残し 6-d）。`before` は編集の前の記録、
+ * 居なかった年）へ広がり、そこに下位領域が 1 件も居ない区間。`before` は編集の前の記録、
  * `after` は延ばした期間を末端地物にした（B74 の段の）後の記録。
  *
  * 居る区間が増えた分（`gained`）は B74 の段が末端地物にするか断るので、ここに残るのは、同じ地物が末端地物として居た
@@ -928,7 +928,7 @@ function supplementPromotedGuests(
  * 後の年（{@link yearsPastLastExistence}）に下位領域の居ない区間があるなら、その区間を末端地物にする（B74。
  * `aggregate-leaf-period.ts`。写せなければ断る）。
  * 集約地物の歴史の錨が、同じ地物が集約地物ではなかった年（末端地物の期間など）へ広がり、そこに下位領域が居ないなら
- * 断る（`aggregateWithoutChildren`。B74 の直し残し 6-d）。
+ * 断る（`aggregateWithoutChildren`）。
  *
  * 編集で所属の変わった年に、その上位領域が編集した地物の下（下位領域、またはその下）に居ることになるなら断る
  * （`parentBelowSelf`。B346。`interval-parent-cycle.ts`）。
@@ -994,7 +994,7 @@ export function editFeatureInterval(
       leafPeriods.push(made.leafPeriod);
     }
   }
-  // **同じ地物が末端地物として居た年へ、集約地物の歴史の錨を広げる編集は断る**（B74 の直し残し 6-d）。居る区間は
+  // **同じ地物が末端地物として居た年へ、集約地物の歴史の錨を広げる編集は断る**。居る区間は
   // 増えないので上の段を通らず、下位領域の無い集約地物が残る。下位領域の無い年は末端地物のまま、という所有者の答えに
   // 合わせ、編集を断って最初の年を言う（`aggregateWidenedWithoutChildren`）。
   if (isAggregate) {

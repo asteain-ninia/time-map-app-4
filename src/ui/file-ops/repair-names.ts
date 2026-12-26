@@ -16,7 +16,7 @@
 // **名前の引き方は `domain/editing/containing-history.ts` の `latestRecordedNames` の 1 本**
 // （名前のある記録のうち最も新しいもの。断りの文・読み込み検査の報告行と同じ名前で呼ぶ）。
 // 種類の語と「名前のない面（…年に作成）」の文は `src/ui/conflict/participant-name.ts` から引く
-// （`docs/現状.md` B83）。ここに残るのは、種類・作成年・持ち主以外の地物を集める部分だけである。
+// （`docs/実装済み.md` の B83）。ここに残るのは、種類・作成年・持ち主以外の地物を集める部分だけである。
 
 import { latestRecordedNames } from '../../domain/editing/containing-history';
 import type { FeatureId } from '../../domain/ids';

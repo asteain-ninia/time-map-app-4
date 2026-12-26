@@ -133,7 +133,7 @@ export function intervalRejectionMessage(reason: IntervalRejectReason): string {
   if (reason.code === 'endHereNoSurvivingPeriod') return CONTEXT_MENU_ITEM_MESSAGES.disabledEndHereNoSurvivingPeriod;
   if (reason.code === 'noChange') return PROPERTY_TEXT.intervalNoChange;
   if (reason.code === 'startLeavesRecordsUnchanged') return PROPERTY_TEXT.intervalStartLeavesRecordsUnchanged;
-  // 消しても記録が変わらない歴史の錨（B255 の残り）。理由がそのまま文なので「変更できません」を付けない。
+  // 消しても記録が変わらない歴史の錨。理由がそのまま文なので「変更できません」を付けない。
   if (reason.code === 'deleteChangesNothing') return PROPERTY_TEXT.intervalDeleteChangesNothing(formatThisTime(reason.at));
   // 動かしても記録が変わらない（問 2 の段 Q2-12a）。消す側と同じく「変更できません」を付けない。
   if (reason.code === 'startChangesNothing') return PROPERTY_STRINGS.intervalStartChangesNothing(formatTimePoint(reason.at));
@@ -190,8 +190,8 @@ export function refusesSavingTogether(reason: IntervalRejectReason): boolean {
  * 歴史の錨を消す前の板を **開かずに** 言う断りの文（`AnchorDeleteDescription` の `refusal`）。押す前の空打ちが次の
  * 理由で断ったときで、どれも、板で［削除］を押しても確定が必ず同じ理由で断る形である（予告と確定が同じ答えを出す。
  * 教訓 5.26）。ほかの理由は undefined（板を開き、確定が言う）。
- *   - 消しても記録が変わらない（`deleteChangesNothing`。B255 の残り）。
- *   - 消すと、下位領域の無い年へ集約地物の歴史の錨が広がる（`aggregateWithoutChildren`。B74 の直し残し 6-d）。
+ *   - 消しても記録が変わらない（`deleteChangesNothing`）。
+ *   - 消すと、下位領域の無い年へ集約地物の歴史の錨が広がる（`aggregateWithoutChildren`）。
  *   - 消すと、上位領域がこの地物の下に居る年へ 1 つ前の歴史の錨の所属が広がる（`parentBelowSelf`。B346）。
  *   - 消すと、1 枚の面の年の上位領域を集約地物 ＋ 直轄領に作り替えられない（`parentLeafWithChildren`。問 2 の段 Q2-12a）。
  */

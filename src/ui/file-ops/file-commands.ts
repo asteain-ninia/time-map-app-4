@@ -534,7 +534,7 @@ export async function newProjectCommand(
  * the caller may close the window.
  */
 export async function quitGuard(ports: FileCommandPorts): Promise<boolean> {
-  // B35 の残り: 終了も入れ替えと同じ 1 枚の確認で下書きを数える。閉じる直前に
+  // 終了も入れ替えと同じ 1 枚の確認で下書きを数える。閉じる直前に
   // 同一性をもう一度見る（確認のあとに変わっていたら中止して知らせる）。
   const authorized = await authorizeReplacement(ports, GUARD_PURPOSE.Quit);
   return authorized !== null && authorized();
