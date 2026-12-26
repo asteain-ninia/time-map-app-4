@@ -9,6 +9,8 @@ export const EDIT_PLAN_STRINGS = {
   /** バッジの区切り。 */
   badgeSeparator: '｜',
   noteOverwrite: (year: string): string => `${year}の歴史の錨を編集します`,
+  /** 「閲覧のみ」のとき。編集はできないので、表示している歴史の錨だけを言う（B776）。 */
+  noteViewing: (year: string | null): string => `${year === null ? '' : `${year}の`}歴史の錨を表示しています`,
   noteNewAnchor: '歴史の錨を新しく作成します',
   /**
    * **実ファイルの増分**で言う（設計書 §N-13 の書き直し）。旧版は圧縮前の JSON の量を
