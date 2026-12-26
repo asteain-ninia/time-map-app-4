@@ -1,0 +1,187 @@
+{
+  "id": "25-roman-road",
+  "title": "アッピア街道の延伸（紀元前 312 年〜紀元前 264 年・109 年）",
+  "projectName": "見本 25 アッピア街道の延伸",
+  "timeline": {
+    "min": -350,
+    "max": 150
+  },
+  "zoomMax": 1000,
+  "sources": {},
+  "features": [
+    {
+      "kind": "point",
+      "id": "rome",
+      "name": "ローマ",
+      "kindLabel": "都市",
+      "from": -350,
+      "at": [
+        12.482778,
+        41.893333
+      ]
+    },
+    {
+      "kind": "point",
+      "id": "capua",
+      "name": "カプア",
+      "kindLabel": "都市",
+      "from": -350,
+      "at": [
+        14.25,
+        41.083333
+      ]
+    },
+    {
+      "kind": "point",
+      "id": "beneventum",
+      "name": "ベネウェントゥム",
+      "kindLabel": "都市",
+      "from": -350,
+      "at": [
+        14.783333,
+        41.133333
+      ]
+    },
+    {
+      "kind": "point",
+      "id": "venusia",
+      "name": "ウェヌシア",
+      "kindLabel": "都市",
+      "from": -350,
+      "at": [
+        15.814786,
+        40.961769
+      ]
+    },
+    {
+      "kind": "point",
+      "id": "tarentum",
+      "name": "タレントゥム",
+      "kindLabel": "都市",
+      "from": -350,
+      "at": [
+        17.243056,
+        40.471111
+      ]
+    },
+    {
+      "kind": "point",
+      "id": "brundisium",
+      "name": "ブルンディシウム",
+      "kindLabel": "都市",
+      "from": -350,
+      "at": [
+        17.933333,
+        40.633333
+      ]
+    },
+    {
+      "kind": "point",
+      "id": "canusium",
+      "name": "カヌシウム",
+      "kindLabel": "都市",
+      "from": -350,
+      "at": [
+        16.066667,
+        41.216667
+      ]
+    },
+    {
+      "kind": "point",
+      "id": "barium",
+      "name": "バリウム",
+      "kindLabel": "都市",
+      "from": -350,
+      "at": [
+        16.866667,
+        41.125278
+      ]
+    },
+    {
+      "kind": "line",
+      "id": "via-appia",
+      "name": "アッピア街道",
+      "kindLabel": "街道",
+      "from": -312,
+      "path": [
+        [
+          12.482778,
+          41.893333
+        ],
+        [
+          13.25,
+          41.283333
+        ],
+        [
+          13.616667,
+          41.266667
+        ],
+        [
+          14.25,
+          41.083333
+        ]
+      ],
+      "memo": "道筋は、町と町を直線で結んだ概略。"
+    }
+  ],
+  "references": [
+    {
+      "claim": "紀元前 312 年に着工し、初めはローマからカプアまで。タッラキナとフォルミアエを通る。ローマからカプアまでは 132 ローママイル（約 195 km）",
+      "source": "Wikipedia 英語版「Appian Way」: \"The main part of the Appian Way was started and completed in 312 BC.\"、\"The length of the Appian Way from Rome to Capua was 132 Roman miles\"。Wikipedia イタリア語版「Via Appia」も 312 a.C. に着工・カプアまで",
+      "url": "https://en.wikipedia.org/wiki/Appian_Way"
+    },
+    {
+      "claim": "見本の年の元。紀元前 312 年にカプアまで、紀元前 291 年にウェヌシア、紀元前 281 年にタレントゥム、紀元前 264 年にブルンディシウムまで延びた",
+      "source": "プラトナーとアシュビー『古代ローマ地誌事典』（1929 年）の「Via Appia」: \"the road built in 312 B.C. by the censor Appius Claudius Caecus to Capua, prolonged to Venusia in 291 and then to Tarentum (281) and Brundusium (264)\"",
+      "url": "https://penelope.uchicago.edu/Thayer/E/Gazetteer/Places/Europe/Italy/Lazio/Roma/Rome/_Texts/PLATOP*/Via_Appia.html"
+    },
+    {
+      "claim": "ウェヌシアへは第三次サムニウム戦争（紀元前 298〜290 年）のころ、ブルンディシウムへは紀元前 264 年。タレントゥムがローマに降ったのは紀元前 272 年",
+      "source": "Wikipedia 英語版「Appian Way」: \"during the Third Samnite War the Romans seem to have extended the road to Venusia\"、\"The Romans pushed the Via Appia to the port of Brundisium in 264 BC.\"、\"in 272 BC. Tarentum fell to the Romans that same year\"",
+      "url": "https://en.wikipedia.org/wiki/Appian_Way"
+    },
+    {
+      "claim": "タレントゥムとブルンディシウムには紀元前 264 年に届いた。着工は紀元前 310 年（ウァロの年代で紀元前 312 年）、カプアへ届いたのは紀元前 295 年",
+      "source": "Livius.org「Rome, Via Appia」: \"began in 310 BCE (312 Varronian)\"、\"it was continued up to Formiae and Capua in 295 BCE\"、\"In 264, Tarentum and Brundisium was reached.\"",
+      "url": "https://www.livius.org/articles/place/rome/rome-photos/via-appia"
+    },
+    {
+      "claim": "紀元前 268 年にベネウェントゥムがローマの植民市になった",
+      "source": "Wikipedia 英語版「Benevento」: \"Six years later (268 BC) they further sought to secure its possession by establishing there a Roman colony with Latin rights.\"、\"It was at this time that it first assumed the name of Beneventum\"",
+      "url": "https://en.wikipedia.org/wiki/Benevento"
+    },
+    {
+      "claim": "ベネウェントゥムへの延伸は紀元前 268 年より新しい。ウェヌシアへは紀元前 190 年ごろ。ウェヌシア〜タレントゥム〜ブルンディシウムの年は分からない",
+      "source": "ファブリツィオ・ヴィストリ「Saggio bibliografico sull’antica via Appia」（2013 年）: \"cioè dopo il 268 a.C., la via Appia fu prolungata fino a toccare questa città e poi, verso il 190 a.C., fino a Venosa. Non sappiamo quando furono costruiti i tratti fra Venosa e Taranto e fra Taranto e Brindisi\"",
+      "url": "https://animi.it/pdf/Bibliografia%20Via%20Appia%20di%20Fabrizio%20Vistoli.pdf"
+    },
+    {
+      "claim": "ベネウェントゥムへの延伸は紀元前 3 世紀の半ば、タレントゥムへは紀元前 3 世紀の後半、ブルンディシウムまでの完成は紀元前 190 年ごろ",
+      "source": "Wikipedia イタリア語版「Via Appia」: \"quando fu raggiunta Tarentum (Taranto), e poi fino a verso il 190 a.C., epoca in cui fu completato il percorso fino al porto di Brundisium\"",
+      "url": "https://it.wikipedia.org/wiki/Via_Appia"
+    },
+    {
+      "claim": "ブルンディシウムまで、紀元前 244 年までに延びた",
+      "source": "National Geographic: \"By 244 B.C. the road had been extended south more than 200 miles to reach the port city of Brundisium\"。Ancient Rome Live: \"The road reached Beneventum, then Venusia, Tarentum, and finally Brundisium by 244 BC.\"（https://ancientromelive.org/?p=9194）",
+      "url": "https://www.nationalgeographic.com/history/history-magazine/article/200000-miles-roman-roads-provided-framework-empire"
+    },
+    {
+      "claim": "トラヤヌス街道は 109 年。ベネウェントゥムからカヌシウム・ブトゥントゥム・バリウムを通ってブルンディシウムへ",
+      "source": "Wikipedia 英語版「Via Traiana」: \"Via Traiana was constructed in 109 AD by Emperor Trajan at his own expense.\"。Wikipedia イタリア語版「Via Appia」は 108〜110 年",
+      "url": "https://en.wikipedia.org/wiki/Via_Traiana"
+    },
+    {
+      "claim": "町の座標: ローマ 41°53′36″N 12°28′58″E、古代のカプア 41°05′N 14°15′E（今のサンタ・マリーア・カープア・ヴェーテレ）、ベネウェントゥム 41°08′N 14°47′E、ウェヌシア 40°57′42.37″N 15°48′53.23″E、タレントゥム 40°28′16″N 17°14′35″E、ブルンディシウム 40°38′N 17°56′E、カヌシウム 41°13′N 16°4′E、バリウム 41°07′31″N 16°52′0″E、タッラキナ 41°17′N 13°15′E、フォルミアエ 41°16′N 13°37′E",
+      "source": "Wikipedia 英語版の「Rome」「Santa Maria Capua Vetere」「Benevento」「Venosa」「Taranto」「Brindisi」「Canosa di Puglia」「Bari」「Terracina」「Formia」の {{coord}}（2026-12-27 に読んだ）",
+      "url": "https://en.wikipedia.org/wiki/Santa_Maria_Capua_Vetere"
+    }
+  ],
+  "notes": [
+    "道筋は町の座標を結ぶ自作の線で、実際の道筋ではない。古代の道のデータは使っていない。",
+    "延びた年は出典で分かれる。録画では、全部の区間の年がそろう『古代ローマ地誌事典』の年（紀元前 312・291・281・264 年）を選んだ。",
+    "ブルンディシウムの紀元前 264 年は 3 つの出典で合う。ウェヌシアの紀元前 291 年は、時期が Wikipedia 英語版と合う。タレントゥムの紀元前 281 年は、この事典のほかに見つからない（要確認。ローマに降った紀元前 272 年より古い）。",
+    "ウェヌシアへの道がベネウェントゥムを通るのは Wikipedia 英語版の道筋による。事典はベネウェントゥムの年を書いていない。",
+    "町の点は紀元前 350 年からで、名前はどの年もラテン語の名前にした。ベネウェントゥムは、紀元前 268 年より古い年にはマレウェントゥムと呼ばれた。",
+    "アプリの年は 0 年がある数え方で、-312 は画面に「紀元前312年」と出る（出典の \"312 BC\" と同じ数）。"
+  ]
+}
