@@ -26,6 +26,10 @@ const OLD_CORNERS: readonly Corner[] = [
 const ADDED_CORNERS: readonly Corner[] = [
   ['b0', 106.973772, 7.8588698], ['b1', 106.4791558, 12.7768312], ['b2', 106.4791568, 12.7768277],
 ];
+// B を残すと、上限まで削っても目盛りより細い重なりが 1 組残る。
+const UNFINISHED_CORNERS: readonly Corner[] = [
+  ['b0', 106.9737715, 7.8588699], ['b1', 106.985301, 14.1719172], ['b2', 106.9853011, 14.1719173],
+];
 const OLD = asFeatureId('A');
 const ADDED = asFeatureId('B');
 
@@ -69,8 +73,8 @@ describe('B457 の残り: 目盛りより細い重なりが残る解決も確定
       nextRingId: () => asRingId(`r${String((n += 1))}`),
     };
     const proposal = createEditProposal(ADDED, Y(1000), {
-      feature: leafOf('B', ADDED_CORNERS.map(([id]) => id)),
-      vertices: verts(ADDED_CORNERS),
+      feature: leafOf('B', UNFINISHED_CORNERS.map(([id]) => id)),
+      vertices: verts(UNFINISHED_CORNERS),
       sharedCandidateIds: new Map(),
     });
     const add = createLiveAddBinding(access);
