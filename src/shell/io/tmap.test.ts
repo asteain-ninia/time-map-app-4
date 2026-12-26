@@ -234,15 +234,10 @@ describe('buildTmap が書く ZIP の形（B24）', () => {
     const contents = { manifest: serialize(richValidProject()), baseMapImage: baseMap };
     const expected = buildTmap(contents);
     expect(buildTmap(contents)).toEqual(expected);
-    expect(await buildTmapAsync(contents, deflateInThreadPool)).toEqual(expected);
+    const { manifest, baseMapImage } = contents;
+    expect(await buildTmapAsync({ manifestJson: JSON.stringify(manifest), baseMapImage }, deflateInThreadPool)).toEqual(expected);
   });
 
-  it('圧縮を待つ間にマニフェストを変えても、呼び出した時点の内容を書く', async () => {
-    const manifest = { name: '前' };
-    const pending = buildTmapAsync({ manifest, baseMapImage: baseMap }, deflateInThreadPool);
-    manifest.name = '後';
-    expect(readTmap(await pending)).toMatchObject({ ok: true, contents: { manifest: { name: '前' } } });
-  });
 });
 
 // Sol レビュー2周目 #1 — サイズ宣言を書き換えたファイルでも「実測」で打ち切れること。
