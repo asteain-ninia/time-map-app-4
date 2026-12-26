@@ -48,6 +48,8 @@ const SAVE_WHILE_TOOL_OWNS_KEYBOARD: ReadonlySet<CommandId> = new Set<CommandId>
   COMMAND_ID.FileOpen,
   // 増分 8D: 「バックアップから開く」も「開く」と同じ外側の操作（未保存の確認はファイル側）。
   COMMAND_ID.FileOpenBackup,
+  // メニューバーは作図中もマウスで押せるので、F10 でも移れる（B170）。
+  COMMAND_ID.ViewFocusMenuBar,
 ]);
 
 /**

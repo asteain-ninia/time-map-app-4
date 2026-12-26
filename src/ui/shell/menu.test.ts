@@ -2,7 +2,8 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { isCommandId } from './commands';
+import { COMMAND_ID, isCommandId } from './commands';
+import { buildDefaultKeymap } from './default-keymap';
 import { MENU_KEY, STANDARD_MENUS } from './menu';
 import { TOOLTIPS } from './strings';
 import { MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH } from './window-config';
@@ -61,5 +62,14 @@ describe('メニュー項目には説明文がある（2026-09-06、2 回目の�
         expect(TOOLTIPS[item.commandId]).not.toBe(item.label);
       }
     }
+  });
+});
+
+describe('設計書 §I.2 のキー', () => {
+  it.each([
+    [{ key: 'F10', ctrlOrMeta: false, shift: false, alt: false }, COMMAND_ID.ViewFocusMenuBar],
+    [{ key: 'l', ctrlOrMeta: true, shift: false, alt: false }, COMMAND_ID.ViewToggleViewMode],
+  ])('%j', (chord, id) => {
+    expect(buildDefaultKeymap().resolve(chord)).toBe(id);
   });
 });

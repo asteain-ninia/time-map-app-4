@@ -19,7 +19,7 @@ import type { DomainProject } from '../../domain/persistence/index';
 import type { TimePoint } from '../../domain/time/time-point';
 import { timePointYear } from '../../domain/time/time-point';
 
-import { useRestoreFocusOnClose } from '../a11y/index';
+import { useRestoreFocusOnClose, wrapTabInside } from '../a11y/index';
 import { useImeComposition } from '../ime-composition';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { resolveDisplayFor } from '../map/display-resolution-cache';
@@ -279,6 +279,10 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
       aria-label={JUMP_STRINGS.title}
       data-testid="jump-palette"
       ref={panelRef}
+      // 開いている間はショートカットキーを止めるので、Tab も後ろの画面へ出さない（B881）。
+      onKeyDown={(e) => {
+        if (panelRef.current !== null) wrapTabInside(e, panelRef.current);
+      }}
     >
       <input
         ref={inputRef}

@@ -14,6 +14,8 @@
 
 import { useEffect, useRef, type RefObject } from 'react';
 
+import { isImeComposingKey } from '../ime-composition';
+
 export interface DismissableOptions {
   /** いま開いているか。 */
   readonly open: boolean;
@@ -60,7 +62,8 @@ export function useDismissable(options: DismissableOptions): void {
       latest.current.close();
     };
     const onKeyDown = (e: KeyboardEvent): void => {
-      if (e.key !== 'Escape') return;
+      // 日本語変換を取り消す Esc は、閉じる操作ではない（B882）。
+      if (e.key !== 'Escape' || isImeComposingKey(e, false)) return;
       e.stopPropagation();
       e.preventDefault();
       latest.current.close();

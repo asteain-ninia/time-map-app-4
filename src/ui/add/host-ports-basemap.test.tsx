@@ -198,7 +198,7 @@ describe('createAddHostPorts base-map結線 (S7)', () => {
     const loadPreset = vi.fn(async () => PRESET_IMG);
 
     // A per-axis-legal surface bomb (32768×8192 > pixel cap): the header guard rejects
-    // it BEFORE any decode → not loadable → preset (silent, 既存規約). Stable reference,
+    // it BEFORE any decode → not loadable → preset (既存規約). Stable reference,
     // as the real retained-bytes ref is.
     const bombBytes = pngBytes(32768, 8192);
     const ports = createAddHostPorts(mount, hostPortsOptions({
@@ -219,7 +219,7 @@ describe('createAddHostPorts base-map結線 (S7)', () => {
     mount.remove();
   });
 
-  it('a decode FAILURE falls back silently and ACTUALLY draws the preset', async () => {
+  it('a decode FAILURE falls back and ACTUALLY draws the preset', async () => {
     const ctx = stubCanvas();
     const mount = document.createElement('div');
     document.body.appendChild(mount);

@@ -19,9 +19,10 @@ import {
   parseBackupFileName,
   type BackupFileStat,
 } from '../io/backup';
-import { appPrefsWriteFailedMessage } from '../io/app-prefs';
+import { appPrefsWriteFailedMessage, type AppPrefsFileWriteResult } from '../io/app-prefs';
 import { loadTmapBytes } from '../io/load';
 import { saveTmap, type SaveEnv } from '../io/save';
+import { SHELL_IO_STRINGS } from '../io/strings';
 import {
   MAX_TMAP_BYTES,
   MAX_TMAP_ENTRY_BYTES,
@@ -29,6 +30,7 @@ import {
   type ReadTmapCaps,
   type SerializedTmap,
 } from '../io/tmap';
+import { errorText, knownWriteFailureReason } from '../io/write-failure';
 import {
   DEFAULT_APP_PREFS,
   IPC_CHANNEL,
@@ -254,7 +256,7 @@ export interface IpcDeps {
    */
   readonly readAppPrefs: () => Promise<AppPrefs>;
   /** 書き込みの成否を返す（増分 8D の手直し）。書き込めなかった設定値は有効にしない。 */
-  readonly writeAppPrefs: (patch: Partial<AppPrefs>) => Promise<AppPrefsWriteResult>;
+  readonly writeAppPrefs: (patch: Partial<AppPrefs>) => Promise<AppPrefsFileWriteResult>;
   /**
    * FR-107 終了確認ブリッジ: レンダラーから届く終了確認判定（{@link CloseVerdict} 形の生のペイ
    * ロード）を受け取る口である。合成ルートで終了ガードのハブ（`close-guard.ts`）に紐づける。
@@ -388,6 +390,24 @@ function askSaveTarget(deps: IpcDeps): Promise<string | undefined> {
     : deps.dialog.showSaveDialog(restored);
 }
 
+/**
+ * 保存の失敗を応答に変える。画面には日本語の理由だけを渡し（FR-115）、元のエラーの文は診断ログに残す。
+ * 保存の応答を遅らせないため、ログの書き込みは待たない。
+ */
+function saveWriteFailed(deps: IpcDeps, error: unknown): SaveResponse {
+  void handleAppendLog(deps, {
+    level: 'error',
+    message: SHELL_MAIN_STRINGS.logSaveFailed,
+    recordedAtMs: deps.saveEnv.now(),
+    context: { cause: errorText(error) },
+  });
+  return {
+    ok: false,
+    reason: 'write-failed',
+    message: SHELL_MAIN_STRINGS.saveFailed(knownWriteFailureReason(error) ?? SHELL_IO_STRINGS.writeReasonOther),
+  };
+}
+
 async function runSave(
   deps: IpcDeps,
   knownTarget: string | undefined,
@@ -404,11 +424,7 @@ async function runSave(
   try {
     target = knownTarget ?? (await askSaveTarget(deps));
   } catch (error) {
-    return {
-      ok: false,
-      reason: 'write-failed',
-      message: SHELL_MAIN_STRINGS.saveFailed(error instanceof Error ? error.message : String(error)),
-    };
+    return saveWriteFailed(deps, error);
   }
   if (target === undefined) return { ok: false, reason: 'cancelled' };
   // 実行時の境界検証（Codex MED）: レンダラーから渡されたバイト列や manifest は信用せず、
@@ -435,11 +451,7 @@ async function runSave(
       protectedBackupPaths(deps),
     );
   } catch (error) {
-    return {
-      ok: false,
-      reason: 'write-failed',
-      message: SHELL_MAIN_STRINGS.saveFailed(error instanceof Error ? error.message : String(error)),
-    };
+    return saveWriteFailed(deps, error);
   }
   if (result.ok && deps.loadCommitCounter.get() === documentAtStart) {
     deps.currentPath.set(target);
@@ -447,19 +459,28 @@ async function runSave(
     // 以後の一覧は新しい保存先の世代を対象とし、「名前を付けて保存」の既定ファイル名も付けない。
     deps.restoredSource.set(undefined);
   }
-  if (!result.ok) return { ok: false, reason: 'write-failed', message: result.message };
+  const { firstBackup } = result;
+  const firstBackupFailed = firstBackup?.ok === false;
+  if (firstBackupFailed) logBackupFailure(deps, SHELL_MAIN_STRINGS.logFirstBackupNotCreated, firstBackup.message);
+  if (!result.ok) return saveWriteFailed(deps, result.error);
   // 本体ファイルの書き込みは成功しているため、バックアップの失敗は保存の失敗として扱わない。
-  // 失敗理由は診断ログに残し、新しい世代を作成できなかったときだけ画面へ通知する（B612）。
-  // 保存応答を遅らせないため、ログの書き込み完了は待たず、書き込み失敗も無視する。
+  // 失敗理由は診断ログに残し、世代を作成できなかったときだけ画面へ通知する（B612・B889）。
   const { backup } = result;
-  if (backup.ok) return { ok: true, path: result.path };
-  void handleAppendLog(deps, {
-    level: 'warning',
-    message: backup.created ? SHELL_MAIN_STRINGS.logBackupNotPruned : SHELL_MAIN_STRINGS.logBackupNotCreated,
-    recordedAtMs: deps.saveEnv.now(),
-    context: { cause: backup.message },
-  });
-  return backup.created ? { ok: true, path: result.path } : { ok: true, path: result.path, backupFailed: true };
+  if (!backup.ok) {
+    logBackupFailure(
+      deps,
+      backup.created ? SHELL_MAIN_STRINGS.logBackupNotPruned : SHELL_MAIN_STRINGS.logBackupNotCreated,
+      backup.message,
+    );
+  }
+  return firstBackupFailed || (!backup.ok && !backup.created)
+    ? { ok: true, path: result.path, backupFailed: true }
+    : { ok: true, path: result.path };
+}
+
+/** 保存の応答を遅らせないため、ログの書き込み完了は待たず、書き込み失敗も無視する。 */
+function logBackupFailure(deps: IpcDeps, message: string, cause: string): void {
+  void handleAppendLog(deps, { level: 'warning', message, recordedAtMs: deps.saveEnv.now(), context: { cause } });
 }
 
 /** ダイアログを開いてファイルを読み込み、Zod の境界検証を通す（FR-105）。 */
@@ -897,25 +918,36 @@ export async function handleWriteAppPrefs(
   deps: IpcDeps,
   patch: Partial<AppPrefs>,
 ): Promise<AppPrefsWriteResult> {
-  let result: AppPrefsWriteResult;
+  let result: AppPrefsFileWriteResult;
   try {
     result = await deps.writeAppPrefs(patch);
   } catch (error) {
-    result = {
-      ok: false,
-      prefs: await handleReadAppPrefs(deps),
-      message: appPrefsWriteFailedMessage(error),
-    };
+    result = { ok: false, prefs: await handleReadAppPrefs(deps), error };
   }
+  if (!result.ok) return prefsWriteFailed(deps, result.prefs, result.error);
   // 増分 8D: 自動保存の間隔と世代数は、書き込みと同時に適用する（設定の［適用］）。
   // 適用経路はここだけにする。レンダラーが別途 `configureAutoSave` を呼ぶ構成にすると、
   // 保存した値と適用中の値の経路が 2 つに分かれるためである。
   // 修正として、書き込みが成功し、かつ自動保存の 2 項目を更新した場合に限り適用する。
   // 初回ガイドの「今後表示しない」の変更で自動保存のタイマーを再設定しないようにするためである。
-  if (result.ok && touchesAutoSave(patch)) {
+  if (touchesAutoSave(patch)) {
     deps.applyAutoSaveConfig(autoSaveConfigOf(result.prefs));
   }
   return result;
+}
+
+/**
+ * 設定を書き込めなかったときの応答。画面には日本語の理由だけを返し、元のエラーの文は診断ログに残す
+ * （保存の {@link saveWriteFailed} と同じ形）。応答を遅らせないため、ログの書き込みは待たない。
+ */
+function prefsWriteFailed(deps: IpcDeps, prefs: AppPrefs, error: unknown): AppPrefsWriteResult {
+  void handleAppendLog(deps, {
+    level: 'error',
+    message: SHELL_MAIN_STRINGS.logPrefsWriteFailed,
+    recordedAtMs: deps.saveEnv.now(),
+    context: { cause: errorText(error) },
+  });
+  return { ok: false, prefs, message: appPrefsWriteFailedMessage(error) };
 }
 
 /**

@@ -12,6 +12,7 @@ import {
   EDIT_TOOL,
   NO_SLIDE,
   type DragTarget,
+  type SlideState,
 } from './drag-session';
 import { coord, fid, vid, rid } from './fixtures';
 
@@ -111,8 +112,8 @@ describe('discardDrag — single discard funnel for all termination paths (教�
 // carried-over preview / slide / snap — by driving press→move→discard→press and
 // press→move→(release)→press at the domain level.
 describe('continuous sequences — transient never carries to the next gesture (受け入れ基準9 / 教訓5.7)', () => {
-  function buildSlide(): { boundaries: { featureId: string; edgeKey: string }[]; collided: boolean } {
-    return { boundaries: [{ featureId: 'T', edgeKey: 'r:1' }], collided: true };
+  function buildSlide(): { boundaries: SlideState['boundaries']; collided: boolean } {
+    return { boundaries: [{ featureId: 'T', edgeKey: 'r:1', a: { lon: 0, lat: 0 }, b: { lon: 1, lat: 0 } }], collided: true };
   }
 
   it('開始→移動→キャンセル(discard)→再開始: the second session is pristine', () => {
