@@ -64,6 +64,7 @@ import { ringEdgeSteps } from '../editing/edge-way';
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
 import { shapeCirclesWorld } from '../ring';
 import { samePointKey } from '../geo/seam';
+import { ringOverlapsOwnWorldTurn } from '../geometry/ring-flaws';
 import { resolveWorldArea } from '../world-ring/recorded-shape';
 import { isCalculable } from '../world-ring/world-land';
 import { edgeLonSteps, WORLD_RING_KIND, worldAreaKm2, type WorldArea } from '../world-ring/world-ring';
@@ -1435,6 +1436,7 @@ function checkCirclingSplit(leaf: LeafFeature, store: VertexStore, line: KnifeLi
   const points = snapCutLine(unwrapRing([...line.points]), closed);
   if (points.length < (closed ? 3 : 2)) return rejection(SPLIT_REJECT.DegenerateLine);
   if (hasLongEdge(points, closed)) return rejection(SPLIT_REJECT.DrawnLongEdge);
+  if (closed && ringOverlapsOwnWorldTurn(points)) return rejection(SPLIT_REJECT.SelfIntersectingCut);
   const center = ringLonExtentCenter(points);
   const { ring: blade } = openLineToClip(points, { minX: center - 180, maxX: center + 180, minY: -90, maxY: 90 });
   const leftIsInside = planarRingSignedAreaX2(blade) > 0;
