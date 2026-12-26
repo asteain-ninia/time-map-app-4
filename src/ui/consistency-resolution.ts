@@ -517,7 +517,7 @@ export function applyResolutionAt(
         if (covered !== NOT_JUDGED && covered !== false) {
           const cut = cutAdjustExistence(source, covered.index, adjustId, [{ start: time, end: covered.until }]);
           if (cut !== undefined) {
-            work = settleCoveredBorders(source, cut, together, adjustId, covered.years);
+            work = yield* settleCoveredBorders(source, cut, together, adjustId, covered.years);
             continue;
           }
         }
@@ -535,10 +535,11 @@ export function applyResolutionAt(
       if (next === work) continue;
       yield;
       // 削りの切り口が、削る前に隣と共有していた辺の途中にできたら、その隣にも同じ頂点を入れる（B448・B440）。
-      const bordered = shareCutBorderCorners(
+      const bordered = yield* shareCutBorderCorners(
         source, next, adjustId, new Set([resolution.priorityFeatureId]), time, newCornersOf(source, next, adjustId, time),
       );
-      const shared = shareTrimmedCorners(source, bordered, adjustId, resolution.priorityFeatureId, time);
+      yield;
+      const shared = yield* shareTrimmedCorners(source, bordered, adjustId, resolution.priorityFeatureId, time);
       if (shared !== bordered) {
         const beforePriority = featureByIdAt(bordered, time, resolution.priorityFeatureId);
         const afterPriority = featureByIdAt(shared, time, resolution.priorityFeatureId);
@@ -969,13 +970,13 @@ function shapeChangesOf(history: FeatureHistory): readonly TimePoint[] {
  * 頂点が直轄領だけに残るなら、直轄領からも落とす（{@link dropReleasedDirectDomainVertices}）。今の行の相手だけで行うと、
  * ほかの面の辺の途中に頂点が残り、残る辺が行の並ぶ順番で変わる。
  */
-function settleCoveredBorders(
+function* settleCoveredBorders(
   before: DomainRoot,
   cut: DomainRoot,
   together: TrimmedTogether,
   adjustId: FeatureId,
   years: readonly TimePoint[],
-): DomainRoot {
+): Generator<void, DomainRoot, void> {
   const keptIds = new Set(together.rows.map((row) => row.resolution.priorityFeatureId));
   let work = cut;
   for (const time of years) {
@@ -983,7 +984,7 @@ function settleCoveredBorders(
       const kept = featureByIdAt(work, time, id);
       return kept?.kind === 'leaf' ? referencedVertexBodies(kept, verticesOfAt(work, time, [kept])) : [];
     });
-    work = shareCutBorderCorners(before, work, adjustId, keptIds, time, corners);
+    work = yield* shareCutBorderCorners(before, work, adjustId, keptIds, time, corners);
     for (const id of keptIds) work = dropReleasedDirectDomainVertices(before, work, adjustId, id, time, calendar);
   }
   return work;
@@ -1409,13 +1410,13 @@ function subtractTrialOk(subject:GeoMultiPolygon,clip:GeoMultiPolygon):boolean{
  * 丸めるので、優先した面の辺からわずかに外へ出ることがある。検査は溶接の付け替えと同じ
  * `breaksTrimmedRings` で、領土リングの検査だけでなく輪そのものの傷も見る）。
  */
-function shareTrimmedCorners(
+function* shareTrimmedCorners(
   before: DomainRoot,
   trimmed: DomainRoot,
   adjustId: FeatureId,
   priorityId: FeatureId,
   time: TimePoint,
-): DomainRoot {
+): Generator<void, DomainRoot, void> {
   const old = featureByIdAt(before, time, adjustId);
   const initial = featureByIdAt(trimmed, time, adjustId);
   const other = featureByIdAt(trimmed, time, priorityId);
@@ -1565,7 +1566,7 @@ function shareTrimmedCorners(
     }
     return false;
   };
-  return insertCornersIntoEdgesOf(trimmed,priorityId,eligible,time,{breaks:breaksDifference,togetherAtTime:true});
+  return yield* insertCornersIntoEdgesOf(trimmed,priorityId,eligible,time,{breaks:breaksDifference,togetherAtTime:true});
 }
 
 /**
@@ -1577,13 +1578,14 @@ function shareTrimmedCorners(
  * まとめて入れられなければ 1 つずつ試す。入れると領土リングどうしが重なる・穴が外へはみ出す・輪が自分と交わる・
  * 長さ 0 の辺ができる形（`breaksTrimmedRings`）と、`breaks` が真を返す形は入れず、T 字のまま残す。
  * 歴史の錨の扱いは辺に入れる部品（`insertVertexIntoAreaEdge`）に任せる。
+ * 頂点の多い面や歴史の錨の多い面では 1 回入れるだけで時間が掛かるので、入れるたびに区切る。
  *
  * `togetherAtTime` が真なら、まとめて入れた頂点のどれかがその年の面の輪に入らなかったとき、まとめた結果を採らずに
  * 1 つずつ試す（優先した面へ入れる所の決まり）。偽なら採る: ほかの年に別の座標を持つ頂点（動かしてきた面の元の角）は、
  * その年を覆う歴史の錨には入らず、後の年の錨にだけ入る。1 つずつ入れ直すと、先に入れた頂点が後の年の錨の辺を切り、
  * 残りの頂点がその錨に入らなくなる。
  */
-function insertCornersIntoEdgesOf(
+function* insertCornersIntoEdgesOf(
   root: DomainRoot,
   targetId: FeatureId,
   corners: ReadonlySet<VertexId>,
@@ -1593,7 +1595,7 @@ function insertCornersIntoEdgesOf(
     readonly breaks?: (before: DomainRoot, after: DomainRoot, edge: { startVertexId: VertexId; endVertexId: VertexId }) => boolean;
     readonly togetherAtTime?: boolean;
   } = {},
-): DomainRoot {
+): Generator<void, DomainRoot, void> {
   let work = root;
   const mint = lazyMint(root);
   const tried = new Set<VertexId>();
@@ -1628,6 +1630,7 @@ function insertCornersIntoEdgesOf(
       tried.add(id);
     }
     if (found === undefined) return work;
+    yield;
     const edge = { startVertexId: found.start, endVertexId: found.end, way: found.way };
     if (found.vertices.length > 1) {
       const together = tryInsertAreaVerticesTogether(work.histories, edge, found.vertices, time, calendar, work.snapMarks);
@@ -1685,14 +1688,14 @@ function newCornersOf(before: DomainRoot, trimmed: DomainRoot, adjustId: Feature
  * （動かしてきた面の元の角が境に乗った形）は、その座標と年の重なる歴史の錨には入らず、T 字のまま残る（B198 のイと
  * 同じ決まり）。その年に居る隣が無ければ何もしないので、削った形が続く年の途中から現れる隣との境にも T 字が残る。
  */
-function shareCutBorderCorners(
+function* shareCutBorderCorners(
   before: DomainRoot,
   trimmed: DomainRoot,
   adjustId: FeatureId,
   keptIds: ReadonlySet<FeatureId>,
   time: TimePoint,
   corners: readonly Vertex[],
-): DomainRoot {
+): Generator<void, DomainRoot, void> {
   const old = featureByIdAt(before, time, adjustId);
   if (old?.kind !== 'leaf' || corners.length === 0) return trimmed;
   // 削る前の辺ごとに、その途中に乗る切り口を集める。頂点の多い面を遅くしないよう、切り口の緯度の幅に掛からない辺は
@@ -1745,7 +1748,7 @@ function shareCutBorderCorners(
         samePointAcrossSeam(p.coordinate, cut.a.coordinate) ||
         samePointAcrossSeam(p.coordinate, cut.b.coordinate) ||
         liesMidWay(p.coordinate, cut.a.coordinate, cut.b.coordinate, cut.way);
-      work = insertCornersIntoEdgesOf(work, neighbourId, new Set(cut.corners.map((c) => c.id)), time, {
+      work = yield* insertCornersIntoEdgesOf(work, neighbourId, new Set(cut.corners.map((c) => c.id)), time, {
         edgeTakes: (start, end) => onCut(start) && onCut(end),
       });
     }
