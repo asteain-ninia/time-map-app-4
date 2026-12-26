@@ -37,6 +37,7 @@ import {
   UnreadableRingError,
   WORLD_RING_KIND,
   worldRingContainment,
+  WHOLE_WORLD_RING,
   type CirclingRing,
   type WorldArea,
   type WorldPiece,
@@ -46,8 +47,6 @@ import {
 export const WORLD_AREA_FAILURE = {
   /** 集合演算が断ったか、結果の境界を輪につなげなかった。 */
   Calculation: 'calculation',
-  /** 結果に、土地を外から囲む輪郭が無い（世界の全部が土地か、海が普通の穴だけの形）。 */
-  NoOuterRing: 'no-outer-ring',
   /** 渡された輪か線が読めない（一周の輪が一周しない、ちょうど 180 度の辺でどちら回りか決まらない、など）。 */
   Unreadable: 'unreadable',
   /** 線が面を 2 つ以上に分けない（分割だけ）。 */
@@ -315,7 +314,12 @@ function southIsOuter(south: WorldRing, north: WorldRing, prior: PriorRings): bo
   ) >= 0;
 }
 
-/** 輪を片に組む。一周の輪は並ぶ順から外周と穴を決め、普通の穴の持ち主は共通の入れ子の決め方で選ぶ。 */
+/**
+ * 輪を片に組む。一周の輪は並ぶ順から外周と穴を決め、普通の穴の持ち主は共通の入れ子の決め方で選ぶ。
+ *
+ * 一周の線が 1 本も無いのに持ち主の無い普通の穴があれば、その穴の外側は北極から南極まで土地で、外周は世界の全部になる。
+ * このとき、ほかの片はどれも、持ち主の無い穴のどれかの中にある。そうならなければ計算の誤りなので、書けないと答える。
+ */
 function assemble(loops: readonly Loop[], prior: PriorRings): WorldArea {
   const pieces: { readonly outer: WorldRing; readonly holes: WorldRing[] }[] = [];
   // 一周の輪は互いに交わらないので、北側の広さの大きい順が南から北への順になる。土地が北にある輪と南にある輪は
@@ -363,12 +367,16 @@ function assemble(loops: readonly Loop[], prior: PriorRings): WorldArea {
       !(rings[outer]!.kind === WORLD_RING_KIND.Ordinary && holds(rings[inner]!, rings[outer]!)) &&
       !circlingHoles[outer]!.some((hole) => holds(hole, rings[inner]!)),
   );
+  const unowned: WorldRing[] = [];
   holes.forEach((hole, i) => {
     const parent = parents[pieces.length + i];
-    if (parent === undefined) throw new Unwritable(WORLD_AREA_FAILURE.NoOuterRing);
-    pieces[parent]!.holes.push(hole);
+    (parent === undefined ? unowned : pieces[parent]!.holes).push(hole);
   });
-  return pieces;
+  if (unowned.length === 0) return pieces;
+  if (circles.length > 0 || !pieces.every(({ outer }) => unowned.some((hole) => holds(hole, outer)))) {
+    throw new Unwritable(WORLD_AREA_FAILURE.Calculation);
+  }
+  return [{ outer: WHOLE_WORLD_RING, holes: unowned }, ...pieces];
 }
 
 function areaFromEdges(
@@ -538,7 +546,7 @@ export function combineWorldAreas(op: BooleanOp, a: WorldArea, b: WorldArea): Wo
     // 境界が 1 本も無い 1 周は、全部が土地か、全部が海（展開の端に余りだけが残った空の結果）。
     const probe = createCoordinate(WINDOW_WEST + LONGITUDE_PERIOD / 2, 0);
     if (locatePointInMultiPolygon(probe, calculated.result) === POINT_LOCATION.Outside) return [];
-    throw new Unwritable(WORLD_AREA_FAILURE.NoOuterRing);
+    return [{ outer: WHOLE_WORLD_RING, holes: [] }];
   });
 }
 

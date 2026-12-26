@@ -46,6 +46,7 @@ import {
   type CirclingRing,
   type WorldArea,
   type WorldRing,
+  isWholeWorldRing,
 } from '../world-ring/world-ring';
 import { keepRingIds, ringSizeX2, type PriorRing } from './ring-identity';
 
@@ -293,6 +294,7 @@ export function nestPolygonRings(
 /**
  * {@link nestPolygonRings} の、世界を一周する輪を含む面の版。輪の種類と極の側を記録に書く。穴の親はその片の外周、
  * 飛び地の親はそれを収める穴。極に触れる普通の輪は、{@link alignedCorners} の並びで書く。書けない輪があれば undefined。
+ * 点が 0 個の外周（世界の全部）は、記録がまだ受け付けないので、書けない輪に数える。
  */
 export function nestWorldRings(
   area: WorldArea,
@@ -305,6 +307,7 @@ export function nestWorldRings(
   /** 輪ごとの、その片の外周の添字。 */
   const outerOf: number[] = [];
   for (const { outer, holes } of area) {
+    if (isWholeWorldRing(outer)) return undefined;
     const outerAt = raws.length;
     for (const ring of [outer, ...holes]) {
       const circles = ring.kind === WORLD_RING_KIND.Circling;

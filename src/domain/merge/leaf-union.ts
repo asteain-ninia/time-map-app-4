@@ -18,9 +18,9 @@ import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../
 import { seedFromGroups, type VertexReuseCheck, type VertexSeed } from '../vertex-reuse';
 import { ringRevisitsCoordinate } from '../vertex-weld';
 import { resolveWorldArea } from '../world-ring/recorded-shape';
-import { normalizedWorldArea, WORLD_AREA_FAILURE } from '../world-ring/world-area-ops';
+import { normalizedWorldArea } from '../world-ring/world-area-ops';
 import { isCalculable, sameWorldLand } from '../world-ring/world-land';
-import type { WorldArea } from '../world-ring/world-ring';
+import { isWholeWorldRing, type WorldArea } from '../world-ring/world-ring';
 
 import { memoizeRecordUnion } from './record-union-memo';
 
@@ -132,7 +132,8 @@ function uniteAroundWorld(
     areas.push(area);
   }
   const united = normalizedWorldArea(areas.flat());
-  if (!united.ok) return { kind: united.reason === WORLD_AREA_FAILURE.NoOuterRing ? 'whole-world' : 'union-rejected' };
+  if (!united.ok) return { kind: 'union-rejected' };
+  if (united.area.some(({ outer }) => isWholeWorldRing(outer))) return { kind: 'whole-world' };
   if (!sameWorldLand(united.area, areas.flat())) return { kind: 'union-rejected' };
   const cited = citedVertices(leaves, store);
   const pool = createVertexPool();

@@ -13,7 +13,7 @@ import type { FeatureId } from '../ids';
 import type { VertexStore } from '../vertex';
 import { resolveWorldArea } from './recorded-shape';
 import { combineWorldAreas } from './world-area-ops';
-import { isReadableRing, ordinaryRing, WORLD_RING_KIND, type WorldArea } from './world-ring';
+import { isReadableRing, isWholeWorldRing, ordinaryRing, WORLD_RING_KIND, type WorldArea } from './world-ring';
 
 const isReadable = (area: WorldArea): boolean =>
   area.every(({ outer, holes }) => isReadableRing(outer) && holes.every(isReadableRing));
@@ -91,6 +91,6 @@ export function resolveFeatureWorldArea(
   const planar = areas.filter((area) => !isCircling(area));
   return mergePairwise([...circling, ...joinedPlanar(planar, featureId, memo)], (a, b) => {
     const sum = combineWorldAreas(BOOLEAN_OP.Union, a, b);
-    return sum.ok ? sum.area : undefined;
+    return sum.ok && !sum.area.some(({ outer }) => isWholeWorldRing(outer)) ? sum.area : undefined;
   });
 }

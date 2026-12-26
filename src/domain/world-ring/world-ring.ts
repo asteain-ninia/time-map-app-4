@@ -1,7 +1,8 @@
 // 世界を一周する輪郭（極を含む土地）の、面の計算の土台。内外・面積・収まり・重なり・塗りの形を求める。
 //
 // 輪郭は 2 種類ある。「普通」は 3 点以上で閉じる輪、「一周」は経度を 360 度進んで元の点へ戻る輪で、どちらの極の
-// 側が内側かを持つ。極にも地図の左右の端にも、点や辺を持たない。
+// 側が内側かを持つ。極にも地図の左右の端にも、点や辺を持たない。世界の全部は、点が 0 個の一周の輪郭（{@link WHOLE_WORLD_RING}）を
+// 外周にする。海が普通の穴だけの形は、この外周に穴をあけた形になる。
 //
 // 計算のやり方: 一周の輪郭を経度 180 度では切らない。極にいちばん近い頂点から始めて連続の経度へ展開し、その頂点の
 // 経線と極の線（緯度 ±90 度）でふさいで、普通の多角形にする。その頂点より極の側は全部内側なので、ふさぐ経線は
@@ -35,7 +36,7 @@ export interface OrdinaryRing {
   readonly points: readonly WorldCoordinate[];
 }
 
-/** 世界を一周する輪郭。1 点なら、その緯度の円。 */
+/** 世界を一周する輪郭。1 点なら、その緯度の円。0 点なら、線が 1 本も無い世界の全部（{@link WHOLE_WORLD_RING}）。 */
 export interface CirclingRing {
   readonly kind: typeof WORLD_RING_KIND.Circling;
   readonly points: readonly WorldCoordinate[];
@@ -68,6 +69,15 @@ export const circlingRing = (points: readonly WorldCoordinate[], poleSide: PoleS
   poleSide,
 });
 
+/**
+ * 世界の全部を囲む外周。海岸線が 1 本も無いので、点を持たない。極の側はどちらと書いても同じ土地なので、いつも北と書く。
+ * 一周の線が 1 本でもある土地の外周には使わず、その線を外周にする（./world-area-ops の `assemble`）。
+ */
+export const WHOLE_WORLD_RING: CirclingRing = circlingRing([], POLE_SIDE.North);
+
+export const isWholeWorldRing = (ring: WorldRing): boolean =>
+  ring.kind === WORLD_RING_KIND.Circling && ring.points.length === 0;
+
 /** 記録の輪 `ring` を、その頂点の座標 `points` で計算の輪郭に直す。種類は記録した値で決める。 */
 export function worldRingOf(ring: Ring, points: readonly WorldCoordinate[]): WorldRing {
   return ring.circlingSide === undefined ? ordinaryRing(points) : circlingRing(points, ring.circlingSide);
@@ -92,12 +102,14 @@ function shortStep(cells: number): number {
  *
  * 隣り合う頂点は短いほうでつなぐ。3 点以上は、それで 360 度進む輪だけが一周になる。1 点は緯度の円、2 点は、短いほうで
  * 進んだ向きのまま元の点へ戻る。ちょうど 180 度離れた 2 点は、どちら回りでも同じ 2 本の線分になるので、東回りとする。
+ * 0 点（世界の全部）は辺が無い。
  * 次の形は、どちら回りか決まらないか一周しないので undefined を返す: 2 点の経度が同じ形、3 点以上でちょうど 180 度の辺を
  * 持つ形、進みが 360 度でない形、極に頂点を持つ形。
  */
 function circlingSteps(points: readonly WorldCoordinate[]): number[] | undefined {
   const n = points.length;
-  if (n === 0 || points.some(isPole)) return undefined;
+  if (n === 0) return [];
+  if (points.some(isPole)) return undefined;
   const steps = points.map((p, i) => shortStep(toCell(points[(i + 1) % n]!.lon) - toCell(p.lon)));
   if (n === 1) steps[0] = TURN_CELLS;
   if (n === 2) {
@@ -117,12 +129,14 @@ export function edgeLonSteps(points: readonly WorldCoordinate[], circling: boole
 /**
  * 一周の輪郭の道のり。極にいちばん近い頂点から始めて、その頂点の 1 周先まで（両端を含むので、頂点の数 + 1 点）を、
  * 連続の経度で返す。始点の経度は [-180, 180) にある。辺の進み方と読めない形は {@link circlingSteps} の決まりによる。
+ * 世界の全部は、反対の極の線の 1 周分にする。`side` の極までふさぐと、世界の全部の四角になる。
  */
 export function circlingCourse(ring: CirclingRing, side: PoleSide = ring.poleSide): WorldCoordinate[] | undefined {
   const points = ring.points.map(quantizeCoordinate);
   const steps = circlingSteps(points);
   if (steps === undefined) return undefined;
   const n = points.length;
+  if (n === 0) return [-HALF_TURN_CELLS, HALF_TURN_CELLS].map((lon) => createCoordinate(lon / QUANTIZE_SCALE, -poleLat(side)));
   let start = 0;
   const poleward = side === POLE_SIDE.North ? 1 : -1;
   points.forEach((p, i) => {
@@ -304,6 +318,7 @@ function locateCellInRing(point: WorldCoordinate, ring: WorldRing): PointLocatio
   const side = Math.abs(point.lat) !== POLE_LAT * QUANTIZE_SCALE
     ? undefined
     : point.lat > 0 ? POLE_SIDE.North : POLE_SIDE.South;
+  if (isWholeWorldRing(ring)) return POINT_LOCATION.Inside;
   if (ring.kind === WORLD_RING_KIND.Circling) {
     if (side !== undefined) return side === ring.poleSide ? POINT_LOCATION.Inside : POINT_LOCATION.Outside;
     const lon = ((((point.lon + HALF_TURN_CELLS) % TURN_CELLS) + TURN_CELLS) % TURN_CELLS) - HALF_TURN_CELLS;
@@ -347,12 +362,13 @@ export function locateInWorldArea(point: WorldCoordinate, area: WorldArea): Poin
   return locateCell({ lon: toCell(point.lon), lat: toCell(point.lat) }, area);
 }
 
-/** 面の緯度の範囲（度）。一周の外周は、土地の側の極まで届く。読めない輪があれば undefined。 */
+/** 面の緯度の範囲（度）。一周の外周は土地の側の極まで、世界の全部は両方の極まで届く。読めない輪があれば undefined。 */
 export function worldAreaLatRange(area: WorldArea): { readonly south: number; readonly north: number } | undefined {
   let south = Infinity;
   let north = -Infinity;
   for (const { outer, holes } of area) {
     if (![outer, ...holes].every(isReadableRing)) return undefined;
+    if (isWholeWorldRing(outer)) return { south: -POLE_LAT, north: POLE_LAT };
     for (const { lat } of outer.points) {
       south = Math.min(south, lat);
       north = Math.max(north, lat);
@@ -425,6 +441,7 @@ function ordinaryCellsOf(ring: OrdinaryRing): CellRing {
 
 /** `inner` の輪が `outer` の輪の中に収まるか。経度の周はどう違っていてもよい。 */
 export function worldRingContainment(outer: WorldRing, inner: WorldRing): RingContainment {
+  if (isWholeWorldRing(outer)) return RING_CONTAINMENT.Within;
   if (outer.kind === WORLD_RING_KIND.Circling) {
     if (inner.kind === WORLD_RING_KIND.Circling) {
       // 同じ極の側へふさいで海岸線どうしを比べる。1 周の形をふさぐ経線は、`inner` のほうが広いと `outer` の海岸線を
@@ -554,7 +571,7 @@ const LABEL_LON_STEP = 10;
 
 /**
  * 一周の片の名前を置く点。経線に沿って測った土地の幅がいちばん広い所の真ん中で、同じ幅なら経度 0 度に近い所。
- * 頂点の平均は、極を囲む土地では土地の外へ出る。
+ * 頂点の平均は、極を囲む土地では土地の外へ出る。世界の全部を外周に持つ片では、穴の縁の上を選ばない。
  */
 export function circlingLabelPoint(piece: WorldPiece): WorldCoordinate {
   const { bands, rings } = worldPieceOutline(piece);
@@ -583,13 +600,17 @@ export function circlingLabelPoint(piece: WorldPiece): WorldCoordinate {
     }
     return lats.sort((a, b) => a - b);
   };
+  const whole = isWholeWorldRing(piece.outer);
+  const onLand = (point: WorldCoordinate): boolean =>
+    !whole || locateInWorldArea(point, [piece]) === POINT_LOCATION.Inside;
   let best = { width: 0, lon: 0, lat: bands[0]?.coast[0]?.lat ?? 0 };
   for (let k = 0; k < LONGITUDE_PERIOD / LABEL_LON_STEP; k += 1) {
     const lon = (k % 2 === 0 ? -k / 2 : (k + 1) / 2) * LABEL_LON_STEP;
     const lats = crossings(lon);
     for (let i = 0; i + 1 < lats.length; i += 2) {
       const width = lats[i + 1]! - lats[i]!;
-      if (width > best.width + 1 / QUANTIZE_SCALE) best = { width, lon, lat: (lats[i]! + lats[i + 1]!) / 2 };
+      const lat = (lats[i]! + lats[i + 1]!) / 2;
+      if (width > best.width + 1 / QUANTIZE_SCALE && onLand({ lon, lat })) best = { width, lon, lat };
     }
   }
   return createCoordinate(best.lon, best.lat);

@@ -78,6 +78,13 @@ describe('面積', () => {
     expect(ringed).toBeCloseTo(world / 2 - north, 3);
   });
 
+  it('点が 0 個の外周は世界の全部で、頂点の引けない輪は 0', () => {
+    const world = areaOf(face('A', [[0, 0]], 'north')) * 2;
+    expect(areaOf(face('A', [], 'north'))).toBeCloseTo(world, 0);
+    const lost = face('A', [[0, 60]], 'north');
+    expect(shapeAreaKm2(lost.feature.shape, () => undefined, GEO)).toBe(0);
+  });
+
   it('一周と記録してあるのに一周しない輪は 0', () => {
     expect(areaOf(face('A', box(0, 0, 10, 10), 'north'))).toBe(0);
   });
