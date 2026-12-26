@@ -839,7 +839,7 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
       surfaceToWorld(point),
     );
   };
-  // 一覧の行に表示する座標と、「引いている地物の全部」の情報を追加する（増分 8A。現状.md B42）。
+  // 一覧の行に表示する座標と、「引いている地物の全部」の情報を追加する（増分 8A。`docs/実装済み.md` の B42）。
   const probeVertexCandidates = (point: ScreenPoint): readonly DescribedVertexCandidate[] => {
     const s = store.getState();
     return describeNearVertices(

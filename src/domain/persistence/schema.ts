@@ -27,6 +27,7 @@ import { z } from 'zod';
 
 import { MAX_COORDINATE_MAGNITUDE } from '../coordinate';
 import { MAX_DETAIL_DOCUMENT_LENGTH } from '../feature';
+import { ORIGIN_KIND } from '../feature-origin';
 import { POLE_SIDE } from '../ring';
 import { getCalendar } from '../time/calendar';
 import { timePointYear, timePointYearMonth, timePointYearMonthDay, type TimePoint } from '../time/time-point';
@@ -491,6 +492,15 @@ export const snapMarkSchema = z
   .strict()
   .refine((m) => m.from !== m.to, { message: 'snap mark points a vertex to itself' });
 
+/** できた地物がどの地物からできたか（`domain/feature-origin.ts`）。元の地物は、記録に残っていなくてよい。 */
+const featureOriginSchema = z
+  .object({
+    featureId: idSchema,
+    kind: z.nativeEnum(ORIGIN_KIND),
+    sources: z.array(z.object({ id: idSchema, name: z.string() }).strict()).min(1),
+  })
+  .strict();
+
 /** 共有解除の選択だけが読む所有者別の番号対応。形の吸着・後追いには渡さない。 */
 const selectionRenameSchema = z.object({
   ownerFeatureId: idSchema,
@@ -718,7 +728,7 @@ export const baseMapReferenceSchema = z
 // 旧版はこれをセッション限りにして、開き直したら **同じ式を選び直せば同じ 220 件が
 // 出る**（通史で当てはめる）ことを頼りにしていた。ところが実データは 0 年始まりで、
 // **0 年を見ながら直すとその錨そのものが書き換わる**ので、過去の名前がどこにも残らず
-// 束から落ちる。つまり既定の経路では成り立たない仕掛けだった（現状 B51）。
+// 束から落ちる。つまり既定の経路では成り立たない仕掛けだった。
 //
 // ここに置くのは「作った時点の写し」だけで、いまの姿は毎回ドメインから引き直す
 // （済を保存しない規則は変えていない）。節そのものは任意 ―― 無ければ束が無いだけで、
@@ -767,6 +777,8 @@ const manifestV1Body = {
   // 吸着の書き置き（B213）。任意の節で、無ければ書き置きが無いだけ（吸着し直していない）。
   snapMarks: z.array(snapMarkSchema).optional(),
   selectionRenames: z.array(selectionRenameSchema).optional(),
+  // 分割・穴あけ・合体（結合）でできた地物の元（B731）。任意の節で、無ければ記録が無いだけ。
+  origins: z.array(featureOriginSchema).optional(),
 };
 
 export const manifestV1Schema = z
