@@ -1836,7 +1836,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 
 /* --- 状態行 28px の 5 枠 (設計書 §C.8 / §H.6) -------------------------------
  *
- * ┌ 座標 240 ┬ 縮尺 160 ┬ 直前の結果 1fr ┬ 取り消し 160〜 ┬ 最終保存 160 ┐
+ * ┌ 座標 240 ┬ 縮尺 160 ┬ 直前の結果 1fr ┬ 取り消し 160〜 ┬ 最終保存 176 ┐
  *
  * **枠の幅は固定で、中身が空でも枠は残る** (K-3 と同じ規則)。取り消しだけは 160px を下限に、
  * 直前の結果が使わない空きへ伸びる（B597）。カーソルが地図の外へ出ても
@@ -1896,7 +1896,19 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 }
 
 .statusbar__frame--saved {
-  flex: 0 0 160px;
+  flex: 0 0 176px;
+}
+
+/* 最終保存の文。自動保存の断り書きが付いて 1 行に入らないときは、断り書きを 2 行目へ送る（B598）。
+ * 28px の行に 2 行が入る行の高さにし、行の高さは変えない。 */
+.statusbar__saved-text {
+  white-space: normal;
+  line-height: 13px;
+}
+
+.statusbar__saved-note {
+  display: inline-block;
+  white-space: nowrap;
 }
 
 .statusbar__value {
@@ -1916,15 +1928,16 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 }
 
 /* 狭い窓（〜1180px）では、両端の 4 枠を詰めて「直前の結果」の幅を確保する（D2）。
- * 800px の内訳: 余白 20 ＋ 隙間 32 ＋ 座標 160 ＋ 縮尺 120 ＋ 取り消し 110 ＋ 最終保存 120
- * ＝ 562px。残る 238px が「直前の結果」に回り、下限 200px を満たす。 */
+ * 800px の内訳: 余白 20 ＋ 隙間 32 ＋ 座標 160 ＋ 縮尺 108 ＋ 取り消し 110 ＋ 最終保存 170
+ * ＝ 600px。残る 200px が「直前の結果」に回り、下限 200px を満たす。最終保存の 170px は、いちばん長い
+ * 断り書き「（自動保存できませんでした）」が 1 行に入る幅。 */
 @media (max-width: 1180px) {
   .statusbar__frame--coords {
     flex: 0 0 160px;
   }
 
   .statusbar__frame--scale {
-    flex: 0 0 120px;
+    flex: 0 0 108px;
   }
 
   .statusbar__frame--undo {
@@ -1932,7 +1945,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   }
 
   .statusbar__frame--saved {
-    flex: 0 0 120px;
+    flex: 0 0 170px;
   }
 }
 
@@ -2164,7 +2177,14 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 
 .option-bar__commit {
   flex: 0 0 176px;
+  gap: 4px;
   justify-content: flex-end;
+}
+
+/* 左右の余白は、いちばん長い組［所属変更を確定］［キャンセル］が 176px に入る幅にする（B598）。
+ * 文字 84 ＋ 60、余白 6 × 4、枠線 1 × 4、すき間 4 ＝ 176px。 */
+.option-bar__commit > .option-bar__commit-button {
+  padding-inline: 6px;
 }
 
 .option-bar__stage {
@@ -3154,7 +3174,13 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   color: var(--c-text);
 }
 
+/* 左端を中央に置いているので、使える幅は地図の右半分だけになる。物差しが長い倍率でも、距離を折り返さない。 */
+.map-scale-bar__label {
+  white-space: nowrap;
+}
+
 .map-scale-bar__rule {
+  flex: none;
   height: 6px;
   border: 1px solid var(--c-text);
   border-top: none;
