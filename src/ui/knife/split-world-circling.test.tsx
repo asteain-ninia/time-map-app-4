@@ -252,12 +252,13 @@ describe('世界を一周する輪郭を持つ面で、［分断線を確定］�
   ] as const)('%sは、線を延ばす案内をせず、面の外まで描く案内をする', (_, target, points) => {
     const text = refusal(target, points, false);
     expect(text).not.toContain('延長');
-    expect(text).toContain('面の外まで');
+    expect(text).toContain('面の外から描き始めて');
+    expect(text).not.toContain('横切っていない');
   });
 
-  it('一周の輪郭が 2 つある面では、別の所でも横切る必要があることを言う', () => {
-    expect(refusal(face('A', ...BAND), [[10, 30], [10, 70]], false)).toContain('2 か所');
-    expect(refusal(A, [[10, 10], [30, 10]], false)).not.toContain('2 か所');
+  it('一周の輪郭が 2 つある面では、描き始めた側の外まで戻る必要があることを言う', () => {
+    expect(refusal(face('A', ...BAND), [[10, 30], [10, 70]], false)).toContain('描き始めた側の外まで戻る');
+    expect(refusal(A, [[10, 10], [30, 10]], false)).not.toContain('描き始めた側');
   });
 
   it.each([
@@ -268,6 +269,20 @@ describe('世界を一周する輪郭を持つ面で、［分断線を確定］�
     const text = refusal(A, points, close);
     expect(text).toContain('世界を一周する分断線では分割できません。');
     expect(text).toContain('穴・飛び地ツール');
+  });
+
+  it('案内のとおり、描き始めた側の外まで戻る線なら、輪郭が 2 つある面も分けられる', () => {
+    expect(refusal(face('A', ...BAND), [[10, 30], [10, 70], [40, 70], [40, 30]], false)).toBeNull();
+  });
+
+  it('幅がちょうど 180 度の閉じた線は、途中に頂点を配置するように言う', () => {
+    expect(refusal(A, [[-90, 70], [90, 70], [90, 80], [-90, 80]], true)).toContain('途中に頂点を配置');
+    expect(refusal(A, [[-90, 70], [0, 70], [90, 70], [90, 80], [0, 80], [-90, 80]], true)).toBeNull();
+  });
+
+  it('1 周を少しでも超える閉じた線は、穴あけと同じく自己交差として断る', () => {
+    const over = [[-180, 70], [-60, 70], [60, 70], [180.001, 70], [180.001, 80], [60, 80], [-60, 80], [-180, 80]] as const;
+    expect(refusal(A, over, true)).toContain('自己交差');
   });
 
   it('普通の面と、一周しない線の自己交差は、今までの文のままである', () => {
