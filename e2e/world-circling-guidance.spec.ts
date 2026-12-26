@@ -8,6 +8,7 @@ import { createBasicAttributes, createColorInfo } from '../src/domain/attributes
 import { history } from '../src/domain/deletion/fixtures';
 import { createLeafFeature } from '../src/domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../src/domain/ids';
+import { CIRCLING_SPLIT_TEXT } from '../src/domain/knife/messages';
 import { serialize } from '../src/domain/persistence';
 import { createShape, createTerritoryRing, POLE_SIDE } from '../src/domain/ring';
 import { createVertex } from '../src/domain/vertex';
@@ -75,7 +76,7 @@ test('一周の国の中に描いた面は、その国が上位領域の既定�
     await discard();
     await clickAt(page, [20, -20], [20, 60]);
     await page.getByTestId('knife-confirm-cut').click();
-    await expect(guide).toContainText('面の外まで');
+    await expect(guide).toContainText(CIRCLING_SPLIT_TEXT.notDivided);
     await page.screenshot({ path: test.info().outputPath('2-knife-inland.png') });
     await discard();
 
