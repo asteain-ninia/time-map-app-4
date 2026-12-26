@@ -444,6 +444,15 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   useEffect(() => {
     if (!shapeConfirmed) propertiesDirtyRef.current = false;
   }, [shapeConfirmed]);
+  /** 形を確定した後に捨てると失うもの（破棄の確認の本文。B774）。 */
+  const heldText = (): string =>
+    DRAFT_DISCARD_STRINGS.held(
+      add.session?.tool === ADD_TOOL_KIND.Point
+        ? DRAFT_DISCARD_STRINGS.heldPoint
+        : DRAFT_DISCARD_STRINGS.heldShape(add.session?.vertices.length ?? 0),
+      propertiesDirtyRef.current,
+      addDraft?.typedName() ?? '',
+    );
   /** いま捨てると失うものの文。確定したあとの形は頂点の数で言わない。 */
   const describeDraft = (): string => {
     if (shapeConfirmed) {
@@ -1342,7 +1351,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
       armed={armed}
       inputActive={mode !== EDIT_MODE.View}
       pendingDiscard={pendingDiscard}
-      shapeConfirmed={shapeConfirmed}
+      held={shapeConfirmed ? heldText() : undefined}
       onKeepDraft={() => {
         pendingDiscard?.keep?.();
         setPendingDiscard(null);
@@ -1430,8 +1439,8 @@ interface AddToolChromeProps {
   readonly armed: boolean;
   /** 捨ててよいかを聞いている最中の理由（聞いていなければ null。D1）。 */
   readonly pendingDiscard: PendingDiscard | null;
-  /** 形を確定した後か。確認の文で頂点の数を言わない。 */
-  readonly shapeConfirmed: boolean;
+  /** 形を確定した後に失うものの文。点を打っている間は無い。 */
+  readonly held: string | undefined;
   /**
    * **鍵が開いているか**（増分 5 の手直し A3）。捨てる前の確認が出ているあいだ、下書きは
    * まだ生きているので入力層も出したままでよいが、**鍵を閉じた**ときだけは外す ――
@@ -1527,7 +1536,8 @@ function AddToolChrome(props: AddToolChromeProps): JSX.Element | null {
         <DraftDiscardConfirm
           idPrefix="add-draft-discard"
           reason={pendingDiscard.reason}
-          vertexCount={props.shapeConfirmed ? 0 : (add.session?.vertices.length ?? 0)}
+          vertexCount={add.session?.vertices.length ?? 0}
+          held={props.held}
           onKeep={props.onKeepDraft}
           onDiscard={props.onDiscardDraft}
         />

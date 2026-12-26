@@ -95,7 +95,7 @@ export const SPLIT_REJECT = {
   DoesNotPierce: 'does-not-pierce',
   /** A resulting side has fewer than 3 vertices on its outer ring (FR-44). */
   TooFewVertices: 'too-few-vertices',
-  /** 閉じた線で分けた一方に、幅が 1 目盛り以上ある独立片がない（B724）。 */
+  /** 閉じた線（世界を一周する線も含む）で分けた一方に、幅が 1 目盛り以上ある独立片がない（B724）。 */
   TooThin: 'too-thin',
   /** The boolean op produced an invalid shape (自己交差・不正形状). */
   InvalidShape: 'invalid-shape',
@@ -1466,6 +1466,13 @@ const REASON_OF_WORLD_FAILURE = {
   [WORLD_SPLIT_FAILURE.Calculation]: SPLIT_REJECT.WorldCircling,
 } as const;
 
+/**
+ * 一周の輪郭を持つ面の片側に、幅が 1 目盛り以上ある土地があるか（B724）。下見用に 1 周で切る前の輪を見る。一周する外周を、
+ * 平らな枠や海岸線の幅で断らない。
+ */
+const sideHasWidth = (side: WorldArea): boolean =>
+  side.some(({ outer }) => outer.kind === WORLD_RING_KIND.Circling || ringHasOneCellWidth(developedRing(outer)));
+
 /** {@link checkSplittable} の、世界を一周する分断線の版。片は北側・南側の順。 */
 function checkSplitAroundWorld(leaf: LeafFeature, store: VertexStore, ring: CirclingRing): SplitCheckResult {
   const area = resolveWorldArea(leaf.shape, store);
@@ -1477,6 +1484,7 @@ function checkSplitAroundWorld(leaf: LeafFeature, store: VertexStore, ring: Circ
   }
   const divided = divideByCirclingLine(area, ring);
   if (!divided.ok) return rejection(REASON_OF_WORLD_FAILURE[divided.reason]);
+  if (!divided.pieces.every(sideHasWidth)) return rejection(SPLIT_REJECT.TooThin);
   const [north, south] = divided.pieces.map((world): SplitSide => ({ area: flatOneTurn(world, 0), world }));
   return { status: SPLIT_CHECK_STATUS.Splittable, pieces: [north!, south!], sideA: north!, sideB: south! };
 }
@@ -1498,12 +1506,8 @@ function checkCirclingSplit(leaf: LeafFeature, store: VertexStore, line: KnifeLi
   const isLeft = (p: WorldCoordinate): boolean => insideBlade(p, [[blade]], center) === leftIsInside;
   const divided = divideCirclingFace(area, { points, closed }, isLeft);
   if (!divided.ok) return rejection(REASON_OF_WORLD_FAILURE[divided.reason]);
-  // 下見用に 1 周で切る前の輪を見る。一周する外周を、平らな枠や海岸線の幅で断らない。
   // divideByLoop は穴あけも使うので、その共通処理には分割の幅の条件を入れない。
-  if (closed && divided.pieces.some((side) => !side.some(({ outer }) =>
-    outer.kind === WORLD_RING_KIND.Circling || ringHasOneCellWidth(developedRing(outer))))) {
-    return rejection(SPLIT_REJECT.TooThin);
-  }
+  if (closed && !divided.pieces.every(sideHasWidth)) return rejection(SPLIT_REJECT.TooThin);
   const sides = divided.pieces.map((world): SplitSide => ({ area: flatOneTurn(world, center), world }));
   return { status: SPLIT_CHECK_STATUS.Splittable, pieces: sides, sideA: sides[0]!, sideB: sides[1]! };
 }

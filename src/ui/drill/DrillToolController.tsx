@@ -905,7 +905,19 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
       {/* 確定できる形を捨てる前の確認（設計書 §D.4.1 の 3）。**器は追加の道具・分ける
           道具と共有の本物のモーダル**なので、この板が出ているあいだ地図の入力ブリッジは
           背面の覆いに遮られる（K-2 / 教訓 5.14）。 */}
-      <DraftGuardConfirm idPrefix="drill-draft-discard" guard={drillGuard} />
+      <DraftGuardConfirm
+        idPrefix="drill-draft-discard"
+        guard={drillGuard}
+        held={
+          drillHoldsProperties
+            ? DRAFT_DISCARD_STRINGS.held(
+                DRAFT_DISCARD_STRINGS.heldRegion(drill.region.length),
+                propertiesDirtyRef.current,
+                addDraft?.typedName() ?? '',
+              )
+            : undefined
+        }
+      />
 
       {drill.flow === DRILL_FLOW.ConflictPaused && (
         <p data-testid="drill-conflict-paused" role="status">

@@ -1173,10 +1173,21 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     targetName: knifeTargetName,
   });
 
+  // 線を確定した後（引き継ぐ面を選ぶ段から）に捨てると失うもの（破棄の確認の本文。B774）。
+  const held =
+    knife.state.phase === KNIFE_PHASE.ChoosingInheritor || knife.state.phase === KNIFE_PHASE.EnteringProperties
+      ? DRAFT_DISCARD_STRINGS.held(
+          DRAFT_DISCARD_STRINGS.heldCut(knife.state.line.points.length),
+          propertiesDirtyRef.current,
+          addDraft?.typedName() ?? '',
+        )
+      : undefined;
+
   return (
     <KnifeToolChrome
       knife={knife}
       guard={knifeGuard}
+      held={held}
       pieceAreas={pieceAreas}
       smallestIndex={smallestIndex}
       targetName={knifeTargetDisplayName}
@@ -1197,6 +1208,8 @@ interface KnifeToolChromeProps<S> {
   readonly knife: ReturnType<typeof useKnifeTool<S>>;
   /** 「捨てますか」の板（`shell/useDraftSwitchGuard`）。 */
   readonly guard: DraftSwitchGuard;
+  /** 線を確定した後に失うものの文。線を描いている間は無い。 */
+  readonly held: string | undefined;
   /** 継承先の板に出す片ごとの面積（V10 / N-09）。 */
   readonly pieceAreas: readonly string[] | undefined;
   /** 小さい方の枠を付ける片（FR-93）。板の面積と同じ数で決める。 */
@@ -1222,7 +1235,7 @@ interface KnifeToolChromeProps<S> {
 
 
 function KnifeToolChrome<S>(props: KnifeToolChromeProps<S>): JSX.Element | null {
-  const { knife, guard } = props;
+  const { knife, guard, held } = props;
 
   if (knife.flow === KNIFE_FLOW.Idle) return null;
 
@@ -1323,7 +1336,7 @@ function KnifeToolChrome<S>(props: KnifeToolChromeProps<S>): JSX.Element | null 
       {/* 確定できる分断線を捨てる前の確認（設計書 §D.4.1 の 3）。**器は追加の道具と
           共有の本物のモーダル**なので、この板が出ているあいだ地図の入力ブリッジは
           背面の覆いに遮られる（K-2 / 教訓 5.14）。 */}
-      <DraftGuardConfirm idPrefix="knife-draft-discard" guard={guard} />
+      <DraftGuardConfirm idPrefix="knife-draft-discard" guard={guard} held={held} />
 
       {knife.flow === KNIFE_FLOW.ConflictPaused && (
         <p data-testid="knife-conflict-paused" role="status">

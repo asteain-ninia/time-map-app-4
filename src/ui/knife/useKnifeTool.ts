@@ -344,26 +344,33 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
     [resolveFeature, onTargetSelected],
   );
 
-  const placeCutPointAction = useCallback((point: WorldCoordinate) => {
-    setState((s) => placeCutPoint(s, point));
+  /** 分断線を描き替える。線が変わったら、前の線を断った文を消す（変わらない操作では残す。教訓 5.12）。 */
+  const redrawLine = useCallback((next: (s: KnifeState) => KnifeState) => {
+    if (next(stateRef.current) !== stateRef.current) setMessage(null);
+    setState(next);
   }, []);
 
-  const clickInsideCircle = useCallback((point: WorldCoordinate, insideCircle: boolean) => {
-    setState((s) => clickInsideCircleTx(s, point, insideCircle));
-  }, []);
+  const placeCutPointAction = useCallback(
+    (point: WorldCoordinate) => redrawLine((s) => placeCutPoint(s, point)),
+    [redrawLine],
+  );
+
+  const clickInsideCircle = useCallback(
+    (point: WorldCoordinate, insideCircle: boolean) =>
+      redrawLine((s) => clickInsideCircleTx(s, point, insideCircle)),
+    [redrawLine],
+  );
 
   const circleCutLineAction = useCallback(() => {
     const circled = circleCutLine(state);
     if (circled === state || circled.phase !== KNIFE_PHASE.DrawingCut) return;
     const ring = circlingCut(circled.line);
     const problem = ring === null ? null : circlingProblem(ring);
-    setMessage(problem === null ? null : shapeRejectionMessage({ kind: problem }));
-    if (problem === null) setState(circled);
-  }, [state]);
+    if (problem === null) redrawLine(circleCutLine);
+    else setMessage(shapeRejectionMessage({ kind: problem }));
+  }, [state, redrawLine]);
 
-  const undoCutPoint = useCallback(() => {
-    setState((s) => undoLastCutPoint(s));
-  }, []);
+  const undoCutPoint = useCallback(() => redrawLine(undoLastCutPoint), [redrawLine]);
 
   // CONFIRM CUT trigger (教訓 5.7): re-run the SAME domain validation (教訓 5.26 確定
   // 前にも同じサービスで) and execute the split. On success advance to継承先選択 seeded

@@ -10,10 +10,10 @@ import { ADD_STRINGS, poleSideName } from '../add/strings';
 
 export const RING_EDIT_STRINGS = {
   /** Guide: pick the target face whose rings to edit (no face selected yet). */
-  guideSelectTarget: '穴または飛び地を追加する面をクリックして選択してください。',
+  guideSelectTarget: '穴・飛び地を追加する面をクリック',
   /** Guide while placing the new ring's vertices (add sub-mode, face chosen). */
   guideDrawRing:
-    '穴または飛び地の頂点をクリックして配置してください（面の内側なら穴、外側なら飛び地になります。3 点以上で確定できます）。',
+    '頂点をクリックして配置（面の内側なら穴、外側なら飛び地。3 点以上で確定できます）',
   /** 1〜2 点置いた後の案内。`n` は足りない数。「一周の輪郭」は隣の［一周の輪郭にする］のこと。1 行に収まる長さにする。 */
   guideDrawRingMore: (n: number): string => `あと ${String(n)} 点か一周の輪郭で確定できます`,
   /** 確定できる点数になった後の案内。角括弧の中は `confirmRing` と同じ名前。 */
@@ -24,11 +24,11 @@ export const RING_EDIT_STRINGS = {
   // 「領土リング」は内部語である。画面の第一表記は §H.1 のとおり「外周／穴／飛び地」で、
   // 消せるのは穴と飛び地だけなので、その 2 つを名指しする（増分 5 の手直し E2）。
   /** Guide: pick the face whose ring to delete (delete sub-mode, no face chosen yet). */
-  guideSelectDeleteTarget: '穴または飛び地を削除する面をクリックして選択してください。',
+  guideSelectDeleteTarget: '穴・飛び地を削除する面をクリック',
   /** Guide in the delete sub-mode: click inside a ring to remove it. */
   guideDeleteRing: '削除したい穴または飛び地の内側をクリックしてください。',
   /** 世界を一周する海岸線を持つ面での {@link guideDeleteRing}。海岸線の外側の海も削除できる。 */
-  guideDeleteRingOrSea: '削除したい穴・飛び地・海の内側をクリックしてください。',
+  guideDeleteRingOrSea: '削除する穴・飛び地・海の内側をクリック',
   /**
    * The target-selection click missed every face (教訓 5.12: 無反応にしない). The
    * production hit-test is 穴透過, so the 面 must be picked on its SOLID fill — a
@@ -42,10 +42,10 @@ export const RING_EDIT_STRINGS = {
   /** 頂点取り消し (FR-78)。語は設計書 §C.4 の［1 つ戻す］に揃える（増分 5 の手直し E2）。 */
   undoVertex: '1 つ戻す',
   /**
-   * Grid snap toggle (FR-78)。画面の第一表記は §H.1 のとおり「グリッド」
-   * （追加の道具の `ADD_STRINGS.gridSnapLabel` が同じ 2 文字を出している）。
+   * Grid snap toggle (FR-78)。同じオプションバーの右に、グリッドの表示を切り替える［グリッド］があるので、
+   * 吸着のほうだと分かる名前にする（B777）。
    */
-  gridSnap: 'グリッド',
+  gridSnap: 'グリッドに吸着',
   /**
    * Cancel the whole ring-edit operation。確定欄（176px）の語は **5 道具とも「キャンセル」**に
    * 揃える（増分 5 の手直し E2。`ui/add/strings.ts` の `ADD_STRINGS.cancel` が先例）。

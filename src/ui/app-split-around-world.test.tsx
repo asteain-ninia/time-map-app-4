@@ -151,6 +151,27 @@ it('経度が同じ 2 点は、［一周の輪郭にする］を押したとき�
   expect(app.has('knife-circle-world')).toBe(true);
 });
 
+it('断られた線の文は、一周させるか、極に点を置くか、1 つ戻すと消える', async () => {
+  const app = await begin(face('A', circle(20, N)));
+  const refuse = async (): Promise<void> => {
+    await app.click('knife-confirm-cut');
+    await waitFor(() => expect(app.has('knife-message')).toBe(true));
+  };
+  await tap(app, [[30, 10], [40, 50]]); // 面の中で終わる線
+  await refuse();
+  await app.click('knife-circle-world');
+  expect(app.has('knife-message')).toBe(false);
+  expect(guide(app)).toContain('北側と南側');
+  await app.click('knife-undo');
+  await tap(app, [[40, 50]]);
+  await refuse();
+  await tap(app, [[40, 95]]); // 地図の上の端の外
+  expect(app.has('knife-message')).toBe(false);
+  await refuse();
+  await app.click('knife-undo');
+  expect(app.has('knife-message')).toBe(false);
+});
+
 it('片側に土地が無ければ、理由を言って断り、記録を変えない', async () => {
   const app = await begin(face('A', circle(60, N)));
   const start = domainOf(app);

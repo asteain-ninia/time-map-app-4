@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
+import { ORIGIN_KIND } from '../domain/feature-origin';
 import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../domain/persistence/fixtures';
 import type { DomainProject } from '../domain/persistence/index';
 
@@ -53,8 +54,8 @@ function world(): DomainProject {
 }
 
 /** `selected` を選び、下の年の欄で 1200 年へ移ったところまで進める。 */
-async function openMovedTo1200(selected?: string): Promise<AppBench> {
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, world());
+async function openMovedTo1200(selected?: string, root = world()): Promise<AppBench> {
+  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, root);
   await app.moveTo(1150);
   await app.click('mode-view');
   if (selected !== undefined) await app.click(`feature-list-item-${selected}`);
@@ -98,6 +99,57 @@ describe('年を移った知らせ（B541）', () => {
     expect(result(app)).toBe(
       RAIL_STRINGS.movedTo('1600年') + APP_STRINGS.selectionAbsentAtYear('ジー', '1600年'),
     );
+  });
+
+  it('B778: 結合でできた地物と元の地物の名前が同じなら、どちらの地物が存在しないのかも言う', async () => {
+    const m = leafTile('m', 40, 30, 10, 10);
+    const base = world();
+    const root: DomainProject = {
+      ...base,
+      histories: [
+        ...base.histories,
+        history('m', [{ year: 1400, features: [withName(m.feature, 'ジー')], vertices: m.vertices }]),
+      ],
+      origins: [{ featureId: fid('m'), kind: ORIGIN_KIND.Merge, sources: [{ id: fid('g'), name: 'ジー' }] }],
+    };
+    const app = await openMovedTo1200('g', root);
+    await jumpByPalette(app, '1500');
+    expect(result(app)).toBe(
+      `${RAIL_STRINGS.movedTo('1500年')}選択中の結合前の「ジー」は1500年には存在しません（1400年に結合。選択状態は維持しています）。`,
+    );
+    await app.click('feature-list-item-m');
+    await jumpByPalette(app, '1300');
+    expect(result(app)).toBe(
+      `${RAIL_STRINGS.movedTo('1300年')}選択中の結合後の「ジー」は1300年には存在しません（1400年に結合。選択状態は維持しています）。`,
+    );
+    // 同じ名前の地物が無い年では、名前だけで分かる。
+    await jumpByPalette(app, '1050');
+    expect(result(app)).toBe(RAIL_STRINGS.movedTo('1050年') + APP_STRINGS.selectionAbsentAtYear('ジー', '1050年'));
+  });
+
+  it('B778: 結合でできた後、次の結合の元になった地物は、移動先に合うほうの結合を言う', async () => {
+    const m = leafTile('m', 40, 30, 10, 10);
+    const n = leafTile('n', 40, 30, 10, 10);
+    const base = world();
+    const root: DomainProject = {
+      ...base,
+      histories: [
+        ...base.histories,
+        history('m', [{ year: 1400, end: 1800, features: [withName(m.feature, 'ジー')], vertices: m.vertices }]),
+        history('n', [{ year: 1800, features: [withName(n.feature, 'ジー')], vertices: n.vertices }]),
+      ],
+      origins: [
+        { featureId: fid('m'), kind: ORIGIN_KIND.Merge, sources: [{ id: fid('g'), name: 'ジー' }] },
+        { featureId: fid('n'), kind: ORIGIN_KIND.Merge, sources: [{ id: fid('m'), name: 'ジー' }] },
+      ],
+    };
+    const app = await openMovedTo1200(undefined, root);
+    await jumpByPalette(app, '1500');
+    await app.click('feature-list-item-m');
+    await jumpByPalette(app, '1900');
+    expect(result(app)).toContain('選択中の結合前の「ジー」は1900年には存在しません（1800年に結合。');
+    await jumpByPalette(app, '1300');
+    expect(result(app)).toContain('選択中の結合後の「ジー」は1300年には存在しません（1400年に結合。');
   });
 
   it('右サイドバーの歴史の錨の行で移る', async () => {
