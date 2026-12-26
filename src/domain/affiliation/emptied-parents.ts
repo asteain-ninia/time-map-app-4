@@ -72,7 +72,7 @@ export interface EmptiedParentCut {
 /** 下位領域が居ない間だけ居なくなる上位領域 1 件の、押す前の予告。 */
 export interface EmptiedParentPlan {
   readonly featureId: FeatureId;
-  /** 確定の年に自動で消える上位領域か（false は、その上位領域で、後の年にだけ下位領域が居なくなるもの）。 */
+  /** 確定の年から存在しなくなるか（false は、確定の年には存在し、後の年にだけ存在しなくなるもの）。 */
   readonly emptiedAtStart: boolean;
   /** 居なくなる区間（確定の年から先。古い順で重ならない）。 */
   readonly lost: readonly TimeInterval[];

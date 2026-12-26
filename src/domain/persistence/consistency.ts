@@ -74,7 +74,7 @@ import { sameRecordedShape } from '../shape-record';
 import { ringCirclesWorld } from '../geo/long-edge';
 import { firstRingFlaw, grownFlaw, NO_FLAWS, ringCoordinates } from '../geometry/ring-flaws';
 import { idToString, stringTupleKey } from '../ids';
-import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
+import { getVertex, type Vertex, type VertexStore } from '../vertex';
 import { quantizedEqual } from '../geometry/index';
 import type { DomainProject, FeatureHistory } from './serialize';
 import { guestIdsOf, isOrphanHistory } from '../affiliation/own-series';
@@ -244,9 +244,18 @@ interface SnapshotScope {
  * NEVER the merged cross-history store, which would hide a feature A's dangling
  * `a0` behind a different history's vertex that happens to share the id `a0`.
  */
-function detectMissingVertices(scopes: readonly SnapshotScope[], atTime: TimePoint): Inconsistency[] {
+function detectMissingVertices(
+  scopes: readonly SnapshotScope[],
+  atTime: TimePoint,
+  shapeIds: readonly number[],
+  memo: SweepMemo | undefined,
+): Inconsistency[] {
   const out: Inconsistency[] = [];
-  for (const scope of scopes) {
+  for (const [i, scope] of scopes.entries()) {
+    const id = shapeIds[i];
+    // 異なる名前だけの錨も同じ正常な形番号に合流する。欠落した錨は毎回現在の名で報告する。
+    if (id !== undefined && memo?.cleanMissingScopes.has(id) === true) continue;
+    const before = out.length;
     for (const feature of scope.features) {
       const refs = referencedVertexIds(feature);
       const missing = refs.filter((vid) => !scope.vertices.byId.has(vid));
@@ -261,6 +270,7 @@ function detectMissingVertices(scopes: readonly SnapshotScope[], atTime: TimePoi
         });
       }
     }
+    if (id !== undefined && out.length === before) memo?.cleanMissingScopes.add(id);
   }
   return out;
 }
@@ -595,7 +605,7 @@ function terminalExclusionsFrom(
 // --- same-id vertex coordinate divergence across effective snapshots ---------
 //
 // The time-slice pass concatenates EVERY effective history's vertices into one store
-// (checkTimeSlice → createVertexStore), where same-id bodies collapse last-write-wins.
+// (checkTimeSlice → sliceVertexStore), where same-id bodies collapse last-write-wins.
 // A SHARED vertex (a boundary vertex two features in two histories both cite) must hold
 // ONE coordinate at a given time; if a move updated only one history's snapshot store the
 // other keeps the stale coordinate, and the concat would SILENTLY pick one — partially
@@ -606,7 +616,7 @@ function terminalExclusionsFrom(
 // 教訓5.30) is flagged once per offending id.
 
 function detectVertexDivergence(
-  perHistory: readonly { readonly featureId: FeatureId; readonly vertices: readonly Vertex[] }[],
+  perHistory: readonly SnapshotScope[],
   features: readonly Feature[],
   atTime: TimePoint,
 ): Inconsistency[] {
@@ -614,7 +624,7 @@ function detectVertexDivergence(
   const flagged = new Set<VertexId>();
   const out: Inconsistency[] = [];
   for (const { vertices } of perHistory) {
-    for (const v of vertices) {
+    for (const v of vertices.byId.values()) {
       const prior = firstSeen.get(v.id);
       if (prior === undefined) {
         firstSeen.set(v.id, v);
@@ -638,6 +648,23 @@ function detectVertexDivergence(
     }
   }
   return out;
+}
+
+/**
+ * 食い違いの有無は、連結前の各錨の全頂点と順序で決まる。番号列が一致する正常な断面だけ省く。
+ * 異常の断面は、その年の地物名と最初に食い違った順序で従来どおり行を組み立てる。
+ */
+function detectVertexDivergenceRemembered(
+  scopes: readonly SnapshotScope[],
+  features: readonly Feature[],
+  atTime: TimePoint,
+  sliceKey: string,
+  memo: SweepMemo | undefined,
+): Inconsistency[] {
+  if (memo?.cleanVertexSlices.has(sliceKey) === true) return [];
+  const rows = detectVertexDivergence(scopes, features, atTime);
+  if (rows.length === 0) memo?.cleanVertexSlices.add(sliceKey);
+  return rows;
 }
 
 // --- (g) inter-feature same-time spatial overlap ----------------------------
@@ -766,9 +793,9 @@ function detectDuplicateOwnerHistories(
 // 報告文には載るが、使い回すときは今の断面の地物から引き直すので古い名前は残らない。
 //
 // 使い回すのは幾何の「生の結果」(重なりの対・環階層の違反) だけで、
-// 報告 (Inconsistency) は毎回その断面の atTime と地物名で組み立て直す。安い検査は
-// 使い回さず毎回そのまま走らせるので、形以外に依存する検査 (断面ごとの欠落頂点や
-// 頂点座標の食い違い) が鍵の粗さに巻き込まれることはない。
+// 報告 (Inconsistency) は毎回その断面の atTime と地物名で組み立て直す。B227: 欠落頂点と
+// 頂点座標の食い違いも、鍵に含まれる入力だけで答えが決まるので正常だった場合だけ覚える。
+// 異常も他の検査も報告名・順を含め従来どおり作り直す。
 
 /**
  * 一つの時刻断面で「形」だけから決まる検査結果。ここから断面ごとに Inconsistency を
@@ -794,6 +821,10 @@ interface SweepMemo {
   readonly shapeIdOfKey: Map<string, number>;
   /** 断面の形の並び → 幾何の検査結果。 */
   readonly geometryOfSlice: Map<string, SliceGeometry>;
+  /** 同じ順序の形番号列で座標の食い違いが無かった断面だけを覚える。 */
+  readonly cleanVertexSlices: Set<string>;
+  /** 自分の頂点表だけで全参照が解決した錨の形番号。異常の行は覚えない。 */
+  readonly cleanMissingScopes: Set<number>;
   /** 最後に計算した断面の地物ごとの結果。次の断面はこれとの差だけを調べる (B137)。 */
   previous: SliceBasis | undefined;
   /** 末端地物の形の覚え。断面をまたいで同じ地物・同じ頂点なら解決し直さない。 */
@@ -805,6 +836,8 @@ function createSweepMemo(): SweepMemo {
     shapeIdOfEntry: new Map(),
     shapeIdOfKey: new Map(),
     geometryOfSlice: new Map(),
+    cleanVertexSlices: new Set(),
+    cleanMissingScopes: new Set(),
     previous: undefined,
     terminalCache: createTerminalShapeCache(),
   };
@@ -1101,15 +1134,14 @@ function computeSliceBasis(
  */
 function reuseOrComputeSliceGeometry(
   features: readonly Feature[],
-  vertices: VertexStore,
-  shapeIds: readonly number[],
+  vertices: () => VertexStore,
+  sliceKey: string,
   memo: SweepMemo | undefined,
 ): SliceGeometry {
-  if (memo === undefined) return computeSliceGeometry(features, vertices);
-  const sliceKey = shapeIds.join(',');
+  if (memo === undefined) return computeSliceGeometry(features, vertices());
   const known = memo.geometryOfSlice.get(sliceKey);
   if (known !== undefined) return known;
-  const basis = computeSliceBasis(features, vertices, memo.previous, memo.terminalCache);
+  const basis = computeSliceBasis(features, vertices(), memo.previous, memo.terminalCache);
   memo.previous = basis;
   memo.geometryOfSlice.set(sliceKey, basis.geometry);
   return basis.geometry;
@@ -1170,41 +1202,20 @@ function checkTimeSlice(
 ): Inconsistency[] {
   const slices = slicesAt(histories, atTime, calendar);
   const { entries, features } = slices.existing;
-  const allVertices: Vertex[] = [];
-  // Keep each effective history's vertices SEPARATE (as well as the concatenated list) so a
-  // same-id coordinate disagreement between two histories can be detected BEFORE the concat
-  // collapses it last-write-wins (shared-vertex move propagation bug).
-  const perHistory: { featureId: FeatureId; vertices: Vertex[] }[] = [];
-  // Per-SNAPSHOT scopes (features + their OWN store) for the FR-106(a) missing-vertex
-  // check, which must NOT resolve against the cross-history concatenation (vertex ids
-  // are namespaced per feature, so a same-id vertex from another history would mask a
-  // true dangling reference — FR-106(a) cross-history masking).
-  const scopes: SnapshotScope[] = [];
-  // この断面に効いている錨たちの「形の番号」を、履歴の並び順のまま並べたもの。並び順
-  // まで同じなら、連結した頂点表 (同じ id は後勝ち) も地物の並びもそっくり同じになる。
-  const shapeIds: number[] = [];
-  for (const entry of entries) {
-    const hVertices = [...entry.vertices.byId.values()];
-    for (const v of hVertices) allVertices.push(v);
-    perHistory.push({ featureId: entry.ownerId, vertices: hVertices });
-    scopes.push({ features: entry.features, vertices: entry.vertices });
-    if (memo !== undefined) shapeIds.push(shapeIdOf(entry, memo));
-  }
-  const vertices: VertexStore = createVertexStore(allVertices);
-
-  // 形が前に見た断面と同じなら、重い幾何の検査は走らせずに結果を使い回す。
-  // 報告はこの断面の atTime と地物名で組み立て直すので、改名だけが違う断面でも
-  // 古い名前や古い時刻が出ることはない。
-  const geometry = reuseOrComputeSliceGeometry(features, vertices, shapeIds, memo);
-
+  // 錨ごとの頂点表は分けたまま保持する。欠落は自分の表、食い違いは連結前の全表を調べる。
+  // 形番号は地物・参照・頂点の体・並びまで写している。同じ番号列なら連結後の表も同じなので、
+  // 幾何の控えが当たる断面では引数の頂点表を作る必要がない（B227）。
+  const shapeIds = memo === undefined ? [] : entries.map((entry) => shapeIdOf(entry, memo));
+  const sliceKey = shapeIds.join(',');
+  const geometry = reuseOrComputeSliceGeometry(features, () => sliceVertexStore(slices.existing), sliceKey, memo);
   return [
-    ...detectMissingVertices(scopes, atTime),
+    ...detectMissingVertices(entries, atTime, shapeIds, memo),
     ...detectTreeTopology(slices, atTime, everPresent),
     ...detectShapePreservation(slices, atTime),
     ...ringHierarchyInconsistenciesFrom(geometry.ringViolations, features, atTime),
     ...terminalExclusionsFrom(geometry.overlaps, features, atTime),
     ...anchorSpatialOverlapsFrom(geometry.overlaps, features, atTime),
-    ...detectVertexDivergence(perHistory, features, atTime),
+    ...detectVertexDivergenceRemembered(entries, features, atTime, sliceKey, memo),
   ];
 }
 
