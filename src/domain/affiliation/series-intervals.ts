@@ -226,21 +226,20 @@ export function mergeIntervals(intervals: readonly TimeInterval[], calendar: Cal
   return out;
 }
 
-/** 全部の系列のどこかで `featureId` が居る区間（どの系列に書かれた記録も数える。揃った記録では自分の系列だけ）。 */
+/** `featureId` の歴史の錨に、その地物が載っている区間。 */
 export function featurePresence(
   histories: readonly FeatureHistory[],
   featureId: FeatureId,
   calendar: Calendar,
 ): readonly TimeInterval[] {
+  const entries = histories.find((h) => h.featureId === featureId)?.series.entries ?? [];
   const intervals: TimeInterval[] = [];
-  for (const h of histories) {
-    h.series.entries.forEach((entry, i) => {
-      if (!entry.anchor.snapshot.features.some((f) => f.id === featureId)) return;
-      const end = effectiveEnd(h.series.entries, i, calendar);
-      if (end !== null && compare(entry.start, end, calendar) >= 0) return;
-      intervals.push({ start: entry.start, end });
-    });
-  }
+  entries.forEach((entry, i) => {
+    if (!entry.anchor.snapshot.features.some((f) => f.id === featureId)) return;
+    const end = effectiveEnd(entries, i, calendar);
+    if (end !== null && compare(entry.start, end, calendar) >= 0) return;
+    intervals.push({ start: entry.start, end });
+  });
   return mergeIntervals(intervals, calendar);
 }
 

@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { applyEditProposal } from './apply-proposal';
-import { findHistoryContaining } from './anchor-write';
+import { findHistoryIn } from './containing-history';
 import { applyAddProposal } from './apply-add-proposal';
 import { applyDrillProposal, applySplitProposal } from './apply-carve-proposal';
 import { applyMergeProposal } from './apply-merge-proposal';
@@ -198,33 +198,7 @@ describe('applySplitProposal', () => {
     expect(isValidSeries(newHistory.series, calendar)).toBe(true);
   });
 
-  // B58-4b: 継ぐ地物の形は自分の歴史の錨にだけ書く。上位領域の歴史の錨の中に下位領域が書かれた形（揃えていない形）は、
-  // 開くときに揃うので確定まで来ない。来たら置き場の違反として投げる（画面では「内部エラー」の断り）。
-  describe('継ぐ地物の形は自分の歴史の錨にだけ書く（B58-4b）', () => {
-    /**
-     * 集約地物 agg の歴史の錨の中に、子 child（自分の歴史を持たない）が書かれた形。開くときに揃うので画面には入らない
-     * 形だが、確定がほかの地物の歴史へ書かないことを確かめるために組む（計画の B58-4b の「単体で固定すること」）。
-     */
-    function childInsideAggregate(): DomainProject {
-      const child = squareLeaf('child', ['c0', 'c1', 'c2'], [0, 1, 2]);
-      const childWithParent = { ...child.feature, parentId: asFeatureId('agg') } as Feature;
-      const agg = createAggregateFeature(asFeatureId('agg'), createBasicAttributes('連邦', 0, 100), color);
-      const aggHistory: FeatureHistory = {
-        featureId: asFeatureId('agg'),
-        series: normalizeSeries(
-          [
-            createAnchorEntry(
-              createAnchor(asAnchorId('agg-anc'), createAnchorSnapshot([childWithParent, agg], createVertexStore(child.vertices))),
-              timePointYear(0),
-              null,
-            ),
-          ],
-          calendar,
-        ),
-      };
-      return { ...emptyProject(), histories: [aggHistory] };
-    }
-
+  describe('その年に居ない地物の分割・穴あけ', () => {
     function splitChildSnapshot(): SplitEditProposal {
       const child = squareLeaf('child', ['c0', 'c1', 'c2'], [0, 1, 2]);
       const newSide = squareLeaf('child-new', ['n0', 'n1', 'n2'], [10, 11, 12]);
@@ -254,20 +228,6 @@ describe('applySplitProposal', () => {
         touchedFeatureIds: [asFeatureId('child'), hole.feature.id],
       };
     }
-
-    it('分割: 継ぐ地物の記録がほかの地物の歴史の錨の中にしか無ければ、その歴史へは書かず、何も変えない', () => {
-      const root = childInsideAggregate();
-      expect(
-        applySplitProposal(root, createEditProposal(asFeatureId('child'), timePointYear(50), splitChildSnapshot()), calendar),
-      ).toBe(root);
-    });
-
-    it('穴あけ: 元の地物の記録がほかの地物の歴史の錨の中にしか無ければ、その歴史へは書かず、何も変えない', () => {
-      const root = childInsideAggregate();
-      expect(
-        applyDrillProposal(root, createEditProposal(asFeatureId('child'), timePointYear(50), drillChildSnapshot()), calendar),
-      ).toBe(root);
-    });
 
     // 確定の口は時刻の関門より前に試しの確定を作るので、その年に居ない地物の提案でも投げない（関門が「その年には
     // 居ない」と断る。`ui/consistency-binding.test.tsx` の時刻の断りの単体）。何も書かずにそのまま返す。
@@ -1169,7 +1129,7 @@ describe('applyEditProposal — 保存した属性を前へ引き継ぐ（A1 / �
     name: string,
   ): DomainProject {
     const at = timePointYear(year);
-    const found = findHistoryContaining(root, featureId, at, calendar)!;
+    const found = findHistoryIn(root.histories, featureId)!;
     const res = resolveAt(found.history.series, at, calendar);
     if (res.kind !== 'present') throw new Error('居ない');
     const f = res.entry.anchor.snapshot.features.find((x) => x.id === featureId)!;
@@ -1185,7 +1145,7 @@ describe('applyEditProposal — 保存した属性を前へ引き継ぐ（A1 / �
     featureId: ReturnType<typeof asFeatureId>,
     year: number,
   ): string | undefined {
-    const found = findHistoryContaining(root, featureId, timePointYear(year), calendar);
+    const found = findHistoryIn(root.histories, featureId);
     if (found === undefined) return undefined;
     const res = resolveAt(found.history.series, timePointYear(year), calendar);
     if (res.kind !== 'present') return undefined;

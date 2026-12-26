@@ -27,6 +27,7 @@ import {
   createLeafFeature,
   isDirectDomainLeaf,
   withLeafShape,
+  type Feature,
   type LeafFeature,
 } from '../domain/feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids';
@@ -781,23 +782,23 @@ describe('B368 — 経路 3〜9: アプリが出し入れする頂点（3〜7）
     });
   }
 
-  it('経路 6 直轄領が上位領域の錨に載る: 1000 年の削りで不要になった頂点を、0 年と 2000 年の両方の錨から落とす', () => {
+  it('経路 6 上位領域と直轄領が 2000 年にも錨を持つ: 1000 年の削りで不要になった頂点を、直轄領の 0 年と 2000 年の両方の錨から落とす', () => {
     const D = face('D', [['a', 10, 0], ['d1', 20, 0], ['d2', 20, 10], ['b', 10, 10], ['m', 10, 5]], 'P');
     const K = face('K', [['k0', 0, 0], ['a', 10, 0], ['b', 10, 10], ['k3', 0, 10]], 'P');
     const X = face('X', [['x0', 8, 4], ['m', 10, 5], ['x2', 8, 6]]);
     const parent = createAggregateFeature(asFeatureId('P'), createBasicAttributes('P', 0, 9999), COLOR);
     const dd = { ...D.feature, directDomain: true as const };
-    const parentHistory: FeatureHistory = {
-      featureId: parent.id,
+    const both = (feature: Feature, vertices: readonly Vertex[]): FeatureHistory => ({
+      featureId: feature.id,
       series: { entries: [0, 2000].map((year) => createAnchorEntry(
-        createAnchor(asAnchorId(`anc-P-${String(year)}`), { features: [parent, dd], vertices: createVertexStore(D.vertices) }),
+        createAnchor(asAnchorId(`anc-${feature.id}-${String(year)}`), { features: [feature], vertices: createVertexStore(vertices) }),
         Y(year), year === 0 ? Y(2000) : null,
       )) },
-    };
-    const s = new Session([parentHistory, history([[0, K]])]);
+    });
+    const s = new Session([both(parent, []), both(dd, D.vertices), history([[0, K]])]);
     const before = { ...s.root, histories: [...s.root.histories, history([[1000, X]])] };
     s.root = dropReleasedDirectDomainVertices(before, s.root, X.feature.id, K.feature.id, Y(1000), calendar);
-    expect(s.starts('P')).toEqual([0, 2000]);
+    expect(s.starts('D')).toEqual([0, 2000]);
     for (const year of [0, 1000, 2000]) expect(s.idAt(year, 'D', 10, 5)).toBeUndefined();
     expect(s.seams()).toEqual([]);
     expect(s.overlaps()).toEqual([]);

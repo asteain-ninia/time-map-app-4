@@ -2845,8 +2845,9 @@ describe('形を変える確定の関門（FR-32。自己交差と長さ 0 の�
       root: {
         ...emptyProject(),
         histories: [
+          historyOf([country], []),
           historyOf(
-            [country, state],
+            [state],
             [body('a', 0, 0), body('c', 10, 0), body('d', 10, 10), body('e', 0, 10), body('s', 2, 5)],
           ),
           historyOf([neighbour], [body('s', 2, 5), body('n1', -5, 4), body('n2', -5, 6)]),

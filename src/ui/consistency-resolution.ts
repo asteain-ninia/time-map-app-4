@@ -5,7 +5,8 @@ import { effectiveEnd, resolveAt, withEntrySnapshot } from '../domain/anchor-ser
 import { finishProcessSteps, type Conflict, type Resolution, type ResolutionRow } from '../domain/consistency/index';
 import { asRingId, asVertexId, type FeatureId, type RingId, type VertexId } from '../domain/ids';
 import type { FeatureHistory } from '../domain/persistence/index';
-import { findHistoryContaining, reshapeInOwnHistory } from '../domain/editing/anchor-write';
+import { reshapeInOwnHistory } from '../domain/editing/anchor-write';
+import { findHistoryIn } from '../domain/editing/containing-history';
 import { LaterBodies } from '../domain/editing/later-bodies';
 import { followCitedVerticesAt, pairsPartingLater } from '../domain/editing/vertex-track-follow';
 import { applyWeldSnap } from '../domain/editing/vertex-remap-snap';
@@ -185,7 +186,7 @@ function sourceForGapRetrim(
   const raw = featureByIdAt(original, time, adjustFeatureId);
   if (adjust?.kind !== 'leaf' || priority?.kind !== 'leaf' || raw?.kind !== 'leaf') return undefined;
   const priorityIds = new Set(referencedVertexIds(priority));
-  const rawSeries = findHistoryContaining(original, adjustFeatureId, time, calendar)?.history.series;
+  const rawSeries = findHistoryIn(original.histories, adjustFeatureId)?.history.series;
   if (rawSeries === undefined) return undefined;
   const sourceAt = resolveAt(rawSeries, time, calendar);
   if (sourceAt.kind !== 'present') return undefined;
@@ -454,8 +455,8 @@ export function applyResolutionAt(
 
     const trimmed: LeafFeature = withLeafShape(adjust, built.shape);
     // 削る面の自分の歴史の、その年の錨だけを書き換える（分割・穴あけの続く側と同じ 1 本。錨が既にその年に始まって
-    // いればその錨を、無ければその年に錨を挿す。前の年の形は変えない。FR-55）。その年に自分の歴史の錨へ載っていない
-    // （記録がほかの地物の歴史の錨の中にある揃っていない記録）なら、削らずに断る（B58-5）。
+    // いればその錨を、無ければその年に錨を挿す。前の年の形は変えない。FR-55）。その年に面が居なければ、
+    // 削らずに断る。
     const histories = reshapeInOwnHistory(state.histories, adjustId, time, withShapeOf(trimmed), built.vertices, calendar);
     if (histories === undefined) return undefined;
     // 根の全部の欄を広げて残す（`uiSettings` を落とすと、読み込んだ配色が消える。FR-109/110）。
@@ -626,8 +627,8 @@ function ownRunAt(
   time: TimePoint,
   stop: TimePoint | null,
 ): { readonly index: number; readonly until: TimePoint | null } | undefined {
-  const found = findHistoryContaining(state, adjustId, time, calendar);
-  if (found === undefined || found.history.featureId !== adjustId) return undefined;
+  const found = findHistoryIn(state.histories, adjustId);
+  if (found === undefined) return undefined;
   const entries = found.history.series.entries;
   const index = entries.findIndex((entry, i) => {
     const end = effectiveEnd(entries, i, calendar);
@@ -1865,7 +1866,7 @@ function withAnchorsInside(
   // 切れ目も錨も年の数だけある（後の年に歴史の錨が多い面）ので、錨の年は歴史ごとに 1 度だけ数へ直す。
   const startKeys = new Map<FeatureHistory, readonly number[]>();
   for (const time of times) {
-    const found = findHistoryContaining(state, adjustId, time, calendar);
+    const found = findHistoryIn(state.histories, adjustId);
     if (found === undefined) continue;
     const stop = stopAt(found.history.featureId, time);
     const from = keyOf(time);
@@ -1922,7 +1923,7 @@ function earlierStop(a: TimePoint | null, b: TimePoint | null): TimePoint | null
 function splitAtStops(state: DomainRoot, adjustId: FeatureId, times: readonly TimePoint[], stopOf: StopOf): DomainRoot {
   let work = state;
   for (const time of times) {
-    const found = findHistoryContaining(work, adjustId, time, calendar);
+    const found = findHistoryIn(work.histories, adjustId);
     if (found === undefined) continue;
     const end = stopOf(found.history.featureId, time);
     if (end === null) continue;

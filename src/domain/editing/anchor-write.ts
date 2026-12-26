@@ -18,12 +18,12 @@ import {
 import { compare as compareTime } from '../time/normalized';
 import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
-import { idToString, type FeatureId, type VertexId } from '../ids';
+import type { FeatureId, VertexId } from '../ids';
 import { pruneVertexStore, referencedVertexIds, type Feature } from '../feature';
 import { createVertexStore, type Vertex, type VertexStore } from '../vertex';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { deriveAnchorId } from '../anchor-id';
-import { findHistoryContainingIn, snapshotAtTimeContains } from './containing-history';
+import { findHistoryIn, recordInSeriesAt } from './containing-history';
 
 // --- snapshot → anchor helpers ----------------------------------------------
 
@@ -54,35 +54,6 @@ export function singleAnchorSeries(anchor: Anchor, anchorTime: TimePoint, end: T
   return { entries: [createAnchorEntry(anchor, anchorTime, end)] };
 }
 
-/**
- * `featureId` の歴史のうち、`anchorTime` に効いている錨がその地物を載せているものを引く（確定が書く先）。記録の置き場は
- * 自分の歴史の錨の 1 通り（B58。開くときに揃い、どの確定もほかの地物の歴史の錨へ書かない）なので、見るのは
- * `featureId` を持ち主とする歴史だけ。
- *
- * TIME-CORRECTNESS (Codex U44 true-positive, duplicate-owner histories): the lookup
- * MUST return the history that actually carries the feature AT `anchorTime`, not merely
- * the first history keyed by the id. If a project (corrupt / hand-edited / legacy file)
- * holds two histories for the same featureId over DISJOINT periods, an edit at the later
- * period must land in the later history — never blindly in the first (earlier) one. So:
- *   1. Prefer an own-keyed history that is EFFECTIVE-CONTAINING at the time (common case:
- *      a single owner history that spans the edit time → returned immediately).
- *   2. Otherwise scan the other own-keyed histories (duplicate owners) for one whose
- *      effective snapshot contains the feature at the time.
- *   3. Only if none is effective-containing fall back to the first own-keyed history (so
- *      an edit at a time the feature is absent everywhere still has a defined target — the
- *      orchestrator's checkTime gate normally rejects this, and applyPastEdit then inserts
- *      a fresh anchor in that owner's series rather than throwing).
- * Returns the first match within each tier. Pure.
- */
-export function findHistoryContaining(
-  root: DomainProject,
-  featureId: FeatureId,
-  anchorTime: TimePoint,
-  calendar: Calendar,
-): { readonly index: number; readonly history: FeatureHistory } | undefined {
-  return findHistoryContainingIn(root.histories, featureId, anchorTime, calendar);
-}
-
 export function withHistories(
   root: DomainProject,
   histories: readonly FeatureHistory[],
@@ -108,7 +79,7 @@ export function withHistories(
  *   （`ui/consistency-binding.ts` の `checkTimeOverExisting`）より前に試しの確定を作るので、その年に居ない地物を
  *   分ける提案もここへ来る。ここで投げると、関門の「その年には居ない」の断りが「内部エラー」の断りに変わる。
  *   居ない地物の形を作って足す枝は持たない（試しの確定は関門が捨て、確定まで進まない）。
- * - 書く先は {@link findHistoryContainingIn} が引く `featureId` 自身の歴史だけ。ファイルを開くときに記録は自分の歴史の
+ * - 書く先は {@link findHistoryIn} が引く `featureId` 自身の歴史だけ。ファイルを開くときに記録は自分の歴史の
  *   錨へ揃い、どの確定もほかの地物の歴史の錨へ書かない（`ui/own-series-after-commits.property.test.tsx`）。
  */
 export function reshapeInOwnHistory(
@@ -119,19 +90,15 @@ export function reshapeInOwnHistory(
   pool: readonly Vertex[],
   calendar: Calendar,
 ): FeatureHistory[] | undefined {
-  const found = findHistoryContainingIn(histories, featureId, at, calendar);
-  if (found === undefined || !snapshotAtTimeContains(found.history, featureId, at, calendar)) return undefined;
+  const found = findHistoryIn(histories, featureId);
+  const before = found === undefined ? undefined : recordInSeriesAt(found.history.series, featureId, at, calendar)?.feature;
+  if (found === undefined || before === undefined) return undefined;
   const series = applyPastEdit(
     found.history.series,
     at,
     (effective) => {
       // その年に効いている錨の写しから、形を変える地物だけを差し替える。写しは 1 つの単位で置き換える（FR-59）。
-      const base = effective.kind === 'present' ? effective.entry.anchor.snapshot : undefined;
-      const before = base?.features.find((f) => f.id === featureId);
-      if (base === undefined || before === undefined) {
-        // 上で、この歴史が `at` にこの地物を載せていることを確かめてある。
-        throw new Error(`U44: ${idToString(featureId)} vanished from its own history at the edit time`);
-      }
+      const base = snapshotOrEmpty(effective);
       const after = reshape(before);
       const features = base.features.map((f) => (f.id === featureId ? after : f));
       // 書いた写しの地物が引く頂点だけを残す。`pool` は確定の頂点の全部で、新しくできた地物だけが引く頂点も入って
@@ -192,7 +159,7 @@ export function rewriteFeatureSnapshotAtTime(
   anchorTime: TimePoint,
   calendar: Calendar,
 ): readonly FeatureHistory[] {
-  const found = findHistoryContainingIn(histories, featureId, anchorTime, calendar);
+  const found = findHistoryIn(histories, featureId);
   if (found === undefined) return histories;
   const { index, history } = found;
   const updatedSeries = applyPastEdit(

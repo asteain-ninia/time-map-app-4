@@ -1,10 +1,4 @@
-/**
- * ほかの系列の錨に居る子を「最上位になる子」に数える補い（B245）と、その周辺の
- * 終了の知らせの境界を固定する。
- *
- * 材料はどれも、子の記録の置き場だけを変えた形で存続期間を編集するもの。
- * 数える子・数えない子を、記録の置き場と編集の後の所属で見分ける。
- */
+/** 上位領域を終わらせる・記録を消すときに、「最上位になる子」・一緒に終わる集約地物・戻り方をどう数えるか。 */
 import { describe, expect, it } from 'vitest';
 
 import { deleteAnchor, resolveAt, type AnchorSeries } from '../anchor-series';
@@ -55,67 +49,7 @@ function featureAt(histories: readonly FeatureHistory[], id: string, year: numbe
   return existingSliceAt(histories, y(year), calendar).features.find((f) => f.id === fid(id));
 }
 
-describe('editFeatureInterval — ほかの系列に居る子の数え方（B245 の補い）', () => {
-  it('入れ物の錨に客の子だけが載る年があっても、その子は最上位になる数に入る', () => {
-    // F の錨は 1000 年に F と Q、2000 年に E（P の子）だけが載る。E の記録は
-    // 2000 年の錨にしか無いので、P を 3500 年で終わらせると E は最上位になる。
-    const e = leafTile('E', 0, 0, 10, 10, 'P');
-    const c = leafTile('C', 20, 0, 10, 10, 'P');
-    const q = leafTile('Q', 40, 0, 10, 10, 'F');
-    const before: readonly FeatureHistory[] = [
-      hist('F', [
-        entryOf('F', 1000, [aggregate('F'), q.feature], q.vertices),
-        entryOf('F', 2000, [e.feature], e.vertices),
-      ]),
-      hist('P', [entryOf('P', 1000, [aggregate('P', 'F')], [])]),
-      hist('C', [entryOf('C', 1000, [c.feature], c.vertices)]),
-    ];
-    const result = endP(before);
-    expect(promotedIds(result)).toEqual(['C', 'E']);
-    expect(featureAt(result.histories, 'E', 3600)?.parentId).toBe(fid('P'));
-  });
-
-  it('持ち主の載らない系列にだけ P を指す記録がある子は、別の系列で Q の子でも数えない', () => {
-    // E が P を指す記録は、持ち主 F の載らない系列の錨にだけある。E の実在する
-    // 記録は G の錨で Q を指すものなので、P を終わらせても E は最上位にならない。
-    const eP = leafTile('E', 0, 0, 10, 10, 'P');
-    const eQ = leafTile('E', 0, 0, 10, 10, 'Q');
-    const c = leafTile('C', 20, 0, 10, 10, 'P');
-    const r = leafTile('R', 40, 0, 10, 10, 'G');
-    const s = leafTile('S', 60, 0, 10, 10, 'Q');
-    const before: readonly FeatureHistory[] = [
-      hist('F', [entryOf('F', 1000, [eP.feature], eP.vertices)]),
-      hist('G', [entryOf('G', 1000, [aggregate('G'), eQ.feature, r.feature], [...eQ.vertices, ...r.vertices])]),
-      hist('Q', [entryOf('Q', 1000, [aggregate('Q', 'G')], [])]),
-      hist('S', [entryOf('S', 1000, [s.feature], s.vertices)]),
-      hist('P', [entryOf('P', 1000, [aggregate('P')], [])]),
-      hist('C', [entryOf('C', 1000, [c.feature], c.vertices)]),
-    ];
-    const result = endP(before);
-    expect(promotedIds(result)).toEqual(['C']);
-  });
-
-  it('P の錨に居た子でも、自分の記録が Q を指していれば最上位になる数に入れない', () => {
-    // E の記録は P の錨（P を指す）と自分の系列（Q を指す）の両方にある。
-    // P を終わらせた後も E は Q の下に居るので、最上位になる子ではない。
-    const eP = leafTile('E', 0, 0, 10, 10, 'P');
-    const eQ = leafTile('E', 0, 0, 10, 10, 'Q');
-    const c = leafTile('C', 20, 0, 10, 10, 'P');
-    const s = leafTile('S', 40, 0, 10, 10, 'Q');
-    const before: readonly FeatureHistory[] = [
-      hist('P', [entryOf('P', 1000, [aggregate('P'), eP.feature], eP.vertices)]),
-      hist('E', [entryOf('E', 1000, [eQ.feature], eQ.vertices)]),
-      hist('Q', [entryOf('Q', 1000, [aggregate('Q')], [])]),
-      hist('S', [entryOf('S', 1000, [s.feature], s.vertices)]),
-      hist('C', [entryOf('C', 1000, [c.feature], c.vertices)]),
-    ];
-    const result = endP(before);
-    expect(promotedIds(result)).toEqual(['C']);
-    expect(featureAt(result.histories, 'E', 3600)?.parentId).toBe(fid('Q'));
-  });
-});
-
-describe('editFeatureInterval — 終了の知らせの境界', () => {
+describe('editFeatureInterval — 終了の知らせの数え方', () => {
   it('集約地物の記録を丸ごと消すと、その直轄領の記録も解散の年より前は落ちる', () => {
     // P の記録は 1000 年の集約地物と 2000 年の中身の無い錨。1000 年の錨を
     // 消すと P の歴史ごと落ち、その直轄領 DD の記録も解散の年より前は一緒に落ちる。

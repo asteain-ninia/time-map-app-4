@@ -12,6 +12,7 @@ import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry, normalizeSeries, resolveAt } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
+import { eachInOwnSeries } from '../deletion/fixtures';
 import {
   createAggregateFeature,
   createLeafFeature,
@@ -75,8 +76,9 @@ function history(id: string, features: readonly Feature[], vertices: readonly Ve
   };
 }
 
+/** `histories` は上位領域の錨へ下位領域を並べて書いてよい。下位領域ごとの歴史へ分けて組む。 */
 const project = (histories: FeatureHistory[]): DomainProject => ({
-  histories,
+  histories: eachInOwnSeries(histories, CAL),
   settings: DEFAULT_SETTINGS,
   baseMap: DEFAULT_BASEMAP,
 });
@@ -194,16 +196,15 @@ describe('分ける — 形の変わらない隣には錨を増やさない（B1
     expect(checkConsistency(after, CAL).inconsistencies).toEqual([]);
   });
 
-  it('隣を子に持つ集約地物の履歴（錨の中身に子が入る）も同じ値のまま', () => {
-    // G は B を子に持ち、G の錨の中身は [G, B]。
+  it('隣が集約地物の子でも、隣と集約地物の履歴は同じ値のまま', () => {
     const gId = asFeatureId('G');
     const bChild = leaf('B', ['s1', 'b1', 'b2', 's2'], gId);
     const g = createAggregateFeature(gId, createBasicAttributes('G国', 0, 3000), COLOR);
     const root = project([history('A', [A], A_V), history('G', [g, bChild], B_V)]);
     const { after } = splitAt(root, 'A', 1500, CORNER_CUT);
     expect(historyOf(after, 'G')).toBe(historyOf(root, 'G'));
-    // 材料は上位領域の歴史の錨の中に下位領域を書いた形（この題の形）なので、置き場の検出（B58）は数えない。
-    expect(checkConsistency(after, CAL).inconsistencies.filter((i) => i.kind !== INCONSISTENCY.RecordOutsideOwnSeries)).toEqual([]);
+    expect(historyOf(after, 'B')).toBe(historyOf(root, 'B'));
+    expect(checkConsistency(after, CAL).inconsistencies).toEqual([]);
   });
 });
 
@@ -228,15 +229,15 @@ describe('結ぶ — 形の変わらない隣には錨を増やさない（B136�
     expect(checkConsistency(after, CAL).inconsistencies).toEqual([]);
   });
 
-  it('隣を子に持つ集約地物の履歴も同じ値のまま', () => {
+  it('隣が集約地物の子でも、隣と集約地物の履歴は同じ値のまま', () => {
     const gId = asFeatureId('G');
     const cChild = leaf('C', ['a3', 's2', 'c2', 'c3'], gId);
     const g = createAggregateFeature(gId, createBasicAttributes('G国', 0, 3000), COLOR);
     const root = project([history('A', [A2], A2_V), history('B', [B2], B2_V), history('G', [g, cChild], C_V)]);
     const { after } = mergeAt(root, ['A', 'B'], 1500);
     expect(historyOf(after, 'G')).toBe(historyOf(root, 'G'));
-    // 材料は上位領域の歴史の錨の中に下位領域を書いた形（この題の形）なので、置き場の検出（B58）は数えない。
-    expect(checkConsistency(after, CAL).inconsistencies.filter((i) => i.kind !== INCONSISTENCY.RecordOutsideOwnSeries)).toEqual([]);
+    expect(historyOf(after, 'C')).toBe(historyOf(root, 'C'));
+    expect(checkConsistency(after, CAL).inconsistencies).toEqual([]);
   });
 });
 
