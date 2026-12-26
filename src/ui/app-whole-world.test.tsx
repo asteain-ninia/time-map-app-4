@@ -1,6 +1,6 @@
 // 世界の全部を土地に持つ面（B660）を、App の画面から作って編集する。結合・元に戻す・保存と開き直し・選択・［穴・飛び地］・
 // ［ほかの錨から項目を写す］を通し、確定のたびに不整合の検査を見る。
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 
@@ -196,6 +196,28 @@ describe('［穴・飛び地］', () => {
     const start = domainOf(app);
     await deleteRingAt(app, [0, -60]);
     expect(shapesAt(app)).toEqual([]);
+    await expectKept(app, start);
+  });
+});
+
+describe('［分割］', () => {
+  it.each([
+    ['世界の全部を、閉じた線', [], [[-20, 0], [20, 0], [20, 30], [-20, 30]], true, ['土地4', '土地north0 穴4']],
+    ['海の岸から岸への線', [SEA], [[30, 10], [40, -40], [50, 10]], false, ['土地3', '土地north0 穴7']],
+  ] as const)('%sで分けられる', async (_, seas, line, close, expected) => {
+    const app = await open(project([oneYear(face('A', WHOLE, [...seas]))]));
+    const start = domainOf(app);
+    await app.click('tool-edit.knife');
+    for (const [lon, lat] of [[0, -60], ...line] as const) await app.tap('knife-input-layer', lon, lat);
+    if (close) await app.tap('knife-input-layer', line[0][0], line[0][1]);
+    await app.click('knife-confirm-cut');
+    await screen.findByTestId('knife-confirm-inheritor');
+    await app.click('knife-confirm-inheritor');
+    await screen.findByTestId('add-name');
+    act(() => { fireEvent.change(screen.getByTestId('add-name'), { target: { value: '新しい国' } }); });
+    await app.click('add-save');
+    await waitFor(() => expect(app.has('add-name')).toBe(false));
+    expect(shapesAt(app).sort()).toEqual([...expected].sort());
     await expectKept(app, start);
   });
 });

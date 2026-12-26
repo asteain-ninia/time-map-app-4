@@ -110,18 +110,27 @@ describe('斜めの海岸線に沿う、閉じた分断線（B660）', () => {
 describe('世界の全部の面の分割（B660）', () => {
   const WHOLE: RingSpec = { at: [], side: N };
   const LAKE = box(100, 0, 140, 30);
-  const reasonOf = (a: Face, points: readonly LonLat[], closed: boolean) => {
-    const check = checkSplittable(a.feature, createVertexStore(a.vertices), lineOf(points, closed));
-    return check.status === SPLIT_CHECK_STATUS.Splittable ? 'splittable' : check.reason;
-  };
+  /** 片ごとの、外周と穴の頂点の数。 */
+  const countsAt = (root: DomainRoot): string[] => piecesAt(root, 'A').map((id) =>
+    (featureByIdAt(root, Y(1000), F(id)) as LeafFeature).shape.rings.map((r) => `${r.kind}${String(r.vertexIds.length)}`).sort().join(' '));
 
   it.each([
-    ['閉じた線', [], [[-20, 0], [20, 0], [20, 30], [-20, 30]], true],
-    ['海を囲む線', [LAKE], [[90, -10], [150, -10], [150, 40], [90, 40]], true],
-    ['海の岸にかかる線', [LAKE], [[90, -10], [110, -10], [110, 10], [90, 10]], true],
-    ['海の岸から岸への開いた線', [LAKE], [[105, 5], [120, -30], [135, 5]], false],
-  ] as const)('%sは、残る片に外周が無いので断る', (_, holes, line, closed) => {
-    expect(reasonOf(face('A', WHOLE, [...holes]), line, closed)).toBe(SPLIT_REJECT.WorldCircling);
+    ['閉じた線', [], [[-20, 0], [20, 0], [20, 30], [-20, 30]], true, ['territory4', 'hole4 territory0']],
+    ['経度 180 度をまたぐ閉じた線', [], [[170, 0], [190, 0], [190, 30], [170, 30]], true, ['territory4', 'hole4 territory0']],
+    ['海を囲む線', [LAKE], [[90, -10], [150, -10], [150, 40], [90, 40]], true, ['hole4 territory4', 'hole4 territory0']],
+    ['海の岸にかかる線', [LAKE], [[90, -10], [110, -10], [110, 10], [90, 10]], true, ['territory6', 'hole8 territory0']],
+    ['海から離れた閉じた線', [LAKE], [[-20, 0], [20, 0], [20, 30], [-20, 30]], true, ['territory4', 'hole4 hole4 territory0']],
+    ['海の岸から岸への開いた線', [LAKE], [[105, 5], [120, -30], [135, 5]], false, ['territory3', 'hole7 territory0']],
+  ] as const)('%sで分けられる', (_, seas, line, closed, expected) => {
+    const before = project([oneYear(face('A', WHOLE, [...seas]))]);
+    for (const inherit of [0, 1]) {
+      const root = split(before, 'A', line, { closed, inherit });
+      expectSound(root, before, 'A');
+      expect(countsAt(root).sort()).toEqual([...expected].sort());
+      // 点の無い外周を引き継いだ元の面は、外周の番号も変わらない。
+      const kept = (featureByIdAt(root, Y(1000), F('A')) as LeafFeature).shape.rings.find((r) => r.vertexIds.length === 0);
+      expect(kept === undefined || kept.id === 'r-A').toBe(true);
+    }
   });
 
   it('世界を一周する帯を囲む線では、分けられる', () => {
@@ -273,6 +282,18 @@ describe('世界を一周する輪郭を持つ面で、［分断線を確定］�
 
   it('案内のとおり、描き始めた側の外まで戻る線なら、輪郭が 2 つある面も分けられる', () => {
     expect(refusal(face('A', ...BAND), [[10, 30], [10, 70], [40, 70], [40, 30]], false)).toBeNull();
+  });
+
+  it('世界の全部の面には外が無いので、線を閉じて囲む案内をする。案内のとおりにすると分けられる', () => {
+    const LAKE = box(100, 0, 140, 30);
+    for (const seas of [[], [LAKE]]) {
+      const target = face('A', { at: [], side: N }, seas);
+      const line: readonly LonLat[] = [[-20, 0], [20, 0], [20, 30]];
+      const text = refusal(target, line, false);
+      expect(text).toContain('分断線を閉じて');
+      expect(text).not.toContain('面の外');
+      expect(refusal(target, line, true)).toBeNull();
+    }
   });
 
   it('幅がちょうど 180 度の閉じた線は、途中に頂点を配置するように言う', () => {

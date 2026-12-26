@@ -6,7 +6,7 @@
 import { FEATURE_KIND, type Feature } from '../feature';
 import { closingEdgeCirclesWorld, hasLongEdge } from '../geo/long-edge';
 import { LONGITUDE_PERIOD, unwrapRing } from '../geo/seam';
-import { shapeCirclesWorld } from '../ring';
+import { isWholeWorldOutline, shapeCirclesWorld } from '../ring';
 import { KNIFE_LINE_KIND, type KnifeLine } from './knife-line';
 import { CIRCLING_SPLIT_TEXT } from './messages';
 import { SPLIT_CHECK_STATUS, SPLIT_REJECT, type SplitCheckResult } from './split-geometry';
@@ -32,6 +32,7 @@ export function splitRefusalText(target: Feature, line: KnifeLine, refused: Spli
       return lineCirclesWorld(line) ? CIRCLING_SPLIT_TEXT.lineCirclesWorld : refused.message;
     case SPLIT_REJECT.DoesNotPierce: {
       if (lineCirclesWorld(line)) return CIRCLING_SPLIT_TEXT.lineCirclesWorld;
+      if (target.shape.rings.some(isWholeWorldOutline)) return CIRCLING_SPLIT_TEXT.notDividedWholeWorld;
       const outlines = target.shape.rings.filter((ring) => ring.circlingSide !== undefined).length;
       return outlines > 1 ? CIRCLING_SPLIT_TEXT.notDividedBetweenOutlines : CIRCLING_SPLIT_TEXT.notDivided;
     }
