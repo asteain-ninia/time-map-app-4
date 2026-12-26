@@ -25,7 +25,11 @@ function world(released: boolean) {
       { year: 1300, features: [old], vertices: a.vertices },
       { year: 1500, features: [normal], vertices: a.vertices },
     ]),
-    history('q', [{ year: 1000, features: [aggregate('q')], vertices: [] }]),
+    // 1500 年にも、中身の変わらない歴史の錨を置く（利用者が作った歴史の錨は、中身が同じでも残す）。
+    history('q', [
+      { year: 1000, features: [aggregate('q')], vertices: [] },
+      { year: 1500, features: [aggregate('q')], vertices: [] },
+    ]),
     history('q0', [{ year: 1000, features: [q0.feature], vertices: q0.vertices }]),
   ];
   return {
@@ -73,7 +77,7 @@ for (const released of [true, false]) {
       await page.keyboard.press('Control+y');
       await expect(parent).toHaveText('agg-q');
 
-      // 行き先 q の 1500 年にできていた歴史の錨を吸収しない。
+      // 行き先 q の 1500 年の歴史の錨は、触っていないのでそのまま残る。
       await jumpToYear(page, 1500);
       await select(page, 'q');
       await expect(page.getByTestId(`anchor-row-${formerQ.anchor.id}`)).toBeVisible();
