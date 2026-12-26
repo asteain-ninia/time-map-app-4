@@ -35,6 +35,11 @@ export const SHELL_MAIN_STRINGS = {
   logBackupNotCreated: '保存はできましたが、バックアップを作成できませんでした。',
   logBackupNotPruned: '保存とバックアップの作成はできましたが、古いバックアップを削除できませんでした。',
 
+  // --- 受け止められなかったエラー（process-error-log.ts。診断ログにだけ書く） ---
+  logMainException: 'メインプロセスで想定外のエラーが発生しました。',
+  logMainRejection: 'メインプロセスの非同期処理で想定外のエラーが発生しました。',
+  logRendererGone: '画面側のプロセスが停止しました。',
+
   // --- 設定（ipc-handlers.ts） ---
   prefsWriteRefused: '設定を書き込めませんでした。',
 } as const;

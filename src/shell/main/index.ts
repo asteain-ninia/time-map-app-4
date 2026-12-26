@@ -30,6 +30,7 @@ import {
 } from './app-menu';
 import { isHeadlessRun, shouldWatchParentProcess, windowRevealAction, type HeadlessFlags } from './headless-window';
 import { isProcessAlive, startParentWatch } from './parent-watch';
+import { installProcessErrorLog, rendererGoneRecord } from './process-error-log';
 import { isAllowedNavigation, isTrustedDevServerUrl } from './renderer-entry';
 import { CLOSE_DECISION, CLOSE_GUARD_LOG, createCloseGuardHub } from './close-guard';
 import {
@@ -44,7 +45,7 @@ import {
 } from './ipc-handlers';
 import { createNativeDialogs } from './native-dialogs';
 import { acquireSingleInstanceLock, revealWindow } from './single-instance';
-import { IPC_CHANNEL, type AutoSaveConfig } from '../ipc/contract';
+import { IPC_CHANNEL, type AutoSaveConfig, type DiagnosticLogRecord } from '../ipc/contract';
 import { e2eHarnessAdditionalArguments } from '../ipc/e2e-harness';
 import { installE2eMainProbe } from './e2e-main-probe';
 import { SHELL_MAIN_STRINGS } from './strings';
@@ -260,14 +261,19 @@ const closeGuardHub = createCloseGuardHub({
  */
 function logCloseGuard(message: string): void {
   console.warn(message);
-  const env = diagnosticLogEnv;
-  if (env === undefined) return;
-  void appendDiagnosticLog(env, {
+  writeMainDiagnostic({
     level: 'warning',
     message,
     recordedAtMs: Date.now(),
     context: { summary: 'close-guard' },
-  }).catch(() => undefined);
+  });
+}
+
+/** メインプロセス側の記録を診断ログへ書く（FR-117）。書けなくても、ほかの動きに影響させない。 */
+function writeMainDiagnostic(record: DiagnosticLogRecord): void {
+  const env = diagnosticLogEnv;
+  if (env === undefined) return;
+  void appendDiagnosticLog(env, record).catch(() => undefined);
 }
 
 function createWindow(): void {
@@ -380,7 +386,10 @@ function createWindow(): void {
   // 照会中にレンダラーがクラッシュした場合、未保存データはプロセスごと失われているため、
   // 確認を省略して閉じる。これによりダイアログを出したままウィンドウが固まるのを防ぐ。
   // 照会中でなければ何もしない（通常操作中のクラッシュで勝手に閉じないため）。
-  window.webContents.on('render-process-gone', () => {
+  // 停止の理由は診断ログに残す（FR-117）。
+  window.webContents.on('render-process-gone', (_event, details) => {
+    const record = rendererGoneRecord(details, Date.now());
+    if (record !== undefined) writeMainDiagnostic(record);
     closeGuard.noteRendererGone();
   });
   window.on('closed', () => {
@@ -584,6 +593,7 @@ function wireIpc(): void {
   const writeAppPrefsInOrder = serialAppPrefsWriter(appPrefsEnv);
   appPrefsWriter = writeAppPrefsInOrder;
   const logEnv = diagnosticLogEnv;
+  installProcessErrorLog(process, writeMainDiagnostic, Date.now);
   void pruneDiagnosticLogs(logEnv);
 
   // 自動保存スケジューラは、同じ型付きチャネルを通じてレンダラーに保存を実行させる（実行中の
