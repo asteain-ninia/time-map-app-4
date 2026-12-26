@@ -109,7 +109,7 @@ export function mergeLaterNotice(
   const endingIds = mergeEndingTargets(features, targetIds);
   const leafOnly = classifyMerge(buildForest(features), targetIds) === MERGE_KIND.LeafOnly;
   const plan = leafOnly
-    ? previewMergeResultSeries(histories, targetIds, at, calendar)
+    ? previewMergeResultSeries(histories, targetIds, at, calendar, { omitEmptyNotice: true })
     : planMergeLaterEvents(histories, targetIds, endingIds, at, calendar);
   if (plan?.kind === 'refused') {
     return {
