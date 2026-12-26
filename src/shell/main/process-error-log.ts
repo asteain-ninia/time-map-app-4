@@ -2,7 +2,8 @@
 // （FR-117）。画面側のエラーは `src/ui/discovery/global-handlers.ts` が記録する。
 //
 // 記録だけを行い、アプリの動きは変えない。`uncaughtException` を購読すると Electron が標準で
-// 出す知らせが無くなるため、動きを変えない `uncaughtExceptionMonitor` を使う。
+// 出す知らせが無くなるため、動きを変えない `uncaughtExceptionMonitor` を使う。`unhandledRejection` は、
+// 購読しなくてもアプリは止まらず、標準エラー出力に警告が出るだけなので、購読して記録に替える。
 
 import type { DiagnosticLogRecord } from '../ipc/contract';
 import { errorText } from '../io/write-failure';
