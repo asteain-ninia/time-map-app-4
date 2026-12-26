@@ -27,7 +27,7 @@ import { buildKnifePrimitives } from '../../render/knife-batch';
 import { createLiveKnifeBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
 import { F, issues, project, Y } from '../fixtures-vanish-shape';
-import { box, circle, face, landAt, N, oneYear, piecesAt, type LonLat } from '../fixtures-world-circling';
+import { box, circle, face, landAt, N, oneYear, S, piecesAt, type LonLat } from '../fixtures-world-circling';
 import { featureByIdAt, verticesAt } from '../live-lookup';
 import { editRejectionMessage } from '../ring-hierarchy-gate';
 import { InheritorModal } from './InheritorModal';
@@ -244,6 +244,28 @@ describe('仮の線と片の下見', () => {
     ];
     const line = createOpenKnifeLine(flip([[-40, -85], [20, 95]]));
     expect(drawnCut(line, () => land)).toEqual(flip([[-40, -85], [5, 50], [5, 90]]));
+  });
+
+  const coordsOf = (at: readonly LonLat[]): WorldCoordinate[] => at.map(([lon, lat]) => createCoordinate(lon, lat));
+
+  it('極の土地が無い側へ地図の外まで引いた線は、描いたままである', () => {
+    const land: WorldArea = [{ outer: ordinaryRing(coordsOf([[-50, -90], [-20, -90], [-20, -70], [-50, -70]])), holes: [] }];
+    expect(drawnCut(createOpenKnifeLine(coordsOf([[-40, -85], [20, 95]])), () => land))
+      .toEqual(coordsOf([[-40, -85], [20, 95]]));
+  });
+
+  it('真上へ引いた線は、海岸線を横切る点からまっすぐ極へ届く', () => {
+    const land: WorldArea = [{ outer: ordinaryRing(coordsOf([[-10, 50], [30, 50], [30, 90], [-10, 90]])), holes: [] }];
+    expect(drawnCut(createOpenKnifeLine(coordsOf([[0, 40], [0, 95]])), () => land))
+      .toEqual(coordsOf([[0, 40], [0, 50], [0, 90]]));
+  });
+
+  it('極の点が隣り合う開いた線は、両端の隣の点の経線から極へ届く', () => {
+    // 北極の土地が無い一周の面では、開いた極の点がそのまま仮の線に残る。
+    const land = landAt(project([oneYear(face('A', circle(-60, S)))]), 'A')!;
+    const line = createOpenKnifeLine([[0, 70], [10, 90], [40, 90], [50, 70]].map(([lon, lat]) => createCoordinate(lon!, lat!)));
+    expect(drawnCut(line, () => land).map(({ lon, lat }) => [lon, lat]))
+      .toEqual([[0, 70], [0, 90], [50, 90], [50, 70]]);
   });
 
   const triangle: LonLat[] = [[10, 65], [30, 65], [20, 90]];
