@@ -31,7 +31,12 @@ export const LAT_MARGIN_DEG = 1e-6;
  * 1〜2 点で世界を一周する輪の辺は、輪の進む向きにたどって見る。この辺へ点を入れると半周以上の辺が残ることがあるので、
  * 入れる側は割る点も足す（`editing/edge-way.ts` の `splitsAroundAdded`。技術方針 §6.27）。
  */
-export function midEdgeIndexOnRing(p: WorldCoordinate, ring: Ring, store: VertexStore): number {
+export function midEdgeIndexOnRing(
+  p: WorldCoordinate,
+  ring: Ring,
+  store: VertexStore,
+  accepts: (index: number) => boolean = () => true,
+): number {
   const coords: (WorldCoordinate | undefined)[] = ring.vertexIds.map((id) => getVertex(store, id)?.coordinate);
   if (coords.some((c) => c !== undefined && samePointAcrossSeam(c, p))) return -1;
   const n = coords.length;
@@ -39,7 +44,7 @@ export function midEdgeIndexOnRing(p: WorldCoordinate, ring: Ring, store: Vertex
     const a = coords[i];
     const b = coords[(i + 1) % n];
     if (a === undefined || b === undefined) continue;
-    if (liesMidWay(p, a, b, wayOfShortRingEdge(ring, i, store))) return i;
+    if (liesMidWay(p, a, b, wayOfShortRingEdge(ring, i, store)) && accepts(i)) return i;
   }
   return -1;
 }

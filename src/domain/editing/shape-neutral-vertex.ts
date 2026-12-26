@@ -858,7 +858,7 @@ interface DividedEdge {
  * - 入れるとその年に新しい重なり・T 字ができる錨と、領土リングを壊す錨には入れない（{@link rewriteWithoutBreaks}）。
  *   辺 a–b をそのまま引く錨への挿入は、ここで外した錨の影響を受けない。
  * - 分かれた辺の端のごく近くの頂点は入れない（{@link almostSameSpot}）。
- * - 1〜2 点で世界を一周する輪は見ない（入れた後に長い辺を割る仕上げが要る）。
+ * - 辺が分かれている錨でも 1〜2 点で世界を一周する輪は見ない（入れた後に長い辺を割る仕上げが要る）。
  *
  * 純関数。入れる錨が無ければ同じ値を返す。
  */
@@ -866,17 +866,24 @@ function insertIntoDividedEdges(
   histories: readonly FeatureHistory[],
   holders: ReadonlySet<FeatureId>,
   edgeFrom: EdgeOverTime,
-  ends: readonly WorldCoordinate[],
+  ends: readonly [WorldCoordinate, WorldCoordinate],
   vertices: readonly Vertex[],
   calendar: Calendar,
   takes: (feature: Feature) => boolean,
 ): readonly FeatureHistory[] {
   const entries = histories.flatMap(({ series }) => series.entries.map(({ anchor, start }) => ({ snap: anchor.snapshot, start })));
   const endpoints = ends.map((coordinate) => ({ coordinate }));
+  // 半周以上の辺 a–b は、端までの短いほうの線が反対回りになるので、分かれた辺の両端が a–b の上にあるかで見る。
+  const liesAlong = (vertex: Vertex, p: Vertex, q: Vertex, way: EdgeWay | undefined): boolean =>
+    way?.long === true
+      ? [p, q].every(({ coordinate }) =>
+          ends.some((end) => samePointAcrossSeam(end, coordinate)) || liesMidWay(coordinate, ends[0], ends[1], way))
+      : runsAlongEdge(vertex, endpoints, { start: p, end: q, way: undefined });
   const dividedIn = (feature: Feature, { vertices: store }: AnchorSnapshot, start: TimePoint): readonly DividedEdge[] => {
     const out: DividedEdge[] = [];
     // 辺 a–b をそのまま引く地物は、両端の id で探す挿入が決める（入れなかったなら理由がある）。
-    if (hasUncutEdge(feature, edgeFrom(start), NO_VERTICES)) return out;
+    const whole = edgeFrom(start);
+    if (hasUncutEdge(feature, whole, NO_VERTICES, {}, store)) return out;
     for (const { ids, closed, circling = false } of vertexIdLists(feature)) {
       if (circling && ids.length <= 2) continue;
       const missing = vertices.filter((v) => !ids.includes(v.id));
@@ -892,7 +899,7 @@ function insertIntoDividedEdges(
           if (lat > Math.max(p.coordinate.lat, q.coordinate.lat) + EDGE_LAT_SLACK) continue;
           if (!liesMidEdge(vertex.coordinate, p.coordinate, q.coordinate)) continue;
           if (almostSameSpot(vertex, p) || almostSameSpot(vertex, q)) continue;
-          if (runsAlongEdge(vertex, endpoints, { start: p, end: q, way: undefined })) out.push({ p: p.id, q: q.id, vertex });
+          if (liesAlong(vertex, p, q, whole.way)) out.push({ p: p.id, q: q.id, vertex });
         }
       }
     }

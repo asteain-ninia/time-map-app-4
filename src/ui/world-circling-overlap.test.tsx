@@ -404,3 +404,39 @@ describe('解決の画面の下見', () => {
     }
   });
 });
+
+describe('1〜2 点で世界を一周する輪を残して削る', () => {
+  // 角を入れると、半周以上の辺を割る点も入り、辺の端が変わる。
+  it.each([
+    ['1 点の輪', [[171, 43]]],
+    ['2 点の輪', [[-100, 43], [100, 43]]],
+  ] as const)('%s: 削った角が全部入る', (_name, ring) => {
+    const old = face('P', ring, 'north');
+    const root = project([hist('P', [{ year: 1000, features: [old.feature], vertices: verts(old.points) }])]);
+    const after = addKeeping(root, face('N', [[-70, 14], [-35, 50], [6, 29], [60, 55], [70, 10]]), 'P');
+    expect(looseVertices(after, 1000)).toEqual([]);
+    expect(issues(after)).toEqual([]);
+  });
+});
+
+describe('1〜2 点で世界を一周する輪の辺が、より新しい年に分かれている（B922）', () => {
+  // より新しい年は、辺の途中に角が増えて 3 点以上になっている。同じ点は同じ頂点にする。
+  const north = (year: number, at: readonly (readonly [number, number])[]) => {
+    const points: Points = at.map(([lon, lat]) => [`p${String(lon)}/${String(lat)}`, lon, lat]);
+    const feature = withLeafShape(leafOf('P', points.map(([v]) => v)),
+      createShape([createTerritoryRing(asRingId('r-P'), points.map(([v]) => asVertexId(v)), undefined, 'north')]));
+    return { year, features: [feature], vertices: verts(points) };
+  };
+  const notch = [[-50, 43], [-50, 64], [-20, 60], [-20, 43]] as const;
+  it.each([
+    ['2 点の輪が、同じ緯度の点で分かれている', [[-100, 43], [100, 43]], [[-100, 43], [35, 43], [100, 43]]],
+    ['2 点の輪が、切り欠きで分かれている', [[-100, 43], [100, 43]], [[-100, 43], ...notch, [100, 43]]],
+    ['1 点の輪が、切り欠きで分かれている', [[171, 43]], [...notch, [35, 43], [171, 43]]],
+  ] as const)('%s: 削った角は、より新しい年の辺にも入る', (_name, older, newer) => {
+    const root = project([hist('P', [north(1000, older), north(1350, newer)])]);
+    const after = addKeeping(root, face('N', [[-70, 14], [-35, 50], [6, 29], [60, 55], [70, 10]]), 'P');
+    expect(looseVertices(after, 1000)).toEqual([]);
+    expect(looseVertices(after, 1350)).toEqual([]);
+    expect(issues(after)).toEqual([]);
+  });
+});

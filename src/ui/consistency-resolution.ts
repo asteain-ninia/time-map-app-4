@@ -66,7 +66,6 @@ import type { TimePoint } from '../domain/time/time-point';
 import { ringShapeViolationsIntroduced } from './ring-hierarchy-gate';
 import { vertexNamesOver } from '../domain/snap-mark';
 import { type DomainRoot, type DomainRootAccess, calendar } from './consistency-context';
-import { recoverDeferredTrimCorners, type MissedTrimCorner } from '../domain/editing/deferred-trim-corners';
 
 // --- U06 difference write-back (applyResolution) ----------------------------
 
@@ -91,6 +90,9 @@ function shapeFromMultiPolygon(
 ): { shape: ReturnType<typeof createShape>; vertices: Vertex[] } | undefined {
   const vertices: Vertex[] = [];
   const raws: RawRing[] = [];
+  // 細い面で分かれた 2 つの片の切り口は、同じ目盛りに丸まることがある。先の輪で採番した頂点を後の輪も引かないと、
+  // 同じ座標に別の頂点が並び、残した面はその片方しか共有しない（分割・穴あけの片と同じ決まり。`piece-vertices.ts`）。
+  const table = new Map(weld.byKey);
 
   // Materialise ONE GeoJSON ring into its vertex run + ids: each coordinate is
   // either welded onto an existing vertex or minted fresh. Returns undefined for a
@@ -102,9 +104,11 @@ function shapeFromMultiPolygon(
     // no body in THAT snapshot is silently dropped (feature.ts pruneVertexStore) —
     // which would make the whole adjust feature unresolvable (教訓 5.31 / FR-106(a),
     // whose missing-vertex check is per-SNAPSHOT, not over the cross-history concat).
-    for (const v of weldRingVertices(coords, weld, nextVertexId)) {
+    for (const v of weldRingVertices(coords, { byKey: table }, nextVertexId)) {
       vertices.push(v);
       vertexIds.push(v.id);
+      const key = vertexCoordKey(v.coordinate);
+      if (!table.has(key)) table.set(key, v);
     }
     return vertexIds.length >= 3 ? vertexIds : undefined;
   };
@@ -310,6 +314,9 @@ export function applyResolutionAt(
   const nextVertexId = access.nextVertexId;
   const nextRingId = access.nextRingId;
   const later = new LaterBodies(calendar);
+  // 優先した面ごとの、この解決で採番した切り口の角（座標の鍵 → 頂点）。優先した面の輪は 1 つの点に 1 つの頂点しか
+  // 引けないので、別の地物や別の年を同じ点で削ったときも、同じ頂点を使う（B514）。
+  const cutsOn = new Map<FeatureId, Map<string, Vertex>>();
   // 回（`rows`）ごと・削る地物ごとの、合わせて見る行のまとまり。合わせて見ない地物は null を覚える。
   const togetherByRows = new WeakMap<readonly ResolutionRow[], Map<FeatureId, TrimmedTogether | null>>();
   const togetherFor = (rows: readonly ResolutionRow[] | undefined, adjustId: FeatureId): TrimmedTogether | undefined => {
@@ -334,8 +341,6 @@ export function applyResolutionAt(
     stop: TimePoint | null = null,
     /** 重なりの検出が挙げた次の切れ目（どちらかの面の形が次に変わる年）。無ければ null。 */
     nextSlice: TimePoint | null = null,
-    /** B739: 同じ解決行で本当に採番した角だけを記録する。 */
-    mintedAt?: Map<VertexId, TimePoint>,
   ): TrimSteps {
     if (nextVertexId === undefined || nextRingId === undefined) return undefined;
     const adjustId = resolution.adjustFeatureId;
@@ -434,22 +439,27 @@ export function applyResolutionAt(
     // ただし、削る面が同じ点に元から自分の角 d を引いていて、相手の角 e が後の年に d を残して動くなら、e に替えず d の
     // ままにする（{@link cornersPartingLater}）。
     const parting = cornersPartingLater(state, adjust, priority, vertices, time, later);
+    const cuts = cutsOn.get(priority.id) ?? new Map<string, Vertex>();
+    cutsOn.set(priority.id, cuts);
+    const minted = new Set<VertexId>();
     const candidates = [
       referencedVertexBodies(priority, vertices).filter((v) => !parting.has(v.id)),
       referencedVertexBodies(adjust, vertices),
       ...directDomains.map((dd) => referencedVertexBodies(dd, vertices)),
+      [...cuts.values()],
     ];
     const prior = priorRingsOf(adjust.shape, vertices.byId);
     yield;
-    const mintCorner = mintedAt === undefined ? nextVertexId : () => {
+    const mintCorner = () => {
       const id = nextVertexId();
-      mintedAt.set(id, time);
+      minted.add(id);
       return id;
     };
     const built = shapeFromLand(subtracted.land, mintCorner, nextRingId, candidates, prior);
     if (built === undefined) return undefined;
     // 保存して読み直した形の面積を確かめる。崩れた形を書くと偽の重なりが出て、やめるしかなくなる。
     if (!(yield* shapeKeepsLandSteps(built, subtracted.land))) return undefined;
+    for (const v of built.vertices) if (minted.has(v.id)) cuts.set(vertexCoordKey(v.coordinate), v);
     yield;
 
     const trimmed: LeafFeature = withLeafShape(adjust, built.shape);
@@ -503,9 +513,6 @@ export function applyResolutionAt(
     let work: DomainRoot = splitAtStops(state, adjustId, times, stopAt);
     const cutCorners = new Map<VertexId, MidEdgeCutCorner>();
     const trimTimes = withAnchorsInside(work, adjustId, times, stopAt);
-    // 後で削る年が無ければ別番号は生まれないので、記録も探索も要らない。
-    const mintedAt = trimTimes.length > 1 ? new Map<VertexId, TimePoint>() : undefined;
-    const missed: MissedTrimCorner[] = [];
     // 削る年ごとの、次の切れ目（期間の途中の錨の年は数えない）。年の数だけあるので、後ろから 1 度で数える。
     const nextSlices: (TimePoint | null)[] = [];
     for (let i = trimTimes.length - 1, upcoming: TimePoint | null = null; i >= 0; i -= 1) {
@@ -535,11 +542,11 @@ export function applyResolutionAt(
         }
         if (covered !== NOT_JUDGED) together.partial.add(timeKeyOf(time));
       }
-      let next = yield* trimAt(source, time, resolution, inside, withheld, sliding, stop, nextSlice, mintedAt);
+      let next = yield* trimAt(source, time, resolution, inside, withheld, sliding, stop, nextSlice);
       // 壊れた輪を戻した形は、もう優先した面と重ならなくても採る。削り直せなければ、壊れた形へは戻さずに断る。
       if (unbroken === undefined && source !== work && (next === undefined || next === source)) {
         source = work;
-        next = yield* trimAt(work, time, resolution, inside, withheld, sliding, stop, nextSlice, mintedAt);
+        next = yield* trimAt(work, time, resolution, inside, withheld, sliding, stop, nextSlice);
       }
       if (next === undefined) return undefined;
       // 削った面の角が優先した面の辺の途中に乗ったら、優先した面にも同じ頂点を入れて共有頂点にする（B198）。
@@ -551,11 +558,7 @@ export function applyResolutionAt(
         source, next, adjustId, new Set([resolution.priorityFeatureId]), time, newCornersOf(source, next, adjustId, time),
       );
       yield;
-      const shared = yield* shareTrimmedCorners(source, bordered, adjustId, resolution.priorityFeatureId, time,
-        mintedAt === undefined ? undefined : (id) => {
-          const made = mintedAt.get(id);
-          if (made !== undefined && compareTime(made, time, calendar) === 0) missed.push({ id, at: time });
-        });
+      const shared = yield* shareTrimmedCorners(source, bordered, adjustId, resolution.priorityFeatureId, time);
       if (shared !== bordered) {
         const beforePriority = featureByIdAt(bordered, time, resolution.priorityFeatureId);
         const afterPriority = featureByIdAt(shared, time, resolution.priorityFeatureId);
@@ -585,10 +588,6 @@ export function applyResolutionAt(
       }
       // 削った面が引かなくなった頂点が、直轄領だけに一直線上の頂点として残るなら、直轄領からも落とす（B324 の C-2）。
       work = dropReleasedDirectDomainVertices(work, shared, adjustId, resolution.priorityFeatureId, time, calendar);
-    }
-    // 中間の輪に傷があるため補点を捨てた角を、全部の年を削ってから局所的に揃える（B739）。
-    if (mintedAt !== undefined && missed.length > 0) {
-      work = yield* recoverDeferredTrimCorners(work, adjustId, resolution.priorityFeatureId, missed, mintedAt, calendar, breaksTrimmedRings);
     }
     return work;
   };
@@ -1454,7 +1453,6 @@ function* shareTrimmedCorners(
   adjustId: FeatureId,
   priorityId: FeatureId,
   time: TimePoint,
-  onRingRejected?: (id: VertexId) => void,
 ): Generator<void, DomainRoot, void> {
   const old = featureByIdAt(before, time, adjustId);
   const initial = featureByIdAt(trimmed, time, adjustId);
@@ -1495,18 +1493,32 @@ function* shareTrimmedCorners(
   // 先に元の輪（変更の無い辺）の上の中点を帯の索引で落とす。優先した面の輪を全ての元の角で走査しない。
   // 丸めで元の輪からわずかに外れた点も新しい境の根拠にしない。穴も飛び地も含む元の面の内側だけを見る。
   const off = new Set(offRings(probes.map(p=>p.midpoint),old,oldStore).exactRestore);
-  const eligible = new Set<VertexId>();
+  // 角を入れる辺は、切り口のもう一端も乗る辺にする。優先した面の細い先の近くでは、1 つの角が左右どちらの辺にも乗るので、
+  // 位置だけでは決まらない。左右の交点が同じ目盛りに丸まった角は、両方の辺の切り口の端なので、辺を 2 つ持つ。
+  const destinations = new Map<VertexId, Destination[]>();
+  const assign = (vertex: Vertex, neighbors: readonly Vertex[]) => {
+    for (const ring of other.shape.rings) {
+      const ids = ring.vertexIds;
+      const i = midEdgeIndexOnRing(vertex.coordinate, ring, initialStore, j => {
+        const a = getVertex(initialStore, ids[j]!), b = getVertex(initialStore, ids[(j + 1) % ids.length]!);
+        const way = wayOfShortRingEdge(ring, j, initialStore);
+        return a !== undefined && b !== undefined &&
+          neighbors.some(n => contains(n.coordinate, a.coordinate, b.coordinate, way));
+      });
+      if (i < 0) continue;
+      const start = ids[i]!, end = ids[(i + 1) % ids.length]!;
+      const found = destinations.get(vertex.id);
+      const edge = { start, end, way: wayOfShortRingEdge(ring, i, initialStore) };
+      if (found === undefined) destinations.set(vertex.id, [edge]);
+      else if (!found.some(e => e.start === start && e.end === end)) found.push(edge);
+      return;
+    }
+  };
   for(const {midpoint,ends} of probes){
     if(!off.has(midpoint)||!wasInside(midpoint.coordinate))continue;
     for(const [vertex,neighbor] of [ends,[ends[1],ends[0]]] as const){
       if(priorityCited.has(vertex.id))continue;
-      for(const ring of other.shape.rings){
-        const i=midEdgeIndexOnRing(vertex.coordinate,ring,initialStore);
-        if(i<0)continue;
-        const a=getVertex(initialStore,ring.vertexIds[i]!),b=getVertex(initialStore,ring.vertexIds[(i+1)%ring.vertexIds.length]!);
-        const way=wayOfShortRingEdge(ring,i,initialStore);
-        if(a!==undefined&&b!==undefined&&contains(neighbor.coordinate,a.coordinate,b.coordinate,way))eligible.add(vertex.id);
-      }
+      assign(vertex, [neighbor]);
     }
   }
   // その削りで新しくできた角の経路（上の注記）。削る前からある角は区間中点の経路だけに任せる。
@@ -1514,24 +1526,13 @@ function* shareTrimmedCorners(
   for(const ring of initial.shape.rings){
     const ids=ring.vertexIds;
     ids.forEach((id,i)=>{
-      if(oldIds.has(id)||priorityCited.has(id)||eligible.has(id))return;
+      if(oldIds.has(id)||priorityCited.has(id))return;
       const vertex=getVertex(initialStore,id);
       if(vertex===undefined)return;
       const neighbors=[ids[(i-1+ids.length)%ids.length]!,ids[(i+1)%ids.length]!]
         .map(n=>getVertex(initialStore,n))
         .filter((n):n is Vertex=>n!==undefined);
-      for(const edgeRing of other.shape.rings){
-        const j=midEdgeIndexOnRing(vertex.coordinate,edgeRing,initialStore);
-        if(j<0)continue;
-        const a=getVertex(initialStore,edgeRing.vertexIds[j]!);
-        const b=getVertex(initialStore,edgeRing.vertexIds[(j+1)%edgeRing.vertexIds.length]!);
-        const way=wayOfShortRingEdge(edgeRing,j,initialStore);
-        if(a!==undefined&&b!==undefined
-          &&neighbors.some(n=>contains(n.coordinate,a.coordinate,b.coordinate,way))){
-          eligible.add(id);
-          return;
-        }
-      }
+      assign(vertex, neighbors);
     });
   }
   // 試すのは平らな多角形で書ける面どうしだけ（一周の輪を持つ面が入る組は、試さずに角を共有する）。
@@ -1605,14 +1606,50 @@ function* shareTrimmedCorners(
     }
     return false;
   };
-  return yield* insertCornersIntoEdgesOf(trimmed,priorityId,eligible,time,{breaks:breaksDifference,togetherAtTime:true,onRingRejected});
+  // 1 つ目の辺に入れると優先した面の輪が壊れる角は、2 つ目の辺に入れる。先に入れた頂点は、その辺の新しい端になる。
+  // 1〜2 点で世界を一周する輪では、角と一緒に、半周以上の辺を割る点も入る。その点も辺の新しい端なので、位置で見分ける。
+  const chosen = new Map<VertexId, Destination>();
+  const edgeOf = (a: Vertex, b: Vertex, id: VertexId) => {
+    const edge = chosen.get(id)!;
+    const start = getVertex(initialStore, edge.start)!.coordinate, last = getVertex(initialStore, edge.end)!.coordinate;
+    return [a, b].every(end => {
+      if (end.id === edge.start || end.id === edge.end) return true;
+      const cut = chosen.get(end.id);
+      if (cut !== undefined) return cut.start === edge.start && cut.end === edge.end;
+      return edge.way !== undefined && liesMidWay(end.coordinate, start, last, edge.way);
+    });
+  };
+  let work = trimmed;
+  for (let turn = 0; ; turn += 1) {
+    const now = turn === 0 ? other : featureByIdAt(work, time, priorityId);
+    if (now === undefined) return work;
+    const cited = new Set(referencedVertexIds(now));
+    const corners = new Set<VertexId>();
+    for (const [id, edges] of destinations) {
+      const edge = edges[turn];
+      if (edge === undefined || cited.has(id)) continue;
+      chosen.set(id, edge);
+      corners.add(id);
+    }
+    if (corners.size === 0) return work;
+    work = yield* insertCornersIntoEdgesOf(work, priorityId, corners, time, { edgeOf, breaks: breaksDifference, togetherAtTime: true });
+  }
+}
+
+/** 削りの角を入れる、優先した面の辺（{@link shareTrimmedCorners} が入れ始める前の両端）。 */
+interface Destination {
+  readonly start: VertexId;
+  readonly end: VertexId;
+  /** 1〜2 点で世界を一周する輪の辺の進み方。ほかの輪では無い。 */
+  readonly way: EdgeWay | undefined;
 }
 
 /**
  * 面 `targetId` の輪の辺のうち、頂点 `corners` が途中に乗る辺へ、その頂点を入れて共有頂点にする。削りの角を優先した
  * 面へ入れる所（{@link shareTrimmedCorners}）と、切り口を隣へ入れる所（{@link shareCutBorderCorners}）が通る 1 本。
  *
- * 辺は入れるたびに面のいまの輪から探す（先に入れた頂点が次の辺の端になる）。`edgeTakes` が偽を返す辺には入れない。
+ * 辺は入れるたびに面のいまの輪から探す（先に入れた頂点が次の辺の端になる）。1 つの角が 2 つの辺に乗るときは、
+ * `edgeOf` が真を返す辺を選ぶ。`edgeTakes` が偽を返す辺には入れない。
  * 同じ辺に揃う頂点は全てまとめて試し当て、その形で領土リングを検査する（1 つずつでは両方落ちる形があるため）。
  * まとめて入れられなければ 1 つずつ試す。入れると領土リングどうしが重なる・穴が外へはみ出す・輪が自分と交わる・
  * 長さ 0 の辺ができる形（`breaksTrimmedRings`）と、`breaks` が真を返す形は入れず、T 字のまま残す。
@@ -1629,11 +1666,11 @@ function* insertCornersIntoEdgesOf(
   targetId: FeatureId,
   corners: ReadonlySet<VertexId>,
   time: TimePoint,
-  { edgeTakes, breaks, togetherAtTime = false, onRingRejected }: {
+  { edgeOf, edgeTakes, breaks, togetherAtTime = false }: {
+    readonly edgeOf?: (start: Vertex, end: Vertex, id: VertexId) => boolean;
     readonly edgeTakes?: (start: Vertex, end: Vertex) => boolean;
     readonly breaks?: (before: DomainRoot, after: DomainRoot, edge: { startVertexId: VertexId; endVertexId: VertexId }) => boolean;
     readonly togetherAtTime?: boolean;
-    readonly onRingRejected?: ((id: VertexId) => void) | undefined;
   } = {},
 ): Generator<void, DomainRoot, void> {
   let work = root;
@@ -1650,7 +1687,11 @@ function* insertCornersIntoEdgesOf(
       const vertex = getVertex(store, id);
       if (vertex === undefined) continue;
       for (const ring of target.shape.rings) {
-        const i = midEdgeIndexOnRing(vertex.coordinate, ring, store);
+        const i = midEdgeIndexOnRing(vertex.coordinate, ring, store, j => {
+          const a = getVertex(store, ring.vertexIds[j]!);
+          const b = getVertex(store, ring.vertexIds[(j + 1) % ring.vertexIds.length]!);
+          return a !== undefined && b !== undefined && edgeOf?.(a, b, id) !== false;
+        });
         if (i < 0) continue;
         const start = ring.vertexIds[i]!, end = ring.vertexIds[(i + 1) % ring.vertexIds.length]!;
         const a = getVertex(store, start), b = getVertex(store, end);
@@ -1662,7 +1703,8 @@ function* insertCornersIntoEdgesOf(
         for (const candidate of way === undefined ? corners : []) {
           if (candidate === id || cited.has(candidate) || tried.has(candidate)) continue;
           const body = getVertex(store, candidate);
-          if (body !== undefined && liesMidEdge(body.coordinate, a.coordinate, b.coordinate)) together.push(body);
+          if (body !== undefined && edgeOf?.(a, b, candidate) !== false &&
+              liesMidEdge(body.coordinate, a.coordinate, b.coordinate)) together.push(body);
         }
         found = { start, end, way, vertices: together };
         break search;
@@ -1690,15 +1732,7 @@ function* insertCornersIntoEdgesOf(
     tried.add(vertex.id);
     const histories = insertVertexIntoAreaEdge(work.histories, edge, vertex, time, calendar, work.snapMarks, () => asVertexId(mint('v')));
     const proposed = { ...work, histories };
-    if (breaksTrimmedRings(work, proposed)) {
-      // 実際に入った試みを輪の守りで捨てたときだけ、その角を呼び手へ渡す。
-      if (onRingRejected !== undefined) {
-        const inserted = featureByIdAt(proposed, time, targetId);
-        if (inserted?.kind === 'leaf' && referencedVertexIds(inserted).includes(vertex.id)) onRingRejected(vertex.id);
-      }
-      continue;
-    }
-    if (breaks?.(work, proposed, edge) === true) continue;
+    if (breaksTrimmedRings(work, proposed) || breaks?.(work, proposed, edge) === true) continue;
     work = proposed;
   }
 }
