@@ -1,7 +1,7 @@
 // UI layer (U23): 作図中の吸着（FR-31）と FR-29 の関門の **供給元**（増分 3 / C1）。
 //
 // 現状分析 C1 が「部品はあるのに配線されていない」と書いた 2 つの口
-// （`resolveProximity` / `isInsideTerminal`）に、実際の当たり判定をつなぐ場所である。
+// （`resolveProximity` / `terminalsAt`）に、実際の当たり判定をつなぐ場所である。
 // 執筆時に `src/ui` 全体を探しても供給元が 1 つも無かったので、
 // `resolveProximity?.(raw) ?? null` は常に null を返し、吸着は一度も効いていなかった。
 //
@@ -13,15 +13,13 @@
 //     （2,000 個）があり、上限を超えて 1 つも描かれない倍率でも当たり判定は候補を返す
 //     （バグ狩り #9 で実測）。予告の輪と地物名は出るので操作は追えるが、
 //     「描かれたものだけ」ではないことをここに書いておく。半径は吸着の許容 px に差し替える。
-//   - 他の面の内側か … `leafAtPoint`（`ui/live-lookup.ts`）。地図クリックの地物解決と
-//     同じ 1 本で、**境界の上の点は「内側」に数えない**（`pointInPolygon` が `Boundary` を
+//   - 他の面の内側か … `leavesAtPointIncludingBoundary`（`ui/live-lookup.ts`）。地図クリックの地物解決と
+//     同じ探し方で、**境界の上の点は「内側」に数えない**（`pointInPolygon` が `Boundary` を
 //     `Inside` と区別する）。これは吸着にとって決定的で、既存の頂点にぴったり吸い付いた
 //     点は必ず境界の上に載るから、もし境界を内側に数えていたら **吸着するたびに FR-29 が
 //     断る**ことになる。
 //
-// **可否と文言を 2 つの経路に割らない**（教訓 5.46）。`isInsideTerminal` と
-// `terminalNameAt` は同じ 1 回の解決（`leafAtPoint`）から作る。片方が「内側だ」と言い、
-// もう片方が「その面は無い」と言う食い違いが起こりえない形にしてある。
+// 可否と断り文の名前は、同じ 1 回の解決（`terminalsAt`）から作る（教訓 5.46）。
 
 import type { DomainProject } from '../../domain/persistence/index';
 import type { FeatureId, VertexId } from '../../domain/ids';
@@ -40,7 +38,7 @@ import { LONGITUDE_PERIOD } from '../../domain/geo/seam';
 import {
   featureByIdAt,
   featuresAt,
-  leafAtPointIncludingBoundary,
+  leavesAtPointIncludingBoundary,
   verticesAt,
 } from '../live-lookup';
 import { liveHitTestAt } from '../map/live-hit-test';
@@ -86,15 +84,13 @@ export interface AddSnapPorts {
   /** 既存の頂点の、いまの年の座標（いまの年に無ければ null）。 */
   readonly vertexBodyOf: (vertexId: VertexId) => WorldCoordinate | null;
   /**
-   * FR-29: その点が **どの末端地物の内側か**（内側でも境界の上でもなければ null）。
-   * 可否も断り文の名前も **この 1 回の解決**から作る（教訓 5.46: 判定を 2 経路に割らない）。
+   * FR-29: その点が内側か境界の上にある末端地物の全部（内側のものが先、それぞれ後に描かれるものが先）。
+   * 可否も断り文の名前も、この 1 回の解決から作る（教訓 5.46: 判定を 2 経路に割らない）。
    *
-   * **境界の上も返す**（増分 3 の手直し B1）。断るかどうかは内側のときだけだが、
-   * 入れ子の見分け（「打った頂点が全部、同じ末端の内側または境界の上か」）には
-   * 「どの面の線の上に載ったか」が要る ―― 親の角へ吸着した頂点は必ず境界の上に載るので、
-   * ここを落とすと **吸着した瞬間に入れ子と認められなくなる**。
+   * 断るのは内側のときだけだが、入れ子の見分け（置いた頂点の全部が、同じ末端地物の内側か境界の上か）に、
+   * どの面の線の上にあるかも使う。
    */
-  readonly terminalAt: (coordinate: WorldCoordinate) => AddTerminalHit | null;
+  readonly terminalsAt: (coordinate: WorldCoordinate) => readonly AddTerminalHit[];
   /** 地物の表示名（吸着の予告「『◯◯』の頂点に合わせます」に使う）。 */
   readonly featureNameOf: (featureId: FeatureId) => string | null;
   /**
@@ -118,6 +114,8 @@ export interface AddSnapPorts {
    * 引いて先祖をたどり、**全部の点に共通するもの**を返す。全域を走査して面ごとに実領域を
    * 組み立てる（`resolveFeatureArea` を 776 回呼ぶ）必要はない。
    * 境界の上に載った点も「含まれる」に数える（親の角へ吸着した頂点は必ず境界に載る）。
+   * 隣り合う国の境の上の点は、両方の国に含まれると数える（B725）。全部の点が両方の国に含まれる形では、
+   * 後に描かれる国とその先祖を先に並べる。
    * **子を持っている面も数える**（末端でなくなっても、自分の形の中にあることは変わらない）。
    */
   readonly facesContaining: (
@@ -207,22 +205,18 @@ export function createAddSnapPorts(deps: AddSnapPortsDeps): AddSnapPorts {
   };
 
   /**
-   * FR-29 の 1 回きりの解決。可否も名前もここから作る（二重真実源を作らない）。
+   * その点が触れている末端地物の全部（FR-29）。
    *
-   * **「末端地物」は子を持たない leaf である**（FR-27 の定義。ドメイン側の
-   * `spatial/terminals.ts` が「A feature is a terminal for exclusion purposes when it
-   * OWNS a shape and has no sub-regions — i.e. a childless LEAF」と書いている同じ規則）。
-   * 子を持つ面は排他検証の対象から外れているので、FR-29 でも塞がない ―― でないと
-   * 「排他違反にならない場所なのに頂点が置けない」という食い違いが生まれる。
-   *
-   * クリック 1 回につき 1 度だけ走る（カーソル移動では呼ばない）。
+   * 「末端地物」は子を持たない leaf である（FR-27 の定義。ドメイン側の `spatial/terminals.ts` と同じ規則）。
+   * 子を持つ面は排他検証の対象から外れているので、FR-29 でも塞がない。でないと、排他違反にならない場所なのに
+   * 頂点が置けない、という食い違いが生まれる。
    */
-  const terminalAt = (coordinate: WorldCoordinate): LeafPointHit | null => {
+  const terminalHitsAt = (coordinate: WorldCoordinate): readonly LeafPointHit[] => {
     const ctx = readContext();
-    const hit = leafAtPointIncludingBoundary(ctx.root, ctx.time, coordinate);
-    if (hit === null) return null;
-    const hasChild = featuresAt(ctx.root, ctx.time).some((f) => f.parentId === hit.featureId);
-    return hasChild ? null : hit;
+    const hits = leavesAtPointIncludingBoundary(ctx.root, ctx.time, coordinate);
+    if (hits.length === 0) return hits;
+    const parents = new Set(featuresAt(ctx.root, ctx.time).map((f) => f.parentId));
+    return hits.filter((hit) => !parents.has(hit.featureId));
   };
 
   const featureNameOf = (featureId: FeatureId): string | null => {
@@ -279,41 +273,33 @@ export function createAddSnapPorts(deps: AddSnapPortsDeps): AddSnapPorts {
     const parentOf = new Map<FeatureId, FeatureId | undefined>(
       features.map((f) => [f.id, effectiveParentId(f, present)]),
     );
-    let common: Set<FeatureId> | null = null;
-    // 1 点目の連なり（末端 → 先祖）を **並びの基準**にする。先頭がいちばん内側である。
-    let innermostFirst: readonly FeatureId[] = [];
-    for (const c of coordinates) {
-      const hit = leafAtPointIncludingBoundary(ctx.root, ctx.time, c);
-      if (hit === null) return []; // 1 点でもどの面にも入っていなければ、共通の親は無い。
-      const chain = selfAndAncestors(hit.featureId, parentOf);
-      if (common === null) {
-        common = new Set<FeatureId>(chain);
-        innermostFirst = chain;
-      } else {
-        const here = new Set<FeatureId>(chain);
-        for (const id of [...common]) if (!here.has(id)) common.delete(id);
-      }
-      if (common.size === 0) return [];
+    // 点ごとの、触れている末端の連なり（末端 → 先祖）。点が内側にある末端のものが先で、それぞれ後に描かれるものが先。
+    const chainsAt = (c: WorldCoordinate): FeatureId[][] =>
+      leavesAtPointIncludingBoundary(ctx.root, ctx.time, c).map((hit) => selfAndAncestors(hit.featureId, parentOf));
+    const first = chainsAt(coordinates[0]!);
+    const common = new Set<FeatureId>(first.flat());
+    for (const c of coordinates.slice(1)) {
+      if (common.size === 0) return []; // 1 点でもどの面にも入っていなければ、共通の親は無い。
+      const here = new Set<FeatureId>(chainsAt(c).flat());
+      for (const id of [...common]) if (!here.has(id)) common.delete(id);
     }
-    if (common === null) return [];
-    const inCommon = common;
-    return innermostFirst.filter((id) => inCommon.has(id));
+    // 連なりから共通でない面を除いた先頭が、その連なりのいちばん内側。ほかの連なりの途中にある面は、内側の面を持つ
+    // 連なりを先に並べてから出す。
+    const chains = first.map((chain) => chain.filter((id) => common.has(id))).filter((chain) => chain.length > 0);
+    const isInnermost = (id: FeatureId): boolean => chains.every((chain) => chain.indexOf(id) <= 0);
+    return [...new Set(chains.filter((chain) => isInnermost(chain[0]!)).flat())];
   };
 
   return {
     resolveProximity,
     vertexBodyOf,
     facesContaining,
-    terminalAt: (coordinate) => {
-      const hit = terminalAt(coordinate);
-      if (hit === null) return null;
-      return {
-        featureId: hit.featureId,
-        name: featureNameOf(hit.featureId),
-        where: describeTerminal(hit.featureId),
-        onBoundary: hit.onBoundary,
-      };
-    },
+    terminalsAt: (coordinate) => terminalHitsAt(coordinate).map((hit) => ({
+      featureId: hit.featureId,
+      name: featureNameOf(hit.featureId),
+      where: describeTerminal(hit.featureId),
+      onBoundary: hit.onBoundary,
+    })),
     featureNameOf,
   };
 }

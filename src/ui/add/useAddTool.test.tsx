@@ -480,7 +480,7 @@ describe('useAddTool — 吸着と FR-29 の断り（増分 3 / C1）', () => {
   it('FR-29: 外に打ったあとで別の面の内側へ入れると断り、**理由が文字で出る**', () => {
     // 隣を描いていて誤って重ねた事故＝ FR-29 が本当に止めたい形。
     let hit: { featureId: FeatureId; name: string | null } | null = null;
-    const { result } = renderHook(() => useAddTool(withPorts({ terminalAt: () => hit })));
+    const { result } = renderHook(() => useAddTool(withPorts({ terminalsAt: () => (hit === null ? [] : [hit]) })));
     act(() => result.current.start(ADD_TOOL_KIND.Face));
     act(() => result.current.placeAt(C(0, 0))); // 外側
     hit = { featureId: baaka, name: 'バアカ' };
@@ -492,7 +492,7 @@ describe('useAddTool — 吸着と FR-29 の断り（増分 3 / C1）', () => {
 
   it('FR-29: 名前が引けなくても、内部 id ではなく一般の文で断る（U-1）', () => {
     let hit: { featureId: FeatureId; name: string | null } | null = null;
-    const { result } = renderHook(() => useAddTool(withPorts({ terminalAt: () => hit })));
+    const { result } = renderHook(() => useAddTool(withPorts({ terminalsAt: () => (hit === null ? [] : [hit]) })));
     act(() => result.current.start(ADD_TOOL_KIND.Face));
     act(() => result.current.placeAt(C(0, 0)));
     hit = { featureId: baaka, name: null };
@@ -502,7 +502,7 @@ describe('useAddTool — 吸着と FR-29 の断り（増分 3 / C1）', () => {
 
   it('**入れ子は通す**: 全部の頂点が同じ面の内側なら断らない（親の中に子を描く）', () => {
     const { result } = renderHook(() =>
-      useAddTool(withPorts({ terminalAt: () => ({ featureId: baaka, name: 'バアカ' }) })),
+      useAddTool(withPorts({ terminalsAt: () => [{ featureId: baaka, name: 'バアカ' }] })),
     );
     act(() => result.current.start(ADD_TOOL_KIND.Face));
     act(() => result.current.placeAt(C(1, 1)));
@@ -514,7 +514,7 @@ describe('useAddTool — 吸着と FR-29 の断り（増分 3 / C1）', () => {
 
   it('入れ子の途中で **別の面**の内側へ入ったら断る', () => {
     let hit = { featureId: baaka, name: 'バアカ' as string | null };
-    const { result } = renderHook(() => useAddTool(withPorts({ terminalAt: () => hit })));
+    const { result } = renderHook(() => useAddTool(withPorts({ terminalsAt: () => (hit === null ? [] : [hit]) })));
     act(() => result.current.start(ADD_TOOL_KIND.Face));
     act(() => result.current.placeAt(C(1, 1)));
     hit = { featureId: kornia, name: 'コルニア' };
@@ -529,7 +529,7 @@ describe('useAddTool — 吸着と FR-29 の断り（増分 3 / C1）', () => {
       name: string | null;
       where?: string | null;
     } | null = null;
-    const { result } = renderHook(() => useAddTool(withPorts({ terminalAt: () => hit })));
+    const { result } = renderHook(() => useAddTool(withPorts({ terminalsAt: () => (hit === null ? [] : [hit]) })));
     act(() => result.current.start(ADD_TOOL_KIND.Face));
     act(() => result.current.placeAt(C(0, 0)));
     hit = {
@@ -550,7 +550,7 @@ describe('useAddTool — 吸着と FR-29 の断り（増分 3 / C1）', () => {
       name: string | null;
       onBoundary?: boolean;
     } = { featureId: baaka, name: 'バアカ', onBoundary: true };
-    const { result } = renderHook(() => useAddTool(withPorts({ terminalAt: () => hit })));
+    const { result } = renderHook(() => useAddTool(withPorts({ terminalsAt: () => (hit === null ? [] : [hit]) })));
     act(() => result.current.start(ADD_TOOL_KIND.Face));
     act(() => result.current.placeAt(C(0, 0))); // 親の角へ吸着（境界の上）
     expect(result.current.message).toBeNull();
@@ -569,7 +569,7 @@ describe('useAddTool — 吸着と FR-29 の断り（増分 3 / C1）', () => {
       onBoundary?: boolean;
     } | null = null;
     const { result } = renderHook(() =>
-      useAddTool(withPorts({ terminalAt: () => hit, resolveProximity: () => null })),
+      useAddTool(withPorts({ terminalsAt: () => (hit === null ? [] : [hit]), resolveProximity: () => null })),
     );
     act(() => result.current.start(ADD_TOOL_KIND.Face));
 
@@ -588,7 +588,7 @@ describe('useAddTool — 吸着と FR-29 の断り（増分 3 / C1）', () => {
   it('B3: 入れ子になる場合は「中の領域になります」と予告する（断りではない）', () => {
     const hit = { featureId: baaka, name: 'バアカ' as string | null };
     const { result } = renderHook(() =>
-      useAddTool(withPorts({ terminalAt: () => hit, resolveProximity: () => null })),
+      useAddTool(withPorts({ terminalsAt: () => (hit === null ? [] : [hit]), resolveProximity: () => null })),
     );
     act(() => result.current.start(ADD_TOOL_KIND.Face));
     act(() => result.current.preview(C(1, 1)));
@@ -617,7 +617,7 @@ describe('useAddTool — 吸着と FR-29 の断り（増分 3 / C1）', () => {
 
   it('FR-29 は面だけ（教訓 5.25: 線・点へ広げない）', () => {
     let hit: { featureId: FeatureId; name: string | null } | null = null;
-    const { result } = renderHook(() => useAddTool(withPorts({ terminalAt: () => hit })));
+    const { result } = renderHook(() => useAddTool(withPorts({ terminalsAt: () => (hit === null ? [] : [hit]) })));
     act(() => result.current.start(ADD_TOOL_KIND.Line));
     act(() => result.current.placeAt(C(0, 0)));
     hit = { featureId: baaka, name: 'バアカ' };
@@ -628,7 +628,7 @@ describe('useAddTool — 吸着と FR-29 の断り（増分 3 / C1）', () => {
 
   it('断ったあと、置ける場所を押すと理由が消える（教訓 5.12 の裏面: 意味のある契機で消す）', () => {
     let hit: { featureId: FeatureId; name: string | null } | null = null;
-    const { result } = renderHook(() => useAddTool(withPorts({ terminalAt: () => hit })));
+    const { result } = renderHook(() => useAddTool(withPorts({ terminalsAt: () => (hit === null ? [] : [hit]) })));
     act(() => result.current.start(ADD_TOOL_KIND.Face));
     act(() => result.current.placeAt(C(0, 0)));
     hit = { featureId: baaka, name: 'バアカ' };

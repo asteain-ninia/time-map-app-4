@@ -4,12 +4,12 @@
 // 押す前は「「チェコ」の頂点に合わせます」と予告するのに、押すと「ここは国「チェコ」の内側です」と断られた。
 // 断られたのは両隣より北にある頂点（チェコの側から見て凹んだ角）だけで、1 点目としてなら置けた。
 //
-// 根は FR-29 の判定（`leafAtPointIncludingBoundary`）が使う形にあった。判定は末端の形を
+// 根は FR-29 の判定（`leavesAtPointIncludingBoundary`）が使う形にあった。判定は末端の形を
 // `alignMultiPolygon` で連続の経度へ揃えてから厳密な `pointInPolygon` に掛けるが、揃える計算が
 // 経度を「前の値＋差」で積み上げていたので、継ぎ目をまたがない輪でも経度が末尾の桁でずれた
 // （34 頂点のうち 32 個）。吸着した点は保存された頂点の座標そのものなので、ずれた輪の上に載らず、
 // 凹んだ角では「内側」、尖った角では「どの面にも触れていない」と答えていた。1 点目が通ったのは、
-// 打った点が 0 個の下書きを入れ子の描き始めとして通す決まり（`isNestingInside`）のためである。
+// 打った点が 0 個の下書きを入れ子の描き始めとして通す決まり（`terminalAroundAll`）のためである。
 //
 // 座標は練習の地図のチェコの輪をそのまま写した（6 桁の小数。整数の座標では積み上げてもずれない）。
 
@@ -153,8 +153,8 @@ describe('FR-29 の判定は、面の頂点そのものを「境界の上」と�
     const czech = leaf('czech', CZECH);
     const ports = portsFor(project(czech));
     const wrong = CZECH.filter(([, lon, lat]) => {
-      const hit = ports.terminalAt({ lon, lat });
-      return hit === null || hit.featureId !== asFeatureId('czech') || hit.onBoundary !== true;
+      const [hit] = ports.terminalsAt({ lon, lat });
+      return hit === undefined || hit.featureId !== asFeatureId('czech') || hit.onBoundary !== true;
     }).map(([id]) => id);
     expect(wrong).toEqual([]);
   });
@@ -163,15 +163,15 @@ describe('FR-29 の判定は、面の頂点そのものを「境界の上」と�
     const seam = leaf('seam', SEAM);
     const ports = portsFor(project(seam), { centerLon: 180, centerLat: 11, zoom: 200 });
     const wrong = SEAM.filter(([, lon, lat]) => {
-      const hit = ports.terminalAt({ lon, lat });
-      return hit === null || hit.featureId !== asFeatureId('seam') || hit.onBoundary !== true;
+      const [hit] = ports.terminalsAt({ lon, lat });
+      return hit === undefined || hit.featureId !== asFeatureId('seam') || hit.onBoundary !== true;
     }).map(([id]) => id);
     expect(wrong).toEqual([]);
   });
 
   it('本当に内側の点は、今までどおり内側と答える', () => {
     const ports = portsFor(project(leaf('czech', CZECH)));
-    const hit = ports.terminalAt({ lon: 15.5, lat: 49.5 });
+    const [hit] = ports.terminalsAt({ lon: 15.5, lat: 49.5 });
     expect(hit?.featureId).toBe(asFeatureId('czech'));
     expect(hit?.onBoundary).toBe(false);
   });
@@ -204,7 +204,7 @@ function drawingHook(root: DomainRoot, camera: Camera = CAMERA) {
         committed.featureId = featureId;
       },
       resolveProximity: ports.resolveProximity,
-      terminalAt: ports.terminalAt,
+      terminalsAt: ports.terminalsAt,
     }),
   );
   act(() => hook.result.current.start(ADD_TOOL_KIND.Face));
@@ -235,9 +235,9 @@ describe('隣の境を頂点から頂点へなぞって面を描く', () => {
       asVertexId('v-j'),
       null,
     ]);
-    // 吸着した点は「チェコの線の上」と記録される（内側ではない）。
-    expect(session.vertices.slice(1, 5).map((p) => [p.insideTerminalId ?? null, p.boundaryTerminalId ?? null])).toEqual(
-      Array.from({ length: 4 }, () => [null, asFeatureId('czech')]),
+    // 吸着した点は、チェコに触れていると記録される。
+    expect(session.vertices.slice(1, 5).map((p) => p.touchingTerminalIds)).toEqual(
+      Array.from({ length: 4 }, () => [asFeatureId('czech')]),
     );
 
     act(() => hook.result.current.completeShape());
@@ -283,8 +283,8 @@ describe('隣の境を頂点から頂点へなぞって面を描く', () => {
       expect(hook.result.current.message).toBeNull();
     }
     const session = hook.result.current.session!;
-    expect(session.vertices.slice(1).map((p) => [p.sharedVertexId ?? null, p.boundaryTerminalId ?? null])).toEqual(
-      ['v-m', 'v-l', 'v-k', 'v-j'].map((id) => [asVertexId(id), asFeatureId('czech')]),
+    expect(session.vertices.slice(1).map((p) => [p.sharedVertexId ?? null, p.touchingTerminalIds])).toEqual(
+      ['v-m', 'v-l', 'v-k', 'v-j'].map((id) => [asVertexId(id), [asFeatureId('czech')]]),
     );
   });
 

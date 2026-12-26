@@ -1,7 +1,8 @@
 // 世界を一周する輪を持つ地物の、地図に描く面。
 //
 // 一周の輪は平らな多角形では書けないので、`hierarchy/resolve-shape.ts` の `resolveFeatureArea` は `world-circling` で
-// 断る。描画と当たり判定は、断られた地物だけをここで計算し直す。集約地物は、下にある形の全部の和になる。
+// 断る。描画・当たり判定・範囲・面積は {@link resolveDrawnArea} を通り、断られた地物だけをここで計算し直す。集約地物は、
+// 下にある形の全部の和になる。
 
 import { FEATURE_KIND } from '../feature';
 import { planarRingSignedAreaX2 } from '../geo/planar-area';
@@ -9,11 +10,18 @@ import { commonLonFrame, foldedCoordinate, ringLonExtentCenter, unwrapRingClosed
 import { BOOLEAN_OP } from '../geometry/boolean-ops';
 import type { GeoMultiPolygon } from '../geometry/types';
 import { descendantIds, type Forest } from '../hierarchy/forest';
-import { mergePairwise, unionAreasPairwise, type AreaUnionMemo } from '../hierarchy/resolve-shape';
+import {
+  mergePairwise,
+  resolveFeatureArea,
+  SHAPE_RESOLUTION_FAILURE,
+  unionAreasPairwise,
+  type AreaUnionMemo,
+  type ShapeResolutionFailure,
+} from '../hierarchy/resolve-shape';
 import type { FeatureId } from '../ids';
 import type { VertexStore } from '../vertex';
 import { resolveWorldArea } from './recorded-shape';
-import { combineWorldAreas } from './world-area-ops';
+import { combineWorldAreas, normalizedWorldArea } from './world-area-ops';
 import { isReadableRing, ordinaryRing, WHOLE_WORLD_RING, WORLD_RING_KIND, type WorldArea } from './world-ring';
 
 const isReadable = (area: WorldArea): boolean =>
@@ -108,4 +116,43 @@ export function resolveFeatureWorldArea(
     const sum = combineWorldAreas(BOOLEAN_OP.Union, a, b);
     return sum.ok ? sum.area : undefined;
   });
+}
+
+/** 地図に描く土地。平らな多角形で書けるときは `planar`、世界を一周する輪があるときは `world`。 */
+export type DrawnArea =
+  | { readonly kind: 'planar'; readonly area: GeoMultiPolygon }
+  | { readonly kind: 'world'; readonly area: WorldArea }
+  | { readonly kind: 'failed'; readonly reason: ShapeResolutionFailure };
+
+/**
+ * 面情報の、地図に描く土地。描画・当たり判定・名前の位置・範囲・面積は、どの形を使うかをこの 1 本で決める。
+ *
+ * 平面の和 `resolveFeatureArea` が一周の輪を理由に断った地物と、普通の輪の下位領域だけで世界を一周する集約地物
+ * （{@link circlingSum}）は `world` になる。ほかは、平面の和をそのまま返す。
+ */
+export function resolveDrawnArea(forest: Forest, store: VertexStore, featureId: FeatureId, memo?: AreaUnionMemo): DrawnArea {
+  const planar = resolveFeatureArea(forest, store, featureId, memo);
+  let world: WorldArea | undefined;
+  if (planar.status === 'failed') {
+    if (planar.reason.kind === SHAPE_RESOLUTION_FAILURE.WorldCircling) world = resolveFeatureWorldArea(forest, store, featureId, memo);
+    return world === undefined ? { kind: 'failed', reason: planar.reason } : { kind: 'world', area: world };
+  }
+  if (forest.byId.get(featureId)?.kind === FEATURE_KIND.Aggregate) world = circlingSum(forest, store, featureId, planar.area);
+  return world === undefined ? { kind: 'planar', area: planar.area } : { kind: 'world', area: world };
+}
+
+/**
+ * 集約地物の平面の和 `area` が世界を一周するなら、一周の輪郭に直した面。しなければ undefined。
+ *
+ * 平面の和は、世界を一周する土地を州の境か地図の端で切った 1 枚の多角形になり、切り口が東西の両端に残る。切り口は
+ * 外側の輪郭ではない。片の経度の範囲が一周を覆わなければ一周しないので、和の計算はやり直さない。
+ */
+function circlingSum(forest: Forest, store: VertexStore, featureId: FeatureId, area: GeoMultiPolygon): WorldArea | undefined {
+  if (!commonLonFrame([area]).wraps) return undefined;
+  const whole = wholeWorldOfFrame(area);
+  if (whole !== undefined) return whole;
+  const joined = normalizedWorldArea(worldOf(area));
+  // 両方の極に触れる和は、極の角が読めない並びになることがある。そのときは、下位領域から足し直す。
+  const sum = joined.ok ? joined.area : resolveFeatureWorldArea(forest, store, featureId);
+  return sum !== undefined && isCircling(sum) ? sum : undefined;
 }
