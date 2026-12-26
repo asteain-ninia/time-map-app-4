@@ -41,7 +41,17 @@ const common = {
   memo: z.string().optional(),
 };
 
-const aggregateSchema = z.object({ kind: z.literal('aggregate'), ...common }).strict();
+const aggregateSchema = z
+  .object({
+    kind: z.literal('aggregate'),
+    ...common,
+    /**
+     * 塗りの色をパレットの何番目にするか（0 から）。書かなければ、どの集約地物も同じ灰色。
+     * 隣り合う国を、深さ 0 の地図で塗り分けたいときに書く。
+     */
+    colorIndex: z.number().int().nonnegative().optional(),
+  })
+  .strict();
 
 const areaSchema = z
   .object({
