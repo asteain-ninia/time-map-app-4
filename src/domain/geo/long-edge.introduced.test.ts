@@ -218,3 +218,24 @@ describe('introducedLongEdgeStartIndexes: 比べられない並び', () => {
     expect(introducedLongEdgeStartIndexes(one, one, false)).toEqual([]);
   });
 });
+
+describe('introducedLongEdgeStartIndexes: 世界を一周する輪の、並びの向き', () => {
+  const circling = { circling: true };
+  const west = [['a0', 0, 60], ['a1', -120, 60], ['a2', 120, 60]] as const;
+  const trimmed = [['a0', 0, 60], ['c0', 10, 60], ['b0', 10, 85], ['b1', 20, 85], ['c1', 20, 60], ['a2', 120, 60], ['a1', -120, 60]] as const;
+
+  it('前と後で並びの向きが逆でも、角が増えただけの輪に長い辺を見つけない', () => {
+    for (const before of [west, [...west].reverse()]) {
+      for (const after of [trimmed, [...trimmed].reverse()]) {
+        expect(introducedLongEdgeStartIndexes(run(...before), run(...after), true, circling)).toEqual([]);
+      }
+    }
+  });
+
+  it('頂点を動かして 200 度になった辺は、どちら回りの輪でも返す', () => {
+    const moved = [['a0', 0, 60], ['a1', -40, 60], ['a2', 120, 60]] as const;
+    expect(introducedLongEdgeStartIndexes(run(...west), run(...moved), true, circling)).toEqual([1]);
+    const back = (points: typeof west | typeof moved) => run(...[...points].reverse());
+    expect(introducedLongEdgeStartIndexes(back(west), back(moved), true, circling)).toEqual([0]);
+  });
+});

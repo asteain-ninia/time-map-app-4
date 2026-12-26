@@ -5,6 +5,7 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { ADD_TOOL_KIND, CONFIRM_STATUS, PARENT_TOP_LEVEL, assembleAddProposal, confirmShape, placeVertex, startSession } from '../domain/add/index';
 import { PROCESS_STATUS, createEditProposal, type Conflict, type ProcessResult } from '../domain/consistency/index';
 import { FEATURE_KIND, referencedVertexIds, withLeafShape, type LeafFeature } from '../domain/feature';
 import type { WorldCoordinate } from '../domain/coordinate';
@@ -131,6 +132,24 @@ describe('一周の輪を持つ面と重なる面を足す', () => {
 
 const oneYear = (f: Face, year = 1000) => hist(String(f.feature.id), [{ year, features: [f.feature], vertices: verts(f.points) }]);
 const CAP = OLD[0]![1];
+/** 面のツールで、`points` を順に押して描いた面。 */
+function drawn(id: string, points: readonly (readonly [number, number])[]): Face {
+  const session = points.reduce((s, [lon, lat]) => placeVertex(s, { lon, lat }), startSession(ADD_TOOL_KIND.Face));
+  const confirmed = confirmShape(session);
+  if (confirmed.status !== CONFIRM_STATUS.Ok) throw new Error(JSON.stringify(confirmed.rejection));
+  const { attributes, color } = leafOf(id, ['x', 'y', 'z']);
+  let i = 0;
+  const { feature, vertices } = assembleAddProposal({
+    draft: confirmed.draft,
+    properties: { attributes, color },
+    parent: PARENT_TOP_LEVEL,
+    currentTime: Y(1000),
+    ids: { nextFeatureId: () => asFeatureId(id), nextVertexId: () => asVertexId(`${id}${String((i += 1))}`) },
+    nextRingId: () => asRingId(`r-${id}`),
+  }).snapshot;
+  if (feature.kind !== FEATURE_KIND.Leaf) throw new Error(feature.kind);
+  return { feature, points: vertices.map((v) => [v.id, v.coordinate.lon, v.coordinate.lat]) };
+}
 /** 読み込みの修復の画面に出る、重なりの行。 */
 const overlapRows = (root: DomainRoot): readonly Inconsistency[] =>
   buildRepairRows(checkConsistency(root, calendar), { project: root, calendar })
@@ -207,6 +226,21 @@ describe('重なりの解決のまわり', () => {
     for (const [x, y] of [[a, s], [a, b], [s, b]] as const) expect(worldOverlapDeg2(x!, y!)).toBe(0);
     expect(sameWorldLand([...a!, ...s!, ...b!], [...landOf(CAP), ...landOf(south), ...landOf(added)])).toBe(true);
     expect(issues(root)).toEqual([]);
+  });
+
+  // 一周の面は、画面で東回りにも西回りにも描ける。削った後の並びはいつも同じ向きになる。
+  it.each([
+    ['北側・東回り', [[0, 60], [120, 60], [240, 60]], [[10, 50], [20, 50], [20, 85], [10, 85]]],
+    ['北側・西回り', [[0, 60], [-120, 60], [-240, 60]], [[10, 50], [20, 50], [20, 85], [10, 85]]],
+    ['南側・東回り', [[0, -60], [120, -60], [240, -60]], [[10, -85], [20, -85], [20, -50], [10, -50]]],
+    ['南側・西回り', [[0, -60], [-120, -60], [-240, -60]], [[10, -85], [20, -85], [20, -50], [10, -50]]],
+  ] as const)('面のツールで描いた一周の面（%s）に、続けて描いた面を残して重ねる', (_, circle, square) => {
+    const old = drawn('A', circle);
+    const added = drawn('B', square);
+    const { first } = begin(project([]), old);
+    if (first.status !== PROCESS_STATUS.Committed) throw new Error(first.status);
+    expectSettled(addKeeping(first.state, added, 'B'), added, old);
+    expectSettled(addKeeping(first.state, added, 'A'), old, added);
   });
 
   it('全部覆われた面は、その年から存在しなくなる', () => {
