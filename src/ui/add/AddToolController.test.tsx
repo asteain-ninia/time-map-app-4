@@ -1342,7 +1342,7 @@ describe('U23 手直し: 置く動作は、予約されたカーソル移動よ�
         }
       />,
     );
-    selectTool('tool-add.area');
+    selectTool('tool-add.line');
     clickMap(0, 0);
     // カーソルを動かして 1 フレーム分を予約したまま、緯度の外を押して断らせる。
     const layer = screen.getByTestId('add-input-layer');
@@ -2227,7 +2227,7 @@ describe('世界を一周する輪郭（FR-07）', () => {
     const h = start();
     for (const [lon, lat] of COAST) clickMap(lon, lat);
     expect(target()).toBe('頂点 6 個・一周（北極側が土地）');
-    expect(screen.getByTestId('option-bar-next-step')).toHaveTextContent(ADD_STRINGS.nextStepCircling);
+    expect(screen.getByTestId('option-bar-next-step')).toHaveTextContent(ADD_STRINGS.nextStepLandSide);
     clickMap(-148, 61);
     expect(target()).toBe('頂点 6 個・一周（北極側が土地）');
     expect(savedSide(h)).toBe('north');

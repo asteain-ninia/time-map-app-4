@@ -31,6 +31,7 @@ import {
   createLineFeature,
   isDirectDomainLeaf,
   referencedVertexIds,
+  withLeafShape,
   type Feature,
   type LeafFeature,
 } from '../domain/feature';
@@ -319,6 +320,36 @@ describe('B39 — 面の中に下位領域を描いて確定すると、その�
     expect(detectUnsharedSeamInconsistencies(two.histories, calendar)).toEqual([]);
     expect(loadIssues(two)).toEqual([]);
     expect(reloadIssues(two)).toEqual([]);
+  });
+
+  it('上位領域の形が解けない年から、重なりの解決で子が居なくなる: 残った年では上位領域を整える（B930）', () => {
+    // 1200 年からの P は、別の場所の四角と、ほぼ一直線の細い輪を持つ。子が細い輪を横切ると、合わせた形を計算できない。
+    const home = box(-170, -150, 0, 20);
+    const sliver = face('S', [[-167.241, 10.5016364], [-164.5, 11], [-159, 12]], 1200);
+    const moved = face('P', box(-100, -80, 0, 20), 1200);
+    const withSliver: Face = {
+      feature: withLeafShape(moved.feature, createShape([...moved.feature.shape.rings, ...sliver.feature.shape.rings])),
+      vertices: [...moved.vertices, ...sliver.vertices],
+    };
+    const root0 = project([
+      history('P', [{ year: 1000, face: face('P', home, 1000) }, { year: 1200, face: withSliver }]),
+      history('E', [{ year: 1200, face: face('E', home, 1200) }]),
+    ]);
+    const c1 = face('C1', [[-164.071, 10], [-160, 5.6205], [-160, 14.754], [-164.071, 14.387]], 1000, P);
+    const proposal = proposalOf(c1, 1000);
+    const binding = createLiveAddBinding(access(root0));
+    const first = paused(binding.startProcess(proposal));
+    const result = applyToEnd(binding, proposal)(
+      first.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: asFeatureId('E'), adjustFeatureId: c1.feature.id })),
+    );
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
+    expect(at(result.state, 1200).map((f) => String(f.id)).sort()).toEqual(['E', 'P']);
+    expect(kindAt(result.state, P, 1000)).toBe(FEATURE_KIND.Aggregate);
+    expect(childrenOfAt(result.state, P, 1000)).toEqual(['C1', 'P 直轄領'].sort());
+    expect(areaAt(result.state, P, 1000)).toBeCloseTo(400, 6);
+    expect(loadIssues(result.state)).toEqual([]);
+    expect(reloadIssues(result.state)).toEqual([]);
+    expect(result.command.undo(result.state).state).toBe(root0);
   });
 
   it('直轄領を覆い尽くす子: その年から直轄領が無くなり、親は［子1, 子2］', () => {

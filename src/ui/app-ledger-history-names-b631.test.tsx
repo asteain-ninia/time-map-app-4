@@ -1,6 +1,6 @@
 // B631: 通史の一覧で、形の無い年の行も、記録から引いた名前で出し、名前で絞り込めるようにする（仮決定 74）。
 
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 
@@ -80,5 +80,24 @@ describe('B631: 通史の一覧の名前', () => {
     );
     await app.click('list-mode-history');
     for (const row of rows()) expect(row).toContain('f-1-2');
+  });
+
+  it('幅が足りずに省略される名前は、一覧の行でも右サイドバーの見出しでも、吹き出しで全部読める（B942）', async () => {
+    const a = leafTile('f-1-2', 0, 0, 10, 10);
+    const long = '東方辺境諸侯領連合王国及び北部高原自治都市同盟共同統治地域特別行政管区第七番区画';
+    const app = await mount(
+      [history('f-1-2', [{ year: 1000, end: 1200, features: [withName(a.feature, long)], vertices: a.vertices }])],
+      1100,
+    );
+    await app.click('list-mode-history');
+    const row = screen.getByTestId(/^event-list-item-/);
+    expect(within(row).getByTitle(row.textContent!)).toHaveTextContent(long);
+    fireEvent.click(row);
+    await app.flush();
+    expect(screen.getByTestId('property-title-name')).toHaveAttribute('title', long);
+    // 終わった後の年（存在しない年）の見出しも同じ。
+    await app.moveTo(1300);
+    expect(screen.getByTestId('property-absent')).toBeInTheDocument();
+    expect(screen.getByTestId('property-title-name')).toHaveAttribute('title', long);
   });
 });

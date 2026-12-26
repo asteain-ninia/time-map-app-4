@@ -139,6 +139,8 @@ export const DISABLE_REASON = {
    * 「強調をすべて解除」is the escape, and the reason says so (教訓 5.6).
    */
   EmphasisFromOtherAxis: 'emphasisFromOtherAxis',
+  /** 既に個別非表示のため、同じ設定を重ねても変わらない (B708)。 */
+  FeatureAlreadyHidden: 'featureAlreadyHidden',
   /**
    * いま見ている年には既に錨がある（FR-57 / 設計書 §D.3）。もう 1 本足しても増えないので、
    * 「この年に歴史の錨を作成」は出したまま無効にして理由を見せる（黙って消すと「なぜ出ないのか」が
@@ -157,6 +159,7 @@ export const DISABLE_REASON_MESSAGE: Readonly<Record<DisableReason, string>> = {
   [DISABLE_REASON.MergeNeedsMoreTargets]:
     CONTEXT_MENU_ITEM_MESSAGES.disabledMergeNeedsMoreTargets,
   [DISABLE_REASON.MergeTargetNotMarked]: CONTEXT_MENU_ITEM_MESSAGES.disabledMergeTargetNotMarked,
+  [DISABLE_REASON.FeatureAlreadyHidden]: CONTEXT_MENU_ITEM_MESSAGES.disabledFeatureAlreadyHidden,
   [DISABLE_REASON.EmphasisFromOtherAxis]:
     CONTEXT_MENU_ITEM_MESSAGES.disabledEmphasisFromOtherAxis,
   [DISABLE_REASON.EndHereNoSurvivingPeriod]: CONTEXT_MENU_ITEM_MESSAGES.disabledEndHereNoSurvivingPeriod,

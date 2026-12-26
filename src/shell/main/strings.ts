@@ -31,7 +31,8 @@ export const SHELL_MAIN_STRINGS = {
   /** 保存に失敗したとき、元のエラーの文を添えて診断ログにだけ書く。 */
   logSaveFailed: '保存に失敗しました。',
 
-  // --- 保存の後のバックアップ（ipc-handlers.ts。診断ログにだけ書く） ---
+  // --- 保存の前後のバックアップ（ipc-handlers.ts。診断ログにだけ書く） ---
+  logFirstBackupNotCreated: '上書きの前に、元のファイルのバックアップを作成できませんでした。',
   logBackupNotCreated: '保存はできましたが、バックアップを作成できませんでした。',
   logBackupNotPruned: '保存とバックアップの作成はできましたが、古いバックアップを削除できませんでした。',
 
@@ -42,4 +43,6 @@ export const SHELL_MAIN_STRINGS = {
 
   // --- 設定（ipc-handlers.ts） ---
   prefsWriteRefused: '設定を書き込めませんでした。',
+  /** 設定の書き込みに失敗したとき、元のエラーの文を添えて診断ログにだけ書く。 */
+  logPrefsWriteFailed: '設定の書き込みに失敗しました。',
 } as const;

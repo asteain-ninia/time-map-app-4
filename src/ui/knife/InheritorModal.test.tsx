@@ -1,5 +1,5 @@
 // U26 component a11y test (jsdom): the継承先選択モーダル keyboard handling
-// (第5次バグハント MEDIUM / a11y). Verifies focus-on-mount, Esc = cancel, and the
+// (第5次バグハント MEDIUM / a11y). Verifies focus-on-mount, Esc = 分断線へ戻る, and the
 // Tab / Shift+Tab focus trap (背面へ抜けない) added via the shared trap helper.
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -47,6 +47,7 @@ const PIECES: readonly GeoMultiPolygon[] = [
 
 function renderModal(overrides?: {
   onCancel?: () => void;
+  onBack?: () => void;
 }): void {
   render(
     <InheritorModal
@@ -56,6 +57,7 @@ function renderModal(overrides?: {
       onSelect={() => {}}
       onConfirm={() => {}}
       onCancel={overrides?.onCancel ?? (() => {})}
+      onBack={overrides?.onBack ?? (() => {})}
     />,
   );
 }
@@ -66,25 +68,27 @@ describe('InheritorModal keyboard a11y (第5次バグハント / a11y)', () => {
     expect(document.activeElement).toBe(screen.getByTestId('knife-inheritor-dialog'));
   });
 
-  it('Esc cancels the operation (教訓 5.2)', () => {
+  it('Esc は分断線へ戻る。分割はやめない（設計書 §D.4）', () => {
     const onCancel = vi.fn();
-    renderModal({ onCancel });
+    const onBack = vi.fn();
+    renderModal({ onCancel, onBack });
     fireEvent.keyDown(screen.getByTestId('knife-inheritor-dialog'), { key: 'Escape' });
-    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(onBack).toHaveBeenCalledTimes(1);
+    expect(onCancel).not.toHaveBeenCalled();
   });
 
   // 範囲8・止める指摘: 暗い覆いを押すと焦点が body へ移り、Escape が
   // 画面にも道具にも届かなくなっていた。覆いを押したら焦点を画面へ戻す。
   it('覆いを押すと焦点が画面へ戻り、Escape が効く', () => {
-    const onCancel = vi.fn();
-    renderModal({ onCancel });
+    const onBack = vi.fn();
+    renderModal({ onBack });
     const dialog = screen.getByTestId('knife-inheritor-dialog');
     (document.activeElement as HTMLElement).blur();
     expect(document.activeElement).toBe(document.body);
     fireEvent.pointerDown(screen.getByTestId('knife-backdrop'));
     expect(document.activeElement).toBe(dialog);
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
-    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(onBack).toHaveBeenCalledTimes(1);
   });
 
   it('Tab from the last button wraps to the first (focus trap, 背面へ抜けない)', () => {
@@ -165,6 +169,7 @@ describe('InheritorModal — 増分 8B（V10 / N-09）', () => {
         onSelect={() => {}}
         onConfirm={() => {}}
         onCancel={() => {}}
+        onBack={() => {}}
       />,
     );
     const path = screen.getByTestId('knife-preview-0');
@@ -182,6 +187,7 @@ describe('InheritorModal — 増分 8B（V10 / N-09）', () => {
         onSelect={() => {}}
         onConfirm={() => {}}
         onCancel={() => {}}
+        onBack={() => {}}
         areas={['1.00 km²', '2.00 km²']}
         targetName="アルラーク国"
         note="注記"

@@ -23,6 +23,7 @@ import { useCallback, useMemo, useState } from 'react';
 
 import type { WorldCoordinate } from '../../domain/coordinate';
 import type { GridSpacingDeg } from '../../domain/basemap/grid';
+import { POINT_LOCATION } from '../../domain/geometry/index';
 import { ADD_TOOL_KIND, resolveSnap, type AddToolKind } from '../../domain/add/index';
 import {
   PROCESS_STATUS,
@@ -37,8 +38,10 @@ import type { TimePoint } from '../../domain/time/time-point';
 import type { VertexStore } from '../../domain/vertex';
 import type { FeatureSnapshot, ReleaseOutcome } from '../../domain/editing/index';
 import { EDIT_REFUSAL, RELEASE_OUTCOME } from '../../domain/editing/index';
-import { isWorldLatitude } from '../../domain/geo/latitude';
 import { circlingProblem, firstPointWithin } from '../../domain/world-ring/circling-draft';
+import { readOutlinePress } from '../../domain/world-ring/pole-press';
+import { resolveWorldArea } from '../../domain/world-ring/recorded-shape';
+import { locateInWorldArea } from '../../domain/world-ring/world-ring';
 import {
   RING_COMMAND_STATUS,
   RING_DELETE_OUTCOME,
@@ -49,7 +52,9 @@ import {
   clearPreview as clearDraftPreview,
   ringEncloses,
   deleteHoleRing,
+  deleteOuterSea,
   deleteTerritoryRing,
+  outerCoastlines,
   flipRingSide,
   placeFirstVertex,
   placeVertex,
@@ -102,6 +107,8 @@ export type StartRingEditProcess<S> = (
  */
 export interface PendingRingDelete {
   readonly ringKind: RingKind;
+  /** 世界を一周する海岸線の外側の海を削除するとき、無くなる海岸線の数。穴・飛び地・外周の削除では 0。 */
+  readonly coastlines: number;
   /** 最後の外周か（真なら、この年からこの地物そのものが消える）。 */
   readonly lastTerritory: boolean;
   /** 「はい」と答えたときに確定へ流す写し。 */
@@ -243,15 +250,17 @@ export interface UseRingEditToolActions {
    * グリッドへの吸着は切らない。
    *
    * `reachDeg` は、世界を一周した輪の最初の点へ戻ったとみなす近さ（度）。その中では、点を足さずに輪を閉じる。
+   * `poleReach` は、点を極と読む、地図の端からの近さ（度）。
    */
   handleClick(
     point: WorldCoordinate,
     featureIdAtPoint: FeatureId | null,
     suppressSnap?: boolean,
     reachDeg?: number,
+    poleReach?: number,
   ): void;
   /** Update the cursor-follow preview (add draft; high-frequency, render-sink direct). 吸着の予告も同じ位置で出し直す。 */
-  updatePreview(point: WorldCoordinate, suppressSnap?: boolean, reachDeg?: number): void;
+  updatePreview(point: WorldCoordinate, suppressSnap?: boolean, reachDeg?: number, poleReach?: number): void;
   /** 頂点が 1〜2 個の輪を、世界を一周する輪郭にする（FR-07）。できない形なら理由を出し、何も変えない。 */
   circleWorld(): void;
   /** 一周の輪郭の内側を、反対の極の側にする。 */
@@ -324,6 +333,13 @@ function ringAtPoint(shape: Shape, store: VertexStore, point: WorldCoordinate): 
     }
   }
   return best;
+}
+
+/** `point` が、世界を一周する海岸線を持つ面の、海岸線の外側の海にあるか。海岸線の上は海に含めない。 */
+function isInOuterSea(shape: Shape, store: VertexStore, point: WorldCoordinate): boolean {
+  if (outerCoastlines(shape).length === 0) return false;
+  const land = resolveWorldArea(shape, store);
+  return land !== undefined && locateInWorldArea(point, land) === POINT_LOCATION.Outside;
 }
 
 // --- The hook ---------------------------------------------------------------
@@ -512,11 +528,12 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
 
   // --- Add sub-mode: place a vertex / classify the first click (教訓 5.7) ----------
   const placeAddVertex = useCallback(
-    (leaf: LeafFeature, point: WorldCoordinate, placed: readonly (RingVertexShare | null)[], suppressSnap: boolean) => {
+    (leaf: LeafFeature, pressed: WorldCoordinate, placed: readonly (RingVertexShare | null)[], suppressSnap: boolean, poleReach: number) => {
       // 配置する座標は、［面を追加］と同じ優先順の 1 本（`resolveSnap`）で決める: 近くの既存の頂点（FR-31）→
-      // グリッド（FR-78）→ クリックした座標。既存の頂点へ吸着した点は、確定するとその頂点を共有する（FR-30。B671）。
+      // 地図の端と外の極 → グリッド（FR-78）→ クリックした座標。既存の頂点へ吸着した点は、確定するとその頂点を共有する（FR-30。B671）。
       // The hook's `gridSnap` is the state SOURCE (setGridSnap keeps the draft's copy in sync).
-      const proximity = snapCandidateAt(leaf, point, placed.length, suppressSnap);
+      const { point, near: proximity } = readOutlinePress(pressed, poleReach, (at) =>
+        snapCandidateAt(leaf, at, placed.length, suppressSnap));
       // 同じ輪が同じ頂点を 2 回引く形は作らない（FR-32。［面を追加］と同じ断り）。
       if (proximity !== null && placed.some((share) => share?.vertexId === proximity.vertexId)) {
         setMessage(ADD_STRINGS.snapAlreadyUsed);
@@ -530,17 +547,6 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
       }).coordinate;
       const share: RingVertexShare | null =
         proximity === null ? null : { vertexId: proximity.vertexId, bodyCoordinate: proximity.bodyCoordinate };
-      // **世界の外には置けない**（増分 3 の手直し 2 回目）。追加の道具と同じ関門を
-      // リング編集にも掛ける ―― 北極の上にも南極の下にも場所が無いのは道具によらない。
-      // **寄せたあとの座標で見る**（B143 の手直し。追加の道具と同じ）。格子は緯度も寄せる
-      // （`domain/add/snap.ts` の `snapToGrid`）ので、寄せる前の値で見ると、北緯 94 度を押して
-      // 90 度へ寄る点まで断っていた。
-      // 判定は **状態更新の外**で済ませる（React 18 の厳格モードは更新関数を 2 回呼ぶので、
-      // 更新関数の中で `setMessage` を呼ばない ―― `useAddTool` と同じ作法）。
-      if (!isWorldLatitude(coordinate.lat)) {
-        setMessage(RING_REJECT_MESSAGES['outside-world']);
-        return;
-      }
       setDraft((d) => {
         const base = d ?? startDraft(leaf.id, gridSnap);
         if (base.vertices.length === 0) {
@@ -562,21 +568,24 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
     (leaf: LeafFeature, point: WorldCoordinate) => {
       const store = resolveStore();
       const ring = ringAtPoint(leaf.shape, store, point);
-      if (ring === undefined) {
+      if (ring === undefined && !isInOuterSea(leaf.shape, store, point)) {
         setMessage(RING_REJECT_MESSAGES['target-not-found']);
         return;
       }
       const outcome: RingDeleteOutcome =
-        ring.kind === RING_KIND.Hole
-          ? deleteHoleRing(leaf, ring.id, store)
-          : deleteTerritoryRing(leaf, ring.id, store);
+        ring === undefined
+          ? deleteOuterSea(leaf, store, ids.nextRingId)
+          : ring.kind === RING_KIND.Hole
+            ? deleteHoleRing(leaf, ring.id, store)
+            : deleteTerritoryRing(leaf, ring.id, store);
       switch (outcome.kind) {
         case RING_DELETE_OUTCOME.FeatureSurvives:
           // **消す前に確認する**（N-05 / 設計書 §A.3。増分 7 の中身 7）。旧版は押した
           // 瞬間に消えていた ―― 輪郭は形そのものなので、取り消せるとはいえ何が消えるかを
           // 言わずに消すのは削除の作法から外れている。
           setPendingDelete({
-            ringKind: ring.kind === RING_KIND.Hole ? RING_KIND.Hole : RING_KIND.Territory,
+            ringKind: ring?.kind === RING_KIND.Hole ? RING_KIND.Hole : RING_KIND.Territory,
+            coastlines: ring === undefined ? outerCoastlines(leaf.shape).length : 0,
             lastTerritory: false,
             snapshot: snapshotForLeaf(outcome.feature, []),
           });
@@ -585,6 +594,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
           // **最後の外周を消すと面ごと消える**（設計書 §A.3 が名指しした事前の文）。
           setPendingDelete({
             ringKind: RING_KIND.Territory,
+            coastlines: 0,
             lastTerritory: true,
             snapshot: snapshotForDeletedFeature(leaf.id),
           });
@@ -594,7 +604,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
           return;
       }
     },
-    [resolveStore],
+    [resolveStore, ids],
   );
 
   /** 確認に「はい」と答えた ―― ここで初めて確定へ流す。 */
@@ -648,7 +658,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
   // never be picked. Splitting them makes 穴 / 飛び地 / 穴削除 / 飛び地削除 all reachable
   // with plain clicks, and matches the guide copy the tool already showed.
   const handleClick = useCallback(
-    (point: WorldCoordinate, featureIdAtPoint: FeatureId | null, suppressSnap = false, reachDeg = 0) => {
+    (point: WorldCoordinate, featureIdAtPoint: FeatureId | null, suppressSnap = false, reachDeg = 0, poleReach = 0) => {
       if (!armed || conflictPaused) return;
       if (subMode === RING_EDIT_SUBMODE.Add) {
         if (draft === null) {
@@ -672,7 +682,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
           setMessage(null);
           return;
         }
-        placeAddVertex(leaf, point, draft.shares, suppressSnap);
+        placeAddVertex(leaf, point, draft.shares, suppressSnap, poleReach);
         return;
       }
       // Delete sub-mode — the same two phases.
@@ -710,17 +720,18 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
   );
 
   const updatePreviewAction = useCallback(
-    (point: WorldCoordinate, suppressSnap = false, reachDeg = 0) => {
+    (pressed: WorldCoordinate, suppressSnap = false, reachDeg = 0, poleReach = 0) => {
       // 止まっている間は置く点が無いので、下見を出さない。頂点を配置する局面でなければ、吸着先も引かない。
       if (conflictPaused || draft === null) return;
-      const first = suppressSnap ? null : firstPointWithin(draft.vertices, point, reachDeg);
+      const first = suppressSnap ? null : firstPointWithin(draft.vertices, pressed, reachDeg);
       if (first !== null) {
         setDraft((d) => (d === null ? d : updatePreview(d, first)));
         return;
       }
       // 吸着の予告は、クリックしたときと同じ供給元・同じ条件で引く（予告と配置を食い違わせない）。
       const leaf = resolveTargetLeaf(draft.targetFeatureId);
-      const proximity = leaf === undefined ? null : snapCandidateAt(leaf, point, draft.vertices.length, suppressSnap);
+      const { point, near: proximity } = readOutlinePress(pressed, poleReach, (at) =>
+        leaf === undefined ? null : snapCandidateAt(leaf, at, draft.vertices.length, suppressSnap));
       const previewSnap: RingPreviewSnap | null =
         proximity === null
           ? null
@@ -798,11 +809,14 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
     return draft !== null ? RING_EDIT_FLOW.Drafting : RING_EDIT_FLOW.SelectingTarget;
   }, [armed, conflictPaused, subMode, draft, deleteTargetId]);
 
+  const deleteTarget = deleteTargetId === null ? undefined : resolveTargetLeaf(deleteTargetId);
+  const seaDeletable = deleteTarget !== undefined && outerCoastlines(deleteTarget.shape).length > 0;
   const guide = useMemo(() => {
     if (subMode === RING_EDIT_SUBMODE.Delete) {
-      return deleteTargetId !== null
-        ? RING_EDIT_STRINGS.guideDeleteRing
-        : RING_EDIT_STRINGS.guideSelectDeleteTarget;
+      if (deleteTargetId === null) return RING_EDIT_STRINGS.guideSelectDeleteTarget;
+      return seaDeletable
+        ? RING_EDIT_STRINGS.guideDeleteRingOrSea
+        : RING_EDIT_STRINGS.guideDeleteRing;
     }
     if (draft === null) return RING_EDIT_STRINGS.guideSelectTarget;
     const circling = readRingCircling(draft);
@@ -815,7 +829,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
       return RING_EDIT_STRINGS.guideDrawRingMore(MIN_RING_VERTICES - placed);
     }
     return RING_EDIT_STRINGS.guideDrawRingReady;
-  }, [subMode, draft, deleteTargetId]);
+  }, [subMode, draft, deleteTargetId, seaDeletable]);
 
   // 止まっている間は確定できない。これが偽なので、宿主が道具を構え直しても見張り
   // （`useDraftSwitchGuard`）は「捨てますか」を出さない（教訓 5.95）。

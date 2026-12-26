@@ -38,7 +38,7 @@ import { REPARENT_STRINGS } from '../../src/ui/reparent/strings';
 import { COMMAND_LABEL_TEXT, RESULT_STRINGS } from '../../src/ui/shell/command-result-strings';
 import { leaveViewMode, type WorldPos } from '../helpers';
 import { confirmReparent, markInLedger, openReparentOptions, pickTool, propertyField, typeIntoProperty } from './edit-steps';
-import { deepInsidePoint, showMemo } from './line-memo';
+import { deepInsidePoint, showMemo } from './memo-display';
 import { recordScenario } from './recorder';
 import {
   anchorSpans,

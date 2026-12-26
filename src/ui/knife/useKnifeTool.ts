@@ -48,6 +48,7 @@ import {
   idle,
   knifeGuideText,
   placeCutPoint,
+  circleCutLine,
   selectInheritor as selectInheritorTx,
   selectTarget as selectTargetTx,
   largestPieceIndex,
@@ -57,6 +58,9 @@ import {
   type KnifeState,
   type SplitEditProposal,
 } from '../../domain/knife/index';
+import { circlingCut } from '../../domain/knife/circling-cut';
+import { circlingProblem } from '../../domain/world-ring/circling-draft';
+import { shapeRejectionMessage } from '../add/strings';
 
 import { typedFieldsOf, type TypedFields } from '../add/add-draft-store';
 import { KNIFE_TARGET_GONE_MESSAGE, KNIFE_TOOL_TEXT } from './strings';
@@ -167,6 +171,8 @@ export interface UseKnifeToolActions {
   selectTarget(featureId: FeatureId): void;
   /** Place a cut-line vertex (FR-90). */
   placeCutPoint(point: WorldCoordinate): void;
+  /** 1〜2 点の分断線を、世界を一周する線にする。一周させられない線は、面の追加と同じ文で断る。 */
+  circleCutLine(): void;
   /** A click inside the固定円: closes the cut at ≥3 pts, else adds a vertex (FR-92). */
   clickInsideCircle(point: WorldCoordinate, insideCircle: boolean): void;
   /** 最後の頂点取り消し (FR-78). */
@@ -208,6 +214,8 @@ export interface UseKnifeToolActions {
    * 確定すると今の面の一部が消える（編集メニューの「元に戻す」は、プロパティを入れている間も押せる）。
    */
   recheckCut(): void;
+  /** 引き継ぎ先を選ぶ画面を閉じ、点と対象を残したまま分断線の引き直しへ戻る（Escape の 1 段）。 */
+  backToCut(): void;
   /** 保存が断られた局面から、点を残したまま分断線の引き直しへ戻る。打った名前・種別は持ち越す。 */
   resumeFromRejected(): void;
   /** 年の移動の［破棄する］。どの局面からでも、対象を掴んだまま空の分断線へ戻す（B112）。 */
@@ -354,6 +362,15 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
       redrawLine((s) => clickInsideCircleTx(s, point, insideCircle)),
     [redrawLine],
   );
+
+  const circleCutLineAction = useCallback(() => {
+    const circled = circleCutLine(state);
+    if (circled === state || circled.phase !== KNIFE_PHASE.DrawingCut) return;
+    const ring = circlingCut(circled.line);
+    const problem = ring === null ? null : circlingProblem(ring);
+    if (problem === null) redrawLine(circleCutLine);
+    else setMessage(shapeRejectionMessage({ kind: problem }));
+  }, [state, redrawLine]);
 
   const undoCutPoint = useCallback(() => redrawLine(undoLastCutPoint), [redrawLine]);
 
@@ -582,6 +599,12 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
     setMessage(null);
   }, []);
 
+  // 片は確定し直したときに作り直すので、選びかけの引き継ぎ先は持ち越さない。
+  const backToCut = useCallback(() => {
+    setState(backToDrawing);
+    setMessage(null);
+  }, []);
+
   // 断られた理由の文は、直す手がかりなので残す。
   const resumeFromRejected = useCallback(() => {
     if (!rejected) return;
@@ -641,6 +664,7 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
     start,
     selectTarget,
     placeCutPoint: placeCutPointAction,
+    circleCutLine: circleCutLineAction,
     clickInsideCircle,
     undoCutPoint,
     confirmCut: confirmCutAction,
@@ -651,6 +675,7 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
     dropTarget,
     recheckCut,
     discardCutLine,
+    backToCut,
     resumeFromRejected,
     discardForTimeMove,
     releaseTarget,

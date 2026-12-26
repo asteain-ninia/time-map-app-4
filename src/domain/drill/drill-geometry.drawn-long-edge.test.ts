@@ -89,10 +89,10 @@ describe('打った 2 点の経度の差が 180 度を超える穴あけ', () =>
     expect(split).toEqual(drill(wideLeaf(true), region));
   });
 
-  it('狭い面からはみ出す範囲は、分けて打っても「収まっていない」と断る', () => {
-    expect(drill(seamLeaf(), splitAtMapEdges([[176, -5], [200, -5], [200, 5], [176, 5]]))).toEqual({
-      status: DRILL_CHECK_STATUS.NotDrillable,
-      reason: DRILL_REJECT.NotContained,
-    });
+  it('狭い面からはみ出す範囲も、分けて打っても続けて打ったときと同じ土地をくり抜く', () => {
+    const region: readonly Point[] = [[176, -5], [200, -5], [200, 5], [176, 5]];
+    const split = drill(seamLeaf(), splitAtMapEdges(region));
+    expect(split.status).toBe(DRILL_CHECK_STATUS.Drillable);
+    expect(split).toEqual(drill(seamLeaf(), region));
   });
 });

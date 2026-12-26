@@ -53,7 +53,7 @@ function setup() {
         disk.delete(path);
       },
     },
-    backupFs: { listDir: async () => [], copyFile: async () => {}, remove: async () => {} },
+    backupFs: { listDir: async () => [], copyFile: async () => {}, remove: async () => {}, modifiedAt: async () => undefined },
     now: () => 1000,
     token: () => String(++serial),
     splitPath: (path) => ({ dir: '/d', name: path.slice(3) }),

@@ -703,6 +703,10 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 .menubar__items {
   position: fixed;
   top: var(--shell-appbar-h);
+  /* 「表示」は 20 行で約 570px あり、最小の窓（800×600）では下へはみ出す。中でスクロールする。 */
+  box-sizing: border-box;
+  max-height: calc(100vh - var(--shell-appbar-h) - 4px);
+  overflow-y: auto;
   list-style: none;
   margin: 0;
   padding: 4px 0;
@@ -1135,7 +1139,6 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 }
 
 .sidebar-list__filter-input:focus {
-  outline: none;
   border-color: var(--c-accent);
 }
 
@@ -1184,7 +1187,6 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 }
 
 .ledger__filter-input:focus {
-  outline: none;
   border-color: var(--c-accent);
 }
 
@@ -1442,7 +1444,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 }
 
 .ledger__name[aria-pressed='true'] .ledger__qualifier {
-  color: #e6f0ff;
+  color: #fff;
 }
 
 .ledger__done {
@@ -1804,7 +1806,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 }
 
 .jump-palette__item[aria-pressed='true'] .jump-palette__item-note {
-  color: #e6f0ff;
+  color: #fff;
 }
 
 .jump-palette__empty,
@@ -2001,9 +2003,16 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 }
 
 /* Cursor 経緯度 readout (FR-111): tabular digits so the text does not jitter in width
-   as the cursor moves, and nowrap so it never wraps the thin strip into two lines. */
+   as the cursor moves. 緯度と経度が 1 行に入らない狭い窓では、経度を 2 行目へ送る（B598）。
+   2 行が 28px の行に入る行の高さは、最終保存の文（.statusbar__saved-text）と同じ。 */
 .statusbar__coords {
   font-variant-numeric: tabular-nums;
+  white-space: normal;
+  line-height: 13px;
+}
+
+.statusbar__coords-part {
+  display: inline-block;
   white-space: nowrap;
 }
 
@@ -2592,6 +2601,11 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 .rail__tick[data-align='left'] {
   transform: none;
   align-items: flex-start;
+}
+
+/* 左端のラベルは、同じ左端に来るいまの年の縦線（幅 2px）の右から書き始める（B940）。 */
+.rail__tick[data-align='left'] .rail__tick-label {
+  padding-left: 4px;
 }
 
 .rail__tick-mark {
@@ -3774,12 +3788,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   gap: 8px;
 }
 
-/* FR-113 表示制御フィルタ (U41) — a display-control section in the 一覧 slot. Styled to
-   match the sidebar chrome (design tokens) so it reads as one panel, not a bolt-on. */
+/* FR-113 表示制御フィルタ (U41)。［表示▾］の画面の中身のすべて。 */
 .display-filter {
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--c-border);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -3922,6 +3932,17 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   width: 56px;
   min-height: 26px;
   font: inherit;
+}
+
+.rail__ymd-field input[aria-invalid='true'] {
+  border-color: #b3261e;
+}
+
+/* 月・日の誤り。「月日」の画面の中の 1 行で、時間軸の帯の高さは変えない。 */
+.rail__ymd-error {
+  flex: 1 0 100%;
+  font-size: var(--font-size-small);
+  color: #b3261e;
 }
 
 /* --- 影響ダイアログ（設計書 §A.3 / 増分 7 の中身 6・7）------------------------

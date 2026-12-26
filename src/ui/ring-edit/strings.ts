@@ -27,6 +27,8 @@ export const RING_EDIT_STRINGS = {
   guideSelectDeleteTarget: '穴・飛び地を削除する面をクリック',
   /** Guide in the delete sub-mode: click inside a ring to remove it. */
   guideDeleteRing: '削除したい穴または飛び地の内側をクリックしてください。',
+  /** 世界を一周する海岸線を持つ面での {@link guideDeleteRing}。海岸線の外側の海も削除できる。 */
+  guideDeleteRingOrSea: '削除する穴・飛び地・海の内側をクリック',
   /**
    * The target-selection click missed every face (教訓 5.12: 無反応にしない). The
    * production hit-test is 穴透過, so the 面 must be picked on its SOLID fill — a
@@ -99,10 +101,6 @@ export const RING_REJECT_MESSAGES = {
   'poles-adjacent': ADD_STRINGS.polesAdjacentRefused,
   'poles-unclosed': ADD_STRINGS.polesUnclosedRefused,
   'self-intersecting': '輪郭が自己交差しています。交差しない形状にしてください。',
-  // 増分 3 の手直し 2 回目: 緯度 ±90 度の外（北極の上・南極の下）には場所が無い。
-  // 追加の道具と同じ趣旨の文にする（画面の言い方を道具ごとに割らない）。
-  'outside-world':
-    '世界の外には配置できません（北緯 90 度より上、南緯 90 度より下）。地図内をクリックしてください。',
   // 増分 3 の手直し 2 回目: 確定の関門（U24）が断ったときの理由。これまでは黙って
   // 下書きを捨てていたので、利用者から見ると「確定を押しても何も起きない」だった。
   'confirm-long-drag':

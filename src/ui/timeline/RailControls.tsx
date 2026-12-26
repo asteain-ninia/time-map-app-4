@@ -32,6 +32,7 @@ import {
   draftFromTimePoint,
   parseYmdDraft,
   ymdErrorMessage,
+  ymdTypingError,
   type YmdDraft,
 } from './ymd-draft';
 
@@ -144,6 +145,22 @@ export function RailControls(props: RailControlsProps): JSX.Element {
   const yearFocusOriginRef = useRef<HTMLElement | null>(null);
   /** IME の変換確定の Enter を、ジャンプの Enter と取り違えない（`ui/ime-composition.ts` の 1 本）。 */
   const ime = useImeComposition();
+  /** 変換中か。`ime` の印は変わっても描き直さないので、入力中の誤りを出し直すために別に持つ。 */
+  const [composing, setComposing] = useState(false);
+  const composition = {
+    onCompositionStart: (): void => {
+      ime.handlers.onCompositionStart();
+      setComposing(true);
+    },
+    onCompositionEnd: (): void => {
+      ime.handlers.onCompositionEnd();
+      setComposing(false);
+    },
+    onBlur: (): void => {
+      ime.handlers.onBlur();
+      setComposing(false);
+    },
+  };
 
   // 別の書類になったら、前の書類で打ちかけた年と断りは捨てる（B534）。下の追従が現在の年を入れ直す。
   useEffect(() => {
@@ -178,13 +195,20 @@ export function RailControls(props: RailControlsProps): JSX.Element {
     year.select();
   }, [focusYearSignal]);
 
+  // **年だけ打ったなら年の粒度で確定する**（決定 (5)）。前に指定した月日を引きずらない。
+  // この打ちかけで月日も触っていたら、見えている月日のまま確定する（裁定）。
+  const effective: YmdDraft =
+    touched.year && !touched.ymd
+      ? { ...draft, monthSpecified: false, daySpecified: false }
+      : draft;
+  // 入力中の誤り（FR-67）。状態行には出さない（打つたびに直前の結果を消してしまう）。時間軸の範囲の外は、
+  // 打っている途中の年（範囲が 1000 年からのときの「1」）と区別できないので、確定するときに断る。
+  const typing = dirty && !composing ? ymdTypingError(effective, calendar) : null;
+  const yearError = refusal ?? (typing?.field === 'year' ? typing.message : null);
+  const ymdError = typing !== null && typing.field !== 'year' ? typing.message : null;
+  const announced = refusal ?? typing?.message ?? null;
+
   const confirmYear = (): void => {
-    // **年だけ打ったなら年の粒度で確定する**（決定 (5)）。前に指定した月日を引きずらない。
-    // この打ちかけで月日も触っていたら、見えている月日のまま確定する（裁定）。
-    const effective: YmdDraft =
-      touched.year && !touched.ymd
-        ? { ...draft, monthSpecified: false, daySpecified: false }
-        : draft;
     // 文字 → 完全な時刻の変換は **共有の 1 本**（`ymd-draft.ts`）を通す。素性欄の
     // 存続期間の欄と同じ規則で読む（教訓 5.44: 写しを作らない）。
     const parsed = parseYmdDraft(effective, calendar);
@@ -280,6 +304,7 @@ export function RailControls(props: RailControlsProps): JSX.Element {
         panelClassName="rail__popover"
         ariaLabel={RAIL_STRINGS.ymdAriaLabel}
         closeKey={closeKey}
+        measureKey={ymdError}
         {...(onPopoverOpenChange ? { onOpenChange: onPopoverOpenChange } : {})}
       >
         {() => (
@@ -289,8 +314,10 @@ export function RailControls(props: RailControlsProps): JSX.Element {
               <input
                 type="number"
                 aria-label={RAIL_STRINGS.jumpFieldMonthLabel(RAIL_STRINGS.jumpFieldTitle)}
+                aria-invalid={typing?.field === 'month'}
                 value={draft.monthText}
                 disabled={!draft.monthSpecified}
+                {...composition}
                 onChange={(e) => patch({ monthText: e.target.value }, { ymd: true })}
               />
               <button
@@ -314,8 +341,10 @@ export function RailControls(props: RailControlsProps): JSX.Element {
               <input
                 type="number"
                 aria-label={RAIL_STRINGS.jumpFieldDayLabel(RAIL_STRINGS.jumpFieldTitle)}
+                aria-invalid={typing?.field === 'day'}
                 value={draft.dayText}
                 disabled={!draft.monthSpecified || !draft.daySpecified}
+                {...composition}
                 onChange={(e) => patch({ dayText: e.target.value }, { ymd: true })}
               />
               <button
@@ -333,6 +362,10 @@ export function RailControls(props: RailControlsProps): JSX.Element {
                 {draft.daySpecified ? RAIL_STRINGS.ymdSpecified : RAIL_STRINGS.ymdUnspecified}
               </button>
             </label>
+            {/* 読み上げは年の欄の `role="alert"` が受け持つ。 */}
+            {ymdError !== null && (
+              <span className="rail__ymd-error" data-testid="rail-ymd-error">{ymdError}</span>
+            )}
           </div>
         )}
       </OptionPopover>
@@ -461,15 +494,15 @@ export function RailControls(props: RailControlsProps): JSX.Element {
           inputMode="numeric"
           className="rail__year-input"
           aria-label={RAIL_STRINGS.jumpFieldYearLabel(RAIL_STRINGS.jumpFieldTitle)}
-          aria-invalid={refusal !== null}
-          title={refusal ?? RAIL_STRINGS.jumpFieldTitle}
+          aria-invalid={yearError !== null}
+          title={yearError ?? RAIL_STRINGS.jumpFieldTitle}
           data-pristine={dirty ? 'false' : 'true'}
           data-text-history-key={jumps}
           value={draft.yearText}
           onChange={(e) => patch({ yearText: e.target.value })}
-          {...ime.handlers}
+          {...composition}
           onBlur={() => {
-            ime.reset();
+            composition.onBlur();
             yearFocusOriginRef.current = null;
           }}
           onKeyDown={(e) => {
@@ -505,9 +538,9 @@ export function RailControls(props: RailControlsProps): JSX.Element {
             見える行を足すとレールが 112px を超えて地図が動く（旧実装が 200 → 220px に
             伸びた事故そのもの）。読み上げのためだけに、寸法を持たない `role="alert"` を
             置く ―― 欄の枠の色（`aria-invalid`）と `title` も同じ文を持つ。 */}
-        {refusal !== null && (
+        {announced !== null && (
           <span className="rail__year-error" role="alert" data-testid="rail-year-error">
-            {refusal}
+            {announced}
           </span>
         )}
       </div>

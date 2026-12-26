@@ -55,7 +55,7 @@ export {
 } from './CursorCoordinateStatus';
 export {
   CursorPositionStore,
-  cursorCoordinateText,
+  cursorCoordinateTexts,
   CURSOR_READOUT_INTERVAL_MS,
   type CursorWorldPosition,
   type CursorPositionListener,
