@@ -87,11 +87,12 @@ function landRemains(root: DomainRoot, ring: Ring, at: { readonly before: Domain
 
 /**
  * `at` で削除した輪 `ring` が、より新しい年 `year` の形 `leaf` に残っているか。同じ輪が続いていれば残っている。ただし
- * 直轄領の穴は、その年に国のほかの下位領域が埋めていれば、穴のまま残っているとは言わない。
+ * 直轄領の穴は、その年に国のほかの下位領域が埋めていれば、穴のまま残っているとは言わない。同じ輪が無くても、直轄領は
+ * 土地で比べる。穴が 2 つに分かれた年などは、輪の番号が外周だけ続いて、穴は新しい番号になる。
  */
 function remains(root: DomainRoot, ring: Ring, at: { readonly before: DomainRoot; readonly time: TimePoint }, was: LeafFeature, leaf: LeafFeature, year: TimePoint): boolean {
   const same = sameRingIn(leaf, ring);
-  if (same === undefined) return !ringIdsCarried(was, leaf) && landRemains(root, ring, at, leaf, year);
+  if (same === undefined) return (isDirectDomainLeaf(leaf) || !ringIdsCarried(was, leaf)) && landRemains(root, ring, at, leaf, year);
   return !isDirectDomainLeaf(leaf) || landRemains(root, same, { before: root, time: year }, leaf, year);
 }
 
