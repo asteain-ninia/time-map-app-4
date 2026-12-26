@@ -1,6 +1,6 @@
 // 混在の合体（結合）で、結合の後も続く結ぶ対象（末端地物 T）が、後の年に集約地物になって、結合で消える結ぶ対象
 // （集約地物 R）だけを下位領域に持つ形。R が結合で居なくなると T はその年から下位領域を全て失い、T だけを下位領域に
-// 持つ上位領域 X も存在しなくなる。直す前は、自動で消える上位領域の計画（`planMergeEmptiedParents`）が結ぶ対象を
+// 持つ上位領域 X も存在しなくなる。直す前は、自動で消える上位領域の計画（`planMergeParentChanges`）が結ぶ対象を
 // 全部見る相手から外していたので、T も X も計画に載らず、X はどの年にも存在しない記録として残った（保存の前の確認が
 // 聞き、開き直すと修復を聞かれる。ダイアログの予告も何も言わなかった）。
 //
@@ -11,12 +11,13 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { withName } from '../../domain/attributes';
 import { parentCreate, parentExisting, parentNone, type ParentDecision } from '../../domain/affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { aggregate, fid, history, leafTile } from '../../domain/deletion/fixtures';
 import { toAffiliationEditProposal } from '../../domain/editing/apply-affiliation-proposal';
-import { isDirectDomainLeaf } from '../../domain/feature';
+import { isDirectDomainLeaf, withAttributes } from '../../domain/feature';
 import { existenceIndexOf, existenceIntervals } from '../../domain/hierarchy/existence';
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { asRingId, asVertexId, type FeatureId } from '../../domain/ids';
@@ -209,5 +210,39 @@ describe('混在の合体（結合）で続く結ぶ対象が、後の年に、�
     expectClean(state);
     expect(existsIn(state, xId)).toEqual([{ start: Y(2500), end: null }]);
     expect(existsIn(state, fid('T'))).toEqual([{ start: Y(0), end: null }]);
+  });
+});
+
+describe('結果地物の下へ移る国が、存在しない年の記録を削除される（B259）', () => {
+  it('ダイアログの予告は、所属変更の確認と同じ文で、国の記録を削除する年を言う', () => {
+    // 1200 年に国 M（ただ 1 つの州 a）を末端地物 R の下へ移し、1500 年に a を最上位へ移す。M は 1500 年に名前を変えた。
+    const r = leafTile('R', 0, 0, 8, 8);
+    const t = leafTile('T', 0, 8, 8, 8, undefined, [r]);
+    const a = leafTile('a', 8, 0, 8, 8, 'M', [r]);
+    let root: DomainRoot = {
+      histories: [
+        history('R', [{ year: 0, features: [r.feature], vertices: r.vertices }]),
+        history('T', [{ year: 0, features: [t.feature], vertices: t.vertices }]),
+        history('a', [{ year: 0, features: [a.feature], vertices: a.vertices }]),
+        history('M', [
+          { year: 0, features: [aggregate('M')], vertices: [] },
+          { year: 1500, features: [withAttributes(aggregate('M'), withName(aggregate('M').attributes, '新M'))], vertices: [] },
+        ]),
+      ],
+      settings: DEFAULT_SETTINGS,
+      baseMap: DEFAULT_BASEMAP,
+    };
+    root = reparent(root, 1200, fid('M'), parentExisting(fid('R')));
+    root = reparent(root, 1500, fid('a'), parentNone);
+    expectClean(root);
+    const startsOfM = (state: DomainRoot) => state.histories.find((h) => h.featureId === fid('M'))!.series.entries.map((e) => e.start.year);
+    expect(startsOfM(root)).toEqual([0, 1200, 1500]);
+
+    expect(notice(root)).toEqual([REPARENT_STRINGS.previewRecordsRemoved('1500年', ['新M'])]);
+    const { state } = merge(root);
+    expectClean(state);
+    expect(startsOfM(state)).toEqual([0, 1200]);
+    // 国が存在する年に、結果地物の下にある記録は残る。
+    expect(existsIn(state, fid('M'))).toEqual([{ start: Y(0), end: Y(1500) }]);
   });
 });

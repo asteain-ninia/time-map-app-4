@@ -145,7 +145,7 @@ export function useToolPreviewNotices(
 
   /**
    * 結ぶ対象を失って自動で消える上位領域と、それが再び現れる年の予告の文（結ぶの板が使う）。確定が
-   * 主体の記録を動かすのと同じ 1 本を通した記録との、存在の差から数える（`planMergeEmptiedParents`）。その年の地物は、
+   * 主体の記録を動かすのと同じ 1 本を通した記録との、存在の差から数える（`planMergeParentChanges`）。その年の地物は、
    * 結ぶの提案に渡すのと同じもの（その年に存在する地物に、置き場がその年に存在しない集約地物ならそれと上の存在しない
    * 集約地物を足す。`featuresWithDestination`）。
    */

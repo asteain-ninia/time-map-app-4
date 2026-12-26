@@ -12,7 +12,7 @@
 //   - 所属変更の予告（{@link planEmptiedParents}）は、確定と同じ引き継ぎの計画どおりに、移す地物の記録の所属だけを
 //     行き先へ差し替えた記録を作り、確定の前の記録との存在の差を取る。幾何は回さない。確定の後の記録との存在の差と
 //     同じになる（`ui/reparent/move-notice-matches-commit.property.test.tsx`）。
-//   - 合体の予告（`merge/moved-records.ts` の `planMergeEmptiedParents`）は、確定と同じ 1 本で主体とその下位領域の記録を
+//   - 合体の予告（`merge/moved-records.ts` の `planMergeParentChanges`）は、確定と同じ 1 本で主体とその下位領域の記録を
 //     動かし、結果地物の代わりを足した記録との存在の差を取る。これも幾何は回さない。
 //   - 形を無くす確定の予告（{@link emptiedPlansAfterVanish}。`ui/vertex-delete.ts`）は、確定そのものを当てた記録との
 //     存在の差を取る。

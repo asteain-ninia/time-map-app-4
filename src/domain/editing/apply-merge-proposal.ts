@@ -308,7 +308,7 @@ export function applyMergeProposal(
     topCreatedId = gainingId;
     gainingId = afterById.get(gainingId)?.parentId;
   }
-  // 0b・0c・1. 主体・その下位領域の記録を動かす。ダイアログの予告（`planMergeEmptiedParents`）と同じ 1 本。結合した年の
+  // 0b・0c・1. 主体・その下位領域の記録を動かす。ダイアログの予告（`planMergeParentChanges`）と同じ 1 本。結合した年の
   // 下位領域と続く結ぶ対象の、確定の年の記録（ここで結合した年に割った錨）は、手順 2 が提案の姿で書き直す。
   const moved = moveMergeRecords(
     current.histories,

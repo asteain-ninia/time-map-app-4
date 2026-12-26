@@ -216,7 +216,7 @@ export function reparentNowhereNotice(
 /**
  * 下位領域を全て失う集約地物が、後の年に存在しなくなる・再び現れることを言う文（年と種類ごとに 1 文。古い順）。
  * `plans` は、確定の前後の存在の差から作った計画（所属変更の `planEmptiedParents`・合体（結合）の
- * `planMergeEmptiedParents`・形を無くす確定の `emptiedPlansAfterVanish`）。`features` は確定の年の地物
+ * `planMergeParentChanges`・形を無くす確定の `emptiedPlansAfterVanish`）。`features` は確定の年の地物
  * （名前を引く）、`at` は確定の年。
  *
  * 確定の年に存在しなくなること（所属変更の板と {@link emptiedNoticeLines}）と、どの年にも存在しなくなること
