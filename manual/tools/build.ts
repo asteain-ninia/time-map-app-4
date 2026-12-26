@@ -304,19 +304,12 @@ function linePath(feature: Extract<SampleFeature, { kind: 'line' }>, collections
 }
 
 /**
- * 集約地物の存続期間のどの年にも、下位領域が 1 つ以上あることを確かめる（下位領域の無い年の集約地物は存在しない）。
- * 下位領域の始まる年・終わる年で区切って見る。
+ * 集約地物の始まる年に、下位領域が 1 つ以上あることを確かめる（定義の年の書き間違いを見つける）。後の年に下位領域が
+ * 居なくなる区間は断らない。アプリは、その区間の集約地物を存在しないと読む（要件定義書 FR-35）。
  */
-function assertAggregateNeverEmpty(def: SampleDefinition, f: SampleFeature): void {
-  const label = `${f.id}（${f.name}）`;
-  const children = def.features.filter((c) => c.parent === f.id);
-  const end = f.to ?? Number.POSITIVE_INFINITY;
-  const cuts = [f.from, ...children.flatMap((c) => (c.to === undefined ? [c.from] : [c.from, c.to]))];
-  for (const year of [...new Set(cuts)].filter((y) => y >= f.from && y < end).sort((a, b) => a - b)) {
-    if (!children.some((c) => c.from <= year && (c.to === undefined || c.to > year))) {
-      throw new SampleBuildError(`${label}: ${year} 年からの区間に下位領域が無い（集約地物の始まりは、いちばん早い下位領域の年に揃える）`);
-    }
-  }
+function assertAggregateStartsWithChild(def: SampleDefinition, f: SampleFeature): void {
+  if (def.features.some((c) => c.parent === f.id && c.from <= f.from && (c.to === undefined || c.to > f.from))) return;
+  throw new SampleBuildError(`${f.id}（${f.name}）: 始まりの ${f.from} 年に下位領域が無い（集約地物の始まりは、いちばん早い下位領域の年に揃える）`);
 }
 
 /** 見本の定義と元データ（別名 → GeoJSON）から、プロジェクトを組み立てる。 */
@@ -421,7 +414,7 @@ export function buildSampleProject(def: SampleDefinition, collections: Collectio
       feature = { ...feature, color: createColorInfo(true, p.fillColor, p.selectedColor, BORDER_COLOR) };
     }
     const end = f.to === undefined ? null : timePointYear(f.to);
-    if (feature.kind === FEATURE_KIND.Aggregate) assertAggregateNeverEmpty(def, f);
+    if (feature.kind === FEATURE_KIND.Aggregate) assertAggregateStartsWithChild(def, f);
     const anchor = createAnchor(asAnchorId(`a-${f.id}-${f.from}`), createAnchorSnapshot([feature], createVertexStore(b.vertices)));
     const entry = createAnchorEntry(anchor, timePointYear(f.from), end);
     return { featureId: feature.id, series: normalizeSeries([entry], calendar) };

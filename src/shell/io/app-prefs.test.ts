@@ -25,7 +25,6 @@ import {
   type AppPrefsEnv,
   type AppPrefsFs,
 } from './app-prefs';
-import { SHELL_IO_STRINGS } from './strings';
 
 /**
  * 記憶の中の fs（注入して物理ディスクに触らない）。書き込みは本物と同じ形（一時ファイルを
@@ -195,7 +194,7 @@ describe('読み書き（失敗を例外にしない）', () => {
     expect(result.ok).toBe(false);
     // 返す値は書こうとした値ではなく、いま効いている（ディスクの）値。
     expect(result.prefs).toEqual(DEFAULT_APP_PREFS);
-    if (!result.ok) expect(result.message).toBe(SHELL_IO_STRINGS.prefsWriteFailed(`（${SHELL_IO_STRINGS.writeReasonDenied}）`));
+    if (!result.ok) expect(result.error).toMatchObject({ code: 'EACCES', message: 'EACCES: permission denied' });
     // 覚え書きは残らない。
     await expect(readAppPrefs(env)).resolves.toEqual(DEFAULT_APP_PREFS);
   });
@@ -211,7 +210,7 @@ describe('読み書き（失敗を例外にしない）', () => {
     const failing: AppPrefsEnv = { fs: { ...memoryFs(Object.fromEntries(ok.files), 6) }, userDataDir: DIR };
     const result = await writeAppPrefs(failing, { autoSaveIntervalMinutes: 30 });
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.message).toContain(SHELL_IO_STRINGS.writeReasonNoSpace);
+    if (!result.ok) expect(result.error).toMatchObject({ code: 'ENOSPC' });
     // 設定ファイルは書く前のまま（「値は変えていません」が事実）。読み直しても世代数は 50 で、
     // 既定の 10 へは戻らない（戻ると次の保存で古い世代が確認なしに消える）。
     const fsAfter = failing.fs as ReturnType<typeof memoryFs>;
