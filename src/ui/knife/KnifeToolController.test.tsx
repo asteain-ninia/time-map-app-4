@@ -347,6 +347,28 @@ describe('KnifeToolController — target select → cut → confirm (受け入�
     h.unmount();
   });
 
+  // 端が面の中や境界の上にある線は、延長すれば面を横切る形でも分割できない（FR-90）。
+  it.each([
+    ['面の中で終わる', 5],
+    ['境界の上で終わる', 10],
+  ])('B772: %s分断線を断る文は、延長で足りるとは言わず、面の外で描き終えるよう案内する', (_name, endLat) => {
+    const h = mountKnife();
+    activateKnife(h.store);
+    clickInput(5, 5);
+    clickInput(5, -5);
+    clickInput(5, endLat);
+    fireEvent.click(screen.getByTestId('knife-confirm-cut'));
+    const text = screen.getByTestId('knife-message').textContent;
+    expect(text).not.toContain('延長');
+    expect(text).toContain('面の外で描き終えてください');
+    // 案内のとおり、面の外で描き終えると分割できる。
+    fireEvent.click(screen.getByTestId('knife-undo'));
+    clickInput(5, 15);
+    fireEvent.click(screen.getByTestId('knife-confirm-cut'));
+    expect(screen.getByTestId('knife-inheritor-dialog')).toBeInTheDocument();
+    h.unmount();
+  });
+
   it('B771: 断られた後に分断線の点を追加するか 1 つ戻すと、前の線を断った文は消える', () => {
     const h = mountKnife();
     activateKnife(h.store);
