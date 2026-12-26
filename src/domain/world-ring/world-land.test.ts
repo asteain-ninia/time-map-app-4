@@ -1,4 +1,4 @@
-// 世界を一周する輪が関わる土地の重なり・比較・辺の上の点の除去（技術方針 §6.27）。
+// 世界を一周する輪が関わる土地の引き算・重なり・比較・辺の上の点の除去（技術方針 §6.27）。
 // 変異検査（2026-12-26）で生き残った分岐を、手計算で答えの分かる形で固定する。
 import { describe, expect, it } from 'vitest';
 
@@ -9,6 +9,7 @@ import { createVertex } from '../vertex';
 import {
   sameWorldLand,
   shapeKeepsWorldLand,
+  subtractWorldLand,
   withoutPassingPoints,
   worldLandWithinRoundingOf,
   worldOverlap,
@@ -41,6 +42,22 @@ describe('重なり', () => {
     const unreadable = land(circlingRing(points([0, 60], [0, 70]), 'north'));
     expect(worldOverlap(unreadable, box(0, 0, 30, 30))).toBeUndefined();
     expect(worldOverlap(box(0, 0, 30, 30), unreadable)).toBeUndefined();
+  });
+});
+
+describe('引き算', () => {
+  it('世界全部になる土地からは引けない', () => {
+    // 北の極冠と帯と南の極冠を合わせると世界全部になる。全体を組み直すと輪に書けず断られるが、
+    // 北の極冠を引いた残りは書けて、共通部分も測れる。全体が書けなかったことを見落として進むと、
+    // 書けなかった全体の広さを読もうとして壊れる。
+    const cap = (lat: number, side: 'north' | 'south'): WorldArea =>
+      land(circlingRing(points([0, lat], [90, lat], [180, lat], [-90, lat]), side));
+    const band = land(
+      circlingRing(points([0, 80], [90, 80], [180, 80], [-90, 80]), 'south'),
+      circlingRing(points([0, -80], [90, -80], [180, -80], [-90, -80]), 'south'),
+    );
+    const wholeWorld: WorldArea = [...cap(80, 'north'), ...band, ...cap(-80, 'south')];
+    expect(subtractWorldLand(wholeWorld, cap(80, 'north'))).toEqual({ kind: 'rejected' });
   });
 });
 
