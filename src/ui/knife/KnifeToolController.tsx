@@ -1093,7 +1093,8 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
         twoPiecesReason === null
           ? ''
           : KNIFE_STRINGS.twoPiecesShort(twoPiecesReason);
-      return `${reason}${note}${knife.guide}`;
+      // 1 点目の後は、理由だけで次にすることが分かる。描き方の案内を足すと、1280px の窓で切れる。
+      return `${reason}${note}${cutPoints === 1 ? '' : knife.guide}`;
     }
     return knife.guide;
   }, [

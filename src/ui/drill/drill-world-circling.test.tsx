@@ -181,7 +181,7 @@ describe('［穴あけを確定］を押した所での断り', () => {
     const drill = confirm(face('A', CAP), region);
     expect(drill.flow).toBe(DRILL_FLOW.DrawingRegion);
     expect(drill.region).toHaveLength(3);
-    expect(drill.message).toContain('穴・飛び地ツール');
+    expect(drill.message).toContain('分割ツールで、世界を一周する分断線');
   });
 
   it('世界を一周しない範囲は、今までどおり名前の入力へ進む', () => {
