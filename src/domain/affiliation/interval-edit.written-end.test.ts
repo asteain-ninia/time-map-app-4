@@ -1,6 +1,5 @@
-// 集約地物の歴史の錨に終了年を書いて途切れを作ると、その歴史の錨の続き（前の版がアプリの都合で割った、
-// その地物が一度も存在しない年の歴史の錨）も一緒に終わる。残すと、下位領域の終了年を消したときに、利用者が終わらせた
-// 集約地物がその年からまた存在する。
+// 集約地物の歴史の錨に終了年を書いたとき、変わるのはその歴史の錨の終わりだけで、後ろの歴史の錨は、国が存在しない年に
+// あって中身が同じでも残る。
 //
 //   npx vitest run src/domain/affiliation/interval-edit.written-end.test.ts
 
@@ -84,30 +83,25 @@ describe('集約地物の歴史の錨に終了年を書いて途切れを作る'
     expect(existsIn(cBack, 'U')).toEqual(['1000-1100']);
   });
 
-  it('続きの歴史の錨が何本あっても、その地物が存在しない年のものは全部一緒に終わる', () => {
-    const start: readonly FeatureHistory[] = [
-      history('c', [{ year: 1000, end: 1200, ...leaf('c', 0, 'P') }]),
-      history('P', [{ year: 1000, ...agg('P') }, { year: 1200, ...agg('P') }, { year: 1300, ...agg('P') }]),
-    ];
-    const after = writeEnd(start, 'P', 1000, 1100);
-    expect(recordsOf(after, 'P')).toEqual(['1000→1100 集約']);
-  });
-
-  it('続きの中に利用者が中身を変えた歴史の錨があれば、そこからは残す', () => {
-    const empty = aggregate('P');
+  it.each([
+    ['中身が同じ', 'P'],
+    ['改名した', '改名した国'],
+  ])('B721: 国が存在しない年にある%s歴史の錨は、前の歴史の錨に終了年を書いても残る', (_, name) => {
     const start: readonly FeatureHistory[] = [
       history('c', [{ year: 1000, end: 1200, ...leaf('c', 0, 'P') }]),
       history('P', [
-        { year: 1000, ...agg('P') },
-        { year: 1200, features: [empty], vertices: [] },
-        { year: 1300, features: [renamed(empty, '改名した国')], vertices: [] },
+        { year: 1000, features: [renamed(aggregate('P'), 'P')], vertices: [] },
+        { year: 1200, features: [renamed(aggregate('P'), 'P')], vertices: [] },
+        { year: 1300, features: [renamed(aggregate('P'), name)], vertices: [] },
       ]),
     ];
     const after = writeEnd(start, 'P', 1000, 1100);
-    expect(recordsOf(after, 'P')).toEqual(['1000→1100 集約', '1300→ 集約']);
+    expect(recordsOf(after, 'P')).toEqual(['1000→1100 集約', '1200→ 集約', '1300→ 集約']);
+    expect(after[1]!.series.entries.slice(1)).toEqual(start[1]!.series.entries.slice(1));
+    expect(existsIn(after, 'P')).toEqual(['1000-1100']);
   });
 
-  it('続きの歴史の錨の年にその地物が存在するなら残す（途切れの後にまた存在する）', () => {
+  it('後ろの歴史の錨の年に国が存在するなら、途切れの後にまた存在する', () => {
     const start: readonly FeatureHistory[] = [
       history('c', [{ year: 1000, end: 1200, ...leaf('c', 0, 'P') }]),
       history('c2', [{ year: 1000, ...leaf('c2', 40, 'P') }]),
@@ -118,8 +112,8 @@ describe('集約地物の歴史の錨に終了年を書いて途切れを作る'
     expect(existsIn(after, 'P')).toEqual(['1000-1100', '1200-']);
   });
 
-  it('次の歴史の錨の始まりと同じ年を書いても途切れはできないので、何も終わらせない', () => {
-    // 州が終わった年に、前の版が国の側にも歴史の錨を書いていた記録。
+  it('次の歴史の錨の始まりと同じ年を書いても途切れはできず、州の終了年を消すと国は途切れずに存在する', () => {
+    // 州が終わった年に、国の側にも歴史の錨がある記録。
     const [, , u] = nested();
     const cEnded = [
       history('c', [{ year: 1000, end: 1200, ...leaf('c', 0, 'P') }]),
@@ -132,13 +126,13 @@ describe('集約地物の歴史の錨に終了年を書いて途切れを作る'
     expect(existsIn(cBack, 'P')).toEqual(['1000-']);
   });
 
-  it('続きの歴史の錨に終了年を書いて、その後ろの続きとのあいだに途切れを作るときも同じ', () => {
+  it('国が存在しない年の歴史の錨に終了年を書いても、その後ろの歴史の錨は残る', () => {
     const start: readonly FeatureHistory[] = [
       history('c', [{ year: 1000, end: 1200, ...leaf('c', 0, 'P') }]),
       history('P', [{ year: 1000, ...agg('P') }, { year: 1200, ...agg('P') }, { year: 1300, ...agg('P') }]),
     ];
-    // 1200 年の歴史の錨に終了年 1250 を書く。1200〜1250 年は 1 枚の面として続く（B74）。1300 年の続きは一緒に終わる。
+    // 1200 年の歴史の錨に終了年 1250 を書く。1200〜1250 年は 1 枚の面として続く（B74）。
     const after = writeEnd(start, 'P', 1200, 1250);
-    expect(recordsOf(after, 'P')).toEqual(['1000→ 集約', '1200→1250 leaf']);
+    expect(recordsOf(after, 'P')).toEqual(['1000→ 集約', '1200→1250 leaf', '1300→ 集約']);
   });
 });

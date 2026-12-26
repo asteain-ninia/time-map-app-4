@@ -151,9 +151,6 @@ function commit(root: DomainProject, intent: AnchorIntervalEditIntent, mint: () 
   return begun.ok && begun.result.status === PROCESS_STATUS.Committed ? begun.result.state : null;
 }
 
-const parentOf = (e: FeatureHistory['series']['entries'][number], id: FeatureId): FeatureId | undefined =>
-  e.anchor.snapshot.features.find((x) => x.id === id)?.parentId;
-
 /** 系列を書き出す。途切れずに続く同じ中身の歴史の錨は、前の歴史の錨へまとめる。 */
 function mergedRecords(h: FeatureHistory): readonly string[] {
   const out: { start: number; end: number | null; text: string }[] = [];
@@ -318,10 +315,6 @@ describe('存続期間の編集の往復は、編集した地物のほかの記�
         const stay = existenceIntervals(indexOf(before), own.featureId);
         const until = entry.end?.year ?? own.series.entries[own.series.entries.indexOf(entry) + 1]?.start.year ?? Infinity;
         if (!stay.some((s) => s.start.year <= entry.start.year && (s.end?.year ?? Infinity) >= until)) return;
-        // 書いた終わりの年ちょうどから、利用者の印の無い最上位になる下位領域は、所属を外して終わらせていた前の版の記録と
-        // 見分けられず、終わりを消すと戻る（`interval-edit.ts` の `detachedWithoutMarkAt`）ので数えない。
-        if (trip === '終了年を書いて消す' && before.histories.some((h) => h.series.entries.some((e, i, all) =>
-          e.start.year === at.year && parentOf(e, h.featureId) === undefined && i > 0 && parentOf(all[i - 1]!, h.featureId) === own.featureId))) return;
         const middle = commit(before, there, mint);
         if (middle === null) return;
         if (existenceDiff(indexOf(before), indexOf(middle), before.histories.map((h) => h.featureId)).some((c) => c.featureId !== own.featureId)) counts.vanished += 1;
