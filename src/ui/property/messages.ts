@@ -614,6 +614,11 @@ export const PROPERTY_STRINGS = {
    */
   ringDeleteLineLastTerritoryReappears: (at: string, reappearsAt: string): string =>
     `この面の最後の外周です。削除すると、${at}からこの地物は存在しなくなります。ただし、${reappearsAt}の記録から再び存在します（より新しい記録は削除されません）`,
+  /** 世界を一周する海岸線の外側の海の削除。 */
+  seaDeleteTitle: '海を削除します',
+  seaDeleteLineShape: (coastlines: number): string =>
+    `海岸線が ${String(coastlines)} 本削除され、海だった範囲がこの面の土地になります`,
+  seaDeleteConfirm: 'この海を削除',
   ringDeleteConfirm: 'この穴・飛び地を削除',
   vertexDeleteTitle: (count: number): string => `頂点 ${String(count)} 個を削除します`,
   vertexDeleteLineCount: (count: number): string => `選択中の頂点 ${String(count)} 個が削除されます`,
@@ -748,6 +753,8 @@ export const PROPERTY_TEXT = {
   detailKindLabel: '種別',
   /** 種別ラベルが付いていないとき（詳細のパネルの「種別」。4 回目の 1-7）。 */
   detailKindNone: 'なし',
+  /** 塗り色・選択時色の値。`opacity` は「不透明度 0.7」の形。 */
+  detailColor: (color: string, opacity: string): string => `${color}（${opacity}）`,
   detailYes: 'はい',
   detailNo: 'いいえ',
   /** 保存できなかったとき（`PropertyPanel.tsx`。`saveFailedPrefix` のうしろ）。 */

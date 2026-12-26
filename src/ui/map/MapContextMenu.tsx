@@ -331,6 +331,13 @@ function DynamicContextMenu(props: DynamicContextMenuProps): JSX.Element {
     () => optionBar?.get().commit ?? NO_COMMIT_BUTTONS,
   );
 
+  // B709: 確定が押せないとき、道具が帯で既に知らせている案内をメニューにも出す。
+  const toolNextStep = useSyncExternalStore(
+    (onChange) => (optionBar === undefined ? NO_OPTION_BAR_UNSUBSCRIBE : optionBar.subscribe(onChange)),
+    () => optionBar?.get().nextStep ?? null,
+    () => optionBar?.get().nextStep ?? null,
+  );
+
   // 閉じる契機は `ContextMenu.tsx` と同じ（Escape キーと遅延登録した外側 pointerdown）。
   //
   // Escape キーは window のキャプチャフェーズで受け取り、伝播を止める。
@@ -461,6 +468,7 @@ function DynamicContextMenu(props: DynamicContextMenuProps): JSX.Element {
             data-tool-commit={button.id}
             disabled={button.disabled === true}
             aria-disabled={button.disabled === true}
+            title={button.disabled === true ? toolNextStep ?? undefined : undefined}
             onClick={() => {
               if (button.disabled === true) return;
               choose(button.onClick);

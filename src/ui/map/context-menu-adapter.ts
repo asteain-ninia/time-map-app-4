@@ -127,6 +127,7 @@ export interface ComposeInputArgs {
    * 項目名と無効理由の表示に使用する。
    */
   readonly monthDay?: string | undefined;
+  readonly isIndividuallyHidden?: ((featureId: FeatureId) => boolean) | undefined;
 }
 
 /**
@@ -164,6 +165,7 @@ export function buildComposeInput(args: ComposeInputArgs): ComposeInput {
     sharedLookup: lookups.sharedLookup,
     emphasizedFeatureIds,
     axisEmphasisLookup,
+    isIndividuallyHidden: args.isIndividuallyHidden,
     ...(markedFeatureIds === undefined ? {} : { markedFeatureIds }),
     monthDay: args.monthDay,
   };

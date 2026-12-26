@@ -17,6 +17,7 @@
 
 import type { WorldCoordinate } from '../domain/coordinate';
 
+import { DEFAULT_ADD_STYLE, draftCursor, snapRingPrimitive, type SnapRingStyle } from './add-batch';
 import { draftOutline, type DraftOutline } from './draft-outline';
 import type { DrawPrimitive } from './map-renderer';
 import type { WorldPoint } from './vtransform';
@@ -28,7 +29,7 @@ import type { WorldPoint } from './vtransform';
 // デザインにしている（FR-78 仮スタイル）。クロージング線は半透明の線で描く（仕様 §クロージング線
 // 半透明）。
 
-export interface DrillStyle {
+export interface DrillStyle extends SnapRingStyle {
   /** 領域の強調色（辺と配置済みマーカー）。 */
   readonly regionStroke: string;
   /** カーソルに追従するプレビューマーカーの塗り色（現在のホバー位置）。 */
@@ -47,12 +48,18 @@ export const DEFAULT_DRILL_STYLE: DrillStyle = {
   previewWidthPx: 1.5,
   closingWidthPx: 1.5,
   markerRadiusPx: 5,
+  // 吸着の予告（琥珀の輪）は、地物の追加と同じ見た目にする。
+  snapRingStroke: DEFAULT_ADD_STYLE.snapRingStroke,
+  snapRingRadiusPx: DEFAULT_ADD_STYLE.snapRingRadiusPx,
+  snapRingWidthPx: DEFAULT_ADD_STYLE.snapRingWidthPx,
 };
 
 /** 描画対象となる作成中の穴あけ領域（領域の頂点配列とホバー時のプレビュー点）。 */
 export interface DrillDraft {
   readonly region: readonly WorldCoordinate[];
   readonly preview: WorldCoordinate | null;
+  /** クリックすると吸着する既存の頂点の位置。無ければ予告を描かない。 */
+  readonly previewSnap?: WorldCoordinate | null;
 }
 
 function toWorldPoint(c: WorldCoordinate): WorldPoint {
@@ -133,7 +140,7 @@ function closingPrimitives(draft: DrillDraft, { closing }: DraftOutline, style: 
 /**
  * 穴あけの仮表示に使う描画要素の一覧を、奥から手前の順で構築する。
  * 順序は、配置済みの辺、半透明のクロージング線、カーソル追従のプレビュー辺とマーカー、
- * 最前面の配置済みマーカーである。領域が空（穴あけ中でない）ときは `[]` を返す。
+ * 配置済みマーカー、最前面の吸着の予告である。領域が空のときは、吸着の予告だけを描く（予告も無ければ `[]`）。
  * これは有効な空の描画フレームであり（教訓 5.18）、falsy な短絡評価で飛ばさない。
  * サイズはすべて画面座標で固定（FR-17）であり、座標変換と日付変更線をまたぐ複製は U17 が行う
  * （FR-07）。
@@ -142,12 +149,15 @@ export function buildDrillPrimitives(
   draft: DrillDraft,
   style: DrillStyle = DEFAULT_DRILL_STYLE,
 ): DrawPrimitive[] {
-  if (draft.region.length === 0) return [];
-  const outline = draftOutline(draft.region, draft.preview);
+  const snapped = draft.previewSnap ?? undefined;
+  const snapRing = snapped === undefined ? [] : [snapRingPrimitive(snapped, style)];
+  if (draft.region.length === 0) return snapRing;
+  const outline = draftOutline(draft.region, draftCursor(draft.preview, snapped));
   return [
     ...placedEdgePrimitives(outline, style),
     ...closingPrimitives(draft, outline, style),
     ...previewPrimitives(outline, style),
     ...markerPrimitives(outline, style),
+    ...snapRing,
   ];
 }

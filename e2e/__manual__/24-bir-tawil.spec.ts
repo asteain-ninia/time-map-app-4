@@ -42,7 +42,7 @@ import {
   saveProperty,
   typeIntoProperty,
 } from './edit-steps';
-import { appendToMemo } from './line-memo';
+import { appendToMemo } from './memo-display';
 import { recordScenario, type ScenarioContext } from './recorder';
 import {
   anchorSpans,

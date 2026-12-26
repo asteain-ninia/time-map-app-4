@@ -39,7 +39,7 @@ import {
   clearPreview,
   confirmShape,
   firstPointWithin,
-  flipCirclingSide,
+  flipLandSide,
   terminalAroundAll,
   placedVertex,
   placeVertex,
@@ -66,6 +66,7 @@ import {
 import type { WorldCoordinate } from '../../domain/coordinate';
 import { isWorldLatitude } from '../../domain/geo/latitude';
 import { circlingProblem } from '../../domain/world-ring/circling-draft';
+import { readOutlinePress } from '../../domain/world-ring/pole-press';
 import type { GridSpacingDeg } from '../../domain/basemap/grid';
 import { PROCESS_STATUS, type ProcessResult } from '../../domain/consistency/index';
 import type { NewFeatureProperties } from '../../domain/feature';
@@ -272,14 +273,15 @@ export interface UseAddToolActions {
    * ―― 切っているのは「他の地物に吸い寄せられること」だけである。
    *
    * `reachDeg` は、世界を一周した輪の最初の点へ戻ったとみなす近さ（度）。その中では、点を足さずに輪を閉じる。
+   * `poleReach` は、面の点を極と読む、地図の端からの近さ（度）。
    */
-  placeAt(raw: WorldCoordinate, suppressSnap?: boolean, reachDeg?: number): void;
+  placeAt(raw: WorldCoordinate, suppressSnap?: boolean, reachDeg?: number, poleReach?: number): void;
   /** Update the cursor-follow preview (high-frequency; FR-78). */
-  preview(raw: WorldCoordinate, suppressSnap?: boolean, reachDeg?: number): void;
+  preview(raw: WorldCoordinate, suppressSnap?: boolean, reachDeg?: number, poleReach?: number): void;
   /** 1〜2 点の形を、世界を一周する輪郭と決める。決められない置き方なら理由を出す。 */
   circleWorld(): void;
-  /** 一周の輪郭の土地を、反対の極の側にする。 */
-  flipCirclingSide(): void;
+  /** 一周の輪郭か、北極から南極まで届く面の土地を、反対側にする。 */
+  flipLandSide(): void;
   /**
    * 吸着の予告だけを消す（カーソルの位置はそのまま）。**吸着の設定を変えた瞬間**に呼ぶ:
    * 設定を切ったのに琥珀の輪が残り続けると「切ったのに効いている」と読める（そのときは
@@ -428,15 +430,19 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
   // 同じカーソル位置・設定なら、予告と配置は同じ吸着・関門を通る。
   // 共有頂点の体は保存された周回で判定する（snap-trace-border / 教訓 5.45）。
   const resolvePlacement = useCallback(
-    (current: AddSession, raw: WorldCoordinate, suppressSnap: boolean) => {
-      const proximity = suppressSnap || !toolCanShare(current.tool)
-        ? null : (resolveProximity?.(raw, current.tool) ?? null);
-      const resolved = resolveSnap({ raw, gridSnap: current.gridSnap, gridSpacing, proximity });
+    (current: AddSession, raw: WorldCoordinate, suppressSnap: boolean, poleReach: number) => {
+      const nearest = (at: WorldCoordinate) => suppressSnap || !toolCanShare(current.tool)
+        ? null : (resolveProximity?.(at, current.tool) ?? null);
+      // 面の輪郭は、地図の端と外を押すと極の点になる。線と点は、地図の外を断る。
+      const { point, near: proximity } = current.tool === ADD_TOOL_KIND.Face
+        ? readOutlinePress(raw, poleReach, nearest)
+        : { point: raw, near: nearest(raw) };
+      const resolved = resolveSnap({ raw: point, gridSnap: current.gridSnap, gridSpacing, proximity });
       if (blocksSharedVertexReuse(current, proximity?.vertexId ?? null)) {
-        return { resolved, proximity, touching: [], nestingIn: undefined, refusal: ADD_STRINGS.snapAlreadyUsed };
+        return { point, resolved, proximity, touching: [], nestingIn: undefined, refusal: ADD_STRINGS.snapAlreadyUsed };
       }
       if (!isWorldLatitude(resolved.coordinate.lat)) {
-        return { resolved, proximity, touching: [], nestingIn: undefined, refusal: ADD_STRINGS.outsideWorldRefused };
+        return { point, resolved, proximity, touching: [], nestingIn: undefined, refusal: ADD_STRINGS.outsideWorldRefused };
       }
       const touching = current.tool === ADD_TOOL_KIND.Face
         ? (terminalsAt?.(proximity?.bodyCoordinate ?? resolved.coordinate) ?? [])
@@ -445,13 +451,13 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       const inside = touching.find((hit) => hit.onBoundary !== true);
       const around = inside === undefined ? undefined : terminalAroundAll(current, touching);
       const refusal = inside !== undefined && around === undefined ? hoverName(inside, false) : null;
-      return { resolved, proximity, touching, nestingIn: around, refusal };
+      return { point, resolved, proximity, touching, nestingIn: around, refusal };
     },
     [gridSpacing, resolveProximity, terminalsAt],
   );
 
   const placeAt = useCallback(
-    (raw: WorldCoordinate, suppressSnap = false, reachDeg = 0) => {
+    (raw: WorldCoordinate, suppressSnap = false, reachDeg = 0, poleReach = 0) => {
       const current = sessionRef.current;
       if (current === null) return;
       if (!suppressSnap && firstPointWithin(current, raw, reachDeg) !== null) {
@@ -459,7 +465,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
         setMessageSticky(false);
         return;
       }
-      const { resolved, proximity, touching, refusal } = resolvePlacement(current, raw, suppressSnap);
+      const { resolved, proximity, touching, refusal } = resolvePlacement(current, raw, suppressSnap, poleReach);
       if (refusal !== null) {
         setMessage(refusal);
         setMessageSticky(false);
@@ -486,7 +492,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
   );
 
   const preview = useCallback(
-    (raw: WorldCoordinate, suppressSnap = false, reachDeg = 0) => {
+    (raw: WorldCoordinate, suppressSnap = false, reachDeg = 0, poleReach = 0) => {
       if (phaseRef.current !== ADD_PHASE.Drawing) return;
       const current = sessionRef.current;
       if (current === null) return;
@@ -496,7 +502,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
         setSession((s) => (s === null ? s : updatePreview(s, first)));
         return;
       }
-      const { proximity, nestingIn, refusal } = resolvePlacement(current, raw, suppressSnap);
+      const { point, proximity, nestingIn, refusal } = resolvePlacement(current, raw, suppressSnap, poleReach);
       const previewSnap: PreviewSnap | null = proximity === null
         ? null : { coordinate: proximity.coordinate, sharedCandidateId: proximity.featureId };
       // 拒否は通常の吸着予告に優先。許可された共有頂点では従来どおり吸着予告、
@@ -505,7 +511,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       setMessage((currentMessage) => (messageSticky ? currentMessage : hoverNotice));
       setHoverIsGuide(refusal === null);
       // 琥珀の輪と生のカーソル位置は別の表示（従来の表示契約）。
-      setSession((s) => (s === null ? s : updatePreview(s, raw, previewSnap)));
+      setSession((s) => (s === null ? s : updatePreview(s, point, previewSnap)));
     },
     [resolvePlacement, messageSticky],
   );
@@ -562,8 +568,8 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
     if (problem === null) setSession(circled);
   }, []);
 
-  const flipCirclingSideAction = useCallback(() => {
-    setSession((current) => (current === null ? current : flipCirclingSide(current)));
+  const flipLandSideAction = useCallback(() => {
+    setSession((current) => (current === null ? current : flipLandSide(current)));
   }, []);
 
   const chooseParent = useCallback((parent: ParentSelection, byUser = false) => {
@@ -746,7 +752,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
     cancel,
     toggleGridSnap,
     circleWorld: circleWorldAction,
-    flipCirclingSide: flipCirclingSideAction,
+    flipLandSide: flipLandSideAction,
     chooseParent,
     revalidateParentSelection,
     completeShape,

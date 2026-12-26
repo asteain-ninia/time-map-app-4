@@ -5,6 +5,8 @@
 // 足した直後の状態にこれを当てる。重なりの検出も確定もこの後の状態を見るので、
 //   - 直轄領と新しい下位領域の重なりは、削ったあとなので板に出ない（検出から外す例外は要らない）。
 //   - 1 人目・2 人目・板を通った確定が同じ道を通る（入口が 1 つ）。
+//   - 整えられない年があって上位領域が末端のまま残り、その年から新しい面が重なりの解決で居なくなったときは、解決の
+//     後の記録に確定の直前でもう一度当てる（B930）。
 //   - 取り消しは追加と 1 回（追加の命令が後始末ごと状態を入れ替える）。
 //
 // 過去の 2 回の直しが戻された理由と、それぞれをどこで塞いでいるか（`docs/現状.md` の B39）:
@@ -481,6 +483,22 @@ export function settleParentAfterAdd(
   }
   if (parent.kind !== FEATURE_KIND.Leaf && parent.kind !== FEATURE_KIND.Aggregate) return current;
   return carveAndMaterialize(current, childId, parentId, calendar);
+}
+
+/**
+ * 重なりの解決を当てた後の記録 `root` で、足した面 `childId` の上位領域が末端のまま残っている年があれば、もう一度
+ * 後始末をする。残っていなければ `root` をそのまま返す（B930）。
+ */
+export function settleParentAfterResolution(
+  root: DomainProject,
+  childId: FeatureId,
+  at: TimePoint,
+  calendar: Calendar,
+): DomainProject {
+  const parentId = featureRecordAtIn(root.histories, childId, at, calendar)?.parentId;
+  return parentId === undefined || !parentLeftLeafWithChildren(root, parentId, calendar)
+    ? root
+    : settleParentAfterAdd(root, childId, at, calendar);
 }
 
 /**

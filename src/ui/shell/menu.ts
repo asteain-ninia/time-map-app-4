@@ -137,6 +137,19 @@ export const STANDARD_MENUS: readonly MenuDef[] = [
       // focus guard only stands down for TEXT inputs (focus-guard.ts). Declared HERE so
       // it reaches the keymap AND the ショートカット一覧 from one source (教訓 5.33).
       item(COMMAND_ID.ViewFitAll, { key: 'Home', ctrlOrMeta: true }),
+      item(COMMAND_ID.ViewFitSelection, { key: 'f' }),
+      item(COMMAND_ID.ViewToggleGrid, { key: 'g' }),
+      // Shift+[ と Shift+] は、日本語配列でも US 配列でも `key` が `{`・`}` で届く。
+      item(
+        COMMAND_ID.ViewDepthDown,
+        { key: '[', shift: true },
+        [{ key: '{', shift: true }],
+      ),
+      item(
+        COMMAND_ID.ViewDepthUp,
+        { key: ']', shift: true },
+        [{ key: '}', shift: true }],
+      ),
       // 時間の 11 コマンド（増分 6 / 設計書 §I.2 の「時間」の群）。**現状は時間を
       // 動かす打鍵が 1 つも無い**（C8）。メニューは 5 つのままで（FR-111）、
       // 「見ている年を動かす」操作なので 表示 に置く。

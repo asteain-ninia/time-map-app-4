@@ -119,6 +119,8 @@ describe('refusesKeyRepeat — 押しっぱなしで繰り返さない規則の 
     expect(refusesKeyRepeat(COMMAND_ID.ToolsSurvey, true)).toBe(true);
     expect(refusesKeyRepeat(COMMAND_ID.ViewToggleViewMode, false)).toBe(true);
     expect(refusesKeyRepeat(COMMAND_ID.ViewFocusMenuBar, false)).toBe(true);
+    expect(refusesKeyRepeat(COMMAND_ID.ViewToggleGrid, false)).toBe(true);
+    expect(refusesKeyRepeat(COMMAND_ID.ViewDepthUp, false)).toBe(false);
     expect(refusesKeyRepeat(COMMAND_ID.EditUndo, false)).toBe(false);
     expect(refusesKeyRepeat(COMMAND_ID.EditUndo, true)).toBe(true);
     expect(refusesKeyRepeat(COMMAND_ID.EditRedo, true)).toBe(true);

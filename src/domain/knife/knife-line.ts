@@ -18,7 +18,10 @@ import { placedShortWay } from '../geo/long-edge';
 export const KNIFE_LINE_KIND = {
   /** An open polyline (must cross the target boundary to split it). */
   Open: 'open',
-  /** A closed polygon (interior = one half, exterior = the other). */
+  /**
+   * A closed polygon (interior = one half, exterior = the other). 世界を一周する線は、北側と南側に分ける
+   * （`circling-cut.ts`）。1〜2 点の線は、利用者が一周と決めたときだけ閉じる。
+   */
   Closed: 'closed',
 } as const;
 

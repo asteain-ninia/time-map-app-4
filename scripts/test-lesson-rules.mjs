@@ -226,8 +226,8 @@ export const RAW_PARENT_ID_READ_FILES = {
     '一覧の材料へ記録の所属を写す（親子は森で引く）。代表点の子の束は集約地物の側から引くので、居ない親の束は使われない',
   'src/ui/discovery/ledger.ts':
     '同名の見分けの親の名前を、その年の一覧の行から引く。引けなければ「最上位」と出す',
-  'src/ui/property/PropertyPanel.tsx':
-    '上位領域の欄。名前はその年の地物で引き直し（featureAt）、居なければ最上位と出す',
+  'src/ui/property/derived-values.ts':
+    '右サイドバーと詳細パネルの上位領域の欄。名前はその年の地物で引き直し（featureAt）、居なければ最上位と出す',
   'src/ui/property/anchor-diff.ts': '錨と錨の差分。記録どうしの比較なので生の値が正しい',
   'src/ui/property/useEndHere.ts':
     '「この年で終了する」の断りの親の名前はその年で引き直す（featureByIdAt。居なければ記録の持ち主へ落ちる）。後の記録の所属（laterAffiliations）は、その記録の年で名前を引く',
@@ -386,7 +386,7 @@ export const RAW_RESOLVE_AT_FILES = {
     '［○年で終了する］で終わりを書く錨を引く（書く側）。押せるかは、その年に存在するか（featureByIdAt）で決める',
   'src/ui/ring-hierarchy-gate.ts': '編集の前のその年の面を、編集した地物の自分の歴史の錨から引く（記録どうしの比べ）',
   'src/ui/property/useAnchorEdit.ts': 'ほかの錨から項目を写す錨（その年に効いている記録そのもの）を、編集メニューから引く',
-  'src/ui/shell/SidebarContent.tsx':
+  'src/ui/property/derived-values.ts':
     '選んだ面の輪郭の種類を、その面の自分の歴史の錨の輪から引く（一周と記録したか）。その年に存在しない地物では、右の欄がこの行を出さない。下位領域は断面で読む',
   'src/ui/time/governing-series.ts': 'その年に効いている錨の地物と頂点の数（記録そのものを見せる）',
 };

@@ -421,7 +421,10 @@ export function AnchorList(props: AnchorListProps): JSX.Element {
                   {sentenceFor(indexInDataset)}
                 </span>
                 {entry.end !== null && (
-                  <span className="anchor-list__end">
+                  <span
+                    className="anchor-list__end"
+                    title={PROPERTY_STRINGS.anchorEndsAt(formatTimePoint(entry.end))}
+                  >
                     {PROPERTY_STRINGS.anchorEndsAt(formatTimePoint(entry.end))}
                   </span>
                 )}

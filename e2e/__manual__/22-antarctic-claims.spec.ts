@@ -1,4 +1,5 @@
-// マニュアルの見本 22「南極の重なる領有の主張（1957 年・1961 年・1962 年）」の録画（手本は `01-czechoslovakia.spec.ts`）。
+// マニュアルの見本 22「南極の重なる領有の主張（1939 年・1940 年・1946 年・1961 年）」の録画（手本は
+// `14-poland-partitions.spec.ts`）。
 //
 // 録り直しは 2 行（`manual/samples/22-antarctic-claims/sample.json` を替えた後も同じ。始まりのファイルは
 // 録るたびに生成器で作り直す）:
@@ -8,100 +9,158 @@
 // 出力は `manual/dist/videos/22-antarctic-claims.webm` と動画の記録 `22-antarctic-claims.json`、前後のファイル
 // `manual/out/22-antarctic-claims.gimoza` と `22-antarctic-claims-after.gimoza`。サイトは続けて `npm run manual:site`。
 //
-// 係争地の書き方の型のうち、この見本が見せるのは 1 つ: 主張の範囲の縁を線情報で描き、主張する国ごとの種別で
-// 見え方を切り替える（面は重なれないので、重なる主張は線で描く）。
+// 係争地の書き方の型のうち、この見本が見せるのは 1 つ: 主張の範囲は重なるが面は重なれないので、範囲の全体を
+// 主張する国の組み合わせごとの区画に分け、全体を上位領域にする。主張が増えた年に区画を分割する。
 //
 // 筋書き（`manual/samples/22-antarctic-claims/scenario.md`）:
-//   準備（録画の外）: 始まりのファイルを作って開き、1957 年を表示し、地図を南緯 50 度より南・西経 100〜10 度に寄せ、
-//         鍵を開ける。グリッドは新規作成の既定のまま（表示する・10 度）。
-//   録画: 地図でチリの線を選び、名前・種別・作業メモ → アルゼンチンの線を選ぶ（南緯 60 度の上の共有頂点の印）
-//         → 1961 年へ → 2 本の線の作業メモに条約の文を書き足して、それぞれ［1961年に錨を作って保存］→ 1962 年へ
-//         → ［╱ 線］で、吸着 ▾ の［グリッド］を入れ、4 点を置いて［線を確定］→ 名前と種別を入れて［保存］
-//         → ［✦ 選択］で英国の線を選び、作業メモを入れて保存 → ［表示 ▾］で 1 か国ずつの主張を見せる
-//         → ファイル → 名前を付けて保存。
-//   検査（録画の後）: 保存したファイルを読み直し、筋書きの「保存したファイルで確かめること」の 6 つ。
+//   準備（録画の外）: 始まりのファイルを作って開き、1939 年を表示する。地図は世界の全体、鍵は閉じたまま。
+//   録画: 深さ 0 で全体を選ぶ → 深さ 1 で 7 つの区画 → 主張の無い区画と英国の区画の種別・作業メモ → 鍵を開け、
+//         南極半島の側へ寄る → 1940 年に 2 回、1946 年に 2 回、極まで分割し、新しい区画に種別と作業メモ → 1961 年に
+//         全体の作業メモへ条約の文 → チリの主張を含む種別を強調 → 年を見比べる → ファイル → 名前を付けて保存。
+//   検査（録画の後）: 保存したファイルを読み直し、年ごとの区画の経度・種別・作業メモ・上位領域を確かめる。
+//
+// 分断線は、南緯 60 度の北の点と、地図の下の端（南緯 90 度）より外の点の 2 つで引く。どちらも面の外なので、区画は
+// 経線に沿って極まで分かれる。同じ操作は `src/ui/manual-antarctic.test.tsx` が jsdom で通している。
+// 分割の点には吸着が無いので、境の経度は押した画素の分だけ出典の値からずれる（検査が実測の値を標準出力に書く）。
 
-import { expect } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 
+import { FEATURE_KIND } from '../../src/domain/feature';
 import { asFeatureId } from '../../src/domain/ids';
-import { ADD_STRINGS } from '../../src/ui/add/strings';
+import type { DomainProject } from '../../src/domain/persistence/index';
+import { timePointYear } from '../../src/domain/time/time-point';
 import { EDIT_PLAN_STRINGS } from '../../src/ui/property/edit-plan-strings';
-import { leaveViewMode } from '../helpers';
-import { propertyField } from './edit-steps';
-import { appendToMemo, closeDisplayMenu, openDisplayMenu, showMemo, toggleKindLabel } from './line-memo';
-import { featureVertexIds, vertexIdNear } from './ops';
-import { recordScenario } from './recorder';
+import { verticesAt } from '../../src/ui/live-lookup';
+import type { WorldPos } from '../helpers';
+import { pickTool, propertyField, revealInLedger, splitFace, type NewFeatureValue } from './edit-steps';
+import { appendToMemo, closeDisplayMenu, openDisplayMenu, raiseDepthToOne, showMemo, toggleKindLabel } from './memo-display';
+import { recordScenario, type ScenarioContext } from './recorder';
 import {
   anchorSpans,
+  childIdsAtYear,
   expectSampleFileClean,
   featureAtYear,
-  frameMapAt,
+  featuresAtYear,
   openSample,
   publishSampleFiles,
   readSavedSample,
   setListHeight,
-  vertexDigest,
   yearDigest,
 } from './sample';
-import { jumpYear, saveAsFromMenu, yearText } from './steps';
+import { jumpYear, moveMapTo, saveAsFromMenu, unlockEditing, yearText } from './steps';
 
 const SAMPLE_ID = '22-antarctic-claims';
 const SAVED_FILE = '22-antarctic-claims-after.gimoza';
-/** `sample.json` の地物の id と名前・種別。 */
-const CHILE = asFeatureId('chile-claim');
-const CHILE_NAME = 'チリ南極領';
-const CHILE_KIND = 'チリの主張';
-const ARGENTINA = asFeatureId('argentina-claim');
-const ARGENTINA_NAME = 'アルゼンチン南極';
-const ARGENTINA_KIND = 'アルゼンチンの主張';
-/** 録画で描く英国の線。 */
-const BRITAIN_NAME = '英領南極地域';
-const BRITAIN_KIND = '英国の主張';
-const BRITAIN_MEMO =
-  '英国の主張: 南緯 60 度より南、西経 20 度から 80 度。英領南極地域は 1962-03-03 にできた。主張のもとは 1908 年と 1917 年の勅許状。';
-const Y1957 = 1957;
+/** `sample.json` の地物。 */
+const REGION = asFeatureId('antarctic-region');
+const REGION_NAME = '南緯 60 度より南の地域';
+const UNCLAIMED = asFeatureId('unclaimed');
+const BRITAIN = asFeatureId('britain');
+const Y1939 = 1939;
+const Y1940 = 1940;
+const Y1946 = 1946;
 const Y1961 = 1961;
-const Y1962 = 1962;
-/** 2 本の線の作業メモの末尾に書き足す文（`scenario.md` の 2-2）。 */
-const TREATY_ADDITION = '1961-06-23 に南極条約が発効し、主張は凍結された（新しい主張と広げることを止める）。';
-/** 地図を寄せる真ん中と、入れる範囲（南緯 50 度より南、西経 100〜10 度）。 */
-const VIEW_CENTER = { lon: -55, lat: -70 } as const;
-const VIEW_SPAN = { lon: 95, lat: 44 } as const;
-/** 地図で線を押す所（それぞれの線だけが通る経線の上。ほかの線の頂点から離れている）。 */
-const ON_CHILE = { lon: -90, lat: -75.5 } as const;
-const ON_ARGENTINA = { lon: -25, lat: -75.5 } as const;
-const ON_BRITAIN = { lon: -20, lat: -75.5 } as const;
-/**
- * 英国の線の 4 点（`scenario.md` の 3-3）。押す所と、グリッド（10 度）か頂点に吸着した後の所。南緯 90 度は地図の下の
- * 端なので、端の少し上（南緯 87 度）を押して、グリッドで 90 度へ寄せる。
- */
-const BRITAIN_CLICKS = [
-  { lon: -80, lat: -87 },
-  { lon: -80, lat: -60 },
-  { lon: -20, lat: -60 },
-  { lon: -20, lat: -87 },
-] as const;
-const BRITAIN_VERTICES = [
-  { lon: -80, lat: -90 },
-  { lon: -80, lat: -60 },
-  { lon: -20, lat: -60 },
-  { lon: -20, lat: -90 },
-] as const;
-/** 吸着した座標に許す差（度）。 */
-const SNAP_TOLERANCE_DEG = 0.01;
+/** 1961 年に、全体の作業メモの末尾へ書き足す文。 */
+const TREATY_ADDITION =
+  '1961-06-23 に南極条約が発効し、主張は凍結された（新しい主張と、主張を広げることを認めない。今ある主張を認めることも否むこともしない）。';
+/** 分割のときに地図を寄せる真ん中と、横に入れる経度の幅。 */
+const PENINSULA = { lon: -57, lat: -72 } as const;
+const PENINSULA_SPAN_LON = 110;
+/** 区画を押す緯度と、分断線の 2 点の緯度（南緯 60 度の北と、地図の下の端の外）。 */
+const PICK_LAT = -75;
+const CUT_LATS = [-56, -93] as const;
+/** 境の経度のずれとして許す幅（度。押した位置が 1 画素ほどずれる）。 */
+const LON_TOLERANCE = 0.25;
+
+interface Cut {
+  /** 分断線の経度。 */
+  readonly lon: number;
+  /** 元の区画として残る側と、新しい区画の側の経度（押す所）。 */
+  readonly keepLon: number;
+  readonly newLon: number;
+  readonly value: NewFeatureValue;
+  readonly memo: string;
+  /** できあがる新しい区画の西の端と東の端。 */
+  readonly extent: readonly [number, number];
+}
+const CUTS: Readonly<Record<typeof Y1940 | typeof Y1946, readonly Cut[]>> = {
+  [Y1940]: [
+    {
+      lon: -90,
+      keepLon: -94,
+      newLon: -85,
+      value: { name: 'チリが主張する区画', kind: 'チリの主張' },
+      memo: 'チリの主張: 西経 53 度から 90 度（1940-11-06 の布告 1747）。',
+      extent: [-90, -80],
+    },
+    {
+      lon: -53,
+      keepLon: -40,
+      newLon: -66,
+      value: { name: '英国とチリが主張する区画', kind: '英国・チリの主張' },
+      memo: '英国（西経 20 度から 80 度）と、チリ（西経 53 度から 90 度。1940-11-06 の布告 1747）の主張が重なる。',
+      extent: [-80, -53],
+    },
+  ],
+  [Y1946]: [
+    {
+      lon: -74,
+      keepLon: -77,
+      newLon: -63,
+      value: { name: '英国・チリ・アルゼンチンが主張する区画', kind: '英国・チリ・アルゼンチンの主張' },
+      memo: '英国（西経 20 度から 80 度）・チリ（西経 53 度から 90 度）・アルゼンチン（西経 25 度から 74 度。1946-09-02 の法令 8944）の主張が重なる。',
+      extent: [-74, -53],
+    },
+    {
+      lon: -25,
+      keepLon: -22.5,
+      newLon: -40,
+      value: { name: '英国とアルゼンチンが主張する区画', kind: '英国・アルゼンチンの主張' },
+      memo: '英国（西経 20 度から 80 度）と、アルゼンチン（西経 25 度から 74 度。1946-09-02 の法令 8944）の主張が重なる。',
+      extent: [-53, -25],
+    },
+  ],
+};
+/** チリの主張を含む種別。 */
+const CHILE_KINDS = [CUTS[Y1940][0]!, CUTS[Y1940][1]!, CUTS[Y1946][0]!].map((c) => c.value.kind);
+
+const at = (lon: number): WorldPos => ({ lon, lat: PICK_LAT });
+
+/** 分割を 1 回して、新しい区画の作業メモを入れ、その年の錨に保存する。 */
+async function cutZone(ctx: ScenarioContext, year: number, cut: Cut): Promise<void> {
+  const { page } = ctx;
+  const active = page.getByTestId('app-active-feature');
+  await splitFace(ctx, {
+    pick: at(cut.keepLon),
+    points: CUT_LATS.map((lat) => ({ lon: cut.lon, lat })),
+    keep: { contains: at(cut.keepLon) },
+    value: cut.value,
+  });
+  await ctx.pause(1000);
+  await pickTool(ctx, 'edit.select', { label: '選択の道具に戻す' });
+  await ctx.press('Escape');
+  await expect(active).toHaveText('');
+  await ctx.click(await ctx.mapPoint(at(cut.newLon)), { label: `地図で${cut.value.name}を選ぶ` });
+  await expect(propertyField(ctx, 'name')).toHaveValue(cut.value.name);
+  await appendToMemo(ctx, cut.memo, { label: `${cut.value.name}の作業メモを打つ`, delayMs: 30 });
+  await ctx.pause(500);
+  const save = page.getByTestId('save-button');
+  await expect(save).toHaveText(EDIT_PLAN_STRINGS.saveLabelOverwrite(yearText(year)));
+  await ctx.click(save, { label: '作業メモを保存' });
+  await expect(save).toBeDisabled();
+  await ctx.pause(800);
+  await ctx.press('Escape');
+  await expect(active).toHaveText('');
+}
 
 recordScenario(SAMPLE_ID, {
   savedFileName: SAVED_FILE,
   prepare: async (page, files) => {
-    await openSample(page, files, { sampleId: SAMPLE_ID, year: Y1957 });
-    const box = (await page.getByTestId('map-input-layer').boundingBox())!;
-    await frameMapAt(page, VIEW_CENTER, Math.min(box.width / VIEW_SPAN.lon, box.height / VIEW_SPAN.lat));
-    // 一覧は 3 行あれば足りる。「選んだ地物」の欄を広くしておく（一覧はこれより低くできない）。
-    await setListHeight(page, 180);
-    // 筋書きの準備のとおり、鍵は録画の前に開ける。
-    await leaveViewMode(page);
-    await page.getByTestId('map-input-layer').click({ position: { x: 5, y: 5 } });
-    await expect(page.getByTestId('app-active-feature')).toHaveText('');
+    // 分割が 4 回あるので、録画の project の上限（5 分）を広げる。
+    test.setTimeout(900_000);
+    await openSample(page, files, { sampleId: SAMPLE_ID, year: Y1939 });
+    // 一覧は 3 行ほどでよい。「選んだ地物」の欄を広くしておく。
+    await setListHeight(page, 190);
   },
   act: async (ctx) => {
     const { page } = ctx;
@@ -111,175 +170,134 @@ recordScenario(SAMPLE_ID, {
     const kindField = propertyField(ctx, 'kindLabel');
     const save = page.getByTestId('save-button');
 
-    // 1. 1957 年の姿。地図でチリの線を選び、名前・種別・作業メモを見せる。
-    ctx.mark(`${yearText(Y1957)}の姿`);
-    await ctx.pause(2000);
-    await ctx.click(await ctx.mapPoint(ON_CHILE), { label: '地図でチリの線を選ぶ' });
-    await expect(active).toHaveText(CHILE);
-    await ctx.scrollUntilVisible(kindField, panelBody);
-    await expect(nameField).toHaveValue(CHILE_NAME);
-    await expect(kindField).toHaveValue(CHILE_KIND);
+    // 1. 1939 年の姿。深さ 0 では、南緯 60 度より南の全体が 1 つの範囲に見える。
+    ctx.mark(`${yearText(Y1939)}の姿`);
     await ctx.pause(1500);
-    await showMemo(ctx, { label: '作業メモを開く' });
-    await ctx.pause(2500);
-    // アルゼンチンの線を選ぶ。南緯 60 度の上の西経 53〜74 度は、2 本の線が同じ頂点を通る（共有頂点の印が出る）。
+    await ctx.click(await ctx.mapPoint(at(-115)), { label: '地図で範囲の全体を選ぶ' });
+    await expect(active).toHaveText(REGION);
+    await expect(nameField).toHaveValue(REGION_NAME);
+    await ctx.pause(2000);
     await ctx.press('Escape');
-    await ctx.click(await ctx.mapPoint(ON_ARGENTINA), { label: '地図でアルゼンチンの線を選ぶ' });
-    await expect(active).toHaveText(ARGENTINA);
+    await expect(active).toHaveText('');
+
+    // 2. 深さを 1 にして、7 つの区画に分けて見せる。主張の無い区画と、英国の区画を選ぶ。
+    await raiseDepthToOne(ctx);
+    await ctx.pause(2000);
+    await ctx.click(await ctx.mapPoint(at(-115)), { label: '地図で主張の無い区画を選ぶ' });
+    await expect(active).toHaveText(UNCLAIMED);
     await ctx.scrollUntilVisible(kindField, panelBody);
-    await expect(nameField).toHaveValue(ARGENTINA_NAME);
-    await expect(kindField).toHaveValue(ARGENTINA_KIND);
-    await ctx.pause(3500);
-    await ctx.press('Escape', { label: '選びを外す' });
-    await expect(active).toHaveText('');
-    await ctx.pause(600);
-
-    // 2. 1961 年: 2 本の線の作業メモに条約の文を書き足し、それぞれ 1961 年に錨を作って保存する。
-    await jumpYear(ctx, Y1961, { label: `${yearText(Y1961)}へ` });
-    await ctx.pause(1000);
-    for (const [id, at, who] of [
-      [CHILE, ON_CHILE, 'チリ'],
-      [ARGENTINA, ON_ARGENTINA, 'アルゼンチン'],
-    ] as const) {
-      await ctx.click(await ctx.mapPoint(at), { label: `地図で${who}の線を選ぶ（1961 年）` });
-      await expect(active).toHaveText(id);
-      await ctx.pause(600);
-      await appendToMemo(ctx, TREATY_ADDITION, { label: `${who}の作業メモに書き足す` });
-      await ctx.pause(600);
-      await expect(save).toHaveText(EDIT_PLAN_STRINGS.saveLabelNewAnchor(yearText(Y1961)));
-      await ctx.click(save, { label: `${who}の線を 1961 年に錨を作成して保存` });
-      await expect(save).toBeDisabled();
-      await ctx.pause(1200);
-      await ctx.press('Escape');
-      await expect(active).toHaveText('');
-      await ctx.pause(500);
-    }
-
-    // 3. 1962 年: ［╱ 線］で、吸着 ▾ の［グリッド］を入れ、英国の主張の線を 4 点で描く。
-    await jumpYear(ctx, Y1962, { label: `${yearText(Y1962)}へ` });
-    await ctx.pause(1000);
-    const lineTool = page.getByTestId('tool-add.line');
-    await ctx.click(lineTool, { label: '線の道具' });
-    await expect(lineTool).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByTestId('add-input-layer')).toBeVisible();
-    await ctx.pause(600);
-    const snapButton = page.getByTestId('option-snap-button');
-    await ctx.click(snapButton, { label: '吸着を開いてグリッドを入れる' });
-    const gridSnap = page.getByTestId('add-grid-snap');
-    await expect(gridSnap).toBeVisible();
-    await ctx.click(gridSnap);
-    await expect(gridSnap).toBeChecked();
-    await ctx.pause(800);
-    await ctx.click(snapButton);
-    await expect(gridSnap).toBeHidden();
-    await ctx.pause(500);
-    const nextStep = page.getByTestId('option-bar-next-step');
-    for (const [i, at] of BRITAIN_CLICKS.entries()) {
-      if (i === 1) {
-        // 2 点目はチリの線の頂点に吸着させる。押す前に、予告「「チリ南極領」の頂点に合わせます」が出るのを確かめる。
-        await ctx.glide(await ctx.mapPoint(at), { label: 'チリの線の頂点に合わせる' });
-        await expect(nextStep).toContainText(ADD_STRINGS.snapPreview(CHILE_NAME));
-        await ctx.pause(1500);
-      }
-      await ctx.click(await ctx.mapPoint(at), i === 0 ? { label: '英国の線の点を順に置く' } : undefined);
-      await expect(page.getByTestId('add-vertex-count')).toHaveText(String(i + 1));
-      await ctx.pause(400);
-    }
-    const complete = page.getByTestId('add-complete');
-    await expect(complete).toHaveText(ADD_STRINGS.completeLine);
-    await ctx.click(complete, { label: '線を確定' });
-    const form = page.getByTestId('add-property-form');
-    await expect(form).toBeVisible();
-    await ctx.pause(600);
-    await ctx.type(page.getByTestId('add-name'), BRITAIN_NAME, { label: '英国の線の名前' });
-    await ctx.type(page.getByTestId('add-kind-label'), BRITAIN_KIND, { label: '英国の線の種別' });
-    await ctx.pause(400);
-    await ctx.click(page.getByTestId('add-save'), { label: '英国の線を保存' });
-    await expect(form).toHaveCount(0);
+    await expect(kindField).toHaveValue('主張なし');
+    await ctx.pause(2000);
+    await ctx.click(await ctx.mapPoint(at(-50)), { label: '地図で英国の区画を選ぶ' });
+    await expect(active).toHaveText(BRITAIN);
+    await ctx.scrollUntilVisible(kindField, panelBody);
+    await expect(kindField).toHaveValue('英国の主張');
     await ctx.pause(1200);
-
-    // ［✦ 選択］に戻し、英国の線を選んで作業メモを入れ、1962 年の錨に保存する。
-    await ctx.click(page.getByTestId('tool-edit.select'), { label: '選択の道具' });
+    await showMemo(ctx, { label: '作業メモを開く' });
+    await expect(page.getByTestId('detail-doc-text')).toContainText('西経 20 度から 80 度');
+    await ctx.pause(3000);
     await ctx.press('Escape');
     await expect(active).toHaveText('');
-    await ctx.click(await ctx.mapPoint(ON_BRITAIN), { label: '地図で英国の線を選ぶ' });
-    await expect(active).not.toHaveText('');
-    await expect(nameField).toHaveValue(BRITAIN_NAME);
+
+    // 3. 鍵を開け、南極半島の側へ寄る。
+    await unlockEditing(ctx, { label: '鍵を開ける' });
+    const map = (await page.getByTestId('map-input-layer').boundingBox())!;
+    await moveMapTo(ctx, PENINSULA, map.width / PENINSULA_SPAN_LON, '南極半島の側へ寄る');
+
+    // 4. 1940 年と 1946 年に、増えた主張の範囲の縁の経線で区画を分割する。
+    for (const year of [Y1940, Y1946] as const) {
+      await jumpYear(ctx, year, { label: `${yearText(year)}へ` });
+      await ctx.pause(800);
+      for (const cut of CUTS[year]) await cutZone(ctx, year, cut);
+      await ctx.pause(1500);
+    }
+
+    // 5. 1961 年: 一覧で範囲の全体（上位領域）を選び、条約の文を 1 回だけ書き足す。選ぶと地図が全体に寄る。
+    await jumpYear(ctx, Y1961, { label: `${yearText(Y1961)}へ` });
+    await revealInLedger(ctx, REGION);
+    await ctx.click(page.getByTestId(`feature-list-item-${REGION}`), { label: '一覧で範囲の全体を選ぶ' });
+    await expect(active).toHaveText(REGION);
+    await appendToMemo(ctx, TREATY_ADDITION, { label: '全体の作業メモに書き足す', delayMs: 30 });
     await ctx.pause(600);
-    await appendToMemo(ctx, BRITAIN_MEMO, { label: '英国の線の作業メモを打つ', delayMs: 35 });
-    await ctx.pause(600);
-    await expect(save).toHaveText(
-      new RegExp(`^(${EDIT_PLAN_STRINGS.saveLabelOverwrite(yearText(Y1962))}|${EDIT_PLAN_STRINGS.saveLabelNewAnchor(yearText(Y1962))})$`),
-    );
-    await ctx.click(save, { label: '英国の線を 1962 年の錨に保存' });
+    await expect(save).toHaveText(EDIT_PLAN_STRINGS.saveLabelNewAnchor(yearText(Y1961)));
+    await ctx.click(save, { label: '1961 年に錨を作成して保存' });
     await expect(save).toBeDisabled();
     await ctx.pause(1200);
+    // 選んだ地物は表示の条件から外れても描かれるので、見え方を変える前に選びを外す。
     await ctx.press('Escape', { label: '選びを外す' });
     await expect(active).toHaveText('');
-    await ctx.pause(600);
 
-    // 4. ［表示 ▾］で 1 か国ずつの主張を見せる（チリだけ → アルゼンチンと英国 → 3 本を重ねて）。
+    // 6. ［表示 ▾］で、チリの主張を含む 3 つの種別を強調し、1 か国の主張の範囲を見せて戻す。
     await openDisplayMenu(ctx, { label: '表示を開く' });
-    await ctx.pause(800);
-    await toggleKindLabel(ctx, ARGENTINA_KIND, 'hide', true, { label: 'アルゼンチンの主張を隠す' });
-    await toggleKindLabel(ctx, BRITAIN_KIND, 'hide', true, { label: '英国の主張を隠す' });
-    await ctx.pause(3000);
-    await toggleKindLabel(ctx, ARGENTINA_KIND, 'hide', false, { label: 'アルゼンチンの主張を戻す' });
-    await toggleKindLabel(ctx, CHILE_KIND, 'hide', true, { label: 'チリの主張を隠す' });
-    await ctx.pause(3000);
-    await toggleKindLabel(ctx, CHILE_KIND, 'hide', false, { label: '全部を戻す' });
-    await toggleKindLabel(ctx, BRITAIN_KIND, 'hide', false);
-    await ctx.pause(3000);
+    for (const [i, kind] of CHILE_KINDS.entries()) {
+      await toggleKindLabel(ctx, kind, 'emphasize', true, i === 0 ? { label: 'チリの主張を含む種別を強調する' } : undefined);
+    }
+    await ctx.pause(3500);
+    for (const [i, kind] of CHILE_KINDS.entries()) {
+      await toggleKindLabel(ctx, kind, 'emphasize', false, i === 0 ? { label: '強調を戻す' } : undefined);
+    }
     await closeDisplayMenu(ctx);
     await ctx.pause(600);
 
-    // 5. 保存する（ファイル → 名前を付けて保存）。
+    // 7. 区画が増えていく年を見比べる。
+    for (const year of [Y1939, Y1940, Y1946]) {
+      await jumpYear(ctx, year, { label: `${yearText(year)}を見る` });
+      await ctx.pause(2200);
+    }
+
+    // 8. 保存する（ファイル → 名前を付けて保存）。
     await saveAsFromMenu(ctx, SAVED_FILE, { label: '名前を付けて保存' });
     await ctx.pause(2500);
   },
   verify: async (page, files) => {
-    await expect(page.getByTestId('timeline-current')).toHaveText(yearText(Y1962));
+    await expect(page.getByTestId('timeline-current')).toHaveText(yearText(Y1946));
     const { report, saved, pristine } = readSavedSample(files, SAMPLE_ID);
-    // 1. データ整合性チェックの食い違い 0（ほか、アプリが開くときと同じ順の検査。形の検査も 0 件）。
     expectSampleFileClean(report);
-    // 2. 地物は 3 つ。
-    const ids = saved.histories.map((h) => String(h.featureId));
-    expect(ids).toHaveLength(3);
-    const britain = ids.find((id) => id !== CHILE && id !== ARGENTINA);
-    if (britain === undefined) throw new Error('英国の線が無い');
-    // 3. チリの錨は 1940・1961 年、アルゼンチンは 1957・1961 年。1961 年の作業メモは元の文＋条約の文。頂点の並びは同じ。
-    for (const [id, start, count] of [
-      [CHILE, 1940, 98],
-      [ARGENTINA, Y1957, 110],
-    ] as const) {
-      expect(anchorSpans(saved, id).map(([s]) => s), `${id} の錨の開始の年`).toEqual([start, Y1961]);
-      const original = featureAtYear(pristine, Y1957, id);
-      expect(featureAtYear(saved, Y1957, id).detailDocument).toBe(original.detailDocument);
-      expect(featureAtYear(saved, Y1961, id).detailDocument, `${id} の作業メモは元の文＋条約の文`).toBe(
-        `${original.detailDocument ?? ''}${TREATY_ADDITION}`,
-      );
-      expect(featureVertexIds(saved, Y1961, id)).toEqual(featureVertexIds(pristine, Y1957, id));
-      expect(featureVertexIds(saved, Y1962, id)).toHaveLength(count);
+    // 1939 年は始まりのファイルと同じ。
+    expect(yearDigest(saved, Y1939), `${yearText(Y1939)}の姿が始まりのファイルと同じ`).toBe(yearDigest(pristine, Y1939));
+    // 年ごとの面の数。どの区画も「南緯 60 度より南の地域」の下にある。
+    for (const [year, count] of [[Y1939, 7], [Y1940, 9], [Y1946, 11], [Y1961, 11]] as const) {
+      const leaves = featuresAtYear(saved, year).filter((f) => f.kind === FEATURE_KIND.Leaf).map((f) => String(f.id)).sort();
+      expect(leaves, `${yearText(year)}の区画の数`).toHaveLength(count);
+      expect(childIdsAtYear(saved, year, REGION), `${yearText(year)}の下位領域`).toEqual(leaves);
     }
-    // 4. 英国の線は 1962 年から、名前「英領南極地域」・種別「英国の主張」・作業メモ。頂点は 4 つで、グリッドと
-    //    チリの線の頂点に吸着した座標。(-80, -60) はチリの線と同じ頂点。
-    expect(anchorSpans(saved, britain).map(([s]) => s), '英国の線の錨の開始の年').toEqual([Y1962]);
-    const line = featureAtYear(saved, Y1962, britain);
-    expect([line.attributes.name, line.kindLabel, line.detailDocument]).toEqual([BRITAIN_NAME, BRITAIN_KIND, BRITAIN_MEMO]);
-    const britainVertices = featureVertexIds(saved, Y1962, britain);
-    expect(britainVertices).toEqual(BRITAIN_VERTICES.map((at) => vertexIdNear(saved, Y1962, at, SNAP_TOLERANCE_DEG)));
-    const joint = vertexIdNear(saved, Y1962, BRITAIN_VERTICES[1], SNAP_TOLERANCE_DEG);
-    expect(featureVertexIds(saved, Y1962, CHILE), '(-80, -60) はチリの線と同じ頂点').toContain(joint);
-    // 5. チリとアルゼンチンの線は、南緯 60 度の上で 22 個の頂点を共有する（始まりのファイルと同じ）。
-    const argentinaIds = new Set(featureVertexIds(saved, Y1962, ARGENTINA));
-    expect(featureVertexIds(saved, Y1962, CHILE).filter((id) => argentinaIds.has(id))).toHaveLength(22);
-    // 1957 年の姿は始まりのファイルと同じ。1961 年の頂点も同じ。
-    expect(yearDigest(saved, Y1957), `${yearText(Y1957)}の姿が始まりのファイルと同じ`).toBe(yearDigest(pristine, Y1957));
-    expect(vertexDigest(saved, Y1961), `${yearText(Y1961)}の頂点が始まりのファイルと同じ`).toBe(vertexDigest(pristine, Y1961));
-    // 6. 種別ごとの見え方（隠す）はファイルに入らない（FR-113）。入れる欄が無いので、地物の値だけを見た。
+    const measured: string[] = [];
+    const expectExtent = (year: number, name: string, extent: readonly [number, number]): void => {
+      const got = extentOf(saved, year, name);
+      measured.push(`${String(year)} ${name} ${got.map((x) => x.toFixed(2)).join('〜')}`);
+      for (const i of [0, 1] as const) expect(Math.abs(got[i] - extent[i]), `${name}の端 ${String(extent[i])} 度`).toBeLessThan(LON_TOLERANCE);
+    };
+    for (const year of [Y1940, Y1946] as const) {
+      for (const cut of CUTS[year]) {
+        const zone = featuresAtYear(saved, year).find((f) => f.attributes.name === cut.value.name);
+        if (zone === undefined) throw new Error(`${yearText(year)}に ${cut.value.name} が無い`);
+        expect([zone.kindLabel, zone.detailDocument]).toEqual([cut.value.kind, cut.memo]);
+        expect(anchorSpans(saved, String(zone.id))[0]?.[0], `${cut.value.name}の始まり`).toBe(year);
+        expectExtent(year, cut.value.name, cut.extent);
+      }
+    }
+    // 元の区画は、主張する国の組み合わせが変わらない側に残る。
+    expectExtent(Y1946, 'どの国も主張していない区画', [-150, -90]);
+    expectExtent(Y1946, '英国とチリが主張する区画', [-80, -74]);
+    expectExtent(Y1946, '英国が主張する区画', [-25, -20]);
+    // 条約の文は、全体の 1961 年の錨にだけある。
+    expect(anchorSpans(saved, REGION).map(([s]) => s)).toContain(Y1961);
+    const memo = featureAtYear(pristine, Y1939, REGION).detailDocument ?? '';
+    expect(featureAtYear(saved, Y1946, REGION).detailDocument).toBe(memo);
+    expect(featureAtYear(saved, Y1961, REGION).detailDocument).toBe(memo + TREATY_ADDITION);
+    console.log(`[22-antarctic-claims] 区画の西の端と東の端（度）: ${measured.join('、')}`);
   },
   // 通った回だけ、前後のファイルを manual/out/22-antarctic-claims.gimoza と 22-antarctic-claims-after.gimoza に写す。
   publish: (files) => {
     publishSampleFiles(files, SAMPLE_ID);
   },
 });
+
+/** その年の、その名前の面の西の端と東の端（経度。180 度をまたぐ面には使わない）。 */
+function extentOf(project: DomainProject, year: number, name: string): readonly [number, number] {
+  const f = featuresAtYear(project, year).find((x) => x.attributes.name === name);
+  if (f?.kind !== FEATURE_KIND.Leaf) throw new Error(`${yearText(year)}に面 ${name} が無い`);
+  const { byId } = verticesAt(project, timePointYear(year));
+  const lons = f.shape.rings.flatMap((r) => r.vertexIds.map((id) => byId.get(id)!.coordinate.lon));
+  return [Math.min(...lons), Math.max(...lons)];
+}

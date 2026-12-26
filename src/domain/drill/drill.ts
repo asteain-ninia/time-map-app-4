@@ -21,8 +21,8 @@
 import { type WorldCoordinate } from '../coordinate';
 import type { Feature, LeafFeature, NewFeatureProperties } from '../feature';
 import { FEATURE_KIND } from '../feature';
-import type { FeatureId, ShapeToolIdPorts } from '../ids';
-import { ringCoordinates, ringFlaws } from '../geometry/ring-flaws';
+import type { FeatureId, ShapeToolIdPorts, VertexId } from '../ids';
+import { shapeCirclesWorld } from '../ring';
 import type { TimePoint } from '../time/time-point';
 import type { VertexStore } from '../vertex';
 import type { VertexReuseCheck } from '../vertex-reuse';
@@ -30,6 +30,7 @@ import {
   checkDrillable,
   DRILL_CHECK_STATUS,
   DRILL_REJECT,
+  outlineCrossesItself,
   type DrillRejectKind,
 } from './drill-geometry';
 import { drillRejectMessage } from './messages';
@@ -56,6 +57,8 @@ export interface DrillInput {
   readonly store: VertexStore;
   /** The designated region to carve (a closed ring of ≥3 vertices). */
   readonly region: readonly WorldCoordinate[];
+  /** 範囲の点が吸着した既存の頂点（FR-30）。2 つの形にその位置の頂点があれば、同じ頂点を引く。 */
+  readonly snappedVertexIds?: readonly VertexId[];
   /** 編集基準時刻 = 現在選択時刻 (FR-57); the anchor time the edit confirms at. */
   readonly editBaseTime: TimePoint;
   /** The new feature's initial properties (name / color / kindLabel). */
@@ -116,10 +119,7 @@ function reject(reason: DrillRejectKind): DrillRejected {
 
 /** 細さで断るときの理由。面の輪郭がもともと交わっていれば、原因は細さでなくその交わりである。 */
 function thinReason({ target, store }: DrillInput): DrillRejectKind {
-  const crossed = target.kind === FEATURE_KIND.Leaf && target.shape.rings.some((ring) => {
-    const points = ringCoordinates(ring.vertexIds, store);
-    return points !== undefined && ringFlaws(points).crossings > 0;
-  });
+  const crossed = target.kind === FEATURE_KIND.Leaf && outlineCrossesItself(target, store);
   return crossed ? DRILL_REJECT.TargetSelfIntersecting : DRILL_REJECT.TooThin;
 }
 
@@ -153,10 +153,11 @@ export function drillRegion(input: DrillInput): DrillResult {
     geometry: check,
     newProperties: input.newProperties,
     ids: input.ids,
+    ...(input.snappedVertexIds === undefined ? {} : { snappedVertexIds: input.snappedVertexIds }),
     ...(input.reusable === undefined ? {} : { reusable: input.reusable }),
   });
   if (proposal === undefined) {
-    return reject(check.status === DRILL_CHECK_STATUS.DrillableCircling ? DRILL_REJECT.WorldCircling : thinReason(input));
+    return reject(shapeCirclesWorld(target.shape) ? DRILL_REJECT.WorldCircling : thinReason(input));
   }
 
   return {

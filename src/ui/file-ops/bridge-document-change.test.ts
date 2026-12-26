@@ -23,7 +23,9 @@ function makeHost(opts: { gate?: () => Promise<PreSaveGateResult>; save?: () => 
   };
   const preSaveGate = vi.fn(opts.gate ?? (async (): Promise<PreSaveGateResult> => ({ kind: 'proceed' })));
   const onSaved = vi.fn();
+  const logSaveException = vi.fn();
   const host = {
+    logSaveException,
     api,
     buildSaveRequest: () => ({ manifest: serialize(buildEmptyProject()), baseMapImage: new Uint8Array() }),
     needsSaveAs: () => false,
@@ -44,6 +46,7 @@ function makeHost(opts: { gate?: () => Promise<PreSaveGateResult>; save?: () => 
     api,
     preSaveGate,
     onSaved,
+    logSaveException,
     swapDocument: () => {
       documentGeneration += 1;
     },
@@ -121,11 +124,12 @@ describe('B197: 保存は頼まれた時点の文書だけを書く', () => {
 describe('保存の途中で例外になっても、知らせを出せる結末で返す', () => {
   it('主プロセスへの頼みが例外で返ったら WriteFailed になり、次の保存も走る', async () => {
     let calls = 0;
-    const { host, api, onSaved } = makeHost({
+    const error = new Error('dialog unavailable');
+    const { host, api, onSaved, logSaveException } = makeHost({
       save: () => {
         calls += 1;
         return calls === 1
-          ? Promise.reject(new Error('dialog unavailable'))
+          ? Promise.reject(error)
           : Promise.resolve({ ok: true, path: 'a.gimoza' } as SaveResponse);
       },
     });
@@ -137,6 +141,8 @@ describe('保存の途中で例外になっても、知らせを出せる結末�
       expect(failed.message).toBe(OVERWRITE_STRINGS.failedUnknownReason);
     }
     expect(onSaved).not.toHaveBeenCalled();
+    // 元の文は画面に出ないので、診断ログに残す。
+    expect(logSaveException.mock.calls).toEqual([[error]]);
     expect((await ports.save()).kind).toBe(SAVE_OUTCOME.Saved);
     expect(api.save).toHaveBeenCalledTimes(2);
   });

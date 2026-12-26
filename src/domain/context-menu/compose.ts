@@ -113,6 +113,8 @@ export interface ComposeInput {
    *     「強調をすべて解除」— the ONE action that does clear the 種別/深度 axis.
    */
   readonly axisEmphasisLookup: AxisEmphasisLookup;
+  /** B708: 個別非表示の上書きが既にあるか。出した項目が何も変えない状態を理由つきで断る。 */
+  readonly isIndividuallyHidden?: ((featureId: FeatureId) => boolean) | undefined;
   /**
    * いま見ている年に、対象の地物の錨が既にあるか（FR-57 / 設計書 §D.3）。「この年に歴史の錨を作成」
    * の有効・無効だけを決める、任意の入力である。
@@ -529,7 +531,9 @@ export function composeContextMenu(input: ComposeInput): ContextMenuModel | NoMe
   }
 
   if (displayTargetId !== null) {
-    items.push(enabledItem(MENU_ITEM_KIND.HideFeature));
+    items.push(input.isIndividuallyHidden?.(displayTargetId) === true
+      ? disabledItem(MENU_ITEM_KIND.HideFeature, DISABLE_REASON.FeatureAlreadyHidden)
+      : enabledItem(MENU_ITEM_KIND.HideFeature));
     const emphasisItemKind = input.emphasizedFeatureIds.has(displayTargetId)
       ? MENU_ITEM_KIND.UnemphasizeFeature
       : MENU_ITEM_KIND.EmphasizeFeature;
