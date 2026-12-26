@@ -55,7 +55,7 @@ export interface EndHereDeps {
   readonly calendar: Calendar;
   readonly statusMessageStore: StatusMessageStore;
   readonly anchorIntervalDispatchRef: MutableRefObject<HostAnchorIntervalDispatch | null>;
-  readonly endHereResultRef: MutableRefObject<StatusMessage | null>;
+  readonly operationResultRef: MutableRefObject<StatusMessage | null>;
   readonly focusPropertyTab: () => void;
   readonly propertyDraftStatus: PropertyDraftStatusStore;
   readonly endHereDrawingTarget: MutableRefObject<{ readonly tool: ToolId; readonly id: FeatureId } | null>;
@@ -91,7 +91,7 @@ export function useEndHere({
   calendar,
   statusMessageStore,
   anchorIntervalDispatchRef,
-  endHereResultRef,
+  operationResultRef,
   focusPropertyTab,
   propertyDraftStatus,
   endHereDrawingTarget,
@@ -146,7 +146,7 @@ export function useEndHere({
         );
         if (discardedDraft !== undefined && discardedDraft !== '') statusMessageStore.noticeAfter(discardedDraft);
         // 同じ対象の終了でも、確定後の描画で道具が面を手放すことがある。
-        endHereResultRef.current = statusMessageStore.get();
+        operationResultRef.current = statusMessageStore.get();
       };
       // その年から先の、途切れずに続いている記録をまとめて終わらせる（手直し 3 回目 2）。重なりの解決で止まったら
       // （B131。終わらせるだけでは重なりは増えないので、普通は起きない）、その画面の確定が文を出す。

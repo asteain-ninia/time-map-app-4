@@ -449,6 +449,7 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
         <AddDraftForm
           store={addDraft}
           autoColorDefault={() => store.getState().projectSettings.newAreaAutoColorDefault}
+          hasUnsavedInput={() => draftStatus.get() !== null}
         >
           {propertyPanel}
         </AddDraftForm>
