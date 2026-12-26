@@ -111,7 +111,7 @@ export function dropReleasedDirectDomainVertices(
     ).histories;
     const shared = edge.way === undefined
       ? inserted
-      : shareSplitVertices(histories, inserted, id, time, calendar, after.snapMarks, mintVertex);
+      : shareSplitVertices(histories, inserted, new Set([id]), time, calendar, after.snapMarks, mintVertex);
     // 入れても優先した面の辺の途中に残る年があるなら、落とせた錨だけでも落とすほうを採る。
     const joined =
       (dropped === histories || !hangsOnPriority(shared, id, ofOwners, priorityId, calendar)) &&

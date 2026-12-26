@@ -33,6 +33,7 @@ import {
   locateCell,
   operandArea,
   ordinaryRing,
+  pointsOf,
   UnreadableRingError,
   WORLD_RING_KIND,
   worldRingContainment,
@@ -257,10 +258,7 @@ function circlingLoop({ points, turns }: Course, stored: Stored): Loop {
     circlingRing(course.slice(0, -1).map(stored), turns > 0 ? POLE_SIDE.North : POLE_SIDE.South);
   // 書いた点の並びを読み直して、同じ辺（向きは問わない）になるか。1〜2 点の輪郭は半周以上の辺を持てるので、長さでは見ない。
   const edgeSet = (course: GeoRing): string =>
-    course.slice(1).map((to, i) => {
-      const from = course[i]!;
-      return `${undirected({ from: cellOf(from), to: cellOf(to) })} ${String(Math.abs(toCell(to.lon) - toCell(from.lon)))}`;
-    }).sort().join('|');
+    course.slice(1).map((to, i) => undirected({ from: cellOf(course[i]!), to: cellOf(to) })).sort().join('|');
   const reads = (course: GeoRing): boolean => {
     const again = circlingCourse(written(course));
     return again !== undefined && edgeSet(again) === edgeSet(course);
@@ -291,21 +289,25 @@ const flipped = (ring: CirclingRing): CirclingRing => ({
 const holds = (outer: WorldRing, inner: WorldRing): boolean =>
   worldRingContainment(outer, inner) === RING_CONTAINMENT.Within;
 
-/** 計算の前の輪。{@link southIsOuter} が、外周を引き継ぐ輪を選ぶのに使う。 */
+/**
+ * 計算の前の一周の輪。{@link southIsOuter} が、外周を引き継ぐ輪を選ぶのに使う。普通の輪は数えない。一周の輪が普通の穴や
+ * 閉じた分断線の点を持っていても、元の外周や一周の穴を引き継いだことにはならない。
+ */
 interface PriorRings {
   readonly outers: readonly WorldRing[];
   readonly holes: readonly WorldRing[];
 }
 
+const isCircling = ({ kind }: WorldRing): boolean => kind === WORLD_RING_KIND.Circling;
 const priorRingsOf = (area: WorldArea): PriorRings => ({
-  outers: area.map(({ outer }) => outer),
-  holes: area.flatMap(({ holes }) => holes),
+  outers: area.map(({ outer }) => outer).filter(isCircling),
+  holes: area.flatMap(({ holes }) => holes).filter(isCircling),
 });
 
 /**
  * 土地が 2 つの一周の輪（南側の `south`、北側の `north`）に挟まれるとき、`south` を外周にするか。元の外周の頂点を多く
  * 引き継いだほうを外周にする（輪の番号の残し方 `promotion/ring-identity.ts` と同じ考え方）。同じ数なら、元の穴の頂点を
- * 多く引き継いだほうを穴にする。それでも決まらないときは、赤道に近いほうを外周にする。
+ * 多く引き継いだほうを穴にする。それでも決まらないときは、近い極の側を土地とする輪（赤道に近いほう）を外周にする。
  */
 function southIsOuter(south: WorldRing, north: WorldRing, prior: PriorRings): boolean {
   const inherited = (ring: WorldRing, from: readonly WorldRing[]): number => {
@@ -497,9 +499,6 @@ function withoutOpposites(edges: readonly Edge[]): Edge[] {
   return [...waiting.values()].flat();
 }
 
-const pointsOf = (area: WorldArea): WorldCoordinate[] =>
-  area.flatMap(({ outer, holes }) => [outer, ...holes].flatMap(({ points }) => points));
-
 const KERNEL = {
   [BOOLEAN_OP.Union]: union,
   [BOOLEAN_OP.Difference]: difference,
@@ -624,7 +623,12 @@ function cutAt(edge: Edge, points: readonly Cell[]): Edge[] {
 }
 
 const reversed = ({ from, to }: Edge): Edge => ({ from: to, to: from });
-const undirected = ({ from, to }: Edge): string => [nodeOf(from), nodeOf(to)].sort().join(' ');
+/** 向きを問わない辺の鍵。同じ両端を東回りと西回りで結ぶ 2 本は区別する。1 周する辺は、どちら回りでも同じ辺である。 */
+const undirected = ({ from, to }: Edge): string => {
+  const [a, b, step] = [nodeOf(from), nodeOf(to), to.lon - from.lon];
+  if (a === b) return `${a} ${String(Math.abs(step))}`;
+  return a < b ? `${a} ${b} ${String(step)}` : `${b} ${a} ${String(-step)}`;
+};
 
 /** 片の輪を、土地を左に見て進む辺に直す。極の線に沿う辺は捨てる。 */
 function ringEdges(ring: WorldRing, isHole: boolean): Edge[] {

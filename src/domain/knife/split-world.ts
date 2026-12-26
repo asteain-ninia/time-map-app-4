@@ -21,6 +21,7 @@ import {
   oneTurnRings,
   operandArea,
   ordinaryRing,
+  pointsOf,
   WORLD_RING_KIND,
   type WorldArea,
   type WorldPiece,
@@ -47,8 +48,6 @@ export interface WorldCut {
 }
 
 const isCircling = (piece: WorldPiece): boolean => piece.outer.kind === WORLD_RING_KIND.Circling;
-const pointsOf = (area: WorldArea): WorldCoordinate[] =>
-  area.flatMap(({ outer, holes }) => [outer, ...holes].flatMap(({ points }) => points));
 const isOutside = (p: WorldCoordinate, area: WorldArea): boolean => locateInWorldArea(p, area) === POINT_LOCATION.Outside;
 /** 片の中の点。 */
 const pointWithin = (piece: WorldPiece): WorldCoordinate =>

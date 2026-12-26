@@ -88,14 +88,16 @@ export type WorldSubtraction =
 
 /**
  * `subject` から `clip` を引く。`clip` の片どうしは、重なっていても接していてもよい（和を先に作ると、世界の全部になって
- * 書けないことがある）。引けたことは、面 = 残り + 共通部分 で確かめる。
+ * 書けないことがある）。引けたことは、面 = 残り + 共通部分 で確かめる。残りが座標の丸めだけでできる細い片のときは、残りなしと
+ * する（目盛りの上で潰れて輪にならない）。
  */
 export function subtractWorldLand(subject: WorldArea, clip: WorldArea): WorldSubtraction {
   if (!isCalculable(subject) || !isCalculable(clip)) return { kind: 'rejected' };
   const whole = normalizedWorldArea(subject);
   const rest = combineWorldAreas(BOOLEAN_OP.Difference, subject, clip);
   const common = worldCommonDeg2(subject, clip);
-  if (!whole.ok || !rest.ok || common === undefined) return { kind: 'rejected' };
+  if (!whole.ok || common === undefined) return { kind: 'rejected' };
+  if (!rest.ok) return { kind: worldLandWithinRoundingOf(subject, clip) ? 'empty' : 'rejected' };
   const margin = worldPerimeter(subject) + worldPerimeter(clip);
   const sum = worldAreaDeg2(rest.area) + common;
   if (!areasMatchWithinRounding(worldAreaDeg2(whole.area), sum, margin)) return { kind: 'rejected' };

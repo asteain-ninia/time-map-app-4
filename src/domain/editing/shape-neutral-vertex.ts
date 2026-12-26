@@ -385,7 +385,7 @@ function withoutOverlapping(
 type HeldEdge = readonly [VertexId, VertexId, readonly VertexId[], EdgeWay | undefined];
 
 /** 半周以上の辺 a → b の終わりと、その辺の経度の範囲へ移した点 p（連続の経度）。 */
-function placedAlongLongWay(
+export function placedAlongLongWay(
   p: WorldCoordinate,
   a: WorldCoordinate,
   b: WorldCoordinate,
