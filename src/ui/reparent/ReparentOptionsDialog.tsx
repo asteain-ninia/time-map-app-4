@@ -30,6 +30,7 @@ import {
   parentNone,
   gainingParentId,
   MOVED_TARGET_DROP,
+  detachesAny,
   msgAffiliationAlreadyTop,
   msgAffiliationAlreadyUnder,
   planMovedTargets,
@@ -799,7 +800,7 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
               />
               {REPARENT_STRINGS.parentNone}
             </label>
-            {choice === REPARENT_CHOICE.None && movedIds.length > 0 && (
+            {choice === REPARENT_CHOICE.None && detachesAny(decisionFeatures, movedIds) && (
               <p className="reparent-options-dialog__warning" data-testid="reparent-detach-confirm">
                 {REPARENT_STRINGS.detachConfirmBody}
               </p>

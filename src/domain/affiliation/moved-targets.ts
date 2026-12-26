@@ -49,6 +49,17 @@ export interface MovedTargetPlan {
   readonly dropped: readonly MovedTargetDrop[];
 }
 
+/**
+ * 移す地物を最上位へ移すと、所属の外れるものがあるか（確認で「所属しなくなる」と言う条件。B469）。
+ *
+ * その年に上位領域が存在せず最上位と読む地物も、記録に所属があれば数える: 上位領域が存在する年では所属しており、
+ * 確定でその所属も外れる。もともと所属の無い地物だけなら false。
+ */
+export function detachesAny(features: readonly Feature[], movedIds: readonly FeatureId[]): boolean {
+  const moved = new Set(movedIds);
+  return features.some((feature) => moved.has(feature.id) && feature.parentId !== undefined);
+}
+
 /** `feature` は、`decision` の行き先の直下に（最上位なら利用者の選択として）すでに居るか。 */
 function alreadyThere(feature: Feature, decision: ParentDecision | null, forest: Forest): boolean {
   if (decision === null) return false;

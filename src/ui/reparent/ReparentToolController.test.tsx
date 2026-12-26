@@ -630,10 +630,9 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
     const dialog = screen.getByTestId('reparent-options-dialog');
     expect(dialog).toHaveAttribute('role', 'dialog');
     expect(dialog).toHaveAttribute('aria-modal', 'true');
-    // **何が起きるか**を言う（「よろしいですか」だけにしない）。
-    expect(screen.getByTestId('reparent-detach-confirm').textContent).toContain(
-      'どの上位領域にも所属しなくなります',
-    );
+    // **何が起きるか**を言う（「よろしいですか」だけにしない）。もともと所属が無いので、所属しなくなるとは言わない（B469）。
+    expect(screen.getByTestId('reparent-preview').textContent).toContain('最上位');
+    expect(screen.queryByTestId('reparent-detach-confirm')).not.toBeInTheDocument();
     // 独立の枝が選ばれた状態で開く（押した部品と枝が 1 本の線でつながる）。
     expect(screen.getByTestId('reparent-parent-none')).toBeChecked();
     h.unmount();
