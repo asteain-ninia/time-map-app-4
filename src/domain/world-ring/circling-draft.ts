@@ -1,7 +1,8 @@
 // 作図の点の並びから、世界を一周する輪郭を読む（FR-07、技術方針 §6.27）。面の追加と、穴・飛び地の追加が使う。確定・仮の
 // 描画・案内の文は、同じ {@link readCirclingDraft} の答えを使う。
 //
-// 3 点以上は、置いた点を短いほうでつないで閉じると世界を一周するかで決める。1〜2 点は形から決まらないので、利用者が
+// 3 点以上は、置いた点を短いほうでつないで閉じると世界を一周するかで決める。極に点がある輪は一周と読まない。極へは最後の
+// 点からまっすぐ向かい、極の線を通って閉じるので、普通の輪郭になる（`pole-corner.ts`）。1〜2 点は形から決まらないので、利用者が
 // 一周と決めたときだけ一周と読む。1 点の輪（緯度の円）と 2 点の輪は、そのまま記録できるので点を足さない。
 
 import type { WorldCoordinate } from '../coordinate';
@@ -57,13 +58,17 @@ export function readCirclingDraft<P extends Placed>(
   if (canCircleDraft(draft)) {
     if (!draft.circledByUser) return null;
   } else {
-    if (!closingEdgeCirclesWorld(vertices.map((v) => v.coordinate))) return null;
+    if (!circlesAsDrawn(vertices.map((v) => v.coordinate))) return null;
     if (samePointAcrossSeam(vertices[0]!.coordinate, vertices.at(-1)!.coordinate)) vertices = vertices.slice(0, -1);
     if (vertices.length > 2) vertices = splitLongEdges(vertices, added);
   }
   const points = vertices.map((v) => v.coordinate);
   return { vertices, ring: circlingRing(points, draft.circlingSide ?? nearerPole(points)) };
 }
+
+/** 3 点以上の並びが、短いほうでつないで閉じると世界を一周するか。 */
+const circlesAsDrawn = (points: readonly WorldCoordinate[]): boolean =>
+  !points.some(isPole) && closingEdgeCirclesWorld(points);
 
 /** 置いた辺のうち半周以上のものに、置いた向きのまま点を足す。 */
 function splitLongEdges<P extends Placed>(
@@ -107,7 +112,7 @@ export function firstPointWithin(
   at: WorldCoordinate,
   reachDeg: number,
 ): WorldCoordinate | null {
-  if (points.length < 3 || !closingEdgeCirclesWorld(points)) return null;
+  if (points.length < 3 || !circlesAsDrawn(points)) return null;
   const first = placedShortWay(points.at(-1)!, points[0]!);
   const near = placedShortWay(first, at);
   return Math.hypot(near.lon - first.lon, near.lat - first.lat) <= reachDeg ? first : null;

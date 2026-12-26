@@ -18,6 +18,7 @@ import { ringOverlapsOwnWorldTurn } from '../geometry/ring-flaws';
 import type { GeoRing } from '../geometry/types';
 import type { PoleSide } from '../ring';
 import { CIRCLING_PROBLEM, circlingProblem } from '../world-ring/circling-draft';
+import { continuousCorners, POLE_CORNER_PROBLEM, poleCornerProblem } from '../world-ring/pole-corner';
 
 import { readCircling } from './circling-draft';
 import {
@@ -86,6 +87,8 @@ export function draftLookupCoordinates(draft: ShapeDraft): readonly WorldCoordin
 export const SHAPE_REJECT = {
   /** 一周の輪郭を断る理由。自己交差は普通の輪郭と同じ理由で言う（FR-25）。 */
   ...CIRCLING_PROBLEM,
+  /** 極に触れる輪郭を読めない理由。 */
+  ...POLE_CORNER_PROBLEM,
   /** Fewer vertices than the tool's minimum (line <2 / face <3). */
   TooFewVertices: 'too-few-vertices',
   /**
@@ -142,13 +145,6 @@ export function isClosedTool(kind: AddToolKind): boolean {
 }
 
 // --- Validation -------------------------------------------------------------
-
-function toGeoRing(vertices: readonly PlacedVertex[]): GeoRing {
-  // U06's GeoRing is a list of WorldCoordinate (continuous-longitude), implicitly
-  // closed (no duplicate first point appended). We forward the placed coordinates
-  // verbatim so the self-intersection predicate runs on the exact ring.
-  return vertices.map((v) => v.coordinate);
-}
 
 /**
  * 面積を囲めない形（全部の点が一直線）か。座標の整え方と判定は `ringHasNoArea` の 1 本に任せる。
@@ -215,8 +211,17 @@ export function confirmShape(session: AddSession): ConfirmResult {
     return { status: CONFIRM_STATUS.Rejected, rejection: { kind: SHAPE_REJECT.RepeatedSharedLineVertex } };
   }
 
+  const drawn = session.vertices.map((v) => v.coordinate);
+  // 極に触れる角は、確定した形と同じにそろえてから確かめる。
+  const ring = isClosedTool(session.tool) ? continuousCorners(drawn) : drawn;
   if (session.tool === ADD_TOOL_KIND.Face) {
-    const ring = toGeoRing(session.vertices);
+    const problem = poleCornerProblem(drawn);
+    if (problem !== null) {
+      return {
+        status: CONFIRM_STATUS.Rejected,
+        rejection: problem === POLE_CORNER_PROBLEM.LongEdge ? { kind: problem, longEdgeCount: 1 } : { kind: problem },
+      };
+    }
     // **一直線を先に見分ける**（D7）。一直線に並んだ点は自己交差ではないので、
     // 順番を逆にすると「交差しない形にしてください」という的外れな案内になる
     // （自己交差の判定は一直線も「交差」と答えるため）。
@@ -238,7 +243,7 @@ export function confirmShape(session: AddSession): ConfirmResult {
   // N-51: 1 辺で経度 180 度以上を渡る形は保存形式が表現できない（技術方針 §6.8）ので、
   // ここで止める。面は閉じる辺も数える。点は辺を持たないので素通りする。
   const longEdges = longEdgeStartIndexes(
-    session.vertices.map((v) => v.coordinate),
+    ring,
     isClosedTool(session.tool),
   );
   if (longEdges.length > 0) {

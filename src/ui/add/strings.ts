@@ -160,6 +160,11 @@ export const ADD_STRINGS = {
   /** 極に頂点がある一周の輪郭。 */
   polePointRefused:
     '北極か南極（緯度 90 度）に頂点があるため、一周の輪郭を確定できません。極の頂点を取り消してください。極を含む面でも、極に頂点を配置する必要はありません。',
+  /** 極に触れる輪郭を読めない理由（`pole-corner.ts` の `POLE_CORNER_PROBLEM`）。 */
+  polesAdjacentRefused:
+    '北極の頂点と南極の頂点が隣り合い、極へ向かう経線が決まらないため、確定できません。北極と南極の間に頂点を配置してください。',
+  polesUnclosedRefused:
+    '北極か南極に触れる輪郭が世界を一周し、囲む範囲が決まらないため、確定できません。北極か南極に配置する頂点を 1 か所だけにしてください。',
   /** 2 点の経度が同じで、一周する向きが決まらない。 */
   sameLongitudeRefused:
     '2 つの頂点の経度が同じため、一周の輪郭にできません。どちらかを取り消すか、経度の違う場所に頂点を追加してください。',
@@ -213,6 +218,10 @@ export function shapeRejectionMessage(rejection: ShapeRejection): string {
       return ADD_STRINGS.polePointRefused;
     case SHAPE_REJECT.SameLongitude:
       return ADD_STRINGS.sameLongitudeRefused;
+    case SHAPE_REJECT.PolesAdjacent:
+      return ADD_STRINGS.polesAdjacentRefused;
+    case SHAPE_REJECT.Unclosed:
+      return ADD_STRINGS.polesUnclosedRefused;
   }
 }
 

@@ -259,7 +259,7 @@ describe('addHole / addEnclave — 1 辺で経度 180 度以上を渡るリン�
   it('1 辺で 340 度を渡る穴は断られる', () => {
     const { feature, vertices } = squareLeaf();
     // (-170,50) → (170,50) の 1 辺で 340 度。頂点を採番する前に断られる。
-    const res = addHole(feature, [coord(-170, 50), coord(170, 50), coord(0, 90)], vertices, idPorts());
+    const res = addHole(feature, [coord(-170, 50), coord(170, 50), coord(0, 80)], vertices, idPorts());
     expect(res.status).toBe(RING_COMMAND_STATUS.Rejected);
     if (res.status === RING_COMMAND_STATUS.Rejected) {
       expect(res.reason).toBe(RING_REJECT.LongEdge);

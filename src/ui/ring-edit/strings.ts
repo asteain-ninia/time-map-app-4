@@ -94,6 +94,10 @@ export const RING_REJECT_MESSAGES = {
   // 世界を一周する輪郭（FR-07）を確定できない理由。
   'pole-point': ADD_STRINGS.polePointRefused,
   'same-longitude': ADD_STRINGS.sameLongitudeRefused,
+  // 極に触れる輪を読めない理由。
+  'no-area': ADD_STRINGS.noAreaRefused,
+  'poles-adjacent': ADD_STRINGS.polesAdjacentRefused,
+  'poles-unclosed': ADD_STRINGS.polesUnclosedRefused,
   'self-intersecting': '輪郭が自己交差しています。交差しない形状にしてください。',
   // 増分 3 の手直し 2 回目: 緯度 ±90 度の外（北極の上・南極の下）には場所が無い。
   // 追加の道具と同じ趣旨の文にする（画面の言い方を道具ごとに割らない）。
