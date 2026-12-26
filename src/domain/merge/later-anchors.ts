@@ -35,8 +35,8 @@
 // 純粋。
 
 import { resolveAt } from '../anchor-series';
-import { directChildrenWithin, livePresence, recordChangeFlags } from '../affiliation/interval-edit';
-import { insideAny, subtractIntervals, type TimeInterval } from '../affiliation/series-intervals';
+import { directChildrenWithin, recordChangeFlags } from '../affiliation/interval-edit';
+import { insideAny, type TimeInterval } from '../affiliation/series-intervals';
 import { CARRY_DESTINATION, planParentCarry, type ParentCarryPlan } from '../affiliation/parent-carry';
 import { recordInSeriesAt } from '../editing/containing-history';
 import { isDirectDomainLeaf } from '../feature';
@@ -105,8 +105,6 @@ export interface MergeLaterPlan {
   readonly adoptions: readonly MergeAdoption[];
   /** 結ぶ対象ごとの、元の上位領域の下に居なくなる区間。 */
   readonly leaving: ReadonlyMap<FeatureId, readonly TimeInterval[]>;
-  /** 結合で消える地物ごとの、結合の後も居る区間（時間的飛び地を挟んで戻る錨）。 */
-  readonly returning: ReadonlyMap<FeatureId, readonly TimeInterval[]>;
 }
 
 /** 消える地物 1 件の、結果地物の下へ移る下位領域（{@link MergeLaterPlan.adoptions}）。 */
@@ -161,13 +159,6 @@ export function planMergeLater(
   const fates = planMergeTargetFates(histories, endingIds, at, calendar);
   const ending = new Set<FeatureId>(endingIds);
   const survivors = [...new Set(targetIds)].filter((id) => !ending.has(id));
-  const returning = new Map<FeatureId, readonly TimeInterval[]>();
-  for (const fate of fates) {
-    returning.set(
-      fate.featureId,
-      subtractIntervals(livePresence(histories, fate.featureId, calendar), [fate.gone], calendar),
-    );
-  }
   const carryPlans =
     survivors.length === 0
       ? []
@@ -193,5 +184,5 @@ export function planMergeLater(
   const leaving = new Map<FeatureId, readonly TimeInterval[]>();
   for (const fate of fates) leaving.set(fate.featureId, [fate.gone]);
   for (const plan of carryPlans) leaving.set(plan.targetId, plan.window);
-  return { fates, carryPlans, adoptions, leaving, returning };
+  return { fates, carryPlans, adoptions, leaving };
 }

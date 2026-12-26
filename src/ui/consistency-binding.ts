@@ -867,8 +867,8 @@ export const createLiveMergeBinding: CreateLiveMergeBinding = (access) => {
 /**
  * Build the live 所属変更 (reparent / affiliation-change) binding (U28 → U13).
  * `applyProposal` is U44's {@link applyAffiliationProposal} (reparent the targets +
- * create新上位領域 + auto-prune emptied aggregates over the project's histories at the
- * anchor time) bound to the active calendar; the other ports mirror the merge binding
+ * create新上位領域 over the project's histories at the anchor time; 下位領域を全て失った集約地物の
+ * 記録は切らず、どの年にも存在しなくなったものだけ落とす) bound to the active calendar; the other ports mirror the merge binding
  * (calendar-validity time gate, spatial detection over the trial state, U06 difference
  * write-back, U12 single-undo). The reparent's preconditions (循環 / 存在期間 / 対象
  * 種別 / 確定後階層整合) are validated INSIDE the domain {@link buildAffiliationProposal}

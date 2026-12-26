@@ -116,21 +116,6 @@ const INTERVAL_COMMIT_KIND = defineCommandKind('u44-interval-commit');
 // LIVE root, mirroring {@link createDeleteFeatureCommandForRoot}: a whole-state-swap
 // command recorded as ONE undo unit whose CommandResult drives selection re-resolution.
 
-/** The outcome of building an存続期間 command: a swap command, or a typed rejection. */
-export type AnchorIntervalCommandResult =
-  | {
-      readonly ok: true;
-      readonly command: Command<DomainRoot>;
-      /**
-       * 下位領域を全て失ったので、その年から一緒に終わった集約地物（手直し 3 回目 1-1）。
-       * 呼び手は黙らずに状態行へ出す（締め D）。
-       */
-      readonly cascaded: readonly CascadedEnd[];
-      /** 終わりを外す・後ろへ延ばした期間で元の所属へ戻した下位領域（5 回目の 1-1）。 */
-      readonly restored: readonly RestoredChild[];
-    }
-  | { readonly ok: false; readonly reason: IntervalRejectReason };
-
 /**
  * 開始・終了を **今と同じ値に置き直す**編集か（バグ狩り 2026-11-08-5 の 1-2）。もう継続中の錨で
  * 終わりを外す、開始を同じ年に置き直す、が当たる。何も変わらない手を取り消しの
@@ -229,7 +214,13 @@ export function previewAnchorIntervalForRoot(
   return editIntervalState(root, intent);
 }
 
-/** 存続期間の編集を当てた根（記録はしない）。組み立てと確定の手続きが同じ 1 本を通る。 */
+/**
+ * 存続期間の編集を当てた根（記録はしない）。空打ちと確定の手続きが同じ 1 本を通る。**後の年の重なりも頂点の座標の
+ * 食い違いも見ない**ので、記録は {@link createLiveIntervalBinding} を通す（B131）。
+ *
+ * 地物が居なくなる区間でも、この地物を指す下位領域の所属は書き換えない（その年は読む側で最上位と読む。B191）。
+ * 上位領域の記録も増やさない。断るとき（最後の 1 つの錨を消す・開始が終わり以降になるなど）は U09 の理由をそのまま返す。
+ */
 function editIntervalState(
   root: DomainRoot,
   intent: AnchorIntervalEditIntent,
@@ -317,44 +308,6 @@ function editIntervalState(
 }
 
 /**
- * Build the存続期間編集 command for `intent` over the live root, or a typed rejection
- * (HB3-12). **記録はこれでなく {@link createLiveIntervalBinding} を通す**（B131）: これは組み立てだけで、
- * 後の年の重なりも頂点の座標の食い違いも見ない。押す前の影響の数え上げ（空打ち）と単体の検査が使う。 The target feature's OWN {@link FeatureHistory} carries its anchor series
- * (U09); we run the matching U09 op (changeStart / setEnd / deleteAnchor) on it and swap
- * the project's histories with the updated series. The feature SURVIVES (its identity is
- * unchanged — only its existence interval moved), so the command reports it as survived,
- * which re-resolves selection without dropping it (教訓 5.11). Recorded as ONE undo unit
- * via the SAME whole-state-swap shape add / knife / edit / delete commits use.
- *
- * A feature whose own history is not found, or whose U09 op is rejected (the sole-anchor
- * delete guard INV-5, start≥end, out-of-range time, …) returns `{ ok: false, reason }`
- * so the host surfaces an honest message and pushes NO command (no幽霊 undo entry,
- * 教訓 5.24). Pure with respect to the root (returns a NEW project).
- */
-export function createAnchorIntervalCommandForRoot(
-  root: DomainRoot,
-  intent: AnchorIntervalEditIntent,
-): AnchorIntervalCommandResult {
-  // 存続期間を動かして地物が居なくなる区間でも、この地物を指す下位領域の所属は書き換えない（その年は読む側で
-  // 最上位と読む。B191）。上位領域の記録も増やさない（下位領域は、下位領域の側の所属だけで決まる）。
-  // 押す前の影響の板（`App.endFeatureHere`）も同じ `editFeatureInterval` で数える。
-  const edited = editIntervalState(root, intent);
-  if (!edited.ok) return edited;
-
-  // The feature's identity is unchanged — only its existence interval moved — so it
-  // SURVIVES; report it touched so selection re-resolves against the new interval (a
-  // feature whose start moved past the current time will be dropped by the existence
-  // re-validation funnel, exactly as a time move would, 教訓 5.11). Symmetric execute /
-  // undo (教訓 5.23): the root is immutable so the swap replays deterministically.
-  return {
-    ok: true,
-    command: intervalSwapCommand(root, edited.finalState, edited.touched),
-    cascaded: edited.cascaded,
-    restored: edited.restored,
-  };
-}
-
-/**
  * 存続期間の編集の取り消し単位（根を丸ごと入れ替える）。触った地物を生き残りとして言う（選択はその地物の新しい区間で
  * 洗い直す。教訓 5.11）。上位領域の作り替えで生まれる・無くなる直轄領は、生まれた・消えた地物として言い、取り消しでは
  * 逆にする。触った地物が 1 つなら、元に戻す枠がその地物の名前を言える（`soleTouchedFeatureName`）。
@@ -419,8 +372,8 @@ export function anchorIntervalUndoLabelTime(
 // --- B131 存続期間の編集を、ほかの編集と同じ確定の手続きに通す ------------------------
 //
 // 存続期間の編集は形を書き換えないが、地物が居る年が変わる。居るようになった年に別の面と重なることも、
-// 同じ頂点 id を別の座標で持つ地物と並ぶこともある。以前は組み立て（`createAnchorIntervalCommandForRoot`）を
-// そのまま記録していたので、どちらも確定して、開き直すと読み込みの検査が言っていた。
+// 同じ頂点 id を別の座標で持つ地物と並ぶこともある。組み立て（`editIntervalState`）の
+// 結果をそのまま記録すると、どちらも確定して、開き直すと読み込みの検査が言う。
 //
 // - 重なりは、形を変える編集と同じ検出（`introducedOverlapsDetector`。増えた重なりだけを、その編集が効く
 //   後の年まで）で板を出す。解決の削りは、ほかの編集と同じく重なりを見つけた切れ目の年に掛ける
@@ -957,7 +910,7 @@ function withIntervalText(
 /**
  * 存続期間の編集の確定の手続き（B131）。素性欄の存続期間の欄・「この年で終了する」・時刻レールの
  * 右クリック（終わらせる・錨を消す）が、記録する前に全部これを通る。組み立ては
- * {@link createAnchorIntervalCommandForRoot} と同じ 1 本（`editIntervalState`）。右サイドバーの［保存］は、開始・
+ * 押す前の空打ち（{@link previewAnchorIntervalForRoot}）と同じ 1 本（`editIntervalState`）。右サイドバーの［保存］は、開始・
  * 終了と名前などを順に当てて 1 つの取り消し単位にする（{@link editRecordSteps}）。
  *
  * 時間の関門は暦の正しさだけ（{@link checkTimeOver}）: 伸ばした年には、確定済みの根ではその地物がまだ

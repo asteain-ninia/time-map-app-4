@@ -41,7 +41,6 @@ import {
   existenceDiff,
   existingChildIntervals,
   existenceIndexOf,
-  existenceIntervals,
   type ExistenceChange,
   type ExistenceIndex,
 } from '../hierarchy/existence';
@@ -63,10 +62,17 @@ import {
 import { existingDestinationOf, type CarryDestination, type ParentCarryPlan } from './parent-carry';
 import { withAncestors } from './vacated-aggregates';
 
-/** 下位領域が居ない間だけ居なくなる上位領域 1 件の計画。 */
+/** 上位領域 1 件の、居なくなる区間（{@link planIntervalEmptiedParents}）。 */
+export interface EmptiedParentCut {
+  readonly featureId: FeatureId;
+  /** 居なくなる区間（古い順で重ならない）。 */
+  readonly lost: readonly TimeInterval[];
+}
+
+/** 下位領域が居ない間だけ居なくなる上位領域 1 件の、押す前の予告。 */
 export interface EmptiedParentPlan {
   readonly featureId: FeatureId;
-  /** 確定の年に自動で消える上位領域か（false は、その上位領域で、後の年にだけ下位領域が居なくなるもの）。 */
+  /** 確定の年から存在しなくなるか（false は、確定の年には存在し、後の年にだけ存在しなくなるもの）。 */
   readonly emptiedAtStart: boolean;
   /** 居なくなる区間（確定の年から先。古い順で重ならない）。 */
   readonly lost: readonly TimeInterval[];
@@ -151,12 +157,12 @@ export function planEmptiedParents(
   destination: CarryDestination,
   at: TimePoint,
   calendar: Calendar,
-  index: ExistenceIndex = existenceIndexOf(histories, calendar),
 ): readonly EmptiedParentPlan[] {
   const left = carryPlans.flatMap((plan) => (plan.oldParentId === undefined ? [] : [plan.oldParentId]));
   if (left.length === 0) return [];
   const moved = recordsWithMovedParents(histories, carryPlans, existingDestinationOf(destination), at, calendar);
   if (moved === histories) return [];
+  const index = existenceIndexOf(histories, calendar);
   return emptiedPlansOfChanges(
     existenceDiff(index, existenceIndexOf(moved, calendar), withAncestors(index, left)),
     at,
@@ -202,18 +208,17 @@ export function recordsWithMovedParents(
 }
 
 /**
- * 地物 `featureId` が区間 `lost` に居なくなると、下位領域が居ない間だけ居なくなる上位領域の計画（重なりの解決で
+ * 地物 `featureId` が区間 `lost` に居なくなると、下位領域が居ない間だけ居なくなる上位領域と、その区間（重なりの解決で
  * 削る面が全域を失う年。`ui/consistency-resolution.ts`）。
  * 見るのは、`lost` の中で `featureId` が指していた上位領域と、その上位領域（上へたどれる全部）で、編集の前には
- * 下位領域が居て、この編集で居なくなった年だけ。確定の年に存在しなくなる上位領域という区別は無い（`emptiedAtStart` は
- * どれも false）。`histories` は **編集の前の記録**（所有者の答え 2026-11-22）。
+ * 下位領域が居て、この編集で居なくなった年だけ。`histories` は **編集の前の記録**（所有者の答え 2026-11-22）。
  */
 export function planIntervalEmptiedParents(
   histories: readonly FeatureHistory[],
   featureId: FeatureId,
   lost: readonly TimeInterval[],
   calendar: Calendar,
-): readonly EmptiedParentPlan[] {
+): readonly EmptiedParentCut[] {
   if (lost.length === 0) return [];
   const roots = parentsWithin(histories, featureId, lost, calendar);
   if (roots.length === 0) return [];
@@ -253,20 +258,7 @@ export function planIntervalEmptiedParents(
 
   return watched.flatMap((id) => {
     const gone = lostOf.get(id)!;
-    if (gone.length === 0) return [];
-    const after = subtractIntervals(existenceIntervals(index, id), gone, calendar);
-    // 区間ごとに、その区間の後・次の区間の前に存在し始める年が「戻る年」。編集の前から居ない年を挟む形では
-    // 区間の終わりより後になり、存在しないまま次の区間に入る形では戻ったことにならない。
-    const returns = gone.flatMap((iv, i) => {
-      const nextLost = gone[i + 1];
-      const back = after.find(
-        (a) =>
-          compare(a.start, iv.start, calendar) > 0 &&
-          (nextLost === undefined || compare(a.start, nextLost.start, calendar) < 0),
-      );
-      return back === undefined ? [] : [back.start];
-    });
-    return [{ featureId: id, emptiedAtStart: false, lost: gone, returns }];
+    return gone.length === 0 ? [] : [{ featureId: id, lost: gone }];
   });
 }
 

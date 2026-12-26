@@ -19,7 +19,7 @@
 // 子・孫の記録はどれも自分の歴史の錨にある（記録の置き場は 1 通り。B58。開くときに揃い、どの確定も
 // ほかの地物の歴史の錨へ書かない）ので、F の錨を切っても一緒には消えない。
 //
-// 押す前の影響の板（`App.endFeatureHere`）と確定（`createAnchorIntervalCommandForRoot`）は、
+// 押す前の影響の板（`App.endFeatureHere`）と確定（`editIntervalState`）は、
 // 同じ {@link editFeatureInterval} を通して数える（教訓 5.26: 予告と確定で別の数え方を作らない）。
 //
 // 純粋: 入力を変更せず新しい histories を返す。
@@ -291,11 +291,14 @@ export function emptyAggregateIntervals(
   return split.withChildren.length > 0 ? split.empty : [];
 }
 
-/** 終わらせる操作の連鎖で、別の集約地物がその年から終わったもの（1-1）。 */
+/**
+ * 下位領域を全て失って、その年から存在しなくなった別の集約地物（1-1）。確定の前後の存在の差から数える（{@link cascadedEnds}）。
+ * 記録は切らない（どの年にも存在しなくなったものだけ記録ごと落とす）。
+ */
 export interface CascadedEnd {
   readonly featureId: FeatureId;
   readonly at: TimePoint;
-  /** その地物の記録が全部無くなった（どの年にも子が居なくなった）か。 */
+  /** どの年にも存在しなくなり、記録も全部無くなったか。 */
   readonly whole: boolean;
   /**
    * どの年にも存在しなくなったか。`whole` が偽でこれが真なのは、直轄領の記録に指されているなど、落とすとほかの地物に
@@ -303,7 +306,7 @@ export interface CascadedEnd {
    */
   readonly existsNowhere: boolean;
   /**
-   * 下位領域が戻るので、居なくなった後に再び現れる年（途中の年だけ居なくなる形。F4）。後ろ側が全部切れるなら null。
+   * 下位領域が戻るので、居なくなった後に再び現れる年（途中の年だけ居なくなる形。F4）。戻らなければ null。
    */
   readonly returnsAt: TimePoint | null;
   /** 再び現れるときに、形を持つ末端地物として現れるか（集約地物が末端地物に戻る年。F4 の審査）。 */
@@ -563,7 +566,7 @@ export type FeatureIntervalEditResult =
       readonly promoted: readonly FeatureId[];
       /** 居なくなる区間（編集の前は居て後は居ない）。空なら何も失われない。 */
       readonly lost: readonly TimeInterval[];
-      /** 後ろ側の子が 0 件になったので、その年から終わった集約地物（1-1）。 */
+      /** 下位領域を全て失って、その年から存在しなくなった集約地物（1-1）。 */
       readonly cascaded: readonly CascadedEnd[];
       /** 終わりを外す・後ろへ延ばした期間で、元の所属へ戻る直接の子（5 回目の 1-1。B191 段階 4）。 */
       readonly restored: readonly RestoredChild[];
@@ -729,7 +732,7 @@ function coreEdit(
   if (own === undefined) return { ok: false, reason: null };
   // **持ち主の載る錨が 1 本も残らない編集は、歴史ごと落とす**（H4・B270。`editing/ownerless-history.ts`）。形を無くした
   // 年や削除で中身の無くなった年の錨だけが残る形で、押す前の板は「どの年にも存在しなくなる」と言う。空の系列として
-  // 扱えば、居なくなる区間が持ち主の居た年の全部になり、歴史を落とす。編集した地物自身にも、連鎖で区間を切る上位領域にも、同じこの 1 本が当たる。
+  // 扱えば、居なくなる区間が持ち主の居た年の全部になり、歴史を落とす。
   const yearsBefore = (parentId: FeatureId) => directDomainYearsOf(existenceIndexOf(histories, calendar), parentId);
   const carrying = (series: AnchorSeries): SeriesResult => {
     const result = op(series);
@@ -743,7 +746,7 @@ function coreEdit(
   // 居なくなる区間は、錨が覆わなくなった区間のうち **編集の前に地物が載っていた** 部分だけ（B396）。
   // 中身の無い錨（形を無くした年）の覆う年は、もともと地物が居ない年なので、その錨を短くしても
   // 「居なくなる」年は増えない。錨の覆う区間だけで数えると、その年に上位領域を指す下位領域を
-  // 最上位になる子に数え、直轄領まで切ってしまう（読む側では元から最上位と読む年。B191）。
+  // 最上位になる子に数えてしまう（読む側では元から最上位と読む年。B191）。
   const loadedBefore = featurePresence(histories, featureId, calendar);
   const lost = intersectIntervals(
     subtractIntervals(presenceOf(own.series, calendar), presenceOf(trial.series, calendar), calendar),
@@ -1156,21 +1159,7 @@ export function aggregatesGoneBetween(
   return cascadedEnds(before, after, targetId, calendar).filter((c) => c.existsNowhere);
 }
 
-/**
- * `featureId` を `at` の年で終わらせたとき、**その年から最上位になる直接の子**（司令塔の決定 (2)）。
- * 確定と同じ {@link editFeatureInterval} を空打ちして数える（予告と確定がずれない）。
- * `at` に効いている自分の錨が無ければ空。
- */
-export function childrenPromotedByEnding(
-  histories: readonly FeatureHistory[],
-  featureId: FeatureId,
-  at: TimePoint,
-  calendar: Calendar,
-): readonly FeatureId[] {
-  return planEnding(histories, featureId, at, calendar)?.promoted ?? [];
-}
-
-/** {@link childrenPromotedByEnding} の材料（押す前の板・状態行が言うこと）。 */
+/** {@link planEnding} の結果（押す前の板・状態行が言うこと）。 */
 export interface EndingPlan {
   /**
    * その年から最上位と読まれる直接の子: 居なくなる区間でこの地物を指す子（直轄領は除く）のうち、
@@ -1189,7 +1178,7 @@ export interface EndingPlan {
    * 親・形・下位領域などが違う錨）の件数（4 回目 #5）。帳簿のために割られただけの錨は数えない。
    */
   readonly trimmedLaterRecords: number;
-  /** 後ろ側の子を全部失うので、その年から終わる集約地物（1-1）。 */
+  /** 下位領域を全て失って、その年から存在しなくなる集約地物（1-1）。 */
   readonly cascaded: readonly CascadedEnd[];
   /**
    * 一緒に終わる後ろの記録の中にあった **別の上位領域への所属**（4 回目 #2。その上位領域は下位

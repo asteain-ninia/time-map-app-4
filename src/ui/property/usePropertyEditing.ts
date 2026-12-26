@@ -601,7 +601,7 @@ export function useAnchorIntervalDispatch({
   // never drove the actual anchor interval, so a feature could not be made to (dis)appear
   // at a different time. Wire the property panel's存続期間 intent through the SAME
   // whole-state-swap command path 全錨 delete uses (single command truth source, 教訓
-  // 5.30): {@link createAnchorIntervalCommandForRoot} runs the right U09 op on the
+  // 5.30): {@link createLiveIntervalBinding} runs the right U09 op on the
   // feature's series and records ONE undo unit; selection re-resolves against the new
   // interval (a feature whose start moved past the current time drops out, just like a
   // time move, 教訓 5.11). A REJECTED op (sole-anchor delete INV-5, start≥end, …) throws
