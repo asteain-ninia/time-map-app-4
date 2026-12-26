@@ -148,6 +148,7 @@ describe('できた地物の元の記録', () => {
     const { state } = split(land(country('A', 0)), 'A', 1500, CUT, 'B');
     const again = reopen(state);
     expect(projectsEqual(state, again)).toBe(true);
+    expect(lines(again, 'B1')).toHaveLength(1);
     expect(lines(again, 'B1')).toEqual(lines(state, 'B1'));
     expect(lines(reopen(removed(state, 'B1')), 'A')).toEqual([]);
   });
@@ -155,6 +156,7 @@ describe('できた地物の元の記録', () => {
   it('元に戻すと消え、やり直すと戻る（分割・合体）', () => {
     const before = land(country('A', 0), country('C', 10));
     for (const { command, state } of [split(before, 'A', 1500, CUT, 'B'), commitMerge(before, 1500, ['A', 'C'])]) {
+      expect(state.origins).toHaveLength(1);
       const undone = command.undo(state).state;
       expect(undone.origins).toBeUndefined();
       expect(projectsEqual(undone, before)).toBe(true);
