@@ -207,6 +207,13 @@ export const APP_STRINGS = {
     name === null
       ? `選択中の地物は${year}には存在しません（選択状態は維持しています）。`
       : `選択中の「${name}」は${year}には存在しません（選択状態は維持しています）。`,
+  /**
+   * 上の文を、結合の前と後に同じ名前の地物があり、表示中の年にもう片方が存在するときに言う形（B778）。`side` は選択中の
+   * 地物が結合でできた（`result`）か、結合の元になった（`source`）か。窓の幅が 1280px でも「存在しません」まで見えるように、
+   * 結合の年は後ろに書く。
+   */
+  selectionAbsentMerged: (name: string, side: 'result' | 'source', year: string, mergedYear: string): string =>
+    `選択中の結合${side === 'result' ? '後' : '前'}の「${name}」は${year}には存在しません（${mergedYear}に結合。選択状態は維持しています）。`,
   /** 選んだまま存在しない年で削除を押したとき（B26）。 */
   deleteRefusedAbsent: (name: string | null, year: string): string =>
     name === null
@@ -447,7 +454,8 @@ export const OPTION_BAR_STRINGS = {
 export const DRAFT_DISCARD_STRINGS = {
   title: '未確定の変更を破棄しますか',
   /**
-   * 板の本文。`n` は打ちかけの頂点の数。
+   * 板の本文。`n` は打ちかけの頂点の数。`held` は、形を確定した後に失うものの文（下の `held`。B774）で、
+   * あるときは頂点の数の代わりに言う。
    *
    * **`n` が 0 のときは頂点の話をしない。** ナイフ・穴あけの素性入力のように、
    * 失われるのが「打った頂点」ではなく「打ちかけの入力」である局面があるためで、
@@ -456,9 +464,10 @@ export const DRAFT_DISCARD_STRINGS = {
   message: (
     n: number,
     reason: 'escape' | 'time' | 'select' | 'tool' | 'action' | 'lock',
+    held = '',
   ): string => {
     const head =
-      n > 0 ? `作成中の頂点が ${String(n)} 個あります。` : '入力中の内容があります。';
+      held !== '' ? held : n > 0 ? `作成中の頂点が ${String(n)} 個あります。` : '入力中の内容があります。';
     switch (reason) {
       case 'time':
         return `${head}表示中の年を変更すると破棄されます（配置した頂点は表示中の年のものです）。破棄しますか？`;
@@ -474,6 +483,13 @@ export const DRAFT_DISCARD_STRINGS = {
         return `${head}破棄しますか？`;
     }
   },
+  /** 形を確定した後に失うもの。`shape` は下の 4 つのどれか、`typed` は名前か種別を入力したか、`name` は入力した名前。 */
+  held: (shape: string, typed: boolean, name: string): string =>
+    `${shape}${typed ? `と、入力中の内容${name === '' ? '' : `（名前「${name}」）`}` : ''}があります。`,
+  heldShape: (n: number): string => `作成中の形（頂点 ${String(n)} 個）`,
+  heldPoint: '作成中の点',
+  heldCut: (n: number): string => `作成中の分断線（頂点 ${String(n)} 個）`,
+  heldRegion: (n: number): string => `くり抜く形（頂点 ${String(n)} 個）`,
   yes: '破棄する',
   no: '続ける',
   /** 捨てたことの報せ（状態行の「直前の結果」）。 */
@@ -609,7 +625,7 @@ export const DISPLAY_CONTROL_STRINGS = {
    * the 上部バー's occupied width cannot depend on the selection (a selection-driven
    * re-wrap of the menu-bar row used to shift the whole map cell 28px).
    */
-  focusNoTargetLabel: '地物を選択すると使用できます',
+  focusNoTargetLabel: '地物の選択が必要です',
   /** Title/hint for the disabled 深掘り button (why it is disabled). */
   focusNoTargetHint: '地物を選択すると、その上位領域と下位領域だけを別の深さで表示できます',
   /** 選んだ地物が、いま見ている年に存在しないとき（名前の代わりに言う。1-9）。 */
