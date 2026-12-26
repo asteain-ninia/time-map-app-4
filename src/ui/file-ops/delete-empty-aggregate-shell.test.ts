@@ -32,7 +32,7 @@ import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixt
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertexStore, type Vertex } from '../../domain/vertex';
-import { createAnchorIntervalCommandForRoot } from '../consistency-interval-binding';
+import { previewAnchorIntervalForRoot } from '../consistency-interval-binding';
 import { featuresAt } from '../live-lookup';
 import {
   buildChangeStartIntent,
@@ -120,9 +120,9 @@ function step(p: DomainProject, rnd: () => number): { next: DomainProject; label
         : op === 2
           ? buildEndHereIntent(fid(id), entry.anchor.id, y(year))
           : buildDeleteAnchorIntent(fid(id), entry.anchor.id);
-  const built = createAnchorIntervalCommandForRoot(p, intent);
+  const built = previewAnchorIntervalForRoot(p, intent);
   if (!built.ok) return { next: p, label: 'skip' };
-  return { next: built.command.execute(p).state, label: `${intent.op} ${id} ${year}` };
+  return { next: built.finalState, label: `${intent.op} ${id} ${year}` };
 }
 
 /**

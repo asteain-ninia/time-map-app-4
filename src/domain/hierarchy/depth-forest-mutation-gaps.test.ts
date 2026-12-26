@@ -9,7 +9,7 @@ import { aggregate, fid, leafTile } from '../deletion/fixtures';
 import type { Feature } from '../feature';
 
 import { DEPTH_UNDEFINED, derivedDepths, maxDerivedDepth } from './depth';
-import { asAggregate, buildForest, descendantIds, leafDescendantIds } from './forest';
+import { buildForest, descendantIds, leafDescendantIds } from './forest';
 
 const leaf = (id: string, parent?: string): Feature => leafTile(id, 0, 0, 10, 10, parent).feature;
 const ids = (list: readonly string[]): string[] => list.map(String);
@@ -54,14 +54,6 @@ describe('子孫の一覧', () => {
   it('自分を親に指す地物でも、自分自身は子孫に出ない', () => {
     const forest = buildForest([aggregate('A', 'A'), leaf('C', 'A')]);
     expect(ids(descendantIds(forest, fid('A')))).toEqual(['C']);
-  });
-});
-
-describe('集約地物への絞り込み', () => {
-  it('集約地物だけをそのまま返し、それ以外は undefined', () => {
-    const agg = aggregate('P');
-    expect(asAggregate(agg)).toBe(agg);
-    expect(asAggregate(leaf('L'))).toBeUndefined();
   });
 });
 

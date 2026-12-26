@@ -35,7 +35,6 @@ import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 
 import {
-  childrenPromotedByEnding,
   editFeatureInterval,
   emptyAggregateIntervals,
   planEnding,
@@ -280,7 +279,7 @@ describe('editFeatureInterval — 集約地物を終わらせる（決定 (2) �
     expect(parentAt(result.histories, 'd', 1600)).toBe('c');
     expect(parentAt(result.histories, 'e', 1600)).toBe('c');
     expect(childIdsAt(result.histories, 'c', 1600)).toEqual(['d', 'e']);
-    expect(childrenPromotedByEnding(histories, fid('p'), y(1500), calendar).map(String).sort()).toEqual(['c', 'x']);
+    expect(planEnding(histories, fid('p'), y(1500), calendar)?.promoted.map(String).sort()).toEqual(['c', 'x']);
     expect(treeIssues(result.histories)).toEqual([]);
   });
 
@@ -293,7 +292,7 @@ describe('editFeatureInterval — 集約地物を終わらせる（決定 (2) �
         ? { featureId: fid('a'), series: { entries: [...own.series.entries, { ...own.series.entries[0]!, anchor: anchorOf('anchor-a-1200', [withParentId(own.series.entries[0]!.anchor.snapshot.features[0]!, undefined)], [...own.series.entries[0]!.anchor.snapshot.vertices.byId.values()]), start: y(1200) }] } }
         : h,
     );
-    expect(childrenPromotedByEnding(detached, fid('agg'), y(1500), calendar).map(String)).toEqual(['b']);
+    expect(planEnding(detached, fid('agg'), y(1500), calendar)?.promoted.map(String)).toEqual(['b']);
   });
 });
 

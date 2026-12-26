@@ -17,9 +17,10 @@ import {
   rejectionOfThrow,
 } from './consistency-binding';
 import {
-  createAnchorIntervalCommandForRoot,
+  createLiveIntervalBinding,
   intervalEffectTime,
   anchorIntervalUndoLabelTime,
+  previewAnchorIntervalForRoot,
 } from './consistency-interval-binding';
 import { createDeleteFeatureCommandForRoot } from './delete-feature-command';
 import type { DomainRoot } from './consistency-context';
@@ -1453,7 +1454,7 @@ describe('createDeleteFeatureCommandForRoot (bughunt2 — U31 全錨削除 over 
   });
 
   // 所有者の裁定 2026-09-07「直す」: 集約地物 P を消しても、P から外の集約地物 Q へ移した
-  // 子 a の行き先 Q は消えない（以前は Q の錨に子が居ないので連鎖剪定されていた）。
+  // 子 a の行き先 Q は消えない（下位領域が居るかを Q の歴史の錨だけで見ると、Q まで落とす）。
   // 取り消しは構築時の根をそのまま戻す（全体差し替えの命令）。
   it('keeps the destination aggregate of a moved child alive, and undo restores the root identity', () => {
     const a = leafTile('a', 0, 0, 10, 10, 'Q');
@@ -1518,7 +1519,7 @@ describe('createDeleteFeatureCommandForRoot (bughunt2 — U31 全錨削除 over 
 // dispatch seam: building + executing the command actually MOVES the existence interval
 // (the feature is absent before the new start / after the new end, present otherwise),
 // as observed through `featuresAt` — the exact live-truth set the renderer + 地物一覧 use.
-describe('createAnchorIntervalCommandForRoot (HB3-12 — 存続期間編集 over DomainRoot)', () => {
+describe('存続期間の編集の組み立て (HB3-12 — 存続期間編集 over DomainRoot)', () => {
   // A feature added at year 1000 is present from 1000 onward (open-ended).
   function seededAt1000(): { root: DomainRoot; featureId: ReturnType<typeof asFeatureId>; anchorId: ReturnType<typeof deriveAnchorId> } {
     const seed = squareLeaf('f-existence', 've', 0, 0);
@@ -1534,26 +1535,35 @@ describe('createAnchorIntervalCommandForRoot (HB3-12 — 存続期間編集 over
     };
   }
 
+  /** 確定の手続きに掛ける。 */
+  function startInterval(root: DomainRoot, intent: AnchorIntervalEditIntent) {
+    const begun = createLiveIntervalBinding({
+      getRoot: () => root,
+      nextVertexId: () => asVertexId('unused-v'),
+      nextRingId: () => asRingId('unused-r'),
+    }).start(intent);
+    if (!begun.ok) throw new Error(`組み立てが断った: ${begun.reason.code}`);
+    return begun;
+  }
+
   it('changeStart moves WHEN the feature appears (absent before the new start, present after)', () => {
     const { root, featureId, anchorId } = seededAt1000();
     // Baseline: present at 1000, present at 1500 (open-ended from 1000).
     expect(featuresAt(root, timePointYear(1000)).some((f) => f.id === featureId)).toBe(true);
     expect(featuresAt(root, timePointYear(1500)).some((f) => f.id === featureId)).toBe(true);
 
-    const result = createAnchorIntervalCommandForRoot(
+    const result = previewAnchorIntervalForRoot(
       root,
       buildChangeStartIntent(featureId, anchorId, timePointYear(1500)),
     );
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    const after = result.command.execute(root).state;
+    const after = result.finalState;
 
     // THE PROOF: the feature no longer exists before 1500, but does from 1500 onward.
     expect(featuresAt(after, timePointYear(1000)).some((f) => f.id === featureId)).toBe(false);
     expect(featuresAt(after, timePointYear(1499)).some((f) => f.id === featureId)).toBe(false);
     expect(featuresAt(after, timePointYear(1500)).some((f) => f.id === featureId)).toBe(true);
-    // The feature SURVIVES (identity unchanged — only its interval moved).
-    expect(result.command.execute(root).result.survived.has(featureId)).toBe(true);
     // Purity: the original root is unmutated.
     expect(featuresAt(root, timePointYear(1000)).some((f) => f.id === featureId)).toBe(true);
   });
@@ -1562,13 +1572,13 @@ describe('createAnchorIntervalCommandForRoot (HB3-12 — 存続期間編集 over
     const { root, featureId, anchorId } = seededAt1000();
     expect(featuresAt(root, timePointYear(2000)).some((f) => f.id === featureId)).toBe(true);
 
-    const result = createAnchorIntervalCommandForRoot(
+    const result = previewAnchorIntervalForRoot(
       root,
       buildSetEndIntent(featureId, anchorId, timePointYear(1800)),
     );
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    const after = result.command.execute(root).state;
+    const after = result.finalState;
 
     // Present at 1700 (within [1000, 1800)), absent at 1800 (end is exclusive) and 2000.
     expect(featuresAt(after, timePointYear(1700)).some((f) => f.id === featureId)).toBe(true);
@@ -1578,12 +1588,11 @@ describe('createAnchorIntervalCommandForRoot (HB3-12 — 存続期間編集 over
 
   it('undo restores the original existence interval (one indivisible undo unit, 教訓 5.23)', () => {
     const { root, featureId, anchorId } = seededAt1000();
-    const result = createAnchorIntervalCommandForRoot(
-      root,
-      buildChangeStartIntent(featureId, anchorId, timePointYear(1500)),
-    );
-    if (!result.ok) throw new Error('expected an interval command');
+    const { result } = startInterval(root, buildChangeStartIntent(featureId, anchorId, timePointYear(1500)));
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${result.status}`);
     const after = result.command.execute(root);
+    // The feature SURVIVES (identity unchanged — only its interval moved).
+    expect(after.result.survived.has(featureId)).toBe(true);
     const undone = result.command.undo(after.state);
     // The original interval is back: present at 1000 again.
     expect(featuresAt(undone.state, timePointYear(1000)).some((f) => f.id === featureId)).toBe(true);
@@ -1591,7 +1600,7 @@ describe('createAnchorIntervalCommandForRoot (HB3-12 — 存続期間編集 over
 
   it('rejects deleting the SOLE anchor with U09 wouldBeEmpty (INV-5, feature stays resolvable)', () => {
     const { root, featureId, anchorId } = seededAt1000();
-    const result = createAnchorIntervalCommandForRoot(
+    const result = previewAnchorIntervalForRoot(
       root,
       buildDeleteAnchorIntent(featureId, anchorId),
     );
@@ -1605,14 +1614,14 @@ describe('createAnchorIntervalCommandForRoot (HB3-12 — 存続期間編集 over
   it('rejects a start at/after the anchor own end with U09 startNotBeforeEnd', () => {
     const { root, featureId, anchorId } = seededAt1000();
     // First bound the anchor: end at 1800. Then try to move start past it.
-    const bounded = createAnchorIntervalCommandForRoot(
+    const bounded = previewAnchorIntervalForRoot(
       root,
       buildSetEndIntent(featureId, anchorId, timePointYear(1800)),
     );
     if (!bounded.ok) throw new Error('expected setEnd to succeed');
-    const boundedRoot = bounded.command.execute(root).state;
+    const boundedRoot = bounded.finalState;
 
-    const result = createAnchorIntervalCommandForRoot(
+    const result = previewAnchorIntervalForRoot(
       boundedRoot,
       buildChangeStartIntent(featureId, anchorId, timePointYear(1900)),
     );
@@ -1623,7 +1632,7 @@ describe('createAnchorIntervalCommandForRoot (HB3-12 — 存続期間編集 over
 
   it('rejects an unknown feature with anchorNotFound (no command built)', () => {
     const { root, anchorId } = seededAt1000();
-    const result = createAnchorIntervalCommandForRoot(
+    const result = previewAnchorIntervalForRoot(
       root,
       buildChangeStartIntent(asFeatureId('ghost'), anchorId, timePointYear(1500)),
     );
@@ -1732,9 +1741,9 @@ describe('createAnchorIntervalCommandForRoot (HB3-12 — 存続期間編集 over
   ])('intervalEffectTime: %s', (_name, end, intentOf, expected) => {
     const { root, featureId, anchorId } = seededAt1000();
     const bounded = end === null ? null
-      : createAnchorIntervalCommandForRoot(root, buildSetEndIntent(featureId, anchorId, timePointYear(end)));
+      : previewAnchorIntervalForRoot(root, buildSetEndIntent(featureId, anchorId, timePointYear(end)));
     if (bounded?.ok === false) throw new Error('終わりを置けなかった');
-    const before = bounded === null ? root : bounded.command.execute(root).state;
+    const before = bounded === null ? root : bounded.finalState;
     expect(intervalEffectTime(before, intentOf(featureId, anchorId))).toEqual(timePointYear(expected));
   });
 });

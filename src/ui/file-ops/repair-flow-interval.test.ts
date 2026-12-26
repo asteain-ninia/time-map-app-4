@@ -29,7 +29,7 @@ import type { FeatureHistory } from '../../domain/persistence/serialize';
 import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
-import { createAnchorIntervalCommandForRoot } from '../consistency-interval-binding';
+import { previewAnchorIntervalForRoot } from '../consistency-interval-binding';
 import { featuresAt } from '../live-lookup';
 import { buildChangeStartIntent } from '../property/index';
 
@@ -95,12 +95,12 @@ function parentAt(p: DomainProject, id: string, year: number): string | null | u
 
 function changeStart(p: DomainProject, id: string, year: number): DomainProject {
   const own = p.histories.find((h) => h.featureId === fid(id))!;
-  const built = createAnchorIntervalCommandForRoot(
+  const built = previewAnchorIntervalForRoot(
     p,
     buildChangeStartIntent(fid(id) as FeatureId, own.series.entries[0]!.anchor.id, y(year)),
   );
   if (!built.ok) throw new Error(JSON.stringify(built.reason));
-  return built.command.execute(p).state;
+  return built.finalState;
 }
 
 describe('既定の修復で記録を全部の年から消さない（手直し 3 回目 1-2 / 再検証 #1）', () => {
@@ -125,13 +125,13 @@ describe('既定の修復で記録を全部の年から消さない（手直し 
     // 後ろへ動かす編集は所属を外す錨を書かない（B191 段階 4）ので、州の記録は F を
     // 指したまま。開始年を戻せばその期間も F の下に戻るだけで、末端地物にする区間に
     // 子が最上位で残る形（B74 の質問 b の断り）にはならない。
-    const back = createAnchorIntervalCommandForRoot(
+    const back = previewAnchorIntervalForRoot(
       later,
       buildChangeStartIntent(fid('F') as FeatureId, own.series.entries[0]!.anchor.id, y(1200)),
     );
     expect(back.ok).toBe(true);
     if (!back.ok) return;
-    const restored = back.command.execute(later).state;
+    const restored = back.finalState;
     expect(parentAt(restored, 'a', 1250)).toBe('F');
     expect(parentAt(restored, 'b', 1250)).toBe('F');
     expect(reopenWithDefaults(restored).outcome).toBe('clean');

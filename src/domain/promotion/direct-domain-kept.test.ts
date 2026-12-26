@@ -178,7 +178,7 @@ describe('B39 の手直しのうち残したもの', () => {
     expect(report.inconsistencies, JSON.stringify(report.inconsistencies)).toHaveLength(0);
   });
 
-  it('集約地物を「この年に終わった」にすると、印のある分け残しも一緒に終わる（昇格するのは本物の子だけ）', () => {
+  it('集約地物を「この年に終わった」にすると、印のある分け残しはその年から直轄領ではなくなる（最上位になる子に数えるのは本物の子だけ）', () => {
     let root = add(emptyProject(), square('P', 0, 0, 100, 100));
     root = add(root, square('C1', 10, 10, 30, 30));
     root = add(root, square('C2', 50, 10, 70, 30));

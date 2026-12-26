@@ -33,7 +33,7 @@ import { timePointYear } from '../domain/time/time-point';
 import type { Vertex } from '../domain/vertex';
 
 import { createLiveAffiliationBinding, createLiveKnifeBinding, createLiveMergeBinding } from './consistency-binding';
-import { createAnchorIntervalCommandForRoot } from './consistency-interval-binding';
+import { previewAnchorIntervalForRoot } from './consistency-interval-binding';
 import { featuresAt, verticesAt } from './live-lookup';
 import { buildChangeStartIntent, buildDeleteAnchorIntent } from './property/index';
 import { applyResolutionAt } from './consistency-resolution';
@@ -138,9 +138,9 @@ function reparent(root: DomainProject, year: number, targets: readonly string[],
 
 function changeStart(root: DomainProject, id: string, year: number): DomainProject {
   const own = root.histories.find((h) => h.featureId === fid(id))!;
-  const built = createAnchorIntervalCommandForRoot(root, buildChangeStartIntent(fid(id), own.series.entries[0]!.anchor.id, Y(year)));
+  const built = previewAnchorIntervalForRoot(root, buildChangeStartIntent(fid(id), own.series.entries[0]!.anchor.id, Y(year)));
   if (!built.ok) throw new Error(JSON.stringify(built.reason));
-  return built.command.execute(root).state;
+  return built.finalState;
 }
 
 /** `year` 年に `targetIds` を結ぶ（上位領域なし・新しい素性）。 */
@@ -206,9 +206,9 @@ describe('B191: 上位領域がどの年からも消える操作で、記録が�
   it('3: P が居ない 1550 年に C を分割し、C の 1100 年の歴史の錨を削除する（P が丸ごと消える）', () => {
     const { state, piece } = split(world([[1100, 1500]]), 'C', 1550, 5);
     const own = state.histories.find((h) => h.featureId === fid('C'))!;
-    const built = createAnchorIntervalCommandForRoot(state, buildDeleteAnchorIntent(fid('C'), own.series.entries[0]!.anchor.id));
+    const built = previewAnchorIntervalForRoot(state, buildDeleteAnchorIntent(fid('C'), own.series.entries[0]!.anchor.id));
     if (!built.ok) throw new Error(JSON.stringify(built.reason));
-    const deleted = built.command.execute(state).state;
+    const deleted = built.finalState;
     expect(featureIdsInAnyAnchor(deleted.histories).has(fid('P'))).toBe(false);
     expect(rawParentAt(deleted, piece, 1550)).toBeUndefined();
     expectSavable(deleted);

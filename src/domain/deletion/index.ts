@@ -22,7 +22,6 @@ export {
 export {
   type DeletionImpact,
   describeDeletionImpact,
-  directChildCountAt,
 } from './impact';
 
 export {

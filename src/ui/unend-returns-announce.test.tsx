@@ -29,7 +29,7 @@ import { collectRawIds } from '../domain/promotion/materialize-over-time';
 import { timePointYear } from '../domain/time/time-point';
 
 import { createLiveAffiliationBinding, createLiveMergeBinding } from './consistency-binding';
-import { createAnchorIntervalCommandForRoot } from './consistency-interval-binding';
+import { previewAnchorIntervalForRoot } from './consistency-interval-binding';
 import { featureByIdAt, featuresAt, verticesAt } from './live-lookup';
 import { buildSetEndIntent, intervalRejectionMessage } from './property/index';
 
@@ -126,7 +126,7 @@ function endedByMerge(withLater: boolean): { readonly root: DomainProject; reado
 /** 存続期間の欄で、P の最初の歴史の錨の終わりを外す（画面と同じ確定の組み立て）。 */
 function unend(root: DomainProject, P: FeatureId) {
   const own = root.histories.find((h) => h.featureId === P)!;
-  return createAnchorIntervalCommandForRoot(root, buildSetEndIntent(P, own.series.entries[0]!.anchor.id, null));
+  return previewAnchorIntervalForRoot(root, buildSetEndIntent(P, own.series.entries[0]!.anchor.id, null));
 }
 
 /** 断った理由の、画面の一番下の行の文。 */

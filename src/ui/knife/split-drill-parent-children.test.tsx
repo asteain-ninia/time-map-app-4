@@ -50,7 +50,7 @@ import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, type Vertex } from '../../domain/vertex';
 
 import { createLiveAffiliationBinding, createLiveDrillBinding, createLiveKnifeBinding } from '../consistency-binding';
-import { createAnchorIntervalCommandForRoot } from '../consistency-interval-binding';
+import { previewAnchorIntervalForRoot } from '../consistency-interval-binding';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { buildEndHereIntent, buildSetEndIntent, type AnchorIntervalEditIntent } from '../property/index';
 import { applyToEnd } from '../../test-support/apply-to-end';
@@ -516,9 +516,9 @@ function ownAnchorAt(root: DomainProject, id: string, year: number): AnchorId {
 
 /** 存続期間の欄の操作（画面と同じ組み立てと確定の手続き）。 */
 function editInterval(root: DomainProject, intent: AnchorIntervalEditIntent): DomainProject {
-  const built = createAnchorIntervalCommandForRoot(root, intent);
+  const built = previewAnchorIntervalForRoot(root, intent);
   if (!built.ok) throw new Error(`interval:${JSON.stringify(built.reason)}`);
-  return built.command.execute(root).state;
+  return built.finalState;
 }
 
 /** 「この年で終了する」。 */

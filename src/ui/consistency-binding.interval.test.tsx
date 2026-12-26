@@ -4,7 +4,7 @@
 // 形を書き換えないが、地物が存在する年が変わるので、その年に別の面と重なったり、同じ頂点 id を別の座標で持つ地物と
 // 並んだりする。直す前は確定の手続きを通らず、そのまま確定して、開き直すと読み込みの検査が言っていた。
 //
-// 各形で、まず組み立てだけ（`createAnchorIntervalCommandForRoot`）だと読み込みの検査が言うことを確かめ
+// 各形で、まず組み立てだけ（`previewAnchorIntervalForRoot`）だと読み込みの検査が言うことを確かめ
 // （見本が本当にその形であることの確かめ）、次に確定の手続き（`createLiveIntervalBinding`）が
 // 重なりなら板で止め、座標の食い違いなら断ることを見る。板で解いた結果は、保存して開き直しても検査が
 // 何も言わず、取り消し 1 回で元に戻る。
@@ -40,7 +40,6 @@ import { timePointYear, timePointYearMonth, type TimePoint } from '../domain/tim
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../domain/vertex';
 import { createLiveShapeEditBinding } from './consistency-binding';
 import {
-  createAnchorIntervalCommandForRoot,
   createLiveIntervalBinding,
   previewAnchorIntervalForRoot,
   type RecordEditStep,
@@ -143,9 +142,9 @@ function bindingOf(root: DomainRoot) {
 }
 /** 組み立てだけで確定した形（直す前の確定と同じ）。 */
 function builtOnly(root: DomainRoot, intent: AnchorIntervalEditIntent): DomainRoot {
-  const built = createAnchorIntervalCommandForRoot(root, intent);
+  const built = previewAnchorIntervalForRoot(root, intent);
   if (!built.ok) throw new Error(`組み立てが断った: ${built.reason.code}`);
-  return built.command.execute(root).state;
+  return built.finalState;
 }
 function started(root: DomainRoot, intent: AnchorIntervalEditIntent) {
   const started = bindingOf(root).start(intent);
@@ -852,7 +851,7 @@ describe('同じ値を置き直す編集は 1 手として積まない（バグ�
   it('もう継続中の錨に「継続中にする」(setEnd null) → 断る（noChange）。組み立ても確定の手続きも', () => {
     const root = openRoot();
     const intent = buildSetEndIntent(asFeatureId('A'), anchorOf('A', 1000), null);
-    const built = createAnchorIntervalCommandForRoot(root, intent);
+    const built = previewAnchorIntervalForRoot(root, intent);
     expect(built.ok).toBe(false);
     if (built.ok) return;
     expect(built.reason.code).toBe('noChange');
