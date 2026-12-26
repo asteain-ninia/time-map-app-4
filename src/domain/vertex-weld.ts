@@ -47,9 +47,10 @@
 // `checkConsistency` detects. This module trusts its inputs and does not re-validate
 // them (単一真実源: one consistency authority, not a second copy here).
 
-import type { WorldCoordinate } from './coordinate';
-import { normalizeCoordinate, storedCoordinate } from './geo/seam';
-import { quantizeCoordinate } from './geometry/quantize';
+import { MAX_COORDINATE_MAGNITUDE, type WorldCoordinate } from './coordinate';
+import { wrapLonDeg } from './geo/longitude';
+import { storedCoordinate } from './geo/seam';
+import { quantizeScalar } from './geometry/quantize';
 import type { GeoMultiPolygon } from './geometry/types';
 import type { VertexId } from './ids';
 import { createVertex, type Vertex } from './vertex';
@@ -58,8 +59,7 @@ import { createVertex, type Vertex } from './vertex';
  * The canonical coordinate-identity key: representative longitude, snapped to the
  * U06 quantization grid. Two coordinates weld together iff their keys are equal.
  *
- * Signed zero cannot leak into the key: `createCoordinate` (called by
- * {@link quantizeCoordinate}) normalizes `-0` to `+0`, so `"-0,1"` is unreachable.
+ * Signed zero cannot leak into the key: a template string writes `-0` as `"0"`.
  *
  * Throws a `RangeError` on a non-finite coordinate — the same fail-loud stance
  * `normalizeCoordinate` / `quantizeCoordinate` already take (病的入力の落とし穴);
@@ -80,8 +80,13 @@ export function vertexCoordKey(coord: WorldCoordinate): string {
   // proposal.ts) now DELEGATES to this function — the latent seam non-idempotency
   // they inherited (double fold without the trailing re-normalize) is folded into
   // this single source, as this module anticipated.
-  const q = normalizeCoordinate(quantizeCoordinate(normalizeCoordinate(coord)));
-  return `${q.lon},${q.lat}`;
+  //
+  // 同じ計算を数のまま行う。結合は、頂点の数と歴史の錨の数の積だけここを通るので、途中の座標を作らない（B537）。
+  const { lon, lat } = coord;
+  if (!Number.isFinite(lon) || !(Math.abs(lat) <= MAX_COORDINATE_MAGNITUDE)) {
+    throw new RangeError(`vertexCoordKey: coordinates must be finite and in range, got (${lon}, ${lat})`);
+  }
+  return `${wrapLonDeg(quantizeScalar(wrapLonDeg(lon)))},${quantizeScalar(lat)}`;
 }
 
 /**

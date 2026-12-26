@@ -234,7 +234,7 @@ describe('輪を作り直しても、極の側を保つ', () => {
     const ringed = face('A', [[0, 10]], 'north', { points: [[0, 50]], side: 'north' });
     const walked = walkMergedLand({
       times: [timePointYear(0)],
-      landsAt: () => [{ featureId: ringed.feature.id, leaves: [{ feature: ringed.feature, store: ringed.store }], childOnly: [], key: 'k' }],
+      landsAt: () => [{ featureId: ringed.feature.id, leaves: [{ feature: ringed.feature, store: ringed.store }], childOnly: [] }],
       reusable: () => () => true,
       ids: idPorts,
     });

@@ -38,12 +38,11 @@ function leafWithShape(id: string, shape: Shape): LeafFeature {
   return createLeafFeature(asFeatureId(id), createBasicAttributes(id, 0, 100), COLOR, shape);
 }
 
-function landOf(feature: LeafFeature, vertices: readonly Vertex[], key: string): TargetLand {
+function landOf(feature: LeafFeature, vertices: readonly Vertex[]): TargetLand {
   return {
     featureId: feature.id,
     leaves: [{ feature, store: createVertexStore(vertices) }],
     childOnly: [],
-    key,
   };
 }
 
@@ -85,7 +84,7 @@ describe('walkMergedLand の輪の番号', () => {
       createHoleRing(asRingId('hole'), [id('e'), id('f'), id('g'), id('h')], asRingId('outer')),
       createTerritoryRing(asRingId('enclave'), [id('i'), id('j'), id('k'), id('l')], asRingId('hole')),
     ]);
-    const land = landOf(leafWithShape('A', shape), vertices, 'k1');
+    const land = landOf(leafWithShape('A', shape), vertices);
     const walked = walkMergedLand({
       times: [y(1900)],
       landsAt: () => [land],
@@ -113,8 +112,8 @@ describe('walkMergedLand の輪の番号', () => {
       createHoleRing(asRingId('next-hole'), [asVertexId('a'), asVertexId('g'), asVertexId('h')], asRingId('next-outer')),
       createTerritoryRing(asRingId('next-outer'), [asVertexId('b'), asVertexId('i'), asVertexId('j')]),
     ]);
-    const prevLand: TargetLand = { featureId: asFeatureId('A'), leaves: [], childOnly: [], key: 'before' };
-    const nextLand = landOf(leafWithShape('A', nextShape), nextVertices, 'after');
+    const prevLand: TargetLand = { featureId: asFeatureId('A'), leaves: [], childOnly: [] };
+    const nextLand = landOf(leafWithShape('A', nextShape), nextVertices);
     const walked = walkMergedLand({
       times: [y(1900)],
       landsAt: () => [nextLand],
@@ -135,8 +134,8 @@ describe('walkMergedLand の輪の番号', () => {
     const a = leafTile('A', 0, 0, 10, 10);
     const b = leafTile('B', 20, 0, 10, 10);
     const lands = [
-      landOf(a.feature as LeafFeature, a.vertices, 'ka'),
-      landOf(b.feature as LeafFeature, b.vertices, 'kb'),
+      landOf(a.feature as LeafFeature, a.vertices),
+      landOf(b.feature as LeafFeature, b.vertices),
     ];
     const walked = walkMergedLand({
       times: [y(1900)],
