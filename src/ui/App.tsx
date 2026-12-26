@@ -3582,6 +3582,7 @@ export function App(): JSX.Element {
               onPreSaveModalChange={toolModalChange('pre-save')}
               onSaveStatusChange={setSaveStatus}
               statusMessages={statusMessageStore}
+              logger={logger}
             />
             {/* 第6工程 NOTE: the six TOOL controllers (add / knife / merge / reparent /
                 ring-edit / drill) moved to the map-anchored `mapOverlay` slot above —

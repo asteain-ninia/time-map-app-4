@@ -52,6 +52,7 @@ import type { StatusMessageStore } from '../shell/status-message';
 import { registerE2eHarnessAction } from '../e2e/harness';
 
 import { fromSavedBundle, toSavedBundle } from '../discovery/bundle';
+import { describeCause } from '../discovery/errors';
 import { buildFileCommandPorts, cameraZoomRange, type FileOpsHost } from './bridge';
 import {
   fromPersistedUiSettings,
@@ -105,6 +106,7 @@ import { readCalculatingEdit, readPausedChange, readProjectDrawing } from '../sh
 import type { AddDraftStore } from '../add/add-draft-store';
 import type { PropertyDraftStatusStore } from '../property/draft-status';
 import type { LedgerDraftStatusStore } from '../discovery/ledger-draft-status';
+import { LOG_LEVEL, type DiagnosticLogger } from '../discovery/log';
 import type { SettingsDraftStatusStore } from '../settings/settings-draft-status';
 import type { ReplacementPrompt, UnsavedChoice } from './unsaved-guard';
 
@@ -255,6 +257,8 @@ export interface FileOpsControllerProps {
    * どこにも出ず、失敗だけが OS の警告ボックスに出ていた（C6 / N-21）。
    */
   readonly statusMessages?: StatusMessageStore;
+  /** 診断ログ（FR-117）。保存の途中の例外の、画面に出さない元の文を残す。 */
+  readonly logger?: DiagnosticLogger;
 }
 
 /** The pending unsaved-warning modal (a resolver the dialog feeds the choice to). */
@@ -384,6 +388,8 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   const savedAtMsRef = useRef<number | null>(null);
   // 直前の自動保存が書けなかった理由（B201。SaveStatus.autoSaveFailure）。
   const autoSaveFailureRef = useRef<string | null>(null);
+  const loggerRef = useRef(props.logger);
+  loggerRef.current = props.logger;
   const onSaveStatusChangeRef = useRef(props.onSaveStatusChange);
   onSaveStatusChangeRef.current = props.onSaveStatusChange;
 
@@ -1149,6 +1155,9 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
             }
           })();
         }
+      },
+      logSaveException: (error) => {
+        loggerRef.current?.log(LOG_LEVEL.Error, OVERWRITE_STRINGS.logException, { cause: describeCause(error) });
       },
       notify: (message: string) => {
         // FR-115: a Japanese notice. Surfaced through the host's alert hook; the
