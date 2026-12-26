@@ -30,7 +30,7 @@ import {
 import type { LeafFeature, NewFeatureProperties } from '../../domain/feature';
 import { FEATURE_KIND } from '../../domain/feature';
 import type { FeatureId, ShapeToolIdPorts, VertexId } from '../../domain/ids';
-import { ADD_TOOL_KIND, resolveSnap, type AddToolKind } from '../../domain/add/index';
+import { ADD_TOOL_KIND, resolveSnap, SNAP_SOURCE, type AddToolKind } from '../../domain/add/index';
 import { DEFAULT_GRID_SPACING_DEG, type GridSpacingDeg } from '../../domain/basemap/grid';
 import type { VertexReuseCheck } from '../../domain/vertex-reuse';
 import {
@@ -368,10 +368,13 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
           setMessage(ADD_STRINGS.snapAlreadyUsed);
           return;
         }
-        const { coordinate } = resolveSnap({ raw: point, gridSnap, gridSpacing, proximity });
+        const { coordinate, source } = resolveSnap({ raw: point, gridSnap, gridSpacing, proximity });
+        // どこにも吸着しない点は、押した座標のまま持つ。目盛りへ丸めると、斜めの線の上に並べた点と、1 目盛りの幅のある
+        // 形を見分けられない（`drill-geometry.ts` の `flatRegionReject`）。記録する座標は、確定の計算が丸める。
+        const at = source === SNAP_SOURCE.None ? point : coordinate;
         setPlaced((p) => [
           ...p,
-          { at: placedShortWay(p.at(-1)?.at, coordinate), snappedTo: proximity?.vertexId ?? null },
+          { at: placedShortWay(p.at(-1)?.at, at), snappedTo: proximity?.vertexId ?? null },
         ]);
         clearPreviewSnap();
         setMessage(null);

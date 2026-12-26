@@ -170,7 +170,7 @@ export function resolveWeld(index: WeldIndex, coord: WorldCoordinate): Vertex | 
  * PARTICIPATION GUARD (FR-32): a single ring may never cite the same VertexId twice.
  * A ring that pinches back onto a coordinate it already welded therefore mints a
  * fresh vertex for the second visit instead of welding again — which also keeps the
- * zero-length-edge invariant (`shared-vertex.ts zeroLengthEdgeValidator`) intact.
+ * zero-length-edge invariant (`shared-vertex.ts isZeroLengthVertexEdge`) intact.
  * The guard is per-ring by design: two DIFFERENT rings (an outer and a hole, a
  * territory and an enclave) legitimately share a vertex.
  */

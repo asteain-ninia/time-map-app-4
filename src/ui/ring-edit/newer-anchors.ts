@@ -2,7 +2,7 @@
 // 2026-12-26: 反映しない。ほかの錨から項目を写す操作で、利用者が反映する）。直接の確定と、重なりの解決を通った確定の
 // 両方が同じこの 1 本を通る。確定の結果の形から数えるので、解決で元に戻った追加では何も言わない。
 
-import { FEATURE_KIND, type LeafFeature } from '../../domain/feature';
+import { FEATURE_KIND, isDirectDomainLeaf, type LeafFeature } from '../../domain/feature';
 import { LONGITUDE_PERIOD, wholeTurnsOver } from '../../domain/geo/seam';
 import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import { buildForest } from '../../domain/hierarchy/forest';
@@ -13,8 +13,10 @@ import { compare } from '../../domain/time/normalized';
 import type { TimePoint } from '../../domain/time/time-point';
 import type { VertexStore } from '../../domain/vertex';
 import { oppositeSide } from '../../domain/world-ring/circling-draft';
+import { BOOLEAN_OP } from '../../domain/geometry/boolean-ops';
 import { leafWorldAreas } from '../../domain/world-ring/feature-world-area';
 import { resolveWorldArea } from '../../domain/world-ring/recorded-shape';
+import { combineWorldAreas } from '../../domain/world-ring/world-area-ops';
 import { subtractWorldLand, worldAreaOfPlanar, worldOverlap } from '../../domain/world-ring/world-land';
 import { oneTurnRings, worldAreaDeg2, type WorldArea } from '../../domain/world-ring/world-ring';
 import { calendar, type DomainRoot } from '../consistency-context';
@@ -25,16 +27,19 @@ import { APP_STRINGS } from '../shell/strings';
 import { formatTimePoint } from '../timeline/time-display';
 
 /**
- * 輪が形の中にあるか。重なりの解決は輪の番号を付け直すので、番号か頂点のつながりのどちらかが同じなら同じ輪とみなす。
- * 世界の全部の外周は、番号が同じでも海岸線と同じ輪とはみなさない。
+ * 形の中の、`ring` と同じ輪。2 つに分かれた輪の片方などは新しい番号になるので、番号か頂点のつながりのどちらかが同じなら
+ * 同じ輪とみなす。世界の全部の外周は、番号が同じでも海岸線と同じ輪とはみなさない。
  */
-function holds(leaf: LeafFeature, ring: Ring): boolean {
+function sameRingIn(leaf: LeafFeature, ring: Ring): Ring | undefined {
   const cycle = comparableCycle(ring.vertexIds).join(' ');
-  return leaf.shape.rings.some((r) =>
+  return leaf.shape.rings.find((r) =>
     isWholeWorldOutline(r) === isWholeWorldOutline(ring) && (r.id === ring.id || comparableCycle(r.vertexIds).join(' ') === cycle));
 }
 
-/** 輪の番号が 2 つの記録で続いているか。直轄領を区間ごとに作り直した記録では、全部の輪の番号が変わる（B683）。 */
+/**
+ * 輪の番号が 2 つの記録で続いているか。集約地物の一部の期間を、下位領域を合わせた形の 1 枚の面にした記録などでは、全部の
+ * 輪の番号が変わる。
+ */
 const ringIdsCarried = (a: LeafFeature, b: LeafFeature): boolean =>
   a.shape.rings.some((ring) => b.shape.rings.some((other) => other.id === ring.id));
 
@@ -90,7 +95,9 @@ function landRemains(root: DomainRoot, ring: Ring, sea: boolean, at: { readonly 
       const forest = buildForest(featuresAt(root, year));
       nation = leafWorldAreas(forest, vertices, [effectiveParentId(leaf, forest.byId) ?? leaf.id]) ?? [];
     }
-    let left = worldAreaOfPlanar(common);
+    // 世界を一周する海は、平らな多角形に展開すると極の側が読めなくなるので、輪のまま重ねる。
+    const kept = combineWorldAreas(BOOLEAN_OP.Intersection, removed, inside!);
+    let left = kept.ok ? kept.area : worldAreaOfPlanar(common);
     for (const land of nation) {
       if (!boxesMeet(left, land)) continue;
       const rest = subtractWorldLand(left, land);
@@ -101,21 +108,32 @@ function landRemains(root: DomainRoot, ring: Ring, sea: boolean, at: { readonly 
   });
 }
 
+/**
+ * `at` で削除した輪 `ring` が、より新しい年 `year` の形 `leaf` に残っているか。同じ輪が続いていれば残っている。ただし
+ * 直轄領の海（`sea`）は、その年に国のほかの下位領域が埋めていれば、海のまま残っているとは言わない。同じ輪が無くても、直轄領は
+ * 土地で比べる。穴が 2 つに分かれた年などは、輪の番号が外周だけ続いて、穴は新しい番号になる。
+ */
+function remains(root: DomainRoot, ring: Ring, sea: boolean, at: { readonly before: DomainRoot; readonly time: TimePoint }, was: LeafFeature, leaf: LeafFeature, year: TimePoint): boolean {
+  const same = sameRingIn(leaf, ring);
+  if (same === undefined) return (isDirectDomainLeaf(leaf) || !ringIdsCarried(was, leaf)) && landRemains(root, ring, sea, at, leaf, year);
+  return !isDirectDomainLeaf(leaf) || landRemains(root, same, sea, { before: root, time: year }, leaf, year);
+}
+
 /** `at` の穴・飛び地の変更が、より新しい年の歴史の錨に反映されていないことの文。言うことが無ければ空文字。 */
 export function ringEditNotInNewerText(before: DomainRoot, after: DomainRoot, featureId: FeatureId, at: TimePoint): string {
   const [was, now] = [featureByIdAt(before, at, featureId), featureByIdAt(after, at, featureId)];
   if (was?.kind !== FEATURE_KIND.Leaf || now?.kind !== FEATURE_KIND.Leaf) return '';
   // 点が 0 個の外周は、海を削除した結果なので、追加した輪に数えない。飛び地も、海と一緒に無くなったなら数えない。
-  const added = now.shape.rings.filter((ring) => !holds(was, ring) && !isWholeWorldOutline(ring));
+  const added = now.shape.rings.filter((ring) => sameRingIn(was, ring) === undefined && !isWholeWorldOutline(ring));
   const filled = landGrew(was, now, verticesAt(before, at), verticesAt(after, at));
-  const removed = was.shape.rings.filter((ring) => !holds(now, ring) && (!filled || bordersSea(ring)));
+  const removed = was.shape.rings.filter((ring) => sameRingIn(now, ring) === undefined && (!filled || bordersSea(ring)));
   const entries = after.histories.find((h) => h.featureId === featureId)?.series.entries ?? [];
   const without = entries.filter((entry) => {
     if (compare(entry.start, at, calendar) <= 0) return false;
     const leaf = entry.anchor.snapshot.features.find((f) => f.id === featureId);
     return leaf?.kind === FEATURE_KIND.Leaf &&
-      (added.some((ring) => !holds(leaf, ring)) || removed.some((ring) =>
-        holds(leaf, ring) || (!ringIdsCarried(was, leaf) && landRemains(after, ring, filled || ring.kind === RING_KIND.Hole, { before, time: at }, leaf, entry.start))));
+      (added.some((ring) => sameRingIn(leaf, ring) === undefined) || removed.some((ring) =>
+        remains(after, ring, filled || ring.kind === RING_KIND.Hole, { before, time: at }, was, leaf, entry.start)));
   });
   const first = without[0];
   return first === undefined

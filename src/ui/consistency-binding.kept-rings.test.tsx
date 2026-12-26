@@ -12,9 +12,9 @@ import { PROCESS_STATUS, createEditProposal, type ProcessResult } from '../domai
 import { rng } from '../domain/deletion/fixtures';
 import { drillRegion, toEditProposal as toDrillEditProposal } from '../domain/drill/index';
 import { buildSnapshot } from '../domain/editing/edit-flow';
-import { createLeafFeature, withAttributes, withLeafShape, type LeafFeature } from '../domain/feature';
+import { createLeafFeature, isDirectDomainLeaf, withAttributes, withLeafShape, type LeafFeature } from '../domain/feature';
 import { intersection, isMultiPolygonEmpty, isOk, type GeoMultiPolygon } from '../domain/geometry/index';
-import { asFeatureId, asRingId, asVertexId } from '../domain/ids';
+import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
 import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from '../domain/knife/proposal';
 import { executeSplit } from '../domain/knife/split-geometry';
@@ -76,7 +76,7 @@ class Session {
     let result = binding.startProcess(proposal);
     if (result.status === PROCESS_STATUS.ConflictsPending) {
       result = applyToEnd(binding, proposal)(result.conflicts.map(({ id, a, b }) => {
-        const [trimmed, kept] = a.featureId === A.id ? [a, b] : [b, a];
+        const [trimmed, kept] = this.isLandOfA(a.featureId) ? [a, b] : [b, a];
         return { conflictId: id, priorityFeatureId: kept.featureId, adjustFeatureId: trimmed.featureId };
       }));
     }
@@ -84,8 +84,16 @@ class Session {
     this.root = result.state;
     return this;
   }
+  /** A か、A の直轄領か（どの年かによらない）。 */
+  private isLandOfA(id: FeatureId): boolean {
+    return id === A.id || this.root.histories.some((h) => h.featureId === id && h.series.entries.some((e) =>
+      e.anchor.snapshot.features.some((f) => f.id === id && isDirectDomainLeaf(f) && f.parentId === A.id)));
+  }
+  /** その年の A。A が集約地物の年は、A の直轄領。 */
   leafAt(year: number): LeafFeature | undefined {
-    const f = featuresAt(this.root, Y(year)).find((x) => x.id === A.id);
+    const features = featuresAt(this.root, Y(year));
+    const f = features.find((x) => x.id === A.id && x.kind === 'leaf') ??
+      features.find((x) => isDirectDomainLeaf(x) && x.parentId === A.id);
     return f?.kind === 'leaf' ? f : undefined;
   }
   /** 面情報 `id` を `year` 年に描き、A と重なれば A を削る。 */
@@ -112,11 +120,11 @@ class Session {
     this.root = started.result.state;
     return this;
   }
-  /** 「頂点」のツールで、A の頂点をまとめて削除する。 */
+  /** 「頂点」のツールで、{@link leafAt} の頂点をまとめて削除する。 */
   remove(year: number, ids: readonly string[]): this {
     const plan = buildVertexDeletePlan(
       { getRoot: () => this.root, getTime: () => Y(year) },
-      { ownerFeatureId: A.id, vertexIds: new Set(ids.map(asVertexId)) },
+      { ownerFeatureId: this.leafAt(year)!.id, vertexIds: new Set(ids.map(asVertexId)) },
     );
     if (plan === null || plan.kind === 'refused') throw new Error(`削除できない: ${JSON.stringify(plan)}`);
     return this.commit(createVertexDeleteBinding(this.access), createEditProposal(plan.featureId, Y(year), plan.snapshot));
@@ -283,6 +291,75 @@ describe('組み直された直轄領にも、輪の id を残す（B682）', ()
       expectSound(first);
     });
   }
+});
+
+describe('直轄領を区間ごとに作っても、輪の id が年をまたいで続く（B683）', () => {
+  /** 1300 年に飛び地の角 e2 を動かしてある国 A。 */
+  const bodiesAt = (moved: readonly Vertex[]): Vertex[] => BODIES.map((v) => moved.find((m) => m.id === v.id) ?? v);
+  const country = (from = 1000): Session => new Session(project([hist('A', [
+    { year: from, features: [A], vertices: BODIES },
+    { year: 1300, features: [A], vertices: bodiesAt(verts([['e2', 62, 12]])) },
+  ])]));
+  const INNER = cornersOf([20, 20, 30, 30]);
+  const DELETIONS = [
+    ['飛び地の頂点を 1 つ', ['e0']], ['穴の頂点を 1 つ', ['h2']],
+    ['穴をまるごと', ['h0', 'h1', 'h2', 'h3']],
+  ] as const;
+  for (const [what, ids] of DELETIONS) {
+    it(`1 つ目の下位領域を追加した後、1150 年に直轄領の${what}削除しても、先に削除したときと同じ地図になる`, () => {
+      const first = country().add('Y', 1000, INNER, 'A').remove(1150, ids);
+      const second = country().remove(1150, ids).add('Y', 1000, INNER, 'A');
+      expect(mapOf(first)).toEqual(mapOf(second));
+      expect(first.rings(1300)).toHaveLength(ids.length === 1 ? 4 : 3);
+      expectSound(first);
+    });
+
+    it(`1300 年の下位領域で直轄領があり、1000 年に別の下位領域を追加した後、1150 年に${what}削除しても、同じ地図になる`, () => {
+      const grown = (s: Session): Session => s.add('Y', 1300, INNER, 'A').add('Z', 1000, cornersOf([20, 2, 30, 10]), 'A');
+      const first = grown(country()).remove(1150, ids);
+      const second = grown(country().remove(1150, ids));
+      expect(mapOf(first)).toEqual(mapOf(second));
+      expectSound(first);
+    });
+  }
+
+  // 帯 S が本土を西（m0・m3）と東（m1・m2）に分ける。角を削除してから分けると、斜めの辺を帯が切って別の形になるので、
+  // 操作の順ではなく、同じ片が続く年に反映されるかを見る。
+  const solid = withLeafShape(A, createShape(A.shape.rings.filter((ring) => ring.id !== asRingId('r-hole'))));
+  const strip = (s: Session): Session => s.add('S', 1000, cornersOf([17, -5, 19, 45]), 'A');
+  const plain = (): Session => new Session(project([hist('A', [1000, 1300].map((year) => ({
+    year, features: [solid], vertices: bodiesAt(verts(year === 1300 ? [['e2', 62, 12]] : [])).filter((v) => !String(v.id).startsWith('h')),
+  })))]));
+  for (const [name, s] of [
+    ['1 つ目の下位領域が本土を 2 つに分けた', () => strip(plain())],
+    ['2 つ目の下位領域が直轄領を 2 つに分けた', () => strip(plain().add('Y', 1000, cornersOf([21, 30, 25, 38]), 'A'))],
+  ] as const) {
+    it(`${name}年が続くとき、どちらの片の角を削除しても、より新しい年の同じ片に反映する`, () => {
+      const main = (t: Session, year: number): string[] => t.rings(year).filter((ring) => !ring.includes('50,0'));
+      for (const id of ['m0', 'm1']) {
+        const t = s();
+        const before = main(t, 1300);
+        t.remove(1150, [id]);
+        expect(main(t, 1150)).not.toEqual(before);
+        expect(main(t, 1300), id).toEqual(main(t, 1150));
+        expectSound(t);
+      }
+    });
+  }
+
+  it('下位領域の開始年を後ろへ動かして国が 1 枚の面に戻った年にも、国の頂点の削除を反映する', () => {
+    // 直轄領になっている間に飛び地の角を動かすので、戻した面は、前の 1 枚の面の形をそのまま使えない。
+    const back = (s: Session): Session => {
+      s.move(String(s.leafAt(1150)!.id), 1100, bodiesAt(verts([['e2', 62, 12]])).filter((v) => s.leafAt(1150)!.shape.rings.some((r) => r.vertexIds.includes(v.id))));
+      return s.changeStart('Y', 1000, 1500);
+    };
+    const s = back(country(900).add('Y', 1000, INNER, 'A'));
+    expect(s.leafAt(1150)!.id).toBe(A.id);
+    expect(s.ringIds(1150)).toEqual(s.ringIds(950));
+    expect(s.ringIds(1300)).toEqual(s.ringIds(950));
+    s.remove(950, ['e0']);
+    for (const year of [950, 1050, 1150, 1300]) expect(s.rings(year).join(' '), String(year)).not.toContain('50,0');
+  });
 });
 
 describe('輪が 2 つに分かれたとき（B682）', () => {

@@ -58,7 +58,7 @@ import type { TimePoint } from '../time/time-point';
 import { createVertexStore, type Vertex, type VertexStore } from '../vertex';
 
 import { defaultDirectDomainName } from './direct-domain';
-import { shareDirectDomainCrossings } from './direct-domain-crossings';
+import { shareCornersOnBorder, shareDirectDomainCrossings } from './direct-domain-crossings';
 import { parentLookAt, syncDirectDomainLooks } from './direct-domain-follow';
 import { findMidEdgeContact, stageMayComeFromMidEdge, type MidEdgeContact } from './mid-edge-contact';
 import {
@@ -67,6 +67,7 @@ import {
   type DirectDomainMintPorts,
 } from './promote';
 import { landOfFeature, sameFeatureLand, type FeatureLand } from './land';
+import { ownRingsAround, ownRingsOf, priorRingsOf, ringsAt, ringsInOrder, type RingsAt } from './ring-identity';
 
 /**
  * 作り替えが読むプロジェクトの部分（記録と、採番で避ける番号を持つもの）。存続期間の編集は記録だけを持つので、
@@ -74,7 +75,7 @@ import { landOfFeature, sameFeatureLand, type FeatureLand } from './land';
  */
 export type HistoriesHolder = Pick<
   DomainProject,
-  'histories' | 'snapMarks' | 'selectionRenames' | 'bundles' | 'retiredFeatureIds'
+  'histories' | 'snapMarks' | 'selectionRenames' | 'bundles' | 'retiredFeatureIds' | 'origins'
 >;
 
 /** プロジェクトのどこかにある地物・頂点・輪の id と、別のものに付けてはいけない id を全部（採番で避ける）。 */
@@ -110,6 +111,12 @@ export function collectRawIds(project: HistoriesHolder): Set<string> {
     ids.add(idToString(m.ownerFeatureId));
     ids.add(idToString(m.from));
     ids.add(idToString(m.to));
+  }
+  // できた地物の元の記録も、すべての年から削除した地物の番号を持ち続ける。同じ番号を別の地物に付けると、その地物が
+  // 元の地物として出る（B731）。
+  for (const o of project.origins ?? []) {
+    ids.add(idToString(o.featureId));
+    for (const s of o.sources) ids.add(idToString(s.id));
   }
   // 作業リストは、削除した地物の番号も持ち続ける。同じ番号を別の地物に付けると、その地物が作業リストの一員として
   // 出る（B640）。開いている記録は無くなった番号の覚えを持ち、開く途中の記録は作業リストそのものを持つ。
@@ -190,7 +197,7 @@ export function splitHistoryAt(
  * `targetId` の子孫（どこかの錨で `targetId` を上位領域と書く地物と、そのまた下位領域、…）の id。
  * 年を問わず全部の錨から集める（候補の年を拾うため。その年に本当に子孫かは `directChildrenAt` が見る）。
  */
-function descendantIdsEver(project: HistoriesHolder, targetId: FeatureId): ReadonlySet<FeatureId> {
+export function descendantIdsEver(project: HistoriesHolder, targetId: FeatureId): ReadonlySet<FeatureId> {
   const out = new Set<FeatureId>();
   let grew = true;
   while (grew) {
@@ -662,6 +669,12 @@ export function tryMaterializeDirectDomainOverTime<P extends HistoriesHolder>(
     nextFeatureId: () => asFeatureId(mint('f')),
   };
 
+  // 直轄領の輪の id は、直轄領が自分の記録でほかの年に持つ輪のものを先に残し（近い年から。{@link ownRingsAround}）、
+  // どれも引き継がない輪だけ、元の面の輪のものを使う（B683）。頂点の削除は、直轄領の記録の間だけで、同じ id の輪に反映する
+  // （`editing/vertex-delete-carry.ts`）。元の面の id を先にすると、作り替えない年に前からある直轄領の記録と id が違うとき、
+  // 同じ土地の輪が続いているのに反映されない。新しく作る直轄領では、どの区間も元の面の id になる。
+  const ownRings: RingsAt[] = existing === undefined ? [] : [...ownRingsOf(existing.series.entries, existing.featureId)];
+
   const promotions: LeafPromotion[] = [];
   const intervals: DirectDomainInterval[] = [];
   /** 作り替えた全部の区間（直轄領の要らない区間も含む）。使い回す直轄領の古い区間をここで抜く。 */
@@ -723,7 +736,8 @@ export function tryMaterializeDirectDomainOverTime<P extends HistoriesHolder>(
         const landBefore = landOfFeature(forest, store, targetId);
         if (landBefore === undefined) return failed('resolve', leaf);
 
-        const result = buildDirectDomainForLeaf(leaf, forest, childIds, store, ports, undefined, mintedEarlier);
+        const result = buildDirectDomainForLeaf(leaf, forest, childIds, store, ports, undefined, mintedEarlier,
+          ringsInOrder(ownRingsAround(ownRings, atTime, calendar), priorRingsOf(leaf.shape, store.byId)));
         // 差分が解けない → 何も書き換えない（元の形を黙って失わない）。
         if (result.kind === 'unresolved') return failed(result.stage, leaf);
 
@@ -752,6 +766,7 @@ export function tryMaterializeDirectDomainOverTime<P extends HistoriesHolder>(
             ...(namedByUser ? { directDomainNamedByUser: true as const } : {}),
           });
           newVertices = result.newVertices;
+          ownRings.push(ringsAt(atTime, directDomain.shape, createVertexStore([...newVertices]).byId));
         }
         // result.kind === 'empty' → 子が親を覆い尽くす → この区間には直轄領が要らない。
 
@@ -837,10 +852,8 @@ export function tryMaterializeDirectDomainOverTime<P extends HistoriesHolder>(
   const synced = syncDirectDomainLooks(histories, [targetId], project.histories, calendar);
   // 下位領域の歴史の錨はほかの年にも続くので、ある年の交点が別の年の直轄領の辺の途中にも来る。そこにも入れる（入れない
   // と、その年の境が共有頂点でつながらず、丸めの分だけ重なる。B641）。
-  const settled = shareDirectDomainCrossings({ ...project, histories: synced }, ddId, minted, calendar, {
-    vertices: mintedEarlier,
-    into: ddId,
-  });
+  const crossed = shareDirectDomainCrossings({ ...project, histories: synced }, ddId, minted, calendar);
+  const settled = shareCornersOnBorder(crossed, ddId, targetId, calendar);
 
   // 作り替えた後の土地 = 直轄領 ∪ 子 = 元の形 ∪ 子の和。前と同じであることを確かめる（土地の守りはここだけ。
   // 読み込みの検査は集約地物を前の末端の形と比べない）。比べるのは、下位領域の辺に交点を入れた後の、返す記録の

@@ -21,7 +21,7 @@ function aggregateName(name: string): string {
 }
 
 export const PROPERTY_STRINGS = {
-  // --- 増分 4: 親（上位領域）欄と、線の長さ（現状.md B27 / G-1 / G-3）---------
+  // --- 増分 4: 親（上位領域）欄と、線の長さ（`docs/実装済み.md` の B27 / G-1 / G-3）---------
   /** 親（所属）の欄名。用語は設計書 §H.1 の「上位領域」に合わせる。 */
   parentLabel: '上位領域',
   /** 上位領域が無い（最上位）ときの表示。追加フォーム・結合・一覧の言い方に揃える（B44。「最上位」）。 */
@@ -73,6 +73,8 @@ export const PROPERTY_STRINGS = {
   existenceOpenEnd: '継続中',
   /** 存続期間に穴があるときの区切り（「0年 → 2000年、3000年 → 継続中」）。 */
   existenceRunSeparator: '、',
+  /** 分割・穴あけ・合体（結合）のつながりを読む行（B731）。無い地物には行ごと出さない。 */
+  originLabel: '分割・結合',
   startYearLabel: '開始年',
   endYearLabel: '終了年',
   /** 畳んだ「詳しい属性」。飾りの開始年・終了年をここへ下ろした（裁定 §N-5 の (A)）。 */
@@ -215,7 +217,7 @@ export const PROPERTY_STRINGS = {
 
   // -- 地物種別 (種別) の日本語表示ラベル (要件定義書 §4) --------------------
   // 詳細パネル等の「種別」行に出るドメイン kind の日本語名。ドメインの
-  // featureKindLabel は enum 生値 (英語: point/line/leaf/aggregate) を返すため、
+  // kind は enum 生値 (英語: point/line/leaf/aggregate) なので、
   // ユーザー可視表示にはこちらを使う (実機報告「種別: aggregate って何?」の根治)。
   // kind 値そのものは不変・これは表示層の写像のみ。ユーザー編集可能な種別ラベル
   // FR-40 (kindLabel, 例「都市」) とは別物 (混同しない)。
@@ -405,7 +407,7 @@ export const PROPERTY_STRINGS = {
     `${from}以降は、${from}直前の下位領域を合わせた形をコピーした末端地物として継続します。形は${from}に移動すると編集できます。`,
   /**
    * 存続期間を直せない理由（`interval-edit.ts` の `intervalRejectionMessage`。前に `intervalEditFailedPrefix` が付く）:
-   * 集約地物の歴史の錨が、同じ地物が末端地物として居た年などへ広がり、そこに下位領域が居ない（B74 の直し残し 6-d）。
+   * 集約地物の歴史の錨が、同じ地物が末端地物として居た年などへ広がり、そこに下位領域が居ない。
    * `from` は下位領域の無い集約地物になる最初の年。
    */
   intervalAggregateWithoutChildren: (from: string, thatTime: string): string =>
@@ -487,7 +489,6 @@ export const PROPERTY_STRINGS = {
     `この地物の歴史の錨 ${String(count)} 件（${years}）`,
   impactNoOwnAnchors:
     'この地物は独自の歴史の錨を持たず、上位領域の記録に含まれています（錨は 0 件）',
-  impactVertices: (count: number): string => `頂点 ${String(count)} 個`,
   impactVerticesGone: (count: number): string =>
     `この地物のみが使用していた頂点 ${String(count)} 個も同時に削除されます`,
   impactVerticesAllShared:
@@ -621,8 +622,8 @@ export const PROPERTY_STRINGS = {
 /**
  * 地物種別 (種別) をユーザー可視の日本語ラベルへ写像する (要件定義書 §4: 点情報 /
  * 線情報 / 末端地物 / 集約地物). ドメインの kind 値 (point/line/leaf/aggregate) は
- * 不変で、これは表示層のみの写像 — domain の featureKindLabel は enum 生値 (英語) を
- * 返すため、詳細パネル等の「種別」表示にはこの関数を使う (単一真実源: 種別の日本語
+ * 不変で、これは表示層のみの写像 — domain の kind は enum 生値 (英語)
+ * なので、詳細パネル等の「種別」表示にはこの関数を使う (単一真実源: 種別の日本語
  * 表示はここだけ、教訓 5.29). `Record<FeatureKind, string>` なので kind の追加は
  * コンパイルエラーで検出される (網羅性). ユーザー編集可能な種別ラベル FR-40
  * (kindLabel) とは別物。
@@ -752,7 +753,7 @@ export const PROPERTY_TEXT = {
   /** 入力と違い、揃え直した後の記録が変わらない（B370）。 */
   intervalStartLeavesRecordsUnchanged: '開始年を変更しても各時点の記録は変わらないため、開始年を変更しませんでした。',
   /**
-   * 消しても記録が変わらない歴史の錨を消そうとした（B255 の残り）。末端地物が下位領域を得た年の歴史の錨や、
+   * 消しても記録が変わらない歴史の錨を消そうとした。末端地物が下位領域を得た年の歴史の錨や、
    * 上位領域と下位領域の形から決まる直轄領の歴史の錨など、消しても同じ年に同じ記録がまたできるもの。理由は地物ごとに
    * 違うので、文では起きることだけを言う（B722）。1 手として積まない。
    */

@@ -19,7 +19,7 @@
 // feature's history anchor (同時刻があれば更新、なければ新規) downstream.
 
 import type { TimePoint } from '../time/time-point';
-import type { Feature, LeafFeature } from '../feature';
+import type { LeafFeature } from '../feature';
 import { asFeatureId, type FeatureId } from '../ids';
 import type { Vertex } from '../vertex';
 import {
@@ -91,8 +91,7 @@ export type RingConfirmInput<S> = ReleaseProcess<S> & {
   /**
    * Whether the after-state differs from the baseline. Derived by the caller from
    * the SAME leaf the command edited (教訓 5.24): false ⇒ no-op ⇒ no history. A
-   * delete / add is always a real change (true). For an edit, compare via
-   * {@link isFeatureChanged}.
+   * delete / add is always a real change (true).
    */
   readonly changed: boolean;
 };
@@ -118,14 +117,3 @@ export function confirmRingEdit<S>(input: RingConfirmInput<S>): ReleaseOutcome<S
     : confirmRelease<S>({ ...base, ports: input.ports });
 }
 
-/**
- * Baseline no-op decision for an EDIT (教訓 5.24): true iff the after-feature
- * differs from the baseline feature. Compared on the COMPLETE feature value so a
- * partial check cannot let a real change slip OR fake one (FR-59). Add / delete
- * commands always pass `changed: true` directly (a structural change by
- * construction); this helper is for the vertex-move / vertex-add edit path whose
- * gesture might land back on the original coordinate.
- */
-export function isFeatureChanged(baseline: Feature, candidate: Feature): boolean {
-  return JSON.stringify(baseline) !== JSON.stringify(candidate);
-}

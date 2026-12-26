@@ -21,12 +21,12 @@ import { dirname, resolve } from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 
 import {
-  answerDraftDiscardIfAsked,
   launchApp,
   leaveViewMode,
   armAddAreaTool,
   squareCorners,
   placeVertices,
+  returnToViewModeRecording,
 } from '../helpers';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -107,25 +107,6 @@ async function activeFeature(page: Page): Promise<string> {
     record('selection-malformed', `active-feature="${t}"`);
   }
   return t;
-}
-
-// Return to View mode so transient tool input overlays (add-input-layer /
-// knife-input-layer, both inset:0 over the map cell) are unmounted and no longer
-// intercept pointer events meant for the timeline / toolbar.
-async function goView(page: Page): Promise<void> {
-  const v = page.getByTestId('mode-view');
-  if ((await v.getAttribute('aria-pressed')) !== 'true') {
-    await v.click().catch(() => undefined);
-    // **鍵を閉じようとしたら「捨てますか」を聞かれることがある**（増分 5 の手直し
-    // 2 回目 / 設計書 §D.4.1 の 3）。答えるまで鍵は閉じず、板は背面を覆うので
-    // メニューにも手が届かない。この関数の役目は「読むだけへ行くこと」なので、
-    // 聞かれたら「捨てる」と答えて先へ進む（判定は共有ヘルパ 1 本を通す）。
-    await answerDraftDiscardIfAsked(page, 'yes');
-  }
-  // The add/knife overlays should be gone now.
-  await page.getByTestId('add-input-layer').waitFor({ state: 'detached', timeout: 4000 }).catch(() => {
-    record('overlay-stuck', 'add-input-layer still attached after returning to View');
-  });
 }
 
 // Commit one square face given a centre + half-size in screen px. Returns the
@@ -209,7 +190,7 @@ test.describe('BUGHUNT R1 — user-like exploration of the live composite', () =
       await shot(page, 'tools-edit');
       // 鍵の往復: 閉めると道具は並んだまま押せなくなり、開ければまた押せる。
       const areaTool = page.getByTestId('tool-add.area');
-      await goView(page);
+      await returnToViewModeRecording(page, record);
       if (await areaTool.isEnabled()) {
         record('tool-enabled-while-locked', 'tool-add.area is still enabled while the map is locked');
       }
@@ -240,7 +221,7 @@ test.describe('BUGHUNT R1 — user-like exploration of the live composite', () =
       // Leave any armed tool first so the transient input overlay does not eat the
       // timeline button click (observed: add-input-layer stays mounted after a save
       // commit because the area tool remains armed for repeated adds).
-      await goView(page);
+      await returnToViewModeRecording(page, record);
       const current = page.getByTestId('timeline-current');
       await expect(current).toBeVisible();
       const t0 = (await current.textContent())?.trim() ?? '';
@@ -259,7 +240,7 @@ test.describe('BUGHUNT R1 — user-like exploration of the live composite', () =
       await shot(page, 'time-back');
 
       // --- Pan the camera (data-pan-x/y change) ----------------------------------
-      await goView(page); // View mode: left-drag over the map pans the live camera
+      await returnToViewModeRecording(page, record); // View mode: left-drag over the map pans the live camera
       const panBeforeX = Number(await inputLayer.getAttribute('data-pan-x'));
       const panBeforeY = Number(await inputLayer.getAttribute('data-pan-y'));
       await page.mouse.move(cx, cy);

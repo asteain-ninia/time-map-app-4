@@ -25,7 +25,6 @@ import type {
   ResolvedDisplayShape,
   ResolvedDisplayShapes,
 } from '../domain/display';
-import type { FeatureId } from '../domain/ids';
 
 import type { EvaluatedArea, FeatureStyle } from './feature-layer';
 
@@ -93,7 +92,3 @@ export function toEvaluatedAreas(
   return resolved.shapes.map((s) => toEvaluatedArea(s, presentationFor(s)));
 }
 
-/** ブランド型の `FeatureId`（U34）を、U19 が使う通常の文字列 ID として返す補助関数である。 */
-export function evaluatedAreaId(featureId: FeatureId): string {
-  return featureId as string;
-}

@@ -11,58 +11,30 @@ import {
   isAddTool,
   isSelectTool,
   modeForTool,
-  toolBelongsToMode,
   toolPansFromEmptyPress,
   toolPansFromFeaturePress,
   toolShowsVertexHandles,
-  toolsForMode,
 } from './tools';
 
-describe('toolsForMode (FR-75)', () => {
-  it('add mode exposes the point/line/area tools', () => {
-    expect(toolsForMode(EDIT_MODE.Add)).toEqual([
-      TOOL_ID.AddPoint,
-      TOOL_ID.AddLine,
-      TOOL_ID.AddArea,
-    ]);
-  });
-
-  it('edit mode exposes the editing tools (select/vertex/move/knife/reparent/merge/ring/drill)', () => {
-    expect(toolsForMode(EDIT_MODE.Edit)).toEqual([
-      TOOL_ID.EditSelect,
-      TOOL_ID.EditVertex,
-      TOOL_ID.EditMove,
-      TOOL_ID.EditKnife,
-      TOOL_ID.EditReparent,
-      TOOL_ID.EditMerge,
-      TOOL_ID.EditRing,
-      TOOL_ID.EditDrill,
-    ]);
-  });
-
-  it('view mode exposes no editing tools', () => {
-    expect(toolsForMode(EDIT_MODE.View)).toEqual([]);
-  });
-
-  it('tool sets are disjoint between add and edit modes', () => {
-    const add = new Set(toolsForMode(EDIT_MODE.Add));
-    for (const t of toolsForMode(EDIT_MODE.Edit)) {
-      expect(add.has(t)).toBe(false);
-    }
-  });
-
-  it('toolBelongsToMode reflects the mapping', () => {
-    expect(toolBelongsToMode(TOOL_ID.AddPoint, EDIT_MODE.Add)).toBe(true);
-    expect(toolBelongsToMode(TOOL_ID.AddPoint, EDIT_MODE.Edit)).toBe(false);
-    expect(toolBelongsToMode(TOOL_ID.EditKnife, EDIT_MODE.Edit)).toBe(true);
-  });
-});
+/** 鍵が開いているとき、内部の `mode` が `add` になる道具（FR-75）。 */
+const ADD_TOOLS = [TOOL_ID.AddPoint, TOOL_ID.AddLine, TOOL_ID.AddArea];
+/** 同じく `edit` になる道具。 */
+const EDIT_TOOLS = [
+  TOOL_ID.EditSelect,
+  TOOL_ID.EditVertex,
+  TOOL_ID.EditMove,
+  TOOL_ID.EditKnife,
+  TOOL_ID.EditReparent,
+  TOOL_ID.EditMerge,
+  TOOL_ID.EditRing,
+  TOOL_ID.EditDrill,
+];
 
 describe('道具は 1 段（増分 5b / 設計書 §C.3）', () => {
   it('1 段に並ぶのは、追加と編集の道具を合わせた全部', () => {
     // 「どちらかのモードにしか出ない道具」がもう無いこと。並びは群のとおり。
     expect([...ALL_TOOLS].sort()).toEqual(
-      [...toolsForMode(EDIT_MODE.Add), ...toolsForMode(EDIT_MODE.Edit)].sort(),
+      [...ADD_TOOLS, ...EDIT_TOOLS].sort(),
     );
   });
 
@@ -91,7 +63,7 @@ describe('内部の mode の導出（設計書 §D.1 / 裁定 1）', () => {
     expect(modeForTool(false, TOOL_ID.AddArea)).toBe(EDIT_MODE.Add);
     expect(modeForTool(false, TOOL_ID.AddLine)).toBe(EDIT_MODE.Add);
     expect(modeForTool(false, TOOL_ID.AddPoint)).toBe(EDIT_MODE.Add);
-    for (const tool of toolsForMode(EDIT_MODE.Edit)) {
+    for (const tool of EDIT_TOOLS) {
       expect(modeForTool(false, tool)).toBe(EDIT_MODE.Edit);
     }
     // 道具を外した状態（＝「選択」）も edit。
@@ -99,8 +71,8 @@ describe('内部の mode の導出（設計書 §D.1 / 裁定 1）', () => {
   });
 
   it('isAddTool は追加の 3 つだけを真にする', () => {
-    for (const tool of toolsForMode(EDIT_MODE.Add)) expect(isAddTool(tool)).toBe(true);
-    for (const tool of toolsForMode(EDIT_MODE.Edit)) expect(isAddTool(tool)).toBe(false);
+    for (const tool of ADD_TOOLS) expect(isAddTool(tool)).toBe(true);
+    for (const tool of EDIT_TOOLS) expect(isAddTool(tool)).toBe(false);
     expect(isAddTool(null)).toBe(false);
   });
 

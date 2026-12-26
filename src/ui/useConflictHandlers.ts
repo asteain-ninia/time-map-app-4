@@ -26,6 +26,7 @@ import { timePointKey } from '../domain/anchor-id';
 import type { FeatureId, VertexId } from '../domain/ids';
 import type { DomainRoot } from './consistency-context';
 import type { RecordAddCommit, RecordCommit } from './commit-ports';
+import type { DraftFollowUp } from './property/draft-status';
 import type { AskBeforeDraftOwnerVanishes } from './property/draft-vanish-guard';
 import { createSessionStore } from './state/store';
 import type { History } from '../domain/command/history';
@@ -39,7 +40,7 @@ import { REPARENT_TARGET_SOURCE, type ReparentTargetSource } from './reparent/us
 import type { FeatureSnapshot as RingFeatureSnapshot } from '../domain/editing/index';
 import type { DrillEditProposal } from '../domain/drill/index';
 import { RESOLVED_STRINGS, RESUMED_TEXT } from './conflict/strings';
-import { conflictResolvedMessage } from './conflict/resolved-message';
+import { conflictResolvedMessage, neverCreatedText } from './conflict/resolved-message';
 import { addCommitStatusText } from './add-settle-note';
 import { sameRecords } from './same-records';
 import { openMovedDestinationsInLedger } from './discovery/open-moved-destinations';
@@ -60,7 +61,7 @@ import type {
  * `applyResolutionsWithProgress` adapter is already bound to the paused proposal, so the modal
  * is generic over the domain root only (it never sees the snapshot type).
  */
-export interface ConflictPending {
+interface PausedConflict {
   readonly pending: ConflictsPendingResult<DomainRoot>;
   /** ［適用］を区切って進める口。進んでいる間も［キャンセル］と Esc で取りやめられる（B490）。 */
   readonly applyResolutionsWithProgress: ApplyResolutionsWithProgress<DomainRoot>;
@@ -93,8 +94,6 @@ export interface ConflictPending {
   readonly resolvedNote?: (after: DomainRoot, done: string) => string;
   /** 確定した命令がもう自動配色を含むか（右サイドバーの［保存］。記録するときに合わせ直さない）。 */
   readonly recolored?: boolean;
-  /** 解決して確定したときだけ呼ぶ（右サイドバーの［保存］が、入力を確定済みとして扱い始める。B29）。 */
-  readonly onCommitted?: () => void;
   /**
    * 追加の保存の進み具合の間に頼まれて、行わなかった操作（B489）。ダイアログが閉じたら、適用でも
    * キャンセルでも、結果の文の後ろへ続けて言う。
@@ -145,7 +144,12 @@ export interface ConflictPending {
    * 直接の確定と同じ入口（上位領域を整えられなかったら言う）を通すために使う。ほかの道具では無い。
    */
   readonly addedFeatureId?: FeatureId;
+  /** 追加・分割・穴あけ・結合で新しくできる地物。解決した後、どの年にも無ければ結果の文で言う（B738）。 */
+  readonly createdIds?: readonly FeatureId[];
 }
+
+/** 止まっている確定と、記録した後に右サイドバーの入力を片づける口。 */
+export type ConflictPending = PausedConflict & DraftFollowUp;
 
 /**
  * 適用を押した時点で基準を捕捉し、その後の変化だけを古い扱いにする口。
@@ -180,7 +184,7 @@ export interface EditConflictArgs {
   readonly resolvedNote?: ConflictPending['resolvedNote'] | undefined;
 }
 
-export function editConflictPending(args: EditConflictArgs): ConflictPending {
+export function editConflictPending(args: EditConflictArgs): PausedConflict {
   const { pending, applyResolutionsWithProgress, captureCurrent, anchorTime, featureId, vertexRenames, movedVertexRenames, resolvedNote } = args;
   return {
     pending,
@@ -382,6 +386,7 @@ export function useConflictHandlers({
         preference: { featureId: proposal.featureId },
         // 板を通った確定も、追加の確定と同じ入口を通す。
         addedFeatureId: proposal.featureId,
+        createdIds: [proposal.featureId],
         ...(unperformed !== undefined ? { unperformedRequest: unperformed } : {}),
         ...(resumeDrawing !== undefined
           ? { resumeTool: { run: resumeDrawing, text: RESUMED_TEXT.drawing } }
@@ -406,6 +411,7 @@ export function useConflictHandlers({
         drawnShape: true,
         anchorTime: proposal.anchorTime,
         preference: { featureId: inheritorId },
+        createdIds: snapshot.newFeatures.map((f) => f.id),
         resumeTool: { run: resume, text: RESUMED_TEXT.drawing },
       });
     },
@@ -427,6 +433,7 @@ export function useConflictHandlers({
         anchorTime: proposal.anchorTime,
         preference: { featureId: proposal.snapshot.resultFeatureId },
         mergedAwayIds: proposal.snapshot.deletedIds,
+        createdIds: proposal.snapshot.createdIds,
         resumeTool: { run: resume, text: RESUMED_TEXT.tool },
       });
     },
@@ -512,6 +519,7 @@ export function useConflictHandlers({
         drawnShape: true,
         anchorTime: proposal.anchorTime,
         preference: { featureId: proposal.snapshot.newFeature.id },
+        createdIds: [proposal.snapshot.newFeature.id],
         resumeTool: { run: resume, text: RESUMED_TEXT.drawing },
       });
     },
@@ -599,6 +607,8 @@ export function useConflictHandlers({
           statusMessageStoreRef.current?.success(text);
           // `recordCommit` が結果に続けた、無くなった上位領域の文は上書きしたので、続け直す（B572・B573）。
           if (gone !== '') statusMessageStoreRef.current?.noticeAfter(gone);
+          const neverCreated = neverCreatedText(conflictState.createdIds ?? [], answered, result.state);
+          if (neverCreated !== '') statusMessageStoreRef.current?.noticeAfter(neverCreated);
         }
       }
       announceUnperformedRequest(conflictState);
@@ -619,17 +629,17 @@ export function useConflictHandlers({
 
   const onConflictCommitted = useCallback(
     (result: ProcessResult<DomainRoot>, answered: readonly Conflict[]) => {
-      // 結合・所属変更で、入力している地物が居なくなるなら、直接の確定と同じく記録する前に聞く（B655）。先に確定を
-      // 押す前へ戻しておき、確定すると答えたときだけ記録するので、答えが［元の場所に戻る］なら対象も残る。
-      if (result.status === PROCESS_STATUS.Committed &&
-          (conflictState?.mergedAwayIds !== undefined || conflictState?.movedIds !== undefined)) {
+      // 入力している地物が居なくなるなら、どの操作でも記録する前に聞く（B655・B737）。答えるまで道具は止めたままにし、
+      // ［元の場所に戻る］なら確定を押す前へ戻す。先に戻すと、確定したときに、描いた点を捨てるかをもう 1 度聞く。
+      // 入力そのものを記録する操作と、破棄してよいと既に答えた操作では聞かない（`DraftSettledReason`）。
+      if (result.status === PROCESS_STATUS.Committed && conflictState?.draftSettled === undefined) {
         const before = store.getState().domain;
         const commit = (): boolean => {
           recordResolved(result, answered);
           return store.getState().domain !== before;
         };
-        if (askBeforeDraftOwnerVanishes(result.state, commit)) {
-          closeWithoutRecording('cancelled');
+        if (askBeforeDraftOwnerVanishes(result.state, commit, () => { closeWithoutRecording('cancelled'); })) {
+          setConflictState(null);
           return;
         }
       }

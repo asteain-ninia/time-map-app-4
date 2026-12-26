@@ -28,12 +28,6 @@ export const KNIFE_STRINGS = {
   /** 確定に時間がかかるあいだ出す文（増分 7 の中身 9）。 */
   committing: '分割しています…',
   /**
-   * Grid snap toggle (FR-78)。「スナップ」は要件定義書の条文の語で、画面の第一表記は
-   * §H.1 のとおり「吸着」、格子のほうは「グリッド」である（追加の道具の
-   * `ADD_STRINGS.gridSnapLabel` が同じ 2 文字を出している）。増分 5 の手直し E2。
-   */
-  gridSnap: 'グリッド',
-  /**
    * 素性入力の局面の「次の一手」（司令塔の決定 (5) / 設計書 §C.4）。
    *
    * **なぜ道具側で言い換えるか**: ドメインの案内文（`KNIFE_GUIDE.EnterProperties` ＝
@@ -44,8 +38,6 @@ export const KNIFE_STRINGS = {
    * と同じ調子で、行き先の 1 語だけを足した短い形にしてある。
    */
   nextStepEnterProperties: '右サイドバーで名前を入力し、［保存］を押してください',
-  /** Step-back from継承先選択 to分断線入力 (re-draw). */
-  backToDrawing: '分断線を描き直す',
   /** ConflictPaused status (FR-62). */
   conflictPaused: '重なりの解決待ちです。',
   /**

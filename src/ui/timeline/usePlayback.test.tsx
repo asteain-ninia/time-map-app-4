@@ -8,10 +8,11 @@ import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getCalendar } from '../../domain/time/calendar';
-import { timePointYear, type TimePoint } from '../../domain/time/time-point';
+import { compare } from '../../domain/time/normalized';
+import { timePointYear, timePointYearMonthDay, type TimePoint } from '../../domain/time/time-point';
 import { createSessionStore, TIME_CHANGE_SOURCE } from '../state/store';
 
-import { PLAYBACK_TICK_MS } from './playback';
+import { PLAYBACK_TICK_MS, type PlaybackSpeed } from './playback';
 import { usePlayback } from './usePlayback';
 
 const cal = getCalendar('gregorian');
@@ -179,6 +180,68 @@ describe('usePlayback — 別の書類を開いたら止める（B534）', () =>
       s.getState().setDocumentLoadActive(false);
     });
     expect(result.current.isPlaying).toBe(true);
+    act(() => {
+      result.current.pause();
+    });
+  });
+});
+
+describe('usePlayback — 年の途中の歴上点から始めても、古い歴上点へ戻らない（B623）', () => {
+  const july = timePointYearMonthDay(1200, 7, 1);
+  function playFrom(at: TimePoint, speed: PlaybackSpeed = 1) {
+    const s = store();
+    act(() => {
+      s.getState().setCurrentTime(at, TIME_CHANGE_SOURCE.NumericJump);
+    });
+    const { result } = renderHook(() => usePlayback(s, cal));
+    const seen: TimePoint[] = [];
+    s.subscribe((state, previous) => {
+      if (state.currentTime !== previous.currentTime) seen.push(state.currentTime);
+    });
+    act(() => {
+      result.current.setSpeed(speed);
+    });
+    act(() => {
+      result.current.play();
+    });
+    return { s, result, seen };
+  }
+
+  it.each([0.1, 1, 10] as const)('%s 倍: 表示する歴上点は新しくなるだけで、次の年からは年で表示する', (speed) => {
+    const { s, result, seen } = playFrom(july, speed);
+    tick(Math.ceil(12 / speed));
+    let previous: TimePoint = july;
+    for (const time of seen) {
+      expect(compare(time, previous, cal)).toBeGreaterThanOrEqual(0);
+      previous = time;
+    }
+    // 7 月 1 日から半年余りの 1.2 年ぶん進めると 1201 年に入る。
+    expect(seen[0]).toEqual(timePointYear(1201));
+    expect(s.getState().currentTime.year).toBeGreaterThanOrEqual(1201);
+    act(() => {
+      result.current.pause();
+    });
+  });
+
+  it('次の年になるまでは、始めた歴上点のまま表示する', () => {
+    const { s, result } = playFrom(july);
+    tick(4);
+    expect(s.getState().currentTime).toEqual(july);
+    act(() => {
+      result.current.pause();
+    });
+  });
+
+  it('再生中に年の途中の歴上点へ移っても、そこから進み、古い歴上点へ戻らない', () => {
+    const { s, result } = playFrom(timePointYear(1000));
+    tick(3);
+    act(() => {
+      s.getState().setCurrentTime(july, TIME_CHANGE_SOURCE.NumericJump);
+    });
+    tick(4);
+    expect(s.getState().currentTime).toEqual(july);
+    tick(4);
+    expect(s.getState().currentTime).toEqual(timePointYear(1201));
     act(() => {
       result.current.pause();
     });

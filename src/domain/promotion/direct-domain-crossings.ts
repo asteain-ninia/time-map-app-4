@@ -28,35 +28,35 @@
 // そこで、削りで直轄領が引かなくなった頂点（`released`）のうち、新しい面の兄弟（同じ上位領域の下位領域）がまだ
 // 引いていて、新しい面の辺の途中に乗るものを、新しい面にも入れる。直轄領を 1 から組み直す道（`materializeDirectDomainOverTime`）は、前の直轄領と
 // 比べないので、この形を見ない。代わりに、採番した交点を直轄領自身にも入れる（上位領域の境が年によって違うと、下位領域が
-// 引き続けるある年の交点が、別の年の直轄領の辺の途中に乗る。B641）。
+// 引き続けるある年の交点が、別の年の直轄領の辺の途中に乗る。B641・B729）。採番した頂点は 1 つの座標しか持たない（前の
+// 区間の交点を同じ座標でだけ使い回す。`promote.ts` の `earlierMinted`）。
 //
-// 入れるのは、組み立てで新しく採番した頂点と、上の引かなくなった頂点だけ（B198 の (ウ) と同じ。前からある上位領域の角まで入れると、その角を
-// 動かしたとき下位領域の境まで付いてくる）。採番した頂点は 1 つの座標しか持たない（前の区間の交点を同じ座標でだけ
-// 使い回す。`promote.ts` の `earlierMinted`）。
+// 前からある角も、下位領域と直轄領の境の上にあるものは共有頂点にする（要件定義書の原則 9。B729。{@link shareCornersOnBorder}）。
 
+import type { TimeInterval } from '../affiliation/series-intervals';
+import { effectiveEnd } from '../anchor-series';
 import { wayOfShortRingEdge, type EdgeWay } from '../editing/edge-way';
-import { insertVertexIntoAreaEdge } from '../editing/shared-edge-insert';
+import { insertVertexIntoAreaEdge, runsAlongEdge, type StoredFace } from '../editing/shared-edge-insert';
 import { breaksRingHierarchy } from '../editing/edge-insert-guards';
-import { FEATURE_KIND, type Feature } from '../feature';
+import { roleInRing } from '../editing/shape-neutral-vertex';
+import { FEATURE_KIND, type Feature, type LeafFeature } from '../feature';
 import { buildForest, descendantIds } from '../hierarchy/forest';
 import { asVertexId, idToString, type FeatureId, type VertexId } from '../ids';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import type { Ring } from '../ring';
 import type { Calendar } from '../time/calendar';
-import { sortUniqueTimes } from '../time/normalized';
+import { compare, intervalsOverlap, sortUniqueTimes } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import { getVertex, type Vertex, type VertexStore } from '../vertex';
 
 import { existingSliceAt, sliceVertexStore } from '../hierarchy/existence';
-import { lazyMint } from './materialize-over-time';
+import { landOfShape, landsShareLand } from './land';
+import { descendantIdsEver, lazyMint } from './materialize-over-time';
 import { LAT_MARGIN_DEG, midEdgeIndexOnRing } from './mid-edge-contact';
 
 /**
- * ほかの面情報がまだ引いている頂点と、それを入れる先の面。2 つの使い方がある。
- * - 2 人目の削りで直轄領が引かなくなった頂点（体は削る前の直轄領の錨から）を、新しい面に入れる。
- * - 直轄領を組み立てたとき、ある年の交点を下位領域が別の年にも引き続けるなら、その年の直轄領に入れる（B641）。
- *
- * {@link shareDirectDomainCrossings} は、ほかの面情報がまだ引いていて、`into` の辺の途中に乗るものを `into` に入れる。
+ * 2 人目の削りで直轄領が引かなくなった頂点（体は削る前の直轄領の錨から）と、それを入れる先の新しい面。
+ * {@link shareDirectDomainCrossings} は、兄弟の下位領域がまだ引いていて、`into` か直轄領の辺の途中に乗るものを、そこに入れる。
  */
 export interface ReleasedVertices {
   readonly vertices: readonly Vertex[];
@@ -65,7 +65,8 @@ export interface ReleasedVertices {
 
 /**
  * 直轄領 `directDomainId` の組み立てで新しく採番した頂点 `minted` のうち、ほかの面情報の辺の途中に乗るものを、
- * その辺にも入れる（上の注記）。何も入らなければ `project` をそのまま返す。純粋。
+ * その辺にも入れる（上の注記）。ある年の交点を下位領域が別の年にも引き続け、その年の直轄領の辺の途中に乗るなら、直轄領
+ * にも入れる。何も入らなければ `project` をそのまま返す。純粋。
  */
 export function shareDirectDomainCrossings<P extends Pick<DomainProject, 'histories' | 'snapMarks'>>(
   project: P,
@@ -88,7 +89,12 @@ export function shareDirectDomainCrossings<P extends Pick<DomainProject, 'histor
 
   let histories = project.histories;
   for (const t of insertionTimes(project, own, [...bodies.values()], released, calendar)) {
-    histories = shareAt({ ...project, histories }, directDomainId, minted, released, t, calendar);
+    histories = shareAt(
+      { ...project, histories },
+      (features, store, tried) => findCrossing(features, store, directDomainId, minted, released, tried),
+      t,
+      calendar,
+    );
   }
   return histories === project.histories ? project : { ...project, histories };
 }
@@ -182,15 +188,13 @@ interface Crossing {
 }
 
 /**
- * 年 `t` に効いている直轄領が引く交点のうち、その年のほかの面情報の辺の途中に乗るものを、1 つずつ入れる。
- * 同じ辺に交点が 2 つ乗ることがあるので、1 つ入れるたびに探し直す（`ui/consistency-resolution.ts` の
- * `shareTrimmedCorners` と同じ回し方）。入れても何も変わらない・領土リングを壊す組は、もう試さない。
+ * 年 `t` に `find` が見つける、辺の途中に乗る頂点を、1 つずつ入れる。同じ辺に頂点が 2 つ乗ることがあるので、
+ * 1 つ入れるたびに探し直す（`ui/consistency-resolution.ts` の `shareTrimmedCorners` と同じ回し方）。入れても何も
+ * 変わらない・領土リングを壊す組は、もう試さない。
  */
 function shareAt(
   project: Pick<DomainProject, 'histories' | 'snapMarks'>,
-  directDomainId: FeatureId,
-  minted: ReadonlySet<VertexId>,
-  released: ReleasedVertices | undefined,
+  find: (features: readonly Feature[], store: VertexStore, tried: ReadonlySet<string>) => Crossing | undefined,
   t: TimePoint,
   calendar: Calendar,
 ): readonly FeatureHistory[] {
@@ -198,7 +202,7 @@ function shareAt(
   const tried = new Set<string>();
   for (;;) {
     const slice = existingSliceAt(histories, t, calendar);
-    const found = findCrossing(slice.features, sliceVertexStore(slice), directDomainId, minted, released, tried);
+    const found = find(slice.features, sliceVertexStore(slice), tried);
     if (found === undefined) return histories;
     tried.add(crossingKey(found.vertex.id, found.owner));
     const mint = lazyMint({ ...project, histories });
@@ -222,10 +226,12 @@ function crossingKey(vertexId: VertexId, owner: FeatureId): string {
 }
 
 /**
- * その年に、交点がほかの面情報の辺の途中に乗っている所を 1 つ。無ければ undefined。見る交点は 2 種類。
+ * その年に、交点がほかの面情報の辺の途中に乗っている所を 1 つ。無ければ undefined。見る交点は 3 種類。
  * - 直轄領が引く、新しく採番した頂点（`minted`）。入れる先は直轄領のほかの全部の面情報。
+ * - その年の直轄領は引いていないが、下位領域（子孫の末端も含む）が引く `minted`。入れる先は直轄領だけ。
  * - 直轄領が引いていない頂点（`released`。{@link ReleasedVertices}）のうち、入れる先の面の兄弟（同じ上位領域の下位領域。子孫の末端も
- *   含む）がまだ引いているもの。入れる先は `released.into` の面だけ。上位領域の外の面情報だけが引く頂点（外の隣と共有していた
+ *   含む）がまだ引いているもの。入れる先は `released.into` の面と、
+ *   直轄領（削りの丸めで、まだ直轄領の辺の上にある頂点が落ちることがある）だけ。上位領域の外の面情報だけが引く頂点（外の隣と共有していた
  *   上位領域の角など）は入れない（入れると、その面情報が頂点を動かしたとき、新しい面が上位領域の外で付いて動く。
  *   B198 の (ウ)）。別の年に別の座標を持つものは、その年と重なる歴史の錨には部品が入れない。
  */
@@ -244,18 +250,29 @@ function findCrossing(
   for (const id of ddCited) {
     if (minted.has(id)) candidates.push({ id, takes: (f) => f.id !== directDomainId });
   }
-  if (released !== undefined && released.vertices.length > 0 && dd.parentId !== undefined) {
-    const into = released.into;
-    // 兄弟が引いている頂点の集合を 1 度だけ作る（頂点ごとに全部の輪を探さない）。
+  const elsewhere = [...minted].filter((id) => !ddCited.has(id));
+  if (dd.parentId !== undefined && (elsewhere.length > 0 || (released !== undefined && released.vertices.length > 0))) {
+    // 下位領域が引いている頂点の集合を 1 度だけ作る（頂点ごとに全部の輪を探さない）。
     const siblings = new Set(descendantIds(buildForest(features), dd.parentId));
-    const citedBySiblings = new Set<VertexId>();
-    for (const f of features) {
-      if (f.kind !== FEATURE_KIND.Leaf || f.id === directDomainId || f.id === into || !siblings.has(f.id)) continue;
-      for (const ring of f.shape.rings) for (const id of ring.vertexIds) citedBySiblings.add(id);
+    const citedBySiblings = (except: FeatureId | undefined): ReadonlySet<VertexId> => {
+      const out = new Set<VertexId>();
+      for (const f of features) {
+        if (f.kind !== FEATURE_KIND.Leaf || f.id === directDomainId || f.id === except || !siblings.has(f.id)) continue;
+        for (const ring of f.shape.rings) for (const id of ring.vertexIds) out.add(id);
+      }
+      return out;
+    };
+    const cited = citedBySiblings(undefined);
+    for (const id of elsewhere) {
+      if (cited.has(id)) candidates.push({ id, takes: (f) => f.id === directDomainId });
     }
-    for (const v of released.vertices) {
-      if (ddCited.has(v.id) || !citedBySiblings.has(v.id)) continue;
-      candidates.push({ id: v.id, takes: (f) => f.id === into });
+    if (released !== undefined && released.vertices.length > 0) {
+      const into = released.into;
+      const citedByOthers = citedBySiblings(into);
+      for (const v of released.vertices) {
+        if (ddCited.has(v.id) || !citedByOthers.has(v.id)) continue;
+        candidates.push({ id: v.id, takes: (f) => f.id === into || f.id === directDomainId });
+      }
     }
   }
   for (const { id, takes } of candidates) {
@@ -270,6 +287,158 @@ function findCrossing(
         if (i < 0) continue;
         const ids = ring.vertexIds;
         return { vertex, owner: f.id, start: ids[i]!, end: ids[(i + 1) % ids.length]!, way: wayOfShortRingEdge(ring, i, store) };
+      }
+    }
+  }
+  return undefined;
+}
+
+/**
+ * 直轄領 `directDomainId` と、同じ上位領域の下位領域の境の途中に乗る、前からある角を共有頂点にする（B729）。
+ * - 上位領域の元の角が下位領域の辺の途中に乗り、そこから直轄領の境が下位領域の辺に沿うとき、その角を下位領域に入れる。
+ *   1 点で触れるだけの角は入れない（境が無いので、動かしても隙間も重なりもできない。B198 の (ウ) と同じ）。
+ *   直轄領の辺がまっすぐ通る頂点のうち、その下位領域と重なる兄弟も引くものも入れない（重なりの解決が兄弟を削ると、
+ *   直轄領から落とす。`direct-domain-released.ts`）。直轄領が折れる角は、解決の後も直轄領に残るので入れる。
+ * - 下位領域の角が直轄領の辺の途中に乗るとき、その角を直轄領に入れる。下位領域を引いた土地から直轄領を組み立てる年には
+ *   もう入っている。残るのは、上位領域の外から境に接するだけで、直轄領を削らない下位領域の角。
+ *
+ * 見る下位領域は、`within`（上位領域そのものか、その下位領域の 1 つ）と、その子孫の面。所属は年ごとに見る: 同じ地物でも、
+ * 直轄領の上位領域の下にいない年の形は見ない。見る年は、直轄領と下位領域の歴史の錨の組のうち、どちらかの頂点がもう
+ * 片方の辺の途中に乗るもの。入れる先は {@link insertVertexIntoAreaEdge} と同じで、同じ辺を持つ前後の歴史の錨にも入れる
+ * （歴史の錨を増やさない。形は変わらない）。純粋。
+ */
+export function shareCornersOnBorder<P extends Pick<DomainProject, 'histories' | 'snapMarks'>>(
+  project: P,
+  directDomainId: FeatureId,
+  within: FeatureId,
+  calendar: Calendar,
+): P {
+  const domain = project.histories.find((h) => h.featureId === directDomainId);
+  if (domain === undefined) return project;
+  const faces = leafRecordsOf(domain, calendar);
+  const times: TimePoint[] = [];
+  const everWithin = descendantIdsEver(project, within);
+  const regrouped = aggregateStarts(project, everWithin);
+  for (const history of project.histories) {
+    if (history === domain || (history.featureId !== within && !everWithin.has(history.featureId))) continue;
+    for (const child of leafRecordsOf(history, calendar)) {
+      for (const face of faces) {
+        if (!intervalsOverlap(child.span.start, child.span.end, face.span.start, face.span.end, calendar)) continue;
+        if (cornerOnBorder(face, child, NONE_TRIED) === undefined) continue;
+        const from = compare(child.span.start, face.span.start, calendar) < 0 ? face.span.start : child.span.start;
+        // 途中の集約地物の所属が変わると、面の歴史の錨が変わらない年からも下位領域になる。
+        times.push(from, ...regrouped.filter((t) =>
+          compare(from, t, calendar) < 0 && [child, face].every(({ span }) => span.end === null || compare(t, span.end, calendar) < 0)));
+      }
+    }
+  }
+  let histories = project.histories;
+  for (const t of sortUniqueTimes(times, calendar)) {
+    histories = shareAt(
+      { ...project, histories },
+      (features, store, tried) => {
+        const face = features.find((f) => f.id === directDomainId);
+        if (face === undefined || face.kind !== FEATURE_KIND.Leaf || face.parentId === undefined) return undefined;
+        const forest = buildForest(features);
+        const siblings = new Set(descendantIds(forest, face.parentId));
+        const inside = new Set([within, ...descendantIds(forest, within)]);
+        for (const child of features) {
+          if (child.kind !== FEATURE_KIND.Leaf || child.id === directDomainId || !siblings.has(child.id) || !inside.has(child.id)) continue;
+          const skipped = new Set(tried);
+          for (;;) {
+            const found = cornerOnBorder({ feature: face, store }, { feature: child, store }, skipped);
+            if (found === undefined) break;
+            if (found.owner !== child.id || !releasedByResolution(found.vertex.id, child, face, features, siblings, store)) return found;
+            skipped.add(crossingKey(found.vertex.id, found.owner));
+          }
+        }
+        return undefined;
+      },
+      t,
+      calendar,
+    );
+  }
+  return histories === project.histories ? project : { ...project, histories };
+}
+
+const NONE_TRIED: ReadonlySet<string> = new Set();
+
+/** `history` の持ち主が面情報として載っている歴史の錨と、その実際に効く区間。 */
+function leafRecordsOf(history: FeatureHistory, calendar: Calendar): readonly (StoredFace & { readonly span: TimeInterval })[] {
+  const { entries } = history.series;
+  return entries.flatMap((entry, i) => {
+    const { features, vertices } = entry.anchor.snapshot;
+    const feature = features.find((f) => f.id === history.featureId);
+    if (feature === undefined || feature.kind !== FEATURE_KIND.Leaf) return [];
+    return [{ feature, store: vertices, span: { start: entry.start, end: effectiveEnd(entries, i, calendar) } }];
+  });
+}
+
+/** `ids` のうち集約地物の年のある地物の、歴史の錨の始まり。 */
+function aggregateStarts(project: Pick<DomainProject, 'histories'>, ids: ReadonlySet<FeatureId>): readonly TimePoint[] {
+  return project.histories
+    .filter((h) => ids.has(h.featureId) && h.series.entries.some((e) =>
+      e.anchor.snapshot.features.some((f) => f.id === h.featureId && f.kind === FEATURE_KIND.Aggregate)))
+    .flatMap((h) => h.series.entries.map((e) => e.start));
+}
+
+/** 直轄領 `face` の辺がまっすぐ通る頂点 `id` を、`child` と重なる兄弟（`siblings`）が引くか。 */
+function releasedByResolution(
+  id: VertexId,
+  child: LeafFeature,
+  face: LeafFeature,
+  features: readonly Feature[],
+  siblings: ReadonlySet<FeatureId>,
+  store: VertexStore,
+): boolean {
+  if (face.shape.rings.some((ring) => roleInRing(ring, id, store) === 'corner')) return false;
+  const holders = features.filter(
+    (f): f is LeafFeature =>
+      f.kind === FEATURE_KIND.Leaf && f.id !== child.id && f.id !== face.id && siblings.has(f.id) &&
+      f.shape.rings.some((ring) => ring.vertexIds.includes(id)),
+  );
+  if (holders.length === 0) return false;
+  const land = landOfShape(child.shape, store);
+  return holders.some((holder) => {
+    const other = landOfShape(holder.shape, store);
+    return land !== undefined && other !== undefined && landsShareLand(land, other);
+  });
+}
+
+/** 直轄領 `face` と下位領域 `child` の境の途中に乗る角を 1 つ（{@link shareCornersOnBorder}）。 */
+function cornerOnBorder(face: StoredFace, child: StoredFace, tried: ReadonlySet<string>): Crossing | undefined {
+  return cornerOnEdgesOf(face, child, true, tried) ?? cornerOnEdgesOf(child, face, false, tried);
+}
+
+/** `from` の角のうち、`onto` が引かず、`onto` の辺の途中に乗るもの。`along` なら、`from` の境がその辺に沿うものだけ。 */
+function cornerOnEdgesOf(from: StoredFace, onto: StoredFace, along: boolean, tried: ReadonlySet<string>): Crossing | undefined {
+  const cited = new Set(onto.feature.shape.rings.flatMap((ring) => ring.vertexIds));
+  for (const ring of onto.feature.shape.rings) {
+    const ids = ring.vertexIds;
+    const bands = ids.map((id, i) => {
+      const [a, b] = [getVertex(onto.store, id), getVertex(onto.store, ids[(i + 1) % ids.length]!)];
+      if (a === undefined || b === undefined) return undefined;
+      const [p, q] = [a.coordinate.lat, b.coordinate.lat];
+      return { south: Math.min(p, q) - LAT_MARGIN_DEG, north: Math.max(p, q) + LAT_MARGIN_DEG };
+    });
+    for (const { vertexIds } of from.feature.shape.rings) {
+      for (const [k, id] of vertexIds.entries()) {
+        if (cited.has(id) || tried.has(crossingKey(id, onto.feature.id))) continue;
+        const vertex = getVertex(from.store, id);
+        if (vertex === undefined) continue;
+        const { lat } = vertex.coordinate;
+        if (!bands.some((band) => band !== undefined && lat >= band.south && lat <= band.north)) continue;
+        const i = midEdgeIndexOnRing(vertex.coordinate, ring, onto.store);
+        if (i < 0) continue;
+        const [start, end] = [ids[i]!, ids[(i + 1) % ids.length]!];
+        const way = wayOfShortRingEdge(ring, i, onto.store);
+        if (along) {
+          const neighbours = [vertexIds[(k + vertexIds.length - 1) % vertexIds.length]!, vertexIds[(k + 1) % vertexIds.length]!]
+            .flatMap((n) => getVertex(from.store, n) ?? []);
+          const edge = { start: getVertex(onto.store, start)!, end: getVertex(onto.store, end)!, way };
+          if (!runsAlongEdge(vertex, neighbours, edge)) continue;
+        }
+        return { vertex, owner: onto.feature.id, start, end, way };
       }
     }
   }

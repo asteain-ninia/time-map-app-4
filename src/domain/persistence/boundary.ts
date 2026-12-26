@@ -39,8 +39,6 @@ export const PARSE_OUTCOME = {
   Invalid: 'invalid',
 } as const;
 
-export type ParseOutcomeKind = (typeof PARSE_OUTCOME)[keyof typeof PARSE_OUTCOME];
-
 /** A single structural issue (path + message) for the Invalid outcome. */
 export interface ParseIssue {
   readonly path: readonly (string | number)[];

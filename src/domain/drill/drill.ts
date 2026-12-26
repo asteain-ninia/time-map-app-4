@@ -30,6 +30,7 @@ import {
   checkDrillable,
   DRILL_CHECK_STATUS,
   DRILL_REJECT,
+  outlineCrossesItself,
   type DrillRejectKind,
 } from './drill-geometry';
 import { drillRejectMessage } from './messages';
@@ -116,6 +117,12 @@ function reject(reason: DrillRejectKind): DrillRejected {
   return { status: DRILL_STATUS.Rejected, reason, message: drillRejectMessage(reason) };
 }
 
+/** 細さで断るときの理由。面の輪郭がもともと交わっていれば、原因は細さでなくその交わりである。 */
+function thinReason({ target, store }: DrillInput): DrillRejectKind {
+  const crossed = target.kind === FEATURE_KIND.Leaf && outlineCrossesItself(target, store);
+  return crossed ? DRILL_REJECT.TargetSelfIntersecting : DRILL_REJECT.TooThin;
+}
+
 /**
  * 穴あけ実行 (spec §公開する主関数). Validate the designated region, form the hole via
  * U06 difference, generate the new independent terminal feature, initially inherit
@@ -130,7 +137,7 @@ export function drillRegion(input: DrillInput): DrillResult {
   // Fixed order with early return (spec §公開する主関数).
   const check = checkDrillable(input.target, input.store, input.region);
   if (check.status === DRILL_CHECK_STATUS.NotDrillable) {
-    return reject(check.reason);
+    return reject(check.reason === DRILL_REJECT.TooThin ? thinReason(input) : check.reason);
   }
 
   // checkDrillable already proved the target is a leaf; narrow for assembly.
@@ -150,7 +157,7 @@ export function drillRegion(input: DrillInput): DrillResult {
     ...(input.reusable === undefined ? {} : { reusable: input.reusable }),
   });
   if (proposal === undefined) {
-    return reject(shapeCirclesWorld(target.shape) ? DRILL_REJECT.WorldCircling : DRILL_REJECT.InvalidShape);
+    return reject(shapeCirclesWorld(target.shape) ? DRILL_REJECT.WorldCircling : thinReason(input));
   }
 
   return {

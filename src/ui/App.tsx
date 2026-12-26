@@ -43,6 +43,7 @@ import {
   resolvedVertexCarryForward,
   resolvedAggregateMoveResult,
   type AggregateMoveBlock,
+  type CarriedEdit,
 } from './map/aggregate-move';
 import { AppShell, SIDEBAR_SECTION, isEditingCommand } from './shell';
 import { buildSidebarContent } from './shell/SidebarContent';
@@ -68,13 +69,8 @@ import './help-tools/help-tools.css';
 
 import { getCalendar } from '../domain/time/calendar';
 import { createGeoParams } from '../domain/geo/geo-params';
-import {
-  DiagnosticLogger,
-  ErrorBoundary,
-  logSessionStart,
-  resolveDiagnosticLogSink,
-  wireGlobalErrorHandlers,
-} from './discovery/index';
+import { ErrorBoundary } from './discovery/index';
+import { useDiagnosticLogger } from './discovery/useDiagnosticLogger';
 import { DisplayOptionsSlot } from './discovery/DisplayOptions';
 import { JumpPalette } from './discovery/JumpPalette';
 import { LEDGER_COMMAND, LedgerCommandStore } from './discovery/ledger-commands';
@@ -84,14 +80,12 @@ import { projectsEqual } from '../domain/persistence/index';
 import {
   FileOpsController,
   buildEmptyProject,
-  closeVerdictWithoutGuard,
-  wireWindowCloseBridge,
   type SupplyZoomRange,
-  type WindowCloseHook,
   type DropTargetHook,
   type FileDropHandlers,
-  type BasemapReplaceHook,
 } from './file-ops/index';
+import { useBasemapReplace } from './file-ops/useBasemapReplace';
+import { useWindowCloseGuard } from './file-ops/useWindowCloseGuard';
 import type { ZoomRange } from '../render/camera';
 
 import type { ScreenToWorld } from './shell/tool-ports';
@@ -245,7 +239,6 @@ import { maybeComposeAutoRecolor } from './coloring/recolor-binding';
 // (FR-109 follow-up) the undoable default-palette change command — routed through the
 // SAME recordCommand funnel so a palette change + its auto-recolor land as ONE undo unit.
 import { detailLifetimeLabel } from './property/detail-lifetime';
-import { BasemapStaging } from './file-ops/basemap-staging';
 import { projectSettingsOfRoot } from './file-ops/ui-settings-bridge';
 import {
   HIT_KIND,
@@ -434,118 +427,13 @@ export function App(): JSX.Element {
   // The active calendar for U14 load-time consistency checks (FR-106).
   const calendar = useMemo(() => getCalendar('gregorian'), []);
 
-  // U41 INTEGRATION (FR-117, 教訓 5.7 合成ルートの結線漏れ): the single shared
-  // {@link DiagnosticLogger}. Both the non-React global handlers (below) and the
-  // React {@link ErrorBoundary} (wrapping the shell) record through THIS one logger,
-  // so an error caught on any path lands in one diagnostics buffer (単一真実源).
-  //
-  // FILE PERSISTENCE 結線 (FR-117 / 教訓 5.7): attach the shell file-sink so each
-  // recorded entry is also appended to a LOCAL JSONL file via U15's typed IPC — the
-  // logger was previously built with NO sink, so warnings the user saw on real
-  // hardware left no on-disk trace. `resolveDiagnosticLogSink` returns undefined when
-  // the `timeMapApi` bridge is absent (vitest/jsdom), so tests stay memory-only.
-  const logger = useMemo(() => {
-    const sink = resolveDiagnosticLogSink(globalThis);
-    return new DiagnosticLogger(sink !== undefined ? { sink } : {});
-  }, []);
+  // 診断ログ（FR-117）。React の外のエラーの捕捉と、下の ErrorBoundary が同じ 1 つを使う。
+  const logger = useDiagnosticLogger(store);
 
-  // SESSION START MARKER (FR-117): record ONE info entry (app version + real time)
-  // at startup so a diagnostic log file opens with a session boundary the user can
-  // correlate. Routed through the SAME logger → file sink. The ref guard keeps a dev
-  // StrictMode double-mount from double-logging (教訓 5.2 全経路で一貫).
-  const sessionMarkedRef = useRef(false);
-  useEffect(() => {
-    if (sessionMarkedRef.current) return;
-    sessionMarkedRef.current = true;
-    logSessionStart(logger, {
-      version: __APP_VERSION__,
-      contextTimeLabel: formatTimePoint(store.getState().currentTime),
-    });
-  }, [logger, store]);
-
-  // FR-117 ROOT FIX — install the window-level (non-React) error handlers ONCE at
-  // startup. installGlobalErrorHandlers (unhandledrejection / error 捕捉) had no
-  // production caller, so void-ed IPC/IO rejections were silent (教訓 5.7). We wire
-  // it here to the SAME logger and route each caught error's message to the EXISTING
-  // notification surface (globalThis.alert — the sink FileOpsController.notify uses),
-  // introducing NO new toast UI (§7.4 非目標). The uninstall runs on cleanup so a
-  // re-mount (StrictMode double-invoke in dev) never leaks / double-installs listeners
-  // (教訓 5.2 全経路で破棄). The作中時刻 for the log context is the live現在時刻 rendered
-  // through U21 の `formatTimePoint`（「紀元前27年」等。件数でも本文でもない非機微な値。
-  // 教訓 5.15 — 記録時刻＝実時間とは別のフィールドに入る）.
-  useEffect(() => {
-    const uninstall = wireGlobalErrorHandlers(window, {
-      logger,
-      contextTimeLabel: () => formatTimePoint(store.getState().currentTime),
-    });
-    return uninstall;
-  }, [logger, store]);
-
-  // Window-close interception (FR-107 終了確認ガード): the controller registers the
-  // quit guard; the host stores it so the shell-side close event can await it.
-  const quitGuardRef = useRef<(() => Promise<boolean>) | null>(null);
   const appSettingsSyncRef = useRef<AppSettingsSync | null>(null);
-  const registerWindowClose: WindowCloseHook = useCallback((runGuard) => {
-    quitGuardRef.current = runGuard;
-    return () => {
-      quitGuardRef.current = null;
-    };
-  }, []);
+  const registerWindowClose = useWindowCloseGuard(store, appSettingsSyncRef);
 
-  // FR-107 ROOT FIX (教訓 5.7 合成ルートの結線漏れ) — the runner registered above used
-  // to sit in this ref with NO caller: main had no `window.on('close')` bridge, so
-  // × / Alt+F4 / タスクバー / OS シャットダウン closed the window with the unsaved
-  // warning fully bypassed (残 HIGH). Subscribe to main's close enquiry (U15
-  // `timeMapApi.onCloseRequest`) and answer with THIS guard's verdict; main
-  // preventDefaults the close and re-closes only on `true` (close-guard.ts).
-  // The bridge reads the ref LIVE on every request (no stale capture) and is
-  // fail-closed (未登録 / 例外 / 非 boolean → 閉じない). It is a no-op without the
-  // preload bridge (vitest / jsdom), so component tests are unaffected.
-  //
-  // FALLBACK (ブリック回避, fail-closed は保ったまま): the controller lives INSIDE the
-  // ErrorBoundary, so a caught render error unmounts it and leaves NO runner — with a
-  // bare fail-closed answer the window would then be permanently unclosable. When no
-  // runner is registered we answer from the SAME single dirty basis the guard itself
-  // reads (store.projectDirty): clean ⇒ allow (there is nothing to protect, so this is
-  // never a data-losing decision), dirty ⇒ refuse (unchanged fail-closed contract).
-  useEffect(
-    () =>
-      wireWindowCloseBridge(
-        globalThis,
-        () =>
-          quitGuardRef.current ??
-          ((): Promise<boolean> =>
-            Promise.resolve(closeVerdictWithoutGuard(store.getState().projectDirty))),
-        () => appSettingsSyncRef.current?.flushPendingWrites(),
-      ),
-    [store],
-  );
-
-  // FR-04 ベースマップ差し替え結線 — the FileOpsController registers its replace RUNNER
-  // here (it owns the retained save bytes + the display push + the IPC api); the
-  // settings dialog's差し替えボタン invokes it through `onRequestBasemapReplace`. Held
-  // behind a ref so a registration does not re-render (the registerWindowClose
-  // pattern, 技術方針 2.3). Null until the controller registers / after unmount
-  // (教訓 5.2 全経路で破棄).
-  // 選んで設定の［保存］を待っている背景地図の画像と、背景地図の参照ごとのバイトの対応表
-  // （バグ狩り 2026-11-08-4 の 1-4）。FileOpsController と設定の確定が共有する 1 つ。
-  const basemapStagingRef = useRef<BasemapStaging | null>(null);
-  basemapStagingRef.current ??= new BasemapStaging();
-  const basemapStaging = basemapStagingRef.current;
-  const basemapReplaceRef = useRef<(() => Promise<void>) | null>(null);
-  const registerBasemapReplace: BasemapReplaceHook = useCallback((run) => {
-    basemapReplaceRef.current = run;
-    return () => {
-      basemapReplaceRef.current = null;
-    };
-  }, []);
-  // The stable request handler threaded to the settings dialog (via HelpToolsController).
-  // Always defined so the button is ENABLED in the live app — the runner registers on
-  // controller mount, before the user can open 設定 (FR-109 起動点). A silent no-op when
-  // no runner is registered (no U15 IPC bridge — honest degrade, never a crash).
-  const handleRequestBasemapReplace = useCallback((): void => {
-    void basemapReplaceRef.current?.();
-  }, []);
+  const { basemapStaging, registerBasemapReplace, handleRequestBasemapReplace } = useBasemapReplace();
 
   // D&D 読み込み (FR-105): the file-ops controller exposes the drop handlers; we bind
   // them on the app-shell ROOT, which is pointer-active and an ancestor of the map
@@ -736,11 +624,11 @@ export function App(): JSX.Element {
   const statusMessageStore = statusMessageStoreRef.current;
   // E2E 専用の合成データ投入口。状態行を消してから反映するため、状態行の置き場と一緒に渡す（B223）。
   useAppE2eHarness(store, statusMessageStore);
-  // 読むだけで止めた編集の打鍵の断り（B407 の残り）。元に戻す・この年に歴史の錨を作成は
+  // 読むだけで止めた編集の打鍵の断り。元に戻す・この年に歴史の錨を作成は
   // それぞれの文を持つので、文を持たない Delete・F2・Shift+F がこの共通の文を使う。
   // 止めた打鍵は何も変えていないので、直前の結果のボタンは残す。
-  // 鍵を開けたら、読むだけの断りの文は役目を終えるので残さない（B407 の残り。
-  // 結果の行は時間で消さない決まりだが、もう当てはまらない断りは別である）。
+  // 鍵を開けたら、読むだけの断りの文は役目を終えるので残さない
+  // （結果の行は時間で消さない決まりだが、もう当てはまらない断りは別である）。
   // ボタン付きでも同じ（付くボタンは測量の線の［戻す］だけで、鍵を開けるとその覚えも捨てられる）。
   // 測量の線そのものの文（「横の［戻す］で戻せます」等）は見張りが差し替えるので触らない。
   useEffect(
@@ -1140,7 +1028,7 @@ export function App(): JSX.Element {
   const announceAggregateMovedRef = useRef<
     | ((
         plan: AggregateMovePlan,
-        carried: { readonly from: TimePoint; readonly to: TimePoint; readonly anchorCount: number } | null,
+        carried: CarriedEdit | null,
       ) => void)
     | null
   >(null);
@@ -1158,12 +1046,10 @@ export function App(): JSX.Element {
     else startEditProcessRef.current(binding, proposal, onFinished);
   }, []);
 
-  // 共有頂点の移動を「その年より後ろの記録へも反映した」ことを報せる口
+  // 頂点の移動・追加を「その年より後ろの記録へも反映した」ことを報せる口
   // （増分 3 の手直し 2 回目 / A1）。引き継ぎ自体は 1 回目で入れたが、**画面へ出す配線が
   // 無かった**ので、利用者から見ると「この年しか直っていない」と思い込むままだった。
-  const announceCarryForwardRef = useRef<
-    ((from: TimePoint, to: TimePoint, anchorCount: number) => void) | null
-  >(null);
+  const announceCarryForwardRef = useRef<((carried: CarriedEdit) => void) | null>(null);
 
   // The shared vertex-id minter, held behind a ref so the imperatively-created
   // edit-session port (built in `onMapMount`) can RESERVE a new vertex id for an
@@ -1361,6 +1247,8 @@ export function App(): JSX.Element {
   const propertyDraftStatusRef = useRef<PropertyDraftStatusStore | null>(null);
   propertyDraftStatusRef.current ??= new PropertyDraftStatusStore();
   const propertyDraftStatus = propertyDraftStatusRef.current;
+  // 名前などの欄か、選んだ地物の未確定の変更がある間は、最初の案内を出さない（［保存］を隠すため。B740）。
+  const guideYieldsTo = useMemo(() => [addDraftStore, propertyDraftStatus], [addDraftStore, propertyDraftStatus]);
   // 一覧のその場編集の打ちかけも、文書の入れ替え前の確認に入れる
   // （所有者の決まり 2026-12-20）。一覧とファイル操作で同じ 1 つを共有する。
   const ledgerDraftStatusRef = useRef<LedgerDraftStatusStore | null>(null);
@@ -1628,12 +1516,9 @@ export function App(): JSX.Element {
 
   // 断りの理由を状態行の「直前の結果」へ（A5 / A6）。成功と同じ 1 つの枠に出す
   // （設計書 §H.5: 失敗も同じ場所。無反応にしない）。
-  announceCarryForwardRef.current = (
-    from: TimePoint,
-    to: TimePoint,
-    anchorCount: number,
-  ): void => {
-    announceResult(APP_STRINGS.vertexCarriedForward(formatTimePoint(from), formatTimePoint(to), anchorCount));
+  announceCarryForwardRef.current = ({ from, to, anchorCount, added }): void => {
+    const text = added === true ? APP_STRINGS.vertexAddCarriedForward : APP_STRINGS.vertexCarriedForward;
+    announceResult(text(formatTimePoint(from), formatTimePoint(to), anchorCount));
   };
 
   zoomCommandNoticeRef.current = (
@@ -1783,7 +1668,7 @@ export function App(): JSX.Element {
     () => createDraftVanishGuard({ store, propertyDraftStatus, statusMessageStore, calendar }),
     [store, propertyDraftStatus, statusMessageStore, calendar],
   );
-  /** 結合・所属変更の確定を、入力している地物が居なくなるなら記録の前に止める（B655）。 */
+  /** 重なりの無い確定を、入力している地物が居なくなるなら記録の前に止める（B655・B737）。 */
   const askBeforeToolCommit = useCallback(
     (result: ProcessResult<DomainRoot>, commit: () => void): boolean =>
       result.status === PROCESS_STATUS.Committed && askBeforeDraftOwnerVanishes(result.state, () => {
@@ -2038,8 +1923,11 @@ export function App(): JSX.Element {
         startProcess: (proposal, onFinished) => startEditProcess(vertexDeleteBinding, proposal, onFinished),
         // fr100: the vertex-delete proposal anchors at getTime() = currentTime, read
         // in the SAME synchronous run — the commit time IS the current time here.
-        recordCommit: (result, preference) =>
-          recordCommit(result, preference, store.getState().currentTime),
+        recordCommit: (result, preference) => {
+          const commit = () => { recordCommit(result, preference, store.getState().currentTime); };
+          // 形として成り立たず地物が居なくなる削除は、その地物に入力があれば記録の前に聞く（B737）。
+          if (!askBeforeToolCommit(result, commit)) commit();
+        },
         openConflict: (result, proposal, preference, clearVertexOwner, carriedIn) => {
           if (result.status !== PROCESS_STATUS.ConflictsPending) return;
           setConflictState({
@@ -2116,7 +2004,7 @@ export function App(): JSX.Element {
           ),
       });
     },
-    [store, recordCommit, startEditProcess, vertexDeleteBinding, featureNameOf, commitFeatureDelete, propertyDraftStatus, calendar, statusMessageStore, announceResult],
+    [store, recordCommit, askBeforeToolCommit, startEditProcess, vertexDeleteBinding, featureNameOf, commitFeatureDelete, propertyDraftStatus, calendar, statusMessageStore, announceResult],
   );
 
   /**
@@ -2659,6 +2547,11 @@ export function App(): JSX.Element {
     announceAfterResult,
     readCamera,
   });
+  /** 最後の外周を削除して地物が居なくなるときも、その地物に入力があれば記録の前に聞く（B737）。 */
+  const commitRingEdit = useCallback<typeof onRingEditCommitted>((result, snapshot) => {
+    const commit = () => { onRingEditCommitted(result, snapshot); };
+    if (!askBeforeToolCommit(result, commit)) commit();
+  }, [askBeforeToolCommit, onRingEditCommitted]);
 
   // U35 — the conflict-resolution modal seam. When add / knife confirmation pauses
   // (ConflictsPending) the controller's onConflicts hands us the pending result +
@@ -3334,6 +3227,7 @@ export function App(): JSX.Element {
               drawSink={mergeDrawSink}
               mapCameraInput={mapCameraInput}
               optionBar={optionBarStore}
+              statusMessages={statusMessageStore}
               onCommitted={onMergeCommitted}
               askBeforeCommit={askBeforeToolCommit}
               onConflicts={onMergeConflicts}
@@ -3419,7 +3313,7 @@ export function App(): JSX.Element {
               onSnapPopoverOpenChange={popoverOpenChange('snap')}
               drawSink={ringEditDrawSink}
               mapCameraInput={mapCameraInput}
-              onCommitted={onRingEditCommitted}
+              onCommitted={commitRingEdit}
               onConflicts={onRingEditConflicts}
               onDrawingChange={onRingDrawingChange}
               onUndoPointChange={setRingHasUndoPoint}
@@ -3503,7 +3397,7 @@ export function App(): JSX.Element {
         overlay={
           <>
             {/* 初回起動のガイド 4 枚（FR-118 / 設計書 §H.3。増分 6）。地図には重ねない。 */}
-            <FirstRunGuide<DomainRoot> store={store} />
+            <FirstRunGuide<DomainRoot> store={store} pendingInputs={guideYieldsTo} />
             {/* Observability marker (回帰観点 E2E): mirrors the live selection truth
                 (store.selection.activeFeature) so a regression test can assert the
                 inheritor stays selected after a split (教訓 5.11). Hidden; it holds

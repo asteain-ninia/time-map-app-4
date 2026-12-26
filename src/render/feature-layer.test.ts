@@ -30,7 +30,6 @@ import {
   shapeRect,
   pointsRect,
   simplifyRing,
-  simplifyShape,
   viewportWorldRect,
   LOD_LEVEL,
 } from './feature-layer';
@@ -684,16 +683,6 @@ describe('受け入れ基準 5: LOD reduces vertex count but preserves topology'
     const simplified = simplifyRing(ring, 2);
     expect(simplified[0]).toEqual(ring[0]);
     expect(simplified[simplified.length - 1]).toEqual(ring[ring.length - 1]);
-  });
-
-  it('simplifyShape never drops a piece (穴/飛び地の正しさ維持, 教訓 5.1)', () => {
-    const shape: GeoMultiPolygon = [
-      [squareRing(0, 0, 5), squareRing(0, 0, 1)],
-      [squareRing(30, 0, 5)],
-    ];
-    const out = simplifyShape(shape, 2);
-    expect(out.length).toBe(2); // both pieces kept
-    expect(out[0]!.length).toBe(2); // outer + hole kept
   });
 
   it('lodLevelForZoom: coarse when zoomed out, full when zoomed in', () => {

@@ -156,7 +156,7 @@ function refuseParentCycle(
  * Each touched feature's after-state is taken from `snapshot.nextFeatures` (the single
  * source of truth the proposal assembled, 教訓 5.29). Aggregates are shapeless (FR-35) so
  * they carry no vertices. A 形状持ち末端 that gains children (FR-37) is NOT rewritten from
- * its after-state: 手順 3c turns it into 集約地物 ＋ 直轄領 in every record that has children,
+ * its after-state: 手順 3c turns it into 集約地物 ＋ 直轄領 in every record from `anchorTime` on that has children,
  * through the same `materializeDirectDomainOverTime` the load repair and the add settle use
  * (the proposal's 直轄領 is the template for its id / name / colour). Pure: returns a NEW
  * project (throws on an internal inconsistency, which U13 turns into a refusal; a 後の年 whose
@@ -297,7 +297,7 @@ export function applyAffiliationProposal(
   // （その年に存在しないことは読む側が決める。新しく作った上位領域も同じ）。引き継ぎの書き込みそのものは手順 1 で
   // 済ませてある。
 
-  // 3c. 手順 3b で子の後の記録が行き先を指すようになってから、行き先の形を持つ末端を、子を持つ全部の錨で
+  // 3c. 手順 3b で子の後の記録が行き先を指すようになってから、行き先の形を持つ末端を、確定の年から後の、子を持つ錨で
   // 集約地物 ＋ 直轄領に作り替える（上の `promotedLeafIds` の注記）。行き先がほかの年に直轄領を持っていれば、
   // それを使い回す（B219。所有者の裁定 2026-11-03「直轄領を 1 つに保つ」。追加の後始末と同じ決まりで選ぶ
   // `directDomainToReuse`。新しい区間の名前・色はその直轄領の区間の直前の記録から取る）。持ったことが無ければ、

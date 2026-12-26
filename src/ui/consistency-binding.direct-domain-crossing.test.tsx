@@ -472,6 +472,48 @@ describe('B324 の C-1 — 直轄領の交点を、はみ出した下位領域�
   });
 });
 
+describe('直轄領と下位領域の境の途中に、前からある角が乗る（B729）', () => {
+  // 国の南の境は (6,0) で折れ、C の西の辺（経度 6）がその角を通って国の中へ入る。
+  const parent = face('P', [[0, 0], [6, 0], [10, 4], [10, 10], [0, 10]], 1000);
+
+  it('境の上の国の角を動かすと、直轄領と下位領域の境が一緒に動き、隙間も重なりもできない', () => {
+    const s = add(project([history('P', 1000, parent)]), face('C', [[6, -3], [12, -3], [12, 5], [6, 5]], 1000, P), 1000);
+    expect(seams(s)).toEqual([]);
+    const moved = moveVertex(s, directDomainId(s), 1100, 'p1', [7, 0]);
+    // C の西の辺が (7,0) で折れるので、C は底辺 8・高さ 1 の三角 4 だけ減る。
+    expect(areaAt(moved, C, 1100)).toBeCloseTo(48 - 4, 6);
+    expect(areaAt(moved, P, 1100)).toBeCloseTo(areaAt(moved, directDomainId(moved), 1100) + areaAt(moved, C, 1100), 6);
+    expect(seams(moved)).toEqual([]);
+    expect(loadIssues(moved)).toEqual([]);
+  });
+
+  // D も国の角 p1 を引き、C と重なる。先に D を追加し、C を残して D を削る。
+  it.each([
+    ['国の角の所で重なる', [['p1', 6, 0], ['d1', 9, 0], ['d2', 9, 3], ['d3', 6, 3]] as const],
+    ['国の角から離れた所で重なる', [['p1', 6, 0], ['d1', 5, 2], ['d2', 7, 4.5], ['d3', 7, 5], ['d4', 4, 5], ['d5', 4, 2]] as const],
+  ])('重なる兄弟を削った後も、残した下位領域と直轄領が国の角を共有する: %s', (_, corners) => {
+    const D = asFeatureId('D');
+    const one = addSnapped(project([history('P', 1000, parent)]), faceWithIds('D', corners, 1000, P), 1000, [['p1', 'P']]);
+    const s = addResolving(one, face('C', [[6, -3], [12, -3], [12, 5], [6, 5]], 1000, P), 1000, C, D);
+    const kept = at(s, 1000).find((f) => f.id === C) as LeafFeature;
+    expect(kept.shape.rings.flatMap((r) => r.vertexIds.map(String))).toContain('p1');
+    expect(seams(s)).toEqual([]);
+    expect(loadIssues(s)).toEqual([]);
+  });
+
+  it('国の境が後の年に動いていても、2 人目の追加で直轄領との重なりのダイアログが出ない', () => {
+    // 1800 年に国の角 p3 が動く。1700 年の境と D の辺の交点を目盛りへ丸めた分だけ、1800 年の直轄領と D が重なっていた。
+    const shape = (corner: Corner): readonly Corner[] => [[3.5, 6.9], [-1.3, 9.1], [-6.7, -1.1], corner, [5.6, -7.4]];
+    const early = history('P', 1600, face('P', shape([-2.7, -4.8]), 1600)).series.entries[0]!;
+    const late = history('P', 1800, face('P', shape([-2, -7.8]), 1800)).series.entries[0]!;
+    const root = project([{ featureId: P, series: { entries: [createAnchorEntry(early.anchor, Y(1600), Y(1800)), late] } }]);
+    const one = add(root, face('C', [[0.4, 1.1], [-1.9, -0.6], [0.5, -3.4]], 1700, P), 1700);
+    const two = add(one, face('D', [[7.1, -5.1], [2.5, -2.9], [2.1, -2.3], [2.2, -8.9]], 1700, P), 1700);
+    expect(seams(two)).toEqual([]);
+    expect(loadIssues(two)).toEqual([]);
+  });
+});
+
 it('B388 review: 覆い尽くした直轄領の空の歴史を残さない', () => {
   const p = asFeatureId('P');
   const a = face('A', [[10,0],[20,0],[20,10],[10,10]], 1000, p);

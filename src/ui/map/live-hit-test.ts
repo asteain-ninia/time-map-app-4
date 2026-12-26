@@ -853,7 +853,7 @@ function topDrawnArea(
   wrap: WrapFrame,
 ): FeatureId | null {
   // 必ず描画する要素は面情報の列の最前面に置かれる（設計書 §D.6 の規則 1・3。
-  // 増分 4 の手直し B7 / 現状.md B47）。選択中の地物と上位領域までの経路は、
+  // 増分 4 の手直し B7 / `docs/実装済み.md` の B47）。選択中の地物と上位領域までの経路は、
   // 表示条件で隠れていても、FR-42 で折り畳まれていても描画される。
   // ところが以前の当たり判定は `resolved.shapes` と `visibleIds` しか見ていなかったため、
   // 描かれている州の上をクリックすると親の集約地物が選ばれ、州が選択から外れて消えていた。
@@ -1322,6 +1322,9 @@ export function liveHitTestAt(
   //
   // 受け入れ基準（頂点 → 地物）に従い、頂点優先（手順 1）は引き続きすべての本体より優先される。
   let bestBody: FeatureId | null = null;
+  // 点は線より後に描くので、同じ距離なら記録順にかかわらず点が手前になる（B702）。
+  // 距離が異なる場合と同種どうしの優先順は今までどおりとする。
+  let bestBodyIsPoint = false;
   bestDistSq = radiusSq;
   for (const f of features) {
     // FR-113: 非表示の点情報と線情報は描画されないため本体の候補から外し、その下にある表示中の
@@ -1334,6 +1337,7 @@ export function liveHitTestAt(
       if (d <= bestDistSq) {
         bestDistSq = d;
         bestBody = f.id;
+        bestBodyIsPoint = true;
       }
     } else if (f.kind === FEATURE_KIND.Line) {
       // 線情報の本体はその端点だけでなく各線分である（Codex P1）。
@@ -1395,9 +1399,10 @@ export function liveHitTestAt(
           for (const c of run) {
             const cur = toScreen({ lon: c.lon + off, lat: c.lat });
             const d = prev === null ? distSq(cur, point) : distToSegmentSq(point, prev, cur);
-            if (d <= bestDistSq) {
+            if (d < bestDistSq || (d === bestDistSq && !bestBodyIsPoint)) {
               bestDistSq = d;
               bestBody = f.id;
+              bestBodyIsPoint = false;
             }
             prev = cur;
           }

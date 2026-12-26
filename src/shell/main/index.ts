@@ -13,6 +13,7 @@ import {
   DEFAULT_MAX_GENERATIONS,
   nodeAppPrefsFs,
   nodeDiagnosticLogFs,
+  deflateInThreadPool,
   nodeFsOps,
   readAppPrefs,
   serialAppPrefsWriter,
@@ -507,6 +508,7 @@ let prefsQuitPhase: 'idle' | 'waiting' | 'released' = 'idle';
 
 function buildSaveEnv(): SaveEnv {
   return {
+    deflate: deflateInThreadPool,
     atomicFs: nodeFsOps,
     backupFs: {
       // 非同期（node:fs/promises）で実装し、バックアップの一覧取得・コピー・削除がメインプロセスの

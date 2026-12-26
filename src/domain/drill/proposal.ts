@@ -51,9 +51,9 @@ import { isAlternationValid, type Shape } from '../ring';
 import type { VertexRemap } from '../shared-vertex';
 import { type Vertex, type VertexStore } from '../vertex';
 import { REUSE_ALWAYS, seedFromGroups, type VertexReuseCheck, type VertexSeed } from '../vertex-reuse';
-import { isPole } from '../world-ring/pole-corner';
+import { isPoleLineFill } from '../world-ring/pole-corner';
 import { pointsOf } from '../world-ring/world-ring';
-import type { CirclingDrillGeometry, DrillGeometry } from './drill-geometry';
+import { outlineCrossesItself, type CirclingDrillGeometry, type DrillGeometry } from './drill-geometry';
 
 // ---------------------------------------------------------------------------
 // 形を組むときの種（元の頂点のどれを、id と体のまま使うか）
@@ -105,26 +105,28 @@ function buildDrillSeed(
   return { reuse, originals: groups };
 }
 
-/** 2 つの頂点を、目盛り 1 つの内で同じ点と見る幅（度。{@link unsharedHoleVertex}）。 */
+/** 2 つの頂点を、目盛り 1 つの内で同じ点と見る幅（度。{@link holeEdgeIsShared}）。 */
 const NEAR_DEG = 1.5 / QUANTIZE_SCALE;
 
 /**
- * 極の線の途中の点（輪の両隣も極の点）。極は 1 つの点で、極の線は国境ではない。180 度未満の間隔でつなぐ点は、極の線が
- * 長いほうの形にだけできる（`world-ring/pole-corner.ts`）。国境の端の極の点は、片方の隣が極でないので入らない。
+ * 極の線の途中の点（{@link isPoleLineFill}）。
  */
 function poleLineFills(shapes: readonly Shape[], vertices: readonly Vertex[]): ReadonlySet<VertexId> {
-  const poles = new Set(vertices.filter(({ coordinate }) => isPole(coordinate)).map(({ id }) => id));
+  const at = new Map(vertices.map(({ id, coordinate }) => [id, coordinate]));
   return new Set(shapes.flatMap(({ rings }) => rings.flatMap(({ vertexIds }) => vertexIds.filter((id, i) =>
-    [id, vertexIds.at(i - 1)!, vertexIds[(i + 1) % vertexIds.length]!].every((at) => poles.has(at))))));
+    isPoleLineFill(at.get(vertexIds.at(i - 1)!)!, at.get(id)!, at.get(vertexIds[(i + 1) % vertexIds.length]!)!)))));
 }
 
 /**
  * **穴の縁を 2 つの地物が同じ頂点で引いていること**を確かめる（教訓 §5.94: 共有する点は 1 つの出どころから作り、
  * 突き合わせる）。2 つの形は別々の集合演算の結果を同じ頂点の表に通して組むので、同じ点の座標が目盛り 1 つでも
- * 食い違うと、黙って別々の頂点になる。共有していない頂点があれば、その説明を返す。無ければ undefined。
+ * 食い違うと、黙って別々の頂点になる。食い違うのは、面か範囲に幅が目盛り数個しかない部分があるときで、集合演算が
+ * 折り返しを片方の形からだけ取り除くか、切り口の 2 点の片方だけを残す（B384）。
  *
  * - 元の地物の形だけにある座標は、元の頂点（穴に触れない外周など）か、範囲が元の辺に外から接しただけの点で
  *   なければならない。接しただけの点は、元の辺の途中の切り口で、新しくできた地物の頂点が目盛り 1 つの内に無い。
+ *   輪郭が自分と交わる面（`crossesItself`）では認めない。集合演算が交わりをほどいてできた頂点と見分けられず、通すと
+ *   範囲と関係の無い所の形が変わる。
  * - 新しくできた地物の形だけにある座標は、元の外周・穴の上の点（元の頂点か、元の辺の途中の切り口）でなければ
  *   ならない（範囲の辺が元の外周に沿う所。そこには元の地物の境が残らない）。
  * - 土地を `world` に持つ計算（`onWorld`）の結果では、極の線の途中の点（{@link poleLineFills}）は突き合わせない。
@@ -134,14 +136,15 @@ function poleLineFills(shapes: readonly Shape[], vertices: readonly Vertex[]): R
  * 元の頂点の鍵と隣の目盛りに分かれることがある。その頂点は穴の縁ではなく元の外周の点なので、断らない（形を
  * 組む側は、この頂点を今までどおり新しい頂点に作り直す）。
  */
-function unsharedHoleVertex(
+function holeEdgeIsShared(
   holed: BuiltPieceShape,
   made: BuiltPieceShape,
   groups: ReadonlyMap<string, readonly Vertex[]>,
   sharedEdgeCuts: readonly SplitSharedEdgeCut[],
   vertices: readonly Vertex[],
   onWorld: boolean,
-): string | undefined {
+  crossesItself: () => boolean,
+): boolean {
   const cutKeys = new Set(sharedEdgeCuts.map((cut) => pieceCoordKey(cut.cutCoordinate)));
   const bodies = new Map(vertices.map((v) => [v.id, v]));
   const near = (id: VertexId, others: Iterable<Vertex | undefined>): boolean => {
@@ -160,17 +163,17 @@ function unsharedHoleVertex(
   };
   const atOriginal = (key: string, id: VertexId): boolean => groups.has(key) || near(id, [...groups.values()].flat());
   const touchesOnly = (key: string, id: VertexId): boolean =>
-    cutKeys.has(key) && !near(id, [...made.byCoord.values()].map((other) => bodies.get(other)));
+    cutKeys.has(key) && !near(id, [...made.byCoord.values()].map((other) => bodies.get(other))) && !crossesItself();
   const fills = onWorld ? poleLineFills([holed.shape, made.shape], vertices) : new Set<VertexId>();
   for (const [key, id] of holed.byCoord) {
     if (made.byCoord.has(key) || atOriginal(key, id) || touchesOnly(key, id) || fills.has(id)) continue;
-    return `a hole vertex at ${key} is not shared with the new feature`;
+    return false;
   }
   for (const [key, id] of made.byCoord) {
     if (holed.byCoord.has(key) || cutKeys.has(key) || atOriginal(key, id) || fills.has(id)) continue;
-    return `a new-feature vertex at ${key} is not shared with the drilled feature`;
+    return false;
   }
-  return undefined;
+  return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -222,7 +225,7 @@ export interface AssembleDrillInput {
    */
   readonly store: VertexStore;
   /** The geometry computed by `drill-geometry` (holed original + carved region). */
-  readonly geometry: DrillGeometry;
+  readonly geometry: DrillGeometry | CirclingDrillGeometry;
   /** The new feature's initial properties (from U23's add入力フロー). */
   readonly newProperties: NewFeatureProperties;
   readonly ids: ShapeToolIdPorts;
@@ -234,10 +237,6 @@ export interface AssembleDrillInput {
    */
   readonly reusable?: VertexReuseCheck;
 }
-
-type AssembleAnyDrillInput = Omit<AssembleDrillInput, 'geometry'> & {
-  readonly geometry: DrillGeometry | CirclingDrillGeometry;
-};
 
 /**
  * Assemble the {@link DrillEditProposal} (spec §成果物 主関数). The holed side rebuilds
@@ -252,12 +251,9 @@ type AssembleAnyDrillInput = Omit<AssembleDrillInput, 'geometry'> & {
  * feature is top-level too — we treat "親なし" as an explicit state (教訓5.18), never
  * a falsy short-circuit, so「最上位⇔親なし」(FR-39) holds for the new feature.
  *
- * 土地を `world` に持つ計算の結果は、記録に書けないか、穴の縁を共有できなければ undefined を返す（穴あけを断る）。
- * 平らな多角形の結果で共有できないのは作りの誤りなので、投げる。
+ * 計算の結果を記録に書けない（土地を `world` に持つ結果だけ）か、穴の縁を共有できなければ undefined を返す（穴あけを断る）。
  */
-export function assembleDrillProposal(input: AssembleDrillInput): DrillEditProposal;
-export function assembleDrillProposal(input: AssembleAnyDrillInput): DrillEditProposal | undefined;
-export function assembleDrillProposal(input: AssembleAnyDrillInput): DrillEditProposal | undefined {
+export function assembleDrillProposal(input: AssembleDrillInput): DrillEditProposal | undefined {
   const { target, store, geometry, newProperties, ids } = input;
 
   // 2 つの形を、1 つの頂点の表から組む（分割の片と同じ 1 本）。穴の縁の座標は、元の地物の穴リングでも新しく
@@ -269,7 +265,7 @@ export function assembleDrillProposal(input: AssembleAnyDrillInput): DrillEditPr
   const corners = withSnappedVertices(groups, input.snappedVertexIds ?? [], store);
   const existing = buildDrillSeed(corners, newKeys, input.reusable ?? REUSE_ALWAYS);
   const pool = createVertexPool();
-  const prior = priorRingsOf(target.shape, (id) => store.byId.get(id)?.coordinate);
+  const prior = priorRingsOf(target.shape, store.byId);
   const [builtHoled, builtNew] = 'world' in geometry
     ? [
         buildWorldPieceShape(geometry.world.holedOriginal, ids, pool, existing, prior),
@@ -287,10 +283,8 @@ export function assembleDrillProposal(input: AssembleAnyDrillInput): DrillEditPr
   for (const [key, vertices] of corners) if (newKeys.has(key)) for (const v of vertices) sharedOldIds.push(v.id);
   const vertexRemap = buildRemap(store.byId, sharedOldIds, [builtHoled.byCoord, builtNew.byCoord]);
   const sharedEdgeCuts = geometry.edgeCuts.map((cut) => toSplitSharedEdgeCut(target.id, cut));
-  const unshared = unsharedHoleVertex(builtHoled, builtNew, groups, sharedEdgeCuts, pool.vertices, onWorld);
-  if (unshared !== undefined) {
-    if (onWorld) return undefined;
-    throw new Error(`drill: ${unshared} (B281)`);
+  if (!holeEdgeIsShared(builtHoled, builtNew, groups, sharedEdgeCuts, pool.vertices, onWorld, () => outlineCrossesItself(target, store))) {
+    return undefined;
   }
 
   // 上位領域の初期継承 (FR-45): the new feature's parent == the original's parent.

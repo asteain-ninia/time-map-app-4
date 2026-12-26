@@ -457,4 +457,30 @@ describe('形を無くして一緒に存在しなくなった上位領域は、�
     expect(app.root.histories).toEqual([]);
     expectClean(app, before);
   });
+
+  it('州 B が後の年に国 P の上位領域になっていても、形を無くす州 B 自身を、存在しなくなる上位領域に数えない（B736）', () => {
+    const own = [...S(), ...Bx()];
+    const app = new VanishApp(project([
+      hist('P', [
+        { year: 1000, end: 1100, features: [aggOf('P')], vertices: [] },
+        { year: 1300, features: [aggOf('P', 'B')], vertices: [] },
+      ]),
+      hist('B', [
+        { year: 1000, end: 1100, features: [lb('P')], vertices: own },
+        { year: 1300, features: [aggOf('B')], vertices: [] },
+      ]),
+      hist('A', [{ year: 1300, features: [la('P')], vertices: A5() }]),
+      hist('D', [{ year: 1300, features: [leafOf('D', ['s0', 'b1', 'b2', 's1'], { parent: 'B', directDomain: true })], vertices: own }]),
+    ]));
+    const before = app.root;
+    expect(issues(before)).toEqual([]);
+    expect(sliceDeleteEmptiedNotice(before, F('B'), Y(1000), calendar)).toEqual([
+      REPARENT_STRINGS.previewAutoRemoved('Pの名', 'この年'),
+      REPARENT_STRINGS.previewEmptiedReturns('Pの名', formatTimePoint(Y(1300))),
+    ]);
+    dropB(app, 1000);
+    expect(existing(app.root, 1000)).toEqual([]);
+    expect(existing(app.root, 1300)).toEqual(existing(before, 1300));
+    expectClean(app, before);
+  });
 });

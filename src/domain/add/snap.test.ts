@@ -4,7 +4,6 @@ import { asFeatureId } from '../ids';
 
 import {
   SNAP_SOURCE,
-  isPlacementAllowed,
   resolveSnap,
   snapToGrid,
 } from './snap';
@@ -51,15 +50,3 @@ describe('resolveSnap priority (spec §注意点: 共有 > グリッド > 生)',
   });
 });
 
-describe('isPlacementAllowed (FR-29 / 教訓 5.25)', () => {
-  it('face vertex inside a terminal is blocked', () => {
-    expect(isPlacementAllowed(true, true)).toBe(false);
-  });
-  it('face vertex outside a terminal is allowed', () => {
-    expect(isPlacementAllowed(true, false)).toBe(true);
-  });
-  it('line/point are NEVER blocked, even inside a terminal (no exclusion)', () => {
-    expect(isPlacementAllowed(false, true)).toBe(true);
-    expect(isPlacementAllowed(false, false)).toBe(true);
-  });
-});

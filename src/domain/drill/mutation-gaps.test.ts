@@ -61,23 +61,23 @@ function assemble(
 
 describe('assembleDrillProposal — 触れた地物の並び', () => {
   it('親があるときは元の地物・新しい地物・親の3つ、無いときは2つだけ', () => {
-    const withParent = assemble([[outer, hole]], [[hole]], [], fid('parent'));
+    const withParent = assemble([[outer, hole]], [[hole]], [], fid('parent'))!;
     expect(withParent.touchedFeatureIds).toEqual([
       fid('sq'),
       withParent.newFeature.id,
       fid('parent'),
     ]);
-    const topLevel = assemble([[outer, hole]], [[hole]]);
+    const topLevel = assemble([[outer, hole]], [[hole]])!;
     expect(topLevel.touchedFeatureIds).toEqual([fid('sq'), topLevel.newFeature.id]);
   });
 });
 
 describe('assembleDrillProposal — 穴の縁の共有の確認', () => {
-  it('元の地物だけにある点が元の頂点から遠ければ投げる（経度が合っていても）', () => {
+  it('元の地物だけにある点が元の頂点から遠ければ組み立てない（経度が合っていても）', () => {
     // 経度は元の角と合うが緯度が10度離れている。緯度と経度の両方が
     // 近いときだけ「元の頂点」と見なす。
     const shifted: WorldCoordinate[] = [c(0, 20), c(10, 20), c(10, 30), c(0, 30)];
-    expect(() => assemble([[shifted]], [[outer]])).toThrow(/not shared/);
+    expect(assemble([[shifted]], [[outer]])).toBeUndefined();
   });
 
   it('緯度の符号が逆の点は、元の頂点と見なさない', () => {
@@ -86,7 +86,7 @@ describe('assembleDrillProposal — 穴の縁の共有の確認', () => {
       c(0.0000001, -10),
       c(0, -9.9999999),
     ];
-    expect(() => assemble([[nearMirror]], [[outer]])).toThrow(/not shared/);
+    expect(assemble([[nearMirror]], [[outer]])).toBeUndefined();
   });
 
   it('目盛り1つ半ちょうど離れた点は、元の頂点と見なす', () => {
@@ -103,9 +103,9 @@ describe('assembleDrillProposal — 穴の縁の共有の確認', () => {
         ids: freshIdPorts(),
       });
     };
-    expect(() =>
+    expect(
       assembleNear(c(0, -0.00000005), [c(0, 0.0000001), c(0.0000001, 0), c(0.0000001, 0.0000001)]),
-    ).not.toThrow();
+    ).toBeDefined();
   });
 
   it('新しい地物だけにある点が元の辺の切り口なら、共有していなくても通る', () => {
@@ -118,7 +118,7 @@ describe('assembleDrillProposal — 穴の縁の共有の確認', () => {
         edgeEndVertexId: asVertexId('sq-v1'),
         coordinate: c(5, 0),
       },
-    ]);
+    ])!;
     expect(proposal.sharedEdgeCuts.length).toBe(1);
   });
 });

@@ -43,6 +43,7 @@ import { firstTimeUnder } from '../affiliation/parent-carry';
 import { storeHoldsAny } from './shape-neutral-vertex';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { collectRawIds, deterministicMint } from '../promotion/materialize-over-time';
+import { ORIGIN_KIND, withOrigins } from '../feature-origin';
 import { syncDirectDomainLooks } from '../promotion/direct-domain-follow';
 import { featureDisplayNameIn, featureRecordAtIn } from './containing-history';
 import {
@@ -465,7 +466,7 @@ export function applyMergeProposal(
   // `materializeDestinationDirectDomain`。直轄領は、置き場が編集の前から持っていたものがあれば使い回す。B219。作れない年が
   // あれば、その年と名前を入れた文で断る）。直す前は、置き場が下位領域を持つ末端地物になり、開き直すと修復を聞かれた。
   // - 置き場が確定の年に末端なら（B249。所有者の答え 2026-12-10「所属変更フローと同じにする」）、結果地物（と新しく作る
-  //   上位領域）を下位領域に持つ全部の錨を作り替える（所属変更の手順 3c と同じ）。
+  //   上位領域）を下位領域に持つ、確定の年から後の錨を作り替える（所属変更の手順 3c と同じ）。
   // - 確定の年に集約地物でも、後の年に末端へ戻るなら（B250。進め役の決定 2026-12-10）、確定の年から後に始まる錨のうち
   //   下位領域を持つ末端の錨を作り替える（所属変更の「後の年に末端へ戻る行き先」と同じ）。結果地物は結合の主体のうち
   //   最も遅い終わりまで続く（手順 3。B77）ので、それより前に置き場が末端へ戻る年からも下位領域を持つ。
@@ -534,7 +535,14 @@ export function applyMergeProposal(
       withVertexRenameMarks(marked, mergeRenames(root, step, histories, calendar), step.at, calendar, histories),
     root,
   );
-  return pruneSelectionRenames(withHistories(renamed, histories));
+  // 新しく作る上位領域は結合でできた地物ではないので、元を記録するのは結果地物だけ。
+  return withOrigins(
+    current,
+    pruneSelectionRenames(withHistories(renamed, histories)),
+    { kind: ORIGIN_KIND.Merge, featureIds: [snapshot.resultFeatureId], sourceIds: [...new Set(snapshot.targetIds)] },
+    anchorTime,
+    calendar,
+  );
 }
 
 /**

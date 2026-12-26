@@ -53,7 +53,3 @@ export function isProjectNoOp(baseline: ProjectSettings, draft: ProjectSettings)
   return changedProjectKeys(baseline, draft).length === 0;
 }
 
-/** True iff NOTHING changed in the app draft (the no-op confirm predicate). */
-export function isAppNoOp(baseline: AppSettings, draft: AppSettings): boolean {
-  return changedAppKeys(baseline, draft).length === 0;
-}

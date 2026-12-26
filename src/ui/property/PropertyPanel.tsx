@@ -67,6 +67,7 @@ import { resolveAt, type AnchorEntry, type AnchorSeries } from '../../domain/anc
 import type { TimePoint } from '../../domain/time/time-point';
 import type { PaletteThemeId } from '../../domain/coloring';
 import { FEATURE_KIND, featureDisplayName, type Feature } from '../../domain/feature';
+import type { OriginEvent } from '../../domain/feature-origin';
 import { existenceIntervals } from '../../domain/hierarchy/existence';
 import { stringTupleKey, type AnchorId, type FeatureId } from '../../domain/ids';
 import { ownerLookupFromMap, type VertexOwnerLookup } from '../../domain/selection';
@@ -88,6 +89,8 @@ import type { OutlineState } from '../../domain/world-ring/circling-shape';
 
 import { anchorRowsOf, type AnchorRow } from './anchor-diff';
 import { absentStateText, existenceLabelOf, upcomingEndText } from './existence-label';
+import { originText } from './origin-text';
+import { OriginRow } from './OriginRow';
 import { useModalChannels } from '../a11y/index';
 
 import { AnchorSection, type StartEditorSignal } from './AnchorSection';
@@ -226,6 +229,8 @@ export interface PropertyPanelProps<S> {
   readonly resolveLengthKm?: (featureId: FeatureId) => number | undefined;
   /** 面の輪郭の種類（FR-07）。一周の輪郭とも、地図の端まで下ろした形とも違えば `undefined`。 */
   readonly resolveOutline?: (featureId: FeatureId) => OutlineState | undefined;
+  /** 分割・穴あけ・合体（結合）のつながりを引く口（ホストが `domain/feature-origin.ts` を繋ぐ）。 */
+  readonly resolveOrigins?: (featureId: FeatureId) => readonly OriginEvent[];
   /** ［反対側にする］［一周の輪郭に変換］の口。未配線ならボタンを出さない。 */
   readonly onEditOutline?: (featureId: FeatureId, edit: OutlineEdit) => void;
   /**
@@ -289,6 +294,8 @@ interface DraftOrigin {
   readonly keepDraftIfRefused?: boolean | undefined;
   /** 返事の時点で確認する。偽なら入力を残し、続ける手も走らせない。 */
   readonly validateBeforeDiscard?: (() => boolean) | undefined;
+  /** ［元の場所に戻る］と答えたときに走らせる手。 */
+  readonly onKept?: (() => void) | undefined;
 }
 
 function propertyEditorAnchorId(
@@ -520,8 +527,14 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     [targetFeatureId, resolveOutline],
   );
 
+  const { resolveOrigins } = props;
+  const originLines = useMemo(
+    () => (targetFeatureId === null ? [] : (resolveOrigins?.(targetFeatureId) ?? []).map(originText)),
+    [targetFeatureId, resolveOrigins],
+  );
+
   /**
-   * 上位領域（親）の表示名（現状.md B27 / 設計書 §C.6）。**引けないときは `undefined`**
+   * 上位領域（親）の表示名（`docs/実装済み.md` の B27 / 設計書 §C.6）。**引けないときは `undefined`**
    * にして行ごと出さない ―― 値を捏造しない（honest absence）。
    */
   const parentName = useMemo<string | null | undefined>(() => {
@@ -1030,6 +1043,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   //
   // 確認は画面全体を覆うので、開いている間に利用者の次の操作は来ない。それでも開いている間に
   // 手が届いたら（先に出ていた別の確認の続きなど）、開いている確認を書き替えず、届いた手も進めない。
+  // 進めないことは `onKept` で頼んだ側へ知らせる（重なりの解決が、止めていた道具を戻せるように）。
   // 続きの側は、裏で書類・記録が替わったことを自分で見て先に断る（`deferred-intent.ts`）。
   const askBeforeChangeRef = useRef<DraftChangeGuard>(() => false);
   askBeforeChangeRef.current = (featureId, proceed, options) => {
@@ -1040,8 +1054,9 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
         then: proceed,
         keepDraftIfRefused: options?.keepDraftIfRefused,
         validateBeforeDiscard: options?.validateBeforeDiscard,
+        onKept: options?.onKept,
       });
-    }
+    } else options?.onKept?.();
     return true;
   };
   useEffect(() => {
@@ -1090,6 +1105,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   const returnToDraftOrigin = useCallback(() => {
     const origin = pendingDiscard;
     setPendingDiscard(null);
+    origin?.onKept?.();
     if (origin === null || origin.projectLoadNonce !== projectLoadNonce) return;
     setResuming(origin);
     if (returnTime === undefined || origin.deselectApproval !== undefined) return;
@@ -1172,7 +1188,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
       setMessage(null);
       anchorIntervalDispatch.dispatchPropertySave(
         propertySaveSteps(intervalReading.intents, attributes, editPlan.kind === EDIT_PLAN_KIND.Overwrite),
-        { onCommitted: committed, onRefused: setMessage },
+        { onCommitted: committed, draftSettled: 'recordsDraft', onRefused: setMessage },
       );
       return;
     }
@@ -1546,6 +1562,8 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
               <p className="property-panel__guidance" data-testid="end-here-state">
                 {absentState}
               </p>
+              {/* 結合で終わった地物は結合した年から存在しないので、どの地物になったかをここでも読めるようにする。 */}
+              <OriginRow lines={originLines} />
               {anchorSection}
             </div>
           </div>
@@ -1625,6 +1643,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
                 onEditOutline={onEditOutline && ((edit) => onEditOutline(feature.id, edit))}
                 {...(parentName !== undefined ? { parentName } : {})}
                 {...(existenceLabel !== undefined ? { existenceLabel } : {})}
+                originLines={originLines}
                 {...(parentActions === null ? {} : parentActions)}
                 {...(endHereAction === null ? {} : endHereAction)}
               />

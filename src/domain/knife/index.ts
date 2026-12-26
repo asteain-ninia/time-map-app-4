@@ -58,8 +58,6 @@ export {
   type AssembleSplitInput,
   assembleSplitProposal,
   inheritorFeature,
-  type EdgeContainerLists,
-  toSharedEdgeCutSpecs,
   toEditProposal,
 } from './proposal';
 

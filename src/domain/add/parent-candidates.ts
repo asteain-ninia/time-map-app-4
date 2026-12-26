@@ -87,9 +87,3 @@ export function parentCandidates(
   return out;
 }
 
-/** The candidate ids as a set (for {@link revalidateParent} membership tests). */
-export function candidateIdSet(
-  candidates: readonly ParentCandidate[],
-): Set<FeatureId> {
-  return new Set(candidates.map((c) => c.featureId));
-}

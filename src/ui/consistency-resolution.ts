@@ -19,11 +19,12 @@ import { cutEmptiedParents } from '../domain/editing/parent-settle';
 import { withoutOwnerlessHistory } from '../domain/editing/ownerless-history';
 import { scrubReferencesToVanished } from '../domain/affiliation/vanished-references';
 import { sameRecordedShape } from '../domain/shape-record';
-import { featureByIdAt, featuresAt, verticesAt } from './live-lookup';
+import { featureByIdAt, featuresAt, vertexBodiesAt, verticesAt, verticesOfAt } from './live-lookup';
 import { detectTerminalOverlaps, worldTerminal, type TerminalShape } from '../domain/spatial/index';
 import { alignMultiPolygon, anchorLonToRef, referenceLonForMultiPolygon, samePointAcrossSeam } from '../domain/geo/seam';
 import { createCoordinate, type WorldCoordinate } from '../domain/coordinate';
 import { gridInteriorParameter } from '../domain/geo/grid-edge';
+import { openDisc } from '../domain/geometry/open-disc';
 import { QUANTIZE_SCALE, toCell } from '../domain/geometry/quantize';
 import { locatePointInMultiPolygon, POINT_LOCATION, quantizeCoordinate } from '../domain/geometry/index';
 import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
@@ -336,7 +337,6 @@ export function applyResolutionAt(
     if (nextVertexId === undefined || nextRingId === undefined) return undefined;
     const adjustId = resolution.adjustFeatureId;
     const features = featuresAt(state, time);
-    const vertices = verticesAt(state, time);
     // Index the effective-feature list ONCE into a Map for O(1) lookups: this
     // closure is invoked up to maxRounds × #conflicts times in the convergence
     // loop (orchestrator U06), and the previous two Array.find scans were each
@@ -351,6 +351,8 @@ export function applyResolutionAt(
     if (adjust === undefined) return state;
     if (priority === undefined) return optional ? state : undefined;
     if (adjust.kind !== 'leaf' || priority.kind !== 'leaf') return optional ? state : undefined;
+    const directDomains = enclosingDirectDomains(byId, adjustId);
+    const vertices = verticesOfAt(state, time, [adjust, priority, ...directDomains]);
 
     const adjustArea = landOfShape(adjust.shape, vertices);
     const priorityArea = landOfShape(priority.shape, vertices);
@@ -432,9 +434,9 @@ export function applyResolutionAt(
     const candidates = [
       referencedVertexBodies(priority, vertices).filter((v) => !parting.has(v.id)),
       referencedVertexBodies(adjust, vertices),
-      ...enclosingDirectDomains(byId, adjustId).map((dd) => referencedVertexBodies(dd, vertices)),
+      ...directDomains.map((dd) => referencedVertexBodies(dd, vertices)),
     ];
-    const prior = priorRingsOf(adjust.shape, (id) => getVertex(vertices, id)?.coordinate);
+    const prior = priorRingsOf(adjust.shape, vertices.byId);
     yield;
     const built = shapeFromLand(subtracted.land, nextVertexId, nextRingId, candidates, prior);
     if (built === undefined) return undefined;
@@ -516,7 +518,7 @@ export function applyResolutionAt(
         if (covered !== NOT_JUDGED && covered !== false) {
           const cut = cutAdjustExistence(source, covered.index, adjustId, [{ start: time, end: covered.until }]);
           if (cut !== undefined) {
-            work = settleCoveredBorders(source, cut, together, adjustId, covered.years);
+            work = yield* settleCoveredBorders(source, cut, together, adjustId, covered.years);
             continue;
           }
         }
@@ -534,10 +536,11 @@ export function applyResolutionAt(
       if (next === work) continue;
       yield;
       // 削りの切り口が、削る前に隣と共有していた辺の途中にできたら、その隣にも同じ頂点を入れる（B448・B440）。
-      const bordered = shareCutBorderCorners(
+      const bordered = yield* shareCutBorderCorners(
         source, next, adjustId, new Set([resolution.priorityFeatureId]), time, newCornersOf(source, next, adjustId, time),
       );
-      const shared = shareTrimmedCorners(source, bordered, adjustId, resolution.priorityFeatureId, time);
+      yield;
+      const shared = yield* shareTrimmedCorners(source, bordered, adjustId, resolution.priorityFeatureId, time);
       if (shared !== bordered) {
         const beforePriority = featureByIdAt(bordered, time, resolution.priorityFeatureId);
         const afterPriority = featureByIdAt(shared, time, resolution.priorityFeatureId);
@@ -547,7 +550,7 @@ export function applyResolutionAt(
           const beforePriorityIds = new Set(referencedVertexIds(beforePriority));
           const beforeAdjustIds = new Set(referencedVertexIds(beforeAdjust));
           const afterPriorityIds = new Set(referencedVertexIds(afterPriority));
-          const store = verticesAt(shared, time);
+          const store = verticesOfAt(shared, time, [afterAdjust]);
           // B282: 前から優先面にあった一直線の中点を削った面にも戻したときに限る。
           // 元から曲がった角の後追いは、所有者が選んだ従来の記録を維持する。
           for (const ring of afterAdjust.shape.rings) {
@@ -748,6 +751,22 @@ function* trialFace(
  */
 const GRID_SLACK_PER_CUT = 16;
 
+/** 輪の長さの合計が `perimeter` の面どうしで、`cuts` 枚を全部引く間に広さが動きうる量の上限。 */
+const slackOfCuts = (perimeter: number, cuts: number): number => (GRID_SLACK_PER_CUT * perimeter * (cuts + 1)) / QUANTIZE_SCALE;
+
+/**
+ * 残す側のどの面とも重ならない円が削る面の中にあり、その広さが丸めの上限の和より大きいか。大きければ、どの順番で引いても
+ * その円の土地は無くならないので、全部は覆われない。残す側の面が削る面の外へ広がっていて広さの合計では決まらないときも、
+ * 自分と交わる輪郭の面が混じって広さを測れないときも、ここで決まる。一周の輪を持つ面があれば調べない。
+ */
+function keepsOpenDisc(adjust: Land, kept: readonly Land[]): boolean {
+  if (adjust.kind !== 'planar') return false;
+  const planar = kept.flatMap((land) => (land.kind === 'planar' ? [land.shape] : []));
+  if (planar.length < kept.length) return false;
+  const { deg2, perimeter } = openDisc(adjust.shape, planar);
+  return deg2 > slackOfCuts(perimeter, kept.length);
+}
+
 /**
  * 残す側の面を全部引いても、削る面が必ず残ると言えるか（{@link coveredTogetherAt} が計算を省くための証明）。
  *
@@ -776,7 +795,7 @@ function* leftoverProof(adjust: Land, kept: readonly Land[]): Generator<void, Le
     perimeter += measured.perimeter;
     keptDeg2.push(measured.deg2);
   }
-  const slack = (GRID_SLACK_PER_CUT * perimeter * (kept.length + 1)) / QUANTIZE_SCALE;
+  const slack = slackOfCuts(perimeter, kept.length);
   return {
     keptDeg2,
     surelyLeft: (rest, remaining) => {
@@ -816,7 +835,9 @@ function* coveredTogetherAt(
 ): Generator<void, boolean | typeof NOT_JUDGED, void> {
   const adjust = featureByIdAt(state, time, adjustId);
   if (adjust?.kind !== 'leaf') return NOT_JUDGED;
-  const vertices = verticesAt(state, time);
+  const vertices = verticesOfAt(state, time, [
+    adjust, ...together.rows.flatMap(({ resolution }) => featureByIdAt(state, time, resolution.priorityFeatureId) ?? []),
+  ]);
   const area = landOfShape(adjust.shape, vertices);
   if (area === undefined) return NOT_JUDGED;
   const meets = (rest: Land, id: FeatureId, kept: Land): boolean => landsMeet(adjustId, rest, id, kept);
@@ -834,6 +855,8 @@ function* coveredTogetherAt(
     if (kept.kind !== 'leaf' || keptArea === undefined) return false;
     present.push({ feature: kept, area: keptArea });
   }
+  yield;
+  if (keepsOpenDisc(area, present.map((kept) => kept.area))) return false;
   const proof = yield* leftoverProof(area, present.map((kept) => kept.area));
   const total = (deg2: readonly number[]): number => deg2.reduce((sum, d) => sum + d, 0);
   if (proof?.surelyLeft(area, total(proof.keptDeg2)) === true) return false;
@@ -966,22 +989,21 @@ function shapeChangesOf(history: FeatureHistory): readonly TimePoint[] {
  * 頂点が直轄領だけに残るなら、直轄領からも落とす（{@link dropReleasedDirectDomainVertices}）。今の行の相手だけで行うと、
  * ほかの面の辺の途中に頂点が残り、残る辺が行の並ぶ順番で変わる。
  */
-function settleCoveredBorders(
+function* settleCoveredBorders(
   before: DomainRoot,
   cut: DomainRoot,
   together: TrimmedTogether,
   adjustId: FeatureId,
   years: readonly TimePoint[],
-): DomainRoot {
+): Generator<void, DomainRoot, void> {
   const keptIds = new Set(together.rows.map((row) => row.resolution.priorityFeatureId));
   let work = cut;
   for (const time of years) {
-    const store = verticesAt(work, time);
     const corners = [...keptIds].flatMap((id) => {
       const kept = featureByIdAt(work, time, id);
-      return kept?.kind === 'leaf' ? referencedVertexBodies(kept, store) : [];
+      return kept?.kind === 'leaf' ? referencedVertexBodies(kept, verticesOfAt(work, time, [kept])) : [];
     });
-    work = shareCutBorderCorners(before, work, adjustId, keptIds, time, corners);
+    work = yield* shareCutBorderCorners(before, work, adjustId, keptIds, time, corners);
     for (const id of keptIds) work = dropReleasedDirectDomainVertices(before, work, adjustId, id, time, calendar);
   }
   return work;
@@ -1407,18 +1429,18 @@ function subtractTrialOk(subject:GeoMultiPolygon,clip:GeoMultiPolygon):boolean{
  * 丸めるので、優先した面の辺からわずかに外へ出ることがある。検査は溶接の付け替えと同じ
  * `breaksTrimmedRings` で、領土リングの検査だけでなく輪そのものの傷も見る）。
  */
-function shareTrimmedCorners(
+function* shareTrimmedCorners(
   before: DomainRoot,
   trimmed: DomainRoot,
   adjustId: FeatureId,
   priorityId: FeatureId,
   time: TimePoint,
-): DomainRoot {
+): Generator<void, DomainRoot, void> {
   const old = featureByIdAt(before, time, adjustId);
   const initial = featureByIdAt(trimmed, time, adjustId);
   const other = featureByIdAt(trimmed, time, priorityId);
   if (old?.kind !== 'leaf' || initial?.kind !== 'leaf' || other?.kind !== 'leaf') return trimmed;
-  const oldStore = verticesAt(before, time), initialStore = verticesAt(trimmed, time);
+  const oldStore = verticesOfAt(before, time, [old]), initialStore = verticesOfAt(trimmed, time, [initial, other]);
   const oldLand = landOfShape(old.shape, oldStore);
   if (oldLand === undefined) return trimmed;
   const ref = oldLand.kind === 'planar' ? referenceLonForMultiPolygon(oldLand.shape) : 0;
@@ -1512,7 +1534,7 @@ function shareTrimmedCorners(
   const breaksDifference=(before:DomainRoot,after:DomainRoot,edge:{startVertexId:VertexId;endVertexId:VertexId}):boolean=>{
     const shapeOf=(root:DomainRoot,id:FeatureId)=>{
       const feature=featureByIdAt(root,time,id);
-      return feature?.kind==='leaf'?shapeAndBoxOf(feature,verticesAt(root,time)):undefined;
+      return feature?.kind==='leaf'?shapeAndBoxOf(feature,verticesOfAt(root,time,[feature])):undefined;
     };
     const priorityBeforeEntry=shapeOf(before,priorityId);
     const priorityAfterEntry=shapeOf(after,priorityId);
@@ -1521,7 +1543,7 @@ function shareTrimmedCorners(
     // 重なっている面の判定は角を入れる前の優先面で行う（先読み審査・止める指摘3）。
     // 入れた後の面で調べると、共通部分を計算できない組が「重なり無し」になり、
     // 守るべき面が試行から外れて、続く削りが断られる形が残る。
-    const beforeStore=verticesAt(before,time);
+    const beforeStore=vertexBodiesAt(before,time,[edge.startVertexId,edge.endVertexId]);
     const start=getVertex(beforeStore,edge.startVertexId),end=getVertex(beforeStore,edge.endVertexId);
     if(priorityBefore===undefined||priorityAfter===undefined||start===undefined||end===undefined)return false;
     firstPriorityShape??=priorityBefore;
@@ -1563,7 +1585,7 @@ function shareTrimmedCorners(
     }
     return false;
   };
-  return insertCornersIntoEdgesOf(trimmed,priorityId,eligible,time,{breaks:breaksDifference,togetherAtTime:true});
+  return yield* insertCornersIntoEdgesOf(trimmed,priorityId,eligible,time,{breaks:breaksDifference,togetherAtTime:true});
 }
 
 /**
@@ -1575,13 +1597,14 @@ function shareTrimmedCorners(
  * まとめて入れられなければ 1 つずつ試す。入れると領土リングどうしが重なる・穴が外へはみ出す・輪が自分と交わる・
  * 長さ 0 の辺ができる形（`breaksTrimmedRings`）と、`breaks` が真を返す形は入れず、T 字のまま残す。
  * 歴史の錨の扱いは辺に入れる部品（`insertVertexIntoAreaEdge`）に任せる。
+ * 頂点の多い面や歴史の錨の多い面では 1 回入れるだけで時間が掛かるので、入れるたびに区切る。
  *
  * `togetherAtTime` が真なら、まとめて入れた頂点のどれかがその年の面の輪に入らなかったとき、まとめた結果を採らずに
  * 1 つずつ試す（優先した面へ入れる所の決まり）。偽なら採る: ほかの年に別の座標を持つ頂点（動かしてきた面の元の角）は、
  * その年を覆う歴史の錨には入らず、後の年の錨にだけ入る。1 つずつ入れ直すと、先に入れた頂点が後の年の錨の辺を切り、
  * 残りの頂点がその錨に入らなくなる。
  */
-function insertCornersIntoEdgesOf(
+function* insertCornersIntoEdgesOf(
   root: DomainRoot,
   targetId: FeatureId,
   corners: ReadonlySet<VertexId>,
@@ -1591,15 +1614,15 @@ function insertCornersIntoEdgesOf(
     readonly breaks?: (before: DomainRoot, after: DomainRoot, edge: { startVertexId: VertexId; endVertexId: VertexId }) => boolean;
     readonly togetherAtTime?: boolean;
   } = {},
-): DomainRoot {
+): Generator<void, DomainRoot, void> {
   let work = root;
   const mint = lazyMint(root);
   const tried = new Set<VertexId>();
   for (;;) {
     const target = featureByIdAt(work, time, targetId);
     if (target?.kind !== 'leaf') return work;
-    const store = verticesAt(work, time);
     const cited = new Set(referencedVertexIds(target));
+    const store = vertexBodiesAt(work, time, [...cited, ...corners]);
     let found: { start: VertexId; end: VertexId; way: EdgeWay | undefined; vertices: Vertex[] } | undefined;
     search: for (const id of corners) {
       if (cited.has(id) || tried.has(id)) continue;
@@ -1626,6 +1649,7 @@ function insertCornersIntoEdgesOf(
       tried.add(id);
     }
     if (found === undefined) return work;
+    yield;
     const edge = { startVertexId: found.start, endVertexId: found.end, way: found.way };
     if (found.vertices.length > 1) {
       const together = tryInsertAreaVerticesTogether(work.histories, edge, found.vertices, time, calendar, work.snapMarks);
@@ -1656,7 +1680,7 @@ function newCornersOf(before: DomainRoot, trimmed: DomainRoot, adjustId: Feature
   const now = featureByIdAt(trimmed, time, adjustId);
   if (old?.kind !== 'leaf' || now?.kind !== 'leaf') return [];
   const oldIds = new Set(referencedVertexIds(old));
-  return referencedVertexBodies(now, verticesAt(trimmed, time)).filter((v) => !oldIds.has(v.id));
+  return referencedVertexBodies(now, verticesOfAt(trimmed, time, [now])).filter((v) => !oldIds.has(v.id));
 }
 
 /**
@@ -1683,19 +1707,19 @@ function newCornersOf(before: DomainRoot, trimmed: DomainRoot, adjustId: Feature
  * （動かしてきた面の元の角が境に乗った形）は、その座標と年の重なる歴史の錨には入らず、T 字のまま残る（B198 のイと
  * 同じ決まり）。その年に居る隣が無ければ何もしないので、削った形が続く年の途中から現れる隣との境にも T 字が残る。
  */
-function shareCutBorderCorners(
+function* shareCutBorderCorners(
   before: DomainRoot,
   trimmed: DomainRoot,
   adjustId: FeatureId,
   keptIds: ReadonlySet<FeatureId>,
   time: TimePoint,
   corners: readonly Vertex[],
-): DomainRoot {
+): Generator<void, DomainRoot, void> {
   const old = featureByIdAt(before, time, adjustId);
   if (old?.kind !== 'leaf' || corners.length === 0) return trimmed;
   // 削る前の辺ごとに、その途中に乗る切り口を集める。頂点の多い面を遅くしないよう、切り口の緯度の幅に掛からない辺は
   // 先に落とす（緯度は周をまたがない）。
-  const oldStore = verticesAt(before, time);
+  const oldStore = verticesOfAt(before, time, [old]);
   const south = Math.min(...corners.map((c) => c.coordinate.lat)) - OFF_RINGS_LAT_SLACK;
   const north = Math.max(...corners.map((c) => c.coordinate.lat)) + OFF_RINGS_LAT_SLACK;
   const cuts: { a: Vertex; b: Vertex; way: EdgeWay | undefined; corners: Vertex[] }[] = [];
@@ -1743,7 +1767,7 @@ function shareCutBorderCorners(
         samePointAcrossSeam(p.coordinate, cut.a.coordinate) ||
         samePointAcrossSeam(p.coordinate, cut.b.coordinate) ||
         liesMidWay(p.coordinate, cut.a.coordinate, cut.b.coordinate, cut.way);
-      work = insertCornersIntoEdgesOf(work, neighbourId, new Set(cut.corners.map((c) => c.id)), time, {
+      work = yield* insertCornersIntoEdgesOf(work, neighbourId, new Set(cut.corners.map((c) => c.id)), time, {
         edgeTakes: (start, end) => onCut(start) && onCut(end),
       });
     }

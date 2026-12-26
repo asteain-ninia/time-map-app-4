@@ -70,7 +70,7 @@ import { cutPath } from './drawn-cut';
 import { resolveWorldArea } from '../world-ring/recorded-shape';
 import { CIRCLING_PROBLEM, circlingProblem } from '../world-ring/circling-draft';
 import { isCalculable } from '../world-ring/world-land';
-import { edgeLonSteps, WORLD_RING_KIND, worldAreaKm2, type CirclingRing, type WorldArea } from '../world-ring/world-ring';
+import { developedRing, edgeLonSteps, WORLD_RING_KIND, worldAreaKm2, type CirclingRing, type WorldArea } from '../world-ring/world-ring';
 import { getVertex, type VertexStore } from '../vertex';
 import { multiPolygonBBox, type BBox } from '../spatial/bbox';
 import {
@@ -81,6 +81,7 @@ import {
 } from './knife-line';
 import { circlingCut } from './circling-cut';
 import { SPLIT_REJECT_TEXT } from './messages';
+import { ringHasOneCellWidth } from './closed-split-width';
 import { divideByCirclingLine, divideCirclingFace, flatOneTurn, insideBlade, WORLD_SPLIT_FAILURE } from './split-world';
 
 // ---------------------------------------------------------------------------
@@ -94,6 +95,8 @@ export const SPLIT_REJECT = {
   DoesNotPierce: 'does-not-pierce',
   /** A resulting side has fewer than 3 vertices on its outer ring (FR-44). */
   TooFewVertices: 'too-few-vertices',
+  /** 閉じた線で分けた一方に、幅が 1 目盛り以上ある独立片がない（B724）。 */
+  TooThin: 'too-thin',
   /** The boolean op produced an invalid shape (自己交差・不正形状). */
   InvalidShape: 'invalid-shape',
   /** The target's shape could not be resolved (a vertex id is missing). */
@@ -156,6 +159,7 @@ export const SPLIT_REJECT_MESSAGE: Readonly<Record<SplitRejectKind, string>> = {
   [SPLIT_REJECT.NotTerminal]: SPLIT_REJECT_TEXT.notTerminal,
   [SPLIT_REJECT.DoesNotPierce]: SPLIT_REJECT_TEXT.doesNotPierce,
   [SPLIT_REJECT.TooFewVertices]: SPLIT_REJECT_TEXT.tooFewVertices,
+  [SPLIT_REJECT.TooThin]: SPLIT_REJECT_TEXT.tooThin,
   [SPLIT_REJECT.InvalidShape]: SPLIT_REJECT_TEXT.invalidShape,
   [SPLIT_REJECT.Unresolvable]: SPLIT_REJECT_TEXT.unresolvable,
   [SPLIT_REJECT.WorldCircling]: SPLIT_REJECT_TEXT.worldCircling,
@@ -1386,6 +1390,12 @@ export function checkSplittable(
       return rejection(SPLIT_REJECT.DoesNotPierce);
     }
     pieces = [sides.inside, sides.outside];
+    // B724: 丸めでできた幅 1 目盛り未満の片だけでは、閉じた線で分割できたことにしない。
+    // ほかに幅のある片がある側はそのまま許す（極細の片も勝手に落とさない）。
+    if (line.kind === KNIFE_LINE_KIND.Closed &&
+        pieces.some((side) => !side.some((poly) => ringHasOneCellWidth(poly[0] ?? [])))) {
+      return rejection(SPLIT_REJECT.TooThin);
+    }
   }
 
   // Each piece's every outer ring must have ≥3 vertices (FR-44 最低 3 頂点). collectOpenPieces
@@ -1488,6 +1498,12 @@ function checkCirclingSplit(leaf: LeafFeature, store: VertexStore, line: KnifeLi
   const isLeft = (p: WorldCoordinate): boolean => insideBlade(p, [[blade]], center) === leftIsInside;
   const divided = divideCirclingFace(area, { points, closed }, isLeft);
   if (!divided.ok) return rejection(REASON_OF_WORLD_FAILURE[divided.reason]);
+  // 下見用に 1 周で切る前の輪を見る。一周する外周を、平らな枠や海岸線の幅で断らない。
+  // divideByLoop は穴あけも使うので、その共通処理には分割の幅の条件を入れない。
+  if (closed && divided.pieces.some((side) => !side.some(({ outer }) =>
+    outer.kind === WORLD_RING_KIND.Circling || ringHasOneCellWidth(developedRing(outer))))) {
+    return rejection(SPLIT_REJECT.TooThin);
+  }
   const sides = divided.pieces.map((world): SplitSide => ({ area: flatOneTurn(world, center), world }));
   return { status: SPLIT_CHECK_STATUS.Splittable, pieces: sides, sideA: sides[0]!, sideB: sides[1]! };
 }

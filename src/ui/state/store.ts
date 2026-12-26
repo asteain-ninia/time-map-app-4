@@ -54,7 +54,7 @@ import {
 import type { WorldCoordinate } from '../../domain/coordinate';
 import { getCalendar, type Calendar } from '../../domain/time/calendar';
 import { timePointKey } from '../../domain/anchor-id';
-import { compare, compareNormalized, normalize } from '../../domain/time/normalized';
+import { compareNormalized, normalize } from '../../domain/time/normalized';
 import { type TimePoint, timePointYear } from '../../domain/time/time-point';
 
 import {
@@ -346,7 +346,7 @@ export interface SessionStoreState<S> {
    */
   readonly undoRedoNonce: number;
   /**
-   * ファイルの読み込みが動いているか（`docs/現状.md` の B120 の直し）。真の間は書類を変える操作を断る。
+   * ファイルの読み込みが動いているか（`docs/実装済み.md` の B120 の直し）。真の間は書類を変える操作を断る。
    * 反映の出口（{@link SessionStoreActions.reflectLoadedProject}）で同じ書き込みの中で偽に戻るので、
    * 反映のあとに走る処理は断られない。やめた・失敗したときは `FileOpsController` が戻す。
    */
@@ -1110,7 +1110,7 @@ export function createSessionStore<S>(
   const timeChangeGates = new Set<TimeChangeGate>();
   // 道具の持ち替えの前に下書きを聞く関門（`addDraftGate`。B386）。
   const draftGates = new Set<DraftGate>();
-  const unshareSuppression = createUnshareSuppression(calendar);
+  const unshareSuppression = createUnshareSuppression();
   // 読み込みの間に書類を変える操作を断ったことを聞く口（`addLoadRefusalListener`。B120）。
   const loadRefusalListeners = new Set<() => void>();
   // `setCurrentTime` が関門を通したあとの書き込み中（出口でもう一度知らせない）。
@@ -1817,8 +1817,6 @@ export function createSessionStore<S>(
       // Re-validate against the display owners at the CLAMPED time + current control,
       // in the SAME set() (root unchanged on this branch, so pre-set is safe).
       const healed = revalidateDisplay(next, clamped, get().displayControl, get().filter);
-      // 同じ時点を入れ直しただけなら覚えておく（B619）。
-      if (compare(clamped, currentTime, calendar) !== 0) unshareSuppression.reset();
       committingTimeMove = true;
       try {
         set({

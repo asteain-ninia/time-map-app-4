@@ -63,6 +63,8 @@ export function usePlayback<S>(
   // 進行の計算は今までどおり日で行い、公開する値だけを丸める。accumulator と同じく
   // **開始・停止・端・アンマウントの全経路で捨てる** 一時状態である（教訓 5.2）。
   const preciseTimeRef = useRef<TimePoint | null>(null);
+  // 直前の 1 コマが済んだ時点の、店の現在時刻（{@link preciseTimeRef} と組）。
+  const shownTimeRef = useRef<TimePoint | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   // The running tick reads the speed through a REF, not the closure value, so a
   // speed change WHILE playing takes effect on the very next tick — without
@@ -87,6 +89,7 @@ export function usePlayback<S>(
     // Discard the transient accumulator so the next play starts clean (教訓 5.2).
     accumulatorRef.current = INITIAL_PLAYBACK_ACCUMULATOR;
     preciseTimeRef.current = null;
+    shownTimeRef.current = null;
   }, [clearTimer]);
 
   const stopIfRunning = useCallback((): boolean => {
@@ -116,17 +119,17 @@ export function usePlayback<S>(
     }
     accumulatorRef.current = INITIAL_PLAYBACK_ACCUMULATOR;
     preciseTimeRef.current = null;
+    shownTimeRef.current = null;
     setIsPlaying(true);
     timerRef.current = setInterval(() => {
       const state = store.getState();
       // 再生中に外から時刻が動いた（スライダー・錨を選ぶ・直接ジャンプ）ときは、
-      // 自分の持っている日精度の現在地を捨ててストアへ従う。年が一致していれば
-      // 自分の値が正しい続きなので、そのまま使って日の精度を保つ（教訓 5.5）。
+      // 自分の持っている日精度の現在地を捨ててストアへ従う。直前の 1 コマが残した
+      // 時刻のままなら自分の値が正しい続きなので、そのまま使って日の精度を保つ（教訓 5.5）。
       const held = preciseTimeRef.current;
+      const shown = shownTimeRef.current;
       const heldIsCurrent =
-        held !== null &&
-        state.currentTime.granularity === 'year' &&
-        state.currentTime.year === held.year;
+        shown !== null && compare(state.currentTime, shown, calendar) === 0;
       const current: TimePoint = heldIsCurrent && held !== null ? held : state.currentTime;
       const result = advancePlayback(
         current,
@@ -140,13 +143,19 @@ export function usePlayback<S>(
       accumulatorRef.current = result.accumulator;
       preciseTimeRef.current = result.time;
       // 公開するのは年だけ（中身 1c）。再生で月日つきの現在時刻を作らない。
-      state.setCurrentTime(toYearPoint(result.time), TIME_CHANGE_SOURCE.Playback);
+      // 年の途中から始めたときは、丸めた年が始めた歴上点より古くなる。次の年に入るまでは
+      // 書かず、始めた歴上点のままにする（B623。時間を進める再生で、古い歴上点へ戻さない）。
+      const next = toYearPoint(result.time);
+      const movesBackward = compare(next, state.currentTime, calendar) * direction < 0;
+      shownTimeRef.current = movesBackward ? state.currentTime : next;
+      if (!movesBackward) state.setCurrentTime(next, TIME_CHANGE_SOURCE.Playback);
       if (result.reachedEnd) {
         // 端で自動停止: clear the timer + flag here (教訓 5.8 必ず解除).
         clearTimer();
         setIsPlaying(false);
         accumulatorRef.current = INITIAL_PLAYBACK_ACCUMULATOR;
         preciseTimeRef.current = null;
+        shownTimeRef.current = null;
         notifyEdgeRef.current?.({
           kind: 'reached-end',
           edge: direction < 0 ? state.timelineMin : state.timelineMax,
