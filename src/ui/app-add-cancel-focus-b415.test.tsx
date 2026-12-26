@@ -35,8 +35,16 @@ afterEach(() => {
 const DRAFT = '編集中';
 const kindField = () => screen.getByLabelText(PROPERTY_STRINGS.kindLabelLabel);
 
-/** a を選んで面を描き、`typed` なら右サイドバーの種別を入力してから、形を確定して名前の入力へ進む。 */
-async function toNameForm(typed: boolean): Promise<AppBench> {
+const TOOLS = {
+  面の追加: { button: 'tool-add.area', layer: 'add-input-layer', points: [[110, 5], [130, 5], [120, 25]], steps: ['add-complete'], discard: 'add-draft-discard-yes' },
+  分割: { button: 'tool-edit.knife', layer: 'knife-input-layer', points: [[5, 35], [20, 45], [20, -5]], steps: ['knife-confirm-cut', 'knife-confirm-inheritor'], discard: 'knife-draft-discard-yes' },
+  穴あけ: { button: 'tool-edit.drill', layer: 'drill-input-layer', points: [[5, 35], [10, 10], [20, 10], [15, 20]], steps: ['drill-confirm'], discard: 'drill-draft-discard-yes' },
+} as const;
+type ToolName = keyof typeof TOOLS;
+const NAMES = Object.keys(TOOLS) as ToolName[];
+
+/** a を選んで形を描き、`typed` なら右サイドバーの種別を入力してから、形を確定して名前の入力へ進む。 */
+async function toNameForm(typed: boolean, name: ToolName = '面の追加'): Promise<AppBench> {
   const a = leafTile('a', 0, 0, 40, 40);
   const app = await mountApp(() => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, {
     ...buildEmptyProject(),
@@ -46,15 +54,19 @@ async function toNameForm(typed: boolean): Promise<AppBench> {
   await app.click('mode-view');
   act(() => { app.store.getState().setActiveFeature(fid('a')); });
   await app.flush();
-  await app.click('tool-add.area');
-  for (const [lon, lat] of [[110, 5], [130, 5], [120, 25]] as const) await app.tap('add-input-layer', lon, lat);
+  const tool = TOOLS[name];
+  await app.click(tool.button);
+  for (const [lon, lat] of tool.points) await app.tap(tool.layer, lon, lat);
   act(() => { kindField().focus(); });
   if (typed) act(() => { fireEvent.change(kindField(), { target: { value: DRAFT } }); });
   await app.flush();
-  // ボタンを押すと、フォーカスは欄から外れる。
-  act(() => { screen.getByTestId('add-complete').focus(); });
-  await app.click('add-complete');
-  expect(screen.getByTestId('add-name')).toHaveFocus();
+  for (const step of tool.steps) {
+    // ボタンを押すと、フォーカスは欄から外れる。
+    const button = await screen.findByTestId(step);
+    act(() => { button.focus(); });
+    await app.click(step);
+  }
+  expect(await screen.findByTestId('add-name')).toHaveFocus();
   return app;
 }
 
@@ -64,26 +76,26 @@ async function pressEscape(app: AppBench): Promise<void> {
 }
 
 describe('B415: 名前の入力をやめた後のフォーカス', () => {
-  it('［キャンセル］で、入力していた欄へ戻る', async () => {
-    const app = await toNameForm(true);
+  it.each(NAMES)('%s: ［キャンセル］で、入力していた欄へ戻る', async (name) => {
+    const app = await toNameForm(true, name);
     await app.click('add-form-cancel');
     expect(app.has('add-name')).toBe(false);
     expect(kindField()).toHaveFocus();
     expect(kindField()).toHaveValue(DRAFT);
   });
 
-  it('Esc で、入力していた欄へ戻る', async () => {
-    const app = await toNameForm(true);
+  it.each(NAMES)('%s: Esc で、入力していた欄へ戻る', async (name) => {
+    const app = await toNameForm(true, name);
     await pressEscape(app);
     expect(app.has('add-name')).toBe(false);
     expect(kindField()).toHaveFocus();
   });
 
-  it('名前を入力した後の Esc で、確認に破棄と答えても戻る', async () => {
-    const app = await toNameForm(true);
+  it.each(NAMES)('%s: 名前を入力した後の Esc で、確認に破棄と答えても戻る', async (name) => {
+    const app = await toNameForm(true, name);
     act(() => { fireEvent.change(screen.getByTestId('add-name'), { target: { value: '新しい面' } }); });
     await pressEscape(app);
-    await app.click('add-draft-discard-yes');
+    await app.click(TOOLS[name].discard);
     expect(app.has('add-name')).toBe(false);
     expect(kindField()).toHaveFocus();
   });

@@ -112,6 +112,20 @@ describe('B385: 道具が a を対象にしているときに、一覧で b に�
   });
 });
 
+it('頂点を選択したまま b に歴史の錨を作ると、a の頂点の選択は外れ、Delete は a を変えない', async () => {
+  const app = await start('tool-edit.vertex');
+  act(() => { app.store.getState().setActiveFeature(fid('a')); });
+  await app.flush();
+  const shape = shapeOf(app, 'a')!;
+  act(() => { app.store.getState().replaceVertexSelection(fid('a'), [shape.rings[0]!.vertexIds[0]!]); });
+  await app.flush();
+  await createAnchorFromLedger(app, 'b');
+  expect(app.store.getState().activeFeature).toBe(fid('b'));
+  expect(app.store.getState().selection.vertexIds.size).toBe(0);
+  await app.key('Delete');
+  expect(shapeOf(app, 'a')).toEqual(shape);
+});
+
 describe('B385: 確認の出ない少ない点数の描画があるまま、一覧で b に歴史の錨を作る', () => {
   it.each([
     ['tool-add.area', 'add-input-layer', false, [120, 10]],

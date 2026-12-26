@@ -11,6 +11,7 @@ import type { FeatureId } from '../domain/ids';
 import type { DomainProject } from '../domain/persistence/index';
 import { timePointYear } from '../domain/time/time-point';
 
+import { RESOLVED_STRINGS } from './conflict/strings';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
 import { featureByIdAt, featuresAt } from './live-lookup';
@@ -205,6 +206,7 @@ describe('B655: 結合で、入力している地物が表示中の年に存在�
     const app = await mount(mergeWorld(true));
     await draftOn(app, fid('b'));
     await keepLeavesEverything(app, fid('b'), async () => { await merge(app); await resolve(app); });
+    expect(app.text('statusbar-result')).toContain(RESOLVED_STRINGS.cancelledBackToTool);
     expect(app.text('merge-target-count')).toBe('2');
     await dropCommitsOnce(app, fid('b'), async () => { await confirmMerge(app); await resolve(app); });
     expect(app.text('app-can-undo')).toBe('1');
