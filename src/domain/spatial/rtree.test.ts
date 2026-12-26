@@ -11,17 +11,7 @@ import {
   multiPolygonBBox,
   ringBBox,
 } from './bbox';
-import { SpatialIndex, entryFromShape, type IndexEntry } from './rtree';
-
-function square(x: number, y: number, size: number): GeoMultiPolygon {
-  const ring: GeoRing = [
-    createCoordinate(x, y),
-    createCoordinate(x + size, y),
-    createCoordinate(x + size, y + size),
-    createCoordinate(x, y + size),
-  ];
-  return [[ring]];
-}
+import { SpatialIndex, type IndexEntry } from './rtree';
 
 function entry(ref: string, x: number, y: number, size: number): IndexEntry<string> {
   return { ref, minX: x, minY: y, maxX: x + size, maxY: y + size };
@@ -71,17 +61,6 @@ describe('bbox helpers', () => {
       minY: -2,
       maxX: 12,
       maxY: 12,
-    });
-  });
-
-  it('entryFromShape returns undefined for an empty shape', () => {
-    expect(entryFromShape('x', [])).toBeUndefined();
-    expect(entryFromShape('s', square(3, 4, 5))).toEqual({
-      ref: 's',
-      minX: 3,
-      minY: 4,
-      maxX: 8,
-      maxY: 9,
     });
   });
 });

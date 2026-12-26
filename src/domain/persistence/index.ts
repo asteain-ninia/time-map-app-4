@@ -48,25 +48,18 @@ export {
   type PersistedAnchor,
   type PersistedAnchorEntry,
   type PersistedFeatureHistory,
-  type PersistedProjectSettings,
-  type PersistedAppSettings,
   type PersistedSettings,
   uiProjectSettingsSchema,
   uiSettingsSchema,
-  type PersistedUiProjectSettings,
   type PersistedUiSettings,
   type PersistedBundle,
   savedBundleSchema,
-  type PersistedEquirectangularMeta,
-  type PersistedBaseMapReference,
-  type ManifestV1,
   type Manifest,
 } from './schema';
 
 // --- parse boundary (R8 / FR-104) -------------------------------------------
 export {
   PARSE_OUTCOME,
-  type ParseOutcomeKind,
   type ParseIssue,
   type ParseResult,
   MSG_VERSION_MISSING,

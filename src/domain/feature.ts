@@ -705,26 +705,6 @@ export function toShapelessAggregate(feature: Feature): AggregateFeature {
   );
 }
 
-// --- Exhaustiveness demonstration -------------------------------------------
-//
-// A label function whose `switch` handles every variant. Removing a `case`
-// makes the `assertNever(feature)` call a compile error (criterion 1).
-
-export function featureKindLabel(feature: Feature): string {
-  switch (feature.kind) {
-    case FEATURE_KIND.Point:
-      return 'point';
-    case FEATURE_KIND.Line:
-      return 'line';
-    case FEATURE_KIND.Leaf:
-      return 'leaf';
-    case FEATURE_KIND.Aggregate:
-      return 'aggregate';
-    default:
-      return assertNever(feature);
-  }
-}
-
 // --- vertex references ------------------------------------------------------
 
 /**

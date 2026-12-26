@@ -1,10 +1,10 @@
 // UI layer (U38 / settings): public barrel for the settings dialog + confirm flow.
 //
 // The modal (FR-109 / FR-110), the draft/validate/confirm hook (the調停層), the
-// PURE validation + defaults factory + draft→commit diff, and the centralised
+// PURE validation + draft→commit diff, and the centralised
 // Japanese strings. ui → domain / ui-state only (lint-enforced); the settings
 // TRUTH, classification and notification stay in U16's store (技術方針 2.5 /
-// 2.13, 教訓 5.19). The new-project path (U39) consumes `defaultProjectSettings`.
+// 2.13, 教訓 5.19).
 
 export {
   SettingsDialog,
@@ -33,8 +33,6 @@ export {
 export {
   type SettingsValidationError,
   type ValidationResult,
-  defaultProjectSettings,
-  defaultAppSettings,
   validateProjectSettings,
   validateAppSettings,
   REJECTION,
@@ -50,7 +48,6 @@ export {
   changedProjectKeys,
   changedAppKeys,
   isProjectNoOp,
-  isAppNoOp,
 } from './diff';
 
 export {

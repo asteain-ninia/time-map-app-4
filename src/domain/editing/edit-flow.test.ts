@@ -7,7 +7,6 @@ import { describe, expect, it } from 'vitest';
 import {
   confirmRelease,
   decideSharePairAtRelease,
-  isFeatureUnchanged,
   buildSnapshot,
   RELEASE_OUTCOME,
   EDIT_REFUSAL,
@@ -207,15 +206,6 @@ describe('decideSharePairAtRelease — snap survives to release (受け入れ基
     expect(outcome.kind).toBe(RELEASE_OUTCOME.Processed);
     if (outcome.kind !== RELEASE_OUTCOME.Processed) return;
     expect(outcome.proposal.snapshot.sharePair).toEqual({ dragged: vid('v0'), target: vid('target') });
-  });
-});
-
-describe('isFeatureUnchanged — attribute baseline (受け入れ基準10)', () => {
-  it('identical feature state is unchanged (no ghost commit)', () => {
-    expect(isFeatureUnchanged(line('L', ['a', 'b']), line('L', ['a', 'b']))).toBe(true);
-  });
-  it('a changed feature is detected', () => {
-    expect(isFeatureUnchanged(line('L', ['a', 'b']), line('L', ['a', 'c']))).toBe(false);
   });
 });
 

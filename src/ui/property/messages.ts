@@ -217,7 +217,7 @@ export const PROPERTY_STRINGS = {
 
   // -- 地物種別 (種別) の日本語表示ラベル (要件定義書 §4) --------------------
   // 詳細パネル等の「種別」行に出るドメイン kind の日本語名。ドメインの
-  // featureKindLabel は enum 生値 (英語: point/line/leaf/aggregate) を返すため、
+  // kind は enum 生値 (英語: point/line/leaf/aggregate) なので、
   // ユーザー可視表示にはこちらを使う (実機報告「種別: aggregate って何?」の根治)。
   // kind 値そのものは不変・これは表示層の写像のみ。ユーザー編集可能な種別ラベル
   // FR-40 (kindLabel, 例「都市」) とは別物 (混同しない)。
@@ -504,7 +504,6 @@ export const PROPERTY_STRINGS = {
     `この地物の歴史の錨 ${String(count)} 件（${years}）`,
   impactNoOwnAnchors:
     'この地物は独自の歴史の錨を持たず、上位領域の記録に含まれています（錨は 0 件）',
-  impactVertices: (count: number): string => `頂点 ${String(count)} 個`,
   impactVerticesGone: (count: number): string =>
     `この地物のみが使用していた頂点 ${String(count)} 個も同時に削除されます`,
   impactVerticesAllShared:
@@ -636,8 +635,8 @@ export const PROPERTY_STRINGS = {
 /**
  * 地物種別 (種別) をユーザー可視の日本語ラベルへ写像する (要件定義書 §4: 点情報 /
  * 線情報 / 末端地物 / 集約地物). ドメインの kind 値 (point/line/leaf/aggregate) は
- * 不変で、これは表示層のみの写像 — domain の featureKindLabel は enum 生値 (英語) を
- * 返すため、詳細パネル等の「種別」表示にはこの関数を使う (単一真実源: 種別の日本語
+ * 不変で、これは表示層のみの写像 — domain の kind は enum 生値 (英語)
+ * なので、詳細パネル等の「種別」表示にはこの関数を使う (単一真実源: 種別の日本語
  * 表示はここだけ、教訓 5.29). `Record<FeatureKind, string>` なので kind の追加は
  * コンパイルエラーで検出される (網羅性). ユーザー編集可能な種別ラベル FR-40
  * (kindLabel) とは別物。

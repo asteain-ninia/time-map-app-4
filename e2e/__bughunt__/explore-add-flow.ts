@@ -2,11 +2,15 @@
 // （B491）。新しい面を始めるという台本の意図を、実際の確認に答えて通す。
 import { expect, type Page } from '@playwright/test';
 
-import { answerDraftDiscardIfAsked, leaveViewMode, liveCamera, squareCorners } from '../helpers';
+import {
+  answerDraftDiscardIfAsked,
+  leaveViewMode,
+  liveCamera,
+  squareCorners,
+  type FaceOutcome,
+  type RecordFinding,
+} from '../helpers';
 import { projectGridCell, type GridCell } from './explore-grid-plan';
-
-type RecordFinding = (kind: string, detail: string) => void;
-type FaceOutcome = 'committed' | 'rejected' | 'conflict';
 
 export interface ExplorationFaceOptions {
   readonly chooseLastParent?: boolean;

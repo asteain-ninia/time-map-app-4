@@ -65,5 +65,4 @@ export {
   snapshotForLeaf,
   snapshotForDeletedFeature,
   confirmRingEdit,
-  isFeatureChanged,
 } from './confirm';

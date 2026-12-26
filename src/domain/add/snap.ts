@@ -144,19 +144,3 @@ export function resolveSnap(input: SnapInput): ResolvedSnap {
 
 // --- Terminal-exclusion gate (FR-29; 教訓 5.25) -----------------------------
 
-/**
- * Decide whether a placement is ALLOWED, given (a) the add-tool's exclusivity and
- * (b) whether the caller's terminal-internal test (U10, delegated) said the
- * resolved point is inside a terminal feature. FR-29: a FACE vertex may not be
- * placed inside a terminal feature; LINE and POINT have NO such exclusion and are
- * always allowed to overlap (教訓 5.25 — do NOT widen exclusion to line/point for
- * symmetry). `isFaceTool` and `insideTerminal` are both caller-evaluated facts;
- * this function only combines them into the single allow/deny decision.
- */
-export function isPlacementAllowed(
-  isFaceTool: boolean,
-  insideTerminal: boolean,
-): boolean {
-  if (!isFaceTool) return true; // line / point: no terminal exclusion (FR-29).
-  return !insideTerminal; // face: blocked inside a terminal (FR-29).
-}
