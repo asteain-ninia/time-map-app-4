@@ -774,7 +774,8 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
               idToString(history.featureId));
         const label = LEDGER_STRINGS.historyRowLabel(formatTimePoint(entry.start), name);
         total += 1;
-        if (query !== '' && !foldForFilter(label).includes(query)) continue;
+        // B704: 通史でも、その錨に記録された種別で同じ絞り込みを使えるようにする。
+        if (query !== '' && !foldForFilter(`${label} ${owner?.kindLabel ?? ''}`).includes(query)) continue;
         const hidden = hiddenAt(entry.start).get(history.featureId) !== undefined;
         out.push({
           key: `${history.featureId as unknown as string}:${entry.anchor.id as unknown as string}`,
@@ -1580,7 +1581,8 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
   // **「未処理だけ」も絞り込みである**（2026-09-06、2 回目の手直し）。旧版は語だけを
   // 見ていたので、チェックだけ入れた状態では `countAll(total)` に落ちて「220件」と
   // 出ていた ―― 何件に絞れたのかが画面のどこにも出ない。
-  const filtering = ledger.query.trim() !== '' || (ledger.onlyUnfinished && bundle !== null);
+  // B705: 通史に束の未処理の絞り込みは掛からない。現在時刻へ戻るための状態だけを残す。
+  const filtering = ledger.query.trim() !== '' || (!isHistory && ledger.onlyUnfinished && bundle !== null);
   // **件数は必ず出し、知らせはそこへ足す**（2026-09-06、2 回目の手直し）。旧版は
   // 「今の年に居ない束のメンバー（幽霊）が 1 件でもあれば、件数の行ごと差し替える」
   // 三項だったので、**幽霊が居るあいだ「済 N 件」が消えた** ―― 220 件を順に片付ける
