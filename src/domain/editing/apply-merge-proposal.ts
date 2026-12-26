@@ -43,6 +43,7 @@ import { firstTimeUnder } from '../affiliation/parent-carry';
 import { storeHoldsAny } from './shape-neutral-vertex';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { collectRawIds, deterministicMint } from '../promotion/materialize-over-time';
+import { ORIGIN_KIND, withOrigins } from '../feature-origin';
 import { syncDirectDomainLooks } from '../promotion/direct-domain-follow';
 import { featureDisplayNameIn, featureRecordAtIn } from './containing-history';
 import {
@@ -534,7 +535,14 @@ export function applyMergeProposal(
       withVertexRenameMarks(marked, mergeRenames(root, step, histories, calendar), step.at, calendar, histories),
     root,
   );
-  return pruneSelectionRenames(withHistories(renamed, histories));
+  // 新しく作る上位領域は結合でできた地物ではないので、元を記録するのは結果地物だけ。
+  return withOrigins(
+    current,
+    pruneSelectionRenames(withHistories(renamed, histories)),
+    { kind: ORIGIN_KIND.Merge, featureIds: [snapshot.resultFeatureId], sourceIds: [...new Set(snapshot.targetIds)] },
+    anchorTime,
+    calendar,
+  );
 }
 
 /**

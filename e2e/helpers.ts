@@ -210,21 +210,22 @@ export async function resizeWindow(
 }
 
 /**
- * 初回起動のガイドが出ていたら閉じる（冪等）。ガイド自身を見る spec は先に読むこと。
+ * 初回起動のガイドを閉じる。画面を読み込んだ直後に 1 回だけ呼ぶ。ガイド自身を見る spec は先に読むこと。
  *
- * **出るのを待ってから閉じる**（2026-09-07 の手直し）。ガイドを出すかどうかは
- * アプリ側の設定（userData の JSON）を **読んでから**決まるようになったので、
- * 「いま DOM に無ければ何もしない」形だと **読み終わる前に素通りして**、あとから
- * 出たガイドが次の操作を覆う。待つのは板が本当に出るまでで、時間切れなら
- * 「もう出ない設定になっている」と読んで何もしない（冪等さは保つ）。
+ * ガイドを出すかどうかは、アプリ側の設定（userData の JSON）を画面が読み終えてから決まる。
+ * だから、出るかどうかを同じ設定に聞く。出す設定なら、出るまで待って閉じる（時間切れで先へ進まない。
+ * 読み終わりが遅れると、後から出たガイドが［保存］を覆って押下を受け取る）。出さない設定なら何もしない。
  */
 export async function dismissFirstRunGuide(page: Page): Promise<void> {
+  const shows = await page.evaluate(async () => {
+    const api = (window as unknown as { timeMapApi: { readAppPrefs: () => Promise<{ showFirstRunGuide: boolean }> } })
+      .timeMapApi;
+    return (await api.readAppPrefs()).showFirstRunGuide;
+  });
+  if (!shows) return;
   const close = page.getByTestId('first-run-guide-close');
-  try {
-    await close.waitFor({ state: 'visible', timeout: 5_000 });
-  } catch {
-    return;
-  }
+  // 上限は検査 1 本の時間切れに任せる。
+  await close.waitFor({ state: 'visible' });
   await close.click();
   await expect(page.getByTestId('first-run-guide')).toHaveCount(0);
 }

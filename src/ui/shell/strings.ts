@@ -99,7 +99,7 @@ export const APP_STRINGS = {
   shortcutBusyTool: (label: string): string =>
     `「${label}」は現在使用できません。ツールの作業中です。確定するか Esc キーで中止してから、もう一度実行してください。`,
   /**
-   * つまみに焦点があるあいだの断り（B404 の残り）。止めるのは決まりどおりで、
+   * つまみに焦点があるあいだの断り。止めるのは決まりどおりで、
    * 出口は Escape で焦点を外すこと（つまみからは Escape で抜けられる）。
    */
   shortcutBusySlider: (label: string): string =>
@@ -291,7 +291,7 @@ export const MENU_ITEM_LABELS = {
 // `MODE_LABELS`（追加モード／編集モード／表示専用）は増分 5 の手直し E1 で **消した**。
 // モードの 3 ボタンは鍵 1 個（下の {@link LOCK_LABELS}）に置き換わったので、この 3 語は
 // 画面のどこからも参照されていなかった ―― 画面に出ない文言を定数表へ残すと、次に読む
-// 人が「まだそういうボタンがある」と読んでしまう（`docs/現状.md` B38）。
+// 人が「まだそういうボタンがある」と読んでしまう。
 
 /**
  * 編集ロック（閲覧のみ ⇄ 編集可能）の文言（増分 5b / 設計書 §C.1 の 4 / §H.1）。
@@ -359,13 +359,13 @@ export const STATUS_STRINGS = {
   undoUnavailable: '元に戻す: 不可',
   undoLocked: '元に戻す: 閲覧のみ',
   historyViewOnly: '現在は「閲覧のみ」です。元に戻す・やり直すには編集ロックを解除してください。',
-  /** 読むだけでも、戻す物・やり直す物が無ければ鍵の案内はしない（B407 の残り）。 */
+  /** 読むだけでも、戻す物・やり直す物が無ければ鍵の案内はしない。 */
   undoNothing: '元に戻せる操作はありません。',
   redoNothing: 'やり直せる操作はありません。',
   /** 測量の線の［戻す］が見えている間のやり直し。［戻す］と取り違えないよう分けて言う。 */
   redoViewOnlyWithSurveyRestore:
     'やり直すには編集ロックを解除してください。測量の線だけは、横の［戻す］で戻せます。',
-  /** 読むだけのときに編集の打鍵（Delete・F2・Shift+F など）を断る文（B407 の残り）。 */
+  /** 読むだけのときに編集の打鍵（Delete・F2・Shift+F など）を断る文。 */
   viewOnlyRefusal: '現在は「閲覧のみ」です。編集するには編集ロックを解除してください。',
   undoAvailable: '元に戻す: 可 Ctrl+Z',
   undoAvailablePrefix: '元に戻せます: ',
@@ -564,7 +564,7 @@ export const EDIT_TOOL_STRINGS = {
  *
  * **増分 4 で大半がここから消えた。** 一覧の文言（空状態・見出し・絞り込み・件数・
  * モードの名前・通史の行）は、一覧そのものが `ui/discovery` へ移ったので
- * `LEDGER_STRINGS` が持つ（画面に出ない文言を定数表へ残さない＝`docs/現状.md` B38）。
+ * `LEDGER_STRINGS` が持つ（画面に出ない文言を定数表へ残さない）。
  * ここに残るのは、素性欄まわりで **shell 側が出す** 2 つだけである。
  */
 export const SIDEBAR_CONTENT_STRINGS = {

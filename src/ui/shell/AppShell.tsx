@@ -95,7 +95,7 @@ export interface AppShellProps<S> {
    */
   readonly onSuspendedShortcut?: ((id: CommandId, stroke: ToolKeyStroke) => void) | undefined;
   /**
-   * つまみに焦点があって止めた打鍵の理由を伝える口（B404 の残り）。
+   * つまみに焦点があって止めた打鍵の理由を伝える口。
    * 板・ダイアログ・道具が止めている間は呼ばれない。
    */
   readonly onSliderShortcut?: ((id: CommandId) => void) | undefined;

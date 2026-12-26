@@ -247,7 +247,7 @@ function aggregateIntervalsOf(series: AnchorSeries, featureId: FeatureId, calend
 
 /**
  * 存続期間の編集で、集約地物 `featureId` の歴史の錨が、編集の前には集約地物として居なかった年（末端地物の期間・
- * 居なかった年）へ広がり、そこに下位領域が 1 件も居ない区間（B74 の直し残し 6-d）。`before` は編集の前の記録、
+ * 居なかった年）へ広がり、そこに下位領域が 1 件も居ない区間。`before` は編集の前の記録、
  * `after` は延ばした期間を末端地物にした（B74 の段の）後の記録。
  *
  * 居る区間が増えた分（`gained`）は B74 の段が末端地物にするか断るので、ここに残るのは、同じ地物が末端地物として居た
@@ -773,10 +773,17 @@ function coreEdit(
   const children = directChildrenWithin(base, featureId, lost, calendar);
   // 直轄領の記録は、F が居なくなる区間でも切らず、書き換えもしない（`hierarchy/existence.ts` の決まり 3）。F が終わった
   // 後の年の直轄領は、読む側が印と所属の無いふつうの最上位の地物と読み、F が戻れば直轄領に戻る。
-  const directDomains = children.filter((id) => directDomainIntervalsOf(base, id, featureId, calendar).length > 0);
   // 直轄領は「最上位になる下位領域」に数えない。下位領域の所属は指したまま残す（B191 段階 4）: 居なくなる区間では
-  // 最上位と読まれ、F が戻れば所属も戻る。
-  const promoted = children.filter((id) => !directDomains.includes(id));
+  // 最上位と読まれ、F が戻れば所属も戻る。数えるのは、居なくなる区間の中で通常の下位領域として F を指す子だけ。
+  // 前に直轄領だった期間がある子でも、居なくなる区間に通常の下位領域として居れば数える。
+  const promoted = children.filter((id) => {
+    const own = base.find((h) => h.featureId === id);
+    return own?.series.entries.some((entry, i) => {
+      const self = entry.anchor.snapshot.features.find((f) => f.id === id);
+      return self?.parentId === featureId && !isDirectDomainLeaf(self) &&
+        overlapsAny(entry.start, effectiveEnd(own.series.entries, i, calendar), lost, calendar);
+    }) ?? false;
+  });
 
   // **終わりを外す・後ろへ延ばした期間では、下位領域が元の所属へ戻る**
   // （バグ狩り 2026-11-08-5 の 1-1。所有者の裁定 2026-11-08「終わらせる前の姿に戻る」）。延ばした区間
@@ -928,7 +935,7 @@ function supplementPromotedGuests(
  * 後の年（{@link yearsPastLastExistence}）に下位領域の居ない区間があるなら、その区間を末端地物にする（B74。
  * `aggregate-leaf-period.ts`。写せなければ断る）。
  * 集約地物の歴史の錨が、同じ地物が集約地物ではなかった年（末端地物の期間など）へ広がり、そこに下位領域が居ないなら
- * 断る（`aggregateWithoutChildren`。B74 の直し残し 6-d）。
+ * 断る（`aggregateWithoutChildren`）。
  *
  * 編集で所属の変わった年に、その上位領域が編集した地物の下（下位領域、またはその下）に居ることになるなら断る
  * （`parentBelowSelf`。B346。`interval-parent-cycle.ts`）。
@@ -994,7 +1001,7 @@ export function editFeatureInterval(
       leafPeriods.push(made.leafPeriod);
     }
   }
-  // **同じ地物が末端地物として居た年へ、集約地物の歴史の錨を広げる編集は断る**（B74 の直し残し 6-d）。居る区間は
+  // **同じ地物が末端地物として居た年へ、集約地物の歴史の錨を広げる編集は断る**。居る区間は
   // 増えないので上の段を通らず、下位領域の無い集約地物が残る。下位領域の無い年は末端地物のまま、という所有者の答えに
   // 合わせ、編集を断って最初の年を言う（`aggregateWidenedWithoutChildren`）。
   if (isAggregate) {
