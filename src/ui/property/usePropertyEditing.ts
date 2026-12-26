@@ -49,7 +49,7 @@ import { type CommandRefusal, COMMAND_REFUSAL, COMMAND_ID, type CommandRegistry 
 import { canEdit } from '../shell/permissions';
 import { compare as compareTimePoints } from '../../domain/time/normalized';
 import { deferredIntentStillCurrent } from '../shell/deferred-intent';
-import { TOOL_ID } from '../shell/tools';
+import { activeHeldDrawingTarget, type HeldDrawingTarget } from '../shell/draft-selection';
 import { rejectionOfThrow } from '../rejection-of-throw';
 import { EditRefusedError } from './edit-refusal';
 import { PROPERTY_TEXT } from './messages';
@@ -126,6 +126,8 @@ export interface PropertyEditDispatchDeps {
   readonly propertyDraftStatus: PropertyDraftStatusStore;
   readonly recordCommand: RecordCommand;
   readonly registry: CommandRegistry;
+  /** 作図の道具（輪郭・分割・穴あけ）が対象にしている地物。 */
+  readonly heldDrawingTarget: { readonly current: HeldDrawingTarget | null };
 }
 
 export interface PropertyEditDispatchHost {
@@ -148,6 +150,7 @@ export function usePropertyEditDispatch({
   propertyDraftStatus,
   recordCommand,
   registry,
+  heldDrawingTarget,
 }: PropertyEditDispatchDeps): PropertyEditDispatchHost {
   // HB3-14 — attribute editing. The U32 property form's SAVE assembled a
   // PropertyEditIntent and handed it to editDispatch, but the composition root passed
@@ -297,8 +300,9 @@ export function usePropertyEditDispatch({
             statusMessageStore.failure(reason);
             return;
           }
-          // 別の地物への移動が確定して初めて、元の作図道具を外す。
-          if (closeDrawingTool && live.activeTool === activeTool) live.setActiveTool(null);
+          // 別の地物への移動が確定して初めて、元の作図道具を外す。ツールバーで道具を解除したときと同じ扱いにして、
+          // 確認しない点数の描きかけも、破棄したことを知らせる。
+          if (closeDrawingTool && live.activeTool === activeTool) live.setActiveTool(null, undefined, 'toolbar');
           live.setActiveFeature(featureId);
           const root = store.getState().domain;
           createAnchorHere(featureId, editTimeOf(at));
@@ -326,12 +330,11 @@ export function usePropertyEditDispatch({
         return false;
       };
       // 道具で「続ける」なら、この先へ進まず素性欄にも触れない。
-      let waitedForTool = false;
       store.getState().runAfterDraftSettled((discardedDraft) => {
-        // 関門が止めなければここは同期で走る。確認で作図を捨てた場合だけが対象。
-        const closeDrawingTool = waitedForTool && activeFeature !== featureId &&
-          (activeTool === TOOL_ID.EditRing || activeTool === TOOL_ID.EditKnife ||
-            activeTool === TOOL_ID.EditDrill);
+        // 作図の道具が別の地物を対象にしているなら、描きかけの有無によらず外す。残すと、選択は作った地物なのに、
+        // 続けて描いた形は元の対象に入る（B385）。
+        const held = activeHeldDrawingTarget(heldDrawingTarget.current, activeTool);
+        const closeDrawingTool = held !== null && held.id !== featureId;
         if (!stillValid()) return;
         const owner = propertyDraftStatus.get();
         if (owner !== null && propertyDraftStatus.askBeforeChange(owner, () => {
@@ -339,9 +342,8 @@ export function usePropertyEditDispatch({
         })) return;
         create(closeDrawingTool, discardedDraft);
       }, true, 'action');
-      waitedForTool = true;
     },
-    [store, createAnchorHere, statusMessageStore, createAnchorRefusalFor, propertyDraftStatus, calendar],
+    [store, createAnchorHere, statusMessageStore, createAnchorRefusalFor, propertyDraftStatus, calendar, heldDrawingTarget],
   );
 
   /**

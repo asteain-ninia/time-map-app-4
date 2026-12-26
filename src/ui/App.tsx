@@ -2799,6 +2799,7 @@ export function App(): JSX.Element {
     propertyDraftStatus,
     recordCommand,
     registry,
+    heldDrawingTarget: endHereDrawingTarget,
   });
 
   // --- 増分 4: 探す口を 1 本にする（E-6）と「検索して移動」（設計書 §C.2 の 26）---
