@@ -14,8 +14,11 @@
 // 奪う DOM の覆いなので、地図セルの外に置けばその型の事故は構造的に起こらない。
 // 旧版は幅 320px を右から 12px に置いていたので、280px の右パネルから **地図セルへ
 // 52px はみ出し**、地図の中のズーム 3 ボタンを 5 つの窓の大きさすべてで覆っていた（実測）。
+//
+// **右サイドバーで入力している間は出さない**（B740）。案内は右サイドバーの列に重なるので、出したままだと
+// 入力した内容の［保存］を隠す。入力中かどうかは、部品を探さず、入力を持つ側の店（`pendingInputs`）に聞く。
 
-import { useState } from 'react';
+import { useCallback, useState, useSyncExternalStore } from 'react';
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
@@ -25,8 +28,16 @@ import type { SessionStore } from '../state/store';
 import { GuidePanel } from './GuidePanel';
 import { FIRST_RUN_GUIDE } from './strings';
 
+/** 右サイドバーの確定前の入力を持つ店。`get` が null でない間は入力中。 */
+export interface PendingInputSource {
+  readonly get: () => unknown;
+  readonly subscribe: (listener: () => void) => () => void;
+}
+
 export interface FirstRunGuideProps<S> {
   readonly store: StoreApi<SessionStore<S>>;
+  /** 右サイドバーの確定前の入力（どれかが入力中の間は案内を出さない）。毎回同じ配列を渡す。 */
+  readonly pendingInputs: readonly PendingInputSource[];
   /** U15 の型付き IPC。既定は `window.timeMapApi`（無ければアプリ側には覚えない）。 */
   readonly api?: TimeMapApi;
 }
@@ -39,7 +50,7 @@ function liveApi(injected?: TimeMapApi): TimeMapApi | null {
 }
 
 export function FirstRunGuide<S>(props: FirstRunGuideProps<S>): JSX.Element | null {
-  const { store } = props;
+  const { store, pendingInputs } = props;
   const api = liveApi(props.api);
   const show = useStore(store, (s) => s.appSettings.showFirstRunGuide);
   // 今回だけ閉じる（設定は書かない）。**設定が真に戻れば次の起動でまた出る。**
@@ -48,8 +59,15 @@ export function FirstRunGuide<S>(props: FirstRunGuideProps<S>): JSX.Element | nu
   // 起きない。口が無ければ（jsdom の単体テスト）読み終えた扱いにする。
   const hydrated = useStore(store, (s) => s.appSettingsHydrated);
   const prefsRead = api === null || hydrated;
+  const subscribeInputs = useCallback((listener: () => void) => {
+    const stops = pendingInputs.map((source) => source.subscribe(listener));
+    return () => {
+      for (const stop of stops) stop();
+    };
+  }, [pendingInputs]);
+  const entering = useSyncExternalStore(subscribeInputs, () => pendingInputs.some((source) => source.get() !== null));
 
-  if (!show || closed || !prefsRead) return null;
+  if (!show || closed || !prefsRead || entering) return null;
   return (
     <div className="first-run-guide" data-testid="first-run-guide-root">
       <GuidePanel

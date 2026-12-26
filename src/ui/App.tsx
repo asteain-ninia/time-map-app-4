@@ -1361,6 +1361,8 @@ export function App(): JSX.Element {
   const propertyDraftStatusRef = useRef<PropertyDraftStatusStore | null>(null);
   propertyDraftStatusRef.current ??= new PropertyDraftStatusStore();
   const propertyDraftStatus = propertyDraftStatusRef.current;
+  // 名前などの欄か、選んだ地物の未確定の変更がある間は、最初の案内を出さない（［保存］を隠すため。B740）。
+  const guideYieldsTo = useMemo(() => [addDraftStore, propertyDraftStatus], [addDraftStore, propertyDraftStatus]);
   // 一覧のその場編集の打ちかけも、文書の入れ替え前の確認に入れる
   // （所有者の決まり 2026-12-20）。一覧とファイル操作で同じ 1 つを共有する。
   const ledgerDraftStatusRef = useRef<LedgerDraftStatusStore | null>(null);
@@ -3500,7 +3502,7 @@ export function App(): JSX.Element {
         overlay={
           <>
             {/* 初回起動のガイド 4 枚（FR-118 / 設計書 §H.3。増分 6）。地図には重ねない。 */}
-            <FirstRunGuide<DomainRoot> store={store} />
+            <FirstRunGuide<DomainRoot> store={store} pendingInputs={guideYieldsTo} />
             {/* Observability marker (回帰観点 E2E): mirrors the live selection truth
                 (store.selection.activeFeature) so a regression test can assert the
                 inheritor stays selected after a split (教訓 5.11). Hidden; it holds
