@@ -144,8 +144,7 @@ export function buildUnendConfirmation(args: {
   }
 
   // b. 戻らない下位領域: 終わらせる前の年にこの地物を指していた子が、延ばした期間には指していない。
-  // 空打ちの結果で見る（帳簿で最上位になっていた子は戻るので数えない。印つき最上位・
-  // 別の所属は戻らない）。
+  // 空打ちの結果で見る（最上位・別の所属の記録は戻らない。利用者の印の有無によらない）。
   const childLines: string[] = [];
   if (self?.kind === FEATURE_KIND.Aggregate) {
     const children = recordedChildrenWithin(beforeIndex, intent.featureId, [{ start: entry.start, end: extended.start }]);

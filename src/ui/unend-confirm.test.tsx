@@ -10,6 +10,7 @@ import type { StoreApi } from 'zustand/vanilla';
 
 import { planEnding } from '../domain/affiliation/interval-edit';
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
+import type { Feature } from '../domain/feature';
 import type { FeatureId } from '../domain/ids';
 import type { DomainProject } from '../domain/persistence/index';
 import { getCalendar } from '../domain/time/calendar';
@@ -435,6 +436,29 @@ describe('終わりを延ばす確認の材料と、割って所属を書き換�
     expect(parentLinesOf(laterParentAbsentWorld(), RESTORE_PARENT_CHOICE.Later).join()).toContain(
       '上位領域「キュー」は1500年から2000年まで存在しない',
     );
+  });
+
+  it.each([
+    ['下位領域', false],
+    ['直轄領', true],
+  ])('国の終わりの年ちょうどから最上位にある%sは、利用者の印が無くても「元に戻らない下位領域」に表示する', (_, direct) => {
+    const a = leafTile('a', 0, 0, 10, 10, 'p');
+    const free = leafTile('a', 0, 0, 10, 10);
+    const b = leafTile('b', 10, 0, 10, 10, 'p', [a]);
+    const under: Feature = direct ? { ...withName(a.feature, 'エー'), directDomain: true } : withName(a.feature, 'エー');
+    const root: DomainProject = {
+      ...buildEmptyProject(),
+      histories: [
+        history('p', [{ year: 1000, end: 1500, features: [withName(aggregate('p'), 'ピー')], vertices: [] }]),
+        history('a', [
+          { year: 1000, end: 1500, features: [under], vertices: a.vertices },
+          { year: 1500, features: [withName(free.feature, 'エー')], vertices: free.vertices },
+        ]),
+        history('b', [{ year: 1000, features: [withName(b.feature, 'ビー')], vertices: b.vertices }]),
+      ],
+    };
+    const lines = materialOf(root, 'p')?.groups.flatMap((g) => g.lines) ?? [];
+    expect(lines).toEqual(['下位領域「エー」は1500年以降、最上位にあるため、この地物の配下には戻りません']);
   });
 
   it('軽い3: 後の記録が印なし最上位でも「早める」で延ばした期間に印が立ち、元の上位領域を戻しても書き戻らない', () => {
