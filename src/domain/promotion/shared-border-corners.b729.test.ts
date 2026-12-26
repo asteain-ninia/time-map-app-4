@@ -11,7 +11,7 @@ import { buildAffiliationProposal } from '../affiliation/proposal';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { applyAffiliationProposal, toAffiliationEditProposal } from '../editing/apply-affiliation-proposal';
 import { settleParentAfterAdd } from '../editing/settle-after-add';
-import { createLeafFeature, FEATURE_KIND, isDirectDomainLeaf } from '../feature';
+import { createAggregateFeature, createLeafFeature, FEATURE_KIND, isDirectDomainLeaf } from '../feature';
 import { createIdGeneratorState } from '../id-generator';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, idToString, type FeatureId } from '../ids';
 import { checkConsistency, detectUnsharedSeamInconsistencies } from '../persistence/consistency';
@@ -155,6 +155,15 @@ describe('国の角が、下位領域の辺の途中に乗る', () => {
     expect(cited(settled, 1800, B)).toEqual(expect.arrayContaining(['A1', 'A2']));
   });
 
+  it.each([
+    ['国の角の所で重なる', [[6, 0, 'P1'], [9, 0], [9, 3], [6, 3]] as Points],
+    ['国の角から離れた所で重なる', [[6, 0, 'P1'], [5, 2], [7, 4.5], [7, 5], [4, 5], [4, 2]] as Points],
+  ])('重なる兄弟も国の角を引くとき、下位領域も引く: %s', (_, sibling) => {
+    const root = materializeDirectDomainOverTime(project(parent, area(B, [[1700, child]], P), area(A, [[1700, { outer: sibling }]], P)), P, CAL);
+    expect(cited(root, 1700, 'domain')).toContain('P1');
+    expect(cited(root, 1700, B)).toContain('P1');
+  });
+
   it('1 点で触れるだけの角は、下位領域に入れない', () => {
     // A は国の外にあり、北西の辺が国の角 (10,0) を 1 点だけ通る。
     const root = addInto(area(P, [[1600, { outer: box(0, 0, 10, 10) }]]), area(A, [[1700, { outer: [[8, -2], [14, -4], [12, 2]] }]], P));
@@ -190,5 +199,67 @@ describe('下位領域の角が、直轄領の辺の途中に乗る', () => {
     );
     expectShared(root);
     expect(cited(root, 1700, 'domain')).toContain('A2');
+  });
+});
+
+describe('所属は年ごとに見る', () => {
+  const C = asFeatureId('C');
+  const parent = area(P, [[1600, { outer: box(0, 0, 10, 10) }]]);
+  const inner = area(A, [[1600, { outer: box(2, 2, 3, 3) }]], P);
+  // 国の外から、北の境に辺で接する。
+  const outside: Form = { outer: [[3, 10], [7, 10], [5, 14]] };
+  /** `years` の年から、書いた上位領域を持つ集約地物 C の歴史。 */
+  const group = (...years: readonly (readonly [year: number, parentId?: FeatureId])[]): FeatureHistory => ({
+    featureId: C,
+    series: {
+      entries: years.map(([year, parentId], i) => createAnchorEntry(
+        createAnchor(asAnchorId(`C-${String(year)}`), {
+          features: [createAggregateFeature(C, createBasicAttributes('C', 0, 9999), COLOR, parentId === undefined ? {} : { parentId })],
+          vertices: createVertexStore([]),
+        }),
+        Y(year),
+        years[i + 1] === undefined ? null : Y(years[i + 1]![0]),
+      )),
+    },
+  });
+
+  it('国の下位領域でない年の面の角は、直轄領に入れない', () => {
+    // B は 1800 年から国の下位領域になり、国の中へ移る。
+    const free = area(B, [[1600, outside]]).series.entries[0]!;
+    const joined = area(B, [[1800, { outer: box(5, 5, 6, 6) }]], P).series.entries[0]!;
+    const history: FeatureHistory = { featureId: B, series: { entries: [createAnchorEntry(free.anchor, Y(1600), Y(1800)), joined] } };
+    const root = materializeDirectDomainOverTime(project(parent, inner, history), P, CAL);
+    expect(cited(root, 1650, 'domain')).not.toContain('B0');
+    expect(cited(root, 1650, 'domain')).not.toContain('B1');
+  });
+
+  it('途中の集約地物が後の年に国へ入ると、その年の直轄領にだけ入れる', () => {
+    const root = materializeDirectDomainOverTime(project(parent, inner, group([1600], [1800, P]), area(B, [[1600, outside]], C)), P, CAL);
+    expect(cited(root, 1650, 'domain')).not.toContain('B0');
+    expect(cited(root, 1850, 'domain')).toEqual(expect.arrayContaining(['B0', 'B1']));
+  });
+
+  it('追加した地物が後の年に集約地物になっていれば、その下位領域の角を直轄領も引く', () => {
+    const first = materializeDirectDomainOverTime(project(parent, inner), P, CAL);
+    const drawn = area(C, [[1700, { outer: box(5, 5, 6, 6) }]], P).series.entries[0]!;
+    const added: FeatureHistory = { featureId: C, series: { entries: [createAnchorEntry(drawn.anchor, Y(1700), Y(1800)), ...group([1800, P]).series.entries] } };
+    const root = settleParentAfterAdd(
+      { ...first, histories: [...first.histories, added, area(B, [[1800, outside]], C)] }, C, Y(1700), CAL,
+    );
+    expectShared(root);
+    expect(cited(root, 1850, 'domain')).toEqual(expect.arrayContaining(['B0', 'B1']));
+  });
+
+  it('同じ形で続く前の歴史の錨にも国の角を入れ、歴史の錨は増やさない', () => {
+    // 境へ入れる頂点は、同じ辺を持つ前の歴史の錨にも入れる（所有者の答え 2026-12-11。技術方針 §6.24）。形は変わらない。
+    const bent = area(P, [[1600, { outer: [[0, 0], [6, 0], [10, 4], [10, 10], [0, 10]] }]]);
+    const same: Form = { outer: [[6, -3], [12, -3], [12, 5], [6, 5]] };
+    const free = area(B, [[1600, same]]).series.entries[0]!;
+    const joined = area(B, [[1800, same]], P).series.entries[0]!;
+    const history: FeatureHistory = { featureId: B, series: { entries: [createAnchorEntry(free.anchor, Y(1600), Y(1800)), joined] } };
+    const root = materializeDirectDomainOverTime(project(bent, history), P, CAL);
+    expect(cited(root, 1850, B)).toContain('P1');
+    expect(cited(root, 1650, B)).toEqual(['B0', 'B1', 'B2', 'B3', 'P1']);
+    expect(root.histories.find((h) => h.featureId === B)?.series.entries.map((e) => e.start.year)).toEqual([1600, 1800]);
   });
 });

@@ -306,24 +306,58 @@ export function AddDraftForm(props: {
   readonly children?: ReactNode;
   /** 設定の「新規面の自動配色を既定で有効にする」を読む口（4 回目の 1-5）。 */
   readonly autoColorDefault?: () => boolean;
+  /** 隠している右サイドバーに未確定の変更があるか。あるときだけ、やめた後に入力していた欄へフォーカスを戻す。 */
+  readonly hasUnsavedInput?: () => boolean;
 }): JSX.Element {
   const prompt = useSyncExternalStore(
     (onChange) => props.store.subscribe(onChange),
     () => props.store.get(),
     () => props.store.get(),
   );
+  // 名前の入力をやめたら、右サイドバーで最後に入力していた欄へフォーカスを戻す（B415）。形を確定するボタンを押した
+  // 時点でフォーカスは欄から外れているので、入力したときに控える。保存したときは戻さない（選択が新しい地物へ移り、
+  // 破棄の確認が出る）。未確定の変更が無いときも戻さない（欄にフォーカスがあると、地図の打鍵が効かない）。
+  const lastEditedRef = useRef<HTMLElement | null>(null);
+  const savedRef = useRef(false);
+  const open = prompt !== null;
+  const wasOpenRef = useRef(open);
+  const hasUnsavedInput = props.hasUnsavedInput;
+  useEffect(() => {
+    const closed = wasOpenRef.current && !open;
+    wasOpenRef.current = open;
+    if (open) savedRef.current = false;
+    if (!closed || savedRef.current || hasUnsavedInput?.() !== true) return;
+    // ほかの所へフォーカスが移っていれば、奪わない。
+    const active = document.activeElement;
+    if (active !== null && active !== document.body) return;
+    lastEditedRef.current?.focus({ preventScroll: true });
+  }, [open, hasUnsavedInput]);
   return (
     <>
       {prompt !== null && (
         <AddPropertyForm
           {...addPromptToFormProps(prompt)}
+          onSave={(properties) => {
+            savedRef.current = true;
+            prompt.onSave(properties);
+          }}
+          onCancel={() => {
+            savedRef.current = false;
+            prompt.onCancel();
+          }}
           onFieldsChange={props.store.fieldsChanged}
           {...(props.autoColorDefault !== undefined
             ? { autoColorDefault: props.autoColorDefault }
             : {})}
         />
       )}
-      <div className="add-draft-keep" hidden={prompt !== null}>
+      <div
+        className="add-draft-keep"
+        hidden={prompt !== null}
+        onChangeCapture={(e) => {
+          if (e.target instanceof HTMLElement) lastEditedRef.current = e.target;
+        }}
+      >
         {props.children ?? null}
       </div>
     </>

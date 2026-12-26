@@ -28,6 +28,7 @@ import { featureByIdAt } from '../live-lookup';
 import { resolveGoverningSeries } from '../time/governing-series';
 import { deferredIntentStillCurrent } from '../shell/deferred-intent';
 import type { PropertyDraftStatusStore } from '../property/draft-status';
+import type { AskBeforeDraftOwnerVanishes } from '../property/draft-vanish-guard';
 import { maybeComposeAutoRecolor } from '../coloring/recolor-binding';
 import { RESULT_STRINGS, commandLabelJa } from '../shell/command-result';
 import { type ProcessResult, PROCESS_STATUS } from '../../domain/consistency/index';
@@ -305,6 +306,7 @@ export interface UndoRedoCommandsDeps
   readonly statusMessageStore: StatusMessageStore;
   readonly surveyRestoreActionRef: MutableRefObject<StatusAction | null>;
   readonly registry: CommandRegistry;
+  readonly askBeforeDraftOwnerVanishes: AskBeforeDraftOwnerVanishes;
 }
 
 /** 取り消し・やり直しの命令の登録と、消した測量の線の覚えの見張り。 */
@@ -322,6 +324,7 @@ export function useUndoRedoCommands({
   redoPreferenceRef,
   surveyRestoreActionRef,
   registry,
+  askBeforeDraftOwnerVanishes,
 }: UndoRedoCommandsDeps): void {
   // Register the U12 undo / redo commands on the SAME registry the menu + shortcuts
   // dispatch (single truth source, 教訓 5.13). Each applies the history step back
@@ -341,6 +344,11 @@ export function useUndoRedoCommands({
       lastCommittedDomainRef.current = history.state;
       store.getState().applyUndoRedoResult(history.state, result, preference);
       refreshUndoRedoEnabled();
+    };
+    // 入力している地物が居なくなる 1 歩は、当てる前に聞く（B555）。
+    const stepAfterAsking = (step: HistoryStep<DomainRoot>, apply: () => void): void => {
+      const commit = (): boolean => { apply(); return true; };
+      if (!askBeforeDraftOwnerVanishes(step.history.state, commit)) commit();
     };
     const runUndo = (): void => {
       // **道具が戻す点を持っている間は、編集メニューの「元に戻す」もその点を戻す**
@@ -366,10 +374,10 @@ export function useUndoRedoCommands({
       // back to the saved state clears the unsaved-changes warning. An ordinary edit
       // still dirties through applyCommandResult (recordCommand) — that path is unchanged.
       // 設定の取り消しで表示年が丸まったら、下書きを捨てた文を言い直す（保存と同じ 1 本）。
-      keepRangeClampNotice(() => {
+      stepAfterAsking(step, () => keepRangeClampNotice(() => {
         applyHistoryStep(step, preference);
         statusMessageStore.success(RESULT_STRINGS.undone(undoneLabel));
-      });
+      }));
     };
     const runRedo = (): void => {
       // Recover the preference the commit promoted for the command redo re-applies
@@ -384,10 +392,10 @@ export function useUndoRedoCommands({
       if (step.history === historyRef.current) return;
       // Symmetric to runUndo: a redo recomputes dirty against the saved baseline (redoing
       // away from the saved state re-dirties; redoing back onto it stays clean).
-      keepRangeClampNotice(() => {
+      stepAfterAsking(step, () => keepRangeClampNotice(() => {
         applyHistoryStep(step, preference);
         statusMessageStore.success(RESULT_STRINGS.redone(redoneLabel));
-      });
+      }));
     };
     const reportHistoryRefusal = (reason: CommandRefusal, undo = false): void => {
       if (reason !== COMMAND_REFUSAL.ViewOnly) return;
@@ -436,6 +444,7 @@ export function useUndoRedoCommands({
     undoToolPoint,
     hasToolPointUndo,
     keepRangeClampNotice,
+    askBeforeDraftOwnerVanishes,
   ]);
 
   // 増分 8C の手直し（反証 #2）: 消した測量の線の覚えが変わったら、元に戻すの可否（メニュー・
