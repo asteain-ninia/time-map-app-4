@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ADD_TOOL_KIND,
   circleWorld,
-  flipCirclingSide,
+  flipLandSide,
   placeVertex,
   startSession,
   updatePreview,
@@ -225,7 +225,7 @@ describe('世界を一周する輪郭の仮表示（FR-07）', () => {
   });
 
   it('反対側にすると、塗りが反対の極へ変わる', () => {
-    expect(worldOf(buildAddPrimitives(flipCirclingSide(faceOf(coast))))[0]?.bands[0]?.to).toBe(-90);
+    expect(worldOf(buildAddPrimitives(flipLandSide(faceOf(coast))))[0]?.bands[0]?.to).toBe(-90);
   });
 
   it('一周と決めた 1 点は、カーソルによらず緯度の円を描く。決める前は描かない', () => {

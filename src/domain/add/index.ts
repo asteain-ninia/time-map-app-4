@@ -41,7 +41,9 @@ export {
   canCircleWorld,
   readCircling,
   circleWorld,
-  flipCirclingSide,
+  flipLandSide,
+  readPoleSpan,
+  writtenVertices,
   firstPointWithin,
 } from './circling-draft';
 

@@ -47,7 +47,7 @@ import {
   applyAffiliationProposal,
   type AffiliationSnapshot,
 } from '../domain/editing/apply-affiliation-proposal';
-import { settleParentAfterAdd } from '../domain/editing/settle-after-add';
+import { settleParentAfterAdd, settleParentAfterResolution } from '../domain/editing/settle-after-add';
 import { compare as compareTime } from '../domain/time/normalized';
 import type { TimePoint } from '../domain/time/time-point';
 import { validate as validateTimePoint } from '../domain/time/validate';
@@ -315,8 +315,9 @@ export function bindPortsToProposal<Snapshot>(
       return trimmed(yield* trim.steps(...args));
     },
     settleBeforeCommit: (baseline, finalState) => {
-      const histories = settleVacatedAggregates(baseline.histories, finalState.histories, calendar);
-      return histories === finalState.histories ? finalState : { ...finalState, histories };
+      const settled = base.settleBeforeCommit?.(baseline, finalState) ?? finalState;
+      const histories = settleVacatedAggregates(baseline.histories, settled.histories, calendar);
+      return histories === settled.histories ? settled : { ...settled, histories };
     },
   };
 }
@@ -568,7 +569,16 @@ export const createLiveAddBinding: CreateLiveAddBinding = (access) => {
     makeCommand: labelledMakeCommand(UI_COMMAND_LABEL.Add),
   };
   // 足した面の重なりを、その面が効く後の年まで見る（B129）。形を変える編集と同じ検出。
-  return assembleLiveBinding(access, ports, { createRefusal: true });
+  return assembleLiveBinding(access, ports, {
+    createRefusal: true,
+    portsFor: (proposal) => ({
+      ...ports,
+      // 試し当てで上位領域を整えられなくても、整えられない年から新しい面が重なりの解決で居なくなると、残った年では整う。
+      // 整っていない形が残るときだけ、解決の後の記録でもう一度整える（B930）。
+      settleBeforeCommit: (_current, finalState) =>
+        settleParentAfterResolution(finalState, proposal.featureId, proposal.anchorTime, calendar),
+    }),
+  });
 };
 
 /**
@@ -689,6 +699,7 @@ function longEdgeHintsOf(snapshot: FeatureSnapshot): LongEdgeHints {
   return {
     previousIdOf,
     ...(snapshot.movedLonDeg === undefined ? {} : { movedLonDeg: snapshot.movedLonDeg }),
+    ...(snapshot.landFlipped === true && snapshot.feature !== undefined ? { flipped: snapshot.feature.id } : {}),
     ...(pair === undefined || landing === undefined
       ? {}
       : { snapped: { id: pair.target, previousId: pair.dragged, landing } }),

@@ -40,6 +40,7 @@ import {
   createShape,
   createTerritoryRing,
   isWholeWorldOutline,
+  POLE_SIDE,
   RING_KIND,
   type PoleSide,
   type Ring,
@@ -448,6 +449,30 @@ export function deleteTerritoryRing(
   return deleteRingCommand(feature, territoryRingId, store, RING_KIND.Territory);
 }
 
+/** 海の削除で無くなる海岸線（面のいちばん外側の、世界を一周する領土の輪）。無ければ空。 */
+export const outerCoastlines = (shape: Shape): readonly Ring[] =>
+  shape.rings.filter((r) =>
+    r.kind === RING_KIND.Territory && r.parentRingId === undefined && r.circlingSide !== undefined && !isWholeWorldOutline(r));
+
+/**
+ * 世界を一周する海岸線の外側の海を削除する（FR-24、技術方針 §6.27）。海に面した海岸線を全部外し、外周を世界の全部にする。
+ * 海の中の飛び地は、穴を削除したときと同じく国の土地に含まれ、飛び地と領土の穴は、新しい外周の穴として残る。一周の穴が
+ * 残れば、その線が外周になる。一周する海岸線が無い面では、削除する海が無いので断る。
+ */
+export function deleteOuterSea(feature: LeafFeature, store: VertexStore, nextRingId: () => RingId): RingDeleteOutcome {
+  const { shape } = feature;
+  if (outerCoastlines(shape).length === 0) return { kind: RING_DELETE_OUTCOME.Rejected, reason: RING_REJECT.TargetNotFound };
+  const outers = new Set(shape.rings.filter((r) => r.parentRingId === undefined).map((r) => r.id));
+  const whole = createTerritoryRing(nextRingId(), [], undefined, POLE_SIDE.North);
+  const filled = createShape([whole, ...shape.rings.flatMap((ring): readonly Ring[] => {
+    if (outers.has(ring.id)) return [];
+    return ring.parentRingId !== undefined && outers.has(ring.parentRingId)
+      ? [createHoleRing(ring.id, ring.vertexIds, whole.id, ring.circlingSide)]
+      : [ring];
+  })]);
+  return survivingOutcome(feature, canonicalWholeWorld(filled, (id) => getVertex(store, id)?.coordinate), store);
+}
+
 export type RingDeleteOutcome =
   | {
       readonly kind: typeof RING_DELETE_OUTCOME.FeatureSurvives;
@@ -484,6 +509,11 @@ function deleteRingCommand(
     return { kind: RING_DELETE_OUTCOME.FeatureDeleted };
   }
 
+  return survivingOutcome(feature, shape, store);
+}
+
+/** 輪を削除した後の形が正しければ、その形の面。正しくなければ断る。 */
+function survivingOutcome(feature: LeafFeature, shape: Shape, store: VertexStore): RingDeleteOutcome {
   const validation = validateCandidate(shape, store);
   if (!validation.valid) {
     return { kind: RING_DELETE_OUTCOME.Rejected, reason: RING_REJECT.HierarchyInvalid, validation };

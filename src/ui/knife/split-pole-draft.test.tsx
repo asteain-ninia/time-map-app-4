@@ -19,7 +19,6 @@ import { resolveLeafShape } from '../../domain/hierarchy/resolve-shape';
 import { shapeCirclesWorld } from '../../domain/ring';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { KNIFE_PHASE, type KnifeState, assembleSplitProposal, checkSplittable, confirmedArea, createClosedKnifeLine, createInheritanceChoiceAt, createOpenKnifeLine, executeSplit, largestPieceIndex, pieceAreasKm2, smallestPieceIndex, SPLIT_CHECK_STATUS, SPLIT_REJECT, toEditProposal } from '../../domain/knife/index';
-import { drawnCut } from '../../domain/knife/drawn-cut';
 import { combineWorldAreas } from '../../domain/world-ring/world-area-ops';
 import { sameWorldLand, worldAreaOfPlanar, worldOverlapDeg2 } from '../../domain/world-ring/world-land';
 import { developedArea, locateInWorldArea, oneTurnRings, ordinaryRing, worldAreaDeg2, worldAreaKm2, type WorldArea } from '../../domain/world-ring/world-ring';
@@ -27,7 +26,7 @@ import { buildKnifePrimitives } from '../../render/knife-batch';
 import { createLiveKnifeBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
 import { F, issues, project, Y } from '../fixtures-vanish-shape';
-import { box, circle, face, landAt, N, oneYear, S, piecesAt, type LonLat } from '../fixtures-world-circling';
+import { box, circle, face, landAt, N, oneYear, piecesAt, type LonLat } from '../fixtures-world-circling';
 import { featureByIdAt, verticesAt } from '../live-lookup';
 import { editRejectionMessage } from '../ring-hierarchy-gate';
 import { InheritorModal } from './InheritorModal';
@@ -73,12 +72,12 @@ function randomOf(seed: number): (count: number) => number {
   };
 }
 
-/** 地図の中・極の上・地図の外の点を混ぜた線。 */
+/** 地図の中と極の上の点を混ぜた線。 */
 function randomLine(pick: (count: number) => number): LonLat[] {
   let lon = pick(12) * 10 - 60;
   return Array.from({ length: 3 + pick(3) }, () => {
     lon += pick(8) * 10 - 30;
-    return [lon, pick(3) === 0 ? [90, 95, 100][pick(3)]! : 43 + pick(9) * 5] as const;
+    return [lon, pick(3) === 0 ? 90 : 43 + pick(9) * 5] as const;
   });
 }
 /** 線 `line` を描く途中の、仮の線。 */
@@ -139,7 +138,7 @@ describe.each(Object.entries(FACES))('%s を極に届く線で分ける', (name,
     for (let i = 0; i < 300; i += 1) {
       // 端が土地の中にある線は、端の側が境にならない。両端は面の外に置く。
       const line = randomLine(pick);
-      const at = line.map(([lon, lat], k) => [lon, k > 0 && k < line.length - 1 ? lat : pick(4) === 0 ? 95 : 43] as const);
+      const at = line.map(([lon, lat], k) => [lon, k > 0 && k < line.length - 1 ? lat : pick(4) === 0 ? 90 : 43] as const);
       const root = make();
       const after = split(root, at, false);
       if (typeof after === 'string') continue;
@@ -172,7 +171,7 @@ describe.each(Object.entries(FACES))('%s を極に届く線で分ける', (name,
     for (let i = 0; i < 300; i += 1) {
       const closed = pick(2) === 0;
       const line = randomLine(pick);
-      const at = closed ? line : line.map(([lon, lat], k) => [lon, k > 0 && k < line.length - 1 ? lat : pick(4) === 0 ? 95 : 43] as const);
+      const at = closed ? line : line.map(([lon, lat], k) => [lon, k > 0 && k < line.length - 1 ? lat : pick(4) === 0 ? 90 : 43] as const);
       const root = make();
       const after = split(root, at, closed);
       if (typeof after === 'string') continue;
@@ -192,11 +191,11 @@ describe.each(Object.entries(FACES))('%s を極に届く線で分ける', (name,
 });
 
 describe('残す面を選ぶ画面', () => {
-  // 線は (0,40) から (60,95) へ斜めに進む。確定すると、海岸線を横切る点の真上へ極まで届く。
-  const slanted: readonly LonLat[] = [[0, 40], [60, 95]];
+  // 極の点の経度は使わず、(0,40) からまっすぐ極へ届く。
+  const slanted: readonly LonLat[] = [[0, 40], [60, 90]];
   const areasOf = (root: DomainRoot): number[] => landsOf(root).map((land) => worldAreaKm2(land, GEO));
 
-  it('極へ斜めに引いた線でも、確定した面の面積を表示する', () => {
+  it('極の点を斜め上に置いた線でも、確定した面の面積を表示する', () => {
     const root = FACES.極に触れる普通の面();
     const committed = areasOf(split(root, slanted, false) as DomainRoot);
     const shown = pieceAreasKm2(choosing(root, slanted, false).result, GEO);
@@ -208,7 +207,7 @@ describe('残す面を選ぶ画面', () => {
     const { result, labels } = choosing(root, slanted, false);
     const pieces = result.pieces!.map(confirmedArea);
     const view = render(createElement(InheritorModal, {
-      pieces, smallestIndex: 0, selectedIndex: 0, onSelect: () => undefined, onConfirm: () => undefined, onCancel: () => undefined,
+      pieces, smallestIndex: 0, selectedIndex: 0, onSelect: () => undefined, onConfirm: () => undefined, onCancel: () => undefined, onBack: () => undefined,
     }));
     const lands = landsOf(split(root, slanted, false) as DomainRoot);
     lands.forEach((land, k) => {
@@ -220,9 +219,8 @@ describe('残す面を選ぶ画面', () => {
   });
 
   it('いちばん大きい面と小さい面は、確定した面積で選ぶ', () => {
-    // 斜めの線のままだと東の片が大きく、真上へそろえると西の片が大きい。
     const root = FACES.極に触れる普通の面();
-    const at: readonly LonLat[] = [[32, 40], [-41, 95]];
+    const at: readonly LonLat[] = [[32, 40], [-41, 90]];
     const committed = areasOf(split(root, at, false) as DomainRoot);
     const { result } = choosing(root, at, false);
     expect(largestPieceIndex(result, GEO)).toBe(committed.indexOf(Math.max(...committed)));
@@ -230,48 +228,16 @@ describe('残す面を選ぶ画面', () => {
   });
 });
 
-it('土地の点が 1 つだけで極へ延びる片ができる線は、確定しない', () => {
-  expect(split(FACES.一周の面(), [[-30, 100], [0, 73], [40, 95], [30, 48]], true)).toBe(SPLIT_REJECT.WorldCircling);
-  expect(split(FACES.極に触れる普通の面(), [[-10, 95], [-20, 83], [-40, 95]], true)).toContain('輪郭の面積がない');
+it('極と 1 点の間を往復するだけで、広さを囲まない線は、確定しない', () => {
+  expect(split(FACES.一周の面(), [[-30, 90], [0, 73], [40, 90], [30, 48]], true)).toBe(SPLIT_REJECT.DoesNotPierce);
+  expect(split(FACES.極に触れる普通の面(), [[-10, 90], [-20, 83], [-40, 90]], true)).toContain('輪郭の面積がない');
 });
 
 describe('仮の線と片の下見', () => {
-  it.each([1, -1])('赤道の反対側から極（向き %i）へ引いた線は、極までの間で最後に横切る海岸線から、まっすぐ極へ届く', (toward) => {
-    const flip = (at: readonly LonLat[]): WorldCoordinate[] => at.map(([lon, lat]) => createCoordinate(lon, lat * toward));
-    const land: WorldArea = [
-      { outer: ordinaryRing(flip([[-10, 50], [30, 50], [30, 90], [-10, 90]])), holes: [] },
-      { outer: ordinaryRing(flip([[-50, -90], [-20, -90], [-20, -70], [-50, -70]])), holes: [] },
-    ];
-    const line = createOpenKnifeLine(flip([[-40, -85], [20, 95]]));
-    expect(drawnCut(line, () => land)).toEqual(flip([[-40, -85], [5, 50], [5, 90]]));
-  });
-
-  const coordsOf = (at: readonly LonLat[]): WorldCoordinate[] => at.map(([lon, lat]) => createCoordinate(lon, lat));
-
-  it('極の土地が無い側へ地図の外まで引いた線は、描いたままである', () => {
-    const land: WorldArea = [{ outer: ordinaryRing(coordsOf([[-50, -90], [-20, -90], [-20, -70], [-50, -70]])), holes: [] }];
-    expect(drawnCut(createOpenKnifeLine(coordsOf([[-40, -85], [20, 95]])), () => land))
-      .toEqual(coordsOf([[-40, -85], [20, 95]]));
-  });
-
-  it('真上へ引いた線は、海岸線を横切る点からまっすぐ極へ届く', () => {
-    const land: WorldArea = [{ outer: ordinaryRing(coordsOf([[-10, 50], [30, 50], [30, 90], [-10, 90]])), holes: [] }];
-    expect(drawnCut(createOpenKnifeLine(coordsOf([[0, 40], [0, 95]])), () => land))
-      .toEqual(coordsOf([[0, 40], [0, 50], [0, 90]]));
-  });
-
-  it('極の点が隣り合う開いた線は、両端の隣の点の経線から極へ届く', () => {
-    // 北極の土地が無い一周の面では、開いた極の点がそのまま仮の線に残る。
-    const land = landAt(project([oneYear(face('A', circle(-60, S)))]), 'A')!;
-    const line = createOpenKnifeLine([[0, 70], [10, 90], [40, 90], [50, 70]].map(([lon, lat]) => createCoordinate(lon!, lat!)));
-    expect(drawnCut(line, () => land).map(({ lon, lat }) => [lon, lat]))
-      .toEqual([[0, 70], [0, 90], [50, 90], [50, 70]]);
-  });
-
   const triangle: LonLat[] = [[10, 65], [30, 65], [20, 90]];
-  const outside: LonLat[] = [[10, 65], [30, 65], [40, 95], [0, 95]];
+  const twice: LonLat[] = [[10, 65], [30, 65], [40, 90], [0, 90]];
   const square = [[10, 65], [30, 65], [30, 90], [10, 90]];
-  it.each([['極の上の点', triangle], ['地図の外の点', outside]])('一周の面に%sを持つ閉じた線を掛けると、両隣の頂点からまっすぐ極へ届く', (_, at) => {
+  it.each([['極の点', triangle], ['続けて置いた極の点', twice]])('%sを持つ閉じた線を掛けると、両隣の頂点からまっすぐ極へ届く', (_, at) => {
     expect(drawnLine(FACES.一周の面(), at, true).map(({ lon, lat }) => [lon, lat])).toEqual(square);
     const fills = draftOf(FACES.一周の面(), at, true).flatMap((p) => (p.kind === 'polygon' ? [p.ring.map(({ lon, lat }) => [lon, lat])] : []));
     expect(fills).toContainEqual(square);
@@ -279,7 +245,7 @@ describe('仮の線と片の下見', () => {
 
   it('片の下見は、確定した片と同じ所を塗る', () => {
     for (const make of Object.values(FACES)) {
-      for (const at of [triangle, outside]) {
+      for (const at of [triangle, twice]) {
         const root = make();
         const target = featureByIdAt(root, Y(1000), F('A')) as LeafFeature;
         const result = executeSplit(target, verticesAt(root, Y(1000)), lineOf(at, true))!;

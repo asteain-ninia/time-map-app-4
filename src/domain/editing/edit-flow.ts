@@ -94,6 +94,11 @@ export interface FeatureSnapshot {
    * `introducedLongEdgeStartIndexes`）が、動いた頂点の向きを読むのに使う。
    */
   readonly movedLonDeg?: number;
+  /**
+   * **土地の側の入れ替え**のときだけ真: 極の線を反対の向きに進む並びへ書き直した。輪は同じ頂点の間を反対回りに進むので、
+   * 確定の前の長い辺の関門は、編集の前の並びと比べずに、結果の輪だけを測る。
+   */
+  readonly landFlipped?: boolean;
 }
 
 /** {@link FeatureSnapshot.vertexDelete} の中身。 */

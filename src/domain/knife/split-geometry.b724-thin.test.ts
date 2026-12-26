@@ -124,3 +124,18 @@ it('複数の外周を持つ面を開いた分断線で分ける従来の経路�
   expect(checkSplittable(t.feature, t.store, line).status).toBe(SPLIT_CHECK_STATUS.Splittable);
   expect(executeSplit(t.feature, t.store, line)).toBeDefined();
 });
+
+describe('世界を一周する分断線にも、同じ決まりを使う', () => {
+  /** 南側には、海岸線に沿った辺の丸めの分だけが残る線。`delta` だけ陸へ寄せる。 */
+  const around = (delta: number) =>
+    closed([[-136.7765334, 34.2236107 + delta], [-74.3339941, 42.4521952 + delta], [30, 20], [120, 10]]);
+
+  it('海岸線に沿った端数だけが片側に残るなら断る', () => {
+    expectRefused(target(true), around(0));
+  });
+
+  it('陸へ 1〜2 目盛り寄せるか、同じ側に普通の飛び地があれば分ける', () => {
+    for (const delta of [1e-7, 2e-7]) expect(split(target(true), around(delta))).toHaveLength(2);
+    expect(split(target(true, 0, true), around(0))[1]!.area.map((poly) => poly[0]!.length).sort()).toEqual([3, 4]);
+  });
+});

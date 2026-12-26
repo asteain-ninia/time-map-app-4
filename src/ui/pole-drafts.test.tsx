@@ -13,6 +13,7 @@ import {
   placeVertex as placeAddVertex,
   startSession,
   updatePreview,
+  writtenVertices,
   type AddSession,
 } from '../domain/add/index';
 import { createBasicAttributes } from '../domain/attributes';
@@ -22,6 +23,9 @@ import { FEATURE_KIND, type LeafFeature } from '../domain/feature';
 import { storedCoordinate } from '../domain/geo/seam';
 import { asFeatureId, asRingId, asVertexId } from '../domain/ids';
 import { addRing, placeFirstVertex, placeVertex, RING_ADD_MODE, RING_COMMAND_STATUS, ringPlacementAt, snapshotForLeaf, startDraft, type RingAddDraft } from '../domain/ring-edit/index';
+import { resolveWorldArea } from '../domain/world-ring/recorded-shape';
+import { worldLandWithinRoundingOf } from '../domain/world-ring/world-land';
+import { ordinaryRing, type WorldArea } from '../domain/world-ring/world-ring';
 import { buildAddPrimitives } from '../render/add-batch';
 import { buildDrillPrimitives } from '../render/drill-batch';
 import type { DrawPrimitive } from '../render/map-renderer';
@@ -82,7 +86,7 @@ function addFace(at: readonly LonLat[], checked = true): Drawn {
   const drawn = outlineOf(buildAddPrimitives(session));
   const confirmed = confirmShape(session);
   if (checked && confirmed.status === CONFIRM_STATUS.Rejected) return { drawn, result: `×${shapeRejectionMessage(confirmed.rejection)}` };
-  const points: Points = session.vertices.map(({ coordinate }, i) => [`p${String(i)}`, coordinate.lon, coordinate.lat]);
+  const points: Points = writtenVertices(session).map(({ coordinate }, i) => [`p${String(i)}`, coordinate.lon, coordinate.lat]);
   const root = committedOr(createLiveAddBinding(access(project([]))).startProcess(createEditProposal(asFeatureId('A'), Y(1000), {
     feature: leafOf('A', points.map(([v]) => v)), vertices: verts(points), sharedCandidateIds: new Map(),
   })));
@@ -117,7 +121,7 @@ function addRingTo(root: DomainRoot, at: readonly LonLat[]): Drawn {
     createEditProposal(target.id, Y(1000), snapshotForLeaf(added.feature, added.vertices, added.reusedVertices))));
   return { drawn, result: typeof next === 'string' ? `×確定: ${next}` : ringsOf(next, 'T').at(-1)! };
 }
-/** 範囲をくり抜いて新しい面にする。画面のツールの操作を通す。 */
+/** 範囲をくり抜いて新しい面にする。画面のツールの操作を通す。面からはみ出す範囲は、くり抜いた形が仮の線と違うので比べない。 */
 function drill(root: DomainRoot, at: readonly LonLat[]): Drawn {
   const outcomes: ProcessResult<DomainRoot>[] = [];
   const { result: tool, unmount } = renderHook(() => useDrillTool<DomainRoot>({
@@ -134,12 +138,15 @@ function drill(root: DomainRoot, at: readonly LonLat[]): Drawn {
   act(() => tool.current.handleClick(createCoordinate(0, 0), asFeatureId('T')));
   for (const [lon, lat] of at) act(() => tool.current.handleClick(createCoordinate(lon, lat), null));
   const drawn = outlineOf(buildDrillPrimitives({ region: tool.current.region, preview: null }));
+  const land = resolveWorldArea(targetOf(root).shape, verticesAt(root, Y(1000)))!;
+  const region: WorldArea = [{ outer: ordinaryRing(tool.current.region), holes: [] }];
   act(() => tool.current.confirmRegion());
   act(() => tool.current.save({ attributes: createBasicAttributes('新', 0, 9999), color: targetOf(root).color }));
   const { message } = tool.current;
   unmount();
   const [outcome] = outcomes;
   if (outcome?.status !== PROCESS_STATUS.Committed) return { drawn, result: `×${String(message)}` };
+  if (!worldLandWithinRoundingOf(region, land)) return { drawn, result: '×面の外' };
   return { drawn, result: ringsOf(outcome.state, 'NEW').join('|') };
 }
 
@@ -205,13 +212,10 @@ describe('極に点がある輪郭の読み方', () => {
 
   it.each([
     ['北極と南極が隣り合う', [[0, 90], [20, -90], [60, 0]], 'poles', [[0, 90], [10, 5], [20, -90], [60, 0]]],
-    ['世界を一周して閉じない', [[0, 10], [90, 10], [-180, 90], [180, 20], [270, 20], [-180, -90]], 'turn',
-      [[0, 10], [90, 10], [-180, 90], [180, 20], [270, 20]]],
     ['幅がちょうど半周の', [[0, 60], [0, 90], [180, 90], [180, 60]], 'long', [[0, 60], [0, 90], [180, 90], [180, 60], [90, 60]]],
   ] as const)('%s形は、面・穴・穴あけで同じ理由を言い、案内のとおりにすると確定できる', (_, at, why, followed) => {
     const [message, reason] = {
       poles: [ADD_STRINGS.polesAdjacentRefused, 'poles-adjacent'],
-      turn: [ADD_STRINGS.polesUnclosedRefused, 'poles-unclosed'],
       long: [ADD_STRINGS.longEdgeRefused, 'long-edge'],
     }[why];
     expect(addFace(at).result).toBe(`×${message!}`);
@@ -219,6 +223,25 @@ describe('極に点がある輪郭の読み方', () => {
     expect(drill(wide(), at).result).toBe(`×${message!}`);
     const { drawn, result } = addFace(followed);
     expect(result).toBe(drawn);
+  });
+
+  it('両方の極に触れ、極に置いた点の経度では閉じない並びは、面の追加では狭いほうの土地になり、穴・穴あけでは断る', () => {
+    const at = [[0, 10], [90, 10], [-180, 90], [180, 20], [270, 20], [-180, -90]] as const;
+    const { drawn, result } = addFace(at);
+    expect(result).toBe(cycleOf([[0, 10], [90, 10], [90, 90], [-45, 90], [180, 90], [180, 20], [-90, 20], [-90, -90], [0, -90]]
+      .map(([lon, lat]) => ({ lon: lon!, lat: lat! }))));
+    expect(drawn).toBe(result);
+    expect(addRingTo(wide(), at).result).toBe('×poles-unclosed');
+    expect(drill(wide(), at).result).toBe(`×${ADD_STRINGS.polesUnclosedRefused}`);
+  });
+
+  it('両側が同じ広さの面と、同じ極に 2 度触れて世界を一周する面は断る', () => {
+    const refused = `×${ADD_STRINGS.polesUnclosedRefused}`;
+    for (const pole of [0, 90, -90, 180]) {
+      expect(addFace([[0, 40], [0, -40], [pole, -90], [180, -40], [180, 40], [pole, 90]]).result, String(pole)).toBe(refused);
+    }
+    // 同じ極に 2 度触れる輪は、土地の側を選ぶ対象にしない。
+    expect(addFace([[0, 10], [90, 10], [-180, 90], [180, 20], [270, 20], [-180, 90]]).result).toBe(refused);
   });
 });
 
