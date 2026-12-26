@@ -574,7 +574,8 @@ const LABEL_LON_STEP = 10;
 
 /**
  * 一周の片の名前を置く点。経線に沿って測った土地の幅がいちばん広い所の真ん中で、同じ幅なら経度 0 度に近い所。
- * 頂点の平均は、極を囲む土地では土地の外へ出る。世界の全部を外周に持つ片では、穴の縁の上を選ばない。
+ * 頂点の平均は、極を囲む土地では土地の外へ出る。経線が輪郭の縦の辺にちょうど重なると、片側の幅しか測れず、真ん中が
+ * 境の上に来ることがある。その点は選ばない。
  */
 export function circlingLabelPoint(piece: WorldPiece): WorldCoordinate {
   const { bands, rings } = worldPieceOutline(piece);
@@ -603,18 +604,21 @@ export function circlingLabelPoint(piece: WorldPiece): WorldCoordinate {
     }
     return lats.sort((a, b) => a - b);
   };
-  const whole = isWholeWorldRing(piece.outer);
-  const onLand = (point: WorldCoordinate): boolean =>
-    !whole || locateInWorldArea(point, [piece]) === POINT_LOCATION.Inside;
+  const onLand = (point: WorldCoordinate): boolean => locateInWorldArea(point, [piece]) === POINT_LOCATION.Inside;
+  // 土地が細くて、測った真ん中が全部境の上になるときだけ、`edge`（境の上でいちばん広い所）を使う。
   let best = { width: 0, lon: 0, lat: bands[0]?.coast[0]?.lat ?? 0 };
+  let edge = best;
   for (let k = 0; k < LONGITUDE_PERIOD / LABEL_LON_STEP; k += 1) {
     const lon = (k % 2 === 0 ? -k / 2 : (k + 1) / 2) * LABEL_LON_STEP;
     const lats = crossings(lon);
     for (let i = 0; i + 1 < lats.length; i += 2) {
       const width = lats[i + 1]! - lats[i]!;
       const lat = (lats[i]! + lats[i + 1]!) / 2;
-      if (width > best.width + 1 / QUANTIZE_SCALE && onLand({ lon, lat })) best = { width, lon, lat };
+      if (width <= best.width + 1 / QUANTIZE_SCALE) continue;
+      if (onLand({ lon, lat })) best = { width, lon, lat };
+      else if (width > edge.width + 1 / QUANTIZE_SCALE) edge = { width, lon, lat };
     }
   }
-  return createCoordinate(best.lon, best.lat);
+  const { lon, lat } = best.width > 0 ? best : edge;
+  return createCoordinate(lon, lat);
 }
