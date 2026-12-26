@@ -2,6 +2,8 @@
 // 帯の高さは固定なので、知らせが出ても地図と時間軸は動かない。地図のクリックも遮らない。
 import { expect, test } from '@playwright/test';
 
+import { ADD_STRINGS } from '../src/ui/add/strings';
+
 import { addInputLayerBox, armAddAreaTool, drawFace, launchApp, resizeWindow, squareCorners } from './helpers';
 
 const NAME = 'カル連合';
@@ -34,11 +36,18 @@ for (const size of [
       // 普通の案内は、枠で切れていても地図の上には出さない。
       await expect(notice).toHaveCount(0);
 
+      // 国の中に描き始めるときの案内も断りではないので、枠で切れていても重ねない。
+      const text = page.locator('.option-bar__next-text');
+      await page.mouse.move(center.x - 10, center.y);
+      await page.mouse.move(center.x, center.y);
+      await expect(text).toHaveText(ADD_STRINGS.insideTerminalNesting(NAME));
+      expect(await text.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeGreaterThan(0);
+      await expect(notice).toHaveCount(0);
+
       // 1 点目は外側。2 点目で内側を押すと断られる。
       await page.mouse.click(center.x - 110, center.y);
       await expect(notice).toHaveCount(0);
       await page.mouse.click(center.x, center.y);
-      const text = page.locator('.option-bar__next-text');
       await expect(text).toContainText(`ここは「${NAME}」の内側です`);
       // 枠の中では切れている（切れていなければ、下の確認は何も見ていない）。
       expect(await text.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeGreaterThan(0);

@@ -1062,6 +1062,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   const vertexCount = add.session?.vertices.length ?? 0;
   const previewSharedId = add.session?.previewSnap?.sharedCandidateId ?? null;
   const message = add.message;
+  const messageIsRefusal = add.messageIsRefusal;
   const canComplete = add.canComplete;
   const completeShape = add.completeShape;
   const cancel = add.cancel;
@@ -1098,7 +1099,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
         : nextStepFor(activeKind, vertexCount, circlingSide !== null, message, previewSharedId, featureNameOf),
       [],
       null,
-      message !== null,
+      messageIsRefusal,
     );
     // **描いている最中だけ確定・やめるを出す**（地図の上に浮いていた頃は
     // `phase === Drawing` の中に置いてあった関門。帯へ移すときに落とさない）。
@@ -1138,6 +1139,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     draftVertexCount,
     vertexCount,
     message,
+    messageIsRefusal,
     previewSharedId,
     featureNameOf,
     canComplete,
