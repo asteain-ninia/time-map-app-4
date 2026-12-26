@@ -338,6 +338,8 @@ export interface BackupFsOps {
   copyFile: (sourcePath: string, destPath: string) => Promise<void>;
   /** 指定したフルパスのバックアップファイルを削除する。 */
   remove: (path: string) => Promise<void>;
+  /** ファイルの更新時刻（エポックミリ秒）。ファイルが無ければ `undefined` を返す。 */
+  modifiedAt: (path: string) => Promise<number | undefined>;
 }
 
 /** バックアップ実行の結果。 */
@@ -397,4 +399,34 @@ export async function runBackup(
   } catch (error) {
     return { ok: false, created, message: reasonOf(error) };
   }
+}
+
+/**
+ * 上書きの前に、いまのファイルを最初の世代として複製する（B889）。
+ *
+ * {@link runBackup} は書き込んだ後の内容を複製するので、世代が 1 つも無いファイルを上書きすると、
+ * 開いた時点の内容がどこにも残らない。世代が 1 つでもあるとき、またはファイルがまだ無いときは、
+ * 何もせずに `undefined` を返す。
+ *
+ * 世代の時刻にはファイルの更新時刻を使う。一覧で、いつの内容かが分かるようにするためである。
+ * 更新時刻が `nowMs` より新しいときは `nowMs` にする。この後の保存で作る世代のほうが新しく並ぶ。
+ */
+export async function backupBeforeFirstOverwrite(
+  fs: BackupFsOps,
+  joinPath: (dir: string, name: string) => string,
+  dir: string,
+  baseName: string,
+  nowMs: number,
+  maxGenerations: number,
+): Promise<BackupResult | undefined> {
+  let modifiedAtMs: number | undefined;
+  try {
+    modifiedAtMs = await fs.modifiedAt(joinPath(dir, baseName));
+    if (modifiedAtMs === undefined) return undefined;
+    if (listBackupGenerations(baseName, await fs.listDir(dir)).length > 0) return undefined;
+  } catch (error) {
+    return { ok: false, created: false, message: reasonOf(error) };
+  }
+  const savedAtMs = modifiedAtMs > 0 ? Math.min(modifiedAtMs, nowMs) : nowMs;
+  return runBackup(fs, joinPath, dir, baseName, savedAtMs, maxGenerations);
 }

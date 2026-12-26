@@ -63,11 +63,6 @@ export const DATASETS = {
   egypt_sudan_1899: tracked('egypt-sudan-1899.geojson', '6333ccebae70fdaee4171269bdf735c64a1ffe83e5a92315c043cdbf7d214b88'),
   // 係争地の見本（20- から）が使う層。
   ne_10m_admin_0_disputed_areas: ne('ne_10m_admin_0_disputed_areas', '9cafef8b7dfb6b164dc58f218f981f4ace9f716f6c03795d4c62d1ac9f3d50f5'),
-  ne_10m_admin_0_boundary_lines_land: ne('ne_10m_admin_0_boundary_lines_land', '74d9c16229c095fde65943a9919e337682f044bcebccb120764f38edf3b70f4a'),
-  ne_10m_admin_0_boundary_lines_disputed_areas: ne(
-    'ne_10m_admin_0_boundary_lines_disputed_areas',
-    '69f19da764e6982b43aebae4b1a356ffe74c33f2a3cdb462637c0ba8e969c30b',
-  ),
 } as const satisfies Record<string, SourceDataset>;
 
 export type DatasetKey = keyof typeof DATASETS;
