@@ -1,20 +1,24 @@
-// 世界を一周する輪が関わる土地の重なり・比較・辺の上の点の除去（技術方針 §6.27）。
+// 世界を一周する輪が関わる土地の引き算・重なり・比較・辺の上の点の除去（技術方針 §6.27）。
 // 変異検査（2026-12-26）で生き残った分岐を、手計算で答えの分かる形で固定する。
 import { describe, expect, it } from 'vitest';
 
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
+import { BOOLEAN_OP } from '../geometry/boolean-ops';
 import { asRingId, asVertexId } from '../ids';
 import { createShape, createTerritoryRing } from '../ring';
 import { createVertex } from '../vertex';
+import { combineWorldAreas, normalizedWorldArea } from './world-area-ops';
 import {
   sameWorldLand,
   shapeKeepsWorldLand,
+  subtractWorldLand,
   withoutPassingPoints,
+  worldCommonDeg2,
   worldLandWithinRoundingOf,
   worldOverlap,
   worldOverlapDeg2,
 } from './world-land';
-import { circlingRing, ordinaryRing, type WorldArea, type WorldRing } from './world-ring';
+import { circlingRing, ordinaryRing, WHOLE_WORLD_RING, type WorldArea, type WorldRing } from './world-ring';
 
 type Pair = readonly [number, number];
 const at = (lon: number, lat: number): WorldCoordinate => createCoordinate(lon, lat);
@@ -67,6 +71,34 @@ describe('両方の極に触れる面', () => {
     const cap = land(circlingRing(points([0, 40], [120, 40], [-120, 40]), 'north'));
     expect(worldOverlapDeg2(lune(-100, width), cap)).toBeCloseTo(width * 50, 6);
     expect(worldOverlapDeg2(cap, lune(-100, width))).toBeCloseTo(width * 50, 6);
+  });
+});
+
+describe('引き算', () => {
+  const cap = (lat: number, side: 'north' | 'south'): WorldArea =>
+    land(circlingRing(points([0, lat], [90, lat], [180, lat], [-90, lat]), side));
+
+  it('世界の全部から北の極冠を引くと、残りは南側の土地になる', () => {
+    const band = land(
+      circlingRing(points([0, 80], [90, 80], [180, 80], [-90, 80]), 'south'),
+      circlingRing(points([0, -80], [90, -80], [180, -80], [-90, -80]), 'south'),
+    );
+    for (const wholeWorld of [[...cap(80, 'north'), ...band, ...cap(-80, 'south')], land(WHOLE_WORLD_RING)]) {
+      const rest = subtractWorldLand(wholeWorld, cap(80, 'north'));
+      expect(rest.kind === 'ok' && sameWorldLand(rest.area, cap(80, 'south'))).toBe(true);
+    }
+  });
+
+  it('全体の輪を組み直せない土地からは引けない', () => {
+    // 三角の角は、海岸線から 1 目盛り未満だけ北に入る。2 つの片の和は集合演算が断るが、三角を引いた残りは書けて、共通部分も
+    // 測れる。全体が書けなかったことを見落として進むと、書けなかった全体の広さを読もうとして壊れる。
+    const north = land(circlingRing(points([-138, 24], [3, 33], [163, 11]), 'north'));
+    const triangle = land(ordinaryRing(points([83.0000005, 22], [90.0000005, -50], [78.0000005, -51])));
+    const both: WorldArea = [...north, ...triangle];
+    expect(normalizedWorldArea(both).ok).toBe(false);
+    expect(combineWorldAreas(BOOLEAN_OP.Difference, both, triangle).ok).toBe(true);
+    expect(worldCommonDeg2(both, triangle)).toBeDefined();
+    expect(subtractWorldLand(both, triangle)).toEqual({ kind: 'rejected' });
   });
 });
 
