@@ -29,6 +29,7 @@ import { ADD_STRINGS } from '../../src/ui/add/strings';
 import { GUIDE_STRINGS } from '../../src/ui/conflict/strings';
 import { REPLACED_BASEMAP_SOURCE } from '../../src/ui/file-ops/basemap-replace';
 import { buildEmptyProject } from '../../src/ui/file-ops/save-context';
+import { LONGITUDE_SHIFT_TEXT } from '../../src/ui/map/strings';
 import { OUTLINE_STRINGS } from '../../src/ui/property/outline-strings';
 import { enterEditMode, jumpToYear, launchApp, loadProject, worldToClient } from '../helpers';
 import { makeScenarioWorkDir, MANUAL_STILL_DIR } from './recorder';
@@ -209,7 +210,7 @@ scene('一周の穴をあける', [COUNTRY_A], async (page) => {
 
 scene('昔の描き方の面を変換する', [{ id: 'A', name: '国 A', points: FRAME }], async (page) => {
   // 地図の端に置いた辺が見えるように、経度 180 度を真ん中にする。
-  await page.getByRole('button', { name: '180度中心' }).click();
+  await page.getByRole('button', { name: LONGITUDE_SHIFT_TEXT.presetPacific }).click();
   await select(page, [120, -65]);
   await showOutlineRow(page, OUTLINE_STRINGS.mapFrame);
   await still(page, 'frame');
