@@ -773,10 +773,17 @@ function coreEdit(
   const children = directChildrenWithin(base, featureId, lost, calendar);
   // 直轄領の記録は、F が居なくなる区間でも切らず、書き換えもしない（`hierarchy/existence.ts` の決まり 3）。F が終わった
   // 後の年の直轄領は、読む側が印と所属の無いふつうの最上位の地物と読み、F が戻れば直轄領に戻る。
-  const directDomains = children.filter((id) => directDomainIntervalsOf(base, id, featureId, calendar).length > 0);
   // 直轄領は「最上位になる下位領域」に数えない。下位領域の所属は指したまま残す（B191 段階 4）: 居なくなる区間では
-  // 最上位と読まれ、F が戻れば所属も戻る。
-  const promoted = children.filter((id) => !directDomains.includes(id));
+  // 最上位と読まれ、F が戻れば所属も戻る。数えるのは、居なくなる区間の中で通常の下位領域として F を指す子だけ。
+  // 前に直轄領だった期間がある子でも、居なくなる区間に通常の下位領域として居れば数える。
+  const promoted = children.filter((id) => {
+    const own = base.find((h) => h.featureId === id);
+    return own?.series.entries.some((entry, i) => {
+      const self = entry.anchor.snapshot.features.find((f) => f.id === id);
+      return self?.parentId === featureId && !isDirectDomainLeaf(self) &&
+        overlapsAny(entry.start, effectiveEnd(own.series.entries, i, calendar), lost, calendar);
+    }) ?? false;
+  });
 
   // **終わりを外す・後ろへ延ばした期間では、下位領域が元の所属へ戻る**
   // （バグ狩り 2026-11-08-5 の 1-1。所有者の裁定 2026-11-08「終わらせる前の姿に戻る」）。延ばした区間
