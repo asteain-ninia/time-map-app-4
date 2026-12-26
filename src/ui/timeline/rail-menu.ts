@@ -69,6 +69,8 @@ export type RailMenuInput =
       readonly hasSelection: boolean;
       /** 押した年に、選んでいる地物の錨が既にあるか。 */
       readonly anchorAtYear: boolean;
+      /** 表示範囲を、幅を保ったまま右へ動かせるか。 */
+      readonly canScrollRight: boolean;
     };
 
 function item(id: RailMenuItemId, label: string, reason: string | null): RailMenuItem {
@@ -113,7 +115,11 @@ export function composeRailMenu(input: RailMenuInput): readonly RailMenuItem[] {
   return [
     item(RAIL_MENU_ITEM.JumpHere, RAIL_STRINGS.menuJumpHere, null),
     item(RAIL_MENU_ITEM.CreateAnchorHere, RAIL_STRINGS.menuCreateAnchorHere, createReason),
-    item(RAIL_MENU_ITEM.MakeLeftEdge, RAIL_STRINGS.menuMakeLeftEdge, null),
+    item(
+      RAIL_MENU_ITEM.MakeLeftEdge,
+      RAIL_STRINGS.menuMakeLeftEdge,
+      input.canScrollRight ? null : RAIL_STRINGS.menuReasonRightEndShown,
+    ),
     item(RAIL_MENU_ITEM.FitAll, RAIL_STRINGS.menuFitAll, null),
   ];
 }

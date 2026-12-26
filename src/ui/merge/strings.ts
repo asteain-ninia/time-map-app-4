@@ -28,6 +28,11 @@ export const MERGE_STRINGS = {
    * 段は {@link MERGE_STEP_COUNT} 個（1 = 結ぶ地物を 2 つ以上選ぶ / 2 = まとめ方を選ぶ）。
    */
   stage: (step: number): string => `手順 ${String(step)}/${String(MERGE_STEP_COUNT)}`,
+
+  // --- 地図で押した地物が対象から外れたことの知らせ（ステータスバー） ---
+  targetRemoved: (name: string): string => `「${name}」を対象から外しました。`,
+  /** 外した知らせが出ている間に同じ地物を加え直したとき、知らせと対象が食い違わないように差し替える文。 */
+  targetAdded: (name: string): string => `「${name}」を対象に追加しました。`,
 } as const;
 
 /** 結ぶ道具の段数（設計書 §C.4 の「手順 n/m」の m）。1 = 地物を選ぶ / 2 = まとめ方を選ぶ。 */

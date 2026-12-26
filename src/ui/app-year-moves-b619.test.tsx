@@ -96,10 +96,10 @@ describe('B619 — 表示中の時点の歴史の錨の行を押す', () => {
     await pressAnchorRow(app);
     expect(app.store.getState().currentTime).toEqual(timePointYear(1200));
     expect(suppressed()).toEqual([from]);
-    // 本当に年が動いたら、今までどおり忘れる。
+    // 年を移って戻っても残る（B506）。
     await app.moveTo(1300);
     await app.moveTo(1200);
-    expect(suppressed()).toEqual([]);
+    expect(suppressed()).toEqual([from]);
   });
 });
 
