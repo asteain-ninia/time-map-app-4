@@ -126,7 +126,13 @@ const CASES: Record<string, Case> = {
       await app.click('tool-add.area');
       for (const [x, y] of [[5, 2], [15, 2], [15, 8], [5, 8]] as const) await app.tap('add-input-layer', x, y);
     },
-    confirm: async (app) => { await app.click('add-complete'); typed('add-name', '新しい面'); await app.click('add-save'); },
+    // 4 点は吸着で a の角に重なり、上位領域の初期値は a になる。重なりを起こすために、最上位を選ぶ。
+    confirm: async (app) => {
+      await app.click('add-complete');
+      typed('add-name', '新しい面');
+      typed('add-parent', '');
+      await app.click('add-save');
+    },
     draft: (app) => [screen.getByTestId('add-tool').getAttribute('data-phase'), app.text('add-vertex-count')],
     said: RESOLVED_STRINGS.unchangedBackToDrawing,
   },
