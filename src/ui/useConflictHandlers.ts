@@ -125,6 +125,8 @@ interface PausedConflict {
    * carry a surviving vertex set (the other tools only ever set `featureId`).
    */
   readonly preference?: NextTargetPreference;
+  /** 止まっていたのが頂点・地物の移動なら、解決した記録で番号が替わった頂点の対応。選んでいる頂点を選んだままにする。 */
+  readonly vertexRenamesIn?: (after: DomainRoot) => ReadonlyMap<VertexId, VertexId> | undefined;
   /**
    * 止まっていたのが頂点・地物の移動なら、動いた頂点の旧番号→新番号。確定したら
    * 共有を外した直後の吸着の抑えも新しい番号へ付け替える（直接の確定と同じ。
@@ -183,13 +185,13 @@ export interface EditConflictArgs {
   readonly captureCurrent: () => () => boolean;
   readonly anchorTime: TimePoint;
   readonly featureId?: FeatureId | undefined;
-  readonly vertexRenames?: ReadonlyMap<VertexId, VertexId> | undefined;
+  readonly vertexRenamesIn?: PausedConflict['vertexRenamesIn'] | undefined;
   readonly movedVertexRenames?: ReadonlyMap<VertexId, VertexId> | undefined;
   readonly resolvedNote?: ConflictPending['resolvedNote'] | undefined;
 }
 
 export function editConflictPending(args: EditConflictArgs): PausedConflict {
-  const { pending, applyResolutionsWithProgress, captureCurrent, anchorTime, featureId, vertexRenames, movedVertexRenames, resolvedNote } = args;
+  const { pending, applyResolutionsWithProgress, captureCurrent, anchorTime, featureId, vertexRenamesIn, movedVertexRenames, resolvedNote } = args;
   return {
     pending,
     applyResolutionsWithProgress,
@@ -201,10 +203,8 @@ export function editConflictPending(args: EditConflictArgs): PausedConflict {
     ...(movedVertexRenames !== undefined ? { movedVertexRenames } : {}),
     ...(featureId !== undefined
       ? {
-          preference: {
-            featureId,
-            ...(vertexRenames !== undefined ? { vertexRenames } : {}),
-          },
+          preference: { featureId },
+          ...(vertexRenamesIn !== undefined ? { vertexRenamesIn } : {}),
         }
       : {}),
     ...(resolvedNote !== undefined ? { resolvedNote } : {}),
@@ -568,13 +568,15 @@ export function useConflictHandlers({
         const s = store.getState();
         s.getUnshareSuppression().rename(s, movedRenames);
       }
+      const renames = result.status === PROCESS_STATUS.Committed ? conflictState?.vertexRenamesIn?.(result.state) : undefined;
+      const preference = renames === undefined ? conflictState?.preference : { ...conflictState?.preference, vertexRenames: renames };
       const topBefore = historyRef.current.undoStack.at(-1);
       let addNote: string | null = null;
       let gone: string;
       if (addedId !== undefined) {
-        ({ parentNote: addNote, gone } = recordAddCommit(result, addedId, conflictState?.preference, conflictAt));
+        ({ parentNote: addNote, gone } = recordAddCommit(result, addedId, preference, conflictAt));
       } else {
-        gone = recordCommit(result, conflictState?.preference, conflictAt, {
+        gone = recordCommit(result, preference, conflictAt, {
           recolored: conflictState?.recolored,
           mergedAwayIds: conflictState?.mergedAwayIds,
         });

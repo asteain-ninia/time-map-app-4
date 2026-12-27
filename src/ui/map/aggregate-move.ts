@@ -10,6 +10,7 @@
 import type { EditProposal } from '../../domain/consistency/index';
 import { applyEditProposal, reportVertexAddCarry, reportVertexCarryForward } from '../../domain/editing/apply-proposal';
 import type { FeatureSnapshot } from '../../domain/editing/edit-flow';
+import { vertexRenamesOfCommit } from '../../domain/editing/join-placed-corners';
 import { planAggregateMove, type AggregateMovePlan } from '../../domain/editing/move';
 import { FEATURE_KIND, referencedVertexIds } from '../../domain/feature';
 import type { FeatureId, VertexId } from '../../domain/ids';
@@ -251,6 +252,10 @@ export interface CarriedEdit {
   readonly anchorCount: number;
   readonly added?: true;
 }
+
+/** 提案を確定した記録 `after` で、番号が替わった頂点の対応（{@link vertexRenamesOfCommit}）。 */
+export const committedVertexRenames = (after: DomainProject, { snapshot, anchorTime }: EditProposal<FeatureSnapshot>): ReadonlyMap<VertexId, VertexId> | undefined =>
+  vertexRenamesOfCommit(snapshot, after, anchorTime, getCalendar(after.settings.calendarId));
 
 /** 確定する提案が、より新しい年の記録を何件書き換えるか。`before` は編集の前の記録。0 件なら null。 */
 export function carriedEditOf(

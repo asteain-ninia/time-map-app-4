@@ -195,6 +195,27 @@ describe('隣が別の年にだけ持つ頂点（原則 3）', () => {
       sound(after);
     });
 
+    it('替わった後の角が、その後の年に別の位置へ動くなら、替わった後の角は使わない', () => {
+      const corner = (id: string, lon: number): readonly Pt[] => [plain[0]!, [id, lon, 0], plain[2]!, plain[3]!];
+      const root = project([hist('N', [rec('N', 0, plain), rec('N', 1300, corner('k', 10)), rec('N', 1500, corner('k', 9))])]);
+      const after = add(root, 'T', 1000, box('t', 10, 0, 20, 10));
+      expect([1000, 1300, 1500].map((year) => at(after, 'T', year).find((v) => v.endsWith('@10,0')))).toEqual(['n1@10,0', 'n1@10,0', 'n1@10,0']);
+      expect(starts(after, 'T')).toEqual(['1000']);
+      expect(issues(after)).toEqual([]);
+    });
+
+    it('同じ年に別々の頂点だった角へは、元の角を持つ隣が終わった後の年にも替えない', () => {
+      // 1200〜1500 年は、同じ位置に N の n1 と M の k が別々にある。1500 年からは k だけが残る。
+      const root = project([
+        hist('N', [{ ...rec('N', 0, plain), end: 1500 }]),
+        hist('M', [rec('M', 1200, [['m0', 0, -10], ['m1', 10, -10], ['k', 10, 0], ['m3', 0, 0]])]),
+      ]);
+      const after = add(root, 'T', 1000, box('t', 10, 0, 20, 10));
+      expect([1000, 1200, 1500].map((year) => at(after, 'T', year).find((v) => v.endsWith('@10,0')))).toEqual(['n1@10,0', 'n1@10,0', 'n1@10,0']);
+      expect(starts(after, 'T')).toEqual(['1000']);
+      expect(issues(after)).toEqual([]);
+    });
+
     it('同じ位置に別々の頂点が 2 つある年からは、どちらにも替えない', () => {
       const root = project([
         hist('N', [rec('N', 0, plain), rec('N', 1500, mid2('m3', 10))]),

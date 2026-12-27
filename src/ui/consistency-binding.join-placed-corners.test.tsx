@@ -115,6 +115,18 @@ describe('隣の角とちょうど同じ位置に置いた頂点', () => {
     sound(after);
   });
 
+  it('選んでいた頂点は、隣の頂点になっても選んだままで、続けて一緒に動かせる', () => {
+    const rig = rigOf(project([hist('N', [rec('N', 0, N)]), hist('A', [rec('A', 0, [['a0', 12, 1], ['a1', 20, 0], ['a2', 20, 10], ['a3', 12, 10]])])]));
+    rig.use(Y(1000), TOOL_ID.EditVertex, 'A');
+    rig.selectVertices('A', ['a0', 'a1']);
+    expect(rig.drag([12, 1], [10, 0])).toBe('committed');
+    const [corner, other] = [idAt(rig.root, 'A', 1000, 10, 0)!, idAt(rig.root, 'A', 1000, 18, -1)!];
+    expect(corner).toBe('n1');
+    expect([...rig.selected].sort()).toEqual([corner, other].sort());
+    expect(rig.drag([10, 0], [11, 1])).toBe('committed');
+    expect([idAt(rig.root, 'A', 1000, 11, 1), idAt(rig.root, 'A', 1000, 19, 0)].map(String).sort()).toEqual([...rig.selected].sort());
+  });
+
   it('面を動かして 2 つの角が隣の角に重なれば、2 つとも同じ頂点になる', () => {
     const root = project([hist('N', [rec('N', 0, N)]), hist('A', [rec('A', 0, box('a', 12, 0, 20, 10))])]);
     const after = move(root, 'A', 1000, box('a', 10, 0, 18, 10));
@@ -159,6 +171,43 @@ describe('共有を解除して分けた頂点（FR-33）', () => {
     ]);
     const after = move(P, 'P', 1000, [...box('n', 1, 1, 11, 11), ...box('a', 11, 1, 21, 11)]);
     expect([idAt(after, 'N', 1000, 11, 11), idAt(after, 'A', 1000, 11, 11)]).toEqual(['n2', 'a3']);
+    // 動かした先に、別の面 C の角があっても同じ。C の角ともつながない。
+    const C = project([...P.histories, hist('C', [rec('C', 0, [['c0', 11, 11], ['c1', 15, 19], ['c2', 7, 19]])])]);
+    const onto = move(C, 'P', 1000, [...box('n', 1, 1, 11, 11), ...box('a', 11, 1, 21, 11)]);
+    expect(['N', 'A', 'C'].map((id) => idAt(onto, id, 1000, 11, 11))).toEqual(['n2', 'a3', 'c0']);
+  });
+});
+
+describe('存在しない年の記録の角と同じ位置に置いた頂点', () => {
+  // D は 100〜200 年は P の、200 年からは Q の直轄領という記録。Q は 300 年からなので、200〜300 年の D は存在しない。
+  const country = (id: string) => ({ features: [aggOf(id)], vertices: [] });
+  const domain = (parent: string, year: number): EntrySpec =>
+    rec('D', year, [['q', 10, 0], ['d1', 20, 0], ['d2', 20, 10], ['p', 10, 10]], { parent, directDomain: true });
+  const seat = (id: string, parent: string, w: number, year: number): EntrySpec => rec(id, year, box(id.toLowerCase(), w, 0, w + 5, 5), { parent });
+  const histories = [
+    hist('P', [{ year: 100, end: 200, ...country('P') }]), hist('Q', [{ year: 300, ...country('Q') }]),
+    hist('A', [seat('A', 'P', 60, 100)]), hist('B', [seat('B', 'Q', 70, 300)]),
+    hist('D', [domain('P', 100), domain('Q', 200), domain('Q', 300)]),
+  ];
+  const root = project(histories);
+  const T = box('t', 20, 0, 30, 10);
+
+  it('描いた角は、存在しない地物の角とつながらない。描いた面の角を動かしても、その地物は変わらない', () => {
+    const after = add(root, 'T', 250, T);
+    expect([idAt(after, 'T', 250, 20, 0), idAt(after, 'T', 250, 20, 10)]).toEqual(['t0', 't3']);
+    const moved = move(after, 'T', 260, [['t0', 23, 2]]);
+    expect(moved.histories.find((h) => h.featureId === F('D'))).toBe(root.histories.find((h) => h.featureId === F('D')));
+  });
+
+  it('動かした角も同じ', () => {
+    const away = project([...histories, hist('T', [rec('T', 250, [['t0', 22, 0], ...T.slice(1)])])]);
+    expect(idAt(move(away, 'T', 250, [['t0', 20, 0]]), 'T', 250, 20, 0)).toBe('t0');
+  });
+
+  it('同じ位置に見えている隣の角もあれば、見えている隣の角とつなぐ', () => {
+    const seen = project([...histories, hist('S', [rec('S', 250, box('s', 20, -10, 30, 0))])]);
+    const after = add(seen, 'T', 250, T);
+    expect([idAt(after, 'T', 250, 20, 0), idAt(after, 'T', 250, 30, 0)]).toEqual(['s3', 's2']);
   });
 });
 
