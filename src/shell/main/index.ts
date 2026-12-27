@@ -19,7 +19,6 @@ import {
   createAutoSaveScheduler,
   DEFAULT_AUTO_SAVE_INTERVAL_MS,
   DEFAULT_DIAGNOSTIC_LOG_GENERATIONS,
-  DEFAULT_MAX_GENERATIONS,
   nodeAppPrefsFs,
   nodeDiagnosticLogFs,
   deflateInThreadPool,
@@ -643,7 +642,8 @@ function wireIpc(): void {
   let autoSaveIntervalMs = DEFAULT_AUTO_SAVE_INTERVAL_MS;
   scheduler.reconfigure(autoSaveIntervalMs);
 
-  let maxGenerations = DEFAULT_MAX_GENERATIONS;
+  // 設定ファイルを読めるまでは undefined のままにし、保存で古い世代を消さない（B963）。
+  let maxGenerations: number | undefined;
 
   const applyAutoSaveConfig = (config: AutoSaveConfig): void => {
     autoSaveIntervalMs = config.intervalMs;
@@ -666,7 +666,7 @@ function wireIpc(): void {
         trustedSenderCount: trustedSenderIds.size,
         autoSaveIntervalMs,
         autoSaveRunning: scheduler.isRunning(),
-        maxGenerations,
+        maxGenerations: maxGenerations ?? null,
         closeGuard: closeGuardHub.inspect(),
       }),
       rearmAutoSaveTimer: () => {
@@ -735,7 +735,7 @@ function wireIpc(): void {
     },
     backupFeatureMemo,
     applyAutoSaveConfig,
-    get maxGenerations(): number {
+    get maxGenerations(): number | undefined {
       return maxGenerations;
     },
     appendDiagnosticLog: (record) => appendDiagnosticLog(logEnv, record),
@@ -764,8 +764,8 @@ function wireIpc(): void {
 
   registerIpcHandlers(deps);
   // 増分 8D。設定画面で変更した自動保存の間隔と世代数を、起動のたびに再適用する。
-  // 設定は userData の app-prefs.json から読み込む。読み込めない場合は既定値（5 分、
-  // 10 世代）のまま動作する。
+  // 設定は userData の app-prefs.json から読み込む。ほかのアプリが使っていて読めない場合は、5 分
+  // 間隔で動かし、次の保存で読み直す。
   void restoreAutoSaveConfig(deps);
 }
 

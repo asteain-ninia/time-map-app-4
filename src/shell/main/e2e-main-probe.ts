@@ -28,7 +28,7 @@ export interface E2eMainState {
   readonly trustedSenderCount: number;
   readonly autoSaveIntervalMs: number;
   readonly autoSaveRunning: boolean;
-  readonly maxGenerations: number;
+  readonly maxGenerations: number | null;
   readonly closeGuard: CloseGuardHubState;
 }
 
