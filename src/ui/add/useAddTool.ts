@@ -785,9 +785,9 @@ function alreadyShares(session: AddSession, vertexId: VertexId | null): boolean 
  * 面・線の作図で同じ共有頂点を再び使うことを断る判定。押す前の予告と
  * 置くときの両方から使う。吸着していない点の形の妥当性は別の検査が見る。
  *
- * 線は自分と交わってよい（FR-32）ので、始点へ戻る・途中の頂点をもう一度通る・来た道を戻ることができる。断るのは、
- * 直前の頂点をもう一度押す操作（長さ 0 の辺になる）だけである。1 本の線の 2 か所が同じ共有頂点を使うことはできない
- * ので、2 回目からは同じ位置に共有しない頂点を置く（`placeAt`）。
+ * 線は自分と交わってよい（FR-32）ので、始点へ戻る・途中の頂点をもう一度通る・来た道を戻ることができる。1 本の線の
+ * 2 か所が同じ共有頂点を使うことはできないので、2 回目からは同じ位置に共有しない頂点を置く（`placeAt`）。断るのは、
+ * 直前に置いた頂点と同じ共有頂点だけである。共有しない頂点の所を続けて押した長さ 0 の辺は、完了の判定が断る。
  */
 function blocksSharedVertexReuse(session: AddSession, vertexId: VertexId | null): boolean {
   if (!alreadyShares(session, vertexId)) return false;
