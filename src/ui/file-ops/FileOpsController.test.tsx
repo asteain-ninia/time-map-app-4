@@ -3479,7 +3479,7 @@ describe('開くときに、上位領域の歴史の錨の中の下位領域の�
     expect(domain.histories.map((h) => String(h.featureId))).toEqual(['P', 'c']);
     expect(detectRecordsOutsideOwnSeries(domain.histories)).toEqual([]);
     expect(checkConsistency(domain, CAL).inconsistencies).toEqual([]);
-    expect(statusMessages.get()?.text).toBe(REPAIR_STRINGS.discarded(1));
+    expect(statusMessages.get()?.text).toBe(REPAIR_STRINGS.loaded({ repaired: 1, discarded: 1, kept: 0 }));
   });
 
   it('(b) 持ち主の居ない歴史にも載っている形: 孤立した歴史の行と置き場の行が出て、既定のまま当てると揃う', async () => {

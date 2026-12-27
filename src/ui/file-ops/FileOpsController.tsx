@@ -1183,13 +1183,9 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         // shell's toast unit can replace this without touching the flow.
         if (typeof globalThis.alert === 'function') globalThis.alert(message);
       },
-      // 修復で捨てた記録の件数は、反映（状態行を消す）のあとで状態行に出す。
-      reportRepairDiscards: (count: number) => {
-        statusMessagesRef.current?.notice(REPAIR_STRINGS.discarded(count));
-      },
-      // 「そのまま残す」で読み込んだ地物の数も、反映のあとで状態行に出す（2026-10-04）。
-      reportRepairKept: (count: number, discarded: number) => {
-        statusMessagesRef.current?.notice(REPAIR_STRINGS.kept(count, discarded));
+      // 修復の結果は、反映（状態行を消す）のあとで状態行に出す。
+      reportRepairOutcome: (summary) => {
+        statusMessagesRef.current?.notice(REPAIR_STRINGS.loaded(summary));
       },
       // 開くときに下位領域の記録を移した件数（B58）。修復の知らせがあれば、その後ろへ続ける（状態行は置き換え
       // なので、別の文にすると先の知らせが消える）。

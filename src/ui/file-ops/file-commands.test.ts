@@ -912,7 +912,7 @@ describe('開くときに、上位領域の歴史の錨の中の下位領域の�
       ok: false,
       inconsistencies: [{ kind: 'shape-preservation', featureIds: [], featureNames: ['A'], detail: 'leaf-empty-shape' }],
     };
-    applyResults.push({ outcome: REPAIR_OUTCOME.Applied, project: FAKE_PROJECT, discardedRecords: 2 });
+    applyResults.push({ outcome: REPAIR_OUTCOME.Applied, project: FAKE_PROJECT, repairedRows: 1, discardedRecords: 2 });
     const promptRepair = vi.fn((_r: ConsistencyReport, _retry: boolean, p?: DomainProject) => {
       order.push(`prompt:${String(p?.histories.length)}`);
       return Promise.resolve(new Map([[0, 'x' as never]]) as RepairChoices);
@@ -923,11 +923,11 @@ describe('開くときに、上位領域の歴史の錨の中の下位領域の�
         checkConsistency: () => BROKEN,
         promptRepair,
         reflectProject: (_p, _path, info) => order.push(`reflect:${String(info?.repaired)}`),
-        reportRepairDiscards: (n) => order.push(`discards:${String(n)}`),
+        reportRepairOutcome: ({ repaired, discarded }) => order.push(`repaired:${String(repaired)}:${String(discarded)}`),
         reportOwnSeriesMoved: (n) => order.push(`moved:${String(n)}`),
       }),
     );
-    expect(order).toEqual(['prompt:3', 'reflect:true', 'discards:2', 'moved:2']);
+    expect(order).toEqual(['prompt:3', 'reflect:true', 'repaired:1:2', 'moved:2']);
   });
 
   it('中止すると何も反映せず、件数も言わない', async () => {

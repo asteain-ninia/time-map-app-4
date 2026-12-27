@@ -4022,7 +4022,7 @@ describe('B58: 読み込みの構造修復だけで解けた重複の行を当�
       expect(app.has('repair-unresolved')).toBe(false);
       expect(app.has('repair-dialog')).toBe(false);
       if (source === 'distinct-orphan') {
-        expect(app.text('statusbar-result')).toContain(REPAIR_STRINGS.discarded(1));
+        expect(app.text('statusbar-result')).toContain(REPAIR_STRINGS.loaded({ repaired: 1, discarded: 1, kept: 0 }));
       }
       const loaded = app.store.getState().domain;
       expect(checkConsistency(loaded, CAL).inconsistencies).toEqual([]);
