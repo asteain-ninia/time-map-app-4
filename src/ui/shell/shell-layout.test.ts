@@ -18,6 +18,7 @@ import { describe, expect, it } from 'vitest';
 
 import { readSourceText } from '../../test-support/read-source-text';
 import { RAIL_GROUP_WIDTH } from '../time/rail-fold';
+import { TICK_OVERHANG_PX } from '../time/rail-ticks';
 import {
   VERTEX_CANDIDATE_MAX_HEIGHT,
   VERTEX_CANDIDATE_WIDTH,
@@ -573,7 +574,7 @@ describe('「◯◯ ▾」のパネルは帯の「折り返さない」を受け
     expect(decl(fieldset, 'min-inline-size')).toBe('0');
     expect(decl(fieldset, 'min-width')).toBe('0');
     // 点/線/面の項目は、並びきらないとき項目ごと次の行へ送る。
-    const kinds = ruleBody('.display-filter__kinds,\n.display-filter__emphasize-kinds');
+    const kinds = ruleBody('.display-filter__kinds,\n.display-filter__emphasize-kinds,\n.display-filter__grid');
     expect(decl(kinds, 'flex-wrap')).toBe('wrap');
     // 種別の名前は縮んで「…」になる（欄が広がらないときにだけ効く）。
     const name = ruleBody('.display-filter__label-name');
@@ -624,13 +625,11 @@ describe('時刻レールの寸法契約（設計書 §C.7。増分 6）', () =>
     // 同じ軸の上で 2 つの写像が並ぶ。
     expect(decl(ruleBody('.rail__lane-box'), 'margin-right')).toBe('var(--rail-unit-gutter)');
     expect(decl(ruleBody('.rail__ticks-unit'), 'flex')).toBe('0 0 var(--rail-unit-gutter)');
-    // **余白はいちばん右のラベルのはみ出しを含む**（2026-09-07 の手直し）。固定の
-    // 64px では実測の隙間が 1.5px しかなく、紀元前でラベルが伸びると「単位: 年」に
-    // 重なった。はみ出しぶんは `RailTicks` が実際のラベルから見積もって載せる。
+    // 余白はいちばん右のラベルのはみ出しを含む。それより長いラベルは `RailTicks` が同じ値まで左へ寄せる（B913）。
     expect(decl(ruleBody('.app-shell'), '--rail-unit-gutter')).toBe(
       'calc(var(--rail-unit-text) + var(--rail-tick-overhang) + 6px)',
     );
-    expect(decl(ruleBody('.app-shell'), '--rail-tick-overhang')).toBe('18px');
+    expect(decl(ruleBody('.app-shell'), '--rail-tick-overhang')).toBe(`${String(TICK_OVERHANG_PX)}px`);
   });
 
   it('操作列は折り返さない（段が増えると地図の上端が動く）', () => {
