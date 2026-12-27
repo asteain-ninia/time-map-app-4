@@ -1196,22 +1196,15 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     prevUndoNonceRef.current = undoRedoNonce;
     if (bundle === null || prev === null) return;
     if (undoRedoNonce === prevNonce) return;
-    // 済 → 未処理 へ戻ったものを、束の並びの順に探す。
-    for (let i = 0; i < bundle.members.length; i += 1) {
-      const member = bundle.members[i];
-      if (member === undefined) continue;
-      if (!prev.has(member.featureId) || doneIds.has(member.featureId)) continue;
-      const s = store.getState();
-      s.setBundleCursor(i);
-      if (s.activeFeature !== member.featureId) s.setActiveFeature(member.featureId);
-      // **ここで名前欄へ焦点を入れてはいけない。** 入れると、続けて Ctrl+Z を押しても
-      // 打鍵が入力欄に食われて 2 回目以降の取り消しが効かなくなる（`focus-guard` は
-      // 編集要素の上では大域ショートカットを立ち止まらせる）。実データの探索で
-      // 「1 回目は戻るが 2 回目から戻らない」として捕まえた。設計書 §C.5 が求めている
-      // のも「カーソルが戻った地物へ移る」ことだけである。
-      return;
-    }
-  }, [doneIds, bundle, store, undoRedoNonce]);
+    // 削除でも「済」は外れる。送りと同じ規則で、選べる未処理に戻った地物を探す。
+    const at = firstUnfinishedIndex(bundle, doneIds, (id) => prev.has(id) && memberAvailable(id));
+    if (at === null) return;
+    const member = bundle.members[at]!;
+    const s = store.getState();
+    s.setBundleCursor(at);
+    // 名前欄に焦点を移すと、続けて押した Ctrl+Z が入力欄へ届いてしまう。
+    if (s.activeFeature !== member.featureId) s.setActiveFeature(member.featureId);
+  }, [doneIds, bundle, memberAvailable, store, undoRedoNonce]);
 
   // --- 送り（◀ 前へ / 次へ ▶）------------------------------------------------
   //
