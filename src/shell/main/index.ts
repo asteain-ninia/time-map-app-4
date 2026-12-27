@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { copyFile, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { app, BrowserWindow, dialog, ipcMain, Menu, type MenuItemConstructorOptions } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, session, type MenuItemConstructorOptions } from 'electron';
 
 import { MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH } from '../../domain/window-constants';
 import {
@@ -44,6 +44,7 @@ import {
   type PendingLoadPathRef,
 } from './ipc-handlers';
 import { createNativeDialogs } from './native-dialogs';
+import { blockSpellCheckDownloads, disableProxyLookup } from './offline-network';
 import { acquireSingleInstanceLock, revealWindow } from './single-instance';
 import { IPC_CHANNEL, type AutoSaveConfig, type DiagnosticLogRecord } from '../ipc/contract';
 import { e2eHarnessAdditionalArguments } from '../ipc/e2e-harness';
@@ -134,6 +135,8 @@ const resolvedUserDataPath = app.getPath('userData');
 mkdirSync(resolvedUserDataPath, { recursive: true });
 app.setPath('userData', resolvedUserDataPath);
 app.setName(APP_DISPLAY_NAME);
+
+disableProxyLookup(app.commandLine);
 
 // --- ユニット U3: 単一インスタンスロック（lost-update 根治 / v3 同型） ------
 //
@@ -790,6 +793,7 @@ if (shouldBootApp) {
     // 最初のウィンドウを作る前に実行し、既定のメニューが有効にならないようにする（データ損失の根本
     // 修正）。
     wireApplicationMenu();
+    blockSpellCheckDownloads(session.defaultSession);
     wireIpc();
     createWindow();
 

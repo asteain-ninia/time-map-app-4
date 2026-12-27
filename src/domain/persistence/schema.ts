@@ -317,7 +317,8 @@ export const leafFeatureSchema = z
 
 /**
  * 集約地物。下位領域は、下位領域の側の `parentId` だけで決まる。**読むときに `childIds`（下位領域の一覧）があっても
- * 読み捨てる**（中身は見ない。書き出しはしない）。保存形式の後方互換は考えない決まりだが、所有者の実データと、それを
+ * 読み捨てる**（中身は見ない。書き出しはしない）。
+ * 値も残さない。深く入れ子にした値が残ると、メインプロセスから画面の側へ渡すところで失敗する（B925）。保存形式の後方互換は考えない決まりだが、所有者の実データと、それを
  * 作る生成器（`derle-map-visualizer/gimoza.js`）がまだ書いているので、断ると実データが開けなくなる。生成器が書かなく
  * なり、実データを作り直したら、`childIds` の行を消して `.strict()` で断る形にしてよい（`uiSettingsSchema` の `app` と
  * 同じ扱い）。
@@ -326,7 +327,7 @@ export const aggregateFeatureSchema = z
   .object({
     kind: z.literal('aggregate'),
     ...featureCommon,
-    childIds: z.unknown().optional(),
+    childIds: z.unknown().transform((): undefined => undefined).optional(),
   })
   .strict();
 

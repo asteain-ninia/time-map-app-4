@@ -9,22 +9,22 @@
 // このアセットは、参照用の出界図（reference/data/base-map.svg）から陸地だけを抽出した正距円筒図法の
 // SVG である。地形と陸地の塗りを残し、設計グリッドの線や文字ラベルを取り除いているため、
 // 別のグリッドと干渉せず自前の経緯線の下にきれいに合成できる。
-// Vite の `?url` サフィックス付きで読み込むのでビルド時に同梱され、アプリ自身のオリジンから
-// 配信される。これによりレンダラーの CSP（`img-src 'self'`）に許可され、完全にオフラインで
-// 読み込める（FR-02 / FR-03）。デコードは非同期（SVG からラスタ画像への変換）で行われるため、
+// Vite の `?raw` サフィックス付きで、中身を文字列としてスクリプトに埋め込み、`data:` のアドレスにして読み込む。
+// レンダラーの CSP は画像を `data:` だけに限る（`index.html`）ので、別のファイルにすると、エラーも出ずに陸地が消える。
+// 完全にオフラインで読み込める（FR-02 / FR-03）。デコードは非同期（SVG からラスタ画像への変換）で行われるため、
 // 呼び出し側は先にグリッドを描画し、`onReady` が呼ばれた時点で再合成する。
 //
 // `Image` を生成する DOM 専用のモジュールであるため、host-ports.ts と同様に node 上の描画層
 // 単体テストではなく、実際の Electron レンダラーと E2E テストで動作を確認する。
 
-import presetBaseMapUrl from '../../render/assets/base-map-land.svg?url';
+import presetBaseMapSvg from '../../render/assets/base-map-land.svg?raw';
 import { FULL_WORLD_META, type EquirectangularMeta } from '../../domain/basemap/index';
 
 /** 同梱プリセット陸地画像の正距円筒図法における世界矩形範囲（全世界）。 */
 export const PRESET_BASEMAP_META: EquirectangularMeta = FULL_WORLD_META;
 
-/** 同梱プリセット出界図のアセット URL（同一オリジン、オフライン対応。FR-02 / FR-03）。 */
-export const PRESET_BASEMAP_URL: string = presetBaseMapUrl;
+/** 同梱プリセット出界図のアセット URL（`data:`、オフライン対応。FR-02 / FR-03）。 */
+export const PRESET_BASEMAP_URL: string = `data:image/svg+xml,${encodeURIComponent(presetBaseMapSvg)}`;
 
 /**
  * 同梱のプリセットベースマップ画像を読み込む。`drawImage` に渡せるデコード済みの `HTMLImageElement`
