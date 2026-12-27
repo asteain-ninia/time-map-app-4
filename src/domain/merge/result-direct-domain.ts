@@ -47,6 +47,7 @@ import { createVertexStore, type Vertex } from '../vertex';
 import { createMergeVertexReuseCheck } from '../vertex-reuse';
 
 import { isLaterDirectDomainOf } from './later-anchors';
+import { createNeighbourBorders } from './neighbour-borders';
 import { mergeRunAt } from './result-period';
 import {
   createLandReader,
@@ -298,6 +299,7 @@ function ownLandsOf(
           compare(t, at, calendar) === 0
             ? createMergeVertexReuseCheck(histories, at, calendar)
             : reusableAt(histories, t, calendar),
+        neighbours: createNeighbourBorders(histories, endingIds),
         ...(foldedIds.length === 1 && records[0] !== undefined ? { ringsOf: records[0].feature.shape } : {}),
         ids,
       }),

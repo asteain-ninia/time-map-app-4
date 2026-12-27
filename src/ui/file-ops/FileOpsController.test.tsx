@@ -73,7 +73,6 @@ import { REPAIR_OUTCOME } from './repair-flow';
 import { BASEMAP_ASPECT_STRINGS, CLOSE_REFUSED_STRINGS, FILE_DROP_STRINGS, INCONSISTENCY_LABEL_TEXT, OVERWRITE_STRINGS, REPAIR_STRINGS } from './strings';
 import { STATUS_TONE, StatusMessageStore } from '../shell/status-message';
 import { createCommandResult } from '../../domain/command/result';
-import { BUNDLE_KIND } from '../discovery/index';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 
 const CAL = getCalendar('gregorian');
@@ -1165,47 +1164,11 @@ describe('変更の無い上書き保存は書かない（バグ狩り 2026-11-0
     await waitFor(() => expect(api.save).toHaveBeenCalledTimes(2));
   });
 
-  it('作業のまとまりを作ってから編集を取り消しても、保存は束を書く（GPT の審査 2）', async () => {
-    const { store, registry, api } = await renderLoaded(async () => okLoad());
-    await act(async () => { store.getState().updateProjectSetting('gridVisible', false); });
-    await dispatchSave(registry);
-    await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(store.getState().projectDirty).toBe(false));
-    const a = store.getState().domain;
-    await act(async () => {
-      store.getState().setBundle({
-        presetId: 'kana-area',
-        label: '仮名',
-        kind: BUNDLE_KIND.Expression,
-        expression: '付近の領域[0-9]+$',
-        members: [{ featureId: asFeatureId('a'), baselineName: 'a', baselineKindLabel: '' }],
-        cursor: 0,
-        createdAt: '2026-09-05T00:00:00.000Z',
-      });
-    });
-    await act(async () => { store.getState().applyCommandResult({ ...a }, createCommandResult({})); });
-    await act(async () => { store.getState().applyUndoRedoResult(a, createCommandResult({})); });
-    await act(async () => { registry.dispatch(COMMAND_ID.FileSave); });
-    await waitFor(() => expect(api.save).toHaveBeenCalledTimes(2));
-  });
-
-  // B210 (1) の GPT の審査: 中身がファイルと同じでも未保存の印が立っていることがある（作業のまとまりを作って
-  // ［キャンセル］で解いた）。書かないだけで印を残すと、未保存の確認の［保存して続行］が同じ確認を出し続けた。
-  const bundleOn = (store: StoreApi<SessionStore<DomainProject>>): void => {
-    store.getState().setBundle({
-      presetId: 'kana-area',
-      label: '仮名',
-      kind: BUNDLE_KIND.Expression,
-      expression: '付近の領域[0-9]+$',
-      members: [{ featureId: asFeatureId('a'), baselineName: 'a', baselineKindLabel: '' }],
-      cursor: 0,
-      createdAt: '2026-09-05T00:00:00.000Z',
-    });
-  };
-
-  it('まとまりを作って解いたあとの Ctrl+S: 書かずに「変更はありません」と言い、未保存の印を下ろす', async () => {
+  // B210 (1) の GPT の審査: 中身がファイルと同じでも未保存の印が立っていることがある。書かないだけで印を残すと、
+  // 未保存の確認の［保存して続行］が同じ確認を出し続けた。
+  it('中身が同じで印だけが立っているときの Ctrl+S: 書かずに「変更はありません」と言い、未保存の印を下ろす', async () => {
     const { store, registry, api, statusMessages } = await renderLoaded(async () => okLoad());
-    await act(async () => { bundleOn(store); store.getState().setBundle(null); });
+    await act(async () => { store.getState().markBaseMapBytesDirty(); });
     expect(store.getState().projectDirty).toBe(true);
     await act(async () => { registry.dispatch(COMMAND_ID.FileSave); });
     expect(statusMessages.get()?.text).toBe(OVERWRITE_STRINGS.noChanges);
@@ -1213,9 +1176,9 @@ describe('変更の無い上書き保存は書かない（バグ狩り 2026-11-0
     expect(store.getState().projectDirty).toBe(false);
   });
 
-  it('まとまりを作って解いたあとの未保存の確認で［保存して続行］: 書かずに先へ進む（同じ確認を出し続けない）', async () => {
+  it('中身が同じで印だけが立っているときの未保存の確認で［保存して続行］: 書かずに先へ進む（同じ確認を出し続けない）', async () => {
     const { store, registry, api } = await renderLoaded(async () => okLoad());
-    await act(async () => { bundleOn(store); store.getState().setBundle(null); });
+    await act(async () => { store.getState().markBaseMapBytesDirty(); });
     await act(async () => { registry.dispatch(COMMAND_ID.FileNew); });
     await act(async () => { fireEvent.click(screen.getByTestId('unsaved-save')); });
     const confirm = screen.queryByTestId('overwrite-confirm');
@@ -3308,6 +3271,20 @@ describe('B201: 自動保存が書けなかったことを「最終保存」の�
     expect(seen[seen.length - 1]!.autoSaveFailure).not.toBeNull();
     await tick();
     expect(save).toHaveBeenCalledTimes(2);
+    expect(seen[seen.length - 1]!.autoSaveFailure).toBeNull();
+  });
+
+  it('保存済みの中身へ取り消して Ctrl+S: 「変更はありません」と言い、失敗の表示も消える', async () => {
+    const save = vi.fn(async (): Promise<SaveResponse> => ({ ok: false, reason: 'write-failed', message: '使用中です。' }));
+    const { store, registry, statusMessages, seen, fire } = await renderArmed(save);
+    const saved = store.getState().domain;
+    await act(async () => { store.getState().applyCommandResult({ ...saved }, createCommandResult({})); });
+    await fire();
+    expect(seen[seen.length - 1]!.autoSaveFailure).not.toBeNull();
+    await act(async () => { store.getState().applyUndoRedoResult(saved, createCommandResult({})); });
+    await act(async () => { registry.dispatch(COMMAND_ID.FileSave); });
+    expect(statusMessages.get()?.text).toBe(OVERWRITE_STRINGS.noChanges);
+    expect(save).toHaveBeenCalledTimes(1);
     expect(seen[seen.length - 1]!.autoSaveFailure).toBeNull();
   });
 

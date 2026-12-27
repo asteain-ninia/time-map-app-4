@@ -45,7 +45,7 @@ import { CARRY_ACROSS_ABSENCE, type CarryAcrossAbsence } from '../../domain/affi
 import type { DirectDomainPreview } from '../../domain/affiliation/preview';
 import { featureDisplayName, type Feature } from '../../domain/feature';
 import { stringTupleKey, type FeatureId, type ShapeToolIdPorts } from '../../domain/ids';
-import type { MergeProposal } from '../../domain/merge/index';
+import type { MergeProposal, NeighbourBorders } from '../../domain/merge/index';
 import type { TimePoint } from '../../domain/time/time-point';
 import type { VertexReuseCheck } from '../../domain/vertex-reuse';
 
@@ -146,6 +146,8 @@ export interface MergeToolControllerProps<S> extends MergeDialogNotices {
   readonly ids: ShapeToolIdPorts;
   /** 元の頂点を結んだ国が使い回してよいかの判定（確定の時点で作る。省略時は常に使い回す）。 */
   readonly reusableVertex?: () => VertexReuseCheck;
+  /** `useMergeTool` の同じ名前の口。 */
+  readonly neighbourBorders: (targetIds: readonly FeatureId[]) => NeighbourBorders;
   /** The features effective at the merge anchor time (live-lookup). */
   readonly resolveFeatures: ResolveFeatures;
   /**
@@ -224,6 +226,7 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
     startProcess,
     ids,
     reusableVertex,
+    neighbourBorders,
     resolveFeatures,
     resolveStore,
     anchorTime,
@@ -273,6 +276,7 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
     liveRevision,
     ids,
     ...(reusableVertex === undefined ? {} : { reusableVertex }),
+    neighbourBorders,
     startProcess,
     onCommitted,
     onCancelled: releaseToolOnCancel,

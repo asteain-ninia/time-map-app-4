@@ -13,8 +13,8 @@
 // 2 つとも見えている状態で「選ばれているタブ」を名乗るのは嘘になるので、押されている
 // 状態は `aria-pressed`（トグルボタン）で表す。
 //
-// **仕切りは動かせる**（設計書 §B.1 の「台帳 470 / 素性 312」）。既定は上が 60% で、
-// 1600×1000 なら 470/312、1280×800 なら 350/232 になる（どちらも 60:40）。
+// **仕切りは動かせる**。既定は上が 60% で、幅 1500px 以上の窓では「選んだ地物」に存続期間の行までが入る高さを
+// 先に取る（数字と理由は `shell.css` の `@media (min-width: 1500px)`）。
 // 動かした値は px で覚える（窓を変えても同じ見た目に戻る、という要求は無い）。
 
 import {
@@ -37,8 +37,8 @@ export const SIDEBAR_SECTION = {
 
 export type SidebarSection = (typeof SIDEBAR_SECTION)[keyof typeof SIDEBAR_SECTION];
 
-// 上の区画（地物一覧）の既定の割合（上 60% / 下 40%）は **CSS が持つ**
-// （`.sidebar__panel[data-testid='sidebar-panel-list'] { flex: 0 1 60% }`）。
+// 上の区画（地物一覧）の既定の高さは **CSS が持つ**
+// （`.sidebar__panel[data-testid='sidebar-panel-list']` の `flex`）。
 // ここに同じ数を持つ定数を置いていたが、呼び出し元が 1 つも無く、CSS を直しても
 // こちらは古いまま残る形だったので消した（同じ寸法の真実源を 2 つ持たない）。
 

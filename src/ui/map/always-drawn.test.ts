@@ -156,6 +156,12 @@ describe('描画列に入っていない道筋の地物（形を別に解いて�
     expect(keys(missing.outlined)).toEqual([f('root')]);
   });
 
+  it('描かれている上位領域が表示条件で隠れていれば枠線だけにし、選んだ地物そのものは足さない（B332）', () => {
+    const missing = missingAlwaysDrawnDecisions(pathTo('leaf'), f('leaf'), areas, new Set([f('mid')]), areas, forest);
+    expect(keys(missing.filled)).toEqual([]);
+    expect(keys(missing.outlined)).toEqual([f('root')]);
+  });
+
   it('面情報でないもの（点情報・線情報）は足さない', () => {
     const missing = missingAlwaysDrawnDecisions(new Set([f('pt')]), f('pt'), new Set(), null, areas, forest);
     expect(missing.filled.size + missing.outlined.size).toBe(0);
