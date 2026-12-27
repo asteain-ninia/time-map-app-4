@@ -220,7 +220,8 @@ const TOOLS: Record<string, ToolCase> = {
     },
   },
   '辺からの頂点の追加': {
-    world: beside(leafTile('b', 15, 4, 2, 2)),
+    // 引き出した頂点は b の上を通らず、できる辺が b を覆う。頂点が b に当たると、その縁で止まる（FR-28・FR-89）。
+    world: beside(leafTile('b', 12, 1.5, 2, 2)),
     at: 1200,
     run: async (app) => {
       await select(app, 'a');
