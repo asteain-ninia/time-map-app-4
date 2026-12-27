@@ -5,7 +5,7 @@
     <!--
       Offline-only: restrict to local resources, no network.
       On a file: page, 'self' matches every file: URL, including file://other-pc/share.
-      The app loads no image files, so img-src leaves 'self' out.
+      The app embeds its own images as data: URLs, so img-src leaves 'self' out.
     -->
     <meta
       http-equiv="Content-Security-Policy"

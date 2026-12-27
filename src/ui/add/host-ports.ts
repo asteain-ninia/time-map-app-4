@@ -90,7 +90,7 @@ export type LoadPresetBaseMapImage = (doc: Document) => Promise<CanvasImageSourc
  * Default base-map decoder (S7): decode image bytes to an `ImageBitmap` via
  * `createImageBitmap(new Blob([bytes], { type }))`.
  *
- * CSP NOTE (task §3, CSP は緩めない): the renderer CSP is `img-src 'self' data:`, which
+ * CSP NOTE (task §3, CSP は緩めない): the renderer CSP is `img-src data:`, which
  * would REJECT a `blob:`-URL `<img>` for the project image. `createImageBitmap` on an
  * in-memory `Blob` performs NO resource fetch, so it is NOT governed by `img-src` at
  * all — the project map paints without adding `blob:` to the CSP. Resolves null on any
