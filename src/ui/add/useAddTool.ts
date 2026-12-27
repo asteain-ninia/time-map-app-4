@@ -1,24 +1,11 @@
-// U23 — the add-tool interaction hook (FR-76 / FR-77 / FR-78, 教訓 5.2 / 5.7 /
-// 5.11 / 5.15 / 5.22).
+// U23: 追加の道具の操作（FR-76 / FR-77 / FR-78）。
 //
-// UI layer: holds the TRANSIENT add state (the {@link AddSession} + the flow
-// phase) and drives the whole interaction — start → click vertices (with snap) →
-// complete shape → property form → save / cancel. It delegates ALL domain
-// decisions to the pure U23 domain core (session machine / shape validation /
-// snap priority / proposal assembly) and ALL persistence to the injected U13
-// adapter; it never mutates shared domain state (教訓 5.22 確定までの非破壊).
+// 作図の途中の状態（{@link AddSession} と段階）を持ち、始める → 点を打つ（吸着つき）→ 形を確定する → 属性を入れる → 保存か
+// やめる、を進める。判断はドメイン層の純粋関数に、保存は渡された U13 の口に任せ、確定するまで共有の状態を変えない（教訓 5.22）。
 //
-// 不変条件 (spec §目的):
-//   - 教訓 5.2 全経路で破棄: the session is discarded through the SINGLE
-//     `resetSession`契約 on every exit — cancel, save-commit, tool switch, mode
-//     switch — via the host-provided `onResetExternally` plumbing AND this hook's
-//     own resets. Re-start clears any残存 (start replaces the slot).
-//   - 教訓 5.7 完了トリガー: the line/face COMPLETE trigger and the property-form
-//     SAVE trigger are both wired to real logic here (`completeShape` / `save`).
-//   - 教訓 5.15 / 5.16: the anchor start is the host-supplied current TimePoint
-//     (complete value), never the system clock.
-//   - 教訓 5.11: after a commit the host re-resolves selection from the new
-//     feature id the proposal carries.
+// - 作図の途中の状態は、やめる・保存・道具やモードの切り替えのどれでも `resetSession` で捨てる（教訓 5.2）。
+// - 歴史の錨の始まりは、呼び出し側が渡す現在の TimePoint で、パソコンの時計は使わない（教訓 5.15 / 5.16）。
+// - 確定した後の選び直しは、提案が持つ新しい地物の id で、呼び出し側が行う（教訓 5.11）。
 
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { timePointKey } from '../../domain/anchor-id';
@@ -79,12 +66,7 @@ import { withReportHint } from '../strings';
 
 // --- The U13 adapter (the layer-crossing contract; 教訓 5.33) ----------------
 
-/**
- * Start the consistency process for the add proposal and return its result
- * (U13「プロセス開始」). Generic over the opaque domain state `S`; the host binds
- * this to U13's `startProcess(current, proposal, ports)` via a thin closure. This
- * hook depends only on this signature (spec §依存, fixed by both-side tests).
- */
+/** 追加の提案で整合性の処理を始め、結果を返す。呼び出し側が U13 の `startProcess(current, proposal, ports)` につなぐ。 */
 export type StartAddProcess<S> = (proposal: AddProposal) => ProcessResult<S>;
 export type StartAddProcessWithProgress<S> = (proposal: AddProposal, request: ProgressRequest<S>) => void;
 
@@ -121,41 +103,28 @@ export interface UseAddToolOptions<S> {
   readonly startProcessWithProgress?: StartAddProcessWithProgress<S>;
   readonly captureSaveGuard?: () => () => boolean;
   /**
-   * Called when U13 commits: the host swaps the new domain state in and
-   * re-resolves selection from `newFeatureId` (教訓 5.11). The hook does NOT touch
-   * the store directly — it reports the result so the single store-write path
-   * stays in the host.
+   * U13 が確定したときに呼ぶ。呼び出し側が新しい状態に入れ替え、`newFeatureId` で選び直す（教訓 5.11）。ストアへ書くのは
+   * 呼び出し側だけにする。
    */
   readonly onCommitted: (
     result: ProcessResult<S>,
     newFeatureId: FeatureId,
-    /**
-     * 確定したものの素性（増分 3）。いまは **既存の頂点をいくつ共有したか**だけで、
-     * 状態行の「直前の結果」に「既存の頂点 2 個を共有しました」と添えるために使う。
-     * 任意なので、受け取らない呼び出し側は今までどおり動く。
-     */
+    /** 既存の頂点をいくつ共有したか。状態行の「直前の結果」に「既存の頂点 2 個を共有しました」と添える。 */
     committed?: { readonly sharedVertexCount: number },
   ) => void;
   /** Called when U13 returns conflicts: the host opens the conflict-resolution flow. */
   readonly onConflicts?: ((result: ProcessResult<S>, proposal: AddProposal) => void) | undefined;
   /**
-   * Resolve the nearest existing-vertex proximity candidate for a raw click
-   * (FR-31; U10/U24-backed). Returns null when none is within snap distance. The
-   * hook never re-implements the distance test (spec §やらないこと).
-   *
-   * **吸着の ON/OFF・許容 px も供給元が持つ**（増分 3）。切ってあるときは供給元が null を
-   * 返す。ここで二重に判定しない（教訓 5.29 単一真実源）。**どの種類の地物の頂点を候補に
-   * するか**（描いている道具と同じ種類だけ）も供給元が決めるので、描いている道具を渡す。
+   * 押した位置の近くにある既存の頂点を返す（FR-31）。無いか、吸着を切っていれば null。吸着のオン・オフ、許容 px、どの種類の
+   * 地物を候補にするかは、渡す側が決め、ここでは判定しない（教訓 5.29）。
    */
   readonly resolveProximity?:
     | ((raw: WorldCoordinate, tool: AddToolKind) => AddProximityCandidate | null)
     | undefined;
   /**
-   * FR-29: その座標が内側か境界の上にある末端地物の全部（内側のものが先）。U10 の当たり判定が供給する。線・点には
-   * 排他が無いので、フックが道具の種類で先に振り分ける（教訓 5.25）。
-   *
-   * 真偽ではなく相手を返すのは、面の中に最初の下位領域を描く操作を許すためである。置いた頂点の全部に共通する
-   * 末端地物があるかで見分ける（`terminalAroundAll`）。名前も同じ 1 回の解決から返す（教訓 5.46）。
+   * FR-29: その座標が内側か境界の上にある末端地物の全部（内側のものが先）。線と点には排他が無いので、道具の種類で先に分ける
+   * （教訓 5.25）。真偽でなく相手を返すのは、面の中に最初の下位領域を描けるようにするためである。置いた頂点の全部に共通する
+   * 末端地物があるかで見分ける（`terminalAroundAll`）。名前も同じ結果から作る（教訓 5.46）。
    */
   readonly terminalsAt?: ((coordinate: WorldCoordinate) => readonly AddTerminalHit[]) | undefined;
   /**
@@ -170,43 +139,30 @@ export interface AddTerminalHit {
   readonly featureId: FeatureId;
   readonly name: string | null;
   /**
-   * 断り文に出す **その面の呼び方**（増分 3 の手直し B3）。上位領域と種別ラベルが引ければ
-   * 「デーレ共和国の州『ガロアミド州』」の形になる。引けなければ「『◯◯』」だけ。
-   * 名前がまったく引けなければ null。
+   * 断り文に出す、その面の呼び方。上位領域と種別ラベルが引ければ「デーレ共和国の州『ガロアミド州』」、引けなければ「『◯◯』」。
+   * 名前が無ければ null。
    */
   readonly where?: string | null;
   /**
-   * 内側ではなく **境界（線）の上**に載っているか（増分 3 の手直し B1）。
-   * 境界の上は FR-29 では断らない（隣どうしが角を共有するのは正しい使い方）が、
-   * 入れ子の見分けでは「その面の側」に数える。
+   * 境界の上に載っているか。FR-29 では断らない（隣どうしが角を共有するのは正しい）が、入れ子の見分けでは「その面の側」に
+   * 数える。
    */
   readonly onBoundary?: boolean;
 }
 
 /**
- * 近接候補（FR-31）に **既存の頂点 id** を足したもの（増分 3）。
- *
- * ドメインの {@link ProximityCandidate} は「吸着後の座標」と「持ち主の地物」しか持たない。
- * ところが共有頂点の実体は **同じ `VertexId` を 2 つの地物が参照していること**なので、
- * 新しい地物に同じ id を持たせるには「どの頂点か」が要る。`resolveSnap` は余分な項を
- * 見ないので、ドメイン側（`domain/add/snap.ts`）には手を入れずに済む。
+ * 近接候補（FR-31）に、既存の頂点の id を足したもの。共有頂点は、2 つの地物が同じ `VertexId` を引くことなので、新しい地物に
+ * 同じ id を持たせるために要る。
  */
 export interface AddProximityCandidate extends ProximityCandidate {
   readonly vertexId: VertexId;
   /**
-   * 吸着先の頂点の **保存されている座標**（＝その頂点の「体」）。
+   * 吸着先の頂点の、保存されている座標。`coordinate` は、押した位置と同じ周回へ寄せた値なので、地図を日付変更線の向こうへ
+   * 動かして描いていると、360 度違う。
    *
-   * `coordinate`（{@link ProximityCandidate} 側）は **押した位置と同じ周回**へ寄せた値で、
-   * 下書きの連続経度の枠に合わせてある。地図を日付変更線の向こうへパンして描いていると、
-   * この 2 つは 360 度ちょうど食い違う。
-   *
-   * **どちらも要る**:
-   *  - 下書きには `coordinate`（周回を合わせた値）を入れる。入れないと、下書きの点が押した所から
-   *    1 周離れた所に置かれる。
-   *  - 保存する体には `bodyCoordinate`（元の値）を使う。共有頂点は 2 つの地物が同じ id を
-   *    指すことなので、**体が食い違ってはいけない**（読み込みの整合チェックが咎める）。
-   *    読み込み側はリングごとに ±360 度ずらして連続へ戻すので、体が元の周回のままでも
-   *    形は正しく復元される（技術方針 §6.1 / §6.8）。
+   *  - 作図には `coordinate` を使う。使わないと、点が 1 周離れた所に置かれる。
+   *  - 保存には `bodyCoordinate` を使う。同じ id の体が、2 つの地物で食い違ってはいけない。読み込みは、リングごとに連続した
+   *    経度へ戻すので、形は正しく復元される（技術方針 §6.1 / §6.8）。
    */
   readonly bodyCoordinate: WorldCoordinate;
 }
@@ -267,10 +223,8 @@ export interface UseAddToolActions {
   /** Start a fresh add session for `tool` (spec §セッション開始). */
   start(tool: AddToolKind): void;
   /**
-   * Place a vertex at a raw click (snap is applied here; FR-78 / FR-31).
-   * `suppressSnap` が真なら **既存の頂点への吸着を一時的に切る**（設計書 §I.2:
-   * `Ctrl` を押している間。増分 3 の手直し C6）。グリッドへの吸着は切らない
-   * ―― 切っているのは「他の地物に吸い寄せられること」だけである。
+   * 押した位置に頂点を置く（吸着はここで当てる。FR-78 / FR-31）。`suppressSnap` が真なら（`Ctrl` を押している間。設計書 §I.2）、
+   * 既存の頂点への吸着だけを切る。グリッドへの吸着は切らない。
    *
    * `reachDeg` は、世界を一周した輪の最初の点へ戻ったとみなす近さ（度）。その中では、点を足さずに輪を閉じる。
    * `poleReach` は、面の点を極と読む、地図の端からの近さ（度）。
@@ -283,15 +237,13 @@ export interface UseAddToolActions {
   /** 一周の輪郭か、北極から南極まで届く面の土地を、反対側にする。 */
   flipLandSide(): void;
   /**
-   * 吸着の予告だけを消す（カーソルの位置はそのまま）。**吸着の設定を変えた瞬間**に呼ぶ:
-   * 設定を切ったのに琥珀の輪が残り続けると「切ったのに効いている」と読める（そのときは
-   * カーソルがポップオーバーの上にあるので、次の移動まで消えない）。教訓 5.5。
+   * 吸着の予告だけを消す。吸着の設定を変えたときに呼ぶ。そのときカーソルは設定の板の上にあるので、消さないと、切ったのに予告の
+   * 輪が残る（教訓 5.5）。
    */
   clearPreviewSnap(): void;
   /**
-   * **ポインタが地図を出たら、カーソルを追う仮の頂点と辺を消す**（B338。所有者の答え 2026-12-11 の問 23）。
-   * 吸着の予告とカーソルの位置についての案内も一緒に捨てる。置いた頂点は残す。地図へ戻れば、次の
-   * {@link preview} がまた出す。
+   * ポインタが地図を出たら、カーソルを追う仮の頂点と辺、吸着の予告、カーソルの位置の案内を消す（B338。所有者の答え）。置いた
+   * 頂点は残す。地図へ戻れば、次の {@link preview} がまた出す。
    */
   clearPreview(): void;
   /** Undo the last placed vertex; at 0 vertices this cancels the add (FR-78). */
@@ -317,9 +269,8 @@ export interface UseAddToolActions {
   /** Run the reset契約 on an external tool/mode switch (教訓 5.2 (d)/(e)). */
   resetForSwitch(): void;
   /**
-   * **保存が重なりで止まった・断られた局面から、点を打つ局面へ戻る**（B491。所有者の裁定 2026-12-23）。
-   * 置いた頂点はそのまま残り、点を足す・最後の点を戻す・確定し直すができる。保存に渡した名前・種別・
-   * 上位領域は {@link UseAddToolState.carriedFields} へ持ち越す。ほかの局面では何もしない。
+   * 保存が重なりで止まったか断られたときに、点を打つ段階へ戻る（B491。所有者の裁定）。置いた頂点は残る。保存に渡した名前・
+   * 種別・上位領域は {@link UseAddToolState.carriedFields} へ持ち越す。ほかの段階では何もしない。
    */
   resumeDrawing(): void;
 }
@@ -360,13 +311,9 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
   const timeRef = useRef(currentTime);
   timeRef.current = currentTime;
   /**
-   * いま出ている文が **カーソルを動かしても消してはいけない**ものか（増分 3）。
-   *
-   * 出る文には 2 種類ある。①**押した場所についての案内**（「ここは〈バアカ〉の内側です」
-   * 「その頂点はもう使っています」）は、カーソルが動けば古くなるので消す ―― 残すと
-   * 「次の一手」欄を占領し続け、吸着の予告が出なくなる。②**確定を断った理由**
-   * （頂点が足りない・自己交差・世界を半周以上）は、次にどうするかを決めるための文なので
-   * **無関係な操作で消さない**（K-7 / 教訓 5.12）。
+   * 出ている文を、カーソルを動かしても残すか。押した場所の案内（「ここは〈バアカ〉の内側です」など）は、カーソルが動けば古く
+   * なるので消す。残すと、吸着の予告が出なくなる。確定を断った理由（頂点が足りない・自己交差・世界を半周以上）は、次にどうするか
+   * を決めるための文なので残す（K-7 / 教訓 5.12）。
    */
   const [messageSticky, setMessageSticky] = useState(false);
   // カーソルの位置について最後に出した文が、断りでなく入れ子の案内か（{@link preview}）。
@@ -407,10 +354,8 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       // (教訓 5.2 (a)). Carry the current grid-snap preference forward.
       const prevGridSnap = session?.gridSnap ?? false;
       const fresh = startSession(tool, prevGridSnap);
-      // **写しも同じ入力の中で更新する**（増分 3 の手直し D3）。保存のあとは待機に戻り、
-      // 最初の地図クリックで作図を始めるので、1 回の pointerdown の中で `start` →
-      // `placeAt` と続けて呼ぶ。React の state はこの入力が終わるまで反映されないので、
-      // 写しを先に更新しておかないと最初の 1 点が黙って落ちる（教訓 5.7 の型の欠陥）。
+      // 写しも、同じ入力の中で更新する。待機中の最初のクリックは、1 回の pointerdown の中で `start` と `placeAt` を続けて呼ぶ。
+      // React の state はこの入力が終わるまで変わらないので、写しを先に更新しないと、最初の 1 点が落ちる（教訓 5.7）。
       sessionRef.current = fresh;
       draftRef.current = null;
       phaseRef.current = ADD_PHASE.Drawing;
@@ -505,12 +450,12 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       const { point, proximity, nestingIn, refusal } = resolvePlacement(current, raw, suppressSnap, poleReach);
       const previewSnap: PreviewSnap | null = proximity === null
         ? null : { coordinate: proximity.coordinate, sharedCandidateId: proximity.featureId };
-      // 拒否は通常の吸着予告に優先。許可された共有頂点では従来どおり吸着予告、
+      // 拒否は通常の吸着予告に優先。許可された共有頂点では吸着予告、
       // それ以外の許可された内側では入れ子の予告を使う。
       const hoverNotice = refusal ?? (proximity === null && nestingIn !== undefined ? hoverName(nestingIn, true) : null);
       setMessage((currentMessage) => (messageSticky ? currentMessage : hoverNotice));
       setHoverIsGuide(refusal === null);
-      // 琥珀の輪と生のカーソル位置は別の表示（従来の表示契約）。
+      // 琥珀の輪と生のカーソル位置は別の表示である。
       setSession((s) => (s === null ? s : updatePreview(s, point, previewSnap)));
     },
     [resolvePlacement, messageSticky],
@@ -615,10 +560,8 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       if (current === null || confirmedDraft === null || saveRun.current !== null) return;
       if (startProcessWithProgress !== undefined && (sessionRef.current !== current ||
         draftRef.current !== confirmedDraft || phaseRef.current !== ADD_PHASE.PropertyForm)) return;
-      // **保存の直前に包含を確かめ直すことはしない**（GPT #3 への答え）。集約地物の実領域は
-      // 子の和なので、**親自身の形の外に子が居てよい**（V8「新しい上位領域を作る」はその形で
-      // ある）。含んでいることは上位領域である条件ではないので、ここで断ると正しい手順を
-      // 塞ぐ。含む面が 1 つに決まるときに既定にする（`AddToolController`）だけにとどめた。
+      // 保存の直前に、上位領域が形を含むかは確かめない。集約地物の実領域は下位領域の和なので、上位領域自身の形の外に下位領域が
+      // あってよい（V8「新しい上位領域を作る」）。ここで断ると、正しい手順をふさぐ。
       const proposal = assembleAddProposal({
         draft: vertexBodyOf === undefined ? confirmedDraft : withLiveShares(confirmedDraft, vertexBodyOf),
         properties,
@@ -765,23 +708,16 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
 // --- helpers ----------------------------------------------------------------
 
 /**
- * その道具が **共有頂点を作ってよいか**（増分 3 の手直し 2 回目 / 司令塔の決定 3）。
- *
- * 点情報はどの地物とも頂点を共有しない（FR-30。共有頂点を作れるのは面情報どうしと線情報どうし
- * だけ）。都市（点情報）が国境の角と繋がって一緒に動くのは意味が通らない。吸着の候補を
- * 「描いている道具と同じ種類の頂点だけ」に絞るのは供給元 `ui/add/snap-ports.ts` で、ここは
- * 点の道具のときに供給元へ問い合わせもしない（カーソルが動くたびの当たり判定を回さない）。
+ * その道具が共有頂点を作ってよいか。点情報は、どの地物とも頂点を共有しない（FR-30）。候補を同じ種類の頂点に絞るのは
+ * `ui/add/snap-ports.ts` で、ここは、点の道具のときに当たり判定を呼ばないために使う。
  */
 function toolCanShare(tool: AddToolKind): boolean {
   return tool !== ADD_TOOL_KIND.Point;
 }
 
 /**
- * 面・線の作図で同じ共有頂点を再び使うことを断る判定。押す前の予告と
- * 置くときの両方から使う。吸着していない点の形の妥当性は別の検査が見る。
- *
- * 線だけは2点以上を置いた後に始点へ戻って閉じられる。途中の頂点への
- * 出戻りや、始点を1点だけ置いてもう一度押す操作は許さない（増分3 D6）。
+ * 面・線の作図で、同じ共有頂点をもう一度使うのを断るか。押す前の予告と、置くときの両方で使う。線だけは、2 点以上を置いた後に
+ * 始点へ戻って閉じられる。吸着していない点の形は、別の検査が見る。
  */
 function blocksSharedVertexReuse(session: AddSession, vertexId: VertexId | null): boolean {
   if (vertexId === null || !session.vertices.some((v) => v.sharedVertexId === vertexId)) {
@@ -797,9 +733,8 @@ function rejectionToMessage(rejection: ShapeRejection): string {
 }
 
 /**
- * カーソルが面の内側に乗っているときの予告（増分 3 の手直し B3）。入れ子になるなら
- * 「このまま全部内側に打つと〜の中の領域になります」、そうでなければ**押したら断られる**
- * ことを先に言う。文言は押したあとの断り文と同じ 1 か所から作る（食い違わせない）。
+ * カーソルが面の内側にあるときの予告。入れ子になるなら「このまま全部内側に打つと〜の中の領域になります」、ならなければ、押すと
+ * 断られることを先に言う。文は、押した後の断り文と同じ所から作る。
  */
 function hoverName(hit: AddTerminalHit, nesting: boolean): string {
   const where = hit.where ?? (hit.name === null || hit.name === '' ? null : ADD_TEXT.quotedName(hit.name));

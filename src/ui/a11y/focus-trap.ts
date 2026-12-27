@@ -1,23 +1,11 @@
-// UI layer (a11y): the ONE shared modal keyboard-a11y helper (第5次バグハント
-// MEDIUM / a11y). Modals across the app (設定 / 競合解決 / 未保存警告 / 修復 /
-// 継承先 / 結合オプション / ヘルプ群) all need the SAME two behaviours:
-//   - Esc closes the dialog (its safe-default exit path, 教訓 5.2);
-//   - Tab / Shift+Tab cycle focus among the dialog's focusable elements and WRAP
-//     at the ends so focus never escapes to the背面 (WAI-ARIA modal contract).
-// Before this module each dialog inlined its own copy of that Tab-wrap loop
-// (SettingsDialog / ConflictResolutionModal), which drifted (some had no trap at
-// all). This is the single真実源 (教訓 5.13): every modal calls `useModalKeydown`
-// with its own root ref + close callback and gets identical behaviour.
+// UI 層（a11y）: モーダルなダイアログのキーボード操作。全部のダイアログが `useModalKeydown` を使う（教訓 5.13）。
+//   - Esc で閉じる（教訓 5.2）。
+//   - Tab と Shift+Tab は端で折り返し、フォーカスを背面へ出さない（WAI-ARIA のモーダルの決まり）。
 
 import { useCallback, useEffect, useLayoutEffect, useRef, type KeyboardEvent, type RefObject } from 'react';
 import { isImeComposingKey } from '../ime-composition';
 
-/**
- * The focusable-element selector used to gather a dialog's Tab stops. Matches the
- * selector the dialogs used inline before this extraction (buttons / links /
- * inputs / selects / textareas / anything with a non-negative tabindex), skipping
- * disabled controls and `tabindex="-1"` (the dialog root itself).
- */
+/** ダイアログの中で Tab が止まる部品のセレクタ。無効な部品と `tabindex="-1"`（ダイアログの根）は除く。 */
 const FOCUSABLE_SELECTOR =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
@@ -38,9 +26,8 @@ function radioGroupOf(el: HTMLElement, focusables: readonly HTMLElement[]): read
 /**
  * 端の部品で押した Tab・Shift+Tab を、`root` の反対の端へ回す。途中の部品ではブラウザに任せる。
  *
- * 選択肢の組は、ブラウザの Tab では組ごとに 1 か所しか止まらない。組が端にあるときは、組のどれに
- * フォーカスがあっても端として扱う（文書の並びの先頭・末尾とだけ比べると、2 番目を選んでいる組からの
- * Shift+Tab が後ろの画面へ出る。B880）。
+ * 選択肢の組は、ブラウザの Tab では組ごとに 1 か所しか止まらない。組が端にあるときは、どれにフォーカスがあっても端として
+ * 扱う。先頭と末尾の部品だけを端とみなすと、2 番目を選んでいる組からの Shift+Tab が背面へ出る（B880）。
  */
 export function wrapTabInside(e: KeyboardEvent<HTMLElement>, root: HTMLElement, excludeHidden = false): void {
   if (e.key !== 'Tab') return;
@@ -55,10 +42,8 @@ export function wrapTabInside(e: KeyboardEvent<HTMLElement>, root: HTMLElement, 
   const checkedOf = (group: readonly HTMLElement[]): HTMLElement | undefined =>
     group.find((el) => el instanceof HTMLInputElement && el.checked);
   const active = document.activeElement as HTMLElement;
-  // On mount the ROOT (tabIndex=-1) holds focus, so it is NOT in `focusables`.
-  // Without this branch the first key being Shift+Tab (or Tab) would fall through
-  // to the browser default and escape to the背面. When focus is the root, pull it
-  // into the ring: Tab→first, Shift+Tab→last (bughunt review #4).
+  // 開いた直後は、根（tabIndex=-1）にフォーカスがある。根は Tab が止まる部品に入らないので、ここで Tab は先頭へ、
+  // Shift+Tab は末尾へ入れる。無いと、最初の Tab で背面へ出る。
   if (active !== root && !(e.shiftKey ? first : last).includes(active)) return;
   e.preventDefault();
   if (e.shiftKey) (checkedOf(last) ?? last[last.length - 1]!).focus();
@@ -66,26 +51,8 @@ export function wrapTabInside(e: KeyboardEvent<HTMLElement>, root: HTMLElement, 
 }
 
 /**
- * Build the `onKeyDown` handler a modal dialog root needs: Esc calls `onClose`,
- * and Tab / Shift+Tab wrap focus inside `rootRef` so it cannot leave the dialog.
- *
- * The dialog root should carry `tabIndex={-1}` + `ref={rootRef}` and be focused on
- * mount (so the first Tab starts inside). This handler is the SINGLE source of the
- * trap logic (教訓 5.13) — do not re-inline it in a dialog.
- */
-/**
- * 板が開いた時に焦点を持っていた部品を覚え、板が閉じたら（根が外れたら）そこへ焦点を戻す
- * （バグ狩り 2026-11-08 の 3 回目 1-8）。閉じたあとブラウザは焦点を `body` へ落とし、キーボードの
- * 利用者は Tab を先頭からやり直すことになっていた。
- *
- * 戻すのは「閉じたあとの焦点が `body`（どこにも無い）」のときだけ。板の操作が意図して別の部品へ
- * 焦点を移していたら奪わない。開いた所が消えている・押せないときや、地図の上の操作で開いたとき（焦点はどこにも
- * 無い）は、焦点は `body` のまま、次の Tab の起点だけを置く（{@link placeTabStart}。B477）。
- * `useModalKeydown` の中で行うので、これを使う全部の板が同じ動きになる（教訓 5.13）。
- */
-/**
- * 板が「跳ぶ欄」のコマンドで開くと、板が開く更新で跳ぶ欄の入力は同時に消え、板が焦点の持ち主を
- * 見る時点では `body` しか無い。跳ぶ欄が開く前に焦点を持っていた部品を、ここへ一時的に預ける。
+ * 「跳ぶ欄」のコマンドで板が開くと、跳ぶ欄の入力も同時に消え、板から見た焦点は `body` になっている。跳ぶ欄が開く前に焦点を
+ * 持っていた部品を、ここに預ける。
  */
 let returnHint: { readonly el: HTMLElement; readonly at: number } | null = null;
 function publishReturnHint(el: HTMLElement | null): void {
@@ -138,6 +105,14 @@ function placeTabStart(openerChain: readonly HTMLElement[]): void {
   }
 }
 
+/**
+ * 板が開いたときに焦点を持っていた部品を覚え、板が閉じたらそこへ戻す。戻さないと、ブラウザは焦点を `body` へ落とし、キー
+ * ボードの利用者は Tab を先頭からやり直すことになる。
+ *
+ * 戻すのは、閉じた後の焦点が `body` のときだけ。板の操作が別の部品へ焦点を移していたら奪わない。開いた所が消えているか
+ * 押せないとき、地図の上の操作で開いたときは、焦点は `body` のまま、次の Tab の起点だけを置く（{@link placeTabStart}。B477）。
+ * `useModalKeydown` の中で行うので、全部の板が同じ動きになる（教訓 5.13）。
+ */
 function useRestoreFocus(
   isOpen: () => boolean,
   rootOf: () => HTMLElement | null,
@@ -216,21 +191,13 @@ export function useModalKeydown(
   );
   return useCallback(
     (e: KeyboardEvent<HTMLElement>) => {
-      // 日本語変換の最中の打鍵（変換を取り消す Esc・確定する Enter）は板のものではない
-      // （板の中の名前の欄。バグ狩り 2026-11-08 の 1-2。判定は ime-composition の 1 本）。
+      // 日本語変換の最中の打鍵（変換を取り消す Esc・確定する Enter）は、板のものではない（`ime-composition`）。
       if (isImeComposingKey(e, false)) return;
       if (e.key === 'Escape') {
         e.preventDefault();
-        // **Escape はこの板のものである**（2026-09-07、増分 7。教訓 5.70 / 5.75）。
-        //
-        // 外へ漏らすと、**同じ 1 回の打鍵で板が閉じ、そのうえ背後の階段も 1 段下りる**。
-        // 増分 7 の 3 択の板で実際に起きた ―― 板を閉じたのと同時に道具の Escape の
-        // 階段が走り、掴んでいた対象まで外れた（板を閉じただけのはずが 2 段動く）。
-        //
-        // React の合成イベントの `stopPropagation` は native の伝播も止めるので、
-        // 根の外（`window` / `document` に張った大域の関門）へは届かなくなる。
-        // 板が開いているあいだ打鍵を持つのは板だけ、という規約を **共有の 1 本**で
-        // 守る（板ごとに書くと、次に板を足した人が必ず 1 つ落とす）。
+        // Escape はこの板のものである（教訓 5.70 / 5.75）。外へ伝わると、同じ 1 回の打鍵で、背後の道具まで 1 段やめてしまう。
+        // React の `stopPropagation` は native の伝播も止めるので、`window` や `document` の受け手には届かない。板ごとに
+        // 書くと漏れるので、ここだけで止める。
         e.stopPropagation();
         // 押しっぱなしの繰り返しは答えにしない。板を開いた打鍵（選択を外す Esc など）が
         // 押されたまま届くと、開いた板をそのまま閉じてしまう。
@@ -244,29 +211,18 @@ export function useModalKeydown(
 }
 
 /**
- * 板の中で押したボタンが消えても、焦点を板の外（`body`）へ落とさない（バグ狩り 2026-11-08
- * の 2 回目 1-2）。
+ * 板の中で押したボタンが消えても、焦点を板の外（`body`）へ落とさない。
  *
- * 板の中の部品が押されて消える（使い方の［閉じる］、［使い方を表示］、断られた後の
- * ［選び直す］）と、ブラウザは焦点を `body` へ落とす。Esc は板の根の `onKeyDown`
- * （`useModalKeydown`）が受けるので、根の外に焦点があると打鍵が届かず、Esc で板を
- * やめられなくなる。描き直しのたびに「焦点が板の中か」を見て、外なら根へ戻す。計算の間だけ押せなくなる
- * ［適用］のように、フォーカスのある部品が押せなくなったときも同じ（{@link isFocusLost}）。
+ * 押した部品が消えるか、押せなくなる（{@link isFocusLost}）と、ブラウザは焦点を `body` へ落とす。Esc は板の根の `onKeyDown` が
+ * 受けるので、そのままでは Esc で板を閉じられない。描き直しのたびに調べ、板の外なら根（`tabIndex={-1}`）へ戻す。中の別の
+ * 部品へは移さない。
  *
- * 根（`tabIndex={-1}`）へ戻すだけで、中の別の部品へは移さない（`useModalKeydown` が、
- * 根に焦点があるときの最初の Tab を輪の先頭へ引き込む）。
+ * 上に出ている別のモーダル（`aria-modal="true"`）に焦点があるときは、引き戻さない。引き戻すと、終了や入れ替えの確認のボタンへ
+ * キーボードで届かなくなる。上の確認が閉じれば、焦点は自分の板へ返る。
  *
- * ただし、**上に出ている別の確認に焦点がある間は引き戻さない**。重なりの画面が
- * 開いている間に終了・入れ替えの確認が出ると、確認は自分の根へ焦点を入れるのに、
- * 重なりの画面の描き直しが焦点を引き戻して、確認のボタンへ鍵盤で届かなくなっていた。
- * 焦点が別のモーダル（`aria-modal="true"`）の中にあるのは「落ちた」のではなく
- * 「上の確認が持っている」ので、そのままにする。上の確認が閉じれば、焦点の戻し
- * （`useRestoreFocus`）か、この引き戻しで自分の板へ返る。
- *
- * **焦点がどこにも無いときは、一拍置いて見直してから戻す**。部品から部品へ焦点が移る途中も、`document.activeElement`
- * は `body` になる。文字を入力した欄から次の欄を押すと、その途中に `change` の知らせで画面が描き直されるので、
- * すぐ根へ入れると、次の欄へ入るはずの焦点が打ち消される。`change` は `focusout` より早く届くので、
- * `focusout` の行き先を見て途中かどうかを見分けることはできない。
+ * 焦点がどこにも無いときは、少し待って、もう一度調べてから戻す。部品から部品へ移る途中も `document.activeElement` は `body` に
+ * なり、その途中に `change` で描き直されることがある。すぐ戻すと、次の欄へ入るはずの焦点が打ち消される。`change` は
+ * `focusout` より早く届くので、`focusout` の行き先では見分けられない。
  */
 export function useKeepFocusInModal(rootRef: RefObject<HTMLElement>): void {
   const shownRootRef = useRef<HTMLElement | null>(null);
