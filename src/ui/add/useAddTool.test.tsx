@@ -391,6 +391,14 @@ describe('useAddTool — 吸着と FR-29 の断り（増分 3 / C1）', () => {
     });
   });
 
+  it('極の頂点に吸着するときは、仮の線を極まで引く', () => {
+    const resolveProximity = vi.fn(() => ({ coordinate: C(50, 90), bodyCoordinate: C(50, 90), featureId: neighbour, vertexId: neighbourVertex }));
+    const { result } = renderHook(() => useAddTool(withPorts({ resolveProximity })));
+    act(() => result.current.start(ADD_TOOL_KIND.Face));
+    act(() => result.current.preview(C(50, 88)));
+    expect(result.current.session?.preview).toEqual(C(50, 90));
+  });
+
   it('仮の線は、グリッドに吸着した後の位置へ引き、そこに点を置く（B665）', () => {
     const { result } = renderHook(() => useAddTool(withPorts({ gridSpacing: 10 })));
     act(() => result.current.start(ADD_TOOL_KIND.Face));

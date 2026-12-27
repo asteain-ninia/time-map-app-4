@@ -136,6 +136,19 @@ describe('地図の左右の端まで描いた面（B665）', () => {
     expectSound(app);
   });
 
+  it('最初の点を、吸着を切って隣の頂点の場所に置いても、右の端の角がその頂点を共有する', async () => {
+    const app = await open([face('N', box(170, -60, -180, -40))]);
+    await app.click('tool-add.area');
+    await tapWithoutSnap(app, TO_POLE[0]!);
+    for (const [lon, lat] of TO_POLE.slice(1)) await app.tap('add-input-layer', lon, lat);
+    await app.key('Enter', { code: 'Enter' });
+    act(() => { fireEvent.change(screen.getByTestId('add-name'), { target: { value: '国 A' } }); });
+    await app.click('add-save');
+    expect(ringsOf(app)).toEqual(['territory south: -180,-60 -90,-70 0,-58 90,-68']);
+    expect(leafNamed(app, '国 A').shape.rings[0]!.vertexIds.map(String)).toContain('v-180/-60');
+    expectSound(app);
+  });
+
   it('両側の国と境を共有する帯は、右の端と左の端が同じ頂点に吸着しても、全部を共有した一周の輪郭になる', async () => {
     const line = (lat: number): LonLat[] => [-180, -90, 0, 90].map((lon) => [lon, lat]);
     const app = await open([

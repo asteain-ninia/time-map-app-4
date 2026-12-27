@@ -204,6 +204,18 @@ describe('地図の左右の端まで描いた穴・飛び地（B665）', () => 
     await app.flush();
   }
 
+  it('最初の点を、吸着を切って隣の頂点の場所に置いても、右の端の角がその頂点を共有する', async () => {
+    const app = await open([cap(), face('N', box(170, -70, -180, -50))]);
+    await app.click('tool-edit.ring');
+    await app.tap('ring-edit-input-layer', 10, 40);
+    const points = band(-50, -30);
+    await tapWithoutSnap(app, points[0]!);
+    for (const [lon, lat] of points.slice(1)) await app.tap('ring-edit-input-layer', lon, lat);
+    await app.click('ring-edit-confirm');
+    expect(ringsOf(app).flatMap((r) => r.vertexIds.map(String))).toContain('v-180/-50');
+    expectSound(app);
+  });
+
   it('両側の国と境を共有する帯の形の飛び地は、右の端と左の端が同じ頂点に吸着しても、全部を共有する', async () => {
     const line = (lat: number): LonLat[] => [-180, -90, 0, 90].map((lon) => [lon, lat]);
     const app = await open([

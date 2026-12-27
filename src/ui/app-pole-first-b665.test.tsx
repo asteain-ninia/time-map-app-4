@@ -132,4 +132,32 @@ describe('極を先に通る順で描いた、左右の端まで届く形（B665
     expect(app.has('add-name')).toBe(false);
     expect(root(app)).toBe(before);
   });
+
+  it.each([
+    ['飛び地', [face('A', box(0, 5, 10, 10)), face('N', NEIGHBOUR)], [3, 7]],
+    ['穴', [face('A', { at: [], side: N }, [NEIGHBOUR]), face('N', NEIGHBOUR)], [3, 2]],
+  ] as [string, Face[], LonLat][])('極を通って同じ頂点へ戻るだけの形は、%sでも確定しない', async (kind, faces, target) => {
+    const app = await open(faces);
+    const before = root(app);
+    await app.click('tool-edit.ring');
+    const points: LonLat[] = kind === '穴'
+      ? [[-150, -65], [-180, -60], [0, -90], [-160, -70], [180, -60]]
+      : [[-180, -60], [0, -90], [-160, -70], [180, -60]];
+    for (const [lon, lat] of [target, ...points]) await app.tap('ring-edit-input-layer', lon, lat);
+    expect(app.text('ring-edit-vertex-count')).toBe(String(points.length));
+    await app.click('ring-edit-confirm');
+    expect(app.text('ring-edit-message')).not.toBe('');
+    expect(root(app)).toBe(before);
+  });
+
+  it('極を通って同じ頂点へ戻るだけの形は、穴あけの範囲でも確定しない', async () => {
+    const app = await open([face('A', { at: [], side: N }, [NEIGHBOUR]), face('N', NEIGHBOUR)]);
+    const before = root(app);
+    await app.click('tool-edit.drill');
+    for (const [lon, lat] of [[3, 2], [-180, -60], [0, -90], [-160, -70], [180, -60]] as LonLat[]) await app.tap('drill-input-layer', lon, lat);
+    await app.click('drill-confirm');
+    if (app.has('add-name')) await save(app);
+    expect(app.text('drill-message')).not.toBe('');
+    expect(root(app)).toBe(before);
+  });
 });

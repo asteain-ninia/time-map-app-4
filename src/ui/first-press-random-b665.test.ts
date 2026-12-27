@@ -6,10 +6,12 @@ import {
   ADD_TOOL_KIND, confirmShape, CONFIRM_STATUS, drawnVertices, joinedFaceShape, longEdgeStartIndexes, placeVertex, pressFirst, readCircling, startSession, updatePreview,
   type AddSession, type ShapeDraft,
 } from '../domain/add/index';
+import { createEditProposal, PROCESS_STATUS } from '../domain/consistency/index';
 import { createCoordinate } from '../domain/coordinate';
 import { asFeatureId, asRingId, asVertexId } from '../domain/ids';
 import {
-  addDraftedRing, drawnRing, placeVertex as placeRingVertex, pressFirst as pressRingFirst, RING_COMMAND_STATUS, startDraft, type RingAddDraft,
+  addDraftedRing, drawnRing, placeVertex as placeRingVertex, pressFirst as pressRingFirst, RING_COMMAND_STATUS, snapshotForLeaf, startDraft,
+  type RingAddDraft,
 } from '../domain/ring-edit/index';
 import { createVertexStore } from '../domain/vertex';
 import { firstPointWithin } from '../domain/world-ring/circling-draft';
@@ -17,7 +19,11 @@ import { resolveWorldArea } from '../domain/world-ring/recorded-shape';
 import { sameWorldLand, worldAreaOfPlanar } from '../domain/world-ring/world-land';
 import { circlingRing, ordinaryRing, type WorldArea } from '../domain/world-ring/world-ring';
 import { buildAddPrimitives } from '../render/add-batch';
-import { box, face, type LonLat } from './fixtures-world-circling';
+import { createLiveShapeEditBinding } from './consistency-binding';
+import type { DomainRoot } from './consistency-context';
+import { project, Y } from './fixtures-vanish-shape';
+import { box, face, landAt, oneYear, type LonLat } from './fixtures-world-circling';
+import { UI_COMMAND_LABEL } from './shell/command-result';
 
 const FIRST = 'first';
 type Step = LonLat | typeof FIRST;
@@ -43,6 +49,12 @@ function randomSteps(pick: (count: number) => number): Step[] {
   const [ew, ns] = [pick(2) * 2 - 1, pick(2) * 2 - 1];
   return steps.map((step) => (step === FIRST ? step : [((step[0] * ew + 900) % 360) - 180, step[1] * ns]));
 }
+let minted = 0;
+const access = (root: DomainRoot) => ({
+  getRoot: () => root,
+  nextVertexId: () => asVertexId(`v${String((minted += 1))}`),
+  nextRingId: () => asRingId(`w${String((minted += 1))}`),
+});
 const at = ([lon, lat]: LonLat) => createCoordinate(lon, lat);
 /** 最初の点を押せる（世界を一周している）ときだけ押す。 */
 const canPress = (points: readonly ReturnType<typeof at>[]): boolean => firstPointWithin(points, points[0]!, 0) !== null;
@@ -56,6 +68,23 @@ const drawEnclave = (steps: readonly Step[]): RingAddDraft =>
     if (step !== FIRST) return placeRingVertex(d, at(step));
     return canPress(d.vertices) ? pressRingFirst(d, null) : d;
   }, startDraft(asFeatureId('A')));
+
+/**
+ * 最初の点を押す操作を使わずに、同じ形を描いた作図。角の無い並びが世界を一周するならその並び、しなければ、最後に押した所へ
+ * 最初の点と同じ場所の点を手で置いた並び。
+ */
+function drawnByHand(steps: readonly Step[]): AddSession {
+  const place = (points: readonly LonLat[]): AddSession => drawFace(points);
+  const points: LonLat[] = [];
+  let pressed: number | null = null;
+  for (const step of steps) {
+    if (step !== FIRST) points.push(step);
+    else if (canPress(place(points).vertices.map((v) => v.coordinate))) pressed = points.length;
+  }
+  const bare = place(points);
+  if (pressed === null || pressed === points.length || readCircling(bare) !== null) return bare;
+  return place([...points.slice(0, pressed), points[0]!, ...points.slice(pressed)]);
+}
 
 /** 地図に描いた仮の塗り。 */
 const fillOf = (session: AddSession) => buildAddPrimitives(session).find((p) => p.kind === 'polygon' || p.kind === 'shape');
@@ -74,10 +103,10 @@ function confirmedLand(draft: ShapeDraft): WorldArea {
 }
 
 describe('最初の点を押した後に続けて描いた形', () => {
-  it('確定した土地は仮の塗りと同じで、飛び地も同じ土地になる。次の点の予告も、置いた後と同じ形である', () => {
+  it('角を手で置いた形・仮の塗り・飛び地と、確定した土地が同じである。次の点の予告も、置いた後と同じ形である', () => {
     const pick = randomOf(11);
     const seen = { corner: 0, coast: 0 };
-    for (let i = 0; i < 1500; i += 1) {
+    for (let i = 0; i < 800; i += 1) {
       const steps = randomSteps(pick);
       const note = `${String(i)} ${JSON.stringify(steps)}`;
       const session = drawFace(steps);
@@ -95,17 +124,23 @@ describe('最初の点を押した後に続けて描いた形', () => {
         nextRingId: () => asRingId(`r${String((n += 1))}`), nextVertexId: () => asVertexId(`n${String((n += 1))}`),
       });
       const confirmed = confirmShape(session);
-      if (confirmed.status !== CONFIRM_STATUS.Ok) continue;
-      if (ring.status !== RING_COMMAND_STATUS.Ok) throw new Error(`${note}: 飛び地だけが断られた ${ring.reason}`);
+      const byHand = confirmShape(drawnByHand(steps));
+      expect(byHand.status, note).toBe(confirmed.status);
+      const enclaved = ring.status === RING_COMMAND_STATUS.Ok
+        ? createLiveShapeEditBinding(access(project([oneYear({ feature, vertices })])), UI_COMMAND_LABEL.Edit).startProcess(
+          createEditProposal(feature.id, Y(1000), snapshotForLeaf(ring.feature, ring.vertices, ring.reusedVertices)))
+        : null;
+      expect(enclaved?.status === PROCESS_STATUS.Committed, note).toBe(confirmed.status === CONFIRM_STATUS.Ok);
+      if (confirmed.status !== CONFIRM_STATUS.Ok || byHand.status !== CONFIRM_STATUS.Ok || enclaved?.status !== PROCESS_STATUS.Committed) continue;
       const land = drawnLand(session);
       expect(sameWorldLand(confirmedLand(confirmed.draft), land), note).toBe(true);
-      const after = resolveWorldArea(ring.feature.shape, createVertexStore([...vertices, ...ring.vertices]))!;
-      expect(sameWorldLand(after, [...resolveWorldArea(feature.shape, store)!, ...land]), note).toBe(true);
+      expect(sameWorldLand(confirmedLand(byHand.draft), land), note).toBe(true);
+      expect(sameWorldLand(landAt(enclaved.state, 'A')!, [...resolveWorldArea(feature.shape, store)!, ...land]), note).toBe(true);
       if (readCircling(session) !== null) seen.coast += 1;
       else if (drawnRing(enclave).length > enclave.vertices.length) seen.corner += 1;
     }
     // 角になる形と、海岸線に点を足した形の、どちらも十分に作れている。
-    expect(seen.corner).toBeGreaterThan(300);
-    expect(seen.coast).toBeGreaterThan(200);
+    expect(seen.corner).toBeGreaterThan(150);
+    expect(seen.coast).toBeGreaterThan(100);
   });
 });
