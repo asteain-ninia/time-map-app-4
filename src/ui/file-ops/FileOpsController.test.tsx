@@ -2777,6 +2777,27 @@ describe('B608: 保存の前の確認でキャンセルした保存は、上書�
     expect(screen.getByTestId('overwrite-dialog')).toBeInTheDocument();
   });
 
+  it('未保存の確認と、続けて出る上書きの確認は、1 つずつ中央に出る（B949）', async () => {
+    const width = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(300);
+    const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(200);
+    const at = (id: string): readonly number[] => {
+      const { left, top } = screen.getByTestId(`panel-${id}`).style;
+      return [parseFloat(left), parseFloat(top)];
+    };
+    const center = [(window.innerWidth - 300) / 2, (window.innerHeight - 200) / 2];
+    try {
+      const { registry } = await openAndAskOverwrite();
+      await act(async () => { registry.dispatch(COMMAND_ID.FileNew); });
+      expect(at('unsaved-warning')).toEqual(center);
+      await act(async () => { fireEvent.click(screen.getByTestId('unsaved-save')); });
+      expect(screen.queryByTestId('panel-unsaved-warning')).toBeNull();
+      expect(at('overwrite-confirm')).toEqual(center);
+    } finally {
+      width.mockRestore();
+      height.mockRestore();
+    }
+  });
+
   it('未保存の確認の［保存して続行］から入った保存でも同じ', async () => {
     const { registry, api, statuses, tick } = await openAndAskOverwrite();
     await act(async () => { registry.dispatch(COMMAND_ID.FileNew); });
