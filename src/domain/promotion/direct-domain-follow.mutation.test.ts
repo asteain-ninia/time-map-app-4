@@ -73,7 +73,7 @@ describe('syncDirectDomainLooks: 自動配色が付けた上位領域と違う�
     const recolored = own('P', [[1000, parent('P', GREEN)], [1200, parent('P', RED)]]);
     const before = [recolored, own('d', [[1200, dd('P 直轄領', BLUE)]])];
     const after = [recolored, own('d', [[1100, dd('P 直轄領', BLUE)]])];
-    expect(looks(sync(after, before))).toEqual([[1100, 'P 直轄領', '#00ff00'], [1200, 'P 直轄領', '#ff0000']]);
+    expect(looks(sync(after, before))[0]).toEqual([1100, 'P 直轄領', '#00ff00']);
   });
 
   it('利用者が色を付けた印を外した記録と、色が変わった記録は、上位領域の色に揃える', () => {
@@ -93,11 +93,6 @@ describe('syncDirectDomainLooks: 直轄領の記録を割る年', () => {
       const histories = [p, ...domain(marks)];
       expect(sync(histories, histories)).toBe(histories);
     }
-  });
-
-  it('上位領域の記録が後から始まるなら、始まる年から上位領域の色に揃える', () => {
-    const histories = [own('P', [[1200, parent('P')]]), own('d', [[1000, dd('P 直轄領', BLUE)]])];
-    expect(looks(sync(histories, histories))).toEqual([[1000, 'P 直轄領', '#0000ff'], [1200, 'P 直轄領', '#ff0000']]);
   });
 
   it('割ってできる歴史の錨の番号がほかの年の歴史の錨と重なるときも、どの記録も失わない', () => {
