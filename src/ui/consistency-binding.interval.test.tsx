@@ -1155,14 +1155,14 @@ describe('終わらせた上位領域の終わりを外す・後ろへ延ばす�
       mid = r.result.state;
     }
     expect(parentAt(mid, 'A', 1500)).toBeUndefined();
-    const un = started(mid, buildSetEndIntent(asFeatureId('P'), anchorOf('P', 1000), null));
+    const un = started(mid, buildSetEndIntent(asFeatureId('P'), anchorOf('P', 1000), timePointYear(1800)));
     expect(un.result.status).toBe(PROCESS_STATUS.Committed);
     if (un.result.status !== PROCESS_STATUS.Committed) return;
     expect(un.restored).toEqual([]);
-    // 末端地物にした区間（画面の一番下の行の材料。B74-2）: 1500 年から終わり無く、1000 年からの姿の形を写した。
+    // 末端地物にした区間（画面の一番下の行の材料。B74-2）: 1500 年から書いた終了年まで、1000 年からの姿の形を写した。
     expect(
       un.leafPeriods.map((p) => [String(p.featureId), p.interval.start.year, p.interval.end?.year ?? null, p.source, p.shapeAt.year]),
-    ).toEqual([['P', 1500, null, 'preceding', 1000]]);
+    ).toEqual([['P', 1500, 1800, 'preceding', 1000]]);
     const after = un.result.state;
     const kindOfP = (year: number) => {
       const own = after.histories.find((h) => h.featureId === asFeatureId('P'))!;

@@ -21,9 +21,7 @@ for (const mode of ['short', 'approved', 'no-draft', 'future'] as const) {
         ...buildEmptyProject(),
         histories: [history('b', (mode === 'future' ? [1000, 1200] : [1000]).map((year) => ({
           year,
-          features: [year === 1000 ? face.feature : {
-            ...face.feature, attributes: { ...face.feature.attributes, name: '後の名' },
-          }],
+          features: [{ ...face.feature, attributes: { ...face.feature.attributes, name: '面' } }],
           vertices: face.vertices,
         })))],
       }),
@@ -92,7 +90,7 @@ for (const mode of ['short', 'approved', 'no-draft', 'future'] as const) {
       await expect(undo).toHaveText('1');
       if (mode === 'future') {
         await expect(page.getByTestId('timeline-current')).toHaveText('1150年');
-        await expect(page.getByTestId('statusbar-result')).toContainText(PROPERTY_STRINGS.endHereDone('後の名', '1200年'));
+        await expect(page.getByTestId('statusbar-result')).toContainText(PROPERTY_STRINGS.endHereDone('面', '1200年'));
         await expect(count).toHaveText('2');
         expect(await committedVertices(page, 'b')).toEqual(vertices);
       } else {

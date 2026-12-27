@@ -330,6 +330,8 @@ export const PROPERTY_STRINGS = {
   derivedEndFuture: (cause: string, year: string): string => `この地物は、${cause}、${year}から存在しなくなります。`,
   /** 入口 A が通ったときの結果の文。 */
   endHereDone: (name: string, year: string): string => `${FEATURE_NAME_TEXT.quoted(name)}を${year}で終了しました。`,
+  /** 上に続ける文: より新しい年の歴史の錨が残っていて、その年から再び存在する。 */
+  endHereDoneReappears: (year: string): string => `${year}から再び存在します。`,
   /**
    * **集約地物を終わらせる前の影響の板**（司令塔の決定 (2)）。子を黙って道連れにしない
    * ことを、押す前に削除と同じ器で見せる。
@@ -350,16 +352,17 @@ export const PROPERTY_STRINGS = {
   /** 直轄領は、上位領域が終わった年からふつうの最上位の地物として残る。`returns` は、上位領域が戻って直轄領に戻る年。 */
   endHereImpactDirectDomainStays: (name: string, thisTime: string, returns: string | null): string =>
     `直轄領${FEATURE_NAME_TEXT.quoted(name)}は、${thisTime}から最上位の地物として残ります${returns === null ? '' : `（${returns}から直轄領に戻ります）`}`,
-  /** 地物自身が戻ることと、実際に元の所属に戻る子を別に言う（B395）。 */
-  endHereImpactReappears: (year: string): string => `この地物は${year}の記録から再び存在します`,
-  endHereImpactChildrenReturn: (count: number, thatTime: string): string =>
-    `そのうち下位領域 ${String(count)} 件は${thatTime}から元の所属に戻ります`,
+  /** 終わらせる年ちょうどから始まる歴史の錨が、名前か形の変化ごと無くなる。`changes` は歴史の錨の一覧と同じ変化の文。 */
+  endHereImpactAnchorRemoved: (year: string, changes: string): string =>
+    `${year}の歴史の錨は削除されます（${changes}）`,
   /**
-   * 一緒に終わる、その年より後の記録（途切れずに続いていたもの。手直し 3 回目）。数えるのは中身の
-   * 変わる記録だけ（帳簿のために割られた錨は数えない。4 回目 #5）。
+   * より新しい年の歴史の錨は残り、`year` から再び存在する。下位領域が戻って再び存在する年には歴史の錨が無いことがあるので、
+   * 歴史の錨の年は言わない。元の所属に戻る子は別に言う（B395）。
    */
-  endHereImpactTrimmed: (year: string, count: number): string =>
-    `${year}から途切れずに続く、より新しい年の記録（内容が変わる記録 ${String(count)} 件）も同時に終了します`,
+  endHereImpactReappears: (year: string): string =>
+    `この地物は${year}から再び存在します（より新しい年の歴史の錨は残ります）`,
+  endHereImpactChildrenReturn: (count: number, year: string): string =>
+    `そのうち下位領域 ${String(count)} 件は${year}から元の所属に戻ります`,
   /** 下位領域を全て失って一緒に終わる集約地物（手直し 3 回目 1-1）。 */
   endHereImpactCascaded: (name: string, year: string): string =>
     `${aggregateName(name)}は下位領域がなくなるため、${year}で終了します`,
@@ -381,9 +384,6 @@ export const PROPERTY_STRINGS = {
   /** 同じく、直轄領の記録から指されているなど、記録を落とすとほかの地物に影響が出るので記録が残る集約地物（B374）。 */
   endHereImpactCascadedRecordKept: (name: string): string =>
     `${aggregateName(name)}は下位領域がすべてなくなるため、どの年にも存在しなくなります（削除するとほかの地物に影響するため、記録は残ります）`,
-  /** 一緒に終わる後ろの記録の中の、別の上位領域への所属（4 回目 #2）。 */
-  endHereImpactLaterAffiliation: (name: string, year: string): string =>
-    `${year}からの${FEATURE_NAME_TEXT.quoted(name)}への所属も同時に終了します（${FEATURE_NAME_TEXT.quoted(name)}の下位領域から外れます）`,
   endHereImpactHeadingCascaded: '同時に終了するもの',
   /** 上位領域が 1 枚の面に戻る年に無くなる、利用者が直轄領に付けた名前・色など（B380）。`range` は `anchorDeleteRange`。 */
   directDomainInputsHeading: '直轄領から削除される内容',
@@ -399,9 +399,6 @@ export const PROPERTY_STRINGS = {
     inputs: string,
   ): string =>
     `直轄領${names.map(({ name, range }) => `${FEATURE_NAME_TEXT.quoted(name)}（${range}）`).join(PROPERTY_TEXT.nameSeparator)}はどの年にも存在しなくなるため、設定した${inputs}も削除されます`,
-  /** 状態行: 一緒に終わった後ろの記録の件数。 */
-  endHereDoneTrimmed: (count: number): string =>
-    `それより新しい記録 ${String(count)} 件も同時に終了しました。`,
   /** 状態行: 存続期間の欄の編集で、下位領域を全て失った集約地物が一緒に終わった（手直し 3 回目）。 */
   /** 状態行: 存続期間を変えた（続く文の頭）。 */
   intervalChanged: '存続期間を変更しました。',
@@ -415,12 +412,9 @@ export const PROPERTY_STRINGS = {
    */
   intervalLeafPeriodFollowing: (from: string, to: string): string =>
     `${from}から${to}までは、${to}の下位領域を合わせた形をコピーした末端地物にしました。形は${from}に移動すると編集できます。`,
-  /** 同じく、終わりを外す・後ろへ延ばした期間（直前の年の形を写す。`source` が `preceding`）。区間に終わりがある。 */
+  /** 同じく、終わりを後ろへ延ばした期間（直前の年の形を写す。`source` が `preceding`）。 */
   intervalLeafPeriodPreceding: (from: string, to: string): string =>
     `${from}から${to}までは、${from}直前の下位領域を合わせた形をコピーした末端地物にしました。形は${from}に移動すると編集できます。`,
-  /** 同じく、区間に終わりが無い（ずっと先まで末端地物として続く）。 */
-  intervalLeafPeriodPrecedingOpen: (from: string): string =>
-    `${from}以降は、${from}直前の下位領域を合わせた形をコピーした末端地物として継続します。形は${from}に移動すると編集できます。`,
   /**
    * 存続期間を直せない理由（`interval-edit.ts` の `intervalRejectionMessage`。前に `intervalEditFailedPrefix` が付く）:
    * 集約地物の歴史の錨が、同じ地物が末端地物として居た年などへ広がり、そこに下位領域が居ない。
@@ -428,6 +422,9 @@ export const PROPERTY_STRINGS = {
    */
   intervalAggregateWithoutChildren: (from: string, thatTime: string): string =>
     `${from}からの年にはこの地物の下位領域が存在しないため、集約地物の歴史の錨を${thatTime}まで広げられません。下位領域がない年は、末端地物の歴史の錨で表現してください。`,
+  /** 延ばした期間の歴史の錨を削除できない理由（B259）。`year` はその歴史の錨の始まりの年で、文に出す操作は `endHereLabel`。 */
+  intervalExtendedShapeDiffers: (year: string): string =>
+    `この歴史の錨の形は、${year}より古い年の下位領域を合わせた形と異なります。削除すると、この形が失われ、${year}からこの地物は存在しなくなります。形が不要な場合は、${year}に移動して［${year}で終了する］を押してください。`,
   /**
    * 同じく、存続期間を直せない理由: 編集で所属の変わった年に、この地物の上位領域になる地物がこの地物の下（下位領域、
    * またはその下）に居ることになる（B346。`domain/affiliation/interval-parent-cycle.ts`）。`year` はそうなる最初の年、
@@ -473,9 +470,6 @@ export const PROPERTY_STRINGS = {
   /** 状態行: どの年にも存在しなくなったが、記録は残った集約地物（B374）。 */
   endHereDoneCascadedRecordKept: (names: string): string =>
     `下位領域がすべてなくなった「${names}」は、どの年にも存在しなくなりました（削除するとほかの地物に影響するため、記録は残しました）。`,
-  /** 状態行: 一緒に終わった別の上位領域への所属（4 回目 #2）。 */
-  endHereDoneLaterAffiliation: (names: string): string =>
-    `「${names}」への、より新しい年の所属も同時に終了しました。`,
   endHereImpactHeadingEnds: '終了するもの',
   endHereImpactHeadingPromoted: '最上位になるもの',
   /**
@@ -554,8 +548,9 @@ export const PROPERTY_STRINGS = {
   // --- 増分 7: N-05（錨・輪郭・頂点の削除に確認が無い）を同じ器に載せる（中身 7）----
   // 引数の `at` は「この年」。月日つきの時点なら「1200年7月1日」（`formatThisTime`）。
   anchorDeleteTitle: (start: string): string => `${start}の歴史の錨を削除します`,
-  anchorDeleteLineRecord: (start: string): string =>
-    `${start}から始まる、この地物の状態の記録が 1 件削除されます`,
+  /** `changes` は、その記録にある変化の文（歴史の錨の一覧と同じ書き方）。 */
+  anchorDeleteLineRecord: (start: string, changes?: string): string =>
+    `${start}から始まる、この地物の状態の記録が 1 件削除されます${changes === undefined ? '' : `（${changes}）`}`,
   anchorDeleteLineFallback: (at: string): string =>
     `${at}からは、1 つ前の記録の状態が継続します（形・名前・種別・上位領域）`,
   /** 1 つ古い記録は 1 枚の面だが、下位領域が居るので、消しても集約地物のまま続くとき（B764）。 */
@@ -733,6 +728,8 @@ export const ANCHOR_DIFF_STRINGS = {
     `参照名の変更: ${before ?? '（なし）'} → ${after ?? '（なし）'}`,
   parent: (before: string | null, after: string | null): string =>
     `上位領域の変更: ${before ?? 'なし'} → ${after ?? 'なし'}`,
+  /** 上位領域が無いまま、所属変更で［最上位へ］を選んだ歴史の錨。 */
+  topLevelChosen: '上位領域の指定: 最上位',
   shape: '形の変更',
   style: '見た目の変更',
   detailDocument: '作業メモの変更',
@@ -799,7 +796,7 @@ export const PROPERTY_TEXT = {
   intervalLeafPeriodChildrenPresent:
     '延長した期間には下位領域が無いため、隣接する年の下位領域を合わせた形の末端地物として扱いますが、その期間にはこの上位領域の下位領域がすでに地物として存在し、形が重なります。その地物をこの上位領域の下位領域にする年で、所属変更をやり直してください。',
   /**
-   * 終わりを外す・後ろへ延ばした期間に、写す形の元になる元の下位領域が、ほかの上位領域の下や最上位としてまだ居る
+   * 終わりを後ろへ延ばした期間に、写す形の元になる元の下位領域が、ほかの上位領域の下や最上位としてまだ居る
    * （B74。始まりの側と同じく断る。進め役の決定 2026-12-11）。
    */
   intervalLeafPeriodFormerChildrenPresent:

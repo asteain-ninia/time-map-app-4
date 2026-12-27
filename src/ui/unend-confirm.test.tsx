@@ -552,6 +552,8 @@ describe('直轄領を持つ国を終わらせる前の確認と、終わった�
     });
     await startEditing(app, 1000, 'p');
     await app.click('end-here');
+    // 国が集約地物になっただけの歴史の錨は、州を描いたときにアプリが作ったもの。無くなるとは言わない。
+    expect(app.text('end-here-impact-ends')).not.toContain('歴史の錨は削除されます');
     const text = app.text('end-here-impact-promoted');
     expect(text).toContain('下位領域 1 件');
     expect(text).toContain('直轄領「ピー 直轄領」は、この年から最上位の地物として残ります');

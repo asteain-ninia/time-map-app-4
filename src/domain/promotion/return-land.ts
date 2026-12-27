@@ -6,8 +6,11 @@
 //     居る年より前の年（前の側）だけを見る。開始年を後ろへ動かすのは「その年には州を描かなかった」と書き直すことで、
 //     最初から後の年に描いたのと同じにする。後ろの側（終わりを早める・終わりの側の歴史の錨を削除する）は、州が無く
 //     なった出来事なので、空いた所は国の中の空いた所として残す（問 6・「記録が何を持つか」の問 3 の案 1）。編集の後に
-//     X が一度も P の下に居ない編集（州の記録が 1 年も残らない・所属を全部外した）は、全部の年からの削除の側の仕事
-//     （計画 §7.5）なので、ここでは触らない。
+//     X が一度も P の下に居ない編集のうち、X の記録が無くなる年（州の記録が 1 年も残らない）は、全部の年からの削除の側の
+//     仕事（計画 §7.5）なので、ここでは触らない。X の土地が全部、P の外にそのまま残る年は、所属を移した歴史の錨を削除した
+//     年で、最初から移さなかったのと同じにする（B259）。ただし、X がよそへ移るか終了した後に、P が直轄領だけを持つ
+//     国として残る記録では触らない（その国の残し方が決まっていない。`docs/現状.md` の B259）。P の直轄領がその年に P の
+//     下に居ない（別の国の下か最上位へ移した）年も、P の元の土地は外にあるので触らない。
 //   - **上位領域の下に居る年**は、集約地物の下位領域では、記録が上位領域を指す年のうち、その集約地物が存在する年で数える
 //     （開発ガイド §5.114）。国のただ 1 つの州の開始年を後ろへ動かすと、国の記録は切られずに残るが、その年に国は存在
 //     しないので、連合の下から居なくなったと数える。記録で数えると、連合がその年に 1 枚の面へ戻らず、連合も国も州も
@@ -35,8 +38,9 @@
 //   - ほかの下位領域が残る年は、P は集約地物のまま、直轄領が返した土地の分だけ広がる。下位領域が全域を覆っていて直轄領が
 //     無い年は、返した土地が直轄領になる（P がほかの年に持つ直轄領があれば、その記録を足す。直轄領は 1 つに保つ。B380）。
 //   - 編集の前から直轄領だけを持つ集約地物だった年には触らない。
-//   - 編集の前に P が解散していた年（P の集約地物の記録が終わった後の年）には触らない。その年の X は最上位と読まれていて
-//     P の下に居なかった。P の直轄領だった面も、ふつうの最上位の地物として存在している（B656）。
+//   - 編集の前に P が存在しなかった年（P の記録が終わった後の年・途切れている年）には触らない。その年の X は最上位と
+//     読まれていて P の下に居なかった。P が解散していた年は、P の直轄領だった面も、ふつうの最上位の地物として存在している
+//     （B656）。
 //   - 割った片がすぐ前と同じ中身になっても、ここではまとめない。存続期間の編集の最後の段
 //     （`affiliation/absorb-repeated-anchors.ts`）が、編集の全体の前後を見てまとめる。
 //
@@ -88,7 +92,6 @@ import { withAncestors } from '../affiliation/vacated-aggregates';
 import {
   aggregateRecordIntervals,
   directDomainReading,
-  dissolvedIntervalsOf,
   existenceIndexOf,
   existenceIntervals,
   recordedChildrenAt,
@@ -188,12 +191,14 @@ function underIntervals(history: FeatureHistory | undefined, existence: Existenc
 interface FrontChange {
   readonly childId: FeatureId;
   readonly intervals: readonly TimeInterval[];
+  /** 比べた先の記録で、一度もその上位領域の下に居ないか。 */
+  readonly neverUnder: boolean;
 }
 
 /**
  * 地物 `owners` ごとに、`from` の記録では上位領域の下に居て `to` の記録では居ない区間のうち、`to` の
  * 記録で初めてその上位領域の下に居る年より前の分（前の側）を、上位領域ごとに集める。`to` の記録で一度もその上位領域の
- * 下に居ない地物は数えない。`from` を編集の前・`to` を後にすると前の側で居なくなった区間、逆にすると前の側へ延びた区間
+ * 下に居ない地物は、居た区間の全部を `neverUnder` の印を付けて集める。`from` を編集の前・`to` を後にすると前の側で居なくなった区間、逆にすると前の側へ延びた区間
  * （編集の前に初めて上位領域の下に居た年より前へ延びた分）になる。
  *
  * `owners` は、編集で入れ替わった系列の持ち主と、その上位領域（{@link changedWithAncestors}）。集約地物は、自分の記録が
@@ -216,12 +221,11 @@ function frontOnlyIn(
     for (const [parentId, intervals] of there) {
       const kept = here.get(parentId) ?? [];
       const firstKept = kept[0]?.start;
-      if (firstKept === undefined) continue;
       const only = subtractIntervals(intervals, kept, calendar);
-      const front = subtractIntervals(only, [{ start: firstKept, end: null }], calendar);
+      const front = firstKept === undefined ? only : subtractIntervals(only, [{ start: firstKept, end: null }], calendar);
       if (front.length === 0) continue;
       const list = out.get(parentId) ?? [];
-      list.push({ childId, intervals: front });
+      list.push({ childId, intervals: front, neverUnder: firstKept === undefined });
       out.set(parentId, list);
     }
   }
@@ -520,10 +524,10 @@ function planSpan(
 ): SpanPlan | undefined {
   const { calendar } = existence;
   const t = span.start;
-  // 編集の前に上位領域が解散していた年（集約地物の記録が終わった後の年）には触らない。その年の下位領域は最上位と読まれて
-  // いて、上位領域の下に居なかった。直轄領だった面も、ふつうの最上位の地物として存在している（`hierarchy/existence.ts` の
-  // 決まり 3 の (c)）。触ると、その面の記録を落とし、終わらせた上位領域の記録を差し込む（B656）。
-  if (insideAny(t, dissolvedIntervalsOf(existedBefore, parentId), calendar)) return undefined;
+  // 編集の前に上位領域が存在しなかった年（記録が終わった後の年・途切れている年）には触らない。その年の下位領域は最上位と
+  // 読まれていて、上位領域の下に居なかった。解散していた年は、直轄領だった面も、ふつうの最上位の地物として存在している
+  // （`hierarchy/existence.ts` の決まり 3 の (c)）。触ると、その面の記録を落とし、居なかった上位領域の記録を差し込む（B656）。
+  if (!insideAny(t, existenceIntervals(existedBefore, parentId), calendar)) return undefined;
   const now = kidsAt(after, parentId, t, existence);
   // 編集の前から直轄領だけを持つ集約地物だった年には触らない。
   if (kidsAt(before, parentId, t, existedBefore)?.others.length === 0) return undefined;
@@ -531,12 +535,26 @@ function planSpan(
   // 空いた土地（この年に P の下から居なくなった下位領域の分）。
   const freed: LandPiece[] = [];
   const seen = new Set<FeatureId>();
+  let onlyNeverUnder = true;
   for (const loss of losses) {
-    if (!loss.intervals.some((iv) => isWithin(t, iv.start, iv.end, calendar))) continue;
+    const interval = loss.intervals.find((iv) => isWithin(t, iv.start, iv.end, calendar));
+    if (interval === undefined) continue;
+    const known = freed.length;
     // 末端地物の記録は、直轄領の記録で存在しない年のほかは、記録があれば居る（`hierarchy/existence.ts` の決まり 1・3）。
     landUnder(loss.childId, t, before, existedBefore, seen, freed, (id) =>
       recordAt(after, id, t, calendar) !== undefined && !insideAny(t, directDomainReading(existence, id).absent, calendar));
+    if (!loss.neverUnder) {
+      onlyNeverUnder = false;
+      continue;
+    }
+    // 一度も上位領域の下に居なくなった下位領域は、土地が全部ほかの所に残り、離れた後の上位領域が直轄領だけの国として
+    // 残らないときだけ扱う（先頭の注記）。
+    if (freed.length > known) return undefined;
+    if (interval.end !== null && kidsAt(before, parentId, interval.end, existedBefore)?.others.length === 0) return undefined;
   }
+  // 返す土地が無く、直轄領もその年に上位領域の下に居ない（ほかの上位領域の下や最上位へ移した）なら、元の土地は外にあるので、
+  // 上位領域を 1 枚の面に戻さない（戻すと重なる）。
+  if (onlyNeverUnder && now?.directDomains.length !== 1) return undefined;
   let recordedDomain = soleDirectDomainAt(after, now?.directDomains ?? [], t, calendar);
   // 下位領域が全域を覆っていて直轄領が無く、ほかの下位領域が残る年は、返す土地を新しい直轄領にする。
   const insertsDomain = now?.directDomains.length === 0 && others.length > 0;
@@ -549,8 +567,8 @@ function planSpan(
     // この編集が触っていない集約地物の記録が上位領域を指して残る年も、1 枚の面に戻さない（その記録を切らない）。
     if (untouchedAggregatePointsAt(after, parentId, t, existedBefore, existence)) return undefined;
     // 上位領域の記録が無い年に、上位領域を指す直轄領の記録だけが残るなら、その土地を 1 枚の面に合わせ、記録は落とす
-    // （残すと、後で上位領域をその年へ延ばしたときに、直轄領だけを持つ集約地物になって州の所が空く）。その年に上位領域を指す下位領域が残る年は
-    // 触らない（作り替え Q2-12a の側の仕事）。
+    // （残すと、後で上位領域をその年へ延ばしたときに、直轄領だけを持つ集約地物になって州の所が空く）。その年に
+    // 上位領域を指す下位領域が残る年は触らない（作り替え Q2-12a の側の仕事）。
     const pointing = now === undefined ? pointingAt(after, parentId, t, existence) : undefined;
     if (pointing !== undefined && (pointing.others.length > 0 || pointing.directDomains.length > 1)) return undefined;
     if (pointing?.directDomains.length === 1) {
@@ -972,6 +990,8 @@ export function returnLandToParents(
     const absentDirectDomain = absentDirectDomainOf(current, parentId, mint, calendar);
     const written = rewriteFrontSpans(current, afterIndex, new Map([[parentId, losses.get(parentId)!]]), beforeIndex, existedBefore, existence, existedBefore, mint, (front) => {
       const { span } = front;
+      // 編集の前に上位領域が存在しなかった年には触らないので（{@link planSpan}）、その境でも割る。
+      front.cutAtEnds(existenceIntervals(existedBefore, parentId));
       // 上位領域を指す集約地物の記録の境と、その集約地物が編集の前後に存在する年の境でも割る（1 枚の面に戻すかを、片の
       // 始まりの年で決めるので。{@link untouchedAggregatePointsAt}）。
       for (const id of aggregatesPointingWithin(afterIndex, parentId, span, calendar)) {
@@ -1260,7 +1280,10 @@ export function carveLandFromParents(
   const existedBefore = existenceIndexOf(before, calendar);
   const existence = existenceIndexOf(after, calendar);
   const owners = changedWithAncestors(before, after, existedBefore, existence);
-  const gains = frontOnlyIn(afterIndex, indexOf(before), owners, existence, existedBefore);
+  const gains = new Map([...frontOnlyIn(afterIndex, indexOf(before), owners, existence, existedBefore)].flatMap(([id, changes]) => {
+    const extended = changes.filter((c) => !c.neverUnder);
+    return extended.length === 0 ? [] : [[id, extended] as const];
+  }));
   const written = rewriteFrontSpans(
     after,
     afterIndex,

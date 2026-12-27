@@ -15,7 +15,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createAnchor } from '../domain/anchor';
-import { createAnchorEntry, resolveAt } from '../domain/anchor-series';
+import { createAnchorEntry, resolveAt, setEnd } from '../domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import {
   PROCESS_STATUS,
@@ -58,7 +58,6 @@ import { createVertex, createVertexStore, getVertex, type Vertex } from '../doma
 
 import { msgAffiliationCommitYearDirectDomain, msgAffiliationLaterDirectDomain } from '../domain/affiliation/messages';
 import { editFeatureInterval } from '../domain/affiliation/interval-edit';
-import { endRunAt } from '../domain/affiliation/series-intervals';
 import { createLiveAddBinding, createLiveEditBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
 import { UI_COMMAND_LABEL } from './shell/command-result';
@@ -600,7 +599,7 @@ describe('B39 — 面の中に下位領域を描いて確定すると、その�
     const ended = editFeatureInterval(
       one.histories,
       asFeatureId('C1'),
-      (series) => endRunAt(series, asFeatureId('C1'), c1.series.entries[0]!.anchor.id, Y(1200), calendar),
+      (series) => setEnd(series, c1.series.entries[0]!.anchor.id, Y(1200), calendar),
       calendar,
     );
     if (!ended.ok) throw new Error('終わらせられない');
@@ -1305,7 +1304,7 @@ describe('B324 の C-2 — 板で削られた面の角が、直轄領だけに�
     const ended = editFeatureInterval(
       drawn.histories,
       C1,
-      (series) => endRunAt(series, C1, c1.series.entries[0]!.anchor.id, Y(1500), calendar),
+      (series) => setEnd(series, c1.series.entries[0]!.anchor.id, Y(1500), calendar),
       calendar,
     );
     if (!ended.ok) throw new Error('終わらせられない');

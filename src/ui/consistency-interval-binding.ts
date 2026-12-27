@@ -166,7 +166,6 @@ function runIntervalOp(
     case ANCHOR_INTERVAL_OP.SetEnd:
       return setEnd(series, anchorId, intent.newEnd, calendar);
     case ANCHOR_INTERVAL_OP.EndHere:
-      // その年から先の、途切れずに続いている記録をまとめて終わらせる（手直し 3 回目）。
       return endHereAt(root.histories, series, intent.featureId, anchorId, intent.at, calendar);
     case ANCHOR_INTERVAL_OP.Delete:
     default:

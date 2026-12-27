@@ -58,7 +58,8 @@
 // The panel holds NO map-draw state in React (技術方針 2.3); it reads the store.
 
 import { endHereSurvivalRefusal } from '../../domain/affiliation/interval-edit';
-import { CONTEXT_MENU_ITEM_MESSAGES } from '../../domain/context-menu/item-messages';
+import { DISABLE_REASON_MESSAGE } from '../../domain/context-menu/items';
+import { END_HERE_DISABLE_REASON } from './interval-edit';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
@@ -1249,9 +1250,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
       : endHereSurvivalRefusal(ownSeries, id, currentTime, calendar, () => anchorLookup.existenceIndex());
     return {
       onEndHere: () => onEndHere(id),
-      endHereDisabledReason: refusal === 'endHereNoSurvivingPeriod'
-        ? CONTEXT_MENU_ITEM_MESSAGES.disabledEndHereNoSurvivingPeriod
-        : refusal === 'endNotAfterStart' ? CONTEXT_MENU_ITEM_MESSAGES.disabledEndHereAtRunStart : undefined,
+      endHereDisabledReason: refusal === null ? undefined : DISABLE_REASON_MESSAGE[END_HERE_DISABLE_REASON[refusal]],
       endHereLabel: PROPERTY_STRINGS.endHereLabel(formatTimePoint(currentTime)),
       endHereHint: PROPERTY_STRINGS.endHereHint(formatThisTime(currentTime)),
       ...(endStateText === null ? {} : { endStateText }),
