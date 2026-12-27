@@ -95,6 +95,31 @@ export function collapsesOnRepoint(feature: Feature, from: VertexId, to: VertexI
   return vertexIdLists(feature).some(({ ids }) => ids.includes(from) && ids.includes(to));
 }
 
+/** たくさんの組を順に付け替えるときの {@link collapsesOnRepoint}。{@link CollapseTest.join} で付け替えた後の輪・線として答える。 */
+export interface CollapseTest {
+  (from: VertexId, to: VertexId): boolean;
+  join(from: VertexId, to: VertexId): void;
+}
+
+/** 地物 `features` の、{@link CollapseTest}。どの輪・線がどの頂点を引くかの表を 1 度だけ作る。 */
+export function collapseTest(features: readonly Feature[]): CollapseTest {
+  const listsOf = new Map<VertexId, Set<number>>();
+  features.flatMap(vertexIdLists).forEach(({ ids }, i) => {
+    for (const id of ids) {
+      const lists = listsOf.get(id);
+      if (lists === undefined) listsOf.set(id, new Set([i]));
+      else lists.add(i);
+    }
+  });
+  const test = (from: VertexId, to: VertexId): boolean => [...(listsOf.get(from) ?? [])].some((i) => listsOf.get(to)?.has(i) === true);
+  return Object.assign(test, {
+    join: (from: VertexId, to: VertexId): void => {
+      listsOf.set(to, new Set([...(listsOf.get(to) ?? []), ...(listsOf.get(from) ?? [])]));
+      listsOf.delete(from);
+    },
+  });
+}
+
 /**
  * 両端が (start,end) の id の組に向きを問わず合い、まだ切り口の入っていない辺の番号 i（辺は i → i+1。輪は最後→最初
  * も辺）。開いた線には最後→最初の辺が無いので、`closed = false` なら n-1 本だけを見る（無い辺に頂点を入れない）。

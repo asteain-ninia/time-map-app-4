@@ -17,8 +17,8 @@ import { getVertex, type Vertex } from '../vertex';
 import { isPole } from '../world-ring/pole-corner';
 import { newlyPlacedVertices } from './share-on-borders';
 import { leavesAt } from './shared-edge-insert';
-import { collapsesOnRepoint } from './shape-neutral-vertex';
-import { finishSnap, isAreaFeature, repointAsSnap, snapTargetTracks } from './vertex-remap-snap';
+import { collapseTest } from './shape-neutral-vertex';
+import { isAreaFeature, repointAllAsSnaps, snapTargetTracks, type JoinedPair } from './vertex-remap-snap';
 
 /**
  * `candidates` のうち、この確定で新しく置かれた頂点を、`at` の年に同じ位置にある隣の頂点へ付け替える。`at` の年から効く。
@@ -81,44 +81,64 @@ export function joinPlacedCorners(
     anchor.snapshot.features.flatMap((f) => (f.kind === FEATURE_KIND.Leaf ? [] : referencedVertexIds(f))))));
   const known = new Set(leavesAt(before.histories, at, calendar).flatMap(({ feature }) => referencedVertexIds(feature)));
   const renamed = new Set((after.snapMarks ?? []).map((m) => m.to));
-  let work = after;
-  for (const [dragged, spot] of spotOf) {
+  const wanted = [...spotOf].flatMap(([dragged, spot]) => {
     const here = [...(standing.get(spot) ?? [])];
-    if (here.length !== 1 || onOthers.has(dragged) || onOthers.has(here[0]![0])) continue;
+    if (here.length !== 1 || onOthers.has(dragged) || onOthers.has(here[0]![0])) return [];
     const [target, targetBody] = here[0]!;
-    if (holders.get(dragged)!.some((a) => holders.get(target)!.some((b) => a !== b && overlaps(a, b)))) continue;
-    if (leavesAt(work.histories, at, calendar).some(({ feature }) => collapsesOnRepoint(feature, dragged, target))) continue;
-    const snap = { pair: { dragged, target }, targetBody };
-    const tracks = snapTargetTracks(before, snap, at, calendar);
-    const leaving = [...tracks.values()].flatMap(({ moves }) => moves).filter((m) => samePointKey(m.coordinate) !== spot);
-    if (leaving.some(({ start }) => staysUntilAfter(work.histories, dragged, spot, start, calendar))) continue;
-    const until = apartFrom(before.histories, dragged, target, spot, at, calendar);
-    const histories = repointAsSnap(work.histories, snap, at, calendar, isAreaFeature, until);
+    if (holders.get(dragged)!.some((a) => holders.get(target)!.some((b) => a !== b && overlaps(a, b)))) return [];
+    return [{ pair: { dragged, target }, targetBody, spot }];
+  });
+  if (wanted.length === 0) return after;
+  const tracks = snapTargetTracks(before, wanted, at, calendar);
+  const stays = spansAtSpots(after.histories, new Map(wanted.map(({ pair, spot }) => [pair.dragged, spot])), calendar);
+  const apartFrom = apartYears(before.histories, wanted, at, calendar);
+  const collapses = collapseTest(leaves.map(({ feature }) => feature));
+  const pairs: JoinedPair[] = [];
+  for (const { pair, targetBody, spot } of wanted) {
+    if (collapses(pair.dragged, pair.target)) continue;
+    const leaving = (tracks.get(pair.target)?.moves ?? []).filter((m) => samePointKey(m.coordinate) !== spot);
+    const later = stays.get(pair.dragged) ?? [];
+    if (leaving.some(({ start }) => later.some(({ end }) => end === null || compare(start, end, calendar) < 0))) continue;
+    collapses.join(pair.dragged, pair.target);
     // 描いたばかりの頂点は、ほかの記録が引いていないので、吸着の書き置きを残さない。
-    work = finishSnap(work, histories, snap, tracks, at, calendar, known.has(dragged) || renamed.has(dragged));
+    const leaveMark = known.has(pair.dragged) || renamed.has(pair.dragged);
+    pairs.push({ pair, targetBody, until: apartFrom.get(pair.dragged) ?? null, leaveMark });
   }
-  return work;
+  return pairs.length === 0 ? after : repointAllAsSnaps(after, pairs, tracks, at, calendar, isAreaFeature);
 }
 
-/** `at` より新しい歴史の錨のうち、`dragged` と `target` が同じ年に `spot` に別々にある、`dragged` の側の最初の錨の年。 */
-function apartFrom(histories: DomainProject['histories'], dragged: VertexId, target: VertexId, spot: string, at: TimePoint, calendar: Calendar): TimePoint | null {
-  const spansOf = (id: VertexId): TimeInterval[] => histories.flatMap(({ series }) => series.entries.flatMap(({ start, anchor }, e) => {
-    const body = getVertex(anchor.snapshot.vertices, id);
-    return body !== undefined && samePointKey(body.coordinate) === spot ? [{ start, end: effectiveEnd(series.entries, e, calendar) }] : [];
-  }));
-  const own = spansOf(dragged).filter(({ start }) => compare(start, at, calendar) > 0);
-  if (own.length === 0) return null;
-  const others = spansOf(target);
-  const apart = own.filter((a) => others.some((b) => intervalsOverlap(a.start, a.end, b.start, b.end, calendar)));
-  return sortUniqueTimes(apart.map(({ start }) => start), calendar)[0] ?? null;
+/** 頂点ごとの、決めた位置 `spots` にある歴史の錨の期間。 */
+function spansAtSpots(histories: DomainProject['histories'], spots: ReadonlyMap<VertexId, string>, calendar: Calendar): ReadonlyMap<VertexId, readonly TimeInterval[]> {
+  const out = new Map<VertexId, TimeInterval[]>();
+  if (spots.size === 0) return out;
+  for (const { series } of histories) {
+    series.entries.forEach(({ start, anchor: { snapshot: { vertices } } }, e) => {
+      const ids = spots.size < vertices.byId.size ? spots.keys() : vertices.byId.keys();
+      for (const id of ids) {
+        const spot = spots.get(id);
+        const body = spot === undefined ? undefined : getVertex(vertices, id);
+        if (body === undefined || samePointKey(body.coordinate) !== spot) continue;
+        out.set(id, [...(out.get(id) ?? []), { start, end: effectiveEnd(series.entries, e, calendar) }]);
+      }
+    });
+  }
+  return out;
 }
 
-/** 頂点 `id` を、`time` より新しい年まで `spot` の位置で持つ記録があるか。 */
-function staysUntilAfter(histories: DomainProject['histories'], id: VertexId, spot: string, time: TimePoint, calendar: Calendar): boolean {
-  return histories.some(({ series }) => series.entries.some(({ anchor }, e) => {
-    const body = getVertex(anchor.snapshot.vertices, id);
-    if (body === undefined || samePointKey(body.coordinate) !== spot) return false;
-    const end = effectiveEnd(series.entries, e, calendar);
-    return end === null || compare(time, end, calendar) < 0;
+/** 組ごとの、`at` より新しい歴史の錨のうち、置いた頂点と隣の頂点が同じ年に同じ位置に別々にある、置いた頂点の側の最初の錨の年。 */
+function apartYears(
+  histories: DomainProject['histories'],
+  wanted: readonly { readonly pair: JoinedPair['pair']; readonly spot: string }[],
+  at: TimePoint,
+  calendar: Calendar,
+): ReadonlyMap<VertexId, TimePoint> {
+  const own = spansAtSpots(histories, new Map(wanted.map(({ pair, spot }) => [pair.dragged, spot])), calendar);
+  const again = wanted.filter(({ pair }) => own.get(pair.dragged)?.some(({ start }) => compare(start, at, calendar) > 0) === true);
+  const others = spansAtSpots(histories, new Map(again.map(({ pair, spot }) => [pair.target, spot])), calendar);
+  return new Map(again.flatMap(({ pair }) => {
+    const apart = own.get(pair.dragged)!.filter((a) =>
+      compare(a.start, at, calendar) > 0 && others.get(pair.target)?.some((b) => intervalsOverlap(a.start, a.end, b.start, b.end, calendar)) === true);
+    const first = sortUniqueTimes(apart.map(({ start }) => start), calendar)[0];
+    return first === undefined ? [] : [[pair.dragged, first] as const];
   }));
 }

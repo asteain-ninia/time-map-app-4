@@ -27,7 +27,7 @@ import { isPole, isPoleLineEdge } from '../world-ring/pole-corner';
 import { wayOfShortRingEdge } from './edge-way';
 import { BoxBuilder, nearRegion } from './rewrite-breaks';
 import { leavesAt, shortRingFinish } from './shared-edge-insert';
-import { almostSameSpot, breaksCollinearRewrite, insertSeamsIntoSnapshot, runsAlongEdge } from './shape-neutral-vertex';
+import { almostSameSpot, breaksCollinearRewrite, insertSeamsIntoSnapshot, runsAlongEdge, squaredDistance } from './shape-neutral-vertex';
 
 /**
  * `candidates` のうち、確定で面情報に新しく置かれた頂点: `at` の年に `after` の面情報が引き、同じ面情報が `before` では
@@ -170,21 +170,29 @@ export const sortSpots = (placements: ReadonlyMap<VertexId, readonly Placement[]
 /** `spots` のうち、面情報 `feature` のどれかの辺のそばにある頂点。辺の途中かは {@link borderEdgeUnder} が決める。 */
 export function spotsNearEdges(feature: LeafFeature, store: VertexStore, spots: Spots): ReadonlySet<VertexId> {
   const near = new Set<VertexId>();
-  for (const { vertexIds, circlingSide } of feature.shape.rings) {
-    const anyLon = circlingSide !== undefined && vertexIds.length <= 2;
-    let a = getVertex(store, vertexIds[vertexIds.length - 1]!)?.coordinate;
-    for (const id of vertexIds) {
-      const b = getVertex(store, id)?.coordinate;
-      if (a !== undefined && b !== undefined) {
-        const [minLat, maxLat] = [Math.min(a.lat, b.lat) - LAT_MARGIN_DEG, Math.max(a.lat, b.lat) + LAT_MARGIN_DEG];
-        const bLon = anchorLonToRef(b.lon, a.lon);
-        const reach = Math.abs(bLon - a.lon) / 2 + LAT_MARGIN_DEG;
-        for (let k = firstAtOrAbove(spots, minLat); k < spots.length && spots[k]!.at.lat <= maxLat; k += 1) {
-          if (anyLon || Math.abs(wrapLonDeg(spots[k]!.at.lon - (a.lon + bLon) / 2)) <= reach) near.add(spots[k]!.id);
-        }
+  for (const ring of feature.shape.rings) for (const id of edgesNearSpots(ring, store, spots).keys()) near.add(id);
+  return near;
+}
+
+/** `spots` の頂点ごとの、輪 `ring` の、そばにある辺の番号（小さい順）。 */
+export function edgesNearSpots({ vertexIds, circlingSide }: Ring, store: VertexStore, spots: Spots): ReadonlyMap<VertexId, readonly number[]> {
+  const near = new Map<VertexId, number[]>();
+  const anyLon = circlingSide !== undefined && vertexIds.length <= 2;
+  let a = getVertex(store, vertexIds[0]!)?.coordinate;
+  for (let i = 0; i < vertexIds.length; i += 1) {
+    const b = getVertex(store, vertexIds[(i + 1) % vertexIds.length]!)?.coordinate;
+    if (a !== undefined && b !== undefined) {
+      const [minLat, maxLat] = [Math.min(a.lat, b.lat) - LAT_MARGIN_DEG, Math.max(a.lat, b.lat) + LAT_MARGIN_DEG];
+      const bLon = anchorLonToRef(b.lon, a.lon);
+      const reach = Math.abs(bLon - a.lon) / 2 + LAT_MARGIN_DEG;
+      for (let k = firstAtOrAbove(spots, minLat); k < spots.length && spots[k]!.at.lat <= maxLat; k += 1) {
+        if (!anyLon && Math.abs(wrapLonDeg(spots[k]!.at.lon - (a.lon + bLon) / 2)) > reach) continue;
+        const edges = near.get(spots[k]!.id);
+        if (edges === undefined) near.set(spots[k]!.id, [i]);
+        else if (edges.at(-1) !== i) edges.push(i);
       }
-      a = b;
     }
+    a = b;
   }
   return near;
 }
@@ -201,9 +209,9 @@ function firstAtOrAbove(spots: Spots, lat: number): number {
 
 /**
  * 頂点 `v` が途中に乗る、輪 `ring` の辺の番号（無ければ -1）。細くとがった所で 2 本の辺に乗るなら、`v` の両隣
- * `neighbours` への辺が沿うほうを選ぶ。極の線は境ではないので除く。
+ * `neighbours` への辺が沿うほうを選ぶ。極の線は境ではないので除く。`among` は {@link midEdgeIndexOnRing} と同じ。
  */
-export function borderEdgeUnder(v: Vertex, neighbours: readonly Vertex[], ring: Ring, store: VertexStore): number {
+export function borderEdgeUnder(v: Vertex, neighbours: readonly Vertex[], ring: Ring, store: VertexStore, among?: readonly number[]): number {
   const edgeOf = (i: number) => ({
     start: getVertex(store, ring.vertexIds[i]!)!,
     end: getVertex(store, ring.vertexIds[(i + 1) % ring.vertexIds.length]!)!,
@@ -216,8 +224,60 @@ export function borderEdgeUnder(v: Vertex, neighbours: readonly Vertex[], ring: 
     const foot = isPole(start.coordinate) ? end : isPole(end.coordinate) ? start : undefined;
     return foot === undefined || wrapLonDeg(foot.coordinate.lon - v.coordinate.lon) === 0;
   };
-  const along = midEdgeIndexOnRing(v.coordinate, ring, store, (i) => usable(i) && runsAlongEdge(v, neighbours, edgeOf(i)));
-  return along >= 0 ? along : midEdgeIndexOnRing(v.coordinate, ring, store, usable);
+  const along = midEdgeIndexOnRing(v.coordinate, ring, store, (i) => usable(i) && runsAlongEdge(v, neighbours, edgeOf(i)), among);
+  return along >= 0 ? along : midEdgeIndexOnRing(v.coordinate, ring, store, usable, among);
+}
+
+/** 境の途中へ入れる頂点と、それを引く面情報の輪の上の両隣。 */
+export interface MidEdgeVertex { readonly body: Vertex; readonly neighbours: readonly Vertex[] }
+
+/**
+ * 頂点 `added` を、面情報 `faceId` の境の途中へまとめて入れた写し。1 つずつ入れるのと同じ答えで、輪を頂点の数だけ
+ * たどり直さない。`takes` は、同じ辺を持つときに一緒に入れる地物。
+ *
+ * まとめると答えが変わりうるとき（すぐそばに並ぶ頂点・1〜2 点で世界を一周する輪・2 本の輪に乗る頂点）は `undefined` を
+ * 返す。呼び手は 1 つずつ入れる。
+ */
+export function insertTogether(
+  snap: AnchorSnapshot,
+  faceId: FeatureId,
+  added: readonly MidEdgeVertex[],
+  takes: (feature: Feature) => boolean,
+): { readonly snap: AnchorSnapshot; readonly inserted: ReadonlySet<VertexId> } | undefined {
+  const face = snap.features.find((f) => f.id === faceId) as LeafFeature;
+  const spots = added.map(({ body }) => ({ id: body.id, at: body.coordinate })).sort((a, b) => a.at.lat - b.at.lat);
+  const inserted = new Set<VertexId>();
+  const groups: { readonly a: VertexId; readonly b: VertexId; readonly bodies: Vertex[] }[] = [];
+  for (const ring of face.shape.rings) {
+    if (ring.circlingSide !== undefined && ring.vertexIds.length <= 2) return undefined;
+    const near = edgesNearSpots(ring, snap.vertices, spots);
+    const byEdge = new Map<number, Vertex[]>();
+    for (const { body, neighbours } of added) {
+      const among = near.get(body.id);
+      const i = among === undefined ? -1 : borderEdgeUnder(body, neighbours, ring, snap.vertices, among);
+      if (i < 0) continue;
+      if (inserted.has(body.id)) return undefined;
+      inserted.add(body.id);
+      const bodies = byEdge.get(i);
+      if (bodies === undefined) byEdge.set(i, [body]);
+      else bodies.push(body);
+    }
+    for (const [i, bodies] of byEdge) {
+      const [a, b] = [ring.vertexIds[i]!, ring.vertexIds[(i + 1) % ring.vertexIds.length]!];
+      const from = getVertex(snap.vertices, a)!.coordinate;
+      const ordered = bodies.map((v) => [squaredDistance(from, v.coordinate), v] as const).sort((x, y) => x[0] - y[0]).map(([, v]) => v);
+      if (ordered.some((v, k) => k > 0 && almostSameSpot(v, ordered[k - 1]!))) return undefined;
+      groups.push({ a, b, bodies: ordered });
+    }
+  }
+  let next = snap;
+  for (const { a, b, bodies } of groups) {
+    next = insertSeamsIntoSnapshot(
+      next, { a: new Set([a]), b: new Set([b]) }, new Set(bodies.map((v) => v.id)),
+      bodies.map((vertex) => ({ vertex, coordinate: vertex.coordinate })), takes, { skipListsCitingMarks: true },
+    );
+  }
+  return { snap: next, inserted };
 }
 
 const isArea = (feature: Feature): boolean => feature.kind === FEATURE_KIND.Leaf;
@@ -280,12 +340,21 @@ function insertEverywhere(
             if (living.length === 0) continue;
             const faceIn = (s: AnchorSnapshot): LeafFeature => s.features.find((f) => f.id === faceId) as LeafFeature;
             const cited = new Set(referencedVertexIds(faceIn(snap)));
-            for (const id of spotsNearEdges(faceIn(snap), snap.vertices, spots)) {
-              if (cited.has(id) !== toOwnRings || (toOwnRings && given.get(id)?.some(during) !== true)) continue;
+            const entering = [...spotsNearEdges(faceIn(snap), snap.vertices, spots)].flatMap((id): MidEdgeVertex[] => {
+              if (cited.has(id) !== toOwnRings || (toOwnRings && given.get(id)?.some(during) !== true)) return [];
               const here = placements.get(id)!.filter(during);
               const body = here.find((p) => p.faces.length > 0 && overlapsAny(p.start, p.end, living, calendar))?.body;
-              if (body === undefined || !here.every((p) => samePointAcrossSeam(p.body.coordinate, body.coordinate))) continue;
-              const neighbours = here.flatMap((p) => p.faces.flatMap((f) => f.neighbours));
+              if (body === undefined || !here.every((p) => samePointAcrossSeam(p.body.coordinate, body.coordinate))) return [];
+              return [{ body, neighbours: here.flatMap((p) => p.faces.flatMap((f) => f.neighbours)) }];
+            });
+            const together = entering.length < 2 ? undefined : insertTogether(snap, faceId, entering, isArea);
+            if (together !== undefined) {
+              snap = together.snap;
+              if (!toOwnRings) for (const id of together.inserted) given.set(id, [...(given.get(id) ?? []), { start: entry.start, end }]);
+              continue;
+            }
+            for (const { body, neighbours } of entering) {
+              const { id } = body;
               for (let r = 0; r < faceIn(snap).shape.rings.length; r += 1) {
                 const ring = faceIn(snap).shape.rings[r]!;
                 const i = borderEdgeUnder(body, neighbours, ring, snap.vertices);
