@@ -23,7 +23,7 @@
 //      metamorphic re-confirmed on a NESTED owner.
 //
 //   B. REPARENT a nested child to a different ancestor, then UNDO and REDO —
-//      op∘逆op identity on REPARENT (count-stable both ways; selection valid).
+//      op∘逆op identity on REPARENT (count returns to the corresponding state; selection valid).
 //
 //   C. REPARENT CYCLE PROBE: arm reparent, pick a PARENT node as target, then click
 //      its OWN DESCENDANT as the new parent. A tree must reject this (confirm
@@ -54,7 +54,7 @@
 //   - 選択が常に有効 (active-feature id: no NaN/undefined/null)
 //   - 階層森: 地物一覧(@currentTime) coherent with 診断 feature-count(@currentTime)
 //   - 錨列の昇順・非重複 (anchor rows time-sorted, non-overlapping, NaN-free)
-//   - knife split: +1; merge: -1; reparent: count-stable; undo∘op back; op∘逆op restore
+//   - knife split: +1; merge: -1; reparent: first child creates a direct domain; undo∘op back; op∘逆op restore
 //   - time scrub: timeline-current monotone-sane & finite; diag-count finite ≥0
 //   - reparent cycle: rejected (tree stays acyclic)
 //   - save: dirty flag transition coherent (no native dialog)
@@ -79,6 +79,8 @@ import { SCENE_MARGIN, fitHalf, placeSquareScene, placeSquareGrid, readSceneBox,
 import { commitExplorationFace } from './explore-add-flow';
 import { createExploration, type Anomaly } from './explore-probes';
 
+import { setExplorationDepth } from './explore-depth';
+import { saveExplorationSplit, commitExplorationReparent, stepExplorationHistory, COMMAND_LABEL_TEXT } from './explore-history';
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const shotDir = resolve(projectRoot, 'screenshots', '__bughunt__');
 mkdirSync(shotDir, { recursive: true });
@@ -237,7 +239,7 @@ async function knifeSplitVertical(
   ky: number,
   reach: number,
   name: string,
-): Promise<'split' | 'no-confirm' | 'no-modal' | 'no-form'> {
+): Promise<'split' | 'no-confirm' | 'no-modal' | 'no-form' | 'no-commit'> {
   await page.mouse.click(kx, ky);
   await page.waitForTimeout(70);
   await page.mouse.click(kx, ky - reach);
@@ -254,14 +256,7 @@ async function knifeSplitVertical(
   await page.waitForTimeout(120);
   const form = page.getByTestId('add-property-form');
   if (!(await form.isVisible().catch(() => false))) return 'no-form';
-  await page.getByTestId('add-name').fill(name).catch(() => undefined);
-  await page.getByTestId('add-save').click();
-  await page.waitForTimeout(220);
-  if ((await page.getByTestId('conflict-modal-root').count()) > 0) {
-    record('knife-conflict-after-split', `split "${name}" paused on conflict modal`);
-    await page.getByTestId('conflict-cancel').click().catch(() => undefined);
-  }
-  return 'split';
+  return (await saveExplorationSplit(page, name, record)) ? 'split' : 'no-commit';
 }
 
 // U30 MergeOptionsDialog (FR-52): clicking merge-confirm no longer merges directly —
@@ -273,13 +268,14 @@ async function knifeSplitVertical(
 // later click (undo target, next tool) is swallowed by the backdrop.
 async function confirmMergeOptions(page: Page): Promise<boolean> {
   const dialog = page.getByTestId('merge-options-dialog');
-  if (!(await dialog.isVisible().catch(() => false))) return false;
+  await expect(dialog).toBeVisible();
   const confirm = page.getByTestId('merge-options-confirm');
-  await confirm.click().catch(() => undefined);
+  await expect(confirm).toBeEnabled({ timeout: 30_000 });
+  await confirm.click();
   // **増分 7**: ［所属を変更］は 3 択の板を開く。地図で拾った上位領域は
   // 「既存から選ぶ」枝の初期値なので、そのまま確定すれば従来と同じ結果になる。
   await confirmReparentDialogIfOpen(page);
-  await dialog.waitFor({ state: 'detached', timeout: 6000 }).catch(() => undefined);
+  await expect(dialog).toHaveCount(0, { timeout: 60_000 });
   return true;
 }
 
@@ -326,17 +322,18 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
       let half = nestHalf;
       let level = 0;
       const halves: number[] = [];
+      const nestIds: string[] = [];
       for (; level < DEPTH; level += 1) {
         halves.push(half);
-        const res = await tryCommitSquareFace(page, record, nest.cx, nest.cy, half, { chooseLastParent: level > 0, name: `t2-L${level}` });
+        const res = await commitExplorationFace(page, record, nest.cx, nest.cy, half, { parentId: nestIds.at(-1) ?? '', name: `t2-L${level}` });
         if (res !== 'committed') {
           record('nest-stop', `level ${level} (half=${half}) outcome=${res}`);
           break;
         }
-        await activeFeature(page);
+        nestIds.push(await activeFeature(page));
         await checkCamera(page, `nest-L${level}`);
         const list = await checkParity(page, `nest-L${level}`);
-        if (list !== c0 + level + 1) record('nest-count', `level ${level}: expected ${c0 + level + 1}, got ${list}`);
+        expect(list, 'nest-count including direct domains').toBe(c0 + 2 * level + 1);
         half = Math.round(half * 0.74);
       }
       const reached = level;
@@ -354,36 +351,26 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
         const reach = midHalf + 40;
         const beforeSplit = await checkParity(page, 'before-nested-split');
         if (await armEditTool(page, 'knife')) {
+          await setExplorationDepth(page, DEPTH - 1);
           await page.getByTestId('knife-tool').waitFor({ state: 'attached', timeout: 4000 }).catch(() => {
             record('knife-chrome-missing', 'knife-tool chrome did not mount (nested split)');
           });
           // Click a point inside the mid ring but OUTSIDE the deeper child so the
           // owner under the pointer is the middle child, then pierce it.
-          const px = nest.cx + Math.round((midHalf + (halves[3] ?? midHalf * 0.74)) / 2 / 2);
+          const px = nest.cx + Math.round((midHalf + (halves[3] ?? midHalf * 0.74)) / 2);
           const r = await knifeSplitVertical(page, px, nest.cy, reach, 'nested-split');
           await shot(page, 'nested-split');
           record('nested-knife', `nested middle-child split outcome=${r}`);
           await checkCamera(page, 'after-nested-split');
           await clearStuckModals(page, 'after-nested-split');
           const afterSplit = await checkParity(page, 'after-nested-split');
-          if (r === 'split' && afterSplit !== beforeSplit + 1) {
-            record('nested-split-count', `expected ${beforeSplit + 1}, got ${afterSplit}`);
-          }
-          // undo∘op then op∘逆op on a NESTED owner.
+          expect(r, 'nested middle-child split must commit').toBe('split');
           if (r === 'split') {
-            await armEditTool(page, 'select');
-            await page.keyboard.press('Control+z');
-            await page.waitForTimeout(180);
-            const afterUndo = await checkParity(page, 'after-nested-split-undo');
-            if (afterUndo !== beforeSplit) {
-              record('nested-split-undo', `undo did not restore: expected ${beforeSplit}, got ${afterUndo}`);
-            }
-            await page.keyboard.press('Control+y').catch(() => undefined);
-            await page.waitForTimeout(180);
-            const afterRedo = await checkParity(page, 'after-nested-split-redo');
-            if (afterRedo !== afterSplit) {
-              record('nested-split-redo', `redo did not restore: expected ${afterSplit}, got ${afterRedo}`);
-            }
+            expect(afterSplit, 'nested-split-count').toBe(beforeSplit + 1);
+            await stepExplorationHistory(page, 'undo', COMMAND_LABEL_TEXT.split);
+            expect(await checkParity(page, 'after-nested-split-undo'), 'nested-split-undo').toBe(beforeSplit);
+            await stepExplorationHistory(page, 'redo', COMMAND_LABEL_TEXT.split);
+            expect(await checkParity(page, 'after-nested-split-redo'), 'nested-split-redo').toBe(afterSplit);
           }
         }
       } else {
@@ -412,18 +399,23 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
       const rpCx = rpScene.cx;
       const rpCy = rpScene.cy;
       const rpChildHalf = Math.max(12, Math.round((36 * rpHalf) / 150));
-      const rpParent = await tryCommitSquareFace(page, record, rpCx, rpCy, rpHalf, { name: 't2-rp-parent' });
+      const rpParent = await commitExplorationFace(page, record, rpCx, rpCy, rpHalf, { parentId: '', name: 't2-rp-parent' });
+      const rpParentId = rpParent === 'committed' ? await activeFeature(page) : '';
       if (rpParent === 'conflict') await page.getByTestId('conflict-cancel').click().catch(() => undefined);
       const rpChildPt: readonly [number, number] = [rpCx, rpCy];
       let rpChild: 'committed' | 'rejected' | 'conflict' = 'rejected';
       if (rpParent === 'committed') {
-        rpChild = await tryCommitSquareFace(page, record, rpChildPt[0], rpChildPt[1], rpChildHalf, { chooseLastParent: true, name: 't2-rp-child' });
+        rpChild = await commitExplorationFace(page, record, rpChildPt[0], rpChildPt[1], rpChildHalf, { parentId: rpParentId, name: 't2-rp-child' });
         if (rpChild === 'conflict') await page.getByTestId('conflict-cancel').click().catch(() => undefined);
       }
+      expect(rpParent, 'reparent source must commit').toBe('committed');
+      expect(rpChild, 'reparent child must commit').toBe('committed');
+      const rpChildId = await activeFeature(page);
       await shot(page, 'reparent-built');
       const beforeReparent = await checkParity(page, 'before-reparent');
 
       if (rpChild === 'committed' && (await armEditTool(page, 'reparent'))) {
+        await setExplorationDepth(page, DEPTH - 1);
         await page.mouse.click(rpChildPt[0], rpChildPt[1]); // target = child
         await page.waitForTimeout(90);
         const tgt = ((await page.getByTestId('reparent-target').textContent().catch(() => '')) ?? '').trim();
@@ -437,34 +429,20 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
         const confirm = page.getByTestId('reparent-confirm');
         const enabled = (await confirm.isVisible().catch(() => false)) && (await confirm.isEnabled().catch(() => false));
         record('reparent-confirm-state', `enabled=${enabled} target="${tgt}" parent="${par}"`);
+        expect(tgt, 'reparent target must be the created child').toBe(rpChildId);
+        expect(par, 'reparent receiver must be the innermost ordinary face').toBe(nestIds.at(-1));
+        expect(enabled, 'legal reparent must be confirmable').toBe(true);
         if (enabled) {
-          await confirm.click().catch(() => undefined);
-          // **増分 7**: ［所属を変更］は 3 択の板を開く。地図で拾った上位領域は
-          // 「既存から選ぶ」枝の初期値なので、そのまま確定すれば従来と同じ結果になる。
-          await confirmReparentDialogIfOpen(page);
-          await page.waitForTimeout(160);
-          await clearStuckModals(page, 'after-reparent');
+          const committed = await commitExplorationReparent(page, record);
+          expect(committed, 'reparent must actually commit before undo').toBe(true);
           const afterReparent = await checkParity(page, 'after-reparent');
-          if (afterReparent !== beforeReparent) {
-            record('reparent-count-change', `reparent changed count ${beforeReparent} -> ${afterReparent}`);
-          }
+          // 受け手の末端地物は集約になり、元の土地が直轄領として1件増える。
+          expect(afterReparent, 'reparent-count-change including new direct domain').toBe(beforeReparent + 1);
           await shot(page, 'reparented');
-          // op∘逆op on REPARENT: undo then redo, count-stable both ways, selection valid.
-          await armEditTool(page, 'select');
-          await page.keyboard.press('Control+z');
-          await page.waitForTimeout(180);
-          await activeFeature(page);
-          const afterRpUndo = await checkParity(page, 'after-reparent-undo');
-          if (afterRpUndo !== beforeReparent) {
-            record('reparent-undo-count', `reparent undo changed count to ${afterRpUndo} (expected ${beforeReparent})`);
-          }
-          await page.keyboard.press('Control+y').catch(() => undefined);
-          await page.waitForTimeout(180);
-          await activeFeature(page);
-          const afterRpRedo = await checkParity(page, 'after-reparent-redo');
-          if (afterRpRedo !== beforeReparent) {
-            record('reparent-redo-count', `reparent redo changed count to ${afterRpRedo}`);
-          }
+          await stepExplorationHistory(page, 'undo', COMMAND_LABEL_TEXT.affiliation);
+          expect(await checkParity(page, 'after-reparent-undo'), 'reparent-undo-count').toBe(beforeReparent);
+          await stepExplorationHistory(page, 'redo', COMMAND_LABEL_TEXT.affiliation);
+          expect(await checkParity(page, 'after-reparent-redo'), 'reparent-redo-count').toBe(afterReparent);
         }
       }
 
@@ -474,6 +452,7 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
       // =====================================================================
       const beforeCycle = await checkParity(page, 'before-cycle');
       if (reached >= 3 && (await armEditTool(page, 'reparent'))) {
+        await setExplorationDepth(page, 0);
         // Target = an OUTER nest ring (click near its edge, away from inner rings).
         const outerHalf = halves[0] ?? nestHalf;
         const outerEdgeX = nest.cx + Math.round((outerHalf + (halves[1] ?? outerHalf * 0.74)) / 2);
@@ -537,6 +516,7 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
       const mPick = Math.max(6, Math.round(mHalf * 0.42));
       const mBase = await tryCommitSquareFace(page, record, mx, my, mHalf, { name: 't2-merge-base' });
       if (mBase === 'conflict') await page.getByTestId('conflict-cancel').click().catch(() => undefined);
+      expect(mBase, 'merge base must commit').toBe('committed');
       await shot(page, 'merge-base');
       if (mBase === 'committed') {
         // One split → two halves.
@@ -547,6 +527,7 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
           if (!splitOk) record('merge-prep-split', `split-for-merge outcome=${r}`);
           await clearStuckModals(page, 'after-merge-prep-split');
         }
+        expect(splitOk, 'split-for-merge must commit').toBe(true);
         const beforeMerge = await checkParity(page, 'before-merge');
         if (splitOk && (await armEditTool(page, 'merge'))) {
           await shot(page, 'merge-armed');
@@ -560,31 +541,15 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
           if ((await mc.isVisible().catch(() => false)) && (await mc.isEnabled().catch(() => false))) {
             await mc.click().catch(() => undefined);
             await page.waitForTimeout(220);
-            // FR-52: merge-confirm opens the options dialog; 確定 with the seeded
-            // defaults runs the merge (this probe asserts the count drops + undo/redo).
-            await confirmMergeOptions(page);
-            await clearStuckModals(page, 'after-merge');
+            expect(await confirmMergeOptions(page), 'merge options must be submitted').toBe(true);
+            await expect(page.getByTestId('conflict-modal-root')).toHaveCount(0);
             const afterMerge = await checkParity(page, 'after-merge');
             await shot(page, 'merged');
-            if (afterMerge >= beforeMerge) {
-              record('merge-no-reduction', `merge did not reduce: before=${beforeMerge} after=${afterMerge}`);
-            } else {
-              record('merge-reduced', `merge ${beforeMerge} -> ${afterMerge}`);
-              // op∘逆op on MERGE: undo restores split count, redo re-merges.
-              await armEditTool(page, 'select');
-              await page.keyboard.press('Control+z');
-              await page.waitForTimeout(180);
-              const afterMergeUndo = await checkParity(page, 'after-merge-undo');
-              if (afterMergeUndo !== beforeMerge) {
-                record('merge-undo-count', `merge undo did not restore: expected ${beforeMerge}, got ${afterMergeUndo}`);
-              }
-              await page.keyboard.press('Control+y').catch(() => undefined);
-              await page.waitForTimeout(180);
-              const afterMergeRedo = await checkParity(page, 'after-merge-redo');
-              if (afterMergeRedo !== afterMerge) {
-                record('merge-redo-count', `merge redo did not restore: expected ${afterMerge}, got ${afterMergeRedo}`);
-              }
-            }
+            expect(afterMerge, 'merge-reduced').toBe(beforeMerge - 1);
+            await stepExplorationHistory(page, 'undo', COMMAND_LABEL_TEXT.merge);
+            expect(await checkParity(page, 'after-merge-undo'), 'merge-undo-count').toBe(beforeMerge);
+            await stepExplorationHistory(page, 'redo', COMMAND_LABEL_TEXT.merge);
+            expect(await checkParity(page, 'after-merge-redo'), 'merge-redo-count').toBe(afterMerge);
           } else {
             const msg = ((await page.getByTestId('merge-message').textContent().catch(() => '')) ?? '').trim();
             record('merge-not-confirmable', `merge-confirm not enabled; message="${msg}"`);
@@ -729,9 +694,7 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
         await showSidebarTab(page, 'features');
         return listedFeatureCount(page);
       };
-      const canUndo = page.getByTestId('app-can-undo');
       const canRedo = page.getByTestId('app-can-redo');
-      const u = async (): Promise<string> => ((await canUndo.textContent()) ?? '').trim();
       const r = async (): Promise<string> => ((await canRedo.textContent()) ?? '').trim();
 
       // --- MERGE op∘逆op, hook-only -----------------------------------------
@@ -765,6 +728,7 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
         splitOk = sr === 'split';
         await clearStuckModals(page, 'iso-after-split');
       }
+      expect(splitOk, 'iso merge prep must commit').toBe(true);
       if (!splitOk) {
         rec('iso-merge-prep-failed', 'could not split base for merge probe');
       } else {
@@ -785,27 +749,13 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
             await clearStuckModals(page, 'iso-after-merge');
             const afterMerge = await listCount();
             rec('iso-after-merge-count', `count after merge = ${afterMerge}`);
-            // Switch to select, then undo/redo via hooks ONLY (no menu in between).
-            await armEditTool(page, 'select');
-            const uBeforeUndo = await u();
-            await page.keyboard.press('Control+z');
-            await page.waitForTimeout(200);
-            const afterUndo = await listedFeatureCount(page); // sidebar already on features
-            const redoAvail = await r();
-            rec('iso-merge-undo', `canUndo(before)=${uBeforeUndo} afterUndo count=${afterUndo} canRedo=${redoAvail}`);
-            if (afterUndo !== afterSplit) {
-              rec('iso-merge-undo-count', `merge undo expected ${afterSplit}, got ${afterUndo}`);
-            }
-            if (redoAvail !== '1') {
-              rec('iso-merge-redo-unavailable', `after undo of merge, canRedo=${redoAvail} (expected 1)`);
-            }
-            await page.keyboard.press('Control+y');
-            await page.waitForTimeout(200);
-            const afterRedo = await listedFeatureCount(page);
-            rec('iso-merge-redo', `afterRedo count=${afterRedo} (merge result was ${afterMerge})`);
-            if (afterRedo !== afterMerge) {
-              rec('iso-merge-redo-count', `merge REDO did not reapply: expected ${afterMerge}, got ${afterRedo}`);
-            }
+            expect(afterMerge, 'iso merge count').toBe(afterSplit - 1);
+            await stepExplorationHistory(page, 'undo', COMMAND_LABEL_TEXT.merge);
+            const afterUndo = await listedFeatureCount(page);
+            expect(afterUndo, 'iso-merge-undo-count').toBe(afterSplit);
+            expect(await r(), 'iso-merge-redo-unavailable').toBe('1');
+            await stepExplorationHistory(page, 'redo', COMMAND_LABEL_TEXT.merge);
+            expect(await listedFeatureCount(page), 'iso-merge-redo-count').toBe(afterMerge);
           } else {
             rec('iso-merge-not-confirmable', 'merge-confirm not enabled in iso probe');
           }
@@ -841,7 +791,7 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
       const leftParentId = par === 'committed' ? await activeFeature(page) : '';
       if (par === 'committed') expect(leftParentId).not.toBe('');
       // A SECOND independent parent to receive the child (sibling subtree, not a
-      // descendant — a clean legal reparent that must be count-stable).
+      // descendant — a clean legal reparent that creates the receiver's direct domain).
       const qScene = placeSquareScene(b, {
         fx: 1,
         fy: 0.35,
@@ -864,6 +814,9 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
         child = await commitExplorationFace(page, rec, pcx, pcy, pChildHalf, { parentId: leftParentId, name: 'iso-rp-child' });
         if (child === 'conflict') await page.getByTestId('conflict-cancel').click().catch(() => undefined);
       }
+      expect(par, 'iso source parent must commit').toBe('committed');
+      expect(par2, 'iso receiver must commit').toBe('committed');
+      expect(child, 'iso child must commit').toBe('committed');
       if (child !== 'committed' || par2 !== 'committed') {
         rec('iso-reparent-prep', `prep incomplete: parent=${par} parent2=${par2} child=${child}`);
       } else {
@@ -872,6 +825,7 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
         expect(childId).not.toBe(rightParentId);
         const beforeRp = await listCount();
         if (await armEditTool(page, 'reparent')) {
+          await setExplorationDepth(page, 1);
           await page.mouse.click(pcx, pcy); // target = child (sits at parent centre)
           await page.waitForTimeout(90);
           const tgt = ((await page.getByTestId('reparent-target').textContent().catch(() => '')) ?? '').trim();
@@ -881,32 +835,18 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
           const confirm = page.getByTestId('reparent-confirm');
           const enabled = (await confirm.isVisible().catch(() => false)) && (await confirm.isEnabled().catch(() => false));
           rec('iso-reparent-state', `target="${tgt}" newParent="${np}" enabled=${enabled}`);
+          expect(tgt, 'iso child selected').toBe(childId);
+          expect(np, 'iso receiver selected').toBe(rightParentId);
+          expect(enabled, 'iso reparent confirmable').toBe(true);
           if (enabled) {
-            await confirm.click().catch(() => undefined);
-            // **増分 7**: ［所属を変更］は 3 択の板を開く。地図で拾った上位領域は
-            // 「既存から選ぶ」枝の初期値なので、そのまま確定すれば従来と同じ結果になる。
-            await confirmReparentDialogIfOpen(page);
-            await page.waitForTimeout(200);
-            const sawConflict = (await page.getByTestId('conflict-modal-root').count()) > 0;
-            if (sawConflict) {
-              rec('iso-reparent-conflict', 'legal sibling-subtree reparent surfaced a conflict modal');
-              await page.getByTestId('conflict-cancel').click().catch(() => undefined);
-            }
+            expect(await commitExplorationReparent(page, rec), 'iso reparent committed').toBe(true);
             const afterRp = await listCount();
-            rec('iso-reparent-count', `before=${beforeRp} after=${afterRp} conflict=${sawConflict}`);
-            if (!sawConflict && afterRp !== beforeRp) {
-              rec('iso-reparent-count-change', `reparent changed count ${beforeRp} -> ${afterRp}`);
-            }
-            await armEditTool(page, 'select');
-            await page.keyboard.press('Control+z');
-            await page.waitForTimeout(200);
-            const afterRpUndo = await listedFeatureCount(page);
-            const redoAvail = await r();
-            rec('iso-reparent-undo', `afterUndo=${afterRpUndo} canRedo=${redoAvail}`);
-            await page.keyboard.press('Control+y');
-            await page.waitForTimeout(200);
-            const afterRpRedo = await listedFeatureCount(page);
-            rec('iso-reparent-redo', `afterRedo=${afterRpRedo}`);
+            expect(afterRp, 'iso reparent creates a direct domain').toBe(beforeRp + 1);
+            await stepExplorationHistory(page, 'undo', COMMAND_LABEL_TEXT.affiliation);
+            expect(await listedFeatureCount(page), 'iso-reparent-undo').toBe(beforeRp);
+            expect(await r()).toBe('1');
+            await stepExplorationHistory(page, 'redo', COMMAND_LABEL_TEXT.affiliation);
+            expect(await listedFeatureCount(page), 'iso-reparent-redo').toBe(afterRp);
           } else {
             rec('iso-reparent-not-enabled', `confirm not enabled target="${tgt}" newParent="${np}"`);
             await page.getByTestId('reparent-cancel').click().catch(() => undefined);
@@ -973,9 +913,7 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
       }
       const redoAfterModal = await r();
       rec('mr-after-modal', `canRedo after open/close diagnostics=${redoAfterModal}`);
-      if (redoAfterModal !== '1') {
-        rec('mr-modal-cleared-redo', `read-only diagnostics modal CLEARED the redo stack (canRedo ${redoBeforeModal} -> ${redoAfterModal})`);
-      }
+      expect(redoAfterModal, 'mr-modal-cleared-redo').toBe('1');
 
       // Now attempt redo via Ctrl+Y (re-arm select first, mirroring the main run).
       await armEditTool(page, 'select');
@@ -983,9 +921,7 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
       await page.waitForTimeout(200);
       const afterRedo = await listedFeatureCount(page);
       rec('mr-after-redo', `count=${afterRedo} (expected ${afterCommits})`);
-      if (afterRedo !== afterCommits) {
-        rec('mr-redo-failed-after-modal', `redo after diagnostics modal did NOT reapply: expected ${afterCommits}, got ${afterRedo}`);
-      }
+      expect(afterRedo, 'mr-redo-failed-after-modal').toBe(afterCommits);
 
       console.log(`BUGHUNT_MODAL_REDO_SUMMARY: ${JSON.stringify(out)}`);
       await expect(page.getByTestId('app-shell')).toBeVisible();
