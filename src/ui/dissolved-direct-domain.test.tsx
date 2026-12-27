@@ -1250,6 +1250,43 @@ describe('最上位の地物として残った直轄領の角を、離れた面�
     }
   });
 
+  it.each([
+    ['直轄領', true],
+    ['ふつうの面', false],
+  ])('%s: 角を吸着した後、その角と同じ位置へ吸着せずに面を描くと、別の頂点のまま並ぶ。先に描くか、吸着して描けば、頂点は 1 つ（B974）', (_label, direct) => {
+    const one = (id: 'D' | 'H', year: number) => hist(id, [{ year, ...state(id) }]);
+    const start = direct ? bare : project(bare.histories.filter((h) => h.featureId !== F('P'))
+      .map((h) => (h.featureId === F('D') ? one('D', 1000) : h.featureId === F('H') ? one('H', 0) : h)));
+    const verticesIn = (r: DomainRoot, year: number) => new Set(featuresAt(r, Y(year))
+      .flatMap((f) => (f.kind === 'leaf' ? f.shape.rings.flatMap((ring) => ring.vertexIds) : [])));
+    const on = (r: DomainRoot, year: number, lon: number, lat: number) => [...verticesIn(r, year)].filter((v) => {
+      const c = getVertex(verticesAt(r, Y(year)), v)!.coordinate;
+      return c.lon === lon && c.lat === lat;
+    }).map(String);
+    const steps = (lon: number | null) => [
+      snap('D', 1800, 'd2', 'y'),
+      (r: DomainRoot) => edit(r, 'D', 1810, rename),
+      (r: DomainRoot) => edit(r, 'Y', 1830, (f) => f, [['y', 18, 11]]),
+      ...(lon === null ? [] : [(r: DomainRoot) => split(r, 'D', 1860, lon)]),
+    ];
+    const unsnapped = add('K', 1740, ['k0', 'k1', 'k2', 'k3'], [['k0', 20, 0], ['k1', 24, 0], ['k2', 24, 8], ['k3', 20, 10]]);
+    const snapped = (r: DomainRoot) =>
+      add('K', 1740, [on(r, 1740, 20, 0)[0]!, 'k1', 'k2', on(r, 1740, 20, 10)[0]!], [['k1', 24, 0], ['k2', 24, 8]])(r);
+    const run = (list: readonly ((r: DomainRoot) => DomainRoot)[]) => list.reduce((r, step) => step(r), start);
+    // 吸着が効いている間（1800 年から、直轄領は国が戻る 1900 年の手前まで）は、D の角はここに無い。
+    const apart = direct ? [1740, 1750, 1780, 1900, 3000] : [1740, 1750, 1780];
+    // 分割の有無と切る場所によらない。
+    for (const lon of [null, 14, 17]) {
+      const last = run([...steps(lon), unsnapped]);
+      for (const year of apart) expect(on(last, year, 20, 10).sort(), `${String(lon)} ${String(year)}`).toEqual(['d2', 'k3']);
+      for (const list of [[unsnapped, ...steps(lon)], [snapped, ...steps(lon)], [...steps(lon), snapped]]) {
+        const r = run(list);
+        for (const year of apart) expect(on(r, year, 20, 10), `${String(lon)} ${String(year)}`).toEqual(['d2']);
+        expect(issues(r)).toEqual([]);
+      }
+    }
+  });
+
   it('吸着先の角をもともと使う面と、吸着した後の角へつないだ面は、国が戻る年からも吸着先の角のまま', () => {
     const snapped = snap('D', 1800, 'd2', 'z')(bare);
     const done = add('L', 1850, ['z', 'l1', 'l2'], [['l1', 21, 14], ['l2', 21, 11]])(snapped);
