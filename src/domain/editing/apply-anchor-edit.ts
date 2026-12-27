@@ -16,6 +16,7 @@ import { createAnchorEntry, effectiveEnd, withUniqueAnchorId, type AnchorEntry, 
 import { featuresWithDestination } from '../affiliation/candidates';
 import { parentExisting, parentNone } from '../affiliation/decision';
 import { editDissolvedAt } from '../affiliation/dissolved-direct-domain';
+import { msgAnchorEditNoLand } from '../affiliation/messages';
 import { AFFILIATION_STATUS, buildAffiliationProposalForTargets } from '../affiliation/proposal';
 import type { EditProposal } from '../consistency/types';
 import {
@@ -67,7 +68,7 @@ export interface AnchorEditSnapshot {
   readonly mintTime: number;
 }
 
-/** 上位領域を写せないとき（その年に存在しない・下位領域の下に入る）に投げる断り。`message` は画面に出す文。 */
+/** 上位領域を写せないとき（その年に存在しない・下位領域の下に入る・面情報の下位領域が無い）に投げる断り。`message` は画面に出す文。 */
 export class AnchorEditParentRefusedError extends Error {
   constructor(message: string) {
     super(message);
@@ -201,6 +202,7 @@ function writeParent(
       now: () => mintTime,
       reservedIds: collectRawIds(root),
       vertexStore: sliceVertexStore(existing),
+      noLandMessage: msgAnchorEditNoLand,
     },
   );
   if (built.status === AFFILIATION_STATUS.Rejected) throw new AnchorEditParentRefusedError(built.message);

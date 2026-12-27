@@ -356,6 +356,8 @@ export interface BuildProposalOptions {
    * 与えるため) なので、名前は 1 つで足りる。
    */
   readonly directDomainNameOverride?: string;
+  /** 行き先の下が点情報・線情報だけになるときの断りの文。省略時は所属変更ツールの文（錨編集は次にできることが違う）。 */
+  readonly noLandMessage?: typeof msgAffiliationNoLand;
   /** 形だけ無い期間を越える引き継ぎの選択（B389）。板の選択を確定まで運ぶ口。 */
   readonly carryAcrossAbsence?: CarryAcrossAbsence;
 }
@@ -443,7 +445,12 @@ export function buildAffiliationProposalForTargets(
     movedIds.includes(f.id) ? withChosenParentId(f, realized.parentId) : f,
   );
 
-  const landless = rejectLandlessParent(reparented, movedIds, realized.parentId);
+  const landless = rejectLandlessParent(
+    reparented,
+    movedIds,
+    realized.parentId,
+    options.noLandMessage ?? msgAffiliationNoLand,
+  );
   if (landless !== undefined) return landless;
 
   // 張り替えで下位領域を全て失った集約地物は、ここでは消さない（問 2 の段 Q2-8）。記録は変わらず、その年に
@@ -526,6 +533,7 @@ function rejectLandlessParent(
   reparented: readonly Feature[],
   movedIds: readonly FeatureId[],
   parentId: FeatureId | undefined,
+  message: typeof msgAffiliationNoLand,
 ): AffiliationRejected | undefined {
   if (parentId === undefined) return undefined;
   const forest = buildForest(reparented);
@@ -537,7 +545,7 @@ function rejectLandlessParent(
     const moved = forest.byId.get(id);
     return moved === undefined ? [] : [featureDisplayName(moved)];
   });
-  return reject('no-land', msgAffiliationNoLand(names, featureDisplayName(parent)), { targetIds: movedIds, parentId });
+  return reject('no-land', message(names, featureDisplayName(parent)), { targetIds: movedIds, parentId });
 }
 
 // --- FR-37 直轄領自動生成 (教訓 5.7 / 5.29 単一真実源) -------------------------
