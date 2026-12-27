@@ -9,6 +9,7 @@ import {
   type BackupListRequest,
   type DiagnosticLogRecord,
   type LoadResponse,
+  type OpenImageResponse,
   type SaveRequest,
   type SaveResponse,
   type TimeMapApi,
@@ -60,9 +61,9 @@ export function buildApi(): TimeMapApi {
     commitLoadedPath: (token: string): Promise<boolean> =>
       ipcRenderer.invoke(IPC_CHANNEL.CommitLoadedPath, token) as Promise<boolean>,
     // FR-04 ベースマップ差し替え: メインプロセスが画像ダイアログを開いてファイルを読み込む。
-    // レンダラーが受け取るのはバイト列だけである。キャンセルまたは読み込み失敗時は `null` が返る。
-    openImage: (): Promise<Uint8Array | null> =>
-      ipcRenderer.invoke(IPC_CHANNEL.OpenImage) as Promise<Uint8Array | null>,
+    // レンダラーが受け取るのは、バイト列か、返せなかった理由だけである。
+    openImage: (): Promise<OpenImageResponse> =>
+      ipcRenderer.invoke(IPC_CHANNEL.OpenImage) as Promise<OpenImageResponse>,
     // メインプロセスからレンダラーへの一方向イベント購読。
     // `ipcRenderer.on` をラップし、レンダラーに生の `IpcRendererEvent` やチャネル文字列を
     // 触れさせない（コールバックは引数なしで呼ぶ）。返す `Unsubscribe` は `removeAllListeners`

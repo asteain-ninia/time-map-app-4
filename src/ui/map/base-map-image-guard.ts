@@ -61,6 +61,11 @@ export const BASE_MAP_IMAGE_REJECTION = {
    * アセットとして採用・保存される前に拒否するために使う（`file-ops/basemap-replace` を参照）。
    */
   Undecodable: 'undecodable',
+  /**
+   * メインプロセスがファイルを読めなかった（FR-04 差し替え）。バイト列が無いので、
+   * {@link checkBaseMapImageBytes} はこの値を返さない。
+   */
+  Unreadable: 'unreadable',
 } as const;
 
 export type BaseMapImageRejection =

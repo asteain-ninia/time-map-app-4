@@ -97,7 +97,7 @@ export function installBenchApi(): AppBenchApi {
       forgetSaveTarget: async () => {},
       onCloseRequest: () => () => {},
       appendLog: async () => {},
-      openImage: async () => null,
+      openImage: async () => ({ ok: false, reason: 'cancelled' }),
       commitLoadedPath: async () => true,
     },
   };

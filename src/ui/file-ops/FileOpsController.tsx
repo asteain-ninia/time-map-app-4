@@ -1687,8 +1687,8 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         // 取ってから付ける（続けて 2 回押したとき、捨てられる 2 回目が 1 回目の印を無効にしない。B611）。
         const ticket = staging.begin();
         return runBasemapReplace({
-          // main opens the image dialog + reads the file; renderer gets bytes | null.
-          pickImageBytes: () => api.openImage(),
+          // main opens the image dialog + reads the file; renderer gets the bytes or the reason.
+          pickImage: () => api.openImage(),
           getBaseMap: () => store.getState().domain.baseMap,
           applyReplacement: ({ source, meta, bytes }) =>
             // バグ狩り 2026-11-08-4 の 1-4: 選んだ画像は **ここでは何も書き換えず、置くだけ**にする。

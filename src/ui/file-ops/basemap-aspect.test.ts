@@ -91,7 +91,7 @@ function portsFor(
 ): { ports: BasemapReplacePorts; applied: ReturnType<typeof vi.fn> } {
   const applied = vi.fn(() => true);
   const ports: BasemapReplacePorts = {
-    pickImageBytes: async () => new Uint8Array([1, 2, 3]),
+    pickImage: async () => ({ ok: true, bytes: new Uint8Array([1, 2, 3]) }),
     getBaseMap: () => ({ source: PRESET_BASEMAP_ID, meta: FULL_WORLD_META }),
     applyReplacement: applied,
     checkBytes: () => ({ ok: true, mimeType: 'image/png', widthPx: 300, heightPx: 200 }),

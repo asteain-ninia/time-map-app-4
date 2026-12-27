@@ -42,8 +42,8 @@ export const IPC_CHANNEL = {
   /**
    * FR-04 ベースマップ差し替え。メインプロセスが画像選択ダイアログ（PNG / JPEG）を開き、
    * 選択されたファイルを読み込んで生のバイト列を返す。レンダラーはバイト列を検証して適用する
-   * （画像のみを差し替え、投影と範囲は維持する）。利用者がキャンセルした場合や読み込みに失敗した
-   * 場合は `null` を返し、何もしない。ダイアログの起動はメインプロセス側が担い（spec §やること:
+   * （画像のみを差し替え、投影と範囲は維持する）。大きすぎる画像と読めない画像は、理由を返して
+   * レンダラーが知らせる（B929）。ダイアログの起動はメインプロセス側が担い（spec §やること:
    * ダイアログ起動はメイン側）、レンダラーは `fs` に触れない（FR-02 サンドボックス）。
    */
   OpenImage: 'tmap:open-image',
@@ -236,6 +236,15 @@ export type LoadResponse =
        * 付かない。
        */
       readonly file?: FailedFile;
+    };
+
+/** ベースマップの画像を選んだ結果（FR-04）。`cancelled` 以外は、理由を利用者に知らせる（FR-115）。 */
+export type OpenImageResponse =
+  | { readonly ok: true; readonly bytes: Uint8Array }
+  | {
+      readonly ok: false;
+      /** `too-large` は、画像の容量の上限（`MAX_BASE_MAP_IMAGE_BYTES`）を超えていて読まなかった。 */
+      readonly reason: 'cancelled' | 'too-large' | 'read-failed';
     };
 
 /**
@@ -501,11 +510,10 @@ export interface TimeMapApi {
   readonly pathForDroppedFile: (file: File) => string;
   /**
    * FR-04。ネイティブの画像選択ダイアログ（PNG / JPEG）を開き、選択されたファイルを読み込んでベース
-   * マップ差し替え用の生のバイト列を返す。利用者がキャンセルした場合または読み込みに失敗した場合は
-   * `null` を返し、レンダラー側では何もしない。ダイアログと `fs` 読み込みはメインプロセスが担い、
+   * マップ差し替え用の生のバイト列を返す。返さないときは理由（{@link OpenImageResponse}）を返す。ダイアログと `fs` 読み込みはメインプロセスが担い、
    * レンダラーはバイト列だけを受け取る（FR-02）。
    */
-  readonly openImage: () => Promise<Uint8Array | null>;
+  readonly openImage: () => Promise<OpenImageResponse>;
   /**
    * メインプロセスからレンダラーへの一方向の自動保存通知を購読する。
    * レンダラーはこれを `save` の実行に接続し、FR-108 の自動保存ループを完結させる

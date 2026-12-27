@@ -63,7 +63,7 @@ function makeApi(overrides: Partial<TimeMapApi> = {}): TimeMapApi {
     forgetSaveTarget: vi.fn(async () => {}),
     onCloseRequest: vi.fn(() => () => {}),
     appendLog: vi.fn(async () => {}),
-    openImage: vi.fn(async (): Promise<Uint8Array | null> => null),
+    openImage: vi.fn(async () => ({ ok: false as const, reason: 'cancelled' as const })),
     commitLoadedPath: vi.fn(async () => true),
     ...overrides,
   };
