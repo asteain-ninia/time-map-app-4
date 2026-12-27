@@ -768,7 +768,7 @@ export function settledUnion(a: GeoMultiPolygon, b: GeoMultiPolygon): BooleanOpR
     return direct; // 非数の座標またはオーバーフロー。
   }
   if (operands.some((mp) => checkMultiPolygonInvariants(mp).length > 0)) return direct;
-  // 度単位のままの共通部分は試さない。`union` が拒否した形状では、計算ライブラリが数秒かけて例外を投げることがある。
+  // 度単位のままの共通部分は試さない。`union` が拒否した形状では、同じ走査が例外になることがある。
   const settled = settle(BOOLEAN_OP.Union, a, b);
   const common = settle(BOOLEAN_OP.Intersection, a, b);
   if (!isOk(settled) || !isOk(common)) return direct;
