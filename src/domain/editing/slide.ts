@@ -114,6 +114,11 @@ export interface ParentContainment {
   readonly regionAtScaledDelta?: (offset: { readonly lon: number; readonly lat: number }) => GeoPolygon;
   /** B173: 同じ頂点を引くほかの穴・飛び地の親輪。同じ移動が全ての親領域に収まる必要がある。 */
   readonly additional?: readonly ParentContainment[];
+  /**
+   * つかんだ頂点が `p` にあるときの、親の形。親の輪にも動く頂点があるときだけ渡す。{@link polygon} は引いた先での
+   * 形なので、壁の手前で止めた頂点をそれと比べると、親の外と読まれて始点まで戻ってしまう。
+   */
+  readonly regionWithVertexAt?: (p: WorldCoordinate) => GeoPolygon;
 }
 
 /** 頂点の動きを止めた境界の辺。地図で強調表示するため、両端の座標も持つ（FR-28）。 */
@@ -549,8 +554,11 @@ export interface SlideInput {
  * legally contained (境界接触は外周非交差に含めない, matching FR-25 boundary conventions).
  */
 function isOutsideContainment(p: WorldCoordinate, containment: ParentContainment): boolean {
-  return pointInPolygon(p, containment.polygon) === POINT_LOCATION.Outside ||
-    (containment.additional?.some((parent) => pointInPolygon(p, parent.polygon) === POINT_LOCATION.Outside) ?? false);
+  return containmentRegions(containment).some((parent) => pointInPolygon(p, regionWithVertex(parent, p)) === POINT_LOCATION.Outside);
+}
+
+function regionWithVertex(parent: ParentContainment, p: WorldCoordinate): GeoPolygon {
+  return parent.regionWithVertexAt?.(p) ?? parent.polygon;
 }
 
 function containmentRegions(containment: ParentContainment | undefined): readonly ParentContainment[] {
@@ -791,7 +799,7 @@ function recordedStart(
 ): WorldCoordinate | undefined {
   if (legal(origin)) return origin;
   const rings = isInsideAnyCandidate(origin, candidates)?.polygon ??
-    containmentRegions(containment).find((c) => pointInPolygon(origin, c.polygon) === POINT_LOCATION.Outside)?.polygon;
+    containmentRegions(containment).map((c) => regionWithVertex(c, origin)).find((region) => pointInPolygon(origin, region) === POINT_LOCATION.Outside);
   return rings === undefined ? undefined : returnAcross(origin, rings, legal);
 }
 

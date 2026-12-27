@@ -413,6 +413,12 @@ function featureSnapCandidates(feature: Feature, store: VertexStore): SnapCandid
   return out;
 }
 
+/** つかんだ頂点と、記録されている位置（押した点の周の経度）。 */
+interface GrabbedVertex {
+  readonly id: VertexId;
+  readonly from: WorldCoordinate;
+}
+
 /**
  * 穴または飛び地のリングについて、解決済みの親リングから {@link ParentContainment} を構築する
  * （受け入れ基準6 第4項、FR-89）。
@@ -430,6 +436,7 @@ function containmentFor(
   parentRing: GeoRing,
   moving: MovingVertexIds,
   movingPositions: MovingPositions,
+  grabbed: GrabbedVertex | undefined,
   edgeAddPair?: EdgeAddPair,
 ): ParentContainment {
   const parentRingId = parent.id;
@@ -473,11 +480,20 @@ function containmentFor(
       movingMask[i] === true ? { lon: c.lon + offset.lon, lat: c.lat + offset.lat } : c,
     )),
   ];
+  // つかんだ頂点が `p` にあるときの親の形。つかんだ頂点そのものは、端数を出さないように `p` を置く。
+  const regionWithVertexAt = (p: WorldCoordinate): GeoPolygon => [
+    continuousCorners(committedRing.map((c, i) => {
+      if (movingMask[i] !== true) return c;
+      if (parent.vertexIds[i] === grabbed!.id) return alignedToBranch(p, c);
+      return quantizeCoordinate({ lon: c.lon + p.lon - grabbed!.from.lon, lat: c.lat + p.lat - grabbed!.from.lat });
+    })),
+  ];
   return {
     featureId: feature.id,
     polygon: polygon.map(continuousCorners),
     edges,
     regionAtScaledDelta,
+    ...(grabbed !== undefined && movingMask.includes(true) ? { regionWithVertexAt } : {}),
   };
 }
 
@@ -1143,6 +1159,8 @@ export function createNeighboursQuery(
     // 求められない。ドラッグ中のリングを先頭に置き、続いて重複しない各親リングを並べる。
     // ドラッグ中のリングが外周である場合は、同じ地物上の穴も含める。
     let byParent: Map<ParentGeometry, Map<number, ParentContainment>> | undefined;
+    const grabbed: GrabbedVertex | undefined = edgeAddPair !== undefined || session.draggedVertexId === undefined || origin === undefined
+      ? undefined : { id: session.draggedVertexId, from: origin };
     const containmentForOwner = ({ feature, parent }: ContainedRingOwner, ref: number): ParentContainment | undefined => {
       let cached = parentGeometry.get(feature);
       if (cached === undefined) { cached = new Map(); parentGeometry.set(feature, cached); }
@@ -1177,7 +1195,7 @@ export function createNeighboursQuery(
           }
           geometry.otherTurns.set(turn, loop);
         }
-        region = containmentFor(feature, parent, loop, movingVertexIds, movingPositions(), edgeAddPair);
+        region = containmentFor(feature, parent, loop, movingVertexIds, movingPositions(), grabbed, edgeAddPair);
         frame.set(turn, region);
       }
       return region;

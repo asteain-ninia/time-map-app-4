@@ -78,6 +78,17 @@ describe('凹んだ角や壁に当たっても、動ける所まで滑る（B870
       expect(rig.dragged!.preview.lat).toBeCloseTo(expected[1], 6);
     }
   });
+
+  it('外周と穴が共有する頂点を、穴の中の面へ引くと、始点へ戻らず、その面の縁で止まる', () => {
+    const rig = createEditRig([
+      oneYear(face('A', { at: [[0, 0], [10, 0], [10, 10], [0, 10], [0, 5]] }, [{ at: [[0, 5], [8, 2], [8, 8]] }])),
+      oneYear(face('C', { at: [[3, 4.5], [5, 4.5], [5, 5.5], [3, 5.5]] })),
+    ], { centerLon: 4, centerLat: 5, zoom: 40, snapDistancePx: 0 });
+    rig.use(Y(1000), TOOL_ID.EditVertex, 'A');
+    rig.drag([0, 5], [4, 5.2]);
+    expect(rig.dragged!.preview.lon).toBeCloseTo(3, 6);
+    expect(rig.dragged!.preview.lat).toBeCloseTo(5.2, 6);
+  });
 });
 
 describe('始点と終点の間にある面を、頂点が飛び越えない（B939）', () => {
