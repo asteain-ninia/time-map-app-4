@@ -1284,7 +1284,9 @@ export function liveHitTestAt(
   // `probeHandles` が偽なら候補を空の配列にする。`null` は「索引が使えないため全走査する」という
   // 意味なので渡してはいけない。空配列であれば下の走査は実行されず、`bestVertex` は `null` のまま
   // 地物本体の判定へ進む。
-  const vertexIndex = includeOmitted ? getOmittedVertexIndex(drawnOwners, vertices) : hitIndex;
+  // 足す頂点が無く、絞り込みも無ければ、表は `owners` そのものなので、同じ索引を使う。
+  const vertexIndex =
+    includeOmitted && drawnOwners !== resolution.owners ? getOmittedVertexIndex(drawnOwners, vertices) : hitIndex;
   const vertexCands = probeHandles ? vertexCandidates(vertexIndex, worldPoint, wrap) : [];
   // 持ち主の種類の条件。指定されたときだけ、索引ありの走査と全走査の両方に同じ条件を適用する。
   const ownerKindIds =
