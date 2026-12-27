@@ -24,7 +24,7 @@
 // The component holds NO domain truth and writes the store ONLY through the
 // host-supplied `onCommitted` (教訓 5.22 確定までの非破壊 / 単一の真実源).
 
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ToolInputBridge, useToolCameraPassthrough } from '../shell/ToolInputBridge';
 import {
   NOOP_COMMITTED,
@@ -41,10 +41,12 @@ import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
 import type { EditProposal, ProcessResult } from '../../domain/consistency/index';
+import { CARRY_ACROSS_ABSENCE, type CarryAcrossAbsence } from '../../domain/affiliation/parent-carry';
 import type { DirectDomainPreview } from '../../domain/affiliation/preview';
 import { featureDisplayName, type Feature } from '../../domain/feature';
 import { stringTupleKey, type FeatureId, type ShapeToolIdPorts } from '../../domain/ids';
 import type { MergeProposal, NeighbourBorders } from '../../domain/merge/index';
+import type { TimePoint } from '../../domain/time/time-point';
 import type { VertexReuseCheck } from '../../domain/vertex-reuse';
 
 import { buildMergeHighlight } from '../../render/reaffiliation-batch';
@@ -69,6 +71,7 @@ import {
   MERGE_FLOW,
   useMergeTool,
   type StartMergeProcess,
+  type UseMergeTool,
 } from './useMergeTool';
 
 // --- Injected ports (the layer-crossing contracts; 教訓 5.33) ----------------
@@ -89,23 +92,28 @@ export const NO_MERGE_DRAW_SINK: MergeDrawSink = {
   },
 };
 
-export interface MergeToolControllerProps<S> {
-  readonly store: StoreApi<SessionStore<S>>;
-  /** 選んだまま存在しない年の地物の名前を引く口（B158。上の帯の `describeAbsent` と同じもの）。 */
-  readonly describeAbsent?: DescribeAbsent<S> | undefined;
+/**
+ * 結合のダイアログの予告を作る口（どれも、数え方は確定と同じ。ホストが渡す）。`carryAcrossAbsence` は存在しない期間の後の扱いの
+ * 選択で、選択を出していなければ渡さない。
+ */
+export interface MergeDialogNotices {
   /**
    * 選んだ上位領域が後の年に居なくなるときの予告の文（B146）。居なくならなければ null。`targetIds` は結ぶ対象で、
    * 結んでできる地物が居る区間だけで数える。年の計算は確定と同じ（ホストが渡す）。
    */
   readonly parentAbsenceNotice?:
-    | ((parentId: FeatureId, targetIds: readonly FeatureId[]) => string | null)
+    | ((parentId: FeatureId, targetIds: readonly FeatureId[], carryAcrossAbsence?: CarryAcrossAbsence) => string | null)
     | undefined;
   /**
    * 結ぶ対象を失って自動で消える上位領域と、それが再び現れる年の予告の文（所属変更の板と同じ 2 文）。
    * `gainingParentId` は結果の地物を下位領域に得る既にある地物。年の計算は確定と同じ（ホストが渡す）。
    */
   readonly emptiedNotice?:
-    | ((targetIds: readonly FeatureId[], gainingParentId: FeatureId | undefined) => readonly string[])
+    | ((
+        targetIds: readonly FeatureId[],
+        gainingParentId: FeatureId | undefined,
+        carryAcrossAbsence?: CarryAcrossAbsence,
+      ) => readonly string[])
     | undefined;
   /**
    * 結果地物を下位領域に得る既にある地物 `gainingParentId` が形を持つ末端地物なら、確定がそれを集約地物と直轄領に
@@ -119,7 +127,19 @@ export interface MergeToolControllerProps<S> {
    * 結合した年より新しい年についての行（結果地物が引き継ぐ変化と、結合で消える地物の後の年の錨。B218）と、その年に合わせた
    * 形を作れないときの断り。数え方は確定と同じ（ホストが渡す）。
    */
-  readonly laterNotice?: ((targetIds: readonly FeatureId[]) => MergeLaterNotice) | undefined;
+  readonly laterNotice?:
+    | ((targetIds: readonly FeatureId[], carryAcrossAbsence?: CarryAcrossAbsence) => MergeLaterNotice)
+    | undefined;
+  /**
+   * 途中で存在しなくなって再び存在する結合対象の知らせ（B389・B558）。空でなければ、再び存在する年からの扱いの選択を出す。
+   */
+  readonly absenceCrossingNotice?: ((targetIds: readonly FeatureId[]) => readonly string[]) | undefined;
+}
+
+export interface MergeToolControllerProps<S> extends MergeDialogNotices {
+  readonly store: StoreApi<SessionStore<S>>;
+  /** 選んだまま存在しない年の地物の名前を引く口（B158。上の帯の `describeAbsent` と同じもの）。 */
+  readonly describeAbsent?: DescribeAbsent<S> | undefined;
   /** U13 process-start adapter (host-bound; createLiveMergeBinding). */
   readonly startProcess: StartMergeProcess<S>;
   /** Injected id minting (NFR 5.8; shared minter so ids never collide). */
@@ -497,30 +517,6 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
     onMapCameraPointerCancel,
   } = useToolCameraPassthrough(mapCameraInput);
 
-  const hostEmptiedNotice = props.emptiedNotice;
-  const emptiedNotice = useMemo(
-    () =>
-      hostEmptiedNotice === undefined
-        ? undefined
-        : (gainingParentId: FeatureId | undefined) => hostEmptiedNotice(merge.targetIds, gainingParentId),
-    [hostEmptiedNotice, merge.targetIds],
-  );
-  const hostDirectDomainPreview = props.directDomainPreview;
-  const directDomainPreview = useMemo(
-    () =>
-      hostDirectDomainPreview === undefined
-        ? undefined
-        : (gainingParentId: FeatureId) => hostDirectDomainPreview(merge.targetIds, gainingParentId),
-    [hostDirectDomainPreview, merge.targetIds],
-  );
-  // 一覧は対象が決まった後（ダイアログを開いている間）だけ数える。
-  const hostLaterNotice = props.laterNotice;
-  const choosing = merge.flow === MERGE_FLOW.Choosing;
-  const { refusal, inheritedLines, laterAnchorLines } = useMemo<MergeLaterNotice>(
-    () => (choosing && hostLaterNotice !== undefined ? hostLaterNotice(merge.targetIds) : NO_MERGE_LATER_NOTICE),
-    [choosing, hostLaterNotice, merge.targetIds],
-  );
-
   if (merge.flow === MERGE_FLOW.Idle) return null;
 
   return (
@@ -546,23 +542,7 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
           merge proposal is built. 確定 (merge-confirm) opens it; its 結合を実行 applies the
           chosen ParentDecision / PropertyDecision via confirmWith (教訓 5.7 完了トリガー). */}
       {merge.flow === MERGE_FLOW.Choosing && (
-        <MergeOptionsDialog
-          at={anchorTime()}
-          parentCandidates={merge.parentCandidates}
-          propertyCandidates={merge.propertyCandidates}
-          buildNewProperties={merge.buildNewProperties}
-          {...(props.parentAbsenceNotice
-            ? { parentAbsenceNotice: (parentId: FeatureId) => props.parentAbsenceNotice?.(parentId, merge.targetIds) ?? null }
-            : {})}
-          {...(emptiedNotice === undefined ? {} : { emptiedNotice })}
-          {...(directDomainPreview === undefined ? {} : { directDomainPreview })}
-          refusal={refusal}
-          inheritedLines={inheritedLines}
-          laterAnchorLines={laterAnchorLines}
-          carried={merge.carriedChoice}
-          onConfirm={merge.confirmWith}
-          onCancel={merge.cancelChoose}
-        />
+        <ChoosingDialog merge={merge} at={anchorTime()} notices={props} />
       )}
 
       {/* 案内と断りは **オプションバーの「次の一手」** が本文を出す（増分 5d /
@@ -583,6 +563,71 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
         {merge.targetIds.length}
       </span>
     </div>
+  );
+}
+
+/**
+ * 開いている間の結合のダイアログ。存在しない期間の後の扱いの選択（B389・B558）を持ち、選んだ扱いで確定したときの予告を渡す。
+ * 開くたびに作り直すので、選択は初めの値（再び存在する年からは元の地物）か、持ち越した選択（B491）から始まる。
+ */
+function ChoosingDialog({
+  merge,
+  at,
+  notices,
+}: {
+  readonly merge: UseMergeTool;
+  readonly at: TimePoint;
+  readonly notices: MergeDialogNotices;
+}): JSX.Element {
+  const { targetIds, confirmWith } = merge;
+  const { absenceCrossingNotice, laterNotice, emptiedNotice, directDomainPreview, parentAbsenceNotice } = notices;
+  const [chosen, setChosen] = useState<CarryAcrossAbsence>(
+    merge.carriedChoice?.carryAcrossAbsence ?? CARRY_ACROSS_ABSENCE.Stop,
+  );
+  const crossingLines = useMemo(() => absenceCrossingNotice?.(targetIds) ?? [], [absenceCrossingNotice, targetIds]);
+  const carry = crossingLines.length > 0 ? chosen : undefined;
+  const { refusal, inheritedLines, laterAnchorLines } = useMemo<MergeLaterNotice>(
+    () => laterNotice?.(targetIds, carry) ?? NO_MERGE_LATER_NOTICE,
+    [laterNotice, targetIds, carry],
+  );
+  const emptiedLinesOf = useMemo(
+    () =>
+      emptiedNotice === undefined
+        ? undefined
+        : (gainingParentId: FeatureId | undefined) => emptiedNotice(targetIds, gainingParentId, carry),
+    [emptiedNotice, targetIds, carry],
+  );
+  const directDomainPreviewOf = useMemo(
+    () =>
+      directDomainPreview === undefined
+        ? undefined
+        : (gainingParentId: FeatureId) => directDomainPreview(targetIds, gainingParentId),
+    [directDomainPreview, targetIds],
+  );
+  return (
+    <MergeOptionsDialog
+      at={at}
+      parentCandidates={merge.parentCandidates}
+      propertyCandidates={merge.propertyCandidates}
+      buildNewProperties={merge.buildNewProperties}
+      {...(parentAbsenceNotice === undefined
+        ? {}
+        : { parentAbsenceNotice: (parentId: FeatureId) => parentAbsenceNotice(parentId, targetIds, carry) })}
+      {...(emptiedLinesOf === undefined ? {} : { emptiedNotice: emptiedLinesOf })}
+      {...(directDomainPreviewOf === undefined ? {} : { directDomainPreview: directDomainPreviewOf })}
+      absenceChoice={{ lines: crossingLines, value: chosen, onChange: setChosen }}
+      refusal={refusal}
+      inheritedLines={inheritedLines}
+      laterAnchorLines={laterAnchorLines}
+      carried={merge.carriedChoice}
+      onConfirm={(parentDecision, propertyDecision, options) =>
+        confirmWith(parentDecision, propertyDecision, {
+          ...options,
+          ...(carry === undefined ? {} : { carryAcrossAbsence: carry }),
+        })
+      }
+      onCancel={merge.cancelChoose}
+    />
   );
 }
 

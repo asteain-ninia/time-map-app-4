@@ -187,6 +187,54 @@ describe('ほかの錨から項目を写す', () => {
     expect(all(app)).toEqual(['甲 20', '乙 10', '丙 10']);
   });
 
+  it('共有を解除した角は、隣の角を新しい年で動かして戻した後に形を写しても、別々のまま（B841）', async () => {
+    const a = leafTile('a', 0, 0, 20, 20);
+    const b = leafTile('b', 20, 0, 20, 20, undefined, [a]);
+    const app = await start({
+      ...buildEmptyProject(),
+      histories: [
+        history('a', [{ year: 1000, features: [withName(a.feature, 'エー')], vertices: a.vertices }]),
+        history('b', [{ year: 1000, features: [withName(b.feature, 'ビー')], vertices: b.vertices }]),
+      ],
+    }, 1000);
+    const select = async (id: string): Promise<void> => {
+      act(() => app.store.getState().setActiveFeature(fid(id)));
+      await app.flush();
+    };
+    /** その年に a と b が共有する頂点の座標。 */
+    const shared = (year: number): string[] => {
+      const root = app.store.getState().domain;
+      const cited = (id: string) => {
+        const f = featureByIdAt(root, timePointYear(year), fid(id));
+        return f?.kind === 'leaf' ? f.shape.rings[0]!.vertexIds : [];
+      };
+      const store = verticesAt(root, timePointYear(year));
+      return cited('a').filter((v) => cited('b').includes(v)).map((v) => {
+        const { lon, lat } = getVertex(store, v)!.coordinate;
+        return `${String(lon)},${String(lat)}`;
+      });
+    };
+    await app.click('tool-edit.vertex');
+    await app.tap('map-input-layer', 20, 0);
+    await app.rightClick('map-input-layer', 20, 0);
+    act(() => document.querySelector<HTMLButtonElement>('[data-item-kind="unshare"]')!.click());
+    await app.flush();
+    expect(shared(1000)).toEqual(['20,20']);
+    await app.moveTo(1300);
+    await app.drag([20, 0], [5, 0]);
+    // 動かして戻すと、b の角の番号は 1300 年から替わる。
+    await select('b');
+    await app.drag([20, 0], [30, -15]);
+    await app.drag([30, -15], [20, 0]);
+    await select('a');
+    const open = document.querySelectorAll<HTMLElement>('[data-testid^="anchor-edit-open-"]');
+    await app.click(open[open.length - 1]!.dataset['testid']!);
+    await app.click('anchor-edit-shape-older');
+    await app.click('anchor-edit-confirm');
+    expect(app.text('statusbar-result')).toContain(ANCHOR_EDIT_STRINGS.done('1300年', '形'));
+    expect([shared(1000), shared(1300)]).toEqual([['20,20'], ['20,20']]);
+  });
+
   it('右サイドバーに未確定の変更があれば、破棄してよいかを確認してから写す', async () => {
     const app = await start(world());
     act(() => {

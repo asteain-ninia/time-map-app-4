@@ -26,6 +26,7 @@ import {
 import type { Feature } from '../../domain/feature';
 import { absentAggregates } from '../../domain/hierarchy/existence';
 import type { FeatureId, ShapeToolIdPorts } from '../../domain/ids';
+import type { CarryAcrossAbsence } from '../../domain/affiliation/parent-carry';
 import type { VertexReuseCheck } from '../../domain/vertex-reuse';
 import { createColorInfo, createBasicAttributes, envelopeOfPeriods } from '../../domain/attributes';
 import { featuresWithDestination } from '../../domain/affiliation/index';
@@ -151,6 +152,14 @@ export interface MergeCarriedChoice {
   readonly parentDecision: ParentDecision;
   readonly propertyDecision: PropertyDecision;
   readonly directDomainNameOverride?: string | undefined;
+  readonly carryAcrossAbsence?: CarryAcrossAbsence | undefined;
+}
+
+/** 結合のダイアログの確定が、上位領域とプロパティのほかに渡すもの。 */
+export interface MergeConfirmOptions {
+  readonly directDomainNameOverride?: string;
+  /** 存在しない期間の後の扱い（B389）。選択を出していなければ渡さない。 */
+  readonly carryAcrossAbsence?: CarryAcrossAbsence;
 }
 
 export interface UseMergeToolState {
@@ -215,7 +224,7 @@ export interface UseMergeToolActions {
   readonly confirmWith: (
     parentDecision: ParentDecision,
     propertyDecision: PropertyDecision,
-    options?: { readonly directDomainNameOverride?: string },
+    options?: MergeConfirmOptions,
   ) => void;
   /**
    * Build a「新規プロパティ」decision from a name only (FR-52 新規入力). The dialog stays
@@ -389,7 +398,7 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
     (
       parentDecision: ParentDecision,
       propertyDecision: PropertyDecision,
-      options?: { readonly directDomainNameOverride?: string },
+      options?: MergeConfirmOptions,
     ): void => {
       // 読み込みの間は局面を変えない（確定の手続きで断ると断りの画面へ移り、選んだ対象を捨てることになる）。
       if (refuseCommit?.() === true) return;
@@ -419,6 +428,7 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
         ...(options?.directDomainNameOverride === undefined
           ? {}
           : { directDomainNameOverride: options.directDomainNameOverride }),
+        ...(options?.carryAcrossAbsence === undefined ? {} : { carryAcrossAbsence: options.carryAcrossAbsence }),
       });
       if (result.status === MERGE_STATUS.Rejected) {
         setMessage(rejectionMessage(result));
@@ -436,6 +446,7 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
           parentDecision,
           propertyDecision,
           directDomainNameOverride: options?.directDomainNameOverride,
+          carryAcrossAbsence: options?.carryAcrossAbsence,
         });
       };
       switch (processResult.status) {

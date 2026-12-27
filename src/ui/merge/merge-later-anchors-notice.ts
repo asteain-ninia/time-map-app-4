@@ -14,6 +14,7 @@
 
 import { featureDisplayName, type Feature } from '../../domain/feature';
 import { buildForest } from '../../domain/hierarchy/forest';
+import type { CarryAcrossAbsence } from '../../domain/affiliation/parent-carry';
 import type { FeatureId } from '../../domain/ids';
 import { planMergeTargetFates } from '../../domain/merge/later-anchors';
 import { planMergeLaterEvents, type MergeLaterEvents } from '../../domain/merge/later-events';
@@ -92,7 +93,7 @@ function inheritedLinesOf(laterChanges: readonly LaterChange[], end: TimePoint |
 
 /**
  * `at` に `targetIds` を結合するときの、結合した年より新しい年について言うこと。`features` は結合の提案に渡すのと同じ、`at` の年の
- * 地物。
+ * 地物。`carryAcrossAbsence` は、存在しない期間の後の扱いの選択（選択を出していなければ渡さない）。
  */
 export function mergeLaterNotice(
   histories: readonly FeatureHistory[],
@@ -100,6 +101,7 @@ export function mergeLaterNotice(
   targetIds: readonly FeatureId[],
   at: TimePoint,
   calendar: Calendar,
+  carryAcrossAbsence?: CarryAcrossAbsence,
 ): MergeLaterNotice {
   if (targetIds.length === 0) return NO_MERGE_LATER_NOTICE;
   const nameOf: NameOf = (id) => {
@@ -109,8 +111,11 @@ export function mergeLaterNotice(
   const endingIds = mergeEndingTargets(features, targetIds);
   const leafOnly = classifyMerge(buildForest(features), targetIds) === MERGE_KIND.LeafOnly;
   const plan = leafOnly
-    ? previewMergeResultSeries(histories, targetIds, at, calendar, { omitEmptyNotice: true })
-    : planMergeLaterEvents(histories, targetIds, endingIds, at, calendar);
+    ? previewMergeResultSeries(histories, targetIds, at, calendar, {
+        omitEmptyNotice: true,
+        ...(carryAcrossAbsence === undefined ? {} : { carryAcrossAbsence }),
+      })
+    : planMergeLaterEvents(histories, targetIds, endingIds, at, calendar, carryAcrossAbsence);
   if (plan?.kind === 'refused') {
     return {
       ...NO_MERGE_LATER_NOTICE,
@@ -119,7 +124,7 @@ export function mergeLaterNotice(
   }
   const laterChanges = plan !== undefined && 'events' in plan ? changesOfEvents(plan, nameOf) : changesOfSeries(plan, nameOf);
   const fates =
-    plan !== undefined && 'events' in plan ? plan.fates : planMergeTargetFates(histories, endingIds, at, calendar);
+    plan !== undefined && 'events' in plan ? plan.fates : planMergeTargetFates(histories, endingIds, at, calendar, carryAcrossAbsence);
   const yearsOf = (starts: readonly TimePoint[]): string => starts.map(formatTimePoint).join(MERGE_OPTIONS_TEXT.yearSeparator);
   const laterAnchorLines = fates.flatMap((fate) => {
     if (!features.some((f) => f.id === fate.featureId)) return [];
@@ -134,7 +139,7 @@ export function mergeLaterNotice(
     ];
   });
   if (plan === undefined) return { inheritedLines: [], laterAnchorLines };
-  const returns = ('events' in plan ? plan.returns : mergeTargetReturns(histories, targetIds, at, calendar)).map((back) =>
+  const returns = ('events' in plan ? plan.returns : mergeTargetReturns(histories, targetIds, at, calendar, carryAcrossAbsence)).map((back) =>
     MERGE_OPTIONS_STRINGS.inheritedTargetReturns(nameOf(back.featureId), formatTimePoint(back.at)),
   );
   return { inheritedLines: [...inheritedLinesOf(laterChanges, plan.end, nameOf), ...returns], laterAnchorLines };

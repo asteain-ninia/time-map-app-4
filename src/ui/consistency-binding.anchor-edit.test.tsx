@@ -10,8 +10,8 @@ import { createCoordinate } from '../domain/coordinate';
 import { ANCHOR_EDIT_CELL, ANCHOR_EDIT_ITEMS, anchorEditTable, type AnchorEditChoices } from '../domain/editing/anchor-edit';
 import { createAggregateFeature, createLeafFeature, createLineFeature, createPointFeature, FEATURE_KIND, referencedVertexIds, type Feature, type OptionalCommonFields } from '../domain/feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../domain/ids';
-import { checkConsistency } from '../domain/persistence/index';
-import { createShape, createTerritoryRing } from '../domain/ring';
+import { checkConsistency, manifestToProject, parseManifest, PARSE_OUTCOME, serialize } from '../domain/persistence/index';
+import { createHoleRing, createShape, createTerritoryRing, type PoleSide } from '../domain/ring';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear as y } from '../domain/time/time-point';
 import { createVertex, createVertexStore } from '../domain/vertex';
@@ -19,6 +19,7 @@ import { createVertex, createVertexStore } from '../domain/vertex';
 import { maybeComposeAutoRecolor } from './coloring/recolor-binding';
 import { createLiveAnchorEditBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
+import { alignOpenedProject } from './file-ops/align-opened-project';
 
 const calendar = getCalendar('gregorian');
 const color = createColorInfo(false, '#101010', '#202020', '#303030');
@@ -32,18 +33,23 @@ interface Rec extends OptionalCommonFields {
   readonly color?: typeof color;
   readonly corners?: readonly Corner[];
   readonly aggregate?: true;
+  /** 外周の中の穴。 */
+  readonly hole?: readonly Corner[];
+  /** 世界を一周する外周なら、土地のある側。 */
+  readonly side?: PoleSide;
 }
 
 function history(id: string, records: readonly Rec[]): DomainRoot['histories'][number] {
   const entries: AnchorEntry[] = records.map((r) => {
-    const { year, end, name = id, color: c = color, corners = [], aggregate, ...optional } = r;
+    const { year, end, name = id, color: c = color, corners = [], hole, side, aggregate, ...optional } = r;
     const attrs = createBasicAttributes(name, 0, 9999);
     const feature: Feature = aggregate === true
       ? createAggregateFeature(asFeatureId(id), attrs, c, optional)
       : createLeafFeature(asFeatureId(id), attrs, c, createShape([
-          createTerritoryRing(asRingId(`${id}-r`), corners.map(([v]) => asVertexId(v))),
+          createTerritoryRing(asRingId(`${id}-r`), corners.map(([v]) => asVertexId(v)), undefined, side),
+          ...(hole === undefined ? [] : [createHoleRing(asRingId(`${id}-h`), hole.map(([v]) => asVertexId(v)), asRingId(`${id}-r`))]),
         ]), optional);
-    const vertices = createVertexStore(corners.map(([v, lon, lat]) => createVertex(asVertexId(v), createCoordinate(lon, lat))));
+    const vertices = createVertexStore([...corners, ...(hole ?? [])].map(([v, lon, lat]) => createVertex(asVertexId(v), createCoordinate(lon, lat))));
     return createAnchorEntry(
       createAnchor(asAnchorId(`${id}@${String(year)}`), createAnchorSnapshot([feature], vertices)),
       y(year), end === undefined ? null : y(end),
@@ -249,6 +255,147 @@ describe('錨編集: 形', () => {
     expect(rows('p@1000').some((r) => r.item === 'shape')).toBe(false);
     expect(rows('p@1300').find((r) => r.item === 'shape')!.cells.older).toBe(ANCHOR_EDIT_CELL.NotHeld);
     expect(featureOf(series.entries[0]!).kind).toBe(FEATURE_KIND.Aggregate);
+  });
+});
+
+describe('錨編集: 写した形の角と隣の角（B841）', () => {
+  // 頂点を動かして狭めた形。右の 2 つの角は、`small` と同じ番号のまま動いている。
+  const narrow: readonly Corner[] = [['a', 0, 0], ['b', 5, 0], ['c', 5, 10], ['d', 0, 10]];
+  const neighbour: readonly Corner[] = [['u', 10, 0], ['e', 20, 0], ['f', 20, 10], ['v', 10, 10]];
+  const SHARED = ['a@0,0', 'u@10,0', 'v@10,10', 'd@0,10'];
+  const APART = ['a@0,0', 'b@10,0', 'c@10,10', 'd@0,10'];
+
+  /** x の 1300 年へ写し、x のほかの錨と隣が同じ物のままで、取り消し・やり直し・開き直しで記録が変わらないことを見る。 */
+  function copyShape(root: DomainRoot, from: 'older' | 'newer' = 'older') {
+    clean(root);
+    const result = edit(root, 'x', 1300, { shape: from });
+    const after = committed(result);
+    for (const e of entriesOf(root, 'x')) if (e.start.year !== 1300) expect(entriesOf(after, 'x')).toContain(e);
+    for (const h of root.histories) if (h.featureId !== 'x') expect(after.histories).toContain(h);
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
+    const undone = result.command.undo(after).state;
+    expect(undone).toStrictEqual(root);
+    expect(result.command.execute(undone).state).toStrictEqual(after);
+    const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(after))) as unknown);
+    if (parsed.outcome !== PARSE_OUTCOME.Ok) throw new Error(parsed.outcome);
+    const opened = alignOpenedProject(manifestToProject(parsed.manifest), calendar);
+    expect({ moved: opened.moved, rewritten: opened.rewritten }).toEqual({ moved: 0, rewritten: false });
+    expect(serialize(opened.project)).toEqual(serialize(after));
+    const { inconsistencies, notices = [] } = checkConsistency(opened.project, calendar);
+    expect(inconsistencies).toEqual([]);
+    return { places: placesOf(entriesOf(after, 'x').find((e) => e.start.year === 1300)!), notices, after };
+  }
+  const threeOf = (shape: 'older' | 'newer', thin: readonly Corner[]) => history('x', [
+    { year: 1000, corners: shape === 'older' ? small : thin },
+    { year: 1300, corners: thin },
+    { year: 1500, corners: shape === 'newer' ? small : thin },
+  ]);
+
+  it.each([
+    ['older', 1300, 1500], ['newer', 1300, 1500], ['older', 1400, 1500], ['newer', 1400, 1500],
+    ['older', 1300, undefined], ['older', 1400, undefined],
+  ] as const)('%s の形を写すと、%i 年から接する面（終わり %s）と境の両端を共有する', (shape, year, end) => {
+    const thins = [narrow, [['a', 0, 0], ['g', 5, 0], ['h', 5, 10], ['d', 0, 10]] as const];
+    for (const thin of thins) {
+      const n = history('n', [{ year, corners: neighbour, ...(end === undefined ? {} : { end }) }]);
+      const { places, notices } = copyShape(rootOf(threeOf(shape, thin), n), shape);
+      expect(places).toEqual(SHARED);
+      expect(notices).toEqual([]);
+    }
+  });
+
+  it('隣の頂点が、写した期間より新しい年に動いても共有する', () => {
+    const n = history('n', [
+      { year: 1300, corners: neighbour },
+      { year: 1600, corners: [['u', 12, 0], ['e', 20, 0], ['f', 20, 10], ['v', 12, 10]] },
+    ]);
+    const { places, notices, after } = copyShape(rootOf(threeOf('older', narrow), n));
+    expect(places).toEqual(SHARED);
+    expect(notices).toEqual([]);
+    expect(yearsOf(after, 'x')).toEqual([1000, 1300, 1500]);
+  });
+
+  it('隣の頂点が、写した期間の途中で動くなら共有しない', () => {
+    const n = history('n', [
+      { year: 1300, corners: neighbour },
+      { year: 1400, corners: [['u', 12, 0], ['e', 20, 0], ['f', 20, 10], ['v', 12, 10]] },
+    ]);
+    expect(copyShape(rootOf(threeOf('older', narrow), n)).places).toEqual(APART);
+  });
+
+  it('隣の頂点の呼び名が、写した期間の途中で替わるなら共有しない', () => {
+    const n = history('n', [
+      { year: 1300, corners: neighbour },
+      { year: 1400, corners: [['u2', 12, 0], ['e', 20, 0], ['f', 20, 10], ['v', 10, 10]] },
+    ]);
+    const root: DomainRoot = {
+      ...rootOf(threeOf('older', narrow), n),
+      snapMarks: [{ at: y(1400), from: asVertexId('u'), to: asVertexId('u2'), trackedBefore: null }],
+    };
+    expect(copyShape(root).places).toEqual(['a@0,0', 'b@10,0', 'v@10,10', 'd@0,10']);
+  });
+
+  it('写し元の年に共有を解除してある角は、写しても別々のまま', () => {
+    const n = history('n', [{ year: 1000, corners: [['u', 10, 0], ['e', 20, 0], ['f', 20, 10], ['c', 10, 10]] }]);
+    const thin: readonly Corner[] = [['a', 0, 0], ['g', 5, 0], ['h', 5, 10], ['d', 0, 10]];
+    expect(copyShape(rootOf(threeOf('older', thin), n)).places).toEqual(APART);
+  });
+
+  it.each([
+    ['番号の替わりの書き置きがある', [{ at: y(1300), from: asVertexId('u'), to: asVertexId('u2'), trackedBefore: null }]],
+    ['書き置きが無い', undefined],
+  ] as const)('写し元の年に共有を解除してある角は、隣の頂点の番号が新しい年に替わっていても、別々のまま（%s）', (_name, snapMarks) => {
+    const n = history('n', [
+      { year: 1000, corners: neighbour },
+      { year: 1300, corners: [['u2', 10, 0], ['e', 20, 0], ['f', 20, 10], ['v', 10, 10]] },
+    ]);
+    const root: DomainRoot = { ...rootOf(threeOf('older', narrow), n), ...(snapMarks === undefined ? {} : { snapMarks }) };
+    expect(copyShape(root).places).toEqual(APART);
+  });
+
+  it('写し元の年に別々だった相手がほかの地物なら、今の隣とは共有する', () => {
+    const past = history('m', [{ year: 1000, end: 1300, corners: [['m1', 10, 0], ['m2', 20, 0], ['m3', 20, 10], ['m4', 10, 10]] }]);
+    const n = history('n', [{ year: 1300, corners: neighbour }]);
+    expect(copyShape(rootOf(threeOf('older', narrow), past, n)).places).toEqual(SHARED);
+  });
+
+  it('同じ位置に隣の頂点が 2 つある角は変えず、1 つに決まる角だけを共有する', () => {
+    const upper = history('m', [{ year: 1300, corners: [['w', 10, 10], ['m1', 20, 10], ['m2', 20, 20], ['m3', 10, 20]] }]);
+    const n = history('n', [{ year: 1300, corners: neighbour }]);
+    expect(copyShape(rootOf(threeOf('older', narrow), n, upper)).places).toEqual(['a@0,0', 'u@10,0', 'c@10,10', 'd@0,10']);
+  });
+
+  it('穴の縁の角を、穴を埋める面と共有する', () => {
+    const outer: readonly Corner[] = [['o1', 0, 0], ['o2', 30, 0], ['o3', 30, 30], ['o4', 0, 30]];
+    const hole = (lo: number, hi: number): readonly Corner[] => [['i1', lo, lo], ['i2', lo, hi], ['i3', hi, hi], ['i4', hi, lo]];
+    const x = history('x', [
+      { year: 1000, corners: outer, hole: hole(10, 20) },
+      { year: 1300, corners: outer, hole: hole(5, 25) },
+      { year: 1500, corners: outer, hole: hole(5, 25) },
+    ]);
+    const n = history('n', [{ year: 1300, corners: [['p', 10, 10], ['q', 20, 10], ['r', 20, 20], ['s', 10, 20]], end: 1500 }]);
+    const { places, notices } = copyShape(rootOf(x, n));
+    expect(places).toEqual(['o1@0,0', 'o2@30,0', 'o3@30,30', 'o4@0,30', 'p@10,10', 's@10,20', 'r@20,20', 'q@20,10']);
+    expect(notices).toEqual([]);
+  });
+
+  it('日付変更線の上の角を、反対側の隣と共有する', () => {
+    const west = (lon: number): readonly Corner[] => [['a', 170, 0], ['b', lon, 0], ['c', lon, 10], ['d', 170, 10]];
+    const x = history('x', [{ year: 1000, corners: west(-180) }, { year: 1300, corners: west(175) }, { year: 1500, corners: west(175) }]);
+    const n = history('n', [{ year: 1300, corners: [['u', -180, 0], ['e', -170, 0], ['f', -170, 10], ['v', -180, 10]] }]);
+    const { places, notices } = copyShape(rootOf(x, n));
+    expect(places).toEqual(['a@170,0', 'u@-180,0', 'v@-180,10', 'd@170,10']);
+    expect(notices).toEqual([]);
+  });
+
+  it('世界を一周する面の角を、反対側の一周する面と共有する', () => {
+    const line = (lat: number, names: readonly string[]): readonly Corner[] => names.map((v, i) => [v, -120 + i * 120, lat] as const);
+    const x = history('x', [60, 70, 70].map((lat, i) => (
+      { year: [1000, 1300, 1500][i]!, corners: line(lat, ['a', 'b', 'c']), side: 'north' as const })));
+    const n = history('n', [{ year: 1300, end: 1500, corners: line(60, ['u', 'v', 'w']), side: 'south' }]);
+    const { places, notices } = copyShape(rootOf(x, n));
+    expect(places).toEqual(['u@-120,60', 'v@0,60', 'w@120,60']);
+    expect(notices).toEqual([]);
   });
 });
 

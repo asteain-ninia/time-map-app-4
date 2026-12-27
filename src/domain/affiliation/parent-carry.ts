@@ -135,7 +135,8 @@ export function carryDestinationOfDecision(decision: ParentDecision): CarryDesti
  * 形だけ無い期間（集約地物の下位領域が全部終わって存在しないと読む期間）を
  * またいで再び現れる記録へ、新しい所属を引き継ぐかどうか（B389。所有者裁定
  * 2026-12-22 復活裁定 1=(エ): その場で選ばせる）。明示の終わりによる途切れでは
- * 従来どおり常に止まる。選択が無い呼び手（結ぶなど）は従来どおり越える。
+ * 従来どおり常に止まる。選択が無い呼び手は従来どおり越える。合体（結合）で消える主体の
+ * 記録をどこまで結果地物へ入れるか（`merge/result-period.ts` の `mergeRunAt`）も同じ選択で決める。
  */
 export const CARRY_ACROSS_ABSENCE = {
   /** 再び現れた後も新しい所属にする。 */
@@ -146,6 +147,34 @@ export const CARRY_ACROSS_ABSENCE = {
 
 export type CarryAcrossAbsence =
   (typeof CARRY_ACROSS_ABSENCE)[keyof typeof CARRY_ACROSS_ABSENCE];
+
+/** 形だけ無い期間 1 つ。 */
+export interface AbsenceCrossing {
+  readonly absentFrom: TimePoint;
+  readonly reappearsAt: TimePoint;
+}
+
+/**
+ * `at` より後の、形だけ無い期間（古い順）。`presence` はその地物が存在する区間、`stopsAt` は記録の続きが止まる年
+ * （その年から後に再び現れるものは入れない。null は止まらない）。明示の終わりによる途切れは `stopsAt` で止まるので、
+ * 出るのは記録が連続したまま形だけ無い期間だけである。所属変更の引き継ぎと合体（結合）の主体が使う。
+ */
+export function absenceCrossingsOf(
+  presence: readonly TimeInterval[],
+  at: TimePoint,
+  stopsAt: TimePoint | null,
+  calendar: Calendar,
+): readonly AbsenceCrossing[] {
+  const out: AbsenceCrossing[] = [];
+  for (let i = 1; i < presence.length; i += 1) {
+    const absentFrom = presence[i - 1]!.end;
+    const reappearsAt = presence[i]!.start;
+    if (absentFrom === null || compare(absentFrom, at, calendar) <= 0) continue;
+    if (stopsAt !== null && compare(stopsAt, reappearsAt, calendar) <= 0) continue;
+    out.push({ absentFrom, reappearsAt });
+  }
+  return out;
+}
 
 /** 移す地物 1 件の引き継ぎの計画。 */
 export interface ParentCarryPlan {
@@ -168,10 +197,7 @@ export interface ParentCarryPlan {
    * 引き継ぎが形だけ無い期間を越えて再び現れる記録まで届く所（古い順）。
    * 板が「越えるか止めるか」を聞くかどうかはこれで決める（B389）。
    */
-  readonly absenceCrossings: readonly {
-    readonly absentFrom: TimePoint;
-    readonly reappearsAt: TimePoint;
-  }[];
+  readonly absenceCrossings: readonly AbsenceCrossing[];
   /**
    * 引き継ぎを、歴史の錨の始まりとは限らない年で止めるときの、その年（{@link stopsAt} と同じ年）。錨がその年をまたいで
    * 効いている形では、確定の側がその年で錨を割って後ろ側を記録どおりに保つ。止めるのは次の 2 つで、どちらでもなければ null。
@@ -577,17 +603,8 @@ export function planParentCarry(
       stopsAt = destinationReturnsAt;
       effectiveCarried = carried.filter((t) => compare(t, destinationReturnsAt, calendar) < 0);
     }
-    // 形だけ無い期間を越える所（B389）: 存在する区間の切れ目で、再び現れる年より
-    // 先まで引き継ぎが届くもの。明示の終わりによる途切れは上の走査で止まっている
-    // ので、ここに出るのは記録が連続したまま形だけ無い期間だけである。
-    const absenceCrossings: { absentFrom: TimePoint; reappearsAt: TimePoint }[] = [];
-    for (let i = 1; i < presence.length; i += 1) {
-      const absentFrom = presence[i - 1]!.end;
-      const reappearsAt = presence[i]!.start;
-      if (absentFrom === null || compare(absentFrom, at, calendar) <= 0) continue;
-      if (stopsAt !== null && compare(stopsAt, reappearsAt, calendar) <= 0) continue;
-      absenceCrossings.push({ absentFrom, reappearsAt });
-    }
+    // 形だけ無い期間を越えて、再び現れる年より先まで引き継ぎが届く所（B389）。
+    const absenceCrossings = absenceCrossingsOf(presence, at, stopsAt, calendar);
     let effectiveStopsAt = stopsAt;
     if (
       options.carryAcrossAbsence === CARRY_ACROSS_ABSENCE.Stop &&
