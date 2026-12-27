@@ -1248,13 +1248,17 @@ export function App(): JSX.Element {
   const propertyDraftStatusRef = useRef<PropertyDraftStatusStore | null>(null);
   propertyDraftStatusRef.current ??= new PropertyDraftStatusStore();
   const propertyDraftStatus = propertyDraftStatusRef.current;
-  // 名前などの欄か、選んだ地物の未確定の変更がある間は、最初の案内を出さない（［保存］を隠すため。B740）。
-  const guideYieldsTo = useMemo(() => [addDraftStore, propertyDraftStatus], [addDraftStore, propertyDraftStatus]);
   // 一覧のその場編集の打ちかけも、文書の入れ替え前の確認に入れる
   // （所有者の決まり 2026-12-20）。一覧とファイル操作で同じ 1 つを共有する。
   const ledgerDraftStatusRef = useRef<LedgerDraftStatusStore | null>(null);
   ledgerDraftStatusRef.current ??= new LedgerDraftStatusStore();
   const ledgerDraftStatus = ledgerDraftStatusRef.current;
+  // 名前などの欄か、選んだ地物の未確定の変更がある間（［保存］を隠すため。B740）と、一覧で名前を直している間（B915）は、
+  // 最初の案内を出さない。
+  const guideYieldsTo = useMemo(
+    () => [addDraftStore, propertyDraftStatus, ledgerDraftStatus],
+    [addDraftStore, propertyDraftStatus, ledgerDraftStatus],
+  );
   // 設定の画面で変えて［保存］していない値も、終了の確認に入れる（B447）。
   const settingsDraftStatusRef = useRef<SettingsDraftStatusStore | null>(null);
   settingsDraftStatusRef.current ??= new SettingsDraftStatusStore();

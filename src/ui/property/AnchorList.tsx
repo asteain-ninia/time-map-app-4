@@ -321,7 +321,14 @@ export function AnchorList(props: AnchorListProps): JSX.Element {
   const hidden = all.length - dataset.length;
 
   return (
-    <div className="anchor-list-view">
+    <div
+      className="anchor-list-view"
+      onKeyDown={(e) => {
+        // 一覧の中の Delete を大域へ渡すと、歴史の錨 1 つでなく地物全体の削除の確認が開く（B911）。既定の動きは止めない
+        // ので、存続期間の欄では文字を消せる。編集できないモードでは大域へ渡し、いつもの断りの文を出す。
+        if (e.key === 'Delete' && intervalEditing !== undefined) e.stopPropagation();
+      }}
+    >
       <div className="anchor-list__toolbar">
         <span className="anchor-list__count" data-testid="anchor-list-count">
           {PROPERTY_STRINGS.anchorCount(all.length)}

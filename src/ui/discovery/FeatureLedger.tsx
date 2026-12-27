@@ -1325,7 +1325,14 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
   useLayoutEffect(() => {
     draftStatus?.set(ledgerDraft);
   }, [draftStatus, ledgerDraft]);
-  useLayoutEffect(() => () => { draftStatus?.set(null); }, [draftStatus]);
+  const editingOpen = editing !== null;
+  useLayoutEffect(() => {
+    draftStatus?.setOpen(editingOpen);
+  }, [draftStatus, editingOpen]);
+  useLayoutEffect(() => () => {
+    draftStatus?.set(null);
+    draftStatus?.setOpen(false);
+  }, [draftStatus]);
 
   // 確認の板が閉じたら、残した打ちかけの欄へ焦点を戻す（［キャンセル］で
   // 入力中の名前を残す、の続き。板が焦点を取ったまま終わらせない）。
