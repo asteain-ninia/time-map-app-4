@@ -24,6 +24,8 @@ export interface RailTick {
   readonly px: number;
   /** 画面に出す文字（年の途中まで拡大したら日付になる）。 */
   readonly label: string;
+  /** 目盛りの単位（軸の右の「単位」に出す）。年より細かく拡大したら日。 */
+  readonly unit: 'year' | 'day';
   /** React の key（両端の目盛りは同じ年になりうるので年では足りない）。 */
   readonly key: string;
 }
@@ -47,7 +49,7 @@ export function railTicks(
   for (let y = first; y <= maxYear; y += interval) {
     const px = dayToPixel(normalize(timePointYear(y), calendar) as number, view);
     if (px < -1 || px > view.pixelLength + 1) continue;
-    out.push({ year: y, px, label: formatYear(y), key: `y${String(y)}` });
+    out.push({ year: y, px, label: formatYear(y), unit: 'year', key: `y${String(y)}` });
   }
   // **最低 2 本は残す**（2026-09-07 の手直し）。1 年より狭くまで拡大すると年の目盛りは
   // 0〜1 本しか立たず、**軸に数字が 1 つも無い**状態になっていた（実測）。そのときは
@@ -56,21 +58,33 @@ export function railTicks(
   const minPoint = denormalize(view.min, calendar);
   const maxPoint = denormalize(view.max, calendar);
   return [
-    { year: minPoint.year, px: 0, label: formatCompleteTimePoint(minPoint), key: 'edge-min' },
+    { year: minPoint.year, px: 0, label: formatCompleteTimePoint(minPoint), unit: 'day', key: 'edge-min' },
     {
       year: maxPoint.year,
       px: view.pixelLength,
       label: formatCompleteTimePoint(maxPoint),
+      unit: 'day',
       key: 'edge-max',
     },
   ];
 }
 
 /**
- * 目盛りラベルのおおよその幅（px）。**「単位: 年」の余白をラベルの最大幅から取る**ために
- * 使う（2026-09-07 の手直し）―― 旧版は余白を 64px に固定していたので、いちばん右の
- * ラベルが余白へ 18.5px 食い込み、紀元前でラベルが伸びると「単位: 年」と重なった。
- * 文字幅は 10px の等幅数字を前提に、半角 ≒ 0.6em・全角 ≒ 1em で見積もる。
+ * 軸の右端の先へ、目盛りラベルが出てよい幅（px）。軸の右の余白（`shell.css` の `--rail-unit-gutter`）には「単位」も
+ * 置くので、そこにかからない幅にする。`shell.css` の `--rail-tick-overhang` と同じ値（`shell-layout.test.ts`）。
+ */
+export const TICK_OVERHANG_PX = 28;
+
+/**
+ * 目盛りのラベルを線の真ん中から左へずらす幅（px）。軸の右端の先へ出すぎる長いラベル（日付など）が「単位」と
+ * 重ならないようにする（B913）。目盛りの線は動かさない。
+ */
+export function tickLabelShiftPx(tick: Pick<RailTick, 'px' | 'label'>, pixelLength: number): number {
+  return Math.max(0, Math.ceil(tick.px + tickLabelWidthPx(tick.label) / 2 - pixelLength - TICK_OVERHANG_PX));
+}
+
+/**
+ * 目盛りラベルのおおよその幅（px）。文字幅は 10px の等幅数字を前提に、半角 ≒ 0.6em・全角 ≒ 1em で見積もる。
  */
 export function tickLabelWidthPx(label: string, fontSizePx = 10): number {
   let em = 0;
