@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { copyFile, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { app, BrowserWindow, dialog, ipcMain, Menu, type MenuItemConstructorOptions } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, session, type MenuItemConstructorOptions } from 'electron';
 
 import { MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH } from '../../domain/window-constants';
 import {
@@ -30,7 +30,7 @@ import {
 } from './app-menu';
 import { isHeadlessRun, shouldWatchParentProcess, windowRevealAction, type HeadlessFlags } from './headless-window';
 import { isProcessAlive, startParentWatch } from './parent-watch';
-import { installProcessErrorLog, rendererGoneRecord } from './process-error-log';
+import { installProcessErrorLog, installUncaughtExceptionNotice, rendererGoneRecord } from './process-error-log';
 import { isAllowedNavigation, isTrustedDevServerUrl } from './renderer-entry';
 import { CLOSE_DECISION, CLOSE_GUARD_LOG, createCloseGuardHub } from './close-guard';
 import {
@@ -44,6 +44,7 @@ import {
   type PendingLoadPathRef,
 } from './ipc-handlers';
 import { createNativeDialogs } from './native-dialogs';
+import { blockSpellCheckDownloads, disableProxyLookup } from './offline-network';
 import { acquireSingleInstanceLock, revealWindow } from './single-instance';
 import { IPC_CHANNEL, type AutoSaveConfig, type DiagnosticLogRecord } from '../ipc/contract';
 import { e2eHarnessAdditionalArguments } from '../ipc/e2e-harness';
@@ -134,6 +135,8 @@ const resolvedUserDataPath = app.getPath('userData');
 mkdirSync(resolvedUserDataPath, { recursive: true });
 app.setPath('userData', resolvedUserDataPath);
 app.setName(APP_DISPLAY_NAME);
+
+disableProxyLookup(app.commandLine);
 
 // --- ユニット U3: 単一インスタンスロック（lost-update 根治 / v3 同型） ------
 //
@@ -602,6 +605,12 @@ function wireIpc(): void {
   appPrefsWriter = writeAppPrefsInOrder;
   const logEnv = diagnosticLogEnv;
   installProcessErrorLog(process, writeMainDiagnostic, Date.now);
+  // 画面を出さない実行（E2E）では、知らせのウィンドウも出さず、標準エラー出力に書く。
+  if (isHeadlessRun(HEADLESS_FLAGS)) {
+    process.on('uncaughtException', (error) => console.error(error));
+  } else {
+    installUncaughtExceptionNotice(process, (title, message) => dialog.showErrorBox(title, message));
+  }
   void pruneDiagnosticLogs(logEnv);
 
   // 自動保存スケジューラは、同じ型付きチャネルを通じてレンダラーに保存を実行させる（実行中の
@@ -784,6 +793,7 @@ if (shouldBootApp) {
     // 最初のウィンドウを作る前に実行し、既定のメニューが有効にならないようにする（データ損失の根本
     // 修正）。
     wireApplicationMenu();
+    blockSpellCheckDownloads(session.defaultSession);
     wireIpc();
     createWindow();
 

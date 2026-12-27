@@ -58,6 +58,7 @@ vi.mock('electron', () => {
   }
   const app = {
     getPath: () => h.dir, setPath: () => {}, setName: () => {},
+    commandLine: { appendSwitch: () => {} },
     requestSingleInstanceLock: () => true,
     whenReady: () => Promise.resolve(),
     on: (event: string, fn: Listener) => h.appListeners.set(event, [...(h.appListeners.get(event) ?? []), fn]),
@@ -82,6 +83,7 @@ vi.mock('electron', () => {
     dialog: { showMessageBox: async () => ({ response: 0 }) },
     ipcMain: { handle: (channel: string, handler: (...args: unknown[]) => unknown) => h.handlers.set(channel, handler) },
     Menu: { buildFromTemplate: () => null, setApplicationMenu: () => {} },
+    session: { defaultSession: { setSpellCheckerDictionaryDownloadURL: () => {} } },
   };
 });
 vi.mock('./parent-watch', () => ({ startParentWatch: () => {}, isProcessAlive: () => true }));

@@ -62,6 +62,25 @@ describe('lostDirectDomainInputs', () => {
     expect(lost(before, ended)).toEqual([{ id: 'd', parent: 'P', years: null, inputs: ['name', 'kindLabel'] }]);
   });
 
+  it('B912: 系列ごと無くなる直轄領は、名前ごとにその区間を返す。入力の無い年の名前も含める', () => {
+    const base = world(1000, [[1000, {}], [1100, { kindLabel: '州' }], [1200, {}]]);
+    const names = ['御料地', '王領', '御料地'];
+    const d = base[2]!;
+    const renamed = history('d', d.series.entries.map((e, i) => ({
+      year: e.start.year,
+      features: e.anchor.snapshot.features.map((f) => ({ ...f, attributes: { ...f.attributes, name: names[i]! } })),
+      vertices: rest.vertices,
+    })));
+    const before = [base[0]!, base[1]!, renamed];
+    const ended = [history('P', [{ year: 900, end: 950, features: [face.feature], vertices: face.vertices }]), base[1]!];
+    const found = lostDirectDomainInputs(before, ended, CAL);
+    expect(found).toHaveLength(1);
+    expect(found[0]!.names!.map((n) => [n.feature.attributes.name, n.intervals.map((iv) => [iv.start.year, iv.end?.year ?? null])])).toEqual([
+      ['御料地', [[1000, 1100], [1200, null]]],
+      ['王領', [[1100, 1200]]],
+    ]);
+  });
+
   it('国が集約地物のまま続く年は数えない', () => {
     const named: Marks = { directDomainNamedByUser: true };
     const before = world(1000, [[1000, named]]);

@@ -164,11 +164,18 @@ function addSnapped(root: DomainRoot, added: Face, year: number, shared: Readonl
 }
 
 /** 板（重なりのダイアログ）で `priority` を優先して追加を確定する。削られるのは相手の側。 */
-function addResolving(root: DomainRoot, added: Face, year: number, priority: FeatureId, other: FeatureId): DomainRoot {
+function addResolving(
+  root: DomainRoot,
+  added: Face,
+  year: number,
+  priority: FeatureId,
+  other: FeatureId,
+  shared: ReadonlyArray<readonly [string, string]> = [],
+): DomainRoot {
   const proposal = createEditProposal(added.feature.id, Y(year), {
     feature: added.feature,
     vertices: added.vertices,
-    sharedCandidateIds: new Map<never, never>(),
+    sharedCandidateIds: new Map(shared.map(([v, f]) => [asVertexId(v), asFeatureId(f)] as const)),
   });
   const binding = createLiveAddBinding(access(root));
   const first = paused(binding.startProcess(proposal));
@@ -533,4 +540,19 @@ it('B388 review: 覆い尽くした直轄領の空の歴史を残さない', () 
   const result=add(base,x,1000);
   expect(checkBeforeSave(result,calendar)).toEqual([]);
   expect(result.histories.some((h)=>h.featureId===d.feature.id)).toBe(false);
+});
+
+it('B514: 上位領域の辺をまたぐ下位領域を前の年に追加しても、交点は後の年でも同じ頂点になる', () => {
+  const parent = face('P', box(0, 16, 0, 16), 1000);
+  const one = add(project([history('P', 1000, parent)]), face('B', [[2, -4], [12, 1], [7, 0]], 1200, P), 1200);
+  // C は国の下の辺の 2 つの角に吸着し、東の辺を (16, 3.0222222) で横切る。
+  const c = faceWithIds('C', [['p0', 0, 0], ['p1', 16, 0], ['c2', 18, 3.4]], 1000, P);
+  const s = addResolving(one, c, 1000, asFeatureId('B'), C, [['p0', 'P'], ['p1', 'P']]);
+  const crossing = (id: FeatureId, year: number) => cited(s, id, year).filter((v) => v.includes('@16,3.02'));
+  const dd = directDomainId(s);
+  expect(crossing(dd, 1000)).toHaveLength(1);
+  for (const [id, year] of [[C, 1000], [C, 1200], [dd, 1200]] as const) {
+    expect(crossing(id, year)).toEqual(crossing(dd, 1000));
+  }
+  expect(loadIssues(s)).toEqual([]);
 });

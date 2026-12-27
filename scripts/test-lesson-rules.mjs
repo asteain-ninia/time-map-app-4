@@ -187,6 +187,23 @@ export function reactWheelRestrictedSyntax() {
   ];
 }
 
+/** 値に `url()` を書けて、画像などの読み込みが起きる CSS の欄。 */
+const LOADING_STYLE_KEYS = '^(background|backgroundImage|borderImage|borderImageSource|listStyle|listStyleImage|mask|maskImage|content|cursor|filter)$';
+
+/**
+ * `style` の、画像を読み込める欄へ値を渡すことの禁止（§5.126）。ファイルの中の文字列に
+ * `url("file://相手のPC/…")` と書いてあると、表示しただけで相手の PC へ接続する。
+ */
+export function loadingStyleRestrictedSyntax() {
+  return [
+    {
+      selector: `JSXAttribute[name.name='style'] Property[key.name=/${LOADING_STYLE_KEYS}/]:not([value.type='Literal'])`,
+      message:
+        'この CSS の欄は url() を受け付けるので、値を渡さない。色は backgroundColor に渡す（開発ガイド §5.126）。',
+    },
+  ];
+}
+
 /**
  * 点の包含の述語。輪の包含を「先頭の頂点 1 点」でこれに聞くと、先頭の頂点が縁に乗ったときに
  * 「中に無い」と読む（B109。bughunt2 でも結合と刃物で同じ形を直した）。輪どうしは
@@ -259,8 +276,6 @@ export const UNFOLDED_COORDINATE_COMPARES = ['quantizedEqual', 'coordinatesEqual
 export const UNFOLDED_COORDINATE_COMPARE_FILES = {
   'src/domain/editing/drag-session.ts':
     'ポインタを押した位置と今の位置（どちらも画面から取った連続の座標）。記録の体どうしの比べではない',
-  'src/domain/editing/deferred-trim-corners.ts':
-    '削りの後置付け替えを番号だけの変更に限るため、元の体と付け替え先・共通辺の端の体が記録の表記まで同じかを問う（B739）。境の長さがあるかは samePointAcrossSeam で読む',
   'src/domain/editing/shape-neutral-vertex.ts':
     '形を変えない頂点の部品。入れる前に同じ点の体の表記を揃えたか・揃えた後も記録が割れるかを問う所と、付け替え・落とす所で、同じ年に同じ id の体の記録が割れるかを問う（B357・B368）',
   'src/domain/editing/later-bodies.ts':

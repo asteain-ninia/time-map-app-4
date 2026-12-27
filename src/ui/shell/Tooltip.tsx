@@ -132,12 +132,10 @@ export function Tooltip(props: TooltipProps): JSX.Element {
     if (anchor === null || bubble === null) return;
     const a = anchor.getBoundingClientRect();
     // 開いている間に文が替わったときも、狭める前の大きさを測る。
-    const { maxWidth, whiteSpace } = bubble.style;
+    const { maxWidth } = bubble.style;
     bubble.style.maxWidth = '';
-    bubble.style.whiteSpace = '';
     const b = bubble.getBoundingClientRect();
     bubble.style.maxWidth = maxWidth;
-    bubble.style.whiteSpace = whiteSpace;
     const viewportWidth = window.innerWidth;
     const menu = placement === 'above' ? null : anchor.closest(BESIDE_CONTAINER[placement]);
     if (menu !== null) {
@@ -185,9 +183,7 @@ export function Tooltip(props: TooltipProps): JSX.Element {
         style={position === null ? undefined : {
           left: position.left,
           top: position.top,
-          ...(position.maxWidth === undefined
-            ? {}
-            : { maxWidth: position.maxWidth, boxSizing: 'border-box', whiteSpace: 'pre-wrap' }),
+          ...(position.maxWidth === undefined ? {} : { maxWidth: position.maxWidth }),
         }}
       >
         {text}

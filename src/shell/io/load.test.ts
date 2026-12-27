@@ -9,7 +9,7 @@ import { manifestToProject, projectsEqual, serialize } from '../../domain/persis
 import { asFeatureId, asVertexId } from '../../domain/ids';
 import { timePointYearMonthDay } from '../../domain/time/time-point';
 import { richValidProject } from '../../domain/persistence/fixtures';
-import { PARSE_OUTCOME } from '../../domain/persistence/boundary';
+import { MAX_PARSE_ISSUES, PARSE_OUTCOME } from '../../domain/persistence/boundary';
 import { BASEMAP_ENTRY, MANIFEST_ENTRY } from './entry-paths';
 import { buildTmap } from './tmap';
 import { loadTmapBytes } from './load';
@@ -34,6 +34,35 @@ describe('loadTmapBytes routes through the Zod boundary (受け入れ基準5)', 
     expect(res.path).toBe('/d/world.gimoza');
     expect(res.manifest).toEqual(manifest);
     expect(Array.from(res.baseMapImage)).toEqual(Array.from(baseMap));
+  });
+
+  it('B925: 深く入れ子にした下位領域の一覧（childIds）は、画面の側へ渡さない', () => {
+    const manifest = serialize(richValidProject());
+    const depth = 5_000;
+    const text = JSON.stringify(manifest).replace(
+      '"kind":"aggregate",',
+      `"kind":"aggregate","childIds":${'['.repeat(depth)}${']'.repeat(depth)},`,
+    );
+    expect(text).toContain('"childIds":[[');
+    const res = loadTmapBytes('/d/deep.gimoza', zipSync({
+      [MANIFEST_ENTRY]: new TextEncoder().encode(text),
+      [BASEMAP_ENTRY]: baseMap,
+    }));
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.manifest).toEqual(manifest);
+  });
+
+  it('B926: 誤りが大量にあるファイルは、途中で検査をやめて断る', () => {
+    const manifest = { ...(serialize(richValidProject()) as object), histories: new Array(200_000).fill(0) };
+    const res = loadTmapBytes('/d/broken.gimoza', tmapWithManifest(manifest));
+    expect(res.ok).toBe(false);
+    if (res.ok || res.reason !== 'invalid' || res.parse?.outcome !== PARSE_OUTCOME.Invalid) {
+      throw new Error('形の誤りとして断る');
+    }
+    const { issues } = res.parse;
+    expect(issues.length).toBe(MAX_PARSE_ISSUES);
+    expect(issues[0]?.path).toEqual(['histories', 0]);
   });
 
   it('B465: 共有解除の選択用の対応を .gimoza で往復し、不正な自己対応は断る', () => {

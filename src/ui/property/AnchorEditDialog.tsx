@@ -85,7 +85,7 @@ export function AnchorEditDialog({ table, context, onConfirm, onCancel, onModalC
         )}
         <span className="anchor-edit__value">
           {item === ANCHOR_EDIT_ITEM.Color && (
-            <span className="anchor-edit__swatch" style={{ background: record.feature.color.fillColor }} aria-hidden="true" />
+            <span className="anchor-edit__swatch" style={{ backgroundColor: record.feature.color.fillColor }} aria-hidden="true" />
           )}
           {anchorEditValueText(record, item, context)}
         </span>

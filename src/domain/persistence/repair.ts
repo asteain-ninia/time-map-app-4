@@ -29,6 +29,7 @@ import {
   type AnchorEntry,
 } from '../anchor-series';
 import { deriveAnchorId } from '../anchor-id';
+import { alignPoleCorners } from '../editing/align-pole-corners';
 import type { Feature } from '../feature';
 import {
   pruneVertexStore,
@@ -606,8 +607,10 @@ function reconcileVertexCoordinates(project: DomainProject, calendar: Calendar):
     changed = true;
     return { featureId: history.featureId, series: { entries: out } };
   });
-  // Spread to preserve optional project fields (uiSettings); see mapSnapshotFeatures.
-  return changed ? { ...project, histories } : project;
+  if (!changed) return project;
+  // 極の隣の頂点の経度が変わると、極までの国境も変わる。頂点の移動と違い、食い違っていた
+  // 座標へ戻してはいけないので、読み込みと同じく、元の記録を渡さずにそろえる。
+  return alignPoleCorners({ ...project, histories: [] }, { ...project, histories }, calendar);
 }
 
 /** 重なりの行で除く地物。画面の説明と実際の修復で同じ対象を引く。 */

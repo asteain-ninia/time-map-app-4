@@ -46,7 +46,7 @@ import {
   RING_COMMAND_STATUS,
   RING_DELETE_OUTCOME,
   MIN_RING_VERTICES,
-  addRing,
+  addDraftedRing,
   canConfirm as canConfirmDraft,
   circleRing,
   clearPreview as clearDraftPreview,
@@ -60,6 +60,7 @@ import {
   placeVertex,
   readRingCircling,
   resetDraft,
+  ringDraftBreak,
   ringPlacementAt,
   setGridSnap,
   snapshotForDeletedFeature,
@@ -68,9 +69,11 @@ import {
   undoVertex,
   updatePreview,
   RING_ADD_MODE,
+  RING_REJECT,
   UNDO_RESULT,
   type RingAddDraft,
   type RingCommandResult,
+  type RingDraftBreak,
   type RingDeleteOutcome,
   type RingIdPorts,
   type RingPreviewSnap,
@@ -80,6 +83,8 @@ import {
 
 import { ADD_STRINGS } from '../add/strings';
 import type { AddProximityCandidate } from '../add/useAddTool';
+
+import { RING_BREAK, ringBreakOf } from '../ring-hierarchy-gate';
 
 import { RING_EDIT_STRINGS, RING_REJECT_MESSAGES } from './strings';
 
@@ -214,6 +219,8 @@ export interface UseRingEditToolState {
   readonly guide: string;
   /** A rejection / info message kept until a meaningful event (教訓 5.12). null = none. */
   readonly message: string | null;
+  /** 描いている輪が穴・飛び地の制約（FR-25）に反しているなら、その知らせ・確定を押したときの断り・反している線。反していなければ null。 */
+  readonly draftBreak: { readonly text: string; readonly refusal: string; readonly edges: RingDraftBreak['edges'] } | null;
   /** Whether the add draft can confirm（3 点以上。利用者が一周と決めた輪は 1 点から）. */
   readonly canConfirm: boolean;
   /**
@@ -346,6 +353,28 @@ function isInOuterSea(shape: Shape, store: VertexStore, point: WorldCoordinate):
 
 function rejectMessage(reason: RingRejectKind): string {
   return RING_REJECT_MESSAGES[reason];
+}
+
+/** 描いている輪の違反の文。途中の知らせ（`text`）と、そのまま確定を押したときの断り（`refusal`）。 */
+function breakTexts({ kind, closingOnly }: RingDraftBreak, mode: RingAddDraft['mode']): { text: string; refusal: string } {
+  const breaks = kind === null ? RING_BREAK.Other : ringBreakOf(kind, mode === RING_ADD_MODE.Hole);
+  switch (breaks) {
+    case RING_BREAK.HoleLeavesOuter:
+    case RING_BREAK.EnclaveLeavesHole:
+    case RING_BREAK.HolesCross:
+    case RING_BREAK.EnclavesCross: {
+      const { breaks: now, breaksOnClosing, breakReasons, breakRemedy, breakRemedyOnClosing } = RING_EDIT_STRINGS;
+      return {
+        text: (closingOnly ? breaksOnClosing : now)[breaks],
+        refusal: breakReasons[breaks] + (closingOnly ? breakRemedyOnClosing : breakRemedy),
+      };
+    }
+    default: {
+      // もとからある輪の違反だけが理由で、確定できない。
+      const text = RING_REJECT_MESSAGES['hierarchy-invalid'];
+      return { text, refusal: text };
+    }
+  }
 }
 
 export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingEditTool {
@@ -762,7 +791,27 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
 
   const flipCirclingSide = useCallback(() => {
     setDraft((d) => (d === null ? d : flipRingSide(d)));
+    setMessage(null);
   }, []);
+
+  // 描いている輪の検証（FR-25、B894）。点・一周の決めかた・対象の面のどれかが変わったときだけ調べ直す。`draft` は
+  // ポインターを動かすたびに新しくなるので、覚えの鍵にしない。
+  const drawing = conflictPaused ? null : draft;
+  const drawnLeaf = drawing === null ? undefined : resolveTargetLeaf(drawing.targetFeatureId);
+  const drawnStore = drawnLeaf === undefined ? undefined : resolveStore();
+  const draftBreak = useMemo(() => {
+    if (drawing === null || drawnLeaf === undefined || drawnStore === undefined) return null;
+    const found = ringDraftBreak(drawnLeaf, drawing, drawnStore);
+    return found === null ? null : { ...breakTexts(found, drawing.mode), edges: found.edges };
+  }, [
+    drawnLeaf,
+    drawnStore,
+    drawing?.vertices,
+    drawing?.mode,
+    drawing?.circledByUser,
+    drawing?.circlingSide,
+    drawing?.containerSide,
+  ]);
 
   const confirm = useCallback(() => {
     if (draft === null || conflictPaused) return;
@@ -775,23 +824,13 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
       setMessage(RING_REJECT_MESSAGES['too-few-vertices']);
       return;
     }
-    const circling = readRingCircling(draft);
-    const { vertices, shares } = circling ?? draft;
-    const result: RingCommandResult = addRing(
-      leaf,
-      draft.mode,
-      vertices,
-      resolveStore(),
-      ids,
-      shares,
-      circling?.ring.poleSide,
-    );
+    const result: RingCommandResult = addDraftedRing(leaf, draft, resolveStore(), ids);
     if (result.status === RING_COMMAND_STATUS.Rejected) {
-      setMessage(rejectMessage(result.reason));
+      setMessage(result.reason === RING_REJECT.HierarchyInvalid && draftBreak !== null ? draftBreak.refusal : rejectMessage(result.reason));
       return;
     }
     runConfirm(snapshotForLeaf(result.feature, result.vertices, result.reusedVertices), true);
-  }, [draft, conflictPaused, resolveTargetLeaf, resolveStore, ids, runConfirm]);
+  }, [draft, draftBreak, conflictPaused, resolveTargetLeaf, resolveStore, ids, runConfirm]);
 
   // --- Derived view -------------------------------------------------------
   const targetId: FeatureId | null =
@@ -843,6 +882,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
     gridSnap,
     guide,
     message,
+    draftBreak,
     canConfirm,
     start,
     resetForSwitch,
