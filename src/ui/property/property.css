@@ -364,6 +364,23 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+  min-inline-size: 0;
+}
+
+/* 囲みと見出しは、表示設定の囲み（`shell.css` の `.display-filter__kinds`）と同じ見た目（B918）。 */
+.basic-info__colors,
+.style-section__color {
+  margin: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius);
+}
+
+.basic-info__colors legend,
+.style-section__color legend {
+  padding: 0 4px;
+  color: var(--c-text-muted);
+  font-size: var(--font-size-small);
 }
 
 .basic-info__message,
@@ -707,6 +724,26 @@
 
 .detail-panel__attributes {
   padding: 8px;
+}
+
+/* 診断情報の一覧（`help-tools.css` の `.diagnostics-panel__overview dl`）と同じ並べ方（B918）。1 つの項目に値が
+ * いくつも続くこと（分割・結合のつながり）があるので、列を名指しする。 */
+.detail-panel__attributes dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 16px;
+  margin: 8px 0 0;
+}
+
+.detail-panel__attributes dt {
+  grid-column: 1;
+  font-weight: 600;
+}
+
+.detail-panel__attributes dd {
+  grid-column: 2;
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .detail-panel__document {

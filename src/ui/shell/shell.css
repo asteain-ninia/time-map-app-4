@@ -364,16 +364,11 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   /* 錨レーンの高さ（設計書 §C.7 の (b)）。**窓が低いと 20px に縮む**（下の @media）。
    * 縮む条件は **窓の大きさだけ**で、選択状態には依存しない（K-3 / §F.2 の受け入れ条件）。 */
   --rail-lane-h: 28px;
-  /* 「単位: 年」を置く軸の右の余白（U-27）。目盛りラベルと重なる余地を構造的に無くす。
-   * **錨レーンの行と目盛りの行が同じ値を読む**ので、印と目盛りの写像がずれない。
-   *
-   * **いちばん右の目盛りラベルのはみ出しぶんを足す**（2026-09-07 の手直し）。ラベルは
-   * 目盛りの上に中央揃えで置くので、右端のラベルは軸の外へ「幅の半分」出る。旧版は
-   * 余白を 64px に固定していたので、実測で「単位: 年」との隙間が 1.5px しか無く、
-   * 紀元前（例「紀元前1200年」）でラベルが伸びると重なった。はみ出しぶんは
-   * `RailTicks` が実際のラベルから見積もって `--rail-tick-overhang` に載せる。 */
-  --rail-unit-text: 46px;
-  --rail-tick-overhang: 18px;
+  /* 「単位: 年」を置く軸の右の余白（U-27）。**錨レーンの行と目盛りの行が同じ値を読む**ので、印と目盛りの写像が
+   * ずれない。いちばん右の目盛りラベルは中央揃えで余白へ半分はみ出すので、その分（`--rail-tick-overhang`）を足す。
+   * それより長くはみ出すラベルは `RailTicks` が左へ寄せる（`rail-ticks.ts` の `TICK_OVERHANG_PX` と同じ値）。 */
+  --rail-unit-text: 36px;
+  --rail-tick-overhang: 28px;
   --rail-unit-gutter: calc(var(--rail-unit-text) + var(--rail-tick-overhang) + 6px);
   /* 錨レーンの配色（`AnchorLane.tsx` が canvas へ描くときに読む）。**色の真実源は
    * ここ**にあり、TSX は名前で引くだけ ―― 所有者が配色を調整するときに触る場所を
@@ -2692,7 +2687,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   outline-offset: 1px;
 }
 
-/* 「単位: 年」は消さない（U-27）。軸の外の余白に置くので目盛りラベルと重ならない。 */
+/* 「単位: 年」は消さない（U-27）。軸の外の余白に置く。 */
 .rail__ticks-unit {
   flex: 0 0 var(--rail-unit-gutter);
   display: flex;
@@ -3547,13 +3542,17 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   position: fixed;
   left: 0;
   top: 0;
+  box-sizing: border-box;
+  /* 窓に入る限り折り返さず、文の中の改行だけで行を分ける（閲覧のみの理由と説明の 2 行）。窓より長い文は折り返し、
+   * 切れ目の無い長い英数字は途中で折る（B917）。 */
+  width: max-content;
   max-width: calc(100vw - 8px);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   background: var(--c-chrome);
   color: var(--c-chrome-text);
   padding: 2px 6px;
   font-size: 12px;
-  /* 折り返さず、文の中の改行だけで行を分ける（閲覧のみの理由と説明の 2 行）。 */
-  white-space: pre;
   border-radius: 3px;
   z-index: 100;
   pointer-events: none;
@@ -3847,7 +3846,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
    項目が板の幅に並びきらないときは、項目ごと次の行へ送る（項目の中では折り返さない。
    下の `.display-filter__kind`）。 */
 .display-filter__kinds,
-.display-filter__emphasize-kinds {
+.display-filter__emphasize-kinds,
+.display-filter__grid {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
@@ -3858,7 +3858,9 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 }
 
 .display-filter__kinds legend,
-.display-filter__emphasize-kinds legend {
+.display-filter__emphasize-kinds legend,
+.display-filter__labels legend,
+.display-filter__grid legend {
   padding: 0 4px;
   color: var(--c-text-muted);
   font-size: var(--font-size-small);

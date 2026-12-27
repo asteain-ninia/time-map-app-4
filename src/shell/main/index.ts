@@ -40,7 +40,7 @@ import {
 import { readDevEnv } from './dev-env';
 import { isHeadlessRun, shouldWatchParentProcess, windowRevealAction, type HeadlessFlags } from './headless-window';
 import { isProcessAlive, startParentWatch } from './parent-watch';
-import { installProcessErrorLog, rendererGoneRecord } from './process-error-log';
+import { installProcessErrorLog, installUncaughtExceptionNotice, rendererGoneRecord } from './process-error-log';
 import { isAllowedNavigation, isTrustedDevServerUrl } from './renderer-entry';
 import { CLOSE_DECISION, CLOSE_GUARD_LOG, createCloseGuardHub } from './close-guard';
 import {
@@ -621,6 +621,12 @@ function wireIpc(): void {
   appPrefsWriter = writeAppPrefsInOrder;
   const logEnv = diagnosticLogEnv;
   installProcessErrorLog(process, writeMainDiagnostic, Date.now);
+  // 画面を出さない実行（E2E）では、知らせのウィンドウも出さず、標準エラー出力に書く。
+  if (isHeadlessRun(HEADLESS_FLAGS)) {
+    process.on('uncaughtException', (error) => console.error(error));
+  } else {
+    installUncaughtExceptionNotice(process, (title, message) => dialog.showErrorBox(title, message));
+  }
   void pruneDiagnosticLogs(logEnv);
 
   // 自動保存スケジューラは、同じ型付きチャネルを通じてレンダラーに保存を実行させる（実行中の

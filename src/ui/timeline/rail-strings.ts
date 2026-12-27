@@ -40,7 +40,8 @@ function perPixelText(daysPerPx: number): string {
     return `${years >= 1 ? Math.round(years).toLocaleString('ja-JP') : years.toFixed(2)}年`;
   }
   if (daysPerPx >= 1) return `${daysPerPx.toFixed(1)}日`;
-  return `${(daysPerPx * 24).toFixed(1)}時間`;
+  const hours = daysPerPx * 24;
+  return hours >= 1 ? `${hours.toFixed(1)}時間` : `${(hours * 60).toFixed(1)}分`;
 }
 
 export const RAIL_STRINGS = {
@@ -64,6 +65,8 @@ export const RAIL_STRINGS = {
 
   /** 目盛りの単位（U-27。**消さない**）。 */
   ticksUnit: '単位: 年',
+  /** 日まで拡大して、目盛りが両端の日付になったとき（B913）。 */
+  ticksUnitDay: '単位: 日',
   /** つまみ（目盛り行そのもの）の読み上げ名。**既存の名前を変えない**（T-1）。 */
   sliderLabel: '時間軸スライダー',
 
