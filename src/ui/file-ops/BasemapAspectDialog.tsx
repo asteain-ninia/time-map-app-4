@@ -16,7 +16,7 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 
-import { useModalKeydown, useModalRegistration } from '../a11y/index';
+import { keepFocusOnBackdropPress, useModalKeydown, useModalRegistration } from '../a11y/index';
 
 import {
   BASEMAP_ASPECT_CHOICE,
@@ -59,6 +59,7 @@ function AspectPanel(props: { readonly store: BasemapAspectPromptStore }): JSX.E
         className="basemap-aspect-backdrop"
         data-testid="basemap-aspect-backdrop"
         aria-hidden="true"
+        onPointerDown={keepFocusOnBackdropPress}
       />
       <div
         className="basemap-aspect-dialog"

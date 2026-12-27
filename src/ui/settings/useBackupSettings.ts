@@ -288,7 +288,13 @@ export function useBackupSettings(port: BackupSettingsPort | undefined): UseBack
       const versionAtRequest = draftVersionRef.current;
       let written: AppPrefsWriteResult;
       try {
-        written = await port.writeAppPrefs(result.value);
+        // 変えた項目だけを書く。設定を開いたときにファイルを読めず既定値を出していても、触っていない項目を
+        // その値で上書きしない（B963）。
+        const { autoSaveIntervalMinutes, backupGenerations } = result.value;
+        written = await port.writeAppPrefs({
+          ...(autoSaveIntervalMinutes === saved.autoSaveIntervalMinutes ? {} : { autoSaveIntervalMinutes }),
+          ...(backupGenerations === saved.backupGenerations ? {} : { backupGenerations }),
+        });
       } catch {
         // 例外の文は英語なので画面に出さない（B916）。
         written = {
@@ -303,7 +309,7 @@ export function useBackupSettings(port: BackupSettingsPort | undefined): UseBack
       setWriting(false);
       if (!written.ok) {
         // 入力は残す（打った値を黙って消さない）。理由を出し、効いている値は書けなかった前のまま。
-        setSaved(written.prefs);
+        if (written.prefs !== null) setSaved(written.prefs);
         setWriteError(written.message);
         setAppliedOnce(false);
         return 'failed';
