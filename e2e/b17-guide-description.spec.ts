@@ -33,7 +33,7 @@ test('道具の説明がフォーカスされたボタンの読み上げに届�
     await page.keyboard.press('Tab');
     await expect(point).toBeFocused();
     await expect(bubble).toBeVisible();
-    expect(await focusedDescription(page)).toBe(tip);
+    await expect.poll(() => focusedDescription(page)).toBe(tip);
     await page.keyboard.press('Space');
     await expect(point).toHaveAttribute('aria-pressed', 'true');
 
@@ -64,7 +64,7 @@ test('メニュー項目の説明が矢印で移したフォーカスに届く',
     const tip = TOOLTIPS[COMMAND_ID.FileOpen]!;
     const bubble = page.getByTestId('tooltip-bubble').filter({ hasText: tip });
     await expect(bubble).toBeVisible();
-    expect(await focusedDescription(page)).toBe(tip);
+    await expect.poll(() => focusedDescription(page)).toBe(tip);
 
     await page.keyboard.press('Escape');
     await expect(bubble).toBeHidden();
