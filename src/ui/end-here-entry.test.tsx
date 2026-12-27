@@ -282,6 +282,57 @@ function recordYears(app: AppBench): number[] {
   return app.store.getState().domain.histories.find((h) => h.featureId === fid('a'))!.series.entries.map((e) => e.start.year);
 }
 
+// 州 a は 1500 年に終わり、国 P は終了年 1800 を書いて延ばしてある（1500〜1800 年は 1 枚の面）。
+describe('B259: 国の存続期間を延ばした期間の歴史の錨を、一覧から削除する', () => {
+  async function openExtended(width: number): Promise<AppBench> {
+    const a = leafTile('a', 0, 0, 10, 10, 'P');
+    const face = leafTile('P', 0, 0, width, 10);
+    const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, {
+      histories: [
+        { featureId: fid('a'), series: { entries: [
+          { anchor: anchorOf('anchor-a-1000', [withName(a.feature, '州A')], a.vertices), start: timePointYear(1000), end: timePointYear(1500) },
+        ] } },
+        { featureId: fid('P'), series: { entries: [
+          { anchor: anchorOf('anchor-P-1000', [withName(aggregate('P'), '国P')], []), start: timePointYear(1000), end: timePointYear(1500) },
+          { anchor: anchorOf('anchor-P-1500', [withName(face.feature, '国P')], face.vertices), start: timePointYear(1500), end: timePointYear(1800) },
+        ] } },
+      ],
+      settings: DEFAULT_SETTINGS,
+      baseMap: DEFAULT_BASEMAP,
+    });
+    expect(app.has('repair-dialog')).toBe(false);
+    await app.moveTo(1500);
+    await app.click('mode-view');
+    act(() => app.store.getState().setActiveFeature(fid('P')));
+    await app.flush();
+    return app;
+  }
+  const exists = (app: AppBench, year: number) => featureByIdAt(app.store.getState().domain, timePointYear(year), fid('P')) !== undefined;
+
+  it('確認の画面が 1500 年から存在しなくなると言い、確定すると存在しない', async () => {
+    const app = await openExtended(10);
+    await app.click('anchor-interval-summary-anchor-P-1500');
+    await app.click('anchor-interval-delete-anchor-P-1500');
+    expect(app.text('anchor-delete-impact')).toContain('下位領域が存在しない');
+    await app.click('anchor-delete-impact-confirm');
+    expect([1499, 1500, 1799].map((year) => exists(app, year))).toEqual([true, false, false]);
+  });
+
+  it('形を直してあれば、確認の画面を開かずに理由を言い、［1500年で終了する］は形の変更が無くなると言う', async () => {
+    const app = await openExtended(12);
+    const before = app.store.getState().domain;
+    await app.click('anchor-interval-summary-anchor-P-1500');
+    await app.click('anchor-interval-delete-anchor-P-1500');
+    expect(app.has('anchor-delete-impact')).toBe(false);
+    expect(document.body.textContent).toContain(PROPERTY_STRINGS.intervalExtendedShapeDiffers('1500年'));
+    expect(app.store.getState().domain).toBe(before);
+    await app.click('end-here');
+    expect(app.text('end-here-impact-ends')).toContain('1500年の歴史の錨は削除されます（形の変更）');
+    await app.click('end-here-impact-confirm');
+    expect([1499, 1500, 1799].map((year) => exists(app, year))).toEqual([true, false, false]);
+  });
+});
+
 describe('B672・B675: より新しい年の歴史の錨が残ることを、終了する前に確認する', () => {
   const reappears = (year: number) => PROPERTY_STRINGS.endHereImpactReappears(formatTimePoint(timePointYear(year)));
   const reappearsDone = (year: number) => PROPERTY_STRINGS.endHereDoneReappears(formatTimePoint(timePointYear(year)));
@@ -357,6 +408,37 @@ describe('B672・B675: より新しい年の歴史の錨が残ることを、終
     expect(featureByIdAt(app.store.getState().domain, timePointYear(1400), fid('a'))).toBeUndefined();
     await app.key('z', { ctrlKey: true, code: 'KeyZ' });
     expect(app.store.getState().domain.histories).toEqual(before.histories);
+  });
+
+  it.each([
+    ['作業メモ', { detailDocument: '1200年に遷都した' }, '作業メモの変更'],
+    ['種別ラベル', { kindLabel: '王国' }, '種別の変更: （なし） → 王国'],
+    ['参照名', { referenceName: '旧王国' }, '参照名の変更: （なし） → 旧王国'],
+    ['上位領域', { parentId: fid('P') }, '上位領域の変更: なし → 国P'],
+  ])('削除する歴史の錨の%sの変化も言う', async (_, change, line) => {
+    const tile = leafTile('a', 0, 0, 10, 10);
+    const other = leafTile('b', 20, 0, 10, 10, 'P');
+    const rec = (id: string, year: number, feature: Parameters<typeof withName>[0], name: string, vertices: typeof tile.vertices) => ({
+      anchor: anchorOf(`anchor-${id}-${String(year)}`, [withName(feature, name)], vertices), start: timePointYear(year), end: null,
+    });
+    const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, {
+      histories: [
+        { featureId: fid('a'), series: { entries: [
+          rec('a', 1000, tile.feature, '州A', tile.vertices), rec('a', 1200, { ...tile.feature, ...change }, '州A', tile.vertices),
+        ] } },
+        { featureId: fid('b'), series: { entries: [rec('b', 1000, other.feature, '州B', other.vertices)] } },
+        { featureId: fid('P'), series: { entries: [rec('P', 1000, aggregate('P'), '国P', [])] } },
+      ],
+      settings: DEFAULT_SETTINGS,
+      baseMap: DEFAULT_BASEMAP,
+    });
+    expect(app.has('repair-dialog')).toBe(false);
+    await app.moveTo(1200);
+    await app.click('mode-view');
+    act(() => app.store.getState().setActiveFeature(fid('a')));
+    await app.flush();
+    await app.click('end-here');
+    expect(app.text('end-here-impact-ends')).toContain(`1200年の歴史の錨は削除されます（${line}）`);
   });
 
   it('［この年に歴史の錨を作成］で作ったばかりの歴史の錨の年でも、確認を増やさずに終了できる', async () => {

@@ -66,7 +66,7 @@ import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 
 import { absorbRepeatedAnchorsAfterEdit } from './absorb-repeated-anchors';
-import { LEAF_PERIOD_SOURCE, leafPeriodMint, makeAggregateLeafPeriod, type LeafPeriod } from './aggregate-leaf-period';
+import { copiesFormerChildren, LEAF_PERIOD_SOURCE, leafPeriodMint, makeAggregateLeafPeriod, type LeafPeriod } from './aggregate-leaf-period';
 import {
   directDomainIntervalsOf,
   directDomainYearsOf,
@@ -278,6 +278,23 @@ function aggregateWidenedWithoutChildren(
   );
   if (widened.length === 0) return [];
   return intersectIntervals(widened, childPresenceSplit(existenceIndexOf(after, calendar), featureId).empty, calendar);
+}
+
+/** `after` で無くなった、地物 `featureId` の末端地物の歴史の錨と、`before` で効いていた区間。 */
+function deletedLeafEntries(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+  featureId: FeatureId,
+  calendar: Calendar,
+): readonly { readonly entry: AnchorEntry; readonly interval: TimeInterval }[] {
+  const entriesIn = (histories: readonly FeatureHistory[]) => histories.find((h) => h.featureId === featureId)?.series.entries ?? [];
+  const kept = new Set(entriesIn(after).map((e) => e.anchor.id));
+  const entries = entriesIn(before);
+  return entries.flatMap((entry, i) =>
+    !kept.has(entry.anchor.id) &&
+    entry.anchor.snapshot.features.some((f) => f.id === featureId && f.kind === FEATURE_KIND.Leaf)
+      ? [{ entry, interval: { start: entry.start, end: effectiveEnd(entries, i, calendar) } }]
+      : []);
 }
 
 /**
@@ -886,7 +903,8 @@ export interface EditFeatureIntervalOptions {
  * 後の年（{@link yearsPastLastExistence}）に下位領域の居ない区間があるなら、その区間を末端地物にする（B74。
  * `aggregate-leaf-period.ts`。写せなければ断る）。
  * 集約地物の歴史の錨が、同じ地物が集約地物ではなかった年（末端地物の期間など）へ広がり、そこに下位領域が居ないなら
- * 断る（`aggregateWithoutChildren`）。
+ * 断る（`aggregateWithoutChildren`）。ただし、終了年を書いて延ばした期間の末端地物の歴史の錨を削除したときは、その年が元の
+ * 「存在しない」に戻るので通す。形を直してあれば断る（`extendedShapeDiffers`）。
  *
  * 編集で所属の変わった年に、その上位領域が編集した地物の下（下位領域、またはその下）に居ることになるなら断る
  * （`parentBelowSelf`。B346。`interval-parent-cycle.ts`）。
@@ -952,14 +970,23 @@ export function editFeatureInterval(
       leafPeriods.push(made.leafPeriod);
     }
   }
-  // **同じ地物が末端地物として居た年へ、集約地物の歴史の錨を広げる編集は断る**。居る区間は
+  // **同じ地物が末端地物として居た年へ、集約地物の歴史の錨を広げる編集は断る**（下の、延ばした期間の削除を除く）。居る区間は
   // 増えないので上の段を通らず、下位領域の無い集約地物が残る。下位領域の無い年は末端地物のまま、という所有者の答えに
   // 合わせ、編集を断って最初の年を言う（`aggregateWidenedWithoutChildren`）。
   if (isAggregate) {
     const bare = aggregateWidenedWithoutChildren(
       histories, base, featureId, endEdits.filter((e) => e.cleared).map(({ start, end }) => ({ start, end })), calendar,
     );
-    if (bare[0] !== undefined) return { ok: false, reason: { code: 'aggregateWithoutChildren', from: bare[0].start } };
+    // 延ばした期間の末端地物の歴史の錨を削除したときは、その年が元の「存在しない」に戻る（要件定義書の原則 3・6）。
+    // 形が写したときのままでなければ、形が黙って失われないように断る（原則 13）。
+    if (bare.length > 0) {
+      const deleted = deletedLeafEntries(histories, base, featureId, calendar);
+      const edited = deleted.find(({ entry, interval }) =>
+        intersectIntervals([interval], bare, calendar).length > 0 && !copiesFormerChildren(histories, featureId, entry, calendar));
+      if (edited !== undefined) return { ok: false, reason: { code: 'extendedShapeDiffers', at: edited.entry.start } };
+      const left = subtractIntervals(bare, mergeIntervals(deleted.map((d) => d.interval), calendar), calendar);
+      if (left[0] !== undefined) return { ok: false, reason: { code: 'aggregateWithoutChildren', from: left[0].start } };
+    }
   }
   // どの年にも存在しなくなった集約地物と直轄領は、残った空の記録も落とし（B374。所有者の裁定 2026-12-24）、ほかの年の記録が
   // 指して残らないようにする（B191-3a）。

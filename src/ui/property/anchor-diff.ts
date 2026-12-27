@@ -21,9 +21,11 @@
 
 import type { AnchorEntry } from '../../domain/anchor-series';
 import type { AnchorSnapshot } from '../../domain/anchor';
+import { colorInfoEqual } from '../../domain/attributes';
 import {
   FEATURE_KIND,
   featureDisplayName,
+  isDirectDomainLeaf,
   referencedVertexIds,
   type Feature,
 } from '../../domain/feature';
@@ -242,6 +244,38 @@ export function changesBetween(
     changes.push({ kind: ANCHOR_CHANGE.Shape, before: null, after: null });
   }
   return changes;
+}
+
+/**
+ * {@link changesBetween} のうち、利用者が書いた変化だけ（終了で歴史の錨を削除する前の確認が言う）。アプリが作っただけの次の変化は
+ * 除く。
+ *   - 末端地物と集約地物が入れ替わっただけの形の変化。ただし、存続期間を延ばした期間の末端地物の形を利用者が直していれば
+ *     （`leafShapeDrawn`。集約地物から末端地物になったときだけ聞く）言う。
+ *   - 自動配色が塗り替えた色（塗り色と選択時の色）。
+ *   - 上位領域に付いて行く直轄領の名前と色（利用者が付けた印の無いもの）。
+ */
+export function userChangesBetween(
+  previous: AnchorEntry,
+  current: AnchorEntry,
+  featureId: FeatureId,
+  parentNames: ParentNameResolvers,
+  leafShapeDrawn: () => boolean,
+): readonly AnchorChange[] {
+  const before = featureInSnapshot(previous.anchor.snapshot, featureId);
+  const after = featureInSnapshot(current.anchor.snapshot, featureId);
+  if (before === null || after === null) return [];
+  const follows = isDirectDomainLeaf(after);
+  return changesBetween(previous, current, featureId, parentNames).filter(({ kind }) => {
+    if (kind === ANCHOR_CHANGE.Name) return !follows || after.directDomainNamedByUser === true;
+    if (kind === ANCHOR_CHANGE.Style) {
+      if (follows) return after.directDomainColorByUser === true;
+      const { autoColorEnabled, fillColor, selectedColor } = before.color;
+      return !(autoColorEnabled && after.color.autoColorEnabled) ||
+        !colorInfoEqual(before.color, { ...after.color, fillColor, selectedColor });
+    }
+    if (kind === ANCHOR_CHANGE.Shape && before.kind !== after.kind) return after.kind === FEATURE_KIND.Leaf && leafShapeDrawn();
+    return true;
+  });
 }
 
 /** 画面に出す言葉（1 か所に集める、NFR 5.7）。 */

@@ -222,7 +222,7 @@ describe('B346: 歴史の錨の削除・開始年の移動で、地物が互い�
   it('ほかの理由で断る編集（B の 2500 年の歴史の錨を削除する）は、その理由のまま断る', () => {
     const root = swapped();
     const tried = tryInterval(root, buildDeleteAnchorIntent(fid('B'), anchorIdOf(root, 'B', 2500)));
-    expect(tried.outcome === 'refused' ? tried.reason.code : tried.outcome).toBe('aggregateWithoutChildren');
+    expect(tried.outcome === 'refused' ? tried.reason.code : tried.outcome).toBe('extendedShapeDiffers');
   });
 });
 

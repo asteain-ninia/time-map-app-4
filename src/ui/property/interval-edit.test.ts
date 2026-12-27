@@ -66,6 +66,7 @@ describe('intervalRejectionMessage (FR-70)', () => {
     { code: 'startNotBeforeEnd', runEnd: timePointYear(2000) },
     { code: 'invalidTime', error: 'month-out-of-range' },
     { code: 'aggregateWithoutChildren', from: timePointYear(-50) },
+    { code: 'extendedShapeDiffers', at: timePointYear(1500) },
     { code: 'parentBelowSelf', at: timePointYear(2500), parentId: asFeatureId('b'), parentName: '乙国' },
   ];
 
@@ -131,10 +132,11 @@ describe('intervalRejectionMessage (FR-70)', () => {
 });
 
 describe('anchorDeleteRefusalMessage（歴史の錨を消す前の板を開かずに言う断り）', () => {
-  it('確定が必ず断る 3 つの理由は、確定と同じ文を、削除の断りの頭で返す（B914）', () => {
+  it('確定が必ず断る理由は、確定と同じ文を、削除の断りの頭で返す（B914）', () => {
     const reasons: readonly IntervalRejectReason[] = [
       { code: 'deleteChangesNothing', at: timePointYear(500) },
       { code: 'aggregateWithoutChildren', from: timePointYear(500) },
+      { code: 'extendedShapeDiffers', at: timePointYear(1500) },
       { code: 'parentBelowSelf', at: timePointYear(2500), parentId: asFeatureId('b'), parentName: '乙国' },
     ];
     for (const r of reasons) {

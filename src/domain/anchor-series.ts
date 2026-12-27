@@ -176,6 +176,11 @@ export type RejectReason =
    */
   | { readonly code: 'aggregateWithoutChildren'; readonly from: TimePoint }
   /**
+   * 集約地物の存続期間を延ばした期間の、末端地物の歴史の錨（`at` 年から）を削除すると、その年からこの地物は存在しなくなるが、
+   * 形が、下位領域を合わせて写したときの形と違う（`affiliation/aggregate-leaf-period.ts` の `copiesFormerChildren`）。
+   */
+  | { readonly code: 'extendedShapeDiffers'; readonly at: TimePoint }
+  /**
    * 存続期間の編集で、この地物の上位領域になる地物（`parentId`）が、同じ年にこの地物の下（下位領域、またはその下）に
    * 居ることになる（B346。互いを上位領域にする記録を作らない。`affiliation/interval-parent-cycle.ts`）。`at` はそうなる
    * 最初の年、`parentName` はその年の `parentId` の表示名。

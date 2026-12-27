@@ -171,6 +171,8 @@ export function intervalRejectionMessage(
         return PROPERTY_TEXT.intervalLeafPeriodFormerChildrenPresent;
       case 'aggregateWithoutChildren':
         return PROPERTY_STRINGS.intervalAggregateWithoutChildren(formatTimePoint(reason.from), formatThatTime(reason.from));
+      case 'extendedShapeDiffers':
+        return PROPERTY_STRINGS.intervalExtendedShapeDiffers(formatTimePoint(reason.at));
       case 'parentBelowSelf':
         return PROPERTY_STRINGS.intervalParentBelowSelf(formatTimePoint(reason.at), reason.parentName);
       case 'parentLeafWithChildren':
@@ -195,12 +197,14 @@ export function refusesSavingTogether(reason: IntervalRejectReason): boolean {
  * 教訓 5.26）。ほかの理由は undefined（板を開き、確定が言う）。
  *   - 消しても記録が変わらない（`deleteChangesNothing`）。
  *   - 消すと、下位領域の無い年へ集約地物の歴史の錨が広がる（`aggregateWithoutChildren`）。
+ *   - 消すと、延ばした期間に直した形が失われる（`extendedShapeDiffers`）。
  *   - 消すと、上位領域がこの地物の下に居る年へ 1 つ前の歴史の錨の所属が広がる（`parentBelowSelf`。B346）。
  *   - 消すと、1 枚の面の年の上位領域を集約地物 ＋ 直轄領に作り替えられない（`parentLeafWithChildren`。問 2 の段 Q2-12a）。
  */
 export function anchorDeleteRefusalMessage(reason: IntervalRejectReason): string | undefined {
   return reason.code === 'deleteChangesNothing' ||
     reason.code === 'aggregateWithoutChildren' ||
+    reason.code === 'extendedShapeDiffers' ||
     reason.code === 'parentBelowSelf' ||
     reason.code === 'parentLeafWithChildren'
     ? intervalRejectionMessage(reason, PROPERTY_STRINGS.anchorDeleteFailedPrefix)

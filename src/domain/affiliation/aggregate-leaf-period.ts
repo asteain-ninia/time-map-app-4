@@ -31,9 +31,16 @@ import {
   type Feature,
 } from '../feature';
 import { alignMultiPolygon } from '../geo/index';
+import { samePointKey } from '../geo/seam';
 import { countLongEdgesInMultiPolygon, restoreDroppedPoints, subdivideLongEdges } from '../geo/long-edge';
 import { isMultiPolygonEmpty } from '../geometry/index';
-import { existingSliceAt, existenceIndexOf, existenceIntervals, sliceVertexStore } from '../hierarchy/existence';
+import {
+  existingChildIntervals,
+  existingSliceAt,
+  existenceIndexOf,
+  existenceIntervals,
+  sliceVertexStore,
+} from '../hierarchy/existence';
 import { buildForest, descendantIds, type Forest } from '../hierarchy/forest';
 import { resolveFeatureArea, SHAPE_RESOLUTION_FAILURE } from '../hierarchy/resolve-shape';
 import { asRingId, asVertexId, type FeatureId } from '../ids';
@@ -41,7 +48,9 @@ import type { FeatureHistory } from '../persistence/serialize';
 import { collectLeafShapeVertices } from '../promotion/direct-domain';
 import { deterministicMint } from '../promotion/materialize-over-time';
 import { netLonLatArea } from '../promotion/subtract-across-seam';
+import type { BuiltDirectDomainShape } from '../promotion/direct-domain';
 import { buildLandShape, shapeKeepsLand, type Land } from '../promotion/land';
+import type { Shape } from '../ring';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
@@ -132,6 +141,75 @@ function outlineOf(forest: Forest, store: VertexStore, id: FeatureId): Land | un
   return { kind: 'planar', shape, area: netLonLatArea(aligned) };
 }
 
+/** 年 `shapeAt` の、集約地物 `aggId` の下位領域の和を写した末端地物の形。作れないなら undefined。 */
+function childrenOutlineShape(
+  forest: Forest,
+  store: VertexStore,
+  aggId: FeatureId,
+  mint: (prefix: string) => string,
+): BuiltDirectDomainShape | undefined {
+  const outline = outlineOf(forest, store, aggId);
+  if (outline === undefined) return undefined;
+  const ids = { nextVertexId: () => asVertexId(mint('v')), nextRingId: () => asRingId(mint('r')) };
+  const built = buildLandShape(outline, ids, []);
+  return built !== undefined && shapeKeepsLand(built, outline) ? built : undefined;
+}
+
+/** 輪が同じ種類で、同じ点を同じ向きに回るか（始まりの頂点は問わない）。 */
+function sameRing(a: RingPoints, b: RingPoints): boolean {
+  const n = a.points.length;
+  return a.type === b.type && n === b.points.length &&
+    b.points.some((_, offset) => a.points.every((p, i) => p === b.points[(i + offset) % n]));
+}
+interface RingPoints {
+  readonly type: string;
+  readonly points: readonly string[];
+}
+const ringPointsOf = (shape: Shape, store: VertexStore): readonly RingPoints[] =>
+  shape.rings.map((ring) => ({
+    type: `${ring.kind} ${ring.circlingSide ?? ''}`,
+    points: ring.vertexIds.map((id) => {
+      const vertex = store.byId.get(id);
+      return vertex === undefined ? '' : samePointKey(vertex.coordinate);
+    }),
+  }));
+
+/**
+ * 地物 `aggId` の末端地物の記録 `entry` の形が、それより古い年に最後に居た下位領域を合わせた形
+ * （{@link makeAggregateLeafPeriod} が `Preceding` で写す形）と同じか。`entry` の始まりの年に下位領域が居れば偽。
+ */
+export function copiesFormerChildren(
+  histories: readonly FeatureHistory[],
+  aggId: FeatureId,
+  entry: AnchorEntry,
+  calendar: Calendar,
+): boolean {
+  const { snapshot } = entry.anchor;
+  const self = snapshot.features.find((f) => f.id === aggId);
+  if (self?.kind !== FEATURE_KIND.Leaf) return false;
+  // 下位領域が最後に居なくなった年。
+  let childless: TimePoint | null = null;
+  for (const { interval } of existingChildIntervals(existenceIndexOf(histories, calendar), aggId)) {
+    if (compare(interval.start, entry.start, calendar) > 0) continue;
+    if (interval.end === null || compare(interval.end, entry.start, calendar) > 0) return false;
+    if (childless === null || compare(childless, interval.end, calendar) < 0) childless = interval.end;
+  }
+  const shapeAt = childless === null ? null : latestBoundaryBefore(histories, childless, calendar);
+  if (shapeAt === null) return false;
+  const slice = existingSliceAt(histories, shapeAt, calendar);
+  const forest = buildForest(slice.features);
+  if (forest.byId.get(aggId)?.kind !== FEATURE_KIND.Aggregate) return false;
+  const built = childrenOutlineShape(forest, sliceVertexStore(slice), aggId, leafPeriodMint(histories));
+  if (built === undefined) return false;
+  const left = [...ringPointsOf(built.shape, createVertexStore(built.vertices))];
+  const own = ringPointsOf(self.shape, snapshot.vertices);
+  return own.length === left.length && own.every((ring) => {
+    const i = left.findIndex((other) => sameRing(ring, other));
+    if (i >= 0) left.splice(i, 1);
+    return i >= 0;
+  });
+}
+
 /**
  * 集約地物 `aggId`（自分の系列を持つ）の区間 `interval` を、`source` の側の年の下位領域を合わせた形の末端地物にする。
  * `interval` は下位領域の居ない区間であること（`interval-edit.ts` の `emptyAggregateIntervals` が返す区間の中）。
@@ -176,14 +254,9 @@ export function makeAggregateLeafPeriod(
     return { ok: false, reason: { code, featureIds: present } };
   }
 
-  // 2. 下位領域の和を、保存できる連続の形にする。
-  const outline = outlineOf(forest, store, aggId);
-  if (outline === undefined) return unresolved;
-
-  // 3. 頂点と輪（下位領域の頂点は使い回さない）。読み直した面積を確かめる。
-  const ids = { nextVertexId: () => asVertexId(mint('v')), nextRingId: () => asRingId(mint('r')) };
-  const built = buildLandShape(outline, ids, []);
-  if (built === undefined || !shapeKeepsLand(built, outline)) return unresolved;
+  // 2・3. 下位領域の和を、保存できる連続の形にし、頂点と輪を作る（下位領域の頂点は使い回さない）。読み直した面積を確かめる。
+  const built = childrenOutlineShape(forest, store, aggId, mint);
+  if (built === undefined) return unresolved;
 
   // 5. 区間の境で割ってから置き換える。
   const index = histories.findIndex((h) => h.featureId === aggId);

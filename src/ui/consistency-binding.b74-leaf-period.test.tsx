@@ -14,6 +14,7 @@ import { createAnchorEntry, resolveAt } from '../domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { PROCESS_STATUS } from '../domain/consistency/index';
 import { FEATURE_KIND, createAggregateFeature, createLeafFeature, referencedVertexIds, type Feature } from '../domain/feature';
+import { existenceIndexOf, existenceIntervals } from '../domain/hierarchy/existence';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, idToString } from '../domain/ids';
 import { checkConsistency } from '../domain/persistence/consistency';
 import { PARSE_OUTCOME, parseManifest } from '../domain/persistence/boundary';
@@ -264,7 +265,7 @@ describe('末端地物にした区間へ集約地物の歴史の錨を広げる�
     expect(checkBeforeSave(after1, calendar)).toEqual([]);
     expect(loadIssues(reopened(after1))).toEqual([]);
   });
-  it('終わりの側: 末端地物にした区間（500 年から）の歴史の錨を消すと、押す前の空打ちも確定も同じ理由で断る', () => {
+  it('終わりの側: 末端地物にした区間（500 年から）の歴史の錨を消すと、確定し、500 年から存在しない（B259）', () => {
     // F（0 年からの集約地物）と a・b（0 年から 500 年まで F の下）。F の終わりを 900 年へ延ばすと 500 年から末端地物として続く。
     const aIds = ['p0', 'p1', 'p2', 'p3'];
     const bIds = ['p1', 'p4', 'p5', 'p2'];
@@ -290,11 +291,14 @@ describe('末端地物にした区間へ集約地物の歴史の錨を広げる�
       .find((h) => h.featureId === asFeatureId('F'))!
       .series.entries.find((e) => e.start.year === 500)!;
     const intent = buildDeleteAnchorIntent(asFeatureId('F'), leafAnchor.anchor.id);
-    const expected = { code: 'aggregateWithoutChildren', from: Y(500) };
-    const preview = previewAnchorIntervalForRoot(after1, intent);
-    expect(preview.ok ? 'ok' : preview.reason).toEqual(expected);
+    expect(previewAnchorIntervalForRoot(after1, intent).ok).toBe(true);
     const second = bindingOf(after1).start(intent);
-    expect(second.ok ? 'ok' : second.reason).toEqual(expected);
+    if (!second.ok || second.result.status !== PROCESS_STATUS.Committed) throw new Error('確定しない');
+    const after2 = second.result.state;
+    expect(featureAt(after2, 'F', 499)?.kind).toBe(FEATURE_KIND.Aggregate);
+    expect(existenceIntervals(existenceIndexOf(after2.histories, calendar), asFeatureId('F'))).toEqual([{ start: Y(0), end: Y(500) }]);
+    expect(checkBeforeSave(after2, calendar)).toEqual([]);
+    expect(loadIssues(reopened(after2))).toEqual([]);
   });
 });
 

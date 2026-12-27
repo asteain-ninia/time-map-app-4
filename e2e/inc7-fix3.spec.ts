@@ -323,6 +323,10 @@ test.describe('4 回目 #1 — 連邦を作った年のうちに州を全部終�
       await selectRow(page, childName(0), childId(0));
       await page.getByTestId('sidebar-tab-properties').click();
       await page.getByTestId('end-here').click();
+      // 連邦へ移した年の歴史の錨を削除するので、所属の変化が無くなると言う。
+      await expect(page.getByTestId('end-here-impact-ends')).toContainText('上位領域の変更');
+      await expect(page.getByTestId('end-here-impact-ends')).toContainText(FED);
+      await page.getByTestId('end-here-impact-confirm').click();
       await expect(page.getByTestId('end-here-impact')).toHaveCount(0);
       await selectRow(page, childName(1), childId(1));
       await page.getByTestId('sidebar-tab-properties').click();

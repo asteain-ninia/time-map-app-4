@@ -419,6 +419,9 @@ export const PROPERTY_STRINGS = {
    */
   intervalAggregateWithoutChildren: (from: string, thatTime: string): string =>
     `${from}からの年にはこの地物の下位領域が存在しないため、集約地物の歴史の錨を${thatTime}まで広げられません。下位領域がない年は、末端地物の歴史の錨で表現してください。`,
+  /** 延ばした期間の歴史の錨を削除できない理由（B259）。`year` はその歴史の錨の始まりの年で、文に出す操作は `endHereLabel`。 */
+  intervalExtendedShapeDiffers: (year: string): string =>
+    `この歴史の錨の形は、${year}より古い年の下位領域を合わせた形と異なります。削除すると、この形が失われ、${year}からこの地物は存在しなくなります。形が不要な場合は、${year}に移動して［${year}で終了する］を押してください。`,
   /**
    * 同じく、存続期間を直せない理由: 編集で所属の変わった年に、この地物の上位領域になる地物がこの地物の下（下位領域、
    * またはその下）に居ることになる（B346。`domain/affiliation/interval-parent-cycle.ts`）。`year` はそうなる最初の年、
