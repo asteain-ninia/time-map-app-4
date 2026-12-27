@@ -3,7 +3,7 @@
 // All user-facing strings for the merge controller live here so the UI layer never
 // embeds bare literals in JSX (教訓 5.19) and the copy is a single source.
 
-import { REPARENT_STRINGS } from '../reparent/strings';
+import { absenceGapText, REPARENT_STRINGS } from '../reparent/strings';
 
 export const MERGE_STRINGS = {
   /** Guide while collecting targets (fewer than 2 chosen). */
@@ -33,6 +33,8 @@ export const MERGE_STRINGS = {
   targetRemoved: (name: string): string => `「${name}」を対象から外しました。`,
   /** 外した知らせが出ている間に同じ地物を加え直したとき、知らせと対象が食い違わないように差し替える文。 */
   targetAdded: (name: string): string => `「${name}」を対象に追加しました。`,
+  /** ツールを選ぶ前から選択していた地物（最初の対象）をクリックしたとき。対象から外さない（B590）。 */
+  targetKept: (name: string): string => `「${name}」はすでに対象です。外す場合は［選択を解除］を押してください。`,
 } as const;
 
 /** 結ぶ道具の段数（設計書 §C.4 の「手順 n/m」の m）。1 = 地物を選ぶ / 2 = まとめ方を選ぶ。 */
@@ -68,6 +70,14 @@ export const MERGE_OPTIONS_STRINGS = {
     `${name}（${REPARENT_STRINGS.absentDestinationNote(thisTime)}）`,
   /** Label for the new-parent name input. */
   parentCreateNameLabel: '新規上位領域の名称',
+
+  /** 途中で存在しなくなって再び存在する結合対象の、再び存在する年からの扱いの選択（B389・B558）。 */
+  absenceCrossingHeading: '存在しない期間の後の扱い',
+  absenceCrossingLine: (name: string, absentFrom: string, reappearsAt: string, thatTime: string): string =>
+    `${absenceGapText(name, absentFrom, reappearsAt)}${thatTime}からの扱いを選択してください。`,
+  /** 初めの選択。 */
+  absenceCrossingStop: '再び存在する年からは、元の地物として存在する',
+  absenceCrossingCarry: '再び存在する年からも、結合後の地物に含める',
 
   /** プロパティ (property) section heading. */
   propertyHeading: 'プロパティ',

@@ -53,7 +53,7 @@ import {
   applyAffiliationProposal,
   type AffiliationSnapshot,
 } from '../domain/editing/apply-affiliation-proposal';
-import { settleParentAfterAdd, settleParentAfterResolution } from '../domain/editing/settle-after-add';
+import { refuseUnsettledParent, settleParentAfterAdd, settleParentAfterResolution } from '../domain/editing/settle-after-add';
 import { compare as compareTime } from '../domain/time/normalized';
 import type { TimePoint } from '../domain/time/time-point';
 import { validate as validateTimePoint } from '../domain/time/validate';
@@ -626,8 +626,12 @@ export const createLiveAddBinding: CreateLiveAddBinding = (access) => {
       ...ports,
       // 試し当てで上位領域を整えられなくても、整えられない年から新しい面が重なりの解決で居なくなると、残った年では整う。
       // 整っていない形が残るときだけ、解決の後の記録でもう一度整える（B930）。
-      settleBeforeCommit: (before, finalState) =>
-        connectDrawnFace(before, settleParentAfterResolution(finalState, proposal.featureId, proposal.anchorTime, calendar), proposal),
+      // それでも、整っていない年をこの確定が新しく作るなら断る（要件定義書の原則 10）。
+      settleBeforeCommit: (current, finalState) => {
+        const settled = settleParentAfterResolution(finalState, proposal.featureId, proposal.anchorTime, calendar);
+        refuseUnsettledParent(current, settled, proposal.featureId, proposal.anchorTime, calendar);
+        return connectDrawnFace(current, settled, proposal);
+      },
     }),
   });
 };

@@ -47,6 +47,7 @@ import { verticesAt } from '../../src/ui/live-lookup';
 import { segmentsCross, thinPath, type LonLat } from '../../manual/tools/thin';
 import { leaveViewMode, openDepthOptions, type WorldPos } from '../helpers';
 import {
+  clearSelectionByEscape,
   confirmReparent,
   expandInLedger,
   featureIdInLedger,
@@ -342,6 +343,7 @@ recordScenario(SAMPLE_ID, {
     // 5. 1807 年: プロイセンの第 2 次・第 3 次分割の片を結んで「ワルシャワ公国」にし、種別を入れる。
     await jumpYear(ctx, WARSAW, { label: `${yearText(WARSAW)}へ` });
     await ctx.pause(1000);
+    await clearSelectionByEscape(ctx);
     await pickTool(ctx, 'edit.merge', { label: '結ぶの道具' });
     const count = page.getByTestId('merge-target-count');
     await ctx.click(await ctx.mapPoint(asWorld(cut('1793-prussia').cutPieceAt)), { label: '地図で第 2 次分割の片を押す' });

@@ -39,9 +39,6 @@ export interface UnsavedWarningDialogProps {
   readonly zIndex?: number;
 }
 
-/** Initial position of the warning panel (centred-ish on the overlay). */
-const INITIAL_POSITION = { x: 360, y: 220 } as const;
-
 export function UnsavedWarningDialog(props: UnsavedWarningDialogProps): JSX.Element {
   const { onChoose, zIndex, savePath = null, replacement } = props;
   const canSave = replacement?.dirty !== false;
@@ -74,7 +71,7 @@ export function UnsavedWarningDialog(props: UnsavedWarningDialogProps): JSX.Elem
       <DraggablePanel
         id="unsaved-warning"
         title={title}
-        initialPosition={INITIAL_POSITION}
+        initialPosition="center"
         // 重なりの画面（conflict.css の 1000）より上に出す。同じ 1000 では後に
         // 描かれる重なりの画面が当たり判定を受け、終了の確認が押せなかった。
         // 背景地図の縦横比の確認（1100）よりも上（終了・入れ替えが最優先）。

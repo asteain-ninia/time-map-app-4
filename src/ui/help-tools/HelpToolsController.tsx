@@ -73,11 +73,6 @@ import { DIAGNOSTICS_TEXT } from '../discovery/strings';
 import { shortcutRows } from './shortcut-rows';
 
 /** Which help/tools view is currently open (only one at a time). */
-// **`Search` は増分 4 で消えた。** 「地物を検索」は独立したモーダルをやめ、
-// **地物一覧の絞り込み欄へ焦点を入れるだけ**になった（E-6）。理由は 2 つ:
-//   1. 母集団が一覧とは別に組まれていた（N-41。同じ世界に「探す集合」が 2 つあった）
-//   2. **年を属性の検索対象に入れていた**ので、数字 1 文字でほぼ全件が一致した（C10）
-// 行き先の結線は合成ルート（`App.tsx`）が持つ。
 const HELP_VIEW = {
   None: 'none',
   Settings: 'settings',

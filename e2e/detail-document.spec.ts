@@ -38,8 +38,7 @@ test.describe('fr98 — 作業メモの編集（サイドバー編集面 + フ�
       await expect(section).toBeVisible();
       // 節は初期は折りたたみ（増分 2 の手直し D2 / 設計書 §C.6）。開いてから中を見る。
       await openPropertySection(page, 'detail-document-section');
-      // 編集できるときは、切替なしで初めから入力欄が出る（プレーンテキスト）。
-      await expect(section.getByTestId('detail-doc-mode-edit')).toHaveCount(0);
+      // 編集できるときは、初めから入力欄が出る（プレーンテキスト）。
       const textarea = section.getByTestId('detail-doc-textarea');
       await expect(textarea).toBeVisible();
       await textarea.fill('**重要**な城の記録');

@@ -15,6 +15,17 @@ interface Stop {
   readonly repeated: boolean;
 }
 
+test('B599: 起動した直後の Esc 1 回で最初の案内が閉じる', async () => {
+  const { app, page } = await launchApp({ keepFirstRunGuide: true });
+  try {
+    await expect(page.getByTestId('first-run-guide')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('first-run-guide')).toHaveCount(0);
+  } finally {
+    await app.close();
+  }
+});
+
 test('B599: 最初の案内の［閉じる］に Tab で届き、Enter で閉じる', async () => {
   const { app, page } = await launchApp({ keepFirstRunGuide: true });
   try {

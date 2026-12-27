@@ -8,6 +8,7 @@ import {
   enterEditMode,
   launchApp,
   projectStats,
+  targetSelectedFace,
 } from './helpers';
 
 const tools = [
@@ -29,7 +30,7 @@ async function arm(page: Page, tool: (typeof tools)[number], cx: number, cy: num
     if (tool.points === 2) await page.mouse.click(x + 35, y + 15);
   } else {
     await page.getByTestId(`tool-${tool.id}`).click();
-    await page.mouse.click(cx, cy);
+    await targetSelectedFace(page, tool.id, cx, cy);
     await page.mouse.click(tool.id === 'edit.knife' ? cx - 200 : cx - 35, cy - 30);
     if (tool.points === 2) await page.mouse.click(cx + 35, cy - 30);
   }

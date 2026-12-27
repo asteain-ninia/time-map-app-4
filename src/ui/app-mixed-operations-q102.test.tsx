@@ -94,6 +94,10 @@ async function editingAt(app:AppBench,year:number):Promise<void>{
   if(app.text('app-active-tool')!=='edit.select')await app.click('tool-edit.select');
   await app.moveTo(year);
 }
+/** 前の手で選択した地物を最初の対象にせず（B590）、地図で対象を押すところから始める。 */
+async function clearSelection(app:AppBench):Promise<void>{
+  act(()=>app.store.getState().setActiveFeature(null));await app.flush();
+}
 async function select(app:AppBench,id:string):Promise<void>{
   act(()=>app.store.getState().setGlobalDepth(id==='P'?0:1));await app.flush();
   const lon=id==='T'?15:id==='P'?35:id==='OC'?85:75;
@@ -197,7 +201,7 @@ async function operation(app:AppBench,op:Op,step:number):Promise<OpResult>{
       if(next===undefined||next.box.east-next.box.west<7)return false;
       const {box,probe}=next;
       const lon=box.west+(box.east-box.west)*(op.pick%2===0?0.4:0.6);
-      await app.click('tool-edit.knife');
+      await clearSelection(app);await app.click('tool-edit.knife');
       await app.tap('knife-input-layer',probe.lon,probe.lat);
       await app.tap('knife-input-layer',lon,box.north+3);
       await app.tap('knife-input-layer',lon,box.south-3);
@@ -212,7 +216,7 @@ async function operation(app:AppBench,op:Op,step:number):Promise<OpResult>{
     }else{
       if(picks.length<2)return false;
       const index=op.pick%(picks.length-1);
-      await app.click('tool-edit.merge');
+      await clearSelection(app);await app.click('tool-edit.merge');
       for(const [,probe] of [picks[index]!,picks[index+1]!])await app.tap('merge-input-layer',probe.lon,probe.lat);
       await confirm(app,'merge-confirm');
       await waitFor(()=>expect(app.has('merge-options-dialog')).toBe(true));
@@ -229,7 +233,7 @@ async function operation(app:AppBench,op:Op,step:number):Promise<OpResult>{
     await editingAt(app,year);
     // 集約の P を地図で選択できる深さ、次に現在の所属と逆の操作を選ぶ。
     act(()=>app.store.getState().setGlobalDepth(target.parentId===fid('P')?1:0));await app.flush();
-    await app.click('tool-edit.reparent');await app.tap('reparent-input-layer',15,-15);
+    await clearSelection(app);await app.click('tool-edit.reparent');await app.tap('reparent-input-layer',15,-15);
     if(target.parentId!==fid('P'))await app.tap('reparent-input-layer',35,-15);
     await confirm(app,'reparent-confirm');
     if(target.parentId===fid('P'))await app.click('reparent-parent-none');

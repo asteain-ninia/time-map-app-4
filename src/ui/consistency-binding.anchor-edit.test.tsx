@@ -511,6 +511,27 @@ describe('錨編集: 上位領域', () => {
     expect(result).toMatchObject({ message: '移動先の面情報が見つからないため、所属変更できません。' });
   });
 
+  it('点情報だけを下位領域に持つ上位領域になるときは、錨編集でできることを言って断る（B577）', () => {
+    const town = (year: number, parentId?: typeof p) => createAnchorEntry(
+      createAnchor(asAnchorId(`t@${String(year)}`), createAnchorSnapshot(
+        [createPointFeature(asFeatureId('t'), createBasicAttributes('都市', 0, 9999), color, asVertexId('t0'), parentId === undefined ? {} : { parentId })],
+        createVertexStore([createVertex(asVertexId('t0'), createCoordinate(5, 5))]),
+      )),
+      y(year), null,
+    );
+    // 国 p の面情報の下位領域 k は 1300 年に終わる。
+    const root = rootOf(
+      { featureId: asFeatureId('t'), series: { entries: [town(1000, p), town(1300)] } },
+      history('k', [{ year: 1000, end: 1300, corners: other, parentId: p }]),
+      history('p', [{ year: 1000, name: '王国', aggregate: true }]),
+    );
+    const result = edit(root, 't', 1300, { parent: 'older' });
+    expect(result).toMatchObject({
+      status: PROCESS_STATUS.Rejected,
+      message: '「都市」だけを「王国」の下位領域にすることはできません。点情報・線情報だけを下位領域に持つ上位領域は、形が無いため地図に表示できません。「上位領域」を「そのまま」にするか、先に面情報を「王国」の下位領域にしてください。',
+    });
+  });
+
   it('形を持つ末端が上位領域になる形では、選んだ錨の期間だけ直轄領ができる', () => {
     const small2: readonly Corner[] = [['o1', -9, 2], ['o2', -5, 2], ['o3', -5, 6], ['o4', -9, 6]];
     const inside: readonly Corner[] = [['i1', 2, 2], ['i2', 6, 2], ['i3', 6, 6], ['i4', 2, 6]];

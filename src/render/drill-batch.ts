@@ -18,9 +18,15 @@
 import type { WorldCoordinate } from '../domain/coordinate';
 
 import { DEFAULT_ADD_STYLE, draftCursor, snapRingPrimitive, type SnapRingStyle } from './add-batch';
-import { draftOutline, type DraftOutline } from './draft-outline';
+import { draftOutline } from './draft-outline';
+import {
+  closingPrimitives,
+  markerPrimitives,
+  placedEdgePrimitives,
+  previewPrimitives,
+  type DraftShapeStyle,
+} from './draft-primitives';
 import type { DrawPrimitive } from './map-renderer';
-import type { WorldPoint } from './vtransform';
 
 // --- 仮表示のスタイル（穴あけの色とサイズを定義する唯一の場所） ---
 //
@@ -29,15 +35,9 @@ import type { WorldPoint } from './vtransform';
 // デザインにしている（FR-78 仮スタイル）。クロージング線は半透明の線で描く（仕様 §クロージング線
 // 半透明）。
 
-export interface DrillStyle extends SnapRingStyle {
+export interface DrillStyle extends SnapRingStyle, DraftShapeStyle {
   /** 領域の強調色（辺と配置済みマーカー）。 */
   readonly regionStroke: string;
-  /** カーソルに追従するプレビューマーカーの塗り色（現在のホバー位置）。 */
-  readonly previewMarkerFill: string;
-  readonly edgeWidthPx: number;
-  readonly previewWidthPx: number;
-  readonly closingWidthPx: number;
-  readonly markerRadiusPx: number;
 }
 
 /** 穴あけの仮表示の既定スタイル。プロジェクトテーマなどで上書きできる。 */
@@ -62,81 +62,6 @@ export interface DrillDraft {
   readonly previewSnap?: WorldCoordinate | null;
 }
 
-function toWorldPoint(c: WorldCoordinate): WorldPoint {
-  return { lon: c.lon, lat: c.lat };
-}
-
-/** クロージング線用に、強調色を半透明にした色文字列を返す（仕様 §クロージング線半透明）。 */
-function translucent(stroke: string): string {
-  return `${stroke}66`; // 8 ビットの 16 進アルファ値（約 0.4）を付け、未完成のリングだと一目で分かるようにする。
-}
-
-/** 配置済みのすべての領域頂点のマーカー（仮スタイル）。 */
-function markerPrimitives({ corners }: DraftOutline, style: DrillStyle): DrawPrimitive[] {
-  return corners.map((c) => ({
-    kind: 'point',
-    at: toWorldPoint(c),
-    radiusPx: style.markerRadiusPx,
-    fill: style.regionStroke,
-  }));
-}
-
-/** 配置済みの領域頂点を順に結ぶ折れ線（頂点が 2 点以上のとき）。 */
-function placedEdgePrimitives({ placed }: DraftOutline, style: DrillStyle): DrawPrimitive[] {
-  if (placed.length < 2) return [];
-  return [
-    {
-      kind: 'line',
-      points: placed.map(toWorldPoint),
-      widthPx: style.edgeWidthPx,
-      stroke: style.regionStroke,
-    },
-  ];
-}
-
-/**
- * 最後に配置した頂点から現在のプレビュー点までを結ぶカーソル追従のプレビュー辺と、
- * プレビューマーカーを返す。プレビュー辺は、配置済みの頂点が 1 点以上あり、
- * かつプレビュー点があるときだけ描く（教訓 5.18: 配置済みだが未ホバーのときは辺を描かない）。
- */
-function previewPrimitives({ cursor }: DraftOutline, style: DrillStyle): DrawPrimitive[] {
-  const at = cursor.at(-1);
-  if (at === undefined) return [];
-  const out: DrawPrimitive[] = [];
-  if (cursor.length > 1) {
-    out.push({
-      kind: 'line',
-      points: cursor.map(toWorldPoint),
-      widthPx: style.previewWidthPx,
-      stroke: style.regionStroke,
-    });
-  }
-  out.push({
-    kind: 'point',
-    at: toWorldPoint(at),
-    radiusPx: style.markerRadiusPx,
-    fill: style.previewMarkerFill,
-  });
-  return out;
-}
-
-/**
- * 最後に配置した頂点から最初の頂点へ戻る半透明のクロージング線を返す（仕様 §クロージング線
- * 半透明）。1〜2 点でつぶれたループを作らないよう、閉じられる状態（頂点が 3 点
- * 以上）になったときだけ描く（教訓 5.18）。
- */
-function closingPrimitives(draft: DrillDraft, { closing }: DraftOutline, style: DrillStyle): DrawPrimitive[] {
-  if (draft.region.length < 3 || closing.length < 2) return [];
-  return [
-    {
-      kind: 'line',
-      points: closing.map(toWorldPoint),
-      widthPx: style.closingWidthPx,
-      stroke: translucent(style.regionStroke),
-    },
-  ];
-}
-
 /**
  * 穴あけの仮表示に使う描画要素の一覧を、奥から手前の順で構築する。
  * 順序は、配置済みの辺、半透明のクロージング線、カーソル追従のプレビュー辺とマーカー、
@@ -154,10 +79,10 @@ export function buildDrillPrimitives(
   if (draft.region.length === 0) return snapRing;
   const outline = draftOutline(draft.region, draftCursor(draft.preview, snapped));
   return [
-    ...placedEdgePrimitives(outline, style),
-    ...closingPrimitives(draft, outline, style),
-    ...previewPrimitives(outline, style),
-    ...markerPrimitives(outline, style),
+    ...placedEdgePrimitives(outline, style, style.regionStroke),
+    ...closingPrimitives(outline, draft.region.length >= 3, style, style.regionStroke),
+    ...previewPrimitives(outline, style, style.regionStroke),
+    ...markerPrimitives(outline, style, style.regionStroke),
     ...snapRing,
   ];
 }

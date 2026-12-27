@@ -19,7 +19,7 @@ import { dirname, resolve } from 'node:path';
 
 import { test, expect, type Page } from '@playwright/test';
 
-import { commitSquareFace, enterEditMode, launchApp, returnToViewMode, listedFeatureCount } from './helpers';
+import { commitSquareFace, enterEditMode, launchApp, returnToViewMode, listedFeatureCount, armToolUnselected } from './helpers';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const shotDir = resolve(projectRoot, 'screenshots');
@@ -67,7 +67,7 @@ test.describe('FR-52 — 結合の上位領域・属性継承元を選ぶダイ�
       await enterEditMode(page);
       const mergeTool = page.getByTestId('tool-edit.merge');
       await expect(mergeTool).toBeEnabled();
-      await mergeTool.click();
+      await armToolUnselected(page, 'edit.merge');
       await expect(mergeTool).toHaveAttribute('aria-pressed', 'true');
 
       // --- 3. Click each face body → both picked as merge targets (count 0→1→2). ---

@@ -6,7 +6,7 @@
 
 import { expect, type Page } from '@playwright/test';
 
-import { leaveViewMode, listedFeatureCount, returnToViewMode } from '../helpers';
+import { leaveViewMode, listedFeatureCount, returnToViewMode, armToolUnselected, TOOLS_TAKING_SELECTION } from '../helpers';
 import { saveExplorationSplit } from './explore-history';
 
 export interface Anomaly {
@@ -123,7 +123,10 @@ export function createExploration() {
       record('edit-tool-missing', `tool-edit.${tool} not visible in the tool rail`);
       return false;
     }
-    if ((await btn.getAttribute('aria-pressed')) !== 'true') await btn.click();
+    if ((await btn.getAttribute('aria-pressed')) !== 'true') {
+      if (TOOLS_TAKING_SELECTION.includes(`edit.${tool}`)) await armToolUnselected(page, `edit.${tool}`);
+      else await btn.click();
+    }
     await expect(btn).toHaveAttribute('aria-pressed', 'true');
     return true;
   }

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { commitOneFace, launchApp } from './helpers';
+import { commitOneFace, launchApp, targetSelectedFace } from './helpers';
 
 for (const tool of ['knife', 'drill'] as const) {
   for (const mode of ['untouched', 'blurred', 'sibling', 'cleared', 'cleared-only'] as const) {
@@ -9,7 +9,7 @@ for (const tool of ['knife', 'drill'] as const) {
       try {
         const { cx, cy } = await commitOneFace(page);
         await page.getByTestId(`tool-edit.${tool}`).click();
-        await page.mouse.click(cx, cy);
+        await targetSelectedFace(page, `edit.${tool}`, cx, cy);
         if (tool === 'knife') {
           await page.mouse.click(cx - 200, cy);
           await page.mouse.click(cx + 200, cy);

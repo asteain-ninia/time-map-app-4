@@ -95,7 +95,11 @@ export type CarriedAttributeKey =
 /** 全部の鍵（網羅性は `Record<CarriedAttributeKey, ...>` の型で守られる）。 */
 const ALL_KEYS: readonly CarriedAttributeKey[] = Object.values(CARRIED_ATTRIBUTE);
 
-/** 地物から引き継ぐ属性を取り出す。 */
+/**
+ * 地物から引き継ぐ属性を取り出す。種別ラベル・参照名・作業メモは「無い」を空文字で表す（地物の側では
+ * absent）。唯一の空の形にしておかないと、同じかどうかの判定が undefined と '' で食い違う
+ * （教訓 5.18: 空文字も値である）。
+ */
 export function carriedAttributesOf(feature: Feature): CarriedAttributes {
   return {
     name: feature.attributes.name,

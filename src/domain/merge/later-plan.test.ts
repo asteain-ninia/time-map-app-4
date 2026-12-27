@@ -269,6 +269,7 @@ function directPlan(
   return planMergeDirectDomain({
     histories,
     endingIds: ending.map(fid),
+    directDomainTargets: [],
     propertySourceId: propertySourceId === undefined ? undefined : fid(propertySourceId),
     result: aggregate('R'),
     at: y(100),
@@ -379,7 +380,7 @@ describe('planMergeDirectDomain', () => {
       hist('Sa', [[0, rect('Sa', 0, 10, 10, 20, { parent: 'A' })]]),
       hist('Sb', [[0, rect('Sb', 10, 10, 20, 20, { parent: 'B' })]]),
     ];
-    const preview = previewMergeDirectDomain(histories, [fid('A'), fid('B')], y(100), CAL);
+    const preview = previewMergeDirectDomain(histories, [fid('A'), fid('B')], [], y(100), CAL);
     if (preview.kind !== 'ok') throw new Error('expected ok');
     expect(preview.steps.map((s) => ({ at: s.at.year, changed: s.changed.map((c) => String(c.featureId)) })))
       .toEqual([{ at: 300, changed: ['A', 'B'] }]);
@@ -587,7 +588,7 @@ describe('planMergeDirectDomain: 番号と輪', () => {
       hist('Sa', [[0, rect('Sa', 0, 10, 10, 20, { parent: 'A' })]]),
       hist('Sb', [[0, rect('Sb', 20, 10, 30, 20, { parent: 'B' })]]),
     ];
-    const preview = previewMergeDirectDomain(histories, [fid('A'), fid('B')], y(100), CAL);
+    const preview = previewMergeDirectDomain(histories, [fid('A'), fid('B')], [], y(100), CAL);
     if (preview.kind !== 'ok') throw new Error('expected ok');
     expect(preview.steps.map((s) => ({ at: s.at.year, changed: s.changed.map((c) => String(c.featureId)) })))
       .toEqual([{ at: 300, changed: [] }]);

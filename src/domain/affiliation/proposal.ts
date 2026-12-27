@@ -31,18 +31,13 @@ import {
   type Feature,
 } from '../feature';
 import { standingInSlice } from '../hierarchy/existence';
-import { buildForest, directChildIds, hasChildren } from '../hierarchy/forest';
+import { buildForest, descendantIds, directChildIds, hasChildren } from '../hierarchy/forest';
 import { resolveFeatureArea, SHAPE_RESOLUTION_FAILURE } from '../hierarchy/resolve-shape';
 import { HIERARCHY_VIOLATION, validateHierarchy } from '../hierarchy/validate';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
 import { nextRawId, type IdGeneratorState, type IdReservation, type TimeSource } from '../id-generator';
 import { createVertexStore, type Vertex, type VertexStore } from '../vertex';
-import {
-  buildDirectDomainForLeaf,
-  findMidEdgeContact,
-  stageMayComeFromMidEdge,
-  type DirectDomainMintPorts,
-} from '../promotion';
+import type { DirectDomainMintPorts } from '../promotion';
 import { withCrossingsOnEdges } from '../promotion/direct-domain-crossings';
 import {
   AFFILIATION_REJECT,
@@ -54,21 +49,19 @@ import {
   type NewAggregateSpec,
   type ParentDecision,
 } from './decision';
+import { attemptDirectDomain, type DirectDomainRefusal } from './direct-domain-attempt';
 import type { CarryAcrossAbsence } from './parent-carry';
 import {
   MSG_AFFILIATION_HIERARCHY,
   MSG_AFFILIATION_UNION_REJECTED,
   MSG_AFFILIATION_INTERNAL,
-  MSG_AFFILIATION_DIFF_FAILED,
-  MSG_AFFILIATION_LONG_EDGE,
-  MSG_AFFILIATION_WORLD_CIRCLING,
-  MSG_AFFILIATION_REMAINDER_MISMATCH,
+  MSG_AFFILIATION_OPERATION_NAME,
   MSG_AFFILIATION_TARGET_KIND,
   MSG_AFFILIATION_TARGET_MISSING,
-  msgAffiliationMidEdgeVertex,
   affiliationRejectMessage,
   msgAffiliationAlreadyTop,
   msgAffiliationAlreadyUnder,
+  msgAffiliationNoLand,
 } from './messages';
 import { MOVED_TARGET_DROP, planMovedTargets, type MovedTargetDrop } from './moved-targets';
 
@@ -125,13 +118,11 @@ export interface AffiliationRejected {
     | AffiliationRejectKind
     /** 選んだ地物が、どれもすでに行き先の直下に居る。 */
     | 'already-there'
+    /** 移した後の行き先が、面情報の下位領域を 1 つも持たない（点情報・線情報だけになる）。 */
+    | 'no-land'
     | 'hierarchy'
     | 'internal'
-    | 'long-edge'
-    /** 上位領域にする面か下位領域が、世界を一周する輪を持つ（技術方針 §6.27）。 */
-    | 'world-circling'
-    | 'remainder-mismatch'
-    | 'diff-failed';
+    | DirectDomainRefusal['reason'];
   readonly message: string;
   /** 機械可読詳細 (関与地物 ID 等)。 */
   readonly detail?: unknown;
@@ -353,6 +344,8 @@ export interface BuildProposalOptions {
    * 与えるため) なので、名前は 1 つで足りる。
    */
   readonly directDomainNameOverride?: string;
+  /** 行き先の下が点情報・線情報だけになるときの断りの文。省略時は所属変更ツールの文（錨編集は次にできることが違う）。 */
+  readonly noLandMessage?: typeof msgAffiliationNoLand;
   /** 形だけ無い期間を越える引き継ぎの選択（B389）。板の選択を確定まで運ぶ口。 */
   readonly carryAcrossAbsence?: CarryAcrossAbsence;
 }
@@ -440,6 +433,14 @@ export function buildAffiliationProposalForTargets(
     movedIds.includes(f.id) ? withChosenParentId(f, realized.parentId) : f,
   );
 
+  const landless = rejectLandlessParent(
+    reparented,
+    movedIds,
+    realized.parentId,
+    options.noLandMessage ?? msgAffiliationNoLand,
+  );
+  if (landless !== undefined) return landless;
+
   // 張り替えで下位領域を全て失った集約地物は、ここでは消さない（問 2 の段 Q2-8）。記録は変わらず、その年に
   // 存在しないことは読む側が決める。どの年にも存在しなくなった記録は、確定が最後に落とす
   // （`vacated-aggregates.ts` の `dropVacatedAggregates`）。
@@ -511,6 +512,30 @@ export function buildAffiliationProposalForTargets(
   return { status: 'proposal', proposal };
 }
 
+/**
+ * 移した後の行き先が、面情報を 1 つも下に持たない集約地物なら断る（B577）。集約地物の形は下位領域の和なので（FR-35）、
+ * 点情報・線情報だけを下位領域に持つ集約地物は形を持たず、地図に表示できない。行き先が末端地物なら、その土地が
+ * 直轄領になるので断らない。
+ */
+function rejectLandlessParent(
+  reparented: readonly Feature[],
+  movedIds: readonly FeatureId[],
+  parentId: FeatureId | undefined,
+  message: typeof msgAffiliationNoLand,
+): AffiliationRejected | undefined {
+  if (parentId === undefined) return undefined;
+  const forest = buildForest(reparented);
+  const parent = forest.byId.get(parentId);
+  if (parent?.kind !== FEATURE_KIND.Aggregate) return undefined;
+  const below = descendantIds(forest, parentId).map((id) => forest.byId.get(id));
+  if (below.some((f) => f?.kind === FEATURE_KIND.Leaf)) return undefined;
+  const names = movedIds.flatMap((id) => {
+    const moved = forest.byId.get(id);
+    return moved === undefined ? [] : [featureDisplayName(moved)];
+  });
+  return reject('no-land', message(names, featureDisplayName(parent)), { targetIds: movedIds, parentId });
+}
+
 // --- FR-37 直轄領自動生成 (教訓 5.7 / 5.29 単一真実源) -------------------------
 
 /** {@link generateDirectDomains} の結果。 */
@@ -530,7 +555,7 @@ type DirectDomainsResult =
 
 /**
  * 張り替え+sweep 後の状態で、下位領域を得た全ての形状持ち末端 (leaf/point/line だが実質
- * leaf) について FR-37 直轄領を生成し、子として挿入する (単一真実源 buildDirectDomainForLeaf,
+ * leaf) について FR-37 直轄領を生成し、子として挿入する (単一真実源 attemptDirectDomain,
  * 教訓 5.29)。親は次段の promoteParents が
  * 形状なし集約へ変換する。
  *
@@ -615,68 +640,16 @@ function generateDirectDomains(
     // 名前の上書き (G-4 / FR-37 must)。空文字は「指定なし」として既定名称へ倒す
     // (合成規則は `directDomainName` の 1 か所, 教訓 5.29)。
     const override = options.directDomainNameOverride;
-    const result = buildDirectDomainForLeaf(
+    const result = attemptDirectDomain(
       f,
       forest,
-      childIds,
       store,
       ports,
+      MSG_AFFILIATION_OPERATION_NAME,
       override !== undefined && override !== '' ? override : undefined,
     );
-    if (result.kind === 'unresolved' && result.stage === 'world-circling') {
-      return {
-        status: 'rejected',
-        rejection: reject('world-circling', MSG_AFFILIATION_WORLD_CIRCLING, { featureId: f.id }),
-      };
-    }
-    if (result.kind === 'unresolved' && result.stage === 'long-edge') {
-      // 分け残しを保存できる形に打ち直せなかった。確定すると面積が黙って変わる（B105）。
-      return {
-        status: 'rejected',
-        rejection: reject('long-edge', MSG_AFFILIATION_LONG_EDGE, { featureId: f.id }),
-      };
-    }
-    // 面情報の頂点が別の面情報の辺の途中に乗っている形（T 字）なら、その原因と直し方を言う（B198。目盛りへ丸めた
-    // 頂点が相手の辺から外れ、残りの面積が合わない）。元の形が解けないなど、T 字が原因でない段では言わない。
-    // 断りの種別は段のまま。
-    const contact =
-      result.kind === 'unresolved' && stageMayComeFromMidEdge(result.stage)
-        ? findMidEdgeContact(f, forest, childIds, store)
-        : undefined;
-    const message = (fallback: string): string =>
-      contact === undefined
-        ? fallback
-        : msgAffiliationMidEdgeVertex(
-            featureDisplayName(contact.vertexOwner),
-            featureDisplayName(contact.edgeOwner),
-          );
-    if (result.kind === 'unresolved' && (result.stage === 'area-mismatch' || result.stage === 'add-up')) {
-      // 残りの面積が合わない（B110）。半周の形とは限らないので、長い辺の文を使わない。
-      return {
-        status: 'rejected',
-        rejection: reject('remainder-mismatch', message(MSG_AFFILIATION_REMAINDER_MISMATCH), {
-          featureId: f.id,
-          stage: result.stage,
-        }),
-      };
-    }
-    if (result.kind === 'unresolved' && result.stage === 'diff') {
-      // 集合演算そのものが断った（残りの形を計算できない）。面積の話ではないので、文を分ける。
-      return {
-        status: 'rejected',
-        rejection: reject('diff-failed', message(MSG_AFFILIATION_DIFF_FAILED), { featureId: f.id }),
-      };
-    }
-    if (result.kind === 'unresolved') {
-      // 元形状/子の和/差分が U06 で解決できなかった。直轄領なしでは元形状が沈黙裡に
-      // 失われるため、データ損失を防いで拒否する (教訓 5.26)。
-      return {
-        status: 'rejected',
-        rejection: reject('internal', message(MSG_AFFILIATION_INTERNAL), {
-          featureId: f.id,
-          stage: result.stage,
-        }),
-      };
+    if (result.kind === 'refused') {
+      return { status: 'rejected', rejection: reject(result.reason, result.message, result.detail) };
     }
     if (result.kind === 'empty') continue; // 退化ガード: 子が親を完全被覆 → 直轄領不要。
     additions.push(result.directDomain);

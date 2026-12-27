@@ -86,14 +86,12 @@ describe('作業メモのセクション — プレーンテキスト (FR-98)', 
     expect(text.querySelector('a')).toBeNull();
   });
 
-  it('編集できるときは初めから書き込み欄が出る（閲覧との切替は無い）', () => {
+  it('編集できるときは初めから書き込み欄が出る', () => {
     renderSection();
     expect(screen.getByTestId('detail-doc-textarea')).toHaveValue('**太字**の文書');
     expect(screen.getByTestId('detail-doc-textarea')).toHaveAccessibleName(
       PROPERTY_STRINGS.detailDocTextareaLabel,
     );
-    expect(screen.queryByTestId('detail-doc-mode-edit')).toBeNull();
-    expect(screen.queryByTestId('detail-doc-mode-view')).toBeNull();
   });
 
   it('打った文字は親へ返すだけで、自分では覚えない（制御されている証）', () => {

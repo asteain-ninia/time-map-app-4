@@ -88,9 +88,9 @@ test.describe('B401・B405 — 欄に焦点がある間の道具の打鍵', () =
     try {
       // 追加の道具は点が無くても止める側（useKeyboardOwnership の注記）なので、
       // 大域へ譲る形は分ける道具が対象だけを掴んでいる局面で見る。
-      const first = await commitOneFace(page);
+      await commitOneFace(page);
       await page.getByTestId('tool-edit.knife').click();
-      await page.mouse.click(first.cx, first.cy);
+      await expect(page.getByTestId('knife-tool')).toHaveAttribute('data-flow', 'drawing-cut');
       await expect(page.getByTestId('knife-point-count')).toHaveText('0');
       await expect(page.getByTestId('app-can-redo')).toHaveText('0');
 

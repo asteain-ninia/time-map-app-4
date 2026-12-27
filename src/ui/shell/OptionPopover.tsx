@@ -29,12 +29,8 @@
 
 import { useCallback, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
+import { anchoredPanelPosition, keepSamePosition, type PanelPosition } from './anchored-panel';
 import { useDismissable } from './use-dismissable';
-
-/** 画面の端からの余白（増分 3 の `SnapOptions` と同じ値）。 */
-const VIEWPORT_MARGIN = 8;
-/** アンカーとパネルのすき間。 */
-const ANCHOR_GAP = 4;
 
 export interface OptionPopoverRenderContext {
   /** いま開いているか（中身を開いている間だけ数え直したいときに使う）。 */
@@ -90,7 +86,7 @@ export function OptionPopover(props: OptionPopoverProps): JSX.Element {
   const [open, setOpen] = useState(false);
   /** 開け閉めの回数。開き直した板の欄で、前に開いたときに打った文字を戻さないための印にする。 */
   const [toggles, setToggles] = useState(0);
-  const [position, setPosition] = useState<{ left: number; top: number } | null>(null);
+  const [position, setPosition] = useState<PanelPosition | null>(null);
   const anchorRef = useRef<HTMLButtonElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const panelId = useId();
@@ -115,18 +111,8 @@ export function OptionPopover(props: OptionPopoverProps): JSX.Element {
     const anchor = anchorRef.current;
     const panel = panelRef.current;
     if (anchor === null || panel === null) return;
-    const a = anchor.getBoundingClientRect();
-    const p = panel.getBoundingClientRect();
-    const maxLeft = Math.max(VIEWPORT_MARGIN, window.innerWidth - p.width - VIEWPORT_MARGIN);
-    const left = Math.min(Math.max(a.left, VIEWPORT_MARGIN), maxLeft);
-    const below = a.bottom + ANCHOR_GAP;
-    const top =
-      below + p.height + VIEWPORT_MARGIN <= window.innerHeight
-        ? below
-        : Math.max(VIEWPORT_MARGIN, a.top - p.height - ANCHOR_GAP);
-    setPosition((prev) =>
-      prev !== null && prev.left === left && prev.top === top ? prev : { left, top },
-    );
+    const next = anchoredPanelPosition(anchor, panel);
+    setPosition((prev) => keepSamePosition(prev, next));
   }, [open, measureKey]);
 
   return (

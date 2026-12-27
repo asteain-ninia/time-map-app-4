@@ -1,4 +1,4 @@
-// 修復で捨てた記録の件数の知らせ（増分 7 の手直し 2 回目の `reportRepairDiscards`）が、
+// 修復の結果の知らせ（`reportRepairOutcome`。直した件数・捨てた記録の件数・そのまま残した件数）が、
 // **本物の `buildFileCommandPorts` を通って宿主まで届く**ことを固定する（統合ブランチの継ぎ目の検証 2-1）。
 //
 // 本体（増分 7）では口が宿主（`FileOpsController`）と `FileCommandPorts` にだけあり、間の
@@ -21,6 +21,7 @@ import { timePointYear } from '../../domain/time/time-point';
 import { buildFileCommandPorts, type FileOpsHost } from './bridge';
 import { dropLoadCommand, openBackupCommand } from './file-commands';
 import { buildRepairRows, defaultRepairChoices } from './repair-flow';
+import { REPAIR_STRINGS, type RepairSummary } from './strings';
 
 const CAL = getCalendar('gregorian');
 
@@ -69,8 +70,8 @@ function okLoad(project: DomainProject, path: string) {
 
 function makeHost() {
   const order: string[] = [];
-  const reportRepairDiscards = vi.fn((count: number) => {
-    order.push(`discards:${String(count)}`);
+  const reportRepairOutcome = vi.fn((summary: RepairSummary) => {
+    order.push(`repaired:${String(summary.repaired)}:${String(summary.discarded)}:${String(summary.kept)}`);
   });
   const reflectProject = vi.fn((_p: DomainProject, path: string, info?: { repaired: boolean }) => {
     order.push(`reflect:${path}:${String(info?.repaired)}`);
@@ -99,36 +100,47 @@ function makeHost() {
       defaultRepairChoices(buildRepairRows(report)),
     reflectProject,
     notify: () => undefined,
-    reportRepairDiscards,
+    reportRepairOutcome,
     saveWithOverwriteConfirm: async () => ({ kind: 'cancelled' as const }),
     calendar: CAL,
   } as unknown as FileOpsHost;
-  return { host, order, reportRepairDiscards };
+  return { host, order, reportRepairOutcome };
 }
 
-describe('修復で捨てた記録の件数は、buildFileCommandPorts を通って宿主へ届く', () => {
-  it('D&D で開いて既定の修復が 1 件捨てたら、反映のあとで 1 件と知らせる', async () => {
-    const { host, order, reportRepairDiscards } = makeHost();
+describe('修復の結果の件数は、buildFileCommandPorts を通って宿主へ届く', () => {
+  it('D&D で開いて既定の修復が 1 件直して 1 件捨てたら、反映のあとで 1 回だけ知らせる', async () => {
+    const { host, order, reportRepairOutcome } = makeHost();
     await dropLoadCommand(buildFileCommandPorts(host), 'a.gimoza');
-    expect(reportRepairDiscards).toHaveBeenCalledTimes(1);
-    expect(reportRepairDiscards).toHaveBeenCalledWith(1);
+    expect(reportRepairOutcome).toHaveBeenCalledTimes(1);
+    expect(reportRepairOutcome).toHaveBeenCalledWith({ repaired: 1, discarded: 1, kept: 0 });
     // 反映が状態行を消すので、知らせは反映のあと。
-    expect(order).toEqual(['reflect:a.gimoza:true', 'discards:1']);
+    expect(order).toEqual(['reflect:a.gimoza:true', 'repaired:1:1:0']);
   });
 
   it('「バックアップから開く」で壊れた世代を開いても同じく知らせる', async () => {
-    const { host, order, reportRepairDiscards } = makeHost();
+    const { host, order, reportRepairOutcome } = makeHost();
     await openBackupCommand(buildFileCommandPorts(host), async () => 'g1');
-    expect(reportRepairDiscards).toHaveBeenCalledWith(1);
-    expect(order).toEqual(['reflect:backup/g1:true', 'discards:1']);
+    expect(reportRepairOutcome).toHaveBeenCalledWith({ repaired: 1, discarded: 1, kept: 0 });
+    expect(order).toEqual(['reflect:backup/g1:true', 'repaired:1:1:0']);
   });
 
   it('宿主が口を持たなければ、ports にも口を作らない（省略できる口のまま）', () => {
     const { host } = makeHost();
-    const { reportRepairDiscards: _omit, ...rest } = host as FileOpsHost & {
-      reportRepairDiscards?: unknown;
+    const { reportRepairOutcome: _omit, ...rest } = host as FileOpsHost & {
+      reportRepairOutcome?: unknown;
     };
     void _omit;
-    expect('reportRepairDiscards' in buildFileCommandPorts(rest as FileOpsHost)).toBe(false);
+    expect('reportRepairOutcome' in buildFileCommandPorts(rest as FileOpsHost)).toBe(false);
+  });
+});
+
+describe('修復して読み込んだ後の文（B470）', () => {
+  it('修復した件数・捨てた件数・残した件数を、ある分だけ言う', () => {
+    const loaded = REPAIR_STRINGS.loaded;
+    expect(loaded({ repaired: 3, discarded: 0, kept: 0 })).toBe('不整合 3 件を修復して読み込みました。');
+    expect(loaded({ repaired: 0, discarded: 0, kept: 2 })).toMatch(/^読み込みました。変更せずに残した記録 2 件は、/);
+    expect(loaded({ repaired: 2, discarded: 1, kept: 1 })).toMatch(
+      /^不整合 2 件を修復して読み込みました。同じ年に別の記録があった古い記録 1 件は、.*変更せずに残した記録 1 件は、/,
+    );
   });
 });

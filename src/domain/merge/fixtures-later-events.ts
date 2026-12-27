@@ -62,7 +62,10 @@ function nearest(id: string, ids: ReadonlySet<string>, { byId }: Year): string |
 }
 const parentOf = (f: Feature | undefined): string | undefined => (f?.parentId === undefined ? undefined : String(f.parentId));
 
-/** 合体の前の記録 `before` と確定した記録 `after` から読む（年だけの記録に使う）。 */
+/**
+ * 合体の前の記録 `before` と確定した記録 `after` から読む（年だけの記録に使う）。`stopsAtAbsence` は、存在しない期間の後に
+ * 再び存在する主体を、元の地物として残す選択で確定したか。
+ */
 export function recordedLaterEvents(
   before: readonly FeatureHistory[],
   after: readonly FeatureHistory[],
@@ -71,6 +74,7 @@ export function recordedLaterEvents(
   endingIds: readonly string[],
   resultId: string,
   calendar: Calendar,
+  stopsAtAbsence = false,
 ): RecordedLaterEvents {
   const targets = new Set(targetIds);
   const ending = new Set(endingIds);
@@ -112,7 +116,7 @@ export function recordedLaterEvents(
     for (const id of targetIds) {
       const wasRunning = running.has(id);
       if (ending.has(id)) {
-        if (wasRunning && !recorded(id)) running.delete(id);
+        if (wasRunning && (!recorded(id) || (stopsAtAbsence && !pre.byId.has(id)))) running.delete(id);
         if (!returns.has(id) && post.byId.has(id)) returns.set(id, year);
         if (landChanged && running.has(id) && pre.byId.has(id) && ownLand(id, preWas) !== ownLand(id, pre)) {
           event.changed.push(pre.byId.get(id)?.kind === FEATURE_KIND.Leaf ? `${id}~` : id);

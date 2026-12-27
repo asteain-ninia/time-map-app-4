@@ -350,15 +350,6 @@ describe('dispatching each command opens its view (the 結線)', () => {
     expect(screen.getByTestId('settings-basemap-replace')).toBeDisabled();
   });
 
-  // **検索モーダルの 2 件はここから消えた**（増分 4 / E-6）。「地物を検索」は
-  // 一覧の絞り込み欄へ統合したので、行き先の主張は一覧側が持つ:
-  //   - 行が **表示条件を通った母集団だけ** から作られる … `SidebarContent.test.tsx`
-  //     「FR-113 個別非表示で行が消え、全て再表示で戻る」
-  //   - 行を押すと **単一の選択経路** を通る … 同「行クリックで activeFeature が昇格する」
-  //   - 絞り込みは打つたびに効く … 同「A1 一覧フィルタ」の 4 件
-  // **入力の検証（空白だけを断る）はもう当たらない** ―― 絞り込みは打鍵ごとに効く
-  // 逐次のもので、空は「絞らない」であって誤りではないからである。
-
   it('HelpAbout opens the version view showing the injected version', () => {
     const store = makeStore();
     const registry = new CommandRegistry();
@@ -548,10 +539,6 @@ describe('bughunt3 (H1): Ctrl+Z does NOT pass through an open modal to EditUndo'
     expect(globalUndo).toHaveBeenCalledTimes(2);
   });
 });
-
-// **BUG #3（検索結果のクリックが行き止まり）はここから消えた**（増分 4 / E-6）。
-// 検索モーダルそのものをやめ、一覧の行が「単一の選択経路を通る」ことを
-// `SidebarContent.test.tsx` が固定している。**同じことを 2 か所で見ない。**
 
 // BUG #8 — the diagnostics feature count was FROZEN at mount (a bare getState()
 // snapshot). Scrubbing the timeline or editing never updated it. The fix subscribes

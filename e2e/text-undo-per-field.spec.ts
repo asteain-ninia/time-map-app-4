@@ -23,6 +23,7 @@ import {
   placeVertices,
   squareCorners,
   type CommittedFace,
+  armToolUnselected,
 } from './helpers';
 
 type Tab = 'project' | 'app' | 'backup';
@@ -65,12 +66,10 @@ async function openParentDialog(page: Page): Promise<void> {
 async function openMergeDialog(page: Page, face: CommittedFace): Promise<void> {
   const x = besideSquareX(face.cx, DEFAULT_FACE_HALF, 60);
   await commitSquareFace(page, x, face.cy, 60, { name: 'B' });
-  await page.getByTestId('tool-edit.merge').click();
-  // 掴み済みかどうかは選択の残り方で変わるので、数を見ながら押す。
+  await armToolUnselected(page, 'edit.merge');
   const count = page.getByTestId('merge-target-count');
   await page.mouse.click(face.cx, face.cy);
-  await page.waitForTimeout(100);
-  if ((await count.textContent()) !== '2') await page.mouse.click(x, face.cy);
+  await page.mouse.click(x, face.cy);
   await expect(count).toHaveText('2');
   await page.getByTestId('merge-confirm').click();
   await expect(page.getByTestId('merge-options-dialog')).toBeVisible();

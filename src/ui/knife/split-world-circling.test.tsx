@@ -127,7 +127,7 @@ describe('世界を一周する輪郭を持つ面の分割', () => {
     ['線の外に残る普通の穴', face('A', CAP, [box(15, 72, 25, 75)]), BAY, false, [[N, PLAIN], [PLAIN]]],
     ['面の中を囲む閉じた線', face('A', CAP), [[10, 65], [30, 65], [30, 75], [10, 75]], true, [[N, PLAIN], [PLAIN]]],
     ['海岸線をまたいで囲む閉じた線', face('A', CAP), [[10, 50], [30, 50], [30, 75], [10, 75]], true, [[N], [PLAIN]]],
-    ['一周の外周と、切られない飛び地', face('A', CAP, [], [box(12, 20, 20, 30), box(-60, 20, -50, 30)]), BAY, false, [[N, PLAIN], [PLAIN, PLAIN]]],
+    ['一周の外周と、切られない飛び地', face('A', CAP, [], [box(12, 20, 20, 30), box(-60, 20, -50, 30)]), BAY, false, [[N, PLAIN, PLAIN], [PLAIN]]],
     ['切られない一周の外周と、切られる飛び地', face('A', CAP, [], [box(10, 20, 20, 30)]), [[15, 10], [15, 40]], false, [[N, PLAIN], [PLAIN]]],
   ];
   it.each(CASES)('%s: 片は重ならず、合わせると元の土地になる', (_, a, line, closed, kinds) => {
@@ -284,6 +284,8 @@ describe('普通の面の分割との対応', () => {
     ['穴の中の島', BAY, false, both([box(12, 62, 28, 68)], [box(15, 63, 20, 65)])],
     ['飛び地のある面', BAY, false, both([], ISLES)],
     ['飛び地のある面を 2 か所', TWICE, false, both([], ISLES)],
+    ['飛び地だけを切る線', [[15, 15], [15, 35]], false, both([], ISLES)],
+    ['線の先に飛び地がある線', BAY, false, both([], [box(5, 20, 40, 30)])],
     ['中を囲む閉じた線', [[10, 65], [30, 65], [30, 75], [10, 75]], true, both([])],
     ['海岸線をまたぐ閉じた線', [[10, 50], [30, 50], [30, 75], [10, 75]], true, both([HOLE])],
     ['飛び地だけを囲む閉じた線', [[10, 15], [30, 15], [30, 35], [10, 35]], true, both([], ISLES)],
@@ -298,8 +300,6 @@ describe('普通の面の分割との対応', () => {
 
   it.each([
     ['海から普通の穴までの線', [[20, 50], [20, 70]], both([box(15, 65, 25, 75)]), [1, 1], SPLIT_REJECT.DoesNotPierce],
-    ['飛び地だけを切る線', [[15, 15], [15, 35]], both([], ISLES), [2, 3], [1, 3]],
-    ['線の先に飛び地がある線', BAY, both([], [box(5, 20, 40, 30)]), [2, 3], [1, 2]],
   ] as const)('%s: 普通の面は線を延ばして切り、一周の面は描いた範囲だけで切る', (_, line, [plain, circling], extended, drawn) => {
     expect(outcome(plain, line, false)).toEqual(extended);
     expect(outcome(circling, line, false)).toEqual(drawn);

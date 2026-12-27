@@ -56,6 +56,7 @@ import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../domain/vertex';
 
+import { msgAffiliationCommitYearDirectDomain, msgAffiliationLaterDirectDomain } from '../domain/affiliation/messages';
 import { editFeatureInterval } from '../domain/affiliation/interval-edit';
 import { endRunAt } from '../domain/affiliation/series-intervals';
 import { createLiveAddBinding, createLiveEditBinding } from './consistency-binding';
@@ -350,6 +351,43 @@ describe('B39 — 面の中に下位領域を描いて確定すると、その�
     expect(loadIssues(result.state)).toEqual([]);
     expect(reloadIssues(result.state)).toEqual([]);
     expect(result.command.undo(result.state).state).toBe(root0);
+  });
+
+  it('より新しい年の上位領域の形が解けないなら、追加を確定せず、その年と上位領域の名前を言う（原則 10）', () => {
+    const sliver = face('S', [[-167.241, 10.5016364], [-164.5, 11], [-159, 12]], 1200);
+    const moved = face('P', box(-100, -80, 0, 20), 1200);
+    const withSliver: Face = {
+      feature: withLeafShape(moved.feature, createShape([...moved.feature.shape.rings, ...sliver.feature.shape.rings])),
+      vertices: [...moved.vertices, ...sliver.vertices],
+    };
+    const c1 = face('C1', [[-164.071, 10], [-160, 5.6205], [-160, 14.754], [-164.071, 14.387]], 1000, P);
+    const root0 = project([
+      history('P', [{ year: 1000, face: face('P', box(-170, -150, 0, 20), 1000) }, { year: 1200, face: withSliver }]),
+    ]);
+    const refused = createLiveAddBinding(access(root0)).startProcess(proposalOf(c1, 1000));
+    if (refused.status !== PROCESS_STATUS.Rejected) throw new Error(refused.status);
+    expect(refused.message).toBe(msgAffiliationLaterDirectDomain('1200年', 'P', '追加'));
+    // 描いた年の形が解けないときは、年を言わない（画面に出ている年なので）。
+    const now = createLiveAddBinding(access(project([history('P', [{ year: 1000, face: withSliver }])]))).startProcess(
+      proposalOf(c1, 1000),
+    );
+    if (now.status !== PROCESS_STATUS.Rejected) throw new Error(now.status);
+    expect(now.message).toBe(msgAffiliationCommitYearDirectDomain('P', '追加'));
+  });
+
+  it('上位領域が前から形を持ったまま下位領域を持つ記録（修復で「そのまま残す」を選んだファイル）には、いままでどおり足せる', () => {
+    const sliver = face('S', [[-167.241, 10.5016364], [-164.5, 11], [-159, 12]], 1000);
+    const home = face('P', box(-100, -80, 0, 20), 1000);
+    const parent: Face = {
+      feature: withLeafShape(home.feature, createShape([...home.feature.shape.rings, ...sliver.feature.shape.rings])),
+      vertices: [...home.vertices, ...sliver.vertices],
+    };
+    const c1 = face('C1', [[-164.071, 10], [-160, 5.6205], [-160, 14.754], [-164.071, 14.387]], 1000, P);
+    const kept = project([history('P', [{ year: 1000, face: parent }]), history('C1', [{ year: 1000, face: c1 }])]);
+    expect(kindAt(kept, P, 1000)).toBe(FEATURE_KIND.Leaf);
+    const c2 = face('C2', box(50, 60, 0, 10), 1000, P);
+    const { state } = add(kept, c2, 1000);
+    expect(childrenOfAt(state, P, 1000)).toEqual(['C1', 'C2']);
   });
 
   it('直轄領を覆い尽くす子: その年から直轄領が無くなり、親は［子1, 子2］', () => {

@@ -66,8 +66,8 @@ it('隣の面情報の内部へ頂点を引くと、止めている辺が赤い�
   const drawnAfter = async (operate: () => void): Promise<readonly string[]> => {
     strokes.length = 0;
     act(operate);
-    // 描き直しは次の描画フレームまでまとめられるので、描かれるまで待つ。
-    await act(async () => { await vi.waitFor(() => { expect(strokes.length).toBeGreaterThan(0); }); });
+    // 描き直しは次の描画フレームまでまとめられるので、描かれるまで待つ。GitHub の PC では既定の 1 秒で足りないことがある。
+    await act(async () => { await vi.waitFor(() => { expect(strokes.length).toBeGreaterThan(0); }, 10_000); });
     return [...strokes];
   };
   const press = { button: 0, buttons: 1, pointerId: 1 };

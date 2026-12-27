@@ -5,10 +5,12 @@
 // **決まり**
 // - 結果地物の直轄領の形は、その年に続いている主体の自分の土地を合わせた形。自分の土地は、主体が集約地物の年はその直轄領、
 //   主体が 1 枚の面（末端地物）へ戻っている年はその面（B358）。どの主体も自分の土地を持たない年には、直轄領は居ない。
-//   数える主体は結合で消えるものだけ。混在の合体（結合）の末端地物は、結果地物の下位領域として続く（FR-51）。
+//   数える主体は、結合で消えるものと、主体に選んだ末端地物のうち別の国の直轄領である年の分（{@link directDomainTargetRuns}。
+//   B254・B977）。混在の合体（結合）の
+//   ほかの末端地物は、結果地物の下位領域として続く（FR-51）。
 // - 形は末端地物どうしの合体（結合）と同じ 1 本（`result-series.ts` の `walkMergedLand`）で、主体の記録から年ごとに作る。
 //   合体した年に直しても、頂点の番号は主体の記録と同じなので、より古い年の主体の直しが届く。
-// - **作り直すのは要るときだけ**。どの年にも自分の土地が 1 つ以下で、その全部が合体した年から主体の下に居る直轄領なら、
+// - **作り直すのは要るときだけ**。どの年にも自分の土地が 1 つ以下で、その全部が合体した年から主体の下に居る直轄領か、主体に選んだ直轄領なら、
 //   直轄領はほかの下位領域と同じ付け替え（確定の手順 0c）で、番号も記録もそのまま結果地物の下へ移る（{@link planMergeDirectDomain}
 //   は undefined を返す）。
 // - **番号**: 主体の直轄領が全部の年を通して 1 つなら、その番号のまま続く。2 つ以上なら、結果地物と同じく新しい番号になり、
@@ -19,7 +21,9 @@
 //   引き継ぐ。印の無い名前・色は結果地物に従う（`promotion/direct-domain-follow.ts` と同じ決まり）。手本が無ければ結果地物から。
 // - 歴史の錨は、形か、手本から取る中身が変わる年にだけ作る。
 
-import { directDomainIntervalsOf } from '../affiliation/direct-domain-records';
+import { dissolvedStayAt } from '../affiliation/dissolved-direct-domain';
+import { directDomainIntervalsIn, directDomainIntervalsOf } from '../affiliation/direct-domain-records';
+import type { CarryAcrossAbsence, ParentCarryPlan } from '../affiliation/parent-carry';
 import {
   featurePresence,
   insideAny,
@@ -30,7 +34,7 @@ import {
 } from '../affiliation/series-intervals';
 import { effectiveEnd } from '../anchor-series';
 import { withName } from '../attributes';
-import { createLeafFeature, withColor, withLeafShape, type Feature, type LeafFeature } from '../feature';
+import { createLeafFeature, FEATURE_KIND, isDirectDomainLeaf, withColor, withLeafShape, type Feature, type LeafFeature } from '../feature';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { PieceIdPorts } from '../piece-vertices';
@@ -92,6 +96,8 @@ export interface MergeDirectDomainInput {
   readonly histories: readonly FeatureHistory[];
   /** 結合で消える主体（結合の主体の並び）。 */
   readonly endingIds: readonly FeatureId[];
+  /** 主体に選んだ末端地物の、別の国の直轄領である区間（{@link directDomainTargetRuns}）。 */
+  readonly directDomainTargets: readonly TargetRun[];
   /** プロパティの引き継ぎ元に選んだ主体（新しく入力したなら undefined）。 */
   readonly propertySourceId: FeatureId | undefined;
   /** 結果地物（集約地物）。 */
@@ -101,15 +107,41 @@ export interface MergeDirectDomainInput {
   readonly calendar: Calendar;
   readonly ids: () => PieceIdPorts;
   readonly nextFeatureId: () => FeatureId;
+  /** 形だけ無い期間を越えて再び現れる主体も、結果地物へ入れるか（結合のダイアログの選択）。 */
+  readonly carryAcrossAbsence?: CarryAcrossAbsence | undefined;
 }
 
-/** 主体と、合体した年からの続き。 */
-interface TargetRun {
+/** 主体と、自分の土地を合わせる区間（結合で消える主体は合体した年からの続き。主体に選んだ末端地物は、直轄領である区間ごと）。 */
+export interface TargetRun {
   readonly featureId: FeatureId;
   readonly run: TimeInterval;
 }
 
-/** 続きの中の、主体の直轄領の記録 1 つ。 */
+/**
+ * 結合の後も続く主体（末端地物）が、結果地物の下に居て、別の国の直轄領と記録されている区間。合体した年にはふつうの州で、後の年に
+ * 直轄領へ変わる面も入る。その逆の年は、ふつうの下位領域のまま続くので入れない。`carryPlans` は、続く主体の引き継ぎの計画
+ * （`later-anchors.ts` の `planMergeLater`）。上位領域が終わった後の年の直轄領はふつうの面なので、入れない。
+ */
+export function directDomainTargetRuns(
+  histories: readonly FeatureHistory[],
+  carryPlans: readonly ParentCarryPlan[],
+  at: TimePoint,
+  calendar: Calendar,
+): readonly TargetRun[] {
+  return carryPlans.flatMap(({ targetId, window }): TargetRun[] => {
+    const series = histories.find((h) => h.featureId === targetId)?.series;
+    if (series === undefined || dissolvedStayAt(histories, targetId, at, calendar) !== undefined) return [];
+    const parents = new Set(
+      series.entries.flatMap((e) =>
+        e.anchor.snapshot.features.flatMap((f) => (f.id === targetId && isDirectDomainLeaf(f) && f.parentId !== undefined ? [f.parentId] : [])),
+      ),
+    );
+    const marked = [...parents].flatMap((parentId) => directDomainIntervalsIn(series, targetId, parentId, calendar));
+    return intersectIntervals(window, mergeIntervals(marked, calendar), calendar).map((run) => ({ featureId: targetId, run }));
+  });
+}
+
+/** 続きの中の、主体の直轄領の記録 1 つ（主体に選んだ直轄領なら、`targetId` は自分）。 */
 interface DirectDomainRecord {
   readonly targetId: FeatureId;
   readonly start: TimePoint;
@@ -120,6 +152,7 @@ interface DirectDomainRecord {
 function recordsAndTimes(
   histories: readonly FeatureHistory[],
   runs: readonly TargetRun[],
+  directDomainTargets: ReadonlySet<FeatureId>,
   at: TimePoint,
   calendar: Calendar,
 ): { readonly records: readonly DirectDomainRecord[]; readonly times: readonly TimePoint[] } {
@@ -128,7 +161,13 @@ function recordsAndTimes(
   for (const { featureId: targetId, run } of runs) {
     if (run.end !== null) times.push(run.end);
     const own = histories.find((h) => h.featureId === targetId);
-    for (const { start } of own?.series.entries ?? []) if (insideAny(start, [run], calendar)) times.push(start);
+    own?.series.entries.forEach((entry, i) => {
+      if (insideAny(entry.start, [run], calendar)) times.push(entry.start);
+      const self = entry.anchor.snapshot.features.find((f) => f.id === targetId);
+      if (self?.kind !== FEATURE_KIND.Leaf || !directDomainTargets.has(targetId)) return;
+      const [within] = intersectIntervals([{ start: entry.start, end: effectiveEnd(own.series.entries, i, calendar) }], [run], calendar);
+      if (within !== undefined) records.push({ targetId, start: within.start, feature: self });
+    });
     for (const { featureId, series } of directDomainHistoriesOf(histories, targetId)) {
       series.entries.forEach((entry, i) => {
         const [within] = intersectIntervals([{ start: entry.start, end: effectiveEnd(series.entries, i, calendar) }], [run], calendar);
@@ -191,7 +230,7 @@ function busyElsewhere(
   calendar: Calendar,
 ): boolean {
   const replaced = targets.flatMap(({ featureId, run }) =>
-    intersectIntervals(directDomainIntervalsOf(histories, id, featureId, calendar), [run], calendar),
+    featureId === id ? [run] : intersectIntervals(directDomainIntervalsOf(histories, id, featureId, calendar), [run], calendar),
   );
   const kept = subtractIntervals(featurePresence(histories, id, calendar), mergeIntervals(replaced, calendar), calendar);
   return intersectIntervals(kept, life, calendar).length > 0;
@@ -214,28 +253,36 @@ interface OwnLands {
 function ownLandsOf(
   histories: readonly FeatureHistory[],
   endingIds: readonly FeatureId[],
+  directDomainTargets: readonly TargetRun[],
   at: TimePoint,
   calendar: Calendar,
+  carryAcrossAbsence: CarryAcrossAbsence | undefined,
 ): OwnLands {
-  const runs = [...new Set(endingIds)].flatMap((featureId): TargetRun[] => {
-    const run = mergeRunAt(histories, featureId, at, calendar);
+  const chosen = new Set(directDomainTargets.map((t) => t.featureId));
+  const endingRuns = [...new Set(endingIds)].flatMap((featureId): TargetRun[] => {
+    const run = mergeRunAt(histories, featureId, at, calendar, carryAcrossAbsence);
     return run === undefined ? [] : [{ featureId, run }];
   });
-  const { records, times } = recordsAndTimes(histories, runs, at, calendar);
+  const runs = [...endingRuns, ...directDomainTargets];
+  const { records, times } = recordsAndTimes(histories, runs, chosen, at, calendar);
   const foldedIds = [...new Set(records.map((r) => r.feature.id))];
   const landOf = createLandReader(histories, calendar, false);
   const cache = new Map<TimePoint, readonly TargetLand[]>();
   const landsAt = (t: TimePoint): readonly TargetLand[] => {
     let lands = cache.get(t);
     if (lands === undefined) {
-      lands = runs.filter(({ run }) => insideAny(t, [run], calendar)).map(({ featureId }) => landOf(featureId, t));
+      lands = runs
+        .filter(({ run }) => insideAny(t, [run], calendar))
+        .map(({ featureId }) => landOf(featureId, t));
       cache.set(t, lands);
     }
     return lands;
   };
   const moves = movesWithParent(histories, at, calendar);
   const landMovesAsIs = (land: TargetLand): boolean =>
-    land.leaves.every(({ feature }) => feature.id !== land.featureId && moves(feature));
+    land.leaves.every(
+      ({ feature }) => chosen.has(feature.id) || (feature.id !== land.featureId && moves(feature)),
+    );
   return {
     runs,
     records,
@@ -261,7 +308,7 @@ function ownLandsOf(
 /** 結果地物の直轄領の計画（先頭の決まり）。作り直さなくてよければ undefined。 */
 export function planMergeDirectDomain(input: MergeDirectDomainInput): MergeDirectDomainPlan | undefined {
   const { histories, result, at, calendar } = input;
-  const own = ownLandsOf(histories, input.endingIds, at, calendar);
+  const own = ownLandsOf(histories, input.endingIds, input.directDomainTargets, at, calendar, input.carryAcrossAbsence);
   if (own.movesAsIs()) return undefined;
   const { runs, records, times, foldedIds } = own;
   const walked = own.walk(input.ids);
@@ -322,10 +369,12 @@ export interface DirectDomainStep {
 export function previewMergeDirectDomain(
   histories: readonly FeatureHistory[],
   endingIds: readonly FeatureId[],
+  directDomainTargets: readonly TargetRun[],
   at: TimePoint,
   calendar: Calendar,
+  carryAcrossAbsence?: CarryAcrossAbsence,
 ): { readonly kind: 'ok'; readonly steps: readonly DirectDomainStep[] } | Extract<MergeDirectDomainPlan, { readonly kind: 'refused' }> {
-  const own = ownLandsOf(histories, endingIds, at, calendar);
+  const own = ownLandsOf(histories, endingIds, directDomainTargets, at, calendar, carryAcrossAbsence);
   const ids = previewIds();
   const walked = own.walk(() => ids);
   if (walked.kind !== 'ok') return walked;

@@ -143,6 +143,32 @@ describe('DraggablePanel — 開いたときは丸ごと窓の中に置く', () 
     });
   });
 
+  it('中央に置くパネルは、窓の大きさと中身の大きさが変わっても中央に置く。引いた後は動かさない', () => {
+    const original = window.innerWidth;
+    const board = <DraggablePanel id="mid" title="確認" initialPosition="center" zIndex={1} />;
+    const at = () => {
+      const { left, top } = screen.getByTestId('panel-mid').style;
+      return [parseFloat(left), parseFloat(top)];
+    };
+    try {
+      withPanelSize(300, 200, () => {
+        render(board);
+        expect(at()).toEqual([(window.innerWidth - 300) / 2, (window.innerHeight - 200) / 2]);
+        act(() => {
+          Object.defineProperty(window, 'innerWidth', { value: 800, configurable: true, writable: true });
+          window.dispatchEvent(new Event('resize'));
+        });
+        expect(at()).toEqual([250, (window.innerHeight - 200) / 2]);
+        fireEvent.pointerDown(screen.getByTestId('panel-header-mid'), { clientX: 300, clientY: 300 });
+        fireEvent.pointerMove(window, { clientX: 340, clientY: 300 });
+        fireEvent.pointerUp(window);
+        expect(at()).toEqual([290, (window.innerHeight - 200) / 2]);
+      });
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { value: original, configurable: true, writable: true });
+    }
+  });
+
   it('利用者が見出しを掴んだ後は、窓の端へはみ出す位置にも置ける（見出しの一部が残れば良い）', () => {
     withPanelSize(300, 400, () => {
       render(<DraggablePanel id="grab" title="確認" initialPosition={{ x: 100, y: 100 }} zIndex={1} />);

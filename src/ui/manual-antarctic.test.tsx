@@ -66,6 +66,7 @@ it('見本 22: 1940 年と 1946 年に、主張の重なる所の区画を極ま
   ] as const) {
     await app.moveTo(year);
     await app.click('tool-edit.select');
+    await app.key('Escape');
     await app.click('tool-edit.knife');
     await app.tap('knife-input-layer', keep, -75);
     await app.tap('knife-input-layer', lon, -55);

@@ -14,6 +14,7 @@ import {
   enterEditMode,
   launchApp,
   openPropertySection,
+  armToolUnselected,
 } from './helpers';
 
 test.describe('HB3-21 — 点追加の確定ボタンは「点を確定」', () => {
@@ -150,11 +151,11 @@ test.describe('HB3-6/18 — ナイフで面をクリックすると対象とし�
       const { faceId, cx, cy } = await commitOneFace(page);
       const activeFeature = page.getByTestId('app-active-feature');
 
-      // Arm the knife (edit mode → knife tool). Entering edit clears the selection.
+      // 面を選択していない状態から［✂ 分割］を選ぶ。
       await enterEditMode(page);
       const knifeTool = page.getByTestId('tool-edit.knife');
       await expect(knifeTool).toBeEnabled();
-      await knifeTool.click();
+      await armToolUnselected(page, 'edit.knife');
       await expect(knifeTool).toHaveAttribute('aria-pressed', 'true');
 
       // Click the face body → it becomes the knife TARGET. HB3-6/18: selecting a knife
@@ -224,7 +225,7 @@ test.describe('HB3-15 — 結合ツールは描かれている面をクリック
       await enterEditMode(page);
       const mergeTool = page.getByTestId('tool-edit.merge');
       await expect(mergeTool).toBeEnabled();
-      await mergeTool.click();
+      await armToolUnselected(page, 'edit.merge');
       await expect(mergeTool).toHaveAttribute('aria-pressed', 'true');
 
       // Click each face body → each is picked as its own target (最上位の面なので、深さ 0 でも

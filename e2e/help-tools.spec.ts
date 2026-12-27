@@ -46,9 +46,7 @@ test.describe('HB-8 / HB-9 — ツール / ヘルプ コマンドが活性で実
     }
   });
 
-  // **増分 4 で行き先が変わった**（E-6）。「地物を検索」は独立したモーダルをやめ、
-  // **地物一覧の絞り込み欄へ焦点を入れるだけ**になった。母集団が一覧と 2 つある状態
-  // （N-41）と、年を属性の検索対象に入れていた罠（C10）がこれで構造的に消える。
+  // 「地物を検索」は、**地物一覧の絞り込み欄へ焦点を入れるだけ**である（E-6）。
   //
   // **焦点が入るところで終わらせない**（2026-09-05 の手直し F4。審査 Grok 3.3）。旧版は
   // 打った文字が欄に入ることまでしか見ていなかったので、「メニューは正しい欄へ連れて行くが、
@@ -59,9 +57,7 @@ test.describe('HB-8 / HB-9 — ツール / ヘルプ コマンドが活性で実
     try {
       await loadSyntheticProject(page, 12);
 
-      // 独立した検索モーダルはもう無い。
       await clickMenuCommand(page, 'tools', 'tools.search');
-      await expect(page.getByTestId('search-panel')).toHaveCount(0);
 
       // 一覧の区画へ寄り、絞り込み欄に焦点が入っている（打てばそのまま絞り込める）。
       await expect(page.getByTestId('sidebar-tab-list')).toHaveAttribute(
