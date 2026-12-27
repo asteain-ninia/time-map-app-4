@@ -44,7 +44,9 @@ import {
   confirmCut,
   confirmInheritor as confirmInheritorTx,
   createInheritanceChoiceAt,
+  arrangeIslands,
   executeSplit,
+  fixedCutsOnly,
   idle,
   knifeGuideText,
   placeCutPoint,
@@ -100,8 +102,11 @@ export interface UseKnifeToolOptions<S> {
    * id は使い回さない。`createVertexReuseCheck`）。省略時は常に使い回す。
    */
   readonly reusableVertex?: () => VertexReuseCheck;
-  /** 切った形を確定の検査が断ると分かっているときの、断りの文。片を選んで名前を入力する前に言う。断らなければ null。 */
-  readonly cutRefusal?: ((target: LeafFeature, result: SplitResult) => string | null) | undefined;
+  /**
+   * 切った形を確定の検査が断ると分かっているときの、断りの文。名前を入力する前に言う。断らなければ null。線を確定した所では
+   * いつも切る土地だけを切った形で、引き継ぎ先と飛び地の行き先を確定した所ではそのとおりに切った形で聞く。
+   */
+  readonly cutRefusal?: ((target: LeafFeature, result: SplitResult, inheritIndex: number) => string | null) | undefined;
   readonly startProcess: StartSplitProcess<S>;
   /** Commit handler (教訓 5.11): host swaps state + re-resolves selection. */
   readonly onCommitted: (result: ProcessResult<S>, snapshot: SplitEditProposal) => void;
@@ -411,7 +416,9 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
         setMessage(fresh.status === SPLIT_CHECK_STATUS.NotSplittable ? splitRefusalText(feature, s.line, fresh) : null);
         return s;
       }
-      const refusal = feature.kind === FEATURE_KIND.Leaf ? cutRefusal?.(feature, result) ?? null : null;
+      const inheritIndex = largestPieceIndex(result, resolveGeoParams());
+      const unavoidable = result.outlines === undefined ? result : arrangeIslands(result, inheritIndex, fixedCutsOnly(result.outlines));
+      const refusal = feature.kind === FEATURE_KIND.Leaf ? cutRefusal?.(feature, unavoidable, inheritIndex) ?? null : null;
       if (refusal !== null) {
         setMessage(refusal);
         return s;
@@ -419,7 +426,7 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
       setMessage(null);
       setInheritChosenByUser(false);
       cutShapeKeyRef.current = shapeKeyOf(feature, store);
-      return confirmCut(s, result, largestPieceIndex(result, resolveGeoParams()));
+      return confirmCut(s, result, inheritIndex);
     });
   }, [resolveFeature, resolveStore, resolveGeoParams, cutRefusal]);
 
@@ -443,6 +450,7 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
   const choose = useCallback(
     (next: KnifeState) => {
       if (next.phase !== KNIFE_PHASE.ChoosingInheritor) return;
+      setMessage(null);
       setInheritChosenByUser(
         (next.result.islandPlaces?.size ?? 0) > 0 || next.selectedIndex !== largestPieceIndex(next.result, resolveGeoParams()),
       );
@@ -469,9 +477,15 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
   );
 
   // CONFIRM INHERITOR trigger (教訓 5.7): advance to非継承側プロパティ入力.
+  // 飛び地の切り口が隣を壊すかは、行き先が決まったここで見る。断ったら、行き先を選び直せるよう画面に残る。
   const confirmInheritor = useCallback(() => {
-    setState((s) => confirmInheritorTx(s));
-  }, []);
+    if (state.phase !== KNIFE_PHASE.ChoosingInheritor) return;
+    const { result, selectedIndex, targetId } = state;
+    const feature = result.outlines === undefined ? undefined : resolveFeature(targetId);
+    const refusal = feature?.kind === FEATURE_KIND.Leaf ? cutRefusal?.(feature, result, selectedIndex) ?? null : null;
+    setMessage(refusal);
+    if (refusal === null) setState(confirmInheritorTx);
+  }, [state, resolveFeature, cutRefusal]);
 
   // SAVE trigger (教訓 5.7): assemble the indivisible proposal (継承先 = the confirmed
   // side, 非継承側 = the other with U23 props), adapt to a U13 EditProposal carrying

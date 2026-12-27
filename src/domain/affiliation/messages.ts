@@ -94,9 +94,10 @@ export const MSG_AFFILIATION_DIRECT_DOMAIN =
 export const MSG_AFFILIATION_HIERARCHY =
   '上位領域と下位領域の関係に矛盾が生じるため、所属変更を確定できません。';
 
-/** 上位領域の形（下位領域の和）の集合演算が断られた。 */
-export const MSG_AFFILIATION_UNION_REJECTED =
-  '形状の統合に失敗したため、所属変更を確定できません（不正な形状）。';
+/** 上位領域 `name` の形（下位領域の和）の集合演算が断られた。移す地物と関係のない上位領域のこともある。 */
+export function msgAffiliationUnionRejected(name: string): string {
+  return `「${name}」の下位領域の形状を統合できないため、所属変更を確定できません。「${name}」の下位領域の形を修正してから、もう一度お試しください。`;
+}
 
 /**
  * 上位領域の分け残しを、保存できる形に作れなかった（B105）。1 辺で経度 180 度以上の形は保存して

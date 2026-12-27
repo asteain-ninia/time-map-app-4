@@ -71,6 +71,7 @@ import { validateRingHierarchy, type RingViolation } from '../ring-hierarchy';
 import type { FeatureId, RingId, VertexId } from '../ids';
 import { RING_KIND } from '../ring';
 import { sameRecordedShape } from '../shape-record';
+import { isZeroLengthVertexEdge } from '../shared-vertex';
 import { ringCirclesWorld } from '../geo/long-edge';
 import { firstRingFlaw, grownFlaw, NO_FLAWS, ringCoordinates } from '../geometry/ring-flaws';
 import { idToString, stringTupleKey } from '../ids';
@@ -171,6 +172,12 @@ export const INCONSISTENCY = {
    * 含めない。壊れた領土リングとは分けて、地物の名前と年つきで知らせる。修復ではなく知らせだけ。
    */
   WorldCirclingRing: 'world-circling-ring',
+  /**
+   * B420: 隣り合う頂点が同じ位置にある線情報（長さ 0 の辺。FR-32）。編集の確定はこの辺が新しくできることを断るが、手で書いた
+   * ファイルや、修復で頂点の位置をそろえた記録には残る。線が自分と交わること・離れた頂点が同じ位置にあることは傷ではないので
+   * 言わない。修復ではなく知らせだけ。
+   */
+  LineZeroLengthEdge: 'line-zero-length-edge',
 } as const;
 
 export type InconsistencyKind = (typeof INCONSISTENCY)[keyof typeof INCONSISTENCY];
@@ -1447,7 +1454,8 @@ function runConsistency(project: DomainProject, calendar: Calendar, includeNotic
   }
 
   const notices = includeNotices
-    ? [...finishProcessSteps(unsharedSeamRowSteps(project.histories, times, calendar)), ...detectTerritoryRingNotices(project.histories, calendar)]
+    ? [...finishProcessSteps(unsharedSeamRowSteps(project.histories, times, calendar)), ...detectTerritoryRingNotices(project.histories, calendar),
+      ...detectLineZeroLengthEdges(project.histories, calendar)]
     : [];
   return { ok: inconsistencies.length === 0, inconsistencies, ...(notices.length > 0 ? { notices } : {}) };
 }
@@ -1555,6 +1563,34 @@ export function detectWorldCirclingRings(
   histories: readonly FeatureHistory[], calendar: Calendar,
 ): Inconsistency[] {
   return detectTerritoryRingNotices(histories, calendar).filter((row) => row.kind === INCONSISTENCY.WorldCirclingRing);
+}
+
+// --- 線情報の長さ 0 の辺（B420） ------------------------------------------
+
+/** 隣り合う頂点が同じ位置にある線情報を、地物ごとに 1 件、最初の歴史の錨の年で返す。判定は編集の確定の関門と同じ。 */
+export function detectLineZeroLengthEdges(
+  histories: readonly FeatureHistory[], calendar: Calendar,
+): Inconsistency[] {
+  const findings = new Map<FeatureId, { readonly at: TimePoint; readonly row: Inconsistency }>();
+  for (const { series } of histories) for (const { start, anchor: { snapshot } } of series.entries) {
+    for (const feature of snapshot.features) {
+      if (feature.kind !== FEATURE_KIND.Line) continue;
+      const known = findings.get(feature.id);
+      if (known !== undefined && compare(known.at, start, calendar) <= 0) continue;
+      const { vertexIds } = feature;
+      if (!vertexIds.some((id, i) => i > 0 && isZeroLengthVertexEdge(snapshot.vertices, vertexIds[i - 1]!, id))) continue;
+      findings.set(feature.id, {
+        at: start,
+        row: {
+          kind: INCONSISTENCY.LineZeroLengthEdge,
+          featureIds: [feature.id],
+          featureNames: [visibleFeatureName(feature) ?? ''],
+          atTime: start,
+        },
+      });
+    }
+  }
+  return [...findings.values()].map(({ row }) => row);
 }
 
 // --- 記録の置き場（B58） ------------------------------------------------------

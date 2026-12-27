@@ -122,14 +122,14 @@ function numberOr(raw: unknown, valid: (n: number) => boolean, fallback: number)
   return typeof raw === 'number' && valid(raw) ? raw : fallback;
 }
 
-/** 設定画面の「アプリ全体設定」タブにある 5 項目（1-3）。 */
+/** 設定画面の「アプリ全体設定」タブにある項目（1-3）。 */
 type AppSettingsPrefs = Pick<
   AppPrefs,
-  'snapDistancePx' | 'renderFps' | 'vertexMarkerCap' | 'undoStackSize' | 'showConflictGuide'
+  'snapDistancePx' | 'renderFps' | 'vertexMarkerCap' | 'undoStackSize' | 'showConflictGuide' | 'fitNamesToArea'
 >;
 
 /**
- * 「アプリ全体設定」の 5 項目を読み込んだ値または部分更新から取り出す。
+ * 「アプリ全体設定」の項目を読み込んだ値または部分更新から取り出す。
  * 不正な値の場合は `base` の値を使う。読み込み時は既定値、併合時は現在の値になる。
  * 値の範囲の検証には保存ファイルの読み込みと同じ `settings-constraints` を参照し、設定画面、
  * 保存ファイル、この設定ファイルの間で規則が食い違わないようにする。
@@ -141,6 +141,7 @@ function appSettingsOf(record: Readonly<Record<string, unknown>>, base: AppSetti
     vertexMarkerCap: numberOr(record['vertexMarkerCap'], isValidVertexMarkerCap, base.vertexMarkerCap),
     undoStackSize: numberOr(record['undoStackSize'], isValidUndoStackSize, base.undoStackSize),
     showConflictGuide: booleanOr(record['showConflictGuide'], base.showConflictGuide),
+    fitNamesToArea: booleanOr(record['fitNamesToArea'], base.fitNamesToArea),
   };
 }
 

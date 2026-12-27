@@ -118,6 +118,10 @@ function joined(sides: readonly SplitSide[]): SplitSide {
   return world.length === 0 ? { area } : { area, world };
 }
 
+/** 切る島を全部元の地物に残し、いつも切る土地だけを切ったときの行き先。 */
+export const fixedCutsOnly = ({ islands }: SplitOutlines): IslandPlaces =>
+  new Map(islands.flatMap(({ halves }, i) => (halves === undefined ? [] : [[i, ISLAND_PLACE.Keep] as const])));
+
 /** 線が切った所だけの、線の左側と右側。既定の引き継ぎ先は、島の行き先によらず、この 2 つの大きさで決める。 */
 export function cutSides({ fixed, islands }: SplitOutlines): readonly [SplitSide, SplitSide] {
   const halves = [...fixed, ...islands].flatMap((outline) => (outline.halves === undefined ? [] : [outline.halves]));

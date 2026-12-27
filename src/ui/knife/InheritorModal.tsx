@@ -63,6 +63,8 @@ export interface InheritorModalProps {
    * `cutsBeyondLine`）。null なら出さない。
    */
   readonly beyondNote?: string | null | undefined;
+  /** いまの行き先のままでは確定できない理由。無ければ null。 */
+  readonly refusal?: string | null | undefined;
   /** 行き先を変えられる飛び地（B69）。無ければ一覧を出さない。 */
   readonly islands?: IslandChoicesProps | undefined;
 }
@@ -300,6 +302,11 @@ export function InheritorModal(props: InheritorModalProps): JSX.Element {
         )}
 
         <footer className="knife-dialog__footer">
+          {props.refusal !== undefined && props.refusal !== null && (
+            <p className="knife-dialog__refusal" role="alert" data-testid="knife-inheritor-refusal">
+              {props.refusal} {KNIFE_STRINGS.islandsRefusalHint}
+            </p>
+          )}
           <button
             type="button"
             className="knife-dialog__cancel"
