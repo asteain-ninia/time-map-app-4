@@ -32,7 +32,7 @@ import { storeHoldsAny, vertexIdLists, type EdgeBearingList } from './shape-neut
 import { repointThroughRemap } from './vertex-repoint';
 import { findHistoryIn, recordInSeriesAt } from './containing-history';
 import type { LaterBodies } from './later-bodies';
-import type { DomainProject, FeatureHistory } from '../persistence/serialize';
+import { snapshotsEqual, type DomainProject, type FeatureHistory } from '../persistence/serialize';
 import {
   followsOverwrittenSnap,
   nameAfterMark,
@@ -42,7 +42,6 @@ import {
 } from '../snap-mark';
 import {
   anchorFor,
-  snapshotOrEmpty,
   withHistories,
   remapVertexStore,
 } from './anchor-write';
@@ -509,8 +508,7 @@ function leftByUndo(origin: VertexId, track: VertexTrack, id: VertexId, at: Time
  *
  * - (a) 付け替え前の id を引いていれば、その年の id と座標に替える。同じ輪がその年の id も引いているなら、潰れるので
  *   触らない（FR-32）。追っている頂点がその id で居たことの無い点にあるなら、その地物が自分で動かした角なので触らない
- *   （B649）。吸着の前の頂点へ戻る年からは、追わせる前の記録 `cites` が吸着先をもう引いていれば、その地物がもともと引く角
- *   なので触らない（{@link leftByUndo}）。
+ *   （B649）。吸着の前の頂点へ戻る年からは、元の記録で吸着先を引いていた角は触らない（{@link leftByUndo}）。
  * - (b) その年の id を違う座標で持っていれば、その年の座標にする。
  *
  * `citedOnly` なら、地物が引いていない（体だけ残っている）頂点は触らない。
@@ -521,8 +519,6 @@ function alignSnapshotToTracks(
   at: TimePoint,
   calendar: Calendar,
   citedOnly: boolean,
-  /** 系列を追わせる前の、`at` の年の記録がその頂点を引いているか。 */
-  cites: (id: VertexId) => boolean,
 ): AnchorSnapshot | null {
   const remap = new Map<VertexId, VertexId>();
   const bodies = new Map<VertexId, Vertex>();
@@ -573,7 +569,7 @@ function alignSnapshotToTracks(
     const stale = trackIdsUntil(origin, track, at, calendar).find((id) => {
       const body = id === want.id ? undefined : getVertex(snap.vertices, id);
       return body !== undefined && trackHeldPoint(origin, track, id, body.coordinate, at, calendar) &&
-        !(leftByUndo(origin, track, id, at, calendar) && cites(id));
+        !leftByUndo(origin, track, id, at, calendar);
     });
     if (stale !== undefined && isCited(stale)) {
       // 同じ並びがその年の id も引いている（ここまでの付け替えも含む）なら、潰れるので触らない。その場合でも、下で
@@ -619,7 +615,7 @@ function overlayBodies(store: VertexStore, bodies: readonly Vertex[]): VertexSto
  * 動く。所有者の裁定。B154）。先に吸着してから、後の年に吸着先を動かしたときの記録と同じ形にする（FR-30）。
  *
  * 1. T より後ろに始まる錨は、体と id をその年の姿に揃える（錨の id・開始・終わりは変えない）。
- * 2. 変化点の年に、効いている錨の姿が違えば、その年で錨を割り（その年に始まる錨なら書き換え）、先の片はその年の id と
+ * 2. 錨の途中の変化点で、効いている錨の姿が違えば、その年で錨を割り、新しい片はその年の id と
  *    座標で持つ。錨の id は `deriveAnchorId` で作る。
  *
  * その頂点を引かない錨（吸着した地物が、後の錨で頂点を自分で別の位置に置いたもの）は触らない。吸着先が後の年に終わる・
@@ -635,18 +631,15 @@ function followVertexTracksIn(
 ): AnchorSeries {
   if (tracks.size === 0) return series;
   let out = series;
-  const citesAt = (at: TimePoint) => (id: VertexId): boolean => {
-    const was = resolveAt(series, at, calendar);
-    return was.kind === 'present' && was.entry.anchor.snapshot.features.some((f) => referencedVertexIds(f).includes(id));
-  };
   // 1. 既にある後ろの錨を、その年の姿（id と座標）に揃える。
   const entries = series.entries.map((entry) => {
     if (compareTime(entry.start, anchorTime, calendar) <= 0) return entry;
-    const aligned = alignSnapshotToTracks(entry.anchor.snapshot, tracks, entry.start, calendar, false, citesAt(entry.start));
+    const aligned = alignSnapshotToTracks(entry.anchor.snapshot, tracks, entry.start, calendar, false);
     return aligned === null ? entry : withEntrySnapshot(entry, aligned);
   });
   if (entries.some((e, i) => e !== series.entries[i])) out = { entries };
-  // 2. 変化点の年で割る（年の昇順。早い年の片を後の年が引き継ぐ）。
+  // 2. 変化点ごとに、追わせる前の錨からその年の形を作る。吸着中の形からは、同じ頂点を引く
+  // 外周と飛び地のどちらが吸着の前の頂点へ戻るか、もう分からない（B1046）。
   const years: TimePoint[] = [];
   for (const track of tracks.values()) for (const move of track.moves) years.push(move.start);
   years.sort((a, b) => compareTime(a, b, calendar));
@@ -654,19 +647,13 @@ function followVertexTracksIn(
   for (const year of years) {
     if (previous !== undefined && compareTime(previous, year, calendar) === 0) continue;
     previous = year;
+    const original = resolveAt(series, year, calendar);
+    if (original.kind !== 'present' || compareTime(original.entry.start, year, calendar) === 0) continue;
+    const base = original.entry.anchor.snapshot;
+    const desired = alignSnapshotToTracks(base, tracks, year, calendar, true) ?? base;
     const at = resolveAt(out, year, calendar);
-    if (at.kind !== 'present') continue;
-    if (alignSnapshotToTracks(at.entry.anchor.snapshot, tracks, year, calendar, true, citesAt(year)) === null) continue;
-    out = applyPastEdit(
-      out,
-      year,
-      (effective): Anchor => {
-        const base = snapshotOrEmpty(effective);
-        const aligned = alignSnapshotToTracks(base, tracks, year, calendar, true, citesAt(year)) ?? base;
-        return anchorFor(aligned.features, aligned.vertices, featureId, year);
-      },
-      calendar,
-    );
+    if (at.kind !== 'present' || at.entry.anchor.snapshot === desired || snapshotsEqual(at.entry.anchor.snapshot, desired)) continue;
+    out = applyPastEdit(out, year, () => anchorFor(desired.features, desired.vertices, featureId, year), calendar);
   }
   return out;
 }

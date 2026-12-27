@@ -88,6 +88,7 @@ export const RING_BREAK = {
   Other: 'other',
   /** 1 本の輪が自分自身と交わる（FR-32）。 */
   SelfCross: RING_FLAW_DETAIL.SelfCross,
+  Reversed: 'reversed-ring',
   /** 1 本の輪に長さ 0 の辺ができる（FR-32）。 */
   ZeroLengthEdge: RING_FLAW_DETAIL.ZeroLengthEdge,
   /** 1 本の輪の頂点が全部一直線に並んで、面積が無くなる（B409）。 */
@@ -152,6 +153,7 @@ const BREAK_PHRASE: Readonly<Record<RingBreak, string>> = {
   [RING_BREAK.EnclaveLeavesHole]: RING_BREAK_PHRASE_TEXT.enclaveLeavesHole,
   [RING_BREAK.Other]: RING_BREAK_PHRASE_TEXT.other,
   [RING_BREAK.SelfCross]: RING_BREAK_PHRASE_TEXT.selfCross,
+  [RING_BREAK.Reversed]: RING_BREAK_PHRASE_TEXT.reversed,
   [RING_BREAK.ZeroLengthEdge]: RING_BREAK_PHRASE_TEXT.zeroLengthEdge,
   [RING_BREAK.NoArea]: RING_BREAK_PHRASE_TEXT.noArea,
   [RING_BREAK.LineZeroLengthEdge]: RING_BREAK_PHRASE_TEXT.lineZeroLengthEdge,

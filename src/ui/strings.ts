@@ -66,6 +66,7 @@ export const RING_BREAK_PHRASE_TEXT = {
   enclaveLeavesHole: '穴の中の飛び地が穴からはみ出す',
   other: '穴・飛び地が外周や別の穴・飛び地と交わる',
   selfCross: '輪郭が自分自身と交わる',
+  reversed: '輪郭の向きが逆になる',
   zeroLengthEdge: '輪郭に長さ 0 の辺ができる',
   noArea: '頂点が一直線に並んで輪郭の面積がない',
   lineZeroLengthEdge: '線に長さ 0 の辺ができる',
