@@ -216,6 +216,21 @@ describe('地図の左右の端まで描いた穴・飛び地（B665）', () => 
     expectSound(app);
   });
 
+  it.each([['Ctrl+Z', (app: AppBench) => app.key('z', { ctrlKey: true, code: 'KeyZ' })], ['［1 つ戻す］', (app: AppBench) => app.click('ring-edit-undo')]])(
+    '右の端の角の後に置いた点を %s で取り消して、帯を描き直せる', async (_, undo) => {
+      const app = await open([cap()]);
+      const before = ringsOf(app);
+      await app.click('tool-edit.ring');
+      const points = band(50, 70);
+      for (const [lon, lat] of [[10, 40], ...points.slice(0, 5), [180, 80]] as LonLat[]) await app.tap('ring-edit-input-layer', lon, lat);
+      await undo(app);
+      for (const [lon, lat] of points.slice(4)) await app.tap('ring-edit-input-layer', lon, lat);
+      await app.click('ring-edit-confirm');
+      expect(ringsOf(app).filter((r) => !before.some((b) => b.id === r.id)).map((r) => r.circlingSide)).toEqual([N, N]);
+      expect(worldLandDeg2(landAt(root(app), 'A')!)).toBeCloseTo(360 * (60 - 20), 6);
+      expectSound(app);
+    });
+
   it('最初の点を押した後、吸着を切ってそのすぐ横に点を置いても、右の端の角は足さない', async () => {
     const app = await open([cap()]);
     await app.click('tool-edit.ring');

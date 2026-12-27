@@ -26,6 +26,7 @@ function draft(partial: Partial<RingAddDraft>): RingAddDraft {
     circlingSide: null,
     containerSide: null,
     returnedToFirst: false,
+    afterFirst: [],
     previewCorner: null,
     ...partial,
   };

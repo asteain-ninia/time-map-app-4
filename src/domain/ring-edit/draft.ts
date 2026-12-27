@@ -23,7 +23,15 @@ import type { WorldCoordinate } from '../coordinate';
 import { placedShortWay } from '../geo/long-edge';
 import type { FeatureId, VertexId } from '../ids';
 import type { PoleSide } from '../ring';
-import { canCircleDraft, cornerAtFirst, onSameTurn, oppositeSide, readCirclingDraft } from '../world-ring/circling-draft';
+import {
+  canCircleDraft,
+  cornerAtFirst,
+  onSameTurn,
+  oppositeSide,
+  readCirclingDraft,
+  undonePlacement,
+  type PlacementAfterFirst,
+} from '../world-ring/circling-draft';
 import type { CirclingRing } from '../world-ring/world-ring';
 import { RING_ADD_MODE, type RingAddMode } from './auto-mode';
 
@@ -44,6 +52,7 @@ export const MIN_RING_VERTICES = 3;
  *   - `circlingSide`: 一周の輪郭の内側が広がる極の側。決まっていなければ null で、近い極の側になる,
  *   - `containerSide`: 描く輪を入れる輪の {@link ContainerSide},
  *   - `returnedToFirst`: 世界を一周した輪で、最初の点を押して閉じた直後か。続けて点を置くと、押した所が角になる（B665）,
+ *   - `afterFirst`: 最初の点を押した直後の配置（置いた順）。取り消しが、足した角も一緒に戻すために読む,
  *   - `previewCorner`: `preview` に点を置くと、その前に足される角（無ければ null）。
  *
  * Created ONLY by {@link startDraft}; discarded ONLY by {@link resetDraft}.
@@ -60,6 +69,7 @@ export interface RingAddDraft {
   readonly circlingSide: PoleSide | null;
   readonly containerSide: ContainerSide;
   readonly returnedToFirst: boolean;
+  readonly afterFirst: readonly PlacementAfterFirst[];
   readonly previewCorner: WorldCoordinate | null;
 }
 
@@ -116,6 +126,7 @@ export function startDraft(targetFeatureId: FeatureId, gridSnap = false): RingAd
     previewSnap: null,
     gridSnap,
     returnedToFirst: false,
+    afterFirst: [],
     previewCorner: null,
     ...NOT_CIRCLING,
   };
@@ -177,12 +188,16 @@ export function placeVertex(
     );
   }
   const corner = cornerBefore(draft, coordinate);
-  const vertices = corner === null ? draft.vertices : [...draft.vertices, corner];
+  const before = corner === null ? draft.vertices : [...draft.vertices, corner];
+  const vertices = [...before, placedShortWay(before.at(-1), coordinate)];
   return {
     ...draft,
-    vertices: [...vertices, placedShortWay(vertices.at(-1), coordinate)],
+    vertices,
     shares: [...draft.shares, ...(corner === null ? [] : [null]), share],
     returnedToFirst: false,
+    afterFirst: draft.returnedToFirst
+      ? [...draft.afterFirst, { from: draft.vertices.length, to: vertices.length }]
+      : draft.afterFirst,
     previewCorner: null,
   };
 }
@@ -249,7 +264,7 @@ export type UndoResult =
   | { readonly kind: typeof UNDO_RESULT.Cancelled };
 
 /**
- * Undo the last placed vertex (FR-78 頂点 1 つずつの取消). Decided by length, never
+ * Undo the last placement (FR-78 頂点 1 つずつの取消。最初の点を押した直後の配置は、足した角も一緒に戻す). Decided by length, never
  * a falsy check (教訓 5.18). When the removed vertex was the only one, the mode
  * reverts to `null` so the next first click re-classifies hole vs enclave — the
  * mode must never linger past a fully-cleared vertex list (教訓 5.2 趣旨).
@@ -258,9 +273,10 @@ export function undoVertex(draft: RingAddDraft): UndoResult {
   if (draft.vertices.length === 0) {
     return { kind: UNDO_RESULT.Cancelled };
   }
-  const vertices = draft.vertices.slice(0, -1);
-  const shares = draft.shares.slice(0, -1);
-  const kept = { ...draft, vertices, shares, returnedToFirst: false, previewCorner: null };
+  const { count, returnedToFirst, afterFirst } = undonePlacement(draft.vertices.length, draft.afterFirst);
+  const vertices = draft.vertices.slice(0, count);
+  const shares = draft.shares.slice(0, count);
+  const kept = { ...draft, vertices, shares, returnedToFirst, afterFirst, previewCorner: null };
   const next: RingAddDraft = vertices.length === 0 ? { ...kept, mode: null, ...NOT_CIRCLING } : kept;
   return { kind: UNDO_RESULT.Removed, draft: next };
 }

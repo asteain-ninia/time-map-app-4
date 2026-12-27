@@ -25,7 +25,7 @@ import { placedShortWay } from '../geo/long-edge';
 import type { FeatureId, VertexId } from '../ids';
 import type { PoleSide } from '../ring';
 import type { SpanSide } from '../world-ring/pole-span';
-import { cornerAtFirst } from '../world-ring/circling-draft';
+import { cornerAtFirst, undonePlacement, type PlacementAfterFirst } from '../world-ring/circling-draft';
 
 // --- Add-tool kind (型・定数・ファクトリ経由; 教訓 5.19) ----------------------
 
@@ -250,6 +250,8 @@ export interface AddSession {
   readonly circlingSide: PoleSide | null;
   /** 世界を一周した輪で、最初の点を押して閉じた直後か。続けて点を置くと、押した所が角になる（{@link placeVertex}）。 */
   readonly returnedToFirst: boolean;
+  /** 最初の点を押した直後の配置（置いた順）。取り消しが、足した角も一緒に戻すために読む。 */
+  readonly afterFirst: readonly PlacementAfterFirst[];
   /** `preview` に点を置くと、その前に足される角（{@link placeVertex}）。仮の線を、置いた後と同じ形に描くために持つ。 */
   readonly previewCorner: PlacedVertex | null;
   /** 利用者が［反対側にする］で選んだ土地の側。null なら狭いほう。両方の極に 1 度ずつ触れる面だけが読む。 */
@@ -284,6 +286,7 @@ export function startSession(tool: AddToolKind, gridSnap = false): AddSession {
     circledByUser: false,
     circlingSide: null,
     returnedToFirst: false,
+    afterFirst: [],
     previewCorner: null,
     spanSide: null,
   };
@@ -338,7 +341,11 @@ export function placeVertex(
     // A point holds exactly one vertex; re-click relocates it.
     return { ...session, vertices: [v], previewSnap: null };
   }
-  return { ...session, vertices: [...placed, v], previewSnap: null, returnedToFirst: false, previewCorner: null };
+  const vertices = [...placed, v];
+  const afterFirst = session.returnedToFirst
+    ? [...session.afterFirst, { from: session.vertices.length, to: vertices.length }]
+    : session.afterFirst;
+  return { ...session, vertices, previewSnap: null, returnedToFirst: false, afterFirst, previewCorner: null };
 }
 
 /** {@link cornerAtFirst} の角。1 つの輪が同じ頂点を 2 回引かないように、吸着先の頂点は持たせない。 */
@@ -397,7 +404,7 @@ export type UndoResult =
   | { readonly kind: typeof UNDO_RESULT.Cancelled };
 
 /**
- * Undo the last placed vertex (FR-78 頂点 1 つずつの取消). Valid only while ≥1
+ * Undo the last placement (FR-78 頂点 1 つずつの取消。最初の点を押した直後の配置は、足した角も一緒に戻す). Valid only while ≥1
  * vertex is placed; removing the last vertex leaves the session at 0 vertices
  * (ready to re-place). An undo with 0 vertices does NOT silently no-op: it is the
  * defined "back out of the add" path (spec §注意点) and returns `Cancelled` so
@@ -408,10 +415,11 @@ export function undoVertex(session: AddSession): UndoResult {
   if (session.vertices.length === 0) {
     return { kind: UNDO_RESULT.Cancelled };
   }
-  const vertices = session.vertices.slice(0, -1);
+  const { count, returnedToFirst, afterFirst } = undonePlacement(session.vertices.length, session.afterFirst);
+  const vertices = session.vertices.slice(0, count);
   // 点を全部戻したら次に描くのは別の図形なので、一周の印と選んだ側も戻す。
   const circling = vertices.length === 0 ? { circledByUser: false, circlingSide: null, spanSide: null } : {};
-  return { kind: UNDO_RESULT.Removed, session: { ...session, vertices, returnedToFirst: false, previewCorner: null, ...circling } };
+  return { kind: UNDO_RESULT.Removed, session: { ...session, vertices, returnedToFirst, afterFirst, previewCorner: null, ...circling } };
 }
 
 // --- Grid-snap toggle (FR-78) -----------------------------------------------

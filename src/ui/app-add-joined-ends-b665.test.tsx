@@ -158,6 +158,19 @@ describe('地図の左右の端まで描いた面（B665）', () => {
     });
   });
 
+  it.each([['Ctrl+Z', (app: AppBench) => app.key('z', { ctrlKey: true, code: 'KeyZ' })], ['［1 つ戻す］', (app: AppBench) => app.click('add-undo')]])(
+    '右の端の角の後に置いた点を %s で取り消して、別の点から描き直せる', async (_, undo) => {
+      const app = await open();
+      await app.click('tool-add.area');
+      for (const [lon, lat] of [...BAND.slice(0, 5), [180, 10]] as LonLat[]) await app.tap('add-input-layer', lon, lat);
+      await undo(app);
+      for (const [lon, lat] of BAND.slice(4)) await app.tap('add-input-layer', lon, lat);
+      await app.key('Enter', { code: 'Enter' });
+      act(() => { fireEvent.change(screen.getByTestId('add-name'), { target: { value: '国 A' } }); });
+      await app.click('add-save');
+      expect(sameWorldLand(landAt(root(app), String(leafNamed(app, '国 A').id))!, landOf(BAND))).toBe(true);
+    });
+
   it('重なりを解決して確定したときも知らせる', async () => {
     const app = await open([face('N', box(-60, -69, -30, -40))]);
     await draw(app, TO_POLE);

@@ -163,6 +163,21 @@ describe('最初の点を押して閉じた後に、続けて点を置く（B665
     expect(at(placeVertex(closed(line), C(140, -62)))).toEqual([...line.map((p) => [...p]), [140, -62]]);
   });
 
+  it.each([['角を足した', [180, -90]], ['角を足さない', [140, -62]]] as const)('%s 1 回の配置は、1 回の取り消しで、置く前の状態に戻る', (_, next) => {
+    const before = closed(line);
+    const undone = undoVertex(placeVertex(before, C(next[0], next[1])));
+    if (undone.kind !== 'removed') throw new Error('取り消していない');
+    expect(undone.session).toEqual(before);
+    // 置き直すと、取り消しをはさまないときと同じ形になる。
+    expect(at(placeVertex(undone.session, C(180, -90)))).toEqual(at(placeVertex(before, C(180, -90))));
+    const twice = undoVertex(undone.session);
+    expect(twice.kind === 'removed' && at(twice.session)).toEqual(line.slice(0, 3).map((p) => [...p]));
+  });
+
+  it('最後の点がもう最初の点と同じ場所にあれば、角を足さない', () => {
+    expect(at(placeVertex(closed([...line, [180, -60]]), C(180, -90)))).toEqual([...line.map((p) => [...p]), [180, -60], [180, -90]]);
+  });
+
   it('角は、最初の点が吸着した頂点を持たない。取り消すと、閉じた印も消える', () => {
     const start = placeVertex(startSession(ADD_TOOL_KIND.Face), C(-180, -60), asFeatureId('N'), asVertexId('n1'), null, C(-180, -60));
     const s = placeVertex({ ...line.slice(1).reduce((acc, [lon, lat]) => placeVertex(acc, C(lon, lat)), start), returnedToFirst: true }, C(180, -90));

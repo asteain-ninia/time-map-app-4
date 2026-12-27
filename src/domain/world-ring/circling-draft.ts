@@ -124,13 +124,35 @@ export function firstPointWithin(
  */
 export const onSameTurn = (a: WorldCoordinate, b: WorldCoordinate): boolean => Math.abs(a.lon - b.lon) < LONGITUDE_PERIOD / 2;
 
+/** 最初の点を押して閉じた直後の 1 回の配置で、点の数が `from` から `to` になったこと。角も足すと、1 回で 2 つ増える。 */
+export interface PlacementAfterFirst {
+  readonly from: number;
+  readonly to: number;
+}
+
+/**
+ * 点が `count` 個ある作図から、最後の 1 回の配置を取り消した後の、点の数と、最初の点を押した直後の印。最初の点を押した直後の
+ * 配置なら、足した角も一緒に戻し、押した直後の状態にする（B665）。点が無いときは呼ばない。
+ */
+export function undonePlacement(count: number, afterFirst: readonly PlacementAfterFirst[]): {
+  readonly count: number;
+  readonly returnedToFirst: boolean;
+  readonly afterFirst: readonly PlacementAfterFirst[];
+} {
+  const last = afterFirst.at(-1);
+  return last?.to === count
+    ? { count: last.from, returnedToFirst: true, afterFirst: afterFirst.slice(0, -1) }
+    : { count: count - 1, returnedToFirst: false, afterFirst };
+}
+
 /**
  * 最初の点を押して一周した輪を閉じた後に、続けて `next` を置くときの、最初の点と同じ場所の角。地図の左右の端まで描く形では、
  * 右の端の角が、左の端の最初の点と同じ場所になる（B665）。`next` が最後の点と最初の点の間なら、海岸線に点を足す操作なので null。
+ * 最後の点がもう最初の点と同じ場所にあるときも null。
  */
 export function cornerAtFirst(points: readonly WorldCoordinate[], next: WorldCoordinate): WorldCoordinate | null {
   const [first, last] = [points[0], points.at(-1)];
-  if (first === undefined || last === undefined) return null;
+  if (first === undefined || last === undefined || samePointAcrossSeam(first, last)) return null;
   const corner = placedShortWay(last, first);
   const toFirst = corner.lon - last.lon;
   const toNext = placedShortWay(last, next).lon - last.lon;
