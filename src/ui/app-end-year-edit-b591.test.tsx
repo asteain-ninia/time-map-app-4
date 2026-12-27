@@ -196,3 +196,48 @@ describe.each([
     expect(allOpenAround(yearField())).toBe(true);
   });
 });
+
+describe('ナイフの途中で名前も変えてから［存続期間を編集］を押したとき', () => {
+  const sectionOpen = (): boolean => screen.getByTestId<HTMLDetailsElement>('anchor-section').open;
+  const endYear = (): HTMLElement => screen.getByTestId('anchor-interval-end-anchor-a-1-year');
+
+  /** ナイフの確認で［破棄する］を選び、続けて出る未確定変更の確認まで進める。 */
+  async function pressDuringCut(): Promise<AppBench> {
+    const app = await mountAt(1100, 'a');
+    await app.click('tool-edit.knife');
+    await app.tap('knife-input-layer', -1, 5);
+    await app.tap('knife-input-layer', 5, 5);
+    const name = document.querySelector(`[data-testid="property-panel"] [aria-label="${PROPERTY_STRINGS.nameLabel}"]`)!;
+    act(() => { fireEvent.change(name, { target: { value: '改名エー' } }); });
+    await app.click('edit-end-year');
+    expect(app.has('knife-draft-discard-confirm')).toBe(true);
+    expect(sectionOpen()).toBe(false);
+    await app.click('knife-draft-discard-yes');
+    expect(app.has('draft-discard-confirm')).toBe(true);
+    expect(sectionOpen()).toBe(false);
+    return app;
+  }
+
+  it('未確定変更の確認で［元の場所に戻る］を選ぶと、後で年や地物を変えても欄が開かない', async () => {
+    const app = await pressDuringCut();
+    await app.click('draft-discard-confirm-cancel');
+    expect(app.store.getState().currentTime.year).toBe(1100);
+    expect(sectionOpen()).toBe(false);
+    await app.click('save-button');
+    await app.moveTo(1300);
+    expect(sectionOpen()).toBe(false);
+    act(() => { app.store.getState().setActiveFeature(fid('child')); });
+    await app.flush();
+    act(() => { app.store.getState().setActiveFeature(fid('a')); });
+    await app.flush();
+    expect(sectionOpen()).toBe(false);
+    expect(document.activeElement).not.toBe(endYear());
+  });
+
+  it('未確定変更の確認で［破棄する］を選ぶと、終了年の欄が開く', async () => {
+    const app = await pressDuringCut();
+    await app.click('draft-discard-confirm-confirm');
+    expect(app.store.getState().currentTime.year).toBe(1200);
+    expect(allOpenAround(endYear())).toBe(true);
+  });
+});
