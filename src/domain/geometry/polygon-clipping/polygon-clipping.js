@@ -498,6 +498,8 @@ class Segment {
    *  and possibly will be later modified */
   constructor(leftSE, rightSE, rings, windings) {
     this.id = ++segmentId;
+    // gimoza: 分けた辺が、もとは入力のどの辺だったか（countMeeting）。
+    this.edge = this;
     this.leftSE = leftSE;
     leftSE.segment = this;
     leftSE.otherSE = rightSE;
@@ -714,6 +716,7 @@ class Segment {
     newEvents.push(newRightSE);
     newEvents.push(newLeftSE);
     const newSeg = new Segment(newLeftSE, oldRightSE, this.rings.slice(), this.windings.slice());
+    newSeg.edge = this.edge;
 
     // when splitting a nearly vertical downward-facing segment,
     // sometimes one of the resulting new segments is vertical, in which
@@ -1266,6 +1269,20 @@ class MultiPolyOut {
  *        it sometimes does.)
  */
 
+// gimoza: 入力の同じ 2 本の辺が、端点でない所で交わってよい回数。
+// まっすぐな 2 本の辺は 1 度しか交わらない。ほぼ平行な 2 本では、分けた点の丸めの誤差で、すぐ先にまた交点が見つかる。
+// 答えの出る計算では 10 回に届かず、届かないまま繰り返す計算は、待ち行列の上限まで数秒かけて例外になる（B932）。
+// 回数は 2 本の辺ごとに数えるので、頂点の多い形でも増えない。
+const MAX_MEETINGS = 100;
+
+/* gimoza: getIntersection() が分ける点を返した 2 つの辺を数え、同じ 2 本が交わり続けていれば例外にする */
+const countMeeting = (segA, segB) => {
+  const [first, second] = segA.edge.id < segB.edge.id ? [segA.edge, segB.edge] : [segB.edge, segA.edge];
+  if (first.meetings === undefined) first.meetings = new Map();
+  const count = (first.meetings.get(second) || 0) + 1;
+  if (count > MAX_MEETINGS) throw new Error("Infinite loop when splitting the same two edges again and again.");
+  first.meetings.set(second, count);
+};
 class SweepLine {
   constructor(queue) {
     let comparator = arguments.length > 1 && arguments[1] !== undefined ? arguments[1] : Segment.compare;
@@ -1318,6 +1335,7 @@ class SweepLine {
       if (prevSeg) {
         const prevInter = prevSeg.getIntersection(segment);
         if (prevInter !== null) {
+          countMeeting(prevSeg, segment);
           if (!segment.isAnEndpoint(prevInter)) prevMySplitter = prevInter;
           if (!prevSeg.isAnEndpoint(prevInter)) {
             const newEventsFromSplit = this._splitSafely(prevSeg, prevInter);
@@ -1333,6 +1351,7 @@ class SweepLine {
       if (nextSeg) {
         const nextInter = nextSeg.getIntersection(segment);
         if (nextInter !== null) {
+          countMeeting(nextSeg, segment);
           if (!segment.isAnEndpoint(nextInter)) nextMySplitter = nextInter;
           if (!nextSeg.isAnEndpoint(nextInter)) {
             const newEventsFromSplit = this._splitSafely(nextSeg, nextInter);
@@ -1381,6 +1400,7 @@ class SweepLine {
       if (prevSeg && nextSeg) {
         const inter = prevSeg.getIntersection(nextSeg);
         if (inter !== null) {
+          countMeeting(prevSeg, nextSeg);
           if (!prevSeg.isAnEndpoint(inter)) {
             const newEventsFromSplit = this._splitSafely(prevSeg, inter);
             for (let i = 0, iMax = newEventsFromSplit.length; i < iMax; i++) {

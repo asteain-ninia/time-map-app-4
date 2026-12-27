@@ -50,4 +50,14 @@ describe('終わらない走査', () => {
       ]);
     }
   }, 20_000);
+
+  it('ほぼ平行な 2 本の辺が交わり続ける組は、待ち行列の上限まで続けずに例外にする（B932）', async () => {
+    const a: Ring = [[97, 54], [94, 50], [90, 47], [93, 47], [102, 44], [104, 40]];
+    const b: Ring = [[103.1564804, 41.6870392], [94, 50], [93, 47]];
+    expect(await answers(a, b, 10_000)).toEqual([
+      expect.stringMatching(/^union: Infinite loop when splitting the same two edges/),
+      expect.stringMatching(/^difference: Infinite loop when splitting the same two edges/),
+      expect.stringMatching(/^intersection: Infinite loop when splitting the same two edges/),
+    ]);
+  }, 20_000);
 });
