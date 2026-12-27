@@ -44,7 +44,7 @@ import { applyAddProposal } from '../domain/editing/apply-add-proposal';
 import { alignPoleCorners } from '../domain/editing/align-pole-corners';
 import { applyAnchorEdit, type AnchorEditSnapshot } from '../domain/editing/apply-anchor-edit';
 import { citedAnywhere, followHoldersByYear, newlyCited, shareResolvedCorners, vertexIdsAtSpots } from '../domain/editing/connect-new-borders';
-import { newlyPlacedVertices, shareOnBorders } from '../domain/editing/share-on-borders';
+import { existsDuring, newlyPlacedVertices, shareOnBorders } from '../domain/editing/share-on-borders';
 import { applyDrillProposal, applySplitProposal } from '../domain/editing/apply-carve-proposal';
 import { applyMergeProposal } from '../domain/editing/apply-merge-proposal';
 import {
@@ -342,12 +342,13 @@ export function bindPortsToProposal<Snapshot>(
  */
 function connectAfterResolution(before: DomainRoot, trial: DomainRoot, after: DomainRoot, at: TimePoint): DomainRoot {
   const mint = lazyMint(after);
+  const exists = existsDuring(after.histories, calendar);
   let histories = shareResolvedCorners(
-    after.histories, newlyCited(trial.histories, after.histories), at, calendar, () => asVertexId(mint('v')),
+    after.histories, newlyCited(trial.histories, after.histories), at, calendar, () => asVertexId(mint('v')), exists,
   );
   const tried = new Map(trial.histories.map((h) => [h.featureId, h] as const));
   for (const { featureId } of after.histories.filter((h) => tried.get(h.featureId) !== h)) {
-    histories = followHoldersByYear(before.histories, histories, featureId, at, calendar);
+    histories = followHoldersByYear(before.histories, histories, featureId, at, calendar, exists);
   }
   return histories === after.histories ? after : { ...after, histories };
 }
@@ -364,7 +365,7 @@ function connectDrawnFace(before: DomainRoot, after: DomainRoot, { featureId, an
   const known = citedAnywhere(before.histories);
   const borrowed = new Set(shared.histories.filter((h) => h.featureId === featureId)
     .flatMap((h) => [...citedAnywhere([h])].filter((id) => known.has(id) && !drawn.has(id))));
-  const histories = followHoldersByYear(before.histories, shared.histories, featureId, anchorTime, calendar, borrowed);
+  const histories = followHoldersByYear(before.histories, shared.histories, featureId, anchorTime, calendar, existsDuring(after.histories, calendar), borrowed);
   return histories === shared.histories ? shared : { ...shared, histories };
 }
 

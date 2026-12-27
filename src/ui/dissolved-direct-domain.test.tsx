@@ -24,7 +24,6 @@ import { toEditProposal as toDrillEditProposal } from '../domain/drill/proposal'
 import { toAffiliationEditProposal } from '../domain/editing/apply-affiliation-proposal';
 import { isDirectDomainLeaf, withAttributes, withLeafShape, type Feature, type LeafFeature } from '../domain/feature';
 import { createGeoParams } from '../domain/geo/geo-params';
-import { roleInRing } from '../domain/editing/shape-neutral-vertex';
 import { existenceIndexOf } from '../domain/hierarchy/existence';
 import { createIdGeneratorState } from '../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId } from '../domain/ids';
@@ -622,13 +621,8 @@ describe('存在しない年の直轄領の記録は、直轄領の歴史の錨�
     expect([150, 250, 350].map((year) => roleOf(root, 'D', year))).toEqual(['Pの直轄領', '居ない', 'Qの直轄領']);
     const drawn = draw(root, 150, 'D');
     expect([150, 350].map((year) => holders(drawn, year))).toEqual([['X'], ['X']]);
-    // 残した面の角は一直線の頂点として入る（FR-55: 同じ境を持つ歴史の錨の全部）が、土地は変わらない。
-    const landAt = (r: DomainRoot) => {
-      const { features, vertices } = r.histories.find((h) => h.featureId === F('D'))!.series.entries.find((e) => e.start.year === 200)!.anchor.snapshot;
-      const rings = (features[0] as LeafFeature).shape.rings;
-      return rings.map((ring) => ring.vertexIds.filter((id) => roleInRing(ring, id, vertices) === 'corner').map((id) => [id, getVertex(vertices, id)!.coordinate]));
-    };
-    expect(landAt(drawn)).toEqual(landAt(root));
+    const recordAt = (r: DomainRoot) => r.histories.find((h) => h.featureId === F('D'))!.series.entries.find((e) => e.start.year === 200)!.anchor.snapshot;
+    expect(recordAt(drawn).features).toEqual(recordAt(root).features);
   });
 
   it('後の記録が別の国を指すとき、直轄領の削除や終わりが、その記録まで削らない', () => {

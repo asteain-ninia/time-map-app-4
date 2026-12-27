@@ -342,10 +342,6 @@ export const PAST_EDIT_WRITE_FILES = {
     calls: 1,
     why: '利用者が辺に足した頂点を、同じ辺を引く隣へ入れる（まっすぐな所でも見ている年から効く）。重なりのダイアログの削りと直轄領の交点は、前の年へ入れると重なりや T 字ができるので部品が断ったときだけ、ここで書く',
   },
-  'src/domain/editing/share-on-borders.ts': {
-    calls: 1,
-    why: '利用者が隣の境の途中に置いた頂点を、隣にも入れる（編集した年から効く。所有者の決定 2026-12-27。B198・B690）',
-  },
   'src/domain/editing/connect-new-borders.ts': {
     calls: 1,
     why: '新しくできた境に、隣が途中の年から持つ（途中の年に無くす）頂点を、その年だけ入れる（原則 3。B815）',

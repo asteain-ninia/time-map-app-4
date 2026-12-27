@@ -13,7 +13,7 @@ import { applyToEnd } from '../test-support/apply-to-end';
 import { createLiveAddBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
 import { createEditRig, shapesAt } from './fixtures-edit-rig';
-import { F, Y, calendar, hist, issues, leafOf, project, reopen, starts, verts, type EntrySpec } from './fixtures-vanish-shape';
+import { F, Y, aggOf, calendar, hist, issues, leafOf, project, reopen, starts, verts, type EntrySpec } from './fixtures-vanish-shape';
 import { TOOL_ID } from './shell/tools';
 
 type Pt = readonly [string, number, number];
@@ -115,6 +115,41 @@ describe('隣が別の年にだけ持つ頂点（原則 3）', () => {
     const after = add(root, 'T', 1000, T);
     expect(starts(after, 'T')).toEqual(['1000']);
     expect(issues(after)).toEqual([]);
+  });
+});
+
+describe('存在しない年の記録', () => {
+  // D は 100〜200 年は P の、200 年からは Q の直轄領という記録。Q は 300 年からなので、200〜300 年の D は存在しない。
+  const country = (id: string) => ({ features: [aggOf(id)], vertices: [] });
+  const plain: readonly Pt[] = [['q', 10, 0], ['d1', 20, 0], ['d2', 20, 10], ['p', 10, 10]];
+  const mid: readonly Pt[] = [plain[0]!, plain[1]!, ['m', 20, 5], plain[2]!, plain[3]!];
+  const domain = (parent: string, year: number, ring: readonly Pt[]): EntrySpec =>
+    ({ year, features: [leafOf('D', ring.map(([v]) => v), { parent, directDomain: true })], vertices: verts(ring) });
+  const seat = (id: string, parent: string, w: number, year: number): EntrySpec => {
+    const ring = box(id.toLowerCase(), w, 0, w + 5, 5);
+    return { year, features: [leafOf(id, ring.map(([v]) => v), { parent })], vertices: verts(ring) };
+  };
+  const root = project([
+    hist('P', [{ year: 100, end: 200, ...country('P') }]), hist('Q', [{ year: 300, ...country('Q') }]),
+    hist('A', [seat('A', 'P', 60, 100)]), hist('B', [seat('B', 'Q', 70, 300)]),
+    hist('D', [domain('P', 100, plain), domain('Q', 200, mid), domain('Q', 300, plain)]),
+  ]);
+
+  it('隣の記録だけがあって隣が存在しない年の頂点は、描いた面に入らず、歴史の錨も分かれない', () => {
+    const after = add(root, 'T', 150, [['d1', 20, 0], ['t1', 30, 0], ['t2', 30, 10], ['d2', 20, 10]]);
+    expect(starts(after, 'T')).toEqual(['150']);
+    expect(issues(after)).toEqual(issues(root));
+  });
+
+  it('描いた角は、隣が存在しない年の記録には入らない', () => {
+    const after = add(root, 'T', 150, [['d1', 20, 0], ['t1', 30, 0], ['t2', 30, 7], ['t3', 20, 7]]);
+    const ringOf = (r: DomainRoot, year: number): readonly string[] => {
+      const f = r.histories.find((h) => h.featureId === F('D'))!.series.entries.find((e) => e.start.year === year)!.anchor.snapshot.features[0]!;
+      return f.kind === 'leaf' ? f.shape.rings[0]!.vertexIds.map(String) : [];
+    };
+    expect([150, 300].map((year) => ringOf(after, year).includes('t3'))).toEqual([true, true]);
+    expect(ringOf(after, 200)).toEqual(ringOf(root, 200));
+    expect(issues(after)).toEqual(issues(root));
   });
 });
 

@@ -9,6 +9,7 @@
 //
 // 確定の前からあった、つながっていない境には触らない。純粋。
 
+import { overlapsAny } from '../affiliation/series-intervals';
 import { createAnchorSnapshot, type AnchorSnapshot } from '../anchor';
 import { applyPastEdit, effectiveEnd, resolveAt, withEntrySnapshot } from '../anchor-series';
 import { FEATURE_KIND, pruneVertexStore, referencedVertexIds, withLeafShape, type Feature, type LeafFeature } from '../feature';
@@ -23,7 +24,7 @@ import type { Vertex } from '../vertex';
 import { anchorFor } from './anchor-write';
 import { wayOfShortRingEdge } from './edge-way';
 import { BoxBuilder, nearRegion } from './rewrite-breaks';
-import { borderEdgeUnder, placementsOf, sortSpots, splitAt, spotsNearEdges, type Placement } from './share-on-borders';
+import { borderEdgeUnder, placementsOf, sortSpots, splitAt, spotsNearEdges, type ExistsDuring, type Placement } from './share-on-borders';
 import { insertVertexIntoAreaEdge } from './shared-edge-insert';
 import { breaksCollinearRewrite, insertSeamsIntoSnapshot, roleInRing } from './shape-neutral-vertex';
 
@@ -79,9 +80,10 @@ export function shareResolvedCorners(
   at: TimePoint,
   calendar: Calendar,
   mint: () => VertexId,
+  exists: ExistsDuring,
 ): readonly FeatureHistory[] {
   let work = histories;
-  const placements = new Map([...placementsOf(histories, new Set(corners.keys()), at, calendar)].flatMap(([id, list]) =>
+  const placements = new Map([...placementsOf(histories, new Set(corners.keys()), at, calendar, exists)].flatMap(([id, list]) =>
     list.every((p) => samePointAcrossSeam(p.body.coordinate, list[0]!.body.coordinate))
       ? [[id, list.map((p) => ({ ...p, faces: p.faces.filter((f) => corners.get(id)!.has(f.id)) }))] as const]
       : []));
@@ -95,11 +97,13 @@ export function shareResolvedCorners(
     for (let e = 0; e < work[h]!.series.entries.length; e += 1) {
       const entryOf = () => work[h]!.series.entries[e]!;
       const end = effectiveEnd(work[h]!.series.entries, e, calendar);
-      for (const { id: faceId } of entryOf().anchor.snapshot.features.filter(isArea)) {
+      for (const receiver of entryOf().anchor.snapshot.features.filter(isArea)) {
+        const faceId = receiver.id;
+        const living = exists(receiver, entryOf().start, end);
         const first = entryOf().anchor.snapshot;
         for (const id of spotsNearEdges(faceIn(first, faceId)!, first.vertices, spots)) {
           for (const held of placements.get(id)!) {
-            if (held.faces.length === 0 || !intervalsOverlap(entryOf().start, end, held.start, held.end, calendar)) continue;
+            if (held.faces.length === 0 || !overlapsAny(held.start, held.end, living, calendar)) continue;
             const { vertices, features } = entryOf().anchor.snapshot;
             const face = features.filter(isArea).find((f) => f.id === faceId)!;
             if (referencedVertexIds(face).includes(id)) break;
@@ -144,6 +148,7 @@ export function followHoldersByYear(
   faceId: FeatureId,
   at: TimePoint,
   calendar: Calendar,
+  exists: ExistsDuring,
   droppable: ReadonlySet<VertexId> = new Set(),
 ): readonly FeatureHistory[] {
   const h = histories.findIndex((x) => x.featureId === faceId);
@@ -158,8 +163,8 @@ export function followHoldersByYear(
     if (entry.kind !== 'present') continue;
     const snap = entry.entry.anchor.snapshot;
     const face = faceIn(snap, faceId);
-    if (face === undefined) continue;
-    const held = neighboursOnBorder(work, h, face, snap, span, droppable, at, calendar);
+    if (face === undefined || exists(face, span.start, span.end).length === 0) continue;
+    const held = neighboursOnBorder(work, h, face, snap, span, droppable, at, calendar, exists);
     if (held.size === 0) continue;
     const times = sortUniqueTimes([span.start, ...[...held.values()].flat().flatMap((p) => [p.start, ...(p.end === null ? [] : [p.end])])], calendar)
       .filter((t) => compare(t, span.start, calendar) >= 0 && (span.end === null || compare(t, span.end, calendar) < 0));
@@ -228,6 +233,7 @@ function neighboursOnBorder(
   droppable: ReadonlySet<VertexId>,
   at: TimePoint,
   calendar: Calendar,
+  exists: ExistsDuring,
 ): ReadonlyMap<VertexId, readonly Placement[]> {
   const region = new BoxBuilder();
   for (const id of referencedVertexIds(face)) region.add(snap.vertices.byId.get(id)?.coordinate);
@@ -255,7 +261,7 @@ function neighboursOnBorder(
   for (const id of droppable) if (cited.has(id)) around.add(id);
   if (around.size === 0) return new Map();
   const out = new Map<VertexId, readonly Placement[]>();
-  const placements = placementsOf(histories.filter((_, k) => k !== own), around, at, calendar);
+  const placements = placementsOf(histories.filter((_, k) => k !== own), around, at, calendar, exists);
   for (const id of around) {
     const list = (placements.get(id) ?? []).filter((p) => intervalsOverlap(span.start, span.end, p.start, p.end, calendar));
     // 頂点がより新しい年に別の位置へ動くなら、入れない。共有した頂点は一緒に動くので、動く年から先の形まで変わる
