@@ -342,7 +342,7 @@ function LedgerRowView(props: {
               {row.qualifier}
             </span>
           )}
-          {active && row.keptForSelection && (
+          {active && !row.matchesFilter && (
             <span
               className="ledger__outside"
               data-testid={`ledger-outside-filter-${id}`}
@@ -1244,7 +1244,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
   const shown = isHistory ? historyRows.rows.length : built.matchCount;
   const filtering = ledger.query.trim() !== '';
   const selectionOutsideFilter =
-    !isHistory && built.rows.some((r) => r.featureId === activeFeature && r.keptForSelection);
+    !isHistory && built.rows.some((r) => r.featureId === activeFeature && !r.matchesFilter);
   // **状態行は隠れた行があるときだけ出す**（手直し A1）。件数は絞り込み欄の右に
   // もう出ているので、隠れた行が無いときは同じ数を 2 か所に置くだけの
   // 行になる。区画が低い窓では、この 1 行が行 1 つぶんの高さに相当する。
