@@ -32,6 +32,7 @@ import { LONGITUDE_PERIOD } from '../geo/seam';
 import { rigidMoveDelta } from './rigid-delta';
 import {
   orientationSign,
+  pointInCells,
   pointInPolygon,
   POINT_LOCATION,
   segmentsIntersect,
@@ -1183,6 +1184,54 @@ function movedPointLegal(
   return !premises.parents.some((parent) => isOutsideContainmentAt(moved, parent, offset));
 }
 
+/** 目盛りの半分を 1 とした座標。目盛りの点と、その 2 点の中点は整数になる。どちらでもない点は、そのままの値で返す。 */
+function halfCells(p: WorldCoordinate): WorldCoordinate {
+  const scaled = (degrees: number): number => {
+    const value = degrees * 2 * QUANTIZE_SCALE, whole = Math.round(value);
+    return Math.abs(value - whole) < 1e-3 ? whole : value;
+  };
+  return { lon: scaled(p.lon), lat: scaled(p.lat) };
+}
+
+/**
+ * 一緒に動く頂点の区間 from→to の途中が、面の中も親の外も通らないか（B872）。境界の上から境界の上へ、面の中だけを
+ * 通る区間は、辺との交差も、着いた先の判定も見つけない。途中に動かない辺との交差が無い区間を渡すので、中点で見る。
+ * 親も動くときは、半分だけ動いた形と比べる。
+ *
+ * 斜めの辺に沿う区間の中点は、度の計算の端数で辺の反対側に読まれることがある。そう読まれたときだけ、目盛りの整数で
+ * 確かめる。確かめないと、面に沿って動く頂点が全体を止める。
+ */
+function movedLegLegal(
+  from: WorldCoordinate,
+  to: WorldCoordinate,
+  candidates: readonly CandidateTerminal[],
+  premises: ReturnType<typeof premisesOf>,
+): boolean {
+  const half = { lon: (to.lon - from.lon) / 2, lat: (to.lat - from.lat) / 2 };
+  const mid = add(from, half);
+  const exactly = (polygon: GeoPolygon): ReturnType<typeof pointInCells> =>
+    pointInCells(halfCells(mid), polygon.map((ring) => ring.map(halfCells)));
+  if (premises.enforceCandidates && candidates.some(({ polygon }) =>
+    strictlyInside(mid, polygon) && exactly(polygon) === POINT_LOCATION.Inside)) return false;
+  return !premises.parents.some((parent) => {
+    const region = containmentRegionAt(parent, half);
+    return pointInPolygon(mid, region) === POINT_LOCATION.Outside && exactly(region) === POINT_LOCATION.Outside;
+  });
+}
+
+/** 一緒に動く頂点が `from` から `to` まで、動かない辺をまたがず、面の中や親の外も通らずに行けるか。 */
+function movedPathClear(
+  from: WorldCoordinate,
+  target: WorldCoordinate,
+  obstacles: Pick<MovingVertexConstraint, 'edges' | 'candidates'>,
+  premises: ReturnType<typeof premisesOf>,
+): boolean {
+  const to = quantizeCoordinate(target);
+  return (!premises.enforceCandidates || firstContact(from, to, obstacles.edges) === undefined) &&
+    premises.parents.every((parent) => firstContact(from, to, parent.edges) === undefined) &&
+    movedLegLegal(from, to, obstacles.candidates, premises);
+}
+
 /**
  * The largest s in [0, `hi`) for which `legal(s)` holds, by bounded bisection: `legal(0)` holds and
  * `legal(hi)` does not (both by the caller's precondition). Used for the GRAZE / denormal case the
@@ -1253,7 +1302,8 @@ function admissibleScale(
   // FR-89 invariant) and it deforms along the ray exactly as the gesture deforms it.
   // (必須1-a) SEPARATE premises: enforce each invariant only where ITS premise holds — the
   // SAME flags the R2 re-check uses (single source, {@link premisesOf}).
-  const { enforceCandidates, parents } = premisesOf(from, candidates, containment);
+  const premises = premisesOf(from, candidates, containment);
+  const { enforceCandidates, parents } = premises;
   const outsideParentAt = (s: number, p: WorldCoordinate): boolean =>
     parents.some((parent) => isOutsideContainmentAt(p, parent, { lon: d.lon * s, lat: d.lat * s }));
 
@@ -1288,8 +1338,10 @@ function admissibleScale(
     if (outsideParentAt(s, p)) return false;
     return true;
   };
-  if (!legalAtScale(scale)) {
-    const safe = largestLegalBelow(legalAtScale, scale);
+  // 着いた先が合法でも、そこまでの区間が面の中や親の外を通るなら、入る手前まで戻す（B872）。
+  const illegalAt = !movedLegLegal(from, at(scale), candidates, premises) ? scale / 2 : !legalAtScale(scale) ? scale : undefined;
+  if (illegalAt !== undefined) {
+    const safe = largestLegalBelow(legalAtScale, illegalAt);
     if (safe < scale) {
       scale = safe;
       if (edge === undefined) {
@@ -1457,19 +1509,17 @@ export function constrainSetSlide(input: SetSlideInput): SetSlideResult {
   // True iff `position` (primary) and every companion at `from + delta` are legal, each judged
   // on its OWN s-consistent parent region at the applied offset (必須1-c) so the re-check never
   // re-introduces the full-delta parent it was meant to remove.
-  // 細い面では、丸めた後の点が反対側へ出ることがある。着いた先だけでなく、そこまでの区間が動かない辺をまたがない
-  // ことも見る（B870）。`applied` の経度は短いほうへ畳んであるので、引いた向きの周へ戻して測る。
+  // 細い面では、丸めた後の点が反対側へ出ることがある。着いた先だけでなく、そこまでの区間が動かない辺をまたがず
+  // （B870）、面の中や親の外も通らないこと（B872）を見る。`applied` の経度は短いほうへ畳んであるので、引いた向きの周へ戻して測る。
   const pathClear = (
     from: WorldCoordinate,
     s: number,
     applied: { dLon: number; dLat: number },
-    c: { readonly edges: readonly BoundaryEdge[] },
+    c: Pick<MovingVertexConstraint, 'edges' | 'candidates'>,
     premises: ReturnType<typeof premisesOf>,
   ): boolean => {
     const turn = Math.round((d.lon * s - applied.dLon) / LONGITUDE_PERIOD) * LONGITUDE_PERIOD;
-    const to = quantizeCoordinate({ lon: from.lon + applied.dLon + turn, lat: from.lat + applied.dLat });
-    return (!premises.enforceCandidates || firstContact(from, to, c.edges) === undefined) &&
-      premises.parents.every((parent) => firstContact(from, to, parent.edges) === undefined);
+    return movedPathClear(from, { lon: from.lon + applied.dLon + turn, lat: from.lat + applied.dLat }, c, premises);
   };
   const movingSetLegal = (
     position: WorldCoordinate,
@@ -1538,7 +1588,8 @@ export function constrainSetSlide(input: SetSlideInput): SetSlideResult {
 /**
  * True iff displacing EVERY companion by the vector `primaryFrom → snapPosition` keeps it
  * legal — no candidate's strict interior (FR-28 排他) and inside its own s-consistent parent
- * region (FR-89 親領域包含).
+ * region (FR-89 親領域包含) — 着いた先だけでなく、そこまでの区間も見る（B872）。`pulledLon` は、利用者が引いた経度の
+ * 量。半周を超えて引いたとき、区間を引いた向きに測るために使う。
  *
  * The adapter uses this to decide whether a surviving share-snap of the PRIMARY may carry the
  * whole rigid set (裁定 N725-10「移動ベクトル = 主頂点変位」, 必須3). A share-snap welds the
@@ -1553,13 +1604,16 @@ export function setDeltaAdmitsSnap(
   primaryFrom: WorldCoordinate,
   snapPosition: WorldCoordinate,
   companions: readonly MovingVertexConstraint[],
+  pulledLon: number,
 ): boolean {
   const delta = rigidMoveDelta(primaryFrom, snapPosition);
+  const turn = Math.round((pulledLon - delta.dLon) / LONGITUDE_PERIOD) * LONGITUDE_PERIOD;
   const offset = { lon: delta.dLon, lat: delta.dLat };
   for (const companion of companions) {
     const moved = { lon: companion.from.lon + delta.dLon, lat: companion.from.lat + delta.dLat };
     const premises = premisesOf(companion.from, companion.candidates, companion.containment);
-    if (!movedPointLegal(moved, companion.candidates, offset, premises)) {
+    if (!movedPointLegal(moved, companion.candidates, offset, premises) ||
+      !movedPathClear(companion.from, { lon: moved.lon + turn, lat: moved.lat }, companion, premises)) {
       return false;
     }
   }

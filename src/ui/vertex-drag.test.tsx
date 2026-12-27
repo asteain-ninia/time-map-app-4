@@ -146,6 +146,47 @@ describe('凹んだ外周の切れ込みへ、穴の頂点を引く（B870）', 
   });
 });
 
+describe('一緒に動く頂点が、面や親の切れ込みを通り抜けない（B872）', () => {
+  /** 頂点をどれも共有しない三角の面 B を、全部の頂点を選んで `from` から `to` へ引く。 */
+  const dragAll = (from: LonLat, to: LonLat, steps: number): EditRig => {
+    const ring = [['b0', 5, 10], ['b1', 4, 5], ['b2', 6, 5]] as const;
+    const rig = createEditRig([
+      oneYear(face('A', { at: [[5, 10], [7, 8], [9, 10], [7, 12]] })),
+      hist('B', [{ year: 1000, features: [leafOf('B', ring.map(([id]) => id))], vertices: verts(ring) }]),
+    ], { centerLon: 7, centerLat: 8, zoom: 40, snapDistancePx: 0 });
+    rig.use(Y(1000), TOOL_ID.EditVertex, 'B');
+    rig.selectVertices('B', ring.map(([id]) => id));
+    rig.drag(from, to, steps);
+    return rig;
+  };
+  it.each([[8, 1], [8, 8], [9, 1], [9, 8]])('面の角に載った頂点は、反対の角や、その先へ出ない（x=%s まで %s 回）', (to, steps) => {
+    const rig = dragAll([4, 5], [to, 5], steps);
+    expect(has(rig, 'B', [5, 10])).toBe(true);
+    expect(has(rig, 'B', [4, 5])).toBe(true);
+  });
+  it('面から離れる向きには、全部が動く', () => {
+    const rig = dragAll([4, 5], [2, 5], 8);
+    expect(has(rig, 'B', [3, 10])).toBe(true);
+    expect(has(rig, 'B', [2, 5])).toBe(true);
+  });
+
+  it.each([1, 8])('外周の切れ込みの縁に載った穴の頂点は、向こうの縁へ出ない（%s 回）', (steps) => {
+    const outer: readonly LonLat[] = [[0, 0], [20, 0], [20, 20], [10.2, 20], [10.2, 12], [11, 10], [10, 8], [9, 10], [9.8, 12], [9.8, 20], [0, 20]];
+    const make = (): EditRig => {
+      const rig = createEditRig([oneYear(face('P', { at: outer }, [{ at: [[9.5, 9], [8, 5], [10, 5]] }]))], { centerLon: 10, centerLat: 8, zoom: 40, snapDistancePx: 0 });
+      rig.use(Y(1000), TOOL_ID.EditVertex, 'P');
+      rig.selectVertices('P', shapesAt(rig.root, Y(1000)).get('P')![1]!.map((v) => v.id));
+      return rig;
+    };
+    const across = make();
+    across.drag([8, 5], [9, 5], steps);
+    expect(has(across, 'P', [9.5, 9])).toBe(true);
+    const away = make();
+    expect(away.drag([8, 5], [7, 5], steps)).toBe('committed');
+    expect(has(away, 'P', [8.5, 9])).toBe(true);
+  });
+});
+
 describe('目盛り 1〜2 個ぶんの細い斜めの面へ、頂点を引く（B870）', () => {
   it.each([
     ['幅が約 1.5 目盛り', [[-1, 4], [1, -4], [1, -3.9999994], [-1, 4.0000006]], [[-0.0018229, 0.0113458], [-0.0068229, 0.0713458], [0.0031771, 0.0313458]], [-0.010566, 0.0338307], 4],
