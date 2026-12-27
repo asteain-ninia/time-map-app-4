@@ -196,6 +196,10 @@ export const PROPERTY_STRINGS = {
   unendChoiceLater: (where: string): string => `より新しい記録の所属を前倒しで適用する（${where}）`,
   intervalEditTitle: '存続期間を編集',
   intervalEditFailedPrefix: '存続期間を変更できません: ',
+  /** 歴史の錨の削除を断るときの頭（理由の文は存続期間の編集と同じなので、どちらの操作の断りかを頭で言う。B914）。 */
+  anchorDeleteFailedPrefix: '歴史の錨を削除できません: ',
+  /** 歴史の錨の一覧で Delete を押したとき（B911）。 */
+  anchorDeleteKeyHint: '歴史の錨は Delete キーでは削除できません。歴史の錨を選択して、［この錨を削除］を押してください。',
 
   // -- detail panel (FR-99 / FR-98) ------------------------------------------
   openDetailButton: '詳細表示',
@@ -395,6 +399,12 @@ export const PROPERTY_STRINGS = {
   /** 直轄領がどの年にも存在しなくなり、記録ごと無くなるとき（B762）。 */
   directDomainInputsLostWhole: (name: string, inputs: string): string =>
     `直轄領${FEATURE_NAME_TEXT.quoted(name)}はどの年にも存在しなくなるため、設定した${inputs}も削除されます`,
+  /** 同じことを、年によって名前が違う直轄領で言う（B912）。`range` は `anchorDeleteRange`。 */
+  directDomainInputsLostWholeNames: (
+    names: readonly { readonly name: string; readonly range: string }[],
+    inputs: string,
+  ): string =>
+    `直轄領${names.map(({ name, range }) => `${FEATURE_NAME_TEXT.quoted(name)}（${range}）`).join(PROPERTY_TEXT.nameSeparator)}はどの年にも存在しなくなるため、設定した${inputs}も削除されます`,
   /** 状態行: 一緒に終わった後ろの記録の件数。 */
   endHereDoneTrimmed: (count: number): string =>
     `それより新しい記録 ${String(count)} 件も同時に終了しました。`,

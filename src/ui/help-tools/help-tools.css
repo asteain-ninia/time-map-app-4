@@ -283,6 +283,21 @@
   gap: 8px;
 }
 
+/* 囲みと見出しは、表示設定の囲み（`shell.css` の `.display-filter__kinds`）と同じ見た目（B918）。 */
+.settings-palette {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius);
+}
+
+.settings-palette legend {
+  padding: 0 4px;
+  color: var(--c-text-muted);
+  font-size: var(--font-size-small);
+}
+
 .settings-palette__list {
   list-style: none;
   margin: 0;

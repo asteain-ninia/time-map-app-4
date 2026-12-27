@@ -76,7 +76,7 @@ import {
   listedFeatureCount,
   tryCommitSquareFace,
 } from '../helpers';
-import { SCENE_MARGIN, fitHalf, placeSquareScene, worldBand } from './scene-layout';
+import { SCENE_MARGIN, fitHalf, placeSquareScene, placeSquareGrid, readSceneBox, worldBand } from './scene-layout';
 import { commitExplorationFace } from './explore-add-flow';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -336,11 +336,6 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
       await checkCamera(page, 'boot');
 
       const inputLayer = page.getByTestId('map-input-layer');
-      const box = await inputLayer.boundingBox();
-      expect(box).not.toBeNull();
-      const b = box!;
-      const cx = b.x + b.width / 2;
-
       const unsaved0 = await diagUnsaved(page);
       if (unsaved0 !== 'なし') record('boot-dirty', `boot unsaved=${unsaved0} (expected なし)`);
 
@@ -348,6 +343,8 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
       // A. DEEP NESTED CHAIN (depth 5), then KNIFE A NESTED MIDDLE CHILD.
       // =====================================================================
       const c0 = await checkParity(page, 'before-nest');
+      const b = await readSceneBox(inputLayer);
+      const cx = b.x + b.width / 2;
       const DEPTH = 5;
       // UI 再設計 増分 1: シェルに行が増えて地図セルが縦に約 74px 縮んだ（オプションバー
       // 40px ＋ 状態行 22→28px ＋ アプリバーの折り返し）。half=230 の巣は上下 2 隅とも
@@ -385,6 +382,7 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
         half = Math.round(half * 0.74);
       }
       const reached = level;
+      expect(reached, 't2 nesting must commit every level').toBe(DEPTH);
       record('nest-depth-reached', `nested chain depth ${reached}`);
       await shot(page, 'deep-nest');
       await returnToViewMode(page);
@@ -645,8 +643,11 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
       const STEP = 46;
       const COLS = 6;
       const ROWS = 3;
-      const gx0 = cx - ((COLS - 1) * STEP) / 2;
-      const gy0 = b.y + 60;
+      const gridBox = await readSceneBox(inputLayer);
+      const { x: gx0, y: gy0 } = placeSquareGrid(gridBox, {
+        half: HALF, step: STEP, cols: COLS, rows: ROWS, name: 't2-grid',
+        preferredOrigin: { x: cx - ((COLS - 1) * STEP) / 2, y: b.y + 60 },
+      });
       let placed = 0;
       for (let r = 0; r < ROWS; r += 1) {
         for (let c = 0; c < COLS; c += 1) {

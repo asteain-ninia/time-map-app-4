@@ -16,7 +16,7 @@
 // 52px はみ出し**、地図の中のズーム 3 ボタンを 5 つの窓の大きさすべてで覆っていた（実測）。
 //
 // **右サイドバーで入力している間は出さない**（B740）。案内は右サイドバーの列に重なるので、出したままだと
-// 入力した内容の［保存］を隠す。入力中かどうかは、部品を探さず、入力を持つ側の店（`pendingInputs`）に聞く。
+// 入力した内容の［保存］を隠す。一覧で名前を直している間も出さない（B915）。入力中かどうかは、部品を探さず、入力を持つ側の店（`pendingInputs`）に聞く。
 
 import { useCallback, useState, useSyncExternalStore } from 'react';
 import { useStore } from 'zustand';
@@ -28,7 +28,7 @@ import type { SessionStore } from '../state/store';
 import { GuidePanel } from './GuidePanel';
 import { FIRST_RUN_GUIDE } from './strings';
 
-/** 右サイドバーの確定前の入力を持つ店。`get` が null でない間は入力中。 */
+/** 確定前の入力を持つ店。`get` が null でない間は入力中。 */
 export interface PendingInputSource {
   readonly get: () => unknown;
   readonly subscribe: (listener: () => void) => () => void;
@@ -36,7 +36,7 @@ export interface PendingInputSource {
 
 export interface FirstRunGuideProps<S> {
   readonly store: StoreApi<SessionStore<S>>;
-  /** 右サイドバーの確定前の入力（どれかが入力中の間は案内を出さない）。毎回同じ配列を渡す。 */
+  /** 右サイドバーと一覧の確定前の入力（どれかが入力中の間は案内を出さない）。毎回同じ配列を渡す。 */
   readonly pendingInputs: readonly PendingInputSource[];
   /** U15 の型付き IPC。既定は `window.timeMapApi`（無ければアプリ側には覚えない）。 */
   readonly api?: TimeMapApi;

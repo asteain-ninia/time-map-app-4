@@ -36,6 +36,12 @@ export const SHELL_MAIN_STRINGS = {
   logBackupNotCreated: '保存はできましたが、バックアップを作成できませんでした。',
   logBackupNotPruned: '保存とバックアップの作成はできましたが、古いバックアップを削除できませんでした。',
 
+  // --- 受け止められなかったエラーの知らせ（process-error-log.ts） ---
+  uncaughtTitle: '予期しないエラーが発生しました',
+  uncaughtMessage:
+    'アプリの内部で予期しないエラーが発生しました。操作は続けられますが、正しく動作しない可能性があります。' +
+    '未保存の変更がある場合は、［名前を付けて保存］で別のファイルに保存してから、アプリを再起動してください。',
+
   // --- 受け止められなかったエラー（process-error-log.ts。診断ログにだけ書く） ---
   logMainException: 'メインプロセスで想定外のエラーが発生しました。',
   logMainRejection: 'メインプロセスの非同期処理で想定外のエラーが発生しました。',
