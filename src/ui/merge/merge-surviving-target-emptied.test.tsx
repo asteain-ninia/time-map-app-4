@@ -22,7 +22,7 @@ import { existenceIndexOf, existenceIntervals } from '../../domain/hierarchy/exi
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { asRingId, asVertexId, type FeatureId } from '../../domain/ids';
 import { propertyInherit } from '../../domain/merge/decision';
-import { buildMergeProposal, MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/proposal';
+import { MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/proposal';
 import { PARSE_OUTCOME, parseManifest } from '../../domain/persistence/boundary';
 import { checkConsistency, neverExistingRecords } from '../../domain/persistence/consistency';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
@@ -38,6 +38,7 @@ import { buildEndHereIntent, endHereTargetOf } from '../property/interval-edit';
 import { REPARENT_STRINGS } from '../reparent/strings';
 
 import { mergeEmptiedNotice } from './merge-emptied-notice';
+import { mergeOnScreen } from '../../test-support/screen-proposals';
 
 const Y = timePointYear;
 const MERGE_YEAR = 1000;
@@ -77,7 +78,7 @@ function endHere(root: DomainRoot, featureId: FeatureId, year: number): DomainRo
 
 function merge(root: DomainRoot): { readonly state: DomainRoot; readonly resultId: FeatureId } {
   let n = 0;
-  const built = buildMergeProposal({
+  const built = mergeOnScreen(root, Y(MERGE_YEAR), {
     features: featuresAt(root, Y(MERGE_YEAR)),
     vertices: verticesAt(root, Y(MERGE_YEAR)),
     targetIds: [fid('R'), fid('T')],

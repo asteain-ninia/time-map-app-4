@@ -16,7 +16,7 @@ import { createAnchorEntry } from '../../domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { PROCESS_STATUS, createEditProposal, type ProcessResult } from '../../domain/consistency/index';
 import { createCoordinate, type WorldCoordinate } from '../../domain/coordinate';
-import { drillRegion, toEditProposal as toDrillEditProposal } from '../../domain/drill/index';
+import { toEditProposal as toDrillEditProposal } from '../../domain/drill/index';
 import { createLeafFeature, FEATURE_KIND, type LeafFeature } from '../../domain/feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/ids';
 import {
@@ -35,12 +35,12 @@ import { checkBeforeSave } from '../../domain/persistence/pre-save';
 import { createShape, createTerritoryRing, RING_KIND } from '../../domain/ring';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../../domain/vertex';
-import { createVertexReuseCheck } from '../../domain/vertex-reuse';
 import { createLiveDrillBinding, createLiveShapeEditBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { UI_COMMAND_LABEL } from '../shell/command-result';
 import { applyToEnd, type ApplyingBinding } from '../../test-support/apply-to-end';
+import { drillOnScreen } from '../../test-support/screen-proposals';
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
 const Y = timePointYear;
@@ -180,7 +180,7 @@ class Session {
     const t = Y(year);
     const target = featuresAt(this.root, t).find((f) => f.id === asFeatureId(owner));
     if (target === undefined) throw new Error(`${owner} は ${String(year)} 年に居ない`);
-    const drilled = drillRegion({
+    const drilled = drillOnScreen(this.root, {
       target,
       store: verticesAt(this.root, t),
       region,
@@ -191,8 +191,6 @@ class Session {
         nextVertexId: this.access.nextVertexId,
         nextRingId: this.access.nextRingId,
       },
-      // 画面と同じく、後ろの錨に出てくる頂点は新しくできた地物に使い回さない（`useDrillTool`）。
-      reusable: createVertexReuseCheck(this.root.histories, t, CAL),
     });
     if (drilled.status !== 'drilled') throw new Error(`穴あけできない: ${drilled.message}`);
     this.commit(

@@ -13,7 +13,7 @@ import { createCoordinate } from '../../domain/coordinate';
 import { anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import { createLeafFeature, type Feature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId, type ShapeToolIdPorts } from '../../domain/ids';
-import { buildMergeProposal, MERGE_STATUS, toMergeEditProposal, type MergeProposal } from '../../domain/merge/index';
+import { MERGE_STATUS, toMergeEditProposal, type MergeProposal } from '../../domain/merge/index';
 import { PROPERTY_DECISION } from '../../domain/merge/decision';
 import type { DomainProject, FeatureHistory } from '../../domain/persistence/index';
 import { createHoleRing, createShape } from '../../domain/ring';
@@ -22,6 +22,7 @@ import { createVertex, createVertexStore, type Vertex } from '../../domain/verte
 
 import { createLiveMergeBinding } from '../consistency-binding';
 import { featuresAt, verticesAt } from '../live-lookup';
+import { mergeOnScreen } from '../../test-support/screen-proposals';
 
 const Y = timePointYear;
 
@@ -53,7 +54,7 @@ function world(): DomainProject {
 }
 
 function proposalOf(root: DomainProject, ids: ShapeToolIdPorts): MergeProposal {
-  const merge = buildMergeProposal({
+  const merge = mergeOnScreen(root, Y(0), {
     features: featuresAt(root, Y(0)),
     vertices: verticesAt(root, Y(0)),
     targetIds: [fid('A'), fid('B')],

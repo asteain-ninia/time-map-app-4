@@ -19,7 +19,7 @@ import { createCoordinate, type WorldCoordinate } from '../domain/coordinate';
 import { createLeafFeature, type LeafFeature } from '../domain/feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../domain/ids';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
-import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from '../domain/knife/proposal';
+import { createInheritanceChoiceAt, toEditProposal } from '../domain/knife/proposal';
 import { executeSplit } from '../domain/knife/split-geometry';
 import {
   checkConsistency,
@@ -35,7 +35,6 @@ import { getCalendar } from '../domain/time/calendar';
 import { compare as compareTime } from '../domain/time/normalized';
 import { timePointYear, timePointYearMonthDay, type TimePoint } from '../domain/time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../domain/vertex';
-import { createVertexReuseCheck } from '../domain/vertex-reuse';
 import { createLiveKnifeBinding, createLiveShapeEditBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
 import { createLiveIntervalBinding } from './consistency-interval-binding';
@@ -43,6 +42,7 @@ import { featuresAt, verticesAt } from './live-lookup';
 import { ANCHOR_INTERVAL_OP, buildChangeStartIntent, buildSetEndIntent } from './property/index';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { applyToEnd } from '../test-support/apply-to-end';
+import { splitOnScreen } from '../test-support/screen-proposals';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(false, '#111111', '#222222', '#333333');
@@ -129,7 +129,7 @@ class Session {
     const target = this.leafAt(when, owner);
     const result = executeSplit(target, verticesAt(this.root, t), createOpenKnifeLine([...line]));
     if (result === undefined) throw new Error('分けられない線');
-    const proposal = assembleSplitProposal({
+    const proposal = splitOnScreen(this.root, t, {
       target,
       store: verticesAt(this.root, t).byId,
       result,
@@ -140,7 +140,6 @@ class Session {
         nextVertexId: this.access.nextVertexId,
         nextRingId: this.access.nextRingId,
       },
-      reusable: createVertexReuseCheck(this.root.histories, t, calendar, this.root.snapMarks),
     });
     const res = createLiveKnifeBinding(this.access).startProcess(toEditProposal(proposal, t));
     if (res.status !== PROCESS_STATUS.Committed) throw new Error(`分割が確定しない: ${JSON.stringify(res).slice(0, 300)}`);

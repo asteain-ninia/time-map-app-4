@@ -39,12 +39,11 @@ import { createAnchorEntry, normalizeSeries } from '../anchor-series';
 import { applySplitProposal } from '../editing/apply-carve-proposal';
 import { freshIdPorts } from '../knife/fixtures';
 import { createOpenKnifeLine } from '../knife/knife-line';
-import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from '../knife/proposal';
+import { createInheritanceChoiceAt, toEditProposal } from '../knife/proposal';
 import { executeSplit } from '../knife/split-geometry';
 import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
 import type { DomainProject } from '../persistence/index';
 import { asAnchorId } from '../ids';
-import { createVertexReuseCheck } from '../vertex-reuse';
 
 import { neighborsOf } from './adjacency';
 import { buildAdjacencyFromLeaves } from './adjacency-from-features';
@@ -255,14 +254,13 @@ describe('buildAdjacencyFromLeaves — split A|B|C non-cut neighbour (critique M
     if (target?.kind !== 'leaf') throw new Error('B は末端');
     const result = executeSplit(target, before.store, createOpenKnifeLine([{ lon: 15, lat: 20 }, { lon: 15, lat: -10 }]));
     if (result === undefined) throw new Error('分けられない線');
-    const proposal = assembleSplitProposal({
+    const proposal = splitOnScreen(root, T, {
       target,
       store: before.store.byId,
       result,
       choice: createInheritanceChoiceAt(0),
       nonInherited: { attributes: createBasicAttributes('B2', 0, 0), color },
       ids: freshIdPorts(),
-      ...(reuse ? { reusable: createVertexReuseCheck(root.histories, T, calendar) } : {}),
     });
     // With the reuse check the shared border p1/p2 (and q1/q2) is re-minted, so the remap is not empty.
     expect(proposal.vertexRemap.size > 0).toBe(reuse);
@@ -284,6 +282,7 @@ describe('buildAdjacencyFromLeaves — split A|B|C non-cut neighbour (critique M
 });
 
 import { adjacencyBeforeFromDelta } from './adjacency-from-features';
+import { splitOnScreen } from '../../test-support/screen-proposals';
 
 function deltaEquals(before: readonly Feature[], after: readonly Feature[]): boolean {
   const current = buildAdjacencyFromLeaves(after);

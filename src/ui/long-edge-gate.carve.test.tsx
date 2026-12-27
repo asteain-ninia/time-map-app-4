@@ -9,21 +9,21 @@ import { describe, expect, it } from 'vitest';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { PROCESS_STATUS, type EditProposal, type ProcessResult } from '../domain/consistency/index';
 import { createCoordinate } from '../domain/coordinate';
-import { drillRegion, DRILL_STATUS, toEditProposal as toDrillEditProposal } from '../domain/drill/index';
+import { DRILL_STATUS, toEditProposal as toDrillEditProposal } from '../domain/drill/index';
 import { FEATURE_KIND } from '../domain/feature';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
-import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from '../domain/knife/proposal';
+import { createInheritanceChoiceAt, toEditProposal } from '../domain/knife/proposal';
 import { executeSplit } from '../domain/knife/split-geometry';
 import type { FeatureHistory } from '../domain/persistence/serialize';
-import { createVertexReuseCheck } from '../domain/vertex-reuse';
 import { applyToEnd, type ApplyingBinding } from '../test-support/apply-to-end';
 import { createLiveDrillBinding, createLiveKnifeBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
 import { createEditRig, shapesAt } from './fixtures-edit-rig';
-import { F, Y, calendar, hist, issues, leafOf, project, verts } from './fixtures-vanish-shape';
+import { F, Y, hist, issues, leafOf, project, verts } from './fixtures-vanish-shape';
 import { featuresAt, verticesAt } from './live-lookup';
 import { TOOL_ID } from './shell/tools';
+import { drillOnScreen, splitOnScreen } from '../test-support/screen-proposals';
 
 const LONG = '経度の差が 180 度以上の辺ができる';
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
@@ -80,14 +80,13 @@ function split(root: DomainRoot, owner: string, year: number, line: readonly At[
   if (result?.pieces === undefined) throw new Error('分けられない線');
   const holds = (piece: (typeof result.pieces)[number]): boolean =>
     piece.area.flat(2).some((q) => q.lon === bornHolds[0] && q.lat === bornHolds[1]);
-  const proposal = assembleSplitProposal({
+  const proposal = splitOnScreen(root, t, {
     target,
     store: store.byId,
     result,
     choice: createInheritanceChoiceAt(result.pieces.findIndex((p) => !holds(p))),
     nonInherited: { attributes: createBasicAttributes('新しい片', 0, 9999), color: COLOR },
     ids: access,
-    reusable: createVertexReuseCheck(root.histories, t, calendar, root.snapMarks),
   });
   return settle(createLiveKnifeBinding(access), toEditProposal(proposal, t), proposal.newFeatures.map((f) => f.id));
 }
@@ -98,14 +97,13 @@ function drill(root: DomainRoot, owner: string, year: number, region: readonly A
   const t = Y(year);
   const target = featuresAt(root, t).find((f) => f.id === F(owner));
   if (target === undefined) throw new Error(`${owner} が居ない`);
-  const drilled = drillRegion({
+  const drilled = drillOnScreen(root, {
     target,
     store: verticesAt(root, t),
     region: region.map(([lon, lat]) => createCoordinate(lon, lat)),
     editBaseTime: t,
     newProperties: { attributes: createBasicAttributes('新しい地物', 0, 9999), color: COLOR },
     ids: access,
-    reusable: createVertexReuseCheck(root.histories, t, calendar, root.snapMarks),
   });
   if (drilled.status !== DRILL_STATUS.Drilled) throw new Error(`穴をあけられない: ${drilled.message}`);
   return settle(createLiveDrillBinding(access), toDrillEditProposal(drilled.proposal, t), [drilled.newFeatureId]);

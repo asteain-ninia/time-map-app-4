@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate } from '../coordinate';
 import { createEditProposal } from '../consistency/index';
-import { DRILL_STATUS, drillRegion } from '../drill/drill';
+import { DRILL_STATUS } from '../drill/drill';
 import { toEditProposal as toDrillEditProposal } from '../drill/proposal';
 import { freshIdPorts as drillIdPorts } from '../drill/fixtures';
 import { FEATURE_KIND, withAttributes, withKindLabel, type Feature, type LeafFeature } from '../feature';
@@ -24,7 +24,7 @@ import {
 } from '../hierarchy/fixtures-b191';
 import { freshIdPorts as knifeIdPorts } from '../knife/fixtures';
 import { createOpenKnifeLine } from '../knife/knife-line';
-import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from '../knife/proposal';
+import { createInheritanceChoiceAt, toEditProposal } from '../knife/proposal';
 import { executeSplit, largestPieceIndex } from '../knife/split-geometry';
 import { checkConsistency, type DomainProject } from '../persistence/index';
 import { effectiveStateAt } from '../promotion/materialize-over-time';
@@ -36,6 +36,7 @@ import { applyDrillProposal, applySplitProposal } from './apply-carve-proposal';
 import { createGeoParams } from '../geo/geo-params';
 import { childIdsIn } from '../hierarchy/fixtures-existence';
 import { recordedSliceAt } from '../hierarchy/existence';
+import { drillOnScreen, splitOnScreen } from '../../test-support/screen-proposals';
 
 /** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */
 const KNIFE_TEST_GEO = createGeoParams(40075, 0);
@@ -61,7 +62,7 @@ function splitInAbsentYear() {
   const { c, store } = childInAbsentYear();
   const result = executeSplit(c, store, createOpenKnifeLine([createCoordinate(15, 9), createCoordinate(15, 21)]));
   if (result === undefined) throw new Error('分けられない線');
-  return assembleSplitProposal({
+  return splitOnScreen(b191Root(), ABSENT, {
     target: c,
     store: store.byId,
     result,
@@ -145,7 +146,7 @@ describe('書く所は生の所属を写す（B191 の D8）', () => {
 
   it('上位領域が存在しない年に穴をあけると、新しい地物の提案は生の所属 P を写す', () => {
     const { c, store } = childInAbsentYear();
-    const drilled = drillRegion({
+    const drilled = drillOnScreen(b191Root(), {
       target: c,
       store,
       region: [

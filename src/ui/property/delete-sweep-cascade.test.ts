@@ -27,7 +27,7 @@ import { toAffiliationEditProposal } from '../../domain/editing/apply-affiliatio
 import { FEATURE_KIND, withAttributes, type Feature } from '../../domain/feature';
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId, type ShapeToolIdPorts } from '../../domain/ids';
-import { buildMergeProposal, MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/index';
+import { MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/index';
 import { PROPERTY_DECISION } from '../../domain/merge/decision';
 import {
   checkConsistency,
@@ -43,7 +43,6 @@ import { collectRawIds } from '../../domain/promotion/materialize-over-time';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import type { Vertex } from '../../domain/vertex';
-import { createMergeVertexReuseCheck } from '../../domain/vertex-reuse';
 import {
   createLiveAffiliationBinding,
   createLiveEditBinding,
@@ -60,6 +59,7 @@ import { formatTimePoint } from '../timeline/time-display';
 import { buildVertexDeletePlan } from '../vertex-delete';
 
 import { buildDeleteAnchorIntent, buildEndHereIntent, endHereTargetOf } from './interval-edit';
+import { mergeOnScreen } from '../../test-support/screen-proposals';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -180,14 +180,13 @@ function merge(root: DomainProject, year: number, targets: readonly string[]): D
     nextVertexId: () => asVertexId(`${p}v${String((n += 1))}`),
     nextRingId: () => asRingId(`${p}r${String((n += 1))}`),
   };
-  const m = buildMergeProposal({
+  const m = mergeOnScreen(root, t, {
     features,
     vertices: verticesAt(root, t),
     targetIds: targets.map(fid),
     parentDecision: parentNone,
     propertyDecision: { kind: PROPERTY_DECISION.New, properties: { attributes: createBasicAttributes(`${p}R`, 0, 1), color: features[0]!.color } },
     ids,
-    reusable: createMergeVertexReuseCheck(root.histories, t, calendar),
   });
   if (m.status !== MERGE_STATUS.Proposal) throw new Error(`合体の提案が断られた: ${JSON.stringify(m).slice(0, 300)}`);
   const res = createLiveMergeBinding(access(root, p)).startProcess(toMergeEditProposal(m.proposal, t));

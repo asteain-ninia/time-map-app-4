@@ -19,7 +19,7 @@ import { createIdGeneratorState } from '../domain/id-generator';
 import { asAnchorId, asRingId, asVertexId } from '../domain/ids';
 import type { FeatureHistory } from '../domain/persistence/index';
 import { applyToEnd, type ApplyingBinding } from '../test-support/apply-to-end';
-import { createLiveAddBinding, createLiveAffiliationBinding, createLiveEditBinding, createLiveShapeEditBinding } from './consistency-binding';
+import { createLiveAddBinding, createLiveAffiliationBinding, createLiveShapeEditBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
 import { createLiveIntervalBinding } from './consistency-interval-binding';
 import { shapesAt } from './fixtures-edit-rig';
@@ -86,14 +86,6 @@ function widen(root: DomainRoot, ring: readonly Corner[], choose?: (a: string, b
     feature: leafOf('X', ring.map((c) => c[0])), vertices: verts(ring.filter(([id]) => id === 'x1' || id === 'x2')),
   });
   return resolve(binding, proposal, binding.startProcess(proposal), choose);
-}
-
-/** 右サイドバーで X の種類の名前を変え、1000 年に保存する。 */
-function saveAttributes(root: DomainRoot): ProcessResult<DomainRoot> {
-  const binding = createLiveEditBinding(accessTo(root), UI_COMMAND_LABEL.Edit);
-  const x = featuresAt(root, Y(1000)).find((f) => f.id === F('X'))!;
-  const proposal = createEditProposal(F('X'), Y(1000), { feature: { ...x, kindLabel: '変更' }, vertices: [] });
-  return resolve(binding, proposal, binding.startProcess(proposal));
 }
 
 function committed(result: ProcessResult<DomainRoot>): DomainRoot {
@@ -186,22 +178,6 @@ describe('追従した辺が 180 度以上になる年は、解決の前の形�
   it('追加: 2000 年に K が X から離れるなら、X は元の形に戻る', () => {
     const after = committed(add(project([kept(K, K.map(([id, lon, lat]) => [id, lon + 70, lat] as const))]), X));
     expect(shapesAt(after, Y(2000)).get('X')![0]!.map((v) => v.lon)).toEqual([-80, 80, 80, -80]);
-  });
-
-  // 右サイドバーの保存は、保存した年の重なりだけを解決する。ほかの操作は重なりの終わる年で区切ってから削るので、元の形へ戻した
-  // 年に重ならない形は、この保存でだけできる。
-  it.each([
-    ['K と重ならない年', K.map(([id, lon, lat]) => [id, lon + 70, lat] as const)],
-    ['もとから K と重なっていた年', oneCorner(140)],
-  ] as const)('右サイドバーの保存: 元の形へ戻した年の X は、保存の前の形のまま変わらない（%s）', (_, at2000) => {
-    const root = project([
-      hist('K', [entry('K', 1000, K), entry('K', 2000, at2000)]),
-      hist('X', [entry('X', 1000, X)]),
-    ]);
-    const after = committed(saveAttributes(root));
-    expect(areasAt(after, 1000, X)).toEqual([1500, 1500]);
-    expect(shapesAt(after, Y(2000)).get('X')).toEqual(shapesAt(root, Y(2000)).get('X'));
-    expect(longEdges(after)).toEqual([]);
   });
 
   // 削ってできた穴・切り欠きが、K と一緒に 180 度以上に広がる。K には途中の頂点があり、長い辺は無い。

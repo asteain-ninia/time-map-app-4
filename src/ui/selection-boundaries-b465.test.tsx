@@ -23,7 +23,7 @@ import { serialize, manifestToProject, projectsEqual, parseManifest, PARSE_OUTCO
 import type { DomainRoot } from './consistency-context';
 import { createLiveShapeEditBinding, createLiveMergeBinding, createVertexDeleteBinding } from './consistency-binding';
 import { parentNone } from '../domain/affiliation/decision';
-import { buildMergeProposal, MERGE_STATUS, toMergeEditProposal } from '../domain/merge/index';
+import { MERGE_STATUS, toMergeEditProposal } from '../domain/merge/index';
 import { PROPERTY_DECISION } from '../domain/merge/decision';
 import { featureByIdAt, featuresAt, verticesAt } from './live-lookup';
 import { createLiveExistenceResolver } from './live-existence';
@@ -36,6 +36,7 @@ import { createSessionStore, TIME_CHANGE_SOURCE } from './state/store';
 import { EDIT_MODE } from './state/session';
 import { TOOL_ID } from './shell/tools';
 import { UI_COMMAND_LABEL } from './shell/command-result';
+import { mergeOnScreen } from '../test-support/screen-proposals';
 
 const cal = getCalendar('gregorian');
 const color = createColorInfo(true, '#101010', '#202020', '#303030');
@@ -234,7 +235,7 @@ describe('B465: 共有解除・吸着と年の境の対応', () => {
     expect(root.selectionRenames).toHaveLength(1);
     let n=0;
     const ids={nextFeatureId:()=>f('q27-result-'+String(++n)),nextVertexId:()=>v('q27-merge-v-'+String(++n)),nextRingId:()=>asRingId('q27-merge-r-'+String(++n))};
-    const merge=buildMergeProposal({features:featuresAt(root,y(0)),vertices:verticesAt(root,y(0)),targetIds:[f('A'),f('B')],
+    const merge=mergeOnScreen(root, y(0), {features:featuresAt(root,y(0)),vertices:verticesAt(root,y(0)),targetIds:[f('A'),f('B')],
       parentDecision:parentNone,propertyDecision:{kind:PROPERTY_DECISION.New,properties:{attributes:createBasicAttributes('AB',0,9999),color}},ids});
     if(merge.status!==MERGE_STATUS.Proposal)throw new Error(JSON.stringify(merge));
     const committed=createLiveMergeBinding({getRoot:()=>root,nextVertexId:ids.nextVertexId,nextRingId:ids.nextRingId}).startProcess(toMergeEditProposal(merge.proposal,y(0)));

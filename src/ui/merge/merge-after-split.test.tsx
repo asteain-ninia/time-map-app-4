@@ -21,12 +21,11 @@ import { COLOR, freshIdPorts, unitSquare } from '../../domain/knife/fixtures';
 import { createOpenKnifeLine } from '../../domain/knife/knife-line';
 import {
   INHERITANCE_SIDE,
-  assembleSplitProposal,
   createInheritanceChoice,
   toEditProposal,
 } from '../../domain/knife/proposal';
 import { executeSplit } from '../../domain/knife/split-geometry';
-import { MERGE_STATUS, buildMergeProposal } from '../../domain/merge/proposal';
+import { MERGE_STATUS } from '../../domain/merge/proposal';
 import { validateMergePreconditions } from '../../domain/merge/precondition';
 import { allowedMergeParentCandidates } from '../../domain/merge/candidates';
 import { parentNone, propertyInherit } from '../../domain/merge/decision';
@@ -36,6 +35,7 @@ import { asFeatureId, type FeatureId } from '../../domain/ids';
 import { createLiveKnifeBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
 import { featuresAt, verticesAt } from '../live-lookup';
+import { mergeOnScreen, splitOnScreen } from '../../test-support/screen-proposals';
 
 function emptyProject(): DomainRoot {
   return {
@@ -70,7 +70,7 @@ function splitAtCutYear(): { root: DomainRoot; inheritorId: FeatureId; pieceId: 
   const line = createOpenKnifeLine([createCoordinate(4, -5), createCoordinate(4, 15)]);
   const result = executeSplit(feature, store, line);
   if (result === undefined) throw new Error('分割できる線のはず');
-  const split = assembleSplitProposal({
+  const split = splitOnScreen(root, timePointYear(CUT_YEAR), {
     target: feature,
     store: store.byId,
     result,
@@ -112,7 +112,7 @@ describe('B135: 3000 年に分けた片を 3200 年に結ぶ', () => {
     const verdict = validateMergePreconditions(features, [inheritorId, pieceId]);
     expect(verdict).toEqual({ ok: true });
 
-    const proposal = buildMergeProposal({
+    const proposal = mergeOnScreen(root, at, {
       features,
       vertices: verticesAt(root, at),
       targetIds: [inheritorId, pieceId],

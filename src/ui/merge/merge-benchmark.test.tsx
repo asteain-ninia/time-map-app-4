@@ -40,7 +40,6 @@ import {
 import { asFeatureId, asRingId, asVertexId, type FeatureId, type RingId, type VertexId, type ShapeToolIdPorts } from '../../domain/ids';
 import {
   MERGE_STATUS,
-  buildMergeProposal,
   parentNone,
   propertyInherit,
   toMergeEditProposal,
@@ -55,6 +54,7 @@ import {
 import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { createLiveMergeBinding } from '../consistency-binding';
 import { featuresAt, verticesAt, clearLiveLookupCache } from '../live-lookup';
+import { mergeOnScreen } from '../../test-support/screen-proposals';
 
 // ---------------------------------------------------------------------------
 // Fixtures / knobs
@@ -227,7 +227,7 @@ function auditSnapshotBloat(project: DomainProject): BloatAudit {
 }
 
 function mergeProposalResultFor(project: DomainProject, pair: Pair, ids: ShapeToolIdPorts) {
-  return buildMergeProposal({
+  return mergeOnScreen(project, TIME, {
     features: featuresAt(project, TIME),
     vertices: verticesAt(project, TIME),
     targetIds: [pair.a, pair.b],

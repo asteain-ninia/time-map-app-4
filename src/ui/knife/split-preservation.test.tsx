@@ -30,7 +30,6 @@ import { resolveLeafShape } from '../../domain/hierarchy/resolve-shape';
 import { asFeatureId, asRingId, asVertexId, type FeatureId, type VertexId } from '../../domain/ids';
 import { createOpenKnifeLine } from '../../domain/knife/knife-line';
 import {
-  assembleSplitProposal,
   createInheritanceChoiceAt,
   toEditProposal,
 } from '../../domain/knife/proposal';
@@ -44,6 +43,7 @@ import { createVertex, getVertex, type Vertex } from '../../domain/vertex';
 import { createLiveKnifeBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
 import { featuresAt, verticesAt } from '../live-lookup';
+import { splitOnScreen } from '../../test-support/screen-proposals';
 
 /** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */
 const KNIFE_TEST_GEO = createGeoParams(40075, 0);
@@ -262,7 +262,7 @@ describe('増分 8B の手直し — 隣と共有辺を持つ分割の、確定�
     expect(result.pieces).toHaveLength(3);
 
     let n = 0;
-    const split = assembleSplitProposal({
+    const split = splitOnScreen(root0, MIDDLE, {
       target: a,
       store: store.byId,
       result,

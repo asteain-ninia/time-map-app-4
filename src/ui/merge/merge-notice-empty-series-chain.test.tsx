@@ -8,7 +8,7 @@ import type { Command } from '../../domain/command/command';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import * as leafUnion from '../../domain/merge/leaf-union';
-import { buildMergeProposal, MERGE_STATUS, propertyNew, toMergeEditProposal } from '../../domain/merge/index';
+import { MERGE_STATUS, propertyNew, toMergeEditProposal } from '../../domain/merge/index';
 import { serialize } from '../../domain/persistence/serialize';
 
 import { createLiveMergeBinding } from '../consistency-binding';
@@ -17,6 +17,7 @@ import { calendar, hist, issues, project, reopen, Y } from '../fixtures-vanish-s
 import { box, circle, face, N, oneYear, S, type Face } from '../fixtures-world-circling';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { mergeLaterNotice } from './merge-later-anchors-notice';
+import { mergeOnScreen } from '../../test-support/screen-proposals';
 
 const switchPlan = vi.hoisted(() => ({ full: false }));
 vi.mock('../../domain/merge/result-series', async (importActual) => {
@@ -99,7 +100,7 @@ function run(seed: number, full: boolean) {
           calls += unite.mock.calls.length;
           if (unite.mock.calls.length === 0) empty += 1;
         }
-        const built = buildMergeProposal({
+        const built = mergeOnScreen(root, year, {
           features, vertices: store, targetIds: targets, parentDecision: parentNone,
           propertyDecision: propertyNew({ attributes: createBasicAttributes('結果', 0, 9999), color: first.color }),
           ids,

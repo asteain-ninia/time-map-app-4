@@ -82,7 +82,7 @@ import {
 } from './ring-hierarchy-gate';
 import { type DomainRoot, type DomainRootAccess, calendar } from './consistency-context';
 import { labelledMakeCommand } from './consistency-command';
-import { type SpatialDetectorFor, detectAllOverlaps, introducedOverlapsDetector } from './consistency-overlap-detector';
+import { type SpatialDetectorFor, introducedOverlapsDetector } from './consistency-overlap-detector';
 import { applyResolutionAt, type StopOf } from './consistency-resolution';
 import { FollowedLongEdges } from './followed-long-edges';
 import { vertexDivergencesIntroduced } from './vertex-divergence-gate';
@@ -293,8 +293,8 @@ export function bindPortsToProposal<Snapshot>(
   access: DomainRootAccess,
   base: ConsistencyPorts<DomainRoot, Snapshot>,
   proposal: EditProposal<Snapshot>,
-  spatialCache?: TerminalShapeCache,
-  detector: SpatialDetectorFor = detectAllOverlaps,
+  spatialCache: TerminalShapeCache | undefined,
+  detector: SpatialDetectorFor,
   stopOf?: StopOf,
   /** この年から先の記録を、後始末の後にも確定の前のとおりに戻す（{@link keptFrom}）。 */
   keepsFrom?: TimePoint | null,
@@ -456,7 +456,7 @@ export function createAccumulatingApplyWithProgress<Snapshot>(
   ports: ConsistencyPorts<DomainRoot, Snapshot>,
   proposal: EditProposal<Snapshot>,
   spatialCache: TerminalShapeCache | undefined,
-  detector: SpatialDetectorFor | undefined,
+  detector: SpatialDetectorFor,
   stopOf: StopOf | undefined,
   format: (result: ProcessResult<DomainRoot>) => ProcessResult<DomainRoot>,
   keepsFrom?: TimePoint | null,
@@ -491,11 +491,6 @@ export function createAccumulatingApplyWithProgress<Snapshot>(
 
 /** 道具ごとの束ねが {@link assembleLiveBinding} に渡す切り替え。 */
 interface LiveBindingOptions<Snapshot> {
-  /**
-   * 重なりの検出。既定は {@link introducedOverlapsDetector}（形の変わった面の、増えた重なりだけ）。
-   * 編集の束ねだけが `'all'` を渡し、既定の検出（{@link detectAllOverlaps}）で動く。
-   */
-  readonly detection?: 'introduced' | 'all';
   /**
    * 提案ごとの口（分割・穴あけは、分けた片だけを見る形の関門を提案から作る）。省略すると束ねの口のまま。
    * 返す `ports` は束ねの口のまま。
@@ -557,7 +552,7 @@ function assembleLiveBinding<Snapshot>(
     };
   };
   const spatialCache = createTerminalShapeCache();
-  const detector = options.detection === 'all' ? undefined : introducedOverlapsDetector(createTerminalShapeCache());
+  const detector = introducedOverlapsDetector(createTerminalShapeCache());
   // 断りの文は、どの束ねでも `message` に入れて返す。画面の入口の多くは `message` をそのまま出すので、ここで
   // 入れないと一般の制約違反の文だけになり、どの地物のどの年の何が理由かが伝わらない（B426 の審査）。
   const refusal =
@@ -817,6 +812,8 @@ const placedVertexIdsOf = ({ vertices, movedVertexRenames, reusedVertices, share
  * 利用者が置いた頂点でできた境を、両側の面情報が同じ頂点で持つようにする。置いた頂点は、編集した年から隣にも入れ（B198）、
  * 置いた頂点を引く面の新しい境には、隣が前から持つ頂点を、隣が持つ年だけ入れる（B973）。重なりの解決の後に残る隣の角とも
  * つなぐ（{@link connectDrawnFace} と同じ）。
+ *
+ * 頂点の削除は、頂点を置かずに新しい境を作るので、形の変わった面の全部を見る。
  */
 function connectMovedFaces(before: DomainRoot, resolved: DomainRoot, { anchorTime, snapshot }: EditProposal<FeatureSnapshot>): DomainRoot {
   const after = joinPlacedCorners(before, resolved, new Set(placedVertexIdsOf(snapshot)), anchorTime, calendar);
@@ -826,12 +823,13 @@ function connectMovedFaces(before: DomainRoot, resolved: DomainRoot, { anchorTim
   const spots = [...snapshot.vertices, ...(snapshot.reusedVertices ?? [])];
   const candidates = new Set([...placedVertexIdsOf(snapshot), ...changed.flatMap((h) => [...vertexIdsAtSpots([h], h.featureId, spots)])]);
   const placed = new Set(newlyPlacedVertices(before.histories, after.histories, candidates, anchorTime, calendar));
-  if (placed.size === 0) return after;
+  const deleted = snapshot.vertexDelete !== undefined;
+  if (placed.size === 0 && !deleted) return after;
   const shared = shareVerticesOnBorders(before, after, candidates, anchorTime);
   const exists = existsDuring(after.histories, calendar);
   let histories = shared.histories;
   for (const h of shared.histories) {
-    if (was.get(h.featureId) === h || ![...citedAnywhere([h])].some((id) => placed.has(id))) continue;
+    if (was.get(h.featureId) === h || (!deleted && ![...citedAnywhere([h])].some((id) => placed.has(id)))) continue;
     histories = followHoldersByYear(before.histories, histories, h.featureId, anchorTime, calendar, exists);
   }
   const entered = new Set([...placed, ...newlyCited(shared.histories, histories).keys()]);
@@ -868,13 +866,12 @@ const ownStay = (root: DomainRoot, proposal: Pick<EditProposal<unknown>, 'featur
 
 export const createLiveEditBinding: CreateLiveEditBinding = (access, label) =>
   assembleLiveBinding(access, editPorts(access, label), {
-    detection: 'all', portsFor: editPortsFor(access, label), stopsWhereEditedStays: editStay,
+    portsFor: editPortsFor(access, label), stopsWhereEditedStays: editStay,
   });
 
 /**
  * 形を変える編集の束ね（B97 の輪郭の道具、B98 の頂点のドラッグ・面の移動・辺からの頂点の追加）。
- * 編集の束ねと同じ手順で、検出だけ {@link introducedOverlapsDetector}（形の変わった面の、増えた
- * 重なりだけ）。板を出す確定と板の適用が同じ検出を見る（FR-29 / FR-62）。
+ * 手順と検出は編集の束ねと同じ。
  */
 export const createLiveShapeEditBinding: CreateLiveShapeEditBinding = (access, label, createRefusal = false, sharesOnBorders = true) =>
   assembleLiveBinding(access, editPorts(access, label), {

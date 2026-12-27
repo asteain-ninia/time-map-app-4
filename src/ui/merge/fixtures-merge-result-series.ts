@@ -18,15 +18,15 @@ import { referencedVertexIds, withLeafShape, type Feature, type LeafFeature } fr
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId, type ShapeToolIdPorts, type VertexId } from '../../domain/ids';
 import { PROPERTY_DECISION } from '../../domain/merge/decision';
-import { buildMergeProposal, MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/index';
+import { MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/index';
 import { checkConsistency, type DomainProject, type FeatureHistory } from '../../domain/persistence/index';
 import { collectRawIds, effectiveStateAt } from '../../domain/promotion/materialize-over-time';
 import { createHoleRing, createShape, createTerritoryRing, withRingVertexIds, type PoleSide } from '../../domain/ring';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear, type TimePoint } from '../../domain/time/time-point';
 import { createVertex, type Vertex } from '../../domain/vertex';
-import { createMergeVertexReuseCheck } from '../../domain/vertex-reuse';
 import { createLiveMergeBinding } from '../consistency-binding';
+import { mergeOnScreen } from '../../test-support/screen-proposals';
 
 export const calendar = getCalendar('gregorian');
 
@@ -251,7 +251,7 @@ export function tryMerge(
   const at = timeOf(when);
   const { features, store } = effectiveStateAt(root, at, calendar);
   const ids = ports(prefix);
-  const built = buildMergeProposal({
+  const built = mergeOnScreen(root, at, {
     features,
     vertices: store,
     targetIds: targets.map(fid),
@@ -264,7 +264,6 @@ export function tryMerge(
           }
         : { kind: PROPERTY_DECISION.Inherit, sourceId: fid(inheritFrom) },
     ids,
-    reusable: createMergeVertexReuseCheck(root.histories, at, calendar),
   });
   if (built.status !== MERGE_STATUS.Proposal) throw new Error(`提案が断られた: ${JSON.stringify(built)}`);
   return createLiveMergeBinding({

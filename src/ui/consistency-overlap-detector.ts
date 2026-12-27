@@ -1,5 +1,5 @@
-// 確定の重なりの検出（U10）: 提案の年の全部の組の検出と、形の変わった面の増えた重なりだけを後の年の切れ目まで
-// 見る検出。確定の束ね（`consistency-binding.ts`）と存続期間の編集の束ねが使う。
+// 確定の重なりの検出（U10）: 形の変わった面の増えた重なりだけを、後の年の切れ目まで見る。前から在る重なりは
+// 挙げないので、重なりを残して開いた地図でも、形を変えない保存は止まらない（B1045）。確定の束ね（`consistency-binding.ts`）と存続期間の編集の束ねが使う。
 
 import {
   type EditProposal,
@@ -9,7 +9,6 @@ import {
   finishProcessSteps,
   conflictFromOverlapPair,
   conflictIdFor,
-  conflictsFromOverlapPairs,
 } from '../domain/consistency/index';
 import type { FeatureId } from '../domain/ids';
 import { sameRecordedShape } from '../domain/shape-record';
@@ -30,7 +29,6 @@ import {
 } from '../domain/spatial/index';
 import {
   createOverlapRecall,
-  detectTerminalOverlaps,
   detectTerminalOverlapSteps,
   seamContinuousShape,
   terminalShapeOf,
@@ -79,35 +77,6 @@ function displayNamesAt(root: DomainRoot, time: TimePoint): (id: FeatureId) => s
   };
 }
 
-/**
- * U10 — terminal-vs-terminal spatial overlap detection over the trial result
- * state at the proposal's anchor time. Builds the forest from the features
- * effective at that time, extracts terminal shapes (aggregates excluded by
- * U10's adapter), runs the exclusion detector, and maps the raw overlap pairs to
- * structured U13 {@link Conflict}s with the conflict time pinned to the anchor.
- */
-function detectSpatialAt<Snapshot>(
-  proposal: EditProposal<Snapshot>,
-  cache?: TerminalShapeCache,
-): (resultState: DomainRoot) => SpatialCheckResult {
-  return (resultState) => {
-    const time = proposal.anchorTime;
-    const features = featuresAt(resultState, time);
-    const vertices = verticesAt(resultState, time);
-    const forest = buildForest(features);
-    // bughunt3: thread the binding's long-lived cache so an edit confirm re-resolves
-    // ONLY the touched terminal(s); the other 5,000-scale terminals reuse their prior
-    // shape (immutable features/vertices ⇒ reference identity proves no change).
-    const terminals = extractTerminalShapes(forest, vertices, cache);
-    // 座標の目盛りより細い重なり（`OverlapPair.belowGrid`）は挙げない（B457 の残り）。この検出を使うのは形を変えない
-    // 編集（右サイドバーの保存）だけで、挙がるのは前から在る重なり。読み込みの検査が挙げない重なりをここで聞くと、
-    // 削り切れずに確定した組を、関係の無い保存のたびに聞くことになる。
-    const pairs = detectTerminalOverlaps(terminals).filter((pair) => pair.belowGrid !== true);
-    const names = displayNamesAt(resultState, time);
-    return conflictsFromOverlapPairs(pairs, names, () => ({ kind: 'point', at: time }));
-  };
-}
-
 /** 提案に結び直す検出の作り方。 */
 export type SpatialDetectorFor = <Snapshot>(
   access: DomainRootAccess,
@@ -119,9 +88,6 @@ interface BoundSpatialDetector {
   (resultState: DomainRoot): SpatialCheckResult;
   readonly steps?: (resultState: DomainRoot) => ProcessSteps<SpatialCheckResult>;
 }
-
-export const detectAllOverlaps: SpatialDetectorFor = (_access, proposal, cache) =>
-  detectSpatialAt(proposal, cache);
 
 /**
  * `time` に居る地物のうち、`before` と比べて **形が変わりうるもの** の id。地物の記録か、引いている頂点の体のどれかが

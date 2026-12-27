@@ -12,7 +12,7 @@ import type { GeoMultiPolygon } from '../../domain/geometry/types';
 import { resolveLeafShape } from '../../domain/hierarchy/resolve-shape';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { createClosedKnifeLine, createOpenKnifeLine, type KnifeLine } from '../../domain/knife/knife-line';
-import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from '../../domain/knife/proposal';
+import { createInheritanceChoiceAt, toEditProposal } from '../../domain/knife/proposal';
 import { checkSplittable, executeSplit, largestPieceIndex, SPLIT_CHECK_STATUS } from '../../domain/knife/split-geometry';
 import { detectUnsharedSeamInconsistencies } from '../../domain/persistence/consistency';
 import { createShape, createTerritoryRing } from '../../domain/ring';
@@ -20,6 +20,7 @@ import { createLiveKnifeBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
 import { calendar, hist, issues, leafOf, project, verts, Y } from '../fixtures-vanish-shape';
 import { featuresAt, verticesAt } from '../live-lookup';
+import { splitOnScreen } from '../../test-support/screen-proposals';
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090');
 const NEW = { attributes: createBasicAttributes('新しい地物', 0, 9999), color: COLOR };
@@ -63,7 +64,7 @@ function commit(knife: KnifeLine) {
     nextRingId: () => asRingId(`r-${String((n += 1))}`),
   };
   const choice = createInheritanceChoiceAt(largestPieceIndex(result, createGeoParams(40075, 0)));
-  const split = assembleSplitProposal({ target, store: store.byId, result, choice, nonInherited: NEW, ids });
+  const split = splitOnScreen(root, AT, { target, store: store.byId, result, choice, nonInherited: NEW, ids });
   const outcome = createLiveKnifeBinding({ getRoot: () => root, ...ids }).startProcess(toEditProposal(split, AT));
   if (outcome.status !== PROCESS_STATUS.Committed) throw new Error(outcome.status);
   return { after: outcome.state, preview: preview.pieces!.map((p) => shapeOf(p.area)).sort() };

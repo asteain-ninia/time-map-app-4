@@ -19,7 +19,7 @@ import type { LeafFeature } from '../../domain/feature';
 import { existenceIndexOf, existenceIntervals } from '../../domain/hierarchy/existence';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { PROPERTY_DECISION } from '../../domain/merge/decision';
-import { buildMergeProposal, MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/index';
+import { MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/index';
 import {
   PARSE_OUTCOME,
   checkConsistency,
@@ -43,6 +43,7 @@ import { commitMove } from '../reparent/fixtures-commit-move';
 import { COMMAND_ID } from '../shell/commands';
 import { mergeEmptiedNotice } from './merge-emptied-notice';
 import type { SessionStore } from '../state/store';
+import { mergeOnScreen } from '../../test-support/screen-proposals';
 
 const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
 vi.mock('../state/store', async (importActual) => {
@@ -75,7 +76,7 @@ function commitMerge(root: DomainProject, at: TimePoint, targetIds: readonly str
     nextVertexId: () => asVertexId(next('merged-v')),
     nextRingId: () => asRingId(next('merged-r')),
   };
-  const built = buildMergeProposal({
+  const built = mergeOnScreen(root, at, {
     features: featuresAt(root, at),
     vertices: verticesAt(root, at),
     targetIds: targetIds.map(fid),

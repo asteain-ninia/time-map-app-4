@@ -212,11 +212,13 @@ describe('台帳の行 — 選んでいる地物は絞り込みに当たらな�
     expect(rowsOf(false, null).rows.map((r) => r.name)).toEqual(['西の州']);
   });
 
-  it('選んでいる地物が、当たった地物の先祖として既に残っていれば、印は付けない', () => {
-    expect(rowsOf(true, id('p')).rows.map((r) => [r.name, r.keptForSelection])).toEqual([
-      ['北の国', false],
-      ['西の州', false],
+  it('当たった地物の先祖は結果の行として残すが、行自身の一致とは区別する（B1035）', () => {
+    const built = rowsOf(true, id('p'));
+    expect(built.rows.map((r) => [r.name, r.keptForSelection, r.matchesFilter])).toEqual([
+      ['北の国', false, false],
+      ['西の州', false, true],
     ]);
+    expect(built.matchCount).toBe(1);
   });
 
   it('自分で開いた親の下に出ている行も、当たっていなければ同じ印が付く', () => {

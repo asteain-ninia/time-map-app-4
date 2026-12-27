@@ -11,17 +11,17 @@ import { buildSnapshot } from '../domain/editing/edit-flow';
 import { referencedVertexIds, type LeafFeature } from '../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../domain/ids';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
-import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from '../domain/knife/proposal';
+import { createInheritanceChoiceAt, toEditProposal } from '../domain/knife/proposal';
 import { executeSplit } from '../domain/knife/split-geometry';
 import { checkConsistency, detectUnsharedSeamInconsistencies } from '../domain/persistence/consistency';
 import { createVertex, getVertex } from '../domain/vertex';
-import { createVertexReuseCheck } from '../domain/vertex-reuse';
 import { applyToEnd } from '../test-support/apply-to-end';
 import { createLiveAddBinding, createLiveKnifeBinding, createLiveShapeEditBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
 import { Y, calendar, hist, leafOf, project, reopen, verts } from './fixtures-vanish-shape';
 import { featuresAt, verticesAt } from './live-lookup';
 import { UI_COMMAND_LABEL } from './shell/command-result';
+import { splitOnScreen } from '../test-support/screen-proposals';
 
 let made = 0;
 const access = (root: DomainRoot) => ({
@@ -112,11 +112,10 @@ describe('B732: 辺の一部が削られた、より新しい年の歴史の錨�
     const store = verticesAt(root, Y(1000));
     const target = leafAt(root, 'A', 1000);
     const result = executeSplit(target, store, createOpenKnifeLine([{ lon: -5, lat: 4 }, { lon: 15, lat: 4 }]))!;
-    const after = committed(createLiveKnifeBinding(access(root)).startProcess(toEditProposal(assembleSplitProposal({
+    const after = committed(createLiveKnifeBinding(access(root)).startProcess(toEditProposal(splitOnScreen(root, Y(1000), {
       target, store: store.byId, result, choice: createInheritanceChoiceAt(0),
       nonInherited: { attributes: createBasicAttributes('片', 0, 9999), color: createColorInfo(true, '#111111', '#222222', '#333333') },
       ids: { ...access(root), nextFeatureId: () => asFeatureId(`made-f${String((made += 1))}`) },
-      reusable: createVertexReuseCheck(root.histories, Y(1000), calendar),
     }), Y(1000))));
     for (const year of [1000, 1600]) expect(cornerAt(after, 'B', year, 10, 4)).toBeDefined();
     expect(seams(after)).toEqual([]);

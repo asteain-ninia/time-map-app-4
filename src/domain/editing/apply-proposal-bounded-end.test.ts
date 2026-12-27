@@ -19,7 +19,7 @@ import { parentExisting, parentNone } from '../affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../affiliation/proposal';
 import type { SplitEditProposal } from '../knife/proposal';
 import type { DrillEditProposal } from '../drill/proposal';
-import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../merge/proposal';
+import { MERGE_STATUS, toMergeEditProposal } from '../merge/proposal';
 import { propertyNew } from '../merge/decision';
 import { makeIdPorts } from '../merge/fixtures';
 import { createEditProposal } from '../consistency/types';
@@ -47,6 +47,7 @@ import { applyMergeProposal } from './apply-merge-proposal';
 import { applyAffiliationProposal, toAffiliationEditProposal } from './apply-affiliation-proposal';
 import { deriveAnchorId } from '../anchor-id';
 import type { FeatureSnapshot } from './edit-flow';
+import { mergeOnScreen } from '../../test-support/screen-proposals';
 
 const calendar = getCalendar('gregorian');
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -279,7 +280,7 @@ const rows: readonly Row[] = [
       const all: Feature[] = [agg, ...children];
       const vertices = [...a.vertices, ...b.vertices, ...d.vertices];
       const root = projectOf(eachInOwnSeries([boundedHistory('P', all, vertices)], calendar));
-      const built = buildMergeProposal({
+      const built = mergeOnScreen(root, timePointYear(EDIT), {
         features: all,
         vertices: createVertexStore(vertices),
         targetIds: [asFeatureId('a'), asFeatureId('b')],

@@ -22,10 +22,10 @@ import { applyMergeProposal } from '../../domain/editing/apply-merge-proposal';
 import { FEATURE_KIND, createLeafFeature, referencedVertexIds, type LeafFeature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { createOpenKnifeLine } from '../../domain/knife/knife-line';
-import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from '../../domain/knife/proposal';
+import { createInheritanceChoiceAt, toEditProposal } from '../../domain/knife/proposal';
 import { executeSplit } from '../../domain/knife/split-geometry';
 import { propertyInherit } from '../../domain/merge/decision';
-import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../../domain/merge/proposal';
+import { MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/proposal';
 import { checkConsistency } from '../../domain/persistence/consistency';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, singleAnchorHistory } from '../../domain/persistence/fixtures';
 import type { DomainProject } from '../../domain/persistence/index';
@@ -33,7 +33,6 @@ import { createShape, createTerritoryRing } from '../../domain/ring';
 import { EMPTY_SELECTION, featureBodyHit } from '../../domain/selection';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../../domain/vertex';
-import { createMergeVertexReuseCheck, createVertexReuseCheck } from '../../domain/vertex-reuse';
 import type { ScreenPoint } from '../../render';
 import { createLiveKnifeBinding, createLiveShapeEditBinding } from '../consistency-binding';
 import { featuresAt, verticesAt } from '../live-lookup';
@@ -42,6 +41,7 @@ import { buildEditSnapshot } from './edit-session-snapshot';
 import { UI_COMMAND_LABEL } from '../shell/command-result';
 import { NO_MODIFIERS } from './ports';
 import { applyToEnd } from '../../test-support/apply-to-end';
+import { mergeOnScreen, splitOnScreen } from '../../test-support/screen-proposals';
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
 const NO_NEIGHBOURS: SlideSnapNeighbours = { edges: [], candidates: [], snapCandidates: [] };
@@ -171,14 +171,13 @@ function splitN(root: DomainProject): DomainProject {
     nextRingId: () => asRingId(`cut-r-${String((n += 1))}`),
   };
   const west = (result.pieces ?? []).findIndex((p) => p.area.flat(2).every((q) => q.lon <= 175.37));
-  const proposal = assembleSplitProposal({
+  const proposal = splitOnScreen(root, t, {
     target,
     store: store.byId,
     result,
     choice: createInheritanceChoiceAt(west),
     nonInherited: { attributes: createBasicAttributes('新しい片', 1000, 3000), color: COLOR },
     ids,
-    reusable: createVertexReuseCheck(root.histories, t, CAL),
   });
   const piece = String(proposal.newFeature.id);
   const edit = toEditProposal(proposal, t);
@@ -201,7 +200,7 @@ function splitN(root: DomainProject): DomainProject {
 function mergeNorth(root: DomainProject): DomainProject {
   const t = timePointYear(1000);
   let n = 0;
-  const r = buildMergeProposal({
+  const r = mergeOnScreen(root, t, {
     features: featuresAt(root, t),
     vertices: verticesAt(root, t),
     targetIds: [asFeatureId('N'), asFeatureId('NE')],
@@ -212,7 +211,6 @@ function mergeNorth(root: DomainProject): DomainProject {
       nextVertexId: () => asVertexId(`m-v-${String((n += 1))}`),
       nextRingId: () => asRingId(`m-r-${String((n += 1))}`),
     },
-    reusable: createMergeVertexReuseCheck(root.histories, t, CAL),
   });
   if (r.status !== MERGE_STATUS.Proposal) throw new Error(`結合できない: ${r.status}`);
   return applyMergeProposal(root, toMergeEditProposal(r.proposal, t), CAL);

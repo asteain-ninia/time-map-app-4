@@ -555,7 +555,6 @@ export {
   type ConflictTimeLookup,
   conflictIdFor,
   conflictFromOverlapPair,
-  conflictsFromOverlapPairs,
   MSG_TIME_VALIDATION_FAILED,
   MSG_CONSTRAINT_VIOLATION,
   MSG_CONVERGENCE_FAILED,

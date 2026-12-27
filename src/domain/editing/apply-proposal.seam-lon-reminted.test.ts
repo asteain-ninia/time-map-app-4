@@ -24,19 +24,19 @@ import { FEATURE_KIND, createLeafFeature, referencedVertexIds, type Feature, typ
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
 import { freshIdPorts } from '../knife/fixtures';
 import { createOpenKnifeLine } from '../knife/knife-line';
-import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from '../knife/proposal';
+import { createInheritanceChoiceAt, toEditProposal } from '../knife/proposal';
 import { executeSplit } from '../knife/split-geometry';
 import { propertyInherit } from '../merge/decision';
-import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../merge/proposal';
+import { MERGE_STATUS, toMergeEditProposal } from '../merge/proposal';
 import { checkConsistency } from '../persistence/consistency';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
 import type { DomainProject, FeatureHistory } from '../persistence/index';
 import { createShape, createTerritoryRing } from '../ring';
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../vertex';
-import { createVertexReuseCheck } from '../vertex-reuse';
 import { applySplitProposal } from './apply-carve-proposal';
 import { applyMergeProposal } from './apply-merge-proposal';
+import { mergeOnScreen, splitOnScreen } from '../../test-support/screen-proposals';
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
 const v = (id: string, lon: number, lat: number): Vertex => createVertex(asVertexId(id), createCoordinate(lon, lat));
@@ -129,14 +129,13 @@ function splitN(root: DomainProject, year: number, lon: number, inheritIndex = 0
     createOpenKnifeLine([createCoordinate(lon, -80), createCoordinate(lon, 80)]),
   );
   if (result === undefined) throw new Error('分けられない線');
-  const proposal = assembleSplitProposal({
+  const proposal = splitOnScreen(root, t, {
     target: feature,
     store: store.byId,
     result,
     choice: createInheritanceChoiceAt(inheritIndex),
     nonInherited: { attributes: createBasicAttributes('新しい片', year, 3000), color: COLOR },
     ids: freshIdPorts(),
-    reusable: createVertexReuseCheck(root.histories, t, CAL),
   });
   return applySplitProposal(root, toEditProposal(proposal, t), CAL);
 }
@@ -144,14 +143,13 @@ function splitN(root: DomainProject, year: number, lon: number, inheritIndex = 0
 /** 画面と同じく、後ろの錨に出てくる頂点を使い回さずに、N と NE を `year` 年に合体（結合）する。 */
 function mergeNorth(root: DomainProject, year: number): DomainProject {
   const t = timePointYear(year);
-  const r = buildMergeProposal({
+  const r = mergeOnScreen(root, t, {
     features: featuresAt(root, year),
     vertices: createVertexStore(verticesAt(root, year)),
     targetIds: [asFeatureId('N'), asFeatureId('NE')],
     parentDecision: parentNone,
     propertyDecision: propertyInherit(asFeatureId('N')),
     ids: freshIdPorts(),
-    reusable: createVertexReuseCheck(root.histories, t, CAL),
   });
   if (r.status !== MERGE_STATUS.Proposal) throw new Error(`結合できない: ${r.status}`);
   return applyMergeProposal(root, toMergeEditProposal(r.proposal, t), CAL);

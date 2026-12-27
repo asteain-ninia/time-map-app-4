@@ -16,19 +16,19 @@ import { checkConsistency } from '../../domain/persistence/consistency';
 import { checkBeforeSave } from '../../domain/persistence/pre-save';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/ids';
 import { createOpenKnifeLine } from '../../domain/knife/knife-line';
-import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from '../../domain/knife/proposal';
+import { createInheritanceChoiceAt, toEditProposal } from '../../domain/knife/proposal';
 import { executeSplit } from '../../domain/knife/split-geometry';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
 import type { FeatureHistory } from '../../domain/persistence/index';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../../domain/vertex';
-import { createVertexReuseCheck } from '../../domain/vertex-reuse';
 import { createLiveKnifeBinding } from '../consistency-binding';
 import { applyResolutionAt } from '../consistency-resolution';
 import type { DomainRoot } from '../consistency-context';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { applyToEnd } from '../../test-support/apply-to-end';
+import { splitOnScreen } from '../../test-support/screen-proposals';
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
 const vertex = (id: string, lon: number, lat: number): Vertex =>
@@ -121,7 +121,7 @@ function splitAt1500(kind: string, priority: 'P' | 'Q', firstEnd?: number, split
     nextVertexId: () => asVertexId(`cut-v-${String((n += 1))}`),
     nextRingId: () => asRingId(`cut-r-${String((n += 1))}`),
   };
-  const proposal = assembleSplitProposal({
+  const proposal = splitOnScreen(root, at, {
     target,
     store: store.byId,
     result,
@@ -130,7 +130,6 @@ function splitAt1500(kind: string, priority: 'P' | 'Q', firstEnd?: number, split
     ),
     nonInherited: { attributes: createBasicAttributes('Q', 0, 9999), color: COLOR },
     ids,
-    reusable: createVertexReuseCheck(root.histories, at, CAL),
   });
   const edit = toEditProposal(proposal, at);
   const binding = createLiveKnifeBinding({
@@ -253,7 +252,7 @@ describe('B77: 後の年の錨がある分割（所有者の裁定 2026-12-22）
       nextVertexId: () => asVertexId(`cut-v-${String((n += 1))}`),
       nextRingId: () => asRingId(`cut-r-${String((n += 1))}`),
     };
-    const proposal = assembleSplitProposal({
+    const proposal = splitOnScreen(root, at, {
       target,
       store: store.byId,
       result,
@@ -262,7 +261,6 @@ describe('B77: 後の年の錨がある分割（所有者の裁定 2026-12-22）
       ),
       nonInherited: { attributes: createBasicAttributes('Q', 0, 9999), color: COLOR },
       ids,
-      reusable: createVertexReuseCheck(root.histories, at, CAL),
     });
     const edit = toEditProposal(proposal, at);
     const binding = createLiveKnifeBinding({
@@ -622,7 +620,7 @@ describe('新しい年に吸着した角を持つ面を古い年で分割する�
       nextVertexId: () => asVertexId(`cut-v-${String((n += 1))}`),
       nextRingId: () => asRingId(`cut-r-${String((n += 1))}`),
     };
-    const proposal = assembleSplitProposal({
+    const proposal = splitOnScreen(root, at, {
       target,
       store: store.byId,
       result,
@@ -631,7 +629,6 @@ describe('新しい年に吸着した角を持つ面を古い年で分割する�
       ),
       nonInherited: { attributes: createBasicAttributes('Q', 0, 9999), color: COLOR },
       ids,
-      reusable: createVertexReuseCheck(root.histories, at, CAL, root.snapMarks),
     });
     const edit = toEditProposal(proposal, at);
     const binding = createLiveKnifeBinding({

@@ -9,15 +9,14 @@ import { fid, history, leafTile } from '../../domain/deletion/fixtures';
 import { createLeafFeature, FEATURE_KIND, referencedVertexIds, type Feature, type LeafFeature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/ids';
 import { createOpenKnifeLine } from '../../domain/knife/knife-line';
-import { assembleSplitProposal, createInheritanceChoice, INHERITANCE_SIDE, toEditProposal as toSplitEditProposal } from '../../domain/knife/proposal';
+import { createInheritanceChoice, INHERITANCE_SIDE, toEditProposal as toSplitEditProposal } from '../../domain/knife/proposal';
 import { executeSplit } from '../../domain/knife/split-geometry';
-import { buildMergeProposal, MERGE_STATUS, parentNone, propertyNew, toMergeEditProposal } from '../../domain/merge/index';
+import { MERGE_STATUS, parentNone, propertyNew, toMergeEditProposal } from '../../domain/merge/index';
 import { serialize, manifestToProject, checkConsistency, type DomainProject } from '../../domain/persistence/index';
 import { createShape, createTerritoryRing, shapeCirclesWorld } from '../../domain/ring';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear as y } from '../../domain/time/time-point';
 import { createVertex, type Vertex } from '../../domain/vertex';
-import { createMergeVertexReuseCheck, createVertexReuseCheck } from '../../domain/vertex-reuse';
 import { loadTmapBytes } from '../../shell/io/load';
 import { buildTmap } from '../../shell/io/tmap';
 import { applyToEnd } from '../../test-support/apply-to-end';
@@ -27,6 +26,7 @@ import { clearLiveLookupCache, featuresAt, verticesAt } from '../live-lookup';
 import { UI_COMMAND_LABEL } from '../shell/command-result';
 import { maybeComposeAutoRecolor } from './recolor-binding';
 import { buildAdjacencyFromLeaves } from '../../domain/coloring/adjacency-from-features';
+import { mergeOnScreen, splitOnScreen } from '../../test-support/screen-proposals';
 
 // 変更するのは再配色の隣接入力を得る口だけ。対照でも同じ実 maybeComposeAutoRecolor が
 // 対象色・新生の面・後の錨・パレット・コマンドの結果の処理を担当する。
@@ -152,9 +152,8 @@ function prepare(root:Root,year:number,kind:Kind,step:string,pick:number):Comman
       [createCoordinate(west-1,lat),createCoordinate(east+1,lat)]);
     const divided=executeSplit(selected,store,line);
     if(divided===undefined)return undefined;
-    const split=assembleSplitProposal({target:selected,store:store.byId,result:divided,
-      choice:createInheritanceChoice(INHERITANCE_SIDE.A),nonInherited:properties,ids,
-      reusable:createVertexReuseCheck(root.histories,at,cal,root.snapMarks)});
+    const split=splitOnScreen(root, at, {target:selected,store:store.byId,result:divided,
+      choice:createInheritanceChoice(INHERITANCE_SIDE.A),nonInherited:properties,ids });
     const proposal=toSplitEditProposal(split,at),binding=createLiveKnifeBinding(ids);
     return commit(binding.startProcess(proposal),applyToEnd(binding,proposal));
   }
@@ -162,9 +161,8 @@ function prepare(root:Root,year:number,kind:Kind,step:string,pick:number):Comman
   const candidates=ordinary.filter(f=>f!==selected);
   const other=candidates.find(f=>referencedVertexIds(f).some(id=>mine.has(id)))??candidates[0];
   if(other===undefined)return undefined;
-  const merged=buildMergeProposal({features:featuresAt(root,at),vertices:store,targetIds:[selected.id,other.id],
-    parentDecision:parentNone,propertyDecision:propertyNew(properties),ids,
-    reusable:createMergeVertexReuseCheck(root.histories,at,cal)});
+  const merged=mergeOnScreen(root, at, {features:featuresAt(root,at),vertices:store,targetIds:[selected.id,other.id],
+    parentDecision:parentNone,propertyDecision:propertyNew(properties),ids });
   if(merged.status!==MERGE_STATUS.Proposal)return undefined;
   const proposal=toMergeEditProposal(merged.proposal,at),binding=createLiveMergeBinding(ids);
   return commit(binding.startProcess(proposal),applyToEnd(binding,proposal));
