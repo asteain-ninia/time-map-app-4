@@ -54,13 +54,15 @@ jobs:
       - run: npx vitest run --shard=${{ matrix.shard }}/4
 
   e2e-windows:
-    # Claude 側の Windows 全件確認の肩代わり。4分割で並行に回す。
+    # Claude 側の Windows 全件確認の肩代わり。8分割で並行に回す。
+    # 初回実測 (4分割・workers=4) は失敗126件・最長21.7分で、4 vCPU に
+    # Electron 4並行は重すぎた。分割を増やして1ジョブの並行を落とす。
     runs-on: windows-latest
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -70,5 +72,5 @@ jobs:
       - run: npm ci
       - run: npx electron-vite build
       # ランナーは 4 vCPU なので、設定ファイルの workers: 6 (24コア機での実測値)
-      # ではなく 4 に落として回す。
-      - run: npx playwright test --project=main --shard=${{ matrix.shard }}/4 --workers=4
+      # ではなく 2 に落として回す。
+      - run: npx playwright test --project=main --shard=${{ matrix.shard }}/8 --workers=2
