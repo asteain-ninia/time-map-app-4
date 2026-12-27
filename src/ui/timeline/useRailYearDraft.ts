@@ -19,18 +19,18 @@ import {
 const UNTOUCHED = { year: false, ymd: false } as const;
 
 export interface RailYearDraftOptions {
-  /** 年月日の欄の初期値（現在時刻）。**打ちかけがあるあいだは上書きしない**（中身 6）。 */
+  /** 年月日の欄の初期値（現在時刻）。打ちかけがある間は上書きしない。 */
   readonly currentTime: TimePoint;
   /** 月日の検証に使う暦（U02）。 */
   readonly calendar: Calendar;
   /**
-   * 時刻を確定する。断られたら理由の文が返る（範囲外は丸めない＝中身 7）。`onMoved` は年が動いたときだけ走る
+   * 時刻を確定する。断られたら理由の文が返る（範囲外は丸めない）。`onMoved` は年が動いたときだけ走る
    * （下書きを捨てるかの確認で止まったら走らず、［破棄する］で動いたときに走る）。
    */
   readonly onJumpTime: (point: TimePoint, onMoved: () => void) => string | null;
   /**
-   * 打った文字が読めなかったときの断り（空欄・数字でない・月日が不正）。
-   * **状態行へ出す**（欄の中だけに出すと、レールが 112px 固定なので誰も気づかない）。
+   * 打った文字が読めなかったときの断り（空欄・数字でない・月日が不正）。レールは 112px 固定で欄の下に出せないので、
+   * 状態行へ出す。
    */
   readonly onRefuse: (message: string) => void;
   /** 読み込み・新規作成で動く世代の印。動いたら、年の欄の打ちかけを捨てる。 */
@@ -62,28 +62,15 @@ export interface RailYearDraft {
 export function useRailYearDraft(options: RailYearDraftOptions): RailYearDraft {
   const { currentTime, calendar, onJumpTime, onRefuse, projectLoadNonce } = options;
 
-  // --- 年入力（打ちかけを他経路の時刻変更で消さない＝中身 6） -----------------
-  //
-  // 旧実装は現在時刻を `key` にして入力欄を **作り直して**いた。だから再生・つまみ・
-  // 錨の選択で時刻が動くたびに、打っている途中の数字が消えた（教訓 5.2 の「捨てる」は
-  // 一時状態の話で、**利用者が打っている最中の文字**はそれに当たらない ―― 設計書 §D.7 の
-  // 「打ちかけの文字も確認してから捨てる」と同じ立場）。ここでは作り直さず、
-  // **打ちかけが無いときだけ**現在の年に追従する。
+  // 打ちかけが無いときだけ、現在の年に追従する。`key` で欄を作り直すと、再生などで時刻が動くたびに、打っている途中の
+  // 数字が消える（設計書 §D.7）。
   const [draft, setDraft] = useState<YmdDraft>(() => draftFromTimePoint(currentTime));
   const [dirty, setDirty] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [jumps, setJumps] = useState(0);
   /**
-   * **この打ちかけで、どの欄を触ったか**（決定 (5)、2026-09-07 の手直し / 2026-11-03 の
-   * 所有者の裁定）。打ちかけを現在時刻から作り直すたびに両方とも下ろす。
-   *
-   * 一度「月日 ▾」で 1200年6月へ飛ぶと、欄は現在時刻から作り直されて月が「指定」の
-   * ままになる。そこへ年だけ打ち直すと **前の月を引きずって 1300年6月** へ飛んでいた。
-   * だから **年だけを触った**ときは年の粒度で飛ぶ（決定 (5)）。
-   *
-   * ただし **この打ちかけの中で月日を触っていたら、見えている月日で飛ぶ**（裁定）。旧版は
-   * 「最後に触ったのが年の欄か」の 1 つの旗だったので、6 月を入れてから 1400 と打つと、
-   * 月が見えたまま月を落として 1400 年へ飛んでいた。
+   * この打ちかけで、どの欄を触ったか。年だけを触ったなら、年の粒度で移る。前に「月日 ▾」で指定した月日が欄に残って
+   * いても、引きずらない。月日も触ったなら、見えている月日で移る。打ちかけを現在時刻から作り直すたびに、両方とも下ろす。
    */
   const [touched, setTouched] = useState<{ readonly year: boolean; readonly ymd: boolean }>(
     UNTOUCHED,
@@ -130,8 +117,6 @@ export function useRailYearDraft(options: RailYearDraftOptions): RailYearDraft {
     );
   };
 
-  // **年だけ打ったなら年の粒度で確定する**（決定 (5)）。前に指定した月日を引きずらない。
-  // この打ちかけで月日も触っていたら、見えている月日のまま確定する（裁定）。
   const effective: YmdDraft =
     touched.year && !touched.ymd
       ? { ...draft, monthSpecified: false, daySpecified: false }
@@ -145,21 +130,16 @@ export function useRailYearDraft(options: RailYearDraftOptions): RailYearDraft {
       : null;
 
   const confirm = (onMoved: () => void): void => {
-    // 文字 → 完全な時刻の変換は **共有の 1 本**（`ymd-draft.ts`）を通す。素性欄の
-    // 存続期間の欄と同じ規則で読む（教訓 5.44: 写しを作らない）。
+    // 右サイドバーの存続期間の欄と同じ規則（`ymd-draft.ts`）で読む（教訓 5.44）。
     const parsed = parseYmdDraft(effective, calendar);
     if (!parsed.ok) {
-      // 空欄だけは **次の一手つきの文**にする（§H.5）。共有の文言は素性欄の欄の中に
-      // 出る前提で「年を入力してください。」とだけ言うが、レールの断りは **状態行**へ
-      // 出るので、どの欄のことかと何をすればよいかがその 1 文に要る。
+      // 空欄のときは、共有の文「年を入力してください。」を使わない。状態行に出すので、どの欄のことかと、
+      // 何をすればよいかも書く（設計書 §H.5）。
       const message =
         parsed.error === 'year-empty'
           ? RAIL_STRINGS.emptyYear
           : ymdErrorMessage(parsed.error);
       setRefusal(message);
-      // **読めなかったことも状態行へ出す**（2026-09-07 の手直し）。旧版は欄の
-      // `title` と寸法を持たない読み上げにしか出ておらず、空欄で Enter を押すと
-      // **画面のどこにも何も起きなかった**。
       onRefuse(message);
       return;
     }

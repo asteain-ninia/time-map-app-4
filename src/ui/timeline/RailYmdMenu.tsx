@@ -13,11 +13,7 @@ export interface RailYmdMenuProps {
   readonly closeKey: string;
 }
 
-/**
- * 月日 ▾（直接ジャンプの月日）。**読み上げ名は現行のまま持ち越す**
- * （「直接ジャンプ 月」「直接ジャンプ 月 未指定」「直接ジャンプ 日」「直接ジャンプ 日 未指定」）。
- * 月日は **既定では使えない**（未指定）―― 月日を勝手に補わない（U-14）。
- */
+/** 月日 ▾（直接ジャンプの月日）。月日は、［未指定］を外すまで打てない。勝手に補わない（U-14）。 */
 export function RailYmdMenu(props: RailYmdMenuProps): JSX.Element {
   const { closeKey, onPopoverOpenChange } = props;
   const { draft, errors, composition, patch } = props.year;

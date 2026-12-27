@@ -1,14 +1,9 @@
 // UI layer (U21 / 時刻レール): 操作列（設計書 §C.7 の (d) / §B.4 の畳みの表）。
 //
-// **±1 の送りと再生の文字・読み上げ名は現行のまま残す**（設計書 §O の B-7）。
-// `e2e/ux-cluster.spec.ts` の HB-13 が固定しているのは寸法だけではなく、可視テキスト
-// 「次へ」「前へ」「再生」と読み上げ名「1年次へ進む」「1年前へ戻る」「再生」、そして
-// 「ステップ単位」の `select` の実在である。10・100 の送りは **別のボタン**として足すので、
-// 条文（FR-68「ステップ値は常に 1 単位」）にもテストにも触れない。
-//
-// **畳みは窓幅だけで決まる**（`rail-fold.ts`）。中身の量では決まらないので、教訓 5.69 の
-// 「畳む → 器が縮む → もっと畳む」の輪が起きない。各まとまりの幅は `rail-fold.ts` の
-// 見積りと **同じ数を CSS で嵌める**ので、教訓 5.74 の「予算と実寸がずれる」も起きない。
+// - ±1 の送りと再生の文字・読み上げ名、「ステップ単位」の `select` は、`e2e/ux-cluster.spec.ts` の HB-13 が
+//   固定している。ステップ値は常に 1 単位なので（FR-68）、10・100 の送りは別のボタンにする。
+// - 畳み方は窓幅だけで決める（`rail-fold.ts`）。中身の量で決めると、畳む → 器が縮む → もっと畳む、と続く
+//   （教訓 5.69）。各まとまりの幅は、`rail-fold.ts` の見積りと同じ数を CSS に書く（教訓 5.74）。
 
 import type { Calendar } from '../../domain/time/calendar';
 import type { TimePoint } from '../../domain/time/time-point';
@@ -35,25 +30,22 @@ export interface RailControlsProps {
   readonly onStep: (unit: StepUnit, direction: StepDirection, amount: number) => void;
   /** 送りのボタンを押したとき真、離したとき偽。押している間の送りは、ひと続きの移動。 */
   readonly onStepHoldChange: (held: boolean) => void;
-  /**
-   * 送りの単位（年・月・日）。**持ち主はレール全体**（2026-09-07 の手直し）――
-   * 目盛りの矢印キーも同じ単位で動くので、操作列の中に隠しておけない。
-   */
+  /** 送りの単位（年・月・日）。目盛りの矢印キーも同じ単位で動くので、レール全体が持つ。 */
   readonly unit: StepUnit;
   readonly onUnitChange: (unit: StepUnit) => void;
   readonly playback: PlaybackController;
-  /** 年月日の欄の初期値（現在時刻）。**打ちかけがあるあいだは上書きしない**（中身 6）。 */
+  /** 年月日の欄の初期値（現在時刻）。打ちかけがある間は上書きしない。 */
   readonly currentTime: TimePoint;
   /** 月日の検証に使う暦（U02）。 */
   readonly calendar: Calendar;
   /**
-   * 時刻を確定する。断られたら理由の文が返る（範囲外は丸めない＝中身 7）。`onMoved` は年が動いたときだけ走る
+   * 時刻を確定する。断られたら理由の文が返る（範囲外は丸めない）。`onMoved` は年が動いたときだけ走る
    * （下書きを捨てるかの確認で止まったら走らず、［破棄する］で動いたときに走る）。
    */
   readonly onJumpTime: (point: TimePoint, onMoved: () => void) => string | null;
   /**
-   * 打った文字が読めなかったときの断り（空欄・数字でない・月日が不正）。
-   * **状態行へ出す**（欄の中だけに出すと、レールが 112px 固定なので誰も気づかない）。
+   * 打った文字が読めなかったときの断り（空欄・数字でない・月日が不正）。レールは 112px 固定で欄の下に出せないので、
+   * 状態行へ出す。
    */
   readonly onRefuse: (message: string) => void;
   readonly onZoomIn: () => void;
@@ -166,10 +158,8 @@ export function RailControls(props: RailControlsProps): JSX.Element {
   );
 
   /**
-   * 「≫」の中身。**行に出ていないものを母集団（`RAIL_ALL_GROUPS`）から引く**
-   * （2026-09-07 の手直し）。旧版は「落としたものを 1 つずつ足す」形だったので、
-   * **10 年送りと再生速度を数え落として**いた ―― 800〜959px では行にも「≫」にも
-   * 無く、届く手が 1 つも無かった（進捗 §2 の約束に反する）。
+   * 「≫」の中身。`RAIL_ALL_GROUPS` から、行に出ていないものを選ぶ。落としたものを 1 つずつ足す形にすると、
+   * 足し忘れたものが行にも「≫」にも出なくなる。
    */
   const groupNodes: Readonly<Record<string, JSX.Element | undefined>> = {
     step100,
@@ -177,8 +167,7 @@ export function RailControls(props: RailControlsProps): JSX.Element {
     ymd: ymdGroup,
     unit: unitGroup,
     anchorJump,
-    // 拡大は「拡大 ▾」でも届くので、そちらが行に居れば「≫」には出さない。
-    // ±1 の送り・年入力はどの段でも行に残るので、母集団に居ても落ちない。
+    // 拡大は、「拡大 ▾」が行にあれば「≫」には出さない。±1 の送りと年入力は、どの幅でも行に残る。
     zoomFull: shown.has('zoomMenu') ? undefined : zoomButtonsGroup,
     step1: undefined,
     year: undefined,
@@ -196,7 +185,7 @@ export function RailControls(props: RailControlsProps): JSX.Element {
       {shown.has('step100') && step100}
       {shown.has('step10') && step10}
 
-      {/* ±1 の送り。**文字と読み上げ名は現行のまま**（HB-13）。 */}
+      {/* ±1 の送り。文字と読み上げ名は HB-13 が固定している。 */}
       <div className="rail__group rail__group--step1" data-testid="timeline-step" key="step1">
         <StepButton
           className="timeline-step__button"
@@ -222,9 +211,8 @@ export function RailControls(props: RailControlsProps): JSX.Element {
 
       {shown.has('ymd') && ymdGroup}
 
-      {/* 再生。**可視テキスト「再生」と読み上げ名「再生」を残す**（HB-13）。
-          **ボタンの幅は固定**（2026-09-07 の手直し）―― 「再生」と「一時停止」で
-          字数が違うので、押すたびに操作列の幅が変わって畳みの予算とずれていた。 */}
+      {/* 再生。文字と読み上げ名は HB-13 が固定している。「再生」と「一時停止」は字数が違うので、ボタンの幅は
+          CSS で固定する（変わると、畳みの見積りとずれる）。 */}
       <div className="rail__group rail__playback" data-testid="timeline-playback" key="play">
         <button
           type="button"
@@ -244,7 +232,7 @@ export function RailControls(props: RailControlsProps): JSX.Element {
         {fold !== RAIL_FOLD.KeysOnly && speedGroup}
       </div>
 
-      {/* レールの拡大。狭い窓では「拡大 ▾」1 個へ畳む。 */}
+      {/* レールの拡大。狭い窓では「拡大 ▾」に畳む。 */}
       {shown.has('zoomFull') && zoomButtonsGroup}
       {shown.has('zoomMenu') && (
         <div className="rail__group rail__zoom rail__zoom--menu" data-testid="rail-zoom" key="zoomMenu">

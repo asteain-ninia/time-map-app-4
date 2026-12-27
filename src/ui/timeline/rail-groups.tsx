@@ -34,10 +34,7 @@ export function RailUnitSelect(props: {
   );
 }
 
-/**
- * 再生速度。**行から落ちる段でも「≫」から開ける**（2026-09-07 の手直し）。
- * 旧版は 800px 台で行にも「≫」にも無く、速度を変える手が 1 つも無かった。
- */
+/** 再生速度。狭い窓では「≫」の中に出る。 */
 export function RailSpeedSelect(props: {
   readonly speed: PlaybackSpeed;
   readonly onSpeedChange: (speed: PlaybackSpeed) => void;

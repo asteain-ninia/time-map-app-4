@@ -11,8 +11,10 @@ export interface RailYearInputProps {
   readonly focusYearSignal: number;
 }
 
-// 年入力。Enter で確定（§I.2）。断りは欄の下ではなく状態行に出るので、
-// ここでは `title` と読み上げに載せて枠の高さを動かさない（レールは 112px 固定）。
+/**
+ * 年の欄。Enter で確定する（設計書 §I.2）。断りは状態行に出し、ここでは `title` と読み上げと枠の色にだけ出す。
+ * レールは 112px 固定で、見える行を足すと地図が動く。
+ */
 export function RailYearInput(props: RailYearInputProps): JSX.Element {
   const { focusYearSignal } = props;
   const { draft, dirty, jumps, errors, composition, patch, confirm } = props.year;
@@ -39,12 +41,8 @@ export function RailYearInput(props: RailYearInputProps): JSX.Element {
 
   return (
     <div className="rail__group rail__year" data-testid="rail-year">
-      {/* **`type="text"` ＋ `inputmode="numeric"`**（2026-09-07 の手直し）。
-          `type="number"` の欄は **`,` `.` `[` `]` 空白を打つと値が丸ごと空になり**、
-          全角の「１２００」も空になる（ブラウザが読めない文字を捨てるため）。
-          レールは単一キーに `,` `.` `[` `]` `Space` を割り当てているので、
-          打ちかけの年が **押し間違いで消える**。読むのは自前（全角→半角・区切りは無視）で
-          `ymd-draft.ts` の 1 本に寄せてある。 */}
+      {/* `type="number"` にしない。`,` `.` `[` `]` 空白や全角の数字を打つと、ブラウザが値を丸ごと空にする。レールは
+          これらのキーを使うので、押し間違いで打ちかけの年が消える。文字は `ymd-draft.ts` が読む。 */}
       <input
         ref={yearRef}
         type="text"
@@ -91,10 +89,7 @@ export function RailYearInput(props: RailYearInputProps): JSX.Element {
       >
         {RAIL_STRINGS.jumpLabel}
       </button>
-      {/* 断りは **見える形では状態行の「直前の結果」枠**に出す（中身 7）。ここに
-          見える行を足すとレールが 112px を超えて地図が動く（旧実装が 200 → 220px に
-          伸びた事故そのもの）。読み上げのためだけに、寸法を持たない `role="alert"` を
-          置く ―― 欄の枠の色（`aria-invalid`）と `title` も同じ文を持つ。 */}
+      {/* 読み上げのためだけに置く。寸法は持たない。 */}
       {errors.announced !== null && (
         <span className="rail__year-error" role="alert" data-testid="rail-year-error">
           {errors.announced}
