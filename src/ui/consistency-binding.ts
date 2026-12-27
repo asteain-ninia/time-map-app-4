@@ -22,6 +22,7 @@ import {
   type ProcessSteps,
   PROCESS_STATUS,
   REJECTION_KIND,
+  conflictIdFor,
   type ConsistencyPorts,
   type EditProposal,
   type ProcessResult,
@@ -44,6 +45,7 @@ import { applyAddProposal } from '../domain/editing/apply-add-proposal';
 import { alignPoleCorners } from '../domain/editing/align-pole-corners';
 import { applyAnchorEdit, type AnchorEditSnapshot } from '../domain/editing/apply-anchor-edit';
 import { citedAnywhere, followHoldersByYear, newlyCited, shareResolvedCorners, vertexIdsAtSpots } from '../domain/editing/connect-new-borders';
+import { joinPlacedCorners } from '../domain/editing/join-placed-corners';
 import { existsDuring, newlyPlacedVertices, shareOnBorders } from '../domain/editing/share-on-borders';
 import { applyDrillProposal, applySplitProposal } from '../domain/editing/apply-carve-proposal';
 import { applyMergeProposal } from '../domain/editing/apply-merge-proposal';
@@ -587,12 +589,14 @@ export const createLiveAddBinding: CreateLiveAddBinding = (access) => {
     // 追加そのもの（`applyAddProposal`）が、吸着先が後の年に動く所で新しい地物の錨を割る（B154）のは
     // 整える前に済む。整える側は、その割れた錨ごとに直轄領を作り直す。
     applyProposal: (current, proposal) =>
-      settleParentAfterAdd(
+      settleJoined(
+        access,
+        current,
+        applyAddProposal(current, proposal, calendar),
+        proposal,
+        new Set(referencedVertexIds(proposal.snapshot.feature)),
         // 直轄領を、記録する形（極に触れる角をそろえた形）から作る。
-        alignPoleCorners(current, applyAddProposal(current, proposal, calendar), calendar),
-        proposal.featureId,
-        proposal.anchorTime,
-        calendar,
+        (added) => settleParentAfterAdd(alignPoleCorners(current, added, calendar), proposal.featureId, proposal.anchorTime, calendar),
       ),
     checkTime: checkTimeOver,
     // 吸着した頂点は、より新しい年に吸着先と一緒に動く。吸着先がその年に遠くにあると、描いた年には正しい輪の辺が
@@ -771,6 +775,34 @@ function shareVerticesOnBorders(
   return histories === after.histories ? after : { ...after, histories };
 }
 
+/**
+ * 案 `applied` を試し当ての形に整え（`settle`）、利用者が置いた頂点のうち、隣の角とちょうど同じ位置に来たものを、その角と
+ * 同じ頂点にする（原則 9）。提案の年に重なる面情報どうしの角は、重なりの解決に任せる（{@link joinPlacedCorners}）。より
+ * 新しい年だけの重なりは、つながないために隣だけが動いてできたものがあるので、つないでから調べ直す。
+ * つなぐ角が無ければ、重なりは調べない。
+ */
+function settleJoined<Snapshot>(
+  access: DomainRootAccess,
+  current: DomainRoot,
+  applied: DomainRoot,
+  proposal: EditProposal<Snapshot>,
+  placed: ReadonlySet<VertexId>,
+  settle: (state: DomainRoot) => DomainRoot = (state) => state,
+): DomainRoot {
+  const { anchorTime } = proposal;
+  const trial = settle(applied);
+  if (joinPlacedCorners(current, applied, placed, anchorTime, calendar) === applied) return trial;
+  const pairs = new Set(
+    introducedOverlapsDetector(createTerminalShapeCache())(access, proposal)(trial)
+      .filter(({ time }) => compareTime(time.kind === 'point' ? time.at : time.from, anchorTime, calendar) === 0)
+      .flatMap(({ a, b }) => [conflictIdFor(a.featureId, b.featureId), conflictIdFor(b.featureId, a.featureId)]),
+  );
+  const joined = joinPlacedCorners(
+    current, applied, placed, anchorTime, calendar, (a, b) => pairs.has(conflictIdFor(a, b)),
+  );
+  return joined === applied ? trial : settle(joined);
+}
+
 /** 形の編集の提案で、利用者が置いた頂点の番号（動かした頂点は付け替えの前の番号も、吸着した頂点は吸着先の番号も）。 */
 const placedVertexIdsOf = ({ vertices, movedVertexRenames, reusedVertices, sharePair }: FeatureSnapshot): readonly VertexId[] => [
   ...vertices.map((v) => v.id),
@@ -778,6 +810,25 @@ const placedVertexIdsOf = ({ vertices, movedVertexRenames, reusedVertices, share
   ...(reusedVertices ?? []).map((v) => v.id),
   ...(sharePair === undefined ? [] : [sharePair.target]),
 ];
+
+/**
+ * 利用者が置いた頂点でできた境を、両側の面情報が同じ頂点で持つようにする。置いた頂点は、編集した年から隣にも入れ（B198）、
+ * 置いた頂点を引く面の新しい境には、隣が前から持つ頂点を、隣が持つ年だけ入れる（B973）。
+ */
+function connectMovedFaces(before: DomainRoot, after: DomainRoot, { anchorTime, snapshot }: EditProposal<FeatureSnapshot>): DomainRoot {
+  const candidates = placedVertexIdsOf(snapshot);
+  const placed = new Set(newlyPlacedVertices(before.histories, after.histories, new Set(candidates), anchorTime, calendar));
+  if (placed.size === 0) return after;
+  const shared = shareVerticesOnBorders(before, after, candidates, anchorTime);
+  const exists = existsDuring(after.histories, calendar);
+  const was = new Map(before.histories.map((h) => [h.featureId, h] as const));
+  let histories = shared.histories;
+  for (const h of shared.histories) {
+    if (was.get(h.featureId) === h || ![...citedAnywhere([h])].some((id) => placed.has(id))) continue;
+    histories = followHoldersByYear(before.histories, histories, h.featureId, anchorTime, calendar, exists);
+  }
+  return histories === shared.histories ? shared : { ...shared, histories };
+}
 
 /**
  * 編集の束ねの、提案ごとの口。長い辺の関門へ、その提案の手がかりを渡し（{@link longEdgeHintsOf}）、`sharesOnBorders` なら、
@@ -794,8 +845,9 @@ const editPortsFor =
     ),
     ...(sharesOnBorders
       ? {
-          settleBeforeCommit: (before: DomainRoot, finalState: DomainRoot) =>
-            shareVerticesOnBorders(before, finalState, placedVertexIdsOf(proposal.snapshot), proposal.anchorTime),
+          applyProposal: (current: DomainRoot, p: EditProposal<FeatureSnapshot>): DomainRoot =>
+            settleJoined(access, current, applyEditProposal(current, p, calendar), p, new Set(placedVertexIdsOf(p.snapshot))),
+          settleBeforeCommit: (before: DomainRoot, finalState: DomainRoot) => connectMovedFaces(before, finalState, proposal),
         }
       : {}),
   });

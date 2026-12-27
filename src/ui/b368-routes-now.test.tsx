@@ -65,6 +65,7 @@ import { featuresAt, verticesAt } from './live-lookup';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { buildVertexDeletePlan } from './vertex-delete';
 import { applyToEnd, type ApplyingBinding } from '../test-support/apply-to-end';
+import { withOwnVertex } from '../test-support/own-vertex';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -221,6 +222,10 @@ class Session {
       priority === undefined ? undefined : (a, b) => (a === asFeatureId(priority) ? a : b === asFeatureId(priority) ? b : a),
     );
   }
+  /** `owner` が隣と共有する角 `from` を、同じ位置の自分の頂点 `to` に分ける（共有解除の後の形）。 */
+  own(owner: string, from: string, to: string): void {
+    this.root = withOwnVertex(this.root, owner, from, to);
+  }
   /** 「頂点」の道具: `year` 年に `owner` の辺 start–end へ頂点を足す。 */
   addVertexOnEdge(year: When, owner: string, start: string, end: string, at: WorldCoordinate, snapTo?: string): string {
     const target = this.leafAt(year, owner);
@@ -258,10 +263,13 @@ class Session {
       preferMade,
     );
   }
-  /** 「頂点」の道具: `year` 年に `owner` の頂点 `vertex` を `to` へ動かす。競合解決のダイアログが出たら `prefer` で選ぶ。 */
-  move(year: When, owner: string, vertex: string, to: WorldCoordinate, prefer = preferMade): void {
+  /**
+   * 「頂点」の道具: `year` 年に `owner` の頂点 `vertex` を `to` へ動かす。競合解決のダイアログが出たら `prefer` で選ぶ。
+   * `joins` が偽なら、隣の角とちょうど同じ位置に来ても、別の頂点のままにする。
+   */
+  move(year: When, owner: string, vertex: string, to: WorldCoordinate, prefer = preferMade, joins = true): void {
     this.commit(
-      createLiveShapeEditBinding(this.access, UI_COMMAND_LABEL.VertexMove),
+      createLiveShapeEditBinding(this.access, UI_COMMAND_LABEL.VertexMove, false, joins),
       createEditProposal(asFeatureId(owner), Y(year), {
         feature: this.leafAt(year, owner),
         vertices: [createVertex(asVertexId(vertex), to)],
@@ -399,11 +407,13 @@ describe('B368 S2 — 斜めの辺の切り口: 前の年へ入れると重な�
       make: () => new Session([history([[0, K]]), history([[1100, N]]), history([[0, W1]], 1000)]),
     },
     {
-      name: 'V3 W を画面と同じ確定（描き足す）で 0 年に描き、1000 年に終わらせる',
+      name: 'V3 W を画面と同じ確定（描き足す）で 0 年に描いて角の共有を解除し、1000 年に終わらせる',
       nFrom: 1100,
       make: () => {
         const s = new Session([history([[0, K]])]);
         s.add(0, W1);
+        s.own('W', 'a', 'w0');
+        s.own('W', 'b', 'w3');
         const w = s.root.histories.find((h) => h.featureId === asFeatureId('W'))!;
         const ended = editFeatureInterval(
           s.root.histories,
@@ -872,6 +882,8 @@ describe('B368 — 経路 3〜9: アプリが出し入れする頂点（3〜7）
     s.add(0, box('E', 0, 10, 0, 10));
     s.moveVertex(3000, 'E', 'g10_10', c(10, 12));
     s.add(3000, face('B', [['b0', 10, 0], ['b1', 20, 0], ['b2', 20, 12], ['b3', 10, 12]]));
+    s.own('B', 'g10_0', 'b0');
+    s.own('B', 'g10_10', 'b3');
     const before = s.seams();
     const added = s.addVertexOnEdge(2000, 'E', 'g10_0', 'g10_10', c(10, 5));
     expect(s.starts('E')).toEqual([0, 2000, 3000]);
@@ -937,6 +949,7 @@ describe('B368 — 経路 3〜9: アプリが出し入れする頂点（3〜7）
     const s = new Session([history([[0, E]]), history([[0, B]], 3300)]);
     s.moveVertex(3000, 'E', 'm', c(10, 6));
     s.add(3500, face('C', [['c0', 10, 6], ['c1', 14, 4], ['c2', 14, 8]]));
+    s.own('C', 'm', 'c0');
     const before = s.seams();
     expect(before.filter((row) => row.startsWith('t-junction'))).toEqual([]);
     s.deleteVertex(2000, 'E', 'm');
@@ -1261,9 +1274,11 @@ describe('B368 S6 — 角の付け替え: 分けた年より後に角へ寄っ�
       const s = new Session([]);
       s.add(0, box('T', 0, 20, 0, 20));
       s.add(0, box('H', 20, 40, 0, 20));
-      s.move(3000, 'T', 'g20_0', c(20, 2));
       s.add(100, face('K', [['k0', 20, 0], ['k1', 24, -12], ['k2', 28, -12]]));
       s.add(100, face('O', [['k0', 20, 0], ['o1', 22, -12], ['k1', 24, -12]]));
+      s.own('K', 'g20_0', 'k0');
+      s.own('O', 'g20_0', 'k0');
+      s.move(3000, 'T', 'g20_0', c(20, 2));
       return s;
     },
     steps: {
@@ -1379,9 +1394,9 @@ describe('B368 S6 — 角の付け替え: 分けた年より後に角へ寄っ�
     }
   }
 
-  // X の角 x を H の角と同じ点へ動かしてから、X を H に重ねて削る。
+  // X の角 x を、H の角と同じ点に別の頂点のまま置いてから、X を H に重ねて削る。
   const trimX = (s: Session): void => {
-    s.move(2300, 'X', 'x', c(20, 1));
+    s.move(2300, 'X', 'x', c(20, 1), preferMade, false);
     const target = s.idAt(2500, 'H', 20, 1);
     expect(target).toBeDefined();
     expect(target).not.toBe('x');

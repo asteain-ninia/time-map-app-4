@@ -245,7 +245,7 @@ describe('より古い年の削りで丸めた角が、残す側どうしの境�
 
 describe('合わせて覆って存在を切った後の、直轄領との境（B681）', () => {
   // 国ピーの下位領域は X と、X の北の直轄領 D。1500 年に国キュー（下位領域は K1 と K2）を北へ 10 度動かすと、K1 と K2 が
-  // 合わせて X を覆い、北の辺が D の南の辺と重なる。X だけが引いていた D の角 c は K1 の辺、g は K2 の辺の途中に乗る。
+  // 合わせて X を覆い、北の辺が D の南の辺と重なる（両端の角は D の角と同じ位置に来るので、同じ頂点になる。原則 9）。X だけが引いていた D の角 c は K1 の辺、g は K2 の辺の途中に乗る。
   const D: readonly Corner[] = [[0, 10], [5, 10, 'c'], [25, 10, 'g'], [30, 10], [30, 20], [0, 20]];
   const worldOf = (domainYears: readonly number[]): DomainRoot => rootOf(
     country('P'),
@@ -266,7 +266,7 @@ describe('合わせて覆って存在を切った後の、直轄領との境（B
       expect(cornersAt(result, 'X', 1500)).toEqual([]);
       expect(cornersAt(result, 'D', 1500)).toEqual(['D-0', 'n', 'D-3', 'D-4', 'D-5']);
       expect(cornersAt(result, 'D', 1000)).toEqual(cornersAt(worldOf([1000, 1500]), 'D', 1000));
-      expect(cornersAt(result, 'K1', 1500)).toEqual(['K1-0', 'm', 'n', 'K1-3']);
+      expect(cornersAt(result, 'K1', 1500)).toEqual(['K1-0', 'm', 'n', 'D-0']);
       expect(looseEdges(result)).toEqual([]);
       expectSound(result);
     }
@@ -275,8 +275,8 @@ describe('合わせて覆って存在を切った後の、直轄領との境（B
   it('直轄領の歴史の錨が古い年から続くなら、残した地物のそれぞれに、辺の途中に乗る角を入れる。組の並ぶ順番によらない', () => {
     const { applyInOrder, commit } = edit([1000]);
     for (const result of [...ORDERS.map((order) => applyInOrder(order)), commit()]) {
-      expect(cornersAt(result, 'K1', 1500)).toEqual(['K1-0', 'm', 'n', 'c', 'K1-3']);
-      expect(cornersAt(result, 'K2', 1500)).toEqual(['m', 'K2-1', 'K2-2', 'g', 'n']);
+      expect(cornersAt(result, 'K1', 1500)).toEqual(['K1-0', 'm', 'n', 'c', 'D-0']);
+      expect(cornersAt(result, 'K2', 1500)).toEqual(['m', 'K2-1', 'D-3', 'g', 'n']);
       expectSound(result);
     }
     for (const order of ORDERS) {

@@ -170,6 +170,19 @@ describe('重なりの解決の後に残る第三の面', () => {
     sound(after);
   });
 
+  it('削りでできた角は、重なりの相手でない面が同じ位置に持つ角には付け替えない', () => {
+    // B は P の東の辺に接する。B の角 b3 (4,2) は P の辺の途中に乗り、P は持たない（前からの記録）。P に重ねて描いた T を
+    // 削ると、T の角も (4,2) に来る。T の角になるのは、P の辺を切った新しい頂点で、b3 ではない。
+    const root = project([hist('P', [rec('P', 0, box('p', 0, 0, 4, 4))]), hist('B', [rec('B', 0, box('b', 4, 0, 5, 2))])]);
+    const after = add(root, 'T', 1000, box('t', 2, 2, 6, 6), ['P', 'B', 'T']);
+    const corner = at(after, 'T', 1000).find((v) => v.endsWith('@4,2'))!;
+    expect(corner).not.toBe('b3@4,2');
+    expect(at(after, 'P', 1000)).toContain(corner);
+    expect(at(after, 'B', 1000)).toEqual(at(root, 'B', 1000));
+    expect(at(after, 'T', 1000)).toContain('p2@4,4');
+    expect(issues(after)).toEqual([]);
+  });
+
   it('削った面が隣の既存の角を引き継いだら、その角は、反対側で接する面にも入る', () => {
     // T の角 (14,6) は、1500 年までは P の角 p1 で、1500 年からは Q の南の辺の途中に来る。
     const later: readonly Pt[] = [['p0', 7, 6], ['q0', 11, 6], ['q3', 11, 8], ['r', 11, 13], ['p3', 7, 13]];

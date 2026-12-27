@@ -2331,13 +2331,13 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
     expect(adjIds).toContain('vp-2');
     // f-by の北の辺の両端は、f-adj の新しい境に接するので共有する（要件定義書 §4.7 の原則 9）。離れた南の 2 つは引かない。
     for (const vid of ['vby-2', 'vby-3']) expect(adjIds).toContain(vid);
-    for (const vid of ['vby-0', 'vby-1']) expect(adjIds).not.toContain(vid);
+    for (const vid of ['vp-1', 'vby-1']) expect(adjIds).not.toContain(vid);
     // f-p の東の辺の途中 (4,2) も同じ頂点で持つ。北の辺の途中 (2,4) は、削りで作った角を共有する。
     expect(leafVertexIdsAt(root, T, 'f-p')).toEqual(expect.arrayContaining(['vp-2', 'vby-3']));
     expect(sortedSharedIds(root, T).filter((id) => adjIds.includes(id))).toHaveLength(4);
-    expect(leafVertexIdsAt(root, T, 'f-by').sort()).toEqual(['vby-0', 'vby-1', 'vby-2', 'vby-3']);
-    // 残るのは、材料が (4,0) に別々の角を置いた 1 か所だけ（T 字は無い）。
-    expect((checkConsistency(root, gregorian).notices ?? []).map((x) => x.detail)).toEqual(['same-coordinate-different-vertex']);
+    expect(leafVertexIdsAt(root, T, 'f-by').sort()).toEqual(['vby-1', 'vby-2', 'vby-3', 'vp-1']);
+    // f-by の角 (4,0) は、描いたときに f-p の角と同じ頂点になる。別々の頂点のまま接する所は残らない。
+    expect(checkConsistency(root, gregorian).notices ?? []).toEqual([]);
     expect(checkConsistency(root, gregorian).inconsistencies).toEqual([]);
   });
 });

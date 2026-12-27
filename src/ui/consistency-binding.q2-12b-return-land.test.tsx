@@ -41,6 +41,7 @@ import {
   createLiveEditBinding,
   createLiveShapeEditBinding,
 } from './consistency-binding';
+import { withOwnVertex } from '../test-support/own-vertex';
 import { createLiveIntervalBinding, previewAnchorIntervalForRoot } from './consistency-interval-binding';
 import type { DomainRoot } from './consistency-context';
 import { featuresAt, leafAtPoint, verticesAt } from './live-lookup';
@@ -682,7 +683,9 @@ describe('国を 1 枚の面に戻す年の形を、その年の隣の頂点に�
   ] as const)('州が国の角を覆い（%s）、その間に隣の角だけが動いていても、編集を断らない', (_name, corners, to) => {
     // はみ出す州は隣の角を境の途中で共有するので（原則 9）、1300 年に角が動くと州にも歴史の錨ができる。開始年は、ほかの
     // 歴史の錨をまたげない（所有者の決定 2026-12-24）。
-    const drawn = addPoly(country(true), 'C', corners, 1200, 'P');
+    const placed = addPoly(country(true), 'C', corners, 1200, 'P');
+    // 角とちょうど同じ位置に描いた州は隣の角を共有するので、共有を解除した形にして、州に歴史の錨ができないようにする。
+    const drawn = to > 1300 ? withOwnVertex(placed, 'C', 'v-Q-1', 'C-v0') : placed;
     const root = moveVertex(drawn, fid('Q'), 'v-Q-1', { lon: -2, lat: 1 }, 1300);
     if (to < 1300) expect(() => startAt(root, 'C', 1200, 1400)).toThrow('startCrossesAnchor');
     const later = startAt(root, 'C', 1200, to);
@@ -985,7 +988,8 @@ describe('書き換えた地物の一覧', () => {
   it('作り替えで生まれる直轄領は、生まれた地物（取り消しでは消えた地物）として言う', () => {
     // 国 P は 1100 年に北東の角が縮み、1200 年にその全域を州 C が覆う（直轄領は無い）。C を 1050 年へ延ばすと、縮む前の年にだけ直轄領ができる。
     const shrunk = moveVertex(country(), fid('P'), 'v-P-2', { lon: 30, lat: 30 }, 1100);
-    const root = addPoly(shrunk, 'C', [[0, 0], [40, 0], [30, 30], [0, 40]], 1200, 'P');
+    // C の北東の角は、国の角と共有すると、縮む前の年に国と一緒に広がる。共有を解除した形で見る。
+    const root = withOwnVertex(addPoly(shrunk, 'C', [[0, 0], [40, 0], [30, 30], [0, 40]], 1200, 'P'), 'C', 'v-P-2', 'C-v2');
     expect(lookAt(root, 'P', 1250).directDomains).toEqual([]);
     const intent = buildChangeStartIntent(fid('C'), anchorIdOf(root, 'C', 1200), Y(1050));
     const dd = String(directDomainOf(commitInterval(root, intent), 'P', 1070));
