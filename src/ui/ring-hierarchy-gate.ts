@@ -825,11 +825,14 @@ function violationKeysBefore(
 
 /** 違反 1 件の壊れ方（文の言い方）。違反した環が穴か飛び地かを形から引く。 */
 function breakOf(v: RingViolation, shape: Shape): RingBreak {
-  const kindOf = (id: RingId | undefined) =>
-    id === undefined ? undefined : shape.rings.find((r) => r.id === id)?.kind;
-  switch (v.kind) {
+  return ringBreakOf(v.kind, shape.rings.find((r) => r.id === v.ringId)?.kind === RING_KIND.Hole);
+}
+
+/** 違反の種類の壊れ方。`hole` は、違反した環が穴か。穴・飛び地を描いている途中の知らせも使う。 */
+export function ringBreakOf(kind: RingViolation['kind'], hole: boolean): RingBreak {
+  switch (kind) {
     case RING_VIOLATION.SiblingsOverlap:
-      return kindOf(v.ringId) === RING_KIND.Hole ? RING_BREAK.HolesCross : RING_BREAK.EnclavesCross;
+      return hole ? RING_BREAK.HolesCross : RING_BREAK.EnclavesCross;
     case RING_VIOLATION.EnclavesOverlap:
       return RING_BREAK.EnclavesCross;
     case RING_VIOLATION.HoleNotContained:

@@ -62,6 +62,8 @@ export {
   outerCoastlines,
 } from './commands';
 
+export { type DraftEdge, type RingDraftBreak, addDraftedRing, ringDraftBreak } from './live-check';
+
 export {
   type RingConfirmInput,
   snapshotForLeaf,
