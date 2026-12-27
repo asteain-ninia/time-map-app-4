@@ -1128,6 +1128,64 @@ describe('編集の前に国が存在しなかった年へは、土地を返さ�
     expect(contentOf(withoutRepeats(startAt(after, 'C', 1200, 1100)))).toEqual(contentOf(withoutRepeats(root)));
   });
 });
+describe('国が居ない年に州の開始年を動かした後、国をその年へ戻す（B380）', () => {
+  const west = [[0, 0], [20, 0], [20, 40], [0, 40]] as const;
+  /** 国 P（40×40）の、`year` 年からの西半分の州 C。 */
+  const withC = (year: number): DomainRoot => addSnapped(country(), 'C', west, year, 'P');
+  const endP = (r: DomainRoot, year: number, at: number): DomainRoot =>
+    commitInterval(r, { op: ANCHOR_INTERVAL_OP.EndHere, featureId: fid('P'), anchorId: anchorIdOf(r, 'P', year), at: Y(at) });
+  const setEndP = (r: DomainRoot, year: number, at: number | null): DomainRoot =>
+    commitInterval(r, buildSetEndIntent(fid('P'), anchorIdOf(r, 'P', year), at === null ? null : Y(at)));
+  /** `year` 年の画面の、地物ごとの種類・所属・面積。 */
+  const screen = (r: DomainRoot, year: number): string[] =>
+    featuresAt(r, Y(year)).map((f) => [String(f.id), String(f.parentId ?? '-'), f.kind === FEATURE_KIND.Leaf ? areaAt(r, f.id, year).toFixed(3) : f.kind].join(' ')).sort();
+  const WHOLE = 'P - 1600.000';
+
+  it('国の開始年を戻すと、州の居ない年は全域の 1 枚の面になる（2 回に分けて戻しても同じ）', () => {
+    const away = startAt(startAt(withC(1000), 'P', 1000, 1650), 'C', 1000, 1500);
+    for (const back of [startAt(away, 'P', 1650, 1000), startAt(startAt(away, 'P', 1650, 1200), 'P', 1200, 1000)]) {
+      for (const year of [1000, 1250, 1499]) expect(screen(back, year)).toEqual([WHOLE]);
+      expect(screen(back, 1500)).toEqual(screen(withC(1000), 1500));
+      expect(complaints(back)).toEqual([]);
+    }
+  });
+  it('連合の下の国でも同じ', () => {
+    const root = reparent(withC(1000), 'P', parentCreate({ name: 'U' }, parentNone), 1000);
+    const back = startAt(startAt(startAt(root, 'P', 1000, 1650), 'C', 1000, 1500), 'P', 1650, 1000);
+    expect(areaAt(back, 'P', 1250)).toBeCloseTo(1600, 6);
+    expect(lookAt(back, 'P', 1250).directDomains).toEqual([]);
+    expect(complaints(back)).toEqual([]);
+  });
+  it('州を先に元の年へ戻してから国を戻すと、元の記録に戻る', () => {
+    const root = withC(1000);
+    const away = startAt(startAt(root, 'P', 1000, 1650), 'C', 1000, 1500);
+    expect(contentOf(startAt(startAt(away, 'C', 1500, 1000), 'P', 1650, 1000))).toEqual(contentOf(root));
+  });
+  it('途切れている年の州を動かした後に、国の終了年を消す・延ばす・後の開始年を戻すと、途切れさせなかったのと同じになる', () => {
+    const root = withC(1100);
+    const away = startAt(startAt(endP(root, 1000, 1050), 'P', 1100, 1300), 'C', 1100, 1200);
+    const straight = startAt(root, 'C', 1100, 1200);
+    for (const back of [setEndP(away, 1000, null), setEndP(away, 1000, 1300), startAt(away, 'P', 1300, 1050)]) {
+      for (const year of [1000, 1075, 1150, 1250, 1400]) expect(screen(back, year)).toEqual(screen(straight, year));
+      expect(complaints(back)).toEqual([]);
+    }
+  });
+  it('州が終わった後の年の空いた所は、国の開始年を動かして戻しても残る', () => {
+    const root = withC(1000);
+    const ended = commitInterval(root, { op: ANCHOR_INTERVAL_OP.EndHere, featureId: fid('C'), anchorId: anchorIdOf(root, 'C', 1000), at: Y(1200) });
+    expect(contentOf(startAt(startAt(ended, 'P', 1000, 1650), 'P', 1650, 1000))).toEqual(contentOf(ended));
+  });
+  it('州の開始年を前へ延ばしても、国が途切れている年に直轄領だった面は現れない。国を戻すと直轄領も戻る', () => {
+    const away = startAt(endP(withC(1600), 1000, 1350), 'P', 1600, 1650);
+    expect(screen(away, 1625)).toEqual(['C P 800.000']);
+    const early = startAt(away, 'C', 1600, 1050);
+    for (const year of [1350, 1500, 1600, 1625]) expect(screen(early, year)).toEqual(['C P 800.000']);
+    expect(complaints(early)).toEqual([]);
+    const straight = startAt(withC(1600), 'C', 1600, 1050);
+    const back = setEndP(early, 1050, null);
+    for (const year of [1000, 1100, 1400, 1625, 1700]) expect(screen(back, year)).toEqual(screen(straight, year));
+  });
+});
 describe('書き換えた地物の一覧', () => {
   /** 存続期間の編集のコマンドを、確定・取り消し・やり直しの順に当て、それぞれの結果が言う一覧を返す。 */
   function reportedBy(root: DomainRoot, intent: AnchorIntervalEditIntent) {

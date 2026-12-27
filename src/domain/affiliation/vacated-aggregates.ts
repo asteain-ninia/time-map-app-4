@@ -18,7 +18,7 @@ import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 
-import { directDomainYearsOf, releaseDirectDomainWithin } from './direct-domain-records';
+import { cutDirectDomainWithin, directDomainYearsOf, releaseDirectDomainWithin } from './direct-domain-records';
 import { changedHistoryIds, intersectIntervals, mergeIntervals, subtractIntervals, type TimeInterval } from './series-intervals';
 import { scrubReferencesToVanished } from './vanished-references';
 
@@ -79,6 +79,33 @@ export function keepReleasedDirectDomains(
     const kept = subtractIntervals(vanished, returningParentYears(now, featureId), calendar);
     return kept.length === 0 ? state : releaseDirectDomainWithin(state, featureId, kept, calendar);
   }, after);
+}
+
+/**
+ * 確定の前の記録 `before` では上位領域も直轄領も存在しなかった年の、直轄領の記録が、確定の後 `after` では解散の年の地物と
+ * 読まれるようになった区間（途切れの手前の上位領域の記録が、1 枚の面から集約地物に変わった形）の記録を切る。残すと、編集の
+ * 触っていない年に、居なかった面が現れる。編集した地物 `editedId` 自身の記録は切らない。無ければ `after` をそのまま返す。純粋。
+ */
+export function dropNewlyReleasedDirectDomains(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+  editedId: FeatureId,
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  const was = existenceIndexOf(before, calendar);
+  const now = existenceIndexOf(after, calendar);
+  let out = after;
+  for (const { featureId } of after) {
+    if (featureId === editedId) continue;
+    const parents = new Set((now.spansOf.get(featureId) ?? []).flatMap((s) => (s.directDomainOf === undefined ? [] : [s.directDomainOf])));
+    for (const parentId of parents) {
+      const { absent } = directDomainReading(was, featureId, parentId);
+      const appeared = intersectIntervals(absent, directDomainReading(now, featureId, parentId).released, calendar);
+      const cuts = subtractIntervals(appeared, existenceIntervals(was, parentId), calendar);
+      out = cutDirectDomainWithin(out, featureId, parentId, cuts, calendar);
+    }
+  }
+  return out;
 }
 
 /**
