@@ -1042,6 +1042,73 @@ describe('州で全域が埋まり直轄領が無い国で、ほかの州が残�
   });
 });
 
+describe('州で全域が埋まり直轄領が無い国で、ほかの州が残らない年へ土地を返す（B380）', () => {
+  const WEST: [number, number][] = [[0, 0], [20, 0], [20, 40], [0, 40]];
+  const EAST: [number, number][] = [[20, 0], [40, 0], [40, 40], [20, 40]];
+  /** 1100 年に、国の西半分に州 C、東半分に州 D を描いた国。西の隣に国 Q が居る。 */
+  const halves = (): DomainRoot => addSnapped(addSnapped(country(true), 'C', WEST, 1100, 'P'), 'D', EAST, 1100, 'P');
+  const endAt = (root: DomainRoot, id: string, from: number, at: number): DomainRoot =>
+    commitInterval(root, { op: ANCHOR_INTERVAL_OP.EndHere, featureId: fid(id), anchorId: anchorIdOf(root, id, from), at: Y(at) });
+
+  /** C の開始年を 1300 年へ動かす。1200〜1300 年の国は西半分だけの 1 枚の面になり、取り消し・元の年へ戻す編集で戻る。 */
+  function expectOnlyWestReturned(root: DomainRoot): DomainRoot {
+    const intent = buildChangeStartIntent(fid('C'), anchorIdOf(root, 'C', 1100), Y(1300));
+    const started = createLiveIntervalBinding(access(root)).start(intent);
+    if (!started.ok || started.result.status !== PROCESS_STATUS.Committed) throw new Error('確認なしで確定しなかった');
+    const { command, state } = started.result;
+    expect(command.undo(state).state).toBe(root);
+    const after = startAt(root, 'C', 1100, 1300);
+    expect(lookAt(after, 'P', 1250)).toEqual({ kind: FEATURE_KIND.Leaf, directDomains: [], children: [] });
+    expect(areaAt(after, 'P', 1250)).toBe(800);
+    expect(String(leafAtPoint(after, Y(1250), { lon: 10, lat: 20 }))).toBe('P');
+    // D が残る年は、国は集約地物のまま、西半分が直轄領になる。
+    expect(areaAt(after, directDomainOf(after, 'P', 1150), 1150)).toBe(800);
+    // 西の隣 Q と境の頂点を共有する。
+    const p = featuresAt(after, Y(1250)).find((f) => f.id === fid('P'));
+    const ids = p?.kind === FEATURE_KIND.Leaf ? p.shape.rings.flatMap((r) => r.vertexIds.map(String)) : [];
+    expect(ids).toEqual(expect.arrayContaining(['v-Q-1', 'v-Q-2']));
+    expect(complaints(after)).toEqual([]);
+    const back = startAt(after, 'C', 1300, 1100);
+    expect(contentOf(withoutRepeats(back))).toEqual(contentOf(withoutRepeats(root)));
+    expect(complaints(back)).toEqual([]);
+    return after;
+  }
+
+  it('先に終わったほかの州の土地は国へ返さず、空いたまま残す', () => {
+    const after = expectOnlyWestReturned(endAt(halves(), 'D', 1100, 1200));
+    expect(leafAtPoint(after, Y(1250), { lon: 30, lat: 20 })).toBeNull();
+  });
+
+  it('ほかの国へ移った州の土地は取らず、重なりの解決を出さない', () => {
+    // Q は 1 枚の面なので、1200 年に D を移すと D のほかに Q の直轄領ができる。
+    const after = expectOnlyWestReturned(reparent(halves(), 'D', 'Q', 1200));
+    expect(String(leafAtPoint(after, Y(1250), { lon: 30, lat: 20 }))).toBe('D');
+    expect(lookAt(after, 'Q', 1250).children).toEqual(['D']);
+  });
+
+  it('州が終わった後の土地に描いた別の国の土地は取らず、重なりの解決を出さない', () => {
+    const ended = endAt(halves(), 'D', 1100, 1200);
+    const n = leafTile('N', 20, 0, 20, 40);
+    const result = createLiveAddBinding(access(ended)).startProcess(
+      createEditProposal(fid('N'), Y(1200), { feature: n.feature, vertices: n.vertices, sharedCandidateIds: new Map<never, never>() }),
+    );
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(`追加が確定しなかった: ${result.status}`);
+    const after = expectOnlyWestReturned(result.state);
+    expect(String(leafAtPoint(after, Y(1250), { lon: 30, lat: 20 }))).toBe('N');
+  });
+
+  it('居なくなった州の土地が国の元の土地に無ければ、国へは何も返さない', () => {
+    // 国の全域を D が占め、国の外の C も国に属する。D は 1200 年に終わる。
+    let root = addSnapped(country(), 'D', square(0, 0, 40), 1100, 'P');
+    root = addSnapped(root, 'C', [[40, 0], [60, 0], [60, 40], [40, 40]], 1100, 'P');
+    root = endAt(root, 'D', 1100, 1200);
+    const after = startAt(root, 'C', 1100, 1300);
+    expect(featuresAt(after, Y(1250)).map((f) => String(f.id))).toEqual([]);
+    expect(lookAt(after, 'P', 1350).children).toEqual(['C']);
+    expect(complaints(after)).toEqual([]);
+    expect(contentOf(withoutRepeats(startAt(after, 'C', 1300, 1100)))).toEqual(contentOf(withoutRepeats(root)));
+  });
+});
 describe('書き換えた地物の一覧', () => {
   /** 存続期間の編集のコマンドを、確定・取り消し・やり直しの順に当て、それぞれの結果が言う一覧を返す。 */
   function reportedBy(root: DomainRoot, intent: AnchorIntervalEditIntent) {
