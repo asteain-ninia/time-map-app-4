@@ -1,21 +1,22 @@
-// ［○年で終了する］は、終了年の欄にその年を入力して［保存］するのと同じ記録になる（所有者の裁定 2026-12-27。要件定義書
-// §4.7 原則 12）。より新しい年の歴史の錨は残り、その年から再び存在する。終了年を解除すると、終了させる前の記録に戻る。
+// ［○年で終了する］は、歴史の錨の途中の年なら、終了年の欄にその年を入力して［保存］するのと同じ記録になる（所有者の
+// 裁定 2026-12-27。要件定義書 §4.7 原則 12）。より新しい年の歴史の錨は残り、その年から再び存在する。終了年を解除すると、終了させる
+// 前の記録に戻る。歴史の錨の始まる年ちょうどなら、その歴史の錨を削除して 1 つ古い歴史の錨を終わらせる。
 
 import { describe, expect, it } from 'vitest';
 
 import { planEnding } from '../domain/affiliation/interval-edit';
-import { resolveAt, type SeriesResult } from '../domain/anchor-series';
+import { resolveAt } from '../domain/anchor-series';
 import { createCoordinate } from '../domain/coordinate';
 import { aggregate, anchorOf, fid, history, leafTile } from '../domain/deletion/fixtures';
 import type { Feature } from '../domain/feature';
 import { existenceIndexOf, existenceIntervals } from '../domain/hierarchy/existence';
-import { asRingId, asVertexId, type AnchorId } from '../domain/ids';
+import { asAnchorId, asRingId, asVertexId, type AnchorId } from '../domain/ids';
 import { checkConsistency } from '../domain/persistence/consistency';
 import type { DomainProject } from '../domain/persistence/serialize';
 import { parentExisting, parentNone } from '../domain/affiliation/decision';
 import { createEditProposal } from '../domain/consistency/index';
 import { getCalendar } from '../domain/time/calendar';
-import { timePointYear as Y } from '../domain/time/time-point';
+import { timePointYear as Y, timePointYearMonthDay, type TimePoint } from '../domain/time/time-point';
 import { createVertex, type Vertex } from '../domain/vertex';
 
 import { createLiveAddBinding, createLiveEditBinding } from './consistency-binding';
@@ -134,14 +135,68 @@ describe('［1100年で終了する］', () => {
     }
   });
 
-  it('歴史の錨と同じ年では終了できない（終了年の欄と同じ）', () => {
+  it('存在し始めた年では終了できない。終了年の欄は、歴史の錨の開始年と同じ年を受け付けない', () => {
     const root = face();
-    const at = (intent: AnchorIntervalEditIntent): SeriesResult | unknown => createLiveIntervalBinding(access(root)).start(intent);
-    const anchorId = anchorAt(root, 'A', 1200);
+    const start = (intent: AnchorIntervalEditIntent) => createLiveIntervalBinding(access(root)).start(intent);
     const refused = { ok: false, reason: { code: 'endNotAfterStart' } };
-    expect(at(buildEndHereIntent(fid('A'), anchorId, Y(1200)))).toEqual(refused);
-    expect(at(buildSetEndIntent(fid('A'), anchorId, Y(1200)))).toEqual(refused);
-    expect(planEnding(root.histories, fid('A'), Y(1200), calendar)).toBeNull();
+    expect(start(buildEndHereIntent(fid('A'), anchorAt(root, 'A', 1000), Y(1000)))).toEqual(refused);
+    expect(planEnding(root.histories, fid('A'), Y(1000), calendar)).toBeNull();
+    expect(start(buildSetEndIntent(fid('A'), anchorAt(root, 'A', 1200), Y(1200)))).toEqual(refused);
+  });
+});
+
+// 所有者の裁定 2026-11-03（B66）と 2026-12-26（B674）は、歴史の錨の始まる年ちょうどで終了できることを前提にしている。
+describe('歴史の錨の始まる年ちょうどの［1200年で終了する］', () => {
+  it('その年の歴史の錨を削除し、1 つ古い歴史の錨をその年で終わらせる。より新しい歴史の錨は変わらない', () => {
+    const before = face();
+    const after = endHere(before, 'A', 1200);
+    const [first, , last] = seriesOf(before, 'A').entries;
+    expect(seriesOf(after, 'A').entries).toEqual([{ ...first, end: Y(1200) }, last]);
+    expect(yearsOf(after, 'A')).toEqual([[1000, 1200], [1400, null]]);
+    expect(planEnding(before.histories, fid('A'), Y(1200), calendar)).toMatchObject({ reappearsAt: Y(1400) });
+    expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
+  });
+
+  it.each([['国', 'N', 1200], ['州', 'a', 1300], ['直轄領', 'D', 1200]] as const)('%s: より新しい歴史の錨が無ければ、その年から存在しない', (_name, id, year) => {
+    const after = endHere(country(), id, year);
+    expect(seriesOf(after, id).entries.map((e) => [e.start.year, e.end?.year ?? null])).toEqual([[1000, year]]);
+    expect(yearsOf(after, id)).toEqual([[1000, year]]);
+    expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
+  });
+
+  it('途切れた後に再び現れた年では終了できない', () => {
+    const ended = endHere(face(), 'A', 1100);
+    expect(planEnding(ended.histories, fid('A'), Y(1200), calendar)).toBeNull();
+    expect(createLiveIntervalBinding(access(ended)).start(buildEndHereIntent(fid('A'), anchorAt(ended, 'A', 1200), Y(1200))))
+      .toEqual({ ok: false, reason: { code: 'endNotAfterStart' } });
+  });
+
+  it('月日つきの歴史の錨は、その月日で終わる', () => {
+    const a = leafTile('A', 0, 0, 10, 10);
+    const june = timePointYearMonthDay(1200, 6, 1);
+    const entry = (id: string, start: TimePoint) => ({ anchor: anchorOf(id, [a.feature], a.vertices), start, end: null });
+    const root = project([{ featureId: fid('A'), series: { entries: [entry('A-1', Y(1000)), entry('A-2', june)] } }]);
+    const after = edit(root, buildEndHereIntent(fid('A'), asAnchorId('A-2'), june));
+    expect(seriesOf(after, 'A').entries).toEqual([{ ...seriesOf(root, 'A').entries[0], end: june }]);
+  });
+
+  it('終了年を解除すると、1 つ古い歴史の錨の姿が次の歴史の錨まで続く（削除した歴史の錨は戻らない）', () => {
+    const back = writeEnd(endHere(face(), 'A', 1200), 'A', 1000, null);
+    expect(seriesOf(back, 'A').entries.map((e) => e.start.year)).toEqual([1000, 1400]);
+    expect([1199, 1200, 1400].map((year) => nameAt(back, 'A', year))).toEqual(['王国', '王国', '新王国']);
+  });
+
+  it('国の州 2 件を同じ 1500 年に順に終了できる（2 件目に、1500 年に作られた同じ内容の歴史の錨があっても）', () => {
+    const [a, b] = [leafTile('a', 0, 0, 10, 10, 'N'), leafTile('b', 10, 0, 10, 10, 'N')];
+    const before = project([
+      history('N', [{ year: 1000, features: [withName(aggregate('N'), '国')], vertices: [] }]),
+      history('a', [{ year: 1000, features: [withName(a.feature, '州a')], vertices: a.vertices }]),
+      history('b', [1000, 1500].map((year) => ({ year, features: [withName(b.feature, '州b')], vertices: b.vertices }))),
+    ]);
+    const first = endHere(before, 'a', 1500);
+    const both = endHere(first, 'b', 1500);
+    for (const id of ['N', 'a', 'b']) expect(yearsOf(both, id), id).toEqual([[1000, 1500]]);
+    expect(checkConsistency(both, calendar).inconsistencies).toEqual([]);
   });
 });
 

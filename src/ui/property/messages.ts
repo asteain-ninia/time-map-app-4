@@ -351,6 +351,9 @@ export const PROPERTY_STRINGS = {
   /** 直轄領は、上位領域が終わった年からふつうの最上位の地物として残る。`returns` は、上位領域が戻って直轄領に戻る年。 */
   endHereImpactDirectDomainStays: (name: string, thisTime: string, returns: string | null): string =>
     `直轄領${FEATURE_NAME_TEXT.quoted(name)}は、${thisTime}から最上位の地物として残ります${returns === null ? '' : `（${returns}から直轄領に戻ります）`}`,
+  /** 終わらせる年ちょうどから始まる歴史の錨が、名前か形の変化ごと無くなる。`changes` は歴史の錨の一覧と同じ変化の文。 */
+  endHereImpactAnchorRemoved: (year: string, changes: string): string =>
+    `${year}の歴史の錨は削除されます（${changes}）`,
   /** より新しい年の歴史の錨は残り、その年から再び存在する。元の所属に戻る子は別に言う（B395）。 */
   endHereImpactReappears: (year: string): string =>
     `この地物は${year}から再び存在します（${year}からの歴史の錨は残ります）`,

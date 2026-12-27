@@ -12,7 +12,7 @@
 // 直轄領を選ばない確定（隣の頂点を動かす・重なりの解決で削る・上位領域の編集）は、ここを通らず、記録を直轄領のまま残す。
 // 純粋。
 
-import { createAnchorEntry, effectiveEnd, normalizeSeries, setEnd, withUniqueAnchorId, type AnchorEntry, type AnchorSeries, type SeriesResult } from '../anchor-series';
+import { createAnchorEntry, effectiveEnd, hasGapAfter, normalizeSeries, setEnd, withUniqueAnchorId, type AnchorEntry, type AnchorSeries, type SeriesResult } from '../anchor-series';
 import { directDomainReading, dissolvedIntervalsOf, existenceIndexOf, type ExistenceIndex } from '../hierarchy/existence';
 import type { AnchorId, FeatureId, VertexId } from '../ids';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
@@ -133,8 +133,11 @@ export function editDissolvedAt(
  * 「この年で終了する」の系列の編集。`at` に効いている歴史の錨 `anchorId` の終了年を `at` にする。終了年の欄で保存するのと
  * 同じ {@link setEnd} なので、より新しい年の歴史の錨は変わらず、その年から再び存在する。
  *
- * 違うのは解散の年の直轄領だけ: その歴史の錨が、直轄領に戻る年（{@link DissolvedStay} の止まる年）をまたいで続くなら、
- * 止まる年の手前までを終わらせ、その後の直轄領は残す（終了年の欄は残さない。どちらに揃えるかは `docs/現状.md` の B644）。
+ * 終了年の欄と違うのは次の 2 つ。
+ * - `at` が `anchorId` の始まりちょうどで、すぐ前の歴史の錨から途切れずに続いている（{@link continuesPrevious}）: `anchorId` を
+ *   削除し、1 つ古い歴史の錨を `at` で終わらせる。
+ * - 解散の年の直轄領で、その歴史の錨が、直轄領に戻る年（{@link DissolvedStay} の止まる年）をまたいで続く: 止まる年の手前までを
+ *   終わらせ、その後の直轄領は残す（終了年の欄は残さない。どちらに揃えるかは `docs/現状.md` の B644）。
  */
 export function endHereAt(
   histories: readonly FeatureHistory[],
@@ -144,12 +147,20 @@ export function endHereAt(
   at: TimePoint,
   calendar: Calendar,
 ): SeriesResult {
-  const ended = setEnd(series, anchorId, at, calendar);
+  const index = series.entries.findIndex((e) => e.anchor.id === anchorId);
+  const removes = index >= 0 && compare(series.entries[index]!.start, at, calendar) === 0 && continuesPrevious(series, index, calendar);
+  const ended = removes ? null : setEnd(series, anchorId, at, calendar);
+  if (ended?.ok === false) return ended;
+  const covered = effectiveEnd(series.entries, index, calendar);
   const stopsAt = dissolvedStayAt(histories, featureId, at, calendar)?.stopsAt ?? null;
-  if (!ended.ok || stopsAt === null) return ended;
-  const covered = effectiveEnd(series.entries, series.entries.findIndex((e) => e.anchor.id === anchorId), calendar);
-  if (!insideAny(stopsAt, [{ start: at, end: covered }], calendar)) return ended;
-  return { ok: true, series: cutSeries(series, featureId, [{ start: at, end: stopsAt }], calendar) };
+  const stops = stopsAt !== null && insideAny(stopsAt, [{ start: at, end: covered }], calendar);
+  if (ended !== null && !stops) return ended;
+  return { ok: true, series: cutSeries(series, featureId, [{ start: at, end: stops ? stopsAt : covered }], calendar) };
+}
+
+/** `index` 番目の歴史の錨が、すぐ前の歴史の錨から途切れずに続いているか。 */
+export function continuesPrevious(series: AnchorSeries, index: number, calendar: Calendar): boolean {
+  return index > 0 && !hasGapAfter(series.entries, index - 1, calendar);
 }
 
 /** `from` から先の記録を `before` のとおりに、それより前を `after` のとおりにした記録。 */

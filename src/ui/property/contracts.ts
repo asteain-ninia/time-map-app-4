@@ -158,7 +158,7 @@ export const ANCHOR_INTERVAL_OP = {
   Delete: 'delete',
   /**
    * 「この年で終了する」: その年に効いている錨の終わりをその年にする。記録は `SetEnd` で同じ年を打つのと同じ
-   * （`domain/affiliation/dissolved-direct-domain.ts` の `endHereAt`。解散の年の直轄領だけが違う）。確認の画面と
+   * （`domain/affiliation/dissolved-direct-domain.ts` の `endHereAt`。その錨の始まる年ちょうどと、解散の年の直轄領だけが違う）。確認の画面と
    * 確定した後の文が違うので、別の操作として持つ。
    */
   EndHere: 'endHere',

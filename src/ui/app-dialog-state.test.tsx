@@ -12,7 +12,7 @@ import { planEnding } from '../domain/affiliation/interval-edit';
 import { aggregate, eachInOwnSeries, fid, history, leafTile } from '../domain/deletion/fixtures';
 import { FEATURE_KIND, createLeafFeature, createLineFeature, referencedVertexIds } from '../domain/feature';
 import { effectiveParentId } from '../domain/hierarchy/effective-parent';
-import { asVertexId } from '../domain/ids';
+import { asAnchorId, asVertexId } from '../domain/ids';
 import { checkConsistency, NEVER_EXISTS_DETAIL, REPAIR_OPTION, serialize, type DomainProject } from '../domain/persistence/index';
 import { createVertex } from '../domain/vertex';
 import { netLonLatArea } from '../domain/promotion/subtract-across-seam';
@@ -1679,7 +1679,7 @@ describe('道具が描きかけを持っているときの右クリック', () =
 
 describe('B395: 再び現れる地物に、戻らない下位領域を戻ると言わない', () => {
   it.each([
-    ['panel', false], ['map', false], ['panel', true],
+    ['panel', false], ['timeline', false], ['map', false], ['panel', true],
   ] as const)('%s (同じ州が戻る=%s)', async (route, returns) => {
     const t = leafTile('t', 0, 0, 8, 8, 'p');
     const u = leafTile('u', 20, 0, 8, 8, 'p');
@@ -1688,7 +1688,8 @@ describe('B395: 再び現れる地物に、戻らない下位領域を戻ると�
       ...buildEmptyProject(),
       histories: [
         history('p', [
-          { year: 1000, end: 1300, features: [aggregate('p')], vertices: [] },
+          { year: 1000, features: [aggregate('p')], vertices: [] },
+          { year: 1200, end: 1300, features: [aggregate('p')], vertices: [] },
           { year: 1400, features: [], vertices: [] },
           { year: 1600, features: [aggregate('p')], vertices: [] },
         ]),
@@ -1709,7 +1710,16 @@ describe('B395: 再び現れる地物に、戻らない下位領域を戻ると�
     const before = app.store.getState().domain;
     expect(checkConsistency(before, CAL).inconsistencies).toEqual([]);
     const open = async () => {
-      if (route === 'map') {
+      if (route === 'timeline') {
+        const { readRailObservation } = await import('./e2e/rail-observation');
+        const lane = screen.getByTestId('anchor-lane');
+        const marks = readRailObservation()?.getAnchorMarkPositions();
+        act(() => { fireEvent.contextMenu(lane, { clientX: lane.getBoundingClientRect().left + marks![1]! }); });
+        await app.flush();
+        const item = document.querySelector<HTMLButtonElement>('[data-rail-item="endAtAnchor"]')!;
+        act(() => { fireEvent.click(item); });
+        await app.flush();
+      } else if (route === 'map') {
         act(() => app.store.getState().setFilterDepthThreshold(0));
         await app.flush();
         await app.rightClick('map-input-layer', 4, 4);
@@ -1730,7 +1740,7 @@ describe('B395: 再び現れる地物に、戻らない下位領域を戻ると�
     await open();
     await app.click('end-here-impact-confirm');
     const after = app.store.getState().domain;
-    const anchorId = before.histories.find((h) => h.featureId === fid('p'))!.series.entries[0]!.anchor.id;
+    const anchorId = before.histories.find((h) => h.featureId === fid('p'))!.series.entries[1]!.anchor.id;
     const built = previewAnchorIntervalForRoot(before, buildEndHereIntent(fid('p'), anchorId, timePointYear(1200)));
     if (!built.ok) throw new Error(built.reason.code);
     expect(serialize(after)).toEqual(serialize(built.finalState));
@@ -1862,9 +1872,12 @@ describe('道具が描きかけを持っているときの、地図の右クリ�
 
 describe('B374: 終了で実効の存続期間をすべて消さない', () => {
   it.each([
+    ['timeline', 'empty-prefix'], ['timeline', 'earlier'], ['timeline', 'later'],
     ['panel', 'empty-prefix'], ['panel', 'earlier'], ['panel', 'later'],
     ['map', 'empty-prefix'], ['map', 'earlier'], ['map', 'later'],
     ['command', 'empty-prefix'],
+    ['timeline', 'ownerless-prefix'], ['panel', 'ownerless-prefix'], ['map', 'ownerless-prefix'],
+    ['command', 'ownerless-prefix'],
   ] as const)('%s: %s',async (route, mode)=>{
 
     const t=leafTile('t',0,0,8,8,'p');
@@ -1872,12 +1885,13 @@ describe('B374: 終了で実効の存続期間をすべて消さない', () => {
     const w=leafTile('w',60,0,8,8);
     const fixture={...buildEmptyProject(),histories:[
       history('p',[
-        {year:1000,...(mode === 'later' ? { end: 1250 } : {}),features:[aggregate('p')],vertices:[]},
+        {year:1000,features:mode==='ownerless-prefix'?[]:[aggregate('p')],vertices:[]},
+        {year:1100,...(mode === 'later' ? { end: 1250 } : {}),features:[aggregate('p')],vertices:[]},
         ...(mode==='later'?[{year:1300,features:[aggregate('p')],vertices:[]}]:[]),
       ]),
       history('t',[{year:1100,...(mode === 'later' ? { end: 1250 } : {}),features:[t.feature],vertices:t.vertices}]),
       history('w',[{year:900,features:[w.feature],vertices:w.vertices}]),
-      ...(mode==='empty-prefix'?[]:[history('s',[{year:mode==='earlier'?1000:1300,...(mode === 'earlier' ? { end: 1100 } : {}),features:[s.feature],vertices:s.vertices}])]),
+      ...(mode==='empty-prefix'||mode==='ownerless-prefix'?[]:[history('s',[{year:mode==='earlier'?1000:1300,...(mode === 'earlier' ? { end: 1100 } : {}),features:[s.feature],vertices:s.vertices}])]),
     ]};
     const saved: ReturnType<typeof serialize>[]=[];
     const app=await mountApp(()=>captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,fixture,({ api })=>{
@@ -1888,20 +1902,41 @@ describe('B374: 終了で実効の存続期間をすべて消さない', () => {
       Object.assign(api,{save:capture,saveAs:capture});
     });
     expect(app.has('repair-dialog')).toBe(false);
-    await startEditing(app,1100,'p');
+    await startEditing(app,route === 'timeline' ? 1150 : 1100,'p');
     const before=app.store.getState().domain;
     expect(checkConsistency(before,CAL).inconsistencies).toEqual([]);
     expect(Boolean(featureByIdAt(before,timePointYear(1050),fid('p')))).toBe(mode==='earlier');
     expect(featureByIdAt(before,timePointYear(1100),fid('p'))).toBeDefined();
     const own = before.histories.find((h) => h.featureId === fid('p'))!;
+    expect(own.series.entries[0]?.anchor.snapshot.features.some((f) => f.id === fid('p'))).toBe(mode !== 'ownerless-prefix');
     if (route === 'command') {
-      const intent = buildEndHereIntent(fid('p'), own.series.entries[0]!.anchor.id, timePointYear(1100));
-      expect(previewAnchorIntervalForRoot(before, intent)).toEqual({ ok: false, reason: { code: 'endHereNoSurvivingPeriod' } });
+      const target = own.series.entries[1]!;
+      const intent = buildEndHereIntent(fid('p'), target.anchor.id, target.start);
+      const refused = { ok: false, reason: { code: 'endHereNoSurvivingPeriod' } };
+      const preview = previewAnchorIntervalForRoot(before, intent);
+      if (mode === 'empty-prefix') {
+        expect(preview).toEqual(refused);
+      } else {
+        expect(preview.ok).toBe(true);
+        if (!preview.ok) return;
+        const changed = preview.finalState;
+        expect(changed.histories.some((h) => h.featureId === fid('p'))).toBe(false);
+        expect(checkConsistency(changed,CAL).inconsistencies).toEqual([]);
+      }
       expect(app.store.getState().domain).toBe(before);
       return;
     }
     let item: HTMLButtonElement;
-    if (route === 'panel') {
+    if (route === 'timeline') {
+      const { readRailObservation }=await import('./e2e/rail-observation');
+      const marks=readRailObservation()?.getAnchorMarkPositions();
+      const lane=screen.getByTestId('anchor-lane');
+      expect(marks?.length).toBe(mode==='later'?3:2);
+      act(()=>{ fireEvent.contextMenu(lane,{clientX:lane.getBoundingClientRect().left+marks![1]!}); });
+      await app.flush();
+      item=document.querySelector<HTMLButtonElement>('[data-rail-item="endAtAnchor"]')!;
+      expect(item?.textContent).toBe(PROPERTY_STRINGS.endHereLabel('1100年'));
+    } else if (route === 'panel') {
       item=screen.getByTestId<HTMLButtonElement>('end-here');
       expect(item.textContent).toBe(PROPERTY_STRINGS.endHereLabel('1100年'));
     } else {
@@ -1915,7 +1950,9 @@ describe('B374: 終了で実効の存続期間をすべて消さない', () => {
       expect(app.store.getState().activeFeature).toBe(fid('p'));
     }
     expect(item.disabled || item.getAttribute('aria-disabled') === 'true').toBe(mode==='empty-prefix');
-    if (mode === 'empty-prefix' && route === 'panel') {
+    if (mode === 'empty-prefix' && route === 'timeline') {
+      expect(item.title).toBe(CONTEXT_MENU_ITEM_MESSAGES.disabledEndHereNoSurvivingPeriod);
+    } else if (mode === 'empty-prefix' && route === 'panel') {
       expect(item).toHaveAccessibleDescription(CONTEXT_MENU_ITEM_MESSAGES.disabledEndHereNoSurvivingPeriod);
     }
     act(()=>{fireEvent.click(item);});
@@ -1929,6 +1966,9 @@ describe('B374: 終了で実効の存続期間をすべて消さない', () => {
     await app.click('end-here-impact-confirm');
     const changed=app.store.getState().domain;
     expect(changed).not.toBe(before);
+    if (mode === 'ownerless-prefix') {
+      expect(changed.histories.some((h) => h.featureId === fid('p'))).toBe(false);
+    }
     expect(featureByIdAt(changed,timePointYear(1100),fid('p'))).toBeUndefined();
     // B191 段階4: 終了は所属を外す錨を書かないので、t の記録は p を指したまま残る。
     // 1100 年は p が居ないので、実効の所属は最上位（undefined）と読む。
@@ -1960,28 +2000,6 @@ describe('B374: 終了で実効の存続期間をすべて消さない', () => {
     expect(app.has('repair-dialog')).toBe(false);
     expect(serialize(app.store.getState().domain)).toEqual(serialize(changed));
     expect(checkConsistency(app.store.getState().domain,CAL).inconsistencies).toEqual([]);
-  });
-});
-
-describe('より新しい歴史の錨の始まる年は、終了を選べない（その歴史の錨は終了しても残る。B675）', () => {
-  it.each(['panel', 'timeline'] as const)('%s', async (route) => {
-    const app = await mount(quietWorld());
-    await startEditing(app, route === 'panel' ? 1200 : 1150, 'a');
-    if (route === 'panel') {
-      const button = screen.getByTestId<HTMLButtonElement>('end-here');
-      expect(button.disabled).toBe(true);
-      expect(button).toHaveAccessibleDescription(CONTEXT_MENU_ITEM_MESSAGES.disabledEndHereAtLaterAnchor);
-      return;
-    }
-    const { readRailObservation } = await import('./e2e/rail-observation');
-    const lane = screen.getByTestId('anchor-lane');
-    const marks = readRailObservation()?.getAnchorMarkPositions();
-    act(() => { fireEvent.contextMenu(lane, { clientX: lane.getBoundingClientRect().left + marks![1]! }); });
-    await app.flush();
-    const item = document.querySelector<HTMLButtonElement>('[data-rail-item="endAtAnchor"]')!;
-    expect(item.textContent).toBe(PROPERTY_STRINGS.endHereLabel('1200年'));
-    expect(item.disabled || item.getAttribute('aria-disabled') === 'true').toBe(true);
-    expect(item.title).toBe(CONTEXT_MENU_ITEM_MESSAGES.disabledEndHereAtLaterAnchor);
   });
 });
 
@@ -3108,11 +3126,9 @@ async function undoViaMenu(app: AppBench): Promise<void> {
 
 it('範囲5止める1: 影響の確認の間に記録が変わったら、承認しても終わらせない', async () => {
   const app = await mount(pBundlesOnlyEWorld());
-  await startEditing(app, 1100, 'e');
-  const { domain: original } = app.store.getState();
+  await startEditing(app, 1150, 'e');
+  const { domain: original, currentTime: at } = app.store.getState();
   await anchorHereOnE(app);
-  await app.moveTo(1150);
-  const at = app.store.getState().currentTime;
   expect(app.store.getState().domain).not.toBe(original);
   await app.click('end-here');
   expect(app.has('end-here-impact')).toBe(true);
@@ -3128,11 +3144,9 @@ it('範囲5止める1: 影響の確認の間に記録が変わったら、承認
 
 it('範囲5止める1: 捨てる確認の間に記録が変わったら、入力を残して断る', async () => {
   const app = await mount(pBundlesOnlyEWorld());
-  await startEditing(app, 1100, 'e');
-  const { domain: original } = app.store.getState();
+  await startEditing(app, 1150, 'e');
+  const { domain: original, currentTime: at } = app.store.getState();
   await anchorHereOnE(app);
-  await app.moveTo(1150);
-  const at = app.store.getState().currentTime;
   await draftName(app);
   await app.click('end-here');
   expect(app.has('end-here-impact')).toBe(true);
@@ -3150,12 +3164,23 @@ it('範囲5止める1: 捨てる確認の間に記録が変わったら、入力
 
 describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () => {
   it.each([
+    ['tool-edit.ring', 'ring-edit', 'ring-edit-vertex-count', [[45, 34], [46, 36], [44, 36]], 'future'],
+    ['tool-edit.knife', 'knife', 'knife-point-count', [[44, 41], [44, 29], [47, 32]], 'future'],
+    ['tool-edit.drill', 'drill', 'drill-vertex-count', [[45, 34], [46, 36], [44, 36]], 'future'],
+    ['tool-add.area', 'add', 'add-vertex-count', [[76, -4], [70, 10], [90, 10]], 'future'],
     ['tool-add.area', 'add', 'add-vertex-count', [[76, -4], [70, 10], [90, 10]], 'current'],
     ['tool-edit.ring', 'ring-edit', 'ring-edit-vertex-count', [[45, 34], [46, 36], [44, 36]], 'other-map'],
     ['tool-add.area', 'add', 'add-vertex-count', [[76, -4], [70, 10], [90, 10]], 'other-row'],
   ] as const)('終了で作図を失うときだけ道具から聞く: %s %s %s %j %s', async (tool, layer, count, points, route) => {
+    const root = quietWorld();
     const at = timePointYear(1150);
-    const app = await mount(quietWorld());
+    const later = timePointYear(1200);
+    const world = route !== 'future' ? root : { ...root, histories: root.histories.map((h) =>
+      h.featureId !== fid('g') ? h : { ...h, series: { ...h.series, entries: [
+        { ...h.series.entries[0]!, end: later },
+        { ...h.series.entries[0]!, start: later, anchor: { ...h.series.entries[0]!.anchor, id: asAnchorId('g-later') } },
+      ] } }) };
+    const app = await mount(world);
     await startEditing(app, at.year, 'g');
     await app.click(tool);
     if (layer !== 'add') await app.tap(`${layer}-input-layer`, 45, 35);
@@ -3164,7 +3189,18 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     const before = app.store.getState().domain;
     expect(app.text(count)).toBe('3');
     const request = async (): Promise<void> => {
-      if (route === 'other-map' || route === 'other-row') {
+      if (route === 'future') {
+        const { readRailObservation } = await import('./e2e/rail-observation');
+        const lane = screen.getByTestId('anchor-lane');
+        const marks = readRailObservation()?.getAnchorMarkPositions();
+        expect(marks?.length).toBe(2);
+        act(() => { fireEvent.contextMenu(lane, { clientX: lane.getBoundingClientRect().left + marks![1]! }); });
+        await app.flush();
+        const item = document.querySelector<HTMLButtonElement>('[data-rail-item="endAtAnchor"]')!;
+        expect(item).not.toBeNull();
+        act(() => { fireEvent.click(item); });
+        await app.flush();
+      } else if (route === 'other-map' || route === 'other-row') {
         if (route === 'other-map') await app.rightClick(`${layer}-input-layer`, 65, 5);
         else {
           act(() => { fireEvent.contextMenu(screen.getByTestId('ledger-row-c')); });
@@ -3205,7 +3241,9 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     const live = app.store.getState();
     expect(live.domain).not.toBe(before);
     expect(app.text(count)).toBe('3');
-    expect(featureByIdAt(live.domain, at, fid('g'))).toBeUndefined();
+    const target = fid('g');
+    expect(featureByIdAt(live.domain, route === 'future' ? later : at, target)).toBeUndefined();
+    if (route !== 'current') expect(featureByIdAt(live.domain, at, fid('g'))).toBeDefined();
   });
 
   it('B424の残り: 選択を外している間に最後に選んでいた地物を終わらせても、追加の描きかけを聞かない', async () => {
@@ -4326,7 +4364,7 @@ describe('B381: 所属変更で最後の州が去った国を開き直す', () =
 });
 describe('B374 audit nested effective existence', () => {
   it.each([
-    ['xae', 'panel'], ['xae', 'map'], ['xae', 'command'],
+    ['xae', 'panel'], ['xae', 'timeline'], ['xae', 'map'], ['xae', 'command'],
     ['later-q', 'panel'], ['safe-early', 'panel'],
   ] as const)('%s %s', async (kind, route) => {
     const t = leafTile('t', 0, 0, 8, 8, 'p');
@@ -4336,14 +4374,15 @@ describe('B374 audit nested effective existence', () => {
     const q = () => withName(aggregate('q'), '国 Q');
     const fixture: DomainProject = {...buildEmptyProject(), histories:[
       history('p',[
-        { year: 1000, ...(kind === 'later-q' ? {end:1300} : {}), features: [p()], vertices: [] },
+        { year: 1000, features: [], vertices: [] },
+        { year: 1100, ...(kind === 'later-q' ? {end:1300} : {}), features: [p()], vertices: [] },
       ]),
       history('q',[
         ...(kind === 'safe-early' ? [{ year: 900, end: 1100, features: [q()], vertices: [] }] : []),
         { year: 1100, features: [q()], vertices: [] },
         ...(kind === 'later-q' ? [{ year: 1300, features: [q()], vertices: [] }] : []),
       ]),
-      history('t',[{year:1050,end:1200,features:[t.feature],vertices:t.vertices}]),
+      history('t',[{year:1100,end:1200,features:[t.feature],vertices:t.vertices}]),
       ...(kind === 'xae' ? [] : [history('j',[{year:kind==='later-q'?1300:900,...(kind==='safe-early'?{end:1100}:{}),features:[j.feature],vertices:j.vertices}])]),
       history('w',[{year:900,features:[w.feature],vertices:w.vertices}]),
     ]};
@@ -4356,14 +4395,14 @@ describe('B374 audit nested effective existence', () => {
       Object.assign(api,{save:capture,saveAs:capture});
     });
     expect(app.has('repair-dialog')).toBe(false);
-    await startEditing(app, 1100, 'p');
+    await startEditing(app, route === 'timeline' ? 1150 : 1100, 'p');
     const before = app.store.getState().domain;
     expect(checkConsistency(before, CAL).inconsistencies).toEqual([]);
     const exists = (root: DomainProject, id:string, year:number) => Boolean(featureByIdAt(root,timePointYear(year),fid(id)));
     expect([exists(before,'q',1100),exists(before,'q',1200),exists(before,'q',1300)]).toEqual([true,false,kind==='later-q']);
     if (route === 'command') {
-      const entry = before.histories.find(h=>h.featureId===fid('p'))!.series.entries[0]!;
-      const intent = buildEndHereIntent(fid('p'),entry.anchor.id,timePointYear(1100));
+      const entry = before.histories.find(h=>h.featureId===fid('p'))!.series.entries[1]!;
+      const intent = buildEndHereIntent(fid('p'),entry.anchor.id,entry.start);
       const preview=previewAnchorIntervalForRoot(before,intent);
       if (!preview.ok) throw new Error('組み立てが断った');
       expect(preview.finalState.histories.map((h) => h.featureId)).not.toContain(fid('q'));
@@ -4371,7 +4410,14 @@ describe('B374 audit nested effective existence', () => {
       return;
     }
     let item: HTMLButtonElement;
-    if (route === 'map') {
+    if (route === 'timeline') {
+      const {readRailObservation}=await import('./e2e/rail-observation');
+      const marks = readRailObservation()?.getAnchorMarkPositions();
+      const lane=screen.getByTestId('anchor-lane');
+      act(()=>{fireEvent.contextMenu(lane,{clientX:lane.getBoundingClientRect().left+marks![1]!});});
+      await app.flush();
+      item=document.querySelector<HTMLButtonElement>('[data-rail-item="endAtAnchor"]')!;
+    } else if (route === 'map') {
       act(()=>app.store.getState().setFilterDepthThreshold(1));
       await app.flush();
       await app.rightClick('map-input-layer',4,4);

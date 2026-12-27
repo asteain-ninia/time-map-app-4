@@ -30,6 +30,7 @@ import { featureDisplayNameIn } from '../../domain/editing/containing-history';
 import { featureByIdAt } from '../live-lookup';
 import type { HostAnchorIntervalDispatch } from './usePropertyEditing';
 import { formatTimePoint, monthDayLabel } from '../timeline/time-display';
+import { ANCHOR_CHANGE, ANCHOR_DIFF_STRINGS, changeSentence, changesBetween } from './anchor-diff';
 import { directDomainInputLines } from './direct-domain-inputs-impact';
 import type { AnchorEntry } from '../../domain/anchor-series';
 import { runEndHereGuarded } from './end-here-guard';
@@ -219,7 +220,8 @@ export function useEndHere({
       // 下位領域である**子だけを「この年から最上位になります」と言う（`planEnding` の `promoted`。
       // B288）―― それより前に離れた子・後の年に加わる子は、この年の画面上の姿が変わらない。
       // 後の年に加わる子は、加わる年と一緒に別の行で言う（`laterChildren`。B191）。
-      // 子や他の地物への影響が無く、再び存在する年も無ければ、起きることは「この地物が終わる」だけで、
+      // ちょうどその年から始まる歴史の錨は削除されるので、名前か形の変化があれば言う。
+      // 子や他の地物への影響が無く、再び存在する年も無くなる変化も無ければ、起きることは「この地物が終わる」だけで、
       // それはボタンの文がそのまま言っている（Ctrl+Z 1 回で戻る）ので、板は出さない。
       //
       // **下位領域を全て失う集約地物が一緒に終わるときも板を出す**（手直し 3 回目 / 締め D）。
@@ -231,7 +233,11 @@ export function useEndHere({
       const laterChildren = plan?.laterChildren ?? [];
       const releasedDirectDomains = plan?.releasedDirectDomains ?? [];
       const reappearsAt = plan?.reappearsAt ?? null;
-      if (reappearsAt === null && [promoted, releasedDirectDomains, cascaded, directDomainLines, laterChildren].every((group) => group.length === 0)) {
+      const removed = plan?.removedAnchor ?? null;
+      const removedChanges = removed === null
+        ? []
+        : changesBetween(removed.previous, removed.entry, featureId).filter((c) => c.kind === ANCHOR_CHANGE.Name || c.kind === ANCHOR_CHANGE.Shape);
+      if (reappearsAt === null && [promoted, releasedDirectDomains, cascaded, directDomainLines, laterChildren, removedChanges].every((group) => group.length === 0)) {
         return { name, view: null };
       }
       const nameThen = (id: FeatureId, when: TimePoint): string => {
@@ -247,6 +253,7 @@ export function useEndHere({
           promotedCount: promoted.length,
           promotedNames,
           releasedDirectDomains: releasedDirectDomains.map((d) => ({ name: nameThen(d.featureId, at), returnsAt: d.returnsAt })),
+          ...(removedChanges.length === 0 ? {} : { removedAnchorChanges: removedChanges.map(changeSentence).join(ANCHOR_DIFF_STRINGS.separator) }),
           ...(reappearsAt === null ? {} : { reappearsAt }),
           returningPromotedCount: plan?.returningPromotedCount ?? 0,
           cascaded,

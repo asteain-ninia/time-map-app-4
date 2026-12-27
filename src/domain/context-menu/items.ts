@@ -149,7 +149,6 @@ export const DISABLE_REASON = {
   AnchorAlreadyAtThisYear: 'anchorAlreadyAtThisYear',
   EndHereNoSurvivingPeriod: 'endHereNoSurvivingPeriod',
   EndHereAtRunStart: 'endHereAtRunStart',
-  EndHereAtLaterAnchor: 'endHereAtLaterAnchor',
 } as const;
 
 export type DisableReason =
@@ -165,7 +164,6 @@ export const DISABLE_REASON_MESSAGE: Readonly<Record<DisableReason, string>> = {
     CONTEXT_MENU_ITEM_MESSAGES.disabledEmphasisFromOtherAxis,
   [DISABLE_REASON.EndHereNoSurvivingPeriod]: CONTEXT_MENU_ITEM_MESSAGES.disabledEndHereNoSurvivingPeriod,
   [DISABLE_REASON.EndHereAtRunStart]: CONTEXT_MENU_ITEM_MESSAGES.disabledEndHereAtRunStart,
-  [DISABLE_REASON.EndHereAtLaterAnchor]: CONTEXT_MENU_ITEM_MESSAGES.disabledEndHereAtLaterAnchor,
   [DISABLE_REASON.AnchorAlreadyAtThisYear]:
     CONTEXT_MENU_ITEM_MESSAGES.disabledAnchorAlreadyAtThisYear,
 };

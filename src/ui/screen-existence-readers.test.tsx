@@ -181,11 +181,11 @@ describe('切っていない記録でも、画面の読み手は地図と同じ�
     expect(endAtAnchorRefusal(root, U, u1700, calendar)).toBe('absent');
     // 最初の錨（現れたばかり）は、何も残らない。
     expect(endAtAnchorRefusal(root, U, root.histories[0]!.series.entries[0]!, calendar)).toBe('endNotAfterStart');
-    // 下位領域が続く記録の 1700 年の錨は、終了しても残るので断る。
+    // 下位領域が続く記録の 1700 年の錨は、その錨を削除して 1 つ古い錨を終わらせるので断らない。
     const whole = rootOf(
       chain(null).histories.map((h) => (h.featureId === U ? { featureId: U, series: { entries: [...h.series.entries, u1700] } } : h)),
     );
-    expect(endAtAnchorRefusal(whole, U, u1700, calendar)).toBe('endHereAtLaterAnchor');
+    expect(endAtAnchorRefusal(whole, U, u1700, calendar)).toBeNull();
   });
 
   it('選んでいる印: どの年にも存在しない地物は、歴史の錨があっても「どこかの年に存在する」と答えない', () => {

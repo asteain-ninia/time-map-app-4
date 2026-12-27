@@ -8,8 +8,8 @@
 // 最初の錨を右クリックすると、前の区間が終わり、6 月の錨は残った）。
 //
 // 可否も同じ時点で、右の欄の［○年で終了する］・地図の右クリックと同じ判定（`endHereTargetOf`・
-// `endHereSurvivalRefusal`）で読む（判定の写しを作らない＝教訓 5.44）。**歴史の錨の始まる時点では終了できない**（その歴史の
-// 錨は終了しても残る）ので、いまはどの歴史の錨でも押せず、理由を言う。項目を残すかは `docs/現状.md` の B971。
+// `endHereSurvivalRefusal`）で読む（判定の写しを作らない＝教訓 5.44）。前の歴史の錨から続いている歴史の錨なら、その歴史の錨を
+// 削除して 1 つ古い歴史の錨を終わらせる。
 
 import { endHereSurvivalRefusal, type EndHereSurvivalRefusal } from '../../domain/affiliation/interval-edit';
 import type { AnchorEntry } from '../../domain/anchor-series';

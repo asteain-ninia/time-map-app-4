@@ -1,4 +1,4 @@
-// 錨の右クリック［○年で終了する］の時点と可否を固定する。歴史の錨の始まる時点では、終了年の欄と同じく終了できない。
+// 錨の右クリック［○年で終了する］の時点と可否を固定する。
 //
 // **月日つきの錨で、選んだ錨とは別の存続の区間を見ない**（GPT の審査）。年に丸めると、
 // 「1100年〜1200年2月1日」と「1200年6月1日〜」の地物で後者の最初の錨を選んだとき、
@@ -56,8 +56,8 @@ describe('錨の時点で終わらせる（月日つきの錨）', () => {
     expect(endAtAnchorRefusal(rootOf(histories), fid('missing'), entries[1]!, calendar)).toBe('absent');
   });
 
-  it('前の記録から続いている錨（1300年）は、終了してもその錨が残るので断る', () => {
+  it('前の記録から続いている錨（1300年）は、断らない', () => {
     const { histories, entries } = history();
-    expect(endAtAnchorRefusal(rootOf(histories), fid('a'), entries[2]!, calendar)).toBe('endHereAtLaterAnchor');
+    expect(endAtAnchorRefusal(rootOf(histories), fid('a'), entries[2]!, calendar)).toBeNull();
   });
 });

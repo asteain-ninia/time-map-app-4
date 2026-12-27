@@ -33,9 +33,6 @@ export const CONTEXT_MENU_ITEM_MESSAGES = {
 
   disabledEndHereNoSurvivingPeriod: 'この時点で終了すると、存在する期間が残りません。',
   disabledEndHereAtRunStart: '終了できるのは、存続期間の開始より後の時点のみです。',
-  /** 前の記録から続いていて、ちょうどこの時点から始まる歴史の錨があるとき（終了してもその歴史の錨は残るため）。 */
-  disabledEndHereAtLaterAnchor:
-    'この時点から始まる歴史の錨があるため、この時点では終了できません。より新しい時点で終了するか、先にその歴史の錨を削除してください。',
   disabledMergeNeedsMoreTargets:
     '結合には 2 つ以上の対象が必要です。結合する地物を追加してください。',
   disabledMergeTargetNotMarked:

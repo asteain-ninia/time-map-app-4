@@ -16,7 +16,6 @@ import { join } from 'node:path';
 
 import { expect, test, type Page } from '@playwright/test';
 
-import { CONTEXT_MENU_ITEM_MESSAGES } from '../src/domain/context-menu/item-messages';
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 
 import {
@@ -315,19 +314,42 @@ test.describe('自動保存 — 年をまたぐ食い違いを聞かずに書い
 // 手直し 4 回目: どの年にも下位領域が居なくなる連邦・後ろの別の所属
 // ---------------------------------------------------------------------------
 
-test.describe('連邦を作った年ちょうどでは、州を終わらせられない', () => {
-  test('連邦入りの歴史の錨がその年から始まるので、［1200年で終了する］は押せず、理由を言う', async () => {
-    const { app, page } = await launchApp();
-    try {
+test.describe('4 回目 #1 — 連邦を作った年のうちに州を全部終わらせると、連邦は記録も落ちる', () => {
+  test('押す前の板がそう言い、手で保存 → 開き直しで修復の板が出ない。取り消しで戻る', async () => {
+    await withSavePath(async ({ page }, savePath) => {
       await nested(page, 3, [1000], 1200);
       await federate(page);
+      // 作った年（1200 年）のまま、州 2 件を終わらせる。
       await selectRow(page, childName(0), childId(0));
       await page.getByTestId('sidebar-tab-properties').click();
-      await expect(page.getByTestId('end-here')).toBeDisabled();
-      await expect(page.getByTestId('end-here')).toHaveAccessibleDescription(CONTEXT_MENU_ITEM_MESSAGES.disabledEndHereAtLaterAnchor);
-    } finally {
-      await app.close();
-    }
+      await page.getByTestId('end-here').click();
+      await expect(page.getByTestId('end-here-impact')).toHaveCount(0);
+      await selectRow(page, childName(1), childId(1));
+      await page.getByTestId('sidebar-tab-properties').click();
+      await page.getByTestId('end-here').click();
+      await expect(page.getByTestId('end-here-impact-cascaded')).toContainText(FED);
+      await expect(page.getByTestId('end-here-impact-cascaded')).toContainText('記録も同時に削除されます');
+      await page.getByTestId('end-here-impact-confirm').click();
+      await expect(page.getByTestId('end-here-impact')).toHaveCount(0);
+      expect(await countListed(page, 1300, FED)).toBe(0);
+
+      // 取り消すと連邦は戻る。やり直すとまた無くなる。
+      await blurToLedger(page);
+      await page.keyboard.press('Control+z');
+      await expect(page.getByTestId('app-can-redo')).toHaveText('1');
+      expect(await countListed(page, 1300, FED)).toBe(1);
+      await blurToLedger(page);
+      await page.keyboard.press('Control+y');
+      await expect(page.getByTestId('app-can-redo')).toHaveText('0');
+      expect(await countListed(page, 1300, FED)).toBe(0);
+
+      await saveWithCtrlS(page);
+      await expect(page.getByTestId('pre-save-dialog')).toHaveCount(0);
+      expect(await reopenWithoutBoards(page, savePath)).toBe('loaded');
+      await enterEditMode(page);
+      expect(await countListed(page, 1300, FED)).toBe(0);
+      expect(await countListed(page, 1100, childName(0))).toBe(1);
+    });
   });
 });
 

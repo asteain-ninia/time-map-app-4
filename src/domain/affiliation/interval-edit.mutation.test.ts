@@ -350,7 +350,7 @@ describe('planEnding: 終わる年ちょうどと、後の年の数え方の境�
     expect(plan?.reappearsAt).toEqual(y(1600));
   });
 
-  it('歴史の錨が始まる年ちょうどでは終わらせられず、途切れの後の記録は残る', () => {
+  it('歴史の錨が始まる年ちょうどで終わらせると、その歴史の錨を削除し、次の歴史の錨と途切れの後の記録は残る', () => {
     const x = leafTile('x', 0, 0, 10, 10);
     const atAnchor = planEnding(
       [
@@ -364,7 +364,8 @@ describe('planEnding: 終わる年ちょうどと、後の年の数え方の境�
       y(1500),
       calendar,
     );
-    expect(atAnchor).toBeNull();
+    expect(atAnchor?.reappearsAt).toEqual(y(1600));
+    expect([atAnchor?.removedAnchor?.previous, atAnchor?.removedAnchor?.entry].map((e) => e?.start.year)).toEqual([1000, 1500]);
     const afterGap = planEnding(
       [
         hist('q', [{ year: 1000, features: [aggregate('q')] }]),
@@ -378,6 +379,7 @@ describe('planEnding: 終わる年ちょうどと、後の年の数え方の境�
       calendar,
     );
     expect(afterGap?.reappearsAt?.year).toBe(1900);
+    expect(afterGap?.removedAnchor).toBeNull();
   });
 
   it('直轄領が別の上位領域の直轄領になるだけなら戻ると言わず、元の上位領域に戻る年は言う', () => {

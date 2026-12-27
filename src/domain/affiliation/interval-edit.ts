@@ -73,7 +73,7 @@ import {
   dropDirectDomainRecordsOf,
   releaseDirectDomainWithin,
 } from './direct-domain-records';
-import { dissolvedStayIn, endHereAt } from './dissolved-direct-domain';
+import { continuesPrevious, dissolvedStayIn, endHereAt } from './dissolved-direct-domain';
 import { parentCycleByIntervalEdit } from './interval-parent-cycle';
 import { lostDirectDomainInputs, type LostDirectDomainInputs } from './direct-domain-inputs';
 import { settleLeafParentsAfterIntervalEdit } from './leaf-parent-settle';
@@ -173,11 +173,11 @@ function childrenAt(
 }
 
 /** 「ここで終了」は全期間の削除ではない。実効の期間が一つも残らない集約地物も断る（B374）。 */
-export type EndHereSurvivalRefusal = 'endNotAfterStart' | 'endHereAtLaterAnchor' | 'endHereNoSurvivingPeriod';
+export type EndHereSurvivalRefusal = 'endNotAfterStart' | 'endHereNoSurvivingPeriod';
 
 /**
- * 「この年で終了する」を断る理由。断らないなら null。`at` ちょうどから始まる歴史の錨は、終了年をその開始年にできないので
- * 断る。その年から存在し始めるなら `endNotAfterStart`、前の記録から続いているなら `endHereAtLaterAnchor`。
+ * 「この年で終了する」を断る理由。断らないなら null。`at` が途切れずに続く記録の始まりなら、終わらせる古い記録が無いので
+ * `endNotAfterStart`。前の歴史の錨から続いている歴史の錨の始まりでは断らない（{@link endHereAt} がその歴史の錨を削除する）。
  * 上位領域がどの年にも存在しなくなるだけなら断らない（所有者の裁定 2026-12-24。残った記録は
  * {@link editFeatureInterval} が片付ける）。
  */
@@ -194,9 +194,7 @@ export function endHereSurvivalRefusal(
     return null;
   }
   const position = series.entries.indexOf(resolved.entry);
-  if (compare(at, resolved.entry.start, calendar) <= 0) {
-    return position > 0 && !hasGapAfter(series.entries, position - 1, calendar) ? 'endHereAtLaterAnchor' : 'endNotAfterStart';
-  }
+  if (compare(at, resolved.entry.start, calendar) <= 0 && !continuesPrevious(series, position, calendar)) return 'endNotAfterStart';
   const cut: TimeInterval = { start: at, end: effectiveEnd(series.entries, position, calendar) };
   const self = resolved.entry.anchor.snapshot.features.find((f) => f.id === featureId);
   if (self?.kind !== FEATURE_KIND.Aggregate) return null;
@@ -1130,6 +1128,8 @@ export interface EndingPlan {
   readonly promoted: readonly FeatureId[];
   /** その年にこの地物の直轄領で、その年からふつうの最上位の地物として残るもの（`hierarchy/existence.ts` の決まり 3 の (c)）。 */
   readonly releasedDirectDomains: readonly ReleasedDirectDomain[];
+  /** 削除される、ちょうどその年から始まる歴史の錨と、終わらせる 1 つ古い歴史の錨。無いなら null。 */
+  readonly removedAnchor: { readonly entry: AnchorEntry; readonly previous: AnchorEntry } | null;
   /** より新しい年の歴史の錨で再び存在する年。無いなら null。 */
   readonly reappearsAt: TimePoint | null;
   /** 最上位になる子のうち、地物が戻る時点で元の所属へ実際に戻る件数（B395）。 */
@@ -1336,6 +1336,9 @@ export function planEnding(
   const reappears = hasLaterRecord
     ? existenceIntervals(getFinalIndex(), featureId).find((iv) => compare(iv.start, at, calendar) > 0)
     : undefined;
+  const previous = own.series.entries[own.series.entries.indexOf(r.entry) - 1];
+  const removes = compare(r.entry.start, at, calendar) === 0 && after?.series.entries.some((e) => e.anchor.id === anchorId) !== true;
+  const removedAnchor = removes && previous !== undefined ? { entry: r.entry, previous } : null;
   const childrenBefore = existingChildIntervals(getIndex(), featureId);
   const childrenThen = new Set(childrenAt(childrenBefore, at, calendar));
   const promoted = result.promoted.filter((id) => childrenThen.has(id));
@@ -1359,6 +1362,7 @@ export function planEnding(
     promoted,
     releasedDirectDomains,
     returningPromotedCount: promoted.filter((id) => returning.has(id)).length,
+    removedAnchor,
     reappearsAt: reappears === undefined ? null : reappears.start,
     cascaded: result.cascaded,
     lostDirectDomainInputs: lostDirectDomainInputs(histories, result.histories, calendar),

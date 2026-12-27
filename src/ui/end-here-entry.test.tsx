@@ -340,6 +340,35 @@ describe('B672・B675: より新しい年の歴史の錨が残ることを、終
     expect(recordYears(app)).toEqual([1000, 1200, 1400]);
   });
 
+  it('歴史の錨の始まる年ちょうどで終了すると、その歴史の錨の名前と形の変化が無くなると言い、削除する', async () => {
+    const app = await openFutureRecords('face', 'later');
+    const before = app.store.getState().domain;
+    await app.moveTo(1200);
+    await app.click('end-here');
+    expect(app.text('end-here-impact-ends')).toContain('1200年の歴史の錨は削除されます（名前の変更: エー → エー二）');
+    expect(app.text('end-here-impact-ends')).toContain(reappears(1400));
+    await app.click('end-here-impact-cancel');
+    expect(app.store.getState().domain).toBe(before);
+    await app.moveTo(1400);
+    await app.click('end-here');
+    expect(app.text('end-here-impact-ends')).toContain('1400年の歴史の錨は削除されます（形の変更）');
+    await app.click('end-here-impact-confirm');
+    expect(recordYears(app)).toEqual([1000, 1200]);
+    expect(featureByIdAt(app.store.getState().domain, timePointYear(1400), fid('a'))).toBeUndefined();
+    await app.key('z', { ctrlKey: true, code: 'KeyZ' });
+    expect(app.store.getState().domain.histories).toEqual(before.histories);
+  });
+
+  it('［この年に歴史の錨を作成］で作ったばかりの歴史の錨の年でも、確認を増やさずに終了できる', async () => {
+    const app = await openFutureRecords('face', 'none');
+    await app.click('create-anchor-here');
+    expect(recordYears(app)).toEqual([1000, 1100]);
+    await app.click('end-here');
+    expect(app.has('end-here-impact')).toBe(false);
+    expect(recordYears(app)).toEqual([1000]);
+    expect(featureByIdAt(app.store.getState().domain, timePointYear(1100), fid('a'))).toBeUndefined();
+  });
+
   it('より新しい年の歴史の錨が無ければ確認を増やさない', async () => {
     const app = await openFutureRecords('face', 'none');
     await app.click('end-here');

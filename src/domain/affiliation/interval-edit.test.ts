@@ -41,6 +41,7 @@ import {
   recordChangeFlags,
   visibleRestoredChildren,
 } from './interval-edit';
+import { endHereAt as endSeriesHere } from './dissolved-direct-domain';
 import {
   cutSeries,
   insideAny,
@@ -146,7 +147,7 @@ function endHereAt(histories: readonly FeatureHistory[], id: string, year: numbe
   const r = resolveAt(own.series, y(year), calendar);
   if (r.kind !== 'present') throw new Error('absent');
   const anchorId = r.entry.anchor.id;
-  return editFeatureInterval(histories, fid(id), (s: AnchorSeries) => setEnd(s, anchorId, y(year), calendar), calendar);
+  return editFeatureInterval(histories, fid(id), (s: AnchorSeries) => endSeriesHere(histories, s, fid(id), anchorId, y(year), calendar), calendar);
 }
 
 function endAt(histories: readonly FeatureHistory[], id: string, year: number) {
@@ -474,7 +475,7 @@ describe('手直し 3 回目 — 途切れの定義・下位領域を全て失�
     const histories = federation();
     const own = histories.find((h) => h.featureId === fid('a'))!;
     const anchorId = own.series.entries[0]!.anchor.id;
-    expect(setEnd(own.series, anchorId, y(1200), calendar).ok).toBe(false);
+    expect(endSeriesHere(histories, own.series, fid('a'), anchorId, y(1200), calendar).ok).toBe(false);
   });
 });
 
@@ -498,9 +499,16 @@ describe('手直し 4 回目 — どの年にも子が居なくなる集約地�
   const noIssues = (hs: readonly FeatureHistory[]) =>
     checkConsistency({ histories: hs } as unknown as DomainProject, calendar).inconsistencies;
 
-  it('連邦入りの歴史の錨が始まる年ちょうどでは、州を終わらせられない（終了年は開始年より新しい年だけ）', () => {
-    expect(endHereAt(federatedAt1200(), 'a', 1200).ok).toBe(false);
-    expect(planEnding(federatedAt1200(), fid('a'), y(1200), calendar)).toBeNull();
+  it('#1 Q2a: 連邦を作った年のうちに州を全部終わらせると、連邦は記録ごと無くなる（所属変更で全部外したときと同じ）', () => {
+    const r1 = endHereAt(federatedAt1200(), 'a', 1200);
+    if (!r1.ok) throw new Error('rejected');
+    expect(r1.cascaded).toEqual([]);
+    const plan = planEnding(r1.histories, fid('b'), y(1200), calendar);
+    expect(plan?.cascaded.map((c) => [String(c.featureId), c.whole])).toEqual([['F', true]]);
+    const r2 = endHereAt(r1.histories, 'b', 1200);
+    if (!r2.ok) throw new Error('rejected');
+    expect(r2.histories.some((h) => h.featureId === fid('F'))).toBe(false);
+    expect(noIssues(r2.histories)).toEqual([]);
   });
 
   it('#1 Q2b: 州の連邦入りの錨を全部消すと、連邦は記録ごと無くなる', () => {

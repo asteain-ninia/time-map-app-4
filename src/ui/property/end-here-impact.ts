@@ -264,6 +264,8 @@ export function buildEndHereImpactView(input: {
   readonly promotedNames: readonly string[];
   /** その年から最上位の地物として残る直轄領（終わる年の名前と、直轄領に戻る年）。 */
   readonly releasedDirectDomains?: readonly { readonly name: string; readonly returnsAt: TimePoint | null }[];
+  /** 終わらせる年ちょうどから始まる、削除される歴史の錨の名前と形の変化の文。無ければ省く。 */
+  readonly removedAnchorChanges?: string;
   /** より新しい年の歴史の錨で再び存在するならその時点。ずっと終わるなら省く。 */
   readonly reappearsAt?: TimePoint;
   readonly returningPromotedCount?: number;
@@ -297,6 +299,7 @@ export function buildEndHereImpactView(input: {
         heading: PROPERTY_STRINGS.endHereImpactHeadingEnds,
         lines: [
           PROPERTY_STRINGS.endHereImpactLineEnds(yearLabel),
+          ...(input.removedAnchorChanges === undefined ? [] : [PROPERTY_STRINGS.endHereImpactAnchorRemoved(yearLabel, input.removedAnchorChanges)]),
           ...(reappearsLabel === undefined ? [] : [PROPERTY_STRINGS.endHereImpactReappears(reappearsLabel)]),
         ],
       },

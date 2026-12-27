@@ -52,7 +52,7 @@ export function buildSetEndIntent(
 
 /**
  * 「この年で終了する」の intent。`anchorId` はその年に効いている錨で、その終わりを `at` にする（終了年の欄で保存する
- * のと同じ記録になる。より新しい年の錨は残る）。
+ * のと同じ記録になる。`at` がその錨の始まりちょうどなら、その錨を削除して 1 つ古い錨を終わらせる。より新しい年の錨は残る）。
  */
 export function buildEndHereIntent(
   featureId: FeatureId,
@@ -65,7 +65,6 @@ export function buildEndHereIntent(
 /** 「この年で終了する」を断る理由を、ボタンとメニューで言う無効の理由に写す。 */
 export const END_HERE_DISABLE_REASON = {
   endNotAfterStart: DISABLE_REASON.EndHereAtRunStart,
-  endHereAtLaterAnchor: DISABLE_REASON.EndHereAtLaterAnchor,
   endHereNoSurvivingPeriod: DISABLE_REASON.EndHereNoSurvivingPeriod,
 } as const satisfies Readonly<Record<EndHereSurvivalRefusal, string>>;
 
