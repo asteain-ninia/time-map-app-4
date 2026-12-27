@@ -89,14 +89,24 @@ export function createVertexReuseCheck(
   snapMarks?: readonly SnapMark[],
 ): (vertex: Vertex) => boolean {
   let laterIds: Set<VertexId> | null = null;
+  /** 戻った年からの記録（{@link snapReturns}）が持つ、番号ごとの座標。 */
+  const returnedTo = new Map<VertexId, WorldCoordinate[]>();
   const collect = (): Set<VertexId> => {
     const out = new Set<VertexId>();
+    const returns = snapReturns(snapMarks ?? [], anchorTime, calendar);
+    const returned = (id: VertexId, start: TimePoint): boolean => {
+      const back = returns.get(id);
+      return back !== undefined && compareTime(start, back, calendar) >= 0;
+    };
     for (const { series } of histories) {
       for (const entry of series.entries) {
         if (compareTime(entry.start, anchorTime, calendar) <= 0) continue;
-        for (const id of entry.anchor.snapshot.vertices.byId.keys()) out.add(id);
+        for (const { id, coordinate } of entry.anchor.snapshot.vertices.byId.values()) {
+          if (returned(id, entry.start)) returnedTo.set(id, [...(returnedTo.get(id) ?? []), coordinate]);
+          else out.add(id);
+        }
         for (const f of entry.anchor.snapshot.features) {
-          for (const id of referencedVertexIds(f)) out.add(id);
+          for (const id of referencedVertexIds(f)) if (!returned(id, entry.start)) out.add(id);
         }
       }
     }
@@ -129,8 +139,27 @@ export function createVertexReuseCheck(
   };
   return (vertex) => {
     laterIds ??= collect();
-    return !laterIds.has(vertex.id);
+    return !laterIds.has(vertex.id)
+      && (returnedTo.get(vertex.id) ?? []).every((c) => quantizedEqual(c, vertex.coordinate));
   };
+}
+
+/**
+ * `anchorTime` より後ろで別の頂点へ吸着し、その後の年に元の頂点へ戻る角（国が終わっている間に吸着した直轄領の角。
+ * {@link SnapMark.undoesSnap}）の、元の番号 → 戻る年。戻った年からの記録が元の番号を引いていても、新しい片はその番号を
+ * 使い回す（戻った先が片の角と同じ座標のときだけ）。使い回さないと、新しい片の角だけが吸着に付いて行かず、元の地物との間に
+ * 細い土地が残る。
+ */
+function snapReturns(marks: readonly SnapMark[], anchorTime: TimePoint, calendar: Calendar): ReadonlyMap<VertexId, TimePoint> {
+  const later = marks.filter((m) => compareTime(m.at, anchorTime, calendar) > 0);
+  const out = new Map<VertexId, TimePoint>();
+  for (const back of later) {
+    if (!back.undoesSnap || out.has(back.to)) continue;
+    const left = later.some((m) =>
+      m.from === back.to && m.trackedBefore === undefined && !m.undoesSnap && compareTime(m.at, back.at, calendar) < 0);
+    if (left) out.set(back.to, back.at);
+  }
+  return out;
 }
 
 /**

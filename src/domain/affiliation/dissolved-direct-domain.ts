@@ -9,13 +9,14 @@
 // 直した後の記録は印の無いふつうの地物なので、止まる年は、その年の記録の印からは引かない。同じ地物をもう一度直すときも、
 // 1 回目と同じ年で止める（`dissolvedStayIn`）。
 //
-// 直轄領を選ばない確定（隣の頂点を動かす・重なりの解決で削る・上位領域の編集）は、ここを通らず、記録を直轄領のまま残す。
+// 直轄領を選ばない確定（隣の頂点を動かす・重なりの解決で削る・上位領域の編集）は、記録を直轄領のまま残す。ただし、直した地物が
+// 直轄領の戻る年まで続かない（分割でできた片など）なら、直轄領と共有する角の動きは、戻る年の手前で止める（`cornerStayAt`）。
 // 純粋。
 
-import { createAnchorEntry, effectiveEnd, hasGapAfter, normalizeSeries, setEnd, withUniqueAnchorId, type AnchorEntry, type AnchorSeries, type SeriesResult } from '../anchor-series';
+import { createAnchorEntry, effectiveEnd, hasGapAfter, normalizeSeries, resolveAt, setEnd, withUniqueAnchorId, type AnchorEntry, type AnchorSeries, type SeriesResult } from '../anchor-series';
 import { applyCarryForward, carriedAttributesOf, changedCarriedAttributes } from '../editing/carry-forward';
-import { isDirectDomainLeaf, type LeafFeature } from '../feature';
-import { directDomainReading, dissolvedIntervalsOf, existenceIndexOf, type ExistenceIndex } from '../hierarchy/existence';
+import { isDirectDomainLeaf, referencedVertexIds, type LeafFeature } from '../feature';
+import { directDomainReading, dissolvedIntervalsOf, existenceIndexOf, existenceIntervals, type ExistenceIndex } from '../hierarchy/existence';
 import type { AnchorId, FeatureId, VertexId } from '../ids';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { appendSnapMarks, nameAfterMark, sameSnapMark, snapMarkApplies, type SnapMark, type TrackedName } from '../snap-mark';
@@ -68,6 +69,47 @@ export function dissolvedStayIn(index: ExistenceIndex, id: FeatureId, at: TimePo
 }
 
 /**
+ * 地物 `ids` の角 `corners` を `at` に動かす・消すとき、`ids` が直轄領でなくても、直した中身を止める年。
+ *
+ * `at` に上位領域が解散している直轄領が後の年にまた存在し、その年の記録が `corners` のどれかを引いていて、`ids` のどれも
+ * その年より先へ続かないとき。分割でできた片が当てはまる（元の直轄領が分割の前の形で戻る年に終わる）。止めないと、`ids` の居ない年の
+ * 直轄領の角だけが動く。1 つでもその年より先へ続くなら止めない: その角は動いたままなので、直轄領だけを元へ戻すと、間に隙間か
+ * 重なりができる。
+ */
+export function cornerStayAt(
+  { histories, snapMarks }: Pick<DomainProject, 'histories' | 'snapMarks'>,
+  ids: readonly FeatureId[],
+  at: TimePoint,
+  corners: ReadonlySet<VertexId>,
+  calendar: Calendar,
+): { readonly stopsAt: TimePoint } | undefined {
+  if (corners.size === 0) return undefined;
+  const index = existenceIndexOf(histories, calendar);
+  const ends = ids.map((id) => existenceIntervals(index, id).find((iv) => insideAny(at, [iv], calendar))?.end ?? null);
+  if (ends.includes(null)) return undefined;
+  let stopsAt: TimePoint | undefined;
+  for (const [domainId, spans] of index.spansOf) {
+    const owners = new Set(spans.flatMap((s) => (s.directDomainOf === undefined ? [] : [s.directDomainOf])));
+    if (ids.includes(domainId) || ![...owners].some((ownerId) => insideAny(at, dissolvedIntervalsOf(index, ownerId), calendar))) continue;
+    const { attached, released } = directDomainReading(index, domainId);
+    const back = [...attached, ...released].map((iv) => iv.start).filter((start) => compare(start, at, calendar) > 0)
+      .reduce<TimePoint | undefined>((a, b) => (a !== undefined && compare(a, b, calendar) <= 0 ? a : b), undefined);
+    if (back === undefined || ends.some((end) => end !== null && compare(end, back, calendar) > 0)) continue;
+    if (stopsAt !== undefined && compare(stopsAt, back, calendar) <= 0) continue;
+    // 吸着した角は、戻る年に元の頂点へ戻る。
+    const cited = new Set([...corners, ...(snapMarks ?? []).flatMap((m) =>
+      (m.undoesSnap === true && compare(m.at, back, calendar) === 0 && corners.has(m.from) ? [m.to] : []))]);
+    const holds = histories.some(({ series }) => {
+      const now = resolveAt(series, back, calendar);
+      return now.kind === 'present' && now.entry.anchor.snapshot.features.some((f) =>
+        f.id === domainId && referencedVertexIds(f).some((v) => cited.has(v)));
+    });
+    if (holds) stopsAt = back;
+  }
+  return stopsAt === undefined ? undefined : { stopsAt };
+}
+
+/**
  * `at` の記録が、解散の年の直轄領を直してできた記録か。直した後の記録には印が無いので、次の形で見分ける: `at` の記録が印の
  * 無い記録で、そこから古いほうへ途切れずに続く印の無い記録の、最初の年に、地物 `id` の直轄領の記録が指す上位領域のどれかが
  * 解散している（直す確定は、解散の年から印の無い記録を書き始める）。
@@ -112,6 +154,7 @@ export function releaseDissolvedAt(
 /**
  * 地物 `id` を `at` の年に直す確定 `commit` を通す。`id` が `at` に解散の年の直轄領なら、記録をふつうの地物にしてから
  * 渡し（{@link releaseDissolvedAt}）、止まる年（{@link DissolvedStay}）から先の全部の記録を確定の前のままに戻す。
+ * `stay` は止まる年。形の編集は、直轄領でない地物の {@link cornerStayAt} も渡す。
  */
 export function editDissolvedAt(
   root: DomainProject,
@@ -119,8 +162,8 @@ export function editDissolvedAt(
   at: TimePoint,
   calendar: Calendar,
   commit: (root: DomainProject) => DomainProject,
+  stay: DissolvedStay | undefined = dissolvedStayAt(root.histories, id, at, calendar),
 ): DomainProject {
-  const stay = dissolvedStayAt(root.histories, id, at, calendar);
   if (stay === undefined) return commit(root);
   const released: DomainProject = { ...root, histories: releaseDissolvedAt(root.histories, [id], at, calendar) };
   const edited = commit(released);

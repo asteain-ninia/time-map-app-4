@@ -32,7 +32,7 @@ import {
 import { asVertexId, type FeatureId, type VertexId } from '../domain/ids';
 import { lazyMint } from '../domain/promotion/materialize-over-time';
 import type { VertexRemap } from '../domain/shared-vertex';
-import { dissolvedStayAt } from '../domain/affiliation/dissolved-direct-domain';
+import { dissolvedStayAt, type DissolvedStay } from '../domain/affiliation/dissolved-direct-domain';
 import { settleVacatedAggregates } from '../domain/affiliation/vacated-aggregates';
 import type { AddSnapshot } from '../domain/add/index';
 import type { SplitEditProposal } from '../domain/knife/index';
@@ -40,7 +40,7 @@ import type { DrillEditProposal } from '../domain/drill/index';
 import type { MergeProposal } from '../domain/merge/index';
 import type { FeatureSnapshot } from '../domain/editing/index';
 import { referencedVertexIds } from '../domain/feature';
-import { applyEditProposal } from '../domain/editing/apply-proposal';
+import { applyEditProposal, editStayOf } from '../domain/editing/apply-proposal';
 import { applyAddProposal } from '../domain/editing/apply-add-proposal';
 import { alignPoleCorners } from '../domain/editing/align-pole-corners';
 import { applyAnchorEdit, type AnchorEditSnapshot } from '../domain/editing/apply-anchor-edit';
@@ -509,15 +509,11 @@ interface LiveBindingOptions<Snapshot> {
    * 残り、間の土地が空く。追加・結合・所属変更は渡さない（描いた面と結果地物は止まる年より先へ続くので、削りも続ける。
    * 所属変更は形を変えない）。
    */
-  readonly stopsWhereEditedStays?: true;
+  readonly stopsWhereEditedStays?: (root: DomainRoot, proposal: EditProposal<Snapshot>) => DissolvedStay | undefined;
 }
 
-/**
- * 直した地物が上位領域が終わった後の年の直轄領（直した後も含む）なら、削りをその止まる年で止める口。そうでなければ undefined。
- * 止まる年は、確定と同じ 1 本（`dissolvedStayAt`）を、確定の前の根に当てて引く。
- */
-function stopWhereEditedStays(root: DomainRoot, featureId: FeatureId, anchorTime: TimePoint): StopOf | undefined {
-  const stopsAt = dissolvedStayAt(root.histories, featureId, anchorTime, calendar)?.stopsAt ?? null;
+/** 直した中身が `stopsAt` の年で止まるなら、削りも同じ年で止める口。止まらなければ undefined。 */
+function stopWhereEditedStays(stopsAt: TimePoint | null): StopOf | undefined {
   if (stopsAt === null) return undefined;
   return (_historyId, time) => (compareTime(time, stopsAt, calendar) < 0 ? stopsAt : null);
 }
@@ -564,27 +560,18 @@ function assembleLiveBinding<Snapshot>(
     : undefined;
   const finish = (result: ProcessResult<DomainRoot>): ProcessResult<DomainRoot> => withRefusalMessage(result, refusal);
   const stopOf = (proposal: EditProposal<Snapshot>): StopOf | undefined =>
-    options.stopsWhereEditedStays === true
-      ? stopWhereEditedStays(access.getRoot(), proposal.featureId, proposal.anchorTime)
-      : undefined;
+    stopWhereEditedStays(options.stopsWhereEditedStays?.(access.getRoot(), proposal)?.stopsAt ?? null);
+  const boundTo = (proposal: EditProposal<Snapshot>): ConsistencyPorts<DomainRoot, Snapshot> =>
+    bindPortsToProposal(access, portsFor(proposal), proposal, spatialCache, detector, stopOf(proposal));
   return {
     ports,
     startProcessWithProgress: (proposal, request) =>
-      runStepped(access, (root) => startProcessSteps(
-        root, proposal, bindPortsToProposal(access, portsFor(proposal), proposal, spatialCache, detector, stopOf(proposal)),
-      ), request, finish),
+      runStepped(access, (root) => startProcessSteps(root, proposal, boundTo(proposal)), request, finish),
     applyResolutionsWithProgressFor: (proposal) =>
       createAccumulatingApplyWithProgress(
         access, portsFor(proposal), proposal, spatialCache, detector, stopOf(proposal), forResolutionScreen,
       ),
-    startProcess: (proposal) =>
-      finish(
-        runGuarded(
-          access.getRoot(),
-          proposal,
-          bindPortsToProposal(access, portsFor(proposal), proposal, spatialCache, detector, stopOf(proposal)),
-        ),
-      ),
+    startProcess: (proposal) => finish(runGuarded(access.getRoot(), proposal, boundTo(proposal))),
   };
 }
 
@@ -864,9 +851,14 @@ const editPortsFor =
       : {}),
   });
 
+/** 直した中身が止まる年。確定が使う 1 本と同じものを、確定の前の根に当てて引く。 */
+const editStay = (root: DomainRoot, proposal: EditProposal<FeatureSnapshot>): DissolvedStay | undefined => editStayOf(root, proposal, calendar);
+const ownStay = (root: DomainRoot, proposal: Pick<EditProposal<unknown>, 'featureId' | 'anchorTime'>): DissolvedStay | undefined =>
+  dissolvedStayAt(root.histories, proposal.featureId, proposal.anchorTime, calendar);
+
 export const createLiveEditBinding: CreateLiveEditBinding = (access, label) =>
   assembleLiveBinding(access, editPorts(access, label), {
-    detection: 'all', portsFor: editPortsFor(access, label), stopsWhereEditedStays: true,
+    detection: 'all', portsFor: editPortsFor(access, label), stopsWhereEditedStays: editStay,
   });
 
 /**
@@ -876,7 +868,7 @@ export const createLiveEditBinding: CreateLiveEditBinding = (access, label) =>
  */
 export const createLiveShapeEditBinding: CreateLiveShapeEditBinding = (access, label, createRefusal = false, sharesOnBorders = true) =>
   assembleLiveBinding(access, editPorts(access, label), {
-    portsFor: editPortsFor(access, label, sharesOnBorders), stopsWhereEditedStays: true, ...(createRefusal ? { createRefusal } : {}),
+    portsFor: editPortsFor(access, label, sharesOnBorders), stopsWhereEditedStays: editStay, ...(createRefusal ? { createRefusal } : {}),
   });
 
 /**
@@ -904,7 +896,7 @@ export const createLiveAnchorEditBinding = (access: DomainRootAccess): LiveConsi
     ],
   };
   return assembleLiveBinding(access, ports, {
-    stopsWhereEditedStays: true,
+    stopsWhereEditedStays: ownStay,
     createRefusal: true,
     portsFor: (proposal) => ({
       ...ports,
@@ -1008,7 +1000,7 @@ export const createLiveKnifeBinding: CreateLiveKnifeBinding = (access) => {
     (proposal) => [proposal.snapshot.inheritorFeatureId, ...proposal.snapshot.newFeatures.map((f) => f.id)],
     (proposal) => proposal.snapshot.vertexRemap,
   );
-  return assembleLiveBinding(access, ports, { portsFor, createRefusal: true, stopsWhereEditedStays: true });
+  return assembleLiveBinding(access, ports, { portsFor, createRefusal: true, stopsWhereEditedStays: ownStay });
 };
 
 /**
@@ -1041,7 +1033,7 @@ export const createLiveDrillBinding: CreateLiveDrillBinding = (access) => {
     (proposal) => [proposal.snapshot.originalFeatureId, proposal.snapshot.newFeature.id],
     (proposal) => proposal.snapshot.vertexRemap,
   );
-  return assembleLiveBinding(access, ports, { portsFor, createRefusal: true, stopsWhereEditedStays: true });
+  return assembleLiveBinding(access, ports, { portsFor, createRefusal: true, stopsWhereEditedStays: ownStay });
 };
 
 /**

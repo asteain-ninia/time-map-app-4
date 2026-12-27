@@ -173,6 +173,8 @@ interface VertexMove {
   readonly start: TimePoint;
   readonly id: VertexId;
   readonly coordinate: WorldCoordinate;
+  /** 吸着の前の頂点へ戻る書き置き（{@link SnapMark.undoesSnap}）で `id` が変わった。 */
+  readonly undone?: true;
 }
 
 /** 頂点 1 つの、T の時点の座標（`base`。id は表の鍵）と T より後ろの変化点（年の昇順。空ではない）。 */
@@ -352,14 +354,14 @@ export function vertexTracksAfter(
     // `at` は、その頂点の id を最初に変えた書き置きの書き方（変化点の書き方は書き置きの側に合わせる）。
     const reached = new Map<
       VertexId,
-      { readonly id: VertexId; readonly name: TrackedName; readonly at?: TimePoint }
+      { readonly id: VertexId; readonly name: TrackedName; readonly at?: TimePoint; readonly undone?: true }
     >();
     // 到達した頂点を今の id で引く索引。書き置きごとに全部を回すと、大きな面の付け替え（どちらも数千件）で件数の二乗に
     // なる。
     const reachedById = new Map<VertexId, Set<VertexId>>();
     const setReached = (
       origin: VertexId,
-      state: { readonly id: VertexId; readonly name: TrackedName; readonly at?: TimePoint },
+      state: { readonly id: VertexId; readonly name: TrackedName; readonly at?: TimePoint; readonly undone?: true },
     ): void => {
       const before = reached.get(origin);
       if (before !== undefined && before.id !== state.id) reachedById.get(before.id)?.delete(origin);
@@ -390,13 +392,14 @@ export function vertexTracksAfter(
           id: mark.to,
           name: nameAfterMark(mark, reachedState.name),
           at: reachedState.at ?? mark.at,
+          ...(mark.undoesSnap || reachedState.undone ? { undone: true as const } : {}),
         });
       }
     }
     const arrived = new Set<VertexId>();
     for (const [origin, { id }] of reached) if (id !== current.get(origin)!.id) arrived.add(id);
     const bodies = citedBodiesAt(year, arrived);
-    for (const [origin, { id, name, at }] of reached) {
+    for (const [origin, { id, name, at, undone }] of reached) {
       // 行き着いた先が今と同じ id なら、同じ角を持ち続けているので年は変えず、途中の呼び名だけを足す（どちらの側の角かを読む）。
       if (id === current.get(origin)!.id) {
         const held = names.get(origin)!;
@@ -405,7 +408,7 @@ export function vertexTracksAfter(
       }
       const coordinate = bodies.get(id);
       if (coordinate === undefined) continue;
-      note(origin, { start: at ?? year, id, coordinate });
+      note(origin, { start: at ?? year, id, coordinate, ...(undone ? { undone } : {}) });
       names.set(origin, name);
     }
   }
@@ -491,11 +494,23 @@ function trackHeldPoint(
 }
 
 /**
+ * 番号 `id` が、`at` の年までに吸着の前の頂点へ戻って（{@link VertexMove.undone}）離れた吸着先か。もともと吸着先を引く角は、
+ * 戻る年からも吸着先に残るので、この番号の角は、追っている頂点の角とは限らない。
+ */
+function leftByUndo(origin: VertexId, track: VertexTrack, id: VertexId, at: TimePoint, calendar: Calendar): boolean {
+  const moves = track.moves.filter((move) => compareTime(move.start, at, calendar) <= 0);
+  const back = moves.map((move) => move.undone === true).lastIndexOf(true);
+  return back >= 0 && !moves.slice(back).some((move) => move.id === id) &&
+    (id === origin || moves.slice(0, back).some((move) => move.id === id));
+}
+
+/**
  * 錨の写しを、`at` の年の姿に揃える（{@link followVertexTracksIn} の手順 1・2 の中身）。変えるものが無ければ null。
  *
  * - (a) 付け替え前の id を引いていれば、その年の id と座標に替える。同じ輪がその年の id も引いているなら、潰れるので
  *   触らない（FR-32）。追っている頂点がその id で居たことの無い点にあるなら、その地物が自分で動かした角なので触らない
- *   （B649）。
+ *   （B649）。吸着の前の頂点へ戻る年からは、追わせる前の記録 `cites` が吸着先をもう引いていれば、その地物がもともと引く角
+ *   なので触らない（{@link leftByUndo}）。
  * - (b) その年の id を違う座標で持っていれば、その年の座標にする。
  *
  * `citedOnly` なら、地物が引いていない（体だけ残っている）頂点は触らない。
@@ -506,6 +521,8 @@ function alignSnapshotToTracks(
   at: TimePoint,
   calendar: Calendar,
   citedOnly: boolean,
+  /** 系列を追わせる前の、`at` の年の記録がその頂点を引いているか。 */
+  cites: (id: VertexId) => boolean,
 ): AnchorSnapshot | null {
   const remap = new Map<VertexId, VertexId>();
   const bodies = new Map<VertexId, Vertex>();
@@ -555,7 +572,8 @@ function alignSnapshotToTracks(
     const want = trackStateAt(origin, track, at, calendar);
     const stale = trackIdsUntil(origin, track, at, calendar).find((id) => {
       const body = id === want.id ? undefined : getVertex(snap.vertices, id);
-      return body !== undefined && trackHeldPoint(origin, track, id, body.coordinate, at, calendar);
+      return body !== undefined && trackHeldPoint(origin, track, id, body.coordinate, at, calendar) &&
+        !(leftByUndo(origin, track, id, at, calendar) && cites(id));
     });
     if (stale !== undefined && isCited(stale)) {
       // 同じ並びがその年の id も引いている（ここまでの付け替えも含む）なら、潰れるので触らない。その場合でも、下で
@@ -617,10 +635,14 @@ function followVertexTracksIn(
 ): AnchorSeries {
   if (tracks.size === 0) return series;
   let out = series;
+  const citesAt = (at: TimePoint) => (id: VertexId): boolean => {
+    const was = resolveAt(series, at, calendar);
+    return was.kind === 'present' && was.entry.anchor.snapshot.features.some((f) => referencedVertexIds(f).includes(id));
+  };
   // 1. 既にある後ろの錨を、その年の姿（id と座標）に揃える。
   const entries = series.entries.map((entry) => {
     if (compareTime(entry.start, anchorTime, calendar) <= 0) return entry;
-    const aligned = alignSnapshotToTracks(entry.anchor.snapshot, tracks, entry.start, calendar, false);
+    const aligned = alignSnapshotToTracks(entry.anchor.snapshot, tracks, entry.start, calendar, false, citesAt(entry.start));
     return aligned === null ? entry : withEntrySnapshot(entry, aligned);
   });
   if (entries.some((e, i) => e !== series.entries[i])) out = { entries };
@@ -634,13 +656,13 @@ function followVertexTracksIn(
     previous = year;
     const at = resolveAt(out, year, calendar);
     if (at.kind !== 'present') continue;
-    if (alignSnapshotToTracks(at.entry.anchor.snapshot, tracks, year, calendar, true) === null) continue;
+    if (alignSnapshotToTracks(at.entry.anchor.snapshot, tracks, year, calendar, true, citesAt(year)) === null) continue;
     out = applyPastEdit(
       out,
       year,
       (effective): Anchor => {
         const base = snapshotOrEmpty(effective);
-        const aligned = alignSnapshotToTracks(base, tracks, year, calendar, true) ?? base;
+        const aligned = alignSnapshotToTracks(base, tracks, year, calendar, true, citesAt(year)) ?? base;
         return anchorFor(aligned.features, aligned.vertices, featureId, year);
       },
       calendar,

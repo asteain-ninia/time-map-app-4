@@ -107,6 +107,23 @@ describe('createVertexReuseCheck', () => {
     expect(check(v('a3', 0, 10))).toBe(false);
   });
 
+  it('吸着した後の年に元の頂点へ戻る角は、戻った年からの記録が引いていても使い回せる（B996）', () => {
+    const [Y, D2] = [timePointYear, asVertexId('d2')];
+    const marks = [
+      { at: Y(1800), from: D2, to: asVertexId('y') },
+      { at: Y(1900), from: asVertexId('y'), to: D2, undoesSnap: true },
+    ] as const;
+    const reusable = (rows: Parameters<typeof series>[0], used = marks as Parameters<typeof createVertexReuseCheck>[3], year = 1200) =>
+      createVertexReuseCheck([{ series: series(rows) }], Y(year), CAL, used)(v('d2', 20, 10));
+    const [before, snapped, back] = [[1000, [v('d2', 20, 10)]], [1800, [v('y', 22, 12)]], [1900, [v('d2', 20, 10)]]] as const;
+    expect(reusable([before, snapped, back])).toBe(true);
+    // 吸着より前の記録が引いている・戻った後に別の座標にある・もう吸着した年を過ぎた・戻る書き置きが無い。
+    expect(reusable([before, [1750, [v('d2', 20, 10)]], snapped, back])).toBe(false);
+    expect(reusable([before, snapped, back, [2000, [v('d2', 25, 10)]]])).toBe(false);
+    expect(reusable([before, snapped, back], marks, 1850)).toBe(false);
+    expect(reusable([before, snapped, back], marks.slice(0, 1))).toBe(false);
+  });
+
   it('REUSE_ALWAYS は常に真', () => {
     expect(REUSE_ALWAYS(v('p', 1, 1))).toBe(true);
   });
