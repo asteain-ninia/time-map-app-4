@@ -38,7 +38,13 @@ export function BulkKindLabelDialog(props: BulkKindLabelDialogProps): JSX.Elemen
     props.commitScheduler === undefined ? undefined : { schedule: props.commitScheduler },
   );
 
-  const onKeyDown = useModalKeydown(dialogRef, onCancel);
+  // 確定は 1 コマ後に走る。その前に閉じたら、予約した確定は行わない。
+  const cancelledRef = useRef(false);
+  const cancel = useCallback(() => {
+    cancelledRef.current = true;
+    onCancel();
+  }, [onCancel]);
+  const onKeyDown = useModalKeydown(dialogRef, cancel);
   // 確定の処理中は確定ボタンが押せなくなり、フォーカスが外れる。
   useKeepFocusInModal(dialogRef);
   useEffect(() => {
@@ -46,7 +52,9 @@ export function BulkKindLabelDialog(props: BulkKindLabelDialogProps): JSX.Elemen
   }, []);
 
   const confirm = useCallback(() => {
-    deferred.run(() => onConfirm(kindLabel.trim()));
+    deferred.run(() => {
+      if (!cancelledRef.current) onConfirm(kindLabel.trim());
+    });
   }, [deferred, onConfirm, kindLabel]);
 
   return (
@@ -93,7 +101,7 @@ export function BulkKindLabelDialog(props: BulkKindLabelDialogProps): JSX.Elemen
           </p>
         )}
         <div className="impact-confirm-dialog__footer">
-          <button type="button" data-testid="bulk-kind-cancel" onClick={() => onCancel()}>
+          <button type="button" data-testid="bulk-kind-cancel" onClick={cancel}>
             {PROPERTY_STRINGS.bulkKindCancel}
           </button>
           <button
