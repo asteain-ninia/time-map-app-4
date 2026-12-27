@@ -4,11 +4,9 @@ import {
   IPC_CHANNEL,
   type AppPrefs,
   type AppPrefsWriteResult,
-  type AutoSaveConfig,
   type BackupCount,
   type BackupListing,
   type BackupListRequest,
-  type ConfigureAutoSaveResponse,
   type DiagnosticLogRecord,
   type LoadResponse,
   type SaveRequest,
@@ -26,7 +24,7 @@ import {
 //
 // `contextIsolation: true` と `sandbox: true` の環境で動作する。
 // ブリッジを越えて公開するのは、型付きの `TimeMapApi` だけである。
-// 保存・別名で保存・読み込み・ドラッグ＆ドロップによる読み込み・自動保存設定の最小限のラッパーを
+// 保存・別名で保存・読み込み・ドラッグ＆ドロップによる読み込みなどの最小限のラッパーを
 // 提供する。レンダラーはチャネル文字列や生の `fs` ハンドルを参照できず、ファイル I/O にはこれらの型
 // 付き呼び出しだけを経由する（FR-02 サンドボックス、受け入れ基準 6）。
 //
@@ -64,8 +62,6 @@ export function buildApi(): TimeMapApi {
     // レンダラーが受け取るのはバイト列だけである。キャンセルまたは読み込み失敗時は `null` が返る。
     openImage: (): Promise<Uint8Array | null> =>
       ipcRenderer.invoke(IPC_CHANNEL.OpenImage) as Promise<Uint8Array | null>,
-    configureAutoSave: (config: AutoSaveConfig): Promise<ConfigureAutoSaveResponse> =>
-      ipcRenderer.invoke(IPC_CHANNEL.ConfigureAutoSave, config) as Promise<ConfigureAutoSaveResponse>,
     // メインプロセスからレンダラーへの一方向イベント購読。
     // `ipcRenderer.on` をラップし、レンダラーに生の `IpcRendererEvent` やチャネル文字列を
     // 触れさせない（コールバックは引数なしで呼ぶ）。返す `Unsubscribe` は `removeAllListeners`

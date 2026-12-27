@@ -41,7 +41,6 @@ import {
   type BackupEntry,
   type BackupListing,
   type CloseResponseAck,
-  type ConfigureAutoSaveResponse,
   type DiagnosticLogRecord,
   type FailedFile,
   type IpcChannel,
@@ -493,9 +492,13 @@ export async function handleLoad(deps: IpcDeps, senderId?: number): Promise<Load
 /** ドラッグ＆ドロップされた絶対パスのファイルを読み込み、検証する（FR-105）。 */
 export async function handleLoadDropped(
   deps: IpcDeps,
-  droppedPath: string,
+  droppedPath: unknown,
   senderId?: number,
 ): Promise<LoadResponse> {
+  // レンダラーからの値は信用せず型から確認する（B927）。
+  if (typeof droppedPath !== 'string' || droppedPath === '') {
+    return { ok: false, reason: 'read-failed', message: READ_FAILED_MSG };
+  }
   return readAndParse(deps, droppedPath, senderId);
 }
 
@@ -869,15 +872,6 @@ export async function restoreAutoSaveConfig(deps: IpcDeps): Promise<void> {
   deps.applyAutoSaveConfig(autoSaveConfigOf(prefs));
 }
 
-/** 自動保存の設定（間隔と世代数）をスケジューラーに適用する（FR-108）。 */
-export function handleConfigureAutoSave(
-  deps: IpcDeps,
-  config: AutoSaveConfig,
-): ConfigureAutoSaveResponse {
-  deps.applyAutoSaveConfig(config);
-  return { ok: true };
-}
-
 /**
  * 診断ログを 1 件、ローカルの JSONL ファイルに追記する（FR-117 / FR-02）。
  * 追記はベストエフォートで行い、失敗してもここで例外を無視して IPC 呼び出しを拒否しない。
@@ -926,8 +920,8 @@ export async function handleWriteAppPrefs(
   }
   if (!result.ok) return prefsWriteFailed(deps, result.prefs, result.error);
   // 増分 8D: 自動保存の間隔と世代数は、書き込みと同時に適用する（設定の［適用］）。
-  // 適用経路はここだけにする。レンダラーが別途 `configureAutoSave` を呼ぶ構成にすると、
-  // 保存した値と適用中の値の経路が 2 つに分かれるためである。
+  // 適用経路はここだけにする。レンダラーが値を直接渡せる口を別に作ると、保存した値と適用中の値が
+  // 食い違い、範囲の検査も通らない（世代数 0 で、次の保存がバックアップを全部消す。B927）。
   // 修正として、書き込みが成功し、かつ自動保存の 2 項目を更新した場合に限り適用する。
   // 初回ガイドの「今後表示しない」の変更で自動保存のタイマーを再設定しないようにするためである。
   if (touchesAutoSave(patch)) {
@@ -994,7 +988,7 @@ export function registerIpcHandlers(deps: IpcDeps): void {
   // 検証できるようにするためである。
   deps.registrar(IPC_CHANNEL.Load, ((event: IpcSenderEvent) =>
     trusted(event) ? handleLoad(deps, event.sender.id) : REFUSED) as (...args: never[]) => unknown);
-  deps.registrar(IPC_CHANNEL.LoadDropped, ((event: IpcSenderEvent, p: string) =>
+  deps.registrar(IPC_CHANNEL.LoadDropped, ((event: IpcSenderEvent, p: unknown) =>
     trusted(event) ? handleLoadDropped(deps, p, event.sender.id) : REFUSED) as (...args: never[]) => unknown);
   // UC1 round-2 の保存先遅延昇格: レンダラーが一時保持された読み込み先を確定する。
   // `event.sender.id` は所見3 と同じ方針で要求元の検証に使う。
@@ -1004,10 +998,6 @@ export function registerIpcHandlers(deps: IpcDeps): void {
       : false) as (...args: never[]) => unknown);
   deps.registrar(IPC_CHANNEL.OpenImage, ((event: IpcSenderEvent) =>
     trusted(event) ? handleOpenImage(deps) : null) as (...args: never[]) => unknown);
-  deps.registrar(IPC_CHANNEL.ConfigureAutoSave, ((event: IpcSenderEvent, c: AutoSaveConfig) =>
-    trusted(event)
-      ? handleConfigureAutoSave(deps, c)
-      : { ok: true }) as (...args: never[]) => unknown);
   deps.registrar(IPC_CHANNEL.AppendLog, ((event: IpcSenderEvent, record: DiagnosticLogRecord) =>
     trusted(event) ? handleAppendLog(deps, record) : undefined) as (...args: never[]) => unknown);
   deps.registrar(IPC_CHANNEL.ReadAppPrefs, ((event: IpcSenderEvent) =>

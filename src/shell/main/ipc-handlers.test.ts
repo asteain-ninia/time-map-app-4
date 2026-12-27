@@ -15,7 +15,6 @@ import {
   IPC_CHANNEL,
   MAIN_TO_RENDERER_CHANNELS,
   type AppPrefs,
-  type AutoSaveConfig,
   type BackupEntry,
   type DiagnosticLogRecord,
   type IpcChannel,
@@ -24,7 +23,6 @@ import {
 import {
   handleAppendLog,
   handleCommitLoadedPath,
-  handleConfigureAutoSave,
   handleLoad,
   handleLoadDropped,
   handleOpenImage,
@@ -567,6 +565,14 @@ describe('handlers take shared args and return shared return types (受け入れ
     expect(deps.dialog.showOpenDialog).not.toHaveBeenCalled();
   });
 
+  it.each([undefined, null, 5, {}, ''])('LoadDropped は、文字列のパスでない値 %j を読まずに断る（B927）', async (value) => {
+    const { deps } = makeDeps();
+    const res = await handleLoadDropped(deps, value);
+    expect(res).toMatchObject({ ok: false, reason: 'read-failed' });
+    expect(deps.readFile.statSize).not.toHaveBeenCalled();
+    expect(deps.readFile.readFile).not.toHaveBeenCalled();
+  });
+
   it('Load returns read-failed (not a throw) when the file cannot be read', async () => {
     const { deps } = makeDeps({
       readFile: { readFile: vi.fn(async () => { throw new Error('ENOENT'); }), statSize: vi.fn(async () => 1024) },
@@ -682,15 +688,6 @@ describe('handlers take shared args and return shared return types (受け入れ
 
     await expect(handleOpenImage(deps)).resolves.toBeNull();
     expect(deps.readFile.readFile).not.toHaveBeenCalled();
-  });
-
-  it('ConfigureAutoSave forwards the settings-derived config (FR-108)', () => {
-    const apply = vi.fn();
-    const { deps } = makeDeps({ applyAutoSaveConfig: apply });
-    const config: AutoSaveConfig = { intervalMs: 60_000, maxGenerations: 10 };
-    const res = handleConfigureAutoSave(deps, config);
-    expect(res).toEqual({ ok: true });
-    expect(apply).toHaveBeenCalledWith(config);
   });
 
   it('AppendLog forwards the record to the diagnostic-log adapter (FR-117)', async () => {

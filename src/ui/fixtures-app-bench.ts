@@ -85,7 +85,6 @@ export function installBenchApi(): AppBenchApi {
       saveAs: async (): Promise<SaveResponse> => ({ ok: true, path: '/tmp/bench.gimoza' }),
       load: () => bench.next(),
       loadDropped: () => bench.next(),
-      configureAutoSave: async () => ({ ok: true as const }),
       onAutoSaveTick: () => () => {},
       readAppPrefs: async () => ({ ...DEFAULT_APP_PREFS, showFirstRunGuide: false }),
       writeAppPrefs: async () => ({ ok: true as const, prefs: DEFAULT_APP_PREFS }),
