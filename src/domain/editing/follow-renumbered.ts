@@ -143,8 +143,8 @@ function renumberedOver(
       id: v,
       list: ((v === id ? kept : placements).get(v) ?? []).filter((p) => p.faces.length > 0 && here(p)),
     }));
-    if (!holders.some((x) => x.id !== id && x.list.length > 0)) continue;
     const apart = new Set(holders.filter((x) => x.id !== id && x.list.some((p) => covers(p, at))).map((x) => x.id));
+    if (holders.every((x) => x.id === id || x.list.length === 0 || apart.has(x.id))) continue;
     const steps: Renumbered[] = [];
     let now = own;
     const times = sortUniqueTimes([since, ...holders.flatMap(({ list }) => list.flatMap((p) => [p.start, ...(p.end === null ? [] : [p.end])]))], calendar);
