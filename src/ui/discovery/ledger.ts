@@ -81,6 +81,8 @@ export interface LedgerRow {
    * 「絞り込みの結果」を相手にする操作（件数・表示中の全部に印を付ける）には数えない。
    */
   readonly keptForSelection: boolean;
+  /** 行自身が絞り込み条件に一致するか。先祖として残る行と区別する（B1035）。 */
+  readonly matchesFilter: boolean;
 }
 
 /** 行の高さは 28px 固定・折り返しなし（設計書 §C.5 / §F.3）。 */
@@ -358,7 +360,7 @@ export function buildLedgerRows(input: LedgerBuildInput): LedgerBuildResult {
       const f = byId.get(id);
       if (f === undefined || !keep.has(id)) continue;
       rows.push(
-        toRow(f, 0, forest, qualifiers, false, keptForSelection.has(id)),
+        toRow(f, 0, forest, qualifiers, false, keptForSelection.has(id), matched.has(id)),
       );
     }
     return { rows, totalCount, matchCount: matched.size, autoExpanded };
@@ -387,7 +389,7 @@ export function buildLedgerRows(input: LedgerBuildInput): LedgerBuildResult {
     );
     const open = children.length > 0 && isExpanded(id);
     rows.push(
-      toRow(f, indent, forest, qualifiers, open, keptForSelection.has(id)),
+      toRow(f, indent, forest, qualifiers, open, keptForSelection.has(id), matched.has(id)),
     );
     if (!open) return;
     for (const child of children) walkDown(child, indent + 1, true);
@@ -422,6 +424,7 @@ function toRow(
   qualifiers: ReadonlyMap<FeatureId, string>,
   expanded: boolean,
   keptForSelection: boolean,
+  matchesFilter: boolean,
 ): LedgerRow {
   const children = forest.childrenOf.get(f.id) ?? [];
   return {
@@ -438,6 +441,7 @@ function toRow(
     hasChildren: children.length > 0,
     expanded,
     keptForSelection,
+    matchesFilter,
   };
 }
 

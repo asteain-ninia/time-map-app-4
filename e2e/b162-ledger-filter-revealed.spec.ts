@@ -107,3 +107,25 @@ test('一覧で選んだあと絞り込みを変えても、見せるために�
     await app.close();
   }
 });
+
+test('B1035: 選んだ親は下位領域だけが絞り込みに当たっても「外」の印を出す', async () => {
+  const { app, page } = await launchApp();
+  try {
+    await loadSyntheticNested(page, CHILD_COUNT, [1000, 1200]);
+    await enterEditMode(page);
+    await jumpToYear(page, 1000);
+    await page.getByTestId('sidebar-tab-list').click();
+    await page.getByTestId(`feature-list-item-${SYNTHETIC_NEST_PARENT_ID}`).click();
+    const filter = page.getByTestId('unified-list-filter');
+    await filter.fill(syntheticNestChildName(0));
+    await expectRowsToSettleOn(page, [SYNTHETIC_NEST_PARENT_ID, childId(0)]);
+    await expect(page.getByTestId(`ledger-outside-filter-${SYNTHETIC_NEST_PARENT_ID}`)).toBeVisible();
+    await expect(page.getByTestId('unified-list-selection-outside-filter')).toBeVisible();
+    await expect(page.getByTestId('app-active-feature')).toHaveText(SYNTHETIC_NEST_PARENT_ID);
+    await page.getByTestId(`feature-list-item-${childId(0)}`).click();
+    await expect(page.getByTestId(`ledger-outside-filter-${SYNTHETIC_NEST_PARENT_ID}`)).toHaveCount(0);
+    await expect(page.getByTestId('unified-list-selection-outside-filter')).toHaveCount(0);
+  } finally {
+    await app.close();
+  }
+});
