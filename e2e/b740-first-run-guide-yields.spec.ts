@@ -1,5 +1,5 @@
-// B740: 最初の案内を開いたまま面を描いても、右サイドバーの［保存］を押せる。名前などを入力する欄が出ている間は
-// 案内を出さず、欄が無くなればまた出す。出し入れの決まりは `src/ui/app-first-run-guide-yields-b740.test.tsx` が固定し、
+// B740: 最初の案内を開いたまま面を描いても、右サイドバーの［保存］を押せる。名前などを入力する欄が出ている間と、
+// 地物を選んでいる間は案内を出さない。出し入れの決まりは `src/ui/app-first-run-guide-yields-b740.test.tsx` が固定し、
 // ここは実際の窓で、マウスで押せることを確かめる（jsdom は部品の重なりを測れない）。
 import { expect, test } from '@playwright/test';
 
@@ -32,9 +32,12 @@ for (const size of [
       await expect(page.getByTestId('add-property-form')).toHaveCount(0);
       await expect(page.getByTestId('app-active-feature')).toHaveText(/\S/);
 
-      // 保存したら案内がまた出て、［閉じる］で閉じる。
+      // 保存すると新しい地物が選択されるので、まだ出ない。Esc で選択を外すとまた出て、もう一度の Esc で閉じる。
+      await expect(guide).toHaveCount(0);
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('app-active-feature')).toHaveText('');
       await expect(guide).toBeVisible();
-      await page.getByTestId('first-run-guide-close').click();
+      await page.keyboard.press('Escape');
       await expect(guide).toHaveCount(0);
     } finally {
       await app.close();

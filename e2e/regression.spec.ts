@@ -273,16 +273,16 @@ test.describe('回帰観点 — 構造変更後の選択維持 (教訓 5.11 / FR
       await drawFace(page, corners);
       const active = page.getByTestId('app-active-feature');
 
-      // 2. Enter 編集モード → ナイフ. Select the face by clicking its centre (live
-      //    featureAtPoint), then draw a piercing cut from OUTSIDE the face (above)
+      // 2. Enter 編集モード → ナイフ. 確定した面がそのまま対象になる。
+      //    Then draw a piercing cut from OUTSIDE the face (above)
       //    to OUTSIDE (below) through its middle — a SCREEN-pixel vertical cut.
       // **増分 5b**: 「編集モードに入ってからナイフを選ぶ」の 2 手が 1 手になった。
       await page.getByTestId('tool-edit.knife').click();
 
       const knifeLayer = page.getByTestId('knife-input-layer');
       await expect(knifeLayer).toBeVisible();
-      // Select the target face (click its centre — inside the drawn square).
-      await page.mouse.click(cx, cy);
+      // 確定した面が選択されているので、ツールを選んだ時に対象になっている（B590）。
+      await expect(page.getByTestId('knife-tool')).toHaveAttribute('data-flow', 'drawing-cut');
       // Draw the cut: two points, both OUTSIDE the face, the segment piercing it.
       // Slightly skewed x so the world coordinates are non-integer (screen-derived).
       await page.mouse.click(cx + 2, cy - pierce);

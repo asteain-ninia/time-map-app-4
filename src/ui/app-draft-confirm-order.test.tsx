@@ -137,7 +137,7 @@ const DRAWINGS: Record<string, Drawing> = {
     board: 'knife-draft-discard',
     draw: async (app) => {
       await app.click('tool-edit.knife');
-      for (const [x, y] of [[5, 10], [10, 25], [10, -5]] as const) await app.tap('knife-input-layer', x, y);
+      for (const [x, y] of [[10, 25], [10, -5]] as const) await app.tap('knife-input-layer', x, y);
     },
     redo: redoFromMenu,
     kept: (app) => { expect(app.text('knife-point-count')).toBe('2'); },

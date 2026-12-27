@@ -39,6 +39,8 @@ import {
 
   squareCorners,
   listedFeatureCount,
+
+  armToolUnselected,
 } from './helpers';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -112,11 +114,11 @@ test.describe('HB3-5/19 — ナイフの n-way 片チューザ: コーム切断�
         [11, 5],
       ];
 
-      // --- 2. Arm the knife (edit mode → knife tool). Entering edit clears selection. ---
+      // --- 2. Arm the knife (edit mode → knife tool). 選択は外しておく。 ---
       await enterEditMode(page);
       const knifeTool = page.getByTestId('tool-edit.knife');
       await expect(knifeTool).toBeEnabled();
-      await knifeTool.click();
+      await armToolUnselected(page, 'edit.knife');
       await expect(knifeTool).toHaveAttribute('aria-pressed', 'true');
 
       // --- 3. Select the face as the split target (click its body). ---

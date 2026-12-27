@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { fid } from '../../domain/deletion/fixtures';
 import { createAggregateFeature, isDirectDomainLeaf } from '../../domain/feature';
-import { projectsEqual, type DomainProject } from '../../domain/persistence/index';
+import { manifestToProject, parseManifest, PARSE_OUTCOME, projectsEqual, serialize, type DomainProject } from '../../domain/persistence/index';
 import { effectiveStateAt } from '../../domain/promotion/materialize-over-time';
 import { timePointYearMonthDay } from '../../domain/time/time-point';
 import {
@@ -38,6 +38,7 @@ import {
   type Corner,
   type Drawn,
 } from './fixtures-merge-result-series';
+import { alignOpenedProject } from '../file-ops/align-opened-project';
 import { mergeLaterNotice } from './merge-later-anchors-notice';
 import { childIdsIn } from '../../domain/hierarchy/fixtures-existence';
 
@@ -359,6 +360,44 @@ describe('続きの中で集約地物になる主体（仮決定 33）', () => {
     effectiveStateAt(root, timeOf(year), calendar)
       .features.filter((f) => isDirectDomainLeaf(f) && String(f.parentId) === parent)
       .map((f) => String(f.id));
+
+  /** その年に描かれる土地の広さ（度の 2 乗。角の並びから。穴の無い面だけの材料に使う）。 */
+  const landAt = (root: DomainProject, year: number): number => {
+    const { features, store } = effectiveStateAt(root, timeOf(year), calendar);
+    return features.flatMap((f) => (f.kind === 'leaf' ? f.shape.rings : [])).reduce((sum, ring) => {
+      const at = ring.vertexIds.map((id) => store.byId.get(id)!.coordinate);
+      return sum + Math.abs(at.reduce((a, p, i) => a + p.lon * at[(i + 1) % at.length]!.lat - at[(i + 1) % at.length]!.lon * p.lat, 0)) / 2;
+    }, 0);
+  };
+
+  it('B829: 別の国へ移り、州として戻る直轄領は、直轄領だった年だけ結果地物の直轄領にまとめる', () => {
+    const start = project(['A', 'B', 'C', 'N'].map((id, i) => hist(id, [[0, box(id, i * 10)]])));
+    const country = reparent(start, 300, ['C'], 'A');
+    const domain = directDomains(country, 300, 'A')[0]!;
+    const away = reparent(country, 500, [domain], 'N');
+    const before = reparent(away, 700, [domain], 'A');
+    const { state, command } = commitMerge(before, 100, ['A', 'B']);
+
+    expect(directDomains(state, 300, 'RES1')).toHaveLength(1);
+    expect(recordAt(state, domain, 500)?.feature.parentId).toBe(fid('N'));
+    const returned = recordAt(state, domain, 700)?.feature;
+    expect(returned?.parentId).toBe(fid('RES1'));
+    expect(returned && isDirectDomainLeaf(returned)).toBe(false);
+    expect(directDomains(state, 700, 'RES1')).toHaveLength(1);
+    expect(problems(state)).toEqual([]);
+    for (const year of [50, 100, 300, 500, 700]) expect([year, landAt(state, year)]).toEqual([year, 400]);
+    // 結合に関わらない国と州の土地は変わらない。
+    expect(outlines(state, 'C')).toEqual(outlines(before, 'C'));
+    for (const year of [0, 300, 500]) expect(recordAt(state, 'N', year)).toEqual(recordAt(before, 'N', year));
+    const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(state))) as unknown);
+    if (parsed.outcome !== PARSE_OUTCOME.Ok) throw new Error(parsed.outcome);
+    const opened = alignOpenedProject(manifestToProject(parsed.manifest), calendar);
+    expect(opened.rewritten).toBe(false);
+    expect(projectsEqual(opened.project, state)).toBe(true);
+    const undone = command.undo(state).state;
+    expect(projectsEqual(undone, before)).toBe(true);
+    expect(projectsEqual(command.redo(undone).state, state)).toBe(true);
+  });
 
   it('その年から結果地物が下位領域と直轄領を持つ集約地物になり、直轄領は主体の土地のまま、下位領域の変化で動かない', () => {
     const next = merge(withLaterParent(), 1867, ['C', 'D']);

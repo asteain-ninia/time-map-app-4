@@ -172,9 +172,8 @@ recordScenario(SAMPLE_ID, {
     // 2. 1889 年: ［✂ 分割］でダコタ準州を南北に分ける。
     await stepYear(ctx, 1, SPLIT, { label: '1889 年へ' });
     await ctx.pause(1000);
+    // 地図で選んだダコタ準州が、そのまま分割の対象になる。
     await pickTool(ctx, 'edit.knife', { label: '分割の道具' });
-    await ctx.pause(800);
-    await ctx.click(await ctx.mapPoint(IN_SOUTH), { label: '分割する面を選ぶ' });
     await expect(page.getByTestId('option-bar-target')).toContainText(DAKOTA_NAME);
     await ctx.pause(1000);
     await ctx.click(await ctx.mapPoint(CUT_WEST), { label: '分断線の 1 点目（モンタナの中）' });

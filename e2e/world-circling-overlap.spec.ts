@@ -15,6 +15,7 @@ import {
   loadProject,
   returnToViewMode,
   worldToClient,
+  armToolUnselected,
 } from './helpers';
 
 type LonLat = readonly [number, number];
@@ -86,7 +87,7 @@ test('一周の面に四角を重ねて四角を残し、2 つを結合して保
     await expectOwner(page, SQUARE_ONLY, square);
 
     await enterEditMode(page);
-    await page.getByTestId('tool-edit.merge').click();
+    await armToolUnselected(page, 'edit.merge');
     await clickAt(page, NEAR_POLE);
     await clickAt(page, SQUARE_ONLY);
     await expect(page.getByTestId('merge-target-count')).toHaveText('2');

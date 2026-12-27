@@ -103,6 +103,23 @@
   min-height: 24px;
   font-size: 13px;
 }
+/* 地図で選択した上位領域。長い名前は省略し、全文は title で読める（ボタンは縮めない）。 */
+.reparent-options-dialog__picked {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 4px 0 8px var(--choice-indent);
+  font-size: 13px;
+}
+.reparent-options-dialog__picked-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.reparent-options-dialog__picked > button {
+  flex: 0 0 auto;
+}
 .reparent-options-dialog__branch {
   display: flex;
   flex-direction: column;

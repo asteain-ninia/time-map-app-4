@@ -24,6 +24,7 @@ import type { Calendar } from '../../domain/time/calendar';
 import type { ConsistencyReport, DomainProject } from '../../domain/persistence/index';
 import type { FeatureId } from '../../domain/ids';
 import { serialize } from '../../domain/persistence/index';
+import { pruneOrphanSnapMarks } from '../../domain/persistence/prune-snap-marks';
 import {
   checkBeforeSave,
   isBlockingPreSaveProblem,
@@ -883,8 +884,9 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       // the base map is rebound in the renderer; the save path already reaches U15.
       const assets = loadedAssetsRef.current;
       return {
-        // The manifest is serialized from the current domain (U14 serialize).
-        manifest: serialize(domainToSave),
+        // The manifest is serialized from the current domain (U14 serialize). 地物が全部無くなった頂点の
+        // 書き置きは、ファイルにだけ書かない（B500。編集中の記録は、元に戻すのために持ち続ける）。
+        manifest: serialize(pruneOrphanSnapMarks(domainToSave)),
         baseMapImage: assets.baseMapImage,
       };
     };
@@ -1172,13 +1174,9 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         // shell's toast unit can replace this without touching the flow.
         if (typeof globalThis.alert === 'function') globalThis.alert(message);
       },
-      // 修復で捨てた記録の件数は、反映（状態行を消す）のあとで状態行に出す。
-      reportRepairDiscards: (count: number) => {
-        statusMessagesRef.current?.notice(REPAIR_STRINGS.discarded(count));
-      },
-      // 「そのまま残す」で読み込んだ地物の数も、反映のあとで状態行に出す（2026-10-04）。
-      reportRepairKept: (count: number, discarded: number) => {
-        statusMessagesRef.current?.notice(REPAIR_STRINGS.kept(count, discarded));
+      // 修復の結果は、反映（状態行を消す）のあとで状態行に出す。
+      reportRepairOutcome: (summary) => {
+        statusMessagesRef.current?.notice(REPAIR_STRINGS.loaded(summary));
       },
       // 開くときに下位領域の記録を移した件数（B58）。修復の知らせがあれば、その後ろへ続ける（状態行は置き換え
       // なので、別の文にすると先の知らせが消える）。

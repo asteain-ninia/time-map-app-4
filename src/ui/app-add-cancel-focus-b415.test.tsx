@@ -37,7 +37,7 @@ const kindField = () => screen.getByLabelText(PROPERTY_STRINGS.kindLabelLabel);
 
 const TOOLS = {
   面の追加: { button: 'tool-add.area', layer: 'add-input-layer', points: [[110, 5], [130, 5], [120, 25]], steps: ['add-complete'], discard: 'add-draft-discard-yes' },
-  分割: { button: 'tool-edit.knife', layer: 'knife-input-layer', points: [[5, 35], [20, 45], [20, -5]], steps: ['knife-confirm-cut', 'knife-confirm-inheritor'], discard: 'knife-draft-discard-yes' },
+  分割: { button: 'tool-edit.knife', layer: 'knife-input-layer', points: [[20, 45], [20, -5]], steps: ['knife-confirm-cut', 'knife-confirm-inheritor'], discard: 'knife-draft-discard-yes' },
   穴あけ: { button: 'tool-edit.drill', layer: 'drill-input-layer', points: [[5, 35], [10, 10], [20, 10], [15, 20]], steps: ['drill-confirm'], discard: 'drill-draft-discard-yes' },
 } as const;
 type ToolName = keyof typeof TOOLS;

@@ -31,6 +31,7 @@ import {
   railMarkPositions,
   railView,
   requestYear,
+  targetSelectedFace,
 } from './helpers';
 import { createScratchDirs } from './scratch-dirs';
 
@@ -338,7 +339,7 @@ test.describe('B112 の入口 — 新規作成で手放したとは言わない�
     await page.keyboard.press('Control+s');
     await expect(page.getByTestId(STATUS)).toContainText(FILE_STATUS_SAVED);
     await page.getByTestId(`tool-${c.tool}`).click();
-    await page.mouse.click(cx, cy);
+    await targetSelectedFace(page, c.tool, cx, cy);
     await expect(page.getByTestId(c.root)).not.toHaveAttribute('data-flow', 'selecting-target');
     const pts = c.points === 2 ? ([[-200, 0], [200, 0]] as const) : FULL;
     for (const [dx, dy] of pts) await page.mouse.click(cx + dx, cy + dy);

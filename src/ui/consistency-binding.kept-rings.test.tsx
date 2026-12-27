@@ -138,8 +138,8 @@ class Session {
     const target = this.leafAt(year)!;
     const result = executeSplit(target, store, createOpenKnifeLine([{ lon, lat: -5 }, { lon, lat: 45 }]));
     if (result === undefined) throw new Error('分けられない線');
-    const inherit = (result.pieces ?? [result.sideA, result.sideB])
-      .findIndex(({ area }) => area.flat(2).some((c) => (keep === 'east' ? c.lon > lon : c.lon < lon)));
+    // 飛び地は続く側に付くので、本土（経度 40 まで）の片で選ぶ。
+    const inherit = result.pieces!.findIndex(({ area }) => area.flat(2).some((c) => (keep === 'east' ? c.lon > lon && c.lon <= 40 : c.lon < lon)));
     return this.commit(createLiveKnifeBinding(this.access), toEditProposal(assembleSplitProposal({
       target, store: store.byId, result, choice: createInheritanceChoiceAt(inherit),
       nonInherited: { attributes: ATTRIBUTES, color: COLOR }, ids: this.shapeIds(),

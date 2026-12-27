@@ -5,12 +5,14 @@ import { createCoordinate } from '../../domain/coordinate';
 import type { LeafFeature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import {
+  arrangeIslands,
   assembleSplitProposal,
   checkSplittable,
   createClosedKnifeLine,
   createInheritanceChoiceAt,
   createOpenKnifeLine,
   executeSplit,
+  INITIAL_PLACES,
   SPLIT_CHECK_STATUS,
   toEditProposal,
 } from '../../domain/knife/index';
@@ -24,8 +26,8 @@ import { featureByIdAt, verticesAt } from '../live-lookup';
 export const lineOf = (points: readonly LonLat[], closed = false) =>
   (closed ? createClosedKnifeLine : createOpenKnifeLine)(points.map(([lon, lat]) => createCoordinate(lon, lat)));
 
-/** `target` を線で分ける確定の手続きを始める。新しい地物の番号は NEW1・NEW2…。 */
-export function beginSplit(root: DomainRoot, target: string, points: readonly LonLat[], { closed = false, inherit = 0, year = 1000 } = {}) {
+/** `target` を線で分ける確定の手続きを始める。新しい地物の番号は NEW1・NEW2…。`places` は飛び地の行き先。 */
+export function beginSplit(root: DomainRoot, target: string, points: readonly LonLat[], { closed = false, inherit = 0, year = 1000, places = INITIAL_PLACES } = {}) {
   let n = 0;
   let f = 0;
   const ids = {
@@ -41,7 +43,7 @@ export function beginSplit(root: DomainRoot, target: string, points: readonly Lo
   const proposal = assembleSplitProposal({
     target: feature,
     store: store.byId,
-    result: executeSplit(feature, store, line)!,
+    result: arrangeIslands(executeSplit(feature, store, line)!, inherit, places),
     choice: createInheritanceChoiceAt(inherit),
     nonInherited: { attributes: createBasicAttributes('新', 0, 9999), color: feature.color },
     ids,

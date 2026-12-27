@@ -42,7 +42,7 @@ function scene(n: number, selected = anchorId): JSX.Element {
             featureId, draft, reading: readIntervalDraft(featureId, draft, entry, entries, calendar),
             onDraftChange: () => undefined, onDeleteAnchor: () => undefined, onDeleteRefusal: () => undefined, textHistoryKey: '0',
           }}
-          openStartEditor={{ anchorId: selected, n }}
+          openIntervalEditor={{ anchorId: selected, field: 'start', n }}
         />
       </details>
     </details>

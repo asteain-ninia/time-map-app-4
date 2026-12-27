@@ -1,37 +1,13 @@
-// UI 層（地図）で、アクティブ地物の編集ハンドルとドラッグ中のプレビュー描画入力を生成するモジュール
+// UI 層（地図）: 選んでいる地物の編集ハンドルと、ドラッグ中のプレビューの描画要素を作る
 // （HB3-9 / HB3-4 / FR-87 / FR-88）。
 //
-// このファイルが存在する理由（描画への接続欠落の解消、HB3-9 と HB3-4）:
-// `domain/editing/handles.computeHandles` は選択地物の頂点ハンドルおよび辺の中点ハンドルを世界
-// 座標で求めるが、描画パイプラインからは一切呼ばれておらず、呼び出し側は単体テストのみだった（診断
-// HB3-9 / 教訓 5.7）。このモジュールは `(root, time, displayControl, activeFeature)` を受け取り、
-// 現在の歴上点で有効なアクティブ地物と頂点ストアを解決する。
-// この解決処理は描画および当たり判定と共有している（教訓 5.29）。
-// 続いて `computeHandles` を実行し、描画層の `buildEditHandlePrimitives` を介して画面座標で固定
-// サイズの `HandlePrimitive` に変換する（FR-17 を描画境界で適用する）。
-//
-// HB3-4（ドラッグ中プレビュー欠落 = 確定後ジャンプ）: ドラッグ中は確定済みの状態を変更しない
-// （教訓 5.22）。移動中の形状は一時的な {@link DragSession} の中にのみ存在する。
-// 以前はドラッグ全体を通してハンドル層と確定済み形状が押下位置に描画されたままで、
-// 離した瞬間に新しい位置へ急に飛んでいた。これに対し、アクティブ地物に対する有効なセッションが
-// 渡された場合は、離したときのスナップショット作成と同じドメイン層の `move` ヘルパー（移動計算の
-// 単一の真実源、教訓 5.30）を用いて一時的な頂点ストアにプレビューを適用する。
-// そしてプレビュー位置にハンドルと移動後の輪郭のプレビューを描画する。
-// これにより頂点や地物が毎フレームカーソルに追従し、離したときに位置が飛ばなくなる。
-//
-// 単一の真実源（教訓 5.29）: 地物オブジェクトと頂点ストアは `resolveDisplayFor` から取得する。
-// これは `committed-features` の描画や当たり判定が使うものと完全に同じ解決結果である。
-// そのためハンドルはレンダラーが頂点を描画する位置と同じ世界座標に配置され、
-// 描画位置と掴める位置がずれない。
-//
-// 毎フレームの処理（HB3-9 / 教訓 5.5）: 編集モードでアクティブ地物がある間、
-// 合成ルートは描画合成のたびにこのモジュールを呼び出す。
-// カメラに依存しない解決結果は `resolveDisplayFor` が参照同一性を鍵にしてキャッシュし、
-// ハンドルの世界座標はその結果から描画合成のたびに `computeHandles` で求める。
-// 画面固定サイズの投影は毎フレームレンダラー側で行うため、拡大縮小してもハンドルの大きさは一定に
-// 保たれる（FR-17）。
-//
-// 純粋関数として新しい配列を構築し、入力は変更しない。
+// - 地物と頂点の表は `resolveDisplayFor` から取る。確定済みの形の描画や当たり判定と同じ解決結果なので、
+//   描いた位置と掴める位置がずれない（教訓 5.29）。
+// - ドラッグ中も確定済みの状態は変えない（教訓 5.22）。動いている形は {@link DragSession} にだけあり、
+//   確定と同じドメイン層の `move` で一時的な頂点の表に当てて描く（教訓 5.30）。
+// - 編集モードで地物を選んでいる間は、合成のたびに呼ばれる。カメラによらない解決結果はキャッシュされ、
+//   画面で一定の大きさにする投影はレンダラーが行う（FR-17 / 教訓 5.5）。
+// - 入力は変更しない。
 
 import { computeHandles, EMPTY_HANDLES, type EditHandles } from '../../domain/editing/handles';
 import {
@@ -102,10 +78,7 @@ export interface EditPreviewStyle {
   readonly pointFill: string;
 }
 
-/**
- * 既定のプレビュー輪郭スタイル（HB3-4）。確定済み地物の塗りの上で判別しやすい明るいアクセント色の
- * 線にし、ドラッグ中にカーソルに追従する形状と下にある静止した確定済み形状を区別できるようにする。
- */
+/** 既定のプレビュー輪郭スタイル（HB3-4）。下にある確定済みの形と見分けられる、明るい色の線にする。 */
 export const DEFAULT_EDIT_PREVIEW_STYLE: EditPreviewStyle = {
   stroke: '#ff8a00',
   widthPx: 2,
@@ -114,12 +87,9 @@ export const DEFAULT_EDIT_PREVIEW_STYLE: EditPreviewStyle = {
 };
 
 /**
- * {@link DragSession} のプレビューを一時的な `store` のコピーに適用し、プレビュー用の頂点ストアを
- * 返す。入力は変更しない（教訓 5.17 / 5.22）。移動計算には、離したときのスナップショット作成と同じ
- * ドメイン層の `move` ヘルパーを使う（教訓 5.30）。頂点移動ではドラッグ中の頂点を `preview` の
- * 位置へ移し、地物移動では地物の全頂点をドラッグの移動量だけ移す（FR-88）。
- * 結果を解決できないツールや地物に対しては、中途半端なプレビューを作らず（片落とし禁止、
- * 教訓 5.18）、`store` を変更せずにそのまま返す。
+ * {@link DragSession} を `store` の写しに当てた、プレビュー用の頂点の表を返す。入力は変更しない
+ * （教訓 5.17 / 5.22）。動かす計算は、確定と同じドメイン層の `move` を使う（教訓 5.30）。
+ * 解決できないときは、中途半端な形を作らず `store` をそのまま返す（教訓 5.18）。
  */
 export function previewVertexStore(
   feature: Feature,
@@ -127,9 +97,7 @@ export function previewVertexStore(
   session: DragSession,
 ): VertexStore {
   if (session.target.tool === EDIT_TOOL.VertexMove) {
-    // FR-80: 主頂点と連動する頂点を同じ移動量でまとめてプレビューする。
-    // 確定時に使う `moveDraggedVertexSet` と同じ実装を共有することで（教訓 5.29/5.30）、
-    // 複数頂点のドラッグ時に 1 頂点だけが離れず、選択全体がカーソルに追従するようにする。
+    // 一緒に動く頂点も同じ量だけ動かす（FR-80）。確定と同じ `moveDraggedVertexSet` を使う（教訓 5.29/5.30）。
     const moved = moveDraggedVertexSet(
       session.target.vertexId,
       session.companionVertexIds,
@@ -137,11 +105,9 @@ export function previewVertexStore(
       session.preview,
     );
     if (moved === undefined) return store;
-    // 移動した頂点ごとにストアをコピーするのではなく、`setVertices` で全体を 1 回で更新する。
-    // この処理は `pointermove` のたびに、`verticesAt(root, time)` が返すその歴上点の全頂点（derle
-    // では 99,314 頂点）に対して実行される。頂点ごとに `setVertex` を繰り返すと 1 フレームあたり O
-    // (選択頂点数 × 全頂点数) のマップ要素コピーが発生し、ある程度の規模の FR-80 選択で 16.6ms の
-    // 予算を超える。FR-110 のマーカー数上限はこの後で適用されるため、ここの負荷は防げない。
+    // 頂点ごとに `setVertex` を繰り返さず、1 回でまとめて入れる。ここは `pointermove` のたびに全頂点の表
+    // （derle では 99,314 頂点）を写すので、選んだ頂点の数だけ写すと 16.6ms に収まらない。
+    // FR-110 の上限はこの後に効くので、ここの負荷は減らない。
     return setVertices(store, moved);
   }
   if (session.target.tool === EDIT_TOOL.FeatureMove) {
@@ -151,33 +117,19 @@ export function previewVertexStore(
       moveFeatureVertices(feature, store, { dLon: delta.dLon, dLat: delta.dLat }),
     );
   }
-  // EdgeAdd（FR-87）: 新しい頂点は確定時に辺の上へ実体化されるが、ドラッグ中も辺の両端の間で新しい
-  // 頂点ハンドルがカーソルに追従するよう、`session.preview` の位置でプレビューする（受け入れ基準 1
-  // / HB3-4）。予約済みの ID（`session.target.newVertexId`）をプレビュー位置で一時的なストアに
-  // 挿入し、確定済みの形状には触れない（教訓 5.22）。頂点本体だけでは不十分であり、
-  // 地物の ID リストにもその ID を差し込む必要がある。差し込みは {@link previewFeature} が担う（同
-  // 関数の不具合注記を参照）。
+  // EdgeAdd（FR-87）: 足す頂点を、予約した ID でカーソルの位置に置く（HB3-4）。地物の ID の並びへ
+  // 差し込むのは {@link previewFeature}。
   return setVertex(store, createVertex(session.target.newVertexId, session.preview));
 }
 
 /**
- * ドラッグ中に描画する地物レコードを返す。移動操作ではそのまま返し、EdgeAdd（FR-87）では予約済みの
- * `newVertexId` を押下した辺の両端の間に差し込んだ新しいレコードを返す。
- * 入力は変更しない（教訓 5.17）。
+ * ドラッグ中に描く地物を返す。移動ではそのまま、EdgeAdd（FR-87）では、予約した `newVertexId` を押した辺の
+ * 両端の間に差し込んだ写しを返す。ハンドルと輪郭は地物の ID の並びを読むので、頂点の表に足すだけでは
+ * 新しい頂点が描かれない。
  *
- * 理由（敵対レビュー MEDIUM、実バグ）: {@link previewVertexStore} はドラッグ中の EdgeAdd 頂点を一時
- * 的な VertexStore だけに追加していたが、`computeHandles` と {@link buildEditPreviewPrimitives}
- * はどちらも地物レコードの ID リストを走査する。ID リストに新頂点が含まれていなかったため、
- * 辺ハンドルのドラッグ中に新頂点のハンドルも FR-82 のドラッグ中リングも表示されず、
- * プレビュー輪郭も古い辺をなぞったままになっていた。結果としてカーソルに何も追従せず、
- * HB3-4 で解消するはずだった「確定後ジャンプ」そのものが起きており、ハンドルが描画されるという
- * 注釈も誤りだった。
- *
- * 構造への挿入は、線は離したときのスナップショット作成と同じ `addVertexToLine`、面は確定が隣のリングへ
- * 入れるときと同じ `insertSeamsIntoFeature` に委譲する（教訓 5.30、単一の構造挿入規則）。これによりプレビューの接続構造が確定後の構造と完全に
- * 一致し、ここで規則を書き直す必要がない。両端がもはや隣接していない古い辺や、
- * 該当リングを持たない末端地物、辺を持たない点情報では差し込む辺が無いため、
- * 中途半端な挿入をせず（片落とし禁止、教訓 5.18）レコードを変更せずにそのまま返す。
+ * 差し込みは、線は確定と同じ `addVertexToLine`、面は確定が隣のリングへ入れるときと同じ
+ * `insertSeamsIntoFeature` を使い、プレビューと確定の形をそろえる（教訓 5.30）。差し込む辺が無ければ、
+ * 地物をそのまま返す（教訓 5.18）。
  *
  * 末端地物の辺は、押した辺の進み方（`pressed`）も合わせて選ぶ。世界を一周する 2 点の輪は、同じ両端の
  * 辺を 2 本持つためである。
@@ -198,9 +150,7 @@ function previewFeature(
     return result !== undefined && result.kind === 'feature' ? result.feature : feature;
   }
   if (pressed === undefined) return feature;
-  // B71: 確定時は、両端を結ぶ辺を持つすべてのリングに同じ頂点が入る。
-  // 押した地物の別のリングも、共有辺を持つ隣のリングも対象である。
-  // プレビューでも同様に、両端が連続するすべてのリングに差し込む。
+  // 両端を結ぶ辺を持つすべてのリングに、同じ頂点を入れる。確定も同じである（B71）。
   const added = createVertex(newVertexId, session.preview);
   const seams = [{ vertex: added, coordinate: added.coordinate }];
   return insertSeamsIntoFeature(feature, pressed.edge, new Set([newVertexId]), seams, vertices, { areasOnly: true });
@@ -260,9 +210,7 @@ function committedFeature(resolution: DisplayResolution, id: FeatureId): Feature
   return resolution.areaFeaturesById.get(id) ?? resolution.features.find((f) => f.id === id);
 }
 
-// B71: 共有辺を持つ隣接要素の特定は、解決済み結果の同一性を鍵にしてキャッシュする。
-// ドラッグ中は解決結果が変わらないため、毎フレーム全地物のリングを走査しない。
-// `sharedVertexIdsFor` と同じ構成である。
+// ドラッグ中は解決結果が変わらないので、辺を共有する隣の地物は、解決結果ごとに 1 度だけ探す（B71）。
 const edgeAddNeighbourCache = new WeakMap<DisplayResolution, Map<string, readonly Feature[]>>();
 
 /**
@@ -297,10 +245,8 @@ function edgeAddNeighbourFeatures(
 }
 
 /**
- * プレビュー用の `store` に対して、`feature` のドラッグ中プレビュー輪郭の描画要素を構築する
- * （HB3-4）。末端地物では描画対象の各リング（領土・穴）ごとに折れ線、線情報では折れ線、
- * 点情報では点マーカーを生成する。これらは毎フレームカーソルに追従するため、
- * ドラッグ中の形状移動が見え、離したときに位置が飛ばない。純粋関数として新しい配列を返す。
+ * `feature` のドラッグ中のプレビューの輪郭を作る（HB3-4）。末端地物は領土と穴のリングごとの折れ線、
+ * 線情報は折れ線、点情報は点の印になる。
  */
 export function buildEditPreviewPrimitives(
   feature: Feature,
@@ -327,20 +273,12 @@ export function buildEditPreviewPrimitives(
 }
 
 /**
- * 地物の輪郭の折れ線を世界座標で返す。末端地物では描画対象の各リング（領土・穴）ごとに始点を末尾に
- * 繰り返して閉じた折れ線を 1 本ずつ返し、線情報では 1 本の折れ線を返す。
- * 点情報には輪郭がなく、集約地物は独自の形状を持たない（FR-35）ため空配列を返す。
+ * 地物の輪郭の折れ線を世界座標で返す。末端地物は領土と穴のリングごとに閉じた折れ線、線情報は 1 本の折れ線。
+ * 点情報と、独自の形を持たない集約地物（FR-35）は空配列。
  *
- * 単一の真実源（技術方針 R3 / 教訓 5.29）: ドラッグ中プレビューの輪郭（HB3-4）と、
- * FR-82 の頂点選択コンテキスト地物の輪郭は、どちらも同じ折れ線を使う。
- * 両者の違いは線の見た目（実線のアクセントか点線か）だけである。
- * 共通の関数にまとめることで、日付変更線の処理が片方だけ誤るのを防ぐ。
- *
- * 確定済み描画との日付変更線処理の一致（FR-07 / HB-14）: 線は U04 の `unwrapLonSequence`
- * （`committed-features.ts` が使うものと同じ関数）を通し、リングは U05 の `unwrapRingClosed`（面
- * 描画経路の `unwrapShape` → `alignMultiPolygon` が通る関数）を通す。
- * これにより ±180° をまたぐ地物も、約 358° の長い線にはならず、確定済み形状と同じ短い側を通る。
- * 緯度は範囲変換しない。
+ * ドラッグ中のプレビュー（HB3-4）と点線の輪郭（FR-82）の両方がこれを使う（技術方針 R3 / 教訓 5.29）。
+ * 日付変更線は、確定済みの描画と同じ関数で扱う。線は `unwrapLonSequence`、リングは `unwrapRingClosed` で、
+ * どちらも短い側を通る（FR-07 / HB-14）。緯度は変えない。
  */
 function outlinePolylines(
   feature: Feature,
@@ -404,11 +342,8 @@ export interface ContextOutlineStyle {
 }
 
 /**
- * 既定の FR-82 コンテキスト輪郭スタイル。シアン色の点線である。
- * 色相は頂点選択で使っているものと同系色（`DEFAULT_EDIT_HANDLE_STYLE.selectedRing.stroke`）にし、
- * 「これは選択に関係する地物」であることを一貫して表す。
- * 点線にすることで、アクティブ地物の実線ハイライト（FR-82 で別状態として定義）や、
- * オレンジ色の実線のドラッグ中プレビュー輪郭と区別する。
+ * 既定の点線の輪郭（FR-82）。色は、頂点の選択のリング（`DEFAULT_EDIT_HANDLE_STYLE.selectedRing.stroke`）と
+ * 同じ系統にする。点線なので、選んでいる地物の実線と、ドラッグ中のプレビューのオレンジの実線から見分けられる。
  */
 export const DEFAULT_CONTEXT_OUTLINE_STYLE: ContextOutlineStyle = {
   stroke: '#00e5ff',
@@ -417,14 +352,8 @@ export const DEFAULT_CONTEXT_OUTLINE_STYLE: ContextOutlineStyle = {
 };
 
 /**
- * FR-82「頂点選択コンテキスト地物は点線アウトライン」の描画要素を 1 地物ぶん構築する。
- * 末端地物では描画対象の各リング（領土・穴）ごとに点線の折れ線を、線情報では頂点列に沿った点線の
- * 折れ線を返す。点情報には点線にする輪郭がなく、選択された頂点にはすでに FR-80/82 のリングが
- * 表示されているため、別の表現を増やさないよう何も返さない。
- *
- * 形状はドラッグ中プレビューと同じ {@link outlinePolylines} から取得するため、
- * ±180° の日付変更線をまたぐ箇所を含め、点線輪郭は常に描画形状と一致し、ずれない。
- * 純粋関数として新しい配列を返し、入力は変更しない。
+ * 頂点を選んでいる地物の、点線の輪郭を作る（FR-82）。形は {@link outlinePolylines} から取る。
+ * 点情報は輪郭を持たず、選んだ頂点にはリングが付くので、何も返さない。
  */
 export function buildContextOutlinePrimitives(
   feature: Feature,
@@ -450,11 +379,7 @@ function resolveRing(
   return out;
 }
 
-/**
- * プレビュー用の開いた点列の経度を連続した値に直す。U04 の ±360° の周回数計算の単一の真実源である
- * `unwrapLonSequence`（`committed-features.ts` の `computeCommittedFeatures` が使うものと同じ
- * 関数）に委譲する。緯度は範囲変換せずそのままコピーする。純粋関数として新しい配列を返す。
- */
+/** 開いた点列の経度を連続した値に直す。確定済みの線の描画と同じ `unwrapLonSequence` を使い、緯度は変えない。 */
 function unwrapLonPoints(
   points: readonly { lon: number; lat: number }[],
 ): { lon: number; lat: number }[] {
@@ -462,12 +387,7 @@ function unwrapLonPoints(
   return points.map((p, i) => ({ lon: lons[i]!, lat: p.lat }));
 }
 
-/**
- * プレビュー用の閉じたリングの経度を、暗黙のクロージング線を含めて連続した値に直す。
- * 確定済みの面描画経路（`resolve-display-shapes.unwrapShape` → `alignMultiPolygon` →
- * `unwrapRingClosed`）と同じ U05 の `unwrapRingClosed` に委譲する。緯度はそのままコピーする。
- * 純粋関数である。
- */
+/** 閉じたリングの経度を連続した値に直す。確定済みの面の描画と同じ `unwrapRingClosed` を使い、緯度は変えない。 */
 function unwrapRingClosedPoints(
   points: readonly { lon: number; lat: number }[],
 ): { lon: number; lat: number }[] {
@@ -476,15 +396,8 @@ function unwrapRingClosedPoints(
 }
 
 /**
- * 経度を連続した値に直し済みの世界座標の点列から、画面固定の折れ線の描画要素を作る（FR-17）。
- *
- * 所有権: `points` はコピーせずそのまま保持する。呼び出し元の 2 か所はいずれも、
- * 同じフレーム内で {@link outlinePolylines} が新たに生成した配列を渡している（経度変換のヘルパーが
- * 新しい点オブジェクトを割り当てる）。そのため以前の `points.map(…)` によるコピーは不要な
- * 負荷であり、n 頂点の地物では選択輪郭を描画するたびに毎フレーム n 個の要素を持つ配列を余分に
- * 確保していた（敵対レビュー LOW、GC 負荷のみで動作に変化なし）。
- * `LinePrimitive.points` は `readonly` でレンダラーは読むだけなので保持しても安全だが、
- * 将来の呼び出し側も後から変更する配列を渡してはならない。
+ * 連続した経度に直した点列から、画面で一定の太さの折れ線を作る（FR-17）。毎フレーム通るので、`points` は
+ * 写さずに持つ。呼ぶ側は、後から変える配列を渡さない。
  */
 function linePrimitive(
   points: readonly { lon: number; lat: number }[],
@@ -495,13 +408,8 @@ function linePrimitive(
 }
 
 /**
- * ハンドル層に渡す FR-80 / FR-82 の選択情報。アクティブ地物のうち選択中の頂点と、
- * 複数頂点の同時移動（FR-80）でドラッグ中の頂点を指定する。
- * どちらも省略可能で、省略時は従来どおり通常のハンドルを描画する。
- *
- * 呼び出し側は U22 の選択状態（`selection.vertexIds` と、`transient.phase === VertexDrag` の間は
- * 同じ集合）を渡す。単一頂点のドラッグ中の状態はこのモジュールが保持する {@link DragSession} から
- * 導出するため、リングの表示対象とプレビュー位置が食い違わない（単一の真実源）。
+ * ハンドルに付ける選択の情報（FR-80 / FR-82）。省略すると、強調なしのハンドルを描く。呼び出し側は U22 の
+ * 選択状態を渡す。1 つの頂点のドラッグは {@link DragSession} から読むので、ここには入れない。
  */
 export interface HandleSelectionInput {
   /** U22 の選択集合に含まれる頂点（FR-80）。 */
@@ -509,18 +417,10 @@ export interface HandleSelectionInput {
   /** 進行中の複数頂点ドラッグで移動している頂点（FR-80 同時移動 / FR-82）。 */
   readonly draggingVertexIds?: ReadonlySet<VertexId>;
   /**
-   * FR-81 単一所有者: 選択集合が属する地物（`selection.vertexOwner`）。
+   * 選んだ頂点を持つ地物（`selection.vertexOwner`、FR-81）。リングはこの地物のハンドルにだけ付ける。
+   * 共有頂点は複数の地物が同じ ID を持つので（FR-30）、絞らないと、選んでいない隣の地物にもリングが出る。
    *
-   * 正しさのために必要な理由（敵対レビュー LOW、実バグ）: 頂点 ID は全体の VertexStore の
-   * キーであり、FR-30 の共有頂点では複数の地物が同じ ID を参照する。
-   * アクティブ地物が変わってもストアが常に頂点選択を破棄するとは限らない（`setActiveFeature` は
-   * 新しいアクティブ地物が所有者の場合に保持し、他の経路では所有者とアクティブ地物が一致しない
-   * 状態が残りうる）。そのため地物 B の共有頂点を選択してから隣接する地物 A をアクティブにすると、
-   * 選択していないはずの A の側にもシアンのリングが描かれていた。
-   * リングは所有者のハンドルだけに適用する。
-   *
-   * 省略または `null` は所有者の指定なしを意味し、渡された集合をそのまま適用する（単一地物だけを
-   * 描画する純粋な描画呼び出しや単体テストの挙動は変わらない）。
+   * 省略か `null` なら、渡された頂点の集合をそのまま使う。
    */
   readonly ownerFeatureId?: FeatureId | null;
 }
@@ -529,19 +429,12 @@ const NO_HANDLE_SELECTION: HandleSelectionInput = {};
 const NO_HIGHLIGHT: HandleHighlightInput = {};
 
 /**
- * 1 地物のハンドルに適用する FR-82 のハイライト入力を求める。
- * 呼び出し側の選択集合（この地物に属する場合のみ。FR-81 単一所有者、
- * {@link HandleSelectionInput.ownerFeatureId} を参照）と、現在のセッションがドラッグしている頂点を
- * 合わせる。
+ * 1 つの地物のハンドルに付ける強調を求める（FR-82）。この地物の選択
+ * （{@link HandleSelectionInput.ownerFeatureId}）と、いまのドラッグで動く頂点を合わせる。
  *
- * 単一頂点の編集ドラッグ（`VertexMove` と、カーソル下で生成中の `EdgeAdd` 頂点）は U22 の選択集合を
- * 経由せず、移動中の頂点は一時的な {@link DragSession} の中にのみ存在する（教訓 5.22）。
- * そのためセッションの `draggedVertexId` から読み取る。これは `beginDrag` が「この操作はどの頂点を
- * 動かすか」を定める単一の真実源であり、吸着や共有化候補でも同じフィールドを使っているため、
- * ツールごとに計算し直さない（二重実装禁止、教訓 5.29）。
- * `FeatureMove` は個別の頂点を動かさない（形状全体が移動し、プレビュー輪郭がすでに
- * 表示される）ため、このフィールドは `undefined` となり何も追加しない。
- * 追加する頂点がある場合のみ新しい集合を返す。
+ * 1 つの頂点の移動と、EdgeAdd で足す頂点は、選択に入らず {@link DragSession} にだけある（教訓 5.22）。
+ * どの頂点かは、吸着や共有化と同じ `draggedVertexId` で読む（教訓 5.29）。`FeatureMove` では undefined
+ * なので、何も足さない。
  */
 function highlightFor(
   selection: HandleSelectionInput,
@@ -561,69 +454,24 @@ function highlightFor(
       }
     : NO_HIGHLIGHT;
   if (live === null || live.draggedVertexId === undefined) return base;
-  // FR-80: この操作で動かしている頂点すべてにリングを付ける。
-  // 対象は、つかんだ頂点と連動して動く頂点であり、`movingVertexIds` から取得する。
-  // この和集合は、エッジ滑りや吸着の障害物フィルタ、および `moveDraggedVertexSet` を通じた
-  // プレビュー位置の計算元と同じである。そのため、実際に移動中でプレビュー位置に描画されている
-  // 頂点にだけオレンジ色のリングが表示される（単一真実源、教訓 5.29）。
+  // 掴んだ頂点と、一緒に動く頂点にリングを付ける（FR-80）。プレビューの位置を決めるのと同じ集合である
+  // （教訓 5.29）。
   const dragging = new Set<VertexId>(base.draggingVertexIds ?? []);
   for (const id of movingVertexIds(live)) dragging.add(id);
   return { ...base, draggingVertexIds: dragging };
 }
 
-// FR-30 の共有頂点の導出（共有頂点の視覚区別）は、FR-96 の右クリックメニューにおける「共有解除」の
-// 表示制御および FR-33 の共有解除処理と共通の単一の真実源である。
-// 見た目の印、メニューの表示条件、共有解除の対象がずれないよう、
-// `shared-vertex-derivation.sharedVertexIdsFor` に切り出している（教訓 5.29、二重実装禁止）。
-// 詳細はそのモジュールを参照すること。
-
 /**
- * 現在の歴上点におけるアクティブ地物の編集ハンドルとドラッグ中プレビューの描画要素を生成する（HB3-9
- * / HB3-4 / FR-87 / FR-88）。アクティブ地物が無い場合、または `time` 時点でアクティブ地物が
- * 存在しない場合（消滅または削除済み）は、いずれも編集不可のため空配列を返す（受け入れ基準: 非
- * 存在は描画指示に現れない、教訓 5.18）。
+ * いまの歴上点で選んでいる地物の、編集ハンドルとドラッグ中のプレビューを作る（HB3-9 / HB3-4 / FR-87 / FR-88）。
  *
- * `session` がアクティブ地物をドラッグ中のセッションである場合（HB3-4）、プレビュー用の頂点位置を
- * 使ってハンドルとプレビュー輪郭を計算する。これにより、頂点や地物が毎フレームカーソルに追従し、
- * 確定時に位置が飛ばない。移動計算には確定時のスナップショットと同じドメイン層の `move` ヘルパーを
- * 使う（単一の move 規則、教訓 5.30）。`session` が無い場合や別の地物を対象としている場合は、
- * 確定済みの位置を描画する（静的なハンドル層、HB3-9）。
- *
- * 地物と頂点ストアは、レンダラーや当たり判定と共通の `resolveDisplayFor` から取得するため、
- * ハンドルは描画された頂点と正確に一致する（教訓 5.29）。
- * 世界座標から画面座標への固定サイズ投影（FR-17）はレンダラー側で行う。
- *
- * FR-110 表示上限（`vertexMarkerCap`）: 頂点ごとの編集ハンドルは頂点数に応じて処理負荷が増える。
- * そのため、地物の頂点数が `cap` より大きい場合、または `cap === 0` の場合は、
- * 頂点ハンドル・辺ハンドル・ドラッグ中プレビュー輪郭をまとめて抑制する。
- * 先頭から N 件だけを切り出すのではなく、しきい値で全体を抑制する方式である。
- * 例外として、選択中またはドラッグ中の頂点は件数が選択サイズで抑えられるため、
- * 上限の規約により別経路で対象外となる（`domain/selection/visual.ts` を参照）。
- * 本関数は、この設定を実際に適用する箇所である。ドメイン層の分類関数 `domain/selection/visual.ts`
- * は地物側のみを判定する（B2）。`cap === undefined` の場合は無制限とする。
- * 呼び出し側は `appSettings.vertexMarkerCap` を渡す（単一の真実源は U16）。
- * 既定値の上限（2000）では通常の地物は影響を受けず、極端に大きい形状だけが抑制対象になる。
- * 地物単位の選択や移動（feature-move）は別経路であり、この上限検査の影響を受けない。
- *
- * FR-80 / FR-82 選択頂点ハイライト: `selection` で選択中および複数ドラッグ中の頂点を指定すると、
- * 対応するハンドルに外側のハイライトリングを描画する。以前はこのビルダーが選択情報を受け
- * 取っておらず、頂点を選択しても画面に変化がなかった（実機検証: 選択前後の接写が画素一致）。
- * `domain/selection/visual` に分類処理はあったが、描画側から呼ばれていなかった（教訓 5.7、
- * HB3-9 と同型の不具合）。リングは塗りとは別の描画要素として重ねるため、FR-30 の共有頂点のアンバー
- * 色が下に残る（共有と選択の両方を判別できる）。単一頂点のドラッグ中リングはここで `session` から
- * 導出するため、常にプレビュー中のハンドル位置と一致する。
- * `selection.ownerFeatureId`（FR-81）により、所有者のハンドルにだけリングを付けるため、
- * 隣接する地物で共有頂点が選択されていても、こちら側にはリングを付けない。
- *
- * FR-82 頂点選択コンテキスト地物: 頂点選択の所有者がアクティブ地物ではない場合（U22 の頂点分岐では
- * アクティブ地物へ昇格させず、アクティブ地物が無い場合は以前は一切何も描画されなかった）、
- * 所有地物には次の 2 つを描画する。1 つ目は形状を囲む「点線アウトライン」、
- * 2 つ目は頂点ハンドルである。選択された頂点にはリングを付ける。辺ハンドルは描画しない。
- * FR-87 では辺の中点をつかめるのはアクティブ地物だけと決まっているため、描画すると「描画
- * ==ヒット」に反する。アクティブ地物は頂点選択の所有者であっても点線アウトラインを描画しない（合成
- * 規則: 選択スタイル優先。FR-82 の 2 つの状態は 1 つの地物に重ねない）。
- *
- * `(root, time, activeFeature, displayControl, session, style, previewStyle, cap, filter, selection, contextOutlineStyle)` に対する純粋関数である。
+ * - `session` がその地物のドラッグなら、動かした後の位置でハンドルと輪郭を描く。それ以外は確定済みの位置で
+ *   描く。`time` に存在しない地物は描かない（教訓 5.18）。
+ * - `cap` は頂点の印の上限（FR-110、`appSettings.vertexMarkerCap`）。超えたら、先頭の N 件に絞るのではなく、
+ *   頂点と辺のハンドルとプレビューの輪郭をまとめて消す。0 は全部消し、undefined は上限なし。選んだ頂点と
+ *   動かしている頂点は消さない（`domain/selection/visual.ts`）。
+ * - `selection` の頂点には、塗りとは別のリングを重ねる（FR-80 / FR-82）。共有頂点の色（FR-30）は下に残る。
+ * - 選んだ頂点の持ち主が、選んでいる地物でないときは、持ち主の点線の輪郭と頂点ハンドルも描く（FR-82）。
+ *   選んでいる地物には点線を重ねない。
  */
 export function buildActiveFeatureHandlePrimitives(
   root: DomainProject,
@@ -639,27 +487,9 @@ export function buildActiveFeatureHandlePrimitives(
   contextOutlineStyle: ContextOutlineStyle = DEFAULT_CONTEXT_OUTLINE_STYLE,
   view?: HandleView,
 ): DrawPrimitive[] {
-  // FR-82 頂点選択コンテキスト地物: このレイヤーで描画する可能性がある 2 つ目の地物。
-  //
-  // 理由（敵対レビュー HIGH、実バグ）: U22 の `HIT_KIND.Vertex` 分岐は、頂点の所有者を意図的に
-  // `activeFeature` へ昇格させない（FR-82 では「頂点選択コンテキスト地物」をアクティブ地物とは別の
-  // 状態として定義している）。また、実行時の当たり判定はアクティブ地物に限らず、
-  // 描画されているすべての地物の頂点に対してヒットを返す。
-  // そのため、セッションの最初のクリックでいきなり頂点を選ぶと
-  // `activeFeature === null, vertexOwner = A` の状態になり、本ビルダーは即座に空配列を返していた。
-  // 結果として、ストアには選択が記録されているのに、画面上には何も表示されない不具合になっていた。
-  //
-  // そのため、頂点選択の所有者がアクティブ地物でない場合にも、その所有者の頂点ハンドルだけを
-  // 描画する。辺ハンドルは意図的に除外する。FR-87 では辺の中点をつかめるのはアクティブ
-  // 地物だけなので、ここに辺ハンドルを描画するとつかめないハンドルが表示され、
-  // 「描画==ヒット」が崩れる。頂点ハンドルにはそのような非対称性がなく、描画されているすべての
-  // 地物の頂点がつかめるため、この扱いで整合が保たれる。
-  //
-  // どの地物が対象かはここ独自では決めず、FR-82 の単一の分類関数 `classifyFeatureHighlights`
-  // （`domain/selection/visual.ts`）に問い合わせ、`Context` とマークされた地物を取得する。
-  // 以前は、分類関数がドメイン層にあるにもかかわらず一度も呼ばれておらず、このビルダーが
-  // 「オーナーが active でないなら文脈地物」を独自に再計算していた（教訓 5.7、二重実装禁止）。
-  // 現在は点線アウトライン、頂点選択コンテキスト地物のハンドル、分類結果が 1 つの判定でそろう。
+  // 頂点は、選んでいない地物のものも掴めるが、掴んでもその地物は選ばれない（U22）。持ち主の頂点ハンドルを
+  // 描かないと、頂点を選んだことが画面に出ない。辺の中点を掴めるのは選んでいる地物だけなので（FR-87）、
+  // 辺ハンドルは描かない。どの地物かは、ドメイン層の `classifyFeatureHighlights` が決める。
   const contextOwner = contextFeatureOf(activeFeature, selection);
   // 頂点は、選んでいる地物に限らず、描かれているどの地物のものもつかめる。選んでいない地物の頂点を引いている間は、
   // その地物も作成中の形で描く。描かないと、離した瞬間に初めて形が変わって見える（B869）。
@@ -709,29 +539,17 @@ export function buildActiveFeatureHandlePrimitives(
         selection,
         includeEdges: false,
         view,
-        // FR-82 本体: 頂点選択コンテキスト地物であることを示すため、形状を点線
-        // アウトラインでなぞる。アクティブ地物には付かない。`contextFeatureOf` を参照すること。
+        // 形を点線でなぞる（FR-82）。
         contextOutline: contextOutlineStyle,
       }),
     );
   }
 
-  // 描画順はフレーム単位で決める（教訓 5.14、敵対レビュー MEDIUM の実バグ）。
-  //
-  // すべての地物について、形状をなぞる線（FR-82 の点線アウトライン、HB3-4 のドラッグ中プレビュー
-  // 輪郭）を先に描画し、その後にすべてのハンドルを描画する。
-  // 地物ごとに自分の輪郭をハンドルの下に置くだけでは不十分だった。
-  // 地物単位で描画要素を追加していたため、コンテキスト所有地物 B の点線アウトラインがアクティブ地物
-  // A のハンドル群の上に重なっていた。「A がアクティブで B の頂点を選択している」状態は、
-  // FR-30 の共有頂点で A と B が接しているまさにその場面である。
-  // そのため B の輪郭が A のハンドルが乗る共有境界上を走り、幅 2px の点線が操作対象のハンドルを横
-  // 切っていた。つかめるハンドルは常にこのレイヤーの最前面に保つ必要がある（描画==ヒットの
-  // 可読性）。
+  // 全部の地物の輪郭を描いてから、全部のハンドルを描く（教訓 5.14）。地物ごとに描くと、共有する境界（FR-30）で、
+  // 隣の地物の点線が、操作するハンドルの上に重なる。
   const out: DrawPrimitive[] = [];
   for (const part of parts) out.push(...part.under);
-  // B71: 共有辺で隣接する地物の輪郭も、プレビューとして一緒に曲げて描画する。
-  // 輪郭のみを描きハンドルは出さないため、描画==ヒットを保つ。
-  // フィルタで非表示になっている隣接要素は描画しない。
+  // 辺を共有する隣の地物の輪郭も、一緒に曲げて描く（B71）。隣の辺は掴めないので、ハンドルは出さない。
   if (
     session != null &&
     session.target.tool === EDIT_TOOL.EdgeAdd &&
@@ -752,14 +570,12 @@ export function buildActiveFeatureHandlePrimitives(
 }
 
 /**
- * 「動かす」ツールで地物をドラッグしている間のプレビューだけを描画する（裁定 2026-11-01）。
- * 「動かす」ツールでは頂点ハンドルを描画しないため、{@link buildActiveFeatureHandlePrimitives} は
- * 通らない。線で輪郭をなぞるだけなので、頂点ハンドルの表示上限（FR-110）は適用しない。
- * その理由は {@link featureHandleParts} の注記と同じである。
- * ドラッグしていない場合、対象が別の地物の場合、または非表示の場合は空配列を返す。
+ * 「動かす」ツールで地物をドラッグしている間のプレビューを作る。このツールは頂点ハンドルを描かないので、
+ * {@link buildActiveFeatureHandlePrimitives} は通らない。輪郭だけなので、頂点の印の上限（FR-110）は
+ * 効かせない（理由は {@link featureHandleParts} の中）。ドラッグしていないか、対象が別の地物か、
+ * 隠れていれば空配列を返す。
  *
- * 集約地物をドラッグしている間は、配下の末端地物すべての輪郭と、移動しない頂点の印を描画する。
- * 詳細は {@link aggregateMovePreviewPrimitives} を参照すること。
+ * 集約地物では、下位の末端地物すべての輪郭と、動かない頂点の印を描く（{@link aggregateMovePreviewPrimitives}）。
  */
 export function buildFeatureMovePreviewPrimitives(
   root: DomainProject,
@@ -792,10 +608,9 @@ export function buildFeatureMovePreviewPrimitives(
 export const AGGREGATE_MOVE_FIXED_MARK = { radiusPx: 4, fill: '#d32f2f' } as const;
 
 /**
- * 集約地物のドラッグ中のプレビューを生成する。移動する頂点は移動先に、移動しない頂点は元の位置に
- * 置いた輪郭を描画するため、形状の変化がそのまま分かる。移動しない頂点には印を表示する。
- * 印の数が上限を超える場合は印を省略するが、FR-110 と同じ理由で輪郭は省略しない。
- * 頂点ストアは計画が保持する小さいものを使い、毎フレームすべての頂点をコピーしない。
+ * 集約地物のドラッグ中のプレビューを作る。動く頂点は移動先に、動かない頂点は元の位置に置いた輪郭を描く。
+ * 動かない頂点の印は、上限を超えたら省く。輪郭は省かない（FR-110）。
+ * 頂点の表は計画が持つ小さいものを使い、毎フレーム全頂点を写さない。
  */
 function aggregateMovePreviewPrimitives(
   { plan, vertices }: LiveAggregateMove,
@@ -825,15 +640,8 @@ function aggregateMovePreviewPrimitives(
 }
 
 /**
- * FR-82 の頂点選択コンテキスト地物として描画すべき地物の ID を返す。
- * 該当するものがなければ null を返す。
- *
- * 判定はドメイン層の分類関数 `classifyFeatureHighlights` に委譲し、
- * {@link FEATURE_HIGHLIGHT.Context} と分類された ID を選ぶ。
- * 対象は、空でない頂点選択を持ち、かつアクティブ地物ではない所有者である。
- * アクティブ地物は Active としてのみ扱い、その上に点線アウトラインを重ねない（合成規則: 選択
- * スタイル優先）。規則をドメイン層に置くことで、描画するアウトラインと分類結果の食い違いを防ぐ
- * （教訓 5.29）。
+ * 選んだ頂点の持ち主が、選んでいる地物でなければ、その ID を返す（FR-82）。無ければ null。判定はドメイン層の
+ * `classifyFeatureHighlights` を使い、{@link FEATURE_HIGHLIGHT.Context} の地物を取る（教訓 5.29）。
  */
 function contextFeatureOf(
   activeFeature: FeatureId | null,
@@ -859,30 +667,17 @@ interface FeatureHandleOptions {
   readonly previewStyle: EditPreviewStyle | undefined;
   readonly cap: number | undefined;
   readonly selection: HandleSelectionInput;
-  /**
-   * FR-87 の辺ハンドル（頂点追加用）。アクティブ地物にのみ表示する。
-   * 詳細は呼び出し側を参照すること。
-   */
+  /** 辺ハンドルも描くか（FR-87）。選んでいる地物だけ true。 */
   readonly includeEdges: boolean;
-  /**
-   * FR-82 点線アウトライン: 頂点選択コンテキスト地物の形状をなぞる際の描画スタイル。
-   * undefined の場合はアウトラインを描画しない。アクティブ地物の経路では未指定とし、
-   * 描画要素は従来と変わらない（教訓 5.18、未指定は名前付きの既定値として扱う）。
-   */
+  /** 形をなぞる点線（FR-82）。undefined なら描かない。 */
   readonly contextOutline?: ContextOutlineStyle;
-  /**
-   * FR-110 視野内カウント: 現在のカメラと表示領域。渡された場合に使用する。
-   * 詳細は {@link HandleView} を参照すること。
-   */
+  /** いまのカメラと表示領域（FR-110）。 */
   readonly view: HandleView | undefined;
 }
 
 /**
- * FR-110 のハンドル処理でフィルタリングに使う現在のカメラと表示領域。
- * 表示領域内の頂点だけを描画し、上限値 `cap` も表示領域内の個数に適用する。
- * コンポジションルートから合成のたびに渡される。フレーム合成と同じカメラと表示領域を使うため、
- * フィルタ後の集合と描画フレームは食い違わない。未指定の場合（既存の呼び出し側やテスト）はフィルタ
- * リングを行わず、従来通り地物の総頂点数に上限を適用する。
+ * ハンドルを絞るためのカメラと表示領域（FR-110）。表示領域の中の頂点だけを描き、上限も表示領域の中の数で見る。
+ * 地図の合成と同じ値を渡す。省略すると絞らず、上限は地物の頂点の総数で見る。
  */
 export interface HandleView {
   readonly camera: Camera;
@@ -890,20 +685,15 @@ export interface HandleView {
 }
 
 /**
- * 表示領域の周囲に設ける余白（単位: CSS px）。この範囲内のハンドルは表示対象とみなす。
- * 中心が画面に入る前から、円盤やリングが画面端に掛かるハンドルを描画するためである。
- * 半径、リング、線幅を十分に覆う値にしている。
+ * 表示領域の周りの余白（CSS px）。中心が画面の外でも、円やリングが画面に掛かるハンドルを描く。
+ * 半径・リング・線幅を十分に覆う値にする。
  */
 const HANDLE_VIEW_MARGIN_PX = 32;
 
 /**
- * {@link EditHandles} の集合を、`view` の表示領域内に見えるハンドルだけに絞り込む（FR-110 視野内
- * カウント）。世界座標上の基準点を投影したとき、いずれかの周回の複製で余白込みの表示領域内に入れば
- * 残す。FR-07 の無限横スクロールに対応するため、レンダラーのクリッピングと同じ
- * `wrapTurnsForLonSpan` を使い、日付変更線付近でフィルタ結果と描画結果を一致させる。
- * 選択中やドラッグ中でリングが付く頂点は、表示領域外でも常に残す。
- * 常に装飾する規約（`domain/selection/visual.ts`）がこのフィルタより先に決まっており、
- * 件数も選択サイズで抑えられるためである。
+ * `view` の表示領域に見えるハンドルだけに絞る（FR-110）。周回の複製（FR-07）は、レンダラーと同じ
+ * `wrapTurnsForLonSpan` で数える。選んだ頂点と動かしている頂点は、表示領域の外でも残す
+ * （`domain/selection/visual.ts`）。
  */
 function filterHandlesToView(
   handles: EditHandles,
@@ -911,7 +701,7 @@ function filterHandlesToView(
   highlight: HandleHighlightInput,
 ): EditHandles {
   const { camera, viewport } = view;
-  // 画面に映り得るすべての経度に対する周回数の候補を、頂点ごとではなく 1 回だけ計算する。
+  // 周回の候補は、頂点ごとではなく 1 回だけ計算する。
   const turns = wrapTurnsForLonSpan(-180, 180, camera, viewport);
   const maxX = viewport.widthCss + HANDLE_VIEW_MARGIN_PX;
   const maxY = viewport.heightCss + HANDLE_VIEW_MARGIN_PX;
@@ -942,26 +732,21 @@ function filterHandlesToView(
 }
 
 /**
- * 1 つの地物分の描画要素を、描画順の階層ごとに分割したもの。
- * `under` は形状をなぞる線（FR-82 の点線アウトライン、HB3-4 のドラッグ中プレビュー輪郭）、
- * `handles` はつかめるハンドルである。呼び出し側はすべての `under` を出力してからすべての `handles`
- * を出力する。地物単位の順序ではこれを表現できないため、この分割を設けている。
- * 詳細は {@link buildActiveFeatureHandlePrimitives} の描画順の注記を参照すること。
+ * 1 つの地物の描画要素を、描く順に分けたもの。呼び出し側は、全部の地物の `under` を描いてから `handles` を描く
+ * （理由は {@link buildActiveFeatureHandlePrimitives} の中）。
  */
 interface FeatureHandleParts {
-  /** 形状をなぞる線。すべての地物のハンドルより下層に描画する。 */
+  /** 形をなぞる線（FR-82 の点線と、HB3-4 のプレビュー）。 */
   readonly under: readonly DrawPrimitive[];
-  /** つかめる対象（頂点ハンドルおよび辺ハンドル）。常に最上層に描画する。 */
+  /** 掴めるもの（頂点ハンドルと辺ハンドル）。 */
   readonly handles: readonly DrawPrimitive[];
 }
 
 const NO_PARTS: FeatureHandleParts = { under: [], handles: [] };
 
 /**
- * 解決済みの表示データに含まれる 1 つの地物について、ハンドル、ドラッグ中プレビュー、
- * および FR-82 アウトラインの描画要素を生成し、{@link FeatureHandleParts} に分けて返す。
- * フィルタで非表示の場合、解決した歴上点で存在しない場合、または描画するものが無い場合は、
- * `under` と `handles` の両方を空にする（教訓 5.18、非存在でクラッシュさせない）。
+ * 1 つの地物の、ハンドル・プレビュー・点線の輪郭を作る。隠れているか、その歴上点に無ければ、どちらも空で返す
+ * （教訓 5.18）。
  */
 function featureHandleParts(
   resolution: DisplayResolution,
@@ -969,90 +754,44 @@ function featureHandleParts(
   featureId: FeatureId,
   options: FeatureHandleOptions,
 ): FeatureHandleParts {
-  // FR-113（Codex F2、多層防御）: 表示フィルタで非表示にした地物にはハンドルを描画しない。
-  // 選択状態の修復が未実行でも、描画==ヒットの不変条件により非表示の地物にハンドルは出ない。
-  // フィルタが無効な場合は常に表示扱いとなり、挙動も計算コストも変わらない。
+  // 表示フィルタで隠れた地物には描かない（FR-113）。選択の修復がまだでも、隠れた地物のハンドルは出ない。
   if (!isFeatureVisibleUnderFilter(resolution, filter, featureId)) return NO_PARTS;
   const { vertices } = resolution;
-  // `time` 時点で有効な地物の中から対象を取得する。点情報と線情報は `features` にある。
-  // 末端地物と集約地物は描画経路が既に構築した `areaFeaturesById` にも登録されているため、
-  // 再度の O(n) 走査を避けてそれを再利用する。
   const committed = committedFeature(resolution, featureId);
   if (committed === undefined) return NO_PARTS;
 
-  // HB3-4: この地物をドラッグ中の場合は、移動後の形状をプレビューする。
-  // セッションの対象がこの地物である場合のみ適用し、別の地物の古いセッションが混入するのを防ぐ
-  // （教訓 5.6）。プレビュー用の頂点ストアと地物データは、ハンドルと輪郭の両方に渡す。
-  // これにより、操作対象と形状の両方が移動に追従する。
+  // この地物のドラッグのときだけ、動かした後の形にする。別の地物の古いセッションは使わない（教訓 5.6）。
   const { session } = options;
   const live = session != null && session.target.featureId === featureId ? session : null;
-  // FR-87: EdgeAdd のドラッグでは、確保された新規 ID が ID リストに挿入されるため地物データ自体も
-  // 変化する。これを反映しないと、ハンドルにも輪郭にも新しい頂点が表示されない。
   const pressed = live === null ? undefined : pressedEdgeOf(committed, live, vertices);
   const { feature, vertices: previewStore } =
     live === null
       ? { feature: committed, vertices }
       : draggedShape(previewFeature(committed, live, vertices, pressed), vertices, live, pressed);
 
-  // `computeHandles` は集約地物（自身に形状を持たない、FR-35）に対して `EMPTY_HANDLES` を返し、
-  // 末端地物・点情報・線情報に対しては実際のハンドルを返す。
-  // いずれの場合も同じ描画ビルダーへ渡すため、集約地物は単にハンドルを描画しないだけになる。
+  // 集約地物は形を持たないので（FR-35）、`computeHandles` は空を返す。
   const all = computeHandles(feature, previewStore);
   const highlight = highlightFor(options.selection, live, featureId);
   const unfiltered: EditHandles = options.includeEdges
     ? all
     : { vertices: all.vertices, edges: [] };
-  // FR-110 視野内カウント: コンポジションルートから現在のカメラと表示領域が渡された場合、
-  // 余白込みの表示領域内にあるハンドルだけを構築し、上限値 `cap` に対してもその個数だけを数える。
-  // これにより、数万頂点を持つ巨大な地物でも、拡大して表示領域内の頂点数を上限未満にすれば
-  // 編集できるようになる。画面外の頂点にも 1 回ずつの投影と判定（1 頂点あたり数十 ns の算術
-  // 計算のみ）は発生するが、上限で抑える対象は表示数 O(visible) に比例する描画要素の構築と描画
-  // 処理である。カメラと表示領域が未指定の場合（既存の呼び出し側やテスト）は従来通り、
-  // 総頂点数に上限を適用する。
+  // 表示領域の中のハンドルだけを作り、上限もその数で見る（FR-110）。頂点が数万ある地物も、拡大すれば編集できる。
   const handles: EditHandles =
     options.view === undefined
       ? unfiltered
       : filterHandlesToView(unfiltered, options.view, highlight);
 
-  // FR-110 の表示上限（vertexMarkerCap）は性能上の検査である。
-  // 地物の頂点数が `cap` より多いときは、FR-79 形式の「全頂点ぶんのハンドル」を、
-  // 辺ハンドルとドラッグ中のプレビューの輪郭ごと一括で非表示にする。
-  // 頂点数は頂点ハンドル 1 つにつき 1 と数える。これはしきい値による切り替えであり、
-  // 先頭 N 件の切り出しではない。そのため `cap === 0` ならすべて非表示になり、
-  // `cap === undefined` なら無制限になる。
-  //
-  // 例外（敵対レビュー MEDIUM、実バグ）として、選択中とドラッグ中の頂点は残す。
-  // 上限の仕様は、FR-79 の全頂点マーカーのみを制御することと、「選択済み頂点とドラッグ中頂点は別
-  // 経路なので cap に関係なく常にスタイルされる」ことである。
-  // ここでそれらを落とすと仕様と矛盾し、巨大な地物の編集が見えなくなる。
-  // 当たり判定には上限が掛からないため頂点を掴んでドラッグできるのに、画面上の反応が一切
-  // 出なくなるためである。残す頂点の数は選択数に収まるため、性能保護という上限の目的は保たれる。
-  //
-  // FR-82 の点線アウトラインは `under` の描画要素である。
-  // 呼び出し側は、すべての地物の `under` をすべての地物のハンドルの下に描画する。
-  // これは教訓 5.14 の描画順に従い、現在はフレームごとに決まる。
-  // 詳細は {@link buildActiveFeatureHandlePrimitives} を参照。
-  //
-  // FR-113 の薄表示は、編集用の表示要素には適用しない（敵対レビュー MEDIUM への裁定）。
-  // フィルタで薄表示になった地物の本体は、`verdict.opacity` で描画される。
-  // これは `committed-features.ts` が色に焼き込む。しかし、この輪郭は、この層のハンドル、リング、
-  // 共有頂点の塗りと同様に元の濃さで描画する。FR-113 で掴める対象は不透明度ではなく
-  // `verdict.visible`（`filtered-display.isFeatureVisibleUnderFilter`）で決まるため、
-  // 薄表示の地物の頂点も通常どおり掴める。どの地物を掴んでいるかを示す唯一の印を 0.25 まで
-  // 薄くすると、`86948d7` と後述の FR-110 の上限例外で解消した「どの地物を掴んでいるのか
-  // 分からない」状態が再発する。この挙動はテストで固定されている。
-  //
-  // また、この輪郭は後述の FR-110 の上限の対象外である。上限が防ぐのは頂点数に比例する処理であり、
-  // 具体的には頂点ごとのハンドル描画要素の生成である。一方、この輪郭はリングごとに折れ線 1
-  // 本であり、確定済みの形状が同じ地物に対して毎フレーム行っている描画処理と同じ規模である。
+  // この輪郭には、次の 2 つを効かせない。
+  // - FR-113 の薄表示: 薄い地物の頂点も掴める（`isFeatureVisibleUnderFilter`）。薄くすると、どの地物を
+  //   掴んでいるのか分からなくなる。ハンドルとリングも同じである。
+  // - FR-110 の上限: リングごとに折れ線 1 本で、確定済みの形を描くのと同じ規模の処理である。
   const under: DrawPrimitive[] =
     options.contextOutline === undefined
       ? []
       : buildContextOutlinePrimitives(feature, previewStore, options.contextOutline);
 
-  // FR-110 の `cap` は「表示上限」である。`view` があるときは、視野内に入る頂点ハンドルの数に
-  // 適用する。ズームインして視野内の数が `cap` を超えなくなれば、巨大な地物も編集できる。
-  // `view` が無い従来の経路では全頂点数に適用し、挙動は変わらない。
+  // 上限を超えたら、ハンドルとプレビューの輪郭をまとめて消す（FR-110）。選んだ頂点と動かしている頂点は残す。
+  // 当たり判定に上限は無いので、消すと、掴んで動かしても画面に何も出ない。
   if (options.cap !== undefined && handles.vertices.length > options.cap) {
     const ringed = unfiltered.vertices.filter((v) =>
       isRingedVertex(v.vertexId, highlight),
@@ -1074,21 +813,14 @@ function featureHandleParts(
     (handles.vertices.length > 0 || handles.edges.length > 0);
   if (!hasHandles && live === null) return { under, handles: [] };
 
-  // ドラッグ中のプレビューの輪郭も形状をなぞる線であるため、`under` に加える。
-  // これにより、掴める対象は、この地物だけでなくフレーム内のすべての輪郭より手前に表示される。
+  // プレビューの輪郭も、ハンドルの下に描く。
   if (live !== null) {
     under.push(...buildEditPreviewPrimitives(feature, previewStore, options.previewStyle));
   }
   const out: DrawPrimitive[] = [];
   if (hasHandles) {
-    // FR-30: 共有頂点の ID 集合を渡し、2 つ以上の形状参照から参照される頂点が専用の
-    // `sharedVertexFill` で描画されるようにする。対象となるのは、この地物と隣接する地物、
-    // またはこの末端地物の 2 つのリングで共有される頂点である。
-    // この集合は同じ解決結果から導き出し、参照の同一性でキャッシュしているため、
-    // 見た目と連動移動の挙動が完全に一致する（単一真実源）。
-    //
-    // FR-80/82: 選択およびドラッグ中の強調表示は、独立したリングとして重ねる。
-    // そのため、共有頂点かつ選択中の頂点は両方の状態として判別できる。
+    // 共有頂点は専用の色で塗る（FR-30）。選択とドラッグの強調は別のリングなので、両方を見分けられる
+    // （FR-80 / FR-82）。
     out.push(
       ...buildEditHandlePrimitives(
         handles,
@@ -1102,15 +834,11 @@ function featureHandleParts(
 }
 
 /**
- * 増分 8A（V9 / 設計書 §H.5「次の一手をボタンにする」）: 現在選択している地物の頂点の印が、
- * 上限によって非表示になっていないかを判定する。非表示になっていれば、視野内で数えた頂点数と上限を
- * 返す。表示されている場合や、上限が掛からない場合、地物が無い場合、隠れている場合は null を返す。
+ * 選んでいる地物の頂点の印が上限で消えていれば、表示領域の中の頂点の数と上限を返す（設計書 §H.5）。
+ * 消えていなければ null。
  *
- * 数え方は {@link featureHandleParts} の上限判定と同じ入力、同じ順序である。
- * 表示の絞り込みで隠れていれば数えず、`computeHandles` を呼んで視野内に絞り込み、上限と比較する。
- * 選択中の頂点は視野外でも残す。「理由を出しているのに印が出ている」や「印が無いのに理由が
- * 出ない」といった食い違いは、`active-feature-handles.cap-status.test.ts` が描画結果と突き合わせて
- * 検証する（教訓 5.29）。上限の判定はドラッグで変わらないため、ドラッグ中のプレビューは参照しない。
+ * 数え方は {@link featureHandleParts} の上限の判定と同じにする。`active-feature-handles.cap-status.test.ts` が、
+ * 描いた結果と突き合わせて検査する（教訓 5.29）。上限の判定はドラッグで変わらないので、プレビューは見ない。
  */
 export function activeFeatureHandleCapStatus(
   root: DomainProject,

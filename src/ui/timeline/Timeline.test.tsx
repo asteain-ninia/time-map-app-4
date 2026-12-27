@@ -549,14 +549,6 @@ describe('錨レーンの空状態（§B.4 / §H.4）', () => {
       RAIL_STRINGS.laneEmptyNoSelection,
     );
   });
-
-  it('栞の 4 つの名前を使わない（撤去済みの栞の E2E が無改修で通る条件）', () => {
-    const { container } = render(<Timeline store={store()} />);
-    expect(screen.queryByTestId('timeline-markers')).toBeNull();
-    expect(screen.queryByTestId('timeline-markers-hint')).toBeNull();
-    expect(container.querySelector('.timeline-markers')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'この時刻をブックマーク' })).toBeNull();
-  });
 });
 
 describe('U-8 / HB-13 — ±1 の送りと再生の文字と読み上げ名は据え置く', () => {

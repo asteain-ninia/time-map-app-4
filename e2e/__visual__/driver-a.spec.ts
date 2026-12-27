@@ -35,6 +35,9 @@ import {
   placeVertices,
   committedVertices,
   worldToClient,
+  armToolUnselected,
+  clearSelection,
+  TOOLS_TAKING_SELECTION,
 } from '../helpers';
 import { placeSquareScene, assertClickable, type SceneBox, fitHalf } from '../__bughunt__/scene-layout';
 import { APP_STRINGS } from '../../src/ui/shell/strings';
@@ -131,7 +134,10 @@ async function armEditTool(page: Page, tool: string): Promise<boolean> {
     record('edit-tool-missing', `tool-edit.${tool} not visible`);
     return false;
   }
-  if ((await btn.getAttribute('aria-pressed')) !== 'true') await btn.click();
+  if ((await btn.getAttribute('aria-pressed')) !== 'true') {
+    if (TOOLS_TAKING_SELECTION.includes(`edit.${tool}`)) await armToolUnselected(page, `edit.${tool}`);
+    else await btn.click();
+  }
   return (await btn.getAttribute('aria-pressed')) === 'true';
 }
 
@@ -407,7 +413,7 @@ async function assertCancelReArms(
   const button = page.getByTestId(`tool-edit.${tool}`);
   const chrome = page.getByTestId(chromeTestId);
 
-  await enterEditMode(page);
+  await clearSelection(page);
   await dismissTooltips(page);
   await expect(button).toBeVisible();
   if ((await button.getAttribute('aria-pressed')) !== 'true') await button.click();

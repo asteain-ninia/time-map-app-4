@@ -842,7 +842,14 @@ describe('すぐ前と中身が同じになった歴史の錨を消す（所有�
 
   it('次の錨の始まりと同じ年の明示の終わりは存続期間の端でないので、中身が同じになった錨と一緒に消える', () => {
     const made = createAnchorHere(addPoly(country(), 'C', square(10, 10, 10), 1200, 'P'), 'P', 1250);
-    const root = commitInterval(made, { featureId: fid('P'), anchorId: anchorIdOf(made, 'P', 1200), op: ANCHOR_INTERVAL_OP.SetEnd, newEnd: Y(1250) });
+    // 画面からは書けない（期間が変わらないので断る。B571）が、ほかの操作とファイルの記録には残りうる。
+    const root: DomainRoot = {
+      ...made,
+      histories: made.histories.map((h) => h.featureId !== fid('P') ? h : {
+        ...h,
+        series: { entries: h.series.entries.map((e) => e.anchor.id === anchorIdOf(made, 'P', 1200) ? { ...e, end: Y(1250) } : e) },
+      }),
+    };
     expect(anchorsOf(root, 'P')).toContainEqual([String(anchorIdOf(root, 'P', 1200)), 1200, 1250]);
     const after = startAt(root, 'C', 1200, 1300);
     expect(anchorYears(after, 'P')).toEqual([1000, 1300]);

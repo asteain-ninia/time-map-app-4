@@ -27,6 +27,7 @@ import {
   squareCorners,
   placeVertices,
   returnToViewModeRecording,
+  armToolUnselected,
 } from '../helpers';
 import { createExploration } from './explore-probes';
 
@@ -298,7 +299,7 @@ test.describe('BUGHUNT R1 — user-like exploration of the live composite', () =
       await leaveViewMode(page);
       const knifeBtn = page.getByTestId('tool-edit.knife');
       if (await knifeBtn.isVisible()) {
-        await knifeBtn.click();
+        await armToolUnselected(page, 'edit.knife');
         const knifeLayer = page.getByTestId('knife-input-layer');
         if (await knifeLayer.isVisible().catch(() => false)) {
           await page.mouse.click(cx, cy - 30); // select the face

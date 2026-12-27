@@ -1227,12 +1227,13 @@ export function App(): JSX.Element {
   const ledgerDraftStatusRef = useRef<LedgerDraftStatusStore | null>(null);
   ledgerDraftStatusRef.current ??= new LedgerDraftStatusStore();
   const ledgerDraftStatus = ledgerDraftStatusRef.current;
-  // 名前などの欄か、選んだ地物の未確定の変更がある間（［保存］を隠すため。B740）と、一覧で名前を直している間（B915）は、
-  // 最初の案内を出さない。
+  // 名前などの欄がある間（［保存］を隠すため。B740）と、一覧で名前を直している間（B915）は、最初の案内を出さない。選んだ地物の
+  // 欄に重なる分は、案内が地物を選んでいる間は出ないことで避ける。
   const guideYieldsTo = useMemo(
-    () => [addDraftStore, propertyDraftStatus, ledgerDraftStatus],
-    [addDraftStore, propertyDraftStatus, ledgerDraftStatus],
+    () => [addDraftStore, ledgerDraftStatus],
+    [addDraftStore, ledgerDraftStatus],
   );
+  const closeGuideRef = useRef<(() => void) | null>(null);
   // 設定の画面で変えて［保存］していない値も、終了の確認に入れる（B447）。
   const settingsDraftStatusRef = useRef<SettingsDraftStatusStore | null>(null);
   settingsDraftStatusRef.current ??= new SettingsDraftStatusStore();
@@ -2128,6 +2129,7 @@ export function App(): JSX.Element {
     mergeDirectDomainPreviewOf,
     mergeEmptiedNoticeOf,
     mergeLaterNoticeOf,
+    mergeAbsenceCrossingNoticeOf,
     reparentCarryNoticeOf,
     reparentEmptiedNoticeOf,
     reparentAbsenceCrossingNoticeOf,
@@ -2348,8 +2350,8 @@ export function App(): JSX.Element {
     ],
   );
 
-  // Escape と編集メニューの［選択解除］。選んだものを 1 段ずつ外す。
-  useDeselectCommand({ registry, store, statusMessageStore, propertyDraftStatus, toolDraftRef });
+  // Escape と編集メニューの［選択解除］。選んだものを 1 段ずつ外し、最初の案内も閉じる。
+  useDeselectCommand({ registry, store, statusMessageStore, propertyDraftStatus, toolDraftRef, closeGuideRef });
 
   // Re-root the history on a store domain swap we did NOT author via a command. A
   // subscribe bridge (技術方針 2.5: React 外のストアを subscribe で監視) compares the live
@@ -2598,9 +2600,7 @@ export function App(): JSX.Element {
 
   // --- 増分 4: 探す口を 1 本にする（E-6）と「検索して移動」（設計書 §C.2 の 26）---
   //
-  // **「地物を検索」（Ctrl+F）の行き先を変えた。** 旧: 独立した検索モーダル。母集団が
-  // 一覧と別に組まれ（N-41）、年を属性の検索対象に入れていたので数字 1 文字でほぼ全件が
-  // 一致した（C10）。新: **一覧の区画へ寄せて、絞り込み欄に焦点を入れる**だけ。
+  // 「地物を検索」（Ctrl+F）は、**一覧の区画へ寄せて、絞り込み欄に焦点を入れる**だけ。
   // 探す・見る・直すが 1 本の母集団で閉じる。
   useEffect(() => {
     registry.register(COMMAND_ID.ToolsSearch, {
@@ -3057,6 +3057,7 @@ export function App(): JSX.Element {
               startProcess={knifeBootstrap.startProcess}
               ids={knifeBootstrap.ids}
               reusableVertex={knifeBootstrap.reusableVertex}
+              cutRefusal={knifeBootstrap.cutRefusal}
               resolveFeature={knifeBootstrap.resolveFeature}
               describeAbsent={describeAbsentTarget}
               resolveStore={knifeBootstrap.resolveStore}
@@ -3111,6 +3112,7 @@ export function App(): JSX.Element {
               parentAbsenceNotice={mergeParentAbsenceNoticeOf}
               emptiedNotice={mergeEmptiedNoticeOf}
               laterNotice={mergeLaterNoticeOf}
+              absenceCrossingNotice={mergeAbsenceCrossingNoticeOf}
               directDomainPreview={mergeDirectDomainPreviewOf}
             />
             {/* U28 INTEGRATION (教訓 5.7 / 5.2): the reparent-tool controller, bound to the
@@ -3130,6 +3132,7 @@ export function App(): JSX.Element {
               anchorTime={reparentAnchorTime}
               screenToWorld={screenToWorld}
               featureAtPoint={reparentBootstrap.featureAtPoint}
+              targetAtPoint={reparentBootstrap.targetAtPoint}
               resolveShapes={reparentBootstrap.resolveShapes}
               drawSink={reparentDrawSink}
               mapCameraInput={mapCameraInput}
@@ -3270,8 +3273,8 @@ export function App(): JSX.Element {
         }
         overlay={
           <>
-            {/* 初回起動のガイド 4 枚（FR-118 / 設計書 §H.3。増分 6）。地図には重ねない。 */}
-            <FirstRunGuide<DomainRoot> store={store} pendingInputs={guideYieldsTo} />
+            {/* 初回起動の案内（FR-118 / 設計書 §H.3）。地図には重ねない。 */}
+            <FirstRunGuide<DomainRoot> store={store} pendingInputs={guideYieldsTo} closeRef={closeGuideRef} />
             {/* Observability marker (回帰観点 E2E): mirrors the live selection truth
                 (store.selection.activeFeature) so a regression test can assert the
                 inheritor stays selected after a split (教訓 5.11). Hidden; it holds

@@ -27,11 +27,6 @@ export interface OverwriteConfirmDialogProps {
   readonly zIndex?: number;
 }
 
-// 未保存警告 (x:360, y:220) と **重ならない位置**に置く。未保存警告の「保存して続行」は
-// 上書き確認を呼ぶので 2 枚が同時に出る（A3）。同じ位置に重ねると、どちらのボタンを
-// 押しているのか分からなくなる（教訓 5.14: 重なる UI は入力を受ける層まで設計する）。
-const INITIAL_POSITION = { x: 460, y: 320 } as const;
-
 export function OverwriteConfirmDialog(props: OverwriteConfirmDialogProps): JSX.Element {
   const { savePath, fileName, onDecide, zIndex } = props;
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -57,9 +52,9 @@ export function OverwriteConfirmDialog(props: OverwriteConfirmDialogProps): JSX.
       <DraggablePanel
         id="overwrite-confirm"
         title={OVERWRITE_STRINGS.title}
-        initialPosition={INITIAL_POSITION}
+        initialPosition="center"
         // 終了・入れ替えの確認に続いて出るので、同じ高さ（1200）で重なりの
-        // 画面（1000）より上に出す。未保存警告とは描く順でこちらが上になる。
+        // 画面（1000）より上に出す。未保存の変更の確認は、この画面が出る前に閉じている。
         zIndex={zIndex ?? 1200}
         onClose={cancel}
       >
