@@ -159,11 +159,12 @@ export function setEndKeepingReturn(
 }
 
 /**
- * 歴史の錨 `anchorId` に、終了年の入力が分けた続きの記録（{@link keptReturnOf}）を全部つなぎ直した系列。続きの記録には
+ * 歴史の錨 `anchorId` に、終了年の入力が分けた続きの記録（{@link keptReturnOf}）をつなぎ直した系列。続きの記録には
  * 同じ中身の写ししか無いので、つなぐと 1 本の歴史の錨になる。
  *
- * つないだ歴史の錨は、次の歴史の錨まで続く。続きの記録の最後に終了年があり、`newEnd` がそれより古い（か解除する）ときだけは、
- * その年で終わる。その終了年は、利用者が続きの記録のほうに入力したものだからである。
+ * この歴史の錨の終了年は外す。続きの記録が自分の終了年を持つなら、利用者がその記録に入力したものなので（入力が残す
+ * 続きの記録は、終了年を持たない）、そこでつなぐのを止め、その終了年と、その先の記録を残す。ただし `newEnd` がその
+ * 終了年以降か、上位領域の居る年（そこから先に直轄領は残らない）なら、その終了年も外して、つなぎ続ける。
  */
 function rejoinedKept(
   histories: readonly FeatureHistory[],
@@ -177,16 +178,27 @@ function rejoinedKept(
   if (index < 0) return series;
   const withEnd = (entries: readonly AnchorEntry[], end: TimePoint | null): readonly AnchorEntry[] =>
     entries.map((e, i) => (i === index ? createAnchorEntry(e.anchor, e.start, end) : e));
-  let entries = series.entries;
-  let keptEnd: TimePoint | null = null;
+  let { entries } = series;
   for (;;) {
     const kept = keptReturnOf(histories, { entries }, featureId, anchorId, calendar);
-    if (kept === undefined) break;
-    keptEnd = kept.end;
+    if (kept === undefined) return { entries: withEnd(entries, null) };
     entries = withEnd(entries.filter((e) => e !== kept), kept.end);
+    const keepsOwnEnd = kept.end !== null && (newEnd === null ||
+      (compare(newEnd, kept.end, calendar) < 0 && isParentAwayAt(histories, kept, featureId, newEnd, calendar)));
+    if (keepsOwnEnd) return { entries };
   }
-  const stays = keptEnd !== null && (newEnd === null || compare(newEnd, keptEnd, calendar) < 0);
-  return { entries: withEnd(entries, stays ? keptEnd : null) };
+}
+
+/** 直轄領の記録 `entry` の上位領域が、`at` に解散しているか。 */
+function isParentAwayAt(
+  histories: readonly FeatureHistory[],
+  entry: AnchorEntry,
+  featureId: FeatureId,
+  at: TimePoint,
+  calendar: Calendar,
+): boolean {
+  const parentId = entry.anchor.snapshot.features.find((f) => f.id === featureId)?.parentId;
+  return parentId !== undefined && insideAny(at, dissolvedIntervalsOf(existenceIndexOf(histories, calendar), parentId), calendar);
 }
 
 /**
