@@ -37,6 +37,8 @@ export interface OptionBarCommitButton {
   readonly label: string;
   readonly onClick: () => void;
   readonly disabled?: boolean;
+  /** 押した後の確定が走っている間は真。画面では `aria-busy` になる。 */
+  readonly busy?: boolean;
 }
 
 /**
@@ -147,7 +149,8 @@ function commitEqual(
       x.testId !== y.testId ||
       x.label !== y.label ||
       x.onClick !== y.onClick ||
-      (x.disabled ?? false) !== (y.disabled ?? false)
+      (x.disabled ?? false) !== (y.disabled ?? false) ||
+      (x.busy ?? false) !== (y.busy ?? false)
     ) {
       return false;
     }
