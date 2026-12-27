@@ -7,7 +7,7 @@
 // to an already-valid string, with no runtime footprint). serialize and
 // deserialize are mirror images and are kept in ONE change unit with the schema
 // and the consistency checks (教訓5.31). Where the domain and persisted shapes are
-// the same (UI settings, base map, bundles), both directions share one copy
+// the same (UI settings, base map), both directions share one copy
 // function; split it again if the shapes ever diverge.
 //
 // Branding note: the persisted layer holds plain strings; the domain layer holds
@@ -72,7 +72,6 @@ import {
   type PersistedAnchorEntry,
   type PersistedAnchorSnapshot,
   type PersistedBasicAttributes,
-  type PersistedBundle,
   type PersistedColorInfo,
   type PersistedCoordinate,
   type PersistedFeature,
@@ -159,11 +158,6 @@ export interface DomainProject {
    */
   readonly uiSettings?: UiSettings;
   /**
-   * 作業のまとまり（増分 4 の手直し D / 司令塔の決定 (1)）。**保存の直前に画面側が畳み込む**。セッション中の真実源はストアで、
-   * 読み込みはこの節をストアへ移し、開いている記録には残さない。無ければ節そのものを書かない。
-   */
-  readonly bundles?: readonly PersistedBundle[];
-  /**
    * 吸着の書き置き（B213。`domain/snap-mark.ts`）。年の昇順。吸着の確定が足し、後追いが読む。無ければ節そのものを
    * 書かない（吸着し直していない）。
    */
@@ -172,11 +166,6 @@ export interface DomainProject {
   readonly selectionRenames?: readonly SelectionRename[];
   /** 分割・穴あけ・合体（結合）でできた地物の元（`domain/feature-origin.ts`）。無ければ節そのものを書かない。 */
   readonly origins?: readonly FeatureOrigin[];
-  /**
-   * 記録から無くなり、作業リストにだけ残った地物の番号（`persistence/retired-ids.ts`）。採番が避けるためだけに持つ。**保存しない**
-   * （ファイルに残るのは作業リストの番号だけで、開くときに作り直す）ので、記録の同一性（{@link projectsEqual}）にも入れない。
-   */
-  readonly retiredFeatureIds?: readonly FeatureId[];
 }
 
 // ============================================================================
@@ -403,15 +392,9 @@ export function serialize(project: DomainProject): Manifest {
     project.uiSettings === undefined
       ? base
       : { ...base, ui: cloneUiSettings(project.uiSettings) };
-  // 束の節も同じ規律（無ければ書かない ＝ 既存のファイルと同じ形になる）。値は
-  // 平坦なデータなので、写しを作って manifest がストアの値を指さないようにする。
-  const withBundles =
-    project.bundles === undefined || project.bundles.length === 0
-      ? withUi
-      : { ...withUi, bundles: project.bundles.map(serializeBundle) };
   const withMarks = project.snapMarks === undefined || project.snapMarks.length === 0
-    ? withBundles
-    : { ...withBundles, snapMarks: project.snapMarks.map(serializeSnapMark) };
+    ? withUi
+    : { ...withUi, snapMarks: project.snapMarks.map(serializeSnapMark) };
   const withOrigins = project.origins === undefined || project.origins.length === 0
     ? withMarks
     : { ...withMarks, origins: project.origins.map((o) => ({
@@ -432,22 +415,6 @@ function serializeSnapMark(m: SnapMark): PersistedSnapMark {
     from: idToString(m.from),
     to: idToString(m.to),
     ...(m.trackedBefore === undefined ? {} : { trackedBefore: m.trackedBefore && serializeTimePoint(m.trackedBefore) }),
-  };
-}
-
-function serializeBundle(b: PersistedBundle): PersistedBundle {
-  return {
-    presetId: b.presetId,
-    label: b.label,
-    kind: b.kind,
-    expression: b.expression,
-    cursor: b.cursor,
-    createdAt: b.createdAt,
-    members: b.members.map((m) => ({
-      featureId: m.featureId,
-      baselineName: m.baselineName,
-      baselineKindLabel: m.baselineKindLabel,
-    })),
   };
 }
 
@@ -625,13 +592,9 @@ export function deserialize(manifest: Manifest): DomainProject {
     manifest.ui === undefined
       ? base
       : { ...base, uiSettings: cloneUiSettings(manifest.ui) };
-  const withBundles =
-    manifest.bundles === undefined
-      ? withUi
-      : { ...withUi, bundles: manifest.bundles.map(serializeBundle) };
   const withMarks = manifest.snapMarks === undefined
-    ? withBundles
-    : { ...withBundles, snapMarks: manifest.snapMarks.map(deserializeSnapMark) };
+    ? withUi
+    : { ...withUi, snapMarks: manifest.snapMarks.map(deserializeSnapMark) };
   const withOrigins = manifest.origins === undefined || manifest.origins.length === 0
     ? withMarks
     : { ...withMarks, origins: manifest.origins.map((o) => ({

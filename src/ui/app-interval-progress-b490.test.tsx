@@ -100,7 +100,7 @@ function diverging(): DomainProject {
 }
 
 async function mount(project: DomainProject, year = 1150): Promise<AppBench> {
-  const app = await mountApp(() => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project);
+  const app = await mountApp(() => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project, undefined, { waitForCommit: false });
   if (app.has('repair-dialog')) await app.click('repair-apply');
   await app.moveTo(year);
   await app.click('mode-view');

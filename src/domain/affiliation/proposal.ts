@@ -32,7 +32,8 @@ import {
 } from '../feature';
 import { standingInSlice } from '../hierarchy/existence';
 import { buildForest, directChildIds, hasChildren } from '../hierarchy/forest';
-import { validateHierarchy } from '../hierarchy/validate';
+import { resolveFeatureArea, SHAPE_RESOLUTION_FAILURE } from '../hierarchy/resolve-shape';
+import { HIERARCHY_VIOLATION, validateHierarchy } from '../hierarchy/validate';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
 import { nextRawId, type IdGeneratorState, type IdReservation, type TimeSource } from '../id-generator';
 import { createVertexStore, type Vertex, type VertexStore } from '../vertex';
@@ -56,6 +57,7 @@ import {
 import type { CarryAcrossAbsence } from './parent-carry';
 import {
   MSG_AFFILIATION_HIERARCHY,
+  MSG_AFFILIATION_UNION_REJECTED,
   MSG_AFFILIATION_INTERNAL,
   MSG_AFFILIATION_DIFF_FAILED,
   MSG_AFFILIATION_LONG_EDGE,
@@ -479,7 +481,13 @@ export function buildAffiliationProposalForTargets(
     ...(validationStore !== undefined ? { vertexStore: validationStore } : {}),
   });
   if (!validation.ok) {
-    return reject('hierarchy', MSG_AFFILIATION_HIERARCHY, validation.violations);
+    const forest = buildForest(inSlice);
+    const unionRejected = validation.violations.every(({ kind, featureIds }) => {
+      if (kind !== HIERARCHY_VIOLATION.ShapeUnresolved || validationStore === undefined) return false;
+      const area = resolveFeatureArea(forest, validationStore, featureIds[0]!);
+      return area.status === 'failed' && area.reason.kind === SHAPE_RESOLUTION_FAILURE.UnionRejected;
+    });
+    return reject('hierarchy', unionRejected ? MSG_AFFILIATION_UNION_REJECTED : MSG_AFFILIATION_HIERARCHY, validation.violations);
   }
 
   // 通知対象 (存続側): 張り替えた対象 + 下位領域を得て集約地物になった末端。新規生成 (直轄領・集約) は createdIds 側で通知する。
