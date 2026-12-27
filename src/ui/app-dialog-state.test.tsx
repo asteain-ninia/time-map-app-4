@@ -2867,7 +2867,7 @@ describe('B35: 文書の入れ替えと分断線', () => {
     expect(screen.getByTestId('add-complete')).not.toBeDisabled();
   });
 
-  it.each(['bundle', 'add-field', 'knife-field', 'drill-field', 'unchanged-add-field'] as const)('B35 review: 世代一覧を待つ間の %s', async (change) => {
+  it.each(['project-setting', 'add-field', 'knife-field', 'drill-field', 'unchanged-add-field'] as const)('B35 review: 世代一覧を待つ間の %s', async (change) => {
     vi.spyOn(globalThis, 'alert').mockImplementation(() => {});
     let release = (): void => {};
     let backup: ReturnType<typeof setupBackup> | undefined;
@@ -2877,10 +2877,10 @@ describe('B35: 文書の入れ替えと分断線', () => {
       const response = list.getMockImplementation()!;
       list.mockImplementationOnce(() => new Promise((resolve) => { release = () => { void response().then(resolve); }; }));
     };
-    const app = change === 'bundle' || change === 'knife-field' ? await draw(configure) : await mountApp(
+    const app = change === 'project-setting' || change === 'knife-field' ? await draw(configure) : await mountApp(
       () => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, quietWorld(), configure,
     );
-    if (change !== 'bundle') {
+    if (change !== 'project-setting') {
       if (change === 'knife-field') {
         await app.click('knife-confirm-cut');
         await screen.findByTestId('knife-confirm-inheritor');
@@ -2905,14 +2905,11 @@ describe('B35: 文書の入れ替えと分断線', () => {
     await menu(app, COMMAND_ID.FileOpenBackup);
     expect(app.has('unsaved-dialog')).toBe(true);
     await app.click('unsaved-discard');
-    if (change === 'bundle') {
-      act(() => app.store.getState().setBundle({
-        presetId:null, label:'新しい作業のまとまり', kind:'expression', expression:'a', members:[], cursor:0,
-        createdAt:'2026-12-18T00:00:00.000Z',
-      }));
+    if (change === 'project-setting') {
+      act(() => app.store.getState().updateProjectSetting('gridVisible', false));
       expect(app.store.getState().projectDirty).toBe(true);
     }
-    if (change !== 'bundle' && change !== 'unchanged-add-field') {
+    if (change !== 'project-setting' && change !== 'unchanged-add-field') {
       act(() => { fireEvent.change(screen.getByTestId('add-name'), {target:{value:'後の入力'}}); });
       await app.flush();
     }
@@ -2925,7 +2922,7 @@ describe('B35: 文書の入れ替えと分断線', () => {
     } else {
       expect(backup!.open).not.toHaveBeenCalled();
       expect(app.store.getState().domain).toBe(before);
-      if (change === 'bundle') expect(app.store.getState().ledger.bundle?.label).toBe('新しい作業のまとまり');
+      if (change === 'project-setting') expect(app.store.getState().projectSettings.gridVisible).toBe(false);
       else expect(screen.getByTestId('add-name')).toHaveValue('後の入力');
     }
   });
@@ -3854,35 +3851,6 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     await app.click('draft-discard-confirm-cancel');
     expect(confirmations(app)).toEqual([]);
     stillKept();
-  });
-
-  it('B385: 束を作る・束を送る選択も右の欄の確認を通る', async () => {
-    // 名前欄への焦点移動が呼ぶ（jsdom には無い）。
-    Element.prototype.scrollIntoView = () => {};
-    const app = await mount(quietWorld());
-    await startEditing(app, 1150, 'g');
-    await draftName(app);
-    act(() => {
-      fireEvent.change(screen.getByTestId('bundle-expression'), {
-        target: { value: '^(エー|ビー)$' },
-      });
-    });
-    await app.flush();
-    await app.click('bundle-make');
-    // 束はできても、確認の答えまで選択は移らず打ちかけも残る。
-    expect(app.store.getState().ledger.bundle?.members).toHaveLength(2);
-    expect(app.has('draft-discard-confirm')).toBe(true);
-    expect(app.store.getState().activeFeature).toBe(fid('g'));
-    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
-    await app.click('draft-discard-confirm-cancel');
-    expect(app.store.getState().activeFeature).toBe(fid('g'));
-    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
-    // 束の送りも同じ確認を通り、捨てると答えて初めて次の地物へ移る。
-    await app.click('bundle-next');
-    expect(app.has('draft-discard-confirm')).toBe(true);
-    expect(app.store.getState().activeFeature).toBe(fid('g'));
-    await app.click('draft-discard-confirm-confirm');
-    expect(app.store.getState().activeFeature).toBe(fid('b'));
   });
 });
 

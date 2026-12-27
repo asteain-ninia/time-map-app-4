@@ -2610,21 +2610,8 @@ export function App(): JSX.Element {
       },
     });
     registry.register(COMMAND_ID.ToolsJump, { run: () => setJumpOpen(true) });
-    // 増分 4 の手直し B8: 一覧の送りと改名を鍵盤・メニューから届かせる。**画面の
-    // ボタンとまったく同じ 1 本**（`LedgerCommandStore` → 一覧の `stepBundle` /
-    // `startEdit`）を通すので、押し方が 2 通りに分かれない（教訓 5.30）。
-    registry.register(COMMAND_ID.ListBundlePrev, {
-      run: () => {
-        ledgerCommandStore.send(LEDGER_COMMAND.BundlePrev);
-      },
-      canRun: () => store.getState().ledger.bundle !== null,
-    });
-    registry.register(COMMAND_ID.ListBundleNext, {
-      run: () => {
-        ledgerCommandStore.send(LEDGER_COMMAND.BundleNext);
-      },
-      canRun: () => store.getState().ledger.bundle !== null,
-    });
+    // 増分 4 の手直し B8: 一覧の改名を鍵盤・メニューから届かせる。**一覧の
+    // その場編集とまったく同じ 1 本**（`LedgerCommandStore` → 一覧の `startEdit`）を通すので、押し方が 2 通りに分かれない（教訓 5.30）。
     registry.register(COMMAND_ID.ListRename, {
       run: () => {
         ledgerCommandStore.send(LEDGER_COMMAND.Rename);
@@ -2635,8 +2622,6 @@ export function App(): JSX.Element {
     return () => {
       registry.unregister(COMMAND_ID.ToolsSearch);
       registry.unregister(COMMAND_ID.ToolsJump);
-      registry.unregister(COMMAND_ID.ListBundlePrev);
-      registry.unregister(COMMAND_ID.ListBundleNext);
       registry.unregister(COMMAND_ID.ListRename);
     };
   }, [registry, store, sidebarFocusStore, ledgerFilterFocusStore, ledgerCommandStore, reportViewOnlyRefusal]);
