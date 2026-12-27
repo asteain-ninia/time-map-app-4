@@ -6,15 +6,15 @@ import { createBasicAttributes } from '../domain/attributes';
 import type { Command } from '../domain/command/command';
 import { PROCESS_STATUS, type ProcessResult } from '../domain/consistency/index';
 import { createCoordinate } from '../domain/coordinate';
-import { DRILL_STATUS, drillRegion, toEditProposal as drillEdit } from '../domain/drill/index';
+import { DRILL_STATUS, toEditProposal as drillEdit } from '../domain/drill/index';
 import { FEATURE_KIND, type LeafFeature } from '../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../domain/ids';
 import {
-  assembleSplitProposal, checkSplittable, createClosedKnifeLine, createInheritanceChoiceAt,
+  checkSplittable, createClosedKnifeLine, createInheritanceChoiceAt,
   createOpenKnifeLine, executeSplit, SPLIT_CHECK_STATUS, toEditProposal as splitEdit,
 } from '../domain/knife/index';
 import { PROPERTY_DECISION } from '../domain/merge/decision';
-import { buildMergeProposal, MERGE_STATUS, toMergeEditProposal } from '../domain/merge/index';
+import { MERGE_STATUS, toMergeEditProposal } from '../domain/merge/index';
 import { serialize } from '../domain/persistence/serialize';
 import { shapeCirclesWorld } from '../domain/ring';
 import { createVertexStore } from '../domain/vertex';
@@ -25,6 +25,7 @@ import type { DomainRoot } from './consistency-context';
 import { issues, project, reopen, Y } from './fixtures-vanish-shape';
 import { box, circle, face, N, oneYear, S, type LonLat } from './fixtures-world-circling';
 import { featuresAt, verticesAt } from './live-lookup';
+import { drillOnScreen, mergeOnScreen, splitOnScreen } from '../test-support/screen-proposals';
 
 const switching = vi.hoisted(() => ({ legacy: false, calls: 0 }));
 vi.mock('../domain/world-ring/world-land', async (importActual) => {
@@ -120,7 +121,7 @@ function run(seed: number, legacy: boolean) {
       redoes += 1;
       outcome = 'redo';
     } else if ((operation === 2 || operation === 1) && peer !== undefined) {
-      const built = buildMergeProposal({
+      const built = mergeOnScreen(root, year, {
         features: leaves, vertices: verticesAt(root, year), targetIds: [target.id, peer.id],
         parentDecision: parentNone, propertyDecision: { kind: PROPERTY_DECISION.New, properties: props }, ids,
       });
@@ -138,13 +139,13 @@ function run(seed: number, legacy: boolean) {
         outcome = refusal(check.status, check.message, check.reason);
       } else {
         const result = executeSplit(target, store, line)!;
-        const proposal = assembleSplitProposal({ target, store: store.byId, result,
+        const proposal = splitOnScreen(root, year, { target, store: store.byId, result,
           choice: createInheritanceChoiceAt(Math.floor(next() * (result.pieces?.length ?? 2))),
           nonInherited: props, ids });
         outcome = accept(createLiveKnifeBinding(ports).startProcess(splitEdit(proposal, year)));
       }
     } else {
-      const built = drillRegion({ target, store: verticesAt(root, year), region: coords,
+      const built = drillOnScreen(root, { target, store: verticesAt(root, year), region: coords,
         editBaseTime: year, newProperties: props, ids });
       outcome = built.status === DRILL_STATUS.Drilled
         ? accept(createLiveDrillBinding(ports).startProcess(drillEdit(built.proposal, year)))

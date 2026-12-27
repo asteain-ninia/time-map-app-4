@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { createBasicAttributes } from '../../domain/attributes';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { createCoordinate } from '../../domain/coordinate';
-import { DRILL_REJECT, DRILL_STATUS, drillRegion, toEditProposal } from '../../domain/drill/index';
+import { DRILL_REJECT, DRILL_STATUS, toEditProposal } from '../../domain/drill/index';
 import type { LeafFeature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { createVertexStore } from '../../domain/vertex';
@@ -25,6 +25,7 @@ import {
 import { featureByIdAt, verticesAt } from '../live-lookup';
 import { createDrillBootstrap, createSharedIdMint } from '../tool-bootstraps';
 import { DRILL_FLOW, useDrillTool } from './useDrillTool';
+import { drillOnScreen } from '../../test-support/screen-proposals';
 
 /** `target` から範囲をくり抜いて、穴あけの判定と、通れば確定の手続きの結果を返す。新しい地物の番号は NEW1。 */
 function tryDrill(root: DomainRoot, target: string, region: readonly LonLat[], year = 1000) {
@@ -35,7 +36,7 @@ function tryDrill(root: DomainRoot, target: string, region: readonly LonLat[], y
     nextRingId: () => asRingId(`new-r${String((n += 1))}`),
   };
   const feature = featureByIdAt(root, Y(year), F(target)) as LeafFeature;
-  const drilled = drillRegion({
+  const drilled = drillOnScreen(root, {
     target: feature,
     store: verticesAt(root, Y(year)),
     region: region.map(([lon, lat]) => createCoordinate(lon, lat)),

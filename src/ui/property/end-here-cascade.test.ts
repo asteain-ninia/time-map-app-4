@@ -24,7 +24,7 @@ import { toAffiliationEditProposal } from '../../domain/editing/apply-affiliatio
 import type { Feature } from '../../domain/feature';
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId, type ShapeToolIdPorts } from '../../domain/ids';
-import { buildMergeProposal, MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/index';
+import { MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/index';
 import { PROPERTY_DECISION } from '../../domain/merge/decision';
 import {
   autoRepairOnLoad,
@@ -50,6 +50,7 @@ import { cascadedDoneStatus, cascadedImpactLines, cascadedImpactsFrom } from './
 import { buildChangeStartIntent, buildDeleteAnchorIntent, buildEndHereIntent, buildSetEndIntent, endHereTargetOf } from './interval-edit';
 import { applyToEnd } from '../../test-support/apply-to-end';
 import { childIdsIn } from '../../domain/hierarchy/fixtures-existence';
+import { mergeOnScreen } from '../../test-support/screen-proposals';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -176,14 +177,14 @@ function merge(root: DomainProject, year: number, targets: readonly string[], de
     nextVertexId: () => asVertexId(`${p}v${String((n += 1))}`),
     nextRingId: () => asRingId(`${p}r${String((n += 1))}`),
   };
-  const m = buildMergeProposal({
+  const m = mergeOnScreen(root, t, {
     features,
     vertices: verticesAt(root, t),
     targetIds: targets.map(fid),
     parentDecision: decision,
     propertyDecision: { kind: PROPERTY_DECISION.New, properties: { attributes: createBasicAttributes(`${p}R`, 0, 1), color: features[0]!.color } },
     ids,
-  } as Parameters<typeof buildMergeProposal>[0]);
+  } as Parameters<typeof mergeOnScreen>[2]);
   if (m.status !== MERGE_STATUS.Proposal) throw new Error(`合体の提案が断られた: ${JSON.stringify(m).slice(0, 300)}`);
   const res = createLiveMergeBinding({ getRoot: () => root, nextVertexId: ids.nextVertexId, nextRingId: ids.nextRingId }).startProcess(
     toMergeEditProposal(m.proposal, t),

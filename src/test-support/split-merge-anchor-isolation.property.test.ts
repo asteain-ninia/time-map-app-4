@@ -10,9 +10,9 @@ import { aggregate, anchorOf, fid, leafTile } from '../domain/deletion/fixtures'
 import { FEATURE_KIND, referencedVertexIds, withAttributes, withLeafShape, type Feature, type LeafFeature } from '../domain/feature';
 import { asFeatureId, asRingId, asVertexId, type FeatureId, type ShapeToolIdPorts, type VertexId } from '../domain/ids';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
-import { assembleSplitProposal, createInheritanceChoice, INHERITANCE_SIDE, toEditProposal } from '../domain/knife/proposal';
+import { createInheritanceChoice, INHERITANCE_SIDE, toEditProposal } from '../domain/knife/proposal';
 import { executeSplit } from '../domain/knife/split-geometry';
-import { buildMergeProposal, MERGE_STATUS, parentNone, propertyNew, toMergeEditProposal } from '../domain/merge/index';
+import { MERGE_STATUS, parentNone, propertyNew, toMergeEditProposal } from '../domain/merge/index';
 import { checkConsistency, serialize, type DomainProject, type FeatureHistory } from '../domain/persistence/index';
 import { checkBeforeSave } from '../domain/persistence/pre-save';
 import { PROCESS_STATUS, REJECTION_KIND, type ProcessResult, type Resolution } from '../domain/consistency/index';
@@ -20,10 +20,10 @@ import { getCalendar } from '../domain/time/calendar';
 import { timePointYear as y } from '../domain/time/time-point';
 import { createVertex, createVertexStore } from '../domain/vertex';
 import { createShape, RING_KIND, withRingVertexIds } from '../domain/ring';
-import { createMergeVertexReuseCheck, createVertexReuseCheck } from '../domain/vertex-reuse';
 import { createLiveKnifeBinding, createLiveMergeBinding } from '../ui/consistency-binding';
 import { featuresAt, verticesAt } from '../ui/live-lookup';
 import { applyToEnd } from './apply-to-end';
+import { mergeOnScreen, splitOnScreen } from './screen-proposals';
 const calendar = getCalendar('gregorian');
 const color = createColorInfo(false, '#123456', '#345678', '#56789a');
 const years = [1000, 1200, 1400] as const;
@@ -412,11 +412,11 @@ function split(root: Root, id: FeatureId, year: number, step: number, horizontal
   const divided = executeSplit(target, store, line);
   if (divided === undefined) return undefined;
   const ids = idsFor(root, step);
-  const proposal = assembleSplitProposal({
+  const proposal = splitOnScreen(root, y(year), {
     target, store: store.byId, result: divided,
     choice: createInheritanceChoice(step % 2 === 0 ? INHERITANCE_SIDE.A : INHERITANCE_SIDE.B),
     nonInherited: { attributes: createBasicAttributes('piece-' + step, year, year), color },
-    ids, reusable: createVertexReuseCheck(root.histories, y(year), calendar, root.snapMarks),
+    ids, 
   });
   const edit = toEditProposal(proposal, y(year));
   const binding = createLiveKnifeBinding(ids);
@@ -424,11 +424,11 @@ function split(root: Root, id: FeatureId, year: number, step: number, horizontal
 }
 function merge(root: Root, targets: readonly FeatureId[], year: number, step: number, policy: Policy): Done | undefined {
   const ids = idsFor(root, step);
-  const result = buildMergeProposal({
+  const result = mergeOnScreen(root, y(year), {
     features: featuresAt(root, y(year)), vertices: verticesAt(root, y(year)), targetIds: targets,
     parentDecision: parentNone,
     propertyDecision: propertyNew({ attributes: createBasicAttributes('merge-' + step, year, year), color }),
-    ids, reusable: createMergeVertexReuseCheck(root.histories, y(year), calendar),
+    ids, 
   });
   if (result.status !== MERGE_STATUS.Proposal) return undefined;
   const edit = toMergeEditProposal(result.proposal, y(year));

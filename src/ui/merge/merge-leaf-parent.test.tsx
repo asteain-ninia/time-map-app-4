@@ -25,7 +25,6 @@ import { createIdGeneratorState } from '../../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId, type ShapeToolIdPorts } from '../../domain/ids';
 import {
   allowedMergeParentCandidates,
-  buildMergeProposal,
   propertyInherit,
   MERGE_STATUS,
   toMergeEditProposal,
@@ -65,6 +64,7 @@ import { directDomainPreviewLine } from '../reparent/DirectDomainNameField';
 import { defaultDirectDomainName } from '../../domain/promotion/direct-domain';
 import { childIdsIn } from '../../domain/hierarchy/fixtures-existence';
 import { recordedSliceAt } from '../../domain/hierarchy/existence';
+import { mergeOnScreen } from '../../test-support/screen-proposals';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -150,7 +150,7 @@ function idPorts(): ShapeToolIdPorts {
 
 /** `year` 年に `targetIds` を結合して `parentId` の下に置く提案が断られたときの、種別と文。 */
 function proposalRefusal(root: DomainProject, year: number, targetIds: readonly string[], parentId: string): [string, string] | null {
-  const merge = buildMergeProposal({
+  const merge = mergeOnScreen(root, Y(year), {
     features: featuresAt(root, Y(year)),
     vertices: verticesAt(root, Y(year)),
     targetIds: targetIds.map(fid),
@@ -170,7 +170,7 @@ function runMerge(
   directDomainNameOverride?: string,
 ): ProcessResult<DomainRoot> {
   const ids = idPorts();
-  const merge = buildMergeProposal({
+  const merge = mergeOnScreen(root, Y(year), {
     features: featuresAt(root, Y(year)),
     vertices: verticesAt(root, Y(year)),
     targetIds: targetIds.map(fid),

@@ -19,7 +19,7 @@ import { existingSliceAt, existenceIndexOf, existenceIntervals, sliceVertexStore
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { asAnchorId, asRingId, asVertexId, type FeatureId } from '../../domain/ids';
 import { propertyInherit } from '../../domain/merge/decision';
-import { buildMergeProposal, MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/proposal';
+import { MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/proposal';
 import { neverExistingRecords } from '../../domain/persistence/consistency';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
 import { checkConsistency, manifestToProject, PARSE_OUTCOME, parseManifest, projectsEqual, serialize, type DomainProject } from '../../domain/persistence/index';
@@ -31,6 +31,7 @@ import { createLiveAffiliationBinding, createLiveMergeBinding } from '../consist
 import { loadedResponse, mountApp } from '../fixtures-app-bench';
 import { COMMAND_ID } from '../shell/commands';
 import type { SessionStore } from '../state/store';
+import { mergeOnScreen } from '../../test-support/screen-proposals';
 
 const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
 vi.mock('../state/store', async (importActual) => {
@@ -119,7 +120,7 @@ function merge(root: DomainProject, live: boolean): DomainProject {
   const at = Y(500);
   const { features, store } = worldAt(root, at, live);
   const ids = ports();
-  const built = buildMergeProposal({
+  const built = mergeOnScreen(root, at, {
     features,
     vertices: store,
     targetIds: [fid('D'), fid('E')],

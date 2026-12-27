@@ -10,18 +10,18 @@ import { fid, leafTile } from '../../domain/deletion/fixtures';
 import { createLeafFeature } from '../../domain/feature';
 import { quantizeScalar } from '../../domain/geometry/index';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
-import { buildMergeProposal, MERGE_STATUS, propertyNew, toMergeEditProposal } from '../../domain/merge/index';
+import { MERGE_STATUS, propertyNew, toMergeEditProposal } from '../../domain/merge/index';
 import type { DomainProject } from '../../domain/persistence/index';
 import { serialize } from '../../domain/persistence/index';
 import { effectiveStateAt } from '../../domain/promotion/materialize-over-time';
 import * as periodicModule from '../../domain/promotion/periodic-union';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { createVertex } from '../../domain/vertex';
-import { createMergeVertexReuseCheck } from '../../domain/vertex-reuse';
 import { createLiveMergeBinding } from '../consistency-binding';
 
 import { calendar, hist, project, timeOf } from './fixtures-merge-result-series';
 import { mergeLaterNotice } from './merge-later-anchors-notice';
+import { mergeOnScreen } from '../../test-support/screen-proposals';
 
 const profile = process.env.GIMOZA_B537_PROFILE === '1';
 const count = profile ? 4499 : 600;
@@ -62,10 +62,10 @@ function commit(root: DomainProject) {
     nextVertexId: () => asVertexId(`nv-${String(++v)}`),
     nextRingId: () => asRingId(`nr-${String(++r)}`),
   };
-  const built = measured('提案', () => buildMergeProposal({
+  const built = measured('提案', () => mergeOnScreen(root, at, {
     features, vertices: store, targetIds, parentDecision: parentNone,
     propertyDecision: propertyNew({ attributes: createBasicAttributes('merged', 100, 100), color: features[0]!.color }),
-    ids, reusable: createMergeVertexReuseCheck(root.histories, at, calendar),
+    ids, 
   }));
   expect(built.status).toBe(MERGE_STATUS.Proposal);
   if (built.status !== MERGE_STATUS.Proposal) throw new Error('提案が断られた');

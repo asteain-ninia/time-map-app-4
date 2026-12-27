@@ -9,7 +9,7 @@ import { applyAddProposal } from '../../domain/editing/apply-add-proposal';
 import { asAnchorId, asRingId } from '../../domain/ids';
 import { COLOR, freshIdPorts, squareLeaf } from '../../domain/knife/fixtures';
 import { createOpenKnifeLine } from '../../domain/knife/knife-line';
-import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from '../../domain/knife/proposal';
+import { createInheritanceChoiceAt, toEditProposal } from '../../domain/knife/proposal';
 import { executeSplit } from '../../domain/knife/split-geometry';
 import { checkConsistency, serialize } from '../../domain/persistence';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
@@ -18,12 +18,12 @@ import { RING_VIOLATION } from '../../domain/ring-hierarchy';
 import { createHoleRing, createShape, createTerritoryRing } from '../../domain/ring';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore } from '../../domain/vertex';
-import { createVertexReuseCheck } from '../../domain/vertex-reuse';
 
 import { createLiveKnifeBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { RING_BREAK, ringHierarchyViolationsIntroduced } from '../ring-hierarchy-gate';
+import { splitOnScreen } from '../../test-support/screen-proposals';
 
 const BEGIN = timePointYear(0);
 const SPLIT = timePointYear(5);
@@ -86,14 +86,13 @@ function splitAlong(history: History<DomainRoot>, line: readonly WorldCoordinate
   const result = executeSplit(target, store, createOpenKnifeLine(line));
   if (result === undefined) throw new Error('分けられない線');
   const ids = freshIdPorts();
-  const proposal = assembleSplitProposal({
+  const proposal = splitOnScreen(root, SPLIT, {
     target,
     store: store.byId,
     result,
     choice: createInheritanceChoiceAt(0),
     nonInherited: { attributes: target.attributes, color: COLOR },
     ids,
-    reusable: createVertexReuseCheck(root.histories, SPLIT, CAL),
   });
   const outcome = createLiveKnifeBinding({ getRoot: () => root, ...ids }).startProcess(toEditProposal(proposal, SPLIT));
   return { outcome, history: outcome.status === PROCESS_STATUS.Committed ? execute(history, outcome.command).history : history };

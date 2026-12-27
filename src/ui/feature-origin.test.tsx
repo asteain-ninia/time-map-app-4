@@ -9,12 +9,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { createBasicAttributes } from '../domain/attributes';
 import { PROCESS_STATUS, type ProcessResult } from '../domain/consistency/index';
 import { createCoordinate } from '../domain/coordinate';
-import { DRILL_STATUS, drillRegion, toEditProposal as toDrillEdit } from '../domain/drill/index';
+import { DRILL_STATUS, toEditProposal as toDrillEdit } from '../domain/drill/index';
 import type { LeafFeature } from '../domain/feature';
 import { originEventsOf } from '../domain/feature-origin';
 import { asFeatureId, asRingId, asVertexId } from '../domain/ids';
 import {
-  assembleSplitProposal,
   createClosedKnifeLine,
   createInheritanceChoiceAt,
   createOpenKnifeLine,
@@ -42,6 +41,7 @@ import { box, commitMerge, endAt, hist, merge, move, tryMerge } from './merge/fi
 import { OriginRow } from './property/OriginRow';
 import { ORIGIN_STRINGS } from './property/origin-strings';
 import { originText } from './property/origin-text';
+import { drillOnScreen, splitOnScreen } from '../test-support/screen-proposals';
 
 const lines = (root: DomainProject, id: string): string[] => originEventsOf(root, F(id), calendar).map(originText);
 
@@ -70,7 +70,7 @@ const targetAt = (root: DomainRoot, id: string, year: number) => ({
 function split(root: DomainRoot, id: string, year: number, points: readonly LonLat[], prefix: string, closed = false, keep = id) {
   const { target, store } = targetAt(root, id, year);
   const ids = portsOf(root, prefix);
-  const proposal = assembleSplitProposal({
+  const proposal = splitOnScreen(root, Y(year), {
     target,
     store: store.byId,
     result: executeSplit(target, store, (closed ? createClosedKnifeLine : createOpenKnifeLine)(at(points)))!,
@@ -94,7 +94,7 @@ function split(root: DomainRoot, id: string, year: number, points: readonly LonL
 function drill(root: DomainRoot, id: string, year: number, region: readonly LonLat[], prefix: string): DomainRoot {
   const { target, store } = targetAt(root, id, year);
   const ids = portsOf(root, prefix);
-  const drilled = drillRegion({
+  const drilled = drillOnScreen(root, {
     target, store, region: at(region), editBaseTime: Y(year),
     newProperties: { attributes: createBasicAttributes(prefix, 0, 9999), color: target.color }, ids,
   });

@@ -27,7 +27,7 @@ import { PROCESS_STATUS, REJECTION_KIND, type ProcessResult } from '../../domain
 import type { WorldCoordinate } from '../../domain/coordinate';
 import { toAffiliationEditProposal } from '../../domain/editing/apply-affiliation-proposal';
 import { createLeafFeature, type Feature, type LeafFeature } from '../../domain/feature';
-import { buildMergeProposal, MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/index';
+import { MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/index';
 import { PROPERTY_DECISION } from '../../domain/merge/decision';
 import { MSG_MERGE_OPERATION_NAME } from '../../domain/merge/messages';
 import { quantizeCoordinate } from '../../domain/geometry/quantize';
@@ -41,6 +41,7 @@ import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../../domain/vertex';
 import { createLiveAffiliationBinding, createLiveMergeBinding, rejectionOfThrow } from '../consistency-binding';
+import { mergeOnScreen } from '../../test-support/screen-proposals';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -188,7 +189,7 @@ function mergeUnderKingdom(root: DomainProject, year: number, targetIds: readonl
     nextVertexId: () => asVertexId(`mv-${String((n += 1))}`),
     nextRingId: () => asRingId(`mr-${String((n += 1))}`),
   };
-  const merge = buildMergeProposal({
+  const merge = mergeOnScreen(root, Y(year), {
     features: featuresAt(root, year),
     vertices: createVertexStore(verticesAt(root, year)),
     targetIds: targetIds.map((id) => asFeatureId(id)),

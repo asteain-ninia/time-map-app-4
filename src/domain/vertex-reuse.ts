@@ -18,11 +18,12 @@ import { storedCoordinate, storedCoordinateOnBranchOf } from './geo/seam';
 import { isOnQuantizeGrid } from './geometry/quantize';
 import { quantizedEqual } from './geometry/index';
 import type { VertexId } from './ids';
-import type { Calendar } from './time/calendar';
+import { getCalendar, type Calendar } from './time/calendar';
 import { compare as compareTime } from './time/normalized';
 import type { TimePoint } from './time/time-point';
 import type { Vertex } from './vertex';
 import type { SnapMark } from './snap-mark';
+import type { DomainProject } from './persistence/serialize';
 
 /**
  * 元の頂点（id と体）を新しい持ち主が使い回してよければ真。`alone` は、同じ座標に別の id の頂点が重なっていない
@@ -189,6 +190,16 @@ export function createMergeVertexReuseCheck(
     const held = later.body.get(vertex.id);
     return !later.moving.has(vertex.id) && (held === undefined || quantizedEqual(held, vertex.coordinate));
   };
+}
+
+/** 画面で `at` に分割・穴あけをするときの判定。書き置きも見る。画面の道具と検査の補助（`splitOnScreen` ほか）が使う。 */
+export function pieceReuseAt(root: DomainProject, at: TimePoint): VertexReuseCheck {
+  return createVertexReuseCheck(root.histories, at, getCalendar(root.settings.calendarId), root.snapMarks);
+}
+
+/** 画面で `at` に合体をするときの判定。書き置きは見ない。 */
+export function mergeReuseAt(root: DomainProject, at: TimePoint): VertexReuseCheck {
+  return createMergeVertexReuseCheck(root.histories, at, getCalendar(root.settings.calendarId));
 }
 
 /** 後ろの錨が持つ頂点の体。`moving` は、2 つ以上の座標で現れる id。 */

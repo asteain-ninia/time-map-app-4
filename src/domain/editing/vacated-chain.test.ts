@@ -12,7 +12,7 @@ import { existenceIndexOf, existenceIntervals, existingSliceAt, sliceVertexStore
 import { createIdGeneratorState } from '../id-generator';
 import { asRingId, asVertexId } from '../ids';
 import { propertyInherit } from '../merge/decision';
-import { buildMergeProposal, MERGE_STATUS, toMergeEditProposal } from '../merge/proposal';
+import { MERGE_STATUS, toMergeEditProposal } from '../merge/proposal';
 import { neverExistingRecords } from '../persistence/consistency';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
 import { checkConsistency, type DomainProject, type FeatureHistory } from '../persistence/index';
@@ -20,6 +20,7 @@ import { collectRawIds } from '../promotion/materialize-over-time';
 import { timePointYear } from '../time/time-point';
 import { applyAffiliationProposal, toAffiliationEditProposal } from './apply-affiliation-proposal';
 import { applyMergeProposal } from './apply-merge-proposal';
+import { mergeOnScreen } from '../../test-support/screen-proposals';
 
 const Y = timePointYear;
 const t = (parent?: string) => leafTile('t', 0, 0, 8, 8, parent);
@@ -55,7 +56,7 @@ function reparent(root: DomainProject, year: number, targets: readonly string[],
 function merge(root: DomainProject, year: number, targets: readonly [string, string]): DomainProject {
   const { features, store } = sliceAt(root, year);
   let n = 0;
-  const built = buildMergeProposal({
+  const built = mergeOnScreen(root, Y(year), {
     features,
     vertices: store,
     targetIds: targets.map(fid),

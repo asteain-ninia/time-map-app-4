@@ -18,7 +18,7 @@ import { POINT_LOCATION } from '../../domain/geometry/predicates';
 import { resolveLeafShape } from '../../domain/hierarchy/resolve-shape';
 import { shapeCirclesWorld } from '../../domain/ring';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
-import { KNIFE_PHASE, type KnifeState, assembleSplitProposal, checkSplittable, confirmedArea, createClosedKnifeLine, createInheritanceChoiceAt, createOpenKnifeLine, executeSplit, largestPieceIndex, pieceAreasKm2, smallestPieceIndex, SPLIT_CHECK_STATUS, SPLIT_REJECT, toEditProposal } from '../../domain/knife/index';
+import { KNIFE_PHASE, type KnifeState, checkSplittable, confirmedArea, createClosedKnifeLine, createInheritanceChoiceAt, createOpenKnifeLine, executeSplit, largestPieceIndex, pieceAreasKm2, smallestPieceIndex, SPLIT_CHECK_STATUS, SPLIT_REJECT, toEditProposal } from '../../domain/knife/index';
 import { combineWorldAreas } from '../../domain/world-ring/world-area-ops';
 import { sameWorldLand, worldAreaOfPlanar, worldOverlapDeg2 } from '../../domain/world-ring/world-land';
 import { developedArea, locateInWorldArea, oneTurnRings, ordinaryRing, worldAreaDeg2, worldAreaKm2, type WorldArea } from '../../domain/world-ring/world-ring';
@@ -30,6 +30,7 @@ import { box, circle, face, landAt, N, oneYear, piecesAt, type LonLat } from '..
 import { featureByIdAt, verticesAt } from '../live-lookup';
 import { editRejectionMessage } from '../ring-hierarchy-gate';
 import { InheritorModal } from './InheritorModal';
+import { splitOnScreen } from '../../test-support/screen-proposals';
 
 const lineOf = (at: readonly LonLat[], closed: boolean) => {
   const points: WorldCoordinate[] = [];
@@ -49,7 +50,7 @@ function split(root: DomainRoot, at: readonly LonLat[], closed: boolean): Domain
   const line = lineOf(at, closed);
   const check = checkSplittable(target, store, line);
   if (check.status !== SPLIT_CHECK_STATUS.Splittable) return check.reason;
-  const proposal = assembleSplitProposal({
+  const proposal = splitOnScreen(root, Y(1000), {
     target, store: store.byId, result: executeSplit(target, store, line)!, choice: createInheritanceChoiceAt(0),
     nonInherited: { attributes: createBasicAttributes('新', 0, 9999), color: target.color }, ids,
   });

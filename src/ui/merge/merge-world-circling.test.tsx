@@ -11,7 +11,7 @@ import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { FEATURE_KIND, referencedVertexIds, withLeafShape, type LeafFeature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { PROPERTY_DECISION } from '../../domain/merge/decision';
-import { buildMergeProposal, MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/index';
+import { MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/index';
 import { createHoleRing, createShape, createTerritoryRing, type PoleSide, type Ring } from '../../domain/ring';
 import { createVertexStore, getVertex, type Vertex } from '../../domain/vertex';
 import { resolveWorldArea } from '../../domain/world-ring/recorded-shape';
@@ -22,6 +22,7 @@ import { createLiveMergeBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
 import { F, Y, aggOf, hist, issues, leafOf, preSave, project, reopen, verts } from '../fixtures-vanish-shape';
 import { featureByIdAt, featuresAt, verticesAt } from '../live-lookup';
+import { mergeOnScreen } from '../../test-support/screen-proposals';
 
 type LonLat = readonly [number, number];
 interface RingSpec {
@@ -66,7 +67,7 @@ function mergeProposal(root: DomainRoot, targets: readonly string[], result: str
     nextVertexId: () => asVertexId(next('new-v')),
     nextRingId: () => asRingId(next('new-r')),
   };
-  return { ids, built: buildMergeProposal({
+  return { ids, built: mergeOnScreen(root, Y(1000), {
     features: featuresAt(root, Y(1000)),
     vertices: verticesAt(root, Y(1000)),
     targetIds: targets.map(F),

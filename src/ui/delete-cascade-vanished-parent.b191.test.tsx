@@ -16,7 +16,7 @@ import { FEATURE_KIND, type Feature } from '../domain/feature';
 import { createIdGeneratorState } from '../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
-import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from '../domain/knife/proposal';
+import { createInheritanceChoiceAt, toEditProposal } from '../domain/knife/proposal';
 import { executeSplit } from '../domain/knife/split-geometry';
 import { checkConsistency, type DomainProject, type FeatureHistory } from '../domain/persistence/index';
 import { checkBeforeSave, isBlockingPreSaveProblem } from '../domain/persistence/pre-save';
@@ -27,6 +27,7 @@ import type { Vertex } from '../domain/vertex';
 
 import { createLiveAffiliationBinding, createLiveKnifeBinding } from './consistency-binding';
 import { featuresAt, verticesAt } from './live-lookup';
+import { splitOnScreen } from '../test-support/screen-proposals';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -69,7 +70,7 @@ function split(root: DomainProject, id: string, year: number, lon: number): { st
     nextVertexId: () => asVertexId(`${p}kv${String((n += 1))}`),
     nextRingId: () => asRingId(`${p}kr${String((n += 1))}`),
   };
-  const proposal = assembleSplitProposal({
+  const proposal = splitOnScreen(root, t, {
     target: feature,
     store: store.byId,
     result,

@@ -6,7 +6,6 @@ import type { LeafFeature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import {
   arrangeIslands,
-  assembleSplitProposal,
   checkSplittable,
   createClosedKnifeLine,
   createInheritanceChoiceAt,
@@ -22,6 +21,7 @@ import type { DomainRoot } from '../consistency-context';
 import { F, Y } from '../fixtures-vanish-shape';
 import type { LonLat } from '../fixtures-world-circling';
 import { featureByIdAt, verticesAt } from '../live-lookup';
+import { splitOnScreen } from '../../test-support/screen-proposals';
 
 export const lineOf = (points: readonly LonLat[], closed = false) =>
   (closed ? createClosedKnifeLine : createOpenKnifeLine)(points.map(([lon, lat]) => createCoordinate(lon, lat)));
@@ -40,7 +40,7 @@ export function beginSplit(root: DomainRoot, target: string, points: readonly Lo
   const line = lineOf(points, closed);
   const check = checkSplittable(feature, store, line);
   if (check.status !== SPLIT_CHECK_STATUS.Splittable) throw new Error(`${check.reason}: ${check.message}`);
-  const proposal = assembleSplitProposal({
+  const proposal = splitOnScreen(root, Y(year), {
     target: feature,
     store: store.byId,
     result: arrangeIslands(executeSplit(feature, store, line)!, inherit, places),

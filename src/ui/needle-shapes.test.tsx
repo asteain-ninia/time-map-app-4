@@ -15,12 +15,9 @@ import { createIdGeneratorState } from '../domain/id-generator';
 import { asRingId, asVertexId } from '../domain/ids';
 import { checkSplittable, createClosedKnifeLine, SPLIT_CHECK_STATUS } from '../domain/knife/index';
 import { piecesKeepOutline } from '../domain/knife/split-geometry';
-import { createMergeVertexReuseCheck } from '../domain/vertex-reuse';
-import { createNeighbourBorders } from '../domain/merge/neighbour-borders';
 import { propertyInherit, propertyNew } from '../domain/merge/decision';
 import { makeIdPorts } from '../domain/merge/fixtures';
-import { buildMergeProposal, toMergeEditProposal } from '../domain/merge/proposal';
-import { getCalendar } from '../domain/time';
+import { toMergeEditProposal } from '../domain/merge/proposal';
 import { createVertexStore } from '../domain/vertex';
 import { worldAreaOfPlanar } from '../domain/world-ring/world-land';
 
@@ -32,6 +29,7 @@ import { featuresAt, verticesAt } from './live-lookup';
 import { split } from './knife/fixtures-split';
 import { useMergeTool } from './merge/useMergeTool';
 import { createMergeBootstrap, createSharedIdMint } from './tool-bootstraps';
+import { mergeOnScreen } from '../test-support/screen-proposals';
 
 const FACE: readonly LonLat[] = [[-47.1291474, 36.5405169], [-42.2896748, 36.8573346], [-42.5229148, 43.7062084], [-47.6425401, 43.5181772]];
 const NEEDLE: readonly LonLat[] = [[-42.5229149, 43.7062083], [-48.5997446, 43.5902342], [-48.5997445, 43.5902342]];
@@ -47,15 +45,13 @@ describe('針のような面との合体', () => {
   function merge(root: DomainRoot) {
     const targetIds = [F('T'), F('N')];
     const model = leafOf('m', ['a', 'b', 'c']);
-    const made = buildMergeProposal({
+    const made = mergeOnScreen(root, Y(1000), {
       features: featuresAt(root, Y(1000)),
       vertices: verticesAt(root, Y(1000)),
       targetIds,
       parentDecision: parentNone,
       propertyDecision: propertyNew({ attributes: model.attributes, color: model.color }),
       ids: makeIdPorts('k'),
-      reusable: createMergeVertexReuseCheck(root.histories, Y(1000), getCalendar('gregorian')),
-      neighbours: createNeighbourBorders(root.histories, targetIds),
     });
     if (made.status !== 'proposal') return { before: root, status: made.status };
     let n = 0;

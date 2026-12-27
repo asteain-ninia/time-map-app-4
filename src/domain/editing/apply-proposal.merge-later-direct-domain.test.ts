@@ -28,7 +28,7 @@ import {
 import { createIdGeneratorState } from '../id-generator';
 import { parentNone, propertyNew } from '../merge/decision';
 import { COLOR, makeIdPorts } from '../merge/fixtures';
-import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../merge/proposal';
+import { MERGE_STATUS, toMergeEditProposal } from '../merge/proposal';
 import { recordsLeftWithoutExistence, childIdsIn } from '../hierarchy/fixtures-existence';
 import { checkConsistency } from '../persistence/consistency';
 import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
@@ -37,9 +37,9 @@ import { checkBeforeSave } from '../persistence/pre-save';
 import { collectRawIds, effectiveStateAt } from '../promotion/materialize-over-time';
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
-import { createMergeVertexReuseCheck } from '../vertex-reuse';
 import { applyMergeProposal } from './apply-merge-proposal';
 import { applyAffiliationProposal, toAffiliationEditProposal } from './apply-affiliation-proposal';
+import { mergeOnScreen } from '../../test-support/screen-proposals';
 
 const CAL = getCalendar('gregorian');
 const Y = timePointYear;
@@ -84,14 +84,13 @@ function merge(
   color: ColorInfo = COLOR,
 ): { readonly after: DomainProject; readonly resultId: string } {
   const { features, store } = effectiveStateAt(root, Y(year), CAL);
-  const built = buildMergeProposal({
+  const built = mergeOnScreen(root, Y(year), {
     features,
     vertices: store,
     targetIds: targets.map(fid),
     parentDecision: parentNone,
     propertyDecision: propertyNew({ attributes: createBasicAttributes('結んだ国', 0, 3000), color }),
     ids: makeIdPorts(),
-    reusable: createMergeVertexReuseCheck(root.histories, Y(year), CAL),
   });
   if (built.status !== MERGE_STATUS.Proposal) throw new Error(JSON.stringify(built).slice(0, 200));
   return {

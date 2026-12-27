@@ -17,8 +17,7 @@ import { createShape, createTerritoryRing } from '../ring';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../vertex';
 import { parentNone, propertyNew } from '../merge/decision';
 import { makeIdPorts } from '../merge/fixtures';
-import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../merge/proposal';
-import { createMergeVertexReuseCheck, createVertexReuseCheck } from '../vertex-reuse';
+import { MERGE_STATUS, toMergeEditProposal } from '../merge/proposal';
 import { vertexNamesOver } from '../snap-mark';
 import { applyMergeProposal } from './apply-merge-proposal';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type VertexId } from '../ids';
@@ -28,14 +27,15 @@ import type { AddSnapshot } from '../add/proposal';
 import type { DomainProject } from '../persistence/serialize';
 import { checkVertexCoordinateInvariant } from '../vertex-coordinate-invariant';
 import { applyDrillProposal, applySplitProposal } from './apply-carve-proposal';
-import { DRILL_STATUS, drillRegion } from '../drill/drill';
+import { DRILL_STATUS } from '../drill/drill';
 import { toEditProposal as drillToEdit } from '../drill/proposal';
 import { createCoordinate } from '../coordinate';
 import { createOpenKnifeLine } from '../knife/knife-line';
-import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from '../knife/proposal';
+import { createInheritanceChoiceAt, toEditProposal } from '../knife/proposal';
 import { executeSplit, largestPieceIndex } from '../knife/split-geometry';
 import { freshIdPorts } from '../knife/fixtures';
 import { createGeoParams } from '../geo/geo-params';
+import { drillOnScreen, mergeOnScreen, splitOnScreen } from '../../test-support/screen-proposals';
 
 const calendar = getCalendar('gregorian');
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -249,14 +249,13 @@ describe('後の年に付け替えて動かした角へ、前の年でつない�
       features.push(...res.entry.anchor.snapshot.features);
       vertices.push(...res.entry.anchor.snapshot.vertices.byId.values());
     }
-    const built = buildMergeProposal({
+    const built = mergeOnScreen(root, timePointYear(year), {
       features,
       vertices: createVertexStore(vertices),
       targetIds: targets.map((id) => asFeatureId(id)),
       parentDecision: parentNone,
       propertyDecision: propertyNew({ attributes: createBasicAttributes('結果', 0, 9999), color }),
       ids,
-      reusable: createMergeVertexReuseCheck(root.histories, timePointYear(year), calendar),
     });
     if (built.status !== MERGE_STATUS.Proposal) throw new Error('結合の提案が断られた');
     return {
@@ -575,14 +574,13 @@ describe('後の年に付け替えて動かした角へ、前の年でつない�
       const target = featureAt(merged, 'f-a', 1200);
       const line = createOpenKnifeLine([createCoordinate(-5, 15), createCoordinate(35, 15)]);
       const result = executeSplit(target, store, line)!;
-      const proposal = assembleSplitProposal({
+      const proposal = splitOnScreen(merged, timePointYear(1200), {
         target,
         store: store.byId,
         result,
         choice: createInheritanceChoiceAt(0),
         nonInherited: { attributes: createBasicAttributes('new', 1200, 9999), color },
         ids: freshIdPorts(),
-        reusable: createVertexReuseCheck(merged.histories, timePointYear(1200), calendar, merged.snapMarks),
       });
       const split = applySplitProposal(merged, toEditProposal(proposal, timePointYear(1200)), calendar);
       expect(cited(split, 'f-a', 1200)).toContainEqual(expect.stringMatching(/@30,15$/));
@@ -592,14 +590,13 @@ describe('後の年に付け替えて動かした角へ、前の年でつない�
     it('a の境の辺に接する穴をあけても、切り口は b の辺に入らず、b の記録は同じ値のまま', () => {
       const merged = mergeFaces(unshared(), ['f-a', 'f-b'], 2000).root;
       const at = timePointYear(1200);
-      const drilled = drillRegion({
+      const drilled = drillOnScreen(merged, {
         target: featureAt(merged, 'f-a', 1200),
         store: createVertexStore([...snapshotAt(merged, 'f-a', 1200).vertices.byId.values()]),
         region: [createCoordinate(20, 15), createCoordinate(30, 10), createCoordinate(30, 20)],
         editBaseTime: at,
         newProperties: { attributes: createBasicAttributes('穴', 1200, 9999), color },
         ids: freshIdPorts(),
-        reusable: createVertexReuseCheck(merged.histories, at, calendar, merged.snapMarks),
       });
       if (drilled.status !== DRILL_STATUS.Drilled) throw new Error(`穴があかない: ${drilled.status}`);
       const after = applyDrillProposal(merged, drillToEdit(drilled.proposal, at), calendar);
@@ -863,14 +860,13 @@ describe('後の年に付け替えて動かした角へ、前の年でつない�
       createOpenKnifeLine([createCoordinate(-1, 15), createCoordinate(31, 15)]),
     );
     if (result === undefined) throw new Error('分けられない線');
-    const proposal = assembleSplitProposal({
+    const proposal = splitOnScreen(movedWhole, timePointYear(1500), {
       target: feat,
       store: snap.vertices.byId,
       result,
       choice: createInheritanceChoiceAt(largestPieceIndex(result, createGeoParams(40075, 0))),
       nonInherited: { attributes: createBasicAttributes('new', 1500, 9999), color },
       ids: freshIdPorts(),
-      reusable: createVertexReuseCheck(movedWhole.histories, timePointYear(1500), calendar, movedWhole.snapMarks),
     });
     const split = applySplitProposal(movedWhole, toEditProposal(proposal, timePointYear(1500)), calendar);
     // 1500 年に隣 b の辺へ入った切り口（30,15）の id。
@@ -912,14 +908,13 @@ describe('後の年に付け替えて動かした角へ、前の年でつない�
     const target = featureAt(moved, 'f-a', 2000);
     const result = executeSplit(target, store, createOpenKnifeLine([createCoordinate(5, -1), createCoordinate(5, 11)]));
     if (result === undefined) throw new Error('分けられない線');
-    const proposal = assembleSplitProposal({
+    const proposal = splitOnScreen(moved, timePointYear(2000), {
       target,
       store: store.byId,
       result,
       choice: createInheritanceChoiceAt(largestPieceIndex(result, createGeoParams(40075, 0))),
       nonInherited: { attributes: createBasicAttributes('new', 2000, 9999), color },
       ids: freshIdPorts(),
-      reusable: createVertexReuseCheck(moved.histories, timePointYear(2000), calendar, moved.snapMarks),
     });
     const split = applySplitProposal(moved, toEditProposal(proposal, timePointYear(2000)), calendar);
     const cut = cited(split, 'f-s', 2000).find((x) => x.endsWith('@5,10'));
@@ -962,14 +957,13 @@ describe('後の年に付け替えて動かした角へ、前の年でつない�
       createOpenKnifeLine([createCoordinate(5, -1), createCoordinate(5, 11)]),
     );
     if (result === undefined) throw new Error('分けられない線');
-    const proposal = assembleSplitProposal({
+    const proposal = splitOnScreen(movedWhole, timePointYear(1500), {
       target: feat,
       store: snap.vertices.byId,
       result,
       choice: createInheritanceChoiceAt(largestPieceIndex(result, createGeoParams(40075, 0))),
       nonInherited: { attributes: createBasicAttributes('new', 1500, 9999), color },
       ids: freshIdPorts(),
-      reusable: createVertexReuseCheck(movedWhole.histories, timePointYear(1500), calendar, movedWhole.snapMarks),
     });
     const split = applySplitProposal(movedWhole, toEditProposal(proposal, timePointYear(1500)), calendar);
     const newId = String(proposal.newFeature.id);

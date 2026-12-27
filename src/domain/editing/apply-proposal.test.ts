@@ -10,7 +10,7 @@ import { applyDrillProposal, applySplitProposal } from './apply-carve-proposal';
 import { applyMergeProposal } from './apply-merge-proposal';
 import { deriveAnchorId } from '../anchor-id';
 import { createEditProposal } from '../consistency/types';
-import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../merge/proposal';
+import { MERGE_STATUS, toMergeEditProposal } from '../merge/proposal';
 import { parentNone, propertyNew } from '../merge/decision';
 import { makeIdPorts } from '../merge/fixtures';
 import { eachInOwnSeries } from '../deletion/fixtures';
@@ -37,6 +37,7 @@ import type { AddSnapshot } from '../add/proposal';
 import type { SplitEditProposal } from '../knife/proposal';
 import type { DrillEditProposal } from '../drill/proposal';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
+import { mergeOnScreen } from '../../test-support/screen-proposals';
 
 const calendar = getCalendar('gregorian');
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -854,7 +855,7 @@ describe('applyMergeProposal', () => {
     }
 
     // Build the REAL merge proposal for A+B (leaf-only) and confirm 'sc' keeps its id.
-    const built = buildMergeProposal({
+    const built = mergeOnScreen(root, timePointYear(500), {
       features,
       vertices: store,
       targetIds: [asFeatureId('a'), asFeatureId('b')],
@@ -968,7 +969,7 @@ describe('applyMergeProposal', () => {
 
     const dHistoryBefore = root.histories.find((h) => h.featureId === d.feature.id)!;
 
-    const built = buildMergeProposal({
+    const built = mergeOnScreen(root, timePointYear(500), {
       features: [a, b, d.feature],
       vertices: store,
       targetIds: [asFeatureId('a'), asFeatureId('b')],
@@ -1028,7 +1029,7 @@ describe('applyMergeProposal', () => {
       });
     }
 
-    const built = buildMergeProposal({
+    const built = mergeOnScreen(root, timePointYear(500), {
       features,
       vertices: store,
       targetIds: [asFeatureId('a'), asFeatureId('b')],

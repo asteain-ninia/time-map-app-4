@@ -24,7 +24,6 @@ import type { GeoMultiPolygon } from '../../domain/geometry/index';
 import { asFeatureId, asRingId, asVertexId, type FeatureId, type VertexId } from '../../domain/ids';
 import { createOpenKnifeLine } from '../../domain/knife/knife-line';
 import {
-  assembleSplitProposal,
   createInheritanceChoiceAt,
   toEditProposal,
 } from '../../domain/knife/proposal';
@@ -36,6 +35,7 @@ import { createVertex, getVertex, type Vertex } from '../../domain/vertex';
 import { createLiveKnifeBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
 import { featuresAt, verticesAt } from '../live-lookup';
+import { splitOnScreen } from '../../test-support/screen-proposals';
 
 /** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */
 const KNIFE_TEST_GEO = createGeoParams(40075, 0);
@@ -184,7 +184,7 @@ describe('増分 8B の再手直し — 穴を斜めに横切る線の切り口�
     expect(result).toBeDefined();
     if (result === undefined) return;
     let n = 0;
-    const split = assembleSplitProposal({
+    const split = splitOnScreen(root0, SPLIT_AT, {
       target: sea,
       store: store.byId,
       result,
@@ -233,7 +233,7 @@ describe('増分 8B の再手直し — 片の頂点が無い切り口は黙っ�
     expect(result).toBeDefined();
     if (result === undefined) return;
     let n = 0;
-    const split = assembleSplitProposal({
+    const split = splitOnScreen(root0, SPLIT_AT, {
       target: sea,
       store: store.byId,
       result,

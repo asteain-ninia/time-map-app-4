@@ -11,17 +11,16 @@ import { createAnchorSnapshot, type AnchorSnapshot } from '../domain/anchor';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { PROCESS_STATUS, createEditProposal, type ProcessResult } from '../domain/consistency/index';
 import { rng } from '../domain/deletion/fixtures';
-import { drillRegion, toEditProposal as toDrillEditProposal } from '../domain/drill/index';
+import { toEditProposal as toDrillEditProposal } from '../domain/drill/index';
 import { buildSnapshot } from '../domain/editing/edit-flow';
 import { createLeafFeature, isDirectDomainLeaf, withAttributes, withLeafShape, type LeafFeature } from '../domain/feature';
 import { intersection, isMultiPolygonEmpty, isOk, type GeoMultiPolygon } from '../domain/geometry/index';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
-import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from '../domain/knife/proposal';
+import { createInheritanceChoiceAt, toEditProposal } from '../domain/knife/proposal';
 import { executeSplit } from '../domain/knife/split-geometry';
 import { createHoleRing, createShape, createTerritoryRing } from '../domain/ring';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../domain/vertex';
-import { createVertexReuseCheck } from '../domain/vertex-reuse';
 import { applyToEnd, type ApplyingBinding } from '../test-support/apply-to-end';
 import {
   createLiveAddBinding,
@@ -32,11 +31,12 @@ import {
 } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
 import { createLiveIntervalBinding } from './consistency-interval-binding';
-import { Y, aggOf, calendar, hist, issues, leafOf, project, reopen, verts } from './fixtures-vanish-shape';
+import { Y, aggOf, hist, issues, leafOf, project, reopen, verts } from './fixtures-vanish-shape';
 import { featuresAt, verticesAt } from './live-lookup';
 import { ANCHOR_INTERVAL_OP } from './property/contracts';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { buildVertexDeletePlan } from './vertex-delete';
+import { drillOnScreen, splitOnScreen } from '../test-support/screen-proposals';
 
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
 const ATTRIBUTES = createBasicAttributes('名', 0, 9999);
@@ -147,17 +147,15 @@ class Session {
     if (result === undefined) throw new Error('分けられない線');
     // 飛び地は続く側に付くので、本土（経度 40 まで）の片で選ぶ。
     const inherit = result.pieces!.findIndex(({ area }) => area.flat(2).some((c) => (keep === 'east' ? c.lon > lon && c.lon <= 40 : c.lon < lon)));
-    return this.commit(createLiveKnifeBinding(this.access), toEditProposal(assembleSplitProposal({
+    return this.commit(createLiveKnifeBinding(this.access), toEditProposal(splitOnScreen(this.root, Y(year), {
       target, store: store.byId, result, choice: createInheritanceChoiceAt(inherit),
       nonInherited: { attributes: ATTRIBUTES, color: COLOR }, ids: this.shapeIds(),
-      reusable: createVertexReuseCheck(this.root.histories, Y(year), calendar),
     }), Y(year)));
   }
   drill(year: number, region: readonly Corner[]): this {
-    const drilled = drillRegion({
+    const drilled = drillOnScreen(this.root, {
       target: this.leafAt(year)!, store: verticesAt(this.root, Y(year)), region: region.map(([lon, lat]) => ({ lon, lat })),
       editBaseTime: Y(year), newProperties: { attributes: ATTRIBUTES, color: COLOR }, ids: this.shapeIds(),
-      reusable: createVertexReuseCheck(this.root.histories, Y(year), calendar),
     });
     if (drilled.status !== 'drilled') throw new Error(`穴あけできない: ${drilled.message}`);
     return this.commit(createLiveDrillBinding(this.access), toDrillEditProposal(drilled.proposal, drilled.anchorTime));

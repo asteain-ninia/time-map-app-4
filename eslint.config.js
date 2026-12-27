@@ -117,6 +117,30 @@ const persistenceBoundary = {
   },
 };
 
+// 分割・穴あけ・合体の提案を束ねや確定まで通す検査は、画面と同じ頂点の判定を渡す `src/test-support/screen-proposals.ts`
+// を使う。提案の関数を直接呼ぶと、判定を渡し忘れても型では気付けず、画面では起きない番号の使い方を確かめてしまう。
+// 形だけを見る単体（domain の knife・drill・merge・geo・__bughunt__）は対象にしない。
+const screenProposals = {
+  files: ['src/**/*.test.{ts,tsx}', 'src/**/fixtures*.{ts,tsx}', 'src/test-support/**/*.ts'],
+  ignores: ['src/domain/{knife,drill,merge,geo,__bughunt__}/**', 'src/test-support/screen-proposals.ts'],
+  rules: {
+    'no-restricted-imports': [
+      'error',
+      {
+        ...persistenceBoundary.rules['no-restricted-imports'][1],
+        patterns: [
+          ...persistenceBoundary.rules['no-restricted-imports'][1].patterns,
+          {
+            regex: '(^|/)((knife|drill|merge)(/index|/proposal)?|drill/drill)$',
+            importNames: ['assembleSplitProposal', 'drillRegion', 'buildMergeProposal'],
+            message: '検査では src/test-support/screen-proposals.ts の splitOnScreen・drillOnScreen・mergeOnScreen を使う（画面と同じ頂点の判定を渡す）。',
+          },
+        ],
+      },
+    ],
+  },
+};
+
 export default tseslint.config(
   {
     // derle-import: デーレ界の実データ置き場と、その .gimoza を調べる補助(アプリコード外)。
@@ -151,6 +175,7 @@ export default tseslint.config(
     ...layerBoundaries,
   },
   persistenceBoundary,
+  screenProposals,
   {
     // 利用者に見える文字列は文言の表から引く（開発ガイド §5.99）。
     // 文字の範囲・表のファイル・除外の一覧は scripts/ui-text-rule.mjs の 1 か所にだけ書き、

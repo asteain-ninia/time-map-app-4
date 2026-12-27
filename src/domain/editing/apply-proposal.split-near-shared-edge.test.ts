@@ -22,7 +22,7 @@ import { buildForest } from '../hierarchy/forest';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
 import { freshIdPorts } from '../knife/fixtures';
 import { createClosedKnifeLine, createOpenKnifeLine } from '../knife/knife-line';
-import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from '../knife/proposal';
+import { createInheritanceChoiceAt, toEditProposal } from '../knife/proposal';
 import { executeSplit, largestPieceIndex, type SplitResult } from '../knife/split-geometry';
 import { parseManifest, PARSE_OUTCOME } from '../persistence';
 import { checkConsistency } from '../persistence/consistency';
@@ -34,8 +34,8 @@ import { detectTerminalOverlaps } from '../spatial/overlap';
 import { extractTerminalShapes } from '../spatial/terminals';
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../vertex';
-import { createVertexReuseCheck } from '../vertex-reuse';
 import { applySplitProposal } from './apply-carve-proposal';
+import { splitOnScreen } from '../../test-support/screen-proposals';
 
 const GEO = createGeoParams(40075, 0);
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
@@ -170,14 +170,13 @@ function splitWest(
   const knife = options.closed === true ? createClosedKnifeLine([...line]) : createOpenKnifeLine([...line]);
   const result = executeSplit(west, store, knife);
   if (result === undefined) throw new Error('分けられない線');
-  const proposal = assembleSplitProposal({
+  const proposal = splitOnScreen(root, T, {
     target: west,
     store: store.byId,
     result,
     choice: createInheritanceChoiceAt(largestPieceIndex(result, GEO)),
     nonInherited: { attributes: createBasicAttributes('新しい片', 0, 3000), color: COLOR },
     ids: freshIdPorts(),
-    reusable: createVertexReuseCheck(root.histories, T, CAL),
   });
   return { result, after: applySplitProposal(root, toEditProposal(proposal, T), CAL) };
 }

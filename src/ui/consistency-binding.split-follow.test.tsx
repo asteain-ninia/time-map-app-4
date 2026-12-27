@@ -13,7 +13,7 @@ import { createCoordinate } from '../domain/coordinate';
 import { createLeafFeature, referencedVertexIds, type LeafFeature } from '../domain/feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../domain/ids';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
-import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from '../domain/knife/proposal';
+import { createInheritanceChoiceAt, toEditProposal } from '../domain/knife/proposal';
 import { executeSplit, largestPieceIndex } from '../domain/knife/split-geometry';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../domain/persistence/fixtures';
 import type { FeatureHistory } from '../domain/persistence/index';
@@ -23,6 +23,7 @@ import { createVertex, createVertexStore, type Vertex } from '../domain/vertex';
 import { createLiveKnifeBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
 import { createGeoParams } from '../domain/geo/geo-params';
+import { splitOnScreen } from '../test-support/screen-proposals';
 
 /** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */
 const KNIFE_TEST_GEO = createGeoParams(40075, 0);
@@ -82,7 +83,7 @@ describe('分けるの新しい片は、使い回した元の頂点が後の年�
     const result = executeSplit(target, store, createOpenKnifeLine([createCoordinate(6, -1), createCoordinate(6, 11)]));
     if (result === undefined) throw new Error('分けられない線');
     let n = 0;
-    const proposal = assembleSplitProposal({
+    const proposal = splitOnScreen(root, year, {
       target,
       store: store.byId,
       result,

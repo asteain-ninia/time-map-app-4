@@ -23,13 +23,12 @@ import { referencedVertexIds, type Feature } from '../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../domain/ids';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
 import {
-  assembleSplitProposal,
   createInheritanceChoiceAt,
   toEditProposal,
 } from '../domain/knife/proposal';
 import { executeSplit, largestPieceIndex } from '../domain/knife/split-geometry';
 import { parentNone, propertyInherit } from '../domain/merge/decision';
-import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../domain/merge/proposal';
+import { MERGE_STATUS, toMergeEditProposal } from '../domain/merge/proposal';
 import { isParsed, parseManifest } from '../domain/persistence/boundary';
 import { checkConsistency } from '../domain/persistence/consistency';
 import { checkBeforeSave } from '../domain/persistence/pre-save';
@@ -42,10 +41,10 @@ import {
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../domain/vertex';
-import { createMergeVertexReuseCheck, createVertexReuseCheck } from '../domain/vertex-reuse';
 import { autoRepairOnLoad } from '../domain/persistence/repair';
 import { loadTmapBytes } from '../shell/io/load';
 import { createGeoParams } from '../domain/geo/geo-params';
+import { mergeOnScreen, splitOnScreen } from '../test-support/screen-proposals';
 
 /** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */
 const KNIFE_TEST_GEO = createGeoParams(40075, 0);
@@ -165,15 +164,13 @@ describe.skipIf(!existsSync(realPath))('実データ — 分ける・結ぶで�
       ]),
     );
     if (result === undefined) throw new Error('分けられない');
-    const splitProposal = assembleSplitProposal({
+    const splitProposal = splitOnScreen(root, timePointYear(3000), {
       target: alruk,
       store: w3000.store.byId,
       result,
       choice: createInheritanceChoiceAt(largestPieceIndex(result, KNIFE_TEST_GEO)),
       nonInherited: { attributes: createBasicAttributes('アルラーク分領', 3000, 3000), color: alruk.color },
       ids,
-      // App の配線と同じ判定（後の錨で動く頂点は使い回さない。実データには 3000 年より後ろの錨が無い）。
-      reusable: createVertexReuseCheck(root.histories, timePointYear(3000), calendar),
     });
     // 座標の変わらない頂点は元の id のまま（付け替えが無い）。
     expect(splitProposal.vertexRemap.size).toBe(0);
@@ -194,14 +191,13 @@ describe.skipIf(!existsSync(realPath))('実データ — 分ける・結ぶで�
     const ete = w3200.features.find((f) => f.attributes.name === 'エテ合議国');
     const teren = w3200.features.find((f) => f.attributes.name === 'テレン合議国');
     if (ete === undefined || teren === undefined) throw new Error('結ぶ対象が居ない');
-    const built = buildMergeProposal({
+    const built = mergeOnScreen(afterSplit, timePointYear(3200), {
       features: w3200.features,
       vertices: w3200.store,
       targetIds: [ete.id, teren.id],
       parentDecision: parentNone,
       propertyDecision: propertyInherit(ete.id),
       ids,
-      reusable: createMergeVertexReuseCheck(afterSplit.histories, timePointYear(3200), calendar),
     });
     if (built.status !== MERGE_STATUS.Proposal) throw new Error(JSON.stringify(built).slice(0, 200));
     expect(built.proposal.vertexRemap.size).toBe(0);

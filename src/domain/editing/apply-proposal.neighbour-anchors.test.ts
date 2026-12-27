@@ -24,13 +24,14 @@ import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '.
 import { freshIdPorts } from '../knife/fixtures';
 import { createOpenKnifeLine } from '../knife/knife-line';
 import {
-  assembleSplitProposal,
   createInheritanceChoiceAt,
   toEditProposal,
 } from '../knife/proposal';
 import { executeSplit, largestPieceIndex } from '../knife/split-geometry';
 import { parentNone, propertyNew } from '../merge/decision';
 import { makeIdPorts } from '../merge/fixtures';
+// 角の id を必ず作り直す条件を渡すので、画面と同じ判定を渡す `mergeOnScreen` は使わない（下の `mergeAt`）。
+// eslint-disable-next-line no-restricted-imports
 import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../merge/proposal';
 import { INCONSISTENCY, checkConsistency } from '../persistence/consistency';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
@@ -42,6 +43,7 @@ import { createVertexReuseCheck } from '../vertex-reuse';
 import { applySplitProposal } from './apply-carve-proposal';
 import { applyMergeProposal } from './apply-merge-proposal';
 import { createGeoParams } from '../geo/geo-params';
+import { splitOnScreen } from '../../test-support/screen-proposals';
 
 /** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */
 const KNIFE_TEST_GEO = createGeoParams(40075, 0);
@@ -116,14 +118,13 @@ function splitAt(root: DomainProject, targetId: string, year: number, line: read
   const store = createVertexStore(world.vertices);
   const result = executeSplit(feature, store, createOpenKnifeLine([...line]));
   if (result === undefined) throw new Error('分けられない線');
-  const proposal = assembleSplitProposal({
+  const proposal = splitOnScreen(root, timePointYear(year), {
     target: feature,
     store: store.byId,
     result,
     choice: createInheritanceChoiceAt(largestPieceIndex(result, KNIFE_TEST_GEO)),
     nonInherited: { attributes: createBasicAttributes('新しい片', year, 3000), color: COLOR },
     ids: freshIdPorts(),
-    reusable: createVertexReuseCheck(root.histories, timePointYear(year), CAL),
   });
   return { proposal, after: applySplitProposal(root, toEditProposal(proposal, timePointYear(year)), CAL) };
 }

@@ -17,7 +17,7 @@ import fc from 'fast-check';
 
 import { applyAddProposal } from './apply-add-proposal';
 import { applyMergeProposal } from './apply-merge-proposal';
-import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../merge/proposal';
+import { MERGE_STATUS, toMergeEditProposal } from '../merge/proposal';
 import { parentNone, propertyNew } from '../merge/decision';
 import { eachInOwnSeries } from '../deletion/fixtures';
 import { makeIdPorts } from '../merge/fixtures';
@@ -36,6 +36,7 @@ import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry } from '../anchor-series';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
+import { mergeOnScreen } from '../../test-support/screen-proposals';
 
 const calendar = getCalendar('gregorian');
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -157,7 +158,7 @@ describe('A5 merge snapshot prune — leaf-only chain (step-4 neighbour remap + 
 
         const i = pick % (n - 1); // merge leaf i + leaf i+1 (adjacent)
         const targetIds = [asFeatureId(`leaf${i}`), asFeatureId(`leaf${i + 1}`)];
-        const built = buildMergeProposal({
+        const built = mergeOnScreen(root, TMERGE, {
           features: chain.features,
           vertices: store,
           targetIds,
@@ -228,7 +229,7 @@ describe('A5 merge snapshot prune — folding aggregate children (step-1 delete 
     const root: DomainProject = { ...emptyProject(), histories: eachInOwnSeries([history], calendar) };
     assertAllSnapshotsLean(root, 'baseline (aggregate + 2 children)');
 
-    const built = buildMergeProposal({
+    const built = mergeOnScreen(root, TMERGE, {
       features: [childA, childB, aggregate],
       vertices: store,
       targetIds: [childA.id, childB.id],
@@ -301,7 +302,7 @@ describe('A5 merge snapshot prune — aggregate-only merge (step-2 survived rewr
     root = { ...root, histories: eachInOwnSeries(root.histories, calendar) };
     assertAllSnapshotsLean(root, 'baseline (two aggregates)');
 
-    const built = buildMergeProposal({
+    const built = mergeOnScreen(root, TMERGE, {
       features: allFeatures,
       vertices: store,
       targetIds: [A.aggId, B.aggId],

@@ -4,10 +4,9 @@ import { applyEditProposal } from '../domain/editing/apply-proposal';
 import { changeStart } from '../domain/anchor-series';
 import { editFeatureInterval } from '../domain/affiliation/interval-edit';
 import { applySplitProposal } from '../domain/editing/apply-carve-proposal';
-import { createVertexReuseCheck } from '../domain/vertex-reuse';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
 import { executeSplit, largestPieceIndex } from '../domain/knife/split-geometry';
-import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from '../domain/knife/proposal';
+import { createInheritanceChoiceAt, toEditProposal } from '../domain/knife/proposal';
 import { freshIdPorts } from '../domain/knife/fixtures';
 import { createGeoParams } from '../domain/geo/geo-params';
 import { createEditProposal, PROCESS_STATUS, type Resolution } from '../domain/consistency/index';
@@ -43,6 +42,7 @@ import { EDIT_MODE } from './state/session';
 import { TOOL_ID } from './shell/tools';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { applyToEnd } from '../test-support/apply-to-end';
+import { splitOnScreen } from '../test-support/screen-proposals';
 
 const cal = getCalendar('gregorian');
 const color = createColorInfo(true, '#101010', '#202020', '#303030');
@@ -303,10 +303,9 @@ describe('B463〜B465の原因と対照', () => {
     const store = verticesAt(root,y(1000));
     const cut = executeSplit(feature,store,createOpenKnifeLine([createCoordinate(-1,7),createCoordinate(11,7)]));
     if (cut === undefined) throw new Error('分けられない');
-    const proposal = assembleSplitProposal({ target:feature,store:store.byId,result:cut,
+    const proposal = splitOnScreen(root, y(1000), { target:feature,store:store.byId,result:cut,
       choice:createInheritanceChoiceAt(largestPieceIndex(cut,createGeoParams(40075,0))),
       nonInherited:{attributes:createBasicAttributes('片',1000,9999),color}, ids:freshIdPorts(),
-      reusable:createVertexReuseCheck(root.histories,y(1000),cal,root.snapMarks),
     });
     const split = applySplitProposal(root,toEditProposal(proposal,y(1000)),cal);
     const nextId = proposal.vertexRemap.get(v('A0'))!;
@@ -336,10 +335,9 @@ describe('B463〜B465の原因と対照', () => {
     const cut = executeSplit(feature,store,createOpenKnifeLine([createCoordinate(3,-1),createCoordinate(3,11)]));
     if (cut === undefined) throw new Error('分けられない');
     for (const inheritIndex of [0,1]) {
-      const proposal = assembleSplitProposal({ target:feature,store:store.byId,result:cut,
+      const proposal = splitOnScreen(root, y(1000), { target:feature,store:store.byId,result:cut,
         choice:createInheritanceChoiceAt(inheritIndex),
         nonInherited:{attributes:createBasicAttributes('片',1000,9999),color}, ids:freshIdPorts(),
-        reusable:createVertexReuseCheck(root.histories,y(1000),cal,root.snapMarks),
       });
       const split = applySplitProposal(root,toEditProposal(proposal,y(1000)),cal);
       // 隣 B の角は、番号が替わる選び方でも以前の錨から同じ番号に揃う。
@@ -558,12 +556,11 @@ describe('動かしてから同年の吸着を行った角の古い年での分�
     const store = verticesAt(root,y(1000));
     const cut = executeSplit(feature,store,createOpenKnifeLine([createCoordinate(-1,7),createCoordinate(11,7)]));
     if (cut === undefined) throw new Error('分けられない');
-    const proposal = assembleSplitProposal({
+    const proposal = splitOnScreen(root, y(1000), {
       target: feature, store: store.byId, result: cut,
       choice: createInheritanceChoiceAt(largestPieceIndex(cut,createGeoParams(40075,0))),
       nonInherited: { attributes: createBasicAttributes('片',1000,9999), color },
       ids: freshIdPorts(),
-      reusable: createVertexReuseCheck(root.histories,y(1000),cal,root.snapMarks),
     });
     const newPiece = proposal.newFeature.id;
     const edit = toEditProposal(proposal,y(1000));

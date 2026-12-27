@@ -20,7 +20,6 @@ import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtur
 import type { Feature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId, type ShapeToolIdPorts } from '../../domain/ids';
 import {
-  buildMergeProposal,
   MERGE_STATUS,
   mergeEndingTargets,
   planMergeTargetFates,
@@ -35,6 +34,7 @@ import { createVertexStore, type Vertex } from '../../domain/vertex';
 import { createLiveMergeBinding } from '../consistency-binding';
 import { mergeLaterNotice } from './merge-later-anchors-notice';
 import { childIdsIn } from '../../domain/hierarchy/fixtures-existence';
+import { mergeOnScreen } from '../../test-support/screen-proposals';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -130,7 +130,7 @@ function commitMerge(
   decision: ParentDecision = parentNone,
 ) {
   const ids = idPorts();
-  const merge = buildMergeProposal({
+  const merge = mergeOnScreen(root, Y(year), {
     features: featuresAt(root, year),
     vertices: createVertexStore(verticesAt(root, year)),
     targetIds: targetIds.map(fid),
@@ -700,7 +700,7 @@ describe('時間的飛び地の後に戻る結合の主体: 戻る年から、�
     ]);
     expect(inconsistenciesOf(root)).toEqual([]);
     const ids = idPorts();
-    const merge = buildMergeProposal({
+    const merge = mergeOnScreen(root, Y(3200), {
       features: featuresAt(root, 3200),
       vertices: createVertexStore(verticesAt(root, 3200)),
       targetIds: [fid('L'), fid('M')],

@@ -20,7 +20,7 @@ import { editFeatureInterval } from '../domain/affiliation/interval-edit';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { PROCESS_STATUS, createEditProposal, type ProcessResult } from '../domain/consistency/index';
 import { createCoordinate, type WorldCoordinate } from '../domain/coordinate';
-import { drillRegion, toEditProposal as toDrillEditProposal } from '../domain/drill/index';
+import { toEditProposal as toDrillEditProposal } from '../domain/drill/index';
 import {
   createAggregateFeature,
   createLeafFeature,
@@ -31,7 +31,7 @@ import {
 } from '../domain/feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
-import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from '../domain/knife/proposal';
+import { createInheritanceChoiceAt, toEditProposal } from '../domain/knife/proposal';
 import { executeSplit } from '../domain/knife/split-geometry';
 import { buildForest } from '../domain/hierarchy/forest';
 import { distinctAnchorTimes } from '../domain/persistence/consistency';
@@ -51,7 +51,6 @@ import { createShape, createTerritoryRing } from '../domain/ring';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear, timePointYearMonthDay, type TimePoint } from '../domain/time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../domain/vertex';
-import { createVertexReuseCheck } from '../domain/vertex-reuse';
 import {
   createLiveAddBinding,
   createLiveDrillBinding,
@@ -65,6 +64,7 @@ import { UI_COMMAND_LABEL } from './shell/command-result';
 import { buildVertexDeletePlan } from './vertex-delete';
 import { applyToEnd, type ApplyingBinding } from '../test-support/apply-to-end';
 import { withOwnVertex } from '../test-support/own-vertex';
+import { drillOnScreen, splitOnScreen } from '../test-support/screen-proposals';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -174,7 +174,7 @@ class Session {
     const target = this.leafAt(year, owner);
     const result = executeSplit(target, verticesAt(this.root, t), createOpenKnifeLine([...line]));
     if (result === undefined) throw new Error('分けられない線');
-    const proposal = assembleSplitProposal({
+    const proposal = splitOnScreen(this.root, t, {
       target,
       store: verticesAt(this.root, t).byId,
       result,
@@ -185,14 +185,13 @@ class Session {
         nextVertexId: this.access.nextVertexId,
         nextRingId: this.access.nextRingId,
       },
-      reusable: createVertexReuseCheck(this.root.histories, t, calendar),
     });
     this.commit(createLiveKnifeBinding(this.access), toEditProposal(proposal, t), preferMade);
   }
   /** 穴あけ: `year` 年に `owner` へ範囲 `region` の穴をあける。 */
   drill(year: When, owner: string, region: readonly WorldCoordinate[]): void {
     const t = Y(year);
-    const drilled = drillRegion({
+    const drilled = drillOnScreen(this.root, {
       target: this.leafAt(year, owner),
       store: verticesAt(this.root, t),
       region,
@@ -203,7 +202,6 @@ class Session {
         nextVertexId: this.access.nextVertexId,
         nextRingId: this.access.nextRingId,
       },
-      reusable: createVertexReuseCheck(this.root.histories, t, calendar),
     });
     if (drilled.status !== 'drilled') throw new Error(`穴あけできない: ${drilled.message}`);
     this.commit(createLiveDrillBinding(this.access), toDrillEditProposal(drilled.proposal, drilled.anchorTime), preferMade);
