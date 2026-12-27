@@ -36,6 +36,7 @@ import {
   ADD_TOOL_KIND,
   canCircleWorld,
   draftLookupCoordinates,
+  joinedFaceShape,
   minVerticesFor,
   chosenParentOf,
   PARENT_TOP_LEVEL,
@@ -85,6 +86,7 @@ import { poleReachDeg, snapReachDeg } from './snap-reach';
 import { SnapOptions } from './SnapOptions';
 import { ADD_STRINGS, snapPreviewText, type SaveNavigationKind } from './strings';
 import { addToolKindFor } from './tool-kind';
+import type { FacesContaining } from './snap-ports';
 import { ADD_PHASE, useAddTool, type AddCommittedInfo, type StartAddProcess, type StartAddProcessWithProgress } from './useAddTool';
 import { useDeferredCommit, type CommitScheduler } from '../shell/useDeferredCommit';
 import { processProgressText } from '../shell/process-progress';
@@ -241,7 +243,7 @@ export interface AddToolControllerProps<S> {
    * **候補の一覧は絞らない** ―― 含んでいることは上位領域である条件ではないため。
    * 渡されなければ既定を決めない（利用者が選ぶ）。
    */
-  readonly facesContaining?: ((coordinates: readonly WorldCoordinate[]) => readonly FeatureId[]) | undefined;
+  readonly facesContaining?: FacesContaining | undefined;
   /** Nearest existing-vertex proximity resolver (FR-31; U10/U24). */
   readonly resolveProximity?: AddToolControllerOptionalPorts['resolveProximity'];
   /** FR-29: その座標が内側か境界の上にある末端地物の全部（U10。可否も文言もこの 1 本から作る）。 */
@@ -1275,7 +1277,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     // `facesContaining` は内側から外側の順。候補一覧に居る（＝その年に選べる）
     // いちばん内側のものを採る。
     // 吸着した点は保存されている座標で引く（地図を 1 周送って描いても、親の角が親の線の上に載る）。
-    return facesContaining(draftLookupCoordinates(draft)).find((id) => known.has(id)) ?? null;
+    return facesContaining(draftLookupCoordinates(draft), joinedFaceShape(draft)).find((id) => known.has(id)) ?? null;
   }, [parentCandidates, facesContaining, draft, sessionTool]);
 
   // **点を打つ局面へ戻る前に利用者が選んでいた上位領域**（B491）。もう一度確定して欄が開いたら、

@@ -86,4 +86,5 @@ export {
   resolveParentId,
   type AssembleProposalInput,
   assembleAddProposal,
+  joinedFaceShape,
 } from './proposal';

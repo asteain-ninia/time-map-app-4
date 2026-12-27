@@ -15,10 +15,10 @@ import { longEdgeStartIndexes, MAX_EDGE_LON_SPAN_DEG } from '../geo/long-edge';
 import { samePointAcrossSeam } from '../geo/seam';
 import { ringHasNoArea, ringSelfIntersects } from '../geometry/predicates';
 import { ringOverlapsOwnWorldTurn } from '../geometry/ring-flaws';
-import type { PoleSide } from '../ring';
+import { POLE_SIDE, type PoleSide } from '../ring';
 import { CIRCLING_PROBLEM, circlingProblem } from '../world-ring/circling-draft';
 import { joinedOutline, type JoinedOutline } from '../world-ring/joined-ends';
-import { continuousCorners, POLE_CORNER_PROBLEM, poleCornerProblem } from '../world-ring/pole-corner';
+import { continuousCorners, POLE_CORNER_PROBLEM, POLE_LAT, poleCornerProblem } from '../world-ring/pole-corner';
 import { SAME_WIDTH } from '../world-ring/pole-span';
 
 import { readCircling, readPoleSpan } from './circling-draft';
@@ -87,7 +87,12 @@ export function draftCoordinates(draft: ShapeDraft): readonly WorldCoordinate[] 
  * 用途には使わない（そちらは周回を合わせた {@link draftCoordinates}）。
  */
 export function draftLookupCoordinates(draft: ShapeDraft): readonly WorldCoordinate[] {
-  return draft.vertices.map((v) => v.sharedVertexCoordinate ?? v.coordinate);
+  const points = draft.vertices.map((v) => v.sharedVertexCoordinate ?? v.coordinate);
+  // 極まで描いて一周の輪郭に書き直した面は、置いた極の点が輪郭に無い。ここでは足す（B665）。
+  return draft.kind === ADD_TOOL_KIND.Face && draft.circlingSide !== undefined &&
+    draft.joinedHoles?.every((hole) => hole.circlingSide === undefined) === true
+    ? [...points, { lon: 0, lat: draft.circlingSide === POLE_SIDE.North ? POLE_LAT : -POLE_LAT }]
+    : points;
 }
 
 // --- Rejection (machine code + Japanese message handled at UI; 教訓 5.26) ----

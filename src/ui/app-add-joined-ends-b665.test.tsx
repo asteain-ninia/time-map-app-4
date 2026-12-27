@@ -125,6 +125,39 @@ describe('地図の左右の端まで描いた面（B665）', () => {
     expectSound(app);
   });
 
+  describe('上位領域の既定', () => {
+    const line = (lat: number): LonLat[] => [-180, -90, 0, 90].map((lon) => [lon, lat]);
+    const flat = (lat: number): LonLat[] => [...line(lat), [180, lat], [180, -90], [-180, -90]];
+    const parentOf = (app: AppBench) => leafNamed(app, '国 A').parentId;
+
+    it.each([
+      ['境を共有する帯の国', face('N', { at: line(-30), side: S }, [{ at: line(-60), side: S }]), flat(-60)],
+      ['境を共有する、北の全部の国', face('N', { at: line(-70), side: 'north' }), flat(-70)],
+      ['境の全部の点が線の上にある普通の輪郭の国', face('N', { at: [...line(-50), ...line(-30).reverse()] }), flat(-50)],
+    ])('%sは、土地が重ならないので入らない', async (_, neighbour, points) => {
+      const app = await open([neighbour]);
+      await draw(app, points);
+      expect(app.has('conflict-dialog')).toBe(false);
+      expect(parentOf(app)).toBeUndefined();
+      expectSound(app);
+    });
+
+    it.each([['南極まで届く面', TO_POLE], ['海岸線が一直線の、南極まで届く面', flat(-60)], ['極に届かない面', BAND]])(
+      '%sを丸ごと含む国は入る', async (_, points) => {
+        const app = await open([face('W', { at: line(-20), side: S })]);
+        await draw(app, points);
+        expect(app.has('conflict-dialog')).toBe(false);
+        expect(parentOf(app)).toBe('W');
+        expectSound(app);
+      });
+
+    it('海岸線だけを含み、極を含まない帯の国は入らず、重なりの解決を出す', async () => {
+      const app = await open([face('W', { at: line(-20), side: S }, [{ at: line(-80), side: S }])]);
+      await draw(app, TO_POLE);
+      expect(app.has('conflict-dialog')).toBe(true);
+    });
+  });
+
   it('重なりを解決して確定したときも知らせる', async () => {
     const app = await open([face('N', box(-60, -69, -30, -40))]);
     await draw(app, TO_POLE);
