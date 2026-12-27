@@ -6,13 +6,15 @@ import { describe, expect, it } from 'vitest';
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry, type AnchorSeries } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
-import { createLineFeature, createPointFeature, type Feature } from '../feature';
-import { asAnchorId, asFeatureId, asVertexId } from '../ids';
+import { createLeafFeature, createLineFeature, createPointFeature, type Feature } from '../feature';
+import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
+import { createShape, createTerritoryRing } from '../ring';
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore } from '../vertex';
 
 import { absorbRepeatedAnchors } from './absorb-repeated-anchors';
+import type { TimeInterval } from './series-intervals';
 
 const calendar = getCalendar('gregorian');
 const ID = asFeatureId('f');
@@ -39,5 +41,61 @@ describe('absorbRepeatedAnchors: 中身の比べ', () => {
     const series: AnchorSeries = { entries: [entry(1000, feature, 0), entry(1500, feature, 0), entry(1800, feature, 5)] };
     const years = absorbRepeatedAnchors(series, ID, calendar, undefined).entries.map((e) => e.start.year);
     expect(years).toEqual([1000, 1800]);
+  });
+});
+
+/** 四角 1 枚の面。`from` は輪の始まりの角、`circling` は世界を一周する輪郭の向き。 */
+const CORNERS = ['a', 'b', 'c', 'd'].map((id, i) => createVertex(asVertexId(id), { lon: i * 10, lat: i % 2 }));
+const face = (from = 0, circling?: 'north' | 'south'): Feature => {
+  const ids = CORNERS.map((v) => v.id);
+  return createLeafFeature(ID, ATTRIBUTES, COLOR, createShape([
+    createTerritoryRing(asRingId(`r-${String(from)}`), [...ids.slice(from), ...ids.slice(0, from)], undefined, circling),
+  ]));
+};
+const at = (year: number, feature: Feature | null, end?: number, id = `f-${String(year)}`) =>
+  createAnchorEntry(
+    createAnchor(asAnchorId(id), createAnchorSnapshot(feature === null ? [] : [feature], createVertexStore(feature === null ? [] : CORNERS))),
+    timePointYear(year),
+    end === undefined ? null : timePointYear(end),
+  );
+const yearsAfter = (entries: AnchorSeries['entries'], before?: AnchorSeries['entries'], within?: TimeInterval) =>
+  absorbRepeatedAnchors({ entries }, ID, calendar, before === undefined ? undefined : { entries: before }, within)
+    .entries.map((e) => e.start.year);
+
+describe('absorbRepeatedAnchors: 面の中身の比べ', () => {
+  it('輪の始まりの角と欄の並びだけが違う歴史の錨は、同じ中身として消す', () => {
+    const { id, ...rest } = face();
+    expect(yearsAfter([at(1000, face()), at(1200, face(2)), at(1400, { ...rest, id })])).toEqual([1000]);
+  });
+
+  it('世界を一周する輪郭の、土地の側が逆の歴史の錨は残す', () => {
+    expect(yearsAfter([at(1000, face(0, 'north')), at(1200, face(0, 'south'))])).toEqual([1000, 1200]);
+  });
+
+  it('頂点の緯度だけが違う歴史の錨は残す', () => {
+    const moved = createAnchorEntry(
+      createAnchor(asAnchorId('moved'), createAnchorSnapshot([face()], createVertexStore(
+        CORNERS.map((v, i) => (i === 0 ? createVertex(v.id, { lon: v.coordinate.lon, lat: 5 }) : v)),
+      ))),
+      timePointYear(1200),
+      null,
+    );
+    expect(yearsAfter([at(1000, face()), moved])).toEqual([1000, 1200]);
+  });
+});
+
+describe('absorbRepeatedAnchors: 消す歴史の錨の範囲', () => {
+  it('編集の前は途切れていた 2 つの歴史の錨が、編集で同じ中身のまま続けば 1 つにする', () => {
+    const later = at(1200, face());
+    expect(yearsAfter([at(1000, face()), later], [at(1000, face(), 1100), later])).toEqual([1000]);
+  });
+
+  it('期間を渡すと、その期間の中で始まる歴史の錨だけを消す', () => {
+    const entries = [at(1000, face()), at(1200, face()), at(1400, face())];
+    expect(yearsAfter(entries, undefined, { start: timePointYear(1000), end: timePointYear(1400) })).toEqual([1000, 1400]);
+  });
+
+  it('この地物の記録の無い歴史の錨は、続いていてもまとめない', () => {
+    expect(yearsAfter([at(1000, face()), at(1200, null), at(1400, null)])).toEqual([1000, 1200, 1400]);
   });
 });

@@ -77,7 +77,7 @@ export function keepReleasedDirectDomains(
     const vanished = intersectIntervals(released, directDomainReading(now, featureId).absent, calendar);
     if (vanished.length === 0) return state;
     const kept = subtractIntervals(vanished, returningParentYears(now, featureId), calendar);
-    return kept.length === 0 ? state : releaseDirectDomainWithin(state, featureId, kept, calendar);
+    return releaseDirectDomainWithin(state, featureId, kept, calendar);
   }, after);
 }
 
