@@ -52,8 +52,6 @@ export {
   uiProjectSettingsSchema,
   uiSettingsSchema,
   type PersistedUiSettings,
-  type PersistedBundle,
-  savedBundleSchema,
   type Manifest,
 } from './schema';
 

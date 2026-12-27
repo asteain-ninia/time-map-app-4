@@ -4,7 +4,6 @@
 //   - 775 行のフラットな名前一覧を **階層ツリー＋仮想スクロール** にする（G-7）
 //   - 行が [色][展開][名前][種別][錨の本数][👁] を運ぶ（種別 = G-2 の受け口）
 //   - **同名が複数あるときだけ**見分けを足す（〈親名〉→ 階層のみち → 通し番号と座標）
-//   - **作業のまとまり（束）と「◀前へ 3/220 次へ▶」** で 220 件を順に片付けられる
 //   - **その場編集**（名前・種別）。行を選ぶと素性欄へ行かずに直せる
 //   - 「地物を検索」を絞り込み欄へ統合する（E-6。母集団の食い違い N-41 が消える）
 //
@@ -12,7 +11,6 @@
 // 5,000 行でも DOM に載るのは窓に入るぶん＋前後 2 行だけである。
 //
 // **母集団は「現在時刻 / 通史」の 2 つのまま**（U-18 の裁定、§N-14 の (A)）。
-// 「この年に変わったもの」は 3 つ目の選択肢ではなく、**作業のまとまりの既定の式**の 1 つ。
 //
 // **表示条件で隠した地物も行は消さない**（増分 4 の手直し B1 / 決定 (2)）。一覧は
 // 「探す」ための場所なので、隠したものが消えると **隠したこと自体を取り消せなくなる**
@@ -33,7 +31,7 @@ import type { StoreApi } from 'zustand/vanilla';
 
 import { featureDisplayNameIn, latestRecordedNames } from '../../domain/editing/containing-history';
 import { featureDisplayName, visibleFeatureName } from '../../domain/feature';
-import { buildForest, descendantIds, walkToRoot } from '../../domain/hierarchy/forest';
+import { buildForest, walkToRoot } from '../../domain/hierarchy/forest';
 import { idToString, type FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/index';
 import type { TimePoint } from '../../domain/time/time-point';
@@ -55,25 +53,6 @@ import { formatThisTime, formatTimePoint } from '../timeline/time-display';
 import { useRowTimeMove } from '../timeline/useRowTimeMove';
 import { useLatestHandler } from '../use-latest-handler';
 
-import {
-  BUNDLE_KIND,
-  BUNDLE_PRESETS,
-  DONE_CHANGE,
-  buildBundle,
-  bundleIndexOf,
-  doneChangesOf,
-  doneIdsOf,
-  firstUnfinishedIndex,
-  indexOfMember,
-  nextUnfinishedIndex,
-  stepIndex,
-  unavailableMemberCount,
-  unfinishedAbsentCount,
-  type Bundle,
-  type BundleCurrent,
-  type BundleSource,
-  type DoneChange,
-} from './bundle';
 import { KIND_LABEL_TOGGLE } from './filter-state';
 import {
   LEDGER_ROW_HEIGHT,
@@ -95,7 +74,7 @@ import {
 import type { LedgerDraftStatusStore } from './ledger-draft-status';
 import type { LedgerFilterFocusStore } from './ledger-focus';
 import { LEDGER_MODE } from './ledger-state';
-import { BUNDLE_STRINGS, LEDGER_STRINGS } from './strings';
+import { LEDGER_STRINGS } from './strings';
 import { HIDDEN_REASON, type HiddenReason } from './visibility';
 
 /** その場編集の結果。null なら通った、文字列なら断られた理由（G-20 / G-23 の共通枠へ）。 */
@@ -133,17 +112,12 @@ export interface FeatureLedgerProps<S> {
    */
   readonly onResult?: (message: string) => void;
   /**
-   * 束の送りで次の地物を選んだあと、**素性欄の名前欄へ焦点を入れる**要求（設計書 §C.5）。
-   * 器（素性欄）が持っている焦点を一覧が直接触らないための口。
-   */
-  readonly onFocusNameField?: () => void;
-  /**
    * 絞り込み欄へ焦点を入れてほしい、という要求の口（Ctrl+F ＝「地物を検索」の行き先。
    * E-6）。**DOM を名前で探さない**ための細い口である（結合点 #3 の反省）。
    */
   readonly filterFocus?: LedgerFilterFocusStore;
   /**
-   * 鍵盤・メニューからの指図（Alt+↑ / Alt+↓ / F2）の口（手直し B8）。
+   * 鍵盤・メニューからの指図（F2）の口（手直し B8）。
    * 合成ルートが `CommandRegistry` に繋ぐ。
    */
   readonly commands?: LedgerCommandStore;
@@ -169,42 +143,6 @@ type EyeAction =
   | { readonly kind: 'showIndividual' }
   | { readonly kind: 'showKindLabel'; readonly label: string }
   | { readonly kind: 'refuse'; readonly reason: string };
-
-/** 一覧の状態行に出す、送りの知らせの種類。文は表示中の年の状態から引く（{@link noUnfinishedText}）。 */
-const BUNDLE_NOTICE = {
-  /** 送りで選べる未処理が無い。 */
-  NoUnfinished: 'noUnfinished',
-  /** 送りが末尾から先頭へ戻った。 */
-  Wrapped: 'wrapped',
-} as const;
-
-type BundleNotice = (typeof BUNDLE_NOTICE)[keyof typeof BUNDLE_NOTICE];
-
-/**
- * 送りで選べる未処理が無いことを言う文。いまの年に居ないだけの残りがあれば、そう言う（B494）。
- * 選べる未処理があるなら null（年の移動や取り消しで状態が変わったら、前の知らせを出し続けない。B627）。
- */
-function noUnfinishedText(
-  bundle: Bundle,
-  done: ReadonlySet<FeatureId>,
-  available: (featureId: FeatureId) => boolean,
-): string | null {
-  if (firstUnfinishedIndex(bundle, done, available) !== null) return null;
-  const absent = unfinishedAbsentCount(bundle, done, available);
-  return absent === 0 ? LEDGER_STRINGS.bundleAllDone : LEDGER_STRINGS.bundleRestAbsent(absent);
-}
-
-/** 「済」の説明（何を直したか。設計書 §H.1 の第一表記をここに置く）。 */
-function doneTitleOf(change: DoneChange | null): string {
-  switch (change) {
-    case DONE_CHANGE.KindLabel:
-      return LEDGER_STRINGS.doneTitleKindLabel;
-    case DONE_CHANGE.Both:
-      return LEDGER_STRINGS.doneTitleBoth;
-    default:
-      return LEDGER_STRINGS.doneTitleName;
-  }
-}
 
 /** その行の 🚫 の説明（何で隠れていて、押すと何が起きるか）。 */
 function hiddenTitleOf(reason: HiddenReason, kindLabel: string): string {
@@ -306,7 +244,6 @@ function LedgerRowView(props: {
       aria-selected={active}
       aria-expanded={row.hasChildren ? row.expanded : undefined}
       data-testid={`ledger-row-${id}`}
-      data-done={row.done ? 'true' : 'false'}
       data-hidden={row.hidden ? 'true' : 'false'}
       data-marked={marked ? 'true' : 'false'}
       style={{
@@ -405,18 +342,9 @@ function LedgerRowView(props: {
               {row.qualifier}
             </span>
           )}
-          {row.done && (
-            <span
-              className="ledger__done"
-              data-testid={`ledger-done-${id}`}
-              title={doneTitleOf(row.doneChange)}
-            >
-              {LEDGER_STRINGS.doneMark}
-            </span>
-          )}
           {active && row.keptForSelection && (
             <span
-              className="ledger__done"
+              className="ledger__outside"
               data-testid={`ledger-outside-filter-${id}`}
               title={LEDGER_STRINGS.outsideFilterTitle}
             >
@@ -547,7 +475,6 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     onQuickEdit,
     onRefusal,
     onResult,
-    onFocusNameField,
     filterFocus,
     commands,
     onRowContextMenu,
@@ -564,7 +491,6 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
   const ledger = useStore(store, (s) => s.ledger);
   const mode = useStore(store, (s) => s.mode);
   const activeTool = useStore(store, (s) => s.activeTool);
-  const undoRedoNonce = useStore(store, (s) => s.undoRedoNonce);
   const projectLoadNonce = useStore(store, (s) => s.projectLoadNonce);
 
   const editable = canEdit(mode);
@@ -589,13 +515,6 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     readonly initialValue: string;
     readonly value: string;
   } | null>(null);
-  /** 束を作る前の式の下書き（画面に出して編集できる＝設計書 §C.5）。 */
-  const [expressionDraft, setExpressionDraft] = useState<string>(
-    BUNDLE_PRESETS[0]?.expression ?? '',
-  );
-  const [presetId, setPresetId] = useState<string>(BUNDLE_PRESETS[0]?.id ?? '');
-  /** 一覧の状態行に出す知らせ（送りの回り込み・全部済んだ）。 */
-  const [notice, setNotice] = useState<BundleNotice | null>(null);
 
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const filterInputRef = useRef<HTMLInputElement | null>(null);
@@ -649,49 +568,8 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     // domain / currentTime は購読の門で、中身は getRoot / getTime から fresh に読む。
   }, [getRoot, getTime, domain, currentTime, filter, displayControl]);
 
-  // --- 作業のまとまり ---------------------------------------------------------
-  const bundle = ledger.bundle;
-  /**
-   * いまの名前・種別を id で引く表（手直し G8）。
-   *
-   * **配列を `find` で舐めない。** 束の「済」は全メンバーぶん引くので、5,000 件の
-   * 束では 1 回の算出が 2,500 万回の比較になり、絞り込み・編集・時刻の変更のたびに
-   * 右パネルが詰まる。表にすれば 1 周で済む。
-   */
-  const currentById = useMemo(() => {
-    const out = new Map<FeatureId, BundleCurrent>();
-    for (const f of ledgerFeatures) out.set(f.id, { name: f.name, kindLabel: f.kindLabel });
-    return out;
-  }, [ledgerFeatures]);
-  const currentOf = useCallback(
-    (featureId: FeatureId) => currentById.get(featureId),
-    [currentById],
-  );
-  const doneChanges = useMemo(
-    () =>
-      bundle === null
-        ? new Map<FeatureId, DoneChange>()
-        : doneChangesOf(bundle, currentOf),
-    [bundle, currentOf],
-  );
-  const doneIds = useMemo(() => new Set(doneChanges.keys()), [doneChanges]);
-  /**
-   * そのメンバーがいま選べるか（手直し G2）。**削除された地物・その年に居ない地物**は
-   * 並びには残すが送りでは飛ばす ―― 飛ばさないと「次へ」で素性欄が空・カメラも動かない
-   * 幽霊が選ばれ、しかも永久に済にならないので束が終わらない。
-   */
-  const memberAvailable = useCallback(
-    (featureId: FeatureId): boolean => currentById.has(featureId),
-    [currentById],
-  );
-  const unavailableCount = useMemo(
-    () => (bundle === null ? 0 : unavailableMemberCount(bundle, memberAvailable)),
-    [bundle, memberAvailable],
-  );
-  const bundleIndex = useMemo(
-    () => (bundle === null ? undefined : bundleIndexOf(bundle)),
-    [bundle],
-  );
+  /** いまの年に居る地物の id。 */
+  const currentIds = useMemo(() => new Set(ledgerFeatures.map((f) => f.id)), [ledgerFeatures]);
 
   // --- 行の組み立て -----------------------------------------------------------
   const built = useMemo(
@@ -705,10 +583,6 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
         selected: activeFeature,
         query: ledger.query,
         tree: ledger.tree,
-        ...(bundleIndex !== undefined ? { bundleIndex } : {}),
-        done: doneIds,
-        doneChanges,
-        onlyUnfinished: ledger.onlyUnfinished && bundle !== null,
       }),
     [
       ledgerFeatures,
@@ -719,11 +593,6 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
       activeFeature,
       ledger.query,
       ledger.tree,
-      ledger.onlyUnfinished,
-      bundleIndex,
-      doneIds,
-      doneChanges,
-      bundle,
     ],
   );
 
@@ -861,15 +730,14 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
   // 「行の総高さを超えたとき」だけなので、結果が少し残る位置（9 件の途中）では前の位置のまま止まり、
   // 探した名前そのもの（先頭の行）が窓の外に隠れて、絞り込みが効いていないように見えた。
   // 選んでいる行へ寄せるのは選択が変わったときだけ（下の `revealSelectedRow`）で、条件の変更では動かさない。
-  const filterKey = `${ledger.query}|${String(ledger.onlyUnfinished)}`;
-  const filterKeyRef = useRef(filterKey);
+  const queryRef = useRef(ledger.query);
   useLayoutEffect(() => {
-    if (filterKeyRef.current === filterKey) return;
-    filterKeyRef.current = filterKey;
+    if (queryRef.current === ledger.query) return;
+    queryRef.current = ledger.query;
     const el = scrollerRef.current;
     if (el !== null) el.scrollTop = 0;
     setScrollTop(0);
-  }, [filterKey]);
+  }, [ledger.query]);
 
   // **プロジェクトを開き直したら先頭へ**（手直し B10）。一覧のセッション状態は store が
   // 捨てるが、スクロール位置は画面側の状態なので、印を見て自分で戻す（K-5）。
@@ -880,11 +748,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     const el = scrollerRef.current;
     if (el !== null) el.scrollTop = 0;
     setScrollTop(0);
-    setNotice(null);
     setEditing(null);
-    // 作業のまとまりの式と種類の打ちかけも、前の書類のもの（B534）。
-    setPresetId(BUNDLE_PRESETS[0]?.id ?? '');
-    setExpressionDraft(BUNDLE_PRESETS[0]?.expression ?? '');
   }, [projectLoadNonce]);
 
   // B170: 通史の矢印は **焦点だけ** を動かす。年と選択を変えるのは既存のボタン操作だけ。
@@ -963,13 +827,11 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     onMoveTime,
   );
 
-  // 行・束の送り・束を作った直後の選択は、どれも同じ確認を通す（B385）。
-  // 束だけ素通りすると、右の欄や道具の打ちかけが聞かれずに消える。
-  // 確認の間は選択も束のカーソルも動かさず、答えの後にまとめて動かす。
-  const selectWithGate = useLatestHandler(
-    (featureId: FeatureId, proceedSelection?: () => void): void => {
+  // 確認の間は選択を動かさず、答えの後に動かす（B385）。
+  const selectRow = useLatestHandler(
+    (featureId: FeatureId): void => {
       const before = store.getState();
-      const proceed = proceedSelection ?? (() => selectFeature(featureId));
+      const proceed = (): void => selectFeature(featureId);
       const validate = (): boolean => deferredIntentStillCurrent(
         before, store.getState(), () => onRefusal?.(DEFERRED_INTENT_CHANGED),
         getCalendar(getRoot().settings.calendarId),
@@ -978,35 +840,11 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     },
   );
 
-  const selectRow = useLatestHandler(
-    (featureId: FeatureId): void => selectWithGate(featureId),
-  );
-
-  /** 束のカーソルを `at` に置き、その地物を選び、視点を合わせ、名前欄へ焦点を入れる。 */
-  const goToBundleIndex = useLatestHandler(
-    (at: number, notice?: BundleNotice | null): void => {
-      const s = store.getState();
-      const b = s.ledger.bundle;
-      if (b === null) return;
-      const member = b.members[at];
-      if (member === undefined) return;
-      selectWithGate(
-        member.featureId,
-        () => {
-          store.getState().setBundleCursor(at);
-          selectFeature(member.featureId);
-          if (notice !== undefined) setNotice(notice);
-          onFocusNameField?.();
-        },
-      );
-    },
-  );
-
   // **閉じた親の下に居る地物を選んだら、親を開いて行を出す**（手直し B2）。
-  // `expandLedgerPath` は用意されていたのに呼び出し元が 1 つも無く、Ctrl+P や束の送りで
+  // `expandLedgerPath` は用意されていたのに呼び出し元が 1 つも無く、Ctrl+P で
   // 選んだ地物が **一覧に出てこなかった**（教訓 5.7 の型: 結線されていない完了トリガー）。
   // **選択した地物と一覧の見せ方の 1 組につき 1 回だけ**開く（絞り込みで出ないときに永久に開き続けない）。
-  // 見せ方は、絞り込みの語・階層で並べるか・未処理だけに絞るか。選択か見せ方が変わったときに、行が出ていなければ開く
+  // 見せ方は、絞り込みの語・階層で並べるか。選択か見せ方が変わったときに、行が出ていなければ開く
   // （絞り込みを消した・並びを［一覧］から［階層］へ戻した、で選択した行が閉じた上位領域の下に隠れたとき）。
   // 行が出ていた組も、その 1 回を使ったものとして覚える（B589）。覚えないと、選択している地物の上位領域の
   // 行を利用者が閉じたときや、取り消し・年の移動で閉じた上位領域の下へ移ったときに、ここが開き直す。
@@ -1019,31 +857,29 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
       store.getState().expandLedgerPath(chain.filter((id) => id !== featureId));
     },
   );
-  const onlyUnfinishedShown = ledger.onlyUnfinished && bundle !== null;
   useEffect(() => {
     if (activeFeature === null || isHistory) {
       expandedForRef.current = null;
       return;
     }
-    const shownAs = JSON.stringify([activeFeature, ledger.query, ledger.tree, onlyUnfinishedShown]);
+    const shownAs = JSON.stringify([activeFeature, ledger.query, ledger.tree]);
     if (expandedForRef.current === shownAs) return;
-    if (!currentById.has(activeFeature)) return;
+    if (!currentIds.has(activeFeature)) return;
     expandedForRef.current = shownAs;
     if (built.rows.some((r) => r.featureId === activeFeature)) return;
     openPathTo(activeFeature);
   }, [
     activeFeature,
     built.rows,
-    currentById,
+    currentIds,
     openPathTo,
     isHistory,
     ledger.query,
     ledger.tree,
-    onlyUnfinishedShown,
   ]);
 
-  // 行を画面に入れる（**選んでいる地物が変わったときだけ**）。束の送りで飛んだ先が
-  // 窓の外だと、「次へ」を押しても何も動いていないように見えるので入れる。逆に
+  // 行を画面に入れる（**選んでいる地物が変わったときだけ**）。選んだ行が窓の外だと、
+  // 何も動いていないように見えるので入れる。逆に
   // **行を組み直しただけでは動かさない**（2026-09-06、最終手直し）。旧版は依存に
   // `built.rows` を置いて毎回入れ直していたので、離れた行の 👁 を 1 つ押すだけで
   // 一覧が選択行の位置へ跳ね戻った。判断そのものは `revealSelectedRow`（単体検査つき）。
@@ -1065,170 +901,6 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     revealedForRef.current = decision.revealedFor;
     if (decision.scrollTop !== null && el !== null) el.scrollTop = decision.scrollTop;
   }, [activeFeature, built.rows, isHistory]);
-
-  // --- 束を作る ---------------------------------------------------------------
-  const bundleSource = useLatestHandler((): BundleSource => {
-    const root = getRoot();
-    const time = getTime();
-    // 「手で印を付けたもの」の集合（`markedFeatures`）は **増分 7 で作った**。
-    // 一覧の升目・Ctrl+クリック・右クリックの「対象に加える」が同じ 1 つを書く。
-    const marked = ledger.marked;
-    // 「この地物の家族」＝ 親・自分・**子孫**（設計書 §C.5）。子だけでは家族にならない。
-    const family = new Set<FeatureId>();
-    const active = store.getState().activeFeature;
-    if (active !== null) {
-      family.add(active);
-      for (const id of descendantIds(forest, active)) family.add(id);
-      const parent = currentById.has(active)
-        ? ledgerFeatures.find((f) => f.id === active)?.parentId
-        : null;
-      if (parent != null) family.add(parent);
-    }
-    const historyByFeature = new Map(root.histories.map((h) => [h.featureId, h]));
-    return {
-      features: ledgerFeatures.map((f) => ({
-        id: f.id,
-        name: f.name,
-        kindLabel: f.kindLabel,
-      })),
-      namesOf: (featureId) =>
-        (historyByFeature.get(featureId)?.series.entries ?? []).flatMap((entry) => {
-          const snap = entry.anchor.snapshot.features.find((f) => f.id === featureId);
-          return snap === undefined ? [] : [featureDisplayName(snap)];
-        }),
-      changedThisYear: (featureId) => {
-        const h = historyByFeature.get(featureId);
-        if (h === undefined) return false;
-        return h.series.entries.some((entry) => entry.start.year === time.year);
-      },
-      family,
-      marked,
-    };
-  });
-
-  const makeBundle = useLatestHandler((): void => {
-    const preset = BUNDLE_PRESETS.find((p) => p.id === presetId);
-    const kind = preset?.kind ?? BUNDLE_KIND.Expression;
-    // **空の式で全件のまとまりを作らせない**（手直し B11）。空の正規表現は何にでも
-    // 当たるので、押した人の意図（「この形のものを集める」）と結果（775 件）が食い違う。
-    if (kind === BUNDLE_KIND.Expression && expressionDraft.trim() === '') {
-      onRefusal?.(BUNDLE_STRINGS.emptyExpression);
-      return;
-    }
-    // 既定の式を書き換えて作成したら、既定の名前と id は付けない。表示名は式そのものにする（B652）。
-    // 付けたままだと、表示名と保存ファイルが、中身を集めた式と別の既定を指す。
-    const ownExpression = kind === BUNDLE_KIND.Expression && expressionDraft !== preset?.expression;
-    const built2 = buildBundle(
-      {
-        presetId: ownExpression ? null : (preset?.id ?? null),
-        label: ownExpression ? expressionDraft : (preset?.label ?? BUNDLE_STRINGS.label),
-        kind,
-        expression: kind === BUNDLE_KIND.Expression ? expressionDraft : '',
-        // 作った日時（保存ファイルへ書く。判定には使わない＝手直し D）。
-        createdAt: new Date().toISOString(),
-      },
-      bundleSource(),
-    );
-    if (!built2.ok) {
-      onRefusal?.(built2.message);
-      return;
-    }
-    if (built2.bundle.members.length === 0) {
-      onRefusal?.(BUNDLE_STRINGS.emptyResult);
-      return;
-    }
-    const s = store.getState();
-    s.setBundle(built2.bundle);
-    // **作れたら、前に出した断りを取り下げる**（手直し B11）。理由が残ったままだと、
-    // 直したのに直っていないように読める（教訓 5.12 の裏面: 消す契機は意味を持つ
-    // イベントに限る ―― 「同じ操作をやり直して通った」はまさにその契機である）。
-    onRefusal?.(null);
-    onResult?.(BUNDLE_STRINGS.made(built2.bundle.members.length));
-    setNotice(null);
-    // **束を作った瞬間に、先頭の未処理を選び、カメラを合わせ、名前欄に焦点を入れる**
-    // （設計書 §C.5。旧版はここが未定義で V4 の第 1 手が止まっていた）。
-    const done = doneIdsOf(built2.bundle, currentOf);
-    const first = firstUnfinishedIndex(built2.bundle, done, memberAvailable);
-    if (first === null) {
-      setNotice(BUNDLE_NOTICE.NoUnfinished);
-      return;
-    }
-    const member = built2.bundle.members[first];
-    if (member === undefined) return;
-    selectWithGate(
-      member.featureId,
-      () => {
-        store.getState().setBundleCursor(first);
-        selectFeature(member.featureId);
-        onFocusNameField?.();
-      },
-    );
-  });
-
-  // 一覧の行を選んだら、その地物が束に居ればカーソルもそこへ合わせる。
-  useEffect(() => {
-    if (bundle === null || activeFeature === null) return;
-    const at = indexOfMember(bundle, activeFeature);
-    if (at === null || at === bundle.cursor) return;
-    store.getState().setBundleCursor(at);
-  }, [bundle, activeFeature, store]);
-
-  /**
-   * **Ctrl+Z で戻った地物へカーソルを移す**（設計書 §C.5）。
-   *
-   * **束のカーソルは取り消しの単位に含めない** ―― 取り消しはドメインのコマンドで、
-   * カーソルは画面の状態である。だから「取り消しの結果を **追いかける**」形にする。
-   *
-   * 追いかけ方は **「済」が外れた地物を見る**。済は「作った時点の名前・種別と、いまの
-   * 名前・種別が違うか」で導出しているので、改名を取り消すと自動的に未処理へ戻る。
-   *
-   * **ただし、取り消しが起きたときだけ働かせる**（手直し B5）。旧版は「済の集合が
-   * 減った」だけを条件にしていたので、👁 や種別で行が母集団から消えただけでも発動し、
-   * **取り消していないのに選択が飛んだ**。いまは母集団から行が消えないうえ、
-   * `undoRedoNonce`（取り消し／やり直しが起きた印）が動いたときに限っている。
-   */
-  const prevDoneRef = useRef<ReadonlySet<FeatureId> | null>(null);
-  const prevUndoNonceRef = useRef(undoRedoNonce);
-  useEffect(() => {
-    const prev = prevDoneRef.current;
-    prevDoneRef.current = doneIds;
-    const prevNonce = prevUndoNonceRef.current;
-    prevUndoNonceRef.current = undoRedoNonce;
-    if (bundle === null || prev === null) return;
-    if (undoRedoNonce === prevNonce) return;
-    // 削除でも「済」は外れる。送りと同じ規則で、選べる未処理に戻った地物を探す。
-    const at = firstUnfinishedIndex(bundle, doneIds, (id) => prev.has(id) && memberAvailable(id));
-    if (at === null) return;
-    const member = bundle.members[at]!;
-    const s = store.getState();
-    s.setBundleCursor(at);
-    // 名前欄に焦点を移すと、続けて押した Ctrl+Z が入力欄へ届いてしまう。
-    if (s.activeFeature !== member.featureId) s.setActiveFeature(member.featureId);
-  }, [doneIds, bundle, memberAvailable, store, undoRedoNonce]);
-
-  // --- 送り（◀ 前へ / 次へ ▶）------------------------------------------------
-  //
-  // **素性欄の Enter とまったく同じ規則（`stepIndex`）を通す**（手直し B11）。ここに
-  // 別の進み方を書くと、同じ「次へ」が 2 通りになって食い違う（教訓 5.29）。
-  const stepBundle = useLatestHandler(
-    (delta: number): void => {
-      const b = store.getState().ledger.bundle;
-      if (b === null) return;
-      let notice: BundleNotice | null = null;
-      if (delta > 0) {
-        const unfinished = nextUnfinishedIndex(b, doneIds, b.cursor, memberAvailable);
-        if (unfinished === null) notice = BUNDLE_NOTICE.NoUnfinished;
-        else if (unfinished <= b.cursor) notice = BUNDLE_NOTICE.Wrapped;
-      }
-      const at = stepIndex(b, doneIds, delta, memberAvailable);
-      if (at === null) {
-        setNotice(notice);
-        return;
-      }
-      // 知らせも選択と一緒に、確認の答えの後へ寄せる（やめたら出さない）。
-      goToBundleIndex(at, notice);
-    },
-  );
 
   // --- その場編集 -------------------------------------------------------------
   /**
@@ -1286,7 +958,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
       }
       // 入力欄は行の中に出るので、行が一覧に無ければ先に出す（B687）。窓の外の行は、編集中は描き続け、
       // 入力欄が焦点を取るときにブラウザがそこまでスクロールする。
-      if (currentById.has(featureId)) {
+      if (currentIds.has(featureId)) {
         if (s.ledger.mode === LEDGER_MODE.History) s.setLedgerMode(LEDGER_MODE.Current);
         if (!built.rows.some((r) => r.featureId === featureId)) openPathTo(featureId);
       }
@@ -1428,17 +1100,15 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     (e: React.KeyboardEvent<HTMLDivElement>): void => {
       // **入力欄の中では、器の鍵盤を働かせない**（2026-09-06、2 回目の手直し D-2）。
       //
-      // この handler は一覧の器（`.ledger`）に付いていて、中の絞り込み欄・式欄・
-      // 既定の式の select・その場編集の入力欄で押した鍵も **浮き上がってここへ届く**。
+      // この handler は一覧の器（`.ledger`）に付いていて、中の絞り込み欄・
+      // その場編集の入力欄で押した鍵も **浮き上がってここへ届く**。
       // 旧版はそれを見ずに Home/End/↑↓ を横取りしていたので、**文字を打っている最中に
       // Home を押すと行頭へ戻らずに焦点ごと一覧へ飛び、打ちかけが理由もなく消えた**
       // （実測: 絞り込み欄で Home → 焦点が `ledger-scroller`、その場編集では入力欄が
       // 閉じた）。入力欄が焦点を持っているあいだは、その欄のものである。
       const target = e.target as HTMLElement | null;
       if (target !== null && isTextEntryElement(target)) return;
-      // **修飾キー付きは大域のショートカットのもの**（D-3）。Alt+↑ / Alt+↓ は束の
-      // 送りとしてメニューに登録してあるので、ここで矢印としても処理すると **1 回押して
-      // 2 つ進む**（実測: 1/10 → 3/10）。Ctrl・Meta も同じ理由で触らない。
+      // **修飾キー付きは大域のショートカットのもの**（D-3）。ここで矢印としても処理すると、1 回押して 2 つの操作が動く。
       if (e.altKey || e.ctrlKey || e.metaKey) return;
       if (e.key === 'F2') {
         const active = store.getState().activeFeature;
@@ -1528,17 +1198,11 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     },
   );
 
-  // メニュー・ショートカットからの指図（Alt+↑ / Alt+↓ / F2）。
+  // メニュー・ショートカットからの指図（F2）。
   useEffect(() => {
     if (commands === undefined) return;
     return commands.subscribe((command) => {
       switch (command) {
-        case LEDGER_COMMAND.BundlePrev:
-          stepBundle(-1);
-          return;
-        case LEDGER_COMMAND.BundleNext:
-          stepBundle(1);
-          return;
         case LEDGER_COMMAND.Rename: {
           const active = store.getState().activeFeature;
           if (active === null) return;
@@ -1547,7 +1211,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
         }
       }
     });
-  }, [commands, stepBundle, startEdit, store]);
+  }, [commands, startEdit, store]);
 
   // --- 👁 / 🚫 ---------------------------------------------------------------
   const onEye = useLatestHandler(
@@ -1578,35 +1242,13 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
 
   const total = isHistory ? historyRows.total : built.totalCount;
   const shown = isHistory ? historyRows.rows.length : built.matchCount;
-  // **「未処理だけ」も絞り込みである**（2026-09-06、2 回目の手直し）。旧版は語だけを
-  // 見ていたので、チェックだけ入れた状態では `countAll(total)` に落ちて「220件」と
-  // 出ていた ―― 何件に絞れたのかが画面のどこにも出ない。
-  // B705: 通史に束の未処理の絞り込みは掛からない。現在時刻へ戻るための状態だけを残す。
-  const filtering = ledger.query.trim() !== '' || (!isHistory && ledger.onlyUnfinished && bundle !== null);
-  // **件数は必ず出し、知らせはそこへ足す**（2026-09-06、2 回目の手直し）。旧版は
-  // 「今の年に居ない束のメンバー（幽霊）が 1 件でもあれば、件数の行ごと差し替える」
-  // 三項だったので、**幽霊が居るあいだ「済 N 件」が消えた** ―― 220 件を順に片付ける
-  // 作業で、いちばん見たい数字が理由も分からず消える。
-  const countsText = `${LEDGER_STRINGS.footer(
-    shown,
-    total,
-    bundle === null ? null : doneIds.size,
-  )}${hiddenCount === 0 ? '' : LEDGER_STRINGS.hiddenCount(hiddenCount)}${
-    unavailableCount === 0 ? '' : ` ${BUNDLE_STRINGS.unavailableMembers(unavailableCount)}`
-  }`;
-  const noticeText =
-    bundle === null || notice === null
-      ? null
-      : notice === BUNDLE_NOTICE.Wrapped
-        ? LEDGER_STRINGS.bundleWrapped
-        : noUnfinishedText(bundle, doneIds, memberAvailable);
-  const footerText = noticeText ?? countsText;
+  const filtering = ledger.query.trim() !== '';
   const selectionOutsideFilter =
     !isHistory && built.rows.some((r) => r.featureId === activeFeature && r.keptForSelection);
-  // **状態行は「言うことがあるときだけ」出す**（手直し A1）。件数は絞り込み欄の右に
-  // もう出ているので、束も知らせも隠れた行も無いときは同じ数を 2 か所に置くだけの
+  // **状態行は隠れた行があるときだけ出す**（手直し A1）。件数は絞り込み欄の右に
+  // もう出ているので、隠れた行が無いときは同じ数を 2 か所に置くだけの
   // 行になる。区画が低い窓では、この 1 行が行 1 つぶんの高さに相当する。
-  const showFooter = bundle !== null || hiddenCount > 0;
+  const showFooter = hiddenCount > 0;
 
   return (
     <div className="ledger" data-testid="unified-list" onKeyDown={onListKeyDown}>
@@ -1629,31 +1271,6 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
             : LEDGER_STRINGS.countAll(total)}
         </span>
       </div>
-
-      {/* **通史では作業のまとまりの帯を出さない**（手直し B9）。束は「その年に居る
-          地物の並びを固定したもの」なので、通史の行（錨）とは母集団が違う。旧版は
-          帯も送りも出ていたのに、押しても通史の一覧は 1 行も動かなかった。 */}
-      {!isHistory && (
-        <BundleBar
-          bundle={bundle}
-          presetId={presetId}
-          expression={expressionDraft}
-          onlyUnfinished={ledger.onlyUnfinished}
-          onPreset={(id) => {
-            setPresetId(id);
-            const preset = BUNDLE_PRESETS.find((p) => p.id === id);
-            setExpressionDraft(preset?.expression ?? '');
-          }}
-          onExpression={setExpressionDraft}
-          onMake={makeBundle}
-          onClear={() => {
-            store.getState().setBundle(null);
-            setNotice(null);
-          }}
-          onOnlyUnfinished={(v) => store.getState().setBundleOnlyUnfinished(v)}
-          onStep={stepBundle}
-        />
-      )}
 
       <div className="ledger__modes" role="group" aria-label={LEDGER_STRINGS.modeAria}>
         <button
@@ -1913,134 +1530,9 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
 
       {showFooter && (
         <p className="ledger__footer" data-testid="ledger-footer">
-          {footerText}
+          {LEDGER_STRINGS.footer(shown, total)}
+          {LEDGER_STRINGS.hiddenCount(hiddenCount)}
         </p>
-      )}
-    </div>
-  );
-}
-
-/** 作業のまとまりの帯（選ぶ・式・まとめる・送り）。 */
-function BundleBar(props: {
-  readonly bundle: Bundle | null;
-  readonly presetId: string;
-  readonly expression: string;
-  readonly onlyUnfinished: boolean;
-  readonly onPreset: (id: string) => void;
-  readonly onExpression: (expression: string) => void;
-  readonly onMake: () => void;
-  readonly onClear: () => void;
-  readonly onOnlyUnfinished: (only: boolean) => void;
-  readonly onStep: (delta: number) => void;
-}): JSX.Element {
-  const {
-    bundle,
-    presetId,
-    expression,
-    onlyUnfinished,
-    onPreset,
-    onExpression,
-    onMake,
-    onClear,
-    onOnlyUnfinished,
-    onStep,
-  } = props;
-  const preset = BUNDLE_PRESETS.find((p) => p.id === presetId);
-  const isExpression = (preset?.kind ?? BUNDLE_KIND.Expression) === BUNDLE_KIND.Expression;
-  return (
-    <div className="ledger__bundle" data-testid="ledger-bundle">
-      {/* **1 行に詰める。** 右パネルの列は時刻レールがまだ 112px に縮んでいないぶん
-          低いので（増分 6）、見出しを 1 行減らすと行がそのぶん見える。 */}
-      <div className="ledger__bundle-row">
-        <select
-          className="ledger__bundle-select"
-          data-testid="bundle-preset"
-          aria-label={BUNDLE_STRINGS.selectAria}
-          value={presetId}
-          onChange={(e) => onPreset(e.target.value)}
-        >
-          {BUNDLE_PRESETS.map((p) => (
-            // **まだ作っていない既定は選べない**（手直し G5）。「手で印を付けたもの」は
-            // 印を付ける手段そのものが増分 7 なので、選べると必ず 0 件で断られる
-            // （押しても何も起きないボタン ＝ C9 の②）。
-            <option key={p.id} value={p.id} disabled={p.available === false}>
-              {p.available === false ? BUNDLE_STRINGS.presetUnavailable(p.label) : p.label}
-            </option>
-          ))}
-        </select>
-        {isExpression && (
-          <input
-            type="text"
-            className="ledger__bundle-expression"
-            data-testid="bundle-expression"
-            aria-label={BUNDLE_STRINGS.expressionAria}
-            placeholder={BUNDLE_STRINGS.expressionPlaceholder}
-            value={expression}
-            onChange={(e) => onExpression(e.target.value)}
-          />
-        )}
-        <button
-          type="button"
-          className="ledger__bundle-make"
-          data-testid="bundle-make"
-          title={BUNDLE_STRINGS.makeTitle}
-          onClick={onMake}
-        >
-          {BUNDLE_STRINGS.makeLabel}
-        </button>
-      </div>
-      {/* **送りの行は、まとまりがあるときだけ出す。** 束が無ければ「◀前へ 0/0 次へ▶」は
-          意味が無く、常に無効なボタンを並べることになる（C9 の②「押しても何も起きない
-          ボタンを置かない」）。右パネルの列が低いあいだ（増分 6 まで）は、1 行減ることが
-          そのまま見える行数になる。 */}
-      {bundle !== null && (
-        <div className="ledger__bundle-row">
-          <button
-            type="button"
-            className="ledger__bundle-step"
-            data-testid="bundle-prev"
-            onClick={() => onStep(-1)}
-          >
-            {BUNDLE_STRINGS.prevLabel}
-          </button>
-          {/* **どのまとまりを順に見ているのかを名前で出す**（増分 5 の手直し E3 /
-              バグ狩り #19）。旧版は「3 / 220」という数だけで、**名札がどこにも無かった**
-              ―― 220 件の作業を何日かに分けて片付けるとき、いま何のまとまりを開いて
-              いるのかが分からない（作った式も保存ファイルの中にしか無い）。まとまりを
-              作るときに必ず名前を決めている（既定は「作業」）のだから、それを出す。 */}
-          <span className="ledger__bundle-label" data-testid="bundle-label" title={bundle.label}>
-            {bundle.label}
-          </span>
-          <span className="ledger__bundle-position" data-testid="bundle-position">
-            {BUNDLE_STRINGS.position(bundle.cursor + 1, bundle.members.length)}
-          </span>
-          <button
-            type="button"
-            className="ledger__bundle-step"
-            data-testid="bundle-next"
-            onClick={() => onStep(1)}
-          >
-            {BUNDLE_STRINGS.nextLabel}
-          </button>
-          <label className="ledger__bundle-only">
-            <input
-              type="checkbox"
-              data-testid="bundle-only-unfinished"
-              checked={onlyUnfinished}
-              onChange={(e) => onOnlyUnfinished(e.target.checked)}
-            />
-            <span>{BUNDLE_STRINGS.onlyUnfinishedLabel}</span>
-          </label>
-          <button
-            type="button"
-            className="ledger__bundle-step"
-            data-testid="bundle-clear"
-            title={BUNDLE_STRINGS.clearTitle}
-            onClick={onClear}
-          >
-            {BUNDLE_STRINGS.clearLabel}
-          </button>
-        </div>
       )}
     </div>
   );

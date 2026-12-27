@@ -39,7 +39,7 @@ interface World {
 
 /** 設定の既定の吸着距離と、地図上の上限の度数（`src/domain/editing/snap.ts`）。わざと写す。 */
 const SNAP_PX = 50;
-const CAP_DEGREES = 7.3;
+const CAP_DEGREES = 7.4;
 
 const expectedRadius = (zoom: number): number => Math.min(SNAP_PX, CAP_DEGREES * zoom);
 
@@ -281,13 +281,13 @@ test('拡大した表示では小さな窓でも設定の 50px のまま効く',
 test.describe('B102 — 実データのコピーで', () => {
   test.skip(!existsSync(canonicalPath), `実データ ${REAL_DATA_FILE} が無い`);
 
-  // 全体表示の倍率の実測（世界全体が入る実データ）は上限の度数の根拠なので、ここで固定する。
+  // 全体表示の倍率（世界全体が入る実データ。3840px の窓の地図の幅 3416px ÷ 504 度）は上限の度数の根拠なので、ここで固定する。
   // 1280×800 の起動直後の 2.53 px/度では、引いた先から 7.8px（3.08 度）に島の頂点があるので、
   // 上限の内側で吸着して飛び、重なりの板が出る（現状.md の B102 の残り）。ここで固定するのは、
   // どの窓でも飛ぶ距離が上限の内側に収まることと、離す前に見えていた場所へ確定することである。
   for (const [width, height, fit, zoomAtView] of [
     [1280, 800, false, 2.533],
-    [3840, 2160, true, 6.889],
+    [3840, 2160, true, 6.778],
   ] as const) {
     test(`${String(width)}×${String(height)} でアルラーク国の頂点を内へ 6px 引くと、飛ぶ先が下書きに見え、上限の内側に収まる`, async () => {
       test.setTimeout(180_000);

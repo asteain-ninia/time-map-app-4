@@ -462,9 +462,9 @@ const CHANGE_PATHS: readonly ChangePath[] = [
     },
   },
   {
-    // 増分 5 の手直し F3。素性欄の Enter は「保存して次へ」なので、読むだけでは
+    // 増分 5 の手直し F3。素性欄の Enter は保存なので、読むだけでは
     // **欄そのものが押せない**（`disabled`）ことと、打鍵が保存へ届かないことの両方を見る。
-    name: '⑰ 素性欄の Enter（保存して次へ）',
+    name: '⑰ 素性欄の Enter（保存）',
     canChange: (mode) => {
       const dispatchEdit = vi.fn();
       renderPanel(mode, { editDispatch: { dispatchEdit } });
@@ -577,20 +577,6 @@ const ALLOWED_PATHS: readonly AllowedPath[] = [
       if (row.getAttribute('aria-selected') === 'true') return false;
       fireEvent.click(row);
       return screen.getByTestId('anchor-row-a2').getAttribute('aria-selected') === 'true';
-    },
-  },
-  {
-    // 増分 5 の手直し F3。**送り（Alt+↑ / Alt+↓）は読むだけでも通る**（`permissions.ts` の
-    // `EDITING_COMMANDS` に入れていない）。220 件の作業のまとまりを順に「見て回る」のは
-    // 読む操作だからで、禁止側だけを増やしていくとここが巻き添えで塞がる。
-    name: '作業のまとまりの送り（Alt+↓ で次へ）',
-    canUse: (mode) => {
-      const registry = new CommandRegistry();
-      const run = vi.fn();
-      registry.register(COMMAND_ID.ListBundleNext, { run });
-      render(<AppShell store={sessionStore(mode)} registry={registry} />);
-      fireEvent.keyDown(window, { key: 'ArrowDown', altKey: true });
-      return run.mock.calls.length > 0;
     },
   },
   {
