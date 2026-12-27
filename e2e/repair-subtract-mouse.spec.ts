@@ -14,6 +14,7 @@ import { history, leafTile } from '../src/domain/deletion/fixtures';
 import { serialize } from '../src/domain/persistence/index';
 import { buildTmap } from '../src/shell/io/tmap';
 import { buildEmptyProject } from '../src/ui/file-ops/save-context';
+import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 
 import { enterEditMode, jumpToYear, launchApp, leafReport, loadProject } from './helpers';
 
@@ -123,7 +124,7 @@ test('B1045: 重なりを残して開いた地図で名前を保存しても、�
     await page.getByTestId('sidebar-tab-list').click();
     await page.getByTestId('feature-list-item-a').click();
     await page.getByTestId('sidebar-tab-properties').click();
-    await page.getByTestId('basic-info').getByLabel('名前', { exact: true }).fill('改名した地物');
+    await page.getByTestId('basic-info').getByLabel(PROPERTY_STRINGS.nameLabel, { exact: true }).fill('改名した地物');
     await page.getByTestId('save-button').click();
     await expect.poll(async () => (await leafReport(page, { ids: ['a'] })).entries[0]?.name).toBe('改名した地物');
     await expect(page.getByTestId('conflict-dialog')).toHaveCount(0);

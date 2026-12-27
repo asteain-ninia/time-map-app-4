@@ -20,7 +20,7 @@ export function addDepthNote(
 ): string | null {
   const current = resolveDisplayFor(root, time, control);
   const feature = current.areaFeaturesById.get(id);
-  if (feature?.kind !== FEATURE_KIND.Leaf || feature.parentId === undefined) return null;
+  if (feature?.kind !== FEATURE_KIND.Leaf) return null;
   if (current.resolved.shapes.some((shape) => shape.featureId === id)) return null;
   const depth = derivedDepths(current.forest).get(id);
   if (depth === undefined || isDepthUndefined(depth) || depth <= control.globalDepth) return null;
