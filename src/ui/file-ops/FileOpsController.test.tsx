@@ -3311,6 +3311,20 @@ describe('B201: 自動保存が書けなかったことを「最終保存」の�
     expect(seen[seen.length - 1]!.autoSaveFailure).toBeNull();
   });
 
+  it('保存済みの中身へ取り消して Ctrl+S: 「変更はありません」と言い、失敗の表示も消える', async () => {
+    const save = vi.fn(async (): Promise<SaveResponse> => ({ ok: false, reason: 'write-failed', message: '使用中です。' }));
+    const { store, registry, statusMessages, seen, fire } = await renderArmed(save);
+    const saved = store.getState().domain;
+    await act(async () => { store.getState().applyCommandResult({ ...saved }, createCommandResult({})); });
+    await fire();
+    expect(seen[seen.length - 1]!.autoSaveFailure).not.toBeNull();
+    await act(async () => { store.getState().applyUndoRedoResult(saved, createCommandResult({})); });
+    await act(async () => { registry.dispatch(COMMAND_ID.FileSave); });
+    expect(statusMessages.get()?.text).toBe(OVERWRITE_STRINGS.noChanges);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(seen[seen.length - 1]!.autoSaveFailure).toBeNull();
+  });
+
   it('保存を止める種類の食い違いで書かなかったときも出す', async () => {
     const save = vi.fn(async (): Promise<SaveResponse> => ({ ok: true, path: '/tmp/p.gimoza' }));
     const { store, seen, fire } = await renderArmed(save);
