@@ -14,7 +14,7 @@ import { createHoleRing, createShape, createTerritoryRing, type Ring } from '../
 import { createVertex, createVertexStore, type Vertex, type VertexStore } from '../vertex';
 
 import { KNIFE_LINE_KIND, type KnifeLine } from './index';
-import { checkSplittable, executeSplit, SPLIT_CHECK_STATUS, SPLIT_REJECT } from './split-geometry';
+import { checkDirectSplit, checkSplittable, executeSplit, SPLIT_CHECK_STATUS, SPLIT_REJECT } from './split-geometry';
 
 const COLOR = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 const c = (lon: number, lat: number): WorldCoordinate => createCoordinate(lon, lat);
@@ -240,12 +240,11 @@ it('B36: 飛び地の分割では近接頂点の復元で自己交差する結�
   const outer = [c(0, 0), c(4, 0.5), c(8, 1), c(8, 2), c(0, 1)];
   const { feature, store } = leaf(outer, [], [box(12, 3, 13, 4)]);
   const knife: KnifeLine = { kind: KNIFE_LINE_KIND.Open, points: [c(-1.0000001, 0.25), c(11.9999999, 0.9)] };
-  const preview = checkSplittable(feature, store, knife);
+  // `checkSplittable` は (4, 0.5) を通す線に替えるので、替える前の計算を見る。
+  const preview = checkDirectSplit(feature, store, knife);
   if (preview.status !== SPLIT_CHECK_STATUS.Splittable) throw new Error(preview.reason);
-  const result = executeSplit(feature, store, knife);
-  expect(result?.pieces).toEqual(preview.pieces);
   expect(preview.pieces?.flatMap((piece) => piece.area)).toHaveLength(3);
-  expect(result?.edgeCuts.some(({ coordinate }) => coordinate.lon === 4.0000001 && coordinate.lat === 0.5)).toBe(true);
+  expect(preview.pieces?.flatMap((piece) => piece.area.flat(2)).some((p) => p.lon === 4.0000001 && p.lat === 0.5)).toBe(true);
 });
 
 it('B36: 穴を切る弦も、下見と確定の両方に元の穴の頂点を戻す', () => {

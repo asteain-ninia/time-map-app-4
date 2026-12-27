@@ -48,6 +48,7 @@ export {
   type SplitOutline,
   type SplitOutlines,
   arrangeIslands,
+  fixedCutsOnly,
   placeOf,
   placesFor,
   withIslandPlace,

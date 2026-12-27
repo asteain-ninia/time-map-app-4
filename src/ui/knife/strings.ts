@@ -78,6 +78,8 @@ export const KNIFE_STRINGS = {
   islandsTitle: '飛び地の行き先',
   islandsHint:
     '分断線が通らない飛び地は分割されず、元の地物に残ります。飛び地ごとに、どちらの地物に入れるかを変更できます。選択中の飛び地は、図と地図に赤い太線で表示されます。',
+  /** 飛び地の切り口のために断ったとき、断りの文の後に添える、次にできること。 */
+  islandsRefusalHint: '「分断線で分割する」を選んだ飛び地の行き先を変えるか、分断線を描き直してください。',
   /** 飛び地の呼び名。番号は一覧の並び（大きい順）で、方角と面積は片の呼び名と同じ決まり。 */
   islandLabel: (number: number, direction: string, area: string): string =>
     `飛び地 ${String(number)}（${direction}・${area}）`,

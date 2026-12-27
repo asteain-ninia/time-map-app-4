@@ -26,10 +26,10 @@ import { featureByIdAt, verticesAt } from '../live-lookup';
 export const lineOf = (points: readonly LonLat[], closed = false) =>
   (closed ? createClosedKnifeLine : createOpenKnifeLine)(points.map(([lon, lat]) => createCoordinate(lon, lat)));
 
-/** `target` を線で分ける確定の手続きを始める。新しい地物の番号は NEW1・NEW2…。`places` は飛び地の行き先。 */
-export function beginSplit(root: DomainRoot, target: string, points: readonly LonLat[], { closed = false, inherit = 0, year = 1000, places = INITIAL_PLACES } = {}) {
-  let n = 0;
-  let f = 0;
+/** `target` を線で分ける確定の手続きを始める。新しい地物の番号は NEW1・NEW2…。`places` は飛び地の行き先。続けて分けるときは、番号が重ならないよう `idsFrom` を進める。 */
+export function beginSplit(root: DomainRoot, target: string, points: readonly LonLat[], { closed = false, inherit = 0, year = 1000, places = INITIAL_PLACES, idsFrom = 0 } = {}) {
+  let n = idsFrom;
+  let f = idsFrom;
   const ids = {
     nextFeatureId: () => asFeatureId(`NEW${String((f += 1))}`),
     nextVertexId: () => asVertexId(`new-v${String((n += 1))}`),

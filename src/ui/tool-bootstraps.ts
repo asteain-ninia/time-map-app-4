@@ -246,7 +246,7 @@ export interface KnifeBootstrap<S> {
    * 切り口が隣の輪郭を壊し、確定の検査が断る分割の、断りの文（ほかは null）。隣が壊れると分かったときだけ、仮の番号と
    * 名前で確定の手続きを 1 度通して決める。重なりの解決へ進めるなら断らない。
    */
-  readonly cutRefusal: (target: LeafFeature, result: SplitResult) => string | null;
+  readonly cutRefusal: (target: LeafFeature, result: SplitResult, inheritIndex: number) => string | null;
   readonly startProcess: StartSplitProcess<S>;
   /** 重なりで止まった 1 つの提案の［適用］を、区切って進める口。進んでいる間も［キャンセル］と Esc で取りやめられる（B490）。 */
   readonly applyResolutionsWithProgressFor: (
@@ -333,12 +333,12 @@ export function createKnifeBootstrap(
     nextRingId: ids.nextRingId,
   });
   const startProcess = live.startProcess;
-  const cutRefusal = (target: LeafFeature, result: SplitResult): string | null => {
+  const cutRefusal = (target: LeafFeature, result: SplitResult, inheritIndex: number): string | null => {
     const store = resolveStore();
     if (!cutsBreakNeighbour(featuresAt(getRoot(), getTime()), store, target.id, result.edgeCuts)) return null;
     const { attributes, color } = target;
     const trial = startProcess(toSplitEditProposal(assembleSplitProposal({
-      target, store: store.byId, result, choice: createInheritanceChoiceAt(0), nonInherited: { attributes, color }, ids, reusable: reusableVertex(),
+      target, store: store.byId, result, choice: createInheritanceChoiceAt(inheritIndex), nonInherited: { attributes, color }, ids, reusable: reusableVertex(),
     }), getTime()));
     return trial.status === PROCESS_STATUS.Rejected && trial.kind === REJECTION_KIND.ConstraintViolation ? trial.message : null;
   };
