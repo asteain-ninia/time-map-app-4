@@ -1,5 +1,5 @@
-// 世界を一周する輪郭（FR-07）を持つ国に、［穴・飛び地］で輪を追加・削除する。App の道具を画面の入口から動かして、
-// 確定・元に戻す・やり直し・不整合の検査まで見る。
+// 世界を一周する輪郭（FR-07）を持つ国に、［穴・飛び地］で輪を追加・削除する。App のツールを画面の入口から操作し、
+// 確定・元に戻す・やり直し・不整合の検査まで確認する。
 import { cleanup } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';

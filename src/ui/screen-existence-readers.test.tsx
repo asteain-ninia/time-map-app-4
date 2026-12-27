@@ -293,10 +293,10 @@ describe('形を無くした年の記録（地物の載っていない歴史の�
   });
 });
 
-// 審査の止める指摘 1-1: 歴史の錨を削除する前の確認は、削除の前からその年に存在しない地物について、歴史の錨の並びを
+// 審査で止める指摘 1-1: 歴史の錨を削除する前の確認では、削除前からその年に存在しない地物について、歴史の錨の並びを
 // 理由にした文（「1 つ前の記録はこの年より前に終わっている」「最初の記録なので」「どの年にも存在しなくなります」）を
-// 言っていた。削除の前後で存在する年が変わらないなら、変わらないことと、存在しない理由を言う。
-// 画面と同じ順（App の describeAnchorDelete: 確定の空打ち → `anchorDeleteOutcomeAcross` → `anchorDeleteImpactView`）で組む。
+// 表示していた。削除の前後で存在する年が変わらないなら、変わらないことと、存在しない理由を表示する。画面と同じ順（App
+// の describeAnchorDelete: 確定の空打ち → `anchorDeleteOutcomeAcross` → `anchorDeleteImpactView`）で組み立てる。
 describe('歴史の錨を削除する前の確認は、削除の前から存在しない年を、歴史の錨の並びのせいにしない', () => {
   /** 地物 `id` の `index` 番目の歴史の錨を削除する前の確認の、結果の行（「記録が 1 件消えます」の後ろ）。 */
   function deleteLines(root: DomainProject, id: string, index: number): readonly string[] {

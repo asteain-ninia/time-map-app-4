@@ -339,7 +339,7 @@ describe('基準6 下位領域を全て失った集約地物は、その年に�
     createAggregateFeature(asFeatureId(id), createBasicAttributes(id, 0, 100), COLOR);
 
   it('ただ 1 つの下位領域を P に取られた集約地物は、記録に残り、その年に存在しない', () => {
-    // 集約地物 G のただ 1 つの下位領域 C を、末端地物 P の下へ移す。P は集約地物になり、G は下位領域が居なくなる。
+    // 集約地物 G のただ 1 つの下位領域 C を、末端地物 P の下へ移す。P は集約地物になり、G には下位領域がなくなる。
     const parent = rectLeaf('P', { lon0: 0, lat0: 0, lon1: 10, lat1: 10 }, 'P', COLOR);
     const child = rectLeaf('C', { lon0: 0, lat0: 0, lon1: 5, lat1: 10 }, 'C', COLOR2, 'G');
     const a = affiliate(

@@ -27,8 +27,9 @@ export const OPS_FEATURES = [CZECH, SLOVAKIA, HUNGARY] as const;
 /** 録画を始める年（3 つの国は 1900 年から続く）。 */
 export const OPS_YEAR = 1950;
 /**
- * 地図を寄せる真ん中と縮尺（1 度あたりの画素）。3 つの国と、その南西の空いた陸（今のオーストリア）が入る。
- * 縮尺は設定の［最大ズーム倍率］の既定（50）いっぱいまで寄せる（それより寄れない）。
+ * 地図を拡大する中心と縮尺（1 度あたりのピクセル数）。3 つの国と、その南西の空いた陸地（現在の
+ * オーストリア）が入る。縮尺は設定の［最大ズーム倍率］の既定値（50）の上限まで拡大する（それ以上は
+ * 拡大できない）。
  */
 const VIEW_CENTER = { lon: 16.8, lat: 48.6 } as const;
 const VIEW_ZOOM = 50;
@@ -90,8 +91,8 @@ export interface DrawShapeOptions {
 }
 
 /**
- * 左の列の描く道具を押し、地図を順に押して頂点を置き、確定の欄のボタンを押し、出てきた［新しい地物］の欄で
- * 名前（と種別）を打って［保存］を押す。保存した地物が選ばれるまで確かめ、その id を返す。
+ * 左列の描画ツールを押し、地図を順に押して頂点を置き、確定の欄のボタンを押し、表示された［新しい地物］の
+ * 欄で名前（と種別）を入力して［保存］を押す。保存した地物が選択されるまで確認し、その id を返す。
  */
 export async function drawShape(
   ctx: ScenarioContext,
@@ -141,8 +142,8 @@ export function featureVertexIds(project: DomainProject, year: number, id: strin
 }
 
 /**
- * 検査（録画の後）: `movedId` を引いて動かした後の、その地物の頂点の並び。頂点を動かすと新しい番号になる（技術方針 §6.13）
- * ので、元の番号があった所に、始まりのファイルに無い番号が 1 つ入っている。その番号を返す。
+ * 検査（録画後）: `movedId` を動かした後の、その地物の頂点の並び。頂点を動かすと新しい番号になる（技術方針 §6.13）
+ * ので、元の番号があった位置に、開始時のファイルに無い番号が 1 つ入っている。その番号を返す。
  */
 export function renamedVertexId(before: readonly string[], after: readonly string[], movedId: string): string {
   expect(after, '動かした頂点の元の番号').not.toContain(movedId);

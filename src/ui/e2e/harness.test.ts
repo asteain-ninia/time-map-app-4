@@ -1,5 +1,5 @@
-// renderer 側の E2E 操作口の登録簿: preload のブリッジが無ければ何も生えない（本番の露出ゼロ）、
-// あれば登録・解除が mount/unmount に揃う（教訓 5.2 全経路で破棄）。
+// renderer 側の E2E 操作用インターフェースの登録管理: preload のブリッジが無ければ何も登録されない
+// （本番での露出ゼロ）、あれば登録・解除が mount/unmount と対応する（教訓 5.2 全経路で破棄）。
 
 import { describe, expect, it, vi } from 'vitest';
 

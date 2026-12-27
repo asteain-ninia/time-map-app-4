@@ -1,5 +1,5 @@
 // B160: 後の記録へ所属を引き継ぐ確定も、取り消し 1 回で確定の前へ戻り、やり直しで同じ結果に戻る。
-// アプリと同じ所属変更の束ね（createLiveAffiliationBinding）を通す。
+// アプリと同じ所属変更のバインディング（createLiveAffiliationBinding）を通す。
 
 import { describe, expect, it } from 'vitest';
 
@@ -61,8 +61,8 @@ function root(): DomainRoot {
 }
 
 /**
- * その年の実効の上位領域（B191 段階 4）: N が終わった後の年も P の記録は N を指したまま
- * 残るので、生の `parentId` ではなく、その年に居る地物で読んだ所属を見る。
+ * その年の実効的な上位領域（B191 段階 4）: N の終了以降も P の記録は N を指したまま残るため、生の
+ * `parentId` ではなく、その年に存在する地物をもとに判定した所属を確認する。
  */
 function parentAt(state: DomainRoot, id: string, year: number): string | null | 'absent' {
   const slice = featuresAt(state, y(year));
@@ -166,8 +166,9 @@ describe('B160: 引き継ぐ確定の取り消し', () => {
   });
 
   it('B184: すでに最上位の年（N が終わった後の 3500 年）に「最上位へ」を確定でき、その記録に印が付く。取り消し 1 回で消える', () => {
-    // 所有者の形: 国を終わらせたあとで、州をわざと独立させる。終わった後の年では州はもう最上位なので、
-    // 所属は変わらないが「利用者が最上位にした」印だけが変わる。この確定がアプリと同じ束ねを通ること。
+    // 所有者の形: 国を終わらせたあとで、州をわざと独立させる。終わった年より新しい年では州はもう
+    // 最上位なので、所属は変わらないが「利用者が最上位にした」印だけが変わる。この確定がアプリと同じ
+    // バインディングを通ること。
     const before = root();
     const at = y(3500);
     expect(parentAt(before, 'P', 3500)).toBeNull();

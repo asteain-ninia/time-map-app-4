@@ -92,9 +92,9 @@ function coordsOf(f: Feature, store: VertexStore): string {
 }
 
 /**
- * `year` 年に始まる錨が増えた履歴を、その直前の状態と比べて分類する。
- * 「形か顔ぶれ」= 座標の並びが変わった地物か、新しく居る／居なくなった地物を含む。
- * 「id だけ」= 座標の並びが同じで頂点の id だけ違う（B136 の症状）。
+ * `year` 年に始まる歴史の錨が増えた履歴を、その直前の状態と比べて分類する。「形か顔ぶれ」は、座標の
+ * 並びが変わった地物か、新しく現れた／なくなった地物を含む場合。「id だけ」は、座標の並びが同じで
+ * 頂点の id だけが違う場合（B136 の症状）。
  */
 function classifyNewAnchors(before: DomainProject, after: DomainProject, year: number) {
   const shapeOrMembers: string[] = [];
@@ -180,8 +180,8 @@ describe.skipIf(!existsSync(realPath))('実データ — 分ける・結ぶで�
     // 01〜05/18、アゥサンザイーン山麓付近の領域26、？？？湾の島 41/42/47）が並んだ。
     expect(split.idsOnly).toEqual([]);
     expect(split.nothing).toEqual([]);
-    // 増えるのは、アルラーク国・新しい片 4 つの 5 本。切り口が共有辺の途中に入る隣（領域06）は、錨を増やさずに
-    // 前からの錨へ切り口が入る（形は変わらない。B368）。
+    // 増えるのは、アルラーク国と新しい 4 つの片の計 5 本。切り口が共有辺の途中に入る隣（領域06）は、錨を
+    // 増やさずに既存の錨へ切り口が入る（形は変わらない。B368）。
     expect(anchorCount(afterSplit) - anchorCount(root)).toBe(split.shapeOrMembers.length);
     expect(split.shapeOrMembers.length).toBe(5);
     expect(split.shapeOrMembers).toContain('アルラーク国');

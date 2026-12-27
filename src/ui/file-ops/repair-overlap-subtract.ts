@@ -134,9 +134,9 @@ function ringOnlyGainedMidEdgeVertices(ring: Ring, after: readonly VertexId[], b
 }
 
 /**
- * 期間外の記録の内容・頂点の引用・座標を守る。錨を割ったこと自体は違いとしない。削った角を
- * 優先側の辺へ共有頂点として入れる形では、その辺を引く全部の錨に一直線上の頂点が増えるので、
- * その追加だけは許す。
+ * 期間外の記録の内容・頂点の参照・座標が変わらないことを保証する。錨を分割したこと自体は差分として
+ * 扱わない。削った角を優先側の辺へ共有頂点として追加する形では、その辺を参照するすべての錨に
+ * 一直線上の頂点が増えるので、その追加だけは許容する。
  */
 function sameRecordsAt(a: DomainProject, b: DomainProject, time: TimePoint, calendar: Calendar): boolean {
   const before = effectiveStateAt(a, time, calendar);
@@ -206,7 +206,8 @@ export function subtractRepairPeriods(root: DomainProject, requests: readonly Su
   if (all.some(v => v === undefined)) return rejected(SUBTRACT_REJECTION.InvalidRequest);
   const valid = all.filter(v => v !== undefined);
   const times = sortUniqueTimes([...distinctAnchorTimes(root.histories, calendar), ...requests.flatMap(({ inconsistency }) => inconsistency.timeRange === undefined ? [] : [inconsistency.timeRange.start, ...(inconsistency.timeRange.end === null ? [] : [inconsistency.timeRange.end])])], calendar);
-  // 残す側が先になる順（編集の確定と同じ 1 本）。ある時点で優先が輪を作るときは順を勝手に決めずに断る。
+  // 残す側が先になる順序（編集の確定と同じ処理）。ある時点で優先関係が循環するときは、順序を自動で
+  // 決めずに拒否する。
   const steps = times.map(time => orderByPriority(valid.filter((_, i) => active(requests[i]!, time, calendar)), row => row.resolution));
   if (steps.some(step => step.cyclic)) return rejected(SUBTRACT_REJECTION.PriorityCycle);
   const stepList = steps.map(step => step.order);

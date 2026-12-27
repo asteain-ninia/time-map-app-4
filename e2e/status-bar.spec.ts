@@ -41,8 +41,8 @@ test.describe('状態行の 5 枠と、アプリバーの素性（設計書 §C.
       await expect(page.getByTestId('statusbar-result')).toHaveText('（操作なし）');
       // 元に戻す: 起動直後は鍵が閉じている。
       await expect(page.getByTestId('statusbar-undo')).toHaveText(STATUS_STRINGS.undoLocked);
-      // 最終保存: このセッションではまだ保存していない。保存先も未確定なので、
-      // 自動保存が待機中であることも同じ枠に静かに出る（A4-a）。
+      // 最終保存: このセッションではまだ保存していない。保存先も未確定なので、自動保存が
+      // 待機中であることも同じ枠にあわせて表示される（A4-a）。
       await expect(page.getByTestId('statusbar-last-saved')).toHaveText(
         '未保存（自動保存は待機中）',
       );
@@ -209,8 +209,8 @@ test.describe('実データのコピーを開いてから上書き保存する�
       expect(await page.title()).toBe(`gimoza — デーレ界 — ${REAL_DATA_FILE}`);
 
       // 開くときに、上位領域の歴史の錨の中に書かれていた下位領域の記録を、下位領域ごとの歴史の錨へ移し、
-      // 件数を 1 回言う（B58 の段階 2 の前半）。実データでは 86 件（単体の
-      // src/ui/file-ops/load-own-series-real-data.test.ts が同じファイルで数える）。
+      // 件数を 1 回表示する（B58 の段階 2 の前半）。実データでは 86 件（単体テストの
+      // src/ui/file-ops/load-own-series-real-data.test.ts が同じファイルでカウントする）。
       await expect(page.getByTestId('statusbar-result')).toContainText(
         REPAIR_STRINGS.movedToOwnSeries(86),
       );
@@ -238,8 +238,8 @@ test.describe('実データのコピーを開いてから上書き保存する�
 
       // 設定でプロジェクト名を変えて、未保存の変更を作る。
       await renameProject(page, 'デーレ界（上書きの確かめ）');
-      // 設定の変更が状態行を書き替えたこと（上の「やめる」の文が残ったままだと、下の「やめる」の文の検査が
-      // 前の文で通ってしまい、何も見分けない）。
+      // 設定の変更で状態行が書き替わったことの確認（上の「やめる」の文が残ったままだと、下の「やめる」の
+      // 文の検査が前の文で通ってしまい、正しく判定できない）。
       await expect(page.getByTestId('statusbar-result')).not.toContainText(
         'ファイルは変更されていません',
       );
@@ -294,7 +294,7 @@ test.describe('実データのコピーを開いてから上書き保存する�
   });
 });
 
-/** 設定でプロジェクト名を変える（＝未保存の変更を作る）。開いた直後は「読むだけ」なので先に鍵を開ける。 */
+/** 設定でプロジェクト名を変える（＝未保存の変更を作る）。開いた直後は「読むだけ」なので先にロックを解除する。 */
 async function renameProject(page: Page, name: string): Promise<void> {
   await enterEditMode(page);
   await page.getByTestId('menu-tools').click();

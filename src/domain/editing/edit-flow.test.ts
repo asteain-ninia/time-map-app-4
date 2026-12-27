@@ -250,8 +250,8 @@ describe('confirmRelease — 確定の関門（A5 / A6）', () => {
   });
 
   it('A5 2 回目: 移動量が 180 度未満でも、**移動後の辺**が半周以上になれば断る', () => {
-    // 実測（再検証 r6）: 160 度の移動で v0→v1 の経度差が 211.8 度の辺ができ、そのまま
-    // 保存された。移動量だけを見る関門では捕まらない ―― **結果の辺**を見る必要がある。
+    // 実測（再検証 r6）: 160 度の移動で v0→v1 の経度差が 211.8 度の辺ができ、そのまま保存された。
+    // 移動量だけを見るチェックでは検出できない ―― **結果の辺**を見る必要がある。
     let session = beginDrag(vertexTarget, coord(0, 0));
     session = updateDrag(session, { preview: coord(160, 0) }); // 移動量 160 度（180 未満）
     const outcome = confirmRelease({
@@ -456,8 +456,8 @@ describe('confirmRelease — 確定の関門（A5 / A6）', () => {
   });
 
   it('付け替えた頂点は新しい番号の体で辺を測る（頂点不変化）', () => {
-    // 移動量を足した値では辺がちょうど 180 度になるが、記録に入る体
-    // （新しい番号で運ばれる）は 159 度で、辺は 179 度に収まる。
+    // 移動量を足した値では辺がちょうど 180 度になるが、記録に入る実体（新しい番号で運ばれる）は 159
+    // 度で、辺は 179 度に収まる。
     let session = beginDrag(vertexTarget, coord(0, 0));
     session = updateDrag(session, { preview: coord(160, 0) });
     const outcome = confirmRelease({

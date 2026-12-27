@@ -182,8 +182,8 @@ function reopen(root: DomainProject): DomainProject {
 }
 
 /**
- * 確定の後の記録 `next` について、3 つの検査の指摘が確定の前 `before` より増えず、保存して開き直しても同じ記録で、
- * 開いたときの指摘も増えない（開き直すと修復を聞かれる形を作らない。問 19）。
+ * 確定後の記録 `next` について、3 つの検査の指摘が確定前 `before` より増えないこと、保存して開き直しても同じ
+ * 記録であり開いたときの指摘も増えないこと（開き直したときに修復を求められる状態を作らない。問 19）。
  */
 function expectNoNewComplaints(before: DomainProject, next: DomainProject): void {
   const was = said(before);

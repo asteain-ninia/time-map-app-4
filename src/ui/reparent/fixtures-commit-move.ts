@@ -1,6 +1,6 @@
-// 検査専用: 所属変更を、道具（`useReparentTool` の `prepareProposal`）と同じ作り方の提案で、本物の束ね
-// （`createLiveAffiliationBinding`）に通す。提案が読む地物は、その年に存在する地物に、行き先がその年に存在しない
-// 集約地物ならそれと上の存在しない集約地物を足したもの（`featuresWithDestination`）。
+// 検査専用: 所属変更を、ツール（`useReparentTool` の `prepareProposal`）と同じ作り方の提案で、本物の
+// バインディング（`createLiveAffiliationBinding`）に通す。提案で読み取る地物は、その年に存在する地物に、行き
+// 先がその年に存在しない集約地物ならそれと上の存在しない集約地物を足したもの（`featuresWithDestination`）。
 
 import { featuresWithDestination } from '../../domain/affiliation/candidates';
 import type { ParentDecision } from '../../domain/affiliation/decision';
@@ -19,8 +19,9 @@ import type { DomainRoot } from '../consistency-context';
 import { featuresAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
 
 /**
- * `at` の年に `targetIds` を `decision` の行き先へ移す確定を始める。提案が断られたら、その理由を投げる。
- * `carryAcrossAbsence` は、確認の画面の「存在しない期間を越えて引き継ぐか」の選択（渡さなければ越える）。
+ * `at` の年に `targetIds` を `decision` の行き先へ移す確定処理を開始する。提案が拒否された場合は、その
+ * 理由を例外として投げる。`carryAcrossAbsence` は、確認画面の「存在しない期間を越えて引き継ぐか」の選択
+ * （省略時は越える）。
  */
 export function startMove(
   root: DomainProject,

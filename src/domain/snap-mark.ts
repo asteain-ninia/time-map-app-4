@@ -264,7 +264,7 @@ export function renameInSnapMarks(
   const toNew = (year: TimePoint): SnapMark => ({ at: year, from: pair.from, to: pair.to, trackedBefore: null });
   const toOriginal = (year: TimePoint): SnapMark => ({ at: year, from: pair.to, to: pair.from, trackedBefore: at });
 
-  // 変わらない書き置きはそのまま写し、変わる・足すものだけを、同じ書き置きが無いか確かめて入れる。
+  // 変更のない記録はそのままコピーし、変更または追加する記録だけ、重複がないか確認して追加する。
   let changed = false;
   let next: SnapMark[] = [];
   const put = (mark: SnapMark): void => {

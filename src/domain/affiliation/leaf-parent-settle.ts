@@ -79,8 +79,9 @@ export type LeafParentSettleResult =
 const NO_FEATURE_IDS: ReadonlySet<FeatureId> = new Set();
 
 /**
- * 見る上位領域の候補: 入れ替わった系列の持ち主と、その系列の記録が所属に書く地物。この形ができるのは、上位領域の記録か、
- * 上位領域を指す記録が変わったときだけで、どちらも入れ替わった系列にある（記録の置き場は自分の歴史の錨の 1 通り。B58）。
+ * 確認する上位領域の候補は、入れ替わった系列の持ち主と、その系列の記録で所属先として指定されている地物とする。この
+ * 状態が発生するのは、上位領域の記録か上位領域を指す記録が変わったときだけで、どちらも入れ替わった系列に含まれる
+ * （記録の置き場は自身の歴史の錨の 1 通り。B58）。
  */
 function candidateParents(changed: readonly FeatureHistory[]): ReadonlySet<FeatureId> {
   const out = new Set<FeatureId>();
@@ -95,7 +96,7 @@ function candidateParents(changed: readonly FeatureHistory[]): ReadonlySet<Featu
 
 /**
  * 候補の上位領域ごとに、**その上位領域の記録が末端地物で、ほかの地物の記録がそれを上位領域に書いている区間**。
- * 全部の系列を 1 回だけ歩く（年ごとに全部の系列を引かない。B247）。
+ * すべての系列を 1 回だけ走査する（年ごとにすべての系列を参照しない。B247）。
  */
 function leafWithChildrenIntervals(
   histories: readonly FeatureHistory[],
@@ -132,12 +133,12 @@ function leafWithChildrenIntervals(
 }
 
 /**
- * 候補の上位領域ごとに、**それを指す記録が直轄領だけで、直轄領が 2 つ以上居る区間**（B379）。
- * 作り替えの使い回し候補が編集後の記録で外れると、既存の直轄領を普通の子として数え、新しい直轄領を
+ * 候補の上位領域ごとに、**それを指す記録が直轄領だけで、直轄領が 2 つ以上ある区間**（B379）。作り
+ * 替えの使い回し候補が編集後の記録で外れると、既存の直轄領を普通の子として数え、新しい直轄領を
  * 採番して「直轄領だけを束ねる集約地物」を作ってしまう。直轄領は上位領域ごとに 1 つに保つ裁定
- * （2026-11-03）があるので、2 つ以上居る年をこの編集で新しく作る形は断る。直轄領 1 つだけを
- * 束ねる集約地物を上位領域側の入口で作る形を許すかどうかは所有者の判断待ち（現状.md B252 の
- * 残り）なので、ここでは数えない。
+ * （2026-11-03）があるので、2 つ以上ある年をこの編集で新しく作る形は拒否する。直轄領 1 つだけを
+ * 束ねる集約地物を上位領域側の入口で作る形を許すかどうかは所有者の判断待ち（現状.md B252 の残り）
+ * なので、ここでは数えない。
  */
 function twoDirectDomainsOnlyIntervals(
   histories: readonly FeatureHistory[],
@@ -253,9 +254,9 @@ function promoteParentWithin(
 }
 
 /**
- * 上位領域 `parentId` の歴史の錨のうち、この編集で開始年が動いたもの（`before` と同じ id で始まりが違う）が、作り替えで
- * アプリが割った直前の歴史の錨（作り替えの前の記録 `after` に無い id）と途切れずに続き、中身が同じなら、その開始年。
- * 無ければ undefined。
+ * 上位領域 `parentId` の歴史の錨のうち、この編集で開始年が変更されたもの（`before` と同じ id で開始年が異なる）が、
+ * 作り替えでアプリが分割した直前の歴史の錨（作り替え前の記録 `after` にない id）と途切れずに連続し、内容も
+ * 同じであれば、その開始年を返す。なければ undefined。
  */
 function movedAnchorDuplicatingSplit(
   before: readonly FeatureHistory[],
@@ -286,9 +287,9 @@ function movedAnchorDuplicatingSplit(
 }
 
 /**
- * 存続期間の編集の結果 `after`（編集の前は `before`）で、新しく「下位領域を持つ末端地物」になった上位領域を、集約地物 ＋
- * 直轄領に作り替える（先頭の注記）。何も無ければ `after` をそのまま返す。`avoidIds` は採番で避ける、記録には無い id
- * （吸着の書き置きが指す頂点。B213）。
+ * 存続期間の編集の結果 `after`（編集前は `before`）で、新たに「下位領域を持つ末端地物」になった上位領域を、集約地物＋
+ * 直轄領に作り替える（先頭の注記）。対象がなければ `after` をそのまま返す。`avoidIds` は採番時に避ける、記録には
+ * 存在しない id（吸着の書き置きが指す頂点。B213）。
  */
 export function settleLeafParentsAfterIntervalEdit(
   before: readonly FeatureHistory[],
@@ -336,17 +337,17 @@ export function settleLeafParentsAfterIntervalEdit(
     if (result.kind === 'materialized') histories = result.project.histories;
   }
 
-  // 動かした歴史の錨が、作り替えのためにアプリが割った直前の歴史の錨と同じ中身になるなら断る（記録は変わらず、歴史の錨が
-  // 1 本増えるだけ。原則 1。進め役の答え 2026-12-11）。
+  // 移動した歴史の錨が、作り替えのためにアプリが分割した直前の歴史の錨と同じ内容になる場合は拒否する（記録は
+  // 変わらず、歴史の錨が 1 本増えるだけのため。原則 1。進め役の答え 2026-12-11）。
   for (const parentId of fresh.keys()) {
     const at = movedAnchorDuplicatingSplit(before, after, histories, parentId, calendar);
     if (at !== undefined) return { ok: false, reason: { code: 'startChangesNothing', at } };
   }
 
-  // この編集で新しくできた「下位領域を持つ末端地物」の区間（`fresh`）で、作り替えの後に
-  // 直轄領だけが 2 つ以上居る年ができていれば断る（B379。直轄領を 1 つに保つ裁定）。
-  // 直轄領 1 つだけを束ねる集約地物になる形は、入口によって断ったり作ったりする現行の扱いの
-  // まま（所有者の判断待ち。現状.md B252 の残り）。
+  // この編集で新しくできた「下位領域を持つ末端地物」の区間（`fresh`）で、再構成後に直轄領だけが 2
+  // つ以上ある年ができていれば拒否する（B379。直轄領を 1 つに保つ裁定）。直轄領 1 つだけを束ねる
+  // 集約地物になる形は、操作によって拒否したり作成したりする現行の扱いのまま（所有者の判断待ち。
+  // 現状.md B252 の残り）。
   const twoDirectOnly = twoDirectDomainsOnlyIntervals(histories, candidates, calendar);
   for (const [parentId, within] of fresh) {
     const bad = intersectIntervals(within, twoDirectOnly.get(parentId) ?? [], calendar);

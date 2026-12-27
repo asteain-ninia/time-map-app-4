@@ -51,8 +51,8 @@ function startsById(root: DomainProject): Map<string, number[]> {
 }
 
 /**
- * 東西に並んで辺を共有する 10×10 の四角を `count` 個（最上位、全部が自動の配色、錨は 0 年の 1 本）。
- * 隣どうしは右辺と左辺の頂点 id を共有するので、隣り合いの図に辺が立つ。
+ * 東西に並んで辺を共有する 10×10 の四角を `count` 個置く（最上位、すべて自動配色、歴史の錨は 0 年の
+ * 1 本）。隣同士は右辺と左辺の頂点 id を共有するので、隣り合いの図に辺ができる。
  */
 function touchingStrip(count: number, fill: string, selected: string): DomainProject {
   const histories: FeatureHistory[] = [];
@@ -81,7 +81,7 @@ function touchingStrip(count: number, fill: string, selected: string): DomainPro
   return { ...buildEmptyProject(), histories };
 }
 
-/** 0 年の姿で自動の配色の答えを計算し、0 年の錨に書き込む（塗り直しの答えと同じ色にそろえる）。 */
+/** 0 年の状態で自動配色の結果を計算し、0 年の歴史の錨に書き込む（塗り直しの結果と同じ色にそろえる）。 */
 function paintConsistentlyAtYear0(root: DomainProject): DomainProject {
   const features = featuresAt(root, Y0);
   const graph = buildAdjacencyFromLeaves(features);
@@ -111,8 +111,8 @@ describe('B178: 0 年以外の年で 1 件消しても、色の変わらない�
     expect(new Set(fills).size).toBe(2);
     expect(fills.every((c) => DEFAULT_PALETTE.baseColors.includes(c))).toBe(true);
 
-    // S2 を消すと、全部を最小の番号から詰め直す古い決まりでは S3 から先の色が入れ替わり（1-6 を直す前の形）、
-    // 3 面に 3000 年の錨ができた。保つ決まりでは、どの面もぶつからないのでそのまま。
+    // S2 を消すと、すべてを最小の番号から詰め直す古い決まりでは S3 から先の色が入れ替わり（1-6 を直す前の
+    // 形）、3 面に 3000 年の歴史の錨ができた。色を保つ決まりでは、どの面も衝突しないのでそのまま。
     const { command, wrapped, after, history } = deleteAt(root, 'S2', 3000);
     // 塗り直す面が無いので、命令は削除だけ（塗り直しの単位を抱えない）。
     expect(wrapped).toBe(command);

@@ -76,15 +76,15 @@ import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 
 /**
- * 所属変更の提案を確定した後の、その年に存在する地物（1 つの年だけの世界の、確定した断面）。提案の次の状態は、
- * 下位領域を全て失った集約地物の記録を残す（その年に存在しないことは読む側が決める。問 2）。1 つの年だけの世界では、
- * その集約地物はどの年にも存在しないので、確定が記録ごと落とす。
+ * 所属変更の提案を確定した後の、その年に存在する地物（1 つの年だけの世界における確定後の状態）。提案の次の状態には、
+ * 下位領域を全て失った集約地物の記録が残る（その年に存在しないことは読み取り側が判定する。問 2）。1 つの年だけの
+ * 世界では、その集約地物はどの年にも存在しないため、確定処理で記録ごと削除される。
  */
 export function committedFeatures(proposal: AffiliationProposal): readonly Feature[] {
   return standingInSlice(proposal.nextFeatures);
 }
 
-/** 提案の次の状態に記録が残るが、その年に存在しない集約地物（下位領域を全て失ったものと、その上）。 */
+/** 提案後の状態に記録は残るが、その年に存在しない集約地物（下位領域を全て失ったものと、その上位領域）。 */
 export function vacatedIds(proposal: AffiliationProposal): readonly FeatureId[] {
   const standing = new Set(committedFeatures(proposal).map((f) => f.id));
   return proposal.nextFeatures.flatMap((f) => (standing.has(f.id) ? [] : [f.id]));

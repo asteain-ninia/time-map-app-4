@@ -212,9 +212,9 @@ export function useSettingsDialog(
     setErrors((prev) => prev.filter(isAppSettingError));
     if (typed) store.reportProjectDraftDiscarded?.();
   }, [store, projectDraft]);
-  // B603: アプリ全体設定は、画面を開いている間にも有効な値が変わる（前に保存した値を書き込めず、店が
-  // ディスクの値へ戻したときなど）。変えていない欄は有効な値に合わせ、入力した欄は残す。合わせないと、
-  // 効いていない値が欄に残り、［保存］がそれを書く。
+  // B603: アプリ全体設定は、画面を開いている間にも有効な値が変わる（前に保存した値を書き込めず、
+  // ストアがディスクの値へ戻したときなど）。変更していない欄は有効な値に合わせ、入力した欄はそのまま
+  // 残す。合わせないと、有効でない値が欄に残り、［保存］を押したときにそれが書き込まれる。
   useEffect(() => {
     const seed = seedRef.current;
     if (seed.appliedApp === store.appSettings) return;

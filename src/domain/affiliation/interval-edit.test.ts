@@ -54,8 +54,8 @@ const calendar = getCalendar('gregorian');
 const y = timePointYear;
 
 /**
- * 材料を、どの地物も自分の歴史の錨を持つ形（ファイルを開いた後の形。B58）にする。集約地物の錨に子を並べて書き、
- * ここで子ごとの歴史の錨へ写す（錨の区切りはそのまま）。
+ * 材料を、どの地物も自分の歴史の錨を持つ形（ファイルを開いた後の形。B58）にする。集約地物の歴史の錨に子を並べて
+ * 書き、ここで子ごとの歴史の錨へ写す（歴史の錨の区切りはそのまま）。
  */
 function aligned(histories: readonly FeatureHistory[]): readonly FeatureHistory[] {
   return eachInOwnSeries(histories, calendar);
@@ -95,9 +95,9 @@ function rawParentAt(histories: readonly FeatureHistory[], id: string, year: num
 }
 
 /**
- * `id` の所属を `fromYear` 年から `parentId`（undefined なら最上位）に書き換えた材料。
- * B191 段階 4 以後は終わらせても子の記録に境目の錨が書かれないので、「終わらせた後に移した・
- * 最上位にした」形は、効いている記録をその年で割って作る。`chosen` は利用者が最上位にした印つき。
+ * `id` の所属を `fromYear` 年から `parentId`（undefined なら最上位）に書き換えた材料。B191 段階 4
+ * 以後は終わらせても子の記録に境目の歴史の錨が書かれないので、「終わらせた後に移した・
+ * 最上位にした」形は、有効な記録をその年で分割して作る。`chosen` は利用者が最上位にした印つき。
  */
 function withParentFrom(
   histories: readonly FeatureHistory[],
@@ -693,8 +693,8 @@ describe('editFeatureInterval — 終わらせた集約地物の終わりを外�
   });
 
   it('その間に別の上位領域へ移した子は戻さず、子の並びからも外す', () => {
-    // 終わらせた後、a を 1500 年から q の下へ移した形（段階 4 以後は終わらせた境目の錨が
-    // a の記録に無いので、移した年で割って作る）。
+    // 終わらせた後、a を 1500 年から q の下へ移した形（段階 4 以後は終わらせた境目の歴史の錨が a の
+    // 記録に無いので、移した年で分割して作る）。
     const q = leafTile('qq', 50, 0, 10, 10);
     const moved = withParentFrom(endedNested(), 'a', 1500, fid('q'));
     const withQ: readonly FeatureHistory[] = aligned([
@@ -728,8 +728,8 @@ describe('editFeatureInterval — 終わらせた集約地物の終わりを外�
     const both = setEndAt(bEnded.histories, 'agg', 1000, 3000);
     if (!both.ok) throw new Error('rejected');
     expect(childIdsAt(both.histories, 'agg', 1600)).toEqual(['a', 'b']);
-    // 1700 年からは下位領域が 1 件も居ないので、直前の年（1500 年からの姿）の和の形の末端地物として続く（B74。
-    // 所有者の答え 2026-12-10。前は「下位領域を全て失った集約地物」としてそこで終わっていた）。
+    // 1700 年からは下位領域が 1 件も存在しないので、直前の年（1500 年からの姿）の和の形の末端地物として続く
+    // （B74。所有者の答え 2026-12-10。前は「下位領域を全て失った集約地物」としてそこで終わっていた）。
     expect(parentAt(both.histories, 'agg', 1700)).toBeNull();
     expect(childIdsAt(both.histories, 'agg', 1700)).toBeUndefined();
     expect(both.leafPeriods.map((p) => `${String(p.featureId)}@${String(p.interval.start.year)}/${p.source}`)).toEqual(['agg@1700/preceding']);
@@ -776,10 +776,10 @@ describe('editFeatureInterval — 終わらせた集約地物の終わりを外�
   });
 
   it('後の錨の開始を前の記録の終わりまで前へ動かしても、増えた区間で子の所属は変えない（GPT の審査 2）', () => {
-    // P は 1000〜1500 年に子 A、2000 年から子 B。B は 2000 年より前は最上位（自分の系列）。
-    // P の 2000 年の錨の開始を 1500 年へ動かす: 増えた 1500〜2000 年は前の終わりに接するが、延ばしたのではない。
-    // 増えた区間は下位領域が居ないので末端地物にする区間（B74）で、形の元の B がそこに最上位で居るので、開始年を
-    // 動かさずに断る（質問 b。README の B-2 の仮決定 4）。B を戻して確定することはしない。
+    // P は 1000〜1500 年に子 A、2000 年から子 B。B は 2000 年より前は最上位（自分の系列）。P の 2000 年の
+    // 歴史の錨の開始年を 1500 年へ動かす。増えた 1500〜2000 年は前の終了年に接するが、延ばしたのではない。増えた
+    // 区間は下位領域が存在しないので末端地物にする区間（B74）だが、形の元の B がそこに最上位として存在するため、
+    // 開始年を動かさずに断る（質問 b。README の B-2 の仮決定 4）。B を戻して確定することはしない。
     const a = leafTile('a', 0, 0, 10, 10, 'P');
     const b = leafTile('b', 10, 0, 10, 10, undefined, [a]);
     const histories: readonly FeatureHistory[] = aligned([
@@ -831,8 +831,9 @@ describe('editFeatureInterval — 終わらせた集約地物の終わりを外�
       { featureId: fid('Q'), series: { entries: [entryOf('Q', 1500, [aggregate('Q'), q.feature], q.vertices)] } },
     ]);
     expect(allIssues(histories)).toEqual([]);
-    // 1500〜2000 年は下位領域が居ないので直前の年（A が居た年）の形の末端地物にするが、A はその期間に Q の下に居る
-    // ので、写すと重なる。終わりの側でも質問 b と同じく断る（進め役の決定。終わりの側の文で言う）。
+    // 1500〜2000 年は下位領域が存在しないので直前の年（A が存在した年）の形の末端地物にするが、A はその期間に Q の
+    // 下に存在するので、写すと重なる。終了側でも質問 b と同じく拒否する（進め役の決定。終了側のメッセージで
+    // 示す）。
     const result = setEndAt(histories, 'P', 1000, 2000);
     expect(result.ok ? 'ok' : result.reason?.code).toBe('leafPeriodFormerChildrenPresent');
     // 終了年を消すだけなら末端地物の期間を作らないので、断らない（B435）。
@@ -986,8 +987,8 @@ describe('B191 段階 4 — 上位領域が居ない年のために所属を外�
 // 錨が覆う区間だけで「居なくなる区間」を数えると、その記録が延びて覆う年を数え落とす。
 
 /**
- * 末端地物 B（0 年〜）の形を `vanishYear` 年に無くし（中身の無い錨）、`bornYear` 年に A を B の下へ移した形（B はその
- * 年から集約地物で、下位領域は A と直轄領 D）。どれも自分の歴史の錨を持つ。
+ * 末端地物 B（0 年〜）の形を `vanishYear` 年に無くし（内容の無い歴史の錨）、`bornYear` 年に A を B の下へ移した形（B
+ * はその年から集約地物で、下位領域は A と直轄領 D）。どれも自分の歴史の錨を持つ。
  */
 function vanishedThenBorn(vanishYear: number, bornYear: number): readonly FeatureHistory[] {
   const leafB = leafTile('B', 0, 0, 20, 10);
@@ -1276,8 +1277,8 @@ describe('editFeatureInterval — 集約地物が再び載る年に、直轄領�
   });
 
   it('B355(8): 終わりのある形を無くした記録の歴史の錨を削除すると、直轄領はその終わりの年まで戻り、終わった後は最上位の地物になる', () => {
-    // B は 600 年から集約地物（下位領域は A と直轄領 D）、1200〜2100 年は形を無くした記録。
-    // 削除すると、終わりは 1 つ古い歴史の錨が引き継ぐ（B175）ので、B も直轄領も 2100 年で終わる（終わりの先へは広がらない）。
+    // B は 600 年から集約地物（下位領域は A と直轄領 D）、1200〜2100 年は形を無くした記録。削除すると、終了年は 1 つ
+    // 古い歴史の錨が引き継ぐ（B175）ので、B も直轄領も 2100 年で終わる（終了年の先へは広がらない）。
     const leafB = leafTile('B', 0, 0, 20, 10);
     const topA = leafTile('A', 20, 0, 10, 10, undefined, [leafB]);
     const d = leafTile('D', 0, 0, 20, 10, 'B');
@@ -1316,8 +1317,8 @@ describe('editFeatureInterval — 集約地物が再び載る年に、直轄領�
   });
 
   it('B355(8): 再び載る年に接して、時間的飛び地だった年にも集約地物が居るようになるなら、直轄領はそこまで戻る', () => {
-    // B は 1000〜1200 年が形を無くした記録、1200〜1500 年が時間的飛び地。1500 年の歴史の錨の開始年を 1100 年へ動かすと、
-    // 1100〜1200 年は再び載る年、1200〜1500 年は新しく居る年になる。
+    // B は 1000〜1200 年が形を無くした記録、1200〜1500 年が時間的飛び地。1500 年の歴史の錨の開始年を 1100 年へ
+    // 動かすと、1100〜1200 年は再び表示される年、1200〜1500 年は新しく存在する年になる。
     const d = leafTile('D', 0, 0, 20, 10, 'B');
     const a = leafTile('A', 20, 0, 10, 10, 'B', [d]);
     if (d.feature.kind !== 'leaf') throw new Error('leaf');
@@ -1356,10 +1357,10 @@ describe('editFeatureInterval — 集約地物が再び載る年に、直轄領�
       (s) => changeStart(s, anchorStartingAt(moved.histories, 'B', 3000), y(2500), calendar),
       calendar,
     );
-    // B191 段階 4 で意味が変わる: 前は開始年を 3000 年へ動かしたときに A の所属を外していたので、
-    // 2500 年へ戻すと下位領域の居ない集約地物の期間ができ、末端地物にすると A と重なって断っていた。
-    // 今は A が B を指したままなので、2500〜3000 年も A の居る集約地物としてそのまま戻る。
-    // 直轄領 D の記録は切っていないので、D も 2500 年から戻る。
+    // B191 段階 4 で意味が変わる: 以前は開始年を 3000 年へ動かしたときに A の所属を外していたので、
+    // 2500 年へ戻すと下位領域のない集約地物の期間ができ、末端地物にすると A と重なって
+    // 拒否されていた。現在は A が B を指したままなので、2500〜3000 年も A を含む
+    // 集約地物としてそのまま戻る。直轄領 D の記録は切っていないので、D も 2500 年から戻る。
     if (!back.ok) throw new Error(JSON.stringify(back.reason));
     expect(parentAt(back.histories, 'A', 2600)).toBe('B');
     expect(childIdsAt(back.histories, 'B', 2600)).toEqual(['A', 'D']);
@@ -1571,8 +1572,8 @@ it('B396: 空の錨の存続期間を短くしても、下位領域の所属の�
 expect(deleted.histories.find((x) => x.featureId === fid('p'))!.series.entries.map((e) => e.start.year)).toEqual([1000]);
   expect(parentAt(deleted.histories, 't', 1600)).toBe('p');
   expect(allIssues(deleted.histories)).toEqual([]);
-  // 空の期間をまたいで終わらせる形: 所属の記録はどの年も指したまま残す（上位領域が居ない年は
-  // 読む側で最上位と読む。B191 段階 4。終わりを外せば元の所属に戻る）。
+  // 空の期間をまたいで終了させる場合: 所属の記録はどの年も指したまま残す（上位領域が存在しない年は
+  // 読み込み側で最上位と解釈する。B191 段階 4。終わりを外せば元の所属に戻る）。
   const ended = endHereAt(base, 'p', 1200);
   if (!ended.ok) throw new Error(JSON.stringify(ended));
   expect(ended.lost.map((iv) => [iv.start.year, iv.end?.year ?? null])).toEqual([[1200, 1500]]);
@@ -1660,8 +1661,8 @@ it('B355(1): 形を無くした記録が延びて上位領域が途中の年だ�
     calendar,
   );
   if (!result.ok) throw new Error(JSON.stringify(result));
-  // F の空の記録が 1500〜3000 年へ延びる。P は 2000〜2500 年、下位領域が居ない間だけ存在せず、
-  // G の入る 2500 年から戻る。P だけを下位領域に持つ U も同じ間だけ存在しない。
+  // F の空の記録が 1500〜3000 年へ延びる。P は 2000〜2500 年の下位領域がない期間だけ存在せず、G の
+  // 入る 2500 年から再び存在する。P だけを下位領域に持つ U も同じ期間だけ存在しない。
   expect(existsAt(result.histories, 'P', 2200)).toBe(false);
   expect(childIdsAt(result.histories, 'P', 2600)).toEqual(['G']);
   expect(childIdsAt(result.histories, 'P', 3100)).toEqual(['F', 'G']);

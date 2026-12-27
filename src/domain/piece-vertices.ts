@@ -112,10 +112,11 @@ export function pieceVertexIds(
     if (vid === undefined) {
       const reuse = existing.reuse.get(key);
       if (reuse !== undefined) {
-        // 座標の変わらない元の頂点は、id も体もそのまま使う（B136）。新しい id に作り直すと、
-        // その頂点を共有する隣の地物を全部その id へ付け替えることになり、形の変わらない隣に
-        // 「頂点の id だけ違う錨」が立つ。体を元のままにするのは、隣の錨が持つ体と同じ座標を
-        // 保つため（量子化し直した体を同じ id で入れると、座標のばらつきとして検出される）。
+        // 座標の変わらない元の頂点は、id も実体もそのまま使う（B136）。新しい id に作り直すと、その
+        // 頂点を共有する隣接する地物をすべて新しい id へ付け替えることになり、形の変わらない
+        // 隣接地物に「頂点の id だけ違う歴史の錨」が作られてしまう。実体を元のままにするのは、隣の
+        // 錨が持つ実体と同じ座標を保つためである（量子化し直した実体を同じ id で入れると、
+        // 座標のばらつきとして検出される）。
         vid = reuse.id;
         pool.byKey.set(key, vid);
         pool.vertices.push(reuse);
@@ -184,8 +185,9 @@ export function buildPieceShape(
 }
 
 /**
- * {@link buildPieceShape} の、世界を一周する輪を含む面の版。輪の種類と極の側は計算の結果が決める。書けない輪があるか、
- * できた形を読み直した土地が `area` と違えば undefined。`pool` には、この片が引く頂点の体が全部入っている。
+ * {@link buildPieceShape} の、世界を一周する輪を含む面向けの版。輪の種類と極の側は計算結果によって決まる。
+ * 記述できない輪があるか、生成した形状を読み直した領域が `area` と異なれば undefined を返す。`pool` には、この片が
+ * 参照する頂点データがすべて含まれている。
  */
 export function buildWorldPieceShape(
   area: WorldArea,

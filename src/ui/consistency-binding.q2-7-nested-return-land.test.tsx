@@ -95,7 +95,7 @@ function reopened(root: DomainRoot): DomainRoot {
   return manifestToProject(parsed.manifest);
 }
 
-/** 読み込みの検査・年をまたぐ検査・保存の前の確認・開き直した後の検査が言うこと（全部空のはず）。 */
+/** 読み込みの検査・年をまたぐ検査・保存前の確認・開き直した後の検査による指摘一覧（すべて空のはず）。 */
 function complaints(root: DomainRoot): unknown[] {
   const again = reopened(root);
   return [
@@ -232,7 +232,8 @@ describe('連合＞国＞州で、州の開始年を後ろへ動かして国が�
     expect(screenAt(after, 1100)).toEqual({ U: 'aggregate^-', R: 'aggregate^U', g: 'leaf^R', f: 'leaf*^U' });
     expect(areaAt(after, 'f', 1100)).toBe(128);
     expect(areaAt(after, 'f', 1250)).toBe(64);
-    // 連合は集約地物のままなので、国の記録は切らない（その年に存在しないことは読む側が決める）。
+    // 連合は集約地物のままなので、国の記録は切らない（その年に存在しないことは読み取り側が
+    // 判定する）。
     expect(recordsOf(after, 'Q')).toEqual(['1000→ 集約']);
     expect(complaints(after)).toEqual([]);
     // 戻すと国も戻り、延びてきた州の所を連合の直轄領から引く（重なりを聞かない）。

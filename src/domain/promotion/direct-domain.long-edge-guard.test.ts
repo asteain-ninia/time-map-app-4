@@ -154,8 +154,8 @@ describe.each([
       vertexStore: createVertexStore([...parent.vertices, ...child.vertices]),
     });
     if (r.status === 'proposal') throw new Error('確定してしまった');
-    // 半周の形が残っているときだけ「世界を半周以上する」と言う。面積が合わないだけの (b) は
-    // 形が半周していないので別の文になる（B110）。
+    // 半周の形が残っているときだけ「世界を半周以上する」と表示する。面積が合わないだけの (b) は形が
+    // 半周していないため、別の文言になる（B110）。
     expect(r.kind).toBe(reportNoLongEdges ? 'remainder-mismatch' : 'long-edge');
     expect(r.message).toBe(
       reportNoLongEdges ? MSG_AFFILIATION_REMAINDER_MISMATCH : MSG_AFFILIATION_LONG_EDGE,

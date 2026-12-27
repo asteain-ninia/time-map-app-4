@@ -97,9 +97,9 @@ export function rewriteFeatureColorsAtTime(
 const NO_FEATURES: ReadonlySet<FeatureId> = new Set();
 
 /**
- * `anchorTime` より後に始まる歴史の錨のうち、`featureId` の色が `from`（見ている年の書き込む前の色）と同じものを `to` に
- * する（純粋）。色が違う錨は、手本の直轄領の後の年の色や、利用者が決めた色を写したものなので変えない。`from` が無ければ
- * 何も変えない。
+ * `anchorTime` より新しい年に始まる歴史の錨のうち、`featureId` の色が `from`（表示中の年の書き込み前の色）と
+ * 同じものを `to` にする（純粋関数）。色が異なる錨は、手本の直轄領のより新しい年の色や、利用者が決めた色を
+ * 写したものなので変更しない。`from` が無ければ何も変更しない。
  */
 function recolorLaterAnchors(
   series: AnchorSeries,
@@ -183,8 +183,8 @@ export function colorWriteSpans(
 }
 
 /**
- * `featureId` の歴史の位置を、系列の並びを 1 度だけ見て引けるようにする（純粋）。色だけの書き込みは既にある地物の色を
- * 替えるだけなので、`anchorTime` に地物が載っていなければ undefined。
+ * `featureId` の歴史の位置を、系列の並びを 1 度だけ走査して参照できるようにする（純粋関数）。色だけの書き込みは既存の
+ * 地物の色を変えるだけなので、`anchorTime` に地物が存在しなければ undefined。
  */
 function createHistoryLocator(
   histories: readonly FeatureHistory[],

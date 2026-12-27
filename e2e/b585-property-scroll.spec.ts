@@ -1,5 +1,6 @@
-// 右サイドバーの「選んだ地物」の欄を実寸で見る。スクロールする所が 1 つで、入力中の欄と［保存］が見える（B585）。
-// 別の地物を選ぶと先頭へ戻る（B593）。横に空きがあれば、時間軸とステータスバーの文を切らない（B597）。
+// 右サイドバーの「選んだ地物」の欄を実際のサイズで確認する。スクロール領域が 1 つで、入力中の欄と［保存］が見える
+// （B585）。別の地物を選ぶと先頭へ戻る（B593）。横幅に余裕があれば、時間軸とステータスバーの文を切り詰めない
+// （B597）。
 
 import { expect, test, type Page } from '@playwright/test';
 
@@ -112,7 +113,8 @@ test('B585: 1920×1080 では、名前から存続期間の行までがスクロ
   try {
     await twoFacesAt1450(page);
     await page.setViewportSize({ width: 1920, height: 1080 });
-    // 欄からはみ出した高さ（px）。書体で行の高さが変わるので、落ちたときに何 px 足りないかと書体が分かるようにする。
+    // 欄からはみ出した高さ（px）。書体で行の高さが変わるので、失敗したときに何 px 足りないかと書体が
+    // 分かるようにする。
     const hidden = (): Promise<number> =>
       page.evaluate(() => {
         const rect = (id: string): DOMRect => document.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect();
@@ -152,7 +154,8 @@ test('B593: 下までスクロールしていても、別の地物を選ぶと�
     ] as const) {
       await page.setViewportSize(size);
       await expect(page.getByTestId('app-active-feature')).toHaveText(from);
-      // 窓の大きさを変えた直後は、スクロールする所が次のコマで切り替わるので、動くまで送り直す。
+      // ウィンドウの大きさを変えた直後は、スクロール領域が次のフレームで切り替わるので、動くまで
+      // 再試行する。
       await expect(async () => {
         await page.getByTestId('sidebar-panel-properties').evaluate((panel) => {
           for (const e of panel.querySelectorAll('*')) {

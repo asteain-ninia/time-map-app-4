@@ -201,8 +201,8 @@ describe('moveDraggedVertexSet — 剛体移動のベクトル', () => {
   });
 
   it('掴みオフセットで選択がひしゃげない — ベクトルはポインタ変位ではなく主頂点の変位', () => {
-    // 主頂点 (10,10) を「少しずれた位置」で掴んで (20,20) まで運ぶ。ポインタ変位を
-    // 使うと随伴頂点だけ別量動いて形が崩れる。正は主頂点変位 (+10,+10)。
+    // 主頂点 (10,10) を「少しずれた位置」でつかんで (20,20) まで移動させる。ポインタの変位を使うと
+    // 随伴頂点だけ動く量が変わって形が崩れる。正しいのは主頂点の変位 (+10,+10)。
     const moved = moveDraggedVertexSet(V2, [V3], store, createCoordinate(20, 20));
     const byId = new Map(moved!.map((v) => [v.id, v.coordinate]));
     expect(byId.get(V3)).toEqual(createCoordinate(10, 20));

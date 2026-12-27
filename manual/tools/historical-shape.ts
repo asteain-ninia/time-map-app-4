@@ -1,6 +1,6 @@
-// B434 / FR-55: 昔の年の姿を検査する。共有境を保つため後の分割などで入った点だけは、
-// 厳密な記録同一性の代わりに、格子の丸めで説明できる同じ辺の細分であることを証明する。
-// 錨・属性・既存の頂点や輪の削除・移動、共有しない付け足しは許さない。録画後の検査専用。
+// B434 / FR-55: より古い年の形状を検査する。共有境界を保つために後の分割などで追加された点だけは、
+// データの完全一致を求める代わりに、格子の丸め誤差の範囲で同じ辺を細分化したものだと確認する。錨・
+// 属性・既存の頂点や輪の削除・移動、および共有しない追加は認めない。録画後の検査専用。
 import { resolveAt } from '../../src/domain/anchor-series';
 import type { WorldCoordinate } from '../../src/domain/coordinate';
 import { FEATURE_KIND, isDirectDomainLeaf, type Feature } from '../../src/domain/feature';
@@ -125,7 +125,7 @@ function historicalAnchors(root: DomainProject, year: number): string {
   return JSON.stringify(rows);
 }
 
-/** 録画前後で古い年の同値性を失った理由。空なら、その年の全差分が共有境の自動細分で説明できる。 */
+/** 録画前後でより古い年の一致が崩れた理由。空なら、その年の全差分が共有境界の自動細分化で説明できる。 */
 export function historicalShapeProblems(before: DomainProject, after: DomainProject, year: number): string[] {
   const t = timePointYear(year);
   const old = featuresAt(before, t);
@@ -199,8 +199,8 @@ export function historicalShapeProblems(before: DomainProject, after: DomainProj
       }
     }
   }
-  // 表示断面に居ない直轄領の記録にも、同じ共有境の細分が入ることがある。
-  // 存在する相手の数を水増しせず、各記録の輪と頂点の体で独立に証明する。
+  // 表示時点に存在しない直轄領の記録にも、同じ共有境界の細分が入ることがある。存在する相手の数を
+  // 水増しせず、各記録の輪と頂点の実体ごとに独立して証明する。
   const existingOwners = new Set(oldIds);
   for (const [owner, bodies] of localBodies) {
     const inactive = new Map<VertexId, SharedAddition>();

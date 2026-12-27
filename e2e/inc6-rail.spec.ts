@@ -319,8 +319,8 @@ test.describe('増分 6 — 規模（設計書 §F.2 の受け入れ条件）', 
       await page.locator('[data-testid^="feature-list-item-"]').first().click();
       await expect(page.getByTestId('app-active-feature')).toHaveText(/\S/);
 
-      // 表示範囲を動かして **再集計を 1 回起こしてから** 測る（初回の値ではなく、
-      // 契機 (b) が走ったときの値を見る）。
+      // 表示範囲を動かして **再集計を 1 回起こしてから** 測る（初回の値ではなく、契機 (b) が
+      // 実行されたときの値を確認する）。
       const lane = (await page.getByTestId('anchor-lane').boundingBox())!;
       await page.mouse.move(lane.x + lane.width / 2, lane.y + lane.height / 2);
       const aggregateCount = (await railLaneStats(page)).aggregateCount;
@@ -842,8 +842,9 @@ test.describe('増分 6 — 時刻を動かした 1 コマ（設計書 §F.2 の
 
 test.describe('増分 6 の手直し — 地図の 3 部品・目盛り・読み取り', () => {
   test('道具を構えていても地図のズーム 3 ボタンは押せる（決定 (3)）', async () => {
-    // 旧版は道具の入力ブリッジが **後から並ぶ兄弟**として上に乗り、3 部品を飲み込んで
-    // いた（しかも理由が出ない）。層を上げ、器は押下を通してボタンの矩形だけが受ける。
+    // 旧版は道具の入力ブリッジが **後続の兄弟要素**として上に重なり、3 部品の操作を奪っていた
+    // （しかも理由が分からない）。表示順（レイヤ）を上げ、コンテナはクリックを透過させてボタンの
+    // 矩形だけが受け取るようにした。
     const { app, page } = await launchApp();
     try {
       await leaveViewMode(page);

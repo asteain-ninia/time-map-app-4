@@ -127,7 +127,7 @@ const tJunctions = (root: DomainRoot): readonly string[] =>
   );
 
 describe('B440: 2 つの面の境をまたいで重ねた面を優先すると、3 つの面が集まる所は 1 つの頂点になる', () => {
-  // 甲と乙は斜めの境 (-30.1,-26)–(-22.2,-9) を共有頂点でつないでいる。丙は 1000 年から離れた所に居て、1500 年に
+  // 甲と乙は斜めの境 (-30.1,-26)–(-22.2,-9) を共有頂点でつないでいる。丙は 1000 年から離れた所にあり、1500 年に
   // 面の移動で甲と乙の境をまたぐ所へ動かす。重なりは丙×甲と丙×乙の 2 行で、どちらも丙を残す。
   const kou = face('甲', [[-42, -26], [-30.1, -26, 's'], [-22.2, -9, 't'], [-42, -9]]);
   const otsu = face('乙', [[-30.1, -26, 's'], [-9, -26], [-9, -9], [-22.2, -9, 't']]);
@@ -170,7 +170,8 @@ describe('B440: 2 つの面の境をまたいで重ねた面を優先すると�
     const { state } = moveOver();
     const ids = (id: string): ReadonlySet<VertexId> => new Set(cornersAt(state, id, 1500).map((v) => v.id));
     const [a, b, c] = [ids('甲'), ids('乙'), ids('丙')];
-    // 丙の元の角は甲か乙の内側にあるので、3 つとも引く頂点は、丙の境が甲と乙の境を横切る所の 1 つだけ。
+    // 丙の元の角は甲か乙の内側にあるので、3 つすべてが参照する頂点は、丙の境が甲と乙の境を横切る所の 1
+    // つだけ。
     expect([...a].filter((v) => b.has(v) && c.has(v))).toHaveLength(1);
     expect(nearPairsAt(state, ['甲', '乙', '丙'], 1500)).toEqual([]);
     expect(tJunctions(state)).toEqual([]);

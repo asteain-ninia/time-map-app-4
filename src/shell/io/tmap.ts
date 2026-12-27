@@ -99,7 +99,10 @@ interface TmapEntry {
   readonly data: Uint8Array;
 }
 
-/** 圧縮はいちばん軽い段にする。既定の段は時間が 2〜3 倍になり、ファイルは 1 割ほどしか小さくならない（B24）。 */
+/**
+ * 圧縮は最も軽いレベルにする。既定のレベルでは処理時間が 2〜3 倍になり、ファイルサイズは 1 割ほどしか
+ * 小さくならない（B24）。
+ */
 const DEFLATE_OPTIONS = { level: 1 } as const;
 
 /** マニフェストを先頭に並べる。`version` が先頭に来る順序は直列化処理によって保たれる。 */
@@ -120,10 +123,10 @@ const METHOD_DEFLATE = 8;
 const DOS_DATE = (1 << 5) | 1;
 
 /**
- * 圧縮済みのエントリを ZIP の形に並べる。CRC とサイズは、各エントリの前のヘッダーと末尾の一覧の
- * 両方に書く。読み込み側は展開の前に一覧のサイズを見て上限を確認する（{@link readTmap}）。
- * 展開後の合計は保存前に 1 GiB 以下と確認しているため（`validateSaveRequest`）、4 GiB を超える
- * ファイルのための形式（ZIP64）は使わない。
+ * 圧縮済みのエントリを ZIP 形式で並べる。CRC とサイズは、各エントリの前のヘッダーと末尾の一覧の
+ * 両方に書き込む。読み込み側は展開前に一覧のサイズで上限を確認する（{@link readTmap}）。展開後の
+ * 合計は保存前に 1 GiB 以下と確認しているため（`validateSaveRequest`）、4 GiB を超えるファイル
+ * 向けの形式（ZIP64）は使わない。
  */
 function packZip(entries: readonly TmapEntry[], deflated: readonly Uint8Array[]): Uint8Array {
   const parts = entries.map(({ name, data }, i) => ({
@@ -248,10 +251,9 @@ function decodeManifest(bytes: Uint8Array): unknown {
 }
 
 /**
- * `.gimoza` のバイト列からマニフェストとベースマップ画像を取り出す（FR-103）。
- * 想定される失敗では例外を投げない。ZIP の破損、必須エントリの欠落、不正なマニフェスト JSON
- * はいずれも `ok: false` を持つ判別可能な結果として返す。
- * これにより、呼び出し側が拒否理由へ対応付けられる（受け入れ基準5）。
+ * `.gimoza` のバイト列からマニフェストとベースマップ画像を取り出す（FR-103）。想定される失敗では
+ * 例外を投げない。ZIP の破損、必須エントリの欠落、不正なマニフェスト JSON はいずれも `ok: false` を
+ * 持つ判別可能な結果として返す。これにより、呼び出し側が拒否理由へ対応付けられる（受け入れ基準5）。
  * マニフェストは生の `unknown` のまま返し、検証は解析の境界で行う。
  */
 export function readTmap(bytes: Uint8Array, caps: ReadTmapCaps = {}): ReadTmapResult {

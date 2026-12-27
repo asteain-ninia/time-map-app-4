@@ -152,8 +152,8 @@ export interface AnchorListProps {
     deletedStart: TimePoint,
   ) => AnchorDeleteDescription;
   /**
-   * 「板が出ている」と名乗る口（司令塔の決定 (13)）。錨の削除の確認が出ている間、
-   * 背後で Ctrl+Z / Delete が走らないようにする。
+   * ダイアログが表示中であることを通知するコールバック（司令塔の決定 (13)）。錨の削除確認
+   * ダイアログが表示されている間、背後で Ctrl+Z / Delete が走らないようにする。
    */
   readonly onModalChange?: (open: boolean) => void;
   /**
@@ -609,9 +609,9 @@ export function anchorRowDomId(anchorId: AnchorId): string {
 }
 
 /**
- * 親の表示名をそのスナップショットから引く。**引けなければ根から引き直す**
- * （バグ狩り #5: 所属を変えた直後は新しい親が自分の錨のスナップショットに居ない）。
- * それでも引けなければ内部 id は出さない（U-1）。
+ * 親の表示名をそのスナップショットから取得する。**取得できなければ根から取得し直す**（バグ狩り #5:
+ * 所属を変えた直後は新しい親が自分の錨のスナップショットに含まれていない）。それでも
+ * 取得できなければ内部 id は出さない（U-1）。
  */
 function parentNameIn(
   snapshot: AnchorSnapshot,

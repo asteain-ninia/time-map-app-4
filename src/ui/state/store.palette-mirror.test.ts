@@ -23,7 +23,7 @@ interface TestDomain {
 const P0: PaletteSelection = { defaultPaletteTheme: 'default', customPalette: [] };
 const P1: PaletteSelection = { defaultPaletteTheme: 'ocean', customPalette: ['#112244', '#334466'] };
 
-/** 店に入れた非パレットの値（グリッド 30 度）。根はパレットだけを持ち、残りはこれと同じとして読む。 */
+/** ストアに入れた非パレットの値（グリッド 30 度）。ルートはパレットだけを持ち、残りはこれと同じ値として読む。 */
 const SEEDED = { ...DEFAULT_PROJECT_SETTINGS, gridSpacingDeg: 30 };
 
 /** A store whose readDomainProjectSettings reads the domain's optional palette (App's shape). */

@@ -73,7 +73,7 @@ const BOUNDARY = JSON.parse(
 ) as { readonly ring: LonLat[]; readonly relationId: number; readonly version: number };
 /** 30 点まで。隣の点とは 20 m（上限の縮尺で 2〜3 画素）以上離す。 */
 const CLICKS = thinRing(BOUNDARY.ring, { maxPoints: 30, minSpacingM: 20 });
-/** 地図の真ん中に置く所（バチカンの真ん中あたり）と、穴あけで押すローマ県の所（バチカンの西 1 km ほど）。 */
+/** 地図の中央に置く地点（バチカンの中心付近）と、穴あけで押すローマ県内の地点（バチカンの西 1 km ほど）。 */
 const VATICAN_CENTER = { lon: 12.452, lat: 41.9037 } as const;
 const ROME_OUTSIDE_VATICAN = { lon: 12.437, lat: 41.9037 } as const;
 /** 測る両端（間引いた輪のいちばん西の点と、いちばん東の点）。 */
@@ -215,7 +215,7 @@ recordScenario(SAMPLE_ID, {
     expect(anchorSpans(saved, String(vatican!.id))).toEqual([[AFTER, null]]);
     expect(topLevelIdsAtYear(saved, AFTER)).toEqual([ITALY, String(vatican!.id)].sort());
     // ローマ県の錨は 1928〜1928 年（穴なし）と 1929〜1933 年（穴あり。1934 年に終わる。定義の `to`）。穴あけでできた
-    // バチカン市国は、ローマ県の終了年を継がない。
+    // バチカン市国は、ローマ県の終了年を引き継がない。
     expect(anchorSpans(saved, ROME)).toEqual([
       [BEFORE, AFTER],
       [AFTER, ROME_ENDS],

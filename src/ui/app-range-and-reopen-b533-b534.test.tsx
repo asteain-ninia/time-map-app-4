@@ -1,6 +1,6 @@
-// B533: 時間軸の範囲の外にある歴史の錨へ行く入口が、範囲の端の年へ黙って移らず、理由を言うこと。
-// B534: 別の書類を開く・新規作成の後に、前の書類の一時的な状態が残らないこと（取りやめ・失敗では残ること）。
-// どちらも実際の App を画面の入口から動かして見る。
+// B533: 時間軸の範囲外にある歴史の錨へ移動する入口が、範囲の端の年へ黙って移らず、理由を表示すること。B534:
+// 別の書類を開いた後や新規作成の後に、前の書類の一時的な状態が残らないこと（取りやめ・失敗時は残ること）。
+// どちらも実際の App を画面の入口から操作して確認する。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
@@ -232,7 +232,8 @@ describe('B534: 開く・新規作成の後に、前の書類の一時的な状�
 
   /** 戻れる年・再生・年の欄の打ちかけを、前の書類に作る。 */
   const prepare = async (app: AppBench): Promise<void> => {
-    // 再生の刻みだけを止める。実時間のままだと、PC が混んでいるときに 1 コマ進んで、戻れる年が 1 つ増える。
+    // 再生のタイマーだけを止める。実時間のままだと、PC の負荷が高いときに 1 コマ進んでしまい、戻れる年が 1
+    // つ増える。
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     await jump(app, 1300);
     await jump(app, 1500);

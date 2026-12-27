@@ -120,8 +120,8 @@ const NEXT_STEP_RESERVE = 160;
 const SETTINGS_MIN_WIDTH = 136;
 
 /**
- * 「≫」の中の部品の幅を控える。閉じた板は `display: none` で幅が測れないので、描く前の同じ
- * 処理の中でだけ `hidden` を外し、見えないまま測って戻す（画面には出ない。入力も奪わない）。
+ * 「≫」の中の要素の幅を記録する。閉じたパネルは `display: none` で幅が測れないため、描画前の同じ
+ * 処理の中でだけ `hidden` を外し、非表示のまま計測して戻す（画面には出ず、入力も妨げない）。
  */
 function measureOverflowSlots(
   panel: HTMLDivElement | null,

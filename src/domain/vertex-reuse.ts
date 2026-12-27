@@ -27,7 +27,7 @@ import type { DomainProject } from './persistence/serialize';
 
 /**
  * 元の頂点（id と体）を新しい持ち主が使い回してよければ真。`alone` は、同じ座標に別の id の頂点が重なっていない
- * （使い回しても、ほかの id を畳まない）とき真（{@link createMergeVertexReuseCheck} だけが見る）。
+ * （使い回しても、ほかの id を統合しない）とき真（{@link createMergeVertexReuseCheck} だけが参照する）。
  */
 export type VertexReuseCheck = (vertex: Vertex, alone: boolean) => boolean;
 
@@ -38,7 +38,7 @@ export const REUSE_ALWAYS: (vertex: Vertex) => boolean = () => true;
 export interface VertexSeed {
   /** 鍵 → 使い回す元の頂点（id と体をそのまま使う）。 */
   readonly reuse: ReadonlyMap<string, Vertex>;
-  /** 鍵 → その点にあった元の頂点の組（使い回さないものも含む）。新しい id の体の経度の表記を決める。 */
+  /** キー → その点にあった元の頂点の組（使い回さないものも含む）。新しい id の体の経度の表記を決める。 */
   readonly originals: ReadonlyMap<string, readonly Vertex[]>;
 }
 
@@ -58,10 +58,11 @@ export function seedFromGroups(
 ): VertexSeed {
   const seed = new Map<string, Vertex>();
   for (const [key, vertices] of byKey) {
-    // 体が量子化の目盛りの上にあるものだけを使い回す。B148 の直しより前は、面の道具で描いた頂点が目盛りの外に
-    // 保存されていた。そういう体を使い回すと、分けた片が「角は目盛りの外、切り口は目盛りの上」の混ざった形に
-    // なり、切り口の辺の中点に頂点を足したとき 2 片の間に細い重なりが検出された（探索 explore-r1）。
-    // B148 の直しのあとも残す: 直す前に保存したファイルの頂点（読み込みは揃えない）は目盛りの外にある。
+    // 実体が量子化の目盛りの上にあるものだけを使い回す。B148 の修正より前は、面の道具で描いた頂点が目盛りの
+    // 外に保存されていた。そのような実体を使い回すと、分割した片が「角は目盛りの外、切り口は目盛りの上」の
+    // 混ざった形になり、切り口の辺の中点に頂点を足したとき 2 片の間に細い重なりが検出された（探索
+    // explore-r1）。B148 の修正後も残す: 修正前に保存したファイルの頂点（読み込み時は揃えない）は目盛りの
+    // 外にある。
     if (vertices.every((v) => reusable(v, vertices.length === 1) && isOnQuantizeGrid(v.coordinate))) seed.set(key, vertices[0]!);
   }
   return { reuse: seed, originals: byKey };
@@ -111,21 +112,19 @@ export function createVertexReuseCheck(
         }
       }
     }
-    // 書き置きを渡されたとき（分割・穴あけ）は、確定の年より新しい呼び名の変更
-    // （`trackedBefore: null`）の元の番号も使い回さない（先読み審査・止める指摘2）。
-    // 新しい年の錨に旧番号が無い（付け替え済み）ため上の走査では拾えず、新しい片が
-    // 旧番号を使い回すとその角だけ元の面の後の動きに付いて行って片が崩れる。
-    // ただし、付け替え先の新しい番号を新しい年の記録のどれも引いていないときは除く
-    // （止める指摘3）: 同じ年に「動かす→吸着」した角は書き置きが
-    // 「旧→新（呼び名の変更）」「新→相手の角（吸着）」の 2 本になり、途中の新しい
-    // 番号はどの記録も引いていない。旧番号を使い回してこそ新しい片が吸着に付いて
-    // 行き、相手の角を共有し続ける。使い回さないと新しい番号の角が元の場所に
-    // 取り残され、共有が切れる。
-    // 吸着の書き置き（`trackedBefore` 省略）は除く: 新しい年に吸着した角は、新しい
-    // 片が元の番号を使い回してこそ吸着に付いて行き、相手の角を共有し続ける。
-    // 結合には渡さない（渡すと、結合の角へ後で吸着する形が壊れる）。
-    // 付け替え先が記録に出てくるかは、上の走査の結果だけで決める（ここで足した
-    // 旧番号に当たって次の書き置きの判定が変わると、書き置きの並び順で結果が変わる）。
+    // 変更記録を渡されたとき（分割・穴あけ）は、確定の年より新しい呼び名の変更
+    // （`trackedBefore: null`）の元の番号も使い回さない（先読み審査・止める指摘2）。新しい年の
+    // 歴史の錨に旧番号が無い（付け替え済み）ため上の走査では拾えず、新しい片が旧番号を使い回すと、
+    // その角だけ元の面の以降の動きに付いて行って片が崩れる。ただし、付け替え先の新しい番号を新しい
+    // 年の記録のどれも参照していないときは除く（止める指摘3）。同じ年に「動かす→吸着」した角は
+    // 変更記録が「旧→新（呼び名の変更）」「新→相手の角（吸着）」の 2 本になり、途中の新しい
+    // 番号はどの記録も参照していないためである。この場合、旧番号を使い回してこそ新しい片が吸着に
+    // 付いて行き、相手の角を共有し続ける。使い回さないと新しい番号の角が元の場所に取り残され、
+    // 共有が切れる。吸着の変更記録（`trackedBefore` 省略）は除く。新しい年に吸着した角は、新しい
+    // 片が元の番号を使い回してこそ吸着に付いて行き、相手の角を共有し続けるためである。結合には
+    // 渡さない（渡すと、結合の角へ後で吸着する形が壊れる）。付け替え先が記録に出てくるかは、上の
+    // 走査の結果だけで決める（ここで足した旧番号に当たって次の変更記録の判定が変わると、変更記録の
+    // 並び順で結果が変わる）。
     const citedLater = new Set(out);
     for (const mark of snapMarks ?? []) {
       if (
@@ -147,9 +146,9 @@ export function createVertexReuseCheck(
 
 /**
  * `anchorTime` より後ろで別の頂点へ吸着し、その後の年に元の頂点へ戻る角（国が終わっている間に吸着した直轄領の角。
- * {@link SnapMark.undoesSnap}）の、元の番号 → 戻る年。戻った年からの記録が元の番号を引いていても、新しい片はその番号を
- * 使い回す（戻った先が片の角と同じ座標のときだけ）。使い回さないと、新しい片の角だけが吸着に付いて行かず、元の地物との間に
- * 細い土地が残る。
+ * {@link SnapMark.undoesSnap}）について、元の番号から戻る年への対応を返す。戻った年以降の記録が元の番号を
+ * 参照していても、新しい片はその番号を使い回す（戻った先が片の角と同じ座標のときだけ）。使い回さないと、新しい片の
+ * 角だけが吸着に付いて行かず、元の地物との間に細い土地が残る。
  */
 function snapReturns(marks: readonly SnapMark[], anchorTime: TimePoint, calendar: Calendar): ReadonlyMap<VertexId, TimePoint> {
   const later = marks.filter((m) => compareTime(m.at, anchorTime, calendar) > 0);
@@ -192,7 +191,10 @@ export function createMergeVertexReuseCheck(
   };
 }
 
-/** 画面で `at` に分割・穴あけをするときの判定。書き置きも見る。画面の道具と検査の補助（`splitOnScreen` ほか）が使う。 */
+/**
+ * 画面で `at` に分割・穴あけをするときの判定。変更記録も確認する。画面のツールと検査の補助（`splitOnScreen` ほか）が
+ * 使う。
+ */
 export function pieceReuseAt(root: DomainProject, at: TimePoint): VertexReuseCheck {
   return createVertexReuseCheck(root.histories, at, getCalendar(root.settings.calendarId), root.snapMarks);
 }

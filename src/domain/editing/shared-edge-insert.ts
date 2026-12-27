@@ -86,15 +86,16 @@ export function applyEdgeInsertToHistories(
   const shared = sharePair !== undefined && sharePair.dragged === insert.vertexId;
   const insertedId = shared && sharePair !== undefined ? sharePair.target : insert.vertexId;
   const body = insertedId === added.id ? added : createVertex(insertedId, added.coordinate);
-  // 吸着で共有に変わった頂点は、後ろの錨でも **共有先の id** で入れる。共有先が後の年に動くときは、
-  // 確定の最後の `followVertexTracksAcross` がその年から先の体を動いた座標に揃える（所有者の裁定
-  // 2026-11-08: その年から先も一緒に動く。以前はその年から先を自分の id で持ち、またぐ錨を割っていた）。
+  // 吸着で共有に変わった頂点は、より新しい年の錨でも **共有先の id** で入れる。共有先がより新しい年に
+  // 動くときは、確定の最後に `followVertexTracksAcross` が、その年から先の体を移動後の座標に揃える
+  // （所有者の裁定2026-11-08: その年から先も一緒に動く。以前はその年から先を自分の id で持ち、またぐ錨を
+  // 割っていた）。
   const insertedIds: ReadonlySet<VertexId> = new Set([insertedId, insert.vertexId]);
   const around = circlingEdgeAt(histories, insert, insertedIds, anchorTime, calendar);
   const seams: readonly SeamInsertion[] = [{ vertex: body, coordinate: body.coordinate }];
-  // 辺の両端は、後の年で新しい番号へ付け替わっていることがある（頂点を動かした確定・結合）。
-  // その年の番号で探さないと、後の年の辺へ足した頂点が入らず、操作の順で記録が変わる。T に効く錨は、押した辺を引くなら
-  // 押した辺と同じ番号で引くので、T の番号だけで探す。
+  // 辺の両端は、より新しい年で別の番号へ付け替わっていることがある（頂点を動かした確定・結合）。その年の番号で
+  // 探さないと、より新しい年の辺へ追加した頂点が入らず、操作の順によって記録が変わる。T に有効な歴史の錨は、押した
+  // 辺を参照するなら押した辺と同じ番号で参照するため、T の番号だけで探す。
   const edgeFrom = edgeNamedAt(insert.startVertexId, insert.endVertexId, marks, anchorTime, calendar, around?.way ?? way);
   const edge = edgeFrom(anchorTime);
   const finish = around === undefined || nextVertexId === undefined
@@ -117,19 +118,20 @@ export function applyEdgeInsertToHistories(
   });
   // 既に入っている印はどちらの id でも「切ってある」と読む（二重に入れない・辺はまだ続いている）。
   const seamIds = insertedIds;
-  // 辺の両端の、T の時点の座標（確定後の T の写しから引く。どの写しでも同じ id の体は同じ座標）。どの写しにも
-  // 両端がそろわなければ提案の頂点から引く（どちらにも無ければ undefined）。
+  // 辺の両端における、時点 T の座標（確定後の T の写しから取得する。どの写しでも同じ id の体は同じ
+  // 座標になる）。どの写しにも両端がそろわなければ提案の頂点から取得する（どちらにもなければ undefined）。
   const endsAtT =
     edgeEndsAt(aligned, edge, anchorTime, calendar) ??
     edgeEndsIn(movedVertices, insert.startVertexId, insert.endVertexId);
   const carriesCollinear = extendAlongMovedEdges && endsAtT !== undefined &&
     liesMidWay(body.coordinate, endsAtT.a, endsAtT.b, edge.way);
-  // 辺の外へ引いた頂点は同じ辺を引く隣へ写す。後で動く吸着先も、端が同じ錨へ入れてから吸着先の動きを反映する。
+  // 辺の外へ引いた頂点は、同じ辺を参照する隣へもコピーする。後で動く吸着先も、端点が同じ歴史の錨へ入れてから
+  // 吸着先の動きを反映する。
   const copyIntoUnmovedEdges = !carriesCollinear || (shared && vertexMovesFrom(aligned, body, anchorTime, calendar));
-  // 判定は **輪（線）ごと**（再検証 重 2-2）。押した地物も対象に含める ―― 押した地物が
-  // 同じ辺を 2 つの輪で引いている（隣り合う穴どうし）と、もう片方の輪にも入れる必要がある。
-  // 押した輪は既に a・新・b と並んでいて a–b の辺を持たないので、二重には入らない。
-  // 印の 2 つの id は足した頂点 1 つの別名なので、どちらかを既に引く輪・線には入れない（同じ頂点を 2 度引かせない）。
+  // 判定は **輪（線）ごと**（再検証 重 2-2）。押した地物も対象に含める ―― 押した地物が同じ辺を 2 つの輪で
+  // 参照している（隣り合う穴どうし）と、もう片方の輪にも入れる必要がある。押した輪は既に a・新・b と並んでいて a–b
+  // の辺を持たないため、二重には入らない。印の 2 つの id は追加した頂点 1 つの別名なので、どちらかを既に参照する輪・
+  // 線には入れない（同じ頂点を 2 度参照させない）。
   const holders: EdgeHolderOptions = { skipListsCitingMarks: true };
   const withAddedVertex = (
     snap: AnchorSnapshot,
@@ -139,15 +141,16 @@ export function applyEdgeInsertToHistories(
   ): AnchorSnapshot => {
     const inserted = insertSeamsIntoSnapshot(snap, here, seamIds, seams, takes, holders);
     const next = inserted === snap ? snap : finish(inserted, start);
-    // B383: 入れると領土リングを新しく壊す写しには入れない（その年は T 字が残る）。
-    // ただし操作年に効く写しは外さない。外すと境が揃わず重なりが生まれ、穴の
-    // はみ出しを断る関門より先に競合解決の板が出てしまう。
+    // B383: 入れると領土リングを新しく壊すスナップショットには入れない（その年は T 字が残る）。
+    // ただし操作年に有効なスナップショットは除外しない。除外すると境が揃わず重なりが生まれ、
+    // 穴のはみ出しを拒否するチェックより先に競合解決の画面が表示されてしまう。
     return guardRingHierarchy && snapshotBreaksRingHierarchy(snap, next) ? snap : next;
   };
 
   const inserted = aligned.map((history) => {
     let series = history.series;
-    // (1) T の時点で効いている錨（無ければ T に錨を立てる）。入れる先の輪・線が無い履歴には錨を立てない。
+    // (1) T の時点で有効な歴史の錨（無ければ T に歴史の錨を作成する）。入れる先の輪・線が無い履歴には
+    // 歴史の錨を作成しない。
     const resolution = resolveAt(series, anchorTime, calendar);
     if (
       resolution.kind === 'present' &&
@@ -164,7 +167,8 @@ export function applyEdgeInsertToHistories(
       );
     }
     if (copyIntoUnmovedEdges) {
-      // 後の錨も同じ座標で辺を引くなら、押した面と隣の境を揃える。辺が無い錨は飛ばして、その先で戻る辺も見る（B150）。
+      // 後続の歴史の錨も同じ座標で辺を持つなら、押した面と隣の境を揃える。辺が無い歴史の錨は飛ばして、その先で再び
+      // 現れる辺も確認する（B150）。
       series = carryIntoLaterAnchors(series, anchorTime, null, calendar, (snap, entry) => {
         const here = edgeFrom(entry.start);
         // 頂点表に a・b の両方が無い錨には a–b の辺が無い（写しの頂点表は引く id を全部持つ。§5.31）。
@@ -194,7 +198,10 @@ export function applyEdgeInsertToHistories(
   return pressedFinished || carried.some((history, i) => history !== aligned[i]) ? [...carried] : [...histories];
 }
 
-/** 頂点 `added` を入れた写しの、一周の輪に残った半周以上の辺を割る（同じ辺を持つ普通の輪も、同じ点で割る）。 */
+/**
+ * 頂点 `added` を追加したスナップショットの、世界を一周する輪に残った半周以上の辺を割る（同じ辺を持つ通常の
+ * 輪も、同じ点で割る）。
+ */
 function longEdgeSplitter(
   edgeFrom: EdgeOverTime,
   added: VertexId,
@@ -402,10 +409,11 @@ export function shareSplitVertices<T extends readonly FeatureHistory[]>(
 }
 
 /**
- * 面 `faces` の頂点のうち `known` でないものを、`at` の年に同じ境を持つほかの面の辺にも入れる。同じ境を両端の違う辺で持つ
- * 面には、辺の両端で探す挿入が届かない。境を横切るだけの辺には入れない。相手も 1〜2 点の一周の輪なら、そこで割った点を
- * 続けて配る（点を入れた輪は 3 点以上になり、もう割らないので止まる）。入れると、その辺を持つどれかの面の領土リングが
- * 壊れるなら、その辺への挿入は全体をやめる。`takes` が偽を返す辺（両端の番号）には入れない。
+ * 面情報 `faces` の頂点のうち `known` でないものを、`at` の年に同じ境界を持つほかの面情報の辺にも入れる。同じ境界を
+ * 両端の異なる辺で持つ面情報には、辺の両端で探索する挿入処理が届かないためである。境界を横切るだけの辺には入れない。
+ * 相手も 1〜2 点の一周の輪なら、そこで割った点を続けて配る（点を入れた輪は 3 点以上になり、それ以上割らないので
+ * 止まる）。頂点を入れると、その辺を持ついずれかの面情報の領土リングが壊れる場合は、その辺への挿入全体を中止する。
+ * `takes` が偽を返す辺（両端の番号）には入れない。
  */
 export function shareAlongBorders<T extends readonly FeatureHistory[]>(
   before: T,
@@ -452,8 +460,10 @@ export function shareAlongBorders<T extends readonly FeatureHistory[]>(
   return histories;
 }
 
-/** 同じ辺に揃う複数の削りの角を一度に試し当てる（B198）。前の年に新しい重なり・T 字が
- * できる等、形を変えない部品が断る場合は従来の1角ずつの書き方へ任せる。 */
+/**
+ * 同じ辺に揃う複数の削りの角を一度に適用できるか試す（B198）。より古い年に新しい重なりや T
+ * 字ができるなど、形を変えない処理が拒否する場合は、従来の 1 角ずつの処理に切り替える。
+ */
 export function tryInsertAreaVerticesTogether(
   histories: readonly FeatureHistory[],
   edge: { readonly startVertexId: VertexId; readonly endVertexId: VertexId },

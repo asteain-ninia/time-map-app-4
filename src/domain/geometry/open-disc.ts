@@ -59,7 +59,10 @@ function crossingsAt({ ends, south, north }: Outline, lat: number): { readonly x
   return crossings.sort((a, b) => a.x - b.x);
 }
 
-/** 緯度 `lat` の水平な線の上で、輪の内側（まわる回数か横切る本数の、どちらかで内側なら内側）へ入る所と出る所。 */
+/**
+ * 緯度 `lat` の水平線上で、輪の内側（まわる回数か横切る本数のいずれかで内側と判定される範囲）へ入る位置と出る
+ * 位置。
+ */
 function coverMarksAt(ring: Outline, lat: number): { readonly x: number; readonly own: number; readonly covered: number }[] {
   let winding = 0;
   return crossingsAt(ring, lat).flatMap(({ x, turn }, i) => {

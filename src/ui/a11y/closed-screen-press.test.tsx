@@ -1,5 +1,5 @@
-// B511: 閉じた画面へのダブルクリックの続きを、下の部品へ届かせない見張り。
-// 画面ごとの本物のダブルクリックは e2e/b511-double-click-closed-screen.spec.ts。
+// B511: 閉じた画面へのダブルクリックの続きを、下の要素へ届かないようにする検査。画面ごとの実際の
+// ダブルクリックは e2e/b511-double-click-closed-screen.spec.ts。
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 

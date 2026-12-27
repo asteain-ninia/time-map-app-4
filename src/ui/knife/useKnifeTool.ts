@@ -98,13 +98,14 @@ export interface UseKnifeToolOptions<S> {
   readonly anchorTime: ResolveAnchorTime;
   readonly ids: ShapeToolIdPorts;
   /**
-   * 元の頂点を新しい片が使い回してよいかの判定を、確定の時点で作って返す（後ろの錨に出てくる
-   * id は使い回さない。`createVertexReuseCheck`）。省略時は常に使い回す。
+   * 元の頂点を新しい片が使い回してよいかの判定を、確定の時点で作成して返す（後ろの錨に出てくる id
+   * は使い回さない。`createVertexReuseCheck`）。省略時は常に使い回す。
    */
   readonly reusableVertex?: () => VertexReuseCheck;
   /**
-   * 切った形を確定の検査が断ると分かっているときの、断りの文。名前を入力する前に言う。断らなければ null。線を確定した所では
-   * いつも切る土地だけを切った形で、引き継ぎ先と飛び地の行き先を確定した所ではそのとおりに切った形で聞く。
+   * 分割後の形が確定時の検査で拒否されると分かっているときのエラーメッセージ。名前を入力する前に表示する。
+   * 拒否されなければ null。分断線を確定した時点では切る土地だけを分割した形で、引き継ぎ先と飛び地の行き先を確定した
+   * 時点ではそのとおりに分割した形で確認する。
    */
   readonly cutRefusal?: ((target: LeafFeature, result: SplitResult, inheritIndex: number) => string | null) | undefined;
   readonly startProcess: StartSplitProcess<S>;
@@ -163,14 +164,14 @@ export interface UseKnifeToolState {
   readonly message: string | null;
   /**
    * 継承先を既定（いちばん大きい片）から選び直したか、飛び地の行き先を変えたか。選び直した継承先は、板を開いたまま
-   * 扁平率が変わって片の大小が入れ替わっても動かさない（B330）。既定のままなら追随する。
-   * 素性入力の局面で Escape が聞くかどうかの判定もこれを見る（今の設定の大小と比べ直すと、
-   * 扁平率を変えただけで「選び直した」ことにも、選び直したことが消えることにもなる）。
+   * 扁平率が変わって片の大小が入れ替わっても変更しない（B330）。既定のままなら追随する。素性入力の局面で Escape が
+   * 効くかどうかの判定にもこの値を使う（今の設定の大小と比べ直すと、扁平率を変えただけで「選び直した」
+   * 扱いになったり、選び直した履歴が消えたりする）。
    */
   readonly inheritChosenByUser: boolean;
   /**
-   * 重なりの解決をやめた・保存が断られた後に分断線へ戻るとき持ち越す、前に打った名前・種別（B491）。線の点が無くなるか、
-   * 対象を離したら捨てる。持ち越していなければ null。
+   * 重なりの解決をやめた後や、保存が拒否された後に分断線へ戻るときに持ち越す、入力済みの名前・種別（B491）。線の点が
+   * 無くなるか、対象の選択を解除したら破棄する。持ち越していなければ null。
    */
   readonly carriedFields: TypedFields | null;
 }
@@ -224,14 +225,15 @@ export interface UseKnifeToolActions {
    */
   discardCutLine(): void;
   /**
-   * 記録が変わったら呼ぶ。切った後（継承先を選ぶ・プロパティを入れる局面）に対象の形が変わっていたら、切った形を
-   * 捨てて、分断線を残したまま引き直しの局面へ戻し、理由を言う。切った形は切った時の面から作ってあるので、そのまま
-   * 確定すると今の面の一部が消える（編集メニューの「元に戻す」は、プロパティを入れている間も押せる）。
+   * 記録が変わったら呼ぶ。分割した後（継承先を選ぶ・プロパティを入力する局面）に対象の形が変わっていたら、分割した
+   * 形を破棄し、分断線を残したまま引き直しの局面へ戻して理由を表示する。分割した形は分割時点の面から
+   * 作ってあるので、そのまま確定すると現在の面の一部が消える（編集メニューの「元に戻す」は、プロパティを
+   * 入力している間も押せる）。
    */
   recheckCut(): void;
   /** 引き継ぎ先を選ぶ画面を閉じ、点と対象を残したまま分断線の引き直しへ戻る（Escape の 1 段）。 */
   backToCut(): void;
-  /** 保存が断られた局面から、点を残したまま分断線の引き直しへ戻る。打った名前・種別は持ち越す。 */
+  /** 保存が拒否された局面から、点を残したまま分断線の引き直しへ戻る。入力した名前・種別は持ち越す。 */
   resumeFromRejected(): void;
   /** 年の移動の［破棄する］。どの局面からでも、対象を掴んだまま空の分断線へ戻す（B112）。 */
   discardForTimeMove(): void;
@@ -253,11 +255,11 @@ export interface UseKnifeToolActions {
 
 export type UseKnifeTool = UseKnifeToolState & UseKnifeToolActions;
 
-/** 面の形（輪ごとの頂点の並びと座標）を 1 つの文字にしたもの。同じ形かを比べるためだけに使う。 */
+/** 面の形（輪ごとの頂点の並びと座標）を 1 つの文字列にしたもの。同じ形かを比べるためだけに使う。 */
 function shapeKeyOf(feature: Feature, store: VertexStore): string {
   if (feature.kind !== FEATURE_KIND.Leaf) return '';
-  // 頂点 id は任意の文字列を許すので、区切りでつなぐと別の形が同じ鍵になりうる（B308）。
-  // 輪・頂点・座標の境目が保たれる JSON の入れ子にする。
+  // 頂点 id は任意の文字列を許すため、区切り文字でつなぐと別の形が同じキーになりうる（B308）。輪・
+  // 頂点・座標の境目が保たれる JSON の入れ子にする。
   return JSON.stringify(
     feature.shape.rings.map((ring) => [
       ring.circlingSide ?? null,
@@ -295,7 +297,8 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
   const [rejected, setRejected] = useState(false);
   const [inheritChosenByUser, setInheritChosenByUser] = useState(false);
   const [carriedFields, setCarriedFields] = useState<TypedFields | null>(null);
-  // 引いた線が無くなったら（全部戻した・捨てた・対象を離した・確定して構え直した）、その線に付けた名前も捨てる。
+  // 引いた線が無くなったら（全部戻した・破棄した・対象の選択を解除した・確定して初期状態に戻った）、その線に
+  // 付けた名前も破棄する。
   const lineGone =
     state.phase === KNIFE_PHASE.Inactive ||
     state.phase === KNIFE_PHASE.SelectingTarget ||
@@ -362,7 +365,10 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
     [resolveFeature, onTargetSelected],
   );
 
-  /** 分断線を描き替える。線が変わったら、前の線を断った文を消す（変わらない操作では残す。教訓 5.12）。 */
+  /**
+   * 分断線を描き替える。線が変わったら、前の線を拒否したときのエラー文を消す（変わらない操作では残す。
+   * 教訓 5.12）。
+   */
   const redrawLine = useCallback((next: (s: KnifeState) => KnifeState) => {
     if (next(stateRef.current) !== stateRef.current) setMessage(null);
     setState(next);
@@ -476,8 +482,8 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
     [state, inheritChosenByUser],
   );
 
-  // CONFIRM INHERITOR trigger (教訓 5.7): advance to非継承側プロパティ入力.
-  // 飛び地の切り口が隣を壊すかは、行き先が決まったここで見る。断ったら、行き先を選び直せるよう画面に残る。
+  // CONFIRM INHERITOR trigger (教訓 5.7): advance to非継承側プロパティ入力. 飛び地の切り口が隣接する地物を
+  // 壊すかは、行き先が決まったここで確認する。拒否されたら、行き先を選び直せるよう画面に残る。
   const confirmInheritor = useCallback(() => {
     if (state.phase !== KNIFE_PHASE.ChoosingInheritor) return;
     const { result, selectedIndex, targetId } = state;

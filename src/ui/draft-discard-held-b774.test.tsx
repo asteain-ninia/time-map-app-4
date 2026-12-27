@@ -1,5 +1,5 @@
-// B774: 形を確定した後に、別のツールへ切り替える・Esc を押すなどで「未確定の変更を破棄しますか」が出たとき、
-// 何が破棄されるか（描いた形の頂点の数と、入力した名前）を言う。実際の App で見る。
+// B774: 形を確定した後に、別のツールへ切り替える・Esc を押すなどで「未確定の変更を破棄しますか」が
+// 表示されたとき、破棄される内容（描いた形の頂点の数と、入力した名前）が表示される。実際の App で確認する。
 
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';

@@ -608,12 +608,12 @@ export class PointerDispatcher {
       w.deltaMode === 1 ? WHEEL_LINE_PX : w.deltaMode === 2 ? WHEEL_PAGE_PX : 1;
     const normalizedPx = w.deltaY * pxPerUnit;
     // `deltaY < 0`（上スクロール）は拡大（倍率 > 1）、`deltaY > 0` は縮小（倍率 < 1）となる。
-    // `WHEEL_ZOOM_FACTOR ** (-notches)` により、約 100px の移動量で従来の 1 ステップ相当になり、
-    // より小さい移動量では比例して小さく変化する。1 イベントあたりの移動量（`notches`）は、
-    // まず ±`WHEEL_MAX_NOTCHES` の範囲に丸め込む。特にページ単位（×800）や行単位（×16）の換算後に
-    // 極端な `deltaY` が入っても、倍率が ±`Infinity` へあふれないようにするためである。
-    // 以前は非有限の倍率が制限処理へ渡り、極端な拡大が最大縮小へ反転する不具合があった（bughunt）。
-    // 符号は保持されるため、拡大・縮小の向きは常に守られる。
+    // `WHEEL_ZOOM_FACTOR ** (-notches)` により、約 100px の移動量で従来の 1 ステップ相当になり、より
+    // 小さい移動量では比例して小さく変化する。1 イベントあたりの移動量（`notches`）は、まず ±
+    // `WHEEL_MAX_NOTCHES` の範囲に収める。特にページ単位（×800）や行単位（×16）の換算後に極端な
+    // `deltaY` が入っても、倍率が ±`Infinity` へあふれないようにするためである。以前は有限でない
+    // 倍率が制限処理に渡り、極端な拡大が最大縮小へ反転する不具合があった（bughunt）。符号は
+    // 保持されるため、拡大・縮小の向きは常に守られる。
     const notches = -normalizedPx / WHEEL_NOTCH_PX;
     const saturated = Math.max(-WHEEL_MAX_NOTCHES, Math.min(WHEEL_MAX_NOTCHES, notches));
     const factor = Math.pow(WHEEL_ZOOM_FACTOR, saturated);

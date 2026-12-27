@@ -114,7 +114,7 @@ export interface AppBench {
   readonly click: (testId: string) => Promise<void>;
   /** 地図の上の道具の入力層を、地理座標で押す。 */
   readonly tap: (layerTestId: string, lon: number, lat: number) => Promise<void>;
-  /** 地図の上の道具の入力層で、ポインタを地理座標へ動かす（押さない）。描き直しが済むまで待つ。 */
+  /** 地図上のツールの入力層で、ポインタを地理座標へ移動する（クリックはしない）。再描画が終わるまで待つ。 */
   readonly hover: (layerTestId: string, lon: number, lat: number) => Promise<void>;
   /** 地図の上を、地理座標で引く（頂点・動かすの道具）。 */
   readonly drag: (from: readonly [number, number], to: readonly [number, number]) => Promise<void>;
@@ -153,12 +153,12 @@ export async function mountApp(
       for (let i = 0; i < 12; i += 1) await Promise.resolve();
       await new Promise((r) => setTimeout(r, 0));
     });
-    // 確定は 1 コマ遅れて走る（`useDeferredCommit`）か、120ms を超えると区切って
-    // 画面へ譲る（`runProcessSteps`）。どちらも上の待ちでは終わらないので、
-    // 押した直後に記録を読む検査は、負荷で壁時計が伸びた回だけ未完了の記録を
-    // 読んで落ちる（B640）。進行中の表示（`aria-busy="true"`）が消えるまで待つ。
-    // 上限は、表示が消えないままの検査をここで止めないためのもので、超えたら
-    // そのまま返す（判定は検査側の期待が担う）。
+    // 確定処理は 1 フレーム遅れて実行される（`useDeferredCommit`）か、120ms を超えると区切って
+    // 画面の描画へ制御を譲る（`runProcessSteps`）。どちらも上の待機処理では完了しないため、押した
+    // 直後に記録を読む検査は、負荷で実時間が延びた回だけ未完了の記録を読んで失敗する（B640）。
+    // そのため進行中の表示（`aria-busy="true"`）が消えるまで待つ。時間の上限は、表示が
+    // 消えないままの検査をここで止めないためのもので、上限を超えたらそのまま返す（判定は検査側の
+    // 期待値に委ねる）。
     if (timing?.waitForCommit === false) return;
     for (let i = 0; i < 600; i += 1) {
       if (document.querySelector('[aria-busy="true"]') === null) return;

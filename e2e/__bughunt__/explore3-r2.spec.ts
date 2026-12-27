@@ -140,10 +140,10 @@ test.describe('BUGHUNT R3-2 — deep-nest reparent / nested vertex-edit / split�
       // depth-5 chain (L4 half ≈ 36px); depth semantics unchanged. The reparent /
       // vertex phases below are nest-relative and follow automatically.
       const DEPTH = 5;
-      // UI 再設計 増分 1: シェルに行が増えて地図セルが縦に縮んだ（オプションバー 40px ＋
-      // 状態行 22→28px ＋ アプリバーの折り返し）。**要求した大きさをそのまま使わず、
-      // その箱で成り立つ最大値まで落とす** — こうしておけば、以後シェルの高さが動くたびに
-      // ここの数値を当て直さなくて済む（下限を割ったら fitHalf が落ちる）。
+      // UI 再設計 増分 1: シェルに行が増えて地図セルが縦に縮んだ（オプションバー 40px ＋状態行 22→
+      // 28px ＋ アプリバーの折り返し）。**要求した大きさをそのまま使わず、その領域に収まる
+      // 最大値まで縮小する**。こうしておけば、以後シェルの高さが変わるたびにここの数値を修正せずに
+      // 済む（下限を割ったら fitHalf が失敗する）。
       const nestHalf = fitHalf(b, 150, {
         avoidTopChrome: false,
         min: 100,

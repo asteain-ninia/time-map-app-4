@@ -66,7 +66,9 @@ const targetAt = (root: DomainRoot, id: string, year: number) => ({
   store: verticesAt(root, Y(year)),
 });
 
-/** `id` を線で分ける。線の最初の片が元の地物のまま続き、残りが新しい地物になる。重なりは `keep` の側を残して解く。 */
+/**
+ * `id` を線で分割する。最初の片が元の地物のまま続き、残りが新しい地物になる。重なりは `keep` の側を残して解決する。
+ */
 function split(root: DomainRoot, id: string, year: number, points: readonly LonLat[], prefix: string, closed = false, keep = id) {
   const { target, store } = targetAt(root, id, year);
   const ids = portsOf(root, prefix);

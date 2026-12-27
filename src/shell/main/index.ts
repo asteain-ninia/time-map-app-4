@@ -631,8 +631,8 @@ function wireIpc(): void {
   const scheduler = createAutoSaveScheduler(() => {
     const target = BrowserWindow.getAllWindows()[0];
     if (target !== undefined) {
-      // チャネル名はハードコードせず、単一の真実源となる契約から参照する。
-      // プリロードの購読側（onAutoSaveTick）も同じ定数を監視する。
+      // チャネル名はハードコードせず、1 か所で定義した契約から参照する。プリロードの購読側
+      // （onAutoSaveTick）も同じ定数を使う。
       target.webContents.send(IPC_CHANNEL.AutoSaveTick);
     }
   });

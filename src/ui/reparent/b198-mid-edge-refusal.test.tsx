@@ -80,8 +80,8 @@ const NO_GAP: typeof GAP = [
 
 /**
  * 斜めの辺 (7,0)–(0,3) の上の 2 点（辺に沿った割合 t1・t2、目盛りへ丸める）から `gap` だけずらした点を角に持つ
- * 東州と、その辺を持つ王国。`shared` なら王国も同じ id の頂点を
- * 辺の途中に持つ（共有頂点。文の言う直し方をした形）。
+ * 東州と、その辺を持つ王国。`shared` なら王国も同じ id の頂点を辺の途中に持つ（共有頂点。文が示す直し方をした
+ * 形）。
  */
 function tShape(t1: number, shared: boolean, tag: string, gap = GAP): { kingdom: Face; province: Face } {
   const t2 = Math.min(0.97, t1 + 0.17);
@@ -179,8 +179,8 @@ function refusalStageOf(result: ReturnType<typeof reparent>): 'proposal' | 'comm
 }
 
 /**
- * 画面と同じ道（その年の地物から結合の提案 → 本物の束ね）で、`year` に東州と隣の州を結合し、結果地物を王国の下に置く。
- * 断られたなら（提案でも確定でも）その文、確定したなら null。
+ * 画面と同じ経路（その年の地物から結合の提案 → 本物のバインディング）で、`year` に東州と隣の州を結合し、結果地物を
+ * 王国の下に置く。断られたなら（提案でも確定でも）その文、確定したなら null。
  */
 function mergeUnderKingdom(root: DomainProject, year: number, targetIds: readonly string[]): string | null {
   let n = 0;
@@ -243,9 +243,8 @@ describe('B198 — 頂点が相手の辺の途中に乗る形のまま所属変�
       refusals.push(refusal);
       stages.add(refusalStageOf(result));
     }
-    // 面積が合わない、だけを言う文にはならない。提案の段では作れ、確定の段の作り替えで断る。
-    // 確定の年は画面に出ている年なので、年を言わず「○年へ行って」とも
-    // 言わない（B198 の (2)）。
+    // 面積が合わない、だけを伝える文にはならない。提案の段階では作れ、確定の段階の作り替えで断る。
+    // 確定の年は画面に出ている年なので、年を示さず「○年へ行って」とも表示しない（B198 の (2)）。
     expect(refusals.length).toBeGreaterThan(0);
     expect(stages).toEqual(new Set(['commit']));
     expect(new Set(refusals)).toEqual(new Set([msgAffiliationMidEdgeVertex('東州', '王国')]));

@@ -58,8 +58,8 @@ export interface ToolGroup {
 }
 
 /**
- * 1 段に並ぶ道具の全部と、その群分け（設計書 §C.3）。**並び順の単一の真実源**で、
- * ツールバーも「道具を全部回す」検査もここを読む。
+ * 1 段に並ぶ全ツールと、そのグループ分け（設計書 §C.3）。**並び順の正本**であり、ツールバーも「全
+ * ツールを走査する」検査もここを参照する。
  */
 export const TOOL_GROUPS: readonly ToolGroup[] = [
   {
@@ -145,10 +145,10 @@ export function modeForTool(locked: boolean, tool: ToolId | null): EditMode {
 }
 
 /**
- * 「選択」の道具を構えているか。**道具を外した状態（`null`）も「選択」とみなす** ――
- * 道具のコントローラは取り消し（Escape）で `activeTool` を `null` に戻すので、
- * 「何も構えていない」と「選択を構えている」は利用者から見て同じ状態である
- * （設計書 §D.4 の階段の最後「道具が『選択』以外 → 『選択』の道具に戻る」）。
+ * 「選択」ツールを選んでいるか。**ツールを選択していない状態（`null`）も「選択」とみなす** ――
+ * ツールのコントローラは取り消し（Escape）で `activeTool` を `null` に戻すため、「何も
+ * 選んでいない」と「『選択』を選んでいる」は利用者から見て同じ状態である（設計書 §D.4 の段階の最後
+ * 「道具が『選択』以外 → 『選択』の道具に戻る」）。
  */
 export function isSelectTool(tool: ToolId | null): boolean {
   return tool === null || tool === TOOL_ID.EditSelect;
@@ -222,10 +222,10 @@ const EDIT_TOOL_NAME_BY_ID: ReadonlyMap<ToolId, string> = new Map(
 );
 
 /**
- * 道具の日本語名。**編集モードの 8 つの道具だけ**が名前を持ち、追加モードの 3 つ
- * （点・線・面）は `null` を返す ―― 追加の名前は追加の道具（`ui/add/strings.ts` の
- * `toolNameFace` など）が自分で押し込むので、ここに書くと同じ文言が 2 か所へ割れる。
- * `null` は「この道具の帯はここでは面倒を見ない」の意味でもある。
+ * 道具の日本語名。**編集モードの 8 つの道具だけ**が名前を持ち、追加モードの 3 つ（点・線・面）は
+ * `null` を返す。追加の名前は追加の道具（`ui/add/strings.ts` の `toolNameFace` など）が自分で
+ * 設定するので、ここに書くと同じ文言が 2 か所に分散する。`null` は「この道具の帯はここでは
+ * 扱わない」の意味でもある。
  */
 export function editToolName(tool: ToolId): string | null {
   return EDIT_TOOL_NAME_BY_ID.get(tool) ?? null;

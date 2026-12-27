@@ -43,7 +43,7 @@ const T = timePointYear(0);
 /** 量子化の目盛り 1 つ（度）。 */
 const STEP = 1e-7;
 
-/** 目盛りの上の座標（足し算の端数を落とす。目盛りの外の体は分割が使い回さず、隣の id が付け替わる）。 */
+/** 目盛りの上の座標（足し算の端数を落とす。目盛りの外の実体は分割時に使い回さず、隣の id が付け替わる）。 */
 const c = (lon: number, lat: number): WorldCoordinate => quantizeCoordinate(createCoordinate(lon, lat));
 
 // 西の面と東の面が、北から N → M → S の 2 辺を共有する（M が三つの面の境に当たる頂点）。
@@ -70,8 +70,8 @@ const WEST_RING = ['s', 'm', 'n', 'w-n', 'w-s'];
 const EAST_RING = ['n', 'm', 's', 'e-s', 'e-n'];
 
 /**
- * 西の面の形。分割は形で通る道が違う: 輪 1 本の面と穴のある面の開いた線は外周を切片で分け（穴は後で差し引く）、
- * 飛び地のある面の開いた線と、閉じた線は、切り抜き形との交差と差で 2 つに分ける。
+ * 西の面の形。分割は形によって処理経路が異なる: 輪郭 1 本の面と穴のある面の開いた線は外周を切片で分け（穴は後で
+ * 差し引く）、飛び地のある面の開いた線と閉じた線は、切り抜き図形との交差と差で 2 つに分ける。
  */
 const WEST_FORM = { Plain: 'plain', Holed: 'holed', WithExclave: 'with-exclave' } as const;
 type WestForm = (typeof WEST_FORM)[keyof typeof WEST_FORM];
@@ -224,7 +224,7 @@ function reopened(root: DomainProject): DomainProject {
   return manifestToProject(parsed.manifest);
 }
 
-/** 分けた後も、保存して開き直した後も、重なり・データ整合性チェック・保存の前の確認が何も言わない。 */
+/** 分割後も、保存して開き直した後も、重なり・データ整合性チェック・保存前の確認で問題が検出されない。 */
 function expectClean(after: DomainProject): void {
   for (const [label, root] of [
     ['分けた後', after],

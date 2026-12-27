@@ -1,5 +1,5 @@
-// 右サイドバーの「輪郭」の行（FR-07）。［一周の輪郭に変換］と［反対側にする］を App の画面から押して、確定・ほかの歴史の
-// 錨・隣の面・元に戻す・不整合の検査まで見る。
+// 右サイドバーの「輪郭」の行（FR-07）。［一周の輪郭に変換］と［反対側にする］を App の画面から押し、確定・ほかの
+// 歴史の錨・隣の面・元に戻す・不整合の検査まで確認する。
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';

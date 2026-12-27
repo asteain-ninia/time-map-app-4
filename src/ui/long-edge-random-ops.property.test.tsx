@@ -256,7 +256,8 @@ describe('でたらめな操作の列で、確定した形に経度の差が 180
         break;
       }
     }
-    // 空回りしていないこと: 吸着しての確定も、吸着での長い辺の断りも、十分な回数起きている。途中で終えた種は少ない。
+    // 空回りしていないこと: 吸着しての確定も、吸着での長い辺による拒否も、十分な回数起きている。途中で終えた種は
+    // 少ない。
     expect(tally.snapped).toBeGreaterThan(80);
     expect(tally.rejectedLongEdge).toBeGreaterThan(20);
     expect(tally.endedByLaterYear).toBeLessThan(5);

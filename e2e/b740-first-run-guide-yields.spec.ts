@@ -1,6 +1,6 @@
 // B740: 最初の案内を開いたまま面を描いても、右サイドバーの［保存］を押せる。名前などを入力する欄が出ている間と、
-// 地物を選んでいる間は案内を出さない。出し入れの決まりは `src/ui/app-first-run-guide-yields-b740.test.tsx` が固定し、
-// ここは実際の窓で、マウスで押せることを確かめる（jsdom は部品の重なりを測れない）。
+// 地物を選んでいる間は案内を出さない。表示・非表示の規則は `src/ui/app-first-run-guide-yields-b740.test.tsx` が
+// 固定し、ここは実際のウィンドウでマウスから押せることを確かめる（jsdom は部品の重なりを測れない）。
 import { expect, test } from '@playwright/test';
 
 import { addInputLayerBox, armAddAreaTool, launchApp, placeVertices, resizeWindow, squareCorners } from './helpers';

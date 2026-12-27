@@ -71,17 +71,17 @@ import type { SampleDefinition, SampleFeature, SamplePart } from './definition';
 import { linesOf, pointOf, polygonsOf, selectFeatures, type GeoJsonCollection, type LonLatPolygon, type LonLatRing } from './geojson';
 
 /**
- * 全周する輪（南極大陸のように、1 本の輪が経度 -180 と +180 の両方に頂点を持つ形）で、+180 の頂点を西へ
- * ずらす幅（度）。ずらさないと、畳んだ座標で -180 の頂点と同じ点になり、1 本の輪が同じ頂点を 2 回引く。
- * 地図の上で 1 m ほどの隙間になる。
+ * 全周する輪（南極大陸のように、1 本の輪が経度 -180 と +180 の両方に頂点を持つ形）で、+180 の頂点を
+ * 西へずらす幅（度）。ずらさないと、畳んだ座標で -180 の頂点と同じ点になり、1 本の輪が同じ頂点を 2
+ * 回たどる。地図の上で 1 m ほどの隙間になる。
  */
 export const FULL_WRAP_NUDGE_DEG = 1e-5;
 /** 全周する輪で、極からこの度の内にある頂点を極に置く（Natural Earth の 50m は南極点を南緯 89.998926 度と書く）。 */
 export const POLE_REACH_DEG = 0.01;
 
 /**
- * 見本の測地の値（地球）。アプリは面積・長さをこの値の楕円体の上で測る（扁平率 0 なので球）。見本の
- * 定義や筋書きに書いた面積・長さは、この値で出た数。
+ * 見本の測地定数（地球）。アプリは面積・長さをこの値の楕円体の上で測る（扁平率 0 なので球）。見本の
+ * 定義やシナリオに書いた面積・長さは、この値で計算された数値。
  */
 export const EARTH_EQUATOR_LENGTH_KM = 40075;
 export const EARTH_FLATTENING = 0;
@@ -133,7 +133,7 @@ function polygonLons(p: LonLatPolygon): number[] {
   return p.flatMap((r) => r.map((c) => c[0]));
 }
 
-/** 連続する同じ点を落とす（目盛りに揃えると隣り合う 2 点が重なることがある）。輪を閉じる辺も見る。 */
+/** 連続する同じ点を取り除く（目盛りに揃えると隣り合う 2 点が重なることがある）。輪を閉じる辺も確認する。 */
 function dropRepeats(mp: GeoMultiPolygon): GeoMultiPolygon {
   return mp.map((poly) =>
     poly.map((ring) => {
@@ -156,7 +156,7 @@ function dropRepeats(mp: GeoMultiPolygon): GeoMultiPolygon {
 function areaGeometry(feature: Extract<SampleFeature, { kind: 'area' }>, collections: Collections, log: BuildLog): GeoMultiPolygon {
   const label = `${feature.id}（${feature.name}）`;
   // 1 つの元が地物を 2 つ以上選んだとき（where の値の配列）は、地物ごとに和を取る（隣り合う州の境や、州の穴に
-  // 入った州を消すため）。omit は元が選んだ多角形の全部に当てる。
+  // 入った州を消すため）。omit は元が選んだ多角形の全部に適用する。
   const fromParts: LonLatPolygon[][] = (feature.parts ?? []).flatMap((part) => {
     const perFeature = selectFeatures(collectionOf(collections, part), part).map((f) => polygonsOf(f, label));
     const kept = new Set(omitPolygons(perFeature.flat(), part, label));
@@ -185,7 +185,8 @@ function areaGeometry(feature: Extract<SampleFeature, { kind: 'area' }>, collect
       }
       acc = r.result;
     }
-    // 集合演算は一直線上の途中の点を消す。消えた点を隣も引いていると T 字の継ぎ目になるので、元の点を挿し直す。
+    // 集合演算は一直線上の途中の点を消す。消えた点を隣も使っていると T 字の継ぎ目になるので、元の点を挿入し
+    // 直す。
     const keep = pieces.flatMap((p) => p.flatMap((poly) => poly.flatMap((ring) => ring)));
     mp = restoreDroppedPoints(acc, keep);
     if (stitch) log.stitched.push(feature.id);
@@ -220,7 +221,7 @@ function areaGeometry(feature: Extract<SampleFeature, { kind: 'area' }>, collect
   return mp;
 }
 
-/** 元の `omit` に書いた点を内側に含む多角形を除く。どの多角形にも入らない点があれば断る（書き誤り）。 */
+/** 元の `omit` に書いた点を内側に含む多角形を除く。どの多角形にも入らない点があればエラーにする（書き誤り）。 */
 function omitPolygons(polygons: LonLatPolygon[], part: SamplePart, label: string): LonLatPolygon[] {
   if (part.omit === undefined) return polygons;
   const geo = (p: LonLatPolygon): GeoPolygon => p.map((r) => r.map(toCoord));
@@ -241,9 +242,9 @@ function collectionOf(collections: Collections, part: SamplePart): GeoJsonCollec
 }
 
 /**
- * 線の部品を端どうしでつなぎ、1 本の道にする。端の座標がちょうど一致する所だけをつなぐ（許容値は持たない）。
- * 1 本の道にならない形（離れた部品が残る・3 つ以上の部品が 1 点で会う・輪になる）は断る。
- * 道は、部品の並びで先に出る端から始まる。
+ * 線の部品を端どうしでつなぎ、1 本の線にする。端の座標がちょうど一致する所だけをつなぐ（許容値は設けない）。
+ * 1 本の線にならない形（離れた部品が残る・3 つ以上の部品が 1 点で交わる・輪になる）はエラーにする。線は、
+ * 部品の並びで先に出る端から始まる。
  */
 export function chainLineParts(parts: readonly LonLatRing[], label: string): (readonly [number, number])[] {
   const key = (c: readonly [number, number]): string => `${c[0]},${c[1]}`;
@@ -316,8 +317,9 @@ function linePath(feature: Extract<SampleFeature, { kind: 'line' }>, collections
 }
 
 /**
- * 集約地物の始まる年に、下位領域が 1 つ以上あることを確かめる（定義の年の書き間違いを見つける）。後の年に下位領域が
- * 居なくなる区間は断らない。アプリは、その区間の集約地物を存在しないと読む（要件定義書 FR-35）。
+ * 集約地物の開始年に、下位領域が 1 つ以上あることを確かめる（定義の年の書き間違いを見つける）。より新しい年に
+ * 下位領域がなくなる区間はエラーにしない。アプリは、その区間の集約地物を存在しないものとして扱う（要件定義書
+ * FR-35）。
  */
 function assertAggregateStartsWithChild(def: SampleDefinition, f: SampleFeature): void {
   if (def.features.some((c) => c.parent === f.id && c.from <= f.from && (c.to === undefined || c.to > f.from))) return;

@@ -25,7 +25,8 @@ export function fid(raw: string): FeatureId {
 
 /**
  * `vertices` のうち、`shareWith` の頂点と同じ座標のものを、その頂点（id ごと）に置き換える。単体の組み立てで、
- * 隣り合う面の境を共有頂点でつなぐ（アプリの吸着が作る形。つながない境はデータ整合性チェックが言う。B324）。
+ * 隣り合う面の境を共有頂点でつなぐ（アプリの吸着が作る形。つながない境はデータ整合性チェックが指摘する。
+ * B324）。
  */
 export function shareCorners(
   vertices: readonly Vertex[],
@@ -108,8 +109,9 @@ export function aggregateOfTwoLeaves(): { features: Feature[]; vertices: Vertex[
 }
 
 /**
- * 集約地物 `agg` が 3×3 の升目（10 度角 9 枚。周りの 8 枚と真ん中の `center`）を全部下位領域に持つ森。真ん中を
- * 消すと、周りの 8 枚が空いた所を囲む（空いた所は隙間と数えない。所有者の答え 2026-12-11 の問 6）。
+ * 集約地物 `agg` が 3×3 のグリッド（10 度角 9 枚。周囲の 8 枚と中央の `center`）をすべて下位領域に持つ階層
+ * データ。中央を削除すると、周囲の 8 枚が空き領域を囲む（空き領域は隙間と数えない。所有者の答え 2026-12-11 の問
+ * 6）。
  */
 export function aggregateRingWithCenter(): {
   features: Feature[];
@@ -155,10 +157,10 @@ export function history(owner: string, specs: readonly EntrySpec[]): FeatureHist
 }
 
 /**
- * 上位領域の歴史の錨の中に書いた下位領域を、錨 1 本ずつ、その下位領域の自分の歴史の錨へ写した形（ファイルを開いた
- * 後と同じ「置き場は 1 通り」の形。B58）。写し方は錨の区切りをそのまま保ち、開くときの揃える処理と違って、同じ中身の
- * 錨を畳まない（材料が「後の年に記録がある」形を、自分の歴史の錨の後の年の錨として残すため）。単体の材料を組むときに、
- * 上位領域の錨へ並べて書いてから通す。
+ * 上位領域の歴史の錨の中に書いた下位領域を、錨 1 本ずつ、その下位領域自身の歴史の錨へ写した形式（ファイルを開いた後と
+ * 同じ「置き場は 1 通り」の形式。B58）。写す際は錨の区切りをそのまま保ち、ファイルを開くときの揃える処理と違って、
+ * 同じ中身の錨をまとめない（テストデータが「後の年に記録がある」形を、自分の歴史の錨の後の年の錨として残すため）。
+ * 単体テストのデータを作るときに、上位領域の錨へ並べて書いてからこの関数に通す。
  */
 export function eachInOwnSeries(histories: readonly FeatureHistory[], calendar: Calendar): FeatureHistory[] {
   const guests = new Set<FeatureId>();
@@ -171,8 +173,8 @@ export function eachInOwnSeries(histories: readonly FeatureHistory[], calendar: 
 }
 
 /**
- * 時刻ごとの地物の並び `slices`（i 番目は 1000 + 100 i 年から。最後は終わりなし）を、地物ごとの自分の系列に分けた記録。
- * 削除と判定の単体が、「その年の世界」を 1 枚ずつ書いて材料にする。
+ * 時刻ごとの地物の並び `slices`（i 番目は 1000 + 100 i 年から。最後は終わりなし）を、地物ごとの自分の系列に分けた
+ * 記録。削除と判定の単体テストが、「その年の世界」を 1 枚ずつ書いてテストデータにする。
  */
 export function ownSeriesOfSlices(
   calendar: Calendar,

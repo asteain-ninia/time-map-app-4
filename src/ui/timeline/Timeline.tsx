@@ -92,8 +92,8 @@ export interface TimelineProps<S> {
    */
   readonly stopPlaybackRef?: MutableRefObject<(() => boolean) | null>;
   /**
-   * レールの外（Ctrl+P・右サイドバー・地物一覧）から年を移る口の置き場（ここへ入れる。B541）。レールの移動と同じ
-   * 1 本を通り、移ったことを同じ文で言う。
+   * レールの外（Ctrl+P・右サイドバー・地物一覧）から年を移動する関数の参照先（ここへ入れる。B541）。レールの
+   * 移動と同じ処理経路を通り、移動したことを同じ文言で通知する。
    */
   readonly moveTimeRef?: MutableRefObject<MoveTime | null>;
   /**
@@ -534,7 +534,8 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
     [lane.source, currentDay],
   );
   const editPlan = useMemo(() => {
-    // 居ない理由（まだ・もう終わっている・歴史の錨はあるのに存在しない）を、見出しでも言い分ける（素性欄と同じ 1 本）。
+    // 存在しない理由（まだ存在しない・すでに終了している・歴史の錨はあるのに存在しない）を、見出しでも区別して
+    // 表示する（素性欄と同じ処理を使う）。
     const absence = absenceKindOf(existenceStatusAt(lane.existenceIndex, lane.featureId, t.currentTime));
     return decideEditPlan({
       currentTime: t.currentTime,

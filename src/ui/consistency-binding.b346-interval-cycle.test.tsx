@@ -116,8 +116,8 @@ type Tried =
   | { readonly outcome: 'refused'; readonly root: DomainRoot; readonly reason: IntervalRejectReason };
 
 /**
- * 画面と同じ道（存続期間の編集の束ね）で確定を試す。確定したら後の記録、断られたら理由と元の記録。押す前の空打ちが
- * 確定と同じ答えを出すことも確かめる（教訓 5.26）。
+ * 画面と同じ経路（存続期間の編集をまとめた処理）で確定を試す。確定したら更新後の記録、拒否されたら理由と元の記録を
+ * 返す。実行前のドライランが確定と同じ結果を返すことも確かめる（教訓 5.26）。
  */
 function tryInterval(root: DomainRoot, intent: AnchorIntervalEditIntent): Tried {
   let n = 0;
@@ -161,8 +161,9 @@ function lastEndedAnchorIdOf(root: DomainRoot, id: string): AnchorId {
 }
 
 /**
- * 2500 年に B を F の下へ、1500 年に F を B の下へ移した記録（B346 の起きる順）。1500 年から 2500 年までは F が B の下、
- * 2500 年からは B が F の下。1500 年の所属変更の引き継ぎは、2500 年の F の記録（B が F の下に居る）で止まる（B222）。
+ * 2500 年に B を F の下へ、1500 年に F を B の下へ移した記録（B346 の起きる順）。1500 年から 2500 年までは F が B の
+ * 下、2500 年からは B が F の下。1500 年の所属変更の引き継ぎは、2500 年の F の記録（B が F の下にある）で止まる
+ * （B222）。
  */
 function swapped(): DomainRoot {
   return reparentAt(reparentAt(flat(), 2500, 'B', 'F'), 1500, 'F', 'B');
@@ -228,9 +229,9 @@ describe('B346: 歴史の錨の削除・開始年の移動で、地物が互い�
 
 describe('B346: 終わりを外す・後ろへ延ばすで、戻した下位領域を通って輪になる編集を断る', () => {
   /**
-   * 1000 年に F を A の下へ、1200 年に B を F の下へ移し、F を 2000 年に終わったことにした後、2500 年に A を B の下へ移した
-   * 記録。1200 年から 2000 年までは B ＜ F ＜ A、2500 年からは A ＜ B（F は居ないので B は最上位）。F の終わりを外すと、F は
-   * A の下に、B も F の下に戻るので、2500 年から B ＜ F ＜ A ＜ B になる。
+   * 1000 年に F を A の下へ、1200 年に B を F の下へ移し、F を 2000 年で終了させた後、2500 年に A を B の下へ移した
+   * 記録。1200 年から 2000 年までは B ＜ F ＜ A、2500 年からは A ＜ B（F は存在しないので B は最上位）。F の終了年を
+   * 外すと、F は A の下に、B も F の下に戻るので、2500 年から B ＜ F ＜ A ＜ B になる。
    */
   function ended(): DomainRoot {
     const moved = reparentAt(reparentAt(flat(), 1000, 'F', 'A'), 1200, 'B', 'F');
@@ -258,7 +259,7 @@ describe('B346: 終わりを外す・後ろへ延ばすで、戻した下位領�
     const root = commitInterval(kept, buildDeleteAnchorIntent(fid('F'), anchorIdOf(kept, 'F', 2500)));
     const tried = tryInterval(root, buildSetEndIntent(fid('F'), lastEndedAnchorIdOf(root, 'F'), Y(3000)));
     expect(tried.outcome === 'refused' ? tried.reason : tried.outcome).toEqual({ code: 'leafPeriodFormerChildrenPresent', featureIds: ['B'] });
-    // 終了年を消すだけなら、B の居ない 2500 年からの F は存在しないので、輪にも重なりにもならず確定する（B435）。
+    // 終了年を消すだけなら、B のない 2500 年からの F は存在しないので、循環にも重なりにもならず確定する（B435）。
     const cleared = tryInterval(root, buildSetEndIntent(fid('F'), lastEndedAnchorIdOf(root, 'F'), null));
     expect(cleared.outcome).toBe('committed');
     expect(cyclesOf(cleared.root)).toEqual([]);

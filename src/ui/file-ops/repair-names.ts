@@ -56,8 +56,8 @@ interface Gathered {
 /** 読み込んだプロジェクトから、修復ダイアログの呼び名の引き先を作る（純粋）。 */
 export function buildRepairNamer(project: DomainProject): RepairNamer {
   const calendar = getCalendar(project.settings.calendarId);
-  // 名前は記録から引く決まりの 1 本（名前のある記録のうち最も新しいもの。断りの文や
-  // 読み込み検査の報告行と同じ名前で呼ぶ）。ここで集めるのは種類・作成年・持ち主以外の地物だけ。
+  // 名前は記録から取得する規則に統一する（名前のある記録のうち最も新しいもの。拒否の文言や読み込み
+  // 検査の報告行と同じ名前を使用する）。ここで集めるのは種類・作成年・持ち主以外の地物だけ。
   const names = latestRecordedNames(project.histories, calendar);
   const byId = new Map<FeatureId, Gathered>();
   const membersByOwner = new Map<FeatureId, FeatureId[]>();

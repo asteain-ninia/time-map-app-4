@@ -28,9 +28,9 @@ import { maybeComposeAutoRecolor } from './recolor-binding';
 import { buildAdjacencyFromLeaves } from '../../domain/coloring/adjacency-from-features';
 import { mergeOnScreen, splitOnScreen } from '../../test-support/screen-proposals';
 
-// 変更するのは再配色の隣接入力を得る口だけ。対照でも同じ実 maybeComposeAutoRecolor が
-// 対象色・新生の面・後の錨・パレット・コマンドの結果の処理を担当する。
-// 対照は毎回前後の全グラフを組み立てる。
+// 変更するのは再配色の隣接入力を取得する処理だけ。対照でも同じ実際の maybeComposeAutoRecolor が、
+// 対象色・新しくできた面・より新しい年の錨・パレット・コマンド結果の処理を行う。対照は毎回前後の全
+// グラフを組み立てる。
 const mode=vi.hoisted(()=>({full:false,bench:false,checked:0,warm:0,cold:0,colorsChanged:0}));
 vi.mock('../../domain/coloring/adjacency-from-features', async (importOriginal)=>{
   const actual=await importOriginal<typeof import('../../domain/coloring/adjacency-from-features')>();
@@ -288,7 +288,8 @@ if(process.env.GIMOZA_Q101_BENCH==='1'){
         for(const operation of ['rename','delete'] as const){
           const times={stock:[] as number[],memo:[] as number[]};
           let before=base;
-          // 初回のグラフ構築を済ませた確定列。元からの根・時刻の地物解決は各計測の前に同じように温める。
+          // 初回のグラフ構築を済ませた確定列。元からのルートと時刻の地物解決は、各計測の前に同じように
+          // ウォームアップする。
           mode.full=false;
           maybeComposeAutoRecolor(swap(base,base),base,at);
           for(let i=0;i<16;i++){

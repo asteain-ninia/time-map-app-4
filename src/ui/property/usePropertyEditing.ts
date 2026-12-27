@@ -245,8 +245,8 @@ export function usePropertyEditDispatch({
   const createAnchorRefusalFor = useCallback(
     (featureId: FeatureId | null, at = store.getState().currentTime): string | null => {
       if (featureId === null) return EDIT_PLAN_STRINGS.createAnchorHereNoTarget;
-      // 選んだまま存在しない年（B26）。その年の姿が無いので、写して錨を作れない。旧版は Ctrl+K と
-      // レールの右クリックが何も言わずに終わっていた。
+      // 選んだまま存在しない年（B26）。その年の状態が存在しないため、コピーして歴史の錨を作れない。
+      // 旧版では Ctrl+K とレールの右クリックで何も表示せずに終了していた。
       if (featureByIdAt(store.getState().domain, at, featureId) === undefined) {
         return EDIT_PLAN_STRINGS.createAnchorHereAbsent(formatTimePoint(at));
       }
@@ -259,8 +259,9 @@ export function usePropertyEditDispatch({
   );
 
   /**
-   * 断った理由を状態行へ出す（設計書 §H.5「次の一手を見せる」）。**鍵盤から押しても
-   * 素性欄から押しても同じ文が出る**（バグ狩り #2 / 反証 F5: Ctrl+K が黙って終わっていた）。
+   * 断った理由を状態行へ出す（設計書 §H.5「次の一手を見せる」）。**キーボードから押しても
+   * 素性欄から押しても同じメッセージが出る**（バグ狩り #2 / 反証 F5: Ctrl+K が何も表示せずに
+   * 終了していた）。
    */
   const reportCreateAnchorRefusal = useCallback(
     (reason: CommandRefusal): void => {
@@ -713,8 +714,9 @@ export function useAnchorIntervalDispatch({
       // （`useConflictHandlers.ts` の `onConflictCommitted`）が言うので、ここでは言わない。
       const cascadeStatus = (live: DomainRoot, resolved = false): string | null => {
         if (steps.some((s) => 'op' in s && s.op === ANCHOR_INTERVAL_OP.EndHere)) return null;
-        // 名前は、終わった年には居ないこともある（延ばした期間の途中で下位領域が全部終わり、編集した
-        // 上位領域自身がその年で終わる形。5 回目の 1-1）ので、その年で引けなければ記録のどこかから引く。
+        // 終わった年には対象が存在せず名前を引けないこともある（延ばした期間の途中で下位領域がすべて
+        // 終わり、編集した上位領域自身がその年で終わるケース。5 回目の 1-1）。そのため、その年で
+        // 見つからなければ記録のどこかから取得する。
         const nameAt = nameBetweenRoots(root, live, calendar);
         // 終わらせた上位領域の終わりを外す・後ろへ延ばして、下位領域を元の所属へ戻した（5 回目の 1-1）。
         // 「下位領域 n 件は、この年から最上位になります」の対で、戻した件数と年を言う。
@@ -1003,7 +1005,8 @@ export function useAnchorIntervalDispatch({
             root, lostDirectDomainInputs(root.histories, result.finalState.histories, calendar), calendar,
           ),
           promotedLines: promotedChildrenLines(root, result.finalState, intent.featureId, calendar),
-          // 持ち主の載る錨が残らなければ確定は歴史ごと落とすので、その形は「どの年にも存在しなくなる」（H4）。
+          // 持ち主が含まれる錨が残らなければ確定処理は歴史ごと削除するため、その場合は「どの年にも
+          // 存在しなくなる」（H4）。
           outcome: anchorDeleteOutcomeAcross(
             root.histories,
             result.finalState.histories,

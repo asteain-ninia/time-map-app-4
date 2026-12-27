@@ -1078,10 +1078,10 @@ describe('buildActiveFeatureHandlePrimitives (FR-110 cap は選択リングを�
   });
 });
 
-// FR-82 本体 —「頂点選択コンテキスト地物は点線アウトライン」。86948d7 は暫定で
-// 「非active オーナーは頂点ハンドルのみ」に留めており、点線アウトラインは未実装だった
-// (domain/selection/visual.ts の分類は存在するのに描画消費者ゼロ = 教訓 5.7 の型)。
-// どの地物を点線にするかの判定は classifyFeatureHighlights に一本化してある (二重実装禁止)。
+// FR-82 本体 —「頂点選択コンテキスト地物は点線アウトライン」。86948d7 は暫定で「非active
+// オーナーは頂点ハンドルのみ」に留めており、点線アウトラインは未実装だった
+// （domain/selection/visual.ts の分類は存在するのに描画側での利用ゼロ = 教訓 5.7 の型）。どの地物を
+// 点線にするかの判定は classifyFeatureHighlights に一本化してある（二重実装禁止）。
 describe('buildActiveFeatureHandlePrimitives (FR-82 点線アウトライン)', () => {
   /** Dashed line primitives only (the FR-82 context outline). */
   function dashed(prims: readonly { kind: string }[]): LinePrimitive[] {
@@ -1237,8 +1237,8 @@ describe('buildActiveFeatureHandlePrimitives (FR-82 点線アウトライン)', 
   // 示す編集アフォーダンス（ハンドル・選択リング・点線アウトライン）は dim の対象外。
   // 根拠: FR-113 の当たり判定母集合は verdict.visible であって opacity ではない
   //（filtered-display.isFeatureVisibleUnderFilter）ので、淡い地物の頂点も普通に掴める。
-  // その掴める操作のフィードバックを 0.25 倍にすると「どの地物を掴んでいるのか見えない」
-  // 状態が復活する（86948d7 と FR-110 cap 免除が塞いだ不可視そのもの）。
+  // その操作フィードバックを 0.25 倍にすると「どの地物を掴んでいるのか見えない」状態が再発する
+  // （86948d7 と FR-110 cap 免除で解消した問題そのもの）。
   it('強調フィルタで dim されたオーナーでも点線とハンドルはフル濃度のまま', () => {
     const root = sharedCornerProject();
     // L を強調 ⇒ R は非強調側なので DIM_OPACITY_FACTOR で薄く描かれる（本体描画は淡い）。
@@ -1407,9 +1407,9 @@ describe('buildContextOutlinePrimitives (FR-82 輪郭トレースは preview と
 });
 
 // 敵対レビュー MEDIUM（実バグ）— FR-87 EdgeAdd: beginDrag が予約した新頂点 id は
-// previewVertexStore で VertexStore に入るだけで feature レコードの id 列には入らず、
-// computeHandles も buildEditPreviewPrimitives も id 列しか歩かないので、辺ハンドルを
-// ドラッグしている間、新頂点のハンドル（=リングの取り付け先）もプレビュー輪郭の追従も
+// previewVertexStore で VertexStore に入るだけで、feature レコードの id 列には入らない。
+// computeHandles も buildEditPreviewPrimitives も id 列しか参照しないため、辺ハンドルを
+// ドラッグしている間、新頂点のハンドル（リングの取り付け先）もプレビュー輪郭の追従も
 // 存在しなかった。
 describe('buildActiveFeatureHandlePrimitives (FR-87 EdgeAdd の新頂点プレビュー)', () => {
   /** An EdgeAdd drag on the square leaf's leaf-1-0 → leaf-1-1 edge, pulled to (5,-4). */
@@ -1520,9 +1520,9 @@ describe('buildActiveFeatureHandlePrimitives (FR-87 EdgeAdd の新頂点プレ�
   });
 });
 
-// FR-110 視野内カウント (HandleView) — cap は「視野内に描くハンドル数」に掛かる。
-// view を渡すと視野外の頂点/辺ハンドルは生成されず、cap 判定も視野内個数で行われる
-// (デカい地物もズームインすれば編集できる)。view なしは従来どおり全数カウント。
+// FR-110 視野内カウント (HandleView) — cap は「視野内に描くハンドル数」に掛かる。view を渡すと
+// 視野外の頂点/辺ハンドルは生成されず、cap 判定も視野内個数で行われる（大きい地物もズームインすれば
+// 編集できる）。view なしは従来どおり全数カウント。
 describe('buildActiveFeatureHandlePrimitives (FR-110 視野内カウント HandleView)', () => {
   // viewport 100×100 / zoom 10px/deg / 中心 (0,0): square(0,0..10,10) の頂点のうち
   // (0,0) だけが画面内 (±32px マージン含む)。(10,0)→x150 / (10,10)→(150,-50) /

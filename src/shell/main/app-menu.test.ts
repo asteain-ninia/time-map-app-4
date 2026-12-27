@@ -93,10 +93,10 @@ describe('installApplicationMenu', () => {
   });
 });
 
-// 既定メニュー撤去の副作用 (レビュー LOW): toggleDevTools ロールが唯一の DevTools 導線
-// だったので、開発時のレンダラデバッグ手段が丸ごと消えた。dev 起動時**だけ** 単発の
-// キーバインドで戻す（製品ビルドでは閉じたまま = viewMenu を戻すのは reload/ページズームが
-// 復活するので不可）。ここは純粋な判定のみ（実際の openDevTools は合成ルート）。
+// 既定メニュー撤去の副作用 (レビュー LOW): toggleDevTools ロールが唯一の DevTools を開く
+// 手段だったので、開発時のレンダラデバッグ手段が丸ごと消えた。dev 起動時**だけ**専用の
+// キーバインドで戻す（製品ビルドでは無効のままにする。viewMenu を戻すと reload やページズームが
+// 復活するため不可）。ここは判定処理のみを行う（実際の openDevTools は合成ルートで扱う）。
 describe('dev 限定 DevTools バインド', () => {
   const keyDown = (over: Partial<KeyInputLike>): KeyInputLike => ({
     type: 'keyDown',

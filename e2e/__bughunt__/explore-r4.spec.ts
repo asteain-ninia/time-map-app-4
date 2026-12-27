@@ -216,8 +216,8 @@ test.describe('BUGHUNT R4 — knife split / merge / anchor ordering / save-load 
       // 分割の切り線は大きい面を横切る（両端は面の左右の辺より外）。
       const cutReach = bigHalf + cs(30);
       const cutTilt = cs(10);
-      // 追加モードの四隅は上部ガイドが無いので avoidTopChrome=false、
-      // ナイフ／結合を構えているあいだのクリックだけ上部の帯も避ける。
+      // 追加モードの四隅には上部ガイドが無いので avoidTopChrome=false にし、ナイフ／結合のツールを
+      // 選択しているあいだのクリックだけ上部の帯も避ける。
       assertClickable(
         b,
         [

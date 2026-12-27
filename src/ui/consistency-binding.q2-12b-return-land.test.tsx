@@ -114,7 +114,10 @@ function reparent(root: DomainRoot, target: string, to: string | ParentDecision,
   return moved.state;
 }
 
-/** 画面で描いた多角形を、`year` 年に `parent` の下へ足す（追加の束ね。板が出たら失敗）。その年の頂点の所に置いた角は吸着する。 */
+/**
+ * 画面で描いた多角形を、`year` 年に `parent` の下へ追加する（追加をまとめた処理。ダイアログが出たら失敗とする）。その
+ * 年の頂点の位置に置いた角は吸着する。
+ */
 function addSnapped(root: DomainRoot, id: string, corners: readonly (readonly [number, number])[], year: number, parent: string): DomainRoot {
   const existing = [...verticesAt(root, Y(year)).byId.values()];
   return addPoly(root, id, corners, year, parent, (lon, lat) => existing.find((v) => v.coordinate.lon === lon && v.coordinate.lat === lat));
@@ -178,7 +181,7 @@ function reopened(root: DomainRoot): DomainRoot {
   return manifestToProject(parsed.manifest);
 }
 
-/** 読み込みの検査・年をまたぐ検査・保存の前の確認・開き直した後の検査が言うこと（全部空のはず）。 */
+/** 読み込みの検査・年をまたぐ検査・保存前の確認・開き直した後の検査による指摘一覧（すべて空のはず）。 */
 function complaints(root: DomainRoot): unknown[] {
   const again = reopened(root);
   return [
@@ -284,7 +287,8 @@ describe('問 2 の段 Q2-12b: 州が居なくなった前の側の年の土地�
   it('国の縁に接する州で、西の隣と辺を共有していても、国は描いたときの 1 枚の面に戻り、隣との共有頂点を保つ', () => {
     const drawn = addPoly(country(true), 'C', square(0, 10, 10), 1200, 'P');
     const after = startAt(drawn, 'C', 1200, 1300);
-    // C を描いた 1200 年に、C の角が隣 Q にも入っている（B198）。開始年を後ろへ動かしても Q の角は残り、国はそれを共有する。
+    // C を描いた 1200 年に、C の角が隣 Q にも入っている（B198）。開始年をより新しい年へ動かしても Q の角は残り、
+    // 国はそれを共有する。
     expect(anchorYears(withoutRepeats(after), 'P')).toEqual([1000, 1200, 1300]);
     expect(areaAt(after, 'P', 1250)).toBe(1600);
     const p = featuresAt(after, Y(1250)).find((f) => f.id === fid('P'));
@@ -408,8 +412,8 @@ describe('問 2 の段 Q2-12b: 州が居なくなった前の側の年の土地�
   });
 
   it('国が区間の始まりに居ず、直轄領が区間の途中で形を変えていても、直轄領の記録の境で割って写す', () => {
-    // 記録を手で組む（でたらめな操作の列で出た形を縮めたもの）: 国 P は 1000〜1100 年の 1 枚の面と、1150 年からの集約地物。
-    // 州 C の記録は 1100 年から P を指す。直轄領は 1150 年の形と、1250 年に北東の角を動かした形。
+    // 記録を手で組む（ランダムな操作列で出た形を縮めたもの）: 国 P は 1000〜1100 年の 1 枚の面と、1150 年からの
+    // 集約地物。州 C の記録は 1100 年から P を指す。直轄領は 1150 年の形と、1250 年に北東の角を動かした形。
     const p = leafTile('P', 0, 0, 40, 40);
     const c = leafTile('C', 10, 10, 10, 10, 'P');
     const holeIds = [...c.vertices].reverse().map((v) => v.id);
@@ -678,7 +682,8 @@ describe('国を 1 枚の面に戻す年の形を、その年の隣の頂点に�
     if (added.status !== PROCESS_STATUS.Committed) throw new Error(added.status);
     const root = addVertexOnEdge(added.state, fid('C'), ['v-Q-1', 'v-Q-2'], { lon: 0, lat: 20 }, 1300, 'border');
     expect(vertexIdsAt(root, 'Q', 1350)).toContain('border');
-    // 頂点を足した年に州の歴史の錨ができるので、1200 年の錨を消してから、1300 年の錨の開始年を動かす。
+    // 頂点を足した年に州の歴史の錨ができるので、1200 年の歴史の錨を消してから、1300 年の歴史の錨の
+    // 開始年を動かす。
     const from1300 = commitInterval(root, buildDeleteAnchorIntent(fid('C'), anchorIdOf(root, 'C', 1200)));
     const later = startAt(from1300, 'C', 1300, 1400);
     expect(vertexIdsAt(later, 'P', 1350)).toContain('border');
@@ -1159,7 +1164,7 @@ describe('州が居なくなった跡の穴は、国の存続期間を動かし�
   });
 });
 describe('書き換えた地物の一覧', () => {
-  /** 存続期間の編集のコマンドを、確定・取り消し・やり直しの順に当て、それぞれの結果が言う一覧を返す。 */
+  /** 存続期間の編集コマンドを確定・取り消し・やり直しの順に適用し、それぞれの結果が報告する一覧を返す。 */
   function reportedBy(root: DomainRoot, intent: AnchorIntervalEditIntent) {
     const started = createLiveIntervalBinding(access(root)).start(intent);
     if (!started.ok || started.result.status !== PROCESS_STATUS.Committed) throw new Error('確定しなかった');
@@ -1343,8 +1348,8 @@ describe('B380 返った土地の新しい角の共有', () => {
 
 });
 
-// 所属を移した歴史の錨を削除すると、移した地物は一度も行き先の下に居なかったことになる。行き先は、移す前の 1 枚の面に戻る
-// （原則 3「途中の操作の痕跡を地図に残さない」。B259）。
+// 所属を移した歴史の錨を削除すると、移した地物は一度も行き先の下にいなかったことになる。行き先は、移す前の 1 枚の面に
+// 戻る（原則 3「途中の操作の痕跡を地図に残さない」。B259）。
 describe('B259: 所属を移した歴史の錨を削除すると、行き先は 1 枚の面に戻る', () => {
   const removed = (root: DomainRoot, id: string, year: number): DomainRoot =>
     commitInterval(root, buildDeleteAnchorIntent(fid(id), anchorIdOf(root, id, year)));

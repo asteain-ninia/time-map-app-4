@@ -273,7 +273,7 @@ describe('隣の境を頂点から頂点へなぞって面を描く', () => {
 
   it('地図を 1 周東へ送った所（経度 +360）で描いても、同じようになぞれる', () => {
     // 吸着は押した位置と同じ周回の座標（頂点の経度 + 360）を返し、FR-29 の判定はそれを正準の周回へ
-    // 畳み戻してから引く。畳み戻した値が保存された経度と末尾の桁で食い違うと、同じ形で断られる。
+    // 戻してから照合する。戻した値が保存された経度と末尾の桁で食い違うと、同じ形で断られる。
     const root = project(leaf('czech', CZECH));
     const { hook } = drawingHook(root, { ...CAMERA, centerLon: CAMERA.centerLon + 360 });
     const east = (c: { lon: number; lat: number }) => ({ lon: c.lon + 360, lat: c.lat });
@@ -298,10 +298,10 @@ describe('隣の境を頂点から頂点へなぞって面を描く', () => {
 });
 
 describe('チェコの内側から頂点へ吸着して入れ子を描くと、既定の上位領域にチェコが入る', () => {
-  // 上位領域の既定は `AddToolController` が、確定した下書きの座標を `facesContaining` に渡して決める。
-  // 地図を 1 周送って描くと、吸着した頂点の下書きの座標は「保存された経度 + 360」で、判定はそれを
-  // 畳み戻して（- 360）から厳密に引く。足して引いた値が末尾の桁で食い違うと、頂点がチェコの線の上に
-  // 載らず、含む面が無いことになる。
+  // 上位領域の既定値は `AddToolController` が、確定した下書きの座標を `facesContaining` に渡して
+  // 決める。地図を 1 周送って描くと、吸着した頂点の下書きの座標は「保存された経度 + 360」になり、
+  // 判定はそれを戻して（- 360）から厳密に照合する。足して引いた値が末尾の桁で食い違うと、頂点が
+  // チェコの線の上に乗らず、含む面が無いことになる。
   const nestingDraft = (id: string, shift: number) => {
     const camera: Camera = { centerLon: 15.5 + shift, centerLat: 49.8, zoom: 100 };
     const { hook } = drawingHook(project(leaf('czech', CZECH)), camera);

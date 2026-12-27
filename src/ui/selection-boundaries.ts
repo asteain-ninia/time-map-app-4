@@ -173,8 +173,8 @@ export function createOwnerSelectionCorrespondence(root: DomainProject, owner: F
     return table;
   }
 
-  // 同じ番号が境の両側に居ても、ほかの角の入り・去りが説明できないと、
-  // その番号が元の角へ戻ったのかを証明できない。実際の引用と明示された対応だけで見る。
+  // 同じ番号が境の両側にあっても、ほかの角の出入りが説明できなければ、その番号が元の角へ
+  // 戻ったのかを証明できない。実際の引用と明示された対応だけで見る。
   function unexplained(day:Normalized):boolean{
     const table=atBoundary(day);
     for(const id of table.before)if(!table.after.has(id)&&!table.forward.has(id))return true;

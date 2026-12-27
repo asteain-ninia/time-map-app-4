@@ -134,7 +134,8 @@ describe('削除の連鎖は、確定の結果の記録から数える（B293）
     let auto = 0;
     let partly = 0;
     const sides = new Set<string>();
-    // でたらめな系列の境の年は 1000〜1550 年の 50 年刻みなので、25 年刻みの年で区間を見れば、どの区間にも当たる。
+    // ランダムに生成した系列の境界の年は 1000〜1550 年の 50 年刻みなので、25 年刻みの年で確認すればどの区間にも
+    // 該当する。
     const yearsIn = (intervals: ReturnType<typeof existenceIntervals>): number[] =>
       PROBE_YEARS.filter((year) => intervals.some((iv) => iv.start.year <= year && (iv.end === null || year < iv.end.year)));
     for (let seed = 1; seed <= 300; seed += 1) {
@@ -173,7 +174,8 @@ describe('削除の連鎖は、確定の結果の記録から数える（B293）
           const now = existenceIntervals(existenceIndexOf(out.histories, calendar), id);
           const was = existenceIntervals(existenceIndexOf(histories, calendar), id);
           expect(now).not.toEqual(was);
-          // 居続ける年の側を、年を 1 つずつ見る別の数え方と比べる: 居なくなる年より古い年・新しい年に居続けるか。
+          // 存在し続ける年の側を、年を 1 つずつ確認する別の数え方と比較する: 存在しなくなる年より古い年・より
+          // 新しい年に存在し続けるか。
           const lostYears = yearsIn(was).filter((year) => !yearsIn(now).includes(year));
           const keptYears = yearsIn(now);
           const older = keptYears.some((year) => year < Math.min(...lostYears));

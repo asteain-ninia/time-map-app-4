@@ -22,7 +22,10 @@ function inside(p: ScrollPoint, box: ScrollBox): boolean {
 
 const samePoint = (a: ScrollPoint, b: ScrollPoint): boolean => a.x === b.x && a.y === b.y;
 
-/** 巻く欄の中に押す中心が来るか。クリック用の長い入力欄だけ、全部を同時に見せる条件を外せる。 */
+/**
+ * スクロール可能な欄の中にクリックする中心が来るか。クリック用の長い入力欄だけ、全体を同時に
+ * 表示する条件を外せる。
+ */
 function scrollNeed(area: ScrollBox, box: ScrollBox, visibility: ScrollVisibility, margin: number): number {
   if (area.width <= 0 || area.height <= 0 || box.width <= 0 || box.height <= 0) {
     throw new Error('巻く欄か、見せる物が画面に無い');
@@ -38,8 +41,8 @@ function scrollNeed(area: ScrollBox, box: ScrollBox, visibility: ScrollVisibilit
     if (middle >= area.y + inset && middle <= bottom - inset) return 0;
     return middle - (area.y + area.height / 2);
   }
-  // 余白は目標であって必須ではない。一番下まで巻いたとき余白4pxがなくても、
-  // 全体が実際の欄に収まれば押せる。余白だけを求めて同じ所を巻き続けない。
+  // 余白は目標であって必須ではない。一番下までスクロールしたとき余白 4px がなくても、全体が
+  // 表示領域に収まれば押せる。余白だけを求めて同じ所をスクロールし続けない。
   if (box.y >= area.y && box.y + box.height <= bottom) return 0;
   return box.y + box.height > bottom ? box.y + box.height - bottom : box.y - area.y;
 }
@@ -83,8 +86,8 @@ export async function scrollTargetIntoView(
       pointer = point;
     }
     previous = relative;
-    // 全体が収まる形では、余分に巻く量が残りの高さを越えると反対側に見切れる。
-    // 大きすぎる物の中心を出す形でも、中心の許容範囲を越えて巻かない。
+    // 全体が収まる場合、余分にスクロールする量が残りの高さを越えると反対側に見切れる。大きすぎる
+    // 要素の中心を出す場合でも、中心の許容範囲を越えてスクロールしない。
     const room = target.height <= area.height ? area.height - target.height : area.height / 4;
     const extra = Math.min(options.marginPx, room);
     await port.wheel(Math.sign(need) * Math.min(options.deltaPx, Math.abs(need) + extra));

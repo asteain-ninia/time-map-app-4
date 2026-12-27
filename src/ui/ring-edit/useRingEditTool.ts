@@ -142,8 +142,9 @@ export const RING_EDIT_FLOW = {
   /** A target face is chosen; awaiting a ring click to delete (delete sub-mode). */
   Deleting: 'deleting',
   /**
-   * 確定の手続きへ渡して、重なり解決の板の答えを待っている（FR-62 / 教訓 5.95）。ここにある
-   * 頂点はもう「打ちかけ」ではない。行き先は板が決める。板が閉じると宿主が道具を構え直す。
+   * 確定処理へ渡して、重なり解決パネルの応答を待っている状態（FR-62 / 教訓 5.95）。ここにある
+   * 頂点はもう「入力途中」ではない。行き先はパネルが決める。パネルが閉じると、ホストがツールを
+   * 再構成する。
    */
   ConflictPaused: 'conflict-paused',
 } as const;
@@ -163,9 +164,9 @@ export interface UseRingEditToolOptions<S> {
    */
   readonly gridSpacing: GridSpacingDeg;
   /**
-   * FR-31: 許容の距離の中にある既存の頂点（無ければ null）。供給元も候補の決まりも［面を追加］と同じ 1 本
-   * （`ui/add/snap-ports.ts` の `resolveProximity`。吸着の ON/OFF・許容 px・面情報の頂点だけを候補にする、は供給元が持つ）。
-   * 渡さなければ吸着しない。`exclude` は候補から外す頂点（{@link snapCandidateAt}）。
+   * FR-31: 許容距離内にある既存の頂点（無ければ null）。供給元も候補の決まりも［面を追加］と同じ関数
+   * （`ui/add/snap-ports.ts` の `resolveProximity`。吸着の ON/OFF・許容 px・面情報の頂点だけを候補にする制御は
+   * 供給元が持つ）。渡さなければ吸着しない。`exclude` は候補から外す頂点（{@link snapCandidateAt}）。
    */
   readonly resolveProximity?:
     | ((raw: WorldCoordinate, tool: AddToolKind, exclude?: ReadonlySet<VertexId>) => AddProximityCandidate | null)

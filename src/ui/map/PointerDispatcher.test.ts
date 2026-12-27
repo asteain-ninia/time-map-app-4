@@ -691,8 +691,8 @@ describe('A8: pointerMove が 1 度も来ない押下でも、離した位置で
     // **pointerMove は 1 度も送らない**（間引かれて最後の 1 つが落ちた状況そのもの）。
     dispatcher.pointerUp(ptr(1, 200 + FAR.dx, 150 + FAR.dy, POINTER_BUTTON.Left));
     expect(selection.events).toEqual([]);
-    // ドラッグと判った押下なので、最後の位置で視点は 1 度書かれる（見本が落ちても
-    // 動いたぶんは反映される ―― 「何も起きない」にはしない）。
+    // ドラッグと判定された押下なので、最後の位置で視点が 1 度更新される（見本が落ちても動いた分は
+    // 反映される。つまり「何も起きない」にはしない）。
     expect(camera.writes.length).toBe(1);
     expect(dispatcher.activeCount).toBe(0);
   });
@@ -711,8 +711,8 @@ describe('A8: pointerMove が 1 度も来ない押下でも、離した位置で
     const { selection, dispatcher } = setup(EDIT_MODE.Edit, hit);
     dispatcher.pointerDown(ptr(1, 100, 100, POINTER_BUTTON.Left));
     dispatcher.pointerUp(ptr(1, 100 + FAR.dx, 100 + FAR.dy, POINTER_BUTTON.Left));
-    // 旧版は 'end:click@140,100' ―― ドラッグを「クリック」と報せると、U22 の
-    // 「ドラッグなら選択しない」規則をすり抜けて、離した先の頂点が選ばれる。
+    // 旧版は 'end:click@140,100' だった。ドラッグを「クリック」と通知すると、U22 の「ドラッグなら
+    // 選択しない」規則をすり抜けて、離した先の頂点が選ばれてしまう。
     expect(selection.events).toEqual(['start:vertex', 'end:drag@140,100']);
   });
 
@@ -751,8 +751,8 @@ describe('A8: pointerMove が 1 度も来ない押下でも、離した位置で
   });
 
   it('一度ドラッグと判った押下は、押した位置へ戻して離してもクリックへ戻らない（1 方向）', () => {
-    // 測り直しは「クリック → ドラッグ」の 1 方向にしか倒れない。往復して元の位置で
-    // 離したときに「クリック」に戻ると、地図を掴んで動かして戻した拍子に地物が選ばれる。
+    // 再判定は「クリック → ドラッグ」の 1 方向にしか遷移しない。往復して元の位置で離したときに
+    // 「クリック」に戻ると、地図を掴んで動かして戻した拍子に地物が選ばれてしまう。
     const hit = featureBodyHit(asFeatureId('f1'));
     const { selection, dispatcher } = setup(EDIT_MODE.View, hit);
     dispatcher.pointerDown(ptr(1, 200, 150, POINTER_BUTTON.Left));
@@ -762,8 +762,8 @@ describe('A8: pointerMove が 1 度も来ない押下でも、離した位置で
   });
 
   it('斜めのわずかな移動でもしきい値を越えればドラッグ（軸ごとの比較になっていない）', () => {
-    // dx=3,dy=3 は各軸では 4px 未満だが距離は約 4.24px でしきい値を越える。軸ごとに
-    // 比べる実装へ書き換わると、ここだけが落ちる。
+    // dx=3, dy=3 は各軸では 4px 未満だが距離は約 4.24px でしきい値を超える。軸ごとに比較する実装に
+    // 書き換わると、このテストだけが失敗する。
     const hit = featureBodyHit(asFeatureId('f1'));
     const { selection, dispatcher } = setup(EDIT_MODE.View, hit);
     dispatcher.pointerDown(ptr(1, 200, 150, POINTER_BUTTON.Left));

@@ -55,8 +55,9 @@ describe('AddPropertyForm（出たらすぐ名前を打ち始められる）', (
   });
 
   it('相手の欄を打って消した後は、未入力の欄の Ctrl+Z も地図の取り消しへ通さない（B393）', async () => {
-    // どちらもまだ打っていない間は、Ctrl+Z はメニューの「元に戻す」と同じく地図の操作を取り消す
-    // （所有者の答え 2026-12-23「イ」）。片方に打った文字の履歴が残ったら、もう片方からも通さない。
+    // どちらもまだ入力していない間は、Ctrl+Z はメニューの「元に戻す」と同じく地図の操作を取り消す
+    // （所有者の答え 2026-12-23「イ」）。片方に入力した文字の履歴が残ったら、もう片方からも
+    // 通さない。
     const user = userEvent.setup();
     const mapUndo = vi.fn();
     const registry = new CommandRegistry();
@@ -137,8 +138,8 @@ describe('AddPropertyForm（新規面の自動配色の既定を設定から読�
     expect(saveWith(() => false, false)).toBe(true);
   });
 
-  // 道具の種類から決まること。分割・穴あけの新しい片は面で、上位領域を聞かない
-  // 形（showParent が偽）でも設定が効く。
+  // ツールの種類から決まること。分割・穴あけの新しい片は面で、上位領域を尋ねない場合（showParent が
+  // 偽）でも設定が効く。
   it('addPromptToFormProps は面だけに既定を効かせる', () => {
     const prompt = (tool: (typeof ADD_TOOL_KIND)[keyof typeof ADD_TOOL_KIND], showParent?: boolean) =>
       addPromptToFormProps({

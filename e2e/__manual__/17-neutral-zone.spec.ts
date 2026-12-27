@@ -349,8 +349,8 @@ recordScenario(SAMPLE_ID, {
       seamDeviation = Math.max(seamDeviation, distanceToPathDeg(p, CLICKS.points));
     }
     expect(seamDeviation, '切り口と協定の線のずれ（度）').toBeLessThan(CLICK_TOLERANCE_DEG);
-    // 面積（地球の上）: 1969 年の 2 つの和は 1970 年の 2 つの和と同じ。南の片と、クウェートが増えた分は、
-    // 生成器の班が shapely で測った値（clicks.json の areaKm2Approx）とおよそ合う。
+    // 面積（地球上）: 1969 年の 2 つの和は 1970 年の 2 つの和と同じ。南の片と、クウェートが増えた分は、
+    // 生成器の担当が shapely で測った値（clicks.json の areaKm2Approx）とおおよそ一致する。
     const kuwaitBefore = areaKm2(saved, BEFORE, kuwait1969);
     const zoneBefore = areaKm2(saved, BEFORE, zone1969);
     const kuwaitAfter = areaKm2(saved, SPLIT, kuwait1970);

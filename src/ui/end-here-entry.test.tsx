@@ -42,8 +42,8 @@ afterEach(() => {
 });
 
 /**
- * 州 A の自分の系列は 100〜150 年と 200 年からで、150〜200 年の記録は国 P の歴史の錨の中にある
- * （開く前のファイルの形。開く流れが地物ごとの歴史の錨へ揃える）。170 年に A を終わらせると、
+ * 州 A 自身の履歴は 100〜150 年と 200 年からで、150〜200 年の記録は国 P の歴史の錨の中にある（開く
+ * 前のファイルの形式で、開く処理が地物ごとの歴史の錨に揃える）。170 年に A を終わらせると、
  * 下位領域を失う P も一緒に終わる。
  */
 function lodgedFile(): DomainProject {
@@ -111,8 +111,9 @@ describe('B234: 「終わったことにする」の入口から状態行まで�
     const before = app.store.getState().domain;
 
     await app.click('end-here');
-    // B385: 影響の確認が打ちかけの確認より先。入口の有無確認を通り、下位領域を失う
-    // 国 P の影響の板が出る。打ちかけは板の間も残り、答えるまでは何も終わらない。
+    // B385: 影響の確認が編集途中の確認より優先される。入口の条件チェックを通過すると、下位領域を
+    // 失う国 P の影響確認画面が表示される。編集途中の状態はその画面が出ている間も保持され、
+    // 回答するまで処理は終了しない。
     expect(app.has('end-here-impact')).toBe(true);
     expect(app.has('draft-discard-confirm')).toBe(false);
     expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');

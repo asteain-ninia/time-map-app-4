@@ -95,10 +95,10 @@ export interface TimedStep {
 const DownloadSchema = z.object({ label: z.string().min(1), file: z.string().min(1) });
 
 /**
- * 操作の章の節（`manual/site/operations.json`）。文は素の文字で書く（HTML は書けない）。
- * 動画のある節は手順に動画の時刻を書く。動画を録れない節（OS の窓を通る操作）は、`noVideo` に理由を書き、
- * 本物の画面の静止画（`still`。`manual/dist/stills/` の物）を添えられる。
- * `downloads` は、章の全部の節で使う練習用のファイル（ページの元の `{{operations-downloads}}` に差し込む）。
+ * 操作の章の節（`manual/site/operations.json`）。文はプレーンテキストで書く（HTML は書けない）。動画のある
+ * 節は手順に動画の時刻を書く。動画を録れない節（OS のウィンドウを使う操作）は、`noVideo` に理由を書き、
+ * 実際の画面の静止画（`still`。`manual/dist/stills/` のもの）を添えられる。`downloads` は、章の全部の節で
+ * 使う練習用のファイル（ページの元の `{{operations-downloads}}` に差し込む）。
  */
 export const OperationsSchema = z.object({
   sections: z
@@ -174,8 +174,8 @@ export const SamplePageSchema = z.object({
   /** ダウンロードが無いときに、その理由として出す文。 */
   downloadsNote: z.string().optional(),
   /**
-   * 出典。`url` はサイトの外へのリンクにする。外へのリンクを置くのはここだけで、リンクの確かめ（`links.ts`）は
-   * ここに書いた URL のほかを通さない。`text` の中に書いた URL は文字のまま出る。
+   * 出典。`url` は外部リンクにする。外部リンクを置くのはここだけで、リンク検査（`links.ts`）はここに書いた URL
+   * 以外は許可しない。`text` の中に書いた URL はそのまま文字列として表示される。
    */
   sources: z
     .array(
@@ -219,7 +219,7 @@ export interface BuildResult {
   readonly externalLinks: ReadonlyMap<string, readonly string[]>;
   /**
    * 手順の数と、そのうち時刻を手で書いた（`at`）手順の数（見本・節ごと）。手で書いた時刻は、録り直しても
-   * 動画の記録から引き直されない。
+   * 操作ログから取得し直されない。
    */
   readonly steps: { readonly total: number; readonly handTimed: ReadonlyMap<string, number> };
 }
@@ -324,8 +324,8 @@ export function renderStepList(steps: readonly TimedStep[]): string {
 }
 
 /**
- * 操作の章の本文（`{{operations}}` に差し込む。目次と節）。動画と静止画のリンクはサイトの根のページからの相対。
- * `steps` は、動画のある節の、時刻が決まった手順（節の id → 手順）。
+ * 操作の章の本文（`{{operations}}` に差し込む。目次と節）。動画と静止画のリンクはサイトのルートページからの相対
+ * パス。`steps` は、動画のある節の、時刻が決まった手順（節の id → 手順）。
  */
 export function renderOperations(
   ops: Operations,
@@ -461,9 +461,9 @@ function writeInto(outDir: string, rel: string, text: string, written: string[])
 }
 
 /**
- * サイトを組み立てて `input.outDir` に置く。組み立ては隣の一時のフォルダ（`<outDir>.building-…`）で行い、最後まで
- * 通ったときだけ、前のサイトと入れ替える。入力（動画・記録・静止画・見本のファイル・ページの元）が足りない・形が
- * 違うなどで途中で止まったときは、前のサイトに触らない（一時のフォルダだけを消す）。
+ * サイトをビルドして `input.outDir` に置く。ビルドは隣の一時フォルダ（`<outDir>.building-…`）で行い、最後まで
+ * 通ったときだけ、前のサイトと入れ替える。入力（動画・記録・静止画・見本のファイル・ページの元）が足りない・形式が
+ * 違うなどで途中で止まったときは、前のサイトに触らない（一時フォルダだけを消す）。
  */
 export function buildSite(input: BuildInput): BuildResult {
   mkdirSync(dirname(input.outDir), { recursive: true });

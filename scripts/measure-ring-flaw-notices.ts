@@ -98,7 +98,7 @@ for (const [count, anchors, segments] of [[775,1,21],[689,3,8]] as const) {
   }));
 }
 
-// 交差が極端に多い古い輪。既定は安全な知らせの側だけ、全組を測り直すなら引数で指定する。
+// 交差が極端に多い古い輪。既定では安全な通知のみを対象とし、全組を測り直す場合は引数で指定する。
 const starN = 3001;
 const star = Array.from({length:starN},(_,i)=>{
   const a=2*Math.PI*((i*1500)%starN)/starN;

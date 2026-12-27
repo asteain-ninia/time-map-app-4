@@ -111,9 +111,9 @@ interface PendingDiscard {
 }
 
 /**
- * 板が預かっている操作の種類（預かっていなければ null）。預かるのは `proceed` を持つ板だけで、
- * 利用者自身の Escape で出た板と、選択を戻すだけの板は何も預かっていない。保存が先に終わって
- * 板が要らなくなったとき、預かっていた操作は行わず、行わなかったことを言う（B446・B489）。
+ * 板が保持している操作の種類（保持していなければ null）。保持するのは `proceed` を持つ板だけで、
+ * 利用者自身の Escape で開いた板と、選択を戻すだけの板は何も保持していない。保存が先に終わって板が
+ * 不要になったとき、保持していた操作は行わず、行わなかったことを通知する（B446・B489）。
  */
 function heldRequestKind(pending: PendingDiscard | null): SaveNavigationKind | null {
   if (pending === null || pending.proceed === undefined) return null;
@@ -1175,9 +1175,9 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     landSide,
   ]);
 
-  // 設定欄に「記録する年」を出す（増分 3 の手直し C3 / W-2）。**何年の姿として記録されるかは
-  // 押す前に見えていなければならない**（G-8 で 0 年固定をやめたが、見せるのは素性欄の中だけ
-  // だった ―― 形を描いている間は分からない）。
+  // 設定欄に「記録する年」を表示する（増分 3 の手直し C3 / W-2）。**何年の姿として記録されるかは
+  // 押す前に見えていなければならない**（G-8 で 0 年固定をやめたが、表示するのは素性欄の
+  // 中だけだったため、形を描いている間は分からなかった）。
   useEffect(() => {
     if (optionBar === undefined || activeKind === null) return;
     return optionBar.registerOptionSlot(

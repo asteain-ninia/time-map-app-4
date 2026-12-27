@@ -47,7 +47,8 @@ function history(id: string, lon: number, lat: number, start: number): FeatureHi
 }
 
 function fixture(manyDates: boolean) {
-  // 互いには離れた組。背景の重なりを残す選択にして、修復で次の行に進んでも高価な組が残る。
+  // 互いに離れた組。背景の重なりを残す選択にし、修復で次の行に進んでも処理負荷の高い組が
+  // 残るようにする。
   const background = Array.from({ length: BACKGROUND_PAIRS }, (_, i) => [
     history(`keep-${i}-a`, -80 + i * 4, -8, 0),
     history(`keep-${i}-b`, -79.5 + i * 4, -7.7, 0),

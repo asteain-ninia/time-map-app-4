@@ -106,7 +106,7 @@ function failingLoadEnv(): Readonly<Record<string, string>> {
   return { E2E_SAVE_AS_PATH: join(dir, 'a.gimoza'), E2E_OPEN_PATH: join(dir, 'missing.gimoza') };
 }
 
-/** 断りが出て、止まったまま変わらないこと（確定を 1 コマ遅らせる道具があるので少し待って読み直す）。 */
+/** 拒否の表示が出て、止まったまま変わらないこと（確定を 1 フレーム遅らせる道具があるので少し待って読み直す）。 */
 async function expectRefusedAndStays(page: Page): Promise<void> {
   await expect(page.getByTestId(STATUS)).toContainText(REFUSED);
   await page.waitForTimeout(200);
@@ -563,8 +563,8 @@ test.describe('読み込みの間の編集', () => {
 
 test.describe('OS のダイアログ', () => {
   /**
-   * 本物の代わりに、渡された引数を覚えて「やめた」を返す。**使い回しの起動へ漏らさない**ため、起動の鍵を
-   * 検査ごとに変える。
+   * 本物の代わりに、渡された引数を記録して「やめた」を返す。**使い回しの起動へ漏らさない**ため、起動の
+   * 鍵を検査ごとに変える。
    */
   async function replaceDialogs(app: ElectronApplication): Promise<void> {
     await app.evaluate(({ dialog, BrowserWindow }) => {

@@ -17,9 +17,8 @@ import {
 
 const KIND = defineCommandKind('test/history-mutation');
 
-// 実行・取り消し・やり直しで結果が全部違うコマンド。
-// やり直しは最初の実行で採番した ID を復元する（教訓 5.20）ため、
-// 実物では実行とやり直しの動きが違うことがある。
+// 実行・取り消し・やり直しで結果がすべて異なるコマンド。やり直しは最初の実行で採番した ID を
+// 復元する（教訓 5.20）ため、実際の処理では実行とやり直しの挙動が異なることがある。
 function distinctCommand(): Command<number> {
   const step = (delta: number) => (state: number) => ({
     state: state + delta,

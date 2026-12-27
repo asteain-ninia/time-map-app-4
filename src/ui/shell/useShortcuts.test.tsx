@@ -194,8 +194,9 @@ describe('useShortcuts focus guard (バグハント第10波 #1 Delete / #4 Ctrl+
   });
 
   it('道具が戻す点を持っている間は、打ちかけの無い欄でも Ctrl+Z・Ctrl+Y を大域へ通さない（B405）', () => {
-    // 点を打っている間、Ctrl+Z は道具の点を 1 つ戻す決まり。関係の無い欄に焦点があると
-    // 道具は受けないので、大域へ通すと直前に確定した別の操作が取り消されてしまう。
+    // 点を打っている間、Ctrl+Z は道具の点を 1 つ戻す仕様になっている。無関係な欄に
+    // フォーカスがあると道具は入力を受け取らないため、グローバルに伝播させると直前に確定した別の
+    // 操作が取り消されてしまう。
     const input = document.createElement('input');
     input.type = 'text';
     input.setAttribute('data-pristine', 'true');
@@ -252,7 +253,7 @@ describe('useShortcuts focus guard (バグハント第10波 #1 Delete / #4 Ctrl+
   });
 
   it('打ちかけがある欄（data-pristine="false"）では、いまも止める', () => {
-    // 打った文字の取り消しが地物の取り消しに化けるのが、この guard を作った理由
+    // 入力した文字の取り消しが地物の取り消しとして扱われてしまうのが、この guard を作った理由
     // （バグハント第 10 波 #4）である。名乗りが偽なら従来どおり止める。
     const input = document.createElement('input');
     input.type = 'text';
@@ -279,10 +280,10 @@ describe('useShortcuts focus guard (バグハント第10波 #1 Delete / #4 Ctrl+
   });
 
   it('つまみ（range）に焦点があるあいだは大域の打鍵を通さない（増分 5 の手直し A4）', () => {
-    // 設計書 §D.4 が明示していたのに実装から落ちていた（GPT #6）。つまみは矢印・
-    // Home / End を自分で使う control で、深さ・不透明度・経度シフトを触っている
-    // つもりで背後の地物が消えるのは事故である。**「文字を編集できるか」とは別の問い**
-    // なので、述語も別にしてある（`blocksGlobalShortcuts`）。
+    // 設計書 §D.4 で明記されていたのに実装から漏れていた（GPT #6）。つまみは矢印キー・Home / End
+    // を自分で使うコントロールであり、深さ・不透明度・経度シフトを操作しているつもりで背後の地物が
+    // 消えるのは事故になる。**「文字を編集できるか」とは別の問い**なので、述語も別に用意してある
+    // （`blocksGlobalShortcuts`）。
     const slider = document.createElement('input');
     slider.type = 'range';
     const { del } = mountFocused(slider);
@@ -300,8 +301,8 @@ describe('useShortcuts focus guard (バグハント第10波 #1 Delete / #4 Ctrl+
     expect(document.activeElement).not.toBe(slider);
   });
 
-  // B404: 時間軸の目盛りの行を押すと焦点が range に残り、Ctrl+Z・Delete・
-  // 年送りなどが黙って効かなかった。時間軸のつまみだけ名乗って通す。
+  // B404: 時間軸の目盛りの行を押すと焦点が range に残り、Ctrl+Z・Delete・年送りなどが通知なしで
+  // 効かなかった。時間軸のつまみだけ対象外であることを示して通す。
   it('大域の打鍵を通す名乗りのあるつまみ（時間軸）では Ctrl+Z・Delete が通る（B404）', () => {
     const slider = document.createElement('input');
     slider.type = 'range';
@@ -446,8 +447,9 @@ describe('止めている間の断り（B141）', () => {
   });
 
   it('ほかの部品が既に受けた打鍵（defaultPrevented）は断らない（一覧の F2 で改名を始めたときなど）', () => {
-    // 一覧の行は F2 を自分で受けて改名欄を開き、preventDefault だけして window まで流す。
-    // 断りの経路へ渡すと、改名欄が開いたのに「道具の作業中なので使えません」と出ていた。
+    // 一覧の行は F2 を独自に処理して改名欄を開き、preventDefault だけを呼んで window まで
+    // 伝播させる。拒否時の処理へ渡すと、改名欄が開いたのに「道具の作業中なので使えません」と
+    // 出ていた。
     const refusal = mountRefusal();
     const row = document.createElement('div');
     row.tabIndex = 0;
@@ -562,8 +564,8 @@ describe('つまみに焦点がある間の断り（B404 の残り）', () => {
   });
 
   it('板・ダイアログ・道具が止めている間は、そちらの理由を渡す（つまみの理由にしない）', () => {
-    // 表示・深さのつまみは板の中、設定のつまみはダイアログの中にある。
-    // 止めている外側の理由が次の一手（板を閉じる・確認に答える）を決める。
+    // 表示・深さのつまみは板の中、設定のつまみはダイアログの中にある。止めている外側の理由が、次の
+    // 操作（板を閉じる・確認に答える）を決める。
     const { slider, del, onSliderRefusal, onSuspendedRefusal } = mountSlider({ suspended: true });
     fireEvent.keyDown(slider, { key: 'Delete' });
     expect(del).not.toHaveBeenCalled();

@@ -533,8 +533,9 @@ export function App(): JSX.Element {
   // 座標対応. With the default menu removed (shell/main/app-menu.ts) the chords reach the
   // renderer and land on the MAP zoom, through the same U17 step math the wheel uses.
   const zoomMapRef = useRef<((direction: ZoomDirection) => void) | null>(null);
-  // 増分 8E（G-21）: 拡大 / 縮小を押す前の知らせ口と、ズームボタンの脇の文の置き場。
-  // 上下限に着いていて何も変わらない 1 押しを、理由つきで断る（脇と状態行）。
+  // 増分 8E（G-21）: 拡大 / 縮小を押す前の通知先と、ズームボタンの横に表示する文の格納場所。上限・
+  // 下限に達していて何も変わらない 1 回の操作を、理由付きで受け付けない（ボタンの横と状態行に
+  // 表示する）。
   const zoomCommandNoticeRef = useRef<
     ((direction: ZoomDirection, zoomBefore: number, range: ZoomRange) => void) | null
   >(null);
@@ -622,13 +623,13 @@ export function App(): JSX.Element {
   const statusMessageStore = statusMessageStoreRef.current;
   // E2E 専用の合成データ投入口。状態行を消してから反映するため、状態行の置き場と一緒に渡す（B223）。
   useAppE2eHarness(store, statusMessageStore);
-  // 読むだけで止めた編集の打鍵の断り。元に戻す・この年に歴史の錨を作成は
-  // それぞれの文を持つので、文を持たない Delete・F2・Shift+F がこの共通の文を使う。
-  // 止めた打鍵は何も変えていないので、直前の結果のボタンは残す。
-  // 鍵を開けたら、読むだけの断りの文は役目を終えるので残さない
-  // （結果の行は時間で消さない決まりだが、もう当てはまらない断りは別である）。
-  // ボタン付きでも同じ（付くボタンは測量の線の［戻す］だけで、鍵を開けるとその覚えも捨てられる）。
-  // 測量の線そのものの文（「横の［戻す］で戻せます」等）は見張りが差し替えるので触らない。
+  // 読み取り専用のため受け付けなかった編集キー操作のメッセージ。元に戻す・この年に歴史の錨を作成は
+  // 専用の文を持つため、文を持たない Delete・F2・Shift+F がこの共通の文を使う。無効化されたキー
+  // 操作は何も変更していないため、直前の結果のボタンは残す。ロックを解除したら、読み取り専用の
+  // メッセージは不要になるため消去する（結果の行は時間で消さない決まりだが、当てはまらなくなった
+  // メッセージは別）。ボタン付きでも同様（付くボタンは測量の線の［戻す］だけで、ロックを
+  // 解除するとその保持情報も破棄される）。測量の線そのものの文（「横の［戻す］で戻せます」等）は
+  // 監視処理が差し替えるので触らない。
   useEffect(
     () =>
       store.subscribe((state, prev) => {
@@ -766,10 +767,11 @@ export function App(): JSX.Element {
     [statusMessageStore],
   );
   /**
-   * 確定（設定の［保存］・取り消し・やり直し）を走らせ、その途中で表示年の補正の文（下書きを捨てた・
-   * 手放した。B112・B118）が出ていたら、確定の結果の文（「設定の変更を行いました」「元に戻しました: …」）
-   * のあとで言い直す。補正の文は店の出口の関門が確定の途中で出すので、何もしないと結果の文が上書きして
-   * 捨てたことが読めない（1-4 と GPT の審査）。保存・取り消し・やり直しはこの 1 本を通す。
+   * 確定処理（設定の［保存］・取り消し・やり直し）を実行し、その途中で表示年の補正メッセージ（下書きを
+   * 捨てた・手放した。B112・B118）が出ていたら、結果のメッセージ（「設定の変更を行いました」「元に
+   * 戻しました: …」）のあとで表示し直す。補正メッセージはストアの出力側のチェックが処理の途中で出すため、
+   * そのままでは結果メッセージに上書きされ、破棄したことが読めなくなる（1-4 と GPT の審査）。保存・取り
+   * 消し・やり直しはこの関数を通す。
    */
   const keepRangeClampNotice = useCallback(
     (commit: () => void): void => {
@@ -821,8 +823,8 @@ export function App(): JSX.Element {
     (targetId: FeatureId, goneText: string) => {
       const s = store.getState();
       const time = s.currentTime;
-      // 面がこの年に居るなら、居なくなったのではなく隠れて描かれなくなった（B134。隠した面は選んでいる
-      // あいだだけ描く）。理由が違うので文を分ける。
+      // 面情報がこの年に存在するなら、消えたのではなく非表示になり描かれなくなっただけである（B134。
+      // 非表示の面情報は選択中だけ描画する）。理由が異なるため文を分ける。
       const hidden = featureByIdAt(s.domain, time, targetId) !== undefined;
       const result = statusMessageStore.get();
       const deletion = deleteResultRef.current;
@@ -940,17 +942,16 @@ export function App(): JSX.Element {
     autoSaveFailure: null,
   });
 
-  // ウィンドウタイトルとアプリバーの素性表示が読む 2 つ（設計書 §H.6）。どちらも稀にしか
-  // 変わらないので、細いセレクタで購読しておけば再レンダーの負担にならない。
-  // `projectDirty` は「未保存かどうか」の唯一の真実源で、ドメインの編集と
-  // プロジェクト設定の変更の両方が立てる（保存で下りる）。これまで画面に出ていたのは
-  // 診断ダイアログの中だけだった。
+  // ウィンドウタイトルとアプリバーの情報表示が参照する 2 つの値（設計書 §H.6）。どちらも稀にしか
+  // 変わらないため、必要な値だけを切り出したセレクタで購読しておけば再レンダーの負担にならない。
+  // `projectDirty` は未保存かどうかを示す唯一のフラグで、ドメインの編集とプロジェクト設定の変更の
+  // 両方で true になり、保存で false になる。これまで画面に表示されていたのは診断ダイアログの
+  // 中だけだった。
   const projectDirty = useStore(store, (s) => s.projectDirty);
   const worldName = useStore(store, (s) => s.projectSettings.projectName);
   /**
-   * 対象の印（`markedFeatures`。増分 7 / 設計書 §D.5）。**選択とは別概念**で、2 件以上に
-   * なりうる集合である。地図の対象色・所属変更の対象・右クリックの「まとめて…」の 3 つが
-   * この 1 つを読む。
+   * 対象の印（`markedFeatures`。増分 7 / 設計書 §D.5）。**選択とは別概念**で、2 件以上になりうる
+   * 集合である。地図の対象色・所属変更の対象・右クリックの「まとめて…」の 3 つがこの値を参照する。
    */
   const markedFeatures = useStore(store, (s) => s.ledger.marked);
   /**
@@ -1624,10 +1625,10 @@ export function App(): JSX.Element {
     );
   };
 
-  // B98: ドラッグの確定が重なりで止まったら、ほかの道具と同じ板で止める（FR-29 / FR-62）。
-  // 適用の口は止まった提案に結んである（板を出した検出と適用が同じ検出を見る）。確定したら
-  // 動かした地物を選び直す（教訓 5.11。ほかの道具の onConflicts と同じ）。ドラッグには下書きが
-  // 無い（離した瞬間に一時状態は捨ててある）ので、止まっている局面の印は要らない。
+  // B98: ドラッグの確定が重なりで止まったら、ほかのツールと同じ画面で止める（FR-29 / FR-62）。
+  // 適用処理は停止中の提案に紐付けてある（画面を出した検出と適用で同じ検出結果を参照する）。
+  // 確定したら動かした地物を選択し直す（教訓 5.11。ほかのツールの onConflicts と同じ）。
+  // ドラッグには下書きが無い（離した瞬間に一時状態を破棄済み）ため、停止状態を示すフラグは不要。
   openEditConflictRef.current = (pending, binding, proposal): void => {
     const fid = proposal.snapshot.feature?.id;
     // 確定前の根。止まっている間は根が変わらない（このパネルは本物のモーダル）。文は確定の結果から
@@ -1870,9 +1871,9 @@ export function App(): JSX.Element {
   }, [store, propertyDraftStatus, calendar, statusMessageStore, recordCommand]);
 
   /**
-   * 確認が済んだ削除を実行する（3 経路の合流点）。U31 の全錨削除を **1 つの取り消し
-   * 単位**として記録し、状態行に「〈名前〉を削除しました」を出す。対象が既に居ない
-   * ときは何もしない（幽霊の取り消し単位を作らない＝教訓 5.24）。
+   * 確認が済んだ削除を実行する（3 経路の合流点）。U31 の全錨削除を **1 つの取り消し単位**として
+   * 記録し、状態行に「〈名前〉を削除しました」を表示する。対象が既に存在しないときは何もしない
+   * （実体のない取り消し単位を作らない＝教訓 5.24）。
    */
   const commitFeatureDelete = useCallback(
     (featureId: FeatureId): void => {
@@ -2007,9 +2008,9 @@ export function App(): JSX.Element {
   );
 
   /**
-   * 削除の入口（Delete キー / 編集メニュー / 右クリック）。**頂点を選んでいるときは
-   * 確認を挟む**（増分 7 の中身 7）。地物を選んでいるだけのときは、漏斗の中の
-   * `deleteFeatureAllAnchors` が影響の一覧を出すので、ここでは素通しする。
+   * 削除処理の入口（Delete キー / 編集メニュー / 右クリック）。**頂点を選んでいるときは確認を挟む**
+   * （増分 7 の中身 7）。地物を選んでいるだけのときは、漏斗の中の`deleteFeatureAllAnchors` が影響の
+   * 一覧を表示するので、ここでは確認を挟まずに渡す。
    */
   const requestDelete = useCallback(
     (selection: EditDeleteSelection): void => {
@@ -2386,8 +2387,9 @@ export function App(): JSX.Element {
       // recordCommit/reArmActiveTool. Atomically dismiss the modal on the same swap that
       // re-roots the history so no stale binding can survive the load.
       setConflictState(null);
-      // 確認のダイアログも同じ。前の書類で数えた影響と対象の id を持っているので、残すと、開いた書類の同じ id の
-      // 地物へ（「読むだけ」のままでも）確定できてしまう。ファイルを落とす操作はダイアログの上でも効く。
+      // 確認ダイアログも同様である。前のドキュメントで集計した影響と対象の id を保持しているため、残したままだと
+      // 新しく開いたドキュメントの同じ id の地物に対して（読み取り専用のままでも）確定できてしまう。ファイルの
+      // ドロップ操作はダイアログの上でも有効である。
       setPendingDelete(null);
       setPendingVertexDelete(null);
       setPendingRailAnchorDelete(null);
@@ -2622,8 +2624,8 @@ export function App(): JSX.Element {
       },
     });
     registry.register(COMMAND_ID.ToolsJump, { run: () => setJumpOpen(true) });
-    // 増分 4 の手直し B8: 一覧の改名を鍵盤・メニューから届かせる。**一覧の
-    // その場編集とまったく同じ 1 本**（`LedgerCommandStore` → 一覧の `startEdit`）を通すので、押し方が 2 通りに分かれない（教訓 5.30）。
+    // 増分 4 の手直し B8: 一覧の改名をキーボード・メニューから呼び出せるようにする。**一覧のその場編集とまったく同じ
+    // 経路**（`LedgerCommandStore` → 一覧の `startEdit`）を通すので、操作経路が 2 通りに分かれない（教訓 5.30）。
     registry.register(COMMAND_ID.ListRename, {
       run: () => {
         ledgerCommandStore.send(LEDGER_COMMAND.Rename);
@@ -2791,9 +2793,9 @@ export function App(): JSX.Element {
     ],
   );
 
-  // 追加の確定で「新規の姿」が開いたら、**プロパティタブへ寄せる**（増分 3 / 設計書
-  // §C.2 の 27）。一覧タブを見ている人には出た瞬間が見えないので、既存の 1 本
-  // （`focusPropertyTab`。利用者がタブを押すのと同じ経路）を使って寄せる。
+  // 追加の確定で「新規の姿」が開いたら、**プロパティタブへ切り替える**（増分 3 / 設計書§C.2 の
+  // 27）。一覧タブを見ている人には開いた瞬間が見えないため、既存の関数（`focusPropertyTab`。
+  // 利用者がタブを押すのと同じ経路）を使って切り替える。
   useEffect(() => {
     let wasOpen = addDraftStore.get() !== null;
     return addDraftStore.subscribe((prompt) => {

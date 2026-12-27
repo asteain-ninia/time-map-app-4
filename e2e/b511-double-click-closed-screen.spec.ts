@@ -475,7 +475,8 @@ test('B511: 連打の 2 回目が、縮んだ吹き出しの外の地図に落�
   const [x, y] = [row.x + at.x, row.y + at.y];
   expect(x, `吹き出しの行の左端が地図の外（右端 ${String(m.x + m.width)}）`).toBeLessThan(m.x + m.width);
   const log = await doubleClick(page.getByTestId('survey-format-dms'), at);
-  // 2 回目は、まだ開いている吹き出しの外を押した普通の押下として、押下から離しまで揃って地図へ届く。
+  // 2 回目は、まだ開いている吹き出しの外への通常のクリックとして、押し下げから離すまで揃って地図へ
+  // 届く。
   expect.soft(log.filter((entry) => entry.endsWith('→survey-input-layer')).map((entry) => entry.split('→')[0]), log.join('\n'))
     .toEqual(expect.arrayContaining(['pointerdown', 'mousedown', 'pointerup', 'mouseup']));
   await expect(page.getByTestId('survey-coords-button')).toHaveAttribute('aria-expanded', 'false');

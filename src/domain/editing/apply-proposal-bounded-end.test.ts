@@ -220,8 +220,9 @@ const rows: readonly Row[] = [
     site: 'applyVertexRemapToHistories（分ける: 隣の共有頂点を、前の年へ付け替えられないので分けた年に付け替える）',
     run: () => {
       const a = square('a', ['sv', 'a1', 'a2', 'a3'], 0, 0);
-      // n は sv と、同じ座標の別の頂点 sv-old を 1 つの輪で引く（壊れかけの記録）。sv を sv-old へ畳む付け替えは、前の年の
-      // 錨では同じ頂点が 2 度並ぶのでできず、分けた年に錨を挿す書き方になる（B368 の S6）。
+      // n は sv と、同じ座標の別の頂点 sv-old を 1 つの輪で参照する（壊れかけの記録）。sv を sv-old へ畳む付け
+      // 替えは、より古い年の歴史の錨では同じ頂点が 2 度並ぶためできず、分けた年に歴史の錨を挿入する書き方になる（B368
+      // の S6）。
       const n = square('n', ['n0', 'sv', 'n2', 'n3'], -10, 0);
       const twice = createLeafFeature(
         n.feature.id,

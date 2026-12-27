@@ -1,4 +1,4 @@
-// B467: 日付変更線をまたぐ穴と穴の中の飛び地を、App の輪郭の道具で追加する。［0度中心］で地図の左右の端に
+// B467: 日付変更線をまたぐ穴と穴の中の飛び地を、App の輪郭ツールで追加する。［0度中心］で地図の左右の端に
 // 分けて打っても、［180度中心］で続けて打ったときと同じ記録になる。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -47,8 +47,8 @@ async function drawRings(preset: string, lonOnMap: (lon: number) => number): Pro
   });
   await app.moveTo(1200);
   await app.click('mode-view');
-  // 既存の頂点への吸着は切る。検査台の縮尺では吸着の許容の距離が約 5.4 度あり、この面の角や穴の角の近くに配置する
-  // 点が、その頂点へ吸着する（吸着した輪は `app-ring-snap-b671.test.tsx` が見る）。
+  // 既存の頂点への吸着は切る。テスト環境の縮尺では吸着の許容距離が約 5.4 度あり、この面の角や穴の角の近くに
+  // 配置する点がその頂点へ吸着する（吸着した輪は `app-ring-snap-b671.test.tsx` で確認する）。
   act(() => app.store.getState().setSnapSettings({ vertex: false }));
   act(() => {
     fireEvent.click(screen.getByRole('button', { name: preset }));

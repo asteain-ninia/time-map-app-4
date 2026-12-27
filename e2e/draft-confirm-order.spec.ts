@@ -1,5 +1,5 @@
-// 描きかけと右サイドバーの入力が両方あるときの確認の順、保存が断られた画面の扱い、押しっぱなしの Enter を実機の打鍵で見る。
-// 細かい組み合わせは単体（src/ui/app-draft-confirm-order.test.tsx）。
+// 描きかけと右サイドバーの入力が両方あるときの確認の順、保存が拒否された画面の扱い、押しっぱなしの Enter を実機のキー
+// 操作で確認する。細かい組み合わせは単体テスト（src/ui/app-draft-confirm-order.test.tsx）で確認する。
 import { mkdirSync, writeFileSync } from 'node:fs';
 
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';

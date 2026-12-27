@@ -1,6 +1,6 @@
-// U15 受け入れ基準1: .gimoza (ZIP) round-trip — manifest + base-map が欠落・破損なく
-// 往復できる。エントリパス規約が単一の真実源であること。添付画像の領域は持たない
-// （FR-98 の改定〔2026-11-03〕で地物の資料の本文は本アプリの外が正本になった）。
+// U15 受け入れ基準1: .gimoza (ZIP) の往復 — manifest と base-map が欠落・破損なく往復できること。
+// エントリパスの規約が 1 か所に集約されていること。添付画像の領域は持たない（FR-98 の改定〔
+// 2026-11-03〕で地物の資料の本文は本アプリの外が正本になった）。
 
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
@@ -213,8 +213,8 @@ describe('読み込む ZIP の項目の名前', () => {
 // GPT-5.6 Sol レビュー #2 — 展開後「合計」サイズ上限(個別には通る複数エントリの合算 OOM 封鎖)。
 describe('readTmap total-size cap (Sol review #2)', () => {
   it('rejects when the SUMMED expanded size exceeds the total cap', () => {
-    // 本アプリは書かない余計なエントリも合計に数える（古いファイルの添付の領域など。
-    // 読み飛ばすエントリでも、展開の費用は掛かるので上限から外さない）。
+    // 本アプリが書き込まない余計なエントリも合計に数える（古いファイルの添付の領域など。読み飛ばす
+    // エントリでも展開コストがかかるので、上限から外さない）。
     const bytes = zipSync({
       [MANIFEST_ENTRY]: new TextEncoder().encode('{"v":1}'),
       [BASEMAP_ENTRY]: new Uint8Array(40),

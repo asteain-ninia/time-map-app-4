@@ -21,8 +21,8 @@ export interface PresentFeatureIds {
 }
 
 /**
- * その年の実効の上位領域の id。記録の `parentId` が `present`（その年の断面に居る地物）に居ればその id、
- * 所属が無いか、上位領域がその年に居なければ undefined（最上位）。
+ * その年の実効の上位領域の id。記録の `parentId` が `present`（その年の状態に含まれる地物）にあればその
+ * id、所属がないか、上位領域がその年になければ undefined（最上位）。
  */
 export function effectiveParentId(feature: Feature, present: PresentFeatureIds): FeatureId | undefined {
   const parentId = feature.parentId;

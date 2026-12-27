@@ -1,5 +1,6 @@
-// 国が終わった後に残った直轄領の角を、離れた面の角へ吸着してから、より古い年に分割する。後から角を共有する面を描いても、
-// 描いた面との重なりを聞かれず、分割でできた片は吸着に付いて行く。直轄領でないふつうの面と同じ形になる（B996）。
+// 国が終わった後に残った直轄領の角を、離れた面の角へ吸着してから、より古い年に分割する。後から角を共有する面を
+// 描いても、描いた面との重なりを確認されず、分割でできた片は吸着先に追従する。直轄領でないふつうの面と同じ形になる
+// （B996）。
 
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -88,7 +89,8 @@ async function cut(app: AppBench, year: number): Promise<void> {
   await waitFor(() => { expect(app.has('knife-confirm-inheritor')).toBe(true); });
   await app.click('knife-confirm-inheritor');
   await saveAs(app, '片');
-  // 1800 年からの D の記録は分割する前の形なので、片との重なりを聞く（ふつうの面でも同じ）。片を残す。
+  // 1800 年からの D の記録は分割する前の形なので、片との重なりを確認する（ふつうの面でも同じ）。片を
+  // 残す。
   expect(app.has('conflict-dialog')).toBe(true);
   const choice = [...document.querySelectorAll<HTMLInputElement>('[data-testid="conflict-dialog"] input[data-testid^="policy-"]')]
     .find((input) => input.closest('label')?.textContent?.includes('片'))!;

@@ -150,8 +150,8 @@ describe('HB4-2: 頂点滑りは「ドラッグ頂点に接続して連動する
   it('CORE(赤): 共有頂点を隣接地物側へドラッグしても、連動する辺で滑ってはならない', () => {
     const root = sharedEdgeProject();
     const session = sharedVertexDrag();
-    // (10,10) → (13,7): B の「現在コミット済み」四角の内部だが、B の該当頂点は
-    // 共有頂点なので B も一緒に変形する。よって衝突ではなく素通りが正。
+    // (10,10) → (13,7): B の「現在コミット済み」の四角形の内部だが、B の該当頂点は共有頂点なので B
+    // も一緒に変形する。そのため衝突ではなく、そのまま通過できるのが正しい。
     const { slid } = slideOneFrame(root, session, { lon: 13, lat: 7 });
 
     expect(slid.position).toEqual({ lon: 13, lat: 7 });
@@ -177,9 +177,9 @@ describe('HB4-2: 頂点滑りは「ドラッグ頂点に接続して連動する
     const session = sharedVertexDrag();
     const { neighbours } = slideOneFrame(root, session, { lon: 13, lat: 7 });
 
-    // leaf-b は共有頂点 sv-top を引用しており、ドラッグに連動して変形する。
-    // 修正の形は問わない(候補から落とす / preview 位置で組み直す のどちらでも可)が、
-    // 「sv-top が (10,10) のまま」の古い輪郭が障害物として残っていてはならない。
+    // leaf-b は共有頂点 sv-top を参照しており、ドラッグに連動して変形する。修正方法は問わない
+    // （候補から外す、または preview 位置で組み直す、のどちらでもよい）が、「sv-top が (10,10)
+    // のまま」の古い輪郭が障害物として残っていてはならない。
     const stale = neighbours.candidates.filter((c) =>
       c.polygon.some((ring) =>
         ring.some((p) => Math.abs(p.lon - 10) < 1e-9 && Math.abs(p.lat - 10) < 1e-9),
@@ -191,11 +191,11 @@ describe('HB4-2: 頂点滑りは「ドラッグ頂点に接続して連動する
   it('連動地物を丸ごと無害化してはならない — 動かない側の辺は依然として壁', () => {
     const root = sharedEdgeProject();
     const session = sharedVertexDrag();
-    // sv-top を B の向こう側 (25,5) まで引く。B は連動して変形するが、B の右辺
-    // b-br(20,0)→b-tr(20,10) は共有頂点を含まないので動かない = 本物の壁のまま。
-    // 連動地物を **edges からも** 丸ごと落とす実装だとここを素通りしてしまう(FR-28 の穴)。
-    // (fix-forward 後は candidate ポリゴンこそ提供しないが、動かない辺は edges に残る:
-    //  内外判定を捨てても壁は残る、が本テストが固定する契約。)
+    // sv-top を B の向こう側 (25,5) までドラッグする。B は連動して変形するが、B の右辺 b-br(20,0)→
+    // b-tr(20,10) は共有頂点を含まないため動かず、実際の壁として残る。連動する地物を **edges からも
+    // ** 丸ごと除外する実装では、ここを通過してしまう（FR-28 の不具合）。fix-forward 後は candidate
+    // ポリゴンを提供しないが、動かない辺は edges に残る。内外判定を外しても壁は残る、という
+    // 仕様をこのテストで保証する。
     const { slid } = slideOneFrame(root, session, { lon: 25, lat: 5 });
 
     expect(slid.collided).toBe(true);
@@ -205,8 +205,8 @@ describe('HB4-2: 頂点滑りは「ドラッグ頂点に接続して連動する
 });
 
 /**
- * A と B が同じ座標に **別 id の** 頂点を持つ(共有していない)プロジェクト。
- * B は A のドラッグに連動しないので、静止した障害物のまま = 従来どおり滑る。
+ * A と B が同じ座標に **別 id の** 頂点を持つ（共有していない）プロジェクト。B は A のドラッグに
+ * 連動しないため静止した障害物のままとなり、従来どおり辺に沿って滑る。
  */
 function coincidentButUnsharedProject(): DomainProject {
   const aBl = createVertex(asVertexId('a-bl'), createCoordinate(0, 0));
@@ -425,9 +425,9 @@ describe('HB4-2 fix-forward (敵対レビュー #1/#2/#3): 連動地物は内外
     }
   });
 
-  // 「連動するから候補を出さない」の粒度は **地物** ではなく **ポリゴン片(piece)**。
-  // 多角形地物の一片だけが共有頂点を持つとき、共有していない片は静止した障害物のままで
-  // なければならない(地物単位で落とすと FR-28 の穴になる)。
+  // 「連動するから候補を出さない」という判定の単位は **地物** ではなく **ポリゴン片（piece）**
+  // とする。多角形地物の一部の片だけが共有頂点を持つとき、共有していない片は静止した
+  // 障害物のままでなければならない（地物単位で除外すると FR-28 の不具合になる）。
   it('多角形の近傍は片単位で判定する — 共有していない片は内外判定候補として残る', () => {
     const root = multiPieceNeighbourProject();
     const session = sharedVertexDrag();

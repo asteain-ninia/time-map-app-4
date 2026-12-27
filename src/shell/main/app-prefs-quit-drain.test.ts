@@ -1,5 +1,5 @@
-// Electron の終了イベントと IPC を代替し、合成ルート index.ts と本物の直列/原子的書き込みを通す。
-// OS終了で消える時点のディスク（rename完了済みの値）を採取する。
+// Electron の終了イベントと IPC を代替し、合成ルート index.ts と実際の直列・原子的な書き込みを
+// 通す。OS の終了でプロセスが消える時点のディスク上の値（rename 完了済み）を取得する。
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -199,7 +199,8 @@ it('設定の書き込みが終わらなくても2秒で終了する。再要求
   expect(h.exited).toHaveLength(1);
   expect(JSON.parse(h.exited[0]!).showFirstRunGuide).toBe(true);
   expect(h.quitCalls).toBe(3);
-  // テストの偽物では実際にプロセスを終了しないので、遅い書き込みが返っても再退出しないことを確認。
+  // テスト用の代替実装では実際にプロセスを終了しないため、遅い書き込みが完了しても再度終了処理が
+  // 走らないことを確認する。
   h.renames.shift()!();
   await writing;
   await vi.advanceTimersByTimeAsync(10_000);

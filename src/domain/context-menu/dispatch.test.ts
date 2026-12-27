@@ -191,9 +191,9 @@ describe('dispatchMenuItem — 受け入れ基準 7/13: 無効項目は発火し
 });
 
 describe('dispatchMenuItem — 受け入れ基準 6/8: 単一所有 VertexOnly の地物項目は発火する', () => {
-  // 出す=発火できる (教訓 5.6): composer が single-owner VertexOnly で削除/分割等を
-  // enabled で出したら、純粋ディスパッチでもその地物へ発火する。owner kind は
-  // target に解決済みなので NoFeatureTarget でブロックされない。
+  // 表示する＝実行できる (教訓 5.6): composer が single-owner VertexOnly で削除/分割等を enabled で
+  // 表示したら、純粋ディスパッチでもその地物に対して実行される。owner kind は target に
+  // 解決済みなので NoFeatureTarget でブロックされない。
   function singleOwnerVertexModel(kind = FEATURE_KIND.Leaf): ContextMenuModel {
     const target: MenuTarget = {
       kind: MENU_TARGET_KIND.VertexOnly,
@@ -256,8 +256,8 @@ describe('dispatchMenuItem — 受け入れ基準 8: 多所有/所有者不明�
       kind: 'menu',
       target,
       position: POS,
-      // multi/unknown の本物のメニューは Unshare のみ。Delete を強制注入して
-      // 「万一出ても発火しない」純粋層の防御を固定する (古いモデルのドリフト防止)。
+      // multi/unknown の本来のメニューは Unshare のみ。Delete を強制注入して「万一出ても
+      // 発火しない」純粋層の防御をテストで固定する (古いモデルのドリフト防止)。
       items: [enabledItem(MENU_ITEM_KIND.Delete), enabledItem(MENU_ITEM_KIND.Unshare)],
     };
     const del = dispatchMenuItem(MENU_ITEM_KIND.Delete, model);
@@ -400,8 +400,8 @@ describe('dispatchMenuItem — 共有解除は選択全体でなく共有部分�
   });
 });
 
-// FR-57 / 設計書 §D.3 — 「この年に歴史の錨を作成」の行き先。プロパティ編集と同じ対象解決
-// (対象地物 1 件) を使い、専用の流れ (CreateAnchorHere) へだけ流す。
+// FR-57 / 設計書 §D.3 — 「この年に歴史の錨を作成」の処理先。プロパティ編集と同じ対象解決 (
+// 対象地物 1 件) を使い、専用の処理 (CreateAnchorHere) へだけ渡す。
 describe('dispatchMenuItem — FR-57 この年に歴史の錨を作成 (CreateAnchorHere)', () => {
   it('この年に歴史の錨を作成 → CreateAnchorHere 意図 (対象 feature id)', () => {
     const model = leafModel({ items: [enabledItem(MENU_ITEM_KIND.CreateAnchorHere)] });

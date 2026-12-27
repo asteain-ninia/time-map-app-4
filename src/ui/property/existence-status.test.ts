@@ -74,8 +74,8 @@ describe('existenceStatusAt', () => {
   });
 });
 
-// 問 2 の段 Q2-2: 連合 U ＞ 国 N ＞ 州 A（1000 年〜）。国 N だけを 1500 年で終わらせた記録（確定は連合 U の歴史の錨を
-// 切らない。地図・一覧と同じく「U は 1500 年から存在しない」と読む）。
+// 問 2 の段 Q2-2: 連合 U ＞ 国 N ＞ 州 A（1000 年〜）。国 N だけを 1500 年で終わらせた記録。確定しても連合 U の
+// 歴史の錨は区切らず、地図・一覧と同じく「U は 1500 年から存在しない」と扱う。
 describe('歴史の錨はあるのに存在しない年は、理由を付けて答える（問 2 の段 Q2-2）', () => {
   const a = leafTile('A', 0, 0, 10, 10, 'N');
   const chain = (nEnd: number | null): readonly FeatureHistory[] => [
@@ -240,8 +240,9 @@ describe('「続く」の行 — 穴のある存在期間（B3）', () => {
   });
 });
 
-// バグ狩り 2026-11-08 の 4 回目 1-3: 錨を消す前の板は「1 つ前の記録の姿が続く」と必ず言っていたが、
-// 最初の錨を消すと次の錨の年まで存在しなくなる。消した後の系列（本物の deleteAnchor）から言い分ける。
+// バグ狩り 2026-11-08 の 4 回目 1-3: 錨を消す前の画面では必ず「1 つ前の記録の姿が続く」と
+// 表示していたが、最初の錨を消すと次の錨の年まで存在しなくなる。削除後の系列（実際の deleteAnchor）
+// から表示を切り替える。
 describe('anchorDeleteOutcomeAcross（錨を消した後、消した錨の年にこの地物がどうなるか）', () => {
   const outcome = (entries: ReturnType<typeof entry>[], deleteIndex: number) => {
     const before: AnchorSeries = { entries };
@@ -315,8 +316,9 @@ describe('anchorDeleteOutcomeAcross（錨を消した後、消した錨の年に
   });
 });
 
-// 削除の前後の存在する年を比べて言い分ける（問 2 の段 Q2-2）。消した後の状態だけで言うと、歴史の錨の並びを理由にした
-// 文が、事実と違うことを言う。画面と同じ順（確定の空打ち）で組んだ 4 つの形は `src/ui/screen-existence-readers.test.tsx`。
+// 削除の前後の存在する年を比べて表示文を使い分ける（問 2 の段 Q2-2）。削除後の状態だけで判定すると、歴史の錨の並びを
+// 理由にした文が、事実と異なる内容になる。画面と同じ順（確定の空打ち）で組んだ 4 つの形は
+// `src/ui/screen-existence-readers.test.tsx`。
 describe('anchorDeleteOutcomeAcross は、削除の前後の存在する年を比べる', () => {
   const year = timePointYear;
   const at = (id: string, start: number, features: Parameters<typeof anchorOf>[1], vertices: Parameters<typeof anchorOf>[2], end: number | null = null) => ({
@@ -345,8 +347,9 @@ describe('anchorDeleteOutcomeAcross は、削除の前後の存在する年を�
   };
 
   it('消した年に存在していて、1 つ前の記録の姿では存在しなくなるなら、歴史の錨の途切れではなく、その理由を言う', () => {
-    // 直轄領 D は、0 年の記録では B（0〜300 年だけ集約地物で、300 年から 1 枚の面）の下、400 年の記録では B2（400 年から
-    // 集約地物）の下。400 年の錨を消すと、0 年の記録（B の下）が 400 年を覆うが、B は 1 枚の面なので D は存在しない。
+    // 直轄領 D は、0 年の記録では B（0〜300 年だけ集約地物で、300 年からは 1 枚の面）の下にあり、400 年の記録では B2
+    // （400 年から集約地物）の下にある。400 年の錨を消すと、0 年の記録（B の下）が 400 年にも適用されるが、B は 1
+    // 枚の面なので D は存在しない。
     const viaB = directDomain('B');
     const viaB2 = directDomain('B2');
     const c = leafTile('C', 20, 0, 10, 10, 'B');

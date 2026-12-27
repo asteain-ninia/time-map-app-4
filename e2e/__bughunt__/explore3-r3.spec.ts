@@ -168,10 +168,10 @@ test.describe('BUGHUNT R3-3 — deep-nest reparent-confirm / multi-hole exclave 
       // half=230 only cleared the map-anchored bottom-centre controls strip by ~2px
       // (razor-thin); half=150 keeps the FULL depth-6 chain with real clearance.
       const DEPTH = 6;
-      // UI 再設計 増分 1: シェルに行が増えて地図セルが縦に縮んだ（オプションバー 40px ＋
-      // 状態行 22→28px ＋ アプリバーの折り返し）。**要求した大きさをそのまま使わず、
-      // その箱で成り立つ最大値まで落とす** — こうしておけば、以後シェルの高さが動くたびに
-      // ここの数値を当て直さなくて済む（下限を割ったら fitHalf が落ちる）。
+      // UI 再設計 増分 1: シェルに行が増えて地図セルが縦に縮んだ（オプションバー 40px ＋状態行 22→
+      // 28px ＋ アプリバーの折り返し）。**要求した大きさをそのまま使わず、その領域に収まる
+      // 最大値まで縮小する**。こうしておけば、以後シェルの高さが変わるたびにここの数値を修正せずに
+      // 済む（下限を割ったら fitHalf が失敗する）。
       const nestHalf = fitHalf(b, 150, {
         avoidTopChrome: false,
         min: 100,
@@ -337,9 +337,9 @@ test.describe('BUGHUNT R3-3 — deep-nest reparent-confirm / multi-hole exclave 
       // Two inner faces nested INSIDE the big parent (left & right "holes"/飛び地).
       let innerCommitted = 0;
       const innerIds: string[] = [];
-      // UI 再設計 増分 1: 親 (exHalf) が箱に合わせて小さくなったぶん、**内側の 2 面も
-      // 同じ比で縮める**。固定の ±70 / half=42 のままだと親 (今は half=93) からはみ出し、
-      // 「親の内側の 2 つの穴」という位相そのものが壊れる。
+      // UI 再設計 増分 1: 親 (exHalf) が領域に合わせて小さくなったぶん、**内側の 2 面も同じ比で
+      // 縮める**。固定の ±70 / half=42 のままだと親 (今は half=93) からはみ出し、「親の内側の 2
+      // つの穴」という位置関係そのものが壊れる。
       const innerScale = exHalf / 130; // 130 = この場面を設計したときの親の half
       const innerHalf = Math.round(42 * innerScale);
       const innerOff = Math.round(70 * innerScale);

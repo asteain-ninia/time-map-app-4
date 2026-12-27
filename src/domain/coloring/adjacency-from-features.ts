@@ -66,9 +66,8 @@ export function buildAdjacencyFromLeaves(
 
   const edges: AdjacencyEdge[] = [];
   for (const refs of reverseIndex.values()) {
-    // この頂点を引用している重複のない末端地物 ID の一覧。
-    // 1 つの末端地物が複数リングから引用する場合があるため、自己辺や余計な辺ができないよう重複を
-    // 除く。
+    // この頂点を参照している末端地物 ID の一覧（重複なし）。1 つの末端地物が複数のリングから
+    // 参照する場合があるため、自己辺や余計な辺ができないよう重複を除く。
     const owners: FeatureId[] = [];
     const seen = new Set<FeatureId>();
     for (const ref of refs) {

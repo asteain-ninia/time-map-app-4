@@ -1,6 +1,6 @@
-// 日付変更線をまたぐ形を、［0度中心］で地図の左右の端に分けて打っても、［180度中心］で続けて打ったときと、下見も
-// 確定した結果も同じになること。隣り合う 2 点は、いつも短いほうでつなぐ。面・線の追加、輪郭の道具の飛び地と穴、
-// 穴あけ、分割の開いた線と閉じた線を、App の画面の配線で通す。
+// 日付変更線をまたぐ形を、［0度中心］で地図の左右の端に分けて打っても、［180度中心］で続けて打ったときと、
+// プレビューも確定結果も同じになることを確認する。隣り合う 2 点は、常に短いほうでつなぐ。面・線の追加、輪郭
+// ツールの飛び地と穴、穴あけ、分割の開いた線と閉じた線を、App の画面操作を通して確認する。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
@@ -177,8 +177,10 @@ function installTestFrames(): () => void {
   };
 }
 
-/** ポインタの更新と、それに続く地図の描き直しを別々の描画フレームで通す。
- * 60ms の経過を待つのではなく、検査台の描画フレームを待つ。 */
+/**
+ * ポインタの更新と、それに続く地図の描き直しを別々の描画フレームで実行する。60ms の経過を
+ * 待つのではなく、テスト環境の描画フレームを待つ。
+ */
 async function waitForPaint(): Promise<void> {
   for (let i = 0; i < 2; i += 1) {
     await act(async () => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));

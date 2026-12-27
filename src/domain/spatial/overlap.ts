@@ -457,9 +457,9 @@ export function* detectTerminalOverlapSteps(
       // 軽量な除外判定。検索は境界を含むため、外接矩形が実際に交差するか確認する。
       if (!bboxesIntersect(a.bbox, b.bbox)) continue;
       const overlapBox = bboxOverlapRect(a.bbox, b.bbox);
-      // B227: 共通部分を囲む外接矩形が線か点であれば、共通部分に正の面積は無い。
-      // 座標の格子によるしきい値は設けず、幅と高さがともに正であれば、どんなに細くても従来どおり
-      // U06 に判断を任せる。
+      // B227: 共通部分を囲む外接矩形が線か点であれば、共通部分に正の面積はない。座標の
+      // 格子によるしきい値は設けず、幅と高さがともに正であれば、どんなに細くても従来どおり U06 で
+      // 判定する。
       if (overlapBox.minX >= overlapBox.maxX || overlapBox.minY >= overlapBox.maxY) continue;
       candidatePairs.push({ a, b, overlapBox });
     }
@@ -498,9 +498,9 @@ export function* detectTerminalOverlapSteps(
     }
     if (piece === undefined) continue; // 境界での接触または離れている状態なので重なりではない。
 
-    // この配置候補の断片を、組の累積中の重なり領域に追加する。
-    // B の各配置候補（元の位置と複製）がそれぞれの形状を寄与するため、どれ 1 つも落とさない
-    // （受け入れ基準 3 に基づく重なり領域全体の保持）。
+    // この配置候補の断片を、組の累積中の重なり領域に追加する。B の各配置候補（元の位置と複製）
+    // がそれぞれ重なり領域に寄与するため、どれも除外しない（受け入れ基準 3 に基づく重なり領域全体の
+    // 保持）。
     const key = pairKey(a.id, b.id);
     const prior = accumulated.get(key);
     accumulated.set(

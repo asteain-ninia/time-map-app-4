@@ -253,8 +253,8 @@ describe('RingEditToolController — 対象欄は道具が押し込む (増分 5
 
   it('一覧で地物を選んでから構えても、押していない対象の名前は出ない（バグ狩り #6）', () => {
     const h = mountRing();
-    // 「編集モードで一覧の行を押してから、輪郭の道具を構える」の再現。`setMode` を
-    // 挟まないのは、同じモードへの `setMode` が選択を捨てる契約だからである（store.ts）。
+    // 「編集モードで一覧の行を押してから、輪郭の道具を構える」操作の再現。`setMode` を
+    // 挟まないのは、同じモードへの `setMode` が選択を解除する仕様だからである（store.ts）。
     act(() => h.store.getState().setActiveFeature(TARGET_ID));
     act(() => h.store.getState().setActiveTool(TOOL_ID.EditRing));
     // 選択は残る（増分 5c の裁定）が、**道具の対象ではない**ので対象欄は空である。

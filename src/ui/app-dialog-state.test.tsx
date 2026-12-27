@@ -1,5 +1,6 @@
-// 道具の途中・ダイアログの途中で、ほかの操作（年の移動・別のファイルを落とす・右の欄の編集）が割り込んだときの
-// 画面の状態。App の配線そのもの（どのダイアログを誰が閉じるか・どの道具を構え直すか）を見るので、App を丸ごと描く。
+// 道具の途中・ダイアログの途中で、ほかの操作（年の移動・別のファイルをドロップする操作・右の欄の編集）が割り
+// 込んだときの画面の状態。App の配線そのもの（どのダイアログをどの処理が閉じるか・どの道具を構え直すか）を
+// 確認するので、App を丸ごと描画する。
 
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -109,7 +110,7 @@ function quietWorld(): DomainProject {
 
 /**
  * ビーは 1200 年に終わり、シーが 1300 年からその跡へ広がる。ビーの土地が 1300 年まで続くと重なる。
- * `bEnds` が偽なら、ビーは終わらず、1300 年から初めから重なっている。
+ * `bEnds` が偽なら、ビーは終わらず、1300 年の時点で初めから重なっている。
  */
 function laterOverlapWorld(bEnds = true): DomainProject {
   const a = leafTile('a', 0, 0, 10, 10);
@@ -246,8 +247,9 @@ async function resolveConflict(app: AppBench): Promise<void> {
   await waitFor(() => expect(app.has('conflict-dialog'), app.text('conflict-dialog')).toBe(false));
 }
 
-// ［穴・飛び地］で配置する点（このファイルの (45,34)・(46,36)・(44,36) など）は、面 g の角から離して置く。検査台の
-// 縮尺では吸着の許容の距離が約 5.4 度あり、角に近い点は角の頂点へ吸着して、同じ頂点への 2 点目が断られる（B671）。
+// ［穴・飛び地］で配置する点（このファイルの (45,34)・(46,36)・(44,36) など）は、面 g の角から離して置く。テスト
+// 環境の縮尺では吸着の許容距離が約 5.4 度あり、角に近い点は角の頂点へ吸着して、同じ頂点への 2 点目が断られる
+// （B671）。
 it.each([
   ['tool-edit.ring', 'ring-edit', 'ring-edit-vertex-count', [[45, 34], [46, 36], [44, 36]]],
   ['tool-edit.knife', 'knife', 'knife-point-count', [[44, 41], [44, 29]]],
@@ -363,8 +365,9 @@ it('B414: 道具の描きかけだけなら先の確認だけで鍵を閉じる'
 
 
 describe('右サイドバーの入力を捨てる前の確認は画面全体を覆う', () => {
-  // 覆い越しの押下が届かないことは jsdom では測れない（E2E の走査が見る）。ここでは、確認が
-  // 鍵盤を持ち、背後の打鍵が記録にも選択にも届かないことと、Esc・焦点の決まりを見る。
+  // オーバーレイ越しのクリックが届かないことは jsdom では測れない（E2E テストで確認する）。
+  // ここでは、確認ダイアログがキーボード操作を受け付け、背後のキー入力が記録にも選択にも
+  // 届かないことと、Esc・フォーカスの挙動を確認する。
   it('出ている間は鍵盤の持ち主が確認で、背後の打鍵は届かず、Esc で元の場所へ戻る', async () => {
     const app = await mount(quietWorld());
     await startEditing(app, 1150, 'g');
@@ -742,8 +745,8 @@ describe('B483: 相手の同じ輪の角へ共有角を引く', () => {
     expect(checkConsistency(before, CAL).inconsistencies).toEqual([]);
     await app.drag([0, 12], [4, 12]);
     const after = app.store.getState().domain;
-    // 候補の段で吸着を外す通常の経路は旧版でもこの形を断っていた。
-    // 引かずに終わる空振りでなく、隣の輪に長さ0の辺が生じるための断りである。
+    // 候補の段で吸着を外す通常の経路は旧版でもこの形を断っていた。引かずに終わる空振りでなく、隣の
+    // 輪に長さ0の辺が生じるため断っている。
     expect(after).toBe(before);
     expect(app.text('statusbar-result')).toContain(RING_BREAK_PHRASE_TEXT.zeroLengthEdge);
     expect(app.text('statusbar-result')).toContain('leaf-b');
@@ -2012,8 +2015,8 @@ describe('B374: 終了で実効の存続期間をすべて消さない', () => {
     const changed=app.store.getState().domain;
     expect(changed).not.toBe(before);
     expect(featureByIdAt(changed,timePointYear(1100),fid('p'))).toBeUndefined();
-    // B191 段階4: 終了は所属を外す錨を書かないので、t の記録は p を指したまま残る。
-    // 1100 年は p が居ないので、実効の所属は最上位（undefined）と読む。
+    // B191 段階4: 終了は所属を外す錨を書かないので、t の記録は p を指したまま残る。1100 年は p が
+    // 存在しないので、実効の所属は最上位（undefined）として扱う。
     const tAt1100=featureByIdAt(changed,timePointYear(1100),fid('t'))!;
     expect(effectiveParentId(tAt1100,new Set(featuresAt(changed,timePointYear(1100)).map((f)=>f.id)))).toBeUndefined();
     expect(Boolean(featureByIdAt(changed,timePointYear(1050),fid('p')))).toBe(mode==='earlier');
@@ -2254,7 +2257,8 @@ describe('描きかけのまま、別の地物を右クリックして道具を�
     expect(app.text('app-active-tool')).toBe('add.area');
     expect(app.store.getState().activeFeature).toBe(fid('a'));
     expect(app.has('add-draft-discard-confirm')).toBe(false);
-    // 描きかけは 3 点のまま残っていて、道具を持ち替えようとするとまた聞く。選択は押していない地物へ動かない。
+    // 描きかけは 3 点のまま残っていて、道具を持ち替えようとするとまた確認が出る。選択は押していない地物へ
+    // 動かない。
     await app.click('tool-edit.knife');
     expect(app.text('add-draft-discard-confirm')).toContain('3');
     await app.click('add-draft-discard-yes');
@@ -3022,8 +3026,9 @@ it('B430: 道具に捨てると答えた描きかけは右の欄の確認が終�
   expect(app.text('knife-point-count')).toBe('0');
 });
 
-// 影響の確認の板は全画面の覆いで地図への入力を止めるので、画面からはこの描き足しに届かない。
-// 単体は fireEvent で覆いを越えている。見直しは画面から届かない形への守りとして固定する。
+// 影響確認の画面は全画面オーバーレイで地図への入力を止めるため、通常の画面操作からはこの描き足しに
+// 到達できない。単体テストでは fireEvent でオーバーレイを越えて呼び出している。この見直しは、
+// 画面から到達できないケースへの備えとして固定する。
 it('B430の残り: 影響の確認の間に描き足した分も、承認後の道具の確認で聞く', async () => {
   const e = leafTile('e', 0, 30, 10, 10, 'p');
   const world: DomainProject = {
@@ -3044,8 +3049,8 @@ it('B430の残り: 影響の確認の間に描き足した分も、承認後の�
   }
   await draftName(app);
   const { domain: before, currentTime: at } = app.store.getState();
-  // B385 で影響が先になったので、板の間に描き足した分は承認後の道具の確認で
-  // 聞かれる（聞かずに消えない、という性質は保つ）。
+  // B385 で影響が先になったので、板の間に描き足した分は承認後の道具の確認で確認される（確認せずに
+  // 消えない、という性質は保つ）。
   await app.click('end-here');
   expect(app.has('end-here-impact')).toBe(true);
   await app.tap('knife-input-layer', 7, 32);
@@ -3067,8 +3072,8 @@ it('B430の残り: 影響の確認の間に描き足した分も、承認後の�
   expect(app.text('knife-point-count')).toBe('0');
 });
 
-// B385 所有者の決まり（2026-12-20）: 終わらせる影響の確認を先に出し、決めてから
-// 道具・右の欄の捨てる確認を聞く。影響でやめれば何も消えない。
+// B385 所有者の決まり（2026-12-20）: 終わらせる影響の確認を先に出し、決めてから道具・右の欄の破棄の
+// 確認を出す。影響の確認でやめれば何も消えない。
 it('B385: 影響の確認が道具・右の欄より先で、取り消せば全部残る', async () => {
   const e = leafTile('e', 0, 30, 10, 10, 'p');
   const world: DomainProject = {
@@ -3120,10 +3125,10 @@ it('B385: 影響の確認が道具・右の欄より先で、取り消せば全�
   expect(featureByIdAt(app.store.getState().domain, at, fid('e'))).toBeUndefined();
 });
 
-// 範囲5止める1: 影響を数えたあと確認を待つ間に記録が変わったら、数えた影響と
-// 食い違う確定をせず、B400文で断る。記録の差し替え（ファイルを開く等）は確認自体を
-// 閉じる配線（App.tsx の外部差し替え監視）があるので、ここでは確認の間に届く
-// 取り消しで記録を変える（先に錨を1つ作っておき、確認中に編集メニューの「元に戻す」で戻す）。
+// 範囲5止める1: 影響を数えたあと確認を待つ間に記録が変わったら、数えた影響と食い違う確定をせず、
+// B400 の文言で断る。記録の差し替え（ファイルを開く等）では確認自体を閉じる仕組み（App.tsx の
+// 外部差し替え監視）があるため、ここでは確認中に実行できる取り消しで記録を変える（先に錨を 1 つ
+// 作っておき、確認中に編集メニューの「元に戻す」で戻す）。
 function pBundlesOnlyEWorld(): DomainProject {
   const e = leafTile('e', 0, 30, 10, 10, 'p');
   return {
@@ -3830,7 +3835,7 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
   });
 
   // 確認は画面を覆うので、待つ間に利用者が選択を変えることは無い。裏で読み込みが終わる形と、
-  // 押したままの時間軸のつまみで年が動く形だけを見る。
+  // 押したままの時間軸のつまみで年が動く形だけを確認する。
   it.each(['time', 'reload'] as const)('確認が古くなったら錨を作らない: %s', async (change) => {
     const app = await mount(quietWorld());
     await startEditing(app, 1150, 'g');
@@ -4011,7 +4016,7 @@ describe('B58: 読み込みの構造修復だけで解けた重複の行を当�
         expect(orphanDefault).toBeChecked();
       }
       // 写しが2本目の歴史にある形（duplicate-owner）では、年ごとの検査は先の系列だけを
-      // 見るので重複の行は出ない（B361）。重複そのものの行で2本目が落ちる。
+      // 対象にするため、重複の行は出ない（B361）。重複そのものの行で2本目が落ちる。
       const duplicate = screen.queryAllByTestId(new RegExp(`^repair-option-\\d+-${REPAIR_OPTION.DetachToTopLevel}$`));
       if (source === 'duplicate-owner') {
         expect(duplicate).toHaveLength(0);
@@ -4080,8 +4085,8 @@ describe('B58: 解けた時点の除外を後の重複へ当てない', () => {
     await app.flush();
     await app.click('repair-apply');
 
-    // 後の行の既定の「最上位」は、同じ錨の重複自体を直さないので再び聞く。
-    // 前の行の「除外」が誤って走ると州が全期間から無くなり、そのまま開いてしまう。
+    // 後の行の既定の「最上位」は、同じ錨の重複自体を直さないため再び確認を表示する。前の行の
+    // 「除外」が誤って走ると州が全期間から無くなり、そのまま開いてしまう。
     expect(app.has('repair-unresolved')).toBe(true);
     expect(app.store.getState().domain).toBe(old);
     expect(screen.getByTestId('repair-list')).toHaveTextContent(precision === 'year' ? '200年' : '100年1月9日');
@@ -4219,7 +4224,8 @@ describe('B381: 所属変更で最後の州が去った国を開き直す', () =
       parentId: fid('p'),
       directDomain: true,
     });
-    // 国が始まる前の年の直轄領の記録は存在しない。国が終わった後の年の記録は、最上位の地物として居る。
+    // 国が始まる前の年の直轄領の記録は存在しない。国が終わった後の年の記録は、最上位の地物として
+    // 存在する。
     const domainShown = support === 'later-domain';
     // 国の記録を残すのは、消すと存在しなかった直轄領が現れるときだけ。終わった後の年の記録だけが指す国は、消しても地図が変わらないので消す。
     const keepsShell = support === 'earlier-domain';
@@ -4671,8 +4677,8 @@ describe('B407: 読むだけで消した測量の線', () => {
     await undo();
     expect(result()).toContain(STATUS_STRINGS.historyViewOnly);
 
-    // やり直せる物があり、測量の線の［戻す］も見えている間の Ctrl+Y は、
-    // やり直しと線の復旧を分けて言う（［戻す］と取り違えない）。
+    // やり直せる操作があり、測量の線の［戻す］も表示されているときの Ctrl+Y は、やり直しと線の
+    // 復旧を区別して扱う（［戻す］と取り違えない）。
     await lock();
     await undo();
     expect(serialize(app.store.getState().domain)).toEqual(serialize(before));

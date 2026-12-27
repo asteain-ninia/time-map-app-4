@@ -30,9 +30,9 @@ import { leavesAt, shortRingFinish } from './shared-edge-insert';
 import { almostSameSpot, breaksCollinearRewrite, insertSeamsIntoSnapshot, runsAlongEdge, squaredDistance } from './shape-neutral-vertex';
 
 /**
- * `candidates` のうち、確定で面情報に新しく置かれた頂点: `at` の年に `after` の面情報が引き、同じ面情報が `before` では
- * その位置に頂点を持たなかったもの（同じ位置で番号だけが替わった角は、置いた頂点に数えない）。面情報 `only` を渡せば、
- * その面情報だけを見る。
+ * `candidates` のうち、確定によって面情報に新しく配置された頂点: `at` の年に `after` の面情報が参照しており、同じ
+ * 面情報が `before` ではその位置に頂点を持たなかったもの（同じ位置で番号だけが替わった角は、配置した頂点に
+ * 数えない）。面情報 `only` を渡すと、その面情報だけを対象にする。
  */
 export function newlyPlacedVertices(
   before: readonly FeatureHistory[],
@@ -283,7 +283,10 @@ export function insertTogether(
 
 const isArea = (feature: Feature): boolean => feature.kind === FEATURE_KIND.Leaf;
 
-/** `at` より前から続く歴史の錨を、形を変えずに `at` で分けた履歴。`at` に歴史の錨があるか、地物が居なければ同じ履歴。 */
+/**
+ * `at` より前から続く歴史の錨を、形を変えずに `at` で分割した履歴。`at` にすでに歴史の錨があるか、地物が
+ * 存在しなければ同じ履歴を返す。
+ */
 export function splitAt(history: FeatureHistory, at: TimePoint, calendar: Calendar): FeatureHistory {
   const series = splitSeriesAt(history.series, history.featureId, at, calendar);
   return series === history.series ? history : { featureId: history.featureId, series };

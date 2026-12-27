@@ -232,7 +232,8 @@ describe('judgeDeletion（削除の判定。全部の年を通して見る。FR-
   });
 
   it('下位領域に囲まれた下位領域を消しても、空いた所は隙間と数えないので消せる（所有者の答え 2026-12-11 の問 6）', () => {
-    // agg が 3×3 の升目を持ち、真ん中を消すと 8 枚が空いた所を囲む。空いた所は agg の土地ではないだけで、壊れていない。
+    // agg が 3×3 のグリッドを持ち、中央を削除すると周囲の 8 枚が空き領域を囲む。空き領域は agg の
+    // 領域ではないだけで、壊れてはいない。
     const { features, vertices, centerId } = aggregateRingWithCenter();
     const histories = ownSeriesOfSlices(calendar, { features, vertices });
     // 真ん中は agg の下位領域なので、削除の後の検査（手順 3）を通る。

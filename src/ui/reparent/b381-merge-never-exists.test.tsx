@@ -155,7 +155,8 @@ function expectGone(root: DomainProject, n: FeatureId): void {
 describe('B381 結合の後、どの年にも存在しない上位領域を残さない', () => {
   it.each([false, true])('元の手の列で、N は 18 日だけ下位領域が無く存在しない。記録は切らない（確定の束ね %s）', (live) => {
     const { root, n } = prepare(live);
-    // 17 日に E、19 日から D を束ねる N。所属変更は、下位領域の居ない 18 日の N の記録を切らない（歴史の錨も増えない）。
+    // 17 日に E、19 日から D を束ねる N。所属変更は、下位領域のいない 18 日の N の記録を切らない（歴史の錨も
+    // 増えない）。
     const entries = root.histories.find((h) => h.featureId === n)!.series.entries;
     expect(entries.map((e) => e.start)).toEqual([day(17)]);
     expect(entries.map((e) => e.end)).toEqual([null]);

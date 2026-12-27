@@ -212,8 +212,8 @@ describe('aggregate shape = union of children (FR-35 / FR-39)', () => {
   });
 
   /**
-   * 下位領域 4 つ（下・上・左・右の帯）が真ん中の空いた正方形を囲む集約地物。和は、どの下位領域も
-   * 自分で持たない穴を 1 つ持つ。
+   * 下位領域 4 つ（下・上・左・右の帯）が真ん中の空いた正方形を囲む集約地物。和集合には、どの
+   * 下位領域も持たない穴が 1 つできる。
    */
   function buildFrameWithHole(aggId = 'agg') {
     const features: Feature[] = [];

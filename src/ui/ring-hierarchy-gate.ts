@@ -174,9 +174,9 @@ function isLeaf(feature: { readonly kind: string }): feature is LeafFeature {
 }
 
 /**
- * 環が 2 つ以上ある面だけが、環どうしの関係（包含・交差・重なり）を持つ。外周 1 つだけの
- * 面は調べても違反が出ないので、ここで飛ばす（実データの大半はこれで、確定のたびに
- * 全頂点を引き直す費用を払わずに済む）。
+ * 環が 2 つ以上ある面だけが、環どうしの関係（包含・交差・重なり）を持つ。外周 1 つだけの面は
+ * 調べても違反が出ないため、ここでスキップする（実データの大半はこれに該当し、確定のたびに全頂点を
+ * 再取得するコストを避けられる）。
  */
 function hasRingRelations(feature: LeafFeature): boolean {
   return feature.shape.rings.length >= 2;

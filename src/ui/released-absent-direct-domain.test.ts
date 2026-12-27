@@ -28,8 +28,8 @@ const face = (id: string, year: number, points: readonly Point[], opts: Paramete
   hist(id, [{ year, ...(end === undefined ? {} : { end }), features: [leafOf(id, points.map(([v]) => v), opts)], vertices: verts(points) }]);
 
 /**
- * D は P の直轄領で、記録は 200 年から。P は `parentFrom` 年から存在する。X（`xFrom`〜300 年）は D の西の辺の途中の頂点 m を
- * 引く三角。K（100〜`kEnd` 年）は D の西に離れた四角。
+ * D は P の直轄領で、記録は 200 年から。P は `parentFrom` 年から存在する。X（`xFrom`〜300 年）は D の西の辺の途中の
+ * 頂点 m を参照する三角形。K（100〜`kEnd` 年）は D の西側に離れた四角形。
  */
 function world({ parentFrom = 300, xFrom = 250, kEnd = 300, others = [] }: {
   readonly parentFrom?: number;
@@ -76,7 +76,10 @@ const cites = (root: DomainRoot, id: string, year: number): boolean => {
   return referencedVertexIds(found).includes(asVertexId('m'));
 };
 const historyOf = (root: DomainRoot, id: string): FeatureHistory | undefined => root.histories.find((h) => h.featureId === F(id));
-/** D に関わる、境の途中に片方の面だけが引く頂点が残る行。K の動かした角と D の角は、吸着していないので数えない。 */
+/**
+ * D に関わる、境界の途中に片方の面だけが参照する頂点が残る行。K の移動した角と D の角は、吸着していないため
+ * 数えない。
+ */
 const seams = (root: DomainRoot): string[] =>
   detectUnsharedSeamInconsistencies(root.histories, calendar).filter((i) => i.detail === 't-junction' && i.featureIds.includes(F('D')))
     .map((i) => `${i.featureIds.map(String).sort().join(',')}@${String(i.atTime?.year)}`);

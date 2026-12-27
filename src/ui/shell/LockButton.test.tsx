@@ -100,8 +100,8 @@ describe('LockButton（鍵 1 個）', () => {
     const btn = screen.getByTestId('mode-view');
     // 吹き出しの包みも…
     expect(btn.closest('.tooltip')).toBeNull();
-    // …ネイティブの吹き出し（`title`）も付けない。増分 5b の実装には `title` が残って
-    // いて、設計書 §H.2 とすれ違っていた（手直し D1 で外した）。
+    // …ネイティブのツールチップ（`title`）も付けない。増分 5b の実装には `title` が残っていて、
+    // 設計書 §H.2 と食い違っていた（手直し D1 で外した）。
     expect(btn).not.toHaveAttribute('title');
   });
 });

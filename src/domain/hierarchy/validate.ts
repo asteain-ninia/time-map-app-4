@@ -237,8 +237,9 @@ export function checkAggregateShapes(
         verdict = remembered.verdict;
         memo.hits += 1;
       } else {
-        // 平らな森で A→B→A と戻る形では、直前の控えだけでなく一つ前の控えも比べる。
-        // 木の控えは祖先から子を共有しているため、別の時刻の木をさらに保持することはしない。
+        // 平らな親子構造で A→B→A と戻る形では、直前のキャッシュだけでなく 1 つ前のキャッシュも
+        // 比べる。木構造のキャッシュは祖先から子を共有しているため、別の時点の木構造をさらに
+        // 保持することはしない。
         const older = signature.kind === 'flat' ? memo.previousFlat.get(id) : undefined;
         if (older !== undefined && signature.kind === 'flat' && sameValues(older.signature.values, signature.values)) {
           verdict = older.verdict;

@@ -106,9 +106,9 @@ export function DisplayOptions<S>(props: DisplayOptionsProps<S>): JSX.Element {
   // 器の側である（教訓 5.29: 二重の真実源を作らないので、書くのは器だけ・読むのはここだけ）。
   const [open, setOpen] = useState(false);
 
-  // いま世界に在る種別（札）を数える。**アプリは札の一覧を持っていない**（利用者が
-  // 自由に書く文字列）ので、そのときのデータから数え直すしかない。開いている間だけ
-  // 数えれば足りるので、`open` を依存に入れて閉じているあいだは走らせない。
+  // いま世界にある種別（札）を数える。**アプリは札の一覧を持っていない**（利用者が自由に書く
+  // 文字列）ので、そのときのデータから数え直すしかない。開いている間だけ数えれば足りるので、`open`
+  // を依存配列に入れて閉じている間は実行しない。
   const kindLabels = useMemo<readonly { label: string; count: number }[]>(() => {
     if (!open) return [];
     const counts = new Map<string, number>();

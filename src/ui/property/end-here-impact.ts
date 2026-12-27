@@ -36,8 +36,8 @@ export interface CascadedImpact {
   /** どの年にも存在しなくなるもの。`whole` でなければ、ほかの地物に影響が出るので記録は残る（B374）。 */
   readonly existsNowhere?: boolean;
   /**
-   * 下位領域が戻るので再び現れる年（途中の年だけ居なくなる形。F4）。戻らなければ省く。文には
-   * `formatTimePoint` で書き、画面の一番下の行は、これで古い順に並べる（F4 の再審査）。
+   * 下位領域が戻るため再び現れる年（途中の年だけ存在しない場合。F4）。戻らない場合は省略する。
+   * 文には `formatTimePoint` で出力し、画面の一番下の行ではこの年が古い順に並べる（F4 の再審査）。
    */
   readonly returnsAt?: TimePoint;
   /** 再び現れるときに形を持つ末端地物として現れるか（F4 の審査 3）。 */
@@ -47,9 +47,9 @@ export interface CascadedImpact {
 }
 
 /**
- * 終わらせる・存続期間の編集の確定が返す一緒に終わる集約地物（`CascadedEnd`）を、文にする材料へ写す。押す前の
- * ダイアログ・錨を消すダイアログ・確定した後の画面の一番下の行が、この 1 本を通す（F4 の審査。教訓 §5.44）。
- * `nameAt` はその地物のその年の名前（引けなければ空文字）。
+ * 終了操作や存続期間の編集を確定したときに返る、一緒に終わる集約地物（`CascadedEnd`）を、表示文を作るための
+ * データへ変換する。実行前のダイアログ、歴史の錨を消すダイアログ、確定後の画面の一番下の行のすべてで、この
+ * 関数を使う（F4 の審査。教訓 §5.44）。`nameAt` はその地物のその年の名前（取得できなければ空文字）。
  */
 export function cascadedImpactsFrom(
   cascaded: readonly CascadedEnd[],
@@ -65,9 +65,10 @@ export function cascadedImpactsFrom(
 }
 
 /**
- * 一緒に終わる集約地物に名前と年を付ける（B78）。「この年で終了する」の板・錨を消す板・
- * 重なりの解決の後の知らせがここを通る（教訓 5.44）。名前は仮決定 74 の 1 本
- * （{@link featureDisplayNameIn}。その年に居て名前が無ければ id、居なければ記録から引く）。
+ * 一緒に終わる集約地物に名前と年を付ける（B78）。「この年で終了する」のダイアログ、歴史の錨を消す
+ * ダイアログ、重なりの解決後の通知で、この関数を共通して使う（教訓 5.44）。名前は仮決定 74 の
+ * 共通関数（{@link featureDisplayNameIn}）で決める（その年に存在して名前が無ければ id、
+ * 存在しなければ記録から引く）。
  */
 export function cascadedImpactsOf(
   root: DomainRoot,
@@ -185,9 +186,9 @@ export function goneAggregatesStatus(
 }
 
 /**
- * 重なりの解決の結果 `after` を記録する前に言う、どの年にも存在しなくなる集約地物の行（無ければ空。B576）。解決する前の
- * 試しの記録 `trial` でもう無くなっているものは、止まっていた操作の確認が先に言っているので除く。`before`・`mergedAway` は
- * {@link goneAggregatesStatus} と同じ。
+ * 重なりの解決結果 `after` を記録する前に表示する、どの年にも存在しなくなる集約地物の行（なければ空。B576）。解決前の
+ * 試行記録 `trial` の時点で既に存在しないものは、中断していた操作の確認で先に表示しているため除く。`before`・
+ * `mergedAway` は{@link goneAggregatesStatus} と同じ。
  */
 export function goneByResolutionLines(
   before: DomainRoot,
@@ -345,8 +346,8 @@ export function buildEndHereImpactView(input: {
       },
       directDomainInputsGroup(input.directDomainLines ?? []),
     ],
-    // 実行ボタンは **素性欄のボタンと同じ文**（「1500年に終わったことにする」）。押した
-    // 部品と、出る板と、起きることが 1 本の線でつながる。
+    // 実行ボタンは **素性欄のボタンと同じ文**（「1500年に終わったことにする」）。操作したボタン、
+    // 表示されるダイアログ、実行される内容の表現を一致させる。
     confirmLabel: PROPERTY_STRINGS.endHereLabel(yearLabel),
     cancelLabel: PROPERTY_STRINGS.impactCancel,
     note: PROPERTY_STRINGS.impactUndoNote,

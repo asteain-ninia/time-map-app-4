@@ -1,4 +1,5 @@
-// B1115: 頂点だけの選択から終了年の欄へ移るとき、次の錨に選択した頂点が無くても地物の編集を続けられる。
+// B1115: 頂点だけの選択から終了年の欄へ移るとき、次の歴史の錨に選択した頂点が無くても地物の編集を
+// 続けられる。
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { test, expect } from '@playwright/test';

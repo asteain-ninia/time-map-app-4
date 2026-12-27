@@ -303,7 +303,8 @@ recordScenario(SAMPLE_ID, {
       expect(f.kindLabel).toBe(value.kind);
     }
     expect(childIdsAtYear(saved, TO_SPLIT, asFeatureId(BRAZIL))).toEqual([GOIAS, MATO_GROSSO, String(df.id), String(ms.id), String(to.id)].sort());
-    // 首都の点: 1950 年はリオデジャネイロ、1960 年はブラジリア（引いた先は経度・緯度から計算するので、ほぼその座標ちょうどになる）。
+    // 首都の点: 1950 年はリオデジャネイロ、1960 年はブラジリア（引いた先は経度・緯度から計算するので、ほぼその
+    // 座標どおりになる）。
     expect(anchorSpans(saved, CAPITAL).map((s) => s[0])).toEqual([START, CAPITAL_MOVED]);
     const capitalAt = (year: number) => {
       const f = featureAtYear(saved, year, CAPITAL);

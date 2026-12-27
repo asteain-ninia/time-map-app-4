@@ -1,5 +1,5 @@
-// U13 の順序依存を実際の差分・面積検算で反証する小さな材料。
-// 地図ファイルの実装経路を再現したとは扱わない（頂点の溶接・履歴の確定はこの材料の外）。
+// U13 の順序依存を実際の差分・面積検算で反証する小さなテストデータ。地図ファイルの実装経路を
+// 再現したとは扱わない（頂点の溶接・履歴の確定はこのデータの対象外）。
 import { expect, it } from 'vitest';
 import { asFeatureId, type FeatureId } from '../../domain/ids';
 import {
@@ -74,7 +74,8 @@ it('両方向の差分が断られる行でも、先の行の選択を変える�
   if (initial.status !== PROCESS_STATUS.ConflictsPending) throw new Error('conflicts absent');
   const { conflicts } = initial;
   expect(conflicts.map((r) => r.id)).toEqual(['A__B', 'A__C']);
-  // 画面と同じ進み方: 断られた組を覚え、自分で選んだ残し方（A/A）から変える行が最少の、まだ試していない組へ進む。
+  // 画面と同じ進み方: 拒否された組を記録し、自分で選んだ残し方（A/A）から変える行が最少の、まだ試していない組へ
+  // 進む。
   const own: readonly RowChoice[] = [0, 0];
   const rejected = new Set<string>();
   const tried: { readonly choices: readonly RowChoice[]; readonly refusedAt: string | null }[] = [];
@@ -93,8 +94,8 @@ it('両方向の差分が断られる行でも、先の行の選択を変える�
     rejected.add(choicesKey(choices));
     choices = nearestUntried(own, rejected);
   }
-  // A/A と A/C は 2 行目（A__C）で削れない。断られた行をもう一度反転しても戻るだけなので、案は 1 行目を変える。
-  // B/A が実際の差分・面積・非重複を通る。
+  // A/A と A/C は 2 行目（A__C）で削れない。拒否された行をもう一度反転しても戻るだけなので、提案では 1 行目を
+  // 変更する。B/A が実際の差分・面積・非重複を通る。
   expect(tried).toEqual([
     { choices: [0, 0], refusedAt: 'A__C' },
     { choices: [0, 1], refusedAt: 'A__C' },

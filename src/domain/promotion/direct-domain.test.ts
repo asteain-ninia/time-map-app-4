@@ -69,8 +69,8 @@ describe('buildDirectDomainShape — reparentByContainment seam-boundary 包含 
   });
 
   it('seam 越えの飛び地 (互いに素な 2 outer) は両方 top-level 領土として保持される (片落とし禁止)', () => {
-    // 包含関係のない 2 つの outer ピースは どちらも親を持たず、同一直轄領の飛び地として
-    // 2 つの top-level 領土になる。境界堅牢化が正当な「親なし」判定を壊していないことの確認。
+    // 包含関係のない 2 つの outer ピースはどちらも親を持たず、同一直轄領の飛び地として 2 つの
+    // 最上位の領土になる。境界判定の堅牢化が正当な「親なし」判定を壊していないことの確認。
     const pieceA = [c(0, 0), c(10, 0), c(10, 10), c(0, 10)];
     const pieceB = [c(50, 0), c(60, 0), c(60, 10), c(50, 10)];
     const difference: GeoMultiPolygon = [[pieceA], [pieceB]];

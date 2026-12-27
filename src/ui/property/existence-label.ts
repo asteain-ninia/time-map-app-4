@@ -16,8 +16,8 @@ import type { ExistenceStatus } from './existence-status';
 import { PROPERTY_STRINGS } from './messages';
 
 /**
- * 「0年 → 2000年、3000年 → 継続中」のように穴を隠さず 1 行にする。`intervals` はその地物が存在する区間（古い順）。
- * どの年にも存在しなければ `undefined`（行ごと出さない）。
+ * 「0年 → 2000年、3000年 → 継続中」のように、存在しない期間を隠さず 1 行にする。`intervals` はその地物が存在する
+ * 区間（古い順）。どの年にも存在しなければ `undefined` を返す（行ごと表示しない）。
  */
 export function existenceLabelOf(intervals: readonly TimeInterval[]): string | undefined {
   if (intervals.length === 0) return undefined;
@@ -68,8 +68,9 @@ export function absentStateText(status: ExistenceStatus): string | null {
 }
 
 /**
- * 存在する年に、いま居る区間がいつ終わるかの文（［○年で終了する］の隣）。終わりが無ければ null。
- * 終了年で終わるなら「○年で終わります」、終了年が無いまま読み取りで存在しなくなるなら理由を言う。
+ * 存在する年に、現在の区間がいつ終わるかの文言（［○年で終了する］の隣）。終わりがなければ null。
+ * 終了年で終わるなら「○年で終わります」、終了年がないまま読み取りで存在しなくなるなら理由を
+ * 表示する。
  */
 export function upcomingEndText(status: ExistenceStatus): string | null {
   if (status.kind !== 'present' || status.endsAt === null) return null;

@@ -63,8 +63,8 @@ describe('集約地物を終わらせる — 自分の系列を持つ子も最�
     const after = built.finalState;
     const at1600 = featuresAt(after, timePointYear(1600));
     expect(at1600.map((f) => String(f.id)).sort()).toEqual(['a', 'b']);
-    // 存続期間の編集は所属を外す錨を書かない（B191 段階 4）。記録は agg を指したまま、
-    // agg が存在しない年は実効で最上位と読む。
+    // 存続期間の編集では所属を外す歴史の錨を作成しない（B191 段階 4）。記録は agg を
+    // 指したままになり、agg が存在しない年は実効上、最上位として扱う。
     const present1600 = new Set(at1600.map((f) => f.id));
     for (const f of at1600) {
       expect(f.parentId).toBe(fid('agg'));

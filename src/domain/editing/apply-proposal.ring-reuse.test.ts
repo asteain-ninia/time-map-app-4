@@ -1,6 +1,6 @@
-// B671: 穴・飛び地の追加で、足した輪が既存の頂点を引く確定（`FeatureSnapshot.reusedVertices`）。地物の追加で吸着したときと
-// 同じ後始末になることを確かめる: 吸着先を引く隣の記録は変わらない／吸着した 2 つの頂点の間にある隣の頂点を輪へ入れる／
-// 吸着先がより新しい年に動けば、その年から一緒に動く。
+// B671: 穴・飛び地の追加で、追加した輪郭が既存の頂点を参照する確定（`FeatureSnapshot.reusedVertices`）。地物の追加で
+// 吸着したときと同じ後処理になることを確認する: 吸着先を参照する隣の記録は変わらない／吸着した 2 つの頂点の間にある
+// 隣の頂点を輪郭へ入れる／吸着先がより新しい年に動けば、その年から一緒に動く。
 
 import { describe, expect, it } from 'vitest';
 
@@ -70,7 +70,10 @@ function addEnclaveAt(root: DomainProject, id: string, year: number, placed: rea
   );
 }
 
-/** `year` の記録の面 `id` の輪を「頂点の番号: 経度,緯度」の列で読む（頂点の体は、その地物の自分の歴史の錨から引く）。 */
+/**
+ * `year` の記録の面 `id` の輪郭を「頂点の番号: 経度,緯度」の列で読む（頂点の実体は、その地物自身の歴史の錨から
+ * 取得する）。
+ */
 function ringsAt(root: DomainProject, id: string, year: number): string[][] {
   const own = root.histories.find((h) => h.featureId === fid(id));
   if (own === undefined) throw new Error(`${id} の歴史が無い`);

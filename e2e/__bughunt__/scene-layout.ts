@@ -55,8 +55,8 @@ export async function readSceneBox(layer: Locator): Promise<SceneBox> {
 }
 
 function verticalMargin(b: SceneBox): number {
-  // #513 以降、地図内でも極から吸着の距離以内なら極になる。
-  // 起動時の既定の吸着距離を越え、整数クリックの丸めぶんも残す。
+  // #513 以降、地図内でも極から吸着の距離以内なら極になる。起動時の既定の吸着距離より大きくし、
+  // クリック座標の整数丸めぶんの余裕も残す。
   return b.camera === undefined ? SCENE_MARGIN : Math.max(SCENE_MARGIN, DEFAULT_SNAP_TOLERANCE_PX + 2);
 }
 
@@ -188,9 +188,9 @@ export function placeSquareScene(b: SceneBox, spec: SquareSceneSpec): PlacedSqua
   const { half, name } = spec;
   const reach = spec.pierce ?? half;
 
-  // 余白の内側 **かつ** 世界の帯の内側（日付変更線をまたがない）。またぐと反対側の
-  // 図形と world 座標で重なり、追加が conflict で止まる（増分 1 で地図セルが縦に縮み、
-  // 世界の横幅がセルの幅より狭くなって初めて起きるようになった）。
+  // 余白の内側 **かつ** 世界の範囲の内側（日付変更線をまたがない）。またぐと反対側の図形と world
+  // 座標で重なり、追加が conflict で止まる（増分 1 で地図セルが縦に縮み、世界の横幅がセルの幅より
+  // 狭くなって初めて起きるようになった）。
   const world = worldBand(b);
   const cxMin = Math.max(b.x + m, world.left + m) + half;
   const cxMax = Math.min(b.x + b.width - m, world.right - m) - half;
@@ -200,8 +200,8 @@ export function placeSquareScene(b: SceneBox, spec: SquareSceneSpec): PlacedSqua
         `(world x∈[${Math.round(world.left)}, ${Math.round(world.right)}], box=${JSON.stringify(b)})`,
     );
   }
-  // 先に整数へ確定させる（レーンがクロムの帯を外れるかの判定を、実際にクリックする
-  // 整数座標そのもので行うため。丸めで判定が裏返るのを防ぐ）。
+  // 先に整数座標へ確定させる（レーンが UI の帯を外れるかの判定を、実際にクリックする整数座標で
+  // 行うため。丸めによって判定が逆転するのを防ぐ）。
   const cx = snapInside(b.x + spec.fx * b.width, cxMin, cxMax);
 
   const bottom = bottomChromeBand(b);

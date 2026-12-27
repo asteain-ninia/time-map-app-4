@@ -1,5 +1,6 @@
-// マニュアルの見本 26（リニア中央新幹線）の筋書きを、App の配線に通す。始まりは見本の定義から組む（元データの層を使わない）。
-// 開始年を新しい年へも古い年へも動かし、歴史の錨が 1 件のまま、2 つの区間が名古屋の頂点を共有し続けることを見る。
+// マニュアルの見本 26（リニア中央新幹線）のシナリオを、App を通して検証する。初期状態は見本の定義から組む（元データの
+// 層を使わない）。開始年を新しい年にも古い年にも動かし、歴史の錨が 1 件のまま、2 つの区間が名古屋の頂点を共有し
+// 続けることを確認する。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';

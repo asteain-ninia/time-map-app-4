@@ -1,6 +1,7 @@
-// 集約地物の形の途中結果の使い回し（AreaUnionMemo）が、形も失敗の中身も変えないことを見る。
-// 使い回しは前の回の続きで効くので、1 つの入れ物を持ったまま編集を重ね、毎回、使い回さずに
-// 作った答えと比べる。一度も使い回さなくても答えは合うので、足し算の回数も数える。
+// 集約地物の形の途中結果の再利用（AreaUnionMemo）が、形状や失敗の内容を変えないことを確認する。
+// 再利用は前回の続きとして効くため、1 つの保持用オブジェクトを使い回したまま編集を重ね、毎回、
+// 再利用せずに計算した結果と比較する。一度も再利用しなくても結果は一致するため、和集合の計算回数も
+// 数える。
 
 import fc from 'fast-check';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,7 +18,8 @@ import { resolveFeatureArea, type AreaUnionMemo } from './resolve-shape';
 
 const work = vi.hoisted(() => ({ unions: 0, rejectLat: 45 }));
 
-// 緯度 45 の点を含む面の和は断る。断りの中身は入力で変わるようにする（使い回しが古い断りを返すと違いが出る）。
+// 緯度 45 の点を含む面の和集合は拒否する。エラーの内容は入力によって変わるようにする（再利用で古いエラーを
+// 返すと違いが出る）。
 vi.mock('../geometry/boolean-ops', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../geometry/boolean-ops')>();
   const { INVARIANT_VIOLATION } = await import('../geometry/invariants');
@@ -206,7 +208,7 @@ describe('集約地物の形の途中結果の使い回し', () => {
 
   it('帯が加わって経度を一周する集まりになったら、入力が同じ組も足し直す', () => {
     // 覆わないのは 150 度から -170 度の間だけなので、最初の組（-170 度からの面と 150 度までの面）は、どちらも
-    // 保存した経度のまま足される。帯が入って一周すると、同じ 2 つの面を近い側へ寄せて足す。
+    // 保存された経度のまま結合される。帯が入って一周すると、同じ 2 つの面を近い側へ寄せて結合する。
     const memo: AreaUnionMemo = new Map();
     const world: World = { tiles: [0, 7, 1, 2, 3, 4, 5, 6], nested: new Set(), holed: new Set(), vertices: baseVertices() };
     resolveWorld(world, ROOT, memo);

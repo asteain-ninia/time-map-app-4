@@ -23,13 +23,14 @@ import { colorWriteSpans } from './recolor-at-time';
 export interface ColorPeriodOptions {
   /** 後の年の歴史の錨にも同じ色を書く地物（{@link colorWriteSpans}）。 */
   readonly intoLaterAnchors?: ReadonlySet<FeatureId> | undefined;
-  /** 地物ごとの、見る期間の終わり。ここにある地物は、色が効く期間のうち、この時点より前だけを見る。 */
+  /** 地物ごとの、参照する期間の終了時点。ここにある地物は、色が有効な期間のうち、この時点より前だけを対象にする。 */
   readonly until?: ReadonlyMap<FeatureId, TimePoint> | undefined;
 }
 
 /**
- * 見つけた隣 1 件。2 つの記録の効く区間の重なりを、日数に直した値（`from`・`to`）で持つ。
- * 階層や直轄領の決まりで重なりの一部だけ隣り合うときは、その区間を `layered` に持つ。
+ * 見つかった隣接記録 1 件。2 つの記録の有効期間の重なりを、日数に変換した値（`from`・`to`）で
+ * 保持する。階層や直轄領の規則により重なりの一部だけが隣接する場合は、その区間を `layered` に
+ * 保持する。
  */
 interface Found {
   readonly feature: LeafFeature;
@@ -70,8 +71,8 @@ function entrySpans(history: FeatureHistory, calendar: Calendar): readonly Entry
 }
 
 /**
- * `ids` の地物の色を `anchorTime` から書くとき、その色が効く期間に隣り合う面の記録（地物ごと。隣が無ければ空の並び）。
- * その年に記録の無い地物は入らない。
+ * `ids` の地物の色を `anchorTime` から設定するとき、その色が有効な期間に隣接する面情報の記録（地物ごと。
+ * 隣接がなければ空配列）。その年に記録の無い地物は含めない。
  */
 export function colorPeriodNeighbors(
   histories: readonly FeatureHistory[],
@@ -113,7 +114,8 @@ function findPeriodNeighbors(
   // この塗り直しが色を書く記録（歴史の錨ごとの地物）。
   const written = new Map<AnchorEntry, Set<FeatureId>>();
   const citing = new Map<VertexId, WrittenRecord[]>();
-  // 見る区間の終わりのうち最も新しいもの（終わりの無い区間があれば null）。これより新しい歴史の錨は見ない。
+  // 参照する区間の終了時点のうち最も新しいもの（終了のない区間があれば null）。これより新しい歴史の錨は
+  // 参照しない。
   let latest: Normalized | null | undefined;
   for (const [id, spans] of colorWriteSpans(histories, ids, anchorTime, calendar, options.intoLaterAnchors)) {
     const found: Found[] = [];
@@ -214,15 +216,16 @@ function clipEnd(interval: TimeInterval, until: TimePoint, calendar: Calendar): 
   return { start: interval.start, end: until };
 }
 
-/** 直轄領でなく、所属の指す先も同じ 2 つの記録か（効く区間の重なりの全部で、どちらも存在して同じ階層に居る）。 */
+/** 直轄領ではなく、所属先も同じ 2 つの記録か（有効期間の重なりの全体で、どちらも存在して同じ階層に属する）。 */
 function plainSameLayer(a: LeafFeature, b: LeafFeature): boolean {
   return a.parentId === b.parentId && a.directDomain !== true && b.directDomain !== true;
 }
 
 /**
- * 記録 `a` と記録 `b` の効く区間の重なり `overlap` のうち、どちらも存在して同じ階層に居る区間。年の断面の決まりと同じ:
- * 直轄領は存在する区間だけ（`hierarchy/existence.ts` の決まり 3）。所属の指す上位領域が同じなら同じ階層。違うなら、どちらも
- * 最上位と読まれる間（所属が無いか、指す上位領域が存在しない間。B191）だけ同じ階層。
+ * 記録 `a` と記録 `b` の有効期間の重なり `overlap` のうち、どちらも存在して同じ階層に属する区間。各年の判定規則と
+ * 同じく、直轄領は存在する区間だけを対象とする（`hierarchy/existence.ts` の規則 3）。所属先の上位領域が同じなら同じ
+ * 階層とする。異なる場合は、どちらも最上位として扱われる間（所属が無いか、所属先の上位領域が存在しない間。B191）だけ
+ * 同じ階層とする。
  */
 function sameLayerIntervals(
   a: LeafFeature,

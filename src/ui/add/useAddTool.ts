@@ -821,9 +821,9 @@ function rejectionToMessage(rejection: ShapeRejection): string {
 }
 
 /**
- * カーソルが面の内側に乗っているときの予告（増分 3 の手直し B3）。入れ子になるなら
- * 「このまま全部内側に打つと〜の中の領域になります」、そうでなければ**押したら断られる**
- * ことを先に言う。文言は押したあとの断り文と同じ 1 か所から作る（食い違わせない）。
+ * カーソルが面の内側にあるときに表示する案内文（増分 3 の手直し B3）。入れ子になるなら「このまま
+ * 全部内側に打つと〜の中の領域になります」、そうでなければ**押したら断られる**ことを事前に
+ * 表示する。文言は操作後の拒否メッセージと同じ箇所で生成し、内容が食い違わないようにする。
  */
 function hoverName(hit: AddTerminalHit, nesting: boolean): string {
   const where = hit.where ?? (hit.name === null || hit.name === '' ? null : ADD_TEXT.quotedName(hit.name));

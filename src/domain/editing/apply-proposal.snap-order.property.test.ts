@@ -87,7 +87,10 @@ type Step =
   | { readonly kind: 'move'; readonly owner: string; readonly year: number; readonly vertex: VertexId; readonly dLon: number; readonly dLat: number }
   | { readonly kind: 'appear'; readonly index: number; readonly year: number };
 
-/** 確定を掛ける。掛けられない（その年に居ない・掴む頂点を引いていない）なら undefined。投げるのは吸着の潰れだけ。 */
+/**
+ * 変更を適用する。適用できない（その年に存在しない・対象の頂点を参照していない）場合は undefined を返す。例外を
+ * 投げるのは吸着で潰れる場合だけ。
+ */
 function applyStep(root: DomainProject, step: Step): DomainProject | undefined {
   if (step.kind === 'appear') {
     const piece = laterLine(step.index);
@@ -155,7 +158,7 @@ function resolveDraft(root: DomainProject, draft: Draft): Step | undefined {
 
 const isCollapse = (error: unknown): boolean => error instanceof Error && /collapses a ring/.test(error.message);
 
-/** 下書きを年の早い順（同じ年は生成した順）に、N の居ない記録へ順に掛けて、掛かった確定の列と結果を返す。 */
+/** 下書きを年の早い順（同じ年は生成した順）に、N が存在しない記録へ順に適用して、適用された操作の列と結果を返す。 */
 function runDrafts(root: DomainProject, drafts: readonly Draft[]): { readonly steps: readonly Step[]; readonly state: DomainProject } {
   const steps: Step[] = [];
   let state = root;
@@ -242,7 +245,8 @@ function carryStoppedByCollapse(root: DomainProject, pending?: Step): boolean {
 }
 
 function expectSameRecord(first: DomainProject, last: DomainProject): void {
-  // 読み込みの検査が何も言わないことは、両方の順で確かめる（食い違った記録どうしが一致しても通さない）。
+  // 読み込み時の検査で問題が検出されないことは、両方の順で確認する（食い違った記録どうしが一致しても
+  // 通さない）。
   expect(checkConsistency(last, CAL).inconsistencies.map((i) => `${i.kind}:${i.detail ?? ''}`)).toEqual([]);
   expect(checkConsistency(first, CAL).inconsistencies.map((i) => `${i.kind}:${i.detail ?? ''}`)).toEqual([]);
   expect(recordOf(last)).toEqual(recordOf(first));

@@ -56,8 +56,8 @@ interface Span {
 }
 
 /**
- * b だけが居る書類を開き、`year` で b を選んで編集できるようにする。`neighbor` を渡すと、その期間に、b と同じ色で
- * 隣り合う面 c も居る。
+ * b だけが存在する書類を開き、`year` で b を選んで編集できるようにする。`neighbor` を渡すと、その期間に、b と同じ
+ * 色で隣り合う面 c も存在する。
  */
 async function editing(
   spans: readonly Span[], year: number, neighbor?: { readonly year: number; readonly end?: number },

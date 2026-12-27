@@ -47,8 +47,8 @@ export interface IntervalParentCycle {
 
 /**
  * 存続期間の編集（`before` → `after`）で、編集した地物 `featureId` の **所属が編集の前と違う区間**に、その上位領域が
- * `featureId` の下（下位領域、またはその下）に居る年があれば、その最初の年と上位領域を返す。無ければ null（先頭の注記）。
- * `featureId` は自分の系列を持つこと（存続期間の編集の前提）。
+ * `featureId` の下（下位領域、またはさらにその下）にある年があれば、その最初の年と上位領域を返す。なければ null
+ * （先頭の注記）。`featureId` は自身の系列を持つこと（存続期間の編集の前提）。
  */
 export function parentCycleByIntervalEdit(
   before: readonly FeatureHistory[],
@@ -58,13 +58,15 @@ export function parentCycleByIntervalEdit(
 ): IntervalParentCycle | null {
   const now = after.find((h) => h.featureId === featureId)?.series;
   if (now === undefined) return null;
-  // この地物を上位領域にする記録が 1 つも無ければ、輪は閉じない（下位領域を持ったことのない地物の編集は、ここで終わる）。
+  // この地物を上位領域にする記録が 1 つもなければ、所属が循環することはない（下位領域を持ったことのない地物の編集は、
+  // ここで終わる）。
   const claimed = after.some((h) =>
     h.series.entries.some((e) => e.anchor.snapshot.features.some((f) => f.parentId === featureId)),
   );
   if (!claimed) return null;
   const was = before.find((h) => h.featureId === featureId)?.series;
-  // 編集の前の系列で、効く記録が入れ替わる年（記録の始まりと終わり）。この間では、前の所属は変わらない。
+  // 編集前の系列で、有効な記録が入れ替わる年（記録の開始と終了）。この区間では、編集前の所属は
+  // 変わらない。
   const cuts = (was?.entries ?? []).flatMap((e) => (e.end === null ? [e.start] : [e.start, e.end]));
   let index: ExistenceIndex | undefined;
   for (let i = 0; i < now.entries.length; i += 1) {
@@ -86,7 +88,7 @@ export function parentCycleByIntervalEdit(
       index ??= existenceIndexOf(after, calendar);
       const at = firstTimeUnder(after, parentId, featureId, from, times[k + 1] ?? end, calendar, undefined, index);
       if (at === null) continue;
-      // その年に居て名前が無ければ id、その年に自分の記録が無ければ（終わった上位領域を
+      // その年に存在して名前がなければ id を使い、その年に自身の記録がなければ（終了した上位領域を
       // 指したままの記録など）所有者が付けた名前をほかの年の記録から引く（B432・仮決定 74）。
       const parent = featureRecordAtIn(after, parentId, at, calendar);
       const parentName =

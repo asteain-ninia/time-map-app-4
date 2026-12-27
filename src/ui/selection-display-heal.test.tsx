@@ -566,8 +566,8 @@ describe('S4c 対称性完成: root/time 変更でも display 再検証 (Codex f
       panelDecisionUnder(root, EXPANDED, store.getState().selection).kind,
     ).toBe(DISPLAY_KIND.ContextFeature);
 
-    // N=0: leaf-d は agg-3 に丸められ Omit、leaf-e は top-level のまま Real。共有頂点
-    // leaf-d-1 は leaf-e 経由で描画・選択可能 → 全落としせず、所有者を書き換えて保持。
+    // N=0: leaf-d は agg-3 に丸められ Omit、leaf-e は top-level のまま Real。共有頂点 leaf-d-1 は
+    // leaf-e 経由で描画・選択できるため、すべて除外せず、所有者を書き換えて保持する。
     store.getState().setGlobalDepth(0);
 
     const healed = store.getState().selection;

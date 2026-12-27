@@ -518,9 +518,9 @@ describe('liveHitTestAt', () => {
       if (hit.kind === HIT_KIND.FeatureBody) expect(hit.featureId).toBe(agg2Id);
     });
 
-    // 不具合（マニュアルの見本 03 の録画）: 深さ 1 で下位領域を選ぶと、必ず描く道筋の
-    // 上位領域が選んだ面の上に重なり、選んだ面を押し直すと上位領域が選ばれた。
-    // 当たりは描画と同じ重ね順（設計書 §D.6 の規則 3）で見る。
+    // 不具合（マニュアルの見本 03 の録画）: 深さ 1 で下位領域を選ぶと、必ず描く道筋の上位領域が
+    // 選んだ面の上に重なり、選んだ面を押し直すと上位領域が選ばれた。当たり判定は描画と同じ重ね順
+    // （設計書 §D.6 の規則 3）で判定する。
     it('必ず描く: 深さ 1 で選んだ下位領域を押し直しても、その下位領域のまま', () => {
       const { root, childAId } = aggregateHierarchy();
       const depthOne = { globalDepth: 1, focus: { originId: null, depth: 0, emphasize: false } };
@@ -576,10 +576,11 @@ describe('liveHitTestAt', () => {
       if (hit.kind === HIT_KIND.FeatureBody) expect(hit.featureId).toBe(senId);
     });
 
-    // 途中の集約地物を選んでいるときも同じ: 今の深さで塗って描いている（深さ 0 は畳まれて
-    // 自分の形で足す、深さ 1 は集約の形）選んだ集約地物はいちばん上に描かれるので、その中を
+    // 途中の集約地物を選んでいるときも同じである。今の深さで塗りつぶして描画している（深さ 0 は
+    // 畳まれて自分の形で足す、深さ 1 は集約の形）ため、選んだ集約地物はいちばん上に描かれ、その中を
     // 押しても上の上位領域へ移らない。深さ 2 では下位領域が描かれていて、選んだ集約地物は
-    // 枠線だけになり当たらない（B128。設計案 2026-11-08 §2.2 の案 A）ので、下の別の it で見る。
+    // 枠線だけになり当たり判定に入らない（B128。設計案 2026-11-08 §2.2 の案 A）ので、下の別の it
+    // で確認する。
     it.each([0, 1])('必ず描く: 深さ %i で途中の集約地物を選び、その中を押しても選んだまま', (depth) => {
       const { root, maliId } = threeLevel();
       const inSen = { lon: 2, lat: 2 };
@@ -1604,8 +1605,8 @@ describe('liveHitTestAt — FR-113 display filter (hidden features are click-thr
     if (hit.kind === HIT_KIND.FeatureBody) expect(hit.featureId).toBe(area.feature.id);
   });
 
-  // 現状.md B42: 共有頂点の索引は最初の持ち主しか覚えない。その持ち主が隠れていても、見えている
-  // 別の地物が同じ頂点を引いていれば、その頂点は見えていて掴める（描かれている == 掴める）。
+  // 現状.md B42: 共有頂点の索引は最初の持ち主しか保持しない。その持ち主が隠れていても、見えている
+  // 別の地物が同じ頂点を参照していれば、その頂点は見えていて掴める（描かれている == 掴める）。
   describe('共有頂点の最初の持ち主が隠れている（B42）', () => {
     const shared = (): { root: DomainRoot; hiddenId: Feature['id']; visibleId: Feature['id']; at: { lon: number; lat: number } } => {
       const a = squareLeaf('f-a', 'va', 0, 0); // [0,4]×[0,4]。隣と (4,0)・(4,4) を共有する
@@ -1743,8 +1744,8 @@ describe('liveHitTestAt — FR-113 display filter (hidden features are click-thr
   });
 
   it('必ず描く: 選んでいるのが別の地物なら、隠れているものは掴めないまま', () => {
-    // 「選んでいるあいだだけ」であることの裏取り。必ず描く集合は選択から導くので、
-    // 別のものを選んでいるあいだは隠れたままである（過剰に掴めるようになっていない）。
+    // 「選んでいるあいだだけ」であることの確認。必ず描く集合は選択から導くので、別のものを
+    // 選んでいるあいだは隠れたままである（不要な地物まで選択できるようになっていない）。
     const a = squareLeaf('f-a', 'va', 0, 0);
     const b = squareLeaf('f-b', 'vb', 20, 20);
     let root = commit(emptyProject(), a, 1000);
@@ -2004,8 +2005,9 @@ describe('liveHitTestAt — B128: 選んでいる地物の上位領域は押し�
     }
   });
 
-  // 審査の低 1: 集約地物の下位領域が全部表示条件で隠れていると、選んだ集約地物は「開いている」の
-  // ではなく描かれる下位領域が無いので、自分の形で塗って描き、押せば当たる。
+  // 審査の低 1: 集約地物の下位領域が全部表示条件で隠れていると、選んだ集約地物は「開いている」
+  // のではなく描かれる下位領域が無いので、自分の形で塗りつぶして描画し、クリックすれば当たり判定に
+  // 入る。
   it('下位領域が全部表示条件で隠れている集約地物を選ぶと、塗って描き、押せば当たる', () => {
     const { root, agg, a, b } = twoLevel();
     let filter = setIndividualHidden(DEFAULT_FILTER_STATE, a, true);
@@ -2145,8 +2147,8 @@ describe('liveHitTestAt — handlesDrawn（A6: 描かれていないハンドル
   });
 
   it('handlesDrawn:false は「頂点／辺は一切返さない」（4 隅と 4 辺の中点を全部見る）', () => {
-    // 1 点だけ見て通ると「たまたまその角だけ落ちた」を見逃す。角 4 つと辺の中点 4 つを
-    // 全部通し、返るのが本体だけであることを固定する。
+    // 1 点だけ検証して通すと「たまたまその角だけ落ちた」を見逃す。角 4 つと辺の中点 4 つをすべて
+    // 検証し、返るのが本体だけであることを保証する。
     const a = squareLeaf('f-a', 'va', 0, 0); // 角 (0,0)(4,0)(4,4)(0,4)
     const root = commit(emptyProject(), a, 1000);
     const probes = [

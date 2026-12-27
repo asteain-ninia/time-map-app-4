@@ -1,5 +1,5 @@
 // split-merge-knife-geometry の検査 1/3。全体の説明と共有の生成器は split-merge-knife-geometry.arbitraries.ts。
-// ファイル単位でしか並列に分配されないので割ってある（開発ガイド §1.12）。
+// ファイル単位でしか並列に分配されないため分けている（開発ガイド §1.12）。
 
 import fc from 'fast-check';
 import { describe, it } from 'vitest';
@@ -2007,5 +2007,5 @@ describe('seed=21004 — precondition is a hard guard (metamorphic: drop the rel
   });
 });
 
-// (R3) 飾りの開始年／終了年の閉区間の境界の検査は外した: 結合の前提は切り口に居るかどうかで
-// 決め、飾りの年は読まない (B135)。
+// (R3) 飾りの開始年／終了年の閉区間の境界の検査は外した: 結合の前提は切り口にあるかどうかで決め、
+// 飾りの年は参照しない (B135)。

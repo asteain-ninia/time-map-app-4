@@ -121,9 +121,9 @@ test.describe('HB3-9 — 編集モードで選択地物に編集ハンドルが�
         message: 'handles must NOT draw in View mode (HB3-9 編集モード gate)',
       }).toBe(0);
 
-      // 4) 鍵を開け直すと道具は「選択」から始まるので、まだ印は描かない（B114）。「頂点」を構えると
-      //    戻る（選択は保たれているので選び直さなくてよい）。層が **選択ではなく鍵と道具**で
-      //    駆動されている証である。
+      // 4) 編集モードに入り直すとツールは「選択」から始まるので、まだハンドルは描かれない（B114）。
+      // 「頂点」ツールを選択すると再表示される（選択状態は保たれているので選び直さなくてよい）。
+      // レイヤーが **選択ではなく編集モードとツール** で制御されていることの確認。
       await enterEditMode(page);
       await expect(activeFeature).toHaveText(faceId);
       await expect.poll(async () => (await primitiveCounts(page)).handle).toBe(0);
@@ -192,8 +192,8 @@ test.describe('HB3-9 — 編集モードで選択地物に編集ハンドルが�
           '頂点選択の所有地物には頂点ハンドル (と選択リング) が描かれる — 0 なら選択が不可視',
       }).toBeGreaterThanOrEqual(4);
 
-      // (2) 空白クリックで選択解除。activeFeature も mode も表示制御も不変で、変わるのは
-      //     selection だけ — それでもフレームは更新され、ハンドルは消えなければならない。
+      // (2) 空白をクリックして選択解除。activeFeature も mode も表示制御も変わらず、変わるのは
+      // selection だけだが、それでも画面は更新され、ハンドルは消える必要がある。
       await page.mouse.click(a.x + 8, a.y + 8);
       await expect(page.getByTestId('app-active-vertex')).toHaveText('');
       await expect.poll(async () => (await primitiveCounts(page)).handle, {
@@ -274,8 +274,8 @@ test.describe('HB3-9 — 編集モードで選択地物に編集ハンドルが�
       await expect.poll(async () => (await primitiveCounts(page)).dashedLine).toBe(0);
       await expect.poll(async () => (await primitiveCounts(page)).handle).toBe(0);
 
-      // (4) 再度頂点を選び直してから View モードへ → 編集モード外では点線も出ない
-      //     (このレイヤ全体が編集モードのゲート下にある)。
+      // (4) 再度頂点を選び直してから View モードへ → 編集モード外では点線も出ない（このレイヤ
+      // 全体が編集モードでのみ有効になる）。
       await page.mouse.click(vx, vy);
       await expect.poll(async () => (await primitiveCounts(page)).dashedLine)
         .toBeGreaterThanOrEqual(1);

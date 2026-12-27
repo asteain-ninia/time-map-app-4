@@ -141,9 +141,9 @@ export function domainRootColorPort(
 }
 
 /**
- * `time` に居る地物を id で引く表を、根ごとに覚えて返す口を作る（純粋。根は変えない値なので、
- * 同じ根には同じ表を返す）。中身は `featuresAt(root, time)` の並びで、同じ id は先のものを取る
- * ―― `featureByIdAt`（live-lookup）の `find` と同じ答え。
+ * `time` に存在する地物を id で引くマップを、ルートごとにキャッシュして返す関数を作る（純粋関数。
+ * ルートは不変な値なので、同じルートには同じマップを返す）。中身は `featuresAt(root, time)` の
+ * 並びで、同じ id は先の要素を採用する（`featureByIdAt`（live-lookup）の `find` と同じ結果）。
  */
 function createFeatureByIdAt(time: TimePoint): (root: DomainRoot) => ReadonlyMap<FeatureId, Feature> {
   const memo = new WeakMap<DomainRoot, ReadonlyMap<FeatureId, Feature>>();

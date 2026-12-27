@@ -121,8 +121,8 @@ export function buildUnendConfirmation(args: {
 
   // d. の材料（後の記録の所属）も先に引く。a. は選んだ所属で数えるため。
   const later = laterDifferentParentOf(entries, index, intent.featureId, extended, calendar);
-  // 延ばした期間の所属。後の記録の所属へ早める選択ならそちら、無ければ元の所属。
-  // 最上位を選んだ（undefined）形では、選択肢の文が「最上位」と言っているので警告行は要らない。
+  // 延ばした期間の所属。より新しい記録の所属へ前倒しする選択ならそちら、そうでなければ元の所属。
+  // 最上位を選んだ（undefined）場合は、選択肢の文に「最上位」と表示しているため警告行は不要。
   const chosenParentId =
     intent.restoreParentChoice === RESTORE_PARENT_CHOICE.Later && later !== null
       ? later.parentId

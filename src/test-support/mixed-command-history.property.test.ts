@@ -78,8 +78,10 @@ function deletionMinimal<T>(items: readonly T[], fails: (candidate: readonly T[]
 
 type LongStats = { accepted: number; fallback: number; kinds: Set<Kind>; years: Set<number>; byKind: Map<Kind, number> };
 
-/** 直前のZIPを開いた別の根でも、同じ操作と確定可否を確かめる。
- * 常駐側だけに履歴を保つので、画面でファイルを開き直すとUndoが消える話とは区別する。 */
+/**
+ * 直前の ZIP を開いた別のルート（DomainRoot）でも、同じ操作と確定可否を確認する。常駐側だけに履歴を
+ * 保つため、画面でファイルを開き直すと Undo が消える話とは区別する。
+ */
 function fromReopened(root: DomainRoot, op: Op, step: number, expectedKind: Kind, expectedRecord: Snapshot): DomainRoot {
   const before = recorded(root);
   const chosen = prepare(root, op, step);

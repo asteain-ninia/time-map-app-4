@@ -80,9 +80,9 @@ export function longEdgeStartIndexes(
 }
 
 /**
- * 半周以上の辺 a → b（連続の経度）を、短いほうでつなぐ並びで書けるように割る点。a から b への順に返す。数はいちばん
- * 少なくする（1 周未満の辺なら 1 点、1 周の辺なら 2 点）。位置は辺の等分点で、西の端から数えて目盛りへ丸めるので、
- * 辺の向き・輪の始点・周によらず同じになる。
+ * 半周以上の辺 a → b（連続した経度）を、短い経路でつなぐ頂点列で表せるように分割する点。a から b への順に返す。
+ * 分割点は最小限にする（1 周未満の辺なら 1 点、1 周の辺なら 2 点）。位置は辺の等分点で、西の端から数えて目盛りに
+ * 丸めるため、辺の向き・輪の始点・周によらず同じになる。
  */
 export function longEdgeSplitPoints(a: WorldCoordinate, b: WorldCoordinate): WorldCoordinate[] {
   const [west, east] = a.lon < b.lon ? [a, b] : [b, a];
@@ -220,10 +220,11 @@ export interface IntroducedLongEdgeHints<Id> {
    */
   readonly movedLonDeg?: number;
   /**
-   * 吸着で吸着先の番号になった頂点。後の並びで吸着先が離した座標と同じ点にあるときだけ、番号の付け替えと同じに
-   * 「掴んだ頂点が前の位置から動いた」と読む。違う位置にある並びでは使わない: 吸着した頂点は、吸着先が動く年からは
-   * 吸着先と一緒に、利用者が動かした量と関係のない所へ移る。前の位置から動いた量で置くと、半周近く移ったときに
-   * 向きを読み違え、保存できる形を断る。吸着先を前から持っている並び（吸着先の地物の輪）にも使わない。
+   * 吸着により吸着先の番号になった頂点。操作後の並びで、吸着先が離した座標と同じ点にあるときだけ、番号の付け替えと
+   * 同じように「掴んだ頂点が元の位置から動いた」と解釈する。違う位置にある並びでは使わない。吸着した頂点は、
+   * 吸着先が動く年からは吸着先と一緒に、利用者が動かした量とは無関係な位置へ移るためである。元の位置からの移動量で
+   * 計算すると、半周近く移ったときに向きを読み違え、保存可能な形を拒否してしまう。吸着先を前から持っている並び
+   * （吸着先の地物の輪）にも使わない。
    */
   readonly snapped?: SnappedVertexHint<Id>;
   /**
@@ -449,8 +450,8 @@ export interface RestoreDroppedPointsOptions {
    */
   readonly toleranceCells?: number;
   /**
-   * すべての結果のどれにも無い候補だけを戻す（{@link restoreDroppedPointsAcross} 専用）。
-   * 分割の従来経路では、片のどれかに残っている元の頂点をほかの片へ戻さない（B277）。
+   * どの結果にも無い候補だけを戻す（{@link restoreDroppedPointsAcross} 専用）。従来の分割処理では、
+   * いずれかの片に残っている元の頂点をほかの片へ戻さない（B277）。
    */
   readonly onlyCandidatesMissingFromAllResults?: boolean;
 }

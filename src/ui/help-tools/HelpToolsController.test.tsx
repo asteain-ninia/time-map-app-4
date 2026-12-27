@@ -45,10 +45,10 @@ function makeStore(): StoreApi<SessionStore<DomainProject>> {
 }
 
 /**
- * K-6 (教訓 5.13): store の既定モードは「読むだけ」(EDIT_MODE.View) で、そのとき設定
- * ダイアログのプロジェクト設定は触れない。プロジェクト設定を**書ける**ことを見る検査は
- * この編集モードの store を使う。「読むだけでは書けない」側の固定は
- * `ui/shell/view-only-gate.test.tsx` の表が本物の結線ごと受け持つ。
+ * K-6 (教訓 5.13): store の既定モードは「読むだけ」(EDIT_MODE.View) で、そのとき設定ダイアログの
+ * プロジェクト設定は操作できない。プロジェクト設定を**書ける**ことを確認する検査では、この編集
+ * モードの store を使う。「読むだけでは書けない」側の検証は `ui/shell/view-only-gate.test.tsx` の
+ * 表が実際の結線ごと担う。
  */
 function makeEditableStore(): StoreApi<SessionStore<DomainProject>> {
   return createSessionStore<DomainProject>({
@@ -206,8 +206,9 @@ describe('dispatching each command opens its view (the 結線)', () => {
     expect(onRequestBasemapReplace).toHaveBeenCalledTimes(1);
   });
 
-  // B180 の残り: 選んで置いた画像は設定を開いているあいだ地図に出るので、設定がどの経路で閉じても
-  // （［キャンセル］を通らない閉じ方でも）置いたものを捨てる。残ると、選んだ画像が地図に出たままになる。
+  // B180 の残り: 選択して配置した画像は設定を開いている間は地図に表示されるため、設定がどの経路で
+  // 閉じても（［キャンセル］を通らない閉じ方でも）破棄する。残ると、選んだ画像が地図に
+  // 表示されたままになる。
   describe('B180: 設定が閉じたら、選んで置いた背景地図を捨てる', () => {
     const staged = {
       source: 'assets/basemap.img',
@@ -266,9 +267,10 @@ describe('dispatching each command opens its view (the 結線)', () => {
     });
   });
 
-  // B215: 設定を開いたまま別のプロジェクトへ替わったら（落としたファイルの読み込み・新規は設定を開いて
-  // いても届く）、プロジェクト設定の下書きを新しいプロジェクトの値で作り直す。残すと、入力欄が前の
-  // プロジェクトの値のまま出て、［保存］がその値を新しいプロジェクトへ入れる。
+  // B215: 設定を開いたまま別のプロジェクトに切り替わったら（ドロップしたファイルの読み込み・新規作成は
+  // 設定を開いていても実行される）、プロジェクト設定の下書きを新しいプロジェクトの値で作り直す。
+  // 残すと、入力欄が前のプロジェクトの値のまま表示され、［保存］するとその値が新しいプロジェクトに
+  // 反映される。
   describe('B215: 設定を開いたままプロジェクトが替わったら、下書きを作り直す', () => {
     const switchTo = (
       store: StoreApi<SessionStore<DomainProject>>,

@@ -330,8 +330,8 @@ describe('createLiveContextMenuPort — promotes gate（A1: 開くが昇格し�
   });
 
   it('promotes は要求のたびに読み直す（古い写しを掴まない。教訓 5.6）', () => {
-    // 下書きの有無は要求ごとに変わる。作った時点の値を焼き付けていると、道具を
-    // 構えた瞬間の値のまま昇格し続ける／止まり続ける。
+    // 下書きの有無は要求ごとに変わる。作った時点の値を固定していると、ツールを選択した時点の
+    // 値のまま昇格し続ける／止まり続ける。
     let drawing = true;
     const h = promotesHarness(() => !drawing);
     const hit = featureBodyHit(asFeatureId('f-4'));
@@ -344,8 +344,8 @@ describe('createLiveContextMenuPort — promotes gate（A1: 開くが昇格し�
   });
 
   it('suspended:true が勝つ ―― promotes:true でも両方とも走らない（既存の契約）', () => {
-    // `suspended`（ダイアログ）と `promotes`（下書き）は別の口である。畳んで 1 本に
-    // すると、ここか上の「開く」のどちらかが必ず落ちる。
+    // `suspended`（ダイアログ）と `promotes`（下書き）は別の経路である。まとめて 1 本にすると、
+    // ここか上の「開く」のどちらかが必ず失敗する。
     const promoted: HitResult[] = [];
     const opened: { clientX: number; clientY: number; hit: HitResult }[] = [];
     const port = createLiveContextMenuPort({
@@ -431,9 +431,9 @@ describe('createLiveContextMenuPort — 測量の線（増分 8C）', () => {
     expect(h.opened[0]?.hit).toBe(hit);
   });
 
-  // 増分 8C の手直し（反証 #1）: 把手は測量の線より上に描かれているので、把手の当たりが勝つ。
-  // 旧版は頂点の当たりでも線を見て昇格を止め、メニューの「頂点を削除」が **選択中の別の地物の
-  // 頂点** に向いた。
+  // 増分 8C の手直し（反証 #1）: 把手は測量の線より上に描かれているので、把手の当たり判定が
+  // 優先される。旧版は頂点に当たった場合でも線を確認して昇格を止め、メニューの「頂点を削除」が **
+  // 選択中の別の地物の頂点** を対象にしていた。
   it('頂点の把手に当たったら線を調べず、従来どおりその頂点を昇格する（把手は線より上）', () => {
     const h = surveyHarness(() => [2]);
     const hit = vertexHit(asFeatureId('A'), asVertexId('va'));

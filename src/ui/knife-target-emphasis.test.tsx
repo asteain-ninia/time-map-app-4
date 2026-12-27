@@ -130,8 +130,8 @@ function commit(root: DomainRoot, f: { feature: Feature; vertices: Vertex[] }): 
 }
 
 /**
- * FR-35 の真の集約構成: shapeless な集約地物 `agg` の下に、離れた2つの末端リーフ。
- * 既定の集約表示 (globalDepth=0) では `agg` の集約形状(子の和)だけが描かれ、子は描かれない。
+ * FR-35 の真の集約構成: shapeless な集約地物 `agg` の下に、離れた 2 つの末端地物（リーフ）がある。
+ * 既定の集約表示 (globalDepth=0) では `agg` の集約形状(子の和)だけが描画され、子は描画されない。
  */
 function trueAggregateRoot(): {
   root: DomainRoot;
@@ -154,10 +154,10 @@ function trueAggregateRoot(): {
 }
 
 /**
- * FR-37 の直轄領構成 (末端→集約の遷移状態): 親自身が末端地物として自分の形状 = 直轄領
- * ([0,10]²) を持ちつつ、離れた子リーフ ([20,30]²) を従える。U08 の `resolveFeatureArea`
- * は「子を持つ末端は自分の footprint も残す」ので、描かれる集約形状は 親∪子 = 2 片。
- * 親の生形状だけを強調すると、子の footprint をクリックしたのに全く別の場所が光る。
+ * FR-37 の直轄領構成 (末端→集約の遷移状態): 親自身が末端地物として自分の形状 = 直轄領([0,10]²) を
+ * 持ちつつ、離れた子リーフ ([20,30]²) も持つ。U08 の `resolveFeatureArea` は「子を持つ末端は自分の
+ * footprint も残す」ので、描画される集約形状は 親∪子 = 2 片になる。親自身の形状だけを強調すると、
+ * 子の footprint をクリックしたのに全く別の場所が強調表示される。
  */
 function directTerritoryRoot(): {
   root: DomainRoot;
@@ -220,8 +220,8 @@ describe('W3-A ナイフ対象取得 — 集約表示でもクリック位置の
     const { root, aggId, childAId, childBId } = trueAggregateRoot();
     const ports = knifePorts(root);
 
-    // 集約表示 (globalDepth=0) では agg の集約形状しか描かれないが、ナイフの対象は
-    // クリック位置の LEAF (FR-44: 集約地物は分割対象にならない → リーフへ解決する).
+    // 集約表示 (globalDepth=0) では agg の集約形状しか描画されないが、ナイフの対象はクリック位置の
+    // LEAF (FR-44: 集約地物は分割対象にならない → リーフへ解決する)。
     expect(ports.featureAtPoint({ lon: 2, lat: 2 })).toBe(childAId);
     expect(ports.featureAtPoint({ lon: 12, lat: 2 })).toBe(childBId);
     // 旧実装は表示解決の集約体 id を返していた(= LEAF ゲートで必ず拒否 = 分割不能).
@@ -284,9 +284,9 @@ describe('W3-A ナイフ対象取得 — 集約表示でもクリック位置の
   });
 
   it('FR-37 重なり構成: 重なり部分の勝者はレンダラ最前面 (drawnAreaAt) と一致する', () => {
-    // レビュー LOW #4: 親 footprint と子が重なる入れ子で、ナイフが拾うリーフと
-    // レンダラが最前面に描くリーフが食い違えば「クリックした場所と別の場所が光る」が
-    // 別経路で再発する。両者を同じ点で突き合わせて固定する。
+    // レビュー LOW #4: 親 footprint と子が重なる入れ子で、ナイフが選択するリーフとレンダラが
+    // 最前面に描画するリーフが食い違えば「クリックした場所と別の場所が光る」が別経路で再発する。
+    // 両者を同じ点で照合して固定する。
     const { root, parentId, childId } = overlappingTerritoryRoot();
     const ports = knifePorts(root);
     const overlap = { lon: 6, lat: 6 }; // 親 [0,10]² ∩ 子 [4,8]²
@@ -525,8 +525,8 @@ describe('W3-A fix-forward: 取得済みターゲットは時刻 / FR-113 の変
       h.store.getState().setCurrentTime(timePointYear(1500), 'numericJump');
     });
 
-    // 取得時の形で凍結せず、現在時刻に対して解決し直している
-    // (= 確定が anchorTime()=現在時刻で切る形と、ユーザーが見ている強調が一致する)。
+    // 取得時の形で固定せず、現在時刻に対して解決し直している (= 確定時に anchorTime()=現在時刻で
+    // 分割する形と、ユーザーが見ている強調表示が一致する)。
     expect(h.resolveLeafShape.mock.calls.length).toBeGreaterThan(callsAfterSelect);
     const emphasisAtT1 = lastEmphasis(h);
     expect(emphasisAtT1).toHaveLength(1);

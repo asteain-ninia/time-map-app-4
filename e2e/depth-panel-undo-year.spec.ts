@@ -65,7 +65,8 @@ for (const { title, years } of [
   });
 }
 
-// B499: 板の中の数値欄に焦点があるとき。戻す文字がその欄に無いと、ブラウザの文字の取り消しが年の欄の値を戻していた。
+// B499: パネルの中の数値欄にフォーカスがあるとき。取り消す文字がその欄に無いと、ブラウザの入力取り消しが年の欄の値を
+// 戻していた。
 const FIELDS = {
   '深さの「ここから M 段」': {
     button: 'option-depth-button',
@@ -96,7 +97,10 @@ for (const [title, ids] of Object.entries(FIELDS)) {
       await page.getByTestId(ids.button).click();
       await page.getByTestId(ids.enable).click();
 
-      /** 打鍵の後、欄の値・年の欄・焦点・断りの文の有無を見る。断りの文は、前の文を別の文に替えてから見る。 */
+      /**
+       * キー入力の後、欄の値・年の欄・フォーカス・断りの文の有無を確認する。断りの文は、前の文を別の文に
+       * 替えてから確認する。
+       */
       const expectAfter = async (key: 'z' | 'y', value: string, refused: boolean): Promise<void> => {
         const text = APP_STRINGS.shortcutBusyPopover(MENU_ITEM_LABELS[key === 'z' ? 'edit.undo' : 'edit.redo']);
         await page.keyboard.press(`Control+${key}`);

@@ -1,5 +1,6 @@
-// 確定の取り消し単位（U12）: 前後の根から地物の増減と記録の変わった地物を数え、根を丸ごと入れ替える
-// 1 つのコマンドにする。確定の束ね（`consistency-binding.ts`）と全部の年の削除が使う。
+// 確定の取り消し単位（U12）: 前後のルートから地物の増減と記録が変わった地物を数え、ルートを丸ごと
+// 入れ替える 1 つのコマンドにする。確定の結び付け処理（`consistency-binding.ts`）と全部の年の削除が
+// 使う。
 
 import { createStateSwapCommand, defineCommandKind, type Command } from '../domain/command/index';
 import { createCommandResult, type CommandResult } from '../domain/command/result';
@@ -153,8 +154,8 @@ function makeCommand(
     ...survived,
     ...deleted,
   ]);
-  // 取り消しは対称（教訓 5.23）: 生まれたものは消え、消えたものは戻るので、選択の洗い直しが消えた id を外し、
-  // 戻った id を選び直せる（{@link createStateSwapCommand}）。
+  // 取り消しは対称である（教訓 5.23）。作成されたものは消え、削除されたものは戻るため、選択状態を再評価する
+  // 際に消えた id を外し、戻った id を選び直せる（{@link createStateSwapCommand}）。
   const forward: CommandResult = createCommandResult({
     created,
     survived,

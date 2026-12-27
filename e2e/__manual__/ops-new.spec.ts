@@ -41,7 +41,8 @@ recordScenario('ops-new', {
     await expect(page.locator('[data-testid^="feature-list-item-"]')).toHaveCount(0);
     ctx.mark('白紙になった');
     await ctx.pause(2500);
-    // 地図は前のファイルの寄せ方のままなので、地図の右下の［全体］で同梱の出界図の全体を見せる。
+    // 地図は前のファイルの表示状態のままなので、地図の右下の［全体］で同梱の出界図の全体を
+    // 表示する。
     const layer = page.getByTestId('map-input-layer');
     await ctx.click(page.getByTestId('map-fit-all'), { label: '全体' });
     await expect.poll(async () => Number(await layer.getAttribute('data-zoom')), { message: '全体を見る縮尺' }).toBeLessThan(10);

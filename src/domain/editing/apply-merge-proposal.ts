@@ -67,20 +67,19 @@ import { vertexGroupsMovingTogether } from './vertex-track-follow';
 // --- merge slice (U30 MergeProposal → fold targets into one result) ---------
 
 /**
- * 結合の「共有頂点の付け替え」を、**その年 `at` より後ろの錨**へ引き継ぐ（GPT の再審査 2）。`at` の時点の付け替え
- * （{@link applyVertexRemapToHistories}）だけだと、隣が後ろに錨（名前だけ変えた錨など）を
- * 持つとき、そこから隣は旧 id に戻って結んだ国との共有が切れる（結んだ国の頂点を動かしても隣が
- * 付いてこない）。分割の手順 5 の (a) と同じく、錨ごとに座標が同じ id だけを付け替える。その頂点を
- * 引かない錨・座標が違う錨は触らずに先へ進む（B144 とその審査の指摘 3。以前は何も付け替えなかった錨で
- * 履歴ごと打ち切っていた）。結んだ国そのもの（`skip`）は、同じ決まりで付け替えた番号で書いてある
- * （`merge/result-series.ts`）ので触らない。
- * 結んだ元の国（`deletedIds`）も隣と同じ付け替えを受ける（B290・B291）。居なくなる区間の錨は手順 1 で
- * 切ってあるので、ここで触るのは区間の外に残る錨（時間的飛び地を挟んで戻る錨）と、
- * ほかの系列の写しに残る記録だけである。飛ばすと、戻った元の国は旧 id、隣は新しい id を引いて、
- * 同じ座標の別の頂点になり共有が切れる。付け替えは結果地物の終わりでも打ち切らない（分割の B278 と
- * 同じく、1 つの頂点は結合した年から先、どの年も同じ id で引く。終わりで打ち切っても、その前に始まる
- * 隣の錨は新しい id のまま終わりの先まで延びる一方、終わりの後に始まる隣の錨は旧 id のまま残るので、
- * 戻る元の国をどちらに揃えても共有が保てない）。
+ * 結合の「共有頂点の付け替え」を、**その年 `at` より新しい年の歴史の錨**へ引き継ぐ（GPT の再審査 2）。`at` の
+ * 時点の付け替え（{@link applyVertexRemapToHistories}）だけだと、隣接地物がより新しい年に歴史の錨（名前だけ
+ * 変えたものなど）を持つとき、そこから隣接地物は旧 id に戻って結合後の国との共有が切れる（結合後の国の頂点を
+ * 動かしても隣接地物が追従しない）。分割の手順 5 の (a) と同じく、歴史の錨ごとに座標が同じ id だけを付け替える。
+ * その頂点を参照しない歴史の錨や座標が違う歴史の錨は変更せずに先へ進む（B144 とその審査の指摘 3。以前は何も付け
+ * 替えなかった歴史の錨で履歴ごと打ち切っていた）。結合後の国そのもの（`skip`）は、同じ規則で付け替えた番号で
+ * 書いてある（`merge/result-series.ts`）ため変更しない。結合元の国（`deletedIds`）も隣接地物と同じ付け替えを
+ * 受ける（B290・B291）。存在しなくなる区間の歴史の錨は手順 1 で除いてあるため、ここで変更するのは区間の外に残る
+ * 歴史の錨（時間的飛び地を挟んで戻るもの）と、ほかの系列のコピーに残る記録だけである。これを飛ばすと、戻った
+ * 結合元の国は旧 id、隣接地物は新しい id を参照して同じ座標の別頂点となり、共有が切れる。付け替えは結果地物の
+ * 終了時でも打ち切らない（分割の B278 と同じく、1 つの頂点は結合した年以降、どの年も同じ id で参照する。終了時で
+ * 打ち切っても、その終了前に始まる隣接地物の歴史の錨は新しい id のまま終了先まで延びる一方、終了後に始まる
+ * 隣接地物の歴史の錨は旧 id のまま残るため、戻る結合元の国をどちらに揃えても共有を保てない）。
  */
 function carryMergeRemapIntoLaterAnchors(
   histories: readonly FeatureHistory[],
@@ -102,7 +101,7 @@ function carryMergeRemapIntoLaterAnchors(
   });
 }
 
-/** 主体の土地を合わせた形を作れない時点の断り。年と、主体の名前（合体した年の表示名）を持たせて投げる。 */
+/** 主体の土地を合わせた形を作れない時点での拒否。年と、主体の名前（合体した年の表示名）を持たせて投げる。 */
 function refuseLaterShape(
   root: DomainProject,
   refused: Extract<MergeSeriesPlan, { readonly kind: 'refused' }>,
@@ -116,9 +115,9 @@ function refuseLaterShape(
 }
 
 /**
- * 結果地物（末端地物）の、合体した年より新しい年の計画（`merge/result-series.ts`）。合わせた形を作れない時点があれば断る。
- * 新しい番号は、記録と提案にある番号を避けて決定的に採番する（確定の試し当てが何度呼ばれても同じ番号になる。
- * `materialize-over-time.ts` と同じ口）。
+ * 結果地物（末端地物）の、合体した年より新しい年の計画（`merge/result-series.ts`）。結合した形を作れない時点があれば
+ * 拒否する。新しい番号は、記録と提案にある番号を避けて決定的に採番する（確定の試行が何度呼ばれても同じ番号になる。
+ * `materialize-over-time.ts` と同じ方式）。
  */
 function planResultSeries(
   root: DomainProject,
@@ -148,8 +147,8 @@ function planResultSeries(
 }
 
 /**
- * 結果地物（集約地物）の直轄領を 1 つにまとめる計画（`merge/result-direct-domain.ts`）。まとめなくてよければ undefined。
- * 作れない時点の断りと番号の採番は {@link planResultSeries} と同じ。
+ * 結果地物（集約地物）の直轄領を 1 つにまとめる計画（`merge/result-direct-domain.ts`）。まとめる必要がなければ
+ * undefined を返す。作成できない場合の拒否処理と採番は {@link planResultSeries} と同じ。
  */
 function planResultDirectDomain(
   root: DomainProject,
@@ -178,8 +177,8 @@ function planResultDirectDomain(
 }
 
 /**
- * 主体の直轄領の、結果地物の下に居る間の記録を、計画の 1 つの直轄領に替えた記録。番号が続く直轄領は、残る記録
- * （合体した年より前と、時間的飛び地の後）と同じ歴史に入れる。
+ * 主体の直轄領の、結果地物の下にある間の記録を、計画の 1 つの直轄領に替えた記録。番号が続く直轄領は、残る記録
+ * （合体した年より古い年と、時間的飛び地のより新しい年）と同じ履歴に入れる。
  */
 function writeResultDirectDomain(
   histories: readonly FeatureHistory[],
@@ -222,10 +221,10 @@ function resultSeriesOf(
 }
 
 /**
- * 集約地物に作り替えた結果地物と、その新しい直轄領の、**前の錨と中身が同じ歴史の錨** を前の錨につなぐ。結果地物の錨は
- * 主体の土地が変わる時点ごとにあるが、作り替えた後の土地の変化は直轄領の記録にあり、結果地物の中身（下位領域の並び）は
- * 変わらない。どちらもこの確定で新しく作る歴史なので、利用者が書いた錨は消えない（`before` に歴史のある
- * 地物には触らない）。純粋。
+ * 集約地物に作り替えた結果地物と、その新しい直轄領の、**前の錨と内容が同じ歴史の錨** を前の錨につなぐ。結果地物の
+ * 歴史の錨は主体の土地が変わる時点ごとにあるが、作り替えた後の土地の変化は直轄領の記録にあり、結果地物の内容
+ * （下位領域の並び）は変わらない。どちらもこの確定で新しく作る歴史なので、利用者が書いた歴史の錨は消えない（`before`
+ * に歴史のある地物には触らない）。純粋関数。
  */
 function joinRepeatedResultEntries(
   before: readonly FeatureHistory[],
@@ -313,8 +312,8 @@ export function applyMergeProposal(
     topCreatedId = gainingId;
     gainingId = afterById.get(gainingId)?.parentId;
   }
-  // 0b・0c・1. 主体・その下位領域の記録を動かす。ダイアログの予告（`planMergeParentChanges`）と同じ 1 本。結合した年の
-  // 下位領域と続く結ぶ対象の、確定の年の記録（ここで結合した年に割った錨）は、手順 2 が提案の姿で書き直す。
+  // 0b・0c・1. 主体・その下位領域の記録を動かす。ダイアログの予告（`planMergeParentChanges`）と同じ処理。結合した年の
+  // 下位領域と続く結ぶ対象の、確定の年の記録（ここで結合した年に分割した歴史の錨）は、手順 2 が提案の内容で書き直す。
   const moved = moveMergeRecords(
     current.histories,
     {
@@ -346,11 +345,11 @@ export function applyMergeProposal(
     );
   }
 
-  // 2c. **結合で消える地物の直轄領は、その地物が居なくなる区間では一緒に無くす**（B345）。消える地物が結合した年より
-  // 後の年に集約地物になって直轄領を持つと、その直轄領は結合した年の下位領域ではないので結果地物へ移さず（手順 0c）、
-  // ここで切る。切らないと、上位領域の居ない直轄領として残る（読み込みの検査が言い、結果地物とも重なる）。結合した年に
-  // 消える地物の直轄領だったものは、手順 0c の付け替えで居なくなる区間の間は結果地物を指すので切られない。
-  // 居なくなる区間の外（時間的飛び地を挟んで戻る年）の直轄領は残る。
+  // 2c. **結合で消える地物の直轄領は、その地物が存在しなくなる区間ではあわせて除く**（B345）。消える地物が結合した
+  // 年より新しい年に集約地物となって直轄領を持つ場合、その直轄領は結合した年の下位領域ではないため結果地物へ移さず
+  // （手順 0c）、ここで除く。除かないと、上位領域のない直轄領として残る（読み込み時の検査で検出され、結果地物とも
+  // 重なる）。結合した年に消える地物の直轄領だったものは、手順 0c の付け替えによって存在しなくなる区間の間は
+  // 結果地物を指すため除かれない。存在しなくなる区間の外（時間的飛び地を挟んで戻る年）の直轄領は残る。
   histories = cutDirectDomainsOfMergeEndingTargets(root.histories, histories, later.fates, calendar);
 
   // 3. Created features (result feature + any new上位領域): a fresh history each, starting
@@ -540,10 +539,11 @@ export function applyMergeProposal(
 
   // 下位領域を失って、どの年にも存在しなくなった上位領域（その上も）は、記録ごと落とす（B381）。
   histories = dropParentsVacatedByMerge(root.histories, histories, snapshot.targetIds, calendar);
-  // どの年からも消えた上位領域・結んで消えた地物を、ほかの年の記録が指して残らないようにする（B191-3a）。
+  // どの年からも消えた上位領域と、結合で消えた地物を、ほかの年の記録が参照したまま残らないようにする
+  // （B191-3a）。
   histories = scrubReferencesToVanished(root.histories, histories, calendar);
-  // 作り直した角の番号の付け替えを、書き置きにも残す。残さないと、後の年に動かした角の書き置きが元の番号を指した
-  // まま残り、結果地物をさらに結合する・その角へ吸着するときに、その年の動きを読めない（B461）。
+  // 作り直した角の番号の付け替えを、書き置きにも残す。残さないと、より新しい年に動かした角の書き置きが元の番号を
+  // 指したまま残り、結果地物をさらに結合するときやその角へ吸着するときに、その年の動きを読み取れない（B461）。
   const renamed = remaps.reduce(
     (marked, step) =>
       withVertexRenameMarks(marked, mergeRenames(root, step, histories, calendar), step.at, calendar, histories),
@@ -616,9 +616,11 @@ function mergeRenames(
   return renames;
 }
 
-/** どの段で所属の輪を見つけても、同じ置き場の名前と最初の時刻を案内する。確定の年に居る
- * 地物はその年の呼び方（名前が無ければ id）だけで呼び、輪になる年の名前へ進まない。
- * 確定の年に居なければ記録から引いて所有者が付けた名前を出す（B432・仮決定 74）。 */
+/**
+ * どの段階で所属関係の循環を見つけても、同じ置き場の名前と最初の時刻を案内する。確定の年に存在する
+ * 地物はその年の呼び方（名前が無ければ id）だけを使い、循環が生じる年の名前は使わない。確定の年に
+ * 存在しなければ、記録から所有者が付けた名前を取得して表示する（B432・仮決定 74）。
+ */
 function refuseMergeParentCycle(
   histories: readonly FeatureHistory[],
   destinationId: FeatureId,
@@ -636,8 +638,9 @@ function refuseMergeParentCycle(
 }
 
 /**
- * 結合で消える地物の直轄領（自分の系列を持ち、消える地物を上位領域に指す印のある末端地物）を、消える地物の居なくなる
- * 区間（行き先 `fates` の `gone`）と、消える地物が集約地物でない年（直轄領の存在しない年）だけ無くす（手順 2c。B345）。純粋。
+ * 結合で消える地物の直轄領（自分の系列を持ち、消える地物を上位領域として指す印のある末端地物）を、消える地物が
+ * 存在しなくなる区間（行き先 `fates` の `gone`）と、消える地物が集約地物でない年（直轄領の存在しない年）だけ削除する
+ * （手順 2c。B345）。純粋関数。
  */
 function cutDirectDomainsOfMergeEndingTargets(
   before: readonly FeatureHistory[],

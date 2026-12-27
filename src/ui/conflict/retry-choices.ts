@@ -19,8 +19,8 @@ import type { ResolutionDrafts } from './model';
 export type RowChoice = 0 | 1;
 
 /**
- * 固定した行順の、各行の選び方。行が無い・同じ id の行がある・同じ地物どうしの行・選んでいない行があれば undefined
- * （推測して補わない）。
+ * 固定された行順での、各行の選択内容。行が無い・同じ id の行がある・同じ地物どうしの行・未選択の行があれば
+ * undefined を返す（推測して補わない）。
  */
 export function rowChoices(conflicts: readonly Conflict[], drafts: ResolutionDrafts): readonly RowChoice[] | undefined {
   if (conflicts.length === 0 || new Set(conflicts.map((c) => c.id)).size !== conflicts.length) return undefined;
@@ -46,8 +46,9 @@ export function choicesKey(choices: readonly RowChoice[]): string {
 }
 
 /**
- * 断られた組（`rejected`。{@link choicesKey} の集まり）に入っていない組のうち、`own` から選び方を変える行が最少の
- * もの。同数なら、上の行を `own` のまま保つほう（変えるのは下の行）。全部の組が断られていれば null。
+ * 拒否された組み合わせ（`rejected`。{@link choicesKey} の集合）に含まれない組み合わせのうち、`own` から選択を
+ * 変える行が最少のものを返す。同数なら、上の行を `own` のまま保つ方（変えるのは下の行）を選ぶ。すべての組み
+ * 合わせが拒否されていれば null。
  */
 export function nearestUntried(
   own: readonly RowChoice[],

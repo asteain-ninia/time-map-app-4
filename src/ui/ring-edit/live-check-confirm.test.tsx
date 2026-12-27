@@ -1,5 +1,5 @@
-// 描いている途中の知らせ（B894）を、本物の確定の手続き（`createRingEditBootstrap` の `startProcess`）と乱数で比べる。
-// 知らせが出ないのに確定できない形は、FR-25 の制約とは別の理由（輪郭の自己交差など）で断られる形だけである。
+// 描画中の通知（B894）を、実際の確定処理（`createRingEditBootstrap` の `startProcess`）とランダムな入力で比べる。
+// 通知が出ないのに確定できない形は、FR-25 の制約とは別の理由（輪郭の自己交差など）で拒否される形だけである。
 
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';

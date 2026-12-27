@@ -44,9 +44,9 @@ type Destination =
   | { readonly kind: 'create'; readonly name: string };
 
 /**
- * 一覧を絞って、その地物の行を見えるようにする。木の形のまま絞ると、前に選んだ地物の上位領域の下の行が
- * 全部並び、目当ての行が窓の外に出ることがある（バグ狩りの 1-6）。そのときは平らな並びで探す
- * （平らな並びには集約地物が出ないので、先に木で探す）。
+ * 一覧を絞り込んで、対象の地物の行を表示する。ツリー表示のまま絞り込むと、前に選んだ地物の
+ * 上位領域配下の行がすべて並び、目的の行が表示範囲の外に出ることがある（バグ狩りの 1-6）。その場合は
+ * フラット表示で探す（フラット表示には集約地物が出ないため、先にツリー表示で探す）。
  */
 async function revealRow(page: Page, row: Target): Promise<void> {
   await page.getByTestId('sidebar-tab-list').click();
@@ -108,7 +108,7 @@ async function reparentMarked(page: Page, targets: readonly Target[], to: Destin
   return preview;
 }
 
-/** 上書き保存する。**保存の前の確認が出たら失敗にする**（直す前は「一覧が食い違っています」が出た）。 */
+/** 上書き保存する。**保存前の確認が出たら失敗にする**（修正前は「一覧が食い違っています」が表示された）。 */
 async function saveWithoutPreSave(page: Page): Promise<void> {
   await page.getByTestId('statusbar').click();
   await page.keyboard.press('Control+s');

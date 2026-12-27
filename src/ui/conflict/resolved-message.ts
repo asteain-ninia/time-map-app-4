@@ -15,9 +15,9 @@ import { formatTimePoint } from '../timeline/time-display';
 import { RESOLVED_STRINGS } from './strings';
 
 /**
- * 利用者が作ろうとした地物 `createdIds` のうち、確定した記録のどの年にも無いものを言う文（B738）。無ければ空。
- * 覆った側の頂点だけが記録に残ることがあり（B439）、そのときは「実行しました」だけだと、できたように読める。
- * 直轄領は、確定が自動で作るものなので渡さない。
+ * 利用者が作ろうとした地物 `createdIds` のうち、確定した記録のどの年にも無いものを伝える文（B738）。無ければ
+ * 空文字列。覆った側の頂点だけが記録に残ることがあり（B439）、そのときは「実行しました」だけだと
+ * 作成されたように読める。直轄領は確定処理が自動で作るものなので渡さない。
  */
 export function neverCreatedText(
   createdIds: readonly FeatureId[],
@@ -33,8 +33,9 @@ export function neverCreatedText(
 }
 
 /**
- * 解消した重なりの一覧から状態行の文を作る。年は最初の 1 件の重なりの年（後の年にだけ重なったなら
- * その年。範囲なら始まり）。一覧が空なら null（何も解消していないのに「解消しました」とは言わない）。
+ * 解消した重なりの一覧から状態行の文を作る。年は最初の 1 件の重なりの年（より新しい年だけで重なった
+ * 場合はその年。範囲なら開始年）。一覧が空なら null（何も解消していないのに「解消しました」とは
+ * 表示しない）。
  */
 export function conflictResolvedMessage(conflicts: readonly Conflict[]): string | null {
   const first = conflicts[0];

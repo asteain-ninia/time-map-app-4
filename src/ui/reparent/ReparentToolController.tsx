@@ -110,9 +110,9 @@ export interface ReparentToolControllerProps<S> {
   /** The features effective at the reparent anchor time (live-lookup). */
   readonly resolveFeatures: ResolveFeatures;
   /**
-   * その年の記録の断面の地物（live-lookup の `recordedFeaturesAt`）。渡すと、その年に存在しない集約地物が、行き先の候補の
-   * 木に添え書き付きで出て、選んで確定できる（問 2 の段 Q2-11a）。渡さないホスト（単体の検査台）では、候補は存在する
-   * 地物だけ。
+   * その時点の記録に含まれる地物（live-lookup の `recordedFeaturesAt`）。これを渡すと、その年に存在しない集約地物が、
+   * 移動先候補のツリーに注釈付きで表示され、選択して確定できる（問 2 の段 Q2-11a）。渡さないホスト（単体テスト用の
+   * 環境）では、候補はその年に存在する地物だけになる。
    */
   readonly resolveRecordedFeatures?: ResolveRecordedFeatures | undefined;
   /** The anchor time the reparent confirms at (UI 文脈優先). */
@@ -408,8 +408,8 @@ export function ReparentToolController<S>(
   /** ダイアログでいま選んでいる行き先の呼び名（オプションバーの対象欄に出す）。 */
   const [optionsDestination, setOptionsDestination] = useState<string>(REPARENT_STRINGS.parentUnset);
 
-  // 対象が消えたら板も畳む（教訓 5.2: 一時的な UI は全経路で捨てる）。対象を離す
-  // Escape・［選択を解除］・道具を降りる・確定 ―― どれも対象が空になる。
+  // 対象が消えたらダイアログも閉じる（教訓 5.2: 一時的な UI は全経路で捨てる）。対象を外す Escape・
+  // ［選択を解除］・ツールを終了する・確定はいずれも対象が空になる。
   const reparentTargetCount = reparent.targetIds.length;
   useEffect(() => {
     if (reparentTargetCount === 0) setOptionsChoice(null);
@@ -450,8 +450,8 @@ export function ReparentToolController<S>(
     // markedKey は配列の同一性ではなく中身で見る（一覧は毎回新しい配列を作る）。
   }, [isReparentActive, markedKey, targetSourceNow]);
 
-  // 素性欄の親欄からの「この枝で板を開いて」（増分 7 の中身 3b）。対象はその地物
-  // 1 件だけを出所 `property` で入れる（B385: 一覧の印は触らない）。
+  // 素性欄の親欄から「この枝でダイアログを開く」要求（増分 7 の中身 3b）。対象はその地物 1 件だけを
+  // 出所 `property` で渡す（B385: 一覧の印は触らない）。
   const openOptionsRequest = props.openOptionsRequest ?? null;
   const lastOpenNonceRef = useRef<number>(-1);
   useEffect(() => {

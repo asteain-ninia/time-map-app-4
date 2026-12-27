@@ -75,8 +75,9 @@ export interface YearRecords {
 }
 
 /**
- * 直轄領か残る面が引く頂点 `v` を、上位領域の外周にも入れるか。直轄領と居なくなる面の 2 つだけが引く頂点は、その 2 つの
- * 境の端なので入れない。隣だけが引く頂点は、編集の前から共有していない（T 字のままだった）ので入れない。
+ * 直轄領か残る面が参照する頂点 `v` を、上位領域の外周にも入れるか。直轄領となくなる面の 2 つだけが参照する頂点は、
+ * その 2 つの境の端なので入れない。隣だけが参照する頂点は、編集の前から共有していない（T 字のままだった）ので
+ * 入れない。
  */
 export function belongsOnOutline(v: Vertex, year: YearRecords): boolean {
   const inDirectDomain = year.directDomain.byId.has(v.id);
@@ -167,8 +168,9 @@ export function fitShapeToYear(
 }
 
 /**
- * 組み直した形に、残る面 `neighbours` が引く頂点のうち、この形の辺の途中に乗るものを入れる。`directDomain` の辺の途中に前から
- * 乗っていたもの（編集の前からの T 字）は入れない。返した土地の縁は居なくなった面の縁で、隣の頂点を持たないことがある。
+ * 組み直した形に、残る面 `neighbours` が参照する頂点のうち、この形の辺の途中に乗るものを入れる。`directDomain` の辺の
+ * 途中に前から乗っていたもの（編集の前からの T 字）は入れない。返した土地の縁はなくなった面の縁で、隣の頂点を
+ * 持たないことがある。
  */
 export function shareNeighbourVertices(
   built: RecordedShape,
@@ -190,8 +192,8 @@ export function shareNeighbourVertices(
 }
 
 /**
- * 輪 `ring` の頂点の並び `ids` の、辺の途中に乗る `candidates` を、その辺へ入れる（`bodies` にも足す）。1 つでも入れたら
- * 真。`vertexAt` は、1〜2 点で世界を一周する輪に残った半周以上の辺を割る点の頂点を返す。
+ * 輪 `ring`（頂点の並び `ids`）の辺の途中に乗る `candidates` を、その辺へ入れる（`bodies` にも足す）。1 つでも
+ * 入れたら真。`vertexAt` は、1〜2 点で世界を一周する輪に残った半周以上の辺を割る点の頂点を返す。
  */
 function insertMidEdge(
   ring: Ring,

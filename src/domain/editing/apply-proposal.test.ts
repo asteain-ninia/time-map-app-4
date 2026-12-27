@@ -230,8 +230,9 @@ describe('applySplitProposal', () => {
       };
     }
 
-    // 確定の口は時刻の関門より前に試しの確定を作るので、その年に居ない地物の提案でも投げない（関門が「その年には
-    // 居ない」と断る。`ui/consistency-binding.test.tsx` の時刻の断りの単体）。何も書かずにそのまま返す。
+    // 確定処理は時刻の関門より前に試しの確定を作るため、その年に存在しない地物の提案でも例外を投げない（関門が
+    // 「その年には居ない」と拒否する。`ui/consistency-binding.test.tsx` の時刻の拒否の単体テスト）。何も
+    // 書かずにそのまま返す。
     it('分割・穴あけ: その年に居ない地物（自分の歴史が後の年から）なら、何も書かずにそのまま返す', () => {
       const child = squareLeaf('child', ['c0', 'c1', 'c2'], [0, 1, 2]);
       const root: DomainProject = {
@@ -543,8 +544,8 @@ describe('applySplitProposal', () => {
       snapshot: { feature: inheritor.feature, vertices: inheritor.vertices, sharedCandidateIds: new Map() },
     });
 
-    // 新地物 f-new は共有 cut 境界 vi-1 を cite し、加えて自分の私的頂点 vn-1, vn-2 を持つ.
-    // 継承地物の新形状は vi-1(共有), vi-2, vi-3(非共有) を cite する.
+    // 新地物 f-new は共有の分断線境界 vi-1 を参照し、加えて固有の頂点 vn-1, vn-2 を持つ。継承地物の
+    // 新形状は vi-1（共有）、vi-2、vi-3（非共有）を参照する。
     const vn1 = createVertex(asVertexId('vn-1'), { lon: 10, lat: 0 });
     const vn2 = createVertex(asVertexId('vn-2'), { lon: 11, lat: 0 });
     const newSideFeature = createLeafFeature(

@@ -24,8 +24,8 @@ function attrs(tag: string): Record<string, string> {
 }
 
 /**
- * `relation/<id>/full` の XML から、役割 `outer` の way を端でつないだ 1 本の輪を作る。
- * 外周が 1 本の輪にならない（つながらない・閉じない・2 本以上ある）ときは断る。
+ * `relation/<id>/full` の XML から、役割 `outer` の way を端でつないだ 1 本の輪を作る。外周が 1
+ * 本の輪にならない（つながらない・閉じない・2 本以上ある）ときはエラーにする。
  */
 export function osmOuterRing(xml: string, relationId: number): OsmOuterRing {
   const nodes = new Map<string, LonLat>();

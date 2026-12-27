@@ -88,7 +88,7 @@ const degreesOf = (c: Cell): WorldCoordinate => createCoordinate(c.lon / QUANTIZ
 const nodeOf = ({ lon, lat }: Cell): string =>
   Math.abs(lat) === POLE ? (lat > 0 ? 'N' : 'S') : `${String(modTurn(lon))},${String(lat)}`;
 const isPoleNode = (node: string): boolean => node === 'N' || node === 'S';
-/** 平面の符号つきの広さの 2 倍（目盛りの単位。反時計回りが正）。桁落ちを避けて、最初の点からの差で測る。 */
+/** 平面の符号付き面積の 2 倍（目盛りの単位。反時計回りが正）。桁落ちを避けるため、最初の点からの差で計算する。 */
 const signedArea = (cells: readonly Cell[]): number =>
   planarRingSignedAreaX2(cells.map((c) => ({ lon: c.lon - cells[0]!.lon, lat: c.lat - cells[0]!.lat })));
 const pointKey = (p: WorldCoordinate): string => (isPole(p) ? (p.lat > 0 ? 'N' : 'S') : samePointKey(p));
@@ -134,7 +134,7 @@ function nextEdge(arriving: Edge, leaving: readonly Edge[]): Edge {
   )[0]!;
 }
 
-/** 全部の辺を、面の縁を 1 回りする列に分ける。どこかの点で入る辺と出る辺の数が合わなければ undefined。 */
+/** すべての辺を、面の縁を 1 周する列に分ける。どこかの点で入る辺と出る辺の数が一致しなければ undefined。 */
 function walkEdges(edges: readonly Edge[]): Edge[][] | undefined {
   const leaving = new Map<string, Edge[]>();
   const balance = new Map<string, number>();
@@ -230,7 +230,7 @@ function courseOf(edges: readonly Edge[]): Course | undefined {
     cells.push({ lon, lat: from.lat });
     lon += to.lon - from.lon;
     if (Math.abs(to.lat) !== POLE) return;
-    // 極に着いた。次に出る経度まで、土地の側の極の線に沿って進む。最初の極へ戻る分は輪を閉じる辺が受け持つ。
+    // 極に到達した場合、次に出る経度まで土地側の極の線に沿って進む。最初の極へ戻る分は、輪を閉じる辺が担う。
     cells.push({ lon, lat: to.lat });
     const next = ordered[i + 1]?.from.lon;
     if (next !== undefined) lon += to.lat > 0 ? -modTurn(lon - next) : modTurn(next - lon);
@@ -246,7 +246,8 @@ function courseOf(edges: readonly Edge[]): Course | undefined {
 function circlingLoop({ points, turns }: Course, stored: Stored): Loop {
   const written = (course: GeoRing): CirclingRing =>
     circlingRing(course.slice(0, -1).map(stored), turns > 0 ? POLE_SIDE.North : POLE_SIDE.South);
-  // 書いた点の並びを読み直して、同じ辺（向きは問わない）になるか。1〜2 点の輪郭は半周以上の辺を持てるので、長さでは見ない。
+  // 書いた点の並びを読み直して、同じ辺（向きは問わない）になるか確認する。1〜2 点の輪郭は半周以上の辺を持てるため、
+  // 長さでは判定しない。
   const edgeSet = (course: GeoRing): string =>
     course.slice(1).map((to, i) => undirected({ from: cellOf(course[i]!), to: cellOf(to) })).sort().join('|');
   const reads = (course: GeoRing): boolean => {
@@ -264,7 +265,8 @@ function ordinaryLoop({ points }: Course, stored: Stored): Loop {
   const bounds = signedArea(points.map(cellOf)) > 0;
   // 極に触れる角は、両隣の経線の上の極の点に開いたまま書く（./pole-corner のそろった並び）。
   const written = fillLongEdges(points, true).map((p) => (isPole(p) ? storedCoordinate(p) : stored(p)));
-  // 1 目盛りしか離れていない 2 本の長い辺は、割る点が同じ目盛りへ丸まる。同じ頂点を 2 度参照する輪は書けない。
+  // 1 目盛りしか離れていない 2 本の長い辺は、分割点が同じ目盛りに丸められる。同じ頂点を 2 度参照する輪は
+  // 書けない。
   const coast = written.filter((p) => !isPole(p));
   if (new Set(coast.map(pointKey)).size < coast.length) throw new Unwritable(WORLD_AREA_FAILURE.Calculation);
   return { ring: ordinaryRing(written), bounds };
@@ -323,9 +325,9 @@ export function southIsOuter(south: WorldRing, north: WorldRing, prior: PriorRin
  */
 function assemble(loops: readonly Loop[], prior: PriorRings): WorldArea {
   const pieces: { readonly outer: WorldRing; readonly holes: WorldRing[] }[] = [];
-  // 一周の輪は互いに交わらないので、北側の広さの大きい順が南から北への順になる。土地が北にある輪と南にある輪は
-  // 交互に並ぶ。同じ線の両側に土地があるとき（分割）は、南の土地を閉じるほうが先に来る。同じ線の 2 つの輪は、点の並びの
-  // 始点と向きが違うと広さの計算の誤差も違うので、先に測ったほうの広さを両方に使う。
+  // 一周の輪は互いに交わらないため、北側の面積の大きい順が南から北への順になる。土地が北にある輪と南にある輪は交互に
+  // 並ぶ。同じ線の両側に土地があるとき（分割）は、南の土地を閉じる輪が先に来る。同じ線の 2 つの輪は、点の並びの始点と
+  // 向きが異なると面積の計算誤差も異なるため、先に計算した面積を両方に使う。
   const northOfLine = new Map<string, number>();
   const northDeg2 = (ring: CirclingRing): number => {
     const line = ring.points.map(pointKey).sort().join(' ');
@@ -362,7 +364,8 @@ function assemble(loops: readonly Loop[], prior: PriorRings): WorldArea {
   const parents = holes.length === 0 ? [] : parentsByContainment(
     rings.map((ring, i) => ({ isOuter: i < pieces.length, size: innerDeg2(ring) })),
     (outer, inner) =>
-      // 普通の穴の持ち主だけを探す。同じ線を引く外周（閉じた線で切り抜いた片）は、その穴の持ち主ではない。
+      // 普通の穴の持ち主だけを探す。同じ線を参照する外周（閉じた線で切り抜いた片）は、その穴の持ち
+      // 主ではない。
       outer < pieces.length &&
       holds(rings[outer]!, rings[inner]!) &&
       !(rings[outer]!.kind === WORLD_RING_KIND.Ordinary && holds(rings[inner]!, rings[outer]!)) &&
@@ -475,9 +478,9 @@ function boundaryEdges(area: GeoMultiPolygon, along: PointsAlong, near: boolean)
 }
 
 /**
- * 辺の途中に、目盛りの上でちょうど乗る相手の頂点を挿す。斜めの辺に相手の辺か角が接する所は、挿さないと集合演算が
- * 倍精度の誤差で接していないと読む。普通の面の穴あけ（B367）と同じそろえ方で、許容幅は無い。`restoreDroppedPoints` は、
- * 1 つの輪に同じ点を 1 周分しか戻さないので、何周分も展開した輪には使えない。
+ * 辺の途中に、目盛りの上でちょうど乗る相手の頂点を挿入する。斜めの辺に相手の辺や角が接する箇所は、頂点を挿入しないと
+ * 集合演算が倍精度の誤差で「接していない」と判定する。普通の面の穴あけ（B367）と同じそろえ方で、許容幅は無い。
+ * `restoreDroppedPoints` は 1 つの輪に同じ点を 1 周分しか戻さないため、何周分も展開した輪には使えない。
  */
 function withPointsOnEdges(area: GeoMultiPolygon, along: PointsAlong): GeoMultiPolygon {
   return area.map((polygon) => polygon.map((ring) => ring.flatMap((p, i) =>
@@ -553,8 +556,8 @@ function* combineSteps(op: BooleanOp, a: WorldArea, b: WorldArea): Generator<voi
   // 引く側の外周は、残る土地の外周ではない。
   const prior = priorRingsOf(op === BOOLEAN_OP.Difference ? a : [...a, ...b]);
   if (edges.length > 0) {
-    // 交点を目盛りへ丸めると、その交点と一直線の上の元の頂点が 1 目盛り未満ずれ、ちょうど乗る点だけでは周の写しが
-    // そろわないことがある。輪につながらないときだけ、1 目盛り以内の点も戻す。
+    // 交点を目盛りに丸めると、その交点と一直線上にある元の頂点が 1 目盛り未満ずれ、ちょうど乗る点だけでは周の
+    // 写しがそろわないことがある。輪につながらないときだけ、1 目盛り以内の点も戻す。
     return areaFromEdges(edges, originals, prior) ??
       areaFromEdges(withoutOpposites(boundaryEdges(calculated.result, along, true)), originals, prior);
   }
@@ -662,7 +665,9 @@ function cutAt(edge: Edge, points: readonly Cell[]): Edge[] {
 }
 
 const reversed = ({ from, to }: Edge): Edge => ({ from: to, to: from });
-/** 向きを問わない辺の鍵。同じ両端を東回りと西回りで結ぶ 2 本は区別する。1 周する辺は、どちら回りでも同じ辺である。 */
+/**
+ * 向きを問わない辺のキー。同じ両端を東回りと西回りで結ぶ 2 本は区別する。1 周する辺は、どちら回りでも同じ辺である。
+ */
 const undirected = ({ from, to }: Edge): string => {
   const [a, b, step] = [nodeOf(from), nodeOf(to), to.lon - from.lon];
   if (a === b) return `${a} ${String(Math.abs(step))}`;
@@ -690,8 +695,8 @@ function ringEdges(ring: WorldRing, isHole: boolean): Edge[] {
 }
 
 /**
- * 面を線で分ける。線のうち面の中を通り、両側を別の土地に分ける所だけが切り口になる（途中で終わる所や、1 本だけで
- * 穴と外を結ぶ所は使わない）。結果は全部の片で、切り口の点は両側の片が同じ座標で持つ。
+ * 面を線で分ける。線のうち面の中を通り、両側を別の土地に分ける部分だけが切り口になる（途中で終わる部分や、1
+ * 本だけで穴と外周を結ぶ部分は使わない）。結果はすべての片で、切り口の点は両側の片が同じ座標で持つ。
  */
 export function divideWorldArea(
   area: WorldArea,

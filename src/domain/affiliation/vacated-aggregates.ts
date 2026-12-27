@@ -1,7 +1,7 @@
-// 確定で下位領域を全て失い、**どの年にも存在しなくなった上位領域** の、残った空の記録を片付ける 1 本。上位領域の
-// 記録と重なる年が無くなって、どの年にも存在しなくなった直轄領の記録も片付ける。
-// 所属変更・合体（結合）・存続期間の編集（「この年で終了する」・歴史の錨の削除を含む）の中と、どの道具でも
-// 確定の直前（重なりの有無によらない）が通る（B374・B381・B496・B572・B574）。純粋。
+// 確定で下位領域をすべて失い、**どの年にも存在しなくなった上位領域** の空の記録を削除する関数。上位領域の記録と
+// 重なる年がなくなり、どの年にも存在しなくなった直轄領の記録も削除する。所属変更・合体（結合）・存続期間の編集
+// （「この年で終了する」および歴史の錨の削除を含む）の中と、どのツールでも確定の直前（重なりの有無によらない）に
+// 実行される（B374・B381・B496・B572・B574）。純粋関数。
 
 import { FEATURE_KIND, isDirectDomainLeaf } from '../feature';
 import {
@@ -32,9 +32,10 @@ export function withAncestors(index: ExistenceIndex, ids: Iterable<FeatureId>): 
 }
 
 /**
- * 確定の前の記録 `before` と後の記録 `after` を比べ、書き換えた地物とその上位領域のうち、どの年にも存在しなく
- * なったものの記録を {@link dropVacatedAggregates} で落とし、それを指す所属を外す。片付けた後の
- * 記録にもう一度当てても変わらない。存在しなくなる地物の無い書き換え（ふつうの移動）は、すぐ抜ける。
+ * 確定前の記録 `before` と確定後の記録 `after` を比較し、書き換えた地物とその上位領域のうち、どの年にも
+ * 存在しなくなったものの記録を {@link dropVacatedAggregates} で削除し、それを指す所属を外す。処理後の
+ * 記録にもう一度適用しても結果は変わらない。存在しなくなる地物が無い書き換え（通常の移動）では、すぐ処理を
+ * 終了する。
  */
 export function settleVacatedAggregates(
   before: readonly FeatureHistory[],
@@ -45,7 +46,10 @@ export function settleVacatedAggregates(
   return scrubReferencesToVanished(before, dropVacatedRecords(before, after, calendar), calendar);
 }
 
-/** {@link settleVacatedAggregates} の、記録を落とす所まで（落とした地物を指す所属は残る）。押す前の予告が、落ちる記録を数えるのに使う。 */
+/**
+ * {@link settleVacatedAggregates} のうち、記録を削除する所までを行う（削除した地物を指す所属は残る）。ボタンを押す
+ * 前の予告表示で、削除される記録を数えるのに使う。
+ */
 export function dropVacatedRecords(
   before: readonly FeatureHistory[],
   after: readonly FeatureHistory[],
@@ -57,12 +61,13 @@ export function dropVacatedRecords(
 }
 
 /**
- * 確定の前の記録 `before` では解散の年の地物として存在していた直轄領の記録が、確定の後 `after` では存在しないと読まれる
- * ようになった区間（上位領域の最初の続きだけが無くなり、残る続きがまだ始まっていない年になった形・上位領域の最後の
- * 集約地物の記録が 1 枚の面に戻った形）を、ふつうの最上位の地物として書く。その年に存在していた土地を黙って消さないため。
- * 上位領域の 1 枚の面の記録が延びて覆うようになった年は書かない（下位領域ができた年ちょうどに終わらせた上位領域の終わりを
- * 外した形）。その年に下位領域が居れば、上位領域はこの後に集約地物へ作り替わり（`leaf-parent-settle.ts`）、直轄領は記録の
- * まま直轄領に戻る。居なければ、直轄領の土地は上位領域の 1 枚の面に含まれる。無ければ `after` をそのまま返す。純粋。
+ * 確定前の記録 `before` では解散の年の地物として存在していた直轄領の記録が、確定後の記録 `after` では存在しないと
+ * 判定されるようになった区間を、通常の最上位の地物として書き残す。対象は、上位領域の最初の区間だけが無くなり残りの
+ * 区間がまだ始まっていない年や、上位領域の最後の集約地物の記録が 1 枚の面に戻った形である。その年に存在していた土地を
+ * 黙って消さないための処理。上位領域の 1 枚の面の記録が延びて覆うようになった年（下位領域ができた年ちょうどに
+ * 終わらせていた上位領域の終わりを外した形）は対象にしない。その年に下位領域が存在していれば、上位領域はこの後に
+ * 集約地物へ変換され（`leaf-parent-settle.ts`）、直轄領は記録のまま直轄領に戻る。下位領域がいなければ、直轄領の土地は
+ * 上位領域の 1 枚の面に含まれる。該当が無ければ `after` をそのまま返す。純粋関数。
  */
 export function keepReleasedDirectDomains(
   before: readonly FeatureHistory[],
@@ -82,8 +87,8 @@ export function keepReleasedDirectDomains(
 }
 
 /**
- * 直轄領 `featureId` の指す上位領域の記録が 1 枚の面の年と、直轄領のほかの下位領域に指されたまま上位領域の記録が終わった
- * 後の年（作り替えた後は、解散の年と読まれる）。
+ * 直轄領 `featureId` が指す上位領域の記録が 1 枚の面である年と、ほかの下位領域から参照されたまま上位領域の記録が
+ * 終了したより新しい年（作り替えた後は、解散の年として扱われる）。
  */
 function returningParentYears(index: ExistenceIndex, featureId: FeatureId): readonly TimeInterval[] {
   const { calendar } = index;
@@ -104,11 +109,12 @@ function returningParentYears(index: ExistenceIndex, featureId: FeatureId): read
 }
 
 /**
- * 確定の前の記録 `before` ではどこかの年に存在し、後の記録 `after` ではどの年にも存在しない直轄領（上位領域の集約地物の
- * 記録が、直轄領の記録のある年に 1 つも無くなった）を、系列ごと落とす。残すと、開き直したときに修復を聞かれる。
- * 指す上位領域がその年に末端地物の直轄領は、上位領域を集約地物へ作り替える段（`leaf-parent-settle.ts`）が扱うので
- * 触らない。指す上位領域の記録が 1 つも無い直轄領は、参照の掃除（`scrubReferencesToVanished`）が印を外してふつうの面に
- * するので触らない。落とすものが無ければ `after` をそのまま返す。純粋。
+ * 確定前の記録 `before` ではいずれかの年に存在し、確定後の記録 `after` ではどの年にも存在しなくなった直轄領
+ * （上位領域の集約地物の記録が、直轄領の記録のある年に 1 つも無くなったもの）を、系列ごと削除する。残しておくと、開き
+ * 直したときに修復を求められる。参照先の上位領域がその年に末端地物である直轄領は、上位領域を集約地物へ変換する処理
+ * （`leaf-parent-settle.ts`）で扱うため触らない。参照先の上位領域の記録が 1 つも無い直轄領は、参照を整理する処理
+ * （`scrubReferencesToVanished`）で印を外して通常の面にするため触らない。削除対象が無ければ `after` をそのまま返す。
+ * 純粋関数。
  */
 export function dropVacatedDirectDomains(
   before: readonly FeatureHistory[],
@@ -207,8 +213,8 @@ export function dropVacatedAggregates(
   );
   const remaining = new Set(after.map((history) => history.featureId).filter((id) => !removed.has(id)));
   /**
-   * 残る地物が、`parentId` が上位領域として記録に居る年に `parentId` を指しているか。ほかの年に存在し、指している年には
-   * どこにも存在しない地物（途中の年だけ居なくなった国の空の記録など）は数えない。
+   * 残る地物が、`parentId` が上位領域として記録されている年に `parentId` を参照しているかどうかを判定する。ほかの年に
+   * 存在し、参照している年にはどこにも存在しない地物（途中の年だけ存在しなくなった国の空の記録など）は数えない。
    */
   const keepsChild = (parentId: FeatureId): boolean => {
     const pointing = new Map<FeatureId, TimeInterval[]>();
@@ -222,7 +228,8 @@ export function dropVacatedAggregates(
       return years.length > 0 && (exists.length === 0 || intersectIntervals(exists, years, calendar).length > 0);
     });
   };
-  // 残る地物を下位領域に持つ上位領域は落とさない。落とさないと決めた上位領域を持つ、その上も同じ。
+  // 残る地物を下位領域に持つ上位領域は削除しない。削除しないと決めた上位領域を持つ、さらに上の
+  // 上位領域も同様にする。
   for (let changed = true; changed;) {
     changed = false;
     for (const id of removed) {
@@ -236,10 +243,11 @@ export function dropVacatedAggregates(
 }
 
 /**
- * 上位領域 `parentId` の記録を落として、直轄領 `id` の印と所属を外しても、`id` の存在する年が変わらないか。`parentId` を
- * 指す記録の全部の年で、確定の後の記録 `now` では解散の年のふつうの面として存在し（`hierarchy/existence.ts` の決まり 3 の
- * (c)）、確定の前の記録 `was` でも直轄領か解散の年の面として存在していたときだけ真。存在しない年が 1 年でもあれば偽（印を
- * 外すと、その年に面が現れる。確定の前に存在しなかった年は、参照の掃除が記録を切るので、確定の後に存在していた面が消える）。
+ * 上位領域 `parentId` の記録を削除して直轄領 `id` の印と所属を外しても、`id` の存在する年が変わらないかを判定する。
+ * `parentId` を参照する記録のすべての年で、確定後の記録 `now` では解散の年の通常の面として存在し
+ * （`hierarchy/existence.ts` の規則 3 の(c)）、確定前の記録 `was` でも直轄領か解散の年の面として存在していた場合のみ
+ * 真を返す。存在しない年が 1 年でもあれば偽を返す（印を外すとその年に面が現れる。また確定前に存在しなかった年は、
+ * 参照の整理処理が記録を切るため、確定後に存在していた面が消える）。
  */
 function staysPlainFace(was: ExistenceIndex, now: ExistenceIndex, id: FeatureId, parentId: FeatureId): boolean {
   const { attached, released, absent } = directDomainReading(now, id, parentId);

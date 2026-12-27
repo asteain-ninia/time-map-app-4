@@ -110,7 +110,8 @@ describe('上位領域が末端地物の年の直轄領の記録と重なる面�
       first.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: N, adjustFeatureId: c.a.featureId === N ? c.b.featureId : c.a.featureId })),
     );
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${result.status}`);
-    // 直轄領 D の記録は削られずに残る（その年に存在しないので）。読み込みの検査も、存在しない D との重なりを言わない。
+    // 直轄領 D の記録は削られずに残る（その年に存在しないので）。読み込みの検査でも、存在しない D との重なりは
+    // 報告されない。
     expect(result.state.histories.some((h) => h.featureId === D)).toBe(true);
     expect(overlapRows(result.state)).toEqual([]);
   });

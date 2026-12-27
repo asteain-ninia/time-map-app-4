@@ -1,4 +1,5 @@
-// B724: 斜めの海岸線に沿って土地の外を囲んだだけの線を、丸めで生じた極細の片で分割としない。
+// B724: 斜めの海岸線に沿って土地の外を囲んだだけの線を、丸め誤差で生じた極細の断片によって分割と
+// 判定しない。
 import { describe, expect, it } from 'vitest';
 import { createCoordinate as c } from '../coordinate';
 import { withLeafShape } from '../feature';

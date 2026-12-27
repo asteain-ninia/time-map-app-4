@@ -1,5 +1,5 @@
-// 引いて保存できる形にする処理の、面積の検算の幅と結果の形。
-// 継ぎ目にかかる子の入口ごとの検査は `direct-domain.seam-child.test.ts` が見る。
+// 引いて保存できる形にする処理について、面積の検算の幅と結果の形を検証する。継ぎ目にかかる子の入り
+// 口ごとの検査は `direct-domain.seam-child.test.ts` で行う。
 
 import { describe, expect, it } from 'vitest';
 

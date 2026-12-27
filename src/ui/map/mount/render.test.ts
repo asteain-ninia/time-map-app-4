@@ -46,8 +46,8 @@ function sourceFiles(dir: string): string[] {
 }
 
 /**
- * コメントを落とす。**説明文の中に書いてある呼び出しを「呼んでいる」と数えないため**。
- * `render.ts` の説明文にはこの関数名が何度も出てくるので、ここを省くと素通りする。
+ * コメントを取り除く。**説明文の中に書いてある呼び出しを「呼んでいる」と数えないため**。`render.ts`
+ * の説明文にはこの関数名が何度も出てくるので、ここを省くとテストを素通りしてしまう。
  */
 function stripComments(source: string): string {
   return source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
@@ -109,7 +109,8 @@ describe('startRedrawScheduling() の呼び忘れ（呼ばないと再描画が�
 
   it('この検査には歯がある: 呼び出しの 1 行を消すと「呼び忘れ」と言う', () => {
     // わざと壊した版を **実物のソースから作って** 同じ検査にかける。検査そのものが
-    // 空振りしていないことを、緑のまま確かめ続けるための 1 本（教訓 5.49 の裏返し）。
+    // 空振りしていないことを、テストが成功する状態のまま確かめ続けるための 1 本（教訓 5.49 の
+    // 裏返し）。
     for (const f of composers) {
       for (const receiver of f.receivers) {
         const without = f.text.replace(

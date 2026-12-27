@@ -72,8 +72,8 @@ function historyOf(owner: string, features: readonly Feature[], vertices: readon
 }
 
 /**
- * 集約地物 F の下に a・b、外に c が居る。a と b は s を、a と c は x を共有する。b の表には、b の引かない頂点 x と
- * どこからも引かれない old の体が余っている（錨の表に余りがあるファイル）。
+ * 集約地物 F の下に a・b、外に c がある。a と b は s を、a と c は x を共有する。b の表には、b が参照しない頂点 x
+ * とどこからも参照されない old の体が余っている（錨の表に余りがあるファイル）。
  */
 function world(): DomainProject {
   const a = leaf('a', 'F', ['s', 'x', 'a1']);

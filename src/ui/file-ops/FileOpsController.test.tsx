@@ -206,10 +206,10 @@ async function touch(store: StoreApi<SessionStore<DomainProject>>): Promise<void
 }
 
 /**
- * 保存を実行する。**上書き確認**（設計書 §H.6 / 実装計画 増分 1 の中身 3）が出たら
- * 「上書き保存する」を押して先へ進める。保存先が未確定の新規では確認は出ない（名前を
- * 付けて保存へ落ち、main のネイティブダイアログが聞く）。同じセッションで 2 回目以降の
- * 同じ先への保存でも出ない（確認は初回だけ）。
+ * 保存を実行する。**上書き確認**（設計書 §H.6 / 実装計画 増分 1 の中身 3）が出たら「上書き
+ * 保存する」を押して先へ進める。保存先が未確定の新規では確認は出ない（名前を付けて保存へ切り
+ * 替わり、main のネイティブダイアログが表示される）。同じセッションで 2 回目以降の同じ先への
+ * 保存でも出ない（確認は初回だけ）。
  */
 async function dispatchSave(
   reg: CommandRegistry,
@@ -1069,9 +1069,9 @@ describe('自動保存ティックの購読 (FR-108 / 受け入れ基準 3 — B
     const api = makeApi({ onAutoSaveTick: vi.fn((l: () => void) => { fireTick = l; return () => {}; }) });
     render(<FileOpsController store={store} registry={registry} api={api} calendar={CAL} />);
 
-    // Establish a save path (a successful Save As) so later saves use save().
-    // 名前を付けて保存はネイティブダイアログで利用者自身が行き先を選ぶので、その先は
-    // 「確認済み」になる = 自動保存が動き出せる (A7)。
+    // Establish a save path (a successful Save As) so later saves use save(). 名前を付けて保存は
+    // ネイティブダイアログで利用者自身が保存先を選ぶので、その保存先は「確認済み」となり、
+    // 自動保存を開始できる (A7)。
     await act(async () => { registry.dispatch(COMMAND_ID.FileSaveAs); });
     await waitFor(() => expect(api.saveAs).toHaveBeenCalledTimes(1));
 
@@ -1106,8 +1106,8 @@ describe('自動保存ティックの購読 (FR-108 / 受け入れ基準 3 — B
 
 describe('変更の無い上書き保存は書かない（バグ狩り 2026-11-08-3 の 1-5）', () => {
   // 何も変えていない Ctrl+S でも毎回ファイルを書き直し、世代の控えを 1 つ増やしていた（既定 10 個なので、
-  // 手癖で 10 回押すと前の作業の世代が全部押し出される）。未保存の印が無いときの上書き保存は書かず、
-  // 状態行で「変更はありません」と言う。名前を付けて保存は今までどおり書く。
+  // 手癖で 10 回押すと前の作業の世代が全部押し出される）。未保存の印が無いときの上書き保存は書き込まず、
+  // 状態行に「変更はありません」と表示する。名前を付けて保存は今までどおり書き込む。
   async function renderLoaded(load: () => Promise<LoadResponse>, path = '/tmp/loaded.gimoza'): Promise<{
     store: StoreApi<SessionStore<DomainProject>>;
     registry: CommandRegistry;
@@ -1159,8 +1159,9 @@ describe('変更の無い上書き保存は書かない（バグ狩り 2026-11-0
   });
 
   it('保存の途中で取り消した: 書き終わったあとの保存は、いまの中身で書き直す（GPT の審査 1）', async () => {
-    // 保存済み A → 編集で B → 上書き保存を始める → 書き終わる前に取り消して A へ → 書き終わる。
-    // ディスクは B、画面は A。以前は取り消しで印が消え、Ctrl+S が「変更はありません」で書かなかった。
+    // 保存済み A → 編集で B → 上書き保存を開始 → 書き込み完了前に取り消して A へ → 書き込み完了。
+    // ディスクは B、画面は A。以前は取り消しで未保存の印が消え、Ctrl+S を押しても「変更はありません」
+    // と表示され保存されなかった。
     const releases: ((r: SaveResponse) => void)[] = [];
     const store = makeStore();
     const registry = new CommandRegistry();
@@ -1184,8 +1185,8 @@ describe('変更の無い上書き保存は書かない（バグ狩り 2026-11-0
     await waitFor(() => expect(api.save).toHaveBeenCalledTimes(2));
   });
 
-  // B210 (1) の GPT の審査: 中身がファイルと同じでも未保存の印が立っていることがある。書かないだけで印を残すと、
-  // 未保存の確認の［保存して続行］が同じ確認を出し続けた。
+  // B210 (1) の GPT の審査: 中身がファイルと同じでも未保存の印が付いていることがある。保存せず印だけを残すと、
+  // 未保存の確認の［保存して続行］で同じ確認が表示され続けた。
   it('中身が同じで印だけが立っているときの Ctrl+S: 書かずに「変更はありません」と言い、未保存の印を下ろす', async () => {
     const { store, registry, api, statusMessages } = await renderLoaded(async () => okLoad());
     await act(async () => { store.getState().markBaseMapBytesDirty(); });
@@ -1485,10 +1486,10 @@ describe('UC1: asset は「ドメイン確定後」にだけ昇格する (混在
 
     await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
     await waitFor(() => expect(api.load).toHaveBeenCalledTimes(1));
-    // A1: 上書き確認は **確認を出している間だけ** 排他ラッチを取るので、修復ダイアログ
-    // が開いているところへ確認を重ねて出すことはできない（出すと 2 枚のダイアログが
-    // 同時に立ち、1 個目の約束が孤児になる）。ここでは A への上書きを先に確認だけ
-    // 済ませておき、修復ダイアログ中の Ctrl+S が **確認を挟まずに** 走る形にする。
+    // A1: 上書き確認は **確認を出している間だけ** 排他ラッチを取得するので、修復ダイアログが
+    // 開いているところに確認を重ねて表示できない（表示すると 2 枚のダイアログが同時に開き、1 つ目の
+    // Promise が孤児になる）。ここでは A への上書き確認だけ先に済ませておき、修復ダイアログ中の
+    // Ctrl+S が **確認を挟まずに** 実行されるようにする。
     await dispatchSave(registry, store);
     await waitFor(() => expect(savedReqs).toHaveLength(1));
     savedReqs.length = 0;
@@ -1809,9 +1810,9 @@ describe('HIGH-2 fail-safe: commitLoadedPath の失敗を握り潰さず、宛�
     expect(api.save).not.toHaveBeenCalled();
   });
 
-  // B206: 主プロセスが照合に合わずに保存先を動かさなかった（false を返した）ときも、失敗と同じに取り下げる。
-  // 以前は例外のときしか取り下げなかったので、描画側だけが B を保存先と思い込み、次の上書き保存は
-  // 主プロセスが指したままの前のファイルへ B の中身を書いた。
+  // B206: 主プロセスが照合に合わず保存先を変更しなかった（false を返した）ときも、失敗と同じく取り下げる。
+  // 以前は例外のときしか取り下げなかったため、描画側だけが B を保存先とみなしてしまい、次の上書き保存では主
+  // プロセスが指したままの前のファイルに B の中身を書き込んでいた。
   it('commit が false を返したら（保存先を動かさなかった）savePath を退避し、次の保存は saveAs へ落ちる', async () => {
     const store = makeStore();
     const registry = new CommandRegistry();
@@ -1940,14 +1941,16 @@ describe('FR-04 base-map差し替え runner (registerBasemapReplace)', () => {
 
     await act(async () => { await run!(); });
 
-    // 選んだだけ: 店の背景地図も未保存の印もバイトも動かない。置いてある（地図には置き場から出す＝B180）。
+    // 選んだだけの状態: ストアの背景地図も未保存の印もバイトデータも変わらない。画像は置いてあり、地図には
+    // 置き場から表示する（B180）。
     expect(store.getState().domain.baseMap.source).toBe(PRESET_BASEMAP_ID);
     expect(store.getState().projectDirty).toBe(false);
     expect(onBaseMapImageChange).not.toHaveBeenCalled();
     expect(staging.has()).toBe(true);
 
-    // 設定の確定（App の commitProjectSettingsChange）と同じ手順: 置いたものを取り出し、
-    // 差し替え前の参照にも「いまのバイト」を結び、新しい参照へ画像を結んでから根を入れ替える。
+    // 設定の確定（App の commitProjectSettingsChange）と同じ手順: 仮置きしたデータを取り出し、差し
+    // 替え前の参照にも「いまのバイト」を結びつけ、新しい参照へ画像を結びつけてからルートを入れ
+    // 替える。
     const before = store.getState().domain;
     const staged = staging.take()!;
     expect(staged.source).toBe(REPLACED_BASEMAP_SOURCE);
@@ -1988,7 +1991,8 @@ describe('FR-04 base-map差し替え runner (registerBasemapReplace)', () => {
     const domainBefore = store.getState().domain;
 
     await act(async () => { await run!(); });
-    // 地図に出るのは置いたもの（表示の読み口が置き場を読む）。店・保存用・表示用のバイトは元のまま。
+    // 地図に表示されるのは仮置きしたデータ（表示用の読み取り処理が仮置き場を参照する）。ストア・
+    // 保存用・表示用のバイトは元のまま。
     expect(staging.peek()?.bytes).toBe(png);
     expect(staging.readCurrentBytes()).toBe(original);
     expect(store.getState().domain).toBe(domainBefore);
@@ -2010,9 +2014,9 @@ describe('FR-04 base-map差し替え runner (registerBasemapReplace)', () => {
     expect(onBaseMapImageChange).not.toHaveBeenCalled();
   });
 
-  // B180: 置いた画像は設定を開いているあいだ地図に出る。設定を開いたまま別のプロジェクトへ替わったら
-  // （ファイルを落として読み込む・新規）、置いたものを捨てる。残ると、前に選んだ画像が別のプロジェクトの
-  // 上に出たままになり、設定の［保存］でそのプロジェクトへ入ってしまう。
+  // B180: 置いた画像は設定を開いている間、地図に表示される。設定を開いたまま別のプロジェクトへ切り
+  // 替わったら（ファイルのドロップ読み込み・新規作成）、置いた画像を破棄する。残っていると、前に選んだ
+  // 画像が別のプロジェクト上に表示されたままになり、設定の［保存］でそのプロジェクトに入ってしまう。
   describe('B180: 置いたまま別のプロジェクトへ替わったら、置いた画像を捨てる', () => {
     async function mountAndStage(apiOverrides: Parameters<typeof makeApi>[0] = {}): Promise<{
       registry: CommandRegistry;
@@ -2664,9 +2668,10 @@ function askingDomain(): DomainProject {
   };
 }
 
-// 統合ブランチの継ぎ目の検証 1-1: 保存の前の確認の板（台帳 #27）が答えを待っている間に来た自動保存の
-// ティックは落とす。板を待つ手動の保存は排他の鍵を取らないので、以前はティックが保存の列の後ろへ並び、
-// 利用者が［キャンセル］を選んだ直後に聞かずに書いていた（状態行は「やめました」のまま）。
+// 統合ブランチの結合検証 1-1: 保存前の確認ダイアログ（台帳 #27）がユーザーの選択を待っている間に来た
+// 自動保存のティックは無視する。ダイアログを待つ手動保存は排他ロックを取らないため、以前はティックが
+// 保存キューの後ろに並び、利用者が［キャンセル］を選んだ直後に確認せずに書き込んでいた（状態行は
+// 「やめました」のまま）。
 describe('保存の前の確認の板が出ている間の自動保存', () => {
   it('板で［キャンセル］を選んでも、板が出ている間に来たティックはあとから書かない', async () => {
     const store = makeStore();
@@ -2698,7 +2703,8 @@ describe('保存の前の確認の板が出ている間の自動保存', () => {
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     expect(api.save).not.toHaveBeenCalled();
 
-    // 板が閉じたあとのティックは、いつもどおり書く（自動保存は年をまたぐ食い違いを聞かない）。
+    // ダイアログが閉じた後のティックは、通常どおり保存する（自動保存は年をまたぐ食い違いを
+    // 確認しない）。
     await act(async () => { fireTick!(); });
     await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
   });
@@ -2801,8 +2807,8 @@ describe('B608: 保存の前の確認でキャンセルした保存は、上書�
   });
 });
 
-// B609: 保存の前の確認を待つ保存は排他の鍵を取らないので、窓を閉じる要求が断られずに保存の終わりを待ち、
-// ［このまま保存する］で書けた直後にアプリが終了していた。
+// B609: 保存前の確認を待つ保存処理は排他ロックを取らないため、ウィンドウを閉じる要求が拒否されずに
+// 保存完了を待ち、［このまま保存する］で保存できた直後にアプリが終了していた。
 describe('B609: 保存の前の確認が開いている間は、窓を閉じる要求を断る', () => {
   it.each([
     ['名前を付けて保存', COMMAND_ID.FileSaveAs, 'saveAs'],
@@ -2943,7 +2949,10 @@ describe('B195: 起動直後の空のプロジェクト（［新規］を押し�
 });
 
 describe('B180 ① の GPT の審査: 書いている間の取り消しと、世代から開いた中身', () => {
-  /** 設定の確定と同じ手順で、背景地図の参照とバイトを入れ替える（取り消しの戻り先は呼び手が持つ）。 */
+  /**
+   * 設定の確定と同じ手順で、背景地図の参照とバイトデータを入れ替える（取り消し時の戻り先は呼び出し元が
+   * 保持する）。
+   */
   function replaceTo(
     store: StoreApi<SessionStore<DomainProject>>,
     staging: BasemapStaging,
@@ -3050,7 +3059,10 @@ describe('B197 / B210: 保存の前の確認の板を出している間に落と
     });
   }
 
-  /** A を開いて一度保存し、年をまたぐ食い違いを作って Ctrl+S → 保存の前の確認の板を出したまま B を落とす。 */
+  /**
+   * A を開いて一度保存し、年をまたぐ食い違いを作って Ctrl+S を押し、保存前の確認ダイアログを表示したまま B を
+   * ドロップする。
+   */
   async function dropWhilePreSave(): Promise<{
     store: StoreApi<SessionStore<DomainProject>>;
     api: TimeMapApi;
@@ -3084,7 +3096,8 @@ describe('B197 / B210: 保存の前の確認の板を出している間に落と
     await waitFor(() => expect(screen.getByTestId('pre-save-dialog')).toBeInTheDocument());
     expect(screen.queryByTestId('overwrite-confirm')).toBeNull();
 
-    // 3) 板を出したまま、覆いの上へ B を落とす。開かず、未保存の確認も出さず、状態行には開かなかったことを知らせる。
+    // 3) ダイアログを表示したまま、オーバーレイの上に B をドロップする。ファイルは開かず、未保存の確認も出さず、
+    // 状態行には開かなかったことを表示する。
     statusMessages.clear();
     await act(async () => { dropOn(screen.getByTestId('file-ops-backdrop'), '/tmp/b.gimoza'); });
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
@@ -3223,8 +3236,8 @@ describe('B202: 書いている間の編集を、未保存の確認と「変更�
     await waitFor(() => expect(store.getState().projectDirty).toBe(false));
   });
 
-  // B210 (1): 並んだ保存は、自分の番が来たときに比べる。書いている中身と同じなら、もう 1 回は書かない
-  // （バックアップの世代を 1 つ無駄に使っていた）。
+  // B210 (1): キューに並んだ保存は、自分の番が来たときに内容を比較する。書き込み中の内容と同じなら
+  // 重複して書き込まない（以前はバックアップの世代を 1 つ無駄に使っていた）。
   it('(d) 書いている間に、何も変えずに Ctrl+S: 書き終わったあとで「変更はありません」と言い、もう 1 回は書かない', async () => {
     const { store, registry, api, statusMessages, releases } = await renderOpenedWithHeldSave();
     const a = store.getState().domain;
@@ -3253,9 +3266,10 @@ describe('B202: 書いている間の編集を、未保存の確認と「変更�
   });
 });
 
-// B201（横断レビュー 2026-11-21 の指摘 6）: 自動保存の失敗と断りが、どこにも出なかった（ティックが
-// 結果を捨てていた）。ディスクがいっぱい・他のアプリが握っている・保存を止める種類の食い違いがある、
-// といった場合でも「最終保存」の時刻が古いまま残り、手で保存するまで気づけない。
+// B201（横断レビュー 2026-11-21 の指摘 6）: 自動保存の失敗や拒否がどこにも表示されなかった
+// （ティックが結果を破棄していた）。ディスク容量不足・他のアプリがファイルを使用中・保存を止める
+// 種類の食い違いがある、といった場合でも「最終保存」の時刻が古いまま残り、手動で保存するまで
+// 気づけない。
 describe('B201: 自動保存が書けなかったことを「最終保存」の枠へ出す', () => {
   async function renderArmed(save: TimeMapApi['save']): Promise<{
     store: StoreApi<SessionStore<DomainProject>>;
@@ -3412,8 +3426,8 @@ describe('開くときに、上位領域の歴史の錨の中の下位領域の�
     expect(statusMessages.get()?.text).toBe(REPAIR_STRINGS.movedToOwnSeries(2));
     expect(store.getState().projectDirty).toBe(false);
 
-    // 次の上書き保存: 「変更はありません」で省かずに書く（揃えた中身はファイルと違う）。初回の上書きなので、
-    // 上書きの確認が出る（このセッションで初めて、開いたファイルへ書くため）。
+    // 次の上書き保存: 「変更はありません」として省略せずに保存する（揃えた中身はファイルと異なる）。この
+    // セッションで初めて開いたファイルへ書き込むため、上書きの確認が表示される。
     await act(async () => { registry.dispatch(COMMAND_ID.FileSave); });
     expect(screen.queryAllByTestId('overwrite-confirm')).toHaveLength(1);
     await act(async () => { fireEvent.click(screen.getAllByTestId('overwrite-confirm')[0]!); });
@@ -3462,7 +3476,7 @@ describe('開くときに、上位領域の歴史の錨の中の下位領域の�
     };
   }
 
-  /** (b) 自分の歴史の錨を持たない a が、P の歴史の錨と、持ち主 O の居ない歴史の錨の両方に書かれている。 */
+  /** (b) 自分の歴史の錨を持たない a が、P の歴史の錨と、持ち主 O が存在しない歴史の錨の両方に記載されている。 */
   function orphanCarrierDomain(): DomainProject {
     const a = leafTile('a', 0, 0, 10, 10, 'P');
     const b = leafTile('b', 20, 0, 10, 10, 'P');
@@ -3534,8 +3548,8 @@ describe('開くときに、上位領域の歴史の錨の中の下位領域の�
     // a は 100 年（P の歴史の錨から）と 200 年（持ち主の居ない歴史から）の 2 本を自分の歴史の錨に持つ。
     const a = domain.histories.find((h) => h.featureId === fid('a'))!;
     expect(a.series.entries.map((e) => e.start.year)).toEqual([100, 200]);
-    // 3 行目（「同じ地物が複数あります。」）は置き場の行で揃えると解けるので、その既定（親参照を外して最上位に。
-    // 全部の年で）は当てない。a は P の下位領域のまま（進め役の仮決定 21）。
+    // 3 行目（「同じ地物が複数あります。」）は置き場の行で揃えると解消するため、その既定の対処（すべての年で
+    // 親参照を外して最上位にする）は適用しない。a は P の下位領域のままにする（進め役の仮決定 21）。
     expect(a.series.entries.map((e) => e.anchor.snapshot.features[0]!.parentId)).toEqual([fid('P'), fid('P')]);
   });
 

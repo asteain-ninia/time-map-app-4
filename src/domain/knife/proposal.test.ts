@@ -116,9 +116,9 @@ describe('assembleSplitProposal (FR-44 / FR-93 / FR-94)', () => {
 
   it('座標の変わらない元の頂点は id と体をそのまま使い、旧→新の対応には入れない（FR-95 / B136）', () => {
     const { feature, store, proposal } = setup();
-    // 正方形の 4 角は分けても残る。以前は全部を新しい id に作り直して remap で隣を付け替えて
-    // いたが、それだと形の変わらない隣に「頂点の id だけ違う錨」が立つ（B136）。残る角は元の id
-    // のまま片が引き、remap は空（自分自身への対応も入れない）。
+    // 正方形の 4 角は分割しても残る。以前はすべてを新しい id に作り直して remap で隣を付け
+    // 替えていたが、それだと形の変わらない隣に「頂点の id だけ違う錨」が立つ（B136）。残る角は元の
+    // id のまま断片が引き継ぎ、remap は空（自分自身への対応も入れない）。
     const originalIds = feature.shape.rings.flatMap((r) => r.vertexIds);
     const cited = new Set([
       ...proposal.inheritorShape.rings.flatMap((r) => r.vertexIds),

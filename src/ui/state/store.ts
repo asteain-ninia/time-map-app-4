@@ -417,11 +417,11 @@ export interface SessionStoreActions<S> {
     preference?: NextTargetPreference,
   ): void;
   /**
-   * 背景地図の画像のバイトが、取り消し・やり直し・差し替えの確定で入れ替わった（バグ狩り 2026-11-08-4
-   * の 1-4）。バイトは領域の外にあり、領域の比べ方（source / meta だけ）には映らないので、保存した
-   * ファイルと違うかもしれない印を立て、未保存にする。印は実際の保存・読み込み・新規だけが下ろす
-   * （`matchesSaved` が真のとき、つまり保存済みの参照・バイトへ戻ったときは下ろして計算し直す）。
-   * 領域の参照には触らない。
+   * 背景地図の画像のバイト列が、取り消し・やり直し・差し替えの確定で入れ替わったことを記録する（バグ
+   * 狩り 2026-11-08-4 の 1-4）。バイト列は領域の外にあり、領域の比較（source / meta だけ）には
+   * 反映されないため、未保存の可能性があるフラグを立てて未保存状態にする。フラグは実際の保存・読み
+   * 込み・新規だけが解除する（`matchesSaved` が真のとき、つまり保存済みの参照・バイト列へ戻ったときは
+   * 解除して計算し直す）。領域の参照には触らない。
    */
   markBaseMapBytesDirty(matchesSaved?: boolean): void;
 
@@ -473,9 +473,10 @@ export interface SessionStoreActions<S> {
 
   // time (every path goes through setCurrentTime -> re-validation)
   /**
-   * `andThen` は「年を動かして、続きをする」の続き（教訓 5.71）。年が動いたあと（同じ年なら
-   * そのまま）に走る。関門に止められたら走らず、関門が預かって［破棄する］と一緒に走らせる。
-   * 呼ぶ側は**続きをこの外へ書かない**（年だけ止まって続きが走る）。
+   * `andThen` は「年を変更してから実行する」後続処理（教訓 5.71）。年の変更後（同じ年ならそのまま）
+   * に実行される。差し止め判定に止められた場合は実行されず、判定側で預かって［破棄する］の操作と
+   * 同時に実行する。呼び出し側は**後続処理をこの関数の外に書かない**（年の変更だけ止まって
+   * 後続処理だけが実行されてしまう）。
    */
   setCurrentTime(time: TimePoint, source: TimeChangeSource, andThen?: () => void): void;
   /**
@@ -486,16 +487,17 @@ export interface SessionStoreActions<S> {
    */
   addTimeChangeGate(gate: TimeChangeGate): () => void;
   /**
-   * 「別の地物を選んで、道具を替える」のように、道具の持ち替えと一緒にほかの状態も動かす処理を通す（B386）。
-   * 聞く価値のある下書きがあれば［破棄する］と答えられてから、無ければその場で走る。先に動かして戻す形では、
-   * 選択まで戻しきれない。
+   * 「別の地物を選んで、ツールを切り替える」のように、ツールの切り替えと一緒にほかの状態も変更する処理を通す
+   * （B386）。確認が必要な下書きがあれば［破棄する］が選ばれてから、無ければその場で実行する。先に
+   * 変更してから戻す方式では、選択まで戻しきれない。
    */
   runAfterDraftSettled(proceed: DraftContinuation, retainTool?: boolean, reason?: DraftGateReason, approvalOnly?: boolean): void;
   /** {@link runAfterDraftSettled} の関門を足す（`shell/useDraftGate`）。戻り値は取り外す関数。 */
   addDraftGate(gate: DraftGate): () => void;
   /**
-   * 道具の「描きかけを捨てますか」の確認が開いているか（書くのは `shell/useDraftTimeGate`）。右サイドバーの
-   * 入力を捨てる前の確認は、これが閉じるまで出さない。道具の答えで選択が元へ戻れば、聞くまでもなくなる。
+   * ツールの「描きかけを捨てますか」の確認が開いているか（更新するのは `shell/useDraftTimeGate`）。右
+   * サイドバーの入力を捨てる前の確認は、これが閉じるまで表示しない。この確認への回答で選択が元へ戻れば、
+   * サイドバー側の確認は不要になる。
    */
   readonly draftConfirmOpen: boolean;
   setDraftConfirmOpen(open: boolean): void;
@@ -1042,13 +1044,15 @@ export interface CreateSessionStoreOptions<S> {
    */
   readonly liveFeatureIds?: () => ReadonlySet<FeatureId>;
   /**
-   * 不透明な根の保存される UI 設定から、プロジェクト設定の全体を読む（根が uiSettings を持たなければ
-   * `undefined`）。命令が根へ書いたプロジェクト設定の変更（設定の板の［保存］＝バグ狩り 2026-11-08-3 の
-   * 1-4、パレット＝FR-109 の追記）を、店のプロジェクト設定へ写し返すために注入する（店は `S` の中を
-   * 自分で見ない。{@link domainEquals} と同じ形）。applyCommandResult / applyUndoRedoResult の両方で
-   * 当てるので、確定・取り消し・やり直しが対称になる（教訓 5.23）。時間軸の範囲が変われば範囲と
-   * 表示年も導き直す。値が同じなら何もしない（普通の編集では割り当ても通知も増えない）。
-   * `undefined` を返す根（uiSettings の無い根）では店の値のまま。省けば写し返しはしない。
+   * 内部構造を隠したルート状態に保存されている UI 設定から、プロジェクト設定全体を読み取る
+   * （`uiSettings` を持たない場合は `undefined` を返す）。コマンドがルート状態へ書き込んだプロジェクト
+   * 設定の変更（設定パネルの［保存］＝バグ狩り 2026-11-08-3 の1-4、パレット＝FR-109 の追記）を、
+   * ストアのプロジェクト設定へ反映するために注入する（ストアは `S` の中身を直接参照しない。
+   * {@link domainEquals} と同じ設計）。`applyCommandResult` と `applyUndoRedoResult` の両方で
+   * 適用するため、確定・取り消し・やり直しの処理が対称になる（教訓 5.23）。時間軸の範囲が変わった
+   * 場合は、範囲と表示年も再計算する。値が同じなら何もしない（通常の編集ではメモリ割り当ても通知も
+   * 増えない）。`undefined` を返す場合（`uiSettings` がない場合）はストアの値をそのまま保つ。省略した
+   * 場合は反映しない。
    */
   readonly readDomainProjectSettings?: (domain: S) => ProjectSettings | undefined;
   /**
@@ -1485,10 +1489,10 @@ export function createSessionStore<S>(
       const candidates = preference?.undoVertexRenameCandidates;
       const forwardRenames = preference?.vertexRenames;
       const hasRenames = candidates !== undefined || (forwardRenames?.size ?? 0) > 0;
-      // B464・B529: 戻した／やり直した根で、表示中の年にその持ち主が引く番号が
-      // 残るなら保つ。無いときだけ、持ち主が引いている対応先が一つに決まれば
-      // 選び直す。別の年や地物だけが変わったとき、選択を付け替えてはいけない。
-      // 候補の根を読める画面では domain と選択を同じ set で知らせる。
+      // B464・B529: 元に戻した／やり直したルートで、表示中の年にその所有地物が参照している番号が
+      // 残るなら選択を保つ。残っていないときだけ、所有地物が参照している対応先が一つに決まれば選び
+      // 直す。別の年や地物だけが変わったときに、選択を付け替えてはいけない。候補のルートを読める
+      // 画面では domain と選択を同じ set で更新する。
       const resolveSelection = (resolver?: ExistenceResolver): SelectionState => {
         if (owner === null || !hasRenames || resolver === undefined) {
           return reresolveAfterStructureChange(previousSelection, result, preference);
@@ -2402,8 +2406,8 @@ export function createSessionStore<S>(
         filter: DEFAULT_FILTER_STATE,
         // 増分 4: 一覧のセッション状態も同じ扱い（教訓 5.2）。
         ledger: DEFAULT_LEDGER_STATE,
-        // 手直し B10: 一覧のスクロール位置は画面側の状態なので、読み込みでは
-        // 捨てられない。印を動かして「先頭へ戻れ」と一覧へ伝える。
+        // 手直し B10: 一覧のスクロール位置は画面側の状態なので、読み込みでは破棄されない。印を
+        // 更新して、先頭へ戻るよう一覧へ通知する。
         projectLoadNonce: get().projectLoadNonce + 1,
         // -- whole-slice settings swap (教訓 5.36) --
         ...(settings.projectSettings !== undefined

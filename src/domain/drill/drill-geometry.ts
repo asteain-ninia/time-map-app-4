@@ -83,14 +83,14 @@ export const DRILL_REJECT = {
   /** The designated region has fewer than 3 vertices (受け入れ6). */
   DegenerateRegion: 'degenerate-region',
   /**
-   * 指定領域の点が全部一直線に並び、面積がない (B409)。自己交差や「土地に重なっていない」と案内しないよう、
-   * 面の追加と同じく先に見分ける。一直線の読み方は {@link flatRegionReject}。
+   * 指定領域の点がすべて一直線に並び、面積がない (B409)。自己交差や「土地に重なっていない」と
+   * 案内しないよう、面の追加と同様に先に判定する。一直線かどうかの判定は {@link flatRegionReject} を使う。
    */
   NoArea: 'no-area',
   /**
-   * 指定領域の辺が、描いた線の上を折り返して重なっている (B384)。画面で斜めの線の上を戻ると、点は倍精度の丸めだけ
-   * 線から外れ、目盛りへ丸めると幅が 1 目盛りほどの折り返しになる。集合演算は、くり抜いた形ではそれを取り除き、
-   * 穴の形では残すので、2 つの形の頂点が食い違う。通ったときは、目に見えない細い飛び地ができる。
+   * 指定領域の辺が、描いた線の上を折り返して重なっている (B384)。画面で斜めの線の上を戻ると、点は倍精度の丸め
+   * 誤差の分だけ線から外れ、目盛りへ丸めると幅が 1 目盛りほどの折り返しになる。集合演算は、くり抜いた形ではそれを
+   * 取り除き、穴の形では残すため、2 つの形の頂点が食い違う。そのまま通ると、目に見えない細い飛び地ができる。
    */
   EdgeFoldsBack: 'edge-folds-back',
   /** The designated region self-intersects (受け入れ6). */
@@ -102,8 +102,9 @@ export const DRILL_REJECT = {
   /** The boolean op produced an invalid / empty shape on either side (受け入れ6). */
   InvalidShape: 'invalid-shape',
   /**
-   * 面・指定領域に幅が目盛り数個しかない部分があり、丸めで形が壊れるか、穴の縁を 2 つの地物が同じ頂点で引けない
-   * (B384)。目盛りの幅の切れ込みに範囲がかかる形など。別々の頂点のまま通さない（`proposal.ts` の `holeEdgeIsShared`）。
+   * 面・指定領域に幅が目盛り数個分しかない部分があり、丸めで形が壊れるか、穴の縁を 2 つの地物が同じ頂点で結べない
+   * (B384)。目盛りの幅ほどの切れ込みに範囲がかかる形など。別々の頂点のまま通さない（`proposal.ts` の
+   * `holeEdgeIsShared`）。
    */
   TooThin: 'too-thin',
   /** 対象の面の輪郭がもともと自分と交わっている（ファイルにある壊れた輪。B323）。`TooThin` の原因がこれのとき。 */
@@ -112,7 +113,7 @@ export const DRILL_REJECT = {
   Unresolvable: 'unresolvable',
   /** 世界を一周する輪を持つ面から、この範囲をくり抜く計算ができない（技術方針 §6.27）。 */
   WorldCircling: 'world-circling',
-  /** 世界を一周する輪を持つ面で、打った範囲が一方向へ世界を一周する（閉じる辺が 180 度を超える）。 */
+  /** 世界を一周する輪を持つ面で、指定した範囲が一方向へ世界を一周する（閉じる辺が 180 度を超える）。 */
   RegionCirclesWorld: 'region-circles-world',
   /** An unexpected internal inconsistency (dependency returned an impossible value). */
   Internal: 'internal-error',
@@ -131,14 +132,14 @@ export const DRILL_REJECT = {
    */
   LongEdge: 'long-edge',
   /**
-   * 打った範囲に、保存できない長さの辺がある。点は打つたびに短いほうへ置かれる (`placedShortWay`) ので、
-   * 当たるのはちょうど 180 度の辺と、世界を一周する範囲の閉じる辺である。
+   * 指定した範囲に、保存できない長さの辺がある。点は配置するたびに短いほうへ置かれる (`placedShortWay`)
+   * ため、該当するのはちょうど 180 度の辺と、世界を一周する範囲の閉じる辺である。
    */
   DrawnLongEdge: 'drawn-long-edge',
   /**
-   * 穴あけ後の形（穴のあいた元の地物・新しい地物）の輪が、経度を畳むと同じ座標を 2 回持つ（B665）。そのまま頂点を組み立てると、1 つの輪が同じ頂点を
-   * 2 回参照する（FR-32 に反する）。東の端と西の端が同じ位置で重なる面（追加ツールで両端を経度 -180 度と +180 度に
-   * 配置した面など）で、結果の輪が両端を持ったままのときに当たる。結合と同じ 1 本で確かめる
+   * 穴あけ後の形（穴のあいた元の地物・新しい地物）の輪が、経度を畳むと同じ座標を 2 回持つ（B665）。そのまま頂点を組み
+   * 立てると、1 つの輪が同じ頂点を 2 回参照する（FR-32 に反する）。東端と西端が同じ位置で重なる面（追加ツールで両端を
+   * 経度 -180 度と +180 度に配置した面など）で、結果の輪が両端を持ったままのときに該当する。結合と同じ関数で確認する
    * （`vertex-weld.ts` の `ringRevisitsCoordinate`。技術方針 §6.8）。
    */
   RingRevisitsCoordinate: 'ring-revisits-coordinate',
@@ -195,8 +196,9 @@ function rejection(reason: DrillRejectKind): DrillCheckResult {
 // ---------------------------------------------------------------------------
 
 /**
- * 範囲の頂点が全部、対象の土地の中か境の上にあり、土地の中にも入るか（複数の片を全部見る。教訓5.1）。辺だけが海へ出る
- * 形は見分けられないので、{@link carveWithin} が範囲と土地の差でも確かめる（bughunt#4）。
+ * 範囲の頂点がすべて対象の土地の内部または境界上にあり、かつ土地の内部にも入るかどうか（複数の領域すべてを確認する。
+ * 教訓5.1）。辺だけが海へ出る形は見分けられないため、{@link carveWithin} が範囲と土地の差分でも確認する
+ * （bughunt#4）。
  */
 function regionContainedInTarget(
   region: readonly WorldCoordinate[],
@@ -219,8 +221,8 @@ function reachesInterior(
 }
 
 /**
- * 集合演算が断ったときの理由。不変条件の違反は、細い所の頂点が目盛りの上で重なるか交わったために出る。
- * 違反の無い断りは計算ライブラリの例外で、原因は分からない。
+ * 集合演算が拒否したときの理由。不変条件の違反は、細い部分の頂点が目盛りの上で重なるか交わったために
+ * 発生する。違反の無い拒否は計算ライブラリの例外であり、原因は特定できない。
  */
 function failureOfOperation(...results: readonly BooleanOpResult[]): DrillRejectKind {
   const thin = results.every((r) => r.status === BOOLEAN_OP_STATUS.Ok || r.violations.length > 0);
@@ -242,8 +244,8 @@ type WithinResult =
 const notWithin = (failure: DrillRejectKind = DRILL_REJECT.InvalidShape): WithinResult => ({ ok: false, failure });
 
 /**
- * 土地の中に収まる範囲（境に内側から接してもよい）で、穴のあいた面と、くり抜いた土地を求める。範囲が土地からはみ出すか、
- * この計算で形が作れなければ、{@link carveAcrossBoundary} が続きを受け持つ。
+ * 土地の中に収まる範囲（境界に内側から接してもよい）で、穴のあいた面と、くり抜いた土地を求める。範囲が土地からはみ
+ * 出すか、この計算で形が作れない場合は、{@link carveAcrossBoundary} に処理を引き継ぐ。
  */
 function carveWithin(
   rawTargetMp: GeoMultiPolygon,
@@ -251,11 +253,10 @@ function carveWithin(
   region: readonly WorldCoordinate[],
   regionPts: readonly WorldCoordinate[],
 ): WithinResult {
-  // B367: 斜めの辺に格子上でちょうど重なる区間でも、倍精度の外積が 0 にならず、集合演算が
-  // 接した穴を返すことがある。両方の輪の辺に同じ点を先に挿し、重なる区間の端点を一致させる。
-  // 格子上の正確な細分だけを行う（許容幅で範囲を動かさない）。
-  // 内部完全包含 / 非交差の cheap pre-gate。格子外の旧座標へ扱いを広げない。
-  // 周を揃える前の座標で格子上かを確かめる。
+  // B367: 斜めの辺に格子上でちょうど重なる区間でも、倍精度の外積が 0 にならず、集合演算が接した穴を
+  // 返すことがある。両方の輪の辺に同じ点を先に挿入し、重なる区間の端点を一致させる。格子上の正確な
+  // 細分だけを行う（許容幅で範囲を動かさない）。内部への完全包含・非交差は軽量な事前判定で弾く。
+  // 格子外の旧座標は対象に含めない。周を揃える前の座標で格子上かどうかを確認する。
   const contained = regionContainedInTarget(regionPts, targetMp);
   const targetPoints = targetMp.flat(2);
   if (!contained && !(rawTargetMp.flat(2).every(isOnQuantizeGrid) && region.every(isOnQuantizeGrid))) {
@@ -288,10 +289,10 @@ function carveWithin(
   const carved = intersection(alignedTarget, clip);
   if (!isOk(holed) || !isOk(carved)) return notWithin(failureOfOperation(holed, carved));
 
-  // 集合演算が消した一直線上の途中の頂点を、元の面と範囲の点から両方の面へ挿し直す（合体（結合）・分割と
-  // 同じ 1 本）。長い辺の有無によらず戻す。外周に触れない穴あけでも、外周の一直線上の共有頂点が消えると
-  // 隣との共有が切れる（B280）。南極点の行で世界を一周する面では、消えると長い辺になる（B273）。両方へ
-  // 戻すのは、穴の縁を共有するため。範囲の点は格子の上へ丸めて渡す（結果は格子の上にある）。
+  // 集合演算が消した一直線上の途中の頂点を、元の面と範囲の点から両方の面へ戻す（合体（結合）・分割と同じ
+  // 処理）。長い辺の有無によらず戻す。外周に触れない穴あけでも、外周の一直線上の共有頂点が消えると隣との
+  // 共有が切れる（B280）。南極点の行で世界を一周する面では、消えると長い辺になる（B273）。両方へ
+  // 戻すのは、穴の縁を共有するためである。範囲の点は格子の上へ丸めて渡す（結果は格子の上にある）。
   const [holedOriginal, newRegion] = restoreDroppedPointsAcross(
     [holed.result, carved.result],
     [...targetMp.flat(2), ...regionPts.map(quantizeCoordinate)],
@@ -408,7 +409,9 @@ function carvedResult(
   };
 }
 
-/** 目盛りの外の点が線の上にあると読む、線からの距離の上限（目盛り）。丸めで動く幅より小さい差は、形として残せない。 */
+/**
+ * 目盛りの外の点を線の上にあるとみなす、線からの距離の上限（目盛り）。丸めで動く幅より小さい差は、形として残せない。
+ */
 const ON_LINE_CELLS = 0.5;
 
 /** `p` から直線 `a`→`b` までの距離（目盛り）。`a` と `b` が同じ点なら、その点までの距離。 */
@@ -520,13 +523,12 @@ export function checkDrillable(
     return rejection(DRILL_REJECT.InvalidShape);
   }
 
-  // N-51 / 技術方針 §6.8: 1 辺で経度 180 度以上を渡る形は保存して読み直すと必ず別の形に
-  // なるので、確定させずにここで断る。ここに届くのは、挿し直しても残る長い辺。
-  // 見ているのは `targetMp` / `regionPts` と同じ **連続
-  // 経度** の系 (R3 で 1 本の枝へ寄せた後) の値である。代表値 ([-180,180) へ畳んだ値) に
-  // 掛けると、正常な日付変更線またぎ (179° → −179°) が 358° と出て誤爆する。述語は
-  // `domain/geo/long-edge.ts` の 1 本だけを呼ぶ (教訓 5.29 単一真実源)。両側を見るのは
-  // 片方だけ保存できない形になる場合があるため (対概念を漏らさない — 教訓 2.10)。
+  // N-51 / 技術方針 §6.8: 1 辺で経度 180 度以上を渡る形は保存して読み直すと必ず別の形になるので、
+  // 確定させずにここで断る。ここに届くのは、挿し直しても残る長い辺。見ているのは `targetMp` /
+  // `regionPts` と同じ **連続経度** の系（R3 で 1 本の枝へ寄せた後）の値である。代表値（[-180,180)
+  // へ畳んだ値）で判定すると、正常な日付変更線またぎ（179° → −179°）が 358° と出て誤判定する。
+  // 述語は `domain/geo/long-edge.ts` の 1 つだけを呼ぶ（教訓 5.29 単一真実源）。両側を見るのは
+  // 片方だけ保存できない形になる場合があるため（対概念を漏らさない — 教訓 2.10）。
   if (
     countLongEdgesInMultiPolygon(holedOriginal) > 0 ||
     countLongEdgesInMultiPolygon(newRegion) > 0
@@ -548,7 +550,8 @@ export function checkDrillable(
 }
 
 /**
- * {@link checkDrillable} の、世界を一周する輪を持つ面の版。範囲の断り方と順は普通の面と同じで、はみ出した所はくり抜かない。
+ * 世界を一周する輪を持つ面向けの {@link checkDrillable}。範囲を断る条件と順序は通常の面と同じで、はみ出した部分はくり
+ * 抜かない。
  */
 function checkCirclingDrill(
   leaf: LeafFeature,
@@ -559,7 +562,8 @@ function checkCirclingDrill(
   if (area === undefined) return rejection(DRILL_REJECT.Unresolvable);
   const continuous = unwrapRing([...region]);
   const points = continuous.map(quantizeCoordinate);
-  // 途中にちょうど 180 度の辺がある範囲は、どちら回りか決まらない。頂点を足せば直るので、一周とは言わない。
+  // 途中にちょうど 180 度の辺がある範囲は、どちら回りか決まらない。頂点を足せば直るので、一周とは
+  // 判定しない。
   if (!hasLongEdge(points, false) && closingEdgeCirclesWorld(points)) return rejection(DRILL_REJECT.RegionCirclesWorld);
   if (hasLongEdge(points, true)) return rejection(DRILL_REJECT.DrawnLongEdge);
   const flat = flatRegionReject(region, continuous);

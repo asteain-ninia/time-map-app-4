@@ -151,7 +151,7 @@ function reopened(root: DomainRoot): DomainRoot {
   return manifestToProject(parsed.manifest);
 }
 
-/** 読み込みの検査・年をまたぐ検査・保存の前の確認・開き直した後の検査が言うこと（全部空のはず）。 */
+/** 読み込みの検査・年をまたぐ検査・保存前の確認・開き直した後の検査による指摘一覧（すべて空のはず）。 */
 function complaints(root: DomainRoot): unknown[] {
   const again = reopened(root);
   return [

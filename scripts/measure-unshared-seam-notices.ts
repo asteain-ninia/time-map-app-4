@@ -64,7 +64,7 @@ function summary(values: readonly number[]) {
   return { min: sorted[0], median: sorted[Math.floor(sorted.length / 2)], max: sorted.at(-1), values };
 }
 
-/** 開いた後と同じ区切り方（決めた長さを超えたら譲る）で最後まで数え、区切りごとの時間を返す。 */
+/** 開いた後と同じ区切り方（指定した時間を超えたら制御を譲る）で最後まで数え、区切りごとの時間を返す。 */
 function measureSlices(project: DomainProject): { slices: number[]; rows: unknown } {
   const steps = detectUnsharedSeamInconsistencySteps(project.histories, CAL);
   const slices: number[] = [];

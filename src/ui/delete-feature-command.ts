@@ -22,9 +22,10 @@ export type DeleteFeatureCommand = Command<DomainRoot> & { readonly allYearsDele
 // 右サイドバーの削除は、どれもここを通る（削除の道を 2 本にしない。§4 / 教訓 5.30）。ここは命令に包むだけである。
 
 /**
- * `targetId` を全部の年から削除する、不可分の命令を構築する。対象がどの年にも居なければ `null`（取り消しの段を
- * 積まない。教訓 5.24）。命令は、追加・分割・通常編集の確定と同じ「根を丸ごと入れ替える」形なので、取り消しの 1 段に
- * なり、選択の洗い直しも同じ `CommandResult` で動く（教訓 5.11 / 5.23）。取り消しは構築時の root をそのまま戻す。
+ * `targetId` をすべての年から削除する不可分なコマンドを構築する。対象がどの年にも存在しなければ `null` を返す（取り
+ * 消し履歴に追加しない。教訓 5.24）。追加・分割・通常編集の確定と同じ「ルートを丸ごと入れ替える」形なので、取り
+ * 消しの 1 段階として扱われ、選択の更新も同じ `CommandResult` で動く（教訓 5.11 / 5.23）。取り消し時は構築時の root
+ * をそのまま戻す。
  */
 export function createDeleteFeatureCommandForRoot(
   root: DomainRoot,

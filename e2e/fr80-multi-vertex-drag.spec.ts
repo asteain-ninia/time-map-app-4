@@ -108,8 +108,8 @@ test.describe('FR-80 — 矩形選択した複数頂点を掴むと選択セッ�
       expect(north).toHaveLength(2);
       expect(south).toHaveLength(2);
 
-      // 3) 空白からの実ドラッグ矩形で北の 2 頂点を選択 (FR-80 範囲選択)。
-      //    プレスは地物の外 (空白) — そうでないとラバーバンドではなく編集ジェスチャになる。
+      // 3) 空白からドラッグで範囲矩形を描いて北の 2 頂点を選択する（FR-80 範囲選択）。押し始めは
+      // 地物の外（空白）にする。そうでないと範囲選択ではなく編集操作になる。
       await dragBy(page, [cx - 170, cy - 170], [cx + 170, cy - 100]);
       // 選択矩形は面の本体に触れないので、アクティブ地物は保持されたまま。
       await expect(activeFeature).toHaveText(faceId);

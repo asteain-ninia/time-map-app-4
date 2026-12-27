@@ -415,8 +415,8 @@ describe('B465: 共有解除・吸着と年の境の対応', () => {
     const deleted=createVertexDeleteBinding({getRoot:()=>root}).startProcess(createEditProposal(f('A'),y(2000),plan.snapshot));
     if(deleted.status!==PROCESS_STATUS.Committed)throw new Error(deleted.status);
     root=deleted.state;
-    // 角のある 1000 年の記録を、角を消した 2000 年より新しい 3000 年に置いた材料。開始年の変更ではほかの錨をまたげない
-    // （FR-58）ので、直に組む。
+    // 角のある 1000 年の記録を、角を消した 2000 年より新しい 3000 年に置いたテストデータ。開始年の変更ではほかの
+    // 歴史の錨をまたげない（FR-58）ため、直接組み立てる。
     root=reload({...root,histories:root.histories.map(h=>h.featureId!==f('A')?h:{...h,series:{entries:[
       ...h.series.entries.filter(e=>e.start.year!==1000),
       ...h.series.entries.filter(e=>e.start.year===1000).map(e=>({...e,start:y(3000)})),

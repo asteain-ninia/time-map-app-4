@@ -253,8 +253,8 @@ describe('B389: 選び直した最上位で引き継ぎを止める', () => {
 });
 
 describe('B389: 形だけ無い期間を越えるかどうかを選ぶ（復活裁定 1=(エ)）', () => {
-  // A（子 C を持つ集約地物）は記録が連続したまま、C が終わる 2100〜2300 年は
-  // 存在しないと読む。1500 年に A を U の下へ移す。
+  // A（子 C を持つ集約地物）は記録が連続したまま、C が終わる 2100〜2300 年は存在しないと判定する。
+  // 1500 年に A を U の下へ移す。
   const histories = (): readonly FeatureHistory[] => {
     const c = leafTile('C', 0, 0, 10, 10, 'A');
     return [
@@ -331,7 +331,8 @@ describe('変異検査で残った境目（parent-carry）', () => {
   });
 
   it('重なる記録が何枚も終わる順でも、親の移り変わりを取り違えない', () => {
-    // G の記録がほかの地物の錨に重なって載り、先に効く記録が終わるたびに次の記録の親が出る。
+    // G の記録がほかの地物の歴史の錨に重なって載り、優先される記録が終わるたびに次の記録の親が
+    // 有効になる。
     const overlapping = (
       spans: readonly { start: number; end: number; parent: string }[],
       unrelatedStarts: readonly number[],

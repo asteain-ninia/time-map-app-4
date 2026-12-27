@@ -72,9 +72,10 @@ export function newlyCited(before: readonly FeatureHistory[], after: readonly Fe
 }
 
 /**
- * 重なりの解決で面情報に新しく付いた角 `corners`（{@link newlyCited}。新しく採番した頂点と、隣から引き継いだ頂点）が、別の
- * 面情報の境の途中に乗っていれば、そこにも入れる。その境を持つ歴史の錨の全部に入れ、歴史の錨は増やさない
- * （`insertVertexIntoAreaEdge`）。年によって位置の違う頂点は入れない（`docs/現状.md` の B974、仮決定 9）。
+ * 重なりの解決で面情報に新しく追加された頂点 `corners`（{@link newlyCited}。新しく採番した頂点と、隣から引き継いだ
+ * 頂点）が、別の面情報の境界の途中に位置していれば、そこにも挿入する。その境界を持つすべての歴史の錨に追加し、
+ * 歴史の錨は増やさない（`insertVertexIntoAreaEdge`）。年によって位置が異なる頂点は挿入しない（`docs/現状.md` の
+ * B974、仮決定 9）。
  */
 export function shareResolvedCorners(
   histories: readonly FeatureHistory[],
@@ -119,7 +120,8 @@ export function shareResolvedCorners(
               way: wayOfShortRingEdge(ring, i, vertices),
             }, held.body, when, calendar, undefined, mint);
             if (next.every((x, k) => x === work[k])) continue;
-            // 入れる部品は、辺がまっすぐな年だけを調べて入れる。歴史の錨を足した所も含めて、壊れるなら入れない。
+            // 追加する処理は、辺がまっすぐな年だけを調べて追加する。歴史の錨を追加した箇所も含めて、壊れる場合は
+            // 追加しない。
             const parted = work.map((x, k) => (next[k] === x ? x : partedLike(x, next[k]!, calendar)));
             if (!breaksCollinearRewrite(parted, next, calendar)) work = next;
           }
@@ -177,7 +179,8 @@ export function followHoldersByYear(
       const stretches: Stretch[] = [];
       let last: ReadonlyMap<VertexId, readonly Placement[]> | undefined;
       for (const [i, t] of times.entries()) {
-        // 自分が存在しない年には入れない。区間の途中から存在するなら、存在し始める年から入れる。
+        // 対象が存在しない年には追加しない。区間の途中から存在する場合は、存在し始める年から
+        // 追加する。
         const from = exists(face, t, times[i + 1] ?? span.end)[0]?.start;
         if (stretches.length === 0 && (from === undefined || compare(from, span.start, calendar) > 0)) stretches.push({ start: span.start, snapshot: snap });
         if (from === undefined) continue;
@@ -198,7 +201,8 @@ export function followHoldersByYear(
       return work.map((x, k) => (k === h ? { featureId: faceId, series } : x));
     };
     const cited = new Set(referencedVertexIds(face));
-    // 期間は、`times` の何番目から何番目の前までかで持つ。隣の歴史の錨が多いと、年ごとの時刻の比較が確定の大半を占める。
+    // 期間は、`times` の何番目から何番目の手前までかで保持する。隣の歴史の錨が多いと、年ごとの時刻の比較が確定処理の
+    // 大半を占める。
     const indexOf = (time: TimePoint): number => {
       let [lo, hi] = [0, times.length];
       while (lo < hi) {
@@ -243,7 +247,8 @@ export function followHoldersByYear(
         if (shared) holding.set(spotOf(list), [...(holding.get(spotOf(list)) ?? []), id]);
         else if (!cited.has(id)) left.push([id, spotOf(list)]);
       }
-      // 隣が同じ位置に別の番号の頂点を持つ年からは、そちらを持つ。2 つを隣が同じ年に持っていたなら、別々の頂点なので替えない。
+      // 隣が同じ位置に別の番号の頂点を持つ年からは、その頂点を使う。ただし、同じ年に両方の頂点を隣が持っていた
+      // 場合は、別々の頂点なので切り替えない。
       const held = (id: VertexId) => heldAt.get(id)!.filter(({ p }) => p.faces.length > 0);
       for (const [id, spot] of left) {
         const others = holding.get(spot) ?? [];
@@ -331,8 +336,8 @@ function neighboursOnBorder(
   const placements = placementsOf(histories.filter((_, k) => k !== own), around, at, calendar, exists);
   for (const id of around) {
     const list = (placements.get(id) ?? []).filter((p) => intervalsOverlap(span.start, span.end, p.start, p.end, calendar));
-    // 頂点がより新しい年に別の位置へ動くなら、入れない。共有した頂点は一緒に動くので、動く年から先の形まで変わる
-    // （`docs/現状.md` の B974、仮決定 9）。
+    // 頂点がより新しい年に別の位置へ動く場合は、追加しない。共有した頂点は一緒に動くため、動く年以降の形まで
+    // 変わる（`docs/現状.md` の B974、仮決定 9）。
     const everywhere = placements.get(id) ?? [];
     if (!cited.has(id) && !everywhere.every((p) => samePointAcrossSeam(p.body.coordinate, everywhere[0]!.body.coordinate))) continue;
     const onBorder = edges.some(([ring, near]) => {
@@ -345,7 +350,8 @@ function neighboursOnBorder(
 }
 
 /**
- * `span` の間に、`held` の頂点を持つ隣が居ない年がある頂点の、同じ位置を途中に通る境を、その頂点なしで持つ面情報がある期間。
+ * `span` の期間のうち、`held` の頂点を持つ隣がいない年がある頂点について、同じ位置を途中に通る境界をその頂点なしで
+ * 持つ面情報がある期間。
  */
 function openBorders(
   histories: readonly FeatureHistory[],
@@ -401,7 +407,8 @@ function insertInto(snap: AnchorSnapshot, faceId: FeatureId, { body, neighbours 
     const i = borderEdgeUnder(body, neighbours, ring, snap.vertices);
     if (i < 0) continue;
     const way = wayOfShortRingEdge(ring, i, snap.vertices);
-    // 1〜2 点で世界を一周する輪は、頂点を足すと半周以上の辺が残る。割る点は面ごとに決まらないので、入れない。
+    // 1〜2 点で世界を一周する輪は、頂点を足すと半周以上の辺が残る。分割点は面ごとに決まらないため、
+    // 追加しない。
     if (way !== undefined) continue;
     return insertSeamsIntoSnapshot(
       snap,

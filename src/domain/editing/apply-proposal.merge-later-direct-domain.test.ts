@@ -123,7 +123,8 @@ describe('合体で消える地物の後の年の直轄領（B345）', () => {
 
     const { after, resultId } = merge(moved, 1200, ['D', 'C']);
 
-    // 直轄領はどの年にも残らず、検査も保存の前の確認も何も言わない（結果地物と重なる相手も無いので、競合も出ない）。
+    // 直轄領はどの年にも残らず、検査でも保存前の確認でも何も報告されない（結果地物と重なる相手も無いので、競合も
+    // 出ない）。
     expect(anyDirectDomainRecord(after)).toBe(false);
     expect(problems(after)).toEqual([]);
     // 結果地物は 1200 年から 1 本の歴史の錨のまま続く（直轄領に削られた 2000 年の錨ができない）。
@@ -171,13 +172,14 @@ describe('合体で消える地物の後の年の直轄領（B345）', () => {
     );
     expect(cAt2000.kind).toBe('present');
     expect(directDomainAt(after, 2000, 'C')).toBeDefined();
-    // 上位領域の居ない年に直轄領の記録を残さない（読み込みの検査は問 2 の段 Q2-3 から、この形を言わないので記録を見る）。
+    // 上位領域が存在しない年に直轄領の記録を残さない（読み込み時の検査は問 2 の段 Q2-3 から、この形を報告しないので
+    // 記録を直接確認する）。
     expect(recordsLeftWithoutExistence(after.histories, CAL).map((r) => r.detail)).not.toContain('direct-domain-parent-absent');
   });
 
   it('合体した年に消える地物の直轄領だったものは、結果地物の下へ移って残る', () => {
-    // 1000 年に E を C の下へ移す（C は 1000 年から集約地物と直轄領）。1200 年に C と D を合体する。
-    // 直轄領は結合した年の下位領域なので、引き継ぎで結果地物を指し、手順 2c に切られない（直す前も後も通る確かめ）。
+    // 1000 年に E を C の下へ移す（C は 1000 年から集約地物と直轄領）。1200 年に C と D を合体する。直轄領は結合した
+    // 年の下位領域なので、引き継ぎで結果地物を指し、手順 2c で切られない（修正前も修正後も通る確認）。
     const moved = reparent(base(), 1000, ['E'], 'C');
     const dd = directDomainAt(moved, 1200, 'C');
     expect(dd).toBeDefined();

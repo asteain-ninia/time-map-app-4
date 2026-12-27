@@ -383,14 +383,14 @@ function opened(file: DomainProject): DomainProject {
   return root;
 }
 
-/** 素性欄に打ちかけがあるか（あれば打ちかけの板で聞き、答えた後に押した年の地物の有無を見直す）。 */
+/** 素性欄に未確定の入力があるか（ある場合は確認ダイアログを出し、回答後に押した年の地物の有無を見直す）。 */
 type DraftState = 'no-draft' | 'draft-answered';
 
 /**
  * 素性欄のボタンから確定までを、App（`endFeatureHere` → `runEndHereGuarded` → `endFeatureHereCore` →
- * `commitEndHere`）と同じ部品でつなぐ（App を描かずに確かめる。教訓 §5.41）。押す前の影響の板は飛ばす
- * （板が出るかは `planEnding` で別に見る）。状態行へ出た断りの文と、確定した後の根（確定しなければ null）を返す。
- * `existsAt` は入口が使う関数を差し替えて、番人を本当に通っているかを確かめるときだけ渡す。
+ * `commitEndHere`）と同じ部品でつなぐ（App を描画せずに確かめる。教訓 §5.41）。押す前の影響の板は飛ばす（板が
+ * 出るかは `planEnding` で別に見る）。状態行へ出た断りの文言と、確定した後のルート（確定しなければ null）を返す。
+ * `existsAt` は入口が使う関数を差し替えて、ガード処理を本当に通っているかを確かめるときだけ渡す。
  */
 function pressEndHere(
   root: DomainProject,
@@ -482,7 +482,8 @@ describe('下位領域の「この年で終了する」（B58: 開くときに�
   });
 
   it('打ちかけの板に答えた後は、入口の番人（existsAt）を通ってから確定へ進む', () => {
-    // 番人が「居ない」と答えれば確定へ進まず、番人の文が出る（番人を通らないテストなら、ここが通らない）。
+    // 番人が「居ない」と判定すれば確定へ進まず、そのメッセージが出る（番人を通らないテストなら、ここが
+    // 通らない）。
     const root = opened(nestedFile());
     expect(pressEndHere(root, fid('a'), 1500, 'draft-answered', () => false)).toEqual({
       status: [goneAt(1500)],

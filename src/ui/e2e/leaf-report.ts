@@ -57,8 +57,8 @@ export interface LeafReport {
 }
 
 /**
- * 点が面の内側か。**保存された座標のまま判定しない**（B90）。経度 180 の頂点は -180 に畳まれて
- * いるので、輪を連続の座標へ戻し、点は 1 周ぶん前後させても見る。
+ * 点が面の内側か判定する。**保存された座標のまま判定しない**（B90）。経度 180 の頂点は -180 に折り
+ * 返されているため、輪郭を連続した座標へ戻し、点は 1 周分前後させた場合も確認する。
  */
 function insideAny(mp: GeoMultiPolygon, lon: number, lat: number): boolean {
   return mp.some((poly) => {
@@ -110,8 +110,9 @@ export function leafReport(
       const a = shapes[i];
       const b = shapes[j];
       if (a === undefined || b === undefined) continue;
-      // 2 つの面を同じ枝へ揃えてから重ねる（畳んだままだと継ぎ目に接する面が世界を覆う）。±360 の写し
-      // とも比べる。揃えるだけだと、幅の広い面の継ぎ目の反対側の重なりが見えない（教訓 5.109）。
+      // 2 つの面を同じ枝へ揃えてから重ねる（折り返したままだと継ぎ目に接する面が世界を覆う）。±360
+      // ずらした複製とも比較する。揃えるだけだと、幅の広い面の継ぎ目の反対側の重なりを検出できない
+      // （教訓 5.109）。
       const ref = referenceLonForMultiPolygon(a);
       const parts = commonPartsAcrossSeam(alignMultiPolygon(a, ref), alignMultiPolygon(b, ref));
       if (parts === undefined) continue;

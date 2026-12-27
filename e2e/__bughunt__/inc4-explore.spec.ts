@@ -150,8 +150,8 @@ test.describe('増分 4 の探索 — 実データで仮名を 30 件連続で�
         record('camera-never-moved', '30 件選んでもカメラが 1 度も動かなかった');
       }
 
-      // ② Ctrl+Z が 1 件ずつ戻るか。**押しても選択が動かない場所**を押してから送る
-      //    （教訓 5.54: 地図を押すと選択が変わる）。
+      // ② Ctrl+Z で 1 件ずつ元に戻るか。**押しても選択が変わらない場所**を押してからキーを送る
+      // （教訓 5.54: 地図を押すと選択が変わる）。
       await page.getByTestId('statusbar').click();
       for (let i = 1; i <= 3; i += 1) {
         await page.keyboard.press('Control+z');

@@ -20,8 +20,9 @@ const calendar = getCalendar('gregorian');
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 
 /**
- * 子 C を持つ親 P。`spans` の区間だけ居る（[3400,3600) と [3700,∞) など）。A は 3000 年から無期限。
- * `aParentFrom` を渡すと、A はその年から P の下の記録を持つ（引き継ぎはそこで止まる）。
+ * 子 C を持つ親 P。`spans` の区間だけ存在する（[3400,3600) と [3700,∞) など）。A は 3000 年から
+ * 無期限。`aParentFrom` を渡すと、A はその年から P の下に属する記録を持つ（引き継ぎはそこで
+ * 止まる）。
  */
 function histories(
   spans: readonly (readonly [number | TimePoint, number | TimePoint | null])[],

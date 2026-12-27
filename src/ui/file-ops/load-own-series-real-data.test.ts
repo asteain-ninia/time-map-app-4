@@ -43,7 +43,7 @@ function transport(): LoadTransport {
   return { ok: true, path: '/tmp/real-copy.gimoza', parse: { outcome: PARSE_OUTCOME.Ok, manifest: res.manifest } };
 }
 
-/** その年の見え方: 地物 id → 中身と、参照する頂点の座標（全部の系列の頂点表を並びの順に重ねて後勝ち）。 */
+/** その年の見え方: 地物 id ごとの内容と、参照する頂点の座標（全系列の頂点表を並び順に重ね、後のものを優先する）。 */
 function visibleAt(histories: readonly FeatureHistory[], time: TimePoint): Map<string, string> {
   const features: Feature[] = [];
   const vertices = new Map<VertexId, Vertex>();

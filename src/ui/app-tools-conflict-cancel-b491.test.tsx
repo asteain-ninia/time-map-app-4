@@ -1,9 +1,9 @@
 // B491 の残り: 分割・穴あけ・結合・所属変更で重なりの解決の画面が出たとき、［キャンセル］か Esc で閉じたら確定を
-// 押す前へ戻る（所有者の裁定 2026-12-23。追加は `app-add-conflict-cancel-b491.test.tsx`）。分割と穴あけは点を打って
-// いる途中へ、結合と所属変更は対象を持ったままへ戻り、もう一度進むと前に入れた名前・選択が入っている。
+// 押す前の状態へ戻る（所有者の裁定 2026-12-23。追加は `app-add-conflict-cancel-b491.test.tsx`）。分割と穴あけは点を
+// 打っている途中に、結合と所属変更は対象を選択したまま戻り、もう一度進むと以前入力した名前や選択が残っている。
 // ［適用］の計算が進んでいる間に閉じても同じで、残った計算は記録に入らない（B490。輪郭の道具と、描きかけを持たない
-// 面・頂点の移動・頂点の削除・存続期間の編集も見る。こちらは操作の前へ戻る）。
-// 実際の App と確定の手続きで見る（差し替えるのは店の控えと、B490 で計算を区切るための時計と描画の予約だけ）。
+// 面・頂点の移動・頂点の削除・存続期間の編集も確認する。これらは操作前の状態へ戻る）。実際の App と確定の手続きで
+// 確認する（差し替えるのは店の控えと、B490 で計算を区切るための時計と描画の予約だけ）。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
@@ -53,7 +53,8 @@ vi.mock('./shell/process-progress', async (importActual) => {
       : options) };
 });
 
-// 画面を丸ごと描いて計算を何十回も進めるので、PC が混んでいると 1 件が既定の 5 秒を超える。途中で切れると後の検査も続けて落ちる。
+// 画面全体を描画して計算を何十回も進めるので、PC の負荷が高いと 1 件が既定の 5 秒を超える。タイムアウトすると後続の
+// テストも続けて失敗する。
 vi.setConfig({ testTimeout: 30_000 });
 
 afterEach(() => {
@@ -361,7 +362,10 @@ async function again(app: AppBench, c: ToolCase): Promise<void> {
   expect(c.entered()).toEqual(c.empty);
 }
 
-/** 押しっぱなしの Enter の繰り返し 1 回。止められなければ、焦点のあるボタンが押される（ブラウザの既定の動き）。 */
+/**
+ * 押しっぱなしの Enter の繰り返し 1 回。止められなければ、フォーカスがあるボタンが押される（ブラウザの既定の
+ * 動作）。
+ */
 async function heldEnter(app: AppBench): Promise<void> {
   const at = document.activeElement ?? document.body;
   let allowed = true;
@@ -484,7 +488,8 @@ describe('B491: 重なりの解決の画面を閉じたら、確定を押す前�
 
   it.each(ALL)('%s: 画面が出ている間に書類が入れ替わると、画面も描きかけも前の名前・選択も残らない', async (_n, c) => {
     const app = await toConflict(c);
-    // 画面が出ている間は開く操作が効かないので、入れ替えは店の口で起こす（先に頼んだ読み込みが後から届く形）。
+    // 画面が出ている間は開く操作が効かないため、入れ替えはストアのメソッドで起こす（先に要求した読み込みが
+    // 後から届く状況）。
     act(() => app.store.getState().reflectLoadedProject(c.world(), {}));
     await app.flush();
     expect(app.has('conflict-dialog')).toBe(false);
@@ -955,7 +960,8 @@ describe('B490: 描きかけを持たない操作の計算が進んでいる間�
 
   it.each(EDITS)('%s: 年が動いたら結果を記録せず、やり直しを言う', async (_n, c) => {
     const { app, before } = await halfway(c);
-    // 画面が覆っているので手では動かせない。先に始まった移動が後から届く形を、店の口で起こす。
+    // 画面に覆われていて手動では操作できないため、先に始まった移動が後から届く状況をストアの
+    // メソッドで起こす。
     await app.moveTo(1160);
     await drain(app);
     expect(app.store.getState().domain).toBe(before);

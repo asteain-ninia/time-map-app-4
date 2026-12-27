@@ -207,8 +207,8 @@ export interface AssembleSplitInput {
   readonly nonInherited: NewFeatureProperties;
   readonly ids: ShapeToolIdPorts;
   /**
-   * 元の頂点を使い回してよいかの判定（`createVertexReuseCheck`。後ろの錨に出てくる id は使い
-   * 回さない）。省略時は常に使い回す（後の錨が無い場面・テスト用）。
+   * 元の頂点を再利用してよいかの判定（`createVertexReuseCheck`。より新しい年の歴史の錨に出てくる id
+   * は再利用しない）。省略時は常に再利用する（より新しい年の歴史の錨が無い場面・テスト用）。
    */
   readonly reusable?: VertexReuseCheck;
 }
@@ -332,8 +332,8 @@ export function toSplitSharedEdgeCut(featureId: FeatureId, cut: EdgeCutPoint): S
     edgeStartIndex: cut.edgeStartIndex,
     edgeStartVertexId: cut.edgeStartVertexId,
     edgeEndVertexId: cut.edgeEndVertexId,
-    // 切り口は片の頂点と同じ保存の形で持つ（B113）。分割の幾何は連続の経度なので、継ぎ目の向こうの
-    // 切り口が片の頂点と突き合わず、確定が内部エラーで断られていた。
+    // 切り口は片の頂点と同じ保存形式で持つ（B113）。分割の幾何計算は連続した経度を使うため、継ぎ
+    // 目の向こうの切り口が片の頂点と一致せず、確定処理が内部エラーで拒否されていた。
     cutCoordinate: storedCoordinate(cut.coordinate),
   };
 }

@@ -1,5 +1,5 @@
-// B259: App と実機の確認で使う、実際の存続期間編集・全年削除で作る材料。
-// 実機のNode側では中核の確定処理を使い、App検査は画面側の命令を渡す。
+// B259: App と実機の確認で使う、実際の存続期間編集・全年削除で作るテストデータ。実機の Node 側では
+// 中核の確定処理を使い、App の検査では画面側の命令を渡す。
 import { changeStart, resolveAt } from '../domain/anchor-series';
 import { endHereAt } from '../domain/affiliation/dissolved-direct-domain';
 import { editFeatureInterval } from '../domain/affiliation/interval-edit';

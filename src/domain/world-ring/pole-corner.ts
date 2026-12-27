@@ -27,8 +27,8 @@ export const isPole = (point: WorldCoordinate): boolean => Math.abs(point.lat) =
 export const isPoleLineEdge = (a: WorldCoordinate, b: WorldCoordinate): boolean => isPole(a) && a.lat === b.lat;
 
 /**
- * 極の線の途中の点か（輪の両隣 `before`・`after` も同じ極の点）。180 度未満の間隔でつなぐ点は、極の線が長いほうの形にだけ
- * できる。国境の端の極の点は、片方の隣が極でないので入らない。
+ * 極の線の途中の点かどうかを返す（輪の両隣 `before`・`after` も同じ極の点）。180 度未満の間隔でつなぐ点は、極の線が
+ * 長いほうの形にだけできる。国境の端の極の点は、片方の隣が極でないため含まれない。
  */
 export const isPoleLineFill = (before: WorldCoordinate, at: WorldCoordinate, after: WorldCoordinate): boolean =>
   isPoleLineEdge(before, at) && isPoleLineEdge(at, after);
@@ -63,7 +63,7 @@ const sum = (values: readonly number[]): number => values.reduce((total, value) 
 export const advanceAlong = (path: readonly WorldCoordinate[]): number =>
   sum(path.slice(1).map((to, i) => shortWay(path[i]!, to)));
 
-/** 極の点の並びが、`sweep` の向きへだけ進むか。行き先を越えて戻る並びは、進んだ合計だけでは見分けられない。 */
+/** 極の点の並びが、`sweep` の向きにだけ進むかどうか。行き先を越えて戻る並びは、進んだ合計だけでは見分けられない。 */
 const goesOneWay = (path: readonly WorldCoordinate[], sweep: number): boolean =>
   path.slice(1).every((to, i) => {
     const step = shortWay(path[i]!, to);
@@ -119,8 +119,8 @@ type CornerReading =
 const unreadable = (problem: PoleCornerProblem): CornerReading => ({ problem });
 
 /**
- * 輪を、極に触れる角がそろった並びにする。返す並びは、極の点の次の頂点から始まる。もうそろっている角は、極の点をそのまま
- * 使う。全部の角がそろっていれば（極に触れない輪も）`'aligned'`、上の決まりで読めない輪は undefined。
+ * 輪を、極に触れる角がそろった並びにする。返す並びは、極の点の次の頂点から始まる。すでにそろっている角は、極の
+ * 点をそのまま使う。全部の角がそろっていれば（極に触れない輪も）`'aligned'`、上の決まりで読めない輪は undefined。
  */
 export function alignedOrder(points: readonly WorldCoordinate[]): readonly AlignedPoint[] | 'aligned' | undefined {
   const reading = readCorners(points);
@@ -191,7 +191,7 @@ function readCorners(points: readonly WorldCoordinate[]): CornerReading {
   return { order: chains.flatMap((chain, j) => [...chain, ...opened[j]!]) };
 }
 
-/** 輪の点を、極に触れる角がそろった並びにする。もうそろっていれば同じ参照を返す。読めない輪は undefined。 */
+/** 輪の点を、極に触れる角がそろった並びにする。すでにそろっていれば同じ参照を返す。読めない輪は undefined。 */
 export function alignedCorners(points: readonly WorldCoordinate[]): readonly WorldCoordinate[] | undefined {
   const order = alignedOrder(points);
   if (order === 'aligned') return points;
@@ -199,8 +199,8 @@ export function alignedCorners(points: readonly WorldCoordinate[]): readonly Wor
 }
 
 /**
- * 連続の経度で書かれた輪（作図中・移動中の形）を、極に触れる角がそろった連続の輪にする。極に触れない輪、もうそろっている輪、
- * 読めない輪は、同じ参照を返す。
+ * 連続した経度で書かれた輪（作図中・移動中の形）を、極に触れる角がそろった連続の輪にする。極に触れない輪、
+ * すでにそろっている輪、読めない輪は、同じ参照を返す。
  */
 export function continuousCorners<P extends readonly WorldCoordinate[]>(points: P): P | WorldCoordinate[] {
   const order = alignedOrder(points);
@@ -210,8 +210,8 @@ export function continuousCorners<P extends readonly WorldCoordinate[]>(points: 
 }
 
 /**
- * 普通の輪郭を連続の経度へ直す。極に触れる角は {@link alignedCorners} の並びで読む。読めない角を持つ輪、3 点に足りない輪、
- * ちょうど半周の辺を持つ輪、短いほうでつなぐと世界を一周する輪は undefined。
+ * 普通の輪郭を連続した経度に直す。極に触れる角は {@link alignedCorners} の並びで読む。読めない角を持つ輪、3 点未満の
+ * 輪、ちょうど半周の辺を持つ輪、短いほうでつなぐと世界を一周する輪は undefined。
  */
 export function developedCorners(stored: readonly WorldCoordinate[]): GeoRing | undefined {
   const points = alignedCorners(stored.map(quantizeCoordinate));

@@ -150,15 +150,15 @@ describe('持ち主ごとに何が通るか（設計書 §D.4 の表）', () => 
   });
 
   it('**下書きを持っているあいだは右クリックが選択を昇格させない**（増分 5 の手直し A1）', () => {
-    // メニューは開く（`suspendsContextMenu` は modal のときだけ真）が、昇格はしない。
-    // 昇格すると、それを見張っている追加の道具が下書きを捨てて視点まで飛ばす。
+    // メニューは開く（`suspendsContextMenu` は modal のときだけ真）が、昇格はしない。昇格すると、
+    // それを監視している追加の道具が下書きを破棄し、視点まで移動してしまう。
     expect(promotesOnContextMenu({ toolDrawing: true })).toBe(false);
     expect(promotesOnContextMenu({ toolDrawing: false })).toBe(true);
   });
 
   it('素性を打っている最中でも「下書きを持っている」は隠れない（畳む前の値で判定する）', () => {
-    // 畳んだ持ち主は `text`（文字入力がいちばん前）になるので、持ち主の値で判定すると
-    // 昇格が通ってしまう。生の入力を見れば局面に依らない。
+    // 集約後の持ち主は `text`（文字入力が最優先）になるので、持ち主の値で判定すると昇格が
+    // 通ってしまう。元の入力値を見れば状況に左右されない。
     const enteringProperties = { ...NOTHING, textFocused: true, toolDrawing: true };
     expect(deriveFocusOwner(enteringProperties)).toBe(FOCUS_OWNER.Text);
     expect(promotesOnContextMenu(enteringProperties)).toBe(false);

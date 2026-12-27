@@ -81,8 +81,8 @@ function entry(owner: string, features: readonly Feature[], vertices: ReturnType
 }
 
 /**
- * 国 P は 1000〜2500 年に集約地物（直轄領 D「王領」だけ）、2500 年から形を持つ末端。3000 年に P の北半分の中に
- * 最上位の面 X がある。
+ * 国 P は 1000〜2500 年は集約地物（直轄領 D「王領」のみ）で、2500 年から形を持つ末端地物になる。3000 年に P の
+ * 北半分の中に最上位の面 X がある。
  */
 function root(): DomainRoot {
   const p = rect('P', 'P', [0, 0, 40, 40]);

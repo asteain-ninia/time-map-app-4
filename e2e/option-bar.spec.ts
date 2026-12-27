@@ -53,15 +53,15 @@ test.describe('オプションバーの枠（設計書 §C.4）', () => {
       const barBox = (await bar.boundingBox())!;
       const shellBox = (await page.getByTestId('app-shell').boundingBox())!;
 
-      // 高さ 40px 固定（設計書 §C.4）。実測は端末の表示倍率で 1px 未満の端数が出るので
-      // 丸めて比べる（39.99999… で落ちても意味がない）。
+      // 高さ 40px 固定（設計書 §C.4）。実測は端末の表示倍率で 1px 未満の端数が出るので丸めて比べる
+      // （39.99999… で失敗しても意味がない）。
       expect(Math.round(barBox.height)).toBe(40);
       // 全幅（シェルと同じ幅・同じ左端）。
       expect(Math.round(barBox.width)).toBe(Math.round(shellBox.width));
       expect(Math.round(barBox.x)).toBe(Math.round(shellBox.x));
 
-      // 地図セルの **外**（帯の下端が地図セルの上端以下）。地図に重なる部品ではないので
-      // K-2 の事故（クリックを奪う）が構造的に起こり得ない。
+      // 地図セルの **外**（帯の下端が地図セルの上端以下）。地図に重なる部品ではないので K-2 の事故
+      // （クリックを奪う）が構造的に起こり得ない。
       const mapBox = await mapAreaRect(page);
       expect(barBox.y + barBox.height).toBeLessThanOrEqual(mapBox.y + 1);
     } finally {
@@ -75,8 +75,8 @@ test.describe('オプションバーの枠（設計書 §C.4）', () => {
       await expect(page.getByTestId('option-bar-tool')).toHaveText('✦ 選択');
       await expect(page.getByTestId('option-bar-target')).toHaveText('（未選択）');
       await expect(page.getByTestId('option-bar-next-step')).toHaveText('地図または地物一覧から選択');
-      // 増分 4: 設定欄には **「表示 ▾」が常設** で載る（道具に属さない部品なので、
-      // 道具を持っていなくても・読むだけでも使える）。だから「（設定なし）」はもう出ない。
+      // 増分 4: 設定欄には **「表示 ▾」が常に表示** される（道具に属さない部品なので、道具を
+      // 選択していなくても、閲覧だけでも使える）。そのため「（設定なし）」はもう表示されない。
       const settings = page.getByTestId('option-bar-settings');
       await expect(settings).not.toHaveText('（設定なし）');
       await expect(settings.getByTestId('option-display-button')).toHaveText('表示 ▾');

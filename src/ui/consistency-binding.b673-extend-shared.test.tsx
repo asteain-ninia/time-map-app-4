@@ -73,7 +73,10 @@ function face(id: string, points: readonly (readonly [string, number, number])[]
   return { feature, vertices };
 }
 
-/** 四角 (w..e)×(s..n)。角の頂点の id は座標から決める（隣り合う四角は同じ角を同じ id で引く）。`own` の角は自分だけの id にする。 */
+/**
+ * 四角 (w..e)×(s..n)。角の頂点の id は座標から決める（隣り合う四角は同じ角を同じ id で参照する）。`own` の角は
+ * 自分だけの id にする。
+ */
 function box(id: string, w: number, e: number, s: number, n: number, name = id, own: readonly string[] = []): Face {
   const corner = (x: number, y: number): readonly [string, number, number] => {
     const shared = `g${String(x)}_${String(y)}`;

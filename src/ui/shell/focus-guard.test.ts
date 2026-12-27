@@ -116,9 +116,9 @@ describe('blocksGlobalShortcuts vs isEditableTarget（A4: 2 つの別々の問�
   }
 
   it('つまみだけが 2 つの答えを違えている（表の中で「別物」が 1 行だけ立つ）', () => {
-    // 表を作り直したときに「両方とも真」へ寄せてしまうと（＝つまみを文字の欄扱いに
-    // すると）ここが落ちる。A4 の要点は「同じにしない」ことなので、**違いが残って
-    // いること自体**を 1 つの検査にしておく。
+    // 表を作り直したときに「両方とも真」へ揃えてしまうと（つまみを文字入力欄扱いにすると）、この
+    // テストが失敗する。A4 の要点は「同じにしない」ことなので、**違いが残っていること自体**を 1
+    // つの検査にしておく。
     const split = GUARD_TABLE.filter((r) => isEditableTarget(r.target) !== blocksGlobalShortcuts(r.target));
     expect(split.map((r) => r.name)).toEqual(['input[type=range]（つまみ）']);
   });
@@ -180,9 +180,9 @@ describe('blocksGlobalShortcuts vs isEditableTarget（A4: 2 つの別々の問�
 });
 
 describe('consumesSpaceNatively（増分 6: Space ＝ 再生／一時停止）', () => {
-  // 焦点のあるボタンは空白で **自分が押される**。そこへ大域の再生を重ねると、
-  // 1 回の空白で 2 つ起きる。止める理由は「その control が空白を使う」ことなので、
-  // 打鍵の入口 1 か所で見る（教訓 5.75）。
+  // フォーカスのあるボタンは空白で **自身が押される**。そこへ大域の再生を重ねると、1 回の空白で 2
+  // つの動作が起きる。止める理由は「その control が空白を使う」ことなので、キー入力の入口 1 か所で
+  // 確認する（教訓 5.75）。
   it('ボタン・リンク・summary は空白を自分で使う', () => {
     expect(consumesSpaceNatively(target({ tagName: 'BUTTON' }))).toBe(true);
     expect(consumesSpaceNatively(target({ tagName: 'A' }))).toBe(true);

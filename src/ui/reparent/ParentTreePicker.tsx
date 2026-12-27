@@ -73,9 +73,9 @@ export function ParentTreePicker(props: ParentTreePickerProps): JSX.Element {
 
   const forest = useMemo(() => buildForest(features), [features]);
 
-  // 台帳の材料。**隠れている・錨の本数・代表点は親選びには要らない**ので空で渡す ――
-  // 同名の見分けは 2 段目（階層のみち）まででほぼ足りる（3 段目の座標が要るのは
-  // 「親も同じ 10 件」で、そこは台帳の仕事である）。
+  // 台帳に渡すデータ。**隠れているか・歴史の錨の本数・代表点は上位領域の選択には不要**なため空で
+  // 渡す。同名の見分けは 2 段目（階層のパス）まででほぼ足りる（3 段目の座標が要るのは「親も同じ 10
+  // 件」の場合で、そこは台帳の役割）。
   const ledgerFeatures = useMemo<readonly LedgerFeature[]>(
     () =>
       features.map((f) => ({

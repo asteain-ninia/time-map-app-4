@@ -81,9 +81,9 @@ function hexToRgb(hex: string): readonly number[] {
 }
 
 /**
- * 下位領域の面が、選択の色で塗られているか。4 つの辺のまん中のすぐ内側を読む。名前は面いっぱいに大きく出るが、
- * 横・縦・斜めのどれに置かれても、掛かるのは多くて 2 か所なので、2 か所が選択の色ならよい。上位領域の面に
- * 隠れていれば、4 か所とも選択の色にならない。
+ * 下位領域の面が、選択の色で塗られているかを確認する。4 つの辺の中央のすぐ内側を調べる。名前は面いっぱいに
+ * 大きく表示されるが、横・縦・斜めのどれに配置されても重なるのは多くて 2 か所なので、2 か所が選択の
+ * 色ならよい。上位領域の面に隠れていれば、4 か所とも選択の色にならない。
  */
 async function expectSelectedPainted(page: Page, h: Hierarchy): Promise<void> {
   const expected = hexToRgb(await paintedColor(page, h.childId));

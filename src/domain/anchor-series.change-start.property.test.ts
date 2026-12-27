@@ -53,7 +53,8 @@ const crosses = (side: 'older' | 'newer', year: number): SeriesResult => ({
 });
 
 describe('changeStart — 続いている記録は途切れず、全体の終わりも変わらない（B517・B518）', () => {
-  // 見た目が同じ記録の 2 つの書き方。左は終わりを打ってから歴史の錨を作った形、右は作ってから打った形。
+  // 見た目が同じ記録の 2 つの書き方。左は終了年を設定してから歴史の錨を作った場合、右は作ってから
+  // 設定した場合。
   const both = (first: Span[], later: Span[]): [string, AnchorSeries][] => [
     ['終わりを先に打つ', seriesOf(...first)],
     ['終わりを後で打つ', seriesOf(...later)],

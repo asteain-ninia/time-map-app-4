@@ -66,8 +66,8 @@ const JA = new RegExp(`[${UI_TEXT_CHAR_CLASS}]`, 'u');
 /** 巡回で写せない所（参照元・置き場で決める）。 */
 export function isOutsideTour(entry: CatalogEntry): boolean {
   if (entry.file.startsWith('src/shell/main/')) {
-    // 本体側の文のうち、画面へ返して状態行に出るもの（保存の断り）は写せるが、巡回では
-    // わざと壊した保存要求を作らない。本体側はまとめて「写せない」に入れる。
+    // 本体側の文のうち、画面へ返してステータスバーに表示するもの（保存の拒否）は写せるが、
+    // 巡回ではわざと壊した保存要求を作らない。本体側はまとめて「写せない」に分類する。
     return true;
   }
   if (entry.file.startsWith('src/render/')) return true;
@@ -95,8 +95,9 @@ export function letterCount(s: string): number {
 }
 
 /**
- * 関数の型から正規表現を作る（決まった文字のかな・漢字が 2 文字未満なら null＝照合しない）。
- * 札（埋め込み）には任意の文字を当てる。`sourceFor` が札の名前に正規表現を返したときは、それを当てる。
+ * パターンから正規表現を作成する（固定文字のかな・漢字が 2 文字未満なら null＝照合しない）。
+ * プレースホルダ（埋め込み）には任意の文字をマッチさせる。`sourceFor` がプレースホルダ名に対して
+ * 正規表現を返した場合は、それを使う。
  */
 export function patternRegex(entry: CatalogEntry, sourceFor: (label: string) => string | null = () => null): RegExp | null {
   if (entry.pattern === null) return null;
@@ -194,13 +195,14 @@ export function matchTour(
   const words = [...new Set(userWords.map(normalize).filter((w) => w.length > 0))].sort(
     (a, b) => b.length - a.length,
   );
-  // 1 行まるごとが 1 つの文・関数の型・利用者のデータの語に一致するなら、それで説明がつく
-  // （「10年次へ進む」は、部分の「10年次へ」という別の文で削るより、関数の型 1 つで当てるのが正しい）。
+  // 1 行全体が 1 つの文・パターン・利用者のデータ語に一致するなら、それだけで一致とみなせる（「10年次へ
+  // 進む」は、一部の「10年次へ」という別の文で削るより、1 つのパターンでマッチさせるのが正しい）。
   const literalSet = new Set(catalog.entries.flatMap((e) => literalsOf(e)));
   const wordSet = new Set(words);
   const fullRegexes: RegExp[] = [];
-  // 目録の文と関数の型を、**決まった文字の多い順**に 1 つの並びで当てる。短い文（「保存」「次へ」）を
-  // 先に取り除くと、それを含む長い文（「1200年の錨を上書き保存」）が崩れて当たらなくなる。
+  // 目録の文とパターンを、**決まった文字の多い順**に 1 つの並びでマッチさせる。短い文（「保存」
+  // 「次へ」）を先に取り除くと、それを含む長い文（「1200年の錨を上書き保存」）が崩れて
+  // マッチしなくなる。
   type Remover = { readonly weight: number; readonly apply: (s: string) => string };
   const removers: Remover[] = [];
   for (const l of literalSet) {
@@ -218,8 +220,8 @@ export function matchTour(
         addRegex(r, normalize((e.pattern ?? []).filter((p): p is string => typeof p === 'string').join('')).length);
       }
     }
-    // 呼べなかった関数・見本の作れない関数（数から文を組み立てる `railSpanNote` など）は、本体の中の
-    // 文の型（〔…〕が埋め込み）から当てる
+    // 呼び出せなかった関数・見本データを作れない関数（数値から文を組み立てる `railSpanNote` など）
+    // は、本体の中の文字列テンプレート（〔…〕が埋め込み部分）と照合する。
     for (const f of e.fragments) {
       if (!f.includes('〔')) continue;
       const parts = f.split(/〔[^〕]*〕/);

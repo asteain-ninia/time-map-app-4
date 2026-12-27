@@ -1,6 +1,7 @@
-// B42: 共有頂点の最初の持ち主が隠れていても、見えている別の地物が引いていれば、その頂点は
-// 描かれていて吸着できる。単体は `src/ui/map/live-hit-test.test.tsx` の「共有頂点の最初の持ち主が
-// 隠れている」。ここは、面を隠す → 隣の国の角に吸着して描く → 保存して開き直す、の経路を見る。
+// B42: 共有頂点の最初の持ち主が非表示でも、表示中の別の地物が参照していれば、その頂点は
+// 描画されていて吸着できる。単体テストは `src/ui/map/live-hit-test.test.tsx` の「共有頂点の最初の
+// 持ち主が隠れている」。ここでは、面を非表示にする → 隣の国の角に吸着して描く → 保存して開き
+// 直す、の一連の流れを確認する。
 
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -106,8 +107,8 @@ test.describe('B42 — 隠れた持ち主の共有頂点も、見えている地
       await expect(page.getByTestId('ledger-row-A')).toHaveAttribute('data-hidden', 'true');
       // B を見える状態へ戻して先へ進む（A は隠したまま）。
       await page.getByTestId('ledger-eye-B').click();
-      // 左クリックで掴むと B の頂点が選ばれ、年を動かして戻っても持ち主は B のまま（選択の見直しが
-      // 隠れた A へ付け替えない）。
+      // 左クリックで選択すると B の頂点が選ばれ、年を移動して戻っても所有地物は B のままになる
+      // （選択の見直しで、隠れた A へ切り替わらない）。
       await page.mouse.click(cornerForMenu.x, cornerForMenu.y);
       await expect(page.getByTestId('app-active-feature')).toHaveText('B');
       await expect.poll(async () => selectedVertexIds(page)).toEqual(['s1']);

@@ -55,8 +55,9 @@ import { descendantIdsEver, lazyMint } from './materialize-over-time';
 import { LAT_MARGIN_DEG, midEdgeIndexOnRing } from './mid-edge-contact';
 
 /**
- * 2 人目の削りで直轄領が引かなくなった頂点（体は削る前の直轄領の錨から）と、それを入れる先の新しい面。
- * {@link shareDirectDomainCrossings} は、兄弟の下位領域がまだ引いていて、`into` か直轄領の辺の途中に乗るものを、そこに入れる。
+ * 2 人目の削りで直轄領が参照しなくなった頂点（体は削る前の直轄領の歴史の錨から）と、それを入れる先の新しい面。
+ * {@link shareDirectDomainCrossings} は、兄弟の下位領域がまだ参照していて、`into` か直轄領の辺の途中に乗るものを、
+ * そこに入れる。
  */
 export interface ReleasedVertices {
   readonly vertices: readonly Vertex[];
@@ -64,9 +65,9 @@ export interface ReleasedVertices {
 }
 
 /**
- * 直轄領 `directDomainId` の組み立てで新しく採番した頂点 `minted` のうち、ほかの面情報の辺の途中に乗るものを、
- * その辺にも入れる（上の注記）。ある年の交点を下位領域が別の年にも引き続け、その年の直轄領の辺の途中に乗るなら、直轄領
- * にも入れる。何も入らなければ `project` をそのまま返す。純粋。
+ * 直轄領 `directDomainId` の組み立てで新しく採番した頂点 `minted` のうち、ほかの面情報の辺の途中に乗るものを、その
+ * 辺にも入れる（上の注記）。ある年の交点を下位領域が別の年にも使い続け、その年の直轄領の辺の途中に乗るなら、
+ * 直轄領にも入れる。何も入らなければ `project` をそのまま返す。純粋。
  */
 export function shareDirectDomainCrossings<P extends Pick<DomainProject, 'histories' | 'snapMarks'>>(
   project: P,
@@ -101,8 +102,8 @@ export function shareDirectDomainCrossings<P extends Pick<DomainProject, 'histor
 
 /**
  * ある年の地物 `features` の、辺の途中に `crossings` が乗る面情報の輪に、その頂点を入れたもの。所属変更の編集案が、
- * 確定の後の土地（{@link shareDirectDomainCrossings} が交点を入れた形）で階層を検査するのに使う（B641）。記録に書く
- * のは確定の側で、ここでは歴史の錨やほかの年を見ない。`store` は `crossings` の体も持つこと。純粋。
+ * 確定後の土地（{@link shareDirectDomainCrossings} が交点を入れた形）で階層を検査するのに使う（B641）。記録に書き
+ * 込むのは確定処理の側で、ここでは歴史の錨やほかの年を参照しない。`store` は `crossings` の体も持つこと。純粋関数。
  */
 export function withCrossingsOnEdges(
   features: readonly Feature[],
@@ -126,8 +127,8 @@ export function withCrossingsOnEdges(
 }
 
 /**
- * 交点を入れる年の候補（古い順。同じ年は 1 度）: 直轄領の歴史の錨の始まりと、ほかの面情報を持つ歴史の錨のうち、
- * その錨の形で交点のどれかが辺の途中に乗るものの始まり。引かなくなった頂点（`released`）は、入れる先の新しい面の
+ * 交点を入れる年の候補（古い順。同じ年は 1 度）: 直轄領の歴史の錨の開始年と、ほかの面情報を持つ歴史の錨のうち、
+ * その錨の形で交点のどれかが辺の途中に乗るものの開始年。使わなくなった頂点（`released`）は、入れる先の新しい面の
  * 錨だけで見る。輪ごとに緯度の幅を先に見て、交点の無い輪の辺は調べない。
  */
 function insertionTimes(
@@ -188,9 +189,9 @@ interface Crossing {
 }
 
 /**
- * 年 `t` に `find` が見つける、辺の途中に乗る頂点を、1 つずつ入れる。同じ辺に頂点が 2 つ乗ることがあるので、
- * 1 つ入れるたびに探し直す（`ui/consistency-resolution.ts` の `shareTrimmedCorners` と同じ回し方）。入れても何も
- * 変わらない・領土リングを壊す組は、もう試さない。
+ * 年 `t` に `find` が見つける、辺の途中に乗る頂点を、1 つずつ入れる。同じ辺に頂点が 2 つ乗ることがあるので、1 つ
+ * 入れるたびに探し直す（`ui/consistency-resolution.ts` の `shareTrimmedCorners` と同じ手順）。入れても何も
+ * 変わらない・領土リングを壊す組み合わせは、もう試さない。
  */
 function shareAt(
   project: Pick<DomainProject, 'histories' | 'snapMarks'>,

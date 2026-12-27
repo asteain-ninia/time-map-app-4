@@ -1,5 +1,5 @@
-// 変異検査で見つけた検査の穴（M14）。coordinate・ids・attributes のうち、
-// 既存の検査では片側だけの形や境目ちょうどが押さえられていなかった所を固定する。
+// 変異検査で見つかったテストの漏れ（M14）。coordinate・ids・attributes のうち、既存の検査では
+// 片側だけのケースや境界ちょうどが確認できていなかった箇所をテストで固定する。
 
 import { describe, expect, it } from 'vitest';
 

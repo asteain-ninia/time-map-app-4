@@ -65,7 +65,7 @@ export function quantizeScalar(value: number): number {
 /**
  * 座標の経度と緯度を座標の格子へ丸める。ここでは経度を単なる連続したスカラー値として扱う。
  * 日付変更線をまたぐ経度を連続した値に直す処理は上流の U05 の役割であり、U06 では経度を ±360°
- * ずらして折り返す処理は行わない（単一の真実源）。
+ * ずらして折り返す処理は行わない（役割を 1 か所にまとめるため）。
  */
 export function quantizeCoordinate(coord: WorldCoordinate): WorldCoordinate {
   if (!Number.isFinite(coord.lon) || !Number.isFinite(coord.lat)) {

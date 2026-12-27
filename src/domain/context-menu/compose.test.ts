@@ -492,9 +492,9 @@ describe('resolveMenuTarget / compose — 受け入れ基準 8: UI 文脈優先�
   });
 
   it('単一所有 VertexOnly では 地物全体削除でなく 頂点を削除 を出す (乖離解消) + 他の地物項目', () => {
-    // FR-96: VertexOnly (アクティブ地物なし) では live削除ファネルが選択頂点を消すため、
-    // 地物削除を意味する 削除 は出さず、頂点を削除 を出す (乖離解消)。プロパティ編集/分割/
-    // 所属変更/結合は所有地物へ直接発火するので残る。
+    // FR-96: VertexOnly (アクティブ地物なし) では live削除ファネルが選択頂点を削除するため、
+    // 地物削除を意味する 削除 は表示せず、頂点を削除 を表示する (乖離解消)。プロパティ編集/分割/
+    // 所属変更/結合は所有地物へ直接実行されるので残る。
     const menu = asMenu(
       composeContextMenu(
         build({
@@ -513,8 +513,8 @@ describe('resolveMenuTarget / compose — 受け入れ基準 8: UI 文脈優先�
   });
 
   it('所有者複数 (owner 不確定) では共有解除を出さない → 項目0件 → メニューなし (owner-null dangling guard)', () => {
-    // 共有解除は OWNER-QUALIFIED: 確定した所有者がいなければ選択の再解決が remap できない
-    // ため、多所有選択にはメニューを出さない (FR-96 owner-null 対策)。
+    // 共有解除は OWNER-QUALIFIED: 確定した所有者がいなければ選択の再解決が remap できないため、
+    // 複数の所有者を持つ選択にはメニューを表示しない (FR-96 owner-null 対策)。
     const result = composeContextMenu(
       build({
         vertexIds: new Set([vid('v1'), vid('v2')]),

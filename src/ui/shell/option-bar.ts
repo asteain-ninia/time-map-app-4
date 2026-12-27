@@ -206,10 +206,10 @@ export class OptionBarStore {
   private generation = 0;
 
   /**
-   * 「代」が変わったことの報せ先（{@link subscribeOwner}）。**中身の購読とは別に持つ**
-   * ―― 中身の購読（{@link subscribe}）はスナップショットの同一性で再レンダーを決めるので、
-   * `reset()` が「既に空だった」と判断して同一性を保った場合に通知が飛ばない。押し込む側が
-   * 知りたいのは「**器が誰かに持ち直された**」ことそのものである。
+   * 所有者が切り替わったことの通知先（{@link subscribeOwner}）。**中身の購読とは別に持つ**――
+   * 中身の購読（{@link subscribe}）はスナップショットの同一性で再レンダーを決めるため、`reset()` が
+   * 「既に空だった」と判断して同一性を保った場合に通知されない。設定する側が知りたいのは「**
+   * 所有者が入れ替わった**」ことそのものである。
    */
   private readonly ownerListeners = new Set<() => void>();
 
@@ -447,8 +447,8 @@ export class OptionBarStore {
       // 自分の登録が今も載っているときだけ外す（印の同一性で見る）。
       if (this.slotTokens.get(id) !== token) return;
       this.slotTokens.delete(id);
-      // 並び順キーはここでは **捨てない**。捨てると、中身の更新（外す → 入れ直す）の
-      // たびに新しい番号をもらって末尾へ回り、部品が左右へ飛ぶ。
+      // 並び順キーはここでは **削除しない**。削除すると、中身の更新（外す → 入れ直す）のたびに
+      // 新しい番号が割り当てられて末尾へ移動し、部品が左右にずれてしまう。
       const current = this.state.slots;
       const remaining = current.filter((s) => s.id !== id);
       // reset() 等で既に消えていたら状態は動かさない（同一性を保つ）。
@@ -560,8 +560,8 @@ export class OptionBarStore {
     this.targetWriter = null;
     this.chromeWriter = null;
     this.slotTokens.clear();
-    // 並び順キーも捨てる。道具が替われば設定欄の顔ぶれも替わるので、前の道具が使った
-    // 番号を引きずると、次の道具の部品が「前の道具での順番」で並んでしまう。
+    // 並び順キーも削除する。道具が替われば設定欄の構成も替わるため、前の道具が使った番号が残ると、
+    // 次の道具の部品が「前の道具での順番」で並んでしまう。
     this.slotOrder.clear();
     this.nextSlotOrder = 0;
     // **常設の部品（表示 ▾）は落とさない。** 道具に属さないものを道具の都合で消すと、

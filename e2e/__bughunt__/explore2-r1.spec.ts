@@ -136,7 +136,7 @@ async function clickMenuCommand(
   return true;
 }
 
-/** 設定の［プロジェクト］の、ズームの下限と上限の欄。入れるときと読み返すときで同じ探し方を使う。 */
+/** 設定の［プロジェクト］にある、ズームの下限と上限の欄。入力するときと読み取るときで同じ方法で探す。 */
 function zoomLimitInputs(page: Page): { minInput: Locator; maxInput: Locator } {
   return {
     minInput: page.locator('input[aria-label*="最小"][aria-label*="ズーム"]').first(),

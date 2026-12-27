@@ -198,9 +198,9 @@ function withExistingDirectDomain(root: DomainProject): DomainProject {
 }
 
 /**
- * 読み込みの修復（使い回し無し）と追加の後始末（使い回し有り）の呼び方で確かめる。後始末は、使い回す直轄領が
- * 無い入力と、ある入力（{@link withExistingDirectDomain}）の両方（無い入力だけでは修復と同じ道をなぞるだけになる。
- * 2026-11-21 のお手紙の検査の穴）。
+ * 読み込みの修復（使い回し無し）と追加の後始末（使い回し有り）の呼び方で確かめる。後始末は、使い回す直轄領が無い
+ * 入力と、ある入力（{@link withExistingDirectDomain}）の両方で確認する（無い入力だけでは修復と同じ処理を
+ * 通るだけになる。2026-11-21 のお手紙の検査の穴）。
  */
 const WAYS = [
   { name: '読み込みの修復', options: {}, prepare: (root: DomainProject) => root },
@@ -325,7 +325,7 @@ describe.each(WAYS)('B190 — 親の錨を割る年は下位領域の居る・�
     expect(startsOf(s, dd)).toEqual([1000]);
     expect(childrenOfAt(s, P, 1100)).toEqual(['C 改名', 'P 直轄領'].sort());
     // 入力には 1000・1100 年の「子を持つ末端」がある。作り替えでそれが消え、新しい不整合は増えない。900 年の
-    // C は、まだ存在しない P を指すので、その年は最上位と読む（B191。食い違いではない）。
+    // C は、まだ存在しない P を指すので、その年は最上位として扱う（B191。食い違いではない）。
     expect(loadIssues(root)).toEqual([
       'shape-preservation:leaf-with-children',
       'shape-preservation:leaf-with-children',
@@ -739,8 +739,8 @@ describe.each(WAYS)('B200・B205 — 直轄領を割る年は、境の形（座�
   });
 
   it('親からはみ出す子の外の角が、1100 年に同じ直線の上を動く（(45,10) → (50,10)）: 直轄領は割れず（B208）、交点 (40,10) は子の 1100 年の錨にも入る（B324 の C-1）', () => {
-    // 1100 年の子の辺 c0–c1 は端 c1 が動いているので、辺に頂点を入れる確定の後ろへの引き継ぎ（端が動いていない錨だけ）
-    // では入らない。直轄領は割れないので、その年も 1000 年の交点を引く。
+    // 1100 年の子の辺 c0–c1 は端 c1 が動いているので、辺に頂点を入れる確定の後ろへの引き継ぎ（端が動いていない
+    // 歴史の錨だけ）では入らない。直轄領は割れないので、その年も 1000 年の交点を引く。
     const child = (east: number) =>
       face('C', 'C', [['c0', 35, 10], ['c1', east, 10], ['c2', 45, 20], ['c3', 35, 20]], P);
     const root = project([

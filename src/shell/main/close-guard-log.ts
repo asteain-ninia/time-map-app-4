@@ -11,7 +11,7 @@ export const CLOSE_GUARD_LOG = {
   duplicate: '[close-guard] 終了要求が重複したため無視しました（未保存確認の応答待ち）',
   allowed: '[close-guard] 未保存確認が許可されたため閉じます',
   blocked: '[close-guard] 未保存確認が中止を選んだため閉じません',
-  // 所見1 HIGH: ACK が来ない場合、「購読者不在」か「生きているが応答不能（フリーズ）」かは
+  // 所見1 HIGH: ACK が来ない場合、「購読者不在」か「動作しているが応答不能（フリーズ）」かは
   // 区別できない。自動では閉じず、ネイティブ確認ダイアログを表示する。
   unresponsivePrompting:
     '[close-guard] レンダラが応答しない（ACK なし）ため終了確認ダイアログを提示します',

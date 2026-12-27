@@ -18,8 +18,8 @@ for (const [width, height] of [[800, 600], [1280, 800]] as const) {
       await expect(notice).toHaveAttribute('data-kind', 'only-origin');
       await expect(canvas).toHaveAccessibleName(RAIL_STRINGS.laneEmptyOnlyOrigin(formatYear(0)));
 
-      // 線を隠すと、Chromium は案内の文字の縁のなめらかにし方を変える（灰色から、色の付いたものへ）。線が文字の
-      // 所を通るかだけを比べたいので、文字は両方の画像で透明にする。背景の箱は残る。
+      // 線を隠すと、Chromium は案内の文字のアンチエイリアス方式を変える（灰色から、色の付いた方式へ）。線が
+      // 文字の箇所を通るかどうかだけを比べたいので、文字は両方の画像で透明にする。背景の箱は残る。
       await page.addStyleTag({ content: '.rail__lane-empty { color: transparent !important }' });
       const checkNotice = async (state: string): Promise<void> => {
         const clip = await notice.evaluate((el) => {

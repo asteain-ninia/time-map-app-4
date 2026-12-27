@@ -1,6 +1,6 @@
-// 右サイドバーのボタンから始める編集の確定の手順（sidebar-edit.ts）。
-// 重なりの解決で止まったときの入力の捨て方、集約地物が消えた文の付け方、
-// 作成中の形と右サイドバーの入力の確認の順を見る。
+// 右サイドバーのボタンから始める編集の確定手順（sidebar-edit.ts）。重なりの解決で止まったときの
+// 入力の破棄、集約地物が消えた際のメッセージの付け方、作成中の形と右サイドバーの入力の確認順序を
+// テストする。
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PROCESS_STATUS } from '../../domain/consistency/index';

@@ -81,9 +81,9 @@ import {
 import { PARENT_DECISION, type ParentDecision } from './decision';
 
 /**
- * 行き先の種類（分岐識別子は定数を経由する、教訓 5.19）。既にある上位領域なら、後の年にそれが移す地物の
- * 下に居ないかを見る（先頭の注記）。押す前の板は、新しく作る上位領域の終わる年を言うかどうかにも使う
- * （`ui/reparent/carry-notice.ts`）。
+ * 行き先の種類（分岐識別子は定数を経由する。教訓 5.19）。既存の上位領域であれば、より新しい年にその
+ * 上位領域が移動対象の地物の下位に含まれないかを確認する（先頭の注記を参照）。押す前のパネルでは、
+ * 新しく作る上位領域の終了年を表示するかどうかの判定にも使う（`ui/reparent/carry-notice.ts`）。
  */
 export const CARRY_DESTINATION = {
   /** 最上位へ（独立）。 */
@@ -100,13 +100,14 @@ export type CarryDestination =
   | {
       readonly kind: typeof CARRY_DESTINATION.Created;
       /**
-       * 新しく作る上位領域を置く、**既にある** 上位領域（何段か作るなら、いちばん上の新しい上位領域の置き場）。
-       * 最上位に作るなら無い。後の年にこれが移す地物の下に居ると、新しい上位領域を挟んで輪になる。
+       * 新しく作る上位領域を配置する、**既にある** 上位領域（複数段作る場合は、最も上位の新しい上位領域の
+       * 配置先）。最上位に作る場合はない。より新しい年にこの上位領域が移動対象の地物の下にあると、新しい
+       * 上位領域を挟んで所属が循環する。
        */
       readonly underId?: FeatureId;
     };
 
-/** 行き先のうち、既にある上位領域（行き先そのもの、または新しく作る上位領域の置き場）。最上位なら undefined。 */
+/** 行き先のうち、既にある上位領域（行き先そのもの、または新しく作る上位領域の配置先）。最上位なら undefined。 */
 export function existingDestinationOf(destination: CarryDestination): FeatureId | undefined {
   switch (destination.kind) {
     case CARRY_DESTINATION.Top:
@@ -132,11 +133,11 @@ export function carryDestinationOfDecision(decision: ParentDecision): CarryDesti
 }
 
 /**
- * 形だけ無い期間（集約地物の下位領域が全部終わって存在しないと読む期間）を
- * またいで再び現れる記録へ、新しい所属を引き継ぐかどうか（B389。所有者裁定
- * 2026-12-22 復活裁定 1=(エ): その場で選ばせる）。明示の終わりによる途切れでは
- * 従来どおり常に止まる。選択が無い呼び手は従来どおり越える。合体（結合）で消える主体の
- * 記録をどこまで結果地物へ入れるか（`merge/result-period.ts` の `mergeRunAt`）も同じ選択で決める。
+ * 形だけ無い期間（集約地物の下位領域がすべて終了し、存在しないとみなす期間）をまたいで再び現れる
+ * 記録へ、新しい所属を引き継ぐかどうか（B389。所有者裁定2026-12-22 復活裁定 1=(エ): その場で
+ * 選ばせる）。明示的な終了による途切れでは従来どおり常に止める。選択が無い呼び出し元は
+ * 従来どおりまたいで引き継ぐ。合体（結合）で消える主体の記録をどこまで結果地物へ入れるか
+ * （`merge/result-period.ts` の `mergeRunAt`）も同じ選択で決める。
  */
 export const CARRY_ACROSS_ABSENCE = {
   /** 再び現れた後も新しい所属にする。 */
@@ -155,9 +156,9 @@ export interface AbsenceCrossing {
 }
 
 /**
- * `at` より後の、形だけ無い期間（古い順）。`presence` はその地物が存在する区間、`stopsAt` は記録の続きが止まる年
- * （その年から後に再び現れるものは入れない。null は止まらない）。明示の終わりによる途切れは `stopsAt` で止まるので、
- * 出るのは記録が連続したまま形だけ無い期間だけである。所属変更の引き継ぎと合体（結合）の主体が使う。
+ * `at` より新しい、形だけ無い期間（古い順）。`presence` はその地物が存在する区間、`stopsAt` は記録の続きが止まる年
+ * （その年以降に再び現れるものは含めない。null は止まらない）。明示的な終了による途切れは `stopsAt` で止まるので、
+ * 返されるのは記録が連続したまま形だけ無い期間だけである。所属変更の引き継ぎと合体（結合）の主体処理が使う。
  */
 export function absenceCrossingsOf(
   presence: readonly TimeInterval[],
@@ -186,9 +187,9 @@ export interface ParentCarryPlan {
   /** 引き継ぎが止まる記録の始まり（そこから先は記録どおり）。止まらなければ null。 */
   readonly stopsAt: TimePoint | null;
   /**
-   * 確定の年に効いている記録が続く間（引き継ぎが {@link stopsAt} で止まるなら、その手前まで）に、行き先（新しく作る
-   * 上位領域なら、その置き場）が移す地物の下に居る最初の年。
-   * 無ければ null。あれば、移すと互いを上位領域にする記録になるので確定しない（先頭の注記）。
+   * 確定の年に有効な記録が続く間（引き継ぎが {@link stopsAt} で止まるなら、その手前まで）に、行き先（新しく作る
+   * 上位領域なら、その配置先）が移動対象の地物の下にある最初の年。なければ null。ある場合は、移動すると所属が
+   * 循環する記録になるため確定しない（先頭の注記）。
    */
   readonly cycleAt: TimePoint | null;
   /** 新しい所属が効く区間（確定の年から止まる所まで、その地物が居る年に限る）。 */
@@ -211,9 +212,10 @@ export interface ParentCarryPlan {
 export interface PlanParentCarryOptions {
   readonly carryAcrossAbsence?: CarryAcrossAbsence;
   /**
-   * 行き先（新しく作る上位領域なら、その置き場）が上位領域が終わった後の年の直轄領（`dissolved-direct-domain.ts`）でも、
-   * 行き先がまた直轄領の記録で存在する年を越えて引き継ぐ。既定は、その年で止める（直轄領は上位領域になれない。その年から先は
-   * 記録どおりの所属のまま残す）。合体（結合）の後も続く結ぶ対象だけが渡す（結果地物は、その年から最上位で続く）。
+   * 行き先（新しく作る上位領域なら、その配置先）が上位領域の終了後の年の直轄領（`dissolved-direct-domain.ts`）
+   * であっても、行き先が再び直轄領の記録で存在する年を越えて引き継ぐ。既定ではその年で止める（直轄領は
+   * 上位領域になれないため、その年から先は記録どおりの所属のまま残す）。合体（結合）の後も存続する結合対象だけが渡す
+   * （結果地物は、その年から最上位で存続する）。
    */
   readonly acrossDestinationReturn?: true;
   /**
@@ -233,8 +235,8 @@ function ownEntriesOf(
 
 /**
  * 地物 1 件の、記録が指す親の移り変わり（B247）。`from[i]` の日から次の `from` の前日まで親は
- * `parent[i]` で、最初の `from` より前は親が無い。記録の区間が重なるときは、区間の並びで先に
- * 効く記録を使う順序を変えない（先の記録が効いている間は、後の記録の親は表に出ない）。
+ * `parent[i]` で、最初の `from` より前は親がない。記録の区間が重なるときは、区間の並びで先に
+ * 有効になる記録を優先する順序を変えない（先の記録が有効な間は、後の記録の親は適用されない）。
  */
 interface ParentTimeline {
   readonly from: readonly Normalized[];
@@ -272,9 +274,9 @@ function parentTimelineOf(index: ExistenceIndex, featureId: FeatureId): ParentTi
     if (end !== null) eventAt(end).remove.push(i);
   });
 
-  // 日を古い順にたどり、効いている記録のうち並びでいちばん先のものの親を、その日から続く親とする。
-  // いちばん先の記録は、記録の番号の山（小さい順に出る）で持ち、終わった記録は印だけ付けて
-  // 山の頭に来たときに捨てる。
+  // 日付を古い順にたどり、有効な記録のうち並びで最も先のものの親を、その日から続く親とする。最も
+  // 先の記録は、記録の番号の最小ヒープ（小さい順に取り出せる構造）で管理し、終了した記録は印だけ
+  // 付けて先頭に来たときに破棄する。
   const removed = new Array<boolean>(spans.length).fill(false);
   const heap: number[] = [];
   const heapPush = (value: number): void => {
@@ -357,10 +359,10 @@ interface SortedStarts {
 }
 
 /**
- * 記録 1 式ごとの始まり一覧の覚え。同じ記録で判定を繰り返す側（所属変更の
- * 予告・引き継ぎの計画・存続期間の編集）が、全部の系列の始まりを毎回並べ直さない。
- * 記録は書き換えずに新しい配列で置き換える決まりなので、配列の同一性を鍵にできる
- * （親の移り変わりの覚えと同じ作法）。
+ * 記録 1 式ごとの開始年一覧のキャッシュ。同じ記録で判定を繰り返す処理（所属変更の予告・引き継ぎの
+ * 計画・存続期間の編集）が、すべての系列の開始年を毎回並べ直さずに済むようにする。記録は書き
+ * 換えずに新しい配列で置き換える決まりなので、配列の同一性をキーにできる（親の移り変わりの
+ * キャッシュと同じ方法）。
  */
 const startsByHistories = new WeakMap<readonly FeatureHistory[], Map<Calendar, SortedStarts>>();
 
@@ -393,15 +395,15 @@ export function recordStarts(histories: readonly FeatureHistory[], calendar: Cal
 }
 
 /**
- * `from` から `until`（含まない。null なら果てまで）の間で、`featureId` が `ancestorId` の下（下位領域、
- * またはその下）に居る **最初の年**。居なければ null。上下の関係が変わりうる年（`from` と、その間の記録の
- * 始まり）だけを見る（記録の終わりは所属を外すだけで、輪を閉じない）。所属変更の引き継ぎを止める記録
- * （{@link planParentCarry}）と、結合の確定が輪になる置き場を断る守り（`editing/apply-merge-proposal.ts` の
- * `applyMergeProposal`。B217）と、存続期間の編集が輪になる編集を断る守り（`interval-parent-cycle.ts`。B346）が
- * 同じ 1 本を使う（教訓 §5.44）。`starts` を省くと全部の系列の記録の始まりを見るが、一覧は
- * 下に居る区間が見つかったときにだけ作り（記録 1 式ごとに覚える）、関係の無い記録が何件
- * あっても走査しない。候補の並びを渡すと、その並びの順で最初に当たるものを
- * 返す。空の配列を渡すと、後の記録の始まりは見ず `from` の時点だけを判定する。
+ * `from` から `until`（含まない。null なら最後まで）の間で、`featureId` が `ancestorId` の下（下位領域、
+ * またはさらにその下）にある **最初の年**。該当しなければ null。上下関係が変わりうる年（`from` と、その間の
+ * 記録の開始年）だけを確認する（記録の終了年は所属を外すだけで、所属を循環させないため）。所属変更の引き継ぎを
+ * 止める処理（{@link planParentCarry}）、結合の確定時に循環する配置先を拒否するチェック
+ * （`editing/apply-merge-proposal.ts` の `applyMergeProposal`。B217）、存続期間の編集時に循環する編集を
+ * 拒否するチェック（`interval-parent-cycle.ts`。B346）が、共通でこの関数を使う（教訓 §5.44）。`starts` を
+ * 省略するとすべての系列の記録の開始年を見るが、その一覧は下に位置する区間が見つかったときにだけ作成して記録 1
+ * 式ごとにキャッシュするため、無関係な記録が何件あっても走査しない。候補の配列を渡すと、その並び順で最初に
+ * 該当するものを返す。空配列を渡すと、より新しい記録の開始年は見ず `from` の時点だけを判定する。
  */
 export function firstTimeUnder(
   histories: readonly FeatureHistory[],
@@ -418,9 +420,9 @@ export function firstTimeUnder(
   const onIndexCalendar = (time: TimePoint, day: Normalized): Normalized =>
     calendar === index.calendar ? day : normalize(time, index.calendar);
 
-  // B247: たどるのは、`featureId` から親をたどって届く地物だけである（`ancestorId` の親は
-  // たどらない。届いた時点で下に居ると決まるため）。関係の無い地物の記録が何件あっても、
-  // その親の移り変わりは作らず、判定にも入らない。
+  // B247: たどるのは、`featureId` から親をたどって到達する地物だけである（`ancestorId` の
+  // 親はたどらない。到達した時点で下にあると決まるため）。無関係な地物の記録が何件あっても、その
+  // 親の移り変わりは作成せず、判定対象にもならない。
   const timelines = new Map<FeatureId, ParentTimeline>();
   const queue: FeatureId[] = [featureId];
   while (queue.length > 0) {
@@ -434,7 +436,7 @@ export function firstTimeUnder(
     }
   }
   // たどる地物の親が変わる日。隣り合う 2 つの日の間では、どの地物の親も変わらないので、
-  // 下に居るかどうかも変わらない。
+  // 下にあるかどうかも変わらない。
   const boundaries = [...new Set([...timelines.values()].flatMap((t) => t.from))]
     .sort(compareNormalized);
   /** `day` が、親の変わる日の並びのどこにあるか（`day` 以前の変わる日の数）。同じ数なら答えも同じ。 */
@@ -453,13 +455,13 @@ export function firstTimeUnder(
   if (isUnderAt(timelines, featureId, ancestorId, fromIndexDay)) return from;
 
   if (starts === undefined && calendar === index.calendar) {
-    // 全部の系列の始まりが候補のときは、始まりを 1 つずつ走査せず、
-    // `from` の後の区間（たどる地物の親が変わらない間。区間 `s` は `boundaries[s - 1]`
-    // から `boundaries[s]`、無ければ果てまで）を古い順に判定する。下に居る区間が
-    // 見つかったときにだけ始まりの一覧（記録 1 式ごとに覚えたもの）を二分探索し、
-    // その区間に入る最初の始まりを返す。区間の中に始まりが無ければ、その区間では
-    // 答えにならず次へ進む（記録の終わりで親が入れ替わる形では、答えはその後に
-    // 最初に来る記録の始まりになる）。下に居る区間が無ければ、一覧は作らずに終わる。
+    // すべての系列の開始年が候補のときは、開始年を 1 つずつ走査せず、`from` より後の区間（たどる
+    // 地物の親が変わらない間。区間 `s` は `boundaries[s - 1]` から `boundaries[s]`、なければ
+    // 最後まで）を古い順に判定する。下にある区間が見つかったときにだけ、開始年の一覧（記録 1
+    // 式ごとにキャッシュしたもの）を二分探索し、その区間に入る最初の開始年を返す。区間の中に
+    // 開始年がなければ、その区間は該当しないものとして次へ進む（記録の終了年で親が入れ替わる
+    // 場合は、その後に最初に来る記録の開始年が答えになる）。下にある区間がなければ、一覧を作らずに
+    // 終了する。
     let sorted: SortedStarts | undefined;
     for (let segment = segmentOf(fromIndexDay) + 1; segment <= boundaries.length; segment += 1) {
       const start = boundaries[segment - 1]!;
@@ -483,8 +485,8 @@ export function firstTimeUnder(
     return null;
   }
 
-  // 候補の並びが渡されたとき（暦が索引と違うときの全部の始まりも含む）は、渡された順に
-  // 見て、答えが同じになる区間は最初の 1 つだけ判定する。
+  // 候補の配列が渡されたとき（暦が索引と異なるときのすべての開始年も含む）は、渡された順に確認し、
+  // 答えが同じになる区間は最初の 1 つだけ判定する。
   const judged = new Set<number>([segmentOf(fromIndexDay)]);
   for (const time of starts ?? recordStarts(histories, calendar)) {
     if (time === undefined) continue;
@@ -500,9 +502,9 @@ export function firstTimeUnder(
 }
 
 /**
- * `at` に `targetIds` の所属を `destination` へ変えるとき、各地物の後ろの記録のどこまで新しい
- * 所属を引き継ぐか（先頭の注記の規則）。**確定の前の記録**に当てる（確定の側も同じ記録から数える）。
- * `at` に居ない地物は、引き継ぎも区間も空。
+ * `at` で `targetIds` の所属を `destination` へ変えるとき、各地物のそれ以降の記録のどこまで新しい
+ * 所属を引き継ぐか（先頭の注記の規則）。**確定の前の記録**に適用する（確定処理も同じ記録を基に
+ * 計算する）。`at` に存在しない地物は、引き継ぎも区間も空になる。
  */
 export function planParentCarry(
   histories: readonly FeatureHistory[],
@@ -513,15 +515,17 @@ export function planParentCarry(
   existence: ExistenceIndex = existenceIndexOf(histories, calendar),
   options: PlanParentCarryOptions = {},
 ): readonly ParentCarryPlan[] {
-  // 後の年に移す地物の下に居てはいけない、既にある上位領域（行き先そのもの、または新しく作る上位領域の置き場）。
+  // より新しい年に移す地物の下にあってはならない、既存の上位領域（行き先そのもの、または新しく作る上位領域を置く
+  // 先）。
   const destinationId = existingDestinationOf(destination);
   const destinationReturnsAt =
     destinationId === undefined || options.acrossDestinationReturn === true
       ? null
       : (dissolvedStayIn(existence, destinationId, at)?.stopsAt ?? null);
   /**
-   * `entries[i]` が効いている間（`from` から後。`stopsAt` を渡せばその手前まで）に、行き先が `targetId` の下に居る最初の年。居なければ null。下位領域を
-   * 持てるのは集約地物だけなので、その記録で移す地物が集約地物のときだけ調べる（普通の州の記録では何も走らない）。
+   * `entries[i]` が有効な間（`from` 以降。`stopsAt` を渡せばその手前まで）に、行き先が `targetId` の下にある最初の
+   * 年。無ければ null。下位領域を持てるのは集約地物だけなので、その記録で移す地物が集約地物のときだけ調べる（普通の
+   * 州の記録では何もしない）。
    */
   const destinationUnderTarget = (
     targetId: FeatureId,
@@ -544,7 +548,7 @@ export function planParentCarry(
   for (const targetId of targetIds) {
     if (seen.has(targetId)) continue;
     seen.add(targetId);
-    // 解散の年の直轄領は、確定と同じく、上位領域が戻る年の手前までをふつうの最上位の地物と読む。
+    // 解散の年の直轄領は、確定と同じく、上位領域が戻る年の手前までを通常の最上位の地物として扱う。
     const entries = ownEntriesOf(releaseDissolvedAt(histories, [targetId], at, calendar), targetId);
     const resolved = resolveAt({ entries }, at, calendar);
     const index = resolved.kind === 'present' ? entries.indexOf(resolved.entry) : -1;
@@ -583,7 +587,8 @@ export function planParentCarry(
       const unchanged =
         !choseTopLevel &&
         (parentId === oldParentId ||
-          // 元の上位領域がその年に居ないので最上位になっている記録（旧記録の形）は、所属の続きとみなす（先頭の注記）。
+          // 元の上位領域がその年に存在しないため最上位になっている記録（旧記録の形）は、所属の続きとみなす（先頭の
+          // 注記を参照）。
           (parentId === undefined &&
             oldParentId !== undefined &&
             selfHere !== undefined &&
@@ -636,8 +641,8 @@ export function planParentCarry(
 }
 
 /**
- * 引き継ぎの計画のうち、確定できない理由になる最初の 1 件（{@link ParentCarryPlan.cycleAt} のある移す地物と、その年）。
- * 無ければ null。確定の断りと、押す前のダイアログの断りが同じ 1 本で選ぶ（教訓 5.26）。
+ * 引き継ぎの計画のうち、確定できない理由になる最初の 1 件（{@link ParentCarryPlan.cycleAt} がある移す地物と、その
+ * 年）。無ければ null。確定時の拒否判定と、確定ボタンを押す前のダイアログでの拒否判定を同じ処理で選ぶ（教訓 5.26）。
  */
 export function firstParentCycle(
   plans: readonly ParentCarryPlan[],
@@ -647,10 +652,10 @@ export function firstParentCycle(
 }
 
 /**
- * 計画どおりに、移す地物の後ろの記録の所属を書き換える。移す地物の記録は自分の系列にある（記録の置き場は
- * 1 通り。B58）。書き換えるのは所属だけで、始まり・終わり・錨の id・形は動かさない。
- * 利用者が選んだ所属なので `withChosenParentId` で書く（行き先が最上位なら「利用者が最上位にした」印を
- * 立て、上位領域なら印を落とす。B184）。何も書き換えなければ入力をそのまま返す。
+ * 計画どおりに、移す地物のより新しい年の記録の所属を書き換える。移す地物の記録は自身の系列にある（記録の
+ * 置き場は 1 通り。B58）。書き換えるのは所属だけで、開始・終了・錨の id・形状は変更しない。利用者が
+ * 選んだ所属なので `withChosenParentId` で書き込む（行き先が最上位なら「利用者が最上位にした」印を付け、
+ * 上位領域なら印を外す。B184）。何も書き換えなければ入力をそのまま返す。
  */
 export function applyParentCarry(
   histories: readonly FeatureHistory[],
@@ -665,9 +670,10 @@ export function applyParentCarry(
     const history = index >= 0 ? current[index] : undefined;
     if (history === undefined) continue;
     const newParentId = newParentOf(plan.targetId);
-    // 歴史の錨の途中の年で止める（{@link ParentCarryPlan.splitAt}。B389 の「止める」選択と、行き先がまた直轄領の記録で
-    // 存在する年）: その年をまたいで効く錨はその年で割り、後ろ側は記録どおりの所属のまま残す。割るのは書き換えの前で、
-    // 後ろ側の写しが元の所属を持つようにする。確定の年の記録の書き換え（確定の側の手順 2）も、割った前側だけに効くようになる。
+    // 歴史の錨の途中の年で止める（{@link ParentCarryPlan.splitAt}。B389 の「止める」選択と、行き先がまた直轄領の
+    // 記録で存在する年）: その年をまたいで有効な歴史の錨はその年で分割し、後半は記録どおりの所属のまま残す。分割は
+    // 書き換えの前に行い、後半の複製が元の所属を持つようにする。確定の年の記録の書き換え（確定側の手順 2）も、
+    // 分割した前半だけに適用されるようになる。
     const baseSeries =
       plan.splitAt === null
         ? history.series
@@ -704,10 +710,11 @@ function carriedWindows(
 }
 
 /**
- * この確定で新しく作る上位領域が、下位領域を全部失って **存在しなくなる年**（連邦化・自治化）。新しい
- * 上位領域の下位領域は移す地物だけなので、どの地物の新しい所属も止まる（または地物が終わる）年の
- * うちいちばん遅い年。どれかがずっと続くなら null。確定は新しい上位領域の記録を終わらせない（その年から
- * 存在しないことは、読む側が決める。`hierarchy/existence.ts`）。
+ * この確定で新しく作る上位領域が、下位領域をすべて失って **存在しなくなる年**（連邦化・自治化）。新しい
+ * 上位領域の下位領域は移動対象の地物だけなので、すべての地物について新しい所属が止まる年（または地物が
+ * 終了する年）のうち最も新しい年を返す。いずれかが終了せずに続くなら null を返す。確定処理では新しい
+ * 上位領域の記録を終了させない（その年から存在しないことは、読み込み側で判定する。
+ * `hierarchy/existence.ts`）。
  */
 export function createdAggregateEndsAt(
   plans: readonly ParentCarryPlan[],
@@ -779,8 +786,8 @@ export function upcomingParentAbsence(
     const startsBeforeStop = (start: TimePoint): boolean =>
       plan.stopsAt === null || compare(start, plan.stopsAt, calendar) < 0;
     let previous: (typeof timeline)[number] | undefined;
-    // いま続いている「親を指すのに最上位と読む区間」の始まり。年表の区間は記録が
-    // 元から指す先の変化でも割れるので、直前の区間の始まりでは足りない。
+    // 現在続いている「親を指しているのに最上位とみなす区間」の始まり。年表の区間は記録が元から指す
+    // 先の変化でも分かれるため、直前の区間の始まりだけでは足りない。
     let absentFrom: TimePoint | null = null;
     for (const segment of timeline) {
       const pointing = segment.countedAsChild && segment.recordedAfterParentId === parentId;
@@ -799,10 +806,9 @@ export function upcomingParentAbsence(
           from = segment.interval.start;
         }
       }
-      // 再び現れる年は、同じ地物で「指すのに最上位と読む区間」から
-      // 「その下位領域と読む区間」へ移る境目だけを数える。親が戻った後に
-      // 記録が指し始めた年や、数えられるようになった年を、親が再び
-      // 現れた年とは言わない。
+      // 再び現れる年は、同じ地物で「指すのに最上位とみなす区間」から「その下位領域とみなす区間」へ
+      // 移る境目だけを数える。親が戻った後に記録が指し始めた年や、数えられるようになった年は、親が
+      // 再び現れた年としては扱わない。
       if (
         pointing &&
         segment.afterParentId === parentId &&
@@ -818,11 +824,10 @@ export function upcomingParentAbsence(
     }
   }
   if (from === null) return null;
-  // 再び現れる年は、終わる年より後でいちばん早いもの（地物ごとに年表を見るため、
-  // 別の地物の早い区間を拾わないよう最後に選ぶ）。ただし終わる年の直前まで
-  // 親の下に居た区間の始まりは、再び現れた年ではないので、終わる年より前の
-  // 候補は捨てる。候補が親の居る区間の途中から始まる形（数えられるようになった
-  // 年など）では、その年が「その下位領域と読めるようになる年」になる。
+  // 再び現れる年は、終わる年より後で最も早いものとする（地物ごとに年表を見るため、別の地物の早い
+  // 区間を拾わないよう最後に選ぶ）。ただし、終わる年の直前まで親の下にあった区間の始まりは再び
+  // 現れた年ではないため、終わる年より前の候補は除外する。候補が親の存在する区間の途中から始まる形
+  // （数えられるようになった年など）では、その年が「その下位領域とみなせるようになる年」になる。
   const after = reappearCandidates
     .filter((t) => compare(t, from!, calendar) > 0)
     .sort((a, b) => compare(a, b, calendar));
@@ -854,9 +859,10 @@ export function parentAbsenceWithin(
   const missing = subtractIntervals(window, parentExists, calendar);
   const first = [...missing].sort((a, b) => compare(a.start, b.start, calendar))[0];
   if (first === undefined) return null;
-  // 再び現れる年は **親の居る区間の次の始まり**。居ない区間の終わりは、移される側の終わりや
-  // 引き継ぎの止まる記録でもあるので、そのまま言わない。その年に今回の所属がまだ効いているときだけ言う
-  // （ちょうどその年に引き継ぎが止まるなら、移す地物は記録どおりの所属になるので、戻るとは言わない）。
+  // 再び現れる年は **親が存在する次の区間の開始年** とする。存在しない区間の終了年は、移動される側の
+  // 終了年や引き継ぎが止まる記録の年でもあるため、そのままでは採用しない。その年に今回の所属がまだ
+  // 有効なときだけ表示する（ちょうどその年に引き継ぎが止まるなら、移動する地物は記録どおりの
+  // 所属になるため、戻るとは扱わない）。
   const back = parentExists.find((iv) => compare(iv.start, first.start, calendar) > 0);
   const reappears = back !== undefined && insideAny(back.start, window, calendar) ? back.start : null;
   return { from: first.start, reappearsAt: reappears };

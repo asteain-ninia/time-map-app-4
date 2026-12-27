@@ -98,7 +98,7 @@ function startInterval(root: DomainRoot, intent: AnchorIntervalEditIntent) {
   }).start(intent);
 }
 
-/** 画面と同じ道（存続期間の編集の束ね）で確定した記録。押す前の空打ちは確定と同じ記録を返す。 */
+/** 画面と同じ経路（存続期間の編集をまとめた処理）で確定した記録。実行前のドライランは確定と同じ記録を返す。 */
 function commitInterval(root: DomainRoot, intent: AnchorIntervalEditIntent): DomainRoot {
   const started = startInterval(root, intent);
   if (!started.ok) throw new Error(`組み立てが断った: ${started.reason.code}`);

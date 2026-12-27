@@ -381,7 +381,8 @@ describe('半周以上の辺を割る点', () => {
         hist(String(feature.id), [1000, 1500].map((start) => ({ year: start, features: [feature], vertices })))));
       const root = split(before, target, line, { year });
       expect(issues(root)).toEqual([]);
-      // 一周の面を分けた年より前の歴史の錨があると、元の地物の 1500 年の錨には割った点が入らない（B660）。
+      // 一周の面を分割した年より古い歴史の錨があると、元の地物の 1500 年の歴史の錨には分割点が入らない
+      // （B660）。
       for (const y of year === 1200 && target === 'A' ? [year] : [year, 1500]) {
         const ids = featuresAt(root, Y(y)).map((f) => idAt(root, String(f.id), at, y)).filter((id) => id !== undefined);
         expect(ids.length).toBe(2);

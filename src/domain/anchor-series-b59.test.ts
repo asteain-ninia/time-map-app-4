@@ -160,8 +160,8 @@ it('B59: 覚えた並びの列は凍り、その場で書き換えると古い�
   const s = { entries };
   same(resolveAt(s, y(100), cal), entries[100]);
   expect(Object.isFrozen(entries)).toBe(true);
-  // 型では readonly だが、型を外して同じ配列を書き換える書き方があっても、覚えた並びが
-  // 古くなって誤った錨を返す前に止まる。
+  // 型では readonly だが、型を外して同じ配列を書き換える書き方があっても、キャッシュした並びが
+  // 古くなって誤った歴史の錨を返す前に止まる。
   const mutable = entries as AnchorEntry[];
   expect(() => mutable.push(entry(999, y(999)))).toThrow(TypeError);
   expect(() => {

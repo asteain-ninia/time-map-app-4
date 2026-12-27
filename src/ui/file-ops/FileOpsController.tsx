@@ -202,13 +202,15 @@ export interface FileOpsControllerProps {
    */
   readonly onBackupListModalChange?: (open: boolean) => void;
   /**
-   * 背景地図の縦横比を聞く板（増分 8E / G-10）が出ている間「板が出ている」と名乗る口。
-   * 宿主（App）は鍵盤の持ち主の集合へ名前で足す（`toolModalChange('basemap-aspect')`）。
+   * 背景地図の縦横比を確認するダイアログ（増分 8E / G-10）の表示中に、表示中であることを通知する
+   * コールバック。親コンポーネント（App）は、キーボード入力を制御するモーダルの一覧に名前で追加する
+   * （`toolModalChange('basemap-aspect')`）。
    */
   readonly onBasemapAspectModalChange?: (open: boolean) => void;
   /**
-   * 保存の前の確認の板（増分 7 の手直し 2 回目。台帳 #27）が出ている間「板が出ている」と名乗る口。
-   * 宿主（App）は鍵盤の持ち主の集合へ名前で足す（`toolModalChange('pre-save')`）。本体の取り込みで足した。
+   * 保存前の確認ダイアログ（増分 7 の手直し 2 回目。台帳 #27）が表示されている間に、その状態を
+   * 通知するためのコールバック。親コンポーネント（App）は、キーボード入力の制御対象の集合に名前で追加する
+   * （`toolModalChange('pre-save')`）。本体への取り込み時に追加した。
    */
   readonly onPreSaveModalChange?: (open: boolean) => void;
   /**
@@ -299,9 +301,9 @@ interface PendingRepair {
 
 /** Read the live U15 API, defaulting to the contextBridge-exposed global. */
 /**
- * 保存前の検査の文言に使う名前。記録から引く決まりの 1 本（`featureDisplayNameIn`）を通す。
- * その年に居て名前が無ければ id で呼び（仮決定 74）、その年に居なければ記録から引く。
- * 名前が引けないときは `undefined` を返し、文言側が id へ落とす。
+ * 保存前の検査の文言に使う名前。名前を取得する共通の処理（`featureDisplayNameIn`）を使う。その年に
+ * 存在し、名前が無ければ id を使い（仮決定 74）、その年に存在しなければ記録から取得する。名前を
+ * 取得できないときは `undefined` を返し、文言側で id にフォールバックする。
  */
 export function nameOfFeatureIn(
   project: DomainProject,
@@ -323,10 +325,9 @@ function liveApi(injected?: TimeMapApi): TimeMapApi | null {
 }
 
 /**
- * 保存が書く中身の入力（ドメイン・プロジェクト設定・背景地図のバイト。アプリ全体設定は
- * ファイルに入らない＝1-3）。保存の直前に
- * `buildSaveRequest` がこれから manifest と資産を作る。どれも変わるたびに丸ごと差し替わるので、
- * 参照が全部同じなら書く中身も同じ。
+ * 保存する内容の入力データ（ドメイン・プロジェクト設定・背景地図のバイト列。アプリ全体設定は
+ * ファイルに含まれない＝1-3）。保存の直前に `buildSaveRequest` がこれから manifest と資産を作る。
+ * どれも変更のたびに丸ごと差し替わるので、参照がすべて同じなら保存する内容も同じ。
  */
 interface WrittenSnapshot {
   readonly domain: DomainProject;
@@ -398,12 +399,13 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   // 道を作らないため。宣言がここにあるのは publishSaveStatus が参照するため。
   const overwriteConfirmedRef = useRef<Set<string>>(new Set());
 
-  // 最後にそのパスのファイルと同じだと分かっている中身（バグ狩り 2026-11-08-3 の 1-5 と、その GPT の審査）。
-  // 上書き保存で書くのを省くのは、**いま保存すれば書く中身がこれと同じ**ときだけにする。未保存の印は
-  // 保存する中身の全部を見ていない（保存の途中の取り消し）ので、印だけを根拠に省かない。
-  // 中身は保存の入力の参照（ドメイン・プロジェクト設定・背景地図のバイト）で持つ。どれも変わるたびに
-  // 丸ごと差し替わるので、参照が全部同じなら書く中身も同じ。参照が違えば中身が同じでも書く（安全側）。
-  // 開いた（修復していない）・書けた、で入れ替え、新規・世代から戻した・修復して開いた、では捨てる。
+  // 最後にそのパスのファイルと一致していると確認できた内容（バグ狩り 2026-11-08-3 の 1-5 と、その GPT の
+  // 審査）。上書き保存で書き込みを省略するのは、**いま保存すれば書く中身がこれと同じ**ときだけにする。
+  // 未保存の印は保存対象すべてを反映していない（保存途中のキャンセルがある）ので、印だけを根拠に省略しない。
+  // 内容は入力データの参照（ドメイン・プロジェクト設定・背景地図のバイト列）で保持する。どれも変更のたびに
+  // 丸ごと差し替わるため、参照がすべて同じなら保存する内容も同じになる。参照が違えば内容が同じでも書き込む
+  // （安全側）。ファイルを開いた（修復なし）・保存に成功したタイミングで更新し、新規作成・世代からの復元・
+  // 修復して開いたタイミングで破棄する。
   const lastWrittenRef = useRef<WrittenContent | null>(null);
 
   /** いまの保存先へ自動保存してよいか（A4-a: 確認前の宛先には 1 バイトも書かない）。 */
@@ -423,14 +425,14 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     });
   }, [autoSaveArmed]);
 
-  // 保存文脈の **世代番号**（A2 / A6）。新規・読み込み・保存のたびに 1 進む。
-  // 上書き確認の前後で「保存文脈が差し替わったか」を、参照の同一性ではなく数で言える
-  // ようにしておく（純粋な判定 decideSaveAfterConfirm へ渡すため）。
+  // 保存文脈の **世代番号**（A2 / A6）。新規・読み込み・保存のたびに 1 増える。上書き確認の前後で
+  // 保存文脈が差し替わったかどうかを、参照の同一性ではなく数値で判定できるようにする（純粋な判定
+  // decideSaveAfterConfirm に渡すため）。
   const contextGenRef = useRef(0);
 
-  // 開いている **文書** の番号（B197）。上の保存文脈の世代と違い、保存では進まず、文書が差し替わった
-  // とき（開く・ドラッグ＆ドロップ・世代から開く＝reflectProject、新規＝initialiseNewProject）だけ進む。
-  // 保存は頼まれた時点のこの番号を控え、書く前に違えばやめる（bridge の performSave）。
+  // 開いている **文書** の番号（B197）。上の保存文脈の世代と違い、保存では増えず、文書が差し替わったとき
+  // （開く・ドラッグ＆ドロップ・世代から開く＝reflectProject、新規＝initialiseNewProject）だけ増える。
+  // 保存処理は要求時点のこの番号を保持し、書き込む前に一致しなければ中止する（bridge の performSave）。
   const documentGenRef = useRef(0);
 
   // この部品が画面に載っているか。開いた後の計算（B324）は、部品が外れたら続けない。
@@ -484,11 +486,11 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   const loadedAssetsRef = useRef<LoadedAssets>({
     baseMapImage: new Uint8Array(),
   });
-  // 未保存の印の基準になる背景地図（参照とバイト。B180 ①）。店の基準（`savedDomain`）と同じ所で入れ替える:
-  // 新規・開いた（修復していない・世代から戻していない）・書けた。`lastWrittenRef` は保存先のパスの中身なので
-  // 新規では無く、差し替えを取り消して新規の背景地図へ戻っても未保存の印が付いたままだった。
-  // 起動直後の空のプロジェクトの背景地図（参照と空のバイト）も、新規と同じく基準にする（B195。店の側の
-  // 基準は App が `initialDomainIsSaved` で作る）。
+  // 未保存の印の基準になる背景地図（参照とバイト列。B180 ①）。ストアの基準（`savedDomain`）と同じ
+  // タイミングで更新する（新規作成・開いたとき〔修復していない・世代から戻していない〕・保存成功時）。
+  // `lastWrittenRef` は保存先ファイルの中身を表すため新規作成時には存在せず、差し替えを取り消して新規の
+  // 背景地図へ戻っても未保存の印が付いたままだった。起動直後の空のプロジェクトの背景地図（参照と空のバイト
+  // 列）も、新規作成時と同じく基準にする（B195。ストア側の基準は App が `initialDomainIsSaved` で作成する）。
   const savedBaseMapRef = useRef<{ readonly ref: object; readonly bytes: Uint8Array } | null>({
     ref: store.getState().domain.baseMap,
     bytes: loadedAssetsRef.current.baseMapImage,
@@ -588,7 +590,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   ownStagingRef.current ??= new BasemapStaging();
   const staging: BasemapStaging = props.basemapStaging ?? ownStagingRef.current;
   useEffect(() => {
-    // 設定の確定が、差し替える前の背景地図の参照へ「いまのバイト」を結び付けるのに使う読み口。
+    // 設定の確定時に、差し替える前の背景地図の参照へ現在のバイトデータを結び付けるための取得関数。
     staging.bindCurrentBytes(() => loadedAssetsRef.current.baseMapImage);
     // B897: 開いたファイルの画像が読み込めずに同梱の地図へ切り替わった場合、1 回だけ通知する。設定で選んだ画像は
     // 選択時に拒否するため、ここでは通知しない。開く途中の描画からも呼ばれるため、修復などの通知が表示されたあとに
@@ -725,24 +727,23 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     store.getState().markProjectWritten(snapshot);
   }, [store]);
 
-  // 破壊的置換フローの相互排他ラッチ (5th bughunt #1/#2/#3 — concurrency data-loss/UX 根治).
-  // 開く / 新規 / D&D / 終了ガード は未保存警告(FR-107)や修復(FR-106)モーダルを await する間、
-  // 単一の pendingUnsaved / pendingRepair スロットと store reflect を占有する。直列化しないと
-  // 第1フローがモーダルで中断中に第2フローが走り、ハントが観測した3つの不具合を起こす:
-  //   #1 [HIGH/data-loss] load A の修復ダイアログ表示中に load B(クリーン)が reflect 済みになった後、
-  //      A の修復解決が自分のクロージャ捕捉した(古い)プロジェクトを B の上へ reflect し、
-  //      読み込んだばかりの B を無言で握り潰す;
-  //   #2 [data-loss] 第2 load の promptUnsaved が単一 pendingUnsaved スロットを上書きし、
-  //      第1 resolver を孤児化する(await が永久に settle しない=フローの漏れ);
-  //   #3 [ux] 開く/新規 の promptUnsaved 中断中に auto-save ティックが走り、
-  //      レンダラ内警告と同時にネイティブ Save-As を開く。
-  // 破壊的置換フローを1つのラッチで相互排他し、その3つを根で断つ (教訓 5.6 同一フロー):
-  // ラッチ保持中の破壊的エントリは DROP(no-op、後続の再ディスパッチで再試行可)。auto-save
-  // ティックはラッチを『取らない』が『譲る』(下の購読を参照)。保存同士(保存A→保存B)は本ラッチ
-  // ではなく bridge の saveChain がキュー直列化する(lost-edit guard の担当)ので、ここでは
-  // 保存を gate しない(掛けると保存Bをドロップし interleave 挙動を壊す・教訓 5.24 責務の単一化)。
-  // ラッチは ref(React state 非経由)ゆえ再レンダーなしで async ランナーを門番でき、finally で
-  // 必ず解放するので thrown/中断でも全 file 操作を wedge しない (教訓 5.2)。
+  // 破壊的置換フローを相互排他するためのフラグ（5th bughunt #1/#2/#3 — 並行実行によるデータ損失・UX
+  // 不具合の修正）。「開く」「新規」「D&D」「終了ガード」は、未保存警告（FR-107）や修復（FR-106）
+  // モーダルを await する間、単一の pendingUnsaved / pendingRepair スロットとストアへの反映を
+  // 占有する。直列化しないと、最初のフローがモーダルで中断中に 2 つ目のフローが実行され、次の 3 つの
+  // 不具合が起きる。#1 [HIGH/data-loss] load A の修復ダイアログ表示中に load B（問題なし）がストアへ
+  // 反映された後、A の修復完了処理がクロージャに保持していた古いプロジェクトで B を上書きし、読み
+  // 込んだばかりの B が無言で失われる。#2 [data-loss] 2 つ目の load の promptUnsaved が単一の
+  // pendingUnsaved スロットを上書きし、1 つ目の resolver が解決できなくなる（await が永久に終わらず
+  // フローがリークする）。#3 [ux] 開く／新規の promptUnsaved 中断中に自動保存の定期処理が走り、
+  // レンダラー内警告と同時にネイティブの Save-As ダイアログが開く。これらの破壊的置換フローを 1 つの
+  // フラグで相互排他して防ぐ（教訓 5.6 同一フロー）。フラグが立っている間の破壊的処理はスキップし
+  // （no-op。後続の再実行で再試行可能）、自動保存の定期処理はフラグを立てないが実行を見送る（下の
+  // 購読を参照）。保存同士（保存 A→保存 B）は、このフラグではなく bridge の saveChain がキューで
+  // 直列化する（編集内容の消失防止の担当）ため、ここでは制限しない（制限すると保存 B が破棄され、
+  // 交互実行の挙動が壊れる。教訓 5.24 責務の単一化）。このフラグは ref（React state を経由しない）
+  // のため、再描画なしで非同期処理を制御できる。finally で必ず解放するため、例外発生や中断でも
+  // ファイル操作全体が動かなくなることはない（教訓 5.2）。
   const opInFlightRef = useRef(false);
   const onLoadActivityRef = useRef(props.onLoadActivity);
   onLoadActivityRef.current = props.onLoadActivity;
@@ -794,17 +795,17 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   const backupListGenRef = useRef(0);
   const [pendingOverwrite, setPendingOverwrite] = useState<PendingOverwrite | null>(null);
   const [pendingPreSave, setPendingPreSave] = useState<PendingPreSave | null>(null);
-  // 保存の前の確認の板が答えを待っている間は、自動保存のティックを落とす（統合ブランチの継ぎ目の
-  // 検証 1-1）。板を待つ手動の保存は排他の鍵を取らないので、その間のティックは保存の列の後ろへ
-  // 並び、利用者が［キャンセル］を選んだ直後に聞かずに書いていた（状態行は「やめました」のまま）。
+  // 保存前の確認ダイアログが応答を待っている間は、自動保存の実行をスキップする（統合ブランチの継ぎ
+  // 目の検証 1-1）。確認ダイアログを待つ手動保存は排他ロックを取得しないため、その間の自動保存は
+  // 保存キューの末尾に並び、利用者が［キャンセル］を選んだ直後に確認なしで書き込んでいた（状態行は
+  // 「やめました」のまま）。
   const preSaveWaitingRef = useRef(false);
   const [repairUnresolved, setRepairUnresolved] = useState(false);
 
   /**
-   * 上書き確認を通してから保存する関数の置き場（A3）。`ports` から作るのに `host` が
-   * 参照するので、参照の輪を切るために ref を挟む。実体はレンダーごとに入れ替わるが、
-   * 呼ばれるのは常に非同期の実行時なので「いつも最新」で正しい
-   * （`onSaveStatusChangeRef` と同じ作法）。
+   * 上書き確認を通してから保存する関数の保持先（A3）。`ports` から作成する関数を `host` が
+   * 参照するため、循環参照を避ける目的で ref を挟む。実体はレンダーごとに入れ替わるが、呼ばれるのは
+   * 常に非同期の実行時なので、常に最新の値で正しい（`onSaveStatusChangeRef` と同じ方針）。
    */
   const saveWithOverwriteConfirmRef = useRef<(() => Promise<SaveOutcome>) | null>(null);
 
@@ -935,10 +936,10 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         return confirmed ? { kind: 'proceed' } : { kind: 'cancel' };
       },
       onSaved: (path: string, info) => {
-        // A6 世代ガード: この保存が始まったときの保存文脈と、いまの保存文脈が同じか。
-        // 違えば「保存中に別のプロジェクトを開いた」ので、**この保存の結果を今の文書の
-        // 表示に混ぜてはいけない**（B を開いた直後に「B は今保存された」「保存しました（A）」
-        // と出て、B を保存済みと誤認したまま終了する事故が起きる）。
+        // A6 世代ガード: この保存が始まったときの保存文脈と、現在の保存文脈が同じかどうか。異なれば
+        // 保存中に別のプロジェクトを開いたことになるため、**この保存の結果を現在の文書の表示に
+        // 反映してはいけない**（B を開いた直後に「B は今保存された」「保存しました（A）」と
+        // 表示され、B を保存済みと誤認したまま終了する事故が起きる）。
         const sameDocument = contextRef.current === saveStartContextRef.current;
 
         // 名前を付けて保存の **ネイティブダイアログを通ったか** で「確認済み」を判定する（A7）。
@@ -1129,9 +1130,10 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
           info?.repaired === true || restoredFrom !== null
             ? null
             : { path, snapshot: currentSnapshot(store.getState(), loadedAssetsRef.current) };
-        // 未保存の印の基準になる背景地図は、店の保存済みの基準と同じ条件で入れ替える（B180 ①）: 中身が
-        // どのファイルにも無い（世代から開いて修復した）ときだけ基準を作らない（上の `notOnDisk` と同じ）。
-        // 世代から開いただけ・普通のファイルを修復しただけなら、店は開いた中身を基準にするので、ここも揃える。
+        // 未保存の印の基準になる背景地図は、ストアの保存済みの基準と同じ条件で更新する（B180 ①）。内容がどの
+        // ファイルにもない（世代から開いて修復した）ときだけ基準を作らない（上の `notOnDisk` と同じ）。
+        // 世代から開いただけの場合や、通常のファイルを修復しただけの場合は、ストアは開いた内容を
+        // 基準にするため、ここも合わせる。
         savedBaseMapRef.current =
           restoredFrom !== null && info?.repaired === true
             ? null
@@ -1414,8 +1416,8 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         const confirmed = options.takeLatch
           ? await runExclusive(() => promptOverwrite(savePath))
           : await promptOverwrite(savePath);
-        // ラッチが取れずに落とした（別のファイル操作が進行中）。何も書かないし、
-        // 状態行にも書かない——利用者は最初のダイアログを見ているところである。
+        // 排他ロックを取得できなかったため処理をスキップした（別のファイル操作が進行中）。書き
+        // 込みも行わず、状態行にも表示しない。利用者は最初のダイアログを表示中である。
         if (confirmed === undefined) return { kind: SAVE_OUTCOME.Busy };
         const decision = decideSaveAfterConfirm({
           confirmed,
@@ -1440,8 +1442,9 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       // 確認の間に読み込みが走って保存先が変わっている可能性があるので、needsSaveAs は
       // **いまの** context から取り直す（確認前の値を使うと別のファイルへ書きうる）。
       const outcome = await saveCommand(ports, needsSaveAs(contextRef.current));
-      // 続けて出た確認でキャンセルしたら、上書きの確認も済んでいない扱いに戻す（B608）。残すと、何も
-      // 書いていないのに自動保存が動き出し、次のティックで聞かずに上書きする。前の保存で確認済みの先は戻さない。
+      // 続けて表示された確認ダイアログでキャンセルした場合、上書きの確認も未確認に戻す（B608）。確認済みのまま
+      // 残すと、何も書き込んでいないのに自動保存が動作し、次のティックで確認せずに上書きしてしまう。前の保存で
+      // 確認済みの保存先は戻さない。
       if (outcome.kind === SAVE_OUTCOME.Cancelled && newlyConfirmed !== null) {
         overwriteConfirmedRef.current.delete(newlyConfirmed);
         publishSaveStatus();
@@ -1526,9 +1529,9 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     registry.register(COMMAND_ID.FileOpenBackup, {
       run: () => void runExclusive(() => openBackupCommand(ports, promptBackupList)),
     });
-    // A1: 保存は **確認の間だけ** ラッチを取る。確認が要らない（既に確認済みの先／
-    // 新規で名前を付けて保存へ落ちる）保存は、これまでどおりラッチを取らずに走る
-    // ——保存どうしの直列化は bridge の saveChain が担当する（lost-edit ガード）。
+    // A1: 保存処理は **確認の間だけ** 排他ロックを取得する。確認が不要な保存（既に確認済みの保存先
+    // ／新規で名前を付けて保存へ移行する場合）は、これまでどおり排他ロックを取得せずに実行する。
+    // 保存処理どうしの直列化は bridge の saveChain が担当する（lost-edit ガード）。
     registry.register(COMMAND_ID.FileSave, {
       run: () => {
         // **書く中身がファイルと同じなら書かない**（バグ狩り 2026-11-08-3 の 1-5。比べは
@@ -1596,12 +1599,12 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       if (opInFlightRef.current) return;
       // 保存の前の確認の板が答えを待っている間は書かない（板の答えより先に並ばせない）。
       if (preSaveWaitingRef.current) return;
-      // A4-a: **確認していない先には 1 バイトも書かない**。読み込んだファイルは、利用者が
-      // 一度も行き先を確かめていなくても自動保存でディスクへ書かれていた（取り違えた
-      // 正準ファイルが、確認ダイアログを見る前に上書き済みになる）。保存先が未確定なら
-      // ネイティブの保存ダイアログを勝手に開くのも同じ理由で止める（5 分ごとに作業が
-      // 止まる）。書かないことを黙っていると誤解のまま作業が進むので、状態行の
-      // 「最終保存」枠に静かに出しておく（publishSaveStatus の autoSaveArmed）。
+      // A4-a: **確認していない保存先には 1 バイトも書き込まない**。読み込んだファイルは、利用者が
+      // 一度も保存先を確認していなくても自動保存でディスクへ書き込まれていた（取り違えた正準
+      // ファイルが、確認ダイアログを表示する前に上書き済みになる）。保存先が未確定ならネイティブの
+      // 保存ダイアログを自動で開くのも同じ理由で止める（5 分ごとに作業が中断する）。書き
+      // 込まないことを伝えないと誤解のまま作業が進むため、状態行の「最終保存」枠に控えめに
+      // 表示しておく（publishSaveStatus の autoSaveArmed）。
       if (!autoSaveArmed()) return;
       // A4-b: 変更が無いなら書き込まない。dirty でなくても毎ティック書き込んでいたため、何も
       // 編集していない日でもファイルの更新時刻とバックアップ世代が変わっていた。

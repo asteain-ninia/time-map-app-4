@@ -78,8 +78,8 @@ export interface ImpactConfirmDialogProps {
   readonly onConfirm: (choice?: string) => void;
   readonly onCancel: () => void;
   /**
-   * 「板が出ている」と名乗る口（司令塔の決定 (13)）。宿主はこれを
-   * `toolModalChange('<名前>')` へ配線する。渡さないと **背後で Ctrl+Z / Delete が走る**。
+   * ダイアログの表示状態を通知するコールバック（司令塔の決定 (13)）。ホストはこれを
+   * `toolModalChange('<名前>')` へ接続する。渡さないと **背後で Ctrl+Z / Delete が走る**。
    */
   readonly onModalChange?: (open: boolean) => void;
 }

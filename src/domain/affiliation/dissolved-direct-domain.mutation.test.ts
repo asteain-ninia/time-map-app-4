@@ -27,7 +27,7 @@ function entryOf(id: string, year: number, features: readonly Feature[], vertice
 
 /**
  * D の印の無い記録を `plain`（開始年〜終了年の並び）で置き、1900 年からは P の直轄領の記録にする。
- * 州 H が P の下に居るので、P は下位領域を持つ年だけ存在する。
+ * 州 H が P の下にあるので、P は下位領域を持つ年だけ存在する。
  */
 function material(plain: readonly (readonly [number, number | null])[]): readonly FeatureHistory[] {
   const h = leafTile('H', 0, 0, 10, 10, 'P');

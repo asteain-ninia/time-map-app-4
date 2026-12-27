@@ -143,7 +143,8 @@ recordScenario(SAMPLE_ID, {
     // 6. 1869 年へ。地図を東京まで引いて見せ、点の道具で東京を置く。
     await jumpYear(ctx, TOKYO_YEAR, { label: `${yearText(TOKYO_YEAR)}へ` });
     await ctx.pause(800);
-    // 京都の上でホイールを回して離れ、東京が地図の右の端から 80 画素の内に入るまで続ける（京都は動かない）。
+    // 京都の上でホイールを回して縮小し、東京が地図の右端から 80 画素以内に入るまで続ける（京都の位置は
+    // 動かない）。
     await ctx.glide(await ctx.mapPoint(HEIAN.at), { label: '地図を離して東京まで見せる' });
     const map = await page.getByTestId('map-input-layer').boundingBox();
     if (map === null) throw new Error('地図が無い');
@@ -213,7 +214,8 @@ recordScenario(SAMPLE_ID, {
     ] as const) {
       expect(featuresAtYear(saved, year).some((f) => String(f.id) === HEIJO.id), `${yearText(year)}に平城京が居るか`).toBe(present);
     }
-    // 東京は 1869 年からで終わりなし、皇居の座標（押す位置は経度・緯度から計算するので、ほぼその座標ちょうどになる）。
+    // 東京は 1869 年からで終了年なし。位置は皇居の座標（クリック位置は経度・緯度から計算するため、ほぼその
+    // 座標どおりになる）。
     const tokyo = featuresAtYear(saved, TOKYO_YEAR).find((f) => f.attributes.name === TOKYO_NAME);
     expect(tokyo, '東京の点').toBeDefined();
     expect(tokyo!.kindLabel).toBe(CAPITAL_KIND);

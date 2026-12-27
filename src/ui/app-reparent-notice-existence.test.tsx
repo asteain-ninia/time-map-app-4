@@ -1,4 +1,5 @@
-// B469: 所属変更の確認が、確定で実際に起きる存在・種類の変化を言う。実際の App で予告を読み、確定した記録と比べる。
+// B469: 所属変更の確認画面が、確定時に実際に起きる存在・種類の変化を表示する。実際の App で予告内容を読み、確定した
+// 記録と比較する。
 
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';

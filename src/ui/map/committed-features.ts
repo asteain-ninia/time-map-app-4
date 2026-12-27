@@ -339,10 +339,10 @@ export function computeCommittedFeatures(
   const filtered = resolveFilteredDisplay(resolution, filter);
   const path = selectionPathFor(resolution, selectedId, filtered === null ? null : filtered.visibleIds);
 
-  // 面情報を U34 に通す（集約形状・深さ・フォーカスを適用する）。
-  // 表示用の ID 索引には、世代ごとに 1 度だけ構築された選択状態非依存の `areaFeaturesById` を使う。
-  // これにより、選択切り替え時は軽い形状ごとの表示変換だけが再実行され、全面情報の O(n) Map 構築は
-  // 走らない（bughunt3）。
+  // 面情報に U34 を適用する（集約形状・深さ・フォーカス）。表示用の ID 索引には、世代ごとに 1
+  // 度だけ構築された、選択状態に依存しない `areaFeaturesById` を使う。これにより、選択切り替え時は
+  // 軽い形状ごとの表示変換だけが再実行され、すべての面情報に対する O(n) の Map 構築は実行されない
+  // （bughunt3）。
   const out: EvaluatedFeature[] = buildAreas(
     resolved,
     areaFeaturesById,

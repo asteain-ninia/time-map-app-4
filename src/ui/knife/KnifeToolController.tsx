@@ -130,9 +130,9 @@ export interface KnifeToolControllerProps<S> {
   /** 選んだまま存在しない年の地物の名前を引く口（B158。上の帯の `describeAbsent` と同じもの）。 */
   readonly describeAbsent?: DescribeAbsent<S> | undefined;
   /**
-   * オプションバー（設計書 §C.4）。**確定の列はここへ出す**（増分 5d / E-2）――
-   * 地図の下端中央に浮かせていた列を降ろすことで、地図のクリックを奪う事故（K-2）が
-   * 構造的に起こり得なくなる。渡さなければ従来どおり何も押し込まない。
+   * オプションバー（設計書 §C.4）。**確定の列はここに表示する**（増分 5d / E-2）。地図の下端中央に
+   * 配置していた列をここへ移すことで、地図のクリックを奪う事故（K-2）が構造的に起こらなくなる。
+   * 渡さなければ従来どおり何も追加しない。
    */
   readonly optionBar?: OptionBarStore | undefined;
   /** U13 process-start adapter (host-bound; spec §依存 U13). */
@@ -235,15 +235,16 @@ export interface KnifeToolControllerProps<S> {
 }
 
 /**
- * 上位領域の候補は **常に空**である（`showParent: false` なので欄そのものが出ない）。
- * 毎レンダー新しい配列を作らないよう 1 本に固定する（`AddDraftStore` は中身を同一性で
- * 見るので、作り直すと押し込むたびに購読者へ通知が飛ぶ）。
+ * 上位領域の候補は **常に空**である（`showParent: false` なので欄そのものは表示されない）。毎
+ * レンダー新しい配列を作らないよう固定する（`AddDraftStore` は参照の同一性で変更を判定するため、
+ * 作り直すと設定のたびに購読者へ通知される）。
  */
 const NO_PARENT_CANDIDATES: readonly ParentCandidate[] = [];
 
 /**
- * 上位領域は **ドメインが元の面から引き継ぐ**（FR-44）ので、選ばせない＝選ばれても何も
- * しない。`showParent: false` と対で置く（欄が出ないので呼ばれることは無いが、口は塞ぐ）。
+ * 上位領域は **ドメインが元の面から引き継ぐ**（FR-44）ので、選択させず、呼ばれても何もしない。
+ * `showParent: false` と対で置く（選択欄が出ないので呼ばれることは無いが、念のため空処理を
+ * 渡しておく）。
  */
 const NOOP_CHOOSE_PARENT = (): void => {
   /* 非継承側の上位領域は assembleSplitProposal が元の面から継ぐ (FR-44) */
@@ -452,9 +453,9 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       onShow: showIsland,
     };
   }, [islandRows, outlines, knifeState, placeIsland, showIsland]);
-  // 板を開いたまま扁平率を変えたら、選び直していない既定の継承先を新しい大小へ追随させる
-  // （B330）。面積と小さい方の枠は上の memo が今の設定で測り直すので、既定だけ古い大小の
-  // ままだと、板の面積でいちばん大きい片と既定の継承先が食い違う。
+  // 板を開いたまま扁平率を変えたら、選び直していない既定の継承先を新しい大小に合わせて更新する
+  // （B330）。面積と小さい方の枠は上の memo で今の設定をもとに計算し直すため、既定だけ古い
+  // 大小のままだと、板の面積でいちばん大きい片と既定の継承先が食い違う。
   const followGeoParams = knife.followGeoParams;
   // 描く前に追随させる（面積だけ新しい設定で、選択が古い大小のままの 1 コマを作らない）。
   useLayoutEffect(() => {
@@ -496,14 +497,15 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     releaseTarget();
     unpromoteOwnTarget();
   }, [releaseTarget, unpromoteOwnTarget]);
-  // ［選択を解除］が分断線を捨てるかを聞いている間は true。［破棄する］で、対象まで離す。確認を閉じたら下で戻す。
+  // ［選択を解除］で分断線を破棄するかの確認を表示している間は true。［破棄する］を選ぶと、対象の選択も解除する。
+  // 確認を閉じたら下で元に戻す。
   const releasesOnDiscardRef = useRef(false);
   const knifeGuard: DraftSwitchGuard = useDraftSwitchGuard({
     store,
     toolId: TOOL_ID.EditKnife,
-    // 分断線は **2 点で確定できる**（1 本の線分になる）。それ未満は聞かずに捨てる。
-    // 継承先を選ぶ・素性を入れる局面も、切った形と打った内容を失うので聞く（B406）。
-    // 1 点で一周した線も確定できる。
+    // 分断線は **2 点で確定できる**（1 本の線分になる）。それ未満は確認せずに破棄する。継承先の
+    // 選択中や素性の入力中も、分割した形と入力内容を失うため確認する（B406）。1 点で一周した線も
+    // 確定できる。
     asksOnToolSwitch:
       cutPoints >= 2 ||
       cutClosed ||
@@ -511,8 +513,8 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       cutHoldsProperties,
     drawingIdentity: knife.state.phase === KNIFE_PHASE.DrawingCut ? knife.state.line.points : knife.state,
     heldTargetId: knife.targetId,
-    // 年を動かすときも同じ条件で聞く（継承先を選ぶ・素性を入れる局面の
-    // 切った形も打った年のもの。見張りの既定がこの条件を使う）。
+    // 年を動かすときも同じ条件で確認する（継承先の選択中や素性の入力中にある分割した形も、入力した
+    // 時点の年のもの。見張りの既定がこの条件を使う）。
     vertexCount: cutPoints,
     onArm: () => {
       // 前に使ったときの控えが残っていると、対象を離したときに古い選択へ戻る。
@@ -526,8 +528,9 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       knife.selectTarget(target.id);
     },
     onDisarm: knife.resetForSwitch,
-    // 利用者自身の Escape で「捨てる」と答えられた **1 段ぶん**（設計書 §D.4.1 の表）。
-    // 点を打っている最中なら点列だけ、素性を入れている最中なら対象を離す段まで戻す。
+    // 利用者自身の Escape で「捨てる」が選ばれたときの **1 段階ぶん**の処理（設計書 §D.4.1 の
+    // 表）。点を打っている最中なら点列だけを破棄し、素性を入力している最中なら対象の選択を解除する
+    // 段階まで戻す。
     onDiscardPoints: () => {
       if (
         !releasesOnDiscardRef.current &&
@@ -698,9 +701,8 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       // どちらかがあれば、焦点がどこにあっても 1 度聞く。
       if (knife.flow === KNIFE_FLOW.EnteringProperties) {
         e.preventDefault();
-        // 今の設定の大小と比べ直さない（B330）―― 素性入力の間に扁平率を変えただけで
-        // 「選び直した」ことにも、選び直したことが消えることにもならないよう、選んだ
-        // 時点の印を見る。
+        // 今の設定の大小と比べ直さない（B330）―― 素性入力の間に扁平率を変えただけで「選び直した」
+        // 扱いになったり、選び直した履歴が消えたりしないよう、選択時点のフラグを参照する。
         const inheritChosen = knife.inheritChosenByUser;
         if (escapeAsksBeforeDiscard(
           propertiesDirtyRef.current || inheritChosen,
@@ -743,8 +745,8 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     onOtherKey: (e) => {
       // ここから下は作図中の打鍵だけ。文字の欄の中は上の関門で既に降りている。
       if (!drawingCut) return;
-      // Enter は面・線の追加と同じく、作図中はいつも止める（点が足りない間に、焦点の残ったツールの
-      // ボタンが押されて分断線が消えないように）。
+      // Enter は面・線の追加と同じく、作図中は常に無効にする（点が足りない間に、フォーカスが残った
+      // ツールのボタンが押されて分断線が消えないように）。
       if (e.key === 'Enter') {
         e.preventDefault();
         if (canConfirmCut) runConfirmCut();
@@ -789,8 +791,9 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     knife.targetId,
   );
 
-  // B64: 分断線に点が無いあいだだけ、戻す相手が無い。素性の入力や継承先の選択へ進んだあとは、
-  // 引いた分断線が下書きなので「ある」側に数える（大域へ通すと切った結果と履歴が食い違う）。
+  // B64: 分断線に点が無いあいだだけ、取り消す対象が無い。素性の入力や継承先の選択へ進んだあとは、
+  // 引いた分断線が下書きとして残っているため対象ありとみなす（大域へ通すと分割結果と履歴が食い
+  // 違う）。
   const onUndoPointChange = props.onUndoPointChange;
   const knifeHasUndoPoint = !(
     knife.state.phase === KNIFE_PHASE.DrawingCut && knife.state.line.points.length === 0
@@ -830,14 +833,15 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
   // **素性入力の局面**（＝非継承側の素性を右パネルで受けている最中）。下の帯の押し込みも
   // 同じ 1 本を見る（同じ判定を 2 か所に書かない＝教訓 5.29）。
   const enteringProperties = knife.flow === KNIFE_FLOW.EnteringProperties;
-  // N-13: 素性を入れている間に地図が押されたか（押されたら「次の一手」で理由を言う）。
-  // 局面を離れたら忘れる（次の分割へ持ち越さない）。
+  // N-13: 属性を入力している間に地図が押されたか（押されたら「次の一手」で理由を表示する）。この
+  // 局面を離れたらリセットする（次の分割へ持ち越さない）。
   const [mapLockedHint, setMapLockedHint] = useState(false);
   useEffect(() => {
     if (!enteringProperties) setMapLockedHint(false);
   }, [enteringProperties]);
   const enteringTime = anchorTime();
-  // 効果の依存は値で比べる（同じ時点を別のオブジェクトで受けても、入力待ちを押し込み直さない）。
+  // effect の依存は値で比べる（同じ時点を別のオブジェクトで受けても、入力待ち状態を設定し
+  // 直さない）。
   const enteringTimeKey = timePointKey(enteringTime);
   const knifeSave = knife.save;
   const knifeCancel = knife.cancel;
@@ -856,8 +860,8 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
   );
   const runKnifeSave = useCallback(
     (properties: Parameters<typeof knifeSave>[0]) => {
-      // 読み込みの間は素性の欄に留まる（確定の手続きで断ると、やめるしかない断りの画面へ移り、切り線と
-      // 名前を捨てることになる。追加の道具の `runSave` と同じ）。
+      // 読み込み中は素性の欄に留まる（確定処理で拒否すると、中止するしかないエラー画面へ移り、分断線と
+      // 名前を失うことになる。追加ツールの `runSave` と同じ）。
       if (store.getState().refuseEditDuringLoad()) return;
       knifeSaveDeferred.run(() => knifeSave(properties));
     },
@@ -971,9 +975,9 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     (e: { clientX: number; clientY: number; button?: number; ctrlKey?: boolean }) => {
       if (e.button !== undefined && e.button !== 0) return;
       const s = knife.state;
-      // N-13: 素性を入れている最終段階では、幕（入力の橋）が地図のクリックを受け止める
-      // だけで何もしない ―― 背後の地物を選んだり動かしたりさせない。黙って無視すると
-      // 「効かない」と読まれるので、理由を次の一手に出す。
+      // N-13: 素性を入力している最終段階では、幕（入力の橋）が地図のクリックを受け止めるだけで
+      // 何もしない。背後の地物を選択したり移動させたりしない。黙って無視すると「効かない」と
+      // 誤解されるため、理由を次の一手に表示する。
       if (s.phase === KNIFE_PHASE.EnteringProperties) {
         setMapLockedHint(true);
         return;
@@ -1069,8 +1073,8 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
                 testId: 'knife-cancel',
                 label: KNIFE_STRINGS.cancel,
                 onClick: () => knife.cancel(),
-                // 保存（＝分割の確定）が走っている間は取りやめさせない（走り終えたら
-                // 道具が次の対象を待つ構えへ戻るので、押す相手がいなくなる）。
+                // 保存（＝分割の確定）が実行されている間は中止させない（完了するとツールが次の
+                // 対象待ちへ戻るため、操作対象が無くなる）。
                 disabled: saveBusy,
               },
             ]
@@ -1154,8 +1158,8 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     }
     if (drawingCut) {
       if (cutClosed) return cutCirclesWorld ? KNIFE_STRINGS.nextStepCircled : KNIFE_STRINGS.nextStepClosed;
-      // 帯の欄は 1 行で末尾が切れるので、**大事な順**に前から置く:
-      // 押せない理由 → 2 つにしか分かれないこと → いつもの案内。
+      // 帯の欄は 1 行で末尾が切れるため、**重要な順**に前から並べる: 押せない理由 → 2 つにしか
+      // 分かれないこと → 通常の案内。
       const reason = cutTooShort
         ? KNIFE_STRINGS.cutNeedsPoints(cutPoints)
         : '';

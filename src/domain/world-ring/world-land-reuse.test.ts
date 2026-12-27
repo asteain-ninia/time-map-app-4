@@ -1,4 +1,4 @@
-// 重なりの検出・削る前の確かめ・引いた後の検算が、同じ 2 つの土地の共通部分を 1 度だけ計算する（B819）。
+// 重なりの検出・削る前の確認・引いた後の検算で、同じ 2 つの土地の共通部分を 1 度だけ計算する（B819）。
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 

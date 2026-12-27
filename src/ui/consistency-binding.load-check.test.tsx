@@ -468,7 +468,8 @@ describe('吸着の付け替えは、頂点を引かない錨の先へも届く'
     ]);
     const after = snapped(root);
     expect(citedAt(after, 'A', 'A', 1000)).toContain('d@13,22');
-    // 2500 年の錨の s は動いていない（座標の引き継ぎで吸着先の座標になる）ので付け替わり、その年の吸着先の座標で持つ。
+    // 2500 年の歴史の錨の s は動いていない（座標の引き継ぎで吸着先の座標になる）ので付け替わり、その年の吸着先の
+    // 座標を保持する。
     expect(citedAt(after, 'A', 'A', 2500)).toContain('d@23,22');
     expect(after.histories.find((h) => h.featureId === asFeatureId('A'))!.series.entries).toHaveLength(2);
     expect(loadIssues(after).filter((k) => k === INCONSISTENCY.VertexCoordinateDivergence)).toEqual([]);

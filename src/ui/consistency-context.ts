@@ -1,5 +1,6 @@
-// 確定の束ね（`consistency-binding.ts` ほか）が共通に使う、根の型・根の読み口・暦。
-// 分けた束ねのファイルはどれもここを読み込み、ここは束ねのどのファイルも読み込まない（循環を作らない最下層）。
+// 確定処理のバインディング（`consistency-binding.ts` ほか）が共通に使う、根の型・根の読み取り
+// インターフェース・暦。分割したバインディングのファイルはどれもここを読み込み、ここはどのバインディングの
+// ファイルも読み込まない（循環依存を作らない最下層）。
 
 import type { RingId, VertexId } from '../domain/ids';
 import type { DomainProject } from '../domain/persistence/index';

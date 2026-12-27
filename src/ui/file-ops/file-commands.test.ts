@@ -113,8 +113,8 @@ describe('saveCommand (FR-105 保存 / 名前を付けて保存 委譲)', () => 
     expect(save).not.toHaveBeenCalled();
   });
 
-  // A5: 真偽値ひとつでは「利用者がやめた」と「書けなかった」が区別できず、前者にも
-  // 状態行へ赤い「保存できませんでした」が出ていた。結末は種別で返る。
+  // A5: 真偽値だけでは「利用者がやめた」と「書けなかった」が区別できず、前者でも状態行に赤い
+  // 「保存できませんでした」が表示されていた。結果は種別で返す。
   it('結末は種別で返る（やめた / 書けなかった を取り違えない）', async () => {
     const cancelled = await saveCommand(
       makePorts({ save: () => Promise.resolve({ kind: SAVE_OUTCOME.Cancelled } as const) }),
@@ -481,8 +481,8 @@ describe('newProjectCommand / quitGuard (FR-107 / FR-03)', () => {
     expect(notify).toHaveBeenCalledOnce();
   });
 
-  // Claude 2026-12-23 18:06 止める指摘: OS の窓で焦点を失うと一覧の打ちかけが
-  // 消える。確認で答えた打ちかけが消えただけなら「変わった」と数えない。
+  // Claude 2026-12-23 18:06 止める指摘: OS のウィンドウでフォーカスを失うと一覧の入力途中の内容が
+  // 消える。確認で答えた入力途中の内容が消えただけなら「変わった」とは数えない。
   it('open: 確認のあと一覧の打ちかけが消えても開く', async () => {
     let ledgerDraft: object | null = {};
     const reflectProject = vi.fn();
@@ -633,7 +633,7 @@ describe('openBackupCommand — 一覧 → 行を選ぶ → 未保存の確認 �
       order.push(`choose:${listing.basis === 'file' ? listing.entries.length : 'none'}`);
       return Promise.resolve('b-1');
     });
-    // 増分 8D の手直し: キャンセルで終わっても、最後に「1 回の終わり」を主プロセスへ伝える
+    // 増分 8D の手直し: キャンセルで終了しても、最後に「1 回の終わり」をメインプロセスへ通知する
     // （一覧の世代を間引きの対象に戻す）。
     expect(order).toEqual(['list', 'choose:1', 'unsaved', 'end']);
     expect(openBackup).not.toHaveBeenCalled();
@@ -761,8 +761,9 @@ function nestedLoadProject(): DomainProject {
 }
 
 /**
- * 揃えない形: 揃えずに、入力そのままで修復のダイアログを出し（置き場の行が入る）、中止なら何も反映せず件数も言わない。
- * 行と直し方を選べることは `FileOpsController.test.tsx` の B58 の節が本物の板で確かめる。
+ * 揃えない場合: 揃えずに、入力そのままの状態で修復のダイアログを表示する（置き場の行が入る）。中止したなら何も
+ * 反映せず件数も表示しない。行と直し方を選べることは `FileOpsController.test.tsx` の B58 の節で、実際のダイアログを
+ * 使って確認する。
  */
 async function expectAskedAsIs(project: DomainProject): Promise<void> {
   const reflectProject = vi.fn();

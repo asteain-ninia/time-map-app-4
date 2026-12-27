@@ -180,7 +180,9 @@ const issuesOf = (root: DomainRoot): unknown[] =>
 const preSaveOf = (root: DomainRoot): unknown[] =>
   checkBeforeSave(root, calendar).map((p) => [p.kind, String(p.featureId), p.atTime?.year]);
 
-/** 下位領域は押す前と同じ所属のままで、保存の前の確認も、開き直した後の読み込みの検査も何も言わないことを確かめる。 */
+/**
+ * 下位領域は押す前と同じ所属のままで、保存前の確認でも、開き直した後の読み込み検査でも問題が出ないことを確認する。
+ */
 function expectSettled(before: DomainRoot, intent: AnchorIntervalEditIntent, years: readonly number[]): DomainRoot {
   const after = commitInterval(before, intent);
   for (const id of ['P', 'Q']) {

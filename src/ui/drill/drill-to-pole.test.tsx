@@ -24,7 +24,10 @@ import { box, circle, expectSound, face, idAt, kindsOf, landAt, N, oneYear, piec
 import { featureByIdAt, verticesAt } from '../live-lookup';
 import { drillOnScreen } from '../../test-support/screen-proposals';
 
-/** `target` から範囲をくり抜いて確定した結果。断られたら理由。新しい地物の番号は `made`。重なりは `keep` を残して解決する。 */
+/**
+ * `target` から範囲をくり抜いて確定した結果。拒否されたらその理由を返す。新しい地物の番号は `made`。重なりは `keep`
+ * を残して解決する。
+ */
 function outcome(root: DomainRoot, region: readonly LonLat[], year = 1000, target = 'A', made = 'NEW1', keep?: string) {
   let n = 0;
   const ids = {
@@ -72,7 +75,7 @@ const meridians = (root: DomainRoot, id: string, year = 1000): string[] => {
     return [`${String(at.lon)}/${String(v)}`];
   })).sort();
 };
-/** くり抜いた面の、極へ届く国境のうち元の面の国境でないものは、残りの面も同じ極の頂点で引く。 */
+/** くり抜いた面の、極へ届く国境のうち元の面の国境でないものは、残りの面も同じ極の頂点を参照する。 */
 const expectBordersShared = (root: DomainRoot): void => {
   const [kept, made] = ['A', 'NEW1'].map((id) => meridians(root, id));
   const lonOf = (at: string): string => at.split('/')[0]!;

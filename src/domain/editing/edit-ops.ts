@@ -265,15 +265,19 @@ export function deleteLeafVertex(
 }
 
 /**
- * 面情報から輪 `ringId` を丸ごと外す（穴なら中の飛び地も一緒に消える。{@link deleteRingAndReorganize}）。領土の輪が
- * 1 つも残らなければ、地物ごとの削除を返す。面情報でない・その輪が無いときは undefined。純粋。
+ * 面情報から輪 `ringId` を丸ごと削除する（穴の場合は中の飛び地も一緒に消える。{@link deleteRingAndReorganize}）。
+ * 領土の輪が 1 つも残らない場合は、地物全体の削除を返す。対象が面情報でない、または該当する輪が無い場合は undefined
+ * を返す。純粋。
  */
 export function deleteWholeRing(feature: Feature, ringId: RingId): FeatureEditResult | undefined {
   if (feature.kind !== FEATURE_KIND.Leaf || !feature.shape.rings.some((r) => r.id === ringId)) return undefined;
   return leafReshaped(feature, deleteRingAndReorganize(feature.shape, ringId));
 }
 
-/** 頂点か輪を外した後の形 `shape` から、面情報の編集の結果を作る（領土の輪が無ければ、地物ごとの削除）。 */
+/**
+ * 頂点または輪を削除した後の形 `shape` から、面情報の編集結果を作成する（領土の輪が無ければ地物全体の削除を
+ * 返す）。
+ */
 function leafReshaped(feature: LeafFeature, shape: Shape): FeatureEditResult {
   // Compute the precise selection delta by diffing the BEFORE / AFTER vertex and
   // ring sets, so the caller re-resolves selection from the result rather than a

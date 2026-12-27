@@ -286,8 +286,8 @@ const CHANGE_PATHS: readonly ChangePath[] = [
         button: POINTER_BUTTON.Left,
         hit: { kind: HIT_KIND.Empty },
       });
-      // 変更に届くのは Add（作図）と SelectEdit（選択・頂点ドラッグ）だけ。View は
-      // 左ボタンがパンに割り当てられているので、構造的に編集へ落ちない。
+      // 編集処理に届くのは Add（作図）と SelectEdit（選択・頂点ドラッグ）だけ。View は左ボタンが
+      // パンに割り当てられているので、構造的に編集へは進まない。
       return target === DISPATCH_TARGET.Add || target === DISPATCH_TARGET.SelectEdit;
     },
   },
@@ -311,7 +311,7 @@ const CHANGE_PATHS: readonly ChangePath[] = [
     canChange: (mode) => {
       const intents: unknown[] = [];
       renderPanel(mode, { editDispatch: { dispatchEdit: (i) => intents.push(i) } });
-      // 錨の行を押すと現在時刻がその錨の開始（1560年1月1日）へ揃う。錨を選ぶこと自体は
+      // 錨の行を押すと、現在時刻がその錨の開始時点（1560年1月1日）へ移動する。錨を選ぶこと自体は
       // 編集ではないので「読むだけ」でもできる。
       fireEvent.click(screen.getByTestId('anchor-row-a1'));
       const save = screen.queryByTestId('save-button') as HTMLButtonElement | null;
@@ -321,8 +321,8 @@ const CHANGE_PATHS: readonly ChangePath[] = [
       fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), {
         target: { value: '羽柴領' },
       });
-      // 押せない保存ボタンだと、押しても何も飛ばないので**この行が空振りする**
-      // （「読むだけで通らない」も「直せるなら通る」も同じ理由で false になってしまう）。
+      // 押せない保存ボタンだと、押しても処理が動かないので**この行が空振りする**（「読むだけで
+      // 通らない」も「直せるなら通る」も同じ理由で false になってしまう）。
       if (save.disabled) return false;
       fireEvent.click(save);
       return intents.length > 0;
@@ -338,9 +338,9 @@ const CHANGE_PATHS: readonly ChangePath[] = [
           dispatchPropertySave: (steps) => intents.push(...steps),
         },
       });
-      // 増分 2 から、存続期間のエディタは **選んでいる錨 1 本ぶんだけ** 一覧の下に出る
-      // （行ごとに畳んだエディタを埋めると行の高さが変わり、錨が増えたときに持たない）。
-      // 錨を選ぶこと自体は編集ではないので、「読むだけ」でもここまでは進める。
+      // 増分 2 から、存続期間のエディタは **選んでいる錨 1 本ぶんだけ** 一覧の下に出る（行ごとに
+      // 折りたたんだエディタを埋め込むと行の高さが変わり、錨が増えたときに耐えられない）。錨を
+      // 選ぶこと自体は編集ではないので、「読むだけ」でもここまでは進める。
       fireEvent.click(screen.getByTestId('anchor-row-a1'));
       const year = screen.queryByTestId('anchor-interval-start-a1-year');
       const save = screen.queryByTestId('save-button');
@@ -351,9 +351,9 @@ const CHANGE_PATHS: readonly ChangePath[] = [
     },
   },
   {
-    // 作業メモに専用の保存ボタンがあった頃の名残ではない。増分 2 で保存の場所を素性欄の
-    // 下端の 1 本にまとめた（N-46）ので、メモも **同じ保存列** から確定する。経路として
-    // 別に残すのは、メモだけを直したときにも関門が効くことを見るためである。
+    // 作業メモに専用の保存ボタンがあった頃の名残ではない。増分 2 で保存の場所を素性欄の下端の 1
+    // 本にまとめた（N-46）ので、メモも **同じ保存列** から確定する。経路として別に残すのは、
+    // メモだけを直したときにも関門が効くことを確認するためである。
     name: '⑨ 作業メモの保存（素性欄の保存列から）',
     canChange: (mode) => {
       const intents: PropertyEditIntent[] = [];
@@ -447,10 +447,10 @@ const CHANGE_PATHS: readonly ChangePath[] = [
       resolveCommandEnabled(COMMAND_ID.ToolsAddFace, { runnable: true, mode }),
   },
   {
-    // 増分 5 の手直し F3。**2 回目の手直しで「打ちかけの無い欄では大域の打鍵を通す」
-    // 緩和（`data-pristine`）を入れた**ので、緩和が権限の関門まで開けていないことを
-    // ここで固定する。F2（その場で名前を変える）は保存ファイルへ書く操作なので、
-    // 読むだけでは走ってはいけない。
+    // 増分 5 の手直し F3。**2 回目の手直しで「打ちかけの無い欄では大域の打鍵を通す」緩和
+    // （`data-pristine`）を入れた**ので、緩和によって権限のチェックまで通らないことをここで
+    // 確認する。F2（その場で名前を変える）は保存ファイルへ書く操作なので、読むだけでは
+    // 実行されてはいけない。
     name: '⑯ 一覧の F2（その場で名前を変える）',
     canChange: (mode) => {
       const registry = new CommandRegistry();
@@ -520,7 +520,7 @@ function twoAnchorSeries(): AnchorSeries {
 const ALLOWED_PATHS: readonly AllowedPath[] = [
   {
     // 増分 8C（設計書 §I.2 の `U` / §C.3「測るは読むだけでも使える」）。`U` は編集の関門に
-    // 載せない ―― 載せると、レールの「📏 測る」は押せるのに打鍵だけ効かない食い違いになる。
+    // 載せない。載せると、レールの「📏 測る」は押せるのにキー入力だけ効かない食い違いになる。
     name: '打鍵 U（測るを持つ／終える）',
     canUse: (mode) => {
       const registry = new CommandRegistry();
@@ -607,8 +607,8 @@ const ALLOWED_PATHS: readonly AllowedPath[] = [
 ];
 
 describe('K-6 — 「読むだけ」では変更経路がひとつも編集を通さない（教訓 5.13 / 5.36, 設計書 §A.1）', () => {
-  // 件数は固定しない（表を増やすのが手続きなので）。ただし空表は `it.each` が 1 件も
-  // 実行せずに緑になるため、そこだけ押さえる。
+  // 表に項目を増やす運用なので件数は固定しない。ただし空の表だと `it.each` が 1 件も実行せずに
+  // 成功してしまうため、その点だけは検証する。
   it('表が空でない（空の表は何も検査せずに緑になる）', () => {
     expect(CHANGE_PATHS.length).toBeGreaterThan(0);
   });

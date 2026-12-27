@@ -194,7 +194,8 @@ describe('Canvas2DMapRenderer の名前', () => {
   });
 
   it('日付変更線の向こうの周にも描き、画面の外の周には描かない', () => {
-    // 1 コマの時間の枠を使い切ると、残りの名前は次のコマに回る。遅い環境で数が変わらないように、時計を止める。
+    // 1 フレームの時間枠を使い切ると、残りの名前は次のフレームに回る。遅い環境で数が変わらないように、時刻を
+    // 固定する。
     const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
     const count = (centerLon: number, zoom: number): number => {
       const surface = new FakeCanvasSurface();

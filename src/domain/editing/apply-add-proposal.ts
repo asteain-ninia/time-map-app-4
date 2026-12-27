@@ -113,8 +113,8 @@ export function withNeighbourVerticesOnSnappedEdges(
   const cited = new Set(
     onlyRings === undefined ? referencedVertexIds(feature) : feature.shape.rings.filter(drawn).flatMap((r) => r.vertexIds),
   );
-  // T に効いている隣の面情報の輪のうち、足した面の頂点の id を 2 つ以上引くもの（辺の両端を引けるもの）。
-  // 輪の中の位置は 1 度だけ引く（頂点の多い隣でも、辺ごとに輪を歩かない）。
+  // T に効いている隣の面情報の輪のうち、足した面の頂点の id を 2 つ以上参照するもの（辺の両端を
+  // 参照できるもの）。輪の中の位置は 1 度だけ検索する（頂点の多い隣でも、辺ごとに輪を走査しない）。
   const neighbours: {
     readonly ids: readonly VertexId[];
     readonly position: ReadonlyMap<VertexId, number>;
@@ -138,11 +138,11 @@ export function withNeighbourVerticesOnSnappedEdges(
 
   const own = createVertexStore(vertices);
   const inserted = new Map<VertexId, Vertex>();
-  // 輪が既に持つ座標（溶接と同じ格子の鍵）。同じ座標の頂点を 2 つ入れると長さ 0 の辺ができ、確定の関門が断る
-  // （両側の隣が同じ座標に別の id の頂点を持つ形。B291 や、穴の縁を共有頂点にする前（B281）に穴あけした記録で
-  // 実際にできる。審査の指摘）。
+  // 輪が既に持つ座標（溶接と同じ格子の鍵）。同じ座標の頂点を 2 つ入れると長さ 0 の辺ができ、確定時の検証で
+  // 拒否される（両側の隣が同じ座標に別の id の頂点を持つ形。B291 や、穴の縁を共有頂点にする前（B281）に
+  // 穴あけした記録で実際にできる。審査の指摘）。
   const takenKeys = new Set(vertices.map((v) => vertexCoordKey(v.coordinate)));
-  /** 辺 a–b の途中に入れる隣の頂点（まだ引いていない座標のもの。同じ座標がぶつかれば見つけた順の先）。 */
+  /** 辺 a–b の途中に入れる隣の頂点（まだ参照していない座標のもの。同じ座標が重複すれば最初に見つかったもの）。 */
   const midVertices = (a: VertexId, b: VertexId): SeamInsertion[] => {
     const found = new Map<VertexId, Vertex>();
     for (const { ids, position, store } of neighbours) {

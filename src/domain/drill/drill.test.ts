@@ -303,7 +303,7 @@ describe('assembleDrillProposal — 直接組み立て (頂点束ね・教訓5.2
     const { store } = unitSquare();
     const proposal = assembleDrillProposal({ target: feature, store, geometry: geo, newProperties: NEW_PROPS, ids })!;
     // Vertices for both sides are bundled (片落とし禁止 / 教訓5.20): 外周の 4 つ（元の頂点）と、穴の縁の 4 つ。
-    // 穴の縁の頂点は、元の地物の穴リングと新しくできた地物の領土リングが同じ ID で引く（B281）。
+    // 穴の縁の頂点は、元の地物の穴リングと新しくできた地物の領土リングが同じ ID で参照する（B281）。
     expect(proposal.vertices).toHaveLength(8);
     const holeRing = proposal.holedShape.rings.find((r) => r.kind === RING_KIND.Hole);
     expect([...(holeRing?.vertexIds ?? [])].sort()).toEqual([...proposal.newFeature.shape.rings[0]!.vertexIds].sort());
@@ -680,7 +680,8 @@ describe('穴あけ新地物アンカーの頂点剪定（偽 VertexCoordinateDi
     expect(mSnap.vertices.byId.get(movedId)!.coordinate.lon).toBeCloseTo(4.2);
     expect(mSnap.vertices.byId.get(movedId)!.coordinate.lat).toBeCloseTo(4.2);
 
-    // 元の地物の穴リングも同じ頂点を引くので、同じ座標へ動く（穴と新しい地物の間に隙間も重なりもできない）.
+    // 元の地物の穴リングも同じ頂点を参照するので、同じ座標へ動く（穴と新しい地物の間に隙間も
+    // 重なりもできない）。
     const oHist = next.histories.find((h) => h.featureId === target.id)!;
     const oSnap = oHist.series.entries.find((e) => e.start.year === 1500)!.anchor.snapshot;
     expect(oSnap.vertices.byId.get(movedId)!.coordinate.lon).toBeCloseTo(4.2);

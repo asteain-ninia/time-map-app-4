@@ -125,8 +125,8 @@ describe('OptionBarStore — registerOptionSlot（設定欄の差し込み口）
     store.registerOptionSlot('depth', 'depth-v1');
     expect(store.get().slots.map((s) => s.id)).toEqual(['snap', 'depth']);
 
-    // 増分 3 で直した: 差し替えても **並び順は最初に入れた場所のまま**（末尾へ回さない）。
-    // 回すと、中身が更新されるたびに設定欄の部品が左右へ飛ぶ。
+    // 増分 3 で修正: 差し替えても **並び順は最初に入れた場所のまま**（末尾へ移動しない）。末尾へ
+    // 移動すると、中身が更新されるたびに設定欄の部品の位置が左右に変わる。
     store.registerOptionSlot('snap', 'snap-v2');
     const slots = store.get().slots;
     expect(slots.map((s) => s.id)).toEqual(['snap', 'depth']);
@@ -172,9 +172,8 @@ describe('OptionBarStore — registerOptionSlot（設定欄の差し込み口）
   });
 
   it('同じ id・同じ node の登録し直しでは通知が飛ばず、スナップショットも据え置かれる', () => {
-    // 道具が毎レンダー同じ部品を押し込んでも、購読者（OptionBar）を動かさないこと。
-    // ここで通知すると `useSyncExternalStore` が再レンダーし、描画中に登録する経路では
-    // 無限ループになる。
+    // 道具が毎レンダー同じ部品を登録しても、購読者（OptionBar）を更新しないこと。ここで通知すると
+    // `useSyncExternalStore` が再レンダーし、描画中に登録する経路では無限ループになる。
     const store = new OptionBarStore();
     const node = 'snap-node';
     const listener = vi.fn();

@@ -106,7 +106,10 @@ function withSnapshots(project: DomainProject, replaced: ReadonlyMap<AnchorEntry
   return { ...project, histories };
 }
 
-/** そろっていない輪が、編集の前に、頂点 `i` の代わりに引いていた頂点。頂点の数か並びが変わった輪では、同じ番号の頂点だけを見る。 */
+/**
+ * そろっていない輪が、編集の前に、頂点 `i` の代わりに参照していた頂点。頂点の数か並びが変わった輪では、同じ番号の
+ * 頂点だけを見る。
+ */
 function priorVertices({ changed, feature, ring }: PoleRing, calendar: Calendar): readonly (Vertex | undefined)[] {
   const prior = snapshotAt(changed.priorHistory, changed.entry.start, calendar);
   const old = leafIn(prior, feature.id)?.shape.rings.find((r) => r.id === ring.id);
@@ -171,7 +174,10 @@ interface Slot {
   readonly taken: Set<VertexId>;
 }
 
-/** 場所ごとの頂点の番号を決める。同じ番号が、時間の重なるどの記録でもその場所にあるものを使い、無ければ採番する。 */
+/**
+ * 場所ごとの頂点の番号を決める。時間が重なるどの記録でも同じ場所に同じ番号があるならその番号を使い、無ければ新規に
+ * 採番する。
+ */
 function vertexIdsOf(
   slots: ReadonlyMap<string, Slot>,
   before: DomainProject,

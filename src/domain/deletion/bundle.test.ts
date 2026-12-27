@@ -288,8 +288,9 @@ describe('削除は「その時刻の全系列の束」で掃除する', () => {
 
 describe('集約地物の記録を落とすのは、どの年にも子が居ないときだけ', () => {
   /**
-   * 連邦 F の錨は 1100 年から（開始年を前へ直した形）。子 a・b は 1200 年から F の子
-   * （自分の系列）。関係の無い Z と W を置く。F の錨の始まりの時刻（1100 年）には子が居ない。
+   * 連邦 F の歴史の錨は 1100 年から始まる（開始年をより古い年へ変更した状態）。子 a・b は 1200
+   * 年から F の子となる（独立した系列）。無関係な Z と W を配置する。F の錨の開始時点（1100 年）
+   * には子が存在しない。
    */
   function federationStartedEarly(): DomainProject {
     const a = leafTile('a', 0, 0, 10, 10);
@@ -337,7 +338,8 @@ describe('集約地物の記録を落とすのは、どの年にも子が居な�
     expect(after.histories.some((h) => h.featureId === fid('F'))).toBe(true);
     expect(parentAt(after.histories, fid('a'), 1200)).toBe(fid('F'));
     expect(parentAt(after.histories, fid('b'), 1300)).toBe(fid('F'));
-    // 影響の一覧も「自動で消える」と言わず、判定も通す（削除の前からある形を削除のせいにしない）。
+    // 影響一覧でも「自動で消える」とは判定せず、チェックも通過する（削除前から存在する状態を削除が
+    // 原因とみなさない）。
     expect(cascadeOfDeleting(root.histories, fid('Z')).autoRemovedIds).not.toContain(fid('F'));
     expect(verdictOfDeleting(root.histories, fid('Z')).kind).toBe(DELETE_VERDICT.Allowed);
   });

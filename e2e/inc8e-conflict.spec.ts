@@ -210,8 +210,8 @@ test.describe('増分 8E — 重なりを解消する（V13 の 7 手）', () =>
       await expect(swatches).toHaveCount(2);
       const colors = await swatches.evaluateAll((els) => els.map((el) => el.getAttribute('data-color')));
       for (const color of colors) expect(color).toMatch(/^#[0-9a-f]{6}$/i);
-      // 増分 8E の手直し（設計適合 S2-4）: 2 つの色見本が同じなら番号札（①②）が行・ラジオ・
-      // 地図の下見に付き、違えば付かない。どちらの場合でも 2 件を見分けられる。
+      // 増分 8E の手直し（設計適合 S2-4）: 2 つの色見本が同じなら番号札（①②）が行・ラジオボタン・
+      // 地図のプレビューに付き、違えば付かない。どちらの場合でも 2 件を見分けられる。
       const tags = dialog.getByTestId('conflict-participant-tag');
       const preview = dialog.locator('.conflict-preview__canvas');
       if (colors[0]!.toLowerCase() === colors[1]!.toLowerCase()) {
@@ -222,8 +222,8 @@ test.describe('増分 8E — 重なりを解消する（V13 の 7 手）', () =>
         await expect(tags).toHaveCount(0);
         await expect(preview).toHaveAttribute('data-tags', '');
       }
-      // ［キャンセル］でやめると、やめたことが状態行に出る（「描きかけの頂点を捨てました」と
-      // 言わない ―― 保存を押した時点でもう描きかけではない）。
+      // ［キャンセル］でやめると、やめたことが状態行に表示される（「描きかけの頂点を捨てました」
+      // とは表示しない。保存を押した時点でもう描きかけではない）。
       await page.getByTestId('conflict-cancel').click();
       await expect(dialog).toHaveCount(0);
       await expect(page.getByTestId('statusbar-result')).toContainText('重なりの解決を中止しました');

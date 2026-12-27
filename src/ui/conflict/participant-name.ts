@@ -25,8 +25,8 @@ import { formatTimePoint } from '../timeline/time-display';
 import { PARTICIPANT_KIND_TEXT, PARTICIPANT_NAME_STRINGS } from './strings';
 
 /**
- * 名前が空のときに呼ぶ「何であるか」の語。**集約地物も「面」と呼ぶ**（地図の上では面に
- * 見える。設計書 §H.1 の例は「名前のない面（1500年に作成）」の 1 通り）。
+ * 名前が空のときに使う種別の語。**集約地物も「面」と呼ぶ**（地図の上では面に見える。設計書 §H.1 の
+ * 例は「名前のない面（1500年に作成）」の 1 通り）。
  */
 export const UNNAMED_KIND_WORD: Readonly<Record<FeatureKind, string>> = {
   [FEATURE_KIND.Point]: PARTICIPANT_KIND_TEXT.kindPoint,
@@ -45,8 +45,8 @@ export { PARTICIPANT_NAME_STRINGS };
 export { visibleFeatureName };
 
 /**
- * 呼び名を組み立てる 1 本。名前があれば名前（`withYear` なら作成の年を添える）、無ければ
- * 「名前のない〇（〇年に作成）」。**内部 ID は決して返さない**（N-18・N-22）。
+ * 呼び名を組み立てる関数。名前があれば名前（`withYear` なら作成年を添える）、無ければ「名前のない〇
+ * （〇年に作成）」を返す。**内部 ID は決して返さない**（N-18・N-22）。
  */
 export function featureCallName(
   name: string | null,

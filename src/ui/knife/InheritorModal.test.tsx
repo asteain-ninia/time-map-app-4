@@ -79,8 +79,8 @@ describe('InheritorModal keyboard a11y (第5次バグハント / a11y)', () => {
     expect(onCancel).not.toHaveBeenCalled();
   });
 
-  // 範囲8・止める指摘: 暗い覆いを押すと焦点が body へ移り、Escape が
-  // 画面にも道具にも届かなくなっていた。覆いを押したら焦点を画面へ戻す。
+  // 範囲8・止める指摘: 暗い覆いを押すとフォーカスが body へ移り、Escape が画面にもツールにも
+  // 届かなくなっていた。覆いを押したらフォーカスを画面へ戻す。
   it('覆いを押すと焦点が画面へ戻り、Escape が効く', () => {
     const onBack = vi.fn();
     renderModal({ onBack });

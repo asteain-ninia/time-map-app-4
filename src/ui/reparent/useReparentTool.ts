@@ -88,8 +88,8 @@ export interface ReparentPreviewTrial<S> {
 export interface UseReparentToolOptions<S> {
   readonly resolveFeatures: ResolveFeatures;
   /**
-   * その年の記録の断面の地物。渡すと、その年に存在しない集約地物を行き先（新しく作る上位領域の置き場も）に選んだ確定が
-   * 通る。渡さないホスト（単体の検査台）では、行き先は存在する地物だけ。
+   * その時点の記録に含まれる地物。これを渡すと、その年に存在しない集約地物を移動先（新しく作る上位領域の配置先も
+   * 含む）に選んだ確定処理が通る。渡さないホスト（単体テスト用の環境）では、移動先はその年に存在する地物だけになる。
    */
   readonly resolveRecordedFeatures?: ResolveRecordedFeatures | undefined;
   readonly anchorTime: ResolveAnchorTime;
@@ -513,8 +513,9 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
         return REPARENT_STRINGS.noTargetsLeft;
       }
       const override = commitOptions?.directDomainNameOverride;
-      // 行き先がその年に存在しない集約地物なら、提案が読む地物に、その行き先と上の存在しない集約地物を足す
-      // （押す前の予告と同じ 1 本。`affiliation/candidates.ts` の注記）。対象の洗い直しは存在する地物だけで行う。
+      // 行き先がその年に存在しない集約地物なら、提案の処理が参照する地物に、その行き先とそれより上位の存在しない
+      // 集約地物を加える（押す前の予告と同じ処理。`affiliation/candidates.ts` の注記）。移動対象の選定は、その
+      // 年に存在する地物だけで行う。
       const recorded = resolveRecordedFeatures?.();
       const proposalFeatures =
         recorded === undefined ? features : featuresWithDestination(features, recorded, gainingParentId(decision));

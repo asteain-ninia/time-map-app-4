@@ -20,7 +20,7 @@ const graphWithTargetsArb = adjacencyGraphArb().chain((spec) =>
   colorableSubsetArb(spec).map((targets) => ({ spec, targets })),
 );
 
-/** 対象でない面に、パレットの色を手塗りの色として配る（対象が最初に選びたがる色と重なるようにする）。 */
+/** 対象でない面に、パレットの色を手塗りの色として割り当てる（対象が最初に選ぶ色と重なるようにする）。 */
 function pinnedFillsArb(
   spec: GraphSpec,
   targets: ReadonlySet<FeatureId>,

@@ -167,8 +167,8 @@ describe('自分と交わる線を断らない', () => {
   });
 });
 
-// L は M の頂点 p と N の頂点 q を続けて引く。M は 1500 年に p を q の位置へ動かすので、L が 1500 年にも同じ形で効くと、
-// 長さ 0 の辺ができる。頂点を動かさない確定（歴史の錨の期間・削除・写し）でも、その記録を作らない。
+// L は M の頂点 p と N の頂点 q を続けて引く。M は 1500 年に p を q の位置へ動かすので、L が 1500 年にも同じ形で
+// 適用されると、長さ 0 の辺ができる。頂点を動かさない確定（歴史の錨の期間・削除・写し）でも、その記録を作らない。
 describe('歴史の錨の編集は、線情報に長さ 0 の辺を作らない（B420）', () => {
   const body = (id: string, lon: number, lat: number) => createVertex(asVertexId(id), { lon, lat });
   const record = (id: string, year: number, end: number | null, vertices: readonly ReturnType<typeof body>[]) =>

@@ -1,6 +1,6 @@
-// U15 受け入れ基準4/6: 受信側（メインハンドラ）両側テスト。共有型どおりの引数を
-// 受け取り共有型どおりの戻り値を返す。チャネル名は共有契約から（偶然一致に頼らない）。
-// 保存/名前を付けて保存/読込/D&D の各操作が IPC を通って I/O に到達する（受け入れ基準6）。
+// U15 受け入れ基準4/6: 受信側（メインハンドラ）の両側テスト。共有型どおりの引数を受け取り、
+// 共有型どおりの戻り値を返すこと。チャネル名は共有契約から参照する（偶然の一致に頼らない）。保存・
+// 名前を付けて保存・読込・D&D の各操作が IPC を通じて I/O に到達すること（受け入れ基準6）。
 
 import { unzipSync } from 'fflate';
 import { describe, expect, it, vi } from 'vitest';
@@ -334,8 +334,8 @@ describe('IPC channel names come from the shared contract (受け入れ基準4)'
     expect(MAIN_TO_RENDERER_CHANNELS).toContain(IPC_CHANNEL.CloseRequest);
   });
 
-  // FR-107 close ブリッジ（受信側）: レンダラのガード判定は **この一箇所** から
-  // close ガードへ渡る。ハンドラが payload を素通しし、必ず ack を返すこと。
+  // FR-107 close ブリッジ（受信側）: レンダラのガード判定は **この一箇所** から close ガードへ
+  // 渡る。ハンドラが payload をそのまま渡し、必ず ack を返すこと。
   it('CloseResponse hands the renderer verdict to the close guard and acks', async () => {
     const accept = vi.fn();
     const handlers = new Map<IpcChannel, (...args: never[]) => unknown>();
