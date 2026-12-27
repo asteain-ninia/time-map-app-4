@@ -32,6 +32,7 @@ import {
 import {
   EMPTY_SELECTION,
   HIT_KIND,
+  edgeHit,
   featureBodyHit,
   replaceVertices,
   vertexHit,
@@ -50,6 +51,7 @@ import { clearFilteredDisplayCache, isEmphasizedByOtherAxisUnderFilter } from '.
 import { sharedVertexIdsFor } from './shared-vertex-derivation';
 import { clearLiveLookupCache, featureByIdAt } from '../live-lookup';
 import { composeMenuFor, toMenuToolKind, type MenuLookups } from './context-menu-adapter';
+import { promoteHitToSelection } from './live-context-menu-port';
 
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333', 'default', 1, 1);
 const TIME = timePointYear(0);
@@ -193,6 +195,16 @@ describe('context-menu-adapter — live lookup wiring (実ドメイン結線の�
     expect(ks).not.toContain(MENU_ITEM_KIND.Delete);
     expect(ks).toContain(MENU_ITEM_KIND.Split);
     expect(ks).toContain(MENU_ITEM_KIND.Unshare);
+  });
+
+  it('頂点を選択したまま辺の中点を右クリックすると、その頂点の削除と共有解除は出ず、地物の削除が出る', () => {
+    const root = borderShareProject();
+    const before = replaceVertices(withActiveFeature(EMPTY_SELECTION, A), A, new Set([VS]));
+    const hit = edgeHit(A, asVertexId('a1'), asVertexId('a2'));
+    const ks = kinds(compose(root, promoteHitToSelection(before, hit), { hit }));
+    expect(ks).not.toContain(MENU_ITEM_KIND.DeleteVertex);
+    expect(ks).not.toContain(MENU_ITEM_KIND.Unshare);
+    expect(ks).toContain(MENU_ITEM_KIND.Delete);
   });
 
   it('active leaf, NO vertex selection (body right-click) → 地物削除 (削除), not 頂点を削除', () => {
