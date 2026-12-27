@@ -558,9 +558,46 @@ describe('新上位領域の種別制限: 点情報・線情報は親になれ�
     // 種別制限は親側のみ: 都市 (点) が国 (集約) に所属する等は正当。
     const pv = createVertex(asVertexId('P-v'), createCoordinate(50, 50));
     const point = createPointFeature(fid('P'), ATTRS('P'), COLOR, pv.id);
-    const features = [point, agg('A')];
+    const features = [point, agg('A'), leaf('a1', 'a1', 0, 100, 'A')];
     const r = buildAffiliationProposal(features, fid('P'), parentExisting(fid('A')), opts());
     expect(r.status).toBe('proposal');
+  });
+
+  describe('点情報・線情報だけを下位領域に持つ上位領域は作らない（FR-35・B577）', () => {
+    const { features } = pointLineFixture();
+    const kindOf = (r: ReturnType<typeof buildAffiliationProposal>) =>
+      r.status === AFFILIATION_STATUS.Rejected ? r.kind : r.status;
+    const newKingdom = parentCreate({ name: '王国' }, parentNone);
+
+    it.each([[['P']], [['Ln']], [['P', 'Ln']]])('%s だけで新しい上位領域を作ると、名前を挙げて断る', (ids) => {
+      const r = buildAffiliationProposalForTargets(features, ids.map(fid), newKingdom, opts());
+      expect(kindOf(r)).toBe('no-land');
+      if (r.status !== AFFILIATION_STATUS.Rejected) return;
+      expect(r.message).toContain('「王国」');
+      for (const id of ids) expect(r.message).toContain(`「${id}」`);
+    });
+
+    it('面情報が 1 つでも一緒なら作れる', () => {
+      expect(kindOf(buildAffiliationProposalForTargets(features, [fid('P'), fid('C')], newKingdom, opts()))).toBe('proposal');
+    });
+
+    it('面情報の下位領域が無い既存の集約地物へは、点情報だけを移せない', () => {
+      const withEmpty = [...features, agg('A')];
+      expect(kindOf(buildAffiliationProposal(withEmpty, fid('P'), parentExisting(fid('A')), opts()))).toBe('no-land');
+      expect(kindOf(buildAffiliationProposal(withEmpty, fid('C'), parentExisting(fid('A')), opts()))).toBe('proposal');
+    });
+
+    it('間に新しい上位領域を挟むときも、その上位領域に面情報が無ければ断る', () => {
+      const country = [...features, agg('A'), leaf('a1', 'a1', 0, 100, 'A')];
+      const between = parentCreate({ name: '州' }, parentExisting(fid('A')));
+      expect(kindOf(buildAffiliationProposal(country, fid('P'), between, opts()))).toBe('no-land');
+    });
+
+    it('最上位へは、点情報だけでも移せる', () => {
+      const town = createPointFeature(fid('t'), ATTRS('t'), COLOR, asVertexId('t-v'), { parentId: fid('A') });
+      const country = [agg('A'), leaf('a1', 'a1', 0, 100, 'A'), town];
+      expect(kindOf(buildAffiliationProposal(country, fid('t'), parentNone, opts()))).toBe('proposal');
+    });
   });
 });
 

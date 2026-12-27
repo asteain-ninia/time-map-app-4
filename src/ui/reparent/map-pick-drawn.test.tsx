@@ -292,6 +292,18 @@ describe('描かれていないものは選ばれず、描かれているもの�
     expect(deep.picked()).toEqual(['road', 'P']);
   });
 
+  it('点情報だけを対象に新しい上位領域を作ろうとすると、確定せずに理由を表示する（B577）', () => {
+    const h = mount();
+    h.click([5, 5]);
+    expect(h.picked()).toEqual(['town', '']);
+    const before = h.store.getState().domain;
+    fireEvent.click(screen.getByTestId('reparent-create-parent'));
+    fireEvent.change(screen.getByTestId('reparent-parent-create-name'), { target: { value: '王国' } });
+    fireEvent.click(screen.getByTestId('reparent-options-confirm'));
+    expect(screen.getByTestId('reparent-options-message').textContent).toContain('「都市」だけを「王国」の下位領域にすることはできません');
+    expect(h.store.getState().domain).toBe(before);
+  });
+
   it('非表示の点情報は選ばれず、その下の面情報が選ばれる', () => {
     const h = mount();
     h.hide('town');

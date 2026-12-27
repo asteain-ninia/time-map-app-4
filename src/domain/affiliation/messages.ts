@@ -46,6 +46,11 @@ export function msgAffiliationAlreadyTop(names: readonly string[]): string {
   return `${quoted(names)}はすでに最上位の地物です。`;
 }
 
+/** 移した後の行き先 `parentName` が、点情報・線情報だけを下位領域に持つ（形が無く、地図に表示できない）。 */
+export function msgAffiliationNoLand(names: readonly string[], parentName: string): string {
+  return `${quoted(names)}だけを「${parentName}」の下位領域にすることはできません。点情報・線情報だけを下位領域に持つ上位領域は、形が無いため地図に表示できません。面情報も一緒に対象に選ぶか、面情報の下位領域を持つ上位領域を選んでください。`;
+}
+
 /**
  * 行き先 `destination` が、`year` から移す地物 `target` の下（下位領域、またはその下）に入る記録があり、その手前で所属を
  * 分ける歴史の錨が `target` に無い（`parent-cycle-refusal.ts`）。`year` は下に入る最初の年、名前はどちらも確定の年のもの。

@@ -31,7 +31,7 @@ import {
   type Feature,
 } from '../feature';
 import { standingInSlice } from '../hierarchy/existence';
-import { buildForest, directChildIds, hasChildren } from '../hierarchy/forest';
+import { buildForest, descendantIds, directChildIds, hasChildren } from '../hierarchy/forest';
 import { validateHierarchy } from '../hierarchy/validate';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
 import { nextRawId, type IdGeneratorState, type IdReservation, type TimeSource } from '../id-generator';
@@ -67,6 +67,7 @@ import {
   affiliationRejectMessage,
   msgAffiliationAlreadyTop,
   msgAffiliationAlreadyUnder,
+  msgAffiliationNoLand,
 } from './messages';
 import { MOVED_TARGET_DROP, planMovedTargets, type MovedTargetDrop } from './moved-targets';
 
@@ -123,6 +124,8 @@ export interface AffiliationRejected {
     | AffiliationRejectKind
     /** 選んだ地物が、どれもすでに行き先の直下に居る。 */
     | 'already-there'
+    /** 移した後の行き先が、面情報の下位領域を 1 つも持たない（点情報・線情報だけになる）。 */
+    | 'no-land'
     | 'hierarchy'
     | 'internal'
     | 'long-edge'
@@ -438,6 +441,9 @@ export function buildAffiliationProposalForTargets(
     movedIds.includes(f.id) ? withChosenParentId(f, realized.parentId) : f,
   );
 
+  const landless = rejectLandlessParent(reparented, movedIds, realized.parentId);
+  if (landless !== undefined) return landless;
+
   // 張り替えで下位領域を全て失った集約地物は、ここでは消さない（問 2 の段 Q2-8）。記録は変わらず、その年に
   // 存在しないことは読む側が決める。どの年にも存在しなくなった記録は、確定が最後に落とす
   // （`vacated-aggregates.ts` の `dropVacatedAggregates`）。
@@ -501,6 +507,29 @@ export function buildAffiliationProposalForTargets(
       : { carryAcrossAbsence: options.carryAcrossAbsence }),
   };
   return { status: 'proposal', proposal };
+}
+
+/**
+ * 移した後の行き先が、面情報を 1 つも下に持たない集約地物なら断る（B577）。集約地物の形は下位領域の和なので（FR-35）、
+ * 点情報・線情報だけを下位領域に持つ集約地物は形を持たず、地図に表示できない。行き先が末端地物なら、その土地が
+ * 直轄領になるので断らない。
+ */
+function rejectLandlessParent(
+  reparented: readonly Feature[],
+  movedIds: readonly FeatureId[],
+  parentId: FeatureId | undefined,
+): AffiliationRejected | undefined {
+  if (parentId === undefined) return undefined;
+  const forest = buildForest(reparented);
+  const parent = forest.byId.get(parentId);
+  if (parent?.kind !== FEATURE_KIND.Aggregate) return undefined;
+  const below = descendantIds(forest, parentId).map((id) => forest.byId.get(id));
+  if (below.some((f) => f?.kind === FEATURE_KIND.Leaf)) return undefined;
+  const names = movedIds.flatMap((id) => {
+    const moved = forest.byId.get(id);
+    return moved === undefined ? [] : [featureDisplayName(moved)];
+  });
+  return reject('no-land', msgAffiliationNoLand(names, featureDisplayName(parent)), { targetIds: movedIds, parentId });
 }
 
 // --- FR-37 直轄領自動生成 (教訓 5.7 / 5.29 単一真実源) -------------------------
