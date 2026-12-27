@@ -73,6 +73,29 @@ async function deleteRow(app: AppBench, id: string) {
 }
 
 describe('第124: 一覧の組合せ探索', () => {
+  it('B1035 子だけが一致するときも、選択中の親が絞り込みに合わないことを示す', async () => {
+    const a = leafTile('a', 0, 0, 8, 8, 'K');
+    const app = await setup({ ...buildEmptyProject(), histories: [
+      history('K', [
+        { year: 1000, features: [withName(aggregate('K'), '国')], vertices: [] },
+        { year: 1200, features: [withName(aggregate('K'), '東国')], vertices: [] },
+      ]),
+      history('a', [{ year: 1000, features: [withName(a.feature, '東州')], vertices: a.vertices }]),
+    ] });
+    await app.click('list-shape-tree');
+    await app.click('feature-list-item-K');
+    await filter(app, '東');
+    expect(currentRows()).toEqual(['K', 'a']);
+    expect(app.text('unified-list-count')).toBe(LEDGER_STRINGS.countFiltered(1, 2));
+    expect(app.has('ledger-outside-filter-K')).toBe(true);
+    expect(app.has('unified-list-selection-outside-filter')).toBe(true);
+    await app.moveTo(1200);
+    expect(selected(app)).toBe('K');
+    expect(app.has('ledger-outside-filter-K')).toBe(false);
+    expect(app.has('unified-list-selection-outside-filter')).toBe(false);
+    expect(app.text('unified-list-count')).toBe(LEDGER_STRINGS.countFiltered(2, 2));
+  });
+
   it('現在時刻の名前・種別を年替えと階層・一覧の切替で照合する', async () => {
     const app = await setup();
     const before = serialize(state(app));
