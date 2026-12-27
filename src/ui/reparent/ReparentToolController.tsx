@@ -34,7 +34,7 @@ import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
 import type { EditProposal, ProcessResult } from '../../domain/consistency/index';
-import type { Feature } from '../../domain/feature';
+import { FEATURE_KIND, type Feature } from '../../domain/feature';
 import { stringTupleKey, type FeatureId } from '../../domain/ids';
 import type { TimePoint } from '../../domain/time/time-point';
 import type { AffiliationSnapshot } from '../../domain/editing/apply-affiliation-proposal';
@@ -854,10 +854,13 @@ export function ReparentToolController<S>(
       const drawn = targetAtPoint(world);
       // 選んだ点情報・線情報をもう一度押したときは、下の面情報を行き先にせず、同じ地物だと知らせる。
       const picksTarget = reparent.picksTargetNext || (drawn !== null && reparent.targetIds.includes(drawn));
-      const fid = picksTarget ? drawn : featureAtPoint(world);
+      // 行き先は面情報だけなので、点情報・線情報の真上を押したときだけ、その下の面情報を探し直す。
+      const kind = drawn === null ? undefined : resolveFeatures().find((f) => f.id === drawn)?.kind;
+      const coversArea = kind === FEATURE_KIND.Point || kind === FEATURE_KIND.Line;
+      const fid = coversArea && !picksTarget ? featureAtPoint(world) : drawn;
       if (fid !== null) reparent.pick(fid);
     },
-    [reparent, screenToWorld, featureAtPoint, targetAtPoint],
+    [reparent, screenToWorld, resolveFeatures, featureAtPoint, targetAtPoint],
   );
 
   // カメラの素通し（車輪と左以外のポインタ。左ボタンは道具の入力）。

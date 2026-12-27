@@ -253,7 +253,8 @@ const ownersWithOmittedCache = new WeakMap<
  * 吸着だけが使う。表示の深さは見え方の設定なので、頂点を共有できるかどうかを変えない。
  *
  * 足すのは、その末端地物自身と、代わりに表示されている上位領域の両方が、表示の絞り込みで隠れていないもの
- * だけである。共有頂点の持ち主は、表示されている地物が先に決まる。
+ * だけである。共有頂点の持ち主は、表示されている地物が先に決まる。表の並びは地物の順で、表示の深さによらない。
+ * 同じ位置に別々の頂点があって距離も同じときは、表の後ろの頂点が選ばれるので、並びが違うと吸着先も変わる。
  */
 export function vertexOwnersWithOmitted(
   resolution: DisplayResolution,
@@ -277,10 +278,16 @@ export function vertexOwnersWithOmitted(
       if (!drawnAreas.has(id) && isFeatureVisibleUnderFilter(resolution, filter, id)) omitted.add(id);
     }
   }
-  const owners =
-    omitted.size === 0
-      ? drawnOwners
-      : new Map([...vertexOwners(resolution.features, omitted, resolution.vertices), ...drawnOwners]);
+  let owners = drawnOwners;
+  if (omitted.size > 0) {
+    const visibleIds = resolveFilteredDisplay(resolution, filter)?.visibleIds;
+    const candidates = new Set([
+      ...omitted,
+      ...[...resolution.grabbable].filter((id) => visibleIds === undefined || visibleIds.has(id)),
+    ]);
+    // 後ろの表は持ち主だけを上書きし、並びは変えない。
+    owners = new Map([...vertexOwners(resolution.features, candidates, resolution.vertices), ...drawnOwners]);
+  }
   byFilter.set(filter, owners);
   return owners;
 }
