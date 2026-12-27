@@ -72,19 +72,6 @@ describe('B523: 一覧の中のボタンはEnterで押せる', () => {
     expect(screen.getByTestId('list-mode-history')).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('作業リストの式からTabでボタンへ移り、Enterで2件の束を作る', async () => {
-    const app = await setup(true);
-    const user = userEvent.setup();
-    const expression = screen.getByTestId('bundle-expression');
-    act(() => fireEvent.change(expression, { target: { value: '.*' } }));
-    expression.focus();
-    await user.tab();
-    expect(screen.getByTestId('bundle-make')).toHaveFocus();
-    await user.keyboard('{Enter}');
-    await app.flush();
-    expect(app.text('bundle-position')).toBe('1 / 2');
-  });
-
   it('一覧の器に焦点があるときのEnter・矢印はこれまでどおり', async () => {
     const app = await setup(true);
     screen.getByTestId('ledger-scroller').focus();

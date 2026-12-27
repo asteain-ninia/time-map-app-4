@@ -96,20 +96,20 @@ describe('decideSnap (FR-31 受け入れ基準12)', () => {
 // B102: 全体図で 50px が地図上の遠い距離にならないよう、半径に地図上の度数の上限がある。
 // 倍率は実測の値（CSS px / 度。数字の出どころは `snapRadiusPx` の注記）。
 describe('snapRadiusPx（吸着の半径の上限）', () => {
-  it('上限の度数は 7.3 度（保証の上限の窓の全体図で 50px にあたる度数）', () => {
-    expect(SNAP_MAX_WORLD_DEGREES).toBe(7.3);
+  it('上限の度数は 7.4 度（保証の上限の窓の全体図で 50px にあたる度数）', () => {
+    expect(SNAP_MAX_WORLD_DEGREES).toBe(7.4);
   });
 
   it.each([
-    ['800×600 の全体表示', 1, 7.3],
-    ['1280×800 の全体表示', 1.8095238095238098, 13.2],
-    ['1280×800 の起動直後', 2.533333333333333, 18.5],
+    ['800×600 の全体表示', 1, 7.4],
+    ['1280×800 の全体表示', 1.8095238095238098, 13.4],
+    ['1280×800 の起動直後', 2.533333333333333, 18.7],
   ])('%s では上限の度数まで狭まる', (_name, zoom, px) => {
     expect(snapRadiusPx(50, zoom)).toBeCloseTo(px, 1);
   });
 
-  it('3840×2160 の全体表示（6.889 px/度）と、寄った表示では設定のまま', () => {
-    expect(snapRadiusPx(50, 6.888888888888889)).toBe(50);
+  it('3840×2160 の全体表示（6.778 px/度）と、寄った表示では設定のまま', () => {
+    expect(snapRadiusPx(50, 6.777777777777778)).toBe(50);
     expect(snapRadiusPx(50, 50)).toBe(50);
   });
 
@@ -127,7 +127,7 @@ describe('snapRadiusPx（吸着の半径の上限）', () => {
   it('decideSnap に渡すと、全体図では上限の外の頂点へ吸着しない', () => {
     const zoom = 2.533333333333333;
     const candidates: SnapCandidate[] = [{ vertexId: vid('far'), position: coord(8, 0) }];
-    // 8 度 ＝ 約 20px。設定の 50px の内側だが、上限の 7.3 度の外。
+    // 8 度 ＝ 約 20px。設定の 50px の内側だが、上限の 7.4 度の外。
     const d = decideSnap({
       draggedPosition: coord(0, 0),
       candidates,
