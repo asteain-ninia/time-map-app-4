@@ -37,6 +37,8 @@ export interface EditRigOptions {
   readonly zoom?: number;
   readonly centerLon?: number;
   readonly centerLat?: number;
+  /** 設定の吸着の距離（CSS px）。0 なら吸着しない。 */
+  readonly snapDistancePx?: number;
 }
 
 const ref = <T>(current: T): { current: T } => ({ current });
@@ -89,6 +91,8 @@ export interface EditRig {
   /** 選んでいる頂点。 */
   readonly selected: ReadonlySet<VertexId>;
   readonly click: (at: At) => RigOutcome;
+  /** 記録を入れ替える（取り消し・やり直し・開き直し）。 */
+  readonly replaceRoot: (root: DomainRoot) => void;
   /** 頂点の削除（画面の［削除］と同じ `runEditDelete` と束ね）。 */
   readonly deleteVertices: (owner: string, at: TimePoint, ids: readonly string[]) => RigOutcome;
 }
@@ -102,6 +106,9 @@ export function createEditRig(histories: readonly FeatureHistory[], options: Edi
     existence: createLiveExistenceResolver(() => (store === undefined ? project([]) : rootOf())),
     existenceForDomain: (domain: DomainRoot) => createLiveExistenceResolver(() => domain),
   });
+  if (options.snapDistancePx !== undefined) {
+    store.setState({ appSettings: { ...store.getState().appSettings, snapDistancePx: options.snapDistancePx } });
+  }
   const camera: Camera = {
     centerLon: options.centerLon ?? 0,
     centerLat: options.centerLat ?? 0,
@@ -216,6 +223,9 @@ export function createEditRig(histories: readonly FeatureHistory[], options: Edi
       dragged = transients.liveEditSession;
       dispatcher.pointerUp(pointer(to));
       return outcome;
+    },
+    replaceRoot(root) {
+      store.setState({ domain: root });
     },
     click(at) {
       outcome = 'none';

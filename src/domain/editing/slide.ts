@@ -271,6 +271,31 @@ function isInsideAnyCandidate(
 }
 
 /**
+ * `p` が `legal` ならそのまま、そうでなければ `p` のまわりの目盛りの点のうち、`legal` でいちばん `p` に近い点。
+ * 目盛り 1 つぶんより離さないと通らないなら undefined。
+ *
+ * 斜めの辺の上の点は、辺の直線へ投影しても計算の端数でおよそ半分が、目盛りへ丸めてもおよそ半分が、辺の
+ * 反対側に読まれる。それを入り込みとみなして始点や接触点に留めると、斜めの辺ではほとんど滑れない（B870）。
+ */
+function legalNear(p: WorldCoordinate, legal: (q: WorldCoordinate) => boolean): WorldCoordinate | undefined {
+  if (legal(p)) return p;
+  const cell = 1 / QUANTIZE_SCALE;
+  const around: WorldCoordinate[] = [];
+  for (const i of [-1, 0, 1]) {
+    for (const j of [-1, 0, 1]) {
+      const lat = p.lat + j * cell;
+      if (Math.abs(lat) <= 90) around.push(quantizeCoordinate(createCoordinate(p.lon + i * cell, lat)));
+    }
+  }
+  return around.sort((a, b) => len(sub(a, p)) - len(sub(b, p))).find(legal);
+}
+
+/** {@link legalNear} を、どの候補の内側でもない点について求める。 */
+function outsideNear(p: WorldCoordinate, candidates: readonly CandidateTerminal[]): WorldCoordinate | undefined {
+  return legalNear(p, (q) => isInsideAnyCandidate(q, candidates) === undefined);
+}
+
+/**
  * The boundary edge nearest to `p` by distance, for the tangential slide direction.
  * With `ownerFeatureId`, only that terminal's edges are considered: the edge of the
  * candidate the start point is ALREADY on (or inside) (existing-contact / t=0 case,
@@ -361,15 +386,21 @@ function slideAlongEdge(
   candidates: readonly CandidateTerminal[],
   skip?: CandidateTerminal,
 ): WorldCoordinate | undefined {
-  const tangent = tangentialComponent(motion, edge.a, edge.b);
-  if (isInsideAnyCandidate(add(pos, tangent), candidates) !== undefined) return undefined;
-  const slid = clipSlideLeg(pos, add(pos, tangent), edges, candidates, skip);
+  const end = outsideNear(add(pos, tangentialComponent(motion, edge.a, edge.b)), candidates);
+  if (end === undefined) return undefined;
+  const slid = clipSlideLeg(outsideNear(pos, candidates) ?? pos, end, edges, candidates, skip);
   return len(sub(slid, pos)) < EPS ? undefined : slid;
 }
 
 export interface SlideInput {
   /** Where the dragged vertex started this frame (the previous accepted position). */
   readonly start: WorldCoordinate;
+  /**
+   * ドラッグの前に頂点があった位置（`start` と同じ周の経度）。`start` は押した点で、頂点から数 px ずれる。隣の境に
+   * 載った頂点では、押した点が隣の内側や親の外になり、そこからは離れる向きにも動けない。そのときは、こちらを
+   * 始点にする（B871）。
+   */
+  readonly origin?: WorldCoordinate;
   /** The raw proposed target this frame (cursor world position). */
   readonly target: WorldCoordinate;
   /** Near-candidate boundary edges (U10-narrowed; the caller supplies them). */
@@ -496,12 +527,12 @@ function constrainWithinParent(
     // The contact point itself must be safe (contained AND outside other terminals)
     // before we accept advancing to it; if sliding INTO the parent boundary would seat
     // the vertex on another terminal, hold at the prior safe pos.
-    const safeContact = isSafe(contactPoint) ? contactPoint : pos;
+    const safeContact = legalNear(contactPoint, isSafe) ?? pos;
 
     // Slide tangentially, again projected onto the edge line so the slid point sits
     // exactly on the boundary (not a hair outside from FP) before the inside test.
-    const newTarget = projectOntoEdge(add(contactPoint, tangent), contact.edge);
-    if (!isSafe(newTarget)) {
+    const newTarget = legalNear(projectOntoEdge(add(contactPoint, tangent), contact.edge), isSafe);
+    if (newTarget === undefined) {
       // The tangential slide along an oblique parent edge re-exits past the shared
       // corner OR seats the vertex inside another terminal: hold at the contact point
       // (on the boundary, contained) when that is itself safe. Mirror of the
@@ -633,7 +664,12 @@ export function constrainSlide(input: SlideInput): SlideResult {
   // `start` was itself a denormal the math then mis-handled (U24 fuzz CEXs). All
   // downstream geometry — and the final fall-back to `start` — therefore operate on
   // grid-clean coordinates consistent with the quantized committed output.
-  const start = quantizeCoordinate(input.start);
+  const pressed = quantizeCoordinate(input.start);
+  const startLegal = (p: WorldCoordinate): boolean => isInsideAnyCandidate(p, candidates) === undefined &&
+    (input.containment === undefined || !isOutsideContainment(p, input.containment));
+  const origin = input.origin === undefined || startLegal(pressed)
+    ? undefined : legalNear(quantizeCoordinate(input.origin), startLegal);
+  const start = origin ?? pressed;
   let pos = start;
   let target = quantizeCoordinate(input.target);
   let collided = false;
@@ -710,7 +746,8 @@ export function constrainSlide(input: SlideInput): SlideResult {
     // exactly on the boundary (not a hair inside from residual FP normal error) before
     // the inside test below — without this projection the leak put the committed vertex
     // strictly inside the diamond on oblique entry angles (U24 fuzz CEX).
-    const newTarget = projectOntoEdge(add(contactPoint, tangent), contact.edge);
+    const newTarget = outsideNear(projectOntoEdge(add(contactPoint, tangent), contact.edge), candidates);
+    pos = outsideNear(contactPoint, candidates) ?? contactPoint;
     // GUARD (same as the existing-contact / target-inside branches): the tangential
     // slide along an OBLIQUE entry edge can land STRICTLY INSIDE a candidate when the
     // adjacent edge bends inward (a convex polygon with non-axis-aligned edges, e.g.
@@ -718,13 +755,9 @@ export function constrainSlide(input: SlideInput): SlideResult {
     // re-enters the interior past the shared vertex. If the slid target is inside,
     // do NOT advance to it — hold at the contact point (which lies ON the boundary,
     // outside the strict interior) and stop. FR-28 / FR-89, 受け入れ基準6, 教訓5.38.
-    if (isInsideAnyCandidate(newTarget, candidates) !== undefined) {
-      pos = contactPoint;
-      break;
-    }
+    if (newTarget === undefined) break;
     // Continue from the contact point toward the tangential target next pass so a
     // corner can chain to the next edge.
-    pos = contactPoint;
     target = newTarget;
   }
 
@@ -741,12 +774,11 @@ export function constrainSlide(input: SlideInput): SlideResult {
   // FINAL INVARIANT re-check (技術方針 R2「判定後に不変条件を再チェック」): whatever the
   // path above produced, the committed position must never be strictly inside any
   // candidate terminal (FR-28 / FR-89, 受け入れ基準6). If a residual numeric edge
-  // case slips through, fall back to the last position known to be outside — the
-  // original start is always outside by precondition (the previous accepted frame),
-  // so it is the safe last resort.
-  if (isInsideAnyCandidate(pos, candidates) !== undefined) {
-    pos = start;
-  }
+  // case slips through, take the nearest outside grid point (rounding moves a point on
+  // an oblique edge across it about half the time, B870); if there is none, fall back to
+  // the last position known to be outside — the original start is always outside by
+  // precondition (the previous accepted frame), so it is the safe last resort.
+  pos = outsideNear(pos, candidates) ?? start;
 
   // INVERSE containment (受け入れ基準6 第4項 / FR-89): a hole/enclave vertex must also
   // stay inside its OWN parent region. Apply this AFTER the other-terminal slide so
@@ -765,7 +797,10 @@ export function constrainSlide(input: SlideInput): SlideResult {
     // re-checks, for the SAME reason as the other-terminal pass above: the value that
     // is returned and tested is the quantized one, so the invariant must hold on the
     // quantized point, not the pre-quantize one.
+    const satisfiesBoth = (p: WorldCoordinate): boolean =>
+      !isOutsideContainment(p, containment) && isInsideAnyCandidate(p, candidates) === undefined;
     pos = quantizeCoordinate(within.position);
+    pos = legalNear(pos, satisfiesBoth) ?? pos;
     for (const b of within.boundaries) boundaries.push(b);
     collided = collided || within.collided;
     // FINAL re-check AFTER the containment pass (the missing guard,
@@ -781,8 +816,6 @@ export function constrainSlide(input: SlideInput): SlideResult {
     // parent-contained. Therefore commit the first of
     // [containment-result, preContainmentPos, start] that satisfies BOTH invariants;
     // `start` is the previous accepted frame and is safe on both by precondition.
-    const satisfiesBoth = (p: WorldCoordinate): boolean =>
-      !isOutsideContainment(p, containment) && isInsideAnyCandidate(p, candidates) === undefined;
     if (!satisfiesBoth(pos)) {
       const directWithin = containment.additional === undefined || !satisfiesBoth(start) ||
         firstContact(start, preContainmentPos, containmentEdges(containment)) === undefined;
@@ -814,7 +847,8 @@ export function constrainSlide(input: SlideInput): SlideResult {
   // "collided/boundaries ⇒ the vertex was actually displaced from start". 教訓5.18 /
   // 受け入れ基準6・7. (`start` is already quantized, so the comparison is grid-exact.)
   if (len(sub(committed, start)) < EPS) {
-    return { position: committed, boundaries: [], collided: false };
+    // 動けなかったら押した点を返す。押した点のままなら、離しても何も確定しない。
+    return { position: pressed, boundaries: [], collided: false };
   }
 
   return {

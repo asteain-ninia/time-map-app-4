@@ -11,7 +11,7 @@ import {
   type ParentContainment,
 } from './slide';
 import { coord } from './fixtures';
-import { isPointStrictlyInside } from '../geometry/predicates';
+import { isPointStrictlyInside, pointInPolygon, POINT_LOCATION } from '../geometry/predicates';
 import type { GeoPolygon } from '../geometry/types';
 
 // A unit square terminal occupying lon [0,4] × lat [0,4].
@@ -485,23 +485,32 @@ const STRADDLE_OTHER_CAND: CandidateTerminal = { featureId: 'OTHER', polygon: ST
 
 describe('constrainSlide — a fallback that pins the vertex at start reports NO slide (bughunt2 boundary/collided consistency / 教訓5.18)', () => {
   it('exact CEX: rollback to start commits collided=false and empty boundaries (not a phantom highlight)', () => {
-    // Start inside the parent and outside OTHER; target far to the upper-right so the
-    // other-terminal pass yields a parent-OUTSIDE preContainmentPos and the containment
-    // pass slides up the right edge straight back INTO the straddling OTHER. Neither
-    // fallback satisfies BOTH invariants → pos rolls back to the input start.
-    const start = coord(0.2, 0.2);
+    // 始点は親の右の辺の上で、OTHER の下の辺のすぐ下。右上へ引くと、OTHER の下の辺に沿って親の外へ滑る。
+    // 親の側では右の辺を上へ滑ると OTHER に入るので、どちらも採れず始点に戻る。
+    const start = coord(10, 4);
     const r = constrainSlide({
       start,
-      target: coord(40, 40),
+      target: coord(12, 5),
       edges: STRADDLE_OTHER_EDGES,
       candidates: [STRADDLE_OTHER_CAND],
       containment: PARENT_CONTAINMENT,
     });
     // The vertex did NOT move — the committed position is exactly the input start.
-    expect(r.position).toEqual({ lon: 0.2, lat: 0.2 });
+    expect(r.position).toEqual({ lon: 10, lat: 4 });
     // ...therefore there is NO slide to report: no highlight, no collision flag.
     expect(r.boundaries).toEqual([]);
     expect(r.collided).toBe(false);
+  });
+
+  it('途中に障害物が無いまま親の角へ向かう引きは、角まで届く（計算の端数で始点へ戻さない。B870）', () => {
+    const r = constrainSlide({
+      start: coord(0.2, 0.2),
+      target: coord(40, 40),
+      edges: STRADDLE_OTHER_EDGES,
+      candidates: [STRADDLE_OTHER_CAND],
+      containment: PARENT_CONTAINMENT,
+    });
+    expect(r.position).toEqual({ lon: 10, lat: 10 });
   });
 
   it('property: whenever the commit equals the unchanged start, collided=false and boundaries is empty', () => {
@@ -910,7 +919,8 @@ describe('constrainSlide — 始点が隣の境界の上で、線分が隣の中
     // 座標は格子 h の倍数。最初の当たりの後の始点は角 V=(0,0) から約 0.28h。端とみなす距離を格子の半分に
     // していたときは V を外し、V から面の内側へ入って辺 V→(129,1) のすぐ内側を進み、(129,1) で止まっていた
     // （確定する位置は境界の上だが、引いた頂点が隣の面の内側を格子 129 個ぶん通った）。短い引きでは端とみなす
-    // 距離を比のまま小さく保つので、V で止まる。穴は、最初の滑りの先を面の外にするために置いてある。
+    // 距離を比のまま小さく保つ。いまは V から面の外側だけを通って先へ滑る。穴は、最初の滑りの先を面の外に
+    // するために置いてある。
     const h = 1e-7;
     const rings: readonly (readonly [number, number])[][] = [
       [[-128, -1], [0, 0], [129, 1], [169, 2], [600, 0], [-128, 100]],
@@ -926,7 +936,10 @@ describe('constrainSlide — 始点が隣の境界の上で、線分が隣の中
       edges: polyEdges,
       candidates: [{ featureId: 'C', polygon: poly }],
     });
-    expect(r.position).toEqual({ lon: 0, lat: 0 });
+    expect(r.position).toEqual({ lon: 315 * h, lat: h });
+    for (let k = 0; k <= 315; k += 1) {
+      expect(isPointStrictlyInside(coord(k * h, (k / 315) * h), poly)).toBe(false);
+    }
   });
 });
 
@@ -954,5 +967,44 @@ describe('constrainSlide — ほぼ平行な辺に沿って滑る引き（交点
     // 始点へ戻るのではなく、辺 (2,1.3)→(0,4) に沿って、目的地をその辺へ下ろした点まで進む。
     expect(r.boundaries.map((b) => b.edgeKey)).toContain('0:3');
     expect(r.position).toEqual({ lon: 0.3349852, lat: 3.54777 });
+  });
+});
+
+describe('constrainSlide — 斜めの辺に沿って滑る（FR-28 / FR-89、B870）', () => {
+  // 軸に平行でない四角。辺の上の点は座標の目盛りに乗らないので、丸めるとおよそ半分が内側へ落ちる。
+  const V = [coord(1.5192272, 7.8207137), coord(6.0160277, 8.3640957), coord(5.1200805, 11.9136434), coord(1.1459237, 12.774761)];
+  const edges: BoundaryEdge[] = V.map((a, i) => ({ featureId: 'T', edgeKey: `r:${String(i)}`, a, b: V[(i + 1) % V.length]! }));
+  const cases = [...Array(400).keys()].map((n) => {
+    const at = (k: number): number => ((n + 1) * k) % 1;
+    return { u: at(0.618034), v: at(0.414214), w: at(0.732051), z: at(0.236068) };
+  });
+  // 左の辺の直線の上で、引いた先にいちばん近い点。
+  const along = (p: { lon: number; lat: number }): { lon: number; lat: number } => {
+    const a = V[3]!, b = V[0]!;
+    const x = b.lon - a.lon, y = b.lat - a.lat;
+    const t = ((p.lon - a.lon) * x + (p.lat - a.lat) * y) / (x * x + y * y);
+    return { lon: a.lon + t * x, lat: a.lat + t * y };
+  };
+  const gap = (p: { lon: number; lat: number }, q: { lon: number; lat: number }): number => Math.hypot(p.lon - q.lon, p.lat - q.lat);
+
+  it('外から隣の中へ引くと、毎回、引いた先に近い辺の上まで滑る', () => {
+    const stopped = cases.filter(({ u, v, w, z }) => {
+      const target = coord(1.6 + w * 2, 9.5 + z * 1.5);
+      const r = constrainSlide({ start: coord(-1 - u, 9 + v * 2.5), target, edges, candidates: [{ featureId: 'T', polygon: [V] }] });
+      expect(isPointStrictlyInside(r.position, [V])).toBe(false);
+      return gap(r.position, along(target)) > 3e-7;
+    });
+    expect(stopped).toEqual([]);
+  });
+
+  it('穴や飛び地の頂点を親の外へ引いても、毎回、親の辺の上まで滑る', () => {
+    const containment: ParentContainment = { featureId: 'T', polygon: [V], edges };
+    const stopped = cases.filter(({ u, v, w, z }) => {
+      const target = coord(-1 - w, 9.5 + z * 1.5);
+      const r = constrainSlide({ start: coord(2.5 + u, 9.5 + v), target, edges: [], candidates: [], containment });
+      expect(pointInPolygon(r.position, [V])).not.toBe(POINT_LOCATION.Outside);
+      return gap(r.position, along(target)) > 3e-7;
+    });
+    expect(stopped).toEqual([]);
   });
 });
