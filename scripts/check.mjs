@@ -61,9 +61,10 @@ function gitLines(command) {
  * （`586763e23` は指数の形に読める）、テストを 1 本も走らせずに緑で終わる。
  */
 function fullCommitId(ref) {
-  const [id] = gitLines(`git rev-parse --verify "${ref}^{commit}"`);
-  if (id === undefined) throw new Error(`コミットが見つからない: ${ref}`);
-  return id;
+  // 枝の名前には、シェルが特別に読む字も使える。シェルを通さずに渡す。
+  const result = spawnSync('git', ['rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`], { encoding: 'utf8' });
+  if (result.status !== 0) throw new Error(`コミットが見つからない: ${ref}\n${result.stderr}`);
+  return result.stdout.trim();
 }
 
 const base = baseArg === undefined ? undefined : fullCommitId(baseArg.slice('--base='.length));
