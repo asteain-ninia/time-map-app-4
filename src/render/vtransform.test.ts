@@ -3,17 +3,13 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { wrapLonDeg } from '../domain/geo/longitude';
-
 import type { Camera, Viewport, ZoomRange } from './camera';
 import { clampZoom, DEFAULT_ZOOM_RANGE } from './camera';
 import {
   fitWorldZoom,
   initialCamera,
-  representativeCenterLon,
   screenToWorld,
   worldToScreen,
-  wrapTurnsForViewport,
   wrapTurnsForLonSpan,
   zoomAtCursor,
   zoomStepAtCursor,
@@ -352,66 +348,6 @@ describe('zoomStepAtCursor', () => {
   });
 });
 
-describe('wrapTurnsForViewport (FR-07 seam tiling)', () => {
-  it('returns a single offset [0] when the viewport stays within one world turn', () => {
-    // zoom 2, width 800 → 400° wide... that DOES exceed 360. Use a tighter zoom.
-    const cam: Camera = { centerLon: 0, centerLat: 0, zoom: 10 };
-    // 800/10 = 80° wide, centered at 0 → covers [-40, 40], one turn.
-    expect(wrapTurnsForViewport(cam, VP)).toEqual([0]);
-  });
-
-  it('includes the +1 turn when the viewport crosses the +180 seam', () => {
-    const cam: Camera = { centerLon: 170, centerLat: 0, zoom: 10 };
-    // covers [130, 210] → crosses +180, needs turns 0 and +1.
-    expect(wrapTurnsForViewport(cam, VP)).toContain(0);
-    expect(wrapTurnsForViewport(cam, VP)).toContain(1);
-  });
-
-  it('enumerates several turns when zoomed out past one world width', () => {
-    const cam: Camera = { centerLon: 0, centerLat: 0, zoom: 0.5 };
-    // 800/0.5 = 1600° wide → > 4 turns; expect a contiguous integer range.
-    const turns = wrapTurnsForViewport(cam, VP);
-    expect(turns.length).toBeGreaterThanOrEqual(4);
-    for (let i = 1; i < turns.length; i += 1) {
-      expect(turns[i]! - turns[i - 1]!).toBe(1);
-    }
-  });
-
-  it('returns [0] for a degenerate viewport / zoom', () => {
-    expect(wrapTurnsForViewport(CAM, { ...VP, widthCss: 0 })).toEqual([0]);
-    expect(wrapTurnsForViewport({ ...CAM, zoom: 0 }, VP)).toEqual([0]);
-  });
-
-  it('returns [0] (does not hang) for a non-finite centerLon', () => {
-    // Regression: a non-finite center makes leftLon/rightLon — and hence
-    // minTurn/maxTurn — non-finite, and the `t += 1` loop would never advance past
-    // an infinite maxTurn, hanging the frame. The guard must short-circuit to [0].
-    // The 1s vitest timeout fails (rather than hangs the suite) if the guard regresses.
-    for (const bad of [Infinity, -Infinity, NaN]) {
-      expect(wrapTurnsForViewport({ ...CAM, centerLon: bad }, VP)).toEqual([0]);
-    }
-  }, 1000);
-
-  it('returns [0] (does not hang) for a finite but out-of-safe-integer-magnitude centerLon (REGRESSION)', () => {
-    // Bughunt: centerLon is a continuous, unbounded, never-clamped scalar. At ~1e20
-    // leftLon/rightLon stay FINITE (so the finiteness guard passes) but minTurn/maxTurn
-    // exceed Number.MAX_SAFE_INTEGER, where `t += 1` is a no-op → the t-loop never
-    // terminates and the frame hangs. The magnitude guard must short-circuit to [0].
-    // The 1s timeout fails (rather than hanging the suite) if the guard regresses.
-    const cam: Camera = { centerLon: 1e20, centerLat: 0, zoom: 10 };
-    expect(wrapTurnsForViewport(cam, VP)).toEqual([0]);
-  }, 1000);
-
-  it('returns [0] for a tiny zoom over a wide span (no unbounded array alloc) (REGRESSION)', () => {
-    // Bughunt: a tiny-but-positive zoom yields a huge-but-finite covered span, so
-    // (maxTurn − minTurn) is finite but enormous and the loop would allocate a giant
-    // array each frame (renderer AND hit-test). The replica cap must bail to [0].
-    const cam: Camera = { centerLon: 0, centerLat: 0, zoom: 1e-12 };
-    const turns = wrapTurnsForViewport(cam, VP);
-    expect(turns).toEqual([0]);
-  }, 1000);
-});
-
 describe('wrapTurnsForLonSpan (HB-14 — per-primitive turns for continuous longitude)', () => {
   const VP800: Viewport = { widthCss: 800, heightCss: 600, devicePixelRatio: 1 };
 
@@ -426,6 +362,15 @@ describe('wrapTurnsForLonSpan (HB-14 — per-primitive turns for continuous long
   it('agrees with the identity turn for in-view base-range content', () => {
     const cam: Camera = { centerLon: 0, centerLat: 0, zoom: 10 };
     expect(wrapTurnsForLonSpan(0, 0, cam, VP800)).toContain(0);
+  });
+
+  it('gives one turn for the base world inside a single turn, and adds +1 across the +180 seam', () => {
+    expect(wrapTurnsForLonSpan(-180, 180, { centerLon: 0, centerLat: 0, zoom: 10 }, VP800)).toHaveLength(1);
+    // covers [130, 210] → crosses +180, needs turns 0 and +1.
+    const turns = wrapTurnsForLonSpan(-180, 180, { centerLon: 170, centerLat: 0, zoom: 10 }, VP800);
+    expect(turns).toHaveLength(2);
+    expect(turns).toContain(0);
+    expect(turns).toContain(1);
   });
 
   it('covers a seam-crossing continuous span [179,181] viewed near +180', () => {
@@ -452,8 +397,8 @@ describe('wrapTurnsForLonSpan (HB-14 — per-primitive turns for continuous long
   });
 
   it('returns [0] (does not hang) for a non-finite centerLon', () => {
-    // Regression: same hang vector as wrapTurnsForViewport — a non-finite center
-    // yields non-finite turn bounds and the enumeration loop would never terminate.
+    // Regression: a non-finite center yields non-finite turn bounds and the enumeration
+    // loop would never terminate. The 1s timeout fails (rather than hangs the suite).
     for (const bad of [Infinity, -Infinity, NaN]) {
       const cam: Camera = { centerLon: bad, centerLat: 0, zoom: 10 };
       expect(wrapTurnsForLonSpan(0, 0, cam, VP800)).toEqual([0]);
@@ -461,7 +406,7 @@ describe('wrapTurnsForLonSpan (HB-14 — per-primitive turns for continuous long
   }, 1000);
 
   it('returns [0] (does not hang) for a finite but out-of-safe-integer-magnitude centerLon (REGRESSION)', () => {
-    // Same hang vector as wrapTurnsForViewport: a finite ~1e20 centerLon makes the
+    // Bughunt: a finite ~1e20 centerLon makes the
     // turn bounds exceed safe-integer precision, where `t += 1` never advances. The
     // magnitude guard must bail to [0].
     const cam: Camera = { centerLon: 1e20, centerLat: 0, zoom: 10 };
@@ -474,15 +419,4 @@ describe('wrapTurnsForLonSpan (HB-14 — per-primitive turns for continuous long
     const cam: Camera = { centerLon: 0, centerLat: 0, zoom: 1e-12 };
     expect(wrapTurnsForLonSpan(0, 0, cam, VP800)).toEqual([0]);
   }, 1000);
-});
-
-describe('representativeCenterLon (FR-12, delegates to U05)', () => {
-  it('folds a continuous center into [-180, 180) via wrapLonDeg', () => {
-    expect(representativeCenterLon({ centerLon: 540, centerLat: 0, zoom: 1 })).toBe(
-      wrapLonDeg(540),
-    );
-    expect(representativeCenterLon({ centerLon: -190, centerLat: 0, zoom: 1 })).toBe(
-      wrapLonDeg(-190),
-    );
-  });
 });

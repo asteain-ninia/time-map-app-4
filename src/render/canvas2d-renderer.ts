@@ -61,7 +61,6 @@ import {
   screenToWorld,
   worldToScreen,
   wrapTurnsForLonSpan,
-  zoomStepAtCursor,
 } from './vtransform';
 
 /**
@@ -235,10 +234,6 @@ export class Canvas2DMapRenderer implements MapRenderer {
 
   hitTest(screen: ScreenPoint): HitTestResult {
     return { world: this.screenToWorld(screen) };
-  }
-
-  cameraForWheelZoom(cursor: ScreenPoint, factor: number): Camera {
-    return zoomStepAtCursor(this.camera, this.viewport, cursor, factor, this.effectiveZoomRange());
   }
 
   /**

@@ -95,10 +95,6 @@ export class VertexCandidateStore {
   private hover: WorldCoordinate | null = null;
   private readonly hoverListeners = new Set<(hover: WorldCoordinate | null) => void>();
 
-  getHover(): WorldCoordinate | null {
-    return this.hover;
-  }
-
   setHover(hover: WorldCoordinate | null): void {
     if (this.hover === hover) return;
     this.hover = hover;

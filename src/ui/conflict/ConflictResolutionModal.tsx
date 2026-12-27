@@ -96,13 +96,11 @@ export interface ConflictResolutionModalProps<S> {
   readonly colorFor?:
     | ((conflict: Conflict, featureId: FeatureId, trialState: S) => string | undefined)
     | undefined;
-  /** Preview canvas size (CSS px). Defaults to a compact minimap. */
-  readonly previewWidthPx?: number | undefined;
-  readonly previewHeightPx?: number | undefined;
   readonly devicePixelRatio?: number | undefined;
 }
 
-const DEFAULT_PREVIEW_PX = 220;
+/** 下見の幅と高さ（CSS px）。 */
+const PREVIEW_PX = 220;
 
 export function ConflictResolutionModal<S>(
   props: ConflictResolutionModalProps<S>,
@@ -117,8 +115,6 @@ export function ConflictResolutionModal<S>(
     onCommitted,
     colorFor,
   } = props;
-  const previewW = props.previewWidthPx ?? DEFAULT_PREVIEW_PX;
-  const previewH = props.previewHeightPx ?? DEFAULT_PREVIEW_PX;
 
   const resolution = useConflictResolution<S>({
     pending,
@@ -364,8 +360,8 @@ export function ConflictResolutionModal<S>(
                   shapes={shapesFor(focusedConflict, trialState)}
                   priorityFeatureId={drafts.get(focusedConflict.id)}
                   tags={previewTagsFor(focusedConflict, colorFor, trialState)}
-                  widthPx={previewW}
-                  heightPx={previewH}
+                  widthPx={PREVIEW_PX}
+                  heightPx={PREVIEW_PX}
                   devicePixelRatio={props.devicePixelRatio}
                 />
                 {/* 凡例に色見本を付ける（増分 8E / N-17）。色はミニマップが塗るのと同じ

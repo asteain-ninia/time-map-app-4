@@ -126,7 +126,7 @@ describe('作業メモのセクションは保存の責任を持たない（N-46
     // 「押さないと保存されない」場所が画面に 2 つある状態へ戻っていないこと。
     expect(screen.queryByTestId('detail-doc-save')).toBeNull();
     expect(
-      screen.queryByRole('button', { name: PROPERTY_STRINGS.saveButton }),
+      screen.queryByRole('button', { name: '保存' }),
     ).toBeNull();
     // 代わりに、どこで確定するのかを書いておく（黙って消さない）。
     expect(screen.getByTestId('detail-doc-save-hint')).toHaveTextContent(

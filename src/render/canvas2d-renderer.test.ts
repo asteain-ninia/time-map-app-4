@@ -9,6 +9,7 @@ import { Canvas2DMapRenderer } from './canvas2d-renderer';
 import { FakeCanvasSurface } from './fake-canvas';
 import { MAX_LABEL_WIDTH_PX } from './label-extent';
 import type { RenderBatch } from './map-renderer';
+import { zoomStepAtCursor } from './vtransform';
 
 const VP: Viewport = { widthCss: 800, heightCss: 600, devicePixelRatio: 1 };
 
@@ -550,6 +551,10 @@ describe('empty batch (教訓 5.18)', () => {
   });
 });
 
+/** 地図の入力処理と同じ式で、ホイール 1 回ぶん拡大・縮小したカメラを作る。 */
+const wheelZoom = (r: Canvas2DMapRenderer, cursor: { x: number; y: number }, factor: number): Camera =>
+  zoomStepAtCursor(r.getCamera(), r.getViewport(), cursor, factor, r.effectiveZoomRange());
+
 describe('wheel zoom range honors the fit-all floor (Codex medium #6)', () => {
   it('a first zoom-OUT from a sub-1 fit zoom does NOT clamp UP (no inversion)', () => {
     // Small/short viewport: fitWorldZoom = min(300/360, 100/180) = 100/180 ≈ 0.556,
@@ -562,7 +567,7 @@ describe('wheel zoom range honors the fit-all floor (Codex medium #6)', () => {
     const r = new Canvas2DMapRenderer(surface, { viewport: small });
     const before = r.getCamera().zoom;
     expect(before).toBeLessThan(1); // fit zoom is sub-1 for this viewport
-    const next = r.cameraForWheelZoom({ x: 150, y: 50 }, 1 / 1.1); // zoom out
+    const next = wheelZoom(r, { x: 150, y: 50 }, 1 / 1.1); // zoom out
     expect(next.zoom).toBeLessThanOrEqual(before); // never inverts to a zoom-IN
     expect(next.zoom).toBeLessThan(1);
   });
@@ -572,7 +577,7 @@ describe('wheel zoom range honors the fit-all floor (Codex medium #6)', () => {
     const surface = new FakeCanvasSurface();
     const r = new Canvas2DMapRenderer(surface, { viewport: small });
     const before = r.getCamera().zoom;
-    const next = r.cameraForWheelZoom({ x: 150, y: 50 }, 1.1); // zoom in
+    const next = wheelZoom(r, { x: 150, y: 50 }, 1.1); // zoom in
     expect(next.zoom).toBeGreaterThan(before);
   });
 
@@ -580,7 +585,7 @@ describe('wheel zoom range honors the fit-all floor (Codex medium #6)', () => {
     // A large viewport's fit zoom exceeds the configured min, so the floor is the
     // configured min (1): zooming out far enough pins at 1, never below.
     const { r } = makeRenderer({ centerLon: 0, centerLat: 0, zoom: 1.05 });
-    const next = r.cameraForWheelZoom({ x: 400, y: 300 }, 1 / 2);
+    const next = wheelZoom(r, { x: 400, y: 300 }, 1 / 2);
     expect(next.zoom).toBe(1);
   });
 });
@@ -681,7 +686,7 @@ describe('setViewport re-clamps the LIVE camera into the new fit floor (第7波 
     const afterResize = r.getCamera().zoom;
     // The very next wheel zoom-OUT must not clamp UP: with the camera already re-clamped
     // to the floor, one notch out stays at the floor and never increases (no inversion).
-    const next = r.cameraForWheelZoom({ x: 900, y: 450 }, 1 / 1.1);
+    const next = wheelZoom(r, { x: 900, y: 450 }, 1 / 1.1);
     expect(next.zoom).toBeLessThanOrEqual(afterResize);
   });
 

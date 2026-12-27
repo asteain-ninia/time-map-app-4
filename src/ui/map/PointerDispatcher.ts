@@ -92,9 +92,9 @@ const WHEEL_LINE_PX = 16;
 const WHEEL_PAGE_PX = 800;
 
 /**
- * ホイールズームの感度。`wheelFactor` の 1 ノッチに対応する、正規化後の `deltaY` の CSS px 量を
+ * ホイールズームの感度。`WHEEL_ZOOM_FACTOR` の 1 ノッチに対応する、正規化後の `deltaY` の CSS px 量を
  * 表す。一般的なノッチ付きマウスホイールは 1 ノッチあたり約 100px を送出する。
- * そのため `factor = wheelFactor ** (-normalizedPx / WHEEL_NOTCH_PX)` により、
+ * そのため `factor = WHEEL_ZOOM_FACTOR ** (-normalizedPx / WHEEL_NOTCH_PX)` により、
  * 100px のイベントでは従来の 1 イベント 1 ノッチの操作感を保ちつつ、トラックパッドでも滑らかに拡
  * 縮できる。
  */
@@ -103,7 +103,7 @@ const WHEEL_NOTCH_PX = 100;
 /**
  * 1 回のホイールイベントにおけるズーム変化量の飽和上限（ノッチ数）。
  * 異常なデバイスやドライバーから極端に大きな `deltaY` が届くと、ページや行の正規化（×800 / ×16）を
- * 掛けた `normalizedPx` が大きくなり、`wheelFactor ** (-normalizedPx / WHEEL_NOTCH_PX)` が
+ * 掛けた `normalizedPx` が大きくなり、`WHEEL_ZOOM_FACTOR ** (-normalizedPx / WHEEL_NOTCH_PX)` が
  * ±Infinity へのオーバーフローまたは 0 へのアンダーフローを起こす。
  * `factor` が有限でなくなると `camera.zoom * factor` も非有限になり、クランプ処理で意図した境界を
  * 推測せざるを得なくなる。そこで 1 イベントあたりの指数部の大きさに上限を設け、
@@ -145,8 +145,6 @@ export interface PointerDispatcherOptions {
    * `undefined` を返した場合は静的な範囲を使い、それも無ければ U17 の FR-10 の既定値を使う。
    */
   readonly getZoomRange?: () => ZoomRange | undefined;
-  /** ホイール 1 ノッチあたりのズーム倍率。既定値は 1.1（上スクロールで拡大）。 */
-  readonly wheelZoomFactor?: number;
   /**
    * ホイールの 1 ノッチが届いたことを、倍率を書き込む前に通知するコールバック（増分 8E の手直し /
    * G-21）。上下限に達している状態でさらに回されたことを、呼び出し側が理由付きで通知するために
@@ -210,13 +208,11 @@ export const WHEEL_ZOOM_FACTOR = 1.1;
 
 export class PointerDispatcher {
   private readonly opts: PointerDispatcherOptions;
-  private readonly wheelFactor: number;
   /** 同時押下が衝突しないよう、pointerId をキーに管理する追跡中のポインター。 */
   private readonly active = new Map<number, ActivePointer>();
 
   constructor(opts: PointerDispatcherOptions) {
     this.opts = opts;
-    this.wheelFactor = opts.wheelZoomFactor ?? WHEEL_ZOOM_FACTOR;
   }
 
   /** いずれかのポインターが現在パン操作を実行中かどうか（テストおよび計測用）。 */
@@ -615,7 +611,7 @@ export class PointerDispatcher {
       w.deltaMode === 1 ? WHEEL_LINE_PX : w.deltaMode === 2 ? WHEEL_PAGE_PX : 1;
     const normalizedPx = w.deltaY * pxPerUnit;
     // `deltaY < 0`（上スクロール）は拡大（倍率 > 1）、`deltaY > 0` は縮小（倍率 < 1）となる。
-    // `wheelFactor ** (-notches)` により、約 100px の移動量で従来の 1 ステップ相当になり、
+    // `WHEEL_ZOOM_FACTOR ** (-notches)` により、約 100px の移動量で従来の 1 ステップ相当になり、
     // より小さい移動量では比例して小さく変化する。1 イベントあたりの移動量（`notches`）は、
     // まず ±`WHEEL_MAX_NOTCHES` の範囲に丸め込む。特にページ単位（×800）や行単位（×16）の換算後に
     // 極端な `deltaY` が入っても、倍率が ±`Infinity` へあふれないようにするためである。
@@ -623,7 +619,7 @@ export class PointerDispatcher {
     // 符号は保持されるため、拡大・縮小の向きは常に守られる。
     const notches = -normalizedPx / WHEEL_NOTCH_PX;
     const saturated = Math.max(-WHEEL_MAX_NOTCHES, Math.min(WHEEL_MAX_NOTCHES, notches));
-    const factor = Math.pow(this.wheelFactor, saturated);
+    const factor = Math.pow(WHEEL_ZOOM_FACTOR, saturated);
 
     const { camera, viewport } = this.opts.camera.read();
     const cursor: ScreenPoint = { x: w.x, y: w.y };
