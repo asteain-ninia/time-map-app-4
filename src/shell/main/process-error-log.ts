@@ -1,9 +1,11 @@
 // メインプロセスで受け止められなかったエラーと、画面側のプロセスの停止を、診断ログの記録に変える
 // （FR-117）。画面側のエラーは `src/ui/discovery/global-handlers.ts` が記録する。
 //
-// 記録だけを行い、アプリの動きは変えない。`uncaughtException` を購読すると Electron が標準で
-// 出す知らせが無くなるため、動きを変えない `uncaughtExceptionMonitor` を使う。`unhandledRejection` は、
+// 記録は `uncaughtExceptionMonitor` で行い、アプリの動きを変えない。`unhandledRejection` は、
 // 購読しなくてもアプリは止まらず、標準エラー出力に警告が出るだけなので、購読して記録に替える。
+//
+// 受け止められなかった例外の知らせは、Electron の標準では英語の題名と呼び出し履歴を出す。`uncaughtException` を
+// 購読すると標準の知らせは出なくなり、アプリはそのまま動き続けるので、同じ知らせを日本語で出す（B916）。
 
 import type { DiagnosticLogRecord } from '../ipc/contract';
 import { errorText } from '../io/write-failure';
@@ -31,6 +33,14 @@ export function installProcessErrorLog(
   source.on('unhandledRejection', (error) => {
     write(errorRecord(SHELL_MAIN_STRINGS.logMainRejection, error, now()));
   });
+}
+
+/** 受け止められなかった例外を、日本語の題名と本文で `show` に知らせる。元の文は診断ログにだけ残る。 */
+export function installUncaughtExceptionNotice(
+  source: { on(event: 'uncaughtException', listener: () => void): unknown },
+  show: (title: string, message: string) => void,
+): void {
+  source.on('uncaughtException', () => show(SHELL_MAIN_STRINGS.uncaughtTitle, SHELL_MAIN_STRINGS.uncaughtMessage));
 }
 
 /** 画面側のプロセスが止まったときの記録。正常な終了では undefined を返す。 */

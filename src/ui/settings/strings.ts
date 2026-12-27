@@ -143,8 +143,7 @@ export const BACKUP_SETTINGS_STRINGS = {
   shrinkConfirmYes: 'この数に変更する',
   shrinkConfirmNo: 'キャンセル（数を戻す）',
   /** 設定を書けなかった（増分 8D の手直し。入力は残す）。 */
-  writeFailed: (detail: string): string =>
-    `設定をファイルに書き込めませんでした${detail.length > 0 ? `（${detail}）` : ''}。値は変更していません。`,
+  writeFailed: '設定をファイルに書き込めませんでした。値は変更していません。',
   /** 自動保存がいつ動くか（静かに待機していることを先に言う。状態行の断り書きと同じ趣旨）。 */
   autoSaveNote:
     '自動保存は、保存先が決まっていて一度上書きを確認したファイルにのみ、変更があるときに実行されます。',

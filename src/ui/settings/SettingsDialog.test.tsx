@@ -1043,7 +1043,7 @@ describe('保存とバックアップ（増分 8D）', () => {
     expect(screen.getByTestId('settings-backup-generations')).toHaveValue(20);
   });
 
-  it('書き込みの口が例外でも、理由を出して入力を残す', async () => {
+  it('書き込みの口が例外でも、書けなかったことを言って入力を残す（例外の英語の文は出さない。B916）', async () => {
     const port = fakePort({
       writeAppPrefs: vi.fn(async () => {
         throw new Error('IPC');
@@ -1052,7 +1052,7 @@ describe('保存とバックアップ（増分 8D）', () => {
     await openBackupTab(port);
     fireEvent.change(screen.getByTestId('settings-backup-interval'), { target: { value: '30' } });
     fireEvent.click(screen.getByTestId('settings-backup-apply'));
-    expect(await screen.findByTestId('settings-backup-write-error')).toHaveTextContent('IPC');
+    expect(await screen.findByTestId('settings-backup-write-error')).toHaveTextContent(/^設定をファイルに書き込めませんでした。値は変更していません。$/);
     expect(screen.getByTestId('settings-backup-interval')).toHaveValue(30);
   });
 
