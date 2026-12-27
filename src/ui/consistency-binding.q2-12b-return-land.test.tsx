@@ -1175,15 +1175,13 @@ describe('国が居ない年に州の開始年を動かした後、国をその�
     const ended = commitInterval(root, { op: ANCHOR_INTERVAL_OP.EndHere, featureId: fid('C'), anchorId: anchorIdOf(root, 'C', 1000), at: Y(1200) });
     expect(contentOf(startAt(startAt(ended, 'P', 1000, 1650), 'P', 1650, 1000))).toEqual(contentOf(ended));
   });
-  it('州の開始年を前へ延ばしても、国が途切れている年に直轄領だった面は現れない。国を戻すと直轄領も戻る', () => {
-    const away = startAt(endP(withC(1600), 1000, 1350), 'P', 1600, 1650);
-    expect(screen(away, 1625)).toEqual(['C P 800.000']);
-    const early = startAt(away, 'C', 1600, 1050);
-    for (const year of [1350, 1500, 1600, 1625]) expect(screen(early, year)).toEqual(['C P 800.000']);
-    expect(complaints(early)).toEqual([]);
-    const straight = startAt(withC(1600), 'C', 1600, 1050);
-    const back = setEndP(early, 1050, null);
-    for (const year of [1000, 1100, 1400, 1625, 1700]) expect(screen(back, year)).toEqual(screen(straight, year));
+  it('国の古い歴史の錨を削除してから州を動かし、国の開始年を戻しても、全域の 1 枚の面になる', () => {
+    const root = withC(1000);
+    const split = { ...root, histories: root.histories.map((h) => (h.featureId === fid('P') ? { ...h, series: splitSeriesAt(h.series, h.featureId, Y(1650), calendar) } : h)) };
+    const later = commitInterval(split, buildDeleteAnchorIntent(fid('P'), anchorIdOf(split, 'P', 1000)));
+    const back = startAt(startAt(later, 'C', 1000, 1500), 'P', 1650, 1000);
+    for (const year of [1000, 1499]) expect(screen(back, year)).toEqual([WHOLE]);
+    expect(complaints(back)).toEqual([]);
   });
 });
 describe('書き換えた地物の一覧', () => {

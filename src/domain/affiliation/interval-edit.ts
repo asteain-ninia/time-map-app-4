@@ -94,7 +94,7 @@ import {
   subtractIntervals,
   type TimeInterval,
 } from './series-intervals';
-import { dropNewlyReleasedDirectDomains, dropVacatedDirectDomains, keepReleasedDirectDomains, settleVacatedAggregates, withAncestors } from './vacated-aggregates';
+import { dropVacatedDirectDomains, keepReleasedDirectDomains, settleVacatedAggregates, withAncestors } from './vacated-aggregates';
 import { directDomainParentsIn, syncDirectDomainLooks } from '../promotion/direct-domain-follow';
 import { carveLandFromParents, returnLandToParents } from '../promotion/return-land';
 
@@ -1074,10 +1074,8 @@ export function editFeatureInterval(
   const carved = carveLandFromParents(histories, returned, calendar, options.avoidIds);
   const leafParents = settleLeafParentsAfterIntervalEdit(histories, carved, calendar, options.avoidIds);
   if (!leafParents.ok) return leafParents;
-  // 作り替えで途切れの手前の記録が集約地物になると、途切れた年に残る直轄領の記録が解散の年の面と読まれるので、切る。
-  const unreleased = dropNewlyReleasedDirectDomains(histories, leafParents.histories, featureId, calendar);
   const finalHistories = dropVacatedDirectDomains(
-    histories, absorbRepeatedAnchorsAfterEdit(histories, unreleased, calendar), calendar,
+    histories, absorbRepeatedAnchorsAfterEdit(histories, leafParents.histories, calendar), calendar,
   );
   // **末端地物にした区間は、処理後の記録で末端地物のままの分だけを言う**（B428）。広げた期間に下位領域が
   // 1 つも存在しなくても、空の記録（下位領域の居ない集約地物の記録）が上位領域を指していると、作り替え
@@ -1103,7 +1101,7 @@ export function editFeatureInterval(
     // **すぐ前と中身が同じになった歴史の錨を消す**（仮決定 64。`absorb-repeated-anchors.ts`）。土地を返す・作り替える段が
     // 割った片も、編集の前からあった歴史の錨も、最後の記録と編集の前の記録を比べてここでまとめて見る。
     histories: finalHistories,
-    landRewritten: [...new Set([...continuedDirectDomains, ...changedHistoryIds(settled, unreleased)])],
+    landRewritten: [...new Set([...continuedDirectDomains, ...changedHistoryIds(settled, leafParents.histories)])],
     promoted: stillPresentChildren(histories, finalHistories, featureId, first.value.lost, first.value.promoted, calendar),
     lost: first.value.lost,
     // 一緒に終わるのは、編集した地物のほかの集約地物だけ。
