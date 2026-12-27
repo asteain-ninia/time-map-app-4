@@ -69,32 +69,32 @@ export function dissolvedStayIn(index: ExistenceIndex, id: FeatureId, at: TimePo
 }
 
 /**
- * 地物 `id` の角 `corners` を `at` に動かす・消すとき、`id` が直轄領でなくても、直した中身を止める年。
+ * 地物 `ids` の角 `corners` を `at` に動かす・消すとき、`ids` が直轄領でなくても、直した中身を止める年。
  *
- * `at` に上位領域が解散している直轄領が後の年にまた存在し、その年の記録が `corners` のどれかを引いていて、`id` がその年まで
- * 続かないとき。分割でできた片が当てはまる（元の直轄領が分割の前の形で戻る年に終わる）。止めないと、`id` の居ない年の直轄領の
- * 角だけが動く。`id` がその年より先へも続くなら止めない: `id` の角は動いたままなので、直轄領だけを元へ戻すと、間に隙間か
+ * `at` に上位領域が解散している直轄領が後の年にまた存在し、その年の記録が `corners` のどれかを引いていて、`ids` のどれも
+ * その年より先へ続かないとき。分割でできた片が当てはまる（元の直轄領が分割の前の形で戻る年に終わる）。止めないと、`ids` の居ない年の
+ * 直轄領の角だけが動く。1 つでもその年より先へ続くなら止めない: その角は動いたままなので、直轄領だけを元へ戻すと、間に隙間か
  * 重なりができる。
  */
 export function cornerStayAt(
   { histories, snapMarks }: Pick<DomainProject, 'histories' | 'snapMarks'>,
-  id: FeatureId,
+  ids: readonly FeatureId[],
   at: TimePoint,
   corners: ReadonlySet<VertexId>,
   calendar: Calendar,
 ): { readonly stopsAt: TimePoint } | undefined {
   if (corners.size === 0) return undefined;
   const index = existenceIndexOf(histories, calendar);
-  const ends = existenceIntervals(index, id).find((iv) => insideAny(at, [iv], calendar))?.end ?? null;
-  if (ends === null) return undefined;
+  const ends = ids.map((id) => existenceIntervals(index, id).find((iv) => insideAny(at, [iv], calendar))?.end ?? null);
+  if (ends.includes(null)) return undefined;
   let stopsAt: TimePoint | undefined;
   for (const [domainId, spans] of index.spansOf) {
     const owners = new Set(spans.flatMap((s) => (s.directDomainOf === undefined ? [] : [s.directDomainOf])));
-    if (domainId === id || ![...owners].some((ownerId) => insideAny(at, dissolvedIntervalsOf(index, ownerId), calendar))) continue;
+    if (ids.includes(domainId) || ![...owners].some((ownerId) => insideAny(at, dissolvedIntervalsOf(index, ownerId), calendar))) continue;
     const { attached, released } = directDomainReading(index, domainId);
     const back = [...attached, ...released].map((iv) => iv.start).filter((start) => compare(start, at, calendar) > 0)
       .reduce<TimePoint | undefined>((a, b) => (a !== undefined && compare(a, b, calendar) <= 0 ? a : b), undefined);
-    if (back === undefined || compare(ends, back, calendar) > 0) continue;
+    if (back === undefined || ends.some((end) => end !== null && compare(end, back, calendar) > 0)) continue;
     if (stopsAt !== undefined && compare(stopsAt, back, calendar) <= 0) continue;
     // 吸着した角は、戻る年に元の頂点へ戻る。
     const cited = new Set([...corners, ...(snapMarks ?? []).flatMap((m) =>
@@ -168,18 +168,11 @@ export function editDissolvedAt(
   const released: DomainProject = { ...root, histories: releaseDissolvedAt(root.histories, [id], at, calendar) };
   const edited = commit(released);
   if (edited === released) return root;
-  return stay.stopsAt === null ? edited : keptFrom({ ...root, histories: released.histories }, edited, stay.stopsAt, calendar);
-}
-
-/**
- * 確定 `after` の、`from` の年から先の全部の記録を、確定の前 `before` のとおりに戻す。確定が足した書き置きも、その年に戻す。
- * 重なりの解決の後にも、もう一度当てる: 削った面の角が前からある吸着の書き置きをたどり、`from` から先の記録へ届くことがある。
- */
-export function keptFrom(before: DomainProject, after: DomainProject, from: TimePoint, calendar: Calendar): DomainProject {
-  const histories = keepFrom(before.histories, after.histories, from, calendar);
-  return after.snapMarks === undefined || after.snapMarks === before.snapMarks
-    ? { ...after, histories }
-    : { ...after, histories, snapMarks: withUndoneMarks(before.snapMarks ?? [], after.snapMarks, from, calendar) };
+  if (stay.stopsAt === null) return edited;
+  const histories = keepFrom(released.histories, edited.histories, stay.stopsAt, calendar);
+  return edited.snapMarks === undefined || edited.snapMarks === root.snapMarks
+    ? { ...edited, histories }
+    : { ...edited, histories, snapMarks: withUndoneMarks(root.snapMarks ?? [], edited.snapMarks, stay.stopsAt, calendar) };
 }
 
 /**

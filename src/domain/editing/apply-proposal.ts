@@ -77,6 +77,7 @@ import {
   applySharePair,
 } from './vertex-remap-snap';
 import { cornerStayAt, dissolvedStayAt, editDissolvedAt, type DissolvedStay } from '../affiliation/dissolved-direct-domain';
+import { buildForest, descendantIds } from '../hierarchy/forest';
 import { settleParentsAfterVanish } from './parent-settle';
 import { withVertexRenameMarks, type VertexRename } from './rename-marks';
 import { carryVertexDeleteIntoLaterAnchors, deletedVertexCarries } from './vertex-delete-carry';
@@ -137,8 +138,8 @@ export function applyEditProposal(
 
 /**
  * 形の編集で、直した中身が止まる年。直した地物が解散の年の直轄領なら {@link dissolvedStayAt}、ほかの地物なら、
- * 動かした・消した角と、頂点を追加した辺の両端で {@link cornerStayAt}。確定・重なりの解決の削り・後の年への反映の知らせが、
- * この 1 本を使う。`root` は確定の前。
+ * 動かした・消した角と、頂点を追加した辺の両端で {@link cornerStayAt}。集約地物の移動では、動いた角を引く下位の末端地物で見る。
+ * 確定・重なりの解決の削り・後の年への反映の知らせが、この 1 本を使う。`root` は確定の前。
  */
 export function editStayOf(
   root: DomainProject,
@@ -149,19 +150,35 @@ export function editStayOf(
   const now = findHistoryIn(root.histories, featureId)?.history.series;
   const at = now === undefined ? undefined : resolveAt(now, anchorTime, calendar);
   if (stay !== undefined || at?.kind !== 'present') return stay;
-  const { features, vertices } = at.entry.anchor.snapshot;
-  const before = features.find((f) => f.id === featureId);
+  const before = at.entry.anchor.snapshot.features.find((f) => f.id === featureId);
   if (before === undefined || snapshot.feature === undefined) return undefined;
   const kept = new Set(referencedVertexIds(snapshot.feature));
   const placed = new Map(snapshot.vertices.map((v) => [v.id, v.coordinate] as const));
-  const corners = new Set(referencedVertexIds(before).filter((v) => {
+  const { sharePair, edgeInsert, movedVertexRenames } = snapshot;
+  /** `f` の角のうち、この編集が動かすもの。画面の移動は、動いた先を新しい番号で運ぶ（`movedVertexRenames`）。 */
+  const movedOf = (f: Feature, vertices: VertexStore): readonly VertexId[] => referencedVertexIds(f).filter((v) => {
     const from = getVertex(vertices, v)?.coordinate;
     const to = placed.get(v);
-    return !kept.has(v) || v === snapshot.sharePair?.dragged ||
+    return movedVertexRenames?.has(v) === true || v === sharePair?.dragged ||
       (from !== undefined && to !== undefined && !samePointAcrossSeam(from, to));
-  }));
-  if (snapshot.edgeInsert !== undefined) corners.add(snapshot.edgeInsert.startVertexId).add(snapshot.edgeInsert.endVertexId);
-  return cornerStayAt(root, featureId, anchorTime, corners, calendar);
+  });
+  if (before.kind !== FEATURE_KIND.Aggregate) {
+    const corners = new Set([
+      ...movedOf(before, at.entry.anchor.snapshot.vertices),
+      ...referencedVertexIds(before).filter((v) => !kept.has(v)),
+      ...(edgeInsert === undefined ? [] : [edgeInsert.startVertexId, edgeInsert.endVertexId]),
+    ]);
+    return cornerStayAt(root, [featureId], anchorTime, corners, calendar);
+  }
+  if (!isAggregateMove(snapshot)) return undefined;
+  const present = root.histories.flatMap(({ series }) => {
+    const r = resolveAt(series, anchorTime, calendar);
+    return r.kind === 'present' ? r.entry.anchor.snapshot.features.map((f) => [f, r.entry.anchor.snapshot.vertices] as const) : [];
+  });
+  const under = new Set(descendantIds(buildForest(present.map(([f]) => f)), featureId));
+  const moved = present.filter(([f]) => under.has(f.id)).map(([f, vertices]) => [f.id, movedOf(f, vertices)] as const)
+    .filter(([, corners]) => corners.length > 0);
+  return cornerStayAt(root, moved.map(([id]) => id), anchorTime, new Set(moved.flatMap(([, corners]) => corners)), calendar);
 }
 
 /**

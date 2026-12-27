@@ -140,3 +140,20 @@ it.each([1750, 1200])('1800 年に吸着した後、%i 年に分割し、角を�
   }
   expect(seen[0]).toEqual(seen[1]);
 });
+
+it('吸着した直轄領を 1750 年に分割し、片の角を動かしても、国が戻る 1900 年からの直轄領の角は変わらない', async () => {
+  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, world(true));
+  await app.click('mode-view');
+  act(() => { app.store.getState().setGlobalDepth(3); });
+  await app.flush();
+  const before = corners(root(app), 1900);
+  await snap(app);
+  await cut(app, 1750);
+  await open(app, 1750, 'tool-edit.vertex');
+  act(() => { app.store.getState().setActiveFeature(featuresAt(root(app), Y(1750)).find((f) => f.attributes.name === '片')!.id); });
+  await app.flush();
+  await app.drag([60, 30], [56, 20]);
+  expect(corners(root(app), 1750).find((x) => x.startsWith('片 '))).toContain('(56,20)');
+  expect(corners(root(app), 1900)).toEqual(before);
+  expect(checkConsistency(root(app), getCalendar('gregorian')).inconsistencies).toEqual([]);
+});

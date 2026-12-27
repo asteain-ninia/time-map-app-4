@@ -32,7 +32,7 @@ import {
 import { asVertexId, type FeatureId, type VertexId } from '../domain/ids';
 import { lazyMint } from '../domain/promotion/materialize-over-time';
 import type { VertexRemap } from '../domain/shared-vertex';
-import { dissolvedStayAt, keptFrom, type DissolvedStay } from '../domain/affiliation/dissolved-direct-domain';
+import { dissolvedStayAt, type DissolvedStay } from '../domain/affiliation/dissolved-direct-domain';
 import { settleVacatedAggregates } from '../domain/affiliation/vacated-aggregates';
 import type { AddSnapshot } from '../domain/add/index';
 import type { SplitEditProposal } from '../domain/knife/index';
@@ -292,8 +292,6 @@ export function bindPortsToProposal<Snapshot>(
   spatialCache?: TerminalShapeCache,
   detector: SpatialDetectorFor = detectAllOverlaps,
   stopOf?: StopOf,
-  /** この年から先の記録を、解決と後始末の後にも確定の前のとおりに戻す（{@link keptFrom}）。 */
-  keepsFrom?: TimePoint | null,
 ): ConsistencyPorts<DomainRoot, Snapshot> {
   const detectSpatial = detector(access, proposal, spatialCache);
   const trim = applyResolutionAt(access, proposal.anchorTime, stopOf);
@@ -336,11 +334,8 @@ export function bindPortsToProposal<Snapshot>(
       const connected = trial === undefined || trial === finalState
         ? settled
         : connectAfterResolution(baseline, trial, settled, proposal.anchorTime);
-      const kept = keepsFrom === undefined || keepsFrom === null || connected === trial
-        ? connected
-        : keptFrom(baseline, connected, keepsFrom, calendar);
-      const histories = settleVacatedAggregates(baseline.histories, kept.histories, calendar);
-      return histories === kept.histories ? kept : { ...kept, histories };
+      const histories = settleVacatedAggregates(baseline.histories, connected.histories, calendar);
+      return histories === connected.histories ? connected : { ...connected, histories };
     },
   };
 }
@@ -450,7 +445,6 @@ export function createAccumulatingApplyWithProgress<Snapshot>(
   detector: SpatialDetectorFor | undefined,
   stopOf: StopOf | undefined,
   format: (result: ProcessResult<DomainRoot>) => ProcessResult<DomainRoot>,
-  keepsFrom?: TimePoint | null,
 ): (resolutions: readonly Resolution[], request: ProgressRequest<DomainRoot>) => void {
   const accumulated = new Map<string, Resolution>();
   const examined = access.getRoot();
@@ -463,7 +457,7 @@ export function createAccumulatingApplyWithProgress<Snapshot>(
     for (const r of resolutions) proposed.set(r.conflictId, r);
     runStepped(access, (root) => applyResolutionSteps(
       root, proposal, [...proposed.values()],
-      bindPortsToProposal(access, ports, proposal, spatialCache, detector, stopOf, keepsFrom),
+      bindPortsToProposal(access, ports, proposal, spatialCache, detector, stopOf),
     ), {
       ...request,
       onFinished: (result) => {
@@ -556,22 +550,18 @@ function assembleLiveBinding<Snapshot>(
     : options.affiliationRefusal === true ? EDIT_OPERATION.Affiliation
     : undefined;
   const finish = (result: ProcessResult<DomainRoot>): ProcessResult<DomainRoot> => withRefusalMessage(result, refusal);
-  const staysOf = (proposal: EditProposal<Snapshot>): TimePoint | null =>
-    options.stopsWhereEditedStays?.(access.getRoot(), proposal)?.stopsAt ?? null;
-  const boundTo = (proposal: EditProposal<Snapshot>): ConsistencyPorts<DomainRoot, Snapshot> => {
-    const stopsAt = staysOf(proposal);
-    return bindPortsToProposal(access, portsFor(proposal), proposal, spatialCache, detector, stopWhereEditedStays(stopsAt), stopsAt);
-  };
+  const stopOf = (proposal: EditProposal<Snapshot>): StopOf | undefined =>
+    stopWhereEditedStays(options.stopsWhereEditedStays?.(access.getRoot(), proposal)?.stopsAt ?? null);
+  const boundTo = (proposal: EditProposal<Snapshot>): ConsistencyPorts<DomainRoot, Snapshot> =>
+    bindPortsToProposal(access, portsFor(proposal), proposal, spatialCache, detector, stopOf(proposal));
   return {
     ports,
     startProcessWithProgress: (proposal, request) =>
       runStepped(access, (root) => startProcessSteps(root, proposal, boundTo(proposal)), request, finish),
-    applyResolutionsWithProgressFor: (proposal) => {
-      const stopsAt = staysOf(proposal);
-      return createAccumulatingApplyWithProgress(
-        access, portsFor(proposal), proposal, spatialCache, detector, stopWhereEditedStays(stopsAt), forResolutionScreen, stopsAt,
-      );
-    },
+    applyResolutionsWithProgressFor: (proposal) =>
+      createAccumulatingApplyWithProgress(
+        access, portsFor(proposal), proposal, spatialCache, detector, stopOf(proposal), forResolutionScreen,
+      ),
     startProcess: (proposal) => finish(runGuarded(access.getRoot(), proposal, boundTo(proposal))),
   };
 }
