@@ -263,6 +263,7 @@ function mountMerge(
     <>
       <OptionBar store={optionBar} />
       <MergeToolController<DomainRoot>
+        neighbourBorders={() => () => true}
         store={store}
         describeAbsent={(_d, _t, id) => (id === asFeatureId('gone') ? { name: '消えた面' } : null)}
         startProcess={live.startProcess}
@@ -643,6 +644,7 @@ describe('MergeToolController bughunt-review: Ctrl+Z does NOT leak through the m
           optionBar={<OptionBar store={optionBar} />}
           overlay={
             <MergeToolController<DomainRoot>
+              neighbourBorders={() => () => true}
               store={store}
               optionBar={optionBar}
               startProcess={live.startProcess}

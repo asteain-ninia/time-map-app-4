@@ -105,8 +105,8 @@ export function RailTicks(props: RailTicksProps): JSX.Element {
           onPointerDown={onDragStart}
           onChange={(e) => onFraction(Number(e.target.value))}
           onKeyDown={(e) => {
-            // Alt+矢印は大域の割り当て（Alt+← 時間を戻す、Alt+↑/↓ 一覧の送り）
-            // なので、ここでは受けない。受けると年が動いたうえで大域も効く（B404）。
+            // Alt+← は大域の割り当て（時間を戻す）なので、Alt と押した矢印は
+            // ここでは受けない。受けると年が動いたうえで大域も効く（B404）。
             if (e.altKey) return;
             // 矢印は「単位 1 つ」。既定の 1 歩（割合 0.0001）は年に届かず、
             // value が現在時刻から作り直されて元に戻っていた。

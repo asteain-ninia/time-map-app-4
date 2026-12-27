@@ -75,7 +75,7 @@ import { ownRingsAround, ownRingsOf, priorRingsOf, ringsAt, ringsInOrder, type R
  */
 export type HistoriesHolder = Pick<
   DomainProject,
-  'histories' | 'snapMarks' | 'selectionRenames' | 'bundles' | 'retiredFeatureIds' | 'origins'
+  'histories' | 'snapMarks' | 'selectionRenames' | 'origins'
 >;
 
 /** プロジェクトのどこかにある地物・頂点・輪の id と、別のものに付けてはいけない id を全部（採番で避ける）。 */
@@ -118,10 +118,6 @@ export function collectRawIds(project: HistoriesHolder): Set<string> {
     ids.add(idToString(o.featureId));
     for (const s of o.sources) ids.add(idToString(s.id));
   }
-  // 作業リストは、削除した地物の番号も持ち続ける。同じ番号を別の地物に付けると、その地物が作業リストの一員として
-  // 出る（B640）。開いている記録は無くなった番号の覚えを持ち、開く途中の記録は作業リストそのものを持つ。
-  for (const id of project.retiredFeatureIds ?? []) ids.add(idToString(id));
-  for (const bundle of project.bundles ?? []) for (const m of bundle.members) ids.add(m.featureId);
   return ids;
 }
 

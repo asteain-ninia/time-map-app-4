@@ -547,7 +547,7 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
         const admitted =
           movingSet === undefined ||
           movingSet.companions.length === 0 ||
-          setDeltaAdmitsSnap(movingSet.primaryFrom, snapTarget.position, movingSet.companions);
+          setDeltaAdmitsSnap(movingSet.primaryFrom, snapTarget.position, movingSet.companions, slid.position.lon - live.start.lon);
         // B173: 吸着によって共有頂点が新たに考慮対象の親を通過してはならない。
         // 移動する親の外周を、先の生のカーソル位置ではなく吸着先の位置で構築し、
         // 同じエッジ滑り規則を通す。共有された外周や穴の辺上で、以前は検出漏れだった親が 1 つだけ
