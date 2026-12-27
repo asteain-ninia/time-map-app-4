@@ -132,3 +132,15 @@ describe('削る側が元の土地の外へ出ていないか（片方向）', (
     expect(landWithinRoundingOf(pushedOut, triangle)).toBe(false);
   });
 });
+
+describe('もとから細い飛び地を持つ面の引き算（B921）', () => {
+  /** 辺から半目盛りしか離れていない三角形。 */
+  const thin: GeoRing = [c(30, 0), c(50, 0.0000001), c(40, 0.0000001)];
+
+  it('本土だけを覆っても、覆っていない飛び地は残る', () => {
+    const cut = subtractAcrossSeam([[box(0, 0, 10, 10)], [thin]], [[box(-1, -1, 11, 11)]], [], undefined, {
+      allowCollapsedTrimTriangle: true,
+    });
+    expect(cut.kind === 'ok' && cut.shape.flat(2).map((p) => p.lon).sort((a, b) => a - b)).toEqual([30, 40, 50]);
+  });
+});
