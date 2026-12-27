@@ -856,6 +856,15 @@ describe('保存とバックアップ（増分 8D）', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it('変えた項目だけを書く（設定ファイルを読めず既定値を出していても、触っていない世代数を既定値で上書きしない。B963）', async () => {
+    const port = fakePort();
+    await openBackupTab(port);
+    fireEvent.change(screen.getByTestId('settings-backup-interval'), { target: { value: '10' } });
+    fireEvent.click(screen.getByTestId('settings-backup-apply'));
+    await waitFor(() => expect(screen.getByTestId('settings-backup-applied')).toBeInTheDocument());
+    expect(port.writes).toEqual([{ autoSaveIntervalMinutes: 10 }]);
+  });
+
   it('範囲外は理由を出して書かない（0 分・101 世代・小数・世代 1）', async () => {
     const port = fakePort();
     await openBackupTab(port);
@@ -888,7 +897,7 @@ describe('保存とバックアップ（増分 8D）', () => {
     fireEvent.change(screen.getByTestId('settings-backup-interval'), { target: { value: '15' } });
     fireEvent.click(screen.getByTestId('settings-save'));
     await waitFor(() =>
-      expect(port.writes).toEqual([{ autoSaveIntervalMinutes: 15, backupGenerations: 10 }]),
+      expect(port.writes).toEqual([{ autoSaveIntervalMinutes: 15 }]),
     );
     await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
@@ -939,7 +948,7 @@ describe('保存とバックアップ（増分 8D）', () => {
     );
     expect(port.writes).toEqual([]);
     fireEvent.click(screen.getByTestId('backup-shrink-confirm'));
-    await waitFor(() => expect(port.writes).toEqual([{ autoSaveIntervalMinutes: 5, backupGenerations: 3 }]));
+    await waitFor(() => expect(port.writes).toEqual([{ backupGenerations: 3 }]));
   });
 
   // --- 手直し: 世代数を下げると、次の保存で古い世代がまとめて黙って消える -----------------
@@ -968,7 +977,7 @@ describe('保存とバックアップ（増分 8D）', () => {
     fireEvent.change(screen.getByTestId('settings-backup-generations'), { target: { value: '2' } });
     fireEvent.click(screen.getByTestId('settings-backup-apply'));
     fireEvent.click(await screen.findByTestId('backup-shrink-confirm'));
-    await waitFor(() => expect(port.writes).toEqual([{ autoSaveIntervalMinutes: 5, backupGenerations: 2 }]));
+    await waitFor(() => expect(port.writes).toEqual([{ backupGenerations: 2 }]));
     expect(await screen.findByTestId('settings-backup-applied')).toBeInTheDocument();
   });
 
@@ -988,7 +997,7 @@ describe('保存とバックアップ（増分 8D）', () => {
     expect(port.writes).toEqual([]);
     fireEvent.click(screen.getByTestId('backup-shrink-confirm'));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(port.writes).toEqual([{ autoSaveIntervalMinutes: 5, backupGenerations: 5 }]);
+    expect(port.writes).toEqual([{ backupGenerations: 5 }]);
   });
 
   it('このファイルでは消える世代が無くても、下げたら確認を挟む（ほかのファイルの分。司令塔の決定 2-3）', async () => {
@@ -1006,7 +1015,7 @@ describe('保存とバックアップ（増分 8D）', () => {
     );
     expect(port.writes).toEqual([]);
     fireEvent.click(screen.getByTestId('backup-shrink-confirm'));
-    await waitFor(() => expect(port.writes).toEqual([{ autoSaveIntervalMinutes: 5, backupGenerations: 5 }]));
+    await waitFor(() => expect(port.writes).toEqual([{ backupGenerations: 5 }]));
   });
 
   it('上げたときは確認を挟まない', async () => {
@@ -1015,7 +1024,7 @@ describe('保存とバックアップ（増分 8D）', () => {
     fireEvent.change(screen.getByTestId('settings-backup-generations'), { target: { value: '30' } });
     expect(screen.queryByTestId('settings-backup-shrink-generic')).toBeNull();
     fireEvent.click(screen.getByTestId('settings-backup-apply'));
-    await waitFor(() => expect(port.writes).toEqual([{ autoSaveIntervalMinutes: 5, backupGenerations: 30 }]));
+    await waitFor(() => expect(port.writes).toEqual([{ backupGenerations: 30 }]));
     expect(screen.queryByTestId('backup-shrink')).toBeNull();
   });
 
