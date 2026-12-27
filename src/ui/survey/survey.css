@@ -80,10 +80,6 @@
   flex-wrap: wrap;
 }
 
-.survey-controls__title {
-  font-weight: 600;
-}
-
 /* 第6工程 (B2 fixed occupancy): each readout row reserves its MAXIMUM realistic
    width, so placeholder '—' vs measured values — and the 度分秒/十進/両方 format
    switch — never change the block's occupied size (the reserved boxes cover the

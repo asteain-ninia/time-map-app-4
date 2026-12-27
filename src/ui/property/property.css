@@ -583,10 +583,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.anchor-list__sep {
-  color: var(--c-text-muted);
-}
-
 .anchor-list__badge {
   flex: none;
   margin-left: auto;
@@ -781,23 +777,10 @@
   overflow-wrap: anywhere;
 }
 
-.detail-document__empty,
-.detail-document__message {
+.detail-document__empty {
   margin: 0;
   font-size: 12px;
   color: var(--c-text-muted);
-}
-
-.detail-document__save {
-  align-self: flex-start;
-  font: inherit;
-  font-size: var(--font-size-body);
-  padding: 4px 10px;
-  background: var(--c-accent);
-  color: #fff;
-  border: 1px solid var(--c-accent);
-  border-radius: var(--radius);
-  cursor: pointer;
 }
 
 /* --- 上位領域（親）の欄（増分 4 / `docs/実装済み.md` の B27 / 設計書 §C.6）------------------
