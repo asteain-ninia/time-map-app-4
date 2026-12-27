@@ -537,27 +537,27 @@ function planSpan(
     landUnder(loss.childId, t, before, existedBefore, seen, freed, (id) =>
       recordAt(after, id, t, calendar) !== undefined && !insideAny(t, directDomainReading(existence, id).absent, calendar));
   }
-  const recordedDomain = soleDirectDomainAt(after, now?.directDomains ?? [], t, calendar);
+  let recordedDomain = soleDirectDomainAt(after, now?.directDomains ?? [], t, calendar);
   // 下位領域が全域を覆っていて直轄領が無く、ほかの下位領域が残る年は、返す土地を新しい直轄領にする。
   const insertsDomain = now?.directDomains.length === 0 && others.length > 0;
   // 州が国の全域を覆っていて直轄領が無く、ほかの州も残らない年（B380）は、国を 1 枚の面に戻す。戻さないと、その年は国も
   // 州も存在しない記録になる。
   const restoresLeaf = recordedDomain === undefined && !insertsDomain;
-  let unused: FeatureId | undefined;
   if (restoresLeaf) {
     // 直轄領が 2 つある年は今のまま触らない。
     if ((now?.directDomains.length ?? 0) !== 0) return undefined;
     // この編集が触っていない集約地物の記録が上位領域を指して残る年も、1 枚の面に戻さない（その記録を切らない）。
     if (untouchedAggregatePointsAt(after, parentId, t, existedBefore, existence)) return undefined;
-    // 上位領域の記録が無い年に、上位領域を指す直轄領の記録だけが残るなら、その記録は落とす（残すと、後で上位領域を
-    // その年へ延ばしたときに、直轄領だけを持つ集約地物になって州の所が空く）。その年に上位領域を指す下位領域が残る年は
+    // 上位領域の記録が無い年に、上位領域を指す直轄領の記録だけが残るなら、その土地を 1 枚の面に合わせ、記録は落とす
+    // （残すと、後で上位領域をその年へ延ばしたときに、直轄領だけを持つ集約地物になって州の所が空く）。その年に上位領域を指す下位領域が残る年は
     // 触らない（作り替え Q2-12a の側の仕事）。
     const pointing = now === undefined ? pointingAt(after, parentId, t, existence) : undefined;
     if (pointing !== undefined && (pointing.others.length > 0 || pointing.directDomains.length > 1)) return undefined;
-    unused = pointing?.directDomains[0];
+    if (pointing?.directDomains.length === 1) {
+      recordedDomain = soleDirectDomainAt(after, pointing.directDomains, t, calendar);
+      if (recordedDomain === undefined) return undefined;
+    }
   }
-  /** 上位領域へ返す土地が無い年に書く記録。 */
-  const nothingReturned: SpanPlan | undefined = unused === undefined ? undefined : { kind: 'drop', span, directDomainId: unused };
   const directDomain = recordedDomain ?? NO_DIRECT_DOMAIN;
   const { land: ddLand } = directDomain;
   const year: YearRecords = {
@@ -571,7 +571,7 @@ function planSpan(
   const base = recorded === undefined ? undefined : fitShapeToYear(recorded, year, minted.at);
   const baseLand = base === undefined ? undefined : landOfShape(base.shape, base.store);
   if (base !== undefined && baseLand === undefined) return undefined;
-  if (restoresLeaf && base === undefined) return nothingReturned;
+  if (restoresLeaf && base === undefined) return recordedDomain === undefined ? undefined : { kind: 'drop', span, directDomainId: recordedDomain.id };
   let freedLand = EMPTY_LAND;
   if (base !== undefined) {
     const united = uniteLands(freed.map((p) => p.land), recordedDomain === undefined ? baseLand! : ddLand);
@@ -594,7 +594,7 @@ function planSpan(
   const returning = !isEmptyLand(freedLand);
   // この編集が触っていない集約地物の記録が上位領域を指して残る年は、ほかの下位領域が残る年と同じに、集約地物のままにする。
   const toLeaf = others.length === 0 && !untouchedAggregatePointsAt(after, parentId, t, existedBefore, existence);
-  if (!returning && (!toLeaf || restoresLeaf)) return nothingReturned;
+  if (!returning && (!toLeaf || recordedDomain === undefined)) return undefined;
 
   const ddVertices = [...year.directDomain.byId.values()];
   const baseVertices = base === undefined ? [] : verticesOfShape(base);
@@ -610,10 +610,9 @@ function planSpan(
     land = merged.land;
   }
   // 居なくなった州の土地が基準の面の中に無いか、境の丸めでできた細い片だけなら、何も返さない。
-  if (recordedDomain === undefined && sameLand(land, EMPTY_LAND)) return nothingReturned;
+  if (recordedDomain === undefined && sameLand(land, EMPTY_LAND)) return undefined;
   const leafOf = ({ shape, store }: RecordedShape): SpanPlan => {
-    const droppedId = recordedDomain?.id ?? unused;
-    const plan = { kind: 'leaf' as const, span, ...(droppedId === undefined ? {} : { directDomainId: droppedId }), shape, vertices: verticesOfShape({ shape, store }) };
+    const plan = { kind: 'leaf' as const, span, ...(recordedDomain === undefined ? {} : { directDomainId: recordedDomain.id }), shape, vertices: verticesOfShape({ shape, store }) };
     if (now !== undefined || recorded === undefined) return plan;
     // 国の記録がその年に無い（州より新しい年に始まる）なら、記録そのものを差し込む。名前・色などは編集の前のその年の
     // 記録（集約地物）から引き継ぐ。
