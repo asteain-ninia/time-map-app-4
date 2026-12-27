@@ -73,7 +73,6 @@ export {
   type SplitSharedEdgeCut,
   type AssembleSplitInput,
   assembleSplitProposal,
-  inheritorFeature,
   toEditProposal,
 } from './proposal';
 

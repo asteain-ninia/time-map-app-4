@@ -1032,7 +1032,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     const changed =
       // **年は値で比べる**（2026-09-06、2 回目の手直し）。`TimePoint` は object なので
       // `!==` は参照の比較になり、**同じ年のままスライダを 1px 動かしただけ**でも真に
-      // なって打ちかけが捨てられていた（`jumpToFraction` が毎回新しい object を作る）。
+      // なって打ちかけが捨てられていた（スライダが毎回新しい object を作る）。
       // しかも出る理由は「年が変わったので」なので、嘘まで付いていた。
       formatTimePoint(editing.startedAt) !== formatTimePoint(currentTime) ||
       editing.startedMode !== mode ||

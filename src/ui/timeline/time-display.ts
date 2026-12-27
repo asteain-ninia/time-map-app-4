@@ -13,13 +13,10 @@
 import type { Calendar } from '../../domain/time/calendar';
 import {
   compareNormalized,
-  denormalize,
   normalize,
-  type Normalized,
 } from '../../domain/time/normalized';
 import {
   isYearAligned,
-  timePointYear,
   type CompleteTimePoint,
   type TimePoint,
 } from '../../domain/time/time-point';
@@ -123,76 +120,6 @@ export function granularityNote(point: TimePoint): string {
     case 'yearMonthDay':
       return '';
   }
-}
-
-// --- Range <-> slider position mapping --------------------------------------
-//
-// The slider's internal scalar position is a fraction in [0, 1]. It is a pure
-// presentation device: the moment a position is committed to the store it is
-// converted back to a complete year/month/day TimePoint via U02 (spec 時間値の
-// 取り扱い: スカラー位置でも反映時は完全値へ落とす, FR-70). No floating year is
-// ever stored or notified.
-
-/** A timeline range expressed in U02 normalized (whole-day) units. */
-export interface NormalizedRange {
-  readonly min: Normalized;
-  readonly max: Normalized;
-}
-
-/** Builds a normalized range from the min/max TimePoints via U02 (単一経路). */
-export function toNormalizedRange(
-  min: TimePoint,
-  max: TimePoint,
-  calendar: Calendar,
-): NormalizedRange {
-  return { min: normalize(min, calendar), max: normalize(max, calendar) };
-}
-
-/**
- * Maps a TimePoint to a slider fraction in [0, 1] within the range. Clamped so
- * a current time outside the configured range still yields a valid thumb
- * position (the thumb tracks current time bidirectionally — 受け入れ基準 1).
- */
-export function timeToFraction(
-  time: TimePoint,
-  range: NormalizedRange,
-  calendar: Calendar,
-): number {
-  const span = (range.max as number) - (range.min as number);
-  if (span <= 0) return 0;
-  const pos = (normalize(time, calendar) as number) - (range.min as number);
-  const fraction = pos / span;
-  if (fraction < 0) return 0;
-  if (fraction > 1) return 1;
-  return fraction;
-}
-
-/**
- * Maps a slider fraction in [0, 1] back to a TimePoint via U02 denormalize
- * (FR-70: スカラーを完全値へ落とす). The fraction is clamped; the result is a
- * concrete point, never a fractional year.
- *
- * **年に丸める**（実装計画 増分 2 の中身 1c / 設計書 §O の B-4）。10,000 年幅の
- * レールでは 1px が約 6 年に当たるので、位置から復元した月日には意味が無い。それ
- * なのに以前はここが `timePointYearMonthDay` を返しており、**スライダーを 1 回
- * 触るだけで現在時刻が「5080年12月31日」になった**。編集時刻は現在時刻に一本化
- * される（設計書 §D.3）ので、そのまま保存すると、利用者が選んでいない月日の錨が
- * `.gimoza` に書かれる（U-14「月日を勝手に補わない」）。**スカラーが時刻になる唯一の場所**であるここで
- * 丸めておけば、下流のどの消費者も自衛しなくてよい（単一の真実源）。
- *
- * 月日を指定したい人の経路は塞がない: 直接ジャンプ欄（{@link
- * YearMonthDayInput}）と 月/日 の 1 歩送りは今までどおり細かい粒度を作れる。
- */
-export function fractionToTime(
-  fraction: number,
-  range: NormalizedRange,
-  calendar: Calendar,
-): TimePoint {
-  const clamped = fraction < 0 ? 0 : fraction > 1 ? 1 : fraction;
-  const span = (range.max as number) - (range.min as number);
-  const day = Math.round((range.min as number) + clamped * span);
-  const c = denormalize(day as Normalized, calendar);
-  return timePointYear(c.year);
 }
 
 // --- Tick marks --------------------------------------------------------------

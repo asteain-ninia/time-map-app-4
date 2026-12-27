@@ -18,11 +18,9 @@ import { createShape } from '../../domain/ring';
 import {
   LEDGER_OVERSCAN,
   LEDGER_ROW_HEIGHT,
-  QUALIFIER_STAGE,
   buildLedgerRows,
   compactCoordinate,
   ledgerWindow,
-  qualifierStageOf,
   renderedRowIndexes,
   revealSelectedRow,
   scrollTopForRow,
@@ -235,7 +233,6 @@ describe('台帳の行 — 重複名の見分け（3 段。設計書 §C.5）', 
   it('重複していなければ見分けは付かない', () => {
     const rows = build([lf('a', 'アアウェン州', null)]).rows;
     expect(rows[0]?.qualifier).toBeNull();
-    expect(qualifierStageOf(rows[0]?.qualifier ?? null)).toBe(QUALIFIER_STAGE.None);
   });
 
   it('1 段目: 親が違えば〈親名〉で区別できる', () => {
@@ -252,7 +249,6 @@ describe('台帳の行 — 重複名の見分け（3 段。設計書 §C.5）', 
     const b = rows.find((r) => r.featureId === id('b'));
     expect(a?.qualifier).toBe('〈デーレ共和国〉');
     expect(b?.qualifier).toBe('〈正統ノル王国〉');
-    expect(qualifierStageOf(a?.qualifier ?? null)).toBe(QUALIFIER_STAGE.Parent);
   });
 
   it('3 段目: 親も階層のみちも同じ「???州」10 件は、座標まで出して区別する', () => {
@@ -274,7 +270,6 @@ describe('台帳の行 — 重複名の見分け（3 段。設計書 §C.5）', 
     const qualifiers = shown.map((r) => r.qualifier);
     expect(new Set(qualifiers).size).toBe(10);
     expect(qualifiers[0]).toBe('北12.0° 東88.0°');
-    expect(qualifierStageOf(qualifiers[0] ?? null)).toBe(QUALIFIER_STAGE.Position);
   });
 
   it('段は かたまりごとに 独立に上がる（親で区別できるものは〈親名〉のまま）', () => {
@@ -290,9 +285,7 @@ describe('台帳の行 — 重複名の見分け（3 段。設計書 §C.5）', 
     ];
     const rows = build(features, { expanded: new Set([id('p1'), id('p2')]) }).rows;
     expect(rows.find((r) => r.featureId === id('x1'))?.qualifier).toBe('〈デーレ共和国〉');
-    expect(qualifierStageOf(rows.find((r) => r.featureId === id('y1'))?.qualifier ?? null)).toBe(
-      QUALIFIER_STAGE.Position,
-    );
+    expect(rows.find((r) => r.featureId === id('y1'))?.qualifier).toBe('北20.0° 東10.0°');
   });
 
   it('座標は 1 桁の短い形（28px の行に 6 桁は入らない）', () => {

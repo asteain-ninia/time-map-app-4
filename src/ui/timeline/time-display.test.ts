@@ -1,4 +1,4 @@
-// U21 pure-logic tests: BC display, range<->slider mapping, ticks, clamp.
+// U21 pure-logic tests: BC display, ticks, clamp.
 //
 // These run in the node Vitest environment (no DOM); they exercise the
 // framework-free helpers the timeline components rely on (spec テスト: 純粋に切
@@ -7,7 +7,6 @@
 import { describe, expect, it } from 'vitest';
 
 import { getCalendar } from '../../domain/time/calendar';
-import { normalize } from '../../domain/time/normalized';
 import {
   timePointYear,
   timePointYearMonth,
@@ -19,11 +18,8 @@ import {
   formatTimePoint,
   isWithinRange,
   formatYear,
-  fractionToTime,
   fromYearLabel,
   granularityNote,
-  timeToFraction,
-  toNormalizedRange,
   toYearLabel,
 } from './time-display';
 
@@ -50,44 +46,6 @@ describe('紀元前 (BC) display', () => {
     expect(granularityNote(timePointYear(1500))).toContain('月日は未指定');
     expect(granularityNote(timePointYearMonth(1500, 6))).toContain('日は未指定');
     expect(granularityNote(timePointYearMonthDay(1500, 6, 20))).toBe('');
-  });
-});
-
-describe('range <-> slider fraction mapping', () => {
-  const range = toNormalizedRange(timePointYear(0), timePointYear(10000), cal);
-
-  it('maps the bounds to 0 and 1 and the midpoint near 0.5', () => {
-    expect(timeToFraction(timePointYear(0), range, cal)).toBe(0);
-    expect(timeToFraction(timePointYear(10000), range, cal)).toBe(1);
-    expect(timeToFraction(timePointYear(5000), range, cal)).toBeCloseTo(0.5, 2);
-  });
-
-  it('clamps out-of-range current time to [0, 1]', () => {
-    expect(timeToFraction(timePointYear(-100), range, cal)).toBe(0);
-    expect(timeToFraction(timePointYear(20000), range, cal)).toBe(1);
-  });
-
-  // 増分 2 の中身 1c: レール由来の時刻は **年に丸める**。以前はここが y/m/d を返して
-  // いたので、スライダーを 1 回触るだけで現在時刻が「5080年12月31日」になり、そのまま
-  // 保存すると月日つきの錨が `.gimoza` に書かれた（設計書 §O の B-4 / U-14）。
-  it('fractionToTime は年だけの点を返す（スカラーから月日を作らない）', () => {
-    const point = fractionToTime(0.5, range, cal);
-    expect(point.granularity).toBe('year');
-    expect(Number.isInteger(point.year)).toBe(true);
-    expect('month' in point).toBe(false);
-  });
-
-  it('どの位置でも月日は生えない（0 / 端 / 端の直前）', () => {
-    for (const f of [0, 0.0001, 0.3333, 0.9999, 1]) {
-      expect(fractionToTime(f, range, cal).granularity).toBe('year');
-    }
-  });
-
-  it('fraction round-trips to a value within the range', () => {
-    const point = fractionToTime(0.25, range, cal);
-    const n = normalize(point, cal);
-    expect(n).toBeGreaterThanOrEqual(normalize(timePointYear(0), cal));
-    expect(n).toBeLessThanOrEqual(normalize(timePointYear(10000), cal));
   });
 });
 

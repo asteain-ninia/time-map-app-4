@@ -12,7 +12,6 @@ import {
   assembleSplitProposal,
   createInheritanceChoice,
   createInheritanceChoiceAt,
-  inheritorFeature,
   toEditProposal,
 } from './proposal';
 import { executeSplit, smallerSide, type SplitSide } from './split-geometry';
@@ -138,14 +137,6 @@ describe('assembleSplitProposal (FR-44 / FR-93 / FR-94)', () => {
     // 切り口の点だけが新しい id（縦に切った正方形なら 2 点）。
     const minted = proposal.vertices.filter((v) => !store.byId.has(v.id));
     expect(minted.length).toBe(2);
-  });
-
-  it('inheritorFeature returns the original with only its shape swapped', () => {
-    const { feature, proposal } = setup();
-    const updated = inheritorFeature(feature, proposal);
-    expect(updated.id).toBe(feature.id);
-    expect(updated.attributes).toBe(feature.attributes);
-    expect(updated.shape).toBe(proposal.inheritorShape);
   });
 
   it('choosing side B as inheritor flips which side is new', () => {

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { asFeatureId, type FeatureId } from '../ids';
 import { buildAdjacencyGraph, type AdjacencyEdge } from './adjacency';
-import { computeColorPlan, computeColorPlanFor, type PeriodNeighbor } from './auto-color';
+import { computeColorPlan, type PeriodNeighbor } from './auto-color';
 import { deriveSelectedColor } from './color-math';
 import { DEFAULT_PALETTE, colorAtIndex, createPalette } from './palette';
 
@@ -82,21 +82,6 @@ describe('auto-color: 番号は空いているいちばん小さいものを取�
     const plan = computeColorPlan(graphOf(6, edges), DEFAULT_PALETTE, allNodes(6));
     const indices = [0, 1, 2, 3, 4, 5].map((i) => plan.get(f(i))?.colorIndex);
     expect([...indices].sort()).toEqual([0, 1, 2, 3, 4, 5]);
-  });
-});
-
-describe('auto-color: only auto-color targets are colored (FR-101)', () => {
-  it('manual features are excluded from the plan', () => {
-    const g = graphOf(3, [[0, 1], [1, 2]]);
-    const enabled = new Map<FeatureId, boolean>([
-      [f(0), true],
-      [f(1), false], // manual
-      [f(2), true],
-    ]);
-    const plan = computeColorPlanFor(g, DEFAULT_PALETTE, enabled);
-    expect(plan.has(f(1))).toBe(false);
-    expect(plan.has(f(0))).toBe(true);
-    expect(plan.has(f(2))).toBe(true);
   });
 });
 

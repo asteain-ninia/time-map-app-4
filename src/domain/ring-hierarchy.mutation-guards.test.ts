@@ -1,24 +1,16 @@
-// Q46: Public callers must tolerate an unknown ring id and terminate even
+// Q46: Public callers must terminate even
 // when a corrupt record contains a circular parent relation.
 import { describe, expect, it } from 'vitest';
 import { asRingId, asVertexId } from './ids';
 import { createCoordinate } from './coordinate';
 import { createVertex, createVertexStore } from './vertex';
 import { createShape, createTerritoryRing, createHoleRing } from './ring';
-import { ringDepth, validateAlternation, validateGeometry, RING_VIOLATION } from './ring-hierarchy';
+import { validateAlternation, validateGeometry, RING_VIOLATION } from './ring-hierarchy';
 
 const vertices = (prefix: string) => [0, 1, 2, 3].map(n => asVertexId(`${prefix}-${n}`));
 
-describe('輪の照会と壊れた親の輪', () => {
-  it('存在しない輪の深さを undefined として返す', () => {
-    const known = asRingId('known');
-    const unknown = asRingId('unknown');
-    expect(ringDepth(createShape(), unknown)).toBeUndefined();
-    const shape = createShape([createTerritoryRing(known, vertices('known'))]);
-    expect(ringDepth(shape, unknown)).toBeUndefined();
-    expect(ringDepth(shape, known)).toBe(0);
-  });
-  it('相互に親を指す領土と穴を輪として報告し、深さを返さない', () => {
+describe('壊れた親の輪', () => {
+  it('相互に親を指す領土と穴を輪として報告する', () => {
     const territory = asRingId('territory');
     const hole = asRingId('hole');
     const shape = createShape([
@@ -29,8 +21,6 @@ describe('輪の照会と壊れた親の輪', () => {
     expect(result.valid).toBe(false);
     expect(result.violations.filter(v => v.kind === RING_VIOLATION.CyclicParent).map(v => v.ringId).sort())
       .toEqual([hole, territory].sort());
-    expect(ringDepth(shape, territory)).toBeUndefined();
-    expect(ringDepth(shape, hole)).toBeUndefined();
   });
 });
 

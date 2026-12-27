@@ -236,14 +236,14 @@ export function worldRectsIntersect(a: WorldRect, b: WorldRect): boolean {
 /**
  * 周回を考慮した矩形の交差判定（FR-07 端ラップ表示）。緯度はそのまま判定し、
  * 経度は `view` の範囲に入り得る `a` のすべての ±360° 複製に対して判定する。
- * これはレンダラー（`canvas2d-renderer`）の `wrapTurnsForViewport` の周回ループに対応する。
+ * これはレンダラー（`canvas2d-renderer`）の `wrapTurnsForLonSpan` の周回ループに対応する。
  * レンダラーは地物の +360°·k の複製が画面に入る位置に描画するため、世界 1 周分を超えて平行移動した
  * 表示領域（たとえば経度範囲 `[180, 540]`）では、元の外接矩形（経度 0）が外にあっても複製が
  * 見えている地物をクリッピングで残す必要がある。これが無いと、世界 1 周を超えて移動したときに画面
  * 内の地物が消えていた（Codex high #1）。
  *
  * 浮動小数点の誤差累積を避けるため、周回ごとのループを使わず閉形式で計算する
- * （`wrapTurnsForViewport` と同じ方針）。複製 `[a.minLon + k·360, a.maxLon + k·360]` がある整数 `k`
+ * （`wrapTurnsForLonSpan` と同じ方針）。複製 `[a.minLon + k·360, a.maxLon + k·360]` がある整数 `k`
  * で `[view.minLon, view.maxLon]` と重なるのは、表示領域に届く最小の `k` でずらした区間が
  * 重なるときだけである。そのため、`a.maxLon` を `view.minLon` 以上まで押し上げる最小の `k` を求め、
  * ずらした `a.minLon` が `view.maxLon` を超えていないかを検査する。純粋関数。

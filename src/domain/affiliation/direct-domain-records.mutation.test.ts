@@ -148,6 +148,15 @@ it('移る直轄領の存在しなかった年の記録を切り、居ない地�
   expect(cutDormantRecordsOfMoved(histories, [fid('d')], timePointYear(-5), calendar)).toBe(histories);
 });
 
+it('移さない直轄領の、存在しなかった年の記録は切らない', () => {
+  const p = history('p', [{ year: 10, features: [aggregate('p')], vertices: [] }]);
+  const domain = (id: string) => history(id, [{ year: 0, features: [marked(id).feature], vertices: marked(id).vertices }]);
+  const histories = [p, domain('d'), domain('e')];
+  const result = cutDormantRecordsOfMoved(histories, [fid('d')], timePointYear(12), calendar);
+  expect(years(directDomainIntervalsOf(result, fid('d'), parent, calendar))).toEqual([[10, null]]);
+  expect(result[2]).toBe(histories[2]);
+});
+
 it('その年に直轄領でない地物は、前の年の直轄領の記録を切らない', () => {
   const p = history('p', [{ year: 10, features: [aggregate('p')], vertices: [] }]);
   const m = marked('d');

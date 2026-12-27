@@ -212,12 +212,12 @@ export interface IpcDeps {
   /** 書き込みの成否を返す。書き込めなかった設定値は有効にしない。 */
   readonly writeAppPrefs: (patch: Partial<AppPrefs>) => Promise<AppPrefsFileWriteResult>;
   /**
-   * レンダラーの終了確認の判定（{@link CloseVerdict}）を受け取る（FR-107）。終了ガード（`close-guard.ts`）につなぎ、
+   * レンダラーの終了確認の判定を受け取る（FR-107）。終了ガード（`close-guard.ts`）につなぎ、
    * 検証はそちらで行う。`ipcMain.handle` の登録をここに集め、ウィンドウを作り直したときの多重登録を防ぐ。
    */
   readonly acceptCloseVerdict: (payload: unknown, senderId: number) => void;
   /**
-   * レンダラーの受領 ACK（{@link CloseAckPayload}）を受け取る（FR-107）。判定より先に届き、購読者がいることを終了ガードに
+   * レンダラーの受領 ACK を受け取る（FR-107）。判定より先に届き、購読者がいることを終了ガードに
    * 知らせる。検証は `close-guard.ts` で行う。`senderId` は応答を送った `webContents.id` で、要求を送ったウィンドウからの
    * 応答だけを受け付ける。
    */

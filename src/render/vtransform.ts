@@ -24,7 +24,6 @@
 // worldToScreen と screenToWorld は厳密に逆関数であり、「ここに描かれているならここを
 // クリックできる」という対応がずれない。
 
-import { wrapLonDeg } from '../domain/geo/longitude';
 import { LONGITUDE_PERIOD } from '../domain/geo/seam';
 
 import type { Camera, Viewport, ZoomRange } from './camera';
@@ -71,13 +70,13 @@ export interface WorldPoint {
  * 世界座標を画面座標（CSS ピクセル）に変換する。表示領域の中心がカメラの中心に対応し、
  * 経度・緯度の 1 度が `zoom` CSS ピクセルに相当する。経度は範囲 [-180, 180) に収めず、
  * 連続した差 `lon - centerLon` をそのまま使う。日付変更線をまたぐ移動と周回ごとの複製描画
- * （{@link wrapTurnsForViewport} を参照）で連続性を保つためである。
+ * （{@link wrapTurnsForLonSpan} を参照）で連続性を保つためである。
  * ここで範囲 [-180, 180) に収めると、±180° をまたぐ地物がちぎれてしまう。
  *
  * 緯度は上下が反転し、緯度が増えると y が減る。純粋関数であり、逆関数は {@link screenToWorld}
  * である。
  *
- * 未計測カメラの検査（病的入力の安全性。{@link zoomAtCursor} や {@link wrapTurnsForViewport} と同じ
+ * 未計測カメラの検査（病的入力の安全性。{@link zoomAtCursor} や {@link wrapTurnsForLonSpan} と同じ
  * 方針）: 地図の描画領域が最初に計測される前は、カメラの zoom は 0 である。
  * `initialCamera` と `fitWorldZoom` は、つぶれた表示領域や未計測の表示領域に対して「未計測」を表す
  * 0 を返す。0×0 でマウントされた場合もまさにそのカメラが初期値になる（host-ports の
@@ -246,89 +245,14 @@ export function zoomStepAtCursor(
 }
 
 /**
- * 日付変更線に隙間を作らず表示領域全体を覆うために必要な、±360° の周回オフセットの一覧を返す（FR-07
- * 端ラップ表示）。
- *
- * 返り値は整数の周回数（…, -1, 0, +1, …）の配列である。呼び出し側は各周回ごとに、
- * 地物・経緯線・ベースマップを経度方向に `turns * 360°` だけずらして描画する。
- * 周期（360°）は U05 の `LONGITUDE_PERIOD` を使い、ここには独自の定数を持たない（教訓 §4 / spec
- * §連続スカラー経度と端ラップ。1 か所で定義する方針）。
- *
- * 一覧は、表示領域が覆う経度範囲から 1 回の計算で求める。
- * ±360° を繰り返し加減しないため、浮動小数点の誤差が蓄積しない（spec §量子化の落とし穴）。
- * 画面の左端と右端の連続した経度を求め、それぞれを周期で割って境界の周回番号を得て、
- * 両端を含む整数範囲を列挙する。大きく縮小して複数周を覆う表示領域では複数のオフセットを返す。
- * 1 周内に収まる場合は `[0]` を明示的に返す。日付変更線をまたがない長さ 1 の配列を空に畳み込まない
- * （教訓 5.18）。つぶれた表示領域や幅 0 の表示領域では `[0]` を返す。
- *
- * この関数が返すのは周回オフセットであり、範囲 [-180, 180) に収めた経度ではない。
- * 表示時に中心経度自体を正規化する場合（FR-12 の代表区間）は、U05 の `wrapLonDeg` を使う
- * （{@link representativeCenterLon} を参照）。
- */
-export function wrapTurnsForViewport(camera: Camera, viewport: Viewport): number[] {
-  if (
-    !Number.isFinite(viewport.widthCss) ||
-    viewport.widthCss <= 0 ||
-    !Number.isFinite(camera.zoom) ||
-    camera.zoom <= 0 ||
-    // centerLon は連続した経度であり範囲 [-180, 180) に収めない（FR-07）が、有限である必要はある。
-    // 有限でないと leftLon と rightLon、ひいては minTurn と maxTurn も有限でなくなる。
-    // その結果、下の `t += 1` のループが無限大の `maxTurn` を超えられず、描画や当たり判定の
-    // フレームが停止する（病的入力の安全性）。
-    !Number.isFinite(camera.centerLon)
-  ) {
-    return [0];
-  }
-  // 画面の左端と右端における連続した経度。
-  const leftLon = screenToWorld({ x: 0, y: 0 }, camera, viewport).lon;
-  const rightLon = screenToWorld({ x: viewport.widthCss, y: 0 }, camera, viewport).lon;
-
-  // 周回数 `t` の複製は、すべての経度を `t * period` だけずらして描画する。
-  // 本来の範囲が [-180, 180) にある複製が表示範囲 [leftLon, rightLon] と交わるには、
-  // 表示範囲を周期で割った区間にまたがる周回数が必要である。
-  // 両端を含む整数の周回範囲を 1 回で計算する。
-  const minTurn = Math.floor((leftLon + 180) / LONGITUDE_PERIOD);
-  const maxTurn = Math.floor((rightLon + 180) / LONGITUDE_PERIOD);
-
-  // 大きさの検査（病的入力の安全性）。上の有限性の検査で境界は有限になるが、
-  // 有限でも巨大な centerLon（2^53 超）では境界が安全な整数の精度を超える。
-  // その場合 `t += 1` が何も変わらないためループが終わらない。
-  // また、極端に小さい倍率で広い範囲を覆う場合は (maxTurn − minTurn) が有限でも巨大になり、
-  // 毎フレーム巨大な配列が確保される。どちらの場合も、幅 0 の表示領域と同じ代わりの値として、
-  // 元の位置の周回 `[0]` を返す。
-  if (
-    !Number.isSafeInteger(minTurn) ||
-    !Number.isSafeInteger(maxTurn) ||
-    maxTurn - minTurn >= MAX_WRAP_REPLICAS
-  ) {
-    return [0];
-  }
-
-  const turns: number[] = [];
-  for (let t = minTurn; t <= maxTurn; t += 1) {
-    turns.push(t);
-  }
-  // 安全策。幅が正の表示領域では right ≥ left のため空にはならないが、1 フレームで少なくとも元の
-  // 位置の周回は描画する必要があるため、空配列 `[]` は返さない。
-  return turns.length === 0 ? [0] : turns;
-}
-
-/**
  * 連続した経度 `[lonMin, lonMax]` にわたる内容を持つ描画要素について、画面内に入るすべての複製を
  * 描画するために必要な ±360° の周回オフセットの集合を返す。
  * これは HB-14 の根本修正であり、拡大すると地物が消える不具合に対処する。
  *
- * 理由: これは繰り返し起きる典型的な不具合である。{@link wrapTurnsForViewport} は描画要素の内容が
- * 基準範囲 `[-180, 180)` に収まっていると前提し、その基準範囲を日付変更線をまたいで並べる周回を
- * 列挙する。しかし地物の描画要素は連続した経度を持つ。U03 は経度を範囲 [-180, 180) に収めず、
- * `committed-features` もそのまま通す。そのため点情報が lon = 360 にあり、日付変更線をまたぐ線
- * 情報が lon ∈ [179, 181] にまたがることがある。このような内容に対して基準範囲の周回リストを
- * 使うのは誤りである。表示幅が 1 周に収まるまで拡大すると、`wrapTurnsForViewport` の結果は `[0]`
- * だけになる。その結果、lon = 360 の地物は画面座標 x = (360 − centerLon)·zoom に描画される。
- * この位置は画面から大きく外れるため、すべての複製を調べる表示領域のクリッピングでは
- * 残っているのに、拡大すると地物が消えていた。これにより、クリッピングで残った地物は必ず
- * 描画されるという条件が崩れていた。候補集合には地物が残っているのに、画面に入る周回をレンダラーが
- * 描画していなかった。
+ * 地物の描画要素は連続した経度を持つ。U03 は経度を範囲 [-180, 180) に収めず、`committed-features` も
+ * そのまま通す。そのため点情報が lon = 360 にあり、日付変更線をまたぐ線情報が lon ∈ [179, 181] に
+ * またがることがある。周回を基準範囲 `[-180, 180)` から列挙すると、表示幅が 1 周に収まるまで拡大
+ * したときに `[0]` だけになり、lon = 360 の地物は画面から大きく外れた位置に描画されて消える。
  *
  * この関数は、描画要素自身の経度範囲を基準にして周回を列挙する。
  * 複製 `[lonMin + k·360, lonMax + k·360]` が表示範囲 `[leftLon, rightLon]` と交差しうる整数 k
@@ -338,7 +262,7 @@ export function wrapTurnsForViewport(camera: Camera, viewport: Viewport): number
  * そのため、どの拡大率でも「クリッピングで残った地物は描画される」が成り立つ（教訓 5.29、
  * 単一真実源）。
  *
- * 周回ごとの浮動小数点数の累積を避けるため、{@link wrapTurnsForViewport} と同様に閉じた式で求める。
+ * 周回ごとの浮動小数点数の累積を避けるため、閉じた式で求める。周期（360°）は U05 の `LONGITUDE_PERIOD` を使う。
  *
  * - minTurn = ceil((leftLon − lonMax) / period)（左端に届く最初の複製）
  * - maxTurn = floor((rightLon − lonMin) / period)（右端にまだ接する最後の複製）
@@ -360,7 +284,7 @@ export function wrapTurnsForLonSpan(
     viewport.widthCss <= 0 ||
     !Number.isFinite(camera.zoom) ||
     camera.zoom <= 0 ||
-    // {@link wrapTurnsForViewport} と同じ理由である。centerLon が有限でないと、
+    // centerLon は範囲 [-180, 180) に収めない（FR-07）が、有限でないと、
     // 左右端の経度と周回の境界も有限でなくなり、列挙ループが停止しなくなる。
     !Number.isFinite(camera.centerLon) ||
     !Number.isFinite(lonMin) ||
@@ -373,7 +297,7 @@ export function wrapTurnsForLonSpan(
   const rightLon = screenToWorld({ x: viewport.widthCss, y: 0 }, camera, viewport).lon;
   const minTurn = Math.ceil((leftLon - lonMax) / LONGITUDE_PERIOD);
   const maxTurn = Math.floor((rightLon - lonMin) / LONGITUDE_PERIOD);
-  // {@link wrapTurnsForViewport} と同じ大きさの上限チェックである。
+  // 大きさの上限チェックである（{@link MAX_WRAP_REPLICAS}）。
   // centerLon または lonMin・lonMax が有限でも非常に大きいと、境界値が安全な整数の精度を超える。
   // その結果、`t += 1` のループが進まなくなり、フレームが停止する。
   // また、広い範囲に対して拡大率が極端に小さいと、両端を含む件数が有限ながら膨大になり、
@@ -389,13 +313,4 @@ export function wrapTurnsForLonSpan(
   const turns: number[] = [];
   for (let t = minTurn; t <= maxTurn; t += 1) turns.push(t);
   return turns.length === 0 ? [0] : turns;
-}
-
-/**
- * 表示時の代表的な中心経度を返す（FR-12）。連続した経度である中心経度を、U05 の `wrapLonDeg` を
- * 使って範囲 `[-180, +180)` に収める。描画層自身では代表値の区間を決めず、U05 にすべて委譲する。
- * これにより、日付変更線の規約（+180 → -180）を 1 か所にまとめる。純粋関数である。
- */
-export function representativeCenterLon(camera: Camera): number {
-  return wrapLonDeg(camera.centerLon);
 }

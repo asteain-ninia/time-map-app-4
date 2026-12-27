@@ -19,14 +19,6 @@ export const CONFLICT_STRINGS = {
   repairBanner: '読み込む記録の重なった部分を取り除きます。表示された期間ごとに、残す地物を選んでから適用してください。',
   /** List section heading. */
   listHeading: '重なりの一覧',
-  /** Column header: in-story time. */
-  colTime: '作中時間',
-  /** Column header: the two terminal feature names. */
-  colFeatures: '重なっている末端地物',
-  /** Column header: conflict kind. */
-  colKind: '種類',
-  /** Column header: resolution state. */
-  colState: '状態',
   /** The single conflict-kind label in scope (FR-26: terminal overlap only). */
   kindTerminalOverlap: '末端地物の重なり',
   /** Resolution state: not yet chosen. */
