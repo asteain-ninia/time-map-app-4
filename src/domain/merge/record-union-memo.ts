@@ -1,6 +1,6 @@
 // B537: 予告と確定で同じ座標の和を別々に求めない。覚えるのは採番前の計算だけ。
 import type { WorldCoordinate } from '../coordinate';
-import type { GeoMultiPolygon } from '../geometry/types';
+import { countValues, type GeoMultiPolygon } from '../geometry/types';
 import type { PeriodicUnion } from '../promotion/periodic-union';
 
 type ComputeRecordUnion = (areas: readonly GeoMultiPolygon[], keepPoints: readonly WorldCoordinate[]) => PeriodicUnion;
@@ -17,21 +17,12 @@ interface Entry {
   readonly cost: number;
 }
 
-function areaValues(area: GeoMultiPolygon): number {
-  let count = 1;
-  for (const polygon of area) {
-    count += 1;
-    for (const ring of polygon) count += 1 + 2 * ring.length;
-  }
-  return count;
-}
-
 /**
  * 片・輪・点の順と区切りを含む正確な入力。格子に丸めた値や面積・外接矩形で同じとはみなさない。
  * 元の座標の参照ではなく数を写す。戻す候補点も順序込みで全件を写す。
  */
 function keyOf(areas: readonly GeoMultiPolygon[], keepPoints: readonly WorldCoordinate[]): Float64Array | undefined {
-  const length = 2 + 2 * keepPoints.length + areas.reduce((n, area) => n + areaValues(area), 0);
+  const length = 2 + 2 * keepPoints.length + areas.reduce((n, area) => n + countValues(area), 0);
   if (length < 2 * MIN_POINTS || length > MAX_VALUES) return undefined;
   const key = new Float64Array(length);
   let i = 0;
@@ -79,7 +70,7 @@ export function memoizeRecordUnion(compute: ComputeRecordUnion): ComputeRecordUn
     }
     const result = compute(areas, keepPoints);
     if (result.kind !== 'ok') return result;
-    const cost = key.length + areaValues(result.area);
+    const cost = key.length + countValues(result.area);
     if (cost > MAX_VALUES) return result;
     while (entries.length >= MAX_ENTRIES || total + cost > MAX_VALUES) {
       total -= entries.shift()!.cost;
