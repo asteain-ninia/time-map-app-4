@@ -126,14 +126,22 @@ export function samePointAcrossSeam(a: WorldCoordinate, b: WorldCoordinate): boo
   return p.lon === q.lon && p.lat === q.lat;
 }
 
+// 同じ頂点の実体は、移動・境の共有・歴史の後追いで何度も読む。座標の参照を弱く持ち、同じ値の鍵だけを使い回す。
+// 読み込みや呼び手の座標も plain object なので、同じ参照でも値が変わっていれば計算し直す。
+const pointKeys = new WeakMap<WorldCoordinate, { readonly lon: number; readonly lat: number; readonly key: string }>();
+
 /**
  * 同じ点であれば同じ文字列になるキーを返す。内部で同じ {@link storedCoordinate} を通すため、
  * 2 つの座標のキーが一致することと {@link samePointAcrossSeam} が真を返すことは同値である。
  * 座標を文字列化して比較する場合や集合に格納する場合に、同じ点かどうかを判定するために使う。
  */
 export function samePointKey(coord: WorldCoordinate): string {
+  const cached = pointKeys.get(coord);
+  if (cached !== undefined && cached.lon === coord.lon && cached.lat === coord.lat) return cached.key;
   const p = storedCoordinate(coord);
-  return `${String(p.lon)},${String(p.lat)}`;
+  const key = `${String(p.lon)},${String(p.lat)}`;
+  pointKeys.set(coord, { lon: coord.lon, lat: coord.lat, key });
+  return key;
 }
 
 /**
