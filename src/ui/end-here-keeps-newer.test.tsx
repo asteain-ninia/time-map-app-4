@@ -25,6 +25,7 @@ import { buildEmptyProject } from './file-ops/save-context';
 import { withName } from './fixtures-app-bench';
 import { featureByIdAt } from './live-lookup';
 import { buildEndHereIntent, buildSetEndIntent, type AnchorIntervalEditIntent } from './property/index';
+import { removedAnchorChangesText } from './property/removed-anchor-changes';
 import { startMove } from './reparent/fixtures-commit-move';
 
 const calendar = getCalendar('gregorian');
@@ -265,5 +266,55 @@ describe('終了してからほかの編集を挟んで、終了年を解除す�
     };
     const started = createLiveIntervalBinding(access(until)).start(buildSetEndIntent(fid('A'), anchorAt(until, 'A', 1000), null));
     expect(started.ok && started.result.status).toBe('conflicts-pending');
+  });
+});
+
+describe('終了年を書いて延ばした国の隣に、面を描く', () => {
+  const [S, P, N] = ['S', 'P', 'N'].map(fid) as [ReturnType<typeof fid>, ReturnType<typeof fid>, ReturnType<typeof fid>];
+  /** 州 S が 1500 年に終わった国 P を、1800 年まで延ばしたもの。1500 年からの P は、S の形を写した 1 枚の面。 */
+  const extended = (): DomainProject => {
+    const s = leafTile('S', 0, 0, 10, 10, 'P');
+    return writeEnd(project([
+      history('S', [{ year: 1000, end: 1500, features: [s.feature], vertices: s.vertices }]),
+      history('P', [{ year: 1000, features: [aggregate('P')], vertices: [] }]),
+    ]), 'P', 1000, 1800);
+  };
+  /** P の右の辺の途中に角のある面 N を描く。 */
+  const beside = (root: DomainProject, year: number): DomainProject => {
+    const n = leafTile('N', 10, 4, 10, 10);
+    const done = createLiveAddBinding(access(root)).startProcess(
+      createEditProposal(N, Y(year), { feature: n.feature, vertices: n.vertices, sharedCandidateIds: new Map() }),
+    );
+    if (done.status !== 'committed') throw new Error(done.status);
+    return done.state;
+  };
+  const cornersAt = (root: DomainProject, year: number): number => {
+    const f = featureByIdAt(root, Y(year), P);
+    return f?.kind === 'leaf' ? f.shape.rings[0]!.vertexIds.length : 0;
+  };
+
+  it.each([1200, 1500, 1600])('%s 年に描いても、P の形は直していないので、1500 年の歴史の錨を削除できる', (year) => {
+    const drawn = beside(extended(), year);
+    expect(cornersAt(drawn, 1700)).toBe(5);
+    const root = year === 1600 ? edit(drawn, { op: 'delete', featureId: P, anchorId: anchorAt(drawn, 'P', 1600) } as AnchorIntervalEditIntent) : drawn;
+    const { entries } = seriesOf(root, 'P');
+    expect(removedAnchorChangesText(root, P, { previous: entries[0]!, entry: entries[1]! }, calendar)).toBeUndefined();
+    const after = edit(root, { op: 'delete', featureId: P, anchorId: anchorAt(root, 'P', 1500) } as AnchorIntervalEditIntent);
+    expect(yearsOf(after, 'P')).toEqual([[1000, 1500]]);
+    expect(featureByIdAt(after, Y(1700), S)).toBeUndefined();
+    expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
+  });
+
+  it('足された頂点を辺から外へ動かしてあれば、形を直したと言って断る', () => {
+    const drawn = beside(extended(), 1500);
+    const face = featureByIdAt(drawn, Y(1500), P)!;
+    const mid = seriesOf(drawn, 'P').entries[1]!.anchor.snapshot.vertices.byId;
+    const on = [...mid.values()].find((v) => v.coordinate.lon === 10 && v.coordinate.lat === 4)!;
+    const done = createLiveEditBinding(access(drawn)).startProcess(
+      createEditProposal(P, Y(1500), { feature: face, vertices: [createVertex(on.id, createCoordinate(9, 4))] }),
+    );
+    if (done.status !== 'committed') throw new Error(done.status);
+    const intent = { op: 'delete', featureId: P, anchorId: anchorAt(done.state, 'P', 1500) } as AnchorIntervalEditIntent;
+    expect(createLiveIntervalBinding(access(done.state)).start(intent)).toEqual({ ok: false, reason: { code: 'extendedShapeDiffers', at: Y(1500) } });
   });
 });

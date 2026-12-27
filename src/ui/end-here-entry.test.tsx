@@ -16,6 +16,7 @@ import { createCoordinate } from '../domain/coordinate';
 import { createVertex, type Vertex } from '../domain/vertex';
 import { timePointYear } from '../domain/time/time-point';
 
+import { readRailObservation } from './e2e/rail-observation';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
 import { featureByIdAt } from './live-lookup';
 import { PROPERTY_STRINGS } from './property/messages';
@@ -281,6 +282,25 @@ async function openFutureRecords(kind: LeafKind, scenario: Parameters<typeof fut
 function recordYears(app: AppBench): number[] {
   return app.store.getState().domain.histories.find((h) => h.featureId === fid('a'))!.series.entries.map((e) => e.start.year);
 }
+
+it('時間軸の歴史の錨の右クリックで 1200 年に終了させても、途切れずに続く 1400 年からの歴史の錨は残る（B971）', async () => {
+  const app = await openFutureRecords('face', 'later');
+  expect(recordYears(app)).toEqual([1000, 1200, 1400]);
+  const before = app.store.getState().domain;
+  const view = readRailObservation()!.getRailView();
+  const clientX = ((1200 - view.minYear) / (view.maxYear - view.minYear)) * view.pixelLength;
+  act(() => { fireEvent.contextMenu(screen.getByTestId('anchor-lane'), { clientX, clientY: 10 }); });
+  const item = screen.getByTestId('context-menu').querySelector<HTMLElement>('[data-rail-item="endAtAnchor"]')!;
+  expect(item.textContent).toContain('1200年');
+  act(() => { fireEvent.click(item); });
+  await app.flush();
+  await app.click('end-here-impact-confirm');
+  expect(recordYears(app)).toEqual([1000, 1400]);
+  const after = app.store.getState().domain;
+  expect([1199, 1200, 1399, 1400, 2000].map((year) => featureByIdAt(after, timePointYear(year), fid('a')) !== undefined))
+    .toEqual([true, false, false, true, true]);
+  expect(after.histories[0]!.series.entries[1]!.anchor).toEqual(before.histories[0]!.series.entries[2]!.anchor);
+});
 
 // 州 a は 1500 年に終わり、国 P は終了年 1800 を書いて延ばしてある（1500〜1800 年は 1 枚の面）。
 describe('B259: 国の存続期間を延ばした期間の歴史の錨を、一覧から削除する', () => {
