@@ -24,6 +24,7 @@
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { effectiveEnd, normalizeSeries, type AnchorEntry } from '../anchor-series';
+import type { WorldCoordinate } from '../coordinate';
 import {
   FEATURE_KIND,
   commonOptionalOf,
@@ -44,6 +45,7 @@ import {
 import { buildForest, descendantIds, type Forest } from '../hierarchy/forest';
 import { resolveFeatureArea, SHAPE_RESOLUTION_FAILURE } from '../hierarchy/resolve-shape';
 import { asRingId, asVertexId, type FeatureId } from '../ids';
+import { liesMidEdge } from '../knife/split-geometry';
 import type { FeatureHistory } from '../persistence/serialize';
 import { collectLeafShapeVertices } from '../promotion/direct-domain';
 import { deterministicMint } from '../promotion/materialize-over-time';
@@ -155,22 +157,48 @@ function childrenOutlineShape(
   return built !== undefined && shapeKeepsLand(built, outline) ? built : undefined;
 }
 
-/** 輪が同じ種類で、同じ点を同じ向きに回るか（始まりの頂点は問わない）。 */
+/**
+ * 輪が同じ種類で、同じ点を同じ向きに回るか（始まりの頂点は問わない）。片方だけにある点が、ほかの点を結ぶ辺の途中に
+ * 乗っているだけなら、形は同じなので数えない（隣に面を描くと、アプリが辺の途中に頂点を足すことがある）。
+ */
 function sameRing(a: RingPoints, b: RingPoints): boolean {
-  const n = a.points.length;
-  return a.type === b.type && n === b.points.length &&
-    b.points.some((_, offset) => a.points.every((p, i) => p === b.points[(i + offset) % n]));
+  const [p, q] = [withoutMidEdge(a, b), withoutMidEdge(b, a)];
+  const n = p.length;
+  return a.type === b.type && n === q.length &&
+    q.some((_, offset) => p.every((point, i) => point.key === q[(i + offset) % n]!.key));
+}
+/** `ring` の点から、`other` に無く、`other` にもある両隣を結ぶ辺の途中に乗っている点を除いたもの。 */
+function withoutMidEdge(ring: RingPoints, other: RingPoints): readonly RingPoint[] {
+  const shared = new Set(other.points.map((p) => p.key));
+  const { points } = ring;
+  const n = points.length;
+  const nextShared = (i: number, step: 1 | -1): RingPoint | undefined => {
+    for (let k = 1; k < n; k += 1) {
+      const point = points[(i + step * k + n * k) % n]!;
+      if (shared.has(point.key)) return point;
+    }
+    return undefined;
+  };
+  return points.filter((p, i) => {
+    if (shared.has(p.key) || p.at === undefined) return true;
+    const [from, to] = [nextShared(i, -1)?.at, nextShared(i, 1)?.at];
+    return from === undefined || to === undefined || !liesMidEdge(p.at, from, to);
+  });
+}
+interface RingPoint {
+  readonly key: string;
+  readonly at: WorldCoordinate | undefined;
 }
 interface RingPoints {
   readonly type: string;
-  readonly points: readonly string[];
+  readonly points: readonly RingPoint[];
 }
 const ringPointsOf = (shape: Shape, store: VertexStore): readonly RingPoints[] =>
   shape.rings.map((ring) => ({
     type: `${ring.kind} ${ring.circlingSide ?? ''}`,
     points: ring.vertexIds.map((id) => {
-      const vertex = store.byId.get(id);
-      return vertex === undefined ? '' : samePointKey(vertex.coordinate);
+      const at = store.byId.get(id)?.coordinate;
+      return { key: at === undefined ? '' : samePointKey(at), at };
     }),
   }));
 

@@ -466,9 +466,13 @@ function snapsUndone(
   calendar: Calendar,
 ): readonly SnapMark[] {
   const added = now.filter((m) => !before.some((b) => sameSnapMark(b, m, calendar)));
+  // 吸着先の番号が替わると、前からある吸着の書き置きも新しい番号へ書き換わる。吸着し直したのではないので、戻さない。
+  const replaced = before.filter((b) => isSnap(b) && !now.some((m) => sameSnapMark(b, m, calendar)));
+  const rewritten = (snap: SnapMark): boolean =>
+    replaced.some((b) => b.from === snap.from && compare(b.at, snap.at, calendar) === 0);
   const out: SnapMark[] = [];
   for (const snap of added) {
-    if (snap.trackedBefore !== undefined || snap.undoesSnap) continue;
+    if (!isSnap(snap) || rewritten(snap)) continue;
     // 同じ確定が吸着の前に番号も替えていれば、替える前の番号まで戻す。
     const root = added.slice(0, added.indexOf(snap)).reduceRight((id, m) => (m.trackedBefore === null && m.to === id ? m.from : id), snap.from);
     const later = before.filter(
@@ -481,6 +485,11 @@ function snapsUndone(
     if (was.id !== root && was.renamedOnly) out.push({ at: from, from: root, to: was.id, trackedBefore: null });
   }
   return out;
+}
+
+/** 別の頂点への吸着の書き置きか（番号の付け替えと、吸着を戻す書き置きは違う）。 */
+function isSnap(mark: SnapMark): boolean {
+  return mark.trackedBefore === undefined && !mark.undoesSnap;
 }
 
 /** `since` の年に番号 `id` の角が、書き置き `marks` を順にたどった後に持つ番号と、番号の付け替えだけで替わったか。 */

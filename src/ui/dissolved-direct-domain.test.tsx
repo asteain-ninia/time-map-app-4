@@ -37,6 +37,7 @@ import { defaultDirectDomainName } from '../domain/promotion/direct-domain';
 import { collectRawIds } from '../domain/promotion/materialize-over-time';
 import { createShape, createTerritoryRing } from '../domain/ring';
 import { createVertex, getVertex } from '../domain/vertex';
+import { createVertexReuseCheck } from '../domain/vertex-reuse';
 import { applyToEnd } from '../test-support/apply-to-end';
 import { createBulkKindLabelCommandForRoot } from './bulk-kind-label-command';
 import {
@@ -163,7 +164,8 @@ function merge(root: DomainRoot, year: number, targets: readonly string[], paren
   if (m.status !== MERGE_STATUS.Proposal) throw new Error(`合体の提案が断られた: ${JSON.stringify(m)}`);
   return committed(root, createLiveMergeBinding(accessOf(root)).startProcess(toMergeEditProposal(m.proposal, Y(year))));
 }
-function split(root: DomainRoot, id: string, year: number, lon = 13): DomainRoot {
+/** `asOnScreen` なら、角の番号を使い回すかを画面と同じ判定で決める。省くと、いつも使い回す。 */
+function split(root: DomainRoot, id: string, year: number, lon = 13, asOnScreen = false): DomainRoot {
   const target = leafAt(root, id, year);
   const store = verticesAt(root, Y(year));
   const result = executeSplit(target, store, createOpenKnifeLine([createCoordinate(lon, -1), createCoordinate(lon, 11)]))!;
@@ -174,6 +176,7 @@ function split(root: DomainRoot, id: string, year: number, lon = 13): DomainRoot
     choice: createInheritanceChoiceAt(largestPieceIndex(result, createGeoParams(40075, 0))),
     nonInherited: { attributes: createBasicAttributes('片', 0, 1), color: target.color },
     ids,
+    ...(asOnScreen ? { reusable: createVertexReuseCheck(root.histories, Y(year), calendar, root.snapMarks) } : {}),
   });
   const edit = toSplitEditProposal(proposal, Y(year));
   const binding = createLiveKnifeBinding(accessOf(root));
@@ -389,6 +392,22 @@ describe('国が終わっている年に、最上位の地物として残った�
     for (const change of [(r: DomainRoot) => deleteAnchor(r, 'P', 1900), (r: DomainRoot) => moveReturn(r, 1950)]) {
       const done = change(op(world(true)));
       expect(looks(done)).toEqual(looks(op(change(world(true)))));
+      quiet(done);
+    }
+  });
+
+  // 形を直した確定は隣の記録も戻る年で元へ戻すので、直轄領の名前だけを続けることもしない。
+  it.each([
+    ['形（角を動かす）', (r: DomainRoot) => edit(r, 'D', 1800, rename, [['d2', 21, 11]]), '最上位'],
+    ['所属（1 枚の面 W の下へ移す）', (r: DomainRoot) => reparent(edit(r, 'D', 1800, rename), 1800, ['D'], parentExisting(F('W'))), 'Wの下'],
+  ] as const)('直轄領の名前と%sを直してあると、国の戻る年を後から無くす・新しくしても、名前も続けない', (_name, op, role) => {
+    const before = world(true);
+    const edited = op(before);
+    for (const change of [(r: DomainRoot) => deleteAnchor(r, 'P', 1900), (r: DomainRoot) => moveReturn(r, 1950)]) {
+      const done = change(edited);
+      expect([at(done, 'D', 1899)?.attributes.name, roleOf(done, 'D', 1899)]).toEqual(['旧領', role]);
+      // 1900 年からは、直していない直轄領で同じ編集をしたときと同じ。
+      for (const year of [1900, 1949, 1950, 3000]) expect(picture(done, year), String(year)).toEqual(picture(change(before), year));
       quiet(done);
     }
   });
@@ -1202,6 +1221,33 @@ describe('最上位の地物として残った直轄領の角を、離れた面�
     const last = run(bare, [...steps, addAtCorners]);
     expect(outlines(last)).toEqual(outlines(first));
     quiet(last);
+  });
+
+  it.each([
+    ['国の戻った後の年に改名した面が吸着先の角を引く', []],
+    ['隣の年にも別の面が同じ角へ吸着してある', [snap('Y', 1770, 'y', 'd2')]],
+  ] as const)('前からある吸着の後の年に直轄領を分割しても、吸着した角の面を後から足した場合と先に足した場合で同じ: %s', (_name, more) => {
+    const steps = [
+      snap('Z', 1750, 'z', 'd2'),
+      (r: DomainRoot) => edit(r, 'Z', 1950, rename),
+      (r: DomainRoot) => edit(r, 'D', 1200, (f) => f, [['d2', 21, 10]]),
+      ...more,
+      (r: DomainRoot) => split(r, 'D', 1800, 17, true),
+    ];
+    const addK3 = add('K3', 1740, ['z', 'k1', 'k2'], [['k1', 24, 5], ['k2', 22, 5]]);
+    const run = (r: DomainRoot, list: readonly ((root: DomainRoot) => DomainRoot)[]) => list.reduce((root, step) => step(root), r);
+    const [first, last] = [run(bare, [addK3, ...steps]), run(bare, [...steps, addK3])];
+    expect(outlines(last)).toEqual(outlines(first));
+    for (const r of [first, last]) {
+      // 戻す吸着はどの確定も足していない。前からある吸着を戻すと、離れた角の番号（z・y）へ戻る書き置きが残る。
+      expect((r.snapMarks ?? []).filter((m) => m.undoesSnap)).toEqual([]);
+      for (const year of YEARS.filter((y) => y >= 1750)) {
+        const at1 = featuresAt(r, Y(year)).flatMap((f) => (f.kind === 'leaf' ? f.shape.rings.flatMap((ring) => ring.vertexIds) : []))
+          .filter((v) => { const c = getVertex(verticesAt(r, Y(year)), v)!.coordinate; return c.lon === 21 && c.lat === 10; });
+        expect(new Set(at1).size, `${String(year)} 年の (21,10) の頂点の番号`).toBe(1);
+      }
+      quiet(r);
+    }
   });
 
   it('吸着先の角をもともと使う面と、吸着した後の角へつないだ面は、国が戻る年からも吸着先の角のまま', () => {
