@@ -17,7 +17,7 @@
 
 import type { WorldCoordinate } from '../domain/coordinate';
 
-import { DEFAULT_ADD_STYLE, draftCursor, snapRingPrimitive, type SnapRingStyle } from './add-batch';
+import { DEFAULT_ADD_STYLE, snapRingPrimitive, type SnapRingStyle } from './add-batch';
 import { draftOutline } from './draft-outline';
 import {
   closingPrimitives,
@@ -74,10 +74,10 @@ export function buildDrillPrimitives(
   draft: DrillDraft,
   style: DrillStyle = DEFAULT_DRILL_STYLE,
 ): DrawPrimitive[] {
-  const snapped = draft.previewSnap ?? undefined;
-  const snapRing = snapped === undefined ? [] : [snapRingPrimitive(snapped, style)];
+  const snapped = draft.previewSnap ?? null;
+  const snapRing = snapped === null ? [] : [snapRingPrimitive(snapped, style)];
   if (draft.region.length === 0) return snapRing;
-  const outline = draftOutline(draft.region, draftCursor(draft.preview, snapped));
+  const outline = draftOutline(draft.region, draft.preview);
   return [
     ...placedEdgePrimitives(outline, style, style.regionStroke),
     ...closingPrimitives(outline, draft.region.length >= 3, style, style.regionStroke),

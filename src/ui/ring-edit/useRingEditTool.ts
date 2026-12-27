@@ -38,7 +38,7 @@ import type { TimePoint } from '../../domain/time/time-point';
 import type { VertexStore } from '../../domain/vertex';
 import type { FeatureSnapshot, ReleaseOutcome } from '../../domain/editing/index';
 import { EDIT_REFUSAL, RELEASE_OUTCOME } from '../../domain/editing/index';
-import { circlingProblem, firstPointWithin } from '../../domain/world-ring/circling-draft';
+import { circlingProblem, firstPointWithin, VERTEX_REUSE } from '../../domain/world-ring/circling-draft';
 import { readOutlinePress } from '../../domain/world-ring/pole-press';
 import { resolveWorldArea } from '../../domain/world-ring/recorded-shape';
 import { locateInWorldArea } from '../../domain/world-ring/world-ring';
@@ -59,6 +59,8 @@ import {
   placeFirstVertex,
   parentDepthOf,
   placeVertex,
+  besideFirst,
+  pressFirst,
   readRingCircling,
   resetDraft,
   ringDraftBreak,
@@ -554,7 +556,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
         snapCandidateAt(leaf, at, placed.vertices.length, suppressSnap));
       // 同じ輪が同じ頂点を 2 回引く形は作らない（FR-32。［面を追加］と同じ断り）。
       const reuse = proximity === null ? null : vertexReuse(placed, proximity.vertexId, proximity.coordinate);
-      if (reuse === 'same-turn') {
+      if (reuse === VERTEX_REUSE.SameTurn) {
         setMessage(ADD_STRINGS.snapAlreadyUsed);
         return;
       }
@@ -697,14 +699,14 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
           discard();
           return;
         }
-        const besideFirst = firstPointWithin(draft.vertices, point, reachDeg) !== null;
-        if (!suppressSnap && besideFirst) {
+        const nearFirst = firstPointWithin(draft.vertices, point, reachDeg) !== null;
+        if (!suppressSnap && nearFirst) {
           setMessage(null);
-          setDraft((d) => (d === null ? d : { ...d, returnedToFirst: true }));
+          const near = snapCandidateAt(leaf, draft.vertices[0]!, draft.vertices.length, false);
+          setDraft((d) => (d === null ? d : pressFirst(d, near)));
           return;
         }
-        // 吸着を切って最初の点のすぐ横に置くのは、点をそこへ足す操作で、右の端の角を描く操作ではない。
-        if (besideFirst) setDraft((d) => (d === null ? d : { ...d, returnedToFirst: false }));
+        if (nearFirst) setDraft((d) => (d === null ? d : besideFirst(d)));
         placeAddVertex(leaf, point, draft, suppressSnap, poleReach);
         return;
       }
@@ -737,6 +739,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
       acquireTarget,
       resolveTargetLeaf,
       placeAddVertex,
+      snapCandidateAt,
       deleteRingAt,
       discard,
     ],
@@ -748,7 +751,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
       if (conflictPaused || draft === null) return;
       const first = firstPointWithin(draft.vertices, pressed, reachDeg);
       if (first !== null && !suppressSnap) {
-        setDraft((d) => (d === null ? d : updatePreview(d, first, null, true)));
+        setDraft((d) => (d === null ? d : updatePreview(d, first)));
         return;
       }
       // 吸着の予告は、クリックしたときと同じ供給元・同じ条件で引く（予告と配置を食い違わせない）。
@@ -759,9 +762,10 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
         proximity === null
           ? null
           : { coordinate: proximity.coordinate, featureId: proximity.featureId, vertexId: proximity.vertexId };
-      setDraft((d) => (d === null ? d : updatePreview(d, point, previewSnap, first !== null)));
+      const { coordinate } = resolveSnap({ raw: point, gridSnap, gridSpacing, proximity });
+      setDraft((d) => (d === null ? d : updatePreview(d, coordinate, previewSnap)));
     },
-    [conflictPaused, draft, resolveTargetLeaf, snapCandidateAt],
+    [conflictPaused, draft, resolveTargetLeaf, snapCandidateAt, gridSnap, gridSpacing],
   );
 
   const undoLastVertex = useCallback(() => {
@@ -801,6 +805,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
     drawnLeaf,
     drawnStore,
     drawing?.vertices,
+    drawing?.firstPresses,
     drawing?.mode,
     drawing?.circledByUser,
     drawing?.circlingSide,

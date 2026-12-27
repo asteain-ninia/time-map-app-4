@@ -32,10 +32,10 @@ import {
   type OptionalCommonFields,
 } from '../feature';
 import { storedCoordinate } from '../geo/seam';
-import type { FeatureId, RingId, VertexId } from '../ids';
+import { asFeatureId, asRingId, asVertexId, type FeatureId, type RingId, type VertexId } from '../ids';
 import { createHoleRing, createShape, createTerritoryRing, type PoleSide, type Ring, type Shape } from '../ring';
 import type { TimePoint } from '../time/time-point';
-import { createVertex, type Vertex } from '../vertex';
+import { createVertex, createVertexStore, type Vertex, type VertexStore } from '../vertex';
 import type { WorldCoordinate } from '../coordinate';
 
 import {
@@ -189,6 +189,21 @@ function shapeOfFace(
     from += hole.vertexCount;
   }
   return createShape(rings);
+}
+
+/**
+ * 左右の端がつながって一周の輪郭に書き直した面（B665）の、記録される形と頂点。書き直していなければ undefined。上位領域の既定を
+ * 決めるために、保存の前に土地を測るのに使う。番号は仮のもの。
+ */
+export function joinedFaceShape(draft: ShapeDraft): { readonly shape: Shape; readonly vertices: VertexStore } | undefined {
+  if (draft.kind !== ADD_TOOL_KIND.Face || draft.joinedHoles === undefined) return undefined;
+  let n = 0;
+  const { vertices, vertexIds } = buildGeometry(draft, {
+    nextFeatureId: () => asFeatureId('drawn'),
+    nextVertexId: () => asVertexId(`drawn-v${String((n += 1))}`),
+  });
+  const shape = shapeOfFace(vertexIds, () => asRingId(`drawn-r${String((n += 1))}`), draft.circlingSide, draft.joinedHoles);
+  return { shape, vertices: createVertexStore(vertices) };
 }
 
 // --- Public: assemble the proposal ------------------------------------------

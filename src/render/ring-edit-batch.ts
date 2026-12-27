@@ -20,6 +20,7 @@ import { samePointAcrossSeam } from '../domain/geo/seam';
 import {
   RING_ADD_MODE,
   canConfirm,
+  drawnToward,
   readRingCircling,
   type DraftEdge,
   type RingAddDraft,
@@ -31,7 +32,6 @@ import {
   circlingCoastPrimitive,
   circlingFillPrimitive,
   DEFAULT_ADD_STYLE,
-  draftCursor,
   snapRingPrimitive,
   type SnapRingStyle,
 } from './add-batch';
@@ -143,13 +143,11 @@ export function buildRingEditPrimitives(
   broken: readonly DraftEdge[] = [],
 ): DrawPrimitive[] {
   if (drawn === null) return [];
-  // カーソルの点を置くと、その前に足される角（B665）も、置いた点と同じに描く。
-  const draft = drawn.previewCorner === null
-    ? drawn
-    : { ...drawn, vertices: [...drawn.vertices, drawn.previewCorner], shares: [...drawn.shares, null], returnedToFirst: false, previewCorner: null };
+  // 最初の点を押した所の角（B665）は、カーソルの点を置いた後の形で決める。
+  const draft = drawnToward(drawn, drawn.preview);
   const accent = accentStroke(draft.mode, style);
   const circling = drawableCircling(draft);
-  const outline = draftOutline(draft.vertices, draftCursor(draft.preview, draft.previewSnap?.coordinate));
+  const outline = draftOutline(draft.vertices, draft.preview);
   return [
     ...(circling === null
       ? [
