@@ -37,7 +37,6 @@ const TEXT_READING_TESTS = [
 ];
 
 const baseArg = process.argv.find((arg) => arg.startsWith('--base='));
-const base = baseArg === undefined ? undefined : baseArg.slice('--base='.length);
 
 function run(label, command) {
   const started = Date.now();
@@ -56,6 +55,18 @@ function gitLines(command) {
   if (result.status !== 0) throw new Error(`git が失敗した: ${command}\n${result.stderr}`);
   return result.stdout.split('\n').map((line) => line.trim()).filter((line) => line !== '');
 }
+
+/**
+ * 比べる元のコミットを 40 桁の番号にする。vitest は `--changed` の値が数に読めると数へ変えてしまい
+ * （`586763e23` は指数の形に読める）、テストを 1 本も走らせずに緑で終わる。
+ */
+function fullCommitId(ref) {
+  const [id] = gitLines(`git rev-parse --verify "${ref}^{commit}"`);
+  if (id === undefined) throw new Error(`コミットが見つからない: ${ref}`);
+  return id;
+}
+
+const base = baseArg === undefined ? undefined : fullCommitId(baseArg.slice('--base='.length));
 
 const changed = [
   ...gitLines(`git -c core.quotepath=off diff --name-only ${base ?? 'HEAD'}`),
