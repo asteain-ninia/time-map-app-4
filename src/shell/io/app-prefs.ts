@@ -80,7 +80,7 @@ export function appPrefsPath(userDataDir: string): string {
 
 /**
  * 読み込んだ文字列を設定として解釈する。未知の項目は破棄し、欠けている項目は既定値で補う。
- * 古い版と新しい版のファイルが混在しても、起動が止まらないようにするためである。
+ * 手で書き換えたファイルや一部が壊れたファイルでも、起動が止まらないようにするためである。
  */
 export function parseAppPrefs(text: string): AppPrefs {
   let value: unknown;
@@ -101,7 +101,7 @@ export function parseAppPrefs(text: string): AppPrefs {
       DEFAULT_APP_PREFS.autoSaveIntervalMinutes,
     ),
     backupGenerations: integerInRange(
-      raiseToGenerationsFloor(record['backupGenerations']),
+      record['backupGenerations'],
       BACKUP_GENERATIONS_RANGE,
       DEFAULT_APP_PREFS.backupGenerations,
     ),
@@ -139,21 +139,6 @@ function appSettingsOf(record: Readonly<Record<string, unknown>>, base: AppSetti
     undoStackSize: numberOr(record['undoStackSize'], isValidUndoStackSize, base.undoStackSize),
     showConflictGuide: booleanOr(record['showConflictGuide'], base.showConflictGuide),
   };
-}
-
-/**
- * 下限を 2 に引き上げる前のファイルには 1 が保存されている可能性がある（増分 8D の手直し）。
- * 1 は 2 として解釈する。既定値の 10 に戻すと、利用者が減らしたかった世代数が意図せず 5
- * 倍になるためである。0 以下、小数、文字列などの不正な値は従来どおり既定値に戻すため、
- * ここでは変換しない。
- */
-function raiseToGenerationsFloor(raw: unknown): unknown {
-  return typeof raw === 'number' &&
-    Number.isInteger(raw) &&
-    raw >= 1 &&
-    raw < BACKUP_GENERATIONS_RANGE.min
-    ? BACKUP_GENERATIONS_RANGE.min
-    : raw;
 }
 
 /**
