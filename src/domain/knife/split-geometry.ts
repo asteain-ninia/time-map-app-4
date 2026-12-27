@@ -86,7 +86,7 @@ import {
   type KnifeLineKind,
 } from './knife-line';
 import { circlingCut } from './circling-cut';
-import { arrangedPieces, cutSides, INITIAL_PLACES, splitResultOf, type IslandPlaces, type SplitOutline, type SplitOutlines } from './islands';
+import { arrangedPieces, cutSides, INITIAL_PLACES, largestFirst, splitResultOf, type IslandPlaces, type SplitOutline, type SplitOutlines } from './islands';
 import { SPLIT_REJECT_TEXT } from './messages';
 import { ringHasOneCellWidth } from './closed-split-width';
 import { interiorPoint } from './piece-summary';
@@ -1268,7 +1268,7 @@ interface DividedOutline {
  * 外周が 2 つ以上ある面を、外周ごとに、線を描いた所だけで切る（B69）。線を延ばすのは、線の端が穴の中にある土地と、外周が
  * 自分に接する土地と、切片で分けると片どうしの端が合わない土地の中だけである。線が通らない土地は、切らずに元の形のまま返す。
  * 線が通ったのに切れない土地が 1 つでもあれば、面の全体を断る。`InvalidShape` は組み直して求め直すので、ほかの理由で断る土地が
- * 無いときだけ返す。
+ * 無いときだけ返す。土地は {@link largestFirst} の順で返す。
  */
 function cutEachOutline(
   linePts: readonly WorldCoordinate[],
@@ -1281,7 +1281,7 @@ function cutEachOutline(
   const outlines: DividedOutline[] = [];
   let restoresNearby = false;
   let invalidShape = false;
-  for (const whole of mp.map((poly): GeoMultiPolygon => [poly])) {
+  for (const whole of largestFirst(mp.map((poly): GeoMultiPolygon => [poly]), sideOf)) {
     const quantized = quantizeMultiPolygon(whole);
     if (!turns.some((turn) => splitIntoChords(turn, quantized).length > 0)) {
       outlines.push({ whole });
@@ -1705,15 +1705,14 @@ export function checkDirectSplit(
 /** 割らずに記録できる土地か。できない土地は、線で切った形のほかに行き先を選べない。 */
 const canStayWhole = ({ area }: SplitSide): boolean => countLongEdgesInMultiPolygon(area) === 0 && !ringRevisitsCoordinate(area);
 
-/** 外周ごとに切った土地を、行き先を変えられる島と、いつも切る土地に分けて、最初の行き先で 2 つの片に組む。 */
+/**
+ * 外周ごとに切った土地を、行き先を変えられる島と、いつも切る土地に分けて、最初の行き先で 2 つの片に組む。`outlines` は
+ * {@link largestFirst} の順で渡す。
+ */
 function splittableOutlines(outlines: readonly SplitOutline[]): SplitCheckResult {
-  const size = ({ whole }: SplitOutline): number =>
-    whole.area.reduce((sum, [outer]) => sum + Math.abs(planarRingSignedAreaX2(outer!)), 0);
-  const largestFirst = outlines.map((outline) => ({ outline, size: size(outline) })).sort((a, b) => b.size - a.size)
-    .map(({ outline }) => outline);
-  const main = largestFirst.find(({ halves }) => halves !== undefined);
+  const main = outlines.find(({ halves }) => halves !== undefined);
   const isFixed = (it: SplitOutline): boolean => it === main || (it.halves !== undefined && !canStayWhole(it.whole));
-  const parts: SplitOutlines = { fixed: largestFirst.filter(isFixed), islands: largestFirst.filter((it) => !isFixed(it)) };
+  const parts: SplitOutlines = { fixed: outlines.filter(isFixed), islands: outlines.filter((it) => !isFixed(it)) };
   const { pieces, cutsBeyondLine } = arrangedPieces(parts, largerCutSide(parts), INITIAL_PLACES);
   return {
     status: SPLIT_CHECK_STATUS.Splittable,
@@ -1774,7 +1773,7 @@ function checkCirclingSplit(leaf: LeafFeature, store: VertexStore, line: KnifeLi
     if (outlines.some(({ whole, halves }) => halves === undefined && splitIntoChords(points, whole.area).length > 0)) {
       return rejection(SPLIT_REJECT.DoesNotPierce);
     }
-    return splittableOutlines(outlines);
+    return splittableOutlines(largestFirst(outlines, ({ whole }) => whole));
   }
   const sides = divided.pieces.map(sideOfWorld);
   return { status: SPLIT_CHECK_STATUS.Splittable, pieces: sides, sideA: sides[0]!, sideB: sides[1]! };

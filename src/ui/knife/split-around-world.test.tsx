@@ -127,6 +127,26 @@ describe('一周する土地と飛び地を通る、開いた分断線', () => {
   });
 });
 
+describe('一周する土地を含む面の、いつも切る土地', () => {
+  /** いつも切る土地のうち先頭の、西の端の経度と南の端の緯度。 */
+  const mainOf = (outer: RingSpec, islands: readonly RingSpec[], line: readonly LonLat[]): LonLat => {
+    const check = checkOf(project([oneYear(face('A', outer, [], islands))]), line, false);
+    if (check.status !== SPLIT_CHECK_STATUS.Splittable) throw new Error(check.reason);
+    const { points } = check.outlines!.fixed[0]!.whole.world![0]!.outer;
+    return [Math.min(...points.map(({ lon }) => lon)), Math.min(...points.map(({ lat }) => lat))];
+  };
+  it('同じ大きさなら、輪の並び順によらず、西にあるほう、それも同じなら南にあるほうを切る（B69）', () => {
+    // 北極を囲む土地と南極を囲む土地。線は両方を切る。
+    const both: readonly LonLat[] = [[0, 50], [0, 70], [60, 70], [60, 0], [60, -70], [0, -70], [0, -50]];
+    const [north, south] = [circle(60, N), circle(-60, S)];
+    expect([mainOf(north, [south], both)[1], mainOf(south, [north], both)[1]]).toEqual([-60, -60]);
+    // 一周する土地の南に並ぶ、同じ大きさの 2 つの島。線は島だけを切る。
+    const [west, east] = [box(-60, -10, -40, 10), box(20, -10, 40, 10)];
+    const across: readonly LonLat[] = [[-70, 2], [50, 2]];
+    expect([mainOf(circle(60, N), [west, east], across), mainOf(circle(60, N), [east, west], across)]).toEqual([[-60, -10], [-60, -10]]);
+  });
+});
+
 describe('仮の線', () => {
   const drawn = (line: readonly LonLat[]) => buildKnifePrimitives({
     state: { phase: KNIFE_PHASE.DrawingCut, targetId: F('A'), line: lineOf(line, true) }, targetShape: undefined, zoom: 1,

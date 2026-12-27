@@ -5,6 +5,9 @@ import type { GeoMultiPolygon } from '../geometry/index';
 import { planarRingSignedAreaX2 } from '../geo/planar-area';
 import { coord, drawn, hole, leaf, store, territory } from '../ring-edit/fixtures';
 import { pointInPolygon, POINT_LOCATION } from '../geometry/index';
+import { wrapLonDeg } from '../geo/longitude';
+import { quantizeScalar } from '../geometry/quantize';
+import type { SplitOutline } from './islands';
 import { createOpenKnifeLine } from './knife-line';
 import { checkSplittable, executeSplit, SPLIT_CHECK_STATUS, SPLIT_REJECT } from './split-geometry';
 
@@ -145,5 +148,47 @@ describe('線が通らない島は割れない（B69）', () => {
     const { areas } = split([box(0, 10, 0, 10), box(20, 26, 0, 10)], [[-1, 5], [23, 5], [18, 7]]);
     expect(at(areas, [21, 5.3])).not.toBe(at(areas, [25, 5]));
     expect(at(areas, [21, 1])).toBe(at(areas, [21, 9]));
+  });
+});
+
+describe('同じ大きさの土地では、西にあるほう、それも同じなら南にあるほうをいつも切る（B69）', () => {
+  /** いつも切る土地と、行き先を変えられる島の、西の端の経度と南の端の緯度。 */
+  const order = (rings: readonly Outline[], line: readonly Point[]) => {
+    const { feature, vertices } = country(...rings);
+    const { fixed, islands } = executeSplit(feature, vertices, createOpenKnifeLine(drawn(line)))!.outlines!;
+    const corner = ({ whole }: SplitOutline): Point => {
+      const points = whole.area.flat(2);
+      return [quantizeScalar(wrapLonDeg(Math.min(...points.map(({ lon }) => lon)))), Math.min(...points.map(({ lat }) => lat))];
+    };
+    return { fixed: fixed.map(corner), islands: islands.map(corner) };
+  };
+  /** 並び順・頂点の始まり・向きを変えたもの。 */
+  const arrangements = (rings: readonly Outline[]): readonly (readonly Outline[])[] =>
+    rings.flatMap((_, i) => [rings, [...rings].reverse()].map((it) => [...it.slice(i), ...it.slice(0, i)])).flatMap((it) => [
+      it,
+      it.map(({ points }, i) => ({ points: [...points.slice(i + 1), ...points.slice(0, i + 1)] })),
+      it.map(({ points }, i) => ({ points: i % 2 === 0 ? [...points].reverse() : points })),
+    ]);
+
+  it.each<[string, readonly Outline[], readonly Point[], readonly Point[]]>([
+    ['東西に並ぶ', [box(-60, -40, -10, 10), box(20, 40, -10, 10), box(0, 5, 22, 27)], [[-70, 2], [50, 2]], [[-60, -10], [20, -10], [0, 22]]],
+    ['西の端がそろう', [box(0, 10, 20, 30), box(0, 10, 0, 10), box(30, 31, 0, 1)], [[5, 40], [5, -10]], [[0, 0], [0, 20], [30, 0]]],
+    ['計算の端数で東のほうが大きく出る', [
+      { points: [[32.3, 0.1], [33, 0.1], [33, 0.8]] },
+      { points: [[0.1, 0.1], [0.8, 0.1], [0.8, 0.8]] },
+    ], [[-1, 0.3], [40, 0.3]], [[0.1, 0.1], [32.3, 0.1]]],
+    ['日付変更線をまたぐ', [box(170, 174, 0, 4), box(178, 182, 0, 4), box(186, 190, 0, 4)], [[165, 1], [195, 1]], [[-174, 0], [170, 0], [178, 0]]],
+  ])('%s', (_, rings, line, [first, ...rest]) => {
+    for (const it of arrangements(rings)) expect(order(it, line)).toEqual({ fixed: [first], islands: rest });
+  });
+
+  it('大きさも西と南の端も同じなら、並び順によらず同じ土地を切る', () => {
+    const lands: readonly Outline[] = [{ points: [[0, 0], [10, 10], [10, 6]] }, { points: [[0, 0], [10, 0], [10, 4]] }];
+    const mains = arrangements(lands).map((rings) => {
+      const { feature, vertices } = country(...rings);
+      const { fixed } = executeSplit(feature, vertices, createOpenKnifeLine(drawn([[8, 20], [8, -10]])))!.outlines!;
+      return Math.max(...fixed[0]!.whole.area.flat(2).map(({ lat }) => lat));
+    });
+    expect(new Set(mains).size).toBe(1);
   });
 });

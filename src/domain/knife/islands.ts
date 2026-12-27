@@ -4,6 +4,11 @@
 // 画面で、島ごとに行き先を変えられる。片の形と切り口は、いつもここで組み直した結果（`SplitResult.pieces`・`edgeCuts`）を
 // 読む。純粋。
 
+import { wrapLonDeg } from '../geo/longitude';
+import { cellRingSignedAreaX2 } from '../geo/planar-area';
+import { QUANTIZE_SCALE, toCell, toCellCoordinates } from '../geometry/quantize';
+import type { GeoRing } from '../geometry/types';
+import { developedRing, WORLD_RING_KIND } from '../world-ring/world-ring';
 import type { EdgeCutPoint, SplitResult, SplitSide } from './split-geometry';
 
 /** 外周 1 つ分の土地。 */
@@ -19,10 +24,57 @@ export interface SplitOutline {
 }
 
 export interface SplitOutlines {
-  /** いつも線で切る土地。切った外周のうちいちばん大きいものが入るので、どちらの片も空にならない。 */
+  /** いつも線で切る土地。切った外周のうち {@link largestFirst} の先頭が入るので、どちらの片も空にならない。 */
   readonly fixed: readonly SplitOutline[];
-  /** 行き先を変えられる島。大きい順。 */
+  /** 行き先を変えられる島。{@link largestFirst} の順。 */
   readonly islands: readonly SplitOutline[];
+}
+
+const MAP_WEST_CELL = toCell(-180);
+
+/** 土地の順を決める値。目盛りの整数で持つ。 */
+interface LandRank {
+  readonly area2: bigint;
+  readonly west: number;
+  readonly south: number;
+  readonly outers: readonly GeoRing[];
+}
+
+function rankOf({ area, world }: SplitSide): LandRank {
+  const outers = (world?.map(({ outer }) => developedRing(outer)) ?? area.map(([outer]) => outer!)).map(toCellCoordinates);
+  let area2 = 0n;
+  let [west, south] = [Infinity, Infinity];
+  for (const outer of outers) {
+    const signed = cellRingSignedAreaX2(outer);
+    area2 += signed < 0n ? -signed : signed;
+    for (const { lon, lat } of outer) [west, south] = [Math.min(west, lon), Math.min(south, lat)];
+  }
+  const circling = world?.some(({ outer }) => outer.kind === WORLD_RING_KIND.Circling) === true;
+  return { area2, west: circling ? MAP_WEST_CELL : toCell(wrapLonDeg(west / QUANTIZE_SCALE)), south, outers };
+}
+
+/** 西の端から測った頂点を、西から、同じ経度では南から並べたもの。 */
+function sortedPoints({ outers }: LandRank): readonly number[] {
+  const points = outers.flat();
+  const west = points.reduce((min, { lon }) => Math.min(min, lon), Infinity);
+  return points.map(({ lon, lat }) => [lon - west, lat] as const).sort((a, b) => a[0] - b[0] || a[1] - b[1]).flat();
+}
+
+function comparePoints(a: LandRank, b: LandRank): number {
+  const [p, q] = [sortedPoints(a), sortedPoints(b)];
+  const i = p.findIndex((value, at) => value !== q[at]);
+  return i < 0 ? p.length - q.length : p[i]! - (q[i] ?? -Infinity);
+}
+
+/**
+ * 土地を大きい順に並べる。同じ大きさなら西の端が西にあるほう、それも同じなら南の端が南にあるほうを先にする。面の輪の並びにも、
+ * 輪の始まりの頂点にもよらない。面積は目盛りの整数で比べるので、計算の端数で順が変わらない。西の端は -180 度以上 180 度未満の
+ * 経度で比べ、世界を一周する土地では -180 度とする。3 つとも同じ土地は、頂点の位置で順を決める。
+ */
+export function largestFirst<T>(lands: readonly T[], sideOf: (land: T) => SplitSide): T[] {
+  return lands.map((land) => ({ land, rank: rankOf(sideOf(land)) })).sort(({ rank: a }, { rank: b }) =>
+    a.area2 === b.area2 ? a.west - b.west || a.south - b.south || comparePoints(a, b) : a.area2 > b.area2 ? -1 : 1,
+  ).map(({ land }) => land);
 }
 
 export const ISLAND_PLACE = {
