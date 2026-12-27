@@ -27,7 +27,7 @@ histories: [
         { year: 1200, features: [b.feature], vertices: b.vertices },
       ] : [])]),
     ], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS  
+    uiSettings: DEFAULT_UI_SETTINGS,
 };
   const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(p))));
   if (!isParsed(parsed)) throw Error('材料を読めません');
