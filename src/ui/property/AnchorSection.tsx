@@ -1,6 +1,6 @@
 // UI layer (U32 / property panel): the anchor section (FR-84).
 //
-// 歴史の錨の一覧はリスト表示だけとし、時間バー表示への切り替えは持たない（FR-60）。
+// 歴史の錨の一覧はリスト表示だけとする（FR-60）。
 // 地物の存在期間の確認は、画面下の時間軸が担う。
 
 import { useEffect, useRef } from 'react';

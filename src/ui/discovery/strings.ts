@@ -148,7 +148,7 @@ export const DIAGNOSTICS_STRINGS = {
  * 地物一覧（台帳）の文言（増分 4 / 設計書 §C.5 / §H.1）。
  *
  * **画面の第一表記は設計書 §H.1 に従う**: 台帳 → 「地物一覧」、素性欄 → 「選んだ地物」、
- * 束 → 「作業リスト」、種別ラベル → 「種別」、階層深度 → 「深さ」。内部語をそのまま
+ * 種別ラベル → 「種別」、階層深度 → 「深さ」。内部語をそのまま
  * 画面へ出さない（U-1 / N-30）。
  */
 export const LEDGER_STRINGS = {
@@ -209,29 +209,12 @@ export const LEDGER_STRINGS = {
     '深さの条件で非表示になっています。オプションバーの［表示 ▾］で表示に戻してください。',
   anchorCount: (n: number): string => `${String(n)}本`,
   anchorCountTitle: (n: number): string => `歴史の錨 ${String(n)} 本`,
-  /**
-   * 行の「済」の印と、その説明。
-   *
-   * 行には印だけを出し、**何を編集したかは説明に書く**（設計書 §H.1。増分 4 の手直し F3）。
-   */
-  // 行の幅が狭く、4 文字にすると地物の名前が 1 文字しか見えない。何を編集したかは説明に出る。
-  doneMark: '済',
-  doneTitleName: '名前を編集しました（作成時の名前と異なります）。',
-  doneTitleKindLabel: '種別を編集しました（作成時の種別と異なります）。',
-  doneTitleBoth: '名前と種別を編集しました（作成時と異なります）。',
   /** 重複名の見分け（3 段）。 */
   qualifierParent: (parentName: string): string => `〈${parentName}〉`,
   /** 上の書式の開き括弧。段の判定にも使うので 1 か所に置く。 */
   qualifierParentOpen: '〈',
   pathSeparator: ' › ',
   noParent: '最上位',
-  /** 3 段目: 束の通し番号（あれば）と代表点の座標。 */
-  qualifierPosition: (index: number | null, coordinate: string | null): string => {
-    const parts: string[] = [];
-    if (index !== null) parts.push(`#${String(index)}`);
-    if (coordinate !== null) parts.push(coordinate);
-    return parts.length === 0 ? '' : parts.join(' ／ ');
-  },
   /** 短い座標（行が 28px なので 6 桁は入らない）。 */
   coordinate: (lat: string, lon: string): string => `${lat} ${lon}`,
   north: '北',
@@ -242,24 +225,13 @@ export const LEDGER_STRINGS = {
   /** 通史の行（年 — 名前）。 */
   historyRowLabel: (year: string, name: string): string => `${year} — ${name}`,
   /**
-   * 一覧の状態行（手直し A1 / B11）。
-   *
-   * **束が無いときは出さない**（件数は絞り込み欄の右にもう出ているので、同じ数を
-   * 2 か所に置くだけの行になる）。低い窓では 1 行が行 1 つぶんの高さに相当する。
+   * 一覧の状態行（手直し A1）。**隠れた行があるときだけ出す**（件数は絞り込み欄の右に
+   * もう出ている）。低い窓では 1 行が行 1 つぶんの高さに相当する。
    */
-  footer: (shown: number, total: number, done: number | null): string =>
-    done === null
-      ? `${String(total)} 件中 ${String(shown)} 件を表示`
-      : `${String(total)} 件中 ${String(shown)} 件を表示 ／ 編集済み ${String(done)} 件`,
-  /** 隠れている行の件数（絞り込み欄の右に足す）。 */
+  footer: (shown: number, total: number): string =>
+    `${String(total)} 件中 ${String(shown)} 件を表示`,
+  /** 隠れている行の件数（状態行の件数の後ろに足す）。 */
   hiddenCount: (n: number): string => `（うち ${String(n)} 件は非表示）`,
-  /** 送りが末尾から先頭へ回り込んだ（手直し B11）。 */
-  bundleWrapped: '末尾まで到達したため、先頭の未処理へ戻りました。',
-  /** 束が全部済んだ（送りの行き先が無い）。 */
-  bundleAllDone: 'この作業リストはすべて編集済みです。',
-  /** 送りの行き先は無いが、済んでいない地物がいまの年に存在しないだけ（B494）。 */
-  bundleRestAbsent: (n: number): string =>
-    `この作業リストの残り ${String(n)} 件は、表示中の年には存在しません。`,
   /** その場編集の断り（手直し B11）。 */
   renameEmpty: '名前は空にできません。元の名前のままにしました。',
   /** 通史の行が押せない理由（手直し G3）。 */
@@ -311,54 +283,6 @@ export const LEDGER_STRINGS = {
    */
   shownAgain: (name: string): string => `${name} を表示に戻しました。`,
   kindLabelShownAgain: (label: string): string => `種別「${label}」を表示に戻しました。`,
-} as const;
-
-/**
- * 作業リスト（内部語では「束」。設計書 §C.5 / §H.1）の文言。
- *
- * **束 ＝「絞り込み式を 1 回だけ走らせた結果を、そのときの並びと名前ごと固定したもの」。**
- */
-export const BUNDLE_STRINGS = {
-  label: '作業',
-  selectAria: '作業リストを選択',
-  expressionAria: '作業リストの絞り込み式',
-  expressionPlaceholder: '絞り込み式（例: 付近の領域[0-9]+$）',
-  makeLabel: '作業リストにする',
-  /** 束を作れたときの知らせ（2026-09-06。古い断りを上書きする）。 */
-  made: (n: number): string => `${String(n)} 件の作業リストを作成しました。`,
-  makeTitle: '現在の絞り込み結果を、並び順と当時の名前を含めて固定します。',
-  clearLabel: '終了',
-  clearTitle: '作業リストを終了します（編集した内容は残ります）。',
-  prevLabel: '◀ 前へ',
-  nextLabel: '次へ ▶',
-  /** 「3 / 220」。 */
-  position: (index: number, total: number): string =>
-    `${String(index)} / ${String(total)}`,
-  onlyUnfinishedLabel: '未処理のみ',
-  emptyResult: 'この式に一致する地物がありません。式を変更してください。',
-  /** **内部の英語をそのまま出さない**（手直し B11）。読めない式は「読めない」で足りる。 */
-  invalidExpression:
-    '式の構文が正しくありません。括弧の対応や記号を確認してください（例: 付近の領域[0-9]+$）。',
-  /** 空の式は何にでも当たるので断る（手直し B11）。 */
-  emptyExpression:
-    '式が空です。空の式はすべての地物に一致するため、条件を入力してください。',
-  /** まだ選べない既定（配線が揃っていない束の形）。 */
-  presetUnavailable: (label: string): string => `${label}（現在は使用できません）`,
-  /** 束に残っているが、いまの年には居ないメンバー（手直し G2）。 */
-  unavailableMembers: (n: number): string =>
-    `この作業リストの ${String(n)} 件は、表示中の年には存在しません（削除済み、または出現前です）。切り替え時はスキップします。`,
-  /** 束の既定の式 10 種（設計書 §C.5 の表）。実データの命名規約はアプリが知らないので、
-   *  式そのものを画面に出して編集できるようにする。 */
-  presetKana1: '仮名: ○○付近の領域NN',
-  presetKana2: '仮名: ○○の島NN',
-  presetKana3: '仮名: （○○不明国X）',
-  presetKana4: '仮名: ○○の海域NN',
-  presetKana5: '仮名: ??? を含む',
-  presetDuplicateName: '名前が重複しているもの',
-  presetNoKindLabel: '種別が未設定のもの',
-  presetChangedThisYear: 'この年に変更されたもの',
-  presetFamily: 'この地物と上位・下位領域（親・自身・子孫）',
-  presetMarked: 'チェックを付けたもの',
 } as const;
 
 /**

@@ -17,6 +17,8 @@ import { dirname, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { readSourceText } from '../../test-support/read-source-text';
+import { snapRadiusPx } from '../../domain/editing/snap';
+import { DEFAULT_FIT_PADDING_RATIO } from '../../render/fit';
 import { RAIL_GROUP_WIDTH } from '../time/rail-fold';
 import { TICK_OVERHANG_PX } from '../time/rail-ticks';
 import {
@@ -781,11 +783,32 @@ describe('時刻レールの案内の文はレーンの 1 行に収まる（B140
   });
 });
 
-describe('右パネルの幅は全部の窓で 280px（B140 で広げたものを B102 のために戻した）', () => {
-  it('既定は 280px で、窓幅で広げる @media は無い（広げると B102 の上限の保証が崩れる。現状.md B159）', () => {
-    expect(decl(ruleBody('.app-shell'), '--shell-sidebar-w')).toBe('280px');
-    expect(shellCss).not.toMatch(/--shell-sidebar-w:\s*340px/);
-    expect(shellCss).not.toMatch(/@media \(min-width: 1500px\)/);
+describe('幅の広い窓では、右サイドバーの幅と「選んだ地物」の既定の高さを大きくする（B159・B585）', () => {
+  const WIDE_FROM = 1500;
+  const wide = mediaBlock(`min-width: ${String(WIDE_FROM)}px`);
+  const toolbar = px(decl(ruleBody('.app-shell'), '--shell-toolbar-w'), '道具の欄の幅');
+  const narrowSidebar = px(decl(ruleBody('.app-shell'), '--shell-sidebar-w'), '右サイドバーの幅');
+  const wideSidebar = px(decl(ruleBody('.app-shell', wide), '--shell-sidebar-w'), '広い窓の右サイドバーの幅');
+
+  it('既定は 280px で、広い窓では 2 割広い', () => {
+    expect(narrowSidebar).toBe(280);
+    expect(wideSidebar).toBe(336);
+  });
+
+  it('切り替わる幅でも、地図は 1366px の窓より狭くならない', () => {
+    expect(WIDE_FROM - toolbar - wideSidebar).toBeGreaterThanOrEqual(1366 - toolbar - narrowSidebar);
+  });
+
+  it('動作保証の上限の窓（幅 3840px）の［全体表示］で、吸着の半径が設定の 50px のまま効く（B102）', () => {
+    const zoom = (3840 - toolbar - wideSidebar) / (360 * (1 + 2 * DEFAULT_FIT_PADDING_RATIO));
+    expect(snapRadiusPx(50, zoom)).toBe(50);
+  });
+
+  it('下の区画の既定の高さだけを変え、仕切りで決めた高さ（inline の flex）と可動域は変えない', () => {
+    const list = ruleBody(".sidebar__panel[data-testid='sidebar-panel-list']", wide);
+    expect(decl(list, 'flex')).toBe('0 1 max(281px, min(60%, 100% - 475px))');
+    expect(list).not.toMatch(/min-height|!important/);
+    expect(wide).not.toContain('sidebar-panel-properties');
   });
 });
 

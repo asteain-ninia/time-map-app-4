@@ -11,20 +11,18 @@
 //   5. **5,000 行の合成データで、台帳の DOM の行が 20 個以下**（仮想スクロール）＋
 //      **いちばん下まで送れる**（行の実高が 28px ちょうど＝同 A3）
 //   6. 行が [色][展開][名前][種別][錨の本数][👁] を運び、**隠しても行は消えない**（同 B1）
-//   7. **作業のまとまりを作った瞬間**に、先頭の未処理が選ばれ、名前欄に焦点が入る
-//   8. **その場編集**（名前）と、**素性欄の Enter＝保存して次へ**
-//   9. **「済」は保存しない**（同じ式を選び直せば同じ並びで出て、直したものが済になる）
-//  10. **V3 の 3 手**（Ctrl+P → 打つ → Enter で一覧の行・素性欄が揃う。同 B2）
-//  11. **一覧の鍵盤**（矢印・Home/End・F2。窓の外の行にも届く。同 B8）
-//  12. **読むだけの断りに「次の一手」のボタンが添う**（同 E1 / K-6）
-//  13. **隠した地物を一覧から選ぶと地図に出る**（「必ず描く」。旧 BUG#3 の後継）
-//  14. **親欄の 3 ボタンが無効で、理由の文が出ている**
-//  15. **表示制御がオプションバーの「表示 ▾」から 1 クリックで開く**（C7）
+//   7. **その場編集**（名前）
+//   8. **V3 の 3 手**（Ctrl+P → 打つ → Enter で一覧の行・素性欄が揃う。同 B2）
+//   9. **一覧の鍵盤**（矢印・Home/End・F2。窓の外の行にも届く。同 B8）
+//  10. **読むだけの断りに「次の一手」のボタンが添う**（同 E1 / K-6）
+//  11. **隠した地物を一覧から選ぶと地図に出る**（「必ず描く」。旧 BUG#3 の後継）
+//  12. **親欄の 3 ボタンが無効で、理由の文が出ている**
+//  13. **表示制御がオプションバーの「表示 ▾」から 1 クリックで開く**（C7）
 //
 // **`toBeVisible()` で「見えている」を測らない**（教訓 5.62）。祖先のスクロール範囲の外に
 // ある要素も真になるので、行の可視は **矩形の交差** で数える（`rowsInsidePanel`）。
 //
-// 実データ（「???州」10 件の見分け・深さ 1 の州を選ぶと描かれる・束の保存と復元）は
+// 実データ（「???州」10 件の見分け・深さ 1 の州を選ぶと描かれる）は
 // `real-data-inc4.spec.ts`。Ctrl+P の中身は `help-tools.spec.ts`。
 
 import { expect, test, type Page } from '@playwright/test';
@@ -120,7 +118,7 @@ async function rowsInsidePanel(page: Page): Promise<number> {
   });
 }
 
-test.describe('増分 4 — 右パネルの 2 区画・台帳・作業のまとまり', () => {
+test.describe('増分 4 — 右パネルの 2 区画・台帳', () => {
   test('2 区画が同時に見える（タブを押さずに一覧と素性欄が両方読める）', async () => {
     const { app, page } = await launchApp();
     try {
@@ -184,10 +182,9 @@ test.describe('増分 4 — 右パネルの 2 区画・台帳・作業のまと�
       for (let i = 0; i < 40; i += 1) await splitter.press('ArrowDown');
       await page.waitForTimeout(200);
 
-      // 束を作る＝名前欄へ焦点が入る第 1 手（設計書 §C.5）。
-      await page.getByTestId('bundle-expression').fill('^合成地物00[0-2][0-9]$');
-      await page.getByTestId('bundle-make').click();
+      await page.getByTestId('feature-list-item-syn-0000').click();
       const name = page.getByLabel('名前', { exact: true });
+      await name.focus();
       await expect(name).toBeFocused();
 
       // **保存列に隠れていない**（重なりが 0 で、素性欄の器の中に完全に入っている）。
@@ -366,68 +363,6 @@ test.describe('増分 4 — 右パネルの 2 区画・台帳・作業のまと�
       await expect(page.getByTestId(`ledger-eye-${id}`)).toHaveText('🚫');
       await page.getByTestId(`ledger-eye-${id}`).click();
       await expect(page.getByTestId(`ledger-row-${id}`)).toHaveAttribute('data-hidden', 'false');
-    } finally {
-      await app.close();
-    }
-  });
-
-  test('作業のまとまりを作った瞬間に、先頭の未処理が選ばれ、名前欄に焦点が入る', async () => {
-    const { app, page } = await launchApp();
-    try {
-      await loadSyntheticProject(page, 30);
-      // 鍵を「直せる」にしてから（読むだけでは直せない＝K-6）。
-      await enterEditMode(page);
-
-      // 自分で式を書く（既定の式は実データの命名規約なので、合成データには当たらない）。
-      await page.getByTestId('bundle-expression').fill('^合成地物00[0-2][0-9]$');
-      await page.getByTestId('bundle-make').click();
-
-      // ①先頭の未処理が選ばれる ②名前欄に焦点が入る ③件数が出る
-      await expect(page.getByTestId('app-active-feature')).toHaveText('syn-0000');
-      await expect(page.getByTestId('bundle-position')).toHaveText('1 / 30');
-      await expect(page.getByLabel('名前', { exact: true })).toBeFocused();
-    } finally {
-      await app.close();
-    }
-  });
-
-  test('素性欄の Enter は「保存して次へ」— 直したものは「済」になり、束の並びは動かない', async () => {
-    test.setTimeout(120_000);
-    const { app, page } = await launchApp();
-    try {
-      await loadSyntheticProject(page, 30);
-      await enterEditMode(page);
-      // **錨の開始年ではない年へ移ってから直す。** 保存は「いま見ている年」に効く
-      // （裁定 §N-2）ので、錨の開始年ちょうどで直すとその錨を **上書き** し、過去の
-      // 名前が残らない ―― そのときは「開き直して同じ式を選ぶ」で束に戻ってこない
-      // （`docs/現状.md` B51）。実運用は「ある年を見ながら直す」なので、こちらが常態。
-      await jumpToYear(page, 1200);
-      await page.getByTestId('bundle-expression').fill('^合成地物00[0-2][0-9]$');
-      await page.getByTestId('bundle-make').click();
-      await expect(page.getByTestId('app-active-feature')).toHaveText('syn-0000');
-
-      const name = page.getByLabel('名前', { exact: true });
-      await name.fill('本名アルファ');
-      await name.press('Enter');
-
-      // **次の未処理へ送られる**（カーソルも進む）。
-      await expect(page.getByTestId('app-active-feature')).toHaveText('syn-0001');
-      await expect(page.getByTestId('bundle-position')).toHaveText('2 / 30');
-
-      // **直したものは「済」の印が付く**（保存しない導出）。
-      await expect(page.getByTestId('ledger-done-syn-0000')).toBeVisible();
-      // **束の並びは動かない** — 改名しても 1 番目は syn-0000 のままである
-      // （報告 E §2.10 の「改名すると絞り込みが 0 件になる」が構造的に消える）。
-      await expect(page.getByTestId('bundle-prev')).toBeEnabled();
-      await page.getByTestId('bundle-prev').click();
-      await expect(page.getByTestId('app-active-feature')).toHaveText('syn-0000');
-      await expect(page.getByTestId('bundle-position')).toHaveText('1 / 30');
-
-      // **同じ式で作り直しても同じ 30 件が同じ並びで出て、済が残る**（開き直しても
-      // 続けられる仕掛けの芯 ―― 式は通史で当てはめるので、改名しても束から落ちない）。
-      await page.getByTestId('bundle-make').click();
-      await expect(page.getByTestId('bundle-position')).toHaveText(/\/ 30$/);
-      await expect(page.getByTestId('ledger-done-syn-0000')).toBeVisible();
     } finally {
       await app.close();
     }
@@ -750,10 +685,9 @@ test.describe('増分 4 — 右パネルの 2 区画・台帳・作業のまと�
 
   // 2026-09-06、2 回目の手直し（3）。**名前欄に焦点が残ったままでも取り消せる。**
   //
-  // 素性欄の Enter は「保存して次へ」なので、送ったあと焦点は次の地物の名前欄に入った
-  // ままである。旧版はそこで Ctrl+Z を押しても「焦点が入力欄にある」というだけで
+  // 名前欄の Enter は保存するだけで、焦点は名前欄に残る。旧版はそこで Ctrl+Z を押しても「焦点が入力欄にある」というだけで
   // 大域の門番が止め、**押しても何も起きなかった**。ここでは **焦点を外さずに**押す。
-  test('名前欄に焦点を残したまま Ctrl+Z が効く（保存して次へ、の直後）', async () => {
+  test('名前欄に焦点を残したまま Ctrl+Z が効く（Enter で保存した直後）', async () => {
     test.setTimeout(120_000);
     const { app, page } = await launchApp();
     try {
@@ -762,12 +696,12 @@ test.describe('増分 4 — 右パネルの 2 区画・台帳・作業のまと�
       await page.getByTestId('feature-list-item-syn-0000').click();
       const name = page.getByLabel('名前', { exact: true });
       await name.fill('直した名前');
-      await name.press('Enter'); // 保存して次へ（焦点は次の地物の名前欄へ）
+      await name.press('Enter'); // 保存する（焦点は名前欄に残る）
       await expect(page.getByTestId('feature-list-item-syn-0000')).toContainText('直した名前');
 
       // **焦点は入力欄のまま。** ここが検査の芯なので、押す前に確かめる。
       const focusedTag = await page.evaluate(() => document.activeElement?.tagName ?? '');
-      expect(focusedTag, '「保存して次へ」の直後に焦点が入力欄に無い').toBe('INPUT');
+      expect(focusedTag, 'Enter で保存した直後に焦点が入力欄に無い').toBe('INPUT');
 
       await page.keyboard.press('Control+z');
       await expect(page.getByTestId('feature-list-item-syn-0000')).toContainText('合成地物0000');

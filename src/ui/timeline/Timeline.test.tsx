@@ -615,7 +615,7 @@ describe('B404 — 時間軸スライダーの打鍵', () => {
     render(<Timeline store={store()} />);
     fireEvent.keyDown(slider(), { key: 'ArrowRight' });
     expect(yearInput().value).toBe('1001');
-    // Alt+←（時間を戻す）・Alt+↑/↓（一覧の送り）は大域の割り当て。
+    // Alt+←（時間を戻す）は大域の割り当て。
     // ここでも受けると、年が動いたうえで大域も効いて二重になる。
     fireEvent.keyDown(slider(), { key: 'ArrowLeft', altKey: true });
     fireEvent.keyDown(slider(), { key: 'ArrowUp', altKey: true });
