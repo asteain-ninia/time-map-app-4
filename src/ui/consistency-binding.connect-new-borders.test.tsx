@@ -109,6 +109,40 @@ describe('隣が別の年にだけ持つ頂点（原則 3）', () => {
     sound(after);
   });
 
+  it('隣が終わるだけの年では、頂点を残し、歴史の錨を分けない。先に面を描いてから隣を終わらせたのと同じ記録になる', () => {
+    const N = (end?: number) => project([hist('N', [{ ...rec('N', 900, mid), ...(end === undefined ? {} : { end }) }])]);
+    const after = add(N(1500), 'T', 1000, T);
+    expect(starts(after, 'T')).toEqual(['1000']);
+    expect(at(after, 'T', 1600)).toContain('m@10,5');
+    expect(after.histories.find((h) => h.featureId === F('T'))).toEqual(add(N(), 'T', 1000, T).histories.find((h) => h.featureId === F('T')));
+    sound(after);
+  });
+
+  it('重なりの解決で削った面でも、隣が終わるだけの年では歴史の錨を分けない', () => {
+    const root = project([hist('N', [{ ...rec('N', 900, mid), end: 1500 }]), hist('P', [rec('P', 900, box('p', 18, 0, 30, 10))])]);
+    const after = add(root, 'T', 1000, T, ['P', 'N', 'T']);
+    expect(starts(after, 'T')).toEqual(['1000']);
+    expect(at(after, 'T', 1600)).toContain('m@10,5');
+    sound(after);
+  });
+
+  it('隣が終わった後の年から、同じ境を頂点なしで持つ面があれば、その年からは頂点を外す', () => {
+    const E = [{ ...rec('N', 900, mid), end: 1500 }];
+    const root = project([hist('N', E), hist('M', [rec('M', 1700, [['m0', 0, 0], ['n1', 10, 0], ['n2', 10, 10], ['m3', 0, 10]])])]);
+    const after = add(root, 'T', 1000, T);
+    expect(starts(after, 'T')).toEqual(['1000', '1700']);
+    expect([1000, 1600, 1700].map((year) => at(after, 'T', year).includes('m@10,5'))).toEqual([true, true, false]);
+    sound(after);
+  });
+
+  it('境の別々の所に接する隣が次々に終わっても、終わる年では歴史の錨を分けない', () => {
+    // 100 年ごとに終わる 10 の隣が、T の西の辺に縦に並ぶ。
+    const root = project(Array.from({ length: 10 }, (_, i) => hist(`N${String(i)}`, [{ ...rec(`N${String(i)}`, 900, box(`q${String(i)}-`, 0, i, 10, i + 1)), end: 1100 + i * 100 }])));
+    const after = add(root, 'T', 1000, box('t', 10, 0, 20, 10));
+    expect(starts(after, 'T')).toEqual(['1000']);
+    expect(issues(after)).toEqual([]);
+  });
+
   it('頂点がより新しい年に別の位置へ動くなら、途中の年だけ共有することはしない', () => {
     const moved: readonly Pt[] = [plain[0]!, plain[1]!, ['m', 9, 5], plain[2]!, plain[3]!];
     const root = project([hist('N', [rec('N', 0, plain), rec('N', 1200, mid), rec('N', 1400, moved)])]);

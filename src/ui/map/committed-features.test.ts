@@ -32,6 +32,7 @@ import type { FeatureHistory } from '../../domain/persistence/serialize';
 
 import type { DisplayControlInput } from '../../render/display-pipeline';
 import * as displayBridge from '../../render/display-bridge';
+import { NAME_ROLE } from '../../render/feature-layer';
 import {
   DEFAULT_FILTER_STATE,
   FEATURE_KIND_AXIS,
@@ -340,6 +341,60 @@ describe('buildCommittedFeatures', () => {
     });
   });
 
+  // B332: 表示条件で非表示にした上位領域は、下位領域を選んでいるあいだも塗らず、枠線だけで示す。
+  describe('B332: 非表示にした上位領域は枠線だけ', () => {
+    const agg = asFeatureId('agg-1');
+    const a = asFeatureId('leaf-a');
+    function twoLevel(): DomainProject {
+      const la = squareLeaf('leaf-a', 'A州', 0, 0, 10);
+      const lb = squareLeaf('leaf-b', 'B州', 20, 0, 10);
+      const parent = createAggregateFeature(
+        agg,
+        createBasicAttributes('共和国', 0, 100),
+        createColorInfo(true, '#abcdef', '#fedcba', '#012345'),
+      );
+      const anchor = createAnchor(
+        asAnchorId('agg-1-anc'),
+        createAnchorSnapshot(
+          [withParentId(la.feature, agg), withParentId(lb.feature, agg), parent],
+          createVertexStore([...la.vertices, ...lb.vertices]),
+        ),
+      );
+      return {
+        histories: [
+          { featureId: agg, series: normalizeSeries([createAnchorEntry(anchor, timePointYear(0), null)], CAL) },
+        ],
+        settings: DEFAULT_SETTINGS,
+        baseMap: DEFAULT_BASEMAP,
+      };
+    }
+    const drawnAs = (id: string, selected: FeatureId | null, filter = DEFAULT_FILTER_STATE) =>
+      buildCommittedFeatures(twoLevel(), timePointYear(0), selected, DISPLAY, filter).filter((f) => f.id === id);
+
+    it('非表示にした国は 1 つだけ、塗らずに国の枠の色で描く。選んだ州は塗る', () => {
+      const hidden = setIndividualHidden(DEFAULT_FILTER_STATE, agg, true);
+      const parent = drawnAs('agg-1', a, hidden);
+      expect(parent.map((f) => f.style)).toEqual([
+        { fill: 'rgba(0, 0, 0, 0)', stroke: '#012345', selectedColor: 'rgba(0, 0, 0, 0)' },
+      ]);
+      expect(parent[0]?.label).toBe('共和国');
+      expect(drawnAs('leaf-a', a, hidden).map((f) => f.style.selectedColor)).toEqual(['rgba(64, 80, 96, 0.75)']);
+      expect(drawnAs('agg-1', null, hidden)).toEqual([]);
+    });
+
+    it('非表示にしていない国は、別の地物を非表示にしていても今までどおり塗る', () => {
+      const other = setIndividualHidden(DEFAULT_FILTER_STATE, asFeatureId('leaf-b'), true);
+      for (const filter of [DEFAULT_FILTER_STATE, other]) {
+        expect(drawnAs('agg-1', a, filter).map((f) => f.style.fill)).toEqual(['#abcdef']);
+      }
+    });
+
+    it('非表示にした国そのものを選ぶと、塗って描く', () => {
+      const hidden = setIndividualHidden(DEFAULT_FILTER_STATE, agg, true);
+      expect(drawnAs('agg-1', agg, hidden).map((f) => f.style.selectedColor)).toEqual(['#fedcba']);
+    });
+  });
+
   it('marks the active feature selected (FR-82) without changing structure', () => {
     const root = project();
     const selected = 'pt-1' as unknown as FeatureId;
@@ -431,6 +486,24 @@ describe('必ず描く道筋の重ね順（設計書 §D.6 の規則 3）', () =
     expect(ids[ids.length - 1]).toBe('mali');
     expect(areas[areas.length - 1]?.selected).toBe(true);
     if (ids.includes('fc')) expect(ids.indexOf('fc')).toBeLessThan(ids.indexOf('mali'));
+  });
+
+  // B327: 名前の重なりを描画側で見分けるための印。
+  it('選んだ地物と上位領域にだけ、名前の重なりで使う印が付く', () => {
+    const roles = (sel: FeatureId | null) =>
+      Object.fromEntries(
+        buildCommittedFeatures(nested(), timePointYear(0), sel, atDepth(2)).map((f) => [
+          f.id,
+          f.kind === 'area' ? f.nameRole : null,
+        ]),
+      );
+    expect(roles(asFeatureId('sen'))).toEqual({
+      sen: NAME_ROLE.Selected,
+      mali: NAME_ROLE.Ancestor,
+      fc: NAME_ROLE.Ancestor,
+      sud: undefined,
+    });
+    expect(roles(null)).toEqual({ sen: undefined, sud: undefined });
   });
 
   // 名札の重なり（共同体と連邦の名札が同じ所に出る）は、上位領域と下の地物が一緒に描かれる

@@ -49,7 +49,7 @@ function projectWithA(): DomainProject {
 
 /** 書類を開き、1200 年で鍵を開ける。 */
 async function mount(project: DomainProject): Promise<AppBench> {
-  const app = await mountApp(() => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project);
+  const app = await mountApp(() => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project, undefined, { waitForCommit: false });
   await app.moveTo(1200);
   await app.click('mode-view');
   return app;
