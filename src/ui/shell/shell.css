@@ -1893,13 +1893,14 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   font-weight: 600;
 }
 
-/* ファイル名だけのとき（世界名が無い）は、薄くしない。 */
+/* 世界名があるとき、ファイル名は薄くし、欄が足りなければ先に縮める（ファイル名だけのときは薄くしない）。 */
 .app-identity__world + .app-identity__file {
   color: var(--c-chrome-muted);
 }
 
 .app-identity__world::after {
   content: '—';
+  flex-shrink: 3;
   margin-left: 6px;
   opacity: 0.6;
 }
@@ -3317,9 +3318,10 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   margin: 0;
   padding: 0 4px;
   font: inherit;
-  background: var(--c-surface);
-  color: var(--c-text);
-  border: 1px solid var(--c-border);
+  /* 帯のボタンと同じ暗い作り。補助の欄が、白い箱だと上の段でいちばん目立つ。 */
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--c-chrome-text);
+  border: 1px solid rgba(255, 255, 255, 0.3);
   border-radius: var(--radius);
 }
 
@@ -3327,10 +3329,33 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
  * bounded in height + margin so it never grows the menu-bar row. */
 .longitude-shift input[type='range'] {
   width: 120px;
+  color-scheme: dark;
+}
+
+.longitude-shift__absolute input[type='number']::placeholder {
+  color: var(--c-chrome-text);
+  opacity: 0.8;
   height: 18px;
   margin: 0;
-  /* ブラウザ既定の青でなく、暗い帯の上で読める明るい青にする。 */
-  accent-color: var(--c-accent-on-chrome);
+  /* 溝とつまみは自前で描く。既定の描き方だと、つまみを明るい青にしたとき溝の残り側が暗い灰になり、
+   * 帯に溶ける。 */
+  appearance: none;
+  background: transparent;
+}
+
+.longitude-shift input[type='range']::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.3);
+}
+
+.longitude-shift input[type='range']::-webkit-slider-thumb {
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  margin-top: -4px;
+  border-radius: 50%;
+  background: var(--c-accent-on-chrome);
 }
 
 /* Compact buttons for the上部バー (相対ジョグ ◀▶ + presets).
@@ -3379,6 +3404,13 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   .app-shell {
     --shell-identity-w: 400px;
   }
+/* つまみとプリセットを落とす幅（上の 1179px 以下）では、空いた分だけ素性表示を広げる。 */
+@media (min-width: 1020px) and (max-width: 1179px) {
+  .app-shell {
+    --shell-identity-w: 300px;
+  }
+}
+
 }
 
 /* FR-42 / FR-43 表示階層レベル (深度) control — a compact 上部バー strip BESIDE the
