@@ -545,11 +545,12 @@ test.describe('B98 — 頂点のドラッグ・面の移動の確定は重なり
       const statsBefore = await projectStats(page);
       const undoBefore = await page.getByTestId('app-can-undo').textContent();
 
-      // 共有している右上の頂点を、B の右辺の外まで引く。B の左下からの辺が右辺を横切って B の輪郭が
-      // 交わり、A は B に重なる。
+      // 共有している右上の頂点を、B の上を回して、B の右上の角の外まで引く。B の左下からの辺が右辺を横切って
+      // B の輪郭が交わり、A は B に重なる。B の中を通して引くと、頂点は B の動かない右辺で止まる（FR-28）。
+      // 引いた先は、B の右上の角から約 73px 離れていて、吸着しない。
       await selectWithTool(page, aCx, cy, aId, 'tool-edit.vertex');
       await expect.poll(async () => (await vertexHandlePositions(page)).length).toBe(4);
-      await drag(page, aTopRight[0], aTopRight[1], aTopRight[0] + 2 * half + 60, cy);
+      await drag(page, aTopRight[0], aTopRight[1], aTopRight[0] + 2 * half + 70, aTopRight[1] - 20);
       await expectPausedUnchanged(page, before);
 
       // B を残す: B の交差は解決で消えないので断る。板の中で理由を言い、何も記録しない。

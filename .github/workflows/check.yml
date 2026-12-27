@@ -1,0 +1,106 @@
+# 検査を GitHub Actions でも回すためのワークフロー。
+# このリポジトリは public なので standard runner は無料で使える。
+# 最初は必須チェックにせず、結果を見るだけの運用を想定する
+# (時間切れや環境差の失敗で取り込みを止めないため)。
+name: check
+
+permissions:
+  contents: read
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+
+jobs:
+  typecheck-lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint:cached
+
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      # 単体検査は Electron 本体を起動しない想定。まず --ignore-scripts で
+      # Electron のダウンロードを省けるか、最初の1回で確かめる。
+      # 落ちるようなら npm ci に戻す。
+      - run: npm ci --ignore-scripts
+      - run: npx vitest run --shard=${{ matrix.shard }}/4
+
+  e2e-windows:
+    # PR ごとに回す。画面を 1920x1080 へ広げると失敗は 125 件から 12 件に減り
+    # （2026-12-27 実測）、残りは見た目を比べる検査だけだった。その検査には
+    # `@visual` の印が付いていて、ここでは除いて回す（手元の PC で回す分）。
+    # 除いた件数は下の手順でログに出す。
+    runs-on: windows-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx electron-vite build
+      # 画面が狭いと窓が狭い並びになり、ボタンの一部が隠れる。ランナーの画面は
+      # 1024x768 で窓（1280x800）より狭いので、E2E の前に 1920x1080 へ広げる。
+      # 失敗しても検査は止めず、変更の前後の大きさと成否をログに残す。
+      - name: 画面を1920x1080へ広げる（失敗しても続行）
+        shell: pwsh
+        run: |
+          function Show-ScreenSize($label) {
+            try {
+              Add-Type -AssemblyName System.Windows.Forms
+              $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+              Write-Host "$label $($bounds.Width)x$($bounds.Height)"
+            } catch {
+              Write-Host "$label 取得に失敗: $($_.Exception.Message)"
+            }
+          }
+          Show-ScreenSize '画面の大きさ（変更前）:'
+          try {
+            Set-DisplayResolution -Width 1920 -Height 1080 -Force
+            Write-Host 'Set-DisplayResolution: 成功'
+          } catch {
+            Write-Host "Set-DisplayResolution: 失敗 $($_.Exception.Message)"
+          }
+          Show-ScreenSize '画面の大きさ（変更後）:'
+      - name: 除く見た目の検査（@visual）の件数を出す
+        shell: pwsh
+        run: |
+          $listed = npx playwright test --project=main --grep "@visual" --list
+          $total = $listed | Select-String "^Total:"
+          Write-Host "見た目を比べる検査（@visual）を除いて回します。除く件数（全体）: $total"
+      # ランナーは 4 vCPU なので、設定ファイルの workers: 6 (24コア機での実測値)
+      # ではなく 2 に落として回す。
+      - run: npx playwright test --project=main --grep-invert "@visual" --shard=${{ matrix.shard }}/8 --workers=2

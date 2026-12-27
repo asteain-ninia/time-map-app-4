@@ -87,7 +87,9 @@ export default defineConfig({
   },
   projects: [
     {
-      // 毎回の検査。探索用を除いた全部。
+      // 毎回の検査。探索用を除いた全部。見た目（絵・寸法・色）を測って比べる検査には
+      // `@visual` の印を付ける。GitHub Actions では `--grep-invert @visual` で除いて回し、
+      // その分は手元の PC で回す（描画の環境差で落ちるため。2026-12-27）。
       name: 'main',
       testIgnore: ['**/__bughunt__/**', '**/__visual__/**', '**/__tour__/**', '**/__manual__/**'],
     },

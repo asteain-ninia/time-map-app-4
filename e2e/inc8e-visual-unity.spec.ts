@@ -89,7 +89,7 @@ async function edgesHit(
   }, parentContentBox);
 }
 
-test.describe('見た目の統一（N-24 / N-25 / N-26 / N-28）', () => {
+test.describe('見た目の統一（N-24 / N-25 / N-26 / N-28）', { tag: '@visual' }, () => {
   for (const size of WINDOWS) {
     const label = `${String(size.width)}x${String(size.height)}`;
 

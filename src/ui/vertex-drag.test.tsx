@@ -56,6 +56,84 @@ describe('隣の境に載った頂点をつかみ直す（B871）', () => {
   });
 });
 
+describe('凹んだ角や壁に当たっても、動ける所まで滑る（B870）', () => {
+  /** 上に開いたコの字の面。内側の角は (2,2) と (12,2)。 */
+  const CUP: readonly LonLat[] = [[0, 0], [14, 0], [14, 10], [12, 10], [12, 2], [2, 2], [2, 10], [0, 10]];
+  /** `from` に自分だけの頂点を持つ三角の面 B。CUP の角と同じ位置でも、共有しない。 */
+  const own = (from: LonLat) => {
+    const ring = [['b0', ...from], ['b1', 9, 6], ['b2', 6, 9]] as const;
+    return hist('B', [{ year: 1000, features: [leafOf('B', ring.map(([id]) => id))], vertices: verts(ring) }]);
+  };
+  it.each<readonly [string, LonLat, LonLat, LonLat]>([
+    ['角から、下の辺に沿って', [2, 2], [6, 1.5], [6, 2]],
+    ['角から、左の辺に沿って', [2, 2], [1.5, 6], [2, 6]],
+    ['角から、向かいの壁まで', [2, 2], [13, 1.5], [12, 2]],
+    ['離れた所から、向かいの壁まで', [4, 4], [13, 1], [12, 2]],
+  ])('%s', (_, from, to, expected) => {
+    for (const steps of [1, 8]) {
+      const rig = createEditRig([oneYear(face('A', { at: CUP })), own(from)], { centerLon: 7, centerLat: 5, zoom: 40, snapDistancePx: 0 });
+      rig.use(Y(1000), TOOL_ID.EditVertex, 'B');
+      rig.drag(from, to, steps);
+      expect(rig.dragged!.preview.lon).toBeCloseTo(expected[0], 6);
+      expect(rig.dragged!.preview.lat).toBeCloseTo(expected[1], 6);
+    }
+  });
+
+  it('外周と穴が共有する頂点を、穴の中の面へ引くと、始点へ戻らず、その面の縁で止まる', () => {
+    const rig = createEditRig([
+      oneYear(face('A', { at: [[0, 0], [10, 0], [10, 10], [0, 10], [0, 5]] }, [{ at: [[0, 5], [8, 2], [8, 8]] }])),
+      oneYear(face('C', { at: [[3, 4.5], [5, 4.5], [5, 5.5], [3, 5.5]] })),
+    ], { centerLon: 4, centerLat: 5, zoom: 40, snapDistancePx: 0 });
+    rig.use(Y(1000), TOOL_ID.EditVertex, 'A');
+    rig.drag([0, 5], [4, 5.2]);
+    expect(rig.dragged!.preview.lon).toBeCloseTo(3, 6);
+    expect(rig.dragged!.preview.lat).toBeCloseTo(5.2, 6);
+  });
+});
+
+describe('始点と終点の間にある面を、頂点が飛び越えない（B939）', () => {
+  const PLACES: readonly (readonly [string, (p: LonLat) => LonLat, number, number])[] = [
+    ['中緯度', ([x, y]) => [x, y], 10, 10],
+    ['日付変更線', ([x, y]) => [x + 170 > 180 ? x - 190 : x + 170, y], 180, 10],
+    ['北極の近く', ([x, y]) => [x, y + 69], 10, 79],
+    ['南極の近く', ([x, y]) => [x, -y - 69], 10, -79],
+  ];
+  const WALL: readonly LonLat[] = [[9, 5], [11, 5], [11, 20], [9, 20]];
+  describe.each(PLACES)('%s', (_, place, centerLon, centerLat) => {
+    // 引く点は、画面の経度（継ぎ目で折り返さない）で渡す。
+    const at = (x: number, y: number): LonLat => [centerLon - 10 + x, place([0, y])[1]];
+    const rig = (moving: readonly LonLat[]): EditRig => createEditRig(
+      [oneYear(face('B', { at: moving.map(place) })), oneYear(face('A', { at: WALL.map(place) }))],
+      { centerLon, centerLat, zoom: 22, snapDistancePx: 0 },
+    );
+    const stopped = (r: EditRig): readonly number[] => [r.dragged!.preview.lon - centerLon + 10, r.dragged!.preview.lat];
+
+    it.each([[18, 1], [18, 8], [40, 1]])('頂点を %s まで %s 回で引くと、間の面の手前で止まる', (to, steps) => {
+      const r = rig([[2, 10], [9.5, 1], [10.5, 1]]);
+      r.use(Y(1000), TOOL_ID.EditVertex, 'B');
+      r.drag(at(2, 10), at(to, 10), steps);
+      expect(stopped(r)).toEqual([9, at(0, 10)[1]]);
+    });
+
+    it.each([1, 8])('辺から引き出した頂点も、間の面の手前で止まる（%s 回）', (steps) => {
+      const r = rig([[1, 8], [2, 8], [2, 12], [1, 12]]);
+      r.use(Y(1000), TOOL_ID.EditVertex, 'B');
+      r.drag(at(2, 10), at(18, 10), steps);
+      expect(r.dragged!.target.tool).toBe('edge-add');
+      expect(stopped(r)).toEqual([9, at(0, 10)[1]]);
+    });
+
+    it.each([1, 8])('一緒に動く頂点が間の面に当たると、全部がそこで止まる（%s 回）', (steps) => {
+      const r = rig([[2, 1], [3, 1], [2, 10]]);
+      const ids = shapesAt(r.root, Y(1000)).get('B')![0]!.map((v) => String(v.id));
+      r.use(Y(1000), TOOL_ID.EditVertex, 'B');
+      r.selectVertices('B', ids);
+      r.drag(at(2, 1), at(18, 1), steps);
+      expect(stopped(r)[0]).toBeCloseTo(9, 6);
+    });
+  });
+});
+
 describe('凹んだ外周の切れ込みへ、穴の頂点を引く（B870）', () => {
   it.each([['幅のある切れ込み', 1], ['目盛り 2 個ぶんの切れ込み', 0.0000002]])('%s: 向こう側へ抜けず、手前の縁に沿って滑る', (_, width) => {
     const outer: readonly LonLat[] = [[0, 0], [20, 0], [20, 20], [10 + width, 20], [10 + width, 4], [10, 4], [10, 20], [0, 20]];
