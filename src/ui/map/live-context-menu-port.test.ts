@@ -192,15 +192,18 @@ describe('promoteHitToSelection (right-click promote rule, HOLE-2 degradation)',
     expect(promoted.vertexIds.size).toBe(0);
   });
 
-  it('an EMPTY / EDGE hit leaves the current selection untouched (no promote target)', () => {
+  it('an EMPTY hit leaves the current selection untouched (no promote target)', () => {
     const before = withVertexSelectionOnA();
     expect(promoteHitToSelection(before, EMPTY_HIT)).toBe(before);
-    expect(
-      promoteHitToSelection(
-        before,
-        edgeHit(asFeatureId('A'), asVertexId('a-1'), asVertexId('a-2')),
-      ),
-    ).toBe(before);
+  });
+
+  it('辺の中点に当たると、地物本体と同じ結果になる（選択していた頂点は選択から外れる）', () => {
+    const before = withVertexSelectionOnA();
+    const after = promoteHitToSelection(before, edgeHit(asFeatureId('A'), asVertexId('a-1'), asVertexId('a-2')));
+    expect(after.activeFeature).toBe(asFeatureId('A'));
+    expect(after.vertexOwner).toBeNull();
+    expect(after.vertexIds.size).toBe(0);
+    expect(after).toEqual(promoteHitToSelection(before, featureBodyHit(asFeatureId('A'))));
   });
 });
 
@@ -445,7 +448,7 @@ describe('createLiveContextMenuPort — 測量の線（増分 8C）', () => {
     const hit = edgeHit(asFeatureId('A'), asVertexId('v1'), asVertexId('v2'));
     h.port.request({ x: 30, y: 40 }, hit);
     expect(h.probed).toEqual([]);
-    // 辺の当たりは昇格の対象ではないが、昇格の口には従来どおり渡る（promoteHitToSelection が何もしない）。
+
     expect(h.promoted).toEqual([hit]);
     expect(h.opened).toEqual([{ clientX: 130, clientY: 240, hit }]);
   });
