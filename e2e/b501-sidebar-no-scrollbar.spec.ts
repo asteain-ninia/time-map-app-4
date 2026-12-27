@@ -17,6 +17,7 @@ const SIZES = [
   { width: 1024, height: 700 },
   { width: 1280, height: 800 },
   { width: 1600, height: 1000 },
+  { width: 1920, height: 1080 },
 ] as const;
 
 async function sidebarOverflow(page: Page): Promise<{ readonly hidden: number; readonly barWidth: number }> {

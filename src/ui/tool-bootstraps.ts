@@ -75,7 +75,7 @@ import type { DrillEditProposal } from '../domain/drill/index';
 import type {
   StartMergeProcess,
 } from './merge/index';
-import type { MergeProposal } from '../domain/merge/index';
+import { createNeighbourBorders, type MergeProposal, type NeighbourBorders } from '../domain/merge/index';
 import type {
   ResolveReservedIds as ReparentResolveReservedIds,
   StartAffiliationProcess,
@@ -547,6 +547,8 @@ export interface MergeBootstrap<S> {
   readonly ids: ShapeToolIdPorts;
   /** 元の頂点を結んだ国が使い回してよいかの判定（確定の時点の履歴と年で作る。B136 / GPT の指摘）。 */
   readonly reusableVertex: () => VertexReuseCheck;
+  /** 断られた和を組み直してよいかを決める、主体の隣の地物との境（確定の時点の記録から読む）。 */
+  readonly neighbourBorders: (targetIds: readonly FeatureId[]) => NeighbourBorders;
   readonly resolveFeatures: ResolveFeatures;
   /** その年の記録の断面の地物（その年に存在しない集約地物を、結果地物の置き場の候補に添え書き付きで出すのに使う）。 */
   readonly resolveRecordedFeatures: ResolveRecordedFeatures;
@@ -592,6 +594,7 @@ export function createMergeBootstrap(
     const root = getRoot();
     return createMergeVertexReuseCheck(root.histories, getTime(), getCalendar(root.settings.calendarId));
   };
+  const neighbourBorders = (targetIds: readonly FeatureId[]): NeighbourBorders => createNeighbourBorders(getRoot().histories, targetIds);
   // 対象は、いま描かれている面情報を選ぶ（要件定義書の原則 11。所属変更と同じ `drawnAreaAt`）。深さ 0 なら国、深さを
   // 開けば州や直轄領になる。深さ 0 で同じ国の 2 か所を続けて押すと、同じ地物を 2 回押したことになり、対象から外れる
   // （`useMergeTool` の `toggleTarget`）。点情報と線情報は結合の対象にならないので、その下に描かれている面情報が答えになる。
@@ -616,6 +619,7 @@ export function createMergeBootstrap(
   return {
     ids,
     reusableVertex,
+    neighbourBorders,
     resolveFeatures,
     resolveRecordedFeatures,
     resolveStore,

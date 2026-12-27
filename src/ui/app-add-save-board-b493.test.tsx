@@ -43,7 +43,7 @@ async function mountWithA(): Promise<AppBench> {
     history('A', [{ year: 1000, features: [withAttributes(tile.feature, createBasicAttributes('A国', 1000, 3000))],
       vertices: tile.vertices }]),
   ] };
-  const app = await mountApp(() => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project);
+  const app = await mountApp(() => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project, undefined, { waitForCommit: false });
   await app.moveTo(1200);
   await app.click('mode-view');
   return app;
@@ -134,7 +134,7 @@ describe('B493: 保存が重なりで止まったら、待っていた「描き�
   });
 
   it('重ならない保存では今までどおり: 進み具合の間の Esc で確認が出て、［破棄する］で保存をやめられる', async () => {
-    const app = await mountApp(() => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, buildEmptyProject());
+    const app = await mountApp(() => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, buildEmptyProject(), undefined, { waitForCommit: false });
     await app.moveTo(1200);
     await app.click('mode-view');
     const before = app.store.getState().domain;

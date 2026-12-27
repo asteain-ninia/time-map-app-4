@@ -71,7 +71,6 @@ const EDITING_COMMANDS: ReadonlySet<CommandId> = new Set<CommandId>([
   // ここに無かったので **読むだけでもメニューにも Ctrl+P の候補にも出て**、押して
   // 初めて一覧の側（`FeatureLedger` の `editable` 判定）が断っていた ―― 「出るなら
   // 起きる」の違反である。ここへ入れると メニュー・F2・Ctrl+P の 3 経路が同時に閉じる。
-  // **送り（Alt+↑ / Alt+↓）は入れない** ―― 読むだけでも順に見ていく操作だからである。
   COMMAND_ID.ListRename,
 ]);
 

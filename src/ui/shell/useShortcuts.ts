@@ -111,11 +111,9 @@ const EDITABLE_PASSTHROUGH: ReadonlySet<CommandId> = new Set<CommandId>([
 /**
  * **打ちかけが無い欄でだけ**通す打鍵（2026-09-06、2 回目の手直し）。
  *
- * 素性欄の Enter は「保存して次へ」なので、送ったあとの焦点は **次の地物の名前欄**に
- * 入ったままである。そこで Ctrl+Z を押しても「焦点が入力欄にある」というだけで
- * 取り消しが止まり、**押しても何も起きない**（実測）。束の送り（Alt+↑ / Alt+↓）も同じ。
- * 220 件を順に片付ける流れの中で「取り消したければ焦点を外してから」と言うのは、
- * 作業の背骨（設計書 §E.1 の V5）を折る。
+ * 素性欄の Enter で保存したあとも、焦点は名前欄に入ったままである。そこで Ctrl+Z を
+ * 押しても「焦点が入力欄にある」というだけで取り消しが止まり、**押しても何も起きない**
+ * （実測）。「取り消したければ焦点を外してから」では作業の流れが切れる。
  *
  * **通すのは欄が `data-pristine="true"` と名乗っているときだけ。** 打ちかけがあれば
  * 従来どおり止める ―― 打った文字の取り消しが地物の取り消しに化けるのが、この guard を
@@ -124,8 +122,6 @@ const EDITABLE_PASSTHROUGH: ReadonlySet<CommandId> = new Set<CommandId>([
 const PRISTINE_EDITABLE_PASSTHROUGH: ReadonlySet<CommandId> = new Set<CommandId>([
   COMMAND_ID.EditUndo,
   COMMAND_ID.EditRedo,
-  COMMAND_ID.ListBundlePrev,
-  COMMAND_ID.ListBundleNext,
   // **時刻レールの年の欄で Enter を押した直後**（増分 6 の探索で見つけた）。年を決める
   // のは「この年に記録を作る」ための下ごしらえなので、確定したそのままの焦点で
   // `Ctrl+K` を押すのが自然な流れである。ところが焦点は年の欄に残るので、

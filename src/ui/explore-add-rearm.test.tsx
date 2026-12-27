@@ -45,7 +45,7 @@ const phase = () => screen.queryByTestId('add-tool')?.getAttribute('data-phase')
 const corners = [[-20, 5], [40, 5], [40, 15], [-20, 15]] as const;
 
 async function start(project = buildEmptyProject()): Promise<AppBench> {
-  const app = await mountApp(() => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project);
+  const app = await mountApp(() => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project, undefined, { waitForCommit: false });
   await app.moveTo(1200);
   await app.click('mode-view');
   await app.click('tool-add.area');

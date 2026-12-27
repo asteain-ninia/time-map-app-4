@@ -431,18 +431,15 @@ function drawnAreaAtPoint(
   worldPoint: WorldCoordinate,
   wrap: WrapFrame,
   visibleIds: ReadonlySet<FeatureId> | null,
-  alsoDrawn: ReadonlySet<FeatureId>,
 ): FeatureId | null {
   let hit: FeatureId | null = null;
   for (const area of areas) {
     // FR-113 により、非表示の面情報はクリックを透過する。描画されていないため、
     // クリックはその下に描かれている可視の面情報に渡る（単一の解決規則: draw == hit）。
     // `visibleIds === null`（無効またはフィルタなし）の場合は、従来どおりすべての面情報を候補にする
-    // （教訓 5.29）。`alsoDrawn` は表示条件で隠れていても元の場所に描いている道筋の地物である（§D.6
-    // 規則 1）。
-    if (visibleIds !== null && !visibleIds.has(area.featureId) && !alsoDrawn.has(area.featureId)) {
-      continue;
-    }
+    // （教訓 5.29）。表示条件で隠れていても塗って描く選択中の地物は、呼び出し側（{@link topDrawnArea}）が
+    // 先に判定する。
+    if (visibleIds !== null && !visibleIds.has(area.featureId)) continue;
     if (areaContainsPoint(area, worldPoint, wrap)) hit = area.featureId; // 後続の（上にある）面情報を優先する。
   }
   return hit;
@@ -828,18 +825,15 @@ function drawnAreaAtPointIndexed(
   worldPoint: WorldCoordinate,
   wrap: WrapFrame,
   visibleIds: ReadonlySet<FeatureId> | null,
-  alsoDrawn: ReadonlySet<FeatureId>,
 ): FeatureId | null {
   const candidates = areaCandidates(hitIndex, worldPoint, wrap);
-  if (candidates === null) return drawnAreaAtPoint(areas, worldPoint, wrap, visibleIds, alsoDrawn);
+  if (candidates === null) return drawnAreaAtPoint(areas, worldPoint, wrap, visibleIds);
   let hit: FeatureId | null = null;
   for (const i of candidates) {
     const area = areas[i]!;
     // FR-113 に基づき、非表示の面情報は透過して背後にクリックを通す（`drawnAreaAtPoint` を参照）。
     // 全件走査と結果が完全に一致するよう、インデックス経由の経路でも同じ条件を適用する。
-    if (visibleIds !== null && !visibleIds.has(area.featureId) && !alsoDrawn.has(area.featureId)) {
-      continue;
-    }
+    if (visibleIds !== null && !visibleIds.has(area.featureId)) continue;
     if (areaContainsPoint(area, worldPoint, wrap)) hit = area.featureId; // 後にある（最前面の）面情報を優先する。
   }
   return hit;
@@ -857,20 +851,18 @@ function topDrawnArea(
   worldPoint: WorldCoordinate,
   wrap: WrapFrame,
 ): FeatureId | null {
-  // 必ず描画する要素は面情報の列の最前面に置かれる（設計書 §D.6 の規則 1・3。
-  // 増分 4 の手直し B7 / `docs/実装済み.md` の B47）。選択中の地物と上位領域までの経路は、
-  // 表示条件で隠れていても、FR-42 で折り畳まれていても描画される。
+  // 選択中の地物は面情報の列の最前面に置かれ、表示条件で隠れていても、FR-42 で折り畳まれていても
+  // 描画される（設計書 §D.6 の規則 1・3。増分 4 の手直し B7 / `docs/実装済み.md` の B47）。
   // ところが以前の当たり判定は `resolved.shapes` と `visibleIds` しか見ていなかったため、
   // 描かれている州の上をクリックすると親の集約地物が選ばれ、州が選択から外れて消えていた。
   // 編集モードの選択は増分 4 で表に出たため、これは日常的に起きていた。
   // 描画されたものは選択できるという関係（描画 ⊇ ヒット）をここで保証する。
   //
   // 上から先に判定する列は、描画と同じく選択した地物そのもの（現在の深さで描画されているものか、
-  // 塗りを補って追加したもの）だけである。現在の深さで描画されている上位領域は、
-  // 描画列の元の位置で判定する。表示条件で隠れていても描画されているため、`path.ids` を表示
-  // 条件による除外の例外として渡す。
+  // 塗りを補って追加したもの）だけである。塗って描かれている上位領域は、
+  // 描画列の元の位置で判定する。
   //
-  // 枠線だけで描く上位領域と、現在の深さで展開されている選択中の集約地物は当たり判定の対象にしない
+  // 枠線だけで描く上位領域（現在の深さで描かれていないか、表示条件で隠れているもの）と、現在の深さで展開されている選択中の集約地物は当たり判定の対象にしない
   // （B128）。以前はそれらを塗って上に重ねていたため、隣の地物をクリックすると上位領域が
   // 選ばれていた。何を追加するか、塗るか枠線だけにするか、どの順に重ねるかは、
   // 描画と同じ `selectionPathFor`（決定処理は `missingAlwaysDrawnDecisions` の 1 つ）だけを参照する
@@ -888,7 +880,6 @@ function topDrawnArea(
     worldPoint,
     wrap,
     visibleIds,
-    path.ids,
   );
 }
 
