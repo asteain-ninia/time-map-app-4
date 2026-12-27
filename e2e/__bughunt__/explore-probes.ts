@@ -7,6 +7,7 @@
 import { expect, type Page } from '@playwright/test';
 
 import { leaveViewMode, listedFeatureCount, returnToViewMode } from '../helpers';
+import { saveExplorationSplit } from './explore-history';
 
 export interface Anomaly {
   readonly kind: string;
@@ -205,7 +206,7 @@ export function createExploration() {
     ky: number,
     reach: number,
     name: string,
-  ): Promise<'split' | 'no-confirm' | 'no-modal' | 'no-form'> {
+  ): Promise<'split' | 'no-confirm' | 'no-modal' | 'no-form' | 'no-commit'> {
     await page.mouse.click(kx, ky);
     await page.waitForTimeout(70);
     await page.mouse.click(kx, ky - reach); // above
@@ -223,14 +224,7 @@ export function createExploration() {
     await page.waitForTimeout(120);
     const form = page.getByTestId('add-property-form');
     if (!(await form.isVisible().catch(() => false))) return 'no-form';
-    await page.getByTestId('add-name').fill(name).catch(() => undefined);
-    await page.getByTestId('add-save').click();
-    await page.waitForTimeout(220);
-    if ((await page.getByTestId('conflict-modal-root').count()) > 0) {
-      record('knife-conflict-after-split', `split "${name}" save paused on conflict modal`);
-      await page.getByTestId('conflict-cancel').click().catch(() => undefined);
-    }
-    return 'split';
+    return (await saveExplorationSplit(page, name, record)) ? 'split' : 'no-commit';
   }
 
   async function diagCurrentTime(page: Page): Promise<string> {

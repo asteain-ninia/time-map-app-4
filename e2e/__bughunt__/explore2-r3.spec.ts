@@ -52,12 +52,16 @@ import {
   leaveViewMode,
   returnToViewMode,
   squareCorners,
-  placeVertices,
   listedFeatureCount,
+  committedVertices,
+  changedVertexIds,
+  worldToClient,
 } from '../helpers';
 import { SCENE_MARGIN, assertClickable, fitHalf, placeSquareScene } from './scene-layout';
 import { createExploration, showSidebarTab } from './explore-probes';
 
+import { commitExplorationFace } from './explore-add-flow';
+import { stepExplorationHistory, COMMAND_LABEL_TEXT } from './explore-history';
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const shotDir = resolve(projectRoot, 'screenshots', '__bughunt__');
 mkdirSync(shotDir, { recursive: true });
@@ -102,24 +106,6 @@ async function armAddTool(page: Page, tool: 'point' | 'line' | 'area'): Promise<
 }
 
 // Commit one square AREA face (used to set up edit/vertex targets).
-async function commitArea(page: Page, cx: number, cy: number, half: number, name?: string): Promise<'committed' | 'rejected' | 'conflict'> {
-  if (!(await armAddTool(page, 'area'))) return 'rejected';
-  await placeVertices(page, squareCorners(cx, cy, half));
-  const complete = page.getByTestId('add-complete');
-  await expect(complete).toBeEnabled();
-  await complete.click();
-  if ((await page.getByTestId('add-rejected').count()) > 0) {
-    const m = ((await page.getByTestId('add-rejected').textContent()) ?? '').trim();
-    record('add-rejected', `area rejected before save: ${m}`);
-    return 'rejected';
-  }
-  if (name !== undefined) await page.getByTestId('add-name').fill(name).catch(() => undefined);
-  await page.getByTestId('add-save').click();
-  await page.waitForTimeout(200);
-  if ((await page.getByTestId('conflict-modal-root').count()) > 0) return 'conflict';
-  return 'committed';
-}
-
 function parseReadoutDeg(text: string): number | null {
   // e.g. "中心経度: 170°E" -> +170, "170°W" -> -170
   const m = text.match(/(-?\d+(?:\.\d+)?)\s*°\s*([EW])?/);
@@ -322,7 +308,8 @@ test.describe('BUGHUNT R2 — line/point add / vertex edit-move / longitude shif
         avoidTopChrome: false,
         name: 'r3-area-corners',
       });
-      const areaRes = await commitArea(page, cx, cy, areaHalf, 'edit-target');
+      const areaRes = await commitExplorationFace(page, record, cx, cy, areaHalf, { parentId: '', name: 'edit-target' });
+      const editTargetId = areaRes === 'committed' ? await activeFeature(page) : '';
       if (areaRes === 'conflict') {
         await page.getByTestId('conflict-cancel').click().catch(() => undefined);
       }
@@ -333,59 +320,50 @@ test.describe('BUGHUNT R2 — line/point add / vertex edit-move / longitude shif
       await showSidebarTab(page, 'features');
       const countBeforeMove = await listedFeatureCount(page);
 
-      // Select the target via the feature list (the most recently added area).
-      await returnToViewMode(page);
-      await showSidebarTab(page, 'features');
-      const flist = page.locator('[data-testid^="feature-list-item-"]');
-      const nFeat = await flist.count();
-      if (nFeat > 0) {
-        await flist.last().click();
-        await page.waitForTimeout(120);
-        await activeFeature(page);
-      }
-
-      if (await armEditTool(page, 'vertex')) {
-        await shot(page, 'vertex-tool-armed');
-        // Click on a corner of the centred square (top-left corner area).
-        const vx = cx - areaHalf;
-        const vy = cy - areaHalf;
-        await page.mouse.click(vx, vy);
-        await page.waitForTimeout(120);
-        const av = ((await page.getByTestId('app-active-vertex').textContent()) ?? '').trim();
-        const avo = ((await page.getByTestId('app-active-vertex-owner').textContent()) ?? '').trim();
-        if (/NaN|undefined|null|Infinity/.test(av) || /NaN|undefined|null|Infinity/.test(avo)) {
-          record('vertex-selection-malformed', `active-vertex="${av}" owner="${avo}"`);
+      // Select the ID returned by this save, not the last visible virtual row.
+      if (areaRes === 'committed') {
+        expect(editTargetId).not.toBe('');
+        await page.getByTestId(`feature-list-item-${editTargetId}`).click();
+        await expect(page.getByTestId('app-active-feature')).toHaveText(editTargetId);
+        const beforeVertices = await committedVertices(page, editTargetId);
+        expect(beforeVertices.size).toBe(4);
+        if (await armEditTool(page, 'vertex')) {
+          await shot(page, 'vertex-tool-armed');
+          // 保存した角を、現在のカメラから画面へ写す。描画時の吸着を無視しない。
+          const corners = await Promise.all([...beforeVertices].map(async ([id, pos]) => ({ id, ...(await worldToClient(page, pos)) })));
+          const target = corners.reduce((a, b) =>
+            Math.hypot(a.x - (cx-areaHalf), a.y - (cy-areaHalf)) <= Math.hypot(b.x - (cx-areaHalf), b.y - (cy-areaHalf)) ? a : b);
+          await page.mouse.click(target.x, target.y);
+          await expect(page.getByTestId('app-active-vertex')).toHaveText(target.id);
+          await expect(page.getByTestId('app-active-vertex-owner')).toHaveText(editTargetId);
+          await page.mouse.move(target.x, target.y);
+          await page.mouse.down();
+          for (let i = 1; i <= 6; i += 1) {
+            await page.mouse.move(target.x + i * 8, target.y + i * 8);
+            await page.waitForTimeout(15);
+          }
+          await page.mouse.up();
+          await expect.poll(async () => changedVertexIds(beforeVertices, await committedVertices(page, editTargetId)),
+            { message: 'vertex move must change a committed coordinate before undo' }).not.toEqual([]);
+          const movedVertices = await committedVertices(page, editTargetId);
+          expect(movedVertices).not.toEqual(beforeVertices);
+          await checkCamera(page, 'after-vertex-drag');
+          await shot(page, 'vertex-dragged');
+          await stepExplorationHistory(page, 'undo', COMMAND_LABEL_TEXT.vertexMove);
+          expect(await committedVertices(page, editTargetId), 'vertex move undo restores committed coordinates').toEqual(beforeVertices);
+          await returnToViewMode(page);
+          await showSidebarTab(page, 'features');
+          expect(await listedFeatureCount(page), 'vertex-move-undo-count').toBe(countBeforeMove);
+          await stepExplorationHistory(page, 'redo', COMMAND_LABEL_TEXT.vertexMove);
+          expect(await committedVertices(page, editTargetId)).toEqual(movedVertices);
+          // この探索は移動を戻した局面を次へ渡す。
+          await stepExplorationHistory(page, 'undo', COMMAND_LABEL_TEXT.vertexMove);
+          await returnToViewMode(page);
+          await showSidebarTab(page, 'features');
+          expect(await listedFeatureCount(page)).toBe(countBeforeMove);
         }
-        if (av === '' && avo === '') {
-          // Not necessarily a bug (the hit may have missed); record as observation.
-          record('vertex-hit-miss', 'vertex click did not select any vertex (hit test miss?)');
-        }
-        // Drag the corner inward.
-        await page.mouse.move(vx, vy);
-        await page.mouse.down();
-        for (let i = 1; i <= 6; i += 1) {
-          await page.mouse.move(vx + i * 8, vy + i * 8);
-          await page.waitForTimeout(15);
-        }
-        await page.mouse.up();
-        await page.waitForTimeout(120);
-        await checkCamera(page, 'after-vertex-drag');
-        await shot(page, 'vertex-dragged');
-      }
-
-      // op∘逆op: undo the move, gate feature count unchanged & coords finite.
-      await leaveViewMode(page);
-      await page.keyboard.press('Control+z');
-      await page.waitForTimeout(150);
-      if ((await page.getByTestId('conflict-modal-root').count()) > 0) {
-        await page.getByTestId('conflict-cancel').click().catch(() => undefined);
-      }
-      await checkCamera(page, 'after-vertex-undo');
-      await returnToViewMode(page);
-      await showSidebarTab(page, 'features');
-      const countAfterMoveUndo = await listedFeatureCount(page);
-      if (countAfterMoveUndo !== countBeforeMove) {
-        record('vertex-move-undo-count', `vertex move∘undo changed feature count ${countBeforeMove} -> ${countAfterMoveUndo}`);
+      } else {
+        record('vertex-setup-not-committed', `area outcome=${areaRes}; no move to undo`);
       }
 
       // Anchor ordering of the (still) selected feature.

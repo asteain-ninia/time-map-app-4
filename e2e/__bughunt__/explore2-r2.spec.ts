@@ -47,15 +47,16 @@ import {
   launchApp,
   leaveViewMode,
   returnToViewMode,
-  armAddAreaTool,
   squareCorners,
-  placeVertices,
   confirmDeleteIfAsked,
   listedFeatureCount,
 } from '../helpers';
 import { assertClickable, fitHalf, placeSquareScene } from './scene-layout';
 import { createExploration, showSidebarTab } from './explore-probes';
 
+import { commitExplorationFace } from './explore-add-flow';
+import { SPLIT_REJECT_TEXT } from '../../src/domain/knife/messages';
+import { saveExplorationSplit } from './explore-history';
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const shotDir = resolve(projectRoot, 'screenshots', '__bughunt__');
 mkdirSync(shotDir, { recursive: true });
@@ -81,59 +82,6 @@ async function shot(page: Page, label: string): Promise<void> {
   } catch (e) {
     record('screenshot-fail', `${label}: ${String(e)}`);
   }
-}
-
-// Commit one square face given a centre + half-size; choose an optional parent via
-// the live add-parent <select>. Returns 'committed' | 'rejected' | 'conflict'.
-async function commitFace(
-  page: Page,
-  cx: number,
-  cy: number,
-  half: number,
-  opts?: { readonly chooseParentIndex?: number; readonly name?: string },
-): Promise<'committed' | 'rejected' | 'conflict'> {
-  await armAddAreaTool(page);
-  await placeVertices(page, squareCorners(cx, cy, half));
-  const vc = page.getByTestId('add-vertex-count');
-  const vcText = (await vc.textContent())?.trim();
-  if (vcText !== '4') record('add-vertex-drop', `expected 4 vertices, got ${vcText}`);
-  const complete = page.getByTestId('add-complete');
-  await expect(complete).toBeEnabled();
-  await complete.click();
-  if ((await page.getByTestId('add-rejected').count()) > 0) {
-    const m = ((await page.getByTestId('add-rejected').textContent()) ?? '').trim();
-    record('add-rejected', `add rejected before save: ${m}`);
-    return 'rejected';
-  }
-  // Optional parent selection through the live <select> (FR-44 forest).
-  if (opts?.chooseParentIndex !== undefined) {
-    const parent = page.getByTestId('add-parent');
-    if ((await parent.count()) > 0) {
-      const optionVals = await parent.locator('option').evaluateAll((els) =>
-        (els as HTMLOptionElement[]).map((o) => o.value),
-      );
-      const idx = opts.chooseParentIndex;
-      if (idx >= 0 && idx < optionVals.length && optionVals[idx] !== undefined) {
-        await parent.selectOption(optionVals[idx]).catch(() => undefined);
-      } else {
-        record('add-parent-no-option', `requested parent index ${idx} but only ${optionVals.length} options`);
-      }
-    } else {
-      record('add-parent-missing', 'add-parent select not present for a face add');
-    }
-  }
-  if (opts?.name !== undefined) {
-    await page.getByTestId('add-name').fill(opts.name).catch(() => undefined);
-  }
-  await page.getByTestId('add-save').click();
-  await page.waitForTimeout(200);
-  if ((await page.getByTestId('conflict-modal-root').count()) > 0) return 'conflict';
-  try {
-    await expect(page.getByTestId('app-active-feature')).toHaveText(/\S/, { timeout: 6000 });
-  } catch {
-    record('add-no-selection', 'active-feature empty after add commit (no conflict modal)');
-  }
-  return 'committed';
 }
 
 async function armKnife(page: Page): Promise<boolean> {
@@ -220,8 +168,9 @@ test.describe('BUGHUNT R2 — knife split / forest parent / search / time extrem
         { avoidTopChrome: true, name: 'r2-knife-cuts' },
       );
 
-      const c0 = await commitFace(page, bcx, bcy, baseHalf);
-      if (c0 !== 'committed') record('knife-setup', `base face did not commit: ${c0}`);
+      const c0 = await commitExplorationFace(page, record, bcx, bcy, baseHalf, { parentId: '', name: 'base-face' });
+      expect(c0, 'knife base must commit').toBe('committed');
+      const baseId = await activeFeature(page);
       await shot(page, 'base-face');
       await checkCamera(page, 'after-base-face');
 
@@ -249,19 +198,21 @@ test.describe('BUGHUNT R2 — knife split / forest parent / search / time extrem
           const confirmCut = page.getByTestId('knife-confirm-cut');
           if (await confirmCut.isVisible().catch(() => false)) {
             await confirmCut.click();
-            await page.waitForTimeout(120);
-            const noModal = (await page.getByTestId('knife-inheritor-dialog').count()) === 0;
-            const msg = ((await page.getByTestId('knife-message').textContent().catch(() => '')) ?? '').trim();
-            if (!noModal) {
-              record('knife-nonpiercing-advanced', 'non-piercing cut advanced to inheritor modal');
-            } else if (!/横切る|分割/.test(msg)) {
-              record('knife-nonpiercing-msg', `non-piercing cut: unexpected message "${msg}"`);
-            }
+            await expect(page.getByTestId('knife-message')).toHaveText(SPLIT_REJECT_TEXT.doesNotPierce);
+            await expect(page.getByTestId('knife-inheritor-modal-root')).toHaveCount(0);
             await shot(page, 'knife-nonpiercing-reject');
           } else {
             record('knife-no-confirm', 'confirm-cut control not shown after drawing a cut');
           }
           await checkCamera(page, 'after-nonpiercing-cut');
+
+          // 断られた切り線は残る。新しい切り線を描く前に明示的に取り消す。
+          await expect(page.getByTestId('knife-point-count')).toHaveText('2');
+          await page.getByTestId('knife-cancel').click();
+          await expect(page.getByTestId('knife-tool')).toHaveCount(0);
+          expect(await armKnife(page)).toBe(true);
+          await expect(page.getByTestId('knife-tool')).toHaveAttribute('data-flow', 'selecting-target');
+          await expect(page.getByTestId('knife-point-count')).toHaveText('0');
 
           // --- Piercing cut: select again, draw a vertical cut through the face.
           await page.mouse.click(kx, ky);
@@ -304,15 +255,8 @@ test.describe('BUGHUNT R2 — knife split / forest parent / search / time extrem
               // Non-inherited property form (re-uses U23 add form).
               const form = page.getByTestId('add-property-form');
               if (await form.isVisible().catch(() => false)) {
-                await page.getByTestId('add-name').fill('split-half').catch(() => undefined);
                 await shot(page, 'knife-noninherit-form');
-                await page.getByTestId('add-save').click();
-                await page.waitForTimeout(250);
-                // A conflict modal could appear if the new face overlaps同時刻.
-                if ((await page.getByTestId('conflict-modal-root').count()) > 0) {
-                  record('knife-conflict-after-split', 'split save paused on conflict modal');
-                  await page.getByTestId('conflict-cancel').click().catch(() => undefined);
-                }
+                expect(await saveExplorationSplit(page, 'split-half', record), 'piercing cut must commit').toBe(true);
               } else {
                 record('knife-no-form', 'non-inherited property form not shown after confirm inheritor');
               }
@@ -336,12 +280,7 @@ test.describe('BUGHUNT R2 — knife split / forest parent / search / time extrem
         if (Number.isFinite(diagAfterSplit) && diagAfterSplit !== countAfterSplit) {
           record('view-count-mismatch-split', `feature-list=${countAfterSplit} diagnostics=${diagAfterSplit}`);
         }
-        if (countBeforeSplit > 0 && countAfterSplit !== countBeforeSplit + 1) {
-          record(
-            'knife-split-count',
-            `expected split count ${countBeforeSplit}->${countBeforeSplit + 1}, got ${countAfterSplit}`,
-          );
-        }
+        expect(countAfterSplit, 'knife-split-count').toBe(countBeforeSplit + 1);
       }
 
       // =====================================================================
@@ -351,8 +290,8 @@ test.describe('BUGHUNT R2 — knife split / forest parent / search / time extrem
       await showSidebarTab(page, 'features');
       const countBeforeChild = await listedFeatureCount(page);
       // Add a small face offset away (avoid same-time overlap conflicts), choosing
-      // the first real parent option (index 1 — index 0 is usually the なし/none row).
-      const child = await commitFace(page, childCx, childCy, childHalf, { chooseParentIndex: 1, name: 'child-face' });
+      // split の継承側の末端地物を上位に指定する。初めて子を持つので直轄領も増える。
+      const child = await commitExplorationFace(page, record, childCx, childCy, childHalf, { parentId: baseId, name: 'child-face' });
       await shot(page, 'child-face');
       if (child === 'conflict') {
         record('child-conflict', 'child face add paused on conflict modal (unexpected, offset placement)');
@@ -366,9 +305,8 @@ test.describe('BUGHUNT R2 — knife split / forest parent / search / time extrem
       if (Number.isFinite(diagAfterChild) && diagAfterChild !== countAfterChild) {
         record('view-count-mismatch-child', `feature-list=${countAfterChild} diagnostics=${diagAfterChild}`);
       }
-      if (child === 'committed' && countAfterChild !== countBeforeChild + 1) {
-        record('child-count', `expected child count ${countBeforeChild}->${countBeforeChild + 1}, got ${countAfterChild}`);
-      }
+      expect(child, 'child-face must commit').toBe('committed');
+      expect(countAfterChild, 'child-count including new direct domain').toBe(countBeforeChild + 2);
 
       // =====================================================================
       // C. SEARCH PANEL — open ツール→検索, run queries, gate hits/no-results.
