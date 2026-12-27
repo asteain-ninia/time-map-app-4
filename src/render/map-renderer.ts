@@ -245,8 +245,10 @@ export interface LabelPrimitive {
  */
 export interface PlacedNamePrimitive {
   readonly kind: 'placedName';
-  /** 字の並び。変わらない名前には同じ参照を渡す。描画側が、描いた絵を使い回す目印にする。 */
+  /** 描く字の並び。変わらない名前には同じ参照を渡す。 */
   readonly name: PlacedName;
+  /** 字の大きさの上限に届く前の並び。倍率で変わらないので、描画側が、描いた絵を使い回す目印にする。 */
+  readonly uncapped: PlacedName;
   readonly fontPx: number;
   readonly fill: string;
   readonly halo: string;

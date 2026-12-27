@@ -53,7 +53,7 @@ import type {
   WorldShapeOutline,
 } from './map-renderer';
 import { nameColors } from './name-color';
-import { placedNamesOverlap, type PlacedName } from './name-placement';
+import { cappedName, placedNamesOverlap, type PlacedName } from './name-placement';
 import { visibleLengthPx, visibleRingAreaPx, type WorldRect } from './visible-extent';
 import type { WorldPoint } from './vtransform';
 import { MAX_WRAP_REPLICAS, screenToWorld } from './vtransform';
@@ -868,10 +868,12 @@ function buildAreaPrimitives(f: EvaluatedArea, opts: BuildOptions): DrawPrimitiv
     const { zoom } = opts.camera;
     const name = opts.placeAreaName(f, PLACED_NAME_MIN_FONT_PX / zoom);
     if (name !== null && name.fontDeg * zoom >= PLACED_NAME_MIN_FONT_PX) {
+      const fontPx = Math.min(PLACED_NAME_MAX_FONT_PX, name.fontDeg * zoom);
       out.push({
         kind: 'placedName',
-        name,
-        fontPx: Math.min(PLACED_NAME_MAX_FONT_PX, name.fontDeg * zoom),
+        name: cappedName(name, (name.fontDeg * zoom) / fontPx),
+        uncapped: name,
+        fontPx,
         ...nameColors(color, f.style.stroke),
       } satisfies PlacedNamePrimitive);
     }

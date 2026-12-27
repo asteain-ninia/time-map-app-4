@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { GeoMultiPolygon, GeoRing } from '../domain/geometry/types';
 
-import { NAME_LAYOUT, placeName, type NamePlacement, type PlacedName } from './name-placement';
+import { cappedName, NAME_LAYOUT, placeName, type NamePlacement, type PlacedName } from './name-placement';
 
 const ring = (points: readonly (readonly [number, number])[]): GeoRing => points.map(([lon, lat]) => ({ lon, lat }));
 const box = (west: number, south: number, east: number, north: number): GeoRing =>
@@ -203,7 +203,69 @@ describe('離れた土地と、世界の端', () => {
   });
 });
 
+/** 長さ `length`・幅 `width` の斜めの針を `count` 本並べた地物。格子のます目の中心を通らず、塗れない。 */
+const needles = (length: number, width: number, count: number): GeoMultiPolygon =>
+  Array.from({ length: count }, (_, i) => [
+    ring([[3 * i, 0], [3 * i + length, 0.7 * length], [3 * i + length, 0.7 * length + width], [3 * i, width]]),
+  ]);
+
+describe('細すぎて置けない土地', () => {
+  it('置けないと分かったら、求めた大きさより小さい上限を返す', () => {
+    let tooSmall = 0;
+    for (const length of [2, 4, 8, 20, 40]) {
+      for (const width of [0.00002, 0.0002, 0.0017, 0.007]) {
+        for (const count of [2, 3, 6]) {
+          const result = place(needles(length, width, count), 'デーレ国', 0.05);
+          if (result.kind !== 'tooSmall') continue;
+          tooSmall += 1;
+          expect(result.largestFontDeg).toBeLessThan(0.05);
+        }
+      }
+    }
+    expect(tooSmall).toBeGreaterThan(0);
+  });
+});
+
+describe('字の大きさの上限に届いた後', () => {
+  const arc = (radius: number, half: number, reach: number): GeoRing[] =>
+    [band((u) => [radius * Math.sin(reach * (2 * u - 1)), radius * Math.cos(reach * (2 * u - 1))], half)];
+
+  it.each([
+    [14, 2, 1.2, '弓張島王国'], [20, 3, 1.1, 'デーレ共和国'], [18, 2.5, 1.3, 'アクセル湾岸諸侯領国連邦'],
+  ])('半径 %i 度の弧の国を拡大しても、字は土地の中に残る', (radius, half, reach, label) => {
+    const land = arc(radius, half, reach);
+    const name = placed([land], label);
+    expect(name.layout).toBe(NAME_LAYOUT.Curved);
+    expect(inside(land, name.at.lon, name.at.lat)).toBe(true);
+    for (const zoom of [30, 50, 80, 120, 200, 1000]) {
+      const fontDeg = Math.min(name.fontDeg, 110 / zoom);
+      const capped = { ...cappedName(name, name.fontDeg / fontDeg), fontDeg };
+      expect(text(capped)).toBe(label);
+      expectOnLand(capped, land);
+    }
+  });
+
+  it('まっすぐな名前は、並びを変えない。曲げた名前は、同じ割合なら同じ並びを返す', () => {
+    const level = placed([[box(0, 0, 30, 10)]], 'デーレ国');
+    expect(cappedName(level, 3)).toBe(level);
+    const curved = placed([arc(14, 2, 1.2)], '弓張島王国');
+    expect(cappedName(curved, 1)).toBe(curved);
+    expect(cappedName(curved, 3)).toBe(cappedName(curved, 3));
+  });
+});
+
 describe('名前と大きさ', () => {
+  it('結合文字・異体字・絵文字を、見た目の 1 字ごとに置く', () => {
+    const shapes: GeoMultiPolygon[] = [
+      [[box(0, 0, 30, 10)]],
+      [[box(0, 0, 6, 30)]],
+      [[circle(0, 0, 10)]],
+      [[band((u) => [16 * Math.cos(Math.PI * (0.9 - 0.8 * u)), 16 * Math.sin(Math.PI * (0.9 - 0.8 * u))], 3)]],
+    ];
+    const glyphs = ['葛\u{E0100}', 'か\u3099', '\u{1F1EF}\u{1F1F5}', '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}', '国'];
+    for (const shape of shapes) expect(placed(shape, glyphs.join('')).glyphs.map((g) => g.text)).toEqual(glyphs);
+  });
+
   it('1 字・2 字の名前は曲げない', () => {
     const land = [band((u) => [16 * Math.cos(Math.PI * (0.9 - 0.8 * u)), 16 * Math.sin(Math.PI * (0.9 - 0.8 * u))], 3)];
     for (const label of ['燕', '燕国']) {

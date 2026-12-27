@@ -20,7 +20,7 @@ const NAME: PlacedName = {
   extent: { left: -0.6, right: 0.6, top: -1.1, bottom: 1.1 },
 };
 const drawn = (fontPx: number, name = NAME): PlacedNamePrimitive => ({
-  kind: 'placedName', name, fontPx, fill: '#111111', halo: '#eeeeee',
+  kind: 'placedName', name, uncapped: name, fontPx, fill: '#111111', halo: '#eeeeee',
 });
 
 function sprites(clock = { time: 0, step: 0 }) {
@@ -93,6 +93,57 @@ describe('NameSprites', () => {
     s.frame([drawn(1500)], 10);
     expect(s.layers).toHaveLength(0);
     expect(s.target.ctx.fillTexts).toHaveLength(2);
+  });
+
+  it('見えている名前の絵が上限を超えたら、入らない名前を直接描き、どの名前も描き直し続けない', () => {
+    const s = sprites();
+    // 1 枚が約 240 万画素。上限には 6 枚まで入る。
+    const wide = (): PlacedName => ({ ...NAME, extent: { left: -5, right: 5, top: -0.6, bottom: 0.6 } });
+    const many = Array.from({ length: 12 }, () => drawn(420, wide()));
+    expect(s.frame(many, 20)).toBe(false);
+    const painted = s.painted();
+    for (let i = 1; i <= 3; i += 1) {
+      const copies = s.target.ctx.drawImages.length;
+      const direct = s.target.ctx.fillTexts.length;
+      expect(s.frame(many, 20)).toBe(false);
+      expect(s.target.ctx.drawImages.length - copies + (s.target.ctx.fillTexts.length - direct) / 2).toBe(12);
+    }
+    expect(s.painted()).toBe(painted);
+  });
+
+  it('画面から外れた名前の絵は、上限に近づいたら捨てて、見えている名前に譲る', () => {
+    const s = sprites();
+    const wide = (): PlacedName => ({ ...NAME, extent: { left: -5, right: 5, top: -0.6, bottom: 0.6 } });
+    const old = Array.from({ length: 6 }, () => drawn(420, wide()));
+    const next = Array.from({ length: 6 }, () => drawn(420, wide()));
+    s.frame(old, 20);
+    s.frame(next, 20);
+    s.frame(next, 20);
+    const direct = s.target.ctx.fillTexts.length;
+    s.frame(next, 20);
+    expect(s.target.ctx.fillTexts).toHaveLength(direct);
+  });
+
+  it.each([
+    ['字の色', { fill: '#222222' }], ['縁取りの色', { halo: '#dddddd' }],
+  ])('選択や配色で%sが変わったら、倍率が変わっている途中でも描き直す', (_, color) => {
+    const s = sprites();
+    s.frame([drawn(20)], 10);
+    s.frame([{ ...drawn(20), ...color }], 10);
+    expect(s.painted()).toBe(4);
+    s.frame([drawn(30)], 15);
+    expect(s.painted()).toBe(6);
+  });
+
+  it('字の上限に届いた後で並びが変わったら、拡大が止まってから描き直す', () => {
+    const s = sprites();
+    const bent = (): PlacedNamePrimitive => ({ ...drawn(20, { ...NAME }), uncapped: NAME });
+    s.frame([bent()], 10);
+    const next = bent();
+    expect(s.frame([next], 15)).toBe(true);
+    expect(s.painted()).toBe(2);
+    expect(s.frame([next], 15)).toBe(false);
+    expect(s.painted()).toBe(4);
   });
 
   it('絵が失われたら描き直す', () => {

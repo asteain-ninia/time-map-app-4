@@ -9,6 +9,7 @@
 import type { GeoMultiPolygon } from '../domain/geometry/types';
 
 import { GLYPH_CLEARANCE } from './name-curve';
+import { splitGlyphs } from './name-lines';
 import { placeName, type NamePlacement, type PlacedName } from './name-placement';
 
 /** 1 回の枠で計算に使う時間（ms）。1 コマ 16ms のうち、残りを描画と操作に空けておく。 */
@@ -31,6 +32,12 @@ export interface NamePlannerOptions {
   readonly now: () => number;
   /** 新しい名前を描けるようになったときに呼ぶ。 */
   readonly onReady: () => void;
+}
+
+/** 覚えた結果。`minFontDeg` は、計算したときに求めた字の大きさの下限。 */
+interface Result {
+  readonly placement: NamePlacement;
+  readonly minFontDeg: number;
 }
 
 interface Wanted {
@@ -88,7 +95,7 @@ function shapeFacts(shape: GeoMultiPolygon): ShapeFacts {
 
 export class NamePlanner {
   /** 結果。使った順に並べ、古いものから捨てる。 */
-  private readonly results = new Map<string, NamePlacement>();
+  private readonly results = new Map<string, Result>();
   /** 地物ごとの、最後に描いた置き方。形が変わったあと、計算が終わるまで代わりに描く。 */
   private readonly lastShown = new Map<string, { readonly name: string; readonly placed: PlacedName }>();
   private wanted = new Map<string, Wanted>();
@@ -114,22 +121,29 @@ export class NamePlanner {
     if (name === '' || fontLimitDeg < minFontDeg) return null;
     const key = `${fingerprint}/${name}`;
     const result = this.results.get(key);
-    if (result !== undefined && (result.kind === 'placed' || result.largestFontDeg < minFontDeg)) {
+    // 置けなかった土地は、前より小さい字を許すときだけ計算し直す。
+    if (
+      result !== undefined &&
+      (result.placement.kind === 'placed' ||
+        result.placement.largestFontDeg < minFontDeg ||
+        result.minFontDeg <= minFontDeg)
+    ) {
+      const { placement } = result;
       this.remember(key, result);
-      if (result.kind !== 'placed') {
+      if (placement.kind !== 'placed') {
         this.lastShown.delete(id);
         return null;
       }
       if (this.lastShown.size >= MAX_REMEMBERED && !this.lastShown.has(id)) this.lastShown.clear();
-      this.lastShown.set(id, { name, placed: result.name });
-      return result.name;
+      this.lastShown.set(id, { name, placed: placement.name });
+      return placement.name;
     }
     this.wanted.set(key, {
       key,
       shape,
       name,
       minFontDeg,
-      roughFontDeg: Math.min(fontLimitDeg, (4 * fontLimitDeg) / [...name].length),
+      roughFontDeg: Math.min(fontLimitDeg, (4 * fontLimitDeg) / splitGlyphs(name).length),
     });
     const last = this.lastShown.get(id);
     return last?.name === name ? last.placed : null;
@@ -179,7 +193,8 @@ export class NamePlanner {
       }
       const step = this.current.steps.next();
       if (step.done !== true) continue;
-      this.remember(this.current.item.key, step.value);
+      const { key, minFontDeg } = this.current.item;
+      this.remember(key, { placement: step.value, minFontDeg });
       this.current = null;
       this.unpainted = true;
     }
@@ -191,7 +206,7 @@ export class NamePlanner {
     }
   }
 
-  private remember(key: string, result: NamePlacement): void {
+  private remember(key: string, result: Result): void {
     this.results.delete(key);
     this.results.set(key, result);
     if (this.results.size > MAX_REMEMBERED) this.results.delete(this.results.keys().next().value!);

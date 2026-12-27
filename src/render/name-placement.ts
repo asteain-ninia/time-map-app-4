@@ -20,7 +20,7 @@ import {
   type LandField,
   type PlanePoint,
 } from './name-land-field';
-import { glyphShift, glyphWidth, textWidth, verticalCells, wrapName } from './name-lines';
+import { glyphShift, glyphWidth, splitGlyphs, textWidth, verticalCells, wrapName } from './name-lines';
 import type { WorldPoint } from './vtransform';
 
 export const NAME_LAYOUT = {
@@ -47,7 +47,7 @@ export interface PlacedGlyph {
 /** 土地の形に合わせて置いた名前。 */
 export interface PlacedName {
   readonly layout: NameLayout;
-  /** 名前のまん中。 */
+  /** 名前のまん中。拡大して字が上限に届いた後は、ここへ寄せる。 */
   readonly at: WorldPoint;
   /** 字の大きさ（度）。倍率を掛けると CSS px になる。 */
   readonly fontDeg: number;
@@ -56,7 +56,10 @@ export interface PlacedName {
   readonly extent: { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number };
 }
 
-/** 置き方の計算の結果。`largestFontDeg` は、この土地に置ける字の大きさの上限（度）。 */
+/**
+ * 置き方の計算の結果。`largestFontDeg` は、この土地に置ける字の大きさの上限（度）。`tooSmall` では、求めた下限より
+ * 必ず小さい。
+ */
 export type NamePlacement =
   | { readonly kind: 'placed'; readonly name: PlacedName; readonly largestFontDeg: number }
   | { readonly kind: 'tooSmall'; readonly largestFontDeg: number };
@@ -212,7 +215,7 @@ function layLines(
 ): Candidate {
   const glyphs: Candidate['glyphs'][number][] = [];
   for (const [i, line] of lines.entries()) {
-    const chars = [...line];
+    const chars = splitGlyphs(line);
     let at = -(textWidth(line) + seat.gap * (chars.length - 1)) / 2;
     const y = seat.y + ((i - (lines.length - 1) / 2) * LINE_PITCH * seat.font) / cell;
     for (const text of chars) {
@@ -225,7 +228,7 @@ function layLines(
 }
 
 function linesOf(texts: readonly string[]): { width: number; gaps: number }[] {
-  return texts.map((text) => ({ width: textWidth(text), gaps: [...text].length - 1 }));
+  return texts.map((text) => ({ width: textWidth(text), gaps: splitGlyphs(text).length - 1 }));
 }
 
 /** 縦書きの 1 行。字は立てたまま、長音符とかっこだけを縦向きにする。 */
@@ -235,7 +238,7 @@ function placeVertical(field: LandField, name: string): Candidate | null {
   const { width, height, distance } = field;
   const turned = new Float32Array(width * height);
   for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) turned[x * height + y] = distance[y * width + x]!;
-  const advance = (text: string): number => (text.length > 1 ? 1 : /[・（）]/u.test(text) ? glyphWidth(text) : 1);
+  const advance = (text: string): number => (/^[・（）]$/u.test(text) ? glyphWidth(text) : 1);
   const length = cells.reduce((sum, text) => sum + advance(text), 0);
   const seat = seatLines(
     { width: height, height: width, cell: field.cell, distance: turned, max: field.max },
@@ -317,7 +320,7 @@ function* placeTilted(field: LandField, name: string, above: number): Generator<
 }
 
 function curvedCandidate(name: string, line: CurvedLine): Candidate {
-  const texts = [...name];
+  const texts = splitGlyphs(name);
   return {
     layout: NAME_LAYOUT.Curved,
     font: line.font,
@@ -344,12 +347,12 @@ function* placeInLand(field: LandField, name: string): Generator<void, Candidate
   yield;
 
   const fontOf = (c: Candidate | null): number => c?.font ?? 0;
-  const single = [...name].length === 1;
+  const single = splitGlyphs(name).length === 1;
   const tilted = single ? null : yield* placeTilted(field, name, Math.max(fontOf(level), fontOf(vertical)));
   const straight = [level, wrapped, vertical, tilted];
 
   const paths = yield* findCenterPaths(field);
-  const widths = [...name].map(glyphWidth);
+  const widths = splitGlyphs(name).map(glyphWidth);
   const above = Math.max(...straight.map(fontOf));
   const largestCurve = yield* findCurvedLine(field, paths, widths, { kind: 'largest', above });
   const largest = Math.max(above, largestCurve?.font ?? 0);
@@ -363,36 +366,93 @@ function* placeInLand(field: LandField, name: string): Generator<void, Candidate
   return simplest ?? (largestCurve && curvedCandidate(name, largestCurve));
 }
 
-/** まん中を基準にした、倍率に左右されない置き方に直す。 */
-function centered(candidate: Candidate): PlacedName {
-  const { font, layout } = candidate;
+/** 置いた字の全部が占める範囲（字の大きさに対する比）。 */
+function extentOf(glyphs: readonly PlacedGlyph[]): PlacedName['extent'] {
   let left = Infinity;
   let right = -Infinity;
   let top = Infinity;
   let bottom = -Infinity;
-  for (const g of candidate.glyphs) {
+  for (const g of glyphs) {
     // 回した字の箱の半分の幅。縁取りの分も少し見込む。
-    const half = (0.55 * (Math.abs(Math.cos(g.angle)) + Math.abs(Math.sin(g.angle))) + 0.05) * font;
+    const half = 0.55 * (Math.abs(Math.cos(g.angle)) + Math.abs(Math.sin(g.angle))) + 0.05;
     left = Math.min(left, g.x - half);
     right = Math.max(right, g.x + half);
     top = Math.min(top, g.y - half);
     bottom = Math.max(bottom, g.y + half);
   }
-  const x = (left + right) / 2;
-  const y = (top + bottom) / 2;
+  return { left, right, top, bottom };
+}
+
+/** 字の中心を順に結んだ折れ線の、最初の字から各字までの長さ。 */
+function lengthsAlong(glyphs: readonly PlanePoint[]): readonly number[] {
+  const lengths = [0];
+  for (let i = 1; i < glyphs.length; i += 1) {
+    lengths.push(lengths[i - 1]! + Math.hypot(glyphs[i]!.x - glyphs[i - 1]!.x, glyphs[i]!.y - glyphs[i - 1]!.y));
+  }
+  return lengths;
+}
+
+/** 字の中心を結んだ折れ線の、長さ `length` の所の位置と向き。 */
+function pointAlong(
+  glyphs: readonly (PlanePoint & { readonly angle: number })[],
+  lengths: readonly number[],
+  length: number,
+): PlanePoint & { readonly angle: number } {
+  let i = 1;
+  while (i < glyphs.length - 1 && lengths[i]! < length) i += 1;
+  const p = glyphs[i - 1]!;
+  const q = glyphs[i] ?? p;
+  const ratio = (length - lengths[i - 1]!) / ((lengths[i] ?? 0) - lengths[i - 1]! || 1);
+  return { x: p.x + ratio * (q.x - p.x), y: p.y + ratio * (q.y - p.y), angle: p.angle + ratio * (q.angle - p.angle) };
+}
+
+/**
+ * まん中を基準にした、倍率に左右されない置き方に直す。曲げた名前のまん中は、字の並びの上に取る。囲む長方形の
+ * まん中は、弧の国では土地の外になる。
+ */
+function centered(candidate: Candidate): PlacedName {
+  const { font, layout } = candidate;
+  const sized = candidate.glyphs.map((g) => ({ ...g, x: g.x / font, y: g.y / font, mirrored: g.mirrored ?? false }));
+  let middle: PlanePoint;
+  if (layout === NAME_LAYOUT.Curved) {
+    const lengths = lengthsAlong(sized);
+    middle = pointAlong(sized, lengths, lengths.at(-1)! / 2);
+  } else {
+    const { left, right, top, bottom } = extentOf(sized);
+    middle = { x: (left + right) / 2, y: (top + bottom) / 2 };
+  }
+  const glyphs = sized.map((g) => ({ ...g, x: g.x - middle.x, y: g.y - middle.y }));
   return {
     layout,
-    at: { lon: x, lat: -y },
+    at: { lon: middle.x * font, lat: -middle.y * font },
     fontDeg: font,
-    glyphs: candidate.glyphs.map((g) => ({
-      text: g.text,
-      x: (g.x - x) / font,
-      y: (g.y - y) / font,
-      angle: g.angle,
-      mirrored: g.mirrored ?? false,
-    })),
-    extent: { left: (left - x) / font, right: (right - x) / font, top: (top - y) / font, bottom: (bottom - y) / font },
+    glyphs,
+    extent: extentOf(glyphs),
   };
+}
+
+/** 曲げた名前ごとの、最後に求めた {@link cappedName}。止まっている間は同じ参照を返し、描いた絵を使い回せるようにする。 */
+const lastCapped = new WeakMap<PlacedName, { readonly shrink: number; readonly name: PlacedName }>();
+
+/**
+ * 字の大きさが画面での上限に届き、土地に収まる大きさの `1 / shrink` で描くときの字の並び。
+ *
+ * まん中へ向けてそのまま縮めると、曲げた名前は弧の内側へ寄り、土地の外へ出る。字を元の曲線の上で寄せる。
+ * まっすぐな名前は、縮めても同じ線の上に残るので変えない。
+ */
+export function cappedName(name: PlacedName, shrink: number): PlacedName {
+  if (name.layout !== NAME_LAYOUT.Curved || shrink <= 1) return name;
+  const last = lastCapped.get(name);
+  if (last?.shrink === shrink) return last.name;
+  const lengths = lengthsAlong(name.glyphs);
+  const middle = lengths.at(-1)! / 2;
+  const glyphs = name.glyphs.map((g, i) => {
+    const p = pointAlong(name.glyphs, lengths, middle + (lengths[i]! - middle) / shrink);
+    return { ...g, x: p.x * shrink, y: p.y * shrink, angle: p.angle };
+  });
+  const capped = { ...name, glyphs, extent: extentOf(glyphs) };
+  lastCapped.set(name, { shrink, name: capped });
+  return capped;
 }
 
 /** 1 つの土地（領土リングと穴）。経度は、いちばん大きい土地に近い周へそろえてある。 */
@@ -486,7 +546,7 @@ export function* placeName(shape: GeoMultiPolygon, name: string, minFontDeg = 0)
   yield;
   const total = lands.reduce((sum, land) => sum + land.area, 0);
   const joinedArea = joined.reduce((sum, land) => sum + land.area, 0);
-  let largestFontDeg = field === null ? 0 : field.max / GLYPH_CLEARANCE;
+  const largestInLand = field === null ? 0 : field.max / GLYPH_CLEARANCE;
 
   if (joinedArea < ARCHIPELAGO_RATIO * total) {
     const reach = ARCHIPELAGO_GAP_RATIO * spanOf(lands);
@@ -494,18 +554,19 @@ export function* placeName(shape: GeoMultiPolygon, name: string, minFontDeg = 0)
     const sea = buildLandField(islands.flatMap((land) => land.rings), reach);
     yield;
     if (sea !== null) {
-      largestFontDeg = Math.max(largestFontDeg, sea.max / GLYPH_CLEARANCE);
+      const largestFontDeg = Math.max(largestInLand, sea.max / GLYPH_CLEARANCE);
       if (largestFontDeg < minFontDeg) return { kind: 'tooSmall', largestFontDeg };
       const paths = yield* findCenterPaths(sea);
-      const line = yield* findCurvedLine(sea, paths, [...name].map(glyphWidth), { kind: 'acrossIslands' });
+      const line = yield* findCurvedLine(sea, paths, splitGlyphs(name).map(glyphWidth), { kind: 'acrossIslands' });
       if (line !== null) return { kind: 'placed', name: centered(curvedCandidate(name, line)), largestFontDeg };
     }
   }
-  if (field === null || largestFontDeg < minFontDeg) return { kind: 'tooSmall', largestFontDeg };
+  // 島の並びに置けなかったので、上限はいちばん大きい土地だけで決まる。
+  if (field === null || largestInLand < minFontDeg) return { kind: 'tooSmall', largestFontDeg: largestInLand };
   const placed = yield* placeInLand(field, name);
   return placed === null
     ? { kind: 'tooSmall', largestFontDeg: 0 }
-    : { kind: 'placed', name: centered(placed), largestFontDeg };
+    : { kind: 'placed', name: centered(placed), largestFontDeg: largestInLand };
 }
 
 /** 画面に描く名前。 */

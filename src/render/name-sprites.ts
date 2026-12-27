@@ -14,10 +14,11 @@ const NAME_FONT = '"Yu Mincho", "BIZ UDPMincho", "Hiragino Mincho ProN", "Noto S
 const REDRAW_BUDGET_MS = 4;
 /** これより大きい絵は持たず、地図に直接描く（画素数）。 */
 const MAX_SPRITE_PIXELS = 3_000_000;
-/** 持っておく絵の合計の上限（画素数）。 */
+/** 持っておく絵の合計の上限（画素数）。見えている名前だけで超えるときは、入らない名前を地図に直接描く。 */
 const MAX_TOTAL_PIXELS = 16_000_000;
 
 interface Sprite {
+  readonly name: PlacedName;
   readonly surface: LayerSurface;
   readonly fontPx: number;
   readonly fill: string;
@@ -27,6 +28,8 @@ interface Sprite {
   /** 名前のまん中の、絵の中での位置（物理ピクセル）。 */
   readonly originX: number;
   readonly originY: number;
+  /** 最後に使ったコマの番号。 */
+  usedAt: number;
 }
 
 /** 縁取りの太さ（CSS px）。 */
@@ -60,9 +63,10 @@ function drawGlyphs(ctx: CanvasRenderingContext2D, p: PlacedNamePrimitive, x: nu
 }
 
 export class NameSprites {
-  /** 使った順に並べた絵。 */
+  /** 使った順に並べた絵。鍵は、倍率で変わらない字の並び。 */
   private readonly sprites = new Map<PlacedName, Sprite>();
   private pixels = 0;
+  private frame = 0;
   private zoom = 0;
   private settled = true;
   /** このコマで絵を描き直してよい時刻の終わり。最初に描き直すときに決めるので、どのコマでも 1 つは進む。 */
@@ -76,6 +80,7 @@ export class NameSprites {
 
   /** 1 コマの始まり。倍率が前のコマと同じときだけ、大きさの合わない絵を描き直す。 */
   beginFrame(zoom: number): void {
+    this.frame += 1;
     this.settled = zoom === this.zoom;
     this.zoom = zoom;
     this.deadline = null;
@@ -106,12 +111,13 @@ export class NameSprites {
 
   /** 使う絵。直接描くときは `direct`、このコマでは描かないときは null。 */
   private spriteFor(p: PlacedNamePrimitive, dpr: number): Sprite | 'direct' | null {
-    const old = this.sprites.get(p.name);
+    const old = this.sprites.get(p.uncapped);
     if (old !== undefined) {
-      this.sprites.delete(p.name);
-      this.sprites.set(p.name, old);
+      old.usedAt = this.frame;
+      this.sprites.delete(p.uncapped);
+      this.sprites.set(p.uncapped, old);
       const sameColor = old.fill === p.fill && old.halo === p.halo;
-      if (sameColor && old.fontPx === p.fontPx && old.dpr === dpr) return old;
+      if (sameColor && old.name === p.name && old.fontPx === p.fontPx && old.dpr === dpr) return old;
       if (sameColor && !this.settled) {
         this.unfinished = true;
         return old;
@@ -121,7 +127,10 @@ export class NameSprites {
     const { left, right, top, bottom } = p.name.extent;
     const width = Math.ceil(((right - left) * p.fontPx + 2 * margin) * dpr);
     const height = Math.ceil(((bottom - top) * p.fontPx + 2 * margin) * dpr);
-    if (width * height > MAX_SPRITE_PIXELS) return 'direct';
+    if (width * height > MAX_SPRITE_PIXELS || !this.makeRoom(width * height, old)) {
+      if (old !== undefined) this.drop(p.uncapped, old);
+      return 'direct';
+    }
     this.deadline ??= this.now() + REDRAW_BUDGET_MS;
     if (this.now() >= this.deadline) {
       this.unfinished = true;
@@ -136,6 +145,7 @@ export class NameSprites {
     surface.width = width;
     surface.height = height;
     const sprite: Sprite = {
+      name: p.name,
       surface,
       fontPx: p.fontPx,
       fill: p.fill,
@@ -144,20 +154,31 @@ export class NameSprites {
       pixels: width * height,
       originX: (margin - left * p.fontPx) * dpr,
       originY: (margin - top * p.fontPx) * dpr,
+      usedAt: this.frame,
     };
     drawGlyphs(ctx, p, sprite.originX, sprite.originY, dpr);
     this.pixels += sprite.pixels - (old?.pixels ?? 0);
-    this.sprites.delete(p.name);
-    this.sprites.set(p.name, sprite);
-    this.dropOldest();
+    this.sprites.delete(p.uncapped);
+    this.sprites.set(p.uncapped, sprite);
     return sprite;
   }
 
-  private dropOldest(): void {
+  /**
+   * `pixels` の絵を持てるよう、使っていない絵を古いものから捨てる。`old` は、その絵に置き換わる絵。持てなければ false。
+   *
+   * このコマと前のコマで使った絵は捨てない。捨てると、見えている名前どうしが場所を取り合い、描き直しが止まらない。
+   */
+  private makeRoom(pixels: number, old: Sprite | undefined): boolean {
+    const limit = MAX_TOTAL_PIXELS - pixels + (old?.pixels ?? 0);
     for (const [name, sprite] of this.sprites) {
-      if (this.pixels <= MAX_TOTAL_PIXELS || this.sprites.size === 1) return;
-      this.sprites.delete(name);
-      this.pixels -= sprite.pixels;
+      if (this.pixels <= limit) break;
+      if (sprite.usedAt < this.frame - 1) this.drop(name, sprite);
     }
+    return this.pixels <= limit;
+  }
+
+  private drop(name: PlacedName, sprite: Sprite): void {
+    this.sprites.delete(name);
+    this.pixels -= sprite.pixels;
   }
 }

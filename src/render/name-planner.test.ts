@@ -1,10 +1,16 @@
 // 名前の置き方の計算を、描画の合間に進める順番と、計算し直す条件（FR-86 / NFR 5.1）。
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { GeoMultiPolygon } from '../domain/geometry/types';
 
+import { placeName } from './name-placement';
 import { NamePlanner, type NameRequest } from './name-planner';
+
+vi.mock('./name-placement', async (original) => {
+  const real = await original<typeof import('./name-placement')>();
+  return { ...real, placeName: vi.fn(real.placeName) };
+});
 
 const box = (west: number, south: number, east: number, north: number): GeoMultiPolygon => [
   [[{ lon: west, lat: south }, { lon: east, lat: south }, { lon: east, lat: north }, { lon: west, lat: north }]],
@@ -162,6 +168,36 @@ describe('計算し直す条件', () => {
     expect(h.frame([NATION], { minFontDeg: 20 })).toEqual([null]);
     expect(h.waiting()).toBe(false);
     h.frame([NATION], { minFontDeg: 1 });
+    expect(h.waiting()).toBe(true);
+  });
+
+  it('細すぎて置けない島の集まりは、1 度計算したら頼み直さない', () => {
+    const h = harness();
+    const shape: GeoMultiPolygon = [0, 3, 6].map((lon) => [
+      [[0, 0], [20, 14], [20, 14.0017], [0, 0.0017]].map(([x, lat]) => ({ lon: lon + x!, lat: lat! })),
+    ]);
+    const needles: NameRequest = { id: 'n', shape, name: 'デーレ国' };
+    h.frame([needles], { minFontDeg: 0.05 });
+    h.runAll();
+    expect(h.frame([needles], { minFontDeg: 0.05 })).toEqual([null]);
+    expect(h.waiting()).toBe(false);
+    h.frame([needles], { minFontDeg: 0.08 });
+    expect(h.waiting()).toBe(false);
+  });
+
+  it('置けないのに上限が大きく返っても、小さい字を許すまでは頼み直さない', () => {
+    const h = harness();
+    // eslint-disable-next-line require-yield
+    vi.mocked(placeName).mockImplementationOnce(function* () {
+      return { kind: 'tooSmall', largestFontDeg: 9 };
+    });
+    h.frame([NATION], { minFontDeg: 1 });
+    h.runAll();
+    h.frame([NATION], { minFontDeg: 1 });
+    expect(h.waiting()).toBe(false);
+    h.frame([NATION], { minFontDeg: 2 });
+    expect(h.waiting()).toBe(false);
+    h.frame([NATION], { minFontDeg: 0.5 });
     expect(h.waiting()).toBe(true);
   });
 
