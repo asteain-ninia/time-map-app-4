@@ -2468,9 +2468,10 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   background: var(--c-border-strong);
 }
 
-/* 字は線（高さ 5px）と、今の年の縦線（高さ 9px）の下に置く。縦線が字を貫かない。 */
+/* 字は線（高さ 5px）と、今の年の印（高さ 7px）の下に置く。印が字を貫かない。
+ * これより下げると、下の操作の列の見出しに見える。 */
 .rail__tick-label {
-  margin-top: 4px;
+  margin-top: 2px;
   font-size: 10px;
   line-height: 12px;
   color: var(--c-text-muted);
@@ -2511,40 +2512,51 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   border: none;
 }
 
-/* 再生ヘッド（つまみ）。細い縦線 1 本。高さは目盛りの字の上までにする（18px だと、今の年が
- * 目盛りの年ちょうどのときに字を縦に貫いて、年が読めなかった）。**表示範囲の外に居るときは淡くする**
+/* 再生ヘッド（つまみ）。下向きのくさび。高さは目盛りの字の上までにする（18px だと、今の年が
+ * 目盛りの年ちょうどのときに字を縦に貫いて、年が読めなかった）。**つまみの幅は 2px のまま**、左右は影で
+ * 太らせる ―― 幅を変えると、年と位置の対応がずれる。**表示範囲の外に居るときは淡くする**
  * （`data-playhead-outside` は値を偽らないための印）。 */
 .rail__slider::-webkit-slider-thumb {
   appearance: none;
   -webkit-appearance: none;
   width: 2px;
-  height: 9px;
+  height: 7px;
   border: none;
-  border-radius: 1px;
-  background: var(--c-accent);
+.rail__ticks {
+  --playhead: var(--c-accent);
+  --playhead-wedge: 1px -1px 0 var(--playhead), -1px -1px 0 var(--playhead), 2px -2px 0 var(--playhead),
+    -2px -2px 0 var(--playhead), 3px -3px 0 var(--playhead), -3px -3px 0 var(--playhead),
+    4px -4px 0 var(--playhead), -4px -4px 0 var(--playhead);
+}
+
+.rail__ticks[data-playhead-outside='true'] {
+  --playhead: var(--c-text-muted);
+}
+
+  border-radius: 0;
+  background: var(--playhead);
+  box-shadow: var(--playhead-wedge);
 }
 
 .rail__slider::-moz-range-thumb {
   width: 2px;
-  height: 9px;
+  height: 7px;
   border: none;
-  border-radius: 1px;
-  background: var(--c-accent);
+  background: var(--playhead);
+  box-shadow: var(--playhead-wedge);
 }
 
 .rail__ticks[data-playhead-outside='true'] .rail__slider::-webkit-slider-thumb {
-  background: var(--c-text-muted);
   opacity: 0.5;
 }
 
 .rail__ticks[data-playhead-outside='true'] .rail__slider::-moz-range-thumb {
-  background: var(--c-text-muted);
   opacity: 0.5;
 }
 
 .rail__slider:focus-visible::-webkit-slider-thumb {
   outline: 2px solid var(--c-accent);
-  outline-offset: 1px;
+  outline-offset: 6px;
 }
 
 /* 「単位: 年」は消さない（U-27）。軸の外の余白に置く。 */
@@ -2553,8 +2565,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   display: flex;
   align-items: flex-start;
   justify-content: flex-end;
-  /* 目盛りの字と同じ高さに書く（字の箱の上端が 10px）。 */
-  padding-top: 8px;
+  /* 目盛りの字と同じ高さに書く（字の箱の上端が 8px）。 */
+  padding-top: 6px;
   font-size: 10px;
   line-height: 14px;
   color: var(--c-text-muted);
@@ -2611,6 +2623,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 
 .rail__year-input[aria-invalid='true'] {
   border-color: #b3261e;
+  /* 下を 2px 多くして、字の高さを隣のボタンにそろえる。 */
+  padding: 0 4px 2px;
 }
 
 .rail__year-unit {
@@ -2741,6 +2755,20 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 .rail__group > button:hover:not(:disabled) {
   position: relative;
   z-index: 1;
+}
+
+/* ボタンはまとまりの枠いっぱいに広げる。枠のほうが中身より広く、余りが右に出て、まとまりの間の
+ * 空きがふぞろいだった（送りと再生のボタンは幅が決まっているので入れない）。 */
+.rail__group--step100 > button,
+.rail__group--step10 > button,
+.rail__anchor-jump > button,
+.rail__ymd > button {
+  flex: 1 1 0;
+}
+
+.rail__year > button,
+.rail__zoom > button:last-of-type {
+  flex: 1 1 auto;
 }
 
 /* 「≫」と「拡大 ▾」のポップオーバー。**`[hidden]` の打ち消しを必ず書く**
