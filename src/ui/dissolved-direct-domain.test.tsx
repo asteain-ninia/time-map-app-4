@@ -365,11 +365,39 @@ describe('国が終わっている年に、最上位の地物として残った�
     expect([1499, 1500, 1800, 1900, 3000].map((year) => roleOf(written, 'D', year))).toEqual(['Pの直轄領', '居ない', '居ない', '居ない', '居ない']);
   });
 
+  it.each([
+    ['無期限', null, [2100, 1950, 1900]],
+    ['2100 年', 2100, [2100, 1950, 1900, 2200]],
+  ] as const)('終了年の欄に 1850 年を入力した後で、国の戻る年より新しい年を入力し直せる: 直轄領の終わりが%s', (_name, end, years) => {
+    const before = end === null ? world(true) : setEnd(world(true), 'D', 1000, end);
+    for (const make of [(r: DomainRoot) => r, reopen]) {
+      const written = make(setEnd(before, 'D', 1000, 1850));
+      for (const year of years) {
+        const done = setEnd(written, 'D', 1000, year);
+        const straight = year === end ? before : setEnd(before, 'D', 1000, year);
+        for (const y of [...lastYears, 2099, 2100, 2199, 2200]) expect(picture(done, y), `${String(year)}: ${String(y)}`).toEqual(picture(straight, y));
+        quiet(done);
+      }
+    }
+  });
+
   // 直してから国の戻る年を替えるのと、国の戻る年を替えてから直すのを比べる（B647）。
   const moveReturn = (r: DomainRoot, year: number): DomainRoot => interval(r, 'P', 1900, { op: ANCHOR_INTERVAL_OP.ChangeStart, newStart: Y(year) });
   const LOOKS = OPS.filter(([name]) => ['名前を変える', '色を変える', '種別をまとめて変える'].includes(name));
   const looks = (r: DomainRoot): string[][] => [1200, 1699, 1700, 1799, 1800, 1899, 1900, 1949, 1950, 3000].map((year) => picture(r, year));
   it.each(LOOKS)('%s: 国の戻る年を後から無くす・新しくしても、先にそうしておいたのと同じ', (_name, op) => {
+    for (const change of [(r: DomainRoot) => deleteAnchor(r, 'P', 1900), (r: DomainRoot) => moveReturn(r, 1950)]) {
+      const done = change(op(world(true)));
+      expect(looks(done)).toEqual(looks(op(change(world(true)))));
+      quiet(done);
+    }
+  });
+
+  it.each([[1700, false], [1850, false], [1850, true]] as const)('%s 年で終わらせた直轄領（名前の変更: %s）は、国の戻る年を後から無くす・新しくしても、先にそうしておいたのと同じ', (year, named) => {
+    const op = (r: DomainRoot): DomainRoot => {
+      const base = named ? edit(r, 'D', 1800, rename) : r;
+      return endHere(base, 'D', named ? 1800 : 1000, year);
+    };
     for (const change of [(r: DomainRoot) => deleteAnchor(r, 'P', 1900), (r: DomainRoot) => moveReturn(r, 1950)]) {
       const done = change(op(world(true)));
       expect(looks(done)).toEqual(looks(op(change(world(true)))));

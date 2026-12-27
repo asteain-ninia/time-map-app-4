@@ -73,7 +73,7 @@ import {
   dropDirectDomainRecordsOf,
   releaseDirectDomainWithin,
 } from './direct-domain-records';
-import { continueDissolvedLooks, continuesPrevious, dissolvedStayIn, endHereAt } from './dissolved-direct-domain';
+import { continueDissolvedEdits, continuesPrevious, dissolvedStayIn, endHereAt } from './dissolved-direct-domain';
 import { parentCycleByIntervalEdit } from './interval-parent-cycle';
 import { lostDirectDomainInputs, type LostDirectDomainInputs } from './direct-domain-inputs';
 import { settleLeafParentsAfterIntervalEdit } from './leaf-parent-settle';
@@ -1022,8 +1022,8 @@ export function editFeatureInterval(
   const carved = carveLandFromParents(histories, returned, calendar, options.avoidIds);
   const leafParents = settleLeafParentsAfterIntervalEdit(histories, carved, calendar, options.avoidIds);
   if (!leafParents.ok) return leafParents;
-  // 上位領域の戻る年が無くなった・新しくなったら、残った直轄領の直した名前・色などを、新しい戻る年まで続ける（B647）。
-  const continued = continueDissolvedLooks(histories, leafParents.histories, featureId, calendar);
+  // 上位領域の戻る年が無くなった・新しくなったら、残った直轄領の直した名前・色などと、終わっていることを、新しい戻る年まで続ける（B647）。
+  const continued = continueDissolvedEdits(histories, leafParents.histories, featureId, calendar);
   const finalHistories = dropVacatedDirectDomains(
     histories, absorbRepeatedAnchorsAfterEdit(histories, continued, calendar), calendar,
   );
