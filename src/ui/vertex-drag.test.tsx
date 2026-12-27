@@ -39,6 +39,19 @@ describe('隣の境に載った頂点をつかみ直す（B871）', () => {
     expect(has(rig, 'B', AWAY)).toBe(true);
   });
 
+  it.each([[-2, 0], [-2, 2], [2, -2], [0, 0], [2, 2]])('隣の面の角に載った頂点は、ずれ (%s, %s) px の所を押しても、面から離れる向きに動く', (dx, dy) => {
+    const ring = [['b0', 10, 10], ['b1', 14, 14], ['b2', 12, 15]] as const;
+    for (const to of [[13, 5], [16, 9]] as const) {
+      const rig = createEditRig([
+        oneYear(face('A', { at: [[0, 0], [10, 0], [10, 10], [0, 10]] })),
+        hist('B', [{ year: 1000, features: [leafOf('B', ring.map(([id]) => id))], vertices: verts(ring) }]),
+      ], { centerLon: 10, centerLat: 10, zoom: 20, snapDistancePx: 0 });
+      rig.use(Y(1000), TOOL_ID.EditVertex, 'B');
+      expect(rig.drag([10 + px(dx), 10 + px(dy)], to)).toBe('committed');
+      expect(has(rig, 'B', to)).toBe(true);
+    }
+  });
+
   it('一緒に動かす頂点があっても同じ', () => {
     const rig = rigOf();
     rig.use(Y(1000), TOOL_ID.EditVertex, 'B');

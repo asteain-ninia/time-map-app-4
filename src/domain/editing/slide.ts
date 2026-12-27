@@ -583,9 +583,10 @@ export interface SlideInput {
   /** Where the dragged vertex started this frame (the previous accepted position). */
   readonly start: WorldCoordinate;
   /**
-   * ドラッグの前に頂点があった位置（`start` と同じ周の経度）。`start` は押した点で、頂点から数 px ずれる。隣の境に
-   * 載った頂点では、押した点が隣の内側や親の外になり、そこからは離れる向きにも動けない。そのときは、こちらを
-   * 始点にする（B871）。
+   * ドラッグの前に頂点があった位置（`start` と同じ周の経度）。`start` は押した点で、頂点から数 px ずれる。頂点が
+   * 動くのはこちらからなので、渡されていれば、こちらを始点にする。押した点から測ると、隣の境に載った頂点では、
+   * 押した点が隣の内側や親の外になって動けず（B871）、隣の角に載った頂点では、離れる向きに引いても、押した点からの
+   * 線が隣の角の手前の辺に当たって、角で止まる。
    */
   readonly origin?: WorldCoordinate;
   /** The raw proposed target this frame (cursor world position). */
@@ -884,7 +885,7 @@ export function constrainSlide(input: SlideInput): SlideResult {
   const pressed = quantizeCoordinate(input.start);
   const startLegal = (p: WorldCoordinate): boolean => isInsideAnyCandidate(p, candidates) === undefined &&
     (input.containment === undefined || !isOutsideContainment(p, input.containment));
-  const origin = input.origin === undefined || startLegal(pressed)
+  const origin = input.origin === undefined
     ? undefined : recordedStart(quantizeCoordinate(input.origin), candidates, input.containment, startLegal);
   const start = origin ?? pressed;
   const outside = (p: WorldCoordinate): boolean => isInsideAnyCandidate(p, candidates) === undefined;
