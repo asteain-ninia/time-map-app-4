@@ -1555,6 +1555,49 @@ describe('プロパティを入れている間の、編集メニューの「元�
     expect(app.text('statusbar-result')).toContain(APP_STRINGS.addedWithSharedVertices(1));
     expect(checkConsistency(app.store.getState().domain, CAL).ok).toBe(true);
   });
+
+  it('線情報の端を別の線情報の端に吸着して追加したら、頂点を共有したことだけを知らせる', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150);
+    await app.click('tool-add.line');
+    const addLine = async (points: readonly (readonly [number, number])[], name: string): Promise<void> => {
+      for (const [lon, lat] of points) await app.tap('add-input-layer', lon, lat);
+      await app.click('add-complete');
+      await wait();
+      await saveNew(app, name);
+    };
+    await addLine([[100, 0], [110, 0]], '西の道');
+    await addLine([[110, 0], [120, 0]], '東の道');
+    const { domain, currentTime } = app.store.getState();
+    const [west, east] = ['西の道', '東の道'].map((name) =>
+      featuresAt(domain, currentTime).find((f) => f.attributes.name === name));
+    if (west?.kind !== 'line' || east?.kind !== 'line') throw new Error('線情報が追加されていない');
+    expect(east.vertexIds[0]).toBe(west.vertexIds[1]);
+    expect(app.text('statusbar-result')).toContain('地物を追加しました（既存の頂点 1 個を共有しました）');
+  });
+});
+
+describe('B405: 年の入力欄にフォーカスがあるときの Ctrl+K', () => {
+  it.each([
+    ['点を打っている間は、歴史の錨を作らない', true],
+    ['点を打っていなければ、歴史の錨を作る', false],
+  ])('%s', async (_case, drafting) => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150, 'a');
+    if (drafting) {
+      await app.click('tool-add.area');
+      await app.tap('add-input-layer', 30, 15);
+      expect(app.text('add-vertex-count')).toBe('1');
+    }
+    expect(app.store.getState().activeFeature).toBe(fid('a'));
+    const before = app.store.getState().domain;
+    act(() => screen.getByTestId('rail-year').querySelector('input')!.focus());
+    await app.key('k', { ctrlKey: true, code: 'KeyK' });
+    expect(app.store.getState().domain === before).toBe(drafting);
+    // 確認の画面で止まったのではなく、作成中の点も残っている。
+    expect(document.querySelector('[aria-modal="true"]')).toBeNull();
+    if (drafting) expect(app.text('add-vertex-count')).toBe('1');
+  });
 });
 
 describe('B405: 点を打っている間の、編集メニューの「元に戻す」', () => {
