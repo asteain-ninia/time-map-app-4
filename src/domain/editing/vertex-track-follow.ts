@@ -13,6 +13,8 @@ import {
   type AnchorEntry,
   type AnchorSeries,
 } from '../anchor-series';
+import { timePointKey } from '../anchor-id';
+import { isOnQuantizeGrid } from '../geometry/quantize';
 import { compare as compareTime } from '../time/normalized';
 import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
@@ -53,7 +55,7 @@ import {
  * 食い違い、開き直すと修復を聞かれる（B154）。判定と割り方は「頂点」の吸着と同じ {@link vertexTracksAfter}・
  * {@link followVertexTracksIn}。ほかの履歴は触らない。
  *
- * 使うのは、追加の道具で吸着した頂点と、分割の新しい片が使い回した元の頂点（B136）。`candidates` は、新しい地物が引く
+ * 追加の道具で吸着した頂点に使う。分割・穴あけは {@link followPieceVertices}。`candidates` は、新しい地物が引く
  * 頂点のうち既存かもしれない id と、T の座標。ほかの履歴に無い id は、動く年が出ないのでそのまま残る。純粋。
  */
 export function followReusedVertices(
@@ -69,6 +71,94 @@ export function followReusedVertices(
   if (candidates.size === 0) return series;
   const tracks = vertexTracksAfter(others, marks, candidates, anchorTime, calendar, later);
   return followVertexTracksIn(series, featureId, tracks, anchorTime, calendar);
+}
+
+/**
+ * 分割・穴あけの片は、作り直す前の頂点の番号で隣の角の動きと吸着を辿る（B1003・B995）。
+ * 片の番号は分けた年のままにして、動く年から隣と同じ頂点にする。他の地物の錨は触らない。
+ */
+export function followPieceVertices(
+  series: AnchorSeries,
+  featureId: FeatureId,
+  root: DomainProject,
+  source: FeatureId,
+  originals: ReadonlyMap<VertexId, Vertex>,
+  at: TimePoint,
+  calendar: Calendar,
+): AnchorSeries {
+  const candidates = new Map<VertexId, WorldCoordinate>();
+  const renamed = new Map<VertexId, VertexId>();
+  for (const [id, point] of citedBodiesOf(series.entries[0]!.anchor)) {
+    const old = originals.get(id);
+    if (old && isOnQuantizeGrid(old.coordinate) && quantizedEqual(old.coordinate, point)) {
+      candidates.set(old.id, point);
+      renamed.set(old.id, id);
+    } else {
+      candidates.set(id, point);
+    }
+  }
+  const others = root.histories.filter((h) => h.featureId !== featureId);
+  const tracks = vertexTracksAfter(others, root.snapMarks ?? [], candidates, at, calendar);
+
+  // 同じ年に動いた角はまとめて調べる。元の面だけの境界変更は片へ写さない（原則 5）。
+  const byYear = new Map<string, { start: TimePoint; corners: VertexId[] }>();
+  for (const from of renamed.keys()) {
+    const first = tracks.get(from)?.moves[0];
+    if (!first) continue;
+    const key = timePointKey(first.start);
+    const group = byYear.get(key) ?? { start: first.start, corners: [] };
+    group.corners.push(from);
+    byYear.set(key, group);
+  }
+  for (const { start, corners } of byYear.values()) {
+    const targets = new Set(corners.map((from) => tracks.get(from)!.moves[0]!.id));
+    const { own, neighbours, shared } = cornerHolders(others, source, targets, at, start, calendar);
+    for (const from of corners) {
+      const track = tracks.get(from)!;
+      tracks.delete(from);
+      const first = track.moves[0]!;
+      // 書き置きのない座標の変化は、分けた年から共有する隣だけが動いたときに追う。
+      // 元の面や、より新しい年の結合結果の境界変更は片の角の移動ではない。
+      if (first.id === from ? own.has(from) || !shared.has(from) : !neighbours.has(first.id)) continue;
+      const to = renamed.get(from)!;
+      // 元の位置へ戻る年には、隣も片と同じ新しい番号を引く（renameCornersOverTime）。
+      const moves = track.moves.map((m) => m.id === from && quantizedEqual(m.coordinate, track.base) ? { ...m, id: to } : m);
+      tracks.set(to, { base: track.base, moves });
+    }
+  }
+  return followVertexTracksIn(series, featureId, tracks, at, calendar);
+}
+
+/** 動いた年の角を引く面を調べ、隣のうち分けた年にも同じ角を引いていたものを区別する。 */
+function cornerHolders(
+  histories: readonly FeatureHistory[],
+  source: FeatureId,
+  targets: ReadonlySet<VertexId>,
+  at: TimePoint,
+  start: TimePoint,
+  calendar: Calendar,
+): { own: Set<VertexId>; neighbours: Set<VertexId>; shared: Set<VertexId> } {
+  const own = new Set<VertexId>();
+  const neighbours = new Set<VertexId>();
+  const shared = new Set<VertexId>();
+  for (const { series } of histories) {
+    const state = resolveAt(series, start, calendar);
+    if (state.kind !== 'present' || !storeHoldsAny(state.entry.anchor.snapshot.vertices, targets)) continue;
+    for (const f of state.entry.anchor.snapshot.features) {
+      if (f.kind !== FEATURE_KIND.Leaf) continue;
+      const original = recordInSeriesAt(series, f.id, at, calendar);
+      const held = new Set(original && referencedVertexIds(original.feature));
+      for (const id of referencedVertexIds(f)) {
+        if (!targets.has(id)) continue;
+        if (f.id === source) own.add(id);
+        else {
+          neighbours.add(id);
+          if (held.has(id)) shared.add(id);
+        }
+      }
+    }
+  }
+  return { own, neighbours, shared };
 }
 
 /**

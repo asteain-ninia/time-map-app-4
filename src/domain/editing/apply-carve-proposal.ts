@@ -69,7 +69,7 @@ import {
   carryIntoLaterAnchors,
 } from './anchor-write';
 import { editDissolvedAt } from '../affiliation/dissolved-direct-domain';
-import { followReusedVertices, citedBodiesOf } from './vertex-track-follow';
+import { followPieceVertices } from './vertex-track-follow';
 import {
   remappedOldIds,
   repointSnapshotWhereUnmoved,
@@ -167,7 +167,7 @@ function writeCarve(
   anchorTime: TimePoint,
   calendar: Calendar,
 ): DomainProject {
-  const snapshot = keepOriginalVertexIds(root, proposed, anchorTime, calendar);
+  const { snapshot, originals } = keepOriginalVertexIds(root, proposed, anchorTime, calendar);
   const vertices: readonly Vertex[] = snapshot.vertices;
   const vertexStore = createVertexStore(vertices);
 
@@ -252,17 +252,14 @@ function writeCarve(
     // 地物や別の片の頂点を動かしたときに座標が食い違って、開くと `VertexCoordinateDivergence` になる。境の線の頂点は
     // この地物も引くので残る。
     const newAnchor = anchorFor([nf], pruneVertexStore(vertexStore, [nf]), nf.id, anchorTime);
-    // 片が使い回した元の頂点（B136）が後の年に動く・吸着し直されるなら、片もその年から一緒に動く（B154。追加の
-    // 吸着と同じ）。動きの列は **分ける前の** 記録から採る（{@link vertexTracksAfter} の約束）。穴あけで新しく
-    // できた地物が、範囲に重なった元の外周の角を使い回したときも同じ。
     const newHistory: FeatureHistory = {
       featureId: nf.id,
-      series: followReusedVertices(
+      series: followPieceVertices(
         singleAnchorSeries(newAnchor, anchorTime, identicalLaterEnd),
         nf.id,
-        citedBodiesOf(newAnchor),
-        root.histories.filter((h) => h.featureId !== nf.id),
-        root.snapMarks ?? [],
+        root,
+        snapshot.inheritorFeatureId,
+        originals,
         anchorTime,
         calendar,
       ),
@@ -338,17 +335,18 @@ function writeCarve(
  * 全部付け替えることになり、隣に歴史の錨が増える。
  *
  * 戻すのは、新しい id を新しくできた地物が引かず、その id へ寄る元の id が 1 つだけのもの。同じ座標の別の id を 1 つに
- * まとめる付け替えと、使い回した元の頂点へ寄せる付け替えは戻さない。体は元の記録のまま使う。純関数。
+ * まとめる付け替えと、使い回した元の頂点へ寄せる付け替えは戻さない。新しい地物が引く角は、動きを辿れるように、作り直す前の頂点を返す。
  */
 function keepOriginalVertexIds(
   root: DomainProject,
   snapshot: CarveSnapshot,
   anchorTime: TimePoint,
   calendar: Calendar,
-): CarveSnapshot {
+): { snapshot: CarveSnapshot; originals: ReadonlyMap<VertexId, Vertex> } {
+  const originals = new Map<VertexId, Vertex>();
   const owner = findHistoryIn(root.histories, snapshot.inheritorFeatureId);
   const at = owner === undefined ? undefined : resolveAt(owner.history.series, anchorTime, calendar);
-  if (at?.kind !== 'present') return snapshot;
+  if (at?.kind !== 'present') return { snapshot, originals };
   const store = at.entry.anchor.snapshot.vertices;
   const heldByNew = new Set<VertexId>(snapshot.newFeatures.flatMap((f) => referencedVertexIds(f)));
   const sources = new Map<VertexId, number>();
@@ -357,18 +355,23 @@ function keepOriginalVertexIds(
   const bodies = new Map<VertexId, Vertex>();
   for (const [from, to] of snapshot.vertexRemap) {
     const body = getVertex(store, from);
-    if (from === to || body === undefined || heldByNew.has(to) || sources.get(to) !== 1) continue;
+    if (from === to || body === undefined || sources.get(to) !== 1) continue;
     if (getVertex(store, to) !== undefined) continue;
+    if (heldByNew.has(to)) {
+      originals.set(to, body);
+      continue;
+    }
     back.set(to, from);
     bodies.set(to, body);
   }
-  if (back.size === 0) return snapshot;
-  return {
+  if (back.size === 0) return { snapshot, originals };
+  const restored: CarveSnapshot = {
     ...snapshot,
     reshape: (feature) => repointThroughRemap(snapshot.reshape(feature), back),
     vertices: snapshot.vertices.map((v) => bodies.get(v.id) ?? v),
     vertexRemap: new Map([...snapshot.vertexRemap].filter(([, to]) => !back.has(to))),
   };
+  return { snapshot: restored, originals };
 }
 
 /**
