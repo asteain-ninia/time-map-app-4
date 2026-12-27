@@ -6,9 +6,6 @@ import type { StoreApi } from 'zustand/vanilla';
 import { CONTEXT_MENU_ITEM_MESSAGES } from '../domain/context-menu/item-messages';
 import { aggregate, history, leafTile } from '../domain/deletion/fixtures';
 import { serialize, type DomainProject } from '../domain/persistence';
-import { buildTmap } from '../shell/io/tmap';
-import { loadTmapBytes } from '../shell/io/load';
-import type { SaveRequest, SaveResponse } from '../shell/ipc/contract';
 import { LEDGER_STRINGS } from './discovery/strings';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
@@ -55,11 +52,6 @@ async function filter(app: AppBench, value: string) {
   const input = screen.getByTestId('unified-list-filter');
   act(() => { input.focus(); fireEvent.change(input, { target: { value } }); });
   await app.flush();
-}
-async function bundle(app: AppBench) {
-  act(() => fireEvent.change(screen.getByTestId('bundle-expression'), { target: { value: '.*' } }));
-  await app.flush();
-  await app.click('bundle-make');
 }
 async function palette(app: AppBench, query: string) {
   act(() => (document.activeElement as HTMLElement | null)?.blur());
@@ -118,20 +110,6 @@ describe('第124: 一覧の組合せ探索', () => {
     await app.click('list-mode-current');
     expect(currentRows()).toEqual(['a']);
   });
-  it('未処理だけを選んだ束から通史へ切り替えると、絞っていない通史の数を示す', async () => {
-    const app = await setup();
-    await bundle(app);
-    await app.click('bundle-only-unfinished');
-    await app.click('list-mode-history');
-    expect(app.has('bundle-only-unfinished')).toBe(false);
-    expect(historyRows()).toEqual(['anchor-a-0','anchor-a-1','anchor-b-0','anchor-c-0']);
-    expect(app.text('unified-list-count')).toBe(LEDGER_STRINGS.countAll(4));
-    await filter(app, 'ビー');
-    expect(app.text('unified-list-count')).toBe(LEDGER_STRINGS.countFiltered(1,4));
-    await filter(app, '');
-    await app.click('list-mode-current');
-    expect(app.store.getState().ledger.onlyUnfinished).toBe(true);
-  });
   it('絞り込み中に別の地物を削除し、Undo/Redoとファイルを開き直しても行が記録に合う', async () => {
     const app = await setup();
     await app.click('feature-list-item-a');
@@ -156,54 +134,6 @@ describe('第124: 一覧の組合せ探索', () => {
     await waitFor(() => expect(state(app)).not.toBe(root));
     await app.moveTo(1100);
     expect(currentRows()).toEqual(['a']);
-    expect(selected(app)).toBe('');
-  });
-  it('作業リストで改名した結果を実際の保存命令からZIPへ書き、開き直しても済の計算が合う', async () => {
-    const path = '/tmp/q124-bundle.gimoza';
-    const written: Uint8Array[] = [];
-    const app = await mountApp(latest, material(), ({ api }) => {
-      const save = async (request: SaveRequest): Promise<SaveResponse> => {
-        written.push(buildTmap(request));
-        return { ok: true, path };
-      };
-      Object.assign(api, { save, saveAs: save });
-    });
-    await app.moveTo(1100);
-    await app.click('mode-view');
-    await app.click('sidebar-tab-list');
-    await app.click('list-shape-flat');
-    await bundle(app);
-    const members = app.store.getState().ledger.bundle?.members;
-    expect(members?.length).toBeGreaterThan(1);
-    act(() => fireEvent.doubleClick(screen.getByTestId('feature-list-item-a')));
-    await app.flush();
-    const rename = screen.getByTestId('ledger-name-input-a');
-    act(() => {
-      fireEvent.change(rename, { target: { value: '改名' } });
-      fireEvent.keyDown(rename, { key:'Enter' });
-    });
-    await app.flush();
-    expect(app.has('ledger-done-a')).toBe(true);
-    await app.click('bundle-only-unfinished');
-    await filter(app, 'ビー');
-    act(() => (document.activeElement as HTMLElement | null)?.blur());
-    await app.key('s', { ctrlKey:true, shiftKey:true, code:'KeyS' });
-    if (app.has('overwrite-confirm')) await app.click('overwrite-confirm');
-    await waitFor(() => expect(written.length).toBeGreaterThan(0));
-    const loaded = loadTmapBytes(path, written.at(-1)!);
-    if (!loaded.ok) throw new Error(loaded.reason);
-    expect(loaded.manifest.bundles).toHaveLength(1);
-    const before = state(app);
-    app.api.next = async () => loaded;
-    await app.key('o', { ctrlKey:true, code:'KeyO' });
-    if (app.has('unsaved-dialog')) await app.click('unsaved-discard');
-    await waitFor(() => expect(state(app)).not.toBe(before));
-    await app.moveTo(1100);
-    expect(app.store.getState().ledger.bundle?.members).toEqual(members);
-    expect(app.store.getState().ledger.query).toBe('');
-    expect(app.store.getState().ledger.onlyUnfinished).toBe(false);
-    expect(app.has('ledger-done-a')).toBe(true);
-    expect(currentRows()).toEqual(['a','b']);
     expect(selected(app)).toBe('');
   });
   it('時刻で存在しなくなった選択は保ち、一覧の焦点にある間の単文字キーは道具を起動しない', async () => {
@@ -258,7 +188,7 @@ describe('第124: 一覧の組合せ探索', () => {
     expect(currentRows()).toEqual(['K','b']);
     expect(serialize(state(app))).toEqual(before);
   });
-  it('結合・分割の確定と取り消しを、絞り込み・通史・作業リストを使いながら検査する', async () => {
+  it('結合・分割の確定と取り消しを、絞り込み・通史を使いながら検査する', async () => {
     const a = leafTile('a', 0, 0, 10, 10), b = leafTile('b', 10, 0, 10, 10, undefined, [a]);
     const c = leafTile('c', 30, 0, 10, 10);
     const p = { ...buildEmptyProject(), histories: [
@@ -268,7 +198,6 @@ describe('第124: 一覧の組合せ探索', () => {
     ] };
     const app = await setup(p);
     const before = serialize(state(app));
-    await bundle(app);
     await filter(app, '甲');
     await app.click('tool-edit.merge');
     await app.tap('merge-input-layer', 5, 5);

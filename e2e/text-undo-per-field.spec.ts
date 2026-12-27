@@ -82,7 +82,6 @@ const CASES: Readonly<Record<string, FieldCase>> = {
   '設定のアプリ全体の数値（吸着の距離）': { open: settings('app', APP_FIELD_STRINGS.snapDistancePx), text: '7' },
   '設定のバックアップの数値（間隔）': { open: settings('backup', BACKUP_SETTINGS_STRINGS.interval), text: '7' },
   '一覧の絞り込み': { open: listField('unified-list-filter'), text: 'x' },
-  '一覧の作業のまとまりの式': { open: listField('bundle-expression'), text: 'x' },
   '一覧のその場の改名': {
     open: async (page, face) => {
       await page.getByTestId('sidebar-tab-list').click();

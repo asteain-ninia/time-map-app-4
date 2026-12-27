@@ -5,6 +5,8 @@
 // 場合がある。毎フレーム実行されるため、実寸は計測せず上限値で見積もる。
 // 広めに見積もっても、表示領域外へ余分に描画されるだけで、ラベルが欠けることはない。
 
+import { LONGITUDE_PERIOD } from '../domain/geo/seam';
+
 /** ラベル幅の上限（CSS px）。これより長い名前は、描画時に文字幅を縮小してこの幅に収める。 */
 export const MAX_LABEL_WIDTH_PX = 240;
 
@@ -36,4 +38,38 @@ export function labelExtentPx(label: {
     default:
       return { left: at - HALO_ALLOWANCE_PX, right: at + width };
   }
+}
+
+/** 半角文字 1 字の幅の見積もり（フォントサイズに対する比）。 */
+const HALF_WIDTH_RATIO = 0.6;
+
+/**
+ * 名前どうしの重なりを調べるときの幅の見積もり（CSS px）。{@link labelWidthBoundPx} は上限なので、半角の名前では
+ * 実際の 2 倍近くになり、離れている名前まで重なっていると判定してしまう。
+ */
+function labelWidthEstimatePx(text: string, fontPx: number): number {
+  let width = 0;
+  for (const ch of text) width += ch.codePointAt(0)! < 0x2000 ? fontPx * HALF_WIDTH_RATIO : fontPx;
+  return Math.min(MAX_LABEL_WIDTH_PX, width);
+}
+
+/** 位置を中心に書く名前（面情報の名前）。 */
+interface CenteredLabel {
+  readonly at: { readonly lon: number; readonly lat: number };
+  readonly text: string;
+  readonly fontPx: number;
+}
+
+/**
+ * 中心揃えの 2 つの名前が、倍率 `zoom`（1 度あたりの CSS px）の画面で重なるかを返す。
+ * 同じ場所は経度が 360 度の倍数だけずれていても同じとみなす。
+ */
+export function centeredLabelsOverlap(a: CenteredLabel, b: CenteredLabel, zoom: number): boolean {
+  const lon = a.at.lon - b.at.lon;
+  const dx = Math.abs(lon - Math.round(lon / LONGITUDE_PERIOD) * LONGITUDE_PERIOD) * zoom;
+  const dy = Math.abs(a.at.lat - b.at.lat) * zoom;
+  return (
+    dx < (labelWidthEstimatePx(a.text, a.fontPx) + labelWidthEstimatePx(b.text, b.fontPx)) / 2 &&
+    dy < (a.fontPx + b.fontPx) / 2
+  );
 }

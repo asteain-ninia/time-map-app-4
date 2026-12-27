@@ -65,7 +65,7 @@ const field = (testId: string): string => (screen.getByTestId(testId) as HTMLInp
 
 /** A国に重なる面を描き、名前・種別・上位領域を入れて［保存］し、重なりの解決の画面が出る所まで進める。 */
 async function toConflictDialog(during?: (app: AppBench) => Promise<void>): Promise<AppBench> {
-  const app = await mountApp(() => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project());
+  const app = await mountApp(() => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project(), undefined, { waitForCommit: false });
   await app.moveTo(1200);
   await app.click('mode-view');
   await app.click('tool-add.area');

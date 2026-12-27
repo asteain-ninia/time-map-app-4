@@ -85,7 +85,6 @@ import {
   type LedgerMode,
   type LedgerState,
 } from '../discovery/ledger-state';
-import { withCursor as withBundleCursor, type Bundle } from '../discovery/bundle';
 // 内部の `mode` の導出式（設計書 §D.1）。**道具の語彙と同じ場所**に置いてある
 // （道具を足すときに必ず触るファイルなので、式の更新を忘れにくい）。barrel
 // (`../shell/index`) ではなく module を直に読むのは、barrel が store を読む部品まで
@@ -331,10 +330,9 @@ export interface SessionStoreState<S> {
 
   // -- 地物一覧（台帳）のセッション状態 (増分 4 / 設計書 §C.5) ----------------
   /**
-   * 一覧の母集団・並べ方・絞り込み・展開・**作業のまとまり（束）**。
+   * 一覧の母集団・並べ方・絞り込み・展開。
    *
-   * ここに置く理由は「3 つの部品が同じ 1 つの状態を読み書きする」ことである
-   * （一覧・素性欄の Enter「保存して次へ」・Ctrl+Z の「戻った地物へカーソルを移す」）。
+   * ここに置く理由は、一覧・検索して移動・所属変更の確定・地図の右クリックが同じ 1 つの状態を読み書きすることである。
    * 一覧の React state に閉じ込めると真実源が割れる（教訓 5.29）。`filter` / `survey`
    * と同じセッション限りの表示状態で、**保存形式には何も足さない**（K-9）。
    * 読み込み・新規では捨てる（教訓 5.2）。
@@ -343,11 +341,7 @@ export interface SessionStoreState<S> {
   /**
    * 取り消し／やり直しが起きた回数（増分 4 の手直し B5）。
    *
-   * **一覧の「済が外れた地物へカーソルを移す」追従は、これが動いたときだけ働く。**
-   * 旧版は「済の集合が減ったこと」だけを見ていたので、👁 や種別で行が消えただけでも
-   * 発動し、**取り消していないのに選択が飛んだ**。取り消しはドメインのコマンドで、
-   * 表示条件の変更はそうではない ―― 2 つを区別する印がここに要る（教訓 5.6: 結果
-   * 状態で判定するが、**どの結果状態か**は取り違えない）。
+   * 確認の答えを待つ操作（`shell/deferred-intent.ts`）と共有解除の抑止が、待つ間に取り消しが起きたかを見る。
    */
   readonly undoRedoNonce: number;
   /**
@@ -359,7 +353,7 @@ export interface SessionStoreState<S> {
   /**
    * プロジェクトを読み込んだ／新規にした回数（増分 4 の手直し B10）。
    *
-   * 一覧のセッション状態（絞り込み・展開・束）は読み込みで捨てるが、**スクロール位置は
+   * 一覧のセッション状態（絞り込み・展開）は読み込みで捨てるが、**スクロール位置は
    * 画面側の状態**なので捨たない。前のプロジェクトの 3,000 行目を見ていたまま別の
    * ファイルを開くと、行の途中から始まる。ここが動いたら一覧が先頭へ戻る。
    */
@@ -616,12 +610,6 @@ export interface SessionStoreActions<S> {
    * 別に覚える**（`LedgerState.revealed`）ので、絞り込みに当たらない子は出ない（バグ狩り 1-6）。
    */
   expandLedgerPath(featureIds: Iterable<FeatureId>): void;
-  /** 作業のまとまりを差し替える（null で解除）。 */
-  setBundle(bundle: Bundle | null): void;
-  /** 作業のまとまりのカーソルを動かす。束が無ければ何もしない。 */
-  setBundleCursor(cursor: number): void;
-  /** 未処理だけに絞るかを切り替える。 */
-  setBundleOnlyUnfinished(only: boolean): void;
 
   // -- 対象の印（`markedFeatures`, 増分 7 / 設計書 §D.5） ---------------------
   /**
@@ -699,12 +687,6 @@ export interface SessionStoreActions<S> {
     settings: {
       readonly projectSettings?: ProjectSettings;
       /**
-       * 保存ファイルに入っていた作業のまとまり（増分 4 の手直し D / 決定 (1)）。
-       * 一覧のセッション状態は丸ごと捨てるが、**束だけはファイルの中身**なので、
-       * 捨てたあとに戻す。渡さない（＝新規・古いファイル）なら束は無い。
-       */
-      readonly ledgerBundle?: Bundle | null;
-      /**
        * 反映する中身が **どのファイルにも無い**（増分 8D の手直し: 世代から開いて修復した）。
        * 真なら clean の基準点を作らず、未保存（dirty）で始める ―― 閉じるときに確認が出る。
        * 取り消し・やり直しで元の形へ戻しても clean にはならない（基準点が無いので）。
@@ -723,7 +705,6 @@ export interface SessionStoreActions<S> {
   markProjectWritten(written: {
     readonly domain: S;
     readonly projectSettings: ProjectSettings;
-    readonly bundle: Bundle | null;
   }): void;
 }
 
@@ -1193,17 +1174,10 @@ export function createSessionStore<S>(
   // bytes), so it is a since-save-dirty boolean rather than a `savedDomain`-style value.
   let baseMapBytesDirtySinceSave = false;
 
-  // 作業のまとまり（束）の基準（2026-11-08 の 3 回目のバグ狩り 1-5 の審査）。束は保存ファイルに載る
-  // （`FileOpsController` が保存の直前に manifest の `bundles` へ畳み込む）ので、取り消しで印を計算し
-  // 直すときも比べる。束は丸ごと差し替えるので参照で比べる。`undefined` は基準が無い（一度も保存して
-  // いない）。
-  let savedBundle: Bundle | null | undefined = undefined;
-
-  // 起動直後の空のプロジェクトを基準にする（B195。`initialDomainIsSaved`）。束は起動直後は無い。
+  // 起動直後の空のプロジェクトを基準にする（B195。`initialDomainIsSaved`）。
   if (options.initialDomainIsSaved === true) {
     savedDomain = options.initialDomain;
     savedProjectSettings = init.projectSettings ?? DEFAULT_PROJECT_SETTINGS;
-    savedBundle = DEFAULT_LEDGER_STATE.bundle;
   }
 
   // Build the initial selection TRUTH (U22 SelectionState) from the test/init
@@ -1332,9 +1306,6 @@ export function createSessionStore<S>(
       if (next !== cur) commitFilter(next);
       // 増分 4: 一覧の展開集合も id で鍵を持つので、同じ掃除を通す（教訓 5.5 / 5.11）。
       // 掃除しないと、取り消しで同じ id が戻ったときに古い展開状態が別の地物へ付く。
-      // **束のメンバーは掃除しない** ―― 束は「作った時点の並び」を保つ器なので、消えた
-      // 地物が抜けると通し番号が動き、重複名の 3 段目（#3 ／ 座標）が意味を失う。
-      // 消えた地物の行は組み立ての時点で母集団に居ないので、一覧には出ない。
       const curLedger = get().ledger;
       const nextLedger = reconcileLedgerToLive(curLedger, live);
       if (nextLedger !== curLedger) set({ ledger: nextLedger });
@@ -1558,7 +1529,6 @@ export function createSessionStore<S>(
         savedDomain !== null &&
         domainEquals(nextDomain, savedDomain) &&
         settingsMatchSaved(nextProjectSettings) &&
-        get().ledger.bundle === savedBundle &&
         !baseMapBytesDirtySinceSave;
       // COMMIT THE DOMAIN FIRST (第11波 Fix C, #4=#5): symmetric with
       // applyCommandResult (694-754). The injected existence resolver reads the LIVE
@@ -1638,8 +1608,7 @@ export function createSessionStore<S>(
         const clean =
           savedDomain !== null &&
           domainEquals(get().domain, savedDomain) &&
-          settingsMatchSaved() &&
-          get().ledger.bundle === savedBundle;
+          settingsMatchSaved();
         set({ projectDirty: !clean });
         return;
       }
@@ -1708,9 +1677,7 @@ export function createSessionStore<S>(
       //
       // **選択は「読むだけ ⇄ 直せる」では捨てない**（増分 4 の手直し B12）。
       // 所有者の裁定は「読むだけでも選べる・読める・直せない」で、鍵を掛けても
-      // 選んでいるものは選んだままでなければならない。旧版はどの経路でも
-      // 一律に捨てていたので、**鍵を掛けて掛け直すと選択が消え、作業のまとまりの
-      // カーソルだけが残って食い違った**（束は「3/220」を指しているのに素性欄は空）。
+      // 選んでいるものは選んだままでなければならない。
       // K-6 の関門は「編集経路を止める」ことで、選択を奪うことではない。
       //
       // 「直せる ⇄ 直せる」（追加 ⇄ 編集）では従来どおり捨てる ―― こちらは道具を
@@ -2145,9 +2112,7 @@ export function createSessionStore<S>(
     // -- 地物一覧（台帳, 増分 4）------------------------------------------------
     //
     // どれも `ledger` **だけ**を書く（ドメイン・選択・displayControl・filter には
-    // 触れない）。**例外は束（作業のまとまり）の 2 つ**で、束は手直し D で保存ファイル
-    // （manifest の `bundles`）に載るようになったので、書き換えたら未保存の印を立てる
-    // （2026-09-06、2 回目の手直し）。ほかは表示状態なので保存もしないし、汚さない。
+    // 触れない）。表示状態なので保存もしないし、汚さない。
     // **変化が無ければ set() しない** ―― 一覧の memo と再描画の購読は参照の同一性で
     // 判定するので、値の等しい新しい参照を作ると無駄な組み立てが走る（教訓 5.29、
     // filter の各セッターと同じ規律）。
@@ -2178,43 +2143,6 @@ export function createSessionStore<S>(
       const cur = get().ledger;
       const next = withLedgerRevealed(cur, featureIds);
       if (next !== cur) set({ ledger: next });
-    },
-
-    /**
-     * 束を作る／捨てる（`null`）。**未保存の印を立てる**（2026-09-06、2 回目の手直し）。
-     *
-     * 手直し D で束は保存ファイルの中身になった（`FileOpsController` が保存の直前に
-     * manifest の `bundles` へ畳み込む）。それなのにここが `projectDirty` に触らないので、
-     * **220 件の作業のまとまりを作ってそのまま閉じると、警告も出ずに消えていた**。
-     */
-    setBundle(bundle) {
-      const cur = get().ledger;
-      if (cur.bundle === bundle) return;
-      if (get().refuseEditDuringLoad()) return;
-      set({ ledger: { ...cur, bundle }, projectDirty: true });
-    },
-
-    /**
-     * 束の送り（カーソル）。**これも未保存の印を立てる** ―― `toSavedBundle` は
-     * `cursor` も書くので、送っただけでディスクに書かれる中身が変わる。
-     */
-    setBundleCursor(cursor) {
-      const cur = get().ledger;
-      if (cur.bundle === null) return;
-      const next = withBundleCursor(cur.bundle, cursor);
-      if (next === cur.bundle) return;
-      if (get().refuseEditDuringLoad()) return;
-      set({ ledger: { ...cur, bundle: next }, projectDirty: true });
-    },
-
-    /**
-     * 「未処理だけ」の絞り込み。**これは保存ファイルに載らない**（`toSavedBundle` が
-     * 書かない）ので、未保存の印は立てない ―― 見え方だけの状態である。
-     */
-    setBundleOnlyUnfinished(only) {
-      const cur = get().ledger;
-      if (cur.onlyUnfinished === only) return;
-      set({ ledger: { ...cur, onlyUnfinished: only } });
     },
 
     /**
@@ -2437,7 +2365,6 @@ export function createSessionStore<S>(
       // undo would decide 未保存 against content that never reached the screen.
       savedDomain = notOnDisk ? null : nextDomain;
       savedProjectSettings = effectiveProject;
-      savedBundle = settings.ledgerBundle ?? null;
       // Clean baseline: a LOAD / NEW installs a fresh base-map bytes baseline — clear the
       // byte-replace dirty flag (F2 点4; markProjectSaved does the same for a save).
       baseMapBytesDirtySinceSave = false;
@@ -2463,12 +2390,8 @@ export function createSessionStore<S>(
         // state, 受け入れ基準1, 教訓 5.2). DEFAULT_FILTER_STATE is a module const, so an
         // already-default filter keeps its reference (no memo churn on a fresh load).
         filter: DEFAULT_FILTER_STATE,
-        // 増分 4: 一覧のセッション状態も同じ扱い（教訓 5.2）。**ただし束だけは
-        // 保存ファイルの中身**なので、捨てたあとに載せ直す（手直し D / 決定 (1)）。
-        ledger:
-          settings.ledgerBundle == null
-            ? DEFAULT_LEDGER_STATE
-            : { ...DEFAULT_LEDGER_STATE, bundle: settings.ledgerBundle },
+        // 増分 4: 一覧のセッション状態も同じ扱い（教訓 5.2）。
+        ledger: DEFAULT_LEDGER_STATE,
         // 手直し B10: 一覧のスクロール位置は画面側の状態なので、読み込みでは
         // 捨てられない。印を動かして「先頭へ戻れ」と一覧へ伝える。
         projectLoadNonce: get().projectLoadNonce + 1,
@@ -2494,7 +2417,7 @@ export function createSessionStore<S>(
       // too (the persisted file carries them): a setting changed after THIS save now
       // makes the project read dirty even after an unrelated undo / redo (bughunt2).
       //
-      // 保存済みの基準（領域・プロジェクト設定・束）を書く所は 4 つ:
+      // 保存済みの基準（領域・プロジェクト設定）を書く所は 4 つ:
       //   - 起動直後（`initialDomainIsSaved`。B195）。背景地図のバイトの印は初期値の false のまま。
       //   - 読み込み・新規（reflectLoadedProject）。バイトの印を下ろす。世代から開いて修復した
       //     ときは領域の基準を作らない（null ＝ 一度も保存していない扱いで、未保存で始まる）。
@@ -2503,7 +2426,6 @@ export function createSessionStore<S>(
       //     間に差し替えたかは店から見えない）。
       savedDomain = get().domain;
       savedProjectSettings = get().projectSettings;
-      savedBundle = get().ledger.bundle;
       // A save persists the current base-map bytes, so the bytes match the saved file —
       // clear the byte-replace dirty flag (F2 点4).
       baseMapBytesDirtySinceSave = false;
@@ -2513,12 +2435,10 @@ export function createSessionStore<S>(
     markProjectWritten(written) {
       savedDomain = written.domain;
       savedProjectSettings = written.projectSettings;
-      savedBundle = written.bundle;
       // 背景地図のバイトの印はここでは下ろさない（書いている間に差し替えたかは店から見えない）。
       const clean =
         domainEquals(get().domain, written.domain) &&
         settingsMatchSaved() &&
-        get().ledger.bundle === written.bundle &&
         !baseMapBytesDirtySinceSave;
       set({ projectDirty: !clean });
     },

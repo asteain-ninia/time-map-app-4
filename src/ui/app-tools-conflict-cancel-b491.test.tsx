@@ -120,7 +120,7 @@ async function mount(world: DomainProject): Promise<AppBench> {
       harness.close = run;
       return () => {};
     } });
-  });
+  }, { waitForCommit: false });
   if (app.has('repair-dialog')) await app.click('repair-apply');
   expect(app.has('repair-dialog')).toBe(false);
   await app.moveTo(1150);

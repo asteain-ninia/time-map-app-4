@@ -909,7 +909,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
  * 397px）に上段が譲る。列が十分に高ければ 60:40 のままになる。
  *
  * **下限は「行が 1 行は見える高さ」** ＝ 見出し 31 ＋ 余白 20 ＋ 一覧の見出し群 90
- * ＋ 行 28 ＝ 169（状態行は束があるときだけ出るので数に入れない）。ここが 60px
+ * ＋ 行 28 ＝ 169（状態行は隠れた行があるときだけ出るので数に入れない）。ここが 60px
  * だったせいで、既定の 1280×800 では上段が 108px しか取れず、**行が 1 行も区画の中に
  * 入っていなかった**（中身は区画の 23px 下から始まっていた）。下限を割るときは列ごと
  * スクロールする。 */
@@ -1196,99 +1196,6 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   white-space: nowrap;
 }
 
-.ledger__bundle {
-  flex: 0 0 auto;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding-bottom: 4px;
-  border-bottom: 1px solid var(--c-border);
-}
-
-.ledger__bundle-row {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-}
-
-.ledger__bundle-label {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex: 1 1 auto;
-  min-width: 0;
-  font-size: var(--font-size-small);
-  color: var(--c-text-muted);
-}
-
-.ledger__bundle-select {
-  flex: 1 1 40%;
-  min-width: 0;
-  font: inherit;
-  font-size: var(--font-size-small);
-}
-
-.ledger__bundle-expression {
-  flex: 1 1 40%;
-  font: inherit;
-  font-size: var(--font-size-small);
-  min-width: 0;
-  padding: 2px 4px;
-  background: var(--c-surface);
-  color: var(--c-text);
-  border: 1px solid var(--c-border);
-  border-radius: var(--radius);
-}
-
-.ledger__bundle-make,
-.ledger__bundle-step {
-  flex: 0 0 auto;
-  font: inherit;
-  font-size: var(--font-size-small);
-  padding: 2px 6px;
-  background: var(--c-surface);
-  color: var(--c-text);
-  border: 1px solid var(--c-border);
-  border-radius: var(--radius);
-  cursor: pointer;
-  min-height: var(--control-h-sm);
-}
-
-/* まとまりの名札（増分 5 の手直し E3 / バグ狩り #19）。名前は長くなりうるので、
-   縮む役はこちらが引き受け、位置（「3 / 220」）は縮ませない ―― 何件中の何件目かは
-   まとまりの名前より先に読めなければならない。 */
-.ledger__bundle-label {
-  flex: 1 1 auto;
-  min-width: 0;
-  font-size: var(--font-size-small);
-  color: var(--c-text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.ledger__bundle-position {
-  flex: 0 0 auto;
-  min-width: 0;
-  text-align: center;
-  font-size: var(--font-size-small);
-  font-variant-numeric: tabular-nums;
-  color: var(--c-text-muted);
-  white-space: nowrap;
-  overflow: hidden;
-}
-
-.ledger__bundle-only {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  font-size: var(--font-size-small);
-  color: var(--c-text-muted);
-  white-space: nowrap;
-}
-
 .ledger__modes {
   flex: 0 0 auto;
   display: flex;
@@ -1445,13 +1352,13 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   color: #fff;
 }
 
-.ledger__done {
+.ledger__outside {
   flex: 0 0 auto;
   font-size: 10px;
   color: var(--c-accent);
 }
 
-.ledger__name[aria-pressed='true'] .ledger__done {
+.ledger__name[aria-pressed='true'] .ledger__outside {
   color: #fff;
 }
 
@@ -2976,7 +2883,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
  *
  * 469px は、名前・種別・存続期間の行と、見出し・保存のボタンの列が入る高さ（仕切りの 6px を足して 475px）。
  * もっと高い窓では、既定の 60:40 のほうが高くなるので、そちらを使う。1920×1080 の一覧には 9 行が残る。
- * 低い窓では、一覧に 5 行が残る 281px を先に取る。利用者が仕切りを動かすと、その高さ
+ * 低い窓では、一覧に 5 行が残る 281px を先に取る。
+ * ただし縮む設定なので、「選んだ地物」の下限の高さが要るときは、281px より低くなる。利用者が仕切りを動かすと、その高さ
  * （要素に直接書く `flex`）が勝つ。動かせる範囲は変えない。 */
 @media (min-width: 1500px) {
   .app-shell {

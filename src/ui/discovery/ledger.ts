@@ -3,13 +3,13 @@
 // **なぜ純関数に切り出すか**: 一覧は 775 行（将来 5,000 行）を扱うので、行の組み立て
 // （階層のたたみ込み・絞り込み・重複名の見分け）を React の中に書くと、描画のたびに
 // 走る仕事なのか一度だけの仕事なのかが読めなくなる。ここは入力（地物の一覧・展開状態・
-// 絞り込み語・束）から行の配列を作るだけで、DOM も store も知らない（NFR 5.8）。
+// 絞り込み語）から行の配列を作るだけで、DOM も store も知らない（NFR 5.8）。
 //
 // **重複名の見分け方は 3 段**（設計書 §C.5。実データの「???州」10 件は**すべて
 // デーレ共和国の子**なので、〈親名〉を足しても 10 行が同じ表示になる）:
 //   1. 〈親名〉        … 親が違えば区別できる
 //   2. 階層のみち      … 親も同じなら、根からの道を出す
-//   3. 通し番号と座標  … それでも同じなら、束の通し番号（あれば）と代表点の座標
+//   3. 座標            … それでも同じなら、代表点の座標
 //
 // **段は「足りるまで」上げる**。かたまりごとに独立に決めるので、親で区別できる 2 件は
 // 〈親名〉のまま、区別できない 10 件だけが座標まで出る。
@@ -18,7 +18,6 @@ import { walkToRoot, type Forest } from '../../domain/hierarchy/forest';
 import type { FeatureId } from '../../domain/ids';
 
 import type { DomainFeatureKind } from './axes';
-import type { DoneChange } from './bundle';
 import { LEDGER_STRINGS } from './strings';
 import type { HiddenReason } from './visibility';
 
@@ -60,7 +59,7 @@ export interface LedgerRow {
   readonly indent: number;
   readonly name: string;
   /**
-   * 同名が複数あるときだけ足す見分けの文字列（〈親名〉/ 階層のみち / 通し番号と座標）。
+   * 同名が複数あるときだけ足す見分けの文字列（〈親名〉/ 階層のみち / 座標）。
    * 重複していなければ null。
    */
   readonly qualifier: string | null;
@@ -77,12 +76,6 @@ export interface LedgerRow {
   readonly hasChildren: boolean;
   /** いま展開しているか（子を持たない行は常に false）。 */
   readonly expanded: boolean;
-  /** 束の通し番号（1 始まり）。束に入っていなければ null。 */
-  readonly bundleIndex: number | null;
-  /** 束の「済」（作った時点の名前・種別と、いまの名前・種別が違う）。 */
-  readonly done: boolean;
-  /** 何を直したか（済でなければ null）。行の説明に出す（設計書 §H.1）。 */
-  readonly doneChange: DoneChange | null;
   /**
    * 絞り込みには当たらず、選んでいる地物（と、そこへ辿る先祖）だから残している行か（B162）。
    * 「絞り込みの結果」を相手にする操作（件数・表示中の全部に印を付ける）には数えない。
@@ -249,7 +242,7 @@ export const QUALIFIER_STAGE = {
   Parent: 'parent',
   /** 階層のみち。 */
   Path: 'path',
-  /** 束の通し番号と座標。 */
+  /** 代表点の座標。 */
   Position: 'position',
 } as const;
 
@@ -282,20 +275,12 @@ export interface LedgerBuildInput {
   /** 絞り込み語（名前・種別ラベルの部分一致）。空なら絞らない。 */
   readonly query: string;
   /**
-   * いま選んでいる地物（無ければ null）。絞り込み語にも「未処理だけ」にも当たらなくても行を残す（B162・B688。
+   * いま選んでいる地物（無ければ null）。絞り込み語に当たらなくても行を残す（B162。
    * 所有者の答え 2026-12-11 の問 14）。消すと、右の欄が映している地物が一覧のどこに居るのか分からなくなる。
    */
   readonly selected?: FeatureId | null;
   /** true = 木、false = 平（絞り込み結果を平らに見る）。 */
   readonly tree: boolean;
-  /** 束の通し番号（1 始まり）。束が無ければ空。 */
-  readonly bundleIndex?: ReadonlyMap<FeatureId, number>;
-  /** 束の「済」。 */
-  readonly done?: ReadonlySet<FeatureId>;
-  /** 何を直したか（済の行の説明に使う）。 */
-  readonly doneChanges?: ReadonlyMap<FeatureId, DoneChange>;
-  /** 束の未処理だけに絞るか。 */
-  readonly onlyUnfinished?: boolean;
 }
 
 /** 行の組み立て結果（行の配列と、母集団の件数）。 */
@@ -327,31 +312,19 @@ export function buildLedgerRows(input: LedgerBuildInput): LedgerBuildResult {
     selected = null,
     query,
     tree,
-    bundleIndex,
-    done,
-    doneChanges,
-    onlyUnfinished = false,
   } = input;
 
   const byId = new Map<FeatureId, LedgerFeature>();
   for (const f of features) byId.set(f.id, f);
 
-  const qualifiers = buildQualifiers(features, byId, forest, bundleIndex);
+  const qualifiers = buildQualifiers(features, byId, forest);
 
   const trimmed = query.trim();
   const needle = trimmed === '' ? null : foldForFilter(trimmed);
-  const doneIds = done ?? new Set<FeatureId>();
 
   const matched = new Set<FeatureId>();
   let selectionOutsideFilter = false;
   for (const f of features) {
-    // 「未処理だけ」は **束の中の未処理だけ**（手直し B4）。旧版は「束に居て済のもの」を
-    // 除くだけだったので、束に入っていない 555 件がそのまま残り、220 件の作業を
-    // 絞り込む役に立っていなかった。
-    if (onlyUnfinished && bundleIndex !== undefined && (!bundleIndex.has(f.id) || doneIds.has(f.id))) {
-      if (f.id === selected) selectionOutsideFilter = true;
-      continue;
-    }
     if (needle === null) {
       matched.add(f.id);
       continue;
@@ -361,11 +334,7 @@ export function buildLedgerRows(input: LedgerBuildInput): LedgerBuildResult {
     else if (f.id === selected) selectionOutsideFilter = true;
   }
 
-  // **「未処理だけ」を掛けているときの母集団は束**（2026-09-06、2 回目の手直し）。
-  // 旧版は分母を常に `features.length`（775）にしていたので、220 件の作業に絞っても
-  // 「775 件中 138 件を表示」と出て、**まとまりの大きさが画面のどこにも出なかった**。
-  const totalCount =
-    onlyUnfinished && bundleIndex !== undefined ? bundleIndex.size : features.length;
+  const totalCount = features.length;
 
   const autoExpanded = new Set<FeatureId>();
   // 一致した地物の先祖を残す（木のときだけ。平は一致したものだけを並べる）。
@@ -380,7 +349,7 @@ export function buildLedgerRows(input: LedgerBuildInput): LedgerBuildResult {
       autoExpanded.add(ancestor);
     }
   };
-  if (tree && (needle !== null || onlyUnfinished)) {
+  if (tree && needle !== null) {
     for (const id of matched) keepAncestorsOf(id, () => undefined);
   }
   const keptForSelection = new Set<FeatureId>();
@@ -403,7 +372,7 @@ export function buildLedgerRows(input: LedgerBuildInput): LedgerBuildResult {
       const f = byId.get(id);
       if (f === undefined || !keep.has(id)) continue;
       rows.push(
-        toRow(f, 0, forest, qualifiers, bundleIndex, doneIds, doneChanges, false, keptForSelection.has(id)),
+        toRow(f, 0, forest, qualifiers, false, keptForSelection.has(id)),
       );
     }
     return { rows, totalCount, matchCount: matched.size, autoExpanded };
@@ -432,7 +401,7 @@ export function buildLedgerRows(input: LedgerBuildInput): LedgerBuildResult {
     );
     const open = children.length > 0 && isExpanded(id);
     rows.push(
-      toRow(f, indent, forest, qualifiers, bundleIndex, doneIds, doneChanges, open, keptForSelection.has(id)),
+      toRow(f, indent, forest, qualifiers, open, keptForSelection.has(id)),
     );
     if (!open) return;
     for (const child of children) walkDown(child, indent + 1, true);
@@ -465,9 +434,6 @@ function toRow(
   indent: number,
   forest: Forest,
   qualifiers: ReadonlyMap<FeatureId, string>,
-  bundleIndex: ReadonlyMap<FeatureId, number> | undefined,
-  doneIds: ReadonlySet<FeatureId>,
-  doneChanges: ReadonlyMap<FeatureId, DoneChange> | undefined,
   expanded: boolean,
   keptForSelection: boolean,
 ): LedgerRow {
@@ -485,9 +451,6 @@ function toRow(
     hiddenReason: f.hiddenReason,
     hasChildren: children.length > 0,
     expanded,
-    bundleIndex: bundleIndex?.get(f.id) ?? null,
-    done: doneIds.has(f.id),
-    doneChange: doneChanges?.get(f.id) ?? null,
     keptForSelection,
   };
 }
@@ -497,14 +460,13 @@ function toRow(
  * かたまりは〈親名〉のままで、区別できないかたまりだけが座標まで出る。
  *
  * 段の判定は「そのかたまりの中で、その段の文字列が全部違うか」である。1 つでも
- * ぶつかっていれば次の段へ上げる。最後の段（通し番号と座標）はぶつかりうるが、
+ * ぶつかっていれば次の段へ上げる。最後の段（座標）はぶつかりうるが、
  * それ以上出せるものが無いのでそこで止める。
  */
 export function buildQualifiers(
   features: readonly LedgerFeature[],
   byId: ReadonlyMap<FeatureId, LedgerFeature>,
   forest: Forest,
-  bundleIndex?: ReadonlyMap<FeatureId, number>,
 ): ReadonlyMap<FeatureId, string> {
   const groups = new Map<string, LedgerFeature[]>();
   for (const f of features) {
@@ -534,9 +496,7 @@ export function buildQualifiers(
     }
 
     bucket.forEach((f) => {
-      const index = bundleIndex?.get(f.id) ?? null;
-      const coordinate = f.point === null ? null : compactCoordinate(f.point);
-      out.set(f.id, LEDGER_STRINGS.qualifierPosition(index, coordinate));
+      out.set(f.id, f.point === null ? '' : compactCoordinate(f.point));
     });
   }
   return out;
