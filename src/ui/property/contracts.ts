@@ -245,6 +245,8 @@ export type IntervalRejectReason =
   | { readonly code: 'deleteChangesNothing'; readonly at: TimePoint }
   /** 開始の入力は変わったが、後始末をすると記録が元と同じになる（B370）。 */
   | { readonly code: 'startLeavesRecordsUnchanged' }
+  /** 終わりの入力は変わったが、`nextStart` に始まる次の歴史の錨まで途切れずに続くままなので、存在する期間は元と同じ（B571）。 */
+  | { readonly code: 'endLeavesPeriodUnchanged'; readonly nextStart: TimePoint }
   /** 新しい存続期間では、一緒に保存する名前などを書く年に地物が存在しない（B29）。 */
   | { readonly code: 'absentAtSaveTime'; readonly at: TimePoint }
   /** 名前などを書く年に効いている歴史の錨と、存続期間を直す歴史の錨（`anchorStart` に始まる）が別（B29）。 */
