@@ -368,11 +368,13 @@ function connectAfterResolution(before: DomainRoot, trial: DomainRoot, after: Do
 
 /**
  * 描いた面情報の境を、接している隣と同じ頂点で持つようにする（B815）。描いた頂点は、隣にも描いた年から入れ、隣が前から持つ
- * 頂点は、隣が持つ年だけ描いた面に入れる。
+ * 頂点は、隣が持つ年だけ描いた面に入れる。描いた角のうち、同じ位置に角を持つ面と重なっていたので、重なりの解決の前には
+ * つながなかったもの（{@link settleJoined}）は、解決の後もそこに残る隣の角とつなぐ。
  */
-function connectDrawnFace(before: DomainRoot, after: DomainRoot, { featureId, anchorTime, snapshot }: EditProposal<AddSnapshot>): DomainRoot {
-  if (snapshot.feature.kind !== 'leaf') return after;
+function connectDrawnFace(before: DomainRoot, resolved: DomainRoot, { featureId, anchorTime, snapshot }: EditProposal<AddSnapshot>): DomainRoot {
+  if (snapshot.feature.kind !== 'leaf') return resolved;
   const cited = new Set(referencedVertexIds(snapshot.feature));
+  const after = joinPlacedCorners(before, resolved, cited, anchorTime, calendar);
   const drawn = vertexIdsAtSpots(after.histories, featureId, snapshot.vertices.filter((v) => cited.has(v.id)));
   const shared = shareVerticesOnBorders(before, after, drawn, anchorTime, featureId);
   const known = citedAnywhere(before.histories);
@@ -816,9 +818,11 @@ const placedVertexIdsOf = ({ vertices, movedVertexRenames, reusedVertices, share
 
 /**
  * 利用者が置いた頂点でできた境を、両側の面情報が同じ頂点で持つようにする。置いた頂点は、編集した年から隣にも入れ（B198）、
- * 置いた頂点を引く面の新しい境には、隣が前から持つ頂点を、隣が持つ年だけ入れる（B973）。
+ * 置いた頂点を引く面の新しい境には、隣が前から持つ頂点を、隣が持つ年だけ入れる（B973）。重なりの解決の後に残る隣の角とも
+ * つなぐ（{@link connectDrawnFace} と同じ）。
  */
-function connectMovedFaces(before: DomainRoot, after: DomainRoot, { anchorTime, snapshot }: EditProposal<FeatureSnapshot>): DomainRoot {
+function connectMovedFaces(before: DomainRoot, resolved: DomainRoot, { anchorTime, snapshot }: EditProposal<FeatureSnapshot>): DomainRoot {
+  const after = joinPlacedCorners(before, resolved, new Set(placedVertexIdsOf(snapshot)), anchorTime, calendar);
   // 隣の角とちょうど同じ位置に置いた頂点は、隣の頂点に替わっている（`joinPlacedCorners`）ので、位置でも探す。
   const was = new Map(before.histories.map((h) => [h.featureId, h] as const));
   const changed = after.histories.filter((h) => was.get(h.featureId) !== h);

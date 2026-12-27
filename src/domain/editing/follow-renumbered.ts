@@ -5,6 +5,7 @@
 // 形は変わらない。純粋。
 
 import { createAnchorSnapshot } from '../anchor';
+import type { TimeInterval } from '../affiliation/series-intervals';
 import { effectiveEnd, resolveAt, withEntrySnapshot } from '../anchor-series';
 import { FEATURE_KIND, referencedVertexIds, type LeafFeature } from '../feature';
 import { samePointKey } from '../geo/seam';
@@ -44,10 +45,14 @@ export function followRenumbered(
   const old = new Map(before.map((h) => [h.featureId, h] as const));
   const sites = after.map((history) => (old.get(history.featureId) === history ? [] : enteredIn(history, old.get(history.featureId), ids, at, calendar)));
   const entered = new Map<string, Entered>();
-  for (const { start, entered: bodies } of sites.flat()) {
-    for (const body of bodies.values()) {
+  for (const site of sites.flat()) {
+    for (const [id, { body, was }] of site.entered) {
       const known = entered.get(placeKey(body));
-      if (known === undefined || compare(start, known.since, calendar) < 0) entered.set(placeKey(body), { body, since: start });
+      const holder = { id, face: site.face, was, spans: exists(site.face, site.start, site.end) };
+      if (known === undefined) entered.set(placeKey(body), { body, since: site.start, holders: [holder] });
+      else entered.set(placeKey(body), {
+        body: known.body, since: compare(site.start, known.since, calendar) < 0 ? site.start : known.since, holders: [...known.holders, holder],
+      });
     }
   }
   if (entered.size === 0) return after;
@@ -59,18 +64,24 @@ export function followRenumbered(
 /** 頂点と、その位置の鍵。同じ頂点が年によって別の位置にあるので、位置ごとに分けて調べる。 */
 const placeKey = ({ id, coordinate }: Vertex): string => `${id}|${samePointKey(coordinate)}`;
 
-/** この確定で面情報に入った頂点と、その位置に入った最初の年。 */
-interface Entered { readonly body: Vertex; readonly since: TimePoint }
+/** この確定で頂点が入った面情報と、その期間。`was` は、同じ面情報が確定の前に、その位置に持っていた別の頂点。 */
+interface Holder { readonly id: VertexId; readonly face: LeafFeature; readonly was: ReadonlySet<VertexId>; readonly spans: readonly TimeInterval[] }
+
+/** この確定で面情報に入った頂点と、その位置に入った最初の年と、入った面情報の全部。 */
+interface Entered { readonly body: Vertex; readonly since: TimePoint; readonly holders: readonly Holder[] }
+
+/** この確定で入った頂点を、同じ位置の頂点 `to` へ替えられない面情報か。前から別々の頂点だった角（FR-33）と、同じ輪が既に引く頂点（FR-32）。 */
+const refuses = ({ id, face, was }: Holder, to: VertexId): boolean => (was.size > 0 && !was.has(to)) || collapsesOnRepoint(face, id, to);
 
 /** 歴史の錨 1 つの面情報 1 つに、この確定で入った頂点と、その体。 */
 interface Site {
   readonly start: TimePoint;
   readonly end: TimePoint | null;
   readonly face: LeafFeature;
-  readonly entered: ReadonlyMap<VertexId, Vertex>;
+  readonly entered: ReadonlyMap<VertexId, { readonly body: Vertex; readonly was: ReadonlySet<VertexId> }>;
 }
 
-/** 履歴 `history` の `at` の年からの歴史の錨で、`old` が同じ年に頂点を持たなかった位置にある、`ids` の頂点。 */
+/** 履歴 `history` の `at` の年からの歴史の錨で、`old` が同じ年に同じ位置に持たなかった、`ids` の頂点。 */
 function enteredIn(history: FeatureHistory, old: FeatureHistory | undefined, ids: ReadonlySet<VertexId>, at: TimePoint, calendar: Calendar): Site[] {
   const { entries } = history.series;
   return entries.flatMap(({ start, anchor: { snapshot } }, e) => {
@@ -80,20 +91,23 @@ function enteredIn(history: FeatureHistory, old: FeatureHistory | undefined, ids
       if (face.kind !== FEATURE_KIND.Leaf) return [];
       const mine = referencedVertexIds(face).filter((id) => ids.has(id));
       if (mine.length === 0) return [];
-      const stood = new Set<string>();
+      const stood = new Map<string, Set<VertexId>>();
       if (was?.kind === 'present') {
         const { features, vertices } = was.entry.anchor.snapshot;
         for (const f of features) {
           if (f.id !== face.id) continue;
           for (const id of referencedVertexIds(f)) {
             const body = getVertex(vertices, id);
-            if (body !== undefined) stood.add(samePointKey(body.coordinate));
+            if (body === undefined) continue;
+            const spot = samePointKey(body.coordinate);
+            stood.set(spot, (stood.get(spot) ?? new Set()).add(id));
           }
         }
       }
       const entered = new Map(mine.flatMap((id) => {
         const body = getVertex(snapshot.vertices, id);
-        return body === undefined || stood.has(samePointKey(body.coordinate)) ? [] : [[id, body] as const];
+        const was = body === undefined ? undefined : stood.get(samePointKey(body.coordinate)) ?? new Set<VertexId>();
+        return body === undefined || was === undefined || was.has(id) ? [] : [[id, { body, was }] as const];
       }));
       return entered.size === 0 ? [] : [{ start, end: effectiveEnd(entries, e, calendar), face, entered }];
     });
@@ -132,9 +146,9 @@ function renumberedOver(
   if (others.size === 0) return out;
   const placements = placementsOf(after, others, at, calendar, exists);
   const kept = placementsOf(before, new Set([...entered.values()].flatMap(({ body: { id } }) => (others.has(id) ? [id] : []))), at, calendar, exists);
-  const until = (p: Placement, t: TimePoint): boolean => p.end === null || compare(t, p.end, calendar) < 0;
-  const covers = (p: Placement, t: TimePoint): boolean => compare(p.start, t, calendar) <= 0 && until(p, t);
-  for (const [place, { body: own, since }] of entered) {
+  const until = (p: TimeInterval, t: TimePoint): boolean => p.end === null || compare(t, p.end, calendar) < 0;
+  const covers = (p: TimeInterval, t: TimePoint): boolean => compare(p.start, t, calendar) <= 0 && until(p, t);
+  for (const [place, { body: own, since, holders: entering }] of entered) {
     const { id } = own;
     const spot = samePointKey(own.coordinate);
     const here = (p: Placement): boolean => samePointKey(p.body.coordinate) === spot;
@@ -143,19 +157,26 @@ function renumberedOver(
       id: v,
       list: ((v === id ? kept : placements).get(v) ?? []).filter((p) => p.faces.length > 0 && here(p)),
     }));
-    const apart = new Set(holders.filter((x) => x.id !== id && x.list.some((p) => covers(p, at))).map((x) => x.id));
+    // 頂点が `at` の年より後に初めて入ったなら（重なりの解決で `at` の年の角が削られたとき）、`at` の年の隣とは別々だったことがない。
+    const apart = new Set(holders.filter((x) => x.id !== id && compare(since, at, calendar) <= 0 && x.list.some((p) => covers(p, at))).map((x) => x.id));
     if (holders.every((x) => x.id === id || x.list.length === 0 || apart.has(x.id))) continue;
     const steps: Renumbered[] = [];
     let now = own;
-    const times = sortUniqueTimes([since, ...holders.flatMap(({ list }) => list.flatMap((p) => [p.start, ...(p.end === null ? [] : [p.end])]))], calendar);
+    const times = sortUniqueTimes([since, ...[...holders.flatMap(({ list }) => list), ...entering.flatMap(({ spans }) => spans)].flatMap((p) => [p.start, ...(p.end === null ? [] : [p.end])])], calendar);
     for (const t of times) {
       if (compare(t, at, calendar) <= 0 || compare(t, since, calendar) < 0) continue;
       const held = holders.filter(({ list }) => list.some((p) => covers(p, t)));
       if (held.some((x) => x.id === now.id)) for (const x of held) if (x.id !== now.id) apart.add(x.id);
-      const next = held[0];
-      if (next === undefined || held.length > 1 || next.id === now.id || apart.has(next.id)) continue;
-      if (next.id !== id && !placements.get(next.id)!.every((p) => here(p) || !until(p, t))) continue;
-      now = next.id === id ? own : next.list.find((p) => covers(p, t))!.body;
+      const only = held.length === 1 && !apart.has(held[0]!.id) ? held[0]! : undefined;
+      const moves = only !== undefined && only.id !== id && !placements.get(only.id)!.every((p) => here(p) || !until(p, t));
+      let next = only === undefined || moves ? now : only.id === id ? own : only.list.find((p) => covers(p, t))!.body;
+      // この確定で同じ頂点になった面は、全部一緒に替える。替えられない面が 1 つでもある年は、どれも替えない。
+      if (next.id !== id && entering.some((x) => x.spans.some((p) => covers(p, t)) && refuses(x, next.id))) {
+        next = own;
+        for (const x of held) if (x.id !== id) apart.add(x.id);
+      }
+      if (next.id === now.id) continue;
+      now = next;
       steps.push({ from: t, body: now });
     }
     if (steps.length > 0) out.set(place, steps);
@@ -171,7 +192,7 @@ function rewritten(
   calendar: Calendar,
   exists: ExistsDuring,
 ): FeatureHistory {
-  const mine = [...entered].flatMap(([id, body]) => {
+  const mine = [...entered].flatMap(([id, { body }]) => {
     const steps = plans.get(placeKey(body));
     return steps === undefined ? [] : [[id, steps] as const];
   });

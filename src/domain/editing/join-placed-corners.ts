@@ -26,6 +26,7 @@ import { isAreaFeature, repointAllAsSnaps, snapTargetTracks, type JoinedPair } f
  *
  * 次の頂点はつながない。
  * - 同じ位置に、前からある別々の頂点が 2 つ以上あるもの（どれかを選ぶと、分けてある頂点の一方だけとつながる）。
+ * - 重なりの解決で、同じ位置に前からあった別の頂点が、置いた頂点に替わっているもの（つなぐと、分けてある 2 つの頂点が 1 つになる）。
  * - 同じ位置に、置いた別々の頂点が 2 つ以上あるもの（一緒に動かした、分けてある頂点。どちらもつなぐと 1 つになる）。
  * - 同じ輪が両方を引いていて、付け替えると同じ頂点が 2 度並ぶもの（FR-32）。
  * - 置いた頂点がその位置にある間に、隣の頂点が別の位置へ動くもの。つなぐと、吸着していない面の形がより新しい年で変わる
@@ -95,6 +96,7 @@ export function joinPlacedCorners(
     const here = [...(standing.get(spot) ?? [])];
     if (here.length !== 1 || placedAt.get(spot) !== 1 || onOthers.has(dragged) || onOthers.has(here[0]![0])) return [];
     const [target, targetBody] = here[0]!;
+    if ((after.snapMarks ?? []).some((m) => m.to === dragged && m.from !== target && stood.has(`${m.from}|${spot}`))) return [];
     if (holders.get(dragged)!.some((a) => holders.get(target)!.some((b) => a !== b && overlaps(a, b)))) return [];
     return [{ pair: { dragged, target }, targetBody, spot }];
   });
