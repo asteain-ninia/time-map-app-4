@@ -70,12 +70,25 @@ describe('隣の角とちょうど同じ位置に置いた頂点', () => {
     sound(moved);
   });
 
-  it('隣の角がより新しい年に動くなら、吸着して描いたときと同じく、その年から一緒に動く', () => {
-    const root = project([hist('N', [rec('N', 0, N), rec('N', 1500, [N[0]!, ['n1', 11, 0], N[2]!, N[3]!])])]);
-    const drawn = add(root, 'T', 1000, box('t', 10, 0, 20, 10));
-    const snapped = add(root, 'T', 1000, [['n1', 10, 0], ['t1', 20, 0], ['t2', 20, 10], ['n2', 10, 10]]);
-    expect(drawn.histories).toEqual(snapped.histories);
-    sound(drawn);
+  it('描いた面が続いている間に隣の角が別の位置へ動くなら、つながない。描いた面の形は変わらない（B974）', () => {
+    const root = project([hist('N', [rec('N', 0, N), rec('N', 1500, [N[0]!, ['n1', 9, 0], N[2]!, N[3]!])])]);
+    const after = add(root, 'T', 1000, box('t', 10, 0, 20, 10));
+    expect(idAt(after, 'T', 1000, 10, 0)).toBe('t0');
+    expect(idAt(after, 'T', 1000, 10, 10)).toBe('n2');
+    expect(idAt(after, 'T', 1500, 10, 0)).toBe('t0');
+    expect(after.histories[0]).toBe(root.histories[0]);
+    expect(issues(after)).toEqual([]);
+  });
+
+  it('隣の角が動く年より前に、自分がその位置を離れるなら、つなぐ', () => {
+    const root = project([
+      hist('N', [rec('N', 0, N), rec('N', 1500, [N[0]!, ['n1', 9, 0], N[2]!, N[3]!])]),
+      hist('A', [rec('A', 0, box('a', 12, 0, 20, 10)), rec('A', 1300, box('a', 14, 0, 20, 10))]),
+    ]);
+    const after = move(root, 'A', 1000, [['a0', 10, 0]]);
+    expect(idAt(after, 'A', 1000, 10, 0)).toBe('n1');
+    expect(at(after, 'A', 1300)).toEqual(at(root, 'A', 1300));
+    expect(issues(after)).toEqual([]);
   });
 
   it('頂点を動かして隣の角にちょうど重ねると、その年から同じ頂点になる。古い年は変わらない', () => {

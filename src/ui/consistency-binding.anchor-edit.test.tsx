@@ -329,6 +329,16 @@ describe('錨編集: 写した形の角と隣の角（B841）', () => {
     expect(entriesOf(after, 'w')).toBe(entriesOf(root, 'w'));
   });
 
+  it('写す前の同じ位置に別の番号の角があったなら、写して番号が替わっても、3 枚目の面に入れない', () => {
+    // x の 1300 年の角 (10,0)・(10,10) は、写し元と違う番号で、写す前から m の境の途中にある。
+    const renamed: readonly Corner[] = [['a', 0, 0], ['p', 10, 0], ['q', 10, 10], ['d', 0, 12]];
+    const m = history('m', [{ year: 1000, corners: [['m0', 0, -10], ['m1', 20, -10], ['e', 20, 0], ['a', 0, 0]] }]);
+    const root = rootOf(threeOf('older', renamed), m);
+    const after = committed(edit(root, 'x', 1300, { shape: 'older' }));
+    expect(placesOf(entriesOf(after, 'x')[1]!)).toEqual(APART);
+    expect(entriesOf(after, 'm')).toBe(entriesOf(root, 'm'));
+  });
+
   it('隣の頂点が、写した期間より新しい年に動いても共有する', () => {
     const n = history('n', [
       { year: 1300, corners: neighbour },
