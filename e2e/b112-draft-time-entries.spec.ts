@@ -299,10 +299,9 @@ test.describe('B112 の入口 — レールを引き戻して離す（指摘 3�
       await page.mouse.up();
       await page.getByTestId(DROP).click();
       await expect(page.getByTestId(ASK)).toBeHidden();
-      await page.waitForTimeout(200);
-      await expect(page.getByTestId(YEAR)).toHaveText(start ?? '');
       await expect(page.getByTestId(STATUS)).toContainText(DRAFT_DISCARD_STRINGS.discarded(3));
       await expect(page.getByTestId(COUNT)).toHaveText('0');
+      await expect(page.getByTestId(YEAR)).toHaveText(start ?? '');
     } finally {
       await app.close();
     }

@@ -267,7 +267,10 @@ test.describe('増分 6 — V11（選んだ地物の変化年が軸から読め�
       const lane = (await page.getByTestId('anchor-lane').boundingBox())!;
       await page.mouse.move(lane.x + 0.5, lane.y + lane.height / 2);
       for (let i = 0; i < 25; i += 1) await page.mouse.wheel(0, -100);
-      await page.waitForTimeout(150);
+      await expect.poll(async () => {
+        const current = await railLaneStats(page);
+        return current.inView > 1 && current.markCount > 1 && current.denseCount === 0;
+      }).toBe(true);
       const zoomed = await railLaneStats(page);
       expect(zoomed.inView, '拡大したら錨が視野から消えた').toBeGreaterThan(1);
       expect(zoomed.markCount, '拡大しても印がほどけない').toBeGreaterThan(1);
@@ -320,8 +323,9 @@ test.describe('増分 6 — 規模（設計書 §F.2 の受け入れ条件）', 
       // 契機 (b) が走ったときの値を見る）。
       const lane = (await page.getByTestId('anchor-lane').boundingBox())!;
       await page.mouse.move(lane.x + lane.width / 2, lane.y + lane.height / 2);
+      const aggregateCount = (await railLaneStats(page)).aggregateCount;
       await page.mouse.wheel(0, -100);
-      await page.waitForTimeout(120);
+      await expect.poll(async () => (await railLaneStats(page)).aggregateCount).toBeGreaterThan(aggregateCount);
 
       const stats = await railLaneStats(page);
       expect(stats.anchorCount).toBe(50_000);
@@ -533,13 +537,10 @@ test.describe('増分 6 — 地図セルの中の 3 部品（設計書 §B.5 の
       const layer = page.getByTestId('map-input-layer');
       const before = Number(await layer.getAttribute('data-zoom'));
       await page.getByTestId('map-zoom-in').click();
-      await page.waitForTimeout(120);
-      expect(Number(await layer.getAttribute('data-zoom'))).toBeGreaterThan(before);
+      await expect.poll(async () => Number(await layer.getAttribute('data-zoom'))).toBeGreaterThan(before);
+      const zoomed = Number(await layer.getAttribute('data-zoom'));
       await page.getByTestId('map-fit-all').click();
-      await page.waitForTimeout(120);
-      expect(Number(await layer.getAttribute('data-zoom'))).toBeLessThan(
-        Number(await layer.getAttribute('data-zoom')) + 1,
-      );
+      await expect.poll(async () => Number(await layer.getAttribute('data-zoom'))).toBeLessThan(zoomed);
     } finally {
       await app.close();
     }
@@ -859,8 +860,7 @@ test.describe('増分 6 の手直し — 地図の 3 部品・目盛り・読み
       );
       expect(onButton).toBe('map-zoom-in');
       await page.getByTestId('map-zoom-in').click();
-      await page.waitForTimeout(120);
-      expect(Number(await layer.getAttribute('data-zoom'))).toBeGreaterThan(before);
+      await expect.poll(async () => Number(await layer.getAttribute('data-zoom'))).toBeGreaterThan(before);
 
       // **ボタンの間の隙間は地図へ抜ける**（覆いを作らないという K-2 の約束）。
       const box = (await page.getByTestId('map-view-controls').boundingBox())!;
@@ -929,8 +929,11 @@ test.describe('増分 6 の手直し — 地図の 3 部品・目盛り・読み
     const { app, page } = await launchApp();
     try {
       await jumpToYear(page, 1200);
-      for (let i = 0; i < 6; i += 1) await page.getByTestId('rail-zoom-in').click();
-      await page.waitForTimeout(120);
+      for (let i = 0; i < 6; i += 1) {
+        const before = (await railView(page)).spanDays;
+        await page.getByTestId('rail-zoom-in').click();
+        await expect.poll(async () => (await railView(page)).spanDays).toBeLessThan(before);
+      }
       const note = (await page.getByTestId('rail-span-note').textContent()) ?? '';
       expect(note).not.toContain('0年ぶん');
       expect(note).not.toContain('≒ 0.00年');

@@ -131,7 +131,7 @@ async function zoomTo(page: Page, target: Target): Promise<Affine> {
       const c0 = toScreen(m, (target.minLon + target.maxLon) / 2, (target.minLat + target.maxLat) / 2);
       await page.mouse.move(c0.x, c0.y);
       await page.mouse.wheel(0, 120);
-      await page.waitForTimeout(150);
+      await expect.poll(async () => Math.abs((await measureAffine(page)).ax) > Math.abs(m.ax) || (await page.getByTestId('map-zoom-limit-note').allTextContents()).some((text) => text.includes('縮小の下限'))).toBe(true);
       return measureAffine(page);
     }
     const width = b.x - a.x;
@@ -141,7 +141,7 @@ async function zoomTo(page: Page, target: Target): Promise<Affine> {
     const c = toScreen(m, (target.minLon + target.maxLon) / 2, (target.minLat + target.maxLat) / 2);
     await page.mouse.move(c.x, c.y);
     await page.mouse.wheel(0, -120);
-    await page.waitForTimeout(150);
+    await expect.poll(async () => Math.abs((await measureAffine(page)).ax) < Math.abs(m.ax) || (await page.getByTestId('map-zoom-limit-note').allTextContents()).some((text) => text.includes('拡大の上限'))).toBe(true);
   }
   return measureAffine(page);
 }

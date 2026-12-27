@@ -54,7 +54,7 @@ test.describe('隣と共有している辺の中点を引く（バグ狩り 2026
         await page.mouse.move(mid.x + dx / 3, mid.y, { steps: 3 });
         await page.mouse.move(mid.x + dx, mid.y, { steps: 5 });
         await page.mouse.up();
-        await page.waitForTimeout(500);
+        await expect.poll(async () => (await committedVertices(page, a)).size).toBe(before + 1);
         return (await committedVertices(page, a)).size - before;
       };
 

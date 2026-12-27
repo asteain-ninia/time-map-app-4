@@ -139,8 +139,9 @@ test.describe('B90 — 実データのコピーで', () => {
       for (let i = 0; i < 30 && (await liveCamera(page)).zoom < 40; i += 1) {
         const at = await worldToClient(page, corners[0]!);
         await page.mouse.move(at.x, at.y);
+        const beforeZoom = (await liveCamera(page)).zoom;
         await page.mouse.wheel(0, -240);
-        await page.waitForTimeout(50);
+        await expect.poll(async () => (await liveCamera(page)).zoom).toBeGreaterThan(beforeZoom);
       }
       expect((await liveCamera(page)).zoom).toBeGreaterThanOrEqual(40);
       const points = await Promise.all(corners.map((p) => worldToClient(page, p)));

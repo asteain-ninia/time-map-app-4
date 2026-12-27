@@ -309,7 +309,7 @@ test.describe('増分 4 — 右パネルの 2 区画・台帳', () => {
       await page.getByTestId('ledger-scroller').evaluate((el) => {
         el.scrollTop = 28 * 2000;
       });
-      await page.waitForTimeout(120);
+      await expect(page.getByTestId('ledger-row-syn-2000')).toHaveCount(1);
       expect(await ledgerDomRows(page)).toBeLessThanOrEqual(20);
       // スクロールした先の行が出ている（空の窓ではない）。
       expect(await ledgerDomRows(page)).toBeGreaterThan(0);
@@ -320,19 +320,18 @@ test.describe('増分 4 — 右パネルの 2 区画・台帳', () => {
       await page.getByTestId('ledger-scroller').evaluate((el) => {
         el.scrollTop = el.scrollHeight;
       });
-      await page.waitForTimeout(200);
+      await expect(page.getByTestId('ledger-row-syn-4999')).toHaveCount(1);
       // **`toBeVisible()` では測らない**（教訓 5.62 / 審査 T1）。同じファイルがその教訓を
       // 掲げているのに、ここだけが「先祖のスクロール範囲の外でも真になる」判定を使って
       // いた。末尾の行が **器と交差している**ことを矩形で見る。
-      const lastRowInside = await page.evaluate(() => {
+      await expect.poll(() => page.evaluate(() => {
         const row = document.querySelector('[data-testid="ledger-row-syn-4999"]');
         const scroller = document.querySelector('[data-testid="ledger-scroller"]');
         if (row === null || scroller === null) return -1;
         const r = row.getBoundingClientRect();
         const s = scroller.getBoundingClientRect();
         return Math.max(0, Math.min(r.bottom, s.bottom) - Math.max(r.top, s.top));
-      });
-      expect(lastRowInside, '5,000 行目が一覧の器と交差していない').toBeGreaterThan(0);
+      }), { message: '5,000 行目が一覧の器と交差していない' }).toBeGreaterThan(0);
       await expect(page.getByTestId('feature-list-item-syn-4999')).toHaveText(/合成地物4999/);
       const rowHeight = await page
         .locator('[data-testid^="ledger-row-"]')
