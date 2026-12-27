@@ -811,7 +811,7 @@ describe('幅の広い窓では、右サイドバーの幅と「選んだ地物�
 
   it('下の区画の既定の高さだけを変え、仕切りで決めた高さ（inline の flex）と可動域は変えない', () => {
     const list = ruleBody(".sidebar__panel[data-testid='sidebar-panel-list']", wide);
-    expect(decl(list, 'flex')).toBe('0 1 max(281px, min(60%, 100% - 475px))');
+    expect(decl(list, 'flex')).toBe('0 1 max(281px, min(60%, 100% - 489px))');
     expect(list).not.toMatch(/min-height|!important/);
     expect(wide).not.toContain('sidebar-panel-properties');
   });

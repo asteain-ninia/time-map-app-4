@@ -122,6 +122,11 @@ test('B585: 1920×1080 では、名前から存続期間の行までがスクロ
       });
     console.log(`B585: 存続期間の値の書体は ${await fontsOf(page, '[data-testid="existence-value"]')}`);
     await expect.poll(hidden, { message: '名前から存続期間の行までのうち、欄の外へ出た高さ（px）' }).toBe(0);
+    // メイリオの無い PC では游ゴシックになり、行が高くなる。その書体でも入る。
+    const yuGothic = await page.addStyleTag({ content: '* { font-family: "Segoe UI", "Yu Gothic" !important; }' });
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    await expect.poll(hidden, { message: '游ゴシックで、欄の外へ出た高さ（px）' }).toBe(0);
+    await yuGothic.evaluate((e) => (e as HTMLElement).remove());
 
     expect((await page.getByTestId('ledger-scroller').boundingBox())!.height, '地物一覧に 9 行ほど残る').toBeGreaterThan(28 * 8);
 
