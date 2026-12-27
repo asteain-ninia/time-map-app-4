@@ -1,6 +1,7 @@
-// B572〜B575: 重なりの解決や重なりの無い確定で最後の下位領域が消え、上位領域がどの年にも存在しなくなったら、どの道具の確定でも、残った
-// 空の記録を一緒に片付け、画面下の結果で言う。片付けるとほかの地物に影響が出る記録は残し、残したと言う。
-// App を丸ごと描いて画面の操作から確かめる（存続期間の編集は `app-vacated-aggregates-b374.test.tsx`）。
+// B572〜B575: 重なりの解決や重なりの無い確定で最後の下位領域が消え、上位領域がどの年にも存在しなくなったら、どの
+// 道具の確定でも残った空の記録を一緒に削除し、画面下の結果に表示する。削除すると他の地物に影響が出る記録は残し、
+// 残した旨を表示する。App 全体を描画し、画面の操作から確認する（存続期間の編集は
+// `app-vacated-aggregates-b374.test.tsx`）。
 
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -323,8 +324,8 @@ async function mount(project: DomainProject, at: number): Promise<AppBench> {
   return app;
 }
 /**
- * 全部の行で、`loser` でない方（`loser` を含まない行では先の方）を残して［適用］する。無くなる上位領域の確認が出たら、
- * まだ何も記録していないことを見てから確定し、確認が言った行を返す（出なければ null。B576）。
+ * 全部の行で、`loser` でない方（`loser` を含まない行では先の方）を残して［適用］する。無くなる上位領域の確認が
+ * 出たら、まだ何も記録していないことを確認してから確定し、確認に表示された行を返す（出なければ null。B576）。
  */
 async function resolveAgainst(app: AppBench, loser: string): Promise<readonly string[] | null> {
   await waitFor(() => expect(app.has('conflict-dialog'), app.text('statusbar-result')).toBe(true));

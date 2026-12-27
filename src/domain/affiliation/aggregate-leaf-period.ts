@@ -66,7 +66,10 @@ import { insideAny, intersectIntervals, splitSeriesAt, type TimeInterval } from 
 export const LEAF_PERIOD_SOURCE = {
   /** 区間の終わりの年（下位領域ができた最初の年）の形。開始年を前へ動かした期間。 */
   Following: 'following',
-  /** 区間の始まりの直前の年（下位領域が居た最後の姿）の形。終わりを後ろへ延ばした期間（途中の空も）。 */
+  /**
+   * 区間の始まりの直前の年（下位領域が存在した最後の状態）の形。終了年をより新しい年へ延ばした期間
+   * （途中の空白期間も含む）。
+   */
   Preceding: 'preceding',
 } as const;
 export type LeafPeriodSource = (typeof LEAF_PERIOD_SOURCE)[keyof typeof LEAF_PERIOD_SOURCE];
@@ -79,8 +82,8 @@ export interface LeafPeriod {
   /** どちら側の年から形を写したか。 */
   readonly source: LeafPeriodSource;
   /**
-   * 形を取った年。`Following` なら区間の終わり（下位領域ができた最初の年）。`Preceding` なら区間の始まりより前で
-   * いちばん遅い記録の境目の年（そこから区間の始まりまで、どの地物の姿も変わらない）。
+   * 形を取得した年。`Following` なら区間の終わり（下位領域ができた最初の年）。`Preceding` なら区間の始まりより
+   * 古い年のうち、最も新しい記録の境目の年（そこから区間の始まりまで、どの地物の状態も変わらない）。
    */
   readonly shapeAt: TimePoint;
 }
@@ -95,10 +98,10 @@ export type AggregateLeafPeriodResult =
   | { readonly ok: false; readonly reason: LeafPeriodRefusal };
 
 /**
- * 末端地物の形の採番（頂点・輪）。`histories` のどこかにある id と `avoidIds` を避ける決定的な採番（時刻は 0 で固定。
- * `promotion/materialize-over-time.ts` の `deterministicMint`）。同じ入力からは同じ id が出るので、押す前の予告と
- * 確定が同じ記録になる。1 回の編集で区間を 2 つ以上作るときは、同じ採番を使い回す（区間どうしで id がぶつからない）。
- * `avoidIds` は、記録には無いが避ける id（吸着の書き置きが指す頂点。B213）。
+ * 末端地物の形（頂点・輪）に対する決定的な採番。`histories` のどこかにある id と `avoidIds` を避ける（時刻は 0 で
+ * 固定。`promotion/materialize-over-time.ts` の `deterministicMint`）。同じ入力からは同じ id が生成されるため、
+ * 実行前のプレビューと確定で同じ記録になる。1 回の編集で区間を 2 つ以上作るときは、id の衝突を避けるため同じ採番を
+ * 使い回す。`avoidIds` は、記録には無いが避けるべき id（吸着情報が指す頂点。B213）。
  */
 export function leafPeriodMint(
   histories: readonly FeatureHistory[],
@@ -127,7 +130,10 @@ function latestBoundaryBefore(
   return best;
 }
 
-/** 集約地物 `id` の下位領域の和を、保存できる形の土地で返す。解けない・土地が無い・保存できないなら undefined。 */
+/**
+ * 集約地物 `id` の下位領域の和を、保存可能な形の土地として返す。解決できない・土地が無い・保存できない場合は
+ * undefined を返す。
+ */
 function outlineOf(forest: Forest, store: VertexStore, id: FeatureId): Land | undefined {
   const area = resolveFeatureArea(forest, store, id);
   if (area.status !== 'ok') {
@@ -158,8 +164,9 @@ function childrenOutlineShape(
 }
 
 /**
- * 輪が同じ種類で、同じ点を同じ向きに回るか（始まりの頂点は問わない）。片方だけにある点が、ほかの点を結ぶ辺の途中に
- * 乗っているだけなら、形は同じなので数えない（隣に面を描くと、アプリが辺の途中に頂点を足すことがある）。
+ * 輪が同じ種類で、同じ点を同じ向きに回るかを判定する（開始頂点は問わない）。片方だけにある点が、ほかの点を結ぶ辺の
+ * 途中に乗っているだけなら、形は同じなので差異とみなさない（隣に面を描くと、アプリが辺の途中に頂点を
+ * 足すことがある）。
  */
 function sameRing(a: RingPoints, b: RingPoints): boolean {
   const [p, q] = [withoutMidEdge(a, b), withoutMidEdge(b, a)];
@@ -203,8 +210,9 @@ const ringPointsOf = (shape: Shape, store: VertexStore): readonly RingPoints[] =
   }));
 
 /**
- * 地物 `aggId` の末端地物の記録 `entry` の形が、それより古い年に最後に居た下位領域を合わせた形
- * （{@link makeAggregateLeafPeriod} が `Preceding` で写す形）と同じか。`entry` の始まりの年に下位領域が居れば偽。
+ * 地物 `aggId` の末端地物の記録 `entry` の形が、それより古い年に最後に存在した下位領域を合わせた形
+ * （{@link makeAggregateLeafPeriod} が `Preceding` で写す形）と同じかを判定する。`entry` の始まりの年に下位領域が
+ * 存在すれば偽。
  */
 export function copiesFormerChildren(
   histories: readonly FeatureHistory[],
@@ -274,7 +282,8 @@ export function makeAggregateLeafPeriod(
   const descendants = descendantIds(forest, aggId);
   if (descendants.length === 0) return unresolved;
 
-  // 質問 b: 写す形の元になる下位領域が、区間の中にすでに居るなら断る（開始の側も終わりの側も）。
+  // 質問 b: 写す形の元になる下位領域が、区間内にすでに存在するなら断る（開始側・
+  // 終了側のどちらも）。
   const existence = existenceIndexOf(histories, calendar);
   const present = descendants.filter((id) => intersectIntervals(existenceIntervals(existence, id), [interval], calendar).length > 0);
   if (present.length > 0) {

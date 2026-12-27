@@ -52,7 +52,7 @@ import {
   uniteAcrossSeam,
 } from './subtract-across-seam';
 
-/** 面 1 つか、計算の途中の土地。`area` は、平らな多角形では点を打ち直す前の広さ（組み立てた形の検算に使う）。 */
+/** 面 1 つ、または計算途中の土地。`area` は、平らな多角形では点を打ち直す前の面積（組み立てた形の検算に使う）。 */
 export type Land =
   | { readonly kind: 'planar'; readonly shape: GeoMultiPolygon; readonly area?: number }
   | { readonly kind: 'world'; readonly shape: WorldArea };
@@ -206,7 +206,7 @@ export function anyLeafCircles(forest: Forest, ids: readonly FeatureId[]): boole
   return false;
 }
 
-/** 地物の土地（自分の形と、下の全部の地物の形）。見比べるためのもので、足し合わせた輪郭とは限らない。 */
+/** 地物の土地（自身の形と、配下のすべての地物の形）。比較用であり、足し合わせた輪郭とは限らない。 */
 export interface FeatureLand {
   /** 平らな多角形で書けるときの土地。 */
   readonly planar: GeoMultiPolygon | undefined;

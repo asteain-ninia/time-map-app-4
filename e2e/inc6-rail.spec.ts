@@ -130,9 +130,9 @@ test.describe('増分 6 — 時刻レールの寸法（設計書 §C.7 / §B.4�
   });
 
   test('落としたものは必ず「≫」から開ける（行＋≫＝全部。800〜1120px）', async () => {
-    // 実測で **800〜959px では 10 年送りと再生速度が行にも「≫」にも無かった**
-    // （届く手が 1 つも無い＝進捗 §2 の約束に反する）。段ごとに「行に出ていないものが
-    // ≫ の中にある」ことを見る。
+    // 実測で **800〜959px では 10 年送りと再生速度が行にも「≫」にも無かった**（操作手段が 1 つも
+    // 無い＝進捗 §2 の約束に反する）。各幅ごとに「行に表示されていないものが≫ の中にある」ことを
+    // 確認する。
     const { app, page } = await launchApp();
     try {
       for (const width of [1120, 1000, 900, 800]) {
@@ -319,8 +319,8 @@ test.describe('増分 6 — 規模（設計書 §F.2 の受け入れ条件）', 
       await page.locator('[data-testid^="feature-list-item-"]').first().click();
       await expect(page.getByTestId('app-active-feature')).toHaveText(/\S/);
 
-      // 表示範囲を動かして **再集計を 1 回起こしてから** 測る（初回の値ではなく、
-      // 契機 (b) が走ったときの値を見る）。
+      // 表示範囲を動かして **再集計を 1 回起こしてから** 測る（初回の値ではなく、契機 (b) が
+      // 実行されたときの値を確認する）。
       const lane = (await page.getByTestId('anchor-lane').boundingBox())!;
       await page.mouse.move(lane.x + lane.width / 2, lane.y + lane.height / 2);
       const aggregateCount = (await railLaneStats(page)).aggregateCount;
@@ -600,8 +600,8 @@ test.describe('増分 6 — 初回起動のガイド（FR-118 / 設計書 §H.3�
   });
 
   test('「今後表示しない」は次の起動でも効く（アプリ側に覚える＝決定 (2)）', { annotation: FRESH_LAUNCH }, async () => {
-    // 旧版はプロジェクトの設定にしか書いていなかったので、**押しても次の起動でまた出た**
-    // （起動直後は新規プロジェクトなので、押した印の行き先が無い）。
+    // 旧版はプロジェクトの設定にしか保存していなかったので、**押しても次の起動でまた表示された**
+    // （起動直後は新規プロジェクトのため、押した記録の保存先がない）。
     const first = await launchApp({ keepFirstRunGuide: true });
     try {
       await expect(first.page.getByTestId('first-run-guide')).toBeVisible();
@@ -842,8 +842,9 @@ test.describe('増分 6 — 時刻を動かした 1 コマ（設計書 §F.2 の
 
 test.describe('増分 6 の手直し — 地図の 3 部品・目盛り・読み取り', () => {
   test('道具を構えていても地図のズーム 3 ボタンは押せる（決定 (3)）', async () => {
-    // 旧版は道具の入力ブリッジが **後から並ぶ兄弟**として上に乗り、3 部品を飲み込んで
-    // いた（しかも理由が出ない）。層を上げ、器は押下を通してボタンの矩形だけが受ける。
+    // 旧版は道具の入力ブリッジが **後続の兄弟要素**として上に重なり、3 部品の操作を奪っていた
+    // （しかも理由が分からない）。表示順（レイヤ）を上げ、コンテナはクリックを透過させてボタンの
+    // 矩形だけが受け取るようにした。
     const { app, page } = await launchApp();
     try {
       await leaveViewMode(page);

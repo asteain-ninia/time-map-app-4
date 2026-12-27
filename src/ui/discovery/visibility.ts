@@ -34,10 +34,10 @@ export interface FeatureDisplayMeta {
   /** U08 derived hierarchy depth (最上位=0). `null` when undefined/not an area. */
   readonly depth: number | null;
   /**
-   * 種別（FR-40 の種別ラベル。「島国」「州」など利用者が付ける札）。増分 4 の
-   * 「表示 ▾」の 3 トグルが見る軸で、**点/線/面 の `kind` とは別物**である
-   * （設計書 §H.1 の用語表がそう書き分けている）。付いていなければ空文字、
-   * 呼び出し側が渡さなければ「札なし」と同じ扱いにする。
+   * 種別（FR-40 の種別ラベル。「島国」「州」など利用者が付けるラベル）。増分 4 の「表示 ▾」の 3
+   * つのトグルが判定に使う項目で、**点/線/面 の `kind` とは別物**である（設計書 §H.1 の用語表で
+   * 区別している）。付いていなければ空文字、呼び出し側が渡さなければ「ラベルなし」と同じ
+   * 扱いにする。
    */
   readonly kindLabel?: string;
 }
@@ -67,8 +67,8 @@ function passesKind(state: FilterState, meta: FeatureDisplayMeta): boolean {
 }
 
 /**
- * 種別（札）の「隠す」トグルを通るか（増分 4）。札が空の地物はどのトグルにも
- * 当たらない（教訓 5.18: 空かどうかは長さで決める）。
+ * 種別（ラベル）の「隠す」トグルを通過するか（増分 4）。ラベルが空の地物はどのトグルの
+ * 対象にもならない（教訓 5.18: 空かどうかは長さで判定する）。
  */
 function passesKindLabel(state: FilterState, meta: FeatureDisplayMeta): boolean {
   const label = meta.kindLabel ?? '';

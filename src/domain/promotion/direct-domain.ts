@@ -133,8 +133,8 @@ export function collectLeafShapeVertices(
           if (body !== undefined) out.push(body);
         }
       }
-      // 末端でも子を持つことがある（形を持ったまま下位領域を持つ、修復前の形）。面積の解決（`resolveFeatureArea`）は
-      // その末端と子の和を引くので、頂点も同じ範囲を歩く（GPT の審査 2026-11-08 の 3）。
+      // 末端でも子を持つことがある（形を持ったまま下位領域を持つ、修復前の状態）。面積の解決（`resolveFeatureArea`）
+      // はその末端と子の和を引くので、頂点も同じ範囲をたどる（GPT の審査 2026-11-08 の 3）。
     }
     const kids = childrenOf.get(id) ?? [];
     for (let i = kids.length - 1; i >= 0; i -= 1) stack.push(kids[i]!);
@@ -210,9 +210,9 @@ function ringContains(outer: GeoRing, inner: GeoRing): boolean {
 }
 
 /**
- * 輪ごとの親の添字を決める（無ければ undefined）。親は、種類（外周・穴）が違い、その輪を収める輪のうち、いちばん
- * 小さいもの。収まりの測り方は `contains` に任せる: 平面の輪は {@link nestRingsByContainment}、世界を一周する輪を
- * 含む面は `world-ring/world-area-ops.ts` が渡す。入れ子の決め方はここだけに置く（教訓 5.44）。
+ * 輪ごとの親の添字を決める（無ければ undefined）。親は、種類（外周・穴）が違い、その輪を包含する輪のうち
+ * 最小のもの。包含の判定方法は `contains` で渡す（平面の輪は {@link nestRingsByContainment}、世界を一周する輪を
+ * 含む面は `world-ring/world-area-ops.ts` が渡す）。入れ子の決定はここだけに置く（教訓 5.44）。
  */
 export function parentsByContainment(
   rings: readonly { readonly isOuter: boolean; readonly size: number }[],
@@ -270,10 +270,11 @@ function ringsUnder(raws: readonly RawRing[], contains: (outer: number, inner: n
 }
 
 /**
- * 多角形の集まり `area` の輪を、片の順・片の中の輪の順に積み（片の 0 番の輪が外周）、
- * {@link nestRingsByContainment} で入れ子に組む。輪ごとに、輪の id を `nextRingId` で振ってから、
- * 頂点の id を `vertexIdsOf` で決める（採番の順を呼び手の間で揃える）。輪が 1 つも無ければ空。
- * 同じ地物の形を組み直すときは、組み直す前の輪を `prior` で渡す（輪の id を残す。{@link keepRingIds}）。
+ * 多角形の集まり `area` の輪を、片の順・片の中の輪の順に並べ（片の 0 番の輪が外周）、
+ * {@link nestRingsByContainment} で入れ子構造に組む。輪ごとに、`nextRingId` で輪の id を振ってから
+ * `vertexIdsOf` で頂点の id を決める（採番の順序を呼び出し元間で揃える）。輪が 1 つも無ければ空配列を
+ * 返す。同じ地物の形を組み直すときは、組み直す前の輪を `prior` で渡して輪の id を残す
+ * （{@link keepRingIds}）。
  */
 export function nestPolygonRings(
   area: GeoMultiPolygon,
@@ -291,8 +292,9 @@ export function nestPolygonRings(
 }
 
 /**
- * {@link nestPolygonRings} の、世界を一周する輪を含む面の版。輪の種類と極の側を記録に書く。穴の親はその片の外周、
- * 飛び地の親はそれを収める穴。極に触れる普通の輪は、{@link alignedCorners} の並びで書く。書けない輪があれば undefined。
+ * {@link nestPolygonRings} の、世界を一周する輪を含む面向けの版。輪の種類と極の側を記録する。穴の親はその片の外周、
+ * 飛び地の親はそれを収める穴。極に触れる普通の輪は、{@link alignedCorners} の並びで記録する。記録できない輪があれば
+ * undefined。
  */
 export function nestWorldRings(
   area: WorldArea,

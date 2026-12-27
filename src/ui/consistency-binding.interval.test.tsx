@@ -177,8 +177,9 @@ const deleteLaterRoot = (): DomainRoot =>
   ]);
 const deleteLaterIntent = buildDeleteAnchorIntent(asFeatureId('A'), anchorOf('A', 1500));
 /**
- * (3') (3) と同じだが、B は 1700 年から現れる。消した錨の年（1500 年）には重ならず、前の錨が続いた先の 1700 年で
- * 重なる。前の錨は錨も開始も終わりの欄も同じまま、次の錨が無くなって効く区間だけが延びる。
+ * (3') (3) と同じだが、B は 1700 年から現れる。消した歴史の錨の年（1500 年）には重ならず、直前の歴史の錨が続いた
+ * 先の 1700 年で重なる。直前の歴史の錨は、歴史の錨・開始・終わりの各欄は同じまま、次の歴史の錨が無くなって有効な
+ * 区間だけが延びる。
  */
 const deleteLaterFarRoot = (): DomainRoot =>
   project([
@@ -302,7 +303,7 @@ describe('存続期間の編集は、後の年の重なりで板を出す（B131
     });
   }
 
-  /** 板で優先を選んで確定し、保存して開き直しても検査が何も言わず、取り消し 1 回で戻ることを見る。 */
+  /** 画面で優先を選んで確定し、保存して開き直しても検査で何も検出されず、取り消し 1 回で戻ることを確認する。 */
   const resolveAndCheck = (
     root: DomainRoot,
     intent: AnchorIntervalEditIntent,
@@ -494,7 +495,7 @@ describe('存続期間の編集は、共有頂点の座標の食い違いを作�
   });
 
   it('錨を消すのを断られたら、案内どおり共有の頂点を前の記録の位置へそろえれば消せる（GPT の審査 3）', () => {
-    // 案内: 共有の頂点を 1500 年で前の記録の位置（L の 1000 年の (10,0)）へ動かしてそろえる。共有の頂点は
+    // 案内: 共有頂点を 1500 年でより古い記録の位置（L の 1000 年の (10,0)）へ動かしてそろえる。共有頂点は
     // 一緒に動くので、L・M の 1500 年の記録の p がどちらも (10,0) になる。
     const root = project([
       history('L', [
@@ -531,7 +532,10 @@ function lonExtentAt(root: DomainRoot, owner: string, year: number): string {
   const lons = referencedVertexIds(f).map((id) => getVertex(r.entry.anchor.snapshot.vertices, id)!.coordinate.lon);
   return `${String(Math.min(...lons))},${String(Math.max(...lons))}`;
 }
-/** 板で `priority` を残し `adjust` を削って確定した根。開き直しても検査が何も言わず、取り消し 1 回で戻ることも見る。 */
+/**
+ * ダイアログで `priority` を残し `adjust` を削って確定したルート。開き直しても検査で何も指摘されず、取り消し 1 回で
+ * 戻ることも確認する。
+ */
 function resolvedKeeping(root: DomainRoot, intent: AnchorIntervalEditIntent, priority: string, adjust: string): DomainRoot {
   const binding = bindingOf(root);
   const begun = binding.start(intent);
@@ -697,8 +701,9 @@ describe('開始年の移動が共有頂点の食い違いで断られるとき�
     expect(after.histories[0]!.series.entries.map((e) => e.start.year)).toEqual([1000, 1300]);
   });
 
-  // 食い違う年が、動かす歴史の錨のいまの開始と違う形。食い違う年に頂点を動かすと、その年に新しい歴史の錨ができて、
-  // もう一度の移動がまたぐ移動になる（FR-58）。案内はいまの開始でそろえることを言う。
+  // 食い違う年が、動かす歴史の錨の現在の開始年と異なるケース。食い違う年に頂点を動かすとその年に新しい
+  // 歴史の錨ができ、もう一度移動させるとそれをまたぐ移動になる（FR-58）。案内では現在の開始年でそろえることを
+  // 示す。
   it('M が 1550 年から居るとき、1600 年へ動かすと 1550 年の食い違いを言い、1500 年でそろえれば動かせる', () => {
     const later = project([
       root.histories[0]!,
@@ -774,7 +779,8 @@ describe('座標の食い違いの検出の残り（B131 の審査 3・5）', ()
   });
 
   it('集約地物の終わりを延ばして断るときは、延ばした集約地物の名前で言い、食い違う下位領域を添える', () => {
-    // P は 1000〜1400 年。直轄領 C1 と下位領域 C2 が居る。P の終わりを延ばすと直轄領も続く。M は C1 と p・q を共有し、1500 年に p を動かす。
+    // P は 1000〜1400 年。直轄領 C1 と下位領域 C2 が存在する。P の終わりを延ばすと直轄領も続く。M は C1 と p・q を
+    // 共有し、1500 年に p を動かす。
     const C1_IDS = ['c0', 'p', 'q', 'c3'];
     const C2_IDS = ['d0', 'd1', 'd2', 'd3'];
     const root = project(eachInOwnSeries([
@@ -807,8 +813,9 @@ describe('座標の食い違いの検出の残り（B131 の審査 3・5）', ()
 
 describe('子を終わらせて親が末端に戻ると、親の後の年の重なりも見る（B131 の GPT の審査 1）', () => {
   it('形を持つ親 P の子 C を 1500 年で終わらせると、1700 年から現れる B と P の重なりで板を出す', () => {
-    // 形を持ったまま子を持つ面は、読み込みの検査が形の役割の食い違い（shape-preservation）として言う形で、
-    // 普通の編集では作られない。それでも、編集で新しく重なりを作るなら板で止める（§5.6: 結果の状態で決める）。
+    // 形を持ったまま子を持つ面は、読み込みの検査が形の役割の食い違い（shape-preservation）として報告する
+    // 状態であり、通常の編集では作られない。それでも、編集によって新しく重なりが生じるならダイアログで止める
+    // （§5.6: 結果の状態で決める）。
     const root = project([
       history('P', [{ year: 1000, features: [leaf('P', ids4('p'))], vertices: bodies('p', box(0, 10, 0, 10)) }]),
       history('C', [{ year: 1000, features: [leaf('C', ids4('c'), 'P')], vertices: bodies('c', box(0, 4, 0, 10)) }]),
@@ -835,8 +842,9 @@ describe('子を終わらせて親が末端に戻ると、親の後の年の重�
 });
 
 describe('同じ値を置き直す編集は 1 手として積まない（バグ狩り 2026-11-08-5 の 1-2）', () => {
-  // もう継続中の錨で［継続中にする］を押すと、何も変わらないのに「存続期間の変更を行いました」と言い、
-  // 未保存の印と取り消しの 1 手が増えた。素性欄の保存の「値が変わっていません」と同じ関門を通す。
+  // すでに継続中の歴史の錨で［継続中にする］を押すと、何も変わらないのに「存続期間の変更を行いました」
+  // と表示され、未保存の印と取り消しの 1 手が増えた。素性欄の保存の「値が変わっていません」と同じ
+  // 判定を通す。
   const openRoot = (): DomainRoot =>
     project([
       history('A', [{ year: 1000, features: [leaf('A', ids4('a'))], vertices: bodies('a', box(0, 10, 0, 10)) }]),
@@ -943,9 +951,9 @@ describe('終わらせた上位領域の終わりを外す・後ろへ延ばす�
         },
       ]),
     ], calendar));
-  // 実効の所属で読む（B191 段階4）。存続期間の編集は所属を外す錨を書かなくなったので、
-  // 終わらせた上位領域を指す記録はそのまま残り、その区間は最上位と読まれる。生の
-  // `parentId` を見ると、終わらせた後も P を指して見える。居ない年は undefined、最上位は null。
+  // 実効の所属で読む（B191 段階4）。存続期間の編集では所属を外す歴史の錨を書かなくなったため、
+  // 終了した上位領域を指す記録がそのまま残り、その区間は最上位とみなされる。生の`parentId` を
+  // 見ると、終了後も P を指しているように見える。存在しない年は undefined、最上位は null。
   const parentAt = (r: DomainRoot, id: string, year: number): string | null | undefined => {
     const slice = existingSliceAt(r.histories, timePointYear(year), calendar);
     const f = slice.features.find((x) => x.id === asFeatureId(id));
@@ -1159,7 +1167,8 @@ describe('終わらせた上位領域の終わりを外す・後ろへ延ばす�
     expect(un.result.status).toBe(PROCESS_STATUS.Committed);
     if (un.result.status !== PROCESS_STATUS.Committed) return;
     expect(un.restored).toEqual([]);
-    // 末端地物にした区間（画面の一番下の行の材料。B74-2）: 1500 年から書いた終了年まで、1000 年からの姿の形を写した。
+    // 末端地物にした区間（画面の一番下の行に使うデータ。B74-2）: 1500 年から指定した終了年まで、1000 年からの形を
+    // 写した。
     expect(
       un.leafPeriods.map((p) => [String(p.featureId), p.interval.start.year, p.interval.end?.year ?? null, p.source, p.shapeAt.year]),
     ).toEqual([['P', 1500, 1800, 'preceding', 1000]]);
@@ -1295,7 +1304,8 @@ describe('存続期間の編集で新しく隣り合う面の自動配色（B634
     expect([starts(state, 't0'), fill(state, 't0', 940), fill(state, 't0', 1100)]).toEqual([[900], ORANGE, ORANGE]);
     expect([starts(state, 't1'), fill(state, 't1', 940)]).toEqual([[930], BLUE]);
     expect(command.undo(state).state).toBe(root);
-    // もとから居た期間（1000 年より新しい年）にだけ同じ色の隣が居ても、早めただけでは色は変わらない。
+    // もとから存在した期間（1000 年より新しい年）にだけ同じ色の隣の地物があっても、早めただけでは色は
+    // 変わらない。
     const later = project([spans('t0', [1000, null, BLUE]), spans('t1', [1100, null, BLUE])]);
     const kept = recorded(later, [begin('t0', 1000, 900)]).state;
     expect([starts(kept, 't0'), fill(kept, 't0', 950), fill(kept, 't0', 1150)]).toEqual([[900], BLUE, BLUE]);
@@ -1410,8 +1420,8 @@ describe('B388 — 存続期間を確定して、取り消し・やり直し・�
 });
 
 describe('B517・B518 — 開始年を動かしても、国は途切れず、終わりの年も変わらない', () => {
-  // 国 P は 1000 年から、1500 年に名前が変わり、2000 年に終わる。1000 年の歴史の錨の終わりは、終わりを打ってから
-  // 改名すれば 1500 年と書かれ、改名してから打てば書かれない。どちらも見た目は同じ記録。
+  // 国 P は 1000 年から始まり、1500 年に名前が変わり、2000 年に終わる。1000 年の歴史の錨の終わりは、終わりを
+  // 入力してから改名すれば 1500 年と書かれ、改名してから入力すれば書かれない。どちらも見た目は同じ記録。
   const a = leafTile('a', 0, 0, 10, 10, 'P');
   const b = leafTile('b', 10, 0, 10, 10, 'P', [a]);
   const renamed = { ...aggregate('P'), attributes: createBasicAttributes('後の国', 0, 1) };
@@ -1538,9 +1548,9 @@ describe('B410: 存在しない直轄領と共有頂点の存続期間の編集'
     );
 
   it('上位領域の終わりを延ばして、それまで存在しなかった直轄領が古い座標で現れるなら、現れる年を言って断る（B410 の残り）', () => {
-    // B は 500〜2500 年の末端地物。直轄領 T1 の 1750〜2750 年の記録は、頂点 g2_0 を動く前の座標で持つが、B が末端地物の
-    // 年は存在しない。隣の T2 は 2000〜2375 年に g2_0 を動かした座標で持つ。B の終わりを 3000 年へ延ばすと、直轄領を
-    // 指される B は 2250 年から集約地物になり、T1 がそこから存在し始めて T2 と食い違う。
+    // B は 500〜2500 年の末端地物。直轄領 T1 の 1750〜2750 年の記録は、頂点 g2_0 を移動前の座標で持つが、B が
+    // 末端地物の年は存在しない。隣の T2 は 2000〜2375 年に g2_0 を移動後の座標で持つ。B の終わりを 3000 年へ
+    // 延ばすと、直轄領から参照される B は 2250 年から集約地物になり、T1 がそこから存在し始めて T2 と食い違う。
     const t0 = ['g0_0', 'g1_0', 'g1_1', 'g0_1'];
     const t1 = ['g1_0', 'g2_0', 'g2_1', 'g1_1'];
     const t2 = ['g2_0', 'g3_0', 'g3_1', 'g2_1'];
@@ -1562,12 +1572,13 @@ describe('B410: 存在しない直轄領と共有頂点の存続期間の編集'
         { year: 2250, end: 2500, features: [leaf('B', bv)], vertices: bodies('', box(100, 110, 0, 10), bv) },
       ]),
     ]);
-    // 材料は、末端地物の B が直轄領に指される形（開くときの検査が修復を聞く）。座標の食い違いは無い。
+    // テストデータは、末端地物の B が直轄領から参照される構成（開くときの検査で修復の確認が出る）。
+    // 座標の食い違いは無い。
     expect(loadIssues(root)).not.toContain(INCONSISTENCY.VertexCoordinateDivergence);
     const intent = buildSetEndIntent(asFeatureId('B'), anchorOf('B', 2250), timePointYear(3000));
     // 終わりを延ばすと、存在しなかった直轄領 T0・T1 が 2500 年から 2 つとも存在するようになる。
-    // 直轄領を 1 つに保つ裁定に反するので、組み立ての段階で年と上位領域の名前を言って断る（B379）。
-    // 食い違いの有無に頼らないので、座標が合っている形でも同じく断る。
+    // 直轄領を 1 つに保つルールに反するので、組み立ての段階で年と上位領域の名前を表示して拒否する
+    // （B379）。食い違いの有無に依存しないので、座標が一致している場合でも同じく拒否する。
     const begun = bindingOf(root).start(intent);
     expect(begun.ok).toBe(false);
     if (begun.ok) return;
@@ -1576,9 +1587,9 @@ describe('B410: 存在しない直轄領と共有頂点の存続期間の編集'
   });
 
   it('直轄領を、上位領域が居るより古い年に終わったことにする編集は断る（印の無い面として古い座標が現れない。B410 の残り）', () => {
-    // 直轄領 T5 の 0〜500 年の記録は頂点 g2_1 を動く前の座標で持つが、上位領域 B2 は 1750 年からしか集約地物でないので
-    // 存在しない。隣の T6 は 250 年から g2_1 を動かした座標で持つ。T5 が居るのは 1750 年からなので、375 年で終わらせることは
-    // できない。
+    // 直轄領 T5 の 0〜500 年の記録は頂点 g2_1 を移動前の座標で持つが、上位領域 B2 は 1750 年からしか
+    // 集約地物でないので存在しない。隣の T6 は 250 年から g2_1 を移動後の座標で持つ。T5 が存在するのは 1750
+    // 年からなので、375 年で終わらせることはできない。
     const t5 = ['g1_1', 'g2_1', 'g2_2', 'g1_2'];
     const t6 = ['g2_1', 'g3_1', 'g3_2', 'g2_2'];
     const moved: Corner = [20.3, 10.3];
@@ -1600,8 +1611,9 @@ describe('B410: 存在しない直轄領と共有頂点の存続期間の編集'
   });
 
   it('直轄領が無くても、その年に存在しない集約地物の錨に残った頂点とは比べない（開くときの検査と同じ範囲。壊れた材料）', () => {
-    // B は 1500〜2500 年の集約地物の記録で、下位領域 F は 2000 年まで。2000〜2500 年の B は存在しない。B の錨に頂点 q が
-    // 残っている（作る所はどれも pruneVertexStore を通すので、アプリでは作れない形）。C は 2600 年から q を別の座標で引く。
+    // B は 1500〜2500 年の集約地物の記録で、下位領域 F は 2000 年まで。2000〜2500 年の B は存在しない。B の歴史の錨に
+    // 頂点 q が残っている（作成処理はどれも pruneVertexStore を通すので、アプリでは作れない形）。C は 2600 年から q
+    // を別の座標で参照する。
     const cIds = ['c0', 'c1', 'q', 'c3'];
     const root = project([
       history('B', [{ year: 1500, end: 2500, features: [aggregate('B')], vertices: [createVertex(asVertexId('q'), { lon: 10, lat: 10 })] }]),
@@ -1616,9 +1628,9 @@ describe('B410: 存在しない直轄領と共有頂点の存続期間の編集'
   });
 
   /**
-   * 直轄領 D は 2500 年まで、共有頂点 q を C の動かした後と違う座標で持つ。2000 年からは、`present` では集約地物 B の
-   * 直轄領のまま、`dissolved` では B が終わった後の最上位の地物、`absent`・`returns` ではまだ始まっていない国 Z を指す
-   * 記録（`returns` の Z は 2350 年から始まる）。
+   * 直轄領 D は 2500 年まで、共有頂点 q を C が移動した後の座標とは異なる座標で持つ。2000 年からは、`present` では
+   * 集約地物 B の直轄領のまま、`dissolved` では B が終わった後の最上位の地物、`absent`・`returns` ではまだ
+   * 始まっていない国 Z を指す記録（`returns` の Z は 2350 年から始まる）。
    */
   function witness(ending: boolean, visibility: 'absent' | 'present' | 'returns' | 'dissolved' = 'absent'): DomainRoot {
     const dUnder = (parent: string): Feature => createLeafFeature(

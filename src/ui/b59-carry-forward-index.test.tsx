@@ -1,5 +1,5 @@
-// 実の年送り・素性欄の結線で、予告関数の中だけ歴史の錨の読み数を数える。
-// 時間の絶対値ではなく、暖機後の実読み数を検査する。実 Electron の時間ではない。
+// 実際の年送り・素性欄の結線で、予告関数の中だけ歴史の錨の読み込み回数を数える。時間の
+// 絶対値ではなく、ウォームアップ後の実際の読み込み回数を検査する。実際の Electron の時間ではない。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';

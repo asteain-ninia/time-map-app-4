@@ -1,5 +1,6 @@
-// 形を変えない頂点の書き換えの後の検査の、絞り込みの部品（`rewrite-breaks.ts`）。検査そのもの（前の年に重なり・T 字が
-// できる書き換えを断る）は `shape-neutral-vertex.test.ts` と `src/ui/b368-routes-now.test.tsx` が見る。
+// 形を変えない頂点の書き換えの後の検査で使う、絞り込みの部品（`rewrite-breaks.ts`）。検査そのもの（より古い年に
+// 重なり・T 字ができる書き換えを拒否する）は `shape-neutral-vertex.test.ts` と `src/ui/b368-routes-now.test.tsx` で
+// 確認する。
 
 import { describe, expect, it } from 'vitest';
 
@@ -136,8 +137,8 @@ describe('速さ — 頂点の多い境に頂点を 1 つ入れる', () => {
 });
 
 
-// B368: 重なりの検査は、存在しない直轄領の古い体で存在する面の体を上書きしない。
-// Aの曲がる辺がNに重なる形。Dは0〜1000年に上位領域Pが居ないため存在せず、Nを上書きしてはならない。
+// B368: 重なりの検査は、存在しない直轄領の古い体で存在する面の体を上書きしない。Aの曲がる辺がNに
+// 重なる形。Dは0〜1000年に上位領域Pが存在しないため存在せず、Nを上書きしてはならない。
 it('B368 — 前の年の重なりは存在する地物の断面で検査する', () => {
   const year = timePointYear;
   const make = (id: string, f: Feature, vertices: readonly Vertex[], start=0, end:number|null=null): FeatureHistory => ({

@@ -1,6 +1,6 @@
-// B381: 結合によって後の年の下位領域を失った国に、以前から空だった錨だけを残さない。
-// 所属変更は下位領域の居なくなった国の記録を切らないので、途中の年だけ下位領域の無い錨ができる。ほかの年には
-// 存在する国の記録として正しく開ける。真正の読み込み・結合の板・取り消し・保存も同じ App で通す。
+// B381: 結合によってより新しい年の下位領域を失った国に、以前から空だった歴史の錨だけを残さない。所属変更は
+// 下位領域がなくなった国の記録を切らないので、途中の年だけ下位領域のない歴史の錨ができる。ほかの年には
+// 存在する国の記録として正しく開ける。実際の読み込み・結合の画面・取り消し・保存も同じ App で通す。
 
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -155,7 +155,8 @@ function expectGone(root: DomainProject, n: FeatureId): void {
 describe('B381 結合の後、どの年にも存在しない上位領域を残さない', () => {
   it.each([false, true])('元の手の列で、N は 18 日だけ下位領域が無く存在しない。記録は切らない（確定の束ね %s）', (live) => {
     const { root, n } = prepare(live);
-    // 17 日に E、19 日から D を束ねる N。所属変更は、下位領域の居ない 18 日の N の記録を切らない（歴史の錨も増えない）。
+    // 17 日に E、19 日から D を束ねる N。所属変更は、下位領域のいない 18 日の N の記録を切らない（歴史の錨も
+    // 増えない）。
     const entries = root.histories.find((h) => h.featureId === n)!.series.entries;
     expect(entries.map((e) => e.start)).toEqual([day(17)]);
     expect(entries.map((e) => e.end)).toEqual([null]);

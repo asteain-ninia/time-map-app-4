@@ -115,8 +115,9 @@ export function absenceKindOf(status: ExistenceStatus): AbsenceKind | null {
 }
 
 /**
- * 存在しない年に、選んでいる地物を呼ぶときの記録（B26）。その年より古い最後の記録、無ければ最初の記録。右サイドバーの
- * 見出しと、年を動かしたときの文が使う（教訓 5.29）。どの錨にも載っていなければ undefined。
+ * 存在しない年に、選択中の地物の情報を参照するための記録（B26）。その年より古い最後の記録を使い、無ければ最初の記録を
+ * 使う。右サイドバーの見出しと、年を移動したときの表示文で使う（教訓 5.29）。どの歴史の錨にも含まれていなければ
+ * undefined。
  */
 export function featureSnapshotNear(
   series: AnchorSeries | null,

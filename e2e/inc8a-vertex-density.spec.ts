@@ -143,8 +143,8 @@ async function grabTargetedVertex(
     })
     .toEqual([key(committedBefore.get(expectedId)!)]);
   await page.mouse.up();
-  // 離したら、確定したデータを id で照合する: 変わったのは狙いの頂点ただ 1 つ。
-  // 頂点が密な所では 6px で隣の辺を越えて輪郭が交わることがあり、そのときは断る（FR-32）。何も変わらない。
+  // 離したら、確定したデータを id で照合する。変わったのは目的の頂点ただ 1 つ。頂点が密な所では 6px で隣の
+  // 辺を越えて輪郭が交わることがあり、そのときは拒否される（FR-32）。何も変わらない。
   const refused = page.getByTestId('statusbar-result').filter({ hasText: RING_BREAK_PHRASE_TEXT.selfCross });
   await expect
     .poll(async () => {
@@ -332,9 +332,9 @@ test.describe('増分 8A — 頂点の候補一覧・理由と［拡大］・矩
 // ---------------------------------------------------------------------------
 
 /**
- * 小さな四角で一覧を出し、`pickIndex` 行目の頂点 X を選ぶ。X と、X 以外の隅（Y の候補）を
- * id と窓の座標で返す。四角の隅どうしは 2.5px ほどしか離れていないので、どれも互いに
- * 掴める距離に居る。
+ * 小さな四角で一覧を出し、`pickIndex` 行目の頂点 X を選ぶ。X と、X 以外の隅（Y の候補）を id と
+ * ウィンドウの座標で返す。四角の隅どうしは 2.5px ほどしか離れていないので、どれも互いに掴める
+ * 距離にある。
  */
 async function pickFromTinySquare(page: Page, pickIndex = 0) {
   await openVertexCandidatesOnTinySquare(page);
@@ -403,8 +403,8 @@ test.describe('増分 8A の手直し — 一覧から選んだ頂点の優先�
       await page.mouse.up();
       expect(changedVertexIds(before, await committedVertices(page, featureId))).toEqual([]);
       await expect(page.getByTestId('app-active-vertex')).toHaveText(x);
-      // 2 回目: 同じく Y の真上を押してドラッグ ―― 印はもう無いので、最寄りの Y が動く
-      // （X はまだ選ばれていて、Y から掴める距離に居る）。
+      // 2 回目: 同じく Y の真上を押してドラッグする。印はもう無いので、最寄りの Y が動く（X はまだ
+      // 選ばれていて、Y から掴める距離にある）。
       await page.mouse.move(yAt.x, yAt.y);
       await page.mouse.down();
       await page.mouse.move(yAt.x, yAt.y + 10);
@@ -519,7 +519,8 @@ test.describe('増分 8A の手直し — Escape・上限のズーム・一覧�
         await expect(next).toContainText('頂点が 4 あり、上限 3 のため頂点の印を表示していません。これ以上は拡大できません。');
         await expect(next).not.toContainText('拡大すると表示されます');
         await expect(page.getByTestId('option-bar-next-action-handle-cap-zoom')).toHaveCount(0);
-        // 縮小すると、まだ寄れるので［拡大］が出る（この四角だけの「全体表示」は上限まで寄るので使わない）。
+        // 縮小すると、まだ拡大できるため［拡大］が表示される（この四角だけの「全体表示」は上限まで
+        // 拡大されるので使わない）。
         await page.keyboard.press('Control+-');
         await expect(next).toContainText('拡大すると表示されます');
         await expect(page.getByTestId('option-bar-next-action-handle-cap-zoom')).toBeVisible();
@@ -538,10 +539,10 @@ test.describe('増分 8A の手直し — Escape・上限のズーム・一覧�
       const featureId = await activeFeatureId(page);
       const before = await committedVertices(page, featureId);
       const result = page.getByTestId('statusbar-result');
-      // 一覧の DOM が出てから名乗り（useDismissable）と大域の鍵盤の登録（useShortcuts）が走る。
-      // 所有者の印だけでも鍵盤のリスナーが替わる前の描画を拾いうる。開いた直後に止めるべき打鍵を
-      // 送らず、やり直す物の無い Ctrl+Y が「板が持っている」と断る文で登録の終わりを観測する。
-      // やり直せる記録が無いことを先に確かめ、観測中も実行できる編集は送らない。
+      // 一覧の DOM が出てから登録（useDismissable）とグローバルなキーボード登録（useShortcuts）が
+      // 走る。所有者の印だけでもキーボードのリスナーが切り替わる前の描画を拾いうる。開いた直後に
+      // 止めるべきキー入力を送らず、やり直すものが無い Ctrl+Y が「板が持っている」と断る文で登録の
+      // 完了を観測する。やり直せる記録が無いことを先に確かめ、観測中も実行できる編集は送らない。
       await expect(page.getByTestId('app-can-redo')).toHaveText('0');
       await expect(page.getByTestId('app-focus-owner')).toHaveText('popover');
       await expect.poll(async () => {
@@ -623,11 +624,11 @@ test.describe('増分 8A — 実データ（デーレ界）の密度で頂点を
     await expect(page.getByTestId('app-active-feature')).toHaveText(/\S/);
   }
 
-  // B86（2026-10-03 の観察「一覧が出たまま別の点を押すと、前の一覧の持ち主が選ばれる」）の確かめ。
-  // 実データの全体表示で、押すと一覧が出る点を 2 つ（A・B。B は A の一覧の矩形の外）探し、
-  // 「A を押して一覧が出たまま B を押す」と「素の状態から B を押す」が同じ結果になることを見る。
-  // 観察の正体は「B が A の一覧の矩形の上にあり、行を押していた」で、アプリの不具合では
-  // なかった（行を押せばその頂点を選ぶのが正しい）。一覧の外の押下はそのまま地図に届く。
+  // B86（2026-10-03 の観察「一覧が出たまま別の点を押すと、前の一覧の持ち主が選ばれる」）の確認。実
+  // データの全体表示で、押すと一覧が出る点を 2 つ（A・B。B は A の一覧の矩形の外）探し、「A を
+  // 押して一覧が出たまま B を押す」と「一覧が出ていない状態から B を押す」が同じ結果になることを
+  // 確認する。この観察の原因は「B が A の一覧の矩形の上にあり、行を押していた」で、アプリの
+  // 不具合ではなかった（行を押せばその頂点を選ぶのが正しい）。一覧の外の押下はそのまま地図に届く。
   test('B86: 一覧が出たまま一覧の外の点を押すと、素の状態から押したのと同じ結果になる', async () => {
     test.setTimeout(240_000);
     await withRealData(async (page) => {
@@ -739,9 +740,9 @@ test.describe('増分 8A — 実データ（デーレ界）の密度で頂点を
     });
   });
 
-  // 統合 8A〜8D の継ぎ目の検証 2-1（8A × 測る）。直す前は、中ボタンで地図を動かしていくと
-  // 7 回目で次の一手が「地図か地物一覧から選ぶ」（選ぶの既定の文）に化け、寄ると上限の知らせ
-  // ［拡大］に置き換わった。測っている間は上限の知らせを出さず、測るの帯は書いた人の印つきで書く。
+  // 統合 8A〜8D の継ぎ目の検証 2-1（8A × 測る）。直す前は、中ボタンで地図を動かしていくと 7 回目で
+  // 次の一手が「地図か地物一覧から選ぶ」（選ぶの既定の文）に変わり、拡大すると上限の通知［拡大］に
+  // 置き換わった。計測中は上限の通知を出さず、計測の帯は書いた人の印付きで書き込む。
   test('領域01 を選んだまま測ると、地図を動かしても寄っても、次の一手は測るの案内のまま', async () => {
     test.setTimeout(180_000);
     await withRealData(async (page) => {

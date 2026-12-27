@@ -143,9 +143,10 @@ export function attachTextHistory(doc: Document): () => void {
   };
   const onBeforeInput = (e: InputEvent): void => {
     if (e.inputType === 'historyUndo' || e.inputType === 'historyRedo') {
-      // Ctrl+Z・Ctrl+Y は `useShortcuts` が先に受ける。ここへ来るのは、戻す文字の無い欄の Ctrl+Z・Ctrl+Y と、
-      // Alt+Backspace などの別の打鍵である。知らせの送り先（`e.target`）は使わない。Chromium は、フォーカスの
-      // ある欄でなく、ブラウザが戻そうとしている文字のある欄（前に打った別の欄）へ送る（crbug.com/326117120）。
+      // Ctrl+Z・Ctrl+Y は `useShortcuts` が先に処理する。ここに到達するのは、元に戻す履歴がない入力欄での
+      // Ctrl+Z・Ctrl+Y と、Alt+Backspace などの別のキー入力である。イベントの送信先（`e.target`）は使わない。
+      // Chromium は、フォーカスのある入力欄ではなく、ブラウザが元に戻そうとしている文字を含む入力欄（直前に
+      // 編集した別の欄）へイベントを送るためである（crbug.com/326117120）。
       e.preventDefault();
       const field = textFieldOf(doc.activeElement);
       if (field !== null && !isComposingIn(field)) stepTextHistory(field, e.inputType === 'historyUndo' ? 'undo' : 'redo');

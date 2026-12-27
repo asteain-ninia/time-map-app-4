@@ -213,7 +213,8 @@ it.each(['last-as-aggregate', 'last-as-direct-domain', 'empty-record-in-gap'] as
       'aggregate', undefined, undefined, undefined, 'leaf', 'aggregate', 'aggregate', returns ? 'leaf' : 'aggregate',
     ]);
     expect(after.histories.find(h => h.featureId === fid('D'))?.series.entries.map(entry => entry.start.year)).toEqual(
-      // 下位領域や上位領域が居なくなっても記録は切らず、歴史の錨も増えない（その年に存在しないことは上で見た）。
+      // 下位領域や上位領域が存在しなくなっても記録は切らず、歴史の錨も増えない（その年に存在しないことは上で
+      // 確認済み）。
       [1000, ...(emptyRecord ? [2000] : []), 3000, 4000, ...(returns ? [5000] : [])],
     );
     if (returns) expect(dAt(after, 5000)?.parentId).toBe(fid('G'));

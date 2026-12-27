@@ -167,8 +167,8 @@ export function useKeyboardHolders(
     if (target !== undefined) endHereDrawingTarget.current = { tool: TOOL_ID.EditDrill, id: target };
     else if (endHereDrawingTarget.current?.tool === TOOL_ID.EditDrill) endHereDrawingTarget.current = null;
   }, []);
-  // B64: 道具が Ctrl+Z で戻す点を持っているか。知らないあいだは「持っている」側に倒す（大域を
-  // 止めるのが今までの形で、二重の取り消しを起こさない）。
+  // B64: 道具が Ctrl+Z で戻す点を持っているか。不明なあいだは「持っている」とみなす（グローバルな
+  // 処理を止めるのが従来の動作で、二重の取り消しを起こさない）。
   const [knifeHasUndoPoint, setKnifeHasUndoPoint] = useState(true);
   const [ringHasUndoPoint, setRingHasUndoPoint] = useState(true);
   const [drillHasUndoPoint, setDrillHasUndoPoint] = useState(true);
@@ -338,12 +338,12 @@ export function useKeyboardOwnership({
     // 増分 4: 「検索して移動」（Ctrl+P）が開いている間は、キー入力はその入力欄で処理する。
     // 開いたまま Ctrl+Z が背後に届くと、入力中に編集内容が取り消されてしまう（教訓 5.14）。
     jumpOpen;
-    // NOTE（司令塔の決定 (13)）: 板ごとの真偽値をここへ書き足すのはやめた。増分 7 で
-    // 足した板 5 枚（素性欄の削除・錨の削除・複数頂点の削除・輪郭の削除・まとめて種別）
-    // が **まるごと書き漏れて**いて、板の上で Delete を押すと板が 2 枚重なり、Ctrl+Z が
-    // 背後で走った。いまはどの板も `useModalRegistration` で自分から名乗り、
-    // `openToolModals` に載る。板を足す人が直すのは「その板へ `onModalChange` を配線する」
-    // 1 か所だけになる（`modal-registration.test.tsx` が名乗り漏れを総当たりで見る）。
+    // NOTE（司令塔の決定 (13)）: 板ごとの真偽値をここへ書き足すのはやめた。増分 7 で足した板 5 枚
+    // （素性欄の削除・錨の削除・複数頂点の削除・輪郭の削除・まとめて種別）が **まるごと書き漏れて**
+    // おり、板の上で Delete を押すと板が 2 枚重なり、Ctrl+Z が背後で実行された。いまはどの板も
+    // `useModalRegistration` で自ら登録し、`openToolModals` に反映される。板を足す人が直すのは
+    // 「その板へ `onModalChange` を接続する」1 か所だけになる（`modal-registration.test.tsx` が
+    // 登録漏れを総当たりで検査する）。
   const toolOwnsKeyboard =
     addDrawing ||
     knifeDrawing ||
@@ -369,9 +369,9 @@ export function useKeyboardOwnership({
     popoverOpen: openPopovers.size > 0,
     textFocused,
     toolDrawing: toolOwnsKeyboard,
-    // `none`（まだ誰も持っていない）は **地図が載る前**のためにある値である。
-    // 渡さないと `none` が永久に出ず、6 値のうち 1 つが死んだ語彙になる
-    // （増分 5 の手直し A4 / GPT の「`none` は mapReady を渡すか消す」）。
+    // `none`（まだどの要素も占有していない）は **地図が読み込まれる前**のためにある値である。
+    // 渡さないと `none` が永久に出ず、6 値のうち 1 つが使われない値になる（増分 5 の手直し A4 / GPT
+    // の「`none` は mapReady を渡すか消す」）。
     mapReady,
   });
   const shortcutsSuspended = suspendsShortcuts(focusOwner);

@@ -1,5 +1,5 @@
-// 変異検査（条件の反転・境の等号外し・算術の置き換え）で既存の検査が
-// 落ちなかった所を固定する。対象は metrics.ts と synthetic.ts。
+// 変異検査（条件の反転・境界の等号の削除・算術の置き換え）で既存の検査が失敗しなかった箇所を
+// テストで固定する。対象は metrics.ts と synthetic.ts。
 
 import { describe, expect, it } from 'vitest';
 

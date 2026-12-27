@@ -1,5 +1,5 @@
-// 確定を断った理由が型で分かっているのに、画面に「編集制約に違反しているため…」「時間整合性に問題が…」の一般の文だけを
-// 出さないこと（FR-115）。画面が結果の `message` をそのまま出す入口を、1 つずつ確かめる。
+// 確定を断った理由が型で分かっているのに、画面に「編集制約に違反しているため…」「時間整合性に問題が…」の一般の
+// 文だけを表示しないこと（FR-115）。画面が結果の `message` をそのまま表示する入口を、1 つずつ確かめる。
 import { act, cleanup, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';

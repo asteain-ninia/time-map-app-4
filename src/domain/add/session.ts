@@ -160,9 +160,9 @@ export interface PlacedVertex {
    */
   readonly sharedVertexId?: VertexId | null;
   /**
-   * この頂点が触れている（内側か境界の上にある）末端地物の全部。どれにも触れていなければ付けない。FR-29 の判定
-   * （{@link terminalAroundAll}）に使う。隣り合う国の境の上の頂点は、両方の国に触れている（B725）。1 つだけを覚えると、
-   * もう片方の国の中に面を描けなくなり、国を作成した順と頂点を置く順で結果が変わる。
+   * この頂点が接している（内側か境界上にある）末端地物のすべて。いずれにも接していなければ設定しない。FR-29 の判定
+   * （{@link terminalAroundAll}）に使う。隣り合う国の境界上の頂点は、両方の国に接している（B725）。1 つだけ
+   * 保持すると、もう片方の国の中に面を描けなくなり、国を作成した順と頂点を置く順で結果が変わる。
    */
   readonly touchingTerminalIds?: readonly FeatureId[];
   /**
@@ -183,8 +183,8 @@ export function placedVertex(
   touchingTerminalIds?: readonly FeatureId[] | null,
   sharedVertexCoordinate?: WorldCoordinate | null,
 ): PlacedVertex {
-  // 任意の項は **1 つずつ独立に**付ける。まとめて分岐させると、片方だけ渡した呼び出しが
-  // 来たときにもう片方が黙って落ちる（「吸着したのに共有にならない」形で現れる）。
+  // 任意の項目は **1 つずつ独立に**付ける。まとめて分岐させると、片方だけ渡されて呼び
+  // 出されたときにもう片方が通知なく欠落する（「吸着したのに共有にならない」形で現れる）。
   let out: PlacedVertex = { coordinate };
   if (sharedCandidateId != null) out = { ...out, sharedCandidateId };
   if (sharedVertexId != null) out = { ...out, sharedVertexId };

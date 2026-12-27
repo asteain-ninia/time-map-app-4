@@ -1,5 +1,5 @@
-// 地図を横へ何周送った所でも（中心の経度は畳まない。FR-07）、頂点の引きが同じ結果になること。
-// 隣の面へのめり込みの防止・隣の頂点への吸着・まとめて引いた頂点の引き戻しは、画面の経度（押した点）の周で働く。
+// 地図を横へ何周スクロールした位置でも（中心の経度は畳まない。FR-07）、頂点のドラッグが同じ結果になること。隣の
+// 面へのめり込みの防止・隣の頂点への吸着・まとめて引いた頂点の引き戻しは、画面の経度（押した点）の周で働く。
 import { describe, expect, it } from 'vitest';
 
 import { PROCESS_STATUS } from '../../domain/consistency';
@@ -27,7 +27,10 @@ function box(id: string, west: number, east: number) {
   return hist(id, [{ year: 0, features: [leafOf(id, vertices.map((v) => v.id))], vertices }]);
 }
 
-/** A の頂点 `grab` を、記録の経度から `shift` 度ずらした画面の上で `path` のとおりに引いて離す。経度は `shift` を引いて返す。 */
+/**
+ * A の頂点 `grab` を、記録の経度から `shift` 度ずらした画面上で `path` のとおりにドラッグして離す。経度は `shift` を
+ * 引いて返す。
+ */
 function drag(root: DomainProject, shift: number, grab: string, path: readonly XY[], companions: readonly string[] = [], snapPx = 0) {
   const ctx = { getRoot: () => root, getTime: () => Y(0) };
   const toScreen = ([lon, lat]: XY) => ({ x: (lon + shift) * ZOOM, y: -lat * ZOOM });

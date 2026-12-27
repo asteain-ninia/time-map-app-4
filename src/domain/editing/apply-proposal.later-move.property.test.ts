@@ -212,7 +212,7 @@ const worldArb: fc.Arbitrary<World> = fc
     const schedule = new Map<string, Move>();
     for (const m of moves) {
       // 動いた先が、ほかの頂点の元の座標や動いた先と重ならないように、経度の端数を頂点ごとに変える
-      // （偶然同じ座標に乗ると「同じ座標なのに別の id」として共有の検査が誤って鳴る）。
+      // （偶然同じ座標に重なると、「同じ座標なのに別の id」として共有の検査が誤って検出する）。
       const dx = m.dx + (MOVABLE.indexOf(m.id) + 1) / 16;
       const back = m.back === undefined ? undefined : years[m.yearIndex + m.back];
       if (!schedule.has(m.id)) {
@@ -231,7 +231,8 @@ const worldArb: fc.Arbitrary<World> = fc
     const aEnd = aEnds ? (aEndIndex < 3 ? years[aEndIndex]! : 2500) : null;
     const aSpecs = simple(aIds, (n) => [leafA(n, two)], aAnchors).filter((s) => aEnd === null || s.year < aEnd);
 
-    // L: 無作為に 1 つの錨で共有頂点を引かない（空白の期間を挟むことも）。その年に共有頂点が動くなら普通の錨。
+    // L: 無作為に 1 つの歴史の錨で共有頂点を参照しない（空白の期間を挟むこともある）。その年に共有頂点が
+    // 動くなら通常の歴史の錨とする。
     const lBareYear = lBare === undefined ? undefined : years[lBare.index]!;
     const lYears = [...new Set([...yearsFor(L_IDS, lAnchors), ...(lBareYear === undefined ? [] : [lBareYear])])].sort(
       (x, y) => x - y,
@@ -334,8 +335,9 @@ function assertAddedPointsOnEdges(
 }
 
 /**
- * 後の錨の記録された座標と期間はそのまま: 元の錨が引く座標の並びは、直した後の錨が引く座標の並びから
- * 「元に無い点（切り口として足された点）」を除いたものと同じで、足された点はその錨の辺の上にある。
+ * 後の錨の記録された座標と期間はそのまま: 元の錨が参照する座標の並びは、修正後の錨が参照する座標の
+ * 並びから「元に無い点（切り口として足された点）」を除いたものと同じで、足された点はその錨の辺の
+ * 上にある。
  */
 function assertLaterAnchorsKeepCoordinates(
   before: DomainProject,
@@ -365,7 +367,10 @@ function assertLaterAnchorsKeepCoordinates(
   }
 }
 
-/** `id` の、`t` に効いている錨を翌年で終わらせ、次の錨までを時間的飛び地にした世界（後の錨が無ければそのまま）。 */
+/**
+ * `id` の、`t` に有効な歴史の錨を翌年で終わらせ、次の歴史の錨までを時間的飛び地にした世界
+ * （より新しい年の歴史の錨がなければそのまま）。
+ */
 function withGapAfter(root: DomainProject, id: string, t: number): DomainProject {
   return {
     ...root,
@@ -380,9 +385,9 @@ function withGapAfter(root: DomainProject, id: string, t: number): DomainProject
 }
 
 /**
- * 共有は本当に動く年まで続く: 新しい持ち主（新しい片・結んだ国）が居る年（`until` の手前）に、隣の
- * 地物が新しい持ち主の頂点と同じ座標を引いていれば、同じ id で引いている。途中にその頂点を引かない錨
- * （参照の無い中間の錨・空白の期間）を挟んでも同じ（B144）。
+ * 共有は本当に動く年まで続く: 新しい持ち主（新しい片・結合した国）が存在する年（`until` の手前）に、
+ * 隣の地物が新しい持ち主の頂点と同じ座標を参照していれば、同じ id で参照している。途中にその頂点を
+ * 参照しない歴史の錨（参照の無い中間の錨・空白の期間）を挟んでも同じ（B144）。
  */
 function assertSharingKept(
   after: DomainProject,
@@ -418,17 +423,18 @@ function assertSharingKept(
 }
 
 /**
- * T 字が無い: 新しい持ち主（新しい片・結んだ国）の頂点が、隣の地物の辺のうち **両端が確定の年と同じ
- * 座標にある辺**の途中（両端を除く）に乗っていない（`until` の手前）。隣の辺の両端が分けた年と同じ座標に
- * 戻った錨にも切り口が入っていることを見る（審査の指摘 2。端が動いて戻ると、戻った錨に切り口が入らず
- * T 字が残っていた）。端が動いた辺は除く（片は終わりの無い錨で後の移動に付いていかないので、延長上を
- * 動いた辺に片の角が乗るのは入力の形どおり。その辺の途中に新しい持ち主の点が乗るのも、結ぶ前の主体・隣の
- * 辺が既にその点の上を通っていた入力の形どおり）。結んだ国はその年の主体の形を合わせた形なので、後の年に動いた角が
- * 隣の辺に乗る場合と、主体の辺どうしが既に交わっていた点（`drawnCrossingsAt`）に角ができる場合も除く。
+ * T 字がないことの確認: 新しい持ち主（分割した片・結合した地物）の頂点が、隣の地物の辺のうち **両端が確定の年と
+ * 同じ座標にある辺**の途中（両端を除く）に乗っていないこと（`until` の手前）。隣の辺の両端が分割した年と同じ座標に
+ * 戻った歴史の錨にも、切り口が入っていることを確認する（審査の指摘 2。端が動いて戻ると、戻った歴史の錨に切り口が
+ * 入らず T 字が残っていた）。端が動いた辺は除く（片は終わりのない歴史の錨でより新しい年の移動に追従しないので、
+ * 延長上を動いた辺に片の角が乗るのは入力の形状どおり。その辺の途中に新しい持ち主の点が乗るのも、結合前の主体や隣の
+ * 辺が既にその点の上を通っていた入力の形状どおり）。結合した地物はその年の主体の形を合わせた形なので、より新しい
+ * 年に動いた角が隣の辺に乗る場合と、主体の辺どうしが既に交わっていた点（`drawnCrossingsAt`）に角ができる場合も
+ * 除く。
  */
 /**
- * 頂点が確定の年の座標にあるか（元の頂点は元の座標。切り口の点は確定の年の座標のまま。付け替え先の
- * 新しい id は付け替え元の元の座標と比べる。後の年の動きに付いて行った先では確定の年の座標に無い）。
+ * 頂点が確定の年の座標にあるかどうか（元の頂点は元の座標。切り口の点は確定の年の座標のまま。付け替え
+ * 先の新しい id は付け替え元の元の座標と比べる。後の年の移動に追従した先では確定の年の座標に無い）。
  */
 function atBase(id: VertexId, at: WorldCoordinate, remap: ReadonlyMap<VertexId, VertexId>): boolean {
   const base = BASE[String(id)];
@@ -439,8 +445,8 @@ function atBase(id: VertexId, at: WorldCoordinate, remap: ReadonlyMap<VertexId, 
 }
 
 /**
- * 確定の前の記録で、主体（`targets`）の輪の辺どうしが `year` 年に交わっている点。生成した移動は大きく、主体の面が自分や
- * もう片方の主体と交わる年ができる。結果地物はその年の主体の形の和なので、その点に角を持つ。
+ * 確定前の記録で、主体（`targets`）の輪郭の辺どうしが `year` 年に交わっている点。生成した移動が大きいため、主体の面が
+ * 自分やもう片方の主体と交わる年ができる。結果地物はその年の主体の形の和なので、その点に角ができる。
  */
 function targetCrossingsAt(before: DomainProject, targets: ReadonlySet<FeatureId>, year: number): WorldCoordinate[] {
   const w = at(before, year);
@@ -510,8 +516,9 @@ function assertNoTJunctions(
 }
 
 /**
- * 新しくできた地物が引かない角は、どの年も元の頂点の id のまま（B368 の S6。1 つの角が年で呼び名を変えない。B278 の審査の
- * 指摘 1）: 新しくできた地物が引かず、ほかの古い id と畳まれない付け替えの新しい id は、どの錨にも出てこない。
+ * 新しくできた地物が参照しない角は、どの年も元の頂点の id のまま（B368 の S6。1 つの角が年によって ID を変えない。
+ * B278 の審査の指摘 1）。新しくできた地物が参照せず、ほかの古い id と統合されない付け替えの新しい id は、どの
+ * 歴史の錨にも現れない。
  */
 function assertOriginalIdsKept(
   after: DomainProject,
@@ -533,8 +540,8 @@ function assertOriginalIdsKept(
 }
 
 /**
- * 分ける前の年の共有は切れない（B368）: `year` 年に 2 つの地物が同じ頂点を引いていた点では、分けた後もその 2 つは同じ
- * 頂点を引く（前の年の錨で片方だけを付け替えると切れる）。
+ * 分割前の年の共有は切れない（B368）: `year` 年に 2 つの地物が同じ頂点を参照していた点では、分割後もその 2 つは同じ
+ * 頂点を参照する（より古い年の歴史の錨で片方だけを付け替えると切れる）。
  */
 function assertEarlierSharingKept(before: DomainProject, after: DomainProject, year: number): void {
   const citers = (root: DomainProject): Map<VertexId, Map<string, string>> => {
@@ -585,20 +592,21 @@ describe('後の錨で頂点が動く・名前だけ変わる・隣の面や集�
         const after = applySplitProposal(root, toEditProposal(proposal, timePointYear(t)), CAL);
         expect(divergenceCount(after)).toBe(0);
         const aId = asFeatureId('A');
-        // 付け替えと切り口は区切りを置かずに持ち込む（B278 とその審査）。継承先の後ろの錨（記録どおり分ける前の形）も、
-        // 座標が同じ頂点は新しい片と同じ id を引く。新しい片は元の地物の終わりを継がない（B77）ので、元の地物が
-        // 終わった後の年も、隣との共有を見る。
+        // 付け替えと切り口は区切りを置かずに持ち込む（B278 とその審査）。継承先の後ろの錨（記録どおり分ける前の形）
+        // も、座標が同じ頂点は新しい片と同じ id を参照する。新しい片は元の地物の終わりを継がない（B77）ので、元の
+        // 地物が終わった後の年も、隣接する地物との共有を確認する。
         assertLaterAnchorsKeepCoordinates(root, after, t);
         const pieces = proposal.newFeatures ?? [proposal.newFeature];
         const owners = new Set<FeatureId>(pieces.map((f) => f.id));
         const times = [t, ...years, ...years.map((y) => y + 10), 2600];
         assertSharingKept(after, owners, new Set(), times, null);
         assertOriginalIdsKept(after, toEditProposal(proposal, timePointYear(t)).snapshot.vertexRemap, pieces);
-        // L2 は同じ座標の別の頂点 a0・q を 1 つの輪で引くので、畳む付け替えを前の年へ入れられず、分けた年に錨が立つことがある。
+        // L2 は同じ座標の別の頂点 a0・q を 1 つの輪で参照するので、畳む付け替えをより古い年へ入れられず、分けた年に
+        // 歴史の錨が作成されることがある。
         assertNeighbourAnchorsKept(root, after, ['B', 'L', 'G', 'C']);
         assertEarlierSharingKept(root, after, 0);
-        // 継承先の後ろの錨は分ける前の形で新しい片と重なり、切り口がその辺の途中に乗る（画面では確定の前の重なりの
-        // 競合解決で削られる）ので、T 字は継承先を除いて見る。
+        // 継承先の後ろの錨は分ける前の形で新しい片と重なり、切り口がその辺の途中に乗る（画面では確定前の重なりの
+        // 競合解決で削られる）ので、T 字の判定は継承先を除いて行う。
         assertNoTJunctions(after, owners, new Set([aId]), times, null, toEditProposal(proposal, timePointYear(t)).snapshot.vertexRemap);
       }),
       { numRuns: 400 },
@@ -663,8 +671,9 @@ describe('後の錨で頂点が動く・名前だけ変わる・隣の面や集�
   });
 
   it('辺に足す: ばらつき無し、押した地物と隣は後ろのどの年でも同じく足した頂点を引く（辺の外へ置いても）', () => {
-    // A と B が共有する辺 s1–s2 の途中に頂点を足す。off が 0 ならクリックで辺の上、そうでなければドラッグで
-    // 辺の外へ置いた点（審査の指摘 1）。後ろの錨へは、辺の両端の座標が足した年と同じ錨にだけ入る。
+    // A と B が共有する辺 s1–s2 の途中に頂点を追加する。off が 0 ならクリックで辺の上、そうでなければ
+    // ドラッグで辺の外へ置いた点（審査の指摘 1）。より新しい年の歴史の錨へは、辺の両端の座標が追加した年と
+    // 同じ歴史の錨にだけ入る。
     fc.assert(
       fc.property(worldArb, fc.integer({ min: -3, max: 3 }), fc.integer({ min: 1, max: 9 }), ({ root, t, years }, off, y) => {
         expect(divergenceCount(root)).toBe(0);

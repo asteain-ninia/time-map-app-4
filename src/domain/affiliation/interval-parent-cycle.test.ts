@@ -19,9 +19,9 @@ const calendar = getCalendar('gregorian');
 const Y = timePointYear;
 
 /**
- * 編集の前: F は最上位（0 年から）、B は 0〜1000 年だけ自分の記録を持つ。
- * 編集の後: F の記録は 1500 年から B の下で、同じ錨に B の写し（F の下）が載っている。
- * 1500 年に B の自分の記録は無いが、記録をたどると B は F の下に居るので輪になる。
+ * 編集の前: F は最上位（0 年から）、B は 0〜1000 年だけ自分の記録を持つ。編集の後: F の記録は 1500
+ * 年から B の下で、同じ歴史の錨に B の写し（F の下）が載っている。1500 年に B の自分の
+ * 記録はないが、記録をたどると B は F の下にあるため循環する。
  */
 function histories(withOwnB: boolean): { before: FeatureHistory[]; after: FeatureHistory[] } {
   const fTop = leafTile('F', 0, 0, 10, 10);

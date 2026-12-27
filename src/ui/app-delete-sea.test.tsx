@@ -1,5 +1,6 @@
-// ［穴・飛び地］の削除で、世界を一周する海岸線の外側の海をクリックし、海を削除する（FR-24、技術方針 §6.27）。App の画面から、
-// 確認・重なりの解決・元に戻す・やり直す・保存して開き直すまで通し、削除した海だけが国の土地に加わることを見る。
+// ［穴・飛び地］の削除で、世界を一周する海岸線の外側の海をクリックし、海を削除する（FR-24、技術方針 §6.27）。App の
+// 画面から、確認・重なりの解決・元に戻す・やり直す・保存して開き直すまで通し、削除した海だけが国の土地に加わることを
+// 確認する。
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';

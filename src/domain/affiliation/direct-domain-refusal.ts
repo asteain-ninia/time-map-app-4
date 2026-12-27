@@ -26,23 +26,23 @@ export class AffiliationDirectDomainError extends Error {
   /** 作れなかった年（その形が始まる年）。 */
   readonly at: TimePoint;
   /**
-   * 作れなかった年が **確定の年** か（B198 の (2)）。確定の年は画面に出ている年なので、断りの文は年を言わず
-   * 「○年へ行って」とも言わない。確定の年は確定の口（`materializeDestinationDirectDomain`）だけが知っているので、
-   * 投げる所で比べて持たせる（文に変える守りは確定の年を受け取らない）。
+   * 作れなかった年が **確定の年** かどうか（B198 の (2)）。確定の年は画面に表示されている年なので、拒否の文言には
+   * 年を示さず「○年へ行って」とも書かない。確定の年は確定の入口（`materializeDestinationDirectDomain`）だけが
+   * 知っているため、例外を投げる箇所で比較して値を持たせる（文言に変換する処理は確定の年を受け取らない）。
    */
   readonly atCommitYear: boolean;
   /** 止まった段（開発者向け。文には出さない）。 */
   readonly stage: DirectDomainOverTimeFailure['stage'];
   /**
-   * その年に、面情報の頂点が別の面情報の辺の途中に乗っている所があれば、その 2 つの面情報のその年の表示名
-   * （B198。文はこの原因と直し方を言う）。
+   * その年に、面情報の頂点が別の面情報の辺の途中に乗っている箇所があれば、その 2 つの面情報のその年の
+   * 表示名（B198。メッセージはこの原因と直し方を示す）。
    */
   readonly midEdge: { readonly vertexOwnerName: string; readonly edgeOwnerName: string } | undefined;
   /** 確定しなかった操作の名前（コマンドの名前。断りの文に入れる。所属変更・結合・分割・穴あけ）。 */
   readonly operation: string;
   /**
-   * 分割・穴あけで新しくできた地物が、後の年にもこの地物の下位領域として残るために作り替えようとしたか。真なら、
-   * 断りの文は「別の上位領域を選ぶ」と言わない（分割・穴あけに上位領域を選ぶ手は無い）。
+   * 分割・穴あけで新しくできた地物が、後の年にもこの地物の下位領域として残るために作り替えようとしたかどうか。
+   * 真の場合、断りの文に「別の上位領域を選ぶ」と表示しない（分割・穴あけには上位領域を選ぶ操作がないため）。
    */
   readonly newFeatureStays: boolean;
 

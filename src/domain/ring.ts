@@ -60,8 +60,8 @@ export interface HoleRing extends RingContour {
 export type Ring = TerritoryRing | HoleRing;
 
 /**
- * 世界の全部を囲む外周か。海岸線が 1 本も無いので、頂点を持たない一周の輪で書く。最上位の領土で、極の側は北と書く
- * （どちらの側と書いても同じ土地なので、1 通りにする。`editing/whole-world-outline.ts`）。
+ * 世界全体を囲む外周かどうか。海岸線が 1 本もないため、頂点を持たない一周の輪で表す。最上位の領土であり、極の側は
+ * 北とする（どちらの側としても同じ土地なので 1 通りに統一している。`editing/whole-world-outline.ts`）。
  */
 export function isWholeWorldOutline(ring: Ring): boolean {
   return ring.kind === RING_KIND.Territory && ring.parentRingId === undefined &&

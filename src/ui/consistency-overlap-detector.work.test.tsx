@@ -67,7 +67,10 @@ function hotTile(): { feature: LeafFeature; vertices: Vertex[] } {
   return { feature: withLeafShape(feature, createShape([territory!, hole])), vertices: [...outer.vertices, ...inner.vertices] };
 }
 
-/** 形は同じで名前だけ違う記録（`moving` なら、年ごとに右上の角も違う）を、後の年に `later` 本持つ系列。穴が 1 つある。 */
+/**
+ * 形は同じで名前だけ違う記録（`moving` なら、年ごとに右上の角も違う）を、より新しい年に `later` 本持つ系列。穴が 1
+ * つある。
+ */
 function hotHistory(later: number, moving: boolean): FeatureHistory {
   const tile = hotTile();
   const entries = Array.from({ length: later + 1 }, (_, i) => {

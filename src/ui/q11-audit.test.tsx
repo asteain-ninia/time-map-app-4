@@ -517,8 +517,8 @@ describe('輪の編集を実際の整合維持の束ねで検証', () => {
     commit(snapshotForLeaf(outside.feature,outside.vertices),1300);
     const outsideId = face(1300).shape.rings.find(r => r.kind === RING_KIND.Territory && r.id !== asRingId('A-r') && r.id !== innerId)!.id;
     addAndRemoveMidpoint(outsideId,1350);
-    // FR-24: 穴を消すと中の飛び地も消え、外の飛び地は残る。commit が取り消し・やり直し・保存後の一致を確かめる。
-    // 続きの順の削除に影響しないよう、確かめた後に元へ戻す。
+    // FR-24: 穴を消すと中の飛び地も消え、外の飛び地は残る。commit で取り消し・やり直し・保存後の一致を確かめる。
+    // その後の削除に影響しないよう、確かめた後に元へ戻す。
     const kept = { root, history };
     const cascade = deleteHoleRing(face(1400),holeId,verticesAt(root,y(1400)));
     if (cascade.kind !== RING_DELETE_OUTCOME.FeatureSurvives) throw new Error(cascade.kind);

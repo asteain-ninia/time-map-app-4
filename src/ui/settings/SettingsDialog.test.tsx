@@ -315,8 +315,9 @@ describe('validation + rejection (FR-115, 教訓 5.12 / 5.26, 受け入れ基準
   });
 });
 
-// バグ狩り 2026-11-08-3 の 1-12: 欄を空にして［保存］すると、黙って前の値に戻る欄と、関係のない
-// 理由で断られる欄が混ざっていた。どの数の欄も、空なら閉じずに「その欄が空です」と言う。
+// バグ狩り 2026-11-08-3 の 1-12: 欄を空にして［保存］すると、何も表示せずに前の値に戻る欄と、
+// 関係のない理由で拒否される欄が混ざっていた。どの数値欄も、空なら閉じずに「その欄が空です」と
+// 表示する。
 describe('空の欄の［保存］（1-12）', () => {
   it('タイムライン最小年を空にすると、閉じずに空だと言う（黙って 0 のままにしない）', () => {
     const store = makeStore();
@@ -618,9 +619,9 @@ describe('useSettingsDialog confirm outcome (教訓 5.26 テスト可能な戻�
     expect(results[0]?.errors.some((e) => e.message === REJECTION.equatorNonPositive)).toBe(true);
   });
 
-  // K-6「読むだけ」の関門は**見た目ではなく確定処理**にある（教訓 5.13）。ここでは入力を
-  // disabled にしない自前の harness からわざと下書きを汚し、それでも 1 件も書かれない
-  // ことを確かめる。画面側の disabled は view-only-gate.test.tsx の表が受け持つ。
+  // K-6「読むだけ」の制限は**見た目ではなく確定処理**にある（教訓 5.13）。ここでは入力を disabled
+  // にしないテスト用ハーネスから意図的に下書きを変更し、それでも 1 件も保存されないことを確かめる。
+  // 画面側の disabled は view-only-gate.test.tsx の表で確認する。
   it('「読むだけ」では、下書きを汚してから確定してもプロジェクト設定を 1 件も書かない', () => {
     const store = makeStore();
     const before = store.getState().projectSettings.equatorLengthKm;
@@ -675,8 +676,8 @@ describe('useSettingsDialog confirm outcome (教訓 5.26 テスト可能な戻�
   });
 });
 
-// K-6「読むだけ」の画面側（教訓 5.13 / 所有者裁定）。プロジェクト設定タブの部品は 1 つ
-// 残らず無効、アプリ全体設定タブは触れるまま、そして「設定を読む」こと自体は止めない。
+// K-6「読むだけ」の画面側（教訓 5.13 / 所有者裁定）。プロジェクト設定タブの部品は 1 つ残らず無効、
+// アプリ全体設定タブは操作できるまま、そして「設定を読む」こと自体は止めない。
 describe('K-6「読むだけ」ではプロジェクト設定に触れない（教訓 5.13 / 5.36）', () => {
   /** プロジェクト設定タブの入力（＝保存ファイルに入る側）の全件。 */
   const PROJECT_INPUT_LABELS: readonly string[] = [
@@ -950,7 +951,7 @@ describe('保存とバックアップ（増分 8D）', () => {
     expect(screen.getByTestId('settings-backup-generation-count')).not.toHaveTextContent(
       BACKUP_SETTINGS_STRINGS.generationNone,
     );
-    // 下げても数は出せないが、消えることは先に言う。再手直し（司令塔の決定 2-3）: 数が
+    // 下げても数は出せないが、消えることは先に知らせる。再手直し（司令塔の決定 2-3）: 数が
     // 分からなくても **必ず確認を挟む**（ほかのファイルの世代は次に保存したときに消える）。
     fireEvent.change(screen.getByTestId('settings-backup-generations'), { target: { value: '3' } });
     expect(screen.getByTestId('settings-backup-shrink-generic')).toBeInTheDocument();
@@ -1234,8 +1235,9 @@ describe('読み込みの間の確定（B120）', () => {
   });
 });
 
-// B215: 設定を開いたまま読み込み・新規で世代の印が動いたら、プロジェクト設定の下書きを作り直す。
-// 板の部品ごとの検査は HelpToolsController.test.tsx（本物の店と結線）。ここは下書きの決まりを見る。
+// B215: 設定を開いたまま読み込み・新規作成で世代の印が変わったら、プロジェクト設定の下書きを作り
+// 直す。パネル部品ごとの検査は HelpToolsController.test.tsx（実際のストアに接続して確認）で行い、
+// ここでは下書きのルールを確認する。
 describe('B215: プロジェクトが替わったときの下書きの作り直し', () => {
   const portWith = (
     projectSettings: SettingsStorePort['projectSettings'],

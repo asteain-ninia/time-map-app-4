@@ -70,8 +70,8 @@ describe('集約地物の形の検査が和へ渡す面の数', () => {
   it.each([64, 200])('下位領域 %i 個の和は、下位領域の数の 2 乗の面を通さない', (count) => {
     const { features, vertices } = scattered(count);
     expect(checkAggregateShapes(buildForest(features), createVertexStore(vertices))).toEqual([]);
-    // 2 つずつ組にして和を作れば、段ごとに全部の面が 1 度ずつ通る（段は log2 の数）。
-    // 1 つずつ足すと count²/2 になる（64 個で約 2,000、200 個で約 20,000）。
+    // 2 つずつ組み合わせて和集合を作れば、段ごとにすべての面が 1 度ずつ処理される（段数は log2）。1
+    // つずつ結合すると count²/2 になる（64 個で約 2,000、200 個で約 20,000）。
     expect(work.unionPieces).toBeLessThanOrEqual(count * (Math.ceil(Math.log2(count)) + 1));
   });
 });

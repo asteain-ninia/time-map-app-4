@@ -65,8 +65,8 @@ function square(
 }
 
 /**
- * 大きい末端 L の中へ小さい末端 S を入れる所属変更を組み、FR-37 で分け残しを生ませる。
- * 外に普通の末端 O（あとで「親にできるか」を試す相手）を置く。
+ * 大きい末端 L の中へ小さい末端 S を入れる所属変更を行い、FR-37 で分け残しを発生させる。外に普通の
+ * 末端 O（あとで「親にできるか」を試す相手）を置く。
  */
 function bornDirectDomain(): {
   readonly features: readonly Feature[];
@@ -145,8 +145,8 @@ describe('分け残し（直轄領）はデータの印で見分ける（所有�
     const { features, ddId } = bornDirectDomain();
     const dd = features.find((f) => f.id === ddId) as LeafFeature;
     const ddVertexIds = new Set(dd.shape.rings.flatMap((r) => r.vertexIds));
-    // 分け残しの頂点は所属変更の案が新しく作ったもの。ここでは往復だけを見るので、
-    // 形の頂点を合成で用意する（座標は何でもよい）。
+    // 分け残しの頂点は所属変更の案が新しく作ったもの。ここでは往復だけを確認するので、形の頂点を
+    // 合成で用意する（座標は何でもよい）。
     const vertices = [...ddVertexIds].map((vid, i) =>
       createVertex(vid, createCoordinate(i, i)),
     );

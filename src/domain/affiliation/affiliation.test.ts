@@ -325,8 +325,8 @@ describe('受け入れ基準3: 循環参照防止・存在期間整合 (FR-48)',
   });
 
   it('飾りの開始年／終了年が重ならない候補でも、切り口に居れば受理する (B135 と同じ直し)', () => {
-    // 3000 年に分けた片 (3000 / 3000) を、3400 年に分けた片 (3400 / 3400) の下へ移す形。
-    // 渡す集合は対象時刻の切り口なので、両方ともその時刻に存在する。飾りの年は読まない。
+    // 3000 年に分けた片 (3000 / 3000) を、3400 年に分けた片 (3400 / 3400) の下へ移す場合。渡す
+    // 集合は対象時刻に存在する地物の集合なので、両方ともその時刻に存在する。飾りの年は読まない。
     const features = [leaf('a', 'a', 3000, 3000), agg('b', 'b', 3400, 3400)];
     const forest = buildForest(features);
     expect(isLegalNewParent(forest, fid('a'), fid('b')).ok).toBe(true);
@@ -337,8 +337,8 @@ describe('受け入れ基準3: 循環参照防止・存在期間整合 (FR-48)',
   });
 
   it('create→ExistingTop: 生成中間集約と既存最上位の飾りの年が重ならなくても受理する', () => {
-    // leaf(0-50) を、既存最上位 root(1000-2000) の下へ新規中間集約を挟んで接続する。
-    // root は切り口に居るのでその時刻に存在する。飾りの年の重なりでは断らない。
+    // leaf(0-50) を、既存の最上位 root(1000-2000) の下へ新規の中間集約を挟んで接続する。root は
+    // 対象時刻の集合に含まれているので、その時刻に存在する。飾りの年の重なりでは拒否しない。
     const features = [agg('root', 'root', 1000, 2000), leaf('leaf', 'leaf', 0, 50)];
     const decision = parentCreateWithTerminal(
       { name: '自治領' },
@@ -674,9 +674,9 @@ describe('受け入れ基準5: 移す地物・複数対象・単一アンドゥ�
   });
 
   it('B432: 行き先がその年に居なければ「すでに下位領域」とは言わない（実効の所属で判定する）', () => {
-    // A の記録は F を指すが、F はその年の断面に居ない。その年は最上位と読む（B191）ので、
-    // F の下へ移す頼みは「すでに F の下」ではない。行き先そのものが断面に居ないので、
-    // 提案は行き先が見つからないとして断り、空の名前を文に出さない。
+    // A の記録は F を指すが、F はその年の状態に存在しない。その年は最上位として読む（B191）ので、F
+    // の下へ移す要求は「すでに F の下」ではない。行き先そのものがその年の状態にないので、提案は行き
+    // 先が見つからないとして拒否し、空の名前をメッセージに出さない。
     const features = [leaf('A', 'A国', 0, 100, 'F')];
     expect(planMovedTargets(features, [fid('A')], parentExisting(fid('F')))).toEqual({
       movedIds: [fid('A')],
@@ -753,7 +753,7 @@ describe('受け入れ基準5: 移す地物・複数対象・単一アンドゥ�
 
   it('vertexStore 指定で確定後検証が形状=和・隙間なし検査まで実行する (基準 5 中核)', () => {
     // 矩形末端 c を集約 B の下へ移す。vertexStore を渡すと validateHierarchy が
-    // checkAggregateShapes (形状=和・隙間なし) を実行する。単一子なので隙間なし → 受理。
+    // checkAggregateShapes（形状=和・隙間なし）を実行する。単一の子なので隙間がなく、受理される。
     const A = squareLeaf('Ahost', 0, 0); // ダミー: 末端 c を一旦どこかに置く
     void A;
     const c = squareLeaf('c', 5, 5, 0, 100, 'A');
@@ -772,9 +772,9 @@ describe('受け入れ基準5: 移す地物・複数対象・単一アンドゥ�
   });
 
   it('vertexStore 指定で形状解決不能 (頂点欠落) を確定前に検出して拒否する', () => {
-    // c の頂点をストアに入れない → 形状解決失敗 → checkAggregateShapes が
-    // ShapeUnresolved を出す。vertexStore を渡さない旧挙動では位相のみ検査で通って
-    // しまうが、渡すと形状検査が走り 'hierarchy' で拒否されることを固定する。
+    // c の頂点をストアに入れない → 形状解決失敗 → checkAggregateShapes が ShapeUnresolved を
+    // 出す。vertexStore を渡さない旧挙動では位相のみの検査で通ってしまうが、渡すと形状検査が
+    // 実行され 'hierarchy' で拒否されることを固定する。
     const c = squareLeaf('c', 5, 5, 0, 100, 'A');
     const features = [agg('A'), agg('B'), c.feature];
     const emptyStore = createVertexStore([]); // c の頂点が無い。

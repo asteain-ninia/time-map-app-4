@@ -214,17 +214,18 @@ export function useShortcuts(options: UseShortcutsOptions): void {
               PRISTINE_EDITABLE_PASSTHROUGH.has(id) &&
               editablePassthroughBlocked?.has(id) !== true));
         if (!allowed) {
-          // つまみは打鍵を自分では受けないので、止めた理由を言う。
-          // 文字の欄は文字編集が受けているので黙る。ただし戻す文字の無い Ctrl+Z・Ctrl+Y は、板やダイアログが
-          // 止めている間ならその理由を言う。
+          // スライダーはキー操作を自分では処理しないので、無効にした理由を表示する。文字入力欄は文字編集が
+          // 処理しているので表示しない。ただし戻す文字の無い Ctrl+Z・Ctrl+Y は、パネルやダイアログが
+          // 無効にしている間ならその理由を表示する。
           if (id !== undefined && (isShortcutBlockingSlider(editableTarget) || (historyField !== null && suspended))) {
             explainRefusal(id);
           }
           return;
         }
         if (suspended && alwaysAllowed?.has(id) !== true) {
-          // 保存のように欄でも通す打鍵が、外側（板・ダイアログ・道具）で止まる形。
-          // つまみと、文字の欄の Ctrl+Z・Ctrl+Y では黙らず、外側の理由を言う。文字の欄のほかの打鍵では黙る。
+          // 保存のように入力欄でも許可するキー操作が、外側（板・ダイアログ・道具）の都合で止められる場合。
+          // スライダーと、文字入力欄の Ctrl+Z・Ctrl+Y では黙らずに外側の理由を表示する。文字入力欄のほかの
+          // キー操作では表示しない。
           if (id !== undefined && (isShortcutBlockingSlider(editableTarget) || historyField !== null)) explainRefusal(id);
           return;
         }
@@ -241,9 +242,9 @@ export function useShortcuts(options: UseShortcutsOptions): void {
       }
 
       if (suspended) {
-        // 止めている間は「通す集合」だけを見る。**それ以外は preventDefault もしない**
-        // ので、道具が自分で登録した Escape / Ctrl+Z のリスナーはこれまでどおり届く
-        // （ここで飲み込むと、道具の頂点取り消しが黙って死ぬ）。
+        // 抑止している間は許可された集合だけを参照する。**それ以外は preventDefault もしない**
+        // ので、道具が自分で登録した Escape / Ctrl+Z のリスナーはこれまでどおり呼ばれる（ここで
+        // イベントを消費すると、道具の頂点取り消しが動かなくなる）。
         const id = keymap.resolve(chord);
         if (id === undefined) return;
         if (alwaysAllowed?.has(id) === true) {

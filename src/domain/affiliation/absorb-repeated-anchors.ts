@@ -22,7 +22,10 @@ import { compare, isWithin } from '../time/normalized';
 import type { TimeInterval } from './series-intervals';
 import { getVertex, type VertexStore } from '../vertex';
 
-/** 値の中のオブジェクトの欄を名前の順に並べ直した写し（`JSON.stringify` の結果が欄の並びに依らなくなる）。 */
+/**
+ * 値の中のオブジェクトのプロパティを名前順に並べ直したコピーを返す（`JSON.stringify` の結果がプロパティの
+ * 並びに依存しなくなる）。
+ */
 function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical);
   if (value !== null && typeof value === 'object') {
@@ -105,9 +108,9 @@ function anchorsBefore(series: AnchorSeries | undefined, ownerId: FeatureId, cal
 }
 
 /**
- * `ownerId` の系列 `series` で、すぐ前の途切れない錨と同じ中身になった錨を落として前の錨に覆わせる（先頭の注記）。前の錨は
- * 落とした錨の終わりを引き継ぐので、地物の居る年は変わらない。`before` は編集の前のこの地物の系列（無ければ、全部を
- * この編集が作った錨と数える）。純粋。
+ * `ownerId` の系列 `series` で、直前の連続する歴史の錨と同じ内容になった錨を削除し、直前の錨に統合する（先頭の
+ * 注記）。直前の錨は削除した錨の終わりを引き継ぐため、地物が存在する年は変わらない。`before` は編集前のこの地物の系列
+ * （無ければ、すべてをこの編集が作成した錨とみなす）。純粋関数。
  */
 export function absorbRepeatedAnchors(
   series: AnchorSeries,

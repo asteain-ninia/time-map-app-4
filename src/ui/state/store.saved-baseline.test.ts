@@ -39,7 +39,7 @@ describe('未保存の印の基準は、保存ファイルに載る中身の全�
       projectSettings: st.projectSettings,
       appSettings: st.appSettings,
     };
-    // 書き終わる前に取り消して d0 へ戻る ―― 保存を始める前の基準と同じなので、ここでは印が消える。
+    // 書き終わる前に取り消して d0 へ戻る。保存を始める前の基準と同じになるため、ここでは印が消える。
     s.getState().applyUndoRedoResult({ tag: 'd0' }, undoResult);
     expect(s.getState().projectDirty).toBe(false);
     // 書き終わった。ディスクは d1、いまは d0。

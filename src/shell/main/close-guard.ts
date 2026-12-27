@@ -265,8 +265,8 @@ export function createCloseGuardHub(env: CloseGuardEnv): CloseGuardHub {
     };
 
     /**
-     * 確認のダイアログの答えを受ける（true は終了する、false はキャンセル）。出している間に ACK が届いた、再読み込みされた、
-     * 別の要求へ進んだ、のどれかなら、この答えは無視する。
+     * 確認ダイアログの結果を受け取る（true は終了する、false はキャンセル）。表示中に ACK が届いた、再読み
+     * 込みされた、別の要求へ進んだ、のいずれかに該当する場合は無視する。
      */
     const onUnresponsiveDecision = (dialogRequestId: string | null, quit: boolean): void => {
       if (phase !== 'unresponsive' || requestId !== dialogRequestId) {

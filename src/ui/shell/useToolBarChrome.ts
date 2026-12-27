@@ -16,7 +16,8 @@ const NO_UNSUBSCRIBE = (): void => {
 };
 
 /**
- * 帯の「代」を購読する。誰かが帯を持ち直すと中身が空になるので、代が変わったら入れ直す。入れる effect の依存に使う。
+ * オプションバーの世代を購読する。オプションバーが差し替えられると中身が空になるため、世代が変わったら再設定する。
+ * 再設定する effect の依存配列に使う。
  */
 export function useOptionBarEpoch(optionBar: OptionBarStore | undefined): number {
   return useSyncExternalStore(

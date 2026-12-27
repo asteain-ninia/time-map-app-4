@@ -112,8 +112,8 @@ const asWorld = (p: LonLat): WorldPos => ({ lon: p[0], lat: p[1] });
 const asLonLat = (p: WorldPos): LonLat => [p.lon, p.lat];
 
 /**
- * 壁を地図で押す所（準備で、始まりのファイルの壁の頂点から、間引いた西ベルリンの輪から最も離れた点を選ぶ。
- * 輪の近くを押すと、面の方が選ばれうる）。
+ * 壁を地図上で押す地点（準備で、始まりのファイルの壁の頂点のうち、間引いた西ベルリンの輪郭から最も離れた
+ * 点を選ぶ。輪郭の近くを押すと、面の方が選ばれる可能性がある）。
  */
 let wallPick: WorldPos | undefined;
 
@@ -231,7 +231,8 @@ recordScenario(SAMPLE_ID, {
     const status = page.getByTestId('statusbar-result');
     const mapBox = await page.getByTestId('map-input-layer').boundingBox();
     if (mapBox === null) throw new Error('地図が無い');
-    // 寄る縮尺は、定義の「最大ズーム倍率」（1000）より少し下に抑える（上限に当てると、状態行に「これ以上は拡大できません」と出る）。
+    // 拡大する縮尺は、定義の「最大ズーム倍率」（1000）より少し下に抑える（上限に達すると、状態行に「これ以上は
+    // 拡大できません」と出る）。
     const berlinZoom = Math.min(fitPxPerDeg(mapBox, VIEW.berlin), 850);
     const wholeZoom = fitPxPerDeg(mapBox, VIEW.whole);
     if (wallPick === undefined) throw new Error('壁を押す所を準備で決めていない');

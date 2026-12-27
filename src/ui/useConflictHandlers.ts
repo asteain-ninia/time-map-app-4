@@ -70,9 +70,9 @@ interface PausedConflict {
   /** 適用を押した時点で基準を捕捉し、その後の変化だけを古い扱いにする口。 */
   readonly captureCurrent: () => () => boolean;
   /**
-   * 確定の途中で止まっているのが、いま構えている道具か。道具なら、ダイアログが閉じたら構え直して止まった局面を捨てる。
-   * 右の欄の存続期間の編集・頂点の削除・ドラッグなら構え直さない ―― そのとき道具が持っている描きかけは
-   * この確定と関係が無く、構え直すと黙って消えるか、持ち替えていないのに「捨てますか」と聞くことになる。
+   * 確定の途中で止まっているのが、いま使っている道具か。道具なら、ダイアログが閉じたら構え直して、止まった状態を
+   * 捨てる。右の欄の存続期間の編集・頂点の削除・ドラッグなら構え直さない。そのとき道具が持っている描きかけはこの
+   * 確定と関係がなく、構え直すと確認なしに消えるか、切り替えていないのに「捨てますか」と確認が表示されることになる。
    */
   readonly pausedTool: boolean;
   /**
@@ -98,8 +98,8 @@ interface PausedConflict {
   /** 確定した命令がもう自動配色を含むか（右サイドバーの［保存］。記録するときに合わせ直さない）。 */
   readonly recolored?: boolean;
   /**
-   * 追加の保存の進み具合の間に頼まれて、行わなかった操作（B489）。ダイアログが閉じたら、適用でも
-   * キャンセルでも、結果の文の後ろへ続けて言う。
+   * 追加の保存処理の進行中に要求されたが、実行しなかった操作（B489）。ダイアログが閉じたら、
+   * 適用・キャンセルのどちらの場合も、結果の文の後ろに続けて表示する。
    */
   readonly unperformedRequest?: SaveNavigationKind;
   /**
@@ -159,8 +159,8 @@ interface PausedConflict {
 export type ConflictPending = PausedConflict & DraftFollowUp;
 
 /**
- * 適用を押した時点で基準を捕捉し、その後の変化だけを古い扱いにする口。
- * 重なりの解決の画面を開く入口の全部で使う（B468: この口が無いと、断られた選び方を覚える案内が出ない）。
+ * 適用を押した時点で基準を記録し、その後の変化だけを古いものとして扱うための関数。重なりの解決画面を
+ * 開くすべての入口で使う（B468: この関数がないと、拒否された選択を記憶する案内が出ない）。
  */
 export function captureCurrentFor(
   store: ReturnType<typeof createSessionStore<DomainRoot>>,
@@ -554,7 +554,8 @@ export function useConflictHandlers({
 
   const recordResolved = useCallback(
     (result: ProcessResult<DomainRoot>, answered: readonly Conflict[]) => {
-      // 削った結果が元の記録と同じなら、元に戻すの 1 回として積まない（B519）。どの操作の［適用］もここを通る。
+      // 削った結果が元の記録と同じなら、「元に戻す」の履歴 1 回分として積まない（B519）。どの操作の［適用］
+      // もここを通る。
       if (result.status === PROCESS_STATUS.Committed && sameRecords(store.getState().domain, result.state, false)) {
         closeWithoutRecording('unchanged');
         return;
@@ -651,9 +652,10 @@ export function useConflictHandlers({
 
   const onConflictCommitted = useCallback(
     (result: ProcessResult<DomainRoot>, answered: readonly Conflict[]) => {
-      // 入力している地物が居なくなるなら、どの操作でも記録する前に聞く（B655・B737）。答えるまで道具は止めたままにし、
-      // ［元の場所に戻る］なら確定を押す前へ戻す。先に戻すと、確定したときに、描いた点を捨てるかをもう 1 度聞く。
-      // 入力そのものを記録する操作と、破棄してよいと既に答えた操作では聞かない（`DraftSettledReason`）。
+      // 入力中の地物が存在しなくなる場合は、どの操作でも記録する前に確認する（B655・B737）。回答があるまでツールは
+      // 停止したままにし、［元の場所に戻る］が選ばれたら確定押下前の状態へ戻す。先にツールを戻すと、確定したときに
+      // 描いた点を破棄するかをもう一度確認することになる。入力そのものを記録する操作と、破棄してよいとすでに回答した
+      // 操作では確認しない（`DraftSettledReason`）。
       if (result.status === PROCESS_STATUS.Committed && conflictState?.draftSettled === undefined) {
         const before = store.getState().domain;
         const commit = (): boolean => {

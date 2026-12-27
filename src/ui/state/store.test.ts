@@ -29,8 +29,8 @@ import {
   LEDGER_MODE,
 } from '../discovery/index';
 import { EMPTY_HIT, IDLE_TRANSIENT, replaceVertices } from '../../domain/selection';
-// A5 の結合検査で「その mode だと地図の左クリックがどこへ行くか」まで見るため、
-// U40 の行き先の決定（同じ 1 本）を引く。行き先を自前で書き写すと二重の真実源になる。
+// A5 の結合テストで「その mode だと地図の左クリックがどこへ行くか」まで確認するため、U40 の振り分け
+// 処理（同じ 1 本）を呼び出す。行き先を自前で書き写すと情報源が二重になる。
 import { DISPATCH_TARGET, POINTER_BUTTON, decideDispatch } from '../map/dispatch';
 import {
   TIME_CHANGE_SOURCE,
@@ -530,9 +530,9 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     expect(changes).toContain('equatorLengthKm');
   });
 
-  // バグ狩り 2026-11-08-3 の 1-3: アプリ全体設定はプロジェクトのファイルに入らない（アプリ側の
-  // 設定ファイルへ `app-settings-sync` が書く）。だから変えてもプロジェクトは未保存にならない
-  // （以前は未保存の印が付いた）。書き手が見る `lastSettingsChange` は立てる。
+  // バグ狩り 2026-11-08-3 の 1-3: アプリ全体設定はプロジェクトのファイルに含まれない（アプリ側の
+  // 設定ファイルへ `app-settings-sync` が書き込む）。そのため変更してもプロジェクトは
+  // 未保存にならない（以前は未保存の印が付いた）。書き手が参照する `lastSettingsChange` は立てる。
   it('an app-setting change does NOT mark the project dirty (1-3)', () => {
     const store = makeStore();
     expect(store.getState().projectDirty).toBe(false);
@@ -751,8 +751,8 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
       expect(store.getState().projectDirty).toBe(true);
     });
 
-    // 1-3: アプリ全体設定はプロジェクトの中身ではないので、保存のあとに変えても、取り消しで保存した
-    // 中身へ戻れば未保存の印は消える（以前は消えなかった＝プロジェクトの一部として数えていた）。
+    // 1-3: アプリ全体設定はプロジェクトの中身ではないので、保存後に変更しても、取り消しで保存した
+    // 中身へ戻れば未保存の印は消える（以前はプロジェクトの一部として扱っていたため消えなかった）。
     it('an app-setting change after save does not keep the project dirty across an undo to saved (1-3)', () => {
       const store = dirtyStore();
       store.getState().markProjectSaved();
@@ -1151,9 +1151,10 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     expect(after.currentTime).toEqual(timePointYear(50));
   });
 
-  // 失敗した反映は、保存済みの基準（未保存の印を取り消しで計算し直すときの比べ相手）も変えない。
-  // 範囲を確かめるより先に基準を書き換えていたので、画面は元のままなのに、そのあとの取り消しでは
-  // 失敗した読み込みの中身と比べて「未保存か」を決めていた（ディスクの中身へ戻っても印が消えない）。
+  // 反映に失敗した場合は、保存済みの基準（未保存の印を取り消しで計算し直すときの比較対象）も
+  // 変更しない。以前は範囲を確認するより先に基準を書き換えていたため、画面は元のままなのに、その後の
+  // 取り消しでは失敗した読み込み内容と比較して「未保存か」を判定していた（ディスクの内容へ戻っても
+  // 印が消えない）。
   it('reflectLoadedProject that throws on an inverted range leaves the SAVED baseline untouched', () => {
     const store = createSessionStore<TestDomain>({
       initialDomain: { tag: 'd0' },
@@ -1572,8 +1573,8 @@ describe('mode/tool switch discards transient selection (教訓 5.2)', () => {
     store.getState().setActiveTool(asToolId('rect'));
     store.getState().setActiveFeature(f('A'));
     expect(store.getState().activeFeature).toBe(f('A'));
-    // 選択は残るが、`transient`（掴みかけ）は残さない ―― 残すと次の押下が
-    // 前の掴みの続きになる。捨てる契約そのものは変えていない。
+    // 選択は残るが、`transient`（掴みかけ）は残さない。残すと次の押下が前の操作の
+    // 続きになってしまうためであり、破棄する仕様自体は変えていない。
     store.getState().setActiveTool(asToolId('edit.knife'));
     expect(store.getState().activeFeature).toBe(f('A'));
     expect(store.getState().selection.transient).toBe(IDLE_TRANSIENT);
@@ -2265,8 +2266,8 @@ const A_FEATURE = f('A');
 const A_VERTEX = v('v1');
 
 /**
- * `SessionStoreActions` の **全キー**の表。ここに無いキーがストアにあれば
- * 「表に載っていないキーがある」で落ちる（＝操作を足したら必ずここへ来る）。
+ * `SessionStoreActions` の **全キー**の表。ここに無いキーがストアにあれば「表に載っていない
+ * キーがある」というエラーで失敗する（操作を追加したら必ずここに追記すること）。
  */
 const TOOL_MODE_OPERATIONS: Readonly<Record<string, OperationEntry>> = {
   // -- ドメインの橋渡し ------------------------------------------------------
@@ -2780,9 +2781,9 @@ describe('A5 scenario: 鍵と道具の組み合わせ（引数に意味がある
 
 describe('A5 結合: 面の道具 → 測量 ON → 測量 OFF で、地図クリックが選択に戻る', () => {
   it('測量を入り切りしたあと mode は編集で、地図クリックの行き先は選ぶになる', () => {
-    // 具体例（司令塔の指定そのもの）。ストアの値だけでなく **その値で地図の押下が
-    // どこへ行くか**まで見る ―― A5 の被害は「行き先が追加のままで受け手が居ない」
-    // という形で出るので、行き先の解決まで通さないと再発を捕まえられない。
+    // 具体例（司令塔の指定そのもの）。ストアの値だけでなく、**その値で地図の押下がどこへ行くか**
+    // まで確認する。A5 の被害は「行き先が追加のままで受け手が居ない」という形で出るため、行き先の
+    // 解決まで通さないと再発を検出できない。
     const store = makeStore(undefined, { mode: EDIT_MODE.Edit });
     store.getState().setActiveTool(TOOL_ID.AddArea);
     expect(store.getState().mode).toBe(EDIT_MODE.Add);
@@ -3076,7 +3077,8 @@ describe('年を直接書く経路も関門へ知らせる（書き込みの出�
     expect(store.getState().currentTime.year).toBe(1300);
     expect(sources).toEqual([TIME_CHANGE_SOURCE.RangeClamp, TIME_CHANGE_SOURCE.RangeClamp]);
 
-    // 読み込みは補正として届かない（世代の印で別に片付く。「表示年の範囲に合わせて」と言わない）。
+    // 読み込みは補正として届かない（世代の印で別に処理され、「表示年の範囲に合わせて」とは
+    // 表示しない）。
     store.getState().reflectLoadedProject(store.getState().domain, {
       projectSettings: { ...store.getState().projectSettings, timelineMaxYear: 1200 },
     });

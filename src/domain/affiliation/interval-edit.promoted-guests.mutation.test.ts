@@ -50,8 +50,8 @@ function featureAt(histories: readonly FeatureHistory[], id: string, year: numbe
 
 describe('editFeatureInterval — 終了の知らせの数え方', () => {
   it('集約地物の記録を丸ごと消すと、その直轄領の記録も解散の年より前は落ちる', () => {
-    // P の記録は 1000 年の集約地物と 2000 年の中身の無い錨。1000 年の錨を
-    // 消すと P の歴史ごと落ち、その直轄領 DD の記録も解散の年より前は一緒に落ちる。
+    // P の記録は 1000 年の集約地物と 2000 年の内容の無い歴史の錨。1000 年の歴史の錨を消すと P の
+    // 歴史ごと削除され、その直轄領 DD の記録も解散の年より前は一緒に削除される。
     const c = leafTile('C', 0, 0, 10, 10, 'P');
     const dd = directTile('DD', 20, 'P');
     const before: readonly FeatureHistory[] = [
@@ -139,8 +139,8 @@ describe('editFeatureInterval — 終了の知らせの数え方', () => {
   });
 
   it('上位領域が自分の下に居ることになる編集は断る', () => {
-    // F は 1500 年から B の下、2500 年から最上位。B は 2500 年から F の下。
-    // F の 2500 年の錨を消すと、1500 年の記録が 2500 年より後も効いて輪になる。
+    // F は 1500 年から B の下、2500 年から最上位。B は 2500 年から F の下。F の 2500 年の歴史の錨を
+    // 消すと、1500 年の記録が 2500 年より後も有効になって循環する。
     const fTop = leafTile('F', 0, 0, 10, 10);
     const fUnderB = leafTile('F', 0, 0, 10, 10, 'B');
     const bTop = leafTile('B', 20, 0, 10, 10);

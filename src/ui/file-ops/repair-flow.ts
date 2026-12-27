@@ -225,9 +225,9 @@ function orphanHistoryLabel(ownerId: FeatureId, namer: RepairNamer): string {
 }
 
 /**
- * 報告の名前の欄だけで呼ぶ（プロジェクトが手元に無いとき）。**対象ごとに** 名前があるかを
- * 見る ―― 名前を重複なしに数えてから引き算すると、同じ名前の地物 2 件が「州、名前のない
- * 地物 1 件」になっていた（GPT 指摘 7）。
+ * 報告の名前欄だけを使って呼ぶ（プロジェクトが手元にないとき）。**対象ごとに** 名前があるかを
+ * 確認する。名前を重複なしで数えてから引き算すると、同じ名前の地物2件が「州、名前のない地物 1 件」
+ * と表示されていた（GPT 指摘 7）。
  */
 function targetNamesFromReport(inc: Inconsistency): string {
   const count = Math.max(inc.featureIds.length, inc.featureNames.length);
@@ -250,9 +250,9 @@ function targetNamesFromReport(inc: Inconsistency): string {
 }
 
 /**
- * 不整合の **細かい理由**（`detail` は機械向けの符号）を画面の言葉にする（増分 8D / N-22）。
- * 知らない符号は **出さない**（`null`）―― 英語の符号をそのまま見せるより、種類の名前だけの
- * ほうが読める。
+ * 不整合の **詳細な理由**（`detail` は機械向けのコード）を画面表示用の文言に変換する（増分 8D /
+ * N-22）。未知のコードは **表示しない**（`null`）。英語のコードをそのまま見せるより、種類の
+ * 名前だけのほうが読みやすいため。
  */
 export function describeInconsistencyDetail(inc: Inconsistency): string | null {
   const detail = inc.detail;
@@ -636,7 +636,8 @@ export function applyChosenRepairs(
     readonly histories: DomainProject['histories'];
     readonly keys: ReadonlySet<string>;
   } = { histories: project.histories, keys: new Set() };
-  // 時点は今の錨からではなく、利用者が選んだ元の行から取る。無変更の修復では組み立てない。
+  // 時点は現在の歴史の錨からではなく、利用者が選んだ元の行から取得する。変更がない修復では
+  // 構築しない。
   let originalTimes: ReadonlyMap<Normalized, TimePoint> | undefined;
   const sampleTimes = (): ReadonlyMap<Normalized, TimePoint> =>
     originalTimes ??= new Map(rows.flatMap(({ inconsistency }) => {
@@ -659,9 +660,9 @@ export function applyChosenRepairs(
       timeRowRecheckDone = true;
       recheckIfChanged();
     }
-    // どの年にも存在しない記録の行（年を持たない）に入る直前にも1回: 時間の矛盾の修復などで存在するようになった
-    // 直轄領を除外しない（B610）。この組の直し方は「そのまま残す」と直轄領の除外だけで、ほかの記録を存在させる
-    // ことは無いので、行ごとには検査し直さない。
+    // どの年にも存在しない記録の行（年を持たない）を処理する直前にも1回再検査する。時間の矛盾の修復などで
+    // 存在するようになった直轄領を除外しないためである（B610）。この組の修復方法は「そのまま残す」と直轄領の
+    // 除外だけで、ほかの記録を存在させることはないため、行ごとには再検査しない。
     if (isNeverExisting(row.inconsistency) && !neverExistsRecheckDone) {
       neverExistsRecheckDone = true;
       recheckIfChanged();

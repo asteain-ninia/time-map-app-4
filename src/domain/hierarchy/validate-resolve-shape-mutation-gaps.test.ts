@@ -1,5 +1,5 @@
-// 変異検査（条件の反転・境の等号外し）で既存の検査が落ちなかった所を固定する。
-// 対象は validate.ts と resolve-shape.ts。画面の文言には触れない。
+// 変異検査（条件の反転・境界の等号削除）で既存の検査が失敗しなかった箇所を固定する。対象は
+// validate.ts と resolve-shape.ts。画面の文言には触れない。
 
 import { describe, expect, it } from 'vitest';
 
@@ -85,8 +85,8 @@ describe('validate-mutation-gaps: 居ない上位領域を指す記録の最上�
 
 describe('validate-mutation-gaps: 下位領域の和が弾かれる形', () => {
   it('頂点の無い穴を持つ下位領域が居れば、和は作れないと言う', () => {
-    // 穴の輪に頂点が 1 つも無い面は、集合演算が弾く。和の相手が 2 つ居ても、
-    // 先頭の下位領域だけを見て済ませない。
+    // 穴の輪郭に頂点が 1 つも無い面は、集合演算で弾かれる。和集合の対象が 2 つあっても、先頭の
+    // 下位領域だけを確認して済ませない。
     const a = leaf('a', box(0, 0), { parent: 'p' });
     const b = leaf('b', box(20, 0), { parent: 'p', hole: [] });
     const store: VertexStore = createVertexStore([...a.vertices, ...b.vertices]);

@@ -1,5 +1,5 @@
-// B490 第65: 表示設定だけが変わったとき、同じ地物配列から森を作り直さない。
-// 形・失敗・描く順はキャッシュ無しの解決を対照にする。
+// B490 第65: 表示設定だけが変わったとき、同じ地物配列から森を作り直さない。形・失敗・描く順は
+// キャッシュを使わない計算結果を比較対象にする。
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';

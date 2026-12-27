@@ -157,8 +157,8 @@ test.describe('fr96 — 右クリックメニューの本結線（動的項目 +
       const menu = page.getByTestId('context-menu');
       await expect(menu).toBeVisible();
 
-      // メニュー表示中の Ctrl+Z: グローバル EditUndo は suspend されて不発 —
-      // undo スタックは減らず、対象地物はドメインに残る。メニューも開いたまま。
+      // メニュー表示中の Ctrl+Z: グローバルの EditUndo は suspend されて動作しない。undo スタックは
+      // 減らず、対象地物はドメインに残り、メニューも開いたまま。
       await page.keyboard.press('Control+z');
       await page.waitForTimeout(400);
       await expect(page.getByTestId('app-can-undo')).toHaveText('1');

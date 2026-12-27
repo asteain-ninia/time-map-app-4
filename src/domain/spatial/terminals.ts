@@ -213,9 +213,9 @@ function referencedVertexSnapshot(feature: Feature, store: VertexStore): VertexS
   for (const ring of (feature as LeafFeature).shape.rings) {
     for (const vid of ring.vertexIds) {
       const vertex = getVertex(store, vid);
-      // 欠落している頂点はマップに入れずに不在として記録する。
-      // 後の有効性確認も同じストアを調べるため、参照先の頂点が新しく現れるという実際の入力
-      // 変化がない限り、解決不能な末端地物は解決不能のまま維持される。
+      // 欠落している頂点はマップに入れず、存在しないことを表す。後の有効性確認も同じストアを
+      // 調べるため、参照先の頂点が新しく追加されるという実際の入力変化がない限り、解決不能な
+      // 末端地物は解決不能のまま維持される。
       if (vertex !== undefined) byId.set(vid, vertex);
     }
   }

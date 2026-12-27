@@ -56,8 +56,8 @@ test.describe('B401・B405 — 欄に焦点がある間の道具の打鍵', () =
     const { app, page } = await launchApp();
     try {
       await drawingTwoVertices(page);
-      // 年の欄は打ちかけが無いと data-pristine で名乗り、通常は Ctrl+Z を
-      // 大域へ通す緩和の対象になる欄。ここで止まることが B405 の本題。
+      // 年の欄は未確定の入力が無いと data-pristine が付き、通常は Ctrl+Z をグローバルへ通す緩和の
+      // 対象になる。ここで止まることが B405 の本題。
       const filter = page.getByTestId('rail-year').locator('input');
       await filter.click();
       await expect(filter).toBeFocused();
@@ -86,8 +86,8 @@ test.describe('B401・B405 — 欄に焦点がある間の道具の打鍵', () =
   test('B405/B64: 戻す点が無い間は、欄の中の Ctrl+Z が大域へ譲る', async () => {
     const { app, page } = await launchApp();
     try {
-      // 追加の道具は点が無くても止める側（useKeyboardOwnership の注記）なので、
-      // 大域へ譲る形は分ける道具が対象だけを掴んでいる局面で見る。
+      // 追加ツールは点が無くても止める側（useKeyboardOwnership の注記）なので、グローバルへ譲る
+      // ケースは分割ツールが対象だけを選択している状態で確認する。
       await commitOneFace(page);
       await page.getByTestId('tool-edit.knife').click();
       await expect(page.getByTestId('knife-tool')).toHaveAttribute('data-flow', 'drawing-cut');

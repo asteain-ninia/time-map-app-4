@@ -24,9 +24,9 @@ type FrameInputDefaults =
   | 'gridEnabled';
 
 /**
- * 1 フレームの合成（`composeFrame`）へ渡す値。描画口は毎フレーム全部の欄を渡すので、検査も
- * 全部をそろえて渡す。省いた欄は、層は空・背景の位置はプリセット・ラベルとグリッドは既定・
- * グリッドは表示。
+ * 1 フレームの合成（`composeFrame`）へ渡す値。描画処理は毎フレームすべての項目を渡すので、
+ * 検査でもすべてをそろえて渡す。省略した項目は、層は空、背景の位置はプリセット、ラベルとグリッドは
+ * 既定値、グリッドは表示とする。
  */
 export function frameInputs(
   given: Omit<FrameInputs, FrameInputDefaults> & Partial<Pick<FrameInputs, FrameInputDefaults>>,

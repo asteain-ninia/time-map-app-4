@@ -94,8 +94,8 @@ export function describeDeletionImpact(
     for (const id of childRefsInAnchor(features, targetId)) promoted.add(id);
   }
 
-  // 記録が指しているだけでは下位領域にならない。対象とその地物が、所属の記録の区間の中で一緒に存在する年が 1 つも
-  // 無い候補は、件数にも名前にも出さない（B259）。
+  // 記録が参照しているだけでは下位領域にならない。対象とその地物が、所属の記録の区間の中で一緒に存在する年が 1
+  // つもない候補は、件数にも名前にも含めない（B259）。
   if (promoted.size > 0) {
     const index = existenceIndexOf(before, calendar);
     const present = existenceIntervals(index, targetId);

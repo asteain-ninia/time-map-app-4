@@ -343,9 +343,9 @@ export function nextAnchorIndex(starts: Float64Array, day: number): number {
 // --- 逃げ道 1（1 段拡大）と逃げ道 2（束の吹き出し） -------------------------
 
 /**
- * 1 段の拡大率。**「その範囲へ 1 段」**（§F.2 規則 6-1）は「押すたびに軸が狭まり、
- * やがて件数 1 の印にほどける」ことなので、1 回で列の幅まで飛ばさず一定の率で寄せる。
- * 4 倍だと 1 万年の軸は 7 回で 1 年強まで下りる。
+ * 1 段階あたりの拡大率。**「その範囲へ 1 段」**（§F.2 規則 6-1）は「押すたびに軸が狭まり、やがて
+ * 件数 1 の印に分かれる」ことなので、1 回で列の幅まで飛ばさず一定の倍率で拡大する。4 倍だと 1
+ * 万年の軸は 7 回で 1 年強まで狭まる。
  */
 export const LANE_ZOOM_FACTOR = 4;
 
@@ -363,8 +363,8 @@ export function zoomLaneStep(
   const columnSpan = span / view.pixelLength;
   const target = Math.max(span / LANE_ZOOM_FACTOR, columnSpan, MIN_VIEW_DAYS);
   if (target >= span) return view;
-  // 拡大の実体は `timebar.zoomView` 1 本に通す（教訓 5.29 単一の判定）。刻みは
-  // `ZOOM_STEP` の指数なので、目標の幅から刻み数を割り出して渡す。
+  // 拡大の処理は `timebar.zoomView` に一本化する（教訓 5.29 単一の判定）。刻みは `ZOOM_STEP` の
+  // 指数なので、目標の幅から刻み数を割り出して渡す。
   const notches = Math.log(target / span) / Math.log(ZOOM_STEP);
   return zoomView(view, notches, focusPx, calendar);
 }

@@ -521,8 +521,9 @@ export function ringSelfIntersects(ring: GeoRing, savedCoordinates: GeoRing = ri
 }
 
 /**
- * 輪の中で交わっている辺の組の数（{@link ringSelfIntersects} が真と読む組を全部数える。判定は同じ 1 本）。
- * 「この編集で交差が増えたか」を比べるのに使う（もとから交差している輪の編集を止めない）。
+ * 輪の中で交わっている辺の組の数（{@link ringSelfIntersects} が真と判定する組をすべて数える。同じ
+ * 判定処理を使う）。「この編集で交差が増えたか」を比べるのに使う（もとから交差している輪の編集を
+ * 止めない）。
  */
 export function ringSelfCrossingCount(ring: GeoRing, savedCoordinates: GeoRing = ring): number {
   let count = 0;

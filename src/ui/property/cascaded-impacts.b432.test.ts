@@ -20,8 +20,8 @@ function nameless(feature: Feature): Feature {
   return { ...feature, attributes: { ...feature.attributes, name: '' } };
 }
 
-// D は 1000 年から名前なしで居る。E は記録に居ない（どの年にも名前が無い形）。
-// F は 2000 年から名前つきで居る（1000 年には居ないが記録に名前がある形）。
+// D は 1000 年から名前なしで存在する。E は記録に存在しない（どの年にも名前が無いケース）。F は 2000
+// 年から名前つきで存在する（1000 年には存在しないが記録に名前があるケース）。
 const histories: FeatureHistory[] = [
   {
     featureId: fid('D'),

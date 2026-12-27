@@ -70,15 +70,18 @@ import { landOfFeature, sameFeatureLand, type FeatureLand } from './land';
 import { ownRingsAround, ownRingsOf, priorRingsOf, ringsAt, ringsInOrder, type RingsAt } from './ring-identity';
 
 /**
- * 作り替えが読むプロジェクトの部分（記録と、採番で避ける番号を持つもの）。存続期間の編集は記録だけを持つので、
- * プロジェクトの全体でなくこれを受け取る（返すのは渡したものと同じ型）。
+ * 作り替え処理が参照するプロジェクトの一部（記録と、採番で避ける番号を持つもの）。存続期間の編集は記録だけを
+ * 持つので、プロジェクトの全体ではなくこれを受け取る（返すのは渡したものと同じ型）。
  */
 export type HistoriesHolder = Pick<
   DomainProject,
   'histories' | 'snapMarks' | 'selectionRenames' | 'origins'
 >;
 
-/** プロジェクトのどこかにある地物・頂点・輪の id と、別のものに付けてはいけない id を全部（採番で避ける）。 */
+/**
+ * プロジェクト内に存在する地物・頂点・輪の id と、別の要素に割り当ててはいけない id をすべて集める（採番時の
+ * 重複を避けるため）。
+ */
 export function collectRawIds(project: HistoriesHolder): Set<string> {
   const ids = new Set<string>();
   for (const history of project.histories) {
@@ -100,8 +103,8 @@ export function collectRawIds(project: HistoriesHolder): Set<string> {
       }
     }
   }
-  // 吸着の書き置きが指す頂点も避ける（指す頂点が後で消えても書き置きは残る。同じ id を別の頂点に付けると、
-  // 書き置きがその頂点を指してしまう。B213）。
+  // 吸着マークが参照する頂点も避ける（参照先の頂点が後で削除されてもマークは残る。同じ id を別の頂点に
+  // 付けると、マークがその頂点を参照してしまう。B213）。
   for (const m of project.snapMarks ?? []) {
     ids.add(idToString(m.from));
     ids.add(idToString(m.to));
@@ -112,8 +115,8 @@ export function collectRawIds(project: HistoriesHolder): Set<string> {
     ids.add(idToString(m.from));
     ids.add(idToString(m.to));
   }
-  // できた地物の元の記録も、すべての年から削除した地物の番号を持ち続ける。同じ番号を別の地物に付けると、その地物が
-  // 元の地物として出る（B731）。
+  // 生成された地物の由来記録も、すべての年から削除した地物の番号を保持し続ける。同じ番号を別の地物に付けると、その
+  // 地物が元の地物として表示される（B731）。
   for (const o of project.origins ?? []) {
     ids.add(idToString(o.featureId));
     for (const s of o.sources) ids.add(idToString(s.id));
@@ -122,9 +125,9 @@ export function collectRawIds(project: HistoriesHolder): Set<string> {
 }
 
 /**
- * プロジェクトの id を避ける決定的な採番（時刻は 0 で固定）。返す関数は呼ぶたびに `reserved` へ
- * 足すので、続けて呼んでも同じ id を 2 度出さない。`alsoAvoid` は、`project` にはもう無いが避ける id
- * （{@link MaterializeOverTimeOptions.avoidIds}）。
+ * プロジェクト内の既存 id との重複を避ける決定的な採番関数（時刻は 0 で固定）。返す関数は呼び
+ * 出すたびに `reserved` へ追加するため、続けて呼んでも同じ id を 2 度出さない。`alsoAvoid` は、
+ * `project` にはもう無いが避けるべき id（{@link MaterializeOverTimeOptions.avoidIds}）。
  */
 export function deterministicMint(
   project: HistoriesHolder,
@@ -152,10 +155,11 @@ export function lazyMint(project: HistoriesHolder, alsoAvoid?: ReadonlySet<strin
 }
 
 /**
- * その年の記録の断面の全部の地物と頂点（`hierarchy/existence.ts` の `recordedSliceAt`）。呼び手は全部、確定の途中の記録を読む書く側（直轄領の作り替え・後始末・延ばした期間の形）なので、存在の
- * 読み取りを通さない（読み取った答えを記録へ書き戻さない。B191 の D8）。確定の途中には、所属変更で末端地物の下へ
- * 移した直轄領のように、読み取りでは存在しない記録がある。読み取りを通すと、その直轄領を下位領域に数えずに、
- * 行き先の作り替えが空振りして確定が投げた（問 2 の段 Q2-1 の前後の比べ）。
+ * その年の記録に含まれるすべての地物と頂点（`hierarchy/existence.ts` の `recordedSliceAt`）。呼び出し元はすべて、
+ * 確定途中の記録を参照する書き込み側の処理（直轄領の作り替え・後始末・延ばした期間の形）なので、存在判定を通さない
+ * （判定結果を記録へ書き戻さない。B191 の D8）。確定の途中には、所属変更で末端地物の下へ移した直轄領のように、
+ * 存在判定では存在しないと見なされる記録がある。存在判定を通すと、その直轄領を下位領域に数えずに、移動先の作り替えが
+ * 動作せず確定処理が例外を投げた（問 2 の段 Q2-1 の前後比較）。
  */
 export function effectiveStateAt(
   project: Pick<DomainProject, 'histories'>,
@@ -167,9 +171,9 @@ export function effectiveStateAt(
 }
 
 /**
- * `history` の系列を、錨の効いている区間の途中に来る `times` で割る（割った後ろの片は前の片の写しで、
- * 前の片の終わりを引き継ぐ。{@link splitSeriesAtTimes}）。`shouldSplit` が偽を返す錨は割らない。帳簿の割り方で、
- * どの年の姿も変えない。
+ * `history` の系列を、歴史の錨が有効な区間の途中にある `times` で分ける（分けた後半は前半のコピーで、前半の
+ * 終わりを引き継ぐ。{@link splitSeriesAtTimes}）。`shouldSplit` が偽を返す錨は分けない。記録上の分け
+ * 方だけであり、どの年の地図の状態も変えない。
  */
 export function splitHistoryAt(
   history: FeatureHistory,
@@ -182,8 +186,9 @@ export function splitHistoryAt(
 }
 
 /**
- * `targetId` の子孫（どこかの錨で `targetId` を上位領域と書く地物と、そのまた下位領域、…）の id。
- * 年を問わず全部の錨から集める（候補の年を拾うため。その年に本当に子孫かは `directChildrenAt` が見る）。
+ * `targetId` の子孫（いずれかの歴史の錨で `targetId` を上位領域として持つ地物と、さらにその
+ * 下位領域など）の id。年を問わずすべての錨から集める（候補の年を拾うためであり、その年に実際に
+ * 子孫かどうかは `directChildrenAt` が判定する）。
  */
 export function descendantIdsEver(project: HistoriesHolder, targetId: FeatureId): ReadonlySet<FeatureId> {
   const out = new Set<FeatureId>();
@@ -242,7 +247,10 @@ interface ChildrenAt {
   readonly store: VertexStore;
   /** 階層の森が数える直接の子（親がその年に居るときだけ。直轄領を作るときに引く並び）。 */
   readonly childIds: readonly FeatureId[];
-  /** `targetId` を上位領域と書いている地物（親がその年に居なくても数える。親の錨を割る年の判定に使う）が居るか。 */
+  /**
+   * `targetId` を上位領域として指定している地物が存在するか（親がその年に存在しなくても数える。親の錨を分ける年の
+   * 判定に使う）。
+   */
   readonly hasDeclaredChild: boolean;
 }
 
@@ -298,8 +306,8 @@ function splitLeafWhereChildrenComeAndGo<P extends HistoriesHolder>(
   inScope: (entry: AnchorEntry) => boolean,
 ): P {
   const boundaries: TimePoint[] = [];
-  // 「`targetId` を上位領域と書いている地物」で見る。親の居ない年（親より前から居る子。修復の入力）でも子を数え、
-  // 親が現れる年を子の出入りと読み違えない（GPT の審査）。
+  // 「`targetId` を上位領域として指定している地物」で判定する。親が存在しない年（親より古い年から存在する子。
+  // 修復用の入力）でも子を数え、親が現れる年を子の増減と誤認しない（GPT の審査）。
   let hadChild = false;
   for (const t of candidates) {
     const hasChild = directChildrenAt(project, targetId, excludeId, t, calendar).hasDeclaredChild;
@@ -370,12 +378,12 @@ function staysDirectDomainOf(history: FeatureHistory, targetId: FeatureId): bool
 const NO_FEATURE_IDS: ReadonlySet<FeatureId> = new Set();
 
 /**
- * `targetId` の直轄領として使い回す系列。**条件を満たす候補のうち、記録の並びで最初のもの**（直轄領は作られるときに
- * 必ず自分の系列を持つ。所属変更・読み込みの修復・追加の後始末）。いま移す地物（`moving`）だった直轄領と、
- * 使い回せない系列（{@link staysDirectDomainOf}）は飛ばして次を見る（無ければ undefined。新しく作る）。
- * 追加の後始末（{@link MaterializeOverTimeOptions.reuseExistingDirectDomain}）、所属変更の確定（**編集の前の** 記録に
- * 当てて {@link MaterializeOverTimeOptions.reuseDirectDomainId} に渡す）、押す前の所属変更のダイアログの予告が、
- * この 1 本で選ぶ。
+ * `targetId` の直轄領として使い回す系列。**条件を満たす候補のうち、記録の並びで最初のもの**を返す（直轄領は作成時に
+ * 必ず自身の系列を持つ。所属変更・読み込みの修復・追加の後始末）。いま移動する地物（`moving`）だった直轄領と、使い
+ * 回せない系列（{@link staysDirectDomainOf}）は飛ばして次の候補を見る（無ければ undefined とし、新しく作る）。追加の
+ * 後始末（{@link MaterializeOverTimeOptions.reuseExistingDirectDomain}）、所属変更の確定（**編集の前の** 記録に
+ * 適用して {@link MaterializeOverTimeOptions.reuseDirectDomainId} に渡す）、所属変更ダイアログの実行前プレビューが、
+ * 共通してこの関数を使う。
  */
 export function directDomainToReuse(
   histories: readonly FeatureHistory[],
@@ -404,10 +412,10 @@ function directDomainRecordsOf(
 }
 
 /**
- * `atTime` から始まる区間の型: その区間の **直前に効いていた** 直轄領の記録（始まりが `atTime` 以前の、最後の
- * 記録）。保存した名前・色は後ろの記録へ引き継がれるので（`editing/carry-forward.ts`）、後からできる区間も同じ
- * 向きに読む。前に記録が無い区間（直轄領より前の年）だけ、直後の記録。系列の最初の記録を全部の区間の型にすると、
- * 直轄領を改名した後にできる区間が、改名の前の名前・色に戻った。
+ * `atTime` から始まる区間のテンプレート。その区間の **直前に有効だった** 直轄領の記録（開始が `atTime` 以前の
+ * 最後の記録）を使う。保存した名前・色はより新しい記録へ引き継がれるため（`editing/carry-forward.ts`）、
+ * 追加された区間も同じ規則で扱う。直前に記録が無い区間（直轄領より前の年）のみ直後の記録を使う。系列の最初の
+ * 記録を全区間のテンプレートにすると、直轄領を改名した後にできる区間が改名前の名前・色に戻っていた。
  */
 function recordInEffectAt(
   records: readonly ReusedRecord[],
@@ -431,8 +439,9 @@ export function directDomainTemplateAt(
 }
 
 /**
- * 使い回す直轄領 `history`（{@link directDomainToReuse}）の、`atTime` から始まる区間に入る記録（名前・色などの型）。
- * 作り替えが新しい区間に入れるものと同じ。所属変更の板が、空欄のときの名前として見せる。
+ * 使い回す直轄領 `history`（{@link directDomainToReuse}）の、`atTime` から始まる区間に入る記録（名前・色などの
+ * テンプレート）。作り替え時に新しい区間へ設定されるものと同じ。所属変更パネルが、入力欄が空欄のときの既定の
+ * 名前として表示する。
  */
 export function reusedDirectDomainRecordAt(
   history: FeatureHistory,
@@ -507,9 +516,10 @@ export interface MaterializeOverTimeOptions {
 }
 
 /**
- * 作り替えられなかった年と、その年の末端と、止まった段。`resolve` は末端と子を合わせた形が解けない、
- * `area-mismatch` は作り替えの前後で面積が合わない。ほかは `buildDirectDomainForLeaf` の段（`children` は
- * 子の形が解けない。ほかは末端の形か、末端から子を引く計算）。
+ * 作り替えられなかった年と、その年の末端地物と、処理が止まった段階。`resolve` は末端地物と下位領域を
+ * 合わせた形が算出できない場合、`area-mismatch` は作り替えの前後で面積が一致しない場合。それ以外は
+ * `buildDirectDomainForLeaf` の段階（`children` は下位領域の形が算出できない場合、ほかは末端地物の形か、
+ * 末端地物から下位領域を引く計算）。
  */
 export interface DirectDomainOverTimeFailure {
   /** 作り替えられなかった区間の始まり。 */
@@ -518,8 +528,9 @@ export interface DirectDomainOverTimeFailure {
   readonly leaf: LeafFeature;
   readonly stage: 'resolve' | 'world-circling' | 'original' | 'children' | 'diff' | 'add-up' | 'build' | 'long-edge' | 'area-mismatch';
   /**
-   * その年に、面情報の頂点が別の面情報の辺の途中に乗っている所（T 字。B198）があれば 1 つ。断りの文が原因と
-   * 直し方を言うのに使う。T 字が原因になりうる段で止まったときだけ探す（`stageMayComeFromMidEdge`）。
+   * その年に、面情報の頂点が別の面情報の辺の途中に乗っている箇所（T 字。B198）があれば 1 つ保持する。断りの
+   * 文面で原因と直し方を示すのに使う。T 字が原因になりうる段階で止まったときだけ探す
+   * （`stageMayComeFromMidEdge`）。
    */
   readonly contact?: MidEdgeContact;
 }
@@ -533,10 +544,10 @@ export type MaterializeOverTimeResult<P extends HistoriesHolder = DomainProject>
   | { readonly kind: 'failed'; readonly failure: DirectDomainOverTimeFailure };
 
 /**
- * `targetId` が「子を持つ末端」として載っている **全部の錨** で、末端を集約地物に作り替え、直轄領
- * （元の形 − 子の和）を下位領域として足す。直轄領は 1 つの id で、作り替えた区間ごとに錨を持つ自分の系列。
- * 子を持つ末端の錨が無ければ、または形が解けない・面積が保てない錨が 1 つでもあれば、入力を **そのまま**
- * 返す。純粋。
+ * `targetId` が「子を持つ末端地物」として記録されている **すべての歴史の錨** で、末端地物を集約地物に作り
+ * 替え、直轄領（元の形 − 子の和）を下位領域として追加する。直轄領は 1 つの id で、作り替えた区間ごとに錨を
+ * 持つ自身の系列となる。子を持つ末端地物の錨が無ければ、あるいは形が算出できない・面積を保てない錨が 1
+ * つでもあれば、入力を **そのまま**返す。純粋関数。
  */
 export function materializeDirectDomainOverTime<P extends HistoriesHolder>(
   input: P,
@@ -565,8 +576,8 @@ interface BuiltInterval {
 }
 
 /**
- * {@link materializeDirectDomainOverTime} と同じ 1 本で、作り替えられなかったときに **どの年のどの段で**
- * 止まったかを返す（所属変更の確定が、断る文に年と地物の名前を入れるのに使う）。
+ * {@link materializeDirectDomainOverTime} と同じ処理で、作り替えられなかったときに **どの年のどの段階で
+ * **止まったかを返す（所属変更の確定時に、拒否メッセージへ年と地物の名前を含めるために使う）。
  */
 export function tryMaterializeDirectDomainOverTime<P extends HistoriesHolder>(
   input: P,
@@ -588,17 +599,17 @@ export function tryMaterializeDirectDomainOverTime<P extends HistoriesHolder>(
         : undefined;
   // 使い回す直轄領がどの年に居ても（古い区間の続きとして）、子には数えない。作り直す。
   const reusedId = existing?.featureId;
-  // 使い回す直轄領の記録（**区間を抜く前** の系列）。新しい区間の名前・色などの型にする。呼び出し側が
-  // 編集の前の系列を渡していれば、そちらから引く（`historiesBefore`）。
+  // 使い回す直轄領の記録（**区間を抜く前** の系列）。新しい区間の名前・色などのテンプレートにする。
+  // 呼び出し側が編集の前の系列を渡していれば、そちらを参照する（`historiesBefore`）。
   const recordSource =
     (reusedId === undefined ? undefined : options.historiesBefore?.find((h) => h.featureId === reusedId)) ?? existing;
   const reusedRecords =
     reusedId === undefined ? [] : directDomainRecordsOf(recordSource, reusedId, targetId, calendar);
-  // 区間ごとの型。使い回すときは、その区間の直前に効いていた直轄領の記録（`recordInEffectAt`）。無ければ区間ごとの末端
-  // から作る。
+  // 区間ごとのテンプレート。使い回すときは、その区間の直前に有効だった直轄領の記録（`recordInEffectAt`）を使う。
+  // 無ければ区間ごとの末端地物から作成する。
   const templateAt = (atTime: TimePoint): LeafFeature | undefined => recordInEffectAt(reusedRecords, atTime, calendar);
-  // 使い回す直轄領が名前・色などを変えた記録の始まり。新しい区間をここでも割り、その年からの名前・色を残す（作り替えの
-  // 範囲の中で変えていた記録を、区間の始まりの記録で上書きして消さない。B219 の審査 3 回目の 3）。
+  // 使い回す直轄領が名前・色などを変更した記録の開始年。新しい区間をここでも分け、その年からの名前・色を残す（作り
+  // 替えの範囲内で変更していた記録を、区間の開始時点の記録で上書きして消さないため。B219 の審査 3 回目の 3）。
   const reusedChangeStarts = reusedRecords
     .filter(
       (r, i) =>
@@ -607,8 +618,9 @@ export function tryMaterializeDirectDomainOverTime<P extends HistoriesHolder>(
           .length > 0,
     )
     .map((r) => r.start);
-  // 付けた名前（`directDomainName`）を付ける区間か。`from` 以後に始まる区間で、ただし使い回す直轄領の、`from` より後に
-  // 改名した記録が効いている年の区間（作り替えで作り直す編集の前からの錨）は、その記録の名前を残す。
+  // 指定した名前（`directDomainName`）を付ける区間かどうかの判定。`from` 以後に始まる区間が対象だが、使い回す
+  // 直轄領において、`from` より新しい年に改名された記録が有効な区間（編集前から存在する、作り替え対象の錨）では、その
+  // 記録の名前を残す。
   const namedFrom = options.directDomainName;
   // 付けた名前が利用者の選んだ名前か（確定の年の既定の名前と比べる）。
   const namedAtFrom = namedFrom === undefined ? undefined : parentLookAt(input.histories, targetId, namedFrom.from, calendar);
@@ -637,11 +649,11 @@ export function tryMaterializeDirectDomainOverTime<P extends HistoriesHolder>(
   const project = splitLeafWhereChildrenComeAndGo(input, targetId, reusedId, candidates, calendar, inScope);
 
   const mint = deterministicMint(project, options.avoidIds);
-  // 1 つの末端につき直轄領の id は 1 つ（どの錨でも同じ id）。
-  // 型の id は、プロジェクトのどこにも無いときだけ使う。所属変更の提案は、全部の年の id を渡されなければ確定の年の
-  // 地物だけを避けて採番するので（`BuildProposalOptions.reservedIds`。画面は渡す）、ほかの年にだけ居る地物と同じ
-  // id になりうる（同じ持ち主の系列が 2 本になる。GPT の審査）。そのときは採番し直す。避ける id（`avoidIds`）に
-  // あるときも同じ。
+  // 1 つの末端地物につき直轄領の id は 1 つ（どの歴史の錨でも同じ id）。型の id は、プロジェクト内のどこにも
+  // 無いときだけ使う。所属変更の提案は、全部の年の id を渡されなければ確定の年の地物だけを避けて採番する
+  // （`BuildProposalOptions.reservedIds`。画面からは渡す）。そのため、ほかの年にだけ存在する地物と同じ id
+  // になりうる（同じ持ち主の系列が 2 本になる。GPT の審査）。そのときは採番し直す。避ける id（`avoidIds`）
+  // にあるときも同じ。
   const templateId = options.directDomainTemplate?.id;
   const templateIdFree =
     templateId !== undefined &&
@@ -662,15 +674,16 @@ export function tryMaterializeDirectDomainOverTime<P extends HistoriesHolder>(
     nextFeatureId: () => asFeatureId(mint('f')),
   };
 
-  // 直轄領の輪の id は、直轄領が自分の記録でほかの年に持つ輪のものを先に残し（近い年から。{@link ownRingsAround}）、
-  // どれも引き継がない輪だけ、元の面の輪のものを使う（B683）。頂点の削除は、直轄領の記録の間だけで、同じ id の輪に反映する
-  // （`editing/vertex-delete-carry.ts`）。元の面の id を先にすると、作り替えない年に前からある直轄領の記録と id が違うとき、
-  // 同じ土地の輪が続いているのに反映されない。新しく作る直轄領では、どの区間も元の面の id になる。
+  // 直轄領の輪の id は、直轄領自身の記録のうちほかの年にある輪のものを優先して残し（近い年から。
+  // {@link ownRingsAround}）、該当しない輪だけ元の面の輪の id を使う（B683）。頂点の削除は、直轄領の記録同士の
+  // 間だけで同じ id の輪に反映される（`editing/vertex-delete-carry.ts`）。元の面の id を優先すると、作り替えない年に
+  // 既に存在する直轄領の記録と id が異なる場合、同じ土地の輪が続いているのに削除が反映されない。新しく作る
+  // 直轄領では、どの区間も元の面の id になる。
   const ownRings: RingsAt[] = existing === undefined ? [] : [...ownRingsOf(existing.series.entries, existing.featureId)];
 
   const promotions: LeafPromotion[] = [];
   const intervals: DirectDomainInterval[] = [];
-  /** 作り替えた全部の区間（直轄領の要らない区間も含む）。使い回す直轄領の古い区間をここで抜く。 */
+  /** 作り替えたすべての区間（直轄領が不要な区間も含む）。使い回す直轄領の古い区間をここで取り除く。 */
   const replaced: TimeInterval[] = [];
   /** 作り替えた区間ごとの、作り替える前の `targetId` の土地。最後に、作り替えた後の土地と比べる。 */
   const landsBefore: LandBefore<P>[] = [];
@@ -688,9 +701,9 @@ export function tryMaterializeDirectDomainOverTime<P extends HistoriesHolder>(
       const first = directChildrenAt(project, targetId, reusedId, entry.start, calendar);
       if (first.childIds.length === 0) continue; // この錨では子を持たない。
 
-      // 直轄領の区間は、親のこの片の中で **子の形が変わる年** でさらに割る（吸着先と一緒に動いて広がった子と、
-      // 描いた年の形で作った直轄領が重ならないように。B154・B190）。
-      // 使い回す直轄領が名前・色などを変えた年でも割る（`reusedChangeStarts`）。
+      // 直轄領の区間は、親のこの片の中で **子の形が変わる年** ごとにさらに分ける（吸着先と一緒に動いて広がった
+      // 子と、描いた年の形で作った直轄領が重ならないようにするため。B154・B190）。使い回す直轄領の名前・
+      // 色などが変わった年でも分ける（`reusedChangeStarts`）。
       const subStarts: TimePoint[] = [entry.start];
       let previousKey = childShapeKey(targetId, first);
       for (const t of subCandidates) {
@@ -741,11 +754,12 @@ export function tryMaterializeDirectDomainOverTime<P extends HistoriesHolder>(
             if (!mintedIds.delete(v.id)) continue;
             mintedEarlier.push(v);
           }
-          // どの錨でも同じ id で作り直す。分け残しの印は生成元（buildDirectDomainForLeaf）に従う
-          // （所属変更と同じ印。裁定 2026-09-07）。使い回すときは名前・色などをその直轄領から取る。
-          // ダイアログで付けた名前は、利用者が名前を付けた印と一緒に書く（印の無い記録の名前は、最後に上位領域のその年の
-          // 名前に揃える。B303）。確定の年の既定の名前と同じ文字なら、どの区間にも印は立てない（右の欄で既定の名前に戻した
-          // ときと同じ。区間ごとの既定の名前と比べると、上位領域が後の年に改名済みのとき改名の年から先だけ印が立った）。
+          // どの錨でも同じ id で作り直す。分け残しの印は生成元（buildDirectDomainForLeaf）に従う（所属変更と同じ印。
+          // 裁定 2026-09-07）。使い回すときは名前・色などをその直轄領から引き継ぐ。ダイアログで付けた名前は、利用者が
+          // 名前を付けた印と一緒に記録する（印の無い記録の名前は、最後に上位領域のその年の名前に揃える。B303）。
+          // 確定の年の既定の名前と同じ文字列なら、どの区間にも印は付けない（右の欄で既定の名前に戻したときと同じ。
+          // 区間ごとの既定の名前と比べると、上位領域がより新しい年に改名済みの場合、改名の年から先だけ印が
+          // 付いてしまった）。
           const template = templateAt(atTime);
           const source = template ?? result.directDomain;
           const given = namedFrom !== undefined && takesGivenName(atTime);
@@ -788,8 +802,8 @@ export function tryMaterializeDirectDomainOverTime<P extends HistoriesHolder>(
   const promotionByKey = new Map<string, Feature>();
   for (const p of promotions) promotionByKey.set(`${p.historyIndex}:${p.entryIndex}`, p.promoted);
 
-  // 作り替えた錨: 末端を集約地物に差し替え、引かなくなった形の頂点を落とす（教訓 5.21。元の形は直轄領の
-  // 系列が持つ）。触らない錨は同じ参照のまま（FR-55）。
+  // 作り替えた錨: 末端を集約地物に差し替え、参照しなくなった形の頂点を削除する（教訓 5.21。元の形は
+  // 直轄領の系列が保持する）。変更しない錨は同じ参照のまま（FR-55）。
   const histories: FeatureHistory[] = project.histories.map((history, hi) => {
     if (!promotions.some((p) => p.historyIndex === hi)) return history;
     const entries = history.series.entries.map((entry, ei) => {
@@ -813,8 +827,8 @@ export function tryMaterializeDirectDomainOverTime<P extends HistoriesHolder>(
   if (intervals.length > 0 || existingIndex >= 0) {
     // 直轄領は自分の系列（所属変更の作った地物と同じ）。作り替えた区間ごとに 1 本の錨。
     const sorted = [...intervals].sort((a, b) => compare(a.start, b.start, calendar));
-    // 使い回すときは、作り替えた **全部の** 区間（子が覆い尽くして直轄領の要らない区間も）を古い系列から先に
-    // 抜いてから足す（古い区間の続きが新しい区間の中に居残らない。GPT の審査）。
+    // 使い回すときは、作り替えた **すべての** 区間（子が覆い尽くして直轄領が不要な区間も含む）を古い系列から
+    // 先に取り除いてから追加する（古い区間の続きが新しい区間の中に残らないようにするため。GPT の審査）。
     const base: readonly AnchorEntry[] =
       existingIndex < 0 ? [] : cutSeries(histories[existingIndex]!.series, ddId, replaced, calendar).entries;
     const added: AnchorEntry[] = [];
@@ -848,11 +862,11 @@ export function tryMaterializeDirectDomainOverTime<P extends HistoriesHolder>(
   const crossed = shareDirectDomainCrossings({ ...project, histories: synced }, ddId, minted, calendar);
   const settled = shareCornersOnBorder(crossed, ddId, targetId, calendar);
 
-  // 作り替えた後の土地 = 直轄領 ∪ 子 = 元の形 ∪ 子の和。前と同じであることを確かめる（土地の守りはここだけ。
-  // 読み込みの検査は集約地物を前の末端の形と比べない）。比べるのは、下位領域の辺に交点を入れた後の、返す記録の
-  // 土地。入れる前は、目盛りへ丸めた交点と下位領域のまっすぐな辺が目盛りより細く重なり、和の輪郭が自分と交わって
-  // 集合演算に断られる形がある。交点は丸めてあるので、丸めでできる細片は違いと数えない（B641）。どちらの向きにも、
-  // はみ出しが細片だけのとき同じ土地とする。
+  // 作り替えた後の土地 = 直轄領 ∪ 子 = 元の形 ∪ 子の和。変更前と同じであることを確認する（土地が保たれているかの
+  // 検証はここだけで行う。読み込み時の検査では集約地物を変更前の末端の形と比べない）。比べるのは、下位領域の辺に
+  // 交点を入れた後の、返す記録の土地。交点を入れる前は、目盛りへ丸めた交点と下位領域のまっすぐな辺が目盛りより細い
+  // 幅で重なり、和の輪郭が自己交差して集合演算が失敗する形がある。交点は丸めてあるので、丸めで生じる細片は
+  // 差異とはみなさない（B641）。どちらの向きにも、はみ出しが細片だけの場合は同じ土地とみなす。
   for (const before of landsBefore) {
     const { features, store } = effectiveStateAt(settled, before.at, calendar);
     const after = landOfFeature(buildForest(features), store, targetId);

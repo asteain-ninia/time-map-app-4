@@ -1,5 +1,6 @@
-// B477: 一覧の行のメニュー（Shift+F10）から開いた確認の画面を閉じたら、焦点が一覧へ戻り、↑↓ で続けられる。
-// 地図の右クリックから開いたときは一覧へ戻さず、地図の単一キーが今までどおり効く。実際の App で見る。
+// B477: 一覧の行のメニュー（Shift+F10）から開いた確認の画面を閉じたら、フォーカスが一覧へ戻り、↑↓ で操作を
+// 続けられる。地図の右クリックから開いたときは一覧へ戻さず、地図の単一キーが今までどおり効く。実際の App で
+// 確認する。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
@@ -69,7 +70,7 @@ async function chooseFromLedger(app: AppBench, kind: MenuItemKind): Promise<void
   await choose(app, kind);
 }
 
-/** 地図の a の上で右クリックし、項目を選ぶ。地図を押すと焦点はどこにも無くなる（ブラウザの動き）。 */
+/** 地図の a の上で右クリックし、項目を選ぶ。地図を押すとフォーカスはどこにも無くなる（ブラウザの動き）。 */
 async function chooseFromMap(app: AppBench, kind: MenuItemKind): Promise<void> {
   act(() => { (document.activeElement as HTMLElement | null)?.blur(); });
   await app.rightClick('map-input-layer', 5, 5);

@@ -143,9 +143,9 @@ describe('B247: 所属先の最初の時点を探す判定', () => {
   });
 
   it('重なる記録の先のものが終わって親が入れ替わる形でも、次に来る記録の始まりを返す', () => {
-    // G の記録が 2 つ重なる: X の錨に載った G（0〜10 年、親は X）が先に効き、G 自身の
-    // 記録（0 年から、親は A）は 10 年に先のものが終わってから表に出る。10 年に始まる
-    // 記録は無いので、答えはその後に最初に来る記録の始まり（20 年の関係の無い地物）になる。
+    // G の記録が 2 つ重なる: X の歴史の錨に載った G（0〜10 年、親は X）が優先され、G 自身の記録（0
+    // 年から、親は A）は 10 年に先のものが終わってから有効になる。10 年に始まる記録はないため、
+    // 答えはその後に最初に来る記録の始まり（20 年の関係のない地物）になる。
     const unrelatedStart = timePointYear(20);
     const histories: FeatureHistory[] = [
       {
@@ -170,8 +170,8 @@ describe('B247: 所属先の最初の時点を探す判定', () => {
     const starts = recordStarts(histories, calendar);
     expect(firstTimeUnder(histories, fid('D'), fid('A'), timePointYear(0), null, calendar, starts, index))
       .toBe(unrelatedStart);
-    // 候補を渡さない形でも同じ。10 年から下に居るが、その区間に記録の始まりが無い間
-    // （15 年まで）で区切れば当たらない。
+    // 候補を渡さない場合でも同じ。10 年から下にあるが、その区間に記録の始まりがない期間（15
+    // 年まで）で区切れば当たらない。
     expect(firstTimeUnder(histories, fid('D'), fid('A'), timePointYear(0), null, calendar, undefined, index))
       .toBe(unrelatedStart);
     expect(firstTimeUnder(histories, fid('D'), fid('A'), timePointYear(0), timePointYear(15), calendar, undefined, index))
@@ -253,8 +253,8 @@ describe('B389: 選び直した最上位で引き継ぎを止める', () => {
 });
 
 describe('B389: 形だけ無い期間を越えるかどうかを選ぶ（復活裁定 1=(エ)）', () => {
-  // A（子 C を持つ集約地物）は記録が連続したまま、C が終わる 2100〜2300 年は
-  // 存在しないと読む。1500 年に A を U の下へ移す。
+  // A（子 C を持つ集約地物）は記録が連続したまま、C が終わる 2100〜2300 年は存在しないと判定する。
+  // 1500 年に A を U の下へ移す。
   const histories = (): readonly FeatureHistory[] => {
     const c = leafTile('C', 0, 0, 10, 10, 'A');
     return [
@@ -331,7 +331,8 @@ describe('変異検査で残った境目（parent-carry）', () => {
   });
 
   it('重なる記録が何枚も終わる順でも、親の移り変わりを取り違えない', () => {
-    // G の記録がほかの地物の錨に重なって載り、先に効く記録が終わるたびに次の記録の親が出る。
+    // G の記録がほかの地物の歴史の錨に重なって載り、優先される記録が終わるたびに次の記録の親が
+    // 有効になる。
     const overlapping = (
       spans: readonly { start: number; end: number; parent: string }[],
       unrelatedStarts: readonly number[],

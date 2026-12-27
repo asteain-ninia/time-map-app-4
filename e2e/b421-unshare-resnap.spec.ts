@@ -68,8 +68,8 @@ test('B421 unshare then short drag', async () => {
     await page.mouse.move(pos.x-8,pos.y-2,{steps:4});
     await page.mouse.up();
     const after = await committedVertices(page,'a');
-    // 短く引いても相手の頂点へ吸着し直さない（同じ頂点を引いていない）。引いた頂点は
-    // 新しい番号になるので、座標が点から離れたことで見る。
+    // 短くドラッグしても相手の頂点へ吸着し直さない（同じ頂点を動かしていない）。ドラッグした頂点は
+    // 新しい番号になるので、座標が点から離れたことで確認する。
     expect(after.has(old!)).toBe(false);
     const movedPos = movedCoord(detached, after);
     expect(movedPos).toBeDefined();
@@ -167,8 +167,8 @@ test('B421 unshare then drag the original partner side', async () => {
     await page.mouse.move(pos.x + 8, pos.y - 2, { steps: 4 });
     await page.mouse.up();
     const afterB = await committedVertices(page, 'b');
-    // 解除した側の頂点へ吸着し直さない（同じ頂点を引いていない）。引いた頂点は
-    // 新しい番号になるので、座標が点から離れたことで見る。
+    // 解除した側の頂点へ吸着し直さない（同じ頂点を動かしていない）。ドラッグした頂点は新しい
+    // 番号になるので、座標が点から離れたことで確認する。
     expect(afterB.has(own!)).toBe(false);
     const movedPosB = movedCoord(beforeB, afterB);
     expect(movedPosB).toBeDefined();

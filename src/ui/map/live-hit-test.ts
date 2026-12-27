@@ -476,19 +476,18 @@ function areaContainsPoint(
   });
 }
 
-// 経度範囲のキャッシュ（bughunt3 #medium、当たり判定ごとの面情報の再計算）。
-// `drawnAreaAtPoint` は本体判定に到達した pointerdown や pointermove のたびに、
-// すべての面情報に対して `multiPolygonLonSpan(area.shape)` を呼ぶ。
-// この計算は全頂点に対する 3 重ループ（ポリゴン、リング、座標）になる。
-// 一方、`shape` 配列は表示解決の世代間では不変であり、`display-resolution-cache` のキャッシュ
-// （`(root, time, displayControl)` の同一性をキーとする）を通じてフレーム間で共有される。
-// そのため一連のポインタイベントでは同じ配列参照が繰り返し渡される。
-// 経度範囲はこの配列に対する純粋関数であるため、配列参照をキーとしてキャッシュする。
-// 安定した解決結果に対する連続したイベントは O(1) でキャッシュに当たり、新しい解決結果では新しい
-// `shape` 配列が渡されて 1 回だけ再計算される。WeakMap を使うことで、次の世代で不要になった `shape`
-// とキャッシュ値を一緒にガベージコレクションでき、メモリが無制限に増えない。
-// これは `canvas2d-renderer.ts` の `lonSpanCache` と同じ構成である。
-// `undefined`（空の形状）も有効なキャッシュ値であり、`.has` で区別する。
+// 経度範囲のキャッシュ（bughunt3 #medium、当たり判定ごとの面情報の再計算）。`drawnAreaAtPoint` は
+// 本体判定に到達した pointerdown や pointermove のたびに、すべての面情報に対して
+// `multiPolygonLonSpan(area.shape)` を呼ぶ。この計算は全頂点に対する 3 重ループ（ポリゴン、リング、
+// 座標）になる。一方、`shape` 配列は表示解決の世代間では不変であり、`display-resolution-cache` の
+// キャッシュ（`(root, time, displayControl)` の同一性をキーとする）を通じてフレーム間で共有される。
+// そのため一連のポインタイベントでは同じ配列参照が繰り返し渡される。経度範囲はこの配列だけで
+// 決まるため、配列参照をキーとしてキャッシュする。解決結果が変わらない間の連続したイベントは O(1)
+// でキャッシュに当たり、新しい解決結果では新しい `shape` 配列が渡されて 1 回だけ再計算される。
+// WeakMap を使うことで、次の世代で不要になった `shape` とキャッシュ値を一緒に
+// ガベージコレクションでき、メモリが無制限に増えない。これは `canvas2d-renderer.ts` の
+// `lonSpanCache` と同じ構成である。`undefined`（空の形状）も有効なキャッシュ値であり、`.has` で
+// 区別する。
 const lonSpanCache = new WeakMap<
   ResolvedDisplayShape['shape'],
   { min: number; max: number } | undefined
@@ -993,9 +992,8 @@ export interface VerticesInRectangleInput {
   readonly displayControl?: DisplayControlInput | undefined;
   /**
    * そのフレームの描画に使った FR-113 の表示フィルタ。表示フィルタで隠された地物はハンドルが
-   * 描画されないため、矩形範囲選択でもその頂点を選ばない。
-   * これによりクリックの当たり判定と母集合をそろえる（単一の真実源、描画 ⊇ ヒット）。
-   * 省略時や無効時は動作を変えない。
+   * 描画されないため、矩形範囲選択でもその頂点を選ばない。これによりクリックの当たり判定と
+   * 対象をそろえる（情報源を 1 つに統一し、描画 ⊇ ヒットを保つ）。省略時や無効時は動作を変えない。
    */
   readonly filter?: FilterState | undefined;
   /**
@@ -1197,11 +1195,10 @@ export function liveHitTestAt(
   // 化しただけなので振る舞いは変わらない（`vertexOwners` を参照）。
   const resolution = resolveDisplayFor(root, time, control);
   const { features, areaFeaturesById, vertices } = resolution;
-  // この (resolution, filter) に対する FR-113 の表示母集合である。
-  // レンダラー（committed-features）の除外判定と同一の結果を使うことで「描画されている ==
-  // 掴める」を保ち、非表示の地物が選ばれないようにする（教訓 5.29、単一解決、部分結線禁止）。
-  // `null` はフィルター無効または未指定を表し、従来どおり描画される全候補を掴める（追加
-  // コストなし）。
+  // この (resolution, filter) に対する FR-113 の表示対象である。レンダラー（committed-features）の
+  // 除外判定と同一の結果を使うことで「描画されている == 掴める」を保ち、非表示の地物が
+  // 選ばれないようにする（教訓 5.29、単一解決、部分結線禁止）。`null` はフィルター無効または
+  // 未指定を表し、従来どおり描画される全候補を掴める（追加コストなし）。
   const filtered = resolveFilteredDisplay(resolution, input.filter ?? DEFAULT_FILTER_STATE);
   const visibleIds = filtered === null ? null : filtered.visibleIds;
   // 頂点の段の持ち主。共有頂点の最初の持ち主が隠れていても、見えている別の地物が使っていればその

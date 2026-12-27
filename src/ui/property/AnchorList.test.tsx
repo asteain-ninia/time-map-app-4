@@ -80,8 +80,8 @@ const startMonthToggle = () => screen.getByTestId('anchor-interval-start-a1-mont
 const startDayToggle = () => screen.getByTestId('anchor-interval-start-a1-day-toggle');
 
 /**
- * 選んだ錨 1 本ぶんの欄を、下書きを外に持つ形（右サイドバーと同じ）で出す。返すのは、いま［保存］を押したら
- * 当てる操作を読む口。欄そのものは何も確定しない（B29）。
+ * 選んだ歴史の錨 1 つ分の欄を、下書きを外に持つ形（右サイドバーと同じ）で表示する。返すのは、いま［保存］を
+ * 押したら適用する操作を取得する関数である。欄そのものは何も確定しない（B29）。
  */
 function renderEditor(selected: AnchorId): () => readonly IntervalBoundaryIntent[] {
   const entries = [entryA(1000, 1500), entryB()];
@@ -116,8 +116,8 @@ function renderEditor(selected: AnchorId): () => readonly IntervalBoundaryIntent
   return () => latest;
 }
 
-// F2 (FR-70): 継続中の錨に、ありもしない終わりの日付を見せない・作らない。［終了を指定］を押して年を打ったとき
-// だけ終わりが付く。
+// F2 (FR-70): 継続中の錨に、存在しない終了日を表示・作成しない。［終了を指定］を押して年を入力したときだけ
+// 終了日が付く。
 describe('存続期間の欄 — 継続中の錨に終わりの日付を作らない (F2)', () => {
   const endYearB = () => screen.getByTestId('anchor-interval-end-a2-year') as HTMLInputElement;
   const endClearB = () => screen.getByTestId('anchor-interval-end-a2-clear');
@@ -143,8 +143,9 @@ describe('存続期間の欄 — 継続中の錨に終わりの日付を作ら�
     ]);
   });
 
-  // バグ狩り 2026-11-08-5 の 1-2: もう継続中の錨で［継続中にする］が押せ、何も変わらないのに
-  // 「存続期間の変更を行いました」と言い、未保存の印と取り消しの 1 手が増えた。
+  // バグ狩り 2026-11-08-5 の 1-2: すでに継続中の錨で［継続中にする］が押せてしまい、何も
+  // 変わらないのに「存続期間の変更を行いました」と表示し、未保存の印と取り消しの 1 操作が
+  // 増えていた。
   it('もう継続中の錨では「継続中にする」を押せない（1-2）', () => {
     const intents = renderEditor(asAnchorId('a2'));
     expect(endClearB()).toBeDisabled();
@@ -259,8 +260,8 @@ describe('錨の行には「その年に何が変わったか」が出る（現�
     expect(screen.getByTestId('anchor-diff-n1')).toHaveTextContent(
       '記録の開始: アアウェン州',
     );
-    // ここが「0年 → 継続中」しか言わない行だったので、錨が並んでも何が起きたのか
-    // 読み取れなかった。
+    // ここが「0年 → 継続中」しか表示しない行だったので、錨が並んでも何が起きたのか読み
+    // 取れなかった。
     expect(screen.getByTestId('anchor-diff-n2')).toHaveTextContent(
       '名前の変更: アアウェン州 → 北アアウェン州',
     );
@@ -321,9 +322,9 @@ describe('錨が極端に多い地物でも画面が持つ（実装計画 増分
   });
 });
 
-// 増分 2 の手直し C2 — 仮想スクロールの窓が **スクロール位置に追随している**ことを
-// 直接押さえる（反証 F12）。旧版の検査は「DOM の行数が 25 以下」しか見ていなかったので、
-// 「常に先頭 16 行を出す」実装に差し替えても緑のままだった。
+// 増分 2 の手直し C2 — 仮想スクロールの表示範囲が **スクロール位置に追随している**ことを
+// 直接検証する（反証 F12）。旧版の検査は「DOM の行数が 25 以下」しか見ていなかったので、「常に先頭
+// 16 行を出す」実装に差し替えてもテストが通ったままだった。
 describe('visibleRange — スクロール位置に追随する（C2 / 反証 F12）', () => {
   it('スクロールしていなければ先頭から', () => {
     expect(visibleRange(5000, 0)).toEqual({ start: 0, end: ANCHOR_VISIBLE_ROWS + ANCHOR_OVERSCAN_ROWS * 2 });
@@ -405,7 +406,7 @@ describe('neighbourWindow — 現在時刻の前後を切り出す（C2）', () 
   });
 });
 
-// 増分 2 の手直し C1 — 選ばれている錨まで自動でスクロールし、鍵盤で窓の外へも行ける
+// 増分 2 の手直し C1 — 選ばれている錨まで自動でスクロールし、キーボードで表示範囲の外へも行ける
 // （バグ狩り #9 / GPT#10 / 反証 F8）。
 describe('錨表の操作性（C1）', () => {
   const BIG = 200;
@@ -460,8 +461,8 @@ describe('錨表の操作性（C1）', () => {
   });
 
   it('Home / End は「全件の端」へ跳ぶ（既定の窓の端で止まらない。増分 3）', () => {
-    // 既定の母数は現在時刻の前後 12 本＝88..112 に切られている。そのまま窓の端で
-    // 止まると「いちばん古い錨へ行った」という読みと食い違うので、全件の端へ行く。
+    // 既定の表示対象は現在時刻の前後 12 本（88..112）に切られている。そのまま表示範囲の端で止まると
+    // 「いちばん古い錨へ移動した」という解釈と食い違うので、全件の端へ移動する。
     const picked: AnchorEntry[] = [];
     renderBig(asAnchorId('k100'), (e) => picked.push(e));
     const list = screen.getByTestId('anchor-list');
@@ -479,9 +480,9 @@ describe('錨表の操作性（C1）', () => {
     // 広がる前は「近くだけ」なので［全部見る］が出ている。
     expect(screen.getByTestId('anchor-list-expand')).toBeInTheDocument();
     fireEvent.keyDown(list, { key: 'Home' });
-    // 広がったので［近くのみ表示］へ入れ替わる（＝母数が全件になった印。この部品は
-    // 選択を親から受け取る「制御される部品」なので、跳んだ先が DOM に載るかは
-    // 親が選択を書き換えたあとの話であり、ここでは母数が広がったことだけを見る）。
+    // 表示範囲が広がったので［近くのみ表示］に切り替わる（表示対象が全件になった印）。この
+    // コンポーネントは選択を親から受け取る制御コンポーネントなので、移動先が DOM に反映されるかは
+    // 親が選択を書き換えたあとの話であり、ここでは表示範囲が広がったことだけを確認する。
     expect(screen.getByTestId('anchor-list-collapse')).toBeInTheDocument();
     expect(screen.queryByTestId('anchor-list-expand')).toBeNull();
   });

@@ -1,5 +1,5 @@
 // B739: 先の削りで入れられなかった切り口が、後の削りで別番号になっていた。App の追加・頂点削除・
-// 重なりの板・共有頂点の移動・ZIP の読み戻し・Undo/Redo を通して確認する。
+// 重なりの画面・共有頂点の移動・ZIP の読み戻し・Undo/Redo を通して確認する。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';

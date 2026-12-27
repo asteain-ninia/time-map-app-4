@@ -58,7 +58,10 @@ const pieceHasOneCellWidth = ({ outer }: WorldArea[number]): boolean =>
 /** 幅が 1 目盛り以上ある片があるか。 */
 export const hasOneCellWidth = (area: WorldArea): boolean => area.some(pieceHasOneCellWidth);
 
-/** 平らな多角形の面を、計算の面に直す。同じ多角形には同じ面を返すので、面ごとの控えが次の計算でも使える。 */
+/**
+ * 平らな多角形の面を、計算用の面に変換する。同じ多角形には同じ面を返すため、面ごとのキャッシュが次の計算でも
+ * 使える。
+ */
 export function worldAreaOfPlanar(shape: GeoMultiPolygon): WorldArea {
   let area = planarAreas.get(shape);
   if (area === undefined) {
@@ -124,8 +127,8 @@ function computeCommonInOneWorld(a: WorldArea, b: WorldArea): GeoMultiPolygon | 
 }
 
 /**
- * 計算に使える 2 つの土地の、共通部分の広さ（地図の平面の上の度の 2 乗）。計算できなければ undefined。土地の計算の検算に
- * 使うので、丸めだけの細い片も数える。輪にはたどらないので、輪に書けない細い片が混ざっても測れる。
+ * 計算に使える 2 つの土地の、共通部分の面積（地図の平面上の度の 2 乗）。計算できなければ undefined。土地の計算の
+ * 検算に使うため、丸めだけの細い片も数える。輪としてたどらないため、輪に書けない細い片が混ざっても計算できる。
  */
 export function worldCommonDeg2(a: WorldArea, b: WorldArea): number | undefined {
   const common = commonInOneWorld(a, b);
@@ -133,8 +136,8 @@ export function worldCommonDeg2(a: WorldArea, b: WorldArea): number | undefined 
 }
 
 /**
- * 計算に使える土地の広さ（地図の平面の上の度の 2 乗）。重なった片と、1 周ずれて重なる所は、1 度だけ数える。計算に使えないか、
- * 計算できなければ undefined。
+ * 計算に使える土地の面積（地図の平面上の度の 2 乗）。重なった片と、1 周ずれて重なる箇所は 1 度だけ数える。計算に
+ * 使えないか、計算できなければ undefined。
  */
 export function worldLandDeg2(area: WorldArea): number | undefined {
   if (!isCalculable(area)) return undefined;

@@ -1,5 +1,6 @@
-// B897: 開いたファイルのベースマップの画像が壊れていて、同梱の地図に替わったとき、開いたときに 1 回だけ状態行で知らせる。
-// 本物の App → ファイル操作 → 地図の描画 → 状態行を通す。復号（createImageBitmap）は jsdom に無いので、偽物を置く。
+// B897: 開いたファイルのベースマップ画像が壊れていて同梱の地図に替わった場合、開いた際に 1 回だけ状態行で通知する。
+// 実際の App → ファイル操作 → 地図の描画 → 状態行を通す。復号（createImageBitmap）は jsdom に無いため、モックを
+// 使う。
 import { cleanup } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';

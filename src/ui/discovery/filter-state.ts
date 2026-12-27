@@ -69,8 +69,8 @@ export interface FilterState {
   /** その札を持つ地物を隠す。 */
   readonly hiddenKindLabels: ReadonlySet<string>;
   /**
-   * その札を持つ地物を薄くする。**不透明度は 0.25 固定**（設計書 §E.1 の V5(b)）で、
-   * 強調の減衰と同じ値を使う（`DIM_OPACITY_FACTOR`）。数値入力は出さない。
+   * そのラベルを持つ地物を薄くする。**不透明度は 0.25 固定**（設計書 §E.1 の V5(b)）で、強調の
+   * 減衰と同じ値を使う（`DIM_OPACITY_FACTOR`）。数値入力は出さない。
    */
   readonly dimmedKindLabels: ReadonlySet<string>;
   /** その札を持つ地物を目立たせる（ほかが淡くなる）。 */

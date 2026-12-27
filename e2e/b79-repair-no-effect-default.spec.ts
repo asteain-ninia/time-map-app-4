@@ -69,8 +69,8 @@ test.describe('B79 — 修復の板の既定に効かない方法を出さない
       const loading = loadProject(page, tampered).catch((e: unknown) => String(e));
       const board = page.getByTestId('repair-dialog');
       await expect(board).toBeVisible();
-      // 除外は無い（所有者の裁定 2026-11-03）。方法は「そのまま残す」1 つなので、選ばせずに「こう直します」の
-      // 1 行で言う（N-22）。外した方法が無いので、理由の 1 行は出ない。
+      // 除外はない（所有者の裁定 2026-11-03）。方法は「そのまま残す」の 1 つだけなので、選ばせずに「こう
+      // 直します」の 1 行で表示する（N-22）。外した方法がないので、理由の 1 行は出ない。
       await expect(page.getByTestId('repair-option-0-drop-shape-role-feature')).toHaveCount(0);
       await expect(page.getByTestId('repair-fix-0')).toContainText('そのまま残して読み込みます');
       await expect(page.getByTestId('repair-note-0')).toHaveCount(0);

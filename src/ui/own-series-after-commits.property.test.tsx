@@ -556,7 +556,7 @@ function applyOp(root: DomainProject, op: Op, ids: Minter): DomainProject | null
   }
 }
 
-/** どの歴史の錨にも、その歴史の持ち主のほかの地物が載っていない。載っていれば、最初の 1 件を言う。 */
+/** どの歴史の錨にも、その歴史の持ち主のほかの地物が載っていない。載っていれば、最初の 1 件を返す。 */
 function firstGuest(histories: readonly FeatureHistory[]): string | null {
   for (const h of histories) {
     for (const e of h.series.entries) {
@@ -580,7 +580,8 @@ function firstDuplicateHistory(histories: readonly FeatureHistory[]): string | n
 
 describe('揃えた形から今の全部の確定を重ねても、置き場は 1 通りのまま（性質）', () => {
   it('どの確定の後も、置き場の違反の検出が 0 件で、どの錨にも持ち主だけが載り、同じ地物の歴史は 1 本', () => {
-    // 検査が空回りしていないことを数える（操作の種類ごとに、確定まで進んだ回数と、確定が投げた回数）。
+    // 検査が空回りしていないことを数える（操作の種類ごとに、確定まで進んだ回数と、確定で例外が
+    // 投げられた回数）。
     const applied = new Map<OpKind, number>();
     const threw = new Map<OpKind, number>();
     fc.assert(
@@ -607,8 +608,8 @@ describe('揃えた形から今の全部の確定を重ねても、置き場は 
           expect(firstDuplicateHistory(root.histories), op.kind).toBeNull();
           // 問 2 の段 Q2-1: 存在する地物の断面は、データ整合性チェックが言う形のほかは記録の断面と同じ。
           expect(unexplainedSliceDifferences(root.histories, CAL), op.kind).toEqual([]);
-          // 問 2 の段 Q2-2: 画面の読み手（右の欄の見出しと「続く」の行・押せるか・選んでいる印）は地図と同じ年を答え、
-          // 断面から落ちる地物のほかは、記録の区間と同じ文になる。
+          // 問 2 の段 Q2-2: 画面の読み取り結果（右の欄の見出しと「続く」の行・押せるか・選んでいる印）は地図と同じ
+          // 年を返し、その年の表示から外れる地物のほかは、記録の区間と同じ文になる。
           expect(screenReaderMismatches(root, CAL), op.kind).toEqual([]);
         }
       }),

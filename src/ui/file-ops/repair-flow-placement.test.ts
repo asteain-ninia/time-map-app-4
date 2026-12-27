@@ -1,7 +1,8 @@
-// 修復の流れで、置き場の行（B58。「下位領域ごとの歴史の錨へ移す」）で解けた行には、続けてその行の直し方を当てない
-// （進め役の仮決定 21。`applyChosenRepairs`）。開くときに揃えない 2 つの形（同じ年に中身の違う記録が 2 か所にある・
-// 持ち主の居ない歴史にも載っている）では、置き場の行と前からの「同じ地物が複数あります。」の行が並ぶ。
-// あわせて、揃っていないファイルを開く流れで、孤立した歴史の救済と「読み込みから除外」が記録を黙って捨てないことを固定する。
+// 修復の流れで、置き場の行（B58。「下位領域ごとの歴史の錨へ移す」）で解決した行には、続けてその行の修正方法を
+// 適用しない（進め役の仮決定 21。`applyChosenRepairs`）。開くときに揃えない 2 つの形（同じ年に中身の違う記録が 2 か
+// 所にある・持ち主が存在しない歴史にも載っている）では、置き場の行と既存の「同じ地物が複数あります。」の行が並ぶ。
+// あわせて、揃っていないファイルを開く流れで、孤立した歴史の救済と「読み込みから除外」が記録を暗黙に破棄しないことを
+// テストで保証する。
 
 import { describe, expect, it, vi } from 'vitest';
 
@@ -71,7 +72,7 @@ function sameYearTwoPlaces(): DomainProject {
   ]);
 }
 
-/** (b) 自分の歴史の錨を持たない州 a が、国 P の歴史の錨と、持ち主 O の居ない歴史の錨の両方に書かれている。 */
+/** (b) 自分の歴史の錨を持たない州 a が、国 P の歴史の錨と、持ち主 O が存在しない歴史の錨の両方に記載されている。 */
 function orphanCarrier(): DomainProject {
   const a = leafTile('a', 0, 0, 10, 10, 'P');
   const b = leafTile('b', 20, 0, 10, 10, 'P');
@@ -102,7 +103,7 @@ function parentAt(project: DomainProject, id: string, year: number): string | un
   return f.parentId === undefined ? undefined : String(f.parentId);
 }
 
-/** 報告のうち、`keep` に当たる行だけで作った報告（板で一部の行だけを選んだときの形を、関数の口で作る）。 */
+/** 報告のうち、`keep` に該当する行だけで作った報告（ダイアログで一部の行だけを選んだ状態を、関数で直接作る）。 */
 function only(report: ConsistencyReport, keep: (kind: string) => boolean): ConsistencyReport {
   const inconsistencies = report.inconsistencies.filter((i) => keep(i.kind));
   return { ok: inconsistencies.length === 0, inconsistencies };
@@ -174,7 +175,8 @@ describe('置き場の行で解けた行には、続けてその行の直し方�
   });
 
   it('置き場の行で揃えても残る行は、選んだ直し方を当てる', () => {
-    // (a) に、置き場と関係の無い行（どの年にも居ない X を上位領域に指す面 d。直し方の既定は最上位にする）を足す。
+    // (a) に、置き場とは関係の無い行（どの年にも存在しない X を上位領域に指定する面 d。既定の修復方法は
+    // 最上位にすること）を追加する。
     const d = leafTile('d', 40, 0, 10, 10, 'X');
     const project = projectOf([
       ...sameYearTwoPlaces().histories,
@@ -207,9 +209,9 @@ function openWith(raw: DomainProject, choose: (rows: readonly RepairRow[]) => Re
 
 describe('揃っていないファイルを開く流れで、記録を黙って捨てない（B58）', () => {
   it('孤立した歴史の救済は、載っている地物を自分の系列へ起こしてから記録をまとめるので、自分の系列の錨にほかの地物だけが載る年の記録も残す', () => {
-    // 持ち主の居ない歴史 P の 180 年からの錨に c と g。c の自分の系列は 100〜180 年に c、180 年からの錨には c が無く
-    // g だけ（g は自分の系列を持たない）。先に g を自分の系列へ起こすので c の 180 年の錨は空になり、P の中の c の
-    // 180 年からの記録が c の自分の系列に入る。
+    // 持ち主が存在しない歴史 P の 180 年からの錨に c と g がある。c 自身の系列は 100〜180 年に c があり、180
+    // 年からの錨には c が無く g だけがある（g は自分の系列を持たない）。先に g を自分の系列として起こすので c の 180
+    // 年の錨は空になり、P の中の c の 180 年からの記録が c 自身の系列に入る。
     const c = leafTile('c', 0, 0, 10, 10);
     const g = leafTile('g', 50, 0, 10, 10);
     const raw = projectOf([
@@ -299,7 +301,8 @@ describe('孤立した歴史で解けた重複と、まだ残る別の重複を�
           }] } };
         }),
       ]);
-      // 州 c の置き場自体はまだ揃っていないときの対照。重複の直し方は置き場の行が無くても当てる。
+      // 州 c の置き場自体はまだ揃っていないときの対照ケース。重複の修正方法は、置き場の行が無くても
+      // 適用する。
       const report = only(checkConsistency(raw, CAL), (kind) =>
         kind === INCONSISTENCY.OrphanHistory || kind === INCONSISTENCY.TreeTopology,
       );
@@ -375,8 +378,8 @@ it.each([false, true])('B58 review: 頂点の欠けた歴史の除外で解け�
   const rows = buildRepairRows({ ok: false, inconsistencies: chosen }, { project: raw, calendar: CAL });
   expect(rows.some((r) => r.inconsistency.kind === INCONSISTENCY.RecordOutsideOwnSeries)).toBe(placement);
   expect(rows.some((r) => r.inconsistency.kind === INCONSISTENCY.MissingVertexReference)).toBe(true);
-  // 写しが2本目の歴史にある形（placement）では、年ごとの検査は先の系列だけを見るので
-  // 重複の行は出ない（B361）。重複そのものの行で2本目が落ちる。
+  // 写しが 2 本目の歴史にある形（placement）では、年ごとの検査は先の系列だけを確認するため重複の
+  // 行は出ない（B361）。重複そのものの行で 2 本目が落ちる。
   expect(rows.some((r) => r.inconsistency.detail === 'duplicate-id')).toBe(!placement);
   if (placement) {
     const first = rows[0]!;

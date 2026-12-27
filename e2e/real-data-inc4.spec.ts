@@ -38,8 +38,8 @@ async function readDrawnFills(page: Page): Promise<Record<string, string>> {
 }
 
 /**
- * 仮想スクロールなので、見分けの文字列は **スクロールしながら集める**。
- * 一度に DOM へ載るのは窓に入るぶんだけである（それが仮想スクロールの意味）。
+ * 仮想スクロールなので、見分けの文字列は **スクロールしながら集める**。一度に DOM に載るのは
+ * 表示領域に入る分だけである。
  */
 async function collectQualifiers(page: Page): Promise<Set<string>> {
   const seen = new Set<string>();
@@ -112,8 +112,8 @@ test.describe('増分 4 — 実データ（デーレ界）', () => {
       await expect
         .poll(async () => page.locator('[data-testid^="ledger-expand-"]').count())
         .toBeGreaterThan(0);
-      // 三角を押すと **絞り込みに当たらない子** が現れる（＝畳み込みが効いている）。
-      // 行の DOM 数では見ない ―― 仮想スクロールなので窓の行数で頭打ちになる（教訓 5.59）。
+      // 三角を押すと **絞り込みに当たらない子** が現れる（＝畳み込みが効いている）。行の DOM 数では
+      // 確認しない。仮想スクロールなので、表示領域の行数で頭打ちになる（教訓 5.59）。
       const names = async (): Promise<string[]> =>
         page
           .locator('[data-testid^="feature-list-item-"]')
@@ -129,8 +129,8 @@ test.describe('増分 4 — 実データ（デーレ界）', () => {
       await expander.click();
       await expect.poll(async () => (await names()).length).toBeLessThan(shownBefore);
 
-      // 2 回目で **自分で開いた親**になり、絞り込みに当たらない子まで出る
-      // （＝畳み込みが効いている ／ 自分で開いた親は当たらない子も見せる）。
+      // 2 回目で **自分で開いた親** になり、絞り込みに当たらない子まで表示される（＝畳み込みが
+      // 効いており、自分で開いた親は当たらない子も表示する）。
       await page.locator('[data-testid^="ledger-expand-"]').first().click();
       await expect
         .poll(async () => (await names()).some((n) => !n.includes('デーレ共和国')))
@@ -152,8 +152,8 @@ test.describe('増分 4 — 実データ（デーレ界）', () => {
       await page.getByTestId('unified-list-filter').fill('アアウェン');
       await expect(page.locator('[data-testid^="feature-list-item-"]').first()).toBeVisible();
 
-      // 深さ 0 の表示で **描かれていない**行を 1 つ選ぶ（＝親へ畳まれている深さ 1 の州）。
-      // 絞り込みの先頭は集約地物のことがあるので、描画の集合と突き合わせて選ぶ。
+      // 深さ 0 の表示で **描かれていない** 行を 1 つ選ぶ（＝親へ畳まれている深さ 1 の州）。絞り
+      // 込みの先頭は集約地物のことがあるので、描画の集合と突き合わせて選ぶ。
       const before = await readDrawnFills(page);
       const drawn = new Set(Object.keys(before));
       const ids = await page

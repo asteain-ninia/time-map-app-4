@@ -122,8 +122,8 @@ function citesInStoreOrder(vertices: VertexStore, features: readonly Feature[]):
 }
 
 /**
- * 触らない錨。地物はそのままで、頂点の体だけを、地物が引くものにする（B40）。落とす頂点が無く並びも同じなら、
- * 元の錨をそのまま返す。
+ * 変更しない歴史の錨。地物はそのままで、頂点データだけを、地物が参照しているものだけにする（B40）。削除する
+ * 頂点がなく並びも同じなら、元の歴史の錨をそのまま返す。
  */
 function entryWithPrunedVertices(entry: AnchorEntry): AnchorEntry {
   const { features, vertices } = entry.anchor.snapshot;

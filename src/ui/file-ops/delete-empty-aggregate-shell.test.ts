@@ -126,8 +126,8 @@ function step(p: DomainProject, rnd: () => number): { next: DomainProject; label
 }
 
 /**
- * 害のある殻。境目の年ごとの、子の居ないまま画面に出る集約地物と、保存して開き直したときに検査が指摘するもの
- * （どの年にも存在しない集約地物の記録など）。
+ * 害のある殻。境目の年ごとに、子を持たないまま画面に表示される集約地物と、保存して開き直したときに検査が
+ * 指摘するもの（どの年にも存在しない集約地物の記録など）。
  */
 function harmfulShells(p: DomainProject): string[] {
   const out: string[] = [];
@@ -145,7 +145,7 @@ function harmfulShells(p: DomainProject): string[] {
   return out;
 }
 
-/** 子の居ない年の集約地物の記録（その年にこの集約地物を指す記録が 1 つも無い）。その年は存在しないと読む。 */
+/** 子を持たない年の集約地物の記録（その年にこの集約地物を指す記録が 1 つも無い）。その年は存在しないとみなす。 */
 function noChildRows(p: DomainProject): Set<string> {
   const out = new Set<string>();
   for (const r of recordsLeftWithoutExistence(p.histories, CAL)) {

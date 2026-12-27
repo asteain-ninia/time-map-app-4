@@ -45,14 +45,14 @@ describe('edit-intent (教訓 5.24 / 5.15)', () => {
       detailDocument: '',
       autoColorEnabled: true,
       fillColor: '#111111',
-      // 透過度（アルファ）は錨保存スタイル属性 (U33 spec 行23-26 / AC1・AC5)。明示
-      // 指定なしの面は既定（不透明=1）。valuesFromFeature はこれも射影する。
+      // 透過度（アルファ）は錨に保存するスタイル属性 (U33 spec 行23-26 / AC1・AC5)。明示指定がない
+      // 面は既定値（不透明=1）になる。valuesFromFeature はこれも反映する。
       fillOpacity: 1,
       selectedColor: '#222222',
       selectedOpacity: 1,
       borderColor: '#333333',
-      // 使用パレット（テーマ名）は錨保存スタイル属性 (U33 AC1)。明示指定なしの面は
-      // 既定テーマ。valuesFromFeature はこれも射影する。
+      // 使用パレット（テーマ名）は錨に保存するスタイル属性 (U33 AC1)。明示指定がない面は既定
+      // テーマになる。valuesFromFeature はこれも反映する。
       paletteTheme: 'default',
     });
   });

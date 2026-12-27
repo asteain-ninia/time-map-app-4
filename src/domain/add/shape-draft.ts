@@ -60,7 +60,7 @@ export type ShapeDraft =
       readonly circlingSide?: PoleSide;
       /**
        * 左右の端がつながる面を、一周の輪郭に書き直したときの、外周の中の穴（B665）。`vertices` は、外周の点の後ろに、
-       * 穴の点を順に並べたもの。書き直していなければ無い（穴が無い書き直しは、空の並び）。
+       * 穴の点を順に並べたもの。書き直していない場合は設定しない（書き直して穴が無い場合は空配列）。
        */
       readonly joinedHoles?: readonly DraftHole[];
     };

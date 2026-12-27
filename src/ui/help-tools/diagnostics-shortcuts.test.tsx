@@ -99,8 +99,8 @@ describe('ショートカット一覧は、1 つの操作を 1 行にまとめ�
       .getAllByTestId('shortcuts-panel-row')
       .filter((row) => (row.textContent ?? '').startsWith(zoomInLabel));
 
-    // dispatch 側には 4 通り登録されている（US 配列と JIS 配列の両方で Ctrl++ を受けるため
-    // `=` と `+` × Shift の有無）が、表示では `=` も `+` も「+」になるので 2 通りしかない。
+    // dispatch 側には 4 通り登録されている（US 配列と JIS 配列の両方で Ctrl++ を受け付けるため `=`
+    // と `+` × Shift の有無）が、表示では `=` も `+` も「+」になるので 2 通りしかない。
     expect(rows.map((row) => row.querySelector('td:last-child')?.textContent)).toEqual([
       'Ctrl++ または Ctrl+Shift++',
     ]);

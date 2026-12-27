@@ -1,5 +1,5 @@
-// B227: 整合性検査の集合演算に入る前に、境界だけから重なりが無いと分かる組を除く。
-// true は証明できた場合だけ。座標・頂点列・片には手を加えない。迷う組は旧 U06 へ戻す。
+// B227: 整合性検査の集合演算に入る前に、境界だけから重なりが無いと分かる組を除外する。true は
+// 証明できた場合だけ返す。座標・頂点列・片には手を加えない。判定できない組は旧 U06 へ戻す。
 import type { WorldCoordinate } from '../coordinate';
 import { orientationSign, pointInCells, POINT_LOCATION } from '../geometry/predicates';
 import { quantizeScalar, QUANTIZE_SCALE, toCell } from '../geometry/quantize';

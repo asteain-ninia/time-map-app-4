@@ -165,8 +165,8 @@ describe('ToolOptionBar — 対象欄（240px）', () => {
     });
     const optionBar = mount(store);
 
-    // 設計書 §C.4 の「アアウェン州（面・州）」と同じ書式。種類の日本語は素性欄と
-    // 同じ 1 本（`featureKindJaLabel`）から来るので「末端地物」と出る。
+    // 設計書 §C.4 の「アアウェン州（面・州）」と同じ書式。種類の日本語は素性欄と同じ関数
+    // （`featureKindJaLabel`）から取得するため「末端地物」と表示される。
     expect(optionBar.get().target).toEqual({
       stage: null,
       name: 'アアウェン州（末端地物・州）',
@@ -336,9 +336,9 @@ describe('［頂点］［移動］の次の操作の案内', () => {
 });
 
 describe('ToolOptionBar — 自前の選択を持つ道具の対象は押し込まない（穴 B）', () => {
-  // 「所属」「結ぶ」は自前の選択（`targetId` / `targetIds`）を持ち、セッションの
-  // `activeFeature` を書かない。ここが毎回 null を押し込むと、その道具が入れた値を
-  // 消してしまう（押し込みは持ち主を見ない規約）。
+  // 「所属」「結ぶ」は自前の選択（`targetId` / `targetIds`）を持ち、セッションの `activeFeature` を
+  // 書き換えない。ここで毎回 null を代入すると、その道具が設定した値を消してしまう（代入時は値の
+  // 設定元を確認しない規約）。
   const table: readonly (readonly [ToolId, string])[] = [
     [TOOL_ID.EditReparent, EDIT_TOOL_STRINGS.reparent],
     [TOOL_ID.EditMerge, EDIT_TOOL_STRINGS.merge],
@@ -397,10 +397,9 @@ describe('ToolOptionBar — 自前の選択を持つ道具の対象は押し込�
   });
 
   it('**ナイフ・輪郭・穴あけも自前の対象を持つ**（増分 5 の手直し C2 / バグ狩り #6）', () => {
-    // この 3 つは対象を選択へ昇格させる（`setActiveFeature`）ので、ここが
-    // `activeFeature` から名前を作ると **まだ 1 度も対象を押していないのに**
-    // 一覧で選んだ地物の名前が対象欄に出る（次の一手の「切る面を押してください」と
-    // 正面から食い違う）。押し込みは道具側の責任にする。
+    // この 3 つは対象を選択へ昇格させる（`setActiveFeature`）ため、ここで `activeFeature` から
+    // 名前を作ると、**まだ 1 度も対象を押していないのに**一覧で選んだ地物の名前が対象欄に出てしまう
+    // （次の一手の「切る面を押してください」と矛盾する）。値の反映はツール側の責務とする。
     for (const tool of [TOOL_ID.EditKnife, TOOL_ID.EditRing, TOOL_ID.EditDrill]) {
       const store = makeStore({
         mode: EDIT_MODE.Edit,
@@ -455,9 +454,9 @@ describe('ToolOptionBar — 追加の道具と喧嘩しない', () => {
 
 describe('ToolOptionBar — 合成ルートの繋ぎ方（App.tsx が渡す形）', () => {
   it('`live-lookup` の featureByIdAt をそのまま resolveFeature へ渡せる', () => {
-    // 合成ルート（App.tsx）は本物のドメイン根と `featureByIdAt` を渡す。ここで同じ形を
-    // 1 回組み立てて、**型が合うことと落ちないこと**を留める（渡し方の食い違いは
-    // 実行時に「対象欄が黙って空」になるだけで気づけない）。
+    // 合成ルート（App.tsx）は本物のドメインルートと `featureByIdAt` を渡す。ここで同じ形を 1 回組み
+    // 立てて、**型が合うことと落ちないこと**を確認する（渡し方の食い違いは実行時に「対象欄が黙って
+    // 空」になるだけで気づけない）。
     const project: DomainProject = {
       histories: [],
       settings: {

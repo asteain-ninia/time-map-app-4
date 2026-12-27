@@ -30,12 +30,12 @@ export interface FrameSchedulerOptions {
   /** 目標フレームレート（FR-110、範囲 [1, 60] に制限）。既定値は 60 である。 */
   readonly fps?: number;
   /**
-   * 1 フレームあたりの予算計算に使う `lastDrawMs` の初期値。
-   * 既定値は `Number.NEGATIVE_INFINITY` であり、新しく作ったスケジューラーは必ず最初の
-   * フレームをすぐ描画する。renderFps の変更で再構築するとき、再描画の接続処理
-   * （redraw-scheduler.setFps）は旧スケジューラーの最終描画時刻をこの引数に渡す。
-   * これにより、変更直後の最初のフレームにも新しい上限（より低くなった可能性がある予算）が
-   * 適用され、境界で上限なしの描画が 1 回漏れるのを防ぐ（bughunt round-2）。
+   * 1 フレームあたりの予算計算に使う `lastDrawMs` の初期値。既定値は `Number.NEGATIVE_INFINITY`
+   * であり、新しく作ったスケジューラーは必ず最初のフレームをすぐ描画する。renderFps の変更で
+   * 再構築するとき、再描画の接続処理（redraw-scheduler.setFps）は旧スケジューラーの
+   * 最終描画時刻をこの引数に渡す。これにより、変更直後の最初のフレームにも新しい上限（より
+   * 低くなった可能性がある予算）が適用され、切り替えの境界で上限が適用されない描画が 1
+   * 回発生するのを防ぐ（bughunt round-2）。
    */
   readonly initialLastDrawMs?: number;
 }

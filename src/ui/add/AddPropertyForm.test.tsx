@@ -55,8 +55,9 @@ describe('AddPropertyForm（出たらすぐ名前を打ち始められる）', (
   });
 
   it('相手の欄を打って消した後は、未入力の欄の Ctrl+Z も地図の取り消しへ通さない（B393）', async () => {
-    // どちらもまだ打っていない間は、Ctrl+Z はメニューの「元に戻す」と同じく地図の操作を取り消す
-    // （所有者の答え 2026-12-23「イ」）。片方に打った文字の履歴が残ったら、もう片方からも通さない。
+    // どちらもまだ入力していない間は、Ctrl+Z はメニューの「元に戻す」と同じく地図の操作を取り消す
+    // （所有者の答え 2026-12-23「イ」）。片方に入力した文字の履歴が残ったら、もう片方からも
+    // 通さない。
     const user = userEvent.setup();
     const mapUndo = vi.fn();
     const registry = new CommandRegistry();
@@ -131,14 +132,14 @@ describe('AddPropertyForm（新規面の自動配色の既定を設定から読�
     expect(saveWith(undefined)).toBe(true);
   });
 
-  // B182: 設定は新規「面」の既定。線・点は自動配色の対象ではないので、設定を
-  // 外しても「自動配色を許可」で生まれる（applyAutoColorDefault が偽の形）。
+  // B182: 設定は新規「面」の既定。線・点は自動配色の対象ではないので、設定を外しても「自動配色を
+  // 許可」で作成される（applyAutoColorDefault が偽の場合）。
   it('既定を効かせない新規地物（線・点）は、設定を外しても許可で生まれる', () => {
     expect(saveWith(() => false, false)).toBe(true);
   });
 
-  // 道具の種類から決まること。分割・穴あけの新しい片は面で、上位領域を聞かない
-  // 形（showParent が偽）でも設定が効く。
+  // ツールの種類から決まること。分割・穴あけの新しい片は面で、上位領域を尋ねない場合（showParent が
+  // 偽）でも設定が効く。
   it('addPromptToFormProps は面だけに既定を効かせる', () => {
     const prompt = (tool: (typeof ADD_TOOL_KIND)[keyof typeof ADD_TOOL_KIND], showParent?: boolean) =>
       addPromptToFormProps({
@@ -183,9 +184,9 @@ describe('AddPropertyForm（飾りの終了年は「継続中」。5 回目の 1
   });
 });
 
-// B415: 右の欄に打ちかけたまま形を確定して名前の入力へ進むと、右の欄の部品が
-// 外れて打ちかけが聞かれずに消えていた。名前の入力の間は右の欄を外さず隠すだけにし、
-// やめて戻れば打ちかけがそのまま残ることを固定する。
+// B415: 右の欄に入力途中のまま形を確定して名前の入力へ進むと、右の欄の部品が外れて入力途中の内容が
+// 確認なしに消えていた。名前の入力の間は右の欄を外さず隠すだけにし、中止して戻れば入力途中の
+// 内容がそのまま残ることを保証する。
 describe('AddDraftForm（名前の入力の間も右の欄を外さない。B415）', () => {
   it('入力待ちの間は右の欄が見えなくなるだけで、戻れば打ちかけが残っている', async () => {
     const user = userEvent.setup();

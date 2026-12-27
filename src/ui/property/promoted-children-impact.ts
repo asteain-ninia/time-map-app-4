@@ -1,6 +1,7 @@
-// UI layer (右サイドバー / 時間軸): 上位領域の存続期間の編集で最上位になる下位領域の文（B761）。数えるのは確定と同じ空打ちの
-// 前後の記録から（`domain/affiliation/children-left-top-level.ts`）。歴史の錨を削除する前と存続期間を保存する前の確認が、この
-// 1 本を通す。「この年で終了する」の確認は、見ている年を基準に言うので別の文を持つ（`end-here-impact.ts`）。純粋。
+// UI layer (右サイドバー / 時間軸): 上位領域の存続期間の編集で最上位になる下位領域の文言（B761）。確定と同じ
+// ドライラン前後の記録から集計する（`domain/affiliation/children-left-top-level.ts`）。歴史の錨を削除する前と
+// 存続期間を保存する前の確認が、この関数を使う。「この年で終了する」の確認は、表示中の年を基準に判定するため別の
+// 文言を持つ（`end-here-impact.ts`）。純粋。
 
 import { childrenLeftTopLevel } from '../../domain/affiliation/children-left-top-level';
 import { featureDisplayNameIn } from '../../domain/editing/containing-history';

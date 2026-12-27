@@ -1,5 +1,5 @@
-// B490: 重なりの解決の［適用］の計算が進んでいる間も、［キャンセル］と Esc で取りやめられる。残った計算を
-// 最後まで回しても、結果は記録に入らない。実際の App と確定の手続きで見る（差し替えるのは時計と描画の予約だけ）。
+// B490: 重なりの解決の［適用］の計算が進んでいる間も、［キャンセル］と Esc で取りやめられる。残った計算を最後まで
+// 実行しても、結果は記録に入らない。実際の App と確定の手続きで確認する（差し替えるのは時計と描画の予約だけ）。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';

@@ -1,4 +1,4 @@
-// 重なりの解決で削った角を、残した面が同じ頂点で引くこと。App の保存・重なりの板・結合・頂点の移動を通して確かめる。
+// 重なりの解決で削った角を、残した面が同じ頂点で描くこと。App の保存・重なりの板・結合・頂点の移動を通して確かめる。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';

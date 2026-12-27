@@ -104,7 +104,7 @@ export const oppositeSide = (side: PoleSide): PoleSide =>
   side === POLE_SIDE.North ? POLE_SIDE.South : POLE_SIDE.North;
 
 /**
- * 3 点以上で一周した輪の最初の点に `at` が `reachDeg` 度以内で重なるなら、最初の点を、最後の点から短いほうでつながる
+ * 3 点以上で一周した輪の最初の点に `at` が `reachDeg` 度以内で重なるなら、最初の点を、最後の点から短い方向でつながる
  * 周で返す。ここを押すのは輪を閉じる操作なので、点を足さない。
  */
 export function firstPointWithin(
@@ -129,9 +129,9 @@ export const VERTEX_REUSE = {
 export type VertexReuse = (typeof VERTEX_REUSE)[keyof typeof VERTEX_REUSE];
 
 /**
- * 連続の経度で並べた `points` の最後の点が吸着した頂点を、前の点が使っているか。`uses` は、その番号の点が使っているか。使って
- * いなければ null。間に極の点があれば、別の周と読む。極はどの経度でもあるので、極を通って同じ場所へ戻る線は、世界を回った線で
- * ありうる。どちらかは、後の点で決まる。
+ * 連続した経度で並べた `points` の最後の点が吸着した頂点を、それより前の点が使っているか。`uses` は、指定した番号の
+ * 点がその頂点を使っているかを返す。使っていなければ null。間に極の点があれば、別の周とみなす。極はどの経度にも
+ * 存在するため、極を通って同じ場所へ戻る線は、世界を一周した線である可能性がある。どちらかは、後続の点で決まる。
  */
 export function vertexReuseOf(points: readonly WorldCoordinate[], uses: (index: number) => boolean): VertexReuse | null {
   const last = points.length - 1;
@@ -146,8 +146,8 @@ export function vertexReuseOf(points: readonly WorldCoordinate[], uses: (index: 
 const onSameTurn = (a: WorldCoordinate, b: WorldCoordinate): boolean => Math.abs(a.lon - b.lon) < LONGITUDE_PERIOD / 2;
 
 /**
- * 最初の点を押して輪を閉じたこと。`at` は、押したときの点の数。`corner` は、続けて点を置いたときに角になる点。null は、吸着を
- * 切って最初の点のすぐ横に置いた `at` 個目の点で、それより前に押した所を角にしない。
+ * 最初の点を押して輪を閉じた記録。`at` は、押したときの点の数。`corner` は、続けて点を置いたときに角になる点。null
+ * のときは、吸着を切って最初の点のすぐ横に置いた `at` 個目の点で、それより前に押した所を角にしない。
  */
 export interface FirstPress<P> {
   readonly at: number;
@@ -194,9 +194,9 @@ function continueFrom<P extends Placed>(head: readonly P[], rest: readonly P[]):
 }
 
 /**
- * 極を通って最初の点へ戻った後に続けて描いたとき、その点が左右の端の別の角かを読み直す。
- * 極を押した経度にはよらず、確定と同じく両隣の経線に極の点をそろえてから、最初の点と同じ周の点だけを除く。
- * 置いた点は残しておくので、さらに点を置いて一周すれば、端の角として使える。
+ * 極を通って最初の点へ戻った後に続けて描いたとき、その点が左右の端の別の角かどうかを判定し直す。極を押した
+ * 経度によらず、確定時と同じく両隣の経線に極の点をそろえてから、最初の点と同じ周の点だけを除く。置いた点は
+ * 残しておくので、さらに点を置いて一周すれば、端の角として使える。
  */
 function withoutPoleClosures<P extends Placed>(vertices: readonly P[]): readonly P[] {
   const first = vertices[0]?.coordinate;

@@ -97,8 +97,8 @@ export interface AddPropertyFormProps {
    */
   readonly autoColorDefault?: () => boolean;
   /**
-   * 設定の既定をこの新規地物に効かせるか（B182）。線・点は自動配色の対象ではないので
-   * 偽にし、設定を外しても「自動配色を許可」で生まれる。省略時は効かせる（面）。
+   * 設定の既定をこの新規地物に適用するか（B182）。線情報・点情報は自動配色の対象ではないため
+   * 偽にし、設定を外しても「自動配色を許可」で作成される。省略時は適用する（面情報）。
    */
   readonly applyAutoColorDefault?: boolean;
 }

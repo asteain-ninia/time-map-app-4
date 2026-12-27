@@ -123,8 +123,9 @@ test.describe('決定 (2) — 集約地物を終わらせる前に、下位領�
   });
 
   test('別の親へ移した（自分の系列を持つ）子も数えて最上位にする — 連邦化した国を終わらせる形', async () => {
-    // 2026-10-03 に見つけた穴: 確定は親の錨の中に書かれた子しか数えていなかったので、移された子は親が
-    // 終わったあとも消えた親を指し続け、板も「子 0 件」で出なかった。
+    // 2026-10-03 に見つけた不具合: 確定処理は親の錨の中に書かれた子しか数えていなかったため、
+    // 移動された子は親が終わった後も消えた親を指し続け、ダイアログも「子 0 件」となって
+    // 表示されなかった。
     const { app, page } = await launchApp();
     try {
       await nested(page, 3, [1000], 1200);
@@ -197,8 +198,8 @@ test.describe('B64 — 所属変更の道具が対象を掴んでいても Ctrl+
       await page.getByTestId('sidebar-tab-properties').click();
       await page.getByTestId('end-here').click();
       await expect(page.getByTestId('app-can-undo')).toHaveText('1');
-      // 印から来た対象だけを持っているあいだ、道具は鍵盤を名乗らない（増分 7 の手直し 2 回目 /
-      // 設計適合 指摘 1。印は一覧のもので道具の下書きではない）。
+      // 印から来た対象だけを持っているあいだ、ツールはキーボード入力の所有権を持たない（増分 7 の
+      // 手直し 2 回目 / 設計適合 指摘 1。印は一覧のものでツールの下書きではない）。
       await expect(page.getByTestId('app-focus-owner')).toHaveText('map');
 
       // 道具が対象を掴んだまま Ctrl+Z。**黙らずに大域の取り消しが効く**。
@@ -419,8 +420,8 @@ test.describe('決定 (4) V6 — 子を独立させると、その子のレー�
       // 選び直して読む（確定後に選択が残る保証は無い）。
       await page.getByTestId('tool-edit.select').click();
       await selectRow(page, childName(0), childId(0));
-      // 独立後: **自分の系列**（記録の置き場の直しで、親から選り分けた印は自分の系列へ
-      // 写っている）に 1000 年と 1200 年の 2 本。1000 年の印の位置は変わらない。
+      // 独立後: **自分の系列**（保存先の修正で、親から分けた印は自分の系列へ移っている）に 1000
+      // 年と 1200 年の 2 本がある。1000 年の印の位置は変わらない。
       await expect.poll(async () => (await railLaneStats(page)).anchorCount).toBe(2);
       const after = await railMarkPositions(page);
       expect(after).toHaveLength(2);

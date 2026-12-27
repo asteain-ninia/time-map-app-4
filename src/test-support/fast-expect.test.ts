@@ -1,5 +1,5 @@
-// `fast-expect` が本物の `expect` と同じ判定を返すことを、値と照合の組み合わせで突き合わせる。
-// ここが緑である限り、`__bughunt__` の検査を速い `expect` に替えても検査の力は落ちない。
+// `fast-expect` が本物の `expect` と同じ判定を返すことを、値と照合の組み合わせで突き合わせる。この
+// テストが通る限り、`__bughunt__` の検査を高速な `expect` に置き換えても検査の検出能力は落ちない。
 import { describe, expect as realExpect, it } from 'vitest';
 
 import { expect as fastExpect } from './fast-expect';

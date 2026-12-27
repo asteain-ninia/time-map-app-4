@@ -514,7 +514,8 @@ export function RingEditToolController<S>(
     // 毎回走る（`setCommit` は `onClick` を同一性で見るので常に「違う」になる）。
     [ringAdding, ring.canConfirm, ring.confirm, ring.cancel],
   );
-  // ［一周の輪郭にする］（頂点が 1〜2 個の間）か［反対側にする］（側を選べる一周の輪郭）。どちらも無い局面では出さない。
+  // ［一周の輪郭にする］（頂点が 1〜2 個の間）か［反対側にする］（側を選べる一周の輪郭）。どちらも使えない状態では
+  // 表示しない。
   const ringDraft = ring.draft;
   const circlingAction = useMemo(() => {
     if (ringDraft === null) return null;

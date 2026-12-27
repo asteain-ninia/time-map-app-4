@@ -58,8 +58,8 @@ const DATE_LINE_DECIMAL_TEXT = DATE_LINE_DEG.toFixed(DECIMAL_PLACES);
 // --- 代表値への正規化（単一の真実源: U04 wrapLonDeg） -----------------------
 
 /**
- * クリック位置の連続した経度を表示用に範囲 [-180, 180) に収める。処理は U04 に委譲する。
- * 境界の規約（+180 -> -180）を単一の真実源に保つためである。緯度は変更しない。
+ * クリック位置の連続した経度を表示用に範囲 [-180, 180) に収める。処理は U04 に委譲する。境界の規約
+ * （+180 -> -180）の定義を 1 か所に集約するためである。緯度は変更しない。
  */
 export function representativeLon(lon: number): number {
   return wrapLonDeg(lon);

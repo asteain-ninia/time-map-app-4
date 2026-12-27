@@ -49,8 +49,8 @@ interface Face {
 }
 
 /**
- * 四角い面。`dropLastVertex` なら、形が引く頂点の 1 つを頂点の置き場に入れない（壊れた記録）。`shareWith` の面と
- * 同じ座標の角は、その頂点を使う（隣と共有頂点でつなぐ）。
+ * 四角い面。`dropLastVertex` が真の場合、形状が参照する頂点の 1 つを頂点の格納先に入れない（壊れたデータ）。
+ * `shareWith` の面と同じ座標の角には、その面の頂点を使う（隣と共有頂点でつなぐ）。
  */
 function square(
   id: string,

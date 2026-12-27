@@ -103,9 +103,9 @@ function picture(root: DomainRoot, year: number): string[] {
   }).sort();
 }
 /**
- * {@link picture} と同じ。ただし頂点の番号は、場所と、同じ場所の何番目の頂点かで書く。分割と穴あけは、形を変えずに角の番号を
- * 替え、より古い年の記録にも及ぼす。隣の辺の上にできた切り口の頂点は、隣のより古い年の記録にも入る（形は変わらない）ので、
- * まっすぐな辺の途中の頂点は除く。どの地物どうしが角を共有するかは、そのまま比べる。
+ * {@link picture} と同じ。ただし頂点の番号は、位置と、同じ位置にある何番目の頂点かで表す。分割と穴あけは、形を
+ * 変えずに頂点の番号を変え、より古い年の記録にも反映する。隣の辺の上にできた切り口の頂点は、隣のより古い年の記録にも
+ * 入る（形は変わらない）ので、まっすぐな辺の途中の頂点は除く。どの地物どうしが頂点を共有するかは、そのまま比べる。
  */
 function pictureByPlace(root: DomainRoot, year: number): string[] {
   const store = verticesAt(root, Y(year));
@@ -1338,7 +1338,7 @@ describe('最上位の地物として残った直轄領の角を、離れた面�
     const [first, last] = [run(bare, [addK3, ...steps]), run(bare, [...steps, addK3])];
     expect(outlines(last)).toEqual(outlines(first));
     for (const r of [first, last]) {
-      // 戻す吸着はどの確定も足していない。前からある吸着を戻すと、離れた角の番号（z・y）へ戻る書き置きが残る。
+      // 吸着を戻す記録はどの確定でも追加されない。既存の吸着を戻すと、離れた角の番号（z・y）へ戻る記録が残る。
       expect((r.snapMarks ?? []).filter((m) => m.undoesSnap)).toEqual([]);
       for (const year of YEARS.filter((y) => y >= 1750)) {
         const at1 = featuresAt(r, Y(year)).flatMap((f) => (f.kind === 'leaf' ? f.shape.rings.flatMap((ring) => ring.vertexIds) : []))
@@ -1408,12 +1408,15 @@ describe('最上位の地物として残った直轄領の角を、離れた面�
     }
   });
 
-  // 分割でできた片は、直轄領が分割の前の形で戻る 1900 年には居ない。片の角の動きが、直轄領の 1900 年からの記録へ及ばないこと。
-  // 片は直轄領と同じ番号の角を引くので、番号で広がる移動は、止めなければ届く。
+  // 分割でできた片は、直轄領が分割前の形で戻る 1900 年には存在しない。片の角の動きが、直轄領の 1900 年からの記録へ
+  // 及ばないこと。片は直轄領と同じ番号の角を参照するので、番号をたどって波及する移動は、止めなければ影響してしまう。
   const withW = project([...world(true).histories, bare.histories.find((h) => h.featureId === F('Z'))!]);
   const cut = (year: number, keeps: 'piece' | 'original') => (r: DomainRoot) => split(r, 'D', year, 17, keeps);
   const bore = (year: number, keeps: 'piece' | 'original') => (r: DomainRoot) => drill(r, 'D', year, [[17, 5], [21, 5], [21, 11], [17, 11]], '片', keeps);
-  /** 頂点の移動の提案。画面は、動いた先を新しい番号で運ぶ（`movedVertexRenames`）。予約の無い移動は、同じ番号のまま動かす。 */
+  /**
+   * 頂点の移動の提案。画面は、動いた先を新しい番号で渡す（`movedVertexRenames`）。予約の無い移動は、同じ番号のまま
+   * 動かす。
+   */
   type Numbering = '新しい番号' | '同じ番号';
   const movedBy = (feature: Feature, moved: readonly (readonly [VertexId, number, number])[], numbering: Numbering) => {
     const renames = new Map(numbering === '同じ番号' ? [] : moved.map(([id]) => [id, ids.nextVertexId()] as const));
@@ -1553,8 +1556,8 @@ describe('最上位の地物として残った直轄領の角を、離れた面�
     return (i === 0 ? 1 : -1) * Math.abs(sum) / 2;
   })).reduce((a, b) => a + b, 0);
   const isTrimmed = (f: LeafFeature) => f.id === F('Z') || f.id === F('K');
-  // 国の居る 1500 年に、直轄領か片の角を面 Z の中へ動かし、Z・K を削る。角の動きは国が戻る年からも続く。1900 年に吸着の前の頂点へ
-  // 戻るのは吸着した角だけで、Z・K がもともと引く吸着先の角は、そのまま残して削り直す。
+  // 国が存在する 1500 年に、直轄領か片の角を面 Z の中へ動かし、Z・K を削る。角の移動は国が再び存在する年からも続く。
+  // 1900 年に吸着前の頂点へ戻るのは吸着した角だけで、Z・K がもともと参照する吸着先の角はそのまま残して削り直す。
   type Step = (r: DomainRoot, numbering: Numbering) => DomainRoot;
   const addKz = add('K', 1400, ['z', 'k1', 'k2'], [['k1', 24, 5], ['k2', 22, 5]]);
   const intoZ = drag('D', 1500, [23, 11]);
@@ -1591,8 +1594,8 @@ describe('最上位の地物として残った直轄領の角を、離れた面�
     expect(landOf(r, 1700, isTrimmed)).not.toEqual(landOf(added, 1700, isTrimmed));
     quiet(r);
   });
-  // 吸着先の角 z は、先へ続く隣の面 W の上の辺の途中（21, 30）にある。吸着の確定の後始末が、国の戻る年からの W の辺にも z を
-  // 入れると、次に W の角を動かしたとき、W の輪が自分と交わる。
+  // 吸着先の角 z は、より新しい年まで続く隣の面 W の上の辺の途中（21, 30）にある。吸着確定後の後処理で、国が再び
+  // 存在する年からの W の辺にも z を入れると、次に W の角を動かしたときに W の輪郭が自己交差する。
   const zOnEdge = project([
     bare.histories.find((h) => h.featureId === F('P'))!,
     hist('H', [{ year: 0, features: [leafOf('H', ['h0', 'q', 'p', 'h3'], { parent: 'P' })], vertices: verts([['h0', -45, 0], ['q', -15, 0], ['p', -15, 30], ['h3', -45, 30]]) }]),
@@ -1714,7 +1717,10 @@ describe('最上位の地物として残った直轄領への編集を、でた�
   let fresh = 0;
   const nextName = (prefix: string): string => `${prefix}${String((fresh += 1))}`;
 
-  /** 確定まで進める。重なりを聞かれたら、直轄領だった側を残して相手を削る。確定しなければ null。取り消しで元へ戻ることも見る。 */
+  /**
+   * 確定まで進める。重なりの競合解決を求められたら、直轄領だった側を残して相手を削る。確定しなければ null を返す。
+   * 取り消しで元に戻ることも確認する。
+   */
   function settle<S>(root: DomainRoot, binding: { startProcess: (p: ReturnType<typeof createEditProposal<S>>) => ProcessResult<DomainRoot> }, proposal: ReturnType<typeof createEditProposal<S>>): DomainRoot | null {
     let result = binding.startProcess(proposal);
     if (result.status === PROCESS_STATUS.ConflictsPending) {
@@ -1731,7 +1737,8 @@ describe('最上位の地物として残った直轄領への編集を、でた�
     const f = at(root, 'D', year);
     return f?.kind === 'leaf' ? f : undefined;
   };
-  // 形を変える操作は、画面と同じく形を変える編集の束ねで確定する（後の年に増える重なりまで見る束ね）。
+  // 形状を変更する操作は、画面と同様に形状編集用のバインディングで確定する（より新しい年に増える
+  // 重なりまで検出するバインディング）。
   const shapeBindingOf = (access: Access) => createLiveShapeEditBinding(access, UI_COMMAND_LABEL.VertexMove);
   const attribute = (change: (f: LeafFeature) => Feature): Step => (root, year) => {
     const target = ownLeaf(root, year);
@@ -1858,7 +1865,10 @@ describe('最上位の地物として残った直轄領への編集を、でた�
     return null;
   };
 
-  /** 直轄領だけ、または直轄領が戻る年に終わる片だけを直す操作。止まる年から先は、どの地物の記録も変わらない。 */
+  /**
+   * 直轄領だけ、または直轄領が再び存在する年に終わる片だけを編集する操作。止まる年以降は、どの地物の記録も
+   * 変わらない。
+   */
   const OWN: ReadonlyArray<readonly [string, Step]> = [
     ['名前', attribute((f) => withAttributes(f, withName(f.attributes, nextName('旧領'))))],
     ['色', attribute((f) => ({ ...f, color: createColorInfo(false, '#aa0000', '#bb0000', '#cc0000') }))],
@@ -1878,7 +1888,10 @@ describe('最上位の地物として残った直轄領への編集を、でた�
       return split && dragCorner('片', [21, 11])(split, year);
     }],
   ];
-  /** 一緒に選んだ地物や新しい地物が、止まる年より先へも続く操作。止まる年から先は、直轄領が直轄領として居ることだけを見る。 */
+  /**
+   * 一緒に選んだ地物や新しい地物が、止まる年より新しい年にも続く操作。止まる年以降は、直轄領が直轄領として
+   * 存在することだけを確認する。
+   */
   const WIDER: ReadonlyArray<readonly [string, Step]> = [
     ['隣の面と合体', mergeWith('W')],
     ['元の下位領域と一緒に新しい上位領域へ', under(parentCreate({ name: '後継' }, parentNone), ['D', 'H'])],

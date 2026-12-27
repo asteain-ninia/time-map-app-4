@@ -24,14 +24,14 @@ import { dirname, resolve } from 'node:path';
 
 import { test, expect, type Page } from '@playwright/test';
 
-import {
-  addInputLayerBox,
-  armAddAreaTool,
-  besideSquareX,
-  commitOneFace,
-  launchApp,
-  placeVertices,
-  returnToViewMode,
+import {
+  addInputLayerBox,
+  armAddAreaTool,
+  besideSquareX,
+  commitOneFace,
+  launchApp,
+  placeVertices,
+  returnToViewMode,
   DEFAULT_FACE_HALF,
   listedFeatureCount,
 } from './helpers';
@@ -54,8 +54,8 @@ async function showFeaturesTab(page: Page): Promise<void> {
 
 async function featureListCount(page: Page): Promise<number> {
   await showFeaturesTab(page);
-  // 増分 4: 台帳は仮想スクロールなので **行の DOM 数 != 件数**。件数の真実源は
-  // `unified-list-count` の表示で、共通ヘルパ 1 本に寄せてある（helpers.listedFeatureCount）。
+  // 増分 4: 台帳は仮想スクロールなので **行の DOM 数 != 件数**。件数の正本は `unified-list-count`
+  // の表示で、共通ヘルパー 1 本にまとめてある（helpers.listedFeatureCount）。
   return listedFeatureCount(page);
 }
 

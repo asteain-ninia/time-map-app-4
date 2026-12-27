@@ -50,7 +50,10 @@ export interface AnchorLaneBinding {
    * スナップショットの中の、選んでいる地物の名前を引く。無ければ空文字。
    */
   readonly names: readonly string[];
-  /** 描いている系列（選んでいる地物の自分の系列）。編集時刻バッジが「この年に錨があるか」を見る。 */
+  /**
+   * 描画している系列（選択中の地物自身の系列）。編集時刻バッジが「この年に歴史の錨があるか」を
+   * 判定するために使う。
+   */
   readonly governingSeries: AnchorSeries | null;
   /**
    * 存在する区間の索引（記録 1 式ごと。`liveExistenceIndex`）。存在の帯（`source.runs`）と、見出しの「もう

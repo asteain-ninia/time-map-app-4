@@ -223,8 +223,8 @@ export interface IpcDeps {
    */
   readonly acceptCloseAck: (payload: unknown, senderId: number) => void;
   /**
-   * 送信元がこのアプリのウィンドウの `webContents` なら `true`。すべての invoke ハンドラで調べ、違えば、例外を投げずに
-   * キャンセルや何もしない応答を返す。呼び出し側（単体テストも）が必ず決めるよう、必須にしている。
+   * 送信元がこのアプリのウィンドウの `webContents` なら `true`。すべての invoke ハンドラで検証し、一致しない場合は
+   * 例外を投げずにキャンセルや何もしない応答を返す。呼び出し側（単体テストを含む）が必ず指定するよう必須にしている。
    */
   readonly isTrustedSender: (senderId: number) => boolean;
 }

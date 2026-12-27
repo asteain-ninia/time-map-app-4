@@ -860,7 +860,7 @@ export function corrupt(
  * `stuck` is set if inconsistencies remain but NO offered option is certified safe
  * (the repair catalogue cannot resolve the project without growing the report).
  */
-/** 所有者の裁定で「そのまま残す」だけが許される集約地物の行。読み込みは完了できるが、検査は行を残す。 */
+/** 所有者の裁定で「そのまま残す」だけが許される集約地物の行。読み込みは完了できるが、検査後もこの行は残る。 */
 function keepableEmptyAggregate(i: Inconsistency): boolean {
   if (i.kind !== INCONSISTENCY.ShapePreservation || i.detail !== NEVER_EXISTS_DETAIL.Aggregate) return false;
   const options = repairOptionsFor(i);
@@ -938,9 +938,9 @@ export function repairToFixpoint(project: DomainProject): {
         // Production-honesty law: `resolved` must imply the report did not grow AND
         // the targeted inconsistency is gone (受け入れ基準5 contract).
         if (applied.resolved && (grew || !targetGone)) honestyViolated = true;
-        // UI は利用者が欠けた地物の除外・所属解除など明示的な修復を選んだ後、最後の子を失った集約地物を
-        // 別の「そのまま残す」行で確認する。repairAndRecheck はこの新行のため resolved=false と答える。
-        // ほかの問題を増やす修復はこれまでどおり採用しない。
+        // UI は、利用者が欠けた地物の除外・所属解除などの明示的な修復を選んだ後、最後の下位領域を失った
+        // 集約地物を別の「そのまま残す」行で確認する。repairAndRecheck はこの新しい行のため
+        // resolved=false を返す。ほかの問題を増やす修復はこれまでどおり採用しない。
         const previousActionable = report.inconsistencies.filter((i) => !keepableEmptyAggregate(i));
         const nextActionable = applied.remaining.inconsistencies.filter((i) => !keepableEmptyAggregate(i));
         const added = addedInconsistencies(report.inconsistencies, applied.remaining.inconsistencies);
@@ -1178,10 +1178,10 @@ export function applyStructCmd(
         newId,
         createCoordinate((sCoord.lon + eCoord.lon) / 2, (sCoord.lat + eCoord.lat) / 2),
       );
-      // 同じ辺を引く面（共有辺の隣。別の系列に居ても）にも同じ頂点を入れる。重なりの競合解決が削った角を入れるのと
-      // 同じ 1 本（`insertVertexIntoAreaEdge`）で、どの錨も挿さずに、その辺を同じ座標で持つ全部の錨へ入れる。押した面
-      // にだけ入れると、隣の辺の途中に頂点が乗る T 字の継ぎ目になる。経度 ±180 をまたぐ辺では、座標の素の平均が辺の上に
-      // 乗らないので入らない。
+      // 同じ辺を持つ面（共有辺で隣り合う面。別の系列にあっても）にも同じ頂点を入れる。重なりの競合解決で削った角を
+      // 入れるのと同じ関数（`insertVertexIntoAreaEdge`）を使い、新しい錨は挿入せずに、その辺を同じ座標で持つすべての
+      // 錨に入れる。押した面にだけ入れると、隣の辺の途中に頂点が乗る T 字の継ぎ目になる。経度 ±180 をまたぐ辺では、
+      // 座標の単純な平均が辺の上に乗らないので入らない。
       const inserted = insertVertexIntoAreaEdge(
         project.histories,
         { startVertexId: startV, endVertexId: endV },

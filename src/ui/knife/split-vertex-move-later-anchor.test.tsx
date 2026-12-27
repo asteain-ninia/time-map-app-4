@@ -94,7 +94,10 @@ function gridWith(corner: WorldCoordinate): DomainRoot {
   return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
 }
 
-/** 画面の真似: 確定済みの根を 1 つ持ち、id を通しで振る。競合解決のダイアログが出たら編集した側を優先して解く。 */
+/**
+ * 画面操作の模擬: 確定済みのルートを 1 つ持ち、id を通し番号で振る。競合解決のダイアログが出たら編集した側を
+ * 優先して解決する。
+ */
 class Session {
   root: DomainRoot;
   private n = 0;
@@ -238,8 +241,8 @@ describe('分割が作り直した角を分けた年に動かすと、後の年�
     [false, true],
     [true, true],
   ])('頂点の移動の確定に目盛りの外の座標を渡した形でも同じ（先に D を分ける=%s・先に C の別の角を動かす=%s）', (splitD, moveOther) => {
-    // 画面の 1 点の移動は体を目盛りに揃えてから確定に渡す（`edit-session-snapshot.ts`）。ここは確定に端数の座標を
-    // そのまま渡して、記録に目盛りの外の体を入れる。
+    // 画面の 1 点の移動は座標を目盛りに揃えてから確定に渡す（`edit-session-snapshot.ts`）。ここは確定に端数の
+    // 座標をそのまま渡して、記録に目盛りの外の座標を入れる。
     const s = new Session(gridWith(createCoordinate(20, 10)));
     if (splitD) s.split(1200, 'D', (0 + 10) / 2 + 0.37, 'east');
     if (moveOther) s.moveVertex(2500, 'C', gridId(30, 0), createCoordinate(30 - 0.41, 0 + 1.13));

@@ -230,8 +230,9 @@ describe('applySplitProposal', () => {
       };
     }
 
-    // 確定の口は時刻の関門より前に試しの確定を作るので、その年に居ない地物の提案でも投げない（関門が「その年には
-    // 居ない」と断る。`ui/consistency-binding.test.tsx` の時刻の断りの単体）。何も書かずにそのまま返す。
+    // 確定処理は時刻の関門より前に試しの確定を作るため、その年に存在しない地物の提案でも例外を投げない（関門が
+    // 「その年には居ない」と拒否する。`ui/consistency-binding.test.tsx` の時刻の拒否の単体テスト）。何も
+    // 書かずにそのまま返す。
     it('分割・穴あけ: その年に居ない地物（自分の歴史が後の年から）なら、何も書かずにそのまま返す', () => {
       const child = squareLeaf('child', ['c0', 'c1', 'c2'], [0, 1, 2]);
       const root: DomainProject = {
@@ -543,8 +544,8 @@ describe('applySplitProposal', () => {
       snapshot: { feature: inheritor.feature, vertices: inheritor.vertices, sharedCandidateIds: new Map() },
     });
 
-    // 新地物 f-new は共有 cut 境界 vi-1 を cite し、加えて自分の私的頂点 vn-1, vn-2 を持つ.
-    // 継承地物の新形状は vi-1(共有), vi-2, vi-3(非共有) を cite する.
+    // 新地物 f-new は共有の分断線境界 vi-1 を参照し、加えて固有の頂点 vn-1, vn-2 を持つ。継承地物の
+    // 新形状は vi-1（共有）、vi-2、vi-3（非共有）を参照する。
     const vn1 = createVertex(asVertexId('vn-1'), { lon: 10, lat: 0 });
     const vn2 = createVertex(asVertexId('vn-2'), { lon: 11, lat: 0 });
     const newSideFeature = createLeafFeature(
@@ -624,8 +625,8 @@ describe('applySplitProposal', () => {
       calendar,
     );
 
-    // 継承地物 f-inh の 500 スナップショットから、その非共有頂点 vi-3 を通常の形状編集で移動する
-    // （id 列は不変、body だけ移動 = 同 id・新座標）.
+    // 継承地物 f-inh の 500 年のスナップショットから、その非共有頂点 vi-3 を通常の形状編集で
+    // 移動する（id の並びは不変で、body だけ移動 = 同じ id・新しい座標）。
     const inhHist = next.histories.find((h) => h.featureId === inheritor.feature.id)!;
     const oSnap = inhHist.series.entries.find((e) => e.start.year === 500)!.anchor.snapshot;
     const oFeat = oSnap.features.find((f) => f.id === inheritor.feature.id)!;
@@ -758,8 +759,8 @@ describe('applySplitProposal', () => {
       calendar,
     );
 
-    // 新地物 f-new の 500 スナップショットから、その私的頂点 vn-1 を通常の形状編集で移動する
-    // （id 列は不変、body だけ移動 = 同 id・新座標）.
+    // 新地物 f-new の 500 年のスナップショットから、その固有の頂点 vn-1 を通常の形状編集で移動する
+    // （id の並びは不変で、body だけ移動 = 同じ id・新しい座標）。
     const nfHist = next.histories.find((h) => h.featureId === newSideFeature.id)!;
     const nSnap = nfHist.series.entries.find((e) => e.start.year === 500)!.anchor.snapshot;
     const nFeat = nSnap.features.find((f) => f.id === newSideFeature.id)!;
@@ -1085,9 +1086,10 @@ describe('applyMergeProposal', () => {
 // --- 増分 2 の手直し: 保存の意味論 -------------------------------------------
 
 describe('applyEditProposal — 保存した属性を前へ引き継ぐ（A1 / 反証 F1）', () => {
-  // 子の後の年に錨があると、その錨には直す前の **旧名** が書かれている。引き継ぎが無いと「1000 年で改名 →
-  // 2000 年で旧名に戻る」が起きる（直す前は、下位領域が上位領域の錨の中に書かれていて、兄弟を直すたびに立つ
-  // 上位領域の錨がこの形を作った。いまは記録の置き場が 1 通り（B58）で、材料も子ごとの歴史の錨に写す）。
+  // 子のより新しい年に歴史の錨があると、その錨には直す前の **旧名** が書かれている。引き継ぎが無いと「1000
+  // 年で改名 → 2000 年で旧名に戻る」が起きる（直す前は、下位領域が上位領域の錨の中に書かれていて、
+  // 兄弟地物を直すたびに作られる上位領域の錨がこの形になっていた。いまは記録の置き場が 1 通り（B58）で、
+  // データも子ごとの歴史の錨に写す）。
   function aggregateProject(): {
     root: DomainProject;
     childA: ReturnType<typeof asFeatureId>;

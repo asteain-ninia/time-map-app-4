@@ -37,7 +37,10 @@ function coordinatesOf(ids: readonly VertexId[], store: VertexStore): WorldCoord
   return out;
 }
 
-/** 輪の辺ごとの経度の進み（目盛りの整数。東が正）。読めない一周の輪と、引けない頂点がある輪は undefined。 */
+/**
+ * 輪の辺ごとの経度の変化量（目盛りの整数。東方向が正）。解釈できない一周の輪、または取得できない頂点を含む
+ * 輪の場合は undefined を返す。
+ */
 export function ringEdgeSteps(
   ids: readonly VertexId[],
   circling: boolean,
@@ -50,8 +53,8 @@ export function ringEdgeSteps(
 export const wayOfStep = (step: number): EdgeWay => ({ eastward: step > 0, long: Math.abs(step) >= HALF_TURN_CELLS });
 
 /**
- * 輪 `ring` の `index` 番目の辺（i → i+1）の進み方。両端だけで決まる辺（普通の輪と 3 点以上の一周の輪）と、読めない輪は
- * undefined。undefined の辺は、両端を短いほうでつなぐ。
+ * 輪 `ring` の `index` 番目の辺（i → i+1）の進み方を返す。両端だけで決まる辺（通常の輪と 3 点以上の一周の輪）および
+ * 解釈できない輪の場合は undefined を返す。undefined の辺は、両端を短いほうでつなぐ。
  */
 export function wayOfShortRingEdge(ring: Ring, index: number, store: VertexStore): EdgeWay | undefined {
   if (ring.circlingSide === undefined || ring.vertexIds.length > 2) return undefined;
@@ -77,8 +80,9 @@ interface AddedVertex {
 }
 
 /**
- * 足した頂点は、元の辺の真ん中から近いほう（東西 180 度以内）にあると読んで、元の辺の進みを 2 つに分ける。画面で
- * 辺の真ん中から引く量は半周未満なので、引いたとおりの進み方になる。ちょうど 180 度離れていれば西にあると読む。
+ * 追加した頂点は、元の辺の中点から近い側（東西 180 度以内）にあるとみなして、元の辺の進み方を 2 つに分ける。
+ * 画面で辺の中点から引く量は半周未満なので、操作したとおりの進み方になる。ちょうど 180 度離れている場合は
+ * 西にあるとみなす。
  */
 function readAddedVertex(
   ids: readonly VertexId[],
@@ -119,9 +123,9 @@ export interface EdgeSplit {
 }
 
 /**
- * 並びの `index` 番目に頂点を足した後に残った、半周以上の辺の割り方。点は必要最小の数で、辺の上に等しい間隔で置く
- * （`longEdgeSplitPoints`）ので、土地の形は変わらない。2 点の一周の輪は半周以上の辺を持てるので、割らない。
- * 普通の輪では、足した頂点の両側の辺だけを見る。
+ * 並びの `index` 番目に頂点を追加した後に残る、半周以上の辺の分割方法を返す。分割点は必要最小限の数で辺上に
+ * 等間隔で置く（`longEdgeSplitPoints`）ため、土地の形は変わらない。2 点の一周の輪は半周以上の辺を持てるため
+ * 分割しない。通常の輪では、追加した頂点の両側の辺のみを確認する。
  */
 export function splitsAroundAdded(
   ids: readonly VertexId[],
@@ -142,7 +146,10 @@ export function splitsAroundAdded(
   });
 }
 
-/** 頂点を足した辺の、足した後の並びの中の番号。足した頂点の両隣が、その辺の両端であること。無ければ -1。 */
+/**
+ * 頂点を追加した辺の、追加後の並びにおける番号。追加した頂点の両隣が、その辺の両端であること。該当が
+ * 無ければ -1 を返す。
+ */
 export function addedIndexIn(
   ids: readonly VertexId[],
   edge: { readonly a: ReadonlySet<VertexId>; readonly b: ReadonlySet<VertexId> },
@@ -157,9 +164,10 @@ export function addedIndexIn(
 }
 
 /**
- * 地物の輪のうち、辺 `edge` に頂点 `added` を足したものに残った半周以上の辺を割る（{@link splitsAroundAdded}）。
- * 普通の輪は `ordinaryToo` のときだけ割る（一周の輪と共有する辺に足したとき。普通の輪だけの操作は長い辺を断る）。
- * `idOf` は割る点の番号を決める。割る辺が無ければ、同じ地物と空の頂点を返す。
+ * 地物の輪のうち、辺 `edge` に頂点 `added` を追加した後に残る半周以上の辺を分割する
+ * （{@link splitsAroundAdded}）。通常の輪は `ordinaryToo` が真のときだけ分割する（一周の輪と共有する辺に
+ * 追加したとき。通常の輪だけの操作では長い辺を拒否する）。`idOf` は分割点の番号を決める。分割する辺が無ければ、
+ * 元の地物と空の頂点一覧を返す。
  */
 export function splitLongEdgesAroundAdded(
   feature: Feature,

@@ -1,6 +1,6 @@
-// 地図の上のドラッグ・クリックと頂点の削除を、画面と同じ合成（`createMountHitTest`・`PointerDispatcher`・
-// `createVertexDeleteBinding`）で当てる試験の部品。当たり判定・吸着・確定の関門・確定の手続きを、画面を
-// 描かずに通す。押す場所と離す場所は世界の座標で渡す。単体だけが使う。
+// 地図上のドラッグ・クリックと頂点の削除を、画面と同じ構成（`createMountHitTest`・`PointerDispatcher`・
+// `createVertexDeleteBinding`）で適用するテスト用部品。当たり判定・吸着・確定前の検証・確定の手続きを、
+// 画面を描画せずに実行する。押す場所と離す場所はワールド座標で渡す。単体テストでのみ使用する。
 
 import type { AddHostPorts } from './add/host-ports';
 import { createVertexDeleteBinding, type LiveConsistencyBinding } from './consistency-binding';

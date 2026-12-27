@@ -1,5 +1,6 @@
-// 乱数の操作列の検査が使う、1 手ぶんの確定。画面と同じ束ねで命令を作り、画面は描かない。
-// 新しい番号は手の番号（`step`）から作るので、同じ手を別の記録に当てても同じ番号になる。
+// 乱数の操作列の検査で使う、1 手ぶんの確定処理。画面と同じまとめ方で命令を組み立て、画面は
+// 描かない。新しい番号は手の番号（`step`）から作るため、同じ手を別の記録に適用しても同じ
+// 番号になる。
 
 import { parentCreate, parentNone } from '../domain/affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../domain/affiliation/proposal';

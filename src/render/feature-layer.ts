@@ -791,8 +791,9 @@ interface WorldParts {
 const worldPartsCache = new WeakMap<WorldArea, Map<number, WorldParts>>();
 
 /**
- * 世界を一周する輪を持つ面を、許容誤差 `toleranceDeg` で簡略化して描く形に直す。塗りと枠線は同じ点を使う。
- * 海岸線は両端を残すので、周の境目は続いたままになる。極の線で切れた枠線は両端が大事なので、簡略化しない。
+ * 世界を一周する輪を持つ面を、許容誤差 `toleranceDeg` で簡略化して描画用の形に変換する。塗りと枠線は同じ
+ * 点を使う。海岸線は両端を残すので、周の境目は途切れない。極の線で切れた枠線は両端を残す必要があるため、
+ * 簡略化しない。
  */
 function worldParts(area: WorldArea, toleranceDeg: number): WorldParts {
   let byTol = worldPartsCache.get(area);

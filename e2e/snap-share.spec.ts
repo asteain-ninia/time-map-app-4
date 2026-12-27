@@ -261,8 +261,8 @@ test.describe('増分 3 — 帯の中身（K-2 / K-3）', () => {
       await expect(page.getByTestId('app-shell')).toBeVisible();
       const empty = await mapAreaRect(page);
 
-      // 道具を構える ＝ 道具名・対象・次の一手・設定・確定が**本物の API 経由で**入る
-      // （増分 1 の申し送り「対象欄検査を本物 API 経由に」）。
+      // ツールを準備する ＝ ツール名・対象・次の操作・設定・確定が**本物の API 経由で**入る（増分 1
+      // の申し送り「対象欄検査を本物 API 経由に」）。
       await armAddAreaTool(page);
       await expect(page.getByTestId('option-bar-tool')).toContainText('面を描く');
       const armed = await mapAreaRect(page);

@@ -31,8 +31,8 @@ import {
 import { SnapOptions } from './SnapOptions';
 
 /**
- * 実機と同じ結線（設定を持ち、受け取った値を **店と同じ規則で丸めて** 返す親）。
- * `AddToolController` → `store.setSnapSettings` がやっていることの写しである。
+ * 実機と同じ接続（設定を持ち、受け取った値を **ストアと同じ規則で丸めて** 返す親）。
+ * `AddToolController` → `store.setSnapSettings` が行っている処理のコピーである。
  */
 function Harness(): JSX.Element {
   const [settings, setSettings] = useState<SnapSettings>(DEFAULT_SNAP_SETTINGS);
@@ -69,8 +69,8 @@ describe('SnapOptions 許容値の欄（打っている間は書き換えない 
     const input = await openPanel(user);
 
     await user.clear(input);
-    // 上限（50）を超える数を **3 文字かけて** 打つ。丸めが打鍵のたびに効いていた頃は、
-    // 2 文字目を入れる前に欄が「50」へ入れ替わり、「999」とは打てなかった。
+    // 上限（50）を超える数を **3 文字かけて** 入力する。丸めがキーを押すたびに効いていた頃は、2
+    // 文字目を入れる前に欄が「50」へ入れ替わり、「999」とは入力できなかった。
     await user.type(input, '999');
     expect(input.value).toBe('999');
 

@@ -1,5 +1,5 @@
-// 頂点の削除を、同じ地物のより新しい年の歴史の錨へ引き継ぐ部品（B654。技術方針 §6.22）。
-// 画面の束ねを通した検査は `src/ui/consistency-binding.delete-reaches-later.test.tsx`。
+// 頂点の削除を、同じ地物のより新しい年の歴史の錨へ引き継ぐ処理（B654。技術方針 §6.22）。UI の
+// バインディングを通したテストは `src/ui/consistency-binding.delete-reaches-later.test.tsx`。
 import { describe, expect, it } from 'vitest';
 
 import { createAnchor } from '../anchor';

@@ -669,7 +669,7 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
         return;
       }
       // 最後の座標をエッジ滑りと吸着の軽量経路に通してから、完了処理を実行する（受け入れ基準9 /
-      // 教訓 5.7）。開始位置へ戻るドラッグを弾く `prepareRelease` の何もしない検査はそのまま
+      // 教訓 5.7）。開始位置へ戻るドラッグを除外する `prepareRelease` の変更有無の検査はそのまま
       // 働くが、クリックがここに到達することはない。
       confirm(applyMove(session, deps.screenToWorld(point)), false);
     },

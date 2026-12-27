@@ -129,9 +129,9 @@ function targetLeaf(): { feature: Feature; store: VertexStore } {
 }
 
 /**
- * 経度 −170°〜170° に広がる横長の面 (緯度は [0,10])。途中に頂点があるので 1 辺はどれも
- * 90 度以下 ―― この面自体は保存できる。だが横向きに切ると、集合演算が一直線上に並ぶ
- * 途中の頂点を落とすので、切り口と関係の無い外周が「1 本で 340 度」に化ける (N-51)。
+ * 経度 −170°〜170° に広がる横長の面（緯度は [0,10]）。途中に頂点があるため 1 辺はどれも 90
+ * 度以下で、この面自体は保存できる。しかし横向きに切断すると、集合演算が一直線上に並ぶ途中の頂点を
+ * 削除するため、切り口とは無関係な外周が「1 本で 340 度」になってしまう（N-51）。
  */
 function wideTargetLeaf(): { feature: Feature; store: VertexStore } {
   return leafFrom([
@@ -244,8 +244,9 @@ function mountKnife(
         screenToWorld={screenToWorld}
         featureAtPoint={featureAtPoint}
         drawSink={drawSink}
-        // 確定を 1 コマ遅らせる口は **同期の実装**を差し込む（増分 7 の中身 9 の作法）。
-        // 実機は rAF → setTimeout で遅らせるが、検査で押すのは「確定が通るか」なので同期で走らせる。
+        // 確定処理を 1 フレーム遅らせるインターフェースには **同期の実装**を注入する（増分 7 の項目 9
+        // の作法）。実機では rAF → setTimeout で遅らせるが、このテストで確認するのは「確定が通るか」
+        // なので同期的に実行する。
         commitScheduler={
           extra.commitScheduler ??
           ((run) => {
@@ -474,8 +475,8 @@ describe('KnifeToolController — inheritor modal + save → U13 (受け入れ�
   });
 
   it('種別ラベルを入れると新しい地物に載る（フォームの入力を落とさない）', () => {
-    // 中継が `attributes` と `color` の 2 つだけを取り出していたため、利用者がフォームへ
-    // 入れた種別ラベルが黙って捨てられていた。追加の道具と同じく丸ごと渡す形に揃えた。
+    // 中継処理が `attributes` と `color` の 2 つだけを取り出していたため、利用者がフォームに
+    // 入力した種別ラベルがそのまま破棄されていた。追加ツールと同じく、丸ごと渡す形に揃えた。
     const h = mountKnife();
     splitToModal(h);
     fireEvent.click(screen.getByTestId('knife-confirm-inheritor'));
@@ -488,9 +489,9 @@ describe('KnifeToolController — inheritor modal + save → U13 (受け入れ�
     h.unmount();
   });
 
-  // B330: 継承先の板を開いたまま扁平率を変えると、板の面積は新しい設定で測り直されるのに
-  // 既定の継承先は分断線を確定した時点の大小のままだった。緯度 0〜80 度の面を 35 度で
-  // 横に切ると、球（扁平率 0）では下の片が大きく、扁平率 0.5 では上の片が大きい。
+  // B330: 継承先のモーダルを開いたまま扁平率を変えると、モーダル上の面積は新しい設定で
+  // 再計算されるのに、既定の継承先は分断線を確定した時点の大小のままだった。緯度 0〜80 度の面を 35
+  // 度で横に切ると、球（扁平率 0）では下の片が大きく、扁平率 0.5 では上の片が大きい。
   function splitTallToModal(h: Harness): void {
     activateKnife(h.store);
     clickInput(5, 5);
@@ -642,9 +643,9 @@ describe('KnifeToolController — 非継承側の素性は右パネルで受け�
     const h = mountKnife();
     enterProperties(h);
 
-    // 保存は右パネルの［保存］が持つので、帯に［確定］は出さない（同じ働きのボタンを
-    // 2 か所に置かない）。［キャンセル］は残す ―― 空にすると名前を打っている途中で取りやめる
-    // 手が Escape だけになり、その Escape も名前欄に焦点があるあいだは届かない。
+    // 保存は右パネルの［保存］が担当するので、帯に［確定］は出さない（同じ働きのボタンを 2 か所に
+    // 置かない）。［キャンセル］は残す。無くすと名前を入力している途中で取りやめる手段が Escape
+    // だけになり、その Escape も名前欄にフォーカスがある間は届かない。
     expect(screen.getByTestId('knife-cancel')).toBeInTheDocument();
     expect(screen.queryByTestId('knife-confirm-cut')).not.toBeInTheDocument();
     // **わざと壊すなら**: `nextStep` の局面分岐を外すと、ドメインの案内文
@@ -716,9 +717,9 @@ describe('KnifeToolController — 確定したあとも道具を持ったまま 
   });
 
   it('確定直後は道具が鍵盤を持っていない（＝ Ctrl+Z が大域の履歴へ届く）', async () => {
-    // 設計書 §D.4 の表: 確定した直後は `focusOwner` が `map` に戻っていること。道具が
-    // 「下書きを持っている」と名乗り続けると、ホストが大域の割り振りを降ろしたままに
-    // するので、間違えた直後の Ctrl+Z が無反応になる（報告 04 §3.5 と同じ形）。
+    // 設計書 §D.4 の表: 確定した直後は `focusOwner` が `map` に戻っていること。ツールが「下書きを
+    // 持っている」と報告し続けると、ホストが大域の割り振りを解除したままにするので、間違えた直後の
+    // Ctrl+Z が無反応になる（報告 04 §3.5 と同じ形）。
     const drawing: boolean[] = [];
     const h = mountKnife(committed, targetLeaf(), (v) => drawing.push(v));
     activateKnife(h.store);
@@ -759,8 +760,8 @@ describe('KnifeToolController — 断りと対象欄はオプションバーが�
     fireEvent.click(screen.getByTestId('knife-confirm-inheritor'));
     fireEvent.submit(screen.getByTestId('add-property-form'));
 
-    // 地図側は **hidden の観測ミラー**だけ（旧版はここに pointer-events: auto の板が
-    // あって、断りが出ているあいだ地図のクリックを奪っていた＝K-2）。
+    // 地図側は **hidden の観測ミラー**だけ（旧版はここに pointer-events: auto の要素があって、
+    // 断りの表示が出ている間、地図のクリックを奪っていた＝K-2）。
     const mirror = screen.getByTestId('knife-rejected');
     expect(mirror).not.toBeVisible();
     // 押せる［キャンセル］は帯の確定欄にある（地図の上には無い）。
@@ -889,8 +890,8 @@ describe('KnifeToolController — 集合演算が消した頂点を挿し直し�
     const h = mountKnife(committed, wideTargetLeaf());
     activateKnife(h.store);
     clickInput(5, 5); // 対象の面を選ぶ
-    // 緯度 5 を西の外から東の外まで貫く分断線 (1 辺はどれも 90 度以下で引く)。集合演算は片の
-    // 外周の途中の頂点を消して「1 本で 340 度」にするが、元の頂点を挿し直すので断られない。
+    // 緯度 5 を西の外から東の外まで貫く分断線 (1 辺はどれも 90 度以下で引く)。集合演算は片の外周の
+    // 途中の頂点を消して「1 本で 340 度」にするが、元の頂点を挿入し直すので拒否されない。
     clickInput(-175, 5);
     clickInput(-90, 5);
     clickInput(0, 5);
@@ -956,8 +957,8 @@ describe('KnifeToolController — 一時状態全経路破棄 (受け入れ基�
     // 増分 5 の手直し 2 回目で足した段）。板が出ているあいだ点列はまだ生きている。
     expect(screen.getByTestId('knife-draft-discard-confirm')).toBeInTheDocument();
     expect(screen.getByTestId('knife-cut-count').textContent).toBe('2');
-    // 利用者自身の Escape で出た板なので、もう一度の Escape は「捨てる」＝先へ進む
-    // （「このままにする」にすると板が開いては閉じるだけの輪になる＝教訓 5.70）。
+    // 利用者自身の Escape で表示されたダイアログなので、もう一度の Escape は「捨てる」＝先へ進む
+    // （「このままにする」にするとダイアログが開いては閉じるだけのループになる＝教訓 5.70）。
     act(() => {
       fireEvent.keyDown(window, { key: 'Escape' });
     });
@@ -1269,8 +1270,8 @@ describe('KnifeToolController — バグハント第11波 (#3/#6): focus guard o
     // Ctrl+Z undoes one cut point (2 → 1).
     act(() => fireEvent.keyDown(button, { key: 'z', ctrlKey: true }));
     expect(screen.getByTestId('knife-cut-count').textContent).toBe('1');
-    // Escape は階段の 1 段目 ―― 残りの点列をまとめて捨てる（道具は降りない。増分 5 の
-    // 手直し B1 / 設計書 §D.4.1「1 つずつ戻すのは Ctrl+Z、まとめて捨てるのは Escape」）。
+    // Escape は最初の段階として、残りの点列を一括で破棄する（道具は終了しない。増分 5 の手直し B1 /
+    // 設計書 §D.4.1「1 つずつ戻すのは Ctrl+Z、まとめて捨てるのは Escape」）。
     act(() => fireEvent.keyDown(button, { key: 'Escape' }));
     expect(screen.getByTestId('knife-tool')).toBeInTheDocument();
     expect(screen.getByTestId('knife-cut-count').textContent).toBe('0');
@@ -1335,8 +1336,8 @@ describe('KnifeToolController — 固定円閉線判定 tracks the LIVE store ca
       p.lon >= 0 && p.lon <= 10 && p.lat >= 0 && p.lat <= 10 ? TARGET_ID : null;
 
     const optionBar = new OptionBarStore();
-    // 素性入力は右パネルの「新規の姿」で受ける（司令塔の決定 (5)）。この describe は
-    // 固定円の判定しか見ないが、**実物と同じ形で組む**ために橋も一緒に載せる。
+    // 素性入力は右パネルの「新規の姿」で受け付ける（司令塔の決定 (5)）。この describe は固定円の
+    // 判定しか確認しないが、**実物と同じ構成にする**ために橋も一緒に組み込む。
     const addDraft = new AddDraftStore();
     const utils = render(
       <>
@@ -1678,8 +1679,8 @@ describe('増分 8B — 分断線を引いている間（N-10）', () => {
   });
 
   it('穴のある面には「2 つにしか分かれない」を出さない（増分 8B の手直し: 穴のある面も n 分割になる）', () => {
-    // 以前（V10 ③）は穴のある面を延長で切る 2 分割の経路へ回し、その旨を予告していた。
-    // いまは外周を切片で分けて穴を差し引くので、穴だけを持つ面は 2 つにまとまらない（B69）。
+    // 以前（V10 ③）は穴のある面を延長で切る 2 分割の処理へ回し、その旨を表示していた。現在は外周を
+    // 切片で分けて穴を差し引くので、穴だけを持つ面は 2 つにまとまらない（B69）。
     const fixture = holedLeaf();
     const h = mountKnife(committed, fixture, undefined, {
       resolveLeafShape: () => fixture.shape,
@@ -1692,7 +1693,8 @@ describe('増分 8B — 分断線を引いている間（N-10）', () => {
     fireEvent.click(screen.getByTestId('knife-confirm-cut'));
     expect(screen.getByTestId('knife-inheritor-dialog')).toBeInTheDocument();
     expect(screen.queryByTestId('knife-two-pieces-note')).not.toBeInTheDocument();
-    // 穴を縦に貫く線は外周を 1 回だけ渡る切片なので、引いた所だけを切って 2 片。延長の注記も無い。
+    // 穴を縦に貫く線は外周を 1 回だけ横切る切片なので、引いた所だけを切って 2 つに分かれる。延長の
+    // 注記もない。
     expect(screen.queryByTestId('knife-beyond-line-note')).not.toBeInTheDocument();
     expect(screen.getByTestId('knife-choose-1')).toBeInTheDocument();
     expect(screen.queryByTestId('knife-choose-2')).not.toBeInTheDocument();
@@ -1915,8 +1917,8 @@ function uLeaf(): { feature: Feature; store: VertexStore } {
 }
 
 describe('掴んでいた面が消えたとき（B112。「構えている」の条件）', () => {
-  // 実機では読み込みの文があとから状態行を上書きするので、言ってしまっても E2E からは読めない
-  // （控えも年が動くと捨てられる）。呼ばれたかどうかをここで見る。
+  // 実機では読み込みの文があとから状態行を上書きするため、出力しても E2E からは確認できない（控えも
+  // 年が変わると破棄される）。呼ばれたかどうかをここで確認する。
   function drawnOnVanishingFace(): { h: Harness; onTargetGone: Mock; vanish: () => void } {
     const fixture = targetLeaf();
     let gone = false;

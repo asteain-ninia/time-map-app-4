@@ -32,7 +32,8 @@ describe('ui-settings bridge — gridVisible persistence (FR-13)', () => {
   });
 });
 
-// 新しい項目を片方の写しにだけ足すと型では落ちないことがある（取り違えも同じ）ため、値で確かめる。
+// 新しい項目を片方の写しにだけ足すと、型チェックでは検出できないことがある（取り違えも同じ）ため、
+// 値で検証する。
 describe('ui-settings bridge — プロジェクト設定の全項目が保存と読み込みで変わらない（FR-103・FR-109）', () => {
   const changed: ProjectSettings = {
     projectName: '出界',

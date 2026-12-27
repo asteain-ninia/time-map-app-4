@@ -163,7 +163,10 @@ describe('戻る部品が残っていないときの、次の Tab の起点（B4
     );
   }
 
-  /** 板を閉じ、その間に焦点が入った要素を順に返す。ブラウザは最後に外した所を次の Tab の起点にする。 */
+  /**
+   * 板を閉じ、その間にフォーカスが入った要素を順に返す。ブラウザは最後にフォーカスが外れた場所を次の
+   * Tab の起点にする。
+   */
   async function closeAndTrace(): Promise<(string | null)[]> {
     screen.getByTestId('dialog').focus();
     const visited: (string | null)[] = [];

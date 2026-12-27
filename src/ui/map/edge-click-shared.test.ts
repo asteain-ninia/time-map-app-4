@@ -182,8 +182,8 @@ describe('辺の中点のクリック × 隣と共有している辺（App と�
     h.port.release({ x: 7, y: 5 }, true);
     expect(h.commands).toHaveLength(2);
     const moved = h.root();
-    // 動かした頂点は番号が変わることがある。A の輪の 3 番目と B の輪の 5 番目が同じ頂点で、
-    // 両方の写しとも動いた先の座標を持つこと（境界が一緒に動くこと）を見る。
+    // 動かした頂点は番号が変わることがある。A の輪郭の 3 番目と B の輪郭の 5 番目が同じ頂点で、
+    // 両方の写しとも動いた先の座標を持つこと（境界が一緒に動くこと）を確認する。
     expect(ringOf(moved, 'A')[2]).toBe(ringOf(moved, 'B')[4]);
     expect(bodyAtRingPosition(moved, 'A', 2)).toEqual(createCoordinate(7, 5));
     expect(bodyAtRingPosition(moved, 'B', 4)).toEqual(createCoordinate(7, 5));

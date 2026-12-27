@@ -120,8 +120,8 @@ describe('redrawWatch (Canvas 再描画の watch 集合)', () => {
       { ...s, projectSettings: { ...s.projectSettings, gridColor: '#ff0000' } },
       { ...s, projectSettings: { ...s.projectSettings, gridOpacity: 0.1 } },
       { ...s, projectSettings: { ...s.projectSettings, gridVisible: false } },
-      // FR-13 / K-6: 上部バーのトグルが書く **セッション限りの上書き**。ここを watch に
-      // 入れ忘れると、押しても線が消えない（設定は変わらないので他の watch も動かない）。
+      // FR-13 / K-6: 上部バーのトグルが書き込む **セッション限りの上書き**。ここを watch に入れ
+      // 忘れると、押しても線が消えない（設定は変わらないため他の watch も動かない）。
       { ...s, gridVisibleOverride: false },
     ];
     for (const next of changed) {
@@ -146,9 +146,9 @@ describe('redrawWatch (Canvas 再描画の watch 集合)', () => {
     const a = redrawWatch(s);
     const b = redrawWatch({ ...s });
     expect(a).toHaveLength(b.length);
-    // 値が同一参照なら「変化なし」— 値等価な別オブジェクトは変化として扱う (store は
-    // スライスを丸ごと差し替える契約なので、参照一致 == 値一致, store.ts の identity
-    // stability 記述と同じ規律)。
+    // 同じ参照なら「変化なし」とし、中身が同じでも別のオブジェクトなら変化として扱う（store は
+    // スライスを丸ごと差し替える設計なので、参照一致 == 値一致。store.ts の identity stability の
+    // 記述と同じ方針）。
     expect(redrawWatchChanged(a, b)).toBe(false);
     expect(
       redrawWatchChanged(a, redrawWatch({ ...s, displayControl: { tag: 'display' } })),

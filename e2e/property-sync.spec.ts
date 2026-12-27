@@ -31,9 +31,9 @@ test.describe('A9 — 取り消しで素性欄がドメインへ追従する', (
       await page.mouse.click(cx, cy);
       await expect(activeFeature).toHaveText(faceId);
 
-      // 属性の編集は錨に対して行う（FR-59）ので、錨を 1 つ選んでおく。
-      // 素性欄の錨の欄はリスト（表）だけになった（増分 2 の手直し E1）。切替は無い。
-      // 節は初期は折りたたみなので開いてから押す（同 D2）。
+      // 属性の編集は錨に対して行う（FR-59）ので、錨を 1 つ選択しておく。素性欄の錨の欄はリスト
+      // （表）だけになった（増分 2 の手直し E1）。表示切替は無い。このセクションは初期状態で
+      // 折りたたまれているので、開いてから操作する（同 D2）。
       await openPropertySection(page, 'anchor-section');
       await page.locator('[data-testid^="anchor-row-"]').first().click();
 

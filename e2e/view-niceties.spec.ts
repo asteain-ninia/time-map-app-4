@@ -118,8 +118,8 @@ test.describe('全体表示 (Ctrl+Home / 表示メニュー)', () => {
       expect(again.panX).toBeCloseTo(fitted.panX, 3);
       expect(again.panY).toBeCloseTo(fitted.panY, 3);
 
-      // 両導線は同じ COMMAND_ID / 同じフィット計算を通る — 小数まで一致する
-      // (メニュー行とアクセラレータが別実装に分岐していない, 教訓 5.33).
+      // どちらの操作経路も同じ COMMAND_ID / 同じフィット計算を通るため、小数点以下まで一致する
+      // （メニュー項目とショートカットキーが別実装に分岐していない、教訓 5.33）。
       expect(again.zoom).toBeCloseTo(fitted.zoom, 6);
       expect(again.panX).toBeCloseTo(fitted.panX, 6);
       expect(again.panY).toBeCloseTo(fitted.panY, 6);
@@ -135,7 +135,7 @@ test.describe('ステータスバーのカーソル座標', () => {
     try {
       const statusbar = page.getByTestId('statusbar');
       await expect(statusbar).toBeVisible();
-      // 起動直後はカーソル位置が未知。**枠は残したまま**「—」を出す（設計書 §H.6 の表。
+      // 起動直後はカーソル位置が不明。**枠は残したまま**「—」を表示する（設計書 §H.6 の表。
       // 状態行が 5 枠になったので、枠ごと消すと座標欄だけ穴が空いて見える）。
       await expect(page.getByTestId('statusbar-cursor-coords')).toHaveText('—');
 

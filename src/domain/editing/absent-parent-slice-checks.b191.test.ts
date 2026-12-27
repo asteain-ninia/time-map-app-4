@@ -1,5 +1,5 @@
-// 審査の探針（B191 の段階 2・3）。終わる上位領域 P の下へ A を移した後、P の居ない年に
-// 別の所属変更・削除ができるか。
+// 審査時の確認用テスト（B191 の段階 2・3）。終了する上位領域 P の下へ A を移した後、P が存在しない
+// 年に別の所属変更・削除ができるか。
 import { describe, expect, it } from 'vitest';
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';

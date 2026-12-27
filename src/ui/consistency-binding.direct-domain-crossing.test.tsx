@@ -193,8 +193,9 @@ function paused(result: ProcessResult<DomainRoot>): ConflictsPendingResult<Domai
 }
 
 /**
- * 画面と同じ道（所属変更の提案 → 本物の束ね）で、`year` に `ids` を `parent` の下へ移す。重なりのダイアログが出たら、
- * `priority` を優先して 1 回で解く（渡さなければ、出たら失敗）。
+ * 画面と同じ経路（所属変更の提案 → 実際のまとめ処理）で、`year` に `ids` を `parent` の下へ移す。重なりの
+ * ダイアログが出たら、`priority` を優先して 1 回で解決する（`priority` を渡していない場合は、ダイアログが出たら
+ * 失敗とする）。
  */
 function reparentUnder(
   root: DomainRoot,
@@ -272,7 +273,7 @@ function cited(root: DomainRoot, id: FeatureId, year: number): readonly string[]
 const loadIssues = (root: DomainRoot): readonly string[] =>
   checkConsistency(root, calendar).inconsistencies.map((i) => `${i.kind}:${i.detail ?? ''}`);
 
-/** 共有頂点でつながっていない境（B324 の検出。データ整合性チェックにはまだつないでいないので、直接呼ぶ）。 */
+/** 共有頂点でつながっていない境界（B324 の検出。データ整合性チェックにはまだ組み込んでいないので、直接呼び出す）。 */
 const seams = (root: DomainRoot): readonly string[] =>
   detectUnsharedSeamInconsistencies(root.histories, calendar).map(
     (i) => `${i.detail ?? ''}:${i.featureNames.join('|')}@${String(i.atTime?.year)}`,
@@ -312,9 +313,9 @@ describe('B324 の C-1 — 直轄領の交点を、はみ出した下位領域�
     const one = add(root0, face('C', STRADDLE_BOX, 1000, P), 1000);
     const dd = directDomainId(one);
     const moved = moveVertex(one, C, 1100, 'c1', [45, 14]);
-    // 直轄領は変わらない（1600 − 50）。下位領域の辺は交点 (40,10) で折れるので、減るのは親の外の三角
-    // (40,10)・(45,10)・(45,14) の 10 だけ。直す前は辺がまっすぐになり、親の中の三角 (35,10)・(40,10)・(40,12) の 5 が
-    // どの地物の土地でもない隙間になった（上位領域は 1635 で、直轄領と下位領域の和より 5 小さい）。
+    // 直轄領は変わらない（1600 − 50）。下位領域の辺は交点 (40,10) で折れるので、減るのは親の外の三角形 (40,10)・
+    // (45,10)・(45,14) の 10 だけ。直す前は辺がまっすぐになり、親の中の三角形 (35,10)・(40,10)・(40,12) の 5 がどの
+    // 地物の土地でもない隙間になった（上位領域は 1635 で、直轄領と下位領域の和より 5 小さい）。
     expect(areaAt(moved, dd, 1100)).toBeCloseTo(1550, 6);
     expect(areaAt(moved, C, 1100)).toBeCloseTo(90, 6);
     expect(areaAt(moved, P, 1100)).toBeCloseTo(areaAt(moved, dd, 1100) + areaAt(moved, C, 1100), 6);
@@ -356,8 +357,8 @@ describe('B324 の C-1 — 直轄領の交点を、はみ出した下位領域�
         history('N', 1000, faceWithIds('N', [['p1', 40, 0], ['n1', 60, 0], ['n2', 60, 40], ['p2', 40, 40]], 1000)),
       ]);
     // 交点 (40,10)・(40,20) は N の西の辺 p1–p2 の途中にも乗る。どちらを優先しても、直轄領・下位領域・N の 3 つが
-    // 同じ頂点を引く。交点を下位領域にだけ入れていた版では、N を優先すると、削りの角を N の辺へ入れる処理が、削る前
-    // から下位領域が引いていた交点を新しい角と数えず、N の辺の途中に交点が残った。
+    // 同じ頂点を参照する。交点を下位領域にだけ入れていた版では、N を優先すると不具合があった。削る前から下位領域が
+    // 参照していた交点を、削った角を N の辺へ入れる処理が新しい角とみなさず、N の辺の途中に交点が残った。
     const crossingsShared = (s: DomainRoot): void => {
       const dd = directDomainId(s);
       const crossings = cited(s, dd, 1000).filter((v) => v.endsWith('@40,10') || v.endsWith('@40,20'));
@@ -430,8 +431,8 @@ describe('B324 の C-1 — 直轄領の交点を、はみ出した下位領域�
       for (const who of [C, D]) {
         const moved = moveVertex(viaAdd(), who, 1100, 'c2', [45, 24]);
         const dd = directDomainId(moved);
-        // C は (40,20) で折れて 110、D も同じ頂点で折れて 90。直す前は D の辺がまっすぐで 80 になり、
-        // (40,20)・(45,20)・(45,24) の三角 10 のうち親の外でない部分も含めて、どの地物の土地でもない隙間ができた。
+        // C は (40,20) で折れて 110、D も同じ頂点で折れて 90。直す前は D の辺がまっすぐで 80 になり、(40,20)・
+        // (45,20)・(45,24) の三角形 10 のうち親の外でない部分も含めて、どの地物の土地でもない隙間ができた。
         expect(areaAt(moved, C, 1100)).toBeCloseTo(110, 6);
         expect(areaAt(moved, D, 1100)).toBeCloseTo(90, 6);
         expect(areaAt(moved, P, 1100)).toBeCloseTo(
@@ -444,8 +445,9 @@ describe('B324 の C-1 — 直轄領の交点を、はみ出した下位領域�
     });
 
     it('所属変更: C（最上位）を P の下へ移し（D と直轄領の重なりは D を優先）、続けて D を P の下へ移す: C が持ち続ける (40,20) を、D も同じ頂点で引く', () => {
-      // 所属変更で 2 人目を集約地物の下へ移す道は、直轄領を作り直さない（直轄領の要るのは形を持つ末端が子を得るとき
-      // だけ）。D と直轄領の重なりは、1 回目の所属変更の重なりのダイアログで直轄領を削って解く。
+      // 所属変更で 2 つ目を集約地物の下へ移す処理は、直轄領を作り直さない（直轄領が必要なのは、形を持つ末端地物が
+      // 下位領域を得るときだけ）。D と直轄領の重なりは、1 回目の所属変更で出る重なりのダイアログで、直轄領を削って
+      // 解消する。
       const root0 = project([
         history('P', 1000, face('P', PARENT_BOX, 1000)),
         history('C', 1000, face('C', STRADDLE_BOX, 1000)),
@@ -511,7 +513,8 @@ describe('直轄領と下位領域の境の途中に、前からある角が乗�
   });
 
   it('国の境が後の年に動いていても、2 人目の追加で直轄領との重なりのダイアログが出ない', () => {
-    // 1800 年に国の角 p3 が動く。1700 年の境と D の辺の交点を目盛りへ丸めた分だけ、1800 年の直轄領と D が重なっていた。
+    // 1800 年に国の角 p3 が動く。1700 年の境界と D の辺の交点を目盛りへ丸めた分だけ、1800 年の直轄領と D が
+    // 重なっていた。
     const shape = (corner: Corner): readonly Corner[] => [[3.5, 6.9], [-1.3, 9.1], [-6.7, -1.1], corner, [5.6, -7.4]];
     const early = history('P', 1600, face('P', shape([-2.7, -4.8]), 1600)).series.entries[0]!;
     const late = history('P', 1800, face('P', shape([-2, -7.8]), 1800)).series.entries[0]!;

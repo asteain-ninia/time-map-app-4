@@ -1,6 +1,7 @@
-// 確定の重なりの検出は、その編集が効く後の年も見る（GPT 審査の指摘を再現して直した）。
-// 押した年に居ない相手と後の年に重なる形は、重なりの年を言う板で止まり、解決すれば保存して開き直しても
-// 修復を聞かれない。単体は `src/ui/consistency-binding.later-years.test.tsx`。
+// 確定の重なりの検出は、その編集が影響するより新しい年も対象にする（GPT 審査の指摘を再現して
+// 修正した）。操作した年には存在しない相手とより新しい年で重なる場合、重なりの年を表示するダイアログで
+// 止まり、解決すれば保存して開き直しても修復の確認は表示されない。単体テストは
+// `src/ui/consistency-binding.later-years.test.tsx`。
 
 import { join } from 'node:path';
 
@@ -115,7 +116,7 @@ test('1000 年の移動が 1500 年から現れる面に重なると板で止ま
   }
 });
 
-/** 板の最初の行で `keep` の名前の面を残して適用し、保存して開き直し、修復を聞かれないことを見る。 */
+/** 板の最初の行で `keep` の名前の面を残して適用し、保存して開き直し、修復の確認が出ないことを確認する。 */
 async function resolveSaveReopen(page: Page, keep: string, target: string): Promise<void> {
   const dialog = page.getByTestId('conflict-dialog');
   await expect(dialog).toBeVisible();

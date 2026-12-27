@@ -466,8 +466,8 @@ describe('createAddHostPorts base-map races (S7 — Codex #1/#2/#4)', () => {
     mount.remove();
   });
 
-  // B180 の残り: 設定で選んだ画像は、置いてあるあいだだけ地図に出す。表示の読み口は
-  // `displayedBaseMapInput`（置いたもの、無ければ確定済み）で、置き場の合図で描き直す。
+  // B180 の残り: 設定で選んだ画像は、置いてあるあいだだけ地図に出す。表示が参照するのは
+  // `displayedBaseMapInput`（置いたもの、無ければ確定済み）で、置き場からの通知で再描画する。
   it('B180: 選んで置いた画像を地図に出し、捨てたら元の画像へ戻る（元の画像は復号し直さない。選び直しは最後のものを出す）', async () => {
     const ctx = stubCanvas();
     const mount = document.createElement('div');
@@ -539,7 +539,8 @@ describe('createAddHostPorts base-map races (S7 — Codex #1/#2/#4)', () => {
     await flush();
     expect(ctx.drawnImages[ctx.drawnImages.length - 1]).toBe(PICKED_IMG);
 
-    // 設定の確定と同じ順: 取り出す（合図で 1 回描き直す）→ 同じ同期の中で、確定済みが選んだものへ替わる。
+    // 設定の確定と同じ順: 取り出す（合図で 1 回描き直す）→ 同じ同期処理の中で、確定済みの値が選んだものへ
+    // 替わる。
     const drawnBefore = ctx.drawnImages.length;
     const taken = staging.take()!;
     committed = { source: taken.source, meta: taken.meta };

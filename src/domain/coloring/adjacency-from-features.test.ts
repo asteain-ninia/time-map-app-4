@@ -171,7 +171,8 @@ describe('buildAdjacencyFromLeaves — same-layer (同一階層) scoping (FR-101
   });
 });
 
-// B191: 上位領域がその年に存在しないとき、その下位領域は最上位の層に入る（読む側で最上位と読む）。
+// B191: 上位領域がその年に存在しないとき、その下位領域は最上位の層に入る（読み込み側で最上位として
+// 扱う）。
 describe('buildAdjacencyFromLeaves — その年に存在しない上位領域（B191）', () => {
   const slice = (year: number) => effectiveStateAt(b191Root(), timePointYear(year), getCalendar('gregorian'));
   const edgeCD = (year: number): boolean => {

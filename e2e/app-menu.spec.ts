@@ -67,9 +67,9 @@ async function settle(app: ElectronApplication): Promise<void> {
 }
 
 test.describe('Electron 既定アプリケーションメニューの無効化', () => {
-  // #1 決定的な検証: 実行中アプリの Menu そのものを main 側で観測する。修正前は Electron
-  // 既定メニュー（File/Edit/View/Window/Help — reload・ページズーム・DevTools・Ctrl+W を
-  // 所有）が入っており、このテストは赤になる（実測確認済み）。
+  // #1 決定的な検証: 実行中アプリの Menu そのものを main 側で観測する。修正前は Electron 既定
+  // メニュー（File/Edit/View/Window/Help — reload・ページズーム・DevTools・Ctrl+W を含む）が
+  // 入っており、このテストは失敗する（実測確認済み）。
   test('起動後のアプリケーションメニューに reload / ページズーム / DevTools / 閉鎖 が存在しない', async () => {
     const { app, page } = await launchApp();
     try {
@@ -127,8 +127,8 @@ test.describe('Electron 既定アプリケーションメニューの無効化',
     }
   });
 
-  // #2 レンダラ側ガード（このハーネスでは赤にできない — 上のコメント参照）: リロード /
-  // ウィンドウ閉鎖 / ページズーム の導線が **アプリ内に** 生まれていないこと。
+  // #2 レンダラ側ガード（このハーネスでは失敗させられない — 上のコメント参照）: リロード /
+  // ウィンドウ閉鎖 / ページズームの導線が **アプリ内に** 存在しないこと。
   test('Ctrl+R / F5 / Ctrl+W / Ctrl+0 / Ctrl+± でリロード・閉鎖・ページズームが起きない', async () => {
     const { app, page } = await launchApp();
     try {
@@ -218,8 +218,8 @@ test.describe('Electron 既定アプリケーションメニューの無効化',
   test('入力欄で Ctrl+C / Ctrl+V / Ctrl+X が生きている（クリップボード退行なし）', async () => {
     const { app, page } = await launchApp();
     try {
-      // 起動直後から触れる本物のテキスト入力欄: **地物一覧の絞り込み欄**。
-      // 増分 4 で「地物を検索」の独立モーダルをやめたので、代表をここへ替えた（E-6）。
+      // 起動直後から操作できる実際のテキスト入力欄: **地物一覧の絞り込み欄**。増分 4 で「地物を
+      // 検索」の独立モーダルをやめたので、ここを代表として使うようにした（E-6）。
       const input = page.getByTestId('unified-list-filter');
       await expect(input).toBeVisible();
 

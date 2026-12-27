@@ -98,8 +98,8 @@ import { directDomainParentsIn, syncDirectDomainLooks } from '../promotion/direc
 import { carveLandFromParents, returnLandToParents } from '../promotion/return-land';
 
 /**
- * `intervals` の中で `parentId` を親にしている **自分の系列を持つ**地物（`parentId` 自身は除く）。
- * 自分の錨の自分の姿で数える（記録の置き場は 1 通り。B58）。
+ * `intervals` の中で `parentId` を上位領域にしている **自分の系列を持つ**地物（`parentId` 自身は
+ * 除く）。その地物自身の歴史の錨の記録で判定する（記録の置き場は 1 通り。B58）。
  */
 export function directChildrenWithin(
   histories: readonly FeatureHistory[],
@@ -126,10 +126,11 @@ export function directChildrenWithin(
 
 /**
  * `childIds` の各地物（自分の系列を持つ）について、`intervals` の中だけ所属を `parentId` から `toParentId`
- * （undefined なら最上位）へ付け替える（区間の境目で錨を割り、区間の外の所属はそのまま残す）。別の親を指す錨には
- * 触らない。結合で消える地物の下位領域を結果地物の下へ移す確定（`applyMergeProposal`）が通る 1 本。
- * 存続期間の編集は、上位領域が居ない年のために所属を外す書き込みをしない（B191 段階 4。
- * 直轄領を、上位領域がまだ始まっていない年へ延ばした区間だけが例外で、{@link releaseDirectDomainWithin} が通る）。
+ * （undefined なら最上位）へ付け替える。区間の境界で歴史の錨を分割し、区間の外の所属はそのまま残す。別の上位領域を
+ * 指す歴史の錨には変更を加えない。結合で消える地物の下位領域を結果地物の下へ移す確定処理（`applyMergeProposal`）
+ * がこれを使用する。存続期間の編集では、上位領域が存在しない年のために所属を外す書き込みはしない（B191 段階 4。
+ * 直轄領を上位領域がまだ始まっていない年へ延ばした区間だけが例外で、{@link releaseDirectDomainWithin} がこれを
+ * 経由する）。
  */
 export function repointParentWithin(
   histories: readonly FeatureHistory[],
@@ -181,10 +182,10 @@ function childrenAt(
 export type EndHereSurvivalRefusal = 'endNotAfterStart' | 'endHereNoSurvivingPeriod';
 
 /**
- * 「この年で終了する」を断る理由。断らないなら null。`at` が途切れずに続く記録の始まりなら、終わらせる古い記録が無いので
- * `endNotAfterStart`。前の歴史の錨から続いている歴史の錨の始まりでは断らない（{@link endHereAt} がその歴史の錨を削除する）。
- * 上位領域がどの年にも存在しなくなるだけなら断らない（所有者の裁定 2026-12-24。残った記録は
- * {@link editFeatureInterval} が片付ける）。
+ * 「この年で終了する」を拒否する理由。拒否しないなら null。`at` が途切れずに続く記録の始まりなら、終了させる古い
+ * 記録が無いため `endNotAfterStart`。より古い歴史の錨から続いている歴史の錨の始まりでは拒否しない（{@link endHereAt}
+ * がその歴史の錨を削除する）。上位領域がどの年にも存在しなくなるだけなら拒否しない（所有者の裁定 2026-12-24。残った
+ * 記録は {@link editFeatureInterval} が整理する）。
  */
 export function endHereSurvivalRefusal(
   series: AnchorSeries,
@@ -212,7 +213,8 @@ export function endHereSurvivalRefusal(
     (end === null || (period.end !== null && compare(period.end, end, calendar) <= 0)),
   );
   if (!removesAll) return null;
-  // 持ち主の載らない錨だけなら coreEdit が歴史ごと落とす。その場合は、空の集約地物の記録は残らない。
+  // 持ち主を含まない歴史の錨だけなら coreEdit が歴史ごと削除する。その場合は、空の集約地物の記録は
+  // 残らない。
   const remaining = cutSeries(series, featureId, [cut], calendar);
   return seriesCarriesOwner(remaining, featureId) ? 'endHereNoSurvivingPeriod' : null;
 }
@@ -303,8 +305,9 @@ function deletedLeafEntries(
 }
 
 /**
- * 集約地物 `aggId` に子が 1 件も居ない区間（存続期間の編集が延ばした期間を末端地物にする B74 の材料）。**一度も子を持たない集約地物**（どの続きにも子が居ない）は空を返す ―― その
- * 区間を無くすと地物ごと消えるので、対象にしない（締め C）。
+ * 集約地物 `aggId` に下位領域が 1 件も存在しない区間（存続期間の編集で延ばした期間を末端地物にする B74 の材料）。**
+ * 一度も下位領域を持たない集約地物**（どの続きにも下位領域が存在しない）は空を返す。その区間を無くすと地物ごと
+ * 消えるため、対象にしない（締め C）。
  */
 export function emptyAggregateIntervals(
   histories: readonly FeatureHistory[],
@@ -316,8 +319,8 @@ export function emptyAggregateIntervals(
 }
 
 /**
- * 下位領域を全て失って、その年から存在しなくなった別の集約地物（1-1）。確定の前後の存在の差から数える（{@link cascadedEnds}）。
- * 記録は切らない（どの年にも存在しなくなったものだけ記録ごと落とす）。
+ * 下位領域を全て失って、その年から存在しなくなった別の集約地物（1-1）。確定の前後の存在の差から求める
+ * （{@link cascadedEnds}）。記録は切らない（どの年にも存在しなくなったものだけ記録ごと削除する）。
  */
 export interface CascadedEnd {
   readonly featureId: FeatureId;
@@ -325,12 +328,13 @@ export interface CascadedEnd {
   /** どの年にも存在しなくなり、記録も全部無くなったか。 */
   readonly whole: boolean;
   /**
-   * どの年にも存在しなくなったか。`whole` が偽でこれが真なのは、直轄領の記録に指されているなど、落とすとほかの地物に
-   * 影響が出るので記録を残した形（{@link settleVacatedAggregates}）。
+   * どの年にも存在しなくなったか。`whole` が偽でこれが真なのは、直轄領の記録から参照されているなど、削除するとほかの
+   * 地物に影響が出るため記録を残した状態（{@link settleVacatedAggregates}）。
    */
   readonly existsNowhere: boolean;
   /**
-   * 下位領域が戻るので、居なくなった後に再び現れる年（途中の年だけ居なくなる形。F4）。戻らなければ null。
+   * 下位領域が戻ることで、存在しなくなった後に再び現れる年（途中の年だけ存在しなくなる状態。F4）。
+   * 戻らなければ null。
    */
   readonly returnsAt: TimePoint | null;
   /** 再び現れるときに、形を持つ末端地物として現れるか（集約地物が末端地物に戻る年。F4 の審査）。 */
@@ -340,9 +344,9 @@ export interface CascadedEnd {
 }
 
 /**
- * 直轄領 `featureId` の記録があるのに存在しない区間を、指している上位領域ごとに返す（決まり 3 の (d)。上位領域がまだ
- * 始まっていない年など）。上位領域が 1 枚の面として居る年は入れない: その年へ直轄領だけが入る形は作り替え
- * （`leaf-parent-settle.ts`）が扱うので、所属を外して通してはいけない。
+ * 直轄領 `featureId` の記録があるのに存在しない区間を、参照している上位領域ごとに返す（決まり 3 の (d)。
+ * 上位領域がまだ始まっていない年など）。上位領域が 1 枚の面として存在する年は含めない。その年へ直轄領だけが入る
+ * 状態は作り替え（`leaf-parent-settle.ts`）が扱うため、所属を外して通してはいけない。
  */
 function directDomainAbsences(
   histories: readonly FeatureHistory[],
@@ -363,7 +367,7 @@ function directDomainAbsences(
 
 /**
  * 地物 `featureId` の記録がある区間（{@link featurePresence}）から、直轄領の記録はあるが存在しない年を除いた区間。
- * 集約地物は、下位領域の居ない年も記録があれば数える。
+ * 集約地物は、下位領域が存在しない年も記録があれば含める。
  */
 export function livePresence(
   histories: readonly FeatureHistory[],
@@ -419,10 +423,10 @@ function releasedByOwnEdit(
 }
 
 /**
- * 直轄領の系列を `before` から `after` へ編集したとき、どの年にも存在していなかった歴史の錨が、ほかの歴史の錨の開始を
- * 動かした・削除したために新しく効くようになった区間。残すと、直轄領の開始を新しい年へ動かしても、見えていなかった
- * 古い形で元の年から居続ける。その歴史の錨自身を編集した分は数えない。存在していたかは、歴史の錨ごとに、それが指す
- * 上位領域の年 `yearsOf` で見る。純粋。
+ * 直轄領の系列を `before` から `after` へ編集したとき、どの年にも存在していなかった歴史の錨が、ほかの歴史の錨の
+ * 開始年を動かした、または削除したために新しく有効になった区間。残すと、直轄領の開始年をより新しい年へ動かしても、
+ * 見えていなかった古い形で元の年から存在し続ける。その歴史の錨自身を編集した分は数えない。存在していたかは、
+ * 歴史の錨ごとに、それが指す上位領域の年 `yearsOf` で判定する。純粋関数。
  */
 function surfacedDormantIntervals(
   before: AnchorSeries,
@@ -450,10 +454,11 @@ function surfacedDormantIntervals(
 }
 
 /**
- * 上位領域 `parentId` の集約地物の記録が `before` の終わりより後ろへ延びたとき、その終わりの年で一緒に終わっていた直轄領の
- * 記録を、延びた先（直轄領に後の記録があれば、その手前）まで続ける。既に終わっている国の中に描いてできた直轄領は、国の
- * 終わりの年で終わるので、国の終わりを延ばしたときに土地が欠けないようにする。利用者が直轄領を同じ年に終わらせていた形とは
- * 記録で見分けられないので、その形も続く（所有者の裁定 2026-12-22 の復活裁定 3。押す前の確認が言う）。純粋。
+ * 上位領域 `parentId` の集約地物の記録が `before` の終わりより後ろへ延びたとき、その終わりの年で一緒に終わっていた
+ * 直轄領の記録を、延びた先（直轄領により新しい年の記録があれば、その手前）まで延長する。既に終わっている国の中に
+ * 描いてできた直轄領は、国の終わりの年で終わるため、国の終わりを延ばしたときに土地が欠けないようにする。利用者が
+ * 直轄領を同じ年に終わらせていた形とは記録上見分けられないため、その形も延長される（所有者の裁定 2026-12-22 の
+ * 復活裁定 3。押す前の確認に表示する）。純粋関数。
  */
 function continueDirectDomainsWithParent(
   histories: readonly FeatureHistory[],
@@ -488,9 +493,9 @@ function continueDirectDomainsWithParent(
 }
 
 /**
- * 上位領域の開始を前へ動かしたとき、増えた区間のうち既に州がある年にも、元の開始年の
- * 直轄領の土地を持たせる（第93キュー B561）。州が無い年は従来の B74 が一枚の面にする。
- * 元の開始年から始まる直轄領だけを写し、既に記録のある期間は上書きしない。
+ * 上位領域の開始年をより古い年へ動かしたとき、増えた区間のうち既に州がある年にも、元の開始年の
+ * 直轄領の土地を持たせる（第93キュー B561）。州が無い年は従来の B74 が一枚の面にする。元の
+ * 開始年から始まる直轄領だけをコピーし、既に記録のある期間は上書きしない。
  */
 function continueDirectDomainsBeforeParent(
   before: readonly FeatureHistory[],
@@ -584,11 +589,14 @@ export type FeatureIntervalEditResult =
       readonly ok: true;
       readonly histories: readonly FeatureHistory[];
       /**
-       * 土地の受け渡し（国へ返す・直轄領から引く。Q2-12b）と作り替え（Q2-12a）が記録を書き換えた地物。編集した地物の上位領域と
-       * その直轄領で、作られた・消えた直轄領も入る。
+       * 土地の受け渡し（国へ返す・直轄領から引く。Q2-12b）と作り替え（Q2-12a）が記録を書き換えた地物。編集した地物の
+       * 上位領域とその直轄領が対象で、作成・削除された直轄領も含む。
        */
       readonly landRewritten: readonly FeatureId[];
-      /** 居なくなる区間でこの地物を指している直接の子（記録は指したまま、その区間では最上位と読まれる。B191 段階 4）。 */
+      /**
+       * 存在しなくなる区間でこの地物を参照している直接の下位領域（記録上は参照したまま、その区間では最上位として
+       * 扱われる。B191 段階 4）。
+       */
       readonly promoted: readonly FeatureId[];
       /** 居なくなる区間（編集の前は居て後は居ない）。空なら何も失われない。 */
       readonly lost: readonly TimeInterval[];
@@ -597,17 +605,19 @@ export type FeatureIntervalEditResult =
       /** 終わりを外す・後ろへ延ばした期間で、元の所属へ戻る直接の子（5 回目の 1-1。B191 段階 4）。 */
       readonly restored: readonly RestoredChild[];
       /**
-       * 編集した集約地物の、延ばした期間のうち下位領域の居ない区間を末端地物にしたもの（B74。古い順）。開始年を前へ
-       * 動かした期間は区間の終わりの年の形（`source` が `following`）、終わりを後ろへ延ばした期間は下位領域を
-       * 戻した後に残る区間を直前の年の形（`preceding`）で写す（終わりを消した期間は写さない）。空の記録が指していて作り替えで集約地物＋直轄領に
-       * 戻った分は含まない（処理後の記録で末端地物のままの区間だけ。B428）。画面の知らせに使う。
+       * 編集した集約地物の、延ばした期間のうち下位領域が存在しない区間を末端地物にしたもの（B74。古い順）。
+       * 開始年をより古い年へ動かした期間は区間の終了年の形（`source` が `following`）、終了年をより新しい年へ延ばした
+       * 期間は下位領域を戻した後に残る区間を直前の年の形（`preceding`）でコピーする（終了年を消した期間は
+       * コピーしない）。空の記録が参照していて作り替えで集約地物＋直轄領に戻った分は含まない（処理後の記録で
+       * 末端地物のままの区間だけ。B428）。画面への通知に使う。
        */
       readonly leafPeriods: readonly LeafPeriod[];
       /**
-       * 編集した集約地物が、延ばした期間（終わりを消した分は除く）のうち下位領域の居ない区間に形を持つようにした区間（古い順）。`leafPeriods` と違い、
-       * 作り替えで集約地物＋直轄領に戻った分も入る（どちらの記録でも、その年から編集した地物の土地が地図に現れる）。
-       * 確定の手続きは、この区間の始まりから重なりを見て、自動配色を合わせる。知らせの区間（`leafPeriods`）で数えると、
-       * 連合＞国＞州で州が終わった後の連合の終了年を書いたときに、直轄領を持って続く年の重なりを見ない。
+       * 編集した集約地物が、延ばした期間（終了年を消した分は除く）のうち下位領域が存在しない区間に形を持つようにした
+       * 区間（古い順）。`leafPeriods` と違い、作り替えで集約地物＋直轄領に戻った分も含む（どちらの記録でも、その
+       * 年から編集した地物の土地が地図に現れる）。確定処理は、この区間の始まりから重なりを確認して自動配色を
+       * 合わせる。通知用の区間（`leafPeriods`）で判定すると、連合＞国＞州で州が終わった後の連合の終了年を
+       * 指定したときに、直轄領を持って続く年の重なりを見逃す。
        */
       readonly landGained: readonly TimeInterval[];
     }
@@ -629,8 +639,8 @@ interface EndEdit {
 }
 
 /**
- * 編集の前後の自分の系列 `was`・`now` から、終わりだけが変わった歴史の錨を拾う（{@link EndEdit}）。開始年を動かす編集と
- * 歴史の錨を消す編集は、隣の歴史の錨の終わりが変わっても拾わない。
+ * 編集の前後の自身の系列 `was`・`now` から、終了年だけが変わった歴史の錨を抽出する（{@link EndEdit}）。開始年を動かす
+ * 編集や歴史の錨を削除する編集は、隣の歴史の錨の終了年が変わっても抽出しない。
  */
 function endEditsOf(was: AnchorSeries, now: AnchorSeries, featureId: FeatureId, calendar: Calendar): readonly EndEdit[] {
   const out: EndEdit[] = [];
@@ -649,9 +659,9 @@ function endEditsOf(was: AnchorSeries, now: AnchorSeries, featureId: FeatureId, 
       out.push({ start: entry.start, previousEnd: old.end, end: effectiveEnd(now.entries, i, calendar), hadWrittenEnd: old.entry.end !== null, cleared: entry.end === null });
     });
   }
-  // 延ばした錨を元の終わりで割って後ろ側の所属だけを書き換えた形（復活裁定 4）も、終わりを延ばした編集として数える。
-  // 割らなければ下位領域の戻しが効かなくなる。見分けは {@link isSplitContinuation}（後の記録の開始を前へ動かした形とは
-  // 中身で分ける）。
+  // 延ばした歴史の錨を元の終了年で分割して、より新しい側の所属だけを書き換えた形（復活裁定 4）も、終了年を延ばした
+  // 編集として数える。分割しなければ下位領域の復帰が効かなくなる。判定には {@link isSplitContinuation} を使う（より
+  // 新しい記録の開始年をより古い年へ動かした形とは内容で区別する）。
   if (now.entries.length === was.entries.length + 1) {
     now.entries.forEach((entry, i) => {
       if (previous.has(entry.anchor.id)) return;
@@ -708,7 +718,10 @@ interface CoreEdit {
   readonly restored: readonly RestoredChild[];
   /** 終了年を書き入れた・書き換えた・消した歴史の錨。 */
   readonly endEdits: readonly EndEdit[];
-  /** 前の記録の終わりに続けて延ばした期間（終わりを外した・後ろへ延ばした分。開始を前へ動かした分は入らない）。 */
+  /**
+   * より古い記録の終了年に続けて延ばした期間（終了年を外した・より新しい年へ延ばした分。開始年をより古い年へ
+   * 動かした分は含まない）。
+   */
   readonly extended: readonly TimeInterval[];
   /**
    * 編集で新しく居るようになった区間（編集の前は居なくて後は居る。`extended` と、開始を前へ動かした分など）。`lost` と同じく
@@ -723,10 +736,10 @@ type CoreResult =
   | { readonly ok: false; readonly reason: RejectReason | null };
 
 /**
- * `tail` が `was` を割った後ろ側か（復活裁定 4: 終わりを延ばした期間の所属だけを後の記録へ
- * 早めるため、延ばした錨を元の終わりで割って後ろ側の所属を書き換える）。中身は、編集した
- * 地物自身の所属と直轄領・最上位の印を除いて同じでなければならない。後の記録の開始を前へ
- * 動かした形（中身が後の記録）とは、ここで見分ける。
+ * `tail` が `was` を分割したより新しい側かどうかを判定する（復活裁定 4: 終了年を延ばした期間の
+ * 所属だけをより新しい記録へ早めるため、延ばした歴史の錨を元の終了年で分割してより新しい側の所属を
+ * 書き換える）。内容は、編集した地物自身の所属と直轄領・最上位の印を除いて同じでなければならない。
+ * より新しい記録の開始年をより古い年へ動かした形（内容がより新しい記録）とは、ここで区別する。
  */
 function isSplitContinuation(was: AnchorEntry, tail: AnchorEntry, featureId: FeatureId): boolean {
   const before = was.anchor.snapshot;
@@ -774,10 +787,11 @@ function coreEdit(
   };
   const trial = carrying(own.series);
   if (!trial.ok) return { ok: false, reason: trial.reason };
-  // 居なくなる区間は、錨が覆わなくなった区間のうち **編集の前に地物が載っていた** 部分だけ（B396）。
-  // 中身の無い錨（形を無くした年）の覆う年は、もともと地物が居ない年なので、その錨を短くしても
-  // 「居なくなる」年は増えない。錨の覆う区間だけで数えると、その年に上位領域を指す下位領域を
-  // 最上位になる子に数えてしまう（読む側では元から最上位と読む年。B191）。
+  // 存在しなくなる区間は、歴史の錨が対象としなくなった区間のうち **編集の前に地物が載っていた**
+  // 部分だけ（B396）。中身の無い歴史の錨（形状をなくした年）が対象とする年は、もともと地物が
+  // 存在しない年なので、その歴史の錨を短くしても存在しなくなる年は増えない。歴史の錨が対象とする
+  // 区間だけで数えると、その年に上位領域を指す下位領域を、最上位になる下位領域に数えてしまう（読み
+  // 込み側ではもともと最上位として扱う年。B191）。
   const loadedBefore = featurePresence(histories, featureId, calendar);
   const lost = intersectIntervals(
     subtractIntervals(presenceOf(own.series, calendar), presenceOf(trial.series, calendar), calendar),
@@ -791,8 +805,8 @@ function coreEdit(
   if (history === undefined) return { ok: false, reason: null };
   const run = carrying(history.series);
   if (!run.ok) return { ok: false, reason: run.reason };
-  // 記録が全部無くなった（持ち主の載る錨が残らない。上の `carrying`）
-  // 系列は落とす（持ち主の居ない空の系列を残さない）。
+  // 記録がすべて無くなった（持ち主が載る歴史の錨が残らない。上の `carrying`）系列は削除する（持ち
+  // 主のいない空の系列を残さない）。
   base =
     run.series.entries.length === 0
       ? base.filter((_, i) => i !== index)
@@ -801,11 +815,12 @@ function coreEdit(
   base = continueDirectDomainsWithParent(base, featureId, own.series, run.series, calendar);
 
   const children = directChildrenWithin(base, featureId, lost, calendar);
-  // 直轄領の記録は、F が居なくなる区間でも切らず、書き換えもしない（`hierarchy/existence.ts` の決まり 3）。F が終わった
-  // 後の年の直轄領は、読む側が印と所属の無いふつうの最上位の地物と読み、F が戻れば直轄領に戻る。
-  // 直轄領は「最上位になる下位領域」に数えない。下位領域の所属は指したまま残す（B191 段階 4）: 居なくなる区間では
-  // 最上位と読まれ、F が戻れば所属も戻る。数えるのは、居なくなる区間の中で通常の下位領域として F を指す子だけ。
-  // 前に直轄領だった期間がある子でも、居なくなる区間に通常の下位領域として居れば数える。
+  // 直轄領の記録は、F が存在しなくなる区間でも切らず、書き換えもしない（`hierarchy/existence.ts` の決まり 3）。F が
+  // 終了した後の年の直轄領は、読み込み側で印と所属のない通常の最上位の地物として扱われ、F が再び存在すれば直轄領に
+  // 戻る。直轄領は「最上位になる下位領域」には数えない。下位領域の所属は F を指したまま残す（B191 段階 4）。
+  // 存在しなくなる区間では最上位として扱われ、F が再び存在すれば所属も戻る。数えるのは、存在しなくなる区間の中で
+  // 通常の下位領域として F を指す下位領域だけである。より古い年に直轄領だった期間がある下位領域でも、存在しなくなる
+  // 区間に通常の下位領域として存在していれば数える。
   const promoted = children.filter((id) => {
     const own = base.find((h) => h.featureId === id);
     return own?.series.entries.some((entry, i) => {
@@ -842,8 +857,9 @@ function coreEdit(
       featureId,
       intersectIntervals(aggregateRecordIntervals(indexBefore, featureId), yearsBeforeEnd, calendar),
     );
-    // 戻る子を実際の所属で数える: 延ばした区間のうち F が実際に居る年に居て、生の所属が F を指す子
-    // （直轄領を除く。終わらせた年より後に加わった子も入る）。空の錨を延ばしただけの年（F が居ない年）は戻る年ではない。
+    // 戻る下位領域を実際の所属で数える。延ばした区間のうち F が実際に存在する年に存在し、生の所属が F を指す
+    // 下位領域が対象（直轄領を除く。終了させた年より後に加わった下位領域も含む）。空の歴史の錨を延ばしただけの年（F
+    // が存在しない年）は戻る年ではない。
     const returning = new Map<FeatureId, TimeInterval[]>();
     const indexAfter = existenceIndexOf(base, calendar);
     const parentPresent = intersectIntervals(extended, existenceIntervals(indexAfter, featureId), calendar);
@@ -868,14 +884,14 @@ function coreEdit(
     });
   }
 
-  // 編集した地物自身の所属も、親が居ない年のために外さない（B191 段階 4）: 開始年を親より前へ
-  // 動かしても指したまま最上位と読まれ、歴史の錨は増えない。親が末端地物の年へ入る形は
-  // 作り替え（`leaf-parent-settle.ts`）に任せる。
-  // 直轄領も、上位領域が終わった後の年は書き換えずに読む側がふつうの最上位の地物と読む。例外は、上位領域がまだ
-  // 始まっていない年など、直轄領が存在しないと読まれる年（決まり 3 の (d)）だけ: 指したままでは、開始年をその年へ
-  // 動かしても地図に出てこない（編集が黙って効かない）。この編集で居させた区間だけ、所属と直轄領の印を外して、ふつうの
-  // 最上位の地物として存在させる（所有者の答え 2026-12-23「ア」。要件定義書 §4.7 原則 7）。編集の前から存在しなかった、
-  // 編集と関係の無い区間は触らない（存在しなかった年を後から出現させない）。
+  // 編集した地物自身の所属も、親が存在しない年のために外さない（B191 段階 4）。開始年を親より古い年へ動かしても所属は
+  // 指したまま最上位として扱われ、歴史の錨は増えない。親が末端地物の年に入る場合は `leaf-parent-settle.ts` の処理に
+  // 任せる。直轄領も、上位領域が終了したより新しい年は書き換えずに、読み込み側で通常の最上位の地物として扱う。
+  // 例外は、上位領域がまだ始まっていない年など、直轄領が存在しないと扱われる年（決まり 3 の (d)）だけである。この
+  // 年では所属を指したままだと、開始年をその年へ動かしても地図に表示されない（編集が反映されない）。そのため、この
+  // 編集で存在させるようにした区間だけ、所属と直轄領の印を外して通常の最上位の地物として存在させる（所有者の答え
+  // 2026-12-23「ア」。要件定義書 §4.7 原則 7）。編集の前から存在しなかった、編集と関係のない区間は変更しない
+  // （存在しなかった年を後から出現させない）。
   const absences = directDomainAbsences(base, featureId, calendar);
   const absentBefore = mergeIntervals([...directDomainAbsences(histories, featureId, calendar).values()].flat(), calendar);
   const existed = (all: readonly FeatureHistory[]): boolean => livePresence(all, featureId, calendar).length > 0;
@@ -937,8 +953,8 @@ export function editFeatureInterval(
 ): FeatureIntervalEditResult {
   const first = coreEdit(histories, featureId, op, calendar);
   if (!first.ok) return first;
-  // 編集した集約地物の記録が丸ごと無くなったら、その直轄領の記録も一緒に落とす（残すと、参照の掃除が印を外して、ふつうの
-  // 面として現れる。解散の年の分は、前からふつうの面として居たので残す）。
+  // 編集した集約地物の記録が丸ごと無くなったら、その直轄領の記録も一緒に削除する（残すと、参照の整理で印が外れ、
+  // 通常の面情報として現れる。解散の年の分は、以前から通常の面情報として存在していたため残す）。
   let base = first.value.histories.some((h) => h.featureId === featureId)
     ? first.value.histories
     : dropDirectDomainRecordsOf(histories, first.value.histories, featureId, calendar);
@@ -982,8 +998,8 @@ export function editFeatureInterval(
     const bare = aggregateWidenedWithoutChildren(
       histories, base, featureId, endEdits.filter((e) => e.cleared).map(({ start, end }) => ({ start, end })), calendar,
     );
-    // 延ばした期間の末端地物の歴史の錨を削除したときは、その年が元の「存在しない」に戻る（要件定義書の原則 3・6）。
-    // 形が写したときのままでなければ、形が黙って失われないように断る（原則 13）。
+    // 延ばした期間の末端地物の歴史の錨を削除したときは、その年が元の「存在しない」状態に戻る（要件定義書の原則 3・
+    // 6）。形がコピーしたときのままでなければ、形が意図せず失われないように拒否する（原則 13）。
     if (bare.length > 0) {
       const deleted = deletedLeafEntries(histories, base, featureId, calendar);
       const edited = deleted.find(({ entry, interval }) =>
@@ -993,11 +1009,11 @@ export function editFeatureInterval(
       if (left[0] !== undefined) return { ok: false, reason: { code: 'aggregateWithoutChildren', from: left[0].start } };
     }
   }
-  // どの年にも存在しなくなった集約地物と直轄領は、残った空の記録も落とし（B374。所有者の裁定 2026-12-24）、ほかの年の記録が
-  // 指して残らないようにする（B191-3a）。
-  // 編集した地物の年ごとの名前・色が変わる（改名した歴史の錨を消す・開始年を動かす）ので、その直轄領の名前・色を付いて
-  // 行かせる。編集した地物が直轄領なら、延びた記録をその上位領域の名前・色に揃える（B303。`promotion/direct-domain-follow.ts`。
-  // 利用者が名前を付けた・色を直した直轄領の記録は守る）。
+  // どの年にも存在しなくなった集約地物と直轄領は、残った空の記録も削除し（B374。所有者の裁定 2026-12-24）、ほかの年の
+  // 記録から参照されて残らないようにする（B191-3a）。編集した地物の年ごとの名前・色が変わる（改名した歴史の錨の削除・
+  // 開始年の移動）ので、その直轄領の名前・色を追従させる。編集した地物が直轄領なら、延びた記録をその上位領域の名前・
+  // 色に揃える（B303。`promotion/direct-domain-follow.ts`。利用者が名前を付けた・色を修正した直轄領の記録は
+  // 上書きしない）。
   const ownBefore = histories.find((h) => h.featureId === featureId)?.series;
   const settled = syncDirectDomainLooks(
     settleVacatedAggregates(histories, base, calendar),
@@ -1027,7 +1043,8 @@ export function editFeatureInterval(
   const carved = carveLandFromParents(histories, returned, calendar, options.avoidIds);
   const leafParents = settleLeafParentsAfterIntervalEdit(histories, carved, calendar, options.avoidIds);
   if (!leafParents.ok) return leafParents;
-  // 上位領域の戻る年が無くなった・新しくなったら、残った直轄領の直した名前・色などと、終わっていることを、新しい戻る年まで続ける（B647）。
+  // 上位領域の戻る年が無くなった、または新しくなったら、残った直轄領で修正した名前・色などの内容と、終了している
+  // 状態を、新しい戻る年まで引き継ぐ（B647）。
   const continued = continueDissolvedEdits(histories, leafParents.histories, featureId, calendar);
   const finalHistories = dropVacatedDirectDomains(
     histories, absorbRepeatedAnchorsAfterEdit(histories, continued, calendar), calendar,
@@ -1068,8 +1085,9 @@ export function editFeatureInterval(
 }
 
 /**
- * 居なくなる区間 `lost` で編集した地物 `parentId` を指す子 `children` のうち、編集の前に `parentId` が存在した年に、編集の後も
- * 存在するもの（最上位になる下位領域）。下位領域を全て失うなどして、その年に自分も存在しない子は数えない。
+ * 存在しなくなる区間 `lost` で編集した地物 `parentId` を参照する下位領域 `children` のうち、編集の前に `parentId` が
+ * 存在した年に、編集の後も存在するもの（最上位になる下位領域）。下位領域を全て失うなどして、その年に自身も
+ * 存在しないものは数えない。
  */
 function stillPresentChildren(
   before: readonly FeatureHistory[],
@@ -1090,9 +1108,10 @@ function stillPresentChildren(
 }
 
 /**
- * 確定の前の記録 `before` では集約地物として存在し、後の記録 `after` では存在しなくなった年を、地物ごとに言う（`targetId`
- * があれば除く）。前から下位領域の居ない年は数えない。書き換えた地物と、その上位領域（上へたどれる全部）を見る。
- * 戻る年は `after` の存在から引き、その間に戻らなければ同じ消滅を 1 度だけ言う（B266）。
+ * 確定前の記録 `before` では集約地物として存在し、確定後の記録 `after` では存在しなくなった年を、地物ごとに返す
+ * （`targetId` があれば除く）。以前から下位領域のない年は数えない。書き換えた地物と、その上位領域
+ * （上へたどれるすべて）を確認する。再び存在する年は `after` の存在情報から求め、それまで戻らなければ同じ消滅を 1
+ * 度だけ返す（B266）。
  */
 function cascadedEnds(
   before: readonly FeatureHistory[],
@@ -1127,7 +1146,8 @@ function cascadedEnds(
       result.push({
         featureId: id,
         at: start,
-        // 片付けで落とさずに残した記録があれば、どの年にも存在しなくても「記録も落ちた」ではない。
+        // 整理時に削除せず残した記録があれば、どの年にも存在しなくても「記録も削除された」とは
+        // 判定しない。
         whole: visible.length === 0 && featurePresence(after, id, calendar).length === 0,
         existsNowhere: visible.length === 0,
         returnsAt,
@@ -1160,7 +1180,10 @@ export interface EndingPlan {
    * その年の姿は変わらないので入れない。記録の所属は外さない（B191 段階 4）。
    */
   readonly promoted: readonly FeatureId[];
-  /** その年にこの地物の直轄領で、その年からふつうの最上位の地物として残るもの（`hierarchy/existence.ts` の決まり 3 の (c)）。 */
+  /**
+   * その年にこの地物の直轄領で、その年から通常の最上位の地物として残るもの（`hierarchy/existence.ts` の決まり 3 の
+   * (c)）。
+   */
   readonly releasedDirectDomains: readonly ReleasedDirectDomain[];
   /** 削除される、ちょうどその年から始まる歴史の錨と、終わらせる 1 つ古い歴史の錨。無いなら null。 */
   readonly removedAnchor: { readonly entry: AnchorEntry; readonly previous: AnchorEntry } | null;
@@ -1173,8 +1196,9 @@ export interface EndingPlan {
   /** 上位領域が 1 枚の面に戻る年に無くなる、利用者が直轄領に付けた名前・色など（B380）。 */
   readonly lostDirectDomainInputs: readonly LostDirectDomainInputs[];
   /**
-   * その年より後に、この地物の下位領域になる（一度離れて戻るのも含む）はずが、この地物が居ないので最上位と読まれる
-   * 地物（B191）。`from` は下位領域になるはずだった年。年の古い順。一緒に無くなる直轄領は入らない。
+   * その年より後に、この地物の下位領域になる（一度離れて戻る場合も含む）はずが、この地物が存在しないために
+   * 最上位とみなされる地物（B191）。`from` は下位領域になるはずだった年。年の古い順。一緒になくなる直轄領は
+   * 入らない。
    */
   readonly laterChildren: readonly LaterChild[];
   /** {@link laterChildren} のうち、この地物が戻る時点（`reappearsAt`）で記録どおり下位領域になる地物の件数（`promoted` にもある地物は除く）。 */
@@ -1195,8 +1219,9 @@ export interface LaterChild {
 }
 
 /**
- * `at` より後に `parentId` の下位領域になる地物のうち、確定の後は `parentId` が居ないので最上位と読まれるもの
- * （{@link EndingPlan.laterChildren}）。`children` は確定の前の下位領域の区間、`before`・`getAfter` は確定の前と後の索引。
+ * `at` より後に `parentId` の下位領域になる地物のうち、確定後は `parentId` が存在しないために最上位とみなされるもの
+ * （{@link EndingPlan.laterChildren}）。`children` は確定前の下位領域の区間、`before`・`getAfter` は確定前と確定後の
+ * 索引。
  */
 function laterChildrenLeftTopLevel(
   children: ReturnType<typeof existingChildIntervals>,
@@ -1228,14 +1253,14 @@ function laterChildrenLeftTopLevel(
 }
 
 /**
- * 錨 `entry` の中の地物 `featureId` の **中身**（比べるための文字列。居なければ空）。下位領域は、
- * 渡された `children`（その錨の始まりに `featureId` を指している地物。順に依らない）で比べる（B261）。頂点は id でなく座標で比べる（id を付け替えただけの錨を同じと読む）。
- * 座標は「同じ点か」で比べる（`samePointKey`。開発ガイド §5.107）: 同じ点の体は表記が 2 通り（経度 180 と -180）・
- * 末尾の桁が 2 通り（目盛りの外と目盛りの上）あり、分割・結合が後ろの錨へ名前だけを替えて引き継ぐと、動かして
- * いない頂点の体が錨のあいだで書き方だけ違う形になる。それを中身の違いと読むと、帳簿のために割っただけの錨を
- * 利用者の記録に数える。
- * 所属は `parentId` を渡す（{@link recordChangeFlags} が、上位領域が居ないので外れただけの所属を前の所属に読み替える）。
- * `besidesShape` が真なら、形（面の輪・線と点の頂点）と下位領域を入れない（理由は {@link recordChangeFlags}）。
+ * 歴史の錨 `entry` の中の地物 `featureId` の **中身**（比較用の文字列。存在しなければ空）。下位領域は、渡された
+ * `children`（その錨の開始時点で `featureId` を指している地物。順不同）で比較する（B261）。頂点は id ではなく座標で
+ * 比較する（id を付け替えただけの錨を同じとみなす）。座標は「同じ点か」で比較する（`samePointKey`。開発ガイド §
+ * 5.107）。同じ点の座標には表記が 2 通り（経度 180 と -180）、末尾の桁が 2 通り（目盛りの外と目盛りの上）あり、分割・
+ * 結合でより新しい錨へ名前だけを替えて引き継ぐと、動かしていない頂点の座標表記だけが錨のあいだで異なる。それを内容の
+ * 違いとみなすと、管理上分割しただけの錨を利用者の記録として数えてしまう。所属は `parentId` を渡す
+ * （{@link recordChangeFlags} が、上位領域が存在しないために外れただけの所属を直前の所属として扱う）。`besidesShape`
+ * が真なら、形（面の輪郭・線と点の頂点）と下位領域を含めない（理由は {@link recordChangeFlags}）。
  */
 function recordContentKey(
   entry: AnchorEntry,
@@ -1386,7 +1411,8 @@ export function planEnding(
   const releasedDirectDomains = [...directDomains].flatMap((id): ReleasedDirectDomain[] => {
     if (!insideAny(at, directDomainReading(getIndex(), id, featureId).attached, calendar)) return [];
     if (dissolvedStayIn(getFinalIndex(), id, at) === undefined) return [];
-    // 直轄領に戻る年は、この地物の直轄領になる年だけを言う（先に別の上位領域の直轄領になるなら、戻るとは言わない）。
+    // 直轄領に戻る年とは、この地物の直轄領になる年だけを指す（先に別の上位領域の直轄領になる場合は、戻るとは
+    // 扱わない）。
     const next = (parentId?: FeatureId): TimePoint | null =>
       directDomainReading(getFinalIndex(), id, parentId).attached.find((iv) => compare(iv.start, at, calendar) > 0)?.start ?? null;
     const [mine, any] = [next(featureId), next()];

@@ -37,8 +37,8 @@ import {
 import type { MountStore } from './mount/shared';
 
 /**
- * カメラの読み書きインタフェース。実際のレンダラに接続されており、描画と同じ 1 本を使用する
- * （教訓 5.29）。
+ * カメラの読み書きインタフェース。実際のレンダラに接続されており、描画と同じものを使用する（教訓
+ * 5.29）。
  */
 type CameraPorts = Pick<AddHostPorts, 'readCamera' | 'writeCamera' | 'effectiveZoomRange'>;
 

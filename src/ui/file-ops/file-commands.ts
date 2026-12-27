@@ -132,8 +132,8 @@ export interface FileCommandPorts {
    */
   readonly autoSave: () => Promise<SaveOutcome>;
   /**
-   * 頼まれてまだ終わっていない保存があるか（書いている最中か、列に並んでいる。B202 (c)）。その間は
-   * 「最後に書けた中身」が古いので、「変更はありません」の近道で保存を省かない。
+   * 要求されてまだ完了していない保存があるか（書き込み中か、待ち行列に並んでいる。B202 (c)）。その
+   * 間は「最後に保存できた内容」が古いため、「変更はありません」の判定で保存を省略しない。
    */
   readonly savePending: () => boolean;
   /** Load (main opens the open dialog). Resolves the transport result. */
@@ -149,8 +149,9 @@ export interface FileCommandPorts {
   /** 一覧の id で世代を開く（増分 8D）。保存先は確定しない。 */
   readonly openBackup: (id: string) => Promise<LoadTransport>;
   /**
-   * 「バックアップから開く」の 1 回が終わった（増分 8D の手直し）。主プロセスは一覧に出していた
-   * 世代を保存の間引きから外すのをやめる。やめた・開き終えた・失敗した、のどれでも呼ぶ。
+   * 「バックアップから開く」の 1 回分の操作が終了したときに呼ぶ（増分 8D の手直し）。
+   * メインプロセスは、一覧に表示していた世代を保存時の間引き対象から除外するのをやめる。
+   * キャンセル・読み込み完了・失敗のいずれの場合でも呼ぶ。
    */
   readonly endBackupChoice: () => void;
 
@@ -186,9 +187,9 @@ export interface FileCommandPorts {
 
   // -- reflect + notify ------------------------------------------------------
   /**
-   * Reflect a validated project into the domain (確定後のみ, 教訓 5.22).
-   * `info.repaired` は「修復ダイアログで直してから反映した」か（増分 8D の手直し: 世代から
-   * 開いて修復した内容はどのファイルにも無いので、未保存として扱う）。
+   * Reflect a validated project into the domain (確定後のみ, 教訓 5.22). `info.repaired` は、修復
+   * ダイアログで直してから反映したかどうかを表す（増分 8D の手直し: 世代から開いて修復した
+   * 内容はどのファイルにも保存されていないため、未保存として扱う）。
    */
   readonly reflectProject: (project: DomainProject, path: string, info?: ReflectInfo) => void;
   /** Show a Japanese rejection / failure notice (FR-115). */

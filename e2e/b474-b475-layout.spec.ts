@@ -1,5 +1,5 @@
-// B474: 実際の所属変更の画面を開き、長い名前でも枠から出ないか測る。
-// jsdom は寸法を測れないので、CSS の契約検査とは独立して実窓の寸法を固定する。
+// B474: 実際の所属変更の画面を開き、長い名前でも枠からはみ出ないか測る。jsdom は寸法を
+// 測れないため、CSS の契約検査とは独立して実際のウィンドウでの寸法を確認する。
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 

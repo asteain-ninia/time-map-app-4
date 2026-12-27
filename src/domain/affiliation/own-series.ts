@@ -62,7 +62,7 @@ export function guestIdsOf(history: FeatureHistory): readonly FeatureId[] {
   return isOrphanHistory(history) ? [] : nonOwnerIdsOf(history);
 }
 
-/** 系列の錨に載っている、持ち主ではない地物の id（孤立した系列でも数える）。最初に現れた順で、重複は除く。 */
+/** 系列の歴史の錨に載っている、持ち主ではない地物の id（孤立した系列でも数える）。最初に現れた順で、重複は除く。 */
 function nonOwnerIdsOf(history: FeatureHistory): readonly FeatureId[] {
   const seen = new Set<FeatureId>();
   const out: FeatureId[] = [];
@@ -94,8 +94,8 @@ function sameRecord(a: Feature, aStore: VertexStore, b: Feature, bStore: VertexS
 }
 
 /**
- * 2 つの錨の中身が同じか。地物は id ごとに比べ（並び順は見ない）、頂点はどの地物も参照していない
- * ものを見ない（描かれないので）。
+ * 2 つの錨の内容が同じかどうかを判定する。地物は id ごとに比較し（並び順は無視する）、頂点はどの
+ * 地物からも参照されていないものを比較対象から除く（描画されないため）。
  */
 function sameSnapshotContent(a: AnchorSnapshot, b: AnchorSnapshot): boolean {
   if (a.features.length !== b.features.length) return false;
@@ -129,9 +129,10 @@ function withoutFeatures(entry: AnchorEntry, drop: ReadonlySet<FeatureId>): Anch
 // --- 自分の系列を持つ地物の記録をまとめる -------------------------------------
 
 /**
- * 区間を、自分の系列の錨の始まりで切る。覆っていない年の途中に、持ち主の載っていない錨が始まっていると、
- * 足した錨がその錨に隠される（その年から、効く錨がそちらに替わる）。始まりで切っておけば、足した片が同じ
- * 始まりの錨を置き換える（`normalizeSeries` は同じ始まりの錨のうち後に渡したものを残す）。
+ * 区間を、自身の系列の歴史の錨の開始位置で分割する。対象外の年の途中に、持ち主の載っていない歴史の錨が
+ * 始まっていると、追加した歴史の錨がその錨に隠れてしまう（その年から、有効な歴史の錨がそちらに切り
+ * 替わる）。開始位置で分割しておけば、追加した区間が同じ開始年の歴史の錨を置き換える（`normalizeSeries`
+ * は同じ開始年の歴史の錨のうち、後に渡したものを残す）。
  */
 function cutAtEntryStarts(
   pieces: readonly TimeInterval[],
@@ -164,8 +165,8 @@ export interface MergeIntoOwnSeriesResult {
 }
 
 /**
- * 地物 id → その地物の系列の位置。持ち主が載っている系列を先に選ぶ。持ち主がどこにも載っていない
- * 系列しか無ければ、その系列（記録を足すと、孤立した系列ではなくなる）。
+ * 地物 id → その地物の系列の位置。持ち主が載っている系列を優先して選ぶ。持ち主がどこにも
+ * 載っていない系列しか無ければ、その系列を選ぶ（記録を足すと、孤立した系列ではなくなる）。
  */
 function ownSeriesIndex(histories: readonly FeatureHistory[]): ReadonlyMap<FeatureId, number> {
   const withOwner = new Map<FeatureId, number>();
@@ -286,10 +287,11 @@ export function mergeRecordsIntoOwnSeries(
           );
         }
         additions.set(targetIndex, list);
-        // 覆われていた年に、自分の系列と違う中身（または自分の記録の無い年）があったか。あれば、この
-        // 記録を捨てた記録として 1 件数える。覆われていた年は自分の系列の錨の始まりで切り、片ごとに比べる
-        // （片の中では効く錨が 1 本に決まる。始まりの年だけを比べると、途中の錨で中身が変わった年や、持ち主の
-        // 載っていない錨の年を見落とす）。比べるのは中身と、参照する頂点の座標（{@link sameRecord}）。
+        // 対象となっていた年に、自身の系列と異なる内容（または自身の記録がない年）があったかどうか。あれば、
+        // この記録を破棄された記録として 1 件数える。対象となっていた年は自身の系列の歴史の錨の開始位置で
+        // 分割し、区間ごとに比較する（区間の中では有効な歴史の錨が 1 本に決まる。開始年だけを比べると、途中の
+        // 歴史の錨で内容が変わった年や、持ち主の載っていない歴史の錨の年を見落とす）。比較するのは内容と、
+        // 参照する頂点の座標である（{@link sameRecord}）。
         const comparable = f.parentId !== undefined && vanishing.has(f.parentId) ? withParentId(f, undefined) : f;
         const overlaps = cutAtEntryStarts(subtractIntervals([record], uncovered, calendar), own.series.entries, calendar);
         const differs = overlaps.some((overlap) => {
@@ -426,8 +428,9 @@ function sourceSideCollapsible(sources: readonly FeatureHistory[]): ReadonlySet<
 }
 
 /**
- * 畳む: `removable` が真の錨を、直前の錨と途切れなく続き、中身（地物と参照する頂点の座標）が同じなら、
- * 直前の錨へ吸収する（直前の錨が、吸収した錨の終わりまで効く）。どの年の見え方も変わらない。
+ * 畳む: `removable` が true の錨が、直前の錨と途切れずに連続し、内容（地物と参照される頂点の座標）が
+ * 同じであれば、直前の錨へ吸収する（直前の錨が、吸収した錨の終了年まで有効になる）。どの年の表示も
+ * 変わらない。
  */
 function collapseRecords(
   histories: readonly FeatureHistory[],
@@ -489,7 +492,8 @@ export function liftRecordsToOwnSeries(
   if (sources.length === 0) return { histories, createdIds: [], mergedIds: [], discarded: 0 };
 
   const collapsibleSource = sourceSideCollapsible(sources);
-  // 写し元は、持ち主ではない地物の載る系列（持ち主の居る系列だけ。同じ持ち主 id の孤立した系列は含めない）。
+  // 写し元は、持ち主ではない地物が載っている系列（持ち主がいる系列だけ。同じ持ち主 id の孤立した系列は
+  // 含めない）。
   const moved = moveRecordsOutOf(histories, (h) => guestIdsOf(h).length > 0, calendar);
   const createdSet = new Set<FeatureId>(moved.createdIds);
 

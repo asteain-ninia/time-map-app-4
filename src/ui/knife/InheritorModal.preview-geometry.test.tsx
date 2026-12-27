@@ -235,20 +235,19 @@ describe('HB4-1 — 継承先モーダルのプレビュー片が viewBox 内に
   });
 
   it('指数表記(|lat| < 1e-6)の座標も取りこぼさずに読める', () => {
-    // 指摘 #3 への対応。`String(-1e-7)` は "-1e-7" なので、パーサが指数を
-    // 受け付けないと y=-1 と誤読し、viewBox 窓 [-1.1e-6, -1e-7] の外だと
-    // 誤判定する(= 幾何アサーションが嘘をつく)。
+    // 指摘 #3 への対応。`String(-1e-7)` は "-1e-7" なので、パーサが指数を受け付けないと y=-1 と
+    // 誤読し、viewBox 窓 [-1.1e-6, -1e-7] の外だと誤判定する (= 幾何アサーションが誤った
+    // 結果になる)。
     renderModal(TINY_LAT_PIECES);
     const d = screen.getByTestId('knife-preview-0').getAttribute('d') ?? '';
     expect(d, 'fixture must actually produce exponent notation').toMatch(/e-\d/i);
     const pts = pathPoints(d);
     expect(pts.length).toBe(4);
     const vb = viewBoxOf();
-    // このスパン (2e-7) は boundsOf の下限 1e-6 にクランプされるので、窓の上端
-    // `vb.y + vb.h` は数学的には -minLat ちょうどだが、`-(minY + h) + h` の丸めで
-    // 1e-22 ほど下にずれる(指摘 #4 の縮退クランプ境界)。e2e と同じく窓の高さに
-    // 比例した許容量で吸収する — 旧バグの誤読 (y=-1) は窓 1 個分どころか 6 桁
-    // 外側なので、この eps でも取りこぼさない。
+    // このスパン (2e-7) は boundsOf の下限 1e-6 にクランプされるので、窓の上端 `vb.y + vb.h` は
+    // 数学的には -minLat ちょうどだが、`-(minY + h) + h` の丸めで 1e-22 ほど下にずれる (指摘 #4 の
+    // 縮退クランプ境界)。e2e と同じく窓の高さに比例した許容量で吸収する。旧バグの誤読 (y=-1) は窓 1
+    // 個分どころか 6 桁外側なので、この eps でも取りこぼさない。
     const eps = Math.abs(vb.h) * 1e-9;
     for (const p of pts) {
       // 誤読していれば |y| は 1 以上になる。
@@ -275,8 +274,8 @@ describe('HB4-1 — 継承先モーダルのプレビュー片が viewBox 内に
     const vb = viewBoxOf();
     const pts = pathPoints(screen.getByTestId('knife-preview-0').getAttribute('d') ?? '');
     const inside = pts.filter((p) => p.y >= vb.y && p.y <= vb.y + vb.h);
-    // 赤道対称ケースは y 窓 [-10,10] と片の y 範囲が一致する縮退ケース。修正前は
-    // これ「だけ」が偶然描かれており、既存テスト/E2E が緑だった理由でもある。
+    // 赤道対称ケースは y 窓 [-10,10] と片の y 範囲が一致する縮退ケース。修正前はこれ「だけ」が
+    // 偶然描画されており、既存テスト/E2E が通っていた理由でもある。
     expect(inside.length).toBe(pts.length);
   });
 });

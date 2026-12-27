@@ -40,9 +40,9 @@ import type { StoreApi } from 'zustand/vanilla';
 import { FEATURE_KIND, featureDisplayName, type Feature } from '../../domain/feature';
 import type { FeatureId } from '../../domain/ids';
 import type { TimePoint } from '../../domain/time/time-point';
-// 種別の日本語は素性欄（詳細パネル）と同じ 1 本を使う（教訓 5.29: 写像表を増やさない）。
-// `ui/property/index.ts` ではなく `messages.ts` を直に読むのは、index 経由だと
-// PropertyPanel → `shell/permissions` と輪になるため（messages.ts はドメインしか読まない）。
+// 種別の日本語表記は素性欄（詳細パネル）と同じものを使う（教訓 5.29: 写像表を増やさない）。
+// `ui/property/index.ts` ではなく `messages.ts` を直接読み込むのは、index 経由だと PropertyPanel →
+// `shell/permissions` と循環参照になるため（messages.ts はドメインしか読み込まない）。
 import { featureKindJaLabel } from '../property/messages';
 import { EDIT_MODE, type ToolId } from '../state/session';
 import type { SessionStore } from '../state/store';

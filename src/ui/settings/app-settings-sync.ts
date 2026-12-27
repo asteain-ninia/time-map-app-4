@@ -193,8 +193,9 @@ export function startAppSettingsSync<S>(
       if (alive) finishRead(appSettingsFromPrefs(prefs));
     })
     .catch(() => {
-      // 主プロセスの口は読めなければ既定を返すので、ここへ来るのは口そのものが壊れたときだけ。
-      // 始めの値に利用者の変更を重ねて動き、読み終えた印を立てる（ガイドが永久に出ない、を作らない）。
+      // メインプロセスの API は読めなければ既定値を返すので、ここへ来るのは API そのものが
+      // 壊れたときだけ。初期値に利用者の変更を重ねて動作させ、読み込み完了のフラグを立てる（ガイドが
+      // 永久に表示されない状態を防ぐ）。
       if (alive) finishRead(initial);
     });
 

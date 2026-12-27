@@ -43,8 +43,8 @@ export interface AnchorSectionProps {
   /** 上位領域の表示名を根から引く落とし先（バグ狩り #5）。 */
   readonly resolveParentName?: (featureId: FeatureId) => string | null;
   /**
-   * 「この錨の開始年（終了年）の欄を開いて焦点を置いて」の合図（時刻レールの右クリックと、終了年の文の横の
-   * ［存続期間を編集］）。番号が変わるたびに節を開き、下の錨表へそのまま渡す。
+   * 「この錨の開始年（終了年）の欄を開いてフォーカスを移す」ための通知（時刻レールの右クリックと、終了年の
+   * 文の横の［存続期間を編集］から送る）。番号が変わるたびにセクションを開き、下の錨一覧へそのまま渡す。
    */
   readonly openIntervalEditor?: IntervalEditorSignal | null;
 }

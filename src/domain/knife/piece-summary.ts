@@ -42,8 +42,8 @@ export interface PieceSummary {
 }
 
 /**
- * 中心からのずれ（半幅・半高で割った値）がこれ未満なら「中央」と呼ぶ。0.2 は外接矩形の
- * 中央 2 割の範囲で、そこに重心がある片に方角を付けても読み手の役に立たない。
+ * 中心からのずれ（半幅・半高で割った値）がこれ未満なら「中央」と呼ぶ。0.2 は外接矩形の中央 2 割の
+ * 範囲で、そこに重心がある断片に方角を付けても読み手の役に立たない。
  */
 const CENTER_RADIUS = 0.2;
 
@@ -114,8 +114,8 @@ function centroidOf(mp: GeoMultiPolygon): WorldCoordinate | undefined {
 }
 
 /**
- * 多角形の内側に必ず入る札の位置。重心が内側ならそれ、外れる（凹んだ形）なら、外接矩形を
- * 横に 8 等分した 7 本の水平線のうち、多角形の中を通るいちばん長い区間の中点。
+ * 多角形の内側に必ず入るラベルの位置。重心が内側ならそれ、外れる（凹んだ形）なら、外接矩形を横に 8
+ * 等分した 7 本の水平線のうち、多角形の中を通るいちばん長い区間の中点。
  */
 export function interiorPoint(poly: GeoPolygon): WorldCoordinate | undefined {
   const c = centroidOf([poly]);

@@ -139,8 +139,8 @@ describe('作業メモのセクションは保存の責任を持たない（N-46
       target: { value: tooLong },
     });
 
-    // 打鍵は素通しで親へ渡る。上限の判定は planDetailDocumentEdit ひとつだけが持ち、
-    // 押した瞬間に保存列のメッセージとして出る（二重に判定を書かない、教訓 5.29）。
+    // キー入力はそのまま親へ渡る。上限の判定は planDetailDocumentEdit ひとつだけが持ち、押した
+    // 瞬間に保存列のメッセージとして表示される（二重に判定を書かない、教訓 5.29）。
     expect(onDraftChange).toHaveBeenCalledWith(tooLong);
     expect(screen.queryByTestId('detail-doc-message')).toBeNull();
   });

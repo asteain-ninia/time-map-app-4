@@ -315,7 +315,7 @@ test.describe('B112 の入口 — 新規作成で手放したとは言わない�
     { tool: 'edit.knife', count: 'knife-point-count', root: 'knife-tool', points: 2 },
   ] as const;
 
-  /** 面の無い書類へ替わったあと、捨てたことだけを言い、手放したとは言わない（控えにも残らない）。 */
+  /** 面の無い書類へ切り替わったあと、破棄したことだけを表示し、手放したとは表示しない（控えにも残らない）。 */
   async function expectOnlyDiscardSaid(page: Page, points: number): Promise<void> {
     await expect(page.getByTestId('app-mode')).toHaveText('view');
     await expect(page.getByTestId(STATUS)).toContainText(
@@ -323,7 +323,8 @@ test.describe('B112 の入口 — 新規作成で手放したとは言わない�
     );
     await page.waitForTimeout(300);
     await expect(page.getByTestId(STATUS)).not.toContainText(APP_STRINGS.toolTargetGoneByTime);
-    // 手放した文は、すぐ上書きされても移動の知らせへ続ける控えに残る。同じ年への移動で読む。
+    // 手放した旨の文言は、すぐ上書きされても移動の通知へ引き継ぐ控えに残る。同じ年へ移動して
+    // 確認する。
     const here = (await page.getByTestId(YEAR).textContent()) ?? '';
     await requestYear(page, Number(here.replace(/\D/g, '')));
     await expect(page.getByTestId(STATUS)).toContainText(RAIL_STRINGS.movedTo(here));

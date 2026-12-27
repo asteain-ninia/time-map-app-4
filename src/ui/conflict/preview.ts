@@ -57,7 +57,10 @@ import type { WorldRect } from '../../render/visible-extent';
 export interface ConflictShapes {
   readonly aFeatureId: FeatureId;
   readonly aShape: GeoMultiPolygon;
-  /** 世界を一周する輪を持つ面なら、その土地。描くのも引くのもこちらを使い、`aShape` は輪を 1 周分だけ開いた範囲。 */
+  /**
+   * 世界を一周する輪を持つ面なら、その土地。描画と差分計算にはこちらを使い、`aShape` には輪を 1 周分だけ展開した
+   * 範囲が入る。
+   */
   readonly aWorld?: WorldArea;
   readonly bFeatureId: FeatureId;
   readonly bShape: GeoMultiPolygon;
@@ -135,9 +138,9 @@ const continuousFace = (shape: GeoMultiPolygon, world: WorldArea | undefined): P
   world === undefined ? { shape: continuousPreviewShape(shape) } : { shape, world };
 
 /**
- * 通常の解決は連続した末端形状を渡すが、読み込みの修復は記録の経度をそのまま渡す。
- * 描画側の片別の整列と同じ規則で片ごとに連続化する。検出済みの共通部分は集合演算の連続座標なので
- * 再展開しない（長い辺から途中の一直線の点が落ちている場合でも幅を変えない）。
+ * 通常の解決では連続した末端形状を渡すが、読み込み時の修復では記録された経度をそのまま渡す。
+ * 描画側の片ごとの整列と同じ規則で、片ごとに連続化する。検出済みの共通部分は集合演算の
+ * 連続座標なので再展開しない（長い辺から途中の一直線上の点が落ちている場合でも幅を変えない）。
  */
 function continuousPreviewShape(shape: GeoMultiPolygon): GeoMultiPolygon {
   return shape.map((piece) => alignMultiPolygon([piece])[0]!);
@@ -156,9 +159,10 @@ function facesBounds(faces: readonly PreviewFace[]): WorldRect {
 // --- remaining-area computation (差分の見える化, 教訓 5.1 全片を描く) ----------
 
 /**
- * 削る面から優先面を引いた残り。確定と同じ経度の周を扱う差分・面積検算・細片の救済を通す（B522）。
- * 予告は地物の形しか受け取らないため、確定で使う共有頂点の来歴や後の年の溶接までは再現しない。
- * 全域を失うときは空、差分が断られたときは従来どおり元の面を参考表示する。
+ * 削る面から優先面を引いた残り。確定時と同じ、経度の周を扱う差分・面積検算・細片の救済を通す
+ * （B522）。プレビューは地物の形しか受け取らないため、確定で使う共有頂点の来歴や、より新しい年の
+ * 溶接までは再現しない。全域を失うときは空、差分計算が拒否されたときは従来どおり元の面を
+ * 参考表示する。
  */
 export function remainingArea(
   adjustShape: GeoMultiPolygon,
@@ -182,7 +186,7 @@ function remainingFace(adjust: PreviewFace, priority: PreviewFace): PreviewFace 
   return cut.kind === 'ok' ? worldFace(cut.area) : adjust;
 }
 
-/** 重なりの土地。一周の輪を持つ面が入る組は、周の境目で切れない輪に直す（直せなければ検出した形のまま）。 */
+/** 重なりの土地。一周する輪を持つ面が含まれる組は、周の境目で切れない輪に直す（直せなければ検出した形のまま）。 */
 function overlapFace(conflict: Conflict, a: PreviewFace, b: PreviewFace): PreviewFace {
   if (a.world === undefined && b.world === undefined) return { shape: conflict.overlap };
   const common = combineWorldAreas(BOOLEAN_OP.Intersection, worldOf(a), worldOf(b));
@@ -322,8 +326,8 @@ function tagPoint({ shape, world }: PreviewFace): { readonly lon: number; readon
 }
 
 /**
- * 番号札 1 枚。置き場所は、その面の **重なっていない部分** のいちばん大きい片の中ほど
- * （頂点の平均）。重なっていない部分が無ければ（相手にすっぽり入っている）面そのものの中ほど。
+ * 番号札 1 枚。配置位置は、その面の **重なっていない部分** のうち最も大きい片の中央（頂点の平均）。
+ * 重なっていない部分が無い場合（相手の内側に完全に含まれている場合）は、面そのものの中央とする。
  */
 function tagLabel(
   text: string,

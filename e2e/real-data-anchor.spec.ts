@@ -128,7 +128,7 @@ test.describe('増分 2 — 実データのコピーで押す', () => {
       await enterEditMode(page);
 
       // 兄弟（同じ上位領域の別の下位領域）を 1200 年で改名する。開くときに揃えたので（B58）、1200 年の錨は
-      // 兄弟自身の歴史に立つ。
+      // 兄弟自身の歴史に追加される。
       const before = await projectStats(page);
       await selectFeatureByName(page, '南ケナ州');
       const siblingRows = await anchorRowCount(page);
@@ -180,9 +180,9 @@ test.describe('増分 2 — 実データのコピーで押す', () => {
       const nameInput = page.getByTestId('basic-info').getByLabel('名前');
 
       // ① まず **兄弟** を 2000 年と 3000 年で直す。開くときに揃えたので（B58）、錨は兄弟自身の歴史に
-      //    2 本立ち、アアウェン州の歴史には何も立たない（旧名の写しができる場所が無い）。
-      // 一度選んだら選択は年をまたいでも保たれる（名前で選び直すと、改名済みの年では
-      // 元の名前で引けなくなる）。
+      // 2 本追加され、アアウェン州の歴史には何も追加されない（旧名の写しができる場所が無い）。
+      // 一度選んだら選択は年をまたいでも保たれる（名前で選び直すと、改名済みの年では元の名前で
+      // 検索できなくなる）。
       await selectFeatureByName(page, '南ケナ州');
       for (const [year, newName] of [[2000, '南ケナ公国'], [3000, '南ケナ王国']] as const) {
         await jumpToYear(page, year);
@@ -192,10 +192,10 @@ test.describe('増分 2 — 実データのコピーで押す', () => {
         await expect(page.getByTestId('statusbar-result')).toContainText('名前の変更');
       }
 
-      // ② アアウェン州自身に、2000 年・3000 年へ「同じ姿のまま」の錨を作る（B300）。
-      //    後ろの錨が無いままだと、1000 年の改名がそのまま効くのは当然で、後ろの錨へ
-      //    引き継ぐ処理が壊れても通ってしまう。改名で作ると旧値と違う値を持つ錨になり
-      //    引き継ぎはそこで止まるのが正しいので、同じ姿のままの錨でなければならない。
+      // ② アアウェン州自身に、2000 年・3000 年へ「同じ姿のまま」の錨を作る（B300）。より新しい年の
+      // 錨が無いままだと、1000 年の改名がそのまま効くのは当然で、引き継ぎ処理が壊れていても
+      // 通ってしまう。改名で作ると旧値と違う値を持つ錨になり引き継ぎはそこで止まるのが正しいため、
+      // 同じ姿のままの錨でなければならない。
       await selectFeatureByName(page, CHILD_NAME);
       for (const year of [2000, 3000]) {
         await jumpToYear(page, year);
@@ -205,8 +205,8 @@ test.describe('増分 2 — 実データのコピーで押す', () => {
       }
       await expect.poll(async () => anchorRowCount(page), { timeout: 10_000 }).toBe(3);
 
-      // ③ そのあと 1000 年で アアウェン州 を改名する。押す前の文に、後ろの錨
-      //    （2000 年・3000 年）へも同じ値を入れることが出る。
+      // ③ そのあと 1000 年でアアウェン州を改名する。押す前の文に、より新しい年の錨（2000 年・3000
+      // 年）へも同じ値を入れる旨が表示される。
       await jumpToYear(page, 1000);
       await page.getByTestId('sidebar-tab-properties').click();
       await expect(nameInput).toHaveValue(CHILD_NAME);

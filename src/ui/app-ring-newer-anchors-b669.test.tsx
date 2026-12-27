@@ -141,7 +141,7 @@ describe('穴・飛び地の変更が、より新しい年の歴史の錨に反�
   });
 });
 
-// B727: 直轄領の穴は、その年に国のほかの下位領域が埋めていれば、穴のまま残っているとは言わない。
+// B727: 直轄領の穴は、その年に国のほかの下位領域が埋めていれば、穴のまま残っているとは扱わない。
 describe('下位領域を追加した国の直轄領でも、反映していないことを知らせる（B727）', () => {
   type Rings = { readonly outer?: RingSpec; readonly holes?: readonly RingSpec[]; readonly more?: readonly RingSpec[] };
   const LAKE = box(-20, 0, 0, 20);

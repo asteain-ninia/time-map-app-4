@@ -25,10 +25,11 @@ import { featureRecordAtIn } from './containing-history';
 import { withHistories } from './anchor-write';
 
 /**
- * 下位領域を全て失った上位領域を、計画（`affiliation/emptied-parents.ts`）どおり、居なくなる区間だけ自分の系列から
- * 切る（重なりの解決。`ui/consistency-resolution.ts` の `cutAdjustExistence`）。上位領域の錨には上位領域だけが載る
- * （記録の置き場は 1 通り。B58）ので、ほかの地物の記録は一緒に切れない。区間の外の記録は、編集の前の姿のまま残る。
- * 切った後に持ち主の載る錨が残らなければ（中身の無い錨だけが残る形も。`ownerless-history.ts`、B270）系列ごと落とす。純粋。
+ * 下位領域をすべて失った上位領域を、計画（`affiliation/emptied-parents.ts`）どおり、存在しなくなる区間だけ自分の
+ * 系列から切る（重なりの解決。`ui/consistency-resolution.ts` の `cutAdjustExistence`）。上位領域の歴史の錨には
+ * 上位領域だけが載る（記録の置き場は 1 通り。B58）ので、ほかの地物の記録は一緒に切れない。区間の外の記録は、編集前の
+ * 状態のまま残る。切った後に持ち主の載る歴史の錨が残らなければ（内容の無い歴史の錨だけが残る形も含む。
+ * `ownerless-history.ts`、B270）系列ごと削除する。純粋関数。
  */
 export function cutEmptiedParents(
   histories: readonly FeatureHistory[],
@@ -118,16 +119,19 @@ function cutAbsentYearsUnderLeaf(
 /** {@link materializeDestinationDirectDomain} の渡し方。 */
 interface DestinationDirectDomainOptions {
   /**
-   * 行き先が **確定の年に** 形を持つ末端で、この確定で下位領域を得るか。真なら、確定の年をまたぐ行き先の錨をその年で
-   * 割ってから作り替え、確定の年に集約地物にならなければ提案と食い違っているので投げる。偽なら（確定の年は
-   * 集約地物）、確定の年から後に末端へ戻る錨が無ければ何もしない。
+   * 行き先が **確定の年に** 形状を持つ末端地物で、この確定で下位領域を得るか。真なら、確定の年をまたぐ行き先の
+   * 錨をその年で分割してから作り替え、確定の年に集約地物にならなければ提案と食い違うため例外を投げる。偽なら（確定の
+   * 年は集約地物）、確定の年より新しい年に末端地物へ戻る錨が無ければ何もしない。
    */
   readonly promoted: boolean;
   /** 採番で避ける id（編集の前の全部の id。`MaterializeOverTimeOptions.avoidIds`）。 */
   readonly avoidIds: ReadonlySet<string>;
-  /** 作り替えられなかったときの断りの文が言う操作の名前（コマンドの名前。所属変更・結合・分割・穴あけ）。 */
+  /** 作り替えられなかったときに表示するメッセージ内の操作名（コマンドの名前。所属変更・結合・分割・穴あけ）。 */
   readonly operation: string;
-  /** 分割・穴あけで新しくできた地物が後の年にも下位領域として残るための作り替えか（断りの文を分ける）。 */
+  /**
+   * 分割・穴あけで新しくできた地物が、より新しい年にも下位領域として残るための作り替えか（断りの文面を切り
+   * 分けるために使う）。
+   */
   readonly newFeatureStays?: boolean;
   /** 新しく作る直轄領の型（`MaterializeOverTimeOptions.directDomainTemplate`）。 */
   readonly directDomainTemplate?: LeafFeature;
@@ -194,8 +198,9 @@ export function materializeDestinationDirectDomain(
   });
   if (result.kind === 'failed') {
     const { at, leaf, stage, contact } = result.failure;
-    // 作れなかった区間が確定の年に始まるなら、いま画面に出ている年の形の話（確定の年に下位領域を得るので、行き先の
-    // 錨は確定の年で割られ、その片の始まりが確定の年になる）。断りの文が年を言い分けられるように持たせる（B198 の (2)）。
+    // 作れなかった区間が確定の年に始まるなら、現在表示している年の形状についてのエラーである（確定の年に下位領域を
+    // 得るため、行き先の錨は確定の年で分割され、その区間の開始年が確定の年になる）。断りの文面で年を言い
+    // 分けられるように持たせる（B198 の (2)）。
     const atCommitYear = compareTime(at, anchorTime, calendar) === 0;
     throw new AffiliationDirectDomainError(
       destinationId,

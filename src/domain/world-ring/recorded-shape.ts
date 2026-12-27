@@ -58,7 +58,7 @@ export function shapeAreaKm2(shape: Shape, resolve: VertexLookup, geoParams: Geo
   return polygonAreaKm2(shape.rings, resolve, geoParams);
 }
 
-/** 記録された形を、輪の種類と極の側を保ったまま計算の面に直す。頂点か穴の親が引けなければ undefined。 */
+/** 記録された形を、輪の種類と極の側を保ったまま計算用の面に直す。頂点または穴の親が取得できなければ undefined。 */
 export function resolveWorldArea(shape: Shape, store: VertexStore): WorldArea | undefined {
   const pieces = leafShapePieces(shape);
   if (pieces === undefined) return undefined;
@@ -82,8 +82,8 @@ const SHARED_AREAS = 8;
 const recentAreas: WorldArea[] = [];
 
 /**
- * 最近読んだ面と、輪の種類・並び・座標が全部同じなら、前の面を返す。重なりの検出・削り・確定前の検査は、同じ記録を
- * それぞれ読み直す。面ごとの控え（展開・共通部分）を、その間で使い回せるようにする（B820）。
+ * 直近に読んだ面と輪の種類・並び・座標がすべて同じなら、その面を返す。重なりの検出・削り・確定前の検査は、同じ
+ * 記録をそれぞれ読み直す。面ごとのキャッシュ（展開・共通部分）をそれらの間で使い回せるようにする（B820）。
  */
 function sharedArea(area: WorldArea): WorldArea {
   const at = recentAreas.findIndex((known) => sameArea(known, area));

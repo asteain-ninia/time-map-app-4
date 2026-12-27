@@ -48,7 +48,8 @@ for (const mode of ['削除', '結合']) {
 }
 
 it('同じ持ち主の系列が 2 本ある壊れた記録では、2 本目の番でも先の系列を見て決める', () => {
-  // どちらも上位領域が始まる前にだけ居る。先の系列だけを見れば、ほかの年に居ないので切らない。
+  // どちらも上位領域が始まる前にだけ存在する。先の系列だけを見れば、ほかの年には存在しないので
+  // 切らない。
   const p = history('p', [{ year: 10, features: [aggregate('p')], vertices: [] }]);
   const { feature, vertices } = leafTile('d', 0, 0, 1, 1, 'p');
   const written = { features: [{ ...feature, directDomain: true as const }], vertices, end: 5 };

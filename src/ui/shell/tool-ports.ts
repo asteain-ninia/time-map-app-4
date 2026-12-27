@@ -60,9 +60,9 @@ export type ResolveFeature = (featureId: FeatureId) => Feature | undefined;
 export type ResolveFeatures = () => readonly Feature[];
 
 /**
- * その年の記録の断面の地物（host live-lookup `recordedFeaturesAt`）。`ResolveFeatures` には出ない「その年に存在しない
- * 集約地物」（記録はあるが下位領域が居ない）を含む。結ぶでは結果地物の、所属変更では行き先の候補に出すのに使う
- * （問 2 の段 Q2-11a）。
+ * その年時点の記録に含まれる地物一覧（host live-lookup `recordedFeaturesAt`）。`ResolveFeatures` には出ない「その年に
+ * 存在しない集約地物」（記録はあるが下位領域が存在しない）を含む。結ぶでは結果地物の候補、所属変更では移動先の候補に
+ * 出すのに使う（問 2 の段 Q2-11a）。
  */
 export type ResolveRecordedFeatures = () => readonly Feature[];
 

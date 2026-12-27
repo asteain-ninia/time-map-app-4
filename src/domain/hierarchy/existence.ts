@@ -91,7 +91,7 @@ export function firstOwnerHistories(histories: readonly FeatureHistory[]): reado
   return first.length === histories.length ? histories : first;
 }
 
-/** 記録の断面: その年に効いている歴史の錨に載っている地物と頂点。書く側が記録を引くときに使う。 */
+/** その年の記録の状態: その年に有効な歴史の錨に含まれる地物と頂点。書き込み側が記録を参照するときに使う。 */
 export function recordedSliceAt(histories: readonly FeatureHistory[], at: TimePoint, calendar: Calendar): Slice {
   const entries: SliceEntry[] = [];
   const features: Feature[] = [];
@@ -132,8 +132,8 @@ export function existingSlice(recorded: Slice): Slice {
 }
 
 /**
- * 断面の頂点の表（錨の頂点を系列の順に重ね、同じ id は後勝ち）。`only` を渡すと、その地物が引く頂点だけの表を作る
- * （その頂点については全部の表と同じ体を引き、ほかの頂点は載っていない）。
+ * その時点の頂点表（各歴史の錨の頂点を系列の順に重ね、同じ id は後のものを優先する）。`only` を渡すと、その地物が
+ * 参照する頂点だけの表を作る（それらの頂点については全体の表と同じ頂点データを参照し、ほかの頂点は含まれない）。
  */
 export function sliceVertexStore(slice: Slice, only?: Iterable<Feature>): VertexStore {
   const all: Vertex[] = [];
@@ -357,10 +357,10 @@ function existenceReader(recorded: readonly Feature[], isDissolved: IsDissolved)
 }
 
 /**
- * 記録の断面の地物の列 `recorded` のうち、その年に存在しない集約地物（記録はあるが、数えられる下位領域が居ない。
- * 並びは保つ）。地図・一覧には出ないが、所属変更と合体の行き先の候補には出す（所有者の答え 2026-12-11「出す。選ぶと、
- * 移した年からその集約地物が存在する」）。同じ id の記録が 2 つあれば先に見えた方を返し、同じ id の地物がその年に
- * 存在するなら（末端地物の記録と重なった壊れた記録）返さない。
+ * その年の記録に含まれる地物の配列 `recorded` のうち、その年に存在しない集約地物（記録はあるが、数えられる
+ * 下位領域がない。並び順は保つ）。地図・一覧には出ないが、所属変更と合体の行き先の候補には出す（所有者の答え
+ * 2026-12-11「出す。選ぶと、移した年からその集約地物が存在する」）。同じ id の記録が 2 つあれば先にある方を返し、同じ
+ * id の地物がその年に存在するなら（末端地物の記録と重なった壊れた記録）返さない。
  */
 export function absentAggregates(recorded: readonly Feature[]): readonly Feature[] {
   // 解散の年の直轄領は集約地物ではなく、上位領域の記録も無いので、どちらと読んでもここの答えは変わらない。
@@ -378,9 +378,10 @@ export function absentAggregates(recorded: readonly Feature[]): readonly Feature
 }
 
 /**
- * 断面だけを見る検査（`validateHierarchy`）へ渡す地物。`features` のうち、下位領域の無い集約地物（とそれだけを下位領域に
- * 持つ上位領域）は、記録には在るがその年に存在しないので外す。無ければ `features` のまま。直轄領は外さない（提案が受け取る
- * 地物は画面の断面で、存在しない直轄領は載っていない）。
+ * 単一時点のデータだけを確認する検査（`validateHierarchy`）へ渡す地物。`features` のうち、下位領域のない集約地物
+ * （およびそれだけを下位領域に持つ上位領域）は、記録にはあるがその年に存在しないので除く。該当がなければ `features`
+ * をそのまま返す。直轄領は除かない（提案が受け取る地物は画面に表示されているその時点のデータであり、存在しない
+ * 直轄領は含まれていない）。
  */
 export function standingInSlice(features: readonly Feature[]): readonly Feature[] {
   const absent = new Set<Feature>(absentAggregates(features));
@@ -454,10 +455,10 @@ function recordedPresence(h: FeatureHistory, calendar: Calendar): ReadonlyMap<st
 }
 
 /**
- * 確定の前の記録 `before` から後の記録 `after` への書き換えで、存在しなくなる地物が無いと、入れ替わった系列だけを見て
- * 言えるか。前からある系列が全部、同じ地物・種類・所属を同じ区間に持っていれば真（形の変更・歴史の錨の割り足し・
- * 地物の追加）。偽は「無くなったかもしれない」で、索引を作って確かめる。ふつうの移動の確定が、全部の系列を歩かずに抜ける
- * ための判定。
+ * 確定前の記録 `before` から確定後の記録 `after` への書き換えで、存在しなくなる地物がないと、入れ替わった履歴だけを
+ * 見て判定できるか。以前からある履歴がすべて、同じ地物・種類・所属を同じ区間に持っていれば真（形の変更・歴史の錨の
+ * 割り足し・地物の追加）。偽は「無くなったかもしれない」を意味し、索引を作って確認する。通常の移動の確定で、すべての
+ * 履歴を走査せずに処理を終了するための判定。
  */
 export function keepsRecordedPresence(
   before: readonly FeatureHistory[],
@@ -491,10 +492,10 @@ export function keepsRecordedPresence(
 }
 
 /**
- * 記録 1 式ごとの区間の索引の覚え。同じ記録で判定を繰り返す側（所属の輪の判定の既定引数・
- * 存続期間の編集・引き継ぎの計画）が、全部の系列の区間と指している記録の表を毎回組み直さない。
- * 記録は書き換えずに新しい配列で置き換える決まりなので、配列の同一性を鍵にできる
- * （記録の始まり一覧の覚えと同じ作法）。索引の中身は読み手が書き換えない。
+ * 記録一式ごとの区間索引のキャッシュ。同じ記録で判定を繰り返す処理（所属の循環の判定の既定引数・
+ * 存続期間の編集・引き継ぎの計画）が、すべての履歴の区間と参照先の記録の表を毎回作り
+ * 直さないようにする。記録は書き換えずに新しい配列で置き換える決まりなので、配列の同一性を
+ * キーにできる（記録の開始一覧のキャッシュと同じ方式）。索引の中身は参照側で書き換えない。
  */
 const indexByHistories = new WeakMap<readonly FeatureHistory[], Map<Calendar, ExistenceIndex>>();
 // 集約地物・直轄領、および別の系列にも記録がある地物は他の記録に左右される。そうでない地物に限り、
@@ -576,8 +577,9 @@ export function aggregateRecordIntervals(index: ExistenceIndex, id: FeatureId): 
 
 /**
  * 集約地物 `id` が解散している区間（決まり 3 の (c)）: 記録（種類によらない）が途切れている区間のうち、直前の記録が
- * 集約地物のものと、途切れの始まりの年ちょうどから `id` を指す直轄領の記録が始まるもの。記録が後の年に戻らなければ
- * 終わり無し。直轄領の記録の始まりは、続く歴史の錨をつないで見る（途中で割っても答えは変わらない）。
+ * 集約地物のものと、途切れの始まりの年ちょうどから `id` を指す直轄領の記録が始まるもの。記録がより新しい年に
+ * 戻らなければ終了なし。直轄領の記録の始まりは、連続する歴史の錨を連結して判定する（途中で分割しても結果は
+ * 変わらない）。
  */
 export function dissolvedIntervalsOf(index: ExistenceIndex, id: FeatureId): readonly TimeInterval[] {
   const { calendar } = index;
@@ -621,8 +623,8 @@ function readDirectDomainSpan(index: ExistenceIndex, interval: TimeInterval, par
 }
 
 /**
- * 地物 `id` の、直轄領の印のある記録の読み方（古い順・重ならない）。`parentId` を渡すと、その上位領域を指す記録だけを
- * 見る。印の無い記録と、集約地物の記録は入らない。
+ * 地物 `id` の、直轄領の印がある記録の読み取り結果（古い順・重ならない）。`parentId` を渡すと、その上位領域を指す
+ * 記録だけを対象にする。印のない記録と集約地物の記録は含まれない。
  */
 export function directDomainReading(index: ExistenceIndex, id: FeatureId, parentId?: FeatureId): DirectDomainReading {
   const attached: TimeInterval[] = [];
@@ -822,8 +824,8 @@ export function countedAsChildIntervals(index: ExistenceIndex, childId: FeatureI
 export type RecordedAbsenceCause = 'no-children' | 'parent-not-aggregate';
 
 /**
- * `at` の年に、地物 `featureId` の記録があるのに存在しない理由。存在する年と、記録の無い年（始まる前・終わった後・
- * 記録の途切れ）は null。画面が「終了年で終わった」と「記録はあるが読み取りで存在しない」を言い分けるのに使う。
+ * `at` の年に、地物 `featureId` の記録があるのに存在しない理由。存在する年と、記録のない年（開始前・終了後・記録の
+ * 途切れ）は null。画面で「終了年で終わった」と「記録はあるが読み取りで存在しない」を区別して表示するのに使う。
  */
 export function recordedAbsenceCauseAt(
   index: ExistenceIndex,
@@ -859,8 +861,8 @@ export interface ExistenceChange {
 }
 
 /**
- * 地物 `ids` の、記録 `before` から `after` への存在の差（変わった地物だけを返す）。押す前の予告と確定の後の
- * 知らせが、この 1 本から数える。
+ * 地物 `ids` における、記録 `before` から `after` への存在の差分（変化した地物だけを返す）。操作前の予告と
+ * 確定後の通知は、どちらもこの関数から算出する。
  */
 export function existenceDiff(
   before: ExistenceIndex,

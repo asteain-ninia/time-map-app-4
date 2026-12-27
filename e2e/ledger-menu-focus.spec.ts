@@ -1,5 +1,6 @@
-// B477: 一覧の行のメニューから開いた削除の確認を閉じたら、焦点が一覧へ戻って ↓ で続けられる。
-// 一覧に焦点がある状態から地図を右クリックして開いたときは一覧へ戻さず、地図の単一キーが効く。
+// B477: 一覧の行のメニューから開いた削除の確認を閉じたら、フォーカスが一覧へ戻って ↓ で
+// 続けられる。一覧にフォーカスがある状態から地図を右クリックして開いたときは一覧へ戻さず、地図の
+// 単一キーが効く。
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { expect, test } from '@playwright/test';
@@ -46,7 +47,8 @@ test('B477: 行のメニュー → 全部の年から削除の後は一覧へ、
     await expect(selected).toHaveText('syn-0002');
     await expect(ledger).toBeFocused();
 
-    // 一覧に焦点が残ったまま、地図の syn-0001 の上を右クリックする（選ぶと視点が寄るので、着くのを待つ）。
+    // 一覧にフォーカスが残ったまま、地図の syn-0001 の上を右クリックする（選ぶと視点が寄るので、移動が
+    // 終わるのを待つ）。
     await page.keyboard.press('ArrowUp');
     await expect(selected).toHaveText('syn-0001');
     await expect.poll(async () => (await liveCamera(page)).centerLon).toBeCloseTo(25, 3);

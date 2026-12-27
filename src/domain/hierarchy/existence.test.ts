@@ -161,7 +161,8 @@ describe('存在しない集約地物（行き先の候補に出すもの。問 
   it('同じ id の記録が 2 つあれば先に見えた方だけを返し、同じ id の地物が存在するなら返さない', () => {
     const first = aggregate('P');
     expect(absentAggregates([first, aggregate('P'), leaf('x')])).toEqual([first]);
-    // 末端地物の記録と重なった壊れた記録: 末端地物として存在するので、存在しない集約地物とは言わない。
+    // 末端地物の記録と重なった壊れた記録: 末端地物として存在するので、存在しない
+    // 集約地物とはみなさない。
     expect(absentAggregates([aggregate('P'), leaf('P')])).toEqual([]);
   });
 
@@ -559,7 +560,8 @@ describe('入れ替わった系列だけを見る判定（keepsRecordedPresence�
     fc.assert(
       fc.property(worldArb, fc.nat(IDS.length - 1), fc.array(entryArb, { maxLength: 2 }), fc.boolean(), (plans, k, plan, cut) => {
         const before = buildWorld(plans);
-        // 1 つの系列を、別の中身か、最初の歴史の錨を途中で割っただけの同じ中身に替え、新しい地物を 1 つ足す。
+        // 1 つの系列を、別の中身か、最初の歴史の錨を途中で分割しただけの同じ中身に替え、新しい地物を 1 つ
+        // 足す。
         const [first, ...rest] = plans[k]!;
         const halves = first === undefined || first.length < 2 || !first.ended
           ? plans[k]!
@@ -669,8 +671,8 @@ describe('速さ（5,000 件 × 錨 10 本、実時間の測定）', () => {
     const years = [0, 500, 1000, 1500, 2000];
     const slices = years.map((yr) => recordedSliceAt(project.histories, y(yr), calendar).features);
     expect(slices.some((s) => s.some((f) => f.kind === FEATURE_KIND.Aggregate))).toBe(true);
-    // 最初の2回は組み立て・JITの費用が大きかったので3回暖機。測定は従来と同じ7回。
-    // 短い断面の処理は50年分まとめて1年あたりに直し、CPU時計の細かさの影響を抑える。
+    // 最初の2回は構築・JIT の負荷が大きかったので3回ウォームアップする。測定は従来と同じ7回。
+    // 特定年の一覧を求める短い処理は50年分まとめて1年あたりに直し、CPU 時計の分解能の影響を抑える。
     const sliceRepeats = 10;
     const sliceSamples = measureSynchronous(() => {
       for (let i = 0; i < sliceRepeats; i++) for (const s of slices) existingFeatures(s, NOT_DISSOLVED);
@@ -696,7 +698,8 @@ describe('速さ（5,000 件 × 錨 10 本、実時間の測定）', () => {
 });
 
 describe('断面どうしの差から、引く頂点の体が違うかもしれない地物を出す', () => {
-  // 同じ id の体を 2 つずつ用意し、どの錨がどちらの体を持つか・地物がどの id を引くか（自分の錨に無い id も）を乱数で選ぶ。
+  // 同じ id の体を 2 つずつ用意し、どの錨がどちらの体を持つか・地物がどの id を参照するか（自分の錨にない id も）を
+  // 乱数で選ぶ。
   const POOL = 6;
   const bodies = Array.from({ length: POOL }, (_, i) =>
     [0, 1].map((side) => createVertex(asVertexId(`v${String(i)}`), createCoordinate(i, side))),
@@ -796,7 +799,8 @@ describe('断面どうしの差から、引く頂点の体が違うかもしれ�
 });
 
 describe('断面から頂点を id で引く（createSliceVertexReader）', () => {
-  // 頂点の表を使い回す断面（1 つだけ差し替え・順番の入れ替え・取り除き）を続けて読み、前の断面の体が混じらないことを見る。
+  // 頂点の表を使い回す各状態（1 つだけ差し替え・順番の入れ替え・取り除き）を続けて読み込み、直前の状態の体が
+  // 混じらないことを確認する。
   it('続けて読むどの断面でも、全部の頂点の表から引いた体と同じ', () => {
     const vertexArb = fc.record({ id: fc.integer({ min: 0, max: 7 }), lon: fc.integer({ min: 0, max: 5 }) });
     const storesArb = fc.array(

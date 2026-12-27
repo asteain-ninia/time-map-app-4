@@ -116,9 +116,10 @@ export function judgeDeletion(
   targetId: FeatureId,
   calendar: Calendar,
 ): DeleteVerdict {
-  // 削除の前にどこかの年の記録に載っている地物（対象を除く）。断面に居ない上位領域を指す記録は、その上位領域が
-  // ここに入っていれば壊れた所属と言わない（その年は読む側で最上位と読む。B191）。対象そのものを指す記録は
-  // 削除が外すはずなので、外れていなければ言う。
+  // 削除前にいずれかの年の記録に載っている地物（削除対象を除く）の集合。その年のスナップショットに存在しない
+  // 上位領域を指す記録であっても、その上位領域がこの集合に入っていれば、壊れた所属とはみなさない（その年は読み
+  // 込み側で最上位として扱う。B191）。削除対象そのものを指す記録は削除処理で外れるはずなので、外れていなければ
+  // 報告する。
   const presentInSomeYear = new Set<FeatureId>();
   let existsSomewhere = false;
   for (const h of before) {

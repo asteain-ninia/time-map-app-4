@@ -162,7 +162,8 @@ describe('B602: 書き込みを待つ間は、設定の操作を受け付けな�
     });
     await app.flush();
     expect(screen.queryByRole('alertdialog')).toBeNull();
-    // 確認が消えても操作は止まったまま。焦点が後ろの画面へ出ると、Tab で後ろの部品へ進めてしまう。
+    // 確認が消えても操作は止まったまま。フォーカスが背面の画面へ移ると、Tab で背面の部品へ
+    // 進めてしまう。
     expect(screen.getByTestId('settings-dialog')).toContainElement(document.activeElement as HTMLElement);
     expect(writes).toEqual([expect.objectContaining({ backupGenerations: 3 })]);
     expect(operable()).toEqual([]);

@@ -104,9 +104,9 @@ const byId = (root: DomainProject, year: number): Map<string, Feature> =>
   new Map(featuresAt(root, Y(year)).map((f) => [String(f.id), f]));
 
 /**
- * その年に `id` が居れば **実効の**親（最上位と読まれるなら null）。居なければ undefined。
- * B191 段階 4 以後は上位領域が居ない年も記録は指したままなので、その年の断面に指す先が
- * 居るかで見る（居なければ最上位）。
+ * その年に `id` が存在すれば **実効の**親（最上位とみなされるなら null）、存在しなければ undefined
+ * を返す。B191 段階 4 以後は上位領域が存在しない年も記録は指したままなので、その年の状態に参照先が
+ * 存在するかで判定する（存在しなければ最上位）。
  */
 function parentAt(root: DomainProject, id: string, year: number): string | null | undefined {
   const present = byId(root, year);
@@ -370,8 +370,9 @@ describe('F4 下位領域を終わらせると、上位領域は下位領域が�
 
 // --- F4 と「終わりを外す」 ----------------------------------------------------------------
 
-// 終わりを外すと、終わらせたときに最上位になった下位領域は延ばした期間だけ元の上位領域の下へ戻り（裁定 2026-11-08）、一緒に
-// 存在しなくなった上位領域（ここでは U）も、その上も戻る（B259。所有者の答え 2026-12-11、問 2）。
+// 終了年を外すと、終了させたときに最上位になった下位領域は、延ばした期間だけ元の上位領域の下へ戻る（裁定
+// 2026-11-08）。一緒に存在しなくなった上位領域（ここでは U）も、さらに上の上位領域も戻る（B259。所有者の答え
+// 2026-12-11、問 2）。
 describe('F4 の形で終わらせた後に、終わりを外す（2026-11-08 の裁定: 延ばした期間だけ下位領域を元の上位領域の下へ戻す）', () => {
   /** 連合 U ＞ 国 N ＞ 州 A を 1000 年に作る。 */
   function union(): { readonly s: DomainProject; readonly n: string; readonly u: string } {
@@ -536,7 +537,10 @@ describe('F4 の形で終わらせた後に、終わりを外す（2026-11-08 �
     expect(begun.result.conflicts.map((c) => [String(c.a.featureId), String(c.b.featureId)].sort())).toEqual([['N', 'X']]);
   });
 
-  /** 連合 U の終了年の編集 `intent` を、面 X（`from`〜`until` 年）を置いた記録に当て、聞かれた重なり（相手と、重なり始める年）を返す。 */
+  /**
+   * 連合 U の終了年の編集 `intent` を、面 X（`from`〜`until` 年）を置いた記録に適用し、確認された重なり（相手と、
+   * 重なり始める年）を返す。
+   */
   function askedWithX(root: DomainProject, intent: ReturnType<typeof buildSetEndIntent>, from: number, until: number | null): unknown[] {
     const x = leafTile('X', 2, 2, 6, 6);
     const placed = project([
@@ -570,7 +574,8 @@ describe('F4 の形で終わらせた後に、終わりを外す（2026-11-08 �
       expect([year, byId(extended.state, year).get('U')?.kind]).toEqual([year, kind]);
     }
     expect(childrenAt(extended.state, 'U', 1600)).toHaveLength(1);
-    // 重なりを見始める年と自動配色を合わせる年は、連合が最後に存在した年（書いた終了年の 1800 年ではない）。
+    // 重なりを確認し始める年と自動配色を合わせる年は、連合が最後に存在した年（設定した終了年の 1800
+    // 年ではない）。
     let n = 0;
     const prepared = createLiveIntervalBinding({
       getRoot: () => ended,
@@ -676,8 +681,9 @@ function bWithDirectDomain(): { readonly s: DomainProject; readonly db: string }
   return { s, db: idOf(s, 1500, (f) => f.kind === 'leaf' && f.directDomain === true) };
 }
 
-// 直轄領を別の上位領域の下へ移すと、移した確定で直轄領の印が外れてふつうの末端地物になる（B-2 の仮決定 30）。C を終わらせても
-// DB は C の直轄領ではないので一緒には消えず、C の下位領域として最上位に残る（解散）。DB が B の直轄領だった年は B の下に残る。
+// 直轄領を別の上位領域の下へ移すと、移動を確定した時点で直轄領の印が外れ、通常の末端地物になる（B-2 の仮決定 30）。C
+// を終わらせても DB は C の直轄領ではないので一緒には消えず、C の下位領域として最上位に残る（解散）。DB が B の
+// 直轄領だった年は B の下に残る。
 describe('F8 終わらせる地物の直轄領は、その地物を指している年だけ一緒に消える', () => {
   it('例の形: ② 3000 年に DB を C の下へ移す ③ C を 2000 年で終わらせる。DB は 2000〜3000 年は B の下に残り、C が再び存在する 3000 年から C の下に入る', () => {
     const { s: s1, db } = bWithDirectDomain();
@@ -1001,7 +1007,7 @@ describe('B191 終わらせる地物の下位領域により新しい年にな�
   const laterOf = (done: { readonly plan: ReturnType<typeof planEnding> }): string[] =>
     (done.plan?.laterChildren ?? []).map((c) => `${String(c.featureId)}@${String(c.from.year)}`).sort();
 
-  /** 材料と、確定の前後の所属が合うこと: 確定で `id` の下から最上位になる年のある地物を、過不足なく言う。 */
+  /** 材料と、確定の前後の所属が合うこと: 確定で `id` の下から最上位になる年のある地物を、過不足なく挙げる。 */
   function expectNamed(before: DomainProject, done: ReturnType<typeof endHere>, id: string, years: readonly number[]): void {
     const actual = new Set<string>();
     for (const year of years) {

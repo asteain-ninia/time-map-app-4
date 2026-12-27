@@ -505,9 +505,9 @@ export function composeContextMenu(input: ComposeInput): ContextMenuModel | NoMe
   // DISABLED with the reason instead of firing a no-op (出す=起きる, 教訓 5.6).
   const displayTargetId = displayControlFeatureId(target);
 
-  // 対象の印（増分 7 / 設計書 §D.5・§I.3）。**読むだけでは出さない** ―― 印は「まとめて
-  // 直す相手」を集める操作なので、直せない局面で集めても行き先が無い（表示制御の
-  // 個別非表示・強調とはここが違う）。
+  // 対象の印（増分 7 / 設計書 §D.5・§I.3）。**閲覧のみのときは表示しない**――印は「まとめて直す
+  // 相手」を集める操作なので、編集できない状態では集めても使い道がない（表示制御の個別非表示・
+  // 強調とはここが違う）。
   if (input.canEdit && displayTargetId !== null) {
     items.push(
       enabledItem(

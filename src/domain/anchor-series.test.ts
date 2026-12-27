@@ -620,8 +620,9 @@ describe('resolveAt vs normalizeSeries on duplicate starts (bughunt2 parity)', (
 });
 
 describe('applyPastEdit on duplicate starts: 書き換えの土台は resolveAt と同じ後ろの錨', () => {
-  // 同じ年に始まる錨が 2 つある系列（INV-1 の破れ。開くときの検査が「時間の矛盾」にする壊れた記録）。その年に
-  // 見えている錨（resolveAt）・修復で残る錨（normalizeSeries）は後ろの錨なので、書き換えもそれを土台にする。
+  // 同じ年に始まる歴史の錨が 2 つある系列（INV-1 違反。読み込み時の検査で「時間の矛盾」と判定される不正な
+  // 記録）。その年に表示される錨（resolveAt）と修復で残る錨（normalizeSeries）は後ろの錨なので、書き
+  // 換えもそれを基にする。
   it('makeAnchor に後ろの錨を渡し、その錨を書き換えて残す', () => {
     const a = entry(1, 100, null);
     const b = entry(2, 100, null);
@@ -737,10 +738,10 @@ describe('applyPastEdit (AC-4, FR-55/FR-57)', () => {
     expect(futureAfter.anchor.snapshot).toBe(futureBefore.anchor.snapshot);
   });
 
-  // 反証 F4: 錨 ID は「地物 × 開始時刻」から決定的に導かれる（anchor-id.ts の
-  // deriveAnchorId）。存続期間の編集で開始を動かした錨は **もともと居た年の id を
-  // 持ったまま**残るので、その年に新しい錨を作ると id が衝突し、normalizeSeries の
-  // keep-last が動かしたほうの錨を黙って消していた。
+  // 反証 F4: 歴史の錨の ID は「地物 × 開始時刻」から決定的に導出される（anchor-id.ts の
+  // deriveAnchorId）。存続期間の編集で開始時刻を動かした錨は **元の年の id を持ったまま**残るため、
+  // その年に新しい錨を作ると id が衝突し、normalizeSeries の keep-last によって動かしたほうの錨が
+  // 暗黙に削除されていた。
   it('挿入する錨の id が既存と衝突するときは採番し直す（既存の錨を消さない、INV-6）', () => {
     const moved = createAnchorEntry(makeAnchor(1, '-moved'), timePointYear(1500), null);
     const first = createAnchorEntry(makeAnchor(9, '-first'), timePointYear(0), null);
@@ -977,8 +978,8 @@ describe('time routing (AC-7, FR-72)', () => {
   });
 });
 
-// B175（所有者の裁定 2026-11-08）: 終わりのある錨を消しても、地物の終わりは残す。消した錨の終わりを
-// 1 つ前の錨が引き継ぐ（前の記録の姿が、同じ年まで続く）。
+// B175（所有者の裁定 2026-11-08）: 終了時点のある歴史の錨を削除しても、地物の終了時点は残す。
+// 削除した錨の終了時点は 1 つ前の錨が引き継ぐ（直前の記録の状態が、同じ年まで続く）。
 describe('deleteAnchor — 消した錨の終わりは 1 つ前の錨が引き継ぐ（B175）', () => {
   it('0 年（終わりなし）と 2000 年（3000 年で終わる）の 2 本で、2000 年の錨を消すと 0 年の記録が 3000 年で終わる', () => {
     const s = series(entry(1, 0, null), entry(2, 2000, 3000));

@@ -1,6 +1,6 @@
-// 地物の歴史（系列）と、ある年に効いている記録を探す 1 本。確定（`apply-proposal.ts`・`apply-*-proposal.ts` とその部品の各手順）と、確定と同じ区間を
-// 先に数える計画（`affiliation/emptied-parents.ts` の結ぶの計画）が同じものを使う（教訓 5.44。別々に探すと、
-// 書き込む系列と数える系列が食い違う）。純粋。
+// 地物の歴史（系列）と、ある年に有効な記録を探す共通処理。確定処理（`apply-proposal.ts`・`apply-*-proposal.ts` とその
+// 各手順）と、確定と同じ区間を事前に数える処理（`affiliation/emptied-parents.ts` の結ぶの計画）の両方で使う（教訓
+// 5.44。別々に探すと、書き込む系列と数える系列が食い違う）。純粋。
 
 import { resolveAt, type AnchorEntry, type AnchorSeries } from '../anchor-series';
 import { visibleFeatureName, type Feature } from '../feature';
@@ -11,9 +11,9 @@ import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 
 /**
- * `featureId` の歴史。記録の置き場は自分の歴史の錨の 1 通りで、1 つの地物の歴史は 1 本だけ（技術方針 §6.15。どちらに
- * 反するファイルも、開くときの検査が修復のダイアログで直す）なので、確定が書く先もこれで引く。その年に地物が載っているかは
- * 見ない（{@link recordInSeriesAt}）。
+ * `featureId` の歴史を返す。記録の置き場は自身の歴史の錨の 1 通りだけで、1 つの地物の歴史は 1 本だけである（技術方針
+ * §6.15。どちらに反するファイルも、開くときの検査で検出し、修復ダイアログで修正する）。そのため確定時の書き込み
+ * 先もこれで取得する。その年に地物が記録されているかは確認しない（{@link recordInSeriesAt}）。
  */
 export function findHistoryIn(
   histories: readonly FeatureHistory[],
@@ -27,10 +27,10 @@ export function findHistoryIn(
 }
 
 /**
- * 系列 `series` の `at` に効いている錨と、その錨に載る `featureId` の記録（その年に効く錨が無い・錨に載っていなければ
- * undefined）。効く錨は `resolveAt` が決める（始まりが `at` 以前で最も遅い錨を、その錨の終わりで切る）。系列を 1 本
- * 決めてから引く所（自分の歴史・上位領域の歴史・編集の前後の系列）は、これで引く。どの歴史に書かれた記録かを
- * 探すなら {@link featureRecordAtIn}。純粋。
+ * 系列 `series` において `at` に有効な歴史の錨と、その錨に含まれる `featureId` の記録を返す（その年に有効な錨が無い、
+ * または錨に含まれていなければ undefined）。有効な錨は `resolveAt` が判定する（開始が `at` 以前で最も新しい錨を選び、
+ * その錨の終了で区切る）。系列を 1 本決めてから取得する箇所（自身の歴史・上位領域の歴史・編集前後の系列）ではこれを
+ * 使う。どの歴史に書かれた記録かを探す場合は {@link featureRecordAtIn} を使う。純粋。
  */
 export function recordInSeriesAt(
   series: AnchorSeries,
@@ -45,8 +45,8 @@ export function recordInSeriesAt(
 }
 
 /**
- * `featureId` の、`at` に効いている記録（自分の歴史だけを見る。居なければ undefined）。確定の
- * 手順と、確定と同じ区間を先に数える計画（`affiliation/emptied-parents.ts`）が同じものを使う。
+ * `featureId` の、`at` に有効な記録を返す（自身の歴史のみを参照し、無ければ undefined）。確定の
+ * 手順と、確定と同じ区間を事前に数える計画（`affiliation/emptied-parents.ts`）の両方でこれを使う。
  */
 export function featureRecordAtIn(
   histories: readonly FeatureHistory[],

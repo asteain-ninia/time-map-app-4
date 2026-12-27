@@ -41,8 +41,9 @@ export interface PropertySaveResultInput {
 }
 
 /**
- * 右の欄の［保存］のあと、画面の一番下の行に出す文。保存の前にはその年の錨が無く、後にはあるときだけ
- * 「この年に錨を作りました」を続ける（推し量らず、前後の根の錨の系列で決める）。
+ * 右の欄の［保存］のあと、画面の一番下の行に表示する文。保存前はその年に錨が無く、
+ * 保存後にはあるときだけ「この年に錨を作りました」を続けて表示する（推測せず、保存前後の根にある錨の
+ * 並びで判定する）。
  */
 export function propertySaveResultText(input: PropertySaveResultInput): string {
   const done = RESULT_STRINGS.done(commandLabelJa(input.label));

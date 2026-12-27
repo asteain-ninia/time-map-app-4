@@ -48,7 +48,8 @@ const FILES: readonly SourceFile[] = [
       'export const b = FOO_STRINGS.pick(true) + countText(2);',
     ].join('\n'),
   },
-  // 表を部品のファイルから再び公開し、別のディレクトリが部品のファイルから読む（増分の下準備 その 1 の形）
+  // 表を部品のファイルから再エクスポートし、別のディレクトリが部品のファイルから読む（増分の下準備 その 1
+  // の形）
   { path: 'src/ui/bar/bar-strings.ts', text: "export const BAR = { one: 'いち', two: 'に' } as const;" },
   {
     path: 'src/ui/bar/Bar.tsx',

@@ -76,9 +76,9 @@ function reopenWithDefaults(p: DomainProject): { outcome: string; project: Domai
 }
 
 /**
- * その年の**実効の**上位領域（B191）。記録の所属が指したままでも、上位領域がその年に
- * 存在しなければ最上位（null）と読む。地物そのものの記録がその年に無ければ undefined。
- * 存続期間の編集は所属を外す錨を書かない（段階 4）ので、生の parentId では読まない。
+ * その年の**実効の**上位領域（B191）。記録上の所属が残っていても、上位領域がその年に存在しなければ
+ * 最上位（null）とみなす。地物そのものの記録がその年に無ければ undefined。存続期間の編集では所属を
+ * 外す歴史の錨を書き込まない（段階 4）ため、生の parentId は使わない。
  */
 function parentAt(p: DomainProject, id: string, year: number): string | null | undefined {
   for (const h of p.histories) {
@@ -122,9 +122,9 @@ describe('既定の修復で記録を全部の年から消さない（手直し 
     expect(reopenWithDefaults(later).outcome).toBe('clean');
     expect(parentAt(later, 'a', 1250)).toBeNull();
     const own = later.histories.find((h) => h.featureId === fid('F'))!;
-    // 後ろへ動かす編集は所属を外す錨を書かない（B191 段階 4）ので、州の記録は F を
-    // 指したまま。開始年を戻せばその期間も F の下に戻るだけで、末端地物にする区間に
-    // 子が最上位で残る形（B74 の質問 b の断り）にはならない。
+    // 後ろへ動かす編集は所属を外す歴史の錨を書き込まない（B191 段階 4）ため、州の記録は F を
+    // 指したままになる。開始年を戻せばその期間も F の下に戻るだけで、末端地物にする区間に子が
+    // 最上位で残る形（B74 の質問 b の断り）にはならない。
     const back = previewAnchorIntervalForRoot(
       later,
       buildChangeStartIntent(fid('F') as FeatureId, own.series.entries[0]!.anchor.id, y(1200)),
@@ -187,9 +187,9 @@ describe('既定の修復で記録を全部の年から消さない（手直し 
   });
 
   it('4 回目 #3: 集約地物の錨の中に、その子でない地物の記録があるファイルでも、置き場の行が揃え、その記録を道連れにしない', () => {
-    // F の錨: 1000 年 {F{a,b}, a<F>, b<F>}（1300 年で終わり）と、1500 年 {F{}, a, b}（a・b は F の子ではない）。
-    // 修復のダイアログは置き場の行（下位領域ごとの歴史の錨へ移す）を当てる（B58-5）。1500 年からの F は下位領域が
-    // 居ないので存在しないだけで、行にならない（問 2 の段 Q2-3。記録は残る）。
+    // F の歴史の錨: 1000 年 {F{a,b}, a<F>, b<F>}（1300 年で終了）と、1500 年 {F{}, a, b}（a・b は F の
+    // 子ではない）。修復のダイアログは置き場の行（下位領域ごとの歴史の錨へ移す）を適用する（B58-5）。1500
+    // 年からの F は下位領域が無いため存在しない扱いになり、行にはならない（問 2 の段 Q2-3。記録は残る）。
     const a = leafTile('a', 0, 0, 10, 10, 'F');
     const b = leafTile('b', 10, 0, 10, 10, 'F', [a]);
     const aTop = leafTile('a', 0, 0, 10, 10, undefined, [a, b]);

@@ -42,9 +42,9 @@ test.describe('HB-4 — 鍵を「直せる」にすると道具が使えるよ�
       await expect(viewToggle).toBeEnabled();
       await expect(viewToggle).toHaveAttribute('aria-pressed', 'true');
       for (const tool of ALL_TOOL_TESTIDS) {
-        // 断りの文は **落ちたときに読む**ものなので、「起きてはいけないことが起きた」
-        // と書く（増分 5 の手直し F3。「押せない」と書くと、落ちた画面で
-        // 「押せないのが正しいのに落ちた？」と読めてしまう）。
+        // 失敗時のメッセージは **テストが落ちたときに読む**ものなので、「起きてはいけないことが
+        // 起きた」と書く（増分 5 の手直し F3。「押せない」と書くと、失敗時の画面で「押せないのが
+        // 正しいのに落ちた？」と読めてしまう）。
         await expect(
           page.getByTestId(tool),
           `読むだけなのに ${tool} が押せてしまう`,

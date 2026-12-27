@@ -367,7 +367,7 @@ export function buildKnifePrimitives(
       ...cutLinePrimitives(drawnCut(state.line), state.line.kind === KNIFE_LINE_KIND.Closed, style),
     );
     // 分断線を閉じたら固定円は不要になる。N-10 に従い、閉じたことが画面上で分かるように円を消して
-    // 囲みを塗る。
+    // 囲まれた領域を塗る。
     if (
       isFixedCircleVisible(state) &&
       state.line.kind !== KNIFE_LINE_KIND.Closed

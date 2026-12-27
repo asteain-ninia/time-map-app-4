@@ -65,7 +65,7 @@ const SOUTH_NAME = 'サウスダコタ';
 const STATE_KIND = '州';
 const BEFORE = 1888;
 const SPLIT = 1889;
-/** 地図で押す点（南の片＝今のサウスダコタの真ん中の辺りと、北の片＝今のノースダコタの真ん中の辺り）。 */
+/** 地図で押す点（南側＝現在のサウスダコタの中央付近と、北側＝現在のノースダコタの中央付近）。 */
 const IN_SOUTH = { lon: -100.3, lat: 44.5 } as const;
 const IN_NORTH = { lon: -100.5, lat: 47.4 } as const;
 /**
@@ -79,8 +79,8 @@ const TRIPLE_WEST = { lon: -104.044891, lat: 45.942021 } as const;
 const TRIPLE_EAST = { lon: -96.556342, lat: 45.941752 } as const;
 const TRIPLE_TOLERANCE_DEG = 0.05;
 /**
- * 北の片の面積の比（Natural Earth の南北ダコタを、アプリと同じ `ringAreaKm2` で地球の上で測った
- * 比 182,644 ÷ (182,644 + 199,332) = 0.478。実際の州の面積の比も 0.478）と、許す幅。
+ * 北側の片の面積比（Natural Earth の南北ダコタを、アプリと同じ `ringAreaKm2` で地球上で測った比
+ * 182,644 ÷ (182,644 + 199,332) = 0.478。実際の州の面積比も 0.478）と許容幅。
  */
 const NORTH_AREA_RATIO = 0.478;
 const NORTH_AREA_TOLERANCE = 0.005;

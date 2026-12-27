@@ -1,7 +1,8 @@
-// 2 回目のバグ狩り（2026-11-08）の 1-2・1-3: 重なりの板の焦点と、低い窓での下端のボタン。
-//   1-2: 初めて出るときに開いている「使い方」を閉じると、焦点が板の外（body）へ落ちて Esc が効かない。
-//   1-3: 800×600 で［適用］［キャンセル］が窓の下にはみ出す（所属変更の板は下端に固定されている）。
-// 重なりの作り方は inc8e-conflict.spec.ts と同じ（横長と縦長の長方形を十字に重ねる）。
+// 2 回目のバグ調査（2026-11-08）の 1-2・1-3: 重なり解決ダイアログのフォーカスと、高さの低い
+// ウィンドウでの下端のボタン。1-2: 初回表示時に開いている「使い方」を閉じると、フォーカスが
+// ダイアログの外（body）に落ちて Esc が効かない。1-3: 800×600 で［適用］［キャンセル］がウィンドウの
+// 下にはみ出す（所属変更のダイアログは下端に固定されている）。重なりの作り方は inc8e-conflict.spec.ts
+// と同じ（横長と縦長の長方形を十字に重ねる）。
 
 import { test, expect, type Page } from '@playwright/test';
 
@@ -35,7 +36,10 @@ async function openConflict(page: Page): Promise<void> {
   await expect(page.getByTestId('conflict-dialog')).toBeVisible();
 }
 
-/** フォーカスは、押したボタンが消えた後に一拍置いて戻る（`useKeepFocusInModal`）。1 回だけ読まず、戻るのを待って確かめる。 */
+/**
+ * フォーカスは、押したボタンが消えた後に少し遅れて戻る（`useKeepFocusInModal`）。1 回だけ確認するのではなく、戻るのを
+ * 待って確かめる。
+ */
 async function focusIsInDialog(page: Page): Promise<boolean> {
   return page.evaluate(() => {
     const dlg = document.querySelector('[data-testid="conflict-dialog"]');

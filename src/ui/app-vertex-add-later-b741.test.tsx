@@ -1,5 +1,5 @@
-// B741: 辺への頂点の追加は、同じ辺を持つより新しい年の記録にも反映する。頂点の移動・削除と同じように、
-// どの年まで反映したかを状態行に表示する。画面の入口（右サイドバーでの改名、地図での辺のドラッグ）から確かめる。
+// B741: 辺への頂点の追加は、同じ辺を持つより新しい年の記録にも反映する。頂点の移動・削除と同じように、どの年まで
+// 反映したかを状態行に表示する。画面の操作（右サイドバーでの改名、地図での辺のドラッグ）から確かめる。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fid, history, leafTile } from '../domain/deletion/fixtures';

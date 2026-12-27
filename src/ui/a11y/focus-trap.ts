@@ -42,8 +42,9 @@ export function wrapTabInside(e: KeyboardEvent<HTMLElement>, root: HTMLElement, 
   const checkedOf = (group: readonly HTMLElement[]): HTMLElement | undefined =>
     group.find((el) => el instanceof HTMLInputElement && el.checked);
   const active = document.activeElement as HTMLElement;
-  // 開いた直後は、根（tabIndex=-1）にフォーカスがある。根は Tab が止まる部品に入らないので、ここで Tab は先頭へ、
-  // Shift+Tab は末尾へ入れる。無いと、最初の Tab で背面へ出る。
+  // 開いた直後は、ルート要素（tabIndex=-1）にフォーカスがある。ルート要素は Tab で移動できる要素に
+  // 含まれないため、ここで Tab は先頭へ、Shift+Tab は末尾へ移す。無いと、最初の Tab で背面の要素へ
+  // 移動してしまう。
   if (active !== root && !(e.shiftKey ? first : last).includes(active)) return;
   e.preventDefault();
   if (e.shiftKey) (checkedOf(last) ?? last[last.length - 1]!).focus();
@@ -203,8 +204,8 @@ export function useModalKeydown(
         // 段キャンセルしてしまう。React の `stopPropagation` は native の伝播も止めるので、`window` や `document` の
         // リスナーには届かない。ダイアログごとに書くと漏れるため、ここだけで止める。
         e.stopPropagation();
-        // 押しっぱなしの繰り返しは答えにしない。板を開いた打鍵（選択を外す Esc など）が
-        // 押されたまま届くと、開いた板をそのまま閉じてしまう。
+        // キーのリピート入力は無視する。ダイアログを開いたキー（選択を外す Esc など）が押されたまま
+        // 届くと、開いたダイアログをそのまま閉じてしまうため。
         if (!e.repeat) onClose();
         return;
       }

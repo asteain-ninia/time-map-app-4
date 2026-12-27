@@ -96,8 +96,10 @@ export async function prepareExplorationGrid(page: Page, record: RecordFinding, 
   return cells;
 }
 
-/** 世界座標をそのつど現在のカメラで投影し、押せる範囲にない場合だけ地図を移す。
- * 世界の点は変えない。右下の地図操作ボタンにも被らない内側を使う。 */
+/**
+ * 世界座標をそのつど現在のカメラで投影し、押せる範囲にない場合だけ地図を移動する。世界座標の点は
+ * 変えない。右下の地図操作ボタンにも重ならない内側の範囲を使う。
+ */
 export async function gridCellAtScreen(page: Page, cell: GridCell): Promise<{ cx: number; cy: number; half: number }> {
   const fits = (p: Awaited<ReturnType<typeof projectCell>>) =>
     p.cx - p.half >= p.box.x + 20 && p.cx + p.half <= p.box.x + p.box.width - 20 &&

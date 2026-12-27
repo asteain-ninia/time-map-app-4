@@ -40,7 +40,10 @@ export const REWRITE_BREAK = {
 } as const;
 export type RewriteBreak = (typeof REWRITE_BREAK)[keyof typeof REWRITE_BREAK];
 
-/** 書き換えが効く区間。`bent` は、頂点が辺の線から外れて形がわずかに変わりうるか（重なりはこの区間だけ調べる）。 */
+/**
+ * 書き換えが有効な区間。`bent` は、頂点が辺の線から外れて形状がわずかに変わりうるかどうかを示す（重なりはこの
+ * 区間だけ調べる）。
+ */
 export interface RewrittenSpan {
   readonly start: TimePoint;
   readonly end: TimePoint | null;
@@ -87,7 +90,7 @@ function hasNewTJunction({ nearBefore, nearAfter, times }: NearRewrite, region: 
 }
 
 /**
- * 書き換えの前後で、書き換えた錨の効く区間の中に、新しい重なり・新しい T 字ができるか。できなければ `none`。`before` と
+ * 書き換えの前後で、書き換えた錨が有効な区間の中に、新しい重なりや T 字ができるか。できなければ `none`。`before` と
  * `after` は、履歴と歴史の錨の並びが同じ（錨の写しだけが違う）こと。純関数。
  */
 export function newBreakWithin(
@@ -125,10 +128,10 @@ export function newBreakWithin(
 }
 
 /**
- * 書き換えの前後で、書き換えた錨の効く区間の中に、新しい T 字ができるか（重なりは見ない。{@link newBreakWithin} の
- * 2 と同じ判定）。形を変える書き換え（利用者がした頂点の削除を、より新しい年の歴史の錨へ引き継ぐ。
- * `vertex-delete-carry.ts`）が使う: 新しい重なりは確定の手続きの重なりの検出が受け持つ。`before` と `after` の並びの
- * 決まりは {@link newBreakWithin} と同じ。純関数。
+ * 書き換えの前後で、書き換えた錨が有効な区間の中に、新しい T 字ができるか（重なりは確認しない。
+ * {@link newBreakWithin} の 2 と同じ判定）。形状を変える書き換え（利用者が行った頂点の削除を、
+ * より新しい年の歴史の錨へ引き継ぐ `vertex-delete-carry.ts`）で使用する。新しい重なりは確定処理の重なり検出が
+ * 担当する。`before` と `after` の並びの決まりは {@link newBreakWithin} と同じ。純関数。
  */
 export function newTJunctionWithin(
   before: readonly FeatureHistory[],
@@ -144,8 +147,8 @@ export function newTJunctionWithin(
 // --- 新しい重なりができないと言い切れる年を除く ---------------------------------------------------------
 
 /**
- * 輪の一続きの曲がり: 書き換えの前と後で、両端 a・b のあいだだけが違う。`points` は端を含む頂点の座標（多いほう）、
- * `edges` は書き換えの後に a と b のあいだを引く辺。
+ * 輪の一続きの曲がり。書き換えの前後で、両端 a・b のあいだだけが異なる。`points` は両端を含む頂点の座標（頂点数が
+ * 多いほう）、`edges` は書き換え後に a と b のあいだを結ぶ辺。
  */
 interface Bend {
   readonly points: readonly WorldCoordinate[];
@@ -194,8 +197,8 @@ function bendsIn(was: AnchorSnapshot, now: AnchorSnapshot): readonly Bend[] | nu
 }
 
 /**
- * 閉じた輪 `longer` から一続きの頂点を抜くと `shorter` になるなら、その一続きを両隣と一緒に返す（同じ輪なら空）。
- * そうでなければ undefined。
+ * 閉じた輪 `longer` から連続した頂点を抜くと `shorter` になるなら、その部分列を両隣の頂点と一緒に返す（同じ輪なら
+ * 空）。そうでなければ undefined。
  */
 export function insertedRun(longer: readonly VertexId[], shorter: readonly VertexId[]): readonly VertexId[] | undefined {
   const n = longer.length;
@@ -208,9 +211,9 @@ export function insertedRun(longer: readonly VertexId[], shorter: readonly Verte
 }
 
 /**
- * 面情報の輪が、書き換えの前後で少しも変わらない形か: 輪ごとに、同じ頂点の並びか、辺の線にちょうど乗る一続きの頂点が
- * 出入りしただけ。通常の書き換えでは既存頂点の体の移動は別に調べる。分割の隣では strictAddition で、既存頂点の
- * 座標も比較し、少なくとも 1 点の追加を求める。純粋。
+ * 面情報の輪が、書き換えの前後で変わらない形かどうか。輪ごとに、同じ頂点の並びか、辺の線にちょうど乗る連続した頂点が
+ * 出入りしただけかを判定する。通常の書き換えでは既存頂点の体の移動は別に調べる。分割の隣では strictAddition で、
+ * 既存頂点の座標も比較し、少なくとも 1 点の追加を求める。純粋関数。
  */
 export function sameOutline(
   was: Feature, wasStore: VertexStore, now: Feature, nowStore: VertexStore,
@@ -260,8 +263,8 @@ function sameRingOutline(short: Ring, shortStore: VertexStore, long: Ring, longS
     }
     const start = oldFrame[j]!;
     const end = oldFrame[next]!;
-    // 分割の輪の検査は U06 の格子で測る。元の頂点をそのまま保つ細分には、格子外の
-    // 古い座標での浮動小数の外積を重ねて要求しない。
+    // 分割の輪の検査は U06 の格子で判定する。元の頂点をそのまま保つ細分では、格子外の古い座標での
+    // 浮動小数点数の外積チェックを重ねて要求しない。
     return continuousGridSubdivision(start, end, newFrame.slice(from, to));
   };
 
@@ -359,7 +362,8 @@ function localBend(b: Bend): LocalBend | undefined {
   const points = b.points.map(local);
   const end = points[points.length - 1]!;
   const length = Math.hypot(end[0], end[1]);
-  // 短い辺は幅に対して曲がりが大きく、経度で 90 度を超える辺は周の選び方が要る。どちらも集合演算に任せる。
+  // 短い辺は幅に対して曲がりが大きく、経度で 90 度を超える辺は周の選び方が要る。どちらも集合演算で
+  // 処理する。
   if (length < 1000 * CLEAR_QUANTA || Math.abs(end[0]) > 90 * QUANTIZE_SCALE) return undefined;
   const ux = end[0] / length;
   const uy = end[1] / length;
@@ -435,8 +439,8 @@ function segmentDistance(p: Point, q: Point, r: Point, s: Point): number {
 }
 
 /**
- * 面情報 `feature` が曲がりの所を覆うか（輪の全部を数える偶奇の判定。曲がりの近くに、その面情報の辺が無いときだけ使う）。
- * 1 周して閉じない輪（極を囲む輪）や、体の無い頂点を引く輪は、覆うと読む。
+ * 面情報 `feature` が曲がりの所を覆うか（すべての輪を数える偶奇判定。曲がりの近くに、その面情報の辺が無いときだけ
+ * 使う）。1 周して閉じない輪（極を囲む輪）や、体の無い頂点を参照する輪は、覆うとみなす。
  */
 function coversPoint(feature: Feature, store: VertexStore, bend: LocalBend): boolean {
   if (feature.kind !== FEATURE_KIND.Leaf) return false;
@@ -500,7 +504,10 @@ export class BoxBuilder {
 /** 近さの判定のゆとり（度）。丸めた頂点が辺から外れる幅（目盛り 1 つ未満）より十分大きい。 */
 const NEAR_MARGIN = 1e-4;
 
-/** 経度で絞れない範囲か（半周を超えて広がる・継ぎ目に触れる。180 と -180 の表記の地物が反対の端に居る）。 */
+/**
+ * 経度で絞り込めない範囲か（半周を超えて広がる、または継ぎ目に触れる。180 と -180 の表記の地物が反対の端に
+ * 位置する）。
+ */
 const wraps = (box: Box): boolean =>
   box.maxLon - box.minLon > 180 || box.minLon <= -180 + NEAR_MARGIN || box.maxLon >= 180 - NEAR_MARGIN;
 
@@ -522,10 +529,9 @@ const circlesWorld = (feature: Feature): boolean =>
   feature.kind === FEATURE_KIND.Leaf && feature.shape.rings.some((ring) => ring.circlingSide !== undefined);
 
 /**
- * 履歴のどれかの錨の頂点表の外接矩形が `region` と重なるか、集約地物を載せるか。経度が半周を超えて広がる矩形
- * （継ぎ目をまたぐ辺・地物）と、継ぎ目に触れる範囲と、世界を一周する輪（1 点だけの輪もあり、頂点の経度は境の広がりを
- * 表さない）は、経度では絞らない（緯度だけで見る）。`region` が無ければ全部を
- * 近いと読む。
+ * 履歴のいずれかの錨の頂点表の外接矩形が `region` と重なるか、集約地物を含むか。経度が半周を超えて広がる矩形（継ぎ
+ * 目をまたぐ辺・地物）と、継ぎ目に触れる範囲と、世界を一周する輪（1 点だけの輪もあり、頂点の経度は境の広がりを
+ * 表さない）は、経度では絞らない（緯度だけで見る）。`region` が無ければすべて近いとみなす。
  */
 export function nearRegion(history: FeatureHistory, region: Box | undefined): boolean {
   if (region === undefined) return true;

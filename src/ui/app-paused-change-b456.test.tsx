@@ -1,4 +1,5 @@
-// B456: 何も描いていない変更が重なりの画面で止まっているとき、終了の確認は「描きかけ」と言わない。
+// B456: 何も描いていない変更が重なりの画面で止まっているとき、終了の確認では「描きかけ」と
+// 表示しない。
 
 import { act, cleanup } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -37,8 +38,8 @@ afterEach(() => {
 const PAUSED = '重なりの解決待ちの変更';
 
 /**
- * b は 1200 年で終わり、c は 1300 年から b の場所まで広がる（b の終わりを外すと重なる）。
- * `bEnds` が偽なら、b は終わらず、1300 年から初めから重なっている。
+ * b は 1200 年で終わり、c は 1300 年から b の場所まで広がる（b の終わりを外すと重なる）。`bEnds` が
+ * 偽なら、b は終わらず、1300 年の時点で初めから重なっている。
  */
 function laterOverlapWorld(bEnds = true): DomainProject {
   const a = leafTile('a', 0, 0, 10, 10);

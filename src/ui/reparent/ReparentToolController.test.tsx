@@ -228,8 +228,8 @@ function mountReparent(
     });
   };
 
-  // オプションバー（設計書 §C.4）。本番の合成ルートでは `ToolOptionBar` が持っている
-  // 同じ帯を渡す（この道具は持たずに対象欄だけを押し込む）。
+  // オプションバー（設計書 §C.4）。本番の合成ルートでは `ToolOptionBar` が持つ同じバーを渡す（この
+  // ツール自体は保持せず、対象欄だけを差し込む）。
   const optionBar = new OptionBarStore();
 
   // **増分 5d: 確定の列はオプションバーの確定欄に出る**（地図の上には無い）。
@@ -387,8 +387,8 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
     expect(h.committedSources).toEqual([REPARENT_TARGET_SOURCE.Property]);
     expect(parentIdOf(effectiveById(h.store, 'leaf-b'))).toBeUndefined();
     expect(parentIdOf(effectiveById(h.store, 'leaf-a'))).toBeDefined();
-    // 確定で道具は選び直しへ戻り、残っている印がそのまま次の対象になる。
-    // 印が残るのに、対象だけ空のままでは一覧と道具で食い違う。
+    // 確定するとツールは再選択状態へ戻り、残っている印がそのまま次の対象になる。印が残るのに、
+    // 対象だけ空のままでは一覧とツールで食い違う。
     expect(screen.getByTestId('reparent-target').textContent).toBe('leaf-b');
     h.unmount();
   });
@@ -494,8 +494,8 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
   });
 
   it('確定が断られたら 3 択の板は閉じず、理由を出し、入力（分け残しの名前）は残る（反証 2-12）', () => {
-    // ふつうの操作では断られる局面に届かない（使えない相手は灰色・初期値でも確定を止める）
-    // ので、E2E ではなくここで確定の口を差し替えて固定する。
+    // 通常の操作では断られる状態に到達しない（使えない相手は灰色表示になり、初期値でも確定を
+    // 止める）ので、E2E ではなくここで確定処理を差し替えてテストする。
     const h = mountReparent({
       startProcess: () => ({
         status: PROCESS_STATUS.Rejected,
@@ -878,9 +878,9 @@ describe('ReparentToolController — バグハント第11波 (#6): focus guard o
     h.unmount();
   });
 
-  // 増分 5 の手直し B1: Escape は道具を降りず、1 回で 1 段だけ戻る（設計書 §D.4）。
-  // ここが見ているのは「文字の欄に焦点が無ければ道具の Escape が効く」ことなので、
-  // 期待値を「対象が離れる」へ差し替える。
+  // 増分 5 の手直し B1: Escape は道具を終了せず、1 回で 1 段だけ戻る（設計書 §D.4）。ここが
+  // 見ているのは「入力欄にフォーカスが無ければ道具の Escape が効く」ことなので、期待値を「対象が
+  // 外れる」へ差し替える。
   it('Escape from a NON-editable focus still steps the reparent ladder (no regression)', () => {
     const h = mountReparent();
     activateReparent(h.store);
@@ -968,9 +968,9 @@ describe('ReparentToolController — オプションバーの対象欄（設計�
     expect(h.optionBar.get().target.name).toBeNull();
 
     clickInput(1, 1); // leaf-a を対象に選ぶ
-    // 増分 5 の手直し B3 / 設計書 §C.4: 段階表示「手順 2/3」と、移し先の果て
-    // 「→ 親: ?」まで出す。旧版は対象の名前しか出しておらず、**どこへ移そうとして
-    // いるのかが画面のどこにも出ていなかった**。
+    // 増分 5 の手直し B3 / 設計書 §C.4: 段階表示「手順 2/3」と、移し先の表示「→ 親: ?」まで出す。
+    // 旧版は対象の名前しか出しておらず、**どこへ移そうとしているのかが画面のどこにも出ていなかった
+    // **。
     expect(h.optionBar.get().target).toEqual({
       stage: REPARENT_STRINGS.stage(2),
       name: REPARENT_STRINGS.targetWithParent(
@@ -1046,8 +1046,8 @@ describe('ReparentToolController — オプションバーの対象欄（設計�
   });
 
   it('帯を奪わない（`claim` しない）― 持ち主は ToolOptionBar のまま', () => {
-    // 押し込みの API は持ち主を見ない規約（`option-bar.ts` の claim 注記 3）。ここで
-    // `claim` すると帯が空へ戻り、`ToolOptionBar` が入れた道具名まで消える。
+    // 押し込みの API は持ち主を確認しない規約（`option-bar.ts` の claim 注記 3）。ここで `claim`
+    // すると帯が空へ戻り、`ToolOptionBar` が入れた道具名まで消える。
     const h = mountReparent();
     activateReparent(h.store);
     clickInput(1, 1);

@@ -17,8 +17,9 @@ import type { Ring } from '../ring';
 import { getVertex, type VertexStore } from '../vertex';
 
 /**
- * 緯度の幅で輪や辺を先にふるうときの余裕（度）。辺の途中の判定（`liesMidEdge`）の許容（`knife/split-geometry.ts` の
- * `RING_SPOT_TOLERANCE`）より十分に広くしてある。許容を広げたら、これも追い越されないように見直す。
+ * 緯度の幅で輪や辺を事前に絞り込むときの余裕（度）。辺の途中の判定（`liesMidEdge`）の許容値
+ * （`knife/split-geometry.ts` の `RING_SPOT_TOLERANCE`）より十分に広くしてある。許容値を広げた場合は、この値を
+ * 下回らないように見直す。
  */
 export const LAT_MARGIN_DEG = 1e-6;
 
@@ -42,7 +43,8 @@ export function midEdgeIndexOnRing(
 ): number {
   const n = ring.vertexIds.length;
   const at = (i: number): WorldCoordinate | undefined => getVertex(store, ring.vertexIds[i % n]!)?.coordinate;
-  // 緯度の離れた頂点と辺は、経度を寄せて測る前に飛ばす。頂点の多い輪で、ほとんどがここで終わる。
+  // 緯度が離れた頂点と辺は、経度を寄せて測る前に除外する。頂点の多い輪では、ほとんどがこの判定で
+  // 除外される。
   const [south, north] = [p.lat - LAT_MARGIN_DEG, p.lat + LAT_MARGIN_DEG];
   const near: number[] = [];
   let first = n === 0 || among !== undefined ? undefined : at(0);
@@ -89,9 +91,10 @@ function contactOf(a: LeafFeature, b: LeafFeature, store: VertexStore): MidEdgeC
 }
 
 /**
- * 直轄領の作り方が止まった段のうち、T 字が原因になりうるもの。上位領域と下位領域の和（`resolve`）・下位領域
- * どうしの和（`children`）・引き算・面積の検算・形の組み立てがそれで、目盛りより細い重なりで和や差が崩れる。
- * 上位領域の形そのものが解けない段（`original`）と半周の辺（`long-edge`）は T 字のせいではない。
+ * 直轄領の作成処理が停止した段階のうち、T 字が原因になりうるもの。上位領域と下位領域の和（`resolve`）・
+ * 下位領域どうしの和（`children`）・引き算・面積の検算・形の組み立てが該当し、目盛りより細い重なりによって
+ * 和や差の計算が破綻する。上位領域の形そのものを解決できない段階（`original`）と半周の辺（`long-edge`）は T
+ * 字が原因ではない。
  */
 export function stageMayComeFromMidEdge(stage: string): boolean {
   return (

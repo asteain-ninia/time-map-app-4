@@ -27,9 +27,9 @@ import {
 } from './app-prefs';
 
 /**
- * 記憶の中の fs（注入して物理ディスクに触らない）。書き込みは本物と同じ形（一時ファイルを
- * 開く → 書く → fsync → 閉じる → 名前の付け替え）で、`failWriteAfter` を渡すと、一時ファイルへ
- * その文字数だけ書いたところで失敗する（容量切れ・電源断の再現）。
+ * メモリ上の fs（注入して物理ディスクに触れない）。書き込みは本物と同じ手順（一時ファイルを開く →
+ * 書く → fsync → 閉じる → 名前の付け替え）で、`failWriteAfter` を渡すと、一時ファイルへその
+ * 文字数だけ書いたところで失敗する（容量切れ・電源断の再現）。
  */
 function memoryFs(
   initial: Record<string, string> = {},
@@ -212,7 +212,7 @@ describe('読み書き（失敗を例外にしない）', () => {
     const result = await writeAppPrefs(failing, { autoSaveIntervalMinutes: 30 });
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error).toMatchObject({ code: 'ENOSPC' });
-    // 設定ファイルは書く前のまま（「値は変えていません」が事実）。読み直しても世代数は 50 で、
+    // 設定ファイルは書く前のまま（「値は変えていません」のとおり）。読み直しても世代数は 50 で、
     // 既定の 10 へは戻らない（戻ると次の保存で古い世代が確認なしに消える）。
     const fsAfter = failing.fs as ReturnType<typeof memoryFs>;
     expect(fsAfter.files.get(PATH)).toBe(before);
@@ -292,9 +292,9 @@ describe('設定ファイルが読めないときは、既定値で上書きし�
   });
 });
 
-// バグ狩り 2026-11-08-3 の 1-3: アプリ全体設定（吸着の距離・描画の頻度・頂点の印の上限・
-// 取り消しの上限・重なりの板の使い方）がプロジェクトのファイルに入っていたので、新規・別の
-// ファイル・起動し直しで黙って変わった。置き場をこの 1 枚へ移す。
+// バグ狩り 2026-11-08-3 の 1-3: アプリ全体設定（吸着の距離・描画の頻度・頂点の印の上限・取り消しの
+// 上限・重なりの板の使い方）がプロジェクトファイルに含まれていたため、新規作成・別ファイルの読み
+// 込み・再起動で意図せず変わっていた。保存先をこのファイルへ移す。
 describe('アプリ全体設定（1-3）', () => {
   it('既定は FR-110 / FR-74 / FR-118 の既定（50px・60FPS・2000・100・使い方を出す）', () => {
     expect(DEFAULT_APP_PREFS).toMatchObject({

@@ -60,7 +60,7 @@ const CEASEFIRE = 1991;
 const BREAKDOWN = 2020;
 /** 2 つの区域の作業メモの末尾に書き足す文（`scenario.md`）。 */
 const MEMO_ADDITION = '2020 年、1991 年の停戦が破れ、戦闘が始まった。';
-/** 地図で押す、砂の壁の東の中の点（ティファリティの辺り）と、砂の壁の西の中の点（ブジュドゥールの南東）。 */
+/** 地図上で押す、砂の壁の東側内の点（ティファリティ付近）と、砂の壁の西側内の点（ブジュドゥールの南東）。 */
 const IN_EAST = { lon: -10.3, lat: 26.4 } as const;
 const IN_WEST = { lon: -13.8, lat: 25.6 } as const;
 

@@ -1,4 +1,5 @@
-// 編集の前後の記録が同じかの判定（B519）。「同じ」と言うと変更が記録されないので、違いを見落とさないことを見る。
+// 編集の前後の記録が同じかどうかの判定（B519）。「同じ」と判定すると変更が記録されないため、違いを
+// 見落とさないことを確認する。
 import { describe, expect, it } from 'vitest';
 import type { AnchorEntry } from '../domain/anchor-series';
 import { createCoordinate } from '../domain/coordinate';

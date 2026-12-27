@@ -70,7 +70,10 @@ interface Holder { readonly id: VertexId; readonly face: LeafFeature; readonly w
 /** この確定で面情報に入った頂点と、その位置に入った最初の年と、入った面情報の全部。 */
 interface Entered { readonly body: Vertex; readonly since: TimePoint; readonly holders: readonly Holder[] }
 
-/** この確定で入った頂点を、同じ位置の頂点 `to` へ替えられない面情報か。前から別々の頂点だった角（FR-33）と、同じ輪が既に引く頂点（FR-32）。 */
+/**
+ * この確定で入った頂点を、同じ位置の頂点 `to` に置き換えられない面情報か。以前から別々の頂点だった角（FR-33）と、同じ
+ * 輪が既に参照している頂点（FR-32）が該当する。
+ */
 const refuses = ({ id, face, was }: Holder, to: VertexId): boolean => (was.size > 0 && !was.has(to)) || collapsesOnRepoint(face, id, to);
 
 /** 歴史の錨 1 つの面情報 1 つに、この確定で入った頂点と、その体。 */
@@ -152,12 +155,14 @@ function renumberedOver(
     const { id } = own;
     const spot = samePointKey(own.coordinate);
     const here = (p: Placement): boolean => samePointKey(p.body.coordinate) === spot;
-    // 替える前の頂点は、前からそれを持つ隣だけを数える。この確定で入れた面は、どれも一緒に替わる。
+    // 置き換える前の頂点は、以前からその頂点を持つ隣だけを数える。この確定で入れた面情報は、
+    // すべてまとめて置き換わる。
     const holders = [...(beside.get(spot) ?? [])].map((v) => ({
       id: v,
       list: ((v === id ? kept : placements).get(v) ?? []).filter((p) => p.faces.length > 0 && here(p)),
     }));
-    // 頂点が `at` の年より後に初めて入ったなら（重なりの解決で `at` の年の角が削られたとき）、`at` の年の隣とは別々だったことがない。
+    // 頂点が `at` の年より新しい年に初めて入ったなら（重なりの解決で `at` の年の角が削られたとき）、`at` の年の隣とは
+    // 別の頂点だったことはない。
     const apart = new Set(holders.filter((x) => x.id !== id && compare(since, at, calendar) <= 0 && x.list.some((p) => covers(p, at))).map((x) => x.id));
     if (holders.every((x) => x.id === id || x.list.length === 0 || apart.has(x.id))) continue;
     const steps: Renumbered[] = [];

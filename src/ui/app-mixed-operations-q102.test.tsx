@@ -1,6 +1,7 @@
-// Q102: 実 App の複数の確定入口をつなぎ、各手で記録・履歴・ZIP 往復を照合する。
-// jsdom の検査台を使用する。描画・OS・IPC の外側は模擬し、保存要求を本物の ZIP 処理へ渡す。
-// 通常実行は固定種と境界例。GIMOZA_Q102_EXPLORE=1 で探索種もすべて再実行できる。
+// Q102: 実際の App の複数の確定入口をつなぎ、各手順で記録・履歴・ZIP の読み書きを照合する。jsdom の
+// テスト環境を使用する。描画・OS・IPC の外側はモック化し、保存要求は実際の ZIP 処理へ渡す。
+// 通常実行は固定シードと境界例で、GIMOZA_Q102_EXPLORE=1 を指定すると探索シードもすべて
+// 再実行できる。
 import { act, cleanup, fireEvent, screen, waitFor as waitForDom } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
@@ -153,9 +154,9 @@ function operations(seed:number):Op[]{
   for(let i=kinds.length-1;i>0;i--){const j=rnd(i+1);[kinds[i],kinds[j]]=[kinds[j]!,kinds[i]!];}
   return kinds.map(kind=>({kind,pick:rnd(1000)}));
 }
-// 所属や共有境界から変更が波及する可能性がある一群を、保守的に同じ区域とする。
-// 他区域の全履歴（W/W2 はどの手でも対象外）を比較する。対象区域にも触らない錨はあり得るが、
-// この比較だけでは波及先を個々の錨まで断定しない。
+// 所属や共有境界から変更が波及する可能性がある一群を、保守的に同じ区域とする。他区域の全履歴（W/W2
+// はどの操作でも対象外）を比較する。対象区域にも変更が及ばない歴史の錨はあり得るが、この
+// 比較だけでは波及先を個々の歴史の錨まで断定しない。
 type Region='geometry'|'affiliation'|'overlap'|'watch';
 const regions:Record<string,Region>={A:'geometry',B:'geometry',T:'affiliation',P:'affiliation',P1:'affiliation',P2:'affiliation',OB:'overlap',OC:'overlap',W:'watch',W2:'watch'};
 function variantOperations(seed:number):Op[]{
@@ -413,8 +414,8 @@ async function runSequence(seed:number,ops:readonly Op[],direct=false,resident=f
     }catch(error){throw new Error(`seed=${seed} step=${i} op=${JSON.stringify(op)} completed=${JSON.stringify(done)}: ${error}`,{cause:error});}
   }
   if(resident){
-    // 主検査は各手で本物の「開く」を通す。こちらは反対に同じ履歴を保持したまま、
-    // 列全体を往復させて、直前の1手の比較では見えない履歴の取り違えにも反証する。
+    // 主検査では各手順で実際の「開く」を実行する。こちらは同じ履歴を保持したまま操作列全体を
+    // 往復させ、直前の 1 手の比較では見つからない履歴の取り違えを検出する。
     for(let i=snapshots.length-2;i>=0;i--){
       await menu(app,'edit',COMMAND_ID.EditUndo);
       expect(recorded(root(app)),`resident undo ${i}`).toEqual(snapshots[i]);

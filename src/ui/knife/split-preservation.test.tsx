@@ -189,7 +189,7 @@ function saveThenLoad(project: DomainProject): DomainProject {
 
 const text = (root: DomainRoot): string => JSON.stringify(serialize(root));
 
-/** 分割した世界が満たすべきことを全部見る（確定直後・やり直し・開き直しで同じ検査を掛ける）。 */
+/** 分割した世界が満たすべき条件をすべて確認する（確定直後・やり直し・開き直しで同じ検査を実行する）。 */
 function expectSplitWorld(root: DomainRoot, newIds: readonly FeatureId[]): void {
   // id と素性: 元の地物は同じ id のまま名前・色・種別を保つ。新しい片は素性欄の名前。
   const a = leafAt(root, A_ID);
@@ -231,8 +231,9 @@ function expectSplitWorld(root: DomainRoot, newIds: readonly FeatureId[]): void 
     ).toBe(true);
   }
   for (const f of pieceFeatures) expect(tJunctions(root, f, b)).toBe(0);
-  // 年表: 分割より前の年には元の形がそのまま引ける。頂点は元の id に、B と共有する切り口 (10,5) が一直線に
-  // 加わるだけ（形は変わらない。B368: 切り口は前の年の錨にも入る）。B も同じ頂点を引き、歴史の錨は増えない。
+  // 年表: 分割より前の年には元の形がそのまま取得できる。頂点は元の id に、B と共有する切り口 (10,5) が
+  // 一直線に加わるだけ（形は変わらない。B368: 切り口は前の年の錨にも入る）。B も同じ頂点を参照し、歴史の錨は
+  // 増えない。
   const aBefore = leafAt(root, A_ID, MIDDLE);
   const cutId = westIds.find((id) => coordOf(id)?.lat === 5)!;
   expect([...vertexIdsOf(aBefore)].sort()).toEqual([...A_VERTICES.map((x) => String(x.id)), cutId].sort());

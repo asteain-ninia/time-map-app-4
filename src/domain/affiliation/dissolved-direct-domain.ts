@@ -36,9 +36,9 @@ import {
 /** `at` に解散の年の地物として居る直轄領を直すときの、直した中身が止まる年。 */
 export interface DissolvedStay {
   /**
-   * `at` より後で、直轄領の記録がまた存在する最初の年（上位領域が戻る・別の上位領域の直轄領になる・途切れた後に解散の年の
-   * 地物として戻る）。無ければ null。どの上位領域の直轄領かは問わないので、「上位領域の直轄領に戻る年」とは別のもの
-   * （`interval-edit.ts` の `planEnding`）。
+   * `at` より後で、直轄領の記録が再び存在する最初の年（上位領域が戻る、別の上位領域の直轄領になる、または途切れた後に
+   * 解散の年の地物として戻る）。無ければ null。どの上位領域の直轄領かは問わないため、「上位領域の直轄領に戻る年」とは
+   * 異なる（`interval-edit.ts` の `planEnding`）。
    */
   readonly stopsAt: TimePoint | null;
 }
@@ -176,7 +176,7 @@ function editedWhileDissolved(index: ExistenceIndex, id: FeatureId, at: TimePoin
 
 /**
  * 地物 `ids` のうち `at` に解散の年の直轄領であるものの記録を、`at` から止まる年（{@link DissolvedStay}）の手前まで、
- * ふつうの最上位の地物にする。当てはまるものが無ければ `histories` をそのまま返す。
+ * 通常の最上位の地物にする。該当するものが無ければ `histories` をそのまま返す。
  */
 export function releaseDissolvedAt(
   histories: readonly FeatureHistory[],
@@ -194,9 +194,9 @@ export function releaseDissolvedAt(
 }
 
 /**
- * 地物 `id` を `at` の年に直す確定 `commit` を通す。`id` が `at` に解散の年の直轄領なら、記録をふつうの地物にしてから
- * 渡し（{@link releaseDissolvedAt}）、止まる年（{@link DissolvedStay}）から先の全部の記録を確定の前のままに戻す。
- * `stay` は止まる年。形の編集は、直轄領でない地物の {@link cornerStayAt} も渡す。
+ * 地物 `id` を `at` の年に編集する確定処理 `commit` を実行する。`id` が `at` に解散の年の直轄領なら、記録を通常の
+ * 地物にしてから渡し（{@link releaseDissolvedAt}）、止まる年（{@link DissolvedStay}）以降のすべての記録を確定前の
+ * 状態に戻す。`stay` は止まる年。形状の編集では、直轄領でない地物の {@link cornerStayAt} も渡す。
  */
 export function editDissolvedAt(
   root: DomainProject,
@@ -214,9 +214,10 @@ export function editDissolvedAt(
 }
 
 /**
- * 確定 `after` の、`from` の年から先の全部の記録を、確定の前 `before` のとおりに戻す。確定が足した書き置きも、その年に戻す。
- * 確定の後始末（隣と境の頂点を共有させる所）の後にも、もう一度当てる: 後始末は確定で変わった面の境を全部の年で調べるので、
- * `from` から先の、動いていない境にも頂点を入れる。
+ * 確定後 `after` において、`from` の年以降のすべての記録を確定前 `before` の状態に戻す。確定処理が追加した吸着などの
+ * 記録も、その年に戻す。確定の後処理（隣接する面と境界の頂点を共有させる処理）の後にも、もう一度適用する。後処理は
+ * 確定で変更された面の境界をすべての年で調べるため、`from` 以降の変更されていない境界にも頂点を
+ * 入れてしまうからである。
  */
 export function keptFrom(before: DomainProject, after: DomainProject, from: TimePoint, calendar: Calendar): DomainProject {
   const histories = keepFrom(before.histories, after.histories, from, calendar);
@@ -295,8 +296,9 @@ function isParentAwayAt(
 }
 
 /**
- * 歴史の錨 `anchorId` の直轄領が、上位領域の解散している間に終わり、上位領域の戻る年に同じ中身で戻るなら、その戻る記録。
- * 終了年の入力が分けた続きの記録がこの形になる。戻る年から中身を変えてあれば、別の記録なので undefined。
+ * 歴史の錨 `anchorId` の直轄領が、上位領域が解散している間に終わり、上位領域が戻る年に同じ内容で戻るなら、その戻る
+ * 記録。終了年の入力によって分けられた続きの記録がこの形になる。戻る年から内容が変更されていれば別の記録となるため
+ * undefined を返す。
  */
 function keptReturnOf(
   histories: readonly FeatureHistory[],
@@ -356,8 +358,8 @@ function endedUntil(
 }
 
 /**
- * `index` 番目の歴史の錨が、地物 `featureId` の載っているすぐ前の歴史の錨から途切れずに続いているか。すぐ前が、形を無くして
- * 地物の載っていない歴史の錨なら、続いていない（`index` 番目の年に再び現れる）。
+ * `index` 番目の歴史の錨が、地物 `featureId` が記録されている直前の歴史の錨から途切れずに続いているかどうか。直前が、
+ * 形状を失って地物が記録されていない歴史の錨であれば、続いていない（`index` 番目の年に再び現れる）。
  */
 export function continuesPrevious(series: AnchorSeries, featureId: FeatureId, index: number, calendar: Calendar): boolean {
   return series.entries[index - 1]?.anchor.snapshot.features.some((f) => f.id === featureId) === true &&
@@ -410,9 +412,9 @@ export function continueDissolvedEdits(
 }
 
 /**
- * 直轄領 `id` の記録 `series` が、上位領域 `parentId` の解散している間に終わり、戻る年 `stopsAt` に、終わる前と同じ中身で
- * また始まっているなら、その次の歴史の錨の年（`keptFrom`。無ければ null）。戻る年からの中身が違えば、利用者がその年に書いた
- * 記録なので undefined。
+ * 直轄領 `id` の記録 `series` が、上位領域 `parentId` が解散している間に終わり、戻る年 `stopsAt` に終わる前と同じ
+ * 内容で再び始まっているなら、その次の歴史の錨の年（`keptFrom`。無ければ null）。戻る年からの内容が異なれば、
+ * 利用者がその年に作成した記録なので undefined を返す。
  */
 function endedWhileDissolved(
   index: ExistenceIndex,
@@ -435,8 +437,9 @@ function endedWhileDissolved(
 }
 
 /**
- * 解散の年に直した直轄領 `id` の、`stopsAt` より古い最も新しい記録（`last`。始まりは `lastAt`。`stopsAt` より前に終わっていてもよい）と、直す前の直轄領の記録
- * （`original`）。直したのが名前・色・種別などだけのときに限る（形・所属が変わっていれば undefined）。
+ * 解散の年に編集した直轄領 `id` の、`stopsAt` より古い中で最も新しい記録（`last`。開始年は `lastAt`。`stopsAt` より
+ * 前に終わっていてもよい）と、編集前の直轄領の記録（`original`）。編集内容が名前・色・種別などだけの場合に限る
+ * （形状・所属が変わっていれば undefined を返す）。
  */
 function looksEditedUntil(
   index: ExistenceIndex,
@@ -516,7 +519,10 @@ function joined(entries: readonly AnchorEntry[], calendar: Calendar): AnchorSeri
   }), calendar);
 }
 
-/** 2 つの記録の並びが同じ年に同じ中身を持つか（中身は同じ物かで比べる。違うと答えても、前のとおりに書くだけで済む）。 */
+/**
+ * 2 つの記録の並びが同じ年に同じ内容を持つかどうか（内容は同一かどうかで比較する。異なると判定しても、以前と同じ
+ * 内容を書き直すだけで済む）。
+ */
 function sameRecords(a: readonly AnchorEntry[], b: readonly AnchorEntry[], calendar: Calendar): boolean {
   return a.length === b.length && a.every((x, i) => {
     const y = b[i]!;
@@ -531,10 +537,10 @@ function sameRecords(a: readonly AnchorEntry[], b: readonly AnchorEntry[], calen
 }
 
 /**
- * 確定が残した書き置きを、`from` の年に確定の前へ戻す。別の頂点への吸着は、吸着した角だけを戻し（{@link snapsUndone}）、
- * 頂点の番号の付け替えは、番号ごと戻す（{@link renamesUndone}）。戻す書き置きは、`from` の年に前からある書き置きより先に
- * 置く（その書き置きは、前の番号から始まる）。吸着を先に戻すのは、吸着先の番号も替わったときに、吸着した角を見分けられる
- * 番号のうちに戻すため。
+ * 確定処理が残した吸着・番号付け替えの記録を、`from` の年に確定前の状態へ戻す。別の頂点への吸着は、吸着した頂点だけを
+ * 戻し（{@link snapsUndone}）、頂点番号の付け替えは番号ごと戻す（{@link renamesUndone}）。戻す記録は、`from` の年に
+ * 前からある記録より先に置く（既存の記録は前の番号から始まるため）。吸着を先に戻すのは、吸着先の番号も
+ * 変わったときに、吸着した頂点を識別できる番号のうちに戻すためである。
  */
 function withUndoneMarks(
   before: readonly SnapMark[],
@@ -549,8 +555,9 @@ function withUndoneMarks(
 }
 
 /**
- * 確定が足した、別の頂点への吸着を `from` の年に戻す書き置き。吸着した角は、`from` の直前に持つ番号から、吸着の前の番号へ
- * 戻る（{@link SnapMark.undoesSnap}）。確定の前の書き置きがその番号を後の年に替えていれば、替えた後の番号まで進める。
+ * 確定処理が追加した別の頂点への吸着を、`from` の年に戻す記録。吸着した頂点は、`from` の直前に持つ番号から吸着前の
+ * 番号へ戻る（{@link SnapMark.undoesSnap}）。確定前の記録がその番号をより新しい年に変更していれば、変更後の番号まで
+ * 進める。
  */
 function snapsUndone(
   before: readonly SnapMark[],
@@ -559,7 +566,7 @@ function snapsUndone(
   calendar: Calendar,
 ): readonly SnapMark[] {
   const added = now.filter((m) => !before.some((b) => sameSnapMark(b, m, calendar)));
-  // 吸着先の番号が替わると、前からある吸着の書き置きも新しい番号へ書き換わる。吸着し直したのではないので、戻さない。
+  // 吸着先の番号が変わると、前からある吸着の記録も新しい番号へ書き換わる。吸着し直したわけではないため、戻さない。
   const replaced = before.filter((b) => isSnap(b) && !now.some((m) => sameSnapMark(b, m, calendar)));
   const rewritten = (snap: SnapMark): boolean =>
     replaced.some((b) => b.from === snap.from && compare(b.at, snap.at, calendar) === 0);
@@ -585,7 +592,9 @@ function isSnap(mark: SnapMark): boolean {
   return mark.trackedBefore === undefined && !mark.undoesSnap;
 }
 
-/** `since` の年に番号 `id` の角が、書き置き `marks` を順にたどった後に持つ番号と、番号の付け替えだけで替わったか。 */
+/**
+ * `since` の年に番号 `id` の頂点が、記録 `marks` を順にたどった後に持つ番号と、番号の付け替えだけで変わったかどうか。
+ */
 function nameAlong(
   marks: readonly SnapMark[],
   id: VertexId,
@@ -606,9 +615,9 @@ function nameAlong(
 }
 
 /**
- * 頂点の番号の付け替えの書き置きを、`from` の年に確定の前の番号へ戻す。確定は、同じ角を何度も付け替える・元の番号へ戻す・
- * 前からあった書き置きの番号を揃えることがあるので、書き置きを 1 つずつ裏返さず、`from` の直前の番号を確定の前後で比べて、
- * 違う角だけを戻す。`now` は、確定の後の書き置きのうち `from` より古いもの。
+ * 頂点番号の付け替えの記録を、`from` の年に確定前の番号へ戻す。確定処理は、同じ頂点を何度も付け替えたり、元の番号へ
+ * 戻したり、既存の記録の番号を揃えたりすることがある。そのため、記録を 1 つずつ反転させず、`from` の直前の番号を
+ * 確定の前後で比較して、異なる頂点だけを戻す。`now` は、確定後の記録のうち `from` より古いものである。
  */
 function renamesUndone(
   before: readonly SnapMark[],
@@ -619,7 +628,8 @@ function renamesUndone(
   const was = before.filter((m) => compare(m.at, from, calendar) < 0);
   const known = new Set(before.flatMap((m) => [m.from, m.to]));
   const [namesWas, namesNow] = [renamedBy(was, known), renamedBy(now, known)];
-  // 前の番号のままでよい角があれば、同じ番号になったほかの角（結合で 1 つになった角）のために、その番号は替えない。
+  // 前の番号のままでよい頂点があれば、同じ番号になったほかの頂点（結合で 1 つになった頂点）のために、その番号は
+  // 変えない。
   const kept = new Set([...namesNow].filter(([id, name]) => (namesWas.get(id) ?? id) === name).map(([, name]) => name));
   const undone = new Map<VertexId, SnapMark>();
   for (const [id, name] of namesNow) {
@@ -630,8 +640,8 @@ function renamesUndone(
 }
 
 /**
- * 番号の付け替えの書き置き `marks`（年の昇順）を全部たどった後の、角の番号。角は最初の番号で引く。書き置きが新しく作った
- * 番号（`known` に無く、付け替えの先として初めて出る番号）は、元の番号の角として数える。
+ * 番号の付け替えの記録 `marks`（年の昇順）をすべてたどった後の、頂点の番号。頂点は最初の番号で参照する。記録が新しく
+ * 作成した番号（`known` に無く、付け替え先として初めて現れる番号）は、元の番号の頂点として扱う。
  */
 function renamedBy(marks: readonly SnapMark[], known: ReadonlySet<VertexId>): ReadonlyMap<VertexId, VertexId> {
   const names = new Map<VertexId, VertexId>();

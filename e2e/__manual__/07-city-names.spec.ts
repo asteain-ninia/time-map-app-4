@@ -137,7 +137,7 @@ recordScenario(SAMPLE_ID, {
     await jumpYear(ctx, REVIEW, { label: `${String(REVIEW)} 年へ` });
     await ctx.pause(2000);
     // 選んだ点の歴史の錨は、時間軸の上に印と名前で並ぶ（右の欄の「歴史の錨」は、1950 年のように錨の無い年では
-    // 保存の列が広くなって欄の中に収まらないので開かない。2026-12-10 の試し録りで確かめた）。
+    // 保存の列が広くなって欄の中に収まらないので開かない。2026-12-10 のテスト録画で確認済み）。
     for (const id of [BYZANTION, PETERSBURG]) {
       await selectPoint(ctx, id, `${id === BYZANTION ? 'イスタンブール' : 'レニングラード'}の点を選ぶ`);
       await expect(page.getByTestId('anchor-section-summary')).toHaveText(

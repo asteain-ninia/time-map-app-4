@@ -39,7 +39,8 @@ function naiveJudge(
     return { kind: DELETE_VERDICT.Allowed };
   }
   const violating: FeatureId[] = [];
-  // 断面に居ない上位領域は、削除の前にどこかの錨に居れば（削除の対象を除く）壊れた所属と言わない（B191）。
+  // その時点に存在しない上位領域でも、削除前にいずれかの歴史の錨に含まれていれば（削除対象を除く）、壊れた
+  // 所属とはみなさない（B191）。
   const presentInSomeYear = new Set<FeatureId>(anchors.flatMap((features) => features.map((f) => f.id)).filter((id) => id !== targetId));
   const first = firstOwnerHistories(after);
   const seen = new Set<string>();
@@ -100,9 +101,10 @@ function rng(seed: number): () => number {
 }
 
 /**
- * でたらめな升目の世界。升は自分の系列を持ち、錨を 1〜3 枚（年 0・100・200 のどれか）持つ。
- * 錨ごとに、形が同じ（名前だけ変えたのと同じ）・幅が変わる・所属が変わる、を混ぜる。
- * 集約地物は自分の系列（錨 1 枚）を持ち、入れ子にもなる。升の抜けで、囲まれた空き地もできる。
+ * ランダムに生成するグリッド状の世界。各マスは自身の系列と、1〜3 枚の歴史の錨（年 0・100・200
+ * のいずれか）を持つ。錨ごとに、形状が同じ（名前のみ変更したものと同じ）・幅が変わる・所属が
+ * 変わる、の各パターンを混ぜる。集約地物は自身の系列（錨 1 枚）を持ち、入れ子にもなる。マスの
+ * 欠けによって、周囲を囲まれた空き領域もできる。
  */
 function randomWorld(seed: number): FeatureHistory[] {
   const next = rng(seed);

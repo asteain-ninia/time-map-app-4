@@ -87,11 +87,12 @@ describe('U26 分割 — 世界シーム整列 (バグハント2回目 横展開
       ids: freshIdPorts(),
     });
 
-    // 旧頂点は representative で格納されている: 170° 側 2 角 + −170° 側 (anchor 後 190°)
-    // 2 角。分割で 4 角すべてが残る。座標の変わらない頂点は元の id と体をそのまま片が引く
-    // （B136。以前は新しい id に作り直して remap で対応づけていた）ので、4 角とも片のどれかが
-    // 引き、remap には入らない。修正前は −170° 側の旧頂点が coordKey(190°) と一致せず取り
-    // こぼされ、別の id に作り直されていた（今の形では「元の id を引かない」として現れる）。
+    // 旧頂点は representative で格納されている: 170° 側に 2 角、−170° 側 (anchor 後 190°) に 2
+    // 角。分割で 4 角すべてが残る。座標の変わらない頂点は、分割後の片が元の id と体のまま参照する
+    // （B136。以前は新しい id に作り直して remap で対応づけていた）。そのため 4 角ともいずれかの
+    // 片が参照し、remap には入らない。修正前は −170° 側の旧頂点が coordKey(190°) と一致せず
+    // 取りこぼされ、別の id に作り直されていた（現在の仕様では「元の id を参照しない」不具合として
+    // 現れる）。
     const originalIds = feature.shape.rings.flatMap((r) => r.vertexIds);
     const cited = new Set([
       ...proposal.inheritorShape.rings.flatMap((r) => r.vertexIds),

@@ -185,9 +185,10 @@ async function commitFaceMaybeConflict(
 }
 
 /**
- * 板の行を 1 行ずつ、本物のラジオ（先頭の選択肢）で解決する。旧版は `[data-testid^="policy-"]`
- * を 2 つ飛びに押していたが、その前方一致は選択肢の入れ物（`policy-choice-option`）にも当たる
- * ので、解決できずに「適用が押せない」を記録していた（2026-10-31 の走らせ直しで判明）。
+ * パネルの行を 1 行ずつ、実際のラジオボタン（先頭の選択肢）で解決する。旧版は
+ * `[data-testid^="policy-"]` を 2 つ飛びに押していたが、その前方一致は選択肢の要素
+ * （`policy-choice-option`）にも当たるため、解決できずに「適用が押せない」と記録していた
+ * （2026-10-31 の再実行で判明）。
  */
 async function resolveEveryRow(page: Page): Promise<void> {
   const rows = page.getByTestId('conflict-rows').locator('li');
@@ -202,8 +203,8 @@ async function resolveEveryRow(page: Page): Promise<void> {
 }
 
 /**
- * 欄に値を入れて読み返す（教訓 §5.100）。入らなかったら所見にして偽を返す ―― 入らないまま
- * 保存を押すと「何も変えない保存が閉じた」を「受け付けた」と読んでしまう。
+ * 欄に値を入力して読み直す（教訓 §5.100）。入らなかった場合は所見として記録して偽を返す。値が
+ * 入らないまま保存を押すと、「何も変えない保存が閉じた」ことを「受け付けた」と誤判定してしまう。
  */
 async function fillChecked(input: Locator, value: string, label: string): Promise<boolean> {
   await input.fill(value).catch(() => undefined);
@@ -525,9 +526,9 @@ test.describe('BUGHUNT R2 — conflict(cancel+apply) / settings(invalid+valid) /
       await returnToViewMode(page);
       await showSidebarTab(page, 'features');
       const countBeforeUndoOp = await listedFeatureCount(page);
-      // UI 再設計 増分 1: 地図セルが縦に縮み、固定の (cx-230, cy-170) では上の 2 隅が
-      // 地図の外（アプリバー）へ出てクリックが落ちていた。**箱から解いた左上のレーン**へ
-      // 置き直す（かたまりとは重ならない ＝ 単独で確定できる、という位相はそのまま）。
+      // UI 再設計 増分 1: 地図セルが縦に縮み、固定の (cx-230, cy-170) では上の 2 隅が地図の外
+      // （アプリバー）へ出てクリックが外れていた。**領域から算出した左上のレーン**へ置き直す
+      // （かたまりとは重ならない ＝ 単独で確定できる、という位置関係はそのまま）。
       const undoHalf = fitHalf(b, 70, { avoidTopChrome: false, min: 40, name: 'r4-undo-face' });
       const undoFace = placeSquareScene(b, {
         fx: 0.2,

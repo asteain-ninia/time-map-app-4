@@ -91,7 +91,7 @@ describe('書く所は生の所属を写す（B191 の D8）', () => {
   it('前の年の保存を後ろの記録へ引き継いでも、引き継いだ記録の所属は P のまま', () => {
     // 1550 年に改名して C の記録を 1100・1550 の 2 本にし、1300 年に種別ラベルだけ付ける。種別ラベルは
     // 1550 年の記録でも元の値（無し）のままなので、引き継ぎ（carry-forward.ts の applyCarryForward。
-    // applyEditProposal の中で呼ぶ）が 1550 年の記録へも書く。書いた記録の所属は P のまま。
+    // applyEditProposal の中で呼ぶ）が 1550 年の記録にも書き込む。書いた記録の所属は P のまま。
     const { c } = childInAbsentYear();
     const renamed = applyEditProposal(
       b191Root(),
@@ -164,7 +164,8 @@ describe('書く所は生の所属を写す（B191 の D8）', () => {
     expect(proposal.inheritedParentId).toBe(B191_PARENT);
     expect(proposal.newFeature.parentId).toBe(B191_PARENT);
 
-    // 確定しても、新しい地物の錨は 1550 年の 1 本で所属は P（B191-3）。P が戻る年にはその下位領域に数えられ、検査は何も言わない。
+    // 確定しても、新しい地物の歴史の錨は 1550 年の 1 本で、所属は P（B191-3）。P が戻る年にはその下位領域に数えられ、
+    // 検査で問題は検出されない。
     const next = applyDrillProposal(b191Root(), toDrillEditProposal(proposal, ABSENT), calendar);
     const id = proposal.newFeature.id;
     expect(featureAt(next, B191_ABSENT_YEAR, id)?.parentId).toBe(B191_PARENT);

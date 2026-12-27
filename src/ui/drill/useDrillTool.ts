@@ -76,8 +76,9 @@ export interface UseDrillToolOptions<S> {
   readonly anchorTime: ResolveAnchorTime;
   readonly ids: ShapeToolIdPorts;
   /**
-   * 元の頂点を新しくできた地物が使い回してよいかの判定を、確定の時点で作って返す（後ろの錨に出てくる
-   * id は使い回さない。`createVertexReuseCheck`。分割の道具と同じ）。省略時は常に使い回す。
+   * 元の頂点を新しくできた地物が使い回してよいかの判定を、確定の時点で作って返す
+   * （より新しい年の歴史の錨に出てくる id は使い回さない。`createVertexReuseCheck`。分割ツールと
+   * 同じ）。省略時は常に使い回す。
    */
   readonly reusableVertex?: () => VertexReuseCheck;
   /** グリッドへの吸着（FR-78）の間隔。［面を追加］と同じプロジェクトの設定から読む。省略すると既定の間隔。 */
@@ -152,7 +153,7 @@ export interface UseDrillToolState {
   readonly preview: WorldCoordinate | null;
   /** クリックすると吸着する既存の頂点（無ければ null）。 */
   readonly previewSnap: DrillPreviewSnap | null;
-  /** グリッドへの吸着が入っているか。利用者の好みなので、範囲を捨てても保つ（輪郭の道具と同じ）。 */
+  /** グリッドへの吸着が有効か。利用者の設定なので、範囲を破棄しても保持する（輪郭ツールと同じ）。 */
   readonly gridSnap: boolean;
   /** The per-state Japanese guide (FR-92). */
   readonly guide: string;
@@ -161,8 +162,8 @@ export interface UseDrillToolState {
   /** Whether the region draft can confirm (≥3 vertices). */
   readonly canConfirm: boolean;
   /**
-   * 重なりの解決をやめた・保存が断られた後に点を打つ局面へ戻るとき持ち越す、前に打った名前・種別（B491）。点が無くなったら
-   * 捨てる。持ち越していなければ null。
+   * 重なりの解決を中止したあとや保存が拒否されたあと、点を打つ状態へ戻るときに持ち越す名前・種別（B491）。点が
+   * 無くなったら破棄する。持ち越していなければ null。
    */
   readonly carriedFields: TypedFields | null;
 }
@@ -204,7 +205,7 @@ export interface UseDrillToolActions {
    * オプションバーの［1 つ戻す］（{@link UseDrillToolActions.undoLastVertex}）の役目。
    */
   discardRegion(): void;
-  /** 保存が断られた局面から、点を残したままくり抜く形の描き直しへ戻る。打った名前・種別は持ち越す。 */
+  /** 保存が拒否された状態から、点を残したままくり抜く形の描き直しへ戻る。入力した名前・種別は持ち越す。 */
   resumeFromRejected(): void;
   /** 年の移動の［破棄する］。どの局面からでも、対象を掴んだまま空の形へ戻す（B112）。 */
   discardForTimeMove(): void;
@@ -312,9 +313,9 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
   }, [clearPreview]);
 
   /**
-   * 年の移動の［破棄する］（B112）。どの局面からでも、対象を掴んだまま空の形へ戻す。Escape の
-   * 1 段戻りとは別の処理である ―― 素性の局面の Escape は対象を離す段まで戻る。対象がその年に
-   * 居なければ、手放すのは宿主の見張りの持ち場。
+   * 年の移動時の［破棄する］（B112）。どの状態からでも、対象を選択したまま空の形へ戻す。Escape の 1
+   * 段戻しとは別の処理である。属性入力の状態での Escape は対象を解除する段階まで戻る。対象がその
+   * 年に存在しなければ、選択を解除するのは呼び出し側の監視処理の担当。
    */
   const discardForTimeMove = useCallback(() => {
     setPlaced([]);
@@ -348,7 +349,10 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
     [resolveFeature],
   );
 
-  /** その位置で配置すると吸着する既存の頂点（無ければ null）。予告と配置が同じこの 1 本で引く。対象の面自身の頂点も候補になる。 */
+  /**
+   * その位置で配置すると吸着する既存の頂点（無ければ null）。プレビューと配置の両方で同じこの関数を使う。対象の
+   * 面自身の頂点も候補になる。
+   */
   const snapCandidateAt = useCallback(
     (point: WorldCoordinate, suppressSnap: boolean): AddProximityCandidate | null =>
       suppressSnap ? null : (resolveProximity?.(point, ADD_TOOL_KIND.Face) ?? null),
@@ -383,8 +387,9 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
           return;
         }
         const { coordinate, source } = resolveSnap({ raw: point, gridSnap, gridSpacing, proximity });
-        // どこにも吸着しない点は、押した座標のまま持つ。目盛りへ丸めると、斜めの線の上に並べた点と、1 目盛りの幅のある
-        // 形を見分けられない（`drill-geometry.ts` の `flatRegionReject`）。記録する座標は、確定の計算が丸める。
+        // どこにも吸着しない点は、押した座標のまま保持する。目盛りへ丸めると、斜めの線の上に並べた点と、1 目盛りの
+        // 幅のある形を見分けられない（`drill-geometry.ts` の `flatRegionReject`）。記録する座標は、確定時の計算で
+        // 丸める。
         const at = source === SNAP_SOURCE.None ? point : coordinate;
         setPlaced((p) => [
           ...p,
@@ -469,8 +474,8 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
           ? { attributes: props.attributes, color: props.color }
           : { attributes: props.attributes, color: props.color, kindLabel: props.kindLabel };
 
-      // 描いた範囲を断る。直すのは描いた形なので、確定の手続きに断られたときと同じ段へ移し、［戻って編集］と
-      // Esc で点と名前を残して描き直しへ戻れるようにする（B616）。何も記録しない（教訓 5.22）。
+      // 描いた範囲を拒否する。修正対象は描いた形なので、確定処理で拒否されたときと同じ状態へ移し、［戻って
+      // 編集］と Esc で点と名前を残して描き直しへ戻れるようにする（B616）。何も記録しない（教訓 5.22）。
       const refuse = (reason: string): void => {
         setRejected(true);
         setCarriedFields(typedFieldsOf(props));

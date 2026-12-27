@@ -119,8 +119,8 @@ test.describe('増分 5a — 固定行のシェル（地図セルは窓の大き
       const tops: { width: number; top: number }[] = [];
       for (const width of [1600, 1280, 1024, 800]) {
         await page.setViewportSize({ width, height: 800 });
-        // レイアウトが落ち着くのを「同じ値が 2 回続いたら止まった」で待つ
-        // （固定の待ち時間は環境で揺れる＝増分 4 の全件ゲートの教訓）。
+        // レイアウトが落ち着くのを「同じ値が 2 回連続したら変化が止まった」という条件で待機する
+        // （固定の待ち時間は環境によって結果がばらつくため。増分 4 の全件ゲートの教訓）。
         let last = -1;
         await expect
           .poll(async () => {
@@ -187,8 +187,8 @@ test.describe('増分 5a — 固定行のシェル（地図セルは窓の大き
         before,
       );
 
-      // 実際に配られている CSS（ソースの文字列ではなく、エンジンが解決した値）でも
-      // 固定されていることを見る。
+      // 実際に適用されている CSS（ソースの文字列ではなく、ブラウザが解決した計算値）でも
+      // 固定されていることを確認する。
       const style = await page.evaluate(() => {
         const el = document.querySelector('.app-shell__menubar');
         if (el === null) throw new Error('.app-shell__menubar が無い');
@@ -712,8 +712,8 @@ test.describe('増分 5d — 確定の列はオプションバーへ（地図に
   });
 
   test('K-2: 台帳のポップオーバー 4 枚は、開いていても閉じていても地図の当たりを奪わない', async () => {
-    // 教訓 5.56（`[hidden]` はクラスの `display` に負ける）を **台帳の 4 枚全部**に掛ける。
-    // 閉じた状態でしか捕まらない事故なので、開閉の両方を走査する。旧版は 2 枚だけだった。
+    // 教訓 5.56（`[hidden]` はクラスの `display` に負ける）を **台帳の 4 枚全部**で確認する。閉じた
+    // 状態でしか検出できない不具合なので、開閉の両方を調べる。旧版は 2 枚だけだった。
     const { app, page } = await launchApp();
     try {
       await expect(page.getByTestId('map-area')).toBeVisible();
@@ -779,8 +779,8 @@ test.describe('増分 5d — 確定の列はオプションバーへ（地図に
     try {
       await armAddAreaTool(page);
       const box = await addInputLayerBox(page);
-      // 確定できる点数（面は 3 点）まで **打つだけ**（確定はしない）。そのうえで道具を
-      // 持ち替えると、増分 5 の手直し A3 の確認の板が出る。
+      // 確定できる点数（面は 3 点）まで **配置するだけ**（確定はしない）。そのうえでツールを切り
+      // 替えると、増分 5 の手直し A3 の確認ダイアログが表示される。
       await placeVertices(
         page,
         squareCorners(box.x + box.width / 2, box.y + box.height / 2, 60),
@@ -817,8 +817,9 @@ test.describe('増分 5d — 確定の列はオプションバーへ（地図に
     /** 板の本体（`role="dialog"` / `"alertdialog"`）の testid。 */
     readonly dialog: string;
     /**
-     * 出たことを確かめる要素（省略時は `dialog`）。`role="dialog"` の根が大きさを持たない器
-     * （ファイル操作の板。中身は `DraggablePanel`）では、中身の testid で見る。
+     * 表示されたことを確認する要素（省略時は `dialog`）。`role="dialog"` のルート要素が大きさを
+     * 持たないコンテナー（ファイル操作パネル。中身は `DraggablePanel`）では、中身の testid で
+     * 確認する。
      */
     readonly shown?: string;
     /** 板を開く。`app` は main 側の差し替えが要る板（#30 の画像選択）だけが使う。 */
@@ -931,8 +932,9 @@ test.describe('増分 5d — 確定の列はオプションバーへ（地図に
       },
       close: (page) => page.getByTestId('end-here-impact-cancel').click(),
     },
-    // 本体の取り込みで足した: 保存の前の確認の板（#27。増分 7 の手直し 2 回目）。ファイル操作の板
-    // なので背面の覆いは `file-ops-backdrop`、`role="dialog"` は根の `pre-save-modal-root` が持つ。
+    // 本体の取り込みで追加: 保存前の確認ダイアログ（#27。増分 7 の手直し 2 回目）。ファイル操作の
+    // ダイアログなので、背景のオーバーレイは `file-ops-backdrop`、`role="dialog"` はルート要素の
+    // `pre-save-modal-root` に設定されている。
     {
       ledger: '#27 保存の前の確認',
       backdrop: 'file-ops-backdrop',
@@ -941,8 +943,9 @@ test.describe('増分 5d — 確定の列はオプションバーへ（地図に
       open: (page) => openPreSaveBoard(page),
       close: (page) => page.getByTestId('pre-save-cancel').click(),
     },
-    // 増分 8E の手直し（設計適合 S2-2）: 縦横比の板（#30）。設定の板の上に出る板なので、
-    // 走査では背面の覆いが地図の 25 点すべてを受けることを見る。閉じるときは設定の板も閉じる。
+    // 増分 8E の手直し（設計適合 S2-2）: 縦横比のダイアログ（#30）。設定ダイアログの上に出る
+    // ダイアログなので、走査では背面のオーバーレイが地図の 25 点すべてを受け止めることを確認する。
+    // 閉じるときは設定ダイアログも閉じる。
     {
       ledger: '#30 背景地図の縦横比',
       backdrop: 'basemap-aspect-backdrop',
@@ -958,7 +961,8 @@ test.describe('増分 5d — 確定の列はオプションバーへ（地図に
         await expect(page.getByTestId('settings-dialog')).toHaveCount(0);
       },
     },
-    // 右サイドバーの入力を捨てる前の確認（#31）。削除や終了の確認と同じ器で、答えるまで地図へ届かない。
+    // 右サイドバーの入力を破棄する前の確認（#31）。削除や終了の確認と同じ仕組みで、ユーザーが
+    // 回答するまで操作が地図へ届かない。
     {
       ledger: '#31 右サイドバーの入力を捨てる前の確認',
       backdrop: 'draft-discard-confirm-backdrop',
@@ -1003,8 +1007,8 @@ test.describe('増分 5d — 確定の列はオプションバーへ（地図に
   }
 
   test('K-2: 台帳 #12 の頂点の候補一覧は、出ていても地図の他所の押下が入力層に届き、閉じたら居座らない', async () => {
-    // 増分 8A。候補一覧は **一時の吹き出し**（板ではない）なので、出ているあいだも覆って
-    // よいのは一覧の矩形だけで、残りの点は地図の入力層へ届かなければならない。
+    // 増分 8A。候補一覧は **一時的なポップアップ**（パネルではない）なので、表示中でも
+    // 覆ってよいのは一覧の矩形だけで、残りの点は地図の入力層に届く必要がある。
     const { app, page } = await launchApp();
     try {
       const at = await openVertexCandidatesOnTinySquare(page);
@@ -1072,8 +1076,9 @@ async function scrollbarWidth(page: Page, selector: string): Promise<number> {
 }
 
 /**
- * 窓の大きさを変えたあと、対象の矩形が落ち着くまで待つ。**固定の待ち時間は環境で揺れる**
- * （増分 4 の全件ゲートの教訓）ので「同じ値が 2 回続いたら止まった」で待つ。
+ * ウィンドウのサイズを変更したあと、対象の矩形が落ち着くまで待機する。**固定の待ち時間は
+ * 環境によって結果がばらつく**（増分 4 の全件ゲートの教訓）ため、「同じ値が 2 回連続したら変化が
+ * 止まった」という条件で待つ。
  */
 async function settleLayout(page: Page, testId: string): Promise<void> {
   let last = '';
@@ -1158,8 +1163,8 @@ test.describe('手直し D2 — 左のレールは縦に収まり、文字も切
           over,
           `${width}×${height} でレールが縦に ${over}px あふれている`,
         ).toBeLessThanOrEqual(1);
-        // あふれの実害は「スクロールバーが出て道具の幅がさらに痩せる」ことなので、
-        // 出ていないことそのものも測る。
+        // あふれの実害は「スクロールバーが出てツールの幅がさらに狭まる」ことなので、
+        // スクロールバーが出ていないことも確認する。
         const bar = await scrollbarWidth(page, '.app-shell__toolbar');
         expect(
           bar,
@@ -1308,14 +1313,14 @@ test.describe('手直し D3 — 設定欄の畳み「≫」', () => {
 
       const overflow = page.getByTestId('option-bar-overflow');
       if ((await overflow.count()) === 0) {
-        // 設定欄に載っている部品が少なくて畳む必要が無い窓では、この検査は空振りする。
-        // そのときは「パネルが存在しないこと」だけ確かめて終える（居座りようがない）。
+        // 設定欄の部品が少なく折りたたむ必要がないウィンドウでは、このテストは対象外になる。その
+        // 場合は「パネルが存在しないこと」だけ確認して終える（表示が残ることがない）。
         await expect(page.getByTestId('option-bar-overflow-panel')).toHaveCount(0);
         return;
       }
 
-      // 800×600 では地図セルが小さいので、走査の点が **右下のズームと全体表示に当たる**
-      // （台帳 #10 の部品なので覆ってよい ―― ただし名指しで数える＝教訓 5.83）。
+      // 800×600 では地図セルが小さいため、走査の点が **右下のズームと全体表示に当たる**（台帳 #10
+      // の部品なので覆ってよい。ただし明示的に指定して数える＝教訓 5.83）。
       const zoomParts = ['map-zoom-in', 'map-fit-all'];
       expectMapReachable(await scanMapGrid(page), { covered: zoomParts });
 
@@ -1407,13 +1412,13 @@ test.describe('増分 5 の手直し B1 — Esc の階段は 1 回で 1 段だ�
   });
 
   test('結ぶ: 元からの選択は、対象を外す Escape で巻き添えにならない', async () => {
-    // GPT #8 の核心。結ぶ道具は `activeFeature` を 1 度も書かないのに、旧実装は
-    // 取りやめのたびに `clearSelection()` を呼んで **道具が掴んだのではない選択**を
+    // GPT #8 の核心。結ぶツールは `activeFeature` を 1 度も書き換えないのに、旧実装は
+    // 取りやめのたびに `clearSelection()` を呼んで、**ツールが選択したのではない選択状態**を
     // 消していた。
     const { app, page } = await launchApp();
     try {
-      // 重ならない位置に 2 つ描く（FR-29: 他の面の内側には頂点を置けない）。座標は
-      // 入力層の実寸から解く ―― 固定 px で書くと窓の大きさで外れる（増分 1 の教訓）。
+      // 重ならない位置に 2 つ描く（FR-29: 他の面の内側には頂点を置けない）。座標は入力層の実寸から
+      // 計算する。固定 px で指定するとウィンドウサイズによって位置がずれる（増分 1 の教訓）。
       await armAddAreaTool(page);
       const box = await addInputLayerBox(page);
       const half = Math.round(Math.min(box.width, box.height) * 0.14);
@@ -1679,8 +1684,8 @@ test.describe('司令塔の決定 (5) — 切った側・穴あけの新地物�
       await expect(form).toBeVisible();
       // 上位領域はドメインが元の末端地物から継ぐ（FR-45）ので、その欄は出さない。
       await expect(page.getByTestId('add-parent')).toHaveCount(0);
-      // 帯の確定欄は［キャンセル］だけ。［1 つ戻す］も引っ込む（押せると確定済みの形から
-      // 頂点が黙って 1 つ減る）。
+      // 帯の確定欄には［キャンセル］だけを表示する。［1 つ戻す］も非表示になる（押せると確定済みの
+      // 形から頂点が気づかないうちに 1 つ減る）。
       await expect(page.getByTestId('drill-cancel')).toBeVisible();
       await expect(page.getByTestId('drill-confirm')).toHaveCount(0);
       await expect(page.getByTestId('drill-undo')).toHaveCount(0);
@@ -2337,9 +2342,9 @@ test.describe('手直し 3 回目 (2) — ［続ける］の後も板の中も�
 
 test.describe('手直し 3 回目 (3)(4) — 素性入力の局面は、聞き方も文も道具で揃う', () => {
   test('穴あけも素性入力中の持ち替えで聞く（ナイフと同じ。B406）', async () => {
-    // B406 の裁定: 形を確定して名前を打っている局面で道具を持ち替えると、名前が空でも
-    // 確定した形を失うので捨てる前に聞く。［続ける］では形も入力も残り、［破棄する］で
-    // 初めて持ち替わる。分ける・穴あけの両方で同じ。
+    // B406 の裁定: 形を確定して名前を入力している途中でツールを切り替えると、名前が空でも確定した
+    // 形を失うので、破棄する前に確認する。［続ける］では形も入力も残り、［破棄する］で初めて切り
+    // 替わる。分割・穴あけの両方で同じ。
     const { app, page } = await launchApp();
     try {
       const { cx, cy } = await commitOneFace(page);
@@ -2387,8 +2392,8 @@ test.describe('手直し 3 回目 (3)(4) — 素性入力の局面は、聞き�
   });
 
   test('素性入力中の Escape で出る板の文は、分けると穴あけで同じ形で、失うものを両方言う', async () => {
-    // 局面が同じなら同じ形の文（設計書 §H の文言の作法）。失うのは描いた線・形と、入力した名前の
-    // 両方なので、どちらも言う（B774）。違うのは、描いたものの呼び名だけである。
+    // 状況が同じなら同じ形式の文言にする（設計書 §H の文言のルール）。失われるのは描いた線・形と
+    // 入力した名前の両方なので、どちらも明記する（B774）。違うのは、描いたものの呼び名だけである。
     const { app, page } = await launchApp();
     try {
       const { cx, cy } = await commitOneFace(page);

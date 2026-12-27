@@ -126,7 +126,8 @@ describe('直前の結果（設計書 §H.5 / 教訓 5.12）', () => {
     expect(screen.getByTestId('statusbar-result')).toHaveTextContent('測量の線を削除しました');
   });
 
-  // 増分 8C の再手直し（再検証 #3）: 焦点が状態行に残ると、地図に焦点があるときだけ効く打鍵が効かない。
+  // 増分 8C の再手直し（再検証 #3）: フォーカスが状態行に残ると、地図にフォーカスがあるときだけ効くキー
+  // 操作が効かない。
   it('ボタンを押したら焦点を手放す（本文へ戻る）', () => {
     const { messageStore } = renderStatus();
     act(() => messageStore.set('測量の線を削除しました', 'success', { label: '戻す', run: () => undefined }));

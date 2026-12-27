@@ -1,5 +1,6 @@
-// B29: 右サイドバーの存続期間（始まり・終わり・終わりを外す）は、名前などと一緒に［保存］で確定する。
-// App を丸ごと描いて、保存・取り消し・捨てる前の確認・重なりの解決・歴史の錨の削除を画面と同じ配線で見る。
+// B29: 右サイドバーの存続期間（始まり・終わり・終わりを外す）は、名前などと一緒に［保存］で確定する。App
+// 全体を描画して、保存・取り消し・破棄する前の確認・重なりの解決・歴史の錨の削除を実際の画面と同じ接続で
+// 確認する。
 
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -136,8 +137,8 @@ function expectKept(app: AppBench, before: DomainProject, end: string): void {
 }
 
 describe('B29: 名前などと存続期間を 1 回の［保存］で確定する', () => {
-  // 見ている年に歴史の錨がある（上書き）・無い（新しく作る）の両方。作った後に、保存した内容について
-  // 「捨てますか」と聞かないことも見る。
+  // 表示している年に歴史の錨がある場合（上書き）と無い場合（新規作成）の両方。作成した後に、保存した
+  // 内容について「捨てますか」と確認が出ないことも確かめる。
   it.each([
     ['上書きになる年', 1000],
     ['新しく歴史の錨を作る年', 1100],
@@ -344,7 +345,8 @@ describe('B29: 名前と一緒でも、開始はほかの歴史の錨をまた�
     }
     const cases = [
       ['1000', crossesOlder('1000年')], ['900', crossesOlder('1000年')],
-      // 終了より新しい開始は、終了の欄の断りが先（1300 年より新しい年は、終了を変えないときだけ見る）。
+      // 終了より新しい開始は、終了の欄の断りが先（1300 年より新しい年は、終了を変えないときだけ
+      // 確認する）。
       ...(withEnd ? [] : [['1300', crossesNewer('1300年')], ['1400', crossesNewer('1300年')]] as const),
     ] as const;
     for (const [year, message] of cases) {
@@ -511,7 +513,8 @@ describe('B29: 選んだ歴史の錨と、見ている年に効いている歴�
     expect(again.text('save-message')).toContain(PROPERTY_TEXT.intervalEndBeyondNextEnd);
     cleanup();
 
-    // 選んでいる歴史の錨と見ている年に効く歴史の錨が別でも、またぐ開始なら、その理由を言う。
+    // 選んでいる歴史の錨と、見ている年に適用される歴史の錨が別でも、またぐ開始であればその理由を
+    // 表示する。
     const crossing = await editing(diverging(history('b', [
       { year: 1000, features: [withName(b.feature, 'ビー')], vertices: b.vertices },
       { year: 1100, end: 1200, features: [withName(b.feature, 'ビー改')], vertices: b.vertices },

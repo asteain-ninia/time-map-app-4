@@ -1,6 +1,6 @@
-// 変異検査（M17）で見つけた、vertex-reuse.ts の判定の境目を押さえる検査。
-// 既存の vertex-reuse.test.ts と広い範囲（apply-proposal 等）でも落ちなかった
-// 変異のうち、動きが変わるものだけをここで固定する。
+// 変異検査（M17）で見つけた、vertex-reuse.ts の境界条件を確認するテスト。既存の
+// vertex-reuse.test.ts や広い範囲（apply-proposal 等）でも検出されなかった変異のうち、動作が
+// 変わるものだけをここで固定する。
 
 import { describe, expect, it } from 'vitest';
 
@@ -39,9 +39,9 @@ function series(anchors: readonly (readonly [number, readonly Vertex[], (readonl
 
 describe('vertex-reuse の境目（M17）', () => {
   it('呼び名の変更が確定する年ちょうどなら、旧番号は使い回せる', () => {
-    // 1000 年に a3 を a3m へ動かし、1000 年に分ける。変更は確定の年より
-    // 後ろではないので、新しい片が a3 を使い回しても後の動きに
-    // 付いて行く形にはならない（後ろの錨が引くのは a3m だけ）。
+    // 1000 年に a3 を a3m へ動かし、1000 年に分ける。変更は確定の年より後ではないので、新しい片が
+    // a3 を使い回してもより新しい年の動きには追従しない（より新しい年の錨が参照するのは a3m
+    // だけ）。
     const histories = [
       { series: series([[0, [v('a3', 0, 10)]], [1000, [v('a3m', -1, 11)]], [2000, [v('a3m', -1, 11)]]]) },
     ];
@@ -53,8 +53,8 @@ describe('vertex-reuse の境目（M17）', () => {
   });
 
   it('結合では、後ろの錨が地物の参照だけで引く id（体が無い）も使い回す', () => {
-    // 1000 年の錨の体の表に p は無く、地物の輪だけが p を引く。
-    // 別の座標の体が後ろに無いので、結合の結果は p を使い回してよい。
+    // 1000 年の歴史の錨の頂点表に p は無く、地物の輪郭だけが p を参照する。別の座標の頂点が後ろに
+    // 無いので、結合の結果は p を再利用してよい。
     const feature = createLeafFeature(
       asFeatureId('C'),
       createBasicAttributes('C', 0, 3000),

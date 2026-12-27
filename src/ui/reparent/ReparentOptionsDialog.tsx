@@ -89,9 +89,10 @@ export interface ReparentOptionsDialogProps {
   /** その年に存在する地物の全件（対象と予告を数える元。名前の解決にも使う）。 */
   readonly features: readonly Feature[];
   /**
-   * その年の記録の断面の地物（`features` に、その年に存在しない集約地物＝記録はあるが下位領域が居ないもの、などを
-   * 足した全部。系列の順）。存在しない集約地物は、行き先の候補の木に添え書き付きで足す（問 2 の段 Q2-11a）。選ぶと、
-   * 予告は確定と同じ地物（`featuresWithDestination`）で数える。渡さなければ、候補は存在する地物だけ。
+   * その年の記録に含まれる地物の一覧（`features` に、その年に存在しない集約地物＝記録はあるが下位領域がいないもの、
+   * などを加えた全部。系列の順）。存在しない集約地物は、行き先の候補ツリーに注記付きで追加する（問 2 の段 Q2-11a）。
+   * 選ぶと、予告の内容は確定時と同じ地物（`featuresWithDestination`）で計算する。渡さなければ、候補は存在する
+   * 地物だけになる。
    */
   readonly recordedFeatures?: readonly Feature[] | undefined;
   /** 洗い直し済みの対象（予告文と件数はここから作る）。 */
@@ -157,8 +158,8 @@ export interface ReparentOptionsDialogProps {
     carryAcrossAbsence?: CarryAcrossAbsence,
   ) => ReparentEmptiedNotice;
   /**
-   * 引き継ぎが形だけ無い期間を越える所の知らせ（B389）。空でないときだけ
-   * 「再び現れた後の所属」の選択を出す。年の計算は確定と同じ（ホストが渡す）。
+   * 引き継ぎが、形状だけが存在しない期間をまたぐ場合の通知（B389）。空でないときだけ「再び現れた
+   * 後の所属」の選択肢を出す。年の計算は確定時と同じ（呼び出し側が渡す）。
    */
   readonly absenceCrossingNotice?: (
     destination: CarryDestination,
@@ -328,8 +329,8 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
   /** 下位領域を得る既にある地物（行き先。新しく作る枝なら、その置き場）。 */
   const gainingId = decisionShape === null ? undefined : gainingParentId(decisionShape);
   /**
-   * 予告を数える地物。確定（`useReparentTool` の `driveProposal`）と同じ 1 本で、行き先がその年に存在しない集約地物なら、
-   * その行き先と上の存在しない集約地物を足す（教訓 5.26）。
+   * 予告の計算に使う地物。確定処理（`useReparentTool` の `driveProposal`）と同じ処理を使い、行き先がその年に
+   * 存在しない集約地物なら、その行き先と上位の存在しない集約地物を足す（教訓 5.26）。
    */
   const decisionFeatures = useMemo(
     () => (recordedFeatures === undefined ? features : featuresWithDestination(features, recordedFeatures, gainingId)),
@@ -337,7 +338,7 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
   );
 
   /**
-   * 選んだ行き先へ実際に移す地物と、すでにそこに居るので移さない地物。確定の提案と同じ 1 本（`planMovedTargets`）で
+   * 選んだ行き先へ実際に移す地物と、すでにそこにあるので移さない地物。確定の提案と同じ処理（`planMovedTargets`）で
    * 数える（教訓 5.26）。行き先が決まらない間は、対象の全部を移す地物とみなす。
    */
   const { movedIds, alreadyThereIds } = useMemo(() => {
@@ -384,9 +385,10 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
   }, [choice, existingParentId, terminalParentId, eligibility, nameOf]);
 
   /**
-   * 後の記録への引き継ぎの予告（B160）。根を歩く計算なので、新しく作る上位領域の名前を打つたびには
-   * 数え直さない（行き先が変わったときだけ。行き先は決定から作り、中身を文字にして比べる）。新しく作る
-   * 上位領域を既にある上位領域の下に置くなら、その置き場も行き先に入る。
+   * より新しい年の記録への引き継ぎの予告（B160）。根をたどる計算のため、新しく作る上位領域の名前を
+   * 入力するたびには再計算しない（移動先が変わったときだけ再計算する。移動先は決定内容から作り、中身を
+   * 文字列化して比較する）。新しく作る上位領域を既存の上位領域の下に置くなら、その配置先も移動先に
+   * 含まれる。
    */
   const carryNotice = props.carryNotice;
   const carryDestinationKey =

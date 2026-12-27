@@ -1,6 +1,6 @@
-// U15 受け入れ基準1: .gimoza (ZIP) round-trip — manifest + base-map が欠落・破損なく
-// 往復できる。エントリパス規約が単一の真実源であること。添付画像の領域は持たない
-// （FR-98 の改定〔2026-11-03〕で地物の資料の本文は本アプリの外が正本になった）。
+// U15 受け入れ基準1: .gimoza (ZIP) の往復 — manifest と base-map が欠落・破損なく往復できること。
+// エントリパスの規約が 1 か所に集約されていること。添付画像の領域は持たない（FR-98 の改定〔
+// 2026-11-03〕で地物の資料の本文は本アプリの外が正本になった）。
 
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
@@ -213,8 +213,8 @@ describe('読み込む ZIP の項目の名前', () => {
 // GPT-5.6 Sol レビュー #2 — 展開後「合計」サイズ上限(個別には通る複数エントリの合算 OOM 封鎖)。
 describe('readTmap total-size cap (Sol review #2)', () => {
   it('rejects when the SUMMED expanded size exceeds the total cap', () => {
-    // 本アプリは書かない余計なエントリも合計に数える（古いファイルの添付の領域など。
-    // 読み飛ばすエントリでも、展開の費用は掛かるので上限から外さない）。
+    // 本アプリが書き込まない余計なエントリも合計に数える（古いファイルの添付の領域など。読み飛ばす
+    // エントリでも展開コストがかかるので、上限から外さない）。
     const bytes = zipSync({
       [MANIFEST_ENTRY]: new TextEncoder().encode('{"v":1}'),
       [BASEMAP_ENTRY]: new Uint8Array(40),
@@ -299,11 +299,11 @@ describe('buildTmap が書く ZIP の形（B24）', () => {
 
 });
 
-// Sol レビュー2周目 #1 — サイズ宣言を書き換えたファイルでも「実測」で打ち切れること。
-// 旧実装(unzipSync)は宣言値でしか制御できず、宣言を小さく書き換えたエントリの展開
-// 作業量を制限できなかった。streaming 化後は実際の出力バイト数で中断する。
-// Sol レビュー3周目 #2/#4 の退行防止 — unzipSync 版が完全性(切り詰めZIP)と
-// プレフィックス付き/非ZIP を正しく扱うこと(round-2 streaming 版で退行→revert)。
+// Sol レビュー2周目 #1 — サイズ宣言を書き換えたファイルでも実測値で打ち切れること。旧実装
+// (unzipSync) は宣言値でしか制御できず、宣言を小さく書き換えたエントリの展開量を制限できなかった。
+// streaming 化後は実際の出力バイト数で中断する。Sol レビュー3周目 #2/#4 の退行防止 — unzipSync
+// 版が完全性 (切り詰め ZIP) とプレフィックス付き・非 ZIP を正しく扱うこと (2周目の streaming 版で
+// 退行したため revert)。
 describe('readTmap completeness + ZIP tolerance (Sol round-3 #2/#4)', () => {
   it('a TRUNCATED archive (cut before the central directory) is rejected, not read with dropped entries', () => {
     const full = buildTmap({

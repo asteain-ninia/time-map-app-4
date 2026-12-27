@@ -120,7 +120,8 @@ function checkSlice(present: readonly Present[], year: number): TopologyProblem[
       }
       if (!closed || verts.length !== ids.length) continue;
       const points = verts.map((v) => v.coordinate);
-      // 世界を一周する輪は、極までふさいだ四角で交差を見て、辺は海岸線の道だけを見る（極と地図の端には辺が無い）。
+      // 世界を一周する輪は、極までふさいだ四角形で交差を判定し、辺は海岸線の道のみを対象にする（極と地図の端には
+      // 辺が無い）。
       const circling = circlingSide === undefined ? undefined : circlingRing(points, circlingSide);
       const ring = circling === undefined ? unwrapRing(points) : developedRing(circling);
       if (ringHasZeroLengthEdge(ring)) push(TOPOLOGY_PROBLEM.ZeroLengthEdge, [fid], '長さ 0 の辺');

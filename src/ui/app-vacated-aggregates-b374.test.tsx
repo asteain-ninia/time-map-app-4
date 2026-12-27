@@ -1,6 +1,6 @@
-// B374: 「この年で終了する」・歴史の錨の削除・右サイドバーの［保存］で、下位領域を全て失ってどの年にも存在しなく
-// なった上位領域は、操作の前の確認で名前つきで言い、確定で記録も一緒に片付ける。ほかの地物の存在を変える形は記録を残す。
-// App を丸ごと描いて画面の操作から確かめ、同じ操作を確定の命令へ直接渡した結果とも比べる。
+// B374: 「この年で終了する」・歴史の錨の削除・右サイドバーの［保存］で、下位領域を全て失ってどの年にも
+// 存在しなくなった上位領域は、操作の前の確認で名前つきで表示し、確定時に記録も一緒に削除する。ほかの地物の存在を
+// 変える形は記録を残す。App 全体を描画して画面の操作から確かめ、同じ操作を確定の命令へ直接渡した結果とも比べる。
 
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -396,7 +396,8 @@ describe('歴史の錨の削除', () => {
     act(() => { fireEvent.click(policy!); });
     await app.flush();
     await app.click('conflict-apply');
-    // 国 N が無くなるのは残す地物の選び方で決まるので、重なりの解決の画面が記録する前に言う（B576）。
+    // 国 N が無くなるかは残す地物の選び方で決まるため、重なりの解決の画面が記録する前に表示する
+    // （B576）。
     if (keep === 'A') {
       await waitFor(() => expect(app.has('conflict-vanish')).toBe(true));
       expect(rootOf(app)).toBe(before);

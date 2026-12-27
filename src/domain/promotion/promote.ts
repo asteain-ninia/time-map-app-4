@@ -67,12 +67,11 @@ export type DirectDomainForLeafResult =
   | {
       readonly kind: 'unresolved';
       /**
-       * `long-edge`: 打ち直しても経度 180 度以上の辺が残った。
-       * `area-mismatch`: 長い辺は無いが、保存して読み直した形の面積が差分の結果と合わない。
-       * `world-circling`: 元の形か下位領域が世界を一周する輪を持ち、残りの土地を計算できないか、記録に書けない。
-       * どちらも確定すると形が黙って変わるので、呼び出し側は確定を断る（B105）。`diff` は集合演算が
-       * 断った場合、`add-up` は 面 = 差分 + 共通部分 が合わない場合（B108。面積の話なので
-       * `area-mismatch` と同じ文で断る）。
+       * `long-edge`: 打ち直しても経度 180 度以上の辺が残った。`area-mismatch`: 長い辺はないが、保存して読み
+       * 直した形の面積が差分の結果と合わない。`world-circling`: 元の形か下位領域が世界を一周する輪を持ち、残りの
+       * 土地を計算できないか記録に書けない。いずれも確定すると形が黙って変わってしまうため、呼び出し側は確定を
+       * 拒否する（B105）。`diff` は集合演算が失敗した場合、`add-up` は 面 = 差分 + 共通部分 が合わない場合
+       * （B108。面積に関するエラーなので `area-mismatch` と同じ文面で拒否する）。
        */
       readonly stage: 'world-circling' | 'original' | 'children' | 'diff' | 'add-up' | 'build' | 'long-edge' | 'area-mismatch';
     };
@@ -105,9 +104,9 @@ export function buildDirectDomainForLeaf(
   nameOverride?: string,
   /**
    * 同じ直轄領の前の区間で採番した頂点（`materializeDirectDomainOverTime` が区間を古い順に作るときに渡す）。
-   * 元の面・子の頂点より後に、同じ座標に当てる候補にだけ使う（消えた点を辺へ戻す候補には入れない）。区間ごとに
-   * 採番し直すと、親の辺と子の辺の交点のような直轄領だけの頂点が年によって別の id になり、前の区間の id へ
-   * 吸着した地物や、板で溶接した下位領域と、後の区間で共有が切れる（取り込み後の GPT の審査）。
+   * 元の面・子の頂点より後に、同じ座標と照合する候補にだけ使う（消えた点を辺へ戻す候補には入れない）。
+   * 区間ごとに採番し直すと、親の辺と子の辺の交点のような直轄領だけの頂点が年によって別の id になり、前の区間の
+   * id へ吸着した地物や、板で溶接した下位領域との共有が後の区間で切れてしまう（取り込み後の GPT の審査）。
    */
   earlierMinted: readonly Vertex[] = [],
   /** 直轄領の輪に id を残す、組み直す前の輪（`ring-identity.ts`）。渡さなければ全部の輪が新しい id になる。 */
@@ -187,8 +186,8 @@ export function buildDirectDomainForLeaf(
 }
 
 /**
- * `leaf` から作る直轄領の名前・属性・色（既定の名前「<元名> 直轄領」か `nameOverride`、ほかの属性と色は `leaf` から
- * 引き継ぐ）。{@link buildDirectDomainForLeaf} が通る。純粋。
+ * `leaf` から作る直轄領の名前・属性・色（既定の名前「<元名> 直轄領」または `nameOverride`。ほかの属性と色は `leaf`
+ * から引き継ぐ）。{@link buildDirectDomainForLeaf} から呼ばれる純粋関数。
  */
 function directDomainLookOf(
   leaf: LeafFeature,
@@ -216,10 +215,10 @@ export function directDomainShapeKey(
   store: VertexStore,
   childIds: readonly FeatureId[],
 ): string | undefined {
-  // 新しく採番する点は、鍵では id を持たない（年ごとに採番し直すので比べない）。見分けるのは **ここで振った頂点 id の
-  // 集合** で、id の形（接頭辞）では見分けない（B214。同じ接頭辞を持つ本物の id が同じ座標で付け替わっても鍵が
-  // 変わらなかった）。仮の id は頂点ストアに既にある id を避けて振る（本物の id と同じ文字列になると、その本物の
-  // 点が「振った点」と読まれる）。輪・地物の仮の id は鍵に入らないので、頂点とは別の連番で振る。
+  // 新しく採番する点は、鍵の中では id を持たない（年ごとに採番し直すため比較しない）。識別には **ここで振った頂点 id
+  // の集合** を用い、id の形（接頭辞）では判定しない（B214。同じ接頭辞を持つ本物の id が同じ座標で付け替わっても鍵が
+  // 変わらなかったため）。仮の id は頂点ストアに既にある id を避けて割り振る（本物の id と同じ文字列になると、その
+  // 本物の点が「振った点」と誤判定される）。輪・地物の仮の id は鍵に含まれないため、頂点とは別の連番で割り振る。
   let n = 0;
   const minted = new Set<VertexId>();
   const mintVertex = (): VertexId => {
@@ -256,7 +255,7 @@ function directDomainReuseVertices(
 // 下位領域の和 (片落とし禁止 教訓 5.1; 派生形状の単一解決判定 教訓 5.29)
 // ---------------------------------------------------------------------------
 
-/** 下位領域を1つの経度の枠に置き、U06で一度に和を取る（B260）。一周の窓で切った形は引く計算のためだけに用いる。 */
+/** 下位領域を1つの経度の範囲に揃え、U06で一度に和を取る（B260）。一周の窓で切った形は引き算の計算だけに使用する。 */
 function unionChildAreas(
   forest: Forest,
   store: VertexStore,

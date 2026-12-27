@@ -200,9 +200,10 @@ export type RejectReason =
    */
   | { readonly code: 'startChangesNothing'; readonly at: TimePoint }
   /**
-   * 存続期間の編集で、上位領域（`parentId`）が、その年に末端地物（1 枚の面）なのに下位領域に指されることになり、その年の
-   * 上位領域を集約地物 ＋ 直轄領に作り替えられない（問 2 の段 Q2-12a。`affiliation/leaf-parent-settle.ts`）。形が解けない
-   * ときと、上位領域を指すのが直轄領だけのとき。`at` は作り替えられない最初の年、`parentName` はその年の上位領域の表示名。
+   * 存続期間の編集で、上位領域（`parentId`）が、その年に末端地物（1 枚の面）であるにもかかわらず下位領域から
+   * 参照されることになり、その年の上位領域を集約地物 ＋ 直轄領に変換できない（問 2 の段 Q2-12a。
+   * `affiliation/leaf-parent-settle.ts`）。形が求められないときと、上位領域を参照するのが直轄領だけのときが該当する。
+   * `at` は変換できない最初の年、`parentName` はその年の上位領域の表示名。
    */
   | {
       readonly code: 'parentLeafWithChildren';
@@ -497,9 +498,10 @@ function remember(
   perCalendar.set(calendar, answer);
 }
 
-// B490: 長い系列が「正規化しても何も変わらない」と確かめられたかの覚え（始まりが安全な整数で真に昇順・id が一意・
-// 自分の終わりが始まりより後で次の始まりを越えない）。`startOrders` より強い条件で、同じ始まりが並ぶ系列は入らない。
-// 後の年ごとに 1 本ずつ書く所（重なりの解決）で、書くたびに全部の錨を並べ直さずに済ませる。持つのは真偽だけ。
+// B490: 長い系列が「正規化しても何も変わらない」と確認できたかどうかの記録（始まりが安全な整数で真に昇順・id が
+// 一意・自分の終わりが始まりより後で次の始まりを越えない）。`startOrders` より強い条件で、同じ始まりが並ぶ系列は
+// 含まれない。後の年ごとに 1 本ずつ書き込む処理（重なりの解決）で、書き込むたびにすべての錨を並べ直すのを
+// 避けるために使う。保持するのは真偽値だけ。
 const normalProofs = new WeakMap<readonly AnchorEntry[], WeakMap<Calendar, boolean>>();
 
 /** {@link normalizeSeries} を通しても何も変わらないか。短い系列の判定はその場限り。 */

@@ -209,8 +209,8 @@ export function dispatchMenuItem(
     }
     case MENU_ITEM_KIND.CreateAnchorHere: {
       // FR-57 / 設計書 §D.3「この年に歴史の錨を作成」— プロパティ編集と同じ対象解決（対象地物 1 件）。
-      // 意図が運ぶのは相手の id だけで、「いま見ている年」も「錨があるか」も shell 側が
-      // 生きた値から決める（純粋な dispatch は時刻を知らない）。
+      // インテントが渡すのは対象の ID だけで、「いま表示している年」と「錨があるか」は shell 側が現在の
+      // 値から決める（純粋な dispatch は時刻を扱わない）。
       if (ft === null) return blocked(DISPATCH_BLOCKED_KIND.NoFeatureTarget);
       return { kind: FLOW_KIND.CreateAnchorHere, featureId: ft.featureId };
     }

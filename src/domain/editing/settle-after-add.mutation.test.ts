@@ -1,6 +1,6 @@
-// `settle-after-add.ts` の変異検査で落ちなかった分を固定する検査。
-// 足した面の居る年の境目、形が変わる年の直轄領の割り方、直轄領の下へ足した面の付け替え、
-// 解散の年の直轄領の中へ足した面の所属、`parentLeftLeafWithChildren` の見る年を確かめる。
+// `settle-after-add.ts` の変異検査で検出されなかった箇所を固定する検査。追加した面が存在する年の
+// 境目、形が変わる年の直轄領の割り方、直轄領の下へ追加した面の付け替え、解散年の直轄領の中へ
+// 追加した面の所属、`parentLeftLeafWithChildren` が参照する年を確認する。
 
 import { describe, expect, it } from 'vitest';
 

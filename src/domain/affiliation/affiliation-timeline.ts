@@ -62,18 +62,17 @@ export interface AffiliationTimelineInput {
   /** 引き継ぎが止まる年（`ParentCarryPlan.stopsAt`）。止まらなければ null。 */
   readonly stopsAt: TimePoint | null;
   /**
-   * 行き先が下位領域を得ている区間（各計画の `window` と
-   * `countedAsChildIntervals` の重なりの和）。行き先が集約地物で、下位領域が
-   * 居ない年は存在しないと読む形で、移した地物が下位領域になる年から
-   * 存在し始める分を数えるために要る。
+   * 行き先が下位領域を得ている区間（各計画の `window` と `countedAsChildIntervals` が重なる区間の
+   * 和）。行き先が集約地物で、下位領域がない年は存在しないものとして扱う場合、移した地物が
+   * 下位領域になる年から存在し始める期間を算出するために必要。
    */
   readonly gainingDuring: readonly TimeInterval[];
 }
 
 /**
- * `at` に `targetId` を `destinationParentId` の下へ移すときの、確定の年から先の
- * 所属の年表。隣り合って値の同じ区間はつなげる。存在しない年の区間も
- * （exists: false で）返すので、呼び手は存在する区間だけを見ればよい。
+ * `at` に `targetId` を `destinationParentId` の下へ移すときの、確定の年以降の所属の年表。隣接して
+ * 値が同じ区間はまとめる。存在しない年の区間も（exists: false で）返すため、呼び出し元は存在する
+ * 区間だけを参照すればよい。
  */
 export function affiliationTimeline(
   input: AffiliationTimelineInput,
@@ -84,8 +83,8 @@ export function affiliationTimeline(
   const presence = existenceIntervals(index, targetId);
   const counted = countedAsChildIntervals(index, targetId);
 
-  // 行き先が確定の後に存在する区間: 前から存在する区間と、下位領域を得て
-  // 存在し始める区間の和（parentAbsenceWithin と同じ数え方）。
+  // 行き先が確定後に存在する区間: 元から存在する区間と、下位領域を得て存在し始める区間の和
+  // （parentAbsenceWithin と同じ算出方法）。
   const destinationExistsAfter = mergeIntervals(
     [
       ...existenceIntervals(index, destinationParentId),
@@ -169,8 +168,8 @@ export function affiliationTimeline(
 }
 
 /**
- * 行き先が下位領域を得ている区間（{@link AffiliationTimelineInput.gainingDuring}）を
- * 計画の並びから数える。`windowOf` は各地物の新しい所属が効く区間。
+ * 行き先が下位領域を得ている区間（{@link AffiliationTimelineInput.gainingDuring}）を計画の配列から
+ * 算出する。`windowOf` は各地物の新しい所属が有効になる区間。
  */
 export function gainingDuringOf(
   index: ExistenceIndex,

@@ -1,5 +1,5 @@
-// 変異検査（条件の反転・境の等号外し）で既存の検査が落ちなかった所を固定する。
-// 対象は existence.ts と vacated-aggregates.ts。画面の文言には触れない。
+// 変異検査（条件の反転・境界の等号外し）で既存の検査が失敗しなかった所を固定する。対象は
+// existence.ts と vacated-aggregates.ts。画面の文言には触れない。
 
 import { describe, expect, it } from 'vitest';
 

@@ -62,9 +62,9 @@ export type SubtractAcrossSeamResult =
   | {
       readonly kind: 'rejected';
       /**
-       * `diff`: 集合演算が断った（残りの形を計算できない）。
-       * `add-up`: 面 = 差分 + 共通部分 が合わない（B108 の検算。残りの面積が合わない）。
-       * `long-edge`: 点を打ち直しても経度 180 度以上の辺が残った。
+       * `diff`: 集合演算が失敗した（残りの形を計算できない）。`add-up`: 面 = 差分 + 共通部分 が
+       * 合わない（B108 の検算。残りの面積が合わない）。`long-edge`: 点を打ち直しても経度 180
+       * 度以上の辺が残った。
        */
       readonly stage: 'diff' | 'add-up' | 'long-edge';
     };
@@ -98,9 +98,9 @@ function perimeter(mp: GeoMultiPolygon): number {
 const AREA_FLOAT_MARGIN = 1e-9;
 
 /**
- * 2 つの面積が、座標の丸めの違いだけと言えるか。頂点を 1 格子ずらしても面積の変わりは「周の長さ ×
- * 格子の幅」を超えないので、これを上限にする。面積に比例する許容値にすると、大きな面で小さな子の
- * ぶんが丸ごと消えても通る。
+ * 2 つの面積の差が、座標の丸めの違いだけと言えるか。頂点を 1 格子ずらしても面積の変化は「周の長さ
+ * ×格子の幅」を超えないので、これを上限にする。面積に比例する許容値にすると、大きな面で小さな子の
+ * 分が丸ごと消えても通ってしまう。
  */
 export function areasMatchWithinRounding(a: number, b: number, perimeterDeg: number): boolean {
   return Math.abs(a - b) <= perimeterDeg / QUANTIZE_SCALE + AREA_FLOAT_MARGIN;
@@ -127,13 +127,13 @@ export function subtractAcrossSeam(
   const restored = clipBoundaryPoints !== undefined && clipBoundaryPoints.length > 0
     ? differenceWithClipBoundary(alignedSubject, replicatedClip, clipBoundaryPoints)
     : undefined;
-  // 丸めで壊れた差の救済（B463 と、下の B457 の組み直し）は、形の確定を行う競合解決と、直轄領の作成（B641）が使う。
-  // B198 の共有候補の試し引き等は厳密なまま。
+  // 丸めで壊れた差分の救済（B463 と、下の B457 の組み直し）は、形の確定を行う競合解決と、直轄領の作成（B641）が
+  // 使う。B198 の共有候補の試し引き等は厳密なまま。
   const trimming = options?.allowCollapsedTrimTriangle === true;
   const addsUp = (rest: GeoMultiPolygon): boolean =>
     differenceAddsUp(alignedSubject, alignedClip, rest, trimming ? settledIntersection : intersection);
-  // 優先面の元頂点を戻すには、通常の量子化・不変条件と差分の検算も通る必要がある。
-  // 戻すことでそれらを通れなくなった形では、以前どおりの差分に戻す。
+  // 優先面の元の頂点を戻すには、通常の量子化・不変条件と差分の検算も通る必要がある。
+  // 戻すことでそれらを通らなくなった形では、以前どおりの差分に戻す。
   const restoredOk =
     restored !== undefined && isOk(restored) && !isMultiPolygonEmpty(restored.result) && addsUp(restored.result);
   const strictDiff = restoredOk ? restored : normal();
@@ -144,8 +144,8 @@ export function subtractAcrossSeam(
   let diff = rescueAllowed ? differenceWithCollapsedTrimTriangle(alignedSubject, replicatedClip) : strictDiff;
   if (isOk(diff) && isMultiPolygonEmpty(diff.result)) return rescueAllowed ? { kind: 'rejected', stage: 'diff' } : { kind: 'empty' };
   if (trimming && !restoredOk && !(isOk(diff) && addsUp(diff.result))) {
-    // 重なりの検出は、丸めで壊れた共通部分も組み直して答える（B457）。削りも同じ組み直しで引く。引けなければ、
-    // 見つけた重なりをどちらの面を残しても解決できない。
+    // 重なりの検出は、丸めで壊れた共通部分も組み直して結果を返す（B457）。削りも同じ組み直しで減算する。
+    // 減算できなければ、見つけた重なりをどちらの面を残しても解決できない。
     diff = settledDifference(alignedSubject, replicatedClip);
     if (isOk(diff) && !addsUp(diff.result)) return { kind: 'rejected', stage: 'add-up' };
     if (isOk(diff) && isMultiPolygonEmpty(diff.result)) return { kind: 'empty' };
@@ -169,9 +169,10 @@ export type MergeAcrossSeamResult =
   | { readonly kind: 'rejected' };
 
 /**
- * `base` に `addition` の、`within` の中にある所を足して、保存できる形にする（州が居なくなった年の土地を国へ返す。
- * `return-land.ts`）。`within` が undefined なら `addition` を全部足す。`keepPoints` は集合演算が消しても辺へ戻す点。
- * 結果は `base` の連続の枠にある。足し算が合わない（面積が `base` ＋ 足した分 − 重なり にならない）なら断る。
+ * `base` に、`addition` のうち `within` の中にある部分を足して、保存できる形にする（州がなくなった年の土地を国へ
+ * 返す。`return-land.ts`）。`within` が undefined なら `addition` を全部足す。`keepPoints` は集合演算で消えても辺に
+ * 戻す点。結果は `base` と同じ連続の枠に収まる。足し算が合わない（面積が `base` ＋ 足した分 − 重なり にならない）なら
+ * 失敗とする。
  */
 export function mergeAcrossSeam(
   base: GeoMultiPolygon,
@@ -200,8 +201,8 @@ export function mergeAcrossSeam(
 }
 
 /**
- * 経度 `ref` の枠に、片を 1 つずつ揃えてから全部足す。揃える前に足すと、経度 180 度をまたぐ片（へこみのある形など）が
- * 代表値の座標のまま合わさり、別の形になる。集合演算が断ったら undefined。
+ * 経度 `ref` を基準とした枠に、各片を 1 つずつ揃えてから全部足す。揃える前に足すと、経度 180 度をまたぐ片
+ * （へこみのある形など）が代表値の座標のまま合わさり、別の形になる。集合演算が失敗したら undefined を返す。
  */
 export function uniteAcrossSeam(pieces: readonly GeoMultiPolygon[], ref: number): GeoMultiPolygon | undefined {
   let out: GeoMultiPolygon = EMPTY_MULTI_POLYGON;
@@ -214,8 +215,8 @@ export function uniteAcrossSeam(pieces: readonly GeoMultiPolygon[], ref: number)
 }
 
 /**
- * 座標の丸めだけでできる片の幅の上限（度）。丸めた点は元の線から 1 目盛りの中にあり、丸めは 2 回まで重なる（州と国の
- * 境の交点と、それを使った足し算）。
+ * 座標の丸めだけでできる片の幅の上限（度）。丸めた点は元の線から 1 目盛り以内にあり、丸めは 2 回まで重なる（州と国の
+ * 境の交点と、それを使った加算）。
  */
 const ROUNDING_SLIVER_WIDTH = 2 / QUANTIZE_SCALE;
 
@@ -244,10 +245,11 @@ function distanceToBoundary(point: WorldCoordinate, mp: GeoMultiPolygon): number
 
 /**
  * 差分が退化して計算できないときの代わりの判定。斜めの切り口の角を目盛りへ丸めると、元の外へ出る
- * 細片の頂点が目盛りの上で重なって輪が潰れ、差分そのものが断られる。面積（共通部分と比べて
- * はみ出しが丸めの幅の中か）と、両方向の頂点の距離で見る: `subject` の頂点は `clip` の土地から
- * 細片の幅より離れておらず、`subject` の中に入った `clip` の頂点は `subject` の境から細片の幅より
- * 離れていない。面積だけでは長い細片につながった小さな土地を見落とすので、頂点の距離を併せる。
+ * 細片の頂点が目盛りの上で重なって輪が潰れ、差分計算そのものが拒否される。面積（共通部分と
+ * 比べてはみ出しが丸めの幅の中か）と、両方向の頂点の距離で判定する。具体的には、`subject` の頂点は
+ * `clip` の土地から細片の幅より離れておらず、`subject` の中に入った `clip` の頂点は `subject` の
+ * 境から細片の幅より離れていないかを見る。面積だけでは長い細片につながった小さな土地を
+ * 見落とすので、頂点の距離を併用する。
  */
 function onlyRoundingSliverOutsideByVertices(
   subject: GeoMultiPolygon,
@@ -313,7 +315,8 @@ export function landWithinRoundingOf(subject: GeoMultiPolygon, clip: GeoMultiPol
 
 /**
  * 2 つの形が、座標の丸めの違いを除いて同じ土地か。どちらから引いても、残るのが丸めで説明できる細い片だけのとき真。
- * 面積の合計だけで見ると、終わった州の跡のような小さな土地を丸めの違いと読む。集合演算が断ったら false。
+ * 面積の合計だけで判定すると、終わった州の跡のような小さな土地を丸めの違いと見なしてしまう。集合演算が失敗したら
+ * false。
  */
 export function sameLandAcrossSeam(a: GeoMultiPolygon, b: GeoMultiPolygon): boolean {
   const ref = referenceLonForMultiPolygon(a);
@@ -328,8 +331,9 @@ export function sameLandAcrossSeam(a: GeoMultiPolygon, b: GeoMultiPolygon): bool
 
 /**
  * 2 つの形の共通部分を、`clip` の周ごとに返す。整列は基準 ±180 の窓の片側にしか置かないので、1 周ずれた
- * 所の重なりは写しと比べないと見えない。周ごとに分けて返すのは、写しどうしが隣り合う形でも足し算で
- * 測れるようにするため。入力は同じ基準へ揃えておく。集合演算（`intersect`）が断ったら `undefined`。
+ * 所の重なりは写しと比べないと検出できない。周ごとに分けて返すのは、写しどうしが隣り合う形でも足し算で
+ * 測れるようにするため。入力は同じ基準へ揃えておく。集合演算（`intersect`）が失敗したら `undefined` を
+ * 返す。
  */
 export function commonPartsAcrossSeam(
   subject: GeoMultiPolygon,
@@ -359,8 +363,9 @@ export function commonPartsInFrameOf(subject: GeoMultiPolygon, clip: GeoMultiPol
 }
 
 /**
- * 面 = 差分 + 共通部分 を確かめる。共通部分は ±360 の写しごとに測る。差分の複製の処理を通さないのは、
- * その処理の誤りをここで捕まえるため。面は正規化してから測る（古いデータの重なった片で誤って断らない）。
+ * 面 = 差分 + 共通部分 を確認する。共通部分は ±360 の写しごとに測る。差分の複製の処理を通さないのは、
+ * その処理の誤りをここで検出するため。面は正規化してから測る（古いデータの重なった片で誤って
+ * 失敗させないため）。
  */
 function differenceAddsUp(
   subject: GeoMultiPolygon,

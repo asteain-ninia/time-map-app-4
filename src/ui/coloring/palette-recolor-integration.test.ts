@@ -298,8 +298,8 @@ describe('F2 — pre-ui project: palette undo restores the OLD palette to store 
     expect(fillOf(store.getState().domain, 'A')).toBe('#112244');
     expect(store.getState().projectSettings.defaultPaletteTheme).toBe('ocean');
 
-    // Undo: F2 — 取り消しは元の根（ui の節無し）へ戻り、店の写し返しはそれを既定の設定として読む
-    // （projectSettingsOfRoot。GPT の審査で、戻り先に節を足す形をやめた）。
+    // Undo: F2 — 取り消しは元のルート（ui の節なし）へ戻り、ストアへの反映時はそれを既定の
+    // 設定として読む（projectSettingsOfRoot。GPT のレビューにより、戻り先に節を足す形をやめた）。
     undo();
     expect(store.getState().projectSettings.defaultPaletteTheme).toBe('default');
     expect(store.getState().projectSettings.customPalette).toEqual([]);

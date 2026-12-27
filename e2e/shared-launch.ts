@@ -61,8 +61,8 @@ export type StateSnapshot = Readonly<Record<string, string>>;
 const PROBE_KEY = '__E2E_MAIN_PROBE__';
 
 /**
- * userData の中で比べないもの。多くは **Chromium が自分で書くもの**で、起動中ずっと動く。
- * Web の保存領域（localStorage など）は、ファイルでなく画面の側から読んで比べる。
+ * userData の中で比較しない対象。多くは **Chromium が自動で書き込むもの**で、起動中ずっと変化する。
+ * Web の保存領域（localStorage など）は、ファイルではなく画面側から読み取って比較する。
  */
 const CHROMIUM_OWNED = new Set([
   'blob_storage',
@@ -96,8 +96,9 @@ const CHROMIUM_OWNED = new Set([
   'Trust Tokens-journal',
   'VideoDecodeStats',
   'WebStorage',
-  // 診断ログ。起動のたびと再読み込みのたびに 1 行増え、起動し直しても消えない（ワーカーごとに
-  // 同じ userData を使い続ける）。アプリは書くだけで読まないので、残っても次の検査に効かない。
+  // 診断ログ。起動のたびと再読み込みのたびに 1 行増え、起動し直しても消えない（ワーカーごとに同じ
+  // userData を使い続ける）。アプリは書き込むだけで読み込まないので、残っても次の検査には
+  // 影響しない。
   'logs',
 ]);
 
@@ -397,8 +398,9 @@ interface Slot {
   uses: number;
   closed: boolean;
   /**
-   * 使っている検査の最中にプロセスが終わった（検査が自分で止めた）。検査が終わったあとに
-   * 終わった分（ワーカーの終わりに Playwright が止めた）は false のままで、閉じ忘れと数える。
+   * 実行中の検査の最中にプロセスが終了したかどうか（検査自身で終了させた場合）。検査の終了後に
+   * プロセスが終了した分（ワーカーの終わりに Playwright が終了させた分）は false のままとなり、閉じ
+   * 忘れとして数える。
    */
   exitedDuringOwner: boolean;
 }
@@ -551,7 +553,10 @@ function waitForExit(proc: ChildProcess, ms: number): Promise<boolean> {
   });
 }
 
-/** 子のプロセスごと止める。Windows では本体だけ止めると木をたどれなくなるので、先に木ごと止める。 */
+/**
+ * 子プロセスごと止める。Windows では本体だけ止めるとプロセスツリーをたどれなくなるので、先に
+ * プロセスツリーごと止める。
+ */
 function forceKill(proc: ChildProcess): void {
   if (process.platform === 'win32' && proc.pid !== undefined) {
     spawnSync('taskkill', ['/pid', String(proc.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
@@ -607,8 +612,9 @@ async function stopSlot(slot: Slot, requestedBy: TestInfo | null): Promise<strin
 }
 
 /**
- * 前の検査が閉じずに終わった本体を止める。止めたら true（次は起動し直す）。
- * 同じ検査がまだ使っているものには触らない。検査が自分で止めた本体は閉じ忘れと数えない。
+ * 直前のテストが閉じずに終了したアプリ本体を停止する。停止したら true を返す（次は再起動する）。
+ * 同じテストがまだ使用しているものには触らない。テストが自分で停止した本体は閉じ忘れとして
+ * 数えない。
  */
 async function stopForgotten(key: string, info: TestInfo | null): Promise<boolean> {
   let found = false;

@@ -150,9 +150,9 @@ export function useContextMenuActions({
   );
 
   /**
-   * 右クリックした地物を選んで、道具を替える（分割 / 所属変更 / 結合。地図と一覧の共通の 1 本）。聞く価値の
-   * ある描きかけがあれば、［破棄する］と答えられるまで選択も道具も動かさない（B386）。既にその道具を構えているときは、
-   * 掴んでいる前の対象を離すために、`reArmActiveTool` と同じくいったん外して構え直す。
+   * 右クリックした地物を選んで、道具を替える（分割 / 所属変更 / 結合。地図と一覧の共通の処理）。確認が必要な
+   * 描きかけがあれば、［破棄する］が選ばれるまで選択も道具も動かさない（B386）。既にその道具を構えているときは、
+   * 保持している前の対象を解除するため、`reArmActiveTool` と同じくいったん外してから構え直す。
    */
   const armEditToolOn = useCallback(
     (tool: ToolId, featureId: FeatureId, discardApproved = false): void => {

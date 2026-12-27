@@ -119,8 +119,8 @@ async function drawBox(page: Page, box: Box): Promise<void> {
 }
 
 /**
- * 重なりの板が出ていないこと。次の道具を押す前に見る。板が出たまま押すと、板に塞がれて時間切れに
- * なり、理由の分からない失敗になる。
+ * 競合解決の画面が表示されていないこと。次のツールを押す前に確認する。画面が出たまま押すと、
+ * 塞がれて時間切れになり、原因の分からない失敗になる。
  */
 async function expectNoConflictBoard(page: Page, why: string): Promise<void> {
   await page.waitForTimeout(500);
@@ -166,8 +166,8 @@ test.describe('B105・B108 — 実データのコピーで', () => {
       });
       expect(beforeProbes.probeOwners).toEqual(Array<string>(5).fill(WIDE_ID));
 
-      // 面の中に描いた確定で、親は集約地物 ＋ 分け残しになる（B39。以前はここで同じ親へ所属変更して
-      // 分け残しを作っていた。所属変更と同じ分け残しの作り方を、追加の確定が通る）。
+      // 面の中に描いて確定すると、親は集約地物 ＋ 分け残しになる（B39。以前はここで同じ親へ
+      // 所属変更して分け残しを作っていた。所属変更と同じ分け残しの作り方を、追加の確定でも通る）。
       await drawBox(page, CHILD);
       await page.getByTestId('add-save').click();
       await expect(page.getByTestId('add-property-form')).toHaveCount(0);
@@ -217,10 +217,10 @@ test.describe('B105・B108 — 実データのコピーで', () => {
       await page.getByTestId('add-save').click();
       await expect(page.getByTestId('add-property-form')).toHaveCount(0);
 
-      // 面の中に描いた確定で、親は集約地物 ＋ 分け残しになる（B39）。継ぎ目の両側とも分け残しから
-      // 引かれていなければ、子と分け残しが重なる（下の `maxPairOverlapKm2 === 0`）。
-      // その 0 が測り方の見落とし（継ぎ目の反対側の半分を見ない）でないことは、分け残しが親から減った
-      // 面積で確かめる（下の 0.99）。
+      // 面の中に描いて確定すると、親は集約地物 ＋ 分け残しになる（B39）。継ぎ目の両側とも分け残しから
+      // 差し引かれていなければ、子と分け残しが重なる（下の `maxPairOverlapKm2 === 0`）。その 0 が
+      // 測定の見落とし（継ぎ目の反対側の半分を見ない）でないことは、分け残しが親から減った面積で
+      // 確かめる（下の 0.99）。
       await expectNoConflictBoard(
         page,
         '重なりの板が出た。継ぎ目の反対側の半分が分け残しから引かれていない（B108）',
@@ -239,9 +239,9 @@ test.describe('B105・B108 — 実データのコピーで', () => {
         }
         expect(after.maxPairOverlapKm2).toBe(0);
         expect(after.probeOwners).toEqual([child.id, child.id, domain.id]);
-        // 観測の確かめ（B39 の直しの前は、描いた子と親の重なりが子の面積の 0.99 になることを見ていた）:
-        // 親の東の端は 179.99 なので、179.99〜180 の細い隙間のぶん（子の 1 %）だけ子は親の外にある。
-        // だから分け残しが親から減った面積は子の 0.99。継ぎ目の片側しか引いていなければ 0.5 前後になる。
+        // 観測の確認（B39 の修正前は、描いた子と親の重なりが子の面積の 0.99 になることを見ていた）: 親の
+        // 東の端は 179.99 なので、179.99〜180 の細い隙間の分（子の 1 %）だけ子は親の外にある。そのため、
+        // 分け残しが親から減った面積は子の 0.99。継ぎ目の片側しか差し引いていなければ 0.5 前後になる。
         expect((before.areaKm2 - (domain.areaKm2 ?? 0)) / (child.areaKm2 ?? 1)).toBeCloseTo(0.99, 2);
       };
       await assertKept();

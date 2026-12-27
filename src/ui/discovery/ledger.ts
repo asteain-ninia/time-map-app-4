@@ -77,8 +77,8 @@ export interface LedgerRow {
   /** いま展開しているか（子を持たない行は常に false）。 */
   readonly expanded: boolean;
   /**
-   * 絞り込みには当たらず、選んでいる地物（と、そこへ辿る先祖）だから残している行か（B162）。
-   * 「絞り込みの結果」を相手にする操作（件数・表示中の全部に印を付ける）には数えない。
+   * 絞り込み条件に合致しないが、選択中の地物（およびそこへ辿る先祖）であるため残している行か
+   * （B162）。「絞り込みの結果」を対象にする操作（件数・表示中の全部に印を付ける）には含めない。
    */
   readonly keptForSelection: boolean;
   /** 行自身が絞り込み条件に一致するか。先祖として残る行と区別する（B1035）。 */
@@ -139,8 +139,9 @@ export function ledgerWindow(
 }
 
 /**
- * 描く行の添字を、上から順に返す。窓の中の行と、窓の外でも描き続ける 1 行 `pinned`（編集中の行。無ければ負）。
- * 順をそろえるのは、並びが変わると DOM の付け替えが起き、入力欄の焦点が外れるためである（B687）。
+ * 描画する行の添字を、上から順に返す。表示範囲内の行と、範囲外でも描画し続ける 1 行 `pinned`（編集中の行。
+ * 無ければ負）。順をそろえるのは、並びが変わると DOM の付け替えが起き、入力欄のフォーカスが外れるためである
+ * （B687）。
  */
 export function renderedRowIndexes(win: LedgerWindow, pinned: number): readonly number[] {
   const inside = Array.from({ length: win.endIndex - win.startIndex }, (_, i) => win.startIndex + i);
@@ -229,8 +230,8 @@ function formatCompactLat(lat: number): string {
 
 function formatCompactLon(lon: number): string {
   if (!Number.isFinite(lon)) return LEDGER_STRINGS.unknownCoordinate;
-  // 経度は周回を持つ連続量なので、代表値（-180 以上 180 未満）へ畳んでから出す。
-  // 畳み方はドメインの単一真実源に合わせた式で、ここで新しい規則を作らない。
+  // 経度は周回を持つ連続量なので、代表値（-180 以上 180 未満）に正規化してから返す。正規化は
+  // ドメインの単一の定義（Single Source of Truth）に合わせた式で、ここで新しい規則を作らない。
   const norm = ((((lon + 180) % 360) + 360) % 360) - 180;
   const word = norm < 0 ? LEDGER_STRINGS.west : LEDGER_STRINGS.east;
   return `${word}${Math.abs(norm).toFixed(1)}°`;
@@ -240,9 +241,9 @@ export interface LedgerBuildInput {
   /** 一覧に出しうる地物の全件（母集団は呼び出し側が絞ってから渡す）。 */
   readonly features: readonly LedgerFeature[];
   /**
-   * 親子関係。**ドメインの `buildForest` が作ったものをそのまま受け取る**（G-7）。
-   * ここで親子を数え直さない（教訓 5.29 単一の真実源）。呼び出し側は `featuresAt` の
-   * 結果に `buildForest` を掛けたものを、(ドメイン, 年) で使い回して渡す。
+   * 親子関係。**ドメインの `buildForest` が作ったものをそのまま受け取る**（G-7）。ここで親子関係を
+   * 再計算しない（教訓 5.29 単一の定義）。呼び出し側は `featuresAt` の結果に `buildForest` を
+   * 適用したものを、(ドメイン, 年) ごとに使い回して渡す。
    */
   readonly forest: Forest;
   /** 展開している地物（木のとき）。 */
@@ -256,15 +257,16 @@ export interface LedgerBuildInput {
    */
   readonly collapsed?: ReadonlySet<FeatureId>;
   /**
-   * 選んだ地物を見せるために開いた親（`LedgerState.revealed`）。開いて見えるが、**利用者が自分で
-   * 開いた親ではない**ので、絞り込み中は当たらない子を出さない（バグ狩り 2026-11-08 の 2 回目 1-6）。
+   * 選択した地物を表示するために展開した親（`LedgerState.revealed`）。展開して表示されているが、**
+   * 利用者が自分で展開した親ではない**ので、絞り込み中は条件に合致しない子を表示しない（バグ狩り
+   * 2026-11-08 の 2 回目 1-6）。
    */
   readonly revealed?: ReadonlySet<FeatureId>;
   /** 絞り込み語（名前・種別ラベルの部分一致）。空なら絞らない。 */
   readonly query: string;
   /**
-   * いま選んでいる地物（無ければ null）。絞り込み語に当たらなくても行を残す（B162。
-   * 所有者の答え 2026-12-11 の問 14）。消すと、右の欄が映している地物が一覧のどこに居るのか分からなくなる。
+   * 現在選択中の地物（無ければ null）。絞り込み語に合致しなくても行を残す（B162。所有者の答え 2026-12-11 の
+   * 問 14）。消すと、右の欄が表示している地物が一覧のどこにあるのか分からなくなる。
    */
   readonly selected?: FeatureId | null;
   /** true = 木、false = 平（絞り込み結果を平らに見る）。 */
@@ -370,8 +372,9 @@ export function buildLedgerRows(input: LedgerBuildInput): LedgerBuildResult {
   // （教訓 5.28。`buildForest` の `walkToRoot` と同じ規律）。
   const visited = new Set<FeatureId>();
   /**
-   * `allowed` は「この行は親が出すと決めたか」。根は自分で絞り込みを通る必要があるが、
-   * 子は親が既に判断している（自分で開いた親は、当たらない子も出す）。
+   * `allowed` は「親の側でこの行を表示すると決めたか」を表す。最上位の行は自身で絞り込み条件を
+   * 満たす必要があるが、子行は親の側で既に判断済み（手動で展開した親の子は、条件に合わない行も
+   * 表示する）。
    */
   const walkDown = (id: FeatureId, indent: number, allowed: boolean): void => {
     if (visited.has(id)) return;
@@ -400,9 +403,9 @@ export function buildLedgerRows(input: LedgerBuildInput): LedgerBuildResult {
 }
 
 /**
- * ［一覧］の並び: 階層の木を深さ優先でたどった順（B299。所有者の答え 2026-12-11 の問 14）。記録の中の並びは
- * 開き方で変わる（下位領域の記録が上位領域の前にも後ろにも来る）ので、そのまま使わない。上位領域をたどると
- * 輪になる地物は根から届かないので、最後に記録の順で足す（行を落とさない）。
+ * ［一覧］の並び: 階層ツリーを深さ優先でたどった順（B299。所有者の答え 2026-12-11 の問 14）。記録の中の
+ * 並びは開き方で変わる（下位領域の記録が上位領域の前にも後ろにも来る）ので、そのまま使わない。
+ * 上位領域をたどって循環する地物は最上位から到達できないので、最後に行を落とさないよう記録の順で追加する。
  */
 function treeOrder(forest: Forest): readonly FeatureId[] {
   const order = new Set<FeatureId>();

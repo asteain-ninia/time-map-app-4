@@ -1,5 +1,5 @@
-// B468: 面・頂点の移動（ドラッグ）が重なりで止まった場面でも、
-// 断られた選び方を覚える案内が出るよう、照合の口を必ず渡す。
+// B468: 面・頂点の移動（ドラッグ）が重なりで止まった場面でも、断られた選択を覚える案内が出るよう、
+// 照合用の処理を必ず渡す。
 
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';

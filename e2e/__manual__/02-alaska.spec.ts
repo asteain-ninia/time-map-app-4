@@ -77,8 +77,9 @@ const ZOOM_WHEEL = { deltaPx: -120, turns: 12, gapMs: 220 } as const;
 const IN_ALASKA = { lon: -150, lat: 64 } as const;
 
 /**
- * 地図の経緯度 → 窓の座標。中心経度を 180 度にすると地図の経度は 0〜360 度で並ぶので、いまの中心に
- * 近い側の経度（±360 度）に直してから `ctx.mapPoint` に渡す（地図の部品の属性を読むだけ）。
+ * 地図の経緯度から画面の座標への変換。中心経度を 180 度にすると地図の経度は 0〜360 度で並ぶので、
+ * 現在の中心に近い側の経度（±360 度）に直してから `ctx.mapPoint` に渡す（地図コンポーネントの
+ * 属性を読むだけ）。
  */
 async function mapPointNear(ctx: ScenarioContext, at: { lon: number; lat: number }): Promise<Point> {
   const centerLon = Number((await ctx.page.getByTestId('map-input-layer').getAttribute('data-pan-x')) ?? '0');

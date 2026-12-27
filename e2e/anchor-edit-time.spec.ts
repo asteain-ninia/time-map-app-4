@@ -228,10 +228,9 @@ test.describe('増分 2 — 編集時刻は「いま見ている年」に効く'
       // 素性欄の入口が出ている（現在時刻に錨が無いときだけ）。
       await expect(page.getByTestId('create-anchor-here')).toHaveText('1500年に錨を作成');
 
-      // Ctrl+K は専用のコマンドなので、値が同じでも錨が 1 本増える。
-      // 名前欄にフォーカスが残っていると打鍵が入力欄へ食われるので、**押しても何も
-      // 起きない場所**（状態行）へフォーカスを移す（開発ガイド §5.54）。
-      // 送る前と後で選択が同じであることも見る（同）。
+      // Ctrl+K は専用のコマンドなので、値が同じでも錨が 1 本増える。名前欄にフォーカスが
+      // 残っているとキー入力が入力欄に取られてしまうので、**押しても何も起きない場所**（状態行）へ
+      // フォーカスを移す（開発ガイド §5.54）。送信前後で選択が同じであることも確認する（同）。
       const activeBefore = await page.getByTestId('app-active-feature').textContent();
       await blurForShortcut(page);
       await expect(page.getByTestId('app-active-feature')).toHaveText(activeBefore ?? '');
@@ -352,8 +351,8 @@ test.describe('増分 2 — 編集時刻は「いま見ている年」に効く'
       await expect(label).toContainText('1000年に錨を作成して保存');
       await expect(label).toContainText('2000年');
       await expect(label).toContainText('3000年');
-      // この先ずっと同じ姿になるので、「いつまで続くか」の行は出ない（出すのは
-      // 具体的な年で言えるときだけ）。
+      // この先ずっと同じ状態になるので、「いつまで続くか」の行は出ない（出すのは具体的な年で
+      // 示せるときだけ）。
       await expect(page.getByTestId('save-effect-range')).toHaveCount(0);
 
       await label.click();

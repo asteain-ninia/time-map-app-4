@@ -184,8 +184,8 @@ test.describe('BUGHUNT R2 — knife split / forest parent / search / time extrem
         const kLayer = page.getByTestId('knife-input-layer');
         const kbox = await kLayer.boundingBox();
         if (kbox) {
-          // 入力層の中心ではなく **置いた面の中心** を使う（面の中心は箱から解いた
-          // 位置にあり、地図セルの中心とは一致しない）。
+          // 入力層の中心ではなく **配置した面の中心** を使う（面の中心は枠から計算した位置にあり、
+          // 地図セルの中心とは一致しない）。
           const kx = bcx;
           const ky = bcy;
 

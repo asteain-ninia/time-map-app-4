@@ -1,6 +1,6 @@
-// 1 枚の面の国の中に州を描いた年ちょうどで、国を終わらせる（B674。所有者の答え 2026-12-26: 1 年後に終わらせたときと同じく、
-// 残りの土地は直轄領だった地物が最上位の地物として持つ）。国の集約地物の記録は 1 日も残らないので、読む側
-// （`domain/hierarchy/existence.ts` の決まり 3 の (c)）は、直轄領の記録が国の終わりの年ちょうどから始まることで見分ける。
+// 1 枚の面の国の中に州を描いた年ちょうどで、国を終了させる（B674。所有者の答え 2026-12-26: 1 年後に終了させたときと
+// 同じく、残りの土地は直轄領だった地物が最上位の地物として持つ）。国の集約地物の記録は 1 日も残らないため、読み取り側
+// （`domain/hierarchy/existence.ts` の決まり 3 の (c)）は、直轄領の記録が国の終了年ちょうどから始まることで判別する。
 
 import { describe, expect, it } from 'vitest';
 
@@ -61,7 +61,10 @@ const changeStart = (root: DomainRoot, id: string, from: number, to: number): Do
 function deleteFeature(root: DomainRoot, id: string): DomainRoot {
   return { ...root, histories: deleteFeatureFromHistories(root.histories, F(id), calendar)!.histories };
 }
-/** その年に、州の外の土地（経度 30.3・緯度 70.7）を持つ地物。直轄領として居るなら「Nの直轄領」、最上位なら「残った直轄領」。 */
+/**
+ * その年に、州の外の土地（経度 30.3・緯度 70.7）を持つ地物。直轄領として存在するなら「Nの直轄領」、最上位なら「残った
+ * 直轄領」。
+ */
 function holder(root: DomainRoot, year: number): string {
   const store = verticesAt(root, Y(year));
   const [x, y] = [30.3, 70.7];

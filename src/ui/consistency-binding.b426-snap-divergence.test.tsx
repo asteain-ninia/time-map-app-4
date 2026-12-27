@@ -123,8 +123,9 @@ describe('B426: 年の逆の順の吸着で生まれる共有頂点の食い違�
     expect(message).toContain('2500年');
     expect(message).toContain('「P」');
     expect(message).toContain('共有頂点の位置が一致しなくなる');
-    // 道具は `message` をそのまま出す（追加・分割・穴あけ・結合・所属変更の最初の確定も
-    // 同じ束ねの出口を通る）ので、束ねが返す `message` 自体に、どの地物のどの年かを入れる。
+    // 編集ツールは `message` をそのまま表示する（追加・分割・穴あけ・結合・所属変更の最初の確定も
+    // 同じバインディングの出口を通る）ので、バインディングが返す `message` 自体に、どの地物のどの
+    // 年かを含める。
     expect(result.message).toBe(message);
     // 断られたので、元の記録のまま（食い違いは生まれていない）。
     expect(divergences(root)).toEqual([]);
@@ -134,8 +135,8 @@ describe('B426: 年の逆の順の吸着で生まれる共有頂点の食い違�
     let root = world();
     root = moveAt(root, 'P', 2500, [createVertex(asVertexId('p'), { lon: 12, lat: 12 })]);
     root = committed(snap(root, 'P', 2000, 'p', 'r')).state;
-    // 1000 年に、p を引く新しい線 S を足す。追加の後追い（B154）が 2500 年の動きに
-    // 付いて行くので、食い違いは生まれず、そのまま確定する。
+    // 1000 年に、p を参照する新しい線 S を足す。追加の後追い（B154）が 2500 年の動きに
+    // 追従するので、食い違いは生まれず、そのまま確定する。
     const S = line('S', [['p', 10, 10], ['s1', 10, 30]]);
     let n = 0;
     const addBinding = createLiveAddBinding({
@@ -194,8 +195,8 @@ describe('B426: 年の逆の順の吸着で生まれる共有頂点の食い違�
 
   it('もとから食い違っている頂点が元の座標に戻る記録があるとき、それより前の年に動かしても戻った年の食い違いで断らない', () => {
     // 2500 年に P と R で p の座標が食い違い、2600 年に P が元の座標に戻る記録（先読み審査 範囲2・
-    // 軽い指摘1）。2000 年に p を動かすと、直す前は引き継ぎが 2500 年で止まったまま再開せず、
-    // 2600 年の P だけ旧座標に残って新しい食い違いになり、その年を理由に断っていた。
+    // 軽い指摘1）。2000 年に p を動かすと、直す前は引き継ぎが 2500 年で止まったまま再開せず、2600
+    // 年の P だけ旧座標に残って新しい食い違いになり、その年を理由に拒否していた。
     const history = (
       piece: ReturnType<typeof line>,
       entries: ReadonlyArray<{ readonly year: number; readonly vertices: readonly Vertex[] }>,

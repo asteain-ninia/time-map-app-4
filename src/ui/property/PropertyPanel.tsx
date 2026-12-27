@@ -400,8 +400,9 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     [featureLookup, targetFeatureId, currentTime, domain],
   );
 
-  // その地物の歴史の錨（自分の系列。記録の置き場は下位領域も自分の系列だけ＝技術方針 §6.15）。
-  // `domain` が dep なのは上と同じ理由（存続期間の編集は根を差し替えるが選択も時刻も動かさない、教訓 5.5）。
+  // その地物の歴史の錨（自分の系列。記録の置き場は下位領域も自分の系列だけ＝技術方針 §6.15）。`domain` が
+  // 依存配列に含まれるのは上と同じ理由（存続期間の編集は根を差し替えるが、選択も時刻も変更しない。教訓
+  // 5.5）。
   const ownSeries = useMemo<AnchorSeries | null>(
     () => (targetFeatureId !== null ? anchorLookup.anchorSeriesOf(targetFeatureId) : null),
     [anchorLookup, targetFeatureId, domain],
@@ -502,10 +503,10 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   }, [feature, featureLookup, currentTime, domain]);
 
   /**
-   * 錨表の差分の文が「親が変わった」を出すときの落とし先（バグ狩り #5）。錨の
-   * スナップショットから引けなかったときだけ、**親欄と同じ源**（根の live-lookup）で
-   * 引き直す ―― 所属を変えた直後の新しい親は、移した地物の錨には居ないので
-   * 「別の地物」と出ていた。
+   * 錨表の差分の文が「親が変わった」を出すときの代替の参照先（バグ狩り #5）。錨の
+   * スナップショットから取得できなかったときだけ、**親欄と同じ参照元**（根の live-lookup）で取得し
+   * 直す。所属を変えた直後の新しい親は、移した地物の錨には含まれていないので「別の地物」と
+   * 出ていた。
    */
   const resolveParentName = useCallback(
     (featureId: FeatureId): string | null => {
@@ -749,9 +750,9 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     () => ({ draft, seed, autoColorWentManual }),
     [draft, seed, autoColorWentManual],
   );
-  // 選択を外して出した確認では対象が空になるが、打ちかけは元の地物のものとして
-  // 残っている。対象の空をそのまま渡すと「打ちかけ無し」と読まれ、確認の間に
-  // 窓を閉じると（確認が覆っていても届く）、聞かずに入力が消える。
+  // 選択を外して出した確認では対象が空になるが、入力途中の内容は元の地物のものとして残っている。
+  // 空の対象をそのまま渡すと「入力途中の内容なし」と扱われ、確認中にウィンドウを閉じると（確認
+  // ダイアログが出ていても操作が届く）、確認せずに入力が消えてしまう。
   const draftOwnerId = pendingDiscard?.featureId ?? targetFeatureId;
   useLayoutEffect(() => {
     draftStatus?.set(dirty ? draftOwnerId : null, replacementDraft, dirtyIntervalAnchorId);
@@ -1057,9 +1058,9 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     askBeforeDeselectRef.current(featureId, approval)), [draftStatus]);
 
   /**
-   * ［元の場所に戻る］が効かない理由（無ければ null）。打っていた地物がいまの年にもう居ない
-   * （同じ地物・同じ時点のまま、素性欄が引けない）ときは、戻っても何も変わらず、板が残るだけ
-   * （バグ狩り 1-5）。押せなくして理由を言う。捨てる手は残す。
+   * ［元の場所に戻る］が無効になる理由（なければ null）。入力していた地物がいまの年にもう存在しない
+   * （同じ地物・同じ時点のまま、素性欄を取得できない）ときは、戻っても何も変わらず、ダイアログが
+   * 残るだけになる（バグ狩り 1-5）。ボタンを押せなくして理由を表示する。破棄する操作は残す。
    */
   // 戻り先の時点を引ける口があれば、別の時点でも判定する（B156）。無ければ同じ時点だけ。
   const returnTime = pendingDiscard?.time;
@@ -1074,8 +1075,8 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   const originOutsideTimeline = returnTime !== undefined &&
     clampToRange(returnTime, timelineMin, timelineMax, calendar) !== returnTime;
   const keepInPlace = pendingDiscard?.deselectApproval !== undefined;
-  // 打ちかけの間にプロジェクトを開き直したら、戻り先はもう無い（B32）。新しい
-  // プロジェクトに同じ id の地物が居ても、それは打っていた地物ではない。
+  // 入力途中にプロジェクトを開き直したら、戻り先はもう存在しない（B32）。新しいプロジェクトに同じ
+  // id の地物があっても、それは入力していた地物ではない。
   const projectLoadedSinceDraft =
     pendingDiscard !== null && pendingDiscard.projectLoadNonce !== projectLoadNonce;
   const keepUnavailableReason = projectLoadedSinceDraft
@@ -1225,8 +1226,9 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     pendingDiscard === null;
   intervalEditableRef.current = intervalEditable;
 
-  // 合図は 1 回だけ使う。確認が出ている間は欄が無いので、答えるまで待つ。欄を開く effect は子の側にあり、ここより先に走る。
-  // 残すと、欄を開けなかったときや、別の地物・歴史の錨から戻って欄が作り直されたときに、押していないのに開いてフォーカスが移る。
+  // 合図は 1 回だけ使う。確認が出ている間は欄がないので、回答があるまで待つ。欄を開く effect は子の側にあり、ここより
+  // 先に実行される。合図を残したままにすると、欄を開けなかったときや、別の地物・歴史の錨から戻って欄が作り
+  // 直されたときに、押していないのに開いてフォーカスが移る。
   const awaitingDiscardAnswer = pendingDiscard !== null;
   useEffect(() => {
     if (intervalEditorSignal !== null && !awaitingDiscardAnswer) setIntervalEditorSignal(null);
@@ -1360,9 +1362,10 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     `${feature !== null ? 'present' : absent ? 'absent' : 'none'} ${String(intervalEditable)}`,
   );
 
-  // 錨表は、存在する年の素性欄と、存在しない年の案内の両方に出す（B268）。空の錨・下位領域の
-  // 無い集約地物の錨を選ぶとその年へ移るので、不在の案内だけでは、その錨の開始年を動かす・
-  // 消す欄へ届かなかった。出す部品と配線は 1 つに寄せ、枝ごとに写しを作らない（教訓 §5.44）。
+  // 歴史の錨の一覧表は、存在する年の属性欄と、存在しない年の案内の両方に出す（B268）。空の錨や
+  // 下位領域の無い集約地物の錨を選ぶとその年へ移動するため、存在しない年の案内だけでは、その錨の
+  // 開始年を変更・削除する欄へアクセスできなかった。表示するコンポーネントと処理は 1 つにまとめ、
+  // 分岐ごとに複製しない（教訓 §5.44）。
   const anchorSection =
     displaySeries !== null && targetFeatureId !== null ? (
       <AnchorSection

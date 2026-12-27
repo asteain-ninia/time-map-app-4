@@ -30,8 +30,9 @@ export interface JoinedOutline<P> {
 }
 
 /**
- * 連続の経度で並べた普通の輪 `ring` の、東西の端が重なるなら、一周の輪郭に書き直した形。重ならなければ null。`vertices` は、
- * 描いた点（座標と、吸着先などの付属の情報）。同じ場所に 2 つあれば `prefers` が真のほうを使う。`added` は、足す点を作る。
+ * 連続した経度で並べた普通の輪 `ring` の、東西の端が重なるなら、一周の輪郭に書き直した形。重ならなければ null。
+ * `vertices` は、描いた点（座標と、吸着先などの付属の情報）。同じ場所に 2 つあれば `prefers` が真のほうを使う。
+ * `added` は、追加する点を作る関数。
  */
 export function joinedOutline<P extends { readonly coordinate: WorldCoordinate }>(
   ring: readonly WorldCoordinate[],

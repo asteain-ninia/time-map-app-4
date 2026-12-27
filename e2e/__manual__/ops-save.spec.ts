@@ -69,7 +69,8 @@ recordScenario('ops-save', {
     const board = page.getByTestId('overwrite-dialog');
     await expect(board).toBeVisible();
     await expect(page.getByTestId('overwrite-body')).toHaveText(OVERWRITE_STRINGS.body(OPENED_FILE));
-    // 板は保存先の完全なパスを出す。利用者のフォルダの名前（短い名前の ~ も）が映っていないこと（recorder.ts の manualWorkRoot）。
+    // ダイアログは保存先のフルパスを表示する。利用者のフォルダ名（短い名前の ~ を含む）が映っていないこと
+    // （recorder.ts の manualWorkRoot）。
     const shownPath = page.getByTestId('overwrite-path');
     await expect(shownPath).not.toContainText(basename(homedir()));
     await expect(shownPath).not.toContainText('~');

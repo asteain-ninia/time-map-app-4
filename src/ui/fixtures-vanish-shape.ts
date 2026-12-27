@@ -1,7 +1,7 @@
-// 形を無くして地物がその年から居なくなる操作（頂点の削除・最後の外周の削除）と、存続期間の編集を、画面と
-// 同じ束ね（`createVertexDeleteBinding`・`createLiveShapeEditBinding`・`createLiveIntervalBinding`）で続けて
-// 当てる試験の部品。確定は結果の取り消し単位（`command`）ごと積むので、取り消し・やり直しも画面と同じ道を通る。
-// 単体（`vanish-shape-*.test.ts`）だけが使う。
+// 形状を失って地物がその年から存在しなくなる操作（頂点の削除・最後の外周の削除）と存続期間の編集を、画面と同じ
+// バインディング（`createVertexDeleteBinding`・`createLiveShapeEditBinding`・`createLiveIntervalBinding`）で
+// 連続適用するためのテスト用ユーティリティ。確定結果はコマンド単位（`command`）で履歴に積むため、取り消し・やり
+// 直しも画面と同じ経路を通る。単体テスト（`vanish-shape-*.test.ts`）だけが使用する。
 
 import { createAnchor } from '../domain/anchor';
 import { createAnchorEntry } from '../domain/anchor-series';
@@ -154,8 +154,8 @@ export const existsIn = (root: DomainRoot, id: string): string[] =>
   );
 
 /**
- * その年に存在する上位領域 `aggId` の、存在する下位領域。上位領域がその年に存在しなければ null。
- * 記録の上の下位領域は {@link childIdsAt}。
+ * その年に存在する上位領域 `aggId` の、同じく存在する下位領域。上位領域がその年に存在しなければ
+ * null。記録上の下位領域は {@link childIdsAt}。
  */
 export function standingChildIdsAt(root: DomainRoot, aggId: string, year: number): string[] | null {
   const features = existingSliceAt(root.histories, Y(year), calendar).features;

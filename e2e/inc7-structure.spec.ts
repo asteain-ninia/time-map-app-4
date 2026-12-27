@@ -220,7 +220,8 @@ test.describe('増分 7 — 複数対象（V8 / 中身 2b）', () => {
 
       await page.getByTestId('reparent-confirm').click();
       await page.getByTestId('reparent-parent-create').check();
-      // 欄を押して文字を入力する。`fill` は焦点を直に置くので、押しても次の欄に入れない不具合を見逃す。
+      // 欄をクリックして文字を入力する。`fill` はフォーカスを直接置くので、クリックしても次の欄に
+      // 入れない不具合を見逃す。
       for (const [field, text] of [['name', 'エテ連邦'], ['kind', '連邦']] as const) {
         const input = page.getByTestId(`reparent-parent-create-${field}`);
         await input.click();
@@ -368,8 +369,8 @@ test.describe('増分 7 — 輪郭と穴あけを本体の検査に載せる', (
       await page.mouse.click(face.cx, face.cy + r);
       await page.getByTestId('ring-edit-confirm').click();
 
-      // 消す側へ切り替える。**消す側も 2 段**である ―― まず対象の面を「塗りの上」で
-      // 拾い（当たり判定は穴を透かすので、穴の外を押す）、そのあと消したい穴の内側を押す。
+      // 消す側へ切り替える。**消す側も 2 段**である。まず対象の面を「塗りの上」で選び（当たり判定は
+      // 穴を透過するので、穴の外をクリックする）、そのあと消したい穴の内側をクリックする。
       await page.getByTestId('ring-edit-submode').click();
       await page.mouse.click(face.cx + HALF * 0.7, face.cy); // 手順 1: 対象の面（穴の外）
       await page.mouse.click(face.cx, face.cy - r / 2); // 手順 2: 穴の内側

@@ -1,8 +1,8 @@
-// B56: 道具ボタンは設計書 §C.3 の既定 36px。1366×768 ではレールに縦の
-// 条が出ず、窓の高さ 689px 以下で条が出る分だけレールの幅を 88px から
-// 104px へ広げる（shell.css の @media (max-height: 689px)）。予算の
-// 計算は shell-layout.test.ts が CSS を読んで固定するので、ここでは
-// 実窓を境界の両側へ動かして幅の切り替わりと条の有無だけを見る。
+// B56: 道具ボタンは設計書 §C.3 の既定 36px。1366×768 ではレールに縦スクロールバーが出ず、窓の高さ
+// 689px 以下で縦スクロールバーが出る分だけレールの幅を 88px から 104px へ広げる（shell.css の
+// @media (max-height: 689px)）。寸法の予算の計算は shell-layout.test.ts が CSS を読んで
+// 固定するので、ここでは実際のウィンドウを境界の両側に動かして、幅の切り替わりとスクロールバーの
+// 有無だけを確認する。
 
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
 
@@ -21,9 +21,9 @@ async function setContentSize(
     },
     { width, height },
   );
-  // 窓管理側の丸めで innerHeight が 2px ずれることがあるので、正確な高さ
-  // でなく「指定高さの ±2px に収まった」ことだけを待つ。境界の正確さは
-  // shell-layout.test.ts が CSS の数値で固定する。
+  // ウィンドウ管理側の丸めで innerHeight が 2px ずれることがあるので、正確な高さではなく
+  // 「指定高さの ±2px に収まった」ことだけを待つ。境界の正確さは shell-layout.test.ts が CSS の
+  // 数値で固定する。
   await expect
     .poll(() => page.evaluate(() => window.innerHeight))
     .toBeLessThanOrEqual(height + 2);

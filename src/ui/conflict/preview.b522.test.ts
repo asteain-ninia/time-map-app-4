@@ -75,8 +75,8 @@ describe('B522: 周対応の差分と下見の範囲',()=>{
    expect(wrapLonDeg(preview.camera.centerLon-183.5)).toBeCloseTo(0,6);
    const labels=preview.primitives.filter(p=>p.kind==='label');
    expect(labels).toHaveLength(2);
-   // 札の位置は非重複部分の外周の頂点平均。凹型の平均は内側とは限らない（従来の規則）。
-   // Cは8頂点の平均189度。重なりを引かない旧版の全体平均192度とは違う。
+   // ラベルの位置は非重複部分の外周の頂点平均。凹型の平均は内側とは限らない（従来の規則）。C は 8
+   // 頂点の平均 189 度で、重なりを除かない旧版の全体平均 192 度とは違う。
    expect(wrapLonDeg(labels[0]!.at.lon-165)).toBeGreaterThan(0);
    expect(wrapLonDeg(labels[0]!.at.lon-165)).toBeLessThan(17);
    expect(wrapLonDeg(labels[1]!.at.lon-189)).toBeCloseTo(0,6);

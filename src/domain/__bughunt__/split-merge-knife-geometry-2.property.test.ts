@@ -1,5 +1,6 @@
-// split-merge-knife-geometry の検査 2/3。全体の説明と共有の生成器は split-merge-knife-geometry.arbitraries.ts。
-// ファイル単位でしか並列に分配されないので割ってある（開発ガイド §1.12）。
+// split-merge-knife-geometry のテスト 2/3。全体の説明と共有のジェネレーターは
+// split-merge-knife-geometry.arbitraries.ts。ファイル単位でしか並列実行されないため分割してある（開発ガイド §
+// 1.12）。
 
 import fc from 'fast-check';
 import { describe, it } from 'vitest';
@@ -934,8 +935,8 @@ describe('seed=31004 — split vertexRemap is sound (FR-95 旧→新頂点対応
           ids: idPorts(),
         });
         const postStore = createVertexStore([...store.byId.values(), ...proposal.vertices]);
-        // 新しく採番した頂点 = 束ねた頂点のうち、元の表に無かった id（座標の変わらない元の頂点は
-        // id と体をそのまま使うので束ねた頂点に元の id も混じる。B136）。
+        // 新しく採番した頂点 = 統合した頂点のうち、元の頂点表になかった id（座標の変わらない元の
+        // 頂点は id と実体をそのまま使うので、統合した頂点に元の id も混じる。B136）。
         const newVertexIds = new Set<VertexId31004>(
           proposal.vertices.filter((v) => !store.byId.has(v.id)).map((v) => v.id),
         );
@@ -946,8 +947,8 @@ describe('seed=31004 — split vertexRemap is sound (FR-95 旧→新頂点対応
           newVertexIds,
           remap: proposal.vertexRemap,
         });
-        // 座標の変わらない元の頂点は元の id のまま片が引く: 片が引く id のうち元の表にある
-        // ものは、その元の体と同じ座標を持つ（作り直していない）。
+        // 座標の変わらない元の頂点は元の id のまま各片が参照する: 各片が参照する id のうち元の
+        // 表にあるものは、元の頂点と同じ座標を持つ（作り直していない）。
         const cited = new Set<VertexId31004>([
           ...proposal.inheritorShape.rings.flatMap((r) => r.vertexIds),
           ...proposal.newFeature.shape.rings.flatMap((r) => r.vertexIds),
@@ -958,7 +959,8 @@ describe('seed=31004 — split vertexRemap is sound (FR-95 旧→新頂点対応
           expect(postStore.byId.get(id)).toBe(old);
         }
         // 使い回すのは「量子化の目盛りの上にあり、同じ座標の別の元の頂点が無い」頂点だけ（目盛りの外の
-        // 体は作り直す。探索 explore-r1 の赤）。remap の鍵は、残った元の頂点のうち使い回さなかったもの。
+        // 頂点は作り直す。探索 explore-r1 の赤）。remap のキーは、残った元の頂点のうち使い
+        // 回さなかったもの。
         const keyCount = new Map<string, number>();
         for (const id of leafVertexIds31004(feature)) {
           const k = coordKey31004(store.byId.get(id)!.coordinate);
@@ -1042,8 +1044,9 @@ describe('seed=31004 — leaf-only merge vertexRemap is sound (FR-95)', () => {
             newVertexIds,
             remap: mp.vertexRemap,
           });
-          // 座標の変わらない元の頂点は元の id と体のまま結果地物が引く（B136）: 結果地物が引く
-          // id のうち元の表にあるものは元の体そのもの。2 箱の外側の 4 角は必ず残る。
+          // 座標の変わらない元の頂点は、元の id とオブジェクトのまま結果地物が参照する（B136）:
+          // 結果地物が参照する id のうち元のテーブルにあるものは、元のオブジェクトそのものである。2
+          // つの箱の外側の 4 角は必ず残る。
           const result = mp.nextFeatures.find((f) => f.id === mp.resultFeatureId);
           expect(result?.kind).toBe('leaf');
           if (result?.kind !== 'leaf') return;
@@ -1055,7 +1058,8 @@ describe('seed=31004 — leaf-only merge vertexRemap is sound (FR-95)', () => {
           for (const id of cited) {
             const old = store.byId.get(id);
             if (old === undefined) continue;
-            // 使い回した頂点は元の体そのもので、量子化の目盛りの上にある（目盛りの外の体は作り直す）。
+            // 再利用された頂点は元のオブジェクトそのもので、量子化の目盛りの上にある（目盛りの外の
+            // オブジェクトは作り直す）。
             expect(mp.nextVertices.byId.get(id)).toBe(old);
             expect(onGrid(old)).toBe(true);
           }

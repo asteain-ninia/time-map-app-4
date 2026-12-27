@@ -69,9 +69,9 @@ async function waitForE2E(page: Page): Promise<void> {
 }
 
 /**
- * 表示制御を開く（増分 4 / C7）。**一覧の下から オプションバーの「表示 ▾」へ移した。**
- * 旧: 一覧タブを押すと下のほうに固定パネルが在った（`offsetTop` 28,546px ＝ 63 画面ぶん
- * 下で、実装済みなのに誰も辿り着けなかった）。いまは 1 クリックで開く。
+ * 表示制御を開く（増分 4 / C7）。**一覧の下から オプションバーの「表示 ▾」へ移した。**旧: 一覧
+ * タブを押すと下のほうに固定パネルがあった（`offsetTop` 28,546px ＝ 63 画面分下で、実装済みなのに
+ * 誰も辿り着けなかった）。今は 1 クリックで開く。
  */
 async function revealFilterPanel(page: Page): Promise<void> {
   const button = page.getByTestId('option-display-button');
@@ -157,10 +157,10 @@ test.describe('FR-113 — 表示制御フィルタの全結線', () => {
 
       // **選んでいるあいだは地図にも残る**（§D.6 規則①の「必ず描く」）。
       await expect.poll(async () => Object.keys(await readDrawnFills(page))).toContain(faceId);
-      // ただし **掴めるハンドルは出ない** ―― 隠れているものは道具の取得から外れる
+      // ただし **掴めるハンドルは出ない**。隠れているものはツールの対象から外れる
       // （`isToolTargetVisible`）。「見えているのに掴めない」の裏返しで、隠れているものは
-      // 見るために描いているだけで、触るために描いているのではない。
-      // 印を出すのは「頂点」の道具なので、構えて確かめる（B114。「選択」では常に 0）。
+      // 表示のために描いているだけで、操作のために描いているのではない。ハンドルを出すのは「頂点」
+      // ツールなので、選択してから確認する（B114。「選択」ツールでは常に 0）。
       await page.getByTestId('tool-edit.vertex').click();
       await expect(page.getByTestId('tool-edit.vertex')).toHaveAttribute('aria-pressed', 'true');
       await expect.poll(async () => readVertexHandleCount(page)).toBe(0);
@@ -352,8 +352,8 @@ test.describe('FR-113 — 表示制御フィルタの全結線', () => {
       await expect(emphasize).toBeEnabled();
       // 非強調時は「強調を解除」は出ない (排他).
       await expect(menu.locator('[data-item-kind="unemphasizeFeature"]')).toHaveCount(0);
-      // 右クリックは対象を選択へ昇格させる (教訓 5.11) ので、選択色の影響を切り分けるため
-      // 「この選択状態での」基準色をここで採る。以降の比較は強調の効果だけを見る.
+      // 右クリックは対象を選択状態にする（教訓 5.11）ので、選択色の影響を切り分けるため「この
+      // 選択状態での」基準色をここで記録する。以降の比較は強調の効果だけを確認する。
       const beforeEmphasis = await readDrawnFills(page);
       await emphasize.click();
       await expect(menu).toHaveCount(0);
@@ -393,8 +393,8 @@ test.describe('FR-113 — 表示制御フィルタの全結線', () => {
       // 可視軸は無傷 (強調と可視は別軸) — 面の表示チェックは入ったまま、描画数も不変.
       await expect(page.getByTestId('display-filter-kind-area')).toBeChecked();
       expect(Object.keys(await readDrawnFills(page)).length).toBe(Object.keys(plain).length);
-      // 面を種別強調しても「全ての面が選択色になる」ことは起きない: 両面とも強調対象なので
-      // 淡くなるものが無く、実塗色は基準のまま (未選択の右面が選択色に化けたら赤).
+      // 面を種別強調しても「全ての面が選択色になる」ことは起きない。両面とも強調対象なので
+      // 淡くなるものが無く、実際の塗り色は基準のまま（未選択の右面が選択色に変わっていたら失敗）。
       await expect
         .poll(async () => (await readDrawnFills(page))[rightId])
         .toBe(beforeKindEmphasis[rightId]);

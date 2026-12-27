@@ -89,8 +89,9 @@ const dropNever = (row: RepairRow): RepairOptionId | undefined =>
   row.inconsistency.detail === NEVER_EXISTS_DETAIL.DirectDomain ? REPAIR_OPTION.DropTopologyFeature : undefined;
 
 /**
- * 国 P の歴史の錨の順が逆で、1200 年からの直轄領 D が、どの年にも存在しないと読まれるファイル。P の古いほうの記録は
- * 1 枚の面で、D の始まりより古い 1100 年に終わるので、D は「上位領域が終わった後に最上位で残る直轄領」とも読まれない（B674）。
+ * 国 P の歴史の錨の順が逆になっており、1200 年から始まる直轄領 D がどの年にも存在しないと解釈されるファイル。P の
+ * 古いほうの記録は 1 枚の面で、D の開始年より古い 1100 年に終わるため、D は「上位領域が終わった後に最上位で残る
+ * 直轄領」とも解釈されない（B674）。
  */
 function reversedParent(extra: readonly FeatureHistory[] = []): DomainProject {
   return projectOf([

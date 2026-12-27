@@ -212,10 +212,10 @@ function mergeExplaining(events: readonly OriginEvent[], at: TimePoint, calendar
 export type AbsentMerged = Pick<OriginEvent, 'side' | 'at'> & { readonly name: string };
 
 /**
- * 選んでいる地物が `at` の年に存在しなければ、その名前（無ければ null）を返す。存在するなら null。
- * 名前は素性欄の見出しと同じ 1 本（`featureSnapshotNear`）で、その年より前の最後の姿から引く。
- * `merged` は、`at` の年に同じ名前の別の地物が存在するときの見分け（B778）。結合でできた地物と元の地物は、
- * 名前が同じになりやすい。結合の記録が無ければ付けない。
+ * 選択中の地物が `at` の年に存在しなければ、その名前（無ければ null）を返す。存在するなら null。名前は
+ * 素性欄の見出しと同じ関数（`featureSnapshotNear`）を使い、その年より古い最後のスナップショットから
+ * 取得する。`merged` は、`at` の年に同じ名前の別の地物が存在するときの区別用（B778）。結合でできた地物と
+ * 元の地物は名前が同じになりやすい。結合の記録が無ければ付けない。
  */
 export function absentSelectionAt(
   root: DomainRoot,
@@ -247,8 +247,8 @@ export interface KnifeBootstrap<S> {
   /** Resolve a target id → its leaf shape at the current time (W3-A 対象面強調). */
   readonly resolveLeafShape: ResolveLeafShape;
   /**
-   * 切り口が隣の輪郭を壊し、確定の検査が断る分割の、断りの文（ほかは null）。隣が壊れると分かったときだけ、仮の番号と
-   * 名前で確定の手続きを 1 度通して決める。重なりの解決へ進めるなら断らない。
+   * 切り口が隣の輪郭を壊し、確定時の検査で拒否される分割の拒否メッセージ（それ以外は null）。隣の輪郭が壊れると
+   * 分かったときだけ、仮の番号と名前で確定処理を一度通して判定する。重なりの解決へ進めるなら拒否しない。
    */
   readonly cutRefusal: (target: LeafFeature, result: SplitResult, inheritIndex: number) => string | null;
   readonly startProcess: StartSplitProcess<S>;
@@ -449,8 +449,9 @@ export function createRingEditBootstrap(
   const bindingFor = (
     snapshot: RingFeatureSnapshot,
   ): ReturnType<typeof createLiveShapeEditBinding> => {
-    // 最後の外周を消して面ごと消える写しには地物が無い。環の数では決まらないので、消した
-    // 印で削除へ送る（B99。以前は追加へ落ちて「穴・飛び地の追加を行いました」と言っていた）。
+    // 最後の外周を消して面ごと消えるスナップショットには地物が含まれない。環の数では
+    // 判定できないため、削除フラグで削除処理へ送る（B99。以前は追加処理へ流れて「穴・飛び地の追加を
+    // 行いました」と表示していた）。
     if (snapshot.deletedFeatureId !== undefined) return liveDelete;
     const after = snapshot.feature;
     if (after === undefined || after.kind !== FEATURE_KIND.Leaf) return liveAdd;
@@ -663,7 +664,7 @@ export function createMergeBootstrap(
 
 export interface ReparentBootstrap<S> {
   readonly resolveFeatures: ResolveFeatures;
-  /** その年の記録の断面の地物（その年に存在しない集約地物を、行き先の候補に添え書き付きで出すのに使う）。 */
+  /** その年の記録に含まれる地物（その年に存在しない集約地物を、行き先の候補に添え書き付きで出すのに使う）。 */
   readonly resolveRecordedFeatures: ResolveRecordedFeatures;
   /** Live vertices at the anchor time → enables the post-reparent 形状=和 check (基準 5). */
   readonly resolveStore: ResolveVertexStore;
@@ -711,11 +712,11 @@ export function createReparentBootstrap(
   // 上の 2 つは確定する年を対象としている。新しく作る上位領域・直轄領の id は、別の年にだけ存在する
   // 地物とも重複してはいけないため、プロジェクトのすべての年の id を別に渡す（B209）。
   const resolveReservedIds: ReparentResolveReservedIds = () => collectRawIds(getRoot());
-  // 対象も行き先も、いま描かれている面情報を選ぶ（要件定義書の原則 11）。選択の道具と同じ `drawnAreaAt` の 1 本で、
-  // 深さ 0 なら国、深さを開けば州や直轄領になる。同じ国の州 2 つを対象と行き先に分けるのは、深さを開いて押したとき。
-  // 深さ 0 で同じ国を 2 回押しても対象は外れず、同じ地物だと知らせる（`useReparentTool` の `pick`）。点情報と線情報は
-  // 上位領域になれないので、行き先は、その下に描かれている面情報が答えになる。
-  // 地図の強調（resolveShapes）は選んだ地物の id から形を作るので、選んだ後に深さや年を変えても同じ地物を指す。
+  // 対象も行き先も、いま描かれている面情報を選ぶ（要件定義書の原則 11）。選択の道具と同じ `drawnAreaAt` を使い、深さ
+  // 0 なら国、深さを開けば州や直轄領になる。同じ国の州 2 つを対象と行き先に分けるのは、深さを開いて押したとき。深さ 0
+  // で同じ国を 2 回押しても対象は外れず、同じ地物だと知らせる（`useReparentTool` の `pick`）。点情報と線情報は
+  // 上位領域になれないので、行き先は、その下に描かれている面情報を返す。地図の強調（resolveShapes）は選んだ地物の id
+  // から形を作るので、選んだ後に深さや年を変えても同じ地物を指す。
   const featureAtPoint: FeatureAtPoint = (point): FeatureId | null =>
     drawnAreaAt({ root: getRoot(), time: getTime(), ...getDrawnView() }, point);
   // 移す地物は点情報・線情報でもよい。面情報より手前に描かれているので、選択ツールと同じ当たり判定で先に

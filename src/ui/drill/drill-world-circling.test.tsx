@@ -27,7 +27,10 @@ import { createDrillBootstrap, createSharedIdMint } from '../tool-bootstraps';
 import { DRILL_FLOW, useDrillTool } from './useDrillTool';
 import { drillOnScreen } from '../../test-support/screen-proposals';
 
-/** `target` から範囲をくり抜いて、穴あけの判定と、通れば確定の手続きの結果を返す。新しい地物の番号は NEW1。 */
+/**
+ * `target` から範囲をくり抜いて、穴あけの判定結果と、判定に通れば確定手続きの結果を返す。新しい地物の番号は
+ * NEW1。
+ */
 function tryDrill(root: DomainRoot, target: string, region: readonly LonLat[], year = 1000) {
   let n = 0;
   const ids = {

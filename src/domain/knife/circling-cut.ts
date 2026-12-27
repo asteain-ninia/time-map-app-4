@@ -12,8 +12,8 @@ import { circlingCoast, type CirclingRing } from '../world-ring/world-ring';
 import { KNIFE_LINE_KIND, MIN_POINTS_TO_CLOSE, type KnifeLine } from './knife-line';
 
 /**
- * 世界を一周する分断線の輪。内側は北側にする。一周しない線は null。1〜2 点で閉じた線は、利用者が一周と決めた線である。
- * 点の間は短いほうでつなぐ。日付変更線で経度が折り返しただけの線を、一周と読まないためである。
+ * 世界を一周する分断線の輪。内側は北側にする。一周しない線は null。1〜2 点で閉じた線は、利用者が一周として指定した
+ * 線である。点の間は短いほうでつなぐ。日付変更線で経度が折り返しただけの線を、一周と判定しないためである。
  */
 export function circlingCut({ kind, points }: KnifeLine): CirclingRing | null {
   if (kind !== KNIFE_LINE_KIND.Closed) return null;

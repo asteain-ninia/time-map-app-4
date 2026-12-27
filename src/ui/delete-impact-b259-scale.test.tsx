@@ -1,5 +1,5 @@
-// B259: 約5,000記録の予告においても、下位領域の件数を錨の数で数えない。
-// 時間の測定は環境に依存するため、この検査では同じ材料の答えを固定する。
+// B259: 約5,000記録の予告においても、下位領域の件数を歴史の錨の数で数えない。時間の測定は環境に
+// 依存するため、この検査では同じ入力に対する結果を固定する。
 import { describe, expect, it } from 'vitest';
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
 import { describeDeletionImpact } from '../domain/deletion/impact';

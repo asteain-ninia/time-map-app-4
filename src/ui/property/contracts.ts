@@ -112,9 +112,10 @@ export interface AnchorIntervalEditDispatch {
    */
   dispatchPropertySave(steps: readonly PropertySaveStep[], handlers: IntervalCommitHandlers): void;
   /**
-   * 錨を消す前の板の中身を、確定と同じ組み立ての空打ちで数える（押した瞬間に 1 度だけ呼ぶ）:
-   * 一緒に終わる集約地物（B78）と、消した後に消した錨の年でこの地物がどうなるか（バグ狩り 2026-11-08 の
-   * 4 回目 1-3。最初の錨を消すと次の錨の年まで存在しなくなる）。`deletedStart` は消す錨の開始。
+   * 歴史の錨を削除する前の確認ダイアログの内容を、確定時と同じ処理のドライラン（実際には適用しない
+   * 実行）で算出する（ボタンを押したときに 1 度だけ呼ぶ）。内容は、一緒に終わる集約地物（B78）と、
+   * 削除した後に削除対象の歴史の錨の年でこの地物がどうなるか（バグ狩り 2026-11-08 の 4 回目 1-3。最初の
+   * 歴史の錨を消すと次の歴史の錨の年まで存在しなくなる）。`deletedStart` は削除する歴史の錨の開始年。
    */
   describeAnchorDelete?(intent: AnchorIntervalEditIntent, deletedStart: TimePoint): AnchorDeleteDescription;
   /**

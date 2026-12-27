@@ -127,9 +127,9 @@ export function edgeLonSteps(points: readonly WorldCoordinate[], circling: boole
 }
 
 /**
- * 一周の輪郭の道のり。極にいちばん近い頂点から始めて、その頂点の 1 周先まで（両端を含むので、頂点の数 + 1 点）を、
- * 連続の経度で返す。始点の経度は [-180, 180) にある。辺の進み方と読めない形は {@link circlingSteps} の決まりによる。
- * 世界の全部は、反対の極の線の 1 周分にする。`side` の極までふさぐと、世界の全部の四角になる。
+ * 一周の輪郭の経路。極にいちばん近い頂点から始めて、その頂点の 1 周先まで（両端を含むので、頂点の数 + 1 点）を
+ * 連続した経度で返す。始点の経度は [-180, 180) にある。辺の進み方と読めない形は {@link circlingSteps} の規則による。
+ * 世界全体は、反対の極の線の 1 周分にする。`side` の極までふさぐと、世界全体の四角形になる。
  */
 export function circlingCourse(ring: CirclingRing, side: PoleSide = ring.poleSide): readonly WorldCoordinate[] | undefined {
   let bySide = courses.get(ring);
@@ -141,8 +141,8 @@ export function circlingCourse(ring: CirclingRing, side: PoleSide = ring.poleSid
   return bySide.get(side);
 }
 /**
- * 輪と極の側ごとの {@link circlingCourse}。読めるかの確かめ・範囲・展開がそれぞれ同じ道のりを使う。輪は書き替えない値で、
- * 控えは輪が使われなくなれば一緒に捨てる。
+ * 輪と極の側ごとの {@link circlingCourse}。読めるかの確認・範囲・展開がそれぞれ同じ経路を使う。輪は書き換えない
+ * 値であり、キャッシュは輪が使われなくなれば一緒に破棄される。
  */
 const courses = new WeakMap<CirclingRing, Map<PoleSide, readonly WorldCoordinate[] | undefined>>();
 
@@ -238,8 +238,9 @@ interface Development {
 }
 
 /**
- * 輪ごとの展開。読めるかの確かめ・広さ・穴の持ち主探しが、同じ輪を何度も展開する。輪の多い面では、持ち主探しだけで
- * 組の数だけ展開し直すことになる。輪は書き替えない値で、控えは輪が使われなくなれば一緒に捨てる。
+ * 輪ごとの展開結果のキャッシュ。読めるかの確認・面積の計算・穴の持ち主探しで、同じ輪を何度も展開するため保持する。
+ * 輪の多い面では、持ち主探しだけでも組み合わせの数だけ展開し直すことになる。輪は書き換えない値であり、キャッシュは
+ * 輪が参照されなくなれば自動的に破棄される。
  */
 const developments = new WeakMap<OrdinaryRing, Development>();
 function developmentOf(ring: OrdinaryRing): Development {
@@ -301,10 +302,10 @@ function holeTurns(outer: GeoRing, hole: GeoRing): number {
 }
 
 /**
- * 1 片を、経度 `west`〜`east` を覆う形にして、集合演算へそのまま渡せる輪の並びで返す。普通の片は、範囲に掛かる周の全部の
- * 写しを並べる。一周の片は続けて展開した 1 本の輪と、その穴の輪にする。一周の穴は外周と極の線を共有し、外周の左右へ
- * はみ出すので、そのまま塗れる多角形ではない（集合演算は、外周の内側で穴の外側の所を土地と読む）。範囲の外の形は
- * 正しくない。
+ * 1 片を、経度 `west`〜`east` を覆う形にし、集合演算へそのまま渡せる輪の並びで返す。通常の片は、範囲に掛かる周の
+ * コピーをすべて並べる。一周する片は、連続して展開した 1 本の輪と、その穴の輪にする。一周する穴は外周と極の線を
+ * 共有し、外周の左右へはみ出すため、そのまま塗れる多角形ではない（集合演算では、外周の内側かつ穴の外側を土地として
+ * 扱う）。範囲外の形は正しくない。
  */
 function operandPiece(piece: WorldPiece, west: number, east: number): GeoMultiPolygon {
   if (piece.outer.kind === WORLD_RING_KIND.Ordinary) {
@@ -332,8 +333,9 @@ function operandPiece(piece: WorldPiece, west: number, east: number): GeoMultiPo
 }
 
 /**
- * 面を、経度 `west`〜`east` を覆う形にして、集合演算へそのまま渡せる輪の並びで返す。穴を先に引くと、展開の端で切れた
- * 所に丸めた点ができ、同じ海岸線を持つ相手とほとんど重なる別の線になる。引くのは集合演算の 1 回に任せる。
+ * 面を、経度 `west`〜`east` を覆う形にし、集合演算へそのまま渡せる輪の並びで返す。穴を先に差し引くと、展開の端で
+ * 切れた箇所に丸められた点ができ、同じ海岸線を持つ相手とほとんど重なる別の線になる。差し引きは集合演算の 1
+ * 回にまとめる。
  */
 export function operandArea(area: WorldArea, west: number, east: number): GeoMultiPolygon {
   return area.flatMap((piece) => operandPiece(piece, west, east));
@@ -438,7 +440,7 @@ export function worldAreaDeg2(area: WorldArea): number {
   return sumRings(area, (ring) => Math.abs(planarRingSignedAreaX2(ring)) / 2);
 }
 
-/** 惑星の上の面積（km²）。極の線の長い辺は、測る関数が短いほうへ読み替えないように割ってから渡す。 */
+/** 惑星上の面積（km²）。極の線の長い辺は、計測関数が短い側として解釈しないよう分割してから渡す。 */
 export function worldAreaKm2(area: WorldArea, geoParams: GeoParams): number {
   return sumRings(area, (ring) => ringAreaKm2(subdivideLongEdges([[ring]])[0]![0]!, geoParams));
 }
@@ -455,8 +457,8 @@ interface WideCells {
 const wideCells = new WeakMap<CirclingRing, WideCells>();
 
 /**
- * 経度 `west`〜`east` で正しい、展開した一周の輪。真ん中を [-180, 180) に置いた 1 周以下の輪が入る [-360, 360] を
- * 最初に作り、それより広い範囲が要るときだけ作り直す。
+ * 経度 `west`〜`east` で正しい、展開済みの一周の輪を返す。中心を [-180, 180) に置いた 1 周以下の輪が収まる [-360,
+ * 360] を最初に作成し、それより広い範囲が必要なときだけ作り直す。
  */
 function wideCellsOf(ring: CirclingRing, west: number, east: number): CellRing {
   const known = wideCells.get(ring);
@@ -476,7 +478,8 @@ export function worldRingContainment(outer: WorldRing, inner: WorldRing): RingCo
   if (outer.kind === WORLD_RING_KIND.Circling) {
     if (inner.kind === WORLD_RING_KIND.Circling) {
       // 同じ極の側へふさいで海岸線どうしを比べる。1 周の形をふさぐ経線は、`inner` のほうが広いと `outer` の海岸線を
-      // 横切るので、両方の向きで収まらないときだけ交わると答える。内側が反対の極へ広がる輪は、交わらなくても収まらない。
+      // 横切るので、両方の向きで収まらないときだけ交わると判定する。内側が反対の極へ広がる輪は、交わらなくても
+      // 収まらない。
       const side = outer.poleSide;
       const one = closedToPole(inner, ONE_TURN, side);
       const at = lonRange(one);
@@ -524,7 +527,8 @@ export function worldRingsOverlap(a: WorldRing, b: WorldRing): boolean {
   if (a.kind !== WORLD_RING_KIND.Circling && b.kind === WORLD_RING_KIND.Circling) return worldRingsOverlap(b, a);
   const ringB = toCellRing(developedRing(b));
   const [west, east] = [ringB.box!.west / QUANTIZE_SCALE, ringB.box!.east / QUANTIZE_SCALE];
-  // 海岸線の展開は輪ごとに覚えたものを使う。多くの島と比べるとき、島ごとに海岸線の全部を展開し直さない。
+  // 海岸線の展開には、輪ごとにキャッシュしたものを使う。多数の島と比較するときに、島ごとに海岸線全体を
+  // 展開し直さない。
   if (a.kind === WORLD_RING_KIND.Circling) return landsOverlap([wideCellsOf(a, west, east)], [ringB]);
   return developedPiece({ outer: a, holes: [] }, west, east).some((copy) => landsOverlap(copy.map(toCellRing), [ringB]));
 }
@@ -537,8 +541,9 @@ export interface CoastLine {
 }
 
 /**
- * 一周の輪の塗り 1 つ。`coast` から `to` までの帯で、`to` は極の線の緯度か、もう 1 本の海岸線（一周の穴）。
- * どちらの海岸線も西から東への 1 周分で、終わりの点は始まりの点の 360 度東にある。何周分でも続けて並べられる。
+ * 一周する輪の塗りつぶし 1 つ。`coast` から `to` までの帯で、`to` は極の線の緯度、またはもう 1 本の海岸線
+ * （一周する穴）。どちらの海岸線も西から東への 1 周分で、終点は始点の 360 度東にある。何周分でも連続して
+ * 並べられる。
  */
 export interface CoastBand {
   readonly coast: GeoRing;
@@ -548,8 +553,9 @@ export interface CoastBand {
 }
 
 /**
- * 1 片の描く形。帯と輪を 1 つの道にまとめて偶奇で塗ると、片の土地になる。線は、一周の輪では海岸線（帯の 2 本）、
- * 普通の輪では `lines` に引く。極の線と、ふさいだ経線は線に入らない。世界の全部を囲む外周の帯（`unlined`）にも引かない。
+ * 1 片の描画形状。帯と輪を 1 つのパスにまとめて偶奇規則で塗りつぶすと、その片の土地になる。輪郭線は、一周する輪では
+ * 海岸線（帯の 2 本）、通常の輪では `lines` に引く。極の線とふさいだ経線は線に含めない。世界全体を囲む外周の帯
+ * （`unlined`）にも引かない。
  */
 export interface WorldPieceOutline {
   readonly bands: readonly CoastBand[];
@@ -607,9 +613,9 @@ export function oneTurnRings(area: WorldArea): GeoMultiPolygon {
 const LABEL_LON_STEP = 10;
 
 /**
- * 一周の片の名前を置く点。経線に沿って測った土地の幅がいちばん広い所の真ん中で、同じ幅なら経度 0 度に近い所。
- * 頂点の平均は、極を囲む土地では土地の外へ出る。経線が輪郭の縦の辺にちょうど重なると、片側の幅しか測れず、真ん中が
- * 境の上に来ることがある。その点は選ばない。
+ * 一周する片の名前を置く点。経線に沿って測った土地の幅が最も広い箇所の中央で、同じ幅なら経度 0 度に近い箇所を
+ * 選ぶ。頂点の平均では、極を囲む土地で土地の外に出ることがある。経線が輪郭の縦の辺に正確に重なると、片側の幅しか
+ * 測れず、中央が境界上に来ることがある。その点は選ばない。
  */
 export function circlingLabelPoint(piece: WorldPiece): WorldCoordinate {
   const { bands, rings } = worldPieceOutline(piece);

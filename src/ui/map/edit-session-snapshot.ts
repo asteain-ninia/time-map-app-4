@@ -81,8 +81,8 @@ function bodiesBefore(store: VertexStore, moved: readonly Vertex[]): Vertex[] {
 }
 
 /**
- * 保存する範囲の外の経度（180 など）で記録された頂点が、同じ場所に戻っただけか。保存する体は必ず [-180, 180) に収めるので、
- * ビットで比べると、いつも「動いた」になる。範囲の中の体は、ビットの比較で足りる。
+ * 保存する範囲の外の経度（180 など）で記録された頂点が、同じ場所に戻っただけかを判定する。保存する座標は必ず [-180,
+ * 180) に収めるので、ビットで比べると常に動いたと判定される。範囲内の座標は、ビットの比較で足りる。
  */
 function returnedToOwnPlace(before: WorldCoordinate, stored: WorldCoordinate): boolean {
   return !isRepresentativeRing([before]) && samePointAcrossSeam(before, stored);

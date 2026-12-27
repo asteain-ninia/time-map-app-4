@@ -184,8 +184,9 @@ test.describe('ほかの画面を開いたままの終了の確認', { annotatio
       await page.getByTestId('unsaved-save').click();
       await expect(overwrite).toBeVisible();
       await page.getByTestId('overwrite-confirm').click({ trial: true });
-      // 押すと書いてから窓が閉じるので、押した知らせより先に接続が切れることがある（close-guard.spec.ts の
-      // `pressButtonThatEndsApp` と同じ競合）。押せたことは、書かれた中身と正常な終了で確かめる。
+      // 押すと書き込みを行ってからウィンドウが閉じるので、クリックの応答より先に接続が切れることがある
+      // （close-guard.spec.ts の`pressButtonThatEndsApp` と同じ競合）。押せたことは、書き込まれた内容と
+      // 正常な終了で確かめる。
       await page.getByTestId('overwrite-confirm').click().catch((error: unknown) => {
         if (!page.isClosed()) throw error;
       });

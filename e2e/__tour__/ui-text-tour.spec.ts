@@ -74,8 +74,9 @@ const TOUR_SIZE = ((): { width: number; height: number } | null => {
 })();
 
 /**
- * 窓の大きさを、地図の座標を取る前に決めて起動する。起動のあとで面を描いてから窓を縮めると、描いたときの
- * 座標が地図の外になって、右クリックが地図へ届かない（C01・C04 が 800×600 で作れなかった原因）。
+ * ウィンドウサイズを、地図の座標を取得する前に決めて起動する。起動後に面を描いてからウィンドウを
+ * 縮めると、描画時の座標が地図の外になり、右クリックが地図へ届かない（C01・C04 が 800×600 で
+ * 作成できなかった原因）。
  */
 async function launchSized(open: () => Promise<LaunchedApp>): Promise<LaunchedApp> {
   const launched = await open();
@@ -110,8 +111,8 @@ async function captureText(page: Page): Promise<Capture> {
 let sceneCount = 0;
 
 /**
- * 1 場面を作って撮る。作れなかったら記録して先へ進む（止めない）。
- * `cleanup` は撮ったあと・失敗したあとのどちらでも走る（板を閉じて次の場面へ持ち越さない）。
+ * 1 場面を作って撮る。作れなかったら記録して先へ進む（止めない）。`cleanup` は撮影したあと・
+ * 失敗したあとのどちらでも実行される（板を閉じて次の場面へ持ち越さない）。
  */
 async function scene(
   page: Page,
@@ -359,8 +360,9 @@ test.describe('画面の文言の巡回（project: tour）', () => {
         await page.mouse.click(cx, cy, { button: 'right' });
         await expect(page.getByTestId('context-menu')).toBeVisible();
       });
-      // 削除の影響の板は右クリックの「すべての年から削除」から出す（実データの素性欄からは、選んだ
-      // 地物によって削除のボタンが窓の外や無効になり、場面が安定しなかった）
+      // 削除の影響の板は右クリックの「すべての年から削除」から表示する（実データの素性欄からは、
+      // 選んだ地物によって削除ボタンがウィンドウの外に出たり無効になったりして、場面が
+      // 安定しなかった）
       await scene(page, 'C04-delete-impact', '削除の確認の板（右クリックから）', async () => {
         await page.mouse.click(cx, cy, { button: 'right' });
         await page.getByTestId('context-menu').locator('[data-item-kind="delete"]').click();
