@@ -462,6 +462,21 @@ describe('より新しい年に描いた飛び地と、重なりの解決で切�
     expect(s.rings(1300)).toContain('territory 32,32 32,40 40,32');
     expectSound(s);
   });
+
+  it('土地を外へ広げた後に、重なりの解決で切り離された片からも、角を外す', () => {
+    const s = new Session();
+    const leaf = s.leafAt(1200)!;
+    const main = createTerritoryRing(asRingId('r-main'), ['m0', 'm1', 'w1', 'w2', 'm2', 'm3'].map(asVertexId));
+    const feature = withLeafShape(leaf, createShape(leaf.shape.rings.map((r) => (r.id === main.id ? main : r))));
+    s.reshape(1200, feature, [...verticesAt(s.root, Y(1200)).byId.values(), ...verts([['w1', 46, 20], ['w2', 70, 20]])]);
+    s.add('S', 1300, [[30, 22], [52, 22], [52, 45], [49, 45], [49, 24], [32, 24], [32, 42], [30, 42]]);
+    const pieces = (): string[] => s.rings(1300).filter((ring) => ring.includes('32,24'));
+    expect(pieces().filter((ring) => ring.includes('40,40'))).toHaveLength(1);
+    s.remove(1100, ['m2']);
+    expect(pieces().filter((ring) => ring.includes('40,40'))).toEqual([]);
+    expect(s.rings(1200).join()).not.toContain('40,40');
+    expectSound(s);
+  });
 });
 
 describe('分かれた形が、より新しい年の歴史の錨にも続くとき（B684）', () => {
