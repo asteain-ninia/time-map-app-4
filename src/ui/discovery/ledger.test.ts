@@ -255,7 +255,7 @@ describe('台帳の行 — 重複名の見分け（3 段。設計書 §C.5）', 
     expect(qualifierStageOf(a?.qualifier ?? null)).toBe(QUALIFIER_STAGE.Parent);
   });
 
-  it('3 段目: 親も階層のみちも同じ「???州」10 件は、通し番号と座標まで出して区別する', () => {
+  it('3 段目: 親も階層のみちも同じ「???州」10 件は、座標まで出して区別する', () => {
     // 実データの「???州」10 件は **すべてデーレ共和国の子**なので、〈親名〉でも
     // 階層のみちでも 10 行が同じ表示になる（設計書 §O の GPT V4）。
     const parent = lf('deere', 'デーレ共和国', null);
@@ -265,19 +265,15 @@ describe('台帳の行 — 重複名の見分け（3 段。設計書 §C.5）', 
       }),
     );
     const features = [parent, ...children];
-    const bundleIndex = new Map<FeatureId, number>(
-      children.map((c, i) => [c.id, i + 1]),
-    );
     const rows = build(features, {
       expanded: new Set([id('deere')]),
-      bundleIndex,
     }).rows;
     const shown = rows.filter((r) => r.name === '???州');
     expect(shown).toHaveLength(10);
     // **10 行が全部ちがう見分けを持つ**（これが「画面上で区別できる」の中身）。
     const qualifiers = shown.map((r) => r.qualifier);
     expect(new Set(qualifiers).size).toBe(10);
-    expect(qualifiers[0]).toBe('#1 ／ 北12.0° 東88.0°');
+    expect(qualifiers[0]).toBe('北12.0° 東88.0°');
     expect(qualifierStageOf(qualifiers[0] ?? null)).toBe(QUALIFIER_STAGE.Position);
   });
 
@@ -342,7 +338,7 @@ describe('台帳 — 仮想スクロールの窓', () => {
     });
   });
 
-  it('窓の外の行を画面へ入れるスクロール位置を出す（束の送りで飛んだ先を見せる）', () => {
+  it('窓の外の行を画面へ入れるスクロール位置を出す（選んだ行を見せる）', () => {
     // 下へ外れている: 行の下端が窓の下端に合う。
     expect(scrollTopForRow(20, 0, 240)).toBe(21 * 28 - 240);
     // 上へ外れている: 行の上端が窓の上端に合う。
@@ -420,62 +416,6 @@ describe('台帳 — 選んだ行を窓に入れるのは「選択が変わっ�
   });
 });
 
-describe('台帳 — 束の「済」と未処理の絞り込み', () => {
-  it('済の行に印が付き、「未処理だけ」で消える', () => {
-    const features = [lf('a', 'A', null), lf('b', 'B', null)];
-    const done = new Set([id('a')]);
-    const withDone = build(features, {
-      done,
-      bundleIndex: new Map([
-        [id('a'), 1],
-        [id('b'), 2],
-      ]),
-    });
-    expect(withDone.rows.find((r) => r.featureId === id('a'))?.done).toBe(true);
-    expect(withDone.rows.find((r) => r.featureId === id('b'))?.done).toBe(false);
-
-    const onlyOpen = build(features, {
-      done,
-      bundleIndex: new Map([
-        [id('a'), 1],
-        [id('b'), 2],
-      ]),
-      onlyUnfinished: true,
-    });
-    expect(onlyOpen.rows.map((r) => r.name)).toEqual(['B']);
-  });
-
-  it('「未処理だけ」のときの分母は **束の大きさ**（総数ではない）', () => {
-    // 2026-09-06、2 回目の手直し。旧版は分母を常に母集団の総数にしていたので、
-    // 220 件の作業に絞っても「775 件中 …」と出て、**まとまりの大きさが画面のどこにも
-    // 出なかった**。
-    const features = [lf('a', 'A', null), lf('b', 'B', null), lf('c', 'C', null)];
-    const forest = forestOf(features);
-    const bundleIndex = new Map([
-      [id('a'), 1],
-      [id('b'), 2],
-    ]);
-    const done = new Set([id('a')]);
-
-    const all = buildLedgerRows({ features, forest, expanded: new Set(), query: '', tree: false });
-    expect(all.totalCount).toBe(3);
-
-    const onlyOpen = buildLedgerRows({
-      features,
-      forest,
-      expanded: new Set(),
-      query: '',
-      tree: false,
-      done,
-      bundleIndex,
-      onlyUnfinished: true,
-    });
-    // 分母は束の 2 件、分子は未処理の 1 件。
-    expect(onlyOpen.totalCount).toBe(2);
-    expect(onlyOpen.matchCount).toBe(1);
-  });
-});
-
 describe('台帳 — 窓の外でも描き続ける行（B687）', () => {
   it('編集中の行が窓の外なら、上から順の位置に 1 行だけ足す', () => {
     const win = ledgerWindow(100, 28 * 50, 28 * 3);
@@ -484,54 +424,6 @@ describe('台帳 — 窓の外でも描き続ける行（B687）', () => {
     expect(renderedRowIndexes(win, 50)).toEqual(inside);
     expect(renderedRowIndexes(win, 0)).toEqual([0, ...inside]);
     expect(renderedRowIndexes(win, 99)).toEqual([...inside, 99]);
-  });
-});
-
-describe('台帳 — ［未処理のみ］でも、選んでいる地物の行は残す（B688）', () => {
-  const features = [
-    lf('p', '北の国', null),
-    lf('c1', '東の島1', 'p'),
-    lf('c2', '西の島2', 'p'),
-    lf('q', '南の国', null),
-  ];
-  const rowsOf = (selected: string, over: { tree?: boolean; query?: string } = {}) =>
-    build(features, {
-      tree: false,
-      ...over,
-      selected: id(selected),
-      done: new Set([id('c1')]),
-      bundleIndex: new Map([
-        [id('c1'), 1],
-        [id('c2'), 2],
-      ]),
-      onlyUnfinished: true,
-    });
-  const shown = (built: ReturnType<typeof rowsOf>) => built.rows.map((r) => [r.name, r.keptForSelection]);
-
-  it('作業リストに無い地物を選んでも、編集済みの地物を選んでも、行を残す。件数は未処理だけ', () => {
-    for (const [selected, name] of [['q', '南の国'], ['c1', '東の島1']] as const) {
-      const built = rowsOf(selected);
-      expect(built.rows.filter((r) => r.keptForSelection).map((r) => r.name)).toEqual([name]);
-      expect(built.rows.filter((r) => !r.keptForSelection).map((r) => r.name)).toEqual(['西の島2']);
-      expect(built.matchCount).toBe(1);
-      expect(built.totalCount).toBe(2);
-    }
-  });
-
-  it('階層では、そこへ辿る上位領域の行も出る', () => {
-    expect(shown(rowsOf('c1', { tree: true }))).toEqual([
-      ['北の国', false],
-      ['東の島1', true],
-      ['西の島2', false],
-    ]);
-  });
-
-  it('絞り込みの語と一緒に使っても残る。未処理の地物を選んでいれば何も足さない', () => {
-    expect(shown(rowsOf('q', { query: '西' }))).toEqual([
-      ['西の島2', false],
-      ['南の国', true],
-    ]);
-    expect(shown(rowsOf('c2'))).toEqual([['西の島2', false]]);
   });
 });
 

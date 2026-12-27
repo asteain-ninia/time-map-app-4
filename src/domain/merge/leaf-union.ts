@@ -22,6 +22,7 @@ import { normalizedWorldArea } from '../world-ring/world-area-ops';
 import { isCalculable, sameWorldLand } from '../world-ring/world-land';
 import type { WorldArea } from '../world-ring/world-ring';
 
+import type { NeighbourBorders } from './neighbour-borders';
 import { memoizeRecordUnion } from './record-union-memo';
 
 // 予告の仮番号や後ろの錨の扱いは確定と違いうる。座標だけから決まる和以外は毎回作る。
@@ -59,6 +60,7 @@ function unionAreas(
   leaves: readonly LeafFeature[],
   store: VertexStore,
   cited: ReadonlyMap<VertexId, Vertex>,
+  neighbours: NeighbourBorders | undefined,
 ): PeriodicUnion {
   const keepPoints: WorldCoordinate[] = [...cited.values()].map((v) => v.coordinate);
   const areas: GeoMultiPolygon[] = [];
@@ -67,7 +69,12 @@ function unionAreas(
     if (area === undefined) return { kind: 'rejected' };
     areas.push(area);
   }
-  return recordUnion(areas, keepPoints);
+  const united = recordUnion(areas, keepPoints);
+  // 組み直した和は、交点の丸めで辺が動くことがある。隣が引いている境が動くなら、組み直さなかったのと同じに断る。
+  if (united.kind === 'ok' && united.rebuilt === true && neighbours?.(leaves.map(({ id }) => id), areas, united.area) !== true) {
+    return { kind: 'rejected' };
+  }
+  return united;
 }
 
 /**
@@ -155,15 +162,18 @@ function uniteAroundWorld(
 /**
  * 末端地物 `leaves`（同じ年の記録。頂点の体は `store`）を 1 つの形に合わせる。普通の輪だけの面は平らな多角形で合わせ、
  * それで書けないときだけ、合わせた形が世界を一周するかを見る。一周しなければ、平らな多角形の断りのまま。
+ *
+ * `neighbours` は、断られた和を組み直してよいかを、隣の地物との境で決める。渡さなければ組み直さずに断る。
  */
 export function uniteLeafShapes(
   leaves: readonly LeafFeature[],
   store: VertexStore,
   ids: PieceIdPorts,
   reusable: VertexReuseCheck,
+  neighbours?: NeighbourBorders,
 ): LeafUnion {
   if (leaves.some((leaf) => shapeCirclesWorld(leaf.shape))) return uniteAroundWorld(leaves, store, ids, reusable);
-  const planar = unitePlanar(leaves, store, ids, reusable);
+  const planar = unitePlanar(leaves, store, ids, reusable, neighbours);
   if (planar.kind === 'ok') return planar;
   const around = uniteAroundWorld(leaves, store, ids, reusable);
   return around.kind === 'ok' && shapeCirclesWorld(around.shape) ? around : planar;
@@ -175,9 +185,10 @@ function unitePlanar(
   store: VertexStore,
   ids: PieceIdPorts,
   reusable: VertexReuseCheck,
+  neighbours: NeighbourBorders | undefined,
 ): LeafUnion {
   const cited = citedVertices(leaves, store);
-  const unioned = unionAreas(leaves, store, cited);
+  const unioned = unionAreas(leaves, store, cited, neighbours);
   if (unioned.kind === 'unrepresentable') return { kind: 'long-edge' };
   if (unioned.kind !== 'ok') return { kind: 'union-rejected' };
   // N-51 / 技術方針 §6.8: 1 辺で経度 180 度以上を渡る形は保存して読み直すと必ず別の形に

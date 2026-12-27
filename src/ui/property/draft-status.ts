@@ -9,7 +9,7 @@
 // 「いま打ちかけを抱えているのはこの地物だ」だけを聞いて、**自分では書き込まずに
 // 理由を返す**（K-5 の趣旨: 一時状態を黙って失わせない）。
 //
-// `name-focus.ts` / `ledger-focus.ts` と同じ形の極小 pub/sub である。状態は 1 つだけ
+// `ledger-focus.ts` と同じ形の極小 pub/sub である。状態は 1 つだけ
 // 持つ（購読者が後から現れても読めるように、これだけは値を保持する）。
 
 import type { AnchorId, FeatureId } from '../../domain/ids';

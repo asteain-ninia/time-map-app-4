@@ -28,7 +28,7 @@ import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
 import type { AnchorSeries } from '../../domain/anchor-series';
-import { featureDisplayName, type Feature } from '../../domain/feature';
+import { type Feature } from '../../domain/feature';
 import { createGeoParams } from '../../domain/geo/geo-params';
 import type { AnchorId, FeatureId } from '../../domain/ids';
 import { originEventsOf } from '../../domain/feature-origin';
@@ -40,12 +40,11 @@ import {
 import type { Calendar } from '../../domain/time/calendar';
 import type { TimePoint } from '../../domain/time/time-point';
 
-import { featureByIdAt, featuresAt, liveExistenceIndex } from '../live-lookup';
+import { featureByIdAt, liveExistenceIndex } from '../live-lookup';
 import { AddDraftForm } from '../add/AddPropertyForm';
 import type { AddDraftStore } from '../add/add-draft-store';
 import { FeatureLedger, type LedgerQuickEdit } from '../discovery/FeatureLedger';
 import type { LedgerDraftStatusStore } from '../discovery/ledger-draft-status';
-import { doneIdsOf, stepIndex } from '../discovery/bundle';
 import type { LedgerCommandStore } from '../discovery/ledger-commands';
 import type { LedgerFilterFocusStore } from '../discovery/ledger-focus';
 import { resolveDisplayFor } from '../map/display-resolution-cache';
@@ -60,7 +59,6 @@ import {
   decideEditPlan,
   isNoOpEdit,
   valuesFromFeature,
-  NameFieldFocusStore,
   type AnchorStartEditStore,
   PropertyDraftStatusStore,
   type AnchorSeriesLookup,
@@ -218,7 +216,7 @@ export interface SidebarContentDeps<S> {
    */
   readonly filterFocus?: LedgerFilterFocusStore;
   /**
-   * 一覧への指図（Alt+↑ / Alt+↓ / F2）の口（増分 4 の手直し B8）。
+   * 一覧への指図（F2）の口（増分 4 の手直し B8）。
    * 合成ルートが `CommandRegistry` に繋ぐ。
    */
   readonly ledgerCommands?: LedgerCommandStore;
@@ -276,9 +274,6 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
     statusMessages,
   } = deps;
 
-  // 素性欄の名前欄へ焦点を入れる口（束の第 1 手。設計書 §C.5）。器が 1 本だけ持ち、
-  // 一覧が要求し、素性欄が受け取る。**DOM を名前で探さない**（結合点 #3 の反省）。
-  const nameFieldFocus = new NameFieldFocusStore();
   // 「素性欄がいま打ちかけを抱えている地物」を一覧へ知らせる口（手直し B11 / N-04）。
   const draftStatus = hostDraftStatus ?? new PropertyDraftStatusStore();
 
@@ -365,17 +360,7 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
       {...(onMoveTime ? { onMoveTime } : {})}
       {...(anchorStartEdit ? { anchorStartEdit } : {})}
       {...(statusMessages ? { statusMessages } : {})}
-      nameFieldFocus={nameFieldFocus}
       draftStatus={draftStatus}
-      onAdvanceBundle={() => {
-        advanceBundleCursor({
-          store,
-          getRoot,
-          getTime,
-          nameFieldFocus,
-          ...(onFocusFeatureCamera ? { onFocusFeatureCamera } : {}),
-        });
-      }}
     />
   );
 
@@ -420,9 +405,6 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
         {...(ledgerDraftStatus ? { draftStatus: ledgerDraftStatus } : {})}
         {...(statusMessages ? { statusMessages } : {})}
         {...(onRowContextMenu ? { onRowContextMenu } : {})}
-        onFocusNameField={() => {
-          nameFieldFocus.focus();
-        }}
       />
     ),
     // 素性欄の位置は 2 つの姿を持つ（設計書 §C.2 の 27）。
@@ -443,43 +425,6 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
       ),
     ...(focusStore !== undefined ? { focusStore } : {}),
   };
-}
-
-/**
- * 素性欄の Enter（＝保存して次へ）で作業のまとまりを 1 つ進める（設計書 §C.5 / §I.2）。
- *
- * **一覧の［次へ ▶］とまったく同じ規則を通す**（`stepIndex`）。ここで別の進み方を
- * 書くと、同じ「次へ」が 2 通りになって食い違う（教訓 5.29）。「済」の判定に要る
- * 「いまの名前・種別」は、いまのドメインから引き直す（教訓 5.6）。
- */
-function advanceBundleCursor<S>(deps: {
-  readonly store: StoreApi<SessionStore<S>>;
-  readonly getRoot: () => DomainProject;
-  readonly getTime: () => TimePoint;
-  readonly nameFieldFocus: NameFieldFocusStore;
-  readonly onFocusFeatureCamera?: (featureId: FeatureId) => void;
-}): void {
-  const { store, getRoot, getTime, nameFieldFocus, onFocusFeatureCamera } = deps;
-  const state = store.getState();
-  const bundle = state.ledger.bundle;
-  if (bundle === null) return;
-  // **表を 1 回だけ作る**（手直し G8）。`find` を全メンバーぶん回すと 5,000 件の束で
-  // 2,500 万回の比較になり、Enter を 1 回押すたびに右パネルが詰まる。
-  const currentById = new Map<FeatureId, { name: string; kindLabel: string }>();
-  for (const f of featuresAt(getRoot(), getTime())) {
-    currentById.set(f.id, { name: featureDisplayName(f), kindLabel: f.kindLabel ?? '' });
-  }
-  const done = doneIdsOf(bundle, (featureId) => currentById.get(featureId));
-  // **いまの年に居ないメンバーは飛ばす**（手直し G2）。飛ばさないと「保存して次へ」で
-  // 素性欄が空・カメラも動かない幽霊が選ばれる。
-  const at = stepIndex(bundle, done, 1, (featureId) => currentById.has(featureId));
-  if (at === null) return;
-  const member = bundle.members[at];
-  if (member === undefined) return;
-  state.setBundleCursor(at);
-  state.setActiveFeature(member.featureId);
-  onFocusFeatureCamera?.(member.featureId);
-  nameFieldFocus.focus();
 }
 
 /**
@@ -541,9 +486,7 @@ function PropertyPanelHost<S>(props: {
   readonly onPropertyModalChange?: (open: boolean) => void;
   readonly onMoveTime?: MoveTime;
   readonly anchorStartEdit?: AnchorStartEditStore;
-  readonly nameFieldFocus?: NameFieldFocusStore;
   readonly draftStatus?: PropertyDraftStatusStore;
-  readonly onAdvanceBundle?: () => void;
   readonly statusMessages?: StatusMessageStore;
 }): JSX.Element {
   const { store, getRoot, getTime, calendar } = props;
@@ -672,11 +615,9 @@ function PropertyPanelHost<S>(props: {
       {...(props.onPropertyModalChange
         ? { onModalChange: props.onPropertyModalChange }
         : {})}
-      {...(props.nameFieldFocus ? { nameFieldFocus: props.nameFieldFocus } : {})}
       {...(props.onMoveTime ? { onMoveTime: props.onMoveTime } : {})}
       {...(props.anchorStartEdit ? { anchorStartEdit: props.anchorStartEdit } : {})}
       {...(props.draftStatus ? { draftStatus: props.draftStatus } : {})}
-      {...(props.onAdvanceBundle ? { onAdvanceBundle: props.onAdvanceBundle } : {})}
       {...(props.statusMessages ? { statusMessages: props.statusMessages } : {})}
     />
   );
