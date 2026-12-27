@@ -13,6 +13,7 @@ import {
   type SetStateAction,
 } from 'react';
 import type { FeatureId } from '../../domain/ids';
+import { useModalChannels } from '../a11y/index';
 import { TOOL_ID } from './tools';
 import { useTextFocused } from './useTextFocused';
 import {
@@ -192,34 +193,7 @@ export function useKeyboardHolders(
    * 「閉じたのに開いていることになる」「開いているのに閉じたことになる」がどちらも
    * 起きる。名前で持てば順序に依らない（教訓 5.6: 結果状態で判定する）。
    */
-  const [openPopovers, setOpenPopovers] = useState<ReadonlySet<string>>(
-    () => new Set<string>(),
-  );
-  /**
-   * **報せ口は id ごとに 1 個だけ作って使い回す**（増分 5 の手直し C4 / Opus 反証 ⑮）。
-   *
-   * 素直に「毎回新しい関数を返す」形にすると、それを props に持つ部品（深さ ▾・座標 ▾・
-   * 表示 ▾）の要素の同一性が毎レンダー変わり、**設定欄の常設スロットが毎レンダー
-   * 登録し直される** ―― 帯が毎回組み直され、地図の入力とは関係のない再レンダーが
-   * オプションバー全体へ広がる（技術方針 2.3 の部分後退）。
-   */
-  const popoverChangeCache = useRef(new Map<string, (open: boolean) => void>());
-  const popoverOpenChange = useCallback((id: string): ((open: boolean) => void) => {
-    const cache = popoverChangeCache.current;
-    const cached = cache.get(id);
-    if (cached !== undefined) return cached;
-    const fn = (open: boolean): void => {
-      setOpenPopovers((prev) => {
-        if (prev.has(id) === open) return prev;
-        const next = new Set(prev);
-        if (open) next.add(id);
-        else next.delete(id);
-        return next;
-      });
-    };
-    cache.set(id, fn);
-    return fn;
-  }, []);
+  const popovers = useModalChannels();
   /**
    * **いま開いている「本物のモーダル」の名前**（増分 5 の手直し A4 / GPT #5）。
    *
@@ -232,32 +206,12 @@ export function useKeyboardHolders(
    * 名前で持てば、道具が増えても直すのは「その道具が `onModalChange` を配線する」の
    * 1 か所だけになる（教訓 5.6: 順序に依らない結果状態で持つ）。
    */
-  const [openToolModals, setOpenToolModals] = useState<ReadonlySet<string>>(
-    () => new Set<string>(),
-  );
-  // 報せ口は id ごとに 1 個だけ作って使い回す（`popoverOpenChange` と同じ理由）。
-  const toolModalChangeCache = useRef(new Map<string, (open: boolean) => void>());
-  const toolModalChange = useCallback((id: string): ((open: boolean) => void) => {
-    const cache = toolModalChangeCache.current;
-    const cached = cache.get(id);
-    if (cached !== undefined) return cached;
-    const fn = (open: boolean): void => {
-      setOpenToolModals((prev) => {
-        if (prev.has(id) === open) return prev;
-        const next = new Set(prev);
-        if (open) next.add(id);
-        else next.delete(id);
-        return next;
-      });
-    };
-    cache.set(id, fn);
-    return fn;
-  }, []);
+  const toolModals = useModalChannels();
   return {
-    popoverOpenChange,
+    popoverOpenChange: popovers.channel,
     helpModalOpen,
     fileModalOpen,
-    openToolModals,
+    openToolModals: toolModals.openNames,
     contextMenuOpen,
     addDrawing,
     knifeDrawing,
@@ -266,12 +220,12 @@ export function useKeyboardHolders(
     ringEditDrawing,
     drillDrawing,
     surveyDrafting,
-    openPopovers,
+    openPopovers: popovers.openNames,
     knifeHasUndoPoint,
     ringHasUndoPoint,
     drillHasUndoPoint,
     toolHoldsDraftRef,
-    toolModalChange,
+    toolModalChange: toolModals.channel,
     setAddDrawing,
     onKnifeDrawingChange,
     setKnifeHasUndoPoint,
