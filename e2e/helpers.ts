@@ -179,7 +179,35 @@ async function startElectron(options: LaunchOptions, childEnv: Record<string, st
   });
   const page = await app.firstWindow();
   await waitForShell(page);
+  settleBeforeInput(page);
   return { app, page };
+}
+
+/**
+ * マウスとキーを押す前に、前の操作の描き直しが済むのを待つようにする。
+ *
+ * Electron 45（Chromium 156）は、溜まっている入力を React の描き直し（`MessageChannel`）より先に処理する。
+ * 検査は数ミリ秒の間隔で押すので、ツールのボタンの直後に地図を押すと、前のツールがそのクリックを受け取る。
+ * 人の操作の間隔では起きない。
+ */
+function settleBeforeInput(page: Page): void {
+  const settle = async (): Promise<void> => {
+    // 画面が閉じる途中などで待てなくても、押す操作はそのまま行う。
+    await page
+      .evaluate(() => new Promise<void>((done) => { requestAnimationFrame(() => { setTimeout(done, 0); }); }))
+      .catch(() => undefined);
+  };
+  const { mouse, keyboard } = page;
+  const mouseClick = mouse.click.bind(mouse);
+  const mouseDoubleClick = mouse.dblclick.bind(mouse);
+  const mouseDown = mouse.down.bind(mouse);
+  const keyPress = keyboard.press.bind(keyboard);
+  const keyDown = keyboard.down.bind(keyboard);
+  mouse.click = async (...args) => { await settle(); await mouseClick(...args); };
+  mouse.dblclick = async (...args) => { await settle(); await mouseDoubleClick(...args); };
+  mouse.down = async (...args) => { await settle(); await mouseDown(...args); };
+  keyboard.press = async (...args) => { await settle(); await keyPress(...args); };
+  keyboard.down = async (...args) => { await settle(); await keyDown(...args); };
 }
 
 /**

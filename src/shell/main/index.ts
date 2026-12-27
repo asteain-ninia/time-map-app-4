@@ -2,7 +2,16 @@ import { mkdirSync } from 'node:fs';
 import { copyFile, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { app, BrowserWindow, dialog, ipcMain, Menu, session, type MenuItemConstructorOptions } from 'electron';
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  Menu,
+  screen,
+  session,
+  type MenuItemConstructorOptions,
+} from 'electron';
 
 import { MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH } from '../../domain/window-constants';
 import {
@@ -28,6 +37,7 @@ import {
   isDevToolsChord,
   type ApplicationMenuApi,
 } from './app-menu';
+import { readDevEnv } from './dev-env';
 import { isHeadlessRun, shouldWatchParentProcess, windowRevealAction, type HeadlessFlags } from './headless-window';
 import { isProcessAlive, startParentWatch } from './parent-watch';
 import { installProcessErrorLog, rendererGoneRecord } from './process-error-log';
@@ -53,11 +63,14 @@ import { SHELL_MAIN_STRINGS } from './strings';
 
 // Electron のメインプロセス。shell 層は domain のみを import でき、ui と render は import しない。
 
+// 開発と検査のための環境変数。配布版では 1 つも読まない（dev-env.ts）。
+const DEV_ENV = readDevEnv(process.env, app.isPackaged);
+
 // スモークテストモード（SMOKE_TEST=1）では、whenReady → createWindow → サンドボックス下での
 // プリロード読み込み → レンダラーの読み込み完了までを実行し、成否を機械的に判定して決まった終了
 // コードで終了する。これにより、GUI を目視確認せずに、受け入れ基準 1（空ウィンドウの起動）と 5
 // （ウィンドウを描画するセキュリティ設定）を検証できる。
-const SMOKE_TEST = process.env['SMOKE_TEST'] === '1';
+const SMOKE_TEST = DEV_ENV.smokeTest;
 const SMOKE_TIMEOUT_MS = 30_000;
 
 // E2E モード（E2E_TEST=1）では、Playwright for Electron が実際の合成ルートをヘッドレスで操作する。
@@ -65,7 +78,7 @@ const SMOKE_TIMEOUT_MS = 30_000;
 // did-finish-load 時に自動終了しない。テストがレンダラーを操作できるよう、アプリを
 // 起動したままにする（U43 / 技術方針 2.14）。sandbox、contextIsolation、nodeIntegration の
 // セキュリティフラグは一切緩和しない。
-const E2E_TEST = process.env['E2E_TEST'] === '1';
+const E2E_TEST = DEV_ENV.e2eTest;
 
 // オフスクリーン専用モード（E2E_OFFSCREEN=1）は、オフスクリーン描画だけを有効にし、
 // E2E 専用の投入口（`window.timeMapE2E` / `window.__E2E__`）は本番と同じく開かない第 3 の
@@ -79,7 +92,7 @@ const E2E_TEST = process.env['E2E_TEST'] === '1';
 // 分ければ、本番と同じ条件のままヘッドレスで公開の有無を検査できる。
 // このフラグは additionalArguments に何も追加しないため、プリロードもレンダラーも何も公開せず、
 // 検査対象の性質は変わらない。
-const E2E_OFFSCREEN = process.env['E2E_OFFSCREEN'] === '1';
+const E2E_OFFSCREEN = DEV_ENV.e2eOffscreen;
 
 // 3 つのフラグをまとめた起動モードである。オフスクリーンで描画するか（webPreferences）と
 // ウィンドウを表示するか（ready-to-show）は同じ条件で決まる。
@@ -96,14 +109,12 @@ const HEADLESS_FLAGS: HeadlessFlags = {
 // これが無いと実データを使わずに保存成功の経路（V12 ③「最終保存時刻が見える」）を通せない。
 // 従来は実データを開く spec でしか確認できていなかった。
 // 本番ではフラグ自体が存在しないため、E2E_TEST=1 のときだけ読み込み、本番の挙動は変えない。
-const E2E_SAVE_AS_PATH: string | null = E2E_TEST
-  ? (process.env['E2E_SAVE_AS_PATH'] ?? null)
-  : null;
+const E2E_SAVE_AS_PATH = DEV_ENV.e2eSaveAsPath;
 
 // E2E 専用の回避経路（増分 8D の手直し）である。「開く」ダイアログ（ファイル →「開く」と、
 // 世代の一覧の「元のファイルを選ぶ」）で返すパスを環境変数で指定する。
 // E2E_SAVE_AS_PATH と同じく E2E_TEST=1 のときだけ読み込む。本番ではフラグ自体が存在しない。
-const E2E_OPEN_PATH: string | null = E2E_TEST ? (process.env['E2E_OPEN_PATH'] ?? null) : null;
+const E2E_OPEN_PATH = DEV_ENV.e2eOpenPath;
 
 // --- 表示名を gimoza に固定する（現状.md B3 / FR-115） ----------------------
 //
@@ -222,9 +233,8 @@ function attachSmokeProbes(window: BrowserWindow): void {
     clearTimeout(timer);
     smokeFail(`render-process-gone reason=${details.reason}`);
   });
-  window.webContents.on('console-message', (_event, level, message) => {
-    // level 3 は error を表す。
-    if (level >= 3) {
+  window.webContents.on('console-message', ({ level, message }) => {
+    if (level === 'error') {
       clearTimeout(timer);
       smokeFail(`renderer console error: ${message}`);
     }
@@ -293,6 +303,9 @@ function createWindow(): void {
     // 場合にもネイティブのバーが一瞬表示されるのを防ぐ。
     autoHideMenuBar: true,
     show: false,
+    // Electron 45 は、枠を持たない画面外描画のウィンドウを、画面の倍率が 1.25 のとき 2px 大きく作る。
+    // 枠の種類をこの値にすると、頼んだ大きさになる（実測）。本番のウィンドウには影響しない。
+    ...(isHeadlessRun(HEADLESS_FLAGS) ? { thickFrame: false } : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.cjs'),
       // レンダラーのセキュリティ設定。コンテキスト分離、Node 統合の無効化、完全なサンドボックスを
@@ -303,7 +316,11 @@ function createWindow(): void {
       // スモークテストと E2E モードではオフスクリーンで描画し、ディスプレイやコンポジタ無しで起動と
       // 操作の経路を検証できるようにする。sandbox、contextIsolation、nodeIntegration のセキュリティ
       // フラグは上記のまま緩和しない。
-      ...(isHeadlessRun(HEADLESS_FLAGS) ? { offscreen: true } : {}),
+      // 倍率は画面の設定に合わせる。Electron 42 から、指定しないと 1 倍に固定され、
+      // `--force-device-scale-factor` で倍率を変える検査も効かなくなる。
+      ...(isHeadlessRun(HEADLESS_FLAGS)
+        ? { offscreen: { deviceScaleFactor: screen.getPrimaryDisplay().scaleFactor } }
+        : {}),
       // E2E 専用の投入口フラグ（src/shell/ipc/e2e-harness.ts）。
       // E2E_TEST=1 のときだけプリロードの process.argv にフラグを追加し、プリロードはそれを参照して
       // E2E ブリッジ（timeMapE2E）を公開する。本番では空配列となり、何も追加せず何も公開しない。
@@ -415,8 +432,7 @@ function createWindow(): void {
   // は、ループバックの http オリジンの場合だけ受け入れる（renderer-entry.ts）。
   // 不正な ELECTRON_RENDERER_URL が、プリロードを有効にしたウィンドウをリモートオリジンに
   // 向けないようにするためである。信頼できない値はバンドル済みのファイル読み込みに切り替える。
-  const rawDevServerUrl = process.env['ELECTRON_RENDERER_URL'];
-  const devServerUrl = isTrustedDevServerUrl(rawDevServerUrl) ? rawDevServerUrl : undefined;
+  const devServerUrl = isTrustedDevServerUrl(DEV_ENV.rendererUrl) ? DEV_ENV.rendererUrl : undefined;
 
   // ナビゲーションの制限（同じ MED）。新規ウィンドウのオープンは常に拒否し、
   // ページ内ナビゲーションは開発サーバー自身のオリジン（HMR のフルリロード用）のみ許可する。
@@ -674,6 +690,7 @@ function wireIpc(): void {
             : dialog.showSaveDialog(owner, { ...request }),
       },
       owner: () => BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0],
+      platform: process.platform,
       // F2: E2E のときだけ、ネイティブダイアログの代わりに指定されたパスを返す。
       e2eSaveAsPath: E2E_SAVE_AS_PATH,
       e2eOpenPath: E2E_OPEN_PATH,

@@ -1,5 +1,5 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { basename, dirname } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { history, leafTile } from '../src/domain/deletion/fixtures';
 import { serialize } from '../src/domain/persistence/index';
@@ -14,10 +14,9 @@ async function drop(page: Page, target: Locator, path?: string): Promise<void> {
   const box = await target.boundingBox();
   if (box === null) throw new Error('ドロップ先が見えていません');
   const received = await page.evaluateHandle(() => ({
-    result: new Promise<{ trusted: boolean; path: string }>((resolve) => {
+    result: new Promise<{ trusted: boolean; name: string }>((resolve) => {
       window.addEventListener('drop', (e) => {
-        const file = e.dataTransfer?.files[0] as (File & { path?: string }) | undefined;
-        resolve({ trusted: e.isTrusted, path: file?.path ?? '' });
+        resolve({ trusted: e.isTrusted, name: e.dataTransfer?.files[0]?.name ?? '' });
       }, { capture: true, once: true });
     }),
   }));
@@ -35,7 +34,10 @@ async function drop(page: Page, target: Locator, path?: string): Promise<void> {
         type, x: Math.floor(box.x + box.width / 2), y: Math.floor(box.y + box.height / 2), data,
       });
     }
-    expect(await received.evaluate((witness) => witness.result)).toEqual({ trusted: true, path: path ?? '' });
+    expect(await received.evaluate((witness) => witness.result)).toEqual({
+      trusted: true,
+      name: path === undefined ? '' : basename(path),
+    });
   } finally {
     await received.dispose();
     await cdp.detach();

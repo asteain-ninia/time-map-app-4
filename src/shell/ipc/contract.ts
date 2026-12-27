@@ -495,6 +495,11 @@ export interface TimeMapApi {
   readonly load: () => Promise<LoadResponse>;
   readonly loadDropped: (droppedPath: string) => Promise<LoadResponse>;
   /**
+   * ドロップされたファイルの絶対パス（FR-105）。ディスク上のファイルでなければ空文字を返す。
+   * レンダラーの `File` はパスを持たないため、プリロードの `webUtils` で得る。
+   */
+  readonly pathForDroppedFile: (file: File) => string;
+  /**
    * FR-04。ネイティブの画像選択ダイアログ（PNG / JPEG）を開き、選択されたファイルを読み込んでベース
    * マップ差し替え用の生のバイト列を返す。利用者がキャンセルした場合または読み込みに失敗した場合は
    * `null` を返し、レンダラー側では何もしない。ダイアログと `fs` 読み込みはメインプロセスが担い、

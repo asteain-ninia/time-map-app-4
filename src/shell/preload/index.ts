@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
 
 import {
   IPC_CHANNEL,
@@ -52,6 +52,7 @@ export function buildApi(): TimeMapApi {
       ipcRenderer.invoke(IPC_CHANNEL.Load) as Promise<LoadResponse>,
     loadDropped: (droppedPath: string): Promise<LoadResponse> =>
       ipcRenderer.invoke(IPC_CHANNEL.LoadDropped, droppedPath) as Promise<LoadResponse>,
+    pathForDroppedFile: (file: File): string => webUtils.getPathForFile(file),
     // UC1 round-2 の保存宛先の遅延昇格: レンダラー側の読み込み確定時点で、読み込み時の
     // `commitToken` を送り返す。これによりメインプロセスは、ドメイン層まで到達した
     // 読み込みについてのみ `currentPath` を更新する。読み込み成功で即座に更新する動作は廃止した。
