@@ -2,7 +2,7 @@
 // 隣のより新しい年の歴史の錨と上位領域が正しく続くことを見る。
 import { describe, expect, it } from 'vitest';
 
-import { type Feature, type LeafFeature, referencedVertexIds } from '../../domain/feature';
+import { type LeafFeature, referencedVertexIds } from '../../domain/feature';
 import { asRingId, asVertexId } from '../../domain/ids';
 import { checkSplittable, createOpenKnifeLine, type IslandPlace, ISLAND_PLACE, SPLIT_REJECT } from '../../domain/knife/index';
 import { detectUnsharedSeamInconsistencies } from '../../domain/persistence/consistency';
@@ -25,6 +25,7 @@ function world({ directDomain = false, renamed = false } = {}): DomainRoot {
     ...leafOf('国', RINGS.本土, { parent: 'P', directDomain }),
     shape: createShape(Object.entries(RINGS).map(([id, ids]) => createTerritoryRing(asRingId(id), ids.map(asVertexId)))),
   };
+  const later: LeafFeature = { ...country, attributes: { ...country.attributes, name: '新しい名' } };
   const neighbour = (id: string, [low, high]: readonly [string, string], shared: typeof CUT, east: number) =>
     hist(id, [1000, 1400].map((year) => ({
       year,
@@ -37,7 +38,7 @@ function world({ directDomain = false, renamed = false } = {}): DomainRoot {
     ...(directDomain ? [hist('子', [{ year: 1000, features: [leafOf('子', ['s0', 's1', 's2', 's3'], { parent: 'P' })], vertices: CHILD }])] : []),
     hist('国', [
       { year: 1000, ...(renamed ? { end: 1400 } : {}), features: [country], vertices: [...MAIN, ...CUT, ...KEPT] },
-      ...(renamed ? [{ year: 1400, features: [{ ...country, attributes: { ...country.attributes, name: '新しい名' } } as Feature], vertices: [...MAIN, ...CUT, ...KEPT] }] : []),
+      ...(renamed ? [{ year: 1400, features: [later], vertices: [...MAIN, ...CUT, ...KEPT] }] : []),
     ]),
     neighbour('隣A', ['c1', 'c2'], CUT, 22),
     neighbour('隣B', ['k1', 'k2'], KEPT, 38),
