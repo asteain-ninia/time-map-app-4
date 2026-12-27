@@ -31,7 +31,7 @@ import {
   unwrapRing,
   wholeTurnsOver,
 } from '../geo/index';
-import { countLongEdgesInMultiPolygon, hasLongEdge, restoreDroppedPointsAcross } from '../geo/long-edge';
+import { countLongEdgesInMultiPolygon, hasLongEdge, restoreDroppedPoints, restoreDroppedPointsAcross } from '../geo/long-edge';
 import { ringRevisitsCoordinate } from '../vertex-weld';
 import {
   checkMultiPolygonInvariants,
@@ -44,6 +44,8 @@ import {
   quantizeMultiPolygon,
   quantizeRing,
   ringSelfIntersects,
+  settledDifference,
+  settledIntersection,
   union,
   locatePointInMultiPolygon,
   POINT_LOCATION,
@@ -57,6 +59,7 @@ import {
 } from '../geometry/index';
 import { multiPolygonAreaKm2 } from '../geo/geodesy';
 import { planarRingSignedAreaX2 } from '../geo/planar-area';
+import { toCell } from '../geometry/quantize';
 import type { GeoParams } from '../geo/geo-params';
 import { FEATURE_KIND, type Feature, type LeafFeature } from '../feature';
 import type { RingId, VertexId } from '../ids';
@@ -69,8 +72,8 @@ import { continuousCorners, isPole, POLE_LAT } from '../world-ring/pole-corner';
 import { cutPath } from './drawn-cut';
 import { resolveWorldArea } from '../world-ring/recorded-shape';
 import { CIRCLING_PROBLEM, circlingProblem } from '../world-ring/circling-draft';
-import { hasOneCellWidth, isCalculable } from '../world-ring/world-land';
-import { edgeLonSteps, WORLD_RING_KIND, worldAreaKm2, type CirclingRing, type WorldArea } from '../world-ring/world-ring';
+import { hasOneCellWidth, isCalculable, worldAreaOfPlanar } from '../world-ring/world-land';
+import { edgeLonSteps, oneTurnRings, WORLD_RING_KIND, worldAreaKm2, type CirclingRing, type WorldArea } from '../world-ring/world-ring';
 import { getVertex, type VertexStore } from '../vertex';
 import { multiPolygonBBox, type BBox } from '../spatial/bbox';
 import {
@@ -1233,8 +1236,65 @@ const cutHasLongEdge = (points: readonly WorldCoordinate[], kind: KnifeLineKind)
  *
  * 集約地物は受け取らない (FR-44 / 教訓5.25): a non-leaf target is rejected before any
  * geometry runs, so the幾何・編集案 path never sees an aggregate.
+ *
+ * 集合演算が断って片が作れないときは、線が面の角や辺にほぼ接している（B935）。断られた分割だけを、組み直して求める
+ * {@link checkRebuiltSplit} に任せる。
  */
 export function checkSplittable(
+  target: Feature,
+  store: VertexStore,
+  line: KnifeLine,
+): SplitCheckResult {
+  const direct = checkDirectSplit(target, store, line);
+  if (direct.status === SPLIT_CHECK_STATUS.Splittable || direct.reason !== SPLIT_REJECT.InvalidShape) return direct;
+  return checkRebuiltSplit(target, store, line) ?? direct;
+}
+
+/**
+ * 片が作れずに断られた分割を、世界を一周する面と同じ計算（{@link checkCirclingSplit}）で求める。穴あけの
+ * `carveByLoop` と同じく、断られた演算を目盛りの整数で組み直す。面か閉じた線がもともと壊れているとき、分けられないとき、
+ * 2 つの片が切り口の同じ点を引かないときは undefined。
+ */
+function checkRebuiltSplit(target: Feature, store: VertexStore, line: KnifeLine): SplitCheckResult | undefined {
+  const face = target.kind === FEATURE_KIND.Leaf ? resolveLeafShape(target.shape, store) : undefined;
+  if (face === undefined) return undefined;
+  const loop = line.kind === KNIFE_LINE_KIND.Closed ? [[unwrapRing([...line.points])]] : [];
+  if ([face, loop].some((mp) => checkMultiPolygonInvariants(quantizeMultiPolygon(mp)).length > 0)) return undefined;
+  const rebuilt = checkCirclingSplit(target as LeafFeature, store, line);
+  if (rebuilt.status === SPLIT_CHECK_STATUS.Splittable) {
+    const pieces = (rebuilt.pieces ?? []).flatMap(({ world }) => (world === undefined ? [] : [world]));
+    if (piecesKeepOutline(target as LeafFeature, store, pieces)) return rebuilt;
+  }
+  if (line.kind !== KNIFE_LINE_KIND.Closed) return undefined;
+  const flat = divideOnOneTurn(target as LeafFeature, store, loop[0]![0]!);
+  if (!flat?.every(hasOneCellWidth)) return undefined;
+  const sides = flat.map((world): SplitSide => ({ area: oneTurnRings(world), world }));
+  return { status: SPLIT_CHECK_STATUS.Splittable, pieces: sides, sideA: sides[0]!, sideB: sides[1]! };
+}
+
+/**
+ * 面を、閉じた線 `points` の内側と外側（この順。土地が無い側は空）に、目盛りの整数だけで分ける。`divideByLoop` は、東西の
+ * 周の写しで交点の丸めが違うと、縁を輪につなげずに断る。面と線を合わせて世界の 1 周に収まるときは写しが要らないので、
+ * 写しを作らずに求める。1 周に収まらないか、2 つの片の境が元の輪郭と合わなければ undefined。穴あけも使う。
+ */
+export function divideOnOneTurn(target: LeafFeature, store: VertexStore, points: readonly WorldCoordinate[]): readonly [WorldArea, WorldArea] | undefined {
+  const resolved = resolveLeafShape(target.shape, store);
+  if (resolved === undefined) return undefined;
+  const line = quantizeRing(unwrapRing([...points]));
+  const face = quantizeMultiPolygon(alignMultiPolygon(resolved, ringLonExtentCenter(line)));
+  const loop = multiPolygonFromRing(line);
+  const span = multiPolygonBBox([...face, ...loop]);
+  if (span === undefined || span.maxX - span.minX >= 360) return undefined;
+  const inside = settledIntersection(face, loop);
+  const outside = settledDifference(face, loop);
+  if (!isOk(inside) || !isOk(outside)) return undefined;
+  const corners = [face, loop, inside.result, outside.result].flat(3);
+  const pieces = [inside, outside].map(({ result }) => worldAreaOfPlanar(restoreDroppedPoints(result, corners))) as [WorldArea, WorldArea];
+  return pieces.every(isCalculable) && piecesKeepOutline(target, store, pieces) ? pieces : undefined;
+}
+
+/** {@link checkSplittable} の、断られた計算を組み直さない版。穴あけは、組み直しを自分で受け持つので、これを使う。 */
+export function checkDirectSplit(
   target: Feature,
   store: VertexStore,
   line: KnifeLine,
@@ -1764,6 +1824,55 @@ export function computeEdgeCuts(
   return cuts;
 }
 
+/** 辺の鍵。同じ両端の辺が東回りと西回りの 2 本あるので、進みは鍵の小さいほうの端から測る。1 周する辺は向きを区別しない。 */
+function edgeKeyOf(a: WorldCoordinate, b: WorldCoordinate, step: number): string {
+  const [from, to] = [samePointKey(a), samePointKey(b)];
+  return from === to ? `${from} ${String(Math.abs(step))}` : from < to ? `${from} ${to} ${String(step)}` : `${to} ${from} ${String(-step)}`;
+}
+
+/** 片の辺ごとの、引いている輪の数と両端。 */
+function edgeUses(pieces: readonly WorldArea[]): ReadonlyMap<string, { readonly count: number; readonly ends: readonly WorldCoordinate[] }> {
+  const uses = new Map<string, { count: number; readonly ends: readonly WorldCoordinate[] }>();
+  for (const { outer, holes } of pieces.flat()) {
+    for (const { kind, points } of [outer, ...holes]) {
+      const steps = edgeLonSteps(points, kind === WORLD_RING_KIND.Circling) ?? [];
+      steps.forEach((step, i) => {
+        const ends = [points[i]!, points[(i + 1) % points.length]!] as const;
+        const key = edgeKeyOf(...ends, step);
+        const known = uses.get(key);
+        if (known === undefined) uses.set(key, { count: 1, ends });
+        else known.count += 1;
+      });
+    }
+  }
+  return uses;
+}
+
+/**
+ * 組み直した片 `pieces` の境が、元の面の輪郭に切り口の点（{@link computeCirclingEdgeCuts}）を入れたものと、辺 1 本ごとに同じか。
+ * 同じなら、片どうしの間にも、切り口の点を受け取る隣の地物との間にも、隙間と重なりは無い。`target` は普通の輪だけの面。
+ */
+function piecesKeepOutline(target: LeafFeature, store: VertexStore, pieces: readonly WorldArea[]): boolean {
+  const cuts = computeCirclingEdgeCuts(target, store, pieces);
+  const outline = new Set<string>();
+  for (const { id, vertexIds } of target.shape.rings) {
+    const corners = unwrapRing(vertexIds.map((vertexId) => quantizeCoordinate(getVertex(store, vertexId)!.coordinate)));
+    corners.forEach((start, index) => {
+      const next = corners[(index + 1) % corners.length]!;
+      const end = createCoordinate(anchorLonToRef(next.lon, start.lon), next.lat);
+      const along = cuts
+        .filter(({ ringId, edgeStartIndex }) => ringId === id && edgeStartIndex === index)
+        .map(({ coordinate }) => createCoordinate(anchorLonToRef(coordinate.lon, (start.lon + end.lon) / 2), coordinate.lat))
+        .sort((p, q) => Math.hypot(p.lon - start.lon, p.lat - start.lat) - Math.hypot(q.lon - start.lon, q.lat - start.lat));
+      const chain = [start, ...along, end];
+      chain.slice(1).forEach((to, i) => outline.add(edgeKeyOf(chain[i]!, to, toCell(to.lon) - toCell(chain[i]!.lon))));
+    });
+  }
+  const uses = [...edgeUses(pieces)];
+  const outer = uses.filter(([, { count }]) => count === 1).map(([key]) => key);
+  return uses.every(([, { count }]) => count <= 2) && outer.length === outline.size && outer.every((key) => outline.has(key));
+}
+
 /**
  * {@link computeEdgeCuts} の、世界を一周する輪郭を持つ面の版。1〜2 点で一周する輪は半周以上の辺を持つので、辺の進み方を
  * 読んで比べる。その辺を割る点も片の頂点なので、切り口と同じに隣へ渡る。穴あけも同じ 1 本を使う。
@@ -1787,23 +1896,8 @@ export function computeCirclingEdgeCuts(
     });
   });
   // 切り口の線の上の辺は両側の片が引く。引く片が 1 つだけの辺の端が、元の海岸線の上の点である。
-  const uses = new Map<string, { count: number; readonly ends: readonly WorldCoordinate[] }>();
-  for (const { outer, holes } of pieces.flat()) {
-    for (const { kind, points } of [outer, ...holes]) {
-      const steps = edgeLonSteps(points, kind === WORLD_RING_KIND.Circling) ?? [];
-      steps.forEach((step, i) => {
-        const ends = [points[i]!, points[(i + 1) % points.length]!];
-        // 同じ両端の辺が東回りと西回りの 2 本あるので、進みは鍵の小さいほうの端から測る。1 周する辺は向きを区別しない。
-        const [from, to] = [samePointKey(ends[0]!), samePointKey(ends[1]!)];
-        const key = from === to ? `${from} ${String(Math.abs(step))}` : from < to ? `${from} ${to} ${String(step)}` : `${to} ${from} ${String(-step)}`;
-        const known = uses.get(key);
-        if (known === undefined) uses.set(key, { count: 1, ends });
-        else known.count += 1;
-      });
-    }
-  }
   const onCoast = new Map<string, WorldCoordinate>();
-  for (const { count, ends } of uses.values()) if (count === 1) for (const p of ends) onCoast.set(samePointKey(p), p);
+  for (const { count, ends } of edgeUses(pieces).values()) if (count === 1) for (const p of ends) onCoast.set(samePointKey(p), p);
   const cuts: EdgeCutPoint[] = [];
   for (const [key, raw] of onCoast) {
     if (original.has(key)) continue;
@@ -1842,8 +1936,9 @@ export function executeSplit(
   // checkSplittable (R3): the reference is the target's outer-ring branch.
   const pieces: readonly SplitSide[] = check.pieces ?? [check.sideA, check.sideB];
   let edgeCuts: readonly EdgeCutPoint[] = [];
-  if (target.kind === FEATURE_KIND.Leaf && shapeCirclesWorld(target.shape)) {
-    edgeCuts = computeCirclingEdgeCuts(target, store, pieces.map(({ world }) => world!));
+  const worlds = pieces.flatMap(({ world }) => (world === undefined ? [] : [world]));
+  if (target.kind === FEATURE_KIND.Leaf && worlds.length > 0) {
+    edgeCuts = computeCirclingEdgeCuts(target, store, worlds);
   } else if (target.kind === FEATURE_KIND.Leaf) {
     const resolvedMp = resolveLeafShape(target.shape, store);
     const refLon = resolvedMp === undefined ? 0 : referenceLonForMultiPolygon(resolvedMp);
