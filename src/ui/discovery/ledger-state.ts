@@ -1,20 +1,12 @@
 // 地物一覧（台帳）のセッション状態（増分 4 / 設計書 §C.5）。純粋・イミュータブル。
 //
-// **なぜストアに置くか**: 束（作業のまとまり）のカーソルは、一覧だけのものではない。
-//   - 素性欄の Enter は「保存して**次へ**」なので、素性欄がカーソルを進める
-//   - Ctrl+Z は改名だけを戻し、**カーソルは戻った地物へ移る**（設計書 §C.5）
-//   - Ctrl+P の候補は一覧と同じ母集団・同じ重複名の見分けを使う
-// つまり 3 つの部品が同じ 1 つの状態を読み書きするので、一覧の React state に閉じ込めると
-// 真実源が割れる（教訓 5.29）。
+// **なぜストアに置くか**: 一覧・検索して移動（Ctrl+P）・所属変更の確定・地図の右クリックが
+// 同じ 1 つの状態を読み書きするので、一覧の React state に閉じ込めると真実源が割れる（教訓 5.29）。
 //
 // **保存形式には何も足さない**（K-9）。`filter` / `survey` と同じ「セッション限りの表示
-// 状態」で、プロジェクトを開き直したら捨てる（教訓 5.2）。ただし **束は開き直しても
-// 同じ式を選べば同じ 220 件が同じ並びで出る**（`bundle.ts` の通史による当てはめ）ので、
-// 捨てても作業は続けられる。
+// 状態」で、プロジェクトを開き直したら捨てる（教訓 5.2）。
 
 import type { FeatureId } from '../../domain/ids';
-
-import type { Bundle } from './bundle';
 
 /** 一覧の母集団（U-18 の裁定どおり 2 つのまま。§N-14 の (A)）。 */
 export const LEDGER_MODE = {
@@ -48,10 +40,6 @@ export interface LedgerState {
    * 同じ集合に入れると、一覧で 1 つ選んだあとの絞り込みで、親の下の兄弟が全部並んだ。
    */
   readonly revealed: ReadonlySet<FeatureId>;
-  /** いまの作業のまとまり（無ければ null）。 */
-  readonly bundle: Bundle | null;
-  /** 束の未処理だけに絞るか。 */
-  readonly onlyUnfinished: boolean;
   /**
    * **手で印を付けた地物**（`markedFeatures`。増分 7 / 設計書 §D.5）。
    *
@@ -66,7 +54,7 @@ export interface LedgerState {
   readonly marked: ReadonlySet<FeatureId>;
 }
 
-/** 既定。束は無く、木で、絞り込みなし。 */
+/** 既定。木で、絞り込みなし。 */
 export const DEFAULT_LEDGER_STATE: LedgerState = {
   mode: LEDGER_MODE.Current,
   tree: true,
@@ -74,8 +62,6 @@ export const DEFAULT_LEDGER_STATE: LedgerState = {
   expanded: new Set(),
   collapsed: new Set(),
   revealed: new Set(),
-  bundle: null,
-  onlyUnfinished: false,
   marked: new Set(),
 };
 
@@ -110,7 +96,7 @@ export function toggleExpanded(
 }
 
 /**
- * 選んだ地物を見せるために、その先祖を開く（Ctrl+P・束の送り・絞り込みで消えた選択）。
+ * 選んだ地物を見せるために、その先祖を開く（Ctrl+P・絞り込みで消えた選択）。
  * 利用者が自分で開いたもの（`expanded`）には数えない（`LedgerState.revealed`）。
  */
 export function withRevealed(

@@ -59,7 +59,7 @@ interface RenderOptions {
   readonly existenceLabel?: string;
   readonly parentName?: string | null;
   readonly lengthKm?: number;
-  readonly onSubmit?: (advance: boolean) => void;
+  readonly onSubmit?: () => void;
   readonly onEscape?: () => void;
 }
 
@@ -232,7 +232,7 @@ describe('初期表示に何を出すか（裁定 §N-5 の (A)）', () => {
   });
 });
 
-// --- 増分 4: 上位領域（親）の欄・線の長さ・Enter で保存して次へ ----------------
+// --- 増分 4: 上位領域（親）の欄・線の長さ・Enter で保存 ----------------
 
 describe('上位領域（親）の欄（現状.md B27 / 設計書 §C.6）', () => {
   it('親を渡さなければ行そのものを出さない（値を捏造しない）', () => {
@@ -284,33 +284,33 @@ describe('線の長さ（G-1 / FR-19 must / 現状.md R1）', () => {
   });
 });
 
-describe('Enter は「保存して次へ」（設計書 §I.2）', () => {
-  it('名前欄の Enter は「次へ進む」つきで親へ返す', () => {
+describe('Enter は保存（設計書 §I.2）', () => {
+  it('名前欄の Enter を親へ返す', () => {
     const onSubmit = vi.fn();
     renderForm({ onSubmit });
     fireEvent.keyDown(nameInput(), { key: 'Enter' });
-    expect(onSubmit).toHaveBeenCalledWith(true);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 
-  it('Ctrl+Enter は保存だけ（次へ進まない）', () => {
+  it('Ctrl+Enter も保存する', () => {
     const onSubmit = vi.fn();
     renderForm({ onSubmit });
     fireEvent.keyDown(nameInput(), { key: 'Enter', ctrlKey: true });
-    expect(onSubmit).toHaveBeenCalledWith(false);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 
   it('種別欄の Enter も同じ（V5 の「候補から 2 文字＋Enter」）', () => {
     const onSubmit = vi.fn();
     renderForm({ onSubmit });
     fireEvent.keyDown(kindInput(), { key: 'Enter' });
-    expect(onSubmit).toHaveBeenCalledWith(true);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 
   it('参照名の欄の Enter も同じ', () => {
     const onSubmit = vi.fn();
     renderForm({ onSubmit });
     fireEvent.keyDown(referenceInput(), { key: 'Enter' });
-    expect(onSubmit).toHaveBeenCalledWith(true);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 
   it.each([
@@ -326,7 +326,7 @@ describe('Enter は「保存して次へ」（設計書 §I.2）', () => {
     expect(prevented).toBe(false);
     fireEvent.compositionEnd(input());
     fireEvent.keyDown(input(), { key: 'Enter' });
-    expect(onSubmit).toHaveBeenCalledWith(true);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 
   it('印が無くても isComposing: true / keyCode 229 の Enter は保存しない', () => {
