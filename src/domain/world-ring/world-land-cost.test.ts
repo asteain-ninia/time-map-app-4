@@ -72,6 +72,9 @@ describe('写しを並べる範囲', () => {
     ]), holes: [] }];
     expect(longestEdgeLon(wide)).toBe(150);
     expect(longestEdgeLon([cap])).toBe(120);
+    // 一周の輪は、最後の点から最初の点へ戻る辺も数える。
+    const uneven = circlingRing([0, 100, 190].map((lon) => createCoordinate(lon, 40)), POLE_SIDE.North);
+    expect(longestEdgeLon([{ outer: uneven, holes: [] }])).toBe(170);
     // 日付変更線をまたぐ島と、幅の長い国を合わせて引いても、広さの勘定が合う。
     const across: WorldArea = [{ outer: ordinaryRing([
       createCoordinate(175, 35), createCoordinate(-175, 35), createCoordinate(-175, 45), createCoordinate(175, 45),
