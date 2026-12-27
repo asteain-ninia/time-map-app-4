@@ -555,6 +555,39 @@ describe('B659 半周を超える移動でも、集合は引いた向きに測�
 });
 
 // ---------------------------------------------------------------------------
+// B984 — 着いた先も、引いた向きの周で比べる
+// ---------------------------------------------------------------------------
+
+describe('B984 半周を超えて引いた先を、反対回りの位置で比べない', () => {
+  const ring = [[0, 0], [100, 0], [200, 0], [300, 0], [300, 30], [200, 30], [100, 30], [0, 30]].map(([x, y]) => coord(x!, y!));
+  const parent: ParentContainment = { featureId: 'P', polygon: [ring], edges: ring.map((a, i) => ({ featureId: 'P', edgeKey: `r:${i}`, a, b: ring[(i + 1) % ring.length]! })) };
+  const hole = (from: number): MovingVertexConstraint => ({ ...companion(coord(from + 5, 10)), containment: parent });
+  const drag = (from: number, to: number) => constrainSetSlide({
+    start: coord(from, 10), target: coord(to, 10), edges: [], candidates: [], containment: parent, primaryFrom: coord(from, 10), companions: [hole(from)],
+  });
+
+  it.each([[10, 191], [10, 260], [280, 99], [280, 30]])('親の中を %s 度から %s 度まで動ける', (from, to) => {
+    const r = drag(from, to);
+    expect([r.position.lon, r.retracted]).toEqual([to, false]);
+  });
+
+  it('行った先が親の外なら、親の縁で止まる', () => {
+    const r = drag(10, 298);
+    expect(r.position.lon).toBeCloseTo(295, 5);
+    expect(r.retracted).toBe(true);
+  });
+
+  it.each([[200, true], [250, true], [294, true], [298, false]])('吸着で %s 度へ運んでよいか: %s', (to, admits) => {
+    expect(setDeltaAdmitsSnap(coord(10, 10), coord(to, 10), [hole(10)], to - 10)).toBe(admits);
+  });
+
+  it('引いた先で面の中へ入る吸着は断る', () => {
+    const wall = squareAt('E', 200, 8);
+    expect(setDeltaAdmitsSnap(coord(0, 0), coord(202, 0), [companion(coord(0, 10), [], [wall.candidate])], 202)).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // B872 — 境界の上から境界の上へ、面の中や親の外を通る移動
 // ---------------------------------------------------------------------------
 

@@ -200,6 +200,32 @@ describe('一緒に動く頂点が、面や親の切れ込みを通り抜けな�
   });
 });
 
+describe('180 度を超えて、穴の全部の頂点を一緒に引く（B984）', () => {
+  const P: readonly LonLat[] = [[0, 0], [100, 0], [200, 0], [300, 0], [300, 30], [200, 30], [100, 30], [0, 30]];
+  const holeAt = (x: number, y: number): readonly LonLat[] => [[x, y], [x + 2, y + 2], [x + 5, y]];
+  /** 幅 300 度の面 P の穴を `from` から `to` へ引く。`west` は、地図全体を西へずらす経度。 */
+  const dragHole = (from: LonLat, to: LonLat, { steps = 1, west = 0 } = {}) => {
+    const moved = (points: readonly LonLat[]): LonLat[] => points.map(([x, y]) => [x - west, y]);
+    const rig = createEditRig([oneYear(face('P', { at: moved(P) }, [{ at: moved(holeAt(...from)) }]))],
+      { centerLon: 150 - west, centerLat: 15, zoom: 1, snapDistancePx: 0 });
+    rig.use(Y(1000), TOOL_ID.EditVertex, 'P');
+    rig.selectVertices('P', shapesAt(rig.root, Y(1000)).get('P')![1]!.map((v) => v.id));
+    const outcome = rig.drag([from[0] - west, from[1]], [to[0] - west, to[1]], steps);
+    const lon = (x: number): number => ((((x - west) + 180) % 360) + 360) % 360 - 180;
+    const at = shapesAt(rig.root, Y(1000)).get('P')!.flat();
+    return { outcome, reached: holeAt(...to).every(([x, y]) => at.some((v) => Math.hypot(v.lon - lon(x), v.lat - y) < 5e-8)) };
+  };
+  it.each([179, 180, 181, 200, 250].flatMap((d) => [[d, 1], [d, 8]]))('東へも西へも、%s 度先まで動いて確定する（%s 回）', (d, steps) => {
+    for (const west of [0, 100, 720]) {
+      expect(dragHole([10, 10], [10 + d, 10], { steps, west })).toEqual({ outcome: 'committed', reached: true });
+      expect(dragHole([280, 10], [280 - d, 10], { steps, west })).toEqual({ outcome: 'committed', reached: true });
+    }
+  });
+  it('親の外までは出ない', () => {
+    expect(dragHole([10, 10], [297, 10]).reached).toBe(false);
+  });
+});
+
 describe('斜めの辺の上に確定した頂点を、その中心を押して引き直す（B938）', () => {
   const H: readonly LonLat[] = [[8.2, 9.6], [11.6, 3.8], [9.4, 4.2]];
   const to: LonLat = [13.6, 10.8];
