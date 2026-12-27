@@ -23,7 +23,7 @@
 
 import { useEffect, useRef } from 'react';
 
-import { useKeepFocusInModal, useModalKeydown } from '../a11y/index';
+import { keepFocusOnBackdropPress, useKeepFocusInModal, useModalKeydown } from '../a11y/index';
 import type { GeoMultiPolygon } from '../../domain/geometry/types';
 import { summarizePieces } from '../../domain/knife/index';
 
@@ -162,10 +162,7 @@ export function InheritorModal(props: InheritorModalProps): JSX.Element {
         aria-hidden="true"
         onPointerDownCapture={(e) => {
           e.stopPropagation();
-          // 覆いを押すと焦点が body へ移り Escape が届かなくなるので、
-          // 焦点の移動を止めて画面へ戻す（範囲8・止める指摘）。
-          e.preventDefault();
-          dialogRef.current?.focus();
+          keepFocusOnBackdropPress(e);
         }}
         onClickCapture={(e) => e.stopPropagation()}
       />
