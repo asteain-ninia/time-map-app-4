@@ -14,7 +14,7 @@ import { serialize } from '../src/domain/persistence';
 import { createShape } from '../src/domain/ring';
 import { buildTmap } from '../src/shell/io/tmap';
 import { buildEmptyProject } from '../src/ui/file-ops/save-context';
-import { enterEditMode, jumpToYear, launchApp, leafReport, listedFeatureCount, loadProject, worldToClient } from './helpers';
+import { enterEditMode, jumpToYear, launchApp, leafReport, loadProject, returnToViewMode, worldToClient } from './helpers';
 
 type LonLat = readonly [number, number];
 
@@ -126,7 +126,11 @@ test('飛び地だけを通る線では、本土は割れずに行き先の一�
         probes: [{ lon: -35, lat: 10 }, { lon: -35, lat: -10 }, { lon: 25, lat: 10 }, { lon: 25, lat: -10 }],
       })).probeOwners.map((owner) => owner === 'A');
     await expect.poll(inside).toEqual([true, true, true, false]);
-    await expect.poll(() => listedFeatureCount(page)).toBe(2);
+    // 南側をクリックすると、国 A でない地物が選ばれる。
+    await returnToViewMode(page);
+    await clickAt(page, [25, -10]);
+    await expect(page.getByTestId('app-active-feature')).toHaveText(/\S/);
+    await expect(page.getByTestId('app-active-feature')).not.toHaveText('A');
   });
 });
 
