@@ -114,7 +114,7 @@ describe('useShortcuts — 道具の単一キー（B65）は地図に焦点が�
 });
 
 describe('refusesKeyRepeat — 押しっぱなしで繰り返さない規則の 1 か所', () => {
-  it('測るはどちらの経路でも繰り返さず、取り消し・やり直しは道具が鍵盤を持つあいだだけ繰り返さない', () => {
+  it('測るはどちらの経路でも繰り返さず、取り消し・やり直しは道具が鍵盤を持つあいだだけ繰り返さない。保存は、いつも繰り返さない', () => {
     expect(refusesKeyRepeat(COMMAND_ID.ToolsSurvey, false)).toBe(true);
     expect(refusesKeyRepeat(COMMAND_ID.ToolsSurvey, true)).toBe(true);
     expect(refusesKeyRepeat(COMMAND_ID.ViewToggleViewMode, false)).toBe(true);
@@ -124,7 +124,10 @@ describe('refusesKeyRepeat — 押しっぱなしで繰り返さない規則の 
     expect(refusesKeyRepeat(COMMAND_ID.EditUndo, false)).toBe(false);
     expect(refusesKeyRepeat(COMMAND_ID.EditUndo, true)).toBe(true);
     expect(refusesKeyRepeat(COMMAND_ID.EditRedo, true)).toBe(true);
-    expect(refusesKeyRepeat(COMMAND_ID.FileSave, true)).toBe(false);
+    for (const suspended of [false, true]) {
+      expect(refusesKeyRepeat(COMMAND_ID.FileSave, suspended)).toBe(true);
+      expect(refusesKeyRepeat(COMMAND_ID.FileSaveAs, suspended)).toBe(true);
+    }
   });
 });
 

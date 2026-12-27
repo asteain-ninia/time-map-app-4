@@ -42,6 +42,9 @@ export const NO_REPEAT_COMMANDS: ReadonlySet<CommandId> = new Set<CommandId>([
   COMMAND_ID.TimeTogglePlay,
   // 歴史の錨の作成（Ctrl+K）。繰り返しは「すでに歴史の錨があります」と断られ、作成した結果の文を上書きする。
   COMMAND_ID.EditCreateAnchorHere,
+  // 保存と名前を付けて保存（Ctrl+S・Ctrl+Shift+S）。保存の繰り返しは「変更はありません」と断られ、保存した結果の文を上書きする。
+  COMMAND_ID.FileSave,
+  COMMAND_ID.FileSaveAs,
   // F10 で元の場所へ戻った直後の繰り返しが、もう一度メニューバーへ移す。
   COMMAND_ID.ViewFocusMenuBar,
   // 道具の単一キーも押しっぱなしで繰り返さない（B65）。構えるだけなので繰り返しても
