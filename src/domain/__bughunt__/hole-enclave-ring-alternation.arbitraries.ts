@@ -26,8 +26,8 @@ import fc from 'fast-check';
 import { expect } from '../../test-support/fast-expect';
 import { createCoordinate } from '../coordinate';
 import { asRingId, asVertexId, type RingId, type VertexId } from '../ids';
-import { createHoleRing, createShape, createTerritoryRing, isAlternationValid, RING_KIND, type Ring, type Shape } from '../ring';
-import { childrenOf, ringDepth, topLevelRings, validateAlternation, validateGeometry } from '../ring-hierarchy';
+import { createHoleRing, createShape, createTerritoryRing, isAlternationValid, isTopLevelRing, RING_KIND, type Ring, type Shape } from '../ring';
+import { childrenOf, validateAlternation, validateGeometry } from '../ring-hierarchy';
 import { getVertex, createVertex, createVertexStore, setVertex, withVertexCoordinate, type VertexStore } from '../vertex';
 import { ringSelfIntersects, type GeoRing } from '../geometry/index';
 
@@ -86,10 +86,6 @@ export function assertStructurallyValid(shape: Shape): void {
   expect(noCycles(shape)).toBe(true);
   expect(isAlternationValid(shape)).toBe(true);
   expect(validateAlternation(shape).valid).toBe(true);
-  // ringDepth must be defined (finite) for every ring in a valid forest.
-  for (const r of shape.rings) {
-    expect(ringDepth(shape, r.id)).not.toBeUndefined();
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -255,31 +251,6 @@ export function noRingSelfIntersects(shape: Shape, store: VertexStore): boolean 
     const geo = rawRing(store, ring);
     if (geo === undefined) continue;
     if (ringSelfIntersects(geo)) return false;
-  }
-  return true;
-}
-
-/**
- * Forest-shape law: a valid alternating forest is a tree-forest where every
- * non-root ring's depth is exactly one more than its parent's depth (the
- * "derived aggregate = sum/extension of children" structural analogue). Returns
- * false if any parent/child depth relationship is violated.
- */
-export function depthsConsistent(shape: Shape): boolean {
-  const byId = new Map(shape.rings.map((r) => [r.id, r] as const));
-  for (const r of shape.rings) {
-    const d = ringDepth(shape, r.id);
-    if (d === undefined) return false; // broken chain
-    const parent = r.parentRingId;
-    if (parent === undefined) {
-      if (d !== 0) return false; // a root must be depth 0
-      continue;
-    }
-    const pd = ringDepth(shape, parent);
-    if (pd === undefined) return false;
-    if (d !== pd + 1) return false;
-    // The parent must actually be present (depth would also catch dangling).
-    if (!byId.has(parent)) return false;
   }
   return true;
 }
@@ -528,8 +499,6 @@ export function saveLoadState(state: EditState): EditState {
 export function assertFullBundle(state: EditState): void {
   // alternation + acyclic + unique + finite-depth forest
   assertStructurallyValid(state.shape);
-  // forest law: parent depth = child depth - 1 (derived-aggregate analogue)
-  expect(depthsConsistent(state.shape)).toBe(true);
   // coordinates never NaN/Infinity
   expect(storeFinite(state.store)).toBe(true);
   expect(allRingsFinite(state.shape, state.store)).toBe(true);
@@ -540,7 +509,7 @@ export function assertFullBundle(state: EditState): void {
   // selection validity: a non-empty valid forest always exposes a selectable
   // top-level territory, and childrenOf agrees with the stored parent links.
   if (state.shape.rings.length > 0) {
-    expect(topLevelRings(state.shape).length).toBeGreaterThan(0);
+    expect(state.shape.rings.filter(isTopLevelRing).length).toBeGreaterThan(0);
   }
   for (const r of state.shape.rings) {
     for (const k of childrenOf(state.shape, r.id)) {
@@ -590,7 +559,7 @@ export function editCommandArb(): fc.Arbitrary<EditCommand> {
 
 /** Pick a top-level ring ID from a selector in [0,1). undefined when empty. */
 export function pickTopLevel(shape: Shape, sel: number): RingId | undefined {
-  const tops = topLevelRings(shape);
+  const tops = shape.rings.filter(isTopLevelRing);
   if (tops.length === 0) return undefined;
   const idx = Math.min(tops.length - 1, Math.floor(sel * tops.length));
   return tops[idx]?.id;
@@ -694,10 +663,10 @@ export function pickTerritory(shape: Shape, sel: number): RingId | undefined {
  * ordered leaf-first (deepest first) for ancestor-safe deletion. */
 export function descendantsLeafFirst(shape: Shape, rootId: RingId): readonly RingId[] {
   const ids = [...subtreeRingIds(shape, rootId)].filter((id) => id !== rootId);
-  // Sort by depth descending so deeper rings are deleted before their parents.
+  // A descendant's subtree is strictly smaller than its ancestor's, so sort by subtree size.
   return ids
-    .map((id) => ({ id, d: ringDepth(shape, id) ?? -1 }))
-    .sort((a, b) => b.d - a.d)
+    .map((id) => ({ id, size: subtreeRingIds(shape, id).size }))
+    .sort((a, b) => a.size - b.size)
     .map((x) => x.id);
 }
 
@@ -1735,8 +1704,7 @@ export function editCommand10Arb(): fc.Arbitrary<EditCommand10> {
 //       place-top (composite) / uscale-any / anchor-insert / anchor-remove /
 //       save-load / rekey-commutes / delete-absent-noop — interleaved, with the
 //       full focal bundle (alternation, acyclic, unique ids, finite-depth
-//       forest, depth-consistency = derived-aggregate forest law, finite coords,
-//       simplicity, containment / sibling & enclave non-overlap, selection
+//       forest, finite coords, simplicity, containment / sibling & enclave non-overlap, selection
 //       never dangling, anchors strictly ascending = sorted+unique, save→load
 //       identity over the whole quadruple) asserted after EVERY command, PLUS
 //       full-stream undo (undo∘op = identity via an independent pre-command

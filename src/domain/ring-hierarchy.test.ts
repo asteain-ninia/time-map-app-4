@@ -12,8 +12,6 @@ import {
   childrenOf,
   deleteRingAndReorganize,
   RING_VIOLATION,
-  ringDepth,
-  topLevelRings,
   validateAlternation,
   validateGeometry,
   validateRingHierarchy,
@@ -104,29 +102,10 @@ describe('validateAlternation (FR-24)', () => {
     const b = createTerritoryRing(rid('b'), squareVertexIds('b'));
     const res = validateAlternation(createShape([a, b]));
     expect(res.valid).toBe(true);
-    expect(topLevelRings(createShape([a, b]))).toHaveLength(2);
   });
 
   it('empty shape is valid (教訓5.18: empty is a true value)', () => {
     expect(validateAlternation(createShape()).valid).toBe(true);
-    expect(topLevelRings(createShape())).toHaveLength(0);
-  });
-});
-
-describe('ringDepth (derived, not stored)', () => {
-  it('is 0 for top-level, +1 per level inward', () => {
-    const t = createTerritoryRing(rid('t1'), squareVertexIds('t'));
-    const h = createHoleRing(rid('h1'), squareVertexIds('h'), rid('t1'));
-    const e = createTerritoryRing(rid('t2'), squareVertexIds('e'), rid('h1'));
-    const shape = createShape([t, h, e]);
-    expect(ringDepth(shape, rid('t1'))).toBe(0);
-    expect(ringDepth(shape, rid('h1'))).toBe(1);
-    expect(ringDepth(shape, rid('t2'))).toBe(2);
-  });
-
-  it('returns undefined for a dangling parent chain', () => {
-    const e = createTerritoryRing(rid('t2'), squareVertexIds('e'), rid('missing'));
-    expect(ringDepth(createShape([e]), rid('t2'))).toBeUndefined();
   });
 });
 

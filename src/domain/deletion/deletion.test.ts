@@ -26,7 +26,7 @@ import {
   judgeDeletion,
   type DeleteVerdict,
 } from './eligibility';
-import { deleteRejectMessage } from './messages';
+import { deleteCautionMessage } from './messages';
 import {
   aggregate,
   aggregateOfTwoLeaves,
@@ -210,7 +210,7 @@ describe('judgeDeletion（削除の判定。全部の年を通して見る。FR-
     expect(verdict.kind).toBe(DELETE_VERDICT.Rejected);
     if (verdict.kind === DELETE_VERDICT.Rejected) {
       expect(verdict.reason).toBe(DELETE_REJECT.NotFound);
-      expect(deleteRejectMessage(verdict.reason)).toContain('見つかりません');
+      expect(deleteCautionMessage(verdict.reason)).toContain('見つかりません');
     }
   });
 
@@ -245,9 +245,9 @@ describe('judgeDeletion（削除の判定。全部の年を通して見る。FR-
     expect(judgeDeletion(histories, null, fid('a'), calendar).kind).toBe(DELETE_VERDICT.Allowed);
   });
 
-  it('「再編できない」の断りは日本語の文に対応する（FR-115）', () => {
-    const message = deleteRejectMessage(DELETE_REJECT.ReorganizationImpossible);
-    expect(message).toContain('削除できません');
+  it('「再編できない」の警告は、削除できると言ったうえで崩れることを伝える（FR-115）', () => {
+    const message = deleteCautionMessage(DELETE_REJECT.ReorganizationImpossible);
+    expect(message).toContain('削除できますが');
     expect(message).toContain('整合性');
   });
 
