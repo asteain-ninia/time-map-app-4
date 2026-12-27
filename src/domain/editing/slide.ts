@@ -38,6 +38,7 @@ import {
   SEGMENT_RELATION,
 } from '../geometry/predicates';
 import type { GeoPolygon } from '../geometry/types';
+import { ringBBox, type BBox } from '../spatial/bbox';
 
 /** One boundary edge of another terminal feature, with its owner's identity. */
 export interface BoundaryEdge {
@@ -113,6 +114,11 @@ export interface ParentContainment {
   readonly regionAtScaledDelta?: (offset: { readonly lon: number; readonly lat: number }) => GeoPolygon;
   /** B173: 同じ頂点を引くほかの穴・飛び地の親輪。同じ移動が全ての親領域に収まる必要がある。 */
   readonly additional?: readonly ParentContainment[];
+  /**
+   * つかんだ頂点が `p` にあるときの、親の形。親の輪にも動く頂点があるときだけ渡す。{@link polygon} は引いた先での
+   * 形なので、壁の手前で止めた頂点をそれと比べると、親の外と読まれて始点まで戻ってしまう。
+   */
+  readonly regionWithVertexAt?: (p: WorldCoordinate) => GeoPolygon;
 }
 
 /** 頂点の動きを止めた境界の辺。地図で強調表示するため、両端の座標も持つ（FR-28）。 */
@@ -161,6 +167,9 @@ const EPS2 = EPS * EPS;
  * ふれあいを外すことは無い。
  */
 const ENDPOINT_TOUCH_TOL = 0.5 / QUANTIZE_SCALE;
+
+/** 区間を囲む四角に足す余白（度）。丸めの幅より十分広い。 */
+const BOX_PAD = 1e-6;
 /** Iteration cap for chained corner slides (角を回り込む連続接触). */
 const MAX_SLIDE_PASSES = 4;
 
@@ -252,12 +261,32 @@ function firstContact(
   edges: readonly BoundaryEdge[],
 ): Contact | undefined {
   let best: Contact | undefined;
+  // 区間を囲む四角の外にある辺は、計算せずに飛ばす。長い引きでは、離れた面の辺が何万本も渡る。
+  const west = Math.min(start.lon, target.lon) - BOX_PAD, east = Math.max(start.lon, target.lon) + BOX_PAD;
+  const south = Math.min(start.lat, target.lat) - BOX_PAD, north = Math.max(start.lat, target.lat) + BOX_PAD;
   for (const edge of edges) {
+    const { a, b } = edge;
+    if ((a.lon < west && b.lon < west) || (a.lon > east && b.lon > east) ||
+      (a.lat < south && b.lat < south) || (a.lat > north && b.lat > north)) continue;
     const t = crossingParameter(start, target, edge.a, edge.b);
     if (t === undefined) continue;
     if (best === undefined || t < best.t) best = { t, edge };
   }
   return best;
+}
+
+const outerBoxes = new WeakMap<GeoPolygon, BBox>();
+
+/** `p` が面の内側（境界を除く）にあるか。外周を囲む四角の外なら、辺を見ずに答える。 */
+function strictlyInside(p: WorldCoordinate, polygon: GeoPolygon): boolean {
+  let box = outerBoxes.get(polygon);
+  if (box === undefined) {
+    box = ringBBox(polygon[0] ?? []);
+    if (box === undefined) return false;
+    outerBoxes.set(polygon, box);
+  }
+  return p.lon > box.minX && p.lon < box.maxX && p.lat > box.minY && p.lat < box.maxY &&
+    pointInPolygon(p, polygon) === POINT_LOCATION.Inside;
 }
 
 /** True iff `p` lies strictly inside any candidate terminal polygon (penetration). */
@@ -266,7 +295,7 @@ function isInsideAnyCandidate(
   candidates: readonly CandidateTerminal[],
 ): CandidateTerminal | undefined {
   for (const c of candidates) {
-    if (pointInPolygon(p, c.polygon) === POINT_LOCATION.Inside) return c;
+    if (strictlyInside(p, c.polygon)) return c;
   }
   return undefined;
 }
@@ -316,6 +345,19 @@ function besideEdge(
   legal: (q: WorldCoordinate) => boolean,
 ): WorldCoordinate | undefined {
   return gridAround(p).find((q) => orientationSign(edge.a, edge.b, q) * side >= 0 && legal(q));
+}
+
+/**
+ * 辺 `edge` に沿って滑る目標。合法な点（{@link besideEdge}）が無ければ、合法かを見ない点を返す。滑った先が次の
+ * 壁の中になる形で、呼び手がそこへ向かう途中の最初の壁で切る。ここで諦めると、壁まで滑れるのに手前で留まる。
+ */
+function slideGoal(
+  p: WorldCoordinate,
+  edge: BoundaryEdge,
+  side: number,
+  legal: (q: WorldCoordinate) => boolean,
+): WorldCoordinate | undefined {
+  return besideEdge(p, edge, side, legal) ?? besideEdge(p, edge, side, () => true);
 }
 
 /**
@@ -397,7 +439,7 @@ function legEntersCandidate(
   const mid = add(from, { lon: motion.lon / 2, lat: motion.lat / 2 });
   for (const c of candidates) {
     if (c === skip) continue;
-    if (pointInPolygon(mid, c.polygon) === POINT_LOCATION.Inside) return c;
+    if (strictlyInside(mid, c.polygon)) return c;
   }
   return undefined;
 }
@@ -452,10 +494,31 @@ function slideAlongEdge(
   }
   // 始点が辺の直線の上なら、動きが向かう側の反対が、来た側。
   const side = orientationSign(edge.a, edge.b, from) || -orientationSign(edge.a, edge.b, add(from, motion));
-  const end = besideEdge(raw, edge, side, legal);
+  const end = slideGoal(raw, edge, side, legal);
   if (end === undefined) return undefined;
   const slid = reachNear(from, clipSlideLeg(from, end, edges, candidates), passage);
   return slid === undefined || len(sub(slid, pos)) < EPS ? undefined : slid;
+}
+
+/**
+ * 始点 `pos` が載っている辺に沿って滑らせた先と、その辺。角に載っていれば、載っている辺を全部試して、いちばん長く
+ * 滑れるものを採る。1 本だけ試すと、もう 1 本に沿って動けるのに、角に留まる。`edge` はいちばん近い辺。
+ */
+function slideFromContact(
+  pos: WorldCoordinate,
+  motion: WorldCoordinate,
+  edge: BoundaryEdge,
+  passage: Passage,
+  owner?: CandidateTerminal,
+): { readonly position: WorldCoordinate; readonly edge: BoundaryEdge } | undefined {
+  const touching = passage.edges.filter((e) => e !== edge && distanceToSegment(pos, e.a, e.b) <= ROUNDED_START_TOL);
+  let best: { position: WorldCoordinate; edge: BoundaryEdge } | undefined;
+  for (const e of [edge, ...touching]) {
+    const position = slideAlongEdge(pos, motion, e, passage, owner);
+    if (position === undefined) continue;
+    if (best === undefined || len(sub(position, pos)) > len(sub(best.position, pos)) + EPS) best = { position, edge: e };
+  }
+  return best;
 }
 
 export interface SlideInput {
@@ -491,8 +554,11 @@ export interface SlideInput {
  * legally contained (境界接触は外周非交差に含めない, matching FR-25 boundary conventions).
  */
 function isOutsideContainment(p: WorldCoordinate, containment: ParentContainment): boolean {
-  return pointInPolygon(p, containment.polygon) === POINT_LOCATION.Outside ||
-    (containment.additional?.some((parent) => pointInPolygon(p, parent.polygon) === POINT_LOCATION.Outside) ?? false);
+  return containmentRegions(containment).some((parent) => pointInPolygon(p, regionWithVertex(parent, p)) === POINT_LOCATION.Outside);
+}
+
+function regionWithVertex(parent: ParentContainment, p: WorldCoordinate): GeoPolygon {
+  return parent.regionWithVertexAt?.(p) ?? parent.polygon;
 }
 
 function containmentRegions(containment: ParentContainment | undefined): readonly ParentContainment[] {
@@ -567,11 +633,11 @@ function constrainWithinParent(
     const riding = nearestEdge(pos, edges);
     if (riding !== undefined && isSafe(pos) && distanceToSegment(pos, riding.a, riding.b) <= ROUNDED_START_TOL &&
       isOutsideContainment(add(pos, { lon: (motion.lon * (contact?.t ?? 1)) / 2, lat: (motion.lat * (contact?.t ?? 1)) / 2 }), containment)) {
-      const slid = slideAlongEdge(pos, motion, riding, passage);
+      const slid = slideFromContact(pos, motion, riding, passage);
       if (slid !== undefined) {
         collided = true;
-        boundaries.push(riding);
-        pos = slid;
+        boundaries.push(slid.edge);
+        pos = slid.position;
       }
       break;
     }
@@ -615,7 +681,7 @@ function constrainWithinParent(
     // Slide tangentially, again projected onto the edge line so the slid point sits
     // exactly on the boundary (not a hair outside from FP) before the inside test.
     const side = orientationSign(contact.edge.a, contact.edge.b, pos);
-    const newTarget = besideEdge(projectOntoEdge(add(contactPoint, tangent), contact.edge), contact.edge, side, isSafe);
+    const newTarget = slideGoal(projectOntoEdge(add(contactPoint, tangent), contact.edge), contact.edge, side, isSafe);
     if (newTarget === undefined) {
       // The tangential slide along an oblique parent edge re-exits past the shared
       // corner OR seats the vertex inside another terminal: hold at the contact point
@@ -733,7 +799,7 @@ function recordedStart(
 ): WorldCoordinate | undefined {
   if (legal(origin)) return origin;
   const rings = isInsideAnyCandidate(origin, candidates)?.polygon ??
-    containmentRegions(containment).find((c) => pointInPolygon(origin, c.polygon) === POINT_LOCATION.Outside)?.polygon;
+    containmentRegions(containment).map((c) => regionWithVertex(c, origin)).find((region) => pointInPolygon(origin, region) === POINT_LOCATION.Outside);
   return rings === undefined ? undefined : returnAcross(origin, rings, legal);
 }
 
@@ -786,11 +852,11 @@ export function constrainSlide(input: SlideInput): SlideResult {
       }
       if (edge === undefined) break; // no edge to slide along → cannot move safely.
       // 持ち主は始点がそのほんの内側なので、滑りの途中で横切るかを見ない。当たったと言うのは実際に滑ったときだけ。
-      const slid = slideAlongEdge(pos, motion, edge, passage, startInside);
+      const slid = slideFromContact(pos, motion, edge, passage, startInside);
       if (slid === undefined) break;
       collided = true;
-      boundaries.push(edge);
-      pos = slid;
+      boundaries.push(slid.edge);
+      pos = slid.position;
       break;
     }
 
@@ -815,8 +881,9 @@ export function constrainSlide(input: SlideInput): SlideResult {
       }
       // 入り込む動きは、滑れずに留まっても当たったと言う。
       collided = true;
-      boundaries.push(edge);
-      pos = slideAlongEdge(pos, motion, edge, passage) ?? pos;
+      const slid = slideFromContact(pos, motion, edge, passage);
+      boundaries.push(slid?.edge ?? edge);
+      pos = slid?.position ?? pos;
       break;
     }
     if (contact === undefined) {
@@ -842,7 +909,7 @@ export function constrainSlide(input: SlideInput): SlideResult {
     // the inside test below — without this projection the leak put the committed vertex
     // strictly inside the diamond on oblique entry angles (U24 fuzz CEX).
     const side = orientationSign(contact.edge.a, contact.edge.b, pos);
-    const newTarget = besideEdge(projectOntoEdge(add(contactPoint, tangent), contact.edge), contact.edge, side, outside);
+    const newTarget = slideGoal(projectOntoEdge(add(contactPoint, tangent), contact.edge), contact.edge, side, outside);
     const reached = reachNear(pos, contactPoint, passage);
     if (reached === undefined) break; // 来た側に目盛りの点が無い（狭いすき間）。確かめた位置に留まる。
     pos = reached;
