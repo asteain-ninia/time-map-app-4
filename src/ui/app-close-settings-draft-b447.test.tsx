@@ -148,7 +148,7 @@ describe('B447: 設定の画面で変えた値を終了の確認に数える', (
     const png = new Uint8Array(24);
     png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48, 0x44, 0x52, 0, 0, 0x10, 0, 0, 0, 0x08, 0]);
     const app = await mountWithSettings();
-    Object.assign(app.api.api, { openImage: async () => png });
+    Object.assign(app.api.api, { openImage: async () => ({ ok: true, bytes: png }) });
     await app.click('settings-basemap-replace');
     await askClose(app);
     expect(app.text('unsaved-body')).toBe('終了すると、設定の画面の未確定の変更は失われます。');

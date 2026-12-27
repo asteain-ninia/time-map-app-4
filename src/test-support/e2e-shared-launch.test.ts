@@ -96,8 +96,8 @@ function createFakeApp(options: { env: Record<string, string>; args: string[] })
     return true;
   };
   const page = Object.assign(new EventEmitter(), {
-    keyboard: { down: () => Promise.resolve(), up: () => Promise.resolve() },
-    mouse: { down: () => Promise.resolve(), up: () => Promise.resolve(), move: () => Promise.resolve() },
+    keyboard: { press: () => Promise.resolve(), down: () => Promise.resolve(), up: () => Promise.resolve() },
+    mouse: { click: () => Promise.resolve(), dblclick: () => Promise.resolve(), down: () => Promise.resolve(), up: () => Promise.resolve(), move: () => Promise.resolve() },
     // 初回ガイドを出す設定かを聞かれたら（`dismissFirstRunGuide`）、出さないと答える。
     evaluate: (read: unknown) =>
       Promise.resolve(String(read).includes('readAppPrefs') ? false : { localStorage: [], cookie: '' }),

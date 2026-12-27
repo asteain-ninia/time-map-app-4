@@ -1068,9 +1068,12 @@ describe('保存とバックアップ（増分 8D）', () => {
     });
     const onClose = vi.fn();
     await openBackupTab(port, onClose);
+    screen.getByTestId('settings-backup-interval').focus();
     fireEvent.change(screen.getByTestId('settings-backup-interval'), { target: { value: '10' } });
     fireEvent.click(screen.getByTestId('settings-save'));
     await waitFor(() => expect(screen.getByTestId('settings-backup-interval')).toBeDisabled());
+    // 押せなくなった欄にフォーカスを残さない（ブラウザは後から外すので、Esc と Tab が画面に届かなくなる）。
+    expect(screen.getByTestId('settings-dialog')).toHaveFocus();
     expect(screen.getByTestId('settings-backup-generations')).toBeDisabled();
     expect(screen.getByTestId('settings-backup-apply')).toBeDisabled();
     expect(screen.getByTestId('settings-save')).toBeDisabled();

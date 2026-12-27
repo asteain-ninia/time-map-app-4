@@ -589,12 +589,12 @@ describe('handlers take shared args and return shared return types (受け入れ
       readFile: { readFile: vi.fn(async () => imageBytes), statSize: vi.fn(async () => imageBytes.length) },
     });
     const res = await handleOpenImage(deps);
-    expect(res).toBe(imageBytes);
+    expect(res).toEqual({ ok: true, bytes: imageBytes });
     expect(deps.dialog.showOpenImageDialog).toHaveBeenCalledTimes(1);
     expect(deps.readFile.readFile).toHaveBeenCalledWith('/d/pic.png');
   });
 
-  it('OpenImage returns null when the image dialog is cancelled (no read)', async () => {
+  it('OpenImage returns cancelled when the image dialog is cancelled (no read)', async () => {
     const { deps } = makeDeps({
       dialog: {
         showSaveDialog: vi.fn(async () => undefined),
@@ -603,29 +603,29 @@ describe('handlers take shared args and return shared return types (受け入れ
       },
     });
     const res = await handleOpenImage(deps);
-    expect(res).toBeNull();
+    expect(res).toEqual({ ok: false, reason: 'cancelled' });
     expect(deps.readFile.readFile).not.toHaveBeenCalled();
   });
 
-  it('OpenImage returns null (not a throw) when the image read fails (FR-04 honest no-op)', async () => {
+  it('OpenImage returns read-failed (not a throw) when the image read fails (B929)', async () => {
     const { deps } = makeDeps({
       readFile: { readFile: vi.fn(async () => { throw new Error('EACCES'); }), statSize: vi.fn(async () => 1024) },
     });
     const res = await handleOpenImage(deps);
-    expect(res).toBeNull();
+    expect(res).toEqual({ ok: false, reason: 'read-failed' });
   });
 
   it('F3: OpenImage stats the file and REJECTS an oversized image BEFORE reading it (no unbounded read/IPC clone)', async () => {
     // A multi-GB pick must never be readFile()'d + structured-cloned across IPC only
     // to be rejected in the renderer: the main side stats first and refuses past the
-    // 64 MB cap, returning null (honest no-op) without touching readFile.
+    // 64 MB cap, returning too-large without touching readFile.
     const readFile = vi.fn(async () => new Uint8Array([1, 2, 3]));
     const statSize = vi.fn(async () => MAX_BASE_MAP_IMAGE_BYTES + 1);
     const { deps } = makeDeps({ readFile: { readFile, statSize } });
 
     const res = await handleOpenImage(deps);
 
-    expect(res).toBeNull();
+    expect(res).toEqual({ ok: false, reason: 'too-large' });
     expect(statSize).toHaveBeenCalledWith('/d/pic.png');
     expect(readFile).not.toHaveBeenCalled(); // the giant file was never read
   });
@@ -638,7 +638,7 @@ describe('handlers take shared args and return shared return types (受け入れ
 
     const res = await handleOpenImage(deps);
 
-    expect(res).toBe(bytes);
+    expect(res).toEqual({ ok: true, bytes });
     expect(readFile).toHaveBeenCalledWith('/d/pic.png');
   });
 
@@ -647,7 +647,7 @@ describe('handlers take shared args and return shared return types (受け入れ
     // GROWS past it (a concurrent writer). Without a post-read length re-check, main
     // would return oversized bytes over IPC (unbounded main memory / IPC clone) and
     // rely on the renderer guard to reject them later. Re-check the ACTUAL read length
-    // against the SAME single-source cap and return null (honest no-op) so oversized
+    // against the SAME single-source cap and return too-large so oversized
     // bytes never cross the IPC boundary. The read result is a length-faked stand-in so
     // the test asserts the cap logic WITHOUT a real 64 MB allocation (only `.length` is
     // consulted by the guard, and the oversized bytes must never be returned anyway).
@@ -658,13 +658,12 @@ describe('handlers take shared args and return shared return types (受け入れ
 
     const res = await handleOpenImage(deps);
 
-    expect(res).toBeNull(); // the grown-past-cap bytes are NOT sent over IPC
+    expect(res).toEqual({ ok: false, reason: 'too-large' }); // the grown-past-cap bytes are NOT sent over IPC
     expect(readFile).toHaveBeenCalledWith('/d/pic.png');
   });
 
-  it('F5: OpenImage returns null (not a reject) when the PICKER itself fails (honest-null contract)', async () => {
-    // The dialog port throwing must resolve null across IPC, not reject — the same
-    // honest no-op a cancel / read failure yields. Regression: the dialog await used
+  it('F5: OpenImage returns read-failed (not a reject) when the PICKER itself fails', async () => {
+    // The dialog port throwing must resolve read-failed across IPC, not reject. Regression: the dialog await used
     // to sit OUTSIDE the try, so a picker rejection propagated across the IPC boundary.
     const { deps } = makeDeps({
       dialog: {
@@ -674,11 +673,11 @@ describe('handlers take shared args and return shared return types (受け入れ
       },
     });
 
-    await expect(handleOpenImage(deps)).resolves.toBeNull();
+    await expect(handleOpenImage(deps)).resolves.toEqual({ ok: false, reason: 'read-failed' });
     expect(deps.readFile.readFile).not.toHaveBeenCalled();
   });
 
-  it('F5: OpenImage returns null (not a reject) when the stat itself fails', async () => {
+  it('F5: OpenImage returns read-failed (not a reject) when the stat itself fails', async () => {
     const { deps } = makeDeps({
       readFile: {
         readFile: vi.fn(async () => new Uint8Array([1])),
@@ -686,7 +685,7 @@ describe('handlers take shared args and return shared return types (受け入れ
       },
     });
 
-    await expect(handleOpenImage(deps)).resolves.toBeNull();
+    await expect(handleOpenImage(deps)).resolves.toEqual({ ok: false, reason: 'read-failed' });
     expect(deps.readFile.readFile).not.toHaveBeenCalled();
   });
 
@@ -1023,7 +1022,8 @@ describe('sender allowlist (isTrustedSender / Codex MED)', () => {
     expect(deps.readFile.readFile).not.toHaveBeenCalled();
 
     const image = await handlers.get(IPC_CHANNEL.OpenImage)!(evt(1));
-    expect(image).toBeNull();
+    expect(image).toEqual({ ok: false, reason: 'cancelled' });
+    expect(deps.dialog.showOpenImageDialog).not.toHaveBeenCalled();
 
     // 非信頼 sender の commit は保存宛先を動かさない。
     deps.pendingLoadPath.set({ token: 't', path: '/x.gimoza' });

@@ -26,6 +26,7 @@ import {
   drawFace,
   enterEditMode,
   launchApp,
+  resizeWindow,
   squareCorners,
 } from './helpers';
 
@@ -422,8 +423,8 @@ test.describe('K-3 の機械検査 — 窓幅ごとに、素性表示の中身�
       extraArgs: ['--force-device-scale-factor=1.25'],
     });
     try {
-      await page.setViewportSize({ width: 1280, height: 800 });
-      await page.waitForTimeout(250);
+      // `page.setViewportSize` は倍率を 1 に替えてしまうので使わない。
+      await resizeWindow(app, page, 1280, 800);
 
       const before = await mapAreaRect(page);
       const overflow = await page.evaluate(() => ({
@@ -431,6 +432,7 @@ test.describe('K-3 の機械検査 — 窓幅ごとに、素性表示の中身�
         scrollW: document.documentElement.scrollWidth,
         innerW: window.innerWidth,
       }));
+      expect(overflow.dpr, '表示倍率 1.25 で起動していない').toBe(1.25);
       // 横スクロールが生えない = 行の合計が窓幅に収まっている。
       expect(overflow.scrollW).toBeLessThanOrEqual(overflow.innerW);
 

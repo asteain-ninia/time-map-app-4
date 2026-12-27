@@ -14,6 +14,8 @@ import {
   BASEMAP_REPLACE_REJECT_NOTICE,
   type BasemapReplacePorts,
 } from './basemap-replace';
+import { BASE_MAP_IMAGE_REJECTION, MAX_BASE_MAP_IMAGE_BYTES } from '../map/base-map-image-guard';
+import { BASEMAP_REPLACE_TEXT } from './strings';
 import { PRESET_BASEMAP_ID, FULL_WORLD_META } from '../../domain/basemap/index';
 import type { BaseMapReference } from '../../domain/persistence/index';
 
@@ -40,7 +42,7 @@ function makePorts(overrides: Partial<BasemapReplacePorts> = {}): {
   const applied: { source: string; meta: unknown; bytes: Uint8Array }[] = [];
   const notices: string[] = [];
   const ports: BasemapReplacePorts = {
-    pickImageBytes: async () => pngHeaderBytes(),
+    pickImage: async () => ({ ok: true, bytes: pngHeaderBytes() }),
     getBaseMap: () => PRESET_BASEMAP,
     applyReplacement: (next) => {
       applied.push({ ...next });
@@ -55,7 +57,7 @@ function makePorts(overrides: Partial<BasemapReplacePorts> = {}): {
 describe('runBasemapReplace — valid image adoption (FR-04)', () => {
   it('applies a valid PNG on a PRESET project: user marker source, kept meta, bytes', async () => {
     const bytes = pngHeaderBytes();
-    const { ports, applied } = makePorts({ pickImageBytes: async () => bytes });
+    const { ports, applied } = makePorts({ pickImage: async () => ({ ok: true, bytes: bytes }) });
 
     const outcome = await runBasemapReplace(ports);
 
@@ -73,7 +75,7 @@ describe('runBasemapReplace — valid image adoption (FR-04)', () => {
     const bytes = pngHeaderBytes();
     const { ports, applied } = makePorts({
       getBaseMap: () => USER_BASEMAP,
-      pickImageBytes: async () => bytes,
+      pickImage: async () => ({ ok: true, bytes: bytes }),
     });
 
     const outcome = await runBasemapReplace(ports);
@@ -88,8 +90,8 @@ describe('runBasemapReplace — valid image adoption (FR-04)', () => {
 });
 
 describe('runBasemapReplace — no-op / rejection paths', () => {
-  it('cancel (pickImageBytes → null) leaves everything unchanged, no notify', async () => {
-    const { ports, applied, notices } = makePorts({ pickImageBytes: async () => null });
+  it('cancel leaves everything unchanged, no notify', async () => {
+    const { ports, applied, notices } = makePorts({ pickImage: async () => ({ ok: false, reason: 'cancelled' }) });
 
     const outcome = await runBasemapReplace(ports);
 
@@ -101,7 +103,7 @@ describe('runBasemapReplace — no-op / rejection paths', () => {
   it('rejects明白に不正な bytes: notify + no apply (適用前に拒否)', async () => {
     const { ports, applied, notices } = makePorts({
       // Not a PNG / JPEG signature → guard UnknownFormat.
-      pickImageBytes: async () => new Uint8Array([1, 2, 3, 4]),
+      pickImage: async () => ({ ok: true, bytes: new Uint8Array([1, 2, 3, 4]) }),
     });
 
     const outcome = await runBasemapReplace(ports);
@@ -111,10 +113,28 @@ describe('runBasemapReplace — no-op / rejection paths', () => {
     expect(notices).toEqual([BASEMAP_REPLACE_REJECT_NOTICE]); // FR-115 honest reason
   });
 
+  it('B929: 断りの文の上限は、実際の上限と同じ', () => {
+    expect(BASEMAP_REPLACE_TEXT.tooLarge).toContain(`${MAX_BASE_MAP_IMAGE_BYTES / (1024 * 1024)} MB`);
+  });
+
+  it.each([
+    ['too-large', BASE_MAP_IMAGE_REJECTION.TooManyBytes, BASEMAP_REPLACE_TEXT.tooLarge],
+    ['read-failed', BASE_MAP_IMAGE_REJECTION.Unreadable, BASEMAP_REPLACE_TEXT.readFailed],
+  ] as const)('B929: 主プロセスが %s を返したら、理由を知らせて何も変えない', async (reason, rejection, notice) => {
+    const { ports, applied, notices } = makePorts({ pickImage: async () => ({ ok: false, reason }) });
+
+    expect(await runBasemapReplace(ports)).toEqual({
+      status: BASEMAP_REPLACE_OUTCOME.Rejected,
+      reason: rejection,
+    });
+    expect(applied).toHaveLength(0);
+    expect(notices).toEqual([notice]);
+  });
+
   it('honours an injected checkBytes verdict (guard is the single source)', async () => {
     const applyReplacement = vi.fn(() => true);
     const outcome = await runBasemapReplace({
-      pickImageBytes: async () => pngHeaderBytes(),
+      pickImage: async () => ({ ok: true, bytes: pngHeaderBytes() }),
       getBaseMap: () => PRESET_BASEMAP,
       applyReplacement,
       checkBytes: () => ({ ok: false, reason: 'badDimensions' }),
@@ -133,7 +153,7 @@ describe('runBasemapReplace — F4 async decode validation (header-valid but und
     const applyReplacement = vi.fn(() => true);
     const notices: string[] = [];
     const outcome = await runBasemapReplace({
-      pickImageBytes: async () => pngHeaderBytes(),
+      pickImage: async () => ({ ok: true, bytes: pngHeaderBytes() }),
       getBaseMap: () => PRESET_BASEMAP,
       applyReplacement,
       notify: (m) => notices.push(m),
@@ -152,7 +172,7 @@ describe('runBasemapReplace — F4 async decode validation (header-valid but und
   it('applies when the decode probe PROVES the bytes decode (probe is awaited before apply)', async () => {
     const probeOrder: string[] = [];
     const outcome = await runBasemapReplace({
-      pickImageBytes: async () => pngHeaderBytes(),
+      pickImage: async () => ({ ok: true, bytes: pngHeaderBytes() }),
       getBaseMap: () => PRESET_BASEMAP,
       applyReplacement: () => probeOrder.push('apply') > 0,
       decodeProbe: async (_bytes, mimeType) => {
@@ -175,7 +195,7 @@ describe('runBasemapReplace — F4 async decode validation (header-valid but und
     vi.stubGlobal('createImageBitmap', createImageBitmap);
     try {
       const outcome = await runBasemapReplace({
-        pickImageBytes: async () => pngHeaderBytes(),
+        pickImage: async () => ({ ok: true, bytes: pngHeaderBytes() }),
         getBaseMap: () => PRESET_BASEMAP,
         applyReplacement,
       });
@@ -193,7 +213,7 @@ describe('runBasemapReplace — F4 async decode validation (header-valid but und
     // the decoder, is where the gate bites. This keeps the seam usable in node tests.
     const applyReplacement = vi.fn(() => true);
     const outcome = await runBasemapReplace({
-      pickImageBytes: async () => pngHeaderBytes(),
+      pickImage: async () => ({ ok: true, bytes: pngHeaderBytes() }),
       getBaseMap: () => PRESET_BASEMAP,
       applyReplacement,
     });

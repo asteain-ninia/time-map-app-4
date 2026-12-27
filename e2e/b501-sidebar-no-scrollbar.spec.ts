@@ -1,9 +1,16 @@
 // B501: 右サイドバー全体に送り棒が出て、幅を食っていた。仕切りの枠線が高さの外へ足されていたのと、仕切りを
 // 下げた後に窓を縮めると上の区画が縮まなかったため。窓の高さと仕切りの位置ごとに、区画の合計が枠に収まることを見る。
 
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
+
 import { expect, test, type Page } from '@playwright/test';
 
-import { launchApp } from './helpers';
+import { history, leafTile } from '../src/domain/deletion/fixtures';
+import { serialize } from '../src/domain/persistence/index';
+import { buildTmap } from '../src/shell/io/tmap';
+import { buildEmptyProject } from '../src/ui/file-ops/save-context';
+import { launchApp, loadProject } from './helpers';
 
 const SIZES = [
   { width: 800, height: 600 },
@@ -46,6 +53,27 @@ test('B501: 右サイドバー全体に送り棒が出ない（仕切りを動�
         await expectNoScrollbar(page, `${String(start.height)}px の窓で ${key} を押した後`);
       }
     }
+  } finally {
+    await app.close();
+  }
+});
+
+test('地物が多くても、一覧の行の数で右サイドバーの中身が伸びない（仕切りを動かさない・動かした後）', async () => {
+  const path = test.info().outputPath('many.gimoza');
+  mkdirSync(dirname(path), { recursive: true });
+  const histories = Array.from({ length: 200 }, (_, i) => {
+    const id = `f${String(i)}`;
+    const tile = leafTile(id, -170 + (i % 20) * 16, -60 + Math.floor(i / 20) * 12, 8, 8);
+    return history(id, [{ year: 0, features: [tile.feature], vertices: tile.vertices }]);
+  });
+  writeFileSync(path, buildTmap({ manifest: serialize({ ...buildEmptyProject(), histories }), baseMapImage: new Uint8Array() }));
+  const { app, page } = await launchApp();
+  try {
+    expect(await loadProject(page, path)).toBe('loaded');
+    await expect(page.getByTestId('unified-list-count')).toHaveText('200件');
+    await expectNoScrollbar(page, '200 件');
+    await page.getByTestId('sidebar-splitter').press('End');
+    await expectNoScrollbar(page, '200 件で End を押した後');
   } finally {
     await app.close();
   }

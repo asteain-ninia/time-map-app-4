@@ -111,15 +111,17 @@ describe('useModalKeydown (shared modal a11y)', () => {
 });
 
 /** 重なりの画面のように、焦点を自分の板へ引き戻す側。 */
-function KeepFocusHarness(props: { readonly tick: number }): JSX.Element {
+function KeepFocusHarness(props: { readonly tick: number; readonly disabled?: 'button' | 'fieldset' }): JSX.Element {
   const ref = useRef<HTMLDivElement | null>(null);
   useKeepFocusInModal(ref);
   return (
     <div data-testid="lower-dialog" role="dialog" aria-modal="true" tabIndex={-1} ref={ref}>
       <span>{props.tick}</span>
-      <button type="button" data-testid="lower-button">
-        lower
-      </button>
+      <fieldset disabled={props.disabled === 'fieldset'}>
+        <button type="button" data-testid="lower-button" disabled={props.disabled === 'button'}>
+          lower
+        </button>
+      </fieldset>
     </div>
   );
 }
@@ -154,6 +156,16 @@ describe('useKeepFocusInModal（焦点の引き戻し）', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  // 押した［適用］が計算の間だけ押せなくなる形。ブラウザがフォーカスを外すのは描き直しの後なので、描き直した
+  // 時点では、押せなくなったボタンにまだ残っている。
+  it.each(['button', 'fieldset'] as const)('フォーカスのあるボタンが押せなくなったら（%s）、自分の画面へ戻す', (disabled) => {
+    const { rerender } = render(<KeepFocusHarness tick={0} />);
+    const button = screen.getByTestId('lower-button');
+    button.focus();
+    rerender(<KeepFocusHarness tick={1} disabled={disabled} />);
+    expect(document.activeElement).toBe(screen.getByTestId('lower-dialog'));
   });
 
   // 終了・入れ替えの確認が重なりの画面の上に出ている間、描き直しのたびに

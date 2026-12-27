@@ -32,6 +32,7 @@ import {
   type EquirectangularMeta,
 } from '../../domain/basemap/index';
 import type { BaseMapReference } from '../../domain/persistence/index';
+import type { OpenImageResponse } from '../../shell/ipc/contract';
 
 import {
   BASEMAP_ASPECT_CHOICE,
@@ -58,9 +59,9 @@ export const REPLACED_BASEMAP_SOURCE = 'assets/basemap.img';
 export const BASEMAP_REPLACE_OUTCOME = {
   /** A valid image was picked and applied (store + assets + display updated). */
   Applied: 'applied',
-  /** The user dismissed the picker, or it failed — honest no-op (無変更). */
+  /** The user dismissed the picker — honest no-op (無変更). */
   Cancelled: 'cancelled',
-  /** The picked bytes failed the image guard — rejected before apply (+notify). */
+  /** The picked image was too large / unreadable / failed the guard — rejected before apply (+notify). */
   Rejected: 'rejected',
   /** 選んでいる間に設定の画面が閉じたので、選んだ画像を使わなかった（B611）。 */
   Discarded: 'discarded',
@@ -107,11 +108,10 @@ export const BASEMAP_REPLACE_REJECT_NOTICE =
 /** The injected ports for {@link runBasemapReplace} (all effects are the caller's). */
 export interface BasemapReplacePorts {
   /**
-   * Pick the replacement image BYTES (the main-process image dialog via U15 IPC).
-   * Resolves `null` when the user cancels OR the pick fails — the flow then does
-   * nothing (honest no-op). Never throws for a cancel.
+   * Pick the replacement image (the main-process image dialog via U15 IPC). A cancel does
+   * nothing; a too-large / unreadable file is rejected with a notice (B929). Never throws.
    */
-  readonly pickImageBytes: () => Promise<Uint8Array | null>;
+  readonly pickImage: () => Promise<OpenImageResponse>;
   /** The project's CURRENT base-map reference (store domain.baseMap) — read live. */
   readonly getBaseMap: () => BaseMapReference;
   /**
@@ -196,7 +196,7 @@ function isPresetOrEmpty(source: string): boolean {
 
 /**
  * Run the FR-04 base-map replacement over the injected ports. Control flow:
- *   1. pick bytes; `null` ⇒ Cancelled (無変更, honest no-op);
+ *   1. pick; cancel ⇒ Cancelled (無変更, honest no-op), too large / unreadable ⇒ notify + Rejected;
  *   2. sync-guard the bytes (size / header / dimensions); reject ⇒ notify + Rejected
  *      (適用前に拒否, no half asset);
  *   3. async decode-probe the bytes (F4); undecodable ⇒ notify + Rejected — a header-
@@ -209,9 +209,18 @@ function isPresetOrEmpty(source: string): boolean {
 export async function runBasemapReplace(
   ports: BasemapReplacePorts,
 ): Promise<BasemapReplaceOutcome> {
-  const bytes = await ports.pickImageBytes();
-  // Cancel / picker-fail → do nothing (教訓 5.7 完了トリガー: キャンセルは無変更).
-  if (bytes === null) return { status: BASEMAP_REPLACE_OUTCOME.Cancelled };
+  const picked = await ports.pickImage();
+  if (!picked.ok) {
+    // Cancel → do nothing (教訓 5.7 完了トリガー: キャンセルは無変更).
+    if (picked.reason === 'cancelled') return { status: BASEMAP_REPLACE_OUTCOME.Cancelled };
+    const tooLarge = picked.reason === 'too-large';
+    ports.notify?.(tooLarge ? BASEMAP_REPLACE_TEXT.tooLarge : BASEMAP_REPLACE_TEXT.readFailed);
+    return {
+      status: BASEMAP_REPLACE_OUTCOME.Rejected,
+      reason: tooLarge ? BASE_MAP_IMAGE_REJECTION.TooManyBytes : BASE_MAP_IMAGE_REJECTION.Unreadable,
+    };
+  }
+  const { bytes } = picked;
 
   const check = (ports.checkBytes ?? checkBaseMapImageBytes)(bytes);
   if (!check.ok) {

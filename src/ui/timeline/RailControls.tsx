@@ -10,7 +10,7 @@
 // 「畳む → 器が縮む → もっと畳む」の輪が起きない。各まとまりの幅は `rail-fold.ts` の
 // 見積りと **同じ数を CSS で嵌める**ので、教訓 5.74 の「予算と実寸がずれる」も起きない。
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import type { Calendar } from '../../domain/time/calendar';
 import type { TimePoint } from '../../domain/time/time-point';
@@ -168,7 +168,8 @@ export function RailControls(props: RailControlsProps): JSX.Element {
     setRefusal(null);
   }, [projectLoadNonce]);
 
-  useEffect(() => {
+  // 描き直しと同時に追従させる。useEffect で遅らせると、年が動いた直後に入力した文字を今の年で上書きする。
+  useLayoutEffect(() => {
     if (dirty) return;
     setDraft(draftFromTimePoint(currentTime));
     setTouched(UNTOUCHED);
