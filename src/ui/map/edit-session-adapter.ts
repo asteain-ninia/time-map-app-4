@@ -105,6 +105,8 @@ export interface ReleaseProcessByTool<S> {
 }
 
 export interface SlideSnapNeighbours {
+  /** ドラッグの前に頂点があった位置（辺に足す頂点は辺の中点）。押した点と同じ周の経度。`SlideInput` の `origin` に渡す。 */
+  readonly origin?: WorldCoordinate;
   /** 近傍の末端地物の境界辺。`constrainSlide` の衝突判定に使う。 */
   readonly edges: readonly BoundaryEdge[];
   /** 近傍の末端地物のポリゴン。t=0 および端点での包含チェックに使う。 */
@@ -478,6 +480,7 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
     const movingSet = neighbours.movingSet;
     const slideInput = {
       start: live.start,
+      ...(neighbours.origin !== undefined ? { origin: neighbours.origin } : {}),
       target: preview,
       edges: neighbours.edges,
       candidates: neighbours.candidates,
@@ -554,6 +557,7 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
           const atSnap = deps.neighboursAt!(snapTarget.position, live);
           const checked = constrainSlide({
             start: live.start,
+            ...(atSnap.origin === undefined ? {} : { origin: atSnap.origin }),
             target: snapTarget.position,
             edges: atSnap.edges,
             candidates: atSnap.candidates,
