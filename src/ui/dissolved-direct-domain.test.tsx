@@ -405,6 +405,53 @@ describe('国が終わっている年に、最上位の地物として残った�
     }
   });
 
+  const RENAME_LATER = (year: number) => (r: DomainRoot): DomainRoot => edit(r, 'D', year, rename);
+  it.each([
+    ['国の戻った後に名前を変える', RENAME_LATER(1950)],
+    ['国の戻った後に角を動かす', (r: DomainRoot) => edit(r, 'D', 1950, (f) => f, [['d2', 22, 12]])],
+    ['国の戻る年ちょうどに名前を変える', RENAME_LATER(1900)],
+  ] as const)('%s: 直轄領を終わらせてから国の戻る年を無くす・新しくしても、利用者が書いた記録は残る', (_name, later) => {
+    const end = (r: DomainRoot): DomainRoot => setEnd(r, 'D', 1000, 1850);
+    for (const change of [(r: DomainRoot) => deleteAnchor(r, 'P', 1900), (r: DomainRoot) => moveReturn(r, 1970)]) {
+      const straight = end(change(later(world(true))));
+      for (const done of [change(end(later(world(true)))), change(later(end(world(true))))]) {
+        for (const y of [1849, 1850, 1899, 1900, 1949, 1950, 1969, 1970, 3000]) expect(picture(done, y), String(y)).toEqual(picture(straight, y));
+        expect(roleOf(done, 'D', 1950)).toBe('最上位');
+        quiet(done);
+      }
+    }
+  });
+
+  it('名前を変えた年より古い記録を終わらせても、国の戻る年を新しくすると、変えた名前が新しい戻る年まで続く', () => {
+    const op = (r: DomainRoot): DomainRoot => setEnd(r, 'D', 1000, 1700);
+    const named = edit(world(true), 'D', 1750, rename);
+    const done = moveReturn(op(named), 1950);
+    expect(looks(done)).toEqual(looks(op(moveReturn(named, 1950))));
+    expect(at(done, 'D', 1949)?.attributes.name).toBe('旧領');
+    quiet(done);
+  });
+
+  it('解散の年に変えた名前は、その記録を終わらせてから国の戻る年を無くしても、国の戻った後に角を動かした記録へ届く', () => {
+    const base = edit(edit(world(true), 'D', 1750, rename), 'D', 1950, (f) => f, [['d2', 22, 12]]);
+    const op = (r: DomainRoot): DomainRoot => setEnd(r, 'D', 1750, 1800);
+    const done = deleteAnchor(op(base), 'P', 1900);
+    expect(looks(done)).toEqual(looks(op(deleteAnchor(base, 'P', 1900))));
+    expect(at(done, 'D', 1950)?.attributes.name).toBe('旧領');
+    quiet(done);
+  });
+
+  it.each([2000, 2100])('国が 2 回戻るとき、終了年を 1850 年から %s 年へ入力し直しても、2 回目に戻る年からの直轄領は残る', (year) => {
+    const { histories } = world(true);
+    const before = project([...histories.filter((h) => h.featureId !== F('P')), hist('P', [
+      { year: 1000, end: 1700, ...country() }, { year: 1900, end: 2000, ...country() }, { year: 2200, ...country() },
+    ])]);
+    const straight = setEnd(before, 'D', 1000, year);
+    const done = setEnd(setEnd(before, 'D', 1000, 1850), 'D', 1000, year);
+    for (const y of [1850, 1900, 1999, 2000, 2099, 2100, 2199, 2200, 3000]) expect(picture(done, y), String(y)).toEqual(picture(straight, y));
+    expect(roleOf(done, 'D', 2200)).toBe('Pの直轄領');
+    quiet(done);
+  });
+
   it('国の戻る年を後から無くすとき、直轄領の新しい年に別の名前を付けてあれば、名前はその年の手前で止まる。色は続く', () => {
     const named = edit(world(true), 'D', 1950, (f) => withAttributes(f, withName(f.attributes, '別の名')));
     const painted = edit(named, 'D', 1800, (f) => ({ ...rename(f), color: createColorInfo(false, '#aa0000', '#bb0000', '#cc0000') }));
