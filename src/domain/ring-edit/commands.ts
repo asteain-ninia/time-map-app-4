@@ -373,10 +373,9 @@ export function addEnclave(
 }
 
 /**
- * Dispatch an add to the hole / enclave command by the auto-classified mode. The
- * caller passes the mode decided at first click ({@link classifyFirstClick}); we
- * also assert it against the drafted first vertex so the two branches stay the
- * complete partition (対概念 — 教訓 2.10). Both members are always reachable.
+ * 描いた輪を、穴か飛び地（`mode`。1 点目で決まる）として足す。{@link addHole} と {@link addEnclave} の本体で、確定と、描いて
+ * いる途中の検証も通る。親は 1 点目の場所で決める（{@link ringParentAt}）。左右の端まで描いた輪は一周の輪郭に書き直し、帯の形
+ * なら内側の輪も足して、そこに収まる既存の輪を付け替える（B665）。
  */
 export function addRing(
   feature: LeafFeature,
