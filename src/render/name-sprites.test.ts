@@ -240,6 +240,11 @@ describe('名前の色', () => {
     expect(nameColors('rgba(16, 16, 64, 0.3)', '#000000').fill).toBe('hsl(240, 45%, 20%)');
     expect(nameColors('rgba(0, 0, 0, 0.175)', '#000000').fill).toBe('hsl(0, 0%, 20%)');
   });
+
+  it('どちらの字も同じくらい見える境目では、書き出す（丸めた）色で比べる', () => {
+    expect(nameColors('rgba(30, 35, 240, 0.7)', '#000000').fill).toBe('hsl(239, 45%, 20%)');
+    expect(nameColors('rgba(20, 70, 160, 0.7)', '#000000').fill).toBe('hsl(219, 45%, 20%)');
+  });
 });
 
 describe('placedNamesOverlap', () => {

@@ -51,14 +51,17 @@ export function nameColors(fill: string, stroke: string): NameColors {
   }
   const lightness = (max + min) / 510;
   const saturation = range === 0 ? 0 : (range / 255 / (1 - Math.abs(2 * lightness - 1))) * 100;
+  // 書き出す色は整数に丸める。明るさも丸めた色で比べないと、わずかな差の色で見分けにくいほうを選ぶ。
+  const hueDeg = Number((hue * 60).toFixed(0));
+  const saturationWithin = (limit: number): number => Number(Math.min(limit, saturation).toFixed(0));
   const shade = (limit: number, light: number): string =>
-    `hsl(${(hue * 60).toFixed(0)}, ${Math.min(limit, saturation).toFixed(0)}%, ${String(light)}%)`;
+    `hsl(${String(hueDeg)}, ${String(saturationWithin(limit))}%, ${String(light)}%)`;
   /** {@link shade} の色の相対輝度。 */
   const shadeLuminance = (limit: number, light: number): number => {
     const level = light / 100;
-    const spread = (Math.min(limit, saturation) / 100) * Math.min(level, 1 - level);
+    const spread = (saturationWithin(limit) / 100) * Math.min(level, 1 - level);
     const channel = (n: number): number => {
-      const k = (n + hue * 2) % 12;
+      const k = (n + hueDeg / 30) % 12;
       return 255 * (level - spread * Math.max(-1, Math.min(k - 3, 9 - k, 1)));
     };
     return luminance(channel(0), channel(8), channel(4));
