@@ -3,15 +3,35 @@
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import { alignMultiPolygon, commonLonFrame, placeInLonFrame, replicateAcrossSeam } from '../geo/index';
 import { countLongEdgesInMultiPolygon, restoreDroppedPoints, subdivideLongEdges } from '../geo/long-edge';
-import { intersection, isOk, quantizeScalar, union, type GeoMultiPolygon, type GeoPolygon } from '../geometry/index';
+import { intersection, isOk, quantizeScalar, settledUnion, union, type BooleanOpResult, type GeoMultiPolygon, type GeoPolygon } from '../geometry/index';
 import { areasMatchWithinRounding, netLonLatArea, sameLandAcrossSeam } from './subtract-across-seam';
 
-export type PeriodicUnion = { readonly kind: 'ok'; readonly area: GeoMultiPolygon } | { readonly kind: 'rejected' | 'unrepresentable' };
+export type PeriodicUnion =
+  | {
+      readonly kind: 'ok';
+      readonly area: GeoMultiPolygon;
+      /** 断られた和を組み直したか（{@link rebuiltUnion}）。元の辺から 1 目盛りに満たない幅だけ外れた頂点が増えることがある。 */
+      readonly rebuilt?: true;
+    }
+  | { readonly kind: 'rejected' | 'unrepresentable' };
 
 /** U06の空の面との和は全片を1回で揃える。途中の交点を格子へ丸めていく逐次の和にしない。 */
 function fullUnion(pieces: readonly GeoPolygon[]) {
   const ordered = pieces.map(poly => ({ poly, key: JSON.stringify(poly) })).sort((a,b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
   return union([], ordered.map(p => p.poly));
+}
+
+/**
+ * {@link fullUnion} が断った面を、2 つずつ、座標の目盛りの整数で組み直して足す（B935）。針のような面が隣の面の角や辺にほぼ接する
+ * ときに使う。広さと元の頂点の検算は `settledUnion` が 1 回ごとに行う。
+ */
+function rebuiltUnion(pieces: readonly GeoPolygon[]): BooleanOpResult {
+  let out: BooleanOpResult = settledUnion([], pieces.slice(0, 1));
+  for (const piece of pieces.slice(1)) {
+    if (!isOk(out)) break;
+    out = settledUnion(out.result, [piece]);
+  }
+  return out;
 }
 
 function lonExtent(poly: GeoPolygon): { west: number; east: number } {
@@ -54,11 +74,13 @@ function matchesWindow(area: GeoMultiPolygon, reference: GeoMultiPolygon, window
 export function periodicUnion(areas: readonly GeoMultiPolygon[], keepPoints: readonly WorldCoordinate[], purpose: 'record' | 'calculation'): PeriodicUnion {
   const frame = commonLonFrame(areas);
   const placed = placeInLonFrame(areas, frame);
-  const joined = fullUnion(placed.flat());
+  const direct = fullUnion(placed.flat());
+  const joined = isOk(direct) || purpose === 'calculation' ? direct : rebuiltUnion(placed.flat());
   if (!isOk(joined)) return { kind: 'rejected' };
+  const mark = joined === direct ? {} : { rebuilt: true as const };
   if (!frame.wraps) {
     const result = restoreDroppedPoints(joined.result, keepPoints);
-    return { kind: 'ok', area: purpose === 'calculation' ? subdivideLongEdges(result) : result };
+    return { kind: 'ok', area: purpose === 'calculation' ? subdivideLongEdges(result) : result, ...mark };
   }
   const window = windowOf(joined.result);
   const cut = intersection(joined.result, window);
@@ -75,5 +97,5 @@ export function periodicUnion(areas: readonly GeoMultiPolygon[], keepPoints: rea
   // 穴の中の飛び地も、外周と同じ周へ置く（単一の整列処理）。
   const result = alignMultiPolygon(restored, frame.ref);
   if (!matchesWindow(result, cut.result, window)) return { kind: 'unrepresentable' };
-  return { kind: 'ok', area: result };
+  return { kind: 'ok', area: result, ...mark };
 }

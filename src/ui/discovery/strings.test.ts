@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  BUNDLE_STRINGS,
   DIAGNOSTICS_STRINGS,
   ERROR_HANDLING_STRINGS,
   FILTER_STRINGS,
@@ -31,14 +30,10 @@ describe('discovery strings are Japanese (FR-115)', () => {
 
   // 2026-09-05（増分 4 の手直し F3）: 検索モーダルの文言（`SEARCH_STRINGS`）は消した。
   // モーダルは増分 4 で一覧の絞り込みへ統合され、画面から到達できなくなっている。
-  // 代わりに、いま画面に出ている一覧・まとまり・検索して移動の文言を見る。
-  it('一覧・作業のまとまり・検索して移動の文言が日本語で揃っている', () => {
+  // 代わりに、いま画面に出ている一覧・検索して移動の文言を見る。
+  it('一覧・検索して移動の文言が日本語で揃っている', () => {
     expect(LEDGER_STRINGS.filterPlaceholder).toMatch(JP);
     expect(LEDGER_STRINGS.hiddenTitleIndividual).toMatch(JP);
-    expect(BUNDLE_STRINGS.expressionPlaceholder).toContain('例:');
-    expect(BUNDLE_STRINGS.invalidExpression).toMatch(JP);
-    // **エンジン由来の英語を混ぜない**（手直し B11）。
-    expect(/[A-Za-z]/.test(BUNDLE_STRINGS.invalidExpression)).toBe(false);
     expect(JUMP_STRINGS.placeholder).toMatch(JP);
   });
 

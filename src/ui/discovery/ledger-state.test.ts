@@ -36,11 +36,10 @@ describe('対象の印（`markedFeatures`。増分 7 / 設計書 §D.5）', () =
     expect([...back.marked]).toEqual([B]);
   });
 
-  it('印は選択・展開・束に触らない（別概念であることを型でなく振る舞いで固定する）', () => {
+  it('印は選択・展開に触らない（別概念であることを型でなく振る舞いで固定する）', () => {
     const next = toggleMarked(DEFAULT_LEDGER_STATE, A);
     expect(next.expanded).toBe(DEFAULT_LEDGER_STATE.expanded);
     expect(next.collapsed).toBe(DEFAULT_LEDGER_STATE.collapsed);
-    expect(next.bundle).toBe(DEFAULT_LEDGER_STATE.bundle);
     expect(next.query).toBe(DEFAULT_LEDGER_STATE.query);
   });
 

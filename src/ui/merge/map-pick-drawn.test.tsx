@@ -66,6 +66,7 @@ function mount(options: { readonly marked?: readonly string[]; readonly centerLo
       <>
         <OptionBar store={optionBar} />
         <MergeToolController<DomainRoot>
+          neighbourBorders={() => () => true}
           store={store}
           startProcess={b.startProcess}
           ids={b.ids}

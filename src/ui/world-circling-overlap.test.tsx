@@ -172,6 +172,20 @@ const overlapRows = (root: DomainRoot): readonly Inconsistency[] =>
     .map((row) => row.inconsistency).filter((i) => i.timeRange !== undefined && i.featureIds.length === 2);
 
 describe('重なりの解決のまわり', () => {
+  // 三角形の角が、一周の外周の辺から 1 目盛り未満だけ離れる。集合演算へ渡す写しを
+  // 減らすと、丸めが変わって、穴が外周の切り込みになる。
+  it('外周に 1 目盛り未満で接する三角形を残すと、削った面に穴が 1 本できる（B952）', () => {
+    const kept = face('A', [[-76.8993861, -39.8867561], [-61.8993861, -39.8867531], [-67.4493861, -39.8867585]]);
+    const added = face('B', [
+      [176.1534934, -33.7148444], [110.581484, -42.70389], [20.3241354, -37.1328688],
+      [-64.6413086, -29.4275725], [-89.1574635, -50.3459397],
+    ], 'south');
+    const root = addKeeping(project([oneYear(kept, 800)]), added, 'A');
+    expectSettled(root, kept, added);
+    expect(landAt(root, 'B')!.map(({ outer, holes }) => [outer.points.length, holes.map((hole) => hole.points.length)]))
+      .toEqual([[7, [3]]]);
+  });
+
   it.each([
     ['南極側の輪', face('A', [[0, -60], [120, -60], [-120, -60]], 'south'), box(10, -70, 20, -50)],
     ['西回りに頂点が並ぶ輪', face('A', [[0, 60], [-120, 60], [120, 60]], 'north'), box(10, 50, 20, 70)],

@@ -5,27 +5,12 @@
 
 import { describe, expect, it, vi } from 'vitest';
 
-import { asFeatureId } from '../../domain/ids';
-import { BUNDLE_KIND } from '../discovery/index';
 
 import { createSessionStore } from './store';
 
 interface TestDomain {
   readonly tag: string;
 }
-
-const BUNDLE = {
-  presetId: 'kana-area',
-  label: 'b',
-  kind: BUNDLE_KIND.Expression,
-  expression: 'x',
-  members: [
-    { featureId: asFeatureId('a'), baselineName: 'a', baselineKindLabel: '' },
-    { featureId: asFeatureId('b'), baselineName: 'b', baselineKindLabel: '' },
-  ],
-  cursor: 0,
-  createdAt: '2026-09-05T00:00:00.000Z',
-};
 
 function storeOf() {
   return createSessionStore<TestDomain>({ initialDomain: { tag: 'd0' } });
@@ -34,7 +19,6 @@ function storeOf() {
 const WRITES: ReadonlyArray<readonly [string, (s: ReturnType<typeof storeOf>) => void]> = [
   ['updateProjectSetting', (s) => s.getState().updateProjectSetting('gridVisible', false)],
   ['setProjectTimelineRangeYears', (s) => s.getState().setProjectTimelineRangeYears(10, 20)],
-  ['setBundle', (s) => s.getState().setBundle(BUNDLE)],
 ];
 
 describe('読み込みの間の書き込み', () => {
@@ -62,15 +46,6 @@ describe('読み込みの間の書き込み', () => {
     write(store);
     expect(refused).not.toHaveBeenCalled();
     expect(store.getState().projectDirty).toBe(true);
-  });
-
-  it('束の送りも断る（送りは保存される）', () => {
-    const store = storeOf();
-    store.getState().setBundle(BUNDLE);
-    const before = store.getState().ledger;
-    store.getState().setDocumentLoadActive(true);
-    store.getState().setBundleCursor(1);
-    expect(store.getState().ledger).toBe(before);
   });
 
   // 1-3: アプリ全体設定はプロジェクトの中身ではないので、読み込みの間も断らない（以前は書類を

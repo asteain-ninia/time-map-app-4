@@ -41,6 +41,7 @@ import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../
 import { createMergeVertexReuseCheck, createVertexReuseCheck, type VertexReuseCheck } from '../vertex-reuse';
 
 import { uniteLeafShapes } from './leaf-union';
+import { createNeighbourBorders, type NeighbourBorders } from './neighbour-borders';
 import { mergeResultEndAt, mergeRunAt } from './result-period';
 
 /** 結果地物の、ある時点の形。 */
@@ -394,6 +395,8 @@ export interface MergedLandInput {
   readonly landsAt: (t: TimePoint) => readonly TargetLand[];
   /** `t` の和で、主体の記録の頂点をそのまま使ってよいか。 */
   readonly reusable: (t: TimePoint) => VertexReuseCheck;
+  /** 断られた和を組み直してよいかを決める、隣の地物との境（`leaf-union.ts`）。省略時は組み直さずに断る。 */
+  readonly neighbours?: NeighbourBorders;
   /** `times` より古い時点に決まっている形と、その和が出した付け替え。無ければ、最初の時点から作る。 */
   readonly start?: MergeSeriesLand & { readonly remap: VertexRemap; readonly lands: readonly TargetLand[] };
   /** `start` が無いとき、最初の形が輪の番号を引き継ぐ形（{@link ringIdsFromPreviousYear}）。 */
@@ -465,6 +468,7 @@ export function walkMergedLand(input: MergedLandInput):
         createVertexStore(leaves.flatMap((l) => [...l.store.byId.values()])),
         ids,
         input.reusable(t),
+        input.neighbours,
       );
       if (united.kind !== 'ok') return { kind: 'refused', at: t, featureIds: lands.map((l) => l.featureId) };
       land = united;
@@ -517,6 +521,7 @@ function planWithTiming(input: MergeSeriesInput, timing: ReturnType<typeof serie
     times: candidates.filter((t) => end === null || compare(t, end, calendar) < 0),
     landsAt,
     reusable: (t) => reusableAt(histories, t, calendar),
+    neighbours: createNeighbourBorders(histories, input.targetIds),
     start: { ...first, lands: landsAt(at) },
     ids: input.ids,
   });
@@ -556,6 +561,7 @@ export function previewMergeResultSeries(
     createVertexStore(leaves.flatMap((l) => [...l.store.byId.values()])),
     ids,
     createMergeVertexReuseCheck(histories, at, calendar),
+    createNeighbourBorders(histories, targetIds),
   );
   if (united.kind !== 'ok') return undefined;
   return planWithTiming({ histories, targetIds, at, calendar, first: united, ids: () => ids }, timing);

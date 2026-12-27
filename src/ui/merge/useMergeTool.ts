@@ -45,6 +45,7 @@ import {
   type PropertyDecision,
   type MergeProposal,
   type MergeRejected,
+  type NeighbourBorders,
 } from '../../domain/merge/index';
 
 import { MERGE_STRINGS } from './strings';
@@ -86,6 +87,8 @@ export interface UseMergeToolOptions<S> {
    * 省略時は常に使い回す。
    */
   readonly reusableVertex?: () => VertexReuseCheck;
+  /** 断られた和を組み直してよいかを決める、主体の隣の地物との境（`createNeighbourBorders`）。省略時は組み直さずに断る。 */
+  readonly neighbourBorders?: (targetIds: readonly FeatureId[]) => NeighbourBorders;
   readonly startProcess: StartMergeProcess<S>;
   /** 確定を局面ごと断るなら真を返す（読み込みの間。理由は呼ばれた側が状態行へ出す）。 */
   readonly refuseCommit?: () => boolean;
@@ -235,7 +238,7 @@ function rejectionMessage(rejection: MergeRejected): string {
 }
 
 export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
-  const { resolveFeatures, resolveStore, anchorTime, ids, reusableVertex, startProcess, refuseCommit } =
+  const { resolveFeatures, resolveStore, anchorTime, ids, reusableVertex, neighbourBorders, startProcess, refuseCommit } =
     options;
   const liveRevision = options.liveRevision;
   const resolveRecordedFeatures = options.resolveRecordedFeatures;
@@ -412,6 +415,7 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
         propertyDecision,
         ids,
         ...(reusableVertex === undefined ? {} : { reusable: reusableVertex() }),
+        ...(neighbourBorders === undefined ? {} : { neighbours: neighbourBorders(targetIds) }),
         ...(options?.directDomainNameOverride === undefined
           ? {}
           : { directDomainNameOverride: options.directDomainNameOverride }),
@@ -462,6 +466,7 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
       targetIds,
       ids,
       reusableVertex,
+      neighbourBorders,
       startProcess,
       onCommitted,
       askBeforeCommit,

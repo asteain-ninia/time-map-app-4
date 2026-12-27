@@ -230,14 +230,12 @@ describe('B534: 開く・新規作成の後に、前の書類の一時的な状�
     ['失敗', { ok: false, reason: 'read-failed', message: '読めません' }],
   ];
 
-  /** 戻れる年・再生・作業のまとまりの式と種類・年の欄の打ちかけを、前の書類に作る。 */
+  /** 戻れる年・再生・年の欄の打ちかけを、前の書類に作る。 */
   const prepare = async (app: AppBench): Promise<void> => {
     // 再生の刻みだけを止める。実時間のままだと、PC が混んでいるときに 1 コマ進んで、戻れる年が 1 つ増える。
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     await jump(app, 1300);
     await jump(app, 1500);
-    act(() => { fireEvent.change(screen.getByTestId('bundle-preset'), { target: { value: 'kana-sea' } }); });
-    act(() => { fireEvent.change(screen.getByTestId('bundle-expression'), { target: { value: '^前の書類の式' } }); });
     act(() => { fireEvent.change(yearInput(), { target: { value: '77' } }); });
     act(() => { fireEvent.click(playButton()); });
     await app.flush();
@@ -245,18 +243,14 @@ describe('B534: 開く・新規作成の後に、前の書類の一時的な状�
   };
 
   for (const [name, replace] of replacements) {
-    it(`${name}: 戻れる年・再生・作業のまとまりの式と種類・年の欄の打ちかけを捨てる`, async () => {
+    it(`${name}: 戻れる年・再生・年の欄の打ちかけを捨てる`, async () => {
       const app = await mount();
-      const preset = (screen.getByTestId('bundle-preset') as HTMLSelectElement).value;
-      const expression = (screen.queryByTestId('bundle-expression') as HTMLInputElement | null)?.value;
       await prepare(app);
       const nonce = app.store.getState().projectLoadNonce;
       await replace(app);
       expect(app.store.getState().projectLoadNonce).toBe(nonce + 1);
 
       expect(playButton().getAttribute('aria-pressed')).toBe('false');
-      expect((screen.getByTestId('bundle-preset') as HTMLSelectElement).value).toBe(preset);
-      expect((screen.queryByTestId('bundle-expression') as HTMLInputElement | null)?.value).toBe(expression);
       expect(yearInput().value).toBe('0');
       await back(app);
       expect(yearOf(app)).toBe(0);
@@ -275,8 +269,6 @@ describe('B534: 開く・新規作成の後に、前の書類の一時的な状�
       const nonce = app.store.getState().projectLoadNonce;
       await openWith(app, answer);
       expect(app.store.getState().projectLoadNonce).toBe(nonce);
-      expect((screen.getByTestId('bundle-preset') as HTMLSelectElement).value).toBe('kana-sea');
-      expect((screen.getByTestId('bundle-expression') as HTMLInputElement).value).toBe('^前の書類の式');
       expect(yearInput().value).toBe('77');
       expect(playButton().getAttribute('aria-pressed')).toBe('true');
       act(() => { fireEvent.click(playButton()); });

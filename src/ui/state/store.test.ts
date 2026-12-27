@@ -1458,7 +1458,7 @@ describe('mode/tool switch discards transient selection (教訓 5.2)', () => {
   });
 
   // 増分 4 の手直し B12 / 所有者の裁定「読むだけでも選べる・読める・直せない」。
-  // 鍵を掛けて掛け直すと選択が消えていたので、束のカーソルだけが残って食い違った。
+  // 鍵を掛けて掛け直すと選択が消えていた。
   it('setMode は「読むだけ ⇄ 直せる」では選択を捨てない（道具だけ外す）', () => {
     const store = makeStore(undefined, {
       mode: EDIT_MODE.Edit,
@@ -2514,7 +2514,7 @@ const TOOL_MODE_OPERATIONS: Readonly<Record<string, OperationEntry>> = {
     why: '同上。',
     run: (s) => s.getState().setFilterEmphasizedDepth(1),
   },
-  // -- 地物一覧・束 ---------------------------------------------------------
+  // -- 地物一覧 ---------------------------------------------------------
   setLedgerMode: {
     group: 'invariant',
     why: '一覧は別の軸。',
@@ -2535,21 +2535,6 @@ const TOOL_MODE_OPERATIONS: Readonly<Record<string, OperationEntry>> = {
     group: 'invariant',
     why: '同上。',
     run: (s) => s.getState().expandLedgerPath([A_FEATURE]),
-  },
-  setBundle: {
-    group: 'invariant',
-    why: '束は別の軸。null で解除しても道具は動かない。',
-    run: (s) => s.getState().setBundle(null),
-  },
-  setBundleCursor: {
-    group: 'invariant',
-    why: '同上。',
-    run: (s) => s.getState().setBundleCursor(0),
-  },
-  setBundleOnlyUnfinished: {
-    group: 'invariant',
-    why: '同上。',
-    run: (s) => s.getState().setBundleOnlyUnfinished(true),
   },
   // -- 対象の印（`markedFeatures`。増分 7 / 設計書 §D.5）-----------------------
   // 表示状態と同じ扱い（保存ファイルに載らない）ので、不変条件の走査に入れる。
@@ -2636,7 +2621,6 @@ const TOOL_MODE_OPERATIONS: Readonly<Record<string, OperationEntry>> = {
       st.markProjectWritten({
         domain: st.domain,
         projectSettings: st.projectSettings,
-        bundle: st.ledger.bundle,
       });
     },
   },
