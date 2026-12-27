@@ -10,6 +10,7 @@ import { featureByIdAt, leafTargetShapeAt } from './live-lookup';
 import type { HeldDrawingTarget } from './shell/draft-selection';
 import { TOOL_ID } from './shell/tools';
 import type { Camera, Viewport } from '../render';
+import { FEATURE_KIND } from '../domain/feature';
 import type { FeatureId } from '../domain/ids';
 import type { DomainRoot } from './consistency-context';
 import type { RecordAddCommit, RecordCommit } from './commit-ports';
@@ -292,7 +293,11 @@ export function useToolHost({
       // 出す「地物の追加を行いました」を、共有したときだけ上書きする。
       const shared = committed?.sharedVertexCount ?? 0;
       if (result.status === PROCESS_STATUS.Committed && shared > 0) {
-        announceResult(APP_STRINGS.addedWithSharedVertices(shared));
+        const { domain, currentTime } = store.getState();
+        const isLine = featureByIdAt(domain, currentTime, newFeatureId)?.kind === FEATURE_KIND.Line;
+        announceResult(
+          isLine ? APP_STRINGS.lineAddedWithSharedVertices(shared) : APP_STRINGS.addedWithSharedVertices(shared),
+        );
       }
     },
     [recordAddCommit, store, announceResult],
