@@ -187,6 +187,36 @@ describe('一緒に動く頂点が、面や親の切れ込みを通り抜けな�
   });
 });
 
+describe('斜めの辺の上に確定した頂点を、その中心を押して引き直す（B938）', () => {
+  const H: readonly LonLat[] = [[8.2, 9.6], [11.6, 3.8], [9.4, 4.2]];
+  const to: LonLat = [13.6, 10.8];
+  const inParent = () => [oneYear(face('B', { at: [[14, -18], [38, 14], [22, 26], [10, 10], [-6, 22], [-18, 6]] }, [{ at: H }]))];
+  const besideFace = () => [oneYear(face('A', { at: [[10, 10], [22, 26], [6, 38], [-6, 22]] })), oneYear(face('B', { at: H }))];
+  const rigFor = (world: () => ReturnType<typeof inParent>): EditRig => {
+    const rig = createEditRig(world(), { centerLon: 11, centerLat: 9, zoom: 20, snapDistancePx: 0 });
+    rig.use(Y(1000), TOOL_ID.EditVertex, 'B');
+    return rig;
+  };
+  describe.each([['親の凹んだ角', inParent], ['隣の面の角', besideFace]] as const)('%s', (_, world) => {
+    it.each([1, 8])('止まった所から同じ目標へ引き直すと、目標まで動く（%s 回）', (steps) => {
+      const rig = rigFor(world);
+      rig.drag(H[0]!, to, steps);
+      const at = rig.dragged!.preview;
+      if (!has(rig, 'B', to)) expect(rig.drag([at.lon, at.lat], to, steps)).toBe('committed');
+      expect(has(rig, 'B', to)).toBe(true);
+    });
+
+    it('一緒に動く頂点が斜めの辺の上にあっても、離れる向きには全部が動く', () => {
+      const rig = rigFor(world);
+      rig.drag(H[0]!, to, 1);
+      const ids = shapesAt(rig.root, Y(1000)).get('B')!.at(-1)!.map((v) => v.id);
+      rig.selectVertices('B', ids);
+      expect(rig.drag(H[1]!, [H[1]![0] + 1.92, H[1]![1] - 1.44])).toBe('committed');
+      expect(has(rig, 'B', [H[1]![0] + 1.92, H[1]![1] - 1.44])).toBe(true);
+    });
+  });
+});
+
 describe('目盛り 1〜2 個ぶんの細い斜めの面へ、頂点を引く（B870）', () => {
   it.each([
     ['幅が約 1.5 目盛り', [[-1, 4], [1, -4], [1, -3.9999994], [-1, 4.0000006]], [[-0.0018229, 0.0113458], [-0.0068229, 0.0713458], [0.0031771, 0.0313458]], [-0.010566, 0.0338307], 4],

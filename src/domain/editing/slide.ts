@@ -33,10 +33,11 @@ import { rigidMoveDelta } from './rigid-delta';
 import {
   orientationSign,
   pointInCells,
-  pointInPolygon,
   POINT_LOCATION,
+  segmentRelation,
   segmentsIntersect,
   SEGMENT_RELATION,
+  type PointLocation,
 } from '../geometry/predicates';
 import type { GeoPolygon } from '../geometry/types';
 import { ringBBox, type BBox } from '../spatial/bbox';
@@ -187,6 +188,50 @@ function len(u: { lon: number; lat: number }): number {
   return Math.hypot(u.lon, u.lat);
 }
 
+/** 目盛りの半分を 1 とした座標。目盛りの点と、その 2 点の中点は整数になる。どちらでもない点は、そのままの値で返す。 */
+function halfCells(p: WorldCoordinate): WorldCoordinate {
+  const scaled = (degrees: number): number => {
+    const value = degrees * 2 * QUANTIZE_SCALE, whole = Math.round(value);
+    return Math.abs(value - whole) < 1e-3 ? whole : value;
+  };
+  return { lon: scaled(p.lon), lat: scaled(p.lat) };
+}
+
+/** {@link halfCells} の逆。 */
+function fromHalfCells(p: WorldCoordinate): WorldCoordinate {
+  return { lon: p.lon / (2 * QUANTIZE_SCALE), lat: p.lat / (2 * QUANTIZE_SCALE) };
+}
+
+const polygonCells = new WeakMap<GeoPolygon, GeoPolygon>();
+
+/**
+ * `p` が面の内側・境界・外側のどれか。目盛りの整数で決める（B938）。度の値で決めると、斜めの辺にちょうど載っている
+ * 頂点の多くが内側か外側に読まれ、面の中や親の外から始まる動きとして扱われる。確定の検査も目盛りの整数で比べる。
+ */
+function locate(p: WorldCoordinate, polygon: GeoPolygon): PointLocation {
+  let cells = polygonCells.get(polygon);
+  if (cells === undefined) {
+    cells = polygon.map((ring) => ring.map(halfCells));
+    polygonCells.set(polygon, cells);
+  }
+  return pointInCells(halfCells(p), cells);
+}
+
+/** 点 `p` が、直線 a→b のどちら側か（{@link orientationSign} の符号）。目盛りの整数で決める。 */
+function sideOf(a: WorldCoordinate, b: WorldCoordinate, p: WorldCoordinate): number {
+  return orientationSign(halfCells(a), halfCells(b), halfCells(p));
+}
+
+/** 目盛りの整数で交わると分かっている 2 本の交点。度の値では交わらないと読まれる形（頂点のすぐ脇）は、比で求める。 */
+function crossingPoint(p1: WorldCoordinate, p2: WorldCoordinate, a: WorldCoordinate, b: WorldCoordinate): WorldCoordinate {
+  const { point } = segmentsIntersect(p1, p2, a, b);
+  if (point !== undefined) return point;
+  const edge = sub(b, a);
+  const side = (p: WorldCoordinate): number => Math.abs(edge.lon * (p.lat - a.lat) - edge.lat * (p.lon - a.lon));
+  const t = side(p1) / Math.max(side(p1) + side(p2), Number.MIN_VALUE);
+  return add(p1, { lon: (p2.lon - p1.lon) * t, lat: (p2.lat - p1.lat) * t });
+}
+
 /**
  * The parameter t in [0,1] of the FIRST crossing of segment [start,target]
  * against edge [a,b], or undefined when the moved segment does not cross the edge.
@@ -208,15 +253,18 @@ function crossingParameter(
   a: WorldCoordinate,
   b: WorldCoordinate,
 ): number | undefined {
-  const rel = segmentsIntersect(start, target, a, b);
-  const isProper = rel.relation === SEGMENT_RELATION.Proper;
-  const isInteriorEndpoint = rel.relation === SEGMENT_RELATION.Endpoint;
-  if ((!isProper && !isInteriorEndpoint) || rel.point === undefined) return undefined;
+  // ふれあいか交差かは、目盛りの整数で決める（B938）。度の値で決めると、目盛りの上では辺にちょうど載っている始点が
+  // 端数で辺の向こう側に読まれ、始点でのふれあいが交差になって、そこから動けない。
+  const [s, e, p, q] = [halfCells(start), halfCells(target), halfCells(a), halfCells(b)];
+  const { relation, point: touch } = segmentRelation(s, e, p, q);
+  const isInteriorEndpoint = relation === SEGMENT_RELATION.Endpoint;
+  if (relation !== SEGMENT_RELATION.Proper && !isInteriorEndpoint) return undefined;
+  const point = touch === undefined ? crossingPoint(start, target, a, b) : fromHalfCells(touch);
   const motion = sub(target, start);
   const motionLen2 = dot(motion, motion);
   if (motionLen2 < EPS2) return undefined;
   // t = projection of (point - start) onto motion, normalized.
-  const toPoint = sub(rel.point, start);
+  const toPoint = sub(point, start);
   const t = dot(toPoint, motion) / motionLen2;
   if (t < -EPS || t > 1 + EPS) return undefined;
   // For an endpoint touch, only count it as a fresh crossing when the touch lies
@@ -287,7 +335,7 @@ function strictlyInside(p: WorldCoordinate, polygon: GeoPolygon): boolean {
     outerBoxes.set(polygon, box);
   }
   return p.lon > box.minX && p.lon < box.maxX && p.lat > box.minY && p.lat < box.maxY &&
-    pointInPolygon(p, polygon) === POINT_LOCATION.Inside;
+    locate(p, polygon) === POINT_LOCATION.Inside;
 }
 
 /** True iff `p` lies strictly inside any candidate terminal polygon (penetration). */
@@ -301,11 +349,15 @@ function isInsideAnyCandidate(
   return undefined;
 }
 
-/** 動ける範囲。`legal` は点の合法性、`edges` は通り道がまたいではいけない辺、`candidates` は中を通ってはいけない面。 */
+/**
+ * 動ける範囲。`legal` は点の合法性、`edges` は通り道がまたいではいけない辺、`candidates` は中を通ってはいけない面、
+ * `containment` は外を通ってはいけない親。
+ */
 interface Passage {
   readonly legal: (p: WorldCoordinate) => boolean;
   readonly edges: readonly BoundaryEdge[];
   readonly candidates: readonly CandidateTerminal[];
+  readonly containment?: ParentContainment;
 }
 
 /** `p` のまわりの目盛りの 9 点を、`p` に近い順に返す。 */
@@ -331,8 +383,7 @@ function gridAround(p: WorldCoordinate): WorldCoordinate[] {
  */
 function reachNear(from: WorldCoordinate, p: WorldCoordinate, passage: Passage): WorldCoordinate | undefined {
   return gridAround(p).find((q) => passage.legal(q) &&
-    firstContact(from, q, passage.edges) === undefined &&
-    legEntersCandidate(from, q, passage.candidates) === undefined);
+    firstContact(from, q, passage.edges) === undefined && !legLeavesPassage(from, q, passage));
 }
 
 /**
@@ -345,7 +396,7 @@ function besideEdge(
   side: number,
   legal: (q: WorldCoordinate) => boolean,
 ): WorldCoordinate | undefined {
-  return gridAround(p).find((q) => orientationSign(edge.a, edge.b, q) * side >= 0 && legal(q));
+  return gridAround(p).find((q) => sideOf(edge.a, edge.b, q) * side >= 0 && legal(q));
 }
 
 /**
@@ -445,6 +496,13 @@ function legEntersCandidate(
   return undefined;
 }
 
+/** 途中に辺との交差が無い区間 from→to が、面の中か親の外を通るか。`skip` は {@link legEntersCandidate} と同じ。 */
+function legLeavesPassage(from: WorldCoordinate, to: WorldCoordinate, passage: Passage, skip?: CandidateTerminal): boolean {
+  if (legEntersCandidate(from, to, passage.candidates, skip) !== undefined) return true;
+  const mid = { lon: (from.lon + to.lon) / 2, lat: (from.lat + to.lat) / 2 };
+  return passage.containment !== undefined && len(sub(to, from)) >= EPS && isOutsideContainment(mid, passage.containment);
+}
+
 /**
  * 接線の滑りの脚 from→to を、候補の中を通らない範囲に切り詰める（B163）。終点だけを見ると、
  * 滑りの途中にある別の候補を横切れた。
@@ -459,17 +517,16 @@ function legEntersCandidate(
 function clipSlideLeg(
   from: WorldCoordinate,
   to: WorldCoordinate,
-  edges: readonly BoundaryEdge[],
-  candidates: readonly CandidateTerminal[],
+  passage: Passage,
   skip?: CandidateTerminal,
 ): WorldCoordinate {
-  const contact = firstContact(from, to, edges);
+  const contact = firstContact(from, to, passage.edges);
   let end = to;
   if (contact !== undefined) {
     const motion = sub(to, from);
     end = projectOntoEdge(add(from, { lon: motion.lon * contact.t, lat: motion.lat * contact.t }), contact.edge);
   }
-  return legEntersCandidate(from, end, candidates, skip) === undefined ? end : from;
+  return legLeavesPassage(from, end, passage, skip) ? from : end;
 }
 
 /**
@@ -485,19 +542,19 @@ function slideAlongEdge(
   passage: Passage,
   owner?: CandidateTerminal,
 ): WorldCoordinate | undefined {
-  const { legal, edges, candidates } = passage;
+  const { legal } = passage;
   const raw = add(pos, tangentialComponent(motion, edge.a, edge.b));
   const from = owner === undefined ? pos : returnAcross(pos, owner.polygon, legal);
   if (from === undefined) {
     if (!legal(raw)) return undefined;
-    const slid = clipSlideLeg(pos, raw, edges, candidates, owner);
+    const slid = clipSlideLeg(pos, raw, passage, owner);
     return len(sub(slid, pos)) < EPS ? undefined : slid;
   }
   // 始点が辺の直線の上なら、動きが向かう側の反対が、来た側。
-  const side = orientationSign(edge.a, edge.b, from) || -orientationSign(edge.a, edge.b, add(from, motion));
+  const side = sideOf(edge.a, edge.b, from) || -sideOf(edge.a, edge.b, add(from, motion));
   const end = slideGoal(raw, edge, side, legal);
   if (end === undefined) return undefined;
-  const slid = reachNear(from, clipSlideLeg(from, end, edges, candidates), passage);
+  const slid = reachNear(from, clipSlideLeg(from, end, passage), passage);
   return slid === undefined || len(sub(slid, pos)) < EPS ? undefined : slid;
 }
 
@@ -555,7 +612,7 @@ export interface SlideInput {
  * legally contained (境界接触は外周非交差に含めない, matching FR-25 boundary conventions).
  */
 function isOutsideContainment(p: WorldCoordinate, containment: ParentContainment): boolean {
-  return containmentRegions(containment).some((parent) => pointInPolygon(p, regionWithVertex(parent, p)) === POINT_LOCATION.Outside);
+  return containmentRegions(containment).some((parent) => locate(p, regionWithVertex(parent, p)) === POINT_LOCATION.Outside);
 }
 
 function regionWithVertex(parent: ParentContainment, p: WorldCoordinate): GeoPolygon {
@@ -601,7 +658,7 @@ function constrainWithinParent(
   // precondition, so any unsafe slide result falls back to the last safe pos.
   const isSafe = (p: WorldCoordinate): boolean =>
     !isOutsideContainment(p, containment) && isInsideAnyCandidate(p, candidates) === undefined;
-  const passage: Passage = { legal: isSafe, edges: [...edges, ...otherEdges], candidates };
+  const passage: Passage = { legal: isSafe, edges: [...edges, ...otherEdges], candidates, containment };
 
   for (let pass = 0; pass < MAX_SLIDE_PASSES; pass += 1) {
     const motion = sub(target, pos);
@@ -681,7 +738,7 @@ function constrainWithinParent(
 
     // Slide tangentially, again projected onto the edge line so the slid point sits
     // exactly on the boundary (not a hair outside from FP) before the inside test.
-    const side = orientationSign(contact.edge.a, contact.edge.b, pos);
+    const side = sideOf(contact.edge.a, contact.edge.b, pos);
     const newTarget = slideGoal(projectOntoEdge(add(contactPoint, tangent), contact.edge), contact.edge, side, isSafe);
     if (newTarget === undefined) {
       // The tangential slide along an oblique parent edge re-exits past the shared
@@ -762,7 +819,7 @@ function leavesFromRoundedStart(
 ): boolean {
   const boundaryTargetOwners: CandidateTerminal[] = [];
   for (const c of candidates) {
-    const loc = pointInPolygon(target, c.polygon);
+    const loc = locate(target, c.polygon);
     if (loc === POINT_LOCATION.Inside) return false;
     if (loc === POINT_LOCATION.Boundary) boundaryTargetOwners.push(c);
   }
@@ -800,7 +857,7 @@ function recordedStart(
 ): WorldCoordinate | undefined {
   if (legal(origin)) return origin;
   const rings = isInsideAnyCandidate(origin, candidates)?.polygon ??
-    containmentRegions(containment).map((c) => regionWithVertex(c, origin)).find((region) => pointInPolygon(origin, region) === POINT_LOCATION.Outside);
+    containmentRegions(containment).map((c) => regionWithVertex(c, origin)).find((region) => locate(origin, region) === POINT_LOCATION.Outside);
   return rings === undefined ? undefined : returnAcross(origin, rings, legal);
 }
 
@@ -909,7 +966,7 @@ export function constrainSlide(input: SlideInput): SlideResult {
     // exactly on the boundary (not a hair inside from residual FP normal error) before
     // the inside test below — without this projection the leak put the committed vertex
     // strictly inside the diamond on oblique entry angles (U24 fuzz CEX).
-    const side = orientationSign(contact.edge.a, contact.edge.b, pos);
+    const side = sideOf(contact.edge.a, contact.edge.b, pos);
     const newTarget = slideGoal(projectOntoEdge(add(contactPoint, tangent), contact.edge), contact.edge, side, outside);
     const reached = reachNear(pos, contactPoint, passage);
     if (reached === undefined) break; // 来た側に目盛りの点が無い（狭いすき間）。確かめた位置に留まる。
@@ -1140,7 +1197,7 @@ function isOutsideContainmentAt(
   containment: ParentContainment,
   offset: { lon: number; lat: number },
 ): boolean {
-  return pointInPolygon(p, containmentRegionAt(containment, offset)) === POINT_LOCATION.Outside;
+  return locate(p, containmentRegionAt(containment, offset)) === POINT_LOCATION.Outside;
 }
 
 const ZERO_OFFSET = { lon: 0, lat: 0 } as const;
@@ -1184,22 +1241,10 @@ function movedPointLegal(
   return !premises.parents.some((parent) => isOutsideContainmentAt(moved, parent, offset));
 }
 
-/** 目盛りの半分を 1 とした座標。目盛りの点と、その 2 点の中点は整数になる。どちらでもない点は、そのままの値で返す。 */
-function halfCells(p: WorldCoordinate): WorldCoordinate {
-  const scaled = (degrees: number): number => {
-    const value = degrees * 2 * QUANTIZE_SCALE, whole = Math.round(value);
-    return Math.abs(value - whole) < 1e-3 ? whole : value;
-  };
-  return { lon: scaled(p.lon), lat: scaled(p.lat) };
-}
-
 /**
  * 一緒に動く頂点の区間 from→to の途中が、面の中も親の外も通らないか（B872）。境界の上から境界の上へ、面の中だけを
  * 通る区間は、辺との交差も、着いた先の判定も見つけない。途中に動かない辺との交差が無い区間を渡すので、中点で見る。
  * 親も動くときは、半分だけ動いた形と比べる。
- *
- * 斜めの辺に沿う区間の中点は、度の計算の端数で辺の反対側に読まれることがある。そう読まれたときだけ、目盛りの整数で
- * 確かめる。確かめないと、面に沿って動く頂点が全体を止める。
  */
 function movedLegLegal(
   from: WorldCoordinate,
@@ -1208,15 +1253,7 @@ function movedLegLegal(
   premises: ReturnType<typeof premisesOf>,
 ): boolean {
   const half = { lon: (to.lon - from.lon) / 2, lat: (to.lat - from.lat) / 2 };
-  const mid = add(from, half);
-  const exactly = (polygon: GeoPolygon): ReturnType<typeof pointInCells> =>
-    pointInCells(halfCells(mid), polygon.map((ring) => ring.map(halfCells)));
-  if (premises.enforceCandidates && candidates.some(({ polygon }) =>
-    strictlyInside(mid, polygon) && exactly(polygon) === POINT_LOCATION.Inside)) return false;
-  return !premises.parents.some((parent) => {
-    const region = containmentRegionAt(parent, half);
-    return pointInPolygon(mid, region) === POINT_LOCATION.Outside && exactly(region) === POINT_LOCATION.Outside;
-  });
+  return movedPointLegal(add(from, half), candidates, half, premises);
 }
 
 /** 一緒に動く頂点が `from` から `to` まで、動かない辺をまたがず、面の中や親の外も通らずに行けるか。 */
