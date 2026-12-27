@@ -127,7 +127,7 @@ export interface MergeToolControllerProps<S> {
   /** 元の頂点を結んだ国が使い回してよいかの判定（確定の時点で作る。省略時は常に使い回す）。 */
   readonly reusableVertex?: () => VertexReuseCheck;
   /** `useMergeTool` の同じ名前の口。 */
-  readonly neighbourBorders?: (targetIds: readonly FeatureId[]) => NeighbourBorders;
+  readonly neighbourBorders: (targetIds: readonly FeatureId[]) => NeighbourBorders;
   /** The features effective at the merge anchor time (live-lookup). */
   readonly resolveFeatures: ResolveFeatures;
   /**
@@ -256,7 +256,7 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
     liveRevision,
     ids,
     ...(reusableVertex === undefined ? {} : { reusableVertex }),
-    ...(neighbourBorders === undefined ? {} : { neighbourBorders }),
+    neighbourBorders,
     startProcess,
     onCommitted,
     onCancelled: releaseToolOnCancel,

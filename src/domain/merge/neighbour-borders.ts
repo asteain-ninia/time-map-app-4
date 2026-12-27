@@ -47,9 +47,13 @@ const onEveryTurn = (edges: readonly Edge[]): Edge[] =>
 /** 経度を 1 周で畳んだ点の鍵。 */
 const keyOf = ({ x, y }: Cell): string => `${String(((x % TURN) + TURN) % TURN)},${String(y)}`;
 
+/** 面の辺。輪の経度は日付変更線で 1 周とぶことがあるので、辺は短いほうの向きで読む。 */
 const edgesOf = (mp: GeoMultiPolygon): Edge[] =>
   mp.flatMap((polygon) =>
-    polygon.flatMap((ring) => ring.map((p, i): Edge => [cellOf(p), cellOf(ring[(i + 1) % ring.length]!)])),
+    polygon.flatMap((ring) => ring.map((p, i): Edge => {
+      const [a, b] = [cellOf(p), cellOf(ring[(i + 1) % ring.length]!)];
+      return [a, { x: b.x - TURN * Math.round((b.x - a.x) / TURN), y: b.y }];
+    })),
   );
 
 /** 地物の辺。頂点の体が無い辺は飛ばす。 */
