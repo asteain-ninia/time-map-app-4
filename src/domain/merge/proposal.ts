@@ -46,6 +46,7 @@ import { REUSE_ALWAYS, type VertexReuseCheck } from '../vertex-reuse';
 import { createEditProposal, type EditProposal } from '../consistency/index';
 import type { TimePoint } from '../time/time-point';
 import { PARENT_DECISION, type ParentDecision } from '../affiliation/decision';
+import type { CarryAcrossAbsence } from '../affiliation/parent-carry';
 import { affiliationRejectMessage } from '../affiliation/messages';
 import { mergeParentVerdict } from './candidates';
 import { PROPERTY_DECISION, type PropertyDecision } from './decision';
@@ -133,6 +134,11 @@ export interface MergeProposal {
   readonly directDomainNameOverride?: string;
   /** プロパティの引き継ぎ元に選んだ結合対象（新しく入力したなら無い）。結果地物の直轄領の手本を選ぶのに使う（`result-direct-domain.ts`）。 */
   readonly propertySourceId?: FeatureId;
+  /**
+   * 形だけ無い期間を挟んで再び存在する主体を、その年からも結果地物に含めるか（B389・B558。結合のダイアログの選択。
+   * `AffiliationProposal.carryAcrossAbsence` と同じ値。無ければ含める）。
+   */
+  readonly carryAcrossAbsence?: CarryAcrossAbsence;
 }
 
 export interface MergeRejected {
@@ -273,6 +279,8 @@ export interface BuildMergeProposalInput {
   readonly reusable?: VertexReuseCheck;
   /** 置き場の直轄領の名前（{@link MergeProposal.directDomainNameOverride}）。空文字は「指定なし」。 */
   readonly directDomainNameOverride?: string;
+  /** 再び存在する主体の扱い（{@link MergeProposal.carryAcrossAbsence}）。 */
+  readonly carryAcrossAbsence?: CarryAcrossAbsence;
 }
 
 /**
@@ -371,6 +379,7 @@ export function buildMergeProposal(input: BuildMergeProposalInput): MergeProposa
       ...assembled.proposal,
       ...(nameOverride === '' ? {} : { directDomainNameOverride: nameOverride }),
       ...(propertyDecision.kind === PROPERTY_DECISION.Inherit ? { propertySourceId: propertyDecision.sourceId } : {}),
+      ...(input.carryAcrossAbsence === undefined ? {} : { carryAcrossAbsence: input.carryAcrossAbsence }),
     },
   };
 }

@@ -142,6 +142,7 @@ function planResultSeries(
       const mint = deterministicMint(root, proposed);
       return { nextVertexId: () => asVertexId(mint('v')), nextRingId: () => asRingId(mint('r')) };
     },
+    carryAcrossAbsence: snapshot.carryAcrossAbsence,
   });
   return plan.kind === 'ok' ? plan : refuseLaterShape(root, plan, anchorTime, calendar);
 }
@@ -169,6 +170,7 @@ function planResultDirectDomain(
     calendar,
     ids: () => ({ nextVertexId: () => asVertexId(mint('v')), nextRingId: () => asRingId(mint('r')) }),
     nextFeatureId: () => asFeatureId(mint('f')),
+    carryAcrossAbsence: snapshot.carryAcrossAbsence,
   });
   return plan?.kind === 'refused' ? refuseLaterShape(root, plan, anchorTime, calendar) : plan;
 }
@@ -313,7 +315,13 @@ export function applyMergeProposal(
   // 下位領域と続く結ぶ対象の、確定の年の記録（ここで結合した年に割った錨）は、手順 2 が提案の姿で書き直す。
   const moved = moveMergeRecords(
     current.histories,
-    { targetIds: snapshot.targetIds, endingIds: snapshot.deletedIds, gainingId, resultId: snapshot.resultFeatureId },
+    {
+      targetIds: snapshot.targetIds,
+      endingIds: snapshot.deletedIds,
+      gainingId,
+      resultId: snapshot.resultFeatureId,
+      carryAcrossAbsence: snapshot.carryAcrossAbsence,
+    },
     anchorTime,
     calendar,
   );

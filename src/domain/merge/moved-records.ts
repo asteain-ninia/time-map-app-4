@@ -13,7 +13,7 @@ import { dissolvedStayAt, releaseDissolvedAt } from '../affiliation/dissolved-di
 import { cutDormantRecordsOfMoved } from '../affiliation/direct-domain-records';
 import { emptiedPlansBetween, NOWHERE_RECORD, recordsWithMovedParents, type EmptiedParentPlan } from '../affiliation/emptied-parents';
 import { repointParentWithin } from '../affiliation/interval-edit';
-import { applyParentCarry } from '../affiliation/parent-carry';
+import { applyParentCarry, type CarryAcrossAbsence } from '../affiliation/parent-carry';
 import { cutSeries, insideAny, intersectIntervals, mergeIntervals, subtractIntervals, type TimeInterval } from '../affiliation/series-intervals';
 import { dropVacatedAggregates, withAncestors } from '../affiliation/vacated-aggregates';
 import { seriesCarriesOwner } from '../editing/ownerless-history';
@@ -38,6 +38,8 @@ export interface MergeMove {
   /** 結果地物を下位領域に得る既にある地物（新しく作る上位領域なら、その置き場。無ければ最上位）。 */
   readonly gainingId: FeatureId | undefined;
   readonly resultId: FeatureId;
+  /** 形だけ無い期間を越えて再び現れる主体も、結果地物へ入れるか（結合のダイアログの選択）。 */
+  readonly carryAcrossAbsence?: CarryAcrossAbsence | undefined;
 }
 
 /** {@link moveMergeRecords} の結果。 */
@@ -54,7 +56,7 @@ export interface MovedMergeRecords {
 /** `at` の合体で、主体とその下位領域の記録を動かす（先頭の注記）。`histories` は確定の前の記録。 */
 export function moveMergeRecords(
   histories: readonly FeatureHistory[],
-  { targetIds, endingIds, gainingId, resultId }: MergeMove,
+  { targetIds, endingIds, gainingId, resultId, carryAcrossAbsence }: MergeMove,
   at: TimePoint,
   calendar: Calendar,
 ): MovedMergeRecords {
@@ -72,7 +74,7 @@ export function moveMergeRecords(
     at,
     calendar,
   );
-  const later = planMergeLater(before, targetIds, endingIds, gainingId, at, calendar);
+  const later = planMergeLater(before, targetIds, endingIds, gainingId, at, calendar, carryAcrossAbsence);
   // 1. **結合の後も続く結ぶ対象（混在の結合の末端）の後の年の錨も、上位領域を結果地物に変える**（所属変更の引き継ぎと
   // 同じ規則。`affiliation/parent-carry.ts`）。後の年の錨の所属が移る前のままなら結果地物へ書き換え、所属が本当に変わって
   // いる錨・時間的飛び地の後の錨で止める。引き継ぎは記録の始まりの年で相手を引き当てるので、区間を切る前に書く。
@@ -221,7 +223,7 @@ function recordsStartingIn(
  */
 function resultStandIns(
   { before, later }: MovedMergeRecords,
-  { targetIds, gainingId }: Omit<MergeMove, 'resultId'>,
+  { targetIds, gainingId, carryAcrossAbsence }: Omit<MergeMove, 'resultId'>,
   at: TimePoint,
   calendar: Calendar,
 ): readonly FeatureHistory[] {
@@ -248,7 +250,7 @@ function resultStandIns(
     later.fates.length === new Set(targetIds).size &&
     later.fates.every(({ featureId }) => insideAny(at, spansWhere(featureId, true), calendar));
   if (leafOnly) {
-    const end = mergeResultEndAt(before, targetIds, at, calendar);
+    const end = mergeResultEndAt(before, targetIds, at, calendar, carryAcrossAbsence);
     return [historyOf(createLeafFeature(PREVIEW_RESULT_ID, attributes, color, shape, under), [{ start: at, end }])];
   }
   const land = mergeIntervals(

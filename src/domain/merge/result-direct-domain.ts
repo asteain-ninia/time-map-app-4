@@ -20,6 +20,7 @@
 // - 歴史の錨は、形か、手本から取る中身が変わる年にだけ作る。
 
 import { directDomainIntervalsOf } from '../affiliation/direct-domain-records';
+import type { CarryAcrossAbsence } from '../affiliation/parent-carry';
 import {
   featurePresence,
   insideAny,
@@ -100,6 +101,8 @@ export interface MergeDirectDomainInput {
   readonly calendar: Calendar;
   readonly ids: () => PieceIdPorts;
   readonly nextFeatureId: () => FeatureId;
+  /** 形だけ無い期間を越えて再び現れる主体も、結果地物へ入れるか（結合のダイアログの選択）。 */
+  readonly carryAcrossAbsence?: CarryAcrossAbsence | undefined;
 }
 
 /** 主体と、合体した年からの続き。 */
@@ -215,9 +218,10 @@ function ownLandsOf(
   endingIds: readonly FeatureId[],
   at: TimePoint,
   calendar: Calendar,
+  carryAcrossAbsence: CarryAcrossAbsence | undefined,
 ): OwnLands {
   const runs = [...new Set(endingIds)].flatMap((featureId): TargetRun[] => {
-    const run = mergeRunAt(histories, featureId, at, calendar);
+    const run = mergeRunAt(histories, featureId, at, calendar, carryAcrossAbsence);
     return run === undefined ? [] : [{ featureId, run }];
   });
   const { records, times } = recordsAndTimes(histories, runs, at, calendar);
@@ -261,7 +265,7 @@ function ownLandsOf(
 /** 結果地物の直轄領の計画（先頭の決まり）。作り直さなくてよければ undefined。 */
 export function planMergeDirectDomain(input: MergeDirectDomainInput): MergeDirectDomainPlan | undefined {
   const { histories, result, at, calendar } = input;
-  const own = ownLandsOf(histories, input.endingIds, at, calendar);
+  const own = ownLandsOf(histories, input.endingIds, at, calendar, input.carryAcrossAbsence);
   if (own.movesAsIs()) return undefined;
   const { runs, records, times, foldedIds } = own;
   const walked = own.walk(input.ids);
@@ -324,8 +328,9 @@ export function previewMergeDirectDomain(
   endingIds: readonly FeatureId[],
   at: TimePoint,
   calendar: Calendar,
+  carryAcrossAbsence?: CarryAcrossAbsence,
 ): { readonly kind: 'ok'; readonly steps: readonly DirectDomainStep[] } | Extract<MergeDirectDomainPlan, { readonly kind: 'refused' }> {
-  const own = ownLandsOf(histories, endingIds, at, calendar);
+  const own = ownLandsOf(histories, endingIds, at, calendar, carryAcrossAbsence);
   const ids = previewIds();
   const walked = own.walk(() => ids);
   if (walked.kind !== 'ok') return walked;

@@ -6,7 +6,9 @@
 // 重なった。
 //
 // **規則**: 消える地物は、結合した年で終わる。結合した年から、途切れずに居続ける区間（`result-period.ts` の `mergeRunAt`）の
-// 終わりまで居なくなる。時間的飛び地を挟んで後に戻る錨は残し、その年から記録どおりに戻る。
+// 終わりまで居なくなる。時間的飛び地を挟んで後に戻る錨は残し、その年から記録どおりに戻る。記録が続いたまま形だけ無い期間
+// （下位領域が居ない間の国など）の後も居なくなるかは、結合のダイアログの選択（`carryAcrossAbsence`。B389・B558）で決まる。
+// 続く末端の結ぶ対象の引き継ぎも、同じ選択に従う。
 // 結合のダイアログは、居なくなる区間にある後の年の錨を一覧で見せる。
 //
 // **消える地物を上位領域に指す記録**（所有者の答え 2026-12-11。B262・B77 の州 P）: 消える地物を上位領域に指す記録は、
@@ -37,7 +39,7 @@
 import { resolveAt } from '../anchor-series';
 import { directChildrenWithin, recordChangeFlags } from '../affiliation/interval-edit';
 import { insideAny, type TimeInterval } from '../affiliation/series-intervals';
-import { CARRY_DESTINATION, planParentCarry, type ParentCarryPlan } from '../affiliation/parent-carry';
+import { CARRY_DESTINATION, planParentCarry, type CarryAcrossAbsence, type ParentCarryPlan } from '../affiliation/parent-carry';
 import { recordInSeriesAt } from '../editing/containing-history';
 import { isDirectDomainLeaf } from '../feature';
 import type { FeatureId } from '../ids';
@@ -67,6 +69,7 @@ export function planMergeTargetFates(
   endingIds: readonly FeatureId[],
   at: TimePoint,
   calendar: Calendar,
+  carryAcrossAbsence?: CarryAcrossAbsence,
 ): readonly MergeTargetFate[] {
   return endingIds.flatMap((featureId): MergeTargetFate[] => {
     const entries = histories.find((h) => h.featureId === featureId)?.series.entries ?? [];
@@ -74,8 +77,9 @@ export function planMergeTargetFates(
     if (resolved.kind !== 'present') return [];
     const index = entries.indexOf(resolved.entry);
     if (!resolved.entry.anchor.snapshot.features.some((f) => f.id === featureId)) return [];
-    const gone = mergeRunAt(histories, featureId, at, calendar);
-    if (gone === undefined) return [];
+    const run = mergeRunAt(histories, featureId, at, calendar, carryAcrossAbsence);
+    if (run === undefined) return [];
+    const gone: TimeInterval = { start: run.start, end: run.goneUntil };
     const changes = recordChangeFlags(entries, featureId, histories, calendar);
     const besidesShape = recordChangeFlags(entries, featureId, histories, calendar, true);
     const laterAnchorStarts: TimePoint[] = [];
@@ -155,8 +159,9 @@ export function planMergeLater(
   gainingId: FeatureId | undefined,
   at: TimePoint,
   calendar: Calendar,
+  carryAcrossAbsence?: CarryAcrossAbsence,
 ): MergeLaterPlan {
-  const fates = planMergeTargetFates(histories, endingIds, at, calendar);
+  const fates = planMergeTargetFates(histories, endingIds, at, calendar, carryAcrossAbsence);
   const ending = new Set<FeatureId>(endingIds);
   const survivors = [...new Set(targetIds)].filter((id) => !ending.has(id));
   const carryPlans =
@@ -172,7 +177,7 @@ export function planMergeLater(
           calendar,
           undefined,
           // 置き場が上位領域が終わった後の年の直轄領でも、結果地物はその直轄領が戻る年から最上位で続く。
-          { acrossDestinationReturn: true },
+          { acrossDestinationReturn: true, ...(carryAcrossAbsence === undefined ? {} : { carryAcrossAbsence }) },
         );
   const adoptions: MergeAdoption[] = fates.map((fate) => ({
     fromId: fate.featureId,
