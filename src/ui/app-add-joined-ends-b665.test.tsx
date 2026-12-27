@@ -48,6 +48,15 @@ async function draw(app: AppBench, points: readonly LonLat[], name = '国 A'): P
   act(() => { fireEvent.change(screen.getByTestId('add-name'), { target: { value: name } }); });
   await app.click('add-save');
 }
+async function tapWithoutSnap(app: AppBench, [lon, lat]: LonLat): Promise<void> {
+  const layer = screen.getByTestId('add-input-layer');
+  const { screenToWorld } = (window as unknown as { __E2E__: { screenToWorld(x: number, y: number): { lon: number; lat: number } } }).__E2E__;
+  const [o, e] = [screenToWorld(0, 0), screenToWorld(100, 100)];
+  const at = { clientX: ((lon - o.lon) * 100) / (e.lon - o.lon), clientY: ((lat - o.lat) * 100) / (e.lat - o.lat), ctrlKey: true, button: 0, pointerId: 1 };
+  act(() => { fireEvent.pointerDown(layer, { ...at, buttons: 1 }); });
+  act(() => { fireEvent.pointerUp(layer, { ...at, buttons: 0 }); });
+  await app.flush();
+}
 const root = (app: AppBench): DomainProject => app.store.getState().domain;
 const leafNamed = (app: AppBench, name: string) => {
   const found = featuresAt(root(app), Y(1000)).find((f) => f.attributes.name === name);
@@ -109,6 +118,22 @@ describe('地図の左右の端まで描いた面（B665）', () => {
     expect(ringsOf(app)).toEqual(['territory south: -180,-60 -90,-70 0,-58 90,-68']);
     expect(leafNamed(app, '国 A').shape.rings[0]!.vertexIds.map(String)).toContain('v-180/-60');
     expect(said()).toContain(APP_STRINGS.addedEndsJoined);
+  });
+
+  it('左右の端の 2 つの角のうち、後から置いた角だけが吸着していても、その頂点を共有する', async () => {
+    const app = await open([face('N', box(170, -30, -180, -10))]);
+    await app.click('tool-add.area');
+    for (const [i, [lon, lat]] of BAND.entries()) {
+      // 右の端の (180,-30) だけは、Ctrl を押して（吸着を切って）置く。
+      if (i === 5) await tapWithoutSnap(app, [lon, lat]);
+      else await app.tap('add-input-layer', lon, lat);
+    }
+    await app.key('Enter', { code: 'Enter' });
+    act(() => { fireEvent.change(screen.getByTestId('add-name'), { target: { value: '国 A' } }); });
+    await app.click('add-save');
+    expect(ringsOf(app)).toEqual(['territory south: -180,-30 -90,-30 0,-30 90,-30', 'hole south: -180,-50 -90,-50 0,-50 90,-50']);
+    expect(leafNamed(app, '国 A').shape.rings[0]!.vertexIds.map(String)).toContain('v-180/-30');
+    expectSound(app);
   });
 
   it('両側の国と境を共有する帯は、右の端と左の端が同じ頂点に吸着しても、全部を共有した一周の輪郭になる', async () => {
@@ -185,12 +210,14 @@ describe('地図の左右の端まで描いた面（B665）', () => {
   });
 
   it.each([
-    ['右の端の手前で止めた面', TO_POLE.map(([lon, lat]): LonLat => [lon === 180 ? 165 : lon, lat])],
-    ['左右の端に 1 点だけで触れる面', [[-180, -40], [-90, -50], [0, -50], [90, -50], [180, -40], [90, -20], [0, -20], [-90, -20]] as LonLat[]],
-  ])('%sは、描いたままにする', async (_, points) => {
+    ['右の端の手前で止めた面', TO_POLE.map(([lon, lat]): LonLat => [lon === 180 ? 165 : lon, lat]), 8],
+    ['左右の端に 1 点だけで触れる面', [[-180, -40], [-90, -50], [0, -50], [90, -50], [180, -40], [90, -20], [0, -20], [-90, -20]] as LonLat[], 8],
+  ])('%sは、描いたままにする', async (_, points, count) => {
     const app = await open();
     await draw(app, points);
-    expect(leafNamed(app, '国 A').shape.rings.map((r) => r.circlingSide)).toEqual([undefined]);
+    const { rings } = leafNamed(app, '国 A').shape;
+    expect(rings.map((r) => [r.circlingSide, r.vertexIds.length])).toEqual([[undefined, count]]);
+    expect(sameWorldLand(landAt(root(app), String(leafNamed(app, '国 A').id))!, landOf(points))).toBe(true);
     expect(said()).not.toContain(APP_STRINGS.addedEndsJoined);
   });
 });

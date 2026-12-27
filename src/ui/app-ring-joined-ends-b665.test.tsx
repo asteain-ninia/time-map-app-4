@@ -12,6 +12,7 @@ import { isPointInSolidFill } from '../domain/ring-edit/index';
 import { getVertex } from '../domain/vertex';
 import { sameWorldLand, subtractWorldLand, worldLandDeg2 } from '../domain/world-ring/world-land';
 import { ordinaryRing, type WorldArea } from '../domain/world-ring/world-ring';
+import { ADD_STRINGS } from './add/strings';
 import { mountApp, type AppBench } from './fixtures-app-bench';
 import { Y, issues, preSave, project, reopen } from './fixtures-vanish-shape';
 import { box, circle, face, landAt, N, oneYear, S, type Face, type LonLat, type RingSpec } from './fixtures-world-circling';
@@ -213,6 +214,34 @@ describe('地図の左右の端まで描いた穴・飛び地（B665）', () => 
     expect(ringsOf(app).filter((r) => !before.some((b) => b.id === r.id)).map((r) => r.vertexIds.map(String).sort())).toEqual(
       [-30, -50].map((lat) => line(lat).map(([lon]) => `v${String(lon)}/${String(lat)}`).sort()));
     expect(worldLandDeg2(landAt(root(app), 'A')!)).toBeCloseTo(360 * (60 + 20), 6);
+    expectSound(app);
+  });
+
+  it('右の端と左の端で同じ頂点に吸着する所では、予告も、吸着することを言う。同じ周の 2 回目は、断ることを言う', async () => {
+    const line = (lat: number): LonLat[] => [-180, -90, 0, 90].map((lon) => [lon, lat]);
+    const app = await open([cap(), face('N', { at: line(-10), side: S }, [{ at: line(-30), side: S }])]);
+    await app.click('tool-edit.ring');
+    const points = band(-50, -30);
+    for (const [lon, lat] of [[10, 40], ...points.slice(0, 9)] as LonLat[]) await app.tap('ring-edit-input-layer', lon, lat);
+    const hint = (): string | null => app.text('option-bar-next-step');
+    await app.hover('ring-edit-input-layer', 90, -30);
+    expect(hint()).toBe(ADD_STRINGS.snapAlreadyUsed);
+    await app.hover('ring-edit-input-layer', ...points[9]!);
+    expect(hint()).toBe(ADD_STRINGS.snapPreview('Nの名'));
+    await app.tap('ring-edit-input-layer', ...points[9]!);
+    expect(app.text('ring-edit-vertex-count')).toBe('10');
+  });
+
+  it('南緯 60 度より北の全部の国に、南極に近い帯の形の穴をあけられる', async () => {
+    const app = await open([face('A', circle(-60, N))]);
+    const [before, land] = [ringsOf(app), landAt(root(app), 'A')!];
+    const points: LonLat[] = [
+      [-180, -50], [-90, -50], [0, -50], [90, -50], [180, -50], [180, -30], [90, -30], [0, -30], [-90, -30], [-180, -30],
+    ];
+    await drawRing(app, [10, 0], points);
+    expect(addedTo(app, before)).toEqual(['hole north 親=もと -50〜-50 4点', 'territory north 親=足した0 -30〜-30 4点']);
+    const cut = subtractWorldLand(land, landOf(points));
+    expect(cut.kind === 'ok' && sameWorldLand(landAt(root(app), 'A')!, cut.area)).toBe(true);
     expectSound(app);
   });
 
