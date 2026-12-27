@@ -77,16 +77,17 @@ export function shareOnBorders<T extends readonly FeatureHistory[]>(
   calendar: Calendar,
   mint: () => VertexId,
   exists: ExistsDuring = existsDuring(histories, calendar),
+  until: TimePoint | null = null,
 ): T | readonly FeatureHistory[] {
   if (placed.length === 0) return histories;
-  const { split, shared } = insertEverywhere(histories, placed, at, calendar, mint, exists);
+  const { split, shared } = insertEverywhere(histories, placed, at, calendar, mint, exists, until);
   if (shared.every((h, i) => h === histories[i])) return histories;
   if (!breaksCollinearRewrite(split, shared, calendar)) return shared;
   // 入れられない頂点だけを除く。頂点の多い面の移動でも試す回数が増えないように、半分ずつに分けて絞る。
   if (placed.length === 1) return histories;
   const half = Math.ceil(placed.length / 2);
-  const first = shareOnBorders<readonly FeatureHistory[]>(histories, placed.slice(0, half), at, calendar, mint, exists);
-  const both = shareOnBorders(first, placed.slice(half), at, calendar, mint, exists);
+  const first = shareOnBorders<readonly FeatureHistory[]>(histories, placed.slice(0, half), at, calendar, mint, exists, until);
+  const both = shareOnBorders(first, placed.slice(half), at, calendar, mint, exists, until);
   return both === histories ? histories : both;
 }
 
@@ -323,6 +324,7 @@ function insertEverywhere(
   calendar: Calendar,
   mint: () => VertexId,
   exists: ExistsDuring,
+  until: TimePoint | null,
 ): { readonly split: readonly FeatureHistory[]; readonly shared: readonly FeatureHistory[] } {
   const split = [...histories];
   const shared = [...histories];
@@ -342,9 +344,11 @@ function insertEverywhere(
       if (toOwnRings && given.size === 0) break;
       histories.forEach((original, h) => {
         if (!nearRegion(shared[h]!, box)) return;
-        const parted = shared[h] === original ? splitForReceiving(original, at, calendar, exists) : shared[h]!;
+        // 止まる年に元の位置へ戻る頂点も、その年の手前までは入れる。位置の一致もその期間だけで調べる。
+        const receiver = shared[h] === original ? splitForReceiving(original, at, calendar, exists) : shared[h]!;
+        const parted = until === null ? receiver : splitAt(receiver, until, calendar);
         parted.series.entries.forEach((entry, e) => {
-          if (compare(entry.start, at, calendar) < 0) return;
+          if (compare(entry.start, at, calendar) < 0 || (until !== null && compare(entry.start, until, calendar) >= 0)) return;
           const end = effectiveEnd(parted.series.entries, e, calendar);
           const during = (span: { readonly start: TimePoint; readonly end: TimePoint | null }): boolean =>
             intervalsOverlap(entry.start, end, span.start, span.end, calendar);
@@ -411,6 +415,11 @@ function insertEverywhere(
     const parted = split[h]!.series.entries;
     const starts = new Set(original.series.entries.map(({ start }) => start));
     const idle = new Set(parted.flatMap((x, k) => (!starts.has(x.start) && shared[h]!.series.entries[k] === x ? [k] : [])));
+    // 止まる年の記録は、直前の区間へ頂点を入れたときだけ残す。
+    if (until !== null) {
+      const stop = parted.findIndex((entry) => compare(entry.start, until, calendar) === 0);
+      if (stop > 0 && shared[h]!.series.entries[stop - 1] !== parted[stop - 1]) idle.delete(stop);
+    }
     if (idle.size === 0) return;
     const without = (entries: FeatureHistory['series']['entries']): FeatureHistory => ({
       featureId: original.featureId,

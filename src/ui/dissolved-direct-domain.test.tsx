@@ -21,6 +21,8 @@ import { createCoordinate } from '../domain/coordinate';
 import { deleteFeatureFromHistories } from '../domain/deletion/bundle';
 import { DRILL_STATUS } from '../domain/drill/drill';
 import { toEditProposal as toDrillEditProposal } from '../domain/drill/proposal';
+import { reportVertexCarryForward } from '../domain/editing/apply-proposal';
+import { aggregateMoveAt } from './map/aggregate-move';
 import { toAffiliationEditProposal } from '../domain/editing/apply-affiliation-proposal';
 import { isDirectDomainLeaf, withAttributes, withLeafShape, type Feature, type LeafFeature } from '../domain/feature';
 import { createGeoParams } from '../domain/geo/geo-params';
@@ -1542,22 +1544,55 @@ describe('最上位の地物として残った直轄領の角を、離れた面�
     quiet(r);
   });
 
-  it.each(NUMBERINGS)('分割でできた片を新しい国の下へ入れ、国ごと動かしても（動いた先は%s）、国が戻る 1900 年からの記録は、どの地物も変わらない', (numbering) => {
-    const split1 = cut(1750, 'piece')(bare);
-    const piece = featuresAt(split1, Y(1750)).find((f) => f.attributes.name === '片')!;
-    const under = reparent(split1, 1750, [String(piece.id)], parentCreate({ name: '新しい国' }, parentNone));
-    const country1 = featuresAt(under, Y(1750)).find((f) => f.attributes.name === '新しい国')!;
-    const store = verticesAt(under, Y(1750));
-    const corners = leafAt(under, String(piece.id), 1750).shape.rings[0]!.vertexIds.map((v) => {
-      const { lon, lat } = getVertex(store, v)!.coordinate;
-      return [v, lon + 1, lat - 1] as const;
-    });
-    const proposal = createEditProposal(country1.id, Y(1750), movedBy(country1, corners, numbering));
-    const r = committedKeeping(under, createLiveShapeEditBinding(accessOf(under), UI_COMMAND_LABEL.FeatureMove), proposal, String(piece.id), 'original');
-    expect(pictureByPlace(r, 1750)).not.toEqual(pictureByPlace(under, 1750));
-    for (const year of [1900, 1950, 3000]) expect(pictureByPlace(r, year), String(year)).toEqual(pictureByPlace(under, year));
-    quiet(r);
-  });
+  it.each(NUMBERINGS.flatMap((numbering) => [
+    { numbering, withY: false, twice: false },
+    { numbering, withY: true, twice: false },
+    { numbering, withY: true, twice: true },
+  ]))(
+    'B1004・B1086 片を国ごと動かしても、1900 年からの直轄領と隣の角を保つ（$numbering、Y も動かす $withY、再移動 $twice）',
+    ({ numbering, withY, twice }) => {
+      const [x, y] = twice ? [22, 8] : [21, 9];
+      const beside = add('N', 1750, ['n0', 'n1', 'n2', 'n3'], [
+        ['n0', x, y - 1], ['n1', x + 1, y - 1], ['n2', x + 1, y + 0.5], ['n3', x, y + 0.5],
+      ])(bare);
+      const split1 = cut(1750, 'piece')(edit(beside, 'Y', 1950, rename));
+      const piece = featuresAt(split1, Y(1750)).find((f) => f.attributes.name === '片')!;
+      const targets = withY ? [String(piece.id), 'Y'] : [String(piece.id)];
+      const under = reparent(split1, 1750, targets, parentCreate({ name: '新しい国' }, parentNone));
+      const moveCountry = (root: DomainRoot, year: number): DomainRoot => {
+        const country1 = featuresAt(root, Y(year)).find((f) => f.attributes.name === '新しい国')!;
+        const store = verticesAt(root, Y(year));
+        const corners = [...aggregateMoveAt(root, Y(year), country1.id)!.plan.movingVertexIds].map((v) => {
+          const { lon, lat } = getVertex(store, v)!.coordinate;
+          return [v, lon + 1, lat - 1] as const;
+        });
+        const proposal = createEditProposal(country1.id, Y(year), movedBy(country1, corners, numbering));
+        const binding = createLiveShapeEditBinding(accessOf(root), UI_COMMAND_LABEL.FeatureMove);
+        const result = committedKeeping(root, binding, proposal, String(piece.id), 'original');
+        expect(reportVertexCarryForward(root, proposal, calendar)).toEqual({
+          anchorCount: withY ? 1 : 0, firstStart: withY ? Y(1950) : null,
+        });
+        return result;
+      };
+      const first = moveCountry(under, 1750);
+      const r = twice ? moveCountry(reopen(first), 1800) : first;
+      const coordinates = (root: DomainRoot, id: string, year: number) => {
+        const vertices = verticesAt(root, Y(year));
+        return leafAt(root, id, year).shape.rings[0]!.vertexIds.map((v) => getVertex(vertices, v)!.coordinate);
+      };
+      expect(coordinates(r, 'N', 1899)).toContainEqual(createCoordinate(x, y));
+      expect(coordinates(r, String(piece.id), 1899)).toContainEqual(createCoordinate(x, y));
+      for (const year of [1750, 1899, 1900, 1950, 3000]) {
+        const distance = !withY ? 0 : twice && year >= 1800 ? 2 : 1;
+        expect(coordinates(r, 'Y', year)).toContainEqual(createCoordinate(19 + distance, 12 - distance));
+        if (year < 1900) continue;
+        expect(coordinates(r, 'D', year)).toEqual(coordinates(under, 'D', year));
+        expect(coordinates(r, 'N', year)).toEqual(coordinates(under, 'N', year));
+        if (!withY) expect(pictureByPlace(r, year)).toEqual(pictureByPlace(under, year));
+      }
+      quiet(r);
+    },
+  );
 });
 
 describe('最上位の地物として残った直轄領への編集を、でたらめな順番で重ねる', () => {
