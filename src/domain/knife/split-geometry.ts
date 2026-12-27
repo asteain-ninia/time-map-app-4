@@ -1702,8 +1702,13 @@ export function checkDirectSplit(
   };
 }
 
-/** 割らずに記録できる土地か。できない土地は、線で切った形のほかに行き先を選べない。 */
-const canStayWhole = ({ area }: SplitSide): boolean => countLongEdgesInMultiPolygon(area) === 0 && !ringRevisitsCoordinate(area);
+/**
+ * 割らずに記録できる土地か。できない土地は、線で切った形のほかに行き先を選べない。世界を一周する土地は、`area` が下見用に 1 周で
+ * 切った形で、極の線などに長い辺を持つので、そこでは調べない。一周の輪のまま記録できる。
+ */
+const canStayWhole = ({ area, world }: SplitSide): boolean =>
+  world?.some(({ outer }) => outer.kind === WORLD_RING_KIND.Circling) === true ||
+  (countLongEdgesInMultiPolygon(area) === 0 && !ringRevisitsCoordinate(area));
 
 /**
  * 外周ごとに切った土地を、行き先を変えられる島と、いつも切る土地に分けて、最初の行き先で 2 つの片に組む。`outlines` は
