@@ -2408,9 +2408,11 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   background: var(--c-border-strong);
 }
 
+/* 字は線（高さ 5px）と、今の年の縦線（高さ 9px）の下に置く。縦線が字を貫かない。 */
 .rail__tick-label {
-  margin-top: 1px;
+  margin-top: 4px;
   font-size: 10px;
+  line-height: 12px;
   color: var(--c-text-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -2449,13 +2451,14 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   border: none;
 }
 
-/* 再生ヘッド（つまみ）。細い縦線 1 本。**表示範囲の外に居るときは淡くする**
+/* 再生ヘッド（つまみ）。細い縦線 1 本。高さは目盛りの字の上までにする（18px だと、今の年が
+ * 目盛りの年ちょうどのときに字を縦に貫いて、年が読めなかった）。**表示範囲の外に居るときは淡くする**
  * （`data-playhead-outside` は値を偽らないための印）。 */
 .rail__slider::-webkit-slider-thumb {
   appearance: none;
   -webkit-appearance: none;
   width: 2px;
-  height: 18px;
+  height: 9px;
   border: none;
   border-radius: 1px;
   background: var(--c-accent);
@@ -2463,7 +2466,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 
 .rail__slider::-moz-range-thumb {
   width: 2px;
-  height: 18px;
+  height: 9px;
   border: none;
   border-radius: 1px;
   background: var(--c-accent);
@@ -2490,7 +2493,10 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   display: flex;
   align-items: flex-start;
   justify-content: flex-end;
+  /* 目盛りの字と同じ高さに書く（字の箱の上端が 10px）。 */
+  padding-top: 8px;
   font-size: 10px;
+  line-height: 14px;
   color: var(--c-text-muted);
 }
 
@@ -2538,7 +2544,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 
 .rail__year-input {
   width: 64px;
-  min-height: 26px;
+  min-height: var(--control-h-lg);
   font: inherit;
   font-variant-numeric: tabular-nums;
 }
@@ -2612,7 +2618,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 
 .rail__unit select,
 .rail__playback select {
-  min-height: 26px;
+  min-height: var(--control-h-lg);
   font: inherit;
 }
 
@@ -2626,7 +2632,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   align-items: center;
   justify-content: center;
   gap: 4px;
-  min-height: var(--control-h);
+  /* 列の高さ（32px）にそろえる。送りと再生のボタン・年の欄・選択欄も同じ高さ。 */
+  min-height: var(--control-h-lg);
   min-width: 52px;
   padding: 2px 6px;
   font: inherit;
@@ -2648,6 +2655,32 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 
 .rail__button:hover {
   border-color: var(--c-accent);
+}
+
+/* 対のボタン（◀100｜100▶、◀10｜10▶、前へ｜次へ、◀錨｜錨▶）は 1 つの部品に見せる。
+ * すき間 0 で角丸どうしが接すると、継ぎ目に枠線 2 本とくびれが見えるので、内側の角丸を消して
+ * 枠線を 1 本に重ねる。まとまりの幅（`rail-fold.ts` の `RAIL_GROUP_WIDTH`）とボタンの幅は変えない。 */
+.rail__group--step100 > button:has(+ button),
+.rail__group--step10 > button:has(+ button),
+.rail__group--step1 > button:has(+ button),
+.rail__anchor-jump > button:has(+ button) {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.rail__group--step100 > button + button,
+.rail__group--step10 > button + button,
+.rail__group--step1 > button + button,
+.rail__anchor-jump > button + button {
+  margin-left: -1px;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+/* 重ねた枠線のうち、マウスを載せた側の青い枠を前に出す。 */
+.rail__group > button:hover:not(:disabled) {
+  position: relative;
+  z-index: 1;
 }
 
 /* 「≫」と「拡大 ▾」のポップオーバー。**`[hidden]` の打ち消しを必ず書く**
