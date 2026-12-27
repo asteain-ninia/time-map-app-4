@@ -250,6 +250,8 @@ export interface AddSession {
   readonly circlingSide: PoleSide | null;
   /** 世界を一周した輪で、最初の点を押して閉じた直後か。続けて点を置くと、押した所が角になる（{@link placeVertex}）。 */
   readonly returnedToFirst: boolean;
+  /** `preview` に点を置くと、その前に足される角（{@link placeVertex}）。仮の線を、置いた後と同じ形に描くために持つ。 */
+  readonly previewCorner: PlacedVertex | null;
   /** 利用者が［反対側にする］で選んだ土地の側。null なら狭いほう。両方の極に 1 度ずつ触れる面だけが読む。 */
   readonly spanSide: SpanSide | null;
 }
@@ -282,6 +284,7 @@ export function startSession(tool: AddToolKind, gridSnap = false): AddSession {
     circledByUser: false,
     circlingSide: null,
     returnedToFirst: false,
+    previewCorner: null,
     spanSide: null,
   };
 }
@@ -319,7 +322,7 @@ export function placeVertex(
   touchingTerminalIds?: readonly FeatureId[] | null,
   sharedVertexCoordinate?: WorldCoordinate | null,
 ): AddSession {
-  const corner = session.returnedToFirst ? cornerAtFirst(session.vertices, coordinate) : null;
+  const corner = cornerAtFirst(session, coordinate);
   const placed = corner === null ? session.vertices : [...session.vertices, corner];
   const previous = session.tool === ADD_TOOL_KIND.Point ? undefined : placed.at(-1)?.coordinate;
   const v = placedVertex(
@@ -335,7 +338,7 @@ export function placeVertex(
     // A point holds exactly one vertex; re-click relocates it.
     return { ...session, vertices: [v], previewSnap: null };
   }
-  return { ...session, vertices: [...placed, v], previewSnap: null, returnedToFirst: false };
+  return { ...session, vertices: [...placed, v], previewSnap: null, returnedToFirst: false, previewCorner: null };
 }
 
 /**
@@ -343,7 +346,8 @@ export function placeVertex(
  * 右の端の角が、左の端の最初の点と同じ場所になる（B665）。`next` が最後の点と最初の点の間なら、海岸線に点を足す操作なので
  * null。1 つの輪が同じ頂点を 2 回引かないように、吸着先の頂点は持たせない。
  */
-function cornerAtFirst(vertices: readonly PlacedVertex[], next: WorldCoordinate): PlacedVertex | null {
+function cornerAtFirst({ returnedToFirst, vertices }: AddSession, next: WorldCoordinate): PlacedVertex | null {
+  if (!returnedToFirst) return null;
   const [first, last] = [vertices[0], vertices.at(-1)];
   if (first === undefined || last === undefined) return null;
   const at = placedShortWay(last.coordinate, first.coordinate);
@@ -359,13 +363,16 @@ function cornerAtFirst(vertices: readonly PlacedVertex[], next: WorldCoordinate)
  * Canvas subscribes and the React render path is NOT taken (技術方針 2.3 / 2.5).
  * A point tool with a vertex already placed still updates preview (harmless) but
  * the render layer only previews an edge for line/face.
+ *
+ * `besideFirst` は、最初の点の上か、そのすぐ横か。そこに置いても、右の端の角は足さない。
  */
 export function updatePreview(
   session: AddSession,
   coordinate: WorldCoordinate,
   previewSnap: PreviewSnap | null = null,
+  besideFirst = false,
 ): AddSession {
-  return { ...session, preview: coordinate, previewSnap };
+  return { ...session, preview: coordinate, previewSnap, previewCorner: besideFirst ? null : cornerAtFirst(session, coordinate) };
 }
 
 /**
@@ -375,7 +382,7 @@ export function updatePreview(
  */
 export function clearPreview(session: AddSession): AddSession {
   if (session.preview === null && session.previewSnap === null) return session;
-  return { ...session, preview: null, previewSnap: null };
+  return { ...session, preview: null, previewSnap: null, previewCorner: null };
 }
 
 // --- Vertex undo (Ctrl+Z; FR-78, 取消が頂点 0 のときの振る舞い) --------------
@@ -414,7 +421,7 @@ export function undoVertex(session: AddSession): UndoResult {
   const vertices = session.vertices.slice(0, -1);
   // 点を全部戻したら次に描くのは別の図形なので、一周の印と選んだ側も戻す。
   const circling = vertices.length === 0 ? { circledByUser: false, circlingSide: null, spanSide: null } : {};
-  return { kind: UNDO_RESULT.Removed, session: { ...session, vertices, returnedToFirst: false, ...circling } };
+  return { kind: UNDO_RESULT.Removed, session: { ...session, vertices, returnedToFirst: false, previewCorner: null, ...circling } };
 }
 
 // --- Grid-snap toggle (FR-78) -----------------------------------------------

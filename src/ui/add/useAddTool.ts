@@ -502,10 +502,10 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       if (phaseRef.current !== ADD_PHASE.Drawing) return;
       const current = sessionRef.current;
       if (current === null) return;
-      const first = suppressSnap ? null : firstPointWithin(current, raw, reachDeg);
-      if (first !== null) {
+      const first = firstPointWithin(current, raw, reachDeg);
+      if (first !== null && !suppressSnap) {
         setMessage((currentMessage) => (messageSticky ? currentMessage : null));
-        setSession((s) => (s === null ? s : updatePreview(s, first)));
+        setSession((s) => (s === null ? s : updatePreview(s, first, null, true)));
         return;
       }
       const { point, proximity, nestingIn, refusal } = resolvePlacement(current, raw, suppressSnap, poleReach);
@@ -517,7 +517,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       setMessage((currentMessage) => (messageSticky ? currentMessage : hoverNotice));
       setHoverIsGuide(refusal === null);
       // 琥珀の輪と生のカーソル位置は別の表示（従来の表示契約）。
-      setSession((s) => (s === null ? s : updatePreview(s, point, previewSnap)));
+      setSession((s) => (s === null ? s : updatePreview(s, point, previewSnap, first !== null)));
     },
     [resolvePlacement, messageSticky],
   );

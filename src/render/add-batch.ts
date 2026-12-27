@@ -337,10 +337,14 @@ export function snapRingPrimitive(at: WorldCoordinate, style: SnapRingStyle): Dr
  * サイズはすべて画面固定（FR-17）であり、座標変換と日付変更線をまたぐ複製は U17 が行う（FR-07）。
  */
 export function buildAddPrimitives(
-  session: AddSession | null,
+  drawn: AddSession | null,
   style: AddStyle = DEFAULT_ADD_STYLE,
 ): DrawPrimitive[] {
-  if (session === null) return [];
+  if (drawn === null) return [];
+  // カーソルの点を置くと、その前に足される角（B665）も、置いた点と同じに描く。
+  const session = drawn.previewCorner === null
+    ? drawn
+    : { ...drawn, vertices: [...drawn.vertices, drawn.previewCorner], returnedToFirst: false, previewCorner: null };
   const circling = drawableCircling(session);
   const outline = draftOutline(
     session.vertices.map((v) => v.coordinate),
