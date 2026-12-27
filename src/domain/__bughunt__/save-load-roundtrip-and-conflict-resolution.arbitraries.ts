@@ -76,7 +76,9 @@ import { serialize, projectsEqual, type DomainProject, type FeatureHistory, type
 // eslint-disable-next-line no-restricted-imports
 import { deserialize } from '../persistence/serialize';
 import { parseManifest, PARSE_OUTCOME } from '../persistence';
-import { checkConsistency, distinctAnchorTimes, INCONSISTENCY, NEVER_EXISTS_DETAIL, type Inconsistency } from '../persistence/consistency';
+import {
+  checkConsistency, distinctAnchorTimes, INCONSISTENCY, NEVER_EXISTS_DETAIL, type Inconsistency,
+} from '../persistence/consistency';
 import { repairOptionsFor, REPAIR_OPTION } from '../persistence/repair';
 import { repairAndRecheck } from '../persistence/fixtures-repair';
 
@@ -349,14 +351,18 @@ export function ringGeometryValid(project: DomainProject): boolean {
  * class, checked on the base only via {@link aggregateUnionValid}).
  */
 function presentIds(project: DomainProject): ReadonlySet<FeatureId> {
-  return new Set(project.histories.flatMap(h=>h.series.entries.flatMap(e=>e.anchor.snapshot.features.map(f=>f.id))));
+  return new Set(project.histories.flatMap((h) =>
+    h.series.entries.flatMap((e) => e.anchor.snapshot.features.map((f) => f.id)),
+  ));
 }
 export function hierarchyTopologyValid(project: DomainProject): boolean {
   const presentInSomeYear = presentIds(project);
-  for (const time of distinctAnchorTimes(project.histories,CAL)) {
-    const slice = existingSliceAt(project.histories,time,CAL);
-    const res = validateHierarchy(slice.features,{flagEmptyAggregates:false,presentInSomeYear});
-    if (res.violations.some(v=>v.kind!=='aggregate-shape-mismatch'&&v.kind!=='shape-unresolved')) return false;
+  for (const time of distinctAnchorTimes(project.histories, CAL)) {
+    const slice = existingSliceAt(project.histories, time, CAL);
+    const res = validateHierarchy(slice.features, { flagEmptyAggregates: false, presentInSomeYear });
+    if (res.violations.some((v) => v.kind !== 'aggregate-shape-mismatch' && v.kind !== 'shape-unresolved')) {
+      return false;
+    }
   }
   return true;
 }
@@ -364,10 +370,16 @@ export function hierarchyTopologyValid(project: DomainProject): boolean {
 /** Derived-aggregate (派生集約 = 子の和) geometry: base-project-only (see above). */
 export function aggregateUnionValid(project: DomainProject): boolean {
   const presentInSomeYear = presentIds(project);
-  for (const time of distinctAnchorTimes(project.histories,CAL)) {
-    const slice = existingSliceAt(project.histories,time,CAL);
-    const res = validateHierarchy(slice.features,{flagEmptyAggregates:false,presentInSomeYear,vertexStore:sliceVertexStore(slice)});
-    if(res.violations.some(v=>v.kind==='aggregate-shape-mismatch'||v.kind==='shape-unresolved'))return false;
+  for (const time of distinctAnchorTimes(project.histories, CAL)) {
+    const slice = existingSliceAt(project.histories, time, CAL);
+    const res = validateHierarchy(slice.features, {
+      flagEmptyAggregates: false,
+      presentInSomeYear,
+      vertexStore: sliceVertexStore(slice),
+    });
+    if (res.violations.some((v) => v.kind === 'aggregate-shape-mismatch' || v.kind === 'shape-unresolved')) {
+      return false;
+    }
   }
   return true;
 }
@@ -854,8 +866,47 @@ function keepableEmptyAggregate(i: Inconsistency): boolean {
   const options = repairOptionsFor(i);
   return options.length === 1 && options[0]!.id === REPAIR_OPTION.KeepEmptyAggregate;
 }
-export function loadReadyReport(report: {readonly inconsistencies: readonly Inconsistency[]}): boolean {
+export function loadReadyReport(report: { readonly inconsistencies: readonly Inconsistency[] }): boolean {
   return report.inconsistencies.every(keepableEmptyAggregate);
+}
+
+// 表示名の変更は別の問題と数えない。時刻・対象・欠けの違いは別の行として数える。
+function issueKey(issue: Inconsistency): string {
+  return JSON.stringify([
+    issue.kind, issue.detail, issue.featureIds, issue.atTime, issue.timeRange,
+    issue.missingVertexIds, issue.ringId, issue.ringViolations,
+  ]);
+}
+
+/** 同じ行が二つになった場合も、増えた一行を返す。 */
+export function addedInconsistencies(
+  before: readonly Inconsistency[],
+  after: readonly Inconsistency[],
+): readonly Inconsistency[] {
+  const counts = new Map<string, number>();
+  for (const issue of before) {
+    const key = issueKey(issue);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return after.filter((issue) => {
+    const key = issueKey(issue);
+    const count = counts.get(key) ?? 0;
+    if (count === 0) return true;
+    counts.set(key, count - 1);
+    return false;
+  });
+}
+
+// 明示的な「そのまま残す」行だけは新規を許すが、同じ行の水増しは許さない。
+export function onlyNewKeepRows(before: readonly Inconsistency[], after: readonly Inconsistency[]): boolean {
+  const added = addedInconsistencies(before, after);
+  const seen = new Set(before.map(issueKey));
+  return added.length > 0 && added.every((issue) => {
+    const key = issueKey(issue);
+    if (!keepableEmptyAggregate(issue) || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 export function repairToFixpoint(project: DomainProject): {
@@ -872,7 +923,7 @@ export function repairToFixpoint(project: DomainProject): {
     const before = report.inconsistencies.length;
 
     let committed: DomainProject | null = null;
-    for (const inc of report.inconsistencies.filter(i=>!keepableEmptyAggregate(i))) {
+    for (const inc of report.inconsistencies.filter((i) => !keepableEmptyAggregate(i))) {
       for (const option of repairOptionsFor(inc)) {
         const applied = repairAndRecheck(current, inc, option.id, CAL);
         const afterLen = applied.remaining.inconsistencies.length;
@@ -887,17 +938,19 @@ export function repairToFixpoint(project: DomainProject): {
         // Production-honesty law: `resolved` must imply the report did not grow AND
         // the targeted inconsistency is gone (受け入れ基準5 contract).
         if (applied.resolved && (grew || !targetGone)) honestyViolated = true;
-        // Commit the first progressing repair certified by the framework, or the narrowly specified UI keep case.
         // UI は利用者が欠けた地物の除外・所属解除など明示的な修復を選んだ後、最後の子を失った集約地物を
         // 別の「そのまま残す」行で確認する。repairAndRecheck はこの新行のため resolved=false と答える。
         // ほかの問題を増やす修復はこれまでどおり採用しない。
-        const previousActionable=report.inconsistencies.filter(i=>!keepableEmptyAggregate(i));
-        const nextActionable=applied.remaining.inconsistencies.filter(i=>!keepableEmptyAggregate(i));
-        const leavesOnlyAllowedNewRows=targetGone && applied.remaining.inconsistencies.some(keepableEmptyAggregate) &&
-          nextActionable.length<previousActionable.length &&
-          nextActionable.every(i=>previousActionable.some(j=>i.kind===j.kind&&i.detail===j.detail&&
-            JSON.stringify(i.featureIds)===JSON.stringify(j.featureIds)&&JSON.stringify(i.atTime)===JSON.stringify(j.atTime)));
-        if (committed === null && ((applied.resolved && afterLen < before)||leavesOnlyAllowedNewRows)) {
+        const previousActionable = report.inconsistencies.filter((i) => !keepableEmptyAggregate(i));
+        const nextActionable = applied.remaining.inconsistencies.filter((i) => !keepableEmptyAggregate(i));
+        const added = addedInconsistencies(report.inconsistencies, applied.remaining.inconsistencies);
+        const leavesOnlyAllowedNewRows = targetGone &&
+          nextActionable.length < previousActionable.length &&
+          onlyNewKeepRows(report.inconsistencies, applied.remaining.inconsistencies);
+        if (applied.resolved && added.length > 0) honestyViolated = true;
+        if (committed === null && (
+          (applied.resolved && afterLen < before && added.length === 0) || leavesOnlyAllowedNewRows
+        )) {
           committed = applied.project;
         }
       }
@@ -2349,10 +2402,18 @@ export class OverlapCorruptRepairStatefulCmd implements fc.Command<ProjectModel,
   }
 }
 
-export function projectArb(): fc.Arbitrary<DomainProject> { return projectArbRaw().map(p=>({...p,histories:eachInOwnSeries(p.histories,CAL)})); }
+export function projectArb(): fc.Arbitrary<DomainProject> {
+  return projectArbRaw().map((p) => ({ ...p, histories: eachInOwnSeries(p.histories, CAL) }));
+}
 
-export function projectArb2(): fc.Arbitrary<DomainProject> { return projectArb2Raw().map(p=>({...p,histories:eachInOwnSeries(p.histories,CAL)})); }
+export function projectArb2(): fc.Arbitrary<DomainProject> {
+  return projectArb2Raw().map((p) => ({ ...p, histories: eachInOwnSeries(p.histories, CAL) }));
+}
 
-export function projectArbMixed(): fc.Arbitrary<DomainProject> { return projectArbMixedRaw().map(p=>({...p,histories:eachInOwnSeries(p.histories,CAL)})); }
+export function projectArbMixed(): fc.Arbitrary<DomainProject> {
+  return projectArbMixedRaw().map((p) => ({ ...p, histories: eachInOwnSeries(p.histories, CAL) }));
+}
 
-export function projectArbBounded(): fc.Arbitrary<DomainProject> { return projectArbBoundedRaw().map(p=>({...p,histories:eachInOwnSeries(p.histories,CAL)})); }
+export function projectArbBounded(): fc.Arbitrary<DomainProject> {
+  return projectArbBoundedRaw().map((p) => ({ ...p, histories: eachInOwnSeries(p.histories, CAL) }));
+}

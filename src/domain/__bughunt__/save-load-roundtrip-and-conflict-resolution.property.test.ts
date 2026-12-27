@@ -4,7 +4,6 @@
 import fc from 'fast-check';
 import { describe, it } from 'vitest';
 
-
 import { expect } from '../../test-support/fast-expect';
 import { deleteAnchor } from '../anchor-series';
 import { createHistory, execute, redo, undo } from '../command/history';
@@ -719,8 +718,7 @@ it('B58: normalized bases and real terminal-overlap injections (seed 26003)', ()
     if (injection === null) continue;
     applied++;
     const issues = checkConsistency(injection.project, CAL).inconsistencies;
-    expect(issues.some(i => i.kind === injection.expectKind)).toBe(true);
+    expect(issues.some((i) => i.kind === injection.expectKind)).toBe(true);
   }
   expect(applied).toBeGreaterThan(50);
-  console.log('B58 actual terminal-overlap injections', applied);
 });

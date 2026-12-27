@@ -4,7 +4,6 @@
 import fc from 'fast-check';
 import { describe, it } from 'vitest';
 
-
 import { expect } from '../../test-support/fast-expect';
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry, changeStart, setEnd, normalizeSeries, resolveAt } from '../anchor-series';
@@ -52,6 +51,7 @@ import {
   projectArbMixed,
   repairToFixpoint,
   loadReadyReport,
+  addedInconsistencies,
   reversibleEdit,
   saveLoadCorruptCmdArb,
   squareLeaf,
@@ -705,9 +705,8 @@ describe('bug hunt #3 / SIXTH exploration (seed 36004) — corrupt a RELOADED gr
             }
           }
           const editedReport = checkConsistency(edited, CAL);
-          if (!loadReadyReport(editedReport) || editedReport.inconsistencies.some(i =>
-            !healedReport.inconsistencies.some(j => i.kind === j.kind && i.detail === j.detail &&
-              JSON.stringify(i.featureIds) === JSON.stringify(j.featureIds) && JSON.stringify(i.atTime) === JSON.stringify(j.atTime)))) {
+          if (!loadReadyReport(editedReport) ||
+              addedInconsistencies(healedReport.inconsistencies, editedReport.inconsistencies).length > 0) {
             throw new Error(
               `editing a HEALED project produced an inconsistency (${tag1}→edit): ${editedReport.inconsistencies
                 .map((i) => i.kind)
