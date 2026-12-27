@@ -436,6 +436,10 @@ export const ZOOM_LIMIT_TEXT = {
 export const BASEMAP_REPLACE_TEXT = {
   rejectNotice:
     '選択した画像をベースマップとして読み込めなかったため、差し替えを中止しました。対応形式は PNG / JPEG（サイズ・容量の上限内）です。',
+  tooLarge:
+    '選択した画像の容量が 64 MB を超えているため、ベースマップを差し替えできません。容量を小さくした PNG / JPEG を選択してください。',
+  readFailed:
+    'ベースマップの画像を読み込めなかったため、差し替えを中止しました。ファイルが移動・削除されていないこと、ほかのアプリで使用中でないことを確認して、もう一度選択してください。',
 } as const;
 
 /** 以前の保存の一覧（`BackupListDialog.tsx`）。 */

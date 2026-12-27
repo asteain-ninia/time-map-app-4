@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
 
 import {
   IPC_CHANNEL,
@@ -9,6 +9,7 @@ import {
   type BackupListRequest,
   type DiagnosticLogRecord,
   type LoadResponse,
+  type OpenImageResponse,
   type SaveRequest,
   type SaveResponse,
   type TimeMapApi,
@@ -52,6 +53,7 @@ export function buildApi(): TimeMapApi {
       ipcRenderer.invoke(IPC_CHANNEL.Load) as Promise<LoadResponse>,
     loadDropped: (droppedPath: string): Promise<LoadResponse> =>
       ipcRenderer.invoke(IPC_CHANNEL.LoadDropped, droppedPath) as Promise<LoadResponse>,
+    pathForDroppedFile: (file: File): string => webUtils.getPathForFile(file),
     // UC1 round-2 の保存宛先の遅延昇格: レンダラー側の読み込み確定時点で、読み込み時の
     // `commitToken` を送り返す。これによりメインプロセスは、ドメイン層まで到達した
     // 読み込みについてのみ `currentPath` を更新する。読み込み成功で即座に更新する動作は廃止した。
@@ -59,9 +61,9 @@ export function buildApi(): TimeMapApi {
     commitLoadedPath: (token: string): Promise<boolean> =>
       ipcRenderer.invoke(IPC_CHANNEL.CommitLoadedPath, token) as Promise<boolean>,
     // FR-04 ベースマップ差し替え: メインプロセスが画像ダイアログを開いてファイルを読み込む。
-    // レンダラーが受け取るのはバイト列だけである。キャンセルまたは読み込み失敗時は `null` が返る。
-    openImage: (): Promise<Uint8Array | null> =>
-      ipcRenderer.invoke(IPC_CHANNEL.OpenImage) as Promise<Uint8Array | null>,
+    // レンダラーが受け取るのは、バイト列か、返せなかった理由だけである。
+    openImage: (): Promise<OpenImageResponse> =>
+      ipcRenderer.invoke(IPC_CHANNEL.OpenImage) as Promise<OpenImageResponse>,
     // メインプロセスからレンダラーへの一方向イベント購読。
     // `ipcRenderer.on` をラップし、レンダラーに生の `IpcRendererEvent` やチャネル文字列を
     // 触れさせない（コールバックは引数なしで呼ぶ）。返す `Unsubscribe` は `removeAllListeners`

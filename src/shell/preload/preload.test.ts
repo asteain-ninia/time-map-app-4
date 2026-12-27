@@ -34,6 +34,7 @@ vi.mock('electron', () => ({
     on: (...a: unknown[]) => on(...a),
     removeListener: (...a: unknown[]) => removeListener(...a),
   },
+  webUtils: { getPathForFile: (file: File) => `/dropped/${file.name}` },
 }));
 
 // Import AFTER the mock is registered.
@@ -64,6 +65,7 @@ describe('preload exposes the typed TimeMapApi (受け入れ基準4)', () => {
       'onCloseRequest',
       'openBackup',
       'openImage',
+      'pathForDroppedFile',
       'readAppPrefs',
       'save',
       'saveAs',
@@ -108,6 +110,10 @@ describe('each API method invokes the correct shared channel (受け入れ基準
     const api = buildApi();
     await api.loadDropped('/dropped/x.gimoza');
     expect(invoke).toHaveBeenCalledWith(IPC_CHANNEL.LoadDropped, '/dropped/x.gimoza');
+  });
+
+  it('pathForDroppedFile は Electron の webUtils からパスを得る（File.path は無い）', () => {
+    expect(buildApi().pathForDroppedFile(new File([], 'x.gimoza'))).toBe('/dropped/x.gimoza');
   });
 
   it('openImage → IPC_CHANNEL.OpenImage (no args, FR-04)', async () => {

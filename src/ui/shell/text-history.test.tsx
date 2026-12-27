@@ -315,4 +315,25 @@ describe('全部の欄（B507）', () => {
     expect(undo.defaultPrevented).toBe(true);
     expect(other).toHaveValue('');
   });
+
+  // Chromium は `historyUndo` を、フォーカスのある欄でなく、ブラウザが戻そうとしている文字のある欄へ送る。
+  it('ブラウザの取り消しの知らせが、前に打った別の欄へ届いても、その欄の文字は戻らない', () => {
+    render(<Host />);
+    const memo = get('memo');
+    memo.focus();
+    type(memo, '一二');
+    const other = get('other');
+    other.focus();
+    const send = (inputType: string): boolean =>
+      fireEvent(memo, new InputEvent('beforeinput', { bubbles: true, cancelable: true, inputType }));
+    expect(send('historyUndo')).toBe(false);
+    expect(memo).toHaveValue('一二');
+
+    type(other, 'x');
+    expect(send('historyUndo')).toBe(false);
+    expect(other).toHaveValue('');
+    expect(send('historyRedo')).toBe(false);
+    expect(other).toHaveValue('x');
+    expect(memo).toHaveValue('一二');
+  });
 });

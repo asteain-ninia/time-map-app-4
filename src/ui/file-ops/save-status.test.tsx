@@ -49,6 +49,7 @@ function makeApi(overrides: Partial<TimeMapApi> = {}): TimeMapApi {
     saveAs: vi.fn(async (): Promise<SaveResponse> => ({ ok: true, path: '/tmp/named.gimoza' })),
     load: vi.fn(async (): Promise<LoadResponse> => ({ ok: false, reason: 'cancelled' })),
     loadDropped: vi.fn(async (): Promise<LoadResponse> => ({ ok: false, reason: 'cancelled' })),
+    pathForDroppedFile: (file) => (file as { path?: string }).path ?? '',
     onAutoSaveTick: vi.fn(() => () => {}),
     // 決定 (2): アプリ側の設定（初回ガイドの覚え書き）。ここでは使わないスタブ。
     readAppPrefs: vi.fn(async () => DEFAULT_APP_PREFS),
@@ -62,7 +63,7 @@ function makeApi(overrides: Partial<TimeMapApi> = {}): TimeMapApi {
     forgetSaveTarget: vi.fn(async () => {}),
     onCloseRequest: vi.fn(() => () => {}),
     appendLog: vi.fn(async () => {}),
-    openImage: vi.fn(async (): Promise<Uint8Array | null> => null),
+    openImage: vi.fn(async () => ({ ok: false as const, reason: 'cancelled' as const })),
     commitLoadedPath: vi.fn(async () => true),
     ...overrides,
   };

@@ -5,7 +5,7 @@ import { createNativeDialogs, type NativeDialogPort } from './native-dialogs';
 const WINDOW = { id: 'main-window' };
 
 function setup(
-  over: { readonly e2eSaveAsPath?: string; readonly e2eOpenPath?: string; readonly owner?: typeof WINDOW | undefined } = {},
+  over: { readonly e2eSaveAsPath?: string; readonly e2eOpenPath?: string; readonly owner?: typeof WINDOW | undefined; readonly platform?: NodeJS.Platform } = {},
 ) {
   const showOpenDialog = vi.fn<NativeDialogPort<typeof WINDOW>['showOpenDialog']>(async () => ({
     canceled: false,
@@ -18,6 +18,7 @@ function setup(
   const dialogs = createNativeDialogs<typeof WINDOW>({
     port: { showOpenDialog, showSaveDialog },
     owner: () => ('owner' in over ? over.owner : WINDOW),
+    platform: over.platform ?? 'win32',
     e2eSaveAsPath: over.e2eSaveAsPath ?? null,
     e2eOpenPath: over.e2eOpenPath ?? null,
   });
@@ -42,15 +43,28 @@ describe('OS のダイアログの束ね', () => {
     expect(showOpenDialog.mock.calls[1]?.[1].filters[0]?.extensions).toEqual(['png', 'jpg', 'jpeg']);
   });
 
-  it('やめたら undefined。既定の名前は渡されたときだけ', async () => {
+  it('やめたら undefined。既定の名前を渡したら、それを使う', async () => {
     const { dialogs, showOpenDialog, showSaveDialog } = setup();
     showOpenDialog.mockResolvedValue({ canceled: true, filePaths: [] });
     showSaveDialog.mockResolvedValue({ canceled: true });
     expect(await dialogs.showOpenDialog()).toBeUndefined();
     expect(await dialogs.showSaveDialog('/d/a.gimoza')).toBeUndefined();
-    await dialogs.showSaveDialog();
     expect(showSaveDialog.mock.calls[0]?.[1].defaultPath).toBe('/d/a.gimoza');
-    expect(showSaveDialog.mock.calls[1]?.[1]).not.toHaveProperty('defaultPath');
+  });
+
+  it('Windows では、前に使ったフォルダを OS に開かせる（渡さないと毎回ダウンロードのフォルダになる）', async () => {
+    const win = setup();
+    await win.dialogs.showOpenDialog();
+    await win.dialogs.showOpenImageDialog();
+    await win.dialogs.showSaveDialog();
+    expect(win.showOpenDialog.mock.calls.map((c) => c[1].defaultPath)).toEqual(['.', '.']);
+    expect(win.showSaveDialog.mock.calls[0]?.[1].defaultPath).toBe('.');
+
+    const mac = setup({ platform: 'darwin' });
+    await mac.dialogs.showOpenDialog();
+    await mac.dialogs.showSaveDialog();
+    expect(mac.showOpenDialog.mock.calls[0]?.[1]).not.toHaveProperty('defaultPath');
+    expect(mac.showSaveDialog.mock.calls[0]?.[1]).not.toHaveProperty('defaultPath');
   });
 
   it('E2E の脱出口があれば本物を開かない', async () => {

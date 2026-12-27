@@ -6,7 +6,8 @@ import { STEP_UNIT } from '../src/ui/timeline/step';
 import { formatTimePoint } from '../src/ui/timeline/time-display';
 import { jumpControls, jumpToYear, launchApp } from './helpers';
 
-async function sliderValueText(page: Page): Promise<unknown> {
+/** 読み上げの名前と役割を確かめ、読み上げ値を返す。値は属性で見る。支援技術の木の `valuetext` は、Chromium の版によって属性の値を映さない。 */
+async function sliderValueText(page: Page): Promise<string | null> {
   const cdp = await page.context().newCDPSession(page);
   try {
     const active = await cdp.send('Runtime.evaluate', { expression: 'document.activeElement' });
@@ -17,7 +18,7 @@ async function sliderValueText(page: Page): Promise<unknown> {
     const node = tree.nodes[0];
     expect(node?.role?.value).toBe('slider');
     expect(node?.name?.value).toBe(RAIL_STRINGS.sliderLabel);
-    return node?.properties?.find((property) => property.name === 'valuetext')?.value.value;
+    return await page.evaluate(() => document.activeElement?.getAttribute('aria-valuetext') ?? null);
   } finally {
     await cdp.detach();
   }
