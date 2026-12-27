@@ -1922,7 +1922,8 @@ describe('B374: 終了で実効の存続期間をすべて消さない', () => {
     ['timeline', 'ownerless-prefix'], ['panel', 'ownerless-prefix'], ['map', 'ownerless-prefix'],
     ['command', 'ownerless-prefix'],
   ] as const)('%s: %s',async (route, mode)=>{
-
+    // ownerless-prefix は、1000 年の歴史の錨に p が載っていない。p は 1100 年に始まるので、その年では終了できない（B233 と同じ）。
+    const refuses = mode === 'empty-prefix' || mode === 'ownerless-prefix';
     const t=leafTile('t',0,0,8,8,'p');
     const s=leafTile('s',20,0,8,8,'p');
     const w=leafTile('w',60,0,8,8);
@@ -1955,17 +1956,9 @@ describe('B374: 終了で実効の存続期間をすべて消さない', () => {
     if (route === 'command') {
       const target = own.series.entries[1]!;
       const intent = buildEndHereIntent(fid('p'), target.anchor.id, target.start);
-      const refused = { ok: false, reason: { code: 'endHereNoSurvivingPeriod' } };
-      const preview = previewAnchorIntervalForRoot(before, intent);
-      if (mode === 'empty-prefix') {
-        expect(preview).toEqual(refused);
-      } else {
-        expect(preview.ok).toBe(true);
-        if (!preview.ok) return;
-        const changed = preview.finalState;
-        expect(changed.histories.some((h) => h.featureId === fid('p'))).toBe(false);
-        expect(checkConsistency(changed,CAL).inconsistencies).toEqual([]);
-      }
+      expect(previewAnchorIntervalForRoot(before, intent)).toEqual({
+        ok: false, reason: { code: mode === 'empty-prefix' ? 'endHereNoSurvivingPeriod' : 'endNotAfterStart' },
+      });
       expect(app.store.getState().domain).toBe(before);
       return;
     }
@@ -1992,7 +1985,7 @@ describe('B374: 終了で実効の存続期間をすべて消さない', () => {
       expect(item).toBeDefined();
       expect(app.store.getState().activeFeature).toBe(fid('p'));
     }
-    expect(item.disabled || item.getAttribute('aria-disabled') === 'true').toBe(mode==='empty-prefix');
+    expect(item.disabled || item.getAttribute('aria-disabled') === 'true').toBe(refuses);
     if (mode === 'empty-prefix' && route === 'timeline') {
       expect(item.title).toBe(CONTEXT_MENU_ITEM_MESSAGES.disabledEndHereNoSurvivingPeriod);
     } else if (mode === 'empty-prefix' && route === 'panel') {
@@ -2000,7 +1993,7 @@ describe('B374: 終了で実効の存続期間をすべて消さない', () => {
     }
     act(()=>{fireEvent.click(item);});
     await app.flush();
-    if (mode === 'empty-prefix') {
+    if (refuses) {
       expect(app.has('end-here-impact')).toBe(false);
       expect(app.store.getState().domain).toBe(before);
       return;
@@ -2009,9 +2002,6 @@ describe('B374: 終了で実効の存続期間をすべて消さない', () => {
     await app.click('end-here-impact-confirm');
     const changed=app.store.getState().domain;
     expect(changed).not.toBe(before);
-    if (mode === 'ownerless-prefix') {
-      expect(changed.histories.some((h) => h.featureId === fid('p'))).toBe(false);
-    }
     expect(featureByIdAt(changed,timePointYear(1100),fid('p'))).toBeUndefined();
     // B191 段階4: 終了は所属を外す錨を書かないので、t の記録は p を指したまま残る。
     // 1100 年は p が居ないので、実効の所属は最上位（undefined）と読む。
@@ -4380,14 +4370,17 @@ describe('B374 audit nested effective existence', () => {
   ] as const)('%s %s', async (kind, route) => {
     const t = leafTile('t', 0, 0, 8, 8, 'p');
     const j = leafTile('j', 20, 0, 8, 8, 'q');
+    const k = leafTile('k', 40, 0, 8, 8, 'p');
     const w = leafTile('w', 60, 0, 8, 8);
     const p = () => ({ ...aggregate('p'), parentId: fid('q') });
     const q = () => withName(aggregate('q'), '国 Q');
     const fixture: DomainProject = {...buildEmptyProject(), histories:[
       history('p',[
-        { year: 1000, features: [], vertices: [] },
+        // 1000〜1100 年の p は、下位領域 k を持つ最上位の国。1100 年で終了しても、この期間が残る。
+        { year: 1000, features: [aggregate('p')], vertices: [] },
         { year: 1100, ...(kind === 'later-q' ? {end:1300} : {}), features: [p()], vertices: [] },
       ]),
+      history('k',[{year:1000,end:1100,features:[k.feature],vertices:k.vertices}]),
       history('q',[
         ...(kind === 'safe-early' ? [{ year: 900, end: 1100, features: [q()], vertices: [] }] : []),
         { year: 1100, features: [q()], vertices: [] },
