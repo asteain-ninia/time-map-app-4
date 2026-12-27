@@ -4,6 +4,8 @@ import { Worker } from 'node:worker_threads';
 
 import { describe, expect, it } from 'vitest';
 
+import polygonClipping from './polygon-clipping.js';
+
 type Ring = readonly (readonly [number, number])[];
 
 const WORKER = `
@@ -60,4 +62,16 @@ describe('終わらない走査', () => {
       expect.stringMatching(/^intersection: Infinite loop when splitting the same two edges/),
     ]);
   }, 20_000);
+});
+
+describe('答えの出る計算', () => {
+  it('頂点の多いまっすぐな境を、長い 1 本の辺で持つ面が何枚重なっていても断らない（B932）', () => {
+    const border = Array.from({ length: 1000 }, (_, i): [number, number] => [20, -39 + i * 0.07]);
+    const east: [number, number][] = [[20, -40], ...border, [20, 40], [25, 40], [25, -40]];
+    const west = (south: number, north: number, lon: number): [number, number][] => [[20, south], [20, north], [lon, north], [lon, south]];
+    // 長い 2 本の辺は、境の頂点ごとに同じ 2 本のまま触れ合う。
+    const whole = polygonClipping.union([east], [west(-40, 40, 15)], [west(-38, 37, 13)]);
+    expect(whole).toHaveLength(1);
+    expect(whole[0]).toHaveLength(1);
+  });
 });

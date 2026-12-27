@@ -1273,15 +1273,17 @@ class MultiPolyOut {
 // gimoza: 吸収された辺を飛ばすループが終わらないときの例外（process()）。
 const BROKEN_ORDER = "Infinite loop when skipping consumed segments (sweep line order is broken).";
 
-// gimoza: 入力の同じ 2 本の辺が、端点でない所で交わってよい回数。
+// gimoza: 入力の同じ 2 本の辺が、どちらの端でもない新しい点で交わってよい回数。
 // まっすぐな 2 本の辺は 1 度しか交わらない。ほぼ平行な 2 本では、分けた点の丸めの誤差で、すぐ先にまた交点が見つかる。
-// 答えの出る計算では 10 回に届かず、届かないまま繰り返す計算は、待ち行列の上限まで数秒かけて例外になる（B932）。
-// 回数は 2 本の辺ごとに数えるので、頂点の多い形でも増えない。
+// 答えの出る計算では 10 回に届かない。届いた計算は交わり続け、待ち行列の上限まで数秒かけて例外になる（B932）。
+// 回数は 2 本の辺ごとに数えるので、頂点の多い形でも増えない。すでにある頂点で触れるときは数えない。まっすぐな境に
+// 並ぶ頂点では、重なった長い 2 本の辺が頂点ごとに触れ合うので、回数が頂点の数だけ増える。
 const MAX_MEETINGS = 100;
 
-/* gimoza: getIntersection() が分ける点を返した 2 つの辺を数え、同じ 2 本が交わり続けていれば例外にする。
+/* gimoza: getIntersection() が返した点での 2 つの辺の交わりを数え、同じ 2 本が交わり続けていれば例外にする。
  * 相手ごとに数えるのは、1 本の辺の交わりが上限を超えてからにする。ふつうの形は、そこまで行かない。 */
-const countMeeting = (segA, segB) => {
+const countMeeting = (segA, segB, point) => {
+  if (segA.isAnEndpoint(point) || segB.isAnEndpoint(point)) return;
   const [edge, other] = segA.edge.id < segB.edge.id ? [segA.edge, segB.edge] : [segB.edge, segA.edge];
   if (++edge.meetings <= MAX_MEETINGS) return;
   if (edge.meetingsWith === undefined) edge.meetingsWith = new Map();
@@ -1338,7 +1340,7 @@ class SweepLine {
       if (prevSeg) {
         const prevInter = prevSeg.getIntersection(segment);
         if (prevInter !== null) {
-          countMeeting(prevSeg, segment);
+          countMeeting(prevSeg, segment, prevInter);
           if (!segment.isAnEndpoint(prevInter)) prevMySplitter = prevInter;
           if (!prevSeg.isAnEndpoint(prevInter)) {
             const newEventsFromSplit = this._splitSafely(prevSeg, prevInter);
@@ -1354,7 +1356,7 @@ class SweepLine {
       if (nextSeg) {
         const nextInter = nextSeg.getIntersection(segment);
         if (nextInter !== null) {
-          countMeeting(nextSeg, segment);
+          countMeeting(nextSeg, segment, nextInter);
           if (!segment.isAnEndpoint(nextInter)) nextMySplitter = nextInter;
           if (!nextSeg.isAnEndpoint(nextInter)) {
             const newEventsFromSplit = this._splitSafely(nextSeg, nextInter);
@@ -1403,7 +1405,7 @@ class SweepLine {
       if (prevSeg && nextSeg) {
         const inter = prevSeg.getIntersection(nextSeg);
         if (inter !== null) {
-          countMeeting(prevSeg, nextSeg);
+          countMeeting(prevSeg, nextSeg, inter);
           if (!prevSeg.isAnEndpoint(inter)) {
             const newEventsFromSplit = this._splitSafely(prevSeg, inter);
             for (let i = 0, iMax = newEventsFromSplit.length; i < iMax; i++) {
