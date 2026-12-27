@@ -130,6 +130,11 @@ export interface AppBench {
 /** 検査ごとに描画フレームの待ち方を選べる。既定の検査台の待ち方は変えない。 */
 export interface AppBenchTiming {
   readonly waitForHover?: () => Promise<void>;
+  /**
+   * 既定では、操作の後に `aria-busy="true"` の表示が消えるまで待つ（下の `flush`）。
+   * 進行の進め方を検査側で差し替えて、進行中の表示そのものを見る検査だけが偽にする。
+   */
+  readonly waitForCommit?: boolean;
 }
 
 /** App を描いて、書類を 1 つ開くまでを行う。`latestStore` は検査が控えた店を返す。 */
@@ -148,6 +153,19 @@ export async function mountApp(
       for (let i = 0; i < 12; i += 1) await Promise.resolve();
       await new Promise((r) => setTimeout(r, 0));
     });
+    // 確定は 1 コマ遅れて走る（`useDeferredCommit`）か、120ms を超えると区切って
+    // 画面へ譲る（`runProcessSteps`）。どちらも上の待ちでは終わらないので、
+    // 押した直後に記録を読む検査は、負荷で壁時計が伸びた回だけ未完了の記録を
+    // 読んで落ちる（B640）。進行中の表示（`aria-busy="true"`）が消えるまで待つ。
+    // 上限は、表示が消えないままの検査をここで止めないためのもので、超えたら
+    // そのまま返す（判定は検査側の期待が担う）。
+    if (timing?.waitForCommit === false) return;
+    for (let i = 0; i < 600; i += 1) {
+      if (document.querySelector('[aria-busy="true"]') === null) return;
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 16));
+      });
+    }
   };
   await flush();
   const key = async (k: string, init: KeyboardEventInit = {}): Promise<void> => {

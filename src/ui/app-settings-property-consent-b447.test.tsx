@@ -68,7 +68,7 @@ async function mount(at: TimePoint, options: {
   const own = later === undefined ? base : { ...base, series: { ...base.series,
     entries: base.series.entries.map((entry, i) => (i === 0 ? { ...entry, end: later } : { ...entry, start: later })) } };
   const app = await mountApp(() => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,
-    { ...buildEmptyProject(), histories: [own] }, options.prepareApi);
+    { ...buildEmptyProject(), histories: [own] }, options.prepareApi, { waitForCommit: false });
   await moveTo(app, at);
   await app.click('mode-view');
   act(() => app.store.getState().setActiveFeature(asFeatureId('a')));

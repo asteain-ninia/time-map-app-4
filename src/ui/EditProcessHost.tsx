@@ -163,7 +163,7 @@ export function EditProcessHost({ store, statusMessageStore, startRef }: EditPro
 
   if (progress === null) return null;
   return (
-    <div className="edit-process" data-testid="edit-process" ref={panelRef}>
+    <div className="edit-process" data-testid="edit-process" aria-busy="true" ref={panelRef}>
       <span role="status" data-testid="edit-process-progress">{processProgressText(progress)}</span>
       <button
         type="button"

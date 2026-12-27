@@ -58,7 +58,7 @@ const phase = (): string | null => screen.queryByTestId('add-tool')?.getAttribut
 const vertexCount = (): string | null => screen.queryByTestId('add-vertex-count')?.textContent ?? null;
 /** 面を描き、名前を入れて［保存］を押し、計算の途中で返す。`lon` が -20 ならA国に重なる。 */
 async function saveArea(lon: number): Promise<AppBench> {
-  const app = await mountApp(() => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project());
+  const app = await mountApp(() => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project(), undefined, { waitForCommit: false });
   await app.moveTo(1200);
   await app.click('mode-view');
   await app.click('tool-add.area');
