@@ -9,7 +9,7 @@
 // (single source of truth: U04 numbers, U37 interpolation).
 //
 // Import direction: ui -> domain, render (allowed). It depends on the render
-// PRIMITIVE TYPES only, never on the concrete Canvas backend (受け入れ基準 6).
+// primitive types and pure point-copy helper, never on the concrete Canvas backend (受け入れ基準 6).
 //
 // 教訓 5.18: an empty survey state (no lines, no draft) yields an EMPTY primitive
 // list — a real, valid empty frame, drawn as nothing rather than skipped by a
@@ -30,7 +30,7 @@ import type {
   SurveyState,
 } from '../../domain/survey/survey-state';
 import type { DrawPrimitive } from '../../render/map-renderer';
-import type { WorldPoint } from '../../render/vtransform';
+import { toWorldPoint, type WorldPoint } from '../../render/vtransform';
 
 // --- Visual style (the single place survey colours / sizes are declared) ------
 //
@@ -72,10 +72,6 @@ export const DEFAULT_SURVEY_STYLE: SurveyStyle = {
   previewWidthPx: 1.5,
   markerRadiusPx: 5,
 };
-
-function toWorldPoint(c: WorldCoordinate): WorldPoint {
-  return { lon: c.lon, lat: c.lat };
-}
 
 function toWorldPoints(path: readonly WorldCoordinate[]): WorldPoint[] {
   return path.map(toWorldPoint);

@@ -41,9 +41,9 @@ import {
   markerPrimitives,
   placedEdgePrimitives,
   previewPrimitives,
-  toWorldPoint,
   type DraftShapeStyle,
 } from './draft-primitives';
+import { toWorldPoint } from './vtransform';
 import type { DrawPrimitive } from './map-renderer';
 
 // --- 仮表示の見た目（リング編集の色とサイズはここだけで定義する） ---

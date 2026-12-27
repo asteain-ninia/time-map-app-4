@@ -56,7 +56,7 @@ import { nameColors } from './name-color';
 import { cappedName, placedNamesOverlap, type PlacedName } from './name-placement';
 import { visibleLengthPx, visibleRingAreaPx, type WorldRect } from './visible-extent';
 import type { WorldPoint } from './vtransform';
-import { MAX_WRAP_REPLICAS, screenToWorld } from './vtransform';
+import { MAX_WRAP_REPLICAS, screenToWorld, toWorldPoint } from './vtransform';
 
 // --- 単一の画面サイズ源（FR-17 / 教訓 5.30） --------------------------------
 
@@ -702,7 +702,7 @@ function buildLinePrimitives(f: EvaluatedLine, opts: BuildOptions): DrawPrimitiv
  * （教訓 5.33、偶然の構造一致に頼らない）。
  */
 function ringToWorldPoints(ring: GeoRing): WorldPoint[] {
-  return ring.map((c) => ({ lon: c.lon, lat: c.lat }));
+  return ring.map(toWorldPoint);
 }
 
 // --- リングから WorldPoint[] への変換キャッシュ（bughunt4 #4: lonSpanCache の無効化対策） 

@@ -2,11 +2,9 @@
 //
 // サイズは画面座標で固定の px 値で受け取り（FR-17）、座標変換と日付変更線をまたぐ複製（FR-07）は U17 が行う。
 
-import type { WorldCoordinate } from '../domain/coordinate';
-
 import type { DraftOutline } from './draft-outline';
 import type { DrawPrimitive } from './map-renderer';
-import type { WorldPoint } from './vtransform';
+import { toWorldPoint } from './vtransform';
 
 /** 作図中の輪の、色を除く見た目。色は道具ごとに違うので、部品の引数で渡す。 */
 export interface DraftShapeStyle {
@@ -16,10 +14,6 @@ export interface DraftShapeStyle {
   readonly previewWidthPx: number;
   readonly closingWidthPx: number;
   readonly markerRadiusPx: number;
-}
-
-export function toWorldPoint(c: WorldCoordinate): WorldPoint {
-  return { lon: c.lon, lat: c.lat };
 }
 
 /** 配置済みの全頂点のマーカー。 */

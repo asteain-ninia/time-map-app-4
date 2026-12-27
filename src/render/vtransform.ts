@@ -66,6 +66,11 @@ export interface WorldPoint {
   readonly lat: number;
 }
 
+/** 描画用の点に写す。連続する経度・緯度は丸めも折り返しもせず保持する。 */
+export function toWorldPoint(c: WorldPoint): WorldPoint {
+  return { lon: c.lon, lat: c.lat };
+}
+
 /**
  * 世界座標を画面座標（CSS ピクセル）に変換する。表示領域の中心がカメラの中心に対応し、
  * 経度・緯度の 1 度が `zoom` CSS ピクセルに相当する。経度は範囲 [-180, 180) に収めず、

@@ -9,6 +9,7 @@ import {
   fitWorldZoom,
   initialCamera,
   screenToWorld,
+  toWorldPoint,
   worldToScreen,
   wrapTurnsForLonSpan,
   zoomAtCursor,
@@ -17,6 +18,21 @@ import {
 
 const VP: Viewport = { widthCss: 800, heightCss: 600, devicePixelRatio: 1 };
 const CAM: Camera = { centerLon: 0, centerLat: 0, zoom: 2 };
+
+describe('toWorldPoint', () => {
+  it('copies both raw numbers, discards extra data and does not fold or round', () => {
+    for (const lon of [-540, -180, -0, 180, 540, 179.99999995]) {
+      for (const lat of [-90, -0, 45.123456789, 90]) {
+        const input = { lon, lat, other: 7 };
+        const point = toWorldPoint(input);
+        expect(point).toEqual({ lon, lat });
+        expect(Object.is(point.lon, lon)).toBe(true);
+        expect(Object.is(point.lat, lat)).toBe(true);
+        expect(point).not.toBe(input);
+      }
+    }
+  });
+});
 
 describe('worldToScreen', () => {
   it('maps the camera center to the viewport center', () => {
