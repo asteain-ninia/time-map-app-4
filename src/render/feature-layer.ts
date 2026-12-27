@@ -41,7 +41,7 @@ import {
 } from '../domain/world-ring/world-ring';
 
 import type { Camera, Viewport } from './camera';
-import { labelWidthBoundPx } from './label-extent';
+import { centeredLabelsOverlap, labelWidthBoundPx } from './label-extent';
 import type {
   DrawPrimitive,
   LabelPrimitive,
@@ -150,6 +150,14 @@ export interface EvaluatedLine {
   readonly selected: boolean;
 }
 
+/** 選んだ地物とその上位領域の名前が重なるときの役割。選んだ地物の名前を残し、上位領域の名前を出さない。 */
+export const NAME_ROLE = {
+  Selected: 'selected',
+  Ancestor: 'ancestor',
+} as const;
+
+export type NameRole = (typeof NAME_ROLE)[keyof typeof NAME_ROLE];
+
 /**
  * 選択した時間における評価済みの面情報（末端地物または集約地物、FR-20 / FR-35）。
  * `shape` は単一の解決済み形状である（教訓 5.29）。末端地物では自身のリングであり、
@@ -168,7 +176,10 @@ export interface EvaluatedArea {
   readonly world?: WorldArea;
   readonly style: FeatureStyle;
   readonly label: string;
+  /** 選択の色で描くか。強調された地物でも真になるので、選んだ地物かどうかは {@link nameRole} で見る。 */
   readonly selected: boolean;
+  /** 選んだ地物とその上位領域にだけある。 */
+  readonly nameRole?: NameRole;
 }
 
 export type EvaluatedFeature = EvaluatedPoint | EvaluatedLine | EvaluatedArea;
@@ -991,17 +1002,25 @@ export function buildFeaturePrimitivesWithVisible(
   // ラベルは種別を問わず 1 つの待機配列にためて最後に追加し、後続の本体塗りで先行のラベルが
   // 隠れないようにする。
   const primitives: DrawPrimitive[] = [];
-  const labels: DrawPrimitive[] = [];
+  const labels: LabelPrimitive[] = [];
+  const nameRoles = new Map<LabelPrimitive, NameRole>();
 
   // 地物の本体描画要素を共有の出力配列へ直接追加し、ラベルは種別を問わず `labels` 配列へ回す。
   // ラベルは最後に出力するため、後続の塗りに隠れない。3 回の種別走査で振り分けを `emit` にまとめ、
   // 種別間で本体とラベルの分離が食い違わないようにする。
-  const emit = (prims: readonly DrawPrimitive[]): void => {
-    for (const p of prims) (p.kind === 'label' ? labels : primitives).push(p);
+  const emit = (prims: readonly DrawPrimitive[], role?: NameRole): void => {
+    for (const p of prims) {
+      if (p.kind !== 'label') {
+        primitives.push(p);
+        continue;
+      }
+      labels.push(p);
+      if (role !== undefined) nameRoles.set(p, role);
+    }
   };
 
   for (const f of visible) {
-    if (f.kind === 'area') emit(buildAreaPrimitives(f, opts));
+    if (f.kind === 'area') emit(buildAreaPrimitives(f, opts), f.nameRole);
   }
   for (const f of visible) {
     if (f.kind === 'line') emit(buildLinePrimitives(f, opts));
@@ -1021,12 +1040,28 @@ export function buildFeaturePrimitivesWithVisible(
         assertNeverFeature(f);
     }
   }
-  for (const p of labels) primitives.push(p);
+  for (const p of withoutCoveredAncestorNames(labels, nameRoles, opts.camera.zoom)) primitives.push(p);
 
   return {
     primitives,
     visibleCount: visible.length,
   };
+}
+
+/**
+ * 選んだ地物の名前と重なる、上位領域の名前を取り除く。領土リングごとに見るので、重ならない飛び地の名前は残る。
+ * 選んだ地物の名前が出ていないとき（小さすぎるなど）は、上位領域の名前を残す。
+ */
+function withoutCoveredAncestorNames(
+  labels: readonly LabelPrimitive[],
+  roles: ReadonlyMap<LabelPrimitive, NameRole>,
+  zoom: number,
+): readonly LabelPrimitive[] {
+  const selected = labels.filter((l) => roles.get(l) === NAME_ROLE.Selected);
+  if (selected.length === 0) return labels;
+  return labels.filter(
+    (l) => roles.get(l) !== NAME_ROLE.Ancestor || !selected.some((s) => centeredLabelsOverlap(s, l, zoom)),
+  );
 }
 
 /** `EvaluatedFeature` 共用体のコンパイル時網羅性検査。 */
