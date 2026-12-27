@@ -106,6 +106,47 @@ describe('readTmap rejects corrupt / incomplete inputs (受け入れ基準5)', (
     expect(read.message).not.toMatch(/[A-Za-z]/);
   });
 
+  it('名前の途中で UTF-8 が切れたら、文字を置き換えて開いたり世代の地物数を出したりしない', () => {
+    const project = richValidProject();
+    const manifest = serialize({ ...project, baseMap: { ...project.baseMap, source: '国' } });
+    const [prefix, suffix] = JSON.stringify(manifest).split('"source":"国"');
+    // 「国」の最後の 1 バイトだけが欠け、引用符と残りの記録は残った。
+    const zip = zipSync({
+      [MANIFEST_ENTRY]: Uint8Array.of(
+        ...strToU8(`${prefix!}"source":"国`).slice(0, -1),
+        ...strToU8(`"${suffix!}`),
+      ),
+      [BASEMAP_ENTRY]: baseMap,
+    });
+    const original = zip.slice();
+    expect.soft(readTmap(zip)).toMatchObject({ ok: false, reason: 'corrupt' });
+    expect.soft(countFeaturesInTmap(zip)).toBeNull();
+    expect(zip).toEqual(original);
+  });
+
+  it('名前に書かれた置換文字そのものは読み戻せる', () => {
+    const manifest = { name: '国�' };
+    const zip = buildTmap({ manifest, baseMapImage: baseMap });
+    expect(readTmap(zip)).toMatchObject({ ok: true, contents: { manifest } });
+  });
+
+  it.each([MANIFEST_ENTRY, BASEMAP_ENTRY])('%s の中身が 1 バイト変わったら、JSON を読めても破損を知らせる', (entry) => {
+    const manifest = strToU8('{"histories":[],"name":"ABC"}');
+    const zip = zipSync({
+      [MANIFEST_ENTRY]: manifest,
+      [BASEMAP_ENTRY]: baseMap,
+    }, { level: 0, comment: 'gimoza' });
+    // 圧縮していないので中身の位置が分かる。名前の B を C に、または画像の先頭を変更する。
+    const bytes = Buffer.from(zip);
+    const offset = entry === MANIFEST_ENTRY ? bytes.indexOf('ABC') + 1 : bytes.indexOf(baseMap);
+    expect(offset).toBeGreaterThan(0);
+    bytes[offset] = bytes[offset]! ^ 1;
+    const original = Uint8Array.from(bytes);
+    expect.soft(readTmap(bytes)).toMatchObject({ ok: false, reason: 'corrupt' });
+    expect.soft(countFeaturesInTmap(bytes)).toBe(entry === MANIFEST_ENTRY ? null : 0);
+    expect(Uint8Array.from(bytes)).toEqual(original);
+  });
+
   it('returns corrupt when the manifest JSON is malformed', () => {
     const zip = zipSync({
       [MANIFEST_ENTRY]: new Uint8Array([0x7b, 0x21]), // "{!" — invalid JSON
