@@ -144,7 +144,7 @@ export interface UseDrillToolState {
   readonly targetId: FeatureId | null;
   /** The in-progress region vertices (empty until a target is chosen). */
   readonly region: readonly WorldCoordinate[];
-  /** The cursor-follow preview point (null when idle / no draft). */
+  /** The cursor-follow preview point（吸着した後の、クリックすると点を置く位置。null when idle / no draft）. */
   readonly preview: WorldCoordinate | null;
   /** クリックすると吸着する既存の頂点（無ければ null）。 */
   readonly previewSnap: DrillPreviewSnap | null;
@@ -405,14 +405,14 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
     (pressed: WorldCoordinate, suppressSnap = false, poleReach = 0) => {
       const { point, near: proximity } = readOutlinePress(pressed, poleReach, (at) =>
         targetId === null ? null : snapCandidateAt(at, suppressSnap));
-      setPreview((p) => (p === point ? p : point));
+      setPreview(resolveSnap({ raw: point, gridSnap, gridSpacing, proximity }).coordinate);
       setPreviewSnap(
         proximity === null
           ? null
           : { coordinate: proximity.coordinate, featureId: proximity.featureId, used: usesVertex(proximity) },
       );
     },
-    [targetId, snapCandidateAt, usesVertex],
+    [targetId, snapCandidateAt, usesVertex, gridSnap, gridSpacing],
   );
 
   const undoLastVertex = useCallback(() => {

@@ -445,10 +445,10 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
         : { point: raw, near: nearest(raw) };
       const resolved = resolveSnap({ raw: point, gridSnap: current.gridSnap, gridSpacing, proximity });
       if (blocksSharedVertexReuse(current, proximity)) {
-        return { point, resolved, proximity, touching: [], nestingIn: undefined, refusal: ADD_STRINGS.snapAlreadyUsed };
+        return { resolved, proximity, touching: [], nestingIn: undefined, refusal: ADD_STRINGS.snapAlreadyUsed };
       }
       if (!isWorldLatitude(resolved.coordinate.lat)) {
-        return { point, resolved, proximity, touching: [], nestingIn: undefined, refusal: ADD_STRINGS.outsideWorldRefused };
+        return { resolved, proximity, touching: [], nestingIn: undefined, refusal: ADD_STRINGS.outsideWorldRefused };
       }
       const touching = current.tool === ADD_TOOL_KIND.Face
         ? (terminalsAt?.(proximity?.bodyCoordinate ?? resolved.coordinate) ?? [])
@@ -457,7 +457,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       const inside = touching.find((hit) => hit.onBoundary !== true);
       const around = inside === undefined ? undefined : terminalAroundAll(current, touching);
       const refusal = inside !== undefined && around === undefined ? hoverName(inside, false) : null;
-      return { point, resolved, proximity, touching, nestingIn: around, refusal };
+      return { resolved, proximity, touching, nestingIn: around, refusal };
     },
     [gridSpacing, resolveProximity, terminalsAt],
   );
@@ -513,7 +513,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
         setSession((s) => (s === null ? s : updatePreview(s, first)));
         return;
       }
-      const { point, proximity, nestingIn, refusal } = resolvePlacement(current, raw, suppressSnap, poleReach);
+      const { resolved, proximity, nestingIn, refusal } = resolvePlacement(current, raw, suppressSnap, poleReach);
       const previewSnap: PreviewSnap | null = proximity === null
         ? null : { coordinate: proximity.coordinate, sharedCandidateId: proximity.featureId };
       // 拒否は通常の吸着予告に優先。許可された共有頂点では従来どおり吸着予告、
@@ -521,8 +521,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       const hoverNotice = refusal ?? (proximity === null && nestingIn !== undefined ? hoverName(nestingIn, true) : null);
       setMessage((currentMessage) => (messageSticky ? currentMessage : hoverNotice));
       setHoverIsGuide(refusal === null);
-      // 琥珀の輪と生のカーソル位置は別の表示（従来の表示契約）。
-      setSession((s) => (s === null ? s : updatePreview(s, point, previewSnap)));
+      setSession((s) => (s === null ? s : updatePreview(s, resolved.coordinate, previewSnap)));
     },
     [resolvePlacement, messageSticky],
   );

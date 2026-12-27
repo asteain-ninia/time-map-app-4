@@ -48,7 +48,7 @@ export const MIN_RING_VERTICES = 3;
  *   - `mode`: null until the first click classifies it, then Hole / Enclave (FR-22),
  *   - `vertices`: placed vertices in click order (教訓 5.18 empty = []),
  *   - `shares`: `vertices` と同じ長さ・同じ順で、その点が吸着した既存の頂点（吸着していなければ null）,
- *   - `preview`: cursor-follow preview point, null until first hover,
+ *   - `preview`: cursor-follow preview point（吸着した後の、クリックすると点を置く位置）, null until first hover,
  *   - `previewSnap`: カーソルの位置で配置すると吸着する既存の頂点（無ければ null）,
  *   - `gridSnap`: the grid-snap on/off draft (FR-78),
  *   - `circledByUser`: 点が 1〜2 個の輪を、利用者が一周の輪郭と決めたか（FR-07）,

@@ -216,7 +216,7 @@ export function terminalAroundAll<T extends { readonly featureId: FeatureId }>(
  *   - `tool`: the current add-tool kind (FR-76),
  *   - `vertices`: the placed vertices in click order (教訓 5.18 empty=[]) — point
  *     never exceeds 1,
- *   - `preview`: the cursor-follow preview point, null until the first hover,
+ *   - `preview`: the cursor-follow preview point（吸着した後の、クリックすると点を置く位置）, null until the first hover,
  *   - `gridSnap`: the grid-snap on/off draft (FR-78),
  *   - `parent`: the face-only parent selection (FR-77); always {@link PARENT_UNSET}
  *     for point/line.
@@ -233,8 +233,7 @@ export interface AddSession {
   /**
    * 予告（増分 3 / 設計書 §E.1 の V2）: **いまカーソルが乗っている位置で確定したら
    * どこへ置かれるか**。吸着が効いていれば吸着先の座標と、共有することになる既存頂点の
-   * 持ち主が入る。`preview`（生のカーソル位置）とは別に持つ ―― 描画は「押した場所」では
-   * なく「置かれる場所」に琥珀の輪を描く必要があるため。
+   * 持ち主が入る。`preview` も同じ位置だが、頂点を共有することを琥珀の輪と文で知らせるために別に持つ。
    *
    * 決めるのは呼び出し側（U10/U24 の当たり判定 → `resolveSnap`）で、ここは結果を持つ
    * だけである（この module は距離の判定を一切しない ―― spec §やらないこと）。

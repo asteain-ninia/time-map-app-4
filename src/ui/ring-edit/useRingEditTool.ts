@@ -762,9 +762,10 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
         proximity === null
           ? null
           : { coordinate: proximity.coordinate, featureId: proximity.featureId, vertexId: proximity.vertexId };
-      setDraft((d) => (d === null ? d : updatePreview(d, point, previewSnap)));
+      const { coordinate } = resolveSnap({ raw: point, gridSnap, gridSpacing, proximity });
+      setDraft((d) => (d === null ? d : updatePreview(d, coordinate, previewSnap)));
     },
-    [conflictPaused, draft, resolveTargetLeaf, snapCandidateAt],
+    [conflictPaused, draft, resolveTargetLeaf, snapCandidateAt, gridSnap, gridSpacing],
   );
 
   const undoLastVertex = useCallback(() => {

@@ -384,11 +384,21 @@ describe('useAddTool — 吸着と FR-29 の断り（増分 3 / C1）', () => {
     const { result } = renderHook(() => useAddTool(withPorts({ resolveProximity })));
     act(() => result.current.start(ADD_TOOL_KIND.Face));
     act(() => result.current.preview(C(5, 5)));
-    expect(result.current.session?.preview).toEqual(C(5, 5));
+    expect(result.current.session?.preview).toEqual(C(4, 4));
     expect(result.current.session?.previewSnap).toEqual({
       coordinate: C(4, 4),
       sharedCandidateId: neighbour,
     });
+  });
+
+  it('仮の線は、グリッドに吸着した後の位置へ引き、そこに点を置く（B665）', () => {
+    const { result } = renderHook(() => useAddTool(withPorts({ gridSpacing: 10 })));
+    act(() => result.current.start(ADD_TOOL_KIND.Face));
+    act(() => result.current.toggleGridSnap(true));
+    act(() => result.current.preview(C(178, -31)));
+    expect(result.current.session?.preview).toEqual(C(180, -30));
+    act(() => result.current.placeAt(C(178, -31)));
+    expect(result.current.session?.vertices.map((v) => v.coordinate)).toEqual([C(180, -30)]);
   });
 
   it('o: 点の道具は面・線の頂点に吸着しない（司令塔の決定 3。所有者が覆せる）', () => {

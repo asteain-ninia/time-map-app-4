@@ -41,6 +41,7 @@ import type { VertexReuseCheck } from '../../domain/vertex-reuse';
 import { timePointYear, timePointYearMonthDay } from '../../domain/time/time-point';
 import type { DrillEditProposal } from '../../domain/drill/index';
 
+import type { DrawPrimitive } from '../../render/map-renderer';
 import { AddDraftForm } from '../add/AddPropertyForm';
 import { AddDraftStore } from '../add/add-draft-store';
 import { ADD_STRINGS } from '../add/strings';
@@ -1057,6 +1058,25 @@ describe('DrillToolController — 地図の端の外', () => {
     clickInput(5, -95);
     expect(screen.getByTestId('drill-vertex-count').textContent).toBe('2');
     expect(screen.queryByTestId('drill-message')).toBeNull();
+    h.unmount();
+  });
+});
+
+describe('グリッドに吸着しているときの仮の線（B665）', () => {
+  it('吸着した後の位置へ引く。そこに点を置いた形と同じになる', () => {
+    const h = mountDrill();
+    let drawn: readonly DrawPrimitive[] = [];
+    h.drawSink.drawDrill = (prims) => { drawn = prims; };
+    act(() => h.store.getState().updateProjectSetting('gridSpacingDeg', 1));
+    activateDrill(h.store);
+    clickInput(5, 5);
+    fireEvent.click(screen.getByTestId('option-snap-button'));
+    fireEvent.click(screen.getByTestId('add-grid-snap'));
+    clickInput(1, 1);
+    clickInput(3, 1);
+    fireEvent.pointerMove(screen.getByTestId('drill-input-layer'), { clientX: 2.6, clientY: 3.4 });
+    expect(drawn.flatMap((p) => (p.kind === 'point' ? [p.at] : []))).toContainEqual({ lon: 3, lat: 3 });
+    expect(drawn.flatMap((p) => (p.kind === 'line' ? [p.points] : []))).toContainEqual([{ lon: 3, lat: 1 }, { lon: 3, lat: 3 }]);
     h.unmount();
   });
 });

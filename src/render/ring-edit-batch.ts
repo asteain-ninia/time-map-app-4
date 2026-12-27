@@ -32,7 +32,6 @@ import {
   circlingCoastPrimitive,
   circlingFillPrimitive,
   DEFAULT_ADD_STYLE,
-  draftCursor,
   snapRingPrimitive,
   type SnapRingStyle,
 } from './add-batch';
@@ -144,12 +143,11 @@ export function buildRingEditPrimitives(
   broken: readonly DraftEdge[] = [],
 ): DrawPrimitive[] {
   if (drawn === null) return [];
-  const cursor = draftCursor(drawn.preview, drawn.previewSnap?.coordinate);
   // 最初の点を押した所の角（B665）は、カーソルの点を置いた後の形で決める。
-  const draft = drawnToward(drawn, cursor);
+  const draft = drawnToward(drawn, drawn.preview);
   const accent = accentStroke(draft.mode, style);
   const circling = drawableCircling(draft);
-  const outline = draftOutline(draft.vertices, cursor);
+  const outline = draftOutline(draft.vertices, draft.preview);
   return [
     ...(circling === null
       ? [

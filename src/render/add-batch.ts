@@ -35,7 +35,6 @@ import {
 } from '../domain/add/index';
 import type { WorldCoordinate } from '../domain/coordinate';
 import { samePointAcrossSeam } from '../domain/geo/seam';
-import { isPole } from '../domain/world-ring/pole-corner';
 import { circlingCoast, isReadableRing, oneTurnRings, type CirclingRing } from '../domain/world-ring/world-ring';
 
 import { draftOutline, type DraftOutline } from './draft-outline';
@@ -101,14 +100,6 @@ export const DEFAULT_ADD_STYLE: AddStyle = {
   longEdgeStroke: '#d32f2f',
   longEdgeWidthPx: 3,
 };
-
-/**
- * カーソルの場所。極に吸着する予告が出ているときは、その極の点と読む。ほかの吸着先は琥珀の輪だけで示し、線は
- * カーソルの位置まで描く。
- */
-export function draftCursor(preview: WorldCoordinate | null, snapped: WorldCoordinate | undefined): WorldCoordinate | null {
-  return preview !== null && snapped !== undefined && isPole(snapped) ? snapped : preview;
-}
 
 // --- 部位ごとの生成関数 -----------------------------------------------------
 
@@ -303,13 +294,12 @@ export function buildAddPrimitives(
   style: AddStyle = DEFAULT_ADD_STYLE,
 ): DrawPrimitive[] {
   if (drawn === null) return [];
-  const cursor = draftCursor(drawn.preview, drawn.previewSnap?.coordinate);
   // 最初の点を押した所の角（B665）は、カーソルの点を置いた後の形で決める。
-  const session = drawnToward(drawn, cursor);
+  const session = drawnToward(drawn, drawn.preview);
   const circling = drawableCircling(session);
   const outline = draftOutline(
     session.vertices.map((v) => v.coordinate),
-    cursor,
+    drawn.preview,
     isClosedTool(session.tool),
     (points) => writtenVertices({ ...session, vertices: points.map((p) => placedVertex(p)) }).map((v) => v.coordinate),
   );
