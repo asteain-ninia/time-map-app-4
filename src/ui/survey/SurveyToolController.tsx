@@ -136,7 +136,7 @@ export function SurveyToolController<S>(
   // (or boundary change) the cleanup clears the flag so a torn-down controller
   // never leaves the global dispatcher suspended (教訓 5.2 全経路で破棄).
   // 始点の受け付けを表示した直後の Ctrl+Z も大域へ漏らさない（B391）。
-  useReportDrawing('layout', props.onDrawingChange, drafting);
+  useReportDrawing(props.onDrawingChange, drafting);
 
   // Headless: the input bridge lives in the MAP CELL (SurveyMapBridge via
   // AppShell.mapOverlay), not in the shell overlay — see the module doc.

@@ -784,7 +784,6 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
   // flow also covers the InheritorModal / 非継承側 property form (H1).
   // 捨てて道具を離れた直後は、地図が取り消しを受ける（B394）。
   useReportDrawing(
-    'layout',
     props.onDrawingChange,
     knife.flow !== KNIFE_FLOW.Idle && knife.targetId !== null,
     knife.targetId,
@@ -951,7 +950,6 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
   // **「捨てますか」の板もモーダルである**（増分 5 の手直し 2 回目）。背面を覆う板を
   // 置いた本物のモーダルなので、答えるまで背後で Ctrl+S などが走ってはいけない。
   useReportModal(
-    'layout',
     props.onModalChange,
     knife.flow === KNIFE_FLOW.ChoosingInheritor || knifeGuard.pending !== null,
   );

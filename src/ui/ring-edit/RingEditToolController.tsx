@@ -444,7 +444,6 @@ export function RingEditToolController<S>(
   // handler (no double undo, H2) AND a stray global Delete cannot fire during a
   // ring-delete (H1). The flow is the single truth; we only mirror it up.
   useReportDrawing(
-    'layout',
     onDrawingChange,
     ring.flow !== RING_EDIT_FLOW.Idle && ring.targetId !== null,
     ring.targetId,
@@ -453,7 +452,7 @@ export function RingEditToolController<S>(
   // **モーダルは別に報せる**（増分 5 の手直し A4 と同じ規律）。この道具の本物のモーダルは
   // 「描きかけを捨てますか」の板だけである ―― 下書きを持っているだけなら Ctrl+S は
   // 通してよいが、確認の背後で保存が走ると何に答えたのか分からなくなる。
-  useReportModal('effect', props.onModalChange, ringGuard.pending !== null);
+  useReportModal(props.onModalChange, ringGuard.pending !== null);
 
   // --- Map-input handler: a LEFT click resolves the feature under it and routes to the
   // hook (target select / vertex place / ring delete). The controller owns the hit-test

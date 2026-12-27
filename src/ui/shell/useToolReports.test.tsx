@@ -3,20 +3,20 @@ import { renderHook } from '@testing-library/react';
 import { describe,expect,it,vi } from 'vitest';
 import { asFeatureId, type FeatureId } from '../../domain/ids';
 import { DRAFTING_TOOL, type DraftingTool } from './tool-keys';
-import { useReportDrawing, useReportModal, useReportToolPointUndo, useReportUndoPoint, type ReportTiming } from './useToolReports';
+import { useReportDrawing, useReportModal, useReportToolPointUndo, useReportUndoPoint } from './useToolReports';
 
 const A=asFeatureId('a'),B=asFeatureId('b');
 describe('B453: useToolReports',()=>{
-  it.each(['layout','effect'] as const)('下書き・板の報せ（%s）: 対象・時点・値が変わらない再描画・解除',timing=>{
+  it('下書き・板の報せ: 描画の確定と同時に届く。対象・値が変わらない再描画・解除',()=>{
     const drawing=vi.fn<(active:boolean,target?:FeatureId)=>void>();
     const modal=vi.fn<(open:boolean)=>void>();
     const layout=vi.fn();
     const h=renderHook<void,{active:boolean;target:FeatureId|null;open:boolean}>(({active,target,open})=>{
-      useReportDrawing(timing,drawing,active,target);
-      useReportModal(timing,modal,open);
+      useReportDrawing(drawing,active,target);
+      useReportModal(modal,open);
       useLayoutEffect(()=>{layout(drawing.mock.calls.at(-1),modal.mock.calls.at(-1));});
     },{initialProps:{active:true,target:A,open:true}});
-    expect(layout.mock.calls[0]).toEqual(timing==='layout'?[[true,A],[true]]:[undefined,undefined]);
+    expect(layout.mock.calls[0]).toEqual([[true,A],[true]]);
     expect(drawing.mock.calls).toEqual([[true,A]]);
     expect(modal.mock.calls).toEqual([[true]]);
     h.rerender({active:true,target:A,open:true});
@@ -58,15 +58,15 @@ describe('B453: useToolReports',()=>{
   });
   it('報せ口なしから有りへ替え、さらに無しへ戻しても後片付けできる',()=>{
     const drawing=vi.fn();
-    const h=renderHook(({report,timing}:{report:((active:boolean)=>void)|undefined;timing:ReportTiming})=>{
-      useReportDrawing(timing,report,true);
-      useReportModal(timing,undefined,true);
+    const h=renderHook<void,{report:((active:boolean)=>void)|undefined}>(({report})=>{
+      useReportDrawing(report,true);
+      useReportModal(undefined,true);
       useReportUndoPoint(undefined,false);
       useReportToolPointUndo(undefined,DRAFTING_TOOL.Add,null);
-    },{initialProps:{report:undefined,timing:'layout'}});
-    h.rerender({report:drawing,timing:'layout'});
+    },{initialProps:{report:undefined}});
+    h.rerender({report:drawing});
     expect(drawing.mock.calls).toEqual([[true]]);
-    h.rerender({report:undefined,timing:'layout'});
+    h.rerender({report:undefined});
     expect(drawing.mock.calls).toEqual([[true],[false]]);
     h.unmount();
     expect(drawing).toHaveBeenCalledTimes(2);
