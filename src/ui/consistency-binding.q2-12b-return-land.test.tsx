@@ -12,7 +12,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createAnchorEntry, type AnchorEntry } from '../domain/anchor-series';
 import { splitSeriesAt } from '../domain/affiliation/series-intervals';
-import { parentExisting } from '../domain/affiliation/decision';
+import { parentCreate, parentExisting, type ParentDecision } from '../domain/affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../domain/affiliation/proposal';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { PROCESS_STATUS, createEditProposal } from '../domain/consistency/index';
@@ -96,9 +96,10 @@ function access(root: DomainRoot) {
   };
 }
 
-function reparent(root: DomainRoot, target: string, to: string, year: number): DomainRoot {
+function reparent(root: DomainRoot, target: string, to: string | ParentDecision, year: number): DomainRoot {
   const t = Y(year);
-  const built = buildAffiliationProposalForTargets(featuresAt(root, t), [fid(target)], parentExisting(fid(to)), {
+  const decision = typeof to === 'string' ? parentExisting(fid(to)) : to;
+  const built = buildAffiliationProposalForTargets(featuresAt(root, t), [fid(target)], decision, {
     idState: createIdGeneratorState(0, 0),
     now: () => 1,
     vertexStore: verticesAt(root, t),
@@ -1117,4 +1118,69 @@ describe('B380 返った土地の新しい角の共有', () => {
     expect(complaints(earlier)).toEqual([]);
   });
 
+});
+
+// 所属を移した歴史の錨を削除すると、移した地物は一度も行き先の下に居なかったことになる。行き先は、移す前の 1 枚の面に戻る
+// （原則 3「途中の操作の痕跡を地図に残さない」。B259）。
+describe('B259: 所属を移した歴史の錨を削除すると、行き先は 1 枚の面に戻る', () => {
+  const removed = (root: DomainRoot, id: string, year: number): DomainRoot =>
+    commitInterval(root, buildDeleteAnchorIntent(fid(id), anchorIdOf(root, id, year)));
+
+  it('面を移した年の歴史の錨を削除すると、移す前と同じ記録に戻る', () => {
+    const start = tiles(['C', 'P', 'Q']);
+    const moved = reparent(start, 'C', 'P', 40);
+    expect(lookAt(moved, 'P', 40)).toMatchObject({ kind: 'aggregate', children: ['C'] });
+    const back = removed(moved, 'C', 40);
+    expect(contentOf(back)).toEqual(contentOf(start));
+    expect(complaints(back)).toEqual([]);
+  });
+
+  it('州を持つ国を移しても同じ', () => {
+    const start = reparent(tiles(['C', 'N', 'P', 'Q']), 'C', 'N', 10);
+    const back = removed(reparent(start, 'N', 'P', 40), 'N', 40);
+    expect(contentOf(back)).toEqual(contentOf(start));
+    expect(complaints(back)).toEqual([]);
+  });
+
+  it('行き先の下に新しい上位領域を作成して移しても同じ', () => {
+    const start = tiles(['C', 'P', 'Q']);
+    const moved = reparent(start, 'C', parentCreate({ name: '新しい国' }, parentExisting(fid('P'))), 40);
+    expect(lookAt(moved, 'P', 40).kind).toBe('aggregate');
+    const back = removed(moved, 'C', 40);
+    expect(contentOf(back)).toEqual(contentOf(start));
+    expect(complaints(back)).toEqual([]);
+  });
+
+  it('前に別の国の下に居た州でも同じ。元の国の記録は変わらない', () => {
+    const start = reparent(tiles(['C', 'N', 'P', 'Q']), 'C', 'N', 10);
+    const back = removed(reparent(start, 'C', 'P', 40), 'C', 40);
+    expect(contentOf(back)).toEqual(contentOf(start));
+  });
+
+  it('行き先にほかの州が残る年は、国のまま残る', () => {
+    const start = reparent(tiles(['C', 'P', 'Q']), 'Q', 'P', 60);
+    const back = removed(reparent(start, 'C', 'P', 40), 'C', 40);
+    expect(contentOf(back)).toEqual(contentOf(start));
+    expect([40, 60].map((year) => lookAt(back, 'P', year).kind)).toEqual(['leaf', 'aggregate']);
+  });
+
+  it('その間に直轄領の形を直していたら、直した年からの形を行き先の歴史の錨として残す', () => {
+    const moved = reparent(tiles(['C', 'P']), 'C', 'P', 40);
+    const dd = directDomainOf(moved, 'P', 60);
+    const corner = [...verticesAt(moved, Y(60)).byId.values()].find((v) => v.coordinate.lon === 20 && v.coordinate.lat === 10)!;
+    const reshaped = moveVertex(moved, dd, String(corner.id), { lon: 25, lat: 10 }, 60);
+    const back = removed(reshaped, 'C', 40);
+    expect(anchorYears(back, 'P')).toEqual([0, 60]);
+    expect([50, 60].map((year) => areaAt(back, 'P', year))).toEqual([100, 125]);
+    expect(lookAt(back, 'P', 60)).toEqual({ kind: 'leaf', directDomains: [], children: [] });
+    expect(complaints(back)).toEqual([]);
+  });
+
+  // 州がさらに別の国へ移った後の国をどう残すかは決まっていない（`docs/現状.md` の B259）。
+  it('移した州がより新しい年に別の国へ移っているなら、行き先は直轄領だけを持つ国のまま', () => {
+    const moved = reparent(reparent(tiles(['C', 'P', 'Q']), 'C', 'P', 40), 'C', 'Q', 90);
+    const back = removed(moved, 'C', 40);
+    expect([40, 90].map((year) => lookAt(back, 'P', year))).toEqual([40, 90].map((year) => ({ ...lookAt(moved, 'P', year), children: [] })));
+    expect(complaints(back)).toEqual([]);
+  });
 });

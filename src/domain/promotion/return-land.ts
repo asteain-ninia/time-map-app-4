@@ -6,8 +6,10 @@
 //     居る年より前の年（前の側）だけを見る。開始年を後ろへ動かすのは「その年には州を描かなかった」と書き直すことで、
 //     最初から後の年に描いたのと同じにする。後ろの側（終わりを早める・終わりの側の歴史の錨を削除する）は、州が無く
 //     なった出来事なので、空いた所は国の中の空いた所として残す（問 6・「記録が何を持つか」の問 3 の案 1）。編集の後に
-//     X が一度も P の下に居ない編集（州の記録が 1 年も残らない・所属を全部外した）は、全部の年からの削除の側の仕事
-//     （計画 §7.5）なので、ここでは触らない。
+//     X が一度も P の下に居ない編集のうち、X の記録が無くなる年（州の記録が 1 年も残らない）は、全部の年からの削除の側の
+//     仕事（計画 §7.5）なので、ここでは触らない。X の土地が全部、P の外にそのまま残る年は、所属を移した歴史の錨を削除した
+//     年で、最初から移さなかったのと同じにする（B259）。ただし、X が P の下を離れた後に、P が直轄領だけを持つ国として
+//     残る記録では触らない（州が全部よそへ移った国の残し方が決まっていない。`docs/現状.md` の B259）。
 //   - **上位領域の下に居る年**は、集約地物の下位領域では、記録が上位領域を指す年のうち、その集約地物が存在する年で数える
 //     （開発ガイド §5.114）。国のただ 1 つの州の開始年を後ろへ動かすと、国の記録は切られずに残るが、その年に国は存在
 //     しないので、連合の下から居なくなったと数える。記録で数えると、連合がその年に 1 枚の面へ戻らず、連合も国も州も
@@ -184,12 +186,14 @@ function underIntervals(history: FeatureHistory | undefined, existence: Existenc
 interface FrontChange {
   readonly childId: FeatureId;
   readonly intervals: readonly TimeInterval[];
+  /** 比べた先の記録で、一度もその上位領域の下に居ないか。 */
+  readonly neverUnder: boolean;
 }
 
 /**
  * 地物 `owners` ごとに、`from` の記録では上位領域の下に居て `to` の記録では居ない区間のうち、`to` の
  * 記録で初めてその上位領域の下に居る年より前の分（前の側）を、上位領域ごとに集める。`to` の記録で一度もその上位領域の
- * 下に居ない地物は数えない。`from` を編集の前・`to` を後にすると前の側で居なくなった区間、逆にすると前の側へ延びた区間
+ * 下に居ない地物は、居た区間の全部を `neverUnder` の印を付けて集める。`from` を編集の前・`to` を後にすると前の側で居なくなった区間、逆にすると前の側へ延びた区間
  * （編集の前に初めて上位領域の下に居た年より前へ延びた分）になる。
  *
  * `owners` は、編集で入れ替わった系列の持ち主と、その上位領域（{@link changedWithAncestors}）。集約地物は、自分の記録が
@@ -212,12 +216,11 @@ function frontOnlyIn(
     for (const [parentId, intervals] of there) {
       const kept = here.get(parentId) ?? [];
       const firstKept = kept[0]?.start;
-      if (firstKept === undefined) continue;
       const only = subtractIntervals(intervals, kept, calendar);
-      const front = subtractIntervals(only, [{ start: firstKept, end: null }], calendar);
+      const front = firstKept === undefined ? only : subtractIntervals(only, [{ start: firstKept, end: null }], calendar);
       if (front.length === 0) continue;
       const list = out.get(parentId) ?? [];
-      list.push({ childId, intervals: front });
+      list.push({ childId, intervals: front, neverUnder: firstKept === undefined });
       out.set(parentId, list);
     }
   }
@@ -486,10 +489,17 @@ function planSpan(
   const freed: LandPiece[] = [];
   const seen = new Set<FeatureId>();
   for (const loss of losses) {
-    if (!loss.intervals.some((iv) => isWithin(t, iv.start, iv.end, calendar))) continue;
+    const interval = loss.intervals.find((iv) => isWithin(t, iv.start, iv.end, calendar));
+    if (interval === undefined) continue;
+    const known = freed.length;
     // 末端地物の記録は、直轄領の記録で存在しない年のほかは、記録があれば居る（`hierarchy/existence.ts` の決まり 1・3）。
     landUnder(loss.childId, t, before, existedBefore, seen, freed, (id) =>
       recordAt(after, id, t, calendar) !== undefined && !insideAny(t, directDomainReading(existence, id).absent, calendar));
+    if (!loss.neverUnder) continue;
+    // 一度も上位領域の下に居なくなった下位領域は、土地が全部ほかの所に残り、離れた後の上位領域が直轄領だけの国として
+    // 残らないときだけ扱う（先頭の注記）。
+    if (freed.length > known) return undefined;
+    if (interval.end !== null && kidsAt(before, parentId, interval.end, existedBefore)?.others.length === 0) return undefined;
   }
   const directDomain = soleDirectDomainAt(after, now?.directDomains ?? [], t, calendar);
   if (directDomain === undefined) {
@@ -1219,7 +1229,10 @@ export function carveLandFromParents(
   const existedBefore = existenceIndexOf(before, calendar);
   const existence = existenceIndexOf(after, calendar);
   const owners = changedWithAncestors(before, after, existedBefore, existence);
-  const gains = frontOnlyIn(afterIndex, indexOf(before), owners, existence, existedBefore);
+  const gains = new Map([...frontOnlyIn(afterIndex, indexOf(before), owners, existence, existedBefore)].flatMap(([id, changes]) => {
+    const extended = changes.filter((c) => !c.neverUnder);
+    return extended.length === 0 ? [] : [[id, extended] as const];
+  }));
   const written = rewriteFrontSpans(
     after,
     afterIndex,
