@@ -28,7 +28,7 @@ import { calendar, type DomainRoot } from './consistency-context';
  */
 export function sameRecords(before: DomainRoot, after: DomainRoot, endsAsRead: boolean): boolean {
   if (before === after) return true;
-  if (before.histories.length !== after.histories.length || before.bundles !== after.bundles) return false;
+  if (before.histories.length !== after.histories.length) return false;
   if (!projectsEqual({ ...before, histories: [] }, { ...after, histories: [] })) return false;
   return before.histories.every((a, i) => {
     const b = after.histories[i]!;
