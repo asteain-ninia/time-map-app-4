@@ -133,14 +133,31 @@ export function editDissolvedAt(
 }
 
 /**
- * 「この年で終了する」の系列の編集。`at` に効いている歴史の錨 `anchorId` の終了年を `at` にする。終了年の欄で保存するのと
- * 同じ {@link setEnd} なので、より新しい年の歴史の錨は変わらず、その年から再び存在する。
+ * 歴史の錨 `anchorId` の終了年を `newEnd` にする（null なら解除する）。終了年の欄も［○年で終了する］（{@link endHereAt}）も、
+ * この 1 本を通る。より新しい年の歴史の錨は変わらず、その年から再び存在する。
  *
- * 終了年の欄と違うのは次の 2 つ。
- * - `at` が `anchorId` の始まりちょうどで、すぐ前の歴史の錨から途切れずに続いている（{@link continuesPrevious}）: `anchorId` を
- *   削除し、1 つ古い歴史の錨を `at` で終わらせる。
- * - 解散の年の直轄領で、その歴史の錨が、直轄領に戻る年（{@link DissolvedStay} の止まる年）をまたいで続く: 止まる年の手前までを
- *   終わらせ、その後の直轄領は残す（終了年の欄は残さない。どちらに揃えるかは `docs/現状.md` の B644）。
+ * `newEnd` に解散の年の地物として居る直轄領で、その歴史の錨が、直轄領に戻る年（{@link DissolvedStay} の止まる年）をまたいで
+ * 続くなら、止まる年の手前までを終わらせ、その後の直轄領は残す（B644）。ほかは {@link setEnd} と同じ。
+ */
+export function setEndKeepingReturn(
+  histories: readonly FeatureHistory[],
+  series: AnchorSeries,
+  featureId: FeatureId,
+  anchorId: AnchorId,
+  newEnd: TimePoint | null,
+  calendar: Calendar,
+): SeriesResult {
+  const ended = setEnd(series, anchorId, newEnd, calendar);
+  if (!ended.ok || newEnd === null) return ended;
+  const until = endedUntil(histories, series, featureId, anchorId, newEnd, calendar);
+  return until.stops ? { ok: true, series: cutSeries(series, featureId, [{ start: newEnd, end: until.end }], calendar) } : ended;
+}
+
+/**
+ * 「この年で終了する」の系列の編集。`at` に効いている歴史の錨 `anchorId` の終了年を `at` にする（{@link setEndKeepingReturn}）。
+ *
+ * 終了年の欄と違うのは、`at` が `anchorId` の始まりちょうどで、すぐ前の歴史の錨から途切れずに続いているとき
+ * （{@link continuesPrevious}）だけ。`anchorId` を削除し、1 つ古い歴史の錨を `at` で終わらせる。
  */
 export function endHereAt(
   histories: readonly FeatureHistory[],
@@ -152,13 +169,24 @@ export function endHereAt(
 ): SeriesResult {
   const index = series.entries.findIndex((e) => e.anchor.id === anchorId);
   const removes = index >= 0 && compare(series.entries[index]!.start, at, calendar) === 0 && continuesPrevious(series, index, calendar);
-  const ended = removes ? null : setEnd(series, anchorId, at, calendar);
-  if (ended?.ok === false) return ended;
-  const covered = effectiveEnd(series.entries, index, calendar);
+  if (!removes) return setEndKeepingReturn(histories, series, featureId, anchorId, at, calendar);
+  const { end } = endedUntil(histories, series, featureId, anchorId, at, calendar);
+  return { ok: true, series: cutSeries(series, featureId, [{ start: at, end }], calendar) };
+}
+
+/** `anchorId` を `at` で終わらせるとき、居なくなる区間の終わり。`stops` は、直轄領に戻る年で止まるか。 */
+function endedUntil(
+  histories: readonly FeatureHistory[],
+  series: AnchorSeries,
+  featureId: FeatureId,
+  anchorId: AnchorId,
+  at: TimePoint,
+  calendar: Calendar,
+): { readonly end: TimePoint | null; readonly stops: boolean } {
+  const covered = effectiveEnd(series.entries, series.entries.findIndex((e) => e.anchor.id === anchorId), calendar);
   const stopsAt = dissolvedStayAt(histories, featureId, at, calendar)?.stopsAt ?? null;
   const stops = stopsAt !== null && insideAny(stopsAt, [{ start: at, end: covered }], calendar);
-  if (ended !== null && !stops) return ended;
-  return { ok: true, series: cutSeries(series, featureId, [{ start: at, end: stops ? stopsAt : covered }], calendar) };
+  return stops ? { end: stopsAt, stops } : { end: covered, stops };
 }
 
 /** `index` 番目の歴史の錨が、すぐ前の歴史の錨から途切れずに続いているか。 */

@@ -328,6 +328,43 @@ describe('国が終わっている年に、最上位の地物として残った�
     expect(own.flatMap((e) => e.anchor.snapshot.features).filter(isDirectDomainLeaf)).toEqual([]);
   });
 
+  // 終了年の欄と［○年で終了する］は同じ記録になる（要件定義書 原則 12。B644）。
+  const lastYears = [1200, 1699, 1700, 1799, 1800, 1849, 1850, 1899, 1900, 1950, 3000];
+  const roles = (r: DomainRoot): string[] => lastYears.map((year) => roleOf(r, 'D', year));
+  it.each([
+    ['国が 1900 年に戻る', () => world(true)],
+    ['国が戻らない', () => world(false)],
+    ['直轄領に、国が戻った後の 1950 年の終了年がある', () => setEnd(world(true), 'D', 1000, 1950)],
+    ['直轄領に、国が戻る前の 1880 年の終了年がある', () => endHere(world(false), 'D', 1000, 1880)],
+  ] as const)('終了年の欄に、国が終わっている年を入力しても、［○年で終了する］と同じ記録になる: %s', (_name, make) => {
+    for (const year of [1700, 1850]) {
+      const before = make();
+      const written = setEnd(before, 'D', 1000, year);
+      expect(projectsEqual(written, endHere(before, 'D', 1000, year)), String(year)).toBe(true);
+      quiet(written);
+    }
+  });
+
+  it('終了年の欄に 1850 年を入力すると、国の戻る 1900 年からの直轄領は残り、終了年を解除すると元の姿に戻る', () => {
+    const before = world(true);
+    const written = setEnd(before, 'D', 1000, 1850);
+    expect(roles(written)).toEqual([
+      'Pの直轄領', 'Pの直轄領', '最上位', '最上位', '最上位', '最上位', '居ない', '居ない', 'Pの直轄領', 'Pの直轄領', 'Pの直轄領',
+    ]);
+    const cleared = setEnd(written, 'D', 1000, null);
+    for (const year of lastYears) expect(picture(cleared, year), String(year)).toEqual(picture(before, year));
+    // 書いた終了年を書き直しても、残した直轄領は変わらない。
+    expect(roles(setEnd(written, 'D', 1000, 1800))).toEqual(roles(setEnd(before, 'D', 1000, 1800)));
+    expect(roles(setEnd(setEnd(before, 'D', 1000, 1800), 'D', 1000, 1850))).toEqual(roles(written));
+  });
+
+  it('終了年の欄に、国の居る年を入力したときは、［○年で終了する］と同じく、国が戻った年からも居ない', () => {
+    const before = world(true);
+    const written = setEnd(before, 'D', 1000, 1500);
+    expect(projectsEqual(written, endHere(before, 'D', 1000, 1500))).toBe(true);
+    expect([1499, 1500, 1800, 1900, 3000].map((year) => roleOf(written, 'D', year))).toEqual(['Pの直轄領', '居ない', '居ない', '居ない', '居ない']);
+  });
+
   // 直してから国の戻る年を替えるのと、国の戻る年を替えてから直すのを比べる（B647）。
   const moveReturn = (r: DomainRoot, year: number): DomainRoot => interval(r, 'P', 1900, { op: ANCHOR_INTERVAL_OP.ChangeStart, newStart: Y(year) });
   const LOOKS = OPS.filter(([name]) => ['名前を変える', '色を変える', '種別をまとめて変える'].includes(name));
