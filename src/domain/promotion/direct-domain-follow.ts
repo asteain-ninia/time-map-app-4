@@ -85,15 +85,15 @@ function followedAspects(
 }
 
 /**
- * 直轄領の記録 `entry` の色を、年 `at`（`entry` の始まりか、記録の途中の年）で、上位領域と違っていてもそのまま残すか。
+ * 直轄領の記録 `entry`（終わりは `end`）の色を、年 `at`（始まりか、記録の途中の年）で、上位領域と違っていてもそのまま残すか。
  *
  * 編集の前の同じ年に、直轄領の色も上位領域の色も同じだったなら残す。どちらかが変わった・前に直轄領が無かったなら残さない。
- * 編集の前の同じ年と比べられないときは、次の年と比べる。
- * - 前へ延びた・動いた記録の、前は記録が無かった年: 同じ id の歴史の錨の、編集の前の始まり。
- * - 上位領域が居なかった年: その後で上位領域が初めて居る年。
+ * 編集の前の同じ年にどちらかの記録が無いときは、この記録の中で、その後に両方の記録がある最初の年と比べる。始まりを動かした
+ * 記録の始まりは、同じ id の歴史の錨の、編集の前の始まりとも比べる。
  */
 function keepsOwnColor(
   entry: AnchorEntry,
+  end: TimePoint | null,
   own: Feature,
   at: TimePoint,
   parentNow: ParentLook,
@@ -103,24 +103,27 @@ function keepsOwnColor(
   calendar: Calendar,
 ): boolean {
   if (ownBefore === undefined || parentBefore === undefined) return false;
-  const unchangedAt = (year: TimePoint | undefined): boolean => {
-    if (year === undefined) return false;
+  const pairAt = (year: TimePoint): { readonly own: Feature; readonly parent: ParentLook } | undefined => {
     const f = recordInSeriesAt(ownBefore, own.id, year, calendar)?.feature;
-    if (f === undefined || followedAspects(f, parentId)?.color !== true || !colorInfoEqual(f.color, own.color)) return false;
     const look = lookInSeries(parentBefore, parentId, year, calendar);
-    return look !== undefined && colorInfoEqual(look.color, parentNow.color);
+    return f === undefined || look === undefined ? undefined : { own: f, parent: look };
   };
-  if (unchangedAt(at)) return true;
-  const sameStart = ownBefore.entries.find((e) => e.anchor.id === entry.anchor.id)?.start;
-  if (
-    sameStart !== undefined &&
-    (compare(at, entry.start, calendar) === 0 || compare(at, sameStart, calendar) < 0) &&
-    unchangedAt(sameStart)
-  ) {
-    return true;
+  const unchanged = (pair: ReturnType<typeof pairAt>): boolean =>
+    pair !== undefined &&
+    followedAspects(pair.own, parentId)?.color === true &&
+    colorInfoEqual(pair.own.color, own.color) &&
+    colorInfoEqual(pair.parent.color, parentNow.color);
+  if (compare(at, entry.start, calendar) === 0) {
+    const same = ownBefore.entries.find((e) => e.anchor.id === entry.anchor.id);
+    if (same !== undefined && unchanged(pairAt(same.start))) return true;
   }
-  if (lookInSeries(parentBefore, parentId, at, calendar) !== undefined) return false;
-  return unchangedAt(parentBefore.entries.find((e) => compare(e.start, at, calendar) > 0)?.start);
+  const now = pairAt(at);
+  if (now !== undefined) return unchanged(now);
+  const next = [...ownBefore.entries, ...parentBefore.entries]
+    .map((e) => e.start)
+    .filter((y) => compare(y, at, calendar) > 0 && (end === null || compare(y, end, calendar) < 0) && pairAt(y) !== undefined)
+    .sort((a, b) => compare(a, b, calendar))[0];
+  return next !== undefined && unchanged(pairAt(next));
 }
 
 /** 揃えた後の 1 本の記録の片: 始まりと、その片の直轄領。 */
@@ -177,9 +180,16 @@ function syncSeries(
         if (wanted !== feature.attributes.name) feature = withAttributes(feature, withName(feature.attributes, wanted));
       }
       if (look !== undefined && aspects.color) {
-        // 残せない年は、上位領域の色が前の片と同じなら前の片の色のまま、違えば上位領域の色にする。
-        if (keepsOwnColor(entry, own, start, look, ownBefore, parentBefore, parentId, calendar)) color = own.color;
-        else if (lastLook === undefined || !colorInfoEqual(lastLook.color, look.color)) color = look.color;
+        // 残せない年は、上位領域の色が編集で変わったか、前の片と違えば、上位領域の色にする。どちらでもなければ前の片の色のまま。
+        const lookBefore = parentBefore === undefined ? undefined : lookInSeries(parentBefore, parentId, start, calendar);
+        if (keepsOwnColor(entry, end, own, start, look, ownBefore, parentBefore, parentId, calendar)) color = own.color;
+        else if (
+          lastLook === undefined ||
+          !colorInfoEqual(lastLook.color, look.color) ||
+          (lookBefore !== undefined && !colorInfoEqual(lookBefore.color, look.color))
+        ) {
+          color = look.color;
+        }
         if (!colorInfoEqual(color, feature.color)) feature = withColor(feature, color);
       }
       lastLook = look;

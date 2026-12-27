@@ -95,6 +95,12 @@ describe('syncDirectDomainLooks: 自動配色が付けた上位領域と違う�
     ['直轄領の開始年を、P の色が変わる年より古い年へ', P2, blue(1400), P2, blue(1100), [[1100, G], [1200, B]]],
     ['直轄領の終了年を、P の色が変わる年より新しい年へ', P2, blue(1000, 1100), P2, blue(1000, 1500), [[1000, B], [1200, R]]],
     ['P の 1 本目だけ色を変える', P2, blue(1000), own('P', [[1000, parent('P')], [1200, parent('P')]]), blue(1000), [[1000, R], [1200, B]]],
+    ['P の 2 本目を、1 本目と同じ色へ変える', P2, blue(1000), own('P', [[1000, parent('P', GREEN)], [1200, parent('P', GREEN)]]), blue(1000), [[1000, B], [1200, G]]],
+    ['P の 3 本目を、2 本目と同じ色へ変える', own('P', [[1000, parent('P')], [1200, parent('P', GREEN)], [1400, parent('P', color('#800080'))]]), blue(1000),
+      own('P', [[1000, parent('P')], [1200, parent('P', GREEN)], [1400, parent('P', GREEN)]]), blue(1000), [[1000, B], [1400, G]]],
+    ['P の色が変わる歴史の錨を消す', P2, blue(1000), own('P', [[1000, parent('P', GREEN)]]), blue(1000), [[1000, B], [1200, G]]],
+    ['直轄領の終了年を、別の直轄領の記録より古い年まで', P2, own('d', [[1000, dd('P 直轄領', BLUE), 1100], [1500, dd('P 直轄領', BLUE)]]),
+      P2, own('d', [[1000, dd('P 直轄領', BLUE), 1300], [1500, dd('P 直轄領', BLUE)]]), [[1000, B], [1200, R], [1500, B]]],
     ['P が途切れている年に、編集の前だけ P の記録がある', own('P', [[1000, parent('P', GREEN), 1100], [1200, parent('P')], [1500, parent('P')]]), blue(1000),
       own('P', [[1000, parent('P'), 1100], [1500, parent('P', GREEN)]]), blue(1000), [[1000, R], [1500, G]]],
   ];
@@ -102,6 +108,12 @@ describe('syncDirectDomainLooks: 自動配色が付けた上位領域と違う�
     const out = sync([pAfter, dAfter], [p, d]);
     expect(looks(out)).toEqual(want.map(([year, fill]) => [year, 'P 直轄領', fill]));
     expect(out[1]!.series.entries.at(-1)!.end).toEqual(dAfter.series.entries.at(-1)!.end);
+  });
+
+  it('P の無い年の分を別の番号の歴史の錨に分けても、前からあった年の色を残す', () => {
+    const orphan: Feature = { ...styled(leafTile('d', 0, 0, 8, 8).feature, 'P 直轄領', BLUE), directDomain: true as const };
+    const after = withIds(own('d', [[900, orphan], [1000, dd('P 直轄領', BLUE)]]), ['anchor-d-0', '割れた分']);
+    expect(looks(sync([P, after], [P, blue(1400)]))).toEqual([[900, 'P 直轄領', B], [1000, 'P 直轄領', B]]);
   });
 
   it('記録を途中で割る年でも、改名は名前だけを揃える', () => {

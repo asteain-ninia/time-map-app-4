@@ -14,6 +14,7 @@ import type { Feature } from '../domain/feature';
 import type { DomainProject } from '../domain/persistence/index';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { STYLE_STRINGS } from './property/messages';
 import type { SessionStore } from './state/store';
 
 const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
@@ -49,7 +50,8 @@ const H = leafTile('H', 0, 0, 10, 10, 'P');
 const D = leafTile('D', 10, 0, 10, 10, 'P', [H]);
 const W = leafTile('W', 20, 0, 10, 10, undefined, [D]);
 
-function world(country: readonly Row[], domain: readonly Row[], marks: { readonly directDomainColorByUser?: true } = {}): DomainProject {
+/** `manual` なら、国の色は右サイドバーで変えられる手動の色。 */
+function world(country: readonly Row[], domain: readonly Row[], marks: { readonly directDomainColorByUser?: true } = {}, manual = false): DomainProject {
   const rows = (specs: readonly Row[], make: (fill: string, name: string) => Feature, fallback: string, vertices: typeof D.vertices) =>
     specs.map(([year, fill, end, name]) => ({
       year, ...(end === undefined ? {} : { end }), features: [make(fill, name ?? fallback)], vertices,
@@ -57,7 +59,9 @@ function world(country: readonly Row[], domain: readonly Row[], marks: { readonl
   return {
     ...buildEmptyProject(),
     histories: [
-      history('P', rows(country, (fill, name) => paint(aggregate('P'), fill, name), 'ピー', [])),
+      history('P', rows(country, (fill, name) => ({
+        ...paint(aggregate('P'), fill, name), ...(manual ? { color: createColorInfo(false, fill, '#405060', '#708090') } : {}),
+      }), 'ピー', [])),
       history('H', [{ year: 1000, features: [paint(H.feature, RED, 'エイチ')], vertices: H.vertices }]),
       history('W', [{ year: 1000, features: [paint(W.feature, RED, 'ダブリュー')], vertices: W.vertices }]),
       history('D', rows(domain, (fill, name) => ({ ...paint(D.feature, fill, name), directDomain: true as const, ...marks }), 'ピー 直轄領', D.vertices)),
@@ -86,6 +90,14 @@ async function deleteAnchor(app: AppBench, id: string, index: number): Promise<v
   await app.click(`anchor-interval-summary-anchor-${id}-${String(index)}`);
   await app.click(`anchor-interval-delete-anchor-${id}-${String(index)}`);
   if (app.has('anchor-delete-impact')) await app.click('anchor-delete-impact-confirm');
+}
+
+/** 右サイドバーで通常表示色を変えて保存する。 */
+async function setFill(app: AppBench, fill: string): Promise<void> {
+  act(() => {
+    fireEvent.change(screen.getByLabelText(STYLE_STRINGS.fillColorLabel), { target: { value: fill } });
+  });
+  await app.click('save-button');
 }
 
 /** 直轄領 D の記録の [年, 色, 名前]。 */
@@ -136,6 +148,11 @@ const CASES: readonly Case[] = [
     at: ['D', 1500], act: (app) => setYear(app, 'start', 'D', 0, 1400), want: [[1400, BLUE, N]],
   },
   {
+    name: '直轄領の開始年を、国より古い年へ動かす',
+    project: world([[1000, RED]], [[1400, BLUE]]),
+    at: ['D', 1400], act: (app) => setYear(app, 'start', 'D', 0, 900), want: [[900, BLUE, N], [1000, BLUE, N]],
+  },
+  {
     name: '直轄領の終了年を動かす',
     project: world(TWO, [[1000, BLUE, 1500]]),
     at: ['D', 1300], act: (app) => setYear(app, 'end', 'D', 0, 1600), want: [[1000, BLUE, N]],
@@ -166,6 +183,16 @@ const CASES: readonly Case[] = [
     at: ['P', 1200], act: (app) => deleteAnchor(app, 'P', 1), want: [[1000, GREEN, N]],
   },
   {
+    name: '国の色を、1 つ古い期間の色と同じ色に変えると、直轄領もその年から国の色になる',
+    project: world([[1000, GREEN], [1200, PURPLE]], [[1000, BLUE]], {}, true),
+    at: ['P', 1200], act: (app) => setFill(app, GREEN), want: [[1000, BLUE, N], [1200, GREEN, N]],
+  },
+  {
+    name: '国の 3 つ目の期間の色を、2 つ目の色と同じ色に変えると、変えた年からだけ国の色になる',
+    project: world([[1000, RED], [1200, GREEN], [1400, PURPLE]], [[1000, BLUE]], {}, true),
+    at: ['P', 1400], act: (app) => setFill(app, GREEN), want: [[1000, BLUE, N], [1400, GREEN, N]],
+  },
+  {
     name: '利用者が直した色は、国の色が違う年へ動かしても変えない',
     project: world(TWO, [[1200, BLUE]], { directDomainColorByUser: true }),
     at: ['D', 1300], act: (app) => setYear(app, 'start', 'D', 0, 1100), want: [[1100, BLUE, N]],
@@ -173,6 +200,16 @@ const CASES: readonly Case[] = [
 ];
 
 describe('B1000: 国の色が変わらない年は、直轄領の自動配色の色を残す', () => {
+  it('直轄領の歴史の錨を削除した後で国の色を変えても、その年から国の色になる', async () => {
+    const app = await editing(world([[1000, GREEN], [1200, PURPLE]], [[1000, BLUE], [1200, BLUE]], {}, true), 'D', 1200);
+    await deleteAnchor(app, 'D', 1);
+    expect(records(app.store.getState().domain)).toEqual([[1000, BLUE, N]]);
+    act(() => app.store.getState().setActiveFeature(fid('P')));
+    await app.flush();
+    await setFill(app, GREEN);
+    expect(records(app.store.getState().domain)).toEqual([[1000, BLUE, N], [1200, GREEN, N]]);
+  });
+
   it.each(CASES)('$name', async ({ project, at: [id, year], act: run, want }) => {
     const app = await editing(project, id, year);
     const before = app.store.getState().domain;
