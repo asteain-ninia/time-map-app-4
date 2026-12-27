@@ -170,19 +170,21 @@ html {
   outline-offset: -2px;
 }
 
+/* 暗い帯の上では、青い輪は帯との比が 2.2 しかないので明るい字の色にする。 */
+.app-shell__lock-button:focus-visible,
 .menubar__menu > button:focus-visible,
 .longitude-shift :focus-visible,
 .statusbar__action:focus-visible {
   outline-color: var(--c-chrome-text);
 }
 
-/* 「押されている」の青はこの 1 色（N-24。もう 1 色の `#1565c0` は消した）。 */
-:where(button[aria-pressed='true']) {
 /* メニューの見出しは帯の高さいっぱいなので、外へ出すと上下が切れる。 */
 .menubar__menu > button:focus-visible {
   outline-offset: -2px;
 }
 
+/* 「押されている」の青はこの 1 色（N-24。もう 1 色の `#1565c0` は消した）。 */
+:where(button[aria-pressed='true']) {
   color: #fff;
   background: var(--c-accent);
   border-color: var(--c-accent);
@@ -1898,12 +1900,12 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 
 /* 世界名があるとき、ファイル名は薄くし、欄が足りなければ先に縮める（ファイル名だけのときは薄くしない）。 */
 .app-identity__world + .app-identity__file {
+  flex-shrink: 3;
   color: var(--c-chrome-muted);
 }
 
 .app-identity__world::after {
   content: '—';
-  flex-shrink: 3;
   margin-left: 6px;
   opacity: 0.6;
 }
@@ -2520,12 +2522,6 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
  * 目盛りの年ちょうどのときに字を縦に貫いて、年が読めなかった）。**つまみの幅は 2px のまま**、左右は影で
  * 太らせる ―― 幅を変えると、年と位置の対応がずれる。**表示範囲の外に居るときは淡くする**
  * （`data-playhead-outside` は値を偽らないための印）。 */
-.rail__slider::-webkit-slider-thumb {
-  appearance: none;
-  -webkit-appearance: none;
-  width: 2px;
-  height: 7px;
-  border: none;
 .rail__ticks {
   --playhead: var(--c-accent);
   --playhead-wedge: 1px -1px 0 var(--playhead), -1px -1px 0 var(--playhead), 2px -2px 0 var(--playhead),
@@ -2537,7 +2533,12 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   --playhead: var(--c-text-muted);
 }
 
-  border-radius: 0;
+.rail__slider::-webkit-slider-thumb {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 2px;
+  height: 7px;
+  border: none;
   background: var(--playhead);
   box-shadow: var(--playhead-wedge);
 }
@@ -2546,6 +2547,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   width: 2px;
   height: 7px;
   border: none;
+  border-radius: 0;
   background: var(--playhead);
   box-shadow: var(--playhead-wedge);
 }
@@ -2621,14 +2623,14 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 .rail__year-input {
   width: 64px;
   min-height: var(--control-h-lg);
+  /* 下を 2px 多くして、字の高さを隣のボタンにそろえる。 */
+  padding: 0 4px 2px;
   font: inherit;
   font-variant-numeric: tabular-nums;
 }
 
 .rail__year-input[aria-invalid='true'] {
   border-color: #b3261e;
-  /* 下を 2px 多くして、字の高さを隣のボタンにそろえる。 */
-  padding: 0 4px 2px;
 }
 
 .rail__year-unit {
@@ -2755,12 +2757,6 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   border-bottom-left-radius: 0;
 }
 
-/* 重ねた枠線のうち、マウスを載せた側の青い枠を前に出す。 */
-.rail__group > button:hover:not(:disabled) {
-  position: relative;
-  z-index: 1;
-}
-
 /* ボタンはまとまりの枠いっぱいに広げる。枠のほうが中身より広く、余りが右に出て、まとまりの間の
  * 空きがふぞろいだった（送りと再生のボタンは幅が決まっているので入れない）。 */
 .rail__group--step100 > button,
@@ -2773,6 +2769,12 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 .rail__year > button,
 .rail__zoom > button:last-of-type {
   flex: 1 1 auto;
+}
+
+/* 重ねた枠線のうち、マウスを載せた側の青い枠を前に出す。 */
+.rail__group > button:hover:not(:disabled) {
+  position: relative;
+  z-index: 1;
 }
 
 /* 「≫」と「拡大 ▾」のポップオーバー。**`[hidden]` の打ち消しを必ず書く**
@@ -2913,9 +2915,9 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   .ledger__kind {
     flex: 0 0 68px;
     width: 68px;
+    max-width: 68px;
   }
 }
-    max-width: 68px;
 
 /* The central map area: the canvas mount sits behind, the input layer in front
  * (教訓 5.14). Front overlays sit above both via .app-shell__overlay. */
@@ -3327,18 +3329,18 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   color: var(--c-chrome-text);
   border: 1px solid rgba(255, 255, 255, 0.3);
   border-radius: var(--radius);
-}
-
-/* The relative-jog slider: keep it compact (a wide slider would dominate the bar) and
- * bounded in height + margin so it never grows the menu-bar row. */
-.longitude-shift input[type='range'] {
-  width: 120px;
   color-scheme: dark;
 }
 
 .longitude-shift__absolute input[type='number']::placeholder {
   color: var(--c-chrome-text);
   opacity: 0.8;
+}
+
+/* The relative-jog slider: keep it compact (a wide slider would dominate the bar) and
+ * bounded in height + margin so it never grows the menu-bar row. */
+.longitude-shift input[type='range'] {
+  width: 120px;
   height: 18px;
   margin: 0;
   /* 溝とつまみは自前で描く。既定の描き方だと、つまみを明るい青にしたとき溝の残り側が暗い灰になり、
@@ -3402,12 +3404,6 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   }
 }
 
-/* 幅の広い窓では素性表示を広げる（右に空きがあるのに、世界名とファイル名が両方切れていた）。
- * **窓幅だけで決まる**ので、中身の長さでは幅が動かない（K-3 / B1）。 */
-@media (min-width: 1440px) {
-  .app-shell {
-    --shell-identity-w: 400px;
-  }
 /* つまみとプリセットを落とす幅（上の 1179px 以下）では、空いた分だけ素性表示を広げる。 */
 @media (min-width: 1020px) and (max-width: 1179px) {
   .app-shell {
@@ -3415,6 +3411,12 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   }
 }
 
+/* 幅の広い窓では素性表示を広げる（右に空きがあるのに、世界名とファイル名が両方切れていた）。
+ * **窓幅だけで決まる**ので、中身の長さでは幅が動かない（K-3 / B1）。 */
+@media (min-width: 1440px) {
+  .app-shell {
+    --shell-identity-w: 400px;
+  }
 }
 
 /* FR-42 / FR-43 表示階層レベル (深度) control — a compact 上部バー strip BESIDE the
