@@ -793,6 +793,26 @@ describe('プロジェクト設定の永続化 + ロード時反映 (二重真�
   // lingering. The fix folds the live store settings into the saved manifest's `ui`
   // block and hydrates the store from a loaded project's `ui` block.
 
+  it('地物が全部無くなった頂点の吸着の書き置きは、ファイルに書かず、編集中の記録には残す（B500）', async () => {
+    const store = makeStore();
+    const registry = new CommandRegistry();
+    const saved: Manifest[] = [];
+    const saveAs = vi.fn(async (req: SaveRequest): Promise<SaveResponse> => {
+      saved.push(req.manifest);
+      return { ok: true, path: '/tmp/p.gimoza' };
+    });
+    render(<FileOpsController store={store} registry={registry} api={makeApi({ saveAs })} calendar={CAL} />);
+    const tile = oneTileDomain();
+    const present = [...tile.histories[0]!.series.entries[0]!.anchor.snapshot.vertices.byId.keys()][0]!;
+    const kept = { at: timePointYear(100), from: present, to: asVertexId('moved'), trackedBefore: null };
+    const orphan = { at: timePointYear(100), from: asVertexId('gone-1'), to: asVertexId('gone-2'), trackedBefore: null };
+    act(() => { store.setState({ domain: { ...tile, snapMarks: [kept, orphan] } }); });
+    await act(async () => { registry.dispatch(COMMAND_ID.FileSave); });
+    await waitFor(() => expect(saveAs).toHaveBeenCalledTimes(1));
+    expect(saved[0]!.snapMarks?.map((m) => m.to)).toEqual(['moved']);
+    expect(store.getState().domain.snapMarks).toEqual([kept, orphan]);
+  });
+
   it('a settings-panel change is SERIALIZED into the saved manifest (save の取りこぼし防止)', async () => {
     const store = makeStore();
     const registry = new CommandRegistry();

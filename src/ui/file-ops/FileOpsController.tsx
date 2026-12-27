@@ -24,6 +24,7 @@ import type { Calendar } from '../../domain/time/calendar';
 import type { ConsistencyReport, DomainProject } from '../../domain/persistence/index';
 import type { FeatureId } from '../../domain/ids';
 import { serialize } from '../../domain/persistence/index';
+import { pruneOrphanSnapMarks } from '../../domain/persistence/prune-snap-marks';
 import { withRetiredFeatureIds } from '../../domain/persistence/retired-ids';
 import {
   checkBeforeSave,
@@ -885,8 +886,9 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       // the base map is rebound in the renderer; the save path already reaches U15.
       const assets = loadedAssetsRef.current;
       return {
-        // The manifest is serialized from the current domain (U14 serialize).
-        manifest: serialize(domainToSave),
+        // The manifest is serialized from the current domain (U14 serialize). 地物が全部無くなった頂点の
+        // 書き置きは、ファイルにだけ書かない（B500。編集中の記録は、元に戻すのために持ち続ける）。
+        manifest: serialize(pruneOrphanSnapMarks(domainToSave)),
         baseMapImage: assets.baseMapImage,
       };
     };
