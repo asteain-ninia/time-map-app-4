@@ -76,6 +76,7 @@ import { type DomainRoot, type DomainRootAccess, calendar } from './consistency-
 import { labelledMakeCommand } from './consistency-command';
 import { type SpatialDetectorFor, detectAllOverlaps, introducedOverlapsDetector } from './consistency-overlap-detector';
 import { applyResolutionAt, type StopOf } from './consistency-resolution';
+import { FollowedLongEdges } from './followed-long-edges';
 import { isVertexDivergence, vertexDivergencesIntroduced } from './vertex-divergence-gate';
 import { rejectionOfThrow } from './rejection-of-throw';
 import { sameShapes } from './same-records';
@@ -271,6 +272,9 @@ function checkConstraints(resultState: DomainRoot): readonly unknown[] {
  * 極に触れる角は、案を当てた直後と、重なりの解決で 1 つ削るたびにそろえる（`alignPoleCorners`。技術方針 §6.27）。関門・
  * 重なりの検出・削りは、どれもそろった後の形を見る。そろえても読めない輪が残る確定と、そろえると編集の前と同じ形になる
  * 確定（極の点だけの移動・削除）は断る。
+ *
+ * 重なりの解決で削った面が、残した面の頂点のより新しい年の移動に追従して長い辺を持つ確定も、削りの後の制約の検査で断る
+ * （{@link FollowedLongEdges}。B626）。
  */
 export function bindPortsToProposal<Snapshot>(
   access: DomainRootAccess,
@@ -281,13 +285,15 @@ export function bindPortsToProposal<Snapshot>(
   stopOf?: StopOf,
 ): ConsistencyPorts<DomainRoot, Snapshot> {
   const detectSpatial = detector(access, proposal, spatialCache);
-  const trim = applyResolutionAt(access, proposal.anchorTime, stopOf);
+  const longEdges = new FollowedLongEdges(calendar);
+  const trim = applyResolutionAt(access, proposal.anchorTime, stopOf, longEdges);
   const aligned = (state: DomainRoot): DomainRoot => alignPoleCorners(access.getRoot(), state, calendar);
   const trimmed = (state: DomainRoot | undefined): DomainRoot | undefined => (state === undefined ? undefined : aligned(state));
   let cornersAligned = false;
   return {
     ...base,
     applyProposal: (current, p) => {
+      longEdges.reset();
       const applied = base.applyProposal(current, p);
       const state = aligned(applied);
       cornersAligned = state !== applied;
@@ -295,7 +301,9 @@ export function bindPortsToProposal<Snapshot>(
     },
     checkConstraints: (state) => {
       const violations = base.checkConstraints(state);
-      return violations.length > 0 ? violations : unalignedPoleViolations(access.getRoot(), state);
+      if (violations.length > 0) return violations;
+      const followed = longEdges.violations(state);
+      return followed.length > 0 ? followed : unalignedPoleViolations(access.getRoot(), state);
     },
     checkBeforeCommit: (finalState, trialState) => {
       const root = access.getRoot();
