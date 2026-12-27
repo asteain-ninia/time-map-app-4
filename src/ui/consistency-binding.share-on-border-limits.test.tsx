@@ -41,6 +41,16 @@ describe('置いた頂点を隣の境へ入れる', () => {
     expect(ringsOf(cut, 1)).toEqual([['b1', 'b2', 'b3', 'b4'], ['b1', 'b2', 'b3', 'b4', 'p'], ['b1', 'b2', 'b3', 'b4']]);
   });
 
+  it('編集した年の隣には乗らず、より新しい年の隣にだけ乗るなら、編集した年に隣の歴史の錨を増やさない', () => {
+    // N の西の境は、1000 年に経度 20、1500 年からは経度 10。1200 年に置いた p は、1500 年からの境にだけ乗る。
+    const west = (lon: number): readonly Pt[] => [['b1', lon, -5], ['b2', 30, -5], ['b3', 30, 15], ['b4', lon, 15]];
+    const N = hist('N', [rec('N', 500, west(20)), rec('N', 1500, west(10))]);
+    const after = share([hist('F', [rec('F', 1000, touching(5, 10))]), N]);
+    expect(after[1]!.series.entries.map((e) => e.start.year)).toEqual([500, 1500]);
+    expect(after[1]!.series.entries[0]).toBe(N.series.entries[0]);
+    expect(ringsOf(after, 1)).toEqual([['b1', 'b2', 'b3', 'b4'], ['b1', 'b2', 'b3', 'b4', 'p']]);
+  });
+
   it('入れると別の面と重なる頂点だけを除き、残りは入れる', () => {
     // C は B と同じ境（x=12）を、別の頂点で B の外側から持つ。q は境から目盛り 1 つ外れていて、B へ入れると C に掛かる。
     const a: readonly Pt[] = [['a1', 0, 0], ['p', 12, 2], ['a4', 0, 3]];
