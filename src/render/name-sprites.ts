@@ -32,9 +32,9 @@ interface Sprite {
   usedAt: number;
 }
 
-/** 縁取りの太さ（CSS px）。 */
+/** 縁取りの太さ（CSS px）。小さい字で太いままだと、画の間が縁取りで埋まって読めない。 */
 function haloWidth(fontPx: number): number {
-  return Math.max(1.6, fontPx / 14);
+  return Math.max(fontPx < 18 ? 1.2 : 1.6, fontPx / 14);
 }
 
 /** 名前のまん中を物理ピクセルの (`x`, `y`) に合わせて、1 字ずつ描く。縁取りを全部描いてから字を重ねる。 */
