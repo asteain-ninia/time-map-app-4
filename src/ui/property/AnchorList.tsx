@@ -504,6 +504,7 @@ export function anchorDeleteImpactView(
   outcome: AnchorDeleteOutcome | null = null,
   directDomainLines: readonly string[] = [],
   promotedLines: readonly string[] = [],
+  removedAnchorChanges?: string,
 ): {
   readonly title: string;
   readonly groups: readonly ImpactGroup[];
@@ -518,7 +519,7 @@ export function anchorDeleteImpactView(
         testId: 'gone',
         heading: PROPERTY_STRINGS.impactHeadingGone,
         lines: [
-          PROPERTY_STRINGS.anchorDeleteLineRecord(formatTimePoint(start)),
+          PROPERTY_STRINGS.anchorDeleteLineRecord(formatTimePoint(start), removedAnchorChanges),
           ...anchorDeleteOutcomeLines(start, outcome),
         ],
       },
@@ -768,7 +769,7 @@ function AnchorIntervalEditor(props: {
           testIdPrefix="anchor-delete-impact"
           {...anchorDeleteImpactView(
             entry.start, confirmingDelete.cascaded, confirmingDelete.outcome, confirmingDelete.directDomainLines,
-            confirmingDelete.promotedLines,
+            confirmingDelete.promotedLines, confirmingDelete.removedAnchorChanges,
           )}
           onConfirm={() => {
             setConfirmingDelete(null);

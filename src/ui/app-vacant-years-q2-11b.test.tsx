@@ -107,6 +107,16 @@ function endField(part: string): HTMLElement {
 }
 
 describe('下位領域が全部終わった上位領域の見せ方（問 2 の段 Q2-11b）', () => {
+  it('1 件目の終了で、自動配色が 2 件目に同じ年の歴史の錨を作っても、2 件目を同じ年に終了できる（B971）', async () => {
+    const app = await openForEdit(federation(1000));
+    const yearsOfB = () => app.store.getState().domain.histories.find((h) => h.featureId === fid('B'))!
+      .series.entries.map((e) => [e.start.year, e.end?.year ?? null]);
+    await endStates(app, ['A']);
+    expect(yearsOfB()).toEqual([[1000, null], [1500, null]]);
+    await endStates(app, ['B']);
+    expect(yearsOfB()).toEqual([[1000, 1500]]);
+  });
+
   it('存続期間の行は読み取った年、終了年の欄は空のまま。時間軸の帯は存在しない年を切り、歴史の錨の印は残る', async () => {
     const app = await openForEdit(federation(1000));
     await endStates(app, ['A', 'B']);

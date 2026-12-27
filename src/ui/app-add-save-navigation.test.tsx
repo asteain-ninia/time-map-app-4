@@ -32,7 +32,7 @@ vi.mock('./shell/process-progress', async importActual => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); captured.queued.length=0; });
 
 it.each(['tool','time'] as const)('B446: Appの保存成功と%sの未実行が状態行で区別される', async kind => {
-  const app=await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,buildEmptyProject());
+  const app=await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,buildEmptyProject(), undefined, { waitForCommit: false });
   await app.moveTo(1500);
   await app.click('mode-view');
   await app.click('tool-add.point');

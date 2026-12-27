@@ -51,6 +51,7 @@ import { affiliationRejectMessage } from '../affiliation/messages';
 import { mergeParentVerdict } from './candidates';
 import { PROPERTY_DECISION, type PropertyDecision } from './decision';
 import { uniteLeafShapes } from './leaf-union';
+import type { NeighbourBorders } from './neighbour-borders';
 import {
   MERGE_REJECT,
   validateMergePreconditions,
@@ -276,6 +277,8 @@ export interface BuildMergeProposalInput {
    * 使い回す（後の錨が無い場面・テスト用）。
    */
   readonly reusable?: VertexReuseCheck;
+  /** 断られた和を組み直してよいかを決める、隣の地物との境（`createNeighbourBorders`）。省略時は組み直さずに断る。 */
+  readonly neighbours?: NeighbourBorders;
   /** 置き場の直轄領の名前（{@link MergeProposal.directDomainNameOverride}）。空文字は「指定なし」。 */
   readonly directDomainNameOverride?: string;
 }
@@ -357,6 +360,7 @@ export function buildMergeProposal(input: BuildMergeProposalInput): MergeProposa
           realizedParent,
           ids,
           input.reusable ?? REUSE_ALWAYS,
+          input.neighbours,
         )
       : assembleAggregateResult(
           features,
@@ -431,11 +435,12 @@ function assembleLeafOnly(
   realizedParent: RealizedParent,
   ids: ShapeToolIdPorts,
   reusable: VertexReuseCheck,
+  neighbours: NeighbourBorders | undefined,
 ): MergeProposalResult {
   // 形を持たない対象（下位領域の無い集約地物）は合わせられない。
   const leaves = targetIds.map((id) => forest.byId.get(id)).filter((f): f is LeafFeature => f?.kind === 'leaf');
   if (leaves.length !== targetIds.length) return reject('union-rejected', MSG_MERGE_UNION_REJECTED, { targetIds });
-  const united = uniteLeafShapes(leaves, vertices, ids, reusable);
+  const united = uniteLeafShapes(leaves, vertices, ids, reusable, neighbours);
   if (united.kind !== 'ok') {
     if (united.kind === 'long-edge') return reject('long-edge', MSG_MERGE_LONG_EDGE, { targetIds });
     if (united.kind === 'hierarchy') return reject('hierarchy', MSG_MERGE_INTERNAL, { resultFeatureId });

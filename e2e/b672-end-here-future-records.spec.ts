@@ -1,4 +1,5 @@
-// B672: 面・線・点の後年記録を含む実ファイルを通常の入口から開き、素性欄の確認を通す。
+// B672・B675: より新しい年の歴史の錨を持つ面・線・点のファイルを開き、右サイドバーの［1100年で終了する］の確認を通す。より新しい
+// 歴史の錨は残り、その年から再び存在する。
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { expect, test } from '@playwright/test';
@@ -13,7 +14,7 @@ import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 import { committedVertices, enterEditMode, jumpToYear, launchApp, loadProject, projectStats } from './helpers';
 
 for (const kind of ['face', 'line', 'point'] as const) {
-  test(`B672: ${kind} の後年の改名・形の変更は確認してから終了・Undo/Redoできる`, async () => {
+  test(`B672: ${kind} は、1200 年から再び存在すると確認してから終了・Undo/Redoできる`, async () => {
     const point = pointFeature('a', 'エー', 0, 10);
     const source = kind === 'face' ? leafTile('a', 0, 0, 10, 10) :
       kind === 'line' ? lineFeature('a', 'エー') : { feature: point.feature, vertices: [point.vertex] };
@@ -48,7 +49,7 @@ for (const kind of ['face', 'line', 'point'] as const) {
 
       await end.click();
       await expect(board).toBeVisible();
-      await expect(page.getByTestId('end-here-impact-ends')).toContainText(PROPERTY_STRINGS.endHereImpactTrimmed('1100年', 2));
+      await expect(page.getByTestId('end-here-impact-ends')).toContainText(PROPERTY_STRINGS.endHereImpactReappears('1200年'));
       for (const group of ['promoted', 'later-children', 'cascaded']) {
         await expect(page.getByTestId(`end-here-impact-${group}`)).toHaveCount(0);
       }
@@ -62,22 +63,31 @@ for (const kind of ['face', 'line', 'point'] as const) {
       await end.click();
       await page.getByTestId('end-here-impact-confirm').click();
       await expect(board).toHaveCount(0);
-      await expect.poll(async () => (await projectStats(page)).anchorCount).toBe(1);
       await expect(undo).toHaveText('1');
+      expect((await projectStats(page)).anchorCount).toBe(3);
       await expect(page.getByTestId('app-active-feature')).toHaveText('a');
-      await expect(page.getByTestId('statusbar-result')).toContainText(PROPERTY_STRINGS.endHereDoneTrimmed(2));
+      await expect(page.getByTestId('statusbar-result')).toContainText(PROPERTY_STRINGS.endHereDoneReappears('1200年'));
+      // 1100〜1200 年だけ存在しない。
+      const row = page.getByTestId('feature-list-item-a');
+      await page.getByTestId('sidebar-tab-list').click();
+      for (const [year, count] of [[1099, 1], [1100, 0], [1199, 0], [1200, 1]] as const) {
+        await jumpToYear(page, year);
+        await expect(row).toHaveCount(count);
+      }
       await page.getByTestId('statusbar').click();
       await page.keyboard.press('Control+z');
-      await expect.poll(async () => (await projectStats(page)).anchorCount).toBe(3);
       await expect(undo).toHaveText('0');
+      await jumpToYear(page, 1150);
+      await expect(row).toHaveCount(1);
       await jumpToYear(page, 1400);
       await page.getByTestId('sidebar-tab-list').click();
       await expect(page.getByTestId('feature-list-item-a')).toContainText('エー二');
       expect(await committedVertices(page, 'a')).toEqual(new Map(moved.map((v) => [String(v.id), v.coordinate])));
       await page.getByTestId('statusbar').click();
       await page.keyboard.press('Control+y');
-      await expect.poll(async () => (await projectStats(page)).anchorCount).toBe(1);
-      await expect(page.getByTestId('feature-list-item-a')).toHaveCount(0);
+      await expect(undo).toHaveText('1');
+      await jumpToYear(page, 1150);
+      await expect(row).toHaveCount(0);
     } finally {
       await app.close();
     }

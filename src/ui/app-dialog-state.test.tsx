@@ -710,7 +710,7 @@ describe('B478: 共有解除後の吸着の抑えを履歴と一緒に戻す', (
     const unrelated = h.ids('c')[0]!;
     act(() => state.setActiveFeature(fid('c')));
     await h.app.flush();
-    expect(tracker.targets(h.app.store.getState(), unrelated, { lon: 40, lat: 30 }, 7.3,
+    expect(tracker.targets(h.app.store.getState(), unrelated, { lon: 40, lat: 30 }, 7.4,
       (p) => ({ x: p.lon, y: p.lat }), () => ({ lon: 0, lat: 12 }))).toEqual([]);
     const detachedId = h.ids('a').find((id) =>
       verticesAt(h.root(), state.currentTime).byId.get(id)?.coordinate.lon === 0 &&
@@ -1774,9 +1774,9 @@ describe('B395: 再び現れる地物に、戻らない下位領域を戻ると�
       }
     };
     await open();
+    expect(app.text('end-here-impact-ends')).toContain(PROPERTY_STRINGS.endHereImpactReappears('1600年'));
     const text = app.text('end-here-impact-promoted');
-    expect(text).toContain('1600年の記録から再び存在します');
-    if (returns) expect(text).toContain(PROPERTY_STRINGS.endHereImpactChildrenReturn(1, 'その年'));
+    if (returns) expect(text).toContain(PROPERTY_STRINGS.endHereImpactChildrenReturn(1, '1600年'));
     else expect(text).not.toContain('元の所属に戻ります');
     await app.click('end-here-impact-cancel');
     expect(app.store.getState().domain).toBe(before);
@@ -1795,8 +1795,7 @@ describe('B395: 再び現れる地物に、戻らない下位領域を戻ると�
 });
 
 describe('B266: 一緒に居なくなる国がほかの年に存在するかで、始まる年を言うか、記録も落とすと言うかを分ける', () => {
-  it.each(['retained-prefix', 'whole-removal', 'later-return'] as const)('%s', async (mode) => {
-    const f = leafTile('f', 0, 0, 8, 8);
+  it.each(['whole-removal', 'later-return'] as const)('%s', async (mode) => {
     const child = leafTile('f', 0, 0, 8, 8, 'd');
     const g = leafTile('g', 20, 0, 8, 8, 'd');
     const d = () => withName(aggregate('d'), '国 D');
@@ -1804,11 +1803,10 @@ describe('B266: 一緒に居なくなる国がほかの年に存在するかで�
       ...buildEmptyProject(),
       histories: [
         history('f', [
-          { year: 1000, features: [withName(f.feature, '州 F')], vertices: f.vertices },
-          { year: 2000, ...(mode === 'later-return' ? { end: 2500 } : {}), features: [withName(child.feature, '州 F')], vertices: child.vertices },
+          // 国 D の記録は 2000 年からなので、州 F は 2000 年まで最上位。
+          { year: 1000, ...(mode === 'later-return' ? { end: 2500 } : {}), features: [withName(child.feature, '州 F')], vertices: child.vertices },
         ]),
         history('d', [
-          ...(mode === 'whole-removal' ? [] : [{ year: 1000, features: [d()], vertices: [] }]),
           { year: 2000, ...(mode === 'later-return' ? { end: 2500 } : {}), features: [d()], vertices: [] },
           ...(mode === 'later-return' ? [
             { year: 2600, features: [d()], vertices: [] },
@@ -1865,11 +1863,10 @@ describe('B266: 一緒に居なくなる国がほかの年に存在するかで�
     }
     const own = after.histories.find(h => h.featureId === fid('d'));
     expect(own?.series.entries.map(entry => entry.start.year)).toEqual(
-      mode === 'later-return' ? [1000, 2000, 2600, 3000] : undefined,
+      mode === 'later-return' ? [2000, 2600, 3000] : undefined,
     );
     if (own !== undefined) {
-      expect(own.series.entries[0]?.anchor.snapshot.features).toEqual([d()]);
-      expect(own.series.entries[1]?.end).toEqual(timePointYear(2500));
+      expect(own.series.entries[0]?.end).toEqual(timePointYear(2500));
     }
     expect(featureByIdAt(after, timePointYear(1000), fid('d'))).toBeUndefined();
     expect(featureByIdAt(after, timePointYear(2000), fid('d'))).toBeUndefined();
@@ -1925,7 +1922,8 @@ describe('B374: 終了で実効の存続期間をすべて消さない', () => {
     ['timeline', 'ownerless-prefix'], ['panel', 'ownerless-prefix'], ['map', 'ownerless-prefix'],
     ['command', 'ownerless-prefix'],
   ] as const)('%s: %s',async (route, mode)=>{
-
+    // ownerless-prefix は、1000 年の歴史の錨に p が載っていない。p は 1100 年に始まるので、その年では終了できない（B233 と同じ）。
+    const refuses = mode === 'empty-prefix' || mode === 'ownerless-prefix';
     const t=leafTile('t',0,0,8,8,'p');
     const s=leafTile('s',20,0,8,8,'p');
     const w=leafTile('w',60,0,8,8);
@@ -1958,17 +1956,9 @@ describe('B374: 終了で実効の存続期間をすべて消さない', () => {
     if (route === 'command') {
       const target = own.series.entries[1]!;
       const intent = buildEndHereIntent(fid('p'), target.anchor.id, target.start);
-      const refused = { ok: false, reason: { code: 'endHereNoSurvivingPeriod' } };
-      const preview = previewAnchorIntervalForRoot(before, intent);
-      if (mode === 'empty-prefix') {
-        expect(preview).toEqual(refused);
-      } else {
-        expect(preview.ok).toBe(true);
-        if (!preview.ok) return;
-        const changed = preview.finalState;
-        expect(changed.histories.some((h) => h.featureId === fid('p'))).toBe(false);
-        expect(checkConsistency(changed,CAL).inconsistencies).toEqual([]);
-      }
+      expect(previewAnchorIntervalForRoot(before, intent)).toEqual({
+        ok: false, reason: { code: mode === 'empty-prefix' ? 'endHereNoSurvivingPeriod' : 'endNotAfterStart' },
+      });
       expect(app.store.getState().domain).toBe(before);
       return;
     }
@@ -1995,7 +1985,7 @@ describe('B374: 終了で実効の存続期間をすべて消さない', () => {
       expect(item).toBeDefined();
       expect(app.store.getState().activeFeature).toBe(fid('p'));
     }
-    expect(item.disabled || item.getAttribute('aria-disabled') === 'true').toBe(mode==='empty-prefix');
+    expect(item.disabled || item.getAttribute('aria-disabled') === 'true').toBe(refuses);
     if (mode === 'empty-prefix' && route === 'timeline') {
       expect(item.title).toBe(CONTEXT_MENU_ITEM_MESSAGES.disabledEndHereNoSurvivingPeriod);
     } else if (mode === 'empty-prefix' && route === 'panel') {
@@ -2003,7 +1993,7 @@ describe('B374: 終了で実効の存続期間をすべて消さない', () => {
     }
     act(()=>{fireEvent.click(item);});
     await app.flush();
-    if (mode === 'empty-prefix') {
+    if (refuses) {
       expect(app.has('end-here-impact')).toBe(false);
       expect(app.store.getState().domain).toBe(before);
       return;
@@ -2012,9 +2002,6 @@ describe('B374: 終了で実効の存続期間をすべて消さない', () => {
     await app.click('end-here-impact-confirm');
     const changed=app.store.getState().domain;
     expect(changed).not.toBe(before);
-    if (mode === 'ownerless-prefix') {
-      expect(changed.histories.some((h) => h.featureId === fid('p'))).toBe(false);
-    }
     expect(featureByIdAt(changed,timePointYear(1100),fid('p'))).toBeUndefined();
     // B191 段階4: 終了は所属を外す錨を書かないので、t の記録は p を指したまま残る。
     // 1100 年は p が居ないので、実効の所属は最上位（undefined）と読む。
@@ -2126,12 +2113,12 @@ describe('B336: 空の錨は再び現れる時点に数えない', () => {
     } else {
       expect(app.has('end-here-impact')).toBe(true);
       expect(app.text('end-here-impact')).toContain(formatTimePoint(cutoff));
-      const promoted = app.text('end-here-impact-promoted');
+      const ends = app.text('end-here-impact-ends');
       if (mode === 'aggregate-later-shape') {
-        expect(promoted).toContain(PROPERTY_STRINGS.endHereImpactReappears(formatTimePoint(future)));
-        expect(promoted).not.toContain('3000年');
+        expect(ends).toContain(PROPERTY_STRINGS.endHereImpactReappears(formatTimePoint(future)));
+        expect(ends).not.toContain('3000年');
       } else {
-        expect(promoted).not.toContain(returnText);
+        expect(ends).not.toContain(returnText);
       }
       await app.click('end-here-impact-confirm');
     }
@@ -2910,7 +2897,7 @@ describe('B35: 文書の入れ替えと分断線', () => {
     expect(screen.getByTestId('add-complete')).not.toBeDisabled();
   });
 
-  it.each(['bundle', 'add-field', 'knife-field', 'drill-field', 'unchanged-add-field'] as const)('B35 review: 世代一覧を待つ間の %s', async (change) => {
+  it.each(['project-setting', 'add-field', 'knife-field', 'drill-field', 'unchanged-add-field'] as const)('B35 review: 世代一覧を待つ間の %s', async (change) => {
     vi.spyOn(globalThis, 'alert').mockImplementation(() => {});
     let release = (): void => {};
     let backup: ReturnType<typeof setupBackup> | undefined;
@@ -2920,10 +2907,10 @@ describe('B35: 文書の入れ替えと分断線', () => {
       const response = list.getMockImplementation()!;
       list.mockImplementationOnce(() => new Promise((resolve) => { release = () => { void response().then(resolve); }; }));
     };
-    const app = change === 'bundle' || change === 'knife-field' ? await draw(configure) : await mountApp(
+    const app = change === 'project-setting' || change === 'knife-field' ? await draw(configure) : await mountApp(
       () => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, quietWorld(), configure,
     );
-    if (change !== 'bundle') {
+    if (change !== 'project-setting') {
       if (change === 'knife-field') {
         await app.click('knife-confirm-cut');
         await screen.findByTestId('knife-confirm-inheritor');
@@ -2948,14 +2935,11 @@ describe('B35: 文書の入れ替えと分断線', () => {
     await menu(app, COMMAND_ID.FileOpenBackup);
     expect(app.has('unsaved-dialog')).toBe(true);
     await app.click('unsaved-discard');
-    if (change === 'bundle') {
-      act(() => app.store.getState().setBundle({
-        presetId:null, label:'新しい作業のまとまり', kind:'expression', expression:'a', members:[], cursor:0,
-        createdAt:'2026-12-18T00:00:00.000Z',
-      }));
+    if (change === 'project-setting') {
+      act(() => app.store.getState().updateProjectSetting('gridVisible', false));
       expect(app.store.getState().projectDirty).toBe(true);
     }
-    if (change !== 'bundle' && change !== 'unchanged-add-field') {
+    if (change !== 'project-setting' && change !== 'unchanged-add-field') {
       act(() => { fireEvent.change(screen.getByTestId('add-name'), {target:{value:'後の入力'}}); });
       await app.flush();
     }
@@ -2968,7 +2952,7 @@ describe('B35: 文書の入れ替えと分断線', () => {
     } else {
       expect(backup!.open).not.toHaveBeenCalled();
       expect(app.store.getState().domain).toBe(before);
-      if (change === 'bundle') expect(app.store.getState().ledger.bundle?.label).toBe('新しい作業のまとまり');
+      if (change === 'project-setting') expect(app.store.getState().projectSettings.gridVisible).toBe(false);
       else expect(screen.getByTestId('add-name')).toHaveValue('後の入力');
     }
   });
@@ -3878,10 +3862,10 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
       expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
     };
 
-    // B672: 1200 年の改名も終わる。この確認は右の欄の確認より先（B385）。
+    // 1200 年の改名の歴史の錨は残る。この確認は右の欄の確認より先（B385）。
     await request();
     expect(app.has('end-here-impact')).toBe(true);
-    expect(app.text('end-here-impact-ends')).toContain(PROPERTY_STRINGS.endHereImpactTrimmed('1150年', 1));
+    expect(app.text('end-here-impact-ends')).toContain(PROPERTY_STRINGS.endHereImpactReappears('1200年'));
     expect(confirmations(app)).toEqual([]);
     stillKept();
     await app.click('end-here-impact-cancel');
@@ -3897,35 +3881,6 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     await app.click('draft-discard-confirm-cancel');
     expect(confirmations(app)).toEqual([]);
     stillKept();
-  });
-
-  it('B385: 束を作る・束を送る選択も右の欄の確認を通る', async () => {
-    // 名前欄への焦点移動が呼ぶ（jsdom には無い）。
-    Element.prototype.scrollIntoView = () => {};
-    const app = await mount(quietWorld());
-    await startEditing(app, 1150, 'g');
-    await draftName(app);
-    act(() => {
-      fireEvent.change(screen.getByTestId('bundle-expression'), {
-        target: { value: '^(エー|ビー)$' },
-      });
-    });
-    await app.flush();
-    await app.click('bundle-make');
-    // 束はできても、確認の答えまで選択は移らず打ちかけも残る。
-    expect(app.store.getState().ledger.bundle?.members).toHaveLength(2);
-    expect(app.has('draft-discard-confirm')).toBe(true);
-    expect(app.store.getState().activeFeature).toBe(fid('g'));
-    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
-    await app.click('draft-discard-confirm-cancel');
-    expect(app.store.getState().activeFeature).toBe(fid('g'));
-    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
-    // 束の送りも同じ確認を通り、捨てると答えて初めて次の地物へ移る。
-    await app.click('bundle-next');
-    expect(app.has('draft-discard-confirm')).toBe(true);
-    expect(app.store.getState().activeFeature).toBe(fid('g'));
-    await app.click('draft-discard-confirm-confirm');
-    expect(app.store.getState().activeFeature).toBe(fid('b'));
   });
 });
 
@@ -4415,15 +4370,17 @@ describe('B374 audit nested effective existence', () => {
   ] as const)('%s %s', async (kind, route) => {
     const t = leafTile('t', 0, 0, 8, 8, 'p');
     const j = leafTile('j', 20, 0, 8, 8, 'q');
+    const k = leafTile('k', 40, 0, 8, 8, 'p');
     const w = leafTile('w', 60, 0, 8, 8);
     const p = () => ({ ...aggregate('p'), parentId: fid('q') });
     const q = () => withName(aggregate('q'), '国 Q');
     const fixture: DomainProject = {...buildEmptyProject(), histories:[
       history('p',[
-        { year: 1000, features: [], vertices: [] },
-        { year: 1100, features: [p()], vertices: [] },
-        { year: 1200, ...(kind === 'later-q' ? {end:1300} : {}), features: [p()], vertices: [] },
+        // 1000〜1100 年の p は、下位領域 k を持つ最上位の国。1100 年で終了しても、この期間が残る。
+        { year: 1000, features: [aggregate('p')], vertices: [] },
+        { year: 1100, ...(kind === 'later-q' ? {end:1300} : {}), features: [p()], vertices: [] },
       ]),
+      history('k',[{year:1000,end:1100,features:[k.feature],vertices:k.vertices}]),
       history('q',[
         ...(kind === 'safe-early' ? [{ year: 900, end: 1100, features: [q()], vertices: [] }] : []),
         { year: 1100, features: [q()], vertices: [] },

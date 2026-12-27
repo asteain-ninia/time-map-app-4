@@ -15,9 +15,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { createAnchor } from '../domain/anchor';
-import { createAnchorEntry } from '../domain/anchor-series';
+import { createAnchorEntry, setEnd } from '../domain/anchor-series';
 import { editFeatureInterval } from '../domain/affiliation/interval-edit';
-import { endRunAt } from '../domain/affiliation/series-intervals';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { PROCESS_STATUS, createEditProposal, type ProcessResult } from '../domain/consistency/index';
 import { createCoordinate, type WorldCoordinate } from '../domain/coordinate';
@@ -408,7 +407,7 @@ describe('B368 S2 — 斜めの辺の切り口: 前の年へ入れると重な�
         const ended = editFeatureInterval(
           s.root.histories,
           asFeatureId('W'),
-          (series) => endRunAt(series, asFeatureId('W'), w.series.entries[0]!.anchor.id, Y(1000), calendar),
+          (series) => setEnd(series, w.series.entries[0]!.anchor.id, Y(1000), calendar),
           calendar,
         );
         if (!ended.ok) throw new Error('終わらせられない');
@@ -728,7 +727,7 @@ describe('B368 — 経路 3〜9: アプリが出し入れする頂点（3〜7）
     const ended = editFeatureInterval(
       s.root.histories,
       asFeatureId('C1'),
-      (series) => endRunAt(series, asFeatureId('C1'), c1.series.entries[0]!.anchor.id, Y(1500), calendar),
+      (series) => setEnd(series, c1.series.entries[0]!.anchor.id, Y(1500), calendar),
       calendar,
     );
     if (!ended.ok) throw new Error('終わらせられない');
@@ -762,7 +761,7 @@ describe('B368 — 経路 3〜9: アプリが出し入れする頂点（3〜7）
       const ended = editFeatureInterval(
         s.root.histories,
         asFeatureId('C1'),
-        (series) => endRunAt(series, asFeatureId('C1'), c1.series.entries[0]!.anchor.id, Y(800), calendar),
+        (series) => setEnd(series, c1.series.entries[0]!.anchor.id, Y(800), calendar),
         calendar,
       );
       if (!ended.ok) throw new Error('終わらせられない');

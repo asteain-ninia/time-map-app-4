@@ -8,9 +8,11 @@ import { createAnchor, createAnchorSnapshot } from '../../domain/anchor';
 import { createAnchorEntry, type AnchorEntry } from '../../domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import {
+  createAggregateFeature,
   createLeafFeature,
   createPointFeature,
   withAttributes,
+  withChosenParentId,
   withColor,
   withDetailDocument,
   withKindLabel,
@@ -31,6 +33,7 @@ import {
   changesBetween,
   diffSentence,
   shapeChanged,
+  userChangesBetween,
 } from './anchor-diff';
 
 const color = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -73,6 +76,69 @@ function entryAt(year: number, features: readonly Feature[], coords?: Record<str
 const nameOfIn = (id: ReturnType<typeof asFeatureId>): string =>
   id === parent ? 'デーレ共和国' : '別の地物';
 const nameOf = { before: nameOfIn, after: nameOfIn };
+
+describe('userChangesBetween — 利用者が書いた変化だけ（終了で歴史の錨を削除する前の確認）', () => {
+  const kinds = (before: Feature, after: Feature, drawn = false) =>
+    userChangesBetween(entryAt(0, [before]), entryAt(1000, [after]), child, nameOf, () => drawn).map((c) => c.kind);
+  const base = pointNamed('州');
+  const manual = createColorInfo(false, '#111111', '#222222', '#333333');
+  /** 直轄領の記録。`marks` は利用者が付けた印。 */
+  const directDomain = (name: string, fill: string, marks: { readonly name?: true; readonly color?: true } = {}): Feature =>
+    createLeafFeature(child, createBasicAttributes(name, 0, 9999), { ...manual, fillColor: fill }, createShape([
+      createTerritoryRing(asRingId('r'), [v1, v2, v3]),
+    ]), {
+      parentId: parent,
+      directDomain: true,
+      ...(marks.name === undefined ? {} : { directDomainNamedByUser: true as const }),
+      ...(marks.color === undefined ? {} : { directDomainColorByUser: true as const }),
+    });
+
+  it('名前・種別ラベル・参照名・所属・作業メモの変化を言う', () => {
+    expect(kinds(base, pointNamed('新しい州'))).toEqual([ANCHOR_CHANGE.Name]);
+    expect(kinds(base, withKindLabel(base, '王国'))).toEqual([ANCHOR_CHANGE.KindLabel]);
+    expect(kinds(base, withReferenceName(base, '参照'))).toEqual([ANCHOR_CHANGE.ReferenceName]);
+    expect(kinds(base, withParentId(base, parent))).toEqual([ANCHOR_CHANGE.Parent]);
+    expect(kinds(base, withDetailDocument(base, '遷都した'))).toEqual([ANCHOR_CHANGE.DetailDocument]);
+  });
+
+  it('上位領域が無いままでも、［最上位へ］を指定した歴史の錨は言い、指定の無い歴史の錨は言わない', () => {
+    const chosen = withChosenParentId(base, undefined);
+    expect(kinds(base, chosen)).toEqual([ANCHOR_CHANGE.TopLevelChosen]);
+    expect(diffSentence(entryAt(0, [base]), entryAt(1000, [chosen]), child)).toBe('上位領域の指定: 最上位');
+    expect(kinds(base, base)).toEqual([]);
+    expect(kinds(chosen, chosen)).toEqual([]);
+    // 上位領域から外したときは、上位領域の変更として 1 度だけ言う。印が無くても同じ。
+    const under = withParentId(base, parent);
+    expect(kinds(under, chosen)).toEqual([ANCHOR_CHANGE.Parent]);
+    expect(kinds(under, base)).toEqual([ANCHOR_CHANGE.Parent]);
+  });
+
+  it('手で指定した色は言い、自動配色が塗り替えた色は言わない', () => {
+    expect(kinds(withColor(base, manual), withColor(base, { ...manual, fillColor: '#abcdef' }))).toEqual([ANCHOR_CHANGE.Style]);
+    expect(kinds(base, withColor(base, { ...manual, fillColor: '#abcdef' }))).toEqual([ANCHOR_CHANGE.Style]);
+    expect(kinds(base, withColor(base, { ...color, fillColor: '#abcdef', selectedColor: '#fedcba' }))).toEqual([]);
+    expect(kinds(base, withColor(base, { ...color, borderColor: '#abcdef' }))).toEqual([ANCHOR_CHANGE.Style]);
+  });
+
+  it('直轄領の名前と色は、利用者が付けたものだけを言う', () => {
+    const before = directDomain('国 直轄領', '#111111');
+    expect(kinds(before, directDomain('新しい国 直轄領', '#abcdef'))).toEqual([]);
+    expect(kinds(before, directDomain('王領', '#abcdef', { name: true }))).toEqual([ANCHOR_CHANGE.Name]);
+    expect(kinds(before, directDomain('新しい国 直轄領', '#abcdef', { color: true }))).toEqual([ANCHOR_CHANGE.Style]);
+    // 自分で付けた名前・色を、上位領域に合わせた値へ戻した記録も、利用者が書いた変化。
+    expect(kinds(directDomain('御料地', '#111111', { name: true }), before)).toEqual([ANCHOR_CHANGE.Name]);
+    expect(kinds(directDomain('国 直轄領', '#abcdef', { color: true }), before)).toEqual([ANCHOR_CHANGE.Style]);
+  });
+
+  it('末端地物と集約地物が入れ替わっただけなら言わず、延ばした期間の形を直してあれば言う', () => {
+    const face = directDomain('国', '#111111');
+    const country = createAggregateFeature(child, face.attributes, face.color, { parentId: parent });
+    const leaf = createLeafFeature(child, face.attributes, face.color, createShape([createTerritoryRing(asRingId('r'), [v1, v2, v3])]), { parentId: parent });
+    expect(kinds(leaf, country)).toEqual([]);
+    expect(kinds(country, leaf)).toEqual([]);
+    expect(kinds(country, leaf, true)).toEqual([ANCHOR_CHANGE.Shape]);
+  });
+});
 
 describe('changesBetween — その地物に何が起きたか', () => {
   it('最初の錨は「ここから記録が始まる」', () => {

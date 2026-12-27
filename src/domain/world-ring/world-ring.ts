@@ -228,13 +228,40 @@ function closedToPole(ring: CirclingRing, range: TurnRange, side: PoleSide = rin
 
 /** 輪郭を読めるか。読めない輪郭を、このモジュールのほかの関数へ渡すと {@link UnreadableRingError} を投げる。 */
 export function isReadableRing(ring: WorldRing): boolean {
-  return (ring.kind === WORLD_RING_KIND.Circling ? circlingCourse(ring) : developedCorners(ring.points)) !== undefined;
+  return (ring.kind === WORLD_RING_KIND.Circling ? circlingCourse(ring) : developmentOf(ring).points) !== undefined;
+}
+
+/** 普通の輪を連続の経度へ直したもの。`points` は、読めない輪では undefined。`cells` は、比べるときに 1 度だけ作る。 */
+interface Development {
+  readonly points: GeoRing | undefined;
+  cells?: CellRing;
+}
+
+/**
+ * 輪ごとの展開。読めるかの確かめ・広さ・穴の持ち主探しが、同じ輪を何度も展開する。輪の多い面では、持ち主探しだけで
+ * 組の数だけ展開し直すことになる。輪は書き替えない値で、控えは輪が使われなくなれば一緒に捨てる。
+ */
+const developments = new WeakMap<OrdinaryRing, Development>();
+function developmentOf(ring: OrdinaryRing): Development {
+  let known = developments.get(ring);
+  if (known === undefined) {
+    const points = developedCorners(ring.points);
+    known = { points: points === undefined ? undefined : Object.freeze(points) };
+    developments.set(ring, known);
+  }
+  return known;
 }
 
 function developedOrdinary(ring: OrdinaryRing): GeoRing {
-  const developed = developedCorners(ring.points);
-  if (developed === undefined) throw new UnreadableRingError('unreadable ordinary ring');
-  return developed;
+  const { points } = developmentOf(ring);
+  if (points === undefined) throw new UnreadableRingError('unreadable ordinary ring');
+  return points;
+}
+
+/** 普通の輪の展開を、目盛りの整数にしたもの。 */
+function ordinaryCellsOf(ring: OrdinaryRing): CellRing {
+  const development = developmentOf(ring);
+  return (development.cells ??= toCellRing(developedOrdinary(ring)));
 }
 
 function lonRange(points: readonly WorldCoordinate[]): { readonly west: number; readonly east: number } {
@@ -443,17 +470,6 @@ function wideCellsOf(ring: CirclingRing, west: number, east: number): CellRing {
   return cells;
 }
 
-/** 普通の輪の展開。1 つの面をポインターの動きのたびに調べるので、輪ごとに 1 度だけ作る。 */
-const ordinaryCells = new WeakMap<OrdinaryRing, CellRing>();
-function ordinaryCellsOf(ring: OrdinaryRing): CellRing {
-  let cells = ordinaryCells.get(ring);
-  if (cells === undefined) {
-    cells = toCellRing(developedOrdinary(ring));
-    ordinaryCells.set(ring, cells);
-  }
-  return cells;
-}
-
 /** `inner` の輪が `outer` の輪の中に収まるか。経度の周はどう違っていてもよい。 */
 export function worldRingContainment(outer: WorldRing, inner: WorldRing): RingContainment {
   if (isWholeWorldRing(outer)) return RING_CONTAINMENT.Within;
@@ -490,12 +506,13 @@ export function worldRingContainment(outer: WorldRing, inner: WorldRing): RingCo
   }
   const outerRing = developedOrdinary(outer);
   const innerRing = developedOrdinary(inner);
-  const cells = toCellRing(outerRing);
+  const cells = ordinaryCellsOf(outer);
   const a = lonRange(outerRing);
   const b = lonRange(innerRing);
   let found: RingContainment = RING_CONTAINMENT.Outside;
   for (const delta of wholeTurnsOver(b.west, b.east, a.west, a.east)) {
-    const relation = ringContainment(cells, toCellRing(shiftTurns(innerRing, delta / LONGITUDE_PERIOD)));
+    const turns = delta / LONGITUDE_PERIOD;
+    const relation = ringContainment(cells, turns === 0 ? ordinaryCellsOf(inner) : toCellRing(shiftTurns(innerRing, turns)));
     if (relation === RING_CONTAINMENT.Within) return relation;
     if (relation === RING_CONTAINMENT.Crosses) found = relation;
   }

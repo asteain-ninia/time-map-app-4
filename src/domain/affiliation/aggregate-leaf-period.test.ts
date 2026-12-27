@@ -42,7 +42,6 @@ import { createVertex, createVertexStore, type Vertex } from '../vertex';
 
 import { LEAF_PERIOD_SOURCE, leafPeriodMint, makeAggregateLeafPeriod } from './aggregate-leaf-period';
 import { editFeatureInterval, emptyAggregateIntervals } from './interval-edit';
-import { endRunAt } from './series-intervals';
 import { childIdsIn } from '../hierarchy/fixtures-existence';
 
 const calendar = getCalendar('gregorian');
@@ -213,7 +212,7 @@ function endHere(histories: readonly FeatureHistory[], id: string, year: number)
   const result = editFeatureInterval(
     histories,
     asFeatureId(id),
-    (s: AnchorSeries) => endRunAt(s, asFeatureId(id), anchorId, Y(year), calendar),
+    (s: AnchorSeries) => setEnd(s, anchorId, Y(year), calendar),
     calendar,
   );
   if (!result.ok) throw new Error(JSON.stringify(result.reason));
@@ -287,7 +286,7 @@ describe('B74-1 の 1・2: 開始年を前へ動かした期間は、下位領�
   });
 });
 
-describe('B74-1 の 3〜5: 終わりを外す・後ろへ延ばした期間（下位領域を戻す裁定を先に当てる）', () => {
+describe('B74-1 の 3〜5: 終わりを後ろへ延ばした期間（下位領域を戻す裁定を先に当てる）', () => {
   it('3: 下位領域が全部 500 年に終わる集約地物の終わりを 700 年へ延ばすと、500〜700 年が直前の年の和の末端地物になる', () => {
     const vtx = vertexPool('p');
     const a = leaf('a', [{ outer: square(0, 0, 10, 10) }], vtx, 'F');
@@ -334,22 +333,28 @@ describe('B74-1 の 3〜5: 終わりを外す・後ろへ延ばした期間（�
     let base = endedNested();
     base = endHere(base, 'a', 1700);
     base = endHere(base, 'b', 1700);
-    const result = moveEnd(base, 'agg', 1000, null);
+    const result = moveEnd(base, 'agg', 1000, 3500);
     if (!result.ok) throw new Error(JSON.stringify(result.reason));
     expect(result.restored.map((r) => String(r.featureId)).sort()).toEqual(['a', 'b']);
     expect(featureAt(result.histories, 'a', 1600)?.parentId).toBe(asFeatureId('agg'));
     expect(featureAt(result.histories, 'agg', 1600)?.kind).toBe(FEATURE_KIND.Aggregate);
     // 写す形の年は 1700 年より前のいちばん遅い境目。B191 段階 4 以後は 1500 年で終わらせても
     // 子の錨が割れないので境目は 1000 年になる（写す形そのものは下の輪郭の一致で固定する）。
-    expect(periods(result.leafPeriods)).toEqual(['agg:1700-/preceding@1000']);
+    expect(periods(result.leafPeriods)).toEqual(['agg:1700-3500/preceding@1000']);
     expect(featureAt(result.histories, 'agg', 3000)?.kind).toBe(FEATURE_KIND.Leaf);
     expect(outlineAt(result.histories, 'agg', 3000)).toEqual(outlineAt(result.histories, 'agg', 1600));
     expect(result.cascaded).toEqual([]);
     expect(issues(result.histories)).toEqual([]);
+    // 終了年を消したときは、終わらせる前と同じ記録に戻る。1700 年からは存在しない（B259）。
+    const cleared = moveEnd(base, 'agg', 1000, null);
+    if (!cleared.ok) throw new Error(JSON.stringify(cleared.reason));
+    expect(cleared.leafPeriods).toEqual([]);
+    expect(featureAt(cleared.histories, 'agg', 1800)?.kind).toBe(FEATURE_KIND.Aggregate);
+    expect(issues(cleared.histories)).toEqual([]);
   });
 
   it('5 の途中の空: 後の錨で下位領域が入るまでの間（1500〜2000 年）は、直前の年の形の末端地物として続き、終わって再び現れる形にしない', () => {
-    // P は 1000〜1500 年に子 a（1500 年に終わる）、2000 年の歴史の錨から子 b（2000 年より前は居ない）。最初の錨の終わりを外す。
+    // P は 1000〜1500 年に子 a（1500 年に終わる）、2000 年の歴史の錨から子 b（2000 年より前は居ない）。最初の錨の終わりを 2000 年へ延ばす。
     const vtx = vertexPool('p');
     const a = leaf('a', [{ outer: square(0, 0, 10, 10) }], vtx, 'P');
     const b = leaf('b', [{ outer: square(10, 0, 20, 10) }], vtx, 'P');
@@ -362,7 +367,7 @@ describe('B74-1 の 3〜5: 終わりを外す・後ろへ延ばした期間（�
       own('b', [[2000, [b.feature], b.vertices]]),
     ];
     expect(issues(base)).toEqual([]);
-    const result = moveEnd(base, 'P', 1000, null);
+    const result = moveEnd(base, 'P', 1000, 2000);
     if (!result.ok) throw new Error(JSON.stringify(result.reason));
     expect(periods(result.leafPeriods)).toEqual(['P:1500-2000/preceding@1000']);
     expect([1200, 1700, 2000].map((year) => featureAt(result.histories, 'P', year)?.kind)).toEqual([
@@ -636,7 +641,7 @@ describe('B74-1 の 7〜9: 断る形・予告と確定・質問 b', () => {
     expect(featureAt(result.histories, 'x', -50)).toBeDefined();
   });
 
-  it('9 の終わりの側（進め役の決定 2026-12-11）: 延ばした期間に、利用者が最上位にした元の下位領域が居れば、終わりを外さずに理由を言う', () => {
+  it('9 の終わりの側（進め役の決定 2026-12-11）: 延ばした期間に、利用者が最上位にした元の下位領域が居れば、終わりを延ばさずに理由を言う', () => {
     const vtx = vertexPool('p');
     const a = leaf('a', [{ outer: square(0, 0, 10, 10) }], vtx, 'F');
     const b = leaf('b', [{ outer: square(10, 0, 20, 10) }], vtx, 'F');
@@ -647,17 +652,24 @@ describe('B74-1 の 7〜9: 断る形・予告と確定・質問 b', () => {
       own('b', [[0, [b.feature], b.vertices], [500, [top(b.feature)], b.vertices]]),
     ];
     expect(issues(base)).toEqual([]);
-    const result = moveEnd(base, 'F', 0, null);
+    const result = moveEnd(base, 'F', 0, 900);
     expect(result.ok).toBe(false);
     if (!result.ok && result.reason?.code === 'leafPeriodFormerChildrenPresent') {
       expect(result.reason.featureIds.map(String).sort()).toEqual(['a', 'b']);
     } else {
       throw new Error(JSON.stringify(result));
     }
+    // 終了年を消すだけなら末端地物の期間を作らないので、断らない（B435）。
+    const cleared = moveEnd(base, 'F', 0, null);
+    if (!cleared.ok) throw new Error(JSON.stringify(cleared.reason));
+    expect(cleared.leafPeriods).toEqual([]);
+    expect(issues(cleared.histories)).toEqual([]);
   });
 });
 
 describe('末端地物の期間へ集約地物の歴史の錨を広げる編集は断る（B74 の直し残し 6-d）', () => {
+  // 終了年を書いて延ばした期間の末端地物の歴史の錨を消すのだけは、その年が元の「存在しない」に戻るので通す（B259。
+  // `interval-edit.written-end.test.ts`）。
   // B74 で、延ばした期間のうち下位領域の居ない区間は末端地物になる（所有者の答え 2026-12-10「下位領域ができた年から
   // 集約地物」）。その後、同じ地物が末端地物として居た年へ集約地物の歴史の錨を広げる（開始年を前へ動かす・末端地物の
   // 歴史の錨を消す・その開始年を後ろへ動かす）と、居る区間は
@@ -691,7 +703,7 @@ describe('末端地物の期間へ集約地物の歴史の錨を広げる編集�
     if (!r.ok) throw new Error(JSON.stringify(r.reason));
     return r.histories;
   }
-  /** 終わりの側: 下位領域が全部 500 年に終わる F の終わりを外した後（0 年の集約地物、500 年の末端地物）。 */
+  /** 終わりの側: 下位領域が全部 500 年に終わる F の終わりを 900 年へ延ばした後（0 年の集約地物、500 年の末端地物）。 */
   function endSide(): readonly FeatureHistory[] {
     const vtx = vertexPool('p');
     const a = leaf('a', [{ outer: square(0, 0, 10, 10) }], vtx, 'F');
@@ -700,7 +712,7 @@ describe('末端地物の期間へ集約地物の歴史の錨を広げる編集�
       [own('F', [[0, [aggregateOf('F')], [], 500]]), own('a', [[0, [a.feature], a.vertices, 500]]), own('b', [[0, [b.feature], b.vertices, 500]])],
       'F',
       0,
-      null,
+      900,
     );
     if (!r.ok) throw new Error(JSON.stringify(r.reason));
     return r.histories;
@@ -735,7 +747,6 @@ describe('末端地物の期間へ集約地物の歴史の錨を広げる編集�
 
   it.each([
     ['開始の側: 集約地物の開始年を末端地物の期間（-50 年）へ動かす', startSide, 1, 'start', -50, -50],
-    ['終わりの側: 末端地物の歴史の錨（500 年）を消す', endSide, 1, 'delete', null, 500],
     ['終わりの側: 末端地物の歴史の錨の開始年を後ろ（600 年）へ動かす', endSide, 1, 'start', 600, 500],
     ['利用者が描いた末端地物: 集約地物の開始年を -100 年へ動かす', drawnLeaf, 1, 'start', -100, -100],
     ['末端地物の歴史の錨が 2 本: 集約地物の開始年を 2 本目の期間（-30 年）へ動かす', twoLeafAnchors, 2, 'start', -30, -30],
@@ -753,6 +764,7 @@ describe('末端地物の期間へ集約地物の歴史の錨を広げる編集�
       ['集約地物の期間に終わりを打つ', startSide, 1, 'end', 100, ['-100:leaf', '0:aggregate']],
       ['終わりの側の末端地物に終わりを打つ', endSide, 1, 'end', 700, ['0:aggregate', '500:leaf']],
       ['終わりの側の集約地物の開始年を前へ（延ばした期間は B74 の末端地物）', endSide, 0, 'start', -50, ['-50:leaf', '0:aggregate', '500:leaf']],
+      ['終わりの側の末端地物の歴史の錨を消す（500 年からは存在しない。B259）', endSide, 1, 'delete', null, ['0:aggregate']],
       ['2 本目の末端地物の歴史の錨を消す', twoLeafAnchors, 1, 'delete', null, ['-100:leaf', '0:aggregate']],
     ];
     for (const [label, base, index, op, year, kinds] of cases) {

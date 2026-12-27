@@ -36,7 +36,7 @@ import { changeStart, createAnchorEntry, deleteAnchor, resolveAt, setEnd, type A
 import { parentCreate, parentExisting, parentNone, type ParentDecision } from '../affiliation/decision';
 import { AffiliationDirectDomainError } from '../affiliation/direct-domain-refusal';
 import { editFeatureInterval } from '../affiliation/interval-edit';
-import { endRunAt, insideAny, type TimeInterval } from '../affiliation/series-intervals';
+import { insideAny, type TimeInterval } from '../affiliation/series-intervals';
 import { buildAffiliationProposalForTargets } from '../affiliation/proposal';
 import { createBasicAttributes } from '../attributes';
 import { createEditProposal } from '../consistency/index';
@@ -214,7 +214,7 @@ function applyPreOp(root: DomainProject, r: () => number, ids: Minter): DomainPr
       const resolved = resolveAt(history.series, at, CAL);
       if (resolved.kind !== 'present') return null;
       const anchorId = resolved.entry.anchor.id;
-      edit = (series) => endRunAt(series, id, anchorId, at, CAL);
+      edit = (series) => setEnd(series, anchorId, at, CAL);
     } else {
       const anchorId = entries[int(r, entries.length)]!.anchor.id;
       const sub = int(r, 4);

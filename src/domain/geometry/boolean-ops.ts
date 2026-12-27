@@ -804,14 +804,20 @@ export function settledUnion(a: GeoMultiPolygon, b: GeoMultiPolygon): BooleanOpR
   }
   if (operands.some((mp) => checkMultiPolygonInvariants(mp).length > 0)) return direct;
   // 度単位のままの共通部分は試さない。`union` が拒否した形状では、同じ走査が例外になることがある。
-  const settled = settle(BOOLEAN_OP.Union, a, b);
   const common = settle(BOOLEAN_OP.Intersection, a, b);
-  if (!isOk(settled) || !isOk(common)) return direct;
+  if (!isOk(common)) return direct;
+  const parts = operands.flat();
+  const before = landAndPerimeter(parts);
+  const expected = before.land - landAndPerimeter(common.result).land;
   // 頂点を 1 格子動かしても、面積の変化は「周の長さ × 格子間隔」を超えない。
-  const [before, overlap, after] = [operands.flat(), common.result, settled.result].map(landAndPerimeter);
-  const lost = before!.land - overlap!.land - after!.land;
-  const sameLand = Math.abs(lost) <= before!.perimeter / QUANTIZE_SCALE;
-  return sameLand && coversVertices(settled.result, operands.flat()) ? settled : direct;
+  const accepts = (result: GeoMultiPolygon): boolean =>
+    Math.abs(expected - landAndPerimeter(result).land) <= before.perimeter / QUANTIZE_SCALE && coversVertices(result, parts);
+  // 幅が格子間隔の半分に満たない針は、辺を近くの頂点へ寄せるとつぶれて消える。消えたら、寄せずに組み直す。
+  for (const rejoin of [bendThroughNearVertices, (rounded: LibMultiPolygon) => rounded]) {
+    const settled = settle(BOOLEAN_OP.Union, a, b, { accepts, rejoin });
+    if (isOk(settled)) return settled;
+  }
+  return direct;
 }
 
 /**
@@ -848,6 +854,17 @@ function landAndPerimeter(mp: GeoMultiPolygon): { readonly land: number; readonl
   return { land, perimeter };
 }
 
+/** {@link settle} の組み直し方。 */
+interface Rebuild {
+  /**
+   * 検査を通った形状を答えにしてよいか。面に 1 点だけでつながった針は、折り返しとして除去しても検査を通るが、
+   * 針の土地が消える。そのような形状を退けると、除去する前の形状から組み直し、針は別の片になる。
+   */
+  readonly accepts: (result: GeoMultiPolygon) => boolean;
+  /** 丸めた形状を計算ライブラリへ通す前に、辺を直す。 */
+  readonly rejoin: (rounded: LibMultiPolygon) => LibMultiPolygon;
+}
+
 /**
  * {@link settledIntersection}・{@link settledDifference}・{@link settledUnion} の本体である。
  * 座標の格子上の整数で計算し、丸めた形状が検査を通るまで組み直す。
@@ -861,6 +878,7 @@ function settle(
   op: BooleanOp,
   a: GeoMultiPolygon,
   b: GeoMultiPolygon,
+  rebuild: Rebuild = { accepts: () => true, rejoin: bendThroughNearVertices },
 ): BooleanOpResult {
   const rejected: BooleanOpResult = { status: BOOLEAN_OP_STATUS.Rejected, op, violations: [] };
   let subject: GeoMultiPolygon;
@@ -873,7 +891,7 @@ function settle(
   }
   for (const origin of settleOrigins(subject, clip)) {
     try {
-      return settleAround(op, subject, clip, origin);
+      return settleAround(op, subject, clip, origin, rebuild);
     } catch {
       // 計算ライブラリの例外が出たため、次の原点でやり直す。
     }
@@ -890,6 +908,7 @@ function settleAround(
   subject: GeoMultiPolygon,
   clip: GeoMultiPolygon,
   origin: Cell,
+  { accepts, rejoin }: Rebuild,
 ): BooleanOpResult {
   let violations: readonly InvariantViolation[] = [];
   let raw = runKernel(op, toCells(subject, origin), toCells(clip, origin));
@@ -900,9 +919,11 @@ function settleAround(
     const trimmed = dropCollinearRings(dropSubGridFoldBacks(op, rounded));
     for (const result of [trimmed, rounded]) {
       violations = checkMultiPolygonInvariants(result);
-      if (violations.length === 0) return { status: BOOLEAN_OP_STATUS.Ok, result };
+      if (violations.length === 0 && accepts(result)) return { status: BOOLEAN_OP_STATUS.Ok, result };
     }
-    raw = normalizeUnion(bendThroughNearVertices(toCells(rounded, origin)));
+    // 組み直しの元になる形状が検査を通っても退けられたなら、組み直しても土地は戻らない。
+    if (violations.length === 0) break;
+    raw = normalizeUnion(rejoin(toCells(rounded, origin)));
     if (op === BOOLEAN_OP.Intersection && i >= SETTLE_LIMIT / 2) raw = dropThinPieces(raw);
     if (op === BOOLEAN_OP.Intersection && i >= (SETTLE_LIMIT * 3) / 4) raw = dropSmallestPiece(raw);
   }

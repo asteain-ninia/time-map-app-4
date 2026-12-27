@@ -68,13 +68,6 @@ function twoAnchors(): DomainProject {
   ] };
 }
 
-/** b は 1080 年で一度終わり、1100 年に再び現れて 1200 年にも歴史の錨を持つ。 */
-const gapped = (): DomainProject => ({ ...buildEmptyProject(), histories: [history('b', [
-  { year: 1000, end: 1080, features: [withName(B.feature, 'ビー')], vertices: B.vertices },
-  { year: 1100, features: [withName(B.feature, 'ビー改')], vertices: B.vertices },
-  { year: 1200, features: [withName(B.feature, 'ビー新')], vertices: B.vertices },
-])] });
-
 /** b の上位領域ピーは 1200 年で終わり、b は 1300 年まで残る。b の終わりを外す前に、上位領域が居ないことを確認される。 */
 function parentAbsent(): DomainProject {
   const b = leafTile('b', 10, 0, 10, 10, 'p');
@@ -100,7 +93,7 @@ function diverging(): DomainProject {
 }
 
 async function mount(project: DomainProject, year = 1150): Promise<AppBench> {
-  const app = await mountApp(() => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project);
+  const app = await mountApp(() => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project, undefined, { waitForCommit: false });
   if (app.has('repair-dialog')) await app.click('repair-apply');
   await app.moveTo(year);
   await app.click('mode-view');
@@ -173,16 +166,6 @@ const COMMITS: readonly (readonly [string, Case])[] = [
     input: async () => { typeName(); },
     run: async (app) => {
       await app.click('end-here');
-      await app.click('draft-discard-confirm-confirm');
-    },
-  }],
-  // 1050 年を見たまま 1200 年で終わらせるので、右サイドバーの編集対象も確定済みの内容も変わらない。
-  ['「この年で終了する」: 時間軸の別の年で、入力を捨てると答えた後', {
-    world: gapped,
-    year: 1050,
-    input: async () => { typeName(); },
-    run: async (app) => {
-      await railItem(app, 2, 'endAtAnchor');
       await app.click('draft-discard-confirm-confirm');
     },
   }],

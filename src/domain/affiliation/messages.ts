@@ -77,6 +77,10 @@ export const MSG_AFFILIATION_DIRECT_DOMAIN =
 export const MSG_AFFILIATION_HIERARCHY =
   '上位領域と下位領域の関係に矛盾が生じるため、所属変更を確定できません。';
 
+/** 上位領域の形（下位領域の和）の集合演算が断られた。 */
+export const MSG_AFFILIATION_UNION_REJECTED =
+  '形状の統合に失敗したため、所属変更を確定できません（不正な形状）。';
+
 /**
  * 上位領域の分け残しを、保存できる形に作れなかった（B105）。1 辺で経度 180 度以上の形は保存して
  * 読み直すと別の形になる（技術方針 §6.8）。点を打ち直しても長い辺が残ったときだけ出る。
