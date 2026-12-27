@@ -45,6 +45,7 @@ import { applyAddProposal } from '../domain/editing/apply-add-proposal';
 import { alignPoleCorners } from '../domain/editing/align-pole-corners';
 import { applyAnchorEdit, type AnchorEditSnapshot } from '../domain/editing/apply-anchor-edit';
 import { citedAnywhere, followHoldersByYear, newlyCited, shareResolvedCorners, vertexIdsAtSpots } from '../domain/editing/connect-new-borders';
+import { followRenumbered } from '../domain/editing/follow-renumbered';
 import { joinPlacedCorners } from '../domain/editing/join-placed-corners';
 import { existsDuring, newlyPlacedVertices, shareOnBorders } from '../domain/editing/share-on-borders';
 import { applyDrillProposal, applySplitProposal } from '../domain/editing/apply-carve-proposal';
@@ -349,9 +350,11 @@ function connectAfterResolution(before: DomainRoot, trial: DomainRoot, after: Do
     after.histories, newlyCited(trial.histories, after.histories), at, calendar, () => asVertexId(mint('v')), exists,
   );
   const tried = new Map(trial.histories.map((h) => [h.featureId, h] as const));
+  const shared = histories;
   for (const { featureId } of after.histories.filter((h) => tried.get(h.featureId) !== h)) {
     histories = followHoldersByYear(before.histories, histories, featureId, at, calendar, exists);
   }
+  histories = followRenumbered(before.histories, histories, new Set(newlyCited(shared, histories).keys()), at, calendar, exists);
   return histories === after.histories ? after : { ...after, histories };
 }
 
@@ -367,7 +370,10 @@ function connectDrawnFace(before: DomainRoot, after: DomainRoot, { featureId, an
   const known = citedAnywhere(before.histories);
   const borrowed = new Set(shared.histories.filter((h) => h.featureId === featureId)
     .flatMap((h) => [...citedAnywhere([h])].filter((id) => known.has(id) && !drawn.has(id))));
-  const histories = followHoldersByYear(before.histories, shared.histories, featureId, anchorTime, calendar, existsDuring(after.histories, calendar), borrowed);
+  const exists = existsDuring(after.histories, calendar);
+  const followed = followHoldersByYear(before.histories, shared.histories, featureId, anchorTime, calendar, exists, borrowed);
+  const entered = new Set([...drawn, ...borrowed, ...newlyCited(shared.histories, followed).keys()]);
+  const histories = followRenumbered(before.histories, followed, entered, anchorTime, calendar, exists);
   return histories === shared.histories ? shared : { ...shared, histories };
 }
 
@@ -820,17 +826,22 @@ const placedVertexIdsOf = ({ vertices, movedVertexRenames, reusedVertices, share
  * 置いた頂点を引く面の新しい境には、隣が前から持つ頂点を、隣が持つ年だけ入れる（B973）。
  */
 function connectMovedFaces(before: DomainRoot, after: DomainRoot, { anchorTime, snapshot }: EditProposal<FeatureSnapshot>): DomainRoot {
-  const candidates = placedVertexIdsOf(snapshot);
-  const placed = new Set(newlyPlacedVertices(before.histories, after.histories, new Set(candidates), anchorTime, calendar));
+  // 隣の角とちょうど同じ位置に置いた頂点は、隣の頂点に替わっている（`joinPlacedCorners`）ので、位置でも探す。
+  const was = new Map(before.histories.map((h) => [h.featureId, h] as const));
+  const changed = after.histories.filter((h) => was.get(h.featureId) !== h);
+  const spots = [...snapshot.vertices, ...(snapshot.reusedVertices ?? [])];
+  const candidates = new Set([...placedVertexIdsOf(snapshot), ...changed.flatMap((h) => [...vertexIdsAtSpots([h], h.featureId, spots)])]);
+  const placed = new Set(newlyPlacedVertices(before.histories, after.histories, candidates, anchorTime, calendar));
   if (placed.size === 0) return after;
   const shared = shareVerticesOnBorders(before, after, candidates, anchorTime);
   const exists = existsDuring(after.histories, calendar);
-  const was = new Map(before.histories.map((h) => [h.featureId, h] as const));
   let histories = shared.histories;
   for (const h of shared.histories) {
     if (was.get(h.featureId) === h || ![...citedAnywhere([h])].some((id) => placed.has(id))) continue;
     histories = followHoldersByYear(before.histories, histories, h.featureId, anchorTime, calendar, exists);
   }
+  const entered = new Set([...placed, ...newlyCited(shared.histories, histories).keys()]);
+  histories = followRenumbered(before.histories, histories, entered, anchorTime, calendar, exists);
   return histories === shared.histories ? shared : { ...shared, histories };
 }
 

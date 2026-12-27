@@ -321,5 +321,15 @@ function insertEverywhere(
     }
     adding = next;
   }
+  // より新しい年にだけ入った履歴は、`at` で分けない。
+  histories.forEach((original, h) => {
+    if (split[h] === original) return;
+    const e = split[h]!.series.entries.findIndex((x) => compare(x.start, at, calendar) === 0);
+    const added = e >= 0 && split[h]!.series.entries.length > original.series.entries.length;
+    if (!added || shared[h]!.series.entries[e] !== split[h]!.series.entries[e]) return;
+    const entries = original.series.entries.map((x, k) => (k < e ? x : shared[h]!.series.entries[k + 1]!));
+    split[h] = original;
+    shared[h] = { featureId: original.featureId, series: { entries } };
+  });
   return { split, shared };
 }
