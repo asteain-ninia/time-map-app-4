@@ -22,7 +22,7 @@
 
 /// <reference types="@testing-library/jest-dom" />
 
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi, type Mock } from 'vitest';
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
@@ -39,7 +39,7 @@ import { SPLIT_REJECT_TEXT } from '../../domain/knife/messages';
 import type { GeoMultiPolygon } from '../../domain/geometry/types';
 import type { Command } from '../../domain/command/command';
 import { EMPTY_COMMAND_RESULT } from '../../domain/command/result';
-import { createLeafFeature, type Feature } from '../../domain/feature';
+import { createLeafFeature, type Feature, type LeafFeature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import {
   createHoleRing,
@@ -1955,14 +1955,13 @@ describe('掴んでいた面が消えたとき（B112。「構えている」の
 });
 
 describe('増分 8B の手直し — 延ばした先でも切れたら、保存の前に言う（B69 の残り）', () => {
-  it('飛び地の東を延長が割ると、継承先の板と、名前を入れる段の次の一手の両方で言う', () => {
-    const fixture = exclaveLeaf();
+  it('穴の中で終わる線の延長が向こう岸まで割ると、継承先の板と、名前を入れる段の次の一手の両方で言う', () => {
+    const fixture = holedLeaf();
     const h = mountKnife(committed, fixture, undefined, {
       resolveLeafShape: () => fixture.shape,
     });
     activateKnife(h.store);
     clickInput(1, 1);
-    // 西だけを横切り、谷 (5,5) で止まる線。延長は東の飛び地を割る。
     clickInput(-1, 5);
     clickInput(5, 5);
     fireEvent.click(screen.getByTestId('knife-confirm-cut'));
@@ -2247,6 +2246,67 @@ describe('B904: 引き継ぎ先を選ぶ画面の Escape は、画面だけを�
     fireEvent.click(screen.getByTestId('knife-confirm-cut'));
     fireEvent.click(screen.getByTestId('knife-confirm-inheritor'));
     expect(screen.getByTestId('add-name')).toHaveValue('北アルラーク');
+    h.unmount();
+  });
+});
+
+describe('飛び地の行き先（B69）', () => {
+  /** 本土 [0,10]² と、線の先にある島 [20,24]×[3,7]、線から離れた島 [30,32]×[20,22]。 */
+  const withIslands = (): { feature: Feature; store: VertexStore } => {
+    const boxes = [[0, 0, 10], [20, 3, 4], [30, 20, 2]] as const;
+    const corners = boxes.map(([w, s, size]) => [[w, s], [w + size, s], [w + size, s + size], [w, s + size]] as const);
+    const id = (i: number, j: number) => asVertexId(`iv-${String(i)}-${String(j)}`);
+    return {
+      feature: createLeafFeature(TARGET_ID, ATTRS, COLOR, createShape(corners.map((ring, i) =>
+        createTerritoryRing(asRingId(`ir-${String(i)}`), ring.map((_, j) => id(i, j)))))),
+      store: createVertexStore(corners.flatMap((ring, i) => ring.map(([x, y], j) => createVertex(id(i, j), createCoordinate(x, y))))),
+    };
+  };
+  const toModal = (h: Harness): void => {
+    activateKnife(h.store);
+    clickInput(5, 5);
+    clickInput(-5, 6);
+    clickInput(15, 6);
+    fireEvent.click(screen.getByTestId('knife-confirm-cut'));
+  };
+  const labelOf = (i: number): string => screen.getByTestId(`knife-choose-${String(i)}`).textContent!;
+
+  it('線の先の島は割れず、大きい順に並び、新しい地物へ移すと片の面積と保存する形が変わる', () => {
+    const h = mountKnife(committed, withIslands());
+    toModal(h);
+    const rows = within(screen.getByTestId('knife-islands')).getAllByRole('group').map((r) => r.getAttribute('aria-label'));
+    expect(rows).toEqual([expect.stringMatching(/^飛び地 1（.+・.+km²）$/), expect.stringMatching(/^飛び地 2（北東・.+km²）$/)]);
+    expect(screen.queryByTestId('knife-island-0-cut')).toBeNull();
+    const before = [labelOf(0), labelOf(1)];
+    fireEvent.click(screen.getByTestId('knife-island-0-new'));
+    expect(screen.getByTestId('knife-island-0-new')).toHaveAttribute('aria-pressed', 'true');
+    expect(labelOf(0)).not.toBe(before[0]);
+    expect(labelOf(1)).not.toBe(before[1]);
+    fireEvent.click(screen.getByTestId('knife-confirm-inheritor'));
+    fireEvent.submit(screen.getByTestId('add-property-form'));
+    const { snapshot } = h.startProcess.mock.calls[0]![0] as EditProposal<SplitEditProposal>;
+    const created = snapshot.newFeature as LeafFeature;
+    expect(created.shape.rings).toHaveLength(2);
+    h.unmount();
+  });
+
+  it('行き先を変えた後の Escape は、名前を入れる段で捨てる前に確認する', () => {
+    const h = mountKnife(committed, withIslands());
+    toModal(h);
+    fireEvent.click(screen.getByTestId('knife-island-1-new'));
+    fireEvent.click(screen.getByTestId('knife-confirm-inheritor'));
+    act(() => {
+      fireEvent.keyDown(window, { key: 'Escape' });
+    });
+    expect(screen.getByTestId('knife-props')).toBeInTheDocument();
+    expect(screen.getByTestId('knife-draft-discard-confirm')).toBeInTheDocument();
+    h.unmount();
+  });
+
+  it('飛び地の無い面では、一覧を出さない', () => {
+    const h = mountKnife();
+    toModal(h);
+    expect(screen.queryByTestId('knife-islands')).toBeNull();
     h.unmount();
   });
 });

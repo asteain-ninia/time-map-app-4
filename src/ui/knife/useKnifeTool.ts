@@ -49,7 +49,10 @@ import {
   knifeGuideText,
   placeCutPoint,
   circleCutLine,
+  placeIsland as placeIslandTx,
   selectInheritor as selectInheritorTx,
+  showIsland as showIslandTx,
+  type IslandPlace,
   selectTarget as selectTargetTx,
   largestPieceIndex,
   startKnife,
@@ -151,7 +154,7 @@ export interface UseKnifeToolState {
   /** The Japanese rejection message (分割可能検証失敗 / U13 reject), else null. */
   readonly message: string | null;
   /**
-   * 継承先を既定（いちばん大きい片）から選び直したか。選び直した継承先は、板を開いたまま
+   * 継承先を既定（いちばん大きい片）から選び直したか、飛び地の行き先を変えたか。選び直した継承先は、板を開いたまま
    * 扁平率が変わって片の大小が入れ替わっても動かさない（B330）。既定のままなら追随する。
    * 素性入力の局面で Escape が聞くかどうかの判定もこれを見る（今の設定の大小と比べ直すと、
    * 扁平率を変えただけで「選び直した」ことにも、選び直したことが消えることにもなる）。
@@ -181,6 +184,10 @@ export interface UseKnifeToolActions {
   confirmCut(): void;
   /** Highlight a継承先 piece by INDEX (FR-93 / HB3-5/19 n-way). */
   selectInheritor(index: number): void;
+  /** 飛び地の行き先を変える（B69）。 */
+  placeIsland(island: number, place: IslandPlace): void;
+  /** 図と地図で示す飛び地を選ぶ。null なら示さない。 */
+  showIsland(island: number | null): void;
   /**
    * 測地の設定（赤道長・扁平率）が変わったら呼ぶ。継承先を選び直していない間は、既定の
    * 継承先を新しい設定のいちばん大きい片へ追随させる（B330。板の面積は描くたびに今の
@@ -423,18 +430,23 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
     setMessage(KNIFE_TOOL_TEXT.targetShapeChanged);
   }, [state, resolveFeature, resolveStore]);
 
-  const selectInheritor = useCallback(
-    (index: number) => {
-      // 既定の片を押し直したら「選び直していない」に戻る（その後の扁平率の変更に追随する）。
-      if (state.phase === KNIFE_PHASE.ChoosingInheritor) {
-        setInheritChosenByUser(
-          index !== largestPieceIndex(state.result, resolveGeoParams()),
-        );
-      }
-      setState((s) => selectInheritorTx(s, index));
+  // 既定の片と行き先を選び直したら「選び直していない」に戻る（その後の扁平率の変更に追随する）。
+  const choose = useCallback(
+    (next: KnifeState) => {
+      if (next.phase !== KNIFE_PHASE.ChoosingInheritor) return;
+      setInheritChosenByUser(
+        next.islandPlaces.size > 0 || next.selectedIndex !== largestPieceIndex(next.result, resolveGeoParams()),
+      );
+      setState(next);
     },
-    [state, resolveGeoParams],
+    [resolveGeoParams],
   );
+  const selectInheritor = useCallback((index: number) => choose(selectInheritorTx(state, index)), [state, choose]);
+  const placeIsland = useCallback(
+    (island: number, place: IslandPlace) => choose(placeIslandTx(state, island, place)),
+    [state, choose],
+  );
+  const showIsland = useCallback((island: number | null) => setState((s) => showIslandTx(s, island)), []);
 
   const followGeoParams = useCallback(
     (geoParams: GeoParams) => {
@@ -669,6 +681,8 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
     undoCutPoint,
     confirmCut: confirmCutAction,
     selectInheritor,
+    placeIsland,
+    showIsland,
     followGeoParams,
     confirmInheritor,
     save,

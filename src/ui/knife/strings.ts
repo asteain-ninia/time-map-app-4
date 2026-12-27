@@ -5,7 +5,7 @@
 // で共有). The per-phase ガイド文 itself comes from the domain (`knifeGuideText`);
 // these are the BUTTON labels / titles / status text the React chrome shows.
 
-import { PIECE_DIRECTION, type PieceDirection } from '../../domain/knife/index';
+import { ISLAND_PLACE, PIECE_DIRECTION, type IslandPlace, type PieceDirection } from '../../domain/knife/index';
 
 export const KNIFE_STRINGS = {
   /** 継承先選択モーダル title (FR-93). */
@@ -72,6 +72,13 @@ export const KNIFE_STRINGS = {
   /** 板の見出しの下に置く、選び方の案内（旧「小さい方を囲って表示しています。」の後継）。 */
   chooseHint:
     '元の地物として残す片を選択してください。小さい方を赤い枠で囲んでいます。',
+  /** 飛び地ごとの行き先の一覧（B69）。 */
+  islandsTitle: '飛び地の行き先',
+  islandsHint:
+    '分断線が通らない飛び地は分割されず、元の地物に残ります。飛び地ごとに、どちらの地物に入れるかを変更できます。選択中の飛び地は、図と地図に赤い太線で表示されます。',
+  /** 飛び地の呼び名。番号は一覧の並び（大きい順）で、方角と面積は片の呼び名と同じ決まり。 */
+  islandLabel: (number: number, direction: string, area: string): string =>
+    `飛び地 ${String(number)}（${direction}・${area}）`,
   /**
    * 穴・飛び地のある面は n 分割にならず 2 つにまとまる（現状分析 §11-14 / V10 ③④）。
    * **確定の前に**言う ―― 分断線を引いている間の「次の一手」と、継承先の板の両方に出す。
@@ -92,8 +99,8 @@ export const KNIFE_STRINGS = {
   twoPiecesReasonHole: '穴',
   twoPiecesReasonExclave: '飛び地',
   /**
-   * 分断線を **延ばした先** でも面が切れたとき（増分 8B の手直し / B69 の残り）。飛び地の
-   * ある面などは遠い枠までの延長で切るので、引いていない所の持ち主も変わる。黙って変えない
+   * 分断線を **延ばした先** でも面が切れたとき（増分 8B の手直し / B69 の残り）。線の端が穴の中に
+   * ある土地と、外周が自分に接する土地は延長で切るので、引いていない所の持ち主も変わる。黙って変えない
    * ために、継承先の板と素性欄の両方で **保存の前に** 言う。
    */
   beyondLineNote:
@@ -133,6 +140,13 @@ export const KNIFE_STRINGS = {
   mapLockedWhileNaming:
     '分割を確定するまで地図の地物は操作できません。右サイドバーで名前を入力し、［保存］を押してください。',
 } as const;
+
+/** 飛び地の行き先の語。 */
+export const ISLAND_PLACE_LABEL: Readonly<Record<IslandPlace, string>> = {
+  [ISLAND_PLACE.Cut]: '分断線で分割する',
+  [ISLAND_PLACE.Keep]: '元の地物に残す',
+  [ISLAND_PLACE.New]: '新しい地物に入れる',
+};
 
 /** 方角の語（`PIECE_DIRECTION` の値 → 画面の語）。 */
 export const KNIFE_DIRECTION_LABEL: Readonly<Record<PieceDirection, string>> = {

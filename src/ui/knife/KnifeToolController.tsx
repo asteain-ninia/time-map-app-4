@@ -62,6 +62,9 @@ import {
   MIN_POINTS_TO_CUT,
   confirmedArea,
   pieceAreasKm2,
+  placeOf,
+  placesFor,
+  sideAreaKm2,
   smallestPieceIndex,
   shouldCloseOnCircleClick,
   splitsIntoManyPieces,
@@ -103,6 +106,7 @@ import { ADD_STRINGS } from '../add/strings';
 import { ADD_TOOL_KIND, type ParentCandidate } from '../../domain/add/index';
 
 import { InheritorModal } from './InheritorModal';
+import type { IslandChoicesProps } from './IslandChoices';
 import { KNIFE_DIRECTION_LABEL, KNIFE_STRINGS } from './strings';
 import {
   KNIFE_FLOW,
@@ -412,6 +416,35 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     if (knifeState.phase !== KNIFE_PHASE.ChoosingInheritor) return undefined;
     return smallestPieceIndex(knifeState.result, geoParams);
   }, [knifeState, geoParams]);
+  // 飛び地の形・呼び名は行き先を変えても同じなので、切ったときの外周ごとの土地から 1 度だけ作る。
+  const outlines =
+    knifeState.phase === KNIFE_PHASE.ChoosingInheritor ? knifeState.result.outlines : undefined;
+  const islandRows = useMemo(() => {
+    if (outlines === undefined || outlines.islands.length === 0) return undefined;
+    const areas = outlines.islands.map(({ whole }) => confirmedArea(whole));
+    const all = [...areas, ...outlines.fixed.map(({ whole }) => confirmedArea(whole))].flat();
+    return summarizePieces(areas, all).map(({ number, direction }, i) => ({
+      area: areas[i]!,
+      label: KNIFE_STRINGS.islandLabel(
+        number,
+        KNIFE_DIRECTION_LABEL[direction],
+        formatAreaKm2(sideAreaKm2(outlines.islands[i]!.whole, geoParams)),
+      ),
+      options: placesFor(outlines.islands[i]!),
+    }));
+  }, [outlines, geoParams]);
+  const { placeIsland, showIsland } = knife;
+  const islands = useMemo((): IslandChoicesProps | undefined => {
+    if (islandRows === undefined || outlines === undefined || knifeState.phase !== KNIFE_PHASE.ChoosingInheritor) {
+      return undefined;
+    }
+    return {
+      islands: islandRows.map((row, i) => ({ ...row, place: placeOf(outlines.islands[i]!, i, knifeState.islandPlaces) })),
+      shownIsland: knifeState.shownIsland,
+      onPlace: placeIsland,
+      onShow: showIsland,
+    };
+  }, [islandRows, outlines, knifeState, placeIsland, showIsland]);
   // 板を開いたまま扁平率を変えたら、選び直していない既定の継承先を新しい大小へ追随させる
   // （B330）。面積と小さい方の枠は上の memo が今の設定で測り直すので、既定だけ古い大小の
   // ままだと、板の面積でいちばん大きい片と既定の継承先が食い違う。
@@ -622,7 +655,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       // `pristine` だけを見ていたので、名前を打ってから地図（幕）を押して焦点が欄から外れると、
       // 次の Escape で **打ちかけの名前・引いた分断線・選んだ継承先が確認なしに** まとめて
       // 消えた。幕は「右のパネルで…」と案内する作りなので、案内を消すつもりで Escape を押す
-      // のは自然である。いまは「名前か種別に何か打った」「継承先を既定から選び直した」の
+      // のは自然である。いまは「名前か種別に何か打った」「継承先か飛び地の行き先を既定から変えた」の
       // どちらかがあれば、焦点がどこにあっても 1 度聞く。
       if (knife.flow === KNIFE_FLOW.EnteringProperties) {
         e.preventDefault();
@@ -1186,6 +1219,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       held={held}
       pieceAreas={pieceAreas}
       smallestIndex={smallestIndex}
+      islands={islands}
       targetName={knifeTargetDisplayName}
       twoPiecesNote={twoPiecesNote}
       onMapPointerDown={onMapPointerDown}
@@ -1210,6 +1244,8 @@ interface KnifeToolChromeProps<S> {
   readonly pieceAreas: readonly string[] | undefined;
   /** 小さい方の枠を付ける片（FR-93）。板の面積と同じ数で決める。 */
   readonly smallestIndex: number | undefined;
+  /** 行き先を変えられる飛び地の一覧（B69）。 */
+  readonly islands: IslandChoicesProps | undefined;
   /** 切る前の地物の名前（「○○として残る」の 1 文）。 */
   readonly targetName: string | undefined;
   /** 穴・飛び地で 2 つにまとまる注記（V10 ③④）。 */
@@ -1302,6 +1338,7 @@ function KnifeToolChrome<S>(props: KnifeToolChromeProps<S>): JSX.Element | null 
           smallestIndex={props.smallestIndex ?? 0}
           selectedIndex={knife.state.selectedIndex}
           areas={props.pieceAreas}
+          islands={props.islands}
           targetName={props.targetName}
           // 「2 つにしか分かれません」は **開いた線のときだけ**（閉じた線はどの面でも囲みの
           // 内と外の 2 つなので的外れ。設計適合 1-1。次の一手の側と同じ条件）。

@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { createCoordinate } from '../coordinate';
+import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import type { GeoParams } from '../geo/geo-params';
 import { alignMultiPolygon } from '../geo/seam';
-import type { GeoMultiPolygon } from '../geometry';
-import { leaf, store, territory } from '../ring-edit/fixtures';
+import { pointInPolygon, POINT_LOCATION, type GeoMultiPolygon } from '../geometry';
+import { hole, leaf, store, territory } from '../ring-edit/fixtures';
 import { createClosedKnifeLine, createOpenKnifeLine } from './knife-line';
 import {
   alignFaceToDrawing,
@@ -355,22 +355,35 @@ describe('computeEdgeCuts — mutation gaps', () => {
 
 
 describe('far-frame continuation — mutation gaps', () => {
-  it('continues a vertical last segment straight north into the island', () => {
-    const face = leaf('F', [
-      territory('main', ['a', 'b', 'c', 'd']),
-      territory('island', ['e', 'f', 'g', 'h']),
-    ]);
+  /** 正方形 [-7,3]×[0,10] の穴 [-1,2]×[4,8.5] の中で終わる線で分けたときの、点を含む片の番号。 */
+  const splitIntoLake = (points: readonly WorldCoordinate[]) => {
+    const face = leaf('F', [territory('main', ['a', 'b', 'c', 'd']), hole('lake', ['e', 'f', 'g', 'h'], 'main')]);
     const vertices = store(
-      ['a', 0, 0], ['b', 10, 0], ['c', 10, 10], ['d', 0, 10],
-      ['e', 11, 15], ['f', 13, 15], ['g', 13, 17], ['h', 11, 17],
+      ['a', -7, 0], ['b', 3, 0], ['c', 3, 10], ['d', -7, 10],
+      ['e', -1, 4], ['f', 2, 4], ['g', 2, 8.5], ['h', -1, 8.5],
     );
-    const line = [c(-5, 5), c(12, 5), c(12, 12)];
+    const result = checkSplittable(face, vertices, createOpenKnifeLine(points));
+    if (result.status !== SPLIT_CHECK_STATUS.Splittable) throw new Error(result.reason);
+    expect(result.cutsBeyondLine).toBe(true);
+    return (lon: number, lat: number): number =>
+      result.pieces!.findIndex(({ area }) => area.some((poly) => pointInPolygon(c(lon, lat), poly) === POINT_LOCATION.Inside));
+  };
+
+  it('continues a vertical last segment straight north to the far shore', () => {
+    const line = [c(-12, 5), c(0, 5), c(0, 6)];
     for (const points of [line, [...line].reverse()]) {
-      const result = checkSplittable(face, vertices, createOpenKnifeLine(points));
-      expect(result.status).toBe(SPLIT_CHECK_STATUS.Splittable);
-      if (result.status !== SPLIT_CHECK_STATUS.Splittable) throw new Error(result.reason);
-      expect(result.cutsBeyondLine).toBe(true);
+      const at = splitIntoLake(points);
+      expect(at(-0.01, 9.9)).not.toBe(at(0.01, 9.9));
+      expect(at(0.01, 9.9)).toBe(at(2.5, 5));
     }
+  });
+
+  it('falls back to the whole-line direction when the last segment is one quantum', () => {
+    // The continuation follows the whole line (north-east) and leaves the east shore above
+    // the latitude of the line end.
+    const at = splitIntoLake([c(-12, 5), c(1, 7), c(0, 7), c(1e-7, 7)]);
+    expect(at(2.5, 7.2)).toBe(at(2.5, 6));
+    expect(at(2.5, 7.8)).not.toBe(at(2.5, 6));
   });
 });
 
@@ -382,23 +395,5 @@ describe('chord ends on vertices — mutation gaps', () => {
     const bent = collectOpenPieces([[c(0, 5), c(5, 5), c(10, 5)]], SQUARE);
     expect(bent.ok).toBe(true);
     if (bent.ok) expect(bent.pieces).toHaveLength(2);
-  });
-
-  it('falls back to the whole-line direction when the last segment is one quantum', () => {
-    const face = leaf('F', [
-      territory('main', ['a', 'b', 'c', 'd']),
-      territory('island', ['e', 'f', 'g', 'h']),
-    ]);
-    const vertices = store(
-      ['a', 0, 0], ['b', 10, 0], ['c', 10, 10], ['d', 0, 10],
-      ['e', 13, 11], ['f', 15, 11], ['g', 15, 13], ['h', 13, 13],
-    );
-    const line = [c(-5, 5), c(12, 12), c(0, 12), c(1e-7, 12)];
-    const result = checkSplittable(face, vertices, createOpenKnifeLine(line));
-    expect(result.status).toBe(SPLIT_CHECK_STATUS.Splittable);
-    if (result.status !== SPLIT_CHECK_STATUS.Splittable) throw new Error(result.reason);
-    // The continuation follows the whole line (north-east) and misses the
-    // island due east of the line end.
-    expect(result.cutsBeyondLine).toBeUndefined();
   });
 });

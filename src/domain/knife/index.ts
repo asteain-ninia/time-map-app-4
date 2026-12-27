@@ -36,7 +36,21 @@ export {
   smallestPieceIndex,
   pieceAreasKm2,
   splitsIntoManyPieces,
+  sideAreaKm2,
 } from './split-geometry';
+
+export {
+  INITIAL_PLACES,
+  ISLAND_PLACE,
+  type IslandPlace,
+  type IslandPlaces,
+  type SplitOutline,
+  type SplitOutlines,
+  arrangeIslands,
+  placeOf,
+  placesFor,
+  withIslandPlace,
+} from './islands';
 
 export { splitRefusalText } from './refusal-text';
 
@@ -79,6 +93,8 @@ export {
   clickInsideCircle,
   confirmCut,
   selectInheritor,
+  placeIsland,
+  showIsland,
   confirmInheritor,
   backToDrawing,
   isOverlayVisible,

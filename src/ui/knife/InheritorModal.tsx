@@ -27,6 +27,8 @@ import { useKeepFocusInModal, useModalKeydown } from '../a11y/index';
 import type { GeoMultiPolygon } from '../../domain/geometry/types';
 import { summarizePieces } from '../../domain/knife/index';
 
+import { ChoiceButton } from './ChoiceButton';
+import { IslandChoices, type IslandChoicesProps } from './IslandChoices';
 import { KNIFE_DIRECTION_LABEL, KNIFE_STRINGS } from './strings';
 
 export interface InheritorModalProps {
@@ -61,6 +63,8 @@ export interface InheritorModalProps {
    * `cutsBeyondLine`）。null なら出さない。
    */
   readonly beyondNote?: string | null | undefined;
+  /** 行き先を変えられる飛び地（B69）。無ければ一覧を出さない。 */
+  readonly islands?: IslandChoicesProps | undefined;
 }
 
 /** Bounding box across all pieces (for a shared preview viewBox). */
@@ -147,6 +151,7 @@ export function InheritorModal(props: InheritorModalProps): JSX.Element {
   // SVG y grows downward; negate lat so north is up in the preview. EVERY child
   // of the <svg> (paths + rect) must be emitted in this same -lat space (HB4-1).
   const viewBox = `${b.minX} ${-(b.minY + b.h)} ${b.w} ${b.h}`;
+  const shownIsland = props.islands?.islands[props.islands.shownIsland ?? -1];
   const smallerMp = pieces[smallestIndex] ?? pieces[0] ?? [];
   const sb = boundsOf(smallerMp);
   const strokeWidth = b.w / PREVIEW_PX;
@@ -246,22 +251,33 @@ export function InheritorModal(props: InheritorModalProps): JSX.Element {
             strokeWidth={strokeWidth * 2}
             strokeDasharray={`${b.w / 30} ${b.w / 60}`}
           />
+          {/* 選択中の飛び地。小さな飛び地も見えるよう、線の太さは図の幅で決める。 */}
+          {shownIsland !== undefined && (
+            <path
+              data-testid="knife-shown-island"
+              d={pathFor(shownIsland.area)}
+              fill="none"
+              stroke="#d50000"
+              strokeWidth={strokeWidth * 4}
+              strokeLinejoin="round"
+            />
+          )}
         </svg>
 
         <div className="knife-dialog__choices" role="group" aria-label={KNIFE_STRINGS.inheritorTitle}>
           {pieces.map((_, i) => (
-            <button
+            <ChoiceButton
               key={i}
-              type="button"
-              data-testid={`knife-choose-${i}`}
-              aria-pressed={selectedIndex === i}
-              className={'knife-choice' + (selectedIndex === i ? ' knife-choice--selected' : '')}
-              onClick={() => onSelect(i)}
+              testId={`knife-choose-${String(i)}`}
+              selected={selectedIndex === i}
+              onSelect={() => onSelect(i)}
             >
               {labels[i]}
-            </button>
+            </ChoiceButton>
           ))}
         </div>
+
+        {props.islands !== undefined && <IslandChoices {...props.islands} />}
 
         {props.targetName !== undefined && (
           <p

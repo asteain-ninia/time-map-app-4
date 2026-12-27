@@ -16,6 +16,7 @@ import { createLeafFeature, isDirectDomainLeaf, withAttributes, withLeafShape, t
 import { intersection, isMultiPolygonEmpty, isOk, type GeoMultiPolygon } from '../domain/geometry/index';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
+import { arrangeIslands, INITIAL_PLACES } from '../domain/knife/islands';
 import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from '../domain/knife/proposal';
 import { executeSplit } from '../domain/knife/split-geometry';
 import { createHoleRing, createShape, createTerritoryRing } from '../domain/ring';
@@ -138,10 +139,10 @@ class Session {
     const target = this.leafAt(year)!;
     const result = executeSplit(target, store, createOpenKnifeLine([{ lon, lat: -5 }, { lon, lat: 45 }]));
     if (result === undefined) throw new Error('分けられない線');
-    const inherit = (result.pieces ?? [result.sideA, result.sideB])
-      .findIndex(({ area }) => area.flat(2).some((c) => (keep === 'east' ? c.lon > lon : c.lon < lon)));
+    // 飛び地は続く側に付くので、本土（経度 40 まで）の片で選ぶ。
+    const inherit = result.pieces!.findIndex(({ area }) => area.flat(2).some((c) => (keep === 'east' ? c.lon > lon && c.lon <= 40 : c.lon < lon)));
     return this.commit(createLiveKnifeBinding(this.access), toEditProposal(assembleSplitProposal({
-      target, store: store.byId, result, choice: createInheritanceChoiceAt(inherit),
+      target, store: store.byId, result: arrangeIslands(result, inherit, INITIAL_PLACES), choice: createInheritanceChoiceAt(inherit),
       nonInherited: { attributes: ATTRIBUTES, color: COLOR }, ids: this.shapeIds(),
       reusable: createVertexReuseCheck(this.root.histories, Y(year), calendar),
     }), Y(year)));

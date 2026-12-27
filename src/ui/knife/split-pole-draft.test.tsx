@@ -18,7 +18,7 @@ import { POINT_LOCATION } from '../../domain/geometry/predicates';
 import { resolveLeafShape } from '../../domain/hierarchy/resolve-shape';
 import { shapeCirclesWorld } from '../../domain/ring';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
-import { KNIFE_PHASE, type KnifeState, assembleSplitProposal, checkSplittable, confirmedArea, createClosedKnifeLine, createInheritanceChoiceAt, createOpenKnifeLine, executeSplit, largestPieceIndex, pieceAreasKm2, smallestPieceIndex, SPLIT_CHECK_STATUS, SPLIT_REJECT, toEditProposal } from '../../domain/knife/index';
+import { INITIAL_PLACES, KNIFE_PHASE, type KnifeState, assembleSplitProposal, checkSplittable, confirmedArea, createClosedKnifeLine, createInheritanceChoiceAt, createOpenKnifeLine, executeSplit, largestPieceIndex, pieceAreasKm2, smallestPieceIndex, SPLIT_CHECK_STATUS, SPLIT_REJECT, toEditProposal } from '../../domain/knife/index';
 import { combineWorldAreas } from '../../domain/world-ring/world-area-ops';
 import { sameWorldLand, worldAreaOfPlanar, worldOverlapDeg2 } from '../../domain/world-ring/world-land';
 import { developedArea, locateInWorldArea, oneTurnRings, ordinaryRing, worldAreaDeg2, worldAreaKm2, type WorldArea } from '../../domain/world-ring/world-ring';
@@ -96,7 +96,7 @@ function choosing(root: DomainRoot, at: readonly LonLat[], closed: boolean) {
   const line = lineOf(at, closed);
   const result = executeSplit(featureByIdAt(root, Y(1000), F('A'))!, verticesAt(root, Y(1000)), line)!;
   const labels = buildKnifePrimitives({
-    state: { phase: KNIFE_PHASE.ChoosingInheritor, targetId: F('A'), line, result, selectedIndex: 0 }, targetShape: undefined, zoom: 1,
+    state: { phase: KNIFE_PHASE.ChoosingInheritor, targetId: F('A'), line, result, islandPlaces: INITIAL_PLACES, shownIsland: null, selectedIndex: 0 }, targetShape: undefined, zoom: 1,
   }).flatMap((p) => (p.kind === 'label' ? [createCoordinate(p.at.lon, p.at.lat)] : []));
   return { result, labels };
 }
@@ -250,7 +250,7 @@ describe('仮の線と片の下見', () => {
         const target = featureByIdAt(root, Y(1000), F('A')) as LeafFeature;
         const result = executeSplit(target, verticesAt(root, Y(1000)), lineOf(at, true))!;
         const shown = buildKnifePrimitives({
-          state: { phase: KNIFE_PHASE.ChoosingInheritor, targetId: F('A'), line: lineOf(at, true), result, selectedIndex: 0 },
+          state: { phase: KNIFE_PHASE.ChoosingInheritor, targetId: F('A'), line: lineOf(at, true), result, islandPlaces: INITIAL_PLACES, shownIsland: null, selectedIndex: 0 },
           targetShape: undefined, zoom: 1,
         }).flatMap((p) => (p.kind === 'shape' ? [p.pieces] : []));
         const after = split(root, at, true) as DomainRoot;
