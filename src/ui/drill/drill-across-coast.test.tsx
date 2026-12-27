@@ -163,6 +163,24 @@ describe('くり抜けない範囲は理由を言う', () => {
 });
 
 describe('隣の面と、ほかの年', () => {
+  it('緯線を一周する面で、湖の岸に沿って陸へ出る範囲をくり抜ける（B845）', () => {
+    const lake = box(20, 20, 40, 40);
+    const before = project([face('A', circle(0, N), [lake]), face('B', lake)].map(({ feature, vertices }) =>
+      hist(String(feature.id), [1000, 1500].map((year) => ({ year, features: [feature], vertices })))));
+    const { state } = drilled(before, box(30, 20, 50, 30).at);
+    expectSound(state, before, 'A');
+    const again = reopen(state);
+    expect(sameWorldLand(landAt(again, 'NEW1')!, drawn(box(40, 20, 50, 30).at))).toBe(true);
+    for (const at of [[30, 20], [40, 30]] as const) {
+      const shared = idAt(again, 'B', at);
+      expect(shared).toBeDefined();
+      expect(idAt(again, 'A', at)).toBe(shared);
+    }
+    expect(idAt(again, 'NEW1', [40, 30])).toBe(idAt(again, 'B', [40, 30]));
+    expect(piecesAt(again, 'A', 1500)).toEqual(['A']);
+    for (const id of ['A', 'B']) expect(sameWorldLand(landAt(again, id, 1500)!, landAt(before, id)!)).toBe(true);
+  });
+
   const REGION: readonly LonLat[] = [[15, 5], [30, 2], [30, 18], [15, 15]];
   /** 海岸線の上にできる 2 つの交点。 */
   const CUTS = [[20, 4], [20, 16]] as const;

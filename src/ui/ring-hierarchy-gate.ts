@@ -521,17 +521,20 @@ export function editedShapeViolationsIntroduced(
  * 違うことを断るので、地図と同じ座標になる）。年ごとに全部の頂点を集め直すと、後の年へ引き継いだ大きな
  * 編集で確定が重くなる。
  * `intervalTrial` は存続期間の競合を解消する直前の根。元の記録からそのまま移した形だけはそちらと比べる。
+ * `splitPieces` は分割・穴あけ・結合でできた片。隣の面では、同じ辺の細分による交差の数え直しを除く。
  */
 export function ringShapeViolationsIntroduced(
   before: DomainProject,
   after: DomainProject,
   intervalTrial?: DomainProject,
+  splitPieces?: ReadonlySet<FeatureId>,
 ): RingHierarchyGateViolation[] {
-  return shapeViolationsIntroduced(before, after, intervalTrial, false);
+  return shapeViolationsIntroduced(before, after, intervalTrial, false, splitPieces);
 }
 
 function shapeViolationsIntroduced(
   before: DomainProject, after: DomainProject, intervalTrial: DomainProject | undefined, includeLines: boolean,
+  splitPieces?: ReadonlySet<FeatureId>,
 ): RingHierarchyGateViolation[] {
   if (before === after) return [];
   const calendar = getCalendar(after.settings.calendarId);
@@ -555,6 +558,12 @@ function shapeViolationsIntroduced(
       }
       const prior = priorLeafAt(priorHistory, feature.id, at, calendar);
       let breaks = introducedRingFlaw(feature, vertices, prior);
+      // もとから自分に触れていた辺は、接点で二分するだけでも触れる辺の組が増える。
+      // 丸めで折れ曲がる場合や、端まで戻る場合は細分に当たらない。
+      if (breaks === RING_BREAK.SelfCross && splitPieces !== undefined && !splitPieces.has(feature.id) &&
+          prior !== undefined && sameOutline(prior.leaf, prior.store, feature, vertices, 'strictAddition')) {
+        breaks = undefined;
+      }
       if (breaks !== undefined && trialById !== undefined) {
         const trial = priorLeafAt(trialById.get(history.featureId), feature.id, at, calendar);
         if (trial !== undefined && isCarriedShape(priorHistory, trial) &&

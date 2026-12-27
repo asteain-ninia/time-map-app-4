@@ -23,7 +23,7 @@ import { createVertexReuseCheck } from '../../domain/vertex-reuse';
 import { createLiveKnifeBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
 import { featuresAt, verticesAt } from '../live-lookup';
-import { ringHierarchyViolationsIntroduced } from '../ring-hierarchy-gate';
+import { RING_BREAK, ringHierarchyViolationsIntroduced } from '../ring-hierarchy-gate';
 
 const BEGIN = timePointYear(0);
 const SPLIT = timePointYear(5);
@@ -100,6 +100,25 @@ function splitAlong(history: History<DomainRoot>, line: readonly WorldCoordinate
 }
 
 const crossing = { kind: RING_VIOLATION.HoleCrossesParent, ringId: WEST_HOLE, relatedRingId: WEST_OUTER };
+
+it('切り口の丸めで隣の面の辺が折り返す分割は確定しない', () => {
+  const east = squareLeaf(EAST, [c(10, 0), c(20, 0), c(20, 10), c(15, 10)]);
+  // 西の面は南端に向かって細くなる。丸めた切り口 (12.0000001, 4.0000003) は
+  // 南端 (10, 0) と西のくぼみを結ぶ辺のちょうど中点に乗る。
+  const west = squareLeaf(WEST, [c(14.0000002, 8.0000006), c(10, 0), c(15, 10), c(0, 10)]);
+  const hole = squareLeaf('hole', [c(10, 9), c(11, 9), c(10, 9.5)]);
+  const root = seedNeighbor(east, west, hole, [0, 3], [0, 3]);
+  expect(checkConsistency(root, CAL).inconsistencies).toEqual([]);
+  const before = createHistory(root);
+  expect(split(before, 4).outcome.status).toBe(PROCESS_STATUS.Committed);
+  const { outcome, history } = split(before, 4.0000003);
+  expect(outcome).toMatchObject({
+    status: PROCESS_STATUS.Rejected,
+    kind: REJECTION_KIND.ConstraintViolation,
+    detail: [{ featureId: WEST, at: BEGIN, breaks: RING_BREAK.SelfCross }],
+  });
+  expect(history).toBe(before);
+});
 
 it('東の分割で西の古い錨の穴がはみ出すなら、確定せず記録も取り消し履歴も変えない（B85）', () => {
   const root = seed();

@@ -67,6 +67,27 @@ async function rename(app: AppBench, id: string, name: string): Promise<void> {
   await app.flush();
 }
 
+it('B864: 済の地物の削除をやり直しても、削除した地物を選び直さない', async () => {
+  const a = leafTile('a', 0, 0, 10, 10);
+  const app = await mount([
+    history('a', [{ year: 1000, features: [withName(a.feature, '仮名')], vertices: a.vertices }]),
+  ], 1200);
+  await makeBundle(app, '^仮名$');
+  await rename(app, 'a', '島');
+  expect(app.has('ledger-done-a')).toBe(true);
+  act(() => app.store.getState().setActiveFeature(a.feature.id));
+  await app.flush();
+  await app.key('Delete', { code: 'Delete' });
+  await app.click('delete-impact-confirm');
+  expect(app.store.getState().activeFeature).toBeNull();
+  await app.key('z', { ctrlKey: true, code: 'KeyZ' });
+  expect(app.has('ledger-done-a')).toBe(true);
+  await app.key('y', { ctrlKey: true, code: 'KeyY' });
+  expect(app.store.getState().domain.histories).toHaveLength(0);
+  expect(app.has('ledger-done-a')).toBe(false);
+  expect(app.store.getState().activeFeature).toBeNull();
+});
+
 describe('B627: 作業リストを作った直後の「済」', () => {
   it('種別が後の歴史の錨で付いた地物も、編集するまで済にならない', async () => {
     const a = leafTile('a', 0, 0, 10, 10);
