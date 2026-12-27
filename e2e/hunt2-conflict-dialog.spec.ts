@@ -35,6 +35,7 @@ async function openConflict(page: Page): Promise<void> {
   await expect(page.getByTestId('conflict-dialog')).toBeVisible();
 }
 
+/** フォーカスは、押したボタンが消えた後に一拍置いて戻る（`useKeepFocusInModal`）。1 回だけ読まず、戻るのを待って確かめる。 */
 async function focusIsInDialog(page: Page): Promise<boolean> {
   return page.evaluate(() => {
     const dlg = document.querySelector('[data-testid="conflict-dialog"]');
@@ -50,7 +51,7 @@ test.describe('重なりの板（バグ狩り 2026-11-08 の 2 回目 1-2・1-3�
       await expect(page.getByTestId('conflict-guide')).toBeVisible();
       await page.getByTestId('conflict-guide-close').click();
       await expect(page.getByTestId('conflict-guide')).toHaveCount(0);
-      expect(await focusIsInDialog(page)).toBe(true);
+      await expect.poll(() => focusIsInDialog(page)).toBe(true);
       await page.keyboard.press('Escape');
       await expect(page.getByTestId('conflict-dialog')).toHaveCount(0);
     } finally {
@@ -65,7 +66,7 @@ test.describe('重なりの板（バグ狩り 2026-11-08 の 2 回目 1-2・1-3�
       await page.getByTestId('conflict-guide-close').click();
       await page.getByTestId('conflict-guide-reshow').click();
       await expect(page.getByTestId('conflict-guide')).toBeVisible();
-      expect(await focusIsInDialog(page)).toBe(true);
+      await expect.poll(() => focusIsInDialog(page)).toBe(true);
       await page.keyboard.press('Escape');
       await expect(page.getByTestId('conflict-dialog')).toHaveCount(0);
     } finally {
