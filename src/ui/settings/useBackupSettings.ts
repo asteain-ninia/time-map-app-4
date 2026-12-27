@@ -289,11 +289,12 @@ export function useBackupSettings(port: BackupSettingsPort | undefined): UseBack
       let written: AppPrefsWriteResult;
       try {
         written = await port.writeAppPrefs(result.value);
-      } catch (error) {
+      } catch {
+        // 例外の文は英語なので画面に出さない（B916）。
         written = {
           ok: false,
           prefs: saved,
-          message: BACKUP_SETTINGS_STRINGS.writeFailed(error instanceof Error ? error.message : ''),
+          message: BACKUP_SETTINGS_STRINGS.writeFailed,
         };
       } finally {
         writingRef.current = false;

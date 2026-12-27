@@ -31,7 +31,15 @@ export interface LostDirectDomainInputs {
   readonly ownerId: FeatureId;
   /** 上位領域が 1 枚の面に戻って無くなる区間（古い順）。直轄領が系列ごと無くなるのが、それだけでないときは `null`。 */
   readonly intervals: readonly TimeInterval[] | null;
+  /** 系列ごと無くなるとき（`intervals` が `null`）の、名前ごとの姿と直轄領だった区間（名前の古い順。B912）。 */
+  readonly names?: readonly DirectDomainName[];
   readonly inputs: readonly DirectDomainInput[];
+}
+
+/** 直轄領の名前 1 つと、その名前だった区間（古い順）。 */
+export interface DirectDomainName {
+  readonly feature: Feature;
+  readonly intervals: readonly TimeInterval[];
 }
 
 /**
@@ -67,15 +75,26 @@ export function lostDirectDomainInputs(
     const found = new Map<string, LostDirectDomainInputs & { readonly intervals: readonly TimeInterval[] }>();
     /** 系列ごと無くなり、上位領域が 1 枚の面になるのでない年も失う直轄領。 */
     let whole: LostDirectDomainInputs | undefined;
+    const names = new Map<string, DirectDomainName>();
     series.entries.forEach((entry, i) => {
       const own = entry.anchor.snapshot.features.find((f) => f.id === id);
       if (own === undefined || !isDirectDomainLeaf(own) || own.parentId === undefined) return;
       const inputs = userInputsOf(own);
-      if (inputs.length === 0) return;
+      // 系列ごと無くなるときは、入力の無い記録の名前も言う。
+      if (inputs.length === 0 && remaining.has(id)) return;
       indexes ??= { was: existenceIndexOf(before, calendar), now: existenceIndexOf(after, calendar) };
       const { was, now } = indexes;
       const record: TimeInterval = { start: entry.start, end: effectiveEnd(series.entries, i, calendar) };
       const present = intersectIntervals([record], directDomainReading(was, id, own.parentId).attached, calendar);
+      if (!remaining.has(id) && present.length > 0) {
+        const { name } = own.attributes;
+        const same = names.get(name);
+        names.set(name, {
+          feature: same?.feature ?? own,
+          intervals: mergeIntervals([...(same?.intervals ?? []), ...present], calendar),
+        });
+      }
+      if (inputs.length === 0) return;
       const face = mergeIntervals(
         (now.spansOf.get(own.parentId) ?? []).flatMap((s) => (s.kind === FEATURE_KIND.Leaf ? [s.interval] : [])), calendar,
       );
@@ -96,6 +115,6 @@ export function lostDirectDomainInputs(
     if (whole === undefined) return [...found.values()];
     const all = new Set(series.entries.flatMap(({ anchor }) =>
       anchor.snapshot.features.flatMap((f) => (f.id === id && isDirectDomainLeaf(f) ? userInputsOf(f) : []))));
-    return [{ ...whole, inputs: Object.values(DIRECT_DOMAIN_INPUT).filter((input) => all.has(input)) }];
+    return [{ ...whole, names: [...names.values()], inputs: Object.values(DIRECT_DOMAIN_INPUT).filter((input) => all.has(input)) }];
   });
 }

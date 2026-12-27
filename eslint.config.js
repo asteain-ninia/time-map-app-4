@@ -25,6 +25,7 @@ import {
   rawTextReadRestrictedSyntax,
   ringNestingRestrictedSyntax,
   ringRelationRestrictedSyntax,
+  loadingStyleRestrictedSyntax,
   reactWheelRestrictedSyntax,
 } from './scripts/test-lesson-rules.mjs';
 
@@ -157,7 +158,7 @@ export default tseslint.config(
     files: ['src/**/*.{ts,tsx}'],
     ignores: [...UI_TEXT_TABLE_FILES, ...UI_TEXT_EXEMPT_FILES],
     rules: {
-      // 入れ子と測り方（惑星の上と地図の座標の上の面積）の写しの禁止（§5.44）と React の onWheel の禁止（§5.81）も同じ規則の条件に足す。
+      // 入れ子と測り方（惑星の上と地図の座標の上の面積）の写しの禁止（§5.44）と React の onWheel の禁止（§5.81）と画像を読み込める CSS の欄の禁止（§5.126）も同じ規則の条件に足す。
       // 規則は後の設定が丸ごと上書きする。
       'no-restricted-syntax': [
         'error',
@@ -168,6 +169,7 @@ export default tseslint.config(
         ...ringRelationRestrictedSyntax(),
         ...effectiveEndRestrictedSyntax(),
         ...reactWheelRestrictedSyntax(),
+        ...loadingStyleRestrictedSyntax(),
       ],
     },
   },

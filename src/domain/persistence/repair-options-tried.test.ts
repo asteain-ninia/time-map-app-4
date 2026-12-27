@@ -5,31 +5,13 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { anchorOf, fid, leafTile } from '../deletion/fixtures';
+import { fid } from '../deletion/fixtures';
 import { asFeatureId } from '../ids';
-import { timePointYear } from '../time/time-point';
 import { INCONSISTENCY, SHAPE_DETAIL_LEAF_WITH_CHILDREN, type Inconsistency } from './consistency';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from './fixtures';
 import { PERSISTENCE_MESSAGES } from './messages';
-import { REPAIR_OPTION, repairOptionsInContext } from './repair';
-import type { DomainProject } from './serialize';
+import { LEAF_DEFAULT, REPAIR_OPTION, repairOptionsInContext } from './repair';
 
-const land = leafTile('land', 0, 0, 20, 20);
-const town = leafTile('town', 0, 0, 10, 10, 'land');
-
-/** 1 枚の面 land が、その中の town を下位領域に持つ（直轄領を作れる形）。 */
-const project: DomainProject = {
-  histories: [land, town].map((t) => ({
-    featureId: t.feature.id,
-    series: {
-      entries: [{ anchor: anchorOf(`anchor-${String(t.feature.id)}`, [t.feature], t.vertices), start: timePointYear(1000), end: null }],
-    },
-  })),
-  settings: DEFAULT_SETTINGS,
-  baseMap: DEFAULT_BASEMAP,
-};
-
-/** 下位領域を持つ末端地物: [直轄領を作る, そのまま残す, 除外する]。 */
+/** 下位領域を持つ末端地物（直轄領を作れる形）: [直轄領を作る, そのまま残す, 除外する]。 */
 const leafWithChildren: Inconsistency = {
   kind: INCONSISTENCY.ShapePreservation,
   detail: SHAPE_DETAIL_LEAF_WITH_CHILDREN,
@@ -46,7 +28,7 @@ const overlap: Inconsistency = {
 
 describe('前回試した方法の並べ替え', () => {
   it('試した方法が無ければ、並びも理由の1行も付けない', () => {
-    const result = repairOptionsInContext(leafWithChildren, project, CAL);
+    const result = repairOptionsInContext(leafWithChildren, LEAF_DEFAULT.Materialize);
     expect(result.options.map((o) => o.id)).toEqual([
       REPAIR_OPTION.MaterializeDirectDomain,
       REPAIR_OPTION.KeepLeafWithChildren,
@@ -56,7 +38,7 @@ describe('前回試した方法の並べ替え', () => {
   });
 
   it('この行に無い方法を試したことにしても、並びは変えない', () => {
-    const result = repairOptionsInContext(leafWithChildren, project, CAL, [REPAIR_OPTION.KeepOverlap]);
+    const result = repairOptionsInContext(leafWithChildren, LEAF_DEFAULT.Materialize, [REPAIR_OPTION.KeepOverlap]);
     expect(result.options.map((o) => o.id)).toEqual([
       REPAIR_OPTION.MaterializeDirectDomain,
       REPAIR_OPTION.KeepLeafWithChildren,
@@ -66,7 +48,7 @@ describe('前回試した方法の並べ替え', () => {
   });
 
   it('試した方法は未試行の後ろへ回し、除外は最後のままにする', () => {
-    const result = repairOptionsInContext(leafWithChildren, project, CAL, [
+    const result = repairOptionsInContext(leafWithChildren, LEAF_DEFAULT.Materialize, [
       REPAIR_OPTION.MaterializeDirectDomain,
     ]);
     expect(result.options.map((o) => o.id)).toEqual([
@@ -78,7 +60,7 @@ describe('前回試した方法の並べ替え', () => {
   });
 
   it('除外の方法を試していても、既定には繰り上げない', () => {
-    const result = repairOptionsInContext(leafWithChildren, project, CAL, [
+    const result = repairOptionsInContext(leafWithChildren, LEAF_DEFAULT.Materialize, [
       REPAIR_OPTION.DropShapeRoleFeature,
     ]);
     expect(result.options.map((o) => o.id)).toEqual([
@@ -90,7 +72,7 @@ describe('前回試した方法の並べ替え', () => {
   });
 
   it('残りが除外だけになったら、その旨の理由を付ける', () => {
-    const result = repairOptionsInContext(overlap, project, CAL, [REPAIR_OPTION.KeepOverlap]);
+    const result = repairOptionsInContext(overlap, LEAF_DEFAULT.Materialize, [REPAIR_OPTION.KeepOverlap]);
     expect(result.options.map((o) => o.id)).toEqual([
       REPAIR_OPTION.KeepOverlap,
       REPAIR_OPTION.DropOverlappingFeature,

@@ -1,6 +1,6 @@
 // B669: 穴・飛び地の追加・削除は、同じ地物のより新しい年の歴史の錨へ反映しない（所有者の裁定 2026-12-26）。反映して
 // いないことをステータスバーで知らせ、利用者は「ほかの錨から項目を写す」で反映できる。
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { withAutoColorEnabled } from '../domain/attributes';
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
@@ -75,8 +75,7 @@ async function resolve(app: AppBench, index: number): Promise<void> {
     await app.flush();
   }
   await app.click('conflict-apply');
-  await app.flush();
-  expect(app.has('conflict-dialog')).toBe(false);
+  await waitFor(() => expect(app.has('conflict-dialog'), app.text('conflict-dialog')).toBe(false));
 }
 
 describe('穴・飛び地の変更が、より新しい年の歴史の錨に反映されていないことを知らせる（B669）', () => {

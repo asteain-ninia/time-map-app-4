@@ -8,10 +8,10 @@ import { describe, expect, it } from 'vitest';
 
 import { getCalendar } from '../../domain/time/calendar';
 import { normalize } from '../../domain/time/normalized';
-import { timePointYear } from '../../domain/time/time-point';
+import { timePointYear, timePointYearMonthDay } from '../../domain/time/time-point';
 
 import { dayToPixel } from './anchor-lane';
-import { railTicks } from './rail-ticks';
+import { railTicks, tickLabelShiftPx, tickLabelWidthPx, TICK_OVERHANG_PX } from './rail-ticks';
 import { viewFromTimePoints } from './timebar';
 
 const calendar = getCalendar('gregorian');
@@ -40,6 +40,22 @@ describe('railTicks', () => {
       const expected = dayToPixel(normalize(timePointYear(t.year), calendar) as number, v);
       expect(t.px).toBeCloseTo(expected, 6);
     }
+  });
+
+  it('B913: 年の目盛りの単位は年、日まで拡大して両端に立てる日付の目盛りの単位は日', () => {
+    expect(new Set(railTicks(view(0, 10000, 1000), calendar, 10).map((t) => t.unit))).toEqual(new Set(['year']));
+    const days = viewFromTimePoints(timePointYearMonthDay(1200, 3, 5), timePointYearMonthDay(1200, 3, 8), 1000, calendar);
+    const ticks = railTicks(days, calendar, 10);
+    expect(ticks.map((t) => [t.label, t.unit])).toEqual([['1200年3月5日', 'day'], ['1200年3月8日', 'day']]);
+  });
+
+  it('B913: 右端の長いラベルは、右の余白の「単位」にかからない所まで左へ寄せ、収まるラベルは動かさない', () => {
+    const label = '1200年12月31日';
+    const shift = tickLabelShiftPx({ px: 1000, label }, 1000);
+    expect(shift).toBeGreaterThan(0);
+    expect(tickLabelWidthPx(label) / 2 - shift).toBeLessThanOrEqual(TICK_OVERHANG_PX);
+    expect(tickLabelShiftPx({ px: 1000, label: '10000年' }, 1000)).toBe(0);
+    expect(tickLabelShiftPx({ px: 500, label }, 1000)).toBe(0);
   });
 
   it('幅の無い表示範囲では目盛りを打たない', () => {

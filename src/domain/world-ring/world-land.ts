@@ -51,9 +51,12 @@ export function isCalculable(area: WorldArea): boolean {
 /** 1 つの面を多くの相手と比べるので、面ごとに覚える。 */
 const calculable = new WeakMap<WorldArea, boolean>();
 
-/** 幅が 1 目盛り以上ある片があるか。一周する外周を持つ片は、幅を調べずにあるとする。 */
-export const hasOneCellWidth = (area: WorldArea): boolean =>
-  area.some(({ outer }) => outer.kind === WORLD_RING_KIND.Circling || ringHasOneCellWidth(developedRing(outer)));
+/** 片の幅が 1 目盛り以上あるか。一周する外周を持つ片は、幅を調べずにあるとする。 */
+const pieceHasOneCellWidth = ({ outer }: WorldArea[number]): boolean =>
+  outer.kind === WORLD_RING_KIND.Circling || ringHasOneCellWidth(developedRing(outer));
+
+/** 幅が 1 目盛り以上ある片があるか。 */
+export const hasOneCellWidth = (area: WorldArea): boolean => area.some(pieceHasOneCellWidth);
 
 /** 平らな多角形の面を、計算の面に直す。同じ多角形には同じ面を返すので、面ごとの控えが次の計算でも使える。 */
 export function worldAreaOfPlanar(shape: GeoMultiPolygon): WorldArea {
@@ -166,7 +169,7 @@ export function* subtractWorldLandSteps(subject: WorldArea, clip: WorldArea): Ge
   if (!areasMatchWithinRounding(worldAreaDeg2(whole.area), sum, margin)) return { kind: 'rejected' };
   if (rest.area.length === 0) return { kind: 'empty' };
   // 普通の面の引き算（`subtractAcrossSeam`）と同じ決まり（B921）。
-  return !hasOneCellWidth(rest.area) && hasOneCellWidth(subject) ? { kind: 'empty' } : { kind: 'ok', area: rest.area };
+  return !hasOneCellWidth(rest.area) && subject.every(pieceHasOneCellWidth) ? { kind: 'empty' } : { kind: 'ok', area: rest.area };
 }
 
 /** 面ごとの緯度の範囲の控え。1 つの面を、多くの相手と比べる。 */

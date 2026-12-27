@@ -11,6 +11,7 @@
     "src/ui/**/*.ts",
     "src/ui/**/*.tsx",
     "src/test-support/mixed-command-history.property.test.ts",
-    "manual/tools/**/*.ts"
+    "manual/tools/**/*.ts",
+    "scripts/**/*.ts"
   ]
 }

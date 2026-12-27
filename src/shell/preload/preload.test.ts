@@ -1,5 +1,5 @@
 // U15 受け入れ基準4/6: 公開側（preload）両側テスト。preload が共有型どおりの API
-// 形状（save/saveAs/load/loadDropped/configureAutoSave）を contextBridge 経由で
+// 形状（save/saveAs/load/loadDropped など）を contextBridge 経由で
 // 公開し、各メソッドが共有契約のチャネル名で ipcRenderer.invoke を呼ぶこと。
 // チャネル名を変えると本テスト or 受信側テストの少なくとも一方が落ちる。
 
@@ -53,7 +53,6 @@ describe('preload exposes the typed TimeMapApi (受け入れ基準4)', () => {
     expect(keys).toEqual([
       'appendLog',
       'commitLoadedPath',
-      'configureAutoSave',
       'countBackupFeatures',
       'countBackups',
       'endBackupChoice',
@@ -115,13 +114,6 @@ describe('each API method invokes the correct shared channel (受け入れ基準
     const api = buildApi();
     await api.openImage();
     expect(invoke).toHaveBeenCalledWith(IPC_CHANNEL.OpenImage);
-  });
-
-  it('configureAutoSave → IPC_CHANNEL.ConfigureAutoSave with the config', async () => {
-    const api = buildApi();
-    const config = { intervalMs: 1000, maxGenerations: 10 };
-    await api.configureAutoSave(config);
-    expect(invoke).toHaveBeenCalledWith(IPC_CHANNEL.ConfigureAutoSave, config);
   });
 
   it('appendLog → IPC_CHANNEL.AppendLog with the log record (FR-117)', async () => {

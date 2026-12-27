@@ -20,9 +20,11 @@ import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore } from '../../domain/vertex';
 import {
   KEEP_LEAF_WITH_CHILDREN_NOTE,
+  LEAF_DEFAULT,
   REPAIR_OPTION,
   applyRepair,
   checkConsistency,
+  leafWithChildrenCannotSettle,
   repairOptionsInContext,
   type DomainProject,
   type FeatureHistory,
@@ -229,7 +231,7 @@ describe('勧められるまま押して記録が消えない（ガード）', (
     };
     expect(applyRepair(broken, inc, REPAIR_OPTION.MaterializeDirectDomain, CAL)).toBe(broken);
 
-    const inContext = repairOptionsInContext(inc, broken, CAL);
+    const inContext = repairOptionsInContext(inc, LEAF_DEFAULT.KeepUnsolvable);
     expect(inContext.options.map((o) => o.id)).toEqual([
       REPAIR_OPTION.KeepLeafWithChildren,
       REPAIR_OPTION.MaterializeDirectDomain,
@@ -237,7 +239,9 @@ describe('勧められるまま押して記録が消えない（ガード）', (
     ]);
     expect(inContext.note).toBe(KEEP_LEAF_WITH_CHILDREN_NOTE);
     // 解ける側でも、既定は記録を消す選択肢にならない。
-    expect(repairOptionsInContext(inc, healthy, CAL).options[0]!.id).toBe(
+    expect(leafWithChildrenCannotSettle(broken, inc, CAL)).toBe(true);
+    expect(leafWithChildrenCannotSettle(healthy, inc, CAL)).toBe(false);
+    expect(repairOptionsInContext(inc, LEAF_DEFAULT.Materialize).options[0]!.id).toBe(
       REPAIR_OPTION.MaterializeDirectDomain,
     );
   });

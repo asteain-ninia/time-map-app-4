@@ -21,6 +21,34 @@ export const RING_EDIT_STRINGS = {
   /** 描いた輪が世界を一周するときの案内（FR-07）。`side` は内側（穴なら穴、飛び地なら土地）になる極の側。 */
   guideDrawRingCircling: (hole: boolean, side: PoleSide): string =>
     `一周（${poleSideName(side)}が${hole ? '穴' : '土地'}）。頂点を追加するか、［リングを確定］を押してください。`,
+  /**
+   * 描いている輪が穴・飛び地の制約（FR-25）に反しているときの知らせ。頂点が 1〜2 個の間も出るので、{@link guideDrawRingMore}
+   * と同じくらい短くし、窓の幅が 1280px でも 1 行に収める。飛び地が重なる相手は外周のことも別の飛び地のこともあるので、
+   * 「この面」と言う。
+   */
+  breaks: {
+    'hole-leaves-outer': '穴が外周からはみ出しています',
+    'enclave-leaves-hole': '飛び地が穴からはみ出しています',
+    'holes-cross': '穴と穴が重なっています',
+    'enclaves-cross': '飛び地がこの面と重なっています',
+  },
+  /** 置いた線は制約に反していないが、最後の頂点と最初の頂点をつなぐと反するときの知らせ。1 行に収まるのは 14 字まで。 */
+  breaksOnClosing: {
+    'hole-leaves-outer': '閉じると外周からはみ出します',
+    'enclave-leaves-hole': '閉じると穴からはみ出します',
+    'holes-cross': '閉じるとほかの穴と重なります',
+    'enclaves-cross': '閉じるとこの面と重なります',
+  },
+  /** 制約に反したまま［リングを確定］を押したときに出す、確定できない理由。 */
+  breakReasons: {
+    'hole-leaves-outer': '穴が外周からはみ出すため、確定できません。',
+    'enclave-leaves-hole': '飛び地が穴からはみ出すため、確定できません。',
+    'holes-cross': '穴と穴が重なるため、確定できません。',
+    'enclaves-cross': '飛び地がこの面と重なるため、確定できません。',
+  },
+  /** {@link breakReasons} の続き。 */
+  breakRemedy: '［1 つ戻す］を押し、頂点を配置し直してください。',
+  breakRemedyOnClosing: '頂点を追加するか、［1 つ戻す］を押して配置し直してください。',
   // 「領土リング」は内部語である。画面の第一表記は §H.1 のとおり「外周／穴／飛び地」で、
   // 消せるのは穴と飛び地だけなので、その 2 つを名指しする（増分 5 の手直し E2）。
   /** Guide: pick the face whose ring to delete (delete sub-mode, no face chosen yet). */

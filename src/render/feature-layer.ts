@@ -50,8 +50,9 @@ import type {
   PolygonShapePrimitive,
   WorldShapeOutline,
 } from './map-renderer';
+import { visibleLengthPx, visibleRingAreaPx, type WorldRect } from './visible-extent';
 import type { WorldPoint } from './vtransform';
-import { MAX_WRAP_REPLICAS, screenToWorld, worldToScreen } from './vtransform';
+import { MAX_WRAP_REPLICAS, screenToWorld } from './vtransform';
 
 // --- 単一の画面サイズ源（FR-17 / 教訓 5.30） --------------------------------
 
@@ -93,10 +94,10 @@ export interface LabelThresholds {
    * `camera.zoom >= pointMinZoom` のときに点情報のラベルを表示する（FR-86 点＝最小ズーム倍率）。
    */
   readonly pointMinZoom: number;
-  /** 画面に投影された長さがこの px 以上のときに線情報のラベルを表示する（FR-86 線＝可視長）。 */
+  /** 画面に入っている部分の長さがこの px 以上のときに線情報のラベルを表示する（FR-86 線＝可視長）。 */
   readonly lineMinVisibleLengthPx: number;
   /**
-   * 画面に投影されたリングの占有率（リングの画面面積 ÷ 表示領域の面積）がこの値以上のときに面情報の
+   * リングの画面占有率（画面に入っている部分の面積 ÷ 表示領域の面積）がこの値以上のときに面情報の
    * リングのラベルを表示する（FR-86 / FR-109 面占有率閾値）。
    */
   readonly areaMinOccupancy: number;
@@ -173,14 +174,6 @@ export interface EvaluatedArea {
 export type EvaluatedFeature = EvaluatedPoint | EvaluatedLine | EvaluatedArea;
 
 // --- 表示領域と世界座標矩形の変換（視野外クリッピング、NFR 5.1） ------------
-
-/** 軸に平行な世界座標の矩形。X 軸は連続した経度、Y 軸は緯度とする。 */
-export interface WorldRect {
-  readonly minLon: number;
-  readonly minLat: number;
-  readonly maxLon: number;
-  readonly maxLat: number;
-}
 
 /**
  * 共通の座標変換を使って求めた、表示領域がいま覆っている世界座標の矩形。
@@ -499,97 +492,44 @@ export function pointLabelVisible(zoom: number, thresholds: LabelThresholds): bo
   return zoom >= thresholds.pointMinZoom;
 }
 
-/**
- * 現在のカメラにおける折れ線の画面上の投影長（CSS px）を返す純粋関数（FR-86 線=可視長）。
- * 各線分の長さを画面座標で合計する。
- */
-export function projectedLengthPx(
-  points: readonly WorldPoint[],
-  camera: Camera,
-  viewport: Viewport,
-): number {
-  if (points.length < 2) return 0;
-  let total = 0;
-  let prev = worldToScreen(points[0]!, camera, viewport);
-  for (let i = 1; i < points.length; i += 1) {
-    const cur = worldToScreen(points[i]!, camera, viewport);
-    const dx = cur.x - prev.x;
-    const dy = cur.y - prev.y;
-    total += Math.sqrt(dx * dx + dy * dy);
-    prev = cur;
-  }
-  return total;
-}
-
-/** 線情報のラベルは、画面上の投影長がしきい値以上のときに限り表示する（FR-86、境界を含む）。 */
+/** 線情報のラベルは、画面に入っている部分の長さがしきい値以上のときに限り表示する（FR-86、境界を含む）。 */
 export function lineLabelVisible(
   points: readonly WorldPoint[],
   camera: Camera,
   viewport: Viewport,
   thresholds: LabelThresholds,
 ): boolean {
-  return projectedLengthPx(points, camera, viewport) >= thresholds.lineMinVisibleLengthPx;
+  const bounds = pointsRect(points);
+  return bounds !== undefined && visibleLengthPx(points, bounds, camera, viewport) >= thresholds.lineMinVisibleLengthPx;
 }
 
 /**
- * 現在のカメラにおけるリングの画面座標上の面積（CSS px²）を返す純粋関数（FR-86 面=画面占有率）。
- * 投影した頂点に靴ひも公式を適用した絶対値を返すため、頂点の向きに依存しない。
- */
-export function projectedRingAreaPx(
-  ring: GeoRing,
-  camera: Camera,
-  viewport: Viewport,
-): number {
-  if (ring.length < 3) return 0;
-  // 中間の `ScreenPoint[]` を確保しないよう、世界座標から画面座標への投影を靴ひも公式のループ内に
-  // 直接記述している。この処理はフレームごとに、表示対象の面情報にあるすべての領土リングに対して
-  // 実行される（bughunt3）。投影式は `worldToScreen` と完全に一致させなければならない。
-  // 未計測カメラのガードも同様である。`zoom` が非有限または 0 以下のときは全頂点が表示領域の中央に
-  // 集まり符号付き面積が 0 になるため、先に 0 を返してこの仕様を維持する。
-  if (!Number.isFinite(camera.zoom) || camera.zoom <= 0) return 0;
-  const cx = viewport.widthCss / 2;
-  const cy = viewport.heightCss / 2;
-  const { centerLon, centerLat, zoom } = camera;
-  const c0 = ring[0]!;
-  const firstX = cx + (c0.lon - centerLon) * zoom;
-  const firstY = cy - (c0.lat - centerLat) * zoom;
-  let prevX = firstX;
-  let prevY = firstY;
-  let twice = 0;
-  for (let i = 1; i < ring.length; i += 1) {
-    const c = ring[i]!;
-    const curX = cx + (c.lon - centerLon) * zoom;
-    const curY = cy - (c.lat - centerLat) * zoom;
-    twice += prevX * curY - curX * prevY;
-    prevX = curX;
-    prevY = curY;
-  }
-  // 最後の頂点から最初の頂点へつなぎ、リングを閉じる。
-  twice += prevX * firstY - firstX * prevY;
-  return Math.abs(twice) / 2;
-}
-
-/**
- * リングの画面占有率を返す純粋関数（FR-86 / FR-109）。投影面積を表示領域の面積で割って求める。
+ * リングの画面占有率を返す純粋関数（FR-86 / FR-109）。画面に入っている部分の面積を表示領域の面積で割って求める。
  * 表示領域の面積が 0 以下のときは 0 を返す。
  */
 export function ringOccupancy(
-  ring: GeoRing,
+  ring: readonly WorldPoint[],
   camera: Camera,
   viewport: Viewport,
 ): number {
   const vpArea = viewport.widthCss * viewport.heightCss;
-  if (!Number.isFinite(vpArea) || vpArea <= 0) return 0;
-  return projectedRingAreaPx(ring, camera, viewport) / vpArea;
+  const bounds = pointsRect(ring);
+  if (!Number.isFinite(vpArea) || vpArea <= 0 || bounds === undefined) return 0;
+  return visibleRingAreaPx(ring, bounds, camera, viewport) / vpArea;
 }
 
 /** 面情報のリングのラベルは、画面占有率がしきい値以上のときに限り表示する（FR-86、境界を含む）。 */
 export function areaRingLabelVisible(
-  ring: GeoRing,
+  ring: readonly WorldPoint[],
   camera: Camera,
   viewport: Viewport,
   thresholds: LabelThresholds,
 ): boolean {
+  // 縮小した地図では、名前を出さない小さなリングが大半である。外接矩形の全体でもしきい値に届かなければ、頂点を通らない。
+  const bounds = pointsRect(ring);
+  if (bounds === undefined) return thresholds.areaMinOccupancy <= 0;
+  const boundsPx = (bounds.maxLon - bounds.minLon) * (bounds.maxLat - bounds.minLat) * camera.zoom ** 2;
+  if (boundsPx < thresholds.areaMinOccupancy * viewport.widthCss * viewport.heightCss) return false;
   return ringOccupancy(ring, camera, viewport) >= thresholds.areaMinOccupancy;
 }
 
@@ -959,7 +899,8 @@ export function selectVisibleFeatures(
 
 /**
  * 本体が画面外でも、名前が画面内に届くかどうかを判定する。
- * 点情報と線情報の名前は右へ伸び、面情報の名前は面の中（リングの重心）を中心に左右へ伸びる。
+ * 点情報の名前は右へ伸び、面情報の名前は面の中（リングの重心）を中心に左右へ伸びる。線情報の名前は、線が画面に
+ * 入っていなければ出さない（{@link lineLabelVisible}）。面情報も、画面占有率のしきい値が 0 のときだけ残る。
  */
 function nameReachesViewport(
   f: EvaluatedFeature,
@@ -967,12 +908,12 @@ function nameReachesViewport(
   sizes: ScreenSizes,
   zoom: number,
 ): boolean {
-  if (f.label === '' || !Number.isFinite(zoom) || zoom <= 0) return false;
-  const body = f.kind === 'point' ? pointRect(f.at) : f.kind === 'line' ? pointsRect(f.points) : shapeRect(f.shape);
+  if (f.kind === 'line' || f.label === '' || !Number.isFinite(zoom) || zoom <= 0) return false;
+  const body = f.kind === 'point' ? pointRect(f.at) : shapeRect(f.shape);
   if (body === undefined) return false;
   const width = labelWidthBoundPx(f.label, sizes.labelFontPx);
   const left = f.kind === 'area' ? width / 2 : 0;
-  const right = f.kind === 'area' ? width / 2 : width + (f.kind === 'point' ? pointLabelOffsetPx(sizes) : 0);
+  const right = f.kind === 'area' ? width / 2 : width + pointLabelOffsetPx(sizes);
   return worldRectIntersectsViewWrapped(
     { ...body, minLon: body.minLon - left / zoom, maxLon: body.maxLon + right / zoom },
     view,

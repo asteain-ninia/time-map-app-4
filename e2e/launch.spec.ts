@@ -45,7 +45,6 @@ test.describe('起動 — composition root boots end-to-end (FR-111)', { annotat
           saveAs: typeof api['saveAs'],
           load: typeof api['load'],
           loadDropped: typeof api['loadDropped'],
-          configureAutoSave: typeof api['configureAutoSave'],
         };
       });
       expect(apiShape).toEqual({
@@ -53,7 +52,6 @@ test.describe('起動 — composition root boots end-to-end (FR-111)', { annotat
         saveAs: 'function',
         load: 'function',
         loadDropped: 'function',
-        configureAutoSave: 'function',
       });
     } finally {
       await app.close();

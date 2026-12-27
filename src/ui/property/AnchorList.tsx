@@ -35,6 +35,7 @@ import { compare } from '../../domain/time/normalized';
 import type { TimePoint } from '../../domain/time/time-point';
 
 import { ImpactConfirmDialog, type ImpactGroup } from '../shell/ImpactConfirmDialog';
+import { isTextEntryElement } from '../shell/focus-guard';
 import { formatThisTime, formatTimePoint } from '../timeline/time-display';
 import { YearMonthDayInput } from '../timeline/YearMonthDayInput';
 
@@ -321,7 +322,19 @@ export function AnchorList(props: AnchorListProps): JSX.Element {
   const hidden = all.length - dataset.length;
 
   return (
-    <div className="anchor-list-view">
+    <div
+      className="anchor-list-view"
+      onKeyDown={(e) => {
+        // 一覧の中の Delete を大域へ渡すと、歴史の錨 1 つでなく地物全体の削除の確認が開く（B911）。既定の動きは止めない
+        // ので、存続期間の欄では文字を消せる。欄の外では、削除のしかたを言う。編集できないモードでは大域へ渡し、いつもの
+        // 断りの文を出す。歴史の錨の削除の確認も React の木ではこの中にあるので、確認の中の Delete には何も言わない。
+        if (e.key !== 'Delete' || intervalEditing === undefined) return;
+        e.stopPropagation();
+        const target = e.target as Element;
+        if (target.closest('[role="alertdialog"]') !== null) return;
+        if (!isTextEntryElement(target)) intervalEditing.onDeleteRefusal(PROPERTY_STRINGS.anchorDeleteKeyHint);
+      }}
+    >
       <div className="anchor-list__toolbar">
         <span className="anchor-list__count" data-testid="anchor-list-count">
           {PROPERTY_STRINGS.anchorCount(all.length)}

@@ -766,11 +766,8 @@ export const createVertexDeleteBinding = (
 /**
  * 分割・穴あけ・結合の提案ごとの口（B364・B85）。違うのは片の id の集め方と、長い辺の関門を結ぶかどうかなので、
  * そこだけを呼び手から受けて 1 本にする。関門は 3 つ:
- * (1) 分けた片（分割の継承先と新しい片／穴をあけた元の地物と新しくできた地物）だけを
- *     見る形の関門。新しい片が使い回した頂点は後の年に隣と一緒に動く（B154）ので、
- *     確定する形の新しい自己交差・長さ 0 の辺を断る。もとから自分の辺に頂点が触れて
- *     いる隣の面では、切り口で辺が 2 つに割れて「触れている辺の組」が増え、関門が
- *     交差が増えたと読んで断るため、隣は見ない。
+ * (1) 新しい片が使い回した頂点がより新しい年に隣と一緒に動く場合（B154）も、切り口の
+ *     丸めで隣の輪が折り返す場合（B855）も、確定する形で輪の傷の増加を調べる。
  * (2) 穴・飛び地の関門（B85）。共有辺の切り口を丸めると、隣の面や過去の錨でも外周が
  *     ずれて穴がはみ出すことがあるので、片に限らず、変わった錨だけを比べ、新しく
  *     できた違反だけを断る。穴あけは範囲の頂点が格子の上にある分だけ丸めのずれは
@@ -800,7 +797,7 @@ function carvePortsFor<Snapshot>(
           }),
       checkBeforeCommit: (finalState) => {
         const before = access.getRoot();
-        const brokenShapes = ringShapeViolationsIntroduced(before, finalState).filter((v) => pieces.has(v.featureId));
+        const brokenShapes = ringShapeViolationsIntroduced(before, finalState, undefined, pieces);
         if (brokenShapes.length > 0) return brokenShapes;
         return ringHierarchyViolationsIntroduced(before, finalState, pieces);
       },

@@ -51,9 +51,17 @@ async function keepAll(app: AppBench, keep: string): Promise<void> {
       .filter((el) => el.getAttribute('data-testid')!.endsWith(`-${keep}`));
     for (const el of choices) act(() => { fireEvent.click(el); });
     await app.flush();
+    expect(screen.getByTestId('conflict-apply')).not.toBeDisabled();
     await app.click('conflict-apply');
+    await waitFor(() => {
+      if (!app.has('conflict-dialog')) return;
+      expect(screen.getByTestId('conflict-apply')).toHaveAttribute('aria-busy', 'false');
+      expect(app.has('conflict-rejection'), app.text('conflict-rejection')).toBe(false);
+      expect(document.querySelector('[data-testid^="conflict-row-"][data-state="unresolved"]')).not.toBeNull();
+    });
   }
   expect(root(app)).not.toBe(before);
+  expect(app.has('conflict-dialog')).toBe(false);
 }
 
 /** 1150 年に終わる面 `B` の終わりを外して保存し、出た重なりを B を残して解決する。 */

@@ -1,5 +1,5 @@
 // B733: 錨の削除は存続期間の保存ではない。実際の App の確定と履歴の文を固定する。
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
@@ -132,7 +132,7 @@ describe('B733: 錨の削除をその操作名で言う', () => {
     await app.click('anchor-delete-impact-confirm');
     act(() => { fireEvent.click(document.querySelector(`[data-testid^="policy-"][data-testid$="-${owner}"]`)!); });
     await app.click('conflict-apply');
-    expect(app.has('conflict-dialog')).toBe(false);
+    await waitFor(() => expect(app.has('conflict-dialog'), app.text('conflict-dialog')).toBe(false));
     const text = app.text('statusbar-result');
     expect.soft(text).toContain(`${DELETE_DONE}。`);
     expect.soft(text).toContain('重なりを解消しました');
