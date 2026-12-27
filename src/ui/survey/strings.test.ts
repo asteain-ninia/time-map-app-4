@@ -8,8 +8,8 @@ describe('SURVEY_STRINGS (FR-115 日本語)', () => {
     expect(SURVEY_STRINGS.modeLabel).toBe('📏 測量');
     expect(SURVEY_STRINGS.toolName).toBe(SURVEY_STRINGS.modeLabel);
     expect(SURVEY_STRINGS.clearLabel).toContain('クリア');
-    expect(SURVEY_STRINGS.equirectangularLabel).toBe('正距円筒距離');
-    expect(SURVEY_STRINGS.greatCircleLabel).toBe('大円距離');
+    expect(SURVEY_STRINGS.equirectangularShort).toBe('正距円筒');
+    expect(SURVEY_STRINGS.greatCircleShort).toBe('大円');
   });
 });
 

@@ -7,7 +7,7 @@ import { describe, it } from 'vitest';
 import { expect } from '../../test-support/fast-expect';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate } from '../coordinate';
-import { createAggregateFeature, createLeafFeature, type LeafFeature } from '../feature';
+import { createAggregateFeature, createLeafFeature, withLeafShape, type LeafFeature } from '../feature';
 import { asFeatureId } from '../ids';
 import { createShape, createTerritoryRing, isAlternationValid } from '../ring';
 import { createVertex, createVertexStore, type Vertex, type VertexStore } from '../vertex';
@@ -15,7 +15,7 @@ import { buildForest, directChildIds } from '../hierarchy/forest';
 import { isMultiPolygonValid, type GeoMultiPolygon, union, isOk } from '../geometry/index';
 import { createClosedKnifeLine, createOpenKnifeLine } from '../knife/knife-line';
 import { SPLIT_CHECK_STATUS, checkSplittable, executeSplit, smallerSide } from '../knife/split-geometry';
-import { INHERITANCE_SIDE, assembleSplitProposal, createInheritanceChoice, inheritorFeature } from '../knife/proposal';
+import { INHERITANCE_SIDE, assembleSplitProposal, createInheritanceChoice } from '../knife/proposal';
 import { MERGE_STATUS, buildMergeProposal } from '../merge/proposal';
 import { parentNone, parentCreate, parentExisting, propertyNew, propertyInherit } from '../merge/decision';
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
@@ -274,7 +274,7 @@ describe('metamorphic: split then merge-back (op . inverse-op == identity area)'
           nonInherited: { attributes: ATTRS, color: COLOR },
           ids: idPorts(),
         });
-        const inheritor = inheritorFeature(feature, proposal);
+        const inheritor = withLeafShape(feature, proposal.inheritorShape);
         const newLeaf = proposal.newFeature;
 
         // The post-split vertex store contains all minted vertices.
@@ -660,7 +660,7 @@ describe('seed=21001 — inheritance side B split (new code path)', () => {
         // The kept (inheritor) side equals geometry sideB; the new side equals A.
         // Verify via filled area of the rebuilt shapes against the geometry sides.
         const postStore = createVertexStore([...store.byId.values(), ...proposal.vertices]);
-        const inheritor = inheritorFeature(feature, proposal);
+        const inheritor = withLeafShape(feature, proposal.inheritorShape);
         const keptArea = leafFilledArea(inheritor, postStore);
         const newArea = leafFilledArea(proposal.newFeature, postStore);
         expect(Math.abs(keptArea - sideArea(res.sideB)) / Math.max(sideArea(res.sideB), 1e-6)).toBeLessThan(1e-3);
@@ -707,7 +707,7 @@ describe('seed=21001 — merge propertyInherit carries the source feature proper
             nonInherited: { attributes: otherAttrs, color: otherColor },
             ids: idPorts(),
           });
-          const inheritor = inheritorFeature(feature, proposal);
+          const inheritor = withLeafShape(feature, proposal.inheritorShape);
           const newLeaf = proposal.newFeature;
           const postStore = createVertexStore([...store.byId.values(), ...proposal.vertices]);
 
@@ -766,7 +766,7 @@ describe('seed=21001 — merge parentCreate / parentExisting build a valid fores
           nonInherited: { attributes: ATTRS, color: COLOR },
           ids: idPorts(),
         });
-        const inheritor = inheritorFeature(feature, proposal);
+        const inheritor = withLeafShape(feature, proposal.inheritorShape);
         const newLeaf = proposal.newFeature;
         const postStore = createVertexStore([...store.byId.values(), ...proposal.vertices]);
 
@@ -826,7 +826,7 @@ describe('seed=21001 — merge parentCreate / parentExisting build a valid fores
           nonInherited: { attributes: ATTRS, color: COLOR },
           ids: idPorts(),
         });
-        const inheritor = inheritorFeature(feature, proposal);
+        const inheritor = withLeafShape(feature, proposal.inheritorShape);
         const newLeaf = proposal.newFeature;
         const postStore = createVertexStore([...store.byId.values(), ...proposal.vertices]);
 
@@ -890,7 +890,7 @@ describe('seed=21001 — merge parentCreate / parentExisting build a valid fores
         nonInherited: { attributes: ATTRS, color: COLOR },
         ids: idPorts(),
       });
-      const inheritor = inheritorFeature(feature, proposal);
+      const inheritor = withLeafShape(feature, proposal.inheritorShape);
       const newLeaf = proposal.newFeature;
       const postStore = createVertexStore([...store.byId.values(), ...proposal.vertices]);
       return { inheritor, newLeaf, postStore };
@@ -1212,7 +1212,7 @@ describe('seed=21002 — parentCreate above an existing top (realizeParent above
           nonInherited: { attributes: ATTRS, color: COLOR },
           ids: idPorts(),
         });
-        const inheritor = inheritorFeature(feature, proposal);
+        const inheritor = withLeafShape(feature, proposal.inheritorShape);
         const newLeaf = proposal.newFeature;
         const postStore = createVertexStore([...store.byId.values(), ...proposal.vertices]);
 
@@ -1604,7 +1604,7 @@ describe('seed=21003 — smallerSide-driven inheritance keeps the SMALLER side a
           ids: idPorts(),
         });
         const postStore = createVertexStore([...store.byId.values(), ...proposal.vertices]);
-        const inheritor = inheritorFeature(feature, proposal);
+        const inheritor = withLeafShape(feature, proposal.inheritorShape);
         const newLeaf = proposal.newFeature;
 
         // The inheritor (which kept the original id) must be the SMALLER side's
@@ -1734,7 +1734,7 @@ describe('seed=21003 — LeafOnly merge under an existing aggregate: direct chil
           nonInherited: { attributes: ATTRS, color: COLOR },
           ids: idPorts(),
         });
-        const inheritor = inheritorFeature(feature, proposal);
+        const inheritor = withLeafShape(feature, proposal.inheritorShape);
         const newLeaf = proposal.newFeature;
         const postStore = createVertexStore([...store.byId.values(), ...proposal.vertices]);
 

@@ -285,19 +285,3 @@ function clashCosts(
   }
   return costs.size === 0 ? undefined : costs;
 }
-
-/**
- * 地物と自動配色フラグの対応から対象集合を作り、色計画を算出する補助関数。
- * 自動配色が有効な地物だけを着色するという規則の定義を 1 か所にまとめる（FR-101）。
- */
-export function computeColorPlanFor(
-  graph: AdjacencyGraph,
-  palette: Palette,
-  autoColorEnabledById: ReadonlyMap<FeatureId, boolean>,
-): ColorPlan {
-  const targets = new Set<FeatureId>();
-  for (const [id, enabled] of autoColorEnabledById) {
-    if (enabled) targets.add(id);
-  }
-  return computeColorPlan(graph, palette, targets);
-}

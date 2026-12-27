@@ -29,8 +29,6 @@ export interface ErrorBoundaryProps {
    * (教訓 5.15). Called at catch time so the recorded作中時刻 is current.
    */
   readonly contextTimeLabel?: () => string;
-  /** Optional custom fallback renderer (receives the notification). */
-  readonly renderFallback?: (notification: UserNotification) => ReactNode;
 }
 
 interface ErrorBoundaryState {
@@ -68,9 +66,6 @@ export class ErrorBoundary extends Component<
     const { notification } = this.state;
     if (notification === null) {
       return this.props.children;
-    }
-    if (this.props.renderFallback !== undefined) {
-      return this.props.renderFallback(notification);
     }
     return (
       <div role="alert" className="error-boundary-fallback" data-testid="error-boundary-fallback">

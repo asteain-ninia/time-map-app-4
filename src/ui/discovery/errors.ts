@@ -10,10 +10,6 @@
 // 受け、どの経路でも同じ `handleError` を通す。特定経路だけで捕捉せず、想定経路を列挙して
 // 網羅する。
 //
-// 適用 (教訓 5.12「判断用メッセージを無関係な操作で消さない」): 変換結果 (UserNotification)
-// は判断用メッセージとして扱い、`dismissOn` で消す契機を「同種操作の再試行」「明示的な
-// 閉じる」「成功した置換操作」に限定する語彙を持たせる。無関係なクリックでは消さない。
-//
 // 純粋に近い: handleError は注入された logger へ記録する副作用のみを持ち、戻り値の通知は
 // 入力から決定的に導かれる (NFR 5.8). ログ記録を除けば純粋関数として検証できる。
 
@@ -57,40 +53,15 @@ export const ERROR_SEVERITY = {
 export type ErrorSeverity =
   (typeof ERROR_SEVERITY)[keyof typeof ERROR_SEVERITY];
 
-/** When a notification may be dismissed (教訓 5.12: 限定された消去契機). */
-export const DISMISS_ON = {
-  /** Retry of the same kind of operation. */
-  Retry: 'retry',
-  /** An explicit close by the user. */
-  ExplicitClose: 'explicitClose',
-  /** A successful operation that replaces this one. */
-  SuccessfulReplace: 'successfulReplace',
-} as const;
-
-export type DismissOn = (typeof DISMISS_ON)[keyof typeof DISMISS_ON];
-
-/**
- * The dismissal contract for a判断用 notification: the ONLY triggers that may
- * clear it (教訓 5.12). An unrelated click/mouse move is NOT in this set, so the
- * UI keeps the message until one of these. Always includes ExplicitClose.
- */
-export const JUDGEMENT_DISMISS_TRIGGERS: readonly DismissOn[] = [
-  DISMISS_ON.Retry,
-  DISMISS_ON.ExplicitClose,
-  DISMISS_ON.SuccessfulReplace,
-];
-
 /**
  * The user-facing notification produced by the single conversion. `message` is
- * the日本語 text (report hint already appended for unrecoverable). `dismissOn`
- * lists the permitted dismissal triggers (教訓 5.12). `severity`/`origin` are
- * retained so the UI can style/route and tests can assert.
+ * the日本語 text (report hint already appended for unrecoverable). `severity`/`origin`
+ * are retained so the UI can style/route and tests can assert.
  */
 export interface UserNotification {
   readonly origin: ErrorOrigin;
   readonly severity: ErrorSeverity;
   readonly message: string;
-  readonly dismissOn: readonly DismissOn[];
 }
 
 /** Input to the single error handler. */
@@ -171,7 +142,6 @@ export function handleError(
     origin: input.origin,
     severity: input.severity,
     message,
-    dismissOn: JUDGEMENT_DISMISS_TRIGGERS,
   };
 }
 
@@ -192,16 +162,4 @@ export function handleRenderError(
     contextSummary: ERROR_HANDLING_STRINGS.fallbackTitle,
     ...(contextTime !== undefined ? { contextTime } : {}),
   });
-}
-
-/**
- * Whether a notification may be dismissed by a given trigger (教訓 5.12). The UI
- * asks this before clearing a判断用 message; an unrelated interaction is not in
- * `dismissOn`, so the message survives it.
- */
-export function mayDismiss(
-  notification: UserNotification,
-  trigger: DismissOn,
-): boolean {
-  return notification.dismissOn.includes(trigger);
 }

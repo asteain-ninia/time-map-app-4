@@ -561,8 +561,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   const anchorStartEdit = props.anchorStartEdit;
   const anchorRowsRef = useRef(anchorRows);
   anchorRowsRef.current = anchorRows;
-  // 合図は **どの地物に対するものか**も持つ（地物を替えたあとに古い合図で節が開かない）。欄が開いたら消す
-  // （残すと、別の地物や歴史の錨から戻って欄が作り直されたときに、また開いてフォーカスが移る）。
+  // 合図は **どの地物に対するものか**も持つ（地物を替えたあとに古い合図で節が開かない）。
   const [intervalEditorSignal, setIntervalEditorSignal] = useState<
     (IntervalEditorSignal & { readonly featureId: FeatureId | null }) | null
   >(null);
@@ -576,7 +575,6 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
       featureId: targetFeatureIdRef.current,
     }));
   }, []);
-  const clearIntervalEditorSignal = useCallback((): void => setIntervalEditorSignal(null), []);
   useEffect(() => {
     if (anchorStartEdit === undefined) return;
     return anchorStartEdit.subscribe((anchorId) => {
@@ -789,6 +787,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
         pendingDiscard.featureId === targetFeatureId &&
         compareNormalizedTime(pendingDiscard.time, currentTime, calendar) === 0) {
       setPendingDiscard(null);
+      setIntervalEditorSignal(null);
       setResuming(pendingDiscard);
       setAnchorKey(pendingDiscard.featureId);
       setSelectedAnchorId(pendingDiscard.selectedAnchorId);
@@ -1064,6 +1063,8 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   const returnToDraftOrigin = useCallback(() => {
     const origin = pendingDiscard;
     setPendingDiscard(null);
+    // 存続期間の欄を開こうとして年を移した途中なら、開くのもやめる。
+    setIntervalEditorSignal(null);
     origin?.onKept?.();
     if (origin === null || origin.projectLoadNonce !== projectLoadNonce) return;
     setResuming(origin);
@@ -1197,6 +1198,13 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     ownSeries !== null &&
     pendingDiscard === null;
   intervalEditableRef.current = intervalEditable;
+
+  // 合図は 1 回だけ使う。確認が出ている間は欄が無いので、答えるまで待つ。欄を開く effect は子の側にあり、ここより先に走る。
+  // 残すと、欄を開けなかったときや、別の地物・歴史の錨から戻って欄が作り直されたときに、押していないのに開いてフォーカスが移る。
+  const awaitingDiscardAnswer = pendingDiscard !== null;
+  useEffect(() => {
+    if (intervalEditorSignal !== null && !awaitingDiscardAnswer) setIntervalEditorSignal(null);
+  }, [intervalEditorSignal, awaitingDiscardAnswer]);
 
   /**
    * 本物の存続期間（U-23: 正本は錨の並び）を 1 行にする（増分 2 の手直し B3）。
@@ -1370,11 +1378,10 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
         onModalChange={propertyModals.channel('anchor-delete-impact')}
         resolveParentName={resolveParentName}
         openIntervalEditor={
-          intervalEditorSignal !== null && intervalEditorSignal.featureId === targetFeatureId
+          intervalEditorSignal !== null && !awaitingDiscardAnswer && intervalEditorSignal.featureId === targetFeatureId
             ? intervalEditorSignal
             : null
         }
-        onIntervalEditorOpened={clearIntervalEditorSignal}
       />
     ) : null;
 

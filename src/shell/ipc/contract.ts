@@ -78,7 +78,7 @@ export const IPC_CHANNEL = {
   CloseRequest: 'tmap:close-request',
   /**
    * FR-107 close ブリッジ。レンダラーからメインプロセスへ送る、1 件の close 要求に対する受領 ACK
-   * （{@link CloseAckPayload}）である。プリロードは CloseRequest を受け取った時点で、
+   * （`{ requestId }`）である。プリロードは CloseRequest を受け取った時点で、
    * 判定より前に同期的にこれを送信する。ACK が届くことが、生存している購読者が存在することの
    * 証拠になる。メインプロセスは短い ACK タイムアウトで購読者不在を検出し、その場合はネイティブの
    * 確認ダイアログで利用者に尋ねる。自動では閉じない（close-guard.ts の ADR: 片方向の
@@ -87,8 +87,9 @@ export const IPC_CHANNEL = {
   CloseAck: 'tmap:close-ack',
   /**
    * FR-107 close ブリッジ。レンダラーからメインプロセスへ送る、1 件の close 要求に対する判定結果
-   * （{@link CloseVerdict}）である。`invoke` の戻り値は受領確認のみで、判定そのものはペイロードに
-   * 含まれる。
+   * （`{ requestId, allow }`。`allow` が `true` のときだけ閉じる）である。`requestId` は
+   * メインプロセスが発行した要求 ID をそのまま返し、失効した応答の破棄に使う。
+   * `invoke` の戻り値は受領確認のみで、判定そのものはペイロードに含まれる。
    */
   CloseResponse: 'tmap:close-response',
   /**
@@ -372,28 +373,6 @@ export interface DiagnosticLogRecordContext {
   readonly summary?: string;
   /** 原因やスタックトレースの文字列（診断用、ある場合のみ）。 */
   readonly cause?: string;
-}
-
-/**
- * FR-107 close ブリッジ。1 件の close 要求に対するレンダラーの判定結果。
- * `requestId` はメインプロセスが発行した要求 ID をそのまま返す（タイムアウト後に遅れて届いた失効
- * 済みの応答などを、メインプロセス側で確実に破棄するため）。
- * `allow: true` のときだけウィンドウを閉じる。
- */
-export interface CloseVerdict {
-  readonly requestId: string;
-  /** `true` なら閉じてよい（未保存確認を通過）。`false` なら閉じない。 */
-  readonly allow: boolean;
-}
-
-/**
- * FR-107 close ブリッジ。close 要求に対する受領 ACK。判定（`allow`）は持たず、
- * 生存している購読者が存在することだけを、判定が出る前にメインプロセスへ即座に伝える
- * （close-guard.ts の購読者不在検出）。`requestId` はメインプロセスが発行した要求 ID をそのまま
- * 返す。
- */
-export interface CloseAckPayload {
-  readonly requestId: string;
 }
 
 /**

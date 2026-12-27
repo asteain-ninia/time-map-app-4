@@ -270,15 +270,3 @@ export function buildDisplayDecisions(input: DisplayDecisionInput): DisplayDecis
   }
   return decisions;
 }
-
-/**
- * U19 が描画すべき ID（verdict !== Omitted）をフォレスト順で返す補助関数。
- * 省略された地物は描画指示に含まれない（受け入れ基準 1: 省略は描画指示に現れない）。
- */
-export function drawableIds(decisions: DisplayDecisionMap): FeatureId[] {
-  const out: FeatureId[] = [];
-  for (const [id, d] of decisions) {
-    if (d.verdict !== DISPLAY_VERDICT.Omitted) out.push(id);
-  }
-  return out;
-}

@@ -234,20 +234,6 @@ function formatCompactLon(lon: number): string {
   return `${word}${Math.abs(norm).toFixed(1)}°`;
 }
 
-/** 重複名の見分けに使う段（検査で段そのものを見るために公開する）。 */
-export const QUALIFIER_STAGE = {
-  /** 重複していない（見分けは要らない）。 */
-  None: 'none',
-  /** 〈親名〉。 */
-  Parent: 'parent',
-  /** 階層のみち。 */
-  Path: 'path',
-  /** 代表点の座標。 */
-  Position: 'position',
-} as const;
-
-export type QualifierStage = (typeof QUALIFIER_STAGE)[keyof typeof QUALIFIER_STAGE];
-
 export interface LedgerBuildInput {
   /** 一覧に出しうる地物の全件（母集団は呼び出し側が絞ってから渡す）。 */
   readonly features: readonly LedgerFeature[];
@@ -524,18 +510,4 @@ function pathOf(
     names.push(byId.get(at)?.name ?? '');
   }
   return names.join(LEDGER_STRINGS.pathSeparator);
-}
-
-/**
- * 見分けの段を返す（検査用）。実装は {@link buildQualifiers} と同じ材料を使い、
- * 段だけを返す。**画面の文字列と段が食い違わない**ように、判定の式はここ 1 か所に
- * 置いて両方が使う形にはせず、検査は文字列と段の両方をこの module から取る。
- */
-export function qualifierStageOf(
-  qualifier: string | null,
-): QualifierStage {
-  if (qualifier === null) return QUALIFIER_STAGE.None;
-  if (qualifier.startsWith(LEDGER_STRINGS.qualifierParentOpen)) return QUALIFIER_STAGE.Parent;
-  if (qualifier.includes(LEDGER_STRINGS.pathSeparator)) return QUALIFIER_STAGE.Path;
-  return QUALIFIER_STAGE.Position;
 }

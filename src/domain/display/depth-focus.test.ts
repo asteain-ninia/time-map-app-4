@@ -24,7 +24,6 @@ import {
   classifyAtThreshold,
   clampThreshold,
   depthRange,
-  drawableIds,
   NO_FOCUS,
   verticalRegion,
 } from './depth-focus';
@@ -122,6 +121,10 @@ describe('depthRange / clampThreshold', () => {
 // =============================================================================
 // 3. Global depth decisions (FR-42, 受け入れ基準 1)
 // =============================================================================
+/** 描かれる（省略されない）地物。 */
+const drawnIds = (d: ReturnType<typeof buildDisplayDecisions>) =>
+  [...d].filter(([, decision]) => decision.verdict !== DISPLAY_VERDICT.Omitted).map(([id]) => id);
+
 describe('buildDisplayDecisions — global depth only (FR-42)', () => {
   it('N=0: only the roots draw, as their own aggregate (集約形状)', () => {
     const forest = sampleForest();
@@ -133,7 +136,7 @@ describe('buildDisplayDecisions — global depth only (FR-42)', () => {
     expect(d.get(fid('mid'))?.verdict).toBe(DISPLAY_VERDICT.Omitted);
     expect(d.get(fid('leafA'))?.verdict).toBe(DISPLAY_VERDICT.Omitted);
     expect(d.get(fid('leafC'))?.verdict).toBe(DISPLAY_VERDICT.Omitted);
-    expect(drawableIds(d)).toEqual([fid('root'), fid('root2')]);
+    expect(drawnIds(d)).toEqual([fid('root'), fid('root2')]);
   });
 
   it('N=1: depth-1 features are terminal; root2->leafC (a leaf) draws its own shape', () => {
@@ -165,7 +168,7 @@ describe('buildDisplayDecisions — global depth only (FR-42)', () => {
     expect(d.get(fid('mid'))?.verdict).toBe(DISPLAY_VERDICT.Omitted);
     expect(d.get(fid('root2'))?.verdict).toBe(DISPLAY_VERDICT.Omitted);
     // 描かれるのは末端だけで、面は重複しない (クリックは必ず末端に当たる)。
-    expect(drawableIds(d)).toEqual([fid('leafA'), fid('leafB'), fid('leafC')]);
+    expect(drawnIds(d)).toEqual([fid('leafA'), fid('leafB'), fid('leafC')]);
   });
 
   it('子を持つ末端地物 (FR-35 中間状態) は展開されても自身の実形状を描く', () => {

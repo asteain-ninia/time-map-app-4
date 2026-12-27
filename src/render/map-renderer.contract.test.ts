@@ -14,8 +14,8 @@ import { Canvas2DMapRenderer } from './canvas2d-renderer';
 import { FakeCanvasSurface } from './fake-canvas';
 import type { HitTestResult, MapRenderer } from './map-renderer';
 import type { ScreenPoint, WorldPoint } from './vtransform';
-import { initialCamera, screenToWorld, worldToScreen, zoomStepAtCursor } from './vtransform';
-import { clampZoom, DEFAULT_ZOOM_RANGE } from './camera';
+import { initialCamera, screenToWorld, worldToScreen } from './vtransform';
+import { DEFAULT_ZOOM_RANGE } from './camera';
 
 const VP: Viewport = { widthCss: 800, heightCss: 600, devicePixelRatio: 2 };
 
@@ -59,9 +59,6 @@ class MockMapRenderer implements MapRenderer {
   }
   hitTest(screen: ScreenPoint): HitTestResult {
     return { world: this.screenToWorld(screen) };
-  }
-  cameraForWheelZoom(cursor: ScreenPoint, factor: number): Camera {
-    return zoomStepAtCursor(this.camera, this.viewport, cursor, factor, this.zoomRange);
   }
   effectiveZoomRange(): ZoomRange {
     return this.zoomRange;
@@ -107,19 +104,6 @@ describe('MapRenderer contract (both-sides)', () => {
         expect(r.hitTest(screen).world).toEqual(r.screenToWorld(screen));
       });
 
-      it('cameraForWheelZoom clamps and keeps the cursor world point fixed', () => {
-        r.setCamera(CAM);
-        r.setViewport(VP);
-        r.setZoomRange(DEFAULT_ZOOM_RANGE);
-        const cursor = { x: 600, y: 150 };
-        const before = r.screenToWorld(cursor);
-        const next = r.cameraForWheelZoom(cursor, 2);
-        expect(next.zoom).toBe(clampZoom(CAM.zoom * 2, DEFAULT_ZOOM_RANGE));
-        const after = worldToScreen(before, next, VP);
-        expect(after.x).toBeCloseTo(cursor.x, 6);
-        expect(after.y).toBeCloseTo(cursor.y, 6);
-      });
-
       it('drawBatch accepts an empty frame without error (教訓 5.18)', () => {
         r.setCamera(CAM);
         r.setViewport(VP);
@@ -151,7 +135,6 @@ describe('MapRenderer contract (both-sides)', () => {
     ];
     for (const s of screens) {
       expect(ra.screenToWorld(s)).toEqual(rb.screenToWorld(s));
-      expect(ra.cameraForWheelZoom(s, 1.3)).toEqual(rb.cameraForWheelZoom(s, 1.3));
     }
   });
 });
