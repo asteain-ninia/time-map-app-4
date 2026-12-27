@@ -1,9 +1,9 @@
 // 一周の輪を持つ面と相手の重なりを、相手の近くの頂点だけで計算すること（技術方針 §6.27）。
-import polygonClipping from 'polygon-clipping';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import { isOk, settledIntersection } from '../geometry/boolean-ops';
+import polygonClipping from '../geometry/polygon-clipping/polygon-clipping.js';
 import type { GeoMultiPolygon, GeoRing } from '../geometry/types';
 import { isRoundingSliver } from '../promotion/subtract-across-seam';
 import { POLE_SIDE } from '../ring';

@@ -52,6 +52,8 @@ import { launchApp, returnToViewMode, listedFeatureCount, tryCommitSquareFace } 
 import { placeSquareScene, fitHalf, placeSquareGrid, readSceneBox } from './scene-layout';
 import { createExploration, showSidebarTab } from './explore-probes';
 
+import { commitExplorationFace } from './explore-add-flow';
+import { saveExplorationSplit } from './explore-history';
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const shotDir = resolve(projectRoot, 'screenshots', '__bughunt__');
 mkdirSync(shotDir, { recursive: true });
@@ -88,7 +90,7 @@ async function knifeSplitVertical(
   ky: number,
   reach: number,
   name: string,
-): Promise<'split' | 'no-confirm' | 'no-modal' | 'no-form'> {
+): Promise<'split' | 'no-confirm' | 'no-modal' | 'no-form' | 'no-commit'> {
   // Select the target under the knife, then draw a vertical cut through it.
   await page.mouse.click(kx, ky);
   await page.waitForTimeout(70);
@@ -111,14 +113,7 @@ async function knifeSplitVertical(
   await page.waitForTimeout(120);
   const form = page.getByTestId('add-property-form');
   if (!(await form.isVisible().catch(() => false))) return 'no-form';
-  await page.getByTestId('add-name').fill(name).catch(() => undefined);
-  await page.getByTestId('add-save').click();
-  await page.waitForTimeout(220);
-  if ((await page.getByTestId('conflict-modal-root').count()) > 0) {
-    record('knife-conflict-after-split', `split "${name}" save paused on conflict modal`);
-    await page.getByTestId('conflict-cancel').click().catch(() => undefined);
-  }
-  return 'split';
+  return (await saveExplorationSplit(page, name, record)) ? 'split' : 'no-commit';
 }
 
 test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / large-count pan-zoom perf', () => {
@@ -170,9 +165,10 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
       });
       let half = nestHalf;
       let level = 0;
+      let previousNestId = '';
       for (; level < DEPTH; level += 1) {
-        const res = await tryCommitSquareFace(page, record, nest.cx, nest.cy, half, {
-          chooseLastParent: level > 0, // root has no parent; children nest in prior
+        const res = await commitExplorationFace(page, record, nest.cx, nest.cy, half, {
+          parentId: previousNestId,
           name: `nest-L${level}`,
         });
         if (res === 'conflict') {
@@ -185,7 +181,7 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
           record('nest-rejected', `level ${level} (half=${half}) rejected — nesting chain stopped`);
           break;
         }
-        await activeFeature(page);
+        previousNestId = await activeFeature(page);
         await checkCamera(page, `nest-L${level}`);
         // Single-truth-source parity after EACH level.
         await returnToViewMode(page);
@@ -195,9 +191,7 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
         if (Number.isFinite(diag) && diag !== list) {
           record('view-count-mismatch-nest', `level ${level}: feature-list=${list} diagnostics=${diag}`);
         }
-        if (list !== countBeforeNest + level + 1) {
-          record('nest-count', `after level ${level} expected ${countBeforeNest + level + 1} features, got ${list}`);
-        }
+        expect(list, 'nest-count including direct domains').toBe(countBeforeNest + 2 * level + 1);
         half = Math.round(half * 0.72); // each child strictly smaller → contained
       }
       await shot(page, 'deep-nest');
@@ -283,9 +277,7 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
           await returnToViewMode(page);
           await showSidebarTab(page, 'features');
           const afterSplit1 = await listedFeatureCount(page);
-          if (r1 === 'split' && afterSplit1 !== countBeforeSplit + 1) {
-            record('knife-split-1-count', `split#1 expected ${countBeforeSplit + 1}, got ${afterSplit1}`);
-          }
+          if (r1 === 'split') expect(afterSplit1, 'knife-split-1-count').toBe(countBeforeSplit + 1);
 
           // Second consecutive split: cut one of the halves HORIZONTALLY.
           if (await armEditTool(page, 'knife')) {
@@ -315,13 +307,7 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
                 await page.getByTestId('knife-confirm-inheritor').click().catch(() => undefined);
                 await page.waitForTimeout(120);
                 if (await page.getByTestId('add-property-form').isVisible().catch(() => false)) {
-                  await page.getByTestId('add-name').fill('split-half-2').catch(() => undefined);
-                  await page.getByTestId('add-save').click();
-                  await page.waitForTimeout(220);
-                  if ((await page.getByTestId('conflict-modal-root').count()) > 0) {
-                    await page.getByTestId('conflict-cancel').click().catch(() => undefined);
-                  }
-                  splitsDone += 1;
+                  if (await saveExplorationSplit(page, 'split-half-2', record)) splitsDone += 1;
                 }
               } else {
                 const msg = ((await page.getByTestId('knife-message').textContent().catch(() => '')) ?? '').trim();
@@ -343,9 +329,7 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
       if (Number.isFinite(diagAfterSplits) && diagAfterSplits !== countAfterSplits) {
         record('view-count-mismatch-splits', `feature-list=${countAfterSplits} diagnostics=${diagAfterSplits}`);
       }
-      if (splitsDone > 0 && countAfterSplits !== countBeforeSplit + splitsDone) {
-        record('knife-splits-count', `expected ${countBeforeSplit}+${splitsDone}=${countBeforeSplit + splitsDone} after ${splitsDone} splits, got ${countAfterSplits}`);
-      }
+      expect(countAfterSplits, 'knife-splits-count').toBe(countBeforeSplit + splitsDone);
 
       // --- MERGE (合体): re-combine two split siblings. Metamorphic: split∘merge
       //     drives the count back DOWN. -------------------------------------------

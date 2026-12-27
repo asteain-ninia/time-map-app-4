@@ -2,10 +2,10 @@
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 
-import polygonClipping from 'polygon-clipping';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createCoordinate } from '../coordinate';
+import polygonClipping from '../geometry/polygon-clipping/polygon-clipping.js';
 import type { GeoMultiPolygon } from '../geometry/types';
 import { asFeatureId } from '../ids';
 import { POLE_SIDE } from '../ring';

@@ -1,6 +1,7 @@
 // U06 の集合演算ラッパーであり、`polygon-clipping` に対する唯一の窓口である（spec §目的 / 注意点
 // 「ラッパが唯一の窓口」）。上位のモジュールはここにある union / difference / intersection を必ず
-// 使い、`polygon-clipping` を直接インポートしてはならない。
+// 使い、`polygon-clipping` を直接インポートしてはならない。ライブラリは手を入れた写しを使う
+// （./polygon-clipping/polygon-clipping.js。理由は docs/技術方針.md §2.8）。
 // `polygon-clipping` をインポートするモジュールはこのコードベース内でここだけであり、
 // レイヤー方向のリントと上位のテストでこの制約を維持する。
 //
@@ -15,22 +16,13 @@
 // 空の結果（差で消滅した場合や、重なりのない共通部分など）は正常な空のマルチポリゴンであり、
 // 拒否ではない（教訓 5.18）。
 
-// `polygon-clipping` の ESM ビルドはデフォルトエクスポートのみを持ち、`.union` / `.difference` /
-// `.intersection` / `.xor` を備えたオブジェクトを返す。名前付きエクスポートはない。
-// 名前で取り込む（`import { union } ...`）か、名前空間インポートで参照する（`import * as pc` として
-// `pc.union` と呼ぶ）と、実行時に `undefined` になり、Rollup/Vite の "X is not exported" 警告も
-// 出る。実行時に解決できるのはデフォルトインポートのみである。
-// 現在の esModuleInterop 設定の下で TypeScript はこの合成されたデフォルトをモジュール名前空間
-// （正しいシグネチャを持つ { union, difference, intersection, xor }）として型付けするため、
-// 追加の型定義やキャストは不要である。
-import polygonClipping from 'polygon-clipping';
-
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import { planarRingSignedAreaX2 } from '../geo/planar-area';
 import {
   checkMultiPolygonInvariants,
   type InvariantViolation,
 } from './invariants';
+import polygonClipping from './polygon-clipping/polygon-clipping.js';
 import {
   locatePointInMultiPolygon,
   POINT_LOCATION,
@@ -155,9 +147,9 @@ function boxesApart(a: LibMultiPolygon, b: LibMultiPolygon): boolean {
 }
 
 /**
- * 計算ライブラリが終わらずに打ち切った、最近の面の組（B510）。頂点が相手の辺にほぼ乗る形では、ライブラリの走査が
- * 辺を分け続け、内部の上限に当たって例外を投げるまで 1〜6 秒かかることがある。重なりの検出・削り・確かめは同じ組を
- * 何度も計算するので、2 回目からは待たずに断る。
+ * 計算ライブラリが終わらずに打ち切った、最近の面の組（B510）。頂点が相手の辺にほぼ乗る形では、ライブラリの走査が終わらず、
+ * 見張り（./polygon-clipping/polygon-clipping.js）が例外を投げる。そこへ進むまでに、頂点の多い面では 0.1 秒ほどかかる。
+ * 重なりの検出・削り・確かめは同じ組を何度も計算するので、2 回目からは計算せずに断る。
  *
  * 走査は和・差・共通部分のどれでも同じで（違うのは、走査の後で残す辺の選び方だけ）、入力だけで決まる。そのため、
  * 座標と並びが全部同じ組なら、演算の種類によらず同じ例外になる。ただし外接矩形が離れた組は、差だけが引く側を外して
@@ -811,7 +803,7 @@ export function settledUnion(a: GeoMultiPolygon, b: GeoMultiPolygon): BooleanOpR
     return direct; // 非数の座標またはオーバーフロー。
   }
   if (operands.some((mp) => checkMultiPolygonInvariants(mp).length > 0)) return direct;
-  // 度単位のままの共通部分は試さない。`union` が拒否した形状では、計算ライブラリが数秒かけて例外を投げることがある。
+  // 度単位のままの共通部分は試さない。`union` が拒否した形状では、同じ走査が例外になることがある。
   const settled = settle(BOOLEAN_OP.Union, a, b);
   const common = settle(BOOLEAN_OP.Intersection, a, b);
   if (!isOk(settled) || !isOk(common)) return direct;
