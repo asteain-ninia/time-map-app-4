@@ -181,6 +181,8 @@ export function snapTargetTracks(
  * （{@link applyVertexRemapToHistories}）、T より後ろの錨へも持ち込む（{@link carryShareIntoLaterAnchors}）。
  * 「頂点」の道具の吸着（{@link applyEditProposal}。掴んだ頂点は本当に動くので、T の錨が要る）が通る。重なりの競合解決の
  * 付け替え（{@link applyWeldSnap}）も、全部の年の錨へ付け替えられないときは同じこの 1 本を通る（開発ガイド §5.44）。
+ *
+ * `until` を渡せば、その年からの錨へは持ち込まない。
  */
 export function repointAsSnap(
   histories: readonly FeatureHistory[],
@@ -188,6 +190,7 @@ export function repointAsSnap(
   anchorTime: TimePoint,
   calendar: Calendar,
   repoints: (feature: Feature) => boolean,
+  until: TimePoint | null = null,
 ): FeatureHistory[] {
   const remapped = applyVertexRemapToHistories(
     histories,
@@ -197,7 +200,7 @@ export function repointAsSnap(
     calendar,
     repoints,
   );
-  return carryShareIntoLaterAnchors(remapped, snap, anchorTime, calendar, repoints);
+  return carryShareIntoLaterAnchors(remapped, snap, anchorTime, calendar, repoints, until);
 }
 
 /**
@@ -384,6 +387,7 @@ function carryShareIntoLaterAnchors(
   anchorTime: TimePoint,
   calendar: Calendar,
   repoints: (feature: Feature) => boolean,
+  until: TimePoint | null,
 ): FeatureHistory[] {
   const { pair, targetBody } = snap;
   const { dragged, target } = pair;
@@ -398,7 +402,7 @@ function carryShareIntoLaterAnchors(
     return createAnchorSnapshot(features, remapVertexStore(snapshot.vertices, [targetBody], features));
   };
   return histories.map((history) => {
-    const series = carryIntoLaterAnchors(history.series, anchorTime, null, calendar, rewrite);
+    const series = carryIntoLaterAnchors(history.series, anchorTime, until, calendar, rewrite);
     return series === history.series ? history : { featureId: history.featureId, series };
   });
 }

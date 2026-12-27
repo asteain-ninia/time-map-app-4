@@ -7,8 +7,10 @@ import { describe, expect, it } from 'vitest';
 
 import { createEditProposal, PROCESS_STATUS } from '../domain/consistency/index';
 import { buildSnapshot } from '../domain/editing/edit-flow';
+import { withLeafShape, type LeafFeature } from '../domain/feature';
 import { asRingId, asVertexId } from '../domain/ids';
 import { checkConsistency } from '../domain/persistence/index';
+import { createShape, createTerritoryRing } from '../domain/ring';
 
 import { createLiveAddBinding, createLiveShapeEditBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
@@ -88,6 +90,19 @@ describe('隣の角とちょうど同じ位置に置いた頂点', () => {
     const after = move(root, 'A', 1000, [['a0', 10, 0]]);
     expect(idAt(after, 'A', 1000, 10, 0)).toBe('n1');
     expect(at(after, 'A', 1300)).toEqual(at(root, 'A', 1300));
+    expect(issues(after)).toEqual([]);
+  });
+
+  it('より新しい年の記録に、隣の角と同じ位置の別の頂点が前からあれば、その年からはつながない', () => {
+    // A の a0 は、1500 年の記録では前から (10,0) にあり、N の n1 とは別の頂点のまま。
+    const root = project([
+      hist('N', [rec('N', 0, N)]),
+      hist('A', [rec('A', 0, box('a', 12, 0, 20, 10)), rec('A', 1500, box('a', 10, 0, 20, 10))]),
+    ]);
+    const after = move(root, 'A', 1000, [['a0', 10, 0]]);
+    expect(idAt(after, 'A', 1000, 10, 0)).toBe('n1');
+    expect(at(after, 'A', 1500)).toEqual(at(root, 'A', 1500));
+    expect(after.histories[0]).toBe(root.histories[0]);
     expect(issues(after)).toEqual([]);
   });
 
@@ -192,6 +207,48 @@ describe('動かしてできた境の途中に、隣が前から持つ頂点が�
     expect(rig.drag([12, 7], [9, 8])).toBe('committed');
     expect(at(rig.root, 'A', 1000)).toContain('m@10,5');
     expect(issues(rig.root)).toEqual([]);
+  });
+
+  it('動かした角が隣の頂点になっても、その頂点が無い年の隣に入る', () => {
+    // N の (10,6) の m は 1200 年に削除してある。
+    const m6: readonly Pt[] = [plain[0]!, plain[1]!, ['m', 10, 6], plain[2]!, plain[3]!];
+    const root = project([
+      hist('N', [rec('N', 0, m6), rec('N', 1200, plain)]),
+      hist('T', [rec('T', 0, [['t0', 12, 6], ['t1', 20, 4], ['t2', 20, 8]])]),
+    ]);
+    const after = move(root, 'T', 1000, [['t0', 10, 6]]);
+    for (const year of [1000, 1200]) expect([idAt(after, 'T', year, 10, 6), idAt(after, 'N', year, 10, 6)]).toEqual(['m', 'm']);
+    expect(starts(after, 'N')).toEqual(['0', '1200']);
+    sound(after);
+    const later = move(after, 'T', 1300, [['m', 11, 6]]);
+    expect(idAt(later, 'N', 1300, 11, 6)).toBeDefined();
+    sound(later);
+  });
+
+  it('追加した飛び地の角が隣の頂点になっても、その頂点が無い年の隣に入る', () => {
+    const m6: readonly Pt[] = [plain[0]!, plain[1]!, ['m', 10, 6], plain[2]!, plain[3]!];
+    const root = project([hist('N', [rec('N', 0, m6), rec('N', 1200, plain)]), hist('T', [rec('T', 0, box('t', 30, 0, 40, 10))])]);
+    const feature = featuresAt(root, Y(1000)).find((f) => f.id === F('T')) as LeafFeature;
+    const isle: readonly Pt[] = [['i0', 10, 6], ['i1', 14, 4], ['i2', 14, 8]];
+    const rings = [...feature.shape.rings, createTerritoryRing(asRingId('isle'), isle.map(([v]) => asVertexId(v)))];
+    const result = createLiveShapeEditBinding(mintsOf(root), UI_COMMAND_LABEL.Edit).startProcess(createEditProposal(F('T'), Y(1000), buildSnapshot({
+      feature: withLeafShape(feature, createShape(rings)), vertices: verts(isle),
+    })));
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(JSON.stringify(result));
+    expect(idAt(result.state, 'N', 1200, 10, 6)).toBe('m');
+    sound(result.state);
+  });
+
+  it('動かした角が隣の角と同じ頂点になったときも、できた境に隣の途中の頂点が入る。触らない第三の面は変わらない', () => {
+    const tri: readonly Pt[] = [['n1', 10, 0], ['a1', 20, 0], ['a2', 20, 10], ['a3', 13, 9]];
+    // W は N の西の境に接し、境の途中に N の持たない頂点 w を持つ。
+    const W: readonly Pt[] = [['w0', -9, 0], ['n0', 0, 0], ['w', 0, 5], ['n3', 0, 10], ['w3', -9, 10]];
+    const root = project([hist('N', [rec('N', 0, mid)]), hist('A', [rec('A', 0, tri)]), hist('W', [rec('W', 0, W)])]);
+    const after = move(root, 'A', 1000, [['a3', 10, 10]]);
+    expect(at(after, 'A', 1000)).toEqual(expect.arrayContaining(['n2@10,10', 'm@10,5']));
+    expect(after.histories[0]).toBe(root.histories[0]);
+    expect(after.histories[2]).toBe(root.histories[2]);
+    expect(issues(after)).toEqual([]);
   });
 
   it('動かす前から隣の頂点が途中に乗っていた境には、別の頂点を動かしても入れない', () => {
