@@ -6,6 +6,7 @@
 
 import type { MutableRefObject } from 'react';
 
+import { EDIT_TOOL } from '../../../domain/editing/drag-session';
 import { createAddHostPorts, type AddHostPorts } from '../../add/host-ports';
 import { isFilterInert } from '../../discovery/index';
 import { toolShowsVertexHandles } from '../../shell/tools';
@@ -235,7 +236,7 @@ export function createMountRender(options: MountRenderOptions): MountRender {
       }
       // HB3-4: 現在のドラッグセッションを渡し、ドラッグ中はアクティブ地物のハンドルとプレビュー
       // 輪郭をカーソルに追従するプレビュー位置に描画し、それ以外は確定位置に描画する。
-      // 別地物のセッションはビルダー側で無視するため、古い状態が混入しない（教訓 5.6）。
+      // 選んでいない地物の頂点を引いているときは、その地物も作成中の形で描く（B869）。
       //
       // FR-110: `appSettings.vertexMarkerCap`（単一の真実源は U16）を渡し、極端に大きいアクティブ
       // 地物ではハンドル描画全体を抑制して性能を保護する。既定の上限（2000）では通常の地物に
@@ -287,7 +288,7 @@ export function createMountRender(options: MountRenderOptions): MountRender {
         view,
       );
     }))),
-    // HB3-4 観測フック。編集モードでアクティブ地物のドラッグセッションが進行中であるときだけ真を
+    // HB3-4 観測フック。編集モードで、作成中の形を描くドラッグセッションが進行中であるときだけ真を
     // 返す。編集プレビューはツールオーバーレイではなく editHandles 層で合成されるため、
     // オーバーレイ由来のプレビュー数には含まれない。動作検証 E2E および `__E2E__` フックで
     // プレビューの生存を検証できるよう、フレームの `hasLivePreview` との論理和に含める。
@@ -298,7 +299,9 @@ export function createMountRender(options: MountRenderOptions): MountRender {
         // ドラッグは「頂点」「動かす」ツールでしか始まらず、ツールを切り替えると破棄されるため、
         // ここではツールを判定しない。
         transients.liveEditSession !== null &&
-        transients.liveEditSession.target.featureId === s.activeFeature
+        // 頂点の移動は、選んでいない地物でも作成中の形を描く（B869）。
+        (transients.liveEditSession.target.tool === EDIT_TOOL.VertexMove ||
+          transients.liveEditSession.target.featureId === s.activeFeature)
       );
     },
     // HB3-9 観測フック。直近に描画したフレームの描画要素の内訳を `__E2E__` へ反映する。

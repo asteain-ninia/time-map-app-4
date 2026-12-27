@@ -661,7 +661,13 @@ export function buildActiveFeatureHandlePrimitives(
   // 「オーナーが active でないなら文脈地物」を独自に再計算していた（教訓 5.7、二重実装禁止）。
   // 現在は点線アウトライン、頂点選択コンテキスト地物のハンドル、分類結果が 1 つの判定でそろう。
   const contextOwner = contextFeatureOf(activeFeature, selection);
-  if (activeFeature === null && contextOwner === null) return [];
+  // 頂点は、選んでいる地物に限らず、描かれているどの地物のものもつかめる。選んでいない地物の頂点を引いている間は、
+  // その地物も作成中の形で描く。描かないと、離した瞬間に初めて形が変わって見える（B869）。
+  const draggedOther =
+    session != null && session.target.tool === EDIT_TOOL.VertexMove && session.target.featureId !== activeFeature
+      ? session.target.featureId
+      : null;
+  if (activeFeature === null && contextOwner === null && draggedOther === null) return [];
 
   const resolution = resolveDisplayFor(root, time, displayControl);
   const parts: FeatureHandleParts[] = [];
@@ -678,12 +684,24 @@ export function buildActiveFeatureHandlePrimitives(
       }),
     );
   }
-  if (contextOwner !== null) {
+  if (draggedOther !== null) {
+    parts.push(
+      featureHandleParts(resolution, filter, draggedOther, {
+        session,
+        style,
+        previewStyle,
+        cap,
+        selection,
+        includeEdges: false,
+        view,
+      }),
+    );
+  }
+  if (contextOwner !== null && contextOwner !== draggedOther) {
     parts.push(
       featureHandleParts(resolution, filter, contextOwner, {
-        // ドラッグ中の編集操作はアクティブ地物の経路で処理する。
-        // 頂点選択コンテキスト地物は確定済みの位置だけを描画し、プレビュー輪郭やセッション由来の
-        // ドラッグ中リングは出さない。
+        // 引いている地物は上で描いた。ここでは確定済みの位置だけを描画し、プレビュー輪郭やセッション
+        // 由来のドラッグ中リングは出さない。
         session: null,
         style,
         previewStyle,

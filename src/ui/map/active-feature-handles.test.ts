@@ -322,6 +322,32 @@ describe('buildActiveFeatureHandlePrimitives (HB3-4 live drag preview)', () => {
     expect(vertexHandles(prims).some((h) => h.at.lon === 0 && h.at.lat === 0)).toBe(true);
   });
 
+  // 頂点は、選んでいる地物に限らず、描かれているどの地物のものもつかめる（B869）。
+  it.each([
+    ['何も選んでいない', null, undefined],
+    ['別の地物を選んでいる', 'other', undefined],
+    ['引いている地物の別の頂点を選んでいる', null, { selectedVertexIds: new Set([asVertexId('leaf-1-2')]), ownerFeatureId: asFeatureId('leaf-1') }],
+  ] as const)('%sときも、引いている頂点の橙の輪と作成中の形を描く', (_, active, selection) => {
+    const { root } = leafProject();
+    const session = updateDrag(
+      beginDrag({ tool: EDIT_TOOL.VertexMove, featureId: asFeatureId('leaf-1'), vertexId: asVertexId('leaf-1-0') }, { lon: 0, lat: 0 }),
+      { preview: { lon: 3, lat: 4 } },
+    );
+    const prims = buildActiveFeatureHandlePrimitives(
+      root, timePointYear(0), active === null ? null : asFeatureId(active), DISPLAY, session,
+      undefined, undefined, undefined, undefined, selection,
+    );
+    const dragged = vertexHandles(prims).filter((h) => h.at.lon === 3 && h.at.lat === 4);
+    expect(dragged).toHaveLength(1);
+    expect(dragged[0]!.ring!.stroke).toBe(DEFAULT_EDIT_HANDLE_STYLE.draggingRing.stroke);
+    expect(lines(prims).length).toBeGreaterThan(0);
+    for (const l of lines(prims)) {
+      expect(l.points.some((p) => p.lon === 3 && p.lat === 4)).toBe(true);
+      expect(l.points.some((p) => p.lon === 0 && p.lat === 0)).toBe(false);
+    }
+    expect(handles(prims).filter((h) => h.handleKind === 'edge')).toHaveLength(0);
+  });
+
   it('previews a point feature drag at the cursor', () => {
     const pt = pointFeature('pt-1', '首都', 50, 30);
     const root: DomainProject = {
