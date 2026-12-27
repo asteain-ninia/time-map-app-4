@@ -5,7 +5,7 @@ import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PROCESS_STATUS, type Conflict } from '../domain/consistency/index';
-import { asFeatureId } from '../domain/ids';
+import { asFeatureId, asVertexId } from '../domain/ids';
 import { timePointYear, timePointYearMonthDay } from '../domain/time/time-point';
 import { RESOLVED_STRINGS } from './conflict/strings';
 import { UI_COMMAND_LABEL } from './shell/command-result';
@@ -91,8 +91,9 @@ describe('重なりを解決した後の状態行の文（B662）', () => {
   function committedWith(
     first: readonly Conflict[],
     answered: readonly Conflict[],
-    followUp: Partial<Pick<ConflictPending, 'onCommitted' | 'draftSettled'>> = {},
+    followUp: Partial<Pick<ConflictPending, 'onCommitted' | 'draftSettled' | 'preference' | 'vertexRenamesIn'>> = {},
     askBeforeDraftOwnerVanishes = vi.fn(() => false),
+    recordCommit = vi.fn<(...args: unknown[]) => string>(() => ''),
   ): string | undefined {
     const before = { histories: [] };
     const after = { histories: [{}] };
@@ -110,7 +111,7 @@ describe('重なりを解決した後の状態行の文（B662）', () => {
       conflictState,
       historyRef: { current: { undoStack: [] } },
       recordAddCommit: vi.fn(),
-      recordCommit: vi.fn(() => ''),
+      recordCommit,
       askBeforeDraftOwnerVanishes,
       undoFrameLabelsRef: { current: { rename: vi.fn() } },
       statusMessageStoreRef: { current: { success, notice: vi.fn(), noticeAfter: vi.fn() } },
@@ -128,6 +129,16 @@ describe('重なりを解決した後の状態行の文（B662）', () => {
     expect(committedWith([c1], [c1, c2])).toBe(
       SPLIT_DONE + RESOLVED_STRINGS.many('ピー 直轄領', 'ワイ', 1, formatTimePoint(timePointYear(1150))),
     );
+  });
+
+  it('頂点の番号の対応は、解決した記録から作って、選んでいる頂点の付け替えに渡す', () => {
+    const c1 = conflict('c1', 'ピー 直轄領', 'ワイ', 1150);
+    const renames = new Map([[asVertexId('a0'), asVertexId('n1')]]);
+    const vertexRenamesIn = vi.fn(() => renames);
+    const recordCommit = vi.fn<(...args: unknown[]) => string>(() => '');
+    committedWith([c1], [c1], { preference: { featureId: asFeatureId('A') }, vertexRenamesIn }, undefined, recordCommit);
+    expect(vertexRenamesIn).toHaveBeenCalledWith({ histories: [{}] });
+    expect(recordCommit.mock.calls[0]?.[1]).toEqual({ featureId: asFeatureId('A'), vertexRenames: renames });
   });
 
   it('入力を破棄する確認を省くかは、記録した後の受け口の有無でなく、省く理由の有無で決める', () => {
