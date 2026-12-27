@@ -21,7 +21,7 @@ import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { createCoordinate, type WorldCoordinate } from '../../domain/coordinate';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import { msgNewFeatureStaysDirectDomain } from '../../domain/affiliation/messages';
-import { drillRegion, toEditProposal as toDrillEditProposal } from '../../domain/drill/index';
+import { toEditProposal as toDrillEditProposal } from '../../domain/drill/index';
 import { MSG_DRILL_OPERATION_NAME } from '../../domain/drill/messages';
 import { MSG_SPLIT_OPERATION_NAME } from '../../domain/knife/messages';
 import { toAffiliationEditProposal } from '../../domain/editing/apply-affiliation-proposal';
@@ -31,7 +31,7 @@ import { existenceIndexOf, existenceIntervals } from '../../domain/hierarchy/exi
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId, type AnchorId, type FeatureId } from '../../domain/ids';
 import { createClosedKnifeLine, createOpenKnifeLine } from '../../domain/knife/knife-line';
-import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from '../../domain/knife/proposal';
+import { createInheritanceChoiceAt, toEditProposal } from '../../domain/knife/proposal';
 import { checkSplittable, executeSplit, SPLIT_CHECK_STATUS } from '../../domain/knife/split-geometry';
 import {
   checkConsistency,
@@ -55,6 +55,7 @@ import { featuresAt, verticesAt } from '../live-lookup';
 import { buildEndHereIntent, buildSetEndIntent, type AnchorIntervalEditIntent } from '../property/index';
 import { applyToEnd } from '../../test-support/apply-to-end';
 import { childIdsIn } from '../../domain/hierarchy/fixtures-existence';
+import { drillOnScreen, splitOnScreen } from '../../test-support/screen-proposals';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -193,7 +194,7 @@ function split(root: DomainProject, id: string, year: number, lon: number, resol
     nextVertexId: () => asVertexId(`${p}kv${String((n += 1))}`),
     nextRingId: () => asRingId(`${p}kr${String((n += 1))}`),
   };
-  const proposal = assembleSplitProposal({
+  const proposal = splitOnScreen(root, t, {
     target: feature,
     store: store.byId,
     result,
@@ -237,7 +238,7 @@ function drill(root: DomainProject, id: string, year: number, x0: number, y0: nu
     nextVertexId: () => asVertexId(`${p}dv${String((n += 1))}`),
     nextRingId: () => asRingId(`${p}dr${String((n += 1))}`),
   };
-  const drilled = drillRegion({
+  const drilled = drillOnScreen(root, {
     target: target as LeafFeature,
     store: verticesAt(root, t),
     region: [createCoordinate(x0, y0), createCoordinate(x0 + 6, y0), createCoordinate(x0 + 3, y0 + 6)],
@@ -881,7 +882,7 @@ it.each([false, true])('B36: 幅広い面の分割で上下の境と隣の共有
     nextVertexId: () => asVertexId(`b36-point-${++next}`),
     nextRingId: () => asRingId(`b36-ring-${++next}`),
   };
-  const proposal = assembleSplitProposal({
+  const proposal = splitOnScreen(root, t, {
     target: feature, store: store.byId, result: result!, choice: createInheritanceChoiceAt(0),
     nonInherited: { attributes: createBasicAttributes('east', 100, 100), color: PIECE_COLOR }, ids,
   });
@@ -938,7 +939,7 @@ it.each([
     nextVertexId: () => asVertexId(`b36-point-${++next}`),
     nextRingId: () => asRingId(`b36-ring-${++next}`),
   };
-  const proposal = assembleSplitProposal({
+  const proposal = splitOnScreen(root, t, {
     target: feature, store: store.byId, result: result!, choice: createInheritanceChoiceAt(0),
     nonInherited: { attributes: createBasicAttributes('east', 100, 100), color: PIECE_COLOR }, ids,
   });
@@ -989,7 +990,7 @@ it('B36: 頂点の 1 目盛り隣を渡る線でも、その頂点で切って�
     nextVertexId: () => asVertexId(`near-point-${++next}`),
     nextRingId: () => asRingId(`near-ring-${++next}`),
   };
-  const proposal = assembleSplitProposal({
+  const proposal = splitOnScreen(root, t, {
     target: feature, store: store.byId, result: result!, choice: createInheritanceChoiceAt(0),
     nonInherited: { attributes: createBasicAttributes('other', 100, 100), color: PIECE_COLOR }, ids,
   });

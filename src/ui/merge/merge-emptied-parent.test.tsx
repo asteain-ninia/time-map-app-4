@@ -28,7 +28,6 @@ import type { Feature } from '../../domain/feature';
 import { existingSliceAt } from '../../domain/hierarchy/existence';
 import { asFeatureId, asRingId, asVertexId, type FeatureId, type ShapeToolIdPorts } from '../../domain/ids';
 import {
-  buildMergeProposal,
   mergeGainingParentId,
   MERGE_STATUS,
   toMergeEditProposal,
@@ -43,6 +42,7 @@ import { createLiveMergeBinding } from '../consistency-binding';
 import { REPARENT_STRINGS } from '../reparent/strings';
 import { mergeEmptiedNotice } from './merge-emptied-notice';
 import { childIdsIn } from '../../domain/hierarchy/fixtures-existence';
+import { mergeOnScreen } from '../../test-support/screen-proposals';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -172,7 +172,7 @@ function proposeAt(
     nextVertexId: () => asVertexId(`${idPrefix}mv-${String((n += 1))}`),
     nextRingId: () => asRingId(`${idPrefix}mr-${String((n += 1))}`),
   };
-  const merge = buildMergeProposal({
+  const merge = mergeOnScreen(root, Y(year), {
     features: featuresAt(root, year),
     vertices: createVertexStore(verticesAt(root, year)),
     targetIds,

@@ -19,7 +19,7 @@ import { createCoordinate, type WorldCoordinate } from '../../domain/coordinate'
 import { createLeafFeature, FEATURE_KIND, referencedVertexIds, type LeafFeature } from '../../domain/feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/ids';
 import { createOpenKnifeLine } from '../../domain/knife/knife-line';
-import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from '../../domain/knife/proposal';
+import { createInheritanceChoiceAt, toEditProposal } from '../../domain/knife/proposal';
 import { executeSplit } from '../../domain/knife/split-geometry';
 import { checkConsistency } from '../../domain/persistence/consistency';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
@@ -27,12 +27,12 @@ import type { FeatureHistory } from '../../domain/persistence/index';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../../domain/vertex';
-import { createVertexReuseCheck } from '../../domain/vertex-reuse';
 import { createLiveKnifeBinding, createLiveShapeEditBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { UI_COMMAND_LABEL } from '../shell/command-result';
 import { applyToEnd, type ApplyingBinding } from '../../test-support/apply-to-end';
+import { splitOnScreen } from '../../test-support/screen-proposals';
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
 const Y = timePointYear;
@@ -152,7 +152,7 @@ class Session {
       createOpenKnifeLine([createCoordinate(lon, -80), createCoordinate(lon, 80)]),
     );
     if (result === undefined) throw new Error('分けられない線');
-    const proposal = assembleSplitProposal({
+    const proposal = splitOnScreen(this.root, t, {
       target,
       store: store.byId,
       result,
@@ -167,8 +167,6 @@ class Session {
         nextVertexId: this.access.nextVertexId,
         nextRingId: this.access.nextRingId,
       },
-      // 画面と同じく、後ろの錨に出てくる頂点は新しい片に使い回さない（`useKnifeTool`）。
-      reusable: createVertexReuseCheck(this.root.histories, t, CAL),
     });
     this.commit(
       createLiveKnifeBinding(this.access),

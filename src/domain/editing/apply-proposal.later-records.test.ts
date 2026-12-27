@@ -31,7 +31,7 @@ import { AffiliationDirectDomainError } from '../affiliation/direct-domain-refus
 import { AffiliationParentCycleError } from '../affiliation/parent-cycle-refusal';
 import { buildAffiliationProposalForTargets } from '../affiliation/proposal';
 import { propertyInherit } from '../merge/decision';
-import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../merge/proposal';
+import { MERGE_STATUS, toMergeEditProposal } from '../merge/proposal';
 import { aggregate, anchorOf, eachInOwnSeries, fid, leafTile } from '../deletion/fixtures';
 import { createLeafFeature, isTopLevelByUser, withKindLabel, type Feature } from '../feature';
 import { existingSliceAt } from '../hierarchy/existence';
@@ -51,6 +51,7 @@ import { createVertexStore, type Vertex } from '../vertex';
 
 import { applyMergeProposal } from './apply-merge-proposal';
 import { applyAffiliationProposal, toAffiliationEditProposal } from './apply-affiliation-proposal';
+import { mergeOnScreen } from '../../test-support/screen-proposals';
 
 const calendar = getCalendar('gregorian');
 const y = timePointYear;
@@ -1067,7 +1068,7 @@ describe('B160 の写し: 結ぶで上位領域に既存を選ぶ', () => {
       ],
     });
     let n = 0;
-    const r = buildMergeProposal({
+    const r = mergeOnScreen(withLater, timePointYear(3200), {
       features: featuresAt(withLater, 3200),
       vertices: createVertexStore(verticesAt(withLater, 3200)),
       targetIds: [fid('A'), fid('B')],

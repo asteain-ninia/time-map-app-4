@@ -20,7 +20,6 @@ import type { Feature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId, type ShapeToolIdPorts } from '../../domain/ids';
 import {
   allowedMergeParentCandidates,
-  buildMergeProposal,
   MERGE_STATUS,
   msgMergeParentCycle,
   toMergeEditProposal,
@@ -35,6 +34,7 @@ import { type Vertex } from '../../domain/vertex';
 import { createLiveMergeBinding } from '../consistency-binding';
 import { featuresAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
 import { formatTimePoint } from '../timeline/time-display';
+import { mergeOnScreen } from '../../test-support/screen-proposals';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -107,7 +107,7 @@ function world(dUnder: number, dParent: 'Y' | 'H', dLeaves?: number): DomainProj
 /** `year` 年に連合 A と連合 G を結合し、結果地物を `decision` に置く確定を、画面と同じ道で走らせる。 */
 /** 3200 年に連合 A と連合 G を結合する提案（`decision` に置く）。 */
 function proposeAG(root: DomainProject, year: number, decision: ParentDecision, ids: ShapeToolIdPorts) {
-  return buildMergeProposal({
+  return mergeOnScreen(root, Y(year), {
     features: featuresAt(root, Y(year)),
     vertices: verticesAt(root, Y(year)),
     targetIds: [fid('A'), fid('G')],
@@ -394,7 +394,7 @@ describe('B301: 末端地物を行き先にする結合', () => {
       nextRingId: () => asRingId(`mr-${String((n += 1))}`),
     };
     const at = timePointYearMonthDay(0, 1, 2);
-    const merge = buildMergeProposal({
+    const merge = mergeOnScreen(before, at, {
       features: featuresAt(before, at),
       vertices: verticesAt(before, at),
       targetIds: [fid('C'), fid('D')],

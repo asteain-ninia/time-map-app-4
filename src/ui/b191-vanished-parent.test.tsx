@@ -21,9 +21,9 @@ import { FEATURE_KIND, type Feature } from '../domain/feature';
 import { createIdGeneratorState } from '../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
-import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from '../domain/knife/proposal';
+import { createInheritanceChoiceAt, toEditProposal } from '../domain/knife/proposal';
 import { PROPERTY_DECISION } from '../domain/merge/decision';
-import { buildMergeProposal, MERGE_STATUS, toMergeEditProposal } from '../domain/merge/index';
+import { MERGE_STATUS, toMergeEditProposal } from '../domain/merge/index';
 import { executeSplit } from '../domain/knife/split-geometry';
 import { checkConsistency, type DomainProject, type FeatureHistory } from '../domain/persistence/index';
 import { checkBeforeSave, isBlockingPreSaveProblem } from '../domain/persistence/pre-save';
@@ -39,6 +39,7 @@ import { buildChangeStartIntent, buildDeleteAnchorIntent } from './property/inde
 import { applyResolutionAt } from './consistency-resolution';
 import { INCONSISTENCY } from '../domain/persistence/index';
 import { SUBTRACT_REJECTION, subtractRepairPeriods } from './file-ops/repair-overlap-subtract';
+import { mergeOnScreen, splitOnScreen } from '../test-support/screen-proposals';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -100,7 +101,7 @@ function split(root: DomainProject, id: string, year: number, lon: number): { st
     nextVertexId: () => asVertexId(`${p}kv${String((n += 1))}`),
     nextRingId: () => asRingId(`${p}kr${String((n += 1))}`),
   };
-  const proposal = assembleSplitProposal({
+  const proposal = splitOnScreen(root, t, {
     target: feature,
     store: store.byId,
     result,
@@ -153,7 +154,7 @@ function merge(root: DomainProject, year: number, targetIds: readonly string[]):
     nextVertexId: () => asVertexId(`${p}mv${String((n += 1))}`),
     nextRingId: () => asRingId(`${p}mr${String((n += 1))}`),
   };
-  const r = buildMergeProposal({
+  const r = mergeOnScreen(root, t, {
     features: featuresAt(root, t),
     vertices: verticesAt(root, t),
     targetIds: targetIds.map(fid),

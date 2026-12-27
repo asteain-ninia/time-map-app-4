@@ -36,7 +36,7 @@ import { createEditProposal, PROCESS_STATUS } from '../domain/consistency/index'
 import { createCoordinate, type WorldCoordinate } from '../domain/coordinate';
 import { deleteFeatureFromHistories } from '../domain/deletion/bundle';
 import { aggregate, anchorOf, leafTile } from '../domain/deletion/fixtures';
-import { DRILL_STATUS, drillRegion } from '../domain/drill/drill';
+import { DRILL_STATUS } from '../domain/drill/drill';
 import { toEditProposal as toDrillEditProposal } from '../domain/drill/proposal';
 import { unexplainedSliceDifferences } from '../domain/hierarchy/fixtures-existence';
 import { FEATURE_KIND, createLeafFeature, referencedVertexIds, withAttributes, withLeafShape, type Feature, type LeafFeature } from '../domain/feature';
@@ -44,10 +44,10 @@ import { createGeoParams } from '../domain/geo/geo-params';
 import { createIdGeneratorState } from '../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
-import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal as toSplitEditProposal } from '../domain/knife/proposal';
+import { createInheritanceChoiceAt, toEditProposal as toSplitEditProposal } from '../domain/knife/proposal';
 import { executeSplit, largestPieceIndex } from '../domain/knife/split-geometry';
 import { propertyInherit } from '../domain/merge/decision';
-import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../domain/merge/proposal';
+import { MERGE_STATUS, toMergeEditProposal } from '../domain/merge/proposal';
 import { detectRecordsOutsideOwnSeries } from '../domain/persistence/consistency';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../domain/persistence/fixtures';
 import type { DomainProject, FeatureHistory } from '../domain/persistence/serialize';
@@ -71,6 +71,7 @@ import { createLiveAddBinding } from './consistency-binding';
 import { createBulkKindLabelCommandForRoot } from './bulk-kind-label-command';
 import { screenReaderMismatches } from './fixtures-screen-existence';
 import { applyToEnd } from '../test-support/apply-to-end';
+import { drillOnScreen, mergeOnScreen, splitOnScreen } from '../test-support/screen-proposals';
 
 /** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */
 const GEO = createGeoParams(40075, 0);
@@ -352,7 +353,7 @@ function applyOp(root: DomainProject, op: Op, ids: Minter): DomainProject | null
                 const to = pick(aggregates, op.b);
                 return to === undefined ? parentNone : parentExisting(to.id);
               })();
-      const r = buildMergeProposal({
+      const r = mergeOnScreen(root, at, {
         features,
         vertices: store,
         targetIds: [first.id, second.id],
@@ -381,7 +382,7 @@ function applyOp(root: DomainProject, op: Op, ids: Minter): DomainProject | null
           })();
       const result = executeSplit(target, store, createOpenKnifeLine(line));
       if (result === undefined) return null;
-      const proposal = assembleSplitProposal({
+      const proposal = splitOnScreen(root, at, {
         target,
         store: store.byId,
         result,
@@ -397,7 +398,7 @@ function applyOp(root: DomainProject, op: Op, ids: Minter): DomainProject | null
       const box = boxOf(target, store);
       if (box === undefined) return null;
       const r = Math.min(box.maxLon - box.minLon, box.maxLat - box.minLat) * 0.15;
-      const drilled = drillRegion({
+      const drilled = drillOnScreen(root, {
         target,
         store,
         region: square((box.minLon + box.maxLon) / 2, (box.minLat + box.maxLat) / 2, r),

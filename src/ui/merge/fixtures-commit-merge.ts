@@ -10,7 +10,7 @@ import { aggregate, fid, history, leafTile } from '../../domain/deletion/fixture
 import type { Feature, LeafFeature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { PROPERTY_DECISION, propertyInherit } from '../../domain/merge/decision';
-import { buildMergeProposal, createNeighbourBorders, MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/index';
+import { MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/index';
 import {
   PARSE_OUTCOME,
   checkConsistency,
@@ -28,6 +28,7 @@ import { createLiveMergeBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
 import { buildEmptyProject } from '../file-ops/save-context';
 import { featuresAt, verticesAt } from '../live-lookup';
+import { mergeOnScreen } from '../../test-support/screen-proposals';
 
 export const calendar = getCalendar('gregorian');
 export const Y = timePointYear;
@@ -52,7 +53,7 @@ export function commitMerge(
     nextVertexId: () => asVertexId(next('merged-v')),
     nextRingId: () => asRingId(next('merged-r')),
   };
-  const built = buildMergeProposal({
+  const built = mergeOnScreen(root, at, {
     features: featuresAt(root, at),
     vertices: verticesAt(root, at),
     targetIds: targetIds.map(fid),
@@ -62,7 +63,6 @@ export function commitMerge(
       properties: { attributes: createBasicAttributes('R', 0, 1), color: createColorInfo(true, '#102030', '#405060', '#708090') },
     },
     ids,
-    neighbours: createNeighbourBorders(root.histories, targetIds.map(fid)),
     ...(carryAcrossAbsence === undefined ? {} : { carryAcrossAbsence }),
   });
   if (built.status !== MERGE_STATUS.Proposal) throw new Error(`合体の提案が断られた: ${JSON.stringify(built)}`);

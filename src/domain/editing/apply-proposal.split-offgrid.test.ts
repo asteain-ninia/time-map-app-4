@@ -25,7 +25,6 @@ import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
 import { freshIdPorts } from '../knife/fixtures';
 import { createOpenKnifeLine } from '../knife/knife-line';
 import {
-  assembleSplitProposal,
   createInheritanceChoiceAt,
   toEditProposal,
 } from '../knife/proposal';
@@ -42,6 +41,7 @@ import { applyEditProposal } from './apply-proposal';
 import { applySplitProposal } from './apply-carve-proposal';
 import { computeHandles } from './handles';
 import { createGeoParams } from '../geo/geo-params';
+import { splitOnScreen } from '../../test-support/screen-proposals';
 
 /** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */
 const KNIFE_TEST_GEO = createGeoParams(40075, 0);
@@ -96,7 +96,7 @@ function split(corners: readonly WorldCoordinate[] = CORNERS): { root: DomainPro
   const bottom = createCoordinate(-10.4226374 - 0.2 * 0.8599909, -14.9065097 - 0.2 * 44.7195291);
   const result = executeSplit(a, world(root).store, createOpenKnifeLine([top, bottom]));
   if (result === undefined) throw new Error('分けられない');
-  const proposal = assembleSplitProposal({
+  const proposal = splitOnScreen(root, T, {
     target: a,
     store: world(root).store.byId,
     result,

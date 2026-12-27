@@ -72,6 +72,7 @@ import { RING_BREAK_PHRASE_TEXT, RING_HIERARCHY_GATE_STRINGS } from './strings';
 import { editRejectionMessage, ringShapeViolationsIntroduced } from './ring-hierarchy-gate';
 import { formatTimePoint } from './timeline/time-display';
 import { applyToEnd } from '../test-support/apply-to-end';
+import { mergeOnScreen, splitOnScreen } from '../test-support/screen-proposals';
 
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 
@@ -732,7 +733,6 @@ describe('createLiveKnifeBinding — a clean axis-aligned split commits without 
     const { createOpenKnifeLine } = await import('../domain/knife/knife-line');
     const { executeSplit } = await import('../domain/knife/split-geometry');
     const {
-      assembleSplitProposal,
       createInheritanceChoice,
       toEditProposal,
       INHERITANCE_SIDE,
@@ -755,7 +755,7 @@ describe('createLiveKnifeBinding — a clean axis-aligned split commits without 
     const result = executeSplit(feature, store, line);
     expect(result).toBeDefined();
     if (!result) return;
-    const split = assembleSplitProposal({
+    const split = splitOnScreen(root, timePointYear(1000), {
       target: feature,
       store: store.byId,
       result,
@@ -902,7 +902,7 @@ describe('makeCommand — deleted set is filled from the history delta (ring-edi
   // (reresolve Step 2), which runs AFTER the deleted-prune (Step 1). Prove the end state
   // is activeFeature === resultFeatureId even when a merged-away target was selected.
   it('merge (N→1) reports the folded targets as deleted yet the result stays selected (Step 2 preference wins)', async () => {
-    const { buildMergeProposal, toMergeEditProposal, MERGE_STATUS } = await import(
+    const { toMergeEditProposal, MERGE_STATUS } = await import(
       '../domain/merge/index'
     );
     const { PARENT_DECISION } = await import('../domain/affiliation/decision');
@@ -950,7 +950,7 @@ describe('makeCommand — deleted set is filled from the history delta (ring-edi
     });
 
     let n = 0;
-    const merge = buildMergeProposal({
+    const merge = mergeOnScreen(root, timePointYear(1000), {
       features: featuresAtLive(root, timePointYear(1000)),
       vertices: verticesAtLive(root, timePointYear(1000)),
       targetIds: [a.feature.id, bFeature.id],

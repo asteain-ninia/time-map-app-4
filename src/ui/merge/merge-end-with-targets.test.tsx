@@ -31,7 +31,6 @@ import { aggregate, anchorOf, eachInOwnSeries, fid, leafTile } from '../../domai
 import { FEATURE_KIND, type Feature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId, type AnchorId, type ShapeToolIdPorts } from '../../domain/ids';
 import {
-  buildMergeProposal,
   MERGE_STATUS,
   toMergeEditProposal,
 } from '../../domain/merge/index';
@@ -55,6 +54,7 @@ import { previewAnchorIntervalForRoot } from '../consistency-interval-binding';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { buildEndHereIntent, buildSetEndIntent, type AnchorIntervalEditIntent } from '../property/index';
 import { childIdsIn } from '../../domain/hierarchy/fixtures-existence';
+import { mergeOnScreen } from '../../test-support/screen-proposals';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -221,7 +221,7 @@ interface MergeOptions {
 function merge(root: DomainProject, year: number, targetIds: readonly string[], options: MergeOptions = {}): Done {
   const t = Y(year);
   const ids = idPorts();
-  const proposal = buildMergeProposal({
+  const proposal = mergeOnScreen(root, t, {
     features: featuresAt(root, t),
     vertices: createVertexStore([...verticesAt(root, t).byId.values()]),
     targetIds: targetIds.map(fid),

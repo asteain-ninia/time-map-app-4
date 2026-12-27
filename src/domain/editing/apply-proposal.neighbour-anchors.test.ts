@@ -24,24 +24,23 @@ import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '.
 import { freshIdPorts } from '../knife/fixtures';
 import { createOpenKnifeLine } from '../knife/knife-line';
 import {
-  assembleSplitProposal,
   createInheritanceChoiceAt,
   toEditProposal,
 } from '../knife/proposal';
 import { executeSplit, largestPieceIndex } from '../knife/split-geometry';
 import { parentNone, propertyNew } from '../merge/decision';
 import { makeIdPorts } from '../merge/fixtures';
-import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../merge/proposal';
+import { MERGE_STATUS, toMergeEditProposal } from '../merge/proposal';
 import { INCONSISTENCY, checkConsistency } from '../persistence/consistency';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
 import type { DomainProject, FeatureHistory } from '../persistence/index';
 import { createShape, createTerritoryRing } from '../ring';
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../vertex';
-import { createVertexReuseCheck } from '../vertex-reuse';
 import { applySplitProposal } from './apply-carve-proposal';
 import { applyMergeProposal } from './apply-merge-proposal';
 import { createGeoParams } from '../geo/geo-params';
+import { mergeOnScreen, splitOnScreen } from '../../test-support/screen-proposals';
 
 /** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */
 const KNIFE_TEST_GEO = createGeoParams(40075, 0);
@@ -116,14 +115,13 @@ function splitAt(root: DomainProject, targetId: string, year: number, line: read
   const store = createVertexStore(world.vertices);
   const result = executeSplit(feature, store, createOpenKnifeLine([...line]));
   if (result === undefined) throw new Error('分けられない線');
-  const proposal = assembleSplitProposal({
+  const proposal = splitOnScreen(root, timePointYear(year), {
     target: feature,
     store: store.byId,
     result,
     choice: createInheritanceChoiceAt(largestPieceIndex(result, KNIFE_TEST_GEO)),
     nonInherited: { attributes: createBasicAttributes('新しい片', year, 3000), color: COLOR },
     ids: freshIdPorts(),
-    reusable: createVertexReuseCheck(root.histories, timePointYear(year), CAL),
   });
   return { proposal, after: applySplitProposal(root, toEditProposal(proposal, timePointYear(year)), CAL) };
 }
@@ -135,14 +133,13 @@ function splitAt(root: DomainProject, targetId: string, year: number, line: read
  */
 function mergeAt(root: DomainProject, targetIds: readonly string[], year: number) {
   const world = at(root, year);
-  const built = buildMergeProposal({
+  const built = mergeOnScreen(root, timePointYear(year), {
     features: world.features,
     vertices: createVertexStore(world.vertices),
     targetIds: targetIds.map((x) => asFeatureId(x)),
     parentDecision: parentNone,
     propertyDecision: propertyNew({ attributes: createBasicAttributes('結んだ国', 0, 3000), color: COLOR }),
     ids: makeIdPorts(),
-    reusable: createVertexReuseCheck(root.histories, timePointYear(year), CAL),
   });
   if (built.status !== MERGE_STATUS.Proposal) throw new Error(JSON.stringify(built).slice(0, 200));
   return {

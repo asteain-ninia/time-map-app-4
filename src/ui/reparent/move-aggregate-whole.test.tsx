@@ -24,7 +24,7 @@ import { buildForest } from '../../domain/hierarchy/forest';
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { propertyInherit } from '../../domain/merge/decision';
-import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../../domain/merge/index';
+import { MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/index';
 import { checkConsistency, isParsed, manifestToProject, parseManifest, serialize, type DomainProject, type FeatureHistory } from '../../domain/persistence/index';
 import { checkBeforeSave } from '../../domain/persistence/pre-save';
 import { collectRawIds } from '../../domain/promotion/materialize-over-time';
@@ -40,6 +40,7 @@ import { reparentCarryNotice } from './carry-notice';
 import { REPARENT_CHOICE, ReparentOptionsDialog } from './ReparentOptionsDialog';
 import { REPARENT_STRINGS } from './strings';
 import { childIdsIn } from '../../domain/hierarchy/fixtures-existence';
+import { mergeOnScreen } from '../../test-support/screen-proposals';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -450,7 +451,7 @@ describe('国が後の年に別の地物の下へ入る記録があり、その�
       nextVertexId: () => asVertexId(`mv-${String((n += 1))}`),
       nextRingId: () => asRingId(`mr-${String((n += 1))}`),
     };
-    const built = buildMergeProposal({
+    const built = mergeOnScreen(before, t, {
       features: featuresAt(before, t),
       vertices: verticesAt(before, t),
       targetIds: [fid('A'), fid(other)],

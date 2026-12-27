@@ -30,14 +30,13 @@ import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId, type Ver
 import { freshIdPorts } from '../knife/fixtures';
 import { createOpenKnifeLine } from '../knife/knife-line';
 import {
-  assembleSplitProposal,
   createInheritanceChoiceAt,
   toEditProposal,
 } from '../knife/proposal';
 import { executeSplit, largestPieceIndex } from '../knife/split-geometry';
 import { parentNone, propertyNew } from '../merge/decision';
 import { makeIdPorts } from '../merge/fixtures';
-import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../merge/proposal';
+import { MERGE_STATUS, toMergeEditProposal } from '../merge/proposal';
 import { INCONSISTENCY, checkConsistency } from '../persistence/consistency';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
 import type { DomainProject, FeatureHistory } from '../persistence/index';
@@ -45,12 +44,12 @@ import { createShape, createTerritoryRing } from '../ring';
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
 import { vertexCoordKey } from '../vertex-weld';
-import { createMergeVertexReuseCheck, createVertexReuseCheck } from '../vertex-reuse';
 import { createEditProposal } from '../consistency/types';
 import { applyEditProposal } from './apply-proposal';
 import { applySplitProposal } from './apply-carve-proposal';
 import { applyMergeProposal } from './apply-merge-proposal';
 import { createGeoParams } from '../geo/geo-params';
+import { mergeOnScreen, splitOnScreen } from '../../test-support/screen-proposals';
 
 /** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */
 const KNIFE_TEST_GEO = createGeoParams(40075, 0);
@@ -575,14 +574,13 @@ describe('後の錨で頂点が動く・名前だけ変わる・隣の面や集�
         const store = createVertexStore(w.vertices);
         const result = executeSplit(a, store, createOpenKnifeLine([c(cutX, -1), c(cutX, 11)]));
         if (result === undefined) return;
-        const proposal = assembleSplitProposal({
+        const proposal = splitOnScreen(root, timePointYear(t), {
           target: a,
           store: store.byId,
           result,
           choice: createInheritanceChoiceAt(largestPieceIndex(result, KNIFE_TEST_GEO)),
           nonInherited: { attributes: createBasicAttributes('片', t, 3000), color: COLOR },
           ids: freshIdPorts(),
-          reusable: createVertexReuseCheck(root.histories, timePointYear(t), CAL),
         });
         const after = applySplitProposal(root, toEditProposal(proposal, timePointYear(t)), CAL);
         expect(divergenceCount(after)).toBe(0);
@@ -612,14 +610,13 @@ describe('後の錨で頂点が動く・名前だけ変わる・隣の面や集�
       fc.property(worldArb, ({ root, t, years }) => {
         expect(divergenceCount(root)).toBe(0);
         const w = at(root, t);
-        const built = buildMergeProposal({
+        const built = mergeOnScreen(root, timePointYear(t), {
           features: w.features,
           vertices: createVertexStore(w.vertices),
           targetIds: [asFeatureId('A'), asFeatureId('B')],
           parentDecision: parentNone,
           propertyDecision: propertyNew({ attributes: createBasicAttributes('結', 0, 3000), color: COLOR }),
           ids: makeIdPorts(),
-          reusable: createMergeVertexReuseCheck(root.histories, timePointYear(t), CAL),
         });
         if (built.status !== MERGE_STATUS.Proposal) throw new Error('結べない');
         const after = applyMergeProposal(root, toMergeEditProposal(built.proposal, timePointYear(t)), CAL);
@@ -642,14 +639,13 @@ describe('後の錨で頂点が動く・名前だけ変わる・隣の面や集�
         const root = withGapAfter(drawn, 'A', t);
         expect(divergenceCount(root)).toBe(0);
         const w = at(root, t);
-        const built = buildMergeProposal({
+        const built = mergeOnScreen(root, timePointYear(t), {
           features: w.features,
           vertices: createVertexStore(w.vertices),
           targetIds: [asFeatureId('A'), asFeatureId('B')],
           parentDecision: parentNone,
           propertyDecision: propertyNew({ attributes: createBasicAttributes('結', 0, 3000), color: COLOR }),
           ids: makeIdPorts(),
-          reusable: createMergeVertexReuseCheck(root.histories, timePointYear(t), CAL),
         });
         if (built.status !== MERGE_STATUS.Proposal) throw new Error('結べない');
         const after = applyMergeProposal(root, toMergeEditProposal(built.proposal, timePointYear(t)), CAL);

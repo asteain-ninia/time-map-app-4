@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { createBasicAttributes } from '../../domain/attributes';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { createCoordinate } from '../../domain/coordinate';
-import { DRILL_REJECT, DRILL_STATUS, drillRegion, toEditProposal } from '../../domain/drill/index';
+import { DRILL_REJECT, DRILL_STATUS, toEditProposal } from '../../domain/drill/index';
 import { FEATURE_KIND, type LeafFeature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { continuousCorners } from '../../domain/world-ring/pole-corner';
@@ -23,22 +23,22 @@ import {
 } from '../fixtures-world-circling';
 import { featureByIdAt } from '../live-lookup';
 import { createDrillBootstrap } from '../tool-bootstraps';
+import { drillOnScreen } from '../../test-support/screen-proposals';
 
 /** `target` から範囲をくり抜いて確定した結果。断られたら理由。新しい地物の番号は NEW1。 */
 function outcome(root: DomainRoot, region: readonly LonLat[], year = 1000, target = 'A') {
   let n = 0;
-  const { ids, resolveFeature, resolveStore, reusableVertex, startProcess } =
+  const { ids, resolveFeature, resolveStore, startProcess } =
     createDrillBootstrap(() => root, () => Y(year), (prefix) => `${prefix === 'f' ? 'NEW' : `${prefix}-n`}${String((n += 1))}`, () => true);
   const next = { ...ids, nextFeatureId: () => asFeatureId('NEW1'), nextVertexId: () => asVertexId(`n${String((n += 1))}`), nextRingId: () => asRingId(`nr${String((n += 1))}`) };
   const feature = resolveFeature(F(target)) as LeafFeature;
-  const drilled = drillRegion({
+  const drilled = drillOnScreen(root, {
     target: feature,
     store: resolveStore(),
     region: continuousCorners(region.map(([lon, lat]) => createCoordinate(lon, lat))),
     editBaseTime: Y(year),
     newProperties: { attributes: createBasicAttributes('新', 0, 9999), color: feature.color },
     ids: next,
-    reusable: reusableVertex(),
   });
   return drilled.status === DRILL_STATUS.Rejected ? { reason: drilled.reason } : startProcess(toEditProposal(drilled.proposal, Y(year)));
 }

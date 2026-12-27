@@ -8,13 +8,14 @@ import { referencedVertexIds } from '../../domain/feature';
 import { toCell } from '../../domain/geometry/quantize';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { createClosedKnifeLine } from '../../domain/knife/knife-line';
-import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from '../../domain/knife/proposal';
+import { createInheritanceChoiceAt, toEditProposal } from '../../domain/knife/proposal';
 import { executeSplit } from '../../domain/knife/split-geometry';
 import { serialize } from '../../domain/persistence';
 import { createLiveKnifeBinding } from '../consistency-binding';
 import { expectSound, face, oneYear, N, type LonLat } from '../fixtures-world-circling';
 import { F, project, Y } from '../fixtures-vanish-shape';
 import { featureByIdAt, verticesAt } from '../live-lookup';
+import { splitOnScreen } from '../../test-support/screen-proposals';
 
 const COAST: readonly LonLat[] = [[-55, 45], [-162, 30.8997], [-162, 60], [-55, 60]];
 const NORTH: readonly LonLat[] = [[-162, 30.8997], [-55, 45], [65, 60], [150, 60]];
@@ -37,7 +38,7 @@ describe.each([false, true])('B724 細い片の確定（一周の輪あり=%s）
       nextRingId: () => asRingId(`r-${String(++n)}`),
     };
     const result = executeSplit(a.feature, store, createClosedKnifeLine(points.map(([x, y]) => createCoordinate(x, y))))!;
-    const proposal = assembleSplitProposal({
+    const proposal = splitOnScreen(root, at, {
       target: a.feature, store: store.byId, result, choice: createInheritanceChoiceAt(1),
       nonInherited: { attributes: createBasicAttributes('新', 0, 9999), color: a.feature.color }, ids,
     });

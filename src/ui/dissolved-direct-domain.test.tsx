@@ -19,7 +19,7 @@ import { createBasicAttributes, createColorInfo, withName } from '../domain/attr
 import { PROCESS_STATUS, createEditProposal, type ProcessResult } from '../domain/consistency/index';
 import { createCoordinate } from '../domain/coordinate';
 import { deleteFeatureFromHistories } from '../domain/deletion/bundle';
-import { DRILL_STATUS, drillRegion } from '../domain/drill/drill';
+import { DRILL_STATUS } from '../domain/drill/drill';
 import { toEditProposal as toDrillEditProposal } from '../domain/drill/proposal';
 import { toAffiliationEditProposal } from '../domain/editing/apply-affiliation-proposal';
 import { isDirectDomainLeaf, withAttributes, withLeafShape, type Feature, type LeafFeature } from '../domain/feature';
@@ -28,16 +28,15 @@ import { existenceIndexOf } from '../domain/hierarchy/existence';
 import { createIdGeneratorState } from '../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId } from '../domain/ids';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
-import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal as toSplitEditProposal } from '../domain/knife/proposal';
+import { createInheritanceChoiceAt, toEditProposal as toSplitEditProposal } from '../domain/knife/proposal';
 import { executeSplit, largestPieceIndex } from '../domain/knife/split-geometry';
 import { propertyInherit } from '../domain/merge/decision';
-import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../domain/merge/proposal';
+import { MERGE_STATUS, toMergeEditProposal } from '../domain/merge/proposal';
 import { projectsEqual } from '../domain/persistence/serialize';
 import { defaultDirectDomainName } from '../domain/promotion/direct-domain';
 import { collectRawIds } from '../domain/promotion/materialize-over-time';
 import { createShape, createTerritoryRing } from '../domain/ring';
 import { createVertex, getVertex } from '../domain/vertex';
-import { createMergeVertexReuseCheck, createVertexReuseCheck } from '../domain/vertex-reuse';
 import { applyToEnd } from '../test-support/apply-to-end';
 import { createBulkKindLabelCommandForRoot } from './bulk-kind-label-command';
 import {
@@ -56,6 +55,7 @@ import { featuresAt, verticesAt } from './live-lookup';
 import { ANCHOR_INTERVAL_OP, type AnchorIntervalEditIntent } from './property/contracts';
 import { createOwnerSelectionCorrespondence } from './selection-boundaries';
 import { UI_COMMAND_LABEL } from './shell/command-result';
+import { drillOnScreen, mergeOnScreen, splitOnScreen } from '../test-support/screen-proposals';
 
 // 国 P の下に、左の州 H と右の直轄領 D（境は q–p）。D の右隣に最上位の面 W（境は d1–d2）。
 const V = verts([
@@ -187,33 +187,28 @@ function reparent(root: DomainRoot, year: number, targets: readonly string[], de
   return committed(root, createLiveAffiliationBinding(accessOf(root)).startProcess(toAffiliationEditProposal(r.proposal, Y(year))));
 }
 function merge(root: DomainRoot, year: number, targets: readonly string[], parent: ParentDecision = parentNone): DomainRoot {
-  const m = buildMergeProposal({
+  const m = mergeOnScreen(root, Y(year), {
     features: featuresAt(root, Y(year)),
     vertices: verticesAt(root, Y(year)),
     targetIds: targets.map(F),
     parentDecision: parent,
     propertyDecision: propertyInherit(F(targets[0]!)),
     ids,
-    reusable: mergeReusableAt(root, year),
   });
   if (m.status !== MERGE_STATUS.Proposal) throw new Error(`合体の提案が断られた: ${JSON.stringify(m)}`);
   return committed(root, createLiveMergeBinding(accessOf(root)).startProcess(toMergeEditProposal(m.proposal, Y(year))));
 }
-/** 新しい片が元の角の番号を使い回すかは、画面と同じ判定で決める（`tool-bootstraps.ts` の `reusableVertex`）。 */
-const reusableAt = (root: DomainRoot, year: number) => createVertexReuseCheck(root.histories, Y(year), calendar, root.snapMarks);
-const mergeReusableAt = (root: DomainRoot, year: number) => createMergeVertexReuseCheck(root.histories, Y(year), calendar);
 function split(root: DomainRoot, id: string, year: number, lon = 13): DomainRoot {
   const target = leafAt(root, id, year);
   const store = verticesAt(root, Y(year));
   const result = executeSplit(target, store, createOpenKnifeLine([createCoordinate(lon, -1), createCoordinate(lon, 11)]))!;
-  const proposal = assembleSplitProposal({
+  const proposal = splitOnScreen(root, Y(year), {
     target,
     store: store.byId,
     result,
     choice: createInheritanceChoiceAt(largestPieceIndex(result, createGeoParams(40075, 0))),
     nonInherited: { attributes: createBasicAttributes('片', 0, 1), color: target.color },
     ids,
-    reusable: reusableAt(root, year),
   });
   const edit = toSplitEditProposal(proposal, Y(year));
   const binding = createLiveKnifeBinding(accessOf(root));
@@ -228,14 +223,13 @@ function split(root: DomainRoot, id: string, year: number, lon = 13): DomainRoot
 }
 function drill(root: DomainRoot, id: string, year: number): DomainRoot {
   const target = leafAt(root, id, year);
-  const drilled = drillRegion({
+  const drilled = drillOnScreen(root, {
     target,
     store: verticesAt(root, Y(year)),
     region: [[14, 4], [16, 4], [16, 6], [14, 6]].map(([lon, lat]) => createCoordinate(lon!, lat!)),
     editBaseTime: Y(year),
     newProperties: { attributes: createBasicAttributes('穴の地物', 0, 1), color: target.color },
     ids,
-    reusable: reusableAt(root, year),
   });
   if (drilled.status !== DRILL_STATUS.Drilled) throw new Error(drilled.status);
   return committed(root, createLiveDrillBinding(accessOf(root)).startProcess(toDrillEditProposal(drilled.proposal, Y(year))));
@@ -1438,28 +1432,26 @@ describe('最上位の地物として残った直轄領への編集を、でた�
     const store = verticesAt(root, Y(year));
     const result = executeSplit(target, store, createOpenKnifeLine([createCoordinate(lon, -5), createCoordinate(lon, 20)]));
     if (result === null || result === undefined) return null;
-    const proposal = assembleSplitProposal({
+    const proposal = splitOnScreen(root, Y(year), {
       target,
       store: store.byId,
       result,
       choice: createInheritanceChoiceAt(largestPieceIndex(result, createGeoParams(40075, 0))),
       nonInherited: { attributes: createBasicAttributes(nextName('片'), 0, 1), color: target.color },
       ids,
-      reusable: reusableAt(root, year),
     });
     return settle(root, createLiveKnifeBinding(accessOf(root)), toSplitEditProposal(proposal, Y(year)));
   };
   const hole: Step = (root, year) => {
     const target = ownLeaf(root, year);
     if (target === undefined) return null;
-    const drilled = drillRegion({
+    const drilled = drillOnScreen(root, {
       target,
       store: verticesAt(root, Y(year)),
       region: [[14, 4], [16, 4], [16, 6], [14, 6]].map(([lon, lat]) => createCoordinate(lon!, lat!)),
       editBaseTime: Y(year),
       newProperties: { attributes: createBasicAttributes(nextName('穴'), 0, 1), color: target.color },
       ids,
-      reusable: reusableAt(root, year),
     });
     if (drilled.status !== DRILL_STATUS.Drilled) return null;
     return settle(root, createLiveDrillBinding(accessOf(root)), toDrillEditProposal(drilled.proposal, Y(year)));
@@ -1493,14 +1485,13 @@ describe('最上位の地物として残った直轄領への編集を、でた�
   };
   const mergeWith = (other: string): Step => (root, year) => {
     if (ownLeaf(root, year) === undefined || at(root, other, year)?.kind !== 'leaf') return null;
-    const m = buildMergeProposal({
+    const m = mergeOnScreen(root, Y(year), {
       features: featuresAt(root, Y(year)),
       vertices: verticesAt(root, Y(year)),
       targetIds: [F('D'), F(other)],
       parentDecision: parentNone,
       propertyDecision: propertyInherit(F('D')),
       ids,
-      reusable: mergeReusableAt(root, year),
     });
     if (m.status !== MERGE_STATUS.Proposal) return null;
     return settle(root, createLiveMergeBinding(accessOf(root)), toMergeEditProposal(m.proposal, Y(year)));

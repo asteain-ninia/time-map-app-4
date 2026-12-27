@@ -24,7 +24,7 @@ import { toAffiliationEditProposal } from '../domain/editing/apply-affiliation-p
 import { createIdGeneratorState } from '../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids';
 import { PROPERTY_DECISION } from '../domain/merge/decision';
-import { buildMergeProposal, MERGE_STATUS, toMergeEditProposal } from '../domain/merge/index';
+import { MERGE_STATUS, toMergeEditProposal } from '../domain/merge/index';
 import type { DomainProject, FeatureHistory } from '../domain/persistence/index';
 import { collectRawIds } from '../domain/promotion/materialize-over-time';
 import { timePointYear } from '../domain/time/time-point';
@@ -33,6 +33,7 @@ import { createLiveAffiliationBinding, createLiveMergeBinding } from './consiste
 import { previewAnchorIntervalForRoot } from './consistency-interval-binding';
 import { featureByIdAt, featuresAt, verticesAt } from './live-lookup';
 import { buildSetEndIntent, intervalRejectionMessage } from './property/index';
+import { mergeOnScreen } from '../test-support/screen-proposals';
 
 const Y = timePointYear;
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -94,7 +95,7 @@ function merge(
 ): { readonly state: DomainProject; readonly resultId: FeatureId } {
   const t = Y(year);
   const m = mint('m');
-  const r = buildMergeProposal({
+  const r = mergeOnScreen(root, t, {
     features: featuresAt(root, t),
     vertices: verticesAt(root, t),
     targetIds: targetIds.map(fid),

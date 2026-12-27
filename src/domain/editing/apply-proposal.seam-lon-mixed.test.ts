@@ -15,25 +15,25 @@ import { createAnchorEntry, normalizeSeries, resolveAt } from '../anchor-series'
 import { parentNone } from '../affiliation/decision';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate } from '../coordinate';
-import { DRILL_STATUS, drillRegion } from '../drill/drill';
+import { DRILL_STATUS } from '../drill/drill';
 import { toEditProposal as drillToEdit } from '../drill/proposal';
 import { FEATURE_KIND, createLeafFeature, referencedVertexIds, type Feature, type LeafFeature } from '../feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
 import { freshIdPorts } from '../knife/fixtures';
 import { createOpenKnifeLine } from '../knife/knife-line';
-import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from '../knife/proposal';
+import { createInheritanceChoiceAt, toEditProposal } from '../knife/proposal';
 import { executeSplit } from '../knife/split-geometry';
 import { propertyInherit } from '../merge/decision';
-import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../merge/proposal';
+import { MERGE_STATUS, toMergeEditProposal } from '../merge/proposal';
 import { checkConsistency } from '../persistence/consistency';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
 import type { DomainProject, FeatureHistory } from '../persistence/index';
 import { createShape, createTerritoryRing } from '../ring';
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../vertex';
-import { createMergeVertexReuseCheck, createVertexReuseCheck } from '../vertex-reuse';
 import { applyDrillProposal, applySplitProposal } from './apply-carve-proposal';
 import { applyMergeProposal } from './apply-merge-proposal';
+import { drillOnScreen, mergeOnScreen, splitOnScreen } from '../../test-support/screen-proposals';
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
 const v = (id: string, lon: number, lat: number): Vertex => createVertex(asVertexId(id), createCoordinate(lon, lat));
@@ -86,28 +86,26 @@ function split(root: DomainProject, target: string, year: number, line: readonly
   const store = r.entry.anchor.snapshot.vertices;
   const result = executeSplit(feature, store, createOpenKnifeLine(line.map(([lon, lat]) => createCoordinate(lon, lat))));
   if (result === undefined) throw new Error('分けられない線');
-  const proposal = assembleSplitProposal({
+  const proposal = splitOnScreen(root, t, {
     target: feature,
     store: store.byId,
     result,
     choice: createInheritanceChoiceAt(inheritIndex),
     nonInherited: { attributes: createBasicAttributes('新しい片', year, 3000), color: COLOR },
     ids: freshIdPorts(),
-    reusable: createVertexReuseCheck(root.histories, t, CAL),
   });
   return applySplitProposal(root, toEditProposal(proposal, t), CAL);
 }
 
 function merge(root: DomainProject, targets: readonly string[], year: number): DomainProject {
   const t = timePointYear(year);
-  const r = buildMergeProposal({
+  const r = mergeOnScreen(root, t, {
     features: featuresAt(root, year),
     vertices: createVertexStore(verticesAt(root, year)),
     targetIds: targets.map((x) => asFeatureId(x)),
     parentDecision: parentNone,
     propertyDecision: propertyInherit(asFeatureId(targets[0]!)),
     ids: freshIdPorts(),
-    reusable: createMergeVertexReuseCheck(root.histories, t, CAL),
   });
   if (r.status !== MERGE_STATUS.Proposal) throw new Error(`結合できない: ${JSON.stringify(r).slice(0, 300)}`);
   return applyMergeProposal(root, toMergeEditProposal(r.proposal, t), CAL);
@@ -180,14 +178,13 @@ function teamProject(later = true): DomainProject {
 function drillAtCorner(root: DomainProject): { root: DomainProject; hole: string } {
   const t = timePointYear(1000);
   const target = featuresAt(root, 1000).find((f) => f.id === asFeatureId('N'))!;
-  const d = drillRegion({
+  const d = drillOnScreen(root, {
     target,
     store: createVertexStore(verticesAt(root, 1000)),
     region: [createCoordinate(176, 10), createCoordinate(180, 10), createCoordinate(176, 14)],
     editBaseTime: t,
     newProperties: { attributes: createBasicAttributes('穴', 1000, 3000), color: COLOR },
     ids: freshIdPorts(),
-    reusable: createVertexReuseCheck(root.histories, t, CAL),
   });
   if (d.status !== DRILL_STATUS.Drilled) throw new Error(JSON.stringify(d).slice(0, 300));
   const after = applyDrillProposal(root, drillToEdit(d.proposal, t), CAL);

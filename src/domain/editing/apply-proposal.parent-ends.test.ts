@@ -21,7 +21,7 @@ import { createBasicAttributes, createColorInfo } from '../attributes';
 import { parentExisting, parentNone } from '../affiliation/decision';
 import { parentAbsenceWithin, upcomingParentAbsence } from '../affiliation/parent-carry';
 import { buildAffiliationProposal } from '../affiliation/proposal';
-import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../merge/proposal';
+import { MERGE_STATUS, toMergeEditProposal } from '../merge/proposal';
 import { propertyInherit } from '../merge/decision';
 import {
   createAggregateFeature,
@@ -42,6 +42,7 @@ import { createVertex, createVertexStore, type Vertex } from '../vertex';
 import { applyMergeProposal } from './apply-merge-proposal';
 import { applyAffiliationProposal, toAffiliationEditProposal } from './apply-affiliation-proposal';
 import { childIdsIn } from '../hierarchy/fixtures-existence';
+import { mergeOnScreen } from '../../test-support/screen-proposals';
 
 const calendar = getCalendar('gregorian');
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -236,7 +237,7 @@ describe('親が後の年に終わる相手への所属変更・結ぶ', () => {
       nextVertexId: () => asVertexId(`nv-${n++}`),
       nextRingId: () => asRingId(`nr-${n++}`),
     };
-    const r = buildMergeProposal({
+    const r = mergeOnScreen(root, timePointYear(AT), {
       features,
       vertices: createVertexStore(verticesAtYear(root, AT)),
       targetIds: [asFeatureId('A'), asFeatureId('B')],
@@ -298,7 +299,7 @@ describe('親が途切れて再び現れ、しかも親が祖父の下に居る'
       nextVertexId: () => asVertexId(`nv-${n++}`),
       nextRingId: () => asRingId(`nr-${n++}`),
     };
-    const r = buildMergeProposal({
+    const r = mergeOnScreen(root, timePointYear(AT), {
       features,
       vertices: createVertexStore(verticesAtYear(root, AT)),
       targetIds: [asFeatureId('A'), asFeatureId('B')],
@@ -351,7 +352,7 @@ describe('上位領域が存在しない年に、その下位領域どうしを�
     expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
     const at = 3650;
     let n = 0;
-    const r = buildMergeProposal({
+    const r = mergeOnScreen(root, timePointYear(at), {
       features: featuresAtYear(root, at),
       vertices: createVertexStore(verticesAtYear(root, at)),
       targetIds: [asFeatureId('X'), asFeatureId('Y')],

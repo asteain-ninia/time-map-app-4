@@ -19,18 +19,18 @@ import { createCoordinate } from '../../domain/coordinate';
 import { createLeafFeature, FEATURE_KIND, referencedVertexIds, type LeafFeature } from '../../domain/feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { createOpenKnifeLine } from '../../domain/knife/knife-line';
-import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from '../../domain/knife/proposal';
+import { createInheritanceChoiceAt, toEditProposal } from '../../domain/knife/proposal';
 import { executeSplit } from '../../domain/knife/split-geometry';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
 import type { FeatureHistory } from '../../domain/persistence/index';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../../domain/vertex';
-import { createVertexReuseCheck } from '../../domain/vertex-reuse';
 import { createLiveKnifeBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { applyToEnd } from '../../test-support/apply-to-end';
+import { splitOnScreen } from '../../test-support/screen-proposals';
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
 const v = (id: string, lon: number, lat: number): Vertex => createVertex(asVertexId(id), createCoordinate(lon, lat));
@@ -95,7 +95,7 @@ function splitP(root: DomainRoot): { state: DomainRoot; piece: string; conflicte
     nextVertexId: () => asVertexId(`cut-v-${String((n += 1))}`),
     nextRingId: () => asRingId(`cut-r-${String((n += 1))}`),
   };
-  const proposal = assembleSplitProposal({
+  const proposal = splitOnScreen(root, t, {
     target,
     store: store.byId,
     result,
@@ -105,8 +105,6 @@ function splitP(root: DomainRoot): { state: DomainRoot; piece: string; conflicte
     ),
     nonInherited: { attributes: createBasicAttributes('新しい片', 0, 9999), color: COLOR },
     ids,
-    // 画面と同じく、後ろの錨に出てくる頂点は新しい片に使い回さない（`useKnifeTool`）。
-    reusable: createVertexReuseCheck(root.histories, t, CAL),
   });
   const piece = String(proposal.newFeature.id);
   const edit = toEditProposal(proposal, t);

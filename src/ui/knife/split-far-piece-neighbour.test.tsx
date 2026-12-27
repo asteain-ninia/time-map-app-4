@@ -5,12 +5,12 @@ import { describe, expect, it } from 'vitest';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { createCoordinate } from '../../domain/coordinate';
-import { drillRegion, toEditProposal as toDrillEditProposal } from '../../domain/drill/index';
+import { toEditProposal as toDrillEditProposal } from '../../domain/drill/index';
 import { createLeafFeature, referencedVertexIds, type LeafFeature } from '../../domain/feature';
 import { createGeoParams } from '../../domain/geo/geo-params';
 import { asFeatureId, asRingId, asVertexId, type VertexId } from '../../domain/ids';
 import { createOpenKnifeLine } from '../../domain/knife/knife-line';
-import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from '../../domain/knife/proposal';
+import { createInheritanceChoiceAt, toEditProposal } from '../../domain/knife/proposal';
 import { executeSplit, largestPieceIndex } from '../../domain/knife/split-geometry';
 import { detectUnsharedSeamInconsistencies } from '../../domain/persistence/consistency';
 import { createShape, createTerritoryRing } from '../../domain/ring';
@@ -18,6 +18,7 @@ import { createLiveDrillBinding, createLiveKnifeBinding } from '../consistency-b
 import type { DomainRoot } from '../consistency-context';
 import { calendar, hist, issues, leafOf, project, verts, Y } from '../fixtures-vanish-shape';
 import { featuresAt, verticesAt } from '../live-lookup';
+import { drillOnScreen, splitOnScreen } from '../../test-support/screen-proposals';
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090');
 const NEW = { attributes: createBasicAttributes('新しい地物', 0, 9999), color: COLOR };
@@ -76,7 +77,7 @@ describe('先頭の片から半周離れた片の切り口', () => {
     const result = executeSplit(target, store, createOpenKnifeLine(line.map(([x, y]) => createCoordinate(x, y))))!;
     const ids = idPorts();
     const choice = createInheritanceChoiceAt(largestPieceIndex(result, createGeoParams(40075, 0)));
-    const split = assembleSplitProposal({ target, store: store.byId, result, choice, nonInherited: NEW, ids });
+    const split = splitOnScreen(root, AT, { target, store: store.byId, result, choice, nonInherited: NEW, ids });
     const outcome = createLiveKnifeBinding({ getRoot: () => root, ...ids }).startProcess(toEditProposal(split, AT));
     if (outcome.status !== PROCESS_STATUS.Committed) throw new Error(outcome.status);
     expectShared(outcome.state, [-20, lat, 20]);
@@ -86,7 +87,7 @@ describe('先頭の片から半周離れた片の切り口', () => {
     const root = world();
     const ids = idPorts();
     const region = [[170, -5], [174, -5], [174, 5], [170, 5]].map(([x, y]) => createCoordinate(x!, y!));
-    const drilled = drillRegion({ target: leafAt(root, '国'), store: verticesAt(root, AT), region, editBaseTime: AT, newProperties: NEW, ids });
+    const drilled = drillOnScreen(root, { target: leafAt(root, '国'), store: verticesAt(root, AT), region, editBaseTime: AT, newProperties: NEW, ids });
     if (drilled.status !== 'drilled') throw new Error(drilled.message);
     const proposal = toDrillEditProposal(drilled.proposal, drilled.anchorTime);
     const outcome = createLiveDrillBinding({ getRoot: () => root, ...ids }).startProcess(proposal);

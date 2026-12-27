@@ -21,13 +21,12 @@ import { parentNone as affiliationParentNone } from '../domain/affiliation/decis
 import { buildAffiliationProposalForTargets } from '../domain/affiliation/proposal';
 import { createCoordinate } from '../domain/coordinate';
 import { shareCorners } from '../domain/deletion/fixtures';
-import { drillRegion, DRILL_STATUS, toEditProposal as drillToEdit } from '../domain/drill/index';
+import { DRILL_STATUS, toEditProposal as drillToEdit } from '../domain/drill/index';
 import { freshIdPorts as drillIds } from '../domain/drill/fixtures';
 import { buildSnapshot, type FeatureSnapshot } from '../domain/editing/edit-flow';
 import { freshIdPorts as knifeIds } from '../domain/knife/fixtures';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
 import {
-  assembleSplitProposal,
   createInheritanceChoice,
   INHERITANCE_SIDE,
   toEditProposal as splitToEdit,
@@ -35,7 +34,6 @@ import {
 import { executeSplit } from '../domain/knife/split-geometry';
 import { makeIdPorts } from '../domain/merge/fixtures';
 import {
-  buildMergeProposal,
   MERGE_STATUS,
   parentNone,
   propertyNew,
@@ -73,6 +71,7 @@ import type { DomainRoot } from './consistency-context';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { featuresAt, verticesAt } from './live-lookup';
 import { applyToEnd } from '../test-support/apply-to-end';
+import { drillOnScreen, mergeOnScreen, splitOnScreen } from '../test-support/screen-proposals';
 
 const calendar = getCalendar('gregorian');
 const timePointYearOf = (t: TimePoint): number => t.year;
@@ -521,7 +520,7 @@ describe('移動のほかの確定も、後の年の重なりを板で止める'
     const a = leaf('A');
     const store = createVertexStore(bodies('a', box(0, 10, 0, 10)));
     const line = createOpenKnifeLine([createCoordinate(4, -5), createCoordinate(4, 15)]);
-    const split = assembleSplitProposal({
+    const split = splitOnScreen(root, T, {
       target: a,
       store: store.byId,
       result: executeSplit(a, store, line)!,
@@ -543,7 +542,7 @@ describe('移動のほかの確定も、後の年の重なりを板で止める'
   it('穴あけ: 後の錨が穴の無い形と同一なら、訊かれずに確定し、新しい面はその年で終わる（B77 裁定）', () => {
     const root = twoAnchors();
     const a = leaf('A');
-    const res = drillRegion({
+    const res = drillOnScreen(root, {
       target: a,
       store: createVertexStore(bodies('a', box(0, 10, 0, 10))),
       region: box(2, 4, 2, 4).map(([lon, lat]) => createCoordinate(lon, lat)),
@@ -576,7 +575,7 @@ describe('移動のほかの確定も、後の年の重なりを板で止める'
       ]),
     ]);
     expect(loadIssues(root)).toEqual([]);
-    const built = buildMergeProposal({
+    const built = mergeOnScreen(root, T, {
       features: [a, b],
       vertices: createVertexStore([...bodies('a', box(0, 10, 0, 10)), ...bBodies]),
       targetIds: [a.id, b.id],
@@ -604,7 +603,7 @@ describe('移動のほかの確定も、後の年の重なりを板で止める'
       ]),
     ]);
     expect(loadIssues(root)).toEqual([]);
-    const built = buildMergeProposal({
+    const built = mergeOnScreen(root, T, {
       features: [a, b],
       vertices: createVertexStore([...bodies('a', box(0, 10, 0, 10)), ...bBodies]),
       targetIds: [a.id, b.id],

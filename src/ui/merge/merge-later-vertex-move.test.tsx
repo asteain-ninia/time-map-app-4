@@ -20,7 +20,6 @@ import type { Feature } from '../../domain/feature';
 import { referencedVertexIds } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId, type ShapeToolIdPorts } from '../../domain/ids';
 import {
-  buildMergeProposal,
   MERGE_STATUS,
   toMergeEditProposal,
 } from '../../domain/merge/index';
@@ -29,8 +28,8 @@ import { checkConsistency, type DomainProject, type FeatureHistory } from '../..
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../../domain/vertex';
-import { createMergeVertexReuseCheck } from '../../domain/vertex-reuse';
 import { createLiveMergeBinding } from '../consistency-binding';
+import { mergeOnScreen } from '../../test-support/screen-proposals';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -103,11 +102,9 @@ function idPorts(): ShapeToolIdPorts {
 }
 
 describe('後の年に動かした境の角と、それより前の年の結合', () => {
-  // 結果の地物が元の角の id を使い回す形（直す前は 2500 年に同じ id の体が食い違い、確定を断っていた）と、
-  // 画面と同じ判定で、後の年の錨が同じ id を別の座標で持つ角を新しい id に作り直す形（直す前は確定は通るが、
-  // 結果の地物の角が付いて行かず T00 との共有が 2500 年で切れていた）の両方。
-  for (const reuse of [true, false]) {
-  it(`2500 年に角を (10,12) へ動かした後で 2000 年に T10・T20 を結合しても確定し、結果の地物の 2500 年の角は (10,12) で T00 と共有する（使い回し: ${reuse ? 'する' : 'しない'}）`, () => {
+  // 画面と同じ判定で、後の年の錨が同じ id を別の座標で持つ角 (10,10) だけを新しい id に作り直す（直す前は確定は
+  // 通るが、結果の地物の角が付いて行かず T00 との共有が 2500 年で切れていた）。
+  it('2500 年に角を (10,12) へ動かした後で 2000 年に T10・T20 を結合しても確定し、結果の地物の 2500 年の角は (10,12) で T00 と共有する', () => {
     const t00 = leafTile('T00', 0, 0, 10, 10);
     const t10 = leafTile('T10', 10, 0, 10, 10, undefined, [t00]);
     const t20 = leafTile('T20', 20, 0, 10, 10, undefined, [t10]);
@@ -130,7 +127,7 @@ describe('後の年に動かした境の角と、それより前の年の結合'
     expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
 
     const ids = idPorts();
-    const merge = buildMergeProposal({
+    const merge = mergeOnScreen(root, Y(2000), {
       features: featuresAt(root, 2000),
       vertices: createVertexStore(verticesAt(root, 2000)),
       targetIds: [fid('T10'), fid('T20')],
@@ -140,13 +137,6 @@ describe('後の年に動かした境の角と、それより前の年の結合'
         properties: { attributes: createBasicAttributes('T1020', 0, 1), color: t00.feature.color },
       },
       ids,
-      ...(reuse
-        ? {}
-        : {
-            // 画面と同じ判定。後の年の錨に出てくる角も、体がどの錨でも同じ座標なら使い回し、2500 年の錨が別の座標で
-            // 持つ (10,10) の角だけを作り直す。
-            reusable: createMergeVertexReuseCheck(root.histories, Y(2000), calendar),
-          }),
     });
     if (merge.status !== MERGE_STATUS.Proposal) throw new Error(`提案が断られた: ${JSON.stringify(merge)}`);
     const result = createLiveMergeBinding({
@@ -165,5 +155,4 @@ describe('後の年に動かした境の角と、それより前の年の結合'
     expect(resultCorner).toBeDefined();
     expect(vertexIdAt(next, 2500, 'T00', 10, 12)).toBe(resultCorner);
   });
-  }
 });

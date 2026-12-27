@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createCoordinate, type WorldCoordinate } from '../../domain/coordinate';
 import { history } from '../../domain/deletion/fixtures';
 import { checkDrillable, DRILL_CHECK_STATUS } from '../../domain/drill/drill-geometry';
-import { drillRegion, DRILL_STATUS } from '../../domain/drill/drill';
+import { DRILL_STATUS } from '../../domain/drill/drill';
 import { ATTRS, COLOR, freshIdPorts, squareLeaf } from '../../domain/drill/fixtures';
 import { toEditProposal } from '../../domain/drill/proposal';
 import { createLeafFeature, FEATURE_KIND } from '../../domain/feature';
@@ -16,9 +16,9 @@ import { createVertex, createVertexStore } from '../../domain/vertex';
 import { alignMultiPolygon, referenceLonForMultiPolygon } from '../../domain/geo';
 import { timePointYear } from '../../domain/time/time-point';
 import { PROCESS_STATUS } from '../../domain/consistency';
-import { createVertexReuseCheck } from '../../domain/vertex-reuse';
 import { createLiveDrillBinding } from '../consistency-binding';
 import { featuresAt, verticesAt } from '../live-lookup';
+import { drillOnScreen } from '../../test-support/screen-proposals';
 const Y=timePointYear;
 const c=createCoordinate;
 const boundary=[c(10,10),c(15.9,14.4),c(14.25,16.05)];
@@ -28,7 +28,7 @@ function assertEqualLand(a:GeoMultiPolygon,b:GeoMultiPolygon){for(const [x,y] of
 function setup(points:readonly WorldCoordinate[],cut:readonly WorldCoordinate[]){
  const {feature,store}=squareLeaf('A',points);const root:DomainProject={settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP,histories:[history('A',[{year:1000,features:[feature],vertices:[...store.byId.values()]}])]};
  const chk=checkDrillable(feature,store,cut);expect(chk,JSON.stringify({points,cut,chk})).toMatchObject({status:DRILL_CHECK_STATUS.Drillable});if(chk.status!==DRILL_CHECK_STATUS.Drillable)throw Error('un-drillable');
- const ids=freshIdPorts();const res=drillRegion({target:feature,store,region:cut,editBaseTime:Y(1200),newProperties:{attributes:ATTRS,color:COLOR},ids,reusable:createVertexReuseCheck(root.histories,Y(1200),CAL)});if(res.status!==DRILL_STATUS.Drilled)throw Error(res.reason);
+ const ids=freshIdPorts();const res=drillOnScreen(root, {target:feature,store,region:cut,editBaseTime:Y(1200),newProperties:{attributes:ATTRS,color:COLOR},ids });if(res.status!==DRILL_STATUS.Drilled)throw Error(res.reason);
  const live=createLiveDrillBinding({getRoot:()=>root,...ids}).startProcess(toEditProposal(res.proposal,Y(1200)));
  return {root,chk,res,live};
 }
@@ -89,7 +89,7 @@ it('隣と斜辺を共有している場合、切り口2点は3面で同じIDに
   const neighbour=createLeafFeature(asFeatureId('B'),ATTRS,COLOR,createShape([createTerritoryRing(asRingId('B-r'),[v[1]!.id,d.id,v[2]!.id])]));
   const root:DomainProject={settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP,histories:[history('A',[{year:1000,features:[feature],vertices:v}]),history('B',[{year:1000,features:[neighbour],vertices:[v[1]!,d,v[2]!]}])]};
   expect(checkConsistency(root,CAL).inconsistencies).toEqual([]);
-  const ids=freshIdPorts(),drill=drillRegion({target:feature,store:createVertexStore(v),region,editBaseTime:Y(1200),newProperties:{attributes:ATTRS,color:COLOR},ids});
+  const ids=freshIdPorts(),drill=drillOnScreen(root, {target:feature,store:createVertexStore(v),region,editBaseTime:Y(1200),newProperties:{attributes:ATTRS,color:COLOR},ids});
   if(drill.status!==DRILL_STATUS.Drilled)throw Error(drill.reason);
   const live=createLiveDrillBinding({getRoot:()=>root,...ids}).startProcess(toEditProposal(drill.proposal,Y(1200)));
   expect(live.status).toBe(PROCESS_STATUS.Committed);if(live.status!==PROCESS_STATUS.Committed)throw Error(live.status);

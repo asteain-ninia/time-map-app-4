@@ -14,16 +14,14 @@ import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids
 import { addHole, deleteHoleRing, RING_COMMAND_STATUS, RING_DELETE_OUTCOME } from '../domain/ring-edit/commands';
 import { snapshotForLeaf } from '../domain/ring-edit/confirm';
 import { createShape, createTerritoryRing, RING_KIND, withRingVertexIds } from '../domain/ring';
-import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import { createVertex } from '../domain/vertex';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
-import { assembleSplitProposal, createInheritanceChoice, INHERITANCE_SIDE, toEditProposal as toSplitEditProposal } from '../domain/knife/proposal';
+import { createInheritanceChoice, INHERITANCE_SIDE, toEditProposal as toSplitEditProposal } from '../domain/knife/proposal';
 import { executeSplit } from '../domain/knife/split-geometry';
-import { DRILL_STATUS, drillRegion } from '../domain/drill/drill';
+import { DRILL_STATUS } from '../domain/drill/drill';
 import { toEditProposal as toDrillEditProposal } from '../domain/drill/proposal';
-import { buildMergeProposal, MERGE_STATUS, propertyNew, toMergeEditProposal } from '../domain/merge/index';
-import { createVertexReuseCheck, createMergeVertexReuseCheck } from '../domain/vertex-reuse';
+import { MERGE_STATUS, propertyNew, toMergeEditProposal } from '../domain/merge/index';
 import { createLiveAddBinding, createLiveAffiliationBinding, createLiveDrillBinding, createLiveEditBinding, createLiveKnifeBinding, createLiveMergeBinding, createLiveShapeEditBinding, createVertexDeleteBinding } from '../ui/consistency-binding';
 import { createLiveIntervalBinding } from '../ui/consistency-interval-binding';
 import type { DomainRoot } from '../ui/consistency-context';
@@ -33,6 +31,7 @@ import { buildSetEndIntent } from '../ui/property/index';
 import { UI_COMMAND_LABEL } from '../ui/shell/command-result';
 import { buildVertexDeletePlan } from '../ui/vertex-delete';
 import { applyToEnd } from './apply-to-end';
+import { drillOnScreen, mergeOnScreen, splitOnScreen } from './screen-proposals';
 
 const y = timePointYear;
 const color = createColorInfo(false, '#101010', '#202020', '#303030');
@@ -110,8 +109,6 @@ export function prepare(root: DomainRoot, op: Op, step: number): Prepared | unde
       const south = Math.min(...coords.map(c => c.lat)), north = Math.max(...coords.map(c => c.lat));
       if (west >= east || south >= north) return undefined;
       const at = y(op.year);
-      const cal = getCalendar(root.settings.calendarId);
-      const reusable = createVertexReuseCheck(root.histories, at, cal, root.snapMarks);
       const properties = { attributes: createBasicAttributes(`${op.kind}-${step}`, op.year, op.year), color };
       if (op.kind === 'split') {
         const x = west + (east - west) / 2, phi = south + (north - south) / 2;
@@ -120,8 +117,8 @@ export function prepare(root: DomainRoot, op: Op, step: number): Prepared | unde
           : [createCoordinate(west - 1, phi), createCoordinate(east + 1, phi)]);
         const divided = executeSplit(feature, store, line);
         if (divided === undefined) return undefined;
-        const split = assembleSplitProposal({ target: feature, store: store.byId, result: divided,
-          choice: createInheritanceChoice(INHERITANCE_SIDE.A), nonInherited: properties, ids, reusable });
+        const split = splitOnScreen(root, at, { target: feature, store: store.byId, result: divided,
+          choice: createInheritanceChoice(INHERITANCE_SIDE.A), nonInherited: properties, ids });
         const planned = toSplitEditProposal(split, at);
         const binding = createLiveKnifeBinding(ids);
         return settle(binding.startProcess(planned), applyToEnd(binding, planned), split.newFeatures.map(f => f.id), step % 2 === 0);
@@ -130,7 +127,7 @@ export function prepare(root: DomainRoot, op: Op, step: number): Prepared | unde
       const r = Math.min(east - west, north - south) * 0.15;
       const region = [[x-r, phi-r], [x+r, phi-r], [x+r, phi+r], [x-r, phi+r]]
         .map(([lon, lat]) => createCoordinate(lon!, lat!));
-      const drilled = drillRegion({ target: feature, store, region, editBaseTime: at, newProperties: properties, ids, reusable });
+      const drilled = drillOnScreen(root, { target: feature, store, region, editBaseTime: at, newProperties: properties, ids });
       if (drilled.status !== DRILL_STATUS.Drilled) return undefined;
       const planned = toDrillEditProposal(drilled.proposal, drilled.anchorTime);
       const binding = createLiveDrillBinding(ids);
@@ -143,10 +140,9 @@ export function prepare(root: DomainRoot, op: Op, step: number): Prepared | unde
       const other = (neighbors.length > 0 ? neighbors : others)[0];
       if (other === undefined) return undefined;
       const at = y(op.year);
-      const merged = buildMergeProposal({ features: featuresAt(root, at), vertices: store,
+      const merged = mergeOnScreen(root, at, { features: featuresAt(root, at), vertices: store,
         targetIds: [feature.id, other.id], parentDecision: parentNone,
-        propertyDecision: propertyNew({ attributes: createBasicAttributes(`merge-${step}`, op.year, op.year), color }), ids,
-        reusable: createMergeVertexReuseCheck(root.histories, at, getCalendar(root.settings.calendarId)) });
+        propertyDecision: propertyNew({ attributes: createBasicAttributes(`merge-${step}`, op.year, op.year), color }), ids });
       if (merged.status !== MERGE_STATUS.Proposal) return undefined;
       const planned = toMergeEditProposal(merged.proposal, at);
       const binding = createLiveMergeBinding(ids);

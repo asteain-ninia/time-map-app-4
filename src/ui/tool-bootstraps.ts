@@ -3,7 +3,7 @@
 
 import { resolveGoverningSeries } from './time/governing-series';
 import { featureSnapshotNear } from './property/existence-status';
-import { getCalendar, type Calendar } from '../domain/time/calendar';
+import type { Calendar } from '../domain/time/calendar';
 import type { DomainProject } from '../domain/persistence/index';
 import {
   featureByIdAt,
@@ -67,7 +67,7 @@ import {
   type SplitEditProposal,
   type SplitResult,
 } from '../domain/knife/index';
-import { createMergeVertexReuseCheck, createVertexReuseCheck, type VertexReuseCheck } from '../domain/vertex-reuse';
+import { mergeReuseAt, pieceReuseAt, type VertexReuseCheck } from '../domain/vertex-reuse';
 import type {
   ResolveCurrent as RingResolveCurrent,
   StartRingEditProcess,
@@ -290,10 +290,7 @@ export function createKnifeBootstrap(
   const resolveStore: ResolveVertexStore = (): VertexStore => verticesAt(getRoot(), getTime());
   // 後ろの錨に出てくる頂点は新しい片に使い回さない（B136 の直しへの GPT の指摘）。確定の時点の
   // 履歴と年で作る（教訓 5.6）。書き置きも渡す（止める指摘2。結合には渡さない）。
-  const reusableVertex = (): VertexReuseCheck => {
-    const root = getRoot();
-    return createVertexReuseCheck(root.histories, getTime(), getCalendar(root.settings.calendarId), root.snapMarks);
-  };
+  const reusableVertex = (): VertexReuseCheck => pieceReuseAt(getRoot(), getTime());
   // W3-A: 対象面探索は INDIVIDUAL LEAF を拾う `leafAtPoint` — ring-edit
   // / drill と同じ規約 (HB3-16 と同型). ナイフだけが表示解決の `drawnAreaAt` に残っていて、
   // 「取得した対象(描かれている集約体 id)」と「強調表示(生リーフ形状 leafShapeAt)」が別解決
@@ -526,10 +523,7 @@ export function createDrillBootstrap(
   const resolveStore: ResolveVertexStore = (): VertexStore => verticesAt(getRoot(), getTime());
   // 後ろの錨に出てくる頂点は、新しくできた地物に使い回さない（分割と同じ判定。範囲が元の外周の角に重なるとき）。
   // 確定の時点の履歴と年で作る（教訓 5.6）。書き置きも渡す（止める指摘2。結合には渡さない）。
-  const reusableVertex = (): VertexReuseCheck => {
-    const root = getRoot();
-    return createVertexReuseCheck(root.histories, getTime(), getCalendar(root.settings.calendarId), root.snapMarks);
-  };
+  const reusableVertex = (): VertexReuseCheck => pieceReuseAt(getRoot(), getTime());
   // FR-113 (Codex F1): reject an FR-113-hidden leaf as a drill target (raw-leaf preserved).
   const featureAtPoint: FeatureAtPoint = (point): FeatureId | null => {
     const leafId = leafAtPoint(getRoot(), getTime(), point);
@@ -612,10 +606,7 @@ export function createMergeBootstrap(
   const resolveRecordedFeatures: ResolveRecordedFeatures = () => recordedFeaturesAt(getRoot(), getTime());
   const resolveStore: ResolveVertexStore = () => verticesAt(getRoot(), getTime());
   // 結んだ国は主体の角の id を使い回す（後ろの錨に出てくる角も。判定と例外は `createMergeVertexReuseCheck`）。
-  const reusableVertex = (): VertexReuseCheck => {
-    const root = getRoot();
-    return createMergeVertexReuseCheck(root.histories, getTime(), getCalendar(root.settings.calendarId));
-  };
+  const reusableVertex = (): VertexReuseCheck => mergeReuseAt(getRoot(), getTime());
   const neighbourBorders = (targetIds: readonly FeatureId[]): NeighbourBorders => createNeighbourBorders(getRoot().histories, targetIds);
   // 対象は、いま描かれている面情報を選ぶ（要件定義書の原則 11。所属変更と同じ `drawnAreaAt`）。深さ 0 なら国、深さを
   // 開けば州や直轄領になる。深さ 0 で同じ国の 2 か所を続けて押すと、同じ地物を 2 回押したことになり、対象から外れる

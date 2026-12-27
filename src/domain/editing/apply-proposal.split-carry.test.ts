@@ -19,7 +19,6 @@ import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
 import { freshIdPorts } from '../knife/fixtures';
 import { createOpenKnifeLine } from '../knife/knife-line';
 import {
-  assembleSplitProposal,
   createInheritanceChoiceAt,
   toEditProposal,
 } from '../knife/proposal';
@@ -34,9 +33,9 @@ import type { DomainProject, FeatureHistory } from '../persistence/index';
 import { createShape, createTerritoryRing } from '../ring';
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
-import { createVertexReuseCheck } from '../vertex-reuse';
 import { applySplitProposal } from './apply-carve-proposal';
 import { createGeoParams } from '../geo/geo-params';
+import { splitOnScreen } from '../../test-support/screen-proposals';
 
 /** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */
 const KNIFE_TEST_GEO = createGeoParams(40075, 0);
@@ -181,27 +180,24 @@ function idAt(root: DomainProject, id: string, year: number, p: WorldCoordinate)
 }
 
 /**
- * 地物 `targetId` を `year` 年に線 `line` で分ける（いちばん大きい片が元の地物を継ぐ）。`reuseCheck` が真なら、
- * 画面と同じく後ろの錨に出てくる頂点を新しい片に使い回さない（`createVertexReuseCheck`）。
+ * 地物 `targetId` を `year` 年に線 `line` で分ける（いちばん大きい片が元の地物を継ぐ）。
  */
 function splitAt(
   root: DomainProject,
   targetId: string,
   year: number,
   line: readonly WorldCoordinate[],
-  reuseCheck = false,
 ) {
   const { feature, store } = placed(root, targetId, year);
   const result = executeSplit(feature, store, createOpenKnifeLine([...line]));
   if (result === undefined) throw new Error('分けられない線');
-  const proposal = assembleSplitProposal({
+  const proposal = splitOnScreen(root, timePointYear(year), {
     target: feature,
     store: store.byId,
     result,
     choice: createInheritanceChoiceAt(largestPieceIndex(result, KNIFE_TEST_GEO)),
     nonInherited: { attributes: createBasicAttributes('新しい片', year, 3000), color: COLOR },
     ids: freshIdPorts(),
-    ...(reuseCheck ? { reusable: createVertexReuseCheck(root.histories, timePointYear(year), CAL) } : {}),
   });
   return applySplitProposal(root, toEditProposal(proposal, timePointYear(year)), CAL);
 }
@@ -417,57 +413,55 @@ describe('分割 — 切り口と付け替えを、隣の後ろの年の錨へ�
   // （2026-12-22）で新しい片は 1800 年で終わり、1800 年より後の共有を見られないため。形が違う錨では
   // 質問で決める経路になり、新しい片を優先すれば後の年まで共有が続く（形同一で終わる方は
   // `src/ui/knife/split-later-anchor-b77.test.tsx` が見る）。
-  for (const reuseCheck of [false, true]) {
-    it(`継承先に後ろの錨があっても、新しくできた地物が居る間は、隣・継承先・新しい片が同じ座標を同じ id で引く（B278。使い回しの判定${reuseCheck ? 'あり' : 'なし'}）`, () => {
-      // A は 1800 年に錨を持つ（西の角だけ動かした形）。B は 1700 年と 1900 年に錨を持つ。
-      const root = project([
-        history('A', [
-          [0, [A], A_V],
-          [1800, [A], [v('a0', -2, 0), ...A_V.slice(1)]],
-        ]),
-        history('B', [
-          [0, [B_BACKWARD], B_V],
-          [1700, [B_BACKWARD], B_V],
-          [1900, [B_BACKWARD], B_V],
-        ]),
-      ]);
-      const after = splitAt(root, 'A', 1500, CUT, reuseCheck);
-      const piece = leavesAt(after, 1500).find((p) => !['A', 'B'].includes(String(p.feature.id)))!;
-      const pieceId = String(piece.feature.id);
-      for (const year of [1500, 1700, 1800, 1850, 1900, 2500]) {
-        expect(idSplits(after, year), `${String(year)} 年`).toEqual([]);
-      }
-      // 継承先の次の錨（1800 年）の後も、B は切り口 (10,5) を新しい片と同じ id で引く。
-      for (const year of [1700, 1850, 1900, 2500]) {
-        expect(idAt(after, 'B', year, c(10, 5)), `${String(year)} 年`).toBeDefined();
-        expect(idAt(after, 'B', year, c(10, 5)), `${String(year)} 年`).toBe(idAt(after, pieceId, year, c(10, 5)));
-        // 新しい片と B のあいだに T 字は無い（1800 年からの A は記録どおりの形で新しい片と重なるので除く。画面では
-        // 確定の前の重なりの競合解決で削られる）。
-        expect(
-          tJunctions(after, year).filter((t) => !t.startsWith('A の') && !t.includes('が A の辺')),
-          `${String(year)} 年`,
-        ).toEqual([]);
-      }
-      // 継承先の 1800 年の錨は形を変えない（記録どおり、西の角だけ動かした形）。切り口 (10,5) は、同じ辺を同じ座標で持つ
-      // 錨として入る（一直線に乗るので形は変わらない。B368）。
-      expect(ringCoords(placed(after, 'A', 1850))[0]!.map((x) => [x.at.lon, x.at.lat])).toEqual([
-        [-2, 0],
-        [10, 0],
-        [10, 5],
-        [10, 10],
-        [0, 10],
-      ]);
-      expect(idAt(after, 'A', 1850, c(10, 5))).toBe(idAt(after, pieceId, 1850, c(10, 5)));
-      // 分ける前の年も、B と A は角と切り口を同じ id で引く。B の歴史の錨は増えない（B368）。使い回しの判定ありでは、
-      // 新しい片が引く角 s2 が、0 年の錨でも新しい id になる（新しい片が引かない s1 は元の id のまま）。
-      expect(idSplits(after, 0)).toEqual([]);
-      expect(idAt(after, 'B', 0, c(10, 5))).toBe(idAt(after, pieceId, 1500, c(10, 5)));
-      expect(idAt(after, 'A', 0, c(10, 5))).toBe(idAt(after, 'B', 0, c(10, 5)));
-      expect(after.histories.find((h) => h.featureId === asFeatureId('B'))!.series.entries.map((e) => e.start.year)).toEqual(
-        [0, 1700, 1900],
-      );
-    });
-  }
+  it('継承先に後ろの錨があっても、新しくできた地物が居る間は、隣・継承先・新しい片が同じ座標を同じ id で引く（B278）', () => {
+    // A は 1800 年に錨を持つ（西の角だけ動かした形）。B は 1700 年と 1900 年に錨を持つ。
+    const root = project([
+      history('A', [
+        [0, [A], A_V],
+        [1800, [A], [v('a0', -2, 0), ...A_V.slice(1)]],
+      ]),
+      history('B', [
+        [0, [B_BACKWARD], B_V],
+        [1700, [B_BACKWARD], B_V],
+        [1900, [B_BACKWARD], B_V],
+      ]),
+    ]);
+    const after = splitAt(root, 'A', 1500, CUT);
+    const piece = leavesAt(after, 1500).find((p) => !['A', 'B'].includes(String(p.feature.id)))!;
+    const pieceId = String(piece.feature.id);
+    for (const year of [1500, 1700, 1800, 1850, 1900, 2500]) {
+      expect(idSplits(after, year), `${String(year)} 年`).toEqual([]);
+    }
+    // 継承先の次の錨（1800 年）の後も、B は切り口 (10,5) を新しい片と同じ id で引く。
+    for (const year of [1700, 1850, 1900, 2500]) {
+      expect(idAt(after, 'B', year, c(10, 5)), `${String(year)} 年`).toBeDefined();
+      expect(idAt(after, 'B', year, c(10, 5)), `${String(year)} 年`).toBe(idAt(after, pieceId, year, c(10, 5)));
+      // 新しい片と B のあいだに T 字は無い（1800 年からの A は記録どおりの形で新しい片と重なるので除く。画面では
+      // 確定の前の重なりの競合解決で削られる）。
+      expect(
+        tJunctions(after, year).filter((t) => !t.startsWith('A の') && !t.includes('が A の辺')),
+        `${String(year)} 年`,
+      ).toEqual([]);
+    }
+    // 継承先の 1800 年の錨は形を変えない（記録どおり、西の角だけ動かした形）。切り口 (10,5) は、同じ辺を同じ座標で持つ
+    // 錨として入る（一直線に乗るので形は変わらない。B368）。
+    expect(ringCoords(placed(after, 'A', 1850))[0]!.map((x) => [x.at.lon, x.at.lat])).toEqual([
+      [-2, 0],
+      [10, 0],
+      [10, 5],
+      [10, 10],
+      [0, 10],
+    ]);
+    expect(idAt(after, 'A', 1850, c(10, 5))).toBe(idAt(after, pieceId, 1850, c(10, 5)));
+    // 分ける前の年も、B と A は角と切り口を同じ id で引く。B の歴史の錨は増えない（B368）。使い回しの判定ありでは、
+    // 新しい片が引く角 s2 が、0 年の錨でも新しい id になる（新しい片が引かない s1 は元の id のまま）。
+    expect(idSplits(after, 0)).toEqual([]);
+    expect(idAt(after, 'B', 0, c(10, 5))).toBe(idAt(after, pieceId, 1500, c(10, 5)));
+    expect(idAt(after, 'A', 0, c(10, 5))).toBe(idAt(after, 'B', 0, c(10, 5)));
+    expect(after.histories.find((h) => h.featureId === asFeatureId('B'))!.series.entries.map((e) => e.start.year)).toEqual(
+      [0, 1700, 1900],
+    );
+  });
 
   it('元の地物が終わった後も、新しくできた地物は続き（B77）、隣は分けた年からの id で切り口を共有し続ける（B278 とその審査）', () => {
     // A は 2500 年に終わる。B は終わりの無い 1 本の錨。
@@ -485,7 +479,7 @@ describe('分割 — 切り口と付け替えを、隣の後ろの年の錨へ�
       ),
     };
     const root = project([aEnding, history('B', [[0, [B_BACKWARD], B_V]])]);
-    const after = splitAt(root, 'A', 1500, CUT, true);
+    const after = splitAt(root, 'A', 1500, CUT);
     const piece = leavesAt(after, 1500).find((p) => !['A', 'B'].includes(String(p.feature.id)))!;
     const pieceId = String(piece.feature.id);
     // A が終わる前も後も、新しくできた地物と B は切り口を同じ id で引く。
@@ -578,7 +572,7 @@ describe('分割 — 後の年に動いた角の新しい頂点を、隣の辺�
       ]),
     ]);
   // 1200 年に x=15 で縦に分ける。東の片（7×10）が継承先、西の片（5×10）が新しくできた地物。
-  const split = (root: DomainProject): DomainProject => splitAt(root, 'C', 1200, [c(15, 9), c(15, 21)], true);
+  const split = (root: DomainProject): DomainProject => splitAt(root, 'C', 1200, [c(15, 9), c(15, 21)]);
   const newPieceId = (root: DomainProject): string =>
     String(
       leavesAt(root, 1200).find(

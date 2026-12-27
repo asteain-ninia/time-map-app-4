@@ -11,7 +11,7 @@ import type { DomainRoot } from '../consistency-context';
 import { applyAddProposal } from '../../domain/editing/apply-add-proposal';
 import { featuresAt } from '../live-lookup';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
-import { drillRegion, toEditProposal } from '../../domain/drill/index';
+import { toEditProposal } from '../../domain/drill/index';
 import { timePointYear } from '../../domain/time/time-point';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { createLeafFeature, type LeafFeature } from '../../domain/feature';
@@ -20,6 +20,7 @@ import { createVertex, createVertexStore, type Vertex } from '../../domain/verte
 import { createCoordinate } from '../../domain/coordinate';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import type { AddSnapshot } from '../../domain/add/index';
+import { drillOnScreen } from '../../test-support/screen-proposals';
 
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 
@@ -78,7 +79,7 @@ describe('createLiveDrillBinding — a contained drill commits: new feature born
     expect(root.histories).toHaveLength(1);
 
     // Assemble the drill proposal for an inner triangle region fully inside [0,20]².
-    const drilled = drillRegion({
+    const drilled = drillOnScreen(root, {
       target: target.feature,
       store: createVertexStore(target.vertices),
       region: [createCoordinate(5, 5), createCoordinate(15, 5), createCoordinate(10, 15)],

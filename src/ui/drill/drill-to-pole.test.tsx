@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { createBasicAttributes } from '../../domain/attributes';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { createCoordinate } from '../../domain/coordinate';
-import { DRILL_REJECT, DRILL_STATUS, drillRegion, toEditProposal } from '../../domain/drill/index';
+import { DRILL_REJECT, DRILL_STATUS, toEditProposal } from '../../domain/drill/index';
 import type { LeafFeature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { getVertex } from '../../domain/vertex';
@@ -22,6 +22,7 @@ import type { DomainRoot } from '../consistency-context';
 import { F, Y, aggOf, hist, issues, project, reopen } from '../fixtures-vanish-shape';
 import { box, circle, expectSound, face, idAt, kindsOf, landAt, N, oneYear, piecesAt, PLAIN, S, type Face, type Kinds, type LonLat, type RingSpec } from '../fixtures-world-circling';
 import { featureByIdAt, verticesAt } from '../live-lookup';
+import { drillOnScreen } from '../../test-support/screen-proposals';
 
 /** `target` から範囲をくり抜いて確定した結果。断られたら理由。新しい地物の番号は `made`。重なりは `keep` を残して解決する。 */
 function outcome(root: DomainRoot, region: readonly LonLat[], year = 1000, target = 'A', made = 'NEW1', keep?: string) {
@@ -32,7 +33,7 @@ function outcome(root: DomainRoot, region: readonly LonLat[], year = 1000, targe
     nextRingId: () => asRingId(`${made}-r${String((n += 1))}`),
   };
   const feature = featureByIdAt(root, Y(year), F(target)) as LeafFeature;
-  const drilled = drillRegion({
+  const drilled = drillOnScreen(root, {
     target: feature,
     store: verticesAt(root, Y(year)),
     region: continuousCorners(region.map(([lon, lat]) => createCoordinate(lon, lat))),

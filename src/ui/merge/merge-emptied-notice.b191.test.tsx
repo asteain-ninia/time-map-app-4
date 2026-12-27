@@ -13,16 +13,16 @@ import { existingSliceAt } from '../../domain/hierarchy/existence';
 import { parentNone, propertyInherit } from '../../domain/merge/decision';
 import { makeIdPorts, rectLeaf } from '../../domain/merge/fixtures';
 import { planMergeParentChanges } from '../../domain/merge/moved-records';
-import { buildMergeProposal, MERGE_STATUS, mergeEndingTargets, toMergeEditProposal } from '../../domain/merge/proposal';
+import { MERGE_STATUS, mergeEndingTargets, toMergeEditProposal } from '../../domain/merge/proposal';
 import { checkConsistency, manifestToProject, parseManifest, PARSE_OUTCOME, projectsEqual, serialize } from '../../domain/persistence/index';
 import type { DomainProject } from '../../domain/persistence/index';
 import { CAL } from '../../domain/persistence/fixtures';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertexStore } from '../../domain/vertex';
-import { createMergeVertexReuseCheck } from '../../domain/vertex-reuse';
 
 import { mergeEmptiedNotice } from './merge-emptied-notice';
 import { REPARENT_STRINGS } from '../reparent/strings';
+import { mergeOnScreen } from '../../test-support/screen-proposals';
 
 const at = timePointYear(1550);
 const targets = [B191_CHILD, B191_NEIGHBOUR];
@@ -51,14 +51,13 @@ function planAndApply(root: DomainProject) {
     CAL,
   ).emptied;
   const notice = mergeEmptiedNotice(root.histories, features, targets, undefined, at, CAL);
-  const proposal = buildMergeProposal({
+  const proposal = mergeOnScreen(root, at, {
     features,
     vertices: createVertexStore(slice.entries.flatMap((e) => [...e.vertices.byId.values()])),
     targetIds: targets,
     parentDecision: parentNone,
     propertyDecision: propertyInherit(B191_CHILD),
     ids: makeIdPorts('b191'),
-    reusable: createMergeVertexReuseCheck(root.histories, at, CAL),
   });
   expect(proposal.status).toBe(MERGE_STATUS.Proposal);
   if (proposal.status !== MERGE_STATUS.Proposal) throw new Error('merge not proposed');

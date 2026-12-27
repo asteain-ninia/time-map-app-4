@@ -11,9 +11,8 @@ import { aggregate, fid, leafTile } from '../../domain/deletion/fixtures';
 import { withAttributes, withParentId } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { createOpenKnifeLine } from '../../domain/knife/knife-line';
-import { assembleSplitProposal, createInheritanceChoice, INHERITANCE_SIDE, toEditProposal } from '../../domain/knife/proposal';
+import { createInheritanceChoice, INHERITANCE_SIDE, toEditProposal } from '../../domain/knife/proposal';
 import { executeSplit } from '../../domain/knife/split-geometry';
-import { createVertexReuseCheck } from '../../domain/vertex-reuse';
 import { createLiveAddBinding, createLiveKnifeBinding } from '../consistency-binding';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { createBasicAttributes } from '../../domain/attributes';
@@ -22,6 +21,7 @@ import type { DomainProject } from '../../domain/persistence/index';
 import { calendar, hist, merge, project, recordAt, reparent, problems, timeOf, tryMerge } from './fixtures-merge-result-series';
 import { childIdsIn } from '../../domain/hierarchy/fixtures-existence';
 import { recordedSliceAt } from '../../domain/hierarchy/existence';
+import { splitOnScreen } from '../../test-support/screen-proposals';
 
 const drawn = (id: string, name: string) => ({
   feature: withAttributes(aggregate(id), createBasicAttributes(name, 0, 1)),
@@ -148,11 +148,11 @@ describe('B557: 国の記録は、下位領域の出入りで変わらない', (
       nextRingId: () => asRingId(`split-r-${String(++n)}`),
       nextVertexId: () => asVertexId(`split-v-${String(++n)}`),
     };
-    const split = assembleSplitProposal({
+    const split = splitOnScreen(before, at, {
       target, store: store.byId, result: divided,
       choice: createInheritanceChoice(INHERITANCE_SIDE.A),
       nonInherited: { attributes: createBasicAttributes('new', 400, 400), color: target.color },
-      ids, reusable: createVertexReuseCheck(before.histories, at, calendar, before.snapMarks),
+      ids, 
     });
     const result = createLiveKnifeBinding(ids).startProcess(toEditProposal(split, at));
     expect(result.status).toBe(PROCESS_STATUS.Committed);
