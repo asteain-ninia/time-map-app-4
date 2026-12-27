@@ -16,6 +16,7 @@ import { createVertexStore } from '../domain/vertex';
 import { readSourceText } from '../test-support/read-source-text';
 import type { DomainRoot } from './consistency-context';
 import { FeatureLedger } from './discovery/FeatureLedger';
+import { PRESET_BASEMAP_URL } from './map/base-map-asset';
 import { createSessionStore } from './state/store';
 
 const HOSTILE_COLOR = 'url("file://attacker.invalid/share/a.png")';
@@ -64,5 +65,9 @@ describe('画面の Content-Security-Policy', () => {
     );
     expect(directives.get('default-src')).toEqual(["'self'"]);
     expect(directives.get('img-src')).toEqual(['data:']);
+  });
+
+  it('同梱の背景地図は、読み込みを許す data: で埋め込む', () => {
+    expect(PRESET_BASEMAP_URL.slice(0, 18)).toBe('data:image/svg+xml');
   });
 });
