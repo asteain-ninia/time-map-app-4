@@ -496,7 +496,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     releaseTarget();
     unpromoteOwnTarget();
   }, [releaseTarget, unpromoteOwnTarget]);
-  // ［選択を解除］が分断線を捨てるかを聞いている間は true。［破棄する］で、対象まで離す。
+  // ［選択を解除］が分断線を捨てるかを聞いている間は true。［破棄する］で、対象まで離す。確認を閉じたら下で戻す。
   const releasesOnDiscardRef = useRef(false);
   const knifeGuard: DraftSwitchGuard = useDraftSwitchGuard({
     store,
@@ -529,10 +529,8 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     // 利用者自身の Escape で「捨てる」と答えられた **1 段ぶん**（設計書 §D.4.1 の表）。
     // 点を打っている最中なら点列だけ、素性を入れている最中なら対象を離す段まで戻す。
     onDiscardPoints: () => {
-      const releases = releasesOnDiscardRef.current;
-      releasesOnDiscardRef.current = false;
       if (
-        !releases &&
+        !releasesOnDiscardRef.current &&
         knife.state.phase === KNIFE_PHASE.DrawingCut &&
         knife.state.line.points.length > 0
       ) {
@@ -573,6 +571,9 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
   // 板のあいだは待つ（［続ける］で選択が戻り、また描かれる）。見張りの後ろに置くので、捨てた知らせが先に出る。
   const knifeIsBoardOpen = knifeGuard.isBoardOpen;
   const knifeBoard = knifeGuard.pending;
+  useEffect(() => {
+    if (knifeBoard === null) releasesOnDiscardRef.current = false;
+  }, [knifeBoard]);
   useEffect(() => {
     if (resolveLeafShape === undefined) return;
     if (!knifeArmedNow) return;
@@ -726,7 +727,6 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
         e.preventDefault();
         // **確定できる点数（2 点以上）まで来ていたら 1 度聞く**（§D.4.1 の 3）。
         if (askBeforeRelease) {
-          releasesOnDiscardRef.current = false;
           knifeGuard.askOnEscape();
           return;
         }
@@ -1120,6 +1120,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       <>
         {knifeUndoButton}
         {offersCircling && <CirclingButton circling={false} idPrefix="knife" onCircle={knife.circleCutLine} />}
+        {/* 対象を選ぶ段階では外す対象が無いので押せない。消さずに出すのは、対象を選んだときにボタンの並びを動かさないため。 */}
         {(drawingCut || knife.flow === KNIFE_FLOW.SelectingTarget) && (
           <button type="button" data-testid="knife-clear" disabled={!drawingCut} onClick={onClearTarget}>
             {KNIFE_STRINGS.clear}
