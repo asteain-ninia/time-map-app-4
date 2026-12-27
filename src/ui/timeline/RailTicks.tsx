@@ -5,15 +5,15 @@
 // 読み上げ名は役割で維持し、改名しない）。つまみの位置は表示範囲の中の割合なので、
 // レールを拡大すると目盛りも錨の印も同じだけ動く ―― 軸の写像は 1 つである。
 //
-// **「単位: 年」は消さない**（U-27）。目盛りのラベルと重ならないよう、軸の右側に
-// 専用の余白（`--rail-unit-gutter`）を取り、そこに置く。軸そのものはその余白の手前で
-// 終わるので、いちばん右のラベルと重なる余地が構造的に無い。
+// **「単位: 年」は消さない**（U-27）。軸の右側に専用の余白（`--rail-unit-gutter`）を取り、そこに置く。
+// 軸はその余白の手前で終わるが、右端のラベルは余白へ半分はみ出すので、長いラベルは「単位」にかからない所まで
+// 左へ寄せる（`tickLabelShiftPx`）。日まで拡大して日付の目盛りになったら「単位: 日」と出す（B913）。
 
 import type { CSSProperties } from 'react';
 
 import type { Calendar } from '../../domain/time/calendar';
 import type { RailTick } from '../time/rail-ticks';
-import { railTicks, tickLabelWidthPx } from '../time/rail-ticks';
+import { railTicks, tickLabelShiftPx, tickLabelWidthPx } from '../time/rail-ticks';
 import type { TimeBarView } from '../time/timebar';
 
 import { RAIL_STRINGS } from './rail-strings';
@@ -55,15 +55,12 @@ export function RailTicks(props: RailTicksProps): JSX.Element {
   } = props;
 
   const ticks: readonly RailTick[] = railTicks(view, calendar, targetTicks);
-  // 右端のラベルは中央揃えで余白へ半分はみ出す。余白はその「はみ出し」を含めて取る。
-  const overhang = ticks.reduce((w, tick) => Math.max(w, tickLabelWidthPx(tick.label)), 0) / 2;
 
   return (
     <div
       className="rail__ticks"
       data-testid="timeline-ticks"
       data-rail-wheel="true"
-      style={{ '--rail-tick-overhang': `${String(Math.ceil(overhang))}px` } as CSSProperties}
       data-playhead-outside={playheadOutside ? 'true' : 'false'}
     >
       <div className="rail__axis" data-testid="rail-axis">
@@ -76,14 +73,18 @@ export function RailTicks(props: RailTicksProps): JSX.Element {
             /* **左端のラベルは軸の外へ出さない**（2026-09-07 の最終手直し）。
                ラベルは目盛りの上に中央揃えで置くので、いちばん左の目盛り（px≒0）の
                ラベルは軸の左へ半分はみ出す ―― 行は `overflow: hidden` なので、実測で
-               「0年」の左 7.7px が切れて「年」しか読めなかった。右端は「単位: 年」の
+               「0年」の左 7.7px が切れて「年」しか読めなかった。右端は「単位」の
                余白が受けているが、左には受け皿が無いので **その目盛りだけ左揃え**に
                する（目盛りの線そのものの位置は動かさない）。 */
             data-align={tick.px - tickLabelWidthPx(tick.label) / 2 < 0 ? 'left' : 'center'}
             aria-hidden="true"
           >
             <span className="rail__tick-mark" />
-            <span className="rail__tick-label" data-testid="timeline-tick-label">
+            <span
+              className="rail__tick-label"
+              data-testid="timeline-tick-label"
+              style={{ transform: `translateX(-${String(tickLabelShiftPx(tick, view.pixelLength))}px)` }}
+            >
               {tick.label}
             </span>
           </span>
@@ -125,7 +126,7 @@ export function RailTicks(props: RailTicksProps): JSX.Element {
         data-testid="timeline-ticks-unit"
         aria-hidden="true"
       >
-        {RAIL_STRINGS.ticksUnit}
+        {ticks[0]?.unit === 'day' ? RAIL_STRINGS.ticksUnitDay : RAIL_STRINGS.ticksUnit}
       </span>
     </div>
   );
