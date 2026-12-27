@@ -56,8 +56,8 @@ import {
 } from './decision';
 import type { CarryAcrossAbsence } from './parent-carry';
 import {
+  msgAffiliationUnionRejected,
   MSG_AFFILIATION_HIERARCHY,
-  MSG_AFFILIATION_UNION_REJECTED,
   MSG_AFFILIATION_INTERNAL,
   MSG_AFFILIATION_DIFF_FAILED,
   MSG_AFFILIATION_LONG_EDGE,
@@ -487,7 +487,11 @@ export function buildAffiliationProposalForTargets(
       const area = resolveFeatureArea(forest, validationStore, featureIds[0]!);
       return area.status === 'failed' && area.reason.kind === SHAPE_RESOLUTION_FAILURE.UnionRejected;
     });
-    return reject('hierarchy', unionRejected ? MSG_AFFILIATION_UNION_REJECTED : MSG_AFFILIATION_HIERARCHY, validation.violations);
+    const broken = forest.byId.get(validation.violations[0]!.featureIds[0]!);
+    const message = unionRejected && broken !== undefined
+      ? msgAffiliationUnionRejected(featureDisplayName(broken))
+      : MSG_AFFILIATION_HIERARCHY;
+    return reject('hierarchy', message, validation.violations);
   }
 
   // 通知対象 (存続側): 張り替えた対象 + 下位領域を得て集約地物になった末端。新規生成 (直轄領・集約) は createdIds 側で通知する。

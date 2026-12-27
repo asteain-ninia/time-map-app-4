@@ -62,6 +62,7 @@ import { circlingRingFlaws } from '../domain/world-ring/recorded-shape';
 
 import { createdAtOf, participantDisplayName } from './conflict/participant-name';
 import { featureByIdAt, featuresAt, sliceAt, verticesAt } from './live-lookup';
+import { SIDEBAR_CONTENT_STRINGS } from './shell/strings';
 import { formatTimePoint } from './timeline/time-display';
 import { CONSISTENCY_BINDING_TEXT, RING_BREAK_PHRASE_TEXT, RING_HIERARCHY_GATE_STRINGS } from './strings';
 import { isVertexDivergence } from './vertex-divergence-gate';
@@ -866,10 +867,11 @@ function isGateViolation(v: unknown): v is RingHierarchyGateViolation {
   );
 }
 
-/** 確定の手続きが返した違反の中に、この関門のものがあるか。 */
-export function isRingHierarchyRejection(rejected: RejectedResult): boolean {
-  const detail = rejected.detail;
-  return Array.isArray(detail) && detail.some(isGateViolation);
+/** 編集する地物がその年に存在しないときの、時刻の断りの印（`consistency-binding.ts` の `checkTimeOverExisting`）。 */
+export const FEATURE_ABSENT_AT_TIME = 'featureNotEffectiveAtTime';
+
+function isFeatureAbsent(v: unknown): v is { readonly at: TimePoint } {
+  return typeof v === 'object' && v !== null && (v as { code?: unknown }).code === FEATURE_ABSENT_AT_TIME;
 }
 
 /**
@@ -910,10 +912,11 @@ export function resolutionRejectionMessage(rejected: RejectedResult): string {
 
 /**
  * 編集が断られたときに状態行へ出す文。この関門で断ったなら、壊れ方と **どの面のどの年の
- * 形か** を添えた具体的な理由を、そうでなければ確定の手続きの文をそのまま出す。
+ * 形か** を添えた具体的な理由を、地物がその年に存在しないならその年を、そうでなければ確定の手続きの文をそのまま出す。
  */
 export function editRejectionMessage(rejected: RejectedResult): string {
   const detail = rejected.detail;
+  if (isFeatureAbsent(detail)) return SIDEBAR_CONTENT_STRINGS.quickEditNoTarget(formatTimePoint(detail.at));
   if (!Array.isArray(detail)) return rejected.message;
   const first = detail.find(isGateViolation);
   if (first === undefined) {
