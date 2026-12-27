@@ -93,7 +93,8 @@ for (const edit of EDITS) {
  * 同じ頼み方で区切って進む処理は、編集のほかにもある（ファイルを開いた後の知らせの計算）。計算を始める操作の直前に呼び、次にマウスの
  * ボタンを離した後の区切りだけを数える。
  *
- * 計算が短いと、画面へ一度も譲らずに終わり、区切りが 1 つも無い。材料は {@link LONG} の大きさにする。
+ * 速い PC では、計算が画面へ一度も譲らずに終わり、区切りが 1 つも無い。譲るかどうかは `performance.now` で決まるので、
+ * 計算の間だけ時計を 10 倍の速さで進める。
  */
 async function holdPaintAfterFinish(page: Page): Promise<{
   readonly finished: () => Promise<void>;
@@ -106,7 +107,17 @@ async function holdPaintAfterFinish(page: Page): Promise<{
     let starting = false; // 区切りを始める関数の中
     let continued = false; // いまの区切りが、次の区切りを頼んだ
     let committed = false; // 計算を始める操作が届いた
-    window.addEventListener('pointerup', () => { committed = true; }, { capture: true, once: true });
+    const now = performance.now.bind(performance);
+    window.addEventListener('pointerup', () => {
+      committed = true;
+      const from = now();
+      performance.now = () => from + (now() - from) * 10;
+    }, { capture: true, once: true });
+    const finish = (): void => {
+      document.body.dataset['calcFinished'] = 'true';
+      const ahead = performance.now() - now();
+      performance.now = () => now() + ahead; // 元の速さに戻す。時刻は戻さない。
+    };
     let held: (() => void)[] | null = null;
     const start = (run: () => void): void => {
       starting = true;
@@ -120,7 +131,7 @@ async function holdPaintAfterFinish(page: Page): Promise<{
         if (continued) {
           for (const send of held) send();
           held = null;
-        } else document.body.dataset['calcFinished'] = 'true';
+        } else finish();
       }
     };
     window.requestAnimationFrame = (run) => {
@@ -158,7 +169,7 @@ async function holdPaintAfterFinish(page: Page): Promise<{
 
 for (const [edit, corner] of [[EDITS[0]!, [-100, -10]], [EDITS[1]!, [-100, 0]], [EDITS[2]!, [-100, -50]]] as const) {
   test(`B490: ${edit.name}の計算が重なりで止まった直後の Ctrl+Z は、1 手前を戻さない`, async () => {
-    const path = writeProject(edit.other(), LONG);
+    const path = writeProject(edit.other());
     const { app, page } = await launchApp();
     try {
       expect(await loadProject(page, path)).toBe('loaded');
@@ -195,7 +206,7 @@ for (const [edit, corner] of [[EDITS[0]!, [-100, -10]], [EDITS[1]!, [-100, 0]], 
 
 test('B490: 重なりの解決の［適用］が記録した直後の Esc で、「やめました」と言わない', async () => {
   const edit = EDITS[0]!;
-  const path = writeProject(edit.other(), LONG);
+  const path = writeProject(edit.other());
   const { app, page } = await launchApp();
   try {
     expect(await loadProject(page, path)).toBe('loaded');
@@ -221,7 +232,7 @@ test('B490: 重なりの解決の［適用］が記録した直後の Esc で、
 
 test('B490: 計算が重なりで止まった直後に窓を閉じようとすると、閉じずに聞く', { annotation: FRESH_LAUNCH }, async () => {
   const edit = EDITS[0]!;
-  const path = writeProject(edit.other(), LONG);
+  const path = writeProject(edit.other());
   const { app, page } = await launchApp();
   try {
     expect(await loadProject(page, path)).toBe('loaded');
