@@ -58,7 +58,7 @@ export function useMapDisplayCommands({
       // 「深さ ▾」の − ／ ＋ と同じく、端に達しているときは動かさない。
       if (delta === -1 ? before <= 0 : before >= upper) {
         statusMessages.failure(
-          delta === -1 ? VIEW_COMMAND_TEXT.depthAtMin : VIEW_COMMAND_TEXT.depthAtMax(before),
+          delta === -1 ? VIEW_COMMAND_TEXT.depthAtMin : VIEW_COMMAND_TEXT.depthAtMax(upper),
         );
         return;
       }

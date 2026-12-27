@@ -274,10 +274,24 @@ export function shareCornersInExtendedSpans(
   const pairs = weldable(found, before, calendar).sort((p, q) => compareTime(p.at, q.at, calendar));
   let histories = after;
   let snapMarks = marks;
-  for (const { from, to, at } of pairs) {
+  // 隣が入れ替わると、同じ角について A→B、A→C が並ぶ。実際に付け替えた番号を両側でたどり、次は B→C にする。
+  const replaced = new Map<VertexId, Vertex>();
+  const current = (id: VertexId): Vertex | undefined => {
+    let body = replaced.get(id);
+    if (body === undefined) return undefined;
+    while (replaced.has(body.id)) body = replaced.get(body.id)!;
+    replaced.set(id, body);
+    return body;
+  };
+  for (const pair of pairs) {
+    const { at } = pair;
+    const from = current(pair.from)?.id ?? pair.from;
+    const to = current(pair.to.id) ?? pair.to;
+    if (from === to.id) continue;
     const renamed = renameVertexAtSamePoint(histories, [{ from, to }], at, calendar, isAreaFeature, undefined, true);
     const spans = renamed.spans.get(from);
     if (spans === undefined) continue;
+    replaced.set(from, to);
     histories = renamed.histories;
     const held = snapMarks ?? [];
     const next = renameInSnapMarks(held, { from, to: to.id }, spans, at, false, calendar);

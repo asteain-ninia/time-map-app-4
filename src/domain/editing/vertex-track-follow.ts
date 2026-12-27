@@ -30,7 +30,7 @@ import { samePointAcrossSeam } from '../geo/seam';
 import { quantizedEqual } from '../geometry/index';
 import { storeHoldsAny, vertexIdLists, type EdgeBearingList } from './shape-neutral-vertex';
 import { repointThroughRemap } from './vertex-repoint';
-import { recordInSeriesAt } from './containing-history';
+import { findHistoryIn, recordInSeriesAt } from './containing-history';
 import type { LaterBodies } from './later-bodies';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import {
@@ -43,7 +43,6 @@ import {
 import {
   anchorFor,
   snapshotOrEmpty,
-  findHistoryContaining,
   withHistories,
   remapVertexStore,
 } from './anchor-write';
@@ -143,12 +142,12 @@ export function followCitedVerticesAt(
   calendar: Calendar,
   later?: LaterBodies,
 ): DomainProject {
-  const found = findHistoryContaining(after, featureId, anchorTime, calendar);
+  const found = findHistoryIn(after.histories, featureId);
   if (found === undefined) return after;
   const { index, history } = found;
   const record = recordInSeriesAt(history.series, featureId, anchorTime, calendar);
   if (record === undefined) return after;
-  const prior = findHistoryContaining(before, featureId, anchorTime, calendar);
+  const prior = findHistoryIn(before.histories, featureId);
   const priorFeature = prior === undefined ? undefined : recordInSeriesAt(prior.history.series, featureId, anchorTime, calendar);
   const citedBefore = new Set(priorFeature === undefined ? [] : referencedVertexIds(priorFeature.feature));
   const candidates = new Map<VertexId, WorldCoordinate>();

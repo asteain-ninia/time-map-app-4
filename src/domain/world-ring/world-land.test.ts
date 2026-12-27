@@ -169,3 +169,12 @@ describe('辺の上の点の除去', () => {
     );
   });
 });
+
+describe('もとから細い飛び地を持つ土地の引き算（B921）', () => {
+  it('本土だけを覆っても、覆っていない飛び地は残る', () => {
+    const thin = land(ordinaryRing(points([30, 0], [50, 0.0000001], [40, 0.0000001])));
+    const cut = subtractWorldLand([...box(0, 0, 10, 10), ...thin], box(-1, -1, 11, 11));
+    expect(cut.kind === 'ok' && cut.area.flatMap(({ outer }) => outer.points.map((p) => p.lon)).sort((a, b) => a - b))
+      .toEqual([30, 40, 50]);
+  });
+});

@@ -121,7 +121,7 @@ paths:
 - 正しい道: 既定を変えるときは、その関数の JSDoc とコメントを全文検索し、「〜も一緒にやる」「〜を兼ねる」「subsumes」「ついでに」のような言葉で依存している側を探す。依存していた側に自身で書かせ、副作用へ戻さない。書かせる中身は「自分が触ったものだけ戻す」にする（道具の取りやめは `unpromoteOwnTarget` で自分が昇格させた対象だけを元の選択へ戻す）。
 - 誤った道の兆候: 既定の反転で 1 本だけ失敗したテストを「古いから直す」で片付ける（仕様の更新か依存の露出かを 1 本ずつ分ける。3 本が仕様の更新、1 本が依存だった）。依存の直し方として各コントローラの取りやめで `clearSelection()` を呼ぶ（この直し方は別の壊れ方をした: 頂点の選択も道具が触っていない地物の選択もまとめて解除され、戻した）。
 - 確かめ方: `src/ui/state/store.ts` の `setActiveTool`（道具を替えても選択を捨てない）と `src/ui/state/store.test.ts`。反転前に成功していた検査のうち失敗したものを 1 本ずつ読む。名前で追えないので grep は言葉で行う（`subsumes` はいまも `src/ui/drill/DrillToolController.tsx` の古い注記に残る）。
-- 検査: 挙げたテストは個別の回帰だけで、規則そのものを守る検査は無い。手で確かめる。
+- 検査: 一部だけ。ツールのコントローラがセッション全体の `clearSelection()` を直接呼ぶ形は、`src/test-support/test-lesson-b94.test.ts` の「§5.67」が落ちる。ほかの副作用への依存は手で確かめる。
 
 ### 5.68 同時に載っている兄弟が「自分の担当でないもの」を空へ戻すと、あとに置かれたものほど強くなる
 - 正しい道: 同じ器へ複数の部品が押し込むときは、空へ戻す処理を effect の本体ではなく後片付け関数で行う（React は 1 コミットの中で全部の後片付け → 全部の再実行の順に実行される）。後片付けは自分が書いたぶんにだけ適用し（`optionBar.clearChromeIfMine(writer)`）、器が持ち直されたら押し直す（`epoch` を effect の依存に入れる）。器の側に持ち主（`claim`）と代（`epoch`）を持たせ、押し込みと取り下げの非対称をなくす。
@@ -237,8 +237,8 @@ paths:
 ### 5.101 束ねの `.ports` をそのまま渡すと、重なりの検出は空のまま通る
 - 正しい道: 確定は束ねの `startProcess`（`bindPortsToProposal` が提案の年へ検出を結び直す）と `applyResolutionsWithProgressFor` を通す。前段の関門（`confirmRelease` の世界の外・半周の辺）を残すときは `runProcess` で渡す（`src/domain/editing/edit-flow.ts`、`src/ui/tool-bootstraps.ts` の `createRingEditBootstrap`、`src/ui/map/mount/hit-test.ts` の編集セッション）。検出の範囲を絞るなら、変わりうるものの単位で比べる（`src/ui/consistency-overlap-detector.ts` の `introducedOverlapsDetector`。形の変わった面は結果の状態から決める。§5.6 / §5.97）。
 - 誤った道の兆候: `ports: binding.ports` を確定の入口へ渡す。束ねの `.ports` の `detectSpatial` は空を返す。単体も E2E も成功したまま、重なる形が記録される（輪郭の道具で 8E まで見逃し、閉じた B84 の根拠にもなった。頂点のドラッグ・面の移動も同じ形で見逃していた＝B98）。「重なりで止まったことが無い」を「止まらなくてよい」と解釈する。
-- 確かめ方: その確定で重なる形を実際に作り、板が出ることを E2E で確認する。`e2e/inc8e-ring-conflict.spec.ts`（輪郭の道具）、`e2e/inc8e-drag-conflict.spec.ts`（頂点のドラッグ・面の移動・共有頂点・穴と飛び地の頂点）。`src/ui` で `ports: .*\.ports` を Grep して、確定の入口へ渡している箇所が無いことを確認する（2026-10-31 時点で 0 件。`render.ports` はカメラの口で別物）。
-- 検査: 未整備。手で確かめる。
+- 確かめ方: その確定で重なる形を実際に作り、板が出ることを E2E で確認する。`e2e/inc8e-ring-conflict.spec.ts`（輪郭の道具）、`e2e/inc8e-drag-conflict.spec.ts`（頂点のドラッグ・面の移動・共有頂点・穴と飛び地の頂点）。
+- 検査: 一部だけ。`src/ui` で `ports:` へ束ねの `.ports` をそのまま渡す形と展開して渡す形は、`src/test-support/test-lesson-b94.test.ts` の「§5.101」が落ちる。変数に受けてから渡す形は拾わないので、手で確かめる。
 
 ### 5.104 詳細度 0 の土台に「押されている」の白い文字を置くと、自分で背景を消した部品だけ文字が消える
 - 正しい道: 土台（`:where(button[aria-pressed='true'])`）は色の組（文字と背景）を一緒に決める。部品の側で背景を書くなら、文字の色も必ず書く（`.conflict-row__select`、`.knife-choice`）。折り返しや幅も同じで、土台の `nowrap` は中身で幅が決まる板（`DraggablePanel`）を窓の外へ押し広げるので、窓の小さい側でも確認する。

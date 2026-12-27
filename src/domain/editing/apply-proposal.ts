@@ -59,11 +59,11 @@ import {
 import {
   anchorFor,
   snapshotOrEmpty,
-  findHistoryContaining,
   withHistories,
   computeEditedFeatures,
   citationsDropped,
 } from './anchor-write';
+import { findHistoryIn } from './containing-history';
 import { lazyMint } from '../promotion/materialize-over-time';
 import { applyEdgeInsertToHistories } from './shared-edge-insert';
 import { followCitedVerticesAt, type VertexTrack } from './vertex-track-follow';
@@ -193,7 +193,7 @@ function writeEditProposal(
     return applyAggregateMove(root, movedVertices, renames, anchorTime, calendar);
   }
 
-  const found = findHistoryContaining(root, featureId, anchorTime, calendar);
+  const found = findHistoryIn(root.histories, featureId);
   if (found === undefined) {
     // No history carries the feature at this time (stale/repaired data). The
     // orchestrator's checkTime gate normally rejects this; return root unchanged
@@ -752,7 +752,7 @@ export function reportVertexCarryForward(
 ): VertexCarryForwardReport {
   const { snapshot, featureId, anchorTime } = proposal;
   const until = dissolvedStayAt(root.histories, featureId, anchorTime, calendar)?.stopsAt ?? null;
-  const found = findHistoryContaining(root, featureId, anchorTime, calendar);
+  const found = findHistoryIn(root.histories, featureId);
   if (found === undefined) return NO_VERTEX_CARRY_FORWARD;
   const effectiveBefore = resolveAt(found.history.series, anchorTime, calendar);
   // 判定は確定と同じ 1 本: 使える付け替え対応だけを材料にする（集約地物の

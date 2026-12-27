@@ -120,11 +120,86 @@ function libMultiPolygonToGeo(mp: LibMultiPolygon): GeoMultiPolygon {
 
 // --- パイプライン -----------------------------------------------------------
 
-function runKernel(
+interface LibBox {
+  readonly minX: number;
+  readonly minY: number;
+  readonly maxX: number;
+  readonly maxY: number;
+}
+
+/** 外接矩形。頂点の無いリングがあれば undefined。 */
+function boxOf(mp: LibMultiPolygon): LibBox | undefined {
+  let [minX, minY, maxX, maxY] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const poly of mp) {
+    for (const ring of poly) {
+      if (ring.length === 0) return undefined;
+      for (const [x, y] of ring) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  return { minX, minY, maxX, maxY };
+}
+
+/**
+ * 外接矩形が離れているか。計算ライブラリは同じ条件で空の共通部分を返すが、その前に全部の辺を並べるので、
+ * 頂点の多い面では先に見分けたほうが速い。頂点の無いリングがあれば、ライブラリに断らせるために偽を返す。
+ */
+function boxesApart(a: LibMultiPolygon, b: LibMultiPolygon): boolean {
+  const [p, q] = [boxOf(a), boxOf(b)];
+  if (p === undefined || q === undefined) return false;
+  return p.maxX < q.minX || q.maxX < p.minX || p.maxY < q.minY || q.maxY < p.minY;
+}
+
+/**
+ * 計算ライブラリが終わらずに打ち切った、最近の面の組（B510）。頂点が相手の辺にほぼ乗る形では、ライブラリの走査が
+ * 辺を分け続け、内部の上限に当たって例外を投げるまで 1〜6 秒かかることがある。重なりの検出・削り・確かめは同じ組を
+ * 何度も計算するので、2 回目からは待たずに断る。
+ *
+ * 走査は和・差・共通部分のどれでも同じで（違うのは、走査の後で残す辺の選び方だけ）、入力だけで決まる。そのため、
+ * 座標と並びが全部同じ組なら、演算の種類によらず同じ例外になる。ただし外接矩形が離れた組は、差だけが引く側を外して
+ * 走査するので覚えない。引かれる側と引く側を入れ替えた組は、走査の順が変わりうるので別の組とみなす。
+ */
+const endlessPairs: (readonly [LibMultiPolygon, LibMultiPolygon])[] = [];
+/** 覚える組の数。1 組の解決で、向きと原点を替えて試す組が入る数にする。 */
+const ENDLESS_PAIRS = 8;
+
+const sameLib = (a: LibMultiPolygon, b: LibMultiPolygon): boolean =>
+  a.length === b.length && a.every((poly, p) =>
+    poly.length === b[p]!.length && poly.every((ring, r) => {
+      const other = b[p]![r]!;
+      return ring.length === other.length && ring.every(([x, y], i) => x === other[i]![0] && y === other[i]![1]);
+    }));
+
+function runKernel(op: BooleanOp, subjectLib: LibMultiPolygon, clipLib: LibMultiPolygon): LibMultiPolygon {
+  if (endlessPairs.some(([a, b]) => sameLib(a, subjectLib) && sameLib(b, clipLib))) {
+    throw new Error('polygon-clipping does not finish on this pair');
+  }
+  try {
+    return callKernel(op, subjectLib, clipLib);
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith('Infinite loop') && !boxesApart(subjectLib, clipLib)) {
+      endlessPairs.unshift([subjectLib, clipLib]);
+      endlessPairs.length = Math.min(endlessPairs.length, ENDLESS_PAIRS);
+    }
+    throw error;
+  }
+}
+
+function callKernel(
   op: BooleanOp,
   subjectLib: LibMultiPolygon,
   clipLib: LibMultiPolygon,
 ): LibMultiPolygon {
+  if (op === BOOLEAN_OP.Intersection) {
+    if (boxesApart(subjectLib, clipLib)) return [];
+  } else if (clipLib.length === 0) {
+    // 引数が 1 つでも結果は同じ。空の引数を渡すと、ライブラリの中で例外が 1 度起き、その分だけ遅い。
+    return polygonClipping.union(subjectLib);
+  }
   switch (op) {
     case BOOLEAN_OP.Union:
       return polygonClipping.union(subjectLib, clipLib);

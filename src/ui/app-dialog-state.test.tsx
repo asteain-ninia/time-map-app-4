@@ -243,7 +243,7 @@ async function resolveConflict(app: AppBench): Promise<void> {
   });
   await app.flush();
   await app.click('conflict-apply');
-  expect(app.has('conflict-dialog')).toBe(false);
+  await waitFor(() => expect(app.has('conflict-dialog'), app.text('conflict-dialog')).toBe(false));
 }
 
 // ［穴・飛び地］で配置する点（このファイルの (45,34)・(46,36)・(44,36) など）は、面 g の角から離して置く。検査台の
@@ -4529,7 +4529,7 @@ describe('B322: 競合解決後の存続期間の編集', () => {
     await app.flush();
     await app.click('conflict-apply');
     if (mode === 'broken') {
-      expect(app.text('conflict-rejection')).toContain('輪郭が自分自身と交わる');
+      await waitFor(() => expect(app.text('conflict-rejection')).toContain('輪郭が自分自身と交わる'));
       expect(app.text('conflict-rejection')).toContain('「aの名」の3000年の形');
       expect(app.text('conflict-rejection')).not.toContain('変更を確定しませんでした');
       expect(app.store.getState().domain).toBe(before);
@@ -4537,7 +4537,7 @@ describe('B322: 競合解決後の存続期間の編集', () => {
       expect(saved).toEqual([]);
       await app.click('conflict-cancel');
     }
-    expect(app.has('conflict-dialog')).toBe(false);
+    await waitFor(() => expect(app.has('conflict-dialog'), app.text('conflict-dialog')).toBe(false));
     const after = app.store.getState().domain;
     if (mode === 'broken') expect(after).toBe(before);
     else expect(after).not.toBe(before);

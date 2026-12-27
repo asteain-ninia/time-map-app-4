@@ -1,6 +1,6 @@
 // 「ほかの錨から項目を写す」（錨編集）を、画面の入口（右サイドバー・時間軸の右クリック・コマンド）から確定・元に戻す・
 // 保存して開き直す所まで確かめる。書き換えの中身の決まりは `consistency-binding.anchor-edit.test.tsx` が見る。
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
 import { serialize, type DomainProject } from '../domain/persistence';
@@ -157,8 +157,7 @@ describe('ほかの錨から項目を写す', () => {
       await app.flush();
     }
     await app.click('conflict-apply');
-    await app.flush();
-    expect(app.has('conflict-dialog')).toBe(false);
+    await waitFor(() => expect(app.has('conflict-dialog'), app.text('conflict-dialog')).toBe(false));
     expect(all(app)).toEqual(['甲 20', '乙 20', '丙 10']);
     expect(app.text('statusbar-result')).toContain(ANCHOR_EDIT_STRINGS.doneSentence('1300年', '形'));
     await undo(app);

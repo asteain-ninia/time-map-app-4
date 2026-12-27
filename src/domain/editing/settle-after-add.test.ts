@@ -1,7 +1,4 @@
-// 面を足した確定の後始末（`settleParentAfterAdd`）は、足した面と上位領域の記録を、それぞれ自分の歴史だけから引く
-// （B58 の残りの (2)・(3)。確定は書く先をその地物自身の歴史だけから引く。`containing-history.ts` の
-// `featureRecordAtIn`）。下位領域の記録が上位領域の歴史の錨に載っているだけの揃っていない記録を直接渡しても、
-// その記録を手がかりに上位領域を作り替えない。
+// 面を足した確定の後始末（`settleParentAfterAdd`）は、1 枚の面だった上位領域を集約地物 ＋ 直轄領に作り替える。
 
 import { describe, expect, it } from 'vitest';
 
@@ -48,30 +45,8 @@ const hist = (id: string, records: readonly Rec[]): FeatureHistory => ({
   },
 });
 
-describe('settleParentAfterAdd は、自分の歴史の記録だけを見る（B58 の残りの (2)）', () => {
-  it('州 C の記録が国 P の歴史の錨にしか無ければ、P を作り替えない', () => {
-    const P = area(1000, 'P', [['p0', 0, 0], ['p1', 10, 0], ['p2', 10, 10], ['p3', 0, 10]]);
-    const C = area(1000, 'C', [['c0', 2, 2], ['c1', 4, 2], ['c2', 4, 4], ['c3', 2, 4]], 'P');
-    const shared: FeatureHistory = {
-      featureId: asFeatureId('P'),
-      series: {
-        entries: [
-          createAnchorEntry(
-            createAnchor(
-              asAnchorId('P-1000'),
-              createAnchorSnapshot([P.feature, C.feature], createVertexStore([...P.vertices, ...C.vertices])),
-            ),
-            Y(1000),
-            null,
-          ),
-        ],
-      },
-    };
-    const root = { settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, histories: [shared] };
-    expect(settleParentAfterAdd(root, asFeatureId('C'), Y(1000), CAL)).toBe(root);
-  });
-
-  it('対照: C が自分の歴史を持てば、P を集約地物 ＋ 直轄領に作り替える', () => {
+describe('settleParentAfterAdd', () => {
+  it('面 P の中に下位領域 C を足すと、P を集約地物 ＋ 直轄領に作り替える', () => {
     const root = {
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,

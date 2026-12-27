@@ -68,7 +68,7 @@ import { divideByLoop, WORLD_SPLIT_FAILURE } from '../knife/split-world';
 import { isRoundingSliver } from '../promotion/subtract-across-seam';
 import { shapeCirclesWorld } from '../ring';
 import { type VertexStore } from '../vertex';
-import { resolveWorldArea } from '../world-ring/recorded-shape';
+import { circlingRingFlaws, resolveWorldArea } from '../world-ring/recorded-shape';
 import { isCalculable, worldAreaOfPlanar, worldLandWithinRoundingOf } from '../world-ring/world-land';
 import { ordinaryRing, type WorldArea } from '../world-ring/world-ring';
 
@@ -230,7 +230,7 @@ function failureOfOperation(...results: readonly BooleanOpResult[]): DrillReject
 export const outlineCrossesItself = ({ shape }: LeafFeature, store: VertexStore): boolean =>
   shape.rings.some((ring) => {
     const points = ringCoordinates(ring.vertexIds, store);
-    return points !== undefined && ringFlaws(points).crossings > 0;
+    return points !== undefined && (circlingRingFlaws(ring, points) ?? ringFlaws(points)).crossings > 0;
   });
 
 /** {@link carveWithin} の結果。`failure` は、続きの計算でも形が作れなかったときに言う理由。 */
