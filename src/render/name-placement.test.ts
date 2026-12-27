@@ -226,6 +226,35 @@ describe('細すぎて置けない土地', () => {
   });
 });
 
+describe('細長い土地と、穴のある土地', () => {
+  it.each([
+    ['北', [box(-180, 89.35, 180, 90)]],
+    ['南', [box(-180, -90, 180, -89.35)]],
+    ['北（2 つの土地に分かれて接する形）', [box(-180, 89.35, -120, 90), box(-120, 89.35, 180, 90)]],
+  ])('極を囲む高さ 0.65 度の国の名前も、いちばん大きい倍率で読める大きさで置く: %s', (_, pieces) => {
+    const shape = pieces.map((piece) => [piece]);
+    const result = place(shape, '燕', 11 / 50);
+    if (result.kind !== 'placed') throw new Error('名前を置けなかった');
+    expect(result.name.fontDeg).toBeGreaterThanOrEqual(11 / 50);
+    expectOnLand(result.name, pieces);
+  });
+
+  it('細長い斜めの国の名前も、国の幅に見合う大きさで置く', () => {
+    const land = [band((u) => [30 * u, 30 * u], 0.3)];
+    const name = placed([land], 'デーレ国');
+    expect(name.fontDeg).toBeGreaterThan(0.25);
+    expectOnLand(name, land);
+  });
+
+  it.each([
+    ['ほかの国が入る大きい穴', box(170, -26, 190, -14)],
+    ['国のまん中を東西に走る、幅 1 度の穴', box(159, -20.5, 201, -19.5)],
+  ])('字は穴に掛からない: %s', (_, hole) => {
+    const land = [box(156, -30, 204, -10), hole];
+    expectOnLand(placed([land], 'デーレ連邦'), land);
+  });
+});
+
 describe('字の大きさの上限に届いた後', () => {
   const arc = (radius: number, half: number, reach: number): GeoRing[] =>
     [band((u) => [radius * Math.sin(reach * (2 * u - 1)), radius * Math.cos(reach * (2 * u - 1))], half)];

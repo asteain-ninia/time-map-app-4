@@ -31,13 +31,17 @@ export interface LandField extends DistanceGrid {
 
 /** 格子のます目の数の目安（正方形のときの 1 辺）。細長い土地では、同じくらいの数のまま長い辺を細かくする。 */
 const GRID_CELLS = 64;
-const MAX_GRID_CELLS = 256;
+const LONG_SIDE_CELLS = 256;
+/** 土地のいちばん太い所が、境からこのます数に満たない土地では、ますを細かくして塗り直す。 */
+const MIN_THICKNESS_CELLS = 2;
+/** 塗り直すときの、ます目の総数の上限。 */
+const MAX_TOTAL_CELLS = 65536;
+
+/** 格子の大きさと位置（度）。 */
+type Grid = Pick<LandField, 'width' | 'height' | 'cell' | 'originX' | 'originY'>;
 
 /** 隣り合う経度の輪を、偶奇の規則で塗る。 */
-function rasterize(
-  rings: readonly (readonly PlanePoint[])[],
-  grid: { readonly width: number; readonly height: number; readonly cell: number; readonly originX: number; readonly originY: number },
-): Uint8Array {
+function rasterize(rings: readonly (readonly PlanePoint[])[], grid: Grid): Uint8Array {
   const { width, height, cell, originX, originY } = grid;
   const crossings: number[][] = Array.from({ length: height }, () => []);
   for (const ring of rings) {
@@ -119,6 +123,7 @@ function squaredDistance(mask: Uint8Array, width: number, height: number, target
 /**
  * 輪（領土リングと穴リング）を格子に塗り、境からの距離を求める。
  * `gapDeg` より狭い海は埋めて、続いた土地として扱う。塗れる広さが無ければ null。
+ * ますの大きさを土地の広がりだけで決めると、極を囲む幅 360 度の帯のような細長い土地が、ますの間に落ちて消える。
  */
 export function buildLandField(rings: readonly (readonly PlanePoint[])[], gapDeg = 0): LandField | null {
   let minX = Infinity;
@@ -136,14 +141,31 @@ export function buildLandField(rings: readonly (readonly PlanePoint[])[], gapDeg
   const spanX = maxX - minX;
   const spanY = maxY - minY;
   if (!(spanX > 0) || !(spanY > 0) || !Number.isFinite(spanX) || !Number.isFinite(spanY)) return null;
-  const cells = Math.min(MAX_GRID_CELLS, GRID_CELLS * Math.sqrt(Math.max(spanX / spanY, spanY / spanX)));
-  const cell = Math.max(spanX, spanY) / cells;
-  const margin = 1 + Math.ceil(gapDeg / cell);
-  const width = Math.ceil(spanX / cell) + 2 * margin;
-  const height = Math.ceil(spanY / cell) + 2 * margin;
-  const originX = minX - margin * cell;
-  const originY = minY - margin * cell;
-  const land = rasterize(rings, { width, height, cell, originX, originY });
+  const cells = Math.min(LONG_SIDE_CELLS, GRID_CELLS * Math.sqrt(Math.max(spanX / spanY, spanY / spanX)));
+  const gridOf = (cell: number): Grid => {
+    const margin = 1 + Math.ceil(gapDeg / cell);
+    return {
+      width: Math.ceil(spanX / cell) + 2 * margin,
+      height: Math.ceil(spanY / cell) + 2 * margin,
+      cell,
+      originX: minX - margin * cell,
+      originY: minY - margin * cell,
+    };
+  };
+  let grid = gridOf(Math.max(spanX, spanY) / cells);
+  let field = paint(rings, grid, gapDeg);
+  while (field.max < MIN_THICKNESS_CELLS * grid.cell) {
+    grid = gridOf(grid.cell / 2);
+    if (grid.width * grid.height > MAX_TOTAL_CELLS) break;
+    field = paint(rings, grid, gapDeg);
+  }
+  return field.max > 0 ? field : null;
+}
+
+/** 決めた大きさのますで塗り、境からの距離を求める。 */
+function paint(rings: readonly (readonly PlanePoint[])[], grid: Grid, gapDeg: number): LandField {
+  const { width, height, cell, originX, originY } = grid;
+  const land = rasterize(rings, grid);
 
   let filled = land;
   if (gapDeg > 0) {
@@ -162,7 +184,7 @@ export function buildLandField(rings: readonly (readonly PlanePoint[])[], gapDeg
     distance[i] = Math.max(0, Math.sqrt(toEdge[i]!) - 0.5) * cell;
     max = Math.max(max, distance[i]!);
   }
-  return max > 0 ? { width, height, cell, distance, max, originX, originY, land } : null;
+  return { width, height, cell, distance, max, originX, originY, land };
 }
 
 /** 境からの距離を、ますの間をなめらかに補って読む（度）。格子の外は 0。 */
