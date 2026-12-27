@@ -207,7 +207,7 @@ describe('追従した輪が一周ずれた自分と重なる年を削り直す�
 
   it('削り直せず一周ずれた自分との重なりが残れば確定しない', () => {
     vi.spyOn(FollowedRingChecks.prototype, 'yearsOf').mockReturnValue([]);
-    expect(detachChild(early, late, band, child).status).toBe(PROCESS_STATUS.Rejected);
+    expect(extendBand().status).toBe(PROCESS_STATUS.Rejected);
   });
 });
 

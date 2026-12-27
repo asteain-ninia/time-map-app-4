@@ -804,9 +804,8 @@ describe('分割・穴あけで新しくできた地物は、元の地物の終�
     expectSettled(done, [1300, 1399, 1400, 1500]);
   });
 
-  it('分割: 元の地物の終わりより後の年に、隣が共有する角を先に動かしてあると、新しくできた地物は隣と一緒に動かない（B1003）', () => {
-    // A（1500 年に終わる）の下の辺を、三角形 Z が共有する。Z は 1600 年にその辺の両端を下へ動かす。1600 年の
-    // 記録も引く角なので、新しくできた地物は新しい頂点を引き、Z と一緒に動かない。分割してから Z を動かすと一緒に動く（B1003）。
+  it('分割: 元の地物の終わりより後の年に、隣が共有する角を動かすと、新しくできた地物も一緒に動く（B1003）', () => {
+    // A（1500 年に終わる）の下の辺を、三角形 Z が共有する。Z は 1600 年に同じ番号のまま両端を下へ動かす。
     const a = leafTile('A', 0, 0, 10, 10);
     const [v0, v1] = a.vertices;
     if (v0 === undefined || v1 === undefined) throw new Error('tile');
@@ -833,15 +832,17 @@ describe('分割・穴あけで新しくできた地物は、元の地物の終�
     const done = split(root, 'A', 1300, 5);
     const piece = created(done);
     expect(spans(done.state, piece)).toEqual(['1300-']);
-    expect(ownStarts(done.state, piece)).toEqual([1300]);
+    expect(ownStarts(done.state, piece)).toEqual([1300, 1600]);
+    expect(ownStarts(done.state, 'Z')).toEqual([0, 1600]);
     const sharedAt = (year: number) => {
       const [p, q] = [featureAt(done.state, piece, year), featureAt(done.state, 'Z', year)];
       if (p === undefined || q === undefined) throw new Error(`${String(year)} 年に居ない`);
       return referencedVertexIds(p).filter((id) => referencedVertexIds(q).includes(id));
     };
-    // 1300 年は、下の辺の角と切り口を Z と共有する。1600 年は、動いた Z の角を引かない。
+    // 1300 年は、下の辺の角と切り口を Z と共有する。1600 年は、動いた Z の角を引く。
     expect(sharedAt(1300)).toHaveLength(2);
-    expect(sharedAt(1600)).toEqual([]);
+    expect(sharedAt(1600)).toHaveLength(1);
+    expect(verticesAt(done.state, Y(1600)).byId.get(sharedAt(1600)[0]!)?.coordinate.lat).toBe(-1);
     expectSettled(done, [1300, 1500, 1600]);
   });
 });

@@ -68,45 +68,87 @@ export function dissolvedStayIn(index: ExistenceIndex, id: FeatureId, at: TimePo
   return stopsAt !== null && editedWhileDissolved(index, id, at) ? { stopsAt } : undefined;
 }
 
+/** まとめて動かす地物の間で止まる年が違うときだけ、元の頂点番号ごとに年を持つ。表に無い頂点は移動が続く。 */
+export interface CornerStay extends DissolvedStay {
+  readonly stopsByVertex?: ReadonlyMap<VertexId, TimePoint>;
+}
+
 /**
- * 地物 `ids` の角 `corners` を `at` に動かす・消すとき、`ids` が直轄領でなくても、直した中身を止める年。
- *
- * `at` に上位領域が解散している直轄領が後の年にまた存在し、その年の記録が `corners` のどれかを引いていて、`ids` のどれも
- * その年より先へ続かないとき。分割でできた片が当てはまる（元の直轄領が分割の前の形で戻る年に終わる）。止めないと、`ids` の居ない年の
- * 直轄領の角だけが動く。1 つでもその年より先へ続くなら止めない: その角は動いたままなので、直轄領だけを元へ戻すと、間に隙間か
- * 重なりができる。
+ * 分割でできた片など、戻る直轄領と角を共有し、その年までに終わる地物の編集を止める。
+ * 一緒に動かす地物がその年も続く場合、その地物と共有する角は一緒に動かす。離れた片の角には影響しない。
  */
 export function cornerStayAt(
-  { histories, snapMarks }: Pick<DomainProject, 'histories' | 'snapMarks'>,
-  ids: readonly FeatureId[],
+  { histories, snapMarks = [] }: Pick<DomainProject, 'histories' | 'snapMarks'>,
+  moved: ReadonlyMap<FeatureId, readonly VertexId[]>,
   at: TimePoint,
-  corners: ReadonlySet<VertexId>,
   calendar: Calendar,
-): { readonly stopsAt: TimePoint } | undefined {
-  if (corners.size === 0) return undefined;
+): CornerStay | undefined {
+  if (moved.size === 0) return undefined;
   const index = existenceIndexOf(histories, calendar);
-  const ends = ids.map((id) => existenceIntervals(index, id).find((iv) => insideAny(at, [iv], calendar))?.end ?? null);
-  if (ends.includes(null)) return undefined;
-  let stopsAt: TimePoint | undefined;
+  const ends = new Map<FeatureId, TimePoint>();
+  const holders = new Map<VertexId, FeatureId[]>();
+  for (const [id, corners] of moved) {
+    const end = existenceIntervals(index, id).find((iv) => insideAny(at, [iv], calendar))?.end;
+    if (end == null || corners.length === 0) continue;
+    ends.set(id, end);
+    for (const v of corners) {
+      const list = holders.get(v) ?? [];
+      list.push(id);
+      holders.set(v, list);
+    }
+  }
+  if (ends.size === 0) return undefined;
+  const earliestEnd = [...ends.values()].reduce((a, b) => compare(a, b, calendar) <= 0 ? a : b);
+  const stops = new Map<FeatureId, TimePoint>();
   for (const [domainId, spans] of index.spansOf) {
     const owners = new Set(spans.flatMap((s) => (s.directDomainOf === undefined ? [] : [s.directDomainOf])));
-    if (ids.includes(domainId) || ![...owners].some((ownerId) => insideAny(at, dissolvedIntervalsOf(index, ownerId), calendar))) continue;
+    if (![...owners].some((ownerId) => insideAny(at, dissolvedIntervalsOf(index, ownerId), calendar))) continue;
     const { attached, released } = directDomainReading(index, domainId);
     const back = [...attached, ...released].map((iv) => iv.start).filter((start) => compare(start, at, calendar) > 0)
       .reduce<TimePoint | undefined>((a, b) => (a !== undefined && compare(a, b, calendar) <= 0 ? a : b), undefined);
-    if (back === undefined || ends.some((end) => end !== null && compare(end, back, calendar) > 0)) continue;
-    if (stopsAt !== undefined && compare(stopsAt, back, calendar) <= 0) continue;
-    // 吸着した角は、戻る年に元の頂点へ戻る。
-    const cited = new Set([...corners, ...(snapMarks ?? []).flatMap((m) =>
-      (m.undoesSnap === true && compare(m.at, back, calendar) === 0 && corners.has(m.from) ? [m.to] : []))]);
-    const holds = histories.some(({ series }) => {
+    if (back === undefined || compare(back, earliestEnd, calendar) < 0) continue;
+    const cited = new Set<VertexId>();
+    for (const { series } of histories) {
       const now = resolveAt(series, back, calendar);
-      return now.kind === 'present' && now.entry.anchor.snapshot.features.some((f) =>
-        f.id === domainId && referencedVertexIds(f).some((v) => cited.has(v)));
-    });
-    if (holds) stopsAt = back;
+      if (now.kind !== 'present') continue;
+      const domain = now.entry.anchor.snapshot.features.find((f) => f.id === domainId);
+      if (domain !== undefined) for (const v of referencedVertexIds(domain)) cited.add(v);
+    }
+    // 戻る年の番号から編集年の番号まで逆にたどる。移動を重ねると、その間に何度も番号が替わる。
+    // 別の角への吸着は、戻る年にその吸着を取り消す記録だけをたどる。
+    for (let i = snapMarks.length - 1; i >= 0; i -= 1) {
+      const mark = snapMarks[i]!;
+      if (compare(mark.at, at, calendar) <= 0) break;
+      if (!cited.has(mark.to)) continue;
+      const when = compare(mark.at, back, calendar);
+      if (when > 0) continue;
+      if (mark.trackedBefore === null || (mark.undoesSnap && when === 0)) cited.add(mark.from);
+    }
+    for (const v of cited) {
+      for (const id of holders.get(v) ?? []) {
+        if (id === domainId || compare(ends.get(id)!, back, calendar) > 0) continue;
+        const stop = stops.get(id);
+        if (stop === undefined || compare(back, stop, calendar) < 0) stops.set(id, back);
+      }
+    }
   }
-  return stopsAt === undefined ? undefined : { stopsAt };
+  if (stops.size === 0) return undefined;
+  const first = stops.values().next().value!;
+  if (stops.size === moved.size && [...stops.values()].every((t) => compare(t, first, calendar) === 0)) {
+    return { stopsAt: first };
+  }
+  // 共有頂点は、動かす地物のうち最後の 1 つが止まるまで続ける。
+  const stopsByVertex = new Map<VertexId, TimePoint>();
+  for (const [id, stop] of stops) {
+    for (const v of moved.get(id)!) {
+      const other = stopsByVertex.get(v);
+      if (other === undefined || compare(other, stop, calendar) < 0) stopsByVertex.set(v, stop);
+    }
+  }
+  for (const [id, corners] of moved) {
+    if (!stops.has(id)) for (const v of corners) stopsByVertex.delete(v);
+  }
+  return stopsByVertex.size === 0 ? undefined : { stopsAt: null, stopsByVertex };
 }
 
 /**

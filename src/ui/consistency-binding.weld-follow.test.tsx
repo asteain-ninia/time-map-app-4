@@ -296,12 +296,8 @@ describe('重なりの板で削った面は、相手の頂点が後の年に動�
       expect(overlapsAt(reverse, year)).toEqual([]);
       expect(overlapsAt(forward, year)).toEqual([]);
     }
-    // 2000 年と 2500 年の形は同じ。3000 年は違ってよい: 先に動かした順では、甲の後追いで挿した 3000 年の錨を
-    // 丙の解決がその年の丙の形で削り直す（削りは次の錨まで効き、途中の錨はその年の相手で削る。B153）ので、
-    // 丙の角が動いた後の境界に沿う。先に削った順では 2000 年の切り口の角がそのまま残り、丙との間に隙間が残る。
-    // どちらも重ならず、記録は食い違わない。
-    for (const year of [2000, 2500]) expect(areaAt(reverse, 'Z', year)).toBeCloseTo(areaAt(forward, 'Z', year), 6);
-    expect(areaAt(reverse, 'Z', 3000)).toBeGreaterThan(areaAt(forward, 'Z', 3000));
+    // 両方の相手を引いてから角の動きをまとめて反映するので、3000 年も同じ土地になる。
+    for (const year of [2000, 2500, 3000]) expect(areaAt(reverse, 'Z', year)).toBeCloseTo(areaAt(forward, 'Z', year), 6);
     expect(citedAt(reverse, 'Z', 2000)).toEqual(expect.arrayContaining(['k1@10,10', 'h0@12,12']));
     expect(citedAt(reverse, 'Z', 2500)).toEqual(expect.arrayContaining(['k1@10,10', 'h0@13,13']));
     expect(citedAt(reverse, 'Z', 3000)).toEqual(expect.arrayContaining(['k1@9,9', 'h0@13,13']));
@@ -1020,6 +1016,13 @@ describe('相手の角が後の年に動く記録があるとき、同じ位置�
   const Bw = face('B', [['b0', 0, 0], ['b1', 10, 0], ['b2', 10, 10], ['b3', 0, 10]]);
   const shrink = (root: DomainRoot): DomainRoot => move(root, Bw, 3000, [v('b1', 6, 0), v('b2', 6, 10)]);
   const world = (): DomainRoot => shrink(project([history('A', 0, A), history('B', 0, Bw)]));
+  it('左右の面の記録順を逆にしても、縮む側の角に引かれない', () => {
+    const before = shrink(project([history('B', 0, Bw), history('A', 0, A)]));
+    const after = committed(addAndTrim(before, Z).result).state;
+    expectSameLand(before, after, ['A', 'B']);
+    expect(outline(after, 'Z', 3000)).toEqual(outline(after, 'Z', 2000));
+    expect(issuesAfterReload(after)).toEqual([]);
+  });
   /** その年の面の、曲がり角だけの座標（辺の途中に入った頂点を除く。並びは最初の角の選び方によらない）。 */
   const outline = (root: DomainRoot, owner: string, year: number): readonly string[] => {
     const points = citedAt(root, owner, year).map((s) => s.split('@')[1]!.split(',').map(Number) as [number, number]);

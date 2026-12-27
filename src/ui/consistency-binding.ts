@@ -32,7 +32,7 @@ import {
 import { asVertexId, type FeatureId, type VertexId } from '../domain/ids';
 import { lazyMint } from '../domain/promotion/materialize-over-time';
 import type { VertexRemap } from '../domain/shared-vertex';
-import { dissolvedStayAt, keptFrom, type DissolvedStay } from '../domain/affiliation/dissolved-direct-domain';
+import { dissolvedStayAt, keptFrom, type CornerStay, type DissolvedStay } from '../domain/affiliation/dissolved-direct-domain';
 import { settleVacatedAggregates } from '../domain/affiliation/vacated-aggregates';
 import type { AddSnapshot } from '../domain/add/index';
 import type { SplitEditProposal } from '../domain/knife/index';
@@ -40,7 +40,7 @@ import type { DrillEditProposal } from '../domain/drill/index';
 import type { MergeProposal } from '../domain/merge/index';
 import type { FeatureSnapshot } from '../domain/editing/index';
 import { referencedVertexIds } from '../domain/feature';
-import { applyEditProposal, editStayOf } from '../domain/editing/apply-proposal';
+import { applyByMovePeriod, applyEditProposal, editStayOf } from '../domain/editing/apply-proposal';
 import { applyAddProposal } from '../domain/editing/apply-add-proposal';
 import { alignPoleCorners } from '../domain/editing/align-pole-corners';
 import { applyAnchorEdit, type AnchorEditSnapshot } from '../domain/editing/apply-anchor-edit';
@@ -495,7 +495,7 @@ interface LiveBindingOptions<Snapshot> {
    * 提案ごとの口（分割・穴あけは、分けた片だけを見る形の関門を提案から作る）。省略すると束ねの口のまま。
    * 返す `ports` は束ねの口のまま。
    */
-  readonly portsFor?: (proposal: EditProposal<Snapshot>) => ConsistencyPorts<DomainRoot, Snapshot>;
+  readonly portsFor?: (proposal: EditProposal<Snapshot>, stay: CornerStay | undefined) => ConsistencyPorts<DomainRoot, Snapshot>;
   /**
    * 確定の断りを「この形を確定しませんでした…」にする（追加・分割・穴あけ・結合・錨編集・輪の追加と削除。{@link withRefusalMessage}）。
    * 解決の画面の断りは、どの道具でも {@link resolutionRejectionMessage} の文。
@@ -510,7 +510,7 @@ interface LiveBindingOptions<Snapshot> {
    * 残り、間の土地が空く。追加・結合・所属変更は渡さない（描いた面と結果地物は止まる年より先へ続くので、削りも続ける。
    * 所属変更は形を変えない）。
    */
-  readonly stopsWhereEditedStays?: (root: DomainRoot, proposal: EditProposal<Snapshot>) => DissolvedStay | undefined;
+  readonly stopsWhereEditedStays?: (root: DomainRoot, proposal: EditProposal<Snapshot>) => CornerStay | undefined;
 }
 
 /** 直した中身が `stopsAt` の年で止まるなら、削りも同じ年で止める口。止まらなければ undefined。 */
@@ -538,8 +538,8 @@ function assembleLiveBinding<Snapshot>(
   // 吸着を年の逆の順で確定すると、後の年に同じ頂点を別の座標で持つ記録ができ、開き直した
   // ときの検査が言う）。存続期間の編集の関門（B131）と同じ判定を、確定する形にだけ掛ける
   // （重なりの解決のあとの形を見る。形の関門が先に断る形では、そちらの理由を出す）。
-  const portsFor = (proposal: EditProposal<Snapshot>): ConsistencyPorts<DomainRoot, Snapshot> => {
-    const bound = basePortsFor(proposal);
+  const portsFor = (proposal: EditProposal<Snapshot>, stay: CornerStay | undefined): ConsistencyPorts<DomainRoot, Snapshot> => {
+    const bound = basePortsFor(proposal, stay);
     return {
       ...bound,
       checkBeforeCommit: (finalState, trialState) => {
@@ -560,20 +560,23 @@ function assembleLiveBinding<Snapshot>(
     : options.affiliationRefusal === true ? EDIT_OPERATION.Affiliation
     : undefined;
   const finish = (result: ProcessResult<DomainRoot>): ProcessResult<DomainRoot> => withRefusalMessage(result, refusal);
-  const staysOf = (proposal: EditProposal<Snapshot>): TimePoint | null =>
-    options.stopsWhereEditedStays?.(access.getRoot(), proposal)?.stopsAt ?? null;
+  // 年が違う移動の削りは各競合の期間で止める。全体の期限を設けると、続く地物の削りまで戻ってしまう。
+  const staysOf = (proposal: EditProposal<Snapshot>): CornerStay | undefined =>
+    options.stopsWhereEditedStays?.(access.getRoot(), proposal);
   const boundTo = (proposal: EditProposal<Snapshot>): ConsistencyPorts<DomainRoot, Snapshot> => {
-    const stopsAt = staysOf(proposal);
-    return bindPortsToProposal(access, portsFor(proposal), proposal, spatialCache, detector, stopWhereEditedStays(stopsAt), stopsAt);
+    const stay = staysOf(proposal);
+    const stopsAt = stay?.stopsAt ?? null;
+    return bindPortsToProposal(access, portsFor(proposal, stay), proposal, spatialCache, detector, stopWhereEditedStays(stopsAt), stopsAt);
   };
   return {
     ports,
     startProcessWithProgress: (proposal, request) =>
       runStepped(access, (root) => startProcessSteps(root, proposal, boundTo(proposal)), request, finish),
     applyResolutionsWithProgressFor: (proposal) => {
-      const stopsAt = staysOf(proposal);
+      const stay = staysOf(proposal);
+      const stopsAt = stay?.stopsAt ?? null;
       return createAccumulatingApplyWithProgress(
-        access, portsFor(proposal), proposal, spatialCache, detector, stopWhereEditedStays(stopsAt), forResolutionScreen, stopsAt,
+        access, portsFor(proposal, stay), proposal, spatialCache, detector, stopWhereEditedStays(stopsAt), forResolutionScreen, stopsAt,
       );
     },
     startProcess: (proposal) => finish(runGuarded(access.getRoot(), proposal, boundTo(proposal))),
@@ -764,11 +767,12 @@ function shareVerticesOnBorders(
   candidates: Iterable<VertexId>,
   anchorTime: TimePoint,
   only?: FeatureId,
+  until?: TimePoint | null,
 ): DomainRoot {
   const placed = newlyPlacedVertices(before.histories, after.histories, new Set(candidates), anchorTime, calendar, only);
   if (placed.length === 0) return after;
   const mint = lazyMint(after);
-  const histories = shareOnBorders(after.histories, placed, anchorTime, calendar, () => asVertexId(mint('v')));
+  const histories = shareOnBorders(after.histories, placed, anchorTime, calendar, () => asVertexId(mint('v')), undefined, until);
   return histories === after.histories ? after : { ...after, histories };
 }
 
@@ -815,7 +819,9 @@ const placedVertexIdsOf = ({ vertices, movedVertexRenames, reusedVertices, share
  *
  * 頂点の削除は、頂点を置かずに新しい境を作るので、形の変わった面の全部を見る。
  */
-function connectMovedFaces(before: DomainRoot, resolved: DomainRoot, { anchorTime, snapshot }: EditProposal<FeatureSnapshot>): DomainRoot {
+function connectMovedFaces(
+  before: DomainRoot, resolved: DomainRoot, { anchorTime, snapshot }: EditProposal<FeatureSnapshot>, until: TimePoint | null,
+): DomainRoot {
   const after = joinPlacedCorners(before, resolved, new Set(placedVertexIdsOf(snapshot)), anchorTime, calendar);
   // 隣の角とちょうど同じ位置に置いた頂点は、隣の頂点に替わっている（`joinPlacedCorners`）ので、位置でも探す。
   const was = new Map(before.histories.map((h) => [h.featureId, h] as const));
@@ -825,7 +831,7 @@ function connectMovedFaces(before: DomainRoot, resolved: DomainRoot, { anchorTim
   const placed = new Set(newlyPlacedVertices(before.histories, after.histories, candidates, anchorTime, calendar));
   const deleted = snapshot.vertexDelete !== undefined;
   if (placed.size === 0 && !deleted) return after;
-  const shared = shareVerticesOnBorders(before, after, candidates, anchorTime);
+  const shared = shareVerticesOnBorders(before, after, candidates, anchorTime, undefined, until);
   const exists = existsDuring(after.histories, calendar);
   let histories = shared.histories;
   for (const h of shared.histories) {
@@ -843,7 +849,7 @@ function connectMovedFaces(before: DomainRoot, resolved: DomainRoot, { anchorTim
  */
 const editPortsFor =
   (access: DomainRootAccess, label: string | undefined, sharesOnBorders = true) =>
-  (proposal: EditProposal<FeatureSnapshot>): ConsistencyPorts<DomainRoot, FeatureSnapshot> => ({
+  (proposal: EditProposal<FeatureSnapshot>, stay: CornerStay | undefined): ConsistencyPorts<DomainRoot, FeatureSnapshot> => ({
     ...editPorts(
       access,
       label,
@@ -853,14 +859,16 @@ const editPortsFor =
     ...(sharesOnBorders
       ? {
           applyProposal: (current: DomainRoot, p: EditProposal<FeatureSnapshot>): DomainRoot =>
-            settleJoined(access, current, applyEditProposal(current, p, calendar), p, new Set(placedVertexIdsOf(p.snapshot))),
-          settleBeforeCommit: (before: DomainRoot, finalState: DomainRoot) => connectMovedFaces(before, finalState, proposal),
+            applyByMovePeriod(applyEditProposal(current, p, calendar), p, stay, calendar, (state, part) =>
+              settleJoined(access, current, state, p, new Set(placedVertexIdsOf(part.snapshot)))),
+          settleBeforeCommit: (before: DomainRoot, finalState: DomainRoot) =>
+            applyByMovePeriod(finalState, proposal, stay, calendar, (state, part, until) => connectMovedFaces(before, state, part, until)),
         }
       : {}),
   });
 
 /** 直した中身が止まる年。確定が使う 1 本と同じものを、確定の前の根に当てて引く。 */
-const editStay = (root: DomainRoot, proposal: EditProposal<FeatureSnapshot>): DissolvedStay | undefined => editStayOf(root, proposal, calendar);
+const editStay = (root: DomainRoot, proposal: EditProposal<FeatureSnapshot>): CornerStay | undefined => editStayOf(root, proposal, calendar);
 const ownStay = (root: DomainRoot, proposal: Pick<EditProposal<unknown>, 'featureId' | 'anchorTime'>): DissolvedStay | undefined =>
   dissolvedStayAt(root.histories, proposal.featureId, proposal.anchorTime, calendar);
 
