@@ -69,6 +69,7 @@ import type { TimePoint } from '../time/time-point';
 import { absorbRepeatedAnchorsAfterEdit } from './absorb-repeated-anchors';
 import { copiesFormerChildren, LEAF_PERIOD_SOURCE, leafPeriodMint, makeAggregateLeafPeriod, type LeafPeriod } from './aggregate-leaf-period';
 import {
+  cutDirectDomainWithin,
   directDomainIntervalsOf,
   directDomainYearsOf,
   dropDirectDomainRecordsOf,
@@ -546,6 +547,51 @@ function continueDirectDomainsBeforeParent(
   return current;
 }
 
+/**
+ * 上位領域 `parentId` が新しく居るようになった年（`gained`）のうち、直轄領の記録だけが上位領域を指し、まだどの下位領域も
+ * 居たことの無い年の、直轄領の記録を落とす。上位領域が居ない年に下位領域の開始年を後ろへ動かすと、直轄領の記録だけが残る
+ * （その年に触らないので。`promotion/return-land.ts`）。残したまま上位領域がその年に現れると、下位領域の所が空いた国になる。
+ * 落とすと、下位領域の居ない年は、ほかと同じに 1 枚の面になる（B74 か、上位領域のその年の 1 枚の面の記録）。
+ *
+ * 下位領域が居なくなった後の年（後ろの側）の直轄領は、空いた所を残す決まりなので落とさない。最初の下位領域（とその下の
+ * 地物）がその年にほかの所に居るときも、土地は空いていないので落とさない。
+ */
+function dropDirectDomainBeforeChildren(
+  histories: readonly FeatureHistory[],
+  parentId: FeatureId,
+  gained: readonly TimeInterval[],
+  lead: readonly TimeInterval[],
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  if (gained.length === 0) return histories;
+  const index = existenceIndexOf(histories, calendar);
+  const pointing = index.pointingAt.get(parentId) ?? [];
+  const domainIds = [...new Set(pointing.flatMap(({ childId, span }) => (span.directDomainOf === parentId ? [childId] : [])))];
+  if (domainIds.length === 0) return histories;
+  const children = existingChildIntervals(index, parentId).filter(({ childId }) => !domainIds.includes(childId));
+  const first = mergeIntervals(children.map(({ interval }) => interval), calendar)[0]?.start;
+  if (first === undefined) return histories;
+  const aggregate = aggregateRecordIntervals(index, parentId);
+  const childless = subtractIntervals(gained, [{ start: first, end: null }], calendar);
+  const cuts = [
+    // 1 枚の面の記録が覆う年。
+    ...subtractIntervals(childless, aggregate, calendar),
+    // 開始年を前へ動かした集約地物の記録が覆う年は、最初の下位領域の年まで続く分だけ（1 枚の面の形をその年から写す。B74）。
+    ...intersectIntervals(intersectIntervals(childless, lead, calendar), aggregate, calendar)
+      .filter(({ end }) => end !== null && compare(end, first, calendar) === 0),
+  ];
+  const family = new Set<FeatureId>();
+  const addFamily = (id: FeatureId): void => {
+    if (family.has(id)) return;
+    family.add(id);
+    for (const { childId, interval } of existingChildIntervals(index, id)) if (insideAny(first, [interval], calendar)) addFamily(childId);
+  };
+  for (const { childId, interval } of children) if (insideAny(first, [interval], calendar)) addFamily(childId);
+  const elsewhere = [...family].flatMap((id) => existenceIntervals(index, id));
+  const free = cuts.filter((cut) => intersectIntervals([cut], elsewhere, calendar).length === 0);
+  return domainIds.reduce((current, id) => cutDirectDomainWithin(current, id, parentId, free, calendar), histories);
+}
+
 /** 終わりを外す・後ろへ延ばした期間で、元の上位領域の下へ戻る下位領域（5 回目の 1-1。B191 段階 4）。 */
 export interface RestoredChild {
   readonly featureId: FeatureId;
@@ -953,6 +999,7 @@ export function editFeatureInterval(
   const trail = yearsPastLastExistence(histories, featureId, endEdits, calendar);
   // 州が先に開始を早めていた場合も、上位領域を早めるとその土地を失わない。
   const beforeDirectContinuation = base;
+  base = dropDirectDomainBeforeChildren(base, featureId, gained, lead, calendar);
   if (isAggregate && lead.length > 0) base = continueDirectDomainsBeforeParent(histories, base, featureId, lead, calendar);
   const continuedDirectDomains = changedHistoryIds(beforeDirectContinuation, base);
   if (isAggregate && lead.length + trail.length > 0) {
