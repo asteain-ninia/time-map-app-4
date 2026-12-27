@@ -68,9 +68,4 @@ describe('その場改名は編集経路（2026-09-06、2 回目の手直し）'
       resolveCommandEnabled(COMMAND_ID.ListRename, { runnable: true, mode: EDIT_MODE.Edit }),
     ).toBe(true);
   });
-
-  it('束の送り（Alt+↑ / Alt+↓）は読むだけでも使える（順に見ていく操作）', () => {
-    expect(isEditingCommand(COMMAND_ID.ListBundlePrev)).toBe(false);
-    expect(isEditingCommand(COMMAND_ID.ListBundleNext)).toBe(false);
-  });
 });

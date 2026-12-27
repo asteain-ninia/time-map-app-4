@@ -237,8 +237,6 @@ export const RAW_PARENT_ID_READ_FILES = {
     '確定の関門で、直轄領の記録の所属から、境目を足す上位領域を拾う（記録をまたいで拾う。その年に存在するかは断面で引き直す）',
   'src/ui/consistency-overlap-detector.ts':
     '確定の前後の記録どうしの比較。下位領域を持つかを引くのはその年に居る地物だけなので、居ない親の id が集合に混じっても効かない',
-  'src/ui/discovery/FeatureLedger.tsx':
-    '選んだ地物の家族に親の id を足すだけ。その年に居ない親は一覧の行に無いので効かない（親子は森で引く）',
   'src/ui/discovery/ledger-source.ts':
     '一覧の材料へ記録の所属を写す（親子は森で引く）。代表点の子の束は集約地物の側から引くので、居ない親の束は使われない',
   'src/ui/discovery/ledger.ts':
@@ -439,7 +437,7 @@ export const CAST_NOTE = 'キャストの例外:';
  */
 export const VIOLATION_LIMITS = {
   /** §5.64 テストの中で、要素を探す言葉に日本語を直書きしている所。 */
-  textQueryLiterals: 204,
+  textQueryLiterals: 201,
   /** §5.39 オブジェクトリテラルをドメイン型へキャストしている所。 */
   domainLiteralCasts: 35,
 };

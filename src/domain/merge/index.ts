@@ -73,3 +73,5 @@ export {
 
 export { MergeLaterShapeError } from './later-shape-refusal';
 export { MergeParentCycleError } from './parent-cycle-refusal';
+
+export { createNeighbourBorders, type NeighbourBorders } from './neighbour-borders';

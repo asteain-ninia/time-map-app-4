@@ -47,7 +47,7 @@ describe('B4 App real add+conflict path', () => {
     ] };
     const app = await mountApp(() => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, original,
       (bench) => { Object.assign(bench.api, { onCloseRequest: (run: () => Promise<boolean>) => {
-        harness.close = run; return () => {}; } }); });
+        harness.close = run; return () => {}; } }); }, { waitForCommit: false });
     await app.moveTo(1200);
     await app.click('mode-view');
     const before = app.store.getState().domain;

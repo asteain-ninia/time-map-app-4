@@ -142,7 +142,6 @@ import {
 import { saveFailureText } from './edit-refusal';
 import { PROPERTY_STRINGS, PROPERTY_TEXT, detailDocumentTooLongMessage, featureKindJaLabel } from './messages';
 import type { DeselectApproval, DraftChangeGuard, PropertyDraftStatusStore, SettingsDraftProbe } from './draft-status';
-import type { NameFieldFocusStore } from './name-focus';
 import type { OutlineEdit } from './outline-text';
 import { usePanelScroll } from './usePanelScroll';
 import {
@@ -240,14 +239,8 @@ export interface PropertyPanelProps<S> {
    */
   readonly onModalChange?: (open: boolean) => void;
   /**
-   * 名前欄へ焦点を入れてほしい、という要求の口（増分 4 / 設計書 §C.5）。作業のまとまりを
-   * 作った瞬間と、送りで次の地物へ移ったときに一覧が呼ぶ。**DOM を名前で探さない**
-   * （結合点 #3 の反省。`property/name-focus.ts` の注記）。
-   */
-  readonly nameFieldFocus?: NameFieldFocusStore;
-  /**
    * 「この錨の開始年の欄を開いて焦点を置いて」の要求の口（時刻レールの右クリック。
-   * 増分 7 の手直し 項目 6）。名前欄の口と同じ形。
+   * 増分 7 の手直し 項目 6）。
    */
   readonly anchorStartEdit?: AnchorStartEditStore;
   /** 年を移る口（B541）。省略すると店の `setCurrentTime` を直接呼ぶ。 */
@@ -257,11 +250,6 @@ export interface PropertyPanelProps<S> {
    * 一覧のその場編集がこれを見て、打ちかけを黙って上書きしないようにする。
    */
   readonly draftStatus?: PropertyDraftStatusStore;
-  /**
-   * 素性欄の Enter =「保存して**次へ**」の「次へ」の側（設計書 §I.2）。保存が通った
-   * ときだけ呼ぶ。**作業のまとまりが無ければホストが何もしない**（ここは可否を知らない）。
-   */
-  readonly onAdvanceBundle?: () => void;
   /** 状態行。歴史の錨の行から年を動かせなかった理由を出す。 */
   readonly statusMessages?: StatusMessageStore;
 }
@@ -366,34 +354,13 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     onOpenDetail,
     onDeleteFeature,
     onCreateAnchorHere,
-    nameFieldFocus,
     draftStatus,
-    onAdvanceBundle,
   } = props;
 
   /** 素性欄の根。**地物を替えたらスクロール位置を先頭へ戻す**ために持つ（C5 の④）。 */
   const rootRef = useRef<HTMLDivElement | null>(null);
   /** 本文（見出しと保存の列のあいだ）。ふだんはここがスクロールする。 */
   const bodyRef = useRef<HTMLDivElement | null>(null);
-
-  /** 名前の入力欄。作業のまとまりの送りがここへ焦点を入れる（設計書 §C.5）。 */
-  const nameInputRef = useRef<HTMLInputElement | null>(null);
-  /**
-   * 焦点の要求の通し番号。**要求が来た瞬間に `focus()` を呼んではいけない。**
-   *
-   * 束を作る／送るときは「地物を選ぶ」と「名前欄へ焦点」が同じ 1 回の押下で起きる。
-   * 選んだ瞬間はまだ素性欄が描き直されていないので、そのとき入力欄はまだ **存在しない**
-   * （何も選んでいなければ案内文が出ているだけ）。要求は番号として受け取り、**描き直した
-   * あとの effect で** 焦点を入れる（教訓 5.7 の裏面: 呼ぶ場所ではなく、効く順番の話）。
-   */
-  const [nameFocusRequest, setNameFocusRequest] = useState(0);
-  useEffect(() => {
-    if (nameFieldFocus === undefined) return;
-    return nameFieldFocus.subscribe(() => {
-      setNameFocusRequest((n) => n + 1);
-    });
-  }, [nameFieldFocus]);
-
 
   // Raw selection inputs (教訓 5.10): each is read from the store's mirror of
   // U22's truth. The display judgment evaluates these raw values directly.
@@ -1127,8 +1094,8 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   useLayoutEffect(() => () => { draftStatus?.setDiscardConfirm(null); }, [draftStatus]);
 
   // --- 保存 ------------------------------------------------------------------
-  /** 右サイドバーの入力を全部、1 回の取り消し単位で確定する。`andThen` は確定したときだけ走る。 */
-  const handleSave = useCallback((andThen?: () => void): void => {
+  /** 右サイドバーの入力を全部、1 回の取り消し単位で確定する。 */
+  const handleSave = useCallback((): void => {
     if (intervalReading.refusal !== null) {
       setMessage(intervalReading.refusal);
       return;
@@ -1156,9 +1123,6 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
       // **Ctrl+K（この年に歴史の錨を作成）はこの関門に飲まれない別のコマンド**である（設計書 §D.3）。
       if (!valuesChanged) {
         setMessage(null);
-        // **値が同じでも「次へ」は進める**（設計書 §E.1 の V4）。220 件を送っている途中で
-        // 「この 1 件は直さなくてよい」と判断したとき、Enter で次へ行けないと詰まる。
-        andThen?.();
         return;
       }
       attributes = buildEditIntent(feature, editPlan.editTime, draft.values);
@@ -1169,7 +1133,6 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
       // だけを例外として覚えておき、次に対象が変わったときに黙って追従させる。
       savedRef.current = { seed, draft };
       forgetTextHistory();
-      andThen?.();
     };
     if (intervalReading.intents.length > 0 && anchorIntervalDispatch !== undefined) {
       setMessage(null);
@@ -1191,13 +1154,9 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     editDispatch, anchorIntervalDispatch, forgetTextHistory,
   ]);
 
-  /**
-   * 名前欄・種別欄の Enter =「**保存して次へ**」（設計書 §I.2 / §C.5）。
-   * `Ctrl+Enter` は保存だけして次へ進まない。**保存が通ったときだけ送る** ――
-   * 断られたのに次の地物へ飛ぶと、理由を読む前に画面が変わってしまう（教訓 5.12）。
-   */
+  /** 名前欄・種別欄・参照名欄の Enter = 保存（設計書 §I.2）。 */
   const handleSubmitField = useCallback(
-    (advance: boolean): void => {
+    (): void => {
       if (pendingDiscard !== null) return;
       // **保存できないときは理由を出す**（増分 4 の手直し B11）。旧版は黙って return
       // していたので、Enter を押しても何も起きず、なぜ保存できないのか（その年に錨が
@@ -1207,9 +1166,9 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
         setMessage(editPlan.reason ?? PROPERTY_STRINGS.saveUnavailable);
         return;
       }
-      handleSave(advance ? onAdvanceBundle : undefined);
+      handleSave();
     },
-    [handleSave, savable, editPlan.reason, pendingDiscard, onAdvanceBundle],
+    [handleSave, savable, editPlan.reason, pendingDiscard],
   );
 
   /** 影響の確認の後の、歴史の錨の削除。断られたら理由の文を `onRefused` へ渡す。 */
@@ -1225,9 +1184,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   const editable = decision.editable && editingAllowed;
 
   // 存続期間の編集は **自分の系列** があるときだけ。
-  // 確認が出ている間、この欄は「前の対象の入力」と「今の対象」を持ったままになる。確認は画面を
-  // 覆って焦点も取るが、焦点を置くのは開いたときの 1 回で、その後に名前欄へ焦点を入れる要求
-  // （束の送り・追加の確定）が届けば鍵盤はこの欄へ戻る。前の入力を今の対象へ書かないよう、
+  // 確認が出ている間、この欄は「前の対象の入力」と「今の対象」を持ったままになる。前の入力を今の対象へ書かないよう、
   // 保存・存続期間の操作・削除はこの欄の中でも止める。
   const intervalEditable =
     anchorIntervalDispatch !== undefined &&
@@ -1313,7 +1270,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
 
   // **地物を替えたらスクロール位置を先頭へ戻す**（現状分析 C5 の④ / 設計書 §C.6）。
   // 旧: 前の地物で下のほうを見ていると、次の地物でも同じ位置から始まるので、名前欄が
-  // 画面の外にある状態で開く。220 件を送る作業では毎回それが起きる。
+  // 画面の外にある状態で開く。
   //
   // **DOM を名前で探さない**（結合点 #3 の反省）。本文から**外へたどって最初に実際に
   // スクロールしている器**を見つけて戻す ―― どこがスクロールするかは窓の高さで変わる
@@ -1328,20 +1285,8 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
       }
       el = el.parentElement;
     }
-    // **この effect は名前欄の焦点より先に走らなければならない**（下の
-    // `appliedNameFocusRef` の effect が真下に置いてあるのはそのため）。順番が逆だと、
-    // 束の送りで「名前欄へ寄せる → 地物が変わったので先頭へ戻す」となって、寄せた
-    // ぶんが取り消される（実測: 素性欄の器 156px に対し名前欄が 91px 下に残った）。
   }, [targetFeatureId]);
 
-  // 焦点は **描き直したあと** に入れる（上の `nameFocusRequest` の注記）。
-  //
-  // **1 つの要求につき 1 回だけ**入れる。`targetFeatureId` を依存に入れているのは
-  // 「要求が来たときにまだ入力欄が無い」場合に次の描画で拾うためだが、番号で締めないと
-  // **選択が変わるたびに焦点が入り続ける**。実データの探索でそれを踏んだ ―― 取り消しで
-  // 選択が動いた拍子に名前欄へ焦点が入り、**続けて押した Ctrl+Z が入力欄に食われて
-  // 2 回目以降の取り消しが効かなかった**（`focus-guard` は編集要素の上では大域
-  // ショートカットを立ち止まらせる）。
   /**
    * 焦点を一覧へ返す（2026-09-06、2 回目の手直し。名前欄の Escape）。
    *
@@ -1355,20 +1300,6 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     const list = document.querySelector('[data-testid="ledger-scroller"]');
     if (list instanceof HTMLElement) list.focus();
   }, []);
-
-  const appliedNameFocusRef = useRef(0);
-  useEffect(() => {
-    if (nameFocusRequest === 0 || appliedNameFocusRef.current === nameFocusRequest) return;
-    const el = nameInputRef.current;
-    if (el === null) return;
-    appliedNameFocusRef.current = nameFocusRequest;
-    // **焦点の既定のスクロールに任せない**（増分 4 の手直し A2）。保存列を重ねていた頃に
-    // 名前欄がその下へ潜ったので入れた形である。いまは重ねない 3 段の flex なので潜らないが
-    // （教訓 5.61）、本文が低いと既定のスクロールでは端に掛かるので、**真ん中へ寄せる**。
-    el.focus({ preventScroll: true });
-    el.scrollIntoView({ block: 'center' });
-    el.select();
-  }, [nameFocusRequest, targetFeatureId]);
 
   const absent = feature === null && absentName !== null && absentState !== null;
   usePanelScroll(
@@ -1508,7 +1439,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
             className="basic-info__save"
             data-testid="save-button"
             disabled={!savable || pendingDiscard !== null || (!valuesChanged && !intervalReading.changed)}
-            onClick={() => handleSave()}
+            onClick={handleSave}
           >
             {intervalOnly ? EDIT_PLAN_STRINGS.saveLabelPlain : saveEffect.saveLabel}
           </button>
@@ -1616,7 +1547,6 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
                 editable={editable}
                 values={draft.values}
                 onChange={patchDraft}
-                nameInputRef={nameInputRef}
                 onSubmit={handleSubmitField}
                 pristine={!dirty}
                 textHistoryKey={textHistory.key}

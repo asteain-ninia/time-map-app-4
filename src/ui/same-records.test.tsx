@@ -72,7 +72,6 @@ describe('sameRecords', () => {
     ['地物の数', { ...root(), histories: [...root().histories, history('b', [{ year: 1000, features: [inner.feature], vertices: inner.vertices }])] }],
     ['設定', { ...root(), settings: { ...root().settings, gridSpacingDeg: root().settings.gridSpacingDeg + 1 } }],
     ['吸着の書き置き', { ...root(), snapMarks: [{ at: timePointYear(1000), from: OUTER[0]!, to: HOLE[0]! }] }],
-    ['作業のまとまり', { ...root(), bundles: [] }],
   ])('違う: %s', (_name, after) => {
     expect(sameRecords(root(), after, false)).toBe(false);
   });
