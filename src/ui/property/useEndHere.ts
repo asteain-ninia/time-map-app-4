@@ -25,14 +25,12 @@ import {
   type EndHereImpactView,
   buildEndHereImpactView,
 } from './index';
-import { copiesFormerChildren } from '../../domain/affiliation/aggregate-leaf-period';
 import { planEnding } from '../../domain/affiliation/interval-edit';
 import { featureDisplayNameIn } from '../../domain/editing/containing-history';
 import { featureByIdAt } from '../live-lookup';
 import type { HostAnchorIntervalDispatch } from './usePropertyEditing';
 import { formatTimePoint, monthDayLabel } from '../timeline/time-display';
-import { ANCHOR_DIFF_STRINGS, changeSentence, userChangesBetween } from './anchor-diff';
-import { shownFeatureName } from './derived-values';
+import { removedAnchorChangesText } from './removed-anchor-changes';
 import { directDomainInputLines } from './direct-domain-inputs-impact';
 import type { AnchorEntry } from '../../domain/anchor-series';
 import { runEndHereGuarded } from './end-here-guard';
@@ -222,7 +220,7 @@ export function useEndHere({
       // 下位領域である**子だけを「この年から最上位になります」と言う（`planEnding` の `promoted`。
       // B288）―― それより前に離れた子・後の年に加わる子は、この年の画面上の姿が変わらない。
       // 後の年に加わる子は、加わる年と一緒に別の行で言う（`laterChildren`。B191）。
-      // ちょうどその年から始まる歴史の錨は削除されるので、利用者が書いた変化があれば言う（`userChangesBetween`）。
+      // ちょうどその年から始まる歴史の錨は削除されるので、利用者が書いた変化があれば言う（`removedAnchorChangesText`）。
       // 子や他の地物への影響が無く、再び存在する年も無くなる変化も無ければ、起きることは「この地物が終わる」だけで、
       // それはボタンの文がそのまま言っている（Ctrl+Z 1 回で戻る）ので、板は出さない。
       //
@@ -236,17 +234,9 @@ export function useEndHere({
       const releasedDirectDomains = plan?.releasedDirectDomains ?? [];
       const reappearsAt = plan?.reappearsAt ?? null;
       const removed = plan?.removedAnchor ?? null;
-      const parentName = (id: FeatureId, ...years: readonly TimePoint[]): string => {
-        const parent = years.map((year) => featureByIdAt(s.domain, year, id)).find((f) => f !== undefined);
-        return parent === undefined ? PROPERTY_STRINGS.unknownParentName : shownFeatureName(parent);
-      };
-      const removedChanges = removed === null
-        ? []
-        : userChangesBetween(removed.previous, removed.entry, featureId, {
-          before: (id) => parentName(id, at, removed.previous.start),
-          after: (id) => parentName(id, at),
-        }, () => !copiesFormerChildren(s.domain.histories, featureId, removed.entry, calendar));
-      if (reappearsAt === null && [promoted, releasedDirectDomains, cascaded, directDomainLines, laterChildren, removedChanges].every((group) => group.length === 0)) {
+      const removedAnchorChanges = removed === null ? undefined : removedAnchorChangesText(s.domain, featureId, removed, calendar);
+      if (reappearsAt === null && removedAnchorChanges === undefined &&
+        [promoted, releasedDirectDomains, cascaded, directDomainLines, laterChildren].every((group) => group.length === 0)) {
         return { name, view: null };
       }
       const nameThen = (id: FeatureId, when: TimePoint): string => {
@@ -262,7 +252,7 @@ export function useEndHere({
           promotedCount: promoted.length,
           promotedNames,
           releasedDirectDomains: releasedDirectDomains.map((d) => ({ name: nameThen(d.featureId, at), returnsAt: d.returnsAt })),
-          ...(removedChanges.length === 0 ? {} : { removedAnchorChanges: removedChanges.map(changeSentence).join(ANCHOR_DIFF_STRINGS.separator) }),
+          ...(removedAnchorChanges === undefined ? {} : { removedAnchorChanges }),
           ...(reappearsAt === null ? {} : { reappearsAt }),
           returningPromotedCount: plan?.returningPromotedCount ?? 0,
           cascaded,

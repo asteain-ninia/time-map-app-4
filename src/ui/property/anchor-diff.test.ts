@@ -12,6 +12,7 @@ import {
   createLeafFeature,
   createPointFeature,
   withAttributes,
+  withChosenParentId,
   withColor,
   withDetailDocument,
   withKindLabel,
@@ -100,6 +101,18 @@ describe('userChangesBetween — 利用者が書いた変化だけ（終了で�
     expect(kinds(base, withDetailDocument(base, '遷都した'))).toEqual([ANCHOR_CHANGE.DetailDocument]);
   });
 
+  it('上位領域が無いままでも、［最上位へ］を指定した歴史の錨は言い、指定の無い歴史の錨は言わない', () => {
+    const chosen = withChosenParentId(base, undefined);
+    expect(kinds(base, chosen)).toEqual([ANCHOR_CHANGE.TopLevelChosen]);
+    expect(diffSentence(entryAt(0, [base]), entryAt(1000, [chosen]), child)).toBe('上位領域の指定: 最上位');
+    expect(kinds(base, base)).toEqual([]);
+    expect(kinds(chosen, chosen)).toEqual([]);
+    // 上位領域から外したときは、上位領域の変更として 1 度だけ言う。印が無くても同じ。
+    const under = withParentId(base, parent);
+    expect(kinds(under, chosen)).toEqual([ANCHOR_CHANGE.Parent]);
+    expect(kinds(under, base)).toEqual([ANCHOR_CHANGE.Parent]);
+  });
+
   it('手で指定した色は言い、自動配色が塗り替えた色は言わない', () => {
     expect(kinds(withColor(base, manual), withColor(base, { ...manual, fillColor: '#abcdef' }))).toEqual([ANCHOR_CHANGE.Style]);
     expect(kinds(base, withColor(base, { ...manual, fillColor: '#abcdef' }))).toEqual([ANCHOR_CHANGE.Style]);
@@ -112,6 +125,9 @@ describe('userChangesBetween — 利用者が書いた変化だけ（終了で�
     expect(kinds(before, directDomain('新しい国 直轄領', '#abcdef'))).toEqual([]);
     expect(kinds(before, directDomain('王領', '#abcdef', { name: true }))).toEqual([ANCHOR_CHANGE.Name]);
     expect(kinds(before, directDomain('新しい国 直轄領', '#abcdef', { color: true }))).toEqual([ANCHOR_CHANGE.Style]);
+    // 自分で付けた名前・色を、上位領域に合わせた値へ戻した記録も、利用者が書いた変化。
+    expect(kinds(directDomain('御料地', '#111111', { name: true }), before)).toEqual([ANCHOR_CHANGE.Name]);
+    expect(kinds(directDomain('国 直轄領', '#abcdef', { color: true }), before)).toEqual([ANCHOR_CHANGE.Style]);
   });
 
   it('末端地物と集約地物が入れ替わっただけなら言わず、延ばした期間の形を直してあれば言う', () => {

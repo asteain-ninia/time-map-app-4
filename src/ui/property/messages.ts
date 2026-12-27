@@ -548,8 +548,9 @@ export const PROPERTY_STRINGS = {
   // --- 増分 7: N-05（錨・輪郭・頂点の削除に確認が無い）を同じ器に載せる（中身 7）----
   // 引数の `at` は「この年」。月日つきの時点なら「1200年7月1日」（`formatThisTime`）。
   anchorDeleteTitle: (start: string): string => `${start}の歴史の錨を削除します`,
-  anchorDeleteLineRecord: (start: string): string =>
-    `${start}から始まる、この地物の状態の記録が 1 件削除されます`,
+  /** `changes` は、その記録にある変化の文（歴史の錨の一覧と同じ書き方）。 */
+  anchorDeleteLineRecord: (start: string, changes?: string): string =>
+    `${start}から始まる、この地物の状態の記録が 1 件削除されます${changes === undefined ? '' : `（${changes}）`}`,
   anchorDeleteLineFallback: (at: string): string =>
     `${at}からは、1 つ前の記録の状態が継続します（形・名前・種別・上位領域）`,
   /** 1 つ古い記録は 1 枚の面だが、下位領域が居るので、消しても集約地物のまま続くとき（B764）。 */
@@ -727,6 +728,8 @@ export const ANCHOR_DIFF_STRINGS = {
     `参照名の変更: ${before ?? '（なし）'} → ${after ?? '（なし）'}`,
   parent: (before: string | null, after: string | null): string =>
     `上位領域の変更: ${before ?? 'なし'} → ${after ?? 'なし'}`,
+  /** 上位領域が無いまま、所属変更で［最上位へ］を選んだ歴史の錨。 */
+  topLevelChosen: '上位領域の指定: 最上位',
   shape: '形の変更',
   style: '見た目の変更',
   detailDocument: '作業メモの変更',

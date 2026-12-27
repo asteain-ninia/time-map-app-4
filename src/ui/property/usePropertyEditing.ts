@@ -1,6 +1,7 @@
 // 右サイドバーのプロパティの編集を確定へ結ぶ hook 2 つ。素性・色・資料の保存と「この年に歴史の錨を作る」
 // （usePropertyEditDispatch）、存続期間の編集（useAnchorIntervalDispatch）。組み立て（App.tsx）が呼ぶ。
 
+import { continuesPrevious } from '../../domain/affiliation/dissolved-direct-domain';
 import { lostDirectDomainInputs } from '../../domain/affiliation/direct-domain-inputs';
 import { aggregatesGoneBetween, visibleRestoredChildren } from '../../domain/affiliation/interval-edit';
 import {
@@ -55,6 +56,7 @@ import { vanishesAt } from './draft-vanish-guard';
 import { activeHeldDrawingTarget, type HeldDrawingTarget } from '../shell/draft-selection';
 import { rejectionOfThrow } from '../rejection-of-throw';
 import { EditRefusedError } from './edit-refusal';
+import { removedAnchorChangesText } from './removed-anchor-changes';
 import { directDomainInputLines, directDomainInputsGroup } from './direct-domain-inputs-impact';
 import { promotedChildrenGroup, promotedChildrenLines } from './promoted-children-impact';
 import { PROPERTY_TEXT } from './messages';
@@ -984,8 +986,15 @@ export function useAnchorIntervalDispatch({
           const refusal = anchorDeleteRefusalMessage(result.reason);
           return refusal === undefined ? { cascaded: [], outcome: null } : { cascaded: [], outcome: null, refusal };
         }
+        const series = root.histories.find((h) => h.featureId === intent.featureId)?.series;
+        const index = series?.entries.findIndex((e) => e.anchor.id === intent.anchorId) ?? -1;
+        // 1 つ古い歴史の錨から続いているときだけ、その内容に戻る。
+        const removedAnchorChanges = series === undefined || !continuesPrevious(series, intent.featureId, index, calendar)
+          ? undefined
+          : removedAnchorChangesText(root, intent.featureId, { previous: series.entries[index - 1]!, entry: series.entries[index]! }, calendar);
         return {
           cascaded: cascadedImpactsOf(root, result.cascaded, calendar),
+          ...(removedAnchorChanges === undefined ? {} : { removedAnchorChanges }),
           directDomainLines: directDomainInputLines(
             root, lostDirectDomainInputs(root.histories, result.finalState.histories, calendar), calendar,
           ),

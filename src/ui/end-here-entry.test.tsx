@@ -415,7 +415,8 @@ describe('B672・B675: より新しい年の歴史の錨が残ることを、終
     ['種別ラベル', { kindLabel: '王国' }, '種別の変更: （なし） → 王国'],
     ['参照名', { referenceName: '旧王国' }, '参照名の変更: （なし） → 旧王国'],
     ['上位領域', { parentId: fid('P') }, '上位領域の変更: なし → 国P'],
-  ])('削除する歴史の錨の%sの変化も言う', async (_, change, line) => {
+    ['最上位の指定', { topLevelByUser: true as const }, '上位領域の指定: 最上位'],
+  ])('削除する歴史の錨の%sの変化も、終了と歴史の錨の削除の確認で言う', async (_, change, line) => {
     const tile = leafTile('a', 0, 0, 10, 10);
     const other = leafTile('b', 20, 0, 10, 10, 'P');
     const rec = (id: string, year: number, feature: Parameters<typeof withName>[0], name: string, vertices: typeof tile.vertices) => ({
@@ -439,6 +440,10 @@ describe('B672・B675: より新しい年の歴史の錨が残ることを、終
     await app.flush();
     await app.click('end-here');
     expect(app.text('end-here-impact-ends')).toContain(`1200年の歴史の錨は削除されます（${line}）`);
+    await app.click('end-here-impact-cancel');
+    await app.click('anchor-interval-summary-anchor-a-1200');
+    await app.click('anchor-interval-delete-anchor-a-1200');
+    expect(app.text('anchor-delete-impact-gone')).toContain(`1200年から始まる、この地物の状態の記録が 1 件削除されます（${line}）`);
   });
 
   it('形を無くした後に再び現れた年では、終了できない', async () => {

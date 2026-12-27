@@ -26,6 +26,7 @@ import {
   FEATURE_KIND,
   featureDisplayName,
   isDirectDomainLeaf,
+  isTopLevelByUser,
   referencedVertexIds,
   type Feature,
 } from '../../domain/feature';
@@ -47,6 +48,8 @@ export const ANCHOR_CHANGE = {
   /** 参照名（FR-98）。 */
   ReferenceName: 'referenceName',
   Parent: 'parent',
+  /** 上位領域が無いまま、利用者が所属変更で最上位を指定した（`topLevelByUser`。B184）。 */
+  TopLevelChosen: 'topLevelChosen',
   Shape: 'shape',
   /**
    * 見た目（塗り色・境界色・不透明度・パレット・自動配色）。**保存の対象の
@@ -230,6 +233,8 @@ export function changesBetween(
       before: before.parentId === undefined ? null : parentNames.before(before.parentId),
       after: after.parentId === undefined ? null : parentNames.after(after.parentId),
     });
+  } else if (isTopLevelByUser(after) && !isTopLevelByUser(before)) {
+    changes.push({ kind: ANCHOR_CHANGE.TopLevelChosen, before: null, after: null });
   }
   if (styleChanged(before, after)) {
     changes.push({ kind: ANCHOR_CHANGE.Style, before: null, after: null });
@@ -247,12 +252,12 @@ export function changesBetween(
 }
 
 /**
- * {@link changesBetween} のうち、利用者が書いた変化だけ（終了で歴史の錨を削除する前の確認が言う）。アプリが作っただけの次の変化は
+ * {@link changesBetween} のうち、利用者が書いた変化だけ（終了・削除で歴史の錨が無くなる前の確認が言う）。アプリが作っただけの次の変化は
  * 除く。
  *   - 末端地物と集約地物が入れ替わっただけの形の変化。ただし、存続期間を延ばした期間の末端地物の形を利用者が直していれば
  *     （`leafShapeDrawn`。集約地物から末端地物になったときだけ聞く）言う。
  *   - 自動配色が塗り替えた色（塗り色と選択時の色）。
- *   - 上位領域に付いて行く直轄領の名前と色（利用者が付けた印の無いもの）。
+ *   - 上位領域に付いて行く直轄領の名前と色（前後のどちらにも、利用者が付けた印の無いもの）。
  */
 export function userChangesBetween(
   previous: AnchorEntry,
@@ -266,9 +271,9 @@ export function userChangesBetween(
   if (before === null || after === null) return [];
   const follows = isDirectDomainLeaf(after);
   return changesBetween(previous, current, featureId, parentNames).filter(({ kind }) => {
-    if (kind === ANCHOR_CHANGE.Name) return !follows || after.directDomainNamedByUser === true;
+    if (kind === ANCHOR_CHANGE.Name) return !follows || after.directDomainNamedByUser === true || before.directDomainNamedByUser === true;
     if (kind === ANCHOR_CHANGE.Style) {
-      if (follows) return after.directDomainColorByUser === true;
+      if (follows) return after.directDomainColorByUser === true || before.directDomainColorByUser === true;
       const { autoColorEnabled, fillColor, selectedColor } = before.color;
       return !(autoColorEnabled && after.color.autoColorEnabled) ||
         !colorInfoEqual(before.color, { ...after.color, fillColor, selectedColor });
@@ -296,6 +301,8 @@ export function changeSentence(change: AnchorChange): string {
       return ANCHOR_DIFF_STRINGS.referenceName(change.before, change.after);
     case ANCHOR_CHANGE.Parent:
       return ANCHOR_DIFF_STRINGS.parent(change.before, change.after);
+    case ANCHOR_CHANGE.TopLevelChosen:
+      return ANCHOR_DIFF_STRINGS.topLevelChosen;
     case ANCHOR_CHANGE.Shape:
       return ANCHOR_DIFF_STRINGS.shape;
     case ANCHOR_CHANGE.Style:

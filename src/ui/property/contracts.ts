@@ -137,6 +137,8 @@ export type IntervalCommitHandlers = DraftFollowUp & {
 export interface AnchorDeleteDescription {
   readonly cascaded: readonly CascadedImpact[];
   readonly outcome: AnchorDeleteOutcome | null;
+  /** 削除する歴史の錨に利用者が書いた変化の文（`removed-anchor-changes.ts`）。無ければ省く。 */
+  readonly removedAnchorChanges?: string;
   /** 上位領域が 1 枚の面に戻る年に無くなる、利用者が直轄領に付けた名前・色などの文（B380。`direct-domain-inputs-impact.ts`）。 */
   readonly directDomainLines?: readonly string[];
   /** 削除で最上位になる下位領域の文（B761。`promoted-children-impact.ts`）。 */
