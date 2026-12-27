@@ -248,7 +248,7 @@ describe('B465: 共有解除・吸着と年の境の対応', () => {
     let root=detachCorners(sharedSquares(),2000,['A1']);
     const mark=root.selectionRenames![0]!;
     root=editCorner(root,'A',3000,mark.to,[2,1],v('q27-cleanup-moved'));
-    // 古いファイル等の重複した書き置きが残った根を、実際の錨削除の操作へ渡す。
+    // 重複した書き置きが残った根を、実際の錨削除の操作へ渡す。
     root={...root,selectionRenames:[mark,mark]};
     const anchor=root.histories.find(h=>h.featureId===f('A'))!.series.entries.find(e=>e.start.year===2000)!.anchor.id;
     const deleted=createLiveIntervalBinding({getRoot:()=>root}).start(buildDeleteAnchorIntent(f('A'),anchor));

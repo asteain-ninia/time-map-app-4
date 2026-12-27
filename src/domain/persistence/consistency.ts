@@ -122,8 +122,8 @@ export const INCONSISTENCY = {
    * own exactly one timeline (its series is the single source of its state through
    * time, 教訓5.30); duplicate owners mean an edit-time lookup cannot deterministically
    * route an edit to the right history (Codex U44 true-positive — an edit at a later
-   * period can land in an earlier duplicate). Detected so a corrupt / hand-edited /
-   * legacy file never silently loads with an ambiguous timeline (FR-106 拡張).
+   * period can land in an earlier duplicate). Detected so a corrupt / hand-edited
+   * file never silently loads with an ambiguous timeline (FR-106 拡張).
    */
   DuplicateOwnerHistory: 'duplicate-owner-history',
   /**
@@ -738,7 +738,7 @@ function detectOrphanHistories(histories: readonly FeatureHistory[]): Inconsiste
 // Each FeatureHistory is keyed by the stable id of the feature it OWNS, and that
 // ownership must be UNIQUE: a feature's series is the single source of its state
 // through time (教訓5.30). When two histories carry the same featureId — a corrupt
-// or hand-edited file, or a legacy export — an edit can no longer tell which
+// or hand-edited file — an edit can no longer tell which
 // timeline it belongs to (`findHistoryIn` takes the first one), so it must be flagged
 // so a load / repair never silently keeps an ambiguous timeline. One inconsistency is
 // emitted per offending featureId, naming every history index sharing it.

@@ -21,7 +21,6 @@ import {
   FEATURE_KIND,
   withLeafShape,
   withLineVertexIds,
-  withPointVertexId,
   type Feature,
   type LeafFeature,
   type LineFeature,
@@ -416,7 +415,3 @@ export function deleteVertices(feature: Feature, vertexIds: readonly VertexId[])
   }
   return { kind: 'feature', feature: current, steps };
 }
-
-// --- helper re-export for point vertex re-pointing (rare; used by tests) ------
-
-export { withPointVertexId };

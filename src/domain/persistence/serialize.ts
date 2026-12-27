@@ -526,7 +526,7 @@ function deserializeOptional(feature: PersistedFeature): {
   if (feature.kindLabel !== undefined) out.kindLabel = feature.kindLabel;
   if (feature.parentId !== undefined) out.parentId = asFeatureId(feature.parentId);
   // 作業メモ (FR-98): passed through to the domain constructors, whose shared
-  // buildCommon normalizes a legacy/hand-crafted '' to ABSENT (canonical empty
+  // buildCommon normalizes a hand-crafted '' to ABSENT (canonical empty
   // form) — so a manifest carrying `detailDocument: ''` loads identically to one
   // without the key, and present-'' vs absent can never diverge in featuresEqual.
   if (feature.detailDocument !== undefined) out.detailDocument = feature.detailDocument;

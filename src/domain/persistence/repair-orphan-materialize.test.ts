@@ -34,7 +34,7 @@ import type { DomainProject, FeatureHistory } from './serialize';
 
 const CAL = getCalendar('gregorian');
 
-/** 持ち主 P が錨から消え、子 a・b だけが残った古いファイルの形。外に Z が居る。 */
+/** 持ち主 P が錨から消え、子 a・b だけが残った形。外に Z が居る。 */
 function orphanProject(): DomainProject {
   const a = leafTile('a', 0, 0, 10, 10, 'P');
   const b = leafTile('b', 10, 0, 10, 10, 'P', [a]);
@@ -165,7 +165,7 @@ describe('食い違う頂点を揃える修復 — 使われている版を正�
 
 
 /**
- * 持ち主の居る歴史と、同じ持ち主 id の孤立した歴史が **同時に**ある古いファイルの形
+ * 持ち主の居る歴史と、同じ持ち主 id の孤立した歴史が **同時に**ある形
  * （実装係 1 が seed 36004 の解析で見つけた。増分 7 の手直し 項目 10）。
  *
  * 歴史は持ち主 id で引かれるので、「その id の歴史を落とす」「その id の歴史の居候を数える」

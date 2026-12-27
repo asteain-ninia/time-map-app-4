@@ -223,7 +223,7 @@ describe('round-trip serialize→deserialize (受け入れ基準7)', () => {
   });
 
   it("collapses detailDocument:'' in a manifest to absent (canonical empty form, FR-98)", () => {
-    // A hand-crafted / legacy manifest may carry an EMPTY document string. The
+    // A hand-crafted manifest may carry an EMPTY document string. The
     // deserialize boundary must normalize it to absent (never a present-''), so
     // featuresEqual / round-trip identity have exactly one representation of
     //「文書なし」and exactOptionalPropertyTypes never sees present-undefined.

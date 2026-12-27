@@ -239,7 +239,7 @@ export function updateDrag(session: DragSession, update: DragUpdate): DragSessio
     // 外の移動量だと頂点ごとに丸めの向きが変わり、形が崩れる）。確定の関門（長い辺・緯度）も記録と同じ
     // 座標を見る。滑り（`slide.ts`）は揃えた位置を返すので変わらない。
     // **吸着が効いている間は揃えない**（B148 の審査）。下書きは吸着先の体そのもの（B102）で、確定でも主の
-    // 頂点は吸着先の体に着く。直す前のファイルの体（目盛りの外）を揃えると、一緒に動く頂点が揃えた位置
+    // 頂点は吸着先の体に着く。目盛りの外の体（手で書き換えたファイルなど）を揃えると、一緒に動く頂点が揃えた位置
     // からの差で動き、確定で主の頂点だけが元の体へ戻って間隔が変わる。
     preview: snap === null ? quantizeCoordinate(update.preview) : update.preview,
     slide: update.slide ?? session.slide,

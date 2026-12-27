@@ -109,7 +109,7 @@ describe('利用者が最上位にした印（topLevelByUser）', () => {
     expect(isTopLevelByUser(loaded)).toBe(true);
     expect(projectsEqual(deserialize(parsed.manifest), project)).toBe(true);
 
-    // 印の無い保存形（印を入れる前のファイル）: 鍵が無ければ印なし。
+    // 鍵が無ければ印なし。
     const feature = manifest.histories[0]!.entries[0]!.anchor.snapshot.features[0]!;
     delete feature['topLevelByUser'];
     const parsedOld = parseManifest(manifest);

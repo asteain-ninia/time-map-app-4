@@ -30,7 +30,7 @@ export function pruneSelectionRenames(root: DomainProject): DomainProject {
   const presentOwners=new Set<FeatureId>();
   const presentIds=new Set<VertexId>();
   const possible=new Set(unique.map(m=>m.to));
-  // 古い形式の別系列の歴史の錨にある記録も走査する。選択の元番号または先番号を持つ頂点本体と
+  // ほかの地物の歴史の錨の中にある記録も走査する。選択の元番号または先番号を持つ頂点本体と
   // 参照はすべて保護する。
   for(const history of root.histories) for(const entry of history.series.entries){
     for(const feature of entry.anchor.snapshot.features){

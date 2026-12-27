@@ -154,7 +154,7 @@ function noChildRows(p: DomainProject): Set<string> {
   return out;
 }
 
-/** 子 a が 1400 年で終わるのに、集約地物 F の錨が 1400 年で割られていない古いファイルの形。 */
+/** 子 a が 1400 年で終わるのに、集約地物 F の錨が 1400 年で割られていない形。 */
 function oldFile(): DomainProject {
   const a = leafTile('a', 0, 0, 10, 10, 'F');
   const b = leafTile('b', 10, 0, 10, 10, 'F');

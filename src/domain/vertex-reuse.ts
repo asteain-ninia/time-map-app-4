@@ -57,10 +57,9 @@ export function seedFromGroups(
 ): VertexSeed {
   const seed = new Map<string, Vertex>();
   for (const [key, vertices] of byKey) {
-    // 体が量子化の目盛りの上にあるものだけを使い回す。B148 の直しより前は、面の道具で描いた頂点が目盛りの外に
-    // 保存されていた。そういう体を使い回すと、分けた片が「角は目盛りの外、切り口は目盛りの上」の混ざった形に
+    // 体が量子化の目盛りの上にあるものだけを使い回す。目盛りの外の体を使い回すと、分けた片が「角は目盛りの外、切り口は目盛りの上」の混ざった形に
     // なり、切り口の辺の中点に頂点を足したとき 2 片の間に細い重なりが検出された（探索 explore-r1）。
-    // B148 の直しのあとも残す: 直す前に保存したファイルの頂点（読み込みは揃えない）は目盛りの外にある。
+    // アプリは目盛りの上にしか保存しないが、読み込みは揃えないので、手で書き換えたファイルなどでは目盛りの外にありうる。
     if (vertices.every((v) => reusable(v, vertices.length === 1) && isOnQuantizeGrid(v.coordinate))) seed.set(key, vertices[0]!);
   }
   return { reuse: seed, originals: byKey };
