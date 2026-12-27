@@ -27,6 +27,8 @@ export interface LandField extends DistanceGrid {
   readonly originY: number;
   /** 島の間の海を埋める前の土地。1 が土地。 */
   readonly land: Uint8Array;
+  /** 土地がますより細く、ますの間の距離があてにならない。置いた字は、境の線に対して確かめ直す。 */
+  readonly thin?: boolean;
 }
 
 /** 格子のます目の数の目安（正方形のときの 1 辺）。細長い土地では、同じくらいの数のまま長い辺を細かくする。 */
@@ -196,7 +198,7 @@ function measureThinLand(rings: readonly (readonly PlanePoint[])[], field: LandF
       }
     }
   }
-  return { ...field, distance, max: distance.reduce((max, d) => Math.max(max, d), 0) };
+  return { ...field, thin: true, distance, max: distance.reduce((max, d) => Math.max(max, d), 0) };
 }
 
 /** 決めた大きさのますで塗り、境からの距離を求める。 */

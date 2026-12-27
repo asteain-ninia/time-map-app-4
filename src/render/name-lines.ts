@@ -7,6 +7,11 @@ const FIRST_WIDE_CODE_POINT = 0x2000;
 
 const GLYPHS = new Intl.Segmenter('ja', { granularity: 'grapheme' });
 
+/** 空の名前か、空白（半角・全角・幅の無い空白）だけの名前か。 */
+export function isBlankName(name: string): boolean {
+  return /^[\s\p{Default_Ignorable_Code_Point}]*$/u.test(name);
+}
+
 /** 見た目の 1 字ごとに分ける。結合文字・異体字セレクタ・国旗・つないだ絵文字を途中で切らない。 */
 export function splitGlyphs(text: string): string[] {
   return Array.from(GLYPHS.segment(text), (part) => part.segment);

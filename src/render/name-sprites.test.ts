@@ -124,6 +124,19 @@ describe('NameSprites', () => {
     expect(s.target.ctx.fillTexts).toHaveLength(direct);
   });
 
+  it('直前のコマで使った絵は、このコマでまだ使っていなくても捨てない', () => {
+    const s = sprites();
+    const wide = (): PlacedName => ({ ...NAME, extent: { left: -5, right: 5, top: -0.6, bottom: 0.6 } });
+    const known = Array.from({ length: 6 }, () => drawn(420, wide()));
+    s.frame(known, 20);
+    const painted = s.painted();
+    // 新しい名前が先に描かれても、続けて見えている 6 つの絵は残り、新しい名前だけを直接描く。
+    s.frame([drawn(420, wide()), ...known], 20);
+    expect(s.painted()).toBe(painted);
+    expect(s.target.ctx.drawImages).toHaveLength(12);
+    expect(s.target.ctx.fillTexts).toHaveLength(2);
+  });
+
   it.each([
     ['字の色', { fill: '#222222' }], ['縁取りの色', { halo: '#dddddd' }],
   ])('選択や配色で%sが変わったら、倍率が変わっている途中でも描き直す', (_, color) => {

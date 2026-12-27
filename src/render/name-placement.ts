@@ -20,7 +20,7 @@ import {
   type LandField,
   type PlanePoint,
 } from './name-land-field';
-import { glyphShift, glyphWidth, splitGlyphs, textWidth, verticalCells, wrapName } from './name-lines';
+import { glyphShift, glyphWidth, isBlankName, splitGlyphs, textWidth, verticalCells, wrapName } from './name-lines';
 import type { WorldPoint } from './vtransform';
 
 export const NAME_LAYOUT = {
@@ -84,10 +84,10 @@ const TILTED_CELLS = 64;
 const ARCHIPELAGO_RATIO = 0.7;
 /** 群島の島をまとめるときに埋める海の幅（群島の広がりに対する比）。 */
 const ARCHIPELAGO_GAP_RATIO = 0.3;
-/** 日付変更線などの切れ目で接する土地をつなぐときに埋める幅（土地の広がりに対する比）。 */
-const SEAM_GAP_RATIO = 0.04;
 /** この幅より近い土地は、切れ目で接しているとみなす（度）。 */
 const SEAM_TOUCH_DEG = 1e-6;
+/** とても細い土地で、字の中心から確かめる距離（字の大きさに対する比）。 */
+const GLYPH_REACH = 0.4;
 
 /** 選ぶ前の置き方。位置と大きさは度。 */
 interface Candidate {
@@ -366,6 +366,24 @@ function* placeInLand(field: LandField, name: string): Generator<void, Candidate
   return simplest ?? (largestCurve && curvedCandidate(name, largestCurve));
 }
 
+/** どの字も、中心と上下左右の端が土地の中にあるか。 */
+function staysOnLand({ font, glyphs }: Candidate, rings: Land['rings']): boolean {
+  const onLand = (x: number, y: number): boolean => {
+    let odd = false;
+    for (const ring of rings) {
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
+        const p = ring[i]!;
+        const q = ring[j]!;
+        if (p.y > y !== q.y > y && x < p.x + ((q.x - p.x) * (y - p.y)) / (q.y - p.y)) odd = !odd;
+      }
+    }
+    return odd;
+  };
+  const reach = GLYPH_REACH * font;
+  return glyphs.every(({ x, y }) =>
+    [[0, 0], [reach, 0], [-reach, 0], [0, reach], [0, -reach]].every(([dx, dy]) => onLand(x + dx!, y + dy!)));
+}
+
 /** 置いた字の全部が占める範囲（字の大きさに対する比）。 */
 function extentOf(glyphs: readonly PlacedGlyph[]): PlacedName['extent'] {
   let left = Infinity;
@@ -536,13 +554,12 @@ function nearbyIslands(lands: readonly Land[], reach: number): readonly Land[] {
 export function* placeName(shape: GeoMultiPolygon, name: string, minFontDeg = 0): Generator<void, NamePlacement> {
   const lands = landsOf(shape);
   const main = lands[0];
-  if (main === undefined || name === '') return { kind: 'tooSmall', largestFontDeg: 0 };
+  if (main === undefined || isBlankName(name)) return { kind: 'tooSmall', largestFontDeg: 0 };
 
+  // 切れ目の東西の端は同じ経度なので、隙間を埋めなくても格子の上でつながる。埋めると、ほかの国の入る穴まで消える。
   const joined = lands.filter((land) => land === main || meetsAtSeam(main, land));
-  const field = yield* buildLandField(
-    joined.flatMap((land) => land.rings),
-    joined.length > 1 ? SEAM_GAP_RATIO * spanOf(joined) : 0,
-  );
+  const rings = joined.flatMap((land) => land.rings);
+  const field = yield* buildLandField(rings);
   yield;
   const total = lands.reduce((sum, land) => sum + land.area, 0);
   const joinedArea = joined.reduce((sum, land) => sum + land.area, 0);
@@ -564,7 +581,7 @@ export function* placeName(shape: GeoMultiPolygon, name: string, minFontDeg = 0)
   // 島の並びに置けなかったので、上限はいちばん大きい土地だけで決まる。
   if (field === null || largestInLand < minFontDeg) return { kind: 'tooSmall', largestFontDeg: largestInLand };
   const placed = yield* placeInLand(field, name);
-  return placed === null
+  return placed === null || (field.thin === true && !staysOnLand(placed, rings))
     ? { kind: 'tooSmall', largestFontDeg: 0 }
     : { kind: 'placed', name: centered(placed), largestFontDeg: largestInLand };
 }

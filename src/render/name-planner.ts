@@ -9,14 +9,14 @@
 import type { GeoMultiPolygon } from '../domain/geometry/types';
 
 import { GLYPH_CLEARANCE } from './name-curve';
-import { splitGlyphs } from './name-lines';
+import { isBlankName, splitGlyphs } from './name-lines';
 import { placeName, type NamePlacement, type PlacedName } from './name-placement';
 
 /** 1 回の枠で計算に使う時間（ms）。1 コマ 16ms のうち、残りを描画と操作に空けておく。 */
 const SLICE_MS = 5;
 /** できた名前を描き直してもらう間隔（ms）。 */
 const REPAINT_INTERVAL_MS = 100;
-/** 覚えておく結果の数。 */
+/** 覚えておく結果の数の目安。画面に出ている名前がこれより多いあいだは、その分も覚えておく。 */
 const MAX_REMEMBERED = 3000;
 
 export interface NameRequest {
@@ -38,6 +38,15 @@ export interface NamePlannerOptions {
 interface Result {
   readonly placement: NamePlacement;
   readonly minFontDeg: number;
+  /** 最後に使ったコマの番号。 */
+  usedAt: number;
+}
+
+/** 地物の、最後に描いた置き方。 */
+interface Shown {
+  readonly name: string;
+  readonly placed: PlacedName;
+  usedAt: number;
 }
 
 interface Wanted {
@@ -96,8 +105,9 @@ function shapeFacts(shape: GeoMultiPolygon): ShapeFacts {
 export class NamePlanner {
   /** 結果。使った順に並べ、古いものから捨てる。 */
   private readonly results = new Map<string, Result>();
-  /** 地物ごとの、最後に描いた置き方。形が変わったあと、計算が終わるまで代わりに描く。 */
-  private readonly lastShown = new Map<string, { readonly name: string; readonly placed: PlacedName }>();
+  /** 地物ごとの、最後に描いた置き方。使った順に並べる。形が変わったあと、計算が終わるまで代わりに描く。 */
+  private readonly lastShown = new Map<string, Shown>();
+  private frame = 0;
   private wanted = new Map<string, Wanted>();
   private queue: Wanted[] = [];
   private current: { readonly item: Wanted; readonly steps: Generator<void, NamePlacement> } | null = null;
@@ -109,6 +119,7 @@ export class NamePlanner {
 
   /** 1 コマの始まり。前のコマで頼まれた分は忘れる。 */
   beginFrame(): void {
+    this.frame += 1;
     this.wanted = new Map();
   }
 
@@ -118,7 +129,7 @@ export class NamePlanner {
    */
   placementOf({ id, shape, name }: NameRequest, minFontDeg: number): PlacedName | null {
     const { fingerprint, fontLimitDeg } = shapeFacts(shape);
-    if (name === '' || fontLimitDeg < minFontDeg) return null;
+    if (isBlankName(name) || fontLimitDeg < minFontDeg) return null;
     const key = `${fingerprint}/${name}`;
     const result = this.results.get(key);
     // 置けなかった土地は、前より小さい字を許すときだけ計算し直す。
@@ -129,13 +140,12 @@ export class NamePlanner {
         result.minFontDeg <= minFontDeg)
     ) {
       const { placement } = result;
-      this.remember(key, result);
+      this.remember(this.results, key, result);
       if (placement.kind !== 'placed') {
         this.lastShown.delete(id);
         return null;
       }
-      if (this.lastShown.size >= MAX_REMEMBERED && !this.lastShown.has(id)) this.lastShown.clear();
-      this.lastShown.set(id, { name, placed: placement.name });
+      this.remember(this.lastShown, id, { name, placed: placement.name, usedAt: this.frame });
       return placement.name;
     }
     this.wanted.set(key, {
@@ -146,7 +156,9 @@ export class NamePlanner {
       roughFontDeg: Math.min(fontLimitDeg, (4 * fontLimitDeg) / splitGlyphs(name).length),
     });
     const last = this.lastShown.get(id);
-    return last?.name === name ? last.placed : null;
+    if (last?.name !== name) return null;
+    this.remember(this.lastShown, id, last);
+    return last.placed;
   }
 
   /** 1 コマの終わり。頼まれた計算を、大きく見える名前から進める。`paused` なら次のコマまで待つ。 */
@@ -194,7 +206,7 @@ export class NamePlanner {
       const step = this.current.steps.next();
       if (step.done !== true) continue;
       const { key, minFontDeg } = this.current.item;
-      this.remember(key, { placement: step.value, minFontDeg });
+      this.remember(this.results, key, { placement: step.value, minFontDeg, usedAt: this.frame });
       this.current = null;
       this.unpainted = true;
     }
@@ -206,9 +218,17 @@ export class NamePlanner {
     }
   }
 
-  private remember(key: string, result: Result): void {
-    this.results.delete(key);
-    this.results.set(key, result);
-    if (this.results.size > MAX_REMEMBERED) this.results.delete(this.results.keys().next().value!);
+  /**
+   * 使った順のいちばん後ろに置き、多すぎれば古いものから捨てる。このコマと直前のコマで使ったものは捨てない。
+   * 捨てると、画面に出ている名前どうしが場所を取り合い、計算し直しが終わらない。
+   */
+  private remember<T extends { usedAt: number }>(known: Map<string, T>, key: string, value: T): void {
+    value.usedAt = this.frame;
+    known.delete(key);
+    known.set(key, value);
+    for (const [oldest, { usedAt }] of known) {
+      if (known.size <= MAX_REMEMBERED || usedAt >= this.frame - 1) break;
+      known.delete(oldest);
+    }
   }
 }

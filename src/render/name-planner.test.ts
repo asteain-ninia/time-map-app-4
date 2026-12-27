@@ -1,6 +1,6 @@
 // 名前の置き方の計算を、描画の合間に進める順番と、計算し直す条件（FR-86 / NFR 5.1）。
 
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { GeoMultiPolygon } from '../domain/geometry/types';
 
@@ -119,11 +119,76 @@ describe('計算の進め方', () => {
     expect(h.readyCount()).toBe(0);
   });
 
+  it.each([['半角', ' '], ['全角', '\u3000'], ['幅の無い', '\u200b']])('%s空白だけの名前は、計算を頼まない', (_, name) => {
+    const h = harness();
+    expect(h.frame([{ ...NATION, name }])).toEqual([null]);
+    expect(h.waiting()).toBe(false);
+  });
+
   it('片付けたあとは何も動かない', () => {
     const h = harness();
     h.frame([NATION]);
     h.planner.dispose();
     expect(h.waiting()).toBe(false);
+  });
+});
+
+describe('画面に入る面が多いとき', () => {
+  const real = vi.mocked(placeName).getMockImplementation()!;
+  afterEach(() => {
+    vi.mocked(placeName).mockImplementation(real);
+  });
+  const nations = (count: number, west: number): NameRequest[] =>
+    Array.from({ length: count }, (_, i) => ({ id: String(i), shape: box(west + i / 1000, 0, west + 10 + i / 1000, 10), name: '国' }));
+  /** 計算の中身は省き、頼まれた順番と覚え方だけを見る。 */
+  const skipPlacing = (): void => {
+    const h = harness();
+    h.frame([{ ...NATION, name: '国' }]);
+    h.runAll();
+    const name = h.frame([{ ...NATION, name: '国' }])[0]!;
+    // eslint-disable-next-line require-yield
+    vi.mocked(placeName).mockImplementation(function* () {
+      return { kind: 'placed', name: { ...name }, largestFontDeg: 9 };
+    });
+  };
+
+  it('5,000 件が見えていても、1 度ずつの計算で終わる', () => {
+    skipPlacing();
+    const h = harness();
+    const many = nations(5000, 0);
+    h.frame(many);
+    h.runAll();
+    const first = h.frame(many);
+    expect(first).not.toContain(null);
+    expect(h.waiting()).toBe(false);
+    expect(h.frame(many).every((placed, i) => placed === first[i])).toBe(true);
+    expect(h.waiting()).toBe(false);
+  });
+
+  it('5,000 件の形が一度に変わっても、計算が終わるまで前の置き方を描く', () => {
+    skipPlacing();
+    const h = harness();
+    h.frame(nations(5000, 0));
+    h.runAll();
+    const before = h.frame(nations(5000, 0));
+    expect(before).not.toContain(null);
+    for (let i = 0; i < 3; i += 1) {
+      expect(h.frame(nations(5000, 50)).every((placed, k) => placed === before[k])).toBe(true);
+    }
+  });
+
+  it('画面から外れた結果は、古いものから忘れる', () => {
+    skipPlacing();
+    const h = harness();
+    for (const west of [0, 50, 100]) {
+      h.frame(nations(3000, west));
+      h.runAll();
+      h.frame(nations(3000, west));
+    }
+    h.frame(nations(3000, 100));
+    expect(h.waiting()).toBe(false);
+    h.frame(nations(3000, 0));
+    expect(h.waiting()).toBe(true);
   });
 });
 

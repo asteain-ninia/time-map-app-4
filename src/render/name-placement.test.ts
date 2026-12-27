@@ -188,6 +188,27 @@ describe('離れた土地と、世界の端', () => {
     expect(Math.abs(lon - 180)).toBeLessThan(2);
   });
 
+  /** 東経 180 度から `half` 度ずつ延びる、南北 `width` 度の斜めの国の半分。`turn` は経度のずれ。 */
+  const slant = (from: number, to: number, width: number, turn: number): GeoRing =>
+    ring([[from, 0.7 * (from - 180)], [to, 0.7 * (to - 180)], [to, 0.7 * (to - 180) + width], [from, 0.7 * (from - 180) + width]]
+      .map(([lon, lat]) => [lon! - turn, lat!] as const));
+
+  it.each<[string, GeoMultiPolygon]>([
+    ['幅 100 度の国の、4 度四方の穴', [[box(130, 0, 180, 30), box(158, 13, 162, 17)], [box(-180, 0, -130, 30)]]],
+    ['幅 60 度の国の、2.3 度四方の穴', [[box(150, 0, 180, 20), box(166.85, 8.85, 169.15, 11.15)], [box(-180, 0, -150, 20)]]],
+    ['南北 0.2 度の斜めの国', [[slant(150, 180, 0.2, 0)], [slant(180, 210, 0.2, 360)]]],
+  ])('日付変更線で切った国でも、字は穴に掛からず、国の外へ出ない: %s', (_, shape) => {
+    const east = shape.flatMap((piece) => piece.map((r) => r.map((c) => ({ lon: c.lon < 0 ? c.lon + 360 : c.lon, lat: c.lat }))));
+    const name = placed(shape, 'デーレ連邦');
+    const lon = ((name.at.lon % 360) + 360) % 360;
+    expectOnLand({ ...name, at: { ...name.at, lon } }, east);
+  });
+
+  it.each([0.1, 0.05, 0.01])('ますより細くて字を国の中に置けない国では、外へ出さずに、置かない: 南北 %s 度', (width) => {
+    expect(place([[slant(150, 180, width, 0)], [slant(180, 210, width, 360)]], 'デーレ連邦').kind).toBe('tooSmall');
+    expect(place([[slant(150, 210, width, 0)]], 'デーレ連邦').kind).toBe('tooSmall');
+  });
+
   it('経度が何周ずれていても、同じ置き方で、その周に置く', () => {
     const here = placed([[box(0, 0, 30, 10)]], 'デーレ国');
     const far = placed([[box(720, 0, 750, 10)]], 'デーレ国');
@@ -339,6 +360,11 @@ describe('名前と大きさ', () => {
     expect(step.value.largestFontDeg).toBeLessThan(10);
     expect(count).toBeLessThan(5);
   });
+
+  it.each([['半角の空白', '  '], ['全角の空白', '\u3000\u3000'], ['幅の無い空白', '\u200b\u2060\ufeff']])(
+    '空白だけの名前は置かない: %s', (_, blank) => {
+      expect(place([[box(0, 0, 30, 10)]], blank).kind).toBe('tooSmall');
+    });
 
   it('形の無い面、面積の無い面、空の名前でも落ちない', () => {
     expect(place([], 'デーレ国').kind).toBe('tooSmall');
