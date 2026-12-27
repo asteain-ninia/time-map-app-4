@@ -30,6 +30,9 @@ import type { WorldCoordinate } from '../coordinate';
 import { canonicalWholeWorld } from '../editing/whole-world-outline';
 import { hasLongEdge } from '../geo/long-edge';
 import { samePointAcrossSeam } from '../geo/seam';
+import { ringSelfIntersects } from '../geometry/predicates';
+import { ringCoordinates, ringOverlapsOwnWorldTurn } from '../geometry/ring-flaws';
+import { RING_CONTAINMENT } from '../geometry/ring-relation';
 import {
   withLeafShape,
   type LeafFeature,
@@ -55,8 +58,9 @@ import {
 } from '../ring-hierarchy';
 import { getVertex, setVertices, type Vertex, type VertexStore } from '../vertex';
 import { CIRCLING_PROBLEM, circlingProblem } from '../world-ring/circling-draft';
-import { continuousCorners, POLE_CORNER_PROBLEM, poleCornerProblem } from '../world-ring/pole-corner';
-import { circlingRing } from '../world-ring/world-ring';
+import { joinedOutline, outlineToward, type JoinedOutline } from '../world-ring/joined-ends';
+import { continuousCorners, POLE_CORNER_PROBLEM, POLE_LAT, poleCornerProblem } from '../world-ring/pole-corner';
+import { circlingRing, isReadableRing, worldRingContainment, worldRingOf, type WorldRing } from '../world-ring/world-ring';
 import {
   classifyFirstClick,
   isPointInSolidFill,
@@ -138,6 +142,8 @@ export type RingCommandResult =
        * 確定はこの体を対象の地物の記録にだけ入れ、ほかの地物の記録は書き換えない（`FeatureSnapshot.reusedVertices`）。
        */
       readonly reusedVertices: readonly Vertex[];
+      /** 左右の端まで描いた輪を、一周の輪郭に書き直したか（B665）。 */
+      readonly endsJoined: boolean;
     }
   | {
       readonly status: typeof RING_COMMAND_STATUS.Rejected;
@@ -145,8 +151,8 @@ export type RingCommandResult =
       readonly validation?: RingValidationResult;
     };
 
-function ok(feature: LeafFeature, ring: MintedRing): RingCommandResult {
-  return { status: RING_COMMAND_STATUS.Ok, feature, vertices: ring.vertices, reusedVertices: ring.reusedVertices };
+function ok(feature: LeafFeature, { vertices, reusedVertices }: AddedVertices, endsJoined: boolean): RingCommandResult {
+  return { status: RING_COMMAND_STATUS.Ok, feature, vertices, reusedVertices, endsJoined };
 }
 function reject(reason: RingRejectKind, validation?: RingValidationResult): RingCommandResult {
   return validation === undefined
@@ -177,13 +183,14 @@ function commitIfValid(
   feature: LeafFeature,
   drawn: Shape,
   store: VertexStore,
-  ring: MintedRing,
+  added: AddedVertices,
+  endsJoined: boolean,
 ): RingCommandResult {
-  const vertices = setVertices(store, ring.vertices);
+  const vertices = setVertices(store, added.vertices);
   const shape = canonicalWholeWorld(drawn, (id) => getVertex(vertices, id)?.coordinate);
   const validation = validateCandidate(shape, vertices);
   if (!validation.valid) return reject(RING_REJECT.HierarchyInvalid, validation);
-  return ok(withLeafShape(feature, shape), ring);
+  return ok(withLeafShape(feature, shape), added, endsJoined);
 }
 
 // ---------------------------------------------------------------------------
@@ -331,15 +338,7 @@ export function addHole(
   shares: readonly (RingVertexShare | null)[] = [],
   circlingSide?: PoleSide,
 ): RingCommandResult {
-  const problem = drawnRingProblem(vertices, circlingSide);
-  if (problem !== null) return reject(problem);
-  const parent = ringParentAt(feature.shape, RING_ADD_MODE.Hole, store, vertices[0]!);
-  if (parent === undefined) return reject(RING_REJECT.NoEnclosingTerritory);
-
-  const built = mintRingVertices(vertices, ids, shares, store);
-  const holeRing = createHoleRing(ids.nextRingId(), built.vertexIds, parent.id, circlingSide);
-  const shape = createShape([...feature.shape.rings, holeRing]);
-  return commitIfValid(feature, shape, store, built);
+  return addRing(feature, RING_ADD_MODE.Hole, vertices, store, ids, shares, circlingSide);
 }
 
 // ---------------------------------------------------------------------------
@@ -370,20 +369,13 @@ export function addEnclave(
   shares: readonly (RingVertexShare | null)[] = [],
   circlingSide?: PoleSide,
 ): RingCommandResult {
-  const problem = drawnRingProblem(vertices, circlingSide);
-  if (problem !== null) return reject(problem);
-  const parentHole = ringParentAt(feature.shape, RING_ADD_MODE.Enclave, store, vertices[0]!);
-  const built = mintRingVertices(vertices, ids, shares, store);
-  const enclaveRing = createTerritoryRing(ids.nextRingId(), built.vertexIds, parentHole?.id, circlingSide);
-  const shape = createShape([...feature.shape.rings, enclaveRing]);
-  return commitIfValid(feature, shape, store, built);
+  return addRing(feature, RING_ADD_MODE.Enclave, vertices, store, ids, shares, circlingSide);
 }
 
 /**
- * Dispatch an add to the hole / enclave command by the auto-classified mode. The
- * caller passes the mode decided at first click ({@link classifyFirstClick}); we
- * also assert it against the drafted first vertex so the two branches stay the
- * complete partition (対概念 — 教訓 2.10). Both members are always reachable.
+ * 描いた輪を、穴か飛び地（`mode`。1 点目で決まる）として足す。{@link addHole} と {@link addEnclave} の本体で、確定と、描いて
+ * いる途中の検証も通る。親は 1 点目の場所で決める（{@link ringParentAt}）。左右の端まで描いた輪は一周の輪郭に書き直し、帯の形
+ * なら内側の輪も足して、そこに収まる既存の輪を付け替える（B665）。
  */
 export function addRing(
   feature: LeafFeature,
@@ -394,12 +386,75 @@ export function addRing(
   shares: readonly (RingVertexShare | null)[] = [],
   circlingSide?: PoleSide,
 ): RingCommandResult {
-  switch (mode) {
-    case RING_ADD_MODE.Hole:
-      return addHole(feature, vertices, store, ids, shares, circlingSide);
-    case RING_ADD_MODE.Enclave:
-      return addEnclave(feature, vertices, ids, store, shares, circlingSide);
-  }
+  const problem = drawnRingProblem(vertices, circlingSide);
+  if (problem !== null) return reject(problem);
+  const parent = ringParentAt(feature.shape, mode, store, vertices[0]!);
+  if (parent === undefined && mode === RING_ADD_MODE.Hole) return reject(RING_REJECT.NoEnclosingTerritory);
+
+  const placed = vertices.map((coordinate, i): PlacedPoint => ({ coordinate, share: shares[i] ?? null }));
+  const joined = circlingSide === undefined ? joinedDrawing(placed, parent) : null;
+  const { outer, holes } = joined ?? { outer: { vertices: placed, circlingSide }, holes: [] };
+  const drawn = mintRingVertices(outer.vertices, ids, store);
+  const ring = mode === RING_ADD_MODE.Hole
+    ? createHoleRing(ids.nextRingId(), drawn.vertexIds, parent!.id, outer.circlingSide)
+    : createTerritoryRing(ids.nextRingId(), drawn.vertexIds, parent?.id, outer.circlingSide);
+  // 書き直した形の、輪の中に残る輪。穴の中なら飛び地、飛び地の中なら穴になる。
+  const inner = holes.map((hole) => {
+    const made = mintRingVertices(hole.vertices, ids, store);
+    const create = mode === RING_ADD_MODE.Hole ? createTerritoryRing : createHoleRing;
+    return { minted: made, ring: create(ids.nextRingId(), made.vertexIds, ring.id, hole.circlingSide) };
+  });
+  const minted = [drawn, ...inner.map((made) => made.minted)];
+  const added = { vertices: minted.flatMap((m) => m.vertices), reusedVertices: minted.flatMap((m) => m.reusedVertices) };
+  const innerRings = inner.map((made) => made.ring);
+  const others = withInnerParents(feature.shape, parent, innerRings, setVertices(store, added.vertices));
+  return commitIfValid(feature, createShape([...others, ring, ...innerRings]), store, added, joined !== null);
+}
+
+/**
+ * 足した輪と同じ親 `parent` を持つ輪のうち、書き直した形の内側の輪 `inner` に収まるものを、その子にする。帯の形の穴の向こう側に
+ * もとからある穴は、中の飛び地の穴になる（領土→穴→領土の並び。FR-24）。
+ */
+function withInnerParents(shape: Shape, parent: Ring | undefined, inner: readonly Ring[], store: VertexStore): readonly Ring[] {
+  const outlineOf = (ring: Ring): WorldRing | undefined => {
+    const points = ringCoordinates(ring.vertexIds, store);
+    const outline = points === undefined ? undefined : worldRingOf(ring, points);
+    return outline !== undefined && isReadableRing(outline) ? outline : undefined;
+  };
+  const outlines = inner.map(outlineOf);
+  if (outlines.length === 0) return shape.rings;
+  return shape.rings.map((ring) => {
+    if (ring.parentRingId !== parent?.id || ring.id === parent?.id) return ring;
+    const own = outlineOf(ring);
+    const at = outlines.findIndex((outline) =>
+      own !== undefined && outline !== undefined && worldRingContainment(outline, own) === RING_CONTAINMENT.Within);
+    if (at < 0) return ring;
+    const create = ring.kind === RING_KIND.Hole ? createHoleRing : createTerritoryRing;
+    return create(ring.id, ring.vertexIds, inner[at]!.id, ring.circlingSide);
+  });
+}
+
+/** 配置した点 1 つと、それが吸着した既存の頂点。 */
+interface PlacedPoint {
+  readonly coordinate: WorldCoordinate;
+  readonly share: RingVertexShare | null;
+}
+
+/**
+ * 東の端と西の端が重なる輪を、一周の輪郭に書き直した形（B665、技術方針 §6.27）。重ならなければ null。一周の輪の中に入れる帯は、
+ * 入れる先 `parent` と同じ極の側へ広がる並びにする。入れる先が普通の輪なら、一周の輪は収まらないので書き直さない。自分と交わる
+ * 輪と両方の極に触れる輪も、書き直さずに今までの検査へ渡す。
+ */
+function joinedDrawing(placed: readonly PlacedPoint[], parent: Ring | undefined): JoinedOutline<PlacedPoint> | null {
+  if (parent !== undefined && parent.circlingSide === undefined) return null;
+  const drawn = placed.map((p) => p.coordinate);
+  if ([POLE_LAT, -POLE_LAT].every((pole) => drawn.some(({ lat }) => lat === pole))) return null;
+  const ring = continuousCorners(drawn);
+  const joined = joinedOutline(ring, placed, (p) => p.share !== null, (coordinate) => ({ coordinate, share: null }));
+  if (joined === null) return null;
+  const saved = placed.map((p) => p.share?.bodyCoordinate ?? p.coordinate);
+  if (ringSelfIntersects(ring, saved) || ringOverlapsOwnWorldTurn(ring)) return null;
+  return parent?.circlingSide === undefined ? joined : outlineToward(joined, parent.circlingSide);
 }
 
 // ---------------------------------------------------------------------------
@@ -530,11 +585,15 @@ function survivingOutcome(feature: LeafFeature, shape: Shape, store: VertexStore
 // helpers
 // ---------------------------------------------------------------------------
 
-interface MintedRing {
+/** 足した輪が引く頂点。 */
+interface AddedVertices {
   /** 採番した頂点。 */
-  readonly vertices: Vertex[];
+  readonly vertices: readonly Vertex[];
   /** 吸着して使い回す既存の頂点。 */
-  readonly reusedVertices: Vertex[];
+  readonly reusedVertices: readonly Vertex[];
+}
+
+interface MintedRing extends AddedVertices {
   /** 輪の頂点の並び（採番した頂点と使い回す頂点）。 */
   readonly vertexIds: VertexId[];
 }
@@ -547,8 +606,8 @@ interface MintedRing {
  * 「動いていないか」は継ぎ目をまたいで同じ点と読み（教訓 5.107）、輪が引く体はいまの記録の表記のままにする
  * （同じ id の体の表記を、同じ年の記録の間で割らない）。
  */
-function liveShare(share: RingVertexShare | null | undefined, store: VertexStore): RingVertexShare | null {
-  if (share == null) return null;
+function liveShare(share: RingVertexShare | null, store: VertexStore): RingVertexShare | null {
+  if (share === null) return null;
   const held = getVertex(store, share.vertexId);
   return held !== undefined && samePointAcrossSeam(held.coordinate, share.bodyCoordinate)
     ? { vertexId: held.id, bodyCoordinate: held.coordinate }
@@ -557,20 +616,19 @@ function liveShare(share: RingVertexShare | null | undefined, store: VertexStore
 
 /**
  * 配置した座標ごとに、輪が引く頂点を決める（決まりは地物の追加と同じ {@link vertexOfPlacement}）。既存の頂点へ吸着した点
- * （`shares` の同じ位置が null でない）は、その頂点を採番し直さずに引く。吸着していない点は採番する。
+ * は、その頂点を採番し直さずに引く。吸着していない点は採番する。
  */
 function mintRingVertices(
-  coords: readonly WorldCoordinate[],
+  placed: readonly PlacedPoint[],
   ids: RingIdPorts,
-  shares: readonly (RingVertexShare | null)[],
   store: VertexStore,
 ): MintedRing {
   const vertices: Vertex[] = [];
   const reusedVertices: Vertex[] = [];
   const vertexIds: VertexId[] = [];
-  coords.forEach((c, i) => {
-    const share = liveShare(shares[i], store);
-    const vertex = vertexOfPlacement(c, share?.vertexId, share?.bodyCoordinate, ids.nextVertexId);
+  placed.forEach((point) => {
+    const share = liveShare(point.share, store);
+    const vertex = vertexOfPlacement(point.coordinate, share?.vertexId, share?.bodyCoordinate, ids.nextVertexId);
     (share === null ? vertices : reusedVertices).push(vertex);
     vertexIds.push(vertex.id);
   });

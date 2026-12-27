@@ -143,6 +143,35 @@ describe('最初の点に戻るクリック', () => {
   });
 });
 
+describe('最初の点を押して閉じた後に、続けて点を置く（B665）', () => {
+  const closed = (points: readonly (readonly [number, number])[]) => ({ ...face(points), returnedToFirst: true });
+  const at = (session: AddSession) => session.vertices.map(({ coordinate }) => [coordinate.lon, coordinate.lat]);
+  const line = [[-180, -60], [-90, -70], [0, -58], [90, -68]] as const;
+
+  it.each([
+    ['極', [180, -90]],
+    ['最初の点の真下', [180, -80]],
+    ['最初の点より先', [-150, -80]],
+  ] as const)('%sに置くと、押した最初の点が角になる', (_, next) => {
+    const s = placeVertex(closed(line), C(next[0], next[1]));
+    expect(at(s).slice(4, 5)).toEqual([[180, -60]]);
+    expect(s.vertices).toHaveLength(6);
+    expect(s.returnedToFirst).toBe(false);
+  });
+
+  it('最後の点と最初の点の間に置くと、海岸線に点を足すだけになる', () => {
+    expect(at(placeVertex(closed(line), C(140, -62)))).toEqual([...line.map((p) => [...p]), [140, -62]]);
+  });
+
+  it('角は、最初の点が吸着した頂点を持たない。取り消すと、閉じた印も消える', () => {
+    const start = placeVertex(startSession(ADD_TOOL_KIND.Face), C(-180, -60), asFeatureId('N'), asVertexId('n1'), null, C(-180, -60));
+    const s = placeVertex({ ...line.slice(1).reduce((acc, [lon, lat]) => placeVertex(acc, C(lon, lat)), start), returnedToFirst: true }, C(180, -90));
+    expect(s.vertices[4]).toEqual({ coordinate: C(180, -60) });
+    const undone = undoVertex(closed(line));
+    expect(undone.kind === 'removed' && undone.session.returnedToFirst).toBe(false);
+  });
+});
+
 describe('一周の輪郭の追加の提案', () => {
   it.each([
     ['海岸線', face(coast), C(0, 90), C(0, -90)],

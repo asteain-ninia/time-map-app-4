@@ -285,6 +285,55 @@ describe('carryVertexDeleteIntoLaterAnchors（より新しい年の歴史の錨�
       expect(listsOf(applyVertexDeleteCarry(s, carriesOf(within, ['n0'], all)))[1]).toBe('1500: a0 a1 a2 a3 / h0 h1 h2 h3');
     });
 
+    describe('利用者が新しく描いた飛び地からは外さない', () => {
+      // 1300 年に、本土を角 a2 の無い形へ縮め、a2 を角に使う飛び地を描いた。
+      const MAIN = ring('r-out', ['a0', 'a1', 'k', 'a3']);
+      const DRAWN = ['a2', 'e1', 'e2', 'e3', 'e4'];
+      const bodies = (extra: Parameters<typeof verts>[0]) => [...SQUARE, ...verts([['k', 10, 10], ...extra])];
+      const overlapping = bodies([['e1', 30, 20], ['e2', 30, 30], ['e3', 18, 30], ['e4', 18, 18]]);
+      const deletion = carriesOf(square, ['a2'], SQUARE);
+      const at = (year: number, rings: readonly Ring[], vertices: readonly Vertex[]): EntrySpec => ({ year, features: [leaf(rings)], vertices });
+      const T_ENTRY: EntrySpec = { year: 1000, features: [square], vertices: SQUARE };
+
+      it('元の土地と少し重なる飛び地の角は残し、そこで止まる', () => {
+        const s = series([T_ENTRY, at(1300, [MAIN, ring('r-ex', DRAWN)], overlapping), at(1500, [MAIN, ring('r-ex', DRAWN)], overlapping), { ...T_ENTRY, year: 1800 }]);
+        expect(applyVertexDeleteCarry(s, deletion)).toBe(s);
+      });
+
+      it('元の土地の中に収まる飛び地でも、角がどの辺にも乗らず、だれとも共有していなければ残す', () => {
+        const inside = bodies([['e1', 19, 13], ['e2', 14, 13], ['e3', 13, 18]]);
+        const s = series([T_ENTRY, at(1300, [MAIN, ring('r-ex', ['a2', 'e1', 'e2', 'e3'])], inside)]);
+        expect(applyVertexDeleteCarry(s, deletion)).toBe(s);
+      });
+
+      it('ほかの角を全部、隣の面情報と共有していても、元の土地の外へ出る飛び地の角は残す', () => {
+        const s = series([T_ENTRY, at(1300, [MAIN, ring('r-ex', DRAWN)], overlapping)]);
+        const n = series([{ year: 1000, features: [leaf([ring('r-n', ['e1', 'e2', 'e3', 'e4'])], 'N')], vertices: overlapping }]);
+        const histories = [{ featureId: A, series: s }, { featureId: asFeatureId('N'), series: n }];
+        expect(carryVertexDeleteIntoLaterAnchors(histories, A, T, deletion, calendar)).toBe(histories);
+      });
+
+      it('本土が同じ角を引き続けている錨では本土からだけ外し、その先で飛び地だけが引く錨でも、飛び地の角は残す', () => {
+        const s = series([T_ENTRY, at(1300, [outer(['a0', 'a1', 'a2', 'a3']), ring('r-ex', DRAWN)], overlapping), at(1500, [MAIN, ring('r-ex', DRAWN)], overlapping)]);
+        expect(listsOf(applyVertexDeleteCarry(s, deletion)).slice(1)).toEqual(['1300: a0 a1 a3 / a2 e1 e2 e3 e4', '1500: a0 a1 k a3 / a2 e1 e2 e3 e4']);
+      });
+
+      it('重なりの解決で切り分けた、元の角が 1 つだけの片からは外す', () => {
+        // 面情報 N が角 a2 の手前を L 字に削り、a2 の片が残った。片のほかの角は、元の辺の上か、N の角である。
+        const cut = bodies([['p', 20, 12], ['q', 12, 12], ['r', 12, 20]]);
+        const s = series([T_ENTRY, at(1300, [MAIN, ring('r-cut', ['a2', 'r', 'q', 'p'])], cut)]);
+        const n = series([{ year: 1300, features: [leaf([ring('r-n', ['p', 'q', 'r', 'k'])], 'N')], vertices: cut }]);
+        const histories = [{ featureId: A, series: s }, { featureId: asFeatureId('N'), series: n }];
+        const after = carryVertexDeleteIntoLaterAnchors(histories, A, T, deletion, calendar);
+        expect(listsOf(after[0]!.series)[1]).toBe('1300: a0 a1 k a3 / r q p');
+      });
+
+      it('元の角を 2 つ引き継いだ飛び地からは、これまでどおり外す', () => {
+        const s = series([T_ENTRY, at(1300, [ring('r-out', ['a0', 'k', 'a3']), ring('r-ex', ['a1', 'e1', 'a2', 'k'])], overlapping)]);
+        expect(listsOf(applyVertexDeleteCarry(s, deletion))[1]).toBe('1300: a0 k a3 / a1 e1 k');
+      });
+    });
+
     it('その角を別の位置に持つ錨では止まり、その先の錨にも反映しない', () => {
       const split = leaf([ring('r-out', EAST), ring('r-new', WEST)]);
       const moved = V.map((v) => (v.id === asVertexId('a0') ? createVertex(v.id, { lon: -3, lat: -3 }) : v));

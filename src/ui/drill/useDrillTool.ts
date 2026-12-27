@@ -52,6 +52,7 @@ import type { AddProximityCandidate } from '../add/useAddTool';
 import { ADD_STRINGS, shapeRejectionMessage } from '../add/strings';
 import { readOutlinePress } from '../../domain/world-ring/pole-press';
 import { closingEdgeCirclesWorld, placedShortWay } from '../../domain/geo/long-edge';
+import { onSameTurn } from '../../domain/world-ring/circling-draft';
 import { continuousCorners, poleCornerProblem } from '../../domain/world-ring/pole-corner';
 
 import type { ResolveFeature, ResolveVertexStore, ResolveAnchorTime } from '../shell/tool-ports';
@@ -344,8 +345,12 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
       suppressSnap ? null : (resolveProximity?.(point, ADD_TOOL_KIND.Face) ?? null),
     [resolveProximity],
   );
+  /** その頂点を、範囲がもう通っているか。地図の右の端と左の端で 1 度ずつ通るのは別の周なので数えない（B665）。 */
   const usesVertex = useCallback(
-    (vertexId: VertexId): boolean => placed.some(({ snappedTo }) => snappedTo === vertexId),
+    ({ vertexId, coordinate }: AddProximityCandidate): boolean => {
+      const next = placedShortWay(placed.at(-1)?.at, coordinate);
+      return placed.some(({ at, snappedTo }) => snappedTo === vertexId && onSameTurn(at, next));
+    },
     [placed],
   );
 
@@ -364,7 +369,7 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
         // グリッド（FR-78）→ クリックした座標。
         const { point, near: proximity } = readOutlinePress(pressed, poleReach, (at) => snapCandidateAt(at, suppressSnap));
         // 同じ輪が同じ頂点を 2 回引く形は作らない（FR-32。［面を追加］と同じ断り）。
-        if (proximity !== null && usesVertex(proximity.vertexId)) {
+        if (proximity !== null && usesVertex(proximity)) {
           setMessage(ADD_STRINGS.snapAlreadyUsed);
           return;
         }
@@ -404,7 +409,7 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
       setPreviewSnap(
         proximity === null
           ? null
-          : { coordinate: proximity.coordinate, featureId: proximity.featureId, used: usesVertex(proximity.vertexId) },
+          : { coordinate: proximity.coordinate, featureId: proximity.featureId, used: usesVertex(proximity) },
       );
     },
     [targetId, snapCandidateAt, usesVertex],
