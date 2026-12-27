@@ -16,7 +16,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { useModalKeydown, useModalRegistration } from '../a11y/index';
+import { useKeepFocusInModal, useModalKeydown, useModalRegistration } from '../a11y/index';
 
 /** 影響の一覧の 1 群（見出しと、その中の行）。行が 0 本なら群ごと出さない。 */
 export interface ImpactGroup {
@@ -111,6 +111,8 @@ export function ImpactConfirmDialog(props: ImpactConfirmDialogProps): JSX.Elemen
   }, [onCancel, cancelBlockedReason]);
   // Esc で閉じ、Tab は板の中を回る（背面へ抜けない）。ほかの板と同じ共有の罠。
   const onKeyDown = useModalKeydown(dialogRef, cancel);
+  // 表示中に理由が付くと、フォーカスのあるボタンが押せなくなることがある。
+  useKeepFocusInModal(dialogRef);
 
   useEffect(() => {
     dialogRef.current?.focus();

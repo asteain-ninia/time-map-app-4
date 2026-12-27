@@ -11,7 +11,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { useModalKeydown, useModalRegistration } from '../a11y/index';
+import { useKeepFocusInModal, useModalKeydown, useModalRegistration } from '../a11y/index';
 import { useDeferredCommit, type CommitScheduler } from '../shell/useDeferredCommit';
 
 import { PROPERTY_STRINGS } from './messages';
@@ -39,6 +39,8 @@ export function BulkKindLabelDialog(props: BulkKindLabelDialogProps): JSX.Elemen
   );
 
   const onKeyDown = useModalKeydown(dialogRef, onCancel);
+  // 確定の処理中は確定ボタンが押せなくなり、フォーカスが外れる。
+  useKeepFocusInModal(dialogRef);
   useEffect(() => {
     dialogRef.current?.focus();
   }, []);
