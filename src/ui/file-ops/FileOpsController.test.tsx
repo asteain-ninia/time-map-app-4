@@ -807,6 +807,26 @@ describe('プロジェクト設定の永続化 + ロード時反映 (二重真�
   // lingering. The fix folds the live store settings into the saved manifest's `ui`
   // block and hydrates the store from a loaded project's `ui` block.
 
+  it('地物が全部無くなった頂点の吸着の書き置きは、ファイルに書かず、編集中の記録には残す（B500）', async () => {
+    const store = makeStore();
+    const registry = new CommandRegistry();
+    const saved: Manifest[] = [];
+    const saveAs = vi.fn(async (req: SaveRequest): Promise<SaveResponse> => {
+      saved.push(req.manifest);
+      return { ok: true, path: '/tmp/p.gimoza' };
+    });
+    render(<FileOpsController store={store} registry={registry} api={makeApi({ saveAs })} calendar={CAL} />);
+    const tile = oneTileDomain();
+    const present = [...tile.histories[0]!.series.entries[0]!.anchor.snapshot.vertices.byId.keys()][0]!;
+    const kept = { at: timePointYear(100), from: present, to: asVertexId('moved'), trackedBefore: null };
+    const orphan = { at: timePointYear(100), from: asVertexId('gone-1'), to: asVertexId('gone-2'), trackedBefore: null };
+    act(() => { store.setState({ domain: { ...tile, snapMarks: [kept, orphan] } }); });
+    await act(async () => { registry.dispatch(COMMAND_ID.FileSave); });
+    await waitFor(() => expect(saveAs).toHaveBeenCalledTimes(1));
+    expect(saved[0]!.snapMarks?.map((m) => m.to)).toEqual(['moved']);
+    expect(store.getState().domain.snapMarks).toEqual([kept, orphan]);
+  });
+
   it('a settings-panel change is SERIALIZED into the saved manifest (save の取りこぼし防止)', async () => {
     const store = makeStore();
     const registry = new CommandRegistry();
@@ -2738,6 +2758,27 @@ describe('B608: 保存の前の確認でキャンセルした保存は、上書�
     expect(screen.getByTestId('overwrite-dialog')).toBeInTheDocument();
   });
 
+  it('未保存の確認と、続けて出る上書きの確認は、1 つずつ中央に出る（B949）', async () => {
+    const width = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(300);
+    const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(200);
+    const at = (id: string): readonly number[] => {
+      const { left, top } = screen.getByTestId(`panel-${id}`).style;
+      return [parseFloat(left), parseFloat(top)];
+    };
+    const center = [(window.innerWidth - 300) / 2, (window.innerHeight - 200) / 2];
+    try {
+      const { registry } = await openAndAskOverwrite();
+      await act(async () => { registry.dispatch(COMMAND_ID.FileNew); });
+      expect(at('unsaved-warning')).toEqual(center);
+      await act(async () => { fireEvent.click(screen.getByTestId('unsaved-save')); });
+      expect(screen.queryByTestId('panel-unsaved-warning')).toBeNull();
+      expect(at('overwrite-confirm')).toEqual(center);
+    } finally {
+      width.mockRestore();
+      height.mockRestore();
+    }
+  });
+
   it('未保存の確認の［保存して続行］から入った保存でも同じ', async () => {
     const { registry, api, statuses, tick } = await openAndAskOverwrite();
     await act(async () => { registry.dispatch(COMMAND_ID.FileNew); });
@@ -3474,7 +3515,7 @@ describe('開くときに、上位領域の歴史の錨の中の下位領域の�
     expect(domain.histories.map((h) => String(h.featureId))).toEqual(['P', 'c']);
     expect(detectRecordsOutsideOwnSeries(domain.histories)).toEqual([]);
     expect(checkConsistency(domain, CAL).inconsistencies).toEqual([]);
-    expect(statusMessages.get()?.text).toBe(REPAIR_STRINGS.discarded(1));
+    expect(statusMessages.get()?.text).toBe(REPAIR_STRINGS.loaded({ repaired: 1, discarded: 1, kept: 0 }));
   });
 
   it('(b) 持ち主の居ない歴史にも載っている形: 孤立した歴史の行と置き場の行が出て、既定のまま当てると揃う', async () => {

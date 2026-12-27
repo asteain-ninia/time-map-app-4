@@ -18,7 +18,7 @@ import { createVertex } from '../domain/vertex';
 import { netLonLatArea } from '../domain/promotion/subtract-across-seam';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear, timePointYearMonth, timePointYearMonthDay } from '../domain/time/time-point';
-import { previewAnchorIntervalForRoot } from './consistency-interval-binding';
+import { createLiveIntervalBinding, previewAnchorIntervalForRoot } from './consistency-interval-binding';
 import { LEDGER_STRINGS } from './discovery/strings';
 import { buildEmptyProject } from './file-ops/save-context';
 import { REPAIR_STRINGS, UNSAVED_STRINGS } from './file-ops/strings';
@@ -31,7 +31,7 @@ import { KNIFE_TOOL_TEXT } from './knife/strings';
 import { RING_EDIT_STRINGS } from './ring-edit/strings';
 import { featureByIdAt, featuresAt, leafShapeAt, verticesAt } from './live-lookup';
 import { anchorStartsAt } from './property/save-result';
-import { buildEndHereIntent } from './property/interval-edit';
+import { buildEndHereIntent, intervalRejectionMessage } from './property/interval-edit';
 import { PROPERTY_STRINGS } from './property/messages';
 import { COMMAND_LABEL_TEXT, RESULT_STRINGS } from './shell/command-result-strings';
 import { COMMAND_ID } from './shell/commands';
@@ -1962,6 +1962,16 @@ describe('B374: 終了で実効の存続期間をすべて消さない', () => {
       const preview = previewAnchorIntervalForRoot(before, intent);
       if (mode === 'empty-prefix') {
         expect(preview).toEqual(refused);
+        // 押せない項目をすり抜けて確定の命令まで届いても、同じ理由で断る。
+        const begun = createLiveIntervalBinding({
+          getRoot: () => before,
+          nextVertexId: () => { throw new Error('断る操作は頂点を作らない'); },
+          nextRingId: () => { throw new Error('断る操作は輪を作らない'); },
+        }).start(intent);
+        expect(begun).toEqual(refused);
+        if (!begun.ok) {
+          expect(intervalRejectionMessage(begun.reason)).toBe(CONTEXT_MENU_ITEM_MESSAGES.disabledEndHereNoSurvivingPeriod);
+        }
       } else {
         expect(preview.ok).toBe(true);
         if (!preview.ok) return;
@@ -1996,7 +2006,7 @@ describe('B374: 終了で実効の存続期間をすべて消さない', () => {
       expect(app.store.getState().activeFeature).toBe(fid('p'));
     }
     expect(item.disabled || item.getAttribute('aria-disabled') === 'true').toBe(mode==='empty-prefix');
-    if (mode === 'empty-prefix' && route === 'timeline') {
+    if (mode === 'empty-prefix' && route !== 'panel') {
       expect(item.title).toBe(CONTEXT_MENU_ITEM_MESSAGES.disabledEndHereNoSurvivingPeriod);
     } else if (mode === 'empty-prefix' && route === 'panel') {
       expect(item).toHaveAccessibleDescription(CONTEXT_MENU_ITEM_MESSAGES.disabledEndHereNoSurvivingPeriod);
@@ -4033,7 +4043,7 @@ describe('B58: 読み込みの構造修復だけで解けた重複の行を当�
       expect(app.has('repair-unresolved')).toBe(false);
       expect(app.has('repair-dialog')).toBe(false);
       if (source === 'distinct-orphan') {
-        expect(app.text('statusbar-result')).toContain(REPAIR_STRINGS.discarded(1));
+        expect(app.text('statusbar-result')).toContain(REPAIR_STRINGS.loaded({ repaired: 1, discarded: 1, kept: 0 }));
       }
       const loaded = app.store.getState().domain;
       expect(checkConsistency(loaded, CAL).inconsistencies).toEqual([]);

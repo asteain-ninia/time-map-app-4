@@ -31,7 +31,7 @@ const sharedVerticesNote = (count: number): string =>
 export const APP_STRINGS = {
   /**
    * B39: 面の中に下位領域を描いたのに、上位領域をその場で集約地物 ＋ 直轄領に整えられなかったとき
-   * （形が解けない・面積が保てない）。何が起きたか → 次に何が起きるか（設計書 §H.5）。
+   * （形が解けない・面積が保てない。確定の前からその形だったファイルだけ。新しく作る確定は断る）。何が起きたか → 次に何が起きるか（設計書 §H.5）。
    */
   addParentNotSettled: ADD_PARENT_NOT_SETTLED,
   /**
