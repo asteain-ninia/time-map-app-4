@@ -76,7 +76,7 @@ import {
   resolveShareLanding,
   applySharePair,
 } from './vertex-remap-snap';
-import { dissolvedStayAt, editDissolvedAt } from '../affiliation/dissolved-direct-domain';
+import { cornerStayAt, dissolvedStayAt, editDissolvedAt, type DissolvedStay } from '../affiliation/dissolved-direct-domain';
 import { settleParentsAfterVanish } from './parent-settle';
 import { withVertexRenameMarks, type VertexRename } from './rename-marks';
 import { carryVertexDeleteIntoLaterAnchors, deletedVertexCarries } from './vertex-delete-carry';
@@ -132,7 +132,36 @@ export function applyEditProposal(
     const written = writeEditProposal(r, proposal, calendar);
     if (written === r || (proposal.snapshot.reusedVertices ?? []).length === 0) return written;
     return followCitedVerticesAt(r, written, proposal.featureId, proposal.anchorTime, calendar);
-  });
+  }, editStayOf(root, proposal, calendar));
+}
+
+/**
+ * 形の編集で、直した中身が止まる年。直した地物が解散の年の直轄領なら {@link dissolvedStayAt}、ほかの地物なら、
+ * 動かした・消した角と、頂点を追加した辺の両端で {@link cornerStayAt}。確定・重なりの解決の削り・後の年への反映の知らせが、
+ * この 1 本を使う。`root` は確定の前。
+ */
+export function editStayOf(
+  root: DomainProject,
+  { featureId, anchorTime, snapshot }: EditProposal<FeatureSnapshot>,
+  calendar: Calendar,
+): DissolvedStay | undefined {
+  const stay = dissolvedStayAt(root.histories, featureId, anchorTime, calendar);
+  const now = findHistoryIn(root.histories, featureId)?.history.series;
+  const at = now === undefined ? undefined : resolveAt(now, anchorTime, calendar);
+  if (stay !== undefined || at?.kind !== 'present') return stay;
+  const { features, vertices } = at.entry.anchor.snapshot;
+  const before = features.find((f) => f.id === featureId);
+  if (before === undefined || snapshot.feature === undefined) return undefined;
+  const kept = new Set(referencedVertexIds(snapshot.feature));
+  const placed = new Map(snapshot.vertices.map((v) => [v.id, v.coordinate] as const));
+  const corners = new Set(referencedVertexIds(before).filter((v) => {
+    const from = getVertex(vertices, v)?.coordinate;
+    const to = placed.get(v);
+    return !kept.has(v) || v === snapshot.sharePair?.dragged ||
+      (from !== undefined && to !== undefined && !samePointAcrossSeam(from, to));
+  }));
+  if (snapshot.edgeInsert !== undefined) corners.add(snapshot.edgeInsert.startVertexId).add(snapshot.edgeInsert.endVertexId);
+  return cornerStayAt(root, featureId, anchorTime, corners, calendar);
 }
 
 /**
@@ -751,7 +780,7 @@ export function reportVertexCarryForward(
   stillChanged: (featureId: FeatureId, start: TimePoint) => boolean = () => true,
 ): VertexCarryForwardReport {
   const { snapshot, featureId, anchorTime } = proposal;
-  const until = dissolvedStayAt(root.histories, featureId, anchorTime, calendar)?.stopsAt ?? null;
+  const until = editStayOf(root, proposal, calendar)?.stopsAt ?? null;
   const found = findHistoryIn(root.histories, featureId);
   if (found === undefined) return NO_VERTEX_CARRY_FORWARD;
   const effectiveBefore = resolveAt(found.history.series, anchorTime, calendar);

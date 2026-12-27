@@ -16,7 +16,7 @@ import { parentCreate, parentExisting, parentNone, type ParentDecision } from '.
 import { CARRY_DESTINATION, planParentCarry } from '../domain/affiliation/parent-carry';
 import { buildAffiliationProposalForTargets } from '../domain/affiliation/proposal';
 import { createBasicAttributes, createColorInfo, withName } from '../domain/attributes';
-import { PROCESS_STATUS, createEditProposal, type ProcessResult } from '../domain/consistency/index';
+import { PROCESS_STATUS, createEditProposal, type EditProposal, type ProcessResult } from '../domain/consistency/index';
 import { createCoordinate } from '../domain/coordinate';
 import { deleteFeatureFromHistories } from '../domain/deletion/bundle';
 import { DRILL_STATUS, drillRegion } from '../domain/drill/drill';
@@ -48,6 +48,7 @@ import {
   createLiveKnifeBinding,
   createLiveMergeBinding,
   createLiveShapeEditBinding,
+  type LiveConsistencyBinding,
 } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
 import { createLiveIntervalBinding } from './consistency-interval-binding';
@@ -202,7 +203,17 @@ function merge(root: DomainRoot, year: number, targets: readonly string[], paren
 /** 新しい片が元の角の番号を使い回すかは、画面と同じ判定で決める（`tool-bootstraps.ts` の `reusableVertex`）。 */
 const reusableAt = (root: DomainRoot, year: number) => createVertexReuseCheck(root.histories, Y(year), calendar, root.snapMarks);
 const mergeReusableAt = (root: DomainRoot, year: number) => createMergeVertexReuseCheck(root.histories, Y(year), calendar);
-function split(root: DomainRoot, id: string, year: number, lon = 13): DomainRoot {
+/** 分割・穴あけの確定。後の年の歴史の錨に残る分ける前の形（地物 `id`）と新しい片が重なったら、`keeps` の側を残す。 */
+function committedKeeping<S>(root: DomainRoot, binding: LiveConsistencyBinding<S>, proposal: EditProposal<S>, id: string, keeps: 'piece' | 'original'): DomainRoot {
+  const asked = binding.startProcess(proposal);
+  if (asked.status !== PROCESS_STATUS.ConflictsPending) return committed(root, asked);
+  return committed(root, applyToEnd(binding, proposal)(asked.conflicts.map((c) => {
+    const piece = c.a.featureId === F(id) ? c.b.featureId : c.a.featureId;
+    const [priorityFeatureId, adjustFeatureId] = keeps === 'piece' ? [piece, F(id)] : [F(id), piece];
+    return { conflictId: c.id, priorityFeatureId, adjustFeatureId };
+  })));
+}
+function split(root: DomainRoot, id: string, year: number, lon = 13, keeps: 'piece' | 'original' = 'piece'): DomainRoot {
   const target = leafAt(root, id, year);
   const store = verticesAt(root, Y(year));
   const result = executeSplit(target, store, createOpenKnifeLine([createCoordinate(lon, -1), createCoordinate(lon, 11)]))!;
@@ -217,28 +228,22 @@ function split(root: DomainRoot, id: string, year: number, lon = 13): DomainRoot
   });
   const edit = toSplitEditProposal(proposal, Y(year));
   const binding = createLiveKnifeBinding(accessOf(root));
-  const asked = binding.startProcess(edit);
-  if (asked.status !== PROCESS_STATUS.ConflictsPending) return committed(root, asked);
-  // 後の年の歴史の錨に残る分割の前の形と、新しい片が重なる。片を残して、元の地物を削る。
-  return committed(root, applyToEnd(binding, edit)(asked.conflicts.map((c) => ({
-    conflictId: c.id,
-    priorityFeatureId: c.a.featureId === F(id) ? c.b.featureId : c.a.featureId,
-    adjustFeatureId: F(id),
-  }))));
+  return committedKeeping(root, binding, edit, id, keeps);
 }
-function drill(root: DomainRoot, id: string, year: number): DomainRoot {
+type Points = readonly (readonly [number, number])[];
+function drill(root: DomainRoot, id: string, year: number, region: Points = [[14, 4], [16, 4], [16, 6], [14, 6]], name = '穴の地物', keeps: 'piece' | 'original' = 'piece'): DomainRoot {
   const target = leafAt(root, id, year);
   const drilled = drillRegion({
     target,
     store: verticesAt(root, Y(year)),
-    region: [[14, 4], [16, 4], [16, 6], [14, 6]].map(([lon, lat]) => createCoordinate(lon!, lat!)),
+    region: region.map(([lon, lat]) => createCoordinate(lon, lat)),
     editBaseTime: Y(year),
-    newProperties: { attributes: createBasicAttributes('穴の地物', 0, 1), color: target.color },
+    newProperties: { attributes: createBasicAttributes(name, 0, 1), color: target.color },
     ids,
     reusable: reusableAt(root, year),
   });
   if (drilled.status !== DRILL_STATUS.Drilled) throw new Error(drilled.status);
-  return committed(root, createLiveDrillBinding(accessOf(root)).startProcess(toDrillEditProposal(drilled.proposal, Y(year))));
+  return committedKeeping(root, createLiveDrillBinding(accessOf(root)), toDrillEditProposal(drilled.proposal, Y(year)), id, keeps);
 }
 /** 直轄領の土地の中に面 X を描き、聞かれた重なりは `yields` の側を削る。 */
 function draw(root: DomainRoot, year: number, yields: 'X' | 'D'): DomainRoot {
@@ -1381,6 +1386,55 @@ describe('最上位の地物として残った直轄領の角を、離れた面�
       expect(cornersOf(done, id, 1950), id).toContain(later);
     }
   });
+
+  // 分割でできた片は、直轄領が分割の前の形で戻る 1900 年には居ない。片の角の動きが、直轄領の 1900 年からの記録へ及ばないこと。
+  // 片は直轄領と同じ番号の角を引くので、番号で広がる移動は、止めなければ届く。
+  const withW = world(true);
+  /** 東経・北緯の角を `from` に持つ片の、その角を動かす。 */
+  const movePiece = (year: number, from: readonly [number, number], to: readonly [number, number]) => (r: DomainRoot): DomainRoot => {
+    const store = verticesAt(r, Y(year));
+    const piece = featuresAt(r, Y(year)).find((f) => f.attributes.name === '片');
+    if (piece?.kind !== 'leaf') throw new Error('片が居ない');
+    const corner = piece.shape.rings[0]!.vertexIds.find((v) => {
+      const c = getVertex(store, v)!.coordinate;
+      return c.lon === from[0] && c.lat === from[1];
+    });
+    if (corner === undefined) throw new Error('角が無い');
+    const proposal = createEditProposal(piece.id, Y(year), { feature: piece, vertices: verts([[String(corner), to[0], to[1]]]) });
+    return committedKeeping(r, createLiveShapeEditBinding(accessOf(r), UI_COMMAND_LABEL.VertexMove), proposal, String(piece.id), 'original');
+  };
+  const cut = (year: number, keeps: 'piece' | 'original') => (r: DomainRoot) => split(r, 'D', year, 17, keeps);
+  const bore = (year: number, keeps: 'piece' | 'original') => (r: DomainRoot) => drill(r, 'D', year, [[17, 5], [21, 5], [21, 11], [17, 11]], '片', keeps);
+  const snapD = snap('D', 1800, 'd2', 'z');
+  const move = (year: number) => movePiece(year, [20, 10], [21, 9]);
+  const KEEPS = ['piece', 'original'] as const;
+  it('吸着 → 直轄領の角を 1750 年に吸着先の面 Z の中へ動かして Z を削る: 国が戻る 1900 年からの記録は、どの地物も変わらない', () => {
+    const snapped = snapD(bare);
+    const r = committedKeeping(snapped, createLiveShapeEditBinding(accessOf(snapped), UI_COMMAND_LABEL.VertexMove), createEditProposal(F('D'), Y(1750), {
+      feature: leafAt(snapped, 'D', 1750), vertices: verts([['d2', 23, 11]]),
+    }), 'D', 'original');
+    expect(pictureByPlace(r, 1750)).not.toEqual(pictureByPlace(bare, 1750));
+    for (const year of [1900, 1950, 3000]) expect(picture(r, year)).toEqual(picture(bare, year));
+    quiet(r);
+  });
+  it.each(KEEPS.flatMap((keeps) => ([
+    ['吸着 → 分割 → 移動', bare, [snapD, cut(1750, keeps), move(1750)]],
+    ['分割 → 移動（吸着なし）', bare, [cut(1750, keeps), move(1750)]],
+    ['分割 → 移動 → 片の角を吸着', bare, [cut(1750, keeps), move(1760), snapPiece(1755)]],
+    ['分割 → 片の角を吸着 → 移動', bare, [cut(1750, keeps), snapPiece(1800), move(1750)]],
+    ['吸着 → 角に重なる穴あけ → 移動', bare, [snapD, bore(1750, keeps), move(1750)]],
+    ['角に重なる穴あけ → 移動（吸着なし）', bare, [bore(1750, keeps), move(1750)]],
+    ['吸着 → 国の居る 1200 年に分割 → 1700 年に吸着先の面 Z の中へ移動', bare, [snapD, cut(1200, keeps), movePiece(1700, [20, 10], [23, 11])]],
+    ['吸着 → 1750 年に分割 → 吸着先の面 Z の中へ移動', bare, [snapD, cut(1750, keeps), movePiece(1750, [20, 10], [23, 11])]],
+    ['隣の面 W が角を共有する: 分割 → 移動', withW, [cut(1750, keeps), move(1750)]],
+    ['隣の面 W が角を共有する: 国の終わる年に分割 → 移動', withW, [cut(1700, keeps), move(1700)]],
+  ] as const).map(([name, start, steps]) => [name, keeps, start, steps] as const)))('%s（重なりは %s を残す）: 国が戻る 1900 年からの記録は、どの地物も変わらない', (_name, _keeps, start, steps) => {
+    let r: DomainRoot = start;
+    const before = [1900, 1950, 3000].map((year) => pictureByPlace(start, year));
+    for (const step of steps) r = step(r);
+    expect([1900, 1950, 3000].map((year) => pictureByPlace(r, year))).toEqual(before);
+    quiet(r);
+  });
 });
 
 describe('最上位の地物として残った直轄領への編集を、でたらめな順番で重ねる', () => {
@@ -1534,7 +1588,7 @@ describe('最上位の地物として残った直轄領への編集を、でた�
     return null;
   };
 
-  /** 直轄領だけを直す操作。止まる年から先は、どの地物の記録も変わらない。 */
+  /** 直轄領だけ、または直轄領が戻る年に終わる片だけを直す操作。止まる年から先は、どの地物の記録も変わらない。 */
   const OWN: ReadonlyArray<readonly [string, Step]> = [
     ['名前', attribute((f) => withAttributes(f, withName(f.attributes, nextName('旧領'))))],
     ['色', attribute((f) => ({ ...f, color: createColorInfo(false, '#aa0000', '#bb0000', '#cc0000') }))],
@@ -1549,16 +1603,16 @@ describe('最上位の地物として残った直轄領への編集を、でた�
     ['所属変更', under(parentExisting(F('W')), ['D'])],
     ['この年で終了する', endAt],
     ['離れた面の角へ吸着', dragCorner('D', 'z1')],
+    ['分割でできた片の角を動かす', (root, year) => {
+      const split = cut(17)(root, year);
+      return split && dragCorner('片', [21, 11])(split, year);
+    }],
   ];
   /** 一緒に選んだ地物や新しい地物が、止まる年より先へも続く操作。止まる年から先は、直轄領が直轄領として居ることだけを見る。 */
   const WIDER: ReadonlyArray<readonly [string, Step]> = [
     ['隣の面と合体', mergeWith('W')],
     ['元の下位領域と一緒に新しい上位領域へ', under(parentCreate({ name: '後継' }, parentNone), ['D', 'H'])],
     ['中に下位領域を描く', drawInside],
-    ['分割でできた片の角を動かす', (root, year) => {
-      const split = cut(17)(root, year);
-      return split && dragCorner('片', [21, 11])(split, year);
-    }],
   ];
   const northZ = hist('Z', [{ year: 0, features: [leafOf('Z', ['z0', 'z1', 'z2', 'z3'])], vertices: verts([['z0', 12, 11], ['z1', 18, 11], ['z2', 18, 15], ['z3', 12, 15]]) }]);
   /** 材料: 国が 1900 年に戻る世界と、直轄領が 1850 年に終わって 1880 年に戻る世界。`years` は編集する年、`stop` は止まる年。 */
