@@ -563,21 +563,42 @@ export async function tryCommitSquareFace(
   opts?: { readonly chooseLastParent?: boolean; readonly name?: string },
 ): Promise<FaceOutcome> {
   await armAddAreaTool(page);
-  await placeVertices(page, squareCorners(cx, cy, half));
-  const vcText = ((await page.getByTestId('add-vertex-count').textContent()) ?? '').trim();
-  if (vcText !== '4') record('add-vertex-drop', `expected 4 vertices, got ${vcText}`);
+  const activeFeature = page.getByTestId('app-active-feature');
+  const previousActive = ((await activeFeature.textContent()) ?? '').trim();
+  const message = page.getByTestId('add-message');
+  const readMessage = async (): Promise<string> => (await message.allTextContents()).join(' ').trim();
+  const corners = squareCorners(cx, cy, half);
+  const vertexCount = page.getByTestId('add-vertex-count');
+  let lostClick = false;
+  for (const [index, [x, y]] of corners.entries()) {
+    await page.mouse.click(x, y);
+    const count = ((await vertexCount.textContent()) ?? '').trim();
+    if (count !== String(index + 1)) {
+      lostClick = true;
+      record('add-vertex-drop', `${opts?.name ?? 'square'} corner ${index + 1} (${x},${y}): expected ${index + 1} vertices, got ${count}; message="${await readMessage()}"`);
+    }
+  }
   const complete = page.getByTestId('add-complete');
-  // 頂点が足りず「完了」が押せないときも、探索の全体は止めずにこの 1 枚だけをやめる。
-  if (!(await complete.isEnabled().catch(() => false))) {
-    record('add-complete-disabled', `complete disabled (vertices=${vcText}) at (${Math.round(cx)},${Math.round(cy)}); aborting this add`);
-    await page.getByTestId('add-cancel').click().catch(() => undefined);
+  // 点の欠落を 3 点の面として確定してはいけない。
+  if (lostClick || !(await complete.isEnabled().catch(() => false))) {
+    record('add-complete-disabled', `${opts?.name ?? 'square'} at (${Math.round(cx)},${Math.round(cy)}); message="${await readMessage()}"; aborting this add`);
+    const cancel = page.getByTestId('add-cancel');
+    if (await cancel.isVisible()) await cancel.click();
     return 'rejected';
   }
   await complete.click();
-  if ((await page.getByTestId('add-rejected').count()) > 0) {
-    const m = ((await page.getByTestId('add-rejected').textContent()) ?? '').trim();
-    record('add-rejected', `add rejected before save: ${m}`);
-    await page.getByTestId('add-rejected-dismiss').click().catch(() => undefined);
+  const form = page.getByTestId('add-property-form');
+  const rejected = page.getByTestId('add-rejected');
+  // 形の関門は Drawing に留まり、add-message に理由を出す。
+  // プロパティフォームに進んだのか、理由を出して止まったのか、実際の反応を待つ。
+  await expect.poll(async () => (await form.isVisible()) ||
+    (await rejected.isVisible()) ||
+    ((await page.getByTestId('add-input-layer').isVisible()) && (await readMessage()) !== ''),
+  { message: `${opts?.name ?? 'square'}: complete did not open the form or report a refusal`, timeout: 8000 }).toBe(true);
+  if (!(await form.isVisible())) {
+    record('add-rejected', `${opts?.name ?? 'square'} rejected at complete: ${await readMessage()}`);
+    if (await rejected.isVisible()) await page.getByTestId('add-rejected-dismiss').click();
+    else await page.getByTestId('add-cancel').click();
     return 'rejected';
   }
   if (opts?.chooseLastParent) {
@@ -600,13 +621,18 @@ export async function tryCommitSquareFace(
     await page.getByTestId('add-name').fill(opts.name).catch(() => undefined);
   }
   await page.getByTestId('add-save').click();
-  await page.waitForTimeout(180);
-  if ((await page.getByTestId('conflict-modal-root').count()) > 0) return 'conflict';
-  try {
-    await expect(page.getByTestId('app-active-feature')).toHaveText(/\S/, { timeout: 6000 });
-  } catch {
-    record('add-no-selection', 'active-feature empty after add commit (no conflict modal)');
+  // B39: 保存は次のコマで走る。固定 sleep や前の選択を成功の根拠にしない。
+  await expect(form).toHaveCount(0, { timeout: 8000 });
+  if (await page.getByTestId('conflict-modal-root').isVisible()) return 'conflict';
+  if (await rejected.isVisible()) {
+    record('add-rejected', `${opts?.name ?? 'square'} rejected at save: ${await readMessage()}`);
+    await page.getByTestId('add-rejected-dismiss').click();
+    return 'rejected';
   }
+  await expect.poll(async () => {
+    const id = ((await activeFeature.textContent()) ?? '').trim();
+    return id !== '' && id !== previousActive;
+  }, { message: `${opts?.name ?? 'square'}: save did not select a new feature`, timeout: 6000 }).toBe(true);
   return 'committed';
 }
 
