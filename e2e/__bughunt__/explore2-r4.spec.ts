@@ -64,6 +64,8 @@ import {
 import { assertClickable, fitHalf, maxFeasibleHalf, placeSquareScene } from './scene-layout';
 import { createExploration, showSidebarTab } from './explore-probes';
 
+import { commitExplorationFace } from './explore-add-flow';
+import { currentUndoFrame, stepExplorationHistory, COMMAND_LABEL_TEXT } from './explore-history';
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const shotDir = resolve(projectRoot, 'screenshots', '__bughunt__');
 mkdirSync(shotDir, { recursive: true });
@@ -538,7 +540,7 @@ test.describe('BUGHUNT R2 — conflict(cancel+apply) / settings(invalid+valid) /
         avoidTopChrome: false,
         name: 'r4-undo-face',
       });
-      const addRes = await commitFaceMaybeConflict(page, undoFace.cx, undoFace.cy, undoHalf);
+      const addRes = await commitExplorationFace(page, record, undoFace.cx, undoFace.cy, undoHalf, { parentId: '', name: 'undo-face' });
       if (addRes === 'conflict') {
         await page.getByTestId('conflict-cancel').click().catch(() => undefined);
       }
@@ -546,51 +548,42 @@ test.describe('BUGHUNT R2 — conflict(cancel+apply) / settings(invalid+valid) /
       await showSidebarTab(page, 'features');
       const countAfterAdd = await listedFeatureCount(page);
 
-      // Live undo/redo markers.
-      const canUndo = async (): Promise<string> =>
-        ((await page.getByTestId('app-can-undo').textContent().catch(() => '')) ?? '').trim();
-      const canRedo = async (): Promise<string> =>
-        ((await page.getByTestId('app-can-redo').textContent().catch(() => '')) ?? '').trim();
-
-      if (countAfterAdd === countBeforeUndoOp + 1) {
-        // op done: undo should be available.
-        if ((await canUndo()) !== '1') record('undo-marker-not-set', 'app-can-undo != 1 after a committed add');
-        // Pound Ctrl+Z several times (連打), then Ctrl+Y to redo once.
-        await enterEditMode(page);
-        for (let i = 0; i < 4; i += 1) {
-          await page.keyboard.press('Control+z');
-          await page.waitForTimeout(50);
-          if ((await page.getByTestId('conflict-modal-root').count()) > 0) {
-            await page.getByTestId('conflict-cancel').click().catch(() => undefined);
-          }
-        }
-        await checkCamera(page, 'after-undo-burst');
+      if (addRes === 'committed') {
+        expect(countAfterAdd, 'undo-setup').toBe(countBeforeUndoOp + 1);
+        // 1回の追加の逆は1回。連打の検査は、この恒等を確かめた後で別に行う。
+        await stepExplorationHistory(page, 'undo', COMMAND_LABEL_TEXT.add);
         await returnToViewMode(page);
         await showSidebarTab(page, 'features');
-        const countAfterUndo = await listedFeatureCount(page);
-        // undo∘op = identity: the add is undone, count back to baseline.
-        if (countAfterUndo !== countBeforeUndoOp) {
-          record('undo-op-not-identity', `undo∘op not identity: baseline=${countBeforeUndoOp} afterUndo=${countAfterUndo}`);
+        expect(await listedFeatureCount(page), 'undo-op-not-identity').toBe(countBeforeUndoOp);
+        await stepExplorationHistory(page, 'redo', COMMAND_LABEL_TEXT.add);
+        await returnToViewMode(page);
+        await showSidebarTab(page, 'features');
+        expect(await listedFeatureCount(page), 'redo-not-restore').toBe(countAfterAdd);
+
+        // 最大4回戻す。実行した回数と中間の件数を控え、同じ回数やり直す。
+        // 履歴には追加だけでなく重なりの解決など件数が一定でない操作も入る。
+        const steps: Array<{ count: number; label: string }> = [];
+        await enterEditMode(page);
+        for (let i = 0; i < 4; i += 1) {
+          if ((await page.getByTestId('app-can-undo').textContent())?.trim() !== '1') break;
+          const label = await currentUndoFrame(page);
+          const count = await listedFeatureCount(page);
+          await stepExplorationHistory(page, 'undo', label);
+          steps.push({ count, label });
         }
-        // redo should now be available; Ctrl+Y restores the add.
-        if ((await canRedo()) === '1') {
-          await enterEditMode(page);
-          await page.keyboard.press('Control+y');
-          await page.waitForTimeout(80);
-          if ((await page.getByTestId('conflict-modal-root').count()) > 0) {
-            await page.getByTestId('conflict-cancel').click().catch(() => undefined);
-          }
-          await returnToViewMode(page);
-          await showSidebarTab(page, 'features');
-          const countAfterRedo = await listedFeatureCount(page);
-          if (countAfterRedo !== countAfterUndo + 1 && countAfterRedo !== countAfterAdd) {
-            record('redo-not-restore', `Ctrl+Y did not restore the add: afterUndo=${countAfterUndo} afterRedo=${countAfterRedo}`);
-          }
+        expect(steps.length).toBeGreaterThan(0);
+        await checkCamera(page, 'after-undo-burst');
+        for (const step of steps.reverse()) {
+          await stepExplorationHistory(page, 'redo', step.label);
+          expect(await listedFeatureCount(page), 'redo burst restores corresponding count').toBe(step.count);
         }
+        await returnToViewMode(page);
+        expect(await listedFeatureCount(page)).toBe(countAfterAdd);
         await activeFeature(page);
         await shot(page, 'undo-redo-done');
       } else {
-        record('undo-setup', `add for undo-op did not grow count by 1: ${countBeforeUndoOp} -> ${countAfterAdd}`);
+        expect(countAfterAdd, 'refused add did not change count').toBe(countBeforeUndoOp);
+        record('undo-setup', `add for undo-op: ${addRes}; no operation to undo`);
       }
 
       // Anchor ordering of whatever is selected now.
