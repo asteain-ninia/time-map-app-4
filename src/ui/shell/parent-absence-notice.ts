@@ -15,8 +15,9 @@ import { PARENT_ABSENCE_STRINGS } from '../strings';
 import { formatThatTime, formatTimePoint } from '../timeline/time-display';
 
 /**
- * `at` に `targetIds` を `parentId` の下へ移すときの予告の文。親が居なくならなければ null。`index` は `histories` の
- * 存在する区間の索引（画面は記録 1 式ごとに覚えた `liveExistenceIndex` を渡す。省略すると、その場で作る）。
+ * `at` に `targetIds` を `parentId` の下へ移すときの予告の文。親が存在しなくならなければ null。`index` は
+ * `histories` の存在する区間の索引（画面からは記録 1 式ごとに保持した `liveExistenceIndex` を渡す。省略すると、その
+ * 場で作る）。
  */
 export function parentAbsenceNotice(
   histories: readonly FeatureHistory[],
@@ -32,8 +33,8 @@ export function parentAbsenceNotice(
 }
 
 /**
- * `at` に `targetIds` を結び、結果地物を `parentId` の下に置くときの予告の文。結果地物が居る区間だけで数える（結果地物が
- * 終わった後に親が終わっても、最上位になる相手が居ないので言わない）。
+ * `at` で `targetIds` を結合し、結果地物を `parentId` の下に置くときの予告メッセージ。結果地物が存在する区間だけで
+ * 数える（結果地物が終わった後に親が終わっても、最上位になる地物がないので表示しない）。
  */
 export function mergeParentAbsenceNotice(
   histories: readonly FeatureHistory[],

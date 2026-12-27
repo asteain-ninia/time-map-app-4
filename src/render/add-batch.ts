@@ -111,8 +111,8 @@ function drawableCircling(session: AddSession): CirclingRing | null {
 }
 
 /**
- * 世界を一周する輪郭の海岸線。閉じる辺を含めて 1 周を破線で描き、面情報の普通の輪郭の、置いた辺とクロージング線の
- * 代わりにする。1 周の両端は 360 度離れているので、周回の写しと続いて見える。
+ * 世界を一周する輪郭の海岸線。閉じる辺を含めて 1 周を破線で描き、面情報の通常の輪郭で描く、置いた辺とクロージング
+ * 線の代わりに使う。1 周の両端は 360 度離れているので、周回の写しと続いて見える。
  */
 export function circlingCoastPrimitive(
   ring: CirclingRing,

@@ -43,8 +43,9 @@ const UNDOES_POINT: ReadonlySet<DraftingTool> = new Set<DraftingTool>([
 ]);
 
 /**
- * その道具で **点を 1 つ戻す打鍵**か。Ctrl+Z（Mac は ⌘Z）だけで、Ctrl+Shift+Z と Ctrl+Y はやり直し
- * なので受けない（`isToolUndoKey`）。点を戻す局面かどうか（点があるか）は道具が自分で見る。
+ * そのツールで **点を 1 つ戻すキー操作**か。Ctrl+Z（Mac は ⌘Z）のみで、Ctrl+Shift+Z と Ctrl+Y
+ * はやり直しのため受け付けない（`isToolUndoKey`）。点を戻せる状態かどうか（点があるか）はツール側で
+ * 判定する。
  */
 export function undoesToolPoint(tool: DraftingTool, e: ToolKeyStroke): boolean {
   return UNDOES_POINT.has(tool) && isToolUndoKey(e);

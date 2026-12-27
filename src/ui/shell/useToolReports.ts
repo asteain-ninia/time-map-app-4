@@ -28,8 +28,8 @@ function useReport(
   clear: (() => void) | undefined,
   deps: readonly unknown[],
 ): void {
-  // 時点は呼び手ごとに固定なので、両方を登録して片方だけ働かせる。
-  // こうすると、ほかの effect との前後関係が呼び出し位置のまま保たれる。
+  // 実行タイミングは呼び出し元ごとに固定なので、両方を登録して片方だけ動作させる。こうすると、
+  // ほかの effect との前後関係が呼び出し位置のまま保たれる。
   useLayoutEffect(() => {
     if (timing !== 'layout' || report === undefined) return undefined;
     report();
@@ -91,9 +91,9 @@ export function useReportModal(
 }
 
 /**
- * Ctrl+Z の相手を道具が持っているかを報せる（B64）。持っていないあいだは
- * 大域の取り消しへ通す。点を打った直後の打鍵も同じ状態の道具が受けるよう、
- * 描画の直後に報せる（B391）。降りるときは「ある」側へ戻す。
+ * Ctrl+Z の取り消し対象をツールが持っているかを通知する（B64）。持っていない間は全体の取り消し
+ * 処理へ回す。点を打った直後のキー入力も同じ状態のツールが受け取れるよう、描画の直後に通知する
+ * （B391）。アンマウント時は「ある」側へ戻す。
  */
 export function useReportUndoPoint(
   onUndoPointChange: ((hasPoint: boolean) => void) | undefined,
@@ -112,9 +112,8 @@ export function useReportUndoPoint(
 }
 
 /**
- * 編集メニューの「元に戻す」の行き先を登録する（B405）。道具の点を
- * 戻せるあいだだけ Ctrl+Z と同じ点戻しを渡し、それ以外は null を渡して
- * メニューは地図全体を取り消す。描画の直後に報せる。
+ * 編集メニューの「元に戻す」の実行先を登録する（B405）。道具の頂点を戻せるあいだだけ Ctrl+Z と同じ
+ * 処理を渡し、それ以外は null を渡して地図全体の操作を取り消すようにする。描画の直後に通知する。
  */
 export function useReportToolPointUndo(
   onToolPointUndoChange: ToolPointUndoChange | undefined,

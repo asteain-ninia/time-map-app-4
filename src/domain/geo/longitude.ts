@@ -62,7 +62,7 @@ export function unwrapLonSequence(lons: readonly number[]): number[] {
     const running = prevUnwrapped + step;
     // 入力の経度に整数周分を加えた値。周回の補正が不要な場合は入力値そのものになる。
     const exact = lon + Math.round((running - lon) / FULL_TURN) * FULL_TURN;
-    // ほぼ反対側にある 2 点向けの代わりの処理。丸め誤差のはみ出しを補正し、実際の隣接差が |step|
+    // ほぼ反対側にある 2 点向けの代わりの処理。丸め誤差による超過を補正し、実際の隣接差が |step|
     // および 180 を超えないようにする。
     const unwrapped =
       Math.abs(exact - prevUnwrapped) <= HALF_TURN
@@ -95,8 +95,9 @@ export function unwrapClosedLonSequence(lons: readonly number[]): number[] {
   const n = lons.length;
   if (n < 3) return unwrapLonSequence(lons);
 
-  // 1e18 のように極端に大きな値（1 ULP が 128° になる）では、下の累積和が、実際に直した列の幅と違う開始位置を選ぶことが
-  // ある。そういう入力だけを、全部の開始位置を試す探索へ流す。`!(|v| <= T)` は NaN と ±Infinity も拾う。
+  // 1e18 のように極端に大きな値（1 ULP が 128° になる）では、下の累積和が、実際に直した列の幅と違う開始位置を
+  // 選ぶことがある。このような入力だけを、すべての開始位置を試す探索に渡す。`!(|v| <= T)` は NaN と ±Infinity も
+  // 対象にする。
   for (const lon of lons) {
     if (!(Math.abs(lon) <= CLOSED_UNWRAP_EXACT_SEARCH_THRESHOLD)) {
       return closedUnwrapExhaustiveSearch(lons);

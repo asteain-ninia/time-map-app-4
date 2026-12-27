@@ -1,5 +1,5 @@
-// 確定が重なりで止まったときの受け口（道具ごとに重なりの解決の板を開く）と、板の確定・取りやめ・道具の構え直しを
-// 持つ hook と、板を開いている間に App が持つ状態の型。組み立て（App.tsx）が 1 か所で呼ぶ。
+// 確定が重なりで止まったときの処理（ツールごとに重なりの解決パネルを開く）と、パネルの確定・キャンセル・ツールの
+// 初期化を持つ hook と、パネルを開いている間に App が保持する状態の型。App.tsx の 1 か所から呼び出す。
 
 import { ringEditNotInNewerText } from './ring-edit/newer-anchors';
 import {
@@ -76,8 +76,8 @@ interface PausedConflict {
    */
   readonly pausedTool: boolean;
   /**
-   * 止まっている確定が、道具で描いた形（図形・分断線・輪郭）から作られたか。終了と文書の
-   * 入れ替えの確認が、これで「描きかけ」と「重なりの解決を待っている変更」を言い分ける（B456）。
+   * 止まっている確定が、道具で描いた形（図形・分断線・輪郭）から作られたか。終了時や文書の入れ替え
+   * 時の確認では、この値を使って「描きかけ」と「重なりの解決を待っている変更」を区別する（B456）。
    */
   readonly drawnShape: boolean;
   /** 一覧の印を対象にした確定（所属変更・合体）。確定したら、直接の確定と同じく印を捨てる。 */
@@ -85,13 +85,14 @@ interface PausedConflict {
   /** 所属変更で移す地物。確定したら、直接の確定と同じく、地物一覧で移した先の上位領域の行を開く（B589）。 */
   readonly movedIds?: readonly FeatureId[];
   /**
-   * 合体（結合）の対象に選ばれて 1 つになった地物。確定した後の、どの年にも存在しなくなった集約地物の文で数えない
-   * （`RecordCommitOptions`）。
+   * 合体（結合）の対象に選ばれて 1 つに統合された地物。確定後に、どの年にも存在しなくなった集約地物についての
+   * 文では数えない（`RecordCommitOptions`）。
    */
   readonly mergedAwayIds?: readonly FeatureId[];
   /**
-   * 解決して確定したときに、解決の文の前に置く文（確定した根から作る）。省略すると `done`（「分割を実行しました。」）を
-   * 置く。渡すときは、重なりが無かったときの結果の文と揃え、`done` を置くか自分の文で言い換えるかを選ぶ（B85）。
+   * 解決して確定したときに、解決内容の文の前に付ける文（確定後のルートから生成する）。省略すると `done`（「分割を
+   * 実行しました。」）を使う。渡すときは、重なりがなかったときの結果の文に揃え、`done` をそのまま使うか独自の文に置き
+   * 換えるかを選ぶ（B85）。
    */
   readonly resolvedNote?: (after: DomainRoot, done: string) => string;
   /** 確定した命令がもう自動配色を含むか（右サイドバーの［保存］。記録するときに合わせ直さない）。 */
@@ -102,11 +103,10 @@ interface PausedConflict {
    */
   readonly unperformedRequest?: SaveNavigationKind;
   /**
-   * キャンセルしたとき・解決した結果が元の記録と同じだったときに、止まっていた道具を確定を押す前へ戻す口（B491。
-   * 所有者の裁定 2026-12-23。B519）。追加・分割・
-   * 穴あけは点を打つ局面へ、輪郭・結合・所属変更は対象を持ったままへ戻る。構え直すと描いたもの・選んだものが
-   * 全部消えるので、構え直すのは記録したときだけ。`text` は、戻ったときに状態行に出す文（何が残って
-   * いて次に何ができるか）。
+   * キャンセルしたとき、または解決した結果が元の記録と同じだったときに、停止していたツールを確定押下前の状態へ
+   * 戻す関数（B491。所有者の裁定 2026-12-23。B519）。追加・分割・穴あけは点を打つ状態へ、輪郭・結合・所属変更は
+   * 対象を選択した状態へ戻る。初期化すると描いたものや選んだものがすべて消えるため、初期化は記録したときだけ
+   * 行う。`text` は、戻ったときに状態行に表示する文（何が残っていて次に何ができるか）。
    */
   readonly resumeTool?: { readonly run: () => void; readonly text: (typeof RESUMED_TEXT)[keyof typeof RESUMED_TEXT] };
   /**
@@ -128,9 +128,9 @@ interface PausedConflict {
   /** 止まっていたのが頂点・地物の移動なら、解決した記録で番号が替わった頂点の対応。選んでいる頂点を選んだままにする。 */
   readonly vertexRenamesIn?: (after: DomainRoot) => ReadonlyMap<VertexId, VertexId> | undefined;
   /**
-   * 止まっていたのが頂点・地物の移動なら、動いた頂点の旧番号→新番号。確定したら
-   * 共有を外した直後の吸着の抑えも新しい番号へ付け替える（直接の確定と同じ。
-   * 付け替えないと、次の引きで元の相手へすぐ吸着し直す）。吸着で共有になった分は含めない。
+   * 止まっていたのが頂点・地物の移動なら、移動した頂点の旧番号から新番号への対応。確定したら、
+   * 共有を外した直後の吸着の抑制も新しい番号へ付け替える（直接の確定と同じ。付け替えないと、次に
+   * 動かしたときに元の相手へすぐ吸着し直す）。吸着で共有になった分は含めない。
    */
   readonly movedVertexRenames?: ReadonlyMap<VertexId, VertexId>;
   /**
@@ -535,7 +535,10 @@ export function useConflictHandlers({
     [drillBootstrap, store],
   );
 
-  /** 何も記録せずに画面を閉じ、止まっていた操作を確定を押す前へ戻す。`why` は、やめたのか、変わらなかったのか。 */
+  /**
+   * 何も記録せずに画面を閉じ、止まっていた操作を確定ボタンを押す前の状態へ戻す。`why` は、取りやめたか、
+   * 変更がなかったかを示す。
+   */
   const closeWithoutRecording = useCallback((why: 'cancelled' | 'unchanged') => {
     // 増分 8E: 中止したことを状態行に表示する（中断していた頂点を追加ツールが「捨てました」と
     // 表示しなくなった代わり。`AddToolController` の draftSizeRef の注記）。中断していたツールが 1
@@ -584,8 +587,8 @@ export function useConflictHandlers({
           mergedAwayIds: conflictState?.mergedAwayIds,
         });
       }
-      // 元に戻す枠は、利用者が最後に答えた「重なりの解消」を言う（設計書 §E.1 の V13）。
-      // 履歴の先頭が変わったときだけ。断られたときの先頭は別の操作である。
+      // 元に戻す枠には、利用者が最後に答えた「重なりの解消」を表示する（設計書 §E.1 の V13）。
+      // 履歴の先頭が変わったときだけ対象とし、拒否されたときの先頭は別の操作である。
       const topAfter = historyRef.current.undoStack.at(-1);
       if (topAfter !== undefined && topAfter !== topBefore) {
         undoFrameLabelsRef.current.rename(topAfter, RESOLVED_STRINGS.undoLabel);
@@ -610,7 +613,7 @@ export function useConflictHandlers({
       if (result.status === PROCESS_STATUS.Committed && conflictState !== null) {
         const resolvedText = conflictResolvedMessage(answered);
         const done = `${RESULT_STRINGS.done(commandLabelJa(result.command.label))}${SENTENCE_END}`;
-        // 上位領域を整えられなかった追加は、後ろの文が「地物を追加しました」から始まるので、操作の名前は置かない。
+        // 上位領域を整えられなかった追加は、後ろの文が「地物を追加しました」から始まるので、操作名は付けない。
         const head = addNote !== null ? '' : conflictState.resolvedNote?.(result.state, done) ?? done;
         const resolved = resolvedText === null ? null : `${head}${resolvedText}`;
         // 上位領域を整えられなかった追加（B39）は、解消の文の後ろに文を区切って足す。解消の文が無くても言う

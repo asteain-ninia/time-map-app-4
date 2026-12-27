@@ -194,8 +194,9 @@ export function useShortcuts(options: UseShortcutsOptions): void {
       // つまみだけは名乗り（`data-global-shortcuts`）で通す（B404）。
       if (blocksGlobalShortcuts(editableTarget)) {
         const id = keymap.resolve(chord);
-        // 文字の欄の Ctrl+Z・Ctrl+Y は、その欄に打った文字だけを戻す・やり直す（B499・B507）。日本語の変換の
-        // 途中では何もしない。戻し切った欄（やり直す文字だけがある欄）からも、地図の取り消しへは抜けない。
+        // 入力欄での Ctrl+Z・Ctrl+Y は、その欄に入力した文字だけを戻す・やり直す（B499・B507）。日本語入力の
+        // 変換中は何もしない。戻し切った欄（やり直す文字だけがある欄）からも、地図側の取り消しへは処理が
+        // 渡らない。
         const historyField =
           id === COMMAND_ID.EditUndo || id === COMMAND_ID.EditRedo ? textFieldOf(e.target) : null;
         if (historyField !== null) {

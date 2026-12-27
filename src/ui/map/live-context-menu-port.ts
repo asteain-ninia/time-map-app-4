@@ -81,8 +81,8 @@ export interface LiveContextMenuPortDeps {
    */
   readonly promoteHit: (hit: HitResult) => void;
   /**
-   * React 側でメニューを開くコールバック。解決済みの client px の表示位置と当たり判定結果を
-   * 受け取る。マウント側で結線されるまでは何もしない。
+   * React 側でメニューを開くコールバック。解決済みの client px の表示位置と当たり判定結果を受け
+   * 取る。マウント側で設定されるまでは何もしない。
    */
   readonly open: (request: ContextMenuRequest) => void;
   /**

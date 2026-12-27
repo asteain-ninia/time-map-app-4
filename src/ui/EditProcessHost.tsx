@@ -25,8 +25,8 @@ import { TIME_CHANGE_SOURCE, type createSessionStore } from './state/store';
 import { captureCurrentFor } from './useConflictHandlers';
 
 /**
- * 組んだ提案の確定の計算を始める。結果は 1 度だけ `onFinished` へ渡す。すぐ終われば呼んだ実行の中で渡す。
- * 取りやめた・計算の間に前提が変わったときは `undefined` を渡し、その理由は状態行で言ってある。
+ * 作成した提案を確定する計算を始める。結果は 1 度だけ `onFinished` へ渡す。すぐ終われば呼び出し元の処理の
+ * 中で渡す。取りやめた場合や計算中に前提が変わった場合は `undefined` を渡し、その理由は状態行に表示する。
  */
 export type StartEditProcess = <Snapshot>(
   binding: Pick<LiveConsistencyBinding<Snapshot>, 'startProcessWithProgress'>,
@@ -153,7 +153,8 @@ export function EditProcessHost({ store, statusMessageStore, startRef }: EditPro
     statusMessageStore.noticeAfter(PROCESS_PROGRESS_STRINGS.staleEdit);
   }, [loadNonce, statusMessageStore]);
 
-  // 計算の間は年を動かさない（引いている間と同じ関門）。設定の補正は止められないので、上の見張りが捨てる。
+  // 計算中は年を動かさない（引いている間と同じ制御）。設定の補正は止められないので、上の監視処理が
+  // 破棄する。
   useEffect(
     () =>
       store.getState().addTimeChangeGate((time, source) => {
@@ -188,9 +189,10 @@ const DIALOG_POLL_MS = 50;
 const MODIFIER_KEYS: ReadonlySet<string> = new Set(['Control', 'Shift', 'Alt', 'Meta']);
 
 /**
- * 計算の間に手前へ出た確認（終了・書類の入れ替え）が閉じてから渡す。出ている間に渡すと、「計算が終わっていない
- * 変更は失われます」と聞いたまま記録が済み、重なりで止まれば画面が 2 枚になる。答えの続き（終了・入れ替え）が
- * 先に進むよう、閉じたかは次の実行で見る。入れ替わって捨てた計算の結果は、渡しても `ProcessRun` が受けない。
+ * 計算中に前面へ出た確認ダイアログ（終了・書類の入れ替え）が閉じてから渡す。表示されたまま渡すと、「計算が
+ * 終わっていない変更は失われます」と確認している間に記録が完了し、重なりで止まれば画面が 2 枚になる。回答後の
+ * 処理（終了・入れ替え）が先に進むよう、閉じたかどうかは次の実行時に確認する。入れ替えで破棄された計算の
+ * 結果は、渡しても `ProcessRun` が受け付けない。
  */
 function afterDialogs(deliver: () => void): void {
   if (document.querySelector(OPEN_DIALOG) === null) deliver();
@@ -198,8 +200,9 @@ function afterDialogs(deliver: () => void): void {
 }
 
 /**
- * 計算の間の打鍵と押下を、進みの表示の外では受けない。戻り値は外す関数。窓を閉じようとして出た確認のように、計算の
- * 間に手前へ出た画面には、押下も打鍵（Esc を含む）もそのまま渡す。その後ろの道具と短縮キーは、画面の側が止めている。
+ * 計算中のキー入力とポインター押下を、進捗表示の外側では受け付けない。戻り値は解除用の関数。ウィンドウを
+ * 閉じようとしたときの確認画面のように、計算中に前面へ出た画面には、押下もキー入力（Esc を含む）もそのまま渡す。その
+ * 後ろの道具とショートカットキーは、画面側で止めている。
  */
 function holdInput(panel: () => HTMLElement | null, onEscape: () => void, onRefused: () => void): () => void {
   const inPanel = (e: Event): boolean => e.target instanceof Node && panel()?.contains(e.target) === true;

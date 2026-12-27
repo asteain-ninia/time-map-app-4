@@ -31,19 +31,16 @@ export const POINT_LOCATION = {
 
 export type PointLocation = (typeof POINT_LOCATION)[keyof typeof POINT_LOCATION];
 
-// B224: orient2d の展開の積は、座標が極小だと非正規化数まで小さくなって
-// 符号が 0 へ潰れることがある。尺度が大きく混ざる入力では、差の丸めと
-// 非正規化数の丸めが重なって符号が反転することもある（監査の反例:
-// a=(2^-1021-2^-1074, 3*2^-54)、b=(2^-1021, 3*2^-54+2^-105)、c=(0, 2^-106)
-// で本当の符号は負なのに orient2d は +2^-1074 を返す）。反転も潰れも、
-// 返る値が非正規化数の桁まで小さいときに限る（座標は createCoordinate で
-// 9e8 以下に限られ、相対誤差の分は orient2d の誤差境界が受け持つため、
-// 残る絶対誤差は非正規化数の桁だけ）。そこで |返り値| が 2^-1000 以上なら
-// そのまま使い、それ未満で極小の座標が混ざっていれば exactCrossingPoint と
-// 同じ整数の分解で符号を求め直す。通常の座標の経路には判定の費用を足さない。
-// 非ゼロの座標が全部 2^-350 以上なら、その格子は 2^-402 より細かくならず、
-// 差の積は 2^-804 の倍数で、非正規化数の境界 2^-1022 に余裕がある。
-// この境目は計算経路の選択で、「ほぼ一直線」の許容差ではない。
+// B224: orient2d の展開の積は、座標が極小だと非正規化数まで小さくなって符号が 0 に
+// 潰れることがある。スケールの大きく異なる値が混ざる入力では、差の丸めと非正規化数の丸めが重なって
+// 符号が反転することもある（監査の反例: a=(2^-1021-2^-1074, 3*2^-54)、b=(2^-1021, 3*2^-54+2^-105)、
+// c=(0, 2^-106) で本当の符号は負なのに orient2d は +2^-1074 を返す）。反転も潰れも、返り値が
+// 非正規化数の桁まで小さいときに限る（座標は createCoordinate で 9e8 以下に限られ、相対誤差は
+// orient2d の誤差境界で収まるため、残る絶対誤差は非正規化数の桁だけ）。そこで |返り値| が 2^-1000
+// 以上ならそのまま使い、それ未満で極小の座標が混ざっていれば exactCrossingPoint と同じ整数の分解で
+// 符号を求め直す。通常の座標の処理には判定コストを足さない。非ゼロの座標がすべて 2^-350 以上なら、
+// その格子は 2^-402 より細かくならず、差の積は 2^-804 の倍数で、非正規化数の境界 2^-1022 に
+// 余裕がある。この境目は計算経路の選択基準であり、「ほぼ一直線」の許容差ではない。
 const MIN_FAST_ORIENTATION_COORDINATE = 2 ** -350;
 function orientationNeedsExact(a: WorldCoordinate, b: WorldCoordinate, c: WorldCoordinate): boolean {
   const t = MIN_FAST_ORIENTATION_COORDINATE;
@@ -167,7 +164,10 @@ export function pointInCells(point: WorldCoordinate, polygon: GeoPolygon, edgesF
   return locateInPolygon(point, polygon, true, edgesFor);
 }
 
-/** 点の上を通るか、点から東への半直線と交わりうる辺の番号（始点の頂点の番号）の全部。undefined なら全部の辺を見る。 */
+/**
+ * 点の上を通るか、点から東への半直線と交わりうる辺の番号（始点の頂点の番号）の一覧。undefined ならすべての辺を
+ * 調べる。
+ */
 type EdgesFor = (ring: GeoRing, point: WorldCoordinate) => readonly number[] | undefined;
 
 function locateInPolygon(point: WorldCoordinate, polygon: GeoPolygon, bySign: boolean, edgesFor?: EdgesFor): PointLocation {
@@ -367,8 +367,8 @@ export function segmentsIntersect(
 }
 
 /**
- * {@link segmentsIntersect} の、交点を求めない形。Proper のとき `point` は無い。交点は度の座標として作るので、目盛りの
- * 整数の線分（{@link pointInCells} と同じ座標）はこちらで比べる。
+ * {@link segmentsIntersect} の、交点を求めない版。Proper のとき `point` は無い。交点は度の座標として作るため、格子の
+ * 整数の線分（{@link pointInCells} と同じ座標）はこちらで比較する。
  */
 export function segmentRelation(
   p1: WorldCoordinate,

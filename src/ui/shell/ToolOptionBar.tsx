@@ -88,10 +88,10 @@ export interface ToolOptionBarProps<S> {
   /** 押し込み先の帯（設計書 §C.4）。 */
   readonly optionBar: OptionBarStore;
   /**
-   * いまの年に効いている地物を id から引く口（U10 / `ui/live-lookup.ts` の
-   * `featureByIdAt` をそのまま渡せる形にしてある）。**必須**にしてあるのは、
-   * 渡し忘れると対象欄が黙って空のままになり、原因を追えないため（`AddToolController`
-   * の `onCommitted` を必須にしたのと同じ理由）。
+   * いまの年に有効な地物を id から取得する関数（U10 / `ui/live-lookup.ts` の `featureByIdAt`
+   * をそのまま渡せる形にしてある）。**必須**にしてあるのは、渡し忘れると対象欄が黙って
+   * 空のままになり、原因を追えないため（`AddToolController` の `onCommitted` を必須にしたのと同じ
+   * 理由）。
    */
   readonly resolveFeature: (
     domain: S,
@@ -99,8 +99,8 @@ export interface ToolOptionBarProps<S> {
     featureId: FeatureId,
   ) => Feature | undefined;
   /**
-   * 選んだまま、いまの年には存在しない地物の名前を引く口（B26 / バグ狩り 1-4）。名前が無い
-   * 地物は `{ name: null }`。渡さない（または null を返す）ときは「（未選択）」のまま。
+   * 選択したまま、いまの年には存在しない地物の名前を取得する関数（B26 / バグ狩り 1-4）。名前が無い
+   * 地物は `{ name: null }` を返す。渡さない（または null を返す）ときは「（未選択）」のまま。
    */
   readonly describeAbsent?: (
     domain: S,
@@ -166,8 +166,8 @@ export function ToolOptionBar<S>(props: ToolOptionBarProps<S>): null {
   // 決めているので、ここは黙って任せるほうが真実源が 1 本で済む。
   const toolName = holdsBar && activeTool !== null ? editToolName(activeTool) : null;
 
-  // 自前の選択を持つ道具（所属・結ぶ）を構えているか（穴 B）。構えているあいだ、
-  // 対象欄は **道具側が押し込む**ので、ここは触らない。
+  // 自前の選択を持つ道具（所属・結ぶ）を有効にしているか（穴 B）。有効なあいだは対象欄を **道具側が
+  // 設定する**ので、ここでは変更しない。
   const toolPushesOwnTarget = activeTool !== null && TOOLS_WITH_OWN_TARGET.has(activeTool);
 
   // いま選んでいる地物の説明。選んでいなければ null（器が「（未選択）」を出す）。
@@ -191,8 +191,8 @@ export function ToolOptionBar<S>(props: ToolOptionBarProps<S>): null {
     if (!holdsBar) return;
     const owner = {};
     return optionBar.claim(owner);
-    // `activeTool` を依存に入れるのは、道具の持ち替えで claim を踏み直して帯を空へ
-    // 戻すため（前の道具が入れた設定欄・確定ボタンを持ち越さない）。
+    // `activeTool` を依存配列に入れるのは、道具を切り替えたときに claim を実行し直してバーを空に
+    // 戻すため（前の道具が追加した設定欄・確定ボタンを持ち越さない）。
   }, [optionBar, holdsBar, activeTool]);
 
   // --- 道具名と対象を押し込む -------------------------------------------------
@@ -206,8 +206,8 @@ export function ToolOptionBar<S>(props: ToolOptionBarProps<S>): null {
   useEffect(() => {
     if (!holdsBar) return;
     optionBar.setToolName(toolName);
-    // 所属・結ぶのときは対象を触らない。ここで null を押すと、道具側が入れた
-    // 「いま相手にしているもの」を毎回消してしまう（上の表の注記）。
+    // 所属・結ぶのときは対象を変更しない。ここで null を設定すると、道具側が設定した「いま
+    // 相手にしているもの」を毎回消してしまう（上の表の注記）。
     if (toolPushesOwnTarget) return;
     // 段階表示（「手順 1/3」）を持つのは複数段の道具だけなので、ここでは常に null。
     optionBar.setTarget(null, targetName);

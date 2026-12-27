@@ -307,8 +307,9 @@ export function ringPlacementAt(shape: Shape, store: VertexStore, point: WorldCo
 }
 
 /**
- * 描いた輪そのものを確定できない理由。確定できるなら null。頂点を採番する前に断る（教訓 5.22 確定までの非破壊）。
- * 経度の差が 180 度以上の辺（N-51、技術方針 §6.8）は、世界を一周する輪郭では、読むときに途中の点が足されている。
+ * 描いた輪そのものを確定できない理由。確定できるなら null。頂点を採番する前に拒否する（教訓 5.22 確定までの
+ * 非破壊）。経度の差が 180 度以上の辺（N-51、技術方針 §6.8）は、世界を一周する輪郭では、読み込むときに途中の点が
+ * 足されている。
  */
 function drawnRingProblem(
   vertices: readonly WorldCoordinate[],
@@ -442,9 +443,9 @@ interface PlacedPoint {
 }
 
 /**
- * 東の端と西の端が重なる輪を、一周の輪郭に書き直した形（B665、技術方針 §6.27）。重ならなければ null。一周の輪の中に入れる帯は、
- * 入れる先 `parent` と同じ極の側へ広がる並びにする。入れる先が普通の輪なら、一周の輪は収まらないので書き直さない。自分と交わる
- * 輪と両方の極に触れる輪も、書き直さずに今までの検査へ渡す。
+ * 東の端と西の端が重なる輪を、一周の輪郭に書き直した形（B665、技術方針 §6.27）。重ならなければ null。一周の輪の中に
+ * 入れる帯は、入れる先 `parent` と同じ極の側へ広がる並びにする。入れる先が普通の輪なら、一周の輪は収まらないので書き
+ * 直さない。自己交差する輪と両方の極に触れる輪も、書き直さずに既存の検査へ渡す。
  */
 function joinedDrawing(placed: readonly PlacedPoint[], parent: Ring | undefined): JoinedOutline<PlacedPoint> | null {
   if (parent !== undefined && parent.circlingSide === undefined) return null;
@@ -516,9 +517,9 @@ export const outerCoastlines = (shape: Shape): readonly Ring[] =>
     r.kind === RING_KIND.Territory && r.parentRingId === undefined && r.circlingSide !== undefined && !isWholeWorldOutline(r));
 
 /**
- * 世界を一周する海岸線の外側の海を削除する（FR-24、技術方針 §6.27）。海に面した海岸線を全部外し、外周を世界の全部にする。
- * 海の中の飛び地は、穴を削除したときと同じく国の土地に含まれ、飛び地と領土の穴は、新しい外周の穴として残る。一周の穴が
- * 残れば、その線が外周になる。一周する海岸線が無い面では、削除する海が無いので断る。
+ * 世界を一周する海岸線の外側の海を削除する（FR-24、技術方針 §6.27）。海に面した海岸線をすべて取り除き、外周を
+ * 世界全体にする。海の中の飛び地は、穴を削除したときと同じく国の土地に含まれ、飛び地と領土の穴は、新しい外周の
+ * 穴として残る。一周する穴が残れば、その線が外周になる。一周する海岸線が無い面では、削除する海が無いので拒否する。
  */
 export function deleteOuterSea(feature: LeafFeature, store: VertexStore, nextRingId: () => RingId): RingDeleteOutcome {
   const { shape } = feature;
@@ -616,8 +617,8 @@ function liveShare(share: RingVertexShare | null, store: VertexStore): RingVerte
 }
 
 /**
- * 配置した座標ごとに、輪が引く頂点を決める（決まりは地物の追加と同じ {@link vertexOfPlacement}）。既存の頂点へ吸着した点
- * は、その頂点を採番し直さずに引く。吸着していない点は採番する。
+ * 配置した座標ごとに、輪が参照する頂点を決める（規則は地物の追加と同じ {@link vertexOfPlacement}）。既存の頂点へ
+ * 吸着した点は、その頂点を採番し直さずに参照する。吸着していない点は新しく採番する。
  */
 function mintRingVertices(
   placed: readonly PlacedPoint[],

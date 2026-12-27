@@ -38,8 +38,8 @@ export function useDismissable(options: DismissableOptions): void {
   latest.current = options;
   const { open, closeKey } = options;
 
-  // 作法 5。**部品ごと消えるときも閉じたことにする** ―― 開いたまま消えると
-  // `focusOwner` が `popover` のまま固まって鍵盤が戻らない（K-5）。
+  // 作法 5。**コンポーネントがアンマウントされるときも閉じたことにする**。開いたまま消えると
+  // `focusOwner` が `popover` のまま残り、キーボード操作が戻らない（K-5）。
   useEffect(() => {
     latest.current.onOpenChange?.(open);
   }, [open]);

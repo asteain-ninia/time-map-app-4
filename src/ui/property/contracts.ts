@@ -35,8 +35,9 @@ import type { AnchorDeleteOutcome } from './existence-status';
 export interface FeatureLookup {
   featureAt(featureId: FeatureId): Feature | null;
   /**
-   * 別の時点の姿を引く（任意）。打ちかけの板の［元の場所に戻る］が、戻り先の時点に地物が居るかを
-   * 先に確かめるために使う（B156）。渡さなければ、板は同じ時点で居なくなった場合だけ判定する。
+   * 別の時点の姿を取得する（任意）。入力途中の確認ダイアログの［元の場所に戻る］が、戻り先の時点に
+   * 地物が存在するかを先に確かめるために使う（B156）。渡さなければ、同じ時点で存在しなくなった
+   * 場合だけ判定する。
    */
   featureAtTime?(featureId: FeatureId, time: TimePoint): Feature | null;
 }
@@ -59,10 +60,11 @@ export interface AnchorSeriesLookup {
    */
   governingSeriesOf?(featureId: FeatureId, at: TimePoint): GoverningAnchorSeries | null;
   /**
-   * 記録 1 式の、存在する区間の索引（`domain/hierarchy/existence.ts`。ホストは `liveExistenceIndex` を配線する）。
-   * 見出しの「○年で終わっています」「○年から始まります」と「続く」の行は、歴史の錨の並びからではなく、ここから
-   * 引いた存在する区間で決める（地図・一覧と同じ読み取り。下位領域が 1 つも存在しない年の集約地物は、歴史の錨が
-   * あっても存在しない。問 2 の段 Q2-2）。省略できない（省略時に歴史の錨の並びへ落とすと、古い読み方が残る）。
+   * 記録 1 式について存在する区間をまとめた索引（`domain/hierarchy/existence.ts`。ホストは `liveExistenceIndex` を
+   * 渡す）。見出しの「○年で終わっています」「○年から始まります」と「続く」の行は、歴史の錨の並びではなく、
+   * ここから取得した存在する区間で決める（地図・一覧と同じ読み取り。下位領域が 1 つも存在しない年の集約地物は、
+   * 歴史の錨があっても存在しない。問 2 の段 Q2-2）。省略できない（省略時に歴史の錨の並びを使うようにすると、古い
+   * 読み方が残る）。
    */
   existenceIndex(): ExistenceIndex;
 }
@@ -105,8 +107,8 @@ export interface AnchorIntervalEditDispatch {
   /** 1 回で確定する操作（確認の後の歴史の錨の削除・「この年で終了する」）。 */
   dispatchAnchorInterval(intent: ImmediateIntervalIntent, handlers: IntervalCommitHandlers): void;
   /**
-   * 右サイドバーの［保存］（B29）。並んだ操作を順に当てて **1 つの取り消し単位** にする。どれか 1 つでも断られれば
-   * 全体を断る。
+   * 右サイドバーの［保存］（B29）。並んだ操作を順に適用して **1 つの取り消し単位** にする。どれか 1 つでも
+   * 拒否されれば全体を拒否する。
    */
   dispatchPropertySave(steps: readonly PropertySaveStep[], handlers: IntervalCommitHandlers): void;
   /**
@@ -116,8 +118,8 @@ export interface AnchorIntervalEditDispatch {
    */
   describeAnchorDelete?(intent: AnchorIntervalEditIntent, deletedStart: TimePoint): AnchorDeleteDescription;
   /**
-   * ［保存］で、選んでいる歴史の錨の効く期間がどう変わるか。確定と同じ組み立ての空打ちから読む。断られるとき・
-   * 効く期間が変わらないときは null。
+   * ［保存］で、選択中の歴史の錨の有効な期間がどう変わるか。確定時と同じ構築処理のドライランから取得する。
+   * 拒否されるとき、または有効な期間が変わらないときは null。
    */
   describeIntervalChange?(
     intents: readonly IntervalBoundaryIntent[],
@@ -125,8 +127,9 @@ export interface AnchorIntervalEditDispatch {
 }
 
 /**
- * 存続期間の編集の結果の受け口。確認・長い計算（B490）・重なりの解決で待つことがあるので、結果は戻り値や例外でなく
- * ここへ渡す。取りやめたときと、計算の間に記録や年が変わったときは、どれも呼ばない（呼び手は入力を残す）。
+ * 存続期間の編集結果を受け取るハンドラ。確認・長い計算（B490）・重なりの解決で待つことがあるため、結果は戻り値や
+ * 例外ではなくここへ渡す。取りやめたときや、計算の間に記録や年が変わったときは、どれも呼ばない（呼び出し側は入力を
+ * 残す）。
  */
 export type IntervalCommitHandlers = DraftFollowUp & {
   /** 断った。何も記録していない。`message` は理由の文。 */
@@ -168,8 +171,9 @@ export const ANCHOR_INTERVAL_OP = {
 } as const;
 
 /**
- * 終わりを外す・延ばすときに、後の記録の所属と違う延ばした期間の所属をどうするか
- * （復活裁定 4）。`original` は元の所属のまま、`later` は後の記録の所属へ早める。
+ * 終了年を外す・延ばすときに、延長した期間の所属がより新しい年の記録の所属と異なる場合、どちらの
+ * 所属にするか（復活裁定 4）。`original` は元の所属のまま、`later` はより新しい年の記録の所属へ
+ * 早める。
  */
 export const RESTORE_PARENT_CHOICE = {
   Original: 'original',
@@ -199,8 +203,9 @@ export type AnchorIntervalEditIntent =
       /** The new end time, or `null` to clear it (open-ended). */
       readonly newEnd: TimePoint | null;
       /**
-       * 終わりを外す・延ばす前の確認（戻らない上位領域・下位領域、戻る直轄領、後の記録の
-       * 所属との違い）に答えた印。無いときは、材料があれば確認の板を出して止まる。
+       * 終了年を外す・延ばす前の確認（戻らない上位領域・下位領域、戻る直轄領、より新しい年の記録の
+       * 所属との違い）に回答済みかどうかを示すフラグ。無いときは、確認すべき項目があれば確認
+       * ダイアログを表示して処理を止める。
        */
       readonly approvedUnend?: boolean;
       /** 延ばした期間の所属の選び方（復活裁定 4）。未指定は元の所属のまま。 */
@@ -241,20 +246,24 @@ export type IntervalRejectReason =
   | RejectReason
   | { readonly code: 'noChange' | 'endHereNoSurvivingPeriod' }
   /**
-   * 歴史の錨を消しても、記録が消す前と同じになる。末端地物が下位領域を得た年の
-   * 歴史の錨は、消しても、下位領域が居る年を集約地物に作り替えるので同じ年に同じ記録がまたできる。何も変わらない手を
-   * 取り消しの 1 手として積まない（教訓 5.24）。`at` はその歴史の錨の始まり。終わりの編集で記録が同じになる形は `noChange` で言う。
+   * 歴史の錨を削除しても、記録が削除前と同じになる。末端地物が下位領域を得た年の歴史の錨は、削除しても、下位領域が
+   * 存在する年を集約地物として作り直すため、同じ年に同じ記録が再びできる。何も変わらない操作を取り消し履歴の 1
+   * 件として積まない（教訓 5.24）。`at` はその歴史の錨の開始時点。終了の編集で記録が同じになる場合は `noChange` で
+   * 表す。
    */
   | { readonly code: 'deleteChangesNothing'; readonly at: TimePoint }
   /** 開始の入力は変わったが、後始末をすると記録が元と同じになる（B370）。 */
   | { readonly code: 'startLeavesRecordsUnchanged' }
-  /** 終わりの入力は変わったが、`nextStart` に始まる次の歴史の錨まで途切れずに続くままなので、存在する期間は元と同じ（B571）。 */
+  /**
+   * 終了年の入力は変わったが、`nextStart` から始まる次の歴史の錨まで途切れずに続くままなので、存在する期間は元と同じ
+   * （B571）。
+   */
   | { readonly code: 'endLeavesPeriodUnchanged'; readonly nextStart: TimePoint }
   /** 新しい存続期間では、一緒に保存する名前などを書く年に地物が存在しない（B29）。 */
   | { readonly code: 'absentAtSaveTime'; readonly at: TimePoint }
   /** 名前などを書く年に効いている歴史の錨と、存続期間を直す歴史の錨（`anchorStart` に始まる）が別（B29）。 */
   | { readonly code: 'intervalOfOtherAnchor'; readonly savedAt: TimePoint; readonly anchorStart: TimePoint }
-  /** 開始を、名前などを書く年より新しい年へ動かす（B29）。その年には 1 つ古い歴史の錨が効くようになる。 */
+  /** 開始年を、名前などを書く年より新しい年へ動かす（B29）。その年には 1 つ古い歴史の錨が有効になる。 */
   | { readonly code: 'startPassesSaveTime'; readonly at: TimePoint };
 
 /*

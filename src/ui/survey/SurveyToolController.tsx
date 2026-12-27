@@ -156,8 +156,9 @@ export interface SurveyMapBridgeProps<S> {
    */
   readonly mapCameraInput?: MapCameraInput | undefined;
   /**
-   * 確認の板が地図を覆っている（B117）。開いた瞬間に左の押下を畳む。畳まないと、板の裏で離しても、
-   * 閉じてから離しても、測量の点が 1 つ打たれる。左ドラッグの地図の移動は地図の入力の層が畳む。
+   * 確認のダイアログが地図を覆っている（B117）。開いた瞬間に左クリックの押下をキャンセルする。
+   * キャンセルしないと、ダイアログの裏で離しても、閉じてから離しても、測量の点が 1 つ打たれる。左
+   * ドラッグによる地図の移動は地図の入力層がキャンセルする。
    */
   readonly boardOpen?: boolean | undefined;
 }
@@ -204,8 +205,9 @@ function SurveyInputLayer<S>(props: {
   // The in-flight LEFT press (click-vs-drag discrimination, 教訓 5.8).
   const pressRef = useRef<{ pointerId: number; x: number; y: number } | null>(null);
 
-  // 板が開いたら押下を畳む（B117）。次のポインタの合図より必ず先に走るよう、描画の確定と同時に。
-  // 入力の捕まえも放す ―― 残すと、板の裏の動きが下書きの線の先を動かし続ける。
+  // ダイアログが開いたら押下をキャンセルする（B117）。次のポインタイベントより必ず先に
+  // 実行されるよう、描画の確定と同時に行う。ポインタキャプチャも解放する。残すと、ダイアログの
+  // 裏での動きが下書きの線の先を動かし続ける。
   useLayoutEffect(() => {
     if (!boardOpen) return;
     const press = pressRef.current;

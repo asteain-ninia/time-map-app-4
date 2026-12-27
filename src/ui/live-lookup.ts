@@ -101,9 +101,9 @@ const sliceMemo = createLookupMemo((root, time) => existingSlice(recordedMemo.lo
 const verticesMemo = createLookupMemo((root, time) => sliceVertexStore(sliceMemo.lookup(root, time)));
 const vertexReader = createSliceVertexReader();
 
-// 存在する区間の索引（`hierarchy/existence.ts` の `existenceIndexOf`）は、記録 1 式（`root.histories` の配列）ごとに
-// 1 回だけ作る。地物ごとの区間の覚えは索引の物に付くので、右の欄・時間軸・押す前の確認が同じ記録で何度引いても、
-// 区間を解くのは地物ごとに 1 回になる。確定は新しい配列を作るので、古い索引を引くことはない。
+// 存在する区間の索引（`hierarchy/existence.ts` の `existenceIndexOf`）は、`root.histories` の配列ごとに 1 回だけ
+// 作成する。地物ごとの区間のキャッシュは索引オブジェクトに紐づくため、右の欄・時間軸・押す前の確認が同じ配列を
+// 何度参照しても、区間の算出は地物ごとに 1 回で済む。確定時には新しい配列を作るため、古い索引を参照することはない。
 const existenceIndexMemo = new WeakMap<DomainProject['histories'], ExistenceIndex>();
 
 /**
@@ -167,7 +167,7 @@ function resolveAlignedLeafShape(
 ): GeoMultiPolygon | undefined {
   const resolved = resolveLeafShape(shape, vertices);
   if (resolved === undefined) return undefined;
-  // 破片ごとに、その破片自身の外周を基準に寄せる（飛び地は自分の周回を保つ＝片落とししない）。
+  // 各多角形について、その外周を基準に寄せる（飛び地は自分の周回を保つ＝片落とししない）。
   return resolved.map((polygon) => alignMultiPolygon([polygon])[0]!);
 }
 
@@ -471,8 +471,8 @@ export function leafShapeAt(
 }
 
 /**
- * 印を付けた地物と、結合・所属変更・分割で選んだ地物を強調するための、末端地物の形。平らな多角形で書けない、世界を一周する
- * 輪郭を持つ面も返す（{@link leafShapeAt} は返さない）。輪郭が読めなければ undefined。
+ * 印を付けた地物と、結合・所属変更・分割で選んだ地物を強調するための、末端地物の形状。平らな多角形で表現できない、
+ * 世界を一周する輪郭を持つ面も返す（{@link leafShapeAt} は返さない）。輪郭が読めなければ undefined。
  */
 export function leafTargetShapeAt(root: DomainProject, time: TimePoint, featureId: FeatureId): TargetShape | undefined {
   const feature = featureByIdAt(root, time, featureId);

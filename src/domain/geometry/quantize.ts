@@ -69,8 +69,8 @@ export function quantizeScalar(value: number): number {
  */
 export function quantizeCoordinate(coord: WorldCoordinate): WorldCoordinate {
   if (!Number.isFinite(coord.lon) || !Number.isFinite(coord.lat)) {
-    // 失敗を例外で明示する。NaN や Infinity の座標が黙って 0 に丸められ、集合演算に
-    // 混入してはならない（病的入力の落とし穴）。
+    // 異常時は例外を投げる。NaN や Infinity の座標が黙って 0 に丸められ、集合演算に
+    // 混入してはならない（不正入力による不具合を防ぐため）。
     throw new RangeError(
       `quantizeCoordinate: coordinates must be finite, got (${coord.lon}, ${coord.lat})`,
     );

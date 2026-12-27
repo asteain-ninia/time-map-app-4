@@ -47,8 +47,8 @@ export interface VertexCandidateState {
   readonly x: number;
   readonly y: number;
   /**
-   * 掴める距離にある頂点の全部（近い順）。一覧は {@link VERTEX_CANDIDATE_MAX_ROWS} 行ずつ出し、残りは「もっと見る」で出す。
-   * 同じ座標に多くの頂点があると、拡大しても絞り込めないので、全部を選べるようにする。
+   * 掴める距離にあるすべての頂点（近い順）。一覧は {@link VERTEX_CANDIDATE_MAX_ROWS} 行ずつ表示し、残りは「もっと
+   * 見る」で展開する。同じ座標に多くの頂点があると拡大しても絞り込めないため、すべて選べるようにする。
    */
   readonly rows: readonly VertexCandidateRow[];
 }
@@ -139,8 +139,9 @@ export interface DescribedVertexCandidate extends NearVertexCandidate {
 const citerCache = new WeakMap<DisplayResolution, ReadonlyMap<VertexId, readonly FeatureId[]>>();
 
 /**
- * 頂点 ID から、それを引く地物の一覧を引く表。解決結果ごとに 1 回だけ作る（WeakMap）。深さの設定で折りたたまれた地物も
- * 数える。共有しているかは、表示の深さによらない（`shared-vertex-derivation.ts` の注記）。
+ * 頂点 ID から、その頂点を参照する地物の一覧を取得する対応表。解決結果ごとに 1 回だけ生成する（WeakMap）。深さの
+ * 設定で折りたたまれた地物も数える。共有しているかどうかは表示の深さによらない（`shared-vertex-derivation.ts` の
+ * 注記）。
  */
 export function vertexCitersFor(
   resolution: DisplayResolution,
@@ -297,8 +298,8 @@ export interface ListPick {
 }
 
 /**
- * 一覧から選んだときに付ける、1 回だけの印。押すたびに {@link ListPickOnce.take} を 1 回呼び、どのボタンでも、使っても使わ
- * なくても、次に押したときに消える。
+ * 一覧から選んだときに付ける 1 回限りの印。押すたびに {@link ListPickOnce.take} を 1 回呼び、どのボタンでも、使用の
+ * 有無にかかわらず次に押したときに消える。
  */
 export interface ListPickOnce {
   /** 一覧から 1 つ選んだことを記録する。以前の印は破棄する。 */
@@ -439,8 +440,8 @@ export interface VertexCandidateGestureOptions {
 }
 
 /**
- * 押してから離すまでの入力を受ける口（`mount/input.ts` が呼ぶ）。保留は 1 件だけで、押したポインターと同じ ID の移動・解放・
- * 取り消しだけを受ける。保留の間に別のポインターが押されても、先のものを保つ。
+ * 押してから離すまでの入力を受け取るインターフェース（`mount/input.ts` が呼ぶ）。保留は 1 件だけで、押した
+ * ポインターと同じ ID の移動・解放・取り消しだけを受ける。保留の間に別のポインターが押されても、先のものを保つ。
  */
 export interface VertexCandidateGesture {
   /**

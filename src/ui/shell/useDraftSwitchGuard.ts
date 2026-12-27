@@ -81,16 +81,18 @@ export interface DraftSwitchGuardOptions<S> {
   readonly store: StoreApi<SessionStore<S>>;
   /** この道具の id。構えているかの判定と、板を出したときに戻す先。 */
   readonly toolId: ToolId;
-  /** 道具を持ち替える・鍵を閉じる前に聞く下書きか（確定できる点数、または形を確定して
-   *  素性を入れている局面。B406 所有者裁定 2026-12-22）。 */
+  /**
+   * 道具を切り替える・ロックを閉じる前に確認する下書きか（確定できる点数、または形を確定して属性を
+   * 入力している状態。B406 所有者裁定 2026-12-22）。
+   */
   readonly asksOnToolSwitch: boolean;
   readonly drawingIdentity?: object | null | undefined;
   /** 道具が掴んでいる地物。選択を外してこれを選び直しても、描きかけを捨てるか聞かない（B424）。 */
   readonly heldTargetId?: FeatureId | null | undefined;
   /**
-   * 年を動かす前に聞く下書きか。省略すると {@link asksOnToolSwitch} と同じ。
-   *  年の移動でも素性を入れている局面で聞くため、道具ごとに分けて渡せる形にしてある ―― 切った形・くり抜く形は打った年の
-   * 形から作ったもので、年だけ進めると別の年の形を記録することになる。
+   * 年を変更する前に確認する下書きか。省略すると {@link asksOnToolSwitch} と同じ。年の移動でも属性を入力している
+   * 状態で確認するため、道具ごとに分けて渡せる形にしてある。切った形・くり抜く形は打った年の形から作ったもので、
+   * 年だけ進めると別の年の形を記録することになる。
    */
   readonly asksOnTimeMove?: boolean | undefined;
   /** 打ちかけの頂点の数（板の文言と、捨てたことの報せに出す）。 */
@@ -105,13 +107,13 @@ export interface DraftSwitchGuardOptions<S> {
    */
   readonly onDiscardPoints: () => void;
   /**
-   * 年の移動の［破棄する］（B112）。Escape の 1 段戻りとは別の処理で、**どの局面からでも対象を掴んだ
-   * まま描き直せる局面へ戻す**。省略すると {@link onDiscardPoints}（局面が点列だけの道具）。
+   * 年の移動の［破棄する］（B112）。Escape の 1 段戻りとは別の処理で、**どの状態からでも対象を
+   * 選択したまま描き直せる状態へ戻す**。省略すると {@link onDiscardPoints}（状態が点列だけの道具）。
    */
   readonly onDiscardForTimeMove?: (() => void) | undefined;
   /**
-   * いま捨てると失うものの文（空文字は何も失わない）。省略すると頂点の数で言う。確定のあとの
-   * 局面は頂点の数で言えない道具が渡す。
+   * いま破棄すると失うものの説明文（空文字は何も失わない）。省略すると頂点の数で表示する。確定後の
+   * 段階など頂点の数で表現できない道具が渡す。
    */
   readonly describeDraft?: (() => string) | undefined;
   /** 捨てた頂点の数を報せる口（状態行の「直前の結果」）。 */
@@ -130,15 +132,15 @@ export interface DraftSwitchGuard {
   /** 板を出している理由（出していなければ null）。 */
   readonly pending: DiscardReason | null;
   /**
-   * いま板が出ているか、出すと決めたところか。選択の見張りが板を開くと決めた effect と同じ回に走る
-   * 後ろの effect は、`pending` がまだ古いのでこちらを読む。
+   * いま板が表示されているか、表示すると決めたところか。選択の監視が板を開くと決めた effect と同じ
+   * タイミングで実行される後続の effect は、`pending` がまだ古いのでこちらを読む。
    */
   readonly isBoardOpen: () => boolean;
   /** 板に出す頂点の数。 */
   readonly vertexCount: number;
   /**
-   * 利用者自身の Escape で確認を出す。**呼ぶ前に「確定できる点数か」を判断すること** ――
-   * それ未満の下書きは聞かずに捨てる（押し直せば済む＝§D.4.1 の 3）。
+   * 利用者自身の Escape で確認を出す。**呼ぶ前に「確定できる点数か」を判断すること**。それ未満の
+   * 下書きは確認せずに破棄する（押し直せば済む＝§D.4.1 の 3）。
    */
   readonly askOnEscape: () => void;
   /** ［続ける］。切替先はもう戻してあるので、板を閉じるだけ。 */
@@ -164,8 +166,8 @@ export function useDraftSwitchGuard<S>(
   const pendingRef = useRef<DiscardReason | null>(null);
   pendingRef.current = pending;
   const intentRef = useRef<GuardIntent | null>(null);
-  // 下書きの量は毎レンダー変わる。見張りの effect は `armed` だけを鍵にするので、
-  // 中で読む値は ref 越しにする（依存に入れると打つたびに張り替わる）。
+  // 下書きの量は毎レンダー変わる。監視用の effect は依存に `armed` だけを入れるので、中で読む値は
+  // ref 越しに参照する（依存に入れると入力のたびに再実行される）。
   const draftRef = useRef({ has: asksOnToolSwitch, count: vertexCount });
   draftRef.current = { has: asksOnToolSwitch, count: vertexCount };
   const armRef = useRef(options.onArm);
@@ -217,8 +219,8 @@ export function useDraftSwitchGuard<S>(
     }
     if (armed === prev) return;
     if (pendingRef.current !== null && !draftRef.current.has && !asksRef.current) {
-      // 板が出ているあいだに、道具が自分で下書きを捨てて降りた（［キャンセル］）。答える相手はもう無いので板も閉じる。
-      // 閉じないと、下の枝が道具を戻し続け、描かれない板が鍵盤を持ったままになる。
+      // 板が表示されているあいだに、道具が自ら下書きを破棄して終了した（［キャンセル］）。応答する相手はもう無いため
+      // 板も閉じる。閉じないと、下の分岐が道具を戻し続け、表示されていない板がキーボード入力を受け付けたままになる。
       intentRef.current = null;
       pendingRef.current = null;
       setPending(null);
@@ -250,9 +252,9 @@ export function useDraftSwitchGuard<S>(
       if (prev && shouldAnnounceUnconfirmedDrawingExit(toolId, store.getState(), lost)) {
         discardedRef.current?.(lost);
       } else if (prev && lost === 0) {
-        // 素性を入れている局面（分割は継承先を選ぶ局面も）は点数が 0 なので、頂点の数では
-        // 言えない。聞かずに捨てる向きはそのままに、失うものの文で言う（B406）。
-        // アプリ自身が道具を外して構え直す形は shouldAnnounce… が外すので言わない。
+        // 素性を入力している段階（分割は継承先を選ぶ段階も）は頂点数が 0 なので、頂点の数では
+        // 説明できない。確認せずに破棄する挙動はそのままに、失うものの説明文で知らせる（B406）。
+        // アプリ自身が道具を解除して選び直す場合は shouldAnnounce… で除外されるため知らせない。
         const what = describeRef.current();
         if (what !== '' && shouldAnnounceUnconfirmedDrawingExit(toolId, store.getState(), 1)) {
           lostRef.current?.(what, DRAFT_LOSS_CAUSE.ToolSwitched, store.getState().currentTime);
@@ -260,8 +262,8 @@ export function useDraftSwitchGuard<S>(
       }
       disarmRef.current();
     }
-    // 鍵は `armed`（道具 × モード）だけを見る。中で読む残りは ref 越しなので、
-    // 頂点を打つたびに構え直しが走ることはない。
+    // 依存配列は `armed`（道具 × モード）だけを見る。中で読む残りの値は ref 越しに参照するので、
+    // 頂点を打つたびに再登録が走ることはない。
   }, [armed, loadNonce, store, toolId]);
 
   // 同じ年の別の地物を一覧で選んだ。下の `pending` は板が閉じたら見直すために鍵へ入れてある。
@@ -367,7 +369,8 @@ export function useDraftSwitchGuard<S>(
     }
     const lost = draftRef.current.count;
     if (intent !== null && 'restoreSelection' in intent) {
-      // 一覧で選んだほうを残す。下書きだけ捨てて対象は掴んだまま（年の移動と同じ）。視点はここで合わせる。
+      // 一覧で選んだほうを残す。下書きだけ破棄して対象は選択したままにする（年の移動と同じ）。視点はここで
+      // 合わせる。
       const what = describeRef.current();
       selectionBaseRef.current = store.getState().activeFeature;
       discardForTimeMoveRef.current();
@@ -377,8 +380,9 @@ export function useDraftSwitchGuard<S>(
       return;
     }
     if (intent !== null && 'moveTime' in intent) {
-      // 年の移動 ―― 下書きだけ捨てて年を動かす。道具も、その年に居る対象も保つ。Escape の
-      // 1 段戻りを使わない（素性の局面で対象まで手放す）。居ない年なら宿主の見張りが手放す。
+      // 年の移動。下書きだけ破棄して年を動かす。道具も、その年に存在する対象も保つ。Escape の 1
+      // 段戻りは使わない（属性入力の状態で対象まで選択解除してしまうため）。対象が存在しない年なら
+      // 親側の監視が選択を解除する。
       const what = describeRef.current();
       discardForTimeMoveRef.current();
       // 年の移動の続き（通史の行の選択と視点）は描画より先に走る。もう持っていないと先に言う。

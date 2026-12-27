@@ -154,7 +154,10 @@ export interface AddBootstrap<S> {
   readonly nextRingId: () => ReturnType<typeof asRingId>;
   readonly startProcess: StartAddProcess<S>;
   readonly startProcessWithProgress: StartAddProcessWithProgress<S>;
-  /** 重なりで止まった 1 つの提案の［適用］を、区切って進める口。進んでいる間も［キャンセル］と Esc で取りやめられる（B490）。 */
+  /**
+   * 重なりで止まった 1 つの提案に対する［適用］を、区切って進める関数。処理中でも［キャンセル］と Esc で
+   * 取りやめられる（B490）。
+   */
   readonly applyResolutionsWithProgressFor: (proposal: EditProposal<AddSnapshot>) => ApplyResolutionsWithProgress<S>;
 }
 
@@ -249,7 +252,10 @@ export interface KnifeBootstrap<S> {
    */
   readonly cutRefusal: (target: LeafFeature, result: SplitResult, inheritIndex: number) => string | null;
   readonly startProcess: StartSplitProcess<S>;
-  /** 重なりで止まった 1 つの提案の［適用］を、区切って進める口。進んでいる間も［キャンセル］と Esc で取りやめられる（B490）。 */
+  /**
+   * 重なりで止まった 1 つの提案に対する［適用］を、区切って進める関数。処理中でも［キャンセル］と Esc で
+   * 取りやめられる（B490）。
+   */
   readonly applyResolutionsWithProgressFor: (
     proposal: EditProposal<SplitEditProposal>,
   ) => ApplyResolutionsWithProgress<S>;
@@ -366,7 +372,10 @@ export interface RingEditBootstrap<S> {
   readonly current: RingResolveCurrent<S>;
   readonly featureAtPoint: FeatureAtPoint;
   readonly startProcess: StartRingEditProcess<S>;
-  /** 重なりで止まった 1 つの提案の［適用］を、区切って進める口。進んでいる間も［キャンセル］と Esc で取りやめられる（B490）。 */
+  /**
+   * 重なりで止まった 1 つの提案に対する［適用］を、区切って進める関数。処理中でも［キャンセル］と Esc で
+   * 取りやめられる（B490）。
+   */
   readonly applyResolutionsWithProgressFor: (
     proposal: EditProposal<RingFeatureSnapshot>,
   ) => ApplyResolutionsWithProgress<S>;
@@ -486,7 +495,10 @@ export interface DrillBootstrap<S> {
   readonly reusableVertex: () => VertexReuseCheck;
   readonly featureAtPoint: FeatureAtPoint;
   readonly startProcess: StartDrillProcess<S>;
-  /** 重なりで止まった 1 つの提案の［適用］を、区切って進める口。進んでいる間も［キャンセル］と Esc で取りやめられる（B490）。 */
+  /**
+   * 重なりで止まった 1 つの提案に対する［適用］を、区切って進める関数。処理中でも［キャンセル］と Esc で
+   * 取りやめられる（B490）。
+   */
   readonly applyResolutionsWithProgressFor: (
     proposal: EditProposal<DrillEditProposal>,
   ) => ApplyResolutionsWithProgress<S>;
@@ -564,7 +576,7 @@ export interface MergeBootstrap<S> {
   readonly ids: ShapeToolIdPorts;
   /** 元の頂点を結んだ国が使い回してよいかの判定（確定の時点の履歴と年で作る。B136 / GPT の指摘）。 */
   readonly reusableVertex: () => VertexReuseCheck;
-  /** 断られた和を組み直してよいかを決める、主体の隣の地物との境（確定の時点の記録から読む）。 */
+  /** 拒否された和を組み直してよいかを決める、対象に隣接する地物との境界（確定時点の記録から取得する）。 */
   readonly neighbourBorders: (targetIds: readonly FeatureId[]) => NeighbourBorders;
   readonly resolveFeatures: ResolveFeatures;
   /** その年の記録の断面の地物（その年に存在しない集約地物を、結果地物の置き場の候補に添え書き付きで出すのに使う）。 */
@@ -574,7 +586,10 @@ export interface MergeBootstrap<S> {
   /** 対象の、いまの年の面の形（集約地物なら、その下の末端地物それぞれの形。HB3-15(c)）。 */
   readonly resolveShapes: ResolveShapes;
   readonly startProcess: StartMergeProcess<S>;
-  /** 重なりで止まった 1 つの提案の［適用］を、区切って進める口。進んでいる間も［キャンセル］と Esc で取りやめられる（B490）。 */
+  /**
+   * 重なりで止まった 1 つの提案に対する［適用］を、区切って進める関数。処理中でも［キャンセル］と Esc で
+   * 取りやめられる（B490）。
+   */
   readonly applyResolutionsWithProgressFor: (
     proposal: EditProposal<MergeProposal>,
   ) => ApplyResolutionsWithProgress<S>;
@@ -611,8 +626,8 @@ export function createMergeBootstrap(
   const neighbourBorders = (targetIds: readonly FeatureId[]): NeighbourBorders => createNeighbourBorders(getRoot().histories, targetIds);
   // 対象は、いま描かれている面情報を選ぶ（要件定義書の原則 11。所属変更と同じ `drawnAreaAt`）。深さ 0 なら国、深さを
   // 開けば州や直轄領になる。深さ 0 で同じ国の 2 か所を続けて押すと、同じ地物を 2 回押したことになり、対象から外れる
-  // （`useMergeTool` の `toggleTarget`）。点情報と線情報は結合の対象にならないので、その下に描かれている面情報が答えになる。
-  // 地図の強調（resolveShapes）は選んだ地物の id から形を作るので、選んだ後に深さや年を変えても同じ地物を指す。
+  // （`useMergeTool` の `toggleTarget`）。点情報と線情報は結合の対象にならないので、その下に描かれている面情報を
+  // 返す。地図の強調（resolveShapes）は選んだ地物の id から形を作るので、選んだ後に深さや年を変えても同じ地物を指す。
   const featureAtPoint: FeatureAtPoint = (point): FeatureId | null =>
     drawnAreaAt({ root: getRoot(), time: getTime(), ...getDrawnView() }, point);
   const resolveShapes: ResolveShapes = (featureId) => featureShapesAt(getRoot(), getTime(), featureId);
@@ -661,7 +676,10 @@ export interface ReparentBootstrap<S> {
   /** 対象・行き先の、いまの年の面の形（集約地物なら、その下の末端地物それぞれの形。HB3-15(c)）。 */
   readonly resolveShapes: ResolveShapes;
   readonly startProcess: StartAffiliationProcess<S>;
-  /** 重なりで止まった 1 つの提案の［適用］を、区切って進める口。進んでいる間も［キャンセル］と Esc で取りやめられる（B490）。 */
+  /**
+   * 重なりで止まった 1 つの提案に対する［適用］を、区切って進める関数。処理中でも［キャンセル］と Esc で
+   * 取りやめられる（B490）。
+   */
   readonly applyResolutionsWithProgressFor: (
     proposal: EditProposal<AffiliationSnapshot>,
   ) => ApplyResolutionsWithProgress<S>;
@@ -690,8 +708,8 @@ export function createReparentBootstrap(
   // every reparent (bughunt). Read at call time so a load / time move / edit is reflected
   // without a stale capture (教訓 5.6).
   const resolveStore: ResolveVertexStore = () => verticesAt(getRoot(), getTime());
-  // 上の 2 つは確定の年の切り口。新しく作る上位領域・直轄領の id は、別の年にだけ居る地物とも
-  // ぶつかってはいけないので、プロジェクトの全部の年の id を別に渡す（B209）。
+  // 上の 2 つは確定する年を対象としている。新しく作る上位領域・直轄領の id は、別の年にだけ存在する
+  // 地物とも重複してはいけないため、プロジェクトのすべての年の id を別に渡す（B209）。
   const resolveReservedIds: ReparentResolveReservedIds = () => collectRawIds(getRoot());
   // 対象も行き先も、いま描かれている面情報を選ぶ（要件定義書の原則 11）。選択の道具と同じ `drawnAreaAt` の 1 本で、
   // 深さ 0 なら国、深さを開けば州や直轄領になる。同じ国の州 2 つを対象と行き先に分けるのは、深さを開いて押したとき。
@@ -700,8 +718,8 @@ export function createReparentBootstrap(
   // 地図の強調（resolveShapes）は選んだ地物の id から形を作るので、選んだ後に深さや年を変えても同じ地物を指す。
   const featureAtPoint: FeatureAtPoint = (point): FeatureId | null =>
     drawnAreaAt({ root: getRoot(), time: getTime(), ...getDrawnView() }, point);
-  // 移す地物は点情報・線情報でもよい。面情報より手前に描かれているので、選択ツールと同じ当たり判定で先に見る。
-  // どちらも無い所で返る面情報は、`featureAtPoint` と同じ（同じ `topDrawnArea` で決まる）。
+  // 移す地物は点情報・線情報でもよい。面情報より手前に描かれているので、選択ツールと同じ当たり判定で先に
+  // 判定する。どちらも無い所で返る面情報は、`featureAtPoint` と同じ（同じ `topDrawnArea` で決まる）。
   const targetAtPoint: FeatureAtPoint = (point): FeatureId | null => {
     const { wrap, displayControl, filter, activeFeature } = getDrawnView();
     if (wrap === undefined) return featureAtPoint(point);

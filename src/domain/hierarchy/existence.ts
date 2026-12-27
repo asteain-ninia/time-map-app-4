@@ -273,7 +273,10 @@ function parentOf(f: Feature): FeatureId | undefined {
   return f.parentId === f.id ? undefined : f.parentId;
 }
 
-/** 解散の年の直轄領を読んだ写し（元の記録ごとに 1 つ。写しを毎回作ると、同じ地物を「変わった」と読む所がある）。 */
+/**
+ * 解散の年の直轄領を変換したコピー（元の記録ごとに 1 つ。毎回コピーを作ると、同じ地物を「変わった」と判定する
+ * 箇所がある）。
+ */
 const releasedCopies = new WeakMap<Feature, Feature>();
 
 function releasedCopy(feature: Feature): Feature {
@@ -438,7 +441,7 @@ function historySpans(h: FeatureHistory, calendar: Calendar): HistorySpans {
   return made;
 }
 
-/** 系列の記録を、地物・種類・所属・直轄領の印ごとの効いている区間にまとめる（続く歴史の錨は 1 つの区間になる）。 */
+/** 各履歴の記録を、地物・種類・所属・直轄領の印ごとの有効な区間にまとめる（連続する歴史の錨は 1 つの区間になる）。 */
 function recordedPresence(h: FeatureHistory, calendar: Calendar): ReadonlyMap<string, readonly TimeInterval[]> {
   const out = new Map<string, TimeInterval[]>();
   for (const { featureId, span } of historySpans(h, calendar).records) {
@@ -468,7 +471,8 @@ export function keepsRecordedPresence(
     if (side.has(h.featureId)) return false; // 同じ地物の系列が 2 つある記録は、索引で確かめる。
     side.set(h.featureId, h);
   }
-  // 元の系列を残したまま同じ地物の系列を足した記録も同じ。前の記録を見に行くのは、足した系列があるときだけ。
+  // 元の履歴を残したまま同じ地物の履歴を追加した記録も同じ。以前の記録を参照するのは、追加された
+  // 履歴があるときだけ。
   const added = new Set([...now.keys()].filter((id) => !was.has(id)));
   if (added.size > 0 && before.some((h) => added.has(h.featureId))) return false;
   const same = (a: TimePoint | null, b: TimePoint | null): boolean =>
@@ -681,8 +685,8 @@ function sameIntervals(a: readonly TimeInterval[], b: readonly TimeInterval[], c
 }
 
 /**
- * 集約地物の記録を持つ全部の地物を、決まり 2 を満たす最小の答えまで繰り返して解く（所属が年をまたいで輪に
- * なる記録のとき。どの地物も存在しない答えから始め、変わらなくなるまで広げる）。
+ * 集約地物の記録を持つすべての地物を、決まり 2 を満たす最小の解まで繰り返し計算する（所属が年をまたいで
+ * 循環する記録のとき。どの地物も存在しない状態から始め、変化しなくなるまで広げる）。
  */
 function solveAll(index: ExistenceIndex, memo: IntervalMemo): void {
   const ids = [...index.spansOf.keys()].filter((id) => aggregateRecordIntervals(index, id).length > 0);
@@ -740,7 +744,8 @@ export function existenceIntervals(index: ExistenceIndex, featureId: FeatureId):
     memo.done.set(featureId, plain);
     return plain;
   }
-  // 下から順に解く。輪をたどったら、途中の答えを捨てて全部まとめて解く（たどる順に依らない答えにする）。
+  // 下から順に計算する。循環を検出したら、途中の結果を破棄してすべてまとめて計算する（たどる順に
+  // 依存しない結果にする）。
   const visiting = new Set<FeatureId>();
   let cycle = false;
   const visit = (id: FeatureId): readonly TimeInterval[] => {
@@ -763,8 +768,8 @@ export function existenceIntervals(index: ExistenceIndex, featureId: FeatureId):
 }
 
 /**
- * `at` の年に、記録の上で `parentId` を上位領域に指している地物（記録の並びの順。重複は除く）。その年に
- * 存在しない下位領域も入る。`parentId` の記録がその年に集約地物かは見ない（呼び手が、集約地物の年に限って呼ぶ）。
+ * `at` の年に、記録上で上位領域として `parentId` を指している地物（記録の並び順。重複は除く）。その年に存在しない
+ * 下位領域も含む。`parentId` の記録がその年に集約地物かは確認しない（呼び出し側が、集約地物の年に限って呼ぶ）。
  */
 export function recordedChildrenAt(index: ExistenceIndex, parentId: FeatureId, at: TimePoint): readonly FeatureId[] {
   const out = new Set<FeatureId>();
@@ -800,8 +805,8 @@ export function existingChildIntervals(
 
 /**
  * 地物 `childId` が、上位領域の下位領域として数えられる区間（決まり 2。集約地物でない記録は記録があれば、集約地物の
- * 記録はそれ自身が存在すれば数える。どの上位領域を指しているかは問わない）。所属を変える前の予告が、移した後の
- * 上位領域の存在を数えるのに使う（`affiliation/parent-carry.ts` の `upcomingParentAbsence`）。
+ * 記録はそれ自身が存在すれば数える。どの上位領域を指しているかは問わない）。所属変更の前の予告が、変更後の
+ * 上位領域の存在を判定するのに使う（`affiliation/parent-carry.ts` の `upcomingParentAbsence`）。
  */
 export function countedAsChildIntervals(index: ExistenceIndex, childId: FeatureId): readonly TimeInterval[] {
   const out: TimeInterval[] = [];

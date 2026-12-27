@@ -328,10 +328,9 @@ export function unionAreasPairwise(
 }
 
 /**
- * 同じ経度の枠に載った 2 つの面を足す（和の 1 回分）。整列し直さないので、枠の中の
- * 位置関係がそのまま保たれる。長い辺を刻むのは {@link unionPairAcrossSeam} と同じ
- * 理由（B105。集合演算は一直線上の点を消すので、幅の広い面の和は経度 180 度以上の
- * 1 本の辺を持ちうる）。
+ * 同じ経度の枠に載った 2 つの面の和をとる（1 回分）。整列し直さないので、枠内の位置関係がそのまま
+ * 保たれる。長い辺を分割するのは {@link unionPairAcrossSeam} と同じ理由（B105。集合演算は一直線上の
+ * 点を消すので、幅の広い面の和は経度 180 度以上の 1 本の辺を持ちうる）。
  */
 function unionInFrame(a: GeoMultiPolygon, b: GeoMultiPolygon): BooleanOpResult {
   const result = settledUnion(a, b);

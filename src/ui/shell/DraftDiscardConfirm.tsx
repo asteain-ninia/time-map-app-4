@@ -102,15 +102,15 @@ export interface DraftDiscardConfirmProps {
 }
 
 /**
- * 板そのもの。**背面を覆う板を必ず置く** ―― 置かないと、板が出ているあいだの地図
- * クリックが下の入力ブリッジに届く（上の注記 1）。
+ * ダイアログ本体。**背面を覆うオーバーレイを必ず置く** ―― 置かないと、ダイアログが表示されている
+ * 間の地図クリックが下の入力ブリッジに届く（上の注記 1）。
  */
 export function DraftDiscardConfirm(props: DraftDiscardConfirmProps): JSX.Element {
   const { idPrefix, reason, vertexCount, held, onKeep, onDiscard } = props;
   const titleId = `${idPrefix}-confirm-title`;
   const dialogRef = useRef<HTMLDivElement | null>(null);
-  // 閉じても、フォーカスを元の部品へ戻さない。戻すと、年の欄から表示した確認の後は Enter・Ctrl+Z・ショートカットが
-  // 年の欄に取られ、穴・飛び地では Enter が元のボタンや一覧の行をもう一度押す（B773）。
+  // 閉じても、フォーカスを元の要素へ戻さない。戻すと、年の欄から表示した確認の後は Enter・Ctrl+Z・ショートカットが
+  // 年の欄で処理され、穴・飛び地では Enter が元のボタンや一覧の行をもう一度押してしまう（B773）。
   const onKeyDown = useModalKeydown(dialogRef, onKeep, false, false);
   useEffect(() => {
     dialogRef.current?.focus();
@@ -163,8 +163,8 @@ export interface DraftGuardBoard {
 }
 
 /**
- * 道具の確認の板。聞いている間だけ出す。モーダルなので、出ている間は地図の入力を受けない（教訓 5.14）。`idPrefix` は、
- * テストと E2E が板を指す名前になる。
+ * ツールの確認ダイアログ。確認している間だけ表示する。モーダルなので、表示中は地図の入力を受け付けない（教訓 5.14）。
+ * `idPrefix` は、テストと E2E でダイアログを識別する名前になる。
  */
 export function DraftGuardConfirm(props: {
   readonly idPrefix: string;

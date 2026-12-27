@@ -27,8 +27,8 @@ import { APP_STRINGS } from '../shell/strings';
 import { formatTimePoint } from '../timeline/time-display';
 
 /**
- * 形の中の、`ring` と同じ輪。2 つに分かれた輪の片方などは新しい番号になるので、番号か頂点のつながりのどちらかが同じなら
- * 同じ輪とみなす。世界の全部の外周は、番号が同じでも海岸線と同じ輪とはみなさない。
+ * 形状の中の、`ring` と同じ輪。2 つに分かれた輪の片方などは新しい番号になるため、番号か頂点の接続関係のどちらかが
+ * 同じなら同じ輪とみなす。世界全体の外周は、番号が同じでも海岸線と同じ輪とはみなさない。
  */
 function sameRingIn(leaf: LeafFeature, ring: Ring): Ring | undefined {
   const cycle = comparableCycle(ring.vertexIds).join(' ');
@@ -37,8 +37,8 @@ function sameRingIn(leaf: LeafFeature, ring: Ring): Ring | undefined {
 }
 
 /**
- * 輪の番号が 2 つの記録で続いているか。集約地物の一部の期間を、下位領域を合わせた形の 1 枚の面にした記録などでは、全部の
- * 輪の番号が変わる。
+ * 輪の番号が 2 つの記録で引き継がれているか。集約地物の一部の期間を、下位領域を合わせた 1 枚の面にした記録などでは、
+ * すべての輪の番号が変わる。
  */
 const ringIdsCarried = (a: LeafFeature, b: LeafFeature): boolean =>
   a.shape.rings.some((ring) => b.shape.rings.some((other) => other.id === ring.id));
@@ -95,7 +95,8 @@ function landRemains(root: DomainRoot, ring: Ring, sea: boolean, at: { readonly 
       const forest = buildForest(featuresAt(root, year));
       nation = leafWorldAreas(forest, vertices, [effectiveParentId(leaf, forest.byId) ?? leaf.id]) ?? [];
     }
-    // 世界を一周する海は、平らな多角形に展開すると極の側が読めなくなるので、輪のまま重ねる。
+    // 世界を一周する海は、平面の多角形に展開すると極の側が判別できなくなるため、輪のまま重ね
+    // 合わせる。
     const kept = combineWorldAreas(BOOLEAN_OP.Intersection, removed, inside!);
     let left = kept.ok ? kept.area : worldAreaOfPlanar(common);
     for (const land of nation) {
@@ -109,9 +110,10 @@ function landRemains(root: DomainRoot, ring: Ring, sea: boolean, at: { readonly 
 }
 
 /**
- * `at` で削除した輪 `ring` が、より新しい年 `year` の形 `leaf` に残っているか。同じ輪が続いていれば残っている。ただし
- * 直轄領の海（`sea`）は、その年に国のほかの下位領域が埋めていれば、海のまま残っているとは言わない。同じ輪が無くても、直轄領は
- * 土地で比べる。穴が 2 つに分かれた年などは、輪の番号が外周だけ続いて、穴は新しい番号になる。
+ * `at` で削除した輪 `ring` が、より新しい年 `year` の形状 `leaf` に残っているか。同じ輪が引き継がれていれば
+ * 残っている。ただし直轄領の海（`sea`）は、その年に国のほかの下位領域で埋まっていれば、海のまま
+ * 残っているとはみなさない。同じ輪が無くても、直轄領は土地で比べる。穴が 2 つに分かれた年などは、外周だけ輪の番号が
+ * 引き継がれ、穴は新しい番号になる。
  */
 function remains(root: DomainRoot, ring: Ring, sea: boolean, at: { readonly before: DomainRoot; readonly time: TimePoint }, was: LeafFeature, leaf: LeafFeature, year: TimePoint): boolean {
   const same = sameRingIn(leaf, ring);
@@ -119,7 +121,7 @@ function remains(root: DomainRoot, ring: Ring, sea: boolean, at: { readonly befo
   return !isDirectDomainLeaf(leaf) || landRemains(root, same, sea, { before: root, time: year }, leaf, year);
 }
 
-/** `at` の穴・飛び地の変更が、より新しい年の歴史の錨に反映されていないことの文。言うことが無ければ空文字。 */
+/** `at` の穴・飛び地の変更が、より新しい年の歴史の錨に反映されていないことを伝える文。伝えることがなければ空文字。 */
 export function ringEditNotInNewerText(before: DomainRoot, after: DomainRoot, featureId: FeatureId, at: TimePoint): string {
   const [was, now] = [featureByIdAt(before, at, featureId), featureByIdAt(after, at, featureId)];
   if (was?.kind !== FEATURE_KIND.Leaf || now?.kind !== FEATURE_KIND.Leaf) return '';

@@ -101,8 +101,8 @@ export interface BasicInfoFormProps {
   /** 値を変えると、名前・種別・参照名に打った文字の Ctrl+Z の履歴を捨てる（`shell/text-history.ts`）。 */
   readonly textHistoryKey?: number;
   /**
-   * 名前欄・種別欄で Escape を押したとき（2026-09-06）。焦点を一覧へ返す口。
-   * 旧版は Escape で何も起きず、**焦点を外す手が鍵盤に無かった**。
+   * 名前欄・種別欄で Escape を押したとき（2026-09-06）。フォーカスを一覧へ戻すコールバック。旧版は
+   * Escape で何も起きず、**キーボードでフォーカスを外す手段がなかった**。
    */
   readonly onEscape?: () => void;
   /**
@@ -126,10 +126,9 @@ export interface BasicInfoFormProps {
   /** 入口 A のボタンの説明（押すといつから存在しなくなるか）。 */
   readonly endHereHint?: string;
   /**
-   * いま居る区間に終わりが打たれているときの状態の文（司令塔の決定 (12) / GPT #5:
-   * 「この地物は○○年で終わります」）。打たれていなければ渡さない（値を捏造しない＝
-   * honest absence）。いま見ている年が終わった後の表示は素性欄が別に出す
-   * （`existence-status.ts`）。
+   * 現在表示中の区間に終了年が設定されているときの状態の文（司令塔の決定 (12) / GPT #5:「この地物は
+   * ○○年で終わります」）。設定されていなければ渡さない（無い値を捏造しない＝honest absence）。
+   * 表示中の年が終了年を過ぎたときの表示は素性欄が別に出す（`existence-status.ts`）。
    */
   readonly endStateText?: string;
   /** その文の横の［存続期間を編集］。終了年の欄を開く。終わりの年を持つ歴史の錨が無いときは渡さない。 */
@@ -239,9 +238,9 @@ export function BasicInfoForm(props: BasicInfoFormProps): JSX.Element {
     onSubmit();
   };
   /**
-   * 親欄の 3 ボタンを押せるか（増分 7 の中身 3b）。**3 つとも配線されているときだけ**
-   * 押せる ―― 1 つでも欠けていると「押せるのに動かない部品」ができる（§H.5 の作法）。
-   * 読むだけのときも押せない（教訓 5.13: 権限の関門は 1 か所で、ここは `editable` を見る）。
+   * 親欄の 3 ボタンを押せるかどうか（増分 7 の中身 3b）。**3 つとも設定されているときだけ**押せる。
+   * 1 つでも欠けていると「押せるのに動かない部品」ができる（§H.5 の作法）。読み取り専用のときも
+   * 押せない（教訓 5.13: 権限の判定は 1 か所で行い、ここでは `editable` を参照する）。
    */
   const parentActionsReady =
     editable &&

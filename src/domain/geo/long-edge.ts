@@ -118,10 +118,11 @@ export function placedShortWay(previous: WorldCoordinate | undefined, point: Wor
 }
 
 /**
- * 連続した経度の輪が、最後の頂点から先頭の頂点へ閉じるときに世界を一周するか（閉じる辺の経度の差が 180 度を
- * 超える）。FR-07 の「世界を一周する輪郭」である。作成中の形は、点を置くたびに短いほうでつないだ連続の列なので
- * （{@link placedShortWay}）、180 度を超えうるのは閉じる辺だけになる。ちょうど 180 度の辺はどちら回りか決まらない
- * ので、一周とは答えない（{@link longEdgeStartIndexes} が長い辺として拒否する）。差は座標の格子上の整数で測る。
+ * 連続した経度の輪が、最後の頂点から先頭の頂点へ閉じるときに世界を一周する（閉じる辺の経度差が 180 度を超える）
+ * かを判定する。FR-07 の「世界を一周する輪郭」である。作成中の形は、点を置くたびに短い経路でつないだ連続の
+ * 列なので（{@link placedShortWay}）、180 度を超えうるのは閉じる辺だけになる。ちょうど 180 度の辺はどちら回りか
+ * 決まらないので、一周とは判定しない（{@link longEdgeStartIndexes} が長い辺として拒否する）。差は座標の格子上の
+ * 整数で測る。
  */
 export function closingEdgeCirclesWorld(continuous: readonly WorldCoordinate[]): boolean {
   const first = continuous[0];
@@ -178,15 +179,16 @@ export function countLongEdgesInMultiPolygon(mp: GeoMultiPolygon): number {
 }
 
 /**
- * 保存されている 2 つの経度の差（格子の整数）を、読み込みと同じ決まりで短いほうの差にする。180 度以下なら
- * そのまま返し（ちょうど 180 度は向きが決まらないので保存の向きのまま）、超えていれば 360 度の倍数だけ戻す。
+ * 保存されている 2 つの経度の差（格子の整数）を、読み込み時と同じ規則で短い側の差に直す。180
+ * 度以下ならそのまま返し（ちょうど 180 度は向きが決まらないので保存時の向きのまま）、超えていれば 360 度の
+ * 倍数だけ戻す。
  */
 function shortWayCells(cells: number): number {
   if (Math.abs(cells) <= MAX_EDGE_LON_SPAN_CELLS) return cells;
   return cells - TURN_CELLS * Math.round(cells / TURN_CELLS);
 }
 
-/** 輪を短いほうでつないで 1 回りしたときの、経度のずれ（目盛りの整数）。普通の輪は 0、世界を一周する輪は ±1 周。 */
+/** 輪を短い側の経路でつないで 1 周したときの経度のずれ（目盛りの整数）。普通の輪は 0、世界を一周する輪は ±1 周。 */
 function turnCells(coordinates: readonly WorldCoordinate[]): number {
   const n = coordinates.length;
   return coordinates.reduce((sum, c, i) => sum + shortWayCells(toCell(coordinates[(i + 1) % n]!.lon) - toCell(c.lon)), 0);
@@ -213,8 +215,8 @@ export interface IntroducedLongEdgeHints<Id> {
   /** 操作の後の番号 → 前の番号（動いた頂点の番号の付け替え）。ここに載る頂点は、利用者が動かした頂点である。 */
   readonly previousIdOf?: ReadonlyMap<Id, Id>;
   /**
-   * 利用者が画面で動かした経度の量（度）。動いた頂点の動いた向きを、この値に近い周で読む。無ければ短いほうで読む
-   * （半周未満の移動ならそれで合う）。
+   * 利用者が画面で動かした経度の量（度）。移動した頂点の移動方向を、この値に近い周として解釈する。指定がなければ
+   * 短い側として解釈する（半周未満の移動ならそれで一致する）。
    */
   readonly movedLonDeg?: number;
   /**
@@ -226,8 +228,8 @@ export interface IntroducedLongEdgeHints<Id> {
   readonly snapped?: SnappedVertexHint<Id>;
   /**
    * 世界を一周する輪か。一周の輪は、1 点と 2 点のときに半周以上の辺を持つ（1 点は円、2 点は片方の辺が残りの全部。
-   * 技術方針 §6.27）。前か後が 2 点以下なら、短いほうでつなぐ読み方が当てはまらないので、辺の長さでは断らない。
-   * 正しく一周するかは、確定の関門が輪の形で見る。
+   * 技術方針 §6.27）。操作前か操作後が 2 点以下なら、短い側でつなぐ解釈が当てはまらないため、辺の長さでは
+   * 拒否しない。正しく一周するかは、確定時の検査で輪の形を確認する。
    */
   readonly circling?: boolean;
 }
@@ -308,8 +310,9 @@ export function introducedLongEdgeStartIndexes<Id>(
     }
     anchors.push(j);
     let delta = shortWayCells(afterLon[j]! - beforeLon[i]!);
-    // 動かした量の周で読むのは、動いた頂点だけ: 前の番号から引けた頂点と、同じ番号のまま経度が変わった頂点。
-    // 前の番号から引けた頂点は、畳んだ経度が同じでも（緯度だけの移動か、ちょうど 1 周の移動）動かした量で周を決める。
+    // 移動量の周として解釈するのは、動いた頂点だけである（前の番号から対応付けられた頂点と、同じ番号のまま経度が
+    // 変わった頂点）。前の番号から対応付けられた頂点は、畳んだ経度が同じでも（緯度だけの移動、またはちょうど 1 周の
+    // 移動）、移動量から周を決める。
     if (movedHint !== undefined && (from !== undefined || delta !== 0)) {
       delta += TURN_CELLS * Math.round((movedHint - delta) / TURN_CELLS);
     }
@@ -441,7 +444,8 @@ function pointSegmentDistance2(
  */
 export interface RestoreDroppedPointsOptions {
   /**
-   * 辺からこの座標の格子数以内の点も戻す。省略または 0 のときは、ちょうど乗る点だけを対象にする。
+   * 辺からこの数（座標格子の単位）以内の点も戻す。省略または 0 のときは、ちょうど辺の上に乗る
+   * 点だけを対象にする。
    */
   readonly toleranceCells?: number;
   /**
@@ -472,9 +476,9 @@ export function restoreDroppedPoints(
       }
     }
   }
-  // 候補のすべてを周回ごとに並べる。あるリングに残っている点も、別のリングの辺の上で
-  // 消えていることがある。そのため点の有無はリングごとに調べる（下の `ringHas`）。
-  // 全リングで共通に見ると、そのリングへ挿し直されなくなる。
+  // すべての候補を周回ごとに並べる。あるリングに残っている点も、別のリングの辺の上では
+  // 消えていることがある。そのため点の有無はリングごとに調べる（下の `ringHas`）。全リングで共通に
+  // 判定すると、消えた側のリングへ挿し直されなくなる。
   const seen = new Set<string>();
   const points: CellPoint[] = [];
   for (const c of candidates) {

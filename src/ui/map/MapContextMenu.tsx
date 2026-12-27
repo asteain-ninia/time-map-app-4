@@ -61,8 +61,8 @@ export interface SurveyLineMenuEntry {
 
 /**
  * 命令側のポートが呼び出す opener。コンポジションルートが ref 内に保持し、初回描画時にこの
- * コンポーネントの `open` 関数へ向ける。カメラ入力のブリッジ（App.tsx の `cameraInputRef`）と同じ
- * 遅延バインディングの仕組みである。
+ * コンポーネントの `open` 関数を割り当てる。カメラ入力のブリッジ（App.tsx の `cameraInputRef`）と
+ * 同じ遅延バインディングの仕組みである。
  */
 export interface ContextMenuOpener {
   open: (request: ContextMenuRequest) => void;
@@ -144,9 +144,8 @@ export interface MapContextMenuProps<S> {
 const NO_SURVEY_ITEMS: readonly SurveyLineMenuEntry[] = [];
 
 /**
- * 地図の右クリックで使う従来の項目セット（削除と表示専用モード切替）。
- * メニューバーと同じコマンド ID とラベルを再利用する（単一真実源、教訓 5.19）。
- * `composeFor` が省略されたときだけ使う。
+ * 地図の右クリックで使う従来の項目セット（削除と表示専用モード切替）。メニューバーと同じコマンド ID
+ * とラベルを再利用する（正本、教訓 5.19）。`composeFor` が省略されたときだけ使う。
  */
 const MAP_MENU_ITEMS: readonly ContextMenuItem[] = [
   { commandId: COMMAND_ID.EditDelete, label: MENU_ITEM_LABELS[COMMAND_ID.EditDelete] },
@@ -238,14 +237,14 @@ export function MapContextMenu<S>(props: MapContextMenuProps<S>): JSX.Element | 
     return () => bindOpener(null);
   }, [bindOpener, opener]);
 
-  // 安定した閉じるコールバック（FR-96 結線バグ修正）。動的メニューの閉じる処理は `onClose` を依存
-  // 関係にして window のリスナーを登録する。インライン関数にすると親の再描画ごとに参照が変わり、
-  // メニューを閉じる keydown が同時にグローバルショートカット（Escape から `EditDeselect`、
-  // `clearSelection`）を起こして App を再描画したとき、React のクリーンアップがイベント配信の途中で
-  // keydown リスナーを外して再登録する。配信中に外されたリスナーは発火しないため、
-  // メニューが閉じずに残っていた（実機 e2e で検出）。`useCallback` で参照を固定し、
-  // メニューを開くたびに 1 回だけ登録されるようにする（教訓 5.2 全経路で破棄。
-  // ただしイベント配信中は解除しない）。
+  // 安定した閉じるコールバック（FR-96 結線バグ修正）。動的メニューの閉じる処理は `onClose` を
+  // 依存関係にして window のリスナーを登録する。インライン関数にすると、親の再描画ごとに参照が
+  // 変わる。その状態で、メニューを閉じる keydown が同時にグローバルショートカット（Escape から
+  // `EditDeselect`、`clearSelection`）を起こして App を再描画すると、React のクリーンアップが
+  // イベント配信の途中で keydown リスナーを外して再登録する。配信中に外されたリスナーは
+  // 発火しないため、メニューが閉じずに残っていた（実機 e2e で検出）。`useCallback` で参照を固定し、
+  // メニューを開くたびに 1 回だけ登録されるようにする（教訓 5.2 全経路で破棄。ただしイベント
+  // 配信中は解除しない）。
   const onClose = useCallback((): void => setEntry(null), []);
 
   // 別のファイルを開いたときや新規作成したときはメニューを閉じる。
@@ -303,12 +302,11 @@ interface DynamicContextMenuProps {
 }
 
 /**
- * 動的経路（`composeFor` 指定時）のメニュー描画。シェルの `ContextMenu` と同じく Escape キーや遅延
- * 登録した外側 pointerdown で閉じ、位置調整も同様に行う。
- * 組み立てた U36 の各項目を操作ボタンとして描画し（有効・無効と FR-115 の無効理由ツールチップを
- * 含む）、末尾に表示専用モード切替の表示操作コマンドをメニューバーと同じ `resolveCommandEnabled` で
- * 可否判定して並べる（教訓 5.13）。段階 1 でシェルの `ContextMenu` の項目種別に統合するまでの暫定
- * 実装である。
+ * 動的経路（`composeFor` 指定時）のメニュー描画。シェルの `ContextMenu` と同じく Escape キーや
+ * 遅延登録した外側 pointerdown で閉じ、位置調整も同様に行う。組み立てた U36 の各項目を操作
+ * ボタンとして描画する（有効・無効と FR-115 の無効理由ツールチップを含む）。末尾には、
+ * メニューバーと同じ `resolveCommandEnabled` で可否判定した表示専用モード切替の表示操作コマンドを
+ * 並べる（教訓 5.13）。段階 1 でシェルの `ContextMenu` の項目種別に統合するまでの暫定実装である。
  */
 function DynamicContextMenu(props: DynamicContextMenuProps): JSX.Element {
   const { request, model, registry, mode, onClose, onSelectItem } = props;

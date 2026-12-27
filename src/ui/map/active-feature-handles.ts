@@ -87,7 +87,7 @@ export const DEFAULT_EDIT_PREVIEW_STYLE: EditPreviewStyle = {
 };
 
 /**
- * {@link DragSession} を `store` の写しに当てた、プレビュー用の頂点の表を返す。入力は変更しない
+ * {@link DragSession} を `store` の写しに適用した、プレビュー用の頂点表を返す。入力は変更しない
  * （教訓 5.17 / 5.22）。動かす計算は、確定と同じドメイン層の `move` を使う（教訓 5.30）。
  * 解決できないときは、中途半端な形を作らず `store` をそのまま返す（教訓 5.18）。
  */
@@ -105,9 +105,9 @@ export function previewVertexStore(
       session.preview,
     );
     if (moved === undefined) return store;
-    // 頂点ごとに `setVertex` を繰り返さず、1 回でまとめて入れる。ここは `pointermove` のたびに全頂点の表
-    // （derle では 99,314 頂点）を写すので、選んだ頂点の数だけ写すと 16.6ms に収まらない。
-    // FR-110 の上限はこの後に効くので、ここの負荷は減らない。
+    // 頂点ごとに `setVertex` を繰り返さず、1 回でまとめて設定する。この処理は `pointermove` のたびに
+    // 全頂点表（derle では 99,314 頂点）をコピーするので、選んだ頂点の数だけコピーすると 16.6ms に
+    // 収まらない。FR-110 の上限はこの後に適用されるため、ここの負荷は減らない。
     return setVertices(store, moved);
   }
   if (session.target.tool === EDIT_TOOL.FeatureMove) {
@@ -174,8 +174,8 @@ function pressedEdgeOf(feature: Feature, session: DragSession, vertices: VertexS
 }
 
 /**
- * 辺に頂点を足すドラッグの途中の形に、確定で入る「残った半周以上の辺を割る点」を入れる（技術方針 §6.27）。
- * 番号は、この描画の中だけで使う。
+ * 辺に頂点を追加するドラッグ中の形状に、確定時に入る「残った半周以上の辺を割る点」を追加する（技術方針 §
+ * 6.27）。番号は、この描画の中だけで使う。
  */
 function withPreviewSplits(
   feature: Feature,
@@ -193,8 +193,8 @@ function withPreviewSplits(
 }
 
 /**
- * ドラッグ中に描画する形。頂点を動かした（足した）形に、確定で加わる変更（残った半周以上の辺の分割と、極に触れる角を
- * そろえること）を済ませて返す。`drawn` は頂点を足した後の地物、`vertices` は動かす前の頂点表。
+ * ドラッグ中に描画する形状。頂点を移動（追加）した形状に、確定時に加わる変更（残った半周以上の辺の分割と、極に触れる
+ * 角をそろえること）を適用して返す。`drawn` は頂点を追加した後の地物、`vertices` は移動前の頂点表。
  */
 function draggedShape(
   drawn: Feature,
@@ -342,8 +342,8 @@ export interface ContextOutlineStyle {
 }
 
 /**
- * 既定の点線の輪郭（FR-82）。色は、頂点の選択のリング（`DEFAULT_EDIT_HANDLE_STYLE.selectedRing.stroke`）と
- * 同じ系統にする。点線なので、選んでいる地物の実線と、ドラッグ中のプレビューのオレンジの実線から見分けられる。
+ * 既定の点線の輪郭（FR-82）。色は、頂点の選択リング（`DEFAULT_EDIT_HANDLE_STYLE.selectedRing.stroke`）と同じ
+ * 系統にする。点線なので、選択中の地物の実線やドラッグ中プレビューのオレンジの実線と区別できる。
  */
 export const DEFAULT_CONTEXT_OUTLINE_STYLE: ContextOutlineStyle = {
   stroke: '#00e5ff',
@@ -396,8 +396,8 @@ function unwrapRingClosedPoints(
 }
 
 /**
- * 連続した経度に直した点列から、画面で一定の太さの折れ線を作る（FR-17）。毎フレーム通るので、`points` は
- * 写さずに持つ。呼ぶ側は、後から変える配列を渡さない。
+ * 連続した経度に直した点列から、画面上で一定の太さの折れ線を作る（FR-17）。毎フレーム呼ばれるので、
+ * `points` はコピーせずに保持する。呼び出し側は、後から変更される配列を渡さない。
  */
 function linePrimitive(
   points: readonly { lon: number; lat: number }[],
@@ -487,12 +487,13 @@ export function buildActiveFeatureHandlePrimitives(
   contextOutlineStyle: ContextOutlineStyle = DEFAULT_CONTEXT_OUTLINE_STYLE,
   view?: HandleView,
 ): DrawPrimitive[] {
-  // 頂点は、選んでいない地物のものも掴めるが、掴んでもその地物は選ばれない（U22）。持ち主の頂点ハンドルを
-  // 描かないと、頂点を選んだことが画面に出ない。辺の中点を掴めるのは選んでいる地物だけなので（FR-87）、
-  // 辺ハンドルは描かない。どの地物かは、ドメイン層の `classifyFeatureHighlights` が決める。
+  // 頂点は、選んでいない地物のものも掴めるが、掴んでもその地物は選ばれない（U22）。その頂点が属する地物の
+  // 頂点ハンドルを描かないと、頂点を選んだことが画面に出ない。辺の中点を掴めるのは選んでいる
+  // 地物だけなので（FR-87）、辺ハンドルは描かない。どの地物かは、ドメイン層の `classifyFeatureHighlights`
+  // が判定する。
   const contextOwner = contextFeatureOf(activeFeature, selection);
-  // 頂点は、選んでいる地物に限らず、描かれているどの地物のものもつかめる。選んでいない地物の頂点を引いている間は、
-  // その地物も作成中の形で描く。描かないと、離した瞬間に初めて形が変わって見える（B869）。
+  // 頂点は、選択中の地物に限らず、描画されているどの地物のものもつかめる。選択していない地物の頂点を
+  // ドラッグしている間は、その地物も変更中の形状で描く。描かないと、離した瞬間に初めて形が変わって見える（B869）。
   const draggedOther =
     session != null && session.target.tool === EDIT_TOOL.VertexMove && session.target.featureId !== activeFeature
       ? session.target.featureId
@@ -530,8 +531,8 @@ export function buildActiveFeatureHandlePrimitives(
   if (contextOwner !== null && contextOwner !== draggedOther) {
     parts.push(
       featureHandleParts(resolution, filter, contextOwner, {
-        // 引いている地物は上で描いた。ここでは確定済みの位置だけを描画し、プレビュー輪郭やセッション
-        // 由来のドラッグ中リングは出さない。
+        // ドラッグ中の地物は上で描画した。ここでは確定済みの位置だけを描画し、プレビュー輪郭や
+        // セッション由来のドラッグ中リングは表示しない。
         session: null,
         style,
         previewStyle,
@@ -549,7 +550,8 @@ export function buildActiveFeatureHandlePrimitives(
   // 隣の地物の点線が、操作するハンドルの上に重なる。
   const out: DrawPrimitive[] = [];
   for (const part of parts) out.push(...part.under);
-  // 辺を共有する隣の地物の輪郭も、一緒に曲げて描く（B71）。隣の辺は掴めないので、ハンドルは出さない。
+  // 辺を共有する隣の地物の輪郭も、一緒に変形して描く（B71）。隣の辺は掴めないので、ハンドルは
+  // 表示しない。
   if (
     session != null &&
     session.target.tool === EDIT_TOOL.EdgeAdd &&
@@ -609,8 +611,8 @@ export const AGGREGATE_MOVE_FIXED_MARK = { radiusPx: 4, fill: '#d32f2f' } as con
 
 /**
  * 集約地物のドラッグ中のプレビューを作る。動く頂点は移動先に、動かない頂点は元の位置に置いた輪郭を描く。
- * 動かない頂点の印は、上限を超えたら省く。輪郭は省かない（FR-110）。
- * 頂点の表は計画が持つ小さいものを使い、毎フレーム全頂点を写さない。
+ * 動かない頂点の印は、上限を超えたら省く。輪郭は省かない（FR-110）。頂点表は計画が持つ小さいものを使い、
+ * 毎フレーム全頂点をコピーしない。
  */
 function aggregateMovePreviewPrimitives(
   { plan, vertices }: LiveAggregateMove,
@@ -640,8 +642,8 @@ function aggregateMovePreviewPrimitives(
 }
 
 /**
- * 選んだ頂点の持ち主が、選んでいる地物でなければ、その ID を返す（FR-82）。無ければ null。判定はドメイン層の
- * `classifyFeatureHighlights` を使い、{@link FEATURE_HIGHLIGHT.Context} の地物を取る（教訓 5.29）。
+ * 選んだ頂点が属する地物が、選んでいる地物でなければ、その ID を返す（FR-82）。無ければ null。判定はドメイン
+ * 層の`classifyFeatureHighlights` を使い、{@link FEATURE_HIGHLIGHT.Context} の地物を取得する（教訓 5.29）。
  */
 function contextFeatureOf(
   activeFeature: FeatureId | null,
@@ -676,8 +678,8 @@ interface FeatureHandleOptions {
 }
 
 /**
- * ハンドルを絞るためのカメラと表示領域（FR-110）。表示領域の中の頂点だけを描き、上限も表示領域の中の数で見る。
- * 地図の合成と同じ値を渡す。省略すると絞らず、上限は地物の頂点の総数で見る。
+ * ハンドルを絞り込むためのカメラと表示領域（FR-110）。表示領域内の頂点だけを描画し、上限も表示領域内の数で
+ * 判定する。地図の合成と同じ値を渡す。省略すると絞り込まず、上限は地物の頂点の総数で判定する。
  */
 export interface HandleView {
   readonly camera: Camera;
@@ -691,8 +693,8 @@ export interface HandleView {
 const HANDLE_VIEW_MARGIN_PX = 32;
 
 /**
- * `view` の表示領域に見えるハンドルだけに絞る（FR-110）。周回の複製（FR-07）は、レンダラーと同じ
- * `wrapTurnsForLonSpan` で数える。選んだ頂点と動かしている頂点は、表示領域の外でも残す
+ * `view` の表示領域に見えるハンドルだけに絞り込む（FR-110）。周回の複製（FR-07）は、レンダラーと
+ * 同じ `wrapTurnsForLonSpan` で数える。選んだ頂点と動かしている頂点は、表示領域の外でも残す
  * （`domain/selection/visual.ts`）。
  */
 function filterHandlesToView(
@@ -775,7 +777,8 @@ function featureHandleParts(
   const unfiltered: EditHandles = options.includeEdges
     ? all
     : { vertices: all.vertices, edges: [] };
-  // 表示領域の中のハンドルだけを作り、上限もその数で見る（FR-110）。頂点が数万ある地物も、拡大すれば編集できる。
+  // 表示領域内のハンドルだけを作り、上限もその数で判定する（FR-110）。頂点が数万ある地物も、拡大すれば
+  // 編集できる。
   const handles: EditHandles =
     options.view === undefined
       ? unfiltered

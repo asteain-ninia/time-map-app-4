@@ -111,8 +111,8 @@ export type StartRingEditProcess<S> = (
 ) => ReleaseOutcome<S>;
 
 /**
- * 確認待ちのリング削除（N-05 / 増分 7 の中身 7）。**確定に必要なものだけ**を持つ ――
- * 何を消すか（穴か外周か）、面ごと消えるか、そして確定へ渡す写しである。
+ * 確認待ちのリング削除（N-05 / 増分 7 の中身 7）。**確定に必要なものだけ**を持つ。何を消すか（穴か
+ * 外周か）、面ごと消えるか、確定へ渡す写し。
  */
 export interface PendingRingDelete {
   readonly ringKind: RingKind;
@@ -177,9 +177,9 @@ export interface UseRingEditToolOptions<S> {
    */
   readonly onCommitted: (result: ProcessResult<S>, snapshot: FeatureSnapshot, endsJoined: boolean) => void;
   /**
-   * Conflict handler (FR-62): host opens the conflict-resolution flow. `resume` は、重なりの解決を
-   * やめたときに宿主が呼ぶ口（B491）。止まった印だけを下ろすので、打った点（または消す相手）は
-   * そのままで、確定を押す前の局面へ戻る。
+   * Conflict handler (FR-62): host opens the conflict-resolution flow. `resume` は、重なりの
+   * 解決をやめたときにホストが呼ぶ関数（B491）。止まった状態の印だけを外すので、打った点（または
+   * 消す対象）はそのままで、確定を押す前の状態へ戻る。
    */
   readonly onConflicts?:
     | ((
@@ -227,7 +227,10 @@ export interface UseRingEditToolState {
   readonly guide: string;
   /** A rejection / info message kept until a meaningful event (教訓 5.12). null = none. */
   readonly message: string | null;
-  /** 描いている輪が穴・飛び地の制約（FR-25）に反しているなら、その知らせ・確定を押したときの断り・反している線。反していなければ null。 */
+  /**
+   * 描いている輪が穴・飛び地の制約（FR-25）に反している場合、そのメッセージ・確定を押したときの拒否メッセージ・
+   * 違反している辺。反していなければ null。
+   */
   readonly draftBreak: { readonly text: string; readonly refusal: string; readonly edges: RingDraftBreak['edges'] } | null;
   /** Whether the add draft can confirm（3 点以上。利用者が一周と決めた輪は 1 点から）. */
   readonly canConfirm: boolean;
@@ -410,9 +413,9 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
     setDraft(resetDraft());
     setDeleteTargetId(null);
     setMessage(null);
-    // 確認待ちの輪郭削除も捨てる（反証 3-1）。捨て忘れると、道具を持ち替えて戻った
-    // ときに **古い写しのまま**確認が残り、その写しで確定できてしまう（教訓 5.2:
-    // 出口はすべてこの 1 か所を通る、の対象に含める）。
+    // 確認待ちの輪郭削除も破棄する（反証 3-1）。破棄し忘れると、ツールを切り替えて戻ったときに **
+    // 古い写しのまま**確認が残り、その写しで確定できてしまう（教訓 5.2: 出口はすべてこの 1 か所を
+    // 通る、の対象に含める）。
     setPendingDelete(null);
     setConflictPaused(false);
   }, []);
@@ -512,9 +515,10 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
           discard();
           return;
         case PROCESS_STATUS.ConflictsPending:
-          // FR-62: 止める。下書きは捨てない（板が閉じるまで、行き先は決まっていない）。
-          // カーソルを追う辺と仮の頂点は次に置く点の下見なので捨てる。残すと、確定のボタンへ
-          // 向かったポインタが地図を出た所への辺が、板を閉じるまで地図に残る。
+          // FR-62: 処理を停止する。下書きは破棄しない（パネルが閉じるまで、行き先は
+          // 決まっていない）。カーソルを追う辺と仮の頂点は次に置く点のプレビューなので消去する。
+          // 残したままにすると、確定ボタンへ向かったポインタが地図を出た位置までの辺が、パネルを
+          // 閉じるまで地図に残ってしまう。
           clearPreview();
           setMessage(null);
           setConflictPaused(true);
@@ -747,14 +751,16 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
 
   const updatePreviewAction = useCallback(
     (pressed: WorldCoordinate, suppressSnap = false, reachDeg = 0, poleReach = 0) => {
-      // 止まっている間は置く点が無いので、下見を出さない。頂点を配置する局面でなければ、吸着先も引かない。
+      // 停止している間は配置する点が無いため、プレビューを表示しない。頂点を配置する状態でなければ、
+      // 吸着先も取得しない。
       if (conflictPaused || draft === null) return;
       const first = firstPointWithin(draft.vertices, pressed, reachDeg);
       if (first !== null && !suppressSnap) {
         setDraft((d) => (d === null ? d : updatePreview(d, first)));
         return;
       }
-      // 吸着の予告は、クリックしたときと同じ供給元・同じ条件で引く（予告と配置を食い違わせない）。
+      // 吸着の予告は、クリックしたときと同じ供給元・同じ条件で取得する（予告と配置が食い
+      // 違わないようにする）。
       const leaf = resolveTargetLeaf(draft.targetFeatureId);
       const { point, near: proximity } = readOutlinePress(pressed, poleReach, (at) =>
         leaf === undefined ? null : snapCandidateAt(leaf, at, draft.vertices.length, suppressSnap));
@@ -792,8 +798,8 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
     setMessage(null);
   }, []);
 
-  // 描いている輪の検証（FR-25、B894）。点・一周の決めかた・対象の面のどれかが変わったときだけ調べ直す。`draft` は
-  // ポインターを動かすたびに新しくなるので、覚えの鍵にしない。
+  // 描いている輪の検証（FR-25、B894）。点・一周の決め方・対象の面のどれかが変わったときだけ再検証する。`draft` は
+  // ポインターを動かすたびに新しく生成されるため、メモ化のキーにしない。
   const drawing = conflictPaused ? null : draft;
   const drawnLeaf = drawing === null ? undefined : resolveTargetLeaf(drawing.targetFeatureId);
   const drawnStore = drawnLeaf === undefined ? undefined : resolveStore();
@@ -869,8 +875,8 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
     return RING_EDIT_STRINGS.guideDrawRingReady;
   }, [subMode, draft, deleteTargetId, seaDeletable]);
 
-  // 止まっている間は確定できない。これが偽なので、宿主が道具を構え直しても見張り
-  // （`useDraftSwitchGuard`）は「捨てますか」を出さない（教訓 5.95）。
+  // 停止している間は確定できない。この値が false になるため、ホストがツールを再構成しても監視
+  // （`useDraftSwitchGuard`）は「捨てますか」を表示しない（教訓 5.95）。
   const canConfirm = !conflictPaused && draft !== null && canConfirmDraft(draft);
 
   return {

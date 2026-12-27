@@ -42,8 +42,8 @@ export interface ExistenceResolver {
   readonly featureExistsAt: FeatureExistsAt;
   readonly vertexExistsAt: VertexExistsAt;
   /**
-   * その地物がどこかの年に存在するか（B26。編集・取り消しのあとの見直しだけが読む。`featureExistsAt` と同じ
-   * 読み取りで答える）。省略した実装は「存在する」とみなされ、編集のあとでも選択を外さない。
+   * その地物がどこかの年に存在するか（B26。編集・取り消し後の再確認処理だけが参照する。`featureExistsAt` と
+   * 同じ方法で判定する）。省略した実装は「存在する」とみなされ、編集後でも選択を外さない。
    */
   readonly featureExistsInAnyYear?: (featureId: FeatureId) => boolean;
   /** 所有者の全ての境を一対一で証明できた時だけの対応。断定できなければ従来の見直しへ。 */
@@ -51,9 +51,9 @@ export interface ExistenceResolver {
     ownerFeatureId: FeatureId, vertexId: VertexId, fromTime: TimePoint, toTime: TimePoint,
   ) => VertexId | undefined;
   /**
-   * 年の移動で選んでいる頂点を、同じ地物の同じ角の別の番号へ選び直す対応
-   * （`domain/selection/reresolve.ts` の `ExistenceAtTime.sameCornerVertexId`）。
-   * 省略した実装は選び直さない（その年に存在しない頂点の選択は外れる）。
+   * 年の移動時に、選択中の頂点を同じ地物の同じ角に対応する別の番号へ選び直す処理
+   * （`domain/selection/reresolve.ts` の `ExistenceAtTime.sameCornerVertexId`）。省略した実装では
+   * 選び直さない（その年に存在しない頂点の選択は外れる）。
    */
   readonly sameCornerVertexId?: (
     ownerFeatureId: FeatureId,

@@ -83,9 +83,9 @@ export interface AddSnapPortsDeps {
 
 export interface AddSnapPorts {
   /**
-   * FR-31: 許容内にある既存の頂点（無ければ null）。吸着が切ってあるときも null。
-   * 候補は `tool` で描いている地物と **同じ種類の地物の頂点だけ**（線なら線情報、面なら面情報。
-   * 点の道具は吸着しない）。`exclude` の頂点は候補から外す（穴・飛び地ツールの 1 点目が、対象の面情報自身の頂点を外す）。
+   * FR-31: 許容範囲内にある既存の頂点（無ければ null）。吸着が無効なときも null。候補は `tool` で描いている地物と **
+   * 同じ種類の地物の頂点だけ**（線なら線情報、面なら面情報。点のツールは吸着しない）。`exclude` の頂点は候補から外す
+   * （穴・飛び地ツールの 1 点目は、対象の面情報自身の頂点を外す）。
    */
   readonly resolveProximity: (
     raw: WorldCoordinate,
@@ -136,7 +136,7 @@ export interface AddSnapPorts {
 }
 
 /**
- * 描いている道具の吸着先になる地物の種類（FR-30）。線を描くなら線情報、面を描くなら面情報。
+ * 使用中のツールの吸着先になる地物の種類（FR-30）。線を描くなら線情報、面を描くなら面情報。
  * 点情報はどの地物とも頂点を共有しないので null（吸着しない）。
  */
 function snapOwnerKindFor(tool: AddToolKind): FeatureKind | null {

@@ -77,22 +77,22 @@ import type { EditSessionPort } from './ports';
 import { touchedBoundaries } from './slide-highlight';
 
 /**
- * 1 ドラッグフレーム分のエッジ滑りと吸着の軽量パスで使う、U10 で絞り込んだ近傍候補の集合。
- * ホストが現在のプレビュー位置の周囲で U10 の空間インデックスを問い合わせて絞り込んだ結果を
- * 渡すため、このアダプターは全地物を走査しない（教訓 5.3、5.4）。
- * 空集合は「このフレームでは近くに何もない」ことを表す正規の値であり、null は返さない
- * （教訓 5.18）。
+ * ドラッグの 1 フレーム分のエッジ滑りと吸着の軽量処理で使う、U10 で絞り込んだ近傍候補の集合。
+ * ホストが現在のプレビュー位置の周囲を U10 の空間インデックスで絞り込んだ結果を渡すため、この
+ * アダプターは全地物を走査しない（教訓 5.3、5.4）。空集合は「このフレームでは近くに何もない」ことを
+ * 表す正常な値であり、null は返さない（教訓 5.18）。
  */
 /**
- * 確定処理を道具ごとに選ぶ形（B138）。単一の編集ポートが頂点の移動・面情報の移動・辺からの頂点
- * 追加を確定するため、呼び出し先を 1 つにまとめると操作名も 1 つに固定されてしまう。
- * 以前は既定の「素性の変更」になっていた。押下時に決まった道具（`session.target.tool`）で選ぶ。
+ * 確定処理をツールごとに選ぶ型（B138）。単一の編集ポートが頂点の移動・面情報の移動・辺からの
+ * 頂点追加を確定するため、呼び出し先を 1 つにまとめると操作名も 1 つに固定されてしまう。以前は
+ * 既定の「素性の変更」になっていた。ボタンを押したときに決まったツール（`session.target.tool`）で
+ * 選ぶ。
  */
 export interface ReleaseProcessByTool<S> {
   readonly ports?: undefined;
   readonly runProcess?: undefined;
   /**
-   * 結果は 1 度だけ `onFinished` へ渡す。計算中に処理が描画へ譲られた場合、`onFinished` が
+   * 結果は 1 度だけ `onFinished` へ渡す。計算中に描画へ制御を譲った場合、`onFinished` が
    * 呼ばれるのはボタンを離した後の別の実行になる。中止した場合や前提が変わった場合は `undefined` を
    * 渡す。
    */
@@ -225,25 +225,24 @@ export type EditSessionAdapterDeps<S> = (ReleaseProcess<S> | ReleaseProcessByToo
    */
   readonly onReleased: (outcome: ReleaseOutcome<S>, tool: EditTool, session: DragSession) => void;
   /**
-   * ドラッグセッションの状態が変わるたびに現在のセッションを通知する（HB3-4）。
-   * `begin` と各 `update` では新しいセッション、`release` と `cancel` では `null`（一時状態が
-   * 消えたこと）を渡す。ホストはこれを一時的な描画状態として保持し、再描画を予約することで、
-   * ドラッグ中の頂点や地物をプレビュー位置に描画しカーソルに追従させる。
-   * これがないと、確定済みの形状がドラッグ中ずっと押下位置に描かれ続け、離した瞬間に新しい位置へ
-   * 跳ぶ（診断 HB3-4、教訓 5.7「ロジックがあっても UI から呼ばれず機能しない」）。
-   * この値は真実を持たず（確定は引き続き {@link onReleased} で行う）、描画層が移動中の状態を
-   * 示すための一時的な写しにすぎない（受け入れ基準8、共有状態は変更しない）。
-   * セッションを開始しなかった押下（選択のみ）はプレビューしない。
+   * ドラッグセッションの状態が変わるたびに現在のセッションを通知する（HB3-4）。`begin` と各
+   * `update` では新しいセッション、`release` と `cancel` では `null`（一時状態が消えたこと）を
+   * 渡す。ホストはこれを一時的な描画状態として保持し、再描画を予約することで、ドラッグ中の頂点や
+   * 地物をプレビュー位置に描画しカーソルに追従させる。これがないと、確定済みの形状がドラッグ
+   * 中ずっと押下位置に描かれ続け、離した瞬間に新しい位置へ跳ぶ（診断 HB3-4、教訓 5.7
+   * 「ロジックがあっても UI から呼ばれず機能しない」）。この値は正本ではなく（確定は引き続き
+   * {@link onReleased} で行う）、描画層が移動中の状態を示すための一時的なコピーにすぎない（受け入れ
+   * 基準8、共有状態は変更しない）。セッションを開始しなかった押下（選択のみ）はプレビューしない。
    * `wasDrag` の判定で破棄されたクリックも、通常の解放と同じく `null` を通知してプレビューを
-   * 終わる。
+   * 終了する。
    */
   readonly onPreview?: (session: DragSession | null) => void;
   /**
    * 増分 8A（N-06）: 辺の中点ハンドルをクリックしたときに頂点を置く座標（その辺の中点）を返す。
-   * 指定すると、辺からの頂点追加（EdgeAdd）の押下を動かさずに離したとき、この座標へ頂点を 1 つ
-   * 追加して確定する。ドラッグで追加するときと同じ `confirmRelease` を使うため、
-   * 元に戻す履歴も 1 単位になる。辺がすでに無い場合など undefined を返したときは何もしない。
-   * 未指定の場合は従来どおり、クリックでは編集にならない。
+   * 指定すると、辺からの頂点追加（EdgeAdd）でボタンを押して動かさずに離したとき、この座標へ頂点を 1
+   * つ追加して確定する。ドラッグで追加するときと同じ `confirmRelease` を使うため、元に戻す履歴も 1
+   * 単位になる。辺がすでに無い場合など undefined を返したときは何もしない。未指定の場合は
+   * 従来どおり、クリックでは編集にならない。
    */
   readonly edgeClickPoint?: (session: DragSession) => WorldCoordinate | undefined;
 
@@ -393,12 +392,12 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
       return null;
     }
     if (hit.kind === HIT_KIND.Edge) {
-      // アクティブ地物の辺中点への当たりでは、頂点を 1 つ追加するドラッグを開始する（FR-87）。
+      // アクティブ地物の辺の中点に当たった場合は、頂点を 1 つ追加するドラッグを開始する（FR-87）。
       // ここで新しい頂点 ID を予約しておく。確定時には同じ ID が辺へ挿入される（`buildEditSnapshot`
-      // から `addVertexToLine` または `addVertexToLeafRing`）。
-      // そのためドラッグ中は頂点移動と同様にエッジ滑り・吸着・共有化ができる（drag-session はこの
-      // ID をドラッグ対象頂点として扱う）。採番器がない場合は予約 ID を作れず正しく
-      // 開始できないため、不完全な編集にせず通常の選択にとどめる。
+      // から `addVertexToLine` または `addVertexToLeafRing`）。そのためドラッグ中は頂点移動と同様に
+      // エッジ滑り・吸着・共有化ができる（drag-session はこの ID をドラッグ対象頂点として扱う）。
+      // 採番器がない場合は予約 ID を作れず正しく開始できないため、不完全な編集にせず通常の
+      // 選択にとどめる。
       if (deps.nextVertexId === undefined) return null;
       const newVertexId = deps.nextVertexId();
       return {
@@ -547,10 +546,9 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
           movingSet === undefined ||
           movingSet.companions.length === 0 ||
           setDeltaAdmitsSnap(movingSet.primaryFrom, snapTarget.position, movingSet.companions, slid.position.lon - live.start.lon);
-        // B173: 吸着によって共有頂点が新たに考慮対象の親を通過してはならない。
-        // 移動する親の外周を、先の生のカーソル位置ではなく吸着先の位置で構築し、
-        // 同じエッジ滑り規則を通す。共有された外周や穴の辺上で、以前は検出漏れだった親が 1 つだけ
-        // 見つかった場合も同様とする。
+        // B173: 吸着によって共有頂点が新たに考慮対象の親を通過してはならない。移動する親の外周を、
+        // 直前の生のカーソル位置ではなく吸着先の位置で作成し、同じエッジ滑り規則を適用する。
+        // 共有された外周や穴の辺上で、以前は検出漏れだった親が 1 つだけ見つかった場合も同様とする。
         let parentAdmits = true;
         if (admitted && neighbours.checkSharedParentSnap === true) {
           const atSnap = deps.neighboursAt!(snapTarget.position, live);

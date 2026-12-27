@@ -39,11 +39,10 @@ export interface GridToggleControlProps<S> {
 }
 
 /**
- * 上部バーのグリッド表示トグル（FR-13）。実効値（セッション限りの上書きがあればそれ、
- * 無ければ `projectSettings.gridVisible`）を `aria-pressed` に反映し、クリック時にはセッション
- * 限りの上書き（`setGridVisibleOverride`）だけを反転する。
- * 保存されるプロジェクト設定は書き換えず、未保存の印も立たない。
- * 固定幅の静的なボタンである（topBar 不変量 a4f6be9）。
+ * 上部バーのグリッド表示トグル（FR-13）。実効値（セッション限りの上書きがあればそれ、無ければ
+ * `projectSettings.gridVisible`）を `aria-pressed` に反映し、クリック時にはセッション限りの上書き
+ * （`setGridVisibleOverride`）だけを反転する。保存されるプロジェクト設定は書き換えず、
+ * 未保存状態にもならない。固定幅の静的なボタンである（topBar 不変量 a4f6be9）。
  */
 export function GridToggleControl<S>(props: GridToggleControlProps<S>): JSX.Element {
   const { store } = props;
@@ -64,9 +63,9 @@ export function GridToggleControl<S>(props: GridToggleControlProps<S>): JSX.Elem
         aria-pressed={gridVisible}
         aria-label={GRID_TOGGLE_STRINGS.ariaLabel}
         onClick={() => {
-          // セッション限りの上書きだけを書く（K-6）。保存ファイルには入らないため未保存の印は
-          // 立たず、「読むだけ」の状態でも押せる。保存される既定値を変えられるのは設定
-          // ダイアログだけであり、そちらは従来どおり編集権限を要する。
+          // セッション限りの上書きだけを変更する（K-6）。保存ファイルには入らないため
+          // 未保存状態にはならず、「読むだけ」の状態でも押せる。保存される既定値を変えられるのは
+          // 設定ダイアログだけであり、そちらは従来どおり編集権限を要する。
           store.getState().setGridVisibleOverride(!gridVisible);
         }}
       >

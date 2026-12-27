@@ -49,7 +49,7 @@ export interface DeletionImpact {
   readonly ownsShape: boolean;
   /**
    * 対象とともに存在し、どこかの年で対象を実効の上位領域としている地物（＝削除で、**対象の下位領域である年だけ
-   * 最上位へ移る**下位領域）。全錨を横断して和を取る（教訓 5.21: 1 時点だけ見ない）。
+   * 最上位へ移る**下位領域）。すべての錨にわたって和集合を取る（教訓 5.21: 1 時点だけ見ない）。
    */
   readonly promotedChildIds: readonly FeatureId[];
   /** 掃除して消せるか（{@link judgeDeletion} の判定をそのまま持つ）。 */
@@ -89,8 +89,8 @@ export function describeDeletionImpact(
       if (f.id === targetId) continue;
       for (const v of referencedVertexIds(f)) otherVertexIds.add(v);
     }
-    // 記録の所属から候補を集める。ここでの並びを保ち、実効の所属を下で絞る（B259）。
-    // 列挙を再実装せず、判定と同じ関数を通す（単一の真実源）。
+    // 記録の所属から候補を集める。ここでの並びを保ち、後段で実効の所属によって絞り込む（B259）。
+    // 列挙を再実装せず、判定と同じ関数を使う（単一の真実源）。
     for (const id of childRefsInAnchor(features, targetId)) promoted.add(id);
   }
 

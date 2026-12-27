@@ -11,8 +11,8 @@ export interface YearMonthDayInputProps {
   /** 欄の見出し（「開始」「終了」）。 */
   readonly title: string;
   /**
-   * 打った内容。null は「継続中」（{@link openEnded} のある欄だけ）。日付の欄は空で押せず、［終了を指定］を押すまで
-   * 具体的な日付にならない（ありもしない終わりを作らない。F2）。
+   * 入力された内容。null は「継続中」（{@link openEnded} のある欄だけ）。日付の欄は空では押せず、［終了を指定］を
+   * 押すまで具体的な日付にならない（存在しない終了日を作らない。F2）。
    */
   readonly value: YmdDraft | null;
   readonly onChange: (next: YmdDraft | null) => void;

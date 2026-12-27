@@ -1,6 +1,6 @@
-// 地図と一覧の右クリックメニューの組み立て（composeContextMenuFor）と、メニューの項目が呼ぶ操作のうち
-// 頂点の共有の解除・道具を構える・右サイドバーのプロパティを開く・その年に歴史の錨があるかを持つ hook。
-// 組み立て（App.tsx）が 1 か所で呼ぶ。
+// 地図と一覧の右クリックメニューを組み立てる関数（composeContextMenuFor）と、メニュー項目が呼ぶ操作
+// （頂点の共有解除、道具の選択、右サイドバーのプロパティ表示）およびその年に歴史の錨があるかの判定を
+// 持つ hook。App.tsx が 1 か所で呼ぶ。
 
 import { useRef, useCallback } from 'react';
 import { type IdGeneratorState, createIdGeneratorState } from '../domain/id-generator';
@@ -203,8 +203,8 @@ export function useContextMenuActions({
   //     FR-30 marker draws and the FR-33 unshare detaches — no drift, 教訓 5.29).
   const composeContextMenuFor = useCallback(
     (request: ContextMenuRequest): ContextMenuModel | NoMenu => {
-      // B706: 空白で既存の選択は動かさないが、その地物の操作も出さない (§I.3)。
-      // 表示操作と道具の確定・取り消しは MapContextMenu が別に載せる。
+      // B706: 空白をクリックしても既存の選択は動かさないが、その地物の操作も出さない (§I.3)。
+      // 表示操作と道具の確定・取り消しは MapContextMenu が別途追加する。
       if (request.hit.kind === HIT_KIND.Empty) return NO_MENU;
       const s = store.getState();
       const resolution = resolveDisplayFor(s.domain, s.currentTime, s.displayControl);
@@ -250,8 +250,8 @@ export function useContextMenuActions({
           );
           return refusal === null ? null : END_HERE_DISABLE_REASON[refusal];
         },
-        // 対象の印（増分 7 / 設計書 §D.5・§I.3）。**右クリックした瞬間の集合**を模型が
-        // 運ぶので、「選んだ n 件をまとめて…」は出したときと同じ相手に発火する。
+        // 対象の印（増分 7 / 設計書 §D.5・§I.3）。**右クリックした瞬間の集合**をモデルが
+        // 保持しているため、「選んだ n 件をまとめて…」は表示したときと同じ対象に対して実行される。
         markedFeatureIds: s.ledger.marked,
         monthDay: monthDayLabel(s.currentTime) ?? undefined,
       });

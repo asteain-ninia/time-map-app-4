@@ -62,8 +62,9 @@ export function createVertexPool(): VertexPool {
 }
 
 /**
- * 面情報 `target` が引いている頂点を、量子化した座標の鍵ごとに集める（輪の並びの順。同じ id は 1 度だけ）。
- * 解決できない id は飛ばす（分割・穴あけの可否の検査が見る）。{@link VertexSeed} を作る材料。
+ * 面情報 `target` が参照している頂点を、量子化した座標のキーごとに集める（輪の並び順。同じ id は 1
+ * 度だけ）。解決できない id は飛ばす（分割・穴あけの可否検査で確認する）。{@link VertexSeed} を作るための元
+ * データ。
  */
 export function groupVerticesByKey(
   target: LeafFeature,

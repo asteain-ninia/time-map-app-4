@@ -116,7 +116,8 @@ export function buildSyntheticAnchorProject(
   const parentId = asFeatureId('syn-anchor-parent');
   const entries = [];
   for (let i = 0; i < count; i += 1) {
-    // 形をわずかに動かして「その錨で何かが変わった」ようにする（錨の一覧の行の文が「変化なし」で埋まらない）。
+    // 形をわずかに動かして「その錨で何かが変わった」ようにする（錨の一覧の各行が「変化なし」で
+    // 埋まらないようにする）。
     const lon = -10 + (i % 1000) * 0.001;
     const lat = 10 + Math.floor(i / 1000) * 0.001;
     const vertices = [
@@ -201,7 +202,7 @@ export interface SyntheticNestedOptions {
   /**
    * 集約地物を、下位領域ごとこの年から始め、`years[0]` までは下位領域を持ったままの 1 枚の面（末端地物）にする。
    * 画面の編集ではこの形を作れない（確定が集約地物と直轄領に作り替える。`affiliation/leaf-parent-settle.ts`）が、
-   * 保存の前の確認が聞く形なので、その板を開く E2E のために合成データで直接載せる。
+   * 保存前の確認で検出される形なので、そのダイアログを開く E2E のために合成データで直接載せる。
    */
   readonly leafParentFrom?: number;
 }

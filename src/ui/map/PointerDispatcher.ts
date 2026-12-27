@@ -121,10 +121,10 @@ export interface PointerDispatcherOptions {
   readonly selection: SelectionPort;
   /**
    * U24 編集セッションの完了トリガー用ポート（受け入れ基準 9 / 教訓 5.7）。省略可能である。
-   * 指定されている場合、編集モードでの左押下は U24 のハンドルドラッグのセッションを開始し、
-   * 解放時に確定処理（`confirmRelease` → U13）を実行する。
-   * 省略されている場合、編集モードでの左押下は U22 の選択のみを行う従来の挙動になる。
-   * 確定経路を暗黙に無視するのではなく、駆動すべきセッション自体が無い状態を表す。
+   * 指定されている場合、編集モードでの左ボタン押下は U24 のハンドルドラッグのセッションを開始し、
+   * 離したときに確定処理（`confirmRelease` → U13）を実行する。省略されている場合、編集モードでの左
+   * ボタン押下は U22 の選択のみを行う従来の挙動になる。確定処理を暗黙に無視するのではなく、
+   * 実行すべきセッション自体が無い状態を表す。
    */
   readonly editSession?: EditSessionPort;
   readonly add: AddPort;
@@ -200,9 +200,9 @@ interface ActivePointer {
 }
 
 /**
- * ホイール 1 ノッチあたりのズーム倍率（上スクロールで拡大）。
- * キーボードでの拡大・縮小（表示 → 拡大 / 縮小）が独自の倍率定数を持たず、このノッチ数の整数
- * 倍として変化量を表すため公開している（keyboard-zoom.ts、単一真実源）。
+ * ホイール 1 ノッチあたりのズーム倍率（上スクロールで拡大）。キーボードでの拡大・縮小（表示 → 拡大
+ * / 縮小）でも独自の倍率定数を持たず、このノッチ数の整数倍で変化量を表すため公開している
+ * （keyboard-zoom.ts から参照し、定義を 1 か所にまとめる）。
  */
 export const WHEEL_ZOOM_FACTOR = 1.1;
 
@@ -251,11 +251,10 @@ export class PointerDispatcher {
   }
 
   /**
-   * ボタンの解放イベントを取りこぼしていないかを、移動イベントの入力から判定する。
-   * 別ウィンドウでボタンを離すとこのウィンドウには `pointerup` が届かないため、
-   * 記録が残っているのに押下を維持しているボタンが `buttons` に含まれない状態になる。
-   * その後の処置は呼び出し側が決める（`mount/input.ts` で {@link pointerCancel} により中断し、
-   * 掴んでいた対象があれば通知する）。
+   * ボタンの解放イベントを取りこぼしていないかを、移動イベントの入力から判定する。別ウィンドウで
+   * ボタンを離すとこのウィンドウには `pointerup` が届かないため、記録が残っているのに押下中の
+   * ボタンが `buttons` に含まれない状態になる。その後の処置は呼び出し側が決める（`mount/input.ts`
+   * で {@link pointerCancel} により中断し、掴んでいた対象があれば通知する）。
    */
   lostRelease(p: NormalizedPointer): boolean {
     if (p.heldButtons === undefined) return false;
@@ -269,10 +268,9 @@ export class PointerDispatcher {
   }
 
   /**
-   * いずれかのポインターで選択または編集の操作が進行中かどうか。
-   * 選択と編集は SelectionPort および EditSessionPort が持つ単一の共有一時状態に依存する単一
-   * ポインター操作であるため、2 つ目の同時押下は受け付けない（{@link pointerDown} の SelectEdit
-   * 分岐を参照）。
+   * いずれかのポインターで選択または編集の操作が進行中かどうか。選択と編集は SelectionPort および
+   * EditSessionPort が持つ単一の共有の一時状態に依存する単一ポインター操作であるため、2 つ目の
+   * 同時押下は受け付けない（{@link pointerDown} の SelectEdit 分岐を参照）。
    */
   private hasActiveSelectEdit(): boolean {
     for (const p of this.active.values()) {
@@ -333,16 +331,15 @@ export class PointerDispatcher {
         break;
       }
       case DISPATCH_TARGET.SelectEdit: {
-        // 単一ポインターの制限（Codex multi-pointer finding、教訓 5.2 / 5.9）。
-        // 選択と編集は単一ポインター操作であり、SelectionPort と EditSessionPort はどちらも
-        // pointerId を受け取らず、押下・セッションの一時状態（`pressed` / `session`）を 1 つだけ
-        // 保持する。編集モード中に 2 つ目の左押下が同時に発生すると、`selection.start` や
-        // `editSession.begin` によって 1 つ目の一時状態が上書きされ、どちらのポインターの解放・
-        // キャンセルでも誤った操作が確定または破棄される（誤確定 / 取りこぼし）。
-        // そのため選択・編集の操作が進行中の間、2 つ目の操作はポートを呼ばず記録も作らずにここで
-        // 無視する。これにより 1 つ目の一時状態は保護され、1 つ目自身の解放・キャンセルだけがそれを
-        // 処理する。なお、パンはポインターごとに独立しており一時状態を共有しないため、
-        // 並行して実行できる。
+        // 単一ポインターの制限（Codex multi-pointer finding、教訓 5.2 / 5.9）。選択と編集は単一
+        // ポインター操作であり、SelectionPort と EditSessionPort はどちらも pointerId を受け
+        // 取らず、押下・セッションの一時状態（`pressed` / `session`）を 1 つだけ保持する。編集
+        // モード中に 2 つ目の左押下が同時に発生すると、`selection.start` や `editSession.begin`
+        // によって 1 つ目の一時状態が上書きされ、どちらのポインターの解放・キャンセルでも誤った
+        // 操作が確定または破棄される（誤確定 / 取りこぼし）。そのため選択・編集の操作が進行中の
+        // 間は、ポートを呼ばず記録も作らずに 2 つ目の操作を無視する。これにより 1 つ目の一時状態が
+        // 保護され、1 つ目の解放・キャンセルだけで処理される。なお、パンはポインターごとに
+        // 独立しており一時状態を共有しないため、並行して実行できる。
         if (this.hasActiveSelectEdit()) {
           return DISPATCH_TARGET.Ignore;
         }
@@ -434,10 +431,9 @@ export class PointerDispatcher {
   }
 
   /**
-   * ポインターの解放を処理する。ドラッグとクリックのどちらの経路でも、追跡記録を必ず破棄する
-   * （教訓 5.8 / 5.2）。パンのクリック（しきい値未満）ではカメラを変更しない。
-   * 選択・編集の解放では最終的なクリック・ドラッグ判定とともに `end` を渡し、
-   * U22 で整合的に終了させる。
+   * ポインターの解放を処理する。ドラッグとクリックのどちらの場合でも、追跡記録を必ず破棄する（教訓
+   * 5.8 / 5.2）。パンのクリック（しきい値未満）ではカメラを変更しない。選択・編集の解放では最終的な
+   * クリック・ドラッグ判定とともに `end` を渡し、U22 で整合性を保って終了させる。
    */
   pointerUp(p: NormalizedPointer): void {
     const rec = this.active.get(p.pointerId);
@@ -461,8 +457,9 @@ export class PointerDispatcher {
     // 戻ることはない。
     if (!rec.dragged && exceedsDragThreshold(rec.originX, rec.originY, p.x, p.y)) {
       rec.dragged = true;
-      // パンはしきい値を超えるまでカメラを動かさないため、ここで初めて超過が判明した押下ではまだ
-      // 1 度もカメラが更新されていない。下の確定分岐で最終位置を書き込んだときに初めて視点が動く。
+      // パンはしきい値を超えるまでカメラを動かさないため、ここで初めて超過が判明した押下ではまだ 1
+      // 度もカメラが更新されていない。下の確定時の分岐で最終位置を書き込んだときに初めて視点が
+      // 動く。
     }
     if (rec.kind === DISPATCH_TARGET.Pan) {
       // 確定処理。ドラッグだった場合は最後の位置を取りこぼさないようもう 1 度書き込む。
@@ -491,9 +488,9 @@ export class PointerDispatcher {
     } else if (rec.kind === DISPATCH_TARGET.SelectEdit) {
       this.opts.selection.end(point, rec.dragged);
       // ハンドルドラッグの解放時に U24 の完了トリガーを実行する（受け入れ基準 9 / 教訓 5.7）。
-      // これにより実際のポインター入力から確定時の整合性チェックへ到達する。
-      // ドラッグとクリックの両方で必ず呼び出し（教訓 5.8）、移動量 0 のクリックは U24 の
-      // confirmRelease 内のガード（教訓 5.24）で何もしない。
+      // これにより実際のポインター入力から確定時の整合性チェックへ到達する。ドラッグとクリックの
+      // 両方で必ず呼び出し（教訓 5.8）、移動量 0 のクリックは U24 の confirmRelease 内のガード
+      // （教訓 5.24）で何もしない。
       if (rec.editing && this.opts.editSession !== undefined) {
         this.opts.editSession.release(point, rec.dragged);
       }
@@ -502,9 +499,9 @@ export class PointerDispatcher {
   }
 
   /**
-   * pointercancel（または単一ポインターの強制中断）を処理する。
-   * 最終移動を適用せずに一時状態を破棄する（教訓 5.2）。選択・編集がキャンセルされた場合は U22 の
-   * cancel も呼び出し、そちらの一時状態も破棄する。
+   * pointercancel（または単一ポインターの強制中断）を処理する。最終移動を適用せずに一時状態を
+   * 破棄する（教訓 5.2）。選択・編集がキャンセルされた場合は U22 の cancel も呼び出し、そちらの
+   * 一時状態も破棄する。
    */
   pointerCancel(pointerId: number): void {
     const rec = this.active.get(pointerId);
@@ -764,8 +761,8 @@ function pressMaskOf(button: PointerButton): number {
 }
 
 /**
- * 移動イベント向けに、`PointerEvent.buttons` のビットマスクを代表的な `button` コード（0 / 1 /
- * 2）へ変換する純粋関数である。ビット 0 は左（0）、ビット 1 は右（2）、ビット 2 は中（1）に対応し、
+ * 移動イベント向けに、`PointerEvent.buttons` のビットマスクを代表的な `button` コード（0 / 1 / 2）
+ * へ変換する純粋関数である。ビット 0 は左（0）、ビット 1 は右（2）、ビット 2 は中（1）に対応し、
  * 該当するボタンが押されていない場合は -1（Other 扱い）を返す。
  */
 export function buttonFromButtonsMask(buttons: number): number {

@@ -51,8 +51,8 @@ export function wrapTabInside(e: KeyboardEvent<HTMLElement>, root: HTMLElement, 
 }
 
 /**
- * 「跳ぶ欄」のコマンドで板が開くと、跳ぶ欄の入力も同時に消え、板から見た焦点は `body` になっている。跳ぶ欄が開く前に焦点を
- * 持っていた部品を、ここに預ける。
+ * 「跳ぶ欄」のコマンドでダイアログが開くと、跳ぶ欄の入力も同時に消え、ダイアログから見たフォーカスは `body`
+ * になっている。跳ぶ欄が開く前にフォーカスを持っていた要素を、ここに保持する。
  */
 let returnHint: { readonly el: HTMLElement; readonly at: number } | null = null;
 function publishReturnHint(el: HTMLElement | null): void {
@@ -84,9 +84,10 @@ function withAncestors(el: HTMLElement): HTMLElement[] {
 }
 
 /**
- * 焦点は `body` のまま、次の Tab の起点だけを置く。板が消えただけだと、起点は画面の先頭のメニューになる。
- * 開いた所のうち残っている一番近い囲みへ置き、残っていなければ地図を押した直後と同じ所（地図）へ置く。
- * 焦点を残さないのは、地図の単一キーと Ctrl+Z を今までどおり効かせるため（`shell/map-focus-scope.ts`）。
+ * フォーカスは `body` のまま、次の Tab の起点だけを置く。ダイアログが消えただけだと、起点は画面先頭の
+ * メニューになる。開いた要素のうち残っている一番近い親要素へ置き、残っていなければ地図をクリックした
+ * 直後と同じ場所（地図）へ置く。フォーカスを残さないのは、地図の単一キーと Ctrl+Z を従来どおり
+ * 効かせるため（`shell/map-focus-scope.ts`）。
  */
 function placeTabStart(openerChain: readonly HTMLElement[]): void {
   const map = document.querySelector<HTMLElement>(MAP_AREA_SELECTOR);
@@ -118,7 +119,10 @@ function useRestoreFocus(
   rootOf: () => HTMLElement | null,
   returnsToOpener = true,
 ): { readonly publishOpener: () => void } {
-  /** 開いた所と、その祖先（近い順）。開いた所が消えても、残っている囲みが分かるように開いた時に控える。 */
+  /**
+   * ダイアログを開いた要素と、その祖先（近い順）。元の要素が消えても残っている親要素が分かるように、開いた
+   * 時点で記録する。
+   */
   const openerChainRef = useRef<readonly HTMLElement[]>([]);
   const openRef = useRef(false);
   const mountedRef = useRef(true);
@@ -175,8 +179,8 @@ export function useRestoreFocusOnClose(
 }
 
 /**
- * `returnsToOpener` を偽にすると、閉じた後のフォーカスを開いた所へ戻さず、どの部品にも置かない（次の Tab は
- * 地図から）。閉じた直後のキーを、開いた所の部品でなく地図のツールに届けたい画面で使う。
+ * `returnsToOpener` を偽にすると、閉じた後のフォーカスを開いた元の要素へ戻さず、どの要素にも置かない（次の
+ * Tab は地図から）。閉じた直後のキー入力を、元の要素ではなく地図のツールに届けたい画面で使う。
  */
 export function useModalKeydown(
   rootRef: RefObject<HTMLElement>,
@@ -195,9 +199,9 @@ export function useModalKeydown(
       if (isImeComposingKey(e, false)) return;
       if (e.key === 'Escape') {
         e.preventDefault();
-        // Escape はこの板のものである（教訓 5.70 / 5.75）。外へ伝わると、同じ 1 回の打鍵で、背後の道具まで 1 段やめてしまう。
-        // React の `stopPropagation` は native の伝播も止めるので、`window` や `document` の受け手には届かない。板ごとに
-        // 書くと漏れるので、ここだけで止める。
+        // Escape はこのダイアログで処理する（教訓 5.70 / 5.75）。外へ伝播すると、1 回のキー入力で背後のツールまで 1
+        // 段キャンセルしてしまう。React の `stopPropagation` は native の伝播も止めるので、`window` や `document` の
+        // リスナーには届かない。ダイアログごとに書くと漏れるため、ここだけで止める。
         e.stopPropagation();
         // 押しっぱなしの繰り返しは答えにしない。板を開いた打鍵（選択を外す Esc など）が
         // 押されたまま届くと、開いた板をそのまま閉じてしまう。

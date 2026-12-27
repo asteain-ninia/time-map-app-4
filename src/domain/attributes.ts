@@ -35,9 +35,9 @@ export function createBasicAttributes(
 export const DECORATIVE_OPEN_END_YEAR: Year = 9999;
 
 /**
- * 複数の地物から作る地物（結んだ面・新しい上位領域）の飾りの開始年・終了年 = 元の地物の包絡
- * （いちばん早い開始年・いちばん遅い終了年）。元が 1 件も無ければ 0 年から継続中。結ぶ道具・結合の
- * 組み立て・所属変更の組み立てが同じ 1 本を使う（教訓 5.44: 同じ目的の写しを 3 本持たない）。
+ * 複数の地物から作る地物（結合した面・新しい上位領域）の飾りの開始年・終了年 = 元の地物の包絡（最も
+ * 早い開始年・最も遅い終了年）。元が 1 件も無ければ 0 年から継続中。結合ツール・結合の組み立て・
+ * 所属変更の組み立てが同じ関数を使う（教訓 5.44: 同じ目的の実装を 3 つ持たない）。
  */
 export function envelopeOfPeriods(
   periods: readonly Pick<BasicAttributes, 'startYear' | 'endYear'>[],

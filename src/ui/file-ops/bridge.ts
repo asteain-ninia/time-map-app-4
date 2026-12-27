@@ -55,8 +55,8 @@ export interface FileOpsHost {
    */
   readonly documentGeneration: () => number;
   /**
-   * 読み込みの保存先の確定（主プロセスへの commitLoadedPath）の返事が落ち着くまで待つ（B206）。確定に
-   * 失敗すると宿主は保存先を取り下げるので、保存はそのあとで行き先を決める。
+   * 読み込みの保存先の確定（主プロセスへの commitLoadedPath）の応答が完了するまで待つ（B206）。確定に
+   * 失敗するとホストは保存先を取り下げるので、保存はそのあとで保存先を決める。
    */
   readonly loadCommitSettled: () => Promise<void>;
   /**
@@ -71,14 +71,14 @@ export interface FileOpsHost {
    */
   readonly preSaveGate?: (origin: SaveOrigin) => Promise<PreSaveGateResult>;
   /**
-   * 書く中身が、いまの保存先へ最後に書けた（開いた）中身と同じなら、いまの中身を保存済みの基準にして
-   * （未保存の印を下ろして）真を返す（B210 (1)）。上書き保存（`'save'`）は、列で自分の番が来たときに
-   * これを呼び、真なら書かずに {@link SAVE_OUTCOME.Unchanged} を返す。書いている間に押した Ctrl+S は、
-   * 頼んだ時点では前の書き込みの結果が分からないので列に並ぶ。番が来た時点なら前の書き込みは終わって
-   * いて、成功していればこの比べの相手が書けた中身に替わっている。
-   * 印を下ろすのは、中身が同じでも印が立っていることがあるから。
-   * 下ろさないと、未保存の確認の［保存して続行］が同じ確認を出し続ける（GPT の審査）。
-   * 省略可（比べを持たない試験の宿主は、いつも書く）。
+   * 書き込む内容が、現在の保存先へ最後に保存した（または開いた）内容と同じなら、現在の内容を保存済みの
+   * 基準にして未保存フラグを解除し、true を返す（B210 (1)）。上書き保存（`'save'`）は、待ち行列で
+   * 自分の番が来たときにこれを呼び、true なら書き込まずに {@link SAVE_OUTCOME.Unchanged} を返す。書き
+   * 込み中に押した Ctrl+S は、要求時点では前の書き込み結果が分からないため待ち行列に並ぶ。番が来た
+   * 時点では前の書き込みが終わっており、成功していれば比較対象が保存済みの内容に更新されている。
+   * フラグを解除するのは、内容が同じでも未保存フラグが立っていることがあるため。解除しないと、未保存の
+   * 確認の［保存して続行］が同じ確認を出し続ける（GPT の審査）。省略可（比較機能を持たないテスト用
+   * ホストでは、常に書き込む）。
    */
   readonly adoptUnchangedContent?: () => boolean;
   /**
@@ -101,7 +101,7 @@ export interface FileOpsHost {
     path: string,
     info: { readonly origin: SaveOrigin; readonly viaSaveAsDialog: boolean; readonly backupFailed: boolean },
   ) => void;
-  /** 保存の途中の例外を、診断ログに書く。画面には例外の文を出さないので、元の文はここにだけ残る。 */
+  /** 保存処理中の例外を診断ログに記録する。画面には例外メッセージを表示しないので、元の内容はここにだけ残る。 */
   readonly logSaveException?: (error: unknown) => void;
   /** Is the project currently dirty? Single basis (spec §B / 教訓 5.24). */
   readonly isDirty: () => boolean;
@@ -126,8 +126,9 @@ export interface FileOpsHost {
   /** Show a Japanese rejection / failure notice (FR-115). */
   readonly notify: (message: string) => void;
   /**
-   * 修復の板を通して読み込んだ結果（修復した件数・捨てた記録の件数・そのまま残した件数）を、反映のあとで
-   * 知らせる。省略可（知らせる先を持たない試験の宿主）。`buildFileCommandPorts` で写さないと届かない。
+   * 修復ダイアログを通して読み込んだ結果（修復した件数・破棄した記録の件数・そのまま残した件数）を、
+   * 反映後に通知する。省略可（通知先を持たないテスト用ホスト用）。`buildFileCommandPorts` で引き
+   * 継がないと届かない。
    */
   readonly reportRepairOutcome?: (summary: RepairSummary) => void;
   /** 開くときに下位領域の記録を下位領域ごとの歴史の錨へ移した件数を、反映のあとで知らせる（B58）。省略可。 */
@@ -204,24 +205,25 @@ export function buildFileCommandPorts(host: FileOpsHost): FileCommandPorts {
     // （板を出したまま B を落として開き、板の［このまま保存する］で B.gimoza を上書きしていた）。
     // 板を出す前（前の文書の食い違いを聞かない）と、板のあと（行き先と中身を決める直前）の 2 か所で見る。
     const documentChanged = (): boolean => host.documentGeneration() !== documentAtRequest;
-    // 開いたファイルの保存先の確定の返事を先に待つ（B206。失敗なら宿主が保存先を取り下げ、下の
-    // needsSaveAs が名前を付けて保存へ落とす）。
+    // 開いたファイルの保存先の確定応答を先に待つ（B206。失敗ならホストが保存先を取り下げ、下の
+    // needsSaveAs が名前を付けて保存へ切り替える）。
     await host.loadCommitSettled();
     if (documentChanged()) return { kind: SAVE_OUTCOME.DocumentChanged };
-    // 中身がファイルと同じなら書かない（B210 (1)）。保存の前の確認の板より前に見る（同じ中身を書いた
-    // 前の保存が、もう聞いている）。
+    // 内容がファイルと同じなら書き込まない（B210 (1)）。保存前の確認ダイアログより前に確認する（同じ
+    // 内容を書き込んだ前回の保存で、すでに確認しているため）。
     if (intent === 'save' && host.adoptUnchangedContent?.() === true) {
       return { kind: SAVE_OUTCOME.Unchanged };
     }
-    // 保存の直前の整合検査（司令塔の決定 (3)）: アプリ自身が「開き直すと地物が失われる
-    // ファイル」を書かないようにする。直列化された区間の中、書き出しの前に見るので、
-    // 待ち行列に並んでいる間に入った編集も見たうえで止められる。年をまたぐ食い違いは
-    // 板で聞く（待つ）ので、**行き先の決定と中身の写しより前**に置く（下の 2 つの間に
-    // 待ちを挟まない ―― HIGH-1 の「同じ瞬間の生の状態を読む」を崩さない）。
+    // 保存直前の整合検査（司令塔の決定 (3)）: アプリ自身が「開き直すと地物が失われるファイル」を
+    // 書かないようにする。直列化された区間内の書き出し前に確認するため、待ち行列に並んでいる間に
+    // 入った編集も含めて止められる。年をまたぐ食い違いはダイアログで確認する（待機する）ため、**
+    // 保存先の決定と内容のコピーより前**に置く（下の 2 つの間に待機を挟まない ―― HIGH-1 の「同じ
+    // 瞬間の生の状態を読む」を崩さない）。
     const gate = host.preSaveGate === undefined ? null : await host.preSaveGate(origin);
     if (gate?.kind === 'block') return { kind: SAVE_OUTCOME.WriteFailed, message: gate.message };
     if (gate?.kind === 'cancel') return { kind: SAVE_OUTCOME.Cancelled };
-    // 板の答えを待つ間に文書が差し替わっていたら、ここでやめる（下の 3 行と同じ同期の区間で見る）。
+    // ダイアログの応答を待つ間に文書が差し替わっていたら、ここで中止する（下の 3 行と同じ
+    // 同期区間内で確認する）。
     if (documentChanged()) return { kind: SAVE_OUTCOME.DocumentChanged };
     // HIGH-1 根治 — re-evaluate the DESTINATION at the moment this (possibly queued) save
     // actually runs. A plain 保存 that was dispatched while an earlier save was in flight is
@@ -243,9 +245,9 @@ export function buildFileCommandPorts(host: FileOpsHost): FileCommandPorts {
     // save's actual start, not at dispatch time (otherwise a change made between dispatch and
     // turn would be missed).
     const useSaveAs = intent === 'saveAs' || host.needsSaveAs();
-    // 自動保存は、行き先が決まっていなければ書かない（A4-a: 保存の画面を勝手に開かない）。ティックの
-    // 時点では確認済みの保存先があっても、列で待つ間に保存先が外れることがある（開いたファイルの
-    // 保存先の確定に失敗して取り下げた。B206 の GPT の審査）。
+    // 自動保存は、保存先が決まっていなければ書き込まない（A4-a: 保存ダイアログを勝手に開かない）。
+    // 実行開始時点では確認済みの保存先があっても、待ち行列で待つ間に保存先が解除されることがある
+    // （開いたファイルの保存先の確定に失敗して取り下げた。B206 の GPT の審査）。
     if (useSaveAs && origin === 'auto') return { kind: SAVE_OUTCOME.Cancelled };
     const req = host.buildSaveRequest();
     const res: SaveResponse = useSaveAs ? await host.api.saveAs(req) : await host.api.save(req);
@@ -256,9 +258,9 @@ export function buildFileCommandPorts(host: FileOpsHost): FileCommandPorts {
     // cancelled is NOT a failure to notify about (受け入れ基準 2: 保存キャンセル時は
     // 元の操作を中止するだけ).
     if (res.reason === 'write-failed') {
-      // A5: **`notify`（＝OS の警告ボックス）へは流さない**。同じ失敗が状態行にも出て
-      // いたので二重に知らせていた（設計書 §H.5「成功・失敗の唯一の常設の場所」に反する）。
-      // 理由の文字列を結末に載せて返し、状態行へ出すのは呼び出し側 1 か所に絞る。
+      // A5: **`notify`（＝OS の警告ボックス）へは流さない**。同じ失敗が状態行にも表示されていたため
+      // 二重に通知していた（設計書 §H.5「成功・失敗の唯一の常設の場所」に反する）。理由の文字列を
+      // 結果に含めて返し、状態行へ表示するのは呼び出し側 1 か所に絞る。
       return { kind: SAVE_OUTCOME.WriteFailed, message: res.message };
     }
     return { kind: SAVE_OUTCOME.Cancelled };
@@ -273,9 +275,9 @@ export function buildFileCommandPorts(host: FileOpsHost): FileCommandPorts {
     savesPending += 1;
     const result = saveChain
       .then(() => performSave(intent, origin, documentAtRequest))
-      // 保存の途中の例外（保存先の窓の失敗、主プロセスへの頼みが例外で返る、など）は
-      // ここで WriteFailed に変える。例外のまま返すと手動保存・名前を付けて保存は
-      // 失敗の知らせを出さずに終わり、自動保存だけが受け止める形になっていた。
+      // 保存処理中の例外（保存ダイアログの失敗、主プロセスへの要求が例外で返る、など）はここで
+      // WriteFailed に変換する。例外のまま返すと手動保存・名前を付けて保存では失敗の通知を出さずに
+      // 終わり、自動保存だけが捕捉する形になっていた。
       .catch((error: unknown): SaveOutcome => {
         // 例外の文は英語なので、画面へ出す文に入れない（FR-115）。
         host.logSaveException?.(error);

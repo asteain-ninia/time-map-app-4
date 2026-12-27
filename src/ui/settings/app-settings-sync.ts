@@ -44,7 +44,7 @@ export function appSettingsFromPrefs(prefs: AppPrefs): AppSettings {
   };
 }
 
-/** 店のアプリ全体設定を、アプリ側の設定への部分更新にする（自動保存の間隔・世代数には触らない）。 */
+/** ストアのアプリ全体設定を、アプリ側の設定への部分更新データに変換する（自動保存の間隔・世代数には触らない）。 */
 export function appPrefsPatchOf(settings: AppSettings): Pick<AppPrefs, AppSettingKey> {
   return {
     snapDistancePx: settings.snapDistancePx,
@@ -75,13 +75,15 @@ export function startAppSettingsSync<S>(
 ): AppSettingsSync {
   let alive = true;
   const initial = store.getState().appSettings;
-  // 読み終わる前に利用者が変えた鍵（読み終えたら、この鍵だけ店の値を残し、残りは読んだ値にする）。
+  // 読み終わる前に利用者が変えたキー（読み終えたら、このキーだけストアの値を残し、残りは読んだ
+  // 値にする）。
   const changedBeforeRead = new Set<AppSettingKey>();
   let read = false;
-  // 最後に分かった、ディスクにある値。書き込みが例外で終わったとき（答えに値が無い）に、ここへ戻す。
+  // 最後に確認できたディスク上の値。書き込みが例外で終わったとき（応答に値が無い）に、ここへ戻す。
   let onDisk: AppSettings | null = null;
-  // まだ書いていない、利用者が変えた鍵。**書くのは変えた鍵だけ** ―― 6 項目を丸ごと書くと、読み終わる
-  // 前の変更が、触っていない鍵（「今後表示しない」など）をディスクの値から店の既定へ書き戻して消す。
+  // まだ書き込んでいない、利用者が変えたキー。**書くのは変えたキーだけ**。6 項目を丸ごと書くと、読み
+  // 終わる前の変更が、触っていないキー（「今後表示しない」など）をディスクの値からストアの既定値へ書き
+  // 戻して消してしまう。
   const pending = new Set<AppSettingKey>();
   // 書き込みは 1 本ずつ順に（主プロセスも順に並べるが、こちらでも追い越させない）。
   let tail: Promise<void> = Promise.resolve();
@@ -89,9 +91,10 @@ export function startAppSettingsSync<S>(
   let writeGeneration = 0;
 
   /**
-   * 書けなかった値は効かせない: 書こうとした鍵を、店をディスクにある値へ戻す。ただし応答を待つ間に
-   * 利用者が同じ鍵をまた変えていたら（店の値が書こうとした値と違う）、その新しい値は残す（続く書き込みが
-   * それを書く）。戻すと新しい値まで消し、続く書き込みもディスクの値を書いてしまう（GPT の審査）。
+   * 書き込みに失敗した値は反映しない。書こうとしたキーのストアの値を、ディスク上の値へ戻す。ただし応答を
+   * 待つ間に利用者が同じキーをまた変えていた場合（ストアの値が書こうとした値と違う場合）は、その新しい
+   * 値を残す。続く書き込みがそれを書くためで、戻すと新しい値まで消し、続く書き込みもディスク上の値を
+   * 書いてしまう（GPT の審査）。
    */
   const restore = (keys: readonly AppSettingKey[], patch: Partial<AppPrefs>): void => {
     const current = store.getState().appSettings;
@@ -150,9 +153,9 @@ export function startAppSettingsSync<S>(
     });
   };
 
-  // 未保存確認が許可した直後に、前の応答待ちでまだ送っていない鍵を主へ送る。
-  // 主は受け取った順に書くので、先の書き込みを追い越さない。応答の反映もこちらの列で
-  // 順序を保つ。確認後にさらに待って、新しい編集中の変更を見落とす時間は作らない。
+  // 未保存確認が許可した直後に、前の応答待ちでまだ送っていないキーを主へ送る。主は受け取った順に
+  // 書くので、先の書き込みを追い越さない。応答の反映もこちらの列で順序を保つ。確認後にさらに
+  // 待って、新しい編集中の変更を見落とす時間は作らない。
   const flushPendingWrites = (): void => {
     const batch = takePending();
     if (batch === null) return;

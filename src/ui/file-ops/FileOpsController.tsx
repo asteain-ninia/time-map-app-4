@@ -225,9 +225,9 @@ export interface FileOpsControllerProps {
    */
   readonly onBaseMapImageChange?: (image: Uint8Array) => void;
   /**
-   * 読み込みを始めた（`active` 真。主プロセスへ頼む直前で、未保存の確認のあと）・その 1 回が終わった
-   * （偽。反映した・やめた・失敗した、のどれでも）。引いている最中の押下を、反映まで待たずに取り消すのに
-   * 使う（`docs/ui-redesign/README.md` の B-3）。
+   * 読み込みを開始したとき（`active` が真。主プロセスへ依頼する直前で、未保存の確認の後）と、その 1 回が
+   * 終了したとき（偽。反映・中止・失敗のどれでも）に呼ぶ。引いている最中の押下を、反映まで待たずに取り
+   * 消すために使う（`docs/ui-redesign/README.md` の B-3）。
    */
   readonly onLoadActivity?: (active: boolean) => void;
   /**
@@ -253,8 +253,8 @@ export interface FileOpsControllerProps {
    */
   readonly onSaveStatusChange?: (status: SaveStatus) => void;
   /**
-   * 状態行の「直前の結果」枠（設計書 §H.5）。保存の成否をここへ書く。これまで成功は
-   * どこにも出ず、失敗だけが OS の警告ボックスに出ていた（C6 / N-21）。
+   * 状態行の「直前の結果」枠（設計書 §H.5）。保存の成否をここに表示する。これまで成功はどこにも
+   * 表示されず、失敗だけが OS の警告ボックスに表示されていた（C6 / N-21）。
    */
   readonly statusMessages?: StatusMessageStore;
   /** 診断ログ（FR-117）。保存の途中の例外の、画面に出さない元の文を残す。 */
@@ -391,11 +391,11 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   onSaveStatusChangeRef.current = props.onSaveStatusChange;
 
   // このセッションで「上書きしてよい」と確認できた保存先。**確認は初回の 1 回だけ**にする
-  // （毎回聞くと確認が儀式になり、読まずに押すようになる）。ここに載るのは
-  //   (a) 利用者が上書き確認で「上書き保存する」を押した先（その保存をキャンセルしたら外す。B608）
-  //   (b) 名前を付けて保存で利用者自身が選んだ先（main のネイティブダイアログが既に聞いている）
-  // の 2 つだけ。**自動保存では載せない** — 自動保存が先に走ったせいで確認が一度も出ない、
-  // という抜け道を作らないため。宣言がここにあるのは publishSaveStatus が読むからである。
+  // （毎回確認すると形骸化し、読まずに押すようになる）。登録されるのは (a) 利用者が上書き確認で
+  // 「上書き保存する」を押した保存先（その保存をキャンセルしたら削除する。B608）、(b) 名前を付けて
+  // 保存で利用者自身が選んだ保存先（main のネイティブダイアログで確認済み）の 2 つだけ。**
+  // 自動保存では登録しない**。自動保存が先に実行されたために確認が一度も表示されない、という抜け
+  // 道を作らないため。宣言がここにあるのは publishSaveStatus が参照するため。
   const overwriteConfirmedRef = useRef<Set<string>>(new Set());
 
   // 最後にそのパスのファイルと同じだと分かっている中身（バグ狩り 2026-11-08-3 の 1-5 と、その GPT の審査）。
@@ -442,13 +442,13 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     };
   }, []);
 
-  // 状態行の「直前の結果」枠（設計書 §H.5）。保存の成否をここへ書く。これまで成功は
-  // どこにも出ず、失敗だけが OS の警告ボックスに出ていた（C6 / N-21）。
+  // 状態行の「直前の結果」枠（設計書 §H.5）。保存の成否をここに表示する。これまで成功はどこにも
+  // 表示されず、失敗だけが OS の警告ボックスに表示されていた（C6 / N-21）。
   const statusMessagesRef = useRef(props.statusMessages);
   statusMessagesRef.current = props.statusMessages;
 
-  // 保存先が変わる唯一の経路（新規 / 読み込み / 保存）。ここを通ったら必ずホストへ知らせる
-  // ので、タイトルと状態行が古い保存先を映したままになることが構造的に起きない。
+  // 保存先が変わる唯一の経路（新規 / 読み込み / 保存）。ここを通過した際は必ずホストへ
+  // 通知するため、タイトルと状態行に古い保存先が表示されたままになることは構造的に起きない。
   const applyContext = useCallback(
     (next: SaveContext) => {
       contextRef.current = next;
@@ -563,9 +563,10 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   // staged (a no-op to promote / discard), mirroring `pendingAssetsRef`.
   const pendingLoadTokenRef = useRef<string | null>(null);
 
-  // 主プロセスへ送った保存先の確定（commitLoadedPath）の返事を待つ約束（B206）。保存はこれが落ち着いて
-  // から行き先を決める: 返事が「動かさなかった」なら描画側は保存先を取り下げるので、その前に始めた
-  // 上書き保存が、主プロセスの指したままの前のファイルへ新しい中身を書かないようにする。
+  // 主プロセスへ送った保存先の確定（commitLoadedPath）の応答を待つ Promise（B206）。保存処理はこの
+  // 処理が完了してから保存先を決める。応答が「動かさなかった」ならレンダラー側は保存先を取り
+  // 下げるため、その前に開始した上書き保存が、主プロセスが参照したままの前のファイルへ新しい内容を書き
+  // 込まないようにする。
   const loadCommitRef = useRef<Promise<void>>(Promise.resolve());
 
   // 増分 8D — 「世代から開いた」印の一時保持。トークンと同じタイミングで保持し、同じタイミングで
@@ -589,8 +590,9 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   useEffect(() => {
     // 設定の確定が、差し替える前の背景地図の参照へ「いまのバイト」を結び付けるのに使う読み口。
     staging.bindCurrentBytes(() => loadedAssetsRef.current.baseMapImage);
-    // B897: 開いたファイルの画像が読めずに同梱の地図へ替わったら、1 回だけ知らせる。設定で選んだ画像は、選んだときに
-    // 断るのでここでは言わない。開く途中の描画からも届くので、修復などの知らせが出たあとへ回し、後ろへ続ける。
+    // B897: 開いたファイルの画像が読み込めずに同梱の地図へ切り替わった場合、1 回だけ通知する。設定で選んだ画像は
+    // 選択時に拒否するため、ここでは通知しない。開く途中の描画からも呼ばれるため、修復などの通知が表示されたあとに
+    // 続けて表示する。
     staging.bindUnusable((bytes) => {
       if (openedBaseMapRef.current !== bytes) return;
       openedBaseMapRef.current = null;
@@ -612,7 +614,8 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       if (bytes === undefined || bytes === loadedAssetsRef.current.baseMapImage) return;
       loadedAssetsRef.current = { ...loadedAssetsRef.current, baseMapImage: bytes };
       onBaseMapImageChangeRef.current?.(bytes);
-      // 保存済み（新規・開いた・書けた）の基準と同じ参照・同じバイトへ戻ったなら、印は立てず（立っていれば下ろす）。
+      // 保存済み（新規作成・開いたとき・保存成功時）の基準と同じ参照・同じバイト列へ戻った場合は、未保存の印を
+      // 付けない（付いていれば消す）。
       const saved = savedBaseMapRef.current;
       const matchesSaved = saved !== null && saved.ref === ref && saved.bytes === bytes;
       s.markBaseMapBytesDirty(matchesSaved);
@@ -938,10 +941,10 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         // と出て、B を保存済みと誤認したまま終了する事故が起きる）。
         const sameDocument = contextRef.current === saveStartContextRef.current;
 
-        // 名前を付けて保存の **ネイティブダイアログを通ったか** で「確認済み」を決める（A7）。
-        // 以前は保存前の needsSaveAs で見ていたので、既に保存先があるプロジェクトからの
-        // 「名前を付けて保存」が載らず、直後の Ctrl+S でまた聞かれていた。**自動保存では
-        // 載せない** — ネイティブダイアログを通っていない自動保存はここで真にならない。
+        // 名前を付けて保存の **ネイティブダイアログを通ったか** で「確認済み」を判定する（A7）。
+        // 以前は保存前の needsSaveAs で判定していたため、既に保存先があるプロジェクトからの「名前を
+        // 付けて保存」が登録されず、直後の Ctrl+S で再び確認されていた。**自動保存では登録しない
+        // **。ネイティブダイアログを通っていない自動保存はここで真にならない。
         if (info.viaSaveAsDialog && info.origin === 'manual') {
           overwriteConfirmedRef.current.add(path);
         }
@@ -957,8 +960,8 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         // own generation guard. A normal edit / settings change does NOT touch the context
         // (only new / load / save do), so the common path still applies here.
         if (sameDocument) {
-          // 保存できた時刻は **同じ文書のときだけ** 動かす（A6）。古いファイルの保存完了が
-          // 新しく開いたファイルの「最終保存」を汚さないようにする。
+          // 保存時刻は **同じ文書のときだけ** 更新する（A6）。古いファイルの保存完了によって、
+          // 新しく開いたファイルの「最終保存」が上書きされないようにする。
           savedAtMsRef.current = Date.now();
           // 書けたので、前の自動保存の失敗の知らせは消す（B201）。
           autoSaveFailureRef.current = null;
@@ -968,9 +971,10 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
           lastWrittenRef.current = written === null ? null : { path, snapshot: written };
           if (written !== null) {
             savedBaseMapRef.current = { ref: written.domain.baseMap, bytes: written.baseMapImage };
-            // 書いている間に背景地図を取り消し・差し替えていたら、いまの画像はディスク（書けた中身）と
-            // 違うので印を立て直す（同じなら下ろす）。領域の比べ方は source・meta しか見ないので、
-            // この印が無いと、書いている間に前の画像へ戻した状態を保存済みと読む（GPT の審査）。
+            // 書き込み中に背景地図の取り消しや差し替えが行われていたら、現在の画像はディスク上の
+            // 保存内容と異なるため、未保存の印を付け直す（同じなら消す）。領域の比較は source・meta
+            // のみを見るため、この処理がないと、書き込み中に前の画像へ戻した状態が保存済みと判定される
+            // （GPT の審査）。
             const live = store.getState();
             live.markBaseMapBytesDirty(
               live.domain.baseMap === written.domain.baseMap &&
@@ -1001,8 +1005,8 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       isDirty: () => store.getState().projectDirty,
       promptUnsaved: (replacement) =>
         new Promise<UnsavedChoice>((resolve) => {
-          // 板が焦点を取る前に止める。止めないと、一覧の入力欄の焦点外れが
-          // 打ちかけを捨て、［キャンセル］でも戻らない（所有者の決まり 2026-12-20）。
+          // ダイアログがフォーカスを奪う前に止める。止めないと、一覧の入力欄からフォーカスが外れた
+          // 際に入力中の内容が破棄され、［キャンセル］でも戻らない（所有者の決まり 2026-12-20）。
           const releaseLedgerDraft = replacement?.ledger
             ? ledgerDraftStatus?.hold()
             : undefined;
@@ -1118,8 +1122,9 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         // 届く）ここで捨てる。残すと、新しいプロジェクトの上に出たままになり、設定の［保存］で入る。
         staging.discard();
         promotePendingAssets();
-        // 修復していない普通のファイルなら、いまの中身がそのファイルの中身（上書き保存で書くのを省く相手）。
-        // 修復した中身・世代から戻した中身は、そのパスのファイルと違うので覚えない（次の保存は書く）。
+        // 修復していない通常のファイルであれば、現在の内容がそのファイルの内容と一致する（上書き保存の書き
+        // 込みを省略する際の比較対象）。修復した内容や世代から戻した内容は、そのパスのファイルと異なるため
+        // 記録しない（次回の保存では書き込む）。
         lastWrittenRef.current =
           info?.repaired === true || restoredFrom !== null
             ? null
@@ -1180,13 +1185,14 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       reportRepairOutcome: (summary) => {
         statusMessagesRef.current?.notice(REPAIR_STRINGS.loaded(summary));
       },
-      // 開くときに下位領域の記録を移した件数（B58）。修復の知らせがあれば、その後ろへ続ける（状態行は置き換え
-      // なので、別の文にすると先の知らせが消える）。
+      // 開くときに下位領域の記録を移行した件数（B58）。修復の通知があれば、その後ろに続けて表示する（状態行は
+      // 上書きで置き換わるため、別々に表示すると先の通知が消える）。
       reportOwnSeriesMoved: (count: number) => {
         statusMessagesRef.current?.noticeAfter(REPAIR_STRINGS.movedToOwnSeries(count));
       },
-      // B324: 記録を変えない知らせ。反映後の状態行で他の知らせに続ける。数え終わるのは開いた後なので、その間に
-      // 出た別の結果（保存した・編集を確定した など）があれば、その文もボタンも消さずに後ろへ続ける。
+      // B324: 記録を変更しない通知。反映後の状態行で他の通知に続けて表示する。集計が終わるのはファイルを開いた
+      // 後なので、その間に表示された別の結果（保存した・編集を確定した など）があれば、その文言やボタンを
+      // 消さずに後ろへ追記する。
       reportUnsharedSeams: (count: number) => {
         statusMessagesRef.current?.noticeAfterKeepingAction(REPAIR_STRINGS.unsharedSeams(count));
       },
@@ -1271,10 +1277,10 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   // 名前とフルパスを見せて聞く。保存先が決まっていない新規は従来どおり名前を付けて保存へ落ちる
   // ので、ここでは聞かない（main のネイティブダイアログが聞く）。
   /**
-   * 保存の結末を状態行へ 1 か所で出す（A5）。**成功と失敗の唯一の常設の場所は状態行**
-   * なので、書き込み失敗を OS の警告ボックスにも出す二重通知はやめた（設計書 §H.5）。
-   * 「やめました」は成功の色味ではなく中立で出す（緑で出すと保存できたと読み違える）。
-   * 成功の文言は onSaved（ファイル名を知っている側）が出す。
+   * 保存の結果を状態行の 1 か所にまとめて表示する（A5）。**成功と失敗の唯一の常設の場所は状態行**
+   * なので、書き込み失敗を OS の警告ボックスにも表示する二重通知はやめた（設計書 §H.5）。
+   * 「やめました」は成功の色ではなく中立の色で表示する（緑で表示すると保存できたと誤認される）。
+   * 成功の文言は onSaved（ファイル名を把握している側）が表示する。
    */
   const reportSaveOutcome = useCallback((outcome: SaveOutcome): void => {
     switch (outcome.kind) {
@@ -1488,7 +1494,8 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       // 次の保存はこのあとに送られるため、メインプロセスは先にこの通知を受け取る（commitLoadedPath と
       // 同じ）。
       if (api !== null) void api.forgetSaveTarget().catch(() => undefined);
-      // B180: 設定で選んで置いてある背景地図の画像も、前のプロジェクトのものなので捨てる（読み込みと同じ）。
+      // B180: 設定で選択して保持している背景地図の画像も、前のプロジェクトのものなので破棄する（読み込み時と
+      // 同じ）。
       staging.discard();
       // BUG #6 fix: a new project has NO loaded assets — drop any retained base-map
       // bytes from a previously-loaded project so 新規 after a load does not
@@ -1596,8 +1603,8 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       // 止まる）。書かないことを黙っていると誤解のまま作業が進むので、状態行の
       // 「最終保存」枠に静かに出しておく（publishSaveStatus の autoSaveArmed）。
       if (!autoSaveArmed()) return;
-      // A4-b: 変更が無いなら書かない。dirty でなくても毎ティック書いていたので、
-      // 何も編集していない日でもファイルの更新時刻とバックアップ世代が動いていた。
+      // A4-b: 変更が無いなら書き込まない。dirty でなくても毎ティック書き込んでいたため、何も
+      // 編集していない日でもファイルの更新時刻とバックアップ世代が変わっていた。
       if (!store.getState().projectDirty) return;
       // A4-c: 自動保存は「直前の結果」を書き替えない別の経路を通る（bridge の autoSave）。B201:
       // 保存できなかったことは「最終保存」の枠へ表示する（結果を捨てると、ディスクがいっぱい・他の
@@ -1644,7 +1651,8 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     // 断ったら理由を出す（B473）。黙ると、窓を閉じる操作が効かなかったようにしか見えない。縦横比を
     // 聞く画面は自分の中に出し、ほかは状態行に出す。
     const cleanup = registerWindowClose(async () => {
-      // 保存の前の確認を待つ保存は排他の鍵を取らない。先に見ないと、保存の終わりを待って、書けた直後に終了する（B609）。
+      // 保存前の確認を待つ保存は排他ロックを取らない。先に確認しないと、保存の完了を待って、書き込めた直後に終了する
+      // （B609）。
       if (preSaveWaitingRef.current) {
         statusMessagesRef.current?.failure(CLOSE_REFUSED_STRINGS.blockedByDialog);
         return false;
@@ -1685,8 +1693,9 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     if (api === null || registerBasemapReplace === undefined) return undefined;
     const run = (): Promise<void> =>
       runExclusive(() => {
-        // 選び始めの印。処理が終わる前に設定が閉じられたら（discard）、終わっても登録されない。排他の鍵を
-        // 取ってから付ける（続けて 2 回押したとき、捨てられる 2 回目が 1 回目の印を無効にしない。B611）。
+        // 選択開始の印。処理が終わる前に設定が閉じられたら（discard）、終わっても登録されない。排他
+        // ロックを取ってから付ける（続けて 2 回押したとき、破棄される 2 回目が 1 回目の印を無効にしない。
+        // B611）。
         const ticket = staging.begin();
         return runBasemapReplace({
           // main opens the image dialog + reads the file; renderer gets the bytes or the reason.
@@ -1834,10 +1843,10 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
           data-testid="file-ops-backdrop"
           aria-hidden="true"
           onPointerDown={keepFocusOnBackdropPress}
-          // 終了・入れ替えの確認と、続く上書き・保存前の確認（板は 1200）が出て
-          // いる間は、背後を覆う層も重なりの画面（1000）より上に敷く（1150）。
-          // そうしないと確認の板の外で重なりの画面を操作できてしまう。修復・
-          // 以前の保存の一覧だけのときは従来どおり CSS の 900（板は 1000）。
+          // 終了・入れ替えの確認と、続く上書き・保存前の確認（ダイアログは 1200）が出ている間は、
+          // 背後を覆う層も重なりの画面（1000）より上に表示する（1150）。そうしないと確認
+          // ダイアログの外で重なりの画面を操作できてしまう。修復・以前の保存の一覧だけのときは
+          // 従来どおり CSS の 900（ダイアログは 1000）。
           {...(pendingUnsaved !== null || pendingOverwrite !== null || pendingPreSave !== null
             ? { style: { zIndex: 1150 } }
             : {})}

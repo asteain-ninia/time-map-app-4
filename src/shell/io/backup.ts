@@ -382,8 +382,8 @@ export async function runBackup(
     const toDelete = selectBackupsToDelete(baseName, before, maxGenerations, keep)
       // 今回作成したばかりの世代は最新のため、念のため削除対象から外す。
       .filter((name) => name !== newName);
-    // 1) 最初に、確定済みの正規ファイルから新しいバックアップを作成する。
-    //    間引きを始める前にコピーが完了するよう await する。
+    // 1) 最初に、確定済みの正規ファイルから新しいバックアップを作成する。削除を始める前にコピーが
+    // 完了するよう await する。
     const newPath = joinPath(dir, newName);
     try {
       await fs.copyFile(joinPath(dir, baseName), newPath);
@@ -392,8 +392,8 @@ export async function runBackup(
       return { ok: false, created, message: [reasonOf(error), ...(leftover === null ? [] : [leftover])].join(' / ') };
     }
     created = true;
-    // 2) 新しいバックアップを作成した後でのみ、古い超過分を間引く（教訓 5.22: 先に削除して途中で
-    //    異常終了した場合に、世代数が期待より少なくならないようにする）。
+    // 2) 新しいバックアップを作成した後でのみ、古い超過分を削除する（教訓 5.22: 先に削除して途中で
+    // 異常終了した場合に、世代数が期待より少なくならないようにする）。
     for (const name of toDelete) await fs.remove(joinPath(dir, name));
     return { ok: true, createdName: newName, deletedNames: toDelete };
   } catch (error) {

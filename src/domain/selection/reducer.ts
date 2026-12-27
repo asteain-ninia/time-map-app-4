@@ -198,16 +198,16 @@ function onPointerDown(
     }
 
     case HIT_KIND.Edge:
-      // アクティブ地物の辺の中点ハンドルを押下したときは、選択変更ではなく U24 が担う新規頂点追加
-      // 操作 `EDIT_TOOL.EdgeAdd` の開始となる（FR-87）。辺のハンドルはすでにアクティブな地物にのみ
-      // 表示されるため、押下時に再選択や消去は行わず、選択集合とアクティブ地物をそのまま維持する
-      // （教訓 5.9）。他の押下と同様に一時状態は破棄するが、ここでは頂点ドラッグや矩形選択の作成
-      // 中の形は準備しない。
+      // アクティブ地物の辺の中点ハンドルを押下したときは、選択変更ではなく U24 が担う
+      // 新規頂点追加操作 `EDIT_TOOL.EdgeAdd` の開始となる（FR-87）。辺のハンドルはすでに
+      // アクティブな地物にのみ表示されるため、押下時に再選択や消去は行わず、選択集合とアクティブ
+      // 地物をそのまま維持する（教訓 5.9）。他の押下と同様に一時状態は破棄するが、ここでは頂点
+      // ドラッグや矩形選択のドラフトは準備しない。
       return base;
 
     case HIT_KIND.Empty:
-      // 空白を押下したときは、矩形選択の作成中の形を開始する（教訓 5.8）。
-      // そのまま移動しなければ、解放時に選択状態を消去する。
+      // 空白を押下したときは、矩形選択のドラフトを開始する（教訓 5.8）。そのまま移動しなければ、
+      // 解放時に選択状態を消去する。
       return withTransient(base, {
         phase: POINTER_PHASE.RectangleDraft,
         origin: at,
@@ -227,9 +227,9 @@ function applyVertexClick(
   vertexId: VertexId,
   shiftHeld: boolean,
 ): SelectionState {
-  // 通常クリックは置換、Shift+クリックは切り替えとして動作する（FR-80）。
-  // どちらも `state.ts` にある単一の頂点集合実装へ委譲し、この操作経路と薄いストアで同じ意味論を
-  // 共有する（教訓 5.29、単一の真実源）。
+  // 通常クリックは置換、Shift+クリックは切り替えとして動作する（FR-80）。どちらも `state.ts` にある
+  // 単一の頂点集合実装へ委譲し、この操作経路と薄いストアで同じ挙動を共有する（教訓 5.29、単一の
+  // 真実源）。
   return shiftHeld
     ? toggleVertex(state, ownerFeatureId, vertexId)
     : replaceVertices(state, ownerFeatureId, new Set([vertexId]));

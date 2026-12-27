@@ -34,8 +34,8 @@ function nameInYearOf(histories: readonly FeatureHistory[], features: readonly F
   const latest = lazyLatestNames(histories, calendar);
   return (id, year) => {
     const feature = features.find((f) => f.id === id);
-    // 見ている年に居る地物は、その年の呼び方（名前が無ければ id）だけで呼ぶ（仮決定 74）。
-    // 消える年・再び現れる年の名前へ進まない。記録から引くのは見ている年に居ない地物だけ。
+    // 見ている年に存在する地物は、その年の呼び方（名前が無ければ id）だけで呼ぶ（仮決定 74）。
+    // 消える年・再び現れる年の名前へ進まない。記録から引くのは見ている年に存在しない地物だけ。
     if (feature !== undefined) return featureDisplayName(feature);
     return featureDisplayNameIn(histories, id, year, calendar, latest) ?? idToString(id);
   };
@@ -120,8 +120,10 @@ export function reparentCarryNotice(
 }
 
 /**
- * `at` に `targetIds` を `destination` へ移すと、後の年に互いを上位領域にする記録になるので確定できない、という断りの文
- * （そうならなければ null）。`carryAcrossAbsence` は、ダイアログの「存在しない期間を越えて引き継ぐか」の選択。確定の断り（`domain/affiliation/parent-cycle-refusal.ts`）と同じ計画・同じ文で、押す前に言う。
+ * `at` に `targetIds` を `destination` へ移すと、より新しい年に互いを上位領域にする記録になるため確定できない、という
+ * 拒否の文言（そうならなければ null）。`carryAcrossAbsence` は、ダイアログの「存在しない期間を越えて引き継ぐか」の
+ * 選択。確定時の拒否（`domain/affiliation/parent-cycle-refusal.ts`）と同じ計画・同じ文言で、ボタンを押す前に
+ * 表示する。
  */
 export function reparentCycleNotice(
   histories: readonly FeatureHistory[],
@@ -141,9 +143,9 @@ export function reparentCycleNotice(
   const latest = lazyLatestNames(histories, calendar);
   const nameOf = (id: FeatureId): string => {
     const feature = features.find((f) => f.id === id);
-    // 見ている年に居る地物は、その年の呼び方（名前が無ければ id）だけで呼ぶ（仮決定 74）。
-    // 輪になる年の名前へ進むと、同じ板のほかの行（id）と食い違う。記録から引くのは
-    // 見ている年に居ない地物だけ。
+    // 見ている年に存在する地物は、その年の呼び方（名前が無ければ id）だけで呼ぶ（仮決定 74）。
+    // 輪になる年の名前へ進むと、同じダイアログのほかの行（id）と食い違う。記録から引くのは見ている
+    // 年に存在しない地物だけ。
     if (feature !== undefined) return featureDisplayName(feature);
     return featureDisplayNameIn(histories, id, cycle.at, calendar, latest) ?? idToString(id);
   };
@@ -167,8 +169,8 @@ export function nowhereLines(
 }
 
 /**
- * 下位領域を全て失って、より古いどの年にも存在しなくなり、後の年から始まる集約地物の文（始まる年の古い順。存在しなくなる年・
- * 始まる年・現れ方ごとに 1 文。無ければ空。B763）。
+ * 下位領域を全て失って、より古いどの年にも存在しなくなり、より新しい年から始まる集約地物の文（始まる年の古い順。
+ * 存在しなくなる年・始まる年・現れ方ごとに 1 文。無ければ空。B763）。
  */
 export function startsLaterLines(
   histories: readonly FeatureHistory[],
@@ -195,8 +197,9 @@ export function startsLaterLines(
 }
 
 /**
- * 下位領域を全て失う集約地物の予告の全部（合体（結合）と、形を無くす確定）。確定の年から存在しなくなるもの、どの年にも
- * 存在しなくなるもの（{@link nowhereLines}）、後の年から始まるもの（{@link startsLaterLines}）、後の年に存在しなくなる・再び存在するもの（{@link emptiedParentLines}）の順。
+ * 下位領域を全て失う集約地物の予告文全体（合体（結合）と、形を無くす確定）。確定の年から存在しなくなるもの、どの
+ * 年にも存在しなくなるもの（{@link nowhereLines}）、より新しい年から始まるもの（{@link startsLaterLines}）、より
+ * 新しい年に存在しなくなる・再び存在するもの（{@link emptiedParentLines}）の順。
  */
 export function emptiedNoticeLines(
   histories: readonly FeatureHistory[],
@@ -218,14 +221,20 @@ export function emptiedNoticeLines(
   ];
 }
 
-/** 所属変更で下位領域を全て失い、「この年から存在しなくなります」とは別の文で言う集約地物（{@link reparentEmptiedNotice}）。 */
+/**
+ * 所属変更で下位領域を全て失い、「この年から存在しなくなります」とは別の文言で表示する集約地物
+ * （{@link reparentEmptiedNotice}）。
+ */
 export interface ReparentEmptiedNotice {
   /** その集約地物。確定の年から存在しなくなる文では言わない。 */
   readonly ids: ReadonlySet<FeatureId>;
   readonly lines: readonly string[];
 }
 
-/** `at` に `targetIds` を `destination` へ移すと、どの年にも存在しなくなる集約地物（B576）・後の年から始まる集約地物（B763）と、その文。引数は {@link reparentCarryNotice} と同じ。 */
+/**
+ * `at` に `targetIds` を `destination` へ移すと、どの年にも存在しなくなる集約地物（B576）・より新しい年から始まる
+ * 集約地物（B763）と、その文。引数は {@link reparentCarryNotice} と同じ。
+ */
 export function reparentEmptiedNotice(
   histories: readonly FeatureHistory[],
   features: readonly Feature[],
@@ -281,7 +290,8 @@ export function emptiedParentLines(
         disappeared = true;
         continue;
       }
-      // 前に消えてから一度も戻っていない（あいだの年は確定の前から存在しない）なら、消えたままなので言わない。
+      // 前に消えてから一度も戻っていない（あいだの年は確定の前から存在しない）なら、消えたままなので
+      // 表示しない。
       const back = p.returns.some((r) => compare(previous, r, calendar) < 0 && compare(r, iv.start, calendar) <= 0);
       if (!disappeared || back) events.push({ featureId: p.featureId, at: iv.start, kind: disappeared ? 'again' : 'later' });
       disappeared = true;
@@ -318,9 +328,9 @@ export function emptiedParentLines(
 }
 
 /**
- * 引き継ぎが形だけ無い期間を越えて再び現れる記録まで届く所の知らせ（B389）。
- * 板はこれが空でないときだけ「越えるか止めるか」の選択を出す。年の計算は
- * 確定と同じ計画（`planParentCarry` の `absenceCrossings`）。
+ * 引き継ぎが形だけ無い期間を越えて再び現れる記録まで届く所の知らせ（B389）。ダイアログはこれが
+ * 空でないときだけ「越えるか止めるか」の選択肢を表示する。年の計算は確定と同じ計画
+ * （`planParentCarry` の `absenceCrossings`）。
  */
 export function reparentAbsenceCrossingLines(
   histories: readonly FeatureHistory[],

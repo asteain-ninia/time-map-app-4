@@ -137,8 +137,9 @@ function boxOf(mp: LibMultiPolygon): LibBox | undefined {
 }
 
 /**
- * 外接矩形が離れているか。計算ライブラリは同じ条件で空の共通部分を返すが、その前に全部の辺を並べるので、
- * 頂点の多い面では先に見分けたほうが速い。頂点の無いリングがあれば、ライブラリに断らせるために偽を返す。
+ * 外接矩形が離れているか判定する。計算ライブラリは同じ条件で空の共通部分を返すが、その前に全部の辺を
+ * 並べるので、頂点の多い面では先に判定したほうが速い。頂点の無いリングがあれば、計算ライブラリに
+ * 拒否させるために偽を返す。
  */
 function boxesApart(a: LibMultiPolygon, b: LibMultiPolygon): boolean {
   const [p, q] = [boxOf(a), boxOf(b)];
@@ -294,8 +295,8 @@ function runKernelAndConvert(
     geo = produce();
   } catch {
     // 計算ライブラリの例外や、非有限の頂点による `createCoordinate` の有限性検査の例外は拒否として
-    // 扱う。黙って空の成功にしたり、例外を外へ漏らしたりしてはならない。
-    // 防御層は必ずこれを表に出す（R2）。
+    // 扱う。空の成功として扱ったり、例外を外へ漏らしたりしてはならない。防御層は必ずこれを
+    // 表面化させる（R2）。
     return {
       status: BOOLEAN_OP_STATUS.Rejected,
       op,
@@ -652,8 +653,8 @@ function finalizeOk(op: BooleanOp, raw: GeoMultiPolygon, allowCollapsedTrimTrian
   const result: GeoMultiPolygon = dropCollinearRings(dropSubGridFoldBacks(op, quantized));
   const violations = checkMultiPolygonInvariants(result);
   if (violations.length > 0) {
-    // 折り返し除去が本来通っていた演算を拒否へ変えないための安全網である（先読み審査の範囲4・止める
-    // 指摘2）。除去前の結果が検査を通るならそちらを返す。
+    // 折り返し除去が本来成功していた演算を拒否へ変えないための安全策である（先読み審査の範囲4・
+    // 止める指摘2）。除去前の結果が検査を通るならそちらを返す。
     const before = dropCollinearRings(quantized);
     if (checkMultiPolygonInvariants(before).length === 0) {
       return { status: BOOLEAN_OP_STATUS.Ok, result: before };
@@ -773,10 +774,10 @@ export function settledIntersection(a: GeoMultiPolygon, b: GeoMultiPolygon): Boo
 }
 
 /**
- * 差集合（A − B）を座標の格子上の整数で計算し直す。{@link difference} が拒否した場合か、
- * 結果が面積の検算に合わない場合に、重なりを削る演算だけが使う（{@link settledIntersection} が
- * 見つけた重なりは、同じ丸め誤差で差も失敗しやすい。計算ライブラリは拒否せずに「何も引かない」
- * 結果を返すこともある。B457）。呼び出し側は結果の面積を必ず検算する。
+ * 差集合（A − B）を座標の格子上の整数で計算し直す。{@link difference} が拒否した場合か、結果が
+ * 面積の検算に合わない場合に、重なりを削る演算だけが使う。{@link settledIntersection} が見つけた
+ * 重なりは、同じ丸め誤差で差も失敗しやすい。計算ライブラリは拒否せずに「何も引かない」結果を
+ * 返すこともある（B457）。呼び出し側は結果の面積を必ず検算する。
  */
 export function settledDifference(a: GeoMultiPolygon, b: GeoMultiPolygon): BooleanOpResult {
   return settle(BOOLEAN_OP.Difference, a, b);
@@ -820,8 +821,8 @@ export function settledUnion(a: GeoMultiPolygon, b: GeoMultiPolygon): BooleanOpR
 }
 
 /**
- * `area` が、`parts` のすべての頂点を中か境界の近く（座標の格子 2 つ分以内）に持つか。組み直した和と共通部分は、
- * 計算ライブラリの同じ誤りで同じ片をそろって見落とすことがあり、面積の比較だけでは気付けない。
+ * `area` が、`parts` のすべての頂点を内部か境界の近く（座標の格子 2 つ分以内）に含むか。組み直した和と
+ * 共通部分は、計算ライブラリの同じ誤りで同じ片をそろって見落とすことがあり、面積の比較だけでは気付けない。
  */
 function coversVertices(area: GeoMultiPolygon, parts: GeoMultiPolygon): boolean {
   const key = (p: WorldCoordinate): string => `${String(toCell(p.lon))},${String(toCell(p.lat))}`;
@@ -856,8 +857,9 @@ function landAndPerimeter(mp: GeoMultiPolygon): { readonly land: number; readonl
 /** {@link settle} の組み直し方。 */
 interface Rebuild {
   /**
-   * 検査を通った形状を答えにしてよいか。面に 1 点だけでつながった針は、折り返しとして除去しても検査を通るが、
-   * 針の土地が消える。そのような形状を退けると、除去する前の形状から組み直し、針は別の片になる。
+   * 検査を通った形状を結果として採用してよいか判定する。面に 1 点だけでつながった針は、折り返しとして
+   * 除去しても検査を通るが、針の土地が消える。そのような形状を不採用にすると、除去する前の形状から組み直し、
+   * 針は別の片になる。
    */
   readonly accepts: (result: GeoMultiPolygon) => boolean;
   /** 丸めた形状を計算ライブラリへ通す前に、辺を直す。 */
@@ -994,9 +996,9 @@ function fromCells(mp: LibMultiPolygon, origin: Cell): GeoMultiPolygon {
 /**
  * 辺が自身の端点でない頂点の座標の格子（格子間隔の半分以内）を通る場合、その頂点を通るように折る。
  * 丸めによって交差した辺を組み直す前に通す。これを省いて組み直すと、ほぼ平行な 2 辺の交点が毎回 1
- * 格子分だけ隣へ丸まり、交差位置が辺に沿って 1 格子分ずつ進んで収束しない形状がある
- * （{@link dropThinPieces} でも終了するが、移動した跡の頂点が残り、削減処理がそれを境界に持ち込んで
- * 重なりの解決が収束しなくなる例があった）。
+ * 格子分だけ隣へ丸まり、交差位置が辺に沿って 1 格子分ずつ進んで収束しない形状がある。
+ * {@link dropThinPieces} でも終了するが、移動した跡の頂点が残り、削減処理がそれを境界に持ち込んで
+ * 重なりの解決が収束しなくなる例があった。
  */
 function bendThroughNearVertices(mp: LibMultiPolygon): LibMultiPolygon {
   const vertices = mp.flat(2).sort((p, q) => p[0] - q[0]);

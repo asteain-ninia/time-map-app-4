@@ -59,8 +59,8 @@ export const DEFAULT_REPARENT_TARGET_STYLE: TargetHighlightStyle = {
 };
 
 /**
- * 既定の所属変更用新しい上位領域（移動先領域）強調スタイル。
- * 移動する対象と区別できるようオレンジ色にする。
+ * 所属変更で使う、新しい上位領域（移動先領域）を強調する既定のスタイル。移動する対象と
+ * 区別できるようオレンジ色にする。
  */
 export const DEFAULT_REPARENT_PARENT_STYLE: TargetHighlightStyle = {
   fill: 'rgba(255, 112, 67, 0.28)',
@@ -87,7 +87,7 @@ export const DEFAULT_MARKED_TARGET_STYLE: TargetHighlightStyle = {
   strokeWidthPx: 3,
 };
 
-/** 世界を一周する輪郭を持つ面（技術方針 §6.27）。平らな多角形では書けないので、面の計算の形で渡す。 */
+/** 世界を一周する輪郭を持つ面（技術方針 §6.27）。平面の多角形では表現できないため、面の計算用の形式で渡す。 */
 export interface CirclingTargetShape {
   readonly world: WorldArea;
   /** 範囲を測るための、1 周分の輪。 */

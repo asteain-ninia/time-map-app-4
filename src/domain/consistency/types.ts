@@ -68,8 +68,9 @@ export interface ConflictSpan {
 }
 
 /**
- * 重なりの時刻。`point` はその年だけを調べた検出（後の年を見ていないので、終わりを言わない）。
- * `range` は後の年まで調べた検出で、途切れたら期間が複数になる。`from` は最初の期間の始まり。
+ * 重なりの時刻。`point` はその年だけを調べた検出（より新しい年を見ていないため、終わりは
+ * 示さない）。`range` はより新しい年まで調べた検出で、途切れた場合は期間が複数になる。`from` は
+ * 最初の期間の始まり。
  */
 export type ConflictTime =
   | { readonly kind: 'point'; readonly at: TimePoint }
@@ -109,9 +110,9 @@ export interface Conflict {
    */
   readonly overlap: GeoMultiPolygon;
   /**
-   * 重なりが、どの年でも、全部の所が座標の目盛りより細い片だけ（`spatial/overlap.ts` の `OverlapPair.belowGrid`）。
-   * 太い重なりと同じに聞き、削る。重なりの解決で上限まで削っても残るのがこの行だけなら、確定を断らない
-   * （`orchestrator.ts`）。
+   * どの年でも、重なりがすべて座標の目盛りより細い部分だけのもの（`spatial/overlap.ts` の
+   * `OverlapPair.belowGrid`）。太い重なりと同様に確認して削る。重なりの解決で上限まで削っても残るのがこの
+   * 行だけなら、確定を拒否しない（`orchestrator.ts`）。
    */
   readonly belowGrid?: true;
 }
@@ -134,8 +135,8 @@ export interface Resolution {
 }
 
 /**
- * 重なりの解決の 1 行: 重なりと、その答え。確定の手続きは、同じ回に当てる全部の行を、当てる順に並べて削りへ渡す
- * （同じ地物を削る行を合わせて見るため。{@link ConsistencyPorts.applyResolution}）。
+ * 重なりの解決の 1 行: 重なりとその解決内容。確定の手続きは、今回の処理で適用するすべての行を適用順に並べて削り
+ * 処理へ渡す（同じ地物を削る行をまとめて扱うため。{@link ConsistencyPorts.applyResolution}）。
  */
 export interface ResolutionRow {
   readonly conflict: Conflict;

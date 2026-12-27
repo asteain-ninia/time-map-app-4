@@ -335,9 +335,9 @@ function shapeReachesRect(mp: GeoMultiPolygon, r: BBox): boolean {
     }
   }
   // P の境界が R に入っていないため、P∩R が空でないのは R が P の内部に完全に含まれる
-  // 場合だけである。R の 1 つの角を各断片の外周に対して調べれば判定できる（pointInPolygon を点と
-  // ポリゴンの内外判定の 1 か所での定義とする、教訓 5.30。
-  // 穴は無視するため安全側の過剰近似になる）。厳密な `outside` 以外の結果であれば組を残す。
+  // 場合だけである。R の 1 つの角を各断片の外周に対して調べれば判定できる（点とポリゴンの内外判定は
+  // pointInPolygon の 1 か所で定義する。教訓 5.30。穴は無視するため安全側の過剰近似になる）。厳密な
+  // `outside` 以外の結果であれば組を残す。
   const corner: WorldCoordinate = { lon: r.minX, lat: r.minY };
   for (const poly of mp) {
     const outer = poly[0];
@@ -373,9 +373,9 @@ export interface OverlapProgress {
 }
 
 /**
- * {@link detectTerminalOverlaps} を、集合演算 1 回ごとに区切って進めるジェネレーター版。
- * 大きな面では 1 つの年の切れ目だけで画面が止まって見えるため、確定の手続きはこの区切りで画面に
- * 処理を譲り、返された進みを表示する。
+ * {@link detectTerminalOverlaps} を、集合演算 1 回ごとに区切って進めるジェネレーター版。大きな
+ * 面では 1 つの年の切れ目だけで画面が止まって見えるため、確定の処理はこの区切りで画面に処理を譲り、
+ * 返された進捗を表示する。
  */
 export function* detectTerminalOverlapSteps(
   terminals: readonly TerminalShape[],
@@ -443,9 +443,9 @@ export function* detectTerminalOverlapSteps(
       // 自分自身（同じ地物 ID）は飛ばす。地物は自分自身と重ならず、自身の ±360° の複製も 1 周離れた
       // 同じ地物であるためである（排他検証から自己複製を除外）。
       if (b.id === a.id) continue;
-      // 正規の向きだけを処理する。各組を小さい方の ID の基点から処理する。
-      // これは参照実装の i<j の順序に対応し、A∩B の二重計上を避け、参照実装の判定の組み合わせ（A の
-      // 元の位置 × B の各周回）と一致させる。
+      // 正規の向きだけを処理する。各組を小さい方の ID の側から処理する。これは参照実装の i<j の
+      // 順序に対応し、A∩B の二重計上を避け、参照実装の判定の組み合わせ（A の元の位置 × B の
+      // 各周回）と一致させる。
       if (aKey > idToString(b.id)) continue;
       if (onlyInvolving !== undefined && !onlyInvolving.has(a.id) && !onlyInvolving.has(b.id)) {
         continue;
@@ -470,10 +470,10 @@ export function* detectTerminalOverlapSteps(
     const circles = a.world !== undefined || b.world !== undefined;
     const aShape = placedShape(a);
     const bShape = placedShape(b);
-    // コストの高い `polygon-clipping` 計算ライブラリの前に行う、正しさが保証された早期除外。
-    // A∩B は共通の外接矩形に含まれるため、どちらかの側がその矩形に届かなければ共通部分は確実に
-    // 空である（shapeReachesRect を参照）。この組を飛ばしても検出結果の出力は変わらず、
-    // 空の結果を返す計算ライブラリの呼び出しを避けられるだけである（完全不変）。
+    // コストの高い `polygon-clipping` 計算ライブラリの前に行う、正しさが保証された早期除外。A∩B は
+    // 共通の外接矩形に含まれるため、どちらか一方がその矩形に届かなければ共通部分は確実に空である
+    // （shapeReachesRect を参照）。この組を飛ばしても検出結果の出力は変わらず、空の結果を返す呼び
+    // 出しを避けられる（完全不変）。
     if (!shapeReachesRect(aShape, overlapBox) || !shapeReachesRect(bShape, overlapBox)) {
       continue;
     }

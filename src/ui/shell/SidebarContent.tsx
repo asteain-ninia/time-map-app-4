@@ -197,8 +197,8 @@ export interface SidebarContentDeps<S> {
    */
   readonly focusStore?: SidebarFocusStore;
   /**
-   * 拒否理由の共通枠（オプションバーの「次の一手」＋状態行）へ出す口（G-20 / G-23）。
-   * 一覧のその場編集がドメインに断られたとき、**理由を画面に出す**ためだけに使う。
+   * 拒否理由の共通枠（オプションバーの「次の一手」＋状態行）へ表示するコールバック（G-20 / G-23）。
+   * 一覧のインライン編集がドメインに拒否されたとき、**理由を画面に出す**ためだけに使う。
    */
   readonly onRefusal?: (
     message: string | null,
@@ -583,7 +583,7 @@ function PropertyPanelHost<S>(props: {
     [getRoot, getTime, calendar, domain, currentTime],
   );
 
-  // 記録を引き直すのは確定した記録が替わったときだけ（年を動かしても、読む文は変わらない）。
+  // 記録を再取得するのは確定した記録が変わったときだけ（年を動かしても、読む文は変わらない）。
   const resolveOrigins = useCallback(
     (featureId: FeatureId) => originEventsOf(getRoot(), featureId, calendar),
     [getRoot, calendar, domain],

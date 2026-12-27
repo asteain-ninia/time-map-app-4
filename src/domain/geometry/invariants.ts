@@ -86,8 +86,7 @@ function checkRing(ring: GeoRing): InvariantViolationKind | undefined {
 }
 
 /**
- * 2 つの外接矩形が面積を共有するか判定する。境界での接触だけでは共有とみなさない。
- * 土地も重ならない。
+ * 2 つの外接矩形が面積を共有するか判定する。境界での接触だけでは共有とみなさず、土地も重ならない。
  */
 function boxesShareArea(a: CellBox, b: CellBox): boolean {
   return a.west < b.east && b.west < a.east && a.south < b.north && b.south < a.north;

@@ -132,8 +132,8 @@ export function intervalRejectionMessage(
   reason: IntervalRejectReason,
   prefix: string = PROPERTY_STRINGS.intervalEditFailedPrefix,
 ): string {
-  // 値が変わっていないのは失敗ではないので、「変更できません」を付けずに素性欄の保存の帯と同じ文で言う
-  // （バグ狩り 2026-11-08-5 の 1-2）。
+  // 値が変わっていないのは失敗ではないので、「変更できません」を付けずに素性欄の保存の帯と同じ文言で
+  // 表示する（バグ狩り 2026-11-08-5 の 1-2）。
   if (reason.code === 'endHereNoSurvivingPeriod') return CONTEXT_MENU_ITEM_MESSAGES.disabledEndHereNoSurvivingPeriod;
   if (reason.code === 'noChange') return PROPERTY_TEXT.intervalNoChange;
   if (reason.code === 'startLeavesRecordsUnchanged') return PROPERTY_TEXT.intervalStartLeavesRecordsUnchanged;
@@ -187,7 +187,10 @@ export function intervalRejectionMessage(
   return `${prefix}${body}`;
 }
 
-/** 一緒に保存する名前などが理由の断りか。終わりを延ばすなどの確認に答えても変わらないので、確認を出す前に断る。 */
+/**
+ * 一緒に保存する名前などが原因の拒否かどうか。終了年を延ばすなどの確認に答えても解消しないため、確認ダイアログを
+ * 出す前に拒否する。
+ */
 export function refusesSavingTogether(reason: IntervalRejectReason): boolean {
   return reason.code === 'absentAtSaveTime' ||
     reason.code === 'intervalOfOtherAnchor' ||

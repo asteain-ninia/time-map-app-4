@@ -1,4 +1,5 @@
-// 読み込みの重なりを、選んだ期間に限って既存の競合解決で削る。試し当ては全部成功するまで返さない。
+// 読み込み時の重なりを、選択した期間に限って既存の競合解決で削る。試行適用はすべて成功するまで
+// 結果を返さない。
 import { CONFLICT_KIND, orderByPriority, type Conflict } from '../../domain/consistency/index';
 import { asRingId, asVertexId, type FeatureId, type VertexId } from '../../domain/ids';
 import { createIdGeneratorState, nextRawId } from '../../domain/id-generator';
@@ -183,7 +184,7 @@ function preservesLandAt(before: DomainProject, after: DomainProject, time: Time
     if (adjusted.has(f.id)) {
       if (!landWithin(nextShape, priorShape)) return SUBTRACT_REJECTION.LandChanged;
     } else if (!sameLand(priorShape, nextShape) &&
-        // 差分が退化して計算できない形では、面積と頂点の距離で見る判定を両方向に当てて代わりにする。
+        // 差分が退化して計算できない形状では、面積と頂点の距離による判定を両方向に適用して代替する。
         !(landWithin(priorShape, nextShape) && landWithin(nextShape, priorShape))) {
       return SUBTRACT_REJECTION.LandChanged;
     }
@@ -258,8 +259,8 @@ export function subtractRepairPeriods(root: DomainProject, requests: readonly Su
   if (newMarks.some(mark => !oldMarks.some(old => sameSnapMark(old, mark, calendar)) &&
       (!requests.some(request => active(request, mark.at, calendar)) || requests.some(request => active(request, mark.at, calendar) && request.inconsistency.timeRange?.end !== null)))) return rejected(SUBTRACT_REJECTION.SnapMark);
   const resultingTimes = sortUniqueTimes([...times, ...distinctAnchorTimes(work.histories, calendar)], calendar);
-  // 形が残らない差し引きは、その理由で断る。消えた上位領域への参照を外す掃除が
-  // 選んだ期間の外の記録にも及ぶ形では、期間の外の確かめが先に当たって理由が化ける。
+  // 形が残らない差し引きは、その理由で拒否する。消えた上位領域への参照を外す処理が、選択した
+  // 期間外の記録にも及ぶ場合は、期間外のチェックが先に実行されて理由が変わってしまう。
   for (const time of resultingTimes) {
     if (!requests.some(request => active(request, time, calendar))) continue;
     const adjusted = new Set(requests.filter(request => active(request, time, calendar)).map(request => request.choice.adjust));

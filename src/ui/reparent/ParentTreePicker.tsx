@@ -45,9 +45,9 @@ export interface ParentTreePickerProps {
   /** 添え書きの中で、見ている時点を指す言い方（`formatThisTime`）。 */
   readonly thisTime: string;
   /**
-   * 候補として選べるか。**null なら選べる／文字列なら断りの理由**（画面に出す）。
-   * 判定そのものはドメインの `isLegalNewParent` を呼び出し側が回す（教訓 5.26: 候補の
-   * 絞り込みと確定前検証は同じ述語）。
+   * 候補として選べるか。**null なら選べる／文字列なら断りの理由**（画面に出す）。判定そのものは
+   * ドメインの `isLegalNewParent` を呼び出し側が実行する（教訓 5.26: 候補の絞り込みと確定前検証は
+   * 同じ述語）。
    */
   readonly eligibility: (featureId: FeatureId) => string | null;
   /** いま選んでいる候補。 */
@@ -160,8 +160,8 @@ export function ParentTreePicker(props: ParentTreePickerProps): JSX.Element {
               {visible.map((row) => {
                 const reason = eligibility(row.featureId);
                 const selectable = reason === null;
-                // 子要素の札がボタンの札に優先する。断る理由を先頭にして、
-                // 選べない行では省略前の名前・識別・種別を理由と同じ札にまとめる。
+                // 子要素のツールチップ（title）がボタンのものに優先する。断る理由を先頭にして、
+                // 選べない行では省略前の名前・識別・種別を理由と同じツールチップにまとめる。
                 const disabledTitle = selectable ? undefined :
                   [reason, row.name, row.qualifier, row.kindLabel].filter(Boolean).join('\n');
                 const isOpen = row.expanded;

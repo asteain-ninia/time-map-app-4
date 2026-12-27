@@ -14,8 +14,9 @@ export interface ToolStartState {
 }
 
 /**
- * 選択している地物を最初の対象にするなら、その地物。選択が無い・表示中の年に存在しない（`resolveFeature` が引けない）
- * ときは null。どの種類の地物を対象にできるかは、ツールごとに違うので呼ぶ側で見る（点情報と線情報は所属変更だけ）。
+ * 選択中の地物を最初の対象にする場合は、その地物を返す。未選択、または表示中の年に存在しない（`resolveFeature` で
+ * 取得できない）場合は null を返す。どの種類の地物を対象にできるかはツールごとに異なるため、呼び出し側で判定する
+ * （点情報と線情報は所属変更のみ）。
  */
 export function initialTargetOf(
   state: ToolStartState,

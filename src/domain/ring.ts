@@ -69,14 +69,17 @@ export function isWholeWorldOutline(ring: Ring): boolean {
 }
 
 /**
- * 頂点を減らした後の輪に要る、最低の頂点の数。一周の輪郭は 1 点から（1 点なら、その緯度の円）。頂点を消した輪を
- * 世界の全部（{@link isWholeWorldOutline}）と読まないので、0 にはならない。
+ * 頂点を減らした後の輪に最低限必要な頂点数。一周の輪郭は 1 点から（1 点なら、その緯度の円）。頂点を消した輪を
+ * 世界全体（{@link isWholeWorldOutline}）とはみなさないため、0 にはならない。
  */
 export function minRingVertexCount(ring: { readonly circlingSide?: PoleSide | undefined }): number {
   return ring.circlingSide === undefined ? 3 : 1;
 }
 
-/** 世界を一周する輪を持つ形か。平らな多角形に直せないので、{@link Shape} を平らに読む処理は先にこれを見る。 */
+/**
+ * 世界を一周する輪を持つ形かどうか。平面の多角形に変換できないため、{@link Shape} を平面として扱う処理では
+ * 先にこれを確認する。
+ */
 export function shapeCirclesWorld(shape: Shape): boolean {
   return shape.rings.some((ring) => ring.circlingSide !== undefined);
 }

@@ -60,9 +60,10 @@ function storedBody(vertex: Vertex, align: boolean): Vertex {
 }
 
 /**
- * 動かす頂点を格子に揃えても、一緒に動く形が崩れないか（B148）。動かす前の体と移動先が全部格子の上にあれば、動く量は
- * 格子の間隔の整数倍なので、揃えても全部が同じだけ動く。1 つでも格子の外にあると、頂点ごとに丸めの向きが変わり、間隔が
- * 変わる。その場合は揃えず、「同じベクトルで動かす」（裁定 N725-10）を守る。動く頂点が 1 つなら、崩れる形が無いので揃える。
+ * 動かす頂点を格子に揃えても、一緒に動く頂点の配置が崩れないかを判定する（B148）。動かす前の頂点と移動先がすべて
+ * 格子の上にあれば、移動量は格子の間隔の整数倍になるため、揃えてもすべて同じ量だけ動く。1 つでも格子の外にあると、
+ * 頂点ごとに丸めの向きが変わり、間隔が変わる。その場合は揃えず、「同じベクトルで動かす」（裁定 N725-10）を守る。動く
+ * 頂点が 1 つなら、崩れる配置が無いので揃える。
  */
 function alignsRigidly(before: readonly Vertex[], destination: WorldCoordinate): boolean {
   if (before.length <= 1) return true;
@@ -97,8 +98,8 @@ function staysInPlace(before: Vertex | undefined, stored: Vertex): boolean {
 }
 
 /**
- * 確定する提案の材料を組み立てる。頂点の実体はここで経度を範囲 [-180, 180) に収め、
- * 座標の格子に揃える（{@link storedBody}）。
+ * 確定する提案のデータを組み立てる。頂点の実体はここで経度を範囲 [-180, 180) に収め、座標の格子に
+ * 揃える（{@link storedBody}）。
  */
 function storedSnapshot(input: Parameters<typeof buildSnapshot>[0], align = true): FeatureSnapshot {
   return buildSnapshot({ ...input, vertices: input.vertices.map((v) => storedBody(v, align)) });
@@ -325,14 +326,14 @@ export function buildMovingRings(
       coordinates.push(v.coordinate);
       if (moving.has(id)) movingIndexes.push(coordinates.length - 1);
     }
-    // 連続した値に直すと末尾の桁に誤差が出るので、保存されている値に整数周を足したものに置き換える。検査が、記録と同じ
-    // 値で辺を測れるようにする（B148）。
+    // 連続した値に直すと末尾の桁に誤差が出るので、保存されている値に整数周を足したものに置き換える。検査で、記録と
+    // 同じ値を使って辺を測れるようにする（B148）。
     const unwrapped = closed ? unwrapRingClosed(coordinates) : unwrapRing(coordinates);
     const continuous = unwrapped.map((u, i) =>
       createCoordinate(anchorLonToRef(coordinates[i]!.lon, u.lon), coordinates[i]!.lat),
     );
-    // 動く頂点が 1 つも無いリングは、このドラッグでは形状が変わらない（教訓 5.18: 長さで決める）。
-    // 1 点の輪は世界を一周する円で、どこへ動かしても円のままなので、移動量で断らないように渡す。
+    // 動く頂点が 1 つも無いリングは、このドラッグでは形状が変わらない（教訓 5.18: 長さで決める）。1
+    // 点の輪は世界を一周する円で、どこへ動かしても円のままなので、移動量で除外しないように渡す。
     if (coordinates.length < (circling ? 1 : 2) || movingIndexes.length === 0) return;
     // 集約地物では、全頂点が動くリングも辺の長さは変わらない。
     if (aggregate !== undefined && movingIndexes.length === coordinates.length) return;

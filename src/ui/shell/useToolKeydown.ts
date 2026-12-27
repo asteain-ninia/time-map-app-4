@@ -47,8 +47,8 @@ export interface UseToolKeydownOptions {
   /** Escape の段。止めるかどうかは段が決める。 */
   readonly onEscape: (e: KeyboardEvent, ctx: ToolKeyContext) => void;
   /**
-   * Escape 以外の打鍵（追加・分割・穴あけの Enter、頂点を1つ戻す等）。
-   * 文字の欄の中の打鍵はここへ来ない。局面の条件は呼び手で見る。
+   * Escape 以外のキー入力（追加・分割・穴あけの Enter、頂点を1つ戻す等）。テキスト入力欄の中の
+   * 入力はここへ来ない。状態に応じた条件は呼び出し側で判定する。
    */
   readonly onOtherKey?: ((e: KeyboardEvent) => void) | undefined;
   /**
@@ -110,8 +110,8 @@ export function useToolKeydown(options: UseToolKeydownOptions): void {
       }
       // 一覧の行の選択など、先に別の部品が使った Enter では確定しない。
       if (e.key === 'Enter' && e.defaultPrevented) return;
-      // Tab でオプションバーのボタン（［1 つ戻す］［キャンセル］など）へ移って押した Enter は、そのボタンを押す。
-      // マウスで押した後に焦点が残っているだけなら、作図の Enter（確定）として扱う。
+      // Tab でオプションバーのボタン（［1 つ戻す］［キャンセル］など）へ移動して押した Enter は、そのボタンを
+      // 押す。マウスで押した後にフォーカスが残っているだけなら、作図の Enter（確定）として扱う。
       if (e.key === 'Enter' && e.target instanceof Element) {
         const button = e.target.closest('.option-bar button');
         if (button !== null && button !== clickedButton.current) return;

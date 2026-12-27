@@ -32,7 +32,8 @@ export function useRowTimeMove<S>(
   statusMessages: StatusMessageStore | undefined,
   moveTime?: MoveTime,
 ): (point: TimePoint, onArrived: () => void, onStayed?: () => void) => void {
-  // ここで出した断りの文。状態行の文は自分では消えないので、まだ出ていれば、着いた時点で置き換える。
+  // ここで表示した拒否メッセージ。状態行の表示は自動では消えないため、まだ残っていれば、移動が
+  // 完了した時点で置き換える。
   const refusedRef = useRef<string | null>(null);
   return useCallback(
     (point, onArrived, onStayed) => {

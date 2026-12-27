@@ -23,10 +23,9 @@
 export const PRESET_BASEMAP_ID = '@preset/equirectangular-world' as const;
 
 /**
- * ベースマップ共通の正距円筒のメタデータ（仕様 §正距円筒メタ）。
- * 画像を貼り付ける世界座標の矩形を表す。プリセットは全世界（経度 −180〜180、
- * 緯度 −90〜90）を覆うため、縦横比 2:1 の画像がちょうど収まる（受け入れ基準 2）。
- * 描画層はこの範囲を `BaseMapPrimitive` に渡す。
+ * ベースマップ共通の正距円筒図法のメタデータ（仕様 §正距円筒メタ）。画像を貼り付ける世界座標の
+ * 矩形を表す。プリセットは全世界（経度 −180〜180、緯度 −90〜90）を覆うため、縦横比 2:1 の
+ * 画像がちょうど収まる（受け入れ基準 2）。描画層はこの範囲を `BaseMapPrimitive` に渡す。
  */
 export interface EquirectangularMeta {
   readonly lonWest: number;
@@ -44,7 +43,7 @@ export const FULL_WORLD_META: EquirectangularMeta = {
 };
 
 /**
- * 現在表示しているベースマップの種別。`Preset` は初回起動・新規・読込失敗の 3 つの契機に対応する。
+ * 現在表示しているベースマップの種別。`Preset` は初回起動・新規・読込失敗の 3 つの場合に対応する。
  * `User` は採用済みの地図（補正済みのものを含む）を表す。
  */
 export const DISPLAYED_BASEMAP = {
@@ -56,9 +55,9 @@ export type DisplayedBasemapKind =
   (typeof DISPLAYED_BASEMAP)[keyof typeof DISPLAYED_BASEMAP];
 
 /**
- * 決定済みの表示ベースマップ。描画する参照と世界座標のメタデータを持つ。
- * 描画アダプターが `source` を画像へ変換する。プリセット ID は同梱アセットに、
- * 利用者の参照はプロジェクトにコピーされたアセットに対応する。
+ * 決定済みの表示ベースマップ。描画するアセット参照と世界座標のメタデータを持つ。描画アダプターが
+ * `source` を画像へ変換する。プリセット ID は同梱アセットに、利用者の参照はプロジェクトに
+ * コピーされたアセットに対応する。
  */
 export interface ResolvedBasemap {
   readonly kind: DisplayedBasemapKind;

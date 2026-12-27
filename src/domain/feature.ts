@@ -69,11 +69,11 @@ export interface FeatureCommon {
    */
   readonly detailDocument?: string;
   /**
-   * 参照名 (FR-98): 本アプリの外にある資料を指す名前を **1 件だけ**持つ自由な文字列。
-   * 資料の本文は外が正本で、本アプリは複製も保持もしない（名前を持つだけで、開きも
-   * 辿りもしない）。整合性の判定には関与しない。空文字は表せない状態で、作る経路と
-   * 書き換える経路の全部が {@link normalizeReferenceName} で absent へ揃える
-   * （detailDocument と同じ規律）。錨の写しごとに持つ点も名前・作業メモと同じ。
+   * 参照名 (FR-98): 本アプリの外にある資料を指す名前を **1 件だけ**持つ自由な文字列。資料の本文は
+   * 外が正本で、本アプリは複製も保持もしない（名前を持つだけで、開きも辿りもしない）。整合性の
+   * 判定には関与しない。空文字は扱わないため、作成・書き換えのすべての経路で
+   * {@link normalizeReferenceName} により absent へ揃える（detailDocument と同じ規則）。錨の
+   * 写しごとに持つ点も名前・作業メモと同じ。
    */
   readonly referenceName?: string;
   /**
@@ -311,8 +311,8 @@ function buildCommon(
   if (optional.directDomain === true) common.directDomain = true;
   if (optional.directDomain === true && optional.directDomainNamedByUser === true) common.directDomainNamedByUser = true;
   if (optional.directDomain === true && optional.directDomainColorByUser === true) common.directDomainColorByUser = true;
-  // 「利用者が最上位にした」印は、上位領域を持つ記録には立てられない（最上位でないものに
-  // 「なぜ最上位か」は無い）。親と一緒に渡されたら落とす。
+  // 「利用者が最上位にした」印は、上位領域を持つ記録には付けられない（最上位でないものに「なぜ
+  // 最上位か」は無いため）。親と一緒に渡された場合は外す。
   if (optional.topLevelByUser === true && optional.parentId === undefined) common.topLevelByUser = true;
   return common;
 }
@@ -410,8 +410,8 @@ export function withoutDirectDomainMark<F extends Feature>(feature: F): F {
 }
 
 /**
- * 直轄領の記録に「利用者が名前を付けた」印（{@link FeatureCommon.directDomainNamedByUser}）を立てる・外す。直轄領でない
- * 記録はそのまま返す。純粋。
+ * 直轄領の記録に「利用者が名前を付けた」印（{@link FeatureCommon.directDomainNamedByUser}）を立てる・外す。
+ * 直轄領でない記録はそのまま返す。純粋関数。
  */
 export function withDirectDomainNamedByUser<F extends Feature>(feature: F, named: boolean): F {
   return withDirectDomainUserMark(feature, 'directDomainNamedByUser', named);

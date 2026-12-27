@@ -183,8 +183,8 @@ export async function runUnsavedGuard(ports: UnsavedGuardPorts, replacement?: Re
     if (!dirty) return false;
     const saved = await ports.save();
     if (decideAfterSave(saved) !== GUARD_ACTION.Proceed) return false;
-    // B35: まとめて聞いた下書きは手を付けず、切替が成功したときだけ無くなる。
-    // 保存中に別の変更が入ったら、もう一枚出さずに元の文書を保つ。
+    // B35: まとめて確認した下書きには手を付けず、切り替えが成功したときだけ破棄する。保存中に別の
+    // 変更が入ったら、確認ダイアログを再表示せずに元の文書を保つ。
     if (hasDraft) {
       await ports.settleSaves();
       return replacement.isCurrent() && !ports.isDirty();
