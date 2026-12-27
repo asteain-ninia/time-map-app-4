@@ -27,7 +27,7 @@ import { pruneSelectionRenames } from '../selection/selection-renames';
 import type { Anchor } from '../anchor';
 import { applyPastEdit, resolveAt } from '../anchor-series';
 import type { Calendar } from '../time/calendar';
-import { compare as compareTime } from '../time/normalized';
+import { compare as compareTime, normalize } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import { applyCarryForward, carriedAttributesOf } from './carry-forward';
 import {
@@ -43,7 +43,7 @@ import { colorInfoEqual } from '../attributes';
 import { createVertex, createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
 import { samePointAcrossSeam } from '../geo/seam';
 import { repointThroughRemap } from './vertex-repoint';
-import type { EditProposal } from '../consistency/types';
+import { createEditProposal, type EditProposal } from '../consistency/types';
 import { scrubReferencesToVanished } from '../affiliation/vanished-references';
 import type { WorldCoordinate } from '../coordinate';
 import type { FeatureSnapshot } from './edit-flow';
@@ -76,7 +76,7 @@ import {
   resolveShareLanding,
   applySharePair,
 } from './vertex-remap-snap';
-import { cornerStayAt, dissolvedStayAt, editDissolvedAt, type DissolvedStay } from '../affiliation/dissolved-direct-domain';
+import { cornerStayAt, dissolvedStayAt, editDissolvedAt, keptFrom, type CornerStay } from '../affiliation/dissolved-direct-domain';
 import { buildForest, descendantIds } from '../hierarchy/forest';
 import { settleParentsAfterVanish } from './parent-settle';
 import { withVertexRenameMarks, type VertexRename } from './rename-marks';
@@ -129,11 +129,15 @@ export function applyEditProposal(
   proposal: EditProposal<FeatureSnapshot>,
   calendar: Calendar,
 ): DomainProject {
+  const stay = editStayOf(root, proposal, calendar);
+  if (stay?.stopsByVertex !== undefined) {
+    return applyByMovePeriod(root, proposal, stay, calendar, (state, part) => writeEditProposal(state, part, calendar));
+  }
   return editDissolvedAt(root, proposal.featureId, proposal.anchorTime, calendar, (r) => {
     const written = writeEditProposal(r, proposal, calendar);
     if (written === r || (proposal.snapshot.reusedVertices ?? []).length === 0) return written;
     return followCitedVerticesAt(r, written, proposal.featureId, proposal.anchorTime, calendar);
-  }, editStayOf(root, proposal, calendar));
+  }, stay);
 }
 
 /**
@@ -145,7 +149,7 @@ export function editStayOf(
   root: DomainProject,
   { featureId, anchorTime, snapshot }: EditProposal<FeatureSnapshot>,
   calendar: Calendar,
-): DissolvedStay | undefined {
+): CornerStay | undefined {
   const stay = dissolvedStayAt(root.histories, featureId, anchorTime, calendar);
   const now = findHistoryIn(root.histories, featureId)?.history.series;
   const at = now === undefined ? undefined : resolveAt(now, anchorTime, calendar);
@@ -163,12 +167,12 @@ export function editStayOf(
       (from !== undefined && to !== undefined && !samePointAcrossSeam(from, to));
   });
   if (before.kind !== FEATURE_KIND.Aggregate) {
-    const corners = new Set([
+    const corners = [
       ...movedOf(before, at.entry.anchor.snapshot.vertices),
       ...referencedVertexIds(before).filter((v) => !kept.has(v)),
       ...(edgeInsert === undefined ? [] : [edgeInsert.startVertexId, edgeInsert.endVertexId]),
-    ]);
-    return cornerStayAt(root, [featureId], anchorTime, corners, calendar);
+    ];
+    return cornerStayAt(root, new Map([[featureId, corners]]), anchorTime, calendar);
   }
   if (!isAggregateMove(snapshot)) return undefined;
   const present = root.histories.flatMap(({ series }) => {
@@ -178,7 +182,45 @@ export function editStayOf(
   const under = new Set(descendantIds(buildForest(present.map(([f]) => f)), featureId));
   const moved = present.filter(([f]) => under.has(f.id)).map(([f, vertices]) => [f.id, movedOf(f, vertices)] as const)
     .filter(([, corners]) => corners.length > 0);
-  return cornerStayAt(root, moved.map(([id]) => id), anchorTime, new Set(moved.flatMap(([, corners]) => corners)), calendar);
+  return cornerStayAt(root, new Map(moved), anchorTime, calendar);
+}
+
+/**
+ * 止まる年が違う集約地物の移動を、同じ年で止まる頂点ごとに書く。各組の変更だけをその年に戻すので、
+ * 1 本の歴史の錨に両方の角があっても、続く角の移動と番号の付け替えは残る。境をそろえる処理も同じ組で行う。
+ */
+export function applyByMovePeriod(
+  root: DomainProject,
+  proposal: EditProposal<FeatureSnapshot>,
+  stay: CornerStay | undefined,
+  calendar: Calendar,
+  apply: (state: DomainProject, part: EditProposal<FeatureSnapshot>, until: TimePoint | null) => DomainProject,
+): DomainProject {
+  const stops = stay?.stopsByVertex;
+  if (stops === undefined) return apply(root, proposal, stay?.stopsAt ?? null);
+  const { snapshot } = proposal;
+  const oldIds = new Map<VertexId, VertexId>();
+  for (const [from, to] of snapshot.movedVertexRenames ?? []) oldIds.set(to, from);
+  const groups = new Map<number | null, { stop: TimePoint | null; vertices: Vertex[] }>();
+  for (const v of snapshot.vertices) {
+    const stop = stops.get(oldIds.get(v.id) ?? v.id) ?? null;
+    const key = stop === null ? null : normalize(stop, calendar);
+    const group = groups.get(key) ?? { stop, vertices: [] as Vertex[] };
+    group.vertices.push(v);
+    groups.set(key, group);
+  }
+  let state = root;
+  for (const { stop, vertices } of groups.values()) {
+    const movedVertexRenames = new Map<VertexId, VertexId>();
+    for (const v of vertices) {
+      const old = oldIds.get(v.id);
+      if (old !== undefined) movedVertexRenames.set(old, v.id);
+    }
+    const part = createEditProposal(proposal.featureId, proposal.anchorTime, { ...snapshot, vertices, movedVertexRenames });
+    const edited = apply(state, part, stop);
+    state = stop === null || edited === state ? edited : keptFrom(state, edited, stop, calendar);
+  }
+  return state;
 }
 
 /**
@@ -797,7 +839,7 @@ export function reportVertexCarryForward(
   stillChanged: (featureId: FeatureId, start: TimePoint) => boolean = () => true,
 ): VertexCarryForwardReport {
   const { snapshot, featureId, anchorTime } = proposal;
-  const until = editStayOf(root, proposal, calendar)?.stopsAt ?? null;
+  const stay = editStayOf(root, proposal, calendar);
   const found = findHistoryIn(root.histories, featureId);
   if (found === undefined) return NO_VERTEX_CARRY_FORWARD;
   const effectiveBefore = resolveAt(found.history.series, anchorTime, calendar);
@@ -838,8 +880,11 @@ export function reportVertexCarryForward(
       anchorTime,
       carries,
       calendar,
+      (id, start) => {
+        const until = stay?.stopsByVertex?.get(id) ?? stay?.stopsAt;
+        return until == null || compareTime(start, until, calendar) < 0;
+      },
     )) {
-      if (until !== null && compareTime(entry.start, until, calendar) >= 0) continue;
       // 重なりの解決後は、移動が残った記録だけを数える（B689、頂点の削除のB580と同じ）。
       if (!stillChanged(history.featureId, entry.start)) continue;
       anchorCount += 1;

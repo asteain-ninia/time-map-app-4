@@ -225,10 +225,11 @@ export function vertexCarryForwardTargets(
   baseTime: TimePoint,
   carries: readonly MovedVertexCarry[],
   calendar: Calendar,
+  continues?: (id: VertexId, start: TimePoint) => boolean,
 ): readonly AnchorEntry[] {
   const out: AnchorEntry[] = [];
-  walkVertexCarryForward(entries, baseTime, carries, calendar, (entry) => {
-    out.push(entry);
+  walkVertexCarryForward(entries, baseTime, carries, calendar, (entry, applicable) => {
+    if (continues === undefined || applicable.some(({ id }) => continues(id, entry.start))) out.push(entry);
   });
   return out;
 }
