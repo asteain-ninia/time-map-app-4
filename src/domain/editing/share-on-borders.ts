@@ -229,7 +229,7 @@ export function splitAt(history: FeatureHistory, at: TimePoint, calendar: Calend
 }
 
 /** 期間 `span` の中に、`held` のどれにも入らない年があるか。 */
-function outlasts(span: TimeInterval, held: readonly TimeInterval[], calendar: Calendar): boolean {
+export function outlasts(span: TimeInterval, held: readonly TimeInterval[], calendar: Calendar): boolean {
   const covers = (t: TimePoint): boolean =>
     held.some((h) => compare(h.start, t, calendar) <= 0 && (h.end === null || compare(t, h.end, calendar) < 0));
   const within = (t: TimePoint | null): boolean =>
