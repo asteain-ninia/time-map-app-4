@@ -5,7 +5,7 @@ import { expect, it } from 'vitest';
 import { parentCreate, parentExisting, parentNone, type ParentDecision } from '../affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../affiliation/proposal';
 import { aggregate, fid, history, leafTile } from '../deletion/fixtures';
-import type { Feature } from '../feature';
+import { withAttributes, type Feature } from '../feature';
 import { existingSliceAt, sliceVertexStore } from '../hierarchy/existence';
 import { createIdGeneratorState } from '../id-generator';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
@@ -55,7 +55,8 @@ it('新しく作る上位領域を、上位領域が終わった後の直轄領�
   const root = project(
     own('P', [1000, aggregate('P'), 1200], [1400, aggregate('P')]),
     own('x', [1000, x('P')]),
-    own('d', [1000, land]),
+    own('d', [1000, land], [1600, aggregate('d', 'P')]),
+    own('y', [1600, leafTile('y', 0, 0, 20, 20, 'd')]),
     own('t', [1250, leafTile('t', 4, 4, 4, 4), 1400]),
   );
   const after = reparent(root, 1250, 't', parentCreate({ name: 'N' }, parentExisting(fid('d'))));
@@ -63,7 +64,7 @@ it('新しく作る上位領域を、上位領域が終わった後の直轄領�
     && h.series.entries.some((e) => e.anchor.snapshot.features.some((f) => f.attributes.name === 'N')))!;
   expect(rowsOf(after, String(created.featureId))).toEqual([[1250, 1400, 'd']]);
   expect(rowsOf(after, 't')).toEqual([[1250, 1400, created.featureId]]);
-  expect(rowsOf(after, 'd')!.filter(([year]) => Number(year) >= 1400)).toEqual([[1400, null, 'P']]);
+  expect(rowsOf(after, 'd')!.filter(([year]) => Number(year) >= 1400)).toEqual([[1400, null, 'P'], [1600, null, 'P']]);
   expect(checkConsistency(after, CAL).inconsistencies).toEqual([]);
 });
 
@@ -85,8 +86,9 @@ it('新しい年の記録と同じ所属にすると、移した地物の新し�
 it('錨編集で上位領域を写すとき、写した期間より新しい年にある上位領域の歴史の錨は、同じ中身になっても残る', () => {
   const t = (parent?: string) => leafTile('t', 0, 0, 8, 8, parent);
   const land = leafTile('U', 0, 0, 20, 8);
+  const union = aggregate('U');
   const root = project(
-    own('U', [1000, land], [1500, aggregate('U')]),
+    own('U', [1000, { ...land, feature: withAttributes(land.feature, union.attributes) }], [1500, union]),
     own('t', [1000, t()], [1500, t('U')]),
     own('d', [1500, domain(leafTile('d', 8, 0, 12, 8, 'U'))]),
   );
