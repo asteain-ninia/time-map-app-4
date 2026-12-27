@@ -131,13 +131,16 @@ describe('intervalRejectionMessage (FR-70)', () => {
 });
 
 describe('anchorDeleteRefusalMessage（歴史の錨を消す前の板を開かずに言う断り）', () => {
-  it('確定が必ず断る 3 つの理由は、確定と同じ文を返す', () => {
+  it('確定が必ず断る 3 つの理由は、確定と同じ文を、削除の断りの頭で返す（B914）', () => {
     const reasons: readonly IntervalRejectReason[] = [
       { code: 'deleteChangesNothing', at: timePointYear(500) },
       { code: 'aggregateWithoutChildren', from: timePointYear(500) },
       { code: 'parentBelowSelf', at: timePointYear(2500), parentId: asFeatureId('b'), parentName: '乙国' },
     ];
-    for (const r of reasons) expect(anchorDeleteRefusalMessage(r)).toBe(intervalRejectionMessage(r));
+    for (const r of reasons) {
+      expect(anchorDeleteRefusalMessage(r)).toBe(intervalRejectionMessage(r, PROPERTY_STRINGS.anchorDeleteFailedPrefix));
+    }
+    expect(anchorDeleteRefusalMessage(reasons[1]!)).toMatch(/^歴史の錨を削除できません: 500年からの年には/);
   });
 
   it('ほかの理由は返さない（板を開き、確定が言う）', () => {

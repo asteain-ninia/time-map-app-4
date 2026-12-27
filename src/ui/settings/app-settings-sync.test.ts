@@ -278,7 +278,7 @@ describe('書き込みが例外で終わったときも、店はディスクに�
     stop();
   });
 
-  it('先に書けた値へ戻し、理由を知らせる', async () => {
+  it('先に書けた値へ戻し、書けなかったことを知らせる（例外の英語の文は出さない。B916）', async () => {
     const store = makeStore();
     const mem = throwingPort({ ...DEFAULT_APP_PREFS, snapDistancePx: 20, undoStackSize: 7 }, ['ok', 'throw']);
     const failed = vi.fn();
@@ -291,7 +291,7 @@ describe('書き込みが例外で終わったときも、店はディスクに�
     store.getState().updateAppSetting('snapDistancePx', 12);
     await settle();
     expect(failed).toHaveBeenCalledTimes(1);
-    expect(failed.mock.calls[0]?.[0]).toContain('口が壊れた');
+    expect(failed.mock.calls[0]?.[0]).toBe('設定をファイルに書き込めませんでした。値は変更していません。');
     expect(mem.disk().snapDistancePx).toBe(33);
     expect(store.getState().appSettings).toMatchObject({ snapDistancePx: 33, undoStackSize: 7 });
     stop();
