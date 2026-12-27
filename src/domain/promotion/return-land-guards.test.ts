@@ -99,6 +99,28 @@ describe('B380: 直轄領を一つに決められない片',()=>{
   });
 });
 
+describe('B380: 直轄領もほかの州も無く、国の記録も無い年', () => {
+  it('居なくなった州の土地だけの 1 枚の面を差し込み、前から空いていた所は返さない', () => {
+    const { p, c } = material({ second: false });
+    const histories = (parentStart: number): FeatureHistory[] => [
+      history('P', [
+        { start: 0, end: 100, feature: p.feature, vertices: p.vertices },
+        { start: parentStart, feature: aggregate('P'), vertices: [] },
+      ]),
+      history('C', [{ start: parentStart, feature: c.feature, vertices: c.vertices }]),
+    ];
+    const returned = returnLandToParents(histories(100), histories(200), CAL);
+    expect(returned.map((h) => String(h.featureId))).toEqual(['P', 'C']);
+    expect(returned[0]!.series.entries.map((e) => [e.start.year, e.end?.year, e.anchor.snapshot.features[0]!.kind])).toEqual([
+      [0, 100, FEATURE_KIND.Leaf],
+      [100, 200, FEATURE_KIND.Leaf],
+      [200, undefined, FEATURE_KIND.Aggregate],
+    ]);
+    expect(leafAreaAt(returned, 50)).toBe(300);
+    expect(leafAreaAt(returned, 150)).toBe(100);
+  });
+});
+
 describe('B380: 国の外の州が居なくなる年', () => {
   /** 角 `corners` を目盛りへ丸めた、P の下の面。 */
   const polygon = (id: string, corners: readonly (readonly [number, number])[], parent?: string) => {

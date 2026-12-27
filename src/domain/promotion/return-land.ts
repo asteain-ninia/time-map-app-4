@@ -19,7 +19,8 @@
 //     その年もほかの地物として残る所（X は居て所属だけが変わった・X の下位領域が最上位として残る。仮決定 19）は、
 //     空いていないので返さない。P が前の年に 1 枚の面の記録を持たない（最初から集約地物）なら、返さない。
 //   - その年に P の下位領域が直轄領だけになるなら、P をその年から 1 枚の面に戻し、直轄領のその年の記録を落とす。
-//     州が全域を覆っていて直轄領が無く、ほかの州も残らない年も、基準の 1 枚の面へ戻す（B380。戻さないと国が消える）。
+//     州が全域を覆っていて直轄領が無く、ほかの州も残らない年も、返した土地だけの 1 枚の面へ戻す（B380。戻さないと国が
+//     消える）。返す土地が無ければ、その年の P は存在しない。
 //     1 枚の面の形は、直轄領の形と返した土地を合わせたもの。直轄領が年によって形を変えていれば、P の歴史の錨として
 //     写す。合わせた形が基準の 1 枚の面と同じ土地なら、その記録の形（頂点・輪の id ごと）を使う。ただし境の頂点は、
 //     その年に残る直轄領と隣が引くものに合わせる（足された頂点を入れ、別の位置へ動いた id を使わない。
@@ -539,50 +540,24 @@ function planSpan(
   const recordedDomain = soleDirectDomainAt(after, now?.directDomains ?? [], t, calendar);
   // 下位領域が全域を覆っていて直轄領が無く、ほかの下位領域が残る年は、返す土地を新しい直轄領にする。
   const insertsDomain = now?.directDomains.length === 0 && others.length > 0;
-  if (recordedDomain === undefined && !insertsDomain) {
-    // 州が国の全域を覆っていて直轄領が無い年（B380）: ほかの州も残らなければ、
-    // 国を基準の 1 枚の面（この年の頂点に合わせたもの）へ戻す。戻さないと、
-    // その年は国も州も存在しない記録になる。国の記録がその年に無い（州より
-    // 新しい年に始まる）なら、記録そのものを
-    // 差し込む。基準の面が無い年と、直轄領が 2 つある年は
-    // 今のまま触らない。その年に上位領域の記録が無く、上位領域を指す下位領域が
-    // 残る年も触らない（作り替え Q2-12a の側の仕事）。
-    if ((now?.directDomains.length ?? 0) !== 0 || others.length !== 0) return undefined;
+  // 州が国の全域を覆っていて直轄領が無く、ほかの州も残らない年（B380）は、国を 1 枚の面に戻す。戻さないと、その年は国も
+  // 州も存在しない記録になる。
+  const restoresLeaf = recordedDomain === undefined && !insertsDomain;
+  let unused: FeatureId | undefined;
+  if (restoresLeaf) {
+    // 直轄領が 2 つある年は今のまま触らない。
+    if ((now?.directDomains.length ?? 0) !== 0) return undefined;
     // この編集が触っていない集約地物の記録が上位領域を指して残る年も、1 枚の面に戻さない（その記録を切らない）。
     if (untouchedAggregatePointsAt(after, parentId, t, existedBefore, existence)) return undefined;
     // 上位領域の記録が無い年に、上位領域を指す直轄領の記録だけが残るなら、その記録は落とす（残すと、後で上位領域を
-    // その年へ延ばしたときに、直轄領だけを持つ集約地物になって州の所が空く）。
+    // その年へ延ばしたときに、直轄領だけを持つ集約地物になって州の所が空く）。その年に上位領域を指す下位領域が残る年は
+    // 触らない（作り替え Q2-12a の側の仕事）。
     const pointing = now === undefined ? pointingAt(after, parentId, t, existence) : undefined;
     if (pointing !== undefined && (pointing.others.length > 0 || pointing.directDomains.length > 1)) return undefined;
-    const unused = pointing?.directDomains[0];
-    const lossStart = lossStartOf(losses, t, calendar);
-    const recorded = lossStart === undefined ? undefined : latestLeafBefore(after, parentId, lossStart, calendar);
-    if (recorded === undefined) return unused === undefined ? undefined : { kind: 'drop', span, directDomainId: unused };
-    const year: YearRecords = {
-      directDomain: citedVertices([]),
-      neighbours: citedVertices(recordedShapesAt(neighbourIds, parentId, t, after, calendar)),
-      leaving: citedVertices(freed),
-    };
-    const base = fitShapeToYear(recorded, year, minted.at);
-    if (landOfShape(base.shape, base.store) === undefined) return undefined;
-    if (now !== undefined) return { kind: 'leaf', span, shape: base.shape, vertices: verticesOfShape(base) };
-    // 名前・色などは編集の前のその年の記録（集約地物）から引き継ぐ。
-    const beforeSelf = recordAt(before, parentId, t, calendar)?.feature ?? recorded.feature;
-    return {
-      kind: 'leaf',
-      span,
-      ...(unused === undefined ? {} : { directDomainId: unused }),
-      shape: base.shape,
-      vertices: verticesOfShape(base),
-      insertFeature: createLeafFeature(
-        parentId,
-        beforeSelf.attributes,
-        beforeSelf.color,
-        base.shape,
-        commonOptionalOf(beforeSelf),
-      ),
-    };
+    unused = pointing?.directDomains[0];
   }
+  /** 上位領域へ返す土地が無い年に書く記録。 */
+  const nothingReturned: SpanPlan | undefined = unused === undefined ? undefined : { kind: 'drop', span, directDomainId: unused };
   const directDomain = recordedDomain ?? NO_DIRECT_DOMAIN;
   const { land: ddLand } = directDomain;
   const year: YearRecords = {
@@ -596,6 +571,7 @@ function planSpan(
   const base = recorded === undefined ? undefined : fitShapeToYear(recorded, year, minted.at);
   const baseLand = base === undefined ? undefined : landOfShape(base.shape, base.store);
   if (base !== undefined && baseLand === undefined) return undefined;
+  if (restoresLeaf && base === undefined) return nothingReturned;
   let freedLand = EMPTY_LAND;
   if (base !== undefined) {
     const united = uniteLands(freed.map((p) => p.land), recordedDomain === undefined ? baseLand! : ddLand);
@@ -618,7 +594,7 @@ function planSpan(
   const returning = !isEmptyLand(freedLand);
   // この編集が触っていない集約地物の記録が上位領域を指して残る年は、ほかの下位領域が残る年と同じに、集約地物のままにする。
   const toLeaf = others.length === 0 && !untouchedAggregatePointsAt(after, parentId, t, existedBefore, existence);
-  if (!toLeaf && !returning) return undefined;
+  if (!returning && (!toLeaf || restoresLeaf)) return nothingReturned;
 
   const ddVertices = [...year.directDomain.byId.values()];
   const baseVertices = base === undefined ? [] : verticesOfShape(base);
@@ -633,16 +609,17 @@ function planSpan(
     if (merged.kind !== 'ok') return undefined;
     land = merged.land;
   }
-  // 居なくなった州の土地が基準の面の中に無いか、境の丸めでできた細い片だけなら、直轄領を足さない。
-  if (recordedDomain === undefined && sameLand(land, EMPTY_LAND)) return undefined;
-  const directDomainId = recordedDomain?.id ?? absentDirectDomain.id();
-  const leafOf = ({ shape, store }: RecordedShape): SpanPlan => ({
-    kind: 'leaf',
-    span,
-    directDomainId,
-    shape,
-    vertices: verticesOfShape({ shape, store }),
-  });
+  // 居なくなった州の土地が基準の面の中に無いか、境の丸めでできた細い片だけなら、何も返さない。
+  if (recordedDomain === undefined && sameLand(land, EMPTY_LAND)) return nothingReturned;
+  const leafOf = ({ shape, store }: RecordedShape): SpanPlan => {
+    const droppedId = recordedDomain?.id ?? unused;
+    const plan = { kind: 'leaf' as const, span, ...(droppedId === undefined ? {} : { directDomainId: droppedId }), shape, vertices: verticesOfShape({ shape, store }) };
+    if (now !== undefined || recorded === undefined) return plan;
+    // 国の記録がその年に無い（州より新しい年に始まる）なら、記録そのものを差し込む。名前・色などは編集の前のその年の
+    // 記録（集約地物）から引き継ぐ。
+    const self = recordAt(before, parentId, t, calendar)?.feature ?? recorded.feature;
+    return { ...plan, insertFeature: createLeafFeature(parentId, self.attributes, self.color, shape, commonOptionalOf(self)) };
+  };
   if (toLeaf) {
     // 基準の 1 枚の面と同じ土地なら、その形を使う（頂点が変わっていなければ、描いたときの記録に戻る）。
     if (base !== undefined && baseLand !== undefined && sameLand(land, baseLand)) return leafOf(base);
@@ -657,7 +634,8 @@ function planSpan(
     // 返す土地から残る州を引いた結果、その角が現れることがある。採番より先にその体を使う。
     ...occupied.flatMap(verticesOfShape).filter((v) => !citedElsewhere(year.neighbours, v)),
   ];
-  const built = minted.build(land, reuse, { ownerId: toLeaf ? parentId : directDomainId, at: t, directDomain: { ...directDomain, id: directDomainId }, index: after, calendar });
+  const ownerId = toLeaf ? parentId : (recordedDomain?.id ?? absentDirectDomain.id());
+  const built = minted.build(land, reuse, { ownerId, at: t, directDomain: { ...directDomain, id: recordedDomain?.id ?? ownerId }, index: after, calendar });
   if (built === undefined || !shapeKeepsLand(built, land)) return undefined;
   const shared = shareNeighbourVertices(
     { shape: built.shape, store: createVertexStore(built.vertices) },
@@ -665,10 +643,9 @@ function planSpan(
     directDomain,
     minted.at,
   );
-  const plan = { span, directDomainId, shape: shared.shape, vertices: verticesOfShape(shared) };
-  if (toLeaf) return { kind: 'leaf', ...plan };
+  if (toLeaf) return leafOf(shared);
   const parent = recordedDomain === undefined ? recordAt(after, parentId, t, calendar)?.feature : undefined;
-  return { kind: 'widen', ...plan, ...(parent === undefined ? {} : { insertFeature: absentDirectDomain.featureAt(parent, shared.shape, t) }) };
+  return { kind: 'widen', span, directDomainId: ownerId, shape: shared.shape, vertices: verticesOfShape(shared), ...(parent === undefined ? {} : { insertFeature: absentDirectDomain.featureAt(parent, shared.shape, t) }) };
 }
 
 /** `t` を含む、居なくなった続き（下位領域ごとの区間をつないだもの）の始まり。 */
