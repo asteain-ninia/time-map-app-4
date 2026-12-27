@@ -49,7 +49,7 @@ import { dirname, resolve } from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 
 import { launchApp, returnToViewMode, listedFeatureCount, tryCommitSquareFace } from '../helpers';
-import { SCENE_MARGIN, placeSquareScene, fitHalf } from './scene-layout';
+import { placeSquareScene, fitHalf, placeSquareGrid, readSceneBox } from './scene-layout';
 import { createExploration, showSidebarTab } from './explore-probes';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -132,12 +132,6 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
       await checkCamera(page, 'boot');
 
       const inputLayer = page.getByTestId('map-input-layer');
-      const box = await inputLayer.boundingBox();
-      expect(box).not.toBeNull();
-      const b = box!;
-      const cx = b.x + b.width / 2;
-      const cy = b.y + b.height / 2;
-
       const unsaved0 = await diagUnsaved(page);
       if (unsaved0 !== 'なし') record('boot-dirty', `boot unsaved=${unsaved0} (expected なし)`);
 
@@ -147,6 +141,9 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
       await returnToViewMode(page);
       await showSidebarTab(page, 'features');
       const countBeforeNest = await listedFeatureCount(page);
+      const b = await readSceneBox(inputLayer);
+      const cx = b.x + b.width / 2;
+      const cy = b.y + b.height / 2;
 
       // Root face (large, centred), then shrinking children each inside the prior.
       // 第7工程: the nest is placed from the LIVE box via the shared scene solver —
@@ -205,6 +202,7 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
       }
       await shot(page, 'deep-nest');
       const reachedDepth = level;
+      expect(reachedDepth, 'r1 nesting must commit every level').toBe(DEPTH);
       record('nest-depth-reached', `committed a nesting chain of depth ${reachedDepth}`);
 
       // Anchor ordering on the deepest selected feature.
@@ -496,8 +494,10 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
       const STEP = 60;
       const COLS = 5;
       const ROWS = 5;
-      const gx0 = b.x + SCENE_MARGIN + HALF + 2;
-      const gy0 = b.y + SCENE_MARGIN + HALF + 4;
+      const gridBox = await readSceneBox(inputLayer);
+      const { x: gx0, y: gy0 } = placeSquareGrid(gridBox, {
+        half: HALF, step: STEP, cols: COLS, rows: ROWS, name: 'r1-grid',
+      });
       let placed = 0;
       let gridConflicts = 0;
       for (let r = 0; r < ROWS; r += 1) {
@@ -505,6 +505,7 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
           const gxc = gx0 + c * STEP;
           const gyc = gy0 + r * STEP;
           const res = await tryCommitSquareFace(page, record, gxc, gyc, HALF, { name: `grid-${r}-${c}` });
+          if (r === 0 && c === 0) expect(res, 'grid-0-0 must commit').toBe('committed');
           if (res === 'committed') placed += 1;
           else if (res === 'conflict') {
             gridConflicts += 1;
