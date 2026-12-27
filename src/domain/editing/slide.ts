@@ -1204,6 +1204,13 @@ function isOutsideContainmentAt(
 const ZERO_OFFSET = { lon: 0, lat: 0 } as const;
 
 /**
+ * 短いほうへ畳んだ移動量 `delta` を、利用者が引いた経度の量 `pulledLon` の周へ戻す。壁・面・親と比べるときは、途中も着いた先も
+ * これで測る。畳んだまま比べると、東へ 250 度引いた先が西へ 110 度の位置と読まれる（B984）。
+ */
+const onPulledTurn = (delta: { readonly dLon: number; readonly dLat: number }, pulledLon: number): { lon: number; lat: number } =>
+  ({ lon: delta.dLon + Math.round((pulledLon - delta.dLon) / LONGITUDE_PERIOD) * LONGITUDE_PERIOD, lat: delta.dLat });
+
+/**
  * Whether each invariant is ENFORCEABLE for a moving vertex, decided at its COMMITTED position
  * (offset 0). A premise is BROKEN when the committed data already violates that invariant —
  * `from` sits inside an obstacle, or outside its committed parent — and then the invariant is
@@ -1548,31 +1555,16 @@ export function constrainSetSlide(input: SetSlideInput): SetSlideResult {
   // on its OWN s-consistent parent region at the applied offset (必須1-c) so the re-check never
   // re-introduces the full-delta parent it was meant to remove.
   // 細い面では、丸めた後の点が反対側へ出ることがある。着いた先だけでなく、そこまでの区間が動かない辺をまたがず
-  // （B870）、面の中や親の外も通らないこと（B872）を見る。`applied` の経度は短いほうへ畳んであるので、引いた向きの周へ戻して測る。
-  const pathClear = (
-    from: WorldCoordinate,
-    s: number,
-    applied: { dLon: number; dLat: number },
-    c: Pick<MovingVertexConstraint, 'edges' | 'candidates'>,
-    premises: ReturnType<typeof premisesOf>,
-  ): boolean => {
-    const turn = Math.round((d.lon * s - applied.dLon) / LONGITUDE_PERIOD) * LONGITUDE_PERIOD;
-    return movedPathClear(from, { lon: from.lon + applied.dLon + turn, lat: from.lat + applied.dLat }, c, premises);
-  };
-  const movingSetLegal = (
-    position: WorldCoordinate,
-    delta: { dLon: number; dLat: number },
-    s: number,
-  ): boolean => {
-    const offset = { lon: delta.dLon, lat: delta.dLat };
+  // （B870）、面の中や親の外も通らないこと（B872）を見る。`offset` は引いた向きの周の移動量（{@link onPulledTurn}）。
+  const movingSetLegal = (position: WorldCoordinate, offset: { lon: number; lat: number }): boolean => {
     if (!movedPointLegal(position, input.candidates, offset, primaryPremises)) {
       return false;
     }
     for (let i = 0; i < companions.length; i += 1) {
       const c = companions[i]!;
-      const moved = { lon: c.from.lon + delta.dLon, lat: c.from.lat + delta.dLat };
+      const moved = add(c.from, offset);
       if (!movedPointLegal(moved, c.candidates, offset, companionPremises[i]!) ||
-        !pathClear(c.from, s, delta, c, companionPremises[i]!)) {
+        !movedPathClear(c.from, moved, c, companionPremises[i]!)) {
         return false;
       }
     }
@@ -1580,8 +1572,9 @@ export function constrainSetSlide(input: SetSlideInput): SetSlideResult {
   };
   const legalTrial = (s: number): ReturnType<typeof trialAt> | undefined => {
     const trial = trialAt(s);
-    return pathClear(primaryOnPress, s, trial.delta, input, primaryPremises) &&
-      movingSetLegal(trial.position, trial.delta, s) ? trial : undefined;
+    const offset = onPulledTurn(trial.delta, d.lon * s);
+    return movedPathClear(primaryOnPress, add(primaryOnPress, offset), input, primaryPremises) &&
+      movingSetLegal(trial.position, offset) ? trial : undefined;
   };
 
   // (必須1-b) NO early bypass of the R2 re-check. When nothing shrank in phase 2/2b the
@@ -1592,7 +1585,7 @@ export function constrainSetSlide(input: SetSlideInput): SetSlideResult {
   // return phase 1 BY VALUE (bit-identical to the single-vertex path); otherwise we retract
   // through the halving ladder like any other constrained frame.
   if (scale >= 1) {
-    if (movingSetLegal(base.position, asDelta, 1)) {
+    if (movingSetLegal(base.position, onPulledTurn(asDelta, d.lon))) {
       return { ...base, delta: asDelta, retracted: false };
     }
     scale = 1;
@@ -1627,7 +1620,7 @@ export function constrainSetSlide(input: SetSlideInput): SetSlideResult {
  * True iff displacing EVERY companion by the vector `primaryFrom → snapPosition` keeps it
  * legal — no candidate's strict interior (FR-28 排他) and inside its own s-consistent parent
  * region (FR-89 親領域包含) — 着いた先だけでなく、そこまでの区間も見る（B872）。`pulledLon` は、利用者が引いた経度の
- * 量。半周を超えて引いたとき、区間を引いた向きに測るために使う。
+ * 量。半周を超えて引いたとき、区間と着いた先を、引いた向きに測るために使う。
  *
  * The adapter uses this to decide whether a surviving share-snap of the PRIMARY may carry the
  * whole rigid set (裁定 N725-10「移動ベクトル = 主頂点変位」, 必須3). A share-snap welds the
@@ -1644,14 +1637,12 @@ export function setDeltaAdmitsSnap(
   companions: readonly MovingVertexConstraint[],
   pulledLon: number,
 ): boolean {
-  const delta = rigidMoveDelta(primaryFrom, snapPosition);
-  const turn = Math.round((pulledLon - delta.dLon) / LONGITUDE_PERIOD) * LONGITUDE_PERIOD;
-  const offset = { lon: delta.dLon, lat: delta.dLat };
+  const offset = onPulledTurn(rigidMoveDelta(primaryFrom, snapPosition), pulledLon);
   for (const companion of companions) {
-    const moved = { lon: companion.from.lon + delta.dLon, lat: companion.from.lat + delta.dLat };
+    const moved = add(companion.from, offset);
     const premises = premisesOf(companion.from, companion.candidates, companion.containment);
     if (!movedPointLegal(moved, companion.candidates, offset, premises) ||
-      !movedPathClear(companion.from, { lon: moved.lon + turn, lat: moved.lat }, companion, premises)) {
+      !movedPathClear(companion.from, moved, companion, premises)) {
       return false;
     }
   }
