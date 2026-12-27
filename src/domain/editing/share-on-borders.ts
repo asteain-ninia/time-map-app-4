@@ -20,7 +20,7 @@ import type { FeatureHistory } from '../persistence/serialize';
 import { LAT_MARGIN_DEG, midEdgeIndexOnRing } from '../promotion/mid-edge-contact';
 import type { Ring } from '../ring';
 import type { Calendar } from '../time/calendar';
-import { compare, intervalsOverlap } from '../time/normalized';
+import { compare, intervalsOverlap, sortUniqueTimes } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import { getVertex, type Vertex, type VertexStore } from '../vertex';
 import { isPole, isPoleLineEdge } from '../world-ring/pole-corner';
@@ -298,6 +298,21 @@ export function outlasts(span: TimeInterval, held: readonly TimeInterval[], cale
 }
 
 /**
+ * `at` の年から頂点を入れられるように、形を変えずに分けた履歴。分けるのは `at` の年か、その年に地物が存在しなければ、
+ * 存在し始める年。記録だけがあって存在しない年には、頂点も歴史の錨も入れない。
+ */
+function splitForReceiving(history: FeatureHistory, at: TimePoint, calendar: Calendar, exists: ExistsDuring): FeatureHistory {
+  const { entries } = history.series;
+  return entries.reduce((parted, { start, anchor }, e) => {
+    const end = effectiveEnd(entries, e, calendar);
+    if (end !== null && compare(end, at, calendar) <= 0) return parted;
+    const from = compare(start, at, calendar) < 0 ? at : start;
+    const first = sortUniqueTimes(anchor.snapshot.features.filter(isArea).flatMap((f) => exists(f, from, end).map((span) => span.start)), calendar)[0];
+    return first === undefined ? parted : splitAt(parted, first, calendar);
+  }, history);
+}
+
+/**
  * 検査をせずに、入る所の全部へ入れた記録 `shared` と、歴史の錨の並びを `shared` に合わせた、入れる前の記録 `split`。
  * 入らなかった履歴は、どちらも元の履歴のまま。
  */
@@ -327,7 +342,7 @@ function insertEverywhere(
       if (toOwnRings && given.size === 0) break;
       histories.forEach((original, h) => {
         if (!nearRegion(shared[h]!, box)) return;
-        const parted = shared[h] === original ? splitAt(original, at, calendar) : shared[h]!;
+        const parted = shared[h] === original ? splitForReceiving(original, at, calendar, exists) : shared[h]!;
         parted.series.entries.forEach((entry, e) => {
           if (compare(entry.start, at, calendar) < 0) return;
           const end = effectiveEnd(parted.series.entries, e, calendar);
@@ -337,7 +352,7 @@ function insertEverywhere(
           for (const face of entry.anchor.snapshot.features.filter(isArea)) {
             const faceId = face.id;
             const living = exists(face, entry.start, end);
-            if (living.length === 0) continue;
+            if (living[0] === undefined || compare(living[0].start, entry.start, calendar) !== 0) continue;
             const faceIn = (s: AnchorSnapshot): LeafFeature => s.features.find((f) => f.id === faceId) as LeafFeature;
             const cited = new Set(referencedVertexIds(faceIn(snap)));
             const entering = [...spotsNearEdges(faceIn(snap), snap.vertices, spots)].flatMap((id): MidEdgeVertex[] => {
@@ -390,15 +405,20 @@ function insertEverywhere(
     }
     adding = next;
   }
-  // より新しい年にだけ入った履歴は、`at` で分けない。
+  // 分けた所に頂点が入らなかったら、分けない。
   histories.forEach((original, h) => {
     if (split[h] === original) return;
-    const e = split[h]!.series.entries.findIndex((x) => compare(x.start, at, calendar) === 0);
-    const added = e >= 0 && split[h]!.series.entries.length > original.series.entries.length;
-    if (!added || shared[h]!.series.entries[e] !== split[h]!.series.entries[e]) return;
-    const entries = original.series.entries.map((x, k) => (k < e ? x : shared[h]!.series.entries[k + 1]!));
-    split[h] = original;
-    shared[h] = { featureId: original.featureId, series: { entries } };
+    const parted = split[h]!.series.entries;
+    const starts = new Set(original.series.entries.map(({ start }) => start));
+    const idle = new Set(parted.flatMap((x, k) => (!starts.has(x.start) && shared[h]!.series.entries[k] === x ? [k] : [])));
+    if (idle.size === 0) return;
+    const without = (entries: FeatureHistory['series']['entries']): FeatureHistory => ({
+      featureId: original.featureId,
+      series: { entries: entries.flatMap((x, k) => (idle.has(k) ? [] : [idle.has(k + 1) ? original.series.entries.find(({ start }) => start === x.start)! : x])) },
+    });
+    const kept = without(parted);
+    shared[h] = without(shared[h]!.series.entries);
+    split[h] = kept.series.entries.length === original.series.entries.length ? original : kept;
   });
   return { split, shared };
 }

@@ -181,20 +181,21 @@ function rewritten(
   const times = [start, ...sortUniqueTimes(changes, calendar)];
   const spans: { readonly from: TimePoint; readonly bodies: ReadonlyMap<VertexId, Vertex> }[] = [];
   for (const [i, t] of times.entries()) {
+    // 地物が存在しない年では替えず、歴史の錨も分けない。区間の途中から存在するなら、存在し始める年から替える。
+    const from = exists(face, t, times[i + 1] ?? end)[0]?.start;
+    if (spans.length === 0 && (from === undefined || before(start, from))) spans.push({ from: start, bodies: new Map() });
+    if (from === undefined) continue;
     const bodies = new Map<VertexId, Vertex>();
-    // 地物が存在しない年のために、歴史の錨を分けない。
-    if (exists(face, t, times[i + 1] ?? end).length > 0) {
-      const taken = new Set<VertexId>();
-      for (const [id, steps] of mine) {
-        const body = steps.filter((s) => !before(t, s.from)).at(-1)?.body;
-        if (body === undefined || body.id === id || taken.has(body.id) || collapsesOnRepoint(face, id, body.id)) continue;
-        bodies.set(id, body);
-        taken.add(body.id);
-      }
+    const taken = new Set<VertexId>();
+    for (const [id, steps] of mine) {
+      const body = steps.filter((s) => !before(t, s.from)).at(-1)?.body;
+      if (body === undefined || body.id === id || taken.has(body.id) || collapsesOnRepoint(face, id, body.id)) continue;
+      bodies.set(id, body);
+      taken.add(body.id);
     }
     const last = spans.at(-1)?.bodies;
     if (last?.size === bodies.size && [...bodies].every(([id, body]) => last.get(id)?.id === body.id)) continue;
-    spans.push({ from: t, bodies });
+    spans.push({ from, bodies });
   }
   if (spans.every(({ bodies }) => bodies.size === 0)) return history;
   const parted = spans.slice(1).reduce((h, { from }) => splitAt(h, from, calendar), history);

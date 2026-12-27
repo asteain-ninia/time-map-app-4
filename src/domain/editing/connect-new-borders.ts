@@ -177,12 +177,16 @@ export function followHoldersByYear(
       const stretches: Stretch[] = [];
       let last: ReadonlyMap<VertexId, readonly Placement[]> | undefined;
       for (const [i, t] of times.entries()) {
+        // 自分が存在しない年には入れない。区間の途中から存在するなら、存在し始める年から入れる。
+        const from = exists(face, t, times[i + 1] ?? span.end)[0]?.start;
+        if (stretches.length === 0 && (from === undefined || compare(from, span.start, calendar) > 0)) stretches.push({ start: span.start, snapshot: snap });
+        if (from === undefined) continue;
         const before = last;
         const shared = sharedAt(i, ids, (id) => (before === undefined ? cited.has(id) : before.has(id)));
         last = shared;
         if (before !== undefined && before.size === shared.size && [...shared.keys()].every((id) => before.has(id))) continue;
         const snapshot = withNeighbours(shared, ids);
-        if (stretches.length === 0 || !sameVertices(stretches.at(-1)!.snapshot, snapshot, faceId)) stretches.push({ start: t, snapshot });
+        if (stretches.length === 0 || !sameVertices(stretches.at(-1)!.snapshot, snapshot, faceId)) stretches.push({ start: from, snapshot });
       }
       if (stretches.length === 1 && sameVertices(stretches[0]!.snapshot, snap, faceId)) return work;
       let series = work[h]!.series;
