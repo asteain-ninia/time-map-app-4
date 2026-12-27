@@ -45,6 +45,7 @@ import {
   type GeoRing,
 } from '../geometry/index';
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
+import { ringHasOneCellWidth } from '../knife/closed-split-width';
 import type { Shape } from '../ring';
 import { createVertexStore, type Vertex } from '../vertex';
 
@@ -152,6 +153,9 @@ export function subtractAcrossSeam(
     return { kind: 'rejected', stage: 'add-up' };
   }
   if (!isOk(diff)) return { kind: 'rejected', stage: 'diff' };
+  // 残りが丸めでできた幅 1 目盛り未満の片だけなら、削る面は全部覆われている（B921）。もとから細い面の残りはそのまま返す。
+  const hasWidth = (mp: GeoMultiPolygon): boolean => mp.some(([outer]) => ringHasOneCellWidth(outer!));
+  if (trimming && !hasWidth(diff.result) && hasWidth(alignedSubject)) return { kind: 'empty' };
 
   const shape = subdivideLongEdges(restoreDroppedPoints(diff.result, keepPoints));
   if (countLongEdgesInMultiPolygon(shape) > 0) return { kind: 'rejected', stage: 'long-edge' };

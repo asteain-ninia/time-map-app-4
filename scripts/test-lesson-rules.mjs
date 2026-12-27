@@ -259,8 +259,6 @@ export const UNFOLDED_COORDINATE_COMPARES = ['quantizedEqual', 'coordinatesEqual
 export const UNFOLDED_COORDINATE_COMPARE_FILES = {
   'src/domain/editing/drag-session.ts':
     'ポインタを押した位置と今の位置（どちらも画面から取った連続の座標）。記録の体どうしの比べではない',
-  'src/domain/editing/deferred-trim-corners.ts':
-    '削りの後置付け替えを番号だけの変更に限るため、元の体と付け替え先・共通辺の端の体が記録の表記まで同じかを問う（B739）。境の長さがあるかは samePointAcrossSeam で読む',
   'src/domain/editing/shape-neutral-vertex.ts':
     '形を変えない頂点の部品。入れる前に同じ点の体の表記を揃えたか・揃えた後も記録が割れるかを問う所と、付け替え・落とす所で、同じ年に同じ id の体の記録が割れるかを問う（B357・B368）',
   'src/domain/editing/later-bodies.ts':
