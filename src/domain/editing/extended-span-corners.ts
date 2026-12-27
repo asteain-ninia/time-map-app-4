@@ -244,6 +244,25 @@ function weldable(pairs: readonly CornerPair[], before: readonly FeatureHistory[
   return pairs.filter((p) => !refused.has(rootOf(p.from)));
 }
 
+/** 2 つの面情報が、位置 `key` の角を別々の頂点で引いている年があるか。頂点の番号が年で替わっていても分かる。 */
+function drawnApart(
+  a: FeatureHistory,
+  b: FeatureHistory,
+  key: string,
+  cornersAt: (entry: AnchorEntry) => ReadonlyMap<string, ReadonlyMap<VertexId, Vertex>>,
+  calendar: Calendar,
+): boolean {
+  const spansOf = ({ series: { entries } }: FeatureHistory) =>
+    entries.flatMap((entry, i) => {
+      const ids = cornersAt(entry).get(key);
+      return ids === undefined ? [] : [{ ids, start: entry.start, end: effectiveEnd(entries, i, calendar) }];
+    });
+  const theirs = spansOf(b);
+  return spansOf(a).some((p) =>
+    theirs.some((q) => intervalsOverlap(p.start, p.end, q.start, q.end, calendar) && ![...p.ids.keys()].some((id) => q.ids.has(id))),
+  );
+}
+
 /**
  * 錨編集で、`source` の形を地物 `featureId` の `start` から `end` までに写すとき、隣の面情報と同じ頂点にする角（写し元の
  * 頂点 id → 隣の頂点）。付け替えるのは写す形だけで、写し元と隣の歴史の錨には書かない。
@@ -252,7 +271,9 @@ function weldable(pairs: readonly CornerPair[], before: readonly FeatureHistory[
  * - 期間のどこかで、隣がもう写し元の頂点を引いている角と、隣の頂点が 2 つ以上ある角。1 つを選ぶと、ほかとの共有が切れる。
  * - 写し元が、隣の頂点を別の位置で引いている角。1 つの輪が同じ頂点を 2 度引く（FR-32）。
  * - 期間の途中で隣の頂点が動く角・呼び名が替わる角。写した形も動かすかは決まっていない。
- * - 今の記録で、同じ年に同じ位置で別々に引かれている角。共有を解除した角（FR-33）を 1 つに戻さない。
+ * - 今の記録で、同じ年に同じ位置で別々に引かれている角。共有を解除した角（FR-33）を 1 つに戻さない。頂点の番号は年で
+ *   替わるので、写し元と隣の番号の組だけでなく、この地物とその隣が、その位置で別々の頂点を引く年があるかでも見る
+ *   （{@link drawnApart}）。
  */
 export function copiedCornerTargets(
   histories: readonly FeatureHistory[],
@@ -281,10 +302,20 @@ export function copiedCornerTargets(
       .filter((m) => compareTime(m.at, start, calendar) > 0 && (end === null || compareTime(m.at, end, calendar) < 0))
       .map((m) => m.from),
   );
+  const historyOf = new Map(histories.map((h) => [h.featureId, h]));
+  const own = historyOf.get(featureId);
+  const known = new Map<AnchorEntry, ReturnType<typeof cornersOf>>();
+  const cornersAt = (entry: AnchorEntry): ReturnType<typeof cornersOf> => {
+    let corners = known.get(entry);
+    if (corners === undefined) known.set(entry, (corners = cornersOf(entry)));
+    return corners;
+  };
   const shareable = pairs.filter(([key, { from, to }]) => {
     if (source.anchor.snapshot.vertices.byId.has(to.id) || besideCopy(from).length > 0 || renamed.has(to.id) || besideCopy(to.id).some((s) => s.key !== key)) return false;
     const here = (id: VertexId): Life['spans'] => lives.get(id)!.spans.filter((s) => s.key === key);
-    return !here(from).some((a) => here(to.id).some((b) => intervalsOverlap(a.start, a.end, b.start, b.end, calendar)));
+    if (here(from).some((a) => here(to.id).some((b) => intervalsOverlap(a.start, a.end, b.start, b.end, calendar)))) return false;
+    const neighbours = new Set(besideCopy(to.id).map((s) => s.featureId));
+    return own === undefined || ![...neighbours].some((id) => drawnApart(own, historyOf.get(id)!, key, cornersAt, calendar));
   });
   return new Map(shareable.map(([, { from, to }]) => [from, to]));
 }

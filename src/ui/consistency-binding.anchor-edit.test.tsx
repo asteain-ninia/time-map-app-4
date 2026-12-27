@@ -341,6 +341,24 @@ describe('錨編集: 写した形の角と隣の角（B841）', () => {
     expect(copyShape(rootOf(threeOf('older', thin), n)).places).toEqual(APART);
   });
 
+  it.each([
+    ['番号の替わりの書き置きがある', [{ at: y(1300), from: asVertexId('u'), to: asVertexId('u2'), trackedBefore: null }]],
+    ['書き置きが無い', undefined],
+  ] as const)('写し元の年に共有を解除してある角は、隣の頂点の番号が新しい年に替わっていても、別々のまま（%s）', (_name, snapMarks) => {
+    const n = history('n', [
+      { year: 1000, corners: neighbour },
+      { year: 1300, corners: [['u2', 10, 0], ['e', 20, 0], ['f', 20, 10], ['v', 10, 10]] },
+    ]);
+    const root: DomainRoot = { ...rootOf(threeOf('older', narrow), n), ...(snapMarks === undefined ? {} : { snapMarks }) };
+    expect(copyShape(root).places).toEqual(APART);
+  });
+
+  it('写し元の年に別々だった相手がほかの地物なら、今の隣とは共有する', () => {
+    const past = history('m', [{ year: 1000, end: 1300, corners: [['m1', 10, 0], ['m2', 20, 0], ['m3', 20, 10], ['m4', 10, 10]] }]);
+    const n = history('n', [{ year: 1300, corners: neighbour }]);
+    expect(copyShape(rootOf(threeOf('older', narrow), past, n)).places).toEqual(SHARED);
+  });
+
   it('同じ位置に隣の頂点が 2 つある角は変えず、1 つに決まる角だけを共有する', () => {
     const upper = history('m', [{ year: 1300, corners: [['w', 10, 10], ['m1', 20, 10], ['m2', 20, 20], ['m3', 10, 20]] }]);
     const n = history('n', [{ year: 1300, corners: neighbour }]);
