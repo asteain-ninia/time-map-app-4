@@ -886,10 +886,12 @@ export const createLiveAnchorEditBinding = (access: DomainRootAccess): LiveConsi
     stopsWhereEditedStays: true,
     portsFor: (proposal) => ({
       ...ports,
-      // 写した形の頂点（この地物のどれかの歴史の錨が引く頂点）だけを見る。重なりの解決で足した角は入らない。
+      // 写した形の頂点だけを見る。隣と同じ位置の角は隣の頂点に替わっているので、番号でなく、この地物のどれかの歴史の錨が
+      // 頂点を持つ位置で選ぶ。重なりの解決で足した角は入らない。編集の前からその年に同じ位置にあった角も入らない。
       settleBeforeCommit: (before, finalState) => {
         const own = before.histories.find((h) => h.featureId === proposal.featureId)?.series.entries ?? [];
-        const candidates = own.flatMap(({ anchor }) => anchor.snapshot.features.flatMap(referencedVertexIds));
+        const spots = own.flatMap(({ anchor }) => [...anchor.snapshot.vertices.byId.values()]);
+        const candidates = [...vertexIdsAtSpots(finalState.histories, proposal.featureId, spots)];
         return shareVerticesOnBorders(before, finalState, candidates, proposal.anchorTime, proposal.featureId);
       },
     }),
