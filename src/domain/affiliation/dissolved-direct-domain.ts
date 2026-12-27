@@ -13,6 +13,8 @@
 // 純粋。
 
 import { createAnchorEntry, effectiveEnd, normalizeSeries, withUniqueAnchorId, type AnchorEntry, type AnchorSeries, type SeriesResult } from '../anchor-series';
+import { applyCarryForward, carriedAttributesOf, changedCarriedAttributes } from '../editing/carry-forward';
+import { isDirectDomainLeaf, type LeafFeature } from '../feature';
 import { directDomainReading, dissolvedIntervalsOf, existenceIndexOf, type ExistenceIndex } from '../hierarchy/existence';
 import type { AnchorId, FeatureId, VertexId } from '../ids';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
@@ -20,6 +22,7 @@ import { appendSnapMarks, nameAfterMark, sameSnapMark, snapMarkApplies, type Sna
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
+import { getVertex } from '../vertex';
 
 import { cutOwnedSeries, releaseDirectDomainWithin } from './direct-domain-records';
 import {
@@ -149,6 +152,84 @@ export function endHereAt(
     return endRunAt(series, featureId, anchorId, at, calendar);
   }
   return { ok: true, series: cutSeries(series, featureId, [{ start: at, end: stopsAt }], calendar) };
+}
+
+/**
+ * 上位領域 `parentId` の存続期間の編集で、上位領域が戻る年が無くなった・新しくなったとき、解散の年に直した直轄領の名前・色・
+ * 種別などを、新しい戻る年の手前まで続ける（B647。先に戻る年を替えてから直したのと同じ結果にする）。`before` は編集の前、
+ * `after` は編集の後の記録。値の引き継ぎ方は右サイドバーの保存と同じで、直す前の値の写しのままの間だけ書き換える
+ * （`editing/carry-forward.ts`）。
+ *
+ * **形か所属も直してあれば、何も続けない。** 形を直した確定は、隣の地物の記録と書き置きも止まる年で元へ戻している。直轄領の
+ * 形だけを続けると、隣との間に隙間か重なりができる。どの隣の記録が、その確定で戻されたものかは、記録からは分からない。
+ */
+export function continueDissolvedLooks(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+  parentId: FeatureId,
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  const [was, now] = [existenceIndexOf(before, calendar), existenceIndexOf(after, calendar)];
+  let out = after;
+  for (const { featureId: id, series } of before) {
+    const attached = directDomainReading(was, id, parentId).attached;
+    if (attached.length === 0) continue;
+    const released = directDomainReading(now, id, parentId).released;
+    for (const { start: stopsAt } of attached) {
+      const span = released.find((iv) => insideAny(stopsAt, [iv], calendar));
+      const edited = span === undefined ? undefined : looksEditedUntil(was, series, id, stopsAt);
+      if (span === undefined || edited === undefined) continue;
+      const within = [{ start: stopsAt, end: span.end }];
+      out = releaseDirectDomainWithin(out, id, within, calendar).map((h) => {
+        if (h.featureId !== id) return h;
+        const inside = h.series.entries.filter((e) => insideAny(e.start, within, calendar));
+        const carried = applyCarryForward(
+          { entries: inside }, edited.lastAt, id, carriedAttributesOf(edited.original), carriedAttributesOf(edited.last), calendar,
+        ).entries;
+        return { featureId: id, series: { entries: h.series.entries.map((e) => carried[inside.indexOf(e)] ?? e) } };
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * 解散の年に直した直轄領 `id` の、`stopsAt` の直前まで続く記録（`last`。始まりは `lastAt`）と、直す前の直轄領の記録
+ * （`original`）。直したのが名前・色・種別などだけのときに限る（形・所属が変わっていれば undefined）。
+ */
+function looksEditedUntil(
+  index: ExistenceIndex,
+  series: AnchorSeries,
+  id: FeatureId,
+  stopsAt: TimePoint,
+): { readonly original: LeafFeature; readonly last: LeafFeature; readonly lastAt: TimePoint } | undefined {
+  const { calendar } = index;
+  const { entries } = series;
+  const leafOf = (entry: AnchorEntry | undefined): LeafFeature | undefined => {
+    const f = entry?.anchor.snapshot.features.find((x) => x.id === id);
+    return f?.kind === 'leaf' ? f : undefined;
+  };
+  // 途切れずに `year` まで続く記録の番目。
+  const upTo = (year: TimePoint): number => entries.findIndex((_, i) => {
+    const end = effectiveEnd(entries, i, calendar);
+    return end !== null && compare(end, year, calendar) === 0;
+  });
+  let i = upTo(stopsAt);
+  const lastEntry = entries[i];
+  const last = leafOf(lastEntry);
+  if (lastEntry === undefined || last === undefined || isDirectDomainLeaf(last) || last.parentId !== undefined) return undefined;
+  if (dissolvedStayIn(index, id, lastEntry.start)?.stopsAt === undefined) return undefined;
+  while (i >= 0 && leafOf(entries[i]) !== undefined && !isDirectDomainLeaf(leafOf(entries[i])!)) i = upTo(entries[i]!.start);
+  const original = leafOf(entries[i]);
+  if (original === undefined || outlineKey(entries[i]!, original) !== outlineKey(lastEntry, last)) return undefined;
+  if (changedCarriedAttributes(carriedAttributesOf(original), carriedAttributesOf(last)).length === 0) return undefined;
+  return { original, last, lastAt: lastEntry.start };
+}
+
+/** 形が同じかを比べる鍵（輪と頂点の番号・座標）。 */
+function outlineKey(entry: AnchorEntry, leaf: LeafFeature): string {
+  const { vertices } = entry.anchor.snapshot;
+  return JSON.stringify(leaf.shape.rings.map((ring) => [ring, ring.vertexIds.map((v) => getVertex(vertices, v)?.coordinate)]));
 }
 
 /** `from` から先の記録を `before` のとおりに、それより前を `after` のとおりにした記録。 */

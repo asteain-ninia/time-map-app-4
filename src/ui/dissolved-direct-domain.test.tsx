@@ -328,6 +328,35 @@ describe('国が終わっている年に、最上位の地物として残った�
     expect(own.flatMap((e) => e.anchor.snapshot.features).filter(isDirectDomainLeaf)).toEqual([]);
   });
 
+  // 直してから国の戻る年を替えるのと、国の戻る年を替えてから直すのを比べる（B647）。
+  const moveReturn = (r: DomainRoot, year: number): DomainRoot => interval(r, 'P', 1900, { op: ANCHOR_INTERVAL_OP.ChangeStart, newStart: Y(year) });
+  const LOOKS = OPS.filter(([name]) => ['名前を変える', '色を変える', '種別をまとめて変える'].includes(name));
+  const looks = (r: DomainRoot): string[][] => [1200, 1699, 1700, 1799, 1800, 1899, 1900, 1949, 1950, 3000].map((year) => picture(r, year));
+  it.each(LOOKS)('%s: 国の戻る年を後から無くす・新しくしても、先にそうしておいたのと同じ', (_name, op) => {
+    for (const change of [(r: DomainRoot) => deleteAnchor(r, 'P', 1900), (r: DomainRoot) => moveReturn(r, 1950)]) {
+      const done = change(op(world(true)));
+      expect(looks(done)).toEqual(looks(op(change(world(true)))));
+      quiet(done);
+    }
+  });
+
+  it('国の戻る年を後から無くすとき、直轄領の新しい年に別の名前を付けてあれば、名前はその年の手前で止まる。色は続く', () => {
+    const named = edit(world(true), 'D', 1950, (f) => withAttributes(f, withName(f.attributes, '別の名')));
+    const painted = edit(named, 'D', 1800, (f) => ({ ...rename(f), color: createColorInfo(false, '#aa0000', '#bb0000', '#cc0000') }));
+    const done = deleteAnchor(painted, 'P', 1900);
+    expect([1799, 1800, 1900, 1949, 1950, 3000].map((year) => at(done, 'D', year)?.attributes.name)).toEqual(['Pの名 直轄領', '旧領', '旧領', '旧領', '別の名', '別の名']);
+    expect([1799, 1800, 1900, 1950, 3000].map((year) => at(done, 'D', year)?.color.autoColorEnabled)).toEqual([true, false, false, false, false]);
+    quiet(done);
+  });
+
+  it.each(OPS.filter((op) => op[3] === 'fixed' && !LOOKS.includes(op)))('%s: 国の戻る年を後から無くしても、直した形・所属は戻るはずだった年の手前までで、隙間も重なりもできない', (_name, op) => {
+    const before = op(world(true));
+    const done = deleteAnchor(before, 'P', 1900);
+    expect(picture(done, 1899)).toEqual(picture(before, 1899));
+    expect(holders(done, 1900)).toEqual(['D']);
+    quiet(done);
+  });
+
   it.each([
     ['この年で終了する', (r: DomainRoot) => endHere(r, 'D', 1000, 1800)],
     ['最後の外周を削除する', vanish],

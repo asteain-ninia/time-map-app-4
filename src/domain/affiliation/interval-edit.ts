@@ -73,7 +73,7 @@ import {
   dropDirectDomainRecordsOf,
   releaseDirectDomainWithin,
 } from './direct-domain-records';
-import { dissolvedStayIn, endHereAt } from './dissolved-direct-domain';
+import { continueDissolvedLooks, dissolvedStayIn, endHereAt } from './dissolved-direct-domain';
 import { parentCycleByIntervalEdit } from './interval-parent-cycle';
 import { lostDirectDomainInputs, type LostDirectDomainInputs } from './direct-domain-inputs';
 import { settleLeafParentsAfterIntervalEdit } from './leaf-parent-settle';
@@ -983,8 +983,10 @@ export function editFeatureInterval(
   const carved = carveLandFromParents(histories, returned, calendar, options.avoidIds);
   const leafParents = settleLeafParentsAfterIntervalEdit(histories, carved, calendar, options.avoidIds);
   if (!leafParents.ok) return leafParents;
+  // 上位領域の戻る年が無くなった・新しくなったら、残った直轄領の直した名前・色などを、新しい戻る年まで続ける（B647）。
+  const continued = continueDissolvedLooks(histories, leafParents.histories, featureId, calendar);
   const finalHistories = dropVacatedDirectDomains(
-    histories, absorbRepeatedAnchorsAfterEdit(histories, leafParents.histories, calendar), calendar,
+    histories, absorbRepeatedAnchorsAfterEdit(histories, continued, calendar), calendar,
   );
   // **末端地物にした区間は、処理後の記録で末端地物のままの分だけを言う**（B428）。広げた期間に下位領域が
   // 1 つも存在しなくても、空の記録（下位領域の居ない集約地物の記録）が上位領域を指していると、作り替え
@@ -1010,7 +1012,7 @@ export function editFeatureInterval(
     // **すぐ前と中身が同じになった歴史の錨を消す**（仮決定 64。`absorb-repeated-anchors.ts`）。土地を返す・作り替える段が
     // 割った片も、編集の前からあった歴史の錨も、最後の記録と編集の前の記録を比べてここでまとめて見る。
     histories: finalHistories,
-    landRewritten: [...new Set([...continuedDirectDomains, ...changedHistoryIds(settled, leafParents.histories)])],
+    landRewritten: [...new Set([...continuedDirectDomains, ...changedHistoryIds(settled, continued)])],
     promoted: stillPresentChildren(histories, finalHistories, featureId, first.value.lost, first.value.promoted, calendar),
     lost: first.value.lost,
     // 一緒に終わるのは、編集した地物のほかの集約地物だけ。
