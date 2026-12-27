@@ -115,7 +115,7 @@ export const MERGE_OPTIONS_STRINGS = {
     `「${name}」の${years}からの歴史の錨のうち、引き継がれるのは形の変化だけです。`,
   /** 一覧の下の 1 文。一覧の錨が消える地物と一緒に無くなることを、確定の前に言う。`monthDay` は、年の途中で結合するときの月日つきの時点。 */
   laterAnchorsEnding: (monthDay: string | null): string =>
-    `一覧の地物は、${monthDay ?? '結合した年'}で終了します（下位領域の後の年の錨では、上位領域を結合後の地物に変更します）。`,
+    `一覧の地物は、${monthDay ?? '結合した年'}で終了します。その下位領域の上位領域は、この結合で一覧の地物が存在しなくなる期間だけ、結合後の地物に変更します。より新しい年に加わる下位領域も同じです。`,
 
   /** Confirm (apply the chosen decisions + run the merge) button label. */
   confirm: '結合を実行',
