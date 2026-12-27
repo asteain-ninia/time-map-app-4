@@ -489,7 +489,7 @@ describe('必ず描く道筋の重ね順（設計書 §D.6 の規則 3）', () =
   });
 
   // B327: 名前の重なりを描画側で見分けるための印。
-  it('選んだ地物と上位領域にだけ、名前の重なりで使う印が付く', () => {
+  it('選んだ地物と、その上位領域・下位領域にだけ、名前の重なりで使う印が付く', () => {
     const roles = (sel: FeatureId | null) =>
       Object.fromEntries(
         buildCommittedFeatures(nested(), timePointYear(0), sel, atDepth(2)).map((f) => [
@@ -502,6 +502,18 @@ describe('必ず描く道筋の重ね順（設計書 §D.6 の規則 3）', () =
       mali: NAME_ROLE.Ancestor,
       fc: NAME_ROLE.Ancestor,
       sud: undefined,
+    });
+    expect(roles(asFeatureId('mali'))).toEqual({
+      sen: NAME_ROLE.Descendant,
+      sud: NAME_ROLE.Descendant,
+      mali: NAME_ROLE.Selected,
+      fc: NAME_ROLE.Ancestor,
+    });
+    // いちばん上の地物を選んだときも付く。
+    expect(roles(asFeatureId('fc'))).toEqual({
+      sen: NAME_ROLE.Descendant,
+      sud: NAME_ROLE.Descendant,
+      fc: NAME_ROLE.Selected,
     });
     expect(roles(null)).toEqual({ sen: undefined, sud: undefined });
   });

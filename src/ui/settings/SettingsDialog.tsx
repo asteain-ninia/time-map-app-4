@@ -857,6 +857,17 @@ function AppTab(props: {
       <label>
         <input
           type="checkbox"
+          aria-label={APP_FIELD_STRINGS.fitNamesToArea}
+          checked={d.fitNamesToArea}
+          onChange={(e) => set('fitNamesToArea', e.target.checked)}
+        />
+        {APP_FIELD_STRINGS.fitNamesToArea}
+      </label>
+      <p className="settings-section__hint">{APP_FIELD_STRINGS.fitNamesToAreaHint}</p>
+
+      <label>
+        <input
+          type="checkbox"
           aria-label={APP_FIELD_STRINGS.showConflictGuide}
           checked={d.showConflictGuide}
           onChange={(e) => set('showConflictGuide', e.target.checked)}

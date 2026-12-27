@@ -25,10 +25,13 @@ import {
 import {
   buildFeaturePrimitivesWithVisible,
   DEFAULT_SCREEN_SIZES,
+  type EvaluatedArea,
   type EvaluatedFeature,
   type LabelThresholds,
 } from '../../render/feature-layer';
 import type { Camera, Viewport } from '../../render/camera';
+import { NamePlanner } from '../../render/name-planner';
+import type { PlacedName } from '../../render/name-placement';
 import { initialCamera } from '../../render/vtransform';
 import { loadPresetBaseMap, PRESET_BASEMAP_META } from '../map/base-map-asset';
 import {
@@ -165,6 +168,8 @@ export interface CreateAddHostPortsOptions {
    * reflects at once when the host redraws (教訓 5.35).
    */
   readonly labelThresholds: () => LabelThresholds;
+  /** 面情報の名前を、土地の形に合わせて大きく描くか（FR-86 / FR-110）。描くたびに読む。 */
+  readonly fitNamesToArea: () => boolean;
   /**
    * Return the CURRENT graticule style (FR-13 / FR-109 間隔・色・不透明度・表示). Read
    * on every composite so a project-setting change to the grid spacing / color /
@@ -465,6 +470,8 @@ export interface FrameInputs {
   readonly viewport: Viewport;
   /** Label-visibility thresholds (FR-86). */
   readonly thresholds: LabelThresholds;
+  /** 面情報の名前の置き方。無ければ、同じ大きさの名前を領土リングのまん中に描く。 */
+  readonly placeAreaName: ((area: EvaluatedArea, minFontDeg: number) => PlacedName | null) | null;
   /**
    * Graticule style (FR-13 / FR-109 間隔・色・不透明度). The composition root supplies
    * the live project setting so a panel change reflects in the draw (単一真実源, 教訓 5.29).
@@ -532,6 +539,7 @@ export function composeFrameWithCount(inputs: FrameInputs): ComposedFrame {
       viewport: inputs.viewport,
       sizes: DEFAULT_SCREEN_SIZES,
       thresholds: inputs.thresholds,
+      ...(inputs.placeAreaName === null ? {} : { placeAreaName: inputs.placeAreaName }),
     });
     primitives.push(...built.primitives);
     visibleCount = built.visibleCount;
@@ -589,6 +597,23 @@ export function createAddHostPorts(
 
   const renderer = new Canvas2DMapRenderer(canvas, {
     viewport: { widthCss, heightCss, devicePixelRatio: dpr },
+    // `drawBatch` の中から描き直しを頼むと、同期の描画では入れ子になる。次の機会に回す。
+    onUnfinished: () => {
+      cancelNameRepaint ??= later(() => {
+        cancelNameRepaint = null;
+        requestPaint();
+      }, 0);
+    },
+  });
+  const later = (run: () => void, delayMs: number): (() => void) => {
+    const timer = setTimeout(run, delayMs);
+    return () => clearTimeout(timer);
+  };
+  let cancelNameRepaint: (() => void) | null = null;
+  const names = new NamePlanner({
+    schedule: later,
+    now: () => performance.now(),
+    onReady: () => requestPaint(),
   });
 
   // The base layer (出界図 / グリッド): the FR-03 background drawn under everything.
@@ -673,6 +698,8 @@ export function createAddHostPorts(
     // Compose the frame (base → grid → COMMITTED features → overlay) for the
     // CURRENT camera/viewport, AND get back the view-clip survivor count from the
     // SAME compose pass (no second O(n) clip just for the hook, bughunt round-2).
+    const editing = options.editPreviewActive();
+    names.beginFrame();
     const { primitives, visibleCount } = composeFrameWithCount({
       baseImage,
       baseMeta,
@@ -691,12 +718,17 @@ export function createAddHostPorts(
       camera,
       viewport,
       thresholds: options.labelThresholds(),
+      placeAreaName: options.fitNamesToArea()
+        ? (area, minFontDeg) => names.placementOf({ id: area.id, shape: area.shape, name: area.label }, minFontDeg)
+        : null,
       grid: options.gridStyle(),
       // FR-13 ON/OFF: read the live gridVisible setting so a toggle reflects on the
       // next redraw.
       gridEnabled: options.gridVisible(),
     });
     renderer.drawBatch({ primitives });
+    // 頂点や面を引いているあいだは、名前の計算を止めて操作に譲る。離したあとの描画で続きを進める。
+    names.endFrame(editing);
     // HB3-9 観測フック: summarise the frame ACTUALLY drawn (per-kind primitive counts +
     // the tool-overlay/preview count) so a behavioural E2E can assert handles appear on
     // selection, a tool draft shows a live preview, etc. Counted over the SAME array
@@ -720,6 +752,7 @@ export function createAddHostPorts(
           }
           break;
         case 'label':
+        case 'placedName':
           label += 1;
           break;
         case 'shape':
@@ -1176,6 +1209,8 @@ export function createAddHostPorts(
     },
     dispose(): void {
       disposed = true;
+      names.dispose();
+      cancelNameRepaint?.();
       resizeObserver?.disconnect();
       view?.removeEventListener('resize', onWindowResize);
       canvas.remove();

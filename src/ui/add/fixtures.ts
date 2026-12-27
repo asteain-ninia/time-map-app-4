@@ -19,6 +19,7 @@ type FrameInputDefaults =
   | 'marked'
   | 'editHandles'
   | 'thresholds'
+  | 'placeAreaName'
   | 'grid'
   | 'gridEnabled';
 
@@ -36,6 +37,7 @@ export function frameInputs(
     marked: [],
     editHandles: [],
     thresholds: DEFAULT_LABEL_THRESHOLDS,
+    placeAreaName: null,
     grid: DEFAULT_GRID_STYLE,
     gridEnabled: true,
     ...given,
@@ -55,6 +57,7 @@ export function hostPortsOptions(
   return {
     committedFeatures: () => [],
     labelThresholds: () => DEFAULT_LABEL_THRESHOLDS,
+    fitNamesToArea: () => false,
     gridStyle: () => DEFAULT_GRID_STYLE,
     gridVisible: () => true,
     onCameraChange: () => {},

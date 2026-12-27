@@ -40,6 +40,7 @@ export function appSettingsFromPrefs(prefs: AppPrefs): AppSettings {
     undoStackSize: prefs.undoStackSize,
     showConflictGuide: prefs.showConflictGuide,
     showFirstRunGuide: prefs.showFirstRunGuide,
+    fitNamesToArea: prefs.fitNamesToArea,
   };
 }
 
@@ -52,6 +53,7 @@ export function appPrefsPatchOf(settings: AppSettings): Pick<AppPrefs, AppSettin
     undoStackSize: settings.undoStackSize,
     showConflictGuide: settings.showConflictGuide,
     showFirstRunGuide: settings.showFirstRunGuide,
+    fitNamesToArea: settings.fitNamesToArea,
   };
 }
 

@@ -17,7 +17,8 @@
 // - 単一のサイズ源（教訓 §4、5.30）: 点の半径、線の幅、ラベルのフォントはいずれも画面座標の
 //   定数として 1 つの `ScreenSizes` 値にまとめる。これにより、点・線・ラベルがそれぞれ別個にズーム
 //   依存のサイズを持つことを防ぐ（FR-17）。面情報の塗りは地図と一緒に拡大縮小し、
-//   外周線の幅だけを画面座標で固定する（開発ガイド §5.25。
+//   外周線の幅だけを画面座標で固定する（開発ガイド §5.25。土地の形に合わせた面情報の名前も、
+//   地図と一緒に拡大縮小する。
 //   FR-17 の対象を明示されたもの以外に広げない）。
 // - 穴の透過と飛び地の独立（FR-21）: 面情報は領土・穴・飛び地のすべてを含む 1 つの
 //   `PolygonShapePrimitive` として出力する。レンダラーの even-odd 塗りで、穴を透過にし、
@@ -46,10 +47,13 @@ import type {
   DrawPrimitive,
   LabelPrimitive,
   LinePrimitive,
+  PlacedNamePrimitive,
   PointPrimitive,
   PolygonShapePrimitive,
   WorldShapeOutline,
 } from './map-renderer';
+import { nameColors } from './name-color';
+import { cappedName, placedNamesOverlap, type PlacedName } from './name-placement';
 import { visibleLengthPx, visibleRingAreaPx, type WorldRect } from './visible-extent';
 import type { WorldPoint } from './vtransform';
 import { MAX_WRAP_REPLICAS, screenToWorld } from './vtransform';
@@ -150,10 +154,14 @@ export interface EvaluatedLine {
   readonly selected: boolean;
 }
 
-/** 選んだ地物とその上位領域の名前が重なるときの役割。選んだ地物の名前を残し、上位領域の名前を出さない。 */
+/** 地物の名前。 */
+type NamePrimitive = LabelPrimitive | PlacedNamePrimitive;
+
+/** 名前が重なるときの役割。選んだ地物の名前を残し、その上位領域と下位領域の名前を出さない。 */
 export const NAME_ROLE = {
   Selected: 'selected',
   Ancestor: 'ancestor',
+  Descendant: 'descendant',
 } as const;
 
 export type NameRole = (typeof NAME_ROLE)[keyof typeof NAME_ROLE];
@@ -178,7 +186,7 @@ export interface EvaluatedArea {
   readonly label: string;
   /** 選択の色で描くか。強調された地物でも真になるので、選んだ地物かどうかは {@link nameRole} で見る。 */
   readonly selected: boolean;
-  /** 選んだ地物とその上位領域にだけある。 */
+  /** 選んだ地物と、その上位領域・下位領域にだけある。 */
   readonly nameRole?: NameRole;
 }
 
@@ -581,7 +589,16 @@ export interface BuildOptions {
    * （受け入れ基準 5）。既定値は true。
    */
   readonly lod?: boolean;
+  /**
+   * 面情報の名前を、土地の形に合わせて大きく描くときの置き方を返す関数。無ければ、領土リングのまん中に同じ大きさで
+   * 描く。字が `minFontDeg`（度）に届かないときと、まだ決まっていないときは null を返す。
+   */
+  readonly placeAreaName?: (area: EvaluatedArea, minFontDeg: number) => PlacedName | null;
 }
+
+/** 土地の形に合わせた名前の、字の大きさの下限と上限（CSS px）。下限より小さい名前は描かない。 */
+const PLACED_NAME_MIN_FONT_PX = 11;
+const PLACED_NAME_MAX_FONT_PX = 110;
 
 /**
  * 地物の現在の描画色を返す（FR-82）。選択中なら `selectedColor`、そうでなければ `fill` を返す。
@@ -824,7 +841,8 @@ export function worldShapeOutline(area: WorldArea): WorldShapeOutline {
  * 5.29）。
  *
  * 続いて領土リングごと（外周と各飛び地）に、画面占有率がしきい値以上のときに限りラベルを追加する
- * （FR-86 リング単位）。穴リングは除外領域なのでラベルを付けない。
+ * （FR-86 リング単位）。穴リングは除外領域なのでラベルを付けない。土地の形に合わせて描くときは、地物ごとに
+ * 1 つの名前にし、字の大きさだけで出すかどうかを決める。
  * `lod` が有効な場合は、位相を保ったまま先に頂点を簡略化する。
  */
 function buildAreaPrimitives(f: EvaluatedArea, opts: BuildOptions): DrawPrimitive[] {
@@ -846,7 +864,20 @@ function buildAreaPrimitives(f: EvaluatedArea, opts: BuildOptions): DrawPrimitiv
   };
   const out: DrawPrimitive[] = [shapePrim];
 
-  if (f.label !== '') {
+  if (f.label !== '' && opts.placeAreaName !== undefined) {
+    const { zoom } = opts.camera;
+    const name = opts.placeAreaName(f, PLACED_NAME_MIN_FONT_PX / zoom);
+    if (name !== null && name.fontDeg * zoom >= PLACED_NAME_MIN_FONT_PX) {
+      const fontPx = Math.min(PLACED_NAME_MAX_FONT_PX, name.fontDeg * zoom);
+      out.push({
+        kind: 'placedName',
+        name: cappedName(name, (name.fontDeg * zoom) / fontPx),
+        uncapped: name,
+        fontPx,
+        ...nameColors(color, f.style.stroke),
+      } satisfies PlacedNamePrimitive);
+    }
+  } else if (f.label !== '') {
     // 各片の先頭要素（インデックス 0）の領土リングごとに処理する。
     // 飛び地は独立した片であるため、外周と各飛び地に個別にラベルが付く（FR-86 リング単位、
     // 受け入れ基準 4）。
@@ -1002,15 +1033,15 @@ export function buildFeaturePrimitivesWithVisible(
   // ラベルは種別を問わず 1 つの待機配列にためて最後に追加し、後続の本体塗りで先行のラベルが
   // 隠れないようにする。
   const primitives: DrawPrimitive[] = [];
-  const labels: LabelPrimitive[] = [];
-  const nameRoles = new Map<LabelPrimitive, NameRole>();
+  const labels: NamePrimitive[] = [];
+  const nameRoles = new Map<NamePrimitive, NameRole>();
 
   // 地物の本体描画要素を共有の出力配列へ直接追加し、ラベルは種別を問わず `labels` 配列へ回す。
   // ラベルは最後に出力するため、後続の塗りに隠れない。3 回の種別走査で振り分けを `emit` にまとめ、
   // 種別間で本体とラベルの分離が食い違わないようにする。
   const emit = (prims: readonly DrawPrimitive[], role?: NameRole): void => {
     for (const p of prims) {
-      if (p.kind !== 'label') {
+      if (p.kind !== 'label' && p.kind !== 'placedName') {
         primitives.push(p);
         continue;
       }
@@ -1040,7 +1071,7 @@ export function buildFeaturePrimitivesWithVisible(
         assertNeverFeature(f);
     }
   }
-  for (const p of withoutCoveredAncestorNames(labels, nameRoles, opts.camera.zoom)) primitives.push(p);
+  for (const p of withoutCoveredNames(labels, nameRoles, opts.camera.zoom)) primitives.push(p);
 
   return {
     primitives,
@@ -1049,18 +1080,30 @@ export function buildFeaturePrimitivesWithVisible(
 }
 
 /**
- * 選んだ地物の名前と重なる、上位領域の名前を取り除く。領土リングごとに見るので、重ならない飛び地の名前は残る。
- * 選んだ地物の名前が出ていないとき（小さすぎるなど）は、上位領域の名前を残す。
+ * 選んだ地物の名前と重なる、上位領域と下位領域の名前を取り除く。領土リングごとに見るので、重ならない飛び地の
+ * 名前は残る。選んだ地物の名前が出ていないとき（小さすぎるなど）は、どちらも残す。
+ *
+ * 土地の形に合わせた上位領域の名前は、国の全体に広がって下位領域の名前に重なるので、選んだ地物に限らず、
+ * ほかの面の名前と重なるときに取り除く。取り除いた下位領域の名前との重なりは数えない。
  */
-function withoutCoveredAncestorNames(
-  labels: readonly LabelPrimitive[],
-  roles: ReadonlyMap<LabelPrimitive, NameRole>,
+function withoutCoveredNames(
+  labels: readonly NamePrimitive[],
+  roles: ReadonlyMap<NamePrimitive, NameRole>,
   zoom: number,
-): readonly LabelPrimitive[] {
+): readonly NamePrimitive[] {
   const selected = labels.filter((l) => roles.get(l) === NAME_ROLE.Selected);
-  if (selected.length === 0) return labels;
-  return labels.filter(
-    (l) => roles.get(l) !== NAME_ROLE.Ancestor || !selected.some((s) => centeredLabelsOverlap(s, l, zoom)),
+  const overlaps = (a: NamePrimitive, b: NamePrimitive): boolean =>
+    a.kind === 'placedName'
+      ? b.kind === 'placedName' && placedNamesOverlap(a, b, zoom)
+      : b.kind === 'label' && centeredLabelsOverlap(a, b, zoom);
+  const kept = labels.filter(
+    (l) => roles.get(l) !== NAME_ROLE.Descendant || !selected.some((s) => overlaps(s, l)),
+  );
+  const others = kept.filter((l) => roles.get(l) !== NAME_ROLE.Ancestor);
+  return kept.filter(
+    (l) =>
+      roles.get(l) !== NAME_ROLE.Ancestor ||
+      !(l.kind === 'placedName' ? others : selected).some((o) => overlaps(o, l)),
   );
 }
 
