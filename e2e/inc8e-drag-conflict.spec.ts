@@ -385,7 +385,7 @@ test.describe('B98 — 頂点のドラッグ・面の移動の確定は重なり
       );
       expect(sharedIds).toHaveLength(2);
       // D の左上の角 (x+30, y-80) は、引いた先 (x+20, y-90) から約 14px。起動直後の倍率
-      // （2.53 px/度）で吸着が効く半径 18.5px の内側（上限 7.3 度 × 倍率。B102）。
+      // （2.53 px/度）で吸着が効く半径 18.7px の内側（上限 7.4 度 × 倍率。B102）。
       const dId = await face(page, rect(aTopRight[0] + 50, aTopRight[1] - 60, 20, 20), 'D');
       const dVertices = await committedVertices(page, dId);
       const before = await drawnShapes(page);

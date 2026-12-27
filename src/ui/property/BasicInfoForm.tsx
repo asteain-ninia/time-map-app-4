@@ -314,6 +314,69 @@ export function BasicInfoForm(props: BasicInfoFormProps): JSX.Element {
       </label>
 
       {/*
+        **本物の存続期間**（U-23: 正本は錨の並び）。種別のすぐ下に置き、低い窓でも見えるようにする（B979）。初期表示に出るのはこれだけで、
+        飾りの開始年／終了年は下の「詳しい属性」へ下ろした（裁定 §N-5 の (A)）。
+        「1500 年に滅ぶ」を記録しようとして飾りの欄を直しても何も起きない、という
+        事故がこれで消える（現状分析 N-05 / BH1-11「終了年 9999」）。
+      */}
+      {existenceLabel !== undefined && (
+        <div
+          className="basic-info__field basic-info__field--readonly"
+          data-testid="existence-row"
+        >
+          <span>{PROPERTY_STRINGS.existenceLabel}</span>
+          <output data-testid="existence-value">{existenceLabel}</output>
+        </div>
+      )}
+
+      {/*
+        **削除の入口 A**（設計書 §A.3 / 増分 7 の中身 5）。「消す」と言われる操作の実体は
+        たいてい **消滅ではなく終了**なので、目立つ位置に置くのはこちらである。全部の年から
+        消すほうは畳んだ「取り返しのつかないこと」の中にある。
+        T25「1500 年に滅ぶを記録する」が 30 秒かかっていたのは、この分岐が言葉として
+        立っていなかったからである。
+      */}
+      {props.onEndHere !== undefined && props.endHereLabel !== undefined && (
+        <div className="basic-info__end-here" data-testid="end-here-row">
+          <button
+            type="button"
+            data-testid="end-here"
+            disabled={!editable || props.endHereDisabledReason !== undefined}
+            aria-describedby={props.endHereDisabledReason !== undefined ? endHereReasonId : undefined}
+            title={props.endHereHint}
+            onClick={props.onEndHere}
+          >
+            {props.endHereLabel}
+          </button>
+          {/* 無効なボタンにフォーカスしなくても、押せない理由を読める。 */}
+          {props.endHereDisabledReason !== undefined && (
+            <p id={endHereReasonId} className="basic-info__end-here-state">
+              {props.endHereDisabledReason}
+            </p>
+          )}
+          {/* **終わっている状態を読める形にする**（司令塔の決定 (12)）。押したあと
+              「終わったのかどうか」が素性欄のどこにも出ていなかった。 */}
+          {props.endStateText !== undefined && (
+            <div className="basic-info__end-state-row">
+              <p className="basic-info__end-here-state" data-testid="end-here-state">
+                {props.endStateText}
+              </p>
+              {props.onEditEndYear !== undefined && (
+                <button
+                  type="button"
+                  data-testid="edit-end-year"
+                  disabled={props.editEndYearDisabled === true}
+                  onClick={props.onEditEndYear}
+                >
+                  {PROPERTY_STRINGS.intervalEditTitle}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/*
         FR-98 — 参照名（本アプリの外にある資料を指す名前 1 件）。種別と同じ 1 行の欄で、
         Enter の「保存して次へ」も同じ。本アプリは名前を持つだけで、資料を開きも辿りもしない。
         空欄＝付いていない。
@@ -417,69 +480,7 @@ export function BasicInfoForm(props: BasicInfoFormProps): JSX.Element {
         <OutlineRow outline={props.outline} editable={editable} onEdit={props.onEditOutline} />
       )}
 
-      {/*
-        **本物の存続期間**（U-23: 正本は錨の並び）。初期表示に出るのはこれだけで、
-        飾りの開始年／終了年は下の「詳しい属性」へ下ろした（裁定 §N-5 の (A)）。
-        「1500 年に滅ぶ」を記録しようとして飾りの欄を直しても何も起きない、という
-        事故がこれで消える（現状分析 N-05 / BH1-11「終了年 9999」）。
-      */}
-      {existenceLabel !== undefined && (
-        <div
-          className="basic-info__field basic-info__field--readonly"
-          data-testid="existence-row"
-        >
-          <span>{PROPERTY_STRINGS.existenceLabel}</span>
-          <output data-testid="existence-value">{existenceLabel}</output>
-        </div>
-      )}
       <OriginRow lines={props.originLines ?? []} />
-
-      {/*
-        **削除の入口 A**（設計書 §A.3 / 増分 7 の中身 5）。「消す」と言われる操作の実体は
-        たいてい **消滅ではなく終了**なので、目立つ位置に置くのはこちらである。全部の年から
-        消すほうは畳んだ「取り返しのつかないこと」の中にある。
-        T25「1500 年に滅ぶを記録する」が 30 秒かかっていたのは、この分岐が言葉として
-        立っていなかったからである。
-      */}
-      {props.onEndHere !== undefined && props.endHereLabel !== undefined && (
-        <div className="basic-info__end-here" data-testid="end-here-row">
-          <button
-            type="button"
-            data-testid="end-here"
-            disabled={!editable || props.endHereDisabledReason !== undefined}
-            aria-describedby={props.endHereDisabledReason !== undefined ? endHereReasonId : undefined}
-            title={props.endHereHint}
-            onClick={props.onEndHere}
-          >
-            {props.endHereLabel}
-          </button>
-          {/* 無効なボタンにフォーカスしなくても、押せない理由を読める。 */}
-          {props.endHereDisabledReason !== undefined && (
-            <p id={endHereReasonId} className="basic-info__end-here-state">
-              {props.endHereDisabledReason}
-            </p>
-          )}
-          {/* **終わっている状態を読める形にする**（司令塔の決定 (12)）。押したあと
-              「終わったのかどうか」が素性欄のどこにも出ていなかった。 */}
-          {props.endStateText !== undefined && (
-            <div className="basic-info__end-state-row">
-              <p className="basic-info__end-here-state" data-testid="end-here-state">
-                {props.endStateText}
-              </p>
-              {props.onEditEndYear !== undefined && (
-                <button
-                  type="button"
-                  data-testid="edit-end-year"
-                  disabled={props.editEndYearDisabled === true}
-                  onClick={props.onEditEndYear}
-                >
-                  {PROPERTY_STRINGS.intervalEditTitle}
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-      )}
 
       {/*
         U33「スタイル」section (FR-102): owns 自動配色許可・使用パレット・通常表示色・
