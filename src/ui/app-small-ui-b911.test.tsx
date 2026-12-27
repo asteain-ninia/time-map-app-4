@@ -115,10 +115,10 @@ describe('B912: 直轄領の名前が年によって違うとき、どの年の�
 
 describe('B914: 歴史の錨の削除の断りは、保存の断りと頭の言葉で見分けられる', () => {
   it('削除の断りは「存続期間を変更できません」と言わない', async () => {
-    // 国 P は 900 年と 1200 年からが州を持つ集約地物、1000 年から 1200 年までが州の無い面。面の歴史の錨を削除すると、
-    // 900 年の集約地物の記録が州の無い年まで続くので断られる。
+    // 国 P は 900 年と 1200 年からが州を持つ集約地物、1000 年から 1200 年までが州の無い面。面の形は州の形より
+    // 小さく直してあるので、面の歴史の錨の削除は断られる（B259）。
     const s = leafTile('s', 0, 0, 20, 10, 'P');
-    const face = leafTile('P', 0, 0, 20, 10);
+    const face = leafTile('P', 0, 0, 18, 10);
     const app = await mount({
       ...buildEmptyProject(),
       histories: [
@@ -136,7 +136,7 @@ describe('B914: 歴史の錨の削除の断りは、保存の断りと頭の言�
     await app.click('anchor-interval-delete-anchor-P-1');
     if (app.has('anchor-delete-impact-confirm')) await app.click('anchor-delete-impact-confirm');
     const said = app.text('save-message');
-    expect(said).toContain(PROPERTY_STRINGS.intervalAggregateWithoutChildren('1000年', 'その年'));
+    expect(said).toContain(PROPERTY_STRINGS.intervalExtendedShapeDiffers('1000年'));
     expect(said).toMatch(/^歴史の錨を削除できません: /);
   });
 });
