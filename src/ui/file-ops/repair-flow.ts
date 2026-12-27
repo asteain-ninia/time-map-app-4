@@ -44,6 +44,9 @@ import {
   repairOptionsFor,
   overlapDropTarget,
   repairOptionsInContext,
+  isLeafWithChildren,
+  LEAF_DEFAULT,
+  type LeafDefault,
   type ConsistencyReport,
   type DomainProject,
   type Inconsistency,
@@ -79,7 +82,7 @@ export interface RepairRow {
 
 /**
  * 読み込んだプロジェクト（`context`）があれば、それを見て選択肢を並べる（2026-10-04、B39 の
- * 戻しの再検証のガード B: 分け残しを作る修復が何も変えられない子を持つ末端は「そのまま残す」が既定）。
+ * 戻しの再検証のガード B: 直轄領を作っても解けない・作らなくても解ける、子を持つ末端は「そのまま残す」が既定）。
  * 板と適用は **同じ context で** 行を作ること（並びが割れると既定が食い違う）。
  */
 export interface RepairRowContext {
@@ -108,7 +111,7 @@ export function triedRepairsFrom(rows: readonly RepairRow[], choices: RepairChoi
 /** Build the per-inconsistency rows from a U14 report (option lists from U14). */
 export function buildRepairRows(report: ConsistencyReport, context?: RepairRowContext): RepairRow[] {
   const grouped = context === undefined ? report.inconsistencies.map((inconsistency) => ({ inconsistency, slices: undefined })) : groupOverlapPeriods(report.inconsistencies, context.project, context.calendar);
-  return grouped.map(({ inconsistency, slices }, index) => {
+  const rowOf = ({ inconsistency, slices }: (typeof grouped)[number], index: number, leafDefault: LeafDefault): RepairRow => {
     if (context === undefined) {
       // 種別ごとに U14 から動的に取得 (過剰共有しない, 受け入れ基準 3).
       return { index, inconsistency, options: repairOptionsFor(inconsistency) };
@@ -118,12 +121,51 @@ export function buildRepairRows(report: ConsistencyReport, context?: RepairRowCo
       .map((t) => t.optionId);
     const { options, note } = repairOptionsInContext(
       inconsistency,
-      context.project,
-      context.calendar,
+      leafDefault,
       tried,
     );
     return { index, inconsistency, options, ...(note === undefined ? {} : { note }), ...(slices === undefined ? {} : { slices }) };
-  });
+  };
+  const rows = grouped.map((g, index) => rowOf(g, index, LEAF_DEFAULT.Materialize));
+  if (context === undefined || !rows.some((row) => isLeafWithChildren(row.inconsistency))) return rows;
+  const defaults = leafDefaults(rows, context);
+  return grouped.map((g, index) =>
+    rowOf(g, index, defaults.get(g.inconsistency.featureIds[0]) ?? LEAF_DEFAULT.Materialize));
+}
+
+/**
+ * 「下位領域を持つ末端」の行の地物ごとの既定（直轄領を作る地物は載せない。B933）。記録の置き場の移動・系列の並べ直し・
+ * 所属の輪の解除など、ほかの行の修復が、直轄領を作れるかどうかも、作る必要があるかどうかも変える。開いたままの記録に
+ * 1 行だけ当てても分からないので、全部の行を既定のまま当てた結果を見る。
+ */
+function leafDefaults(rows: readonly RepairRow[], context: RepairRowContext): ReadonlyMap<FeatureId | undefined, LeafDefault> {
+  const { project, calendar } = context;
+  const out = new Map<FeatureId | undefined, LeafDefault>();
+  const leafRows = rows.filter((row) => isLeafWithChildren(row.inconsistency));
+  const choices = new Map(defaultRepairChoices(rows));
+  // 1. 末端は残したまま、ほかの行だけを直す。それで解ける地物に直轄領を作ると、要らない地物が増える。
+  if (leafRows.length < rows.length) {
+    const others = new Map(choices);
+    for (const row of leafRows) others.set(row.index, REPAIR_OPTION.KeepLeafWithChildren);
+    const result = applyChosenRepairs(project, rows, others, calendar);
+    if (result.outcome !== REPAIR_OUTCOME.Incomplete) {
+      const left = checkRepairConsistency(result.project, calendar).inconsistencies;
+      for (const { index, inconsistency } of leafRows) {
+        if (stillDetected(inconsistency, left)) continue;
+        out.set(inconsistency.featureIds[0], LEAF_DEFAULT.KeepSolvedByOthers);
+        choices.set(index, REPAIR_OPTION.KeepLeafWithChildren);
+      }
+    }
+  }
+  // 2. 残りの地物に直轄領を作る。それでも残る地物は、作っても解けない。
+  const result = applyChosenRepairs(project, rows, choices, calendar);
+  if (result.outcome !== REPAIR_OUTCOME.Unresolved) return out;
+  for (const { inconsistency } of leafRows) {
+    if (stillDetected(inconsistency, result.remaining.inconsistencies)) {
+      out.set(inconsistency.featureIds[0], LEAF_DEFAULT.KeepUnsolvable);
+    }
+  }
+  return out;
 }
 
 /**

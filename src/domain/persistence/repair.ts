@@ -803,11 +803,24 @@ export interface RepairOptionsInContext {
 /** 子を持つ末端の行で、既定を「そのまま残す」にしたときの 1 行の理由（文は表から引く）。 */
 export const KEEP_LEAF_WITH_CHILDREN_NOTE = PERSISTENCE_MESSAGES.repairKeepLeafWithChildrenNote;
 
+/** 「下位領域を持つ末端」の行の既定。 */
+export const LEAF_DEFAULT = {
+  /** 直轄領を作る。 */
+  Materialize: 'materialize',
+  /** そのまま残す: 直轄領を作っても解けない（理由の 1 行を付ける）。 */
+  KeepUnsolvable: 'keep-unsolvable',
+  /** そのまま残す: ほかの行の修復だけで解ける（直轄領を作ると、要らない地物が増える）。 */
+  KeepSolvedByOthers: 'keep-solved-by-others',
+} as const;
+
+export type LeafDefault = (typeof LEAF_DEFAULT)[keyof typeof LEAF_DEFAULT];
+
 /**
- * 読み込んだプロジェクトを見て選択肢を並べる（2026-10-04 のガード B。判定は 2026-11-01、B93。B79）。
+ * 読み込んだプロジェクトに合わせて選択肢を並べる（B79・B93・B933）。
  *
- * 1. 子を持つ末端の行で、分け残しを作る修復が何も変えられない形なら、既定（先頭）を「そのまま残す」に
- *    し、「分け残しを作る」を 2 番目に置く。
+ * 1. 子を持つ末端の行は `leafDefault` が言う方法を既定（先頭）にする。「そのまま残す」が既定のとき、「直轄領を生成」は
+ *    2 番目に置く。どれになるかは、ほかの行の修復も当てた結果で決まるので、行を並べる側
+ *    （`ui/file-ops/repair-flow.ts` の `buildRepairRows`）が渡す。
  * 2. `tried`（出直した板で、この行に 1 回目に選んで解消しなかった方法）は先頭から外す。
  *
  * それ以外は {@link repairOptionsFor} のまま。**既定が記録を消す選択肢になることは無い**（除外は常に
@@ -815,32 +828,34 @@ export const KEEP_LEAF_WITH_CHILDREN_NOTE = PERSISTENCE_MESSAGES.repairKeepLeafW
  */
 export function repairOptionsInContext(
   inc: Inconsistency,
-  project: DomainProject,
-  calendar: Calendar,
+  leafDefault: LeafDefault,
   tried: readonly RepairOptionId[] = [],
 ): RepairOptionsInContext {
-  const settled = optionsSettledForLeafWithChildren(inc, project, calendar);
+  const settled = optionsSettledForLeafWithChildren(inc, leafDefault);
   return tried.length === 0 ? settled : withTriedOptionsMoved(settled, tried);
+}
+
+/** 「下位領域を持つ末端」の行か。 */
+export function isLeafWithChildren(inc: Inconsistency): boolean {
+  return (
+    inc.kind === INCONSISTENCY.ShapePreservation &&
+    inc.detail === SHAPE_DETAIL_LEAF_WITH_CHILDREN &&
+    inc.featureIds[0] !== undefined
+  );
 }
 
 /** {@link repairOptionsInContext} の 1。 */
 function optionsSettledForLeafWithChildren(
   inc: Inconsistency,
-  project: DomainProject,
-  calendar: Calendar,
+  leafDefault: LeafDefault,
 ): RepairOptionsInContext {
   const options = repairOptionsFor(inc);
-  if (
-    inc.kind === INCONSISTENCY.ShapePreservation &&
-    inc.detail === SHAPE_DETAIL_LEAF_WITH_CHILDREN &&
-    inc.featureIds[0] !== undefined &&
-    leafWithChildrenCannotSettle(project, inc, calendar)
-  ) {
+  if (leafDefault !== LEAF_DEFAULT.Materialize && isLeafWithChildren(inc)) {
     const keep = options.find((o) => o.id === REPAIR_OPTION.KeepLeafWithChildren);
     if (keep === undefined) return { options };
     return {
       options: [keep, ...options.filter((o) => o.id !== REPAIR_OPTION.KeepLeafWithChildren)],
-      note: KEEP_LEAF_WITH_CHILDREN_NOTE,
+      ...(leafDefault === LEAF_DEFAULT.KeepUnsolvable ? { note: KEEP_LEAF_WITH_CHILDREN_NOTE } : {}),
     };
   }
   return { options };
@@ -876,9 +891,9 @@ function withTriedOptionsMoved(
 }
 
 /**
- * 子を持つ末端の行で、分け残しを作る修復が何も変えられないか（B93）。**修復を実際に当てて、入力と
- * 同じものが返るかで判定する**。修復は面積が保てない・差分が解けないときに入力をそのまま返すので、
- * 画面の理由「自動では整わない」と修復の実際の結果が食い違わない。
+ * 子を持つ末端の行で、`project` に直轄領を作る修復を当てても何も変えられないか（B93）。**修復を実際に当てて、入力と
+ * 同じものが返るかで判定する**（修復は面積が保てない・差分が解けないときに入力をそのまま返す）。保存の前の確認が使う。
+ * 修復の画面の既定は、ほかの行の修復も当てた結果で決める（`ui/file-ops/repair-flow.ts` の `buildRepairRows`。B933）。
  *
  * 以前は修復を当てずに錨の並びの形で推測していて、掛かる形はどれも 1 枚で解け、本当に解けない形には
  * 掛からなかった（修復の守りの再検証の重 2）。純粋。
