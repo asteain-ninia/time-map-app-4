@@ -97,6 +97,28 @@ describe('B591: 終了年の文の横の［存続期間を編集］', () => {
     expect(document.activeElement).toBe(field);
   });
 
+  it('押した後に別の地物を選択して戻っても、押していないのに欄が開いたりフォーカスが移ったりしない', async () => {
+    const app = await mountAt(1300, 'a');
+    await app.click('edit-end-year');
+    act(() => { app.store.getState().setActiveFeature(fid('child')); });
+    await app.flush();
+    act(() => { app.store.getState().setActiveFeature(fid('a')); });
+    await app.flush();
+    expect(screen.getByTestId<HTMLDetailsElement>('anchor-section').open).toBe(false);
+    expect(document.activeElement).not.toBe(screen.getByTestId('anchor-interval-end-anchor-a-1-year'));
+    // もう一度押せば、また開く。
+    await app.click('edit-end-year');
+    expect(document.activeElement).toBe(screen.getByTestId('anchor-interval-end-anchor-a-1-year'));
+  });
+
+  it('押した後に別の歴史の錨へ移って戻っても、フォーカスは移らない', async () => {
+    const app = await mountAt(1300, 'a');
+    await app.click('edit-end-year');
+    await app.moveTo(1100);
+    await app.moveTo(1300);
+    expect(document.activeElement).not.toBe(screen.getByTestId('anchor-interval-end-anchor-a-1-year'));
+  });
+
   it('保存の前に［継続中にする］を押してあるときは、［終了を指定］へフォーカスが移る', async () => {
     const app = await mountAt(1300, 'a');
     await app.click('anchor-interval-end-anchor-a-1-clear');

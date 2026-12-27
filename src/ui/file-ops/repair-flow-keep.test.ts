@@ -37,6 +37,7 @@ import {
   buildRepairRows,
   defaultRepairChoices,
   setRepairChoice,
+  type RepairChoices,
 } from './repair-flow';
 import { featuresAt, verticesAt } from '../live-lookup';
 
@@ -340,5 +341,54 @@ describe('古いファイル: 子が途中で終わる形（1000 年に親・110
     expect(at(1300).find((f) => f.id === asFeatureId('P'))?.kind).toBe(FEATURE_KIND.Leaf);
     expect(areaOf(result.project, 'P', 1300)).toBeCloseTo(areaOf(result.project, 'P', 1050), 6);
     expect(areaOf(result.project, 'P', 1150)).toBeCloseTo(areaOf(result.project, 'P', 1050), 6);
+  });
+});
+
+describe('同じ行を、修復した件数と残した件数の両方に数えない（B470）', () => {
+  /** P は 0 年と 500 年の記録で形を持ったまま下位領域 C を持つ。X と Y は 2 つの期間で重なる。 */
+  const project = (): DomainProject => {
+    const at = (id: string, year: number, x: number, end?: number, parent?: string, size = 20) => {
+      const { feature, vertices } = rect(id, x, x, x + size, x + size, [0, 1, 2, 3].map((i) => `${id}-${String(i)}`), parent);
+      return { year, features: [feature], vertices, ...(end === undefined ? {} : { end }) };
+    };
+    return {
+      ...heavy3Project(),
+      histories: [
+        seriesHistory('P', [at('P', 0, 0, undefined, undefined, 100), at('P', 500, 0, undefined, undefined, 60)]),
+        seriesHistory('C', [at('C', 0, 10, undefined, 'P')]),
+        seriesHistory('X', [at('X', 0, 110)]),
+        seriesHistory('Y', [at('Y', 0, 120, 200), at('Y', 600, 120)]),
+      ],
+    };
+  };
+
+  it('選び方のどの組み合わせでも、修復した行と、後に残る行は重ならない', () => {
+    const before = project();
+    const rows = buildRepairRows(checkConsistency(before, CAL), { project: before, calendar: CAL });
+    const keyOf = ({ inconsistency: { kind, detail, featureIds, atTime, timeRange } }: (typeof rows)[number]): string =>
+      JSON.stringify([kind, detail, featureIds, atTime, timeRange]);
+    // P の 4 つの年（歴史の錨の始まりと終わりのそれぞれ）と、X と Y の 2 つの期間。
+    expect(rows.map((row) => row.inconsistency.featureIds.map(String).join('+')).sort()).toEqual(['P', 'P', 'P', 'P', 'X+Y', 'X+Y']);
+    let combos: RepairChoices[] = [EMPTY_REPAIR_CHOICES];
+    for (const row of rows) {
+      const options = [
+        ...row.options.map((option) => option.id),
+        ...(row.inconsistency.featureIds.length === 2 ? [{ adjust: asFeatureId('Y') }] : []),
+      ];
+      combos = combos.flatMap((choices) => options.map((option) => setRepairChoice(choices, row.index, option)));
+    }
+    /** 実際に起きた「修復した件数/残った行の数」。 */
+    const seen = new Set<string>();
+    for (const choices of combos) {
+      const result = applyChosenRepairs(before, rows, choices, CAL);
+      if (result.outcome !== REPAIR_OUTCOME.Applied) continue;
+      const left = new Set(buildRepairRows(checkConsistency(result.project, CAL), { project: result.project, calendar: CAL }).map(keyOf));
+      const gone = rows.filter((row) => !left.has(keyOf(row)));
+      expect(result.repairedRows).toBeLessThanOrEqual(gone.length);
+      expect(result.kept?.length).toBe(left.size);
+      seen.add(`${String(result.repairedRows)}/${String(left.size)}`);
+    }
+    // 全部を残す・一部を直して一部を残す・全部を直す、のどれも通っている。
+    expect([...seen]).toEqual(expect.arrayContaining(['0/6', '1/5', '6/0']));
   });
 });

@@ -133,6 +133,17 @@ describe('ReparentOptionsDialog — 地図で上位領域を選択してあれ�
     expect(screen.queryByTestId('reparent-parent-existing-pick-tree')).not.toBeInTheDocument();
   });
 
+  it('一覧を開いた後に、ほかの方法に切り替えて戻っても、絞り込みの欄へフォーカスは移らない', () => {
+    mount({ initialParentId: asFeatureId('agg') });
+    fireEvent.click(screen.getByTestId('reparent-parent-open-list'));
+    fireEvent.click(screen.getByTestId('reparent-parent-none'));
+    const existing = screen.getByTestId('reparent-parent-existing');
+    existing.focus();
+    fireEvent.click(existing);
+    expect(screen.getByTestId('reparent-parent-existing-pick-tree')).toBeInTheDocument();
+    expect(document.activeElement).toBe(existing);
+  });
+
   it('地図で選択していなければ、一覧を開いて出す', () => {
     mount();
     expect(screen.getByTestId('reparent-parent-existing-pick-tree')).toBeInTheDocument();

@@ -44,6 +44,8 @@ export interface AnchorSectionProps {
    * ［存続期間を編集］）。番号が変わるたびに節を開き、下の錨表へそのまま渡す。
    */
   readonly openIntervalEditor?: IntervalEditorSignal | null;
+  /** 合図のとおりに欄を開いた。合図を出した側は、ここで合図を消す。 */
+  readonly onIntervalEditorOpened?: () => void;
 }
 
 /** 存続期間の欄を開く合図。`field` は焦点を置く欄、`n` は押されるたびに増える。 */
@@ -93,6 +95,7 @@ export function AnchorSection(props: AnchorSectionProps): JSX.Element {
         {...(props.onModalChange ? { onModalChange: props.onModalChange } : {})}
         {...(props.resolveParentName ? { resolveParentName: props.resolveParentName } : {})}
         {...(props.openIntervalEditor ? { openIntervalEditor: props.openIntervalEditor } : {})}
+        {...(props.onIntervalEditorOpened ? { onIntervalEditorOpened: props.onIntervalEditorOpened } : {})}
       />
     </details>
   );

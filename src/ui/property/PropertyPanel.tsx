@@ -561,7 +561,8 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   const anchorStartEdit = props.anchorStartEdit;
   const anchorRowsRef = useRef(anchorRows);
   anchorRowsRef.current = anchorRows;
-  // 合図は **どの地物に対するものか**も持つ（地物を替えたあとに古い合図で節が開かない）。
+  // 合図は **どの地物に対するものか**も持つ（地物を替えたあとに古い合図で節が開かない）。欄が開いたら消す
+  // （残すと、別の地物や歴史の錨から戻って欄が作り直されたときに、また開いてフォーカスが移る）。
   const [intervalEditorSignal, setIntervalEditorSignal] = useState<
     (IntervalEditorSignal & { readonly featureId: FeatureId | null }) | null
   >(null);
@@ -575,6 +576,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
       featureId: targetFeatureIdRef.current,
     }));
   }, []);
+  const clearIntervalEditorSignal = useCallback((): void => setIntervalEditorSignal(null), []);
   useEffect(() => {
     if (anchorStartEdit === undefined) return;
     return anchorStartEdit.subscribe((anchorId) => {
@@ -1372,6 +1374,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
             ? intervalEditorSignal
             : null
         }
+        onIntervalEditorOpened={clearIntervalEditorSignal}
       />
     ) : null;
 

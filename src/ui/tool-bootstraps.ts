@@ -709,29 +709,26 @@ export function createReparentBootstrap(
   const featureAtPoint: FeatureAtPoint = (point): FeatureId | null =>
     drawnAreaAt({ root: getRoot(), time: getTime(), ...getDrawnView() }, point);
   // 移す地物は点情報・線情報でもよい。面情報より手前に描かれているので、選択ツールと同じ当たり判定で先に見る。
+  // どちらも無い所で返る面情報は、`featureAtPoint` と同じ（同じ `topDrawnArea` で決まる）。
   const targetAtPoint: FeatureAtPoint = (point): FeatureId | null => {
-    const { wrap, displayControl, filter } = getDrawnView();
-    if (wrap !== undefined) {
-      const toScreen = (world: WorldCoordinate) => worldToScreen(world, wrap.camera, wrap.viewport);
-      const hit = liveHitTestAt(
-        {
-          root: getRoot(),
-          time: getTime(),
-          ...(displayControl === undefined ? {} : { displayControl }),
-          ...(filter === undefined ? {} : { filter }),
-          toScreen,
-          wrap,
-          point: toScreen(point),
-          handlesDrawn: false,
-        },
-        point,
-      );
-      if (hit.kind === HIT_KIND.FeatureBody) {
-        const kind = featureByIdAt(getRoot(), getTime(), hit.featureId)?.kind;
-        if (kind === FEATURE_KIND.Point || kind === FEATURE_KIND.Line) return hit.featureId;
-      }
-    }
-    return featureAtPoint(point);
+    const { wrap, displayControl, filter, activeFeature } = getDrawnView();
+    if (wrap === undefined) return featureAtPoint(point);
+    const toScreen = (world: WorldCoordinate) => worldToScreen(world, wrap.camera, wrap.viewport);
+    const hit = liveHitTestAt(
+      {
+        root: getRoot(),
+        time: getTime(),
+        ...(displayControl === undefined ? {} : { displayControl }),
+        ...(filter === undefined ? {} : { filter }),
+        ...(activeFeature === undefined ? {} : { activeFeature }),
+        toScreen,
+        wrap,
+        point: toScreen(point),
+        handlesDrawn: false,
+      },
+      point,
+    );
+    return hit.kind === HIT_KIND.FeatureBody ? hit.featureId : null;
   };
   const resolveShapes: ResolveShapes = (featureId) => featureShapesAt(getRoot(), getTime(), featureId);
 

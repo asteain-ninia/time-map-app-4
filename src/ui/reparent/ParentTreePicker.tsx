@@ -13,7 +13,7 @@
 // 測ると 0 になり、「1 行も出ない」状態が永久に緑になる。行の高さも窓の高さも定数で
 // 決め、CSS 側に同じ数を書く。
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState, type RefObject } from 'react';
 
 import { featureDisplayName, type Feature } from '../../domain/feature';
 import { buildForest } from '../../domain/hierarchy/forest';
@@ -57,8 +57,8 @@ export interface ParentTreePickerProps {
   readonly testIdPrefix: string;
   /** 読み上げ名。 */
   readonly label: string;
-  /** 出したときに、絞り込みの欄へフォーカスを移す（押したボタンが一覧と入れ替わるとき）。 */
-  readonly focusFilter?: boolean;
+  /** 絞り込みの欄（出す側がフォーカスを移すとき）。 */
+  readonly filterRef?: RefObject<HTMLInputElement>;
 }
 
 /** 空の集合（同一性を保つ）。 */
@@ -70,11 +70,6 @@ export function ParentTreePicker(props: ParentTreePickerProps): JSX.Element {
   const [expanded, setExpanded] = useState<ReadonlySet<FeatureId>>(NO_IDS);
   const [collapsed, setCollapsed] = useState<ReadonlySet<FeatureId>>(NO_IDS);
   const [scrollTop, setScrollTop] = useState(0);
-  const filterRef = useRef<HTMLInputElement | null>(null);
-  const focusOnMount = useRef(props.focusFilter === true).current;
-  useEffect(() => {
-    if (focusOnMount) filterRef.current?.focus();
-  }, [focusOnMount]);
 
   const forest = useMemo(() => buildForest(features), [features]);
 
@@ -136,7 +131,7 @@ export function ParentTreePicker(props: ParentTreePickerProps): JSX.Element {
     <div className="parent-tree" data-testid={`${testIdPrefix}-tree`}>
       <input
         type="search"
-        ref={filterRef}
+        ref={props.filterRef}
         className="parent-tree__filter"
         data-testid={`${testIdPrefix}-filter`}
         aria-label={REPARENT_STRINGS.parentExistingFilterLabel}
