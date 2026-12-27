@@ -34,9 +34,11 @@ import {
 } from './feature-layer';
 import type {
   LabelPrimitive,
+  PlacedNamePrimitive,
   PointPrimitive,
   PolygonShapePrimitive,
 } from './map-renderer';
+import { NAME_LAYOUT, type PlacedName } from './name-placement';
 import type { GeoRing } from '../domain/geometry/types';
 
 const VP: Viewport = { widthCss: 800, heightCss: 600, devicePixelRatio: 1 };
@@ -884,5 +886,72 @@ describe('受け入れ基準 6: purity + draw order', () => {
     expect(kinds.filter((k) => k === 'line').length).toBe(2);
     expect(kinds.filter((k) => k === 'point').length).toBe(2);
     expect(kinds.filter((k) => k === 'label').length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+// --- 土地の形に合わせた面情報の名前（FR-86） ---------------------------------
+
+describe('土地の形に合わせた面情報の名前', () => {
+  const placed = (lon: number, fontDeg: number): PlacedName => ({
+    layout: NAME_LAYOUT.Level,
+    at: { lon, lat: 0 },
+    fontDeg,
+    glyphs: [{ text: '国', x: 0, y: 0, angle: 0, mirrored: false }],
+    extent: { left: -0.6, right: 0.6, top: -0.6, bottom: 0.6 },
+  });
+  const land = (id: string, over: Partial<EvaluatedArea> = {}): EvaluatedArea => ({
+    kind: 'area',
+    id,
+    shape: [[[{ lon: -20, lat: -20 }, { lon: 20, lat: -20 }, { lon: 20, lat: 20 }, { lon: -20, lat: 20 }]]],
+    style: STYLE,
+    label: id,
+    selected: false,
+    ...over,
+  });
+  const placedNames = (prims: readonly { kind: string }[]): PlacedNamePrimitive[] =>
+    prims.filter((p): p is PlacedNamePrimitive => p.kind === 'placedName');
+  const build = (features: readonly EvaluatedFeature[], names: Record<string, PlacedName | null>, zoom = 10) =>
+    buildFeaturePrimitives(features, opts({ camera: { ...CAM, zoom }, placeAreaName: (f) => names[f.id] ?? null }));
+
+  it('地物ごとに 1 つ描き、同じ大きさの名前は描かない。大きさは倍率と一緒に変わる', () => {
+    const near = build([land('a')], { a: placed(0, 4) }, 10);
+    expect(placedNames(near).map((p) => p.fontPx)).toEqual([40]);
+    expect(labels(near)).toHaveLength(0);
+    expect(placedNames(build([land('a')], { a: placed(0, 4) }, 20))[0]!.fontPx).toBe(80);
+  });
+
+  it('11px に届かない名前は描かず、110px より大きくしない', () => {
+    expect(placedNames(build([land('a')], { a: placed(0, 1.09) }))).toHaveLength(0);
+    expect(placedNames(build([land('a')], { a: placed(0, 1.1) }))).toHaveLength(1);
+    expect(placedNames(build([land('a')], { a: placed(0, 50) }))[0]!.fontPx).toBe(110);
+  });
+
+  it('画面占有率のしきい値を使わない', () => {
+    const prims = buildFeaturePrimitives([land('a')], opts({
+      thresholds: { ...DEFAULT_LABEL_THRESHOLDS, areaMinOccupancy: 1 },
+      placeAreaName: () => placed(0, 4),
+    }));
+    expect(placedNames(prims)).toHaveLength(1);
+  });
+
+  it('まだ決まっていない名前と、名前の無い面では、何も描かない', () => {
+    const prims = build([land('a'), land('b', { label: '' })], { b: placed(0, 4) });
+    expect(placedNames(prims)).toHaveLength(0);
+    expect(labels(prims)).toHaveLength(0);
+  });
+
+  it('点情報と線情報の名前は変わらない', () => {
+    const point: EvaluatedFeature = { kind: 'point', id: 'p', at: { lon: 0, lat: 0 }, style: STYLE, label: '港', selected: false };
+    expect(labels(build([land('a'), point], { a: placed(0, 4) }))).toEqual(labels(buildFeaturePrimitives([point], opts())));
+  });
+
+  it('上位領域の名前は、選んだ地物か、ほかの面の名前と重なるときに出さない', () => {
+    const nation = land('国', { nameRole: NAME_ROLE.Ancestor });
+    const state = land('州', { selected: true, nameRole: NAME_ROLE.Selected });
+    const shown = (names: Record<string, PlacedName>): string[] =>
+      placedNames(build([nation, state, land('隣')], names)).map((p) => Object.keys(names).find((k) => names[k] === p.name)!);
+    expect(shown({ 国: placed(0, 4), 州: placed(1, 2), 隣: placed(15, 2) })).toEqual(['州', '隣']);
+    expect(shown({ 国: placed(0, 4), 州: placed(15, 2), 隣: placed(1, 2) })).toEqual(['州', '隣']);
+    expect(shown({ 国: placed(0, 4), 州: placed(15, 2), 隣: placed(-15, 2) })).toEqual(['国', '州', '隣']);
   });
 });

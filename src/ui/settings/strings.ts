@@ -156,6 +156,8 @@ export const APP_FIELD_STRINGS = {
   renderFps: '描画更新頻度 (FPS)',
   vertexMarkerCap: '全頂点マーカー表示上限',
   undoStackSize: '「元に戻す」の履歴上限',
+  fitNamesToArea: '面情報の名前を土地の形に合わせて大きく表示する',
+  fitNamesToAreaHint: 'オンの間、プロジェクト設定の「面情報ラベルの表示閾値」は使いません。',
   showConflictGuide: '重なりの解決画面の使い方を表示する',
   showFirstRunGuide: '起動時に使い方の案内を表示する',
 } as const;

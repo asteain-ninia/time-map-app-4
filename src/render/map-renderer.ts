@@ -15,6 +15,7 @@
 // 利用を行う。ここでは意図的に対象外とする。
 
 import type { Camera, Viewport, ZoomRange } from './camera';
+import type { PlacedName } from './name-placement';
 import type { ScreenPoint, WorldPoint } from './vtransform';
 
 // --- 描画バッチ: 1 フレーム分の宣言的な記述 ---------------------------------
@@ -239,6 +240,19 @@ export interface LabelPrimitive {
 }
 
 /**
+ * 土地の形に合わせて 1 字ずつ置いた、面情報の名前（FR-17 / FR-86）。{@link LabelPrimitive} と違い、字の大きさは
+ * 地図の拡大と一緒に変わる。`fontPx` は、その倍率での大きさに上限を掛けた値である。
+ */
+export interface PlacedNamePrimitive {
+  readonly kind: 'placedName';
+  /** 字の並び。変わらない名前には同じ参照を渡す。描画側が、描いた絵を使い回す目印にする。 */
+  readonly name: PlacedName;
+  readonly fontPx: number;
+  readonly fill: string;
+  readonly halo: string;
+}
+
+/**
  * 最背面に世界座標の矩形として描画するベースマップ画像。
  * レンダラーは他の描画要素と同様に日付変更線をまたいで周回複製する（FR-07）。
  * 画像の取得と検証は別の部分が担い（仕様書 §やらないこと）、レンダラーは渡された画像を指定された
@@ -264,6 +278,7 @@ export type DrawPrimitive =
   | GridLinePrimitive
   | HandlePrimitive
   | LabelPrimitive
+  | PlacedNamePrimitive
   | BaseMapPrimitive;
 
 /**

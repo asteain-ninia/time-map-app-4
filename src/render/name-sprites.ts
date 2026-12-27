@@ -1,0 +1,161 @@
+// 土地の形に合わせて置いた名前を、Canvas 2D に描く。
+//
+// 大きな字に縁取りを付けて 1 字ずつ回して描くと、画面いっぱいの名前で 1 コマに 10ms を超える。そこで名前を
+// 1 つずつ別の下地に描いておき、地図を動かすあいだは写すだけにする。倍率が変わっているあいだは前の絵を
+// 伸び縮みさせ、止まってから、決めた時間の枠の中で描き直す。
+
+import type { CreateLayer, LayerSurface } from './canvas2d-renderer';
+import type { PlacedNamePrimitive } from './map-renderer';
+import type { PlacedName } from './name-placement';
+
+const NAME_FONT = '"Yu Mincho", "BIZ UDPMincho", "Hiragino Mincho ProN", "Noto Serif CJK JP", serif';
+
+/** 1 コマで絵を描き直す時間の枠（ms）。 */
+const REDRAW_BUDGET_MS = 4;
+/** これより大きい絵は持たず、地図に直接描く（画素数）。 */
+const MAX_SPRITE_PIXELS = 3_000_000;
+/** 持っておく絵の合計の上限（画素数）。 */
+const MAX_TOTAL_PIXELS = 16_000_000;
+
+interface Sprite {
+  readonly surface: LayerSurface;
+  readonly fontPx: number;
+  readonly fill: string;
+  readonly halo: string;
+  readonly dpr: number;
+  readonly pixels: number;
+  /** 名前のまん中の、絵の中での位置（物理ピクセル）。 */
+  readonly originX: number;
+  readonly originY: number;
+}
+
+/** 縁取りの太さ（CSS px）。 */
+function haloWidth(fontPx: number): number {
+  return Math.max(1.6, fontPx / 14);
+}
+
+/** 名前のまん中を物理ピクセルの (`x`, `y`) に合わせて、1 字ずつ描く。縁取りを全部描いてから字を重ねる。 */
+function drawGlyphs(ctx: CanvasRenderingContext2D, p: PlacedNamePrimitive, x: number, y: number, dpr: number): void {
+  const { fontPx, name } = p;
+  ctx.font = `700 ${String(fontPx)}px ${NAME_FONT}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = haloWidth(fontPx);
+  ctx.strokeStyle = p.halo;
+  ctx.fillStyle = p.fill;
+  for (const pass of ['halo', 'fill'] as const) {
+    for (const g of name.glyphs) {
+      const cos = Math.cos(g.angle) * dpr;
+      const sin = Math.sin(g.angle) * dpr;
+      const flip = g.mirrored ? -1 : 1;
+      ctx.setTransform(cos, sin, -sin * flip, cos * flip, x + g.x * fontPx * dpr, y + g.y * fontPx * dpr);
+      if (pass === 'halo') ctx.strokeText(g.text, 0, 0);
+      else ctx.fillText(g.text, 0, 0);
+    }
+  }
+  ctx.lineJoin = 'miter';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+}
+
+export class NameSprites {
+  /** 使った順に並べた絵。 */
+  private readonly sprites = new Map<PlacedName, Sprite>();
+  private pixels = 0;
+  private zoom = 0;
+  private settled = true;
+  private deadline = 0;
+  private unfinished = false;
+
+  constructor(
+    private readonly createLayer: CreateLayer,
+    private readonly now: () => number = () => performance.now(),
+  ) {}
+
+  /** 1 コマの始まり。倍率が前のコマと同じときだけ、大きさの合わない絵を描き直す。 */
+  beginFrame(zoom: number): void {
+    this.settled = zoom === this.zoom;
+    this.zoom = zoom;
+    this.deadline = this.now() + REDRAW_BUDGET_MS;
+    this.unfinished = false;
+  }
+
+  /** このコマで描き切れず、もう 1 度描く必要があるか。 */
+  get needsAnotherFrame(): boolean {
+    return this.unfinished;
+  }
+
+  /** 名前を、まん中を (`x`, `y`)（CSS px）に合わせて描く。呼んだあとの変換行列は `dpr` 倍に戻る。 */
+  draw(ctx: CanvasRenderingContext2D, p: PlacedNamePrimitive, x: number, y: number, dpr: number): void {
+    const sprite = this.spriteFor(p, dpr);
+    if (sprite === 'direct') {
+      drawGlyphs(ctx, p, x * dpr, y * dpr, dpr);
+    } else if (sprite !== null) {
+      const scale = (p.fontPx * dpr) / (sprite.fontPx * sprite.dpr);
+      const left = x * dpr - sprite.originX * scale;
+      const top = y * dpr - sprite.originY * scale;
+      // 大きさが合っていれば、画素の境目に合わせて写す。にじまず、いちばん速い。
+      if (scale === 1) ctx.setTransform(1, 0, 0, 1, Math.round(left), Math.round(top));
+      else ctx.setTransform(scale, 0, 0, scale, left, top);
+      ctx.drawImage(sprite.surface, 0, 0);
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  /** 使う絵。直接描くときは `direct`、このコマでは描かないときは null。 */
+  private spriteFor(p: PlacedNamePrimitive, dpr: number): Sprite | 'direct' | null {
+    const old = this.sprites.get(p.name);
+    if (old !== undefined) {
+      this.sprites.delete(p.name);
+      this.sprites.set(p.name, old);
+      const sameColor = old.fill === p.fill && old.halo === p.halo;
+      if (sameColor && old.fontPx === p.fontPx && old.dpr === dpr) return old;
+      if (sameColor && !this.settled) {
+        this.unfinished = true;
+        return old;
+      }
+    }
+    const margin = haloWidth(p.fontPx);
+    const { left, right, top, bottom } = p.name.extent;
+    const width = Math.ceil(((right - left) * p.fontPx + 2 * margin) * dpr);
+    const height = Math.ceil(((bottom - top) * p.fontPx + 2 * margin) * dpr);
+    if (width * height > MAX_SPRITE_PIXELS) return 'direct';
+    if (this.now() >= this.deadline) {
+      this.unfinished = true;
+      return old ?? null;
+    }
+    const surface = old?.surface ?? this.createLayer(() => {
+      this.sprites.clear();
+      this.pixels = 0;
+    });
+    const ctx = surface?.getContext('2d') ?? null;
+    if (surface === null || ctx === null) return 'direct';
+    surface.width = width;
+    surface.height = height;
+    const sprite: Sprite = {
+      surface,
+      fontPx: p.fontPx,
+      fill: p.fill,
+      halo: p.halo,
+      dpr,
+      pixels: width * height,
+      originX: (margin - left * p.fontPx) * dpr,
+      originY: (margin - top * p.fontPx) * dpr,
+    };
+    drawGlyphs(ctx, p, sprite.originX, sprite.originY, dpr);
+    this.pixels += sprite.pixels - (old?.pixels ?? 0);
+    this.sprites.delete(p.name);
+    this.sprites.set(p.name, sprite);
+    this.dropOldest();
+    return sprite;
+  }
+
+  private dropOldest(): void {
+    for (const [name, sprite] of this.sprites) {
+      if (this.pixels <= MAX_TOTAL_PIXELS || this.sprites.size === 1) return;
+      this.sprites.delete(name);
+      this.pixels -= sprite.pixels;
+    }
+  }
+}

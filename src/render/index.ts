@@ -61,6 +61,7 @@ export {
   type HandlePrimitive,
   type HandleRing,
   type LabelPrimitive,
+  type PlacedNamePrimitive,
   type BaseMapPrimitive,
   type HitTestResult,
 } from './map-renderer';
@@ -119,6 +120,10 @@ export {
   buildFeaturePrimitivesWithVisible,
 } from './feature-layer';
 export type { FeaturePrimitivesResult } from './feature-layer';
+
+// 面情報の名前を、土地の形に合わせて置く計算（FR-17 / FR-86）。計算は描画の合間に少しずつ進める。
+export { NamePlanner, type NamePlannerOptions, type NameRequest } from './name-planner';
+export { NAME_LAYOUT, placeName, type NamePlacement, type PlacedName } from './name-placement';
 
 // U34 から U19 への描画境界ブリッジ。U34 が U08 で解決した集約地物や実形状
 // （`ResolvedDisplayShape.shape`）をそのまま U19 の `EvaluatedArea.shape` に渡す。

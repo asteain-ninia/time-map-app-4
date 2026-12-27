@@ -78,7 +78,7 @@ const MAX_TILT = 60;
 /** 傾けた格子の、長い辺のます目の数。 */
 const TILTED_CELLS = 64;
 /** いちばん大きい土地が全体のこの割合に満たない地物は、群島とみなす。 */
-const ARCHIPELAGO_RATIO = 0.5;
+const ARCHIPELAGO_RATIO = 0.7;
 /** 群島の島をまとめるときに埋める海の幅（群島の広がりに対する比）。 */
 const ARCHIPELAGO_GAP_RATIO = 0.3;
 /** 日付変更線などの切れ目で接する土地をつなぐときに埋める幅（土地の広がりに対する比）。 */
@@ -506,4 +506,28 @@ export function* placeName(shape: GeoMultiPolygon, name: string, minFontDeg = 0)
   return placed === null
     ? { kind: 'tooSmall', largestFontDeg: 0 }
     : { kind: 'placed', name: centered(placed), largestFontDeg };
+}
+
+/** 画面に描く名前。 */
+interface DrawnName {
+  readonly name: PlacedName;
+  readonly fontPx: number;
+}
+
+/** 倍率 `zoom`（1 度あたりの CSS px）の画面で、2 つの名前の字が重なるか。経度の 360 度の倍数の違いは無視する。 */
+export function placedNamesOverlap(a: DrawnName, b: DrawnName, zoom: number): boolean {
+  const lon = b.name.at.lon - a.name.at.lon;
+  const dx = (lon - Math.round(lon / LONGITUDE_PERIOD) * LONGITUDE_PERIOD) * zoom;
+  const dy = (a.name.at.lat - b.name.at.lat) * zoom;
+  const p = a.name.extent;
+  const q = b.name.extent;
+  if (dx + q.left * b.fontPx > p.right * a.fontPx || dx + q.right * b.fontPx < p.left * a.fontPx) return false;
+  if (dy + q.top * b.fontPx > p.bottom * a.fontPx || dy + q.bottom * b.fontPx < p.top * a.fontPx) return false;
+  const reach = (a.fontPx + b.fontPx) / 2;
+  return a.name.glyphs.some((g) =>
+    b.name.glyphs.some(
+      (h) =>
+        Math.abs(dx + h.x * b.fontPx - g.x * a.fontPx) < reach && Math.abs(dy + h.y * b.fontPx - g.y * a.fontPx) < reach,
+    ),
+  );
 }

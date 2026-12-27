@@ -146,6 +146,7 @@ export function createMountRender(options: MountRenderOptions): MountRender {
       areaMinOccupancy:
         store.getState().projectSettings.areaLabelOccupancyThreshold,
     }),
+    fitNamesToArea: () => store.getState().appSettings.fitNamesToArea,
     // FR-13 / FR-109 経緯線設定の即時反映。SettingsDialog の変更を次の再描画に反映するため、
     // プロジェクト設定（gridSpacingDeg / gridColor / gridOpacity）から最新の経緯線スタイルを
     // 導出する。以前はホストが DEFAULT_GRID_STYLE を固定で使っており、設定パネルの値が描画に

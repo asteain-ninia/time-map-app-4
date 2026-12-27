@@ -448,6 +448,8 @@ export interface AppPrefs {
   readonly undoStackSize: number;
   /** 重なり解決画面の使い方を出すか（FR-118）。 */
   readonly showConflictGuide: boolean;
+  /** 面情報の名前を、土地の形に合わせて大きく描くか（FR-86 / FR-110）。偽なら、同じ大きさで土地のまん中に描く。 */
+  readonly fitNamesToArea: boolean;
 }
 
 /**
@@ -496,6 +498,7 @@ export const DEFAULT_APP_PREFS: AppPrefs = {
   vertexMarkerCap: 2000,
   undoStackSize: 100,
   showConflictGuide: true,
+  fitNamesToArea: true,
 };
 
 export interface TimeMapApi {
