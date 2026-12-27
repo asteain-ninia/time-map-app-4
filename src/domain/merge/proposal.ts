@@ -46,6 +46,7 @@ import { REUSE_ALWAYS, type VertexReuseCheck } from '../vertex-reuse';
 import { createEditProposal, type EditProposal } from '../consistency/index';
 import type { TimePoint } from '../time/time-point';
 import { PARENT_DECISION, type ParentDecision } from '../affiliation/decision';
+import { attemptDirectDomain, type DirectDomainRefusal } from '../affiliation/direct-domain-attempt';
 import { affiliationRejectMessage } from '../affiliation/messages';
 import { mergeParentVerdict } from './candidates';
 import { PROPERTY_DECISION, type PropertyDecision } from './decision';
@@ -60,6 +61,7 @@ import {
   MSG_MERGE_INHERIT_SOURCE,
   MSG_MERGE_INTERNAL,
   MSG_MERGE_LONG_EDGE,
+  MSG_MERGE_OPERATION_NAME,
   MSG_MERGE_UNION_REJECTED,
   mergeRejectMessage,
 } from './messages';
@@ -144,12 +146,15 @@ export interface MergeRejected {
    * 場合 (N-51 / 技術方針 §6.8) — 保存形式が表現できない形なので確定させない。
    * `'parent'` は結果地物の上位領域にできない地物を選んだ場合 (点情報・線情報・直轄領・結合対象の下位領域。
    * 候補の一覧と同じ述語 `mergeParentVerdict`。B249) — `detail.reason` に所属変更の拒否種別を持つ。
+   * `'direct-domain'` は結果地物の上位領域に選んだ末端地物から直轄領を作れない場合 (B274) — 文は所属変更と同じで、
+   * `detail.reason` にその拒否種別を持つ。
    */
   readonly kind:
     | MergeRejectKind
     | 'union-rejected'
     | 'long-edge'
     | 'parent'
+    | 'direct-domain'
     | 'inherit-source'
     | 'hierarchy'
     | 'internal';
@@ -368,6 +373,10 @@ export function buildMergeProposal(input: BuildMergeProposalInput): MergeProposa
           realizedParent,
         );
   if (assembled.status !== MERGE_STATUS.Proposal) return assembled;
+  const refusal = gainingParentId === undefined ? undefined : directDomainRefusalOf(assembled.proposal, gainingParentId);
+  if (refusal !== undefined) {
+    return reject('direct-domain', refusal.message, { ...refusal.detail, reason: refusal.reason });
+  }
   const nameOverride = input.directDomainNameOverride?.trim() ?? '';
   return {
     status: MERGE_STATUS.Proposal,
@@ -377,6 +386,31 @@ export function buildMergeProposal(input: BuildMergeProposalInput): MergeProposa
       ...(propertyDecision.kind === PROPERTY_DECISION.Inherit ? { propertySourceId: propertyDecision.sourceId } : {}),
     },
   };
+}
+
+/**
+ * 結果地物の上位領域に選んだ `parentId` が末端地物なら、直轄領を試しに作り、作れなければ断りを返す（所属変更の提案と
+ * 同じ 1 本。B274）。作った直轄領は使わない: 編集案の上位領域は末端地物のままで、集約地物 ＋ 直轄領への作り替えは確定
+ * （`editing/apply-merge-proposal.ts` の手順 7c）がする。番号も捨てるので、呼び出し側の採番 `ids` は進めない。
+ */
+function directDomainRefusalOf(proposal: MergeProposal, parentId: FeatureId): DirectDomainRefusal | undefined {
+  const forest = buildForest(proposal.nextFeatures);
+  const parent = forest.byId.get(parentId);
+  if (parent?.kind !== 'leaf') return undefined;
+  let n = 0;
+  const trialId = (): string => `direct-domain-trial-${String((n += 1))}`;
+  const attempt = attemptDirectDomain(
+    parent,
+    forest,
+    proposal.nextVertices,
+    {
+      nextVertexId: () => asVertexId(trialId()),
+      nextRingId: () => asRingId(trialId()),
+      nextFeatureId: () => asFeatureId(trialId()),
+    },
+    MSG_MERGE_OPERATION_NAME,
+  );
+  return attempt.kind === 'refused' ? attempt : undefined;
 }
 
 /** 結果地物 (および新規上位領域) の存在期間 = 対象群の包絡。 */
