@@ -8,10 +8,10 @@ import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 import {
   committedVertices, enterEditMode, expectCoveredByDraftConfirm, jumpToYear, launchApp, loadProject, projectStats,
-  railMarkPositions, worldToClient,
+  worldToClient,
 } from './helpers';
 
-for (const mode of ['short', 'approved', 'no-draft', 'future'] as const) {
+for (const mode of ['short', 'approved', 'no-draft'] as const) {
   test(`B430: ここで終わらせる前の分断線 (${mode})`, async () => {
     const face = leafTile('b', -20, -20, 40, 40);
     const path = test.info().outputPath('end-here-growing-draft.gimoza');
@@ -19,13 +19,7 @@ for (const mode of ['short', 'approved', 'no-draft', 'future'] as const) {
     writeFileSync(path, buildTmap({
       manifest: serialize({
         ...buildEmptyProject(),
-        histories: [history('b', (mode === 'future' ? [1000, 1200] : [1000]).map((year) => ({
-          year,
-          features: [year === 1000 ? face.feature : {
-            ...face.feature, attributes: { ...face.feature.attributes, name: '後の名' },
-          }],
-          vertices: face.vertices,
-        })))],
+        histories: [history('b', [{ year: 1000, features: [face.feature], vertices: face.vertices }])],
       }),
       baseMapImage: new Uint8Array(),
     }));
@@ -42,7 +36,7 @@ for (const mode of ['short', 'approved', 'no-draft', 'future'] as const) {
       await clickMap(0, 0);
       const count = page.getByTestId('knife-point-count');
       const cut = page.getByTestId('knife-confirm-cut');
-      const startedReady = mode === 'approved' || mode === 'future';
+      const startedReady = mode === 'approved';
       if (mode !== 'no-draft') {
         await clickMap(-14, -10);
         if (startedReady) {
@@ -58,19 +52,8 @@ for (const mode of ['short', 'approved', 'no-draft', 'future'] as const) {
       const name = page.getByTestId('basic-info').getByLabel(PROPERTY_STRINGS.nameLabel);
       if (mode !== 'no-draft') await name.fill('未確定の名前');
       const project = await projectStats(page);
-      const vertices = await committedVertices(page, 'b');
 
-      if (mode === 'future') {
-        await expect.poll(async () => (await railMarkPositions(page)).length).toBe(2);
-        const marks = await railMarkPositions(page);
-        const lane = (await page.getByTestId('anchor-lane').boundingBox())!;
-        await page.mouse.click(lane.x + marks[1]!, lane.y + lane.height / 2, { button: 'right' });
-        const menu = page.getByTestId('context-menu');
-        await expect(menu).toHaveAttribute('data-rail-target', 'anchor');
-        await menu.locator('[data-rail-item="endAtAnchor"]').click();
-      } else {
-        await page.getByTestId('end-here').click();
-      }
+      await page.getByTestId('end-here').click();
       const property = page.getByTestId('draft-discard-confirm');
       const tool = page.getByTestId('knife-draft-discard-confirm');
       await expect(page.getByTestId('end-here-impact')).toHaveCount(0);
@@ -90,14 +73,7 @@ for (const mode of ['short', 'approved', 'no-draft', 'future'] as const) {
       await expect(property).toHaveCount(0);
       const undo = page.getByTestId('app-can-undo');
       await expect(undo).toHaveText('1');
-      if (mode === 'future') {
-        await expect(page.getByTestId('timeline-current')).toHaveText('1150年');
-        await expect(page.getByTestId('statusbar-result')).toContainText(PROPERTY_STRINGS.endHereDone('後の名', '1200年'));
-        await expect(count).toHaveText('2');
-        expect(await committedVertices(page, 'b')).toEqual(vertices);
-      } else {
-        await expect.poll(() => committedVertices(page, 'b')).toEqual(new Map());
-      }
+      await expect.poll(() => committedVertices(page, 'b')).toEqual(new Map());
     } finally {
       await app.close();
     }

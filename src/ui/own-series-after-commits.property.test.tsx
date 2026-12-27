@@ -29,7 +29,6 @@ import { describe, expect, it } from 'vitest';
 
 import { createAnchorEntry, changeStart, deleteAnchor, resolveAt, setEnd, type AnchorSeries, type SeriesResult } from '../domain/anchor-series';
 import { editFeatureInterval } from '../domain/affiliation/interval-edit';
-import { endRunAt } from '../domain/affiliation/series-intervals';
 import { parentCreate, parentExisting, parentNone, type ParentDecision } from '../domain/affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../domain/affiliation/proposal';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
@@ -282,7 +281,7 @@ function intervalEdit(root: DomainProject, op: Op): DomainProject | null {
     const r = resolveAt(history.series, at, CAL);
     if (r.kind !== 'present') return null;
     const anchorId = r.entry.anchor.id;
-    edit = (series) => endRunAt(series, id, anchorId, at, CAL);
+    edit = (series) => setEnd(series, anchorId, at, CAL);
   } else {
     const anchorId = entries[op.b % entries.length]!.anchor.id;
     edit =

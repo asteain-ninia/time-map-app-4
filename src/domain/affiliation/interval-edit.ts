@@ -81,7 +81,6 @@ import {
   boundariesOf,
   changedHistoryIds,
   cutSeries,
-  endRunInterval,
   endsBefore,
   featurePresence,
   insideAny,
@@ -174,11 +173,13 @@ function childrenAt(
 }
 
 /** 「ここで終了」は全期間の削除ではない。実効の期間が一つも残らない集約地物も断る（B374）。 */
-export type EndHereSurvivalRefusal = 'endNotAfterStart' | 'endHereNoSurvivingPeriod';
+export type EndHereSurvivalRefusal = 'endNotAfterStart' | 'endHereAtLaterAnchor' | 'endHereNoSurvivingPeriod';
 
 /**
- * 「この年で終了する」を断る理由。断らないなら null。上位領域がどの年にも存在しなくなるだけなら断らない
- * （所有者の裁定 2026-12-24。残った記録は {@link editFeatureInterval} が片付ける）。
+ * 「この年で終了する」を断る理由。断らないなら null。`at` ちょうどから始まる歴史の錨は、終了年をその開始年にできないので
+ * 断る。その年から存在し始めるなら `endNotAfterStart`、前の記録から続いているなら `endHereAtLaterAnchor`。
+ * 上位領域がどの年にも存在しなくなるだけなら断らない（所有者の裁定 2026-12-24。残った記録は
+ * {@link editFeatureInterval} が片付ける）。
  */
 export function endHereSurvivalRefusal(
   series: AnchorSeries,
@@ -192,13 +193,16 @@ export function endHereSurvivalRefusal(
   if (resolved.kind !== 'present' || (expectedAnchorId !== undefined && resolved.entry.anchor.id !== expectedAnchorId)) {
     return null;
   }
-  const cut = endRunInterval(series, resolved.entry.anchor.id, at, calendar);
-  if (!cut.ok) return cut.reason.code === 'endNotAfterStart' ? 'endNotAfterStart' : null;
+  const position = series.entries.indexOf(resolved.entry);
+  if (compare(at, resolved.entry.start, calendar) <= 0) {
+    return position > 0 && !hasGapAfter(series.entries, position - 1, calendar) ? 'endHereAtLaterAnchor' : 'endNotAfterStart';
+  }
+  const cut: TimeInterval = { start: at, end: effectiveEnd(series.entries, position, calendar) };
   const self = resolved.entry.anchor.snapshot.features.find((f) => f.id === featureId);
   if (self?.kind !== FEATURE_KIND.Aggregate) return null;
   const index = getIndex();
   const periods = existenceIntervals(index, featureId);
-  const { start, end } = cut.interval;
+  const { start, end } = cut;
   // 子の居ない生の錨は、存続期間として数えない。切る区間の外に一部でも残ればよい。
   const removesAll = periods.length > 0 && periods.every((period) =>
     compare(start, period.start, calendar) <= 0 &&
@@ -206,7 +210,7 @@ export function endHereSurvivalRefusal(
   );
   if (!removesAll) return null;
   // 持ち主の載らない錨だけなら coreEdit が歴史ごと落とす。その場合は、空の集約地物の記録は残らない。
-  const remaining = cutSeries(series, featureId, [cut.interval], calendar);
+  const remaining = cutSeries(series, featureId, [cut], calendar);
   return seriesCarriesOwner(remaining, featureId) ? 'endHereNoSurvivingPeriod' : null;
 }
 
@@ -869,7 +873,7 @@ export interface EditFeatureIntervalOptions {
 
 /**
  * 地物 `featureId` の存続期間を `op`（U09 の changeStart / setEnd / deleteAnchor、または
- * {@link endRunAt}）で編集し、所属の記録を一緒に動かす（先頭の注記）。自分の系列が無ければ
+ * `endHereAt`）で編集し、所属の記録を一緒に動かす（先頭の注記）。自分の系列が無ければ
  * `reason: null`。
  *
  * 編集した地物が集約地物で、開始を前へ動かして増えた年か、終了年を編集した歴史の錨が覆う年のうち最後に存在した年より
@@ -1116,24 +1120,14 @@ export interface EndingPlan {
   readonly promoted: readonly FeatureId[];
   /** その年にこの地物の直轄領で、その年からふつうの最上位の地物として残るもの（`hierarchy/existence.ts` の決まり 3 の (c)）。 */
   readonly releasedDirectDomains: readonly ReleasedDirectDomain[];
-  /** 途切れの後に再び現れる年。現れないなら null。 */
+  /** より新しい年の歴史の錨で再び存在する年。無いなら null。 */
   readonly reappearsAt: TimePoint | null;
   /** 最上位になる子のうち、地物が戻る時点で元の所属へ実際に戻る件数（B395）。 */
   readonly returningPromotedCount: number;
-  /**
-   * 一緒に終わる、その年より後の自分の記録のうち **中身の変わる記録**（前の記録と名前・種別・
-   * 親・形・下位領域などが違う錨）の件数（4 回目 #5）。帳簿のために割られただけの錨は数えない。
-   */
-  readonly trimmedLaterRecords: number;
   /** 下位領域を全て失って、その年から存在しなくなる集約地物（1-1）。 */
   readonly cascaded: readonly CascadedEnd[];
   /** 上位領域が 1 枚の面に戻る年に無くなる、利用者が直轄領に付けた名前・色など（B380）。 */
   readonly lostDirectDomainInputs: readonly LostDirectDomainInputs[];
-  /**
-   * 一緒に終わる後ろの記録の中にあった **別の上位領域への所属**（4 回目 #2。その上位領域は下位
-   * 領域を 1 件失う）。`from` はその所属が始まっていた年。
-   */
-  readonly laterAffiliations: readonly { readonly parentId: FeatureId; readonly from: TimePoint }[];
   /**
    * その年より後に、この地物の下位領域になる（一度離れて戻るのも含む）はずが、この地物が居ないので最上位と読まれる
    * 地物（B191）。`from` は下位領域になるはずだった年。年の古い順。一緒に無くなる直轄領は入らない。
@@ -1229,17 +1223,15 @@ function recordContentKey(
  * 抜けた（終わったものも）ことだけが違う錨も真（B261。所有者の裁定）。
  * **地物が載っていない錨は偽**（B287）。形を無くした年の、中身の無い錨（頂点の削除・最後の外周の削除の確定が
  * 残す）で、その年から地物が居ないことを言うだけの記録。数えると、結合のダイアログの一覧が地物の
- * 居ない年を言い、終わらせる予告がその錨を「一緒に終わる記録」と数える。その後に地物がまた載る錨は、
- * 前の中身（空）と違うので真。**集約地物が一度も存在しない錨**（下位領域が全部終わった後の年の錨など）も、
+ * 居ない年を言う。その後に地物がまた載る錨は、前の中身（空）と違うので真。**集約地物が一度も存在しない錨**（下位領域が全部終わった後の年の錨など）も、
  * 前の錨との違いが下位領域だけなら、同じ理由で偽。
  *
  * 中身は {@link recordContentKey}（下位領域は並べた順によらず、頂点は座標で比べる）。所属は、印（`topLevelByUser`）の無い
  * 最上位で、前の錨の上位領域がその年に居ない（`histories` で数える）なら、前の所属のままと読む（B191 段階 4
- * 以前の旧記録で、「この年で終了する」・親の居ない年に所属を外す確定が割った錨。所属変更の
+ * 以前の旧記録で、上位領域の終了・親の居ない年に所属を外す確定が割った錨。所属変更の
  * 引き継ぎ `parent-carry.ts` が続きとみなす記録と同じ）。
  *
- * 「この年で終了する」の押す前の予告（{@link planEnding} の `trimmedLaterRecords`）と、結合のダイアログの
- * 後の年の錨の一覧・確定（`merge/later-anchors.ts`）が同じ 1 本で見分ける（教訓 §5.44）。純粋。
+ * 結合のダイアログの後の年の錨の一覧と確定（`merge/later-anchors.ts`）が使う。純粋。
  *
  * `besidesShape` が真なら、**形のほかの中身**（名前・種別・色・作業メモ・所属など）が変わる記録だけを真にする。形だけが
  * 前の錨と違う錨は偽。合体（結合）の結果地物は主体の形の変化を引き継ぐので、ダイアログが、形の変化だけが引き継がれ、ほかの
@@ -1334,21 +1326,6 @@ export function planEnding(
   const reappears = hasLaterRecord
     ? existenceIntervals(getFinalIndex(), featureId).find((iv) => compare(iv.start, at, calendar) > 0)
     : undefined;
-  const keptIds = new Set(after?.series.entries.map((e) => e.anchor.id) ?? []);
-  const entries = own.series.entries;
-  const changes = recordChangeFlags(entries, featureId, histories, calendar);
-  let trimmedLaterRecords = 0;
-  const parentAtAt = r.entry.anchor.snapshot.features.find((f) => f.id === featureId)?.parentId;
-  const laterParents = new Map<FeatureId, TimePoint>();
-  entries.forEach((e, i) => {
-    if (compare(e.start, at, calendar) <= 0 || keptIds.has(e.anchor.id)) return;
-    // 帳簿のために割られた錨（前の記録と中身が同じ）は数えない（4 回目 #5）。
-    if (changes[i] === true) trimmedLaterRecords += 1;
-    const parentId = e.anchor.snapshot.features.find((f) => f.id === featureId)?.parentId;
-    if (parentId !== undefined && parentId !== parentAtAt && !laterParents.has(parentId)) {
-      laterParents.set(parentId, e.start);
-    }
-  });
   const childrenBefore = existingChildIntervals(getIndex(), featureId);
   const childrenThen = new Set(childrenAt(childrenBefore, at, calendar));
   const promoted = result.promoted.filter((id) => childrenThen.has(id));
@@ -1373,10 +1350,8 @@ export function planEnding(
     releasedDirectDomains,
     returningPromotedCount: promoted.filter((id) => returning.has(id)).length,
     reappearsAt: reappears === undefined ? null : reappears.start,
-    trimmedLaterRecords,
     cascaded: result.cascaded,
     lostDirectDomainInputs: lostDirectDomainInputs(histories, result.histories, calendar),
-    laterAffiliations: [...laterParents].map(([parentId, from]) => ({ parentId, from })),
     laterChildren,
     returningLaterChildCount: [...laterOnly].filter((id) => returning.has(id)).length,
   };

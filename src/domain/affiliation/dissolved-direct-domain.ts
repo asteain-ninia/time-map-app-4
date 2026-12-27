@@ -12,7 +12,7 @@
 // 直轄領を選ばない確定（隣の頂点を動かす・重なりの解決で削る・上位領域の編集）は、ここを通らず、記録を直轄領のまま残す。
 // 純粋。
 
-import { createAnchorEntry, effectiveEnd, normalizeSeries, withUniqueAnchorId, type AnchorEntry, type AnchorSeries, type SeriesResult } from '../anchor-series';
+import { createAnchorEntry, effectiveEnd, normalizeSeries, setEnd, withUniqueAnchorId, type AnchorEntry, type AnchorSeries, type SeriesResult } from '../anchor-series';
 import { directDomainReading, dissolvedIntervalsOf, existenceIndexOf, type ExistenceIndex } from '../hierarchy/existence';
 import type { AnchorId, FeatureId, VertexId } from '../ids';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
@@ -24,8 +24,6 @@ import type { TimePoint } from '../time/time-point';
 import { cutOwnedSeries, releaseDirectDomainWithin } from './direct-domain-records';
 import {
   cutSeries,
-  endRunAt,
-  endRunInterval,
   insideAny,
   intersectIntervals,
   splitSeriesAt,
@@ -132,8 +130,11 @@ export function editDissolvedAt(
 }
 
 /**
- * 「この年で終了する」の系列の編集。解散の年の直轄領なら、止まる年（{@link DissolvedStay}）の手前までを終わらせ、その後の
- * 直轄領は残す。ほかは {@link endRunAt} と同じ（途切れずに続く記録をまとめて終わらせる）。
+ * 「この年で終了する」の系列の編集。`at` に効いている歴史の錨 `anchorId` の終了年を `at` にする。終了年の欄で保存するのと
+ * 同じ {@link setEnd} なので、より新しい年の歴史の錨は変わらず、その年から再び存在する。
+ *
+ * 違うのは解散の年の直轄領だけ: その歴史の錨が、直轄領に戻る年（{@link DissolvedStay} の止まる年）をまたいで続くなら、
+ * 止まる年の手前までを終わらせ、その後の直轄領は残す（終了年の欄は残さない。どちらに揃えるかは `docs/現状.md` の B644）。
  */
 export function endHereAt(
   histories: readonly FeatureHistory[],
@@ -143,11 +144,11 @@ export function endHereAt(
   at: TimePoint,
   calendar: Calendar,
 ): SeriesResult {
-  const run = endRunInterval(series, anchorId, at, calendar);
+  const ended = setEnd(series, anchorId, at, calendar);
   const stopsAt = dissolvedStayAt(histories, featureId, at, calendar)?.stopsAt ?? null;
-  if (!run.ok || stopsAt === null || !insideAny(stopsAt, [run.interval], calendar)) {
-    return endRunAt(series, featureId, anchorId, at, calendar);
-  }
+  if (!ended.ok || stopsAt === null) return ended;
+  const covered = effectiveEnd(series.entries, series.entries.findIndex((e) => e.anchor.id === anchorId), calendar);
+  if (!insideAny(stopsAt, [{ start: at, end: covered }], calendar)) return ended;
   return { ok: true, series: cutSeries(series, featureId, [{ start: at, end: stopsAt }], calendar) };
 }
 

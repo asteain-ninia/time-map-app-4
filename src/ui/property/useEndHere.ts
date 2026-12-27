@@ -17,6 +17,7 @@ import {
   cascadedDoneStatus,
   cascadedImpactsOf,
   buildEndHereIntent,
+  END_HERE_DISABLE_REASON,
   PROPERTY_STRINGS,
   AnchorStartEditStore,
   type AnchorDeleteDescription,
@@ -30,7 +31,6 @@ import { featureByIdAt } from '../live-lookup';
 import type { HostAnchorIntervalDispatch } from './usePropertyEditing';
 import { formatTimePoint, monthDayLabel } from '../timeline/time-display';
 import { directDomainInputLines } from './direct-domain-inputs-impact';
-import { PROPERTY_TEXT } from './messages';
 import type { AnchorEntry } from '../../domain/anchor-series';
 import { runEndHereGuarded } from './end-here-guard';
 import { activeHeldDrawingTarget, selectionDisplacesDrawing } from '../shell/draft-selection';
@@ -42,7 +42,7 @@ import { DEFERRED_INTENT_CHANGED } from '../shell/strings';
 import { deferredIntentStillCurrent } from '../shell/deferred-intent';
 import { endAtAnchorTime, endAtAnchorRefusal } from '../timeline/end-at-anchor';
 import { RAIL_STRINGS } from '../timeline/rail-strings';
-import { CONTEXT_MENU_ITEM_MESSAGES } from '../../domain/context-menu/item-messages';
+import { DISABLE_REASON_MESSAGE } from '../../domain/context-menu/items';
 import { createSessionStore } from '../state/store';
 import type { DomainRoot } from '../consistency-context';
 import type { Calendar } from '../../domain/time/calendar';
@@ -121,14 +121,9 @@ export function useEndHere({
         return false;
       }
       const entry = target.entry;
-      // **黙らない**（手直し 3 回目 / 締め D）: 後ろの続いていた記録が一緒に終わる・下位領域を
+      // **黙らない**（手直し 3 回目 / 締め D）: より新しい年の歴史の錨で再び存在する・下位領域を
       // 全て失った集約地物が一緒に終わるときは、状態行でもそう言う。確定と同じ 1 本で数える。
       const plan = planEnding(s.domain.histories, featureId, at, calendar);
-      // 名前の無い地物は空でなく id で呼ぶ（仮決定 74）。その年に居ない地物は
-      // いま見ている年でなく記録から名前を引く（featureDisplayNameIn の決まり）。
-      const nameAnyYear = (id: FeatureId, when: TimePoint): string =>
-        featureDisplayNameIn(s.domain.histories, id, when, calendar) ?? idToString(id);
-      const laterNames = (plan?.laterAffiliations ?? []).map((a) => nameAnyYear(a.parentId, a.from));
       // 一緒に終わった集約地物（終わる年・どの年にも存在しなくなるか・再び現れる年）は、押す前のダイアログと同じ材料から
       // 言う（バグ狩り hunt6 の F4 の審査）。
       const cascadedText = cascadedDoneStatus(cascadedImpactsOf(s.domain, plan?.cascaded ?? [], calendar), calendar);
@@ -138,19 +133,16 @@ export function useEndHere({
         // **終端が見えないまま**になっていた。ここで選び直せば、レーンに終端の印が
         // 立っているのが読める（読むだけでも選べる＝増分 2 の裁定と同じ立場）。
         store.getState().setActiveFeature(featureId);
-        const trimmed = plan?.trimmedLaterRecords ?? 0;
         statusMessageStore.success(
           PROPERTY_STRINGS.endHereDone(name, formatTimePoint(at)) +
-            (trimmed > 0 ? PROPERTY_STRINGS.endHereDoneTrimmed(trimmed) : '') +
-            (laterNames.length > 0 ? PROPERTY_STRINGS.endHereDoneLaterAffiliation(laterNames.join(PROPERTY_TEXT.nameSeparator)) : '') +
+            (plan?.reappearsAt == null ? '' : PROPERTY_STRINGS.endHereDoneReappears(formatTimePoint(plan.reappearsAt))) +
             cascadedText,
         );
         if (discardedDraft !== undefined && discardedDraft !== '') statusMessageStore.noticeAfter(discardedDraft);
         // 同じ対象の終了でも、確定後の描画で道具が面を手放すことがある。
         operationResultRef.current = statusMessageStore.get();
       };
-      // その年から先の、途切れずに続いている記録をまとめて終わらせる（手直し 3 回目 2）。重なりの解決で止まったら
-      // （B131。終わらせるだけでは重なりは増えないので、普通は起きない）、その画面の確定が文を出す。
+      // 重なりの解決で止まったら（B131。終わらせるだけでは重なりは増えないので、普通は起きない）、その画面の確定が文を出す。
       return anchorIntervalDispatchRef.current?.dispatchAnchorInterval(
         buildEndHereIntent(featureId, entry.anchor.id, at),
         {
@@ -220,14 +212,14 @@ export function useEndHere({
         atFeature !== undefined
           ? featureDisplayName(atFeature)
           : (featureDisplayNameIn(s.domain.histories, featureId, at, calendar) ?? idToString(featureId));
-      // **子への影響や後の年の記録が終わるときは板を出す**（決定 (2) / B672）。
+      // **子への影響があるとき・より新しい年から再び存在するときは板を出す**（決定 (2) / B672・B675）。
       // 数え上げは確定（`editIntervalState`）と同じ `editFeatureInterval`
       // を空打ちする `planEnding`（直接の子だけ）を通し
       // （教訓 5.26 / 5.29: 予告と確定で別の数え方を作らない）、そのうち **この年にこの地物の
       // 下位領域である**子だけを「この年から最上位になります」と言う（`planEnding` の `promoted`。
       // B288）―― それより前に離れた子・後の年に加わる子は、この年の画面上の姿が変わらない。
       // 後の年に加わる子は、加わる年と一緒に別の行で言う（`laterChildren`。B191）。
-      // 子や他の地物への影響が無く、後の年の内容が変わる記録も残っていなければ、起きることは「この地物が終わる」だけで、
+      // 子や他の地物への影響が無く、再び存在する年も無ければ、起きることは「この地物が終わる」だけで、
       // それはボタンの文がそのまま言っている（Ctrl+Z 1 回で戻る）ので、板は出さない。
       //
       // **下位領域を全て失う集約地物が一緒に終わるときも板を出す**（手直し 3 回目 / 締め D）。
@@ -236,23 +228,10 @@ export function useEndHere({
       const promoted = plan?.promoted ?? [];
       const cascaded = cascadedImpactsOf(s.domain, plan?.cascaded ?? [], calendar);
       const directDomainLines = directDomainInputLines(s.domain, plan?.lostDirectDomainInputs ?? [], calendar);
-      // 切り詰める後ろの記録の中の、別の上位領域への所属（4 回目 #2）。その上位領域の下位領域が
-      // 変わるので、押す前の板を出す（締め D）。
-      const laterAffiliations = (plan?.laterAffiliations ?? []).map((a) => {
-        const parent = featureByIdAt(s.domain, a.from, a.parentId);
-        return {
-          name:
-            parent !== undefined
-              ? featureDisplayName(parent)
-              : (featureDisplayNameIn(s.domain.histories, a.parentId, a.from, calendar) ?? idToString(a.parentId)),
-          yearLabel: formatTimePoint(a.from),
-        };
-      });
       const laterChildren = plan?.laterChildren ?? [];
       const releasedDirectDomains = plan?.releasedDirectDomains ?? [];
-      // B672: 自分の後の年の記録だけが終わる場合も、押す前の板で件数を伝える。
-      const trimmedCount = plan?.trimmedLaterRecords ?? 0;
-      if (trimmedCount === 0 && [promoted, releasedDirectDomains, cascaded, directDomainLines, laterAffiliations, laterChildren].every((group) => group.length === 0)) {
+      const reappearsAt = plan?.reappearsAt ?? null;
+      if (reappearsAt === null && [promoted, releasedDirectDomains, cascaded, directDomainLines, laterChildren].every((group) => group.length === 0)) {
         return { name, view: null };
       }
       const nameThen = (id: FeatureId, when: TimePoint): string => {
@@ -268,14 +247,10 @@ export function useEndHere({
           promotedCount: promoted.length,
           promotedNames,
           releasedDirectDomains: releasedDirectDomains.map((d) => ({ name: nameThen(d.featureId, at), returnsAt: d.returnsAt })),
-          ...(plan?.reappearsAt == null
-            ? {}
-            : { reappearsAt: plan.reappearsAt }),
+          ...(reappearsAt === null ? {} : { reappearsAt }),
           returningPromotedCount: plan?.returningPromotedCount ?? 0,
-          trimmedCount,
           cascaded,
           directDomainLines,
-          laterAffiliations,
           // 終わらせる年にはまだ居ないこともあるので、下位領域になるはずだった年の名前で言う。
           laterChildren: laterChildren.map((c) => ({ name: nameThen(c.featureId, c.from), yearLabel: formatTimePoint(c.from) })),
           returningLaterChildCount: plan?.returningLaterChildCount ?? 0,
@@ -400,9 +375,8 @@ export function useEndHere({
     [store, endFeatureHere],
   );
   /**
-   * 同じ項目を押せない理由（押す前に灰色にする＝出す=起きる、教訓 5.6）。**確定と同じ判定**
-   * を通す: その年に地物が存在しないは、確定が使う `endHereTargetOf` で、その年で終わらせると何も残らない
-   * （錨の年に現れたばかり）は、確定が使う `planEnding` の空打ちが null を返すことで読む（`endAtAnchorRefusal`）。
+   * 同じ項目を押せない理由（押す前に灰色にする＝出す=起きる、教訓 5.6）。素性欄のボタン・地図の右クリックと同じ
+   * 判定を通す（`endAtAnchorRefusal`）。
    */
   const railEndAtAnchorRefusal = useCallback(
     (entry: AnchorEntry): string | null => {
@@ -415,7 +389,7 @@ export function useEndHere({
       if (refusal === 'absent') {
         return monthDay === null ? RAIL_STRINGS.menuReasonEndAtAbsent : RAIL_STRINGS.menuReasonEndAtAbsentOn(monthDay);
       }
-      if (refusal === 'no-surviving-period') return CONTEXT_MENU_ITEM_MESSAGES.disabledEndHereNoSurvivingPeriod;
+      if (refusal !== 'endNotAfterStart') return DISABLE_REASON_MESSAGE[END_HERE_DISABLE_REASON[refusal]];
       return monthDay === null ? RAIL_STRINGS.menuReasonEndAtRunStart : RAIL_STRINGS.menuReasonEndAtRunStartOn(monthDay);
     },
     [store, calendar],

@@ -206,16 +206,15 @@ describe('buildEndHereImpactView — 集約地物を終わらせる前の影響�
   });
 
   it.each([
-    ['年ちょうど', timePointYear(1200), timePointYear(1250), 'この年', '1250年', 'その年'],
+    ['年ちょうど', timePointYear(1200), timePointYear(1250), 'この年', '1250年'],
     [
       '月日つき',
       timePointYearMonthDay(1200, 7, 1),
       timePointYearMonthDay(1250, 3, 1),
       '1200年7月1日',
       '1250年3月1日',
-      '1250年3月1日',
     ],
-  ])('最上位になる時点と、元の所属に戻る時点の言い方: %s', (_label, at, reappearsAt, thisTime, back, thatTime) => {
+  ])('最上位になる時点と、元の所属に戻る時点の言い方: %s', (_label, at, reappearsAt, thisTime, back) => {
     const view = buildEndHereImpactView({
       targetName: 'A',
       at,
@@ -226,8 +225,7 @@ describe('buildEndHereImpactView — 集約地物を終わらせる前の影響�
     });
     expect(view.groups.find((g) => g.testId === 'promoted')?.lines).toEqual([
       `下位領域 2 件は、${thisTime}から最上位になります`,
-      `この地物は${back}の記録から再び存在します`,
-      `そのうち下位領域 1 件は${thatTime}から元の所属に戻ります`,
+      `そのうち下位領域 1 件は${back}から元の所属に戻ります`,
     ]);
   });
 
@@ -274,12 +272,11 @@ describe('buildEndHereImpactView — 集約地物を終わらせる前の影響�
     expect(later?.lines).toEqual([
       '1500年からこの地物の下位領域になるはずの 2 件（A・C）は、下位領域にならず、最上位の地物として存在します',
       '1700年からこの地物の下位領域になるはずの 1 件（D）は、下位領域にならず、最上位の地物として存在します',
-      'この地物は1900年の記録から再び存在します',
       'そのうち 2 件は、1900年からこの地物の下位領域になります',
     ]);
   });
 
-  it('再び存在する行は、最上位になる下位領域の行があればそちらにだけ出す（B191）', () => {
+  it('再び存在する行は、終了する地物の群に 1 回だけ出す（B675）', () => {
     const view = buildEndHereImpactView({
       targetName: 'B',
       at: timePointYear(1200),
@@ -288,39 +285,33 @@ describe('buildEndHereImpactView — 集約地物を終わらせる前の影響�
       laterChildren: [{ name: 'A', yearLabel: '1500年' }],
       reappearsAt: timePointYear(1900),
     });
-    expect(view.groups.find((g) => g.testId === 'promoted')?.lines).toContain('この地物は1900年の記録から再び存在します');
-    expect(view.groups.find((g) => g.testId === 'later-children')?.lines).toHaveLength(1);
+    const reappears = 'この地物は1900年から再び存在します（1900年からの歴史の錨は残ります）';
+    expect(view.groups.find((g) => g.testId === 'ends')?.lines[1]).toBe(reappears);
+    expect(view.groups.flatMap((g) => g.lines).filter((line) => line === reappears)).toHaveLength(1);
   });
 
-  it('後ろの続いていた記録が一緒に終わる・集約地物が一緒に終わるときは、その行を出す（手直し 3 回目 / 締め D）', () => {
+  it('集約地物が一緒に終わるときは、その行を出す。再び存在する年が無ければその行は出さない（手直し 3 回目 / 締め D）', () => {
     const view = buildEndHereImpactView({
       targetName: '合成州 02',
       at: timePointYear(1400),
       promotedCount: 0,
       promotedNames: [],
-      trimmedCount: 2,
       cascaded: [{ name: '第一連邦', yearLabel: '1400年' }],
     });
-    expect(view.groups.find((g) => g.testId === 'ends')?.lines[1]).toBe(
-      '1400年から途切れずに続く、より新しい年の記録（内容が変わる記録 2 件）も同時に終了します',
-    );
+    expect(view.groups.find((g) => g.testId === 'ends')?.lines).toHaveLength(1);
     expect(view.groups.find((g) => g.testId === 'cascaded')?.lines).toEqual([
       '集約地物「第一連邦」は下位領域がなくなるため、1400年で終了します',
     ]);
   });
 
-  it('別の上位領域への後の所属が一緒に終わる・集約地物が記録も落ちるときは、その行を出す（4 回目 #1・#2）', () => {
+  it('集約地物が記録も落ちるときは、その行を出す（4 回目 #1）', () => {
     const view = buildEndHereImpactView({
       targetName: '州 a',
       at: timePointYear(1400),
       promotedCount: 0,
       promotedNames: [],
-      laterAffiliations: [{ name: '連邦 G', yearLabel: '1700年' }],
       cascaded: [{ name: '連邦 G', yearLabel: '1700年', whole: true }],
     });
-    expect(view.groups.find((g) => g.testId === 'ends')?.lines).toContain(
-      '1700年からの「連邦 G」への所属も同時に終了します（「連邦 G」の下位領域から外れます）',
-    );
     expect(view.groups.find((g) => g.testId === 'cascaded')?.lines).toEqual([
       '集約地物「連邦 G」は下位領域がすべてなくなるため、どの年にも存在しなくなり、記録も同時に削除されます',
     ]);

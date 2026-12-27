@@ -329,6 +329,8 @@ export const PROPERTY_STRINGS = {
   derivedEndFuture: (cause: string, year: string): string => `この地物は、${cause}、${year}から存在しなくなります。`,
   /** 入口 A が通ったときの結果の文。 */
   endHereDone: (name: string, year: string): string => `${FEATURE_NAME_TEXT.quoted(name)}を${year}で終了しました。`,
+  /** 上に続ける文: より新しい年の歴史の錨が残っていて、その年から再び存在する。 */
+  endHereDoneReappears: (year: string): string => `${year}から再び存在します。`,
   /**
    * **集約地物を終わらせる前の影響の板**（司令塔の決定 (2)）。子を黙って道連れにしない
    * ことを、押す前に削除と同じ器で見せる。
@@ -349,16 +351,11 @@ export const PROPERTY_STRINGS = {
   /** 直轄領は、上位領域が終わった年からふつうの最上位の地物として残る。`returns` は、上位領域が戻って直轄領に戻る年。 */
   endHereImpactDirectDomainStays: (name: string, thisTime: string, returns: string | null): string =>
     `直轄領${FEATURE_NAME_TEXT.quoted(name)}は、${thisTime}から最上位の地物として残ります${returns === null ? '' : `（${returns}から直轄領に戻ります）`}`,
-  /** 地物自身が戻ることと、実際に元の所属に戻る子を別に言う（B395）。 */
-  endHereImpactReappears: (year: string): string => `この地物は${year}の記録から再び存在します`,
-  endHereImpactChildrenReturn: (count: number, thatTime: string): string =>
-    `そのうち下位領域 ${String(count)} 件は${thatTime}から元の所属に戻ります`,
-  /**
-   * 一緒に終わる、その年より後の記録（途切れずに続いていたもの。手直し 3 回目）。数えるのは中身の
-   * 変わる記録だけ（帳簿のために割られた錨は数えない。4 回目 #5）。
-   */
-  endHereImpactTrimmed: (year: string, count: number): string =>
-    `${year}から途切れずに続く、より新しい年の記録（内容が変わる記録 ${String(count)} 件）も同時に終了します`,
+  /** より新しい年の歴史の錨は残り、その年から再び存在する。元の所属に戻る子は別に言う（B395）。 */
+  endHereImpactReappears: (year: string): string =>
+    `この地物は${year}から再び存在します（${year}からの歴史の錨は残ります）`,
+  endHereImpactChildrenReturn: (count: number, year: string): string =>
+    `そのうち下位領域 ${String(count)} 件は${year}から元の所属に戻ります`,
   /** 下位領域を全て失って一緒に終わる集約地物（手直し 3 回目 1-1）。 */
   endHereImpactCascaded: (name: string, year: string): string =>
     `${aggregateName(name)}は下位領域がなくなるため、${year}で終了します`,
@@ -380,9 +377,6 @@ export const PROPERTY_STRINGS = {
   /** 同じく、直轄領の記録から指されているなど、記録を落とすとほかの地物に影響が出るので記録が残る集約地物（B374）。 */
   endHereImpactCascadedRecordKept: (name: string): string =>
     `${aggregateName(name)}は下位領域がすべてなくなるため、どの年にも存在しなくなります（削除するとほかの地物に影響するため、記録は残ります）`,
-  /** 一緒に終わる後ろの記録の中の、別の上位領域への所属（4 回目 #2）。 */
-  endHereImpactLaterAffiliation: (name: string, year: string): string =>
-    `${year}からの${FEATURE_NAME_TEXT.quoted(name)}への所属も同時に終了します（${FEATURE_NAME_TEXT.quoted(name)}の下位領域から外れます）`,
   endHereImpactHeadingCascaded: '同時に終了するもの',
   /** 上位領域が 1 枚の面に戻る年に無くなる、利用者が直轄領に付けた名前・色など（B380）。`range` は `anchorDeleteRange`。 */
   directDomainInputsHeading: '直轄領から削除される内容',
@@ -398,9 +392,6 @@ export const PROPERTY_STRINGS = {
     inputs: string,
   ): string =>
     `直轄領${names.map(({ name, range }) => `${FEATURE_NAME_TEXT.quoted(name)}（${range}）`).join(PROPERTY_TEXT.nameSeparator)}はどの年にも存在しなくなるため、設定した${inputs}も削除されます`,
-  /** 状態行: 一緒に終わった後ろの記録の件数。 */
-  endHereDoneTrimmed: (count: number): string =>
-    `それより新しい記録 ${String(count)} 件も同時に終了しました。`,
   /** 状態行: 存続期間の欄の編集で、下位領域を全て失った集約地物が一緒に終わった（手直し 3 回目）。 */
   /** 状態行: 存続期間を変えた（続く文の頭）。 */
   intervalChanged: '存続期間を変更しました。',
@@ -472,9 +463,6 @@ export const PROPERTY_STRINGS = {
   /** 状態行: どの年にも存在しなくなったが、記録は残った集約地物（B374）。 */
   endHereDoneCascadedRecordKept: (names: string): string =>
     `下位領域がすべてなくなった「${names}」は、どの年にも存在しなくなりました（削除するとほかの地物に影響するため、記録は残しました）。`,
-  /** 状態行: 一緒に終わった別の上位領域への所属（4 回目 #2）。 */
-  endHereDoneLaterAffiliation: (names: string): string =>
-    `「${names}」への、より新しい年の所属も同時に終了しました。`,
   endHereImpactHeadingEnds: '終了するもの',
   endHereImpactHeadingPromoted: '最上位になるもの',
   /**

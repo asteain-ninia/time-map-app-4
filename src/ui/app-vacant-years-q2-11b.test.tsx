@@ -8,8 +8,9 @@ import { act, cleanup, fireEvent, renderHook, screen } from '@testing-library/re
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 
+import { withAutoColorEnabled } from '../domain/attributes';
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
-import { FEATURE_KIND } from '../domain/feature';
+import { FEATURE_KIND, type Feature } from '../domain/feature';
 import type { DomainProject } from '../domain/persistence/index';
 import { getCalendar } from '../domain/time/calendar';
 import { normalize } from '../domain/time/normalized';
@@ -45,16 +46,20 @@ const calendar = getCalendar('gregorian');
 const y = timePointYear;
 const day = (year: number): number => normalize(y(year), calendar) as number;
 const FEDERATION = fid('N');
+const fixedColor = (f: Feature): Feature => ({ ...f, color: withAutoColorEnabled(f.color, false) });
 
-/** 州 A・州 B と、その上位領域の連邦 N。どれも `year` 年から続く。 */
+/**
+ * 州 A・州 B と、その上位領域の連邦 N。どれも `year` 年から続く。片方を終わらせたときに、自動配色が残りの州へ同じ年の歴史の錨を
+ * 作ると、残りの州をその年では終わらせられないので、自動配色は切っておく。
+ */
 function federation(year: number): DomainProject {
   const a = leafTile('A', 0, 0, 8, 8, 'N');
   const b = leafTile('B', 8, 0, 8, 8, 'N');
   return {
     ...buildEmptyProject(),
     histories: [
-      history('A', [{ year, features: [withName(a.feature, '州 A')], vertices: a.vertices }]),
-      history('B', [{ year, features: [withName(b.feature, '州 B')], vertices: b.vertices }]),
+      history('A', [{ year, features: [fixedColor(withName(a.feature, '州 A'))], vertices: a.vertices }]),
+      history('B', [{ year, features: [fixedColor(withName(b.feature, '州 B'))], vertices: b.vertices }]),
       history('N', [{ year, features: [withName(aggregate('N'), '連邦')], vertices: [] }]),
     ],
   };

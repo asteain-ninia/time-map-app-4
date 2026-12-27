@@ -462,19 +462,6 @@ export function hasGapAfter(
   return !continuesTo(entry, next, calendar);
 }
 
-/** 錨 i を含む、途切れずに続いている記録の範囲 [first, last]（錨の番号）。 */
-export function continuousRunOf(
-  entries: readonly AnchorEntry[],
-  i: number,
-  calendar: Calendar,
-): { readonly first: number; readonly last: number } {
-  let first = i;
-  while (first > 0 && !hasGapAfter(entries, first - 1, calendar)) first -= 1;
-  let last = i;
-  while (last + 1 < entries.length && !hasGapAfter(entries, last, calendar)) last += 1;
-  return { first, last };
-}
-
 // --- §5.8 resolution: effective anchor at a time ----------------------------
 
 // B59: short per-feature series stay on the simple scan. For long immutable

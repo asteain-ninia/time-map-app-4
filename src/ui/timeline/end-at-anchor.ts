@@ -2,16 +2,16 @@
 // **可否**。
 //
 // **終わらせる時点は錨の開始そのもの（月日まで）**。年に丸めてはいけない ―― 月日つきの錨
-// （例「1200年6月1日」）を 1200 年 1 月 1 日に丸めると、確定の `planEnding` がその時点で
+// （例「1200年6月1日」）を 1200 年 1 月 1 日に丸めると、確定がその時点で
 // 効いている錨を引き直すので、**選んだ錨とは別の、前の存続の区間**を終わらせてしまう
 // （GPT の審査で見つかった。「1100年〜1200年2月1日」と「1200年6月1日〜」の地物で、後者の
 // 最初の錨を右クリックすると、前の区間が終わり、6 月の錨は残った）。
 //
-// 可否も同じ時点で読む。その時点に地物が存在するかは、右の欄の［○年で終了する］と同じ
-// `endHereTargetOf`（存在する区間の読み取り）で、終わらせると何も残らないかは、確定と同じ `planEnding` の空打ちで
-// 読む。初日だけは右欄・地図と同じ軽い判定で先に断る（判定の写しを作らない＝教訓 5.44）。
+// 可否も同じ時点で、右の欄の［○年で終了する］・地図の右クリックと同じ判定（`endHereTargetOf`・
+// `endHereSurvivalRefusal`）で読む（判定の写しを作らない＝教訓 5.44）。**歴史の錨の始まる時点では終了できない**（その歴史の
+// 錨は終了しても残る）ので、いまはどの歴史の錨でも押せず、理由を言う。項目を残すかは `docs/現状.md` の B971。
 
-import { endHereSurvivalRefusal, planEnding } from '../../domain/affiliation/interval-edit';
+import { endHereSurvivalRefusal, type EndHereSurvivalRefusal } from '../../domain/affiliation/interval-edit';
 import type { AnchorEntry } from '../../domain/anchor-series';
 import type { DomainProject } from '../../domain/persistence/index';
 import type { FeatureId } from '../../domain/ids';
@@ -30,9 +30,9 @@ export function endAtAnchorTime(entry: AnchorEntry): TimePoint {
  * その錨の時点で終わらせられない理由。終わらせられるなら null。
  * - `absent` … その時点に地物が存在しない（歴史の錨はあるが、下位領域が 1 つも存在しない集約地物など）。押しても
  *   確定（`commitEndHere` の `endHereTargetOf`）が断る。
- * - `nothing-left` … その時点に現れたばかりで、終わらせると何も残らない（既存の「終わったことにする」が断る形）。
+ * - ほか … {@link endHereSurvivalRefusal} の理由。
  */
-export type EndAtAnchorRefusal = 'absent' | 'nothing-left' | 'no-surviving-period';
+export type EndAtAnchorRefusal = 'absent' | EndHereSurvivalRefusal;
 
 export function endAtAnchorRefusal(
   root: DomainProject,
@@ -44,12 +44,7 @@ export function endAtAnchorRefusal(
   const target = endHereTargetOf(root, featureId, at, calendar);
   if (target.kind === 'refused') return 'absent';
   const ownSeries = root.histories.find((h) => h.featureId === featureId)?.series;
-  if (ownSeries !== undefined) {
-    const refusal = endHereSurvivalRefusal(
-      ownSeries, featureId, at, calendar, () => liveExistenceIndex(root, calendar),
-    );
-    if (refusal === 'endNotAfterStart') return 'nothing-left';
-    if (refusal === 'endHereNoSurvivingPeriod') return 'no-surviving-period';
-  }
-  return planEnding(root.histories, featureId, at, calendar) === null ? 'nothing-left' : null;
+  return ownSeries === undefined
+    ? null
+    : endHereSurvivalRefusal(ownSeries, featureId, at, calendar, () => liveExistenceIndex(root, calendar));
 }

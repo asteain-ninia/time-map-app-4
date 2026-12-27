@@ -1,14 +1,12 @@
-// B66: 錨の右クリック「○年に終わったことにする」の時点と可否を固定する。
+// 錨の右クリック［○年で終了する］の時点と可否を固定する。歴史の錨の始まる時点では、終了年の欄と同じく終了できない。
 //
-// **月日つきの錨で、選んだ錨とは別の存続の区間を終わらせない**（GPT の審査）。年に丸めると、
+// **月日つきの錨で、選んだ錨とは別の存続の区間を見ない**（GPT の審査）。年に丸めると、
 // 「1100年〜1200年2月1日」と「1200年6月1日〜」の地物で後者の最初の錨を選んだとき、
-// 1200 年 1 月 1 日に効いている前の区間の錨が引き直されて、前の区間が終わっていた。
+// 1200 年 1 月 1 日に効いている前の区間の錨で答えてしまう。
 
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-import { editFeatureInterval, planEnding } from '../../domain/affiliation/interval-edit';
-import { endRunAt } from '../../domain/affiliation/series-intervals';
-import { resolveAt, type AnchorEntry } from '../../domain/anchor-series';
+import type { AnchorEntry } from '../../domain/anchor-series';
 import { anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
 import type { DomainProject, FeatureHistory } from '../../domain/persistence/serialize';
@@ -16,11 +14,6 @@ import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear, timePointYearMonthDay, type TimePoint } from '../../domain/time/time-point';
 
 import { endAtAnchorRefusal, endAtAnchorTime } from './end-at-anchor';
-
-vi.mock('../../domain/affiliation/interval-edit', async (importActual) => {
-  const actual = await importActual<typeof import('../../domain/affiliation/interval-edit')>();
-  return { ...actual, planEnding: vi.fn(actual.planEnding) };
-});
 
 const calendar = getCalendar('gregorian');
 const tile = leafTile('a', 0, 0, 10, 10);
@@ -45,7 +38,7 @@ const rootOf = (histories: readonly FeatureHistory[]): DomainProject => ({
   baseMap: DEFAULT_BASEMAP,
 });
 
-describe('B66 — 錨の時点で終わらせる（月日つきの錨）', () => {
+describe('錨の時点で終わらせる（月日つきの錨）', () => {
   it('終わらせる時点は錨の開始そのもの（月日まで）', () => {
     const { entries } = history();
     expect(endAtAnchorTime(entries[1]!)).toEqual(timePointYearMonthDay(1200, 6, 1));
@@ -53,46 +46,18 @@ describe('B66 — 錨の時点で終わらせる（月日つきの錨）', () =>
 
   it('途切れた後の区間の最初の錨（1200年6月1日）は、何も残らないので断る', () => {
     const { histories, entries } = history();
-    expect(endAtAnchorRefusal(rootOf(histories), fid('a'), entries[1]!, calendar)).toBe('nothing-left');
+    expect(endAtAnchorRefusal(rootOf(histories), fid('a'), entries[1]!, calendar)).toBe('endNotAfterStart');
     // 最初の区間の最初の錨も同じ。
-    expect(endAtAnchorRefusal(rootOf(histories), fid('a'), entries[0]!, calendar)).toBe('nothing-left');
+    expect(endAtAnchorRefusal(rootOf(histories), fid('a'), entries[0]!, calendar)).toBe('endNotAfterStart');
   });
 
-  it('初日と不在では影響を作らず、区間の途中だけ既存の検査を通す', () => {
+  it('その時点に存在しない地物は、そう断る', () => {
     const { histories, entries } = history();
-    const root = rootOf(histories);
-    const plan = vi.mocked(planEnding);
-    plan.mockClear();
-    try {
-      expect(endAtAnchorRefusal(root, fid('a'), entries[1]!, calendar)).toBe('nothing-left');
-      expect(endAtAnchorRefusal(root, fid('missing'), entries[1]!, calendar)).toBe('absent');
-      expect(plan).not.toHaveBeenCalled();
-      expect(endAtAnchorRefusal(root, fid('a'), entries[2]!, calendar)).toBeNull();
-      expect(plan).toHaveBeenCalledTimes(1);
-      expect(plan).toHaveBeenCalledWith(root.histories, fid('a'), entries[2]!.start, calendar);
-    } finally {
-      plan.mockClear();
-    }
+    expect(endAtAnchorRefusal(rootOf(histories), fid('missing'), entries[1]!, calendar)).toBe('absent');
   });
 
-  it('区間の途中の錨（1300年）は押せて、その時点から先だけが終わる（前の区間は残る）', () => {
+  it('前の記録から続いている錨（1300年）は、終了してもその錨が残るので断る', () => {
     const { histories, entries } = history();
-    const target = entries[2]!;
-    expect(endAtAnchorRefusal(rootOf(histories), fid('a'), target, calendar)).toBeNull();
-    const at = endAtAnchorTime(target);
-    const r = resolveAt(histories[0]!.series, at, calendar);
-    if (r.kind !== 'present') throw new Error('1300 年に居ない');
-    const result = editFeatureInterval(
-      histories,
-      fid('a'),
-      (series) => endRunAt(series, fid('a'), r.entry.anchor.id, at, calendar),
-      calendar,
-    );
-    if (!result.ok) throw new Error('断られた');
-    const after = result.histories[0]!.series;
-    // 1100 年の区間はそのまま、6 月の区間は 1300 年で終わる。
-    expect(resolveAt(after, timePointYear(1150), calendar).kind).toBe('present');
-    expect(resolveAt(after, timePointYearMonthDay(1200, 7, 1), calendar).kind).toBe('present');
-    expect(resolveAt(after, timePointYear(1300), calendar).kind).not.toBe('present');
+    expect(endAtAnchorRefusal(rootOf(histories), fid('a'), entries[2]!, calendar)).toBe('endHereAtLaterAnchor');
   });
 });

@@ -329,7 +329,7 @@ describe('planEnding: 終わる年ちょうどと、後の年の数え方の境�
     expect(plan?.returningLaterChildCount).toBe(1);
   });
 
-  it('一緒に終わる後の記録の所属は、終わる年の所属と同じもの・最上位は数えず、新しい所属は最初の年で1件', () => {
+  it('途切れずに続く後の記録があれば、すぐ次の歴史の錨の年から再び存在する', () => {
     const x = leafTile('x', 0, 0, 10, 10, 'q');
     const plan = planEnding(
       [
@@ -347,11 +347,10 @@ describe('planEnding: 終わる年ちょうどと、後の年の数え方の境�
       y(1500),
       calendar,
     );
-    expect(plan?.trimmedLaterRecords).toBe(4);
-    expect(plan?.laterAffiliations.map((x2) => [String(x2.parentId), x2.from.year])).toEqual([['r', 1800]]);
+    expect(plan?.reappearsAt).toEqual(y(1600));
   });
 
-  it('終わる年ちょうどに始まる記録は一緒に終わる後の記録に数えず、途切れの後の記録も数えない', () => {
+  it('歴史の錨が始まる年ちょうどでは終わらせられず、途切れの後の記録は残る', () => {
     const x = leafTile('x', 0, 0, 10, 10);
     const atAnchor = planEnding(
       [
@@ -365,7 +364,7 @@ describe('planEnding: 終わる年ちょうどと、後の年の数え方の境�
       y(1500),
       calendar,
     );
-    expect(atAnchor?.trimmedLaterRecords).toBe(1);
+    expect(atAnchor).toBeNull();
     const afterGap = planEnding(
       [
         hist('q', [{ year: 1000, features: [aggregate('q')] }]),
@@ -379,8 +378,6 @@ describe('planEnding: 終わる年ちょうどと、後の年の数え方の境�
       calendar,
     );
     expect(afterGap?.reappearsAt?.year).toBe(1900);
-    expect(afterGap?.trimmedLaterRecords).toBe(0);
-    expect(afterGap?.laterAffiliations).toEqual([]);
   });
 
   it('直轄領が別の上位領域の直轄領になるだけなら戻ると言わず、元の上位領域に戻る年は言う', () => {
@@ -420,7 +417,7 @@ describe('planEnding: 終わる年ちょうどと、後の年の数え方の境�
 });
 
 describe('planEnding: 持ち主の載らない記録', () => {
-  it('自分の姿の載らない歴史の錨だけなら、後の記録も再び現れる年も無いものとして数える', () => {
+  it('自分の姿の載らない歴史の錨だけなら、再び存在する年は無い', () => {
     const a = leafTile('a', 0, 0, 10, 10, 'agg');
     const plan = planEnding(
       [
@@ -432,7 +429,6 @@ describe('planEnding: 持ち主の載らない記録', () => {
       calendar,
     );
     expect(plan?.reappearsAt).toBeNull();
-    expect(plan?.trimmedLaterRecords).toBe(0);
     expect(plan?.promoted).toEqual([]);
   });
 });

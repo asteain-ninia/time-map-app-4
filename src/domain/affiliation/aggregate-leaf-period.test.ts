@@ -42,7 +42,6 @@ import { createVertex, createVertexStore, type Vertex } from '../vertex';
 
 import { LEAF_PERIOD_SOURCE, leafPeriodMint, makeAggregateLeafPeriod } from './aggregate-leaf-period';
 import { editFeatureInterval, emptyAggregateIntervals } from './interval-edit';
-import { endRunAt } from './series-intervals';
 import { childIdsIn } from '../hierarchy/fixtures-existence';
 
 const calendar = getCalendar('gregorian');
@@ -213,7 +212,7 @@ function endHere(histories: readonly FeatureHistory[], id: string, year: number)
   const result = editFeatureInterval(
     histories,
     asFeatureId(id),
-    (s: AnchorSeries) => endRunAt(s, asFeatureId(id), anchorId, Y(year), calendar),
+    (s: AnchorSeries) => setEnd(s, anchorId, Y(year), calendar),
     calendar,
   );
   if (!result.ok) throw new Error(JSON.stringify(result.reason));

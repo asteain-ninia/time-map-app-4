@@ -68,27 +68,37 @@ it.each(['mixed-year', 'mixed-day', 'ordinary-day'] as const)('B266 actual End H
   expect(dAt(before, 2000)?.kind).toBe('aggregate');
   await app.click('end-here');
   expect(app.has('end-here-impact')).toBe(true);
-  const preview = app.text('end-here-impact-cascaded');
-  const aggregateEnd = formatTimePoint(at(mixed ? 2000 : 1500));
-  expect.soft(preview).toContain(PROPERTY_STRINGS.endHereImpactCascaded('地物 D', aggregateEnd));
-  expect(preview).toContain(PROPERTY_STRINGS.endHereImpactCascadedReturns('地物 D', formatTimePoint(at(2500))));
+  const aggregateEnd = formatTimePoint(at(1500));
+  if (mixed) {
+    // F は 2000 年の歴史の錨から再び存在するので、2000 年からの D は下位領域を失わない。
+    expect(app.text('end-here-impact-ends')).toContain(PROPERTY_STRINGS.endHereImpactReappears(formatTimePoint(at(2000))));
+    expect(app.has('end-here-impact-cascaded')).toBe(false);
+  } else {
+    const preview = app.text('end-here-impact-cascaded');
+    expect.soft(preview).toContain(PROPERTY_STRINGS.endHereImpactCascaded('地物 D', aggregateEnd));
+    expect(preview).toContain(PROPERTY_STRINGS.endHereImpactCascadedReturns('地物 D', formatTimePoint(at(2500))));
+  }
   expect(text(app.store.getState().domain)).toBe(text(before));
   await app.click('end-here-impact-confirm');
   const after = app.store.getState().domain;
   const status = screen.getByTestId('statusbar-result').textContent;
-  expect.soft(status).toContain(PROPERTY_STRINGS.endHereDoneCascaded('地物 D', aggregateEnd));
-  expect(status).toContain(PROPERTY_STRINGS.endHereDoneCascadedReturns('地物 D', formatTimePoint(at(2500))));
+  if (mixed) {
+    expect(status).not.toContain('地物 D');
+  } else {
+    expect.soft(status).toContain(PROPERTY_STRINGS.endHereDoneCascaded('地物 D', aggregateEnd));
+    expect(status).toContain(PROPERTY_STRINGS.endHereDoneCascadedReturns('地物 D', formatTimePoint(at(2500))));
+  }
   expect(dAt(after, 1499)?.kind).toBe(mixed ? 'leaf' : 'aggregate');
-  // F の直轄領だった D は、F が終わった年から、下位領域を持つ 2000 年の前まで、最上位の地物として残る。
+  // F の直轄領だった D は、F が終わった年から、F が再び存在する 2000 年の前まで、最上位の地物として残る。
   for (const year of [1500, 1999]) expect([dAt(after, year)?.kind, dAt(after, year)?.parentId]).toEqual([mixed ? 'leaf' : undefined, undefined]);
-  for (const year of [2000, 2499]) expect(dAt(after, year)).toBeUndefined();
+  for (const year of [2000, 2499]) expect(dAt(after, year)?.kind).toBe(mixed ? 'aggregate' : undefined);
   expect(dAt(after, 2500)?.kind).toBe('aggregate');
   expect(checkConsistency(after, CAL).inconsistencies).toEqual([]);
   await app.key('z', { ctrlKey: true, code: 'KeyZ' });
   expect(text(app.store.getState().domain)).toBe(text(before));
 });
 
-it('B266: 集約地物が一緒に終わる 2 区間の間に、末端地物として現れる年を保つ', async () => {
+it('B266: 一緒に終わる集約地物が、末端地物として再び現れる年を言い、その後の集約地物の年は変わらない', async () => {
   const f = leafTile('F', 20, 20, 10, 10, 'D');
   const fTop = leafTile('F', 20, 20, 10, 10);
   const dLeaf = leafTile('D', 10, 10, 10, 10);
@@ -118,29 +128,25 @@ it('B266: 集約地物が一緒に終わる 2 区間の間に、末端地物と�
   const previewClauses = [
     PROPERTY_STRINGS.endHereImpactCascaded(dName, formatTimePoint(y(1500))),
     PROPERTY_STRINGS.endHereImpactCascadedReturnsAsLeaf(dName, formatTimePoint(y(2000))),
-    PROPERTY_STRINGS.endHereImpactCascaded(dName, formatTimePoint(y(2100))),
-    PROPERTY_STRINGS.endHereImpactCascadedReturns(dName, formatTimePoint(y(2500))),
   ];
-  expect(preview).toContain(previewClauses.join(''));
+  expect(preview).toBe(PROPERTY_STRINGS.endHereImpactHeadingCascaded + previewClauses.join(''));
   await app.click('end-here-impact-confirm');
   const after = app.store.getState().domain;
   const kind = (year: number) => featureByIdAt(after, y(year), fid('D'))?.kind;
   expect([1499, 1500, 1999, 2000, 2099, 2100, 2499, 2500].map(kind)).toEqual([
-    'aggregate', undefined, undefined, 'leaf', 'leaf', undefined, undefined, 'aggregate',
+    'aggregate', undefined, undefined, 'leaf', 'leaf', 'aggregate', 'aggregate', 'aggregate',
   ]);
   expect(checkConsistency(after, CAL).inconsistencies).toEqual([]);
   const done = app.text('statusbar-result');
   expect(done).toContain([
     PROPERTY_STRINGS.endHereDoneCascaded(dName, formatTimePoint(y(1500))),
-    PROPERTY_STRINGS.endHereDoneCascaded(dName, formatTimePoint(y(2100))),
     PROPERTY_STRINGS.endHereDoneCascadedReturnsAsLeaf(dName, formatTimePoint(y(2000))),
-    PROPERTY_STRINGS.endHereDoneCascadedReturns(dName, formatTimePoint(y(2500))),
   ].join(''));
 });
 
-it.each(['no-return', 'return-as-direct-domain', 'empty-record-in-gap'] as const)(
-  'B266 review: 一度も姿を取り戻さない間の消滅を重ねて言わない (%s)', async (scenario) => {
-    const returns = scenario !== 'no-return';
+it.each(['last-as-aggregate', 'last-as-direct-domain', 'empty-record-in-gap'] as const)(
+  'B266 review: もともと居ない年を挟んでも、次に存在する年を 1 回だけ言う (%s)', async (scenario) => {
+    const returns = scenario !== 'last-as-aggregate';
     const emptyRecord = scenario === 'empty-record-in-gap';
     const y = (year: number) => emptyRecord ? timePointYearMonthDay(year, 6, 17) : timePointYear(year);
     const f = leafTile('F', 20, 20, 10, 10, 'D');
@@ -188,10 +194,11 @@ it.each(['no-return', 'return-as-direct-domain', 'empty-record-in-gap'] as const
     ]);
     await app.click('end-here');
     const endDate = formatTimePoint(y(1333));
-    const returnDate = formatTimePoint(y(5000));
+    // F が 2000 年から再び存在するので、D は次の記録（F の直轄領としての 3000 年）から戻る。
+    const returnDate = formatTimePoint(y(3000));
     expect.soft(app.text('end-here-impact-cascaded')).toBe(
       PROPERTY_STRINGS.endHereImpactHeadingCascaded + PROPERTY_STRINGS.endHereImpactCascaded(dName, endDate) +
-      (returns ? PROPERTY_STRINGS.endHereImpactCascadedReturnsAsLeaf(dName, returnDate) : ''),
+      PROPERTY_STRINGS.endHereImpactCascadedReturnsAsLeaf(dName, returnDate),
     );
     expect(text(app.store.getState().domain)).toBe(text(before));
     await app.click('end-here-impact-confirm');
@@ -199,11 +206,11 @@ it.each(['no-return', 'return-as-direct-domain', 'empty-record-in-gap'] as const
     const status = app.text('statusbar-result');
     expect.soft(status).toContain(
       PROPERTY_STRINGS.endHereDoneCascaded(dName, endDate) +
-      (returns ? PROPERTY_STRINGS.endHereDoneCascadedReturnsAsLeaf(dName, returnDate) : ''),
+      PROPERTY_STRINGS.endHereDoneCascadedReturnsAsLeaf(dName, returnDate),
     );
     expect.soft(status).not.toContain(PROPERTY_STRINGS.endHereDoneCascaded(dName, formatTimePoint(y(4000))));
     expect([1332, 1333, 1999, 2000, 3000, 4000, 4999, 5000].map(year => dAt(after, year)?.kind)).toEqual([
-      'aggregate', undefined, undefined, undefined, undefined, undefined, undefined, returns ? 'leaf' : undefined,
+      'aggregate', undefined, undefined, undefined, 'leaf', 'aggregate', 'aggregate', returns ? 'leaf' : 'aggregate',
     ]);
     expect(after.histories.find(h => h.featureId === fid('D'))?.series.entries.map(entry => entry.start.year)).toEqual(
       // 下位領域や上位領域が居なくなっても記録は切らず、歴史の錨も増えない（その年に存在しないことは上で見た）。

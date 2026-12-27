@@ -253,7 +253,9 @@ describe('B346: 終わりを外す・後ろへ延ばすで、戻した下位領�
 
   it('B が 2500 年から独立していて輪にならない記録では、F の終わりを外せない理由として、元の下位領域 B がまだ居ることを言う', () => {
     const moved = reparentAt(reparentAt(reparentAt(flat(), 2500, 'A', 'B'), 1000, 'F', 'A'), 1200, 'B', 'F');
-    const root = commitInterval(moved, buildEndHereIntent(fid('F'), anchorIdOf(moved, 'F', 1200), Y(2000)));
+    const kept = commitInterval(moved, buildEndHereIntent(fid('F'), anchorIdOf(moved, 'F', 1200), Y(2000)));
+    // 残った 2500 年の F の歴史の錨も削除し、F が 2000 年で終わったきりの記録にする。
+    const root = commitInterval(kept, buildDeleteAnchorIntent(fid('F'), anchorIdOf(kept, 'F', 2500)));
     const tried = tryInterval(root, buildSetEndIntent(fid('F'), lastEndedAnchorIdOf(root, 'F'), null));
     expect(tried.outcome === 'refused' ? tried.reason : tried.outcome).toEqual({ code: 'leafPeriodFormerChildrenPresent', featureIds: ['B'] });
   });

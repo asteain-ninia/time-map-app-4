@@ -15,7 +15,6 @@ import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 
 import { editFeatureInterval } from './interval-edit';
-import { endRunAt } from './series-intervals';
 
 const calendar = getCalendar('gregorian');
 const y = timePointYear;
@@ -44,7 +43,7 @@ const writeEnd = (histories: readonly FeatureHistory[], id: string, anchorYear: 
   edit(histories, id, (s) => setEnd(s, anchorAt(histories, id, anchorYear), end === null ? null : y(end), calendar));
 /** 地物 `id` を `at` 年で終わらせる（［○年で終了する］）。 */
 const endHere = (histories: readonly FeatureHistory[], id: string, anchorYear: number, at: number): readonly FeatureHistory[] =>
-  edit(histories, id, (s) => endRunAt(s, fid(id), anchorAt(histories, id, anchorYear), y(at), calendar));
+  edit(histories, id, (s) => setEnd(s, anchorAt(histories, id, anchorYear), y(at), calendar));
 
 /** 地物 `id` の記録: 歴史の錨ごとの「始まりの年→終わりの年 種類」。 */
 function recordsOf(histories: readonly FeatureHistory[], id: string): string[] {

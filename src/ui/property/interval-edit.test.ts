@@ -462,7 +462,7 @@ describe('下位領域の「この年で終了する」（B58: 開くときに�
     }
   });
 
-  it('自分の歴史の錨とほかの地物の歴史の錨に分かれた形（B232）も、開くと揃い、その年で押せば終わる', () => {
+  it('自分の歴史の錨とほかの地物の歴史の錨に分かれた形（B232）も、開くと揃い、その年で押せば 200 年の歴史の錨の前まで終わる', () => {
     // 100〜150 年と 200 年からの自分の系列と、P の錨の 150〜200 年。200 年からだけの自分の系列と、P の錨の 150〜200 年。
     for (const spans of [[[100, 150], [200, null]], [[200, null]]] as const) {
       const root = opened(lodgedFile(spans));
@@ -472,7 +472,8 @@ describe('下位領域の「この年で終了する」（B58: 開くときに�
         if (ended === null) throw new Error('確定していない');
         expect(featureByIdAt(ended, timePointYear(160), fid('a'))?.parentId).toBe(fid('P'));
         expect(featureByIdAt(ended, timePointYear(170), fid('a'))).toBeUndefined();
-        expect(featureByIdAt(ended, timePointYear(250), fid('a'))).toBeUndefined();
+        expect(featureByIdAt(ended, timePointYear(199), fid('a'))).toBeUndefined();
+        expect(featureByIdAt(ended, timePointYear(250), fid('a'))).toBeDefined();
         expect(detectRecordsOutsideOwnSeries(ended.histories)).toEqual([]);
       }
     }

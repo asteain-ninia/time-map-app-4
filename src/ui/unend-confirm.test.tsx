@@ -537,7 +537,7 @@ describe('直轄領を持つ国を終わらせる前の確認と、終わった�
     expect(d?.parentId).toBeUndefined();
   });
 
-  it('州ができた年ちょうどで国を終わらせる: 同じく、直轄領がこの年から最上位の地物として残ると言い、そのとおりになる（B674）', async () => {
+  it('州ができた年の翌年に国を終わらせる: 同じく、直轄領がこの年から最上位の地物として残ると言い、そのとおりになる', async () => {
     const base = world(['a', 'd']);
     const land = leafTile('p', 0, 0, 20, 10);
     const app = await mount({
@@ -550,7 +550,7 @@ describe('直轄領を持つ国を終わらせる前の確認と、終わった�
         ...base.histories.slice(1),
       ],
     });
-    await startEditing(app, 1000, 'p');
+    await startEditing(app, 1001, 'p');
     await app.click('end-here');
     const text = app.text('end-here-impact-promoted');
     expect(text).toContain('下位領域 1 件');
@@ -558,9 +558,10 @@ describe('直轄領を持つ国を終わらせる前の確認と、終わった�
     await app.click('end-here-impact-confirm');
     const at = (year: number, id: string) => featureByIdAt(app.store.getState().domain, timePointYear(year), fid(id));
     expect(at(999, 'p')?.kind).toBe('leaf');
-    expect(at(1000, 'p')).toBeUndefined();
-    expect(at(1000, 'd')).toMatchObject({ kind: 'leaf', attributes: { name: 'ピー 直轄領' } });
-    expect(at(1000, 'd')?.parentId).toBeUndefined();
+    expect(at(1000, 'p')?.kind).toBe('aggregate');
+    expect(at(1001, 'p')).toBeUndefined();
+    expect(at(1001, 'd')).toMatchObject({ kind: 'leaf', attributes: { name: 'ピー 直轄領' } });
+    expect(at(1001, 'd')?.parentId).toBeUndefined();
   });
 
   it('国が後の年に戻るなら、押す前の材料と文が、直轄領に戻る年を言う', () => {

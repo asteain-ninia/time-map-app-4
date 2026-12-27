@@ -22,7 +22,7 @@ import { compare } from '../../domain/time/normalized';
 import type { TimePoint } from '../../domain/time/time-point';
 import type { DomainRoot } from '../consistency-context';
 import type { ImpactGroup } from '../shell/ImpactConfirmDialog';
-import { formatThatTime, formatThisTime, formatTimePoint } from '../timeline/time-display';
+import { formatThisTime, formatTimePoint } from '../timeline/time-display';
 
 import { summarizeNames } from './delete-impact';
 import { directDomainInputsGroup } from './direct-domain-inputs-impact';
@@ -267,11 +267,9 @@ export function buildEndHereImpactView(input: {
   readonly promotedNames: readonly string[];
   /** その年から最上位の地物として残る直轄領（終わる年の名前と、直轄領に戻る年）。 */
   readonly releasedDirectDomains?: readonly { readonly name: string; readonly returnsAt: TimePoint | null }[];
-  /** 途切れの後に再び現れるならその時点。ずっと終わるなら省く。 */
+  /** より新しい年の歴史の錨で再び存在するならその時点。ずっと終わるなら省く。 */
   readonly reappearsAt?: TimePoint;
   readonly returningPromotedCount?: number;
-  /** 一緒に終わる、その年より後の途切れずに続いていた記録の件数（手直し 3 回目）。 */
-  readonly trimmedCount?: number;
   /**
    * 下位領域を全て失って一緒に終わる集約地物（名前と年。手直し 3 回目 1-1）。`whole` はどの年にも
    * 下位領域が居なくなって記録も落ちるもの（4 回目 #1）。
@@ -279,8 +277,6 @@ export function buildEndHereImpactView(input: {
   readonly cascaded?: readonly CascadedImpact[];
   /** 上位領域が 1 枚の面に戻る年に無くなる、利用者が直轄領に付けた名前・色などの文（B380）。 */
   readonly directDomainLines?: readonly string[];
-  /** 一緒に終わる後ろの記録の中の、別の上位領域への所属（名前と年。4 回目 #2）。 */
-  readonly laterAffiliations?: readonly { readonly name: string; readonly yearLabel: string }[];
   /** より新しい年にこの地物の下位領域になるはずの地物（その年の名前と年。年の古い順。B191）。 */
   readonly laterChildren?: readonly { readonly name: string; readonly yearLabel: string }[];
   /** そのうち、この地物が再び現れる年に下位領域になる件数。 */
@@ -290,9 +286,7 @@ export function buildEndHereImpactView(input: {
   const yearLabel = formatTimePoint(at);
   const reappearsLabel = reappearsAt === undefined ? undefined : formatTimePoint(reappearsAt);
   const returningPromotedCount = input.returningPromotedCount ?? 0;
-  const trimmed = input.trimmedCount ?? 0;
   const cascaded = input.cascaded ?? [];
-  const laterAffiliations = input.laterAffiliations ?? [];
   const returningLaterChildCount = input.returningLaterChildCount ?? 0;
   const laterChildrenByYear = new Map<string, string[]>();
   for (const { name, yearLabel: year } of input.laterChildren ?? []) {
@@ -306,13 +300,7 @@ export function buildEndHereImpactView(input: {
         heading: PROPERTY_STRINGS.endHereImpactHeadingEnds,
         lines: [
           PROPERTY_STRINGS.endHereImpactLineEnds(yearLabel),
-          ...(trimmed > 0 ? [PROPERTY_STRINGS.endHereImpactTrimmed(yearLabel, trimmed)] : []),
-          // B672: 子の群がどちらも無い板でも、途切れの後の記録が残ることを伝える。
-          ...(reappearsLabel !== undefined && trimmed > 0 && promotedCount === 0 && laterChildrenByYear.size === 0
-            ? [PROPERTY_STRINGS.endHereImpactReappears(reappearsLabel)] : []),
-          ...laterAffiliations.map((a) =>
-            PROPERTY_STRINGS.endHereImpactLaterAffiliation(a.name, a.yearLabel),
-          ),
+          ...(reappearsLabel === undefined ? [] : [PROPERTY_STRINGS.endHereImpactReappears(reappearsLabel)]),
         ],
       },
       {
@@ -323,14 +311,9 @@ export function buildEndHereImpactView(input: {
             ? []
             : [
                 PROPERTY_STRINGS.endHereImpactPromoted(promotedCount, summarizeNames(promotedNames), formatThisTime(at)),
-                ...(reappearsAt === undefined
+                ...(reappearsAt === undefined || returningPromotedCount === 0
                   ? []
-                  : [
-                      PROPERTY_STRINGS.endHereImpactReappears(formatTimePoint(reappearsAt)),
-                      ...(returningPromotedCount === 0 ? [] : [
-                        PROPERTY_STRINGS.endHereImpactChildrenReturn(returningPromotedCount, formatThatTime(reappearsAt)),
-                      ]),
-                    ]),
+                  : [PROPERTY_STRINGS.endHereImpactChildrenReturn(returningPromotedCount, formatTimePoint(reappearsAt))]),
               ]),
           ...(input.releasedDirectDomains ?? []).map((d) =>
             PROPERTY_STRINGS.endHereImpactDirectDomainStays(
@@ -349,10 +332,6 @@ export function buildEndHereImpactView(input: {
                 ...[...laterChildrenByYear].map(([year, names]) =>
                   PROPERTY_STRINGS.endHereImpactLaterChildren(year, names.length, summarizeNames(names)),
                 ),
-                // 再び存在することは、最上位になる下位領域の群が言っていればくり返さない。
-                ...(reappearsLabel === undefined || promotedCount > 0
-                  ? []
-                  : [PROPERTY_STRINGS.endHereImpactReappears(reappearsLabel)]),
                 ...(reappearsLabel === undefined || returningLaterChildCount === 0
                   ? []
                   : [PROPERTY_STRINGS.endHereImpactLaterChildrenReturn(returningLaterChildCount, reappearsLabel)]),

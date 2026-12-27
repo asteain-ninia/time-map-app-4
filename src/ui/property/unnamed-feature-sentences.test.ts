@@ -15,7 +15,6 @@ const EMPTY_SENTENCES: ReadonlyArray<readonly [string, string]> = [
   ['endHereDone', PROPERTY_STRINGS.endHereDone('', '1500年')],
   ['endHereImpactCascaded', PROPERTY_STRINGS.endHereImpactCascaded('', '1500年')],
   ['endHereImpactCascadedWhole', PROPERTY_STRINGS.endHereImpactCascadedWhole('')],
-  ['endHereImpactLaterAffiliation', PROPERTY_STRINGS.endHereImpactLaterAffiliation('', '1500年')],
   ['directDomainNotice', REPARENT_STRINGS.directDomainNotice('')],
   ['previewDirectDomain', REPARENT_STRINGS.previewDirectDomain('', '直轄領')],
 ];

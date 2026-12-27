@@ -16,7 +16,6 @@ import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 
 import { editFeatureInterval } from './interval-edit';
-import { endRunAt } from './series-intervals';
 
 const calendar = getCalendar('gregorian');
 const y = timePointYear;
@@ -376,9 +375,9 @@ describe('editFeatureInterval — 見えていなかった直轄領の記録', (
     expect(ddAt(after, 75)).toBe('P:末端');
   });
 
-  it('続きの記録を途中で終わらせて見えていなかった記録ごと消しても、編集は通る', () => {
+  it('続きの記録を途中で終わらせても、見えていなかった記録は残る', () => {
     // 50 年の記録は Q（100 年から）の直轄領でどの年にも存在しない。0 年からの続きを
-    // 40 年で終わらせると、50 年と 100 年の記録は一緒に消える。
+    // 40 年で終わらせても、50 年と 100 年の記録は変わらない。
     const before = material({
       p: [[0, 50]],
       q: [[100, null]],
@@ -389,8 +388,8 @@ describe('editFeatureInterval — 見えていなかった直轄領の記録', (
         { start: 100, parent: 'Q', width: 5 },
       ],
     });
-    const after = edit(before, 'DD', (series) => endRunAt(series, fid('DD'), anchorAt(before, 'DD', 0), y(40), calendar));
-    expect(recordsOf(after, 'DD')).toEqual(['0〜40:P:直轄領']);
+    const after = edit(before, 'DD', (series) => setEnd(series, anchorAt(before, 'DD', 0), y(40), calendar));
+    expect(recordsOf(after, 'DD')).toEqual(['0〜40:P:直轄領', '50〜:Q:直轄領', '100〜:Q:直轄領']);
     expect(ddAt(after, 30)).toBe('P:直轄領');
     expect(ddAt(after, 60)).toBe('居ない');
   });

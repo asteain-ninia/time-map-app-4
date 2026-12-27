@@ -75,7 +75,8 @@ const project = (...histories: DomainProject['histories'][number][]): DomainProj
 });
 
 /**
- * p は 1000 年に単独で始まり、1100 年に q の下へ入る。q は 1050〜1100 年が空の記録で、1100 年から p を持つ。
+ * p は 1000 年から q を上位領域に指す。q の記録は 1100 年から（1000〜1100 年の p は最上位）なので、p を 1100 年で終わらせると、
+ * q はどの年にも存在しなくなる。
  * `above` は、q を持つ連合 r を重ねる。`survives` は、q が 900〜1000 年に j を持っていた対照。
  */
 function endingWorld(kind: 'aggregate' | 'leaf', extra: 'none' | 'above' | 'survives' | 'domain' | 'empty' = 'none'): DomainProject {
@@ -87,16 +88,14 @@ function endingWorld(kind: 'aggregate' | 'leaf', extra: 'none' | 'above' | 'surv
   const top = extra === 'above' ? 'r' : undefined;
   return project(
     history('p', [
-      { year: 1000, features: [p], vertices },
-      { year: 1100, features: [under(p, 'q')], vertices },
+      { year: 1000, features: [under(p, 'q')], vertices },
     ]),
     history('q', [
       ...(extra === 'survives' ? [{ year: 900, end: 1000, features: [country('q')], vertices: [] }] : []),
-      { year: 1050, features: [country('q', top)], vertices: [] },
       { year: 1100, features: [country('q', top)], vertices: [] },
     ]),
     ...(kind === 'aggregate' ? [history('t', [{ year: 1000, features: [t.feature], vertices: t.vertices }])] : []),
-    ...(extra === 'above' ? [history('r', [{ year: 1050, features: [country('r')], vertices: [] }])] : []),
+    ...(extra === 'above' ? [history('r', [{ year: 1100, features: [country('r')], vertices: [] }])] : []),
     ...(extra === 'survives' ? [history('j', [{ year: 900, end: 1000, features: [j.feature], vertices: j.vertices }])] : []),
     ...(extra === 'empty' ? [history('n', [{ year: 900, features: [country('n')], vertices: [] }])] : []),
     ...(extra === 'domain' ? [hiddenDomain('q', 1000, 1050)] : []),
@@ -281,7 +280,7 @@ describe('この年で終了する', () => {
     expect(recordOf(after, 'w')).toEqual(recordOf(before, 'w'));
     expect(checkConsistency(after, CAL).inconsistencies).toEqual([]);
     expect(checkBeforeSave(after, CAL)).toEqual([]);
-    expect(serialize(after)).toEqual(serialize(byCommand(before, endHereIntentOf(before, 'p', 1, 1100))));
+    expect(serialize(after)).toEqual(serialize(byCommand(before, endHereIntentOf(before, 'p', 0, 1100))));
     await undoRedo(app, before);
     await saveAndReopen(bench);
   });
@@ -315,7 +314,7 @@ describe('この年で終了する', () => {
     expect(hasRecord(after, 'q')).toBe(true);
     expect([1000, 1025, 1100].map((year) => existsAt(after, 'd', year))).toEqual([false, false, false]);
     expect(recordOf(after, 'd')).toEqual(recordOf(before, 'd'));
-    expect(serialize(after)).toEqual(serialize(byCommand(before, endHereIntentOf(before, 'p', 1, 1100))));
+    expect(serialize(after)).toEqual(serialize(byCommand(before, endHereIntentOf(before, 'p', 0, 1100))));
     await undoRedo(app, before);
   });
 

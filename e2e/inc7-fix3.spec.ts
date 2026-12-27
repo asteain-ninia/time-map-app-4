@@ -16,6 +16,7 @@ import { join } from 'node:path';
 
 import { expect, test, type Page } from '@playwright/test';
 
+import { CONTEXT_MENU_ITEM_MESSAGES } from '../src/domain/context-menu/item-messages';
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 
 import {
@@ -257,7 +258,7 @@ test.describe('#2 帳簿のために割られた記録のせいで、終わら�
       await selectByName(page, FED);
       await page.getByTestId('sidebar-tab-properties').click();
       await page.getByTestId('end-here').click();
-      await expect(page.getByTestId('end-here-impact-promoted')).not.toContainText('再び存在します');
+      await expect(page.getByTestId('end-here-impact-ends')).not.toContainText('再び存在します');
       await page.getByTestId('end-here-impact-confirm').click();
       await expect(page.getByTestId('end-here-impact')).toHaveCount(0);
 
@@ -314,47 +315,24 @@ test.describe('自動保存 — 年をまたぐ食い違いを聞かずに書い
 // 手直し 4 回目: どの年にも下位領域が居なくなる連邦・後ろの別の所属
 // ---------------------------------------------------------------------------
 
-test.describe('4 回目 #1 — 連邦を作った年のうちに州を全部終わらせると、連邦は記録も落ちる', () => {
-  test('押す前の板がそう言い、手で保存 → 開き直しで修復の板が出ない。取り消しで戻る', async () => {
-    await withSavePath(async ({ page }, savePath) => {
+test.describe('連邦を作った年ちょうどでは、州を終わらせられない', () => {
+  test('連邦入りの歴史の錨がその年から始まるので、［1200年で終了する］は押せず、理由を言う', async () => {
+    const { app, page } = await launchApp();
+    try {
       await nested(page, 3, [1000], 1200);
       await federate(page);
-      // 作った年（1200 年）のまま、州 2 件を終わらせる。
       await selectRow(page, childName(0), childId(0));
       await page.getByTestId('sidebar-tab-properties').click();
-      await page.getByTestId('end-here').click();
-      await expect(page.getByTestId('end-here-impact')).toHaveCount(0);
-      await selectRow(page, childName(1), childId(1));
-      await page.getByTestId('sidebar-tab-properties').click();
-      await page.getByTestId('end-here').click();
-      await expect(page.getByTestId('end-here-impact-cascaded')).toContainText(FED);
-      await expect(page.getByTestId('end-here-impact-cascaded')).toContainText('記録も同時に削除されます');
-      await page.getByTestId('end-here-impact-confirm').click();
-      await expect(page.getByTestId('end-here-impact')).toHaveCount(0);
-      expect(await countListed(page, 1300, FED)).toBe(0);
-
-      // 取り消すと連邦は戻る。やり直すとまた無くなる。
-      await blurToLedger(page);
-      await page.keyboard.press('Control+z');
-      await expect(page.getByTestId('app-can-redo')).toHaveText('1');
-      expect(await countListed(page, 1300, FED)).toBe(1);
-      await blurToLedger(page);
-      await page.keyboard.press('Control+y');
-      await expect(page.getByTestId('app-can-redo')).toHaveText('0');
-      expect(await countListed(page, 1300, FED)).toBe(0);
-
-      await saveWithCtrlS(page);
-      await expect(page.getByTestId('pre-save-dialog')).toHaveCount(0);
-      expect(await reopenWithoutBoards(page, savePath)).toBe('loaded');
-      await enterEditMode(page);
-      expect(await countListed(page, 1300, FED)).toBe(0);
-      expect(await countListed(page, 1100, childName(0))).toBe(1);
-    });
+      await expect(page.getByTestId('end-here')).toBeDisabled();
+      await expect(page.getByTestId('end-here')).toHaveAccessibleDescription(CONTEXT_MENU_ITEM_MESSAGES.disabledEndHereAtLaterAnchor);
+    } finally {
+      await app.close();
+    }
   });
 });
 
-test.describe('4 回目 #1・#2 — 1 人だけの連邦の州を、連邦入りより前の年で終わらせる', () => {
-  test('押す前の板が「連邦への所属も終わる」「連邦は記録も落ちる」と言い、自動保存 → 開き直しで修復の板が出ない', async () => {
+test.describe('1 人だけの連邦の州を、連邦入りより古い年で終わらせる', () => {
+  test('1700 年から再び存在すると言い、連邦は残る。自動保存 → 開き直しで修復の画面が出ない', async () => {
     await withSavePath(async ({ app, page }, savePath) => {
       await nested(page, 3, [1000], 1700);
       await federate(page, [0]);
@@ -365,13 +343,11 @@ test.describe('4 回目 #1・#2 — 1 人だけの連邦の州を、連邦入り
       await selectRow(page, childName(0), childId(0));
       await page.getByTestId('sidebar-tab-properties').click();
       await page.getByTestId('end-here').click();
-      // 末端を終わらせるだけでも、別の地物（連邦）の下位領域が変わるので板が出る（締め D / 4 回目 #2）。
-      await expect(page.getByTestId('end-here-impact-ends')).toContainText(FED);
-      await expect(page.getByTestId('end-here-impact-ends')).toContainText('1700年');
-      await expect(page.getByTestId('end-here-impact-cascaded')).toContainText('記録も同時に削除されます');
+      await expect(page.getByTestId('end-here-impact-ends')).toContainText(PROPERTY_STRINGS.endHereImpactReappears('1700年'));
+      await expect(page.getByTestId('end-here-impact-cascaded')).toHaveCount(0);
       await page.getByTestId('end-here-impact-confirm').click();
       await expect(page.getByTestId('end-here-impact')).toHaveCount(0);
-      await expect(page.getByTestId('statusbar-result')).toContainText(FED);
+      await expect(page.getByTestId('statusbar-result')).toContainText(PROPERTY_STRINGS.endHereDoneReappears('1700年'));
 
       // 自動保存の一刻み → 開き直しで修復の板が出ない。
       await app.evaluate(({ BrowserWindow }) => {
@@ -380,9 +356,10 @@ test.describe('4 回目 #1・#2 — 1 人だけの連邦の州を、連邦入り
       await expect.poll(() => statSync(savePath).mtimeMs, { timeout: 20_000 }).toBeGreaterThan(firstWrite);
       expect(await reopenWithoutBoards(page, savePath)).toBe('loaded');
       await enterEditMode(page);
-      expect(await countListed(page, 1800, FED)).toBe(0);
       expect(await countListed(page, 1300, childName(0))).toBe(1);
       expect(await countListed(page, 1500, childName(0))).toBe(0);
+      expect(await countListed(page, 1800, childName(0))).toBe(1);
+      expect(await countListed(page, 1800, FED)).toBe(1);
     });
   });
 });

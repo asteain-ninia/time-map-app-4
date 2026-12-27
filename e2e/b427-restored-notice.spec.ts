@@ -1,9 +1,8 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { changeStart } from '../src/domain/anchor-series';
+import { changeStart, setEnd } from '../src/domain/anchor-series';
 import { editFeatureInterval } from '../src/domain/affiliation/interval-edit';
-import { endRunAt } from '../src/domain/affiliation/series-intervals';
 import { aggregate, fid, history, leafTile } from '../src/domain/deletion/fixtures';
 import { serialize } from '../src/domain/persistence/index';
 import { getCalendar } from '../src/domain/time/calendar';
@@ -36,7 +35,7 @@ test('B427: 上位領域を延ばした後、下位領域が実際に戻る年�
   // ファイルへ書く前の二手も確定と同じ域の命令で作る。
   const calendar = getCalendar('gregorian');
   const ended = editFeatureInterval(base, fid('g'), (s) =>
-    endRunAt(s, fid('g'), base[0]!.series.entries[1]!.anchor.id, y(1000), calendar), calendar);
+    setEnd(s, base[0]!.series.entries[1]!.anchor.id, y(1000), calendar), calendar);
   if (!ended.ok) throw new Error(JSON.stringify(ended));
   const moved = editFeatureInterval(ended.histories, fid('d'), (s) =>
     changeStart(s, base[3]!.series.entries[1]!.anchor.id, y(2500), calendar), calendar);

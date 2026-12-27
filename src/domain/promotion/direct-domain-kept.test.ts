@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate } from '../coordinate';
-import { createAnchorEntry, resolveAt } from '../anchor-series';
+import { createAnchorEntry, resolveAt, setEnd } from '../anchor-series';
 import {
   createAggregateFeature,
   createLeafFeature,
@@ -35,7 +35,6 @@ import {
 } from '../editing/apply-affiliation-proposal';
 import { deriveAnchorId } from '../anchor-id';
 import { editFeatureInterval } from '../affiliation/interval-edit';
-import { endRunAt } from '../affiliation/series-intervals';
 import { buildAffiliationProposal } from '../affiliation/proposal';
 import { parentExisting } from '../affiliation/decision';
 
@@ -199,7 +198,7 @@ describe('B39 の手直しのうち残したもの', () => {
     const ended = editFeatureInterval(
       root.histories,
       P,
-      (series) => endRunAt(series, P, anchorId, Y(500), calendar),
+      (series) => setEnd(series, anchorId, Y(500), calendar),
       calendar,
     );
     expect(ended.ok).toBe(true);
