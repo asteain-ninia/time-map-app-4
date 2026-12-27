@@ -16,6 +16,7 @@ import { describe, expect, it } from 'vitest';
 import {
   constrainSetSlide,
   constrainSlide,
+  setDeltaAdmitsSnap,
   type BoundaryEdge,
   type CandidateTerminal,
   type MovingVertexConstraint,
@@ -550,5 +551,74 @@ describe('B659 半周を超える移動でも、集合は引いた向きに測�
       expect(isPointStrictlyInside({ lon: 0 + r.delta.dLon, lat: 2 }, wall.polygon)).toBe(false);
       expect(isPointStrictlyInside({ lon: 360 + r.delta.dLon, lat: 2 }, wall.polygon)).toBe(false);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// B872 — 境界の上から境界の上へ、面の中や親の外を通る移動
+// ---------------------------------------------------------------------------
+
+describe('B872 一緒に動く頂点が、境界の上から面の中や親の外を通って反対側へ抜けない', () => {
+  const edgesOf = (id: string, ring: readonly WorldCoordinate[]): BoundaryEdge[] =>
+    ring.map((a, i) => ({ featureId: id, edgeKey: `r:${i}`, a, b: ring[(i + 1) % ring.length]! }));
+  const at = (points: readonly (readonly [number, number])[]): WorldCoordinate[] => points.map(([x, y]) => coord(x, y));
+  /** 主の頂点は障害物の無い所に置き、`from` の頂点だけが面や親に当たる。 */
+  const move = (d: readonly [number, number], c: MovingVertexConstraint) => constrainSetSlide({
+    start: coord(0, -40), target: coord(d[0], -40 + d[1]), edges: [], candidates: [], primaryFrom: coord(0, -40), companions: [c],
+  });
+  const DIAMOND = at([[5, 10], [7, 8], [9, 10], [7, 12]]);
+  const beside = (from: readonly [number, number], ring = DIAMOND) =>
+    companion(coord(from[0], from[1]), edgesOf('A', ring), [{ featureId: 'A', polygon: [ring] }]);
+
+  it.each([[4, 0], [5, 0], [2, 0], [1e-7, 0]])('角から面の中へ向かう移動 (%s, %s) は、動かない', (x, y) => {
+    const r = move([x, y], beside([5, 10]));
+    expect(r.delta).toEqual({ dLon: 0, dLat: 0 });
+    expect(r.boundaries).toEqual([]);
+  });
+
+  it('面の外から来た頂点は、角で止まる', () => {
+    expect(move([5, 0], beside([4, 10])).delta.dLon).toBeCloseTo(1, 7);
+  });
+
+  it('辺の途中から、向かいの辺の途中へも抜けない', () => {
+    expect(move([4, 0], beside([10, 2], WALL.polygon[0] as WorldCoordinate[])).delta.dLon).toBe(0);
+  });
+
+  it.each<readonly [string, readonly [number, number], readonly [number, number]]>([
+    ['角から離れる', [5, 10], [-3, 0]],
+    ['角から、面の外を斜めに', [5, 10], [1, 3]],
+    ['斜めの辺に沿って', [5, 10], [2, 2]],
+    ['斜めの辺に沿って、辺の途中から', [6, 11], [0.5, 0.5]],
+    ['辺の途中から離れる', [6, 11], [-1, 1]],
+  ])('%s移動は、止めない', (_, from, d) => {
+    const r = move(d, beside(from));
+    expect([r.delta.dLon, r.delta.dLat]).toEqual([expect.closeTo(d[0], 7), expect.closeTo(d[1], 7)]);
+    expect(r.retracted).toBe(false);
+  });
+
+  /** 上から切れ込みの入った親。切れ込みの先は (10,8)。 */
+  const NOTCHED = at([[0, 0], [20, 0], [20, 20], [10.2, 20], [10.2, 12], [11, 10], [10, 8], [9, 10], [9.8, 12], [9.8, 20], [0, 20]]);
+  const parentOf = (ring: readonly WorldCoordinate[]): ParentContainment => ({ featureId: 'P', polygon: [ring], edges: edgesOf('P', ring) });
+
+  it('親の切れ込みの片方の縁から、向こうの縁へ抜けない', () => {
+    expect(move([1, 0], companion(coord(9.5, 9), [], [], parentOf(NOTCHED))).delta.dLon).toBe(0);
+    expect(move([-1, 0], companion(coord(9.5, 9), [], [], parentOf(NOTCHED))).delta.dLon).toBeCloseTo(-1, 7);
+  });
+
+  it('親も一緒に動くときは、途中の親の形で見る', () => {
+    // 西の辺と東の辺だけが動く親。途中の点 (5,5) は、動く前の東の辺 (4) の外、動いた後の西の辺 (9) の外にある。
+    const region = (dx: number): GeoPolygon => [at([[-1 + dx, 0], [4 + dx, 0], [4 + dx, 10], [-1 + dx, 10]])];
+    const parent: ParentContainment = { featureId: 'P', polygon: region(10), edges: [], regionAtScaledDelta: (o) => region(o.lon) };
+    const r = move([10, 0], companion(coord(0, 5), [], [], parent));
+    expect(r.retracted).toBe(false);
+    expect(r.delta.dLon).toBe(10);
+  });
+
+  it('吸着で全体を動かすときも、面を通り抜ける吸着は受けない', () => {
+    const primary = coord(0, -40);
+    expect(setDeltaAdmitsSnap(primary, coord(4, -40), [beside([5, 10])], 4)).toBe(false);
+    expect(setDeltaAdmitsSnap(primary, coord(8, -40), [beside([4, 10])], 8)).toBe(false);
+    expect(setDeltaAdmitsSnap(primary, coord(-3, -40), [beside([5, 10])], -3)).toBe(true);
+    expect(setDeltaAdmitsSnap(primary, coord(1, -40), [beside([4, 10])], 1)).toBe(true);
   });
 });
