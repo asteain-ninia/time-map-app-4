@@ -4,7 +4,7 @@
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
-import { history, leafTile } from '../../domain/deletion/fixtures';
+import { aggregate, history, leafTile } from '../../domain/deletion/fixtures';
 import { asFeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence';
 import { mountApp, type AppBench } from '../fixtures-app-bench';
@@ -203,4 +203,29 @@ it('画面が外れたら、数えるのをやめる',async()=>{
   harness.queued.shift()!();
   // 続きを予約しない。
   expect(harness.queued).toHaveLength(0);
+});
+
+
+it.each([false, true])('B324: 不在の直轄領の境を数えず、実在する年だけ数える (%s)', async stays => {
+  const d = leafTile('D', -50, 0, 10, 10, 'P');
+  const nNear = leafTile('N', -40, 2, 10, 4);
+  const nFar = leafTile('N', -35, 2, 10, 4);
+  const a = leafTile('A', 40, 0, 10, 10);
+  const b = leafTile('B', 50, 0, 10, 10);
+  const project: DomainProject = { ...buildEmptyProject(), histories: [
+    history('D', [{ year: 200, features: [{ ...d.feature, directDomain: true }], vertices: d.vertices }]),
+    history('P', [{ year: 300, features: [aggregate('P')], vertices: [] }]),
+    history('N', [
+      { year: 200, features: [nFar.feature], vertices: nFar.vertices },
+      { year: 250, features: [nNear.feature], vertices: nNear.vertices },
+      ...(stays ? [] : [{ year: 300, features: [nFar.feature], vertices: nFar.vertices }]),
+    ]),
+    history('A', [{ year: 200, features: [a.feature], vertices: a.vertices }]),
+    history('B', [{ year: 200, features: [b.feature], vertices: b.vertices }]),
+  ] };
+  const app = await mount(project);
+  expect(app.has('repair-dialog')).toBe(false);
+  await drain(app);
+  expect(app.text('statusbar-result')).toContain(REPAIR_STRINGS.unsharedSeams(stays ? 2 : 1));
+  expect(app.store.getState().domain.histories).toEqual(project.histories);
 });
