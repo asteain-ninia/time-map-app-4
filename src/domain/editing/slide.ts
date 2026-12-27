@@ -38,6 +38,7 @@ import {
   SEGMENT_RELATION,
 } from '../geometry/predicates';
 import type { GeoPolygon } from '../geometry/types';
+import { ringBBox, type BBox } from '../spatial/bbox';
 
 /** One boundary edge of another terminal feature, with its owner's identity. */
 export interface BoundaryEdge {
@@ -161,6 +162,9 @@ const EPS2 = EPS * EPS;
  * ふれあいを外すことは無い。
  */
 const ENDPOINT_TOUCH_TOL = 0.5 / QUANTIZE_SCALE;
+
+/** 区間を囲む四角に足す余白（度）。丸めの幅より十分広い。 */
+const BOX_PAD = 1e-6;
 /** Iteration cap for chained corner slides (角を回り込む連続接触). */
 const MAX_SLIDE_PASSES = 4;
 
@@ -252,12 +256,32 @@ function firstContact(
   edges: readonly BoundaryEdge[],
 ): Contact | undefined {
   let best: Contact | undefined;
+  // 区間を囲む四角の外にある辺は、計算せずに飛ばす。長い引きでは、離れた面の辺が何万本も渡る。
+  const west = Math.min(start.lon, target.lon) - BOX_PAD, east = Math.max(start.lon, target.lon) + BOX_PAD;
+  const south = Math.min(start.lat, target.lat) - BOX_PAD, north = Math.max(start.lat, target.lat) + BOX_PAD;
   for (const edge of edges) {
+    const { a, b } = edge;
+    if ((a.lon < west && b.lon < west) || (a.lon > east && b.lon > east) ||
+      (a.lat < south && b.lat < south) || (a.lat > north && b.lat > north)) continue;
     const t = crossingParameter(start, target, edge.a, edge.b);
     if (t === undefined) continue;
     if (best === undefined || t < best.t) best = { t, edge };
   }
   return best;
+}
+
+const outerBoxes = new WeakMap<GeoPolygon, BBox>();
+
+/** `p` が面の内側（境界を除く）にあるか。外周を囲む四角の外なら、辺を見ずに答える。 */
+function strictlyInside(p: WorldCoordinate, polygon: GeoPolygon): boolean {
+  let box = outerBoxes.get(polygon);
+  if (box === undefined) {
+    box = ringBBox(polygon[0] ?? []);
+    if (box === undefined) return false;
+    outerBoxes.set(polygon, box);
+  }
+  return p.lon > box.minX && p.lon < box.maxX && p.lat > box.minY && p.lat < box.maxY &&
+    pointInPolygon(p, polygon) === POINT_LOCATION.Inside;
 }
 
 /** True iff `p` lies strictly inside any candidate terminal polygon (penetration). */
@@ -266,7 +290,7 @@ function isInsideAnyCandidate(
   candidates: readonly CandidateTerminal[],
 ): CandidateTerminal | undefined {
   for (const c of candidates) {
-    if (pointInPolygon(p, c.polygon) === POINT_LOCATION.Inside) return c;
+    if (strictlyInside(p, c.polygon)) return c;
   }
   return undefined;
 }
@@ -397,7 +421,7 @@ function legEntersCandidate(
   const mid = add(from, { lon: motion.lon / 2, lat: motion.lat / 2 });
   for (const c of candidates) {
     if (c === skip) continue;
-    if (pointInPolygon(mid, c.polygon) === POINT_LOCATION.Inside) return c;
+    if (strictlyInside(mid, c.polygon)) return c;
   }
   return undefined;
 }

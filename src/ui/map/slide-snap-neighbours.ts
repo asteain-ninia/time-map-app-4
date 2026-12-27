@@ -659,7 +659,7 @@ function createNeighboursBuildMemo(): (root: DomainProject, time: TimePoint) => 
 
 // --- N725-9 集合デルタ拘束（フレームごとの障害物問い合わせの随伴頂点側） ---
 //
-// 上記の主頂点向け経路は 1 つのプレビュー点の周囲だけを絞り込む。
+// 上記の主頂点向け経路は、主頂点 1 つが通りうる範囲だけを絞り込む。
 // FR-80 では N 個の頂点を同じベクトルで動かし、すべての頂点について FR-28 と FR-89 を満たす
 // 必要がある（裁定 N725-9）。そのため、各随伴頂点にもそれぞれの障害物情報が必要になる。
 // 計算量は次の設計で抑えている。
@@ -735,6 +735,13 @@ function reachBox(
   );
 }
 
+/** つかんだ頂点が、押した点か記録されている位置（`origin`）から `preview` までに通りうる範囲を返す。 */
+function sweptBox(start: WorldCoordinate, origin: WorldCoordinate | undefined, preview: WorldCoordinate): BBox {
+  const from = (p: WorldCoordinate): BBox =>
+    reachBox(p, 0, 0, Math.hypot(preview.lon - p.lon, preview.lat - p.lat), REACH_BOX_PAD);
+  return origin === undefined ? from(start) : unionBox([from(start), from(origin)])!;
+}
+
 /**
  * すべての {@link reachBox} に加える余白。拘束処理は座標を 1e-7 の世界座標の格子に丸めるため（半
  * マス = 5e-8 の移動）、数マス分の余白を持たせることで丸め誤差に対しても安全に
@@ -806,6 +813,30 @@ function translatePolygon(polygon: GeoPolygon, dx: number): GeoPolygon {
   return dx === 0 ? polygon : polygon.map((ring) => ring.map((c) => translateCoordinate(c, dx)));
 }
 
+interface PlacedPiece {
+  readonly polygon: GeoPolygon;
+  /** 動く頂点が無いときの、全部の辺。 */
+  readonly edges: readonly BoundaryEdge[];
+}
+const placedPieces = new WeakMap<GeoPolygon, Map<number, PlacedPiece>>();
+
+/**
+ * `dx`（360 度の倍数）だけずらした片と、その辺を返す。長い引きでは途中の面を全部拾うので、
+ * フレームごとに作り直さず、片ごとに使い回す。索引を作り直すと、片と一緒に捨てられる。
+ */
+function placedPiece(near: NearTerminal, p: number, dx: number): PlacedPiece {
+  const source = near.polygons[p]!;
+  let byTurn = placedPieces.get(source);
+  if (byTurn === undefined) placedPieces.set(source, (byTurn = new Map()));
+  let placed = byTurn.get(dx);
+  if (placed === undefined) {
+    const polygon = translatePolygon(source, dx);
+    placed = { polygon, edges: polygonEdges(near.featureId, p, polygon, near.vertexIds[p], NO_MOVING_VERTICES) };
+    byTurn.set(dx, placed);
+  }
+  return placed;
+}
+
 /**
  * 編集セッションでフレームごとに使う {@link SlideSnapNeighbours} の問い合わせ関数を作成する。
  * 単一頂点をドラッグしている間、アダプターが移動のたびに呼び出す `neighboursAt(preview, session)`
@@ -814,8 +845,8 @@ function translatePolygon(polygon: GeoPolygon, dx: number): GeoPolygon {
  * 各呼び出しでは現在の歴上点の確定済みドメインを解決し、すべての末端地物を収めた U10 の RBush を
  * 検索する。索引は (root, time) が変わるまで再利用する。
  * ドラッグ中の地物自身は検索結果から除くため、スライドや吸着の候補にならない。
- * プレビュー点の周囲を吸着用の世界座標の余白で広げた矩形で検索し、近傍の末端地物を edges・
- * candidates・snapCandidates に変換する。さらに、ドラッグ中の頂点が穴または飛び地のものである場合は
+ * 始点から届く範囲（{@link sweptBox}）の末端地物を edges・candidates に、プレビュー点の周囲を吸着用の
+ * 世界座標の余白で広げた矩形にかかる末端地物の頂点を snapCandidates に変換する。さらに、ドラッグ中の頂点が穴または飛び地のものである場合は
  * 包含拘束も加える。
  */
 export function createNeighboursQuery(
@@ -930,17 +961,31 @@ export function createNeighboursQuery(
         }
       }
     }
+    // 障害物は、始点から終点までに通りうる範囲の全部から拾う（B939）。終点の近くだけで拾うと、
+    // 途中にある面を飛び越える。始点は、押した点か、記録されている頂点の位置である（`origin`）。
+    // 吸着の候補は、終点の近くの面だけから採る（`nearFeatureIds`）。
+    const origin = dragOrigin(session, store);
+    const sweep = freeOfAreas || session.draggedVertexId === undefined ? undefined : sweptBox(session.start, origin, preview);
+    const sweptHits: IndexEntry<NearTerminal>[] = [];
+    if (sweep !== undefined && entries.length > 0) {
+      const seen = new Set(nearHits.map((hit) => hit.ref.featureId));
+      for (const dx of wholeTurnsOver(lonExtent.min, lonExtent.max, sweep.minX, sweep.maxX)) {
+        for (const hit of index.search(shiftBox(sweep, -dx))) {
+          if (hit.ref.featureId === draggedFeatureId || seen.has(hit.ref.featureId)) continue;
+          seen.add(hit.ref.featureId);
+          sweptHits.push(hit);
+        }
+      }
+    }
     // このドラッグが通る経度の範囲。`constrainSlide` は経度を折り返さないため、
     // ポリゴン片はこの範囲と同じ周回に合わせて渡す（B543）。
-    const spanMinX = Math.min(session.start.lon, preview.lon) - margin;
-    const spanMaxX = Math.max(session.start.lon, preview.lon) + margin;
-    const nearFeatureIds = new Set<string>();
-    for (const hit of nearHits) {
-      // 線情報や点情報をドラッグするときは、面情報は障害物にも吸着候補にもならない（1-1、
-      // FR-29 / FR-30）。
-      if (freeOfAreas) continue;
+    const spanMinX = Math.min(session.start.lon, preview.lon, sweep?.minX ?? Infinity) - margin;
+    const spanMaxX = Math.max(session.start.lon, preview.lon, sweep?.maxX ?? -Infinity) + margin;
+    // 線情報や点情報をドラッグするときは、面情報は障害物にも吸着候補にもならない（1-1、
+    // FR-29 / FR-30）。
+    const nearFeatureIds = new Set(freeOfAreas ? [] : nearHits.map((hit) => hit.ref.featureId));
+    for (const hit of freeOfAreas ? [] : [...nearHits, ...sweptHits]) {
       const near = hit.ref;
-      nearFeatureIds.add(near.featureId);
       // HB4-2: FR-30 の共有頂点によって移動中の頂点を参照する隣接する地物は、
       // 静的な障害物ではなくドラッグに合わせて変形する。その頂点に接続する辺は除外する。
       // それ以外の辺は障害物として残すため、実際に動かない部分については FR-28 が成り立つ。
@@ -949,17 +994,22 @@ export function createNeighboursQuery(
       for (let p = 0; p < near.polygons.length; p += 1) {
         const ids = near.vertexIds[p];
         const pieceBox = near.pieceBoxes[p]!;
+        const isNear = nearFeatureIds.has(near.featureId);
+        if (!isNear && (pieceBox.minY > sweep!.maxY || pieceBox.maxY < sweep!.minY)) continue;
         // 幅の広いポリゴン片は、2 つ以上の周回にわたって範囲にかかりうる。
         const turns = wholeTurnsOver(pieceBox.minX, pieceBox.maxX, spanMinX, spanMaxX);
         if (turns.length === 0) {
+          if (!isNear) continue;
           // 範囲にかからないポリゴン片は、ドラッグ中の点に近い側の周回で渡す。
           // 同じ地物に属する離れたポリゴン片が該当する。
           const center = (pieceBox.minX + pieceBox.maxX) / 2;
           turns.push(anchorLonToRef(center, preview.lon) - center);
         }
-        const placed = turns.map((dx) => translatePolygon(near.polygons[p]!, dx));
-        for (const polygon of placed) {
-          for (const e of polygonEdges(near.featureId, p, polygon, ids, moving, edgeAddPair)) edges.push(e);
+        const changes = pieceReferencesMoving(ids, moving) || pieceHasEdgeAddSharedEdge(ids, edgeAddPair);
+        const placed = turns.map((dx) => placedPiece(near, p, dx));
+        for (const piece of placed) {
+          const walls = changes ? polygonEdges(near.featureId, p, piece.polygon, ids, moving, edgeAddPair) : piece.edges;
+          for (const e of walls) edges.push(e);
         }
         // 候補ポリゴンは、点の内外判定による包含チェックに使う。
         // このフレームで変形するポリゴン片からは候補ポリゴンを 1 つも追加しない（HB4-2 レビュー
@@ -987,8 +1037,8 @@ export function createNeighboursQuery(
         // FR-28 の回帰テストを参照すること。これにより、すべての候補ポリゴンは静的な確定済み
         // 形状になる。したがって、確定済みデータがすでに満たしている FR-28 の不変条件により、
         // `start` はすべての候補ポリゴンの外側にある。
-        if (pieceReferencesMoving(ids, moving) || pieceHasEdgeAddSharedEdge(ids, edgeAddPair)) continue;
-        for (const polygon of placed) candidates.push({ featureId: near.featureId, polygon });
+        if (changes) continue;
+        for (const { polygon } of placed) candidates.push({ featureId: near.featureId, polygon });
       }
     }
 
@@ -1336,7 +1386,6 @@ export function createNeighboursQuery(
       }
     }
 
-    const origin = dragOrigin(session, store);
     return {
       ...(origin === undefined ? {} : { origin }),
       edges,

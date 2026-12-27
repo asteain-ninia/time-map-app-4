@@ -56,6 +56,49 @@ describe('隣の境に載った頂点をつかみ直す（B871）', () => {
   });
 });
 
+describe('始点と終点の間にある面を、頂点が飛び越えない（B939）', () => {
+  const PLACES: readonly (readonly [string, (p: LonLat) => LonLat, number, number])[] = [
+    ['中緯度', ([x, y]) => [x, y], 10, 10],
+    ['日付変更線', ([x, y]) => [x + 170 > 180 ? x - 190 : x + 170, y], 180, 10],
+    ['北極の近く', ([x, y]) => [x, y + 69], 10, 79],
+    ['南極の近く', ([x, y]) => [x, -y - 69], 10, -79],
+  ];
+  const WALL: readonly LonLat[] = [[9, 5], [11, 5], [11, 20], [9, 20]];
+  describe.each(PLACES)('%s', (_, place, centerLon, centerLat) => {
+    // 引く点は、画面の経度（継ぎ目で折り返さない）で渡す。
+    const at = (x: number, y: number): LonLat => [centerLon - 10 + x, place([0, y])[1]];
+    const rig = (moving: readonly LonLat[]): EditRig => createEditRig(
+      [oneYear(face('B', { at: moving.map(place) })), oneYear(face('A', { at: WALL.map(place) }))],
+      { centerLon, centerLat, zoom: 22, snapDistancePx: 0 },
+    );
+    const stopped = (r: EditRig): readonly number[] => [r.dragged!.preview.lon - centerLon + 10, r.dragged!.preview.lat];
+
+    it.each([[18, 1], [18, 8], [40, 1]])('頂点を %s まで %s 回で引くと、間の面の手前で止まる', (to, steps) => {
+      const r = rig([[2, 10], [9.5, 1], [10.5, 1]]);
+      r.use(Y(1000), TOOL_ID.EditVertex, 'B');
+      r.drag(at(2, 10), at(to, 10), steps);
+      expect(stopped(r)).toEqual([9, at(0, 10)[1]]);
+    });
+
+    it.each([1, 8])('辺から引き出した頂点も、間の面の手前で止まる（%s 回）', (steps) => {
+      const r = rig([[1, 8], [2, 8], [2, 12], [1, 12]]);
+      r.use(Y(1000), TOOL_ID.EditVertex, 'B');
+      r.drag(at(2, 10), at(18, 10), steps);
+      expect(r.dragged!.target.tool).toBe('edge-add');
+      expect(stopped(r)).toEqual([9, at(0, 10)[1]]);
+    });
+
+    it.each([1, 8])('一緒に動く頂点が間の面に当たると、全部がそこで止まる（%s 回）', (steps) => {
+      const r = rig([[2, 1], [3, 1], [2, 10]]);
+      const ids = shapesAt(r.root, Y(1000)).get('B')![0]!.map((v) => String(v.id));
+      r.use(Y(1000), TOOL_ID.EditVertex, 'B');
+      r.selectVertices('B', ids);
+      r.drag(at(2, 1), at(18, 1), steps);
+      expect(stopped(r)[0]).toBeCloseTo(9, 6);
+    });
+  });
+});
+
 describe('凹んだ外周の切れ込みへ、穴の頂点を引く（B870）', () => {
   it.each([['幅のある切れ込み', 1], ['目盛り 2 個ぶんの切れ込み', 0.0000002]])('%s: 向こう側へ抜けず、手前の縁に沿って滑る', (_, width) => {
     const outer: readonly LonLat[] = [[0, 0], [20, 0], [20, 20], [10 + width, 20], [10 + width, 4], [10, 4], [10, 20], [0, 20]];
