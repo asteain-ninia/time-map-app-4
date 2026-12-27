@@ -1995,6 +1995,10 @@ describe('liveHitTestAt — B128: 選んでいる地物の上位領域は押し�
       // 非表示にしていない国と、非表示にしていても選んでいる国そのものは、押せば選ばれる。
       expect(at(IN_B, a)).toMatchObject({ kind: HIT_KIND.FeatureBody, featureId: agg });
       expect(at(IN_B, agg, hidden)).toMatchObject({ kind: HIT_KIND.FeatureBody, featureId: agg });
+      // 所属変更と結合が、地図で押した所の対象を探すときも同じ。
+      const target = { root, time, displayControl: depth(0), activeFeature: a };
+      expect(drawnAreaAt({ ...target, filter: hidden }, IN_B)).toBeNull();
+      expect(drawnAreaAt(target, IN_B)).toBe(agg);
     } finally {
       setHitIndexEnabledForTest(true);
     }
