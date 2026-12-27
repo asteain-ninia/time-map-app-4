@@ -223,7 +223,7 @@ test.describe('HB-10 — やり直しのデフォルトが Ctrl+Y (live keymap)'
   });
 });
 
-test.describe('HB-11 / HB-12 / HB-13 — タイムライン可読性 (labels + visual)', () => {
+test.describe('HB-11 / HB-13 — タイムライン可読性 (labels + visual)', () => {
   test('HB-11: the year-tick track shows a 単位:年 caption and labelled ticks', async () => {
     const { app, page } = await launchApp();
     try {
