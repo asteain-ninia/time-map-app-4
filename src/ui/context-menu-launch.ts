@@ -182,7 +182,7 @@ export function launchMenuItem(
       return;
     case FLOW_KIND.EndHere:
       // 設計書 §A.3 の入口 A。消えた対象は App 側の存続期間コマンドが「錨が見つかりません」で
-      // 断るので、ここに 2 つ目の関門は書かない（教訓 5.13）。
+      // 拒否するので、ここに 2 つ目のチェックは書かない（教訓 5.13）。
       ports.endHere?.(intent.featureId);
       return;
     default:

@@ -405,10 +405,11 @@ export function App(): JSX.Element {
           }
           return ids;
         },
-        // 確定した根の uiSettings からプロジェクト設定を読み、店へ写し返させる（設定の板の［保存］が
-        // 取り消しの 1 手＝1-4、パレット＝FR-109 の追記）。根が uiSettings を持たなければ undefined
-        // （店の値のまま）。App が店のために DomainProject.uiSettings を読むのはここだけ。
-        // ui の節を持たない根は既定の設定（読み込みと同じ規則。projectSettingsOfRoot が唯一の決め所）。
+        // 確定したルートの uiSettings からプロジェクト設定を読み込み、ストアへ反映する（設定パネルの
+        // ［保存］が取り消しの 1 手＝1-4、パレット＝FR-109 の追記）。ルートが uiSettings を持たなければ
+        // undefined とし、ストアの値をそのまま保つ。App がストアのために DomainProject.uiSettings を
+        // 読むのはここだけ。ui の項目を持たないルートは既定の設定とする（読み込み時と同じ規則。
+        // projectSettingsOfRoot を唯一の定義箇所とする）。
         readDomainProjectSettings: projectSettingsOfRoot,
       }),
     [],
@@ -576,9 +577,9 @@ export function App(): JSX.Element {
   optionBarStoreRef.current ??= new OptionBarStore();
   const optionBarStore = optionBarStoreRef.current;
 
-  // 右パネルの「どの区画に注目させるか」の口（増分 4 / 結合点 #3）。右クリックの
-  // 「プロパティを編集」と追加の確定がここを呼ぶ。React の外に置くのは `OptionBarStore`
-  // と同じ理由で、押し込む側が描画の外から呼ぶためである。
+  // 右パネルの「どの区画に注目させるか」を通知するための ref（増分 4 / 結合点 #3）。右クリックの
+  // 「プロパティを編集」と追加の確定がここを呼ぶ。React の外に置くのは `OptionBarStore` と同じ
+  // 理由で、通知する側が描画の外から呼ぶためである。
   const sidebarFocusStoreRef = useRef<SidebarFocusStore | null>(null);
   sidebarFocusStoreRef.current ??= new SidebarFocusStore();
   const sidebarFocusStore = sidebarFocusStoreRef.current;
@@ -598,17 +599,17 @@ export function App(): JSX.Element {
   const [jumpOpen, setJumpOpen] = useState(false);
 
   /**
-   * いまの根と年を読む口。**参照を固定する**（`useCallback`）のが要点で、描画のたびに
-   * 新しい関数を作ると、これを依存に持つ部品（表示 ▾ の常設スロット・検索して移動）が
-   * 毎回作り直されて **開いていたポップオーバーが閉じる**（教訓 5.2 の裏面: 捨ててよい
-   * 一時状態と、捨ててはいけない一時状態を取り違える）。
+   * 現在のルートと年を読み取る関数。**参照を固定する**（`useCallback`）のが要点で、描画のたびに
+   * 新しい関数を作ると、これを依存に持つコンポーネント（表示 ▾ の常設スロット・検索して移動）が
+   * 毎回作り直されて **開いていたポップオーバーが閉じる**（教訓 5.2 の裏面: 捨ててよい一時状態と、
+   * 捨ててはいけない一時状態を取り違える）。
    */
   const getDomainRoot = useCallback((): DomainProject => store.getState().domain, [store]);
   const getCurrentTime = useCallback((): TimePoint => store.getState().currentTime, [store]);
 
-  // 追加を確定したあとの素性入力を **右パネルの素性欄**へ渡す口（N-15 / 設計書 §C.2 の 27）。
-  // 道具は地図セルの覆いの中、素性欄はサイドバーの中に居て React の木の上では兄弟ですら
-  // ないので、細い pub/sub を 1 本渡す。ref に置く理由は上の 2 つと同じ。
+  // 追加を確定したあとの素性入力を **右パネルの素性欄**へ渡す窓口（N-15 / 設計書 §C.2 の 27）。
+  // ツールは地図セルのオーバーレイ内、素性欄はサイドバー内にあり、React ツリー上では
+  // 兄弟関係ですらないため、単純な pub/sub を 1 つ渡す。ref に置く理由は上の 2 つと同じ。
   const addDraftStoreRef = useRef<AddDraftStore | null>(null);
   addDraftStoreRef.current ??= new AddDraftStore();
   const addDraftStore = addDraftStoreRef.current;
@@ -652,8 +653,9 @@ export function App(): JSX.Element {
     [statusMessageStore],
   );
   // アプリ全体設定（吸着の距離・取り消しの上限など）は、プロジェクトではなくアプリ側の設定ファイルに
-  // 置く（バグ狩り 2026-11-08-3 の 1-3）。起動したら読み、利用者が変えたら書く。書けなかったら
-  // 状態行で言う。口が無い（jsdom の単体テスト）なら何もしない（既定のまま）。
+  // 保存する（バグ狩り 2026-11-08-3 の 1-3）。起動時に読み込み、利用者が変更したら書き出す。書き
+  // 出しに失敗した場合は状態行に表示する。読み書き用のインターフェースが無い場合（jsdom の単体
+  // テスト）は何もしない（既定値のまま）。
   useEffect(() => {
     const api = (globalThis as { timeMapApi?: AppSettingsPrefsPort }).timeMapApi;
     if (api === undefined) return undefined;
@@ -677,7 +679,8 @@ export function App(): JSX.Element {
         loadStartedRef.current?.();
         return;
       }
-      // やめた・失敗した: 反映が無いので、反映のあとで言う文はもう要らない（始めたときに言ってある）。
+      // 中止・失敗した場合: 反映が行われないため、反映後に表示するメッセージは不要（開始時に
+      // 表示済み）。
       if (nonce !== loadStartNonceRef.current) return;
       dragCancelledByLoadRef.current = false;
       // もう断っていないので、断りの文を残さない（反映なら状態行ごと消える）。
@@ -685,8 +688,9 @@ export function App(): JSX.Element {
     },
     [store, statusMessageStore],
   );
-  // 読み込みの間に断ったことを状態行で言う（B120）。確定の経路は記録のあとに自分の成功の文（「〈名前〉を
-  // 削除しました」など）を続けるものがあるので、同じ実行が終わってから書いて、嘘の成功を残さない。
+  // 読み込み中に拒否した操作を状態行に表示する（B120）。確定処理の経路には、記録のあとに成功メッセージ
+  // （「〈名前〉を削除しました」など）を表示するものがあるため、同じ処理が終わってから上書きし、誤った
+  // 成功表示が残らないようにする。
   useEffect(
     () =>
       store.getState().addLoadRefusalListener(() => {
@@ -742,8 +746,9 @@ export function App(): JSX.Element {
   // 設定の補正で出した文とその年（同じ補正で起きたことを、同じ文の後ろへ続けるために覚える）。
   const rangeClampNoticeRef = useRef<{ readonly text: string; readonly timeKey: string } | null>(null);
   /**
-   * 補正と同時に起きたこと（印が外れた・掴んでいた面を手放した）を言う。補正の文の直後で、まだ同じ年に
-   * 居るなら後ろへ続ける（B118）。別々に出すと、あとの文が補正の文を上書きして捨てたことが読めない。
+   * 補正と同時に起きたこと（印が外れた・掴んでいた面を手放した）を表示する。補正のメッセージの直後に、
+   * まだ同じ年にいるなら続けて表示する（B118）。別々に出すと、あとのメッセージが補正のメッセージを
+   * 上書きし、破棄したことが読めなくなる。
    */
   const noticeAfterRangeClamp = useCallback(
     (text: string, time: TimePoint): void => {
@@ -774,8 +779,9 @@ export function App(): JSX.Element {
     },
     [statusMessageStore],
   );
-  // 年の移動・設定の補正・読み込みで捨てたものを言う（B112）。年の移動は、移動の知らせに上書き
-  // されないよう後ろへ続ける文としても控える。ほかの 2 つに移動の知らせは来ないので、1 文で言い切る。
+  // 年の移動・設定の補正・読み込みで破棄したものを表示する（B112）。年の移動では、移動の通知に
+  // 上書きされないよう、後ろへ続ける文としても保持する。ほかの 2 つでは移動の通知が来ないため、1
+  // 文でそのまま表示する。
   const onToolDraftLost = useCallback(
     (what: string, cause: DraftLossCause, time: TimePoint) => {
       switch (cause) {
@@ -807,8 +813,8 @@ export function App(): JSX.Element {
     // 地物の追加の結果の後ろへ続け、保存自体は成功したという文も残す。
     statusMessageStore.noticeAfter(ADD_STRINGS.saveNavigationNotApplied(kind));
   }, [statusMessageStore]);
-  // 道具が掴んでいた面がいまの年に居なくなり、手放したことを言う（B112）。移動の知らせに上書き
-  // されないよう、印を外したときと同じく移動の知らせの後ろへ続ける文としても控える。
+  // ツールが掴んでいた面がいまの年に存在しなくなり、手放したことを表示する（B112）。移動の通知に
+  // 上書きされないよう、印を外したときと同じく移動の通知の後ろへ続ける文としても保持する。
   const announceToolTargetGone = useCallback(
     (targetId: FeatureId, goneText: string) => {
       const s = store.getState();
@@ -873,11 +879,11 @@ export function App(): JSX.Element {
   }, []);
   const hasToolPointUndo = useCallback(() => toolPointUndoRef.current !== null, []);
 
-  // 編集の結果を状態行へ渡す **唯一の口**（設計書 §H.5 / D1）。これまで「直前の結果」に
-  // 届いていたのは保存の成否だけで、追加・編集・削除・所属変更・結合・分割・穴あけ・
-  // スタイル変更・取り消し・やり直しは 1 つも出ていなかった（`recordCommand` という
-  // 1 本の漏斗を通っているのに、そこから結果が出ていなかった）。ここを通せば、
-  // あとから増える編集経路も自動で状態行に載る（教訓 5.6: 経路ごとに別の口を作らない）。
+  // 編集の結果を状態行へ渡す **唯一の窓口**（設計書 §H.5 / D1）。これまで「直前の結果」に
+  // 表示されていたのは保存の成否だけで、追加・編集・削除・所属変更・結合・分割・穴あけ・スタイル
+  // 変更・取り消し・やり直しは 1 つも出ていなかった（`recordCommand` という 1 本の経路を
+  // 通っているのに、そこから結果が出ていなかった）。ここを通せば、あとから増える編集経路も自動で
+  // 状態行に表示される（教訓 5.6: 経路ごとに別の窓口を作らない）。
   const announceResult = useCallback(
     (text: string): void => {
       statusMessageStore.success(text);
@@ -953,8 +959,8 @@ export function App(): JSX.Element {
    */
   const anchorIntervalDispatchRef = useRef<HostAnchorIntervalDispatch | null>(null);
   /**
-   * 印を配列で渡す口（所属変更の道具は配列を受ける）。集合の同一性で memo するので、
-   * 印が動いたときだけ新しい配列になる。
+   * 印を配列で渡すための値（所属変更のツールは配列を受け取る）。集合の同一性でメモ化しているため、
+   * 印が変わったときだけ新しい配列になる。
    */
   const markedFeatureIdList = useMemo(() => [...markedFeatures], [markedFeatures]);
   /** 対象色を引き直す契機（形は時刻とドメインで変わる）。細いセレクタで購読する。 */
@@ -993,9 +999,10 @@ export function App(): JSX.Element {
     | null
   >(null);
 
-  // 確定の関門が編集を断ったときに理由を状態行へ出す口（増分 3 の手直し A5 / A6）。
-  // `recordCommitRef` と同じく ref に置く ―― 編集セッションの口は地図マウント時に 1 度だけ
-  // 組み立てられるので、毎レンダーの関数を直接渡すと地図を組み直すことになる（技術方針 2.3）。
+  // 確定処理で編集が拒否されたときに理由を状態行へ表示するコールバック参照（増分 3 の手直し A5 /
+  // A6）。`recordCommitRef` と同じく ref に保持する。編集セッションは地図のマウント時に 1 度だけ
+  // 組み立てられるため、レンダーごとに生成される関数を直接渡すと地図を再構築することになる
+  // （技術方針 2.3）。
   const announceEditRefusalRef = useRef<((reason: EditRefusalKind) => void) | null>(null);
   // 辺の中点を引いたのに頂点が足されなかったとき、理由を状態行へ出す口（バグ狩り 2026-11-08 の 2 回目 1-7）。
   const announceEdgeAddUnmovedRef = useRef<((ownerIsLine: boolean) => void) | null>(null);
@@ -1008,12 +1015,12 @@ export function App(): JSX.Element {
       ) => void)
     | null
   >(null);
-  // 増分 8E（G-14）: 確定の手続きが編集を断ったとき（穴・飛び地の形を壊す編集など）の理由を
-  // 状態行へ出す口。上と同じく ref に置く（地図マウント時に 1 度だけ組み立てるため）。
+  // 増分 8E（G-14）: 確定処理が編集を受け付けなかったとき（穴・飛び地の形を壊す編集など）の理由を
+  // 状態行へ表示する関数。上と同じく ref に置く（地図マウント時に 1 度だけ組み立てるため）。
   const announceEditRejectionRef = useRef<((rejected: RejectedResult) => void) | null>(null);
   // B98: 頂点のドラッグ・面の移動・辺からの頂点の追加の確定が重なりで止まったとき、重なり解決の
-  // 板を開く口。束ね（`createLiveShapeEditBinding`）は地図のマウント側が持つので、止まった結果と
-  // その提案に結んだ適用の口をここへ渡してもらう。上と同じく ref に置く。
+  // パネルを開くコールバック。バインディング（`createLiveShapeEditBinding`）は地図のマウント側が
+  // 持つため、止まった結果とその提案に結び付けた適用関数を受け取る。上と同じく ref に置く。
   const openEditConflictRef = useRef<OpenEditConflict | null>(null);
   // 面と頂点の移動・頂点の削除・存続期間の編集の、最初の確定の計算を始める口（`EditProcessHost` が入れる）。
   const startEditProcessRef = useRef<StartEditProcess | null>(null);
@@ -1022,9 +1029,9 @@ export function App(): JSX.Element {
     else startEditProcessRef.current(binding, proposal, onFinished);
   }, []);
 
-  // 頂点の移動・追加を「その年より後ろの記録へも反映した」ことを報せる口
-  // （増分 3 の手直し 2 回目 / A1）。引き継ぎ自体は 1 回目で入れたが、**画面へ出す配線が
-  // 無かった**ので、利用者から見ると「この年しか直っていない」と思い込むままだった。
+  // 頂点の移動・追加を「その年より後ろの記録へも反映した」ことを通知するコールバック参照（増分 3 の
+  // 手直し 2 回目 / A1）。引き継ぎ自体は 1 回目で実装したが、**画面へ表示する処理が
+  // 接続されていなかった**ため、利用者からは「この年しか直っていない」ように見えていた。
   const announceCarryForwardRef = useRef<((carried: CarriedEdit) => void) | null>(null);
 
   // The shared vertex-id minter, held behind a ref so the imperatively-created
@@ -1194,8 +1201,8 @@ export function App(): JSX.Element {
     // `ports.dispose()`（描画側）より前」という唯一の順序の制約は保たれている。
     return () => {
       setMapReady(false);
-      // 頂点の候補一覧の口も一緒に外す（教訓 5.2: 一時状態は全経路で捨てる）。
-      // 残すと、地図が載っていないのに古いマウントの選択書き込みが生きてしまう。
+      // 頂点の候補一覧への参照も一緒に解除する（教訓 5.2: 一時状態は全経路で捨てる）。残すと、
+      // 地図がマウントされていないのに古いマウントの選択書き込みが有効なまま残ってしまう。
       selectVertexRef.current = null;
       vertexCandidateStore.clear();
       input.dispose();
@@ -1523,8 +1530,8 @@ export function App(): JSX.Element {
     statusMessageStore.failure(refusal.status);
   };
 
-  // 増分 8E の手直し（G-21）: ホイールでも上下限で理由を出す。脇の文は断るたび、状態行は
-  // 1 回の回転につき 1 度（数え役を持つので 1 度だけ作る）。
+  // 増分 8E の手直し（G-21）: ホイールでも上下限に達したときに理由を表示する。脇の文は
+  // 拒否するたび、状態行は 1 回の回転につき 1 回（回数を数える状態を持つので 1 度だけ作る）。
   wheelZoomNoticeRef.current ??= createWheelZoomNotice({
     settings: () => store.getState().projectSettings,
     noteStore: zoomLimitNoteStore,
@@ -1620,15 +1627,16 @@ export function App(): JSX.Element {
   // 無い（離した瞬間に一時状態は捨ててある）ので、止まっている局面の印は要らない。
   openEditConflictRef.current = (pending, binding, proposal): void => {
     const fid = proposal.snapshot.feature?.id;
-    // 確定の前の根。止まっている間は根が変わらない（板は本物のモーダル）。文は確定の結果から作る。
+    // 確定前の根。止まっている間は根が変わらない（このパネルは本物のモーダル）。文は確定の結果から
+    // 作る。
     const before = store.getState().domain;
     const aggregateMove =
       fid === undefined ? undefined : aggregateMoveAt(before, proposal.anchorTime, fid);
     setConflictState(editConflictPending({
       pending,
       applyResolutionsWithProgress: binding.applyResolutionsWithProgressFor(proposal),
-      // 追加の道具と同じ照合の口を渡す。これが無いと断られた選び方を
-      // 覚える案内（まだ試していない選び方）が移動の場面で出ない（B468）。
+      // 追加のツールと同じ照合用の関数を渡す。これが無いと、断られた選び方を覚える案内（まだ
+      // 試していない選び方）が移動の場面で表示されない（B468）。
       captureCurrent: captureCurrentFor(store),
       anchorTime: proposal.anchorTime,
       featureId: fid,
@@ -2151,8 +2159,8 @@ export function App(): JSX.Element {
   );
 
   /**
-   * 種別ラベルを一括設定板を開く（増分 7 の中身 8）。確定は 1 つの複合コマンドになるので、
-   * 335 件でも Ctrl+Z 1 回で戻る。
+   * 種別ラベルの一括設定画面を開く（増分 7 の中身 8）。確定は 1 つの複合コマンドになるため、335
+   * 件でも Ctrl+Z 1 回で元に戻る。
    */
   const [bulkKindTargets, setBulkKindTargets] = useState<readonly FeatureId[] | null>(null);
   const openBulkKindLabel = useCallback((featureIds: ReadonlySet<FeatureId>): void => {
@@ -2440,11 +2448,11 @@ export function App(): JSX.Element {
   // unit and re-arm the paused tool; on cancel the paused tool steps back to where it was
   // before 確定, with its points / targets kept (B491).
   const [conflictState, setConflictState] = useState<ConflictPending | null>(null);
-  // 範囲6・止める3: 重なり画面で止まっている確定（適用中を含む）は、文書が保存済みでも
-  // 終了・入れ替えの確認で数える。道具側の asksOnToolSwitch 等へ足すと、適用直後の
-  // 選択移動・構え直しで捨てる確認や「捨てました」が再発するので、終了・入れ替えだけが
-  // 読む口へ中央で登録する。同一性は pending そのもので、再競合でも変わらない。
-  // 描いた形の無い変更は「描きかけ」と言わない（B456）。
+  // 範囲6・止める3: 重なり画面で止まっている確定（適用中を含む）は、文書が保存済みでも終了・入れ
+  // 替えの確認対象に含める。ツール側の asksOnToolSwitch 等へ足すと、適用直後の選択移動や構え直しで
+  // 破棄の確認や「捨てました」が再発するため、終了・入れ替え処理だけが参照する先へ中央で登録する。
+  // 同一性は pending そのもので、再競合でも変わらない。描いた形の無い変更は「描きかけ」として
+  // 扱わない（B456）。
   useProjectDrawing(store, () => conflictState?.drawnShape === true ? conflictState.pending : null);
   usePausedChange(store, () => conflictState?.drawnShape === false ? conflictState.pending : null);
 
@@ -2790,14 +2798,12 @@ export function App(): JSX.Element {
     });
   }, [addDraftStore, focusPropertyTab]);
 
-  // 道具を鍵盤から構える（設計書 §I.2）。面の `Shift+F`（増分 3）と単一キー
-  // V・N・L・P・R・K・D・H・J（B65）。対応表は `tools.ts` の
-  // `TOOL_KEY_COMMANDS` が 1 か所で持ち、**メニューにも載せてある**（`menu.ts`）
-  // ので、結合点 #10「メニューに載っているのに実体が登録されていない」を作らない。
-  // 読むだけのときは `EDITING_COMMANDS` の関門が止め、理由を出す。
-  // 同じ道具をもう一度構える打鍵では何もしない ―― 道具のボタンと違って外れない
-  // （外すのは `V` で選択へ戻るか、ボタンをもう一度押す）。描きかけの最中に
-  // 同じキーを押して下書きを捨てる形も作らない。
+  // 道具をキーボードから選択する（設計書 §I.2）。面の `Shift+F`（増分 3）と単一キー V・N・L・P・
+  // R・K・D・H・J（B65）。対応表は `tools.ts` の`TOOL_KEY_COMMANDS` が 1 か所で持ち、**メニューにも
+  // 載せてある**（`menu.ts`）ので、結合点 #10「メニューに載っているのに実体が登録されていない」を
+  // 作らない。読むだけのときは `EDITING_COMMANDS` のチェックで止め、理由を表示する。同じ道具をもう
+  // 一度選ぶキー操作では何もしない。道具のボタンと違って解除されない（解除するには `V` で選択へ
+  // 戻るか、ボタンをもう一度押す）。描きかけの最中に同じキーを押して下書きを捨てる挙動も作らない。
   useEffect(() => {
     for (const c of TOOL_KEY_COMMANDS) {
       registry.register(c.commandId, {
@@ -2816,11 +2822,12 @@ export function App(): JSX.Element {
     };
   }, [registry, store, reportViewOnlyRefusal]);
 
-  // 増分 8C: `U` で「測る」を持つ／終える（設計書 §I.2 / §E.1 V15 の 1 手目）。左の
-  // レールの「📏 測る」と同じ切り替え（`SurveyControls` の onClick と同じ 2 つの操作）を
-  // 通す。メニューにも載せてある（結合点 #10）。読むだけでも効く（編集の関門に載せない）。
-  // 打鍵は **地図に焦点があるときだけ** 効き、押しっぱなしでは繰り返さない（増分 8C の手直し。
-  // 関門は打鍵の割り振りの側 `shell/map-focus-scope.ts`。メニューから選べば焦点に依らず効く）。
+  // 増分 8C: `U` で「測る」を開始／終了する（設計書 §I.2 / §E.1 V15 の 1 手目）。左のレールの「📏
+  // 測る」と同じ切り替え（`SurveyControls` の onClick と同じ 2 つの操作）を呼び出す。メニューにも
+  // 載せてある（結合点 #10）。閲覧だけでも動作する（編集可否の判定を通さない）。キー入力は **地図に
+  // フォーカスがあるときだけ** 有効で、キーを押し続けても繰り返さない（増分 8C の手直し。判定はキー
+  // 入力の割り振り側 `shell/map-focus-scope.ts` で行う。メニューから選べばフォーカスに依らず
+  // 動作する）。
   useEffect(() => {
     registry.register(COMMAND_ID.ToolsSurvey, {
       run: () => {
@@ -2862,8 +2869,8 @@ export function App(): JSX.Element {
         editablePassthroughBlocked={editablePassthroughBlocked}
         onSuspendedShortcut={explainsRefusal(focusOwner) ? onSuspendedShortcut : undefined}
         onSliderShortcut={onSliderShortcut}
-        // 標準メニューを開いているあいだは鍵盤がメニューのもの（増分 5 の手直し A4 /
-        // GPT #3）。開いたまま Ctrl+Z / Delete が背後の地図へ抜けないようにする。
+        // 標準メニューを開いているあいだはキーボード操作をメニュー側で扱う（増分 5 の手直し A4 /GPT
+        // #3）。開いたまま Ctrl+Z / Delete が背後の地図へ渡らないようにする。
         onMenuOpenChange={setMenuBarOpen}
         onSetLocked={requestShellLock}
         onMapMount={onMapMount}
@@ -2895,8 +2902,8 @@ export function App(): JSX.Element {
             modalOpen={modalOwnsKeyboard}
             stopPlaybackRef={stopPlaybackRef}
             moveTimeRef={moveTimeRef}
-            // 項目 6（設計書 §I.3）: レールの右クリック。開閉は鍵盤の持ち主へ名乗り、
-            // 中身は既存の経路（錨表と同じ影響の板・存続期間の欄）へ渡すだけ。
+            // 項目 6（設計書 §I.3）: レールの右クリック。開閉はキーボード制御側へ登録し、中身は
+            // 既存の経路（錨表と同じ影響の画面・存続期間の欄）へ渡すだけ。
             onMenuOpenChange={setRailMenuOpen}
             onRequestCreateAnchor={requestCreateAnchorHere}
             onRequestAnchorDelete={requestRailAnchorDelete}
@@ -2932,8 +2939,9 @@ export function App(): JSX.Element {
                 historyCanUndo(historyRef.current) ||
                 store.getState().survey.removed !== null ||
                 toolPointUndoAvailable,
-              // 何が戻るのかまで言う（設計書 §C.8）。`runUndo` の文と同じ覚えから引く。道具が戻す点を
-              // 持っているあいだは、Ctrl+Z は履歴ではなくその点を戻すので、履歴の名前を言わない（B10 と B64）。
+              // 何が戻るのかまで表示する（設計書 §C.8）。`runUndo` の文と同じ記録から取得する。ツールが戻す
+              // 点を持っている間は、Ctrl+Z は履歴ではなくその点を戻すため、履歴の名前は表示しない（B10 と
+              // B64）。
               lastLabel: undoFrameLabelsRef.current.frameLabel(
                 historyRef.current,
                 store.getState().survey.removed !== null || toolHoldsUndoPoint,
@@ -3366,12 +3374,12 @@ export function App(): JSX.Element {
               // open menu ORs into shortcutsSuspended so Ctrl+Z 等 cannot mutate the
               // domain out from under the frozen menu model.
               onOpenChange={setContextMenuOpen}
-              // 増分 7（増分 5 からの送り / 設計書 §I.3）: 道具が下書きを持っている
-              // 局面の項目（確定・やめる）。中身はオプションバーの確定欄そのもの。
+              // 増分 7（増分 5 からの引き継ぎ / 設計書 §I.3）: 道具が下書きを持っているときの項目
+              // （確定・やめる）。中身はオプションバーの確定欄そのもの。
               optionBar={optionBarStore}
-              // 増分 8C（設計書 §E.1 V15）: 右クリックが測量の線に当たったときの
-              // 「この線を消す」。線は保存しないセッションの表示なので、押した先は
-              // ストアの 1 操作だけ（取り消しの記録も保存の印も触らない＝クリアと同じ）。
+              // 増分 8C（設計書 §E.1 V15）: 右クリックが測量の線に当たったときの「この線を消す」。
+              // 線は保存しないセッション上の表示なので、実行するのはストアの 1 操作だけ（取り消しの
+              // 記録も保存の印も変更しない＝クリアと同じ）。
               surveyItemsFor={surveyMenuItemsFor}
               onRemoveSurveyLine={removeSurveyLine}
             />

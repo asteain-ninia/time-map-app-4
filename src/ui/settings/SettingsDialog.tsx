@@ -150,8 +150,8 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
     onClose();
   }, [dialog, locked, onClose]);
 
-  // 増分 8D の手直し: ［保存］で「保存とバックアップ」を書くとき、世代が消える確認が出たら、
-  // 確認で「この数にする」を押して書けた時点でダイアログを閉じる。
+  // 増分 8D の手直し: ［保存］で「保存とバックアップ」を保存するとき、世代が消える確認が
+  // 表示されたら、確認で「この数にする」を押して保存できた時点でダイアログを閉じる。
   const [closeAfterShrink, setCloseAfterShrink] = useState(false);
   const keepSettingsRef = useRef<HTMLButtonElement>(null);
   const saveRef = useRef<HTMLButtonElement>(null);
@@ -227,8 +227,8 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
       return;
     }
     if (backup.dirty) {
-      // 増分 8D の手直し: 書き込みの成否を **待ってから** 閉じる。世代が消えるなら確認を出して
-      // 留まり、書けなければ理由を出して留まる（入力は残す）。
+      // 増分 8D の手直し: 書き込みの成否を **待ってから** 閉じる。世代が消えるなら確認を表示して
+      // 留まり、書けなければ理由を表示して留まる（入力は残す）。
       const outcome = await backup.apply();
       if (outcome === 'closed') return;
       if (outcome === 'needs-confirm') {
@@ -913,9 +913,9 @@ function generationText(backup: UseBackupSettings): string {
 }
 
 /**
- * 自動保存の間隔と残す世代の数。**アプリ全体の設定**なので「読むだけ」でも変えられる
- * （アプリ全体設定タブと同じ扱い。K-6 はプロジェクト設定だけを止める）。
- * ［適用］はこの節だけをその場で書き、ダイアログは閉じない。書き込み中は設定の画面ごと操作を止める。
+ * 自動保存の間隔と残す世代の数。**アプリ全体の設定**なので「読むだけ」でも変更できる（アプリ全体設定
+ * タブと同じ扱い。K-6 はプロジェクト設定だけを止める）。［適用］はこのセクションだけをその場で
+ * 保存し、ダイアログは閉じない。書き込み中は設定画面全体の操作を止める。
  */
 function BackupTab(props: {
   readonly backup: UseBackupSettings;

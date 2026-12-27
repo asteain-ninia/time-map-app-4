@@ -88,8 +88,9 @@ function returnedToOwnPlace(before: WorldCoordinate, stored: WorldCoordinate): b
 }
 
 /**
- * 保存する頂点が、動かす前と同じ点か。格子の外にある体が格子に揃うだけの差も、同じとみなす。ドラッグ全体で何も動かなかった
- * かを調べるときにだけ使う。頂点ごとに使うと、差の小さい頂点だけが元の位置に残り、形が崩れる（{@link alignsRigidly}）。
+ * 保存する頂点が、動かす前と同じ位置かを判定する。格子の外にある頂点が格子に揃うだけの差も、同じとみなす。ドラッグ
+ * 全体で何も動かなかったかを調べるときにだけ使う。頂点ごとに使うと、差の小さい頂点だけが元の位置に残り、形が崩れる
+ * （{@link alignsRigidly}）。
  */
 function staysInPlace(before: Vertex | undefined, stored: Vertex): boolean {
   return before !== undefined && samePointAcrossSeam(before.coordinate, stored.coordinate);

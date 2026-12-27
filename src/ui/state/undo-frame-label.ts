@@ -18,9 +18,9 @@ import { featuresAt } from '../live-lookup';
 import { commandLabelJa, RESULT_STRINGS } from '../shell/command-result';
 
 /**
- * この確定の対象の名前。触った地物が **1 つに定まるときだけ** 返す。2 つ以上（分割の片・結合・
- * 自動配色で色が変わった隣など）や、名前が空なら null で、枠は操作名だけを言う。消えた地物は
- * 確定前の根から引く。
+ * この確定の対象の名前。変更した地物が **1 つに定まるときだけ** 返す。2 つ以上（分割の片方・結合・
+ * 自動配色で色が変わった隣など）や、名前が空なら null で、表示枠には操作名だけを出す。消えた地物は
+ * 確定前のルートから取得する。
  */
 export function soleTouchedFeatureName(
   touched: ReadonlySet<DomainId>,

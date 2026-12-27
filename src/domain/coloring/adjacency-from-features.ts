@@ -216,8 +216,8 @@ function adjacencyAfterFromKnown(
   const layers = new Map<FeatureId, FeatureId | undefined>();
   const wanted = new Set<VertexId>();
   let sameNodes = a.size === b.size;
-  // 多数が変わるときは旧辺の列挙と新しい辺の走査を重ねず、全構築へ戻す。
-  // 速さだけの分岐で、どちらも同じグラフを答える。
+  // 多数が変わるときは古い辺の列挙と新しい辺の走査を両方行わず、全体の再構築に切り替える。
+  // 速度のための分岐で、どちらも同じグラフを返す。
   const limit = Math.max(16, Math.ceil(Math.max(a.size, b.size) / 4));
   for (const id of a.keys()) {
     if (!b.has(id)) {

@@ -326,8 +326,8 @@ export function verticesAt(root: DomainProject, time: TimePoint): VertexStore {
 }
 
 /**
- * {@link verticesAt} の表のうち、頂点 `ids` だけ（体は同じ）。確定の途中で書くたびに替わる根から、面の数枚だけを読むときに
- * 使う（全部の頂点の表を組み直さない）。
+ * {@link verticesAt} の表のうち、頂点 `ids` の分だけを返す（実体は同じ）。確定処理の途中で書き込むたびに差し替わる
+ * ルートから、一部の面情報だけを読むときに使う（全頂点の表を作り直さない）。
  */
 export function vertexBodiesAt(root: DomainProject, time: TimePoint, ids: Iterable<VertexId>): VertexStore {
   return vertexReader.read(sliceMemo.lookup(root, time), ids);

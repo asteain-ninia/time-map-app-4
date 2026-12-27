@@ -237,10 +237,10 @@ export function useContextMenuActions({
           isEmphasizedByOtherAxis: (fid) =>
             isEmphasizedByOtherAxisUnderFilter(resolution, s.filter, fid),
         },
-        // 「この年に歴史の錨を作成」の出し分け（増分 2 の手直し A5 / GPT#9）。組み立ては純粋で
-        // 錨の系列を知らないので、**対象の地物を組み立てと同じ判定で解いてから**ここで
-        // ドメインを引く。既に錨がある年では出したまま灰色にして理由を見せる
-        // （「押せる項目を押したら拒否される」をなくす、出す=起きる, 教訓 5.6）。
+        // 「この年に歴史の錨を作成」の出し分け（増分 2 の手直し A5 / GPT#9）。組み立ては純粋関数で
+        // 錨の系列を知らないので、**対象の地物を組み立てと同じ判定で求めてから**ここでドメインを
+        // 参照する。既に錨がある年では出したまま灰色にして理由を見せる（「押せる項目を押したら
+        // 拒否される」をなくす、出す=起きる, 教訓 5.6）。
         hasAnchorAt: (fid) => anchorExistsAt(fid, s.currentTime),
         endHereRefusal: (fid) => {
           const series = s.domain.histories.find((h) => h.featureId === fid)?.series;

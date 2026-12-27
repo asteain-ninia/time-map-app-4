@@ -493,8 +493,8 @@ export function keepsRecordedPresence(
  * （記録の始まり一覧の覚えと同じ作法）。索引の中身は読み手が書き換えない。
  */
 const indexByHistories = new WeakMap<readonly FeatureHistory[], Map<Calendar, ExistenceIndex>>();
-// 集約地物・直轄領、別の系列にも記録が載る地物は他の記録に左右される。
-// そうでない持ち主に限り、同じ系列を使う別の索引でも区間の答えを使い回す。
+// 集約地物・直轄領、および別の系列にも記録がある地物は他の記録に左右される。そうでない地物に限り、
+// 同じ系列を使う別の索引でも区間の計算結果を使い回す。
 const plainSourcesByIndex = new WeakMap<ExistenceIndex, ReadonlyMap<FeatureId, HistorySpans>>();
 const plainIntervalsBySource = new WeakMap<HistorySpans, readonly TimeInterval[]>();
 const plainOwnerBySource = new WeakMap<HistorySpans, boolean>();
@@ -728,9 +728,9 @@ export function existenceIntervals(index: ExistenceIndex, featureId: FeatureId):
   const spans = index.spansOf.get(featureId) ?? [];
   if (!spans.some(s => s.kind === FEATURE_KIND.Aggregate)) {
     const intervals = plainExistence(index, featureId);
-    // effectiveEnd は有効な次の始まりをその物で返す。全部が同じ境目の物で
-    // つながるなら、正の長さの区間の昇順と連続が証明済みなので並べ直す必要がない。
-    // 切れ目・別の表記・重複系列などは従来の暦による全体比較へ戻す。
+    // effectiveEnd は有効な次の始まりをそのまま返す。すべてが同じ境界のオブジェクトでつながるなら、
+    // 正の長さの区間の昇順と連続性が証明済みなので並べ直す必要がない。切れ目・別の表記・
+    // 重複系列などがある場合は、従来の暦による全体比較へ戻す。
     const first = intervals[0];
     const last = intervals[intervals.length - 1];
     const plain = first !== undefined && last !== undefined &&

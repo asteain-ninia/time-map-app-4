@@ -305,8 +305,8 @@ function viaPoleKm(
 }
 
 /**
- * 大円の弧を楕円体上で測った長さ（km）。弧は測る道具が描く `survey/great-circle-path` と同じ球面
- * 座標の弧を使う。扁平率が 0 でないときだけ呼ぶ。
+ * 大円の弧を楕円体上で測った長さ（km）。弧は計測ツールが描く `survey/great-circle-path` と同じ
+ * 球面座標の弧を使う。扁平率が 0 でないときだけ呼ぶ。
  */
 function ellipsoidGreatCircleKm(
   a: WorldCoordinate,

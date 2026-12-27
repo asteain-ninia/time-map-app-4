@@ -186,9 +186,9 @@ export interface ReparentToolControllerProps<S> {
    */
   readonly onModalChange?: ((open: boolean) => void) | undefined;
   /**
-   * 一覧で印を付けた地物（`markedFeatures`。増分 7 の中身 2b）。**2 件以上あるときは
-   * それが対象になる** ―― V8「3 件をまとめて連邦にする」の入口である。渡さない
-   * ホスト（単体の検査台）では従来どおり地図クリックだけで対象を掴む。
+   * 一覧で印を付けた地物（`markedFeatures`。増分 7 の中身 2b）。**2 件以上あるときはそれが
+   * 対象になる**。これは V8「3 件をまとめて連邦にする」の入口である。渡さないホスト（単体の
+   * 検証環境）では、従来どおり地図のクリックだけで対象を選ぶ。
    */
   readonly markedFeatureIds?: readonly FeatureId[] | undefined;
   /**
@@ -207,15 +207,17 @@ export interface ReparentToolControllerProps<S> {
     | null
     | undefined;
   /**
-   * 選んだ上位領域が後の年に居なくなるときの予告の文（B146）。居なくならなければ null。年の計算は
-   * 確定と同じなので、ホストが根から作って渡す（板は根を持たない）。
+   * 選んだ上位領域が、より新しい年に存在しなくなるときの予告文（B146）。存在しなくならなければ
+   * null。年の計算は確定処理と同じなので、ホストがルートから作って渡す（ダイアログはルートを
+   * 持たない）。
    */
   readonly parentAbsenceNotice?:
     | ((parentId: FeatureId, targetIds: readonly FeatureId[], carryAcrossAbsence?: CarryAcrossAbsence) => string | null)
     | undefined;
   /**
-   * 移す地物の後の記録への引き継ぎの予告の文（B160）。年の計算は確定と同じなので、ホストが根から
-   * 作って渡す（板は根を持たない）。`features` は確定と同じ、その年の地物（板が渡す）。
+   * 移動する地物の、より新しい年の記録への引き継ぎを予告する文（B160）。年の計算は確定処理と
+   * 同じなので、ホストがルートから作って渡す（ダイアログはルートを持たない）。`features` は
+   * 確定処理と同じ、その年の地物（ダイアログが渡す）。
    */
   readonly carryNotice?:
     | ((
@@ -248,8 +250,8 @@ export interface ReparentToolControllerProps<S> {
       ) => string | null)
     | undefined;
   /**
-   * 行き先がほかの年に持っていて、確定が使い回す直轄領の名前（B219）。選び方は確定と同じなので、ホストが根から
-   * 作って渡す（板は根を持たない）。
+   * 行き先がほかの年に持っていて、確定処理で再利用する直轄領の名前（B219）。選び方は確定処理と同じなので、
+   * ホストがルートから作って渡す（ダイアログはルートを持たない）。
    */
   readonly reusedDirectDomainName?:
     | ((ownerId: FeatureId, targetIds: readonly FeatureId[]) => string | undefined)
@@ -586,11 +588,12 @@ export function ReparentToolController<S>(
     [deferred, reparent],
   );
 
-  // 板が開いているあいだは鍵盤の持ち主が `modal` になる（＝背後で Ctrl+S / Delete が
-  // 走らない）。ほかの 3 道具と同じ形（`KnifeToolController` が手本＝増分 5 の手直し A4）。
-  // 板が出ていると名乗るのは **板の側の仕事**（司令塔の決定 (13)）。ここで
-  // `optionsOpen` を見て名乗ると、板を足すたびにこの effect を直す作業が要り、
-  // 増分 7 で実際に 5 枚ぶん漏れた。いまは `ReparentOptionsDialog` へ口を渡すだけ。
+  // ダイアログが開いているあいだはキーボード入力の受け手が `modal` になる（背後で Ctrl+S / Delete
+  // が実行されない）。ほかの 3 つのツールと同じ構成である（`KnifeToolController` を参考にした＝増分
+  // 5 の手直し A4）。表示中であることを通知するのは **ダイアログ側の責務**である（司令塔の決定
+  // (13)）。ここで `optionsOpen` を見て通知すると、ダイアログを追加するたびにこの effect を修正する
+  // 必要があり、増分 7 で実際に 5 つぶん漏れた。現在は `ReparentOptionsDialog` へコールバックを
+  // 渡すだけである。
   const onModalChange = props.onModalChange;
 
   // --- Keyboard: Escape (FR-78 / 設計書 §D.4). Active while a session runs.

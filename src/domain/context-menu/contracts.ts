@@ -106,13 +106,13 @@ export const FLOW_KIND = {
    */
   SetFeatureMark: 'setFeatureMark',
   /**
-   * 集約地物の **全下位領域**に印をつける（FR-48 後半 / 増分 7 の中身 3）。
-   * 展開はドメインの `leafDescendantIds` が行い、ここは相手の id だけを運ぶ。
+   * 集約地物の **全下位領域**に印をつける（FR-48 後半 / 増分 7 の項目 3）。展開はドメインの
+   * `leafDescendantIds` が行い、ここでは対象の id だけを渡す。
    */
   MarkSubtree: 'markSubtree',
   /**
-   * 印を付けた地物の所属をまとめて変える（増分 7 の中身 2b / V8）。所属変更の道具を
-   * 構え、印をそのまま対象として引き継ぐ。
+   * 印を付けた地物の所属をまとめて変える（増分 7 の項目 2b / V8）。所属変更ツールを準備し、印を
+   * 付けた地物をそのまま対象として引き継ぐ。
    */
   ReparentMarked: 'reparentMarked',
   /**

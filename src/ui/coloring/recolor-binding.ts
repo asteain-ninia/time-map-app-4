@@ -90,9 +90,9 @@ export function domainRootColorPort(
   intoLaterAnchors?: ReadonlySet<FeatureId>,
   arrivedUntil?: ReadonlyMap<FeatureId, TimePoint>,
 ): FeatureColorPort<DomainRoot> {
-  // その年に居る地物を id で引く表を、根ごとに 1 度だけ作る（`featureByIdAt` と同じく、同じ id が
-  // 2 つあれば先のもの）。塗り直しの計画は対象の全部について色を読むので、毎回並びを頭から
-  // 探すと件数の 2 乗になる（4 回目のバグ狩りの 1-2。5,000 件で 1 回に約 20ms）。
+  // その年に存在する地物を id で引く表を、ルートごとに 1 度だけ作る（`featureByIdAt` と同じく、同じ
+  // id が 2 つあれば先のもの）。塗り直しの計画は対象すべての色を読むので、毎回先頭から探すと件数の
+  // 2 乗になる（4 回目のバグ狩りの 1-2。5,000 件で 1 回に約 20ms）。
   const byIdOf = createFeatureByIdAt(time);
   return {
     colorOf(root: DomainRoot, id: FeatureId): ColorInfo | null {
@@ -117,10 +117,11 @@ export function domainRootColorPort(
       return { ...root, histories };
     },
     // 塗り直しの数千件をまとめて書く（4 回目のバグ狩りの 1-2）。1 件ずつの withColor は、書くたびに
-    // 根が新しくなるので `featuresAt` の覚えが外れ、居るかの確かめのたびに全系列を引き直していた
-    // （件数 × 系列数。5,000 件で 1 件消すと 0 年で約 1 秒、3000 年で約 3 秒）。居るかは最初の根で
-    // 1 度だけ見る ―― 色だけの書き込みは、その年に居る地物の顔ぶれを変えないので、1 件ずつ書いて
-    // 毎回確かめたのと同じ答えになる。居ない地物は 1 件ずつのときと同じく書かない。
+    // 根が新しくなるので `featuresAt` のキャッシュが無効になり、存在確認のたびに全系列を走査し
+    // 直していた（件数 × 系列数。5,000 件で 1 件消すと 0 年で約 1 秒、3000 年で約 3 秒）。
+    // 存在確認は最初の根で 1 度だけ行う。色だけの書き込みはその年に存在する地物の一覧を
+    // 変えないので、1 件ずつ書いて毎回確認したのと同じ結果になる。存在しない地物は 1 件ずつのときと
+    // 同じく書かない。
     withColors(root: DomainRoot, writes: readonly FeatureColorWrite[]): DomainRoot {
       const present = byIdOf(root);
       const live = writes

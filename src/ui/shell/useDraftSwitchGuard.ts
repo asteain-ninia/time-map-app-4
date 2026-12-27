@@ -410,8 +410,8 @@ export function useDraftSwitchGuard<S>(
       !('switchTool' in intent && intent.retainTool) &&
       lostWhat !== ''
     ) {
-      // 確認を挟んだあとも、失うものの文で言う（B406）。
-      // 錨を作る続き（retainTool）は続きの文が言うので、ここでは言わない。
+      // 確認を挟んだ後も、失う内容を示す文で通知する（B406）。錨を作る続き（retainTool）は続きの
+      // 処理の文で通知するため、ここでは通知しない。
       lostRef.current?.(lostWhat, DRAFT_LOSS_CAUSE.ToolSwitched, store.getState().currentTime);
     }
     if (intent === null) return;

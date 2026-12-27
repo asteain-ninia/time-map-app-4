@@ -1,5 +1,5 @@
-// ウィンドウを閉じる前の確認（FR-107）を、メインプロセスからの問い合わせへつなぐ hook。
-// 返り値は、FileOpsController が確認の処理を登録する口。
+// ウィンドウを閉じる前の確認（FR-107）を、メインプロセスからの問い合わせへつなぐ hook。返り値は、
+// FileOpsController が確認処理を登録するためのインターフェース。
 
 import { useCallback, useEffect, useRef, type RefObject } from 'react';
 import type { DomainRoot } from '../consistency-context';

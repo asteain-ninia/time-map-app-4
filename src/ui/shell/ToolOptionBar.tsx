@@ -71,13 +71,12 @@ import { TOOL_ID, editToolName } from './tools';
 const TOOLS_WITH_OWN_TARGET: ReadonlySet<ToolId> = new Set<ToolId>([
   TOOL_ID.EditReparent,
   TOOL_ID.EditMerge,
-  // 増分 5 の手直し C2（バグ狩り #5 / #6 / Fable J）: ナイフ・輪郭・穴あけも **自前の
-  // 対象**（`knife.targetId` / `ringEdit.targetId` / `drill.targetId`）を持つ。
-  // ところがこの 3 つは対象を選択へ昇格させる（`setActiveFeature`）ので、ここが
-  // `activeFeature` から作った名前を押し込むと **まだ掴んでいない地物の名前が対象欄に
-  // 出る** ―― 一覧で選んでからナイフを構えると、対象を 1 度も押していないのに
-  // 「アアウェン州（面・州）」と出て、次の一手の「切る面を押してください」と矛盾した。
-  // 所属・結ぶと同じく、押し込みは道具側に任せる。
+  // 増分 5 の手直し C2（バグ狩り #5 / #6 / Fable J）: ナイフ・輪郭・穴あけも **自前の対象**
+  // （`knife.targetId` / `ringEdit.targetId` / `drill.targetId`）を持つ。ところがこの 3 つは対象を
+  // 選択状態へ反映する（`setActiveFeature`）ため、ここで `activeFeature` から作った名前を設定すると
+  // **まだツールで選択していない地物の名前が対象欄に表示される**。一覧で選んでからナイフツールを
+  // 選ぶと、対象を 1 度もクリックしていないのに「アアウェン州（面・州）」と表示され、次の一手の
+  // 「切る面を押してください」と矛盾した。所属・結ぶと同じく、設定はツール側に任せる。
   TOOL_ID.EditKnife,
   TOOL_ID.EditRing,
   TOOL_ID.EditDrill,

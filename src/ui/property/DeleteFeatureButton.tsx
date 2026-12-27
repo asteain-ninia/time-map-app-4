@@ -28,9 +28,9 @@ import type { DeleteImpactView } from './delete-impact';
 import { PROPERTY_STRINGS } from './messages';
 
 /**
- * ボタンの文言（増分 7 の中身 5）。**「地物を削除」から言い換えた** ―― 素性欄には
- * 「この年で終了する」（入口 A）が別に立ったので、こちらが何をする側なのかを
- * 名乗らないと 2 つが見分けられない（設計書 §A.3 の 2 経路）。
+ * ボタンの文言（増分 7 の中身 5）。**「地物を削除」から言い換えた**。素性欄に「この年で終了する」
+ * （入口 A）が別に設けられたため、このボタンの動作を明示しないと 2 つを見分けられない（設計書 §A.3
+ * の 2 経路）。
  */
 export const DELETE_BUTTON_LABEL = PROPERTY_STRINGS.deleteAllYearsLabel;
 

@@ -98,12 +98,12 @@ export function buildApi(): TimeMapApi {
         // 何もせず破棄する。
         if (typeof requestId !== 'string' || requestId === '') return;
         // 受領確認 ACK（判定とは分離）: 判定を実行する前に同期的に、有効な購読者が存在することを
-        // メインプロセスへ返す。この ACK は購読ラッパー内で送るため、到達したことは App が
-        // `onCloseRequest` を購読済みであり元のドキュメントが生存している証になる。
-        // メインプロセスは短い ACK タイムアウトで購読者不在を検出できるため、
-        // 生存中に誤って安全でない終了側（fail-open）へ倒さない（`close-guard.ts` の ADR: 片方向
-        // `rendererLoaded` ラッチの根治）。送信失敗は無視する。
-        // ACK が届かなければメインプロセスは購読者不在として安全に処理する。
+        // メインプロセスへ返す。この ACK は購読ラッパー内で送るため、到達すれば App が
+        // `onCloseRequest` を購読済みであり、元のドキュメントが生存している確認になる。
+        // メインプロセスは短い ACK タイムアウトで購読者不在を検出できるため、生存中に誤って
+        // 安全でない終了側（fail-open）へ切り替えない（`close-guard.ts` の ADR: 片方向
+        // `rendererLoaded` ラッチの根治）。送信失敗は無視する。ACK が届かなければメインプロセスは
+        // 購読者不在として安全に処理する。
         void ipcRenderer.invoke(IPC_CHANNEL.CloseAck, { requestId }).catch(() => undefined);
         void (async (): Promise<void> => {
           let allow = false;

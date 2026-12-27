@@ -75,7 +75,7 @@ export interface TimelineProps<S> {
   /** ポップオーバーの開閉を合成ルートへ報せる（鍵盤の持ち主の導出）。 */
   readonly onPopoverOpenChange?: (open: boolean) => void;
   /**
-   * ドメインの根を引く口（錨レーンが系列を引くのに要る）。**合成ルートだけが型を
+   * ドメインのルートを取得する関数（錨レーンが系列を取得するのに要る）。**合成ルートだけが型を
    * 知っている**ので受け取る形にする。渡さなければレーンは空のまま。
    */
   readonly getRoot?: () => DomainProject;
@@ -96,8 +96,8 @@ export interface TimelineProps<S> {
    */
   readonly moveTimeRef?: MutableRefObject<MoveTime | null>;
   /**
-   * レールの右クリックメニューの開閉を名乗る口（決定 (13)。開いているあいだ鍵盤の持ち主は
-   * `modal`）。合成ルートでは、ファイルのドロップを止めるダイアログとは分けて持つ。
+   * レールの右クリックメニューの開閉を通知するコールバック（決定 (13)。開いているあいだキーボードの
+   * 占有者は `modal`）。合成ルートでは、ファイルのドロップを止めるダイアログとは分けて持つ。
    */
   readonly onMenuOpenChange?: (open: boolean) => void;
   /** 右クリック「この錨を消す」: 素性欄の錨表と同じ影響の板を合成ルートが出す。 */
@@ -372,8 +372,8 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
           refuse(RAIL_STRINGS.alreadyAtEdge(formatTimePoint(edge)));
           return;
         }
-        // 下書きの板で止まったら、動いたとは言わない（B112）。動いたら、端で止まったことと
-        // 捨てた下書きを 1 つの文で言う（普通の送りと同じ見張りが言う）。
+        // 下書きの確認ダイアログで止まったら、移動したとは通知しない（B112）。移動したら、端で
+        // 止まったことと捨てた下書きを 1 つの文で通知する（普通の送りと同じ監視処理が通知する）。
         t.jumpToTime(edge, undefined, () => {
           pendingMoveRef.current = {
             point: edge,
@@ -790,10 +790,10 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
   const spanDays = viewSpanDays(rail.view);
   const currentTimeLabel = formatTimePoint(t.currentTime);
   /**
-   * 開いている板を閉じる契機の指紋（共有の器の作法 4）。**プロジェクトを入れる**
-   * （2026-09-07 の手直し）―― 旧版は道具・モード・畳みだけだったので、別のファイルを
-   * 開いても「年月日 ▾」が開いたままで、**前のプロジェクトの年が入った欄**が残った。
-   * 時刻は入れない（再生の 1 コマごとに閉じてしまう ―― 追認した判断）。
+   * 開いているポップオーバーを閉じる契機を識別するキー（共有コンテナの規約 4）。**プロジェクトを
+   * 含める**（2026-09-07 の手直し）。旧版は道具・モード・折りたたみ状態だけだったので、別の
+   * ファイルを開いても「年月日 ▾」が開いたままで、**前のプロジェクトの年が入った欄**が残った。
+   * 時刻は入れない（再生の 1 コマごとに閉じてしまうため。追認した判断）。
    */
   const popoverCloseKey = `${mode}|${String(activeTool)}|${fold}|${String(projectLoadNonce)}|${String(lane.featureId)}`;
   const zoomFocusPx = rail.playheadOutside ? rail.view.pixelLength / 2 : rail.playheadPx;

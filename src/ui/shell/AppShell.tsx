@@ -82,16 +82,17 @@ export interface AppShellProps<S> {
    */
   readonly suspended?: boolean;
   /**
-   * 止めている間でも通すコマンド（増分 3）。**道具が鍵盤を持っているとき**だけ呼び出し側が
-   * 渡す（保存は道具に関係なく効いてほしい ―― 増分 1 の申し送り）。ダイアログが持って
-   * いるときは渡さない。
+   * ショートカットを無効化している間でも通すコマンド（増分 3）。**ツールがキーボードフォーカスを
+   * 持っているとき**だけ呼び出し側が渡す（保存はツールに関係なく効くようにするため ―― 増分 1 の
+   * 申し送り）。ダイアログが持っているときは渡さない。
    */
   readonly alwaysAllowedShortcuts?: ReadonlySet<CommandId> | undefined;
   /** 打ちかけの無い欄でも通さないコマンド（B405。道具が点を持っている間）。 */
   readonly editablePassthroughBlocked?: ReadonlySet<CommandId> | undefined;
   /**
-   * 止めている間に「効かなかった」ことを伝える口（増分 3）。ダイアログ・板・道具の下書きが
-   * 鍵盤を持っているときに呼び出し側が渡す（`focus-owner.ts` の `explainsRefusal`。B141）。
+   * ショートカットを無効化している間に「効かなかった」ことを通知するコールバック（増分 3）。
+   * ダイアログ・パネル・ツールの下書きがキーボードフォーカスを持っているときに呼び出し側が渡す
+   * （`focus-owner.ts` の `explainsRefusal`。B141）。
    */
   readonly onSuspendedShortcut?: ((id: CommandId, stroke: ToolKeyStroke) => void) | undefined;
   /**
@@ -100,9 +101,9 @@ export interface AppShellProps<S> {
    */
   readonly onSliderShortcut?: ((id: CommandId) => void) | undefined;
   /**
-   * メニューが開いた／閉じたことの報せ（増分 5 の手直し D4 / 設計書 §D.1 の「鍵盤の
-   * 持ち主」）。メニューを開いているあいだは鍵盤の持ち主がメニューになるので、呼び出し
-   * 側が `focusOwner` を 1 か所で導出できるように口だけ開けておく。
+   * メニューが開閉したことの通知（増分 5 の手直し D4 / 設計書 §D.1 の「鍵盤の持ち主」）。
+   * メニューを開いているあいだはキーボード入力の受け手がメニューになるため、呼び出し側が
+   * `focusOwner` を 1 か所で導出できるようにコールバックを受け取れるようにしておく。
    */
   readonly onMenuOpenChange?: (open: boolean) => void;
   readonly onSetLocked?: ((locked: boolean) => void) | undefined;

@@ -544,7 +544,8 @@ export function areaRingLabelVisible(
   viewport: Viewport,
   thresholds: LabelThresholds,
 ): boolean {
-  // 縮小した地図では、名前を出さない小さなリングが大半である。外接矩形の全体でもしきい値に届かなければ、頂点を通らない。
+  // 縮小した地図では、名前を出さない小さなリングが大半である。外接矩形の全体でもしきい値に届かなければ、頂点を
+  // 走査しない。
   const bounds = pointsRect(ring);
   if (bounds === undefined) return thresholds.areaMinOccupancy <= 0;
   const boundsPx = (bounds.maxLon - bounds.minLon) * (bounds.maxLat - bounds.minLat) * camera.zoom ** 2;
@@ -992,21 +993,21 @@ export interface FeaturePrimitivesResult {
    */
   readonly primitives: DrawPrimitive[];
   /**
-   * この呼び出しの周期考慮ビュークリッピングに残った確定済み地物の数
+   * この呼び出しで、周期を考慮したビュークリッピングに残った確定済み地物の数
    * （`selectVisibleFeatures(...).length`）。この件数を必要とする呼び出し側（HB-14 の
    * `data-visible-feature-count` 観測フック）が、フレームごとに O(n) の選択処理を 2 回実行せずに、
    * 描画要素の作成と同じクリッピング結果から件数を得られるように公開している（bughunt round-2、
-   * 重複処理の排除）。{@link primitives} に含まれる地物集合と完全に一致するため、
-   * フックと描画の結果が食い違わない（教訓 5.29、単一真実源）。
+   * 重複処理の排除）。{@link primitives} に含まれる地物集合と完全に一致するため、フックと描画の
+   * 結果が食い違わない（教訓 5.29、単一の情報源）。
    */
   readonly visibleCount: number;
 }
 
 /**
- * {@link buildFeaturePrimitives} の結果に、同じクリッピング処理で得た表示対象地物数を加えて返す純粋
- * 関数（教訓 5.29）。{@link buildFeaturePrimitives} はこの関数に処理を委譲しており、クリッピング、
- * LOD、描画帯ごとの並び順を 1 か所にまとめている。HB-14 の表示地物数も必要な呼び出し側は、
- * `selectVisibleFeatures` を二重に実行する代わりにこの関数を直接呼び、
+ * {@link buildFeaturePrimitives} の結果に、同じクリッピング処理で得た表示対象の地物数を加えて返す
+ * 純粋関数（教訓 5.29）。{@link buildFeaturePrimitives} はこの関数に処理を委譲しており、
+ * クリッピング、LOD、描画帯ごとの並び順を 1 か所にまとめている。HB-14 の表示地物数も必要な呼び出し
+ * 側は、`selectVisibleFeatures` を二重に実行する代わりにこの関数を直接呼び、
  * {@link FeaturePrimitivesResult.visibleCount} を参照する（bughunt round-2）。
  */
 export function buildFeaturePrimitivesWithVisible(

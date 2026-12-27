@@ -76,8 +76,8 @@ export interface AddPropertyFormProps {
   /** Cancel the whole add (教訓 5.2). */
   readonly onCancel: () => void;
   /**
-   * 保存が走っている間の文（増分 8B の中身 3 / `AddDraftPrompt.busyLabel`）。null・省略なら
-   * 普段どおり。出ている間は［保存］がこの文になって押せなくなり、読み上げにも流す。
+   * 保存中に表示する文（増分 8B の中身 3 / `AddDraftPrompt.busyLabel`）。null・省略なら通常どおり。
+   * 指定している間は［保存］の表示がこの文になって押せなくなり、読み上げにも流す。
    */
   readonly busyLabel?: string | null;
   readonly busy?: boolean;
@@ -91,9 +91,9 @@ export interface AddPropertyFormProps {
   readonly initialName?: string;
   readonly initialKindLabel?: string;
   /**
-   * 設定の「新規面の自動配色を既定で有効にする」を、保存の瞬間に読む口（4 回目の 1-5）。省略時は
-   * 「有効」（従来）。値を持たず口にするのは、板が開いている間に設定が変わっても保存の時点の値を
-   * 使うため。
+   * 設定の「新規面の自動配色を既定で有効にする」を、保存の瞬間に取得する関数（4 回目の 1-5）。
+   * 省略時は「有効」（従来）。値ではなく関数にするのは、フォームが開いている間に設定が変わっても
+   * 保存の時点の値を使うため。
    */
   readonly autoColorDefault?: () => boolean;
   /**
@@ -117,8 +117,8 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
   const busy = props.busy === true || busyLabel !== null;
   const [name, setName] = useState(props.initialName ?? '');
   const [kindLabel, setKindLabel] = useState(props.initialKindLabel ?? '');
-  // 打ちかけ（名前か種別に何か打たれている）の有無を、変わったときだけ押し込む側へ知らせる
-  // （増分 8B の手直し / 反証 2-2）。1 文字ごとには知らせない。
+  // 入力途中（名前か種別に何か入力されている）の有無を、変わったときだけ押し込む側へ知らせる（増分
+  // 8B の手直し / 反証 2-2）。1 文字ごとには知らせない。
   const dirty = name.length > 0 || kindLabel.length > 0;
   const onDirtyChange = props.onDirtyChange;
   useEffect(() => {
@@ -366,8 +366,8 @@ export function AddDraftForm(props: {
 }
 
 /**
- * 素性欄の位置に「新規の姿」を出す口（設計書 §C.2 の 27）。入力待ちが無ければ `null` を
- * 返すので、呼び出し側は「あれば新規の姿、無ければ普段の素性欄」を書ける。
+ * 素性欄の位置に「新規の姿」を表示するための関数（設計書 §C.2 の 27）。入力待ちが無ければ `null`
+ * を返すので、呼び出し側は「あれば新規の姿、無ければ普段の素性欄」と書ける。
  */
 export function addPromptToFormProps(prompt: AddDraftPrompt): AddPropertyFormProps {
   return {

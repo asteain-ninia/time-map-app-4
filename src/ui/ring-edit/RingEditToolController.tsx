@@ -178,9 +178,10 @@ export interface RingEditToolControllerProps<S> {
    */
   readonly onModalChange?: ((open: boolean) => void) | undefined;
   /**
-   * 輪郭を消す前の確認（`ring-delete-impact`）が出ていると名乗る口。**別の口にしてある**
-   * のは、上の `onModalChange` が「作図をやめますか」の確認のためのもので、2 つの板が
-   * 同じ口を取り合うと片方が閉じた瞬間にもう片方の名乗りまで消えるからである（決定 (13)）。
+   * 輪郭を消す前の確認ダイアログ（`ring-delete-impact`）が表示中であることを通知するコールバック。
+   * **別のコールバックにしてある**のは、上の `onModalChange` が「作図をやめますか」の
+   * 確認用だからである。2 つのダイアログが同じコールバックを共有すると、片方が閉じた瞬間にもう
+   * 片方の表示状態まで消えてしまう（決定 (13)）。
    */
   readonly onImpactModalChange?: ((open: boolean) => void) | undefined;
   /**

@@ -77,8 +77,9 @@ export function createProjectSettingsChangeCommand(
     ...(changed.length === 0 ? {} : { uiSettings: { ...base, ...toPersistedUiSettings(next) } }),
     ...(baseMap !== undefined ? { baseMap } : {}),
   };
-  // 取り消しの戻り先は元の根そのもの（ui の節の有無まで）。節を足すと、保存した中身（節無し）と
-  // 一致せず未保存の印が残る（GPT の審査）。節の無い根の設定は既定として店へ写し返される
-  // （`projectSettingsOfRoot`）。設定の変更は地物の形に触らないので、結果は空（選択の直しは何もしない）。
+  // 取り消しの戻り先は元のルートそのもの（ui セクションの有無まで含む）。セクションを追加すると、保存した
+  // 内容（セクション無し）と一致せず未保存の表示が残る（GPT の審査）。セクションの無いルートの設定は
+  // 既定値としてストアへ反映される（`projectSettingsOfRoot`）。設定の変更は地物の形状を変更しないため、
+  // 結果は空とする（選択状態の修正は何もしない）。
   return createStateSwapCommand(SETTINGS_COMMIT_KIND, label, root, finalState, EMPTY_COMMAND_RESULT);
 }

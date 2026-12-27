@@ -58,8 +58,8 @@ export interface FeatureColorPort<S> {
   colorOf(state: S, id: FeatureId): ColorInfo | null;
   withColor(state: S, id: FeatureId, color: ColorInfo): S;
   /**
-   * 並びの順に {@link withColor} を重ねた場合と同じ状態を、まとめて 1 度で返す任意の操作である。
-   * 塗り直しでは数千件を一度に書き込むことがあり、1 件ずつ書き込むと毎回状態全体を引き
+   * 並びの順に {@link withColor} を適用した場合と同じ状態を、まとめて 1 度で返す任意の操作である。
+   * 塗り直しでは数千件を一度に書き込むことがあり、1 件ずつ書き込むと毎回状態全体を作り
    * 直すことになる（4 回目のバグ狩りの 1-2）。この操作を持たないポートでは 1 件ずつ書き込む。
    */
   withColors?(state: S, writes: readonly FeatureColorWrite[]): S;

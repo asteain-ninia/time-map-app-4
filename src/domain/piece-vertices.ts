@@ -46,9 +46,9 @@ export function pieceCoordKey(c: WorldCoordinate): string {
 }
 
 /**
- * 片が共有する頂点の表。同じ座標の鍵は、どの片でも同じ頂点 id に解決する（Codex H2: 片ごとの表は、1 つの
- * 継ぎ目の点に別々の id を採番し、id での共有を黙って切っていた）。頂点の体は、最初に届いた片が 1 度だけ
- * `vertices` へ入れる（片落とし禁止 教訓5.1。重複なし）。
+ * 片が共有する頂点表。同じ座標の鍵は、どの片でも同じ頂点 id に解決する（Codex H2: 片ごとの表では、1 つの
+ * 継ぎ目の点に別々の id が採番され、id による共有が暗黙のうちに分断されていた）。頂点データは、最初に
+ * 処理した片が 1 度だけ `vertices` へ追加する（片落とし禁止 教訓5.1。重複なし）。
  */
 export interface VertexPool {
   /** coordKey → minted VertexId, shared across every piece (seam identity). */
@@ -93,9 +93,9 @@ export interface BuiltPieceShape {
 }
 
 /**
- * 輪の点の並び `ring` に頂点の id を当てる。元の頂点と同じ点は（使い回せるなら）元の id と体、ほかは新しい id。`pool` を
- * 共有する輪どうしは、同じ点に同じ id を引く。引いた鍵は `byCoord` に足す。世界を一周する輪を含む面の計算
- * （`world-ring/world-area-ops.ts`）の結果の輪も、点の並びをそのまま渡せる。
+ * 輪の点の並び `ring` に頂点 id を割り当てる。元の頂点と同じ点は（再利用できるなら）元の id と頂点データを使い、それ
+ * 以外は新しい id を割り当てる。`pool` を共有する輪どうしは、同じ点に同じ id を参照する。解決した鍵は `byCoord` に
+ * 追加する。世界を一周する輪を含む面の計算（`world-ring/world-area-ops.ts`）の結果の輪も、点の並びをそのまま渡せる。
  */
 export function pieceVertexIds(
   ring: readonly WorldCoordinate[],

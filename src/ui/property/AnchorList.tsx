@@ -326,9 +326,10 @@ export function AnchorList(props: AnchorListProps): JSX.Element {
     <div
       className="anchor-list-view"
       onKeyDown={(e) => {
-        // 一覧の中の Delete を大域へ渡すと、歴史の錨 1 つでなく地物全体の削除の確認が開く（B911）。既定の動きは止めない
-        // ので、存続期間の欄では文字を消せる。欄の外では、削除のしかたを言う。編集できないモードでは大域へ渡し、いつもの
-        // 断りの文を出す。歴史の錨の削除の確認も React の木ではこの中にあるので、確認の中の Delete には何も言わない。
+        // 一覧の中で Delete キーのイベントをグローバルな処理へ渡すと、歴史の錨 1 つではなく地物全体の削除確認が開く
+        // （B911）。既定の動作は止めないため、存続期間の入力欄では文字を消せる。入力欄の外では、削除のしかたを
+        // 表示する。編集できないモードではグローバルな処理へ渡し、通常どおり断りの文言を表示する。歴史の錨の
+        // 削除確認も React のコンポーネントツリー上はこの中にあるため、確認中の Delete キーには何もしない。
         if (e.key !== 'Delete' || intervalEditing === undefined) return;
         e.stopPropagation();
         const target = e.target as Element;

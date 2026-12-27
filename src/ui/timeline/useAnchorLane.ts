@@ -85,9 +85,9 @@ export function useAnchorLane<S>(
   calendar: Calendar,
   timelineMin: TimePoint,
   /**
-   * ドメインの根を引く口。**合成ルートだけが型を知っている**（セッションストアの
-   * `domain` は総称なので、この hook からは `DomainProject` と名乗れない）。渡されない
-   * ときはレーンを空のままにする（honest stub ―― 無い機能を有るように見せない）。
+   * ドメインのルートを取得する関数。**合成ルートだけが型を知っている**（セッションストアの `domain`
+   * は総称なので、この hook からは `DomainProject` として扱えない）。渡されないときはレーンを
+   * 空のままにする（honest stub。無い機能を有るように見せない）。
    */
   getRoot?: () => DomainProject,
 ): AnchorLaneBinding {

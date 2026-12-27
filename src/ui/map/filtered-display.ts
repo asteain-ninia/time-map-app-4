@@ -204,11 +204,11 @@ export function computeFilteredDisplay(
 const visibleOwnersCache = new WeakMap<FilteredDisplay, ReadonlyMap<VertexId, FeatureId>>();
 
 /**
- * 絞り込みを考慮した、掴める頂点の持ち主の表（B42）。絞り込みが無効なら `resolution.owners`（最初の
- * 持ち主）を返し、有効なら {@link visibleVertexOwners}（見えている地物の中で選び直した持ち主）を
- * 返す。当たり判定・候補・範囲選択・選択の見直し・プロパティ欄と右クリックの分類は、
- * すべてこの関数から持ち主を読む（§5.44）。古い表を直接読む箇所を残すと、年を動かしたときに持ち主が
- * 非表示の地物に書き換わってしまう。
+ * 絞り込みを考慮した、掴める頂点の持ち主の対応表を返す（B42）。絞り込みが無効なら
+ * `resolution.owners`（最初の持ち主）を返し、有効なら {@link visibleVertexOwners}（見えている地物の
+ * 中で選び直した持ち主）を返す。当たり判定・候補・範囲選択・選択の見直し・プロパティ欄と右クリックの
+ * 分類は、すべてこの関数から持ち主を取得する（§5.44）。古い表を直接参照する箇所を残すと、表示年を
+ * 変更したときに持ち主が非表示の地物に書き換わってしまう。
  */
 export function vertexOwnersUnderFilter(
   resolution: DisplayResolution,

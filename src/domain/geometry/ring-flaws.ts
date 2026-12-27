@@ -102,9 +102,10 @@ export function ringOverlapsOwnWorldTurn(continuous: readonly WorldCoordinate[])
 }
 
 /**
- * `flaws` に、`prior` より増えた傷があるか。増えた傷の種類を返す。言う順番は長さ 0 の辺、
- * 一直線（面積が無い）、自己交差である。全部同じ点の輪は一直線でもあるが長さ 0 の辺を先に言い、
- * 倍精度でもちょうど一直線の輪は自己交差ではなく面積が無いと言う（何を直せばよいか分かる案内にする）。
+ * `flaws` に `prior` より増えた不備があるか判定し、増えた不備の種類を返す。判定する順番は、長さ 0 の
+ * 辺、一直線（面積が無い）、自己交差である。すべての点が同じ位置にある輪は一直線でもあるが、長さ 0 の
+ * 辺を先に返す。倍精度浮動小数点でもちょうど一直線になる輪は、自己交差ではなく面積が無いと返す（何を
+ * 直せばよいか分かる案内にするため）。
  */
 export function grownFlaw(flaws: RingFlaws, prior: RingFlaws): RingFlawDetail | undefined {
   if (flaws.zeroLength > prior.zeroLength) return RING_FLAW_DETAIL.ZeroLengthEdge;

@@ -187,12 +187,12 @@ export function useSettingsDialog(
   const [appDraft, setAppDraft] = useState<AppSettings>(store.appSettings);
   const [errors, setErrors] = useState<readonly SettingsValidationError[]>([]);
 
-  // B215: プロジェクト設定の下書きの世代と、打ちかけかどうかを比べる相手（作ったとき、または最後に
-  // 確定したときの値）。読み込み・新規で世代が動いたら、下書きをいまのプロジェクトの値で作り直す。
-  // 打ちかけ（比べる相手から変えた欄）があれば、捨てたと言う。確定した値は打ちかけではない
-  // （保存とバックアップの確認待ちで、確定したあとも板が開いたままになる）。アプリ全体設定の下書きと
-  // その断りの理由はプロジェクトに属さない（1-3）ので残し、それ以外の理由（捨てた下書きへの理由・
-  // 読み込みの間の断り）は消す。
+  // B215: プロジェクト設定の下書きの世代と、編集途中かどうかを比較する基準値（作成時または最後に
+  // 確定したときの値）。読み込みや新規作成で世代が変わったら、下書きを現在のプロジェクトの値で作り
+  // 直す。編集途中（基準値から変更した欄）があれば、破棄した旨を表示する。確定した値は
+  // 編集途中ではない（保存とバックアップの確認待ちでは、確定した後もダイアログが開いたままになる）。
+  // アプリ全体設定の下書きとその拒否理由はプロジェクトに属さない（1-3）ので残し、それ以外の理由
+  // （破棄した下書きの理由・読み込み中の拒否理由）は消す。
   const seedRef = useRef({
     nonce: store.projectLoadNonce,
     settings: store.projectSettings,
@@ -242,8 +242,8 @@ export function useSettingsDialog(
   );
 
   /**
-   * プロジェクト設定が変わっていて、読み込みの間なら真。アプリ全体設定だけなら断らない（店と同じ。
-   * アプリ全体設定はプロジェクトの中身ではない＝1-3）。
+   * プロジェクト設定が変更されており、読み込み中なら真。アプリ全体設定だけなら拒否しない（ストアと
+   * 同じ。アプリ全体設定はプロジェクトの内容ではない＝1-3）。
    */
   const refusedDuringLoad = (changedProject: readonly ProjectSettingKey[]): boolean =>
     (changedProject.length > 0 || store.hasStagedBaseMap?.() === true) &&
@@ -252,13 +252,12 @@ export function useSettingsDialog(
   const confirm = useCallback((approval?: PreparedProjectSettingsChange): ConfirmResult => {
     const refused: ConfirmResult = { status: CONFIRM_STATUS.Rejected, changedProject: [], changedApp: [], errors: [] };
     if (approval !== undefined && !canEdit) return refused;
-    // K-6「読むだけ」の関門（教訓 5.13）。ここが**実際に書き込む唯一の場所**なので、
-    // 見た目（disabled）とは別にもう一度権限を確かめる。プロジェクト設定は 1 件も
-    // 書かず、検証もしない — 「読むだけ」では直しようがない値を理由に確定全体を
-    // 拒むと、裁定で「変更してよい」とされたアプリ全体設定まで保存できなくなる。
-    // 早期に分岐を分けているのは、以降の本流（プロジェクト側の検証・タイムライン
-    // ・パレットの原子的経路）を丸ごと飛ばすことを一目で見えるようにするため
-    // （教訓 5.9: 排他分岐が重要処理を黙って飛ばしていないか）。
+    // K-6「読むだけ」のチェック（教訓 5.13）。ここが**実際に書き込む唯一の場所**なので、見た目
+    // （disabled）とは別にもう一度権限を確認する。プロジェクト設定は 1 件も書き込まず、検証もしない
+    // — 「読むだけ」では修正できない値を理由に確定全体を拒否すると、裁定で「変更してよい」とされた
+    // アプリ全体設定まで保存できなくなる。早い段階で分岐しているのは、以降の処理（プロジェクト側の
+    // 検証・タイムライン・パレットの原子的経路）を丸ごとスキップすることを一目で
+    // 分かるようにするため（教訓 5.9: 排他分岐が重要処理を黙って飛ばしていないか）。
     if (!canEdit) {
       const appOnlyV = validateAppSettings(appDraft);
       if (!appOnlyV.ok) {

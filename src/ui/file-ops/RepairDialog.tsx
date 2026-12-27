@@ -70,8 +70,8 @@ export interface RepairDialogProps {
   /** Front-most z-index from U20's z-order model (FR-112 前面化). */
   readonly zIndex?: number;
   /**
-   * 対象の地物を名前で呼ぶための引き先（増分 8D の手直し / 設計書 §H.1）。読み込んだ
-   * プロジェクトから作る（{@link buildRepairNamer}）。無ければ報告の名前の欄だけで呼ぶ。
+   * 対象の地物を名前で呼ぶための参照先（増分 8D の手直し / 設計書 §H.1）。読み込んだ
+   * プロジェクトから作る（{@link buildRepairNamer}）。無ければ報告の名前の欄だけを使う。
    */
   readonly namer?: RepairNamer | undefined;
   /**

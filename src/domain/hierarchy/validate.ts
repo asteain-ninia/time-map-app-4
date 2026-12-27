@@ -336,8 +336,9 @@ function shouldRememberUnionParts(before: AreaSignature | undefined, after: Area
 }
 type FlatShapeMemoEntry = { readonly signature: FlatAreaSignature; readonly verdict: AggregateShapeVerdict };
 
-// 追加の控えは全体で上限を設ける（直近の控えと木の共有は従来どおり）。上限を超えれば古い追加の控えを捨て、
-// 次に同じ面が来てもふつうに和を検査する。座標の値の比べを省略して当たりとすることはない。
+// 追加の控え（キャッシュ）は全体で上限を設ける（直近の控えと木の共有は従来どおり）。上限を超えたら古い
+// 追加の控えを破棄し、次に同じ面が来たときは通常どおり和を検査する。座標の値の比較を省略して
+// 一致とみなすことはない。
 const MAX_PREVIOUS_FLAT_VALUES = 200_000;
 const MAX_PREVIOUS_FLAT_ENTRIES = 4_096;
 

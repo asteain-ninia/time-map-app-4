@@ -1,6 +1,7 @@
-// 右の欄の［保存］の結果の文（B172）。保存の操作名は変えた欄に合わせてあり（`edit-label.ts`）、
-// 錨が増えたかは文に出ていなかった。**保存の前後の根を比べて**、その年の錨が新しくできたときだけ、
-// 結果の文の後ろに「この年に錨を作りました」を続ける。取り消しの文は操作名だけで言う（変えない）。
+// 右の欄の［保存］の結果メッセージ（B172）。保存の操作名は変更した欄に合わせてあるが
+// （`edit-label.ts`）、錨が増えたかどうかは文に表示されていなかった。保存前後の **ルート** を
+// 比べて、その年の錨が新しく作られたときだけ、結果の文の後ろに「この年に錨を作りました」を続ける。
+// 取り消し時の文は操作名だけにする（変えない）。
 import type { FeatureId } from '../../domain/ids';
 import { findHistoryIn } from '../../domain/editing/containing-history';
 import type { DomainProject } from '../../domain/persistence/serialize';

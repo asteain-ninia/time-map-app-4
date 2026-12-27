@@ -28,7 +28,10 @@ export interface AnchorSectionProps {
   readonly calendar: Calendar;
   readonly selectedAnchorId: AnchorId | null;
   readonly onSelectAnchor: (entry: AnchorEntry) => void;
-  /** 選んでいる歴史の錨の存続期間を直す口。直せるとき（鍵が開いていて、口が繋がっている）だけ渡す。 */
+  /**
+   * 選択中の歴史の錨の存続期間を編集するためのインターフェース。編集できるとき（ロックが
+   * 解除されていて、処理が接続されているとき）だけ渡す。
+   */
   readonly intervalEditing?: IntervalEditing;
   /** 錨を消す前の板の中身を尋ねる口（一緒に終わる集約地物 B78、消した後のこの地物 1-3）。 */
   readonly describeAnchorDelete?: (

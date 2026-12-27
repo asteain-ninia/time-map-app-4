@@ -103,7 +103,7 @@ export function existingSlicesAtStarts(
 /** {@link deleteFeatureFromHistories} の結果: 消した後の系列と、地物の生死。 */
 export interface HistoryDeletionOutcome {
   readonly histories: readonly FeatureHistory[];
-  /** 全部の年から居なくなった系列の持ち主（対象と、どの年にも存在しなくなって記録ごと落とした集約地物）。 */
+  /** すべての年から存在しなくなった系列の持ち主（対象と、どの年にも存在しなくなって記録ごと削除した集約地物）。 */
   readonly deleted: ReadonlySet<DomainId>;
   /** 消した後も系列を持って生き残った地物。 */
   readonly survived: ReadonlySet<DomainId>;

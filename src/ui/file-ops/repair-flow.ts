@@ -294,16 +294,17 @@ const DETAIL_TEXT: Readonly<Record<string, string>> = {
 };
 
 /**
- * 修復方法の **画面の文**（増分 8D / N-22）。ふだんは U14 の文（`option.label`）をそのまま使い、対象の名前や件数を
- * 言う方法だけを画面側で組み立てる。
+ * 修復方法の **画面の文**（増分 8D / N-22）。ふだんは U14 の文言（`option.label`）をそのまま使い、対象の名前や
+ * 件数を含める方法だけを画面側で組み立てる。
  */
 export function repairOptionText(
   option: RepairOption,
   inc?: Inconsistency,
   namer?: RepairNamer,
 ): string {
-  // 孤立した歴史を「捨てる」方法は、中に何件の地物の記録があるかを言う（本体の取り込み）。
-  // 持ち主が居ないだけで中身はあるので、件数を見せないと「空のものを片付ける」と読める。
+  // 孤立した歴史を「捨てる」選択肢では、中に何件の地物の記録があるかを表示する（本体の取り込み）。
+  // 持ち主がいないだけで中身は存在するため、件数を見せないと「空のものを片付ける」と誤解される
+  // 恐れがある。
   if (option.id === REPAIR_OPTION.DropOrphanHistory && inc !== undefined && namer !== undefined) {
     const members = inc.featureIds.reduce(
       (sum, id) => sum + (namer.historyMembers(id)?.length ?? 0),
@@ -330,8 +331,8 @@ export { REPAIR_OPTION_TEXT };
 
 /**
  * どの行も **最初の方法を選んだ状態**から始める（増分 8D / 設計書 §E.1 の V14 の手順 (b)）。
- * 修復方法の並びは「おすすめ順で、先頭が既定」（U14 の `repairOptionsFor`）。方法が 1 つしか
- * 無い行はラジオを出さないので、ここで選んでおかないと［修復して読み込む］が押せない。
+ * 修復方法の並びは「おすすめ順で、先頭が既定」（U14 の `repairOptionsFor`）。方法が 1 つしか無い
+ * 行はラジオボタンを表示しないため、ここで選んでおかないと［修復して読み込む］が押せない。
  */
 export function defaultRepairChoices(rows: readonly RepairRow[]): RepairChoices {
   let choices = EMPTY_REPAIR_CHOICES;
@@ -648,9 +649,9 @@ export function applyChosenRepairs(
       continue;
     }
     const overlapDrop = optionId === REPAIR_OPTION.DropOverlappingFeature && isSpatialOverlap(row.inconsistency);
-    // 年ごとの行に入る直前に1回だけ: 置き場より前の修復（孤立した歴史の取り込み・重複した歴史の除外など）で
-    // 歴史が変わっていたら全体を検査し直し、解けた年ごとの行（重複・重なり以外も含む）には直し方を当てない。
-    // 置き場の行で検査済みの歴史なら追加しない（B58。仮決定21の一般化）。
+    // 年ごとの行に入る直前に 1 回だけ行う。置き場より前の修復（孤立した歴史の取り込み・重複した歴史の
+    // 除外など）で歴史が変わっていたら全体を検査し直し、解消された年ごとの行（重複・重なり以外も含む）には
+    // 修復方法を適用しない。置き場の行で検査済みの歴史なら追加しない（B58。仮決定 21 の一般化）。
     if (row.inconsistency.atTime !== undefined && !isDuplicateFeature(row.inconsistency) && !overlapDrop && !timeRowRecheckDone) {
       timeRowRecheckDone = true;
       recheckIfChanged();

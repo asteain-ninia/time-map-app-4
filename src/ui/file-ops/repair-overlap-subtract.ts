@@ -105,10 +105,10 @@ function active(request: SubtractRequest, time: TimePoint, calendar: Calendar): 
 }
 
 /**
- * 輪に増えた頂点が、元の辺の途中にあるものだけか。元の頂点は元の順序のまま全部残り、その体も
- * 変わらないこと。削除・置き換え・並び替えは許さない。辺の上かは共有頂点を入れる側と同じ幅
- * （`liesMidWay`）で見る。丸めた角は元の辺から目盛り未満ずれるため、ちょうど一直線では通らない。1〜2 点で世界を
- * 一周する輪の辺は、輪の向きにたどる（半周以上の辺を割った点も、元の辺の途中にある）。
+ * 輪に追加された頂点が、元の辺の途中にあるものだけかを判定する。元の頂点は元の順序のまま全部残り、その体も
+ * 変わらないこと。削除・置き換え・並び替えは許さない。辺の上にあるかは、共有頂点を追加する側と同じ許容幅
+ * （`liesMidWay`）で判定する。丸めた角は元の辺から目盛り未満ずれるため、厳密な一直線の判定では通らない。1〜2
+ * 点で世界を一周する輪の辺は、輪の向きにたどる（半周以上の辺を割った点も、元の辺の途中にある）。
  */
 function ringOnlyGainedMidEdgeVertices(ring: Ring, after: readonly VertexId[], beforeStore: VertexStore, afterStore: VertexStore): boolean {
   const before = ring.vertexIds;
@@ -164,9 +164,9 @@ function sameFeatureRecord(f: Feature, beforeStore: VertexStore, g: Feature, aft
 }
 
 /**
- * 削ると選んだ地物以外の土地を変えない。削る側も元に無い土地を得ない。問題があれば理由を返し、
- * 無ければ undefined。削る側のはみ出しは座標の丸めの細片までは許す（斜めの切り口の角は目盛りへ
- * 丸められて元の外へ細片ぶん出る）。
+ * 削ると選んだ地物以外の土地を変えない。削る側も元に無い土地が増えないこと。問題があれば理由を
+ * 返し、無ければ undefined を返す。削る側のはみ出しは、座標の丸めによる細片までは許容する（斜めの
+ * 切り口の角は目盛りへ丸められて元の範囲外へ細片分はみ出す）。
  */
 function preservesLandAt(before: DomainProject, after: DomainProject, time: TimePoint, adjusted: ReadonlySet<FeatureId>): SubtractRejection | undefined {
   const a = featuresAt(before, time), b = featuresAt(after, time);
@@ -278,11 +278,12 @@ export function subtractRepairPeriods(root: DomainProject, requests: readonly Su
       if (!active(requests[i]!, time, calendar)) continue;
       const conflict = valid[i]!.conflict;
       const scoped = { ...conflict, time: { kind: 'point' as const, at: time } };
-      // 座標の目盛りより細い重なりは、削っても丸めで残る。読み込みの検査が挙げない重なりなので、残っていても断らない。
+      // 座標の目盛りより細い重なりは、削っても丸めによって残る。読み込み検査で検出されない重なりなので、残っていても
+      // 拒否しない。
       const counted = (state: DomainProject): boolean => overlapsAt(scoped, state).some(pair => pair.belowGrid !== true);
       if (counted(work)) return rejected(SUBTRACT_REJECTION.OverlapRemains);
-      // 共通部分を計算できない形では、重なりが残っていても上の確かめは「重なり無し」と答える。
-      // 元の記録で重なっていた年に削る側の形が元のままなら、削れていないので断る。
+      // 共通部分を計算できない形状では、重なりが残っていても上記のチェックでは「重なり無し」と
+      // 判定される。元の記録で重なっていた年に削る側の形が元のままなら、削れていないため拒否する。
       const adjustAt = (state: DomainProject) => participantsAt(scoped, state).find(({ id }) => id === requests[i]!.choice.adjust);
       if (JSON.stringify(adjustAt(root)) === JSON.stringify(adjustAt(work)) && counted(root)) {
         return rejected(SUBTRACT_REJECTION.OverlapRemains);

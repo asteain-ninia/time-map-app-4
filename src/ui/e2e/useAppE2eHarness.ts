@@ -1,5 +1,5 @@
-// E2E 専用の操作口（合成データの投入・規模の集計・末端地物の報告）を、組み立て（App.tsx）の決まった位置で
-// 登録する hook。E2E ブリッジが無い本番のビルドでは、登録は何もしない。
+// E2E 専用の操作インターフェース（合成データの投入・規模の集計・末端地物の報告）を、App.tsx の所定の
+// 位置で登録する hook。E2E ブリッジが無い本番ビルドでは、登録は何もしない。
 
 import { useCallback, useEffect } from 'react';
 import { createSessionStore } from '../state/store';
@@ -54,7 +54,7 @@ export function useAppE2eHarness(
   );
 
   // 増分 6: **1 地物が 5 万錨**の投入口（T-2）。設計書 §F.2 の受け入れ条件がその規模で
-  // 書かれている。集約地物の下位領域の形も作れる ―― 系列を引く経路が違うので別に測る。
+  // 書かれている。集約地物の下位領域の形も作れる。系列を取得する経路が違うので別に計測する。
   useEffect(
     () =>
       registerE2eHarnessAction(globalThis, 'loadSyntheticAnchors', (count, options) => {
@@ -63,8 +63,8 @@ export function useAppE2eHarness(
     [store, reflectSynthetic],
   );
 
-  // 増分 8B の手直し: 末端地物の中身を表示と独立に読む口（T-2）。分割の E2E が片の数・
-  // 元の地物の id と素性・年表・片の重なり・点の持ち主をドメインの値で確かめる。
+  // 増分 8B の手直し: 末端地物の内容を表示とは独立に読み取る仕組み（T-2）。分割の E2E テストが、
+  // 片の数・元の地物の id と素性・年表・片の重なり・点の持ち主をドメインの値で検証する。
   useEffect(
     () =>
       registerE2eHarnessAction(globalThis, 'getLeafReport', (query) => {

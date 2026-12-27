@@ -87,8 +87,8 @@ export function reparentCarryNotice(
     ...(carryAcrossAbsence === undefined ? {} : { carryAcrossAbsence }),
   });
   const lines: string[] = [];
-  // 引き継ぐ年と止まる年が同じ地物をまとめる。地物によって違えば、どの地物の話かを名前で言う
-  // （まとめて言うと、同じ年に「適用する」と「維持する」が並ぶ。B469）。
+  // 引き継ぐ年と止まる年が同じ地物をまとめる。地物によって違えば、どの地物のことかを名前で示す
+  // （まとめて表示すると、同じ年に「適用する」と「維持する」が並ぶ。B469）。
   const ranges = new Map<string, { carried: string[]; stops: string[]; names: string[] }>();
   for (const p of plans) {
     const removed = removedRecords?.get(p.targetId) ?? [];

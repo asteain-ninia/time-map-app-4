@@ -108,10 +108,10 @@ export interface HelpToolsControllerProps {
    */
   readonly onRequestBasemapReplace?: () => void;
   /**
-   * FR-117 診断情報のエラーログ（G-19 / N-34）。**ロガーは動いていてファイル沈め口も繋がって
-   * いるのに、パネルが固定の空文言を描いていた**（表示側だけ未結線）。App が持っている
-   * 唯一のロガーをここへ渡すと、記録済みのエラーがそのまま出る。渡されなければ従来どおり
-   * 空文言（honest stub — 嘘の「ログ 0 件」を出すよりは「未結線」を保つ）。
+   * FR-117 診断情報のエラーログ（G-19 / N-34）。**ロガーは動いていてファイル出力先も
+   * 繋がっているのに、パネルが固定の空の文言を表示していた**（表示側だけ未結線）。App が持っている
+   * 唯一のロガーをここへ渡すと、記録済みのエラーがそのまま表示される。渡されなければ従来どおり空の
+   * 文言（honest stub — 嘘の「ログ 0 件」を出すよりは「未結線」を保つ）。
    */
   readonly logger?: DiagnosticLogger;
   /**
@@ -122,13 +122,13 @@ export interface HelpToolsControllerProps {
    */
   readonly onPrepareProjectSettingsChange?: SettingsStorePort['prepareProjectSettingsChange'];
   /**
-   * 選んで［保存］を待っている背景地図の画像の置き場（バグ狩り 2026-11-08-4 の 1-4）。設定の板の
-   * 店の口へ「あるか」「捨てる」として混ぜる。ここは渡すだけ。
+   * 選択後に［保存］を待っている背景地図の画像の置き場（バグ狩り 2026-11-08-4 の 1-4）。設定
+   * パネルのストア向けインターフェースに「あるか」「捨てる」として加える。ここでは受け渡すだけ。
    */
   readonly basemapStaging?: { has(): boolean; discard(): void };
   /**
-   * 捨てた打ちかけを状態行へ言う口（描く道具と同じ口。B112）。設定を開いたままプロジェクトが替わり、
-   * プロジェクト設定の打ちかけを捨てたときに呼ぶ（B215）。
+   * 破棄した編集中の内容をステータスバーへ通知するコールバック（描画ツールと同じもの。B112）。設定を
+   * 開いたままプロジェクトが切り替わり、プロジェクト設定の編集内容を破棄したときに呼ぶ（B215）。
    */
   readonly onDraftLost?: DraftLostHandler;
   /** 設定の画面で変えて［保存］していない値を、終了の確認へ知らせる口（B447）。ここは渡すだけ。 */
@@ -157,10 +157,12 @@ export function HelpToolsController(props: HelpToolsControllerProps): JSX.Elemen
   // （ここで独自のモード判定を書かない）。live 購読なので、ダイアログを開いたままモードを
   // 切り替えても追従する。
   const editable = useStore(store, (s) => canEdit(s.mode));
-  // B215: 読み込み・新規で描き直す。設定の板へ渡す口は描くときの店の写しなので、描き直さないと
-  // 替わったあとのプロジェクトの値と世代の印が板へ届かない（「読むだけ」のまま替わるとモードも動かない）。
+  // B215: 読み込み・新規作成時に再描画する。設定パネルへ渡す値は描画時点のストアのスナップショットなので、
+  // 再描画しないと切り替え後のプロジェクトの値と世代を示す値がパネルへ届かない（「読むだけ」のまま切り
+  // 替わるとモードも更新されない）。
   useStore(store, (s) => s.projectLoadNonce);
-  // B603: アプリ全体設定が変わったときも描き直す（書き込めなかった値を店が戻したことを、開いている設定へ届ける）。
+  // B603: アプリ全体設定が変わったときも再描画する（書き込めなかった値をストアが戻したことを、開いている設定画面へ
+  // 反映する）。
   useStore(store, (s) => s.appSettings);
 
   // HB-8 / HB-9 — register all five handlers on the shared registry and tear them
@@ -239,8 +241,8 @@ export function HelpToolsController(props: HelpToolsControllerProps): JSX.Elemen
             store.getState().currentTime,
           ),
       };
-      // 増分 8D: 「保存とバックアップ」の節は型付き IPC（アプリ側の設定と世代の一覧）を
-      // 直に使う。preload が公開していない環境（jsdom の単体試験）では渡さない。
+      // 増分 8D: 「保存とバックアップ」のセクションは、型付き IPC（アプリ側の設定と世代の一覧）を
+      // 直接使う。preload が公開していない環境（jsdom の単体テスト）では渡さない。
       const backupPort = (globalThis as { timeMapApi?: BackupSettingsPort }).timeMapApi;
       return (
         <SettingsDialog
@@ -250,8 +252,8 @@ export function HelpToolsController(props: HelpToolsControllerProps): JSX.Elemen
           backupPort={backupPort}
           draftStatus={props.settingsDraftStatus}
           onConfirmModalChange={props.onSettingsConfirmModalChange}
-          // 保存でいまの年が範囲の外へ出て、道具が聞く価値のある描きかけを持っているなら、保存の前に聞く
-          // （B492）。描きかけの有無は、終了の確認が数えるのと同じ口（追加・分ける・輪郭・穴あけの 4 つ）。
+          // 保存で現在の年が範囲外に出て、ツールに確認が必要な描きかけがある場合は、保存の前に確認する
+          // （B492）。描きかけの有無は、終了確認と同じ判定（追加・分ける・輪郭・穴あけの 4 つ）を使う。
           drawingLostBySaving={(next) =>
             readProjectDrawing(store) !== null &&
             store.getState().timeRangeMovesCurrentTime(next.timelineMinYear, next.timelineMaxYear)

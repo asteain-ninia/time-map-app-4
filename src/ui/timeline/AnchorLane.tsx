@@ -201,10 +201,10 @@ export function AnchorLane(props: AnchorLaneProps): JSX.Element {
           ? 'only-origin'
           : 'none';
 
-  // 器の実寸。**高さだけが変わる場合も測り直す**（2026-09-07 の手直し）―― レーンは
-  // 窓が低いと 28px → 20px に縮むが、旧版は描き直しの契機が「系列・表示範囲」だけだったので
-  // canvas の内部解像度が 28px のまま残り、縦に潰れた絵が出ていた。
-  // `devicePixelRatio` の変化（別の画面へ窓を移す）でも測り直す。
+  // コンテナの実寸。**高さだけが変わる場合も測り直す**（2026-09-07 の手直し）。レーンはウィンドウが
+  // 低いと 28px → 20px に縮むが、旧版は描き直しの契機が「系列・表示範囲」だけだったので、canvas の
+  // 内部解像度が 28px のまま残り、縦に潰れた描画になっていた。`devicePixelRatio` の変化（別の画面へ
+  // ウィンドウを移す）でも測り直す。
   const [metrics, setMetrics] = useState({ width: 0, height: 0, dpr: 1 });
   useLayoutEffect(() => {
     const canvas = canvasRef.current;

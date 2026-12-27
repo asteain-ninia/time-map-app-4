@@ -264,8 +264,8 @@ export function dispatchMenuItem(
     }
     case MENU_ITEM_KIND.MarkTarget:
     case MENU_ITEM_KIND.UnmarkTarget: {
-      // 対象の印（増分 7 / 設計書 §D.5）。強調のペアと同じ形で、**出した項目が向きを
-      // 決める** ―― ラベルが約束したことがそのまま起きる（教訓 5.6）。
+      // 対象の印（増分 7 / 設計書 §D.5）。強調のペアと同じ形で、**表示した項目が動作を決める**――
+      // 表示したラベルどおりの操作が行われる（教訓 5.6）。
       if (ft === null) return blocked(DISPATCH_BLOCKED_KIND.NoFeatureTarget);
       return {
         kind: FLOW_KIND.SetFeatureMark,

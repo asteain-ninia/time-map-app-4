@@ -146,9 +146,9 @@ function measureOverflowSlots(
 export interface OptionBarProps {
   readonly store: OptionBarStore;
   /**
-   * 「≫」を開いた／閉じたことの報せ（増分 5 の手直し D3 / 設計書 §D.1 の「鍵盤の
-   * 持ち主」）。開いているあいだは鍵盤の持ち主がポップオーバーになるので、呼び出し側が
-   * `focusOwner` を 1 か所で導出できるように口だけ開けておく。
+   * 「≫」を開閉したことの通知（増分 5 の手直し D3 / 設計書 §D.1 の「鍵盤の持ち主」）。
+   * 開いているあいだはキーボード入力の受け手がポップオーバーになるため、呼び出し側が `focusOwner`
+   * を 1 か所で導出できるようにコールバックを受け取れるようにしておく。
    */
   readonly onOverflowOpenChange?: (open: boolean) => void;
 }

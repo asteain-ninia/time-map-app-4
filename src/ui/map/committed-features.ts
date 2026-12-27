@@ -312,15 +312,15 @@ export function computeCommittedFeatures(
   displayControl: DisplayControlInput,
   filter: FilterState = DEFAULT_FILTER_STATE,
 ): EvaluatedFeature[] {
-  // `featuresAt`・`verticesAt`・森構造・U34 解決済み形状の共有解決結果。
-  // この同じ `(root, time, displayControl)` 世代で 1 度だけ計算し、当たり判定でも再利用する
-  // （教訓 5.29、bughunt2 の性能改善）。選択状態に依存する表示への変換はこの下で適用するため、
-  // キャッシュは選択状態から独立する。`areaFeaturesById`（末端地物と集約地物の ID 索引）はこの
-  // 世代でキャッシュが 1 度だけ構築する。点情報と線情報は階層の集約を持たないため、
-  // 下の処理で直接出力する（面積パイプラインに通すと空の形状になり描画されない）。
-  // 解決済みの ID 索引を再利用することで、世代ごとに地物一覧を再フィルタリングし O(n) の Map を
-  // 二重に確保するのを避ける（bughunt3）。これによりキャッシュ側とこの描画経路が同じ O(n) の末端・
-  // 集約地物走査をそれぞれ行うことがなくなり、選択切り替え時にも索引 Map を作り直さなくなる。
+  // `featuresAt`・`verticesAt`・森構造・U34 解決済み形状の共有解決結果。同じ
+  // `(root, time, displayControl)` の世代で 1 度だけ計算し、当たり判定でも再利用する（教訓 5.29、
+  // bughunt2 の性能改善）。選択状態に依存する表示への変換はこの下で適用するため、キャッシュは
+  // 選択状態から独立している。`areaFeaturesById`（末端地物と集約地物の ID 索引）はこの世代ごとに 1
+  // 度だけキャッシュ側で構築される。点情報と線情報は階層の集約を持たないため、下の処理で
+  // 直接出力する（面積パイプラインに通すと空の形状になり描画されない）。解決済みの ID 索引を
+  // 再利用することで、世代ごとに地物一覧を再フィルタリングし O(n) の Map を二重に確保するのを避ける
+  // （bughunt3）。これによりキャッシュ側とこの描画経路が同じ O(n) の末端・集約地物走査をそれぞれ
+  // 行うことがなくなり、選択切り替え時にも索引 Map を作り直さなくなる。
   const resolution = resolveDisplayFor(root, time, displayControl);
   const { features, areaFeaturesById, vertices, resolved } = resolution;
 

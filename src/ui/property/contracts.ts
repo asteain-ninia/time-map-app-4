@@ -144,8 +144,9 @@ export interface AnchorDeleteDescription {
   /** 削除で最上位になる下位領域の文（B761。`promoted-children-impact.ts`）。 */
   readonly promotedLines?: readonly string[];
   /**
-   * 確定が必ず断る形（`interval-edit.ts` の `anchorDeleteRefusalMessage` が挙げる理由）なら、その断りの文。
-   * 押す前の板は開かず、この文を出す（予告と確定が同じ答えを出す。教訓 5.26）。ほかの断りは今までどおり確定が言う。
+   * 確定処理が必ず拒否するケース（`interval-edit.ts` の `anchorDeleteRefusalMessage` が挙げる理由）なら、その
+   * 拒否理由の文。押す前のダイアログは開かず、この文を表示する（予告と確定処理で同じ結果を返す。教訓 5.26）。ほかの
+   * 拒否理由はこれまでどおり確定処理が出す。
    */
   readonly refusal?: string;
 }

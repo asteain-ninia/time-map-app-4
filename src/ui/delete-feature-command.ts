@@ -41,9 +41,9 @@ export function createDeleteFeatureCommandForRoot(
   // own auto-recolor (and every later one) paints with the wrong palette (Codex F1).
   const finalState: DomainRoot = pruneSelectionRenames({ ...root, histories });
 
-  // 全部の年の削除は、対象と、どの年にも存在しなくなって記録ごと落とした集約地物を選択から外すため、削除が返す
-  // deleted を使う。削除の survived は残った系列の持ち主すべて。命令の通知には makeCommand と同じく、記録が
-  // 変わった地物だけを含める（B387）。削除の対象自身は deleted に入る。
+  // すべての年からの削除では、対象と、どの年にも存在しなくなって記録ごと削除した集約地物を選択から外すため、
+  // 削除処理が返す deleted を使う。削除の survived は残った系列の持ち主すべて。コマンドの通知には makeCommand
+  // と同じく、記録が変わった地物だけを含める（B387）。削除の対象自身は deleted に入る。
   const { deleted } = planned;
   const changed = changedHistoryFeatureIds(root, finalState);
   const survived = new Set<DomainId>();

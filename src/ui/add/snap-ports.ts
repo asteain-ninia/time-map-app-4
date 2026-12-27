@@ -206,8 +206,8 @@ export function createAddSnapPorts(deps: AddSnapPortsDeps): AddSnapPorts {
           LONGITUDE_PERIOD * Math.round((raw.lon - vertex.coordinate.lon) / LONGITUDE_PERIOD),
         vertex.coordinate.lat,
       ),
-      // 保存する体は **元の値**（共有頂点は同じ id を 2 つの地物が指すので、体が食い違って
-      // はいけない。読み込み側はリングごとに連続へ戻すので形は正しく復元される）。
+      // 保存する本体の座標は **元の値**（共有頂点は同じ id を 2 つの地物が指すので、値が食い
+      // 違ってはいけない。読み込み側はリングごとに連続した座標へ戻すので形は正しく復元される）。
       bodyCoordinate: vertex.coordinate,
       featureId: hit.featureId,
       vertexId: hit.vertexId,

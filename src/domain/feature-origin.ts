@@ -42,8 +42,8 @@ export interface FeatureOrigin {
 }
 
 /**
- * `after`（確定の後）に、`featureIds` が `sourceIds` からできた記録を足す。名前は `before`（確定の前）の、確定の年の記録から
- * 採る（合体は元の地物をその年から無くすので、後の記録からは引けないことがある）。
+ * `after`（確定の後）に、`featureIds` が `sourceIds` からできた記録を足す。名前は `before`（確定の前）の、確定の年の
+ * 記録から採る（合体では元の地物がその年から無くなるため、後の記録からは引けないことがある）。
  */
 export function withOrigins(
   before: DomainProject,

@@ -778,11 +778,11 @@ export function violationKey(v: RingViolation): string {
 }
 
 /**
- * 「親の外へ出る」違反の 2 つの種類（**交わる**＝はみ出す／**完全に外**）を 1 つに寄せた種類
+ * 「親の外へ出る」違反の 2 つの種類（**交わる**＝はみ出す／**完全に外**）を 1 つにまとめたもの
  * （増分 8E の再手直し。再検証 2-1）。U07 は同じ（子の環・親の環）の組でも、交わるなら
- * `*-crosses-parent`、完全に外なら `*-not-contained` と別の種類で記録する。種類まで鍵に入れて
- * いた版は、外へ出ていた穴を 1 頂点ずつ戻す途中（完全に外 → はみ出す。**良くなった**）を
- * 「後にだけある違反」と読んで断っていた。
+ * `*-crosses-parent`、完全に外なら `*-not-contained` と別の種類で記録する。種類までキーに含めていた
+ * 以前の版は、外へ出ていた穴を 1 頂点ずつ戻す途中（完全に外 → はみ出す。**改善した状態**）を
+ * 「後にだけある違反」と判定して拒否していた。
  */
 const OUTSIDE_PARENT_KIND: Partial<Record<RingViolation['kind'], string>> = {
   [RING_VIOLATION.HoleCrossesParent]: 'hole-outside-parent',

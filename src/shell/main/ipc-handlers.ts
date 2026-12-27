@@ -107,8 +107,8 @@ export interface PendingLoadEntry {
   readonly token: string;
   readonly path: string;
   /**
-   * 読み込みを始めた `webContents.id`。単体テストのようにイベント無しで呼ぶと無く、そのときはトークンだけで
-   * 確かめる。
+   * 読み込みを始めた `webContents.id`。単体テストのようにイベントなしで呼ぶ場合は未指定となり、そのときは
+   * トークンだけで確かめる。
    */
   readonly senderId?: number | undefined;
   /**
@@ -787,9 +787,9 @@ export async function handleWriteAppPrefs(
     result = { ok: false, prefs: await handleReadAppPrefs(deps), error };
   }
   if (!result.ok) return prefsWriteFailed(deps, result.prefs, result.error);
-  // 自動保存の間隔と世代数は、書き込みが成功したらすぐ当てる。当てる口はここだけにする。レンダラーが値を直に渡せる口を
-  // 作ると、保存した値と食い違い、範囲の検査も通らない（世代数 0 で、次の保存がバックアップを全部消す。B927）。
-  // ほかの設定を変えただけなら、自動保存のタイマーは動かさない。
+  // 自動保存の間隔と世代数は、書き込みが成功したらすぐに反映する。反映する箇所はここだけにする。レンダラーから値を
+  // 直接渡せる経路を作ると、保存した値と食い違い、範囲の検査も通らない（世代数 0 になると、次の保存で
+  // バックアップがすべて削除される。B927）。ほかの設定を変えただけなら、自動保存のタイマーは動かさない。
   if (touchesAutoSave(patch)) {
     deps.applyAutoSaveConfig(autoSaveConfigOf(result.prefs));
   }

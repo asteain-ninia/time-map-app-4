@@ -226,7 +226,7 @@ export const UNTRIMMABLE_CONFLICT_KIND = 'untrimmable-conflict';
 
 /**
  * 残す側を選んだ重なりで、もう一方を削った形が作れなかった（多くは、削る側が全部覆われて何も残らない）ときの
- * {@link RejectedResult.detail}。画面が、どの地物が削れないのかを名前で言うのに使う（B130）。
+ * {@link RejectedResult.detail}。画面で、削れない地物の名前を表示するのに使う（B130）。
  */
 export interface UntrimmableConflict {
   readonly kind: typeof UNTRIMMABLE_CONFLICT_KIND;
@@ -303,17 +303,18 @@ export interface ConsistencyPorts<S, Snapshot> {
   readonly checkConstraints: (resultState: S) => readonly unknown[];
 
   /**
-   * 重なりの解決で消えるかもしれない制約（自己交差・長さ 0 の辺）。**確定する形**にだけ掛ける:
-   * 重なりが検出されなければ確定の前に、重なりがあれば解決のあとの形に（所有者の決定、B127）。
-   * 重なりの板の前では止めない。解決で交差が消える形まで板の前で断ると、利用者は解決を選べない。
-   * 第 2 引数は今回の試行で提案を適用した直後の根。解決で増えた傷だけを見る呼び手が使う。
-   * 違反があれば断り、記録しない。空または未指定なら通す。
+   * 重なりの解決で消えるかもしれない制約（自己交差・長さ 0 の辺）。**確定する形**にだけ掛ける。
+   * 重なりが検出されなければ確定の前に、重なりがあれば解決のあとの形に適用する（所有者の決定、
+   * B127）。競合解決パネルの前では止めない。解決で交差が消える形までパネルの前で拒否すると、
+   * 利用者は解決を選べない。第 2 引数は今回の試行で提案を適用した直後のルート状態で、解決で新たに
+   * 生じた問題だけを見る呼び出し元が使う。違反があれば拒否し、記録しない。空または未指定なら通す。
    */
   readonly checkBeforeCommit?: (finalState: S, trialState: S) => readonly unknown[];
 
   /**
-   * 確定する形の後始末。`checkBeforeCommit` の前に、確定の前の根 `current` と確定する形を受け取り、後始末を済ませた形を
-   * 返す（確定する形・命令・結果はどれもこの形になる）。未指定なら何もしない。純粋。
+   * 確定時の後処理。`checkBeforeCommit` の前に、確定前のルート状態 `current` と確定する状態を受け取り、後処理を
+   * 済ませた状態を返す（確定する状態・命令・結果はどれもこの後処理後の状態になる）。未指定なら何もしない。
+   * 純粋関数である。
    */
   readonly settleBeforeCommit?: (current: S, finalState: S) => S;
 
