@@ -581,6 +581,32 @@ describe('国の角を下位領域と共有する直轄領（B683）', () => {
     expectSound(s);
   });
 
+  it('穴と角を一度に削除しても、2 回に分けたときと同じく、直轄領から両方無くなる', () => {
+    const start = (): Session => new Session().add('Y', 1300, [[30, 5], [35, 5], [35, 10], [30, 10]], 'A');
+    const done = start().remove(1150, [...HOLE, 'm3']);
+    expect(mapOf(done)).toEqual(mapOf(start().remove(1150, HOLE).remove(1150, ['m3'])));
+    expect(totalArea(done, 1300)).toBe(900);
+    expectSound(done);
+  });
+
+  it('飛び地の角を 1 つずつ削除してなくしても、国が 1 枚の面へ戻った年の記録からは無くなる', () => {
+    const s = backToSheet(new Session().add('Y', 1300, [[52.5, 0], [55, 2.5], [55, 10]], 'A'));
+    s.remove(1150, ['e2']).remove(1150, ['e1']);
+    expect(s.rings(1150)).toHaveLength(2);
+    expect(s.rings(1500)).toEqual(s.rings(1150));
+    expectSound(s);
+  });
+
+  it('下位領域が 180 度の線をまたいでも、まるごと削除した飛び地は、国が 1 枚の面へ戻った年の記録からは無くなる', () => {
+    const moved = project([hist('A', [{ year: 1000, features: [A], vertices: BODIES.map(({ id, coordinate: { lon, lat } }) =>
+      createVertex(id, { lon: lon + 160 > 180 ? lon - 200 : lon + 160, lat })) }])]);
+    const s = backToSheet(new Session(moved).add('Y', 1300, [[-140, 0], [175, 20], [180, 0]], 'A'));
+    s.remove(1150, EXCLAVE);
+    expect(s.rings(1150)).toHaveLength(2);
+    expect(s.rings(1500)).toEqual(s.rings(1150));
+    expectSound(s);
+  });
+
   /** 1300 年の国は州 Y と直轄領（三角形 b・c・d など）、1500 年からまた 1 枚の面。 */
   it.each([
     ['直轄領が三角形で、外すと成り立たない', [[0, 0], [40, 0], [0, 40]], ['c']],
