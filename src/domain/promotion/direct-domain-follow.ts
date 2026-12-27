@@ -9,7 +9,7 @@
 //
 // 色は、自動の塗り分けが上位領域と違う色を付けることがある（隣と色がぶつかったとき）。その色は、上位領域の色が変わるまで
 // 守る（所有者の答え 2026-12-13「改名では色を変えない」）。記録だけからは、塗り分けの付けた色と、上位領域の色に付いて行き
-// 損ねた色を見分けられないので、編集の前の記録と比べて決める（{@link keepsOwnColor}）。
+// 損ねた色を見分けられないので、記録の途中の年も含めて、編集の前の同じ年と比べて決める（{@link keepsOwnColor}）。
 //
 // 直す前は作り方で違った: 所属変更・合体でできた直轄領は作った年の名前・色のまま続き、面情報を描いてできた直轄領と読み込みの
 // 修復でできた直轄領は、作るときだけ区間ごとにその年の上位領域の名前・色から作った。直轄領ができた後で上位領域を改名しても、
@@ -24,7 +24,6 @@ import { deriveAnchorId } from '../anchor-id';
 import {
   effectiveEnd,
   normalizeSeries,
-  resolveAt,
   withEntrySnapshot,
   withUniqueAnchorId,
   type AnchorEntry,
@@ -41,7 +40,7 @@ import {
   withoutDirectDomainMark,
   type Feature,
 } from '../feature';
-import { stringTupleKey, type FeatureId } from '../ids';
+import { type FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
@@ -86,40 +85,56 @@ function followedAspects(
 }
 
 /**
- * 直轄領の記録 `entry` の色を、上位領域と違っていてもそのまま残すか。編集の前 `before` の同じ記録（同じ id の歴史の錨。無ければ
- * 同じ年の記録）と、直轄領の色も上位領域の色も同じなら残す。どちらかが変わった・前に直轄領が無かったなら、上位領域に揃える。
+ * 直轄領の記録 `entry`（終わりは `end`）の色を、年 `at`（始まりか、記録の途中の年）で、上位領域と違っていてもそのまま残すか。
+ *
+ * 編集の前の同じ年に、直轄領の色も上位領域の色も同じだったなら残す。どちらかが変わった・前に直轄領が無かったなら残さない。
+ * 編集の前の同じ年にどちらかの記録が無いときは、この記録の中で、その後に両方の記録がある最初の年と比べる。始まりを動かした
+ * 記録の始まりは、同じ id の歴史の錨の、編集の前の始まりとも比べる。
  */
 function keepsOwnColor(
   entry: AnchorEntry,
+  end: TimePoint | null,
   own: Feature,
+  at: TimePoint,
+  parentNow: ParentLook,
+  ownBefore: AnchorSeries | undefined,
+  parentBefore: AnchorSeries | undefined,
   parentId: FeatureId,
-  parentNow: ParentLook | undefined,
-  before: readonly FeatureHistory[],
   calendar: Calendar,
 ): boolean {
-  const series = before.find((h) => h.featureId === own.id)?.series;
-  if (series === undefined || parentNow === undefined) return false;
-  const same = series.entries.find((e) => e.anchor.id === entry.anchor.id);
-  const resolved = resolveAt(series, entry.start, calendar);
-  const previous = same ?? (resolved.kind === 'present' ? resolved.entry : undefined);
-  const ownBefore = previous?.anchor.snapshot.features.find((f) => f.id === own.id);
-  if (ownBefore === undefined || followedAspects(ownBefore, parentId)?.color !== true) return false;
-  const parentBefore = parentLookAt(before, parentId, same?.start ?? entry.start, calendar);
-  return (
-    parentBefore !== undefined &&
-    colorInfoEqual(ownBefore.color, own.color) &&
-    colorInfoEqual(parentBefore.color, parentNow.color)
-  );
+  if (ownBefore === undefined || parentBefore === undefined) return false;
+  const pairAt = (year: TimePoint): { readonly own: Feature; readonly parent: ParentLook } | undefined => {
+    const f = recordInSeriesAt(ownBefore, own.id, year, calendar)?.feature;
+    const look = lookInSeries(parentBefore, parentId, year, calendar);
+    return f === undefined || look === undefined ? undefined : { own: f, parent: look };
+  };
+  const unchanged = (pair: ReturnType<typeof pairAt>): boolean =>
+    pair !== undefined &&
+    followedAspects(pair.own, parentId)?.color === true &&
+    colorInfoEqual(pair.own.color, own.color) &&
+    colorInfoEqual(pair.parent.color, parentNow.color);
+  if (compare(at, entry.start, calendar) === 0) {
+    const same = ownBefore.entries.find((e) => e.anchor.id === entry.anchor.id);
+    if (same !== undefined && unchanged(pairAt(same.start))) return true;
+  }
+  const now = pairAt(at);
+  if (now !== undefined) return unchanged(now);
+  const next = [...ownBefore.entries, ...parentBefore.entries]
+    .map((e) => e.start)
+    .filter((y) => compare(y, at, calendar) > 0 && (end === null || compare(y, end, calendar) < 0) && pairAt(y) !== undefined)
+    .sort((a, b) => compare(a, b, calendar))[0];
+  return next !== undefined && unchanged(pairAt(next));
 }
 
-/** 揃えた後の 1 本の記録の片: 始まりと、その片の上位領域の名前・色（その年に居なければ undefined ＝ 今のまま）。 */
+/** 揃えた後の 1 本の記録の片: 始まりと、その片の直轄領。 */
 interface Piece {
   readonly start: TimePoint;
-  readonly look: ParentLook | undefined;
+  readonly feature: Feature;
 }
 
 /**
  * 直轄領の系列 `series`（持ち主 `ddId`）の、上位領域 `parentId` の直轄領として揃える記録を、上位領域の名前・色に揃える。
+ * `parentBefore` は編集の前の上位領域の系列、`changeYears` は上位領域の名前・色が変わりうる年（古い順）。
  * 変わらなければ同じ値を返す。
  */
 function syncSeries(
@@ -127,10 +142,14 @@ function syncSeries(
   ddId: FeatureId,
   parentId: FeatureId,
   parent: AnchorSeries,
+  parentBefore: AnchorSeries | undefined,
+  changeYears: readonly TimePoint[],
   before: readonly FeatureHistory[],
   calendar: Calendar,
 ): AnchorSeries {
   const entries = series.entries;
+  if (!entries.some((e) => followedAspects(e.anchor.snapshot.features.find((f) => f.id === ddId), parentId))) return series;
+  const ownBefore = before.find((h) => h.featureId === ddId)?.series;
   const out: AnchorEntry[] = [];
   let changed = false;
   let split = false;
@@ -141,39 +160,51 @@ function syncSeries(
       out.push(entry);
       return;
     }
-    // 割る年は、揃える側（名前・色）が変わる年だけ。
-    const keyOf = (look: ParentLook | undefined): string =>
-      look === undefined
-        ? ''
-        : stringTupleKey([
-            aspects.name ? look.name : null,
-            aspects.color ? JSON.stringify(look.color) : null,
-          ]);
     const end = effectiveEnd(entries, i, calendar);
-    const pieces: Piece[] = [{ start: entry.start, look: lookInSeries(parent, parentId, entry.start, calendar) }];
-    for (const p of parent.entries) {
-      if (compare(p.start, entry.start, calendar) <= 0) continue;
-      if (end !== null && compare(p.start, end, calendar) >= 0) break;
-      const look = lookInSeries(parent, parentId, p.start, calendar);
-      if (keyOf(look) !== keyOf(pieces[pieces.length - 1]!.look)) pieces.push({ start: p.start, look });
-    }
+    const years = [
+      entry.start,
+      ...changeYears.filter(
+        (y) => compare(y, entry.start, calendar) > 0 && (end === null || compare(y, end, calendar) < 0),
+      ),
+    ];
+    const pieces: Piece[] = [];
     let color = own.color;
+    let lastLook: ParentLook | undefined;
+    for (const start of years) {
+      const look = lookInSeries(parent, parentId, start, calendar);
+      // 上位領域が途切れている間は、前の片のまま続ける。
+      if (look === undefined && pieces.length > 0) continue;
+      let feature: Feature = own;
+      if (look !== undefined && aspects.name) {
+        const wanted = defaultDirectDomainName(look.name);
+        if (wanted !== feature.attributes.name) feature = withAttributes(feature, withName(feature.attributes, wanted));
+      }
+      if (look !== undefined && aspects.color) {
+        // 残せない年は、上位領域の色が編集で変わったか、前の片と違えば、上位領域の色にする。どちらでもなければ前の片の色のまま。
+        const lookBefore = parentBefore === undefined ? undefined : lookInSeries(parentBefore, parentId, start, calendar);
+        if (keepsOwnColor(entry, end, own, start, look, ownBefore, parentBefore, parentId, calendar)) color = own.color;
+        else if (
+          lastLook === undefined ||
+          !colorInfoEqual(lastLook.color, look.color) ||
+          (lookBefore !== undefined && !colorInfoEqual(lookBefore.color, look.color))
+        ) {
+          color = look.color;
+        }
+        if (!colorInfoEqual(color, feature.color)) feature = withColor(feature, color);
+      }
+      lastLook = look;
+      // 割る年は、直轄領の名前か色が変わる年だけ。
+      const last = pieces[pieces.length - 1]?.feature;
+      if (
+        last === undefined ||
+        last.attributes.name !== feature.attributes.name ||
+        !colorInfoEqual(last.color, feature.color)
+      ) {
+        pieces.push({ start, feature });
+      }
+    }
     pieces.forEach((piece, k) => {
-      let next: Feature = own;
-      if (piece.look !== undefined && aspects.name) {
-        const wanted = defaultDirectDomainName(piece.look.name);
-        if (wanted !== next.attributes.name) next = withAttributes(next, withName(next.attributes, wanted));
-      }
-      if (piece.look !== undefined && aspects.color) {
-        // 片の色は、前の片から上位領域の色が変わった年だけ揃える（改名だけの年は、前の片の色のまま）。
-        const last = pieces[k - 1]?.look;
-        const keeps =
-          k === 0
-            ? keepsOwnColor(entry, own, parentId, piece.look, before, calendar)
-            : last !== undefined && colorInfoEqual(last.color, piece.look.color);
-        if (!keeps) color = piece.look.color;
-        if (!colorInfoEqual(color, next.color)) next = withColor(next, color);
-      }
+      const next = piece.feature;
       // 書かれた終わりは最後の片が持つ（前の片は次の片の始まりで区切られる）。
       const pieceEnd = k === pieces.length - 1 ? entry.end : null;
       if (k === 0 && next === own && pieceEnd === entry.end) {
@@ -212,10 +243,15 @@ export function syncDirectDomainLooks(
   for (const parentId of new Set(parentIds)) {
     const parent = out.find((h) => h.featureId === parentId)?.series;
     if (parent === undefined) continue;
+    const parentBefore = before.find((h) => h.featureId === parentId)?.series;
+    // 編集の前だけにある年でも、直轄領の色を残すかどうかが変わる。
+    const changeYears = [...parent.entries, ...(parentBefore?.entries ?? [])]
+      .map((e) => e.start)
+      .sort((a, b) => compare(a, b, calendar));
     let changedAny = false;
     const next = out.map((h) => {
       if (h.featureId === parentId) return h;
-      const series = syncSeries(h.series, h.featureId, parentId, parent, before, calendar);
+      const series = syncSeries(h.series, h.featureId, parentId, parent, parentBefore, changeYears, before, calendar);
       if (series === h.series) return h;
       changedAny = true;
       return { featureId: h.featureId, series };
