@@ -508,15 +508,14 @@ test.describe('増分 8A の手直し — Escape・上限のズーム・一覧�
       await setVertexMarkerCap(page, 3);
       try {
         // ズームの上限まで寄る（倍率が止まるまで Ctrl+=）。
-        let prev = -1;
-        for (let i = 0; i < 40; i += 1) {
-          const z = (await liveCamera(page)).zoom;
-          if (z === prev) break;
-          prev = z;
-          await page.keyboard.press('Control+=');
-          await page.waitForTimeout(50);
-        }
         const next = page.getByTestId('option-bar-next-step');
+        const atLimit = (): Promise<boolean> => next.textContent().then((text) => text?.includes('これ以上は拡大できません。') === true);
+        for (let i = 0; i < 40 && !(await atLimit()); i += 1) {
+          const beforeZoom = (await liveCamera(page)).zoom;
+          await page.keyboard.press('Control+=');
+          // 描き直し前の同じ倍率を「上限」と取り違えない。
+          await expect.poll(async () => (await liveCamera(page)).zoom > beforeZoom || (await atLimit())).toBe(true);
+        }
         await expect(next).toContainText('頂点が 4 あり、上限 3 のため頂点の印を表示していません。これ以上は拡大できません。');
         await expect(next).not.toContainText('拡大すると表示されます');
         await expect(page.getByTestId('option-bar-next-action-handle-cap-zoom')).toHaveCount(0);

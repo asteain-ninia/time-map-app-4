@@ -64,8 +64,9 @@ test.describe('増分 8E — G-21: ズームの上下限を理由つきで断る
       await hoverMapCenter(page);
       const note = page.getByTestId('map-zoom-limit-note');
       for (let i = 0; i < 80 && (await note.count()) === 0; i += 1) {
+        const before = await liveZoom(page);
         await page.mouse.wheel(0, -100);
-        await page.waitForTimeout(20);
+        await expect.poll(async () => (await liveZoom(page)) > before || (await note.count()) > 0).toBe(true);
       }
       await expect(note).toHaveText('拡大の上限（50倍）です');
       await expect(page.getByTestId('statusbar-result')).toContainText(
@@ -177,8 +178,9 @@ test.describe('増分 8E — G-21: ズームの上下限を理由つきで断る
       await page.mouse.wheel(0, 100);
       await expect(note).toHaveCount(0);
       // 1 ノッチ戻すと倍率は上限に戻るが、このノッチは断っていない（上限の手前から動いた）。
+      const belowLimit = await liveZoom(page);
       await page.mouse.wheel(0, -100);
-      await page.waitForTimeout(300);
+      await expect.poll(() => liveZoom(page)).toBeGreaterThan(belowLimit);
       await expect(note).toHaveCount(0);
     } finally {
       await app.close();
