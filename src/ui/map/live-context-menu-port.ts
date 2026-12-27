@@ -41,7 +41,7 @@ export interface ContextMenuRequest {
   /** メニューの表示位置（表示領域の client px、`position: fixed` 用）。 */
   readonly clientX: number;
   readonly clientY: number;
-  /** 右クリックの当たり判定結果（地物本体 / 頂点 / 空白）。 */
+  /** 右クリックの当たり判定結果（地物本体 / 辺の中点 / 頂点 / 空白）。 */
   readonly hit: HitResult;
   /**
    * 右クリックした場所にある測量の線の ID を近い順に並べた配列（増分 8C / 設計書 §E.1 V15）。
@@ -75,7 +75,7 @@ export interface LiveContextMenuPortDeps {
   readonly surfaceToClient: (point: ScreenPoint) => { x: number; y: number };
   /**
    * 右クリックした地物を現在の選択状態へ反映し、メニューから選んだコマンドがその地物に
-   * 作用するようにする（教訓 5.11）。地物本体または頂点に当たった場合はその地物を選択する。
+   * 作用するようにする（教訓 5.11）。地物本体・辺の中点・頂点に当たった場合はその地物を選択する。
    * 空白に当たった場合は現在の選択を変更しない。空白の右クリックでは表示系の項目だけを提示し、
    * 既存の選択を黙って解除しないためである。
    */
@@ -134,6 +134,9 @@ export interface LiveContextMenuPortDeps {
  *   直前の矩形選択で残った別の地物の頂点集合が消えず、直後の削除が右クリックした
  *   本体ではなくそれらの頂点を対象にしてしまう不具合があった（bughunt5 HOLE-2 のデグレード。
  *   左クリック側ではすでに解除していたため、非対称を修正した）。
+ * - 辺の中点に当たった場合も、地物本体と同じ結果にする。右クリックした場所は選択中の頂点ではないので、
+ *   頂点の選択を残すと、関係のない頂点の削除がメニューに出てしまう。左クリックは頂点を追加する操作の
+ *   始まりなので選択を変えない（reducer.ts の Edge の枝）。
  * - 頂点に当たった場合は、その地物をアクティブ地物にし、頂点集合を当たった 1 頂点だけに置き換える。
  *   従来どおりの動作を、同じ U22 のビルダー（setActiveFeature と replaceVertexSelection）で
  *   組み立てている。
@@ -148,6 +151,7 @@ export function promoteHitToSelection(
 ): SelectionState {
   switch (hit.kind) {
     case HIT_KIND.FeatureBody:
+    case HIT_KIND.Edge:
       return withoutVertexSet(withActiveFeature(current, hit.featureId));
     case HIT_KIND.Vertex:
       return replaceVertices(
@@ -155,8 +159,7 @@ export function promoteHitToSelection(
         hit.featureId,
         new Set([hit.vertexId]),
       );
-    default:
-      // 辺と空白は昇格の対象外なので、選択状態を変更しない。
+    case HIT_KIND.Empty:
       return current;
   }
 }
